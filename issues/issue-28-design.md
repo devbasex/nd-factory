@@ -104,7 +104,7 @@ graph TD
   GEN --> RC
 ```
 
-依存の向きは #12 のまま（`app/` → `screens/` → `ui/`・`i18n/`）で、`screens/shared/` は `app/operations.ts` の型と `offline/` を読み、`app/` を読まない。`dummy/` は起動の組み立ての動的な import だけが読む。
+依存の向きは #12 のまま（`app/` → `screens/` → `ui/`・`i18n/`）で、`screens/shared/` は、`app/operations.ts` の型と `offline/` だけを読み、`app/` のほかのファイルは読まない。`dummy/` は起動の組み立ての動的な import だけが読む。
 
 ## 入出力のコントラクト
 
@@ -156,7 +156,7 @@ API は、ハンドラーの無い操作に要求全体の 503 `unavailable` を
 | オーガナイザーの答え（R15） | `app-or-github`（既定） | 解析した後の URL が画面マップのルートか、オリジンが `https://github.com` のもの |
 | 承認資料・問いの本文（R6・R7） | `app-or-https` | 画面マップのルートと `https:` のもの（今の振る舞い） |
 
-どちらの決まりも、HTML の節と画像は要素にせず、`javascript:` は押せる形にしない（今の部品のまま）。
+どちらの決まりも、Markdown の中の生の HTML と画像は要素にせず、`javascript:` は押せる形にしない（今の部品のまま）。
 
 ## 処理の流れ
 
