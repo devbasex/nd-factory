@@ -304,7 +304,7 @@
     {
       "term": "GitHub App の導入",
       "context": "project",
-      "meaning": "GitHub の組織か個人のアカウントに nd-factory の GitHub App を入れたもの。チームが結ぶと、そのチームのプロジェクトがその導入のリポジトリを登録できる。同じ導入を複数のチームが結べる",
+      "meaning": "GitHub の組織か個人のアカウントに nd-factory の GitHub App を入れたもの。チームが結ぶと、そのチームのプロジェクトがその導入のリポジトリを登録できる（登録する時に GitHub の権限を照合する）。同じ導入を複数のチームが結べる",
       "source": "",
       "pending_source": "issues/issue-133-design.md"
     },
