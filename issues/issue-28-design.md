@@ -53,14 +53,14 @@ graph TD
   CMP --> FR["枠<br/>固定の件数と場所"]
   DC --> PH["仮の画面<br/>14 本のルート"]
   DUM -.-> DC
-  FR -.-> PH
+  DC -.-> FR
 ```
 
-点線は、今はつながっておらず、この設計で結ぶ位置である。設計に要る今の構造は次のとおりである（画面の基盤の確定仕様は [screen-foundation.md](../docs/specifications/screen-foundation.md)）。
+点線は、今はつながっておらず、この設計で結ぶ位置である。ダミーのクライアントは生成したサンプルを返すようになり、枠は固定の件数と場所ではなく、クライアントを通して枠の操作を読むようになる。仮の画面はどこにも結ばず、この設計で消す。設計に要る今の構造は次のとおりである（画面の基盤の確定仕様は [screen-foundation.md](../docs/specifications/screen-foundation.md)）。
 
 | 対象 | 今の状態 | 出所 |
 | --- | --- | --- |
-| 操作の形 | 操作の表の 90 の操作（利用者の入口 `user` から呼べるのは 77）は、どれもアイテムと結果が形の未定（`pendingShape`）で、受け持つ課題の番号（#4・#5・#6・#7・#8・#10・#11・#29。内容は「用語」の下の表）だけを持つ。このうち画面一覧の表が挙げる操作は 76 で、この 76 に形を書く | [contracts-and-core.md](../docs/specifications/contracts-and-core.md) の操作の表の節、`apps/web/src/routes/route-operations.generated.ts` |
+| 操作の形 | 操作の表の 90 の操作（利用者の入口 `user` から呼べるのは 77）は、どれもアイテムと結果が形の未定（`pendingShape`）で、受け持つ課題の番号（#4・#5・#6・#7・#8・#10・#11・#29。内容は「用語」の下の表）だけを持つ。このうち画面一覧の表が挙げる操作は 76 で、この 76 に形を書く。残る 1 つの `issue_requests.create`（起票の依頼）は、オーガナイザー専用の委任だけが呼べ、人からは 403 になる操作で、画面からは呼ばない。この設計では形を書かず、受け持つ #10 に残す | [contracts-and-core.md](../docs/specifications/contracts-and-core.md) の操作の表の節、`apps/web/src/routes/route-operations.generated.ts` |
 | ダミーのサンプル | 形の未定の操作にはサンプルを作らないため、`packages/contracts/generated/dummy/` は `index.json` だけで、値はすべて `null` である。`createDummyTransport` はどの操作にも要求全体の 503 `unavailable` を返す | `packages/contracts/src/client.ts` |
 | 画面のデータの受け取り | 仮の画面は、起動の組み立てが渡す `placeholder()` と固定の `frame`（`FrameData`）から表示データを受け、操作のクライアント（`createOperationClient`）を通っていない | `apps/web/src/app/compose.ts`・`App.tsx`・`src/dummy/dummy-client.ts` |
 | ダミーのクエリパラメータ | `scenario` の 5 値と、`connection` の `offline`・`pending` を読む。`online` と席の役割の値は無い | 同上 |
@@ -81,7 +81,9 @@ graph TD
 - 1 つの子は 1 つのスプリントで閉じる大きさにする（要求の前提 2）。超えるときは、詳細設計が子を分け、課題の本文を直す
 - 待ち時間は記録だけで合否に使わない（要求の前提 3）
 - 例・テスト・見本には作り物の値だけを使う
-- 要求の「未決」の 2 件のうち、枠の細部と、画面の基盤の続き（ログインの切り替え・`Retry-After` の公開・枠の細部。[#196](https://github.com/devbasex/nd-factory/issues/196)）との境目は詳細設計が決める
+- 要求の「未決」は 2 件ある。この設計での扱いは次のとおりである
+  - 本番の mode で API が未実装の操作を画面がどう見せるか: この設計で決めた。ほかの 5xx と同じく共通のエラーの表示と「もう一度」を出す（「入出力のコントラクト」の「本番の mode で API が未実装の操作」）
+  - この課題が作る枠（作る順の最初の区切りの「枠とナビゲーションと場所の切り替え」）と、画面の基盤の続きの課題（[#196](https://github.com/devbasex/nd-factory/issues/196)。ログインの切り替え・`Retry-After` の公開・枠の細部を持つ）が作る枠の細部との境目: 詳細設計が決める。#196 が持つ枠の細部は、今の場所の題の表示・場所の一覧の並びと「チームを作る」・PC の持ち主のチームの行き先・スマートフォンの固定の帯である
 
 ## 解き方の全体像
 
@@ -258,7 +260,7 @@ graph TD
 - **質問**: 画面が呼ぶ操作がすべて形の未定で、生成されるサンプルが 0 件である。受け入れ条件 24（サンプルは生成したものだけ）を満たすために、だれが、いつ形を書くか
 - **選んだ案**: この課題が、画面一覧の表が挙げる 76 の操作のアイテムと結果の形・理由のコード・見本を書き、形の未定を置き換える。起こし方は「操作の形の決め方」の規則に従う。受け持つ課題の番号（操作の定義の項目 `owner`）は変えず、ハンドラーと、API を作るときの項目の追加は受け持つ課題が持つ。要求の「影響」の表の「スキーマの正本の側へ足して生成物をコミットする」に当たる変更として行う
 - 採らなかった案: 受け持つ課題（利用者とチームの [#4](https://github.com/devbasex/nd-factory/issues/4)・プロジェクトの [#5](https://github.com/devbasex/nd-factory/issues/5)・実行の [#6](https://github.com/devbasex/nd-factory/issues/6) など）が形を書くまで待つ。開発の計画は、機能の画面を作るこの課題を、#4・#5・#6 など形を受け持つ課題より先に置いている。形を書くまで待つと、この順が逆になる
-- 採らなかった案: 画面の側に表示用の型とサンプルを手で持つ。screens.md の決定 39 と受け入れ条件 24 に反し、API をつなぐときに画面のコードを直すことになる
+- 採らなかった案: 画面の側に表示用の型とサンプルを手で持つ。[screens.md](../docs/design/screens.md) の決定 39 は、ダミーデータをスキーマの正本のサンプルから作ると決めている。受け入れ条件 24 も、サンプルを生成したものだけにすると求めている。手で持つとこの 2 つに反し、API をつなぐときに画面のコードを直すことになる
 - **代償**: 受け持つ課題が API を作るときに形を直すなら、画面とサンプルも同じ変更で直す。生成物の OpenAPI・MCP のツール・JSON Schema の 76 の操作の形が、未定（`{"not": {}}`）から具体の形に変わる。形を書く分、この課題が大きくなる
 - 根拠: Value 2「画面先行」・Value 13「重複と冗長を作らない」（MVV バージョン 4）。Value 2 は、機能の画面をダミーデータで作り切ってから API をつなぐことを求める。Value 13 は、型と見本を手で写さず定義から生成することを求める。そのため、画面より先に形をスキーマの正本へ書き、サンプルを生成する
 
@@ -286,7 +288,7 @@ graph TD
 
 - **質問**: 設定の各画面とダイアログの入力の検査（必須・型・上限）を、フォームのライブラリで書くか、操作のアイテムの形で行うか
 - **選んだ案**: 確定の前に、入力の値を操作のアイテムの zod の形で検査し、外れた項目と外れ方を `fields.<操作>.<項目>.<外れ方>` のキーへ当てる。フォームの状態は React 19 のフォームの仕組みで持ち、依存を足さない
-- **入力欄に無い項目の扱い**: アイテムには、利用者が打たない項目がある。冪等キーの `idempotency_key`（api.md の冪等キーの節が、作る操作と外へ働きかける操作に必ず持たせる）、ルートから決まる ID（`project_id` など）、送り直しで同じでなければならない値である。アイテムは `strictObject` で書く（今の行の形と同じく、知らない項目を拒む）ので、入力欄の値だけをそのまま掛けると、これらの項目がいつも `required` で外れて確定できない。そこで次のようにする
+- **入力欄に無い項目の扱い**: アイテムには、利用者が打たない項目がある。冪等キーの `idempotency_key`（api.md の冪等キーの節が、作る操作と外へ働きかける操作に必ず持たせる）、ルートから決まる ID（`project_id` など）、送り直しで同じでなければならない値である。アイテムは、知らない項目を拒む `strictObject` で書く。今のスキーマの正本では、成功の結果の封筒（`okItem`・`okList`）が同じ書き方で、データのテーブルの行の zod（`packages/contracts/src/rows/`）は知らない列を落とす `z.object` なので、行の形とは違う。そのため、入力欄の値だけをそのまま掛けると、これらの項目がいつも `required` で外れて確定できない。そこで次のようにする
   - 入力の検査（`form.ts`）は、アイテムの形から入力欄の項目だけを `pick` した形で掛ける。入力欄に無い項目は検査で外れず、文言のキーの当て先にもならない
   - 書き込み（`write.ts`）は、検査が通った後の確定のときに、ルートの ID と `idempotency_key` を足してアイテムを組み、完全なアイテムの形で検査し直す。ここで外れたら画面の誤りなので、項目の文言ではなく共通のエラーを出す
   - `idempotency_key` は確定のときに 1 度だけ作る（UUID）。送る列・確定待ちに置いた件と一緒に持ち、送り直しでも作り直さない
@@ -394,7 +396,7 @@ graph TD
 
 | 課題 | 扱い | 統合先 | 触るファイル |
 | --- | --- | --- | --- |
-| #28 | 実装する | — | `packages/contracts/src/operations/marks.ts`、`packages/contracts/src/operations/users.ts`、`packages/contracts/src/operations/teams.ts`、`packages/contracts/src/operations/projects.ts`、`packages/contracts/src/operations/sprints.ts`、`packages/contracts/src/operations/decisions.ts`、`packages/contracts/src/operations/notices.ts`、`packages/contracts/src/operations/delegations.ts`、`packages/contracts/src/operations/execution.ts`、`packages/contracts/src/operations/machines.ts`、`packages/contracts/src/operations/usage.ts`、`packages/contracts/src/operations/organizers.ts`、`packages/contracts/generated/operations.schema.json`、`packages/contracts/generated/openapi.json`、`packages/contracts/generated/mcp-tools.json`、`packages/contracts/generated/reasons.json`、`packages/contracts/generated/pending.json`、`packages/contracts/generated/dummy/`（操作ごとのサンプルと index.json）、`packages/contracts/test/screen-operations.test.ts`（新設）、`apps/web/package.json`、`package-lock.json`、`apps/web/src/app/operations.ts`（新設）、`apps/web/src/app/compose.ts`、`apps/web/src/app/App.tsx`、`apps/web/src/routes/router.tsx`、`apps/web/src/screens/shared/read.ts`（新設）、`apps/web/src/screens/shared/write.ts`（新設）、`apps/web/src/screens/shared/form.ts`（新設）、`apps/web/src/screens/placeholder.tsx`（削除）、`apps/web/src/screens/signin.tsx`、`apps/web/src/screens/me.tsx`、`apps/web/src/screens/organizers.tsx`（新設）、`apps/web/src/screens/organizer-chat.tsx`（新設）、`apps/web/src/screens/approvals.tsx`（新設）、`apps/web/src/screens/approval-detail.tsx`（新設）、`apps/web/src/screens/question.tsx`（新設）、`apps/web/src/screens/sprints.tsx`（新設）、`apps/web/src/screens/sprint-start.tsx`（新設）、`apps/web/src/screens/sprint-detail.tsx`（新設）、`apps/web/src/screens/project-settings.tsx`（新設）、`apps/web/src/screens/team.tsx`（新設）、`apps/web/src/screens/project-new.tsx`（新設）、`apps/web/src/screens/execution.tsx`（新設）、`apps/web/src/screens/usage.tsx`（新設）、`apps/web/src/screens/audit.tsx`（新設）、`apps/web/src/ui/document-body.tsx`、`apps/web/src/ui/app-frame.tsx`、`apps/web/src/dummy/dummy-client.ts`、`apps/web/src/dummy/device.ts`、`apps/web/src/i18n/ja.json`、`apps/web/src/i18n/en.json`、`apps/web/test/route-client.test.ts`（新設）、`apps/web/test/read.test.tsx`（新設）、`apps/web/test/write.test.ts`（新設）、`apps/web/test/form.test.ts`（新設）、`apps/web/test/screens.test.tsx`、`apps/web/test/dummy-client.test.ts`、`apps/web/test/ui.test.tsx`、`apps/web/e2e/matrix.spec.ts`（新設）、`apps/web/e2e/a11y.spec.ts`（新設）、`apps/web/e2e/roles.spec.ts`（新設）、`apps/web/e2e/organizers.spec.ts`（新設）、`apps/web/e2e/approvals.spec.ts`（新設）、`apps/web/e2e/sprints.spec.ts`（新設）、`apps/web/e2e/settings.spec.ts`（新設）、`apps/web/e2e/budget.spec.ts`、`apps/web/e2e/dummy.spec.ts` |
+| #28 | 実装する | — | `packages/contracts/src/operations/marks.ts`、`packages/contracts/src/operations/users.ts`、`packages/contracts/src/operations/teams.ts`、`packages/contracts/src/operations/projects.ts`、`packages/contracts/src/operations/sprints.ts`、`packages/contracts/src/operations/decisions.ts`、`packages/contracts/src/operations/notices.ts`、`packages/contracts/src/operations/delegations.ts`、`packages/contracts/src/operations/execution.ts`、`packages/contracts/src/operations/machines.ts`、`packages/contracts/src/operations/usage.ts`、`packages/contracts/src/operations/organizers.ts`、`packages/contracts/generated/operations.schema.json`、`packages/contracts/generated/openapi.json`、`packages/contracts/generated/mcp-tools.json`、`packages/contracts/generated/reasons.json`、`packages/contracts/generated/pending.json`、`packages/contracts/generated/dummy/`（操作ごとのサンプルと index.json）、`packages/contracts/test/screen-operations.test.ts`（新設）、`apps/web/package.json`、`package-lock.json`、`apps/web/src/app/operations.ts`（新設）、`apps/web/src/app/compose.ts`、`apps/web/src/app/App.tsx`、`apps/web/src/routes/router.tsx`、`apps/web/src/screens/shared/read.ts`（新設）、`apps/web/src/screens/shared/write.ts`（新設）、`apps/web/src/screens/shared/form.ts`（新設）、`apps/web/src/screens/placeholder.tsx`（削除）、`apps/web/src/screens/signin.tsx`、`apps/web/src/screens/me.tsx`、`apps/web/src/screens/organizers.tsx`（新設）、`apps/web/src/screens/organizer-chat.tsx`（新設）、`apps/web/src/screens/approvals.tsx`（新設）、`apps/web/src/screens/approval-detail.tsx`（新設）、`apps/web/src/screens/question.tsx`（新設）、`apps/web/src/screens/sprints.tsx`（新設）、`apps/web/src/screens/sprint-start.tsx`（新設）、`apps/web/src/screens/sprint-detail.tsx`（新設）、`apps/web/src/screens/project-settings.tsx`（新設）、`apps/web/src/screens/team.tsx`（新設）、`apps/web/src/screens/project-new.tsx`（新設）、`apps/web/src/screens/execution.tsx`（新設）、`apps/web/src/screens/usage.tsx`（新設）、`apps/web/src/screens/audit.tsx`（新設）、`apps/web/src/ui/document-body.tsx`、`apps/web/src/ui/app-frame.tsx`、`apps/web/src/dummy/dummy-client.ts`、`apps/web/src/dummy/device.ts`（仮の画面の型 `PlaceholderAction` を読み、仮の画面の操作の一覧 `DUMMY_ACTIONS` を持つので、仮の画面と一緒に消す箇所を直す）、`apps/web/src/i18n/ja.json`、`apps/web/src/i18n/en.json`、`apps/web/test/route-client.test.ts`（新設）、`apps/web/test/read.test.tsx`（新設）、`apps/web/test/write.test.ts`（新設）、`apps/web/test/form.test.ts`（新設）、`apps/web/test/screens.test.tsx`、`apps/web/test/dummy-client.test.ts`、`apps/web/test/ui.test.tsx`、`apps/web/e2e/matrix.spec.ts`（新設）、`apps/web/e2e/a11y.spec.ts`（新設）、`apps/web/e2e/roles.spec.ts`（新設）、`apps/web/e2e/organizers.spec.ts`（新設）、`apps/web/e2e/approvals.spec.ts`（新設）、`apps/web/e2e/sprints.spec.ts`（新設）、`apps/web/e2e/settings.spec.ts`（新設）、`apps/web/e2e/budget.spec.ts`、`apps/web/e2e/dummy.spec.ts` |
 
 ## 未確認のまま残ること
 
@@ -408,14 +410,14 @@ graph TD
 | 種類 | 調べるか | 理由 |
 | --- | --- | --- |
 | 標準・仕様 | 調べる | 受け入れ条件 23 のアクセシビリティの機械の検査が、WCAG 2.2 AA を基準にしている |
-| 主要な製品 | 調べない | 画面の形・手数・ナビゲーションは、screens.md の外部の調査（主要な製品）と決定 20〜27 で比べてあり、この課題はそれを決め直さない |
+| 主要な製品 | 調べない | 画面の形・手数・ナビゲーションは、[screens.md](../docs/design/screens.md) の外部の調査（主要な製品）で比べてある。その結果は screens.md の決定 20〜27 に入っている。手数とページの数の上限（20）、16 本のルート（21）、最初の画面（22）、承認の確認のダイアログ（23）、ナビゲーションの 4 つの行き先（24）、押せる要素の 44 px（25）、区切りの幅（26）、ショートカットを入れないこと（27）である。この課題はそれを決め直さない |
 | ライブラリとサービス | 調べる | アクセシビリティの検査のエンジン、データの読み出し、フォームの検査、e2e の分け方を自前で作るかを決める |
 
 ### 標準・仕様
 
 | # | 標準・仕様 | 何を定めているか | 設計への反映 | 出典 |
 | --- | --- | --- | --- | --- |
-| STD1 | WCAG 2.2（W3C 勧告、2024-12-12） | AA の達成基準。2.5.8 Target Size (Minimum) は押せる要素を 24 × 24 CSS px 以上にする | 機械の検査は WCAG 2.2 AA のタグで掛ける。押せる要素の 44 px は screens.md の決定 25 が AA より厳しく決めた値で、今の `smallTargets` が数える | https://www.w3.org/TR/WCAG22/ （2026-11-28） |
+| STD1 | WCAG 2.2（W3C 勧告、2024-12-12） | AA の達成基準。2.5.8 Target Size (Minimum) は押せる要素を 24 × 24 CSS px 以上にする | 機械の検査は WCAG 2.2 AA のタグで掛ける。押せる要素の 44 px は、screens.md の決定 25（指でもマウスでも押し損じないよう、押せる要素をすべての幅で 44 px 以上にする）が AA より厳しく決めた値で、今の `smallTargets` が数える | https://www.w3.org/TR/WCAG22/ （2026-11-28） |
 
 ### ライブラリとサービス
 
