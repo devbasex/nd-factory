@@ -293,6 +293,34 @@
       "context": "platform",
       "meaning": "画面の HTML・JS・CSS・アイコン・翻訳のファイルの 1 揃い。Service Worker が保存する",
       "source": "issues/issue-12-design.md"
+    },
+    {
+      "term": "招待",
+      "context": "identity",
+      "meaning": "チームの持ち主が、ある人をチームの席へ招く申し出。受けると席になる。受けた・取り下げた・期限を過ぎた招待からは席を作らない",
+      "source": "",
+      "pending_source": "issues/issue-133-design.md"
+    },
+    {
+      "term": "GitHub App の導入",
+      "context": "project",
+      "meaning": "GitHub の組織か個人のアカウントに nd-factory の GitHub App を入れたもの。チームが結ぶと、そのチームのプロジェクトがその導入のリポジトリを登録できる。同じ導入を複数のチームが結べる",
+      "source": "",
+      "pending_source": "issues/issue-133-design.md"
+    },
+    {
+      "term": "持ち込みのキー",
+      "context": "execution",
+      "meaning": "チームが登録した推論の API キー（`byok`）。値はシークレットにだけ置き、nd-factory の画面と記録には名前だけを出す",
+      "source": "",
+      "pending_source": "issues/issue-133-design.md"
+    },
+    {
+      "term": "実行の設定",
+      "context": "execution",
+      "meaning": "チームが決める、既定の実行の場所・推論の手段・使う持ち込みのキーの組。チームの行に置き、スプリントとオーガナイザーは始める時に写す",
+      "source": "",
+      "pending_source": "issues/issue-133-design.md"
     }
   ]
 }
