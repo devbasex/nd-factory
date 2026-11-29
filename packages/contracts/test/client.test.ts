@@ -801,7 +801,7 @@ describe("pickDummy", () => {
       z.strictObject({ notify: z.literal(false), title: z.string().min(1).max(200) }),
     ]);
     const changed = Object.fromEntries([rowA, rowB].map((r) => [String(r["board_id"]), { row: { ...r, title: "flagged" } }]));
-    const list = boardListWith({ "fixture_boards.flag.true": changed, "fixture_boards.flag.false": changed });
+    const list = boardListWith({ "fixture_boards.flag.~btrue": changed, "fixture_boards.flag.~bfalse": changed });
     const flagWith = (rows: readonly Record<string, unknown>[]) =>
       defineOperation({
         name: "fixture_boards.flag",

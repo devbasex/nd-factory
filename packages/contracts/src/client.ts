@@ -9,6 +9,7 @@ import {
   afterSampleKey,
   afterTargetIdOf,
   createdIdsOf,
+  type DiscriminatorValue,
   isPending,
   type ItemOf,
   listRowIdFieldOf,
@@ -51,7 +52,7 @@ export type DummyRole = "owner" | "member";
 
 // 書いた後の記録の 1 件。行を作る書き込みは組の中での何件目か（1 から）と成功の結果の ID、既にある行を変える書き込みは変える行の ID を持つ。
 // 読み出しの側は、作った行の見本を成功の結果の ID で引く（結果の ID ごとに記録する組では、組の中の何件目かはいつも 1 のため）
-export type AfterEntry = { write: string; discriminator?: string } & ({ kind: "create"; nth: number; resultId: string } | { kind: "modify"; rowId: string });
+export type AfterEntry = { write: string; discriminator?: DiscriminatorValue } & ({ kind: "create"; nth: number; resultId: string } | { kind: "modify"; rowId: string });
 
 // 要求ごとの見本の選び方。after は読み出しの名前と対象の ID の組の記録の並び（成功した順）、attempt は冪等の鍵ごとの今の送信が何回目か（1 から）、
 // replay は操作の名前と冪等の鍵の組で前の要求が確定したときの再送の記録（dummyReplayOf が作るもの。無ければ null）を返す。API と同じく操作ごとに照らすため、

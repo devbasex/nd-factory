@@ -15,8 +15,9 @@ import {
   afterKindOf,
   afterPathOf,
   afterSampleKey,
-  branchDiscriminatorValues,
+  branchHasDiscriminator,
   createdIdsOf,
+  type DiscriminatorValue,
   discriminatorValuesOf,
   idFieldsOfShape,
   isPending,
@@ -667,7 +668,7 @@ export function checkAfter(ops: readonly OperationDef[]): ExampleProblem[] {
       const path = afterPathOf(target.target);
       if (path === null) return;
       // 診断には見本の名前（判別値を含む）を載せず、書き込みの名前と判別値の位置を載せる。判別値に誤って置いた秘密の値を CI の記録に出さない
-      const keys: { key: string; label: string; value?: string }[] =
+      const keys: { key: string; label: string; value?: DiscriminatorValue }[] =
         target.discriminator === undefined
           ? [{ key: afterSampleKey(write.name), label: write.name }]
           : discriminatorValuesOf(write.fields).map((v, i) => ({ key: afterSampleKey(write.name, v), label: `${write.name} の判別値の ${i + 1} 個目`, value: v }));
@@ -853,7 +854,7 @@ function checkChangedRowInput(
   write: OperationDef,
   target: AfterTarget,
   rowField: string,
-  value: string | undefined,
+  value: DiscriminatorValue | undefined,
   label: string,
   add: (problem: string) => void,
 ): void {
@@ -861,7 +862,7 @@ function checkChangedRowInput(
   const item = write.item;
   const branches =
     value !== undefined && item instanceof z.ZodDiscriminatedUnion
-      ? (item.options as readonly z.ZodObject[]).filter((o) => branchDiscriminatorValues(o, String(item.def.discriminator))?.includes(value) === true)
+      ? (item.options as readonly z.ZodObject[]).filter((o) => branchHasDiscriminator(o, String(item.def.discriminator), value))
       : [];
   const shapes: z.ZodType[] = branches.length > 0 ? branches : [item];
   if (shapes.every((shape) => isStringIdAt(shape, [rowField]))) return;
@@ -894,18 +895,17 @@ function changedRowCombosOf(write: OperationDef, targets: readonly ChangingTarge
 }
 
 // 書き込みの入力の形が、判別値（value）の枝で、組の値（values の項目ごとの値）をすべて受け付けるか。
-// value は見本の名前を引く文字列（branchDiscriminatorValues が文字列にしたもの）で、枝を選ぶことにだけ使う。values には判別の鍵を含めない
-// （真偽値や数の判別値は、文字列のままでは判別の鍵の形に合わない）。
+// value は判別値（branchDiscriminatorValues の型を変えない値）で、型も含めて同じ値を取る枝を選ぶことにだけ使う。values には判別の鍵を含めない。
 // 判別つきの union は value の枝（value が無ければどれかの枝）の、各項目の形で照らす。枝が値を受け付けない組（枝ごとに受け付ける ID が違う定義など）は、
 // 利用者が入力できないため成功の見本を求めない。項目の形を読めない入力（形の未定・strictObject でも判別つきの union でもない形）は受け付けるものとみなす
-function inputAccepts(write: OperationDef, value: string | undefined, values: Record<string, unknown>): boolean {
+function inputAccepts(write: OperationDef, value: DiscriminatorValue | undefined, values: Record<string, unknown>): boolean {
   if (isPending(write.item)) return true;
   const item: z.ZodType = write.item;
   let branches: readonly z.ZodObject[];
   if (item instanceof z.ZodDiscriminatedUnion) {
     const key = String(item.def.discriminator);
     const options = item.options as readonly z.ZodObject[];
-    branches = value === undefined ? options : options.filter((o) => branchDiscriminatorValues(o, key)?.includes(value) === true);
+    branches = value === undefined ? options : options.filter((o) => branchHasDiscriminator(o, key, value));
   } else if (item instanceof z.ZodObject) {
     branches = [item];
   } else {
@@ -932,7 +932,7 @@ function inputAccepts(write: OperationDef, value: string | undefined, values: Re
 function checkModifyResults(
   write: OperationDef,
   current: AfterTarget,
-  value: string | undefined,
+  value: DiscriminatorValue | undefined,
   readOf: AfterReadOf,
   add: (problem: string) => void,
 ): void {
@@ -956,8 +956,7 @@ function checkModifyResults(
     for (const combo of changedRowCombosOf(write, changing)) {
       const input: Record<string, unknown> = projectFromItem ? { [PROJECT_FIELD]: combo.project, ...combo.ids } : { ...combo.ids };
       // 書き込みの入力の形が、この判別値の枝でこの組の値を受け付けなければ、利用者はこの組を更新できないため照らさない。
-      // 判別値は枝の選択（inputAccepts の value）にだけ使い、項目の形では照らさない（base の判別値は見本の名前を引く文字列で、
-      // z.literal(true) などの文字列でない判別値の形には合わない）
+      // 判別値は枝の選択（inputAccepts の value）にだけ使い、項目の形では照らさない
       if (!inputAccepts(write, v, input)) continue;
       const item = { ...base, ...input };
       const { creates, pool } = successCandidatesOf(write, item, normal, readOf);

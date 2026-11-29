@@ -1,8 +1,10 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { z } from "zod";
+import { resolvedTargetsOf } from "../src/after-pool.ts";
 import { idOf } from "../src/ids.ts";
 import {
   AFTER_ROWS,
+  afterDiscriminatorToken,
   afterSampleKey,
   defineOperation,
   discriminatorValuesOf,
@@ -487,20 +489,39 @@ describe("defineOperation の入力欄と書いた後の反映先", () => {
     expect(discriminatorValuesOf(z.strictObject({ answer: z.string() }))).toEqual([]);
   });
 
-  it("数の判別値の反映先を受け付け、見本の名前に使えない判別値は位置だけを載せて拒む", () => {
-    const numeric = z.discriminatedUnion("answer", [z.strictObject({ answer: z.literal(1) }), z.strictObject({ answer: z.literal(2), reason: z.string().min(1) })]);
+  it("数の判別値と「.」を含む判別値の反映先を受け付け、見本の名前を判別値の型と値ごとに分ける", () => {
+    const numeric = z.discriminatedUnion("answer", [z.strictObject({ answer: z.literal(1) }), z.strictObject({ answer: z.literal(0.5), reason: z.string().min(1) })]);
     const op = defineOperation(answerOp({ fields: numeric, item: itemWith(numeric, answerExtra) }));
-    expect(discriminatorValuesOf(op.fields).map((v) => afterSampleKey(op.name, v))).toEqual(["approvals.answer.1", "approvals.answer.2"]);
-    expect(() => defineOperation(base({ examples: { after: { "approvals.answer.1": [], "approvals.answer.2": [] } } }))).not.toThrow();
-    const spaced = z.discriminatedUnion("answer", [z.strictObject({ answer: z.literal("ok") }), z.strictObject({ answer: z.literal("ops@corp.test") })]);
-    let message = "";
-    try {
-      defineOperation(answerOp({ fields: spaced, item: itemWith(spaced, answerExtra) }));
-    } catch (e) {
-      message = String(e);
-    }
-    expect(message).toMatch(/判別値の 2 個目/);
-    expect(message).not.toContain("ops@corp.test");
+    expect(discriminatorValuesOf(op.fields)).toEqual([1, 0.5]);
+    expect(discriminatorValuesOf(op.fields).map((v) => afterSampleKey(op.name, v))).toEqual(["approvals.answer.~n1", "approvals.answer.~n0%2E5"]);
+    // 数の 1 と文字列の "1" は別の枝のため、別の見本の名前を引く
+    const mixed = z.discriminatedUnion("answer", [z.strictObject({ answer: z.literal(1) }), z.strictObject({ answer: z.literal("1"), reason: z.string().min(1) })]);
+    const mixedOp = defineOperation(answerOp({ fields: mixed, item: itemWith(mixed, answerExtra) }));
+    expect(discriminatorValuesOf(mixedOp.fields).map((v) => afterSampleKey(mixedOp.name, v))).toEqual(["approvals.answer.~n1", "approvals.answer.1"]);
+    // 「.」を含む判別値は、名前の区切りと分けるため %2E に替える
+    const dotted = z.discriminatedUnion("answer", [z.strictObject({ answer: z.literal("manual.review") }), z.strictObject({ answer: z.literal("ops@corp.test") })]);
+    const dottedOp = defineOperation(answerOp({ fields: dotted, item: itemWith(dotted, answerExtra) }));
+    const keys = discriminatorValuesOf(dottedOp.fields).map((v) => afterSampleKey(dottedOp.name, v));
+    expect(keys).toEqual(["approvals.answer.manual%2Ereview", "approvals.answer.ops%40corp%2Etest"]);
+    expect(() => defineOperation(base({ examples: { after: Object.fromEntries(keys.map((k) => [k, []])) } }))).not.toThrow();
+    expect(() => defineOperation(base({ examples: { after: { "approvals.answer.~n1": [], "approvals.answer.~n0%2E5": [] } } }))).not.toThrow();
+  });
+
+  it("ダミーは数の 1 と文字列の \"1\" の書き込みに、それぞれの判別値の見本を選ぶ", () => {
+    const mixed = z.discriminatedUnion("answer", [z.strictObject({ answer: z.literal(1) }), z.strictObject({ answer: z.literal("1"), reason: z.string().min(1) })]);
+    const op = defineOperation(answerOp({ fields: mixed, item: itemWith(mixed, answerExtra) }));
+    const numberSample = [{ item: { approval_id: APPROVAL_ID, state: "number" } }];
+    const stringSample = [{ item: { approval_id: APPROVAL_ID, state: "string" } }];
+    const readOf = () => ({ list: false, rowField: null, after: { "approvals.answer.~n1": numberSample, "approvals.answer.1": stringSample }, byProject: null });
+    expect(resolvedTargetsOf(op, { answer: 1 }, readOf).map((t) => t.sample)).toEqual([numberSample]);
+    expect(resolvedTargetsOf(op, { answer: "1" }, readOf).map((t) => t.sample)).toEqual([stringSample]);
+  });
+
+  it("判別値の見本の名前の形は、型と値が違えばいつも違う", () => {
+    const values = ["1", 1, true, "true", false, null, "null", "", "~n1", "a.b", "a%2Eb", 1n, "é"] as const;
+    const tokens = values.map((v) => afterDiscriminatorToken(v));
+    expect(new Set(tokens).size).toBe(values.length);
+    for (const t of tokens) expect(t).not.toContain(".");
   });
 
   it("結果の項目を反映先に指せる", () => {
@@ -586,8 +607,9 @@ describe("defineOperation の入力欄と書いた後の反映先", () => {
     expect(() => defineOperation(answerOp({ examples: { after: {} } }))).toThrow(/書いた後の見本/);
     expect(() => defineOperation(base({ examples: { after: { "approvals.answer.approved": [] } } }))).not.toThrow();
     expect(() => defineOperation(base({ examples: { after: { "Approvals answer": [] } } }))).toThrow(/書いた後の見本の名前/);
-    // 数や真偽値の判別値（z.literal(1)・z.literal(true)）は String で名前に使うため、判別値の部分は数字で始まってもよい
-    expect(() => defineOperation(base({ examples: { after: { "fixture_boards.flag.1": [], "fixture_boards.flag.true": [] } } }))).not.toThrow();
+    // 数や真偽値の判別値（z.literal(1)・z.literal(true)）は afterDiscriminatorToken の形（~n1・~btrue）で名前に使う。文字列の判別値は数字で始まってもよい
+    expect(() => defineOperation(base({ examples: { after: { "fixture_boards.flag.~n1": [], "fixture_boards.flag.~btrue": [], "fixture_boards.flag.1": [] } } }))).not.toThrow();
+    expect(() => defineOperation(base({ examples: { after: { "fixture_boards.flag.%2e": [] } } }))).toThrow(/書いた後の見本の名前/);
     expect(() => defineOperation(base({ examples: { after: { "fixture_boards.1.flag": [] } } }))).toThrow(/書いた後の見本の名前/);
     // 診断には見本の名前の値でなく位置を載せる
     const secret = "ops@corp.test";

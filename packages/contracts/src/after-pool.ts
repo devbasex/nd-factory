@@ -9,6 +9,7 @@ import {
   type AfterTarget,
   afterTargetIdOf,
   createdIdsOf,
+  type DiscriminatorValue,
   type OperationDef,
   PROJECT_FIELD,
   projectOf,
@@ -53,10 +54,12 @@ function isChange(value: unknown): value is AfterChange {
 }
 
 // 書き込みのアイテムの判別値（反映先が判別の鍵を持たなければ undefined）
-function discriminatorOf(item: unknown, key: string | undefined): string | undefined {
+// 値の型は変えない（数の 1 と文字列の "1" は別の見本を引く）。オブジェクトなど判別の鍵が取りえない値は文字列にする（どの見本の名前にも当たらない）
+function discriminatorOf(item: unknown, key: string | undefined): DiscriminatorValue | undefined {
   if (key === undefined || !isRow(item)) return undefined;
   const value = item[key];
-  return value === undefined ? undefined : String(value);
+  if (value === undefined) return undefined;
+  return value === null || ["string", "number", "bigint", "boolean"].includes(typeof value) ? (value as DiscriminatorValue) : String(value);
 }
 
 // 書き込みの反映先を、アイテムの判別値で解く。読み出しの材料が無い反映先は、一覧かを名前で決め、見本を持たないものとみなす

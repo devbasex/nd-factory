@@ -44,7 +44,7 @@ export type AfterChange = { row: unknown; appended?: unknown };
 
 // 書いた場面だけ生成した見本を上書きする。empty は要素 1 個に返す空の結果 1 件（null は空の場面を持たない）。
 // byRole は席の役割ごとの normal、byProject はプロジェクトの ID ごとの一覧の見本、after は書いた後の読み出しの見本である。
-// after の鍵は <書き込みの操作の名前> か <書き込みの操作の名前>.<判別値>。行を作る書き込みは k 件目の行（一覧）か結果（1 件）の並び、
+// after の鍵は <書き込みの操作の名前> か <書き込みの操作の名前>.<判別値の形>（afterSampleKey で作る。manual.review は manual%2Ereview、数の 1 は ~n1）。行を作る書き込みは k 件目の行（一覧）か結果（1 件）の並び、
 // 既にある行を変える書き込みは行の ID を鍵にした AfterChange の表
 export type OperationExamples = {
   normal?: unknown[];
@@ -272,24 +272,56 @@ function isFieldsShape(schema: unknown): schema is FieldsShape {
   return isStrictObject(schema);
 }
 
-// 判別つきの union の 1 つの枝の、判別の鍵が取りうる値。z.literal と z.enum のほかは列挙できないため null
-export function branchDiscriminatorValues(branch: z.ZodObject, key: string): string[] | null {
+// 判別の鍵の値。z.literal と z.enum が持てる値で、数の 1 と文字列の "1" は別の値である
+export type DiscriminatorValue = string | number | bigint | boolean | null;
+
+// 判別つきの union の 1 つの枝の、判別の鍵が取りうる値（型を変えずに返す）。z.literal と z.enum のほかは列挙できないため null
+function branchDiscriminatorValues(branch: z.ZodObject, key: string): DiscriminatorValue[] | null {
   const field: unknown = (branch.shape as Record<string, unknown>)[key];
-  if (field instanceof z.ZodLiteral) return [...field.values].map(String);
-  if (field instanceof z.ZodEnum) return field.options.map(String);
+  if (field instanceof z.ZodLiteral) return [...(field.values as Set<unknown>)].filter((v): v is DiscriminatorValue => v !== undefined);
+  if (field instanceof z.ZodEnum) return field.options as DiscriminatorValue[];
   return null;
 }
 
-// 入力欄の判別つきの union の、判別の鍵が取りうるすべての値（枝の順）。入力欄が判別つきの union でなければ空
-export function discriminatorValuesOf(fields: FieldsShape | null): string[] {
+// 入力欄の判別つきの union の、判別の鍵が取りうるすべての値（枝の順・型を変えない）。入力欄が判別つきの union でなければ空
+export function discriminatorValuesOf(fields: FieldsShape | null): DiscriminatorValue[] {
   if (!(fields instanceof z.ZodDiscriminatedUnion)) return [];
   const key = String(fields.def.discriminator);
   return (fields.options as readonly z.ZodObject[]).flatMap((o) => branchDiscriminatorValues(o, key) ?? []);
 }
 
-// 書いた後の見本の名前（<書き込みの操作の名前> か <書き込みの操作の名前>.<判別値>）。生成の照らしとダミーの選び方が同じ名前を引く
-export function afterSampleKey(write: string, discriminator?: string): string {
-  return discriminator === undefined ? write : `${write}.${discriminator}`;
+// 枝の判別の鍵が、その値（型も含めて同じ値）を取りうるか。生成の照らしが判別値の枝を選ぶときに使う
+export function branchHasDiscriminator(branch: z.ZodObject, key: string, value: DiscriminatorValue): boolean {
+  return branchDiscriminatorValues(branch, key)?.includes(value) === true;
+}
+
+const TOKEN_CHAR = /^[A-Za-z0-9_-]$/;
+
+// 英数字・_・- のほかの文字（「.」「%」「~」を含む）を、UTF-8 の各バイトの %XX に替える
+function escapeToken(text: string): string {
+  return [...new TextEncoder().encode(text)]
+    .map((b) => {
+      const c = String.fromCharCode(b);
+      return b < 0x80 && TOKEN_CHAR.test(c) ? c : `%${b.toString(16).toUpperCase().padStart(2, "0")}`;
+    })
+    .join("");
+}
+
+// 判別値を見本の名前の末尾に置く形にする。値ごとに別の形になり（数の 1 は ~n1、文字列の "1" は 1）、「.」を含まない。
+// 文字列は英数字・_・- のほかを %XX に替えた形（manual.review は manual%2Ereview、空の文字列は ~s）。
+// 文字列でない値は「~」と型の印の後ろに値を同じ規則で替えた形（数は ~n、bigint は ~i、真偽値は ~b、null は ~z。0.5 は ~n0%2E5）。
+// 文字列の「~」は %7E に替わるため、文字列の形が「~」で始まることはない
+export function afterDiscriminatorToken(value: DiscriminatorValue): string {
+  if (typeof value === "string") return value === "" ? "~s" : escapeToken(value);
+  if (value === null) return "~z";
+  const tag = typeof value === "number" ? "n" : typeof value === "bigint" ? "i" : "b";
+  return `~${tag}${escapeToken(String(value))}`;
+}
+
+// 書いた後の見本の名前（<書き込みの操作の名前> か <書き込みの操作の名前>.<判別値の形>。判別値の形は afterDiscriminatorToken）。
+// 生成の照らしとダミーの選び方と、見本を書く人が、この 1 つの関数で名前を作る
+export function afterSampleKey(write: string, discriminator?: DiscriminatorValue): string {
+  return discriminator === undefined ? write : `${write}.${afterDiscriminatorToken(discriminator)}`;
 }
 
 // 形の、名前が _id で終わる項目の名前（オブジェクトの和なら、どれかの選択肢にあるもの）
@@ -371,11 +403,9 @@ function hasRefinement(schema: z.core.$ZodType, seen = new Set<z.core.$ZodType>(
 }
 
 const READ_NAME = new RegExp(`^${SEGMENT}(?:\\.${SEGMENT})+$`);
-// 書いた後の見本の名前（afterSampleKey）の判別値の部分。判別値は z.literal(1) や z.literal(true) のような文字列でない値も、
-// String で文字列にして名前に使うため、操作の名前の区切りとは別の形で照らす。区切りの「.」は判別値に含めない
-const AFTER_DISCRIMINATOR = "[A-Za-z0-9_-]+";
-const AFTER_DISCRIMINATOR_VALUE = new RegExp(`^${AFTER_DISCRIMINATOR}$`);
-// 書いた後の見本の名前は、書き込みの操作の名前か、その後ろに「.<判別値>」を付けたもの
+// 書いた後の見本の名前（afterSampleKey）の判別値の部分（afterDiscriminatorToken の形）。区切りの「.」は %2E に替わって含まれない
+const AFTER_DISCRIMINATOR = "~?(?:[A-Za-z0-9_-]|%[0-9A-F]{2})+";
+// 書いた後の見本の名前は、書き込みの操作の名前か、その後ろに「.<判別値の形>」を付けたもの
 const AFTER_KEY = new RegExp(`^${SEGMENT}(?:\\.${SEGMENT})+(?:\\.${AFTER_DISCRIMINATOR})?$`);
 const AFTER_TARGET = new RegExp(`^(item|result\\.item)\\.(${SEGMENT})$`);
 
@@ -469,10 +499,7 @@ function checkAfter(name: string, access: Access, item: Shape, result: ResultSha
       if (!(fields instanceof z.ZodDiscriminatedUnion) || fields.def.discriminator !== a.discriminator) {
         fail(name, `${at}の判別値の項目（after.discriminator）が入力欄の判別の鍵でない`);
       }
-      // 判別値ごとの書いた後の見本の名前（afterSampleKey）が checkExampleKinds の形に合うよう、判別値の形を照らす。診断には値でなく位置を載せる
-      discriminatorValuesOf(fields).forEach((v, i) => {
-        if (!AFTER_DISCRIMINATOR_VALUE.test(v)) fail(name, `${at}の判別値の ${i + 1} 個目が、書いた後の見本の名前に使える形（英数字・_・-）でない`);
-      });
+      // 判別値はどの値も afterDiscriminatorToken で見本の名前に使える形になるため、ここでは形を照らさない
     }
     if (a.appendedRef !== undefined && !TARGET_ID.test(a.appendedRef)) fail(name, `${at}の足す行の参照先の項目（after.appendedRef）の名前の形が違う`);
   });
