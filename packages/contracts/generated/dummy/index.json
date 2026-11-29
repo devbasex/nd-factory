@@ -31,7 +31,7 @@
   "project_transfers.accept": null,
   "project_transfers.delete": null,
   "projects.close": null,
-  "waiting_counts.get": null,
+  "waiting_counts.get": "waiting_counts.get.json",
   "issue_candidates.list": null,
   "sprints.create": null,
   "sprints.list": null,

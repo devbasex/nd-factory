@@ -43,6 +43,7 @@ export async function composeApp({ window: win }: BrowserEnv): Promise<AppDeps &
       connectivity: dummy.connectivity,
       placeholder: dummy.placeholder,
       frame: dummy.frame,
+      frameSend: dummy.frameSend,
       offlineData: dummy.offlineData,
     };
   }
@@ -52,7 +53,7 @@ export async function composeApp({ window: win }: BrowserEnv): Promise<AppDeps &
 
 type RealDeps = Pick<
   AppDeps & BootDeps,
-  "serviceWorker" | "fetch" | "createAuth" | "connectivity" | "placeholder" | "frame"
+  "serviceWorker" | "fetch" | "createAuth" | "connectivity" | "placeholder" | "frame" | "frameSend"
 >;
 
 // ダミーでないときの、本物のブラウザーにつなぐ依存
@@ -76,6 +77,8 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
     },
     connectivity: createConnectivity(win),
     placeholder: async () => ({ kind: "empty" }),
-    frame: { places: [], waiting: 0, stopped: 0, sprintsPath: null, pending: 0, held: 0 },
+    frame: { places: [], sprintsPath: null, pending: 0, held: 0 },
+    // 画面を開いたセッションで照合する送信の口ができるまで、枠の操作は送らずバッジを出さない
+    frameSend: async () => ({ kind: "aborted", reason: "session" }),
   };
 }

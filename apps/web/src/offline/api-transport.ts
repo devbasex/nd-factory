@@ -121,7 +121,8 @@ export function createApiSender(d: SenderDeps): ApiSender {
     };
 
     const transport = httpTransport({ baseUrl: d.baseUrl, fetch: guarded, token: async () => session.accessToken });
-    const client = d.ops === undefined ? createOperationClient(transport) : createOperationClient(transport, d.ops);
+    // 名前は呼び手の値なので、表の型を操作の定義の並びに広げる（d.ops が無ければ既定の操作の表）
+    const client = createOperationClient<readonly OperationDef[]>(transport, d.ops);
     try {
       const result = (await client.call(call.name as never, call.items as never)) as CallResult<OperationDef>;
       return { kind: "response", ...seen, result, owner };

@@ -9,7 +9,7 @@
 - **API の起点**（`apps/api/src/entries/`）: HTTP の振り分けの起点（`api-fn`）と、テーブルの移行（`migrate`）・版の数え（`census`）の起点。どれもまだアプリのスタックに入っていない
 - **CDK の部品**（`infra/lib/`）: テーブルの仕様からテーブルと索引を作る `ServiceTable` と、ルートの登録から HTTP のルートを作る `ApiRoutes`。これもアプリのスタックには入れていない
 
-操作ごとのアイテムの形・ハンドラー・理由のコードは、操作を受け持つ課題が後から足す。今の操作の表は全行が「形の未定」で、受け持つ課題の番号だけを持つ。
+操作ごとのアイテムの形・ハンドラー・理由のコードは、操作を受け持つ課題が後から足す。画面が呼ぶ操作の最初の形は、機能の画面の課題（#28）が書く（[api.md の決定 56](../design/api.md#決定-56-アイテムの形と理由のコードを-2-か所に持たないためスキーマの正本の操作の定義だけに置き全体の設計には決まりと受け持つ子を書く)）。今の操作の表は、`waiting_counts.get` のほかの全行が「形の未定」で、受け持つ課題の番号だけを持つ。操作の表の行の作り手（`operations/marks.ts` の `ownedBy(<受け持つ課題>)` が返す `read`・`write`・`human`）は、最後の引数に形（`item`・`result` と、省ける `reasons`・`examples`・`onceOnly`）を受けると形の決まった行を、受けなければ形の未定の行を作る。
 
 ## 用語
 
@@ -201,7 +201,7 @@ graph LR
 
 アイテムの結果の zod は `resultSchemaOf(op)` で、`ok` を判別の鍵にした成功の封筒と失敗の和である。失敗の側は `itemFailure(itemReasonsOf(op))` で、理由ごとに `status` と `reason` を `z.literal` で縛ったオブジェクトを `reason` で判別する和にしたものである。`itemReasonsOf(op)` は、`ITEM_REASONS` のうちその操作に当たるもの（`when` で決まる）に `op.reasons` を続けた配列で、結果の形・`generated/reasons.json`・失敗のダミーはどれもこれから作る。型は `ItemOf<"<操作>">`・`ResultOf<"<操作>">`（`z.infer`）で引く。形の未定の操作に `resultSchemaOf` を呼ぶと投げ、その操作の `ResultOf` は失敗の側だけになる（成功の側の `ResultShapeOf` が `PendingShape` を外して `never` になる）。`ReasonsOf<Op>` は `readonly [ReasonDef, ...ReasonDef[]]` で、`ITEM_REASONS` の 3 つの常に入る理由があるため空にならない。型の上では理由を `ReasonDef` に広げるため、`ResultOf` の失敗の側は `{ ok: false; status; reason: string; fields? }` になり、理由ごとの `status` と `reason` の組は実行時の zod の和が縛る。型引数は、操作ごとの理由をリテラルで残す形へ後で絞っても呼び手の書き方が変わらないように置いている。
 
-`OPERATIONS` は全体の設計の操作の一覧の表の順（F1〜F20 の表の上から、続けてランナー・手元のマシン）に並べ、名前とルートの重なりを読み込みで例外にする。今の生成物（`generated/routes.json`）では、操作は 90（入口 `user` 77・`runner` 10・`machine` 3）で、どれも形の未定である。DB の用意のタスクのルートは持たない（DB セットアップ関数は HTTP のルートを持たず非同期で呼ばれる。[DB セットアップ関数](db-prep-function.md)）。
+`OPERATIONS` は全体の設計の操作の一覧の表の順（F1〜F20 の表の上から、続けてランナー・手元のマシン）に並べ、名前とルートの重なりを読み込みで例外にする。今の生成物（`generated/routes.json`）では、操作は 90（入口 `user` 77・`runner` 10・`machine` 3）で、`waiting_counts.get` のほかは形の未定である。DB の用意のタスクのルートは持たない（DB セットアップ関数は HTTP のルートを持たず非同期で呼ばれる。[DB セットアップ関数](db-prep-function.md)）。
 
 全部か無かの上限は、要素 1 つの書き込みの件数と、主体が人の書く操作のトランザクションに入る要求元の照合の 2 件（[人の書き込みの要求元の照合](../design/data.md#人の書き込みの要求元の照らし)）から決めた値で、受け持つ課題（#5）が件数を決めたら直す。
 
@@ -270,7 +270,7 @@ flowchart LR
 | `mcp-tools.json` | 人だけでない入口 `user` の操作のツールの定義（名前・説明・入力・出力・注記）。今は 45 件 | #11 の `createMcpHandler`・#1 の対応の検査 |
 | `routes.json` | 操作ごとの `{method: "POST", path, operation, endpoint}`。GitHub の Webhook は載せない（I12 の外で、#5 が足す） | `ApiRoutes`・#1 の対応の検査 |
 | `reasons.json` | `{"request": […], "item": […], "operations": {"<操作>": […]}}`。`operations` の値は `itemReasonsOf(op)` の `code` と `status` | 画面の翻訳のファイルの鍵の検査（#12） |
-| `dummy/<操作>.json`・`dummy/index.json` | 操作ごとの `normal`・`empty`・`edge`・`failures` と、操作の名前からファイルへの対応。形の未定の操作は作らない（今は `index.json` だけ） | 画面のダミーの送信部品（#12・#28） |
+| `dummy/<操作>.json`・`dummy/index.json` | 操作ごとの `normal`・`empty`・`edge`・`failures` と、操作の名前からファイルへの対応。形の未定の操作は作らない（今は `index.json` と `waiting_counts.get.json`） | 画面のダミーの送信部品（#12・#28） |
 | `pending.json` | 形の未定の操作と受け持つ課題 | 計画 |
 
 MCP のツールの入力の形はアイテムの形を持たず、`{"items": {"type": "array", "minItems": 1, "maxItems": <MAX_ITEMS か allOrNothing.maxItems>}}` を必須に持つオブジェクトである。出力の形は結果の配列の JSON Schema で、MCP の仕様 2026-07-28 版が `structuredContent` に配列を許すことに合わせている。注記は `readOnlyHint`（`access` が `read`）・`idempotentHint`（冪等キーを持つ）・`destructiveHint`（動詞が `delete`・`remove`・`cancel`・`revoke`）である。
@@ -634,7 +634,7 @@ sequenceDiagram
 | --- | --- |
 | 生成物が操作の表と一致する | 操作の定義を変えて `generate` を打たずに `check` を打つ。消えた操作のダミーのファイルが残る |
 | 見本の検査 | 通貨の無い金額・`ghs_` の値・作り物でないメール・12 桁の別の数（レコードのキーも）・形に合わない空の結果・`examples.empty` の無い、必須の項目を足した `list` で問題が出ない。診断に当たった値が入る |
-| 形の往復 | 操作ごとの見本と反例（時刻帯の無い日時・通貨の無い金額・接頭辞の違う ID・配列でない本文・追加の項目）を、zod と生成した JSON Schema（Ajv の `Ajv2020`）の両方に通し、合否が食い違う。入口 `user` の操作は OpenAPI の `components.schemas` とも比べる。`refine` を使う形を足すと食い違いを検出する。比べた件数が 0 なら落ちる。今は本番の操作が形の未定のため、`test/fixtures/operations.ts` のテスト用の 2 つの操作（`fixture_notes.create`・`fixture_notes.list`）を本番と同じ生成に通して比べ、子が形を入れた後も残す |
+| 形の往復 | 操作ごとの見本と反例（時刻帯の無い日時・通貨の無い金額・接頭辞の違う ID・配列でない本文・追加の項目）を、zod と生成した JSON Schema（Ajv の `Ajv2020`）の両方に通し、合否が食い違う。入口 `user` の操作は OpenAPI の `components.schemas` とも比べる。`refine` を使う形を足すと食い違いを検出する。比べた件数が 0 なら落ちる。今は本番の操作のほとんどが形の未定のため、`test/fixtures/operations.ts` のテスト用の 2 つの操作（`fixture_notes.create`・`fixture_notes.list`）を本番と同じ生成に通して比べ、子が形を入れた後も残す |
 | I2（判定の部品） | 割り当ての外の主体のアイテムが 404 以外になる・見えないアイテムで役割の 403 が返る・索引に残った外した席でプロジェクトが見える |
 | I9 | 記録のテーブルへの更新か削除が書ける・本文の秘密の形の値が記録の行かログに残る・記録の書き込みの失敗で操作が成功を返す |
 | I12 | 配列でない本文で 400 以外が返る |

@@ -115,6 +115,10 @@
 
 `scripts/build-route-operations.ts` が、画面の文書の見出し「## 画面一覧」の直後の最初の表から、ルートごとの操作の名前を読み、`src/routes/route-operations.generated.ts` を作る。`npm run generate` で書き、`npm run generate:check` で古さを比べる。表の見出しが無いか、ルートが R1〜R16 の 16 本そろわなければ、欠けた見出しか番号を標準エラーに出して終了コード 1 で止まり、何も書かない。
 
+### 枠の件数
+
+枠のナビゲーションのバッジ（承認待ちの人を待つものの数と、オーガナイザーの止まったものの数）は、枠のクライアント（`src/app/operations.ts` の `frameClientOf`）で `waiting_counts.get` を読んだ結果の `waiting`・`stopped` から出す。枠のクライアントが受ける操作は、画面一覧の R2 と R16 の行にある枠の 4 つの操作（`waiting_counts.get`・`organizers.list`・`teams.list`・`projects.list`）だけで、ほかの名前は型が拒み、実行の時も送らずに `TypeError` を投げる。画面を描くたびに読み、読み終わるまでと、読めないとき（送らなかった・通信の失敗・要求全体の誤り・アイテムの失敗）はバッジを出さない。数が 99 を超えると `99+` を出す。本番の起動の組み立ては、画面を開いたセッションで照合する送信の口ができるまで、枠の操作を送らない（バッジを出さない）。
+
 ### 共通の部品
 
 `src/ui/catalog.ts` は `{ name, file }` の配列で、次の 19 件を持つ。画面の文書の [共通の部品](../design/screens.md#共通の部品) の 17 行のうち「ボタン・入力欄・選択の欄」を 3 ファイルに分けている。見た目と振る舞いの決まりは同じ表にある。
@@ -194,6 +198,8 @@ mode `dummy` のビルド（`vite build --mode dummy`）のときだけ、起動
 | `connection` | 無し | ブラウザーのつながりに従う |
 
 ダミーの mode は、端末のデータベースと送る列とそろえ方の本物の部品を使い、送り先だけを作り物にする（`src/dummy/device.ts`）。対象の ID の末尾が `-closed` なら `state_mismatch`、`-changed` なら `version_mismatch` で確定待ちを拒む。
+
+枠の送信の口（`frameSend`）は、生成したサンプル（`packages/contracts/generated/dummy/<操作>.json`）を `createDummyTransport` に渡して返す。今サンプルを持つのは形を書いた `waiting_counts.get` だけで、ほかの操作には要求全体の 503 `unavailable` を返す。場面は `scenario` に従い（知らない値は `normal`）、`connection=offline` では送らずに通信の失敗を返す。
 
 #### 本番の成果物の検査
 

@@ -1,0 +1,45 @@
+{
+  "operation": "waiting_counts.get",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "waiting": 2,
+        "stopped": 1
+      }
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "item": {
+      "waiting": 0,
+      "stopped": 0
+    }
+  },
+  "edge": [
+    {
+      "ok": true,
+      "item": {
+        "waiting": 100,
+        "stopped": 0
+      }
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ]
+}

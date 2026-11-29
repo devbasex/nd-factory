@@ -10,6 +10,7 @@ import { MeScreen } from "../src/screens/me.tsx";
 import { type PlaceholderData, PlaceholderScreen } from "../src/screens/placeholder.tsx";
 import { SigninScreen } from "../src/screens/signin.tsx";
 import { DEVICE_PARTS } from "../src/app/device.ts";
+import type { ApiSender } from "../src/offline/api-transport.ts";
 import { CATALOG } from "../src/ui/catalog.ts";
 import { buttonNamed, click, render, unmountAll } from "./support/render.tsx";
 
@@ -24,7 +25,8 @@ function deps(over: Partial<AppDeps> = {}): AppDeps {
   return {
     i18n: createI18n("ja", "UTC", () => Date.parse("2026-01-03T00:00:00.000Z")),
     connectivity: { online: () => true, subscribe: () => () => {} },
-    frame: { places: [], waiting: 0, stopped: 0, sprintsPath: null, pending: 0, held: 0 },
+    frame: { places: [], sprintsPath: null, pending: 0, held: 0 },
+    frameSend: async () => ({ kind: "aborted", reason: "session" }),
     placeholder: async () => ({ kind: "empty" }),
     reload: vi.fn(),
     components: CATALOG,
@@ -185,6 +187,30 @@ describe("App", () => {
     click(buttonNamed(denied.host, "もう一度"));
     expect(relogin).toHaveBeenCalledTimes(1);
     denied.done();
+  });
+
+  it("枠のバッジは waiting_counts.get の結果から出し、読めなければ出さない", async () => {
+    window.history.replaceState(null, "", "/me");
+    const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, relogin: noop };
+    const counts: ApiSender = async () => ({
+      kind: "response",
+      status: 200,
+      result: { ok: true, results: [{ ok: true, item: { waiting: 3, stopped: 120 } }] as never },
+      retryAfter: null,
+      date: null,
+      owner: { userId: "u", fingerprint: "f" },
+    });
+    const frameSend = vi.fn(counts);
+    const shown = await draw(ready, { frameSend });
+    await vi.waitFor(() => expect(shown.host.querySelector('[data-nav="approvals"] [data-count]')?.textContent).toBe("3"));
+    expect(shown.host.querySelector('[data-nav="organizers"] [data-count]')?.textContent).toBe("99+");
+    expect(frameSend.mock.calls[0]?.[0]).toMatchObject({ name: "waiting_counts.get", items: [{}] });
+    shown.done();
+
+    const hidden = await draw(ready);
+    expect(hidden.host.querySelector("[data-count]")).toBeNull();
+    hidden.done();
+    window.history.replaceState(null, "", "/");
   });
 
   it("言語を替えると、画面の文言が翻訳のファイルの文に変わる", async () => {

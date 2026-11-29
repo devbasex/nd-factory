@@ -657,6 +657,14 @@ function readJson(path: string): unknown {
   return JSON.parse(readFileSync(join(ROOT, path), "utf8"));
 }
 
+/** `dummy/index.json` は操作の名前から見本のファイルの名前への対応（形の未定の操作は null）。対応をたどり、操作ごとの見本を読む */
+function readDummies(): unknown {
+  const index = readJson(GENERATED.dummy);
+  if (!isRecord(index)) return index;
+  const dir = dirname(GENERATED.dummy);
+  return Object.fromEntries(Object.entries(index).map(([name, file]) => [name, typeof file === "string" ? readJson(join(dir, file)) : file]));
+}
+
 /**
  * #2 の書き出しを読む。`tools` は #2 の書き出しが入る前も型の検査を通るよう、置き場のファイルを実行の時に import し、形はここで照らす
  */
@@ -672,7 +680,7 @@ async function loadContracts(): Promise<ContractsInput> {
     resultSchemaOf: (op) => (resultSchemaOf as (op: unknown) => z.ZodType)(op),
     isPending: (shape) => (isPending as (shape: unknown) => boolean)(shape),
     maxItems,
-    dummy: parseDummy(readJson(GENERATED.dummy)),
+    dummy: parseDummy(readDummies()),
     itemExamples: fakeItems,
   };
 }
