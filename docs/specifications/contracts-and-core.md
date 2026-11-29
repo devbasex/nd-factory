@@ -9,7 +9,7 @@
 - **API の起点**（`apps/api/src/entries/`）: HTTP の振り分けの起点（`api-fn`）と、テーブルの移行（`migrate`）・版の数え（`census`）の起点。どれもまだアプリのスタックに入っていない
 - **CDK の部品**（`infra/lib/`）: テーブルの仕様からテーブルと索引を作る `ServiceTable` と、ルートの登録から HTTP のルートを作る `ApiRoutes`。これもアプリのスタックには入れていない
 
-操作ごとのアイテムの形・ハンドラー・理由のコードは、操作を受け持つ課題が後から足す。画面が呼ぶ操作の最初の形は、機能の画面の課題（#28）が書く（[api.md の決定 56](../design/api.md#決定-56-アイテムの形と理由のコードを-2-か所に持たないためスキーマの正本の操作の定義だけに置き全体の設計には決まりと受け持つ子を書く)）。今の操作の表は、`waiting_counts.get` のほかの全行が「形の未定」で、受け持つ課題の番号だけを持つ。操作の表の行の作り手（`operations/marks.ts` の `ownedBy(<受け持つ課題>)` が返す `read`・`write`・`human`）は、最後の引数に形（`item`・`result` と、省ける `reasons`・`examples`・`onceOnly`）を受けると形の決まった行を、受けなければ形の未定の行を作る。
+操作ごとのアイテムの形・ハンドラー・理由のコードは、操作を受け持つ課題が後から足す。画面が呼ぶ操作の最初の形は、機能の画面の課題（#28）が書く（[api.md の決定 56](../design/api.md#決定-56-アイテムの形と理由のコードを-2-か所に持たないためスキーマの正本の操作の定義だけに置き全体の設計には決まりと受け持つ子を書く)）。今の操作の表は、`waiting_counts.get` のほかの全行が「形の未定」で、受け持つ課題の番号だけを持つ。操作の表の行の作り手（`operations/marks.ts` の `ownedBy(<受け持つ課題>)` が返す `read`・`write`・`human`）は、最後の引数に形（`item`・`result` と、省ける `reasons`・`examples`・`onceOnly`・`targetId`）を受けると形の決まった行を、受けなければ形の未定の行を作る。
 
 ## 用語
 
@@ -186,12 +186,13 @@ graph LR
 | 14 | `item`・`result` | zod か `PendingShape`。`result` は `okItem`・`okList` が作る成功の封筒 | — |
 | 15 | `fields` | 入力欄の項目だけの形。`z.strictObject` か、`z.strictObject` だけの `z.discriminatedUnion`。判別の鍵は、どの枝も `z.literal` か `z.enum` で書く。入力欄どうしの条件（差し戻しのときだけ理由が必須など）は判別つきの union の枝で書く。`item` は `itemWith(fields, <ルートの ID・照合の値・冪等キー>)` で組む | `null` |
 | 16 | `after` | 書いた後に変わる読み出しの並び。1 件は `{ read: <読み出しの操作の名前>, target: "item.<項目>" か "result.item.<項目>", discriminator?: <fields の判別の鍵> }` | `[]` |
-| 17 | `reasons` | 操作ごとの理由のコード（`ITEM_REASONS` と同じコードは書けない）。権限の喪失を示さない理由は `keepsAccess: true` を持つ | `[]` |
-| 18 | `auditKeys` | 記録の行に写すアイテムの鍵の名前 | `[]` |
-| 19 | `order` | 一覧の並びの説明（`list` だけ） | `null` |
-| 20 | `examples` | `{ normal?, edge?, empty?, byRole?, after?, byProject? }`。書いた場面だけ、生成した見本を上書きする。`byRole` は席の役割ごと（`owner`・`member`）の `normal`、`byProject` はプロジェクトの ID ごとの一覧の見本、`after` は書いた後の読み出しの見本である。`after` の鍵は `<書き込みの操作の名前>` か `<書き込みの操作の名前>.<判別値>` で、値は行を作る書き込みなら k 件目の行（一覧）か結果（1 件）の並び、既にある行を変える書き込みなら行の ID を鍵にした `{ row, appended? }`（変えた後の行と足す行）の表 | `null` |
-| 21 | `description_en` | 英語の説明 | `"<verb> <entity>"` |
-| 22 | `owner` | 受け持つ課題 `#<番号>` | — |
+| 17 | `targetId` | 1 件の読み出しの、対象自身の ID の項目の名前。アイテムと結果の `item` の両方にある項目を書く。`null` なら、両方にある名前が `_id` で終わる項目が 1 つだけのときに、それを対象自身の ID とする。所属先の ID（`project_id` など）も両方にある読み出しは、これを書いて対象自身の ID を示す | `null` |
+| 18 | `reasons` | 操作ごとの理由のコード（`ITEM_REASONS` と同じコードは書けない）。権限の喪失を示さない理由は `keepsAccess: true` を持つ | `[]` |
+| 19 | `auditKeys` | 記録の行に写すアイテムの鍵の名前 | `[]` |
+| 20 | `order` | 一覧の並びの説明（`list` だけ） | `null` |
+| 21 | `examples` | `{ normal?, edge?, empty?, byRole?, after?, byProject? }`。書いた場面だけ、生成した見本を上書きする。`byRole` は席の役割ごと（`owner`・`member`）の `normal`、`byProject` はプロジェクトの ID ごとの一覧の見本、`after` は書いた後の読み出しの見本である。`after` の鍵は `<書き込みの操作の名前>` か `<書き込みの操作の名前>.<判別値>` で、値は行を作る書き込みなら k 件目の行（一覧）か結果（1 件）の並び、既にある行を変える書き込みなら行の ID を鍵にした `{ row, appended? }`（変えた後の行と足す行）の表 | `null` |
+| 22 | `description_en` | 英語の説明 | `"<verb> <entity>"` |
+| 23 | `owner` | 受け持つ課題 `#<番号>` | — |
 
 `defineOperation` は、次のどれかに当たる定義をモジュールの読み込みで例外にする（`check` の型検査とテストが先に落とす）。
 
@@ -201,6 +202,7 @@ graph LR
 - `onceOnly` の場所が成功の結果に無い・`null` を受けない・冪等キーの無い操作に書いてある
 - `fields` が `z.strictObject` でも `z.strictObject` だけの判別つきの union でもない（`z.object` は余分なキーを通し、`itemWith` が組むアイテムの合否と食い違うため）。判別の鍵が `z.literal` でも `z.enum` でもない枝を持つ（判別値ごとの見本を `checkAfter` が列挙できないため）。または refinement（`refine`・`superRefine`・`z.custom`）を中に持つ（refinement の条件は JSON Schema と OpenAPI に出ないため）
 - `after` を読む操作が持つ。`after` の読み出しの名前の形が違う。`target` が `item.<項目>`・`result.item.<項目>` の形でない、またはその項目がアイテムにも結果にも無い。`discriminator` が `fields` の判別つきの union の判別の鍵でない
+- `targetId` を書く操作か一覧の操作が持つ。または、その項目がアイテムか結果の `item` に無い
 - `examples.byRole` が `owner` と `member` の両方を配列で持たない。`examples.byProject` を一覧でない操作が持つ。`examples.after` を書く操作が持つ、またはその鍵の形が違う
 - `result` が成功の封筒の決まりを外れる。決まりは、`ok` を `z.literal(true)` で持つ `z.strictObject` であること、`list` は `ok`・`items`（配列）・`next_cursor`（文字列か `null`）を省けない項目で持つこと、ほかの動詞は `ok`・`item`（オブジェクトか、オブジェクトだけの和）を持つこと、入口 `user` はこのほかのキーを持たないこと、どの封筒も失敗のキー（`status`・`reason`・`fields`）を持たないこと
 
@@ -320,7 +322,7 @@ MCP のツールの入力の形は、`{"items": {"type": "array", "minItems": 1,
 - `create` の反映先の見本で、書き込みの k 件目の成功の結果と読み出しの k 件目の見本（k は 1〜`AFTER_ROWS`）の ID が無いか違うか、成功の結果の ID が前の件目と重なる
 - 一覧の `modify` の反映先の見本の鍵が、一覧に現れうる行（`normal` の行と、行を作る書き込みの見本の行）の ID とそろわない。足す行が鍵の行の ID を項目に持たない
 - 1 件の読み出しの `modify` の反映先の見本が空（ダミーが返す見本の先頭が無い）
-- 1 件の読み出しの、行の ID を鍵にした表の見本で、鍵の対象と違う対象の行を置いている。行が鍵の対象を表すかは、見本の `item` にある、読み出しの対象自身の ID の項目の値が鍵と同じかで照らす。対象自身の ID の項目は、読み出しのアイテム（入力）と結果の定義の `item` の両方にある、名前が `_id` で終わる項目で、操作の定義から 1 つに決まらなければ生成を止める。`previous_review_id` のような参照先の ID の項目が鍵と同じでも、対象自身の ID が違えば通さない。書き込みの反映先の項目の名前は使わない。書き込みの `target_review_id` と読み出しの結果の `review_id` のように、同じ ID を違う名前で持ってよい
+- 1 件の読み出しの、行の ID を鍵にした表の見本で、鍵の対象と違う対象の行を置いている。行が鍵の対象を表すかは、見本の `item` にある、読み出しの対象自身の ID の項目の値が鍵と同じかで照らす。対象自身の ID の項目は、読み出しの操作の定義の `targetId` が示す項目である。`targetId` が無ければ、読み出しのアイテム（入力）と結果の定義の `item` の両方にある、名前が `_id` で終わる項目を使う。その項目が 1 つに決まらなければ生成を止める。たとえば、所属先の `project_id` と対象の `review_id` の両方が入力と結果にある読み出しは、`targetId` に `review_id` を書かないと生成が止まる。`previous_review_id` のような参照先の ID の項目が鍵と同じでも、対象自身の ID が違えば通さない。書き込みの反映先の項目の名前は使わない。書き込みの `target_review_id` と読み出しの結果の `review_id` のように、同じ ID を違う名前で持ってよい
 
 `generated/dummy/` の直下の `.json` で、どの操作にも当たらないファイル（古いダミー）は、`check` で差に数え、`write` で消す。
 

@@ -692,11 +692,13 @@ function idFieldsOfShape(shape: unknown): string[] {
   return [...new Set(objects.flatMap((o) => Object.keys(o.shape as Record<string, unknown>).filter((k) => k.endsWith("_id"))))];
 }
 
-// 1 件の読み出しの対象自身の ID の項目の名前。読み出しのアイテム（入力）の ID の項目のうち、結果の定義の item にもあるもの。
+// 1 件の読み出しの対象自身の ID の項目の名前。操作の定義が targetId で示していれば、それを使う。
+// 示していなければ、読み出しのアイテム（入力）の ID の項目のうち、結果の定義の item にもあるものを使う。
 // 読み出しはこの項目で対象を指すので、結果の item の同じ項目が対象自身の ID である。
 // 結果の item のほかの ID の項目（previous_review_id のような参照先の ID）は対象自身を表さないので使わない。
-// 1 つに決まらなければ null（照らせないため、定義を直させる）
+// 所属先の ID（project_id など）も入出力の両方にあると 1 つに決まらないので null を返す（照らせないため、targetId を書かせる）
 function readTargetIdFieldOf(read: OperationDef): string | null {
+  if (read.targetId !== null) return read.targetId;
   if (isPending(read.item) || isPending(read.result) || !(read.result instanceof z.ZodObject)) return null;
   const inResult = new Set(idFieldsOfShape((read.result.shape as Record<string, unknown>)["item"]));
   const fields = idFieldsOfShape(read.item).filter((f) => inResult.has(f));
@@ -709,7 +711,7 @@ function readTargetIdFieldOf(read: OperationDef): string | null {
 // 違うと、ある対象を変えた後に別の対象の見本を返す。診断には鍵の値でなく位置を載せる
 function checkKeyedTargets(table: Record<string, AfterChange>, idField: string | null, label: string, add: (problem: string) => void): void {
   if (idField === null) {
-    add(`${label} の読み出しの対象自身の ID の項目が 1 つに決まらない（読み出しのアイテムと結果の定義の item の両方にある、名前が _id で終わる項目を 1 つにする）`);
+    add(`${label} の読み出しの対象自身の ID の項目が 1 つに決まらない（読み出しの操作の定義に targetId で対象自身の ID の項目を書く）`);
     return;
   }
   Object.entries(table).forEach(([key, change], k) => {

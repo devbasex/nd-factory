@@ -71,6 +71,7 @@ export type OperationInput<N extends string, I extends Shape, R extends ResultSh
   result: R;
   fields?: FieldsShape | null;
   after?: readonly AfterTarget[];
+  targetId?: string | null;
   reasons?: readonly ReasonDef[];
   auditKeys?: readonly string[];
   order?: string | null;
@@ -102,6 +103,9 @@ export type OperationDef<N extends string = string, I extends Shape = Shape, R e
   readonly fields: FieldsShape | null;
   // 書いた後に変わる読み出し。読む操作と反映先の無い書き込みは空
   readonly after: readonly AfterTarget[];
+  // 1 件の読み出しの、対象自身の ID の項目の名前（アイテムと結果の item の両方にある項目）。null なら、両方にある名前が _id で終わる項目が 1 つだけのときにそれを使う。
+  // 所属先の ID（project_id など）が入出力に共存する読み出しは、これを書いて対象自身の ID を示す
+  readonly targetId: string | null;
   readonly reasons: readonly ReasonDef[];
   readonly auditKeys: readonly string[];
   readonly order: string | null;
@@ -385,6 +389,17 @@ function checkAfter(name: string, access: Access, item: Shape, result: ResultSha
   }
 }
 
+const TARGET_ID = new RegExp(`^${SEGMENT}$`);
+
+// 対象自身の ID の項目は、一覧でない読む操作だけが持ち、アイテムと結果の item の両方にある
+function checkTargetId(name: string, access: Access, verb: string, item: Shape, result: ResultShape, targetId: string | null): void {
+  if (targetId === null) return;
+  if (access !== "read" || verb === "list") fail(name, "対象自身の ID の項目は、一覧でない読む操作だけが持つ");
+  if (!TARGET_ID.test(targetId)) fail(name, `対象自身の ID の項目の名前の形が違う: ${targetId}`);
+  if (!isPending(item) && schemasAt(item, [targetId]).length === 0) fail(name, `対象自身の ID の項目がアイテムに無い: ${targetId}`);
+  if (!isPending(result) && schemasAt(result, ["item", targetId]).length === 0) fail(name, `対象自身の ID の項目が結果の item に無い: ${targetId}`);
+}
+
 // 見本の種類を照らす。役割別は持ち主とメンバーの両方、プロジェクト別は一覧だけ、書いた後は読む操作だけが持つ
 function checkExampleKinds(name: string, access: Access, verb: string, examples: OperationExamples | null): void {
   if (examples === null) return;
@@ -416,6 +431,7 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
   const onceOnly = def.onceOnly ?? [];
   const fields = def.fields ?? null;
   const after = def.after ?? [];
+  const targetId = def.targetId ?? null;
   const examples = def.examples ?? null;
 
   if (endpoint === "user" && features.length === 0) fail(def.name, "受け口 user の操作は機能を 1 つ以上持つ");
@@ -437,6 +453,7 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
   checkOnceOnly(def.name, idempotencyKey, def.result, onceOnly);
   checkFields(def.name, fields);
   checkAfter(def.name, def.access, def.item, def.result, fields, after);
+  checkTargetId(def.name, def.access, verb, def.item, def.result, targetId);
   checkExampleKinds(def.name, def.access, verb, examples);
 
   return {
@@ -458,6 +475,7 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
     result: def.result,
     fields,
     after,
+    targetId,
     reasons,
     auditKeys: def.auditKeys ?? [],
     order,

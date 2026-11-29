@@ -68,6 +68,7 @@ describe("defineOperation", () => {
     expect(op.examples).toBeNull();
     expect(op.fields).toBeNull();
     expect(op.after).toEqual([]);
+    expect(op.targetId).toBeNull();
     expect(op.description_en).toBe("get sprints");
     expect(op.owner).toBe("#6");
   });
@@ -92,6 +93,7 @@ describe("defineOperation", () => {
       "result",
       "fields",
       "after",
+      "targetId",
       "reasons",
       "auditKeys",
       "order",
@@ -502,6 +504,18 @@ describe("defineOperation の入力欄と書いた後の反映先", () => {
     ["読み出しの名前の形が違う反映先", { after: [{ read: "approvals", target: "item.approval_id" }] }, /読み出し/],
   ] as const)("%s で投げる", (_label, over, why) => {
     expect(() => defineOperation(answerOp(over as never))).toThrow(why);
+  });
+
+  it("対象自身の ID の項目は、一覧でない読む操作が、アイテムと結果の item の両方にある項目だけを示せる", () => {
+    const withProject = {
+      item: z.strictObject({ project_id: idOf("prj"), sprint_id: idOf("spr") }),
+      result: okItem(z.strictObject({ project_id: idOf("prj"), ...sprint.shape })),
+    };
+    expect(defineOperation(base({ ...withProject, targetId: "sprint_id" })).targetId).toBe("sprint_id");
+    expect(() => defineOperation(base({ targetId: "no_such_id" }))).toThrow(/対象自身の ID の項目がアイテムに無い/);
+    expect(() => defineOperation(base({ item: withProject.item, targetId: "project_id" }))).toThrow(/対象自身の ID の項目が結果の item に無い/);
+    expect(() => defineOperation(base({ name: "sprints.list", result: okList(sprint), targetId: "sprint_id" }))).toThrow(/一覧でない読む操作/);
+    expect(() => defineOperation(answerOp({ targetId: "approval_id" }))).toThrow(/一覧でない読む操作/);
   });
 
   it("読む操作は反映先を持たない", () => {

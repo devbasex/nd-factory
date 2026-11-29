@@ -20,10 +20,10 @@ export type PendingOperation<N extends string> = OperationDef<N, PendingShape, P
 
 type Marks = Omit<OperationInput<string, PendingShape, PendingShape>, "name" | "item" | "result" | "owner">;
 
-// 行に渡す形。要素と結果の形と、形に結びつく理由・見本・1 回だけ返す値の場所
+// 行に渡す形。要素と結果の形と、形に結びつく理由・見本・1 回だけ返す値の場所・1 件の読み出しの対象自身の ID の項目
 export type OperationShape<I extends z.ZodType = z.ZodType, R extends SuccessEnvelope = SuccessEnvelope> = Pick<
   OperationInput<string, I, R>,
-  "item" | "result" | "reasons" | "examples" | "onceOnly"
+  "item" | "result" | "reasons" | "examples" | "onceOnly" | "targetId"
 >;
 
 // 形を渡した行は形の決まった定義に、渡さない行は形の未定の定義になる

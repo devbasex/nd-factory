@@ -966,6 +966,50 @@ describe("checkAfter", () => {
     ]);
   });
 
+  it("所属先の ID が入出力に共存する 1 件の読み出しは、targetId で示した対象自身の ID の項目で照らす", () => {
+    const other = `apr_01935b4e-7c2a-7d10-8f3e-${(124).toString(16).padStart(12, "0")}`;
+    // 読み出しの入力と結果は、対象自身の review_id と、所属先の project_id の両方を持つ
+    const getOf = (targetId: string | null) =>
+      defineOperation({
+        ...FIXTURE_REVIEW_GET,
+        item: z.strictObject({ project_id: idOf("prj"), review_id: idOf("apr") }),
+        result: okItem(z.strictObject({ project_id: idOf("prj"), review_id: idOf("apr"), state: z.enum(["waiting", "approved", "request_changes", "rejected"]) })),
+        targetId,
+        examples: {
+          normal: [{ ok: true, item: { project_id: PROJECT_A, review_id: REVIEW_ID, state: "waiting" } }],
+          edge: [],
+          after: Object.fromEntries(answers.map((a) => [`fixture_reviews.answer.${a}`, [{ ok: true, item: { project_id: PROJECT_A, review_id: REVIEW_ID, state: a } }]])),
+        },
+      });
+    const reopen = defineOperation({
+      name: "fixture_reviews.reopen",
+      features: ["F1"],
+      access: "write",
+      delegationKind: "run",
+      item: z.strictObject({ project_id: idOf("prj"), target_review_id: idOf("apr") }),
+      result: okItem(z.strictObject({ target_review_id: idOf("apr") })),
+      after: [{ read: "fixture_reviews.get", target: "item.target_review_id" }],
+      examples: { normal: [{ ok: true, item: { target_review_id: REVIEW_ID } }], edge: [] },
+      owner: "#28",
+    });
+    const getWith = (targetId: string | null, item: unknown) => {
+      const get = getOf(targetId);
+      return defineOperation({ ...get, examples: { ...get.examples, after: { ...get.examples?.after, "fixture_reviews.reopen": { [REVIEW_ID]: { row: { ok: true, item } } } } } });
+    };
+    const right = { project_id: PROJECT_A, review_id: REVIEW_ID, state: "waiting" };
+    const wrong = { project_id: PROJECT_A, review_id: other, state: "waiting" };
+    // 正常: targetId で review_id を示せば、鍵が対象自身の ID と同じ見本を通す
+    expect(checkAfter([getWith("review_id", right), reopen, FIXTURE_REVIEW_ANSWER])).toEqual([]);
+    // 異常: 対象自身の ID が鍵と違えば、所属先の ID が同じでも通さない
+    expect(checkAfter([getWith("review_id", wrong), reopen, FIXTURE_REVIEW_ANSWER])).toEqual([
+      expect.objectContaining({ operation: "fixture_reviews.reopen", problem: expect.stringContaining("鍵が、見本の行の、読み出しの対象自身の ID の項目の値と違う") }),
+    ]);
+    // targetId を書かなければ、review_id と project_id のどちらか決まらないので、targetId を書かせる
+    expect(checkAfter([getWith(null, right), reopen, FIXTURE_REVIEW_ANSWER])).toEqual([
+      expect.objectContaining({ operation: "fixture_reviews.reopen", problem: expect.stringContaining("targetId") }),
+    ]);
+  });
+
   it("z.enum で複数の答えをまとめた枝も、答えごとの見本を求める", () => {
     const fields = z.discriminatedUnion("answer", [
       z.strictObject({ answer: z.literal("approved") }),
