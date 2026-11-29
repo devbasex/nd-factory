@@ -28,10 +28,6 @@
     "owner": "#4"
   },
   {
-    "operation": "teams.list",
-    "owner": "#4"
-  },
-  {
     "operation": "teams.get",
     "owner": "#4"
   },
@@ -70,10 +66,6 @@
   {
     "operation": "invitations.delete",
     "owner": "#4"
-  },
-  {
-    "operation": "projects.list",
-    "owner": "#5"
   },
   {
     "operation": "projects.get",

@@ -13,7 +13,8 @@ export type FrameCounts = Extract<ResultOf<WaitingCountsOp>, { ok: true }>["item
 
 export type AppFrameProps = {
   current: NavId | null;
-  places: readonly Place[];
+  // 場所の一覧。読み込み中と読めないときは null で、一覧を出さない
+  places: readonly Place[] | null;
   // バッジの数。読み込み中と読めないときは null で、バッジを出さない
   counts: FrameCounts | null;
   // 今のプロジェクトのスプリントの一覧。プロジェクトを選んでいなければ null
@@ -90,7 +91,7 @@ export function AppFrame({ current, places, counts: frameCounts, sprintsPath, ba
           {t("nav.place")}
         </button>
         <div id={menu}>
-          {open ? (
+          {open && places !== null ? (
             places.length === 0 ? (
               <p className="nd-note">{t("nav.noPlaces")}</p>
             ) : (

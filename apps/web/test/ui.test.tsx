@@ -82,6 +82,16 @@ describe("枠", () => {
     expect(host.querySelector('a[href="/t/team_1"]')?.textContent).toBe("acme");
   });
 
+  it("場所の一覧を読めていない（null）ときは、開いても一覧も「切り替える先がありません」も出さない", () => {
+    const { host } = render(frame({ places: null }));
+    click(host.querySelector(".nd-place button"));
+    expect(host.querySelector(".nd-place li")).toBeNull();
+    expect(host.textContent).not.toContain("切り替える先がありません");
+    const empty = render(frame({ places: [] })).host;
+    click(empty.querySelector(".nd-place button"));
+    expect(empty.textContent).toContain("切り替える先がありません");
+  });
+
   it("プロジェクトを選んでいれば、スプリントはその一覧へのリンク", () => {
     const { host } = render(frame({ sprintsPath: "/p/prj_1" }));
     expect(host.querySelector('a[data-nav="sprints"]')?.getAttribute("href")).toBe("/p/prj_1");

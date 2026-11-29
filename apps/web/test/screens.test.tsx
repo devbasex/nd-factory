@@ -1,7 +1,9 @@
 import { act } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { App, type AppDeps } from "../src/app/App.tsx";
+import { App, type AppDeps, type FrameState, useFrameData } from "../src/app/App.tsx";
+import { frameClientOf, type RouteParams } from "../src/app/operations.ts";
+import type { RouteId } from "../src/routes/route-table.ts";
 import type { BootState } from "../src/app/boot.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import { ROUTES } from "../src/routes/route-table.ts";
@@ -28,7 +30,6 @@ function deps(over: Partial<AppDeps> = {}): AppDeps {
   return {
     i18n: createI18n("ja", "UTC", () => Date.parse("2026-01-03T00:00:00.000Z")),
     connectivity: { online: () => true, subscribe: () => () => {} },
-    frame: { places: [], sprintsPath: null, pending: 0, held: 0 },
     sender: () => async () => ({ kind: "aborted", reason: "session" }),
     placeholder: async () => ({ kind: "empty" }),
     reload: vi.fn(),
@@ -244,7 +245,7 @@ describe("App", () => {
       for (const l of listeners) l();
     });
     await vi.waitFor(() => expect(view.host.querySelector('[data-nav="approvals"] [data-count]')?.textContent).toBe("2"));
-    expect(frameSend).toHaveBeenCalledTimes(1);
+    expect(frameSend.mock.calls.filter(([call]) => call.name === "waiting_counts.get")).toHaveLength(1);
     view.done();
     window.history.replaceState(null, "", "/");
   });
@@ -254,5 +255,114 @@ describe("App", () => {
     expect(view.host.textContent).toContain("Waiting for sign-in");
     expect(document.documentElement.lang).toBe("en");
     view.done();
+  });
+});
+
+describe("useFrameData", () => {
+  const TEAM_A = "team_01935b4e-7c2a-7d10-8f3e-00000000000a";
+  const TEAM_B = "team_01935b4e-7c2a-7d10-8f3e-00000000000b";
+  const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-0000000000a1";
+  const OWNER = { userId: "u", fingerprint: "f" };
+  const reply = (results: unknown[]) => ({
+    kind: "response" as const,
+    status: 200,
+    result: { ok: true as const, results: results as never },
+    retryAfter: null,
+    date: null,
+    owner: OWNER,
+  });
+  const listPage = (items: unknown[], next: string | null = null) => reply([{ ok: true, items, next_cursor: next }]);
+
+  // 枠の 4 つの操作に答える送信の口。teams.list は 2 ページに分け、対象のチームの行を 2 ページ目に置く
+  const sender = (over: Partial<Record<string, ApiSender>> = {}) =>
+    vi.fn<ApiSender>(async (call) => {
+      const own = over[call.name];
+      if (own !== undefined) return own(call);
+      const cursor = (call.items[0] as { cursor?: string }).cursor;
+      switch (call.name) {
+        case "waiting_counts.get":
+          return reply([{ ok: true, item: { waiting: 2, stopped: 1 } }]);
+        case "teams.list":
+          return cursor === undefined
+            ? listPage([{ team_id: TEAM_A, name: "acme", my_role: "owner" }], "c-1")
+            : listPage([{ team_id: TEAM_B, name: "acme-lab", my_role: "member" }]);
+        case "projects.list":
+          return listPage([{ project_id: PROJECT, team_id: TEAM_A, name: "acme-web" }]);
+        default:
+          return { kind: "aborted", reason: "session" };
+      }
+    });
+
+  // 描いた枠の状態を外へ渡す。ルートの値は描き直しで替える
+  function probe(send: ApiSender, route: RouteId, params: RouteParams) {
+    const client = frameClientOf(send);
+    const seen: { frame: FrameState | null } = { frame: null };
+    function Probe({ route: r, params: p }: { route: RouteId; params: RouteParams }) {
+      seen.frame = useFrameData(client, r, p, true);
+      return null;
+    }
+    const view = render(<Probe route={route} params={params} />);
+    return { seen, move: (r: RouteId, p: RouteParams) => view.rerender(<Probe route={r} params={p} />) };
+  }
+
+  it("件数と場所の一覧を枠の操作の結果から作り、スプリントの行き先は今のルートのプロジェクトにする", async () => {
+    const { seen } = probe(sender(), "R3", { projectId: PROJECT });
+    await vi.waitFor(() => expect(seen.frame?.places).toHaveLength(3));
+    expect(seen.frame?.counts).toEqual({ waiting: 2, stopped: 1 });
+    expect(seen.frame?.places).toEqual([
+      { to: `/t/${TEAM_A}`, name: "acme" },
+      { to: `/t/${TEAM_B}`, name: "acme-lab" },
+      { to: `/p/${PROJECT}`, name: "acme-web" },
+    ]);
+    expect(seen.frame?.sprintsPath).toBe(`/p/${PROJECT}`);
+  });
+
+  it("前に開いたチームと役割が違っても、対象のチームの役割を渡す。対象の行が 2 ページ目にあっても読んでから決める", async () => {
+    const { seen, move } = probe(sender(), "R9", { teamId: TEAM_A });
+    await vi.waitFor(() => expect(seen.frame?.role(null)).toBe("owner"));
+    move("R11", { teamId: TEAM_B });
+    expect(seen.frame?.role(null)).toBe("member");
+    // R8 は、前に開いた R9・R11 のチームでなく、プロジェクトの割り当て先のチームで決める
+    move("R8", { projectId: PROJECT });
+    expect(seen.frame?.role({ team_id: TEAM_B })).toBe("member");
+    expect(seen.frame?.role({ team_id: TEAM_A })).toBe("owner");
+    expect(seen.frame?.role(null)).toBe("unknown");
+    expect(seen.frame?.sprintsPath).toBe(`/p/${PROJECT}`);
+  });
+
+  it("teams.list の全ページを読むまでは役割を unknown にする", async () => {
+    let release: (() => void) | undefined;
+    const second = new Promise<void>((resolve) => (release = resolve));
+    const send = sender({
+      "teams.list": async (call) => {
+        if ((call.items[0] as { cursor?: string }).cursor === undefined) {
+          return listPage([{ team_id: TEAM_A, name: "acme", my_role: "owner" }], "c-1");
+        }
+        await second;
+        return listPage([{ team_id: TEAM_B, name: "acme-lab", my_role: "member" }]);
+      },
+    });
+    const { seen } = probe(send, "R9", { teamId: TEAM_A });
+    await vi.waitFor(() => expect(seen.frame?.places).toEqual([{ to: `/p/${PROJECT}`, name: "acme-web" }]));
+    expect(seen.frame?.role(null)).toBe("unknown");
+    await act(async () => release?.());
+    await vi.waitFor(() => expect(seen.frame?.role(null)).toBe("owner"));
+  });
+
+  it("読めないときは場所の一覧と役割を出さず、スプリントの行き先はプロジェクトの無いルートで出さない", async () => {
+    const down: ApiSender = async () => ({ kind: "network", owner: OWNER });
+    const { seen } = probe(sender({ "teams.list": down, "projects.list": down, "waiting_counts.get": down }), "R9", { teamId: TEAM_A });
+    await settle();
+    expect(seen.frame?.places).toBeNull();
+    expect(seen.frame?.counts).toBeNull();
+    expect(seen.frame?.role(null)).toBe("unknown");
+    expect(seen.frame?.sprintsPath).toBeNull();
+  });
+
+  it("サインインの画面では枠の操作を読まない", async () => {
+    const send = sender();
+    probe(send, "R1", {});
+    await settle();
+    expect(send).not.toHaveBeenCalled();
   });
 });

@@ -1,0 +1,96 @@
+{
+  "operation": "teams.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+          "name": "acme",
+          "my_role": "owner"
+        },
+        {
+          "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a002",
+          "name": "acme-lab",
+          "my_role": "owner"
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "my_role": "member"
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": {
+    "owner": [
+      {
+        "ok": true,
+        "items": [
+          {
+            "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+            "name": "acme",
+            "my_role": "owner"
+          },
+          {
+            "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a002",
+            "name": "acme-lab",
+            "my_role": "owner"
+          }
+        ],
+        "next_cursor": null
+      }
+    ],
+    "member": [
+      {
+        "ok": true,
+        "items": [
+          {
+            "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+            "name": "acme",
+            "my_role": "member"
+          },
+          {
+            "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a002",
+            "name": "acme-lab",
+            "my_role": "member"
+          }
+        ],
+        "next_cursor": null
+      }
+    ]
+  },
+  "after": {},
+  "byProject": null
+}

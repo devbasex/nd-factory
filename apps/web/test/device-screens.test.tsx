@@ -137,7 +137,6 @@ describe("枠と端末のデータ", () => {
     const deps: AppDeps = {
       i18n: createI18n("ja", "UTC", () => 0),
       connectivity: { online: () => true, subscribe: () => () => {} },
-      frame: { places: [], sprintsPath: null, pending: 0, held: 0 },
       sender: () => async () => ({ kind: "aborted", reason: "session" }),
       placeholder: rows,
       reload: vi.fn(),

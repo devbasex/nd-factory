@@ -148,6 +148,26 @@
 
 枠の操作は、起動の組み立ての `sender` が `ready` の API の出所から作る送信の口で送る（下の「送信の口の場面」）。
 
+### 枠の場所の一覧と役割
+
+枠のデータ（件数・場所の一覧・スプリントの行き先・対象のチームの役割）は、`src/app/App.tsx` の `useFrameData` が枠の操作の読み出しから作る。起動の組み立ては固定の枠の値を渡さない。
+
+| 枠の部分 | 出所 |
+| --- | --- |
+| 待っている件数と止まった件数のバッジ | `waiting_counts.get`（上の「枠の件数」） |
+| 場所の一覧 | `teams.list` と `projects.list` の全ページ。API が返す順のまま、チームの行（R9 へのリンク）の後にプロジェクトの行（R3 へのリンク）を並べる |
+| スプリントの行き先 | 今のルートの `projectId` の R3。ルートにプロジェクトが無ければ持たず、押すと場所の一覧を開く |
+| 対象のチームの役割 | `teams.list` の対象の行の `my_role`（下の「ルートごとのクライアント」の `roleFor`） |
+
+- 一覧は `src/app/operations.ts` の `readAllPages` で、`next_cursor` が `null` になるまで、前のページの `next_cursor` をアイテムの `cursor` に入れて読む。途中のページで失敗したら、読めたページも捨てて失敗にする。カーソルが続き続けても、`MAX_PAGES`（100）ページで失敗にする。結果は、アイテムの 403・404 を `denied`、401 を `auth`、ほかの失敗（通信の失敗・送らなかった・5xx）を `temporary` に分ける
+- 読む契機は件数と同じで、画面を初めて表示したときと、接続が戻ったときである。サインイン画面では読まない。読み直しに失敗したら、前に読めた行を残す
+- 読み終わるまでと、`teams.list` と `projects.list` のどちらも読めないときは、場所の一覧を `null` にし、場所のメニューを開いても一覧も「切り替える先がありません」も出さない。片方だけ読めたときは、読めた方の行だけを出す
+- 役割は、画面へ `FrameState.role(project)` として渡す。R8 の画面は割り当て先を決める `projects.get` の結果を渡し、ほかのルートは `null` を渡す。`teams.list` の全ページを読むまでと、読めないときは `unknown` である。対象は前に開いたチームでなく、そのルートの対象だけで決める
+- ルートごとの機能の画面は `SCREENS` の表に置き、`route`・`deps`・`state`・`frame`（`FrameState`）・`online` を受ける。表に無いルートは仮の画面を出す。今の表は R14 だけである
+- 帯の確定待ちと保留の件数は、端末のデータを開いていなければ 0 である
+
+端末のデータのそろえ方の読み手（`src/app/device.ts` の `createReaders(send)`）は、段 1 の見られるプロジェクトとチームを、枠のクライアントで `projects.list` と `teams.list` の全ページから読む（`readAllPages`）。割り当ての移し・見ている画面・一覧・件の対象の読み出しは、それを読む画面の操作の形が決まるまで一時の失敗（`temporary`）を返し、何も消さない。
+
 ### 送信の口の場面
 
 起動の組み立ての `senderFor` は、場面に合う照合の関数を選んで送信の口（`ApiSender`）を作る。どの場面も、照合の関数は fetch の直前にサインインの錠（`SIGNIN_LOCK`）の中で呼ばれ、外れたら fetch を呼ばずに `aborted`（`session`）を返す。送るセッション（`owner`）が画面を開いたセッション（`opened`）と違えば、どの場面でも送らない。送ったリクエストの `Authorization` は、照合を通したセッションの token である。
@@ -257,7 +277,7 @@ mode `dummy` のビルド（`vite build --mode dummy`）のときだけ、起動
 
 ダミーの mode は、端末のデータベースと送る列とそろえ方の本物の部品を使い、送り先だけを作り物にする（`src/dummy/device.ts`）。`connection=pending` の確定待ちの 1 件は、共通の組み立て（`src/offline/item-build.ts` の `buildItem`）で組んで置く。対象の ID の末尾が `-closed` なら `state_mismatch`、`-changed` なら `version_mismatch` で確定待ちを拒む。
 
-枠の送信の口（ダミーのクライアントの `frameSend`。起動の組み立ての `sender` が返す）は、上の選び方で、生成したサンプル（`packages/contracts/generated/dummy/<操作>.json`）を返す。今サンプルを持つのは形を書いた `waiting_counts.get` だけで、ほかの操作には要求全体の 503 `unavailable` を返す。
+枠の送信の口（ダミーのクライアントの `frameSend`。起動の組み立ての `sender` が返す）は、上の選び方で、生成したサンプル（`packages/contracts/generated/dummy/<操作>.json`）を返す。今サンプルを持つのは形を書いた `teams.list`・`projects.list`・`waiting_counts.get` だけで、ほかの操作には要求全体の 503 `unavailable` を返す。`teams.list` は `role` の値に合う役割別の見本（どのチームも `my_role` が `owner` か `member`）を返す。
 
 #### 本番の成果物の検査
 
