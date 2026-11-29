@@ -46,7 +46,7 @@
 | Service Worker | `src/sw/` | 保存の規則（`cache-rules.ts`）・本体（`service-worker.ts`）・登録（`register.ts`） |
 | ダミーのクライアント | `src/dummy/` | クエリパラメータの読み取り・ダミーの送信の口と書いた後の記録・ダミーの時計・仮の画面の表示データ・つながり・端末のデータ |
 | 生成と検査のスクリプト | `scripts/` | 見た目の値の生成・ルートと操作の対応の生成・Service Worker のビルド・成果物のモジュールの一覧・ダミーの混入の検査 |
-| e2e の計測 | `e2e/support/` | 手数・ページの数・回線の絞り・押せる要素の大きさ |
+| e2e の計測 | `e2e/support/` | 手数・ページの数・回線の絞り・押せる要素の大きさ・描き分けの組の URL と端末のデータの消し方 |
 
 依存の向きは `main.tsx` → `app/` → `screens/` → `ui/`・`i18n/` で、`app/` が `routes/`・`offline/`・`sw/register.ts` を組む。`offline/`・`ui/`・`routes/` は `app/` と `screens/` を読まない。`dummy/` は起動の組み立ての動的な import だけが読む。`screens/` は、汎用のクライアント（`packages/contracts/src/client.ts`）と送信（`src/offline/api-transport.ts`・`src/offline/send.ts`）を値として import しない（依存関係の検査の規則 `screens-use-route-client-only`。型だけの import は通す）。大域の `fetch` を直に呼ぶのは `app/compose.ts` と `sw/service-worker.ts` だけである。
 
@@ -281,6 +281,8 @@ mode `dummy` のビルド（`vite build --mode dummy`）のときだけ、起動
 
 この課題は仕組みを作り、仮の画面で上限を超えると落ちることを確かめている。実際の操作の場面は、機能の画面（#28）がこの計測で書く。
 
+`apps/web/e2e/support/combos.ts` は、描き分けの組とアクセシビリティの検査が開くダミーの mode の URL（`comboUrl`）と、端末のデータを消す部品（`resetDevice`）を持つ。`resetDevice` は、画面の部品を読み込まない同じオリジンの空のページ（試験の中でネットワークの手前で返す）へ移ってから、端末のデータベース・ダミーの書き込みの記録（`sessionStorage`）・失効の世代（`localStorage`）を消す。画面を離れてから消すので、端末のデータベースの接続に消すのを待たされない。
+
 ## データ・設定
 
 | 保存先 | 置くもの |
@@ -357,6 +359,9 @@ API の CORS は `Date` ヘッダーを公開する（`infra/lib/app-stack.ts` �
 | --- | --- |
 | 16 本の path を直に開くと、その画面が出る。表に無い path は履歴を置き換えて `/` へ移る。3 つの戻り先は URL を保ったまま渡す | e2e（`routes.spec.ts`） |
 | 3 つの幅で、ナビゲーションの 4 つの行き先が同じ順で出る | e2e（`layout.spec.ts`） |
+| ナビゲーションの行き先のリンクは、名前を見える文字から取り（`aria-label` で上書きしない）、待ちの数の文は説明（`aria-describedby`）にだけ出す | 単体テスト（`ui.test.tsx`） |
+| 16 本 × 3 幅 × 15 組（`scenario` の 5 値 × `connection` の 3 値）を、1 本のルートと 1 つの幅ごとの 1 つのテストで順に開き、各組を端末のデータを消した状態から始める。期待は #28 の設計の「オンラインの空と見つからないの出し方」の表とオフラインの表から作り、まだ機能の画面でないルートは今の出し方の表（`INTERIM`）で見る。組の始めに消さないと、前の組の確定待ちが残って落ちる | e2e（`matrix.spec.ts`） |
+| 16 本 × 3 幅 × `scenario` の 5 値の描画で、axe-core のタグ `wcag2a`・`wcag2aa`・`wcag21a`・`wcag21aa`・`wcag22aa` の当たりが 0 件で、押せる要素が 44 px 以上 | e2e（`a11y.spec.ts`） |
 | どの幅でも、押せる要素が 44 px 未満だと落ちる | e2e（`layout.spec.ts`・`routes.spec.ts`） |
 | 部品の一覧とディレクトリの `*.tsx` が両方向で一致する | 単体テスト（`ui.test.tsx`） |
 | 画面の操作と、スキーマの正本の操作の一覧が対応する。生成物が古いと落ちる | `npm run generate:check` と単体テスト（`route-table.test.ts`） |
