@@ -147,6 +147,7 @@ function deviceOf(generation: AuthzGeneration) {
     },
     press: async () => null,
     withdraw: async () => "removed" as const,
+    remember: async () => {},
     sent: async () => {},
     records: { claim: async () => ({ kind: "session" }), update: async () => {}, remove: async () => {} },
   };

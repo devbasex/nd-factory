@@ -10,7 +10,7 @@ import type { Connectivity } from "../offline/connectivity.ts";
 import { CREATE, overlayConversation, prepareConversationWrite, withoutAnswer } from "../offline/conversation.ts";
 import { tagOf, unseal } from "../offline/crypto.ts";
 import { createDirectRecords, type DirectRecordStore } from "../offline/direct-records.ts";
-import { type DeviceDb, readOwner } from "../offline/db.ts";
+import { type DeviceDb, nextSeq, readOwner } from "../offline/db.ts";
 import { commitGuarded, type GuardedTx, type Owner, prepareGuard, sameBytes, sessionMatches } from "../offline/guarded-commit.ts";
 import { createHeldStore, type HeldStore, type HeldView, visibleFieldsOf } from "../offline/held-store.ts";
 import { MissingCheckError } from "../offline/operation-classes.ts";
@@ -86,6 +86,10 @@ type Conversation = { organizerId: string; projectId: string };
 
 // removed: 送る前の件を消した。held: 送信が始まっていた件を保留の件にした（保留の一覧で確かめる）。
 // enqueued: 取り下げの件を送る列に置いた。unconfirmed: 送り終えたが、写しに項目の ID がまだ無く取り下げられない
+// 画面の状態の写しの種類と、その対象の ID（利用者ごとの鍵で分かれるので、対象は 1 つだけ）
+export type ScreenStateKind = "last-conversation";
+export const STATE_TARGET = "self";
+
 export type WithdrawResult = Awaited<ReturnType<QueueSender["withdraw"]>>;
 
 export type ScreenDevice = {
@@ -98,6 +102,9 @@ export type ScreenDevice = {
   // 送る列の件を取り下げる。会話の投稿の先映しした行も写しから外す。
   // 結果は送り手の取り下げの結果（QueueSender.withdraw）のままで、画面は "removed" のときだけ項目を消す
   withdraw(answerTag: string, conversation?: Conversation): Promise<WithdrawResult>;
+  // 画面の状態（最後に開いた会話など）を端末のキャッシュ（暗号化）に置く。読むときは readSnapshot(kind, STATE_TARGET)。
+  // 見られないプロジェクトの値と、セッションが替わった後の値は置かない。置けなくても画面は続ける
+  remember(kind: ScreenStateKind, value: unknown): Promise<void>;
   // つながっている間に押した件の送信が終わるのを待つ
   sent(): Promise<void>;
   // 直に送る書き込みの「送信中」の記録の置き場（保留の件として暗号化して置く）。書き込みの部品（write.ts の createUnconfirmedStore）へ渡す
@@ -336,6 +343,19 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
     return result;
   }
 
+  async function remember(kind: ScreenStateKind, value: unknown): Promise<void> {
+    try {
+      await withAuthzLock("shared", async () => {
+        const guard = await prepareGuard(db, owner);
+        if (guard === null) return;
+        const write = await cache.prepareReplace(guard, kind, STATE_TARGET, value, await nextSeq(db));
+        if (write !== null) await commitGuarded(guard, write);
+      });
+    } catch (error) {
+      log.warn("画面の状態を保存できない", { kind, error: error instanceof Error ? error.name : "unknown" });
+    }
+  }
+
   return {
     snapshot: () => state,
     subscribe(listener) {
@@ -375,6 +395,7 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
       readSnapshot,
       press,
       withdraw,
+      remember,
       sent: () => sending,
       records,
       subscribe(listener) {

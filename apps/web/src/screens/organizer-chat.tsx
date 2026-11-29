@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { generatePath, Link, useLocation } from "react-router";
 import type { RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
@@ -34,6 +34,14 @@ export function OrganizerChatScreen({ client, io, self, params }: RouteScreenPro
   );
   const read = useScreenRead(spec, client, io);
   const organizer = read.kind === "rows" ? read.value : read.kind === "offline" ? read.value : null;
+  const openedId = organizer?.organizer_id ?? null;
+  const openedProject = organizer?.project_id ?? null;
+  const device = io.device;
+  // 開いた会話を端末のキャッシュに置き、次に R2 を開いたときにこの会話を出す（screens.md の R2）
+  useEffect(() => {
+    if (openedId === null || openedProject === null || device === null) return;
+    void device.remember("last-conversation", { organizer_id: openedId, project_id: openedProject });
+  }, [device, openedId, openedProject]);
 
   let body;
   if (read.kind === "loading") body = <Loading />;

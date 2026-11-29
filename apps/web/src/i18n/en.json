@@ -196,7 +196,8 @@
         "title": "No organizers yet"
       },
       "actions": {
-        "create": "Start an organizer"
+        "create": "Start an organizer",
+        "showList": "Show the list"
       },
       "items": {
         "stopped": "Stopped",

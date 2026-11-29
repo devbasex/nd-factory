@@ -392,6 +392,13 @@ textarea {
 .nd-organizers-chat {
   display: none;
 }
+/* スマートフォンの幅で最後に開いた会話があれば、一覧の代わりにその会話を出す */
+.nd-organizers[data-opened] .nd-organizers-list {
+  display: none;
+}
+.nd-organizers[data-opened] .nd-organizers-chat {
+  display: block;
+}
 .nd-chat-flow {
   list-style: none;
   padding: 0;
@@ -461,5 +468,11 @@ textarea {
   }
   .nd-organizers-chat {
     display: block;
+  }
+  .nd-organizers[data-opened] .nd-organizers-list {
+    display: block;
+  }
+  .nd-organizers-back {
+    display: none;
   }
 }

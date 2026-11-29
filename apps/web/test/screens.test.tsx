@@ -525,6 +525,45 @@ describe("オーガナイザーの一覧（R2）", () => {
     expect(host.querySelectorAll('[data-section="ended"] [data-organizer]')).toHaveLength(1);
   });
 
+  it("端末のキャッシュに最後に開いた会話があり今も一覧にあれば、その会話を開いて出す", async () => {
+    const { client } = chatClientOf<"R2">((name) =>
+      name === "organizers.list" ? listReply(ORGANIZERS) : name === "projects.list" ? listReply(PROJECTS) : listReply(MESSAGES),
+    );
+    const last = ORGANIZERS.find((o) => o.state !== "stopped" && o.state !== "ended")!;
+    const device = {
+      begin: async () => null,
+      apply: async () => "shown",
+      deny: async () => "held",
+      readSnapshot: async (kind: string) =>
+        kind === "last-conversation"
+          ? { kind: "value", value: { organizer_id: last.organizer_id, project_id: last.project_id }, receivedAt: 0, generation: 0 }
+          : { kind: "none" },
+      press: async () => null,
+      withdraw: async () => "removed",
+      remember: async () => {},
+      sent: async () => {},
+      records: { claim: async () => ({ kind: "session" }), update: async () => {}, remove: async () => {} },
+      subscribe: () => () => {},
+    } as unknown as ScreenDevice;
+    const { host } = render(<OrganizersScreen client={client} io={chatIo(device)} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />);
+    await until(() => expect(host.querySelector("[data-chat]")?.getAttribute("data-chat")).toBe(last.organizer_id));
+    // スマートフォンの幅では一覧の代わりに会話を出し、一覧へ戻る手を出す
+    expect(host.querySelector(".nd-organizers")?.hasAttribute("data-opened")).toBe(true);
+    click(buttonNamed(host, "一覧を出す"));
+    expect(host.querySelector(".nd-organizers")?.hasAttribute("data-opened")).toBe(false);
+  });
+
+  it("最後に開いた会話が無ければ、右の段には先頭の会話を出し、スマートフォンの幅では一覧を出す", async () => {
+    const { client } = chatClientOf<"R2">((name) =>
+      name === "organizers.list" ? listReply(ORGANIZERS) : name === "projects.list" ? listReply(PROJECTS) : listReply(MESSAGES),
+    );
+    const { host } = render(<OrganizersScreen client={client} io={chatIo()} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />);
+    await settle();
+    const first = sectionsOf(ORGANIZERS, NOW).stopped[0]!;
+    expect(host.querySelector("[data-chat]")?.getAttribute("data-chat")).toBe(first.organizer_id);
+    expect(host.querySelector(".nd-organizers")?.hasAttribute("data-opened")).toBe(false);
+  });
+
   it("オーガナイザーが 0 件のとき、空の状態と「オーガナイザーを立てる」を出す", async () => {
     const { client } = chatClientOf<"R2">((name) => (name === "projects.list" ? listReply(PROJECTS) : listReply([])));
     const { host } = render(<OrganizersScreen client={client} io={chatIo()} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />);
@@ -653,6 +692,7 @@ describe("オーガナイザーの会話（R15）", () => {
       readSnapshot: async () => ({ kind: "none" }),
       press: vi.fn(async () => "tag-1"),
       withdraw,
+      remember: async () => {},
       sent: () => new Promise<void>((resolve) => (release = resolve)),
       records: { claim: async () => ({ kind: "session" }), update: async () => {}, remove: async () => {} },
       subscribe: () => () => {},
@@ -690,6 +730,7 @@ describe("オーガナイザーの会話（R15）", () => {
       readSnapshot: async () => ({ kind: "none" }),
       press: vi.fn(async () => "tag-1"),
       withdraw,
+      remember: async () => {},
       sent: () => new Promise<void>(() => {}),
       records: { claim: async () => ({ kind: "session" }), update: async () => {}, remove: async () => {} },
       subscribe: () => () => {},

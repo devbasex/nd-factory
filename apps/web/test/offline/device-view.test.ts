@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { createClock } from "@nd-factory/core/clock";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createDeviceView, type DeviceViewDeps } from "../../src/app/device-view.ts";
+import { createDeviceView, type DeviceViewDeps, STATE_TARGET } from "../../src/app/device-view.ts";
 import { AUTHZ_GENERATION_KEY, generationStoreOf } from "../../src/offline/authz-generation.ts";
 import type { ListResult, ScreenRead } from "../../src/offline/sync.ts";
 import { NOW, OPS, sendSetup } from "./send-support.ts";
@@ -338,6 +338,19 @@ describe("画面の読み書きの入口", () => {
     expect(await screen.withdraw(tag, { organizerId: "org-1", projectId: "p-example" })).toBe("removed");
     expect(await t.db.count("outbox")).toBe(0);
     expect(await screen.readSnapshot("organizer-messages", "org-1")).toMatchObject({ value: [row] });
+    t.db.close();
+  });
+
+  it("最後に開いた会話を画面の状態として端末のキャッシュに置き、読み出せる", async () => {
+    const t = await setup();
+    await t.connect(true);
+    const { screen } = t.view;
+    await screen.apply((await screen.begin())!, conversation([]), [{ project: "p-example" }], () => {});
+    await screen.remember("last-conversation", { organizer_id: "org-1", project_id: "p-example" });
+    expect(await screen.readSnapshot("last-conversation", STATE_TARGET)).toMatchObject({
+      kind: "value",
+      value: { organizer_id: "org-1", project_id: "p-example" },
+    });
     t.db.close();
   });
 

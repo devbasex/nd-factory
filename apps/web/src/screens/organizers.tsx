@@ -1,5 +1,6 @@
-import { type FormEvent, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { generatePath, Link, useNavigate } from "react-router";
+import { STATE_TARGET } from "../app/device-view.ts";
 import type { RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
@@ -145,6 +146,26 @@ function CreateForm({ projects, onCreate, onCancel }: { projects: readonly Proje
   );
 }
 
+// 端末のキャッシュにある、最後に開いた会話（R15）のオーガナイザーの ID。読めない間と無いときは null
+function useLastConversation(device: RouteScreenProps<"R2">["io"]["device"]): string | null {
+  const [id, setId] = useState<string | null>(null);
+  useEffect(() => {
+    if (device === null) return;
+    let alive = true;
+    void device.readSnapshot("last-conversation", STATE_TARGET).then(
+      (found) => {
+        const value = found.kind === "value" ? (found.value as { organizer_id?: unknown } | null) : null;
+        if (alive && typeof value?.organizer_id === "string") setId(value.organizer_id);
+      },
+      () => {},
+    );
+    return () => {
+      alive = false;
+    };
+  }, [device]);
+  return id;
+}
+
 export function OrganizersScreen({ client, io, self }: RouteScreenProps<"R2">) {
   const { t, now } = useI18n();
   const navigate = useNavigate();
@@ -168,6 +189,9 @@ export function OrganizersScreen({ client, io, self }: RouteScreenProps<"R2">) {
   const read = useScreenRead(spec, client, io);
   const writer = useWriter(client, io, { returnTo: "/" });
   const online = io.online();
+  const lastOpened = useLastConversation(io.device);
+  // スマートフォンの幅で、最後に開いた会話の代わりに一覧を出すよう利用者が選んだ
+  const [showList, setShowList] = useState(false);
 
   // 照合できない間の印があるときは、確認のダイアログの後に新しいキーで立てる
   const [blind, setBlind] = useState<{ values: { project_id: string; title: string }; done: (k: MessageKey | null) => void } | null>(null);
@@ -231,9 +255,14 @@ export function OrganizersScreen({ client, io, self }: RouteScreenProps<"R2">) {
         ))}
       </ul>
     );
-    const selected = [...sections.stopped, ...sections.running, ...sections.ended][0];
+    const shown = [...sections.stopped, ...sections.running, ...sections.ended];
+    // 最後に開いた会話が今も一覧にあればその会話を出す。無ければ、PC とタブレットの幅では先頭の会話を右の段に出し、
+    // スマートフォンの幅では一覧だけを出す（screens.md の R2）
+    const last = lastOpened === null ? undefined : shown.find((o) => o.organizer_id === lastOpened);
+    const selected = last ?? shown[0];
+    const opened = last !== undefined && !showList;
     body = (
-      <div className="nd-organizers" data-state="rows">
+      <div className="nd-organizers" data-state="rows" data-opened={opened ? "" : undefined}>
         <div className="nd-organizers-list">
           {sections.stopped.length === 0 ? null : (
             <section aria-label={t("screens.organizers.items.stopped")} data-section="stopped">
@@ -255,6 +284,11 @@ export function OrganizersScreen({ client, io, self }: RouteScreenProps<"R2">) {
         </div>
         {selected === undefined ? null : (
           <div className="nd-organizers-chat" data-chat={selected.organizer_id}>
+            {opened ? (
+              <p className="nd-organizers-back">
+                <Button onClick={() => setShowList(true)}>{t("screens.organizers.actions.showList")}</Button>
+              </p>
+            ) : null}
             <h2>{selected.title}</h2>
             <Conversation key={selected.organizer_id} route="R2" client={client} io={io} self={self} organizer={selected} returnTo="/" />
           </div>

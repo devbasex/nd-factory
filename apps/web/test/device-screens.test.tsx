@@ -62,6 +62,7 @@ function fakeView(initial: Partial<DeviceSnapshot> = {}) {
       records: { claim: async () => ({ kind: "session" }), update: async () => {}, remove: async () => {} },
       press: vi.fn(async () => null),
       withdraw: vi.fn(async () => "removed" as const),
+      remember: vi.fn(async () => {}),
       sent: async () => {},
       subscribe: () => () => {},
     },
