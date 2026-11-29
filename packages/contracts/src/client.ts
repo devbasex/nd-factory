@@ -19,6 +19,7 @@ import {
   projectOf,
   type ResultOf,
   resultItemFieldOf,
+  resultMatchesRow,
   resultSchemaOf,
   rowIdOf,
   withoutOnceOnly,
@@ -236,11 +237,11 @@ function createPoolOf(doc: DummyDoc, op: OperationDef, item: unknown, ctx: Dummy
   return pool;
 }
 
-// 既にある行を変える書き込みが選べる成功の結果の並び。プロジェクト別の一覧で既にある行を変える反映先があれば、成功の結果が
-// 変える行の ID（一覧の行自身の ID の項目）や所属のプロジェクトの ID（PROJECT_FIELD）を持つとき、変えた後の見本の行と同じ値の結果だけに絞る
-// （別のプロジェクトの別の行を指す成功を返さない）。結果がその項目を持たなければ絞らない。変えた後の見本が無い行は lacksChangedRow が断つ
-function modifyPoolOf(doc: DummyDoc, op: OperationDef, item: unknown, ctx: DummyContext): unknown[] {
-  let pool = doc.normal;
+// 成功の結果の並び（pool）を、既にある行を変える反映先に合う結果だけに絞る。プロジェクト別の一覧で既にある行を変える反映先があれば、
+// 変えた後の見本の行と食い違わない結果（resultMatchesRow）だけを残す（別のプロジェクトの別の行を指す成功を返さない）。
+// 行を作る反映先も持つ書き込みは、作った件数を数える前に、作る側の並び（createPoolOf）をこれで絞る。変えた後の見本が無い行は lacksChangedRow が断つ
+function modifyPoolOf(pool: readonly unknown[], op: OperationDef, item: unknown, ctx: DummyContext): unknown[] {
+  let narrowed = [...pool];
   for (const a of op.after) {
     const path = afterPathOf(a.target);
     if (path === null || !isProjectTarget(ctx, a.read, path)) continue;
@@ -250,11 +251,9 @@ function modifyPoolOf(doc: DummyDoc, op: OperationDef, item: unknown, ctx: Dummy
     if (sample === undefined || Array.isArray(sample) || rowField === null || rowId === null || !Object.hasOwn(sample, rowId)) continue;
     const change = sample[rowId];
     if (!isChange(change)) continue;
-    const project = projectOf(change.row);
-    const agrees = (value: string | null, want: string | null) => value === null || value === want;
-    pool = pool.filter((result) => agrees(resultItemFieldOf(result, rowField), rowId) && agrees(resultItemFieldOf(result, PROJECT_FIELD), project));
+    narrowed = narrowed.filter((result) => resultMatchesRow(result, change.row, rowField));
   }
-  return pool;
+  return narrowed;
 }
 
 // 同じ要求の前のアイテムが、読み出しの名前と対象の ID の組ごとに新しく作った件数
@@ -334,16 +333,14 @@ function lacksChangedRow(ctx: DummyContext, op: OperationDef, item: unknown, res
 // プロジェクト別の一覧へプロジェクトの ID を反映先にして既にある行を変える書き込みの、変えた後の行が、反映先のプロジェクト
 // （アイテムか成功の結果の project_id。書いた後の記録はこのプロジェクトにひも付く）の行か。
 // 違えば、読み直した一覧（applyAfter は別のプロジェクトの行を混ぜない）に変更が出ないため、成功を返さない。
-// 成功の結果が行の ID か project_id を持つなら、それも変えた後の行と同じかを照らす（別の行を指す成功を返さない。選び方は modifyPoolOf）。ほかの反映先は照らさない
+// 反映先のプロジェクトの照らしはここだけで行う。成功の結果の行の ID と project_id は、選び方（modifyPoolOf）と同じ resultMatchesRow で照らす
+// （別の行を指す成功を返さない）。ほかの反映先は照らさない
 function changedInProject(ctx: DummyContext, target: AfterTarget, item: unknown, result: unknown, change: AfterChange): boolean {
   const path = afterPathOf(target.target);
   if (path === null || !isProjectTarget(ctx, target.read, path)) return true;
   const project = afterTargetIdOf(path, item, result);
   if (project === null || projectOf(change.row) !== project) return false;
-  const rowField = rowFieldOf(ctx.ops, target.read);
-  const resultRow = rowField === null ? null : resultItemFieldOf(result, rowField);
-  const resultProject = resultItemFieldOf(result, PROJECT_FIELD);
-  return (resultRow === null || resultRow === rowIdOf(change.row, rowField)) && (resultProject === null || resultProject === project);
+  return resultMatchesRow(result, change.row, rowFieldOf(ctx.ops, target.read));
 }
 
 // プロジェクト別の一覧へ、プロジェクトの ID を反映先にして行を作る書き込みの、作った行の見本（成功の結果の ID で引く）が、そのプロジェクトの行か。
@@ -453,7 +450,8 @@ function pickRead(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPic
 
 // 書き込みの見本の選び方。冪等の鍵の成功済み・failure・empty・成功の順に当てはめる。
 // 行を作る反映先を持つ書き込みは、反映先の組の作った件数 k（同じ要求の前のアイテムがその組に新しく作った件数 created を含む）の次の成功の結果を、
-// 選べる結果の並び（createPoolOf。プロジェクト別の一覧へ作るなら、そのプロジェクトの行の見本と組の結果だけ）から返し、
+// 選べる結果の並び（createPoolOf。プロジェクト別の一覧へ作るなら、そのプロジェクトの行の見本と組の結果だけ。同じ書き込みが既にある行も変えるなら、
+// さらに modifyPoolOf で変えた後の行に合う結果だけ）から返し、
 // 並びを使い切れば要求全体の 503（並びは見本の上限 AFTER_ROWS 件まで。生成の照らしが照らす件数）。冪等の再送と失敗したアイテムは created に数えない。
 // 既にある対象を変えるだけの書き込みは、選べる結果の並び（modifyPoolOf。プロジェクト別の一覧なら変えた後の行と同じ ID の結果だけ）から要求の中の位置で選ぶ
 function pickWrite(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPick, at: WriteAt, ctx: DummyContext): Reply {
@@ -470,10 +468,11 @@ function pickWrite(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPi
   }
   if (pick.scenario === "empty" && doc.empty !== null) return { status: 200, body: doc.empty };
   if (doc.normal.length === 0) return UNAVAILABLE;
-  const pool = createPoolOf(doc, op, item, ctx);
+  // 行を作る反映先を持つ書き込みも、同じ書き込みが既にある行を変える反映先に合う結果へ先に絞り、その並びの中で作った件数を数える
+  const pool = modifyPoolOf(createPoolOf(doc, op, item, ctx), op, item, ctx);
   const made = createdCountOf(op, item, pick, created, ctx, pool);
   if (made < 0) {
-    const changes = modifyPoolOf(doc, op, item, ctx);
+    const changes = modifyPoolOf(doc.normal, op, item, ctx);
     return changes.length === 0 ? UNAVAILABLE : { status: 200, body: changes[index % changes.length] };
   }
   const result = pool[made];

@@ -333,6 +333,15 @@ export function projectOf(row: unknown): string | null {
   return stringAt(row, PROJECT_FIELD);
 }
 
+// 既にある行を変える書き込みの成功の結果が、変えた後の行（row）と食い違わないか。結果の item が行自身の ID の項目（rowField）か
+// 所属のプロジェクトの ID（PROJECT_FIELD）を持つなら、どちらも row と同じ値のときだけ真で、持たない項目は照らさない。
+// ダミーの選び方（client.ts の modifyPoolOf）・成功の検査（changedInProject）・生成の照らし（artifacts.ts の checkAfter）が、この 1 つの規則で照らす
+export function resultMatchesRow(result: unknown, row: unknown, rowField: string | null): boolean {
+  const resultRow = rowField === null ? null : resultItemFieldOf(result, rowField);
+  const resultProject = resultItemFieldOf(result, PROJECT_FIELD);
+  return (resultRow === null || resultRow === rowIdOf(row, rowField)) && (resultProject === null || resultProject === projectOf(row));
+}
+
 // 1 回だけ返す値を null に替えた写し（冪等の鍵の 2 回目に返す値）。場所は操作の定義の onceOnly（"item.token" の形）だけで、
 // ほかの値は形を変えない。配列は要素ごとに同じ場所を替え、場所が無い結果（失敗の要素など）はそのまま。API とダミーの両方が使う
 function nullAt(value: unknown, segments: readonly string[]): unknown {

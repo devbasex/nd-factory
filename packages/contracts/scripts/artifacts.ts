@@ -27,6 +27,7 @@ import {
   PROJECT_FIELD,
   projectOf,
   resultItemFieldOf,
+  resultMatchesRow,
   resultSchemaOf,
   rowIdOf,
   type Shape,
@@ -644,7 +645,8 @@ function rowsOf(result: unknown): Row[] {
 // 書いた後の反映先と読み出しの側の見本を照らす（設計の「ダミーのクエリパラメータ」）。
 // 読み出しが表にあるか、判別値の枝ごとに見本があるかを照らし、見本ごとに反映先の種類（afterKindOf。ダミーの選び方と同じ規則）で次を照らす。
 // 行を作る反映先（create）は、k 件目の成功の結果と読み出しの側の k 件目の見本が、createdIdsOf の取り方（一覧は行の ID、1 件の読み出しは反映先の項目）で同じ ID か。
-// 既にある行を変える一覧の反映先は、見本の鍵が一覧に現れうる行の ID とそろい、足す行が鍵の行を指すか。
+// 既にある行を変える一覧の反映先は、見本の鍵が一覧に現れうる行の ID とそろい、足す行が鍵の行を指すか。プロジェクト別の一覧でプロジェクトの ID を
+// 反映先にするなら、鍵の行ごとにダミーが選べる成功の結果があるか（checkModifyResults）。
 // 既にある対象を変える 1 件の読み出しの反映先は、見本があり、並びの見本はどれも反映先の項目に対象の ID を持ち、その ID が重ならないか
 export function checkAfter(ops: readonly OperationDef[]): ExampleProblem[] {
   const problems: ExampleProblem[] = [];
@@ -695,6 +697,7 @@ export function checkAfter(ops: readonly OperationDef[]): ExampleProblem[] {
           if (projects !== null) checkCreatedProjects(write, sample, projects, path, add);
         } else if (list && !Array.isArray(sample)) {
           checkModified(read, after, sample, rowField ?? "", target.appendedRef, projects, add);
+          if (projects !== null && path.field === PROJECT_FIELD) checkModifyResults(write, sample, rowField, createsRows(write, byName), add);
         } else if ((Array.isArray(sample) ? sample.length : Object.keys(sample).length) === 0) {
           add(`${target.read} の ${label} の書いた後の見本が空`);
         } else if (Array.isArray(sample)) {
@@ -826,6 +829,41 @@ function checkModified(
     if (projects !== null && projectOf(change.appended) !== projectOf(change.row)) {
       add(`変えた後の見本の ${k + 1} 個目の足す行の project_id が、変えた後の行の project_id と違う`);
     }
+  });
+}
+
+// プロジェクト別の見本を持つ一覧で、プロジェクトの ID を反映先にして既にある行を変える書き込み: 変えた後の見本の鍵の行ごとに、
+// ダミーが選べる成功の結果（client.ts の modifyPoolOf と同じ resultMatchesRow で、変えた後の行と食い違わない結果）が 1 件以上ある。
+// 無いと、一覧に出たその行を更新するたびに要求全体の 503 になる。行を作る反映先も持つ書き込みは、ダミーが先頭の AFTER_ROWS 件から選ぶため、その中で探す。
+// 診断には鍵の値でなく位置を載せる
+function checkModifyResults(
+  write: OperationDef,
+  table: Record<string, AfterChange>,
+  rowField: string | null,
+  creates: boolean,
+  add: (problem: string) => void,
+): void {
+  const normal = examplesOf(write).normal;
+  const results = creates ? normal.slice(0, AFTER_ROWS) : normal;
+  Object.values(table).forEach((change, k) => {
+    if (!results.some((result) => resultMatchesRow(result, change.row, rowField))) {
+      add(`変えた後の見本の ${k + 1} 個目の行に合う成功の結果が、書き込みの見本（normal${creates ? ` の先頭 ${AFTER_ROWS} 件` : ""}）に無い（その行の更新がいつも 503 になる）`);
+    }
+  });
+}
+
+// 書き込みが、どれかの反映先に行を作るか（反映先の種類が create の見本を持つか）。ダミーと同じ afterKindOf で決める
+function createsRows(write: OperationDef, byName: ReadonlyMap<string, OperationDef>): boolean {
+  return write.after.some((target) => {
+    const read = byName.get(target.read);
+    const path = afterPathOf(target.target);
+    if (read === undefined || path === null) return false;
+    const keys =
+      target.discriminator === undefined ? [afterSampleKey(write.name)] : discriminatorValuesOf(write.fields).map((v) => afterSampleKey(write.name, v));
+    return keys.some((key) => {
+      const sample = examplesOf(read).after[key];
+      return Array.isArray(sample) && afterKindOf(read.verb === "list", path, sample) === "create";
+    });
   });
 }
 
