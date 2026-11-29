@@ -506,6 +506,19 @@ export function Conversation({ client: anyClient, io, self, organizer, returnTo 
       ),
   ].filter((r) => r.withdrawn_at === null && !hidden.has(r.message_id ?? r.answer_tag ?? ""));
 
+  // 開いたときと末尾の項目が変わったとき（送った後など）に最新へ送る。古い項目を先頭に足しても末尾は変わらないので送らない。
+  // 流れが自分でスクロールする幅（R2 の右の段）では流れの中だけを送り、ほかは画面を会話の下端まで送る
+  const flowRef = useRef<HTMLOListElement>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+  const latest = shown.at(-1);
+  const latestKey = latest?.message_id ?? latest?.answer_tag ?? null;
+  useEffect(() => {
+    const flow = flowRef.current;
+    if (latestKey === null || flow === null) return;
+    if (getComputedStyle(flow).overflowY === "auto") flow.scrollTop = flow.scrollHeight;
+    else endRef.current?.scrollIntoView?.({ block: "end" });
+  }, [latestKey]);
+
   return (
     <section className="nd-chat" aria-label={t("screens.organizerChat.items.flow")}>
       {read.kind === "loading" ? <Loading /> : null}
@@ -520,7 +533,8 @@ export function Conversation({ client: anyClient, io, self, organizer, returnTo 
           <Button onClick={read.loadMore}>{t("screens.organizerChat.actions.older")}</Button>
         </p>
       )}
-      <ol className="nd-chat-flow" data-state={read.kind === "loading" ? undefined : "messages"}>
+      {/* 自分でスクロールする幅では、押せる項目が無くてもキーボードで送れるようにする */}
+      <ol ref={flowRef} tabIndex={0} className="nd-chat-flow" data-state={read.kind === "loading" ? undefined : "messages"}>
         {shown.map((row) => (
           <Item
             key={row.message_id ?? row.answer_tag}
@@ -547,6 +561,7 @@ export function Conversation({ client: anyClient, io, self, organizer, returnTo 
         </p>
       )}
       {ended ? null : creator ? <Composer onSend={send} /> : <p className="nd-note" data-composer="creator-only">{t("screens.organizerChat.states.creatorOnly")}</p>}
+      <div ref={endRef} className="nd-chat-end" />
       {asking === null ? null : (
         <WithdrawDialog
           onConfirm={(reason) => {

@@ -732,6 +732,20 @@ describe("オーガナイザーの会話（R15）", () => {
     });
   });
 
+  it("開くと最新へ送り、古い項目を先頭に足しても送り直さない", async () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    const older = { ...MESSAGES[0]!, message_id: "msg_01935b4e-7c2a-7d10-8f3e-00000000f003", body: "作り物の古い指示" };
+    const { host } = conversation(ACTIVE, SAMPLE_SELF_ID, (_name, sent) =>
+      sent[0]!["cursor"] === undefined ? [{ ok: true, items: MESSAGES, next_cursor: "older" }] : listReply([older]),
+    );
+    await until(() => expect(scrolled).toHaveBeenCalledTimes(1));
+    click(buttonNamed(host, "古い項目を読む"));
+    await until(() => expect(items(host)).toHaveLength(MESSAGES.length + 1));
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  });
+
   it("続きがあれば「古い項目を読む」を出し、古いページを先頭に足す", async () => {
     const older = { ...MESSAGES[0]!, message_id: "msg_01935b4e-7c2a-7d10-8f3e-00000000f002", body: "作り物の古い指示" };
     const { host } = conversation(ACTIVE, SAMPLE_SELF_ID, (_name, sent) =>

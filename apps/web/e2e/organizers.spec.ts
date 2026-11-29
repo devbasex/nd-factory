@@ -95,3 +95,9 @@ test("会話の項目は種類ごとに出し分け、答えの Markdown は生�
   await expect(boxed).toContainText("承認は承認の画面のボタンで行います");
   await expect(boxed.getByRole("link", { name: "承認の画面を開く" })).toHaveAttribute("href", /\/approvals\/apr_/);
 });
+
+test("会話を開くと最新の項目と入力欄が画面の中に出る", async ({ page }) => {
+  await page.goto(CHAT);
+  await expect(flow(page).locator("> li").last()).toBeInViewport();
+  await expect(page.getByRole("button", { name: "送る" })).toBeInViewport();
+});
