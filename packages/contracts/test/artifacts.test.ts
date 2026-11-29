@@ -15,7 +15,7 @@ import {
   fakeExamples,
 } from "../scripts/artifacts.ts";
 import { idOf } from "../src/ids.ts";
-import { defineOperation, itemReasonsOf, okItem, okList, type OperationDef, pendingShape, resultSchemaOf } from "../src/operation.ts";
+import { defineOperation, isPending, itemReasonsOf, okItem, okList, type OperationDef, pendingShape, resultSchemaOf } from "../src/operation.ts";
 import { OPERATIONS } from "../src/operations/index.ts";
 import { settingsSchema } from "../src/settings.ts";
 import { awsAccountId, money } from "../src/values.ts";
@@ -611,7 +611,8 @@ describe("buildReasons・buildRoutes・buildPending", () => {
 
   it("形の未定の操作と受け持つ子", () => {
     const pending = buildPending(ALL);
-    expect(pending).toHaveLength(OPERATIONS.length);
+    expect(pending).toHaveLength(OPERATIONS.filter((op) => isPending(op.item) || isPending(op.result)).length);
+    expect(pending.find((p) => p.operation === "waiting_counts.get")).toBeUndefined();
     expect(pending.find((p) => p.operation === "projects.get")).toEqual({ operation: "projects.get", owner: "#5" });
     const half = defineOperation({ ...FIXTURE_LIST, name: "fixture_notes.find", order: null, result: pendingShape("#9"), owner: "#9" });
     expect(buildPending([half])).toEqual([{ operation: "fixture_notes.find", owner: "#9" }]);

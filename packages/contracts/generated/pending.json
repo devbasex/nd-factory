@@ -128,10 +128,6 @@
     "owner": "#5"
   },
   {
-    "operation": "waiting_counts.get",
-    "owner": "#6"
-  },
-  {
     "operation": "issue_candidates.list",
     "owner": "#6"
   },

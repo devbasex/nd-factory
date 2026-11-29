@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import waitingCounts from "@nd-factory/contracts/generated/dummy/waiting_counts.get.json";
 import { composeApp } from "../src/app/compose.ts";
 import { createConnectivity } from "../src/offline/connectivity.ts";
 
@@ -30,6 +31,22 @@ describe("composeApp", () => {
     expect(await deps.placeholder()).toEqual({ kind: "empty" });
     expect(document.documentElement.dataset["nd"]).toBeUndefined();
     expect(deps.frame.pending).toBe(0);
+  });
+
+  it("本番の mode の枠の送信の口は、送信の口ができるまで fetch を呼ばずに送らない", async () => {
+    const deps = await composeApp({ window });
+    const fetch = vi.spyOn(window, "fetch");
+    expect(await deps.frameSend({ name: "waiting_counts.get", items: [{}] })).toEqual({ kind: "aborted", reason: "session" });
+    expect(fetch).not.toHaveBeenCalled();
+    fetch.mockRestore();
+  });
+
+  it("dummy の mode の枠の送信の口は、waiting_counts.get に生成したサンプルを返す", async () => {
+    vi.stubEnv("MODE", "dummy");
+    window.history.replaceState(null, "", "/");
+    const deps = await composeApp({ window });
+    const reply = await deps.frameSend({ name: "waiting_counts.get", items: [{}] });
+    expect(reply).toMatchObject({ kind: "response", status: 200, result: { ok: true, results: [waitingCounts.normal[0]] } });
   });
 
   it("dummy の mode ではダミーの表示データとつながりに替わる", async () => {

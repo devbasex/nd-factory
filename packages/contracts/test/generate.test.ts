@@ -11,7 +11,7 @@ import { money } from "../src/values.ts";
 import { FIXTURE_OPERATIONS } from "./fixtures/operations.ts";
 
 const OUTPUTS = ["packages/contracts/schema/settings.schema.json", "infra/settings.example.json", "docs/operations/setup.md"];
-// 操作の表からの生成物。今の操作はどれも形の未定のため、ダミーは index.json だけ
+// 操作の表からの生成物。ダミーは index.json と、形を書いた操作の分だけ
 const GENERATED = [
   `${GENERATED_DIR}/operations.schema.json`,
   `${GENERATED_DIR}/openapi.json`,
@@ -20,6 +20,7 @@ const GENERATED = [
   `${GENERATED_DIR}/reasons.json`,
   `${GENERATED_DIR}/pending.json`,
   `${DUMMY_DIR}/index.json`,
+  `${DUMMY_DIR}/waiting_counts.get.json`,
 ];
 const FIXTURE_DUMMIES = FIXTURE_OPERATIONS.map((op) => `${DUMMY_DIR}/${op.name}.json`);
 

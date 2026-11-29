@@ -1,6 +1,7 @@
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { RouterProvider } from "react-router";
 import { type I18n, I18nContext } from "../i18n/context.ts";
+import type { ApiSender } from "../offline/api-transport.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
 import type { RouteDef } from "../routes/route-table.ts";
 import { createAppRouter } from "../routes/router.tsx";
@@ -9,20 +10,19 @@ import { HeldListDialog } from "../screens/held-list.tsx";
 import type { PlaceholderAction, PlaceholderData, PlaceholderDevice } from "../screens/placeholder.tsx";
 import { SigninScreen } from "../screens/signin.tsx";
 import type { CATALOG } from "../ui/catalog.ts";
-import { AppFrame, type Place } from "../ui/app-frame.tsx";
+import { AppFrame, type FrameCounts, type Place } from "../ui/app-frame.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { OfflineBanner } from "../ui/offline-banner.tsx";
 import type { BootState } from "./boot.ts";
 import type { DEVICE_PARTS } from "./device.ts";
 import { type DeviceView, EMPTY_DEVICE } from "./device-view.ts";
+import { frameClientOf, type RouteClient } from "./operations.ts";
 
 const PlaceholderScreen = lazy(async () => ({ default: (await import("../screens/placeholder.tsx")).PlaceholderScreen }));
 
 export type FrameData = {
   places: readonly Place[];
-  waiting: number;
-  stopped: number;
   sprintsPath: string | null;
   // 帯に出す確定待ちと保留の数
   pending: number;
@@ -33,6 +33,8 @@ export type AppDeps = {
   i18n: I18n;
   connectivity: Connectivity;
   frame: FrameData;
+  // 枠の操作を送る口。バッジの数をここから読む
+  frameSend: ApiSender;
   // 仮の画面の表示データ。本番の組み立ては行の無いデータを渡す
   placeholder: () => Promise<PlaceholderData>;
   reload: () => void;
@@ -89,17 +91,40 @@ function Banner({ online, frame }: { online: boolean; frame: FrameData }) {
   );
 }
 
-function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state: ReadyState }) {
+// バッジの数を waiting_counts.get から読む。読み終わるまでと読めないときは null。
+// つながっていないときは送らず、つながりが戻ったら読み直す。つながりが変わる前に始めた読み取りの結果は捨てる
+function useFrameCounts(client: RouteClient<"frame">, skip: boolean, online: boolean): FrameCounts | null {
+  const [counts, setCounts] = useState<FrameCounts | null>(null);
+  useEffect(() => {
+    if (skip || !online) return;
+    let live = true;
+    void client.call("waiting_counts.get", [{}]).then(
+      (reply) => {
+        if (!live || reply.kind !== "response" || !reply.result.ok) return;
+        const [first] = reply.result.results;
+        if (first?.ok) setCounts(first.item);
+      },
+      // 読めなければバッジを出さない
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [client, skip, online]);
+  return counts;
+}
+
+function Screen({ route, deps, state, frameClient }: { route: RouteDef; deps: AppDeps; state: ReadyState; frameClient: RouteClient<"frame"> }) {
   const online = useOnline(deps.connectivity);
   const device = useContext(DeviceContext);
+  const counts = useFrameCounts(frameClient, route.id === "R1", online);
   if (route.id === "R1") return <SigninScreen offline={!online} onSignin={() => void state.relogin()} />;
-  const { places, waiting, stopped, sprintsPath } = deps.frame;
+  const { places, sprintsPath } = deps.frame;
   return (
     <AppFrame
       current={route.nav}
       places={places}
-      waiting={waiting}
-      stopped={stopped}
+      counts={counts}
       sprintsPath={sprintsPath}
       banner={<Banner online={online} frame={deps.frame} />}
     >
@@ -115,7 +140,10 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
 }
 
 function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
-  const [router] = useState(() => createAppRouter((route) => <Screen route={route} deps={deps} state={state} />));
+  const [router] = useState(() => {
+    const frameClient = frameClientOf(deps.frameSend);
+    return createAppRouter((route) => <Screen route={route} deps={deps} state={state} frameClient={frameClient} />);
+  });
   const [device, setDevice] = useState<PlaceholderDevice>();
   const offlineData = deps.offlineData;
   useEffect(() => {

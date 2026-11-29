@@ -1,5 +1,9 @@
+import { createClock } from "@nd-factory/core/clock";
+import { createDummyTransport, createOperationClient, type DummyDoc, type DummyScenario } from "@nd-factory/contracts/client";
+import waitingCounts from "@nd-factory/contracts/generated/dummy/waiting_counts.get.json";
 import type { AppDeps, FrameData } from "../app/App.tsx";
 import type { AuthClient } from "../app/boot.ts";
+import type { ApiSender } from "../offline/api-transport.ts";
 import { type Connectivity, createConnectivity } from "../offline/connectivity.ts";
 import type { PlaceholderData } from "../screens/placeholder.tsx";
 import { DUMMY_ACTIONS, openDummyDevice } from "./device.ts";
@@ -27,12 +31,38 @@ const SCENARIOS: Record<string, () => Promise<PlaceholderData>> = {
   slow: () => new Promise((resolve) => setTimeout(() => resolve(ROWS), SLOW_MS)),
 };
 
+// 形の決まった操作の、生成したサンプル。ここに無い操作は送り手が 503 を返す
+const DOCS = { "waiting_counts.get": waitingCounts as DummyDoc };
+
+const DUMMY_SCENARIOS: readonly string[] = ["normal", "empty", "error", "slow", "notFound"] satisfies DummyScenario[];
+
+const SESSION = { userId: "example-user-sub", fingerprint: "dummy-fingerprint" };
+
+// 生成したサンプルを返す送信の口。つながっていなければ送らない
+function dummySender(connectivity: Connectivity, scenario: DummyScenario): ApiSender {
+  const client = createOperationClient(createDummyTransport(DOCS, () => scenario));
+  const clock = createClock();
+  return async (call) => {
+    if (!connectivity.online()) return { kind: "network", owner: SESSION };
+    const result = await client.call(call.name as never, call.items as never);
+    return {
+      kind: "response",
+      status: result.ok ? 200 : result.status,
+      result,
+      retryAfter: null,
+      date: new Date(clock.epochMs()).toUTCString(),
+      owner: SESSION,
+    };
+  };
+}
+
 export type DummyApp = {
   placeholder: () => Promise<PlaceholderData>;
   connectivity: Connectivity;
   seedPending: boolean;
   offlineData: NonNullable<AppDeps["offlineData"]>;
   frame: FrameData;
+  frameSend: ApiSender;
   fetch: typeof fetch;
   createAuth: () => AuthClient;
 };
@@ -62,12 +92,11 @@ export function createDummyApp(url: URL): DummyApp {
     offlineData: { open: () => openDummyDevice(connectivity, seedPending), actions: DUMMY_ACTIONS },
     frame: {
       places: [{ to: "/t/team_00000000-0000-7000-8000-000000000001", name: "acme" }],
-      waiting: 2,
-      stopped: 0,
       sprintsPath: "/p/prj_00000000-0000-7000-8000-000000000001",
       pending: 0,
       held: 0,
     },
+    frameSend: dummySender(connectivity, DUMMY_SCENARIOS.includes(scenario) ? (scenario as DummyScenario) : "normal"),
     // 設定の値と利用者の読み出しだけに答え、外へは何も送らない
     fetch: async (input) =>
       Response.json(String(input) === "/config.json" ? CONFIG : [{ status: "ok", item: USER }]),

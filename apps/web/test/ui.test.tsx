@@ -44,7 +44,7 @@ describe("部品のカタログ", () => {
 
 describe("枠", () => {
   const frame = (over: Partial<Parameters<typeof AppFrame>[0]> = {}) => (
-    <AppFrame current="approvals" places={[]} waiting={0} stopped={0} sprintsPath={null} {...over}>
+    <AppFrame current="approvals" places={[]} counts={{ waiting: 0, stopped: 0 }} sprintsPath={null} {...over}>
       <p>本文</p>
     </AppFrame>
   );
@@ -60,8 +60,10 @@ describe("枠", () => {
 
   it("待ちの数は 0 なら出さず、99 を超えると 99+ にする", () => {
     expect(render(frame()).host.querySelector("[data-count]")).toBeNull();
-    const { host } = render(frame({ waiting: 100 }));
+    const { host } = render(frame({ counts: { waiting: 100, stopped: 1 } }));
     expect(host.querySelector('[data-nav="approvals"] [data-count]')?.textContent).toBe("99+");
+    expect(host.querySelector('[data-nav="organizers"] [data-count]')?.textContent).toBe("1");
+    expect(render(frame({ counts: null })).host.querySelector("[data-count]")).toBeNull();
   });
 
   it("プロジェクトを選んでいなければ、スプリントは場所の一覧を開く", () => {

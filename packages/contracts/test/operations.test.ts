@@ -1,7 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isPending, type OperationDef } from "../src/operation.ts";
+import { z } from "zod";
+import { isPending, okItem, type OperationDef } from "../src/operation.ts";
 import { indexOperations, OPERATIONS, operationByName, operationByRoute } from "../src/operations/index.ts";
+import { IDEMPOTENT, ownedBy } from "../src/operations/marks.ts";
+
+// 形を書いた操作。ほかは受け持つ子が形を書くまで形の未定
+const SHAPED: readonly string[] = ["waiting_counts.get"];
 
 // 操作の表を docs/design/api.md の操作の一覧と照らす。一覧の写しをテストに持たず、文書の表を読む
 
@@ -149,11 +154,27 @@ describe("OPERATIONS", () => {
     for (const op of OPERATIONS) expect([op.name, op.owner]).toEqual([op.name, expectedOwner(op)]);
   });
 
-  it("要素と結果の形は受け持つ子の形の未定", () => {
+  it("形を書いた操作のほかは、要素と結果の形が受け持つ子の形の未定", () => {
     for (const op of OPERATIONS) {
+      if (SHAPED.includes(op.name)) {
+        expect([op.name, isPending(op.item), isPending(op.result)]).toEqual([op.name, false, false]);
+        continue;
+      }
       expect(isPending(op.item) && op.item.owner).toBe(op.owner);
       expect(isPending(op.result) && op.result.owner).toBe(op.owner);
     }
+  });
+
+  it("行の作り手は、形を渡すと形の決まった行を、渡さなければ形の未定の行を作る", () => {
+    const { read, write } = ownedBy("#9");
+    const item = z.strictObject({ id: z.string() });
+    const result = okItem(z.strictObject({ id: z.string() }));
+    const shaped = read("fixture_notes.get", ["F1"], { item, result });
+    expect([shaped.item, shaped.result, shaped.owner, shaped.delegationKind]).toEqual([item, result, "#9", "read"]);
+    const written = write("fixture_notes.create", ["F1"], "run", IDEMPOTENT, { item, result, examples: { normal: [{ ok: true, item: { id: "a" } }] } });
+    expect([written.idempotencyKey, written.examples?.normal]).toEqual([true, [{ ok: true, item: { id: "a" } }]]);
+    const pending = read("fixture_notes.list", ["F1"]);
+    expect([isPending(pending.item), isPending(pending.result)]).toEqual([true, true]);
   });
 
   it("全部か無かは projects.create（19）と repositories.add（24）だけ", () => {

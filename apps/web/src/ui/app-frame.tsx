@@ -1,17 +1,21 @@
 import { type ReactNode, useId, useState } from "react";
+import type { ResultOf } from "@nd-factory/contracts/operation";
+import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { Link } from "react-router";
 import { useI18n } from "../i18n/context.ts";
 import { type NavId, routePath } from "../routes/route-table.ts";
 
 export type Place = { to: string; name: string };
 
+// waiting_counts.get の成功の結果の item。waiting は人を待つもの（承認の依頼と問い）の数、stopped は止まったオーガナイザーの数
+type WaitingCountsOp = Extract<(typeof OPERATIONS)[number], { name: "waiting_counts.get" }>;
+export type FrameCounts = Extract<ResultOf<WaitingCountsOp>, { ok: true }>["item"];
+
 export type AppFrameProps = {
   current: NavId | null;
   places: readonly Place[];
-  // 人を待つもの（承認の依頼と問い）の数
-  waiting: number;
-  // 止まったオーガナイザーの数
-  stopped: number;
+  // バッジの数。読み込み中と読めないときは null で、バッジを出さない
+  counts: FrameCounts | null;
   // 今のプロジェクトのスプリントの一覧。プロジェクトを選んでいなければ null
   sprintsPath: string | null;
   banner?: ReactNode;
@@ -26,11 +30,12 @@ const ITEMS: { id: NavId; path: string | null; mark: string }[] = [
   { id: "settings", path: routePath("R14"), mark: "⚙" },
 ];
 
-export function AppFrame({ current, places, waiting, stopped, sprintsPath, banner, children }: AppFrameProps) {
+export function AppFrame({ current, places, counts: frameCounts, sprintsPath, banner, children }: AppFrameProps) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const menu = useId();
-  const counts: Partial<Record<NavId, number>> = { organizers: stopped, approvals: waiting };
+  const counts: Partial<Record<NavId, number>> =
+    frameCounts === null ? {} : { organizers: frameCounts.stopped, approvals: frameCounts.waiting };
 
   const item = ({ id, path, mark }: (typeof ITEMS)[number]) => {
     const count = counts[id] ?? 0;

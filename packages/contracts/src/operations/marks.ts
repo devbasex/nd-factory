@@ -1,3 +1,4 @@
+import type { z } from "zod";
 import {
   type Access,
   defineOperation,
@@ -9,14 +10,25 @@ import {
   type OperationInput,
   pendingShape,
   type PendingShape,
+  type SuccessEnvelope,
 } from "../operation.ts";
 
 // 操作の表の行の印の組。印は docs/design/api.md の操作の一覧から写す。
-// 要素と結果の形はどれも受け持つ子が置き換えるまで形の未定にする（設計の決定 1）
+// 形を渡さない行は、要素と結果の形を形の未定にする（設計の決定 1）
 
 export type PendingOperation<N extends string> = OperationDef<N, PendingShape, PendingShape>;
 
 type Marks = Omit<OperationInput<string, PendingShape, PendingShape>, "name" | "item" | "result" | "owner">;
+
+// 行に渡す形。要素と結果の形と、形に結びつく理由・見本・1 回だけ返す値の場所
+export type OperationShape<I extends z.ZodType = z.ZodType, R extends SuccessEnvelope = SuccessEnvelope> = Pick<
+  OperationInput<string, I, R>,
+  "item" | "result" | "reasons" | "examples" | "onceOnly"
+>;
+
+// 形を渡した行は形の決まった定義に、渡さない行は形の未定の定義になる
+export type OperationRow<N extends string, S extends OperationShape | undefined> =
+  S extends OperationShape<infer I, infer R> ? OperationDef<N, I, R> : PendingOperation<N>;
 
 // 表の列の外から足す印（席の役割ごとの操作・冪等の鍵・全部か無か・要素ごとの人だけ）
 export type ExtraMarks = Pick<Marks, "ownerOnly" | "idempotencyKey" | "allOrNothing" | "humanOnly">;
@@ -25,21 +37,37 @@ export const IDEMPOTENT = { idempotencyKey: true } as const satisfies ExtraMarks
 export const OWNER_ONLY = { ownerOnly: true } as const satisfies ExtraMarks;
 export const OWNER_ONLY_IDEMPOTENT = { ...OWNER_ONLY, ...IDEMPOTENT } as const satisfies ExtraMarks;
 
-// 受け持つ子ごとの行の作り手。どの行も形の未定の要素と結果を持つ
+// 受け持つ子ごとの行の作り手。read・write・human は最後の引数に形を受け、無ければ形の未定の行を作る
 export function ownedBy(owner: IssueNumber) {
-  const pending = <N extends string>(name: N, marks: Marks): PendingOperation<N> =>
-    defineOperation({ name, ...marks, item: pendingShape(owner), result: pendingShape(owner), owner });
+  const row = <N extends string, S extends OperationShape | undefined>(name: N, marks: Marks, shape: S): OperationRow<N, S> => {
+    const def =
+      shape === undefined
+        ? defineOperation({ name, ...marks, item: pendingShape(owner), result: pendingShape(owner), owner })
+        : defineOperation({ name, ...marks, ...shape, owner });
+    return def as OperationRow<N, S>;
+  };
+  const pending = <N extends string>(name: N, marks: Marks): PendingOperation<N> => row(name, marks, undefined);
 
   return {
     // 道具で、委任の read から呼べる読む操作
-    read: <const N extends string>(name: N, features: readonly FeatureId[]): PendingOperation<N> =>
-      pending(name, { features, access: "read", delegationKind: "read" }),
+    read: <const N extends string, S extends OperationShape | undefined = undefined>(name: N, features: readonly FeatureId[], shape?: S): OperationRow<N, S> =>
+      row(name, { features, access: "read", delegationKind: "read" }, shape as S),
     // 道具で、括弧の委任の種類から呼べる書く操作
-    write: <const N extends string>(name: N, features: readonly FeatureId[], kind: DelegationKind, extra: ExtraMarks = {}): PendingOperation<N> =>
-      pending(name, { features, access: "write", delegationKind: kind, ...extra }),
+    write: <const N extends string, S extends OperationShape | undefined = undefined>(
+      name: N,
+      features: readonly FeatureId[],
+      kind: DelegationKind,
+      extra: ExtraMarks = {},
+      shape?: S,
+    ): OperationRow<N, S> => row(name, { features, access: "write", delegationKind: kind, ...extra }, shape as S),
     // 人だけの書く操作。MCP では対になる読み出しの道具（mcpRead）だけを持つ
-    human: <const N extends string>(name: N, features: readonly FeatureId[], mcpRead: string, extra: ExtraMarks = {}): PendingOperation<N> =>
-      pending(name, { features, access: "write", humanOnly: "always", mcpRead, ...extra }),
+    human: <const N extends string, S extends OperationShape | undefined = undefined>(
+      name: N,
+      features: readonly FeatureId[],
+      mcpRead: string,
+      extra: ExtraMarks = {},
+      shape?: S,
+    ): OperationRow<N, S> => row(name, { features, access: "write", humanOnly: "always", mcpRead, ...extra }, shape as S),
     // ランナー・手元のマシン向けの HTTP のルート
     self: <const N extends string>(endpoint: Exclude<Endpoint, "user">, name: N, access: Access): PendingOperation<N> =>
       pending(name, { endpoint, access }),
