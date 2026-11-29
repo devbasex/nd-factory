@@ -50,26 +50,32 @@ export function frameClientOf(send: ApiSender): RouteClient<"frame"> {
 }
 
 // そのルートの、画面一覧の表の操作だけを受けるクライアント
+/** 後の単位の画面が使う。今はテストだけが使う @internal */
 export function routeClientOf<R extends RouteId>(route: R, send: ApiSender): RouteClient<R> {
   return clientOf(route, send);
 }
 
 // ルートの値（react-router の params）
+/** 後の単位の画面が使う。今はテストだけが使う @internal */
 export type RouteParams = Readonly<Partial<Record<string, string>>>;
 
 // teams.list の行のうち、役割を決めるのに読む項目
-export type TeamRow = { readonly team_id: string; readonly my_role: string };
+type TeamRow = { readonly team_id: string; readonly my_role: string };
 // 読めた teams.list の行。読む前と読めないときは null
+/** 後の単位の画面が使う。今はテストだけが使う @internal */
 export type TeamsRead = readonly TeamRow[] | null;
 // projects.get の結果のうち、割り当て先のチームを決める項目
+/** 後の単位の画面が使う。今はテストだけが使う @internal */
 export type ProjectRead = { readonly team_id: string };
 
+/** 後の単位の画面が使う。今はテストだけが使う @internal */
 export type Role = "owner" | "member" | "unknown";
 
 const TEAM_ROUTES: ReadonlySet<RouteId> = new Set(["R9", "R10", "R11", "R12", "R13"]);
 
 // 対象のチームの行の my_role を返す。対象は R8 がプロジェクトの割り当て先、R9〜R13 がルートの teamId。
 // ほかのルートは役割で出し分けない。対象の行を読む前・読めないとき・知らない役割の値は unknown
+/** 後の単位の画面が使う。今はテストだけが使う @internal */
 export function roleFor(route: RouteId, params: RouteParams, teams: TeamsRead, project: ProjectRead | null): Role {
   const teamId = route === "R8" ? project?.team_id : TEAM_ROUTES.has(route) ? params["teamId"] : undefined;
   if (teamId === undefined || teams === null) return "unknown";
@@ -77,10 +83,10 @@ export function roleFor(route: RouteId, params: RouteParams, teams: TeamsRead, p
   return role === "owner" || role === "member" ? role : "unknown";
 }
 
-export type TimeRead = Awaited<ReturnType<typeof readApiTime>>;
+type TimeRead = Awaited<ReturnType<typeof readApiTime>>;
 
 // 画面が使う認証の扱い。照合とサインインのやり直しは起動の組み立てが持つ
-export type ScreenAuth = {
+type ScreenAuth = {
   current(): SessionOwner | null;
   isCurrent(owner: SessionOwner): Promise<boolean>;
   refresh(): Promise<boolean>;
@@ -88,6 +94,7 @@ export type ScreenAuth = {
   sessionEnded(owner: SessionOwner): Promise<void>;
 };
 
+/** 後の単位の画面が使う。今はテストだけが使う @internal */
 export type ScreenIo = {
   online(): boolean;
   // 送り直しの直前に API の時刻を読む。つながっていなければ読まずに null
@@ -98,6 +105,7 @@ export type ScreenIo = {
   clock: Clock;
 };
 
+/** 後の単位の画面が使う。今はテストだけが使う @internal */
 export type ScreenIoDeps = {
   send: ApiSender;
   online: () => boolean;
@@ -109,6 +117,7 @@ export type ScreenIoDeps = {
 };
 
 // 画面の読み書きが使う口を 1 つにまとめる。送信の口は時刻の読み出しの中に閉じ、画面へは渡さない
+/** 後の単位の画面が使う。今はテストだけが使う @internal */
 export function createScreenIo(d: ScreenIoDeps): ScreenIo {
   return {
     online: d.online,
