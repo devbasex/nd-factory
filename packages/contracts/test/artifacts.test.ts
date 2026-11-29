@@ -258,6 +258,32 @@ describe("checkExamples", () => {
     }
   });
 
+  it(".meta() の example のオブジェクトの鍵と、拡張のメタデータの数も照らし、診断に値を含めない", () => {
+    const op = (fields: z.ZodType) =>
+      defineOperation({ ...FIXTURE_CREATE, name: "fixture_kinds.create", fields: fields as never, item: itemWith(fields as never, { project_id: idOf("prj") }), owner: "#2" });
+    expect(checkExamples([op(z.strictObject({ mode: z.string().meta({ example: { "ops@example.com": 1 }, "x-account": 123456789012 }) }))])).toEqual([]);
+    for (const [fields, value, kind, needle] of [
+      [z.strictObject({ mode: z.string().meta({ example: { "ops@corp.test": 1 } }) }), "ops@corp.test", "形の欄の名前", "example.com"],
+      [z.strictObject({ mode: z.string().meta({ "x-account": 210987654321 }) }), "210987654321", "形の文字列・数", "123456789012"],
+    ] as const) {
+      const problems = checkExamples([op(fields)]);
+      expect(problems.length, value).toBeGreaterThan(0);
+      expect(problems[0]).toEqual(expect.objectContaining({ operation: "fixture_kinds.create", scene: "schema.fields" }));
+      expect(problems[0]?.problem).toContain(kind);
+      expect(problems[0]?.problem).toContain(needle);
+      for (const p of problems) expect(p.problem).not.toContain(value);
+    }
+  });
+
+  it("JSON Schema に変換できない形を問題にし、診断に例外のメッセージ（形の ID）を含めない", () => {
+    const id = "ghs_abcdefABCDEF0123";
+    const fields = z.strictObject({ a: z.string().meta({ id }), b: z.int().meta({ id }) });
+    const op = defineOperation({ ...FIXTURE_CREATE, name: "fixture_kinds.create", fields, item: itemWith(fields, { project_id: idOf("prj") }), owner: "#2" });
+    const problems = checkExamples([op]);
+    expect(problems).toContainEqual(expect.objectContaining({ operation: "fixture_kinds.create", scene: "schema.fields", index: 0, problem: "形を JSON Schema に変換できない（Error）" }));
+    for (const p of problems) expect(p.problem).not.toContain(id);
+  });
+
   it("空の場面の書いた見本も結果の形で照らす", () => {
     const op = defineOperation({ ...FIXTURE_LIST, name: "fixture_notes.list", examples: { empty: { ok: true, items: [] } }, owner: "#2" });
     expect(checkExamples([op])).toEqual([expect.objectContaining({ scene: "empty", index: 0 })]);
@@ -1310,14 +1336,14 @@ describe("buildInputFields", () => {
     expect(table).toContain('| `answer` = `"1"` | `reason` | 文字列 | 必須 | 1〜2000 字 |');
   });
 
-  it("表に出せない型で投げる", () => {
+  it("JSON Schema に変換できない型（z.date）で投げる", () => {
     const fields = z.strictObject({ blob: z.date() });
     const op = defineOperation({ ...FIXTURE_COMMENT_CREATE, name: "fixture_blobs.create", fields, item: z.strictObject({ blob: z.string() }), after: [] });
     expect(() => buildInputFields([op])).toThrow(/表に出せない/);
   });
 
-  it("表に出せない型の診断に、入力欄の名前を含めず位置を載せる", () => {
-    const fields = z.strictObject({ project_id: z.string(), secret_named_field: z.date() });
+  it("JSON Schema に変換でき表に出せない型の診断に、入力欄の名前を含めず位置を載せる", () => {
+    const fields = z.strictObject({ project_id: z.string(), secret_named_field: z.union([z.string(), z.int()]) });
     const op = defineOperation({ ...FIXTURE_COMMENT_CREATE, name: "fixture_blobs.create", fields, item: z.strictObject({ blob: z.string() }), after: [] });
     expect(() => buildInputFields([op])).toThrow("fixture_blobs.create の 1 番目の枝の 2 番目の入力欄: 入力欄の型を表に出せない");
     expect(() => buildInputFields([op])).not.toThrow(/secret_named_field/);

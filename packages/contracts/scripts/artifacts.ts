@@ -563,14 +563,15 @@ function publishedSchemasOf(op: OperationDef): Array<[ExampleScene, z.ZodType, "
 // 形の名前を鍵に持つ欄。値はどれも形で、鍵は項目の名前（生成物にそのまま出る）
 const SCHEMA_MAPS = new Set(["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"]);
 
-// 生成物の JSON Schema に出る文字列と数の種類。診断にはこの種類と、種類ごとの何個目かだけを載せる
-type SchemaStringKind = "形の定数・列挙値" | "形の項目名" | "形の文字列（説明・形の決まりなど）";
+// 生成物の JSON Schema に出る文字列と数の種類。診断にはこの種類と、種類ごとの位置だけを載せる
+type SchemaStringKind = "形の定数・列挙値" | "形の項目名" | "形の欄の名前" | "形の文字列・数（説明・形の決まり・拡張のメタデータなど）";
 
 // JSON Schema に出る文字列と数を種類ごとに集める。const・enum・default・examples の値（オブジェクトの値は鍵も含める）、
-// properties などの鍵（入力欄の名前）、ほかの欄の文字列（description・pattern・title・required など）。どれも生成物にそのまま出る
+// properties などの鍵（入力欄の名前）、ほかの欄の名前（.meta() の example や拡張のメタデータの鍵を含む）、
+// ほかの欄の文字列と数（description・pattern・title・required・拡張のメタデータの値など）。どれも生成物にそのまま出る
 function schemaStringsOf(schema: unknown, out: Array<[SchemaStringKind, string | number]> = []): Array<[SchemaStringKind, string | number]> {
-  if (typeof schema === "string") {
-    out.push(["形の文字列（説明・形の決まりなど）", schema]);
+  if (typeof schema === "string" || typeof schema === "number") {
+    out.push(["形の文字列・数（説明・形の決まり・拡張のメタデータなど）", schema]);
     return out;
   }
   if (Array.isArray(schema)) {
@@ -586,9 +587,17 @@ function schemaStringsOf(schema: unknown, out: Array<[SchemaStringKind, string |
         out.push(["形の項目名", name]);
         schemaStringsOf(child, out);
       }
-    } else schemaStringsOf(v, out);
+    } else {
+      out.push(["形の欄の名前", k]);
+      schemaStringsOf(v, out);
+    }
   }
   return out;
+}
+
+// 例外の種類だけ（Error の name）。メッセージは .meta({ id }) の値などを含みうるため、診断に載せない
+export function errorKindOf(e: unknown): string {
+  return e instanceof Error ? e.name : typeof e;
 }
 
 // 見本を結果の形・秘密の形・作り物の値の決まりで照らす。問題が 1 つでもあれば生成は書かない
@@ -598,17 +607,19 @@ export function checkExamples(ops: readonly OperationDef[]): ExampleProblem[] {
     // 生成物（input-fields.md・操作の JSON Schema・OpenAPI・MCP の道具）に出る形の定数・列挙値・項目名・説明などの文字列を、見本と同じ決まりで照らす。
     // 判別値は afterSampleKey が %XX に替えて見本名にするため見本名の照らしでは見落とし、判別に使わない項目の z.literal・z.enum、
     // 入力欄の名前、.describe() の説明、正規表現は見本に出ないことがある。
-    // 診断には値でなく、どの形の、どの種類の何個目の値かを載せる
+    // 診断には値でなく、場面・値の種類・その場面で初めて照らす同じ種類の値の中での位置を載せる
     const seen = new Map<SchemaStringKind, Set<string | number>>();
     for (const [scene, schema, io] of publishedSchemasOf(op)) {
       let json: JsonSchema;
       try {
         json = toSchema(schema, io);
-      } catch {
-        // JSON Schema に出せない形は生成物の組み立てで止まる。ここでは照らせる形だけを照らす
+      } catch (e) {
+        // JSON Schema に出せない形は、ここで止める。後段の組み立てが同じ変換を繰り返すと、例外のメッセージ（.meta({ id }) の値などを含みうる）が
+        // 標準エラーに出るため。診断には操作名・場面・例外の種類だけを載せる
+        problems.push({ operation: op.name, scene, index: 0, problem: `形を JSON Schema に変換できない（${errorKindOf(e)}）` });
         continue;
       }
-      // 要素の形は入力欄の形を含むため、同じ値は最初に出た形でだけ照らす。何個目かは種類ごとに数える
+      // 要素の形は入力欄の形を含むため、同じ値は最初に出た形でだけ照らす。位置は、その場面で初めて照らす同じ種類の値の中で 0 から数える
       const fresh = new Map<SchemaStringKind, Array<string | number>>();
       for (const [kind, value] of schemaStringsOf(json)) {
         const known = seen.get(kind) ?? new Set<string | number>();

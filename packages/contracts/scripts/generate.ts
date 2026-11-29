@@ -6,6 +6,7 @@ import { z } from "zod";
 import { EXIT_CODES } from "../src/exit-codes.ts";
 import type { OperationDef } from "../src/operation.ts";
 import { type Settings, settingsSchema } from "../src/settings.ts";
+import type * as Artifacts from "./artifacts.ts";
 import { GenerateError } from "./generate-error.ts";
 
 // 形の正本から生成物を作る（設定の 3 つと、操作の表からの generated/*）。手で直すと次の check で差が出るため、直すのは正本の側だけにする
@@ -97,6 +98,17 @@ async function operationFiles(ops: readonly OperationDef[]): Promise<Array<[stri
     const shown = problems.slice(0, SHOWN_PROBLEMS).map((p) => `${p.operation} の ${p.scene}[${p.index}]: ${p.problem}`);
     throw new GenerateError(`見本の照らしで ${problems.length} 件の問題がある\n${shown.join("\n")}`);
   }
+  try {
+    return buildOperationFiles(a, ops);
+  } catch (e) {
+    // 組み立ての例外のメッセージは、形の ID（.meta({ id }) の値）などをそのまま含みうる。標準エラーと CI のログに値を残さないよう、
+    // 自前の診断（GenerateError。値を載せない）のほかは、例外の種類だけの診断に置き換える
+    if (e instanceof GenerateError) throw e;
+    throw new GenerateError(`操作の表から生成物を組み立てられない（${a.errorKindOf(e)}）`);
+  }
+}
+
+function buildOperationFiles(a: typeof Artifacts, ops: readonly OperationDef[]): Array<[string, string]> {
   const schemas = a.buildOperationSchemas(ops);
   const dummies = ops.map((op) => [op.name, a.buildDummy(op)] as const);
   const index = Object.fromEntries(dummies.map(([name, doc]) => [name, doc === null ? null : `${name}.json`]));

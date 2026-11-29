@@ -141,6 +141,23 @@ describe("generateArtifacts", () => {
     expect(existsSync(join(root, OUTPUTS[0]!))).toBe(false);
   });
 
+  it("JSON Schema に変換できない形で、例外のメッセージ（形の ID）を出さずに投げる", async () => {
+    const id = "ghs_abcdefABCDEF0123";
+    const bad = defineOperation({
+      name: "fixture_bills.update",
+      features: ["F1"],
+      access: "write",
+      delegationKind: "manage",
+      item: z.strictObject({ bill_id: idOf("prj"), note: z.string().meta({ id }), count: z.int().meta({ id }) }),
+      result: okItem(z.strictObject({ note: z.string() })),
+      owner: "#2",
+    });
+    const run = generateArtifactsFor(root, "write", [...OPERATIONS, bad]);
+    await expect(run).rejects.toThrow(/fixture_bills\.update の schema\.item\[0\]: 形を JSON Schema に変換できない（Error）/);
+    await expect(generateArtifactsFor(root, "write", [...OPERATIONS, bad])).rejects.not.toThrow(id);
+    expect(existsSync(join(root, GENERATED_DIR))).toBe(false);
+  });
+
   it("書いた後の反映先の読み出しが表に無い定義で、書かずに投げる", async () => {
     const run = generateArtifactsFor(root, "write", [...OPERATIONS, FIXTURE_REVIEW_ANSWER]);
     await expect(run).rejects.toBeInstanceOf(GenerateError);

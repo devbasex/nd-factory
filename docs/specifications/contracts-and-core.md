@@ -282,7 +282,7 @@ flowchart LR
 | `mcp-tools.json` | 人だけでない入口 `user` の操作のツールの定義（名前・説明・入力・出力・注記）。今は 45 件 | #11 の `createMcpHandler`・#1 の対応の検査 |
 | `routes.json` | 操作ごとの `{method: "POST", path, operation, endpoint}`。GitHub の Webhook は載せない（I12 の外で、#5 が足す） | `ApiRoutes`・#1 の対応の検査 |
 | `reasons.json` | `{"request": […], "item": […], "operations": {"<操作>": […]}}`。`operations` の値は `itemReasonsOf(op)` の `code` と `status` | 画面の翻訳のファイルの鍵の検査（#12） |
-| `input-fields.md` | `fields` を持つ操作ごとの、入力欄・型・必須・上限の Markdown の表。判別つきの union は枝ごとに行を出し、`z.enum` の枝はその枝の判別値をすべて出す。判別値・定数・列挙の値は、枝の欄でも型の欄でも JSON の書き方で出す。文字列は引用符で囲むので、数の `1` は `1`、文字列の `"1"` は `"1"` と出る。数の端を含まない境界（`lt`・`gt`）は「10 未満」「0 より大きい」と書く。表に出せない型（`z.date` など）は生成を止める。止めたときの診断は操作名と、何番目の枝の何番目の入力欄かだけを書き、入力欄の名前を載せない | 設計書と画面の文言を書く人 |
+| `input-fields.md` | `fields` を持つ操作ごとの、入力欄・型・必須・上限の Markdown の表。判別つきの union は枝ごとに行を出し、`z.enum` の枝はその枝の判別値をすべて出す。判別値・定数・列挙の値は、枝の欄でも型の欄でも JSON の書き方で出す。文字列は引用符で囲むので、数の `1` は `1`、文字列の `"1"` は `"1"` と出る。数の端を含まない境界（`lt`・`gt`）は「10 未満」「0 より大きい」と書く。表に出せない入力欄は、2 種類の診断で生成を止める。JSON Schema に変換できない型（`z.date` など）は、変換の段階で失敗し、診断は操作名だけを書く（`<操作名>: 入力欄の形を表に出せない`）。JSON Schema には変換できるが表の型の欄に書けない型（文字列と整数の union など）は、診断に操作名と、何番目の枝の何番目の入力欄かを書く（`<操作名> の <n> 番目の枝の <m> 番目の入力欄: 入力欄の型を表に出せない`）。どちらの診断も入力欄の名前を載せない | 設計書と画面の文言を書く人 |
 | `dummy/<操作>.json`・`dummy/index.json` | 操作ごとの `normal`・`empty`・`edge`・`failures`・`byRole`・`after`・`byProject` と、操作の名前からファイルへの対応。形の未定の操作は作らない（今は `index.json` と `waiting_counts.get.json`） | 画面のダミーの送信部品（#12・#28） |
 | `pending.json` | 形の未定の操作と受け持つ課題 | 計画 |
 
@@ -299,13 +299,16 @@ MCP のツールの入力の形は、`{"items": {"type": "array", "minItems": 1,
 
 `checkExamples` は見本（`normal`・`edge`・`null` でない `empty`・`byRole.owner`・`byRole.member`・`byProject`・`after`）を次で検査し、問題が 1 つでもあれば `generateArtifacts` が書かずに終了コード 2 で止まる。検査は文字列と数の値に加えて、オブジェクトのキーと、`byProject` と `after` の鍵（プロジェクトの ID・見本の名前・変えた後の見本の行の ID）も見る。診断は操作の名前・場面と位置・違反の種類だけを持ち、当たった値を含めない（標準エラーに出て CI のログに残るため）。`byProject` と `after` の場面の名前には鍵を入れず、並びでの位置で `byProject.<n>`・`after.<n>` と書く。鍵そのものの問題は場面 `byProject`・`after`・`after.<n>.keys` と鍵の位置で書く。
 
-`checkExamples` は、生成物（`input-fields.md`・操作の JSON Schema・OpenAPI・MCP の道具）に出る形の文字列も、下の秘密の形と作り物の値の決まりで検査する。見本に出ない値も生成物には出るためである。たとえば判別値は、見本名では `afterSampleKey` が `%XX` に替えた形になる。入力欄の名前、`.describe()` の説明、正規表現は見本に出ない。検査する形は、入力欄（場面 `schema.fields`）、要素（`schema.item`）、結果（`schema.result`）の JSON Schema である。検査する値は次の 3 種類である。
+`checkExamples` は、生成物（`input-fields.md`・操作の JSON Schema・OpenAPI・MCP の道具）に出る形の文字列も、下の秘密の形と作り物の値の決まりで検査する。見本に出ない値も生成物には出るためである。たとえば判別値は、見本名では `afterSampleKey` が `%XX` に替えた形になる。入力欄の名前、`.describe()` の説明、正規表現は見本に出ない。検査する形は、入力欄（場面 `schema.fields`）、要素（`schema.item`）、結果（`schema.result`）の JSON Schema である。検査する値は次の 4 種類である。
 
-- 定数・列挙値: `const`・`enum`・`default`・`examples` の値
+- 定数・列挙値: `const`・`enum`・`default`・`examples` の値（オブジェクトの値は鍵も含める）
 - 項目名: `properties`・`$defs` などの鍵
-- そのほかの文字列: `description`・`pattern`・`required` などの値
+- 欄の名前: そのほかのオブジェクトの鍵。`.meta()` に書いた `example` のオブジェクトの鍵と、拡張のメタデータの鍵を含む
+- そのほかの文字列と数: `description`・`pattern`・`required`・拡張のメタデータなどの値
 
-診断は場面と、値の種類と、その形の中でその種類の何個目の値かで書き、値も項目名も載せない。複数の形に出る同じ値は、最初に出た形でだけ検査する。
+診断には場面、値の種類、その場面で初めて検査する同じ種類の値の位置を出し、値も項目名も載せない。位置は 0 から数える。複数の形に出る同じ値は、最初に出た形でだけ検査する。たとえば要素の形（`schema.item`）は入力欄の形を含むため、入力欄から継いだ項目名を数えず、要素だけが持つ最初の項目名が `schema.item[0]` になる。
+
+形を JSON Schema に変換できないとき（重なる `.meta({ id })` を Zod が拒むときなど）は、`checkExamples` がその場面の問題（`形を JSON Schema に変換できない（<例外の種類>）`）にして生成を止める。例外のメッセージは形の ID などの値を含みうるため、診断には操作名・場面・例外の種類（`Error` などの名前）だけを載せる。`generateArtifacts` も、生成物の組み立てで `GenerateError` でない例外が出たときは、例外の種類だけの診断（`操作の表から生成物を組み立てられない（<例外の種類>）`）に置き換えて止まる。
 
 - 結果の zod を通らない
 - 秘密の形の値に当たる
