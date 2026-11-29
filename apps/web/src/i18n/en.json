@@ -193,7 +193,10 @@
   "screens": {
     "organizers": {
       "empty": {
-        "title": "No organizers yet"
+        "title": "No organizers yet",
+        "createProject": "Create a project before you start an organizer",
+        "createProjectIn": "Create a project in {{team}}",
+        "askOwner": "An organizer needs a project. Ask a team owner to create one"
       },
       "actions": {
         "create": "Start an organizer",
@@ -239,7 +242,8 @@
       },
       "actions": {
         "send": "Send",
-        "withdraw": "Withdraw"
+        "withdraw": "Withdraw",
+        "older": "Load older items"
       },
       "items": {
         "flow": "Conversation",

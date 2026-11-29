@@ -5,6 +5,7 @@ import type { DeviceDb } from "./db.ts";
 
 // 会話の写し（organizer-messages）の行の扱い。写しの値は organizer_messages.list の行の並び（画面の読み出しが置く形）で、
 // キャッシュして送る投稿は、送る列に置いた件の答えの ID（answer_tag）を持つ行として末尾に先映しする（#28 の Task 12）。
+// キャッシュして送る取り下げは、取り下げる項目の行に取り下げた時刻（withdrawn_at）を付けて先映しする。
 // 送る列・そろえ方・画面が同じ関数で行を読み書きし、写しの形を 1 か所にする
 
 export const CREATE = "organizer_messages.create";
@@ -18,12 +19,21 @@ export function conversationRows(value: unknown): ConversationRow[] | null {
   return Array.isArray(value) ? (value as ConversationRow[]) : null;
 }
 
-// 先映しする行の元。送る列の件の入力欄の値と押した時刻
-export type Projection = { answerTag: string; input: unknown; pressedAt: number; sentItemId?: string };
+// 先映しする行の元。送る列の件の入力欄の値と押した時刻と、会話とプロジェクトの ID。
+// 行がプロジェクトの ID を持たないと、写しのプロジェクトのタグが空になり、見る権限を失っても写しが消えない
+type Projection = {
+  answerTag: string;
+  organizerId: string;
+  projectId: string | null;
+  input: unknown;
+  pressedAt: number;
+  sentItemId?: string;
+};
 
 /**
  * 会話の行の並びに、送る列の投稿を重ねる。同じ答えの ID の行があればそのまま、成功が返した ID の行がサーバーの行にあれば
  * その行に答えの ID を付け、どちらも無ければ端末だけの行を末尾に足す
+ * @internal
  */
 export function overlayConversation(rows: readonly ConversationRow[], p: Projection): ConversationRow[] {
   if (rows.some((r) => r.answer_tag === p.answerTag)) return [...rows];
@@ -36,6 +46,8 @@ export function overlayConversation(rows: readonly ConversationRow[], p: Project
     {
       message_id: p.sentItemId ?? null,
       answer_tag: p.answerTag,
+      organizer_id: p.organizerId,
+      ...(p.projectId === null ? {} : { project_id: p.projectId }),
       kind: typeof input.kind === "string" ? input.kind : "instruction",
       body: typeof input.body === "string" ? input.body : "",
       created_at: new Date(p.pressedAt).toISOString(),
@@ -43,6 +55,45 @@ export function overlayConversation(rows: readonly ConversationRow[], p: Project
       withdrawn_at: null,
     },
   ];
+}
+
+/** 取り下げる項目の行に、取り下げた時刻を付ける */
+export function overlayWithdrawal(rows: readonly ConversationRow[], messageId: string, pressedAt: number): ConversationRow[] {
+  const at = new Date(pressedAt).toISOString();
+  return rows.map((r) => (r.message_id === messageId && (r["withdrawn_at"] ?? null) === null ? { ...r, withdrawn_at: at } : r));
+}
+
+// 送る列の件のうち、会話の写しへの先映しに使う項目
+type QueuedItem = {
+  operation: string;
+  targetId: string;
+  projectId: string | null;
+  input: unknown;
+  item?: Record<string, unknown>;
+  sentItemId?: string;
+};
+
+/** 件が重なる会話の ID。投稿は件の対象、取り下げはアイテムの organizer_id。会話の項目の件でなければ null */
+export function conversationIdOf(q: QueuedItem): string | null {
+  if (q.operation === CREATE) return q.targetId;
+  const id = q.operation === WITHDRAW ? q.item?.["organizer_id"] : undefined;
+  return typeof id === "string" ? id : null;
+}
+
+/** 会話の行の並びに、送る列の件（投稿か取り下げ）を 1 つ重ねる。取り下げの件の対象は、取り下げる項目の ID */
+export function overlayQueuedItem(
+  rows: readonly ConversationRow[],
+  q: QueuedItem & { answerTag: string; pressedAt: number },
+): ConversationRow[] {
+  if (q.operation === WITHDRAW) return overlayWithdrawal(rows, q.targetId, q.pressedAt);
+  return overlayConversation(rows, {
+    answerTag: q.answerTag,
+    organizerId: q.targetId,
+    projectId: q.projectId,
+    input: q.input,
+    pressedAt: q.pressedAt,
+    ...(q.sentItemId === undefined ? {} : { sentItemId: q.sentItemId }),
+  });
 }
 
 /** 端末だけの行（送る列から取り下げて消した件）を、写しの並びから外す */

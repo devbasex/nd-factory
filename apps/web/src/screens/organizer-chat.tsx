@@ -68,7 +68,10 @@ export function OrganizerChatScreen({ client, io, self, params }: RouteScreenPro
     <>
       <TopBar title={t("routes.organizerChat.title")} description={organizer?.title} />
       <p className="nd-back">
-        <Link to={routePath("R2")}>{t("common.back")}</Link>
+        {/* スマートフォンの幅の R2 は最後に開いた会話を出すので、戻るときは一覧を出すと指定する */}
+        <Link to={routePath("R2")} state={{ showList: true }}>
+          {t("common.back")}
+        </Link>
       </p>
       {body}
     </>

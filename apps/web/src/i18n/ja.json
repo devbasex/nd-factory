@@ -193,7 +193,10 @@
   "screens": {
     "organizers": {
       "empty": {
-        "title": "オーガナイザーがありません"
+        "title": "オーガナイザーがありません",
+        "createProject": "オーガナイザーを立てるには、先にプロジェクトを作ってください",
+        "createProjectIn": "{{team}} にプロジェクトを作る",
+        "askOwner": "オーガナイザーを立てるにはプロジェクトが要ります。チームの持ち主にプロジェクトの作成を頼んでください"
       },
       "actions": {
         "create": "オーガナイザーを立てる",
@@ -239,7 +242,8 @@
       },
       "actions": {
         "send": "送る",
-        "withdraw": "取り下げる"
+        "withdraw": "取り下げる",
+        "older": "古い項目を読む"
       },
       "items": {
         "flow": "会話",

@@ -7,7 +7,7 @@ import { type AuthzRecord, judgeVisibility, withAuthzLock } from "../offline/aut
 import { type GenerationStore, localGeneration } from "../offline/authz-generation.ts";
 import { createCacheStore } from "../offline/cache-store.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
-import { CREATE, overlayConversation, prepareConversationWrite, withoutAnswer } from "../offline/conversation.ts";
+import { CREATE, conversationIdOf, overlayQueuedItem, prepareConversationWrite, withoutAnswer } from "../offline/conversation.ts";
 import { tagOf, unseal } from "../offline/crypto.ts";
 import { createDirectRecords, type DirectRecordStore } from "../offline/direct-records.ts";
 import { type DeviceDb, nextSeq, readOwner } from "../offline/db.ts";
@@ -105,8 +105,8 @@ export type ScreenDevice = {
   // 画面の状態（最後に開いた会話など）を端末のキャッシュ（暗号化）に置く。読むときは readSnapshot(kind, STATE_TARGET)。
   // 見られないプロジェクトの値と、セッションが替わった後の値は置かない。置けなくても画面は続ける
   remember(kind: ScreenStateKind, value: unknown): Promise<void>;
-  // つながっている間に押した件の送信が終わるのを待つ
-  sent(): Promise<void>;
+  // この会話の投稿と取り下げの件が、送る列から無くなるのを待つ。つながっていなければ、つながって送るまで終わらない
+  sent(organizerId: string): Promise<void>;
   // 直に送る書き込みの「送信中」の記録の置き場（保留の件として暗号化して置く）。書き込みの部品（write.ts の createUnconfirmedStore）へ渡す
   records: DirectRecordStore;
   // 見られる対象の記録か保留の件数が変わったときだけ呼ぶ。保留の表示にした画面は、これを受けて読み直す
@@ -211,12 +211,20 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
     });
   }
 
+  // 送る列が変わったかもしれないとき（読み直しの後）に確かめる、送り終わりの待ち
+  const sendWaiters = new Set<() => void>();
+
   // 読み直しは 1 つずつ行う。後に始めた読み直しが、先の古い結果で上書きされないようにする
   let reading: Promise<void> = Promise.resolve();
   const refresh = (): Promise<void> => {
-    reading = reading.then(reread).catch((error: unknown) => {
-      log.warn("端末のデータを読めない", { error: error instanceof Error ? error.name : "unknown" });
-    });
+    reading = reading
+      .then(reread)
+      .catch((error: unknown) => {
+        log.warn("端末のデータを読めない", { error: error instanceof Error ? error.name : "unknown" });
+      })
+      .then(() => {
+        for (const check of [...sendWaiters]) check();
+      });
     return reading;
   };
 
@@ -290,16 +298,18 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
     );
   };
 
-  // 会話への投稿は、件を足すのと同じトランザクションで、会話の写しの末尾に答えの ID つきの行を先映しする（#28 の Task 12）。
+  // 会話の投稿と取り下げは、件を足すのと同じトランザクションで会話の写しに先映しする（#28 の Task 12）。投稿は末尾に
+  // 答えの ID つきの行を足し、取り下げは項目の行に取り下げた時刻を付ける。
   // 写しが無いか、読んだ後に変わっていれば先映しせずに件だけを足す（読み直しのたびに、そろえ方が送る列の件を重ねる）
   async function projectionOf(draft: Draft): Promise<((tx: GuardedTx) => Promise<boolean>) | undefined> {
-    if (draft.operation !== CREATE) return undefined;
+    const organizerId = conversationIdOf(draft);
+    if (organizerId === null) return undefined;
     const keys = await readOwner(db);
     if (keys === null) return undefined;
     const answerTag = await tagOf(keys.tagKey, draft.localId);
     const pressedAt = d.clock.epochMs();
-    const write = await prepareConversationWrite({ db, cache }, owner, draft.targetId, (rows) =>
-      overlayConversation(rows, { answerTag, input: draft.input, pressedAt }),
+    const write = await prepareConversationWrite({ db, cache }, owner, organizerId, (rows) =>
+      overlayQueuedItem(rows, { ...draft, answerTag, pressedAt }),
     );
     if (write === null) return undefined;
     return async (tx) => {
@@ -342,6 +352,22 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
     d.channel.post();
     return result;
   }
+
+  // 送信の回がほかで動いていると、後から足した件はその回の後も送る列に残る。件が無くなったことを送る列で確かめる
+  const sent = (organizerId: string) =>
+    new Promise<void>((resolve) => {
+      const check = () =>
+        void (async () => {
+          // 読めない行を保留へ移す読み出しなので、持ち主の照合が外れたタブでは読まない
+          if (!(await sessionMatches(db, owner))) return;
+          const { items } = await outbox.readBatch();
+          if (items.some((item) => item.kind === "queued" && conversationIdOf(item) === organizerId)) return;
+          sendWaiters.delete(check);
+          resolve();
+        })().catch((error: unknown) => log.warn("送る列を読めない", { error: error instanceof Error ? error.name : "unknown" }));
+      sendWaiters.add(check);
+      void sending.then(check);
+    });
 
   async function remember(kind: ScreenStateKind, value: unknown): Promise<void> {
     try {
@@ -396,7 +422,7 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
       press,
       withdraw,
       remember,
-      sent: () => sending,
+      sent,
       records,
       subscribe(listener) {
         screenListeners.add(listener);

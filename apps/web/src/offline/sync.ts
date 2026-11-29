@@ -6,7 +6,7 @@ import { bumpGeneration, type GenerationStore } from "./authz-generation.ts";
 import type { SessionOwner } from "./api-transport.ts";
 import type { CacheStore } from "./cache-store.ts";
 import type { Connectivity } from "./connectivity.ts";
-import { CREATE, conversationRows, overlayConversation } from "./conversation.ts";
+import { CREATE, conversationIdOf, conversationRows, overlayQueuedItem, WITHDRAW } from "./conversation.ts";
 import { tagOf } from "./crypto.ts";
 import { type DeviceDb, nextSeq } from "./db.ts";
 import { commitGuarded, type Guard, type GuardedTx, type Owner, prepareGuard } from "./guarded-commit.ts";
@@ -113,18 +113,12 @@ class Stop extends Error {
   override name = "Stop";
 }
 
-// 読み直した写しに、送る列のキャッシュして送る件を重ねる。会話への投稿は会話の行の並びの末尾に先映しし（会話の写しでない
+// 読み直した写しに、送る列のキャッシュして送る件を重ねる。会話の投稿と取り下げは会話の行の並びに先映しし（会話の写しでない
 // 値には重ねない）、ほかの件は入力欄の値を写しの値に重ねる
 function overlayQueued(item: OutboxItem, value: unknown): unknown {
-  if (item.operation !== CREATE) return { ...(value as object), ...(item.input as object) };
+  if (item.operation !== CREATE && item.operation !== WITHDRAW) return { ...(value as object), ...(item.input as object) };
   const rows = conversationRows(value);
-  if (rows === null) return value;
-  return overlayConversation(rows, {
-    answerTag: item.answerTag,
-    input: item.input,
-    pressedAt: item.pressedAt,
-    ...(item.sentItemId === undefined ? {} : { sentItemId: item.sentItemId }),
-  });
+  return rows === null ? value : overlayQueuedItem(rows, item);
 }
 
 export function createSync(d: SyncDeps): Sync {
@@ -253,7 +247,10 @@ export function createSync(d: SyncDeps): Sync {
   // 退けたら old、別の書き込みと重なって書けなければ stale
   async function replace(owner: Owner, snapshot: Snapshot, fetchSeq: number): Promise<"written" | "old" | "stale"> {
     const queued = (await d.outbox.readBatch()).items;
-    const mine = queued.filter((item) => item.kind === "queued" && item.targetId === snapshot.targetId);
+    // 取り下げの件の対象は項目の ID なので、会話の ID でも照らす
+    const mine = queued.filter(
+      (item) => item.kind === "queued" && (item.targetId === snapshot.targetId || conversationIdOf(item) === snapshot.targetId),
+    );
     const value = mine.reduce((current, item) => overlay(item, current), snapshot.value);
     const guard = await guardOf(owner);
     const write = await d.cache.prepareReplace(guard, snapshot.kind, snapshot.targetId, value, fetchSeq);

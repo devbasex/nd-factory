@@ -7,7 +7,7 @@ import type { CacheStore } from "./cache-store.ts";
 import type { DeviceDb, HoldReason } from "./db.ts";
 import { commitGuarded, type GuardedTx, type Owner, prepareGuard, sameRow } from "./guarded-commit.ts";
 import { buildItem, rebuildLegacy } from "./item-build.ts";
-import { CREATE, conversationRows, WITHDRAW } from "./conversation.ts";
+import { CREATE, conversationRows, overlayWithdrawal, prepareConversationWrite, WITHDRAW } from "./conversation.ts";
 import { missingChecks, type OperationClass, operationClassOf } from "./operation-classes.ts";
 import { type Outbox, type OutboxItem, SessionChangedError } from "./outbox.ts";
 import { checkDeadline, dateOf, readApiTime } from "./resend-time.ts";
@@ -551,7 +551,20 @@ export function createSender(d: SendDeps): QueueSender {
         if (itemId === null) return "unconfirmed";
         const draft = withdrawDraft(itemId, conversation!.organizerId, conversation!.projectId, reason);
         if (draft === null) return "unconfirmed";
-        await d.outbox.enqueue(owner, draft);
+        // 件を足すのと同じトランザクションで、会話の写しの項目に取り下げを先映しする
+        const write = await prepareConversationWrite(d, owner, conversation!.organizerId, (rows) =>
+          overlayWithdrawal(rows, itemId, d.clock.epochMs()),
+        );
+        await d.outbox.enqueue(
+          owner,
+          draft,
+          write === null
+            ? undefined
+            : async (tx) => {
+                await write(tx);
+                return true;
+              },
+        );
         return "enqueued";
       }),
   };

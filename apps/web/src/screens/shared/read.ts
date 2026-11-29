@@ -677,7 +677,7 @@ async function run<R extends RouteId, T>(
     if (result === "held") set({ ...LOADING, state: { kind: "held" } });
     // 写しに残った新しい値か、削除の印のとおりの表示へ戻す。送る列の件を重ねる画面は、重ねた写しの値を出す
     if (result === "dropped") await showStored(spec, io, ops, set);
-    else if (result === "shown" && spec.overlaid === true) await showOverlaid(spec, io, ops, set);
+    else if (result === "shown" && spec.overlaid === true) await showOverlaid(spec, io, ops, cursors, set);
     return;
   }
 
@@ -786,14 +786,21 @@ async function applyNotFound<R extends RouteId, T>(
 }
 
 // 読み直しを写しへ置いた後に、送る列の件を重ねた写しの値を出す。写しを読めなければ、読み直した値の表示のままにする
-async function showOverlaid<R extends RouteId, T>(spec: ReadSpec<R, T>, io: ScreenIo, ops: string[], set: Setter): Promise<void> {
+async function showOverlaid<R extends RouteId, T>(
+  spec: ReadSpec<R, T>,
+  io: ScreenIo,
+  ops: string[],
+  // 読み直した一覧の続き。重ねた値を出しても読み足せるように残す
+  cursors: Inner["cursors"],
+  set: Setter,
+): Promise<void> {
   if (io.device === null || spec.snapshot === undefined) return;
   const found = await io.device.readSnapshot(spec.snapshot.kind, spec.snapshot.targetId);
   if (found.kind !== "value") return;
   set({
     state: { kind: "rows", value: partsOf(ops, found.value), stale: false, failedAt: null, generation: found.generation },
     projects: projectIdsOf(spec.snapshot.kind, found.value),
-    cursors: {},
+    cursors,
   });
 }
 
@@ -1040,6 +1047,10 @@ function useMore<R extends RouteId, T>(
   const read = spec.reads.find((r) => r.pages === "first" && typeof inner.cursors[r.op] === "string");
   const busy = useRef(false);
   if (read === undefined || inner.state.kind !== "rows" || !io.online()) return null;
+  const limit = spec.snapshot === undefined ? undefined : kindDefOf(spec.snapshot.kind)?.limit;
+  const loaded = inner.state.value[read.op];
+  // 過去へ遡る一覧は、上限まで読んだら、読み足した古い行をすぐ落とすことになる
+  if (spec.order === "prepend" && limit !== undefined && Array.isArray(loaded) && loaded.length >= limit) return null;
   const cursor = inner.cursors[read.op]!;
   return () => {
     if (busy.current) return;
@@ -1052,7 +1063,6 @@ function useMore<R extends RouteId, T>(
         if (fetched === "stop" || !Array.isArray(fetched.value)) return;
         const state = inner.state;
         if (state.kind !== "rows") return;
-        const limit = spec.snapshot === undefined ? undefined : kindDefOf(spec.snapshot.kind)?.limit;
         const prev = state.value[read.op];
         const rows = mergePage(Array.isArray(prev) ? prev : [], fetched.value, spec.order ?? "append", limit);
         const value = { ...state.value, [read.op]: rows };

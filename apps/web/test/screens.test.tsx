@@ -591,6 +591,21 @@ describe("オーガナイザーの一覧（R2）", () => {
   });
 });
 
+describe("プロジェクトが無いときの案内（R2）", () => {
+  it.each([
+    ["owner", "先にプロジェクトを作ってください"],
+    ["member", "チームの持ち主にプロジェクトの作成を頼んでください"],
+  ])("役割が %s なら、立てるボタンを押せなくして案内を出す", async (role, note) => {
+    const teams = [{ team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme", my_role: role }];
+    const { client } = chatClientOf<"R2">((name) => (name === "teams.list" ? listReply(teams) : listReply([])));
+    const { host } = render(<OrganizersScreen client={client} io={chatIo()} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />);
+    await settle();
+    expect(host.textContent).toContain(note);
+    expect(buttonNamed(host, "オーガナイザーを立てる")?.disabled).toBe(true);
+    expect(host.querySelector('a[href$="/projects/new"]') !== null).toBe(role === "owner");
+  });
+});
+
 describe("オーガナイザーの会話（R15）", () => {
   const conversation = (organizer: OrganizerRow, self: string | null, handler: ChatHandler, device: ScreenDevice | null = null) => {
     const { client, calls } = chatClientOf<"R15">(handler);
@@ -690,6 +705,18 @@ describe("オーガナイザーの会話（R15）", () => {
     expect(host.textContent).not.toContain("作り物の送った指示");
   });
 
+  it("続きがあれば「古い項目を読む」を出し、古いページを先頭に足す", async () => {
+    const older = { ...MESSAGES[0]!, message_id: "msg_01935b4e-7c2a-7d10-8f3e-00000000f002", body: "作り物の古い指示" };
+    const { host } = conversation(ACTIVE, SAMPLE_SELF_ID, (_name, sent) =>
+      sent[0]!["cursor"] === undefined ? [{ ok: true, items: MESSAGES, next_cursor: "older" }] : listReply([older]),
+    );
+    await settle();
+    click(buttonNamed(host, "古い項目を読む"));
+    await until(() => expect(items(host)[0]?.textContent).toContain("作り物の古い指示"));
+    expect(items(host)).toHaveLength(MESSAGES.length + 1);
+    expect(buttonNamed(host, "古い項目を読む")).toBeUndefined();
+  });
+
   it("本文が空なら送らず、入力欄の文言を出す", async () => {
     const { host, calls } = conversation(ACTIVE, SAMPLE_SELF_ID, messages);
     await settle();
@@ -736,7 +763,7 @@ describe("オーガナイザーの会話（R15）", () => {
   });
 
   it("端末が写しに先映しした行（種類・本文・時刻と項目の ID だけを持つ）を、未送信の項目として末尾に出す", async () => {
-    const rows = overlayConversation(MESSAGES, { answerTag: "tag-1", input: { kind: "instruction", body: "先映しした指示" }, pressedAt: NOW });
+    const rows = overlayConversation(MESSAGES, { answerTag: "tag-1", organizerId: ACTIVE.organizer_id, projectId: ACTIVE.project_id, input: { kind: "instruction", body: "先映しした指示" }, pressedAt: NOW });
     const device = {
       begin: async () => null,
       apply: async () => "shown",

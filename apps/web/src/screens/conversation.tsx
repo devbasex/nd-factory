@@ -260,6 +260,8 @@ export function Conversation({ client: anyClient, io, self, organizer, returnTo 
   const spec = useMemo(
     () => ({
       reads: [{ op: "organizer_messages.list" as const, item: { organizer_id: organizerId }, pages: "first" as const }] as const,
+      // 時系列の昇順で、続きのページは古い方。先頭に足す
+      order: "prepend" as const,
       snapshot: { kind: "organizer-messages" as const, targetId: organizerId },
       projectId: organizer.project_id,
       offline: "readable" as const,
@@ -282,12 +284,12 @@ export function Conversation({ client: anyClient, io, self, organizer, returnTo 
   const ended = organizer.state === "ended";
   const { reload } = read;
 
-  // キャッシュして送った件は、端末が送り終えたら読み直す
+  // キャッシュして送った件は、送る列から無くなったら読み直す
   const afterQueued = useCallback(async () => {
     reload();
-    await io.device?.sent();
+    await io.device?.sent(organizerId);
     reload();
-  }, [io.device, reload]);
+  }, [io.device, organizerId, reload]);
 
   // 照合できない間の印があるときは、確認のダイアログの後に新しいキーで送る
   const [blind, setBlind] = useState<{ values: { kind: HumanKind; body: string }; done: (o: WriteOutcome) => void } | null>(null);
@@ -448,6 +450,11 @@ export function Conversation({ client: anyClient, io, self, organizer, returnTo 
           {t("offline.reloadFailed", { time: formatDateTime(new Date(read.failedAt).toISOString(), { locale, timeZone }) })}
         </p>
       ) : null}
+      {read.loadMore === null ? null : (
+        <p className="nd-chat-older">
+          <Button onClick={read.loadMore}>{t("screens.organizerChat.actions.older")}</Button>
+        </p>
+      )}
       <ol className="nd-chat-flow" data-state={read.kind === "loading" ? undefined : "messages"}>
         {shown.map((row) => (
           <Item key={row.message_id ?? row.answer_tag} row={row} canWithdraw={creator && !ended} onWithdraw={(r) => void withdraw(r)} />

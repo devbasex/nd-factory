@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
-import { generatePath, Link, useNavigate } from "react-router";
+import { generatePath, Link, useLocation, useNavigate } from "react-router";
 import { STATE_TARGET } from "../app/device-view.ts";
 import type { RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
@@ -28,6 +28,7 @@ import type { UnconfirmedWrite, WriteOutcome } from "./shared/write.ts";
 const ENDED_WITHIN_MS = 7 * 24 * 60 * 60 * 1000;
 
 type ProjectRow = { project_id: string; name: string };
+type TeamRow = { team_id: string; name: string; my_role: string };
 
 export type OrganizerSections = { stopped: OrganizerRow[]; running: OrganizerRow[]; ended: OrganizerRow[] };
 
@@ -146,6 +147,23 @@ function CreateForm({ projects, onCreate, onCancel }: { projects: readonly Proje
   );
 }
 
+// 立てる先のプロジェクトが無いときの案内。持ち主にはプロジェクトを作る先を、ほかの人には持ち主に頼むことを出す
+function NoProject({ teams }: { teams: readonly TeamRow[] }) {
+  const { t } = useI18n();
+  const owned = teams.filter((team) => team.my_role === "owner");
+  if (owned.length === 0) return <p>{t("screens.organizers.empty.askOwner")}</p>;
+  return (
+    <>
+      <p>{t("screens.organizers.empty.createProject")}</p>
+      {owned.map((team) => (
+        <Link key={team.team_id} className="nd-link-block" to={generatePath(routePath("R10"), { teamId: team.team_id })}>
+          {t("screens.organizers.empty.createProjectIn", { team: team.name })}
+        </Link>
+      ))}
+    </>
+  );
+}
+
 // 端末のキャッシュにある、最後に開いた会話（R15）のオーガナイザーの ID。読めない間と無いときは null
 function useLastConversation(device: RouteScreenProps<"R2">["io"]["device"]): string | null {
   const [id, setId] = useState<string | null>(null);
@@ -175,13 +193,16 @@ export function OrganizersScreen({ client, io, self }: RouteScreenProps<"R2">) {
       reads: [
         { op: "organizers.list" as const, item: {}, pages: "all" as const },
         { op: "projects.list" as const, item: {}, pages: "all" as const },
+        { op: "teams.list" as const, item: {}, pages: "all" as const },
       ] as const,
       snapshot: { kind: "organizers" as const, targetId: "list" },
       offline: "readable" as const,
       returnTo: "/",
       select: (parts: Readonly<Record<string, unknown>>) => ({
         organizers: (parts["organizers.list"] ?? []) as OrganizerRow[],
-        projects: (parts["projects.list"] ?? []) as ProjectRow[],
+        // 読めていないときは null。0 件の案内と取り違えない
+        projects: (parts["projects.list"] ?? null) as ProjectRow[] | null,
+        teams: (parts["teams.list"] ?? []) as TeamRow[],
       }),
     }),
     [],
@@ -191,7 +212,9 @@ export function OrganizersScreen({ client, io, self }: RouteScreenProps<"R2">) {
   const online = io.online();
   const lastOpened = useLastConversation(io.device);
   // スマートフォンの幅で、最後に開いた会話の代わりに一覧を出すよう利用者が選んだ
-  const [showList, setShowList] = useState(false);
+  // 会話の「戻る」で来たときは、初めから一覧を出す
+  const location = useLocation();
+  const [showList, setShowList] = useState(() => (location.state as { showList?: unknown } | null)?.showList === true);
 
   // 照合できない間の印があるときは、確認のダイアログの後に新しいキーで立てる
   const [blind, setBlind] = useState<{ values: { project_id: string; title: string }; done: (k: MessageKey | null) => void } | null>(null);
@@ -256,6 +279,7 @@ export function OrganizersScreen({ client, io, self }: RouteScreenProps<"R2">) {
 
   const value = read.kind === "rows" || read.kind === "empty" ? read.value : read.kind === "offline" ? read.value : null;
   const projects = value?.projects ?? [];
+  const noProject = value?.projects?.length === 0;
   const createButton = (
     <Button variant="primary" needsConnection={!online} onClick={() => setCreating(true)}>
       {t("screens.organizers.actions.create")}
@@ -271,7 +295,17 @@ export function OrganizersScreen({ client, io, self }: RouteScreenProps<"R2">) {
     body = (
       <section className="nd-empty" data-state="empty">
         <p>{t("screens.organizers.empty.title")}</p>
-        {createButton}
+        {/* プロジェクトが 0 なら立てる先が無いので、ボタンを押せなくして案内を出す */}
+        {noProject ? (
+          <>
+            <Button variant="primary" disabled>
+              {t("screens.organizers.actions.create")}
+            </Button>
+            <NoProject teams={value.teams} />
+          </>
+        ) : (
+          createButton
+        )}
       </section>
     );
   } else {
@@ -329,7 +363,7 @@ export function OrganizersScreen({ client, io, self }: RouteScreenProps<"R2">) {
 
   return (
     <>
-      <TopBar title={t("routes.organizers.title")} action={value !== null && value.organizers.length > 0 ? createButton : undefined} />
+      <TopBar title={t("routes.organizers.title")} action={value !== null && value.organizers.length > 0 && !noProject ? createButton : undefined} />
       {creating ? <CreateForm projects={projects} onCreate={create} onCancel={() => setCreating(false)} /> : null}
       {left === null ? null : (
         <section className="nd-form" data-state="unconfirmed">

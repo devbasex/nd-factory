@@ -354,6 +354,50 @@ describe("画面の読み書きの入口", () => {
     t.db.close();
   });
 
+  it("空の会話へ投稿した写しはプロジェクトのタグを持ち、見る権限を失うと消える", async () => {
+    const t = await setup();
+    await t.connect(true);
+    const { screen } = t.view;
+    await screen.apply((await screen.begin())!, conversation([]), [{ project: "p-example" }], () => {});
+    await t.connect(false);
+    await screen.press(posted());
+    const stop = t.view.start();
+    expect(await screen.readSnapshot("organizer-messages", "org-1")).toMatchObject({
+      value: [{ project_id: "p-example", organizer_id: "org-1" }],
+    });
+    t.deps.readers.projects = async () => found([]);
+    await t.connect(true);
+    expect(await screen.readSnapshot("organizer-messages", "org-1")).toEqual({ kind: "none" });
+    stop();
+    t.db.close();
+  });
+
+  it("取り下げは写しに先映しして読み直しでも重ね、送る列から無くなるまで送り終わりを知らせない", async () => {
+    const t = await setup();
+    await t.connect(true);
+    const { screen } = t.view;
+    const row = { message_id: "msg-1", project_id: "p-example", kind: "instruction", body: "作り物の指示", withdrawn_at: null };
+    await screen.apply((await screen.begin())!, conversation([row]), [{ project: "p-example" }], () => {});
+    await t.connect(false);
+    const draft = drafted({ operation: "organizer_messages.withdraw", targetId: "msg-1", projectId: "p-example", input: {} });
+    await screen.press({ ...draft, item: { message_id: "msg-1", organizer_id: "org-1" } });
+    const withdrawn = { value: [{ message_id: "msg-1", withdrawn_at: new Date(NOW).toISOString() }] };
+    expect(await screen.readSnapshot("organizer-messages", "org-1")).toMatchObject(withdrawn);
+    await screen.apply((await screen.begin())!, conversation([row]), [{ project: "p-example" }], () => {});
+    expect(await screen.readSnapshot("organizer-messages", "org-1")).toMatchObject(withdrawn);
+    let done = false;
+    const sent = screen.sent("org-1").then(() => void (done = true));
+    const stop = t.view.start();
+    await t.view.refresh();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(done).toBe(false);
+    await t.connect(true);
+    await sent;
+    expect(await t.db.count("outbox")).toBe(0);
+    stop();
+    t.db.close();
+  });
+
   it("会話の写しが無ければ先映しせずに件だけを送る列へ置く", async () => {
     const t = await setup();
     await t.connect(false);
