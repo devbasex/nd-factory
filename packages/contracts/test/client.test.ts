@@ -323,6 +323,13 @@ describe("pickDummy", () => {
     expect(await transport(withdraw, [known, unknown])).toEqual({ status: 503, body: { type: "about:blank", status: 503, reason: "unavailable" } });
   });
 
+  it("1 件の読み出しの並びの見本へ反映する書き込みが、見本に無い対象の ID を指すと成功を返さずに要求全体の 503", async () => {
+    const transport = createDummyTransport(docs, () => pickOf());
+    expect(await transport(FIXTURE_REVIEW_ANSWER, [answerItem("approved")])).toMatchObject({ status: 200 });
+    const unknown = { ...answerItem("approved"), review_id: `apr_${UUID_V7}` };
+    expect(await transport(FIXTURE_REVIEW_ANSWER, [unknown])).toEqual({ status: 503, body: { type: "about:blank", status: 503, reason: "unavailable" } });
+  });
+
   it("結果の ID ごとに記録する 1 件の読み出しは、組の中の何件目でなく成功の結果の ID で作った見本を引く", () => {
     const ids = Array.from({ length: CREATED_COMMENT_IDS.length }, (_, i) => `apr_01935b4e-7c2a-7d10-8f3e-${(90 + i).toString(16).padStart(12, "0")}`);
     const resultOf = (id: string) => ({ ok: true, item: { review_id: id, state: "waiting" } });
@@ -412,12 +419,12 @@ describe("pickDummy", () => {
     const after = logOf({
       [`fixture_comments.list ${THREAD_ID}`]: [{ write: "fixture_comments.create", kind: "create", nth: 1, resultId: CREATED_COMMENT_IDS[0] ?? "" }],
     });
-    const replay = (key: string) => (key === KEY ? (create.normal[0] ?? null) : null);
-    const transport = createDummyTransport(docs, () => pickOf({ after, replay }));
     const items = [
       { body: "a", thread_id: THREAD_ID, idempotency_key: KEY },
       { body: "b", thread_id: THREAD_ID, idempotency_key: KEY_2 },
     ];
+    const replay = (key: string) => (key === KEY ? { item: items[0], result: create.normal[0] } : null);
+    const transport = createDummyTransport(docs, () => pickOf({ after, replay }));
     expect(await transport(FIXTURE_COMMENT_CREATE, items)).toEqual({ status: 200, body: [create.normal[0], create.normal[1]] });
   });
 
@@ -432,7 +439,7 @@ describe("pickDummy", () => {
     const duplicate = { status: 400, body: { type: "about:blank", status: 400, reason: "duplicate_item" } };
     expect(await transport(FIXTURE_COMMENT_CREATE, [first, again, next])).toEqual(duplicate);
     // 前の要求で確定した鍵の再送でも、重なりの検査が先に効く
-    const replaying = createDummyTransport(docs, () => pickOf({ replay: (key) => (key === KEY ? (create.normal[0] ?? null) : null) }), SCREEN_FIXTURE_OPERATIONS);
+    const replaying = createDummyTransport(docs, () => pickOf({ replay: (key) => (key === KEY ? { item: first, result: create.normal[0] } : null) }), SCREEN_FIXTURE_OPERATIONS);
     expect(await replaying(FIXTURE_COMMENT_CREATE, [first, again])).toEqual(duplicate);
     // 任意の項目の省略と undefined の指定は、API と同じく同じ中身とみなす
     expect(await transport(FIXTURE_COMMENT_CREATE, [first, { ...first, extra: undefined }])).toEqual(duplicate);
@@ -454,10 +461,12 @@ describe("pickDummy", () => {
     const transport = createDummyTransport(docs, () => pickOf(), ops);
     expect(await transport(whole, [first, { ...first, body: "b" }])).toEqual({ status: 200, body: [notApplied, reused] });
     // KEY は前の要求で確定済み。その再送の結果はそのまま返し、今回の新しいアイテムだけを確定しない
-    const replay = (key: string) => (key === KEY ? (create.normal[0] ?? null) : null);
+    const replay = (key: string) => (key === KEY ? { item: first, result: create.normal[0] } : null);
     const replaying = createDummyTransport(docs, () => pickOf({ replay }), ops);
     const fresh = { body: "b", thread_id: THREAD_ID, idempotency_key: KEY_2 };
     expect(await replaying(whole, [first, fresh, { ...fresh, body: "c" }])).toEqual({ status: 200, body: [create.normal[0], notApplied, reused] });
+    // 確定済みの鍵で中身を変えたアイテムは、API と同じく再送でなく 422 にし、同じ要求の新しいアイテムも確定しない
+    expect(await replaying(whole, [{ ...first, body: "z" }, fresh])).toEqual({ status: 200, body: [reused, notApplied] });
     // 失敗が無ければ、すべて確定する
     expect(await replaying(whole, [first, fresh])).toEqual({ status: 200, body: [create.normal[0], create.normal[0]] });
   });
@@ -553,8 +562,11 @@ describe("pickDummy", () => {
   it("同じ冪等の鍵の 2 回目は 1 回目の成功の結果を返し、1 回だけ返す値を null にする", () => {
     const onceOp = defineOperation({ ...FIXTURE_REVIEW_ANSWER, onceOnly: ["item.version"], result: okItem(z.strictObject({ review_id: z.string(), version: z.int().nullable() })) });
     const first = { ok: true, item: { review_id: REVIEW_ID, version: 7 } };
-    const replayed = pickDummy(doc("fixture_reviews.answer"), onceOp, answerItem("approved"), pickOf({ replay: (key) => (key === KEY ? first : null), failure: "fixture_locked" }));
+    const replayed = pickDummy(doc("fixture_reviews.answer"), onceOp, answerItem("approved"), pickOf({ replay: (key) => (key === KEY ? { item: answerItem("approved"), result: first } : null), failure: "fixture_locked" }));
     expect(replayed).toEqual({ status: 200, body: { ok: true, item: { review_id: REVIEW_ID, version: null } } });
+    // 同じ鍵で中身の違うアイテムは、確定した結果を返さずに 422
+    const changed = pickDummy(doc("fixture_reviews.answer"), onceOp, answerItem("rejected"), pickOf({ replay: (key) => (key === KEY ? { item: answerItem("approved"), result: first } : null) }));
+    expect(changed).toEqual({ status: 200, body: { ok: false, status: 422, reason: "idempotency_key_reused" } });
     expect(first.item.version).toBe(7);
   });
 

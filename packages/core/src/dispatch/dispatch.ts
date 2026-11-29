@@ -1,3 +1,4 @@
+import { keepReplayed, unappliedOnFailure } from "@nd-factory/contracts/all-or-nothing";
 import { isPending, resultSchemaOf, type OperationDef } from "@nd-factory/contracts/operation";
 import type { IdempotencyRow } from "@nd-factory/contracts/rows/idempotency";
 import { cognitoSubjectKey, sessionRevocationKey, type CognitoSubjectRow, type SessionRevocationRow } from "@nd-factory/contracts/rows/users";
@@ -540,12 +541,14 @@ async function allOrNothingOnce(c: Ctx, parsed: readonly ParsedItem[], authz: re
     prepared.push(await prepare(c, index, item, authz[index]));
   }
   const notApplied = failure(409, "not_applied");
-  // 今回確定しなかった要素の結果だけを置き換える。前の要求で確定した結果（冪等の鍵の送り直し）は、ほかの要素の失敗によらずそのまま返す
-  const unapplied = (results: readonly ItemResult[], to: (r: ItemResult, element: number) => ItemResult): ItemResult[] =>
-    results.map((r, element) => (c.replayed.has(element) ? r : to(r, element)));
+  // 今回確定しなかった要素の結果だけを置き換える。前の要求で確定した結果（冪等の鍵の送り直し）は、ほかの要素の失敗によらずそのまま返す。
+  // 組み立ての規則はダミーの送り手と同じ contracts の keepReplayed・unappliedOnFailure に置く
+  const replayed = (element: number) => c.replayed.has(element);
+  const unapplied = (results: readonly ItemResult[], to: (r: ItemResult, element: number) => ItemResult): ItemResult[] => keepReplayed(results, replayed, to);
   for (let rebuilds = 0; ; rebuilds += 1) {
     const results = prepared.map((p) => (isHandled(p) ? p.result : p));
-    if (results.some((r, element) => !r.ok && !c.replayed.has(element))) return unapplied(results, (r) => (r.ok ? notApplied : r));
+    const unappliedResults = unappliedOnFailure(results, (r) => r.ok, replayed, notApplied);
+    if (unappliedResults !== null) return unappliedResults;
 
     const parts = prepared.flatMap((p, index) => (isHandled(p) && (p.writes.length > 0 || p.leased !== null) ? [partOf(req, principal, op, index, p, p.result, p.writes)] : []));
     if (parts.length === 0) {

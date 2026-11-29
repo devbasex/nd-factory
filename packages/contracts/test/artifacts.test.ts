@@ -889,6 +889,27 @@ describe("checkAfter", () => {
     }
   });
 
+  it("行の ID を鍵にした 1 件の読み出しの見本は、鍵と見本の反映先の項目の対象の ID が同じ", () => {
+    const other = `apr_01935b4e-7c2a-7d10-8f3e-${(121).toString(16).padStart(12, "0")}`;
+    const resultOf = (id: string) => ({ ok: true, item: { review_id: id, state: "waiting" } });
+    const open = defineOperation({
+      name: "fixture_reviews.open",
+      features: ["F1"],
+      access: "write",
+      delegationKind: "run",
+      item: z.strictObject({ project_id: idOf("prj") }),
+      result: okItem(z.strictObject({ review_id: idOf("apr"), state: z.enum(["waiting"]) })),
+      after: [{ read: "fixture_reviews.get", target: "result.item.review_id" }],
+      examples: { normal: [resultOf(REVIEW_ID)], edge: [] },
+      owner: "#28",
+    });
+    const getWith = (row: unknown) => withAfter({ ...FIXTURE_REVIEW_GET.examples?.after, "fixture_reviews.open": { [REVIEW_ID]: { row } } });
+    expect(checkAfter([getWith(resultOf(REVIEW_ID)), open])).toEqual([]);
+    expect(checkAfter([getWith(resultOf(other)), open])).toEqual([
+      expect.objectContaining({ operation: "fixture_reviews.open", problem: expect.stringContaining("鍵が、見本の反映先の項目の対象の ID と違う") }),
+    ]);
+  });
+
   it("z.enum で複数の答えをまとめた枝も、答えごとの見本を求める", () => {
     const fields = z.discriminatedUnion("answer", [
       z.strictObject({ answer: z.literal("approved") }),

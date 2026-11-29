@@ -10,6 +10,7 @@ import {
   AFTER_ROWS,
   type AfterChange,
   afterKindOf,
+  type AfterPath,
   afterPathOf,
   afterSampleKey,
   createdIdsOf,
@@ -19,6 +20,7 @@ import {
   MAX_ITEMS,
   type OperationDef,
   type OperationExamples,
+  resultItemFieldOf,
   resultSchemaOf,
   rowIdOf,
   type Shape,
@@ -642,6 +644,8 @@ export function checkAfter(ops: readonly OperationDef[]): ExampleProblem[] {
           add(`${target.read} の ${label} の書いた後の見本が空`);
         } else if (Array.isArray(sample)) {
           checkTargeted(sample, createdIdsOf(false, path).seen, `${target.read} の ${label}`, add);
+        } else {
+          checkKeyedTargets(sample, path, `${target.read} の ${label}`, add);
         }
       }
     });
@@ -680,6 +684,14 @@ function checkTargeted(shown: readonly unknown[], idOf: (sample: unknown) => str
     if (id === null) add(`${label} の書いた後の ${k + 1} 件目の見本が、反映先の項目に対象の ID を持たない`);
     else if (ids.has(id)) add(`${label} の書いた後の ${k + 1} 件目の見本の対象の ID が、前の件目の見本と重なる`);
     if (id !== null) ids.add(id);
+  });
+}
+
+// 行の ID を鍵にした 1 件の読み出しの見本: ダミーは、書き込みの対象の ID（反映先の項目の値）を鍵に見本を引いて返す。
+// 鍵と、見本の行の反映先の項目の item の値が同じか（違うと、ある対象を変えた後に別の対象の見本を返す）。診断には鍵の値でなく位置を載せる
+function checkKeyedTargets(table: Record<string, AfterChange>, path: AfterPath, label: string, add: (problem: string) => void): void {
+  Object.entries(table).forEach(([key, change], k) => {
+    if (resultItemFieldOf(change.row, path.field) !== key) add(`${label} の書いた後の ${k + 1} 個目の見本の鍵が、見本の反映先の項目の対象の ID と違う`);
   });
 }
 
