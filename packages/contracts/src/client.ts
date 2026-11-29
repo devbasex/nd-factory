@@ -53,7 +53,8 @@ export type DummyRole = "owner" | "member";
 export type AfterEntry = { write: string; discriminator?: string } & ({ kind: "create"; nth: number; resultId: string } | { kind: "modify"; rowId: string });
 
 // 要求ごとの見本の選び方。after は読み出しの名前と対象の ID の組の記録の並び（成功した順）、attempt は冪等の鍵ごとの今の送信が何回目か（1 から）、
-// replay は冪等の鍵で前の要求が確定したアイテムと成功の結果（無ければ null）を返す。記録と数えは呼び手（ダミーのクライアント）が持つ
+// replay は操作の名前と冪等の鍵の組で前の要求が確定したアイテムと成功の結果（無ければ null）を返す。API と同じく操作ごとに照らすため、
+// 別の操作が同じ鍵で確定した結果は返さない。記録と数えは呼び手（ダミーのクライアント）が持つ
 export type DummyPick = {
   scenario: DummyScenario;
   role: DummyRole;
@@ -61,10 +62,10 @@ export type DummyPick = {
   offline: boolean;
   after: (op: string, targetId: string) => readonly AfterEntry[];
   attempt: (key: string) => number;
-  replay: (key: string) => DummyReplay | null;
+  replay: (op: string, key: string) => DummyReplay | null;
 };
 
-// 冪等の鍵で前の要求が確定したときの、そのアイテム（item）と成功の結果（result）
+// 操作の名前と冪等の鍵の組で前の要求が確定したときの、そのアイテム（item）と成功の結果（result）
 export type DummyReplay = { item: unknown; result: unknown };
 
 export type RequestFailure = { ok: false; status: number; reason: string };
@@ -147,13 +148,13 @@ function isOk(body: unknown): boolean {
   return isRow(body) && body["ok"] === true;
 }
 
-// 冪等の鍵の照らし。API と同じく、前の要求で確定したアイテムとキーの順によらず同じ中身のときだけ再送（replay）とし、
-// 中身が違えば idempotency_key_reused（reused）にする。確定した結果が無ければ null
+// 冪等の鍵の照らし。API と同じく、同じ操作の同じ鍵で前の要求が確定したアイテムと、キーの順によらず同じ中身のときだけ再送（replay）とし、
+// 中身が違えば idempotency_key_reused（reused）にする。その操作で確定した結果が無ければ null（別の操作の同じ鍵は新しい要求として扱う）
 type ReplayCheck = { kind: "replay"; result: unknown } | { kind: "reused" } | null;
 
-function replayCheckOf(pick: DummyPick, key: string | null, item: unknown): ReplayCheck {
+function replayCheckOf(pick: DummyPick, op: OperationDef, key: string | null, item: unknown): ReplayCheck {
   if (key === null) return null;
-  const saved = pick.replay(key);
+  const saved = pick.replay(op.name, key);
   if (saved === null) return null;
   return canonicalJson(saved.item) === canonicalJson(item) ? { kind: "replay", result: saved.result } : { kind: "reused" };
 }
@@ -345,7 +346,7 @@ function pickRead(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPic
 // 見本の上限を超えれば要求全体の 503。冪等の再送と失敗したアイテムは created に数えない。既にある対象を変えるだけの書き込みは要求の中の位置で選ぶ
 function pickWrite(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPick, index: number, created: CreatedInRequest, ctx: DummyContext): Reply {
   const key = keyOf(item);
-  const check = replayCheckOf(pick, key, item);
+  const check = replayCheckOf(pick, op, key, item);
   if (check?.kind === "replay") return { status: 200, body: withoutOnceOnly(check.result, op.onceOnly) };
   if (check?.kind === "reused") return { status: 200, body: KEY_REUSED };
   if (pick.failure !== null) {
@@ -413,7 +414,7 @@ export function createDummyTransport<N extends string>(
     const replies = items.map((item, i): Reply => {
       const key = op.idempotencyKey ? keyOf(item) : null;
       if (key !== null && settled.has(key)) return { status: 200, body: KEY_REUSED };
-      const replayed = replayCheckOf(now, key, item)?.kind === "replay";
+      const replayed = replayCheckOf(now, op, key, item)?.kind === "replay";
       if (replayed) replayedAt.add(i);
       const reply = pickDummy(doc, op, item, now, { index: i, created, ops, docs: table });
       // 成功を返す書き込みが、変えた後の見本の無い行を指すなら、成功を返さずに要求全体の 503 にする（再読み込みで反映されない成功を返さない）
