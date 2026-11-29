@@ -530,9 +530,13 @@ describe("オーガナイザーの一覧（R2）", () => {
       name === "organizers.list" ? listReply(ORGANIZERS) : name === "projects.list" ? listReply(PROJECTS) : listReply(MESSAGES),
     );
     const last = ORGANIZERS.find((o) => o.state !== "stopped" && o.state !== "ended")!;
+    // 読み出しは本物の端末と同じく、札を取って送り、apply の中で表示する
     const device = {
-      begin: async () => null,
-      apply: async () => "shown",
+      begin: async () => ({ fetchSeq: 1, generation: 0, owner: OWNER_SESSION }),
+      apply: async (_ticket: unknown, _read: unknown, _targets: unknown, show: () => void) => {
+        show();
+        return "shown";
+      },
       deny: async () => "held",
       readSnapshot: async (kind: string) =>
         kind === "last-conversation"

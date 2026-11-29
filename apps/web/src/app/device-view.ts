@@ -87,10 +87,10 @@ type Conversation = { organizerId: string; projectId: string };
 // removed: 送る前の件を消した。held: 送信が始まっていた件を保留の件にした（保留の一覧で確かめる）。
 // enqueued: 取り下げの件を送る列に置いた。unconfirmed: 送り終えたが、写しに項目の ID がまだ無く取り下げられない
 // 画面の状態の写しの種類と、その対象の ID（利用者ごとの鍵で分かれるので、対象は 1 つだけ）
-export type ScreenStateKind = "last-conversation";
+type ScreenStateKind = "last-conversation";
 export const STATE_TARGET = "self";
 
-export type WithdrawResult = Awaited<ReturnType<QueueSender["withdraw"]>>;
+type WithdrawResult = Awaited<ReturnType<QueueSender["withdraw"]>>;
 
 export type ScreenDevice = {
   begin: Sync["begin"];
