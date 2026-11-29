@@ -771,12 +771,14 @@ describe("checkAfter", () => {
 
   it("答えの見本を 1 つずつ消すと、それぞれ問題になる", () => {
     const full = FIXTURE_REVIEW_GET.examples?.after ?? {};
-    for (const answer of answers) {
+    answers.forEach((answer, i) => {
       const key = `fixture_reviews.answer.${answer}`;
       const { [key]: _drop, ...rest } = full;
       const problems = checkAfter([withAfter(rest), FIXTURE_REVIEW_ANSWER]);
-      expect(problems, answer).toEqual([expect.objectContaining({ operation: "fixture_reviews.answer", problem: expect.stringContaining(key) })]);
-    }
+      // 診断には判別値を載せず、判別値の位置を載せる
+      expect(problems, answer).toEqual([expect.objectContaining({ operation: "fixture_reviews.answer", problem: expect.stringContaining(`判別値の ${i + 1} 個目`) })]);
+      expect(JSON.stringify(problems), answer).not.toContain(key);
+    });
   });
 
   it("判別値を持たない書き込みは、書き込みの名前の見本を求める", () => {
@@ -822,6 +824,40 @@ describe("checkAfter", () => {
     }
   });
 
+  it("1 件の読み出しへ結果の ID で反映する書き込みは、先頭の親 ID でなく反映先に指定した結果の項目を照らす", () => {
+    const projectId = `prj_01935b4e-7c2a-7d10-8f3e-${(70).toString(16).padStart(12, "0")}`;
+    const ids = Array.from({ length: CREATED_COMMENT_IDS.length }, (_, i) => `apr_01935b4e-7c2a-7d10-8f3e-${(90 + i).toString(16).padStart(12, "0")}`);
+    // 先頭に親の project_id を置き、どの件目も同じ値にする
+    const resultOf = (id: string) => ({ ok: true, item: { project_id: projectId, review_id: id } });
+    const shape = okItem(z.strictObject({ project_id: idOf("prj"), review_id: idOf("apr") }));
+    const get = defineOperation({
+      name: "fixture_reviews.get",
+      features: ["F1"],
+      access: "read",
+      delegationKind: "read",
+      item: z.strictObject({ review_id: idOf("apr") }),
+      result: shape,
+      examples: { normal: [resultOf(ids[0] ?? "")], edge: [], after: { "fixture_reviews.create": ids.map(resultOf) } },
+      owner: "#28",
+    });
+    const createWith = (results: unknown[]) =>
+      defineOperation({
+        name: "fixture_reviews.create",
+        features: ["F1"],
+        access: "write",
+        delegationKind: "run",
+        item: z.strictObject({ project_id: idOf("prj") }),
+        result: shape,
+        after: [{ read: "fixture_reviews.get", target: "result.item.review_id" }],
+        examples: { normal: results, edge: [] },
+        owner: "#28",
+      });
+    expect(checkAfter([get, createWith(ids.map(resultOf))])).toEqual([]);
+    const problems = checkAfter([get, createWith(ids.slice().reverse().map(resultOf))]);
+    expect(problems.length).toBeGreaterThan(0);
+    expect(problems.every((p) => p.problem.includes("ID が違う"))).toBe(true);
+  });
+
   it("1 件の読み出しの、既にある対象を変える書き込みの見本が空だと問題になる", () => {
     const after = { ...FIXTURE_REVIEW_GET.examples?.after, "fixture_reviews.answer.approved": [] };
     expect(checkAfter([withAfter(after), FIXTURE_REVIEW_ANSWER])).toEqual([expect.objectContaining({ problem: expect.stringContaining("空") })]);
@@ -836,7 +872,7 @@ describe("checkAfter", () => {
     const full = FIXTURE_REVIEW_GET.examples?.after ?? {};
     expect(checkAfter([FIXTURE_REVIEW_GET, answer])).toEqual([]);
     const { ["fixture_reviews.answer.rejected"]: _drop, ...rest } = full;
-    expect(checkAfter([withAfter(rest), answer])).toEqual([expect.objectContaining({ problem: expect.stringContaining("fixture_reviews.answer.rejected") })]);
+    expect(checkAfter([withAfter(rest), answer])).toEqual([expect.objectContaining({ problem: expect.stringContaining("判別値の 3 個目") })]);
   });
 
   it("行を作る書き込みの成功の結果は AFTER_ROWS 件ある", () => {

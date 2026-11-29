@@ -515,6 +515,17 @@ describe("defineOperation の入力欄と書いた後の反映先", () => {
     expect(() => defineOperation(answerOp({ examples: { after: {} } }))).toThrow(/書いた後の見本/);
     expect(() => defineOperation(base({ examples: { after: { "approvals.answer.approved": [] } } }))).not.toThrow();
     expect(() => defineOperation(base({ examples: { after: { "Approvals answer": [] } } }))).toThrow(/書いた後の見本の名前/);
+    // 診断には見本の名前の値でなく位置を載せる
+    const secret = "ops@corp.test";
+    expect(() => defineOperation(base({ examples: { after: { "approvals.answer.approved": [], [secret]: [] } } }))).toThrow(/2 個目/);
+    let message = "";
+    try {
+      defineOperation(base({ examples: { after: { [secret]: [] } } }));
+    } catch (e) {
+      message = String(e);
+    }
+    expect(message).toContain("書いた後の見本の名前");
+    expect(message).not.toContain(secret);
   });
 });
 

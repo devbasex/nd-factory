@@ -259,10 +259,15 @@ export function afterSampleKey(write: string, discriminator?: string): string {
 
 // 行か結果の item の行の ID（最初の、名前が _id で終わる文字列の項目の値）。生成の照らしとダミーの選び方が同じ ID を使う
 export function rowIdOf(value: unknown): string | null {
+  const key = rowIdKeyOf(value);
+  return key === null ? null : ((value as Record<string, unknown>)[key] as string);
+}
+
+// rowIdOf が値を取る項目の名前（無ければ null）
+export function rowIdKeyOf(value: unknown): string | null {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
-  const key = Object.keys(record).find((k) => k.endsWith("_id") && typeof record[k] === "string");
-  return key === undefined ? null : (record[key] as string);
+  return Object.keys(record).find((k) => k.endsWith("_id") && typeof record[k] === "string") ?? null;
 }
 
 // 1 回だけ返す値を null に替えた写し（冪等の鍵の 2 回目に返す値）。場所は操作の定義の onceOnly（"item.token" の形）だけで、
@@ -341,9 +346,10 @@ function checkExampleKinds(name: string, access: Access, verb: string, examples:
   if (examples.byProject !== undefined && verb !== "list") fail(name, "プロジェクト別の見本は一覧の操作だけが持つ");
   if (examples.after !== undefined) {
     if (access !== "read") fail(name, "書いた後の見本は読む操作だけが持つ");
-    for (const key of Object.keys(examples.after)) {
-      if (!AFTER_KEY.test(key)) fail(name, `書いた後の見本の名前の形が違う: ${key}`);
-    }
+    // 見本の名前に誤って置いた秘密の値が例外を通じて CI の記録に出ないよう、名前の値でなく位置を載せる
+    Object.keys(examples.after).forEach((key, index) => {
+      if (!AFTER_KEY.test(key)) fail(name, `書いた後の見本の名前の形が違う: ${index + 1} 個目`);
+    });
   }
 }
 

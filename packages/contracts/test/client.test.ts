@@ -318,6 +318,43 @@ describe("pickDummy", () => {
     expect(await transport(withdraw, [known, unknown])).toEqual({ status: 503, body: { type: "about:blank", status: 503, reason: "unavailable" } });
   });
 
+  it("結果の ID ごとに記録する 1 件の読み出しは、組の中の何件目でなく成功の結果の ID で作った見本を引く", () => {
+    const ids = Array.from({ length: CREATED_COMMENT_IDS.length }, (_, i) => `apr_01935b4e-7c2a-7d10-8f3e-${(90 + i).toString(16).padStart(12, "0")}`);
+    const resultOf = (id: string) => ({ ok: true, item: { review_id: id, state: "waiting" } });
+    const get = defineOperation({ ...FIXTURE_REVIEW_GET, examples: { ...FIXTURE_REVIEW_GET.examples, after: { ...FIXTURE_REVIEW_GET.examples?.after, "fixture_reviews.create": ids.map(resultOf) } } });
+    const getDoc = buildDummy(get) as DummyDoc;
+    for (const id of ids.slice(0, 3)) {
+      // 結果の ID の組は毎回初めての組なので、組の中の何件目はいつも 1
+      const after = logOf({ [`fixture_reviews.get ${id}`]: [{ write: "fixture_reviews.create", kind: "create", nth: 1, resultId: id }] });
+      expect(pickDummy(getDoc, get, { review_id: id }, pickOf({ after })).body, id).toEqual(resultOf(id));
+    }
+  });
+
+  it("冪等の再送と新規の作成を同じ要求で送ると、新規の作成だけで成功の結果の位置を進める", async () => {
+    const create = doc("fixture_comments.create");
+    const KEY_2 = "01935b4e-7c2a-7d10-8f3e-0000000000bb";
+    // 作った記録は 1 件（KEY の 1 回目）
+    const after = logOf({
+      [`fixture_comments.list ${THREAD_ID}`]: [{ write: "fixture_comments.create", kind: "create", nth: 1, resultId: CREATED_COMMENT_IDS[0] ?? "" }],
+    });
+    const replay = (key: string) => (key === KEY ? (create.normal[0] ?? null) : null);
+    const transport = createDummyTransport(docs, () => pickOf({ after, replay }));
+    const items = [
+      { body: "a", thread_id: THREAD_ID, idempotency_key: KEY },
+      { body: "b", thread_id: THREAD_ID, idempotency_key: KEY_2 },
+    ];
+    expect(await transport(FIXTURE_COMMENT_CREATE, items)).toEqual({ status: 200, body: [create.normal[0], create.normal[1]] });
+  });
+
+  it("既にある行を変える書き込みは、操作の定義が示す行の ID だけで変えた後の見本を探し、アイテムのほかの文字列の値は使わない", async () => {
+    const withdraw = SCREEN_FIXTURE_OPERATIONS.find((o) => o.name === "fixture_comments.withdraw");
+    if (withdraw === undefined) throw new Error("取り下げの操作が無い");
+    const transport = createDummyTransport(docs, () => pickOf());
+    // 取り下げの理由に、見本のある別の行の ID を置く。変える行（comment_id）の見本は無い
+    const other = { comment_id: `ntc_${UUID_V7}`, thread_id: THREAD_ID, reason: NORMAL_COMMENT_IDS[0] };
+    expect(await transport(withdraw, [other])).toEqual({ status: 503, body: { type: "about:blank", status: 503, reason: "unavailable" } });
+  });
+
   it("同じ冪等の鍵の 2 回目は 1 回目の成功の結果を返し、1 回だけ返す値を null にする", () => {
     const onceOp = defineOperation({ ...FIXTURE_REVIEW_ANSWER, onceOnly: ["item.version"], result: okItem(z.strictObject({ review_id: z.string(), version: z.int().nullable() })) });
     const first = { ok: true, item: { review_id: REVIEW_ID, version: 7 } };

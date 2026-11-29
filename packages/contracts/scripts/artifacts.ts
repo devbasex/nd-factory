@@ -605,7 +605,7 @@ function itemOf(result: unknown): unknown {
 // 書いた後の反映先と読み出しの側の見本を照らす（設計の「ダミーのクエリパラメータ」）。
 // 読み出しが表にあるか、判別値の枝ごとに見本があるか、行を作る書き込みの k 件目の成功の結果と読み出しの側の k 件目の行（一覧）か結果（1 件）が同じ ID か、
 // 既にある行を変える書き込みの見本の鍵が一覧に現れうる行の ID とそろい、足す行が鍵の行を指すかを照らす。
-// 1 件の読み出しは、対象の ID を成功の結果から取る反映先（result.item.<項目>）を行を作る書き込みとして AFTER_ROWS 件を照らし、
+// 1 件の読み出しは、対象の ID を成功の結果から取る反映先（result.item.<項目>）を行を作る書き込みとして、その項目の値で AFTER_ROWS 件を照らし、
 // ほかの反映先（既にある対象を変える書き込み）は見本が 1 件以上あるかを照らす
 export function checkAfter(ops: readonly OperationDef[]): ExampleProblem[] {
   const problems: ExampleProblem[] = [];
@@ -618,21 +618,28 @@ export function checkAfter(ops: readonly OperationDef[]): ExampleProblem[] {
         add(`書いた後の反映先の読み出し ${target.read} が操作の表に無い`);
         return;
       }
-      const keys = target.discriminator === undefined ? [afterSampleKey(write.name)] : discriminatorValuesOf(write.fields).map((v) => afterSampleKey(write.name, v));
+      // 診断には見本の名前（判別値を含む）を載せず、書き込みの名前と判別値の位置を載せる。判別値に誤って置いた秘密の値を CI の記録に出さない
+      const keys =
+        target.discriminator === undefined
+          ? [{ key: afterSampleKey(write.name), label: write.name }]
+          : discriminatorValuesOf(write.fields).map((v, i) => ({ key: afterSampleKey(write.name, v), label: `${write.name} の判別値の ${i + 1} 個目` }));
       const after = examplesOf(read).after;
-      for (const key of keys) {
+      const resultField = target.target.startsWith("result.item.") ? target.target.slice("result.item.".length) : null;
+      for (const { key, label } of keys) {
         const sample = after[key];
         if (sample === undefined) {
-          add(`${target.read} に書いた後の見本 ${key} が無い`);
+          add(`${target.read} に ${label} の書いた後の見本が無い`);
           continue;
         }
         if (read.verb === "list") {
-          if (Array.isArray(sample)) checkCreated(write, sample, (row) => row, add);
+          if (Array.isArray(sample)) checkCreated(write, sample, (result) => rowIdOf(itemOf(result)), rowIdOf, add);
           else checkModified(read, after, sample, add);
-        } else if (Array.isArray(sample) && target.target.startsWith("result.item.")) {
-          checkCreated(write, sample, itemOf, add);
+        } else if (Array.isArray(sample) && resultField !== null) {
+          // 1 件の読み出しは、反映先に指定した結果の項目（result.item.<項目>）の値と、読み出しの側の見本の同じ項目（読み出しの対象の ID）を照らす
+          const field = (value: unknown) => fieldOf(itemOf(value), resultField);
+          checkCreated(write, sample, field, field, add);
         } else if ((Array.isArray(sample) ? sample.length : Object.keys(sample).length) === 0) {
-          add(`${target.read} の書いた後の見本 ${key} が空`);
+          add(`${target.read} の ${label} の書いた後の見本が空`);
         }
       }
     });
@@ -640,14 +647,31 @@ export function checkAfter(ops: readonly OperationDef[]): ExampleProblem[] {
   return problems;
 }
 
-// 行を作る書き込み: k 件目の成功の結果の item と、読み出しの側の k 件目の見本（一覧は行、1 件の読み出しは結果の item）が同じ ID を持つ
-function checkCreated(write: OperationDef, shown: readonly unknown[], rowOf: (sample: unknown) => unknown, add: (problem: string) => void): void {
+// 結果の item の、その項目の文字列の値
+function fieldOf(item: unknown, field: string): string | null {
+  const value = isRow(item) ? item[field] : undefined;
+  return typeof value === "string" ? value : null;
+}
+
+// 行を作る書き込み: k 件目の成功の結果から取った ID と、読み出しの側の k 件目の見本から取った ID が同じ。
+// 一覧は結果の item と行の、それぞれの行の ID を比べる。1 件の読み出しは、反映先に指定した結果の項目と、読み出しの側の見本の同じ項目を比べる。
+// ダミーは成功の結果の ID で見本を引くため、k 件の成功の結果の ID は重ならない
+function checkCreated(
+  write: OperationDef,
+  shown: readonly unknown[],
+  madeIdOf: (result: unknown) => string | null,
+  seenIdOf: (sample: unknown) => string | null,
+  add: (problem: string) => void,
+): void {
   const results = examplesOf(write).normal;
+  const made = new Set<string>();
   for (let k = 0; k < AFTER_ROWS; k++) {
-    const made = rowIdOf(itemOf(results[k]));
-    const seen = rowIdOf(rowOf(shown[k]));
-    if (made === null || seen === null) add(`${k + 1} 件目の書き込みの成功の結果か、読み出しの側の ${k + 1} 件目の見本が無い`);
-    else if (made !== seen) add(`${k + 1} 件目の書き込みの成功の結果と、読み出しの側の ${k + 1} 件目の見本の ID が違う`);
+    const id = madeIdOf(results[k]);
+    const seen = seenIdOf(shown[k]);
+    if (id === null || seen === null) add(`${k + 1} 件目の書き込みの成功の結果か、読み出しの側の ${k + 1} 件目の見本が無い`);
+    else if (id !== seen) add(`${k + 1} 件目の書き込みの成功の結果と、読み出しの側の ${k + 1} 件目の見本の ID が違う`);
+    else if (made.has(id)) add(`${k + 1} 件目の書き込みの成功の結果の ID が、前の件目の結果と重なる`);
+    if (id !== null) made.add(id);
   }
 }
 

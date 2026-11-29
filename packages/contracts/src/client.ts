@@ -1,12 +1,14 @@
 import { z } from "zod";
 import {
   type AfterChange,
+  type AfterTarget,
   afterSampleKey,
   isPending,
   type ItemOf,
   type OperationDef,
   type ResultOf,
   resultSchemaOf,
+  rowIdKeyOf,
   rowIdOf,
   withoutOnceOnly,
 } from "./operation.ts";
@@ -37,7 +39,8 @@ export type DummyDoc = {
 
 export type DummyRole = "owner" | "member";
 
-// 書いた後の記録の 1 件。行を作る書き込みは組の中での何件目か（1 から）と成功の結果の ID、既にある行を変える書き込みは変える行の ID を持つ
+// 書いた後の記録の 1 件。行を作る書き込みは組の中での何件目か（1 から）と成功の結果の ID、既にある行を変える書き込みは変える行の ID を持つ。
+// 読み出しの側は、作った行の見本を成功の結果の ID で引く（結果の ID ごとに記録する組では、組の中の何件目かはいつも 1 のため）
 export type AfterEntry = { write: string; discriminator?: string } & ({ kind: "create"; nth: number; resultId: string } | { kind: "modify"; rowId: string });
 
 // 要求ごとの見本の選び方。after は読み出しの名前と対象の ID の組の記録の並び（成功した順）、attempt は冪等の鍵ごとの今の送信が何回目か（1 から）、
@@ -162,10 +165,24 @@ function createdCountOf(doc: DummyDoc, op: OperationDef, item: unknown, pick: Du
   return counts.length === 0 ? -1 : Math.max(...counts);
 }
 
-// 既にある行を変える書き込みの、変える行の ID。アイテムの文字列の項目の値のうち、変えた後の見本の表に鍵があるもの（無ければ null）
-export function changedRowIdOf(table: Record<string, AfterChange>, item: unknown): string | null {
-  const ids = isRow(item) ? Object.values(item).filter((v): v is string => typeof v === "string") : [];
-  return ids.find((id) => Object.hasOwn(table, id)) ?? null;
+// 一覧の行の ID の項目の名前（rowIdOf が値を取る項目）。一覧の normal の行か、変えた後の見本の行から取る
+function listRowIdKeyOf(read: DummyDoc, table: Record<string, AfterChange>): string | null {
+  const rows = [...read.normal.flatMap((r) => (isRow(r) && Array.isArray(r["items"]) ? r["items"] : [])), ...Object.values(table).map((c) => c.row)];
+  for (const row of rows) {
+    const key = rowIdKeyOf(row);
+    if (key !== null) return key;
+  }
+  return null;
+}
+
+// 既にある行を変える書き込みの、変える行の ID。操作の定義が示す項目だけから取り、アイテムのほかの ID の項目は見ない。
+// 1 件の読み出しは反映先の項目（item.<項目>）の値、一覧は一覧の行の ID の項目と同じ名前のアイテムの項目の値（取り下げならアイテムの message_id）。
+// 取れなければ null
+export function changedRowIdOf(read: DummyDoc, target: AfterTarget, table: Record<string, AfterChange>, item: unknown): string | null {
+  if (!isRow(item)) return null;
+  const field = read.operation.endsWith(".list") ? listRowIdKeyOf(read, table) : target.target.startsWith("item.") ? target.target.slice("item.".length) : null;
+  const id = field === null ? undefined : item[field];
+  return typeof id === "string" ? id : null;
 }
 
 // 書き込みのアイテムの判別値（反映先が判別の鍵を持たなければ undefined）
@@ -178,8 +195,11 @@ function discriminatorOf(item: unknown, key: string | undefined): string | undef
 // 既にある行を変える書き込みが、反映先の読み出しの変えた後の見本に無い行を指すか。見本の上限で処理できない書き込みで、成功を返さない
 function lacksChangedRow(table: Readonly<Record<string, DummyDoc | null | undefined>>, op: OperationDef, item: unknown): boolean {
   return op.after.some((a) => {
-    const sample = table[a.read]?.after[afterSampleKey(op.name, discriminatorOf(item, a.discriminator))];
-    return sample !== undefined && !Array.isArray(sample) && changedRowIdOf(sample, item) === null;
+    const read = table[a.read];
+    const sample = read?.after[afterSampleKey(op.name, discriminatorOf(item, a.discriminator))];
+    if (read == null || sample === undefined || Array.isArray(sample)) return false;
+    const id = changedRowIdOf(read, a, sample, item);
+    return id === null || !Object.hasOwn(sample, id);
   });
 }
 
@@ -187,8 +207,18 @@ function sampleKey(entry: AfterEntry): string {
   return afterSampleKey(entry.write, entry.discriminator);
 }
 
+// 作った行の見本のうち、成功の結果の ID を項目の値に持つもの（一覧は行、1 件の読み出しは結果の item の項目）。
+// 生成の照らし（checkAfter）が、k 件目の見本が k 件目の成功の結果と同じ ID を持ち、結果の ID が重ならないことを保つ
+function createdSampleOf(sample: readonly unknown[], resultId: string, list: boolean): unknown | null {
+  const found = sample.find((s) => {
+    const row = list ? s : isRow(s) ? s["item"] : undefined;
+    return isRow(row) && Object.values(row).includes(resultId);
+  });
+  return found ?? null;
+}
+
 // 書いた後の記録の並びを、読み出しの見本へ先頭から当てはめる。一覧は normal の行に作った行を足し、変えた行を替えて足す行を足す。
-// 1 件の読み出しは、見本のある最後の書き込みの見本を返す。当てはまる見本が 1 つも無ければ null
+// 1 件の読み出しは、見本のある最後の書き込みの見本を返す。作った行の見本は成功の結果の ID で引く。当てはまる見本が 1 つも無ければ null
 function applyAfter(doc: DummyDoc, op: OperationDef, base: unknown, entries: readonly AfterEntry[]): unknown | null {
   const found = entries.flatMap((e) => {
     const sample = doc.after[sampleKey(e)];
@@ -199,15 +229,15 @@ function applyAfter(doc: DummyDoc, op: OperationDef, base: unknown, entries: rea
     const last = found.at(-1);
     if (last === undefined) return null;
     const { e, sample } = last;
-    if (Array.isArray(sample)) return (e.kind === "create" ? sample[e.nth - 1] : sample[0]) ?? null;
+    if (Array.isArray(sample)) return e.kind === "create" ? createdSampleOf(sample, e.resultId, false) : (sample[0] ?? null);
     return e.kind === "modify" ? (sample[e.rowId]?.row ?? null) : null;
   }
   if (!isRow(base) || !Array.isArray(base["items"])) return null;
   let rows: unknown[] = [...base["items"]];
   for (const { e, sample } of found) {
     if (e.kind === "create" && Array.isArray(sample)) {
-      const row = sample[e.nth - 1];
-      if (row !== undefined) rows.push(row);
+      const row = createdSampleOf(sample, e.resultId, true);
+      if (row !== null) rows.push(row);
     } else if (e.kind === "modify" && !Array.isArray(sample)) {
       const change = sample[e.rowId];
       if (change === undefined) continue;
@@ -243,8 +273,9 @@ function pickRead(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPic
 }
 
 // 書き込みの見本の選び方。冪等の鍵の成功済み・failure・empty・成功の順に当てはめる。
-// 行を作る書き込みは、反映先の組の作った件数 k に k+1 件目の成功の結果を返し、見本の上限を超えれば要求全体の 503
-function pickWrite(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPick, index: number): Reply {
+// 行を作る書き込みは、反映先の組の作った件数 k と、同じ要求の前のアイテムが新しく作った件数 created の和の次の成功の結果を返し、
+// 見本の上限を超えれば要求全体の 503。冪等の再送と失敗したアイテムは created に数えない
+function pickWrite(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPick, index: number, created: number): Reply {
   const key = keyOf(item);
   if (key !== null) {
     const replayed = pick.replay(key);
@@ -260,17 +291,17 @@ function pickWrite(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPi
   if (doc.normal.length === 0) return UNAVAILABLE;
   const made = createdCountOf(doc, op, item, pick);
   if (made < 0) return { status: 200, body: doc.normal[index % doc.normal.length] };
-  const result = doc.normal[made + index];
+  const result = doc.normal[made + created];
   return result === undefined ? UNAVAILABLE : { status: 200, body: result };
 }
 
 // 要素 1 件に返すものを、生成したダミーの見本から選ぶ（設計の「ダミーのクエリパラメータ」の選択順）。
 // 要求全体の誤りは status が 200 でない値で返す。値を作らず、行を絞らず、見本の値を書き換えない（1 回だけ返す値の null を除く）。
-// つながっていないとき（選択順の 1 行目）は送り手が扱う
-export function pickDummy(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPick, index = 0): Reply {
+// つながっていないとき（選択順の 1 行目）は送り手が扱う。index は要求の中の位置、created は同じ要求の前のアイテムが新しく作った件数
+export function pickDummy(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPick, index = 0, created = 0): Reply {
   if (pick.scenario === "error") return UNAVAILABLE;
   if (pick.scenario === "notFound") return { status: 200, body: NOT_FOUND };
-  if (op.access === "write") return pickWrite(doc, op, item, pick, index);
+  if (op.access === "write") return pickWrite(doc, op, item, pick, index, created);
   if (pick.scenario === "empty") {
     if (doc.empty !== null) return { status: 200, body: doc.empty };
     return doc.normal.length === 0 ? UNAVAILABLE : { status: 200, body: doc.normal[index % doc.normal.length] };
@@ -287,11 +318,17 @@ export function createDummyTransport<N extends string>(dummies: Readonly<Record<
     if (now.offline) throw new TypeError("ダミーのつながりが無い");
     const doc = table[op.name] ?? null;
     if (doc === null) return UNAVAILABLE;
+    // 新しく作った件数は、成功して新しく作ったアイテム（冪等の再送でも失敗でもないもの）だけで進める
+    let created = 0;
     const replies = items.map((item, i) => {
-      const reply = pickDummy(doc, op, item, now, i);
+      const key = keyOf(item);
+      const replayed = key !== null && now.replay(key) !== null;
+      const reply = pickDummy(doc, op, item, now, i, created);
       // 成功を返す書き込みが、変えた後の見本の無い行を指すなら、成功を返さずに要求全体の 503 にする（再読み込みで反映されない成功を返さない）
-      const succeeded = op.access === "write" && isRow(reply.body) && reply.body["ok"] === true;
-      return succeeded && lacksChangedRow(table, op, item) ? UNAVAILABLE : reply;
+      const succeeded = op.access === "write" && reply.status === 200 && isRow(reply.body) && reply.body["ok"] === true;
+      if (succeeded && lacksChangedRow(table, op, item)) return UNAVAILABLE;
+      if (succeeded && !replayed) created += 1;
+      return reply;
     });
     const failed = replies.find((r) => r.status !== 200);
     return failed ?? { status: 200, body: replies.map((r) => r.body) };
