@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { generatePath, Link, useLocation, useNavigate } from "react-router";
 import { STATE_TARGET } from "../app/device-view.ts";
-import type { RouteScreenProps } from "../app/operations.ts";
+import type { ListRow, RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
@@ -27,8 +27,8 @@ import type { UnconfirmedWrite, WriteOutcome } from "./shared/write.ts";
 // 終わったものを畳んで出す期間（screens.md の「一覧: 終わったもの」）
 const ENDED_WITHIN_MS = 7 * 24 * 60 * 60 * 1000;
 
-type ProjectRow = { project_id: string; name: string };
-type TeamRow = { team_id: string; name: string; my_role: string };
+type ProjectRow = ListRow<"projects.list">;
+type TeamRow = ListRow<"teams.list">;
 
 export type OrganizerSections = { stopped: OrganizerRow[]; running: OrganizerRow[]; ended: OrganizerRow[] };
 

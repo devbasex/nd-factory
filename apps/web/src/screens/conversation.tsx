@@ -1,4 +1,4 @@
-import type { ResultOf } from "@nd-factory/contracts/operation";
+import type { ItemOf, ResultOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { generatePath, Link } from "react-router";
@@ -51,9 +51,16 @@ const blankRow = (organizer: Pick<OrganizerRow, "organizer_id" | "project_id">) 
 type ChatRoute = "R2" | "R15";
 type ChatClient = RouteClient<"R15">;
 
-const HUMAN_KINDS = ["instruction", "question", "issue_request"] as const;
-type HumanKind = (typeof HUMAN_KINDS)[number];
-const isHuman = (kind: string): kind is HumanKind => (HUMAN_KINDS as readonly string[]).includes(kind);
+// 人の項目の種類は、送る操作の定義のアイテムから引く
+type HumanKind = ItemOf<OpNamed<"organizer_messages.create">>["kind"];
+// 種類の過不足は型検査が落とすので、種類の並びはこの表の鍵から作る
+const KIND_KEYS: Record<HumanKind, MessageKey> = {
+  instruction: "screens.organizerChat.kinds.instruction",
+  question: "screens.organizerChat.kinds.question",
+  issue_request: "screens.organizerChat.kinds.issue_request",
+};
+const HUMAN_KINDS = Object.keys(KIND_KEYS) as HumanKind[];
+const isHuman = (kind: string): kind is HumanKind => Object.hasOwn(KIND_KEYS, kind);
 
 const CREATE = "organizer_messages.create";
 const WITHDRAW = "organizer_messages.withdraw";
@@ -76,12 +83,6 @@ function Badge({ row }: { row: ShownRow }) {
 // 渡す前の人の項目だけを取り下げられる。端末だけの項目は端末で消す
 const withdrawable = (row: ShownRow): boolean =>
   isHuman(row.kind) && row.withdrawn_at === null && (row.message_id === null || row.delivered_at === null);
-
-const KIND_KEYS: Record<HumanKind, MessageKey> = {
-  instruction: "screens.organizerChat.kinds.instruction",
-  question: "screens.organizerChat.kinds.question",
-  issue_request: "screens.organizerChat.kinds.issue_request",
-};
 
 const STATE_KEYS: Record<NonNullable<MessageRow["state_change"]>, MessageKey> = {
   paused: "screens.organizerChat.stateChanges.paused",
