@@ -50,7 +50,7 @@
 | 端末から消す処理 | `erase.ts` | サインアウトの確認の記録・送る列と保留の件の片付け・データベースの削除・メモリの値の破棄 |
 | つながりの判定 | `connectivity.ts` | `navigator.onLine` と `online`・`offline` のイベントを 1 つの値にする |
 | 送信の待機 | `send-wait.ts` | 429 の後の待機の期限と、最後に受けた API の時刻 |
-| API への送り方 | `api-transport.ts` | 送る直前の照合と token の固定 |
+| API への送り方 | `api-transport.ts` | 送る直前の照合と token の固定。照合の関数を受けて送る共通の送信（`createGuardedSender`）と、端末のデータで照合する送り方（`createApiSender`） |
 | 失効の反映 | `revocation.ts` | 段 1・段 5・403・404 で、消す写しと保留に移す件と新しい記録を決めて書く |
 | 段 2 | `send.ts` | 結果の判定・期限の判定・送る列を送る・取り下げ |
 | そろえ方 | `sync.ts` | 回の起動と排他、段の順 |
@@ -243,7 +243,7 @@ refresh token の期限は、token の `auth_time` から 30 日である。行�
 
 #### 段 2 の送る前の確かめ
 
-送る直前に、錠の中で次を照合し、照合から送信の開始まで待ちを挟まない（`createApiSender`）。
+送る直前に、錠の中で次を照合し、照合から送信の開始まで待ちを挟まない（`createApiSender`）。錠と送信と応答の状態・`Date`・`Retry-After` の拾い方は、照合の関数を受けて送る共通の送信（`createGuardedSender`）が持ち、`createApiSender` は下の照合をその関数に渡す。
 
 | 照合 | 外れたとき |
 | --- | --- |
