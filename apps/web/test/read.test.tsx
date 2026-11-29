@@ -116,9 +116,14 @@ function generationOf(initial: string | null = null) {
 function deviceOf(generation: AuthzGeneration) {
   const snapshots = new Map<string, { value: unknown; seq: number }>();
   const revoked = new Set<string>();
+  const listeners = new Set<() => void>();
   let seq = 0;
   const applied: unknown[] = [];
   const device: ScreenDevice = {
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
     begin: async () => ({ fetchSeq: ++seq, generation: generation.read(), owner: OWNER }),
     async apply(ticket: ReadTicket, read, targets, show) {
       applied.push(read);
@@ -148,6 +153,12 @@ function deviceOf(generation: AuthzGeneration) {
     applied,
     // 別のタブが失効を書いた
     revoke: (project: string) => revoked.add(project),
+    // そろえ方の読み直しで、プロジェクトがまだ見られると分かり保留を解いた
+    release: (project: string) =>
+      act(() => {
+        revoked.delete(project);
+        for (const listener of [...listeners]) listener();
+      }),
   };
 }
 
@@ -258,6 +269,21 @@ describe("useScreenRead（端末のデータあり）", () => {
     await settle();
     expect(painted.join()).not.toContain("外された資料");
     expect(shownOf(host)).toBe("held:");
+  });
+
+  it("apply が保留にした画面は、そろえ方の読み直しで保留が解けると読み直して値を出す", async () => {
+    const g = generationOf();
+    const d = deviceOf(g.generation);
+    const { client, calls } = clientOf<"R5">(() => ok([one({ project_id: "prj_1", name: "まだ見られる資料" })]));
+    const { io } = ioOf({ device: d.device });
+    d.revoke("prj_1");
+    const { host } = render(<Probe spec={SPRINT_SPEC} client={client} io={io} options={{ generation: g.generation }} />);
+    await settle();
+    expect(shownOf(host)).toBe("held:");
+    await d.release("prj_1");
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(shownOf(host)).toBe("rows:まだ見られる資料");
   });
 
   it("既に描いた資料は、storage イベントが届かなくても確かめの間隔で DOM から消える", async () => {
@@ -384,20 +410,82 @@ describe("useScreenRead（端末のデータ無し）", () => {
     expect(host.textContent).not.toContain("前の利用者の資料");
   });
 
-  it("送った後に世代が進んでいれば出さず、確かめ直す", async () => {
+  it("送った後に世代が進んでいれば出さず、確かめ直してから新しい世代で読み直す", async () => {
     const g = generationOf();
-    const reply = deferred<ApiReply>();
-    const { client } = clientOf<"R5">(() => reply.promise);
+    const first = deferred<ApiReply>();
+    const second = deferred<ApiReply>();
+    let n = 0;
+    const { client, calls } = clientOf<"R5">(() => (n++ === 0 ? first.promise : second.promise));
     const t = ioOf();
-    const recheck = vi.fn(async () => {});
+    const checked = deferred<void>();
+    const recheck = vi.fn(() => checked.promise);
     const hold = { hold: vi.fn(), verdict: () => "show" as const, subscribe: () => () => {}, recheck, start: () => () => {} };
     const { host } = render(<Probe spec={SPRINT_SPEC} client={client} io={t.io} options={{ generation: g.generation, hold }} />);
     await settle();
+    watch(host);
     g.bumpElsewhere();
-    reply.resolve(ok([one({ project_id: "prj_1", name: "失効の前の資料" })]));
+    first.resolve(ok([one({ project_id: "prj_1", name: "失効の前の資料" })]));
     await settle();
     expect(shownOf(host)).toBe("held:");
     expect(recheck).toHaveBeenCalled();
+    // 確かめ直しが終わると、保留の表示のままにせず読み直す
+    checked.resolve();
+    await settle();
+    expect(calls).toHaveLength(2);
+    second.resolve(ok([one({ project_id: "prj_1", name: "まだ見られる資料" })]));
+    await settle();
+    expect(shownOf(host)).toBe("rows:まだ見られる資料");
+    expect(painted.join()).not.toContain("失効の前の資料");
+  });
+
+  it("アカウントを切り替えた直後の同じ読み出しに、前のアカウントで送った進行中の応答を渡さない", async () => {
+    const g = generationOf();
+    const before = deferred<ApiReply>();
+    const after = deferred<ApiReply>();
+    let n = 0;
+    const { client, calls } = clientOf<"R5">(() => (n++ === 0 ? before.promise : after.promise));
+    const t = ioOf();
+    const first = render(<Probe spec={SPRINT_SPEC} client={client} io={t.io} options={{ generation: g.generation }} />);
+    await settle();
+    t.switchTo(OTHER);
+    const second = render(<Probe spec={SPRINT_SPEC} client={client} io={t.io} options={{ generation: g.generation }} />);
+    await settle();
+    // 同じ操作とアイテムでも、セッションが違えば別に送る
+    expect(calls).toHaveLength(2);
+    before.resolve(ok([one({ project_id: "prj_1", name: "前のアカウントの資料" })]));
+    await settle();
+    expect(second.host.textContent).not.toContain("前のアカウントの資料");
+    expect(first.host.textContent).not.toContain("前のアカウントの資料");
+    after.resolve(ok([one({ project_id: "prj_1", name: "今のアカウントの資料" })], OTHER));
+    await settle();
+    expect(shownOf(second.host)).toBe("rows:今のアカウントの資料");
+  });
+
+  it("送る前に取ったセッションと違うセッションで送られた応答は、今のセッションでも出さない", async () => {
+    const g = generationOf();
+    // 送る前に取ったのは OWNER だが、送る口は既に OTHER で送った
+    const { client } = clientOf<"R5">(() => ok([one({ project_id: "prj_1", name: "別のセッションの資料" })], OTHER));
+    const t = ioOf();
+    const { host } = render(<Probe spec={SPRINT_SPEC} client={client} io={t.io} options={{ generation: g.generation }} />);
+    await settle();
+    expect(host.textContent).not.toContain("別のセッションの資料");
+  });
+
+  it("世代を読めない間の保留の表示は、世代を読めるようになると読み直して値を出す", async () => {
+    const g = generationOf();
+    const { client } = clientOf<"R5">(() => ok([one({ project_id: "prj_1", name: "資料" })]));
+    const t = ioOf();
+    // 世代を読めない間は保留の表示を続ける
+    g.storage.set(AUTHZ_GENERATION_KEY, "not-a-number");
+    const hold = createMemoryHold({ generation: g.generation, refresh: async () => ({ kind: "ok", projectIds: ["prj_1"] }), visibility: g.doc });
+    const { host } = render(<Probe spec={SPRINT_SPEC} client={client} io={t.io} options={{ generation: g.generation, hold }} />);
+    await settle();
+    expect(shownOf(host)).toBe("held:");
+    // 世代が読めるようになり、知らせが届いた
+    g.storage.set(AUTHZ_GENERATION_KEY, "1");
+    g.tick();
+    await settle();
+    expect(shownOf(host)).toBe("rows:資料");
   });
 
   it("アイテムの 404 はメモリの保留へプロジェクトを渡し、見つからないを出す", async () => {
@@ -474,6 +562,64 @@ describe("useScreenRead（R16 のプロジェクトごとの読み分け）", ()
     });
     expect(calls.map((c) => c.items.length)).toEqual([2, 2]);
     expect(shownOf(host)).toBe("empty:");
+  });
+
+  it("続きのページも同じ project_ids と条件に cursor を足して読み、全ページの行を出す", async () => {
+    const g = generationOf();
+    const d = deviceOf(g.generation);
+    const { client, calls } = clientOf<"R16">((_name, items) =>
+      (items[0] as { cursor?: string }).cursor === undefined
+        ? ok([list([{ id: "apr_1", project_id: "prj_1" }], "c1"), list([{ id: "apr_3", project_id: "prj_2" }])])
+        : ok([list([{ id: "apr_2", project_id: "prj_1" }])]),
+    );
+    const { io } = ioOf({ device: d.device });
+    const { host } = render(
+      <Probe spec={spec(async () => ({ kind: "ok", projectIds: ["prj_1", "prj_2"] }))} client={client} io={io} options={{ generation: g.generation }} />,
+    );
+    await settle();
+    expect(calls.map((c) => c.items)).toEqual([
+      [
+        { state: "waiting", project_ids: ["prj_1"] },
+        { state: "waiting", project_ids: ["prj_2"] },
+      ],
+      [{ state: "waiting", project_ids: ["prj_1"], cursor: "c1" }],
+    ]);
+    expect(shownOf(host)).toBe("rows:apr_1,apr_2,apr_3 unread=0");
+    expect(d.snapshots.get("approvals-list/waiting:prj_1")?.value).toEqual([
+      { id: "apr_1", project_id: "prj_1" },
+      { id: "apr_2", project_id: "prj_1" },
+    ]);
+  });
+
+  it("端末のデータを使えないとき、送った後に世代が進むと読み込み中で止まらず、保留の表示にして読み直す", async () => {
+    const g = generationOf();
+    const first = deferred<ApiReply>();
+    let n = 0;
+    const { client, calls } = clientOf<"R16">(() => (n++ === 0 ? first.promise : ok([list([{ id: "apr_1", project_id: "prj_1" }])])));
+    const { io } = ioOf();
+    const { host } = render(
+      <Probe spec={spec(async () => ({ kind: "ok", projectIds: ["prj_1"] }))} client={client} io={io} options={{ generation: g.generation }} />,
+    );
+    await settle();
+    watch(host);
+    g.bumpElsewhere();
+    first.resolve(ok([list([{ id: "apr_old", project_id: "prj_1" }])]));
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(shownOf(host)).toBe("rows:apr_1 unread=0");
+    expect(painted.join()).toContain("held:");
+    expect(painted.join()).not.toContain("apr_old");
+  });
+
+  it("前のセッションで送った応答は、プロジェクトごとの読み分けでも出さない", async () => {
+    const g = generationOf();
+    const { client } = clientOf<"R16">(() => ok([list([{ id: "apr_other", project_id: "prj_1" }])], OTHER));
+    const { io } = ioOf();
+    const { host } = render(
+      <Probe spec={spec(async () => ({ kind: "ok", projectIds: ["prj_1"] }))} client={client} io={io} options={{ generation: g.generation }} />,
+    );
+    await settle();
+    expect(host.textContent).not.toContain("apr_other");
   });
 
   it("projects.list を読み切れないと、数を出さずにエラーにする", async () => {
@@ -642,6 +788,28 @@ describe("createMemoryHold", () => {
     expect(hold.verdict("prj_1")).toBe("hold");
     expect(hold.verdict("prj_2")).toBe("hold");
     refresh.resolve({ kind: "ok", projectIds: ["prj_1"] });
+    await settle();
+    expect(hold.verdict("prj_1")).toBe("show");
+    expect(hold.verdict("prj_2")).toBe("drop");
+    stop();
+  });
+
+  it("読み直しの最中に次の合図が届くと、先の読み直しでは解かず、もう一度読んでから解く", async () => {
+    const g = generationOf();
+    const refreshes = [deferred<{ kind: "ok"; projectIds: string[] }>(), deferred<{ kind: "ok"; projectIds: string[] }>()];
+    let n = 0;
+    const hold = createMemoryHold({ generation: g.generation, refresh: () => refreshes[n++]!.promise, visibility: g.doc });
+    const stop = hold.start();
+    g.bumpElsewhere();
+    g.fire("storage");
+    // 先の読み直しの最中に、prj_2 の失効の合図が届いた
+    g.bumpElsewhere();
+    g.fire("storage");
+    refreshes[0]!.resolve({ kind: "ok", projectIds: ["prj_1", "prj_2"] });
+    await settle();
+    expect(hold.verdict("prj_2")).toBe("hold");
+    expect(n).toBe(2);
+    refreshes[1]!.resolve({ kind: "ok", projectIds: ["prj_1"] });
     await settle();
     expect(hold.verdict("prj_1")).toBe("show");
     expect(hold.verdict("prj_2")).toBe("drop");

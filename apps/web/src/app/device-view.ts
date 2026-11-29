@@ -85,6 +85,8 @@ export type ScreenDevice = {
   deny: Sync["deny"];
   readSnapshot(kind: SnapshotKind, targetId: string): Promise<SnapshotRead>;
   press(draft: Draft): Promise<void>;
+  // 見られる対象の記録か保留の件数が変わったときだけ呼ぶ。保留の表示にした画面は、これを受けて読み直す
+  subscribe(listener: () => void): () => void;
 };
 
 export type DeviceView = {
@@ -115,9 +117,13 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
   // 送った件の対象。結果の知らせは対象の ID を持たないので、読んだ件から引く
   const targets = new Map<string, string>();
 
+  // 保留の表示の画面へ、見られる対象の記録か保留の件数が変わったことを知らせる
+  const screenListeners = new Set<() => void>();
   const publish = (next: Partial<DeviceSnapshot>) => {
+    const prev = state;
     state = { ...state, ...next };
     for (const listener of listeners) listener();
+    if (prev.authzMark !== state.authzMark || prev.held !== state.held) for (const listener of [...screenListeners]) listener();
   };
   const addResult = (entry: Omit<ResultEntry, "key">) =>
     publish({ results: [{ key: ++sequence, ...entry }, ...state.results].slice(0, RESULT_LIMIT) });
@@ -308,7 +314,17 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
         return items.map((item) => visibleFieldsOf(item, record));
       }),
     stale: () => d.onStale(),
-    screen: { begin: sync.begin, apply: sync.apply, deny: sync.deny, readSnapshot, press },
+    screen: {
+      begin: sync.begin,
+      apply: sync.apply,
+      deny: sync.deny,
+      readSnapshot,
+      press,
+      subscribe(listener) {
+        screenListeners.add(listener);
+        return () => void screenListeners.delete(listener);
+      },
+    },
     async idle() {
       await sending;
       await sync.idle();
