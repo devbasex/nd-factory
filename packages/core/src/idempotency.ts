@@ -1,4 +1,4 @@
-import { IDEMPOTENCY_TTL_SECONDS, type OperationDef } from "@nd-factory/contracts/operation";
+import { IDEMPOTENCY_TTL_SECONDS, type OperationDef, withoutOnceOnly } from "@nd-factory/contracts/operation";
 import { readRow, rowReplaceOf, writeRow } from "@nd-factory/contracts/row-codec";
 import { idempotencyCodec, idempotencyKey, type IdempotencyRow } from "@nd-factory/contracts/rows/idempotency";
 import type { Clock } from "./clock.ts";
@@ -122,20 +122,6 @@ export async function claimIdempotency(db: Db, claim: IdempotencyClaimInput, clo
   if (row.state === "settled") return decided({ kind: "replay", result: (row.result ?? { ok: false }) as ItemResult });
   if (!isPast(row.lease_until, clock)) return decided({ kind: "in_progress" });
   return decided(await takeOver());
-}
-
-// 1 回だけ返す値を null に替えた写し。場所は操作の定義の onceOnly（"item.token" の形）だけで、ほかの値は形を変えずに控える。
-// 配列は要素ごとに同じ場所を替え、場所が無い結果（失敗の要素など）はそのまま
-function nullAt(value: unknown, segments: readonly string[]): unknown {
-  if (Array.isArray(value)) return value.map((v) => nullAt(v, segments));
-  const [head, ...rest] = segments;
-  if (head === undefined || value === null || typeof value !== "object" || !Object.hasOwn(value, head)) return value;
-  const record = value as Record<string, unknown>;
-  return { ...record, [head]: rest.length === 0 ? null : nullAt(record[head], rest) };
-}
-
-function withoutOnceOnly(result: ItemResult, onceOnly: readonly string[]): ItemResult {
-  return onceOnly.reduce<unknown>((acc, path) => nullAt(acc, path.split(".")), result) as ItemResult;
 }
 
 // 借りの行（claimIdempotency が fresh で返した行）を済みにし、要素の結果を足した行全体を、借りの行の version と incarnation を条件に置き換える。

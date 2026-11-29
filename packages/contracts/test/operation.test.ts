@@ -4,6 +4,7 @@ import { idOf } from "../src/ids.ts";
 import {
   AFTER_ROWS,
   defineOperation,
+  discriminatorValuesOf,
   IDEMPOTENCY_TTL_SECONDS,
   isPending,
   itemFailure,
@@ -469,6 +470,16 @@ describe("defineOperation の入力欄と書いた後の反映先", () => {
     expect(AFTER_ROWS).toBe(5);
   });
 
+  it("判別の鍵の値を z.literal と z.enum から枝の順にすべて列挙する", () => {
+    const fields = z.discriminatedUnion("answer", [
+      z.strictObject({ answer: z.literal("approved") }),
+      z.strictObject({ answer: z.enum(["request_changes", "rejected"]), reason: z.string().min(1) }),
+    ]);
+    expect(() => defineOperation(answerOp({ fields, item: itemWith(fields, answerExtra) }))).not.toThrow();
+    expect(discriminatorValuesOf(fields)).toEqual(["approved", "request_changes", "rejected"]);
+    expect(discriminatorValuesOf(z.strictObject({ answer: z.string() }))).toEqual([]);
+  });
+
   it("結果の項目を反映先に指せる", () => {
     expect(() => defineOperation(answerOp({ after: [{ read: "approvals.get", target: "result.item.approval_id" }] }))).not.toThrow();
   });
@@ -477,6 +488,13 @@ describe("defineOperation の入力欄と書いた後の反映先", () => {
     ["refinement を持つ入力欄", { fields: z.strictObject({ n: z.int().refine((v) => v > 0) }), item: z.strictObject({ n: z.int() }), after: [] }, /refinement/],
     ["入れ子の refinement", { fields: z.strictObject({ a: z.array(z.string().superRefine(() => {})) }), item: z.strictObject({ a: z.array(z.string()) }), after: [] }, /refinement/],
     ["オブジェクトでも判別つきの union でもない入力欄", { fields: z.string(), after: [] }, /入力欄の形/],
+    // z.object は余分なキーを通すが、itemWith の組むアイテムは strictObject で拒むため、入力欄の検査と API の合否が食い違う
+    ["strict でない z.object の入力欄", { fields: z.object({ title: z.string() }), item: z.strictObject({ title: z.string() }), after: [] }, /入力欄の形/],
+    [
+      "strict でない枝を持つ判別つきの union の入力欄",
+      { fields: z.discriminatedUnion("answer", [z.strictObject({ answer: z.literal("approved") }), z.object({ answer: z.literal("rejected") })]), after: [] },
+      /入力欄の形/,
+    ],
     ["アイテムにも結果にも無い項目を指す反映先", { after: [{ read: "approvals.get", target: "item.no_such" }] }, /反映先の項目/],
     ["item・result.item でない反映先", { after: [{ read: "approvals.get", target: "approval_id" }] }, /反映先の項目/],
     ["判別の鍵でない判別値", { after: [{ read: "approvals.get", target: "item.approval_id", discriminator: "reason" }] }, /判別/],

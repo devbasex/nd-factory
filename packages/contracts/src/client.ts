@@ -1,5 +1,15 @@
 import { z } from "zod";
-import { type AfterChange, isPending, type ItemOf, type OperationDef, type ResultOf, resultSchemaOf } from "./operation.ts";
+import {
+  type AfterChange,
+  afterSampleKey,
+  isPending,
+  type ItemOf,
+  type OperationDef,
+  type ResultOf,
+  resultSchemaOf,
+  rowIdOf,
+  withoutOnceOnly,
+} from "./operation.ts";
 import { OPERATIONS } from "./operations/index.ts";
 import { requestProblemOf } from "./reasons.ts";
 
@@ -111,21 +121,6 @@ function isRow(value: unknown): value is Row {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-// 行の ID（最初の _id の項目の値）
-function rowIdOf(value: unknown): string | null {
-  if (!isRow(value)) return null;
-  const key = Object.keys(value).find((k) => k.endsWith("_id") && typeof value[k] === "string");
-  return key === undefined ? null : (value[key] as string);
-}
-
-// 1 回だけ返す値を null に替えた写し（API の冪等の鍵の 2 回目と同じ。packages/core の idempotency.ts の nullAt と同じ替え方）
-function nullAt(value: unknown, segments: readonly string[]): unknown {
-  if (Array.isArray(value)) return value.map((v) => nullAt(v, segments));
-  const [head, ...rest] = segments;
-  if (head === undefined || !isRow(value) || !Object.hasOwn(value, head)) return value;
-  return { ...value, [head]: rest.length === 0 ? null : nullAt(value[head], rest) };
-}
-
 function keyOf(item: unknown): string | null {
   return isRow(item) && typeof item["idempotency_key"] === "string" ? item["idempotency_key"] : null;
 }
@@ -139,8 +134,57 @@ function itemTargetsOf(op: OperationDef, item: unknown): Array<[string, string]>
   });
 }
 
+// 反映先の対象の ID を成功の結果（result.item.<項目>）から取る組の、読み出しの名前と項目
+function resultTargetsOf(op: OperationDef): Array<[string, string]> {
+  return op.after.flatMap((a): Array<[string, string]> => (a.target.startsWith("result.item.") ? [[a.read, a.target.slice("result.item.".length)]] : []));
+}
+
+// 成功の結果の item の、その項目の文字列の値
+function resultFieldOf(result: unknown, field: string): string | null {
+  const item = isRow(result) ? result["item"] : undefined;
+  const id = isRow(item) ? item[field] : undefined;
+  return typeof id === "string" ? id : null;
+}
+
+// その書き込みが既に作った件数。アイテムから取れる組は組ごとの作った記録の数、成功の結果から取れる組は、
+// 成功の結果の見本のうち、その結果の ID の組に作った記録があるものの数を数え、多いほうを返す
+function createdCountOf(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPick): number {
+  const createdBy = (read: string, id: string) => pick.after(read, id).some((e) => e.kind === "create" && e.write === op.name);
+  const counts = itemTargetsOf(op, item).map(([read, id]) => pick.after(read, id).filter((e) => e.kind === "create" && e.write === op.name).length);
+  for (const [read, field] of resultTargetsOf(op)) {
+    counts.push(
+      doc.normal.filter((result) => {
+        const id = resultFieldOf(result, field);
+        return id !== null && createdBy(read, id);
+      }).length,
+    );
+  }
+  return counts.length === 0 ? -1 : Math.max(...counts);
+}
+
+// 既にある行を変える書き込みの、変える行の ID。アイテムの文字列の項目の値のうち、変えた後の見本の表に鍵があるもの（無ければ null）
+export function changedRowIdOf(table: Record<string, AfterChange>, item: unknown): string | null {
+  const ids = isRow(item) ? Object.values(item).filter((v): v is string => typeof v === "string") : [];
+  return ids.find((id) => Object.hasOwn(table, id)) ?? null;
+}
+
+// 書き込みのアイテムの判別値（反映先が判別の鍵を持たなければ undefined）
+function discriminatorOf(item: unknown, key: string | undefined): string | undefined {
+  if (key === undefined || !isRow(item)) return undefined;
+  const value = item[key];
+  return value === undefined ? undefined : String(value);
+}
+
+// 既にある行を変える書き込みが、反映先の読み出しの変えた後の見本に無い行を指すか。見本の上限で処理できない書き込みで、成功を返さない
+function lacksChangedRow(table: Readonly<Record<string, DummyDoc | null | undefined>>, op: OperationDef, item: unknown): boolean {
+  return op.after.some((a) => {
+    const sample = table[a.read]?.after[afterSampleKey(op.name, discriminatorOf(item, a.discriminator))];
+    return sample !== undefined && !Array.isArray(sample) && changedRowIdOf(sample, item) === null;
+  });
+}
+
 function sampleKey(entry: AfterEntry): string {
-  return entry.discriminator === undefined ? entry.write : `${entry.write}.${entry.discriminator}`;
+  return afterSampleKey(entry.write, entry.discriminator);
 }
 
 // 書いた後の記録の並びを、読み出しの見本へ先頭から当てはめる。一覧は normal の行に作った行を足し、変えた行を替えて足す行を足す。
@@ -204,7 +248,7 @@ function pickWrite(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPi
   const key = keyOf(item);
   if (key !== null) {
     const replayed = pick.replay(key);
-    if (replayed !== null) return { status: 200, body: op.onceOnly.reduce<unknown>((acc, path) => nullAt(acc, path.split(".")), replayed) };
+    if (replayed !== null) return { status: 200, body: withoutOnceOnly(replayed, op.onceOnly) };
   }
   if (pick.failure !== null) {
     const code = pick.failure === "in_progress_stuck" ? "in_progress" : pick.failure;
@@ -214,9 +258,8 @@ function pickWrite(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPi
   }
   if (pick.scenario === "empty" && doc.empty !== null) return { status: 200, body: doc.empty };
   if (doc.normal.length === 0) return UNAVAILABLE;
-  const targets = itemTargetsOf(op, item);
-  if (targets.length === 0) return { status: 200, body: doc.normal[index % doc.normal.length] };
-  const made = Math.max(...targets.map(([read, id]) => pick.after(read, id).filter((e) => e.kind === "create" && e.write === op.name).length));
+  const made = createdCountOf(doc, op, item, pick);
+  if (made < 0) return { status: 200, body: doc.normal[index % doc.normal.length] };
   const result = doc.normal[made + index];
   return result === undefined ? UNAVAILABLE : { status: 200, body: result };
 }
@@ -244,7 +287,12 @@ export function createDummyTransport<N extends string>(dummies: Readonly<Record<
     if (now.offline) throw new TypeError("ダミーのつながりが無い");
     const doc = table[op.name] ?? null;
     if (doc === null) return UNAVAILABLE;
-    const replies = items.map((item, i) => pickDummy(doc, op, item, now, i));
+    const replies = items.map((item, i) => {
+      const reply = pickDummy(doc, op, item, now, i);
+      // 成功を返す書き込みが、変えた後の見本の無い行を指すなら、成功を返さずに要求全体の 503 にする（再読み込みで反映されない成功を返さない）
+      const succeeded = op.access === "write" && isRow(reply.body) && reply.body["ok"] === true;
+      return succeeded && lacksChangedRow(table, op, item) ? UNAVAILABLE : reply;
+    });
     const failed = replies.find((r) => r.status !== 200);
     return failed ?? { status: 200, body: replies.map((r) => r.body) };
   };

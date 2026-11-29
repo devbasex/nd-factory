@@ -291,6 +291,33 @@ describe("pickDummy", () => {
     expect(pickDummy(create, FIXTURE_COMMENT_CREATE, item, pickAt(CREATED_COMMENT_IDS.length)).status).toBe(503);
   });
 
+  it("結果の ID を反映先に使う行を作る書き込みも、作った件数に応じて次の成功の結果を返し、上限を超えると 503", () => {
+    const created = defineOperation({ ...FIXTURE_COMMENT_CREATE, name: "fixture_comments.post", after: [{ read: "fixture_comments.list", target: "result.item.comment_id" }] });
+    const post = { ...doc("fixture_comments.create"), operation: "fixture_comments.post" };
+    const item = { body: "a", thread_id: THREAD_ID, idempotency_key: KEY };
+    // 作った行の ID（成功の結果の comment_id）の組ごとの記録
+    const pickAt = (n: number) =>
+      pickOf({
+        after: (op, id) => {
+          const nth = CREATED_COMMENT_IDS.indexOf(id);
+          return op === "fixture_comments.list" && nth >= 0 && nth < n ? [{ write: "fixture_comments.post", kind: "create", nth: nth + 1, resultId: id }] : [];
+        },
+      });
+    expect(pickDummy(post, created, item, pickAt(0)).body).toEqual(post.normal[0]);
+    expect(pickDummy(post, created, item, pickAt(2)).body).toEqual(post.normal[2]);
+    expect(pickDummy(post, created, item, pickAt(CREATED_COMMENT_IDS.length)).status).toBe(503);
+  });
+
+  it("既にある行を変える書き込みが、変えた後の見本の無い行を指すと成功を返さずに要求全体の 503", async () => {
+    const withdraw = SCREEN_FIXTURE_OPERATIONS.find((o) => o.name === "fixture_comments.withdraw");
+    if (withdraw === undefined) throw new Error("取り下げの操作が無い");
+    const transport = createDummyTransport(docs, () => pickOf());
+    const known = { comment_id: NORMAL_COMMENT_IDS[0], thread_id: THREAD_ID };
+    expect(await transport(withdraw, [known])).toMatchObject({ status: 200 });
+    const unknown = { comment_id: `ntc_${UUID_V7}`, thread_id: THREAD_ID };
+    expect(await transport(withdraw, [known, unknown])).toEqual({ status: 503, body: { type: "about:blank", status: 503, reason: "unavailable" } });
+  });
+
   it("同じ冪等の鍵の 2 回目は 1 回目の成功の結果を返し、1 回だけ返す値を null にする", () => {
     const onceOp = defineOperation({ ...FIXTURE_REVIEW_ANSWER, onceOnly: ["item.version"], result: okItem(z.strictObject({ review_id: z.string(), version: z.int().nullable() })) });
     const first = { ok: true, item: { review_id: REVIEW_ID, version: 7 } };

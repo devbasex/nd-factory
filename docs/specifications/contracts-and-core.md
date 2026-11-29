@@ -184,7 +184,7 @@ graph LR
 | 12 | `idempotencyKey` | 冪等キーを持つか | 偽 |
 | 13 | `onceOnly` | 1 回だけ返す値の、成功の結果の中の場所（`item.token` の形）。冪等キーの 2 回目はこの場所だけを `null` にする | `[]` |
 | 14 | `item`・`result` | zod か `PendingShape`。`result` は `okItem`・`okList` が作る成功の封筒 | — |
-| 15 | `fields` | 入力欄の項目だけの形。`z.strictObject` か、`z.strictObject` だけの `z.discriminatedUnion`。入力欄どうしの条件（差し戻しのときだけ理由が必須など）は判別つきの union の枝で書く。`item` は `itemWith(fields, <ルートの ID・照合の値・冪等キー>)` で組む | `null` |
+| 15 | `fields` | 入力欄の項目だけの形。`z.strictObject` か、`z.strictObject` だけの `z.discriminatedUnion`。判別の鍵は、どの枝も `z.literal` か `z.enum` で書く。入力欄どうしの条件（差し戻しのときだけ理由が必須など）は判別つきの union の枝で書く。`item` は `itemWith(fields, <ルートの ID・照合の値・冪等キー>)` で組む | `null` |
 | 16 | `after` | 書いた後に変わる読み出しの並び。1 件は `{ read: <読み出しの操作の名前>, target: "item.<項目>" か "result.item.<項目>", discriminator?: <fields の判別の鍵> }` | `[]` |
 | 17 | `reasons` | 操作ごとの理由のコード（`ITEM_REASONS` と同じコードは書けない）。権限の喪失を示さない理由は `keepsAccess: true` を持つ | `[]` |
 | 18 | `auditKeys` | 記録の行に写すアイテムの鍵の名前 | `[]` |
@@ -199,7 +199,7 @@ graph LR
 - 読む操作が冪等キーか全部か無かを持つ
 - `humanOnly` が `always` で `mcpRead` が無い、または `never` で `mcpRead` がある
 - `onceOnly` の場所が成功の結果に無い・`null` を受けない・冪等キーの無い操作に書いてある
-- `fields` がオブジェクトでも判別つきの union でもない、または refinement（`refine`・`superRefine`・`z.custom`）を中に持つ（refinement の条件は JSON Schema と OpenAPI に出ないため）
+- `fields` が `z.strictObject` でも `z.strictObject` だけの判別つきの union でもない（`z.object` は余分なキーを通し、`itemWith` が組むアイテムの合否と食い違うため）。判別の鍵が `z.literal` でも `z.enum` でもない枝を持つ（判別値ごとの見本を `checkAfter` が列挙できないため）。または refinement（`refine`・`superRefine`・`z.custom`）を中に持つ（refinement の条件は JSON Schema と OpenAPI に出ないため）
 - `after` を読む操作が持つ。`after` の読み出しの名前の形が違う。`target` が `item.<項目>`・`result.item.<項目>` の形でない、またはその項目がアイテムにも結果にも無い。`discriminator` が `fields` の判別つきの union の判別の鍵でない
 - `examples.byRole` が `owner` と `member` の両方を配列で持たない。`examples.byProject` を一覧でない操作が持つ。`examples.after` を書く操作が持つ、またはその鍵の形が違う
 - `result` が成功の封筒の決まりを外れる。決まりは、`ok` を `z.literal(true)` で持つ `z.strictObject` であること、`list` は `ok`・`items`（配列）・`next_cursor`（文字列か `null`）を省けない項目で持つこと、ほかの動詞は `ok`・`item`（オブジェクトか、オブジェクトだけの和）を持つこと、入口 `user` はこのほかのキーを持たないこと、どの封筒も失敗のキー（`status`・`reason`・`fields`）を持たないこと
@@ -277,7 +277,7 @@ flowchart LR
 | `mcp-tools.json` | 人だけでない入口 `user` の操作のツールの定義（名前・説明・入力・出力・注記）。今は 45 件 | #11 の `createMcpHandler`・#1 の対応の検査 |
 | `routes.json` | 操作ごとの `{method: "POST", path, operation, endpoint}`。GitHub の Webhook は載せない（I12 の外で、#5 が足す） | `ApiRoutes`・#1 の対応の検査 |
 | `reasons.json` | `{"request": […], "item": […], "operations": {"<操作>": […]}}`。`operations` の値は `itemReasonsOf(op)` の `code` と `status` | 画面の翻訳のファイルの鍵の検査（#12） |
-| `input-fields.md` | `fields` を持つ操作ごとの、入力欄・型・必須・上限の Markdown の表。判別つきの union は枝ごとに行を出す。表に出せない型（`z.date` など）は生成を止める | 設計書と画面の文言を書く人 |
+| `input-fields.md` | `fields` を持つ操作ごとの、入力欄・型・必須・上限の Markdown の表。判別つきの union は枝ごとに行を出し、`z.enum` の枝はその枝の判別値をすべて出す。数の端を含まない境界（`lt`・`gt`）は「10 未満」「0 より大きい」と書く。表に出せない型（`z.date` など）は生成を止める | 設計書と画面の文言を書く人 |
 | `dummy/<操作>.json`・`dummy/index.json` | 操作ごとの `normal`・`empty`・`edge`・`failures`・`byRole`・`after`・`byProject` と、操作の名前からファイルへの対応。形の未定の操作は作らない（今は `index.json` と `waiting_counts.get.json`） | 画面のダミーの送信部品（#12・#28） |
 | `pending.json` | 形の未定の操作と受け持つ課題 | 計画 |
 
@@ -292,7 +292,7 @@ MCP のツールの入力の形は、`{"items": {"type": "array", "minItems": 1,
 | `failures` | `itemReasonsOf(op)` の理由ごとに 1 件。どれも `resultSchemaOf` の zod を通る |
 | `byRole`・`after`・`byProject` | `examples` に書いた値。書かなければ `null`・`{}`・`null` |
 
-`checkExamples` は見本（`normal`・`edge`・`null` でない `empty`・`byRole.owner`・`byRole.member`・`byProject.<ID>`・`after.<名前>`）を次で検査し、問題が 1 つでもあれば `generateArtifacts` が書かずに終了コード 2 で止まる。検査は文字列と数の値に加えて、オブジェクトのキーも見る。診断は操作の名前・場面と位置・違反の種類だけを持ち、当たった値を含めない（標準エラーに出て CI のログに残るため）。
+`checkExamples` は見本（`normal`・`edge`・`null` でない `empty`・`byRole.owner`・`byRole.member`・`byProject`・`after`）を次で検査し、問題が 1 つでもあれば `generateArtifacts` が書かずに終了コード 2 で止まる。検査は文字列と数の値に加えて、オブジェクトのキーと、`byProject` と `after` の鍵（プロジェクトの ID・見本の名前・変えた後の見本の行の ID）も見る。診断は操作の名前・場面と位置・違反の種類だけを持ち、当たった値を含めない（標準エラーに出て CI のログに残るため）。`byProject` と `after` の場面の名前には鍵を入れず、並びでの位置で `byProject.<n>`・`after.<n>` と書く。鍵そのものの問題は場面 `byProject`・`after`・`after.<n>.keys` と鍵の位置で書く。
 
 - 結果の zod を通らない
 - 秘密の形の値に当たる
@@ -306,7 +306,8 @@ MCP のツールの入力の形は、`{"items": {"type": "array", "minItems": 1,
 
 - `read` の操作が操作の表に無い
 - 読み出しの側に、`<書き込みの名前>`（判別値を持たないとき）か、`fields` の判別の枝のすべての値の `<書き込みの名前>.<判別値>` の見本が無い
-- 一覧の読み出しの、行を作る書き込みの見本で、書き込みの k 件目の成功の結果の `item` と読み出しの k 件目の行（k は 1〜`AFTER_ROWS`）の ID（最初の `_id` の項目）が無いか違う
+- 一覧の読み出しの、行を作る書き込みの見本で、書き込みの k 件目の成功の結果の `item` と読み出しの k 件目の行（k は 1〜`AFTER_ROWS`）の ID（最初の `_id` の項目。生成とダミーは同じ `rowIdOf` で取る）が無いか違う
+- 1 件の読み出しの、対象の ID を成功の結果から取る（`target` が `result.item.<項目>`）書き込みの見本で、書き込みの k 件目の成功の結果の `item` と読み出しの k 件目の結果の `item` の ID が無いか違う。ほかの書き込みの 1 件の読み出しの見本が空
 - 一覧の読み出しの、既にある行を変える書き込みの見本の鍵が、一覧に現れうる行（`normal` の行と、行を作る書き込みの見本の行）の ID とそろわない。足す行が鍵の行の ID を項目に持たない
 
 `generated/dummy/` の直下の `.json` で、どの操作にも当たらないファイル（古いダミー）は、`check` で差に数え、`write` で消す。
@@ -319,8 +320,8 @@ MCP のツールの入力の形は、`{"items": {"type": "array", "minItems": 1,
 | --- | --- |
 | `createOperationClient(transport)` | `call(name, items)` がアイテムの配列（1 個以上。型は `ItemOf<N>`）を送り、応答を結果の zod で検証して `{ ok: true; results }`（要求と同じ数・同じ順）を返す。要求全体の誤りは `{ ok: false; status; reason }` で、HTTP の状態が 200 でなく、本文が problem の形（`type: "about:blank"`・`status`・`reason`）で、本文の `status` が HTTP の状態と同じで、組が `REQUEST_REASONS` にあるときだけ受ける。ほかの非 200 の応答と、結果の zod に合わない応答は `{ ok: false; status: 0; reason: "response_invalid" }` を返す。例外は投げない |
 | `httpTransport({ baseUrl, fetch, token })` | `POST <baseUrl>/v1/<entity>/<verb>` に `Authorization: Bearer` と JSON の本文で送る |
-| `createDummyTransport(dummies, pick)` | 生成したダミーから、要求の各アイテムに `pickDummy` で結果を 1 件ずつ選び、`{ status: 200, body: <要求と同じ件数・同じ順の配列> }` を返す。選び方（`DummyPick`）は呼ぶたびに `pick()` で読む。`offline` なら fetch と同じく `TypeError` を投げて送らない。ダミーの無い操作（形の未定）と、アイテムの 1 つでも要求全体の誤りを選んだときは、その要求全体の誤り（503 `unavailable`）を返す |
-| `pickDummy(doc, op, item, pick, index?)` | アイテム 1 件に返すものを見本から選ぶ。値を作らず、行を絞らず、見本の値を書き換えない。順は、`scenario=error` で要求全体の 503 `unavailable`（`failures` は選ばない）、`notFound` でアイテムの 404 `not_found` である。書き込みは続けて、冪等キーの成功の結果（`pick.replay`）があればそれを `onceOnly` の場所を `null` にして返し、`pick.failure` が `failures` にある理由ならその失敗を返す（`in_progress` は同じキーの 2 回目から成功、`in_progress_stuck` は 409 `in_progress` のまま。回数は `pick.attempt`）。`empty` は `null` でない `empty`、ほかは成功の見本で、`after` を持つ書き込みは反映先の組の作った件数 k に `normal[k]` を返し、見本の件数を超えれば要求全体の 503 である。読み出しは、`empty` で `empty`（`null` なら `normal`）を返す。ほかは、`byProject` を持ちアイテムの `project_ids` が 1 つならその鍵の見本（鍵が無ければアイテムの 404）、`byRole` を持てば `pick.role` の見本、無ければ `normal[index % 件数]` を元にする。アイテムの文字列の項目の値を対象の ID として `pick.after(<操作>, <ID>)` の記録があれば、記録を先頭から当てはめる。一覧は元の行に作った行を順に足し、変えた行を `row` に替えて `appended` を足す。1 件の読み出しは見本のある最後の書き込みの見本を返す |
+| `createDummyTransport(dummies, pick)` | 生成したダミーから、要求の各アイテムに `pickDummy` で結果を 1 件ずつ選び、`{ status: 200, body: <要求と同じ件数・同じ順の配列> }` を返す。選び方（`DummyPick`）は呼ぶたびに `pick()` で読む。`offline` なら fetch と同じく `TypeError` を投げて送らない。ダミーの無い操作（形の未定）と、アイテムの 1 つでも要求全体の誤りを選んだときは、その要求全体の誤り（503 `unavailable`）を返す。既にある行を変える書き込み（反映先の見本が行の ID を鍵にした表）で、成功を選んだアイテムのどの文字列の項目の値も表の鍵に無いとき（`changedRowIdOf` が `null`）も、成功を返さずに 503 `unavailable` を返す |
+| `pickDummy(doc, op, item, pick, index?)` | アイテム 1 件に返すものを見本から選ぶ。値を作らず、行を絞らず、見本の値を書き換えない。順は、`scenario=error` で要求全体の 503 `unavailable`（`failures` は選ばない）、`notFound` でアイテムの 404 `not_found` である。書き込みは続けて、冪等キーの成功の結果（`pick.replay`）があればそれを `onceOnly` の場所を `null` にして返し、`pick.failure` が `failures` にある理由ならその失敗を返す（`in_progress` は同じキーの 2 回目から成功、`in_progress_stuck` は 409 `in_progress` のまま。回数は `pick.attempt`）。`empty` は `null` でない `empty`、ほかは成功の見本で、`after` を持つ書き込みは反映先の組の作った件数 k に `normal[k]` を返し、見本の件数を超えれば要求全体の 503 である。作った件数は、`target` が `item.<項目>` の組はその組の作った記録の数、`result.item.<項目>` の組は成功の結果の見本のうちその結果の ID の組に作った記録があるものの数で、多いほうを使う。読み出しは、`empty` で `empty`（`null` なら `normal`）を返す。ほかは、`byProject` を持ちアイテムの `project_ids` が 1 つならその鍵の見本（鍵が無ければアイテムの 404）、`byRole` を持てば `pick.role` の見本、無ければ `normal[index % 件数]` を元にする。アイテムの文字列の項目の値を対象の ID として `pick.after(<操作>, <ID>)` の記録があれば、記録を先頭から当てはめる。一覧は元の行に作った行を順に足し、変えた行を `row` に替えて `appended` を足す。1 件の読み出しは見本のある最後の書き込みの見本を返す |
 
 場面の値（`normal`・`empty`・`error`・`slow`・`notFound`）は [画面のダミーデータで作り切る段](../design/screens.md#ダミーデータで作り切る段) の値である。
 

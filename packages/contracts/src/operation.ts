@@ -227,9 +227,56 @@ function checkOnceOnly(name: string, idempotencyKey: boolean, result: ResultShap
   }
 }
 
+// strictObject か（z.object は余分なキーを通すが、itemWith が組むアイテムは strictObject で拒むため、入力欄の検査と API の合否が食い違う）
+function isStrictObject(schema: unknown): schema is z.ZodObject {
+  return schema instanceof z.ZodObject && schema.def.catchall instanceof z.ZodNever;
+}
+
 function isFieldsShape(schema: unknown): schema is FieldsShape {
-  if (schema instanceof z.ZodDiscriminatedUnion) return schema.options.length > 0 && schema.options.every((o) => o instanceof z.ZodObject);
-  return schema instanceof z.ZodObject;
+  if (schema instanceof z.ZodDiscriminatedUnion) return schema.options.length > 0 && schema.options.every(isStrictObject);
+  return isStrictObject(schema);
+}
+
+// 判別つきの union の 1 つの枝の、判別の鍵が取りうる値。z.literal と z.enum のほかは列挙できないため null
+function branchDiscriminatorValues(branch: z.ZodObject, key: string): string[] | null {
+  const field: unknown = (branch.shape as Record<string, unknown>)[key];
+  if (field instanceof z.ZodLiteral) return [...field.values].map(String);
+  if (field instanceof z.ZodEnum) return field.options.map(String);
+  return null;
+}
+
+// 入力欄の判別つきの union の、判別の鍵が取りうるすべての値（枝の順）。入力欄が判別つきの union でなければ空
+export function discriminatorValuesOf(fields: FieldsShape | null): string[] {
+  if (!(fields instanceof z.ZodDiscriminatedUnion)) return [];
+  const key = String(fields.def.discriminator);
+  return (fields.options as readonly z.ZodObject[]).flatMap((o) => branchDiscriminatorValues(o, key) ?? []);
+}
+
+// 書いた後の見本の名前（<書き込みの操作の名前> か <書き込みの操作の名前>.<判別値>）。生成の照らしとダミーの選び方が同じ名前を引く
+export function afterSampleKey(write: string, discriminator?: string): string {
+  return discriminator === undefined ? write : `${write}.${discriminator}`;
+}
+
+// 行か結果の item の行の ID（最初の、名前が _id で終わる文字列の項目の値）。生成の照らしとダミーの選び方が同じ ID を使う
+export function rowIdOf(value: unknown): string | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const key = Object.keys(record).find((k) => k.endsWith("_id") && typeof record[k] === "string");
+  return key === undefined ? null : (record[key] as string);
+}
+
+// 1 回だけ返す値を null に替えた写し（冪等の鍵の 2 回目に返す値）。場所は操作の定義の onceOnly（"item.token" の形）だけで、
+// ほかの値は形を変えない。配列は要素ごとに同じ場所を替え、場所が無い結果（失敗の要素など）はそのまま。API とダミーの両方が使う
+function nullAt(value: unknown, segments: readonly string[]): unknown {
+  if (Array.isArray(value)) return value.map((v) => nullAt(v, segments));
+  const [head, ...rest] = segments;
+  if (head === undefined || value === null || typeof value !== "object" || !Object.hasOwn(value, head)) return value;
+  const record = value as Record<string, unknown>;
+  return { ...record, [head]: rest.length === 0 ? null : nullAt(record[head], rest) };
+}
+
+export function withoutOnceOnly<T>(result: T, onceOnly: readonly string[]): T {
+  return onceOnly.reduce<unknown>((acc, path) => nullAt(acc, path.split(".")), result) as T;
 }
 
 // 形の中に refinement（refine・superRefine・z.custom）があるか。refinement の条件は JSON Schema と OpenAPI に出ない
@@ -254,6 +301,13 @@ function checkFields(name: string, fields: FieldsShape | null): void {
   if (fields === null) return;
   if (!isFieldsShape(fields)) fail(name, "入力欄の形は strictObject か、strictObject だけの判別つきの union で書く");
   if (hasRefinement(fields)) fail(name, "入力欄の形に refinement（refine・superRefine）を使わない。入力欄どうしの条件は判別つきの union の枝で書く");
+  // 判別値ごとの書いた後の見本を生成で照らせるよう、判別の鍵は値を列挙できる形だけにする
+  if (fields instanceof z.ZodDiscriminatedUnion) {
+    const key = String(fields.def.discriminator);
+    if ((fields.options as readonly z.ZodObject[]).some((o) => branchDiscriminatorValues(o, key) === null)) {
+      fail(name, `入力欄の判別の鍵 ${key} は、どの枝も z.literal か z.enum で書く`);
+    }
+  }
 }
 
 // 反映先の項目がアイテムか成功の結果にあり、判別値の項目が入力欄の判別の鍵であるかを照らす

@@ -9,12 +9,15 @@ import { PREFIX_SHAPE } from "../src/settings.ts";
 import {
   AFTER_ROWS,
   type AfterChange,
+  afterSampleKey,
+  discriminatorValuesOf,
   isPending,
   itemReasonsOf,
   MAX_ITEMS,
   type OperationDef,
   type OperationExamples,
   resultSchemaOf,
+  rowIdOf,
   type Shape,
 } from "../src/operation.ts";
 import { ITEM_REASONS, problemBody, type ReasonDef, REQUEST_REASONS } from "../src/reasons.ts";
@@ -37,7 +40,8 @@ export type RouteDoc = { method: "POST"; path: string; operation: string; endpoi
 type ReasonPair = { code: string; status: number };
 export type ReasonsDoc = { request: ReasonPair[]; item: ReasonPair[]; operations: Record<string, ReasonPair[]> };
 export type PendingDoc = { operation: string; owner: string };
-// 見本の場面。normal・edge・empty と、byRole.<役割>・byProject.<プロジェクトの ID>・after.<見本の名前>、書いた後の反映先を照らす after
+// 見本の場面。normal・edge・empty と、byRole.<役割>・byProject.<n>・after.<n>（n は見本の並びでの位置）、書いた後の反映先を照らす after。
+// 見本の鍵（プロジェクトの ID・見本の名前・行の ID）は場面の名前に入れない（鍵の値を CI のログに残さない）
 type ExampleScene = string;
 export type ExampleProblem = { operation: string; scene: ExampleScene; index: number; problem: string };
 export type Examples = { normal: unknown[]; edge: unknown[] };
@@ -541,11 +545,21 @@ export function checkExamples(ops: readonly OperationDef[]): ExampleProblem[] {
     if (examples.byRole) {
       scenes.push(["byRole.owner", examples.byRole.owner, schema], ["byRole.member", examples.byRole.member, schema]);
     }
-    for (const [key, values] of Object.entries(examples.byProject ?? {})) scenes.push([`byProject.${key}`, values, schema]);
-    for (const [key, sample] of Object.entries(examples.after)) {
+    // 鍵も秘密の形と作り物の値の決まりで照らす。診断には鍵の値でなく位置を載せる
+    const keyProblems = (scene: ExampleScene, keys: readonly string[]) =>
+      keys.forEach((key, index) => {
+        for (const p of leafProblems(key)) problems.push({ operation: op.name, scene, index, problem: `見本の鍵: ${p}` });
+      });
+    const byProject = Object.entries(examples.byProject ?? {});
+    keyProblems("byProject", byProject.map(([key]) => key));
+    byProject.forEach(([, values], n) => scenes.push([`byProject.${n}`, values, schema]));
+    const after = Object.entries(examples.after);
+    keyProblems("after", after.map(([key]) => key));
+    after.forEach(([, sample], n) => {
+      if (!Array.isArray(sample)) keyProblems(`after.${n}.keys`, Object.keys(sample));
       const values = Array.isArray(sample) ? sample : Object.values(sample).flatMap((c: AfterChange) => ("appended" in c ? [c.row, c.appended] : [c.row]));
-      scenes.push([`after.${key}`, values, rowSchema]);
-    }
+      scenes.push([`after.${n}`, values, rowSchema]);
+    });
     for (const [scene, values, against] of scenes) {
       values.forEach((value, index) => {
         const add = (problem: string) => problems.push({ operation: op.name, scene, index, problem });
@@ -554,13 +568,13 @@ export function checkExamples(ops: readonly OperationDef[]): ExampleProblem[] {
         for (const leaf of leaves(value)) for (const p of leafProblems(leaf)) add(p);
       });
     }
-    for (const [key, values] of Object.entries(examples.byProject ?? {})) {
+    byProject.forEach(([key, values], n) => {
       values.forEach((value, index) => {
         if (rowsOf(value).some((r) => r["project_id"] !== key)) {
-          problems.push({ operation: op.name, scene: `byProject.${key}`, index, problem: "一覧の行の project_id がプロジェクト別の見本の鍵と違う" });
+          problems.push({ operation: op.name, scene: `byProject.${n}`, index, problem: "一覧の行の project_id がプロジェクト別の見本の鍵と違う" });
         }
       });
-    }
+    });
   }
   return problems;
 }
@@ -584,30 +598,15 @@ function rowsOf(result: unknown): Row[] {
   return result["items"].filter(isRow);
 }
 
-// 行か結果の item の、最初の _id の項目の値（行の ID）
-function rowIdOf(value: unknown): string | null {
-  if (!isRow(value)) return null;
-  const key = Object.keys(value).find((k) => k.endsWith("_id") && typeof value[k] === "string");
-  return key === undefined ? null : (value[key] as string);
-}
-
 function itemOf(result: unknown): unknown {
   return isRow(result) ? result["item"] : undefined;
 }
 
-// 判別つきの union の入力欄の、判別の鍵の値の並び
-function discriminatorValues(op: OperationDef, key: string): string[] {
-  const fields = op.fields;
-  if (!(fields instanceof z.ZodDiscriminatedUnion)) return [];
-  return (fields.options as readonly z.ZodObject[]).flatMap((o) => {
-    const field: unknown = (o.shape as Record<string, unknown>)[key];
-    return field instanceof z.ZodLiteral ? [...field.values].map(String) : [];
-  });
-}
-
 // 書いた後の反映先と読み出しの側の見本を照らす（設計の「ダミーのクエリパラメータ」）。
-// 読み出しが表にあるか、判別値の枝ごとに見本があるか、行を作る書き込みの k 件目の成功の結果と一覧の k 件目の行が同じ ID か、
-// 既にある行を変える書き込みの見本の鍵が一覧に現れうる行の ID とそろい、足す行が鍵の行を指すかを照らす
+// 読み出しが表にあるか、判別値の枝ごとに見本があるか、行を作る書き込みの k 件目の成功の結果と読み出しの側の k 件目の行（一覧）か結果（1 件）が同じ ID か、
+// 既にある行を変える書き込みの見本の鍵が一覧に現れうる行の ID とそろい、足す行が鍵の行を指すかを照らす。
+// 1 件の読み出しは、対象の ID を成功の結果から取る反映先（result.item.<項目>）を行を作る書き込みとして AFTER_ROWS 件を照らし、
+// ほかの反映先（既にある対象を変える書き込み）は見本が 1 件以上あるかを照らす
 export function checkAfter(ops: readonly OperationDef[]): ExampleProblem[] {
   const problems: ExampleProblem[] = [];
   const byName = new Map(ops.map((op) => [op.name, op]));
@@ -619,7 +618,7 @@ export function checkAfter(ops: readonly OperationDef[]): ExampleProblem[] {
         add(`書いた後の反映先の読み出し ${target.read} が操作の表に無い`);
         return;
       }
-      const keys = target.discriminator === undefined ? [write.name] : discriminatorValues(write, target.discriminator).map((v) => `${write.name}.${v}`);
+      const keys = target.discriminator === undefined ? [afterSampleKey(write.name)] : discriminatorValuesOf(write.fields).map((v) => afterSampleKey(write.name, v));
       const after = examplesOf(read).after;
       for (const key of keys) {
         const sample = after[key];
@@ -627,23 +626,28 @@ export function checkAfter(ops: readonly OperationDef[]): ExampleProblem[] {
           add(`${target.read} に書いた後の見本 ${key} が無い`);
           continue;
         }
-        if (read.verb !== "list") continue;
-        if (Array.isArray(sample)) checkCreated(write, sample, add);
-        else checkModified(read, after, sample, add);
+        if (read.verb === "list") {
+          if (Array.isArray(sample)) checkCreated(write, sample, (row) => row, add);
+          else checkModified(read, after, sample, add);
+        } else if (Array.isArray(sample) && target.target.startsWith("result.item.")) {
+          checkCreated(write, sample, itemOf, add);
+        } else if ((Array.isArray(sample) ? sample.length : Object.keys(sample).length) === 0) {
+          add(`${target.read} の書いた後の見本 ${key} が空`);
+        }
       }
     });
   }
   return problems;
 }
 
-// 行を作る書き込み: k 件目の成功の結果の item と、一覧の k 件目の行が同じ ID を持つ
-function checkCreated(write: OperationDef, rows: readonly unknown[], add: (problem: string) => void): void {
+// 行を作る書き込み: k 件目の成功の結果の item と、読み出しの側の k 件目の見本（一覧は行、1 件の読み出しは結果の item）が同じ ID を持つ
+function checkCreated(write: OperationDef, shown: readonly unknown[], rowOf: (sample: unknown) => unknown, add: (problem: string) => void): void {
   const results = examplesOf(write).normal;
   for (let k = 0; k < AFTER_ROWS; k++) {
     const made = rowIdOf(itemOf(results[k]));
-    const shown = rowIdOf(rows[k]);
-    if (made === null || shown === null) add(`${k + 1} 件目の書き込みの成功の結果か、読み出しの側の ${k + 1} 件目の行が無い`);
-    else if (made !== shown) add(`${k + 1} 件目の書き込みの成功の結果と、読み出しの側の ${k + 1} 件目の行の ID が違う`);
+    const seen = rowIdOf(rowOf(shown[k]));
+    if (made === null || seen === null) add(`${k + 1} 件目の書き込みの成功の結果か、読み出しの側の ${k + 1} 件目の見本が無い`);
+    else if (made !== seen) add(`${k + 1} 件目の書き込みの成功の結果と、読み出しの側の ${k + 1} 件目の見本の ID が違う`);
   }
 }
 
@@ -712,15 +716,26 @@ function rangeText(min: unknown, max: unknown, unit: string): string | null {
   return null;
 }
 
+// 数の範囲。両端を含む範囲は rangeText と同じ文にし、端を含まない境界（exclusiveMinimum・exclusiveMaximum）は「より大きい」「未満」で書く
+function numberRangeText(s: JsonSchema): string | null {
+  const exLo = typeof s["exclusiveMinimum"] === "number" ? s["exclusiveMinimum"] : null;
+  const exHi = typeof s["exclusiveMaximum"] === "number" ? s["exclusiveMaximum"] : null;
+  if (exLo === null && exHi === null) return rangeText(s["minimum"], s["maximum"], "");
+  const lo = exLo !== null ? `${exLo} より大きい` : typeof s["minimum"] === "number" ? `${s["minimum"]} 以上` : null;
+  const hi = exHi !== null ? `${exHi} 未満` : typeof s["maximum"] === "number" ? `${s["maximum"]} 以下` : null;
+  return [lo, hi].filter((t): t is string => t !== null).join("・");
+}
+
 function boundText(schema: JsonSchema): string {
   const anyOf = schema["anyOf"];
   const s = Array.isArray(anyOf) ? ((anyOf as JsonSchema[]).find((x) => x["type"] !== "null") ?? schema) : schema;
-  return (
-    rangeText(s["minLength"], s["maxLength"], " 字") ??
-    rangeText(s["minItems"], s["maxItems"], " 件") ??
-    rangeText(s["minimum"], s["maximum"], "") ??
-    NO_BOUND
-  );
+  return rangeText(s["minLength"], s["maxLength"], " 字") ?? rangeText(s["minItems"], s["maxItems"], " 件") ?? numberRangeText(s) ?? NO_BOUND;
+}
+
+// 判別つきの union の枝の、判別の鍵の値（z.literal は const、z.enum は enum に出る）
+function branchTag(discriminator: string, prop: JsonSchema | undefined): string {
+  const values = prop === undefined ? [] : "const" in prop ? [prop["const"]] : Array.isArray(prop["enum"]) ? prop["enum"] : [];
+  return `\`${discriminator}\` = ${values.map((v) => `\`${String(v)}\``).join("・")}`;
 }
 
 // 入力欄を持つ操作ごとの、入力欄・型・必須・上限の Markdown の表（generated/input-fields.md）。判別つきの union は枝ごとに行を出す
@@ -740,7 +755,7 @@ export function buildInputFields(ops: readonly OperationDef[]): string {
     for (const branch of branches) {
       const props = (branch["properties"] ?? {}) as Record<string, JsonSchema>;
       const required = new Set((branch["required"] ?? []) as string[]);
-      const tag = discriminator === null ? NO_BOUND : `\`${discriminator}\` = \`${String(props[discriminator]?.["const"] ?? "")}\``;
+      const tag = discriminator === null ? NO_BOUND : branchTag(discriminator, props[discriminator]);
       for (const [name, prop] of Object.entries(props)) {
         out.push(`| ${cell(tag)} | \`${cell(name)}\` | ${cell(typeText(`${op.name}.${name}`, prop))} | ${required.has(name) ? "必須" : "任意"} | ${cell(boundText(prop))} |`);
       }

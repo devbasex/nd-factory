@@ -17,7 +17,7 @@ import {
   fakeExamples,
 } from "../scripts/artifacts.ts";
 import { idOf } from "../src/ids.ts";
-import { defineOperation, isPending, itemReasonsOf, okItem, okList, type OperationDef, pendingShape, resultSchemaOf } from "../src/operation.ts";
+import { defineOperation, isPending, itemReasonsOf, itemWith, okItem, okList, type OperationDef, pendingShape, resultSchemaOf } from "../src/operation.ts";
 import { OPERATIONS } from "../src/operations/index.ts";
 import { settingsSchema } from "../src/settings.ts";
 import { awsAccountId, money } from "../src/values.ts";
@@ -717,8 +717,9 @@ describe("checkExamples の役割別・プロジェクト別・書いた後の�
     const problems = checkExamples([bad]);
     expect(problems).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ scene: "after.fixture_reviews.answer.approved", index: 0, problem: expect.stringContaining("結果の形に合わない") }),
-        expect.objectContaining({ scene: "after.fixture_reviews.answer.rejected", index: 0, problem: expect.stringContaining("example.com") }),
+        // 場面の名前は見本の並びでの位置（approved が 0 番目、rejected が 2 番目）
+        expect.objectContaining({ scene: "after.0", index: 0, problem: expect.stringContaining("結果の形に合わない") }),
+        expect.objectContaining({ scene: "after.2", index: 0, problem: expect.stringContaining("example.com") }),
       ]),
     );
   });
@@ -729,7 +730,7 @@ describe("checkExamples の役割別・プロジェクト別・書いた後の�
       ...FIXTURE_COMMENT_LIST,
       examples: { ...FIXTURE_COMMENT_LIST.examples, after: { ...after, "fixture_comments.create": [{ comment_id: "x" }] } },
     });
-    expect(checkExamples([bad])).toEqual([expect.objectContaining({ scene: "after.fixture_comments.create", index: 0 })]);
+    expect(checkExamples([bad])).toEqual([expect.objectContaining({ scene: "after.0", index: 0 })]);
   });
 
   it("役割の見本の形を照らし、プロジェクト別の見本の行の project_id が鍵と違えば問題にする", () => {
@@ -738,8 +739,22 @@ describe("checkExamples の役割別・プロジェクト別・書いた後の�
     const other = FIXTURE_BOARD_LIST.examples?.byProject?.[PROJECT_A] ?? [];
     const project = defineOperation({ ...FIXTURE_BOARD_LIST, examples: { byProject: { [`prj_${UUID_V7}`]: other } } });
     expect(checkExamples([project])).toEqual([
-      expect.objectContaining({ scene: `byProject.prj_${UUID_V7}`, index: 0, problem: expect.stringContaining("project_id") }),
+      expect.objectContaining({ scene: "byProject.0", index: 0, problem: expect.stringContaining("project_id") }),
     ]);
+  });
+
+  it("見本の鍵だけに置いた作り物でない値も問題にし、診断に鍵の値を載せない", () => {
+    const key = "ops@corp.test";
+    const project = defineOperation({ ...FIXTURE_BOARD_LIST, examples: { byProject: { [key]: [] } } });
+    const projectProblems = checkExamples([project]);
+    expect(projectProblems).toEqual([expect.objectContaining({ scene: "byProject", index: 0, problem: expect.stringContaining("example.com") })]);
+    const after = FIXTURE_COMMENT_LIST.examples?.after ?? {};
+    const modify = after["fixture_comments.withdraw"] as Record<string, unknown>;
+    const first = Object.values(modify)[0];
+    const list = defineOperation({ ...FIXTURE_COMMENT_LIST, examples: { ...FIXTURE_COMMENT_LIST.examples, after: { ...after, "fixture_comments.withdraw": { ...modify, [key]: first } as never } } });
+    const afterProblems = checkExamples([list]);
+    expect(afterProblems).toEqual([expect.objectContaining({ scene: "after.1.keys", problem: expect.stringContaining("example.com") })]);
+    for (const p of [...projectProblems, ...afterProblems]) expect(JSON.stringify(p)).not.toContain(key);
   });
 });
 
@@ -784,6 +799,46 @@ describe("checkAfter", () => {
     expect(problems.every((p) => p.problem.includes("件目"))).toBe(true);
   });
 
+  it("1 件の読み出しへ結果の ID で反映する行を作る書き込みは、AFTER_ROWS 件の見本と ID を照らす", () => {
+    const ids = Array.from({ length: CREATED_COMMENT_IDS.length }, (_, i) => `apr_01935b4e-7c2a-7d10-8f3e-${(80 + i).toString(16).padStart(12, "0")}`);
+    const results = ids.map((id) => ({ ok: true, item: { review_id: id, state: "waiting" } }));
+    const create = defineOperation({
+      name: "fixture_reviews.create",
+      features: ["F1"],
+      access: "write",
+      delegationKind: "run",
+      item: z.strictObject({ title: z.string() }),
+      result: okItem(z.strictObject({ review_id: idOf("apr"), state: z.enum(["waiting"]) })),
+      after: [{ read: "fixture_reviews.get", target: "result.item.review_id" }],
+      examples: { normal: results, edge: [] },
+      owner: "#28",
+    });
+    const getWith = (samples: unknown[]) => withAfter({ ...FIXTURE_REVIEW_GET.examples?.after, "fixture_reviews.create": samples });
+    expect(checkAfter([getWith(results), create])).toEqual([]);
+    for (const samples of [[], results.slice(0, 2), results.slice().reverse()]) {
+      const problems = checkAfter([getWith(samples), create]);
+      expect(problems.length, String(samples.length)).toBeGreaterThan(0);
+      expect(problems.every((p) => p.operation === "fixture_reviews.create" && p.problem.includes("件目"))).toBe(true);
+    }
+  });
+
+  it("1 件の読み出しの、既にある対象を変える書き込みの見本が空だと問題になる", () => {
+    const after = { ...FIXTURE_REVIEW_GET.examples?.after, "fixture_reviews.answer.approved": [] };
+    expect(checkAfter([withAfter(after), FIXTURE_REVIEW_ANSWER])).toEqual([expect.objectContaining({ problem: expect.stringContaining("空") })]);
+  });
+
+  it("z.enum で複数の答えをまとめた枝も、答えごとの見本を求める", () => {
+    const fields = z.discriminatedUnion("answer", [
+      z.strictObject({ answer: z.literal("approved") }),
+      z.strictObject({ answer: z.enum(["request_changes", "rejected"]), reason: z.string().min(1).max(2000) }),
+    ]);
+    const answer = defineOperation({ ...FIXTURE_REVIEW_ANSWER, fields, item: itemWith(fields, { review_id: idOf("apr"), version: z.int().min(1), idempotency_key: z.uuid() }) });
+    const full = FIXTURE_REVIEW_GET.examples?.after ?? {};
+    expect(checkAfter([FIXTURE_REVIEW_GET, answer])).toEqual([]);
+    const { ["fixture_reviews.answer.rejected"]: _drop, ...rest } = full;
+    expect(checkAfter([withAfter(rest), answer])).toEqual([expect.objectContaining({ problem: expect.stringContaining("fixture_reviews.answer.rejected") })]);
+  });
+
   it("行を作る書き込みの成功の結果は AFTER_ROWS 件ある", () => {
     expect(FIXTURE_COMMENT_CREATE.examples?.normal).toHaveLength(CREATED_COMMENT_IDS.length);
   });
@@ -818,6 +873,22 @@ describe("buildInputFields", () => {
   it("union の枝ごとに必須を出す", () => {
     expect(text).toMatch(/\| `answer` = `rejected` \| `reason` \| 文字列 \| 任意 \| 1〜2000 字 \|/);
     expect(text).toMatch(/\| `answer` = `approved` \| `answer` \| 定数 `approved` \| 必須 \| — \|/);
+  });
+
+  it("端を含まない数の境界を「より大きい」「未満」で出す", () => {
+    const fields = z.strictObject({ below: z.number().lt(10), between: z.number().gt(0).lt(10), mixed: z.int().min(1).lt(10), both: z.int().min(1).max(9) });
+    const op = defineOperation({ ...FIXTURE_COMMENT_CREATE, name: "fixture_bounds.create", fields, item: itemWith(fields, {}), after: [] });
+    const table = buildInputFields([op]);
+    expect(table).toMatch(/\| `below` \| 数 \| 必須 \| 10 未満 \|/);
+    expect(table).toMatch(/\| `between` \| 数 \| 必須 \| 0 より大きい・10 未満 \|/);
+    expect(table).toMatch(/\| `mixed` \| 整数 \| 必須 \| 1 以上・10 未満 \|/);
+    expect(table).toMatch(/\| `both` \| 整数 \| 必須 \| 1〜9 \|/);
+  });
+
+  it("z.enum の判別値の枝は、その枝の値をすべて出す", () => {
+    const fields = z.discriminatedUnion("answer", [z.strictObject({ answer: z.literal("approved") }), z.strictObject({ answer: z.enum(["request_changes", "rejected"]) })]);
+    const op = defineOperation({ ...FIXTURE_REVIEW_ANSWER, name: "fixture_enums.answer", fields, item: itemWith(fields, { review_id: idOf("apr"), version: z.int().min(1), idempotency_key: z.uuid() }), after: [] });
+    expect(buildInputFields([op])).toContain("| `answer` = `request_changes`・`rejected` | `answer` |");
   });
 
   it("表に出せない型で投げる", () => {
