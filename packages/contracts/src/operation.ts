@@ -302,6 +302,55 @@ const READ_NAME = new RegExp(`^${SEGMENT}(?:\\.${SEGMENT})+$`);
 const AFTER_KEY = new RegExp(`^${SEGMENT}(?:\\.${SEGMENT})+$`);
 const AFTER_TARGET = new RegExp(`^(item|result\\.item)\\.(${SEGMENT})$`);
 
+// 書いた後の反映先の項目（item.<項目> か result.item.<項目>）を解いたもの。side は対象の ID をアイテムと成功の結果のどちらから取るか、field は項目の名前。
+// 反映先の項目の書き方を解くのはここだけで、定義の照らし・生成の照らし（checkAfter）・ダミーの選び方が同じ規則で読む
+export type AfterPath = { readonly side: "item" | "result"; readonly field: string };
+
+// 反映先の項目の文字列を解く。形が違えば null
+export function afterPathOf(target: string): AfterPath | null {
+  const m = AFTER_TARGET.exec(target);
+  if (m === null) return null;
+  return { side: m[1] === "item" ? "item" : "result", field: m[2] ?? "" };
+}
+
+function stringAt(value: unknown, field: string): string | null {
+  const v = value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>)[field] : undefined;
+  return typeof v === "string" ? v : null;
+}
+
+// 成功の結果（か 1 件の読み出しの結果）の item の、その項目の文字列の値
+export function resultItemFieldOf(result: unknown, field: string): string | null {
+  const item = result !== null && typeof result === "object" && !Array.isArray(result) ? (result as Record<string, unknown>)["item"] : undefined;
+  return stringAt(item, field);
+}
+
+// 反映先の対象の ID。アイテムの側はアイテムの項目、結果の側は成功の結果の item の項目の文字列の値。取れなければ null
+export function afterTargetIdOf(path: AfterPath, item: unknown, result: unknown): string | null {
+  return path.side === "item" ? stringAt(item, path.field) : resultItemFieldOf(result, path.field);
+}
+
+// 書いた後の反映先の種類。create は行を作る書き込みで、読み出しの側の k 件目の見本を k 件目の成功の結果の ID で引き、組ごとに作った件数を数える。
+// modify は既にある対象を変える書き込みで、作った件数に数えない。読み出しの側の見本で決める。
+// - 行の ID を鍵にした表: modify（変える行の見本で引く）
+// - 並びで、一覧の読み出しか、対象の ID を成功の結果から取る 1 件の読み出し: create
+// - 並びで、対象の ID をアイテムから取る 1 件の読み出し: modify（承認の答えや、入力で ID を指定した作成のように、その対象の状態を見本の先頭へ移す）
+export type AfterKind = "create" | "modify";
+
+export function afterKindOf(readIsList: boolean, path: AfterPath, sample: unknown[] | Record<string, AfterChange>): AfterKind {
+  if (!Array.isArray(sample)) return "modify";
+  return readIsList || path.side === "result" ? "create" : "modify";
+}
+
+// 行を作る反映先の、作った ID の取り方。made は書き込みの成功の結果から、seen は読み出しの側の見本から取る。
+// 一覧は行の ID（rowIdOf。結果の側は item の行の ID）、1 件の読み出しは反映先の項目の、item の値。生成の照らしとダミーの選び方が同じ取り方を使う
+export function createdIdsOf(readIsList: boolean, path: AfterPath): { made: (result: unknown) => string | null; seen: (sample: unknown) => string | null } {
+  if (readIsList) {
+    return { made: (result) => rowIdOf(result !== null && typeof result === "object" ? (result as Record<string, unknown>)["item"] : undefined), seen: rowIdOf };
+  }
+  const byField = (value: unknown) => resultItemFieldOf(value, path.field);
+  return { made: byField, seen: byField };
+}
+
 function checkFields(name: string, fields: FieldsShape | null): void {
   if (fields === null) return;
   if (!isFieldsShape(fields)) fail(name, "入力欄の形は strictObject か、strictObject だけの判別つきの union で書く");
@@ -321,12 +370,11 @@ function checkAfter(name: string, access: Access, item: Shape, result: ResultSha
   if (access === "read") fail(name, "読む操作は書いた後の反映先を持たない");
   for (const a of after) {
     if (!READ_NAME.test(a.read)) fail(name, `書いた後の反映先の読み出しの名前の形が違う: ${a.read}`);
-    const m = AFTER_TARGET.exec(a.target);
-    if (m === null) fail(name, `書いた後の反映先の項目は item.<項目> か result.item.<項目> で書く: ${a.target}`);
-    const [, side, field = ""] = m;
-    const from = side === "item" ? item : result;
+    const path = afterPathOf(a.target);
+    if (path === null) fail(name, `書いた後の反映先の項目は item.<項目> か result.item.<項目> で書く: ${a.target}`);
+    const from = path.side === "item" ? item : result;
     if (!isPending(from)) {
-      const at = schemasAt(from, side === "item" ? [field] : ["item", field]);
+      const at = schemasAt(from, path.side === "item" ? [path.field] : ["item", path.field]);
       if (at.length === 0) fail(name, `書いた後の反映先の項目がアイテムにも結果にも無い: ${a.target}`);
     }
     if (a.discriminator !== undefined) {

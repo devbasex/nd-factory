@@ -337,7 +337,7 @@ describe("pickDummy", () => {
     for (const id of ids.slice(0, 3)) {
       // 結果の ID の組は毎回初めての組なので、組の中の何件目はいつも 1
       const after = logOf({ [`fixture_reviews.get ${id}`]: [{ write: "fixture_reviews.create", kind: "create", nth: 1, resultId: id }] });
-      expect(pickDummy(getDoc, get, { review_id: id }, pickOf({ after }), 0, undefined, [get, create]).body, id).toEqual(resultOf(id));
+      expect(pickDummy(getDoc, get, { review_id: id }, pickOf({ after }), { ops: [get, create] }).body, id).toEqual(resultOf(id));
     }
   });
 
@@ -371,7 +371,7 @@ describe("pickDummy", () => {
     const getDoc = buildDummy(get) as DummyDoc;
     const id = ids[1] ?? "";
     const after = logOf({ [`fixture_reviews.get ${id}`]: [{ write: "fixture_reviews.create", kind: "create", nth: 1, resultId: id }] });
-    expect(pickDummy(getDoc, get, { review_id: id }, pickOf({ after }), 0, undefined, [get, create]).body).toEqual(resultOf(1));
+    expect(pickDummy(getDoc, get, { review_id: id }, pickOf({ after }), { ops: [get, create] }).body).toEqual(resultOf(1));
     // 一覧は行の ID で引く。本文に別の作った行の ID を置いた見本があっても、その行を返さない
     const list = doc("fixture_comments.list");
     const created = list.after["fixture_comments.create"] as Array<Record<string, unknown>>;
@@ -414,6 +414,65 @@ describe("pickDummy", () => {
       { body: "b", thread_id: THREAD_ID, idempotency_key: KEY_2 },
     ];
     expect(await transport(FIXTURE_COMMENT_CREATE, items)).toEqual({ status: 200, body: [create.normal[0], create.normal[1]] });
+  });
+
+  it("同じ要求に同じ冪等の鍵のアイテムが 2 件あると、中身が同じなら前のアイテムと同じ結果を返して作った件数を進めず、中身が違えば 422", async () => {
+    const create = doc("fixture_comments.create");
+    const KEY_2 = "01935b4e-7c2a-7d10-8f3e-0000000000bb";
+    const transport = createDummyTransport(docs, () => pickOf(), SCREEN_FIXTURE_OPERATIONS);
+    const first = { body: "a", thread_id: THREAD_ID, idempotency_key: KEY };
+    // 鍵の順が違っても同じ中身とみなす
+    const again = { idempotency_key: KEY, thread_id: THREAD_ID, body: "a" };
+    const next = { body: "b", thread_id: THREAD_ID, idempotency_key: KEY_2 };
+    expect(await transport(FIXTURE_COMMENT_CREATE, [first, again, next])).toEqual({ status: 200, body: [create.normal[0], create.normal[0], create.normal[1]] });
+    const changed = { ...first, body: "c" };
+    expect(await transport(FIXTURE_COMMENT_CREATE, [first, changed])).toEqual({
+      status: 200,
+      body: [create.normal[0], { ok: false, status: 422, reason: "idempotency_key_reused" }],
+    });
+  });
+
+  it("既にある行を変える書き込みは作った件数に数えず、同じ会話の変えた後の見本のある行を成功の見本の件数より多く 1 つの要求で変えられる", async () => {
+    const withdraw = SCREEN_FIXTURE_OPERATIONS.find((o) => o.name === "fixture_comments.withdraw");
+    if (withdraw === undefined) throw new Error("取り下げの操作が無い");
+    const results = doc("fixture_comments.withdraw").normal;
+    const rows = [...NORMAL_COMMENT_IDS, ...CREATED_COMMENT_IDS].slice(0, results.length + 1);
+    expect(rows.length).toBeGreaterThan(results.length);
+    const transport = createDummyTransport(docs, () => pickOf(), SCREEN_FIXTURE_OPERATIONS);
+    const res = await transport(
+      withdraw,
+      rows.map((id) => ({ comment_id: id, thread_id: THREAD_ID })),
+    );
+    expect(res).toEqual({ status: 200, body: rows.map((_, i) => results[i % results.length]) });
+  });
+
+  it("対象の ID をアイテムから取る 1 件の読み出しへの書き込みは、入力で ID を指定した作成でも対象を変える側に数え、読み直すと見本の先頭を返す", async () => {
+    const opened = { ok: true, item: { review_id: REVIEW_ID, state: "waiting" } };
+    const get = defineOperation({ ...FIXTURE_REVIEW_GET, examples: { ...FIXTURE_REVIEW_GET.examples, after: { ...FIXTURE_REVIEW_GET.examples?.after, "fixture_reviews.open": [opened] } } });
+    const open = defineOperation({
+      name: "fixture_reviews.open",
+      features: ["F1"],
+      access: "write",
+      delegationKind: "run",
+      item: z.strictObject({ review_id: z.string(), title: z.string() }),
+      result: okItem(z.strictObject({ review_id: z.string(), state: z.enum(["waiting"]) })),
+      after: [{ read: "fixture_reviews.get", target: "item.review_id" }],
+      owner: "#28",
+    });
+    const ops = [get, open];
+    const getDoc = buildDummy(get) as DummyDoc;
+    const openDoc = buildDummy(open) as DummyDoc;
+    // 記録が作る書き込みでも変える書き込みでも、作った件数に数えず、読み直すと書いた後の見本を返す
+    for (const entry of [
+      { write: "fixture_reviews.open", kind: "create", nth: 1, resultId: REVIEW_ID },
+      { write: "fixture_reviews.open", kind: "modify", rowId: REVIEW_ID },
+    ] as AfterEntry[]) {
+      const after = logOf({ [`fixture_reviews.get ${REVIEW_ID}`]: [entry] });
+      expect(pickDummy(getDoc, get, getItem, pickOf({ after }), { ops }).body, entry.kind).toEqual(opened);
+    }
+    const transport = createDummyTransport({ "fixture_reviews.get": getDoc, "fixture_reviews.open": openDoc }, () => pickOf(), ops);
+    const items = Array.from({ length: openDoc.normal.length + 1 }, (_, i) => ({ review_id: REVIEW_ID, title: `t${i}` }));
+    expect(await transport(open, items)).toEqual({ status: 200, body: items.map((_, i) => openDoc.normal[i % openDoc.normal.length]) });
   });
 
   it("既にある行を変える書き込みは、操作の定義が示す行の ID だけで変えた後の見本を探し、アイテムのほかの文字列の値は使わない", async () => {
