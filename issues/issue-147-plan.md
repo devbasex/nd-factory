@@ -14,7 +14,7 @@
 | --- | --- |
 | `docs/design/machine.md`（新設） | 手元のマシンの守りの正本として新しく作る。設計書の「脅威と守り」「マシンが持つ資格情報」「要求の検証の判定」「兆候と扱い」「鍵と証明書の連鎖」、「データ構造」の足す列・止めた鍵の行・登録の token の要約値の組の移り方、「処理の流れ」の 3 つの図（マシンの状態を含む）と「足す資源と費用」を置く。決定 2〜12 を決定 160〜170 として置き、外部の調査（STD・PRD・LIB の行）も置く。1,000 行以下に収める |
 | `docs/design/execution.md` | 「手元のマシン」の段の表（登録・ハートビート・受け取り・動かすの行）、マシンの状態の文と登録の順の図（5 つの状態）、「どちらを選ぶか」の推論の手段の行と `byok`（手元のマシン）の行、「設定の値」の途切れ判定の行の起点、決定 67 の題と本文、決定 102 の本文を直し、`machine.md` へリンクする |
-| `docs/design/api.md` | 「ランナー・手元のマシンの HTTP のルート」の表を設計書の「入出力のコントラクト」に合わせる。「token の有効期間」の登録の token の行、操作の一覧の 2 つの操作、`human_only` の理由、`machines.delete` の外す理由、エラーの形（401 `dpop_invalid`・401 `dpop_replayed`・401 `machine_suspended`・429 `dpop_rate_limited`・409 `token_conflict`・409 `machine_key_retired`・署名の無い 503）を足す |
+| `docs/design/api.md` | 「ランナー・手元のマシンの HTTP のルート」の表を設計書の「入出力のコントラクト」に合わせる。「token の有効期間」の登録の token の行、操作の一覧の 2 つの操作、`human_only` の理由、`machines.delete` の外す理由、エラーの形（401 `dpop_invalid`・401 `dpop_replayed`・401 `machine_suspended`・409 `token_conflict`・409 `machine_key_retired`・署名の無い 503）を足す |
 | `docs/design/overview.md` | 文書マップを 10 本にして `machine.md` の行を足す。ドメインモデルのコンテキストと集約、不変条件 I25〜I29、ドメインイベント E1〜E11、テスト設計の I25〜I29 の行を足す |
 | `docs/design/decisions.md` | 「決定の保存先」の表に、160〜179 の保存先が `machine.md` である行を足す |
 | `docs/design/data.md` | `db-teams` のキーの表に止めた鍵の行、手元のマシンの行に止めた時刻と理由のカラム、`deleted_at` の説明に DPoP の proof を足す。チームの実行の設定の段落と CRUD 図の注を推論の中継の形に直し、CRUD 図の F18 の行に止めた鍵の行を足す |
