@@ -3,19 +3,21 @@ import type { Clock } from "@nd-factory/core/clock";
 import type { Logger } from "@nd-factory/core/log";
 import type { ApiSender, SessionOwner } from "../offline/api-transport.ts";
 import { DEADLINE_MS } from "../offline/api-transport.ts";
-import { type AuthzRecord, withAuthzLock } from "../offline/authz.ts";
+import { type AuthzRecord, judgeVisibility, withAuthzLock } from "../offline/authz.ts";
+import { type GenerationStore, localGeneration } from "../offline/authz-generation.ts";
 import { createCacheStore } from "../offline/cache-store.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
 import { unseal } from "../offline/crypto.ts";
 import { type DeviceDb, readOwner } from "../offline/db.ts";
-import { type Owner, sameBytes, sessionMatches } from "../offline/guarded-commit.ts";
+import { type Owner, prepareGuard, sameBytes, sessionMatches } from "../offline/guarded-commit.ts";
 import { createHeldStore, type HeldStore, type HeldView, visibleFieldsOf } from "../offline/held-store.ts";
 import { MissingCheckError } from "../offline/operation-classes.ts";
 import { createOutbox, type Draft } from "../offline/outbox.ts";
 import { unreadableQuarantine } from "../offline/quarantine.ts";
 import { createSender, type SendEvent } from "../offline/send.ts";
 import { createSendWait } from "../offline/send-wait.ts";
-import { createSync, type SyncDeps, type SyncReaders } from "../offline/sync.ts";
+import { projectIdsOf, type SnapshotKind } from "../offline/snapshot-kinds.ts";
+import { createSync, type Sync, type SyncDeps, type SyncReaders } from "../offline/sync.ts";
 
 // 画面と端末のデータをつなぐ。送る列・そろえ方を組み、画面が出す確定待ち・保留の件数・操作の結果を 1 つの値にする
 
@@ -64,6 +66,25 @@ export type DeviceViewDeps = {
   onAuth: (owner: SessionOwner) => void;
   // このタブの利用者かセッションが替わっていた。起動の照合からやり直す
   onStale: () => void;
+  // 失効の世代。無ければ画面の localStorage
+  generation?: GenerationStore;
+  // 保留を端末のデータベースへ保存できないときの、メモリの保留と合図（SyncDeps.holdInMemory）
+  holdInMemory?: SyncDeps["holdInMemory"];
+};
+
+// 写しの読み出しの結果。value は判定を通った写しと、判定に使った失効の世代。held は保留中のプロジェクトの写しか、
+// 記録に入っていない失効があるか世代を読めないとき。none は写しが無いか見られない対象、session はセッションの替わり
+type SnapshotRead =
+  | { kind: "value"; value: unknown; receivedAt: number; generation: number }
+  | { kind: "none" | "held" | "session" };
+
+// 画面の読み書きが使う端末のデータの入口（#28 の詳細設計の「そろえ方」）
+type ScreenDevice = {
+  begin: Sync["begin"];
+  apply: Sync["apply"];
+  deny: Sync["deny"];
+  readSnapshot(kind: SnapshotKind, targetId: string): Promise<SnapshotRead>;
+  press(draft: Draft): Promise<void>;
 };
 
 export type DeviceView = {
@@ -77,6 +98,7 @@ export type DeviceView = {
   // 保留の一覧に出す項目。読む前と後にセッションを照合し、外れたら stale
   readHeld(): Promise<HeldView[] | "stale">;
   stale(): void;
+  screen: ScreenDevice;
   /** @internal 起こした回と読み直しが終わるのを待つ */
   idle(): Promise<void>;
 };
@@ -86,6 +108,7 @@ const RESULT_LIMIT = 5;
 export function createDeviceView(d: DeviceViewDeps): DeviceView {
   const { db, log, owner } = d;
   const wallNow = () => d.clock.epochMs();
+  const generation = d.generation ?? localGeneration();
   const listeners = new Set<() => void>();
   let state = EMPTY_DEVICE;
   let sequence = 0;
@@ -204,7 +227,26 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
     onEvent: ({ kind, answerTag, operation, reason }) =>
       addResult({ kind, operation, targetId: targets.get(answerTag) ?? "", reason }),
     onRound: () => void refresh(),
+    generation,
+    holdInMemory: d.holdInMemory,
   });
+
+  // 写しを出す前の判定は、apply と同じく共有ロックの内側で行う。失効の書き込みはその間に挟まらない
+  const readSnapshot = (kind: SnapshotKind, targetId: string): Promise<SnapshotRead> =>
+    withAuthzLock("shared", async (): Promise<SnapshotRead> => {
+      const guard = await prepareGuard(db, owner);
+      if (guard === null) return { kind: "session" };
+      const found = await cache.read(kind, targetId);
+      if (found === null) return { kind: "none" };
+      const current = generation.read();
+      if (current === null || (guard.authz?.generation ?? 0) < current) return { kind: "held" };
+      const verdicts = projectIdsOf(kind, found.value).map((project) => judgeVisibility(guard.authz, { project }, found.fetchSeq));
+      if (verdicts.includes("hold")) return { kind: "held" };
+      if (verdicts.includes("drop")) return { kind: "none" };
+      // 読んでいる間に替わっていれば、読んだ写しを出さない
+      if (!(await sessionMatches(db, owner))) return { kind: "session" };
+      return { kind: "value", value: found.value, receivedAt: found.receivedAt, generation: current };
+    });
 
   let sending: Promise<void> = Promise.resolve();
   // つながっている間に押した件は、次の起動の元を待たずに送る。ほかの回が通していれば何もしない
@@ -214,6 +256,21 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
       (error: unknown) => log.warn("そろえ方の回が失敗した", { error: error instanceof Error ? error.name : "unknown" }),
     );
   };
+
+  async function press(draft: Draft): Promise<void> {
+    try {
+      const item = await outbox.enqueue(owner, { ...draft, pressedFloor: await pressedFloor() });
+      targets.set(item.answerTag, item.targetId);
+    } catch (error) {
+      log.warn("操作を保存できない", { operation: draft.operation, error: error instanceof Error ? error.name : "unknown" });
+      const kind = error instanceof MissingCheckError ? "check-missing" : "save-failed";
+      addResult({ kind, operation: draft.operation, targetId: draft.targetId });
+      return;
+    }
+    await refresh();
+    d.channel.post();
+    if (d.connectivity.online()) sendNow();
+  }
 
   return {
     snapshot: () => state,
@@ -231,20 +288,7 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
       };
     },
     refresh,
-    async press(draft) {
-      try {
-        const item = await outbox.enqueue(owner, { ...draft, pressedFloor: await pressedFloor() });
-        targets.set(item.answerTag, item.targetId);
-      } catch (error) {
-        log.warn("操作を保存できない", { operation: draft.operation, error: error instanceof Error ? error.name : "unknown" });
-        const kind = error instanceof MissingCheckError ? "check-missing" : "save-failed";
-        addResult({ kind, operation: draft.operation, targetId: draft.targetId });
-        return;
-      }
-      await refresh();
-      d.channel.post();
-      if (d.connectivity.online()) sendNow();
-    },
+    press,
     async withdraw(answerTag) {
       await sender.withdraw(owner, answerTag);
       await refresh();
@@ -264,6 +308,7 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
         return items.map((item) => visibleFieldsOf(item, record));
       }),
     stale: () => d.onStale(),
+    screen: { begin: sync.begin, apply: sync.apply, deny: sync.deny, readSnapshot, press },
     async idle() {
       await sending;
       await sync.idle();

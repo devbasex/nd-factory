@@ -3,6 +3,7 @@ import { withAuthzLock } from "./authz.ts";
 // 失効の世代（#28 の設計書の「読み出しの番号とセッション」）。全タブが同期で読める localStorage の数だけを持ち、
 // プロジェクトの ID もアイテムも置かない。表示の確かめ直しが要る失効を書いたときだけ進める
 
+/** @internal */
 export const AUTHZ_GENERATION_KEY = "nd-authz-gen";
 
 export type GenerationStore = {
@@ -13,6 +14,7 @@ export type GenerationStore = {
 
 type Storage = Pick<globalThis.Storage, "getItem" | "setItem">;
 
+/** @internal */
 export function generationStoreOf(storage: () => Storage | null): GenerationStore {
   return {
     read() {
