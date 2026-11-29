@@ -391,13 +391,14 @@ function checkAfter(name: string, access: Access, item: Shape, result: ResultSha
 
 const TARGET_ID = new RegExp(`^${SEGMENT}$`);
 
-// 対象自身の ID の項目は、一覧でない読む操作だけが持ち、アイテムと結果の item の両方にある
+// 対象自身の ID の項目は、一覧でない読む操作だけが持ち、アイテムと結果の item の両方にある。
+// 誤って貼った秘密の値を生成のログに出さないため、診断には targetId の値を載せず、操作の名前と理由だけを書く
 function checkTargetId(name: string, access: Access, verb: string, item: Shape, result: ResultShape, targetId: string | null): void {
   if (targetId === null) return;
   if (access !== "read" || verb === "list") fail(name, "対象自身の ID の項目は、一覧でない読む操作だけが持つ");
-  if (!TARGET_ID.test(targetId)) fail(name, `対象自身の ID の項目の名前の形が違う: ${targetId}`);
-  if (!isPending(item) && schemasAt(item, [targetId]).length === 0) fail(name, `対象自身の ID の項目がアイテムに無い: ${targetId}`);
-  if (!isPending(result) && schemasAt(result, ["item", targetId]).length === 0) fail(name, `対象自身の ID の項目が結果の item に無い: ${targetId}`);
+  if (!TARGET_ID.test(targetId)) fail(name, "対象自身の ID の項目の名前の形が違う");
+  if (!isPending(item) && schemasAt(item, [targetId]).length === 0) fail(name, "対象自身の ID の項目がアイテムに無い");
+  if (!isPending(result) && schemasAt(result, ["item", targetId]).length === 0) fail(name, "対象自身の ID の項目が結果の item に無い");
 }
 
 // 見本の種類を照らす。役割別は持ち主とメンバーの両方、プロジェクト別は一覧だけ、書いた後は読む操作だけが持つ
