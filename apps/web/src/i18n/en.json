@@ -252,6 +252,7 @@
         "sprint": "Open the sprint",
         "approval": "Waiting for approval",
         "question": "Question",
+        "answered": "Answered",
         "openApproval": "Open the approval",
         "openQuestion": "Open the question",
         "approveElsewhere": "Approve with the buttons on the approval screen",

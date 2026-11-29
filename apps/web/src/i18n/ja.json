@@ -252,6 +252,7 @@
         "sprint": "スプリントの詳細を開く",
         "approval": "承認待ち",
         "question": "問い",
+        "answered": "答えた",
         "openApproval": "承認の画面を開く",
         "openQuestion": "問いの画面を開く",
         "approveElsewhere": "承認は承認の画面のボタンで行います",

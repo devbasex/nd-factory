@@ -39,6 +39,7 @@ const blankRow = (organizer: Pick<OrganizerRow, "organizer_id" | "project_id">) 
   author_name: null,
   delivered_at: null,
   withdrawn_at: null,
+  answered_at: null,
   withdraws: null,
   sprint_id: null,
   approval_id: null,
@@ -140,6 +141,7 @@ function Item({ row, canWithdraw, onWithdraw }: { row: ShownRow; canWithdraw: bo
       return (
         <li className="nd-msg" data-kind="boxed">
           <StatusBadge tone="waiting" labelKey={approval ? "screens.organizerChat.items.approval" : "screens.organizerChat.items.question"} />
+          {row.answered_at === null ? null : <StatusBadge tone="done" labelKey="screens.organizerChat.items.answered" />}
           <p>{row.body}</p>
           {to === null ? null : <Link to={to}>{t(approval ? "screens.organizerChat.items.openApproval" : "screens.organizerChat.items.openQuestion")}</Link>}
           <p className="nd-note">{t("screens.organizerChat.items.approveElsewhere")}</p>

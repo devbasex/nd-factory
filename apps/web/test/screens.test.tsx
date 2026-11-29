@@ -652,6 +652,9 @@ describe("オーガナイザーの会話（R15）", () => {
     const boxed = host.querySelector('[data-kind="boxed"]')!;
     expect(boxed.querySelector("a")?.getAttribute("href")).toMatch(/^\/p\/prj_.+\/approvals\/apr_/);
     expect(boxed.textContent).toContain("承認は承認の画面のボタンで行います");
+    // 答えが確定した項目だけに「答えた」を足す（見本は、承認待ちが待っているまま、問いが答えた後）
+    expect(boxed.textContent).not.toContain("答えた");
+    expect(host.querySelectorAll('[data-kind="boxed"]')[1]?.textContent).toContain("答えた");
     expect(host.querySelector('[data-kind="line"] a')?.getAttribute("href")).toMatch(/\/sprints\/spr_/);
   });
 

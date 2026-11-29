@@ -74,6 +74,9 @@ const messageRow = z.strictObject({
   // 人の項目をオーガナイザーへ渡した時刻と、取り下げた時刻。どちらも空なら渡す前（「キャッシュ中」）
   delivered_at: at.nullable(),
   withdrawn_at: at.nullable(),
+  // 承認待ちと問いの項目の、答えが確定した時刻。値があれば「答えた」を出す（docs/design/organizer.md の「会話の項目」）。
+  // 答えを新しい項目としてどう記録するかは #10 が持ち、読み出しは元の項目にまとめて返す
+  answered_at: at.nullable(),
   // 取り下げの項目が指す元の項目
   withdraws: idOf("msg").nullable(),
   // フェーズの報告・レーンの動きのスプリント、承認待ちの依頼、問い
@@ -155,6 +158,7 @@ const message = (n: number, over: Partial<MessageRow>): MessageRow => ({
   created_at: `2026-01-02T02:${String(10 + n * 5).padStart(2, "0")}:00.000Z`,
   delivered_at: null,
   withdrawn_at: null,
+  answered_at: null,
   withdraws: null,
   sprint_id: null,
   approval_id: null,
@@ -185,7 +189,8 @@ const MESSAGES: MessageRow[] = [
   message(3, { kind: "phase_report", body: "設計から実装へ進みました", sprint_id: SPRINT }),
   message(4, { kind: "lane_event", body: "レーン 1 が始まりました", sprint_id: SPRINT }),
   message(5, { kind: "approval_waiting", body: "設計の承認", approval_id: APPROVAL }),
-  message(6, { kind: "question_waiting", body: "課題を分けますか", question_id: QUESTION }),
+  // 承認待ちは待っているまま、問いは答えた後
+  message(6, { kind: "question_waiting", body: "課題を分けますか", question_id: QUESTION, answered_at: "2026-01-02T02:42:00.000Z" }),
   message(7, { kind: "organizer_state", state_change: "paused" }),
   message(8, { kind: "question", body: "レビューの観点を教えてください", author_name: "acme" }),
 ];
