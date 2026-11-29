@@ -499,6 +499,14 @@ describe("defineOperation の入力欄と書いた後の反映先", () => {
     ],
     ["アイテムにも結果にも無い項目を指す反映先", { after: [{ read: "approvals.get", target: "item.no_such" }] }, /項目（after\.target）が無い/],
     ["item・result.item でない反映先", { after: [{ read: "approvals.get", target: "approval_id" }] }, /項目（after\.target）は item/],
+    // ダミーは反映先の項目の文字列の値を対象の ID にするため、数や省ける項目は対象の ID に使えない
+    ["数の項目を指す反映先", { after: [{ read: "approvals.get", target: "item.version" }] }, /必ずある文字列でない/],
+    ["結果の数の項目を指す反映先", { after: [{ read: "approvals.get", target: "result.item.version" }] }, /必ずある文字列でない/],
+    [
+      "一部の枝で省ける項目を指す反映先",
+      { item: itemWith(ANSWER_FIELDS, { approval_id: idOf("apr").optional(), version: z.int().min(1) }), after: [{ read: "approvals.get", target: "item.approval_id" }] },
+      /必ずある文字列でない/,
+    ],
     ["判別の鍵でない判別値", { after: [{ read: "approvals.get", target: "item.approval_id", discriminator: "reason" }] }, /判別/],
     ["入力欄がオブジェクトのときの判別値", { fields: z.strictObject({ reason: z.string() }), item: itemWith(z.strictObject({ reason: z.string() }), answerExtra) }, /判別/],
     ["読み出しの名前の形が違う反映先", { after: [{ read: "approvals", target: "item.approval_id" }] }, /読み出し/],

@@ -17,7 +17,7 @@ import {
   fakeExamples,
 } from "../scripts/artifacts.ts";
 import { idOf } from "../src/ids.ts";
-import { defineOperation, isPending, itemReasonsOf, itemWith, okItem, okList, type OperationDef, pendingShape, resultSchemaOf } from "../src/operation.ts";
+import { AFTER_ROWS, defineOperation, isPending, itemReasonsOf, itemWith, okItem, okList, type OperationDef, pendingShape, resultSchemaOf } from "../src/operation.ts";
 import { OPERATIONS } from "../src/operations/index.ts";
 import { settingsSchema } from "../src/settings.ts";
 import { awsAccountId, money } from "../src/values.ts";
@@ -780,6 +780,20 @@ describe("checkExamples の役割別・プロジェクト別・書いた後の�
     );
     expect(JSON.stringify(problems)).not.toContain(pasted);
   });
+
+  it("ID 別の見本の値が row・appended のほかの項目を持てば値を伏せて問題にし、ダミーには row と appended だけを書き出す", () => {
+    const pasted = "ops@corp.test";
+    const after = FIXTURE_COMMENT_LIST.examples?.after ?? {};
+    const modify = after["fixture_comments.withdraw"] as Record<string, Record<string, unknown>>;
+    const [firstKey = ""] = Object.keys(modify);
+    const extra = { ...modify, [firstKey]: { ...modify[firstKey], note: pasted } };
+    const list = defineOperation({ ...FIXTURE_COMMENT_LIST, examples: { ...FIXTURE_COMMENT_LIST.examples, after: { ...after, "fixture_comments.withdraw": extra as never } } });
+    const problems = checkExamples([list]);
+    expect(problems).toEqual([expect.objectContaining({ scene: "after.1", index: 0, problem: expect.stringContaining("row・appended のほかの項目") })]);
+    expect(JSON.stringify(problems)).not.toContain(pasted);
+    expect(JSON.stringify(buildDummy(list))).not.toContain(pasted);
+    expect(buildDummy(list)?.after["fixture_comments.withdraw"]).toEqual(modify);
+  });
 });
 
 describe("checkAfter", () => {
@@ -1092,6 +1106,61 @@ describe("checkAfter", () => {
     expect(checkAfter([FIXTURE_COMMENT_LIST, noRef, ...rest])[0]).toEqual(expect.objectContaining({ problem: expect.stringContaining("appendedRef") }));
   });
 
+  it("足す行は固有の行自身の ID を持ち、一覧に現れうる行ともほかの足す行とも重ならない", () => {
+    const table = withdrawTable();
+    const [a, b] = NORMAL_COMMENT_IDS;
+    const withTable = (t: Record<string, Change>) =>
+      listWith({ examples: { ...FIXTURE_COMMENT_LIST.examples, after: { ...FIXTURE_COMMENT_LIST.examples?.after, "fixture_comments.withdraw": t } } });
+    // 足す行の ID を元の行と同じにする
+    const sameAsKey = { ...table, [a]: { ...table[a], appended: { ...table[a]?.appended, comment_id: a } } } as Record<string, Change>;
+    expect(checkAfter([withTable(sameAsKey), ...commentOthers()])).toEqual([expect.objectContaining({ problem: expect.stringContaining("一覧に現れうる行の ID と重なる") })]);
+    // 2 つの足す行の ID を同じにする
+    const twice = { ...table, [b]: { ...table[b], appended: { ...table[b]?.appended, comment_id: table[a]?.appended?.["comment_id"] } } } as Record<string, Change>;
+    expect(checkAfter([withTable(twice), ...commentOthers()])).toEqual([expect.objectContaining({ problem: expect.stringContaining("前の足す行の ID と重なる") })]);
+  });
+
+  it("作る行の見本が AFTER_ROWS 件を超えると、変えた後の見本の鍵を求めずに作る行の見本の位置で問題にする", () => {
+    const after = FIXTURE_COMMENT_LIST.examples?.after ?? {};
+    const created = after["fixture_comments.create"] as Record<string, unknown>[];
+    const sixth = { ...created[0], comment_id: `ntc_01935b4e-7c2a-7d10-8f3e-${"7".repeat(12)}` };
+    const list = listWith({ examples: { ...FIXTURE_COMMENT_LIST.examples, after: { ...after, "fixture_comments.create": [...created, sixth] } } });
+    expect(checkAfter([list, ...commentOthers()])).toEqual([
+      expect.objectContaining({ operation: "fixture_comments.create", problem: expect.stringContaining(`${AFTER_ROWS} 件を超える`) }),
+    ]);
+  });
+
+  it("一覧の行自身の ID の項目が、行のどの枝でも必ずある文字列でなければ問題にする", () => {
+    const numbered = z.strictObject({ comment_id: idOf("ntc"), thread_id: idOf("spr"), body: z.string(), withdrawn_at: z.string().nullable(), withdraws: idOf("ntc").nullable(), version: z.int() });
+    // rowId を書かずに、名前が _id で終わる項目が 1 つも文字列でない行の形
+    const list = listWith({ rowId: null, result: okList(z.strictObject({ entry_id: z.int(), body: z.string() })), examples: { normal: [], edge: [] } });
+    expect(checkAfter([list, ...commentOthers()])).toEqual(
+      expect.arrayContaining([expect.objectContaining({ problem: expect.stringContaining("必ずある文字列でない") })]),
+    );
+    expect(() => listWith({ result: okList(numbered), rowId: "version" })).toThrow(/必ずある文字列でない/);
+  });
+
+  it("プロジェクト別の見本を持つ一覧へ作る行と変えた後の行は、所属のプロジェクトを照らす", () => {
+    const boardOf = (n: number, project: string) => ({ board_id: `spr_01935b4e-7c2a-7d10-8f3e-${String(n).padStart(12, "0")}`, project_id: project, title: `board ${n}` });
+    const fields = z.strictObject({ title: z.string().min(1).max(200) });
+    const create = defineOperation({
+      name: "fixture_boards.create",
+      features: ["F1"],
+      access: "write",
+      delegationKind: "run",
+      fields,
+      item: itemWith(fields, { project_id: idOf("prj") }),
+      result: okItem(z.strictObject({ board_id: idOf("spr"), project_id: idOf("prj") })),
+      after: [{ read: "fixture_boards.list", target: "item.project_id" }],
+      examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => ({ ok: true, item: { board_id: boardOf(100 + k, PROJECT_A).board_id, project_id: PROJECT_A } })), edge: [] },
+      owner: "#28",
+    });
+    const rows = (project: string) => Array.from({ length: AFTER_ROWS }, (_, k) => boardOf(100 + k, project));
+    const listOf = (created: unknown[]) => defineOperation({ ...FIXTURE_BOARD_LIST, examples: { ...FIXTURE_BOARD_LIST.examples, after: { "fixture_boards.create": created } } });
+    expect(checkAfter([listOf(rows(PROJECT_A)), create])).toEqual([]);
+    const unknown = rows(PROJECT_A).map((r, k) => (k === 0 ? { ...r, project_id: `prj_${UUID_V7}` } : r));
+    expect(checkAfter([listOf(unknown), create])).toEqual([expect.objectContaining({ problem: expect.stringContaining("project_id") })]);
+  });
+
   it("プロジェクト別と役割別の見本にだけ現れる行も、変えた後の見本の鍵に求める", () => {
     const normal = FIXTURE_COMMENT_LIST.examples?.normal ?? [];
     const table = withdrawTable();
@@ -1104,7 +1173,7 @@ describe("checkAfter", () => {
     expect(checkAfter([lacking, ...commentOthers()])).toEqual([expect.objectContaining({ problem: expect.stringContaining("鍵が無い") })]);
     // 鍵を用意すれば、余分な鍵として拒まない
     const row = { ...table[NORMAL_COMMENT_IDS[0]]?.row, comment_id: extraId };
-    const appended = { ...table[NORMAL_COMMENT_IDS[0]]?.appended, withdraws: extraId };
+    const appended = { ...table[NORMAL_COMMENT_IDS[0]]?.appended, comment_id: `ntc_01935b4e-7c2a-7d10-8f3e-${"8".repeat(12)}`, withdraws: extraId };
     const after = { ...FIXTURE_COMMENT_LIST.examples?.after, "fixture_comments.withdraw": { ...table, [extraId]: { row, appended } } };
     const covered = listWith({ examples: { ...FIXTURE_COMMENT_LIST.examples, byRole, after } });
     expect(checkAfter([covered, ...commentOthers()])).toEqual([]);

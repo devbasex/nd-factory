@@ -50,6 +50,14 @@ export function canonicalJson(value: unknown): string {
   return out.join("");
 }
 
+// アイテムの指紋。キーの順によらない JSON（canonicalJson）を UTF-8 のバイト列にした SHA-256 を、小文字の 16 進 64 桁で書いたもの。
+// API の冪等の鍵の照合（packages/core の dispatch）とダミーの再送の照合（client.ts）が、どちらもこの規則だけを使う。
+// このパッケージは zod のほかに依存しないため、ブラウザーと Node の両方に組み込まれた Web Crypto の digest を使い、非同期で返す
+export async function itemFingerprintOf(item: unknown): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalJson(item)));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 // 同じ対象かを比べる値。冪等の鍵は要素の送り直しを見分ける値で対象を指さないため、冪等の鍵を持つ操作では除いて比べる
 // （同じリポジトリの追加・同じログインの外しを別の鍵で 2 回指す要求を、ハンドラーを呼ぶ前に断つ）
 function targetOf(item: unknown, op: OperationDef | null): unknown {

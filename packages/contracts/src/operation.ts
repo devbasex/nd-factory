@@ -112,7 +112,8 @@ export type OperationDef<N extends string = string, I extends Shape = Shape, R e
   // 一覧の行自身の ID の項目の名前（一覧の操作だけ）。null なら、行の形に名前が _id で終わる項目が 1 つだけのときにそれを使う。
   // 行が所属先の ID（thread_id など）も持つ一覧は、これを書いて行自身の ID を示す。生成の照らし・ダミーの書き込みと読み直しが同じ項目を使う
   readonly rowId: string | null;
-  // アイテムに秘密の値（持ち込みのキー・送信先の値など）を含む操作か。ダミーの再送の記録（dummyReplayOf）に残さない
+  // アイテムに秘密の値か認可の情報（持ち込みのキー・送信先の値・認可コードなど）を含む操作か。
+  // ダミーの再送の記録（dummyReplayOf）に sealed の印を付け、呼び手は端末の暗号化（apps/web の offline/crypto.ts の seal）を通してだけ残す
   readonly secretInput: boolean;
   readonly reasons: readonly ReasonDef[];
   readonly auditKeys: readonly string[];
@@ -222,6 +223,28 @@ function schemasAt(schema: z.ZodType, segments: readonly string[]): z.ZodType[] 
   if (!(schema instanceof z.ZodObject)) return [];
   const field: unknown = (schema.shape as Record<string, unknown>)[head];
   return field instanceof z.ZodType ? schemasAt(field, rest) : [];
+}
+
+// 必ずある文字列だけを受ける形か（z.string とその書式・テンプレートの文字列・文字列だけのリテラルと列挙と、それだけの和）。
+// optional・nullable などの包みは、値が無いか null でありうるため通さない
+function isRequiredString(schema: z.ZodType): boolean {
+  const type = schema._zod.def.type;
+  if (type === "string" || type === "template_literal") return true;
+  if (schema instanceof z.ZodLiteral) return [...schema.values].every((v) => typeof v === "string");
+  if (schema instanceof z.ZodEnum) return schema.options.every((v) => typeof v === "string");
+  if (schema instanceof z.ZodUnion) return schema.options.length > 0 && (schema.options as z.ZodType[]).every(isRequiredString);
+  return false;
+}
+
+// 場所の値が、オブジェクトの和のどの選択肢でも、必ずある文字列か。ID として読む項目（反映先の項目・一覧の行自身の ID）を照らす。
+// ダミーは文字列の値だけを ID として読むため、数や省ける項目を ID に指定すると、実行の時に ID を取れない
+export function isStringIdAt(schema: z.ZodType, segments: readonly string[]): boolean {
+  const [head, ...rest] = segments;
+  if (head === undefined) return isRequiredString(schema);
+  if (schema instanceof z.ZodUnion) return schema.options.length > 0 && (schema.options as z.ZodType[]).every((o) => isStringIdAt(o, segments));
+  if (!(schema instanceof z.ZodObject)) return false;
+  const field: unknown = (schema.shape as Record<string, unknown>)[head];
+  return field instanceof z.ZodType && isStringIdAt(field, rest);
 }
 
 // 1 回だけ返す値の場所は冪等の鍵を持つ操作だけが持ち、2 回目に null へ替えても結果の形に合うよう、場所の形が null を受ける
@@ -411,8 +434,13 @@ function checkAfter(name: string, access: Access, item: Shape, result: ResultSha
     const path = afterPathOf(a.target);
     if (path === null) fail(name, `${at}の項目（after.target）は item.<項目> か result.item.<項目> で書く`);
     const from = path.side === "item" ? item : result;
-    if (!isPending(from) && schemasAt(from, path.side === "item" ? [path.field] : ["item", path.field]).length === 0) {
+    const segments = path.side === "item" ? [path.field] : ["item", path.field];
+    if (!isPending(from) && schemasAt(from, segments).length === 0) {
       fail(name, `${at}の項目（after.target）が無い。item.<項目> なら入力アイテムに、result.item.<項目> なら成功結果の item に、その項目が必要`);
+    }
+    // ダミーは反映先の項目の文字列の値を対象の ID にするため、入力か成功結果のどの枝でも必ずある文字列であることを求める
+    if (!isPending(from) && !isStringIdAt(from, segments)) {
+      fail(name, `${at}の項目（after.target）が、入力アイテムか成功結果の item のどの枝でも必ずある文字列でない（対象の ID に使えない）`);
     }
     if (a.discriminator !== undefined) {
       if (!(fields instanceof z.ZodDiscriminatedUnion) || fields.def.discriminator !== a.discriminator) {
@@ -442,6 +470,8 @@ function checkRowId(op: OperationDef): void {
   if (!TARGET_ID.test(op.rowId)) fail(op.name, "一覧の行自身の ID の項目（rowId）の名前の形が違う");
   const row = listRowShapeOf(op);
   if (row !== null && schemasAt(row, [op.rowId]).length === 0) fail(op.name, "一覧の行自身の ID の項目（rowId）が行の形に無い");
+  // ダミーの書き込みと読み直しは行の ID を文字列で読むため、行のどの枝でも必ずある文字列であることを求める
+  if (row !== null && !isStringIdAt(row, [op.rowId])) fail(op.name, "一覧の行自身の ID の項目（rowId）が、行の形のどの枝でも必ずある文字列でない");
 }
 
 // 見本の種類を照らす。役割別は持ち主とメンバーの両方、プロジェクト別は一覧だけ、書いた後は読む操作だけが持つ

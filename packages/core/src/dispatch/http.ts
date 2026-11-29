@@ -1,5 +1,5 @@
 import { operationByRoute } from "@nd-factory/contracts/operations";
-import { bodyFaultOf, canonicalJson } from "@nd-factory/contracts/request-body";
+import { bodyFaultOf, itemFingerprintOf } from "@nd-factory/contracts/request-body";
 import type { AuditChannel } from "../audit.ts";
 import type { CallEndpoint, DispatchResult, HttpEvent, HttpResponse, OperationCall, Problem, RequestFault } from "./types.ts";
 
@@ -9,8 +9,9 @@ export function problem(status: number, reason: string | null): Problem {
   return { kind: "problem", status, reason };
 }
 
-// 本文の検査（bodyFaultOf）とキーの順によらない JSON（canonicalJson）は、ダミーの送り手と同じ規則で照らすよう contracts に置く
-export { bodyFaultOf, canonicalJson };
+// 本文の検査（bodyFaultOf）と冪等の鍵のアイテムの指紋（itemFingerprintOf。キーの順によらない JSON の SHA-256）は、
+// ダミーの送り手と同じ規則で照らすよう contracts に置く
+export { bodyFaultOf, itemFingerprintOf };
 
 // 受け口は受けた HTTP の経路の頭で決まる（/v1/runner/…・/v1/machine/…、ほかは利用者向け）
 function endpointOfPath(path: string): CallEndpoint {

@@ -23,7 +23,7 @@ import {
 } from "./operation.ts";
 import { OPERATIONS } from "./operations/index.ts";
 import { itemFailureOf, requestProblem, requestProblemOf } from "./reasons.ts";
-import { bodyFaultOf, canonicalJson } from "./request-body.ts";
+import { bodyFaultOf, itemFingerprintOf } from "./request-body.ts";
 
 // 画面とテストが操作を呼ぶ口と、生成したダミーを返す送り手（設計の決定 16）。
 // 画面の外のコードのため、zod と操作の表だけを読み、React・DOM・node: の組み込みを import しない
@@ -66,27 +66,16 @@ export type DummyPick = {
   replay: (op: string, key: string) => DummyReplay | null;
 };
 
-// 操作の名前と冪等の鍵の組で前の要求が確定したときの再送の記録。アイテムそのものは持たず、照合に使う指紋（fingerprint）と、
-// 1 回だけ返す値（onceOnly）の場所を null にした成功の結果（result）だけを持つ。呼び手はこれを端末に残してよい
-export type DummyReplay = { fingerprint: string; result: unknown };
+// 操作の名前と冪等の鍵の組で前の要求が確定したときの再送の記録。アイテムそのものは持たず、照合に使う指紋（fingerprint。API と同じ itemFingerprintOf）と、
+// 1 回だけ返す値（onceOnly）の場所を null にした成功の結果（result）と、端末の暗号化を通して残すかの印（sealed）を持つ。
+// sealed が偽の記録は、呼び手がそのまま端末（sessionStorage）に残してよい。
+// sealed が真の記録は、アイテムに秘密の値か認可の情報を含む操作（secretInput）のもので、指紋と結果がその値に由来する。
+// 呼び手は端末の暗号化（apps/web の offline/crypto.ts の seal。AES-GCM）を通してだけ残し、平文で端末に書かない
+export type DummyReplay = { fingerprint: string; result: unknown; sealed: boolean };
 
-// アイテムの指紋。キーの順によらない JSON（canonicalJson）の、64 ビットの FNV-1a を 16 進で書いたもの。
-// ダミーの再送の照合だけに使い、元の値を取り出せない形で記録に残すための値で、改ざんへの強さは求めない
-export function replayFingerprintOf(item: unknown): string {
-  const text = canonicalJson(item);
-  let hash = 0xcbf29ce484222325n;
-  for (let i = 0; i < text.length; i += 1) {
-    hash ^= BigInt(text.charCodeAt(i));
-    hash = (hash * 0x100000001b3n) & 0xffffffffffffffffn;
-  }
-  return hash.toString(16).padStart(16, "0");
-}
-
-// 確定した書き込みの、端末に残す再送の記録。アイテムに秘密の値を含む操作（secretInput）は記録に残さず null を返す
-// （呼び手は記録しない。同じ冪等の鍵の送り直しは新しい要求として扱われる）
-export function dummyReplayOf(op: OperationDef, item: unknown, result: unknown): DummyReplay | null {
-  if (op.secretInput) return null;
-  return { fingerprint: replayFingerprintOf(item), result: withoutOnceOnly(result, op.onceOnly) };
+// 確定した書き込みの、端末に残す再送の記録。どの操作も記録を返し、同じ冪等の鍵の送り直しに確定した結果を返せるようにする
+export async function dummyReplayOf(op: OperationDef, item: unknown, result: unknown): Promise<DummyReplay> {
+  return { fingerprint: await itemFingerprintOf(item), result: withoutOnceOnly(result, op.onceOnly), sealed: op.secretInput };
 }
 
 export type RequestFailure = { ok: false; status: number; reason: string };
@@ -162,6 +151,13 @@ function isRow(value: unknown): value is Row {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+// プロジェクト別の見本（byProject）の鍵と照らす、行の所属のプロジェクトの ID の項目
+const PROJECT_FIELD = "project_id";
+
+function projectOf(row: unknown): string | null {
+  return isRow(row) && typeof row[PROJECT_FIELD] === "string" ? row[PROJECT_FIELD] : null;
+}
+
 function keyOf(item: unknown): string | null {
   return isRow(item) && typeof item["idempotency_key"] === "string" ? item["idempotency_key"] : null;
 }
@@ -172,13 +168,15 @@ function isOk(body: unknown): boolean {
 
 // 冪等の鍵の照らし。API と同じく、同じ操作の同じ鍵で前の要求が確定したアイテムと、キーの順によらず同じ中身（指紋が同じ）のときだけ再送（replay）とし、
 // 中身が違えば idempotency_key_reused（reused）にする。その操作で確定した結果が無ければ null（別の操作の同じ鍵は新しい要求として扱う）
+// fingerprint は今のアイテムの指紋（itemFingerprintOf）で、Web Crypto の digest が非同期のため呼び手が先に求めて渡す
 type ReplayCheck = { kind: "replay"; result: unknown } | { kind: "reused" } | null;
 
-function replayCheckOf(pick: DummyPick, op: OperationDef, key: string | null, item: unknown): ReplayCheck {
+function replayCheckOf(pick: DummyPick, op: OperationDef, key: string | null, fingerprint: string | undefined): ReplayCheck {
   if (key === null) return null;
   const saved = pick.replay(op.name, key);
   if (saved === null) return null;
-  return saved.fingerprint === replayFingerprintOf(item) ? { kind: "replay", result: saved.result } : { kind: "reused" };
+  if (fingerprint === undefined) throw new TypeError("再送の記録を照らすには、アイテムの指紋（itemFingerprintOf）を渡す");
+  return saved.fingerprint === fingerprint ? { kind: "replay", result: saved.result } : { kind: "reused" };
 }
 
 // 書き込みの見本を選ぶときの材料。ops は操作の表、docs は反映先の読み出しのダミー（反映先の種類を見本の形で決める）
@@ -268,6 +266,7 @@ function targetedSampleOf(sample: readonly unknown[], path: AfterPath, targetId:
 
 // 既にある対象を変える書き込みが、反映先の読み出しの変えた後の見本に無い対象を指すか。見本の上限で処理できない書き込みで、成功を返さない。
 // 行の ID を鍵にした表は鍵で、1 件の読み出しの並びの見本（afterKindOf が modify）は読み出しと同じ targetedSampleOf で照らす。
+// プロジェクト別の一覧へプロジェクトの ID を反映先にして行を作る書き込みは、作った行の見本がそのプロジェクトの行かで照らす（createdInProject）。
 // result は書き込みの成功の結果（反映先が result.item.<項目> のときの行の ID の取り元）
 function lacksChangedRow(ctx: DummyContext, op: OperationDef, item: unknown, result: unknown): boolean {
   return op.after.some((a) => {
@@ -276,13 +275,25 @@ function lacksChangedRow(ctx: DummyContext, op: OperationDef, item: unknown, res
     if (read == null || sample === undefined) return false;
     if (Array.isArray(sample)) {
       const path = afterPathOf(a.target);
-      if (path === null || afterKindOf(isListRead(ctx.ops, a.read), path, sample) !== "modify") return false;
+      if (path === null) return false;
+      const list = isListRead(ctx.ops, a.read);
       const id = afterTargetIdOf(path, item, result);
+      if (afterKindOf(list, path, sample) === "create") return list && read.byProject !== null && path.field === PROJECT_FIELD && !createdInProject(ctx, a.read, sample, result, id);
       return id === null || targetedSampleOf(sample, path, id) === null;
     }
     const id = changedRowIdOf(ctx.ops, a, item, result);
     return id === null || !Object.hasOwn(sample, id) || !isChange(sample[id]);
   });
+}
+
+// プロジェクト別の一覧へ、プロジェクトの ID を反映先にして行を作る書き込みの、作った行の見本（成功の結果の ID で引く）が、そのプロジェクトの行か。
+// 違えば読み直しでその行を一覧に足せない（applyAfter は別のプロジェクトの行を混ぜない）ため、成功を返さない
+function createdInProject(ctx: DummyContext, read: string, sample: readonly unknown[], result: unknown, project: string | null): boolean {
+  const rowField = rowFieldOf(ctx.ops, read);
+  const resultId = rowField === null ? null : resultItemFieldOf(result, rowField);
+  if (project === null || resultId === null) return false;
+  const row = createdSampleOf(sample, resultId, (s) => rowIdOf(s, rowField));
+  return row !== null && projectOf(row) === project;
 }
 
 function sampleKey(entry: AfterEntry): string {
@@ -304,8 +315,18 @@ function writePathOf(ops: readonly OperationDef[], write: string, read: string):
 // 書いた後の記録の並びを、読み出しの見本へ先頭から当てはめる。一覧は normal の行に作った行を足し、変えた行を替えて足す行を足す。
 // 1 件の読み出しは、見本のある最後の書き込みの見本を返す。見本が並びのとき、反映先の種類（afterKindOf）が create なら成功の結果の ID で引き、
 // modify なら、反映先の項目の item の値が読み出しの対象の ID（targetId）と同じ見本を引く（入力で ID を指定した作成で、別の ID の見本を返さない）。
-// 書き込みが操作の表に無ければ先頭を返す。当てはまる見本が 1 つも無ければ null
-function applyAfter(doc: DummyDoc, op: OperationDef, base: unknown, entries: readonly AfterEntry[], ops: readonly OperationDef[], targetId: string): unknown | null {
+// 書き込みが操作の表に無ければ先頭を返す。当てはまる見本が 1 つも無ければ null。
+// project はプロジェクト別の見本（byProject）から元の一覧を選んだときのプロジェクトの ID で、そのときは project_id が同じ行だけを足し、替える
+// （別のプロジェクトに作った行や、別のプロジェクトの行へ替える見本を、このプロジェクトの一覧に混ぜない）
+function applyAfter(
+  doc: DummyDoc,
+  op: OperationDef,
+  base: unknown,
+  entries: readonly AfterEntry[],
+  ops: readonly OperationDef[],
+  targetId: string,
+  project: string | null,
+): unknown | null {
   const found = entries.flatMap((e) => {
     const sample = doc.after[sampleKey(e)];
     return sample === undefined ? [] : [{ e, sample }];
@@ -327,16 +348,17 @@ function applyAfter(doc: DummyDoc, op: OperationDef, base: unknown, entries: rea
   }
   if (!isRow(base) || !Array.isArray(base["items"])) return null;
   const rowField = listRowIdFieldOf(op);
+  const belongs = (row: unknown) => project === null || projectOf(row) === project;
   let rows: unknown[] = [...base["items"]];
   for (const { e, sample } of found) {
     if (e.kind === "create" && Array.isArray(sample)) {
       const row = createdSampleOf(sample, e.resultId, (s) => rowIdOf(s, rowField));
-      if (row !== null) rows.push(row);
+      if (row !== null && belongs(row)) rows.push(row);
     } else if (e.kind === "modify" && !Array.isArray(sample)) {
       const change = sample[e.rowId];
-      if (!isChange(change)) continue;
+      if (!isChange(change) || !belongs(change.row)) continue;
       rows = rows.map((r) => (rowIdOf(r, rowField) === e.rowId ? change.row : r));
-      if ("appended" in change) rows.push(change.appended);
+      if ("appended" in change && belongs(change.appended)) rows.push(change.appended);
     }
   }
   return { ...base, items: rows };
@@ -363,7 +385,7 @@ function pickRead(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPic
   for (const id of ids) {
     const entries = pick.after(op.name, id);
     if (entries.length === 0) continue;
-    const applied = applyAfter(doc, op, base, entries, ops, id);
+    const applied = applyAfter(doc, op, base, entries, ops, id, project);
     if (applied !== null) return { status: 200, body: applied };
   }
   return { status: 200, body: base };
@@ -372,9 +394,10 @@ function pickRead(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPic
 // 書き込みの見本の選び方。冪等の鍵の成功済み・failure・empty・成功の順に当てはめる。
 // 行を作る反映先を持つ書き込みは、反映先の組の作った件数 k（同じ要求の前のアイテムがその組に新しく作った件数 created を含む）の次の成功の結果を返し、
 // 見本の上限（AFTER_ROWS。生成の照らしが照らす件数）を超えれば要求全体の 503。冪等の再送と失敗したアイテムは created に数えない。既にある対象を変えるだけの書き込みは要求の中の位置で選ぶ
-function pickWrite(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPick, index: number, created: CreatedInRequest, ctx: DummyContext): Reply {
+function pickWrite(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPick, at: WriteAt, ctx: DummyContext): Reply {
+  const { index, created, fingerprint } = at;
   const key = keyOf(item);
-  const check = replayCheckOf(pick, op, key, item);
+  const check = replayCheckOf(pick, op, key, fingerprint);
   if (check?.kind === "replay") return { status: 200, body: withoutOnceOnly(check.result, op.onceOnly) };
   if (check?.kind === "reused") return { status: 200, body: KEY_REUSED };
   if (pick.failure !== null) {
@@ -392,8 +415,11 @@ function pickWrite(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPi
 }
 
 // pickDummy の、要求の中の位置と前のアイテムの結果。index は要求の中の位置、created は同じ要求の前のアイテムが組ごとに新しく作った件数、
-// ops は操作の表（既定は OPERATIONS）、docs は反映先の読み出しのダミー（既定は空で、反映先の見本を並びとみなす）
-export type PickAt = { index?: number; created?: CreatedInRequest; ops?: readonly OperationDef[]; docs?: DummyTable };
+// ops は操作の表（既定は OPERATIONS）、docs は反映先の読み出しのダミー（既定は空で、反映先の見本を並びとみなす）、
+// fingerprint はアイテムの指紋（itemFingerprintOf。冪等の鍵の再送の記録があるときに照らす）
+export type PickAt = { index?: number; created?: CreatedInRequest; ops?: readonly OperationDef[]; docs?: DummyTable; fingerprint?: string };
+
+type WriteAt = { index: number; created: CreatedInRequest; fingerprint: string | undefined };
 
 // 要素 1 件に返すものを、生成したダミーの見本から選ぶ（設計の「ダミーのクエリパラメータ」の選択順）。
 // 要求全体の誤りは status が 200 でない値で返す。値を作らず、行を絞らず、見本の値を書き換えない（1 回だけ返す値の null を除く）。
@@ -403,7 +429,7 @@ export function pickDummy(doc: DummyDoc, op: OperationDef, item: unknown, pick: 
   const ctx: DummyContext = { ops: at.ops ?? NO_CONTEXT.ops, docs: at.docs ?? NO_CONTEXT.docs };
   if (pick.scenario === "error") return UNAVAILABLE;
   if (pick.scenario === "notFound") return { status: 200, body: NOT_FOUND };
-  if (op.access === "write") return pickWrite(doc, op, item, pick, index, at.created ?? NONE_CREATED, ctx);
+  if (op.access === "write") return pickWrite(doc, op, item, pick, { index, created: at.created ?? NONE_CREATED, fingerprint: at.fingerprint }, ctx);
   if (pick.scenario === "empty") {
     if (doc.empty !== null) return { status: 200, body: doc.empty };
     return doc.normal.length === 0 ? UNAVAILABLE : { status: 200, body: doc.normal[index % doc.normal.length] };
@@ -439,12 +465,15 @@ export function createDummyTransport<N extends string>(
     const settled = new Set<string>();
     // 前の要求で確定した結果（冪等の鍵の再送）を返したアイテムの位置。同じ鍵で中身の違うアイテムは再送に数えず、422 の失敗として全部か無かに効く
     const replayedAt = new Set<number>();
+    // 冪等の鍵の再送を照らす指紋。API と同じ規則（itemFingerprintOf）で、digest が非同期のため選ぶ前にまとめて求める
+    const fingerprints = op.access === "write" ? await Promise.all(items.map(itemFingerprintOf)) : [];
     const replies = items.map((item, i): Reply => {
       const key = op.idempotencyKey ? keyOf(item) : null;
       if (key !== null && settled.has(key)) return { status: 200, body: KEY_REUSED };
-      const replayed = replayCheckOf(now, op, key, item)?.kind === "replay";
+      const fingerprint = fingerprints[i];
+      const replayed = replayCheckOf(now, op, key, fingerprint)?.kind === "replay";
       if (replayed) replayedAt.add(i);
-      const reply = pickDummy(doc, op, item, now, { index: i, created, ops, docs: table });
+      const reply = pickDummy(doc, op, item, now, { index: i, created, ops, docs: table, fingerprint });
       // 成功を返す書き込みが、変えた後の見本の無い行を指すなら、成功を返さずに要求全体の 503 にする（再読み込みで反映されない成功を返さない）
       const succeeded = op.access === "write" && reply.status === 200 && isOk(reply.body);
       if (succeeded && lacksChangedRow(ctx, op, item, reply.body)) return UNAVAILABLE;

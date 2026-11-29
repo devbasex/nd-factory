@@ -16,6 +16,7 @@ import {
   discriminatorValuesOf,
   idFieldsOfShape,
   isPending,
+  isStringIdAt,
   itemReasonsOf,
   listRowIdFieldOf,
   listRowShapeOf,
@@ -478,7 +479,21 @@ export function buildDummy(op: OperationDef): DummyDoc | null {
   if (isPending(op.item) || isPending(op.result)) return null;
   const { normal, edge, empty, byRole, after, byProject } = examplesOf(op);
   const failures = itemReasonsOf(op).map((r) => ({ ok: false as const, status: r.status, reason: r.code }));
-  return { operation: op.name, normal, empty, edge, failures, byRole, after, byProject };
+  return { operation: op.name, normal, empty, edge, failures, byRole, after: afterForDummy(after), byProject };
+}
+
+// ダミーへ書き出す書いた後の見本。ID 別の表の値は row と appended だけを写し、checkExamples が照らさないほかの項目を生成物に出さない
+function afterForDummy(after: ExampleSet["after"]): DummyDoc["after"] {
+  return Object.fromEntries(
+    Object.entries(after).map(([key, sample]) => {
+      if (Array.isArray(sample) || !isRow(sample)) return [key, sample];
+      const table = Object.entries(sample).map(([id, c]: [string, unknown]) => {
+        if (!isAfterChange(c)) return [id, c];
+        return [id, "appended" in c ? { row: c.row, appended: c.appended } : { row: c.row }];
+      });
+      return [key, Object.fromEntries(table)];
+    }),
+  );
 }
 
 // 照らす文字列と数。オブジェクトはキーも含める（z.record の見本のキーにメールや ID が入りうる）
@@ -572,9 +587,15 @@ export function checkExamples(ops: readonly OperationDef[]): ExampleProblem[] {
       const values = Array.isArray(sample)
         ? sample
         : Object.values(sample).flatMap((c: unknown, index) => {
-            if (isAfterChange(c)) return "appended" in c ? [c.row, c.appended] : [c.row];
-            problems.push({ operation: op.name, scene: `after.${n}`, index, problem: "ID 別の見本の値が { row, appended? } の形でない" });
-            return [];
+            if (!isAfterChange(c)) {
+              problems.push({ operation: op.name, scene: `after.${n}`, index, problem: "ID 別の見本の値が { row, appended? } の形でない" });
+              return [];
+            }
+            // ほかの項目は照らさずに生成物へ出すことになるため、持たせない。診断には項目の名前も値も載せない
+            if (Object.keys(c).some((k) => !CHANGE_KEYS.has(k))) {
+              problems.push({ operation: op.name, scene: `after.${n}`, index, problem: "ID 別の見本の値が row・appended のほかの項目を持つ" });
+            }
+            return "appended" in c ? [c.row, c.appended] : [c.row];
           });
       scenes.push([`after.${n}`, values, rowSchema]);
     });
@@ -602,6 +623,9 @@ type Row = Record<string, unknown>;
 function isRow(value: unknown): value is Row {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
+
+// 変えた後の見本の 1 件が持てる項目
+const CHANGE_KEYS = new Set(["row", "appended"]);
 
 // 変えた後の見本の 1 件が { row, appended? } の形か
 function isAfterChange(value: unknown): value is AfterChange {
@@ -646,6 +670,14 @@ export function checkAfter(ops: readonly OperationDef[]): ExampleProblem[] {
         add(`${target.read} の一覧の行自身の ID の項目が 1 つに決まらない（一覧の操作の定義に rowId で行自身の ID の項目を書く）`);
         return;
       }
+      // ダミーは行の ID を文字列で読むため、行のどの枝でも必ずある文字列であることを求める（rowId を書かずに決めた項目も照らす）
+      const rowShape = listRowShapeOf(read);
+      if (list && rowField !== null && rowShape !== null && !isStringIdAt(rowShape, [rowField])) {
+        add(`${target.read} の一覧の行自身の ID の項目が、行の形のどの枝でも必ずある文字列でない`);
+        return;
+      }
+      // プロジェクト別の見本を持つ一覧は、作る行・変えた後の行・足す行がどのプロジェクトの行かを project_id で照らす
+      const projects = list ? projectsOf(read) : null;
       for (const { key, label } of keys) {
         const sample = after[key];
         if (sample === undefined) {
@@ -657,8 +689,9 @@ export function checkAfter(ops: readonly OperationDef[]): ExampleProblem[] {
         if (Array.isArray(sample) && afterKindOf(list, path, sample) === "create") {
           const ids = createdIdsOf(list, rowField, path);
           checkCreated(write, sample, ids.made, ids.seen, add);
+          if (projects !== null) checkCreatedProjects(sample, projects, add);
         } else if (list && !Array.isArray(sample)) {
-          checkModified(read, after, sample, rowField ?? "", target.appendedRef, add);
+          checkModified(read, after, sample, rowField ?? "", target.appendedRef, projects, add);
         } else if ((Array.isArray(sample) ? sample.length : Object.keys(sample).length) === 0) {
           add(`${target.read} の ${label} の書いた後の見本が空`);
         } else if (Array.isArray(sample)) {
@@ -683,6 +716,8 @@ function checkCreated(
   add: (problem: string) => void,
 ): void {
   const results = examplesOf(write).normal;
+  // ダミーは k 件目の書き込みに k 件目の見本を当て、AFTER_ROWS 件を超える書き込みは 503 にするため、それより後の見本は使われない
+  if (shown.length > AFTER_ROWS) add(`読み出しの側の見本が ${AFTER_ROWS} 件を超える（${AFTER_ROWS + 1} 件目より後はダミーが返さない）`);
   const made = new Set<string>();
   for (let k = 0; k < AFTER_ROWS; k++) {
     const id = madeIdOf(results[k]);
@@ -745,17 +780,28 @@ function listedRowsOf(read: OperationDef): Row[] {
 
 // 既にある行を変える書き込み: 鍵が、一覧に現れうる行（読み出しが返せる見本の行と、行を作る書き込みの行）の ID とそろう。
 // 各鍵の変えた後の行は、行自身の ID の項目（rowField）の値が鍵と同じ。足す行は、参照先の項目（反映先の appendedRef）の値が鍵と同じ
+// 作る行の見本は、ダミーが返す先頭の AFTER_ROWS 件だけを数える（それより後は checkCreated が見本の位置で診断する）。
+// 足す行は、行自身の ID を持ち、その ID が一覧に現れうる行とも、ほかの足す行とも重ならない（重なると、読み直した一覧で別々の行として扱えない）。
+// プロジェクト別の見本を持つ一覧（projects が null でない）は、変えた後の行が元の行と、足す行が変えた後の行と同じ project_id を持つ
 function checkModified(
   read: OperationDef,
   after: ExampleSet["after"],
   table: Record<string, AfterChange>,
   rowField: string,
   appendedRef: string | undefined,
+  projects: ReadonlySet<string> | null,
   add: (problem: string) => void,
 ): void {
-  const created = Object.values(after).filter((v): v is unknown[] => Array.isArray(v)).flat();
-  const rows = [...listedRowsOf(read), ...created];
+  const created = Object.values(after)
+    .filter((v): v is unknown[] => Array.isArray(v))
+    .flatMap((v) => v.slice(0, AFTER_ROWS));
+  const rows = [...listedRowsOf(read), ...created].filter(isRow);
   const ids = new Set(rows.map((r) => rowIdOf(r, rowField)).filter((id): id is string => id !== null));
+  const projectOfId = new Map(rows.flatMap((r) => {
+    const id = rowIdOf(r, rowField);
+    return id === null ? [] : [[id, r[PROJECT_FIELD]] as const];
+  }));
+  const appendedIds = new Set<string>();
   const keys = new Set(Object.keys(table));
   const missing = [...ids].filter((id) => !keys.has(id)).length;
   const extra = [...keys].filter((key) => !ids.has(key)).length;
@@ -763,9 +809,42 @@ function checkModified(
   if (extra > 0) add(`変えた後の見本の鍵のうち ${extra} 個が、一覧に現れうる行を指さない`);
   Object.entries(table).forEach(([key, change], k) => {
     if (rowIdOf(change.row, rowField) !== key) add(`変えた後の見本の ${k + 1} 個目の行の、行自身の ID が鍵と違う`);
+    if (projects !== null && projectOfId.has(key) && projectOf(change.row) !== projectOfId.get(key)) {
+      add(`変えた後の見本の ${k + 1} 個目の行の project_id が、元の行の project_id と違う`);
+    }
     if (!("appended" in change)) return;
     if (appendedRef === undefined) add(`変えた後の見本の ${k + 1} 個目が足す行を持つが、書き込みの反映先に足す行の参照先の項目（appendedRef）が無い`);
     else if (rowIdOf(change.appended, appendedRef) !== key) add(`変えた後の見本の ${k + 1} 個目の足す行の、参照先の項目の値が鍵と違う`);
+    const appendedId = rowIdOf(change.appended, rowField);
+    if (appendedId === null) add(`変えた後の見本の ${k + 1} 個目の足す行が、行自身の ID を持たない`);
+    else if (ids.has(appendedId)) add(`変えた後の見本の ${k + 1} 個目の足す行の、行自身の ID が、一覧に現れうる行の ID と重なる`);
+    else if (appendedIds.has(appendedId)) add(`変えた後の見本の ${k + 1} 個目の足す行の、行自身の ID が、前の足す行の ID と重なる`);
+    if (appendedId !== null) appendedIds.add(appendedId);
+    if (projects !== null && projectOf(change.appended) !== projectOf(change.row)) {
+      add(`変えた後の見本の ${k + 1} 個目の足す行の project_id が、変えた後の行の project_id と違う`);
+    }
+  });
+}
+
+// プロジェクト別の見本（byProject）と照らす、行の所属のプロジェクトの ID の項目。ダミーの読み出し（client.ts）も同じ項目で、別のプロジェクトの行を一覧に混ぜない
+const PROJECT_FIELD = "project_id";
+
+function projectOf(row: unknown): string | null {
+  return isRow(row) && typeof row[PROJECT_FIELD] === "string" ? row[PROJECT_FIELD] : null;
+}
+
+// 一覧のプロジェクト別の見本の鍵。プロジェクト別の見本を持たなければ null
+function projectsOf(read: OperationDef): ReadonlySet<string> | null {
+  const byProject = examplesOf(read).byProject;
+  return byProject === null ? null : new Set(Object.keys(byProject));
+}
+
+// プロジェクト別の見本を持つ一覧へ行を作る書き込み: ダミーが返す先頭の AFTER_ROWS 件の見本の行が、プロジェクト別の見本の鍵の project_id を持つ。
+// ダミーは読み出したプロジェクトと同じ project_id の行だけを一覧に足すため、どのプロジェクトにも属さない行は一覧に出ない
+function checkCreatedProjects(shown: readonly unknown[], projects: ReadonlySet<string>, add: (problem: string) => void): void {
+  shown.slice(0, AFTER_ROWS).forEach((row, k) => {
+    const project = projectOf(row);
+    if (project === null || !projects.has(project)) add(`読み出しの側の ${k + 1} 件目の見本の project_id が、プロジェクト別の見本の鍵のどれでもない`);
   });
 }
 

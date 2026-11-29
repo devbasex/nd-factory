@@ -185,10 +185,10 @@ graph LR
 | 13 | `onceOnly` | 1 回だけ返す値の、成功の結果の中の場所（`item.token` の形）。冪等キーの 2 回目はこの場所だけを `null` にする | `[]` |
 | 14 | `item`・`result` | zod か `PendingShape`。`result` は `okItem`・`okList` が作る成功の封筒 | — |
 | 15 | `fields` | 入力欄の項目だけの形。`z.strictObject` か、`z.strictObject` だけの `z.discriminatedUnion`。判別の鍵は、どの枝も `z.literal` か `z.enum` で書く。入力欄どうしの条件（差し戻しのときだけ理由が必須など）は判別つきの union の枝で書く。`item` は `itemWith(fields, <ルートの ID・照合の値・冪等キー>)` で組む | `null` |
-| 16 | `after` | 書いた後に変わる読み出しの並び。1 件は `{ read: <読み出しの操作の名前>, target: "item.<項目>" か "result.item.<項目>", discriminator?: <fields の判別の鍵>, appendedRef?: <足す行の項目の名前> }`。`target` は、`item.<項目>` なら入力アイテムの、`result.item.<項目>` なら成功結果の `item` の項目を指す。`appendedRef` は、一覧の行を変える書き込み（取り下げなど）が足す行で、変えた行の ID を持つ項目の名前で、足す行を置くなら必須 | `[]` |
+| 16 | `after` | 書いた後に変わる読み出しの並び。1 件は `{ read: <読み出しの操作の名前>, target: "item.<項目>" か "result.item.<項目>", discriminator?: <fields の判別の鍵>, appendedRef?: <足す行の項目の名前> }`。`target` は、`item.<項目>` なら入力アイテムの、`result.item.<項目>` なら成功結果の `item` の項目を指す。`appendedRef` は、一覧の行を変える書き込み（取り下げなど）が足す行で、変えた行の ID を持つ項目の名前で、足す行を置くなら必須。ダミーは `target` の項目の文字列の値を対象の ID にするため、`target` の項目は、入力アイテムか成功結果の `item` のどの枝でも必ずある文字列（数・省ける項目・`null` を受ける項目でない）にする | `[]` |
 | 17 | `targetId` | 単件取得の変更後の見本を ID をキーにした表で定義する場合、`targetId` に取得対象自身の ID の項目名を指定する。生成時に、表の各キーと取得結果の `item` にあるその項目の値を照合する。表を置く場所は `examples.after[<見本名>]` で、見本名は `examples.after` の直下のキー（書き込みの操作の名前か、`<書き込みの操作の名前>.<判別値>`）である。ID は `examples.after` の直下ではなく、この表のキーに書く。項目は、アイテムと結果の `item` の両方にあるものを書く。配列で定義した見本はこれを使わず、書き込み側の `after.target` と同名の項目で照合する。`null` なら、両方にある名前が `_id` で終わる項目が 1 つだけのときに、それを使う。所属先の ID（`project_id` など）も両方にある読み出しは 1 つに決まらないので、表の見本を使うならこれを書く。値が形に合わない・項目が無いときの診断は、値を載せず操作の名前と理由だけを出す | `null` |
-| 18 | `rowId` | 一覧の行自身の ID の項目の名前（一覧の操作だけ）。`null` なら、行の形に名前が `_id` で終わる項目が 1 つだけのときに、それを使う。行が所属先の ID（`thread_id`・`project_id` など）も持つ一覧で書いた後の見本を使うなら、これを書く。生成の検査（`checkAfter`）・ダミーの書き込み・読み直しが、どれもこの項目で行を見分ける（`listRowIdFieldOf`） | `null` |
-| 19 | `secretInput` | アイテムに秘密の値（持ち込みのキー・送信先の値など）を含む操作か。真の操作は、ダミーの再送の記録（`dummyReplayOf`）に残さない。今は `model_keys.create`・`notification_targets.create` が真 | 偽 |
+| 18 | `rowId` | 一覧の行自身の ID の項目の名前（一覧の操作だけ）。`null` なら、行の形に名前が `_id` で終わる項目が 1 つだけのときに、それを使う。行が所属先の ID（`thread_id`・`project_id` など）も持つ一覧で書いた後の見本を使うなら、これを書く。生成の検査（`checkAfter`）・ダミーの書き込み・読み直しが、どれもこの項目で行を見分ける（`listRowIdFieldOf`）。この項目は、行の形のどの枝でも必ずある文字列にする | `null` |
+| 19 | `secretInput` | アイテムに秘密の値か認可の情報（持ち込みのキー・送信先の値・認可コードなど）を含む操作か。真の操作の、ダミーの再送の記録（`dummyReplayOf`）は `sealed: true` を持ち、呼び手は端末の暗号化を通してだけ残す（[画面とテストが操作を呼ぶ口](#画面とテストが操作を呼ぶ口) の `pickDummy`）。今は `model_keys.create`・`notification_targets.create`・`logins.create`（交換のアイテムが認可コードを含む）が真 | 偽 |
 | 20 | `reasons` | 操作ごとの理由のコード（`ITEM_REASONS` と同じコードは書けない）。権限の喪失を示さない理由は `keepsAccess: true` を持つ | `[]` |
 | 21 | `auditKeys` | 記録の行に写すアイテムの鍵の名前 | `[]` |
 | 22 | `order` | 一覧の並びの説明（`list` だけ） | `null` |
@@ -203,8 +203,8 @@ graph LR
 - `humanOnly` が `always` で `mcpRead` が無い、または `never` で `mcpRead` がある
 - `onceOnly` の場所が成功の結果に無い・`null` を受けない・冪等キーの無い操作に書いてある
 - `fields` が `z.strictObject` でも `z.strictObject` だけの判別つきの union でもない（`z.object` は余分なキーを通し、`itemWith` が組むアイテムの合否と食い違うため）。判別の鍵が `z.literal` でも `z.enum` でもない枝を持つ（判別値ごとの見本を `checkAfter` が列挙できないため）。または refinement（`refine`・`superRefine`・`z.custom`）を中に持つ（refinement の条件は JSON Schema と OpenAPI に出ないため）
-- `after` を読む操作が持つ。`after` の読み出しの名前の形が違う。`target` が `item.<項目>`・`result.item.<項目>` の形でない。`target` の項目が無い（`item.<項目>` なら入力アイテムに、`result.item.<項目>` なら成功結果の `item` に、その項目が必要）。`discriminator` が `fields` の判別つきの union の判別の鍵でない。`appendedRef` の名前の形が違う。これらの診断は操作の名前・反映先の位置（何個目か）・違反の種類だけを出し、`read`・`target`・`discriminator`・`appendedRef` の値を載せない（誤って貼った秘密の値や実際の端点を CI のログに残さない）
-- `rowId` を一覧でない操作が持つ。または、その項目が一覧の行の形に無い
+- `after` を読む操作が持つ。`after` の読み出しの名前の形が違う。`target` が `item.<項目>`・`result.item.<項目>` の形でない。`target` の項目が無い（`item.<項目>` なら入力アイテムに、`result.item.<項目>` なら成功結果の `item` に、その項目が必要）。`target` の項目が、どれかの枝で必ずある文字列でない。`discriminator` が `fields` の判別つきの union の判別の鍵でない。`appendedRef` の名前の形が違う。これらの診断は操作の名前・反映先の位置（何個目か）・違反の種類だけを出し、`read`・`target`・`discriminator`・`appendedRef` の値を載せない（誤って貼った秘密の値や実際の端点を CI のログに残さない）
+- `rowId` を一覧でない操作が持つ。または、その項目が一覧の行の形に無いか、行の形のどれかの枝で必ずある文字列でない
 - `targetId` を書く操作か一覧の操作が持つ。または、その項目がアイテムか結果の `item` に無い
 - `examples.byRole` が `owner` と `member` の両方を配列で持たない。`examples.byProject` を一覧でない操作が持つ。`examples.after` を書く操作が持つ、またはその鍵の形が違う
 - `result` が成功の封筒の決まりを外れる。決まりは、`ok` を `z.literal(true)` で持つ `z.strictObject` であること、`list` は `ok`・`items`（配列）・`next_cursor`（文字列か `null`）を省けない項目で持つこと、ほかの動詞は `ok`・`item`（オブジェクトか、オブジェクトだけの和）を持つこと、入口 `user` はこのほかのキーを持たないこと、どの封筒も失敗のキー（`status`・`reason`・`fields`）を持たないこと
@@ -295,7 +295,7 @@ MCP のツールの入力の形は、`{"items": {"type": "array", "minItems": 1,
 | `normal`（3 件。`after` を持つ書き込みは `AFTER_ROWS` 件）・`edge`（上の端と下の端の 2 件） | `examples` があればそれを、無ければ `fakeExamples` が結果の zod から `zod-schema-faker`（`zod-schema-faker/v4`）で作る。種は操作の名前の SHA-256 の頭 8 桁。端の値は、文字列・配列・数を形の上限と下限へ寄せ、省ける項目を置く（上）・省く（下）。倍数の制約がある数は範囲の内側で端に最も近い倍数を選ぶ。メール・アカウント ID・接頭辞の形は、生成の前に形の木を写して作り物の値（`ops@example.com`・`123456789012`・`acme`）の literal へ置き換える（`zod-schema-faker` の上書きはメールに届かないため）。再帰する形の深い層も同じく置き換える |
 | `empty`（アイテム 1 個に返す結果 1 件） | `examples.empty` があれば動詞によらずそれ（`null` なら空の場面を持たない）。無ければ `list` は `{"ok": true, "items": [], "next_cursor": null}`、`get` は 404 `not_found` の失敗、ほかは `null`。`ok`・`items`・`next_cursor` のほかに必須の項目を持つ `list` は、空の一覧での値を生成で決めず、`examples.empty` を必須にする |
 | `failures` | `itemReasonsOf(op)` の理由ごとに 1 件。どれも `resultSchemaOf` の zod を通る |
-| `byRole`・`after`・`byProject` | `examples` に書いた値。書かなければ `null`・`{}`・`null` |
+| `byRole`・`after`・`byProject` | `examples` に書いた値。書かなければ `null`・`{}`・`null`。`after` の ID 別の表の値は `row` と `appended` だけを書き出し、ほかの項目は生成物に出さない |
 
 `checkExamples` は見本（`normal`・`edge`・`null` でない `empty`・`byRole.owner`・`byRole.member`・`byProject`・`after`）を次で検査し、問題が 1 つでもあれば `generateArtifacts` が書かずに終了コード 2 で止まる。検査は文字列と数の値に加えて、オブジェクトのキーと、`byProject` と `after` の鍵（プロジェクトの ID・見本の名前・変えた後の見本の行の ID）も見る。診断は操作の名前・場面と位置・違反の種類だけを持ち、当たった値を含めない（標準エラーに出て CI のログに残るため）。`byProject` と `after` の場面の名前には鍵を入れず、並びでの位置で `byProject.<n>`・`after.<n>` と書く。鍵そのものの問題は場面 `byProject`・`after`・`after.<n>.keys` と鍵の位置で書く。
 
@@ -305,6 +305,7 @@ MCP のツールの入力の形は、`{"items": {"type": "array", "minItems": 1,
 - `@` を含む値で、ドメインが `example.com` でない
 - `byProject` の見本の一覧の行の `project_id` が鍵と違う
 - 書いた後の見本が配列でも ID 別の表でもない。または、ID 別の表の値が `{ row, appended? }` の形でない（値のプロパティを読む前に照らし、診断に値を載せない）
+- ID 別の表の値が `row`・`appended` のほかの項目を持つ（ほかの項目は上の検査を通らずに生成物へ出てしまうため。診断に項目の名前も値も載せない）
 
 一覧の操作の `after` の値（作った行・変えた行・足す行）は一覧の要素の形で、1 件の読み出しの `after` の値は結果の形で照らす。
 
@@ -322,11 +323,15 @@ MCP のツールの入力の形は、`{"items": {"type": "array", "minItems": 1,
 `checkAfter` は書き込みの `after` を次で検査し、問題があれば同じく書かずに止まる。
 
 - `read` の操作が操作の表に無い（診断に `read` の値を載せず、反映先の位置だけを出す）
-- 一覧の読み出しの行自身の ID の項目が決まらない（`rowId` が無く、行の形に名前が `_id` で終わる項目が 1 つでない）
+- 一覧の読み出しの行自身の ID の項目が決まらない（`rowId` が無く、行の形に名前が `_id` で終わる項目が 1 つでない）。または、その項目が行の形のどれかの枝で必ずある文字列でない（`rowId` を書かずに決めた項目も照らす）
 - 読み出しの側に、`<書き込みの名前>`（判別値を持たないとき）か、`fields` の判別の枝のすべての値の `<書き込みの名前>.<判別値>` の見本が無い
 - `create` の反映先の見本で、書き込みの k 件目の成功の結果と読み出しの k 件目の見本（k は 1〜`AFTER_ROWS`）の ID が無いか違うか、成功の結果の ID が前の件目と重なる
-- 一覧の `modify` の反映先の見本の鍵が、一覧に現れうる行の ID とそろわない。一覧に現れうる行は、読み出しが返せる見本の行（`byProject` のすべての見本と、`byRole` があればその両方の役割の見本、無ければ `normal`）と、行を作る書き込みの見本の行である
-- 一覧の `modify` の反映先の見本で、変えた後の行（`row`）の行自身の ID（`rowId`）が鍵と違う。足す行（`appended`）を置くのに書き込みの反映先に `appendedRef` が無い、または足す行の `appendedRef` の項目の値が鍵と違う（足す行のほかの項目は照らさない）
+- `create` の反映先の読み出しの側の見本が `AFTER_ROWS` 件を超える。ダミーは `AFTER_ROWS` 件を超える作成を 503 にするため、それより後の見本は返らない。診断はその見本の位置（行を作る書き込みの反映先）に出す
+- `byProject` を持つ一覧への `create` の反映先の見本で、先頭の `AFTER_ROWS` 件の行の `project_id` が `byProject` の鍵のどれでもない
+- 一覧の `modify` の反映先の見本の鍵が、一覧に現れうる行の ID とそろわない。一覧に現れうる行は、読み出しが返せる見本の行（`byProject` のすべての見本と、`byRole` があればその両方の役割の見本、無ければ `normal`）と、行を作る書き込みの見本の先頭の `AFTER_ROWS` 件の行である
+- 一覧の `modify` の反映先の見本で、変えた後の行（`row`）の行自身の ID（`rowId`）が鍵と違う。足す行（`appended`）を置くのに書き込みの反映先に `appendedRef` が無い、または足す行の `appendedRef` の項目の値が鍵と違う
+- 一覧の `modify` の反映先の見本で、足す行が行自身の ID（`rowId`）を持たないか、その ID が一覧に現れうる行の ID か前の足す行の ID と重なる。重なると、読み直した一覧で元の行と足す行を ID で別々の行として扱えない
+- `byProject` を持つ一覧の `modify` の反映先の見本で、変えた後の行の `project_id` が元の行の `project_id` と違うか、足す行の `project_id` が変えた後の行の `project_id` と違う
 - 1 件の読み出しの `modify` の反映先の見本が空（ダミーが返す見本の先頭が無い）
 - 1 件の読み出しの、行の ID を鍵にした表の見本で、鍵の対象と違う対象の行を置いている。行が鍵の対象を表すかは、見本の `item` にある、読み出しの対象自身の ID の項目の値が鍵と同じかで照らす。対象自身の ID の項目は、読み出しの操作の定義の `targetId` が示す項目である。`targetId` が無ければ、読み出しのアイテム（入力）と結果の定義の `item` の両方にある、名前が `_id` で終わる項目を使う。その項目が 1 つに決まらなければ生成を止める。たとえば、所属先の `project_id` と対象の `review_id` の両方が入力と結果にある読み出しは、`targetId` に `review_id` を書かないと生成が止まる。`previous_review_id` のような参照先の ID の項目が鍵と同じでも、対象自身の ID が違えば通さない。書き込みの反映先の項目の名前は使わない。書き込みの `target_review_id` と読み出しの結果の `review_id` のように、同じ ID を違う名前で持ってよい
 
@@ -340,10 +345,35 @@ MCP のツールの入力の形は、`{"items": {"type": "array", "minItems": 1,
 | --- | --- |
 | `createOperationClient(transport)` | `call(name, items)` がアイテムの配列（1 個以上。型は `ItemOf<N>`）を送り、応答を結果の zod で検証して `{ ok: true; results }`（要求と同じ数・同じ順）を返す。要求全体の誤りは `{ ok: false; status; reason }` で、HTTP の状態が 200 でなく、本文が problem の形（`type: "about:blank"`・`status`・`reason`）で、本文の `status` が HTTP の状態と同じで、組が `REQUEST_REASONS` にあるときだけ受ける。ほかの非 200 の応答と、結果の zod に合わない応答は `{ ok: false; status: 0; reason: "response_invalid" }` を返す。例外は投げない |
 | `httpTransport({ baseUrl, fetch, token })` | `POST <baseUrl>/v1/<entity>/<verb>` に `Authorization: Bearer` と JSON の本文で送る |
-| `createDummyTransport(dummies, pick, ops?)` | 生成したダミーから、要求の各アイテムに `pickDummy` で結果を 1 件ずつ選び、`{ status: 200, body: <要求と同じ件数・同じ順の配列> }` を返す。選び方（`DummyPick`）は呼ぶたびに `pick()` で読む。`ops` は操作の表で、既定は `OPERATIONS`。テストは `defineOperation` で組んだ表を渡せる。`offline` なら fetch と同じく `TypeError` を投げて送らない。ダミーの無い操作（形の未定）と、アイテムの 1 つでも要求全体の誤りを選んだときは、その要求全体の誤り（503 `unavailable`）を返す。既にある行を変える書き込み（反映先の見本が行の ID を鍵にした表）で、成功を選んだアイテムが変える行の見本が表に無いときも、成功を返さずに 503 `unavailable` を返す。変える行の ID は `changedRowIdOf` が、操作の定義が示す項目だけから取る。反映先が一覧なら、一覧の行自身の ID の項目（`rowId`）と同じ名前のアイテムの項目（取り下げなら `message_id`）から取る。反映先が 1 件の読み出しで、変更後の見本が ID をキーにした表なら、反映先の項目の書き方で取り先が変わる。`item.<項目>` なら書き込みの入力（アイテム）のその項目から、`result.item.<項目>` なら書き込みの成功結果の `item` のその項目から、対象の ID を取る。アイテムのほかの文字列の項目（取り下げの理由など）は表の鍵と照らさないので、そこに別の行の ID があっても成功にしない。行の ID が取れないとき（`changedRowIdOf` が `null`）も 503 `unavailable` を返す。反映先の見本が並びの 1 件の読み出しで、反映先の項目が `item.<項目>` のとき（種類が `modify`）は、書き込みの入力の反映先の項目から対象の ID を取り、並びの各見本の `item` にある同じ名前の項目の値と照らす。一致する見本が並びに無ければ、成功を返さずに要求全体を 503 `unavailable` にする。対象の ID が取れないときも 503 `unavailable` を返す。読み出しはこの見本を対象の ID で引くので、成功を返すと、利用者が読み直しても変更が反映されないためである。同じ要求で新しく作ったアイテムの件数は、`create` の反映先の組（読み出しの名前と対象の ID）ごとに数えて `pickDummy` へ渡す。`modify` の反映先（取り下げなど）、冪等の再送、失敗したアイテムは数えない。異なる会話への投稿を 1 つの要求で送っても、前の会話への作成は後の会話の件数に入らない。同じ会話の行を、成功の見本の件数より多く 1 つの要求で取り下げても 503 にならない。同じ内容のアイテムを 1 つの要求に組み合わせると、本文の検査が要求全体を 400 `duplicate_item` にする（冪等キーだけが違うアイテムも同じ内容とみなす）。同じ冪等キーで内容の異なるアイテムを組み合わせると、先のアイテムが成功した場合、後のアイテムは `pickDummy` を呼ばずに 422 `idempotency_key_reused` になる。前の要求からの再送として成功結果を受け取るのは、別の要求で送り直したときだけである |
-| `pickDummy(doc, op, item, pick, at?)` | アイテム 1 件に返すものを見本から選ぶ。`at` は `{ index?, created?, ops?, docs? }` で、要求の中の位置、同じ要求の前のアイテムが組ごとに作った件数、操作の表（既定は `OPERATIONS`）、反映先の読み出しのダミー（既定は空。見本が無い反映先は、見本を並びとみなして種類を決める）である。値を作らず、行を絞らず、見本の値を書き換えない。順は、`scenario=error` で要求全体の 503 `unavailable`（`failures` は選ばない）、`notFound` でアイテムの 404 `not_found` である。書き込みは続けて、前の要求で同じ操作・同じ冪等キーが確定していれば、その確定した結果で答える。`pick.replay(<操作の名前>, <冪等キー>)` は、前の要求が確定したときの再送の記録 `{ fingerprint, result }` を返し、確定していなければ `null` を返す。記録はアイテムそのものを持たない。`fingerprint` はアイテムの指紋（`replayFingerprintOf`。鍵の順を除いた JSON の 64 ビットの FNV-1a）で、`result` は `onceOnly` の場所を `null` にした成功の結果である。ダミーの再送の記録を持つ呼び手は、確定したときに `dummyReplayOf(op, item, result)` で記録を作り、操作の名前と冪等キーの組ごとに保存する。`dummyReplayOf` は、アイテムに秘密の値を含む操作（`secretInput` が真）には `null` を返し、呼び手はその操作を記録しない。端末に残す記録に、持ち込みのキーのような秘密の値を平文で残さないためである。記録しない操作の送り直しは、新しい要求として扱われる。今のアイテムの指紋が `fingerprint` と同じなら再送として `result` を `onceOnly` の場所を `null` にして返し、違えばアイテムの 422 `idempotency_key_reused` を返す。API と同じく操作の名前も照らすので、別の操作が同じ冪等キーで確定していても、新しい要求として扱う。続けて、`pick.failure` が `failures` にある理由ならその失敗を返す（`in_progress` は同じキーの 2 回目から成功、`in_progress_stuck` は 409 `in_progress` のまま。回数は `pick.attempt`）。`empty` は `null` でない `empty`、ほかは成功の見本で、`create` の反映先を持つ書き込みは、反映先の組の作った件数 k に `normal[k]` を返し、k が `AFTER_ROWS`（生成の検査が照らす件数）以上か見本の件数を超えれば要求全体の 503 である。`create` の反映先を持たない書き込みは `normal[index % 件数]` を返す。作った件数は `create` の反映先だけで数え、`target` が `item.<項目>` の組では、その組の作った記録の数に、同じ要求の前のアイテムがその組に作った件数（`created`）を足したものである。`result.item.<項目>` の組では、成功の結果の見本のうち、その結果の ID の組に作った記録があるか同じ要求の前のアイテムが作ったものの数である。組が複数あれば多いほうを使う。読み出しは、`empty` で `empty`（`null` なら `normal`）を返す。ほかは、`byProject` を持ちアイテムの `project_ids` が 1 つならその鍵の見本（鍵が無ければアイテムの 404）、`byRole` を持てば `pick.role` の見本、無ければ `normal[index % 件数]` を元にする。対象の ID の候補は、`byProject` の見本を選んだならそのプロジェクトの ID を先に、続けてアイテムの文字列の項目の値である。候補のうち `pick.after(<操作>, <ID>)` の記録がある最初の ID の記録を先頭から当てはめる。一覧は元の行に作った行を順に足し、変えた行（行自身の ID の項目 `rowId` で見分ける）を `row` に替えて `appended` を足す。1 件の読み出しは見本のある最後の書き込みの見本を返す。その見本が並びのときは、書き込みの定義（`ops` から引く）の反映先の種類で選ぶ。`create` なら成功の結果の ID で引き、`modify` なら反映先の項目の `item` の値が読み出しの対象の ID と同じ見本を返す。作った行の見本は、生成の照らし（`checkAfter`）と同じ `createdIdsOf` の取り方で、ID が成功の結果の ID と同じものを選ぶ。見本の本文や参照先の ID など、ほかの項目の値は照らさない |
+| `createDummyTransport(dummies, pick, ops?)` | 生成したダミーから、要求の各アイテムに `pickDummy` で結果を 1 件ずつ選び、`{ status: 200, body: <要求と同じ件数・同じ順の配列> }` を返す。選び方（`DummyPick`）は呼ぶたびに `pick()` で読む。`ops` は操作の表で、既定は `OPERATIONS`。テストは `defineOperation` で組んだ表を渡せる。`offline` なら fetch と同じく `TypeError` を投げて送らない。ダミーの無い操作（形の未定）と、アイテムの 1 つでも要求全体の誤りを選んだときは、その要求全体の誤り（503 `unavailable`）を返す。既にある行を変える書き込み（反映先の見本が行の ID を鍵にした表）で、成功を選んだアイテムが変える行の見本が表に無いときも、成功を返さずに 503 `unavailable` を返す。変える行の ID は `changedRowIdOf` が、操作の定義が示す項目だけから取る。反映先が一覧なら、一覧の行自身の ID の項目（`rowId`）と同じ名前のアイテムの項目（取り下げなら `message_id`）から取る。反映先が 1 件の読み出しで、変更後の見本が ID をキーにした表なら、反映先の項目の書き方で取り先が変わる。`item.<項目>` なら書き込みの入力（アイテム）のその項目から、`result.item.<項目>` なら書き込みの成功結果の `item` のその項目から、対象の ID を取る。アイテムのほかの文字列の項目（取り下げの理由など）は表の鍵と照らさないので、そこに別の行の ID があっても成功にしない。行の ID が取れないとき（`changedRowIdOf` が `null`）も 503 `unavailable` を返す。反映先の見本が並びの 1 件の読み出しで、反映先の項目が `item.<項目>` のとき（種類が `modify`）は、書き込みの入力の反映先の項目から対象の ID を取り、並びの各見本の `item` にある同じ名前の項目の値と照らす。一致する見本が並びに無ければ、成功を返さずに要求全体を 503 `unavailable` にする。対象の ID が取れないときも 503 `unavailable` を返す。読み出しはこの見本を対象の ID で引くので、成功を返すと、利用者が読み直しても変更が反映されないためである。`byProject` を持つ一覧へ、`project_id` を反映先の項目にして行を作る書き込みは、成功の結果の ID で引いた作った行の見本の `project_id` が反映先のプロジェクトと違えば、同じ理由で成功を返さずに 503 `unavailable` を返す。冪等キーの再送を照らすアイテムの指紋は、書き込みのアイテムごとに `itemFingerprintOf` で先に求めて `pickDummy` へ渡す。同じ要求で新しく作ったアイテムの件数は、`create` の反映先の組（読み出しの名前と対象の ID）ごとに数えて `pickDummy` へ渡す。`modify` の反映先（取り下げなど）、冪等の再送、失敗したアイテムは数えない。異なる会話への投稿を 1 つの要求で送っても、前の会話への作成は後の会話の件数に入らない。同じ会話の行を、成功の見本の件数より多く 1 つの要求で取り下げても 503 にならない。同じ内容のアイテムを 1 つの要求に組み合わせると、本文の検査が要求全体を 400 `duplicate_item` にする（冪等キーだけが違うアイテムも同じ内容とみなす）。同じ冪等キーで内容の異なるアイテムを組み合わせると、先のアイテムが成功した場合、後のアイテムは `pickDummy` を呼ばずに 422 `idempotency_key_reused` になる。前の要求からの再送として成功結果を受け取るのは、別の要求で送り直したときだけである |
+| `pickDummy(doc, op, item, pick, at?)` | アイテム 1 件に返すものを見本から選ぶ。`at` は `{ index?, created?, ops?, docs?, fingerprint? }` で、要求の中の位置、同じ要求の前のアイテムが組ごとに作った件数、操作の表（既定は `OPERATIONS`）、反映先の読み出しのダミー（既定は空。見本が無い反映先は、見本を並びとみなして種類を決める）、アイテムの指紋（`itemFingerprintOf`。下の [アイテムの指紋](#アイテムの指紋)）である。値を作らず、行を絞らず、見本の値を書き換えない。順は、`scenario=error` で要求全体の 503 `unavailable`（`failures` は選ばない）、`notFound` でアイテムの 404 `not_found` である。書き込みは続けて、前の要求で同じ操作・同じ冪等キーが確定していれば、その確定した結果で答える。`pick.replay(<操作の名前>, <冪等キー>)` は、前の要求が確定したときの再送の記録 `{ fingerprint, result, sealed }` を返し、確定していなければ `null` を返す。記録はアイテムそのものを持たない。`fingerprint` はアイテムの指紋（`itemFingerprintOf`）で、`result` は `onceOnly` の場所を `null` にした成功の結果である。ダミーの再送の記録を持つ呼び手は、確定したときに `await dummyReplayOf(op, item, result)` で記録を作り、操作の名前と冪等キーの組ごとに保存する。`dummyReplayOf` はどの操作にも記録を返すので、秘密を含む操作でも、同じ冪等キーの送り直しに確定した結果を返せる。アイテムに秘密の値か認可の情報を含む操作（`secretInput` が真）の記録は `sealed: true` を持つ。指紋と結果がその値に由来するため、呼び手はこの記録を平文で端末（`sessionStorage`）に書かず、端末の暗号化（`apps/web/src/offline/crypto.ts` の `seal`。AES-GCM）を通してだけ残す。`sealed: false` の記録はそのまま残してよい。記録があるのに `at.fingerprint` を渡さないと、照らせないため `TypeError` を投げる。今のアイテムの指紋が `fingerprint` と同じなら再送として `result` を `onceOnly` の場所を `null` にして返し、違えばアイテムの 422 `idempotency_key_reused` を返す。API と同じく操作の名前も照らすので、別の操作が同じ冪等キーで確定していても、新しい要求として扱う。続けて、`pick.failure` が `failures` にある理由ならその失敗を返す（`in_progress` は同じキーの 2 回目から成功、`in_progress_stuck` は 409 `in_progress` のまま。回数は `pick.attempt`）。`empty` は `null` でない `empty`、ほかは成功の見本で、`create` の反映先を持つ書き込みは、反映先の組の作った件数 k に `normal[k]` を返し、k が `AFTER_ROWS`（生成の検査が照らす件数）以上か見本の件数を超えれば要求全体の 503 である。`create` の反映先を持たない書き込みは `normal[index % 件数]` を返す。作った件数は `create` の反映先だけで数え、`target` が `item.<項目>` の組では、その組の作った記録の数に、同じ要求の前のアイテムがその組に作った件数（`created`）を足したものである。`result.item.<項目>` の組では、成功の結果の見本のうち、その結果の ID の組に作った記録があるか同じ要求の前のアイテムが作ったものの数である。組が複数あれば多いほうを使う。読み出しは、`empty` で `empty`（`null` なら `normal`）を返す。ほかは、`byProject` を持ちアイテムの `project_ids` が 1 つならその鍵の見本（鍵が無ければアイテムの 404）、`byRole` を持てば `pick.role` の見本、無ければ `normal[index % 件数]` を元にする。対象の ID の候補は、`byProject` の見本を選んだならそのプロジェクトの ID を先に、続けてアイテムの文字列の項目の値である。候補のうち `pick.after(<操作>, <ID>)` の記録がある最初の ID の記録を先頭から当てはめる。一覧は元の行に作った行を順に足し、変えた行（行自身の ID の項目 `rowId` で見分ける）を `row` に替えて `appended` を足す。`byProject` の見本を選んだ一覧では、`project_id` がそのプロジェクトと同じ行だけを足し、替える。別のプロジェクトに作った行の見本を、このプロジェクトの一覧に混ぜないためである。1 件の読み出しは見本のある最後の書き込みの見本を返す。その見本が並びのときは、書き込みの定義（`ops` から引く）の反映先の種類で選ぶ。`create` なら成功の結果の ID で引き、`modify` なら反映先の項目の `item` の値が読み出しの対象の ID と同じ見本を返す。作った行の見本は、生成の照らし（`checkAfter`）と同じ `createdIdsOf` の取り方で、ID が成功の結果の ID と同じものを選ぶ。見本の本文や参照先の ID など、ほかの項目の値は照らさない |
 
 場面の値（`normal`・`empty`・`error`・`slow`・`notFound`）は [画面のダミーデータで作り切る段](../design/screens.md#ダミーデータで作り切る段) の値である。
+
+#### アイテムの指紋
+
+冪等キーの送り直しが前と同じアイテムかは、API（`packages/core` の `dispatch`）もダミー（`client.ts`）も、`src/request-body.ts` の `itemFingerprintOf` 1 つで求めた指紋で照らす。規則は次のとおりである。
+
+| 項目 | 規則 |
+| --- | --- |
+| 入力 | `canonicalJson(item)`。鍵の順を除いた JSON で、値が `undefined` の項目は書き出さない |
+| 符号化 | UTF-8 のバイト列（`TextEncoder`） |
+| ハッシュ | SHA-256。Web Crypto の `crypto.subtle.digest` で求めるため、`itemFingerprintOf` は `Promise` を返す |
+| 保存形式 | 小文字の 16 進 64 桁 |
+
+方式は次の案を比べて決めた。
+
+| 案 | 採否 | 理由 |
+| --- | --- | --- |
+| Web Crypto の SHA-256 | 採る | ブラウザーと Node 24 の両方に組み込まれていて、`packages/contracts` が zod のほかに依存しない決まり（`.dependency-cruiser.cjs` の `contracts-depends-on-zod-only`）を保てる。標準の SHA-256 なので、`node:crypto` の `createHash` などのほかの実装へ置き換えても、日本語を含むアイテムで同じ値になる |
+| `@noble/hashes` の SHA-256 | 採らない | 同期で求められるが、`packages/contracts` に zod のほかの依存を足すことになり、承認済みの依存の表を変える必要がある |
+| 64 ビットの FNV-1a を自前で書く | 採らない | ハッシュの実装を自前で保守することになる。文字列の UTF-16 のコード単位をそのまま混ぜる書き方は、オクテット列を入力にする RFC 9923 の FNV と値が違い、標準の実装へ置き換えると日本語を含む記録が一致しなくなる |
+| `node:crypto` | 採らない | ブラウザーで使えない |
+
+規則（入力・符号化・ハッシュ・保存形式のどれか）を変えるときは、次の 2 つを扱う。
+
+- API の冪等キーの行は 24 時間（`IDEMPOTENCY_TTL_SECONDS`）残り、その間の送り直しは行に保存した指紋と照らす。規則を変えると、変える前に確定した要求の送り直しが 422 `idempotency_key_reused` になる。変える前の行が期限で消えるまで古い規則でも照らすか、その影響を受け入れるかを、設計で決めてから変える
+- ダミーの再送の記録は、タブの `sessionStorage` にだけ残る。規則を変えるときは記録の鍵の名前も変え、古い規則の記録を読まないようにする。古い記録を読むと照らせず、送り直しが 422 になる
 
 ### 横断の部品
 
