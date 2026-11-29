@@ -21,6 +21,7 @@ import { type PlaceholderData, PlaceholderScreen } from "../src/screens/placehol
 import { SigninScreen } from "../src/screens/signin.tsx";
 import { DEVICE_PARTS } from "../src/app/device.ts";
 import type { ApiReply, ApiSender } from "../src/offline/api-transport.ts";
+import { overlayConversation } from "../src/offline/conversation.ts";
 import { CATALOG } from "../src/ui/catalog.ts";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
 
@@ -447,7 +448,7 @@ function installLocks() {
   Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
 }
 
-function chatIo(device: ScreenDevice | null = null): ScreenIo {
+function chatIo(device: ScreenDevice | null = null, now = NOW): ScreenIo {
   return {
     online: () => true,
     readTime: async () => null,
@@ -459,7 +460,7 @@ function chatIo(device: ScreenDevice | null = null): ScreenIo {
       signin: async () => {},
       sessionEnded: async () => {},
     },
-    clock: { epochMs: () => NOW } as ScreenIo["clock"],
+    clock: { epochMs: () => now } as ScreenIo["clock"],
   };
 }
 
@@ -523,6 +524,18 @@ describe("オーガナイザーの一覧（R2）", () => {
     expect(host.querySelector('[data-section="ended"] [data-organizer]')).toBeNull();
     click(host.querySelector('[data-section="ended"] button'));
     expect(host.querySelectorAll('[data-section="ended"] [data-organizer]')).toHaveLength(1);
+  });
+
+  it("終わったものの 7 日は、画面の口の時計で数える（ダミーの mode では、見本の日時と同じ基準のダミーの時計）", async () => {
+    const { client } = chatClientOf<"R2">((name) =>
+      name === "organizers.list" ? listReply(ORGANIZERS) : name === "projects.list" ? listReply(PROJECTS) : listReply(MESSAGES),
+    );
+    // 翻訳の文脈の時刻（端末の時刻）は NOW のままで、画面の口の時計だけを 7 日進める
+    const io = chatIo(null, NOW + 7 * 86_400_000);
+    const { host } = render(<OrganizersScreen client={client} io={io} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />);
+    await settle();
+    const sections = [...host.querySelectorAll("[data-section]")].map((e) => e.getAttribute("data-section"));
+    expect(sections).toEqual(["stopped", "running"]);
   });
 
   it("端末のキャッシュに最後に開いた会話があり今も一覧にあれば、その会話を開いて出す", async () => {
@@ -720,6 +733,30 @@ describe("オーガナイザーの会話（R15）", () => {
     expect(items(host).some((li) => li.textContent?.includes("まだ送っていない指示"))).toBe(false);
     release();
     await settle();
+  });
+
+  it("端末が写しに先映しした行（種類・本文・時刻と項目の ID だけを持つ）を、未送信の項目として末尾に出す", async () => {
+    const rows = overlayConversation(MESSAGES, { answerTag: "tag-1", input: { kind: "instruction", body: "先映しした指示" }, pressedAt: NOW });
+    const device = {
+      begin: async () => null,
+      apply: async () => "shown",
+      deny: async () => "held",
+      readSnapshot: async () => ({ kind: "value", value: rows, receivedAt: NOW, generation: 1 }),
+      press: async () => null,
+      withdraw: async () => "removed",
+      remember: async () => {},
+      sent: async () => {},
+      records: { claim: async () => ({ kind: "session" }), update: async () => {}, remove: async () => {} },
+      subscribe: () => () => {},
+    } as unknown as ScreenDevice;
+    const { host } = conversation(ACTIVE, SAMPLE_SELF_ID, messages, device);
+    await settle();
+    expect(items(host)).toHaveLength(MESSAGES.length + 1);
+    const last = items(host).at(-1)!;
+    expect(last.getAttribute("data-kind")).toBe("human");
+    expect(last.textContent).toContain("先映しした指示");
+    expect(last.textContent).toContain("未送信");
+    expect(buttonNamed(last, "取り下げる")).toBeDefined();
   });
 
   it.each([

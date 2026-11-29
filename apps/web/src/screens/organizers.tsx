@@ -167,7 +167,7 @@ function useLastConversation(device: RouteScreenProps<"R2">["io"]["device"]): st
 }
 
 export function OrganizersScreen({ client, io, self }: RouteScreenProps<"R2">) {
-  const { t, now } = useI18n();
+  const { t } = useI18n();
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
   const spec = useMemo(
@@ -276,7 +276,8 @@ export function OrganizersScreen({ client, io, self }: RouteScreenProps<"R2">) {
     );
   } else {
     const names = new Map(projects.map((p) => [p.project_id, p.name]));
-    const sections = sectionsOf(value.organizers, now());
+    // 「7 日以内」は画面の口の時計で決める（ダミーの mode では、見本の日時と同じ基準のダミーの時計）
+    const sections = sectionsOf(value.organizers, io.clock.epochMs());
     const list = (rows: OrganizerRow[]) => (
       <ul className="nd-organizer-list">
         {rows.map((o) => (

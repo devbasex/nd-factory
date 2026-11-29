@@ -91,6 +91,40 @@ function expectedFor(route: RouteDef, combo: Combo): Expectation {
   return { ...base, loadingFirst: combo.scenario === "slow" && reads, view };
 }
 
+// 機能の画面の「読める」ルートが、オフラインで出すのに要る写しの種類（src/offline/snapshot-kinds.ts）。
+// 機能の画面に替えた「読める」ルートをここに足す
+const SNAPSHOTS: Partial<Record<RouteId, readonly string[]>> = {
+  R2: ["organizers"],
+  R15: ["organizers", "organizer-messages"],
+};
+
+// 端末のデータベースにある写しの種類。データベースか保存先がまだ無ければ空
+const snapshotKinds = (page: Page) =>
+  page.evaluate(async () => {
+    if (!(await indexedDB.databases()).some((db) => db.name === "nd-device")) return [];
+    return new Promise<string[]>((resolve, reject) => {
+      const open = indexedDB.open("nd-device");
+      open.onerror = () => reject(open.error ?? new Error("開けない"));
+      open.onsuccess = () => {
+        const db = open.result;
+        if (!db.objectStoreNames.contains("snapshots")) {
+          db.close();
+          resolve([]);
+          return;
+        }
+        const rows = db.transaction("snapshots").objectStore("snapshots").getAll();
+        rows.onerror = () => {
+          db.close();
+          reject(rows.error ?? new Error("読めない"));
+        };
+        rows.onsuccess = () => {
+          db.close();
+          resolve((rows.result as { kind: string }[]).map((row) => row.kind));
+        };
+      };
+    });
+  });
+
 /** 組の始めに端末のデータを消し、「組ごとの準備」の表のとおり写しを作る。確定待ちの 1 件は connection=pending の画面が置く */
 async function prepareCombo(page: Page, route: RouteDef, combo: Combo): Promise<void> {
   await resetDevice(page);
@@ -99,6 +133,12 @@ async function prepareCombo(page: Page, route: RouteDef, combo: Combo): Promise<
   await page.goto(source);
   await expect(page.getByRole("heading", { level: 1 }), `写しを作る ${source}`).toBeVisible();
   await settled(page, `写しを作る ${source}`);
+  if (INTERIM[route.id] !== undefined) return;
+  // 画面は、端末のデータを開く前に読んだ値を先に出し、開いた後に読み直して写しへ置く。
+  // 項目が出ただけでは写しがまだ無いことがあるので、写しが置かれるのを待ってから組の URL を開く
+  const kinds = SNAPSHOTS[route.id];
+  if (kinds === undefined) throw new Error(`${route.id} の写しの種類を SNAPSHOTS に足す`);
+  await expect.poll(() => snapshotKinds(page), { message: `写しを作る ${source}` }).toEqual(expect.arrayContaining([...kinds]));
 }
 
 // 端末のデータベースの確定待ちの数。データベースがまだ無ければ -1

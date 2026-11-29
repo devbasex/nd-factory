@@ -31,6 +31,22 @@ type MessageRow = Ok<"organizer_messages.list">["items"][number];
 // 写しの行。端末だけの投稿の先映しは answer_tag を持ち、送る前は message_id を持たない
 type ShownRow = Omit<MessageRow, "message_id"> & { message_id: string | null; answer_tag?: string };
 
+// 端末だけの投稿の行が持たない項目の既定の値。端末が先映しした行（offline/conversation.ts の overlayConversation）は、
+// 種類・本文・時刻と項目の ID だけを持つので、描く前にほかの項目を埋める（埋めないと、リンクの行き先を作れない）
+const blankRow = (organizer: Pick<OrganizerRow, "organizer_id" | "project_id">) => ({
+  organizer_id: organizer.organizer_id,
+  project_id: organizer.project_id,
+  author_name: null,
+  delivered_at: null,
+  withdrawn_at: null,
+  withdraws: null,
+  sprint_id: null,
+  approval_id: null,
+  question_id: null,
+  state_change: null,
+  stop_reason: null,
+});
+
 // 会話を読み書きする 2 つのルート。どちらの表も organizer_messages の 3 つの操作を持つ
 type ChatRoute = "R2" | "R15";
 type ChatClient = RouteClient<"R15">;
@@ -411,31 +427,15 @@ export function Conversation({ client: anyClient, io, self, organizer, returnTo 
     }
   };
 
-  const rows: readonly ShownRow[] = source ?? [];
+  const blank = blankRow(organizer);
+  const rows: readonly ShownRow[] = (source ?? []).map((r) => ({ ...blank, ...r }));
   const tags = new Set(rows.map((r) => r.answer_tag));
   const shown = [
     ...rows,
     ...local
       .filter((l) => !tags.has(l.answerTag))
       .map(
-        (l): ShownRow => ({
-          message_id: null,
-          answer_tag: l.answerTag,
-          organizer_id: organizerId,
-          project_id: organizer.project_id,
-          kind: l.kind,
-          body: l.body,
-          author_name: null,
-          created_at: l.at,
-          delivered_at: null,
-          withdrawn_at: null,
-          withdraws: null,
-          sprint_id: null,
-          approval_id: null,
-          question_id: null,
-          state_change: null,
-          stop_reason: null,
-        }),
+        (l): ShownRow => ({ ...blank, message_id: null, answer_tag: l.answerTag, kind: l.kind, body: l.body, created_at: l.at }),
       ),
   ].filter((r) => r.withdrawn_at === null && !hidden.has(r.message_id ?? r.answer_tag ?? ""));
 
