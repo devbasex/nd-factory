@@ -150,6 +150,8 @@
   - キャッシュ中の項目の先映し: (a) `organizer_messages.create` を送る列へ置くとき、同じトランザクションで会話の写し（`organizer-messages`）の `items` の末尾に `answer_tag` つきの項目を先に映す。(b) `ScreenDevice` に `withdraw(answerTag)` を足す。(c) 書き込みの結果の `queued` に `answerTag` を持たせる。(d) ダミーの端末は、形の決まった操作の送る列の件をダミーの送り手（書いた後の記録つき）へ回す。対象ファイルに `apps/web/src/offline/`・`apps/web/src/screens/shared/write.ts`・`apps/web/src/dummy/device.ts` とそのテストを足す。理由: screens.md がキャッシュして送る操作を画面の写しに先に映すと定め、`send.ts` の `sentIdWrite`・`withdraw` もそれを前提にしている。先映しを書く場所が無いと受け入れ条件 5 を満たせない
   - ルートごとのクライアントと画面の口（`routeClientOf`・`createScreenIo`）を App の組み立てへ通す配線も、この単位で行う。通した書き出しの `@internal` は外す
 
+Task 12 は、会話の見出しのうち状態のバッジ・止まった理由・承認待ちの件数までを作る。実行の場所の表示、オーガナイザーを終える・再開する操作、止まった理由に応じた手は、Task 23 が作る。
+
 ### Task 13: 承認待ちの一覧を作る（区切り 2 の後半。R16）
 
 - **対象ファイル:** `approvals.list`・`questions.list`・`sprints.list`・`notices.list` を持つ操作のファイル・`generated/`・`apps/web/src/screens/approvals.tsx`（新設）・`apps/web/src/i18n/ja.json`・`en.json`・`apps/web/test/screens.test.tsx`・`apps/web/e2e/approvals.spec.ts`（新設。R16 の分）
@@ -220,6 +222,16 @@
 - **満たす受け入れ条件:** 22
 - **進め方:** `full` の実行で場面のテストを 1 つ消すと落ちるテスト（`merge-timings.test.ts`） → 通す最小実装 → 整理
 
+### Task 23: 会話の見出しに、実行の場所と終える・再開するを足す（R2・R15）
+
+番号は後から足したので 23 だが、Task 21 より前に行う。Task 21 は R2・R15 を含む全部の画面がそろっていることを確かめるためである。
+
+- **対象ファイル:** `organizers.close`・`organizers.resume` を持つ操作のファイル（`operations/organizers.ts`）・`generated/`・`apps/web/src/screens/organizer-chat.tsx`・`organizers.tsx`・`apps/web/src/i18n/ja.json`・`en.json`・`apps/web/test/screens.test.tsx`・`apps/web/e2e/organizers.spec.ts`
+- **変更内容:** `organizers.close` と `organizers.resume` の形・理由のコード（`organizer_owner_only` など）・書いた後の見本を書く。会話の見出し（R15 と、R2 の右の段）に、実行の場所と、立てた人だけに出す「終える」「再開する」を置く。「終える」は確認のダイアログ（始めたスプリントは止まらないことと、戻せないことを出し、任意の理由の欄を持つ）を通す。止まったオーガナイザーには、理由に応じた手（再開する・実行の場所の設定・使える量）を出す（[screens.md の「オーガナイザー（一覧と会話）」](../docs/design/screens.md#オーガナイザー一覧と会話)）
+- **未確認:** 実行の場所を、どの読み出しから出すか。R2・R15 の操作の一覧には実行の設定の読み出しが無いので、オーガナイザーの行の項目にできるかを、このタスクの初めに確かめる。操作の一覧を変える必要があれば、設計の Pull Request を先に出す
+- **満たす受け入れ条件:** 無し（画面の文書の F24 の「終える・再開する」）
+- **進め方:** 立てた人に「再開する」が出て、押すと状態のバッジが変わる e2e → 通す最小実装 → 整理
+
 ## レビューの単位
 
 1 つの課題の見込みの差分が 1,000 行を大きく超えるので、タスクの依存の向きで分ける（基盤 → 区切りごとの画面）。どの単位も単独でテストが通り、終えた後も画面が動く。行数は追加と削除の和で、`git diff --shortstat <ベース>...HEAD -- . ':(exclude)packages/contracts/generated' ':(exclude)package-lock.json' ':(exclude)apps/web/src/routes/route-operations.generated.ts'` で数える（生成物とロックファイルは数えない）。
@@ -246,6 +258,7 @@
 | 区切り 7 R8・R10 | Task 18 | 20 | 約 850 | （実装の後に書き足す） |
 | 区切り 7 R9 | Task 19 | 無し | 約 750 | （実装の後に書き足す） |
 | 区切り 7 R11・R12・R13 | Task 20 | 18 | 約 850 | （実装の後に書き足す） |
+| 区切り 2 R2・R15 の見出しと終える・再開する | Task 23 | 無し | 約 500 | （実装の後に書き足す） |
 | 仮の画面の削除と描き分けの合格 | Task 21 | 1・2・17・19・21・23・24・25・27 | 約 500 | （実装の後に書き足す） |
 | 手数の目標と待ち時間の記録 | Task 22 | 22 | 約 450 | （実装の後に書き足す） |
 
@@ -265,7 +278,7 @@
 | --- | --- |
 | 設計書の決定 1（76 の操作の最初の形をこの課題が書く）と決定 9（基盤の確定仕様を同じ Pull Request で直す）は、設計承認ゲートの判断を要する。承認されなければ、この分け方の前提が崩れる | この計画は、両方が承認された前提で並べている。決定 1 が承認されなければ、操作の形を書く Task 1・2・11〜20 は受け持つ課題を待つ。決定 9 が承認されなければ、Task 3〜5・9 の基盤の直しと確定仕様の直しを、先に出す 1 つの Pull Request にまとめる |
 | 決定 1 が承認されたら、api.md の分担の表と決定 56 を直す全体の設計の Pull Request を、この課題の実装より先に出す（設計書の決定 1） | Task 1 を始める前に、その Pull Request がマージされたことを確かめる |
-| 22 の単位で、1 つのスプリントに収まらないおそれがある（設計書の「未確認のまま残ること」） | 子を分けるかは設計承認ゲートの前に決める。分けるときの切れ目は、この表の単位の境目（基盤の Task 1〜10 と、区切りの Task 11〜22）を使う |
+| 23 の単位で、1 つのスプリントに収まらないおそれがある（設計書の「未確認のまま残ること」） | 子を分けるかは設計承認ゲートの前に決める。分けるときの切れ目は、この表の単位の境目（基盤の Task 1〜10 と、区切りの Task 11〜23）を使う |
 | 描き分けとアクセシビリティの e2e（720 の組と 240 回の検査）が CI のジョブの上限を超えるおそれがある | Task 10 と Task 21 の単位の Pull Request で、CI の e2e のジョブの時間を測る。上限を超えたら `--shard` で分け、Task 22 の `ND_TIMINGS_SCOPE` と shard の集め方を使う |
 | 同じファイル（`App.tsx`・`app-frame.tsx`・`compose.ts`）を、画面の基盤の続き（[#196](https://github.com/devbasex/nd-factory/issues/196)）と利用者とチーム（[#4](https://github.com/devbasex/nd-factory/issues/4)）も触る | Task 11 は #196 が持つ枠の細部に手を入れない。Task 17 は `fetchSelf`・`users-client.ts`・`PUT /v1/users` を消さない（消すのは #4） |
 
