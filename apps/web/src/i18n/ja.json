@@ -104,7 +104,8 @@
     "held_one": "送れなかった操作が {{count}} 件あります",
     "held_other": "送れなかった操作が {{count}} 件あります",
     "reloadFailed": "読み直せませんでした（{{time}}）",
-    "showHeld": "内容を確認する"
+    "showHeld": "内容を確認する",
+    "rejected": "「{{operation}}」は受け付けられませんでした: {{reason}}"
   },
   "pending": {
     "waiting": "つながってから確定",

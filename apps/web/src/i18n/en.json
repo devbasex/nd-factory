@@ -104,7 +104,8 @@
     "held_one": "{{count}} operation could not be sent",
     "held_other": "{{count}} operations could not be sent",
     "reloadFailed": "Could not refresh ({{time}})",
-    "showHeld": "Review"
+    "showHeld": "Review",
+    "rejected": "\"{{operation}}\" was not accepted: {{reason}}"
   },
   "pending": {
     "waiting": "Confirms when online",

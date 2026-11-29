@@ -126,7 +126,7 @@ function dummyReaders(dummySend: ApiSender | undefined): DeviceViewDeps["readers
     transfers: async () => ({ kind: "ok", items: [] }),
     screen: async () => empty,
     lists: async () => empty,
-    target: async () => "temporary",
+    target: async (owner, item) => (sampled === null ? "temporary" : sampled.target(owner, item)),
   };
 }
 

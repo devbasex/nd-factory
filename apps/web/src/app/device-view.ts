@@ -120,6 +120,8 @@ export type DeviceView = {
   refresh(): Promise<void>;
   press(draft: Draft): Promise<string | null>;
   withdraw(answerTag: string, conversation?: Conversation): Promise<WithdrawResult>;
+  // 利用者が読んだ結果の知らせを外す
+  dismiss(key: number): void;
   heldStore: HeldStore;
   // 保留の一覧に出す項目。読む前と後にセッションを照合し、外れたら stale
   readHeld(): Promise<HeldView[] | "stale">;
@@ -400,6 +402,7 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
     refresh,
     press,
     withdraw,
+    dismiss: (key) => publish({ results: state.results.filter((result) => result.key !== key) }),
     heldStore,
     // 画面へ反映する側は shared の錠で読む。記録はこの錠の間は書き換わらない
     readHeld: () =>

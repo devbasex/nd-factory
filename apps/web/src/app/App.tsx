@@ -1,8 +1,10 @@
 import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { generatePath, RouterProvider, useParams } from "react-router";
-import { type I18n, I18nContext } from "../i18n/context.ts";
+import { type I18n, I18nContext, useI18n } from "../i18n/context.ts";
+import { operationKey, reasonKey } from "../i18n/translate.ts";
 import { createClock, type Clock } from "@nd-factory/core/clock";
 import { type ApiSender, sameSession } from "../offline/api-transport.ts";
+import { WITHDRAW } from "../offline/conversation.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
 import { type RouteDef, type RouteId, routePath } from "../routes/route-table.ts";
 import { createAppRouter } from "../routes/router.tsx";
@@ -78,6 +80,14 @@ function Banner({ online }: { online: boolean }) {
   const state = useSyncExternalStore(view?.subscribe ?? noSubscribe, view?.snapshot ?? noSnapshot);
   const [open, setOpen] = useState(false);
   const changed = useCallback(() => void view?.refresh(), [view]);
+  const { t } = useI18n();
+  // 取り下げは拒まれると送る列から消え、保留の件にも残らないので、画面を離れていても分かるように帯に理由を出す
+  const notices = (view === undefined ? [] : state.results)
+    .filter((r) => r.kind === "rejected" && r.operation === WITHDRAW)
+    .map((r) => ({
+      key: r.key,
+      text: t("offline.rejected", { operation: t(operationKey(r.operation)), reason: t(reasonKey(r.reason ?? "")) }),
+    }));
   return (
     <>
       <OfflineBanner
@@ -85,6 +95,8 @@ function Banner({ online }: { online: boolean }) {
         pending={view === undefined ? 0 : state.pending.length}
         held={view === undefined ? 0 : state.held}
         onShowHeld={view === undefined ? undefined : () => setOpen(true)}
+        notices={notices}
+        onDismiss={view?.dismiss}
       />
       {view === undefined ? null : (
         <HeldListDialog
