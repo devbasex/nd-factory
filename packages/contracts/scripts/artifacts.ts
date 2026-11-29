@@ -3,7 +3,7 @@ import { type Faker, faker } from "@faker-js/faker";
 import { z } from "zod";
 import { createDocument } from "zod-openapi";
 import { fake, seed, setFaker } from "zod-schema-faker/v4";
-import { type AfterReadOf, successCandidatesOf } from "../src/after-pool.ts";
+import { type AfterReadOf, type ResolvedTarget, resolvedTargetsOf, successCandidatesOf } from "../src/after-pool.ts";
 import type { DummyDoc } from "../src/client.ts";
 import { SECRET_SHAPES } from "../src/data.ts";
 import { PREFIX_SHAPE } from "../src/settings.ts";
@@ -11,9 +11,11 @@ import {
   AFTER_ROWS,
   type AfterChange,
   type AfterPath,
+  type AfterTarget,
   afterKindOf,
   afterPathOf,
   afterSampleKey,
+  branchDiscriminatorValues,
   createdIdsOf,
   discriminatorValuesOf,
   idFieldsOfShape,
@@ -698,7 +700,8 @@ export function checkAfter(ops: readonly OperationDef[]): ExampleProblem[] {
           if (projects !== null) checkCreatedProjects(write, sample, projects, path, add);
         } else if (list && !Array.isArray(sample)) {
           checkModified(read, after, sample, rowField ?? "", target.appendedRef, projects, add);
-          if (projects !== null && path.field === PROJECT_FIELD) checkModifyResults(write, sample, rowField, value, readOf, add);
+          checkChangedRowInput(write, target, rowField ?? "", value, label, add);
+          if (projects !== null && path.field === PROJECT_FIELD) checkModifyResults(write, target, value, readOf, add);
         } else if ((Array.isArray(sample) ? sample.length : Object.keys(sample).length) === 0) {
           add(`${target.read} の ${label} の書いた後の見本が空`);
         } else if (Array.isArray(sample)) {
@@ -833,45 +836,100 @@ function checkModified(
   });
 }
 
-// 反映先の読み出しの材料（after-pool.ts の AfterReadOf）を、操作の定義の見本から組む。ダミーは生成したダミーから同じ形で組む
+// 反映先の読み出しの材料（after-pool.ts の AfterReadOf）を、操作の定義の見本から組む。ダミーは生成したダミーから同じ形で組む。
+// 書いた後の見本とプロジェクト別の見本だけを使うため、正常と境界の見本を作る examplesOf を通さず、手書きの見本から直に読む
 function readOfTable(byName: ReadonlyMap<string, OperationDef>): AfterReadOf {
   return (name) => {
     const read = byName.get(name);
     if (read === undefined) return undefined;
-    const examples = examplesOf(read);
-    return { list: read.verb === "list", rowField: listRowIdFieldOf(read), after: examples.after, byProject: examples.byProject };
+    return { list: read.verb === "list", rowField: listRowIdFieldOf(read), after: read.examples?.after ?? {}, byProject: read.examples?.byProject ?? null };
   };
 }
 
-// プロジェクト別の見本を持つ一覧で、プロジェクトの ID を反映先にして既にある行を変える書き込み: 変えた後の見本の鍵の行ごとに、
-// その行を更新するアイテム（判別値はこの見本の判別値、project_id は変えた後の行の値、行自身の ID は鍵）について、
+// 一覧の既にある行を変える書き込み: 判別値の枝の入力の形が、一覧の行自身の ID の項目（rowField）と同じ名前の項目を、必ずある文字列として持つ。
+// ダミーは変える行の ID をこの項目から取る（after-pool.ts の changedRowIdOf）ため、無いと一覧の行の更新がいつも 503 になる。
+// 判別値（value）があれば、その判別値の枝だけを照らす
+function checkChangedRowInput(
+  write: OperationDef,
+  target: AfterTarget,
+  rowField: string,
+  value: string | undefined,
+  label: string,
+  add: (problem: string) => void,
+): void {
+  if (isPending(write.item)) return;
+  const item = write.item;
+  const branches =
+    value !== undefined && item instanceof z.ZodDiscriminatedUnion
+      ? (item.options as readonly z.ZodObject[]).filter((o) => branchDiscriminatorValues(o, String(item.def.discriminator))?.includes(value) === true)
+      : [];
+  const shapes: z.ZodType[] = branches.length > 0 ? branches : [item];
+  if (shapes.every((shape) => isStringIdAt(shape, [rowField]))) return;
+  add(`${label} の入力の形が、${target.read} の一覧の行自身の ID の項目 ${rowField} を必ずある文字列として持たない（変える行の ID を取れず、その行の更新がいつも 503 になる）`);
+}
+
+type ChangingTarget = ResolvedTarget & { sample: Record<string, AfterChange>; rowField: string };
+
+// 1 つの入力で同時に変える行の組。どの更新先の行も、入力の project_id と同じプロジェクトの行である（ほかのプロジェクトの行は読み直した一覧に出ない）。
+// at は診断に載せる、更新先ごとの見本の位置
+type ChangedRowCombo = { project: string; ids: Record<string, string>; at: string[] };
+
+// 更新先ごとに変えた後の見本の行を 1 つずつ選んだ、同じプロジェクトの行の組のすべて。行自身の ID の項目の名前が同じ更新先どうしは、同じ行だけを組にする
+function changedRowCombosOf(write: OperationDef, targets: readonly ChangingTarget[]): ChangedRowCombo[] {
+  let combos: { project: string | null; ids: Record<string, string>; at: string[] }[] = [{ project: null, ids: {}, at: [] }];
+  for (const t of targets) {
+    const where = targets.length === 1 ? "" : `${write.after.indexOf(t.target) + 1} 個目の反映先の`;
+    combos = combos.flatMap((c) =>
+      Object.entries(t.sample).flatMap(([key, change], k) => {
+        const project = isAfterChange(change) ? projectOf(change.row) : null;
+        if (project === null || (c.project !== null && c.project !== project)) return [];
+        const same = c.ids[t.rowField];
+        if (same !== undefined && same !== key) return [];
+        return [{ project, ids: { ...c.ids, [t.rowField]: key }, at: [...c.at, `${where}変えた後の見本の ${k + 1} 個目の行`] }];
+      }),
+    );
+  }
+  return combos.flatMap((c) => (c.project === null ? [] : [{ project: c.project, ids: c.ids, at: c.at }]));
+}
+
+// プロジェクト別の見本を持つ一覧で、プロジェクトの ID を反映先にして既にある行を変える書き込み: 1 つの入力で変える行の組ごとに、
+// その行を更新するアイテム（判別値はこの見本の判別値、project_id は変えた後の行の値、各更新先の行自身の ID は組の行の鍵）について、
 // ダミーが選べる成功の結果の候補（after-pool.ts の successCandidatesOf。ダミーと同じ規則）が 1 件以上ある。
+// 行自身の ID の項目が違う複数の一覧を同時に変える書き込みは、更新先ごとの行の、同じプロジェクトのすべての組み合わせを照らす
+// （更新先ごとに 1 行ずつ照らすと、入力の形が受け付ける別の組み合わせの候補の有無を見逃す）。
 // 候補の規則は、判別値ごとに反映先の種類を決め、行を作る反映先があれば先頭の AFTER_ROWS 件に絞り、作る先のプロジェクトの条件と変える行の条件をすべて当てる。
-// 無いと、一覧に出たその行を更新するたびに要求全体の 503 になる。診断には鍵の値でなく位置を載せる
+// 無いと、一覧に出たその行の組を更新するたびに要求全体の 503 になる。同じ組を 1 度だけ照らすよう、更新先のうち最初のもの（current がそれのとき）で照らす。
+// 診断には鍵の値でなく位置を載せる
 function checkModifyResults(
   write: OperationDef,
-  table: Record<string, AfterChange>,
-  rowField: string | null,
+  current: AfterTarget,
   value: string | undefined,
   readOf: AfterReadOf,
   add: (problem: string) => void,
 ): void {
-  if (rowField === null) return;
   // 判別の鍵は、どの反映先でも入力欄の同じ判別の鍵（checkAfter が照らす）。この見本が判別値を持たなければ、ほかの反映先の判別値をすべて試す
   const discriminators = [...new Set(write.after.flatMap((t) => (t.discriminator === undefined ? [] : [t.discriminator])))];
   const values = value !== undefined ? [value] : discriminators.length > 0 ? discriminatorValuesOf(write.fields) : [undefined];
   const normal = examplesOf(write).normal;
-  Object.entries(table).forEach(([key, change], k) => {
-    for (const v of values) {
-      const item: Record<string, unknown> = { [PROJECT_FIELD]: projectOf(change.row) ?? undefined, [rowField]: key };
-      if (v !== undefined) for (const d of discriminators) item[d] = v;
+  const reported = new Set<string>();
+  for (const v of values) {
+    const base: Record<string, unknown> = {};
+    if (v !== undefined) for (const d of discriminators) base[d] = v;
+    const changing = resolvedTargetsOf(write, base, readOf).filter(
+      (t): t is ChangingTarget => t.byProject && t.kind === "modify" && t.sample !== undefined && !Array.isArray(t.sample) && t.rowField !== null,
+    );
+    if (changing[0]?.target !== current) continue;
+    for (const combo of changedRowCombosOf(write, changing)) {
+      const item = { ...base, [PROJECT_FIELD]: combo.project, ...combo.ids };
       const { creates, pool } = successCandidatesOf(write, item, normal, readOf);
       if (pool.length > 0) continue;
       const where = creates ? `normal の先頭 ${AFTER_ROWS} 件のうち、作る先と変える行の条件をすべて満たすもの` : "normal";
-      add(`変えた後の見本の ${k + 1} 個目の行に合う成功の結果が、書き込みの見本（${where}）に無い（その行の更新がいつも 503 になる）`);
-      return;
+      const problem = `${combo.at.join("と")}に合う成功の結果が、書き込みの見本（${where}）に無い（その行の更新がいつも 503 になる）`;
+      if (reported.has(problem)) continue;
+      reported.add(problem);
+      add(problem);
     }
-  });
+  }
 }
 
 // 一覧のプロジェクト別の見本の鍵。プロジェクト別の見本を持たなければ null

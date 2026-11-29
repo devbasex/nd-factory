@@ -82,6 +82,16 @@ export function resolvedTargetsOf(write: OperationDef, item: unknown, readOf: Af
   });
 }
 
+// 既にある行を変える反映先の、変える行の ID。操作の定義が示す項目だけから取り、アイテムのほかの ID の項目は見ない。
+// 一覧は、一覧の操作の定義の行自身の ID の項目（rowField。listRowIdFieldOf）と同じ名前のアイテムの項目の値（取り下げならアイテムの message_id）。
+// 生成の照らしは、書き込みの入力の形がこの項目を必ずある文字列として持つかを照らす。
+// 1 件の読み出しは反映先の項目の値（item.<項目> はアイテムの、result.item.<項目> は成功の結果の item の値）。取れなければ null。
+// ダミーの候補の絞り込み（successCandidatesOf）・成功の検査（client.ts の lacksChangedRow）・生成の照らしが、この取り方を使う
+export function changedRowIdOf(t: ResolvedTarget, item: unknown, result: unknown = null): string | null {
+  if (!isRow(item)) return null;
+  return t.list ? rowIdOf(item, t.rowField) : afterTargetIdOf(t.path, item, result);
+}
+
 // 作った行の見本のうち、生成の照らしが照らす ID の項目（idOf）の値が成功の結果の ID と同じもの
 export function createdSampleOf(sample: readonly unknown[], resultId: string, idOf: (s: unknown) => string | null): unknown | null {
   return sample.find((s) => idOf(s) === resultId) ?? null;
@@ -124,7 +134,7 @@ export function successCandidatesOf(
   }
   for (const t of targets) {
     if (!t.byProject || t.sample === undefined || Array.isArray(t.sample) || t.rowField === null) continue;
-    const rowId = rowIdOf(item, t.rowField);
+    const rowId = changedRowIdOf(t, item);
     if (rowId === null || !Object.hasOwn(t.sample, rowId)) continue;
     const change = t.sample[rowId];
     if (!isChange(change)) continue;

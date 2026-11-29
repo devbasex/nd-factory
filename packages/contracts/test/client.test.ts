@@ -597,6 +597,80 @@ describe("pickDummy", () => {
     expect(checkAfter(fine.ops).filter((p) => p.problem.includes("合う成功の結果"))).toEqual([]);
   });
 
+  it("行自身の ID の項目が違う 2 つのプロジェクト別の一覧を同時に変える書き込みは、生成の照らしが同じプロジェクトの行のすべての組み合わせを照らす", () => {
+    const [boardA1, boardA2] = [
+      { board_id: idAt("spr", 601), project_id: PROJECT_A, title: "a1" },
+      { board_id: idAt("spr", 602), project_id: PROJECT_A, title: "a2" },
+    ];
+    const [tagA1, tagA2] = [
+      { tag_id: idAt("spr", 611), project_id: PROJECT_A, title: "t1" },
+      { tag_id: idAt("spr", 612), project_id: PROJECT_A, title: "t2" },
+    ];
+    const changedOf = (rows: readonly Record<string, string>[], field: string) => Object.fromEntries(rows.map((r) => [r[field] ?? "", { row: { ...r, title: "linked" } }]));
+    const boards = defineOperation({
+      ...FIXTURE_BOARD_LIST,
+      examples: { byProject: { [PROJECT_A]: [pageOf([boardA1, boardA2])] }, after: { "fixture_boards.link": changedOf([boardA1, boardA2], "board_id") } },
+    });
+    const tags = defineOperation({
+      name: "fixture_tags.list",
+      features: ["F1"],
+      access: "read",
+      delegationKind: "read",
+      item: z.strictObject({ project_ids: z.array(z.string()).min(1).max(20).optional(), cursor: z.string().nullable() }),
+      result: okList(z.strictObject({ tag_id: z.string(), project_id: z.string(), title: z.string() })),
+      rowId: "tag_id",
+      examples: { byProject: { [PROJECT_A]: [pageOf([tagA1, tagA2])] }, after: { "fixture_boards.link": changedOf([tagA1, tagA2], "tag_id") } },
+      owner: "#28",
+    });
+    const linkOf = (pairs: readonly [Record<string, string>, Record<string, string>][]) =>
+      defineOperation({
+        name: "fixture_boards.link",
+        features: ["F1"],
+        access: "write",
+        delegationKind: "run",
+        fields: boardFields,
+        item: itemWith(boardFields, { board_id: z.string(), tag_id: z.string(), project_id: z.string() }),
+        result: okItem(z.strictObject({ board_id: z.string(), tag_id: z.string(), project_id: z.string() })),
+        after: [
+          { read: "fixture_boards.list", target: "item.project_id" },
+          { read: "fixture_tags.list", target: "item.project_id" },
+        ],
+        examples: { normal: pairs.map(([b, t]) => ({ ok: true, item: { board_id: b["board_id"], tag_id: t["tag_id"], project_id: PROJECT_A } })), edge: [] },
+        owner: "#28",
+      });
+    const lackingOf = (pairs: readonly [Record<string, string>, Record<string, string>][]) =>
+      checkAfter([boards, tags, linkOf(pairs)]).filter((p) => p.problem.includes("合う成功の結果"));
+    // (A1, T1) と (A2, T2) の結果だけでは、入力が受け付ける (A1, T2) と (A2, T1) の更新がいつも 503 になる
+    expect(lackingOf([[boardA1, tagA1], [boardA2, tagA2]])).toHaveLength(2);
+    expect(lackingOf([[boardA1, tagA1], [boardA2, tagA2], [boardA1, tagA2], [boardA2, tagA1]])).toEqual([]);
+  });
+
+  it("一覧の既にある行を変える書き込みの入力が、一覧の行自身の ID の項目を持たなければ、生成の照らしが断つ", () => {
+    const changed = Object.fromEntries([copyA1, copyA2, copyB].map((r) => [r.board_id, { row: { ...r, title: "moved" } }]));
+    const boards = defineOperation({
+      ...FIXTURE_BOARD_LIST,
+      examples: { byProject: { [PROJECT_A]: [pageOf([copyA1, copyA2])], [PROJECT_B]: [pageOf([copyB])] }, after: { "fixture_boards.move": changed } },
+    });
+    const moveWith = (extra: z.ZodRawShape) =>
+      defineOperation({
+        name: "fixture_boards.move",
+        features: ["F1"],
+        access: "write",
+        delegationKind: "run",
+        fields: boardFields,
+        item: itemWith(boardFields, extra),
+        result: okItem(z.strictObject({ board_id: z.string(), project_id: z.string() })),
+        after: [{ read: "fixture_boards.list", target: "item.project_id" }],
+        examples: { normal: [copyA1, copyA2, copyB].map((r) => ({ ok: true, item: { board_id: r.board_id, project_id: r.project_id } })), edge: [] },
+        owner: "#28",
+      });
+    const missing = (extra: z.ZodRawShape) => checkAfter([boards, moveWith(extra)]).filter((p) => p.problem.includes("必ずある文字列として持たない"));
+    // 一覧の rowId は board_id で、入力の行の ID の項目の名前が違うと、ダミーは変える行の ID を取れない
+    expect(missing({ target_board_id: z.string(), project_id: z.string() })).toHaveLength(1);
+    expect(missing({ board_id: z.string().optional(), project_id: z.string() })).toHaveLength(1);
+    expect(missing({ board_id: z.string(), project_id: z.string() })).toEqual([]);
+  });
+
   it("作成と更新を判別値で切り替える書き込みは、更新の判別値では normal の全体から選び、生成の照らしも同じ範囲で照らす", async () => {
     const boards = doc("fixture_boards.list");
     const rowOf = (project: string) => listBody({ body: boards.byProject?.[project]?.[0] }).items[0] ?? {};

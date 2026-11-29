@@ -273,7 +273,7 @@ function isFieldsShape(schema: unknown): schema is FieldsShape {
 }
 
 // 判別つきの union の 1 つの枝の、判別の鍵が取りうる値。z.literal と z.enum のほかは列挙できないため null
-function branchDiscriminatorValues(branch: z.ZodObject, key: string): string[] | null {
+export function branchDiscriminatorValues(branch: z.ZodObject, key: string): string[] | null {
   const field: unknown = (branch.shape as Record<string, unknown>)[key];
   if (field instanceof z.ZodLiteral) return [...field.values].map(String);
   if (field instanceof z.ZodEnum) return field.options.map(String);
