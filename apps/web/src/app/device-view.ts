@@ -8,6 +8,7 @@ import { type GenerationStore, localGeneration } from "../offline/authz-generati
 import { createCacheStore } from "../offline/cache-store.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
 import { unseal } from "../offline/crypto.ts";
+import { createDirectRecords, type DirectRecordStore } from "../offline/direct-records.ts";
 import { type DeviceDb, readOwner } from "../offline/db.ts";
 import { type Owner, prepareGuard, sameBytes, sessionMatches } from "../offline/guarded-commit.ts";
 import { createHeldStore, type HeldStore, type HeldView, visibleFieldsOf } from "../offline/held-store.ts";
@@ -85,6 +86,8 @@ export type ScreenDevice = {
   deny: Sync["deny"];
   readSnapshot(kind: SnapshotKind, targetId: string): Promise<SnapshotRead>;
   press(draft: Draft): Promise<void>;
+  // 直に送る書き込みの「送信中」の記録の置き場（保留の件として暗号化して置く）。書き込みの部品（write.ts の createUnconfirmedStore）へ渡す
+  records: DirectRecordStore;
   // 見られる対象の記録か保留の件数が変わったときだけ呼ぶ。保留の表示にした画面は、これを受けて読み直す
   subscribe(listener: () => void): () => void;
 };
@@ -254,6 +257,9 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
       return { kind: "value", value: found.value, receivedAt: found.receivedAt, generation: current };
     });
 
+  // 記録を書いたら、保留の件数を読み直し、ほかのタブにも読み直させる
+  const records = createDirectRecords({ db, owner, clock: d.clock, notify });
+
   let sending: Promise<void> = Promise.resolve();
   // つながっている間に押した件は、次の起動の元を待たずに送る。ほかの回が通していれば何もしない
   const sendNow = () => {
@@ -320,6 +326,7 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
       deny: sync.deny,
       readSnapshot,
       press,
+      records,
       subscribe(listener) {
         screenListeners.add(listener);
         return () => void screenListeners.delete(listener);

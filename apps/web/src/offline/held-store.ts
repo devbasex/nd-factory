@@ -1,6 +1,6 @@
 import { type AuthzRecord, judgeVisibility, type Target } from "./authz.ts";
 import { unseal } from "./crypto.ts";
-import { type DeviceDb, type HoldReason, type OutboxRow, readOwner } from "./db.ts";
+import { type DeviceDb, type HeldRow, type HoldReason, readOwner } from "./db.ts";
 import { commitGuarded, type Owner, prepareGuard } from "./guarded-commit.ts";
 import type { OutboxBody } from "./outbox.ts";
 
@@ -9,7 +9,7 @@ import type { OutboxBody } from "./outbox.ts";
 export type HeldItem = {
   answerTag: string;
   holdReason: HoldReason;
-  kind: OutboxRow["kind"];
+  kind: HeldRow["kind"];
   // 復号できなければ null
   body: OutboxBody | null;
 };
@@ -19,7 +19,7 @@ export type HeldView = {
   holdReason: HoldReason;
   operation?: string;
   pressedAt?: number;
-  unreadableKind?: OutboxRow["kind"];
+  unreadableKind?: HeldRow["kind"];
   // 対象を今の権限で見られると確かめられなければ null
   content: Pick<OutboxBody, "input" | "targetId" | "projectId" | "check" | "transfer" | "result"> | null;
 };

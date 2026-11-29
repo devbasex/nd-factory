@@ -71,7 +71,7 @@ async function setup({ apiTime = NOW as number | null, onStale = () => {} } = {}
     for (const fn of listeners) fn();
     await view.idle();
   };
-  return { ...t, view, deps, draft, connect, channel, storage };
+  return { ...t, view, deps, draft, connect, channel, storage, posted };
 }
 
 const sprint: Extract<ScreenRead, { kind: "ok" }> = {
@@ -273,6 +273,33 @@ describe("画面の読み書きの入口", () => {
     await t.db.put("login", { ...login, fingerprintTag: "other-session" });
     expect(await screen.readSnapshot("sprint", "s1")).toEqual({ kind: "session" });
     expect(await screen.begin()).toBeNull();
+    t.db.close();
+  });
+
+  it("画面の入口の records は、直の送信の記録を保留の件として置き、件数・一覧・ほかのタブへの知らせに出す", async () => {
+    const t = await setup();
+    await t.connect(true);
+    const records = t.view.screen.records;
+    const write = {
+      id: "local-1",
+      operation: "sprints.create",
+      userId: t.owner.userId,
+      target: JSON.stringify([["project_id", "p-example"]]),
+      projectId: "p-example",
+      input: { issues: [1] },
+      sentAt: null,
+    };
+    const posted = t.posted.length;
+    await expect(records.claim(write, false)).resolves.toEqual({ kind: "created" });
+    await t.view.idle();
+    expect(t.posted.length).toBeGreaterThan(posted);
+    expect(t.view.snapshot().held).toBe(1);
+    await expect(t.view.readHeld()).resolves.toMatchObject([{ holdReason: "unknown-result", operation: "sprints.create" }]);
+    // 別のタブ（同じデータベースの別の口）からも同じ記録が返る
+    await expect(records.claim({ ...write, id: "local-2" }, false)).resolves.toEqual({ kind: "existing", write });
+    await records.remove(write);
+    await t.view.idle();
+    expect(t.view.snapshot().held).toBe(0);
     t.db.close();
   });
 

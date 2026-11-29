@@ -26,20 +26,27 @@ type Response = Extract<ApiReply, { kind: "response" }>;
 // 送信の口の応答の結果を、呼んだ操作の結果の型に絞ったもの
 type RouteReply<N> = Exclude<ApiReply, Response> | (Omit<Response, "result"> & { result: CallResult<OpNamed<N>> });
 
+// 呼び出しごとに送信の口へ渡す値。timed は送り直しの直前に API の時刻を読み始めた時点（ScreenIo.readTime の since）で、
+// 端末のデータを使える場面の送信の口は、そこから長く経っていれば送らずに stale-time を返す（#12 の「時刻の新しさ」）
+/** 後の単位の画面が write.ts を通して使う。今はテストだけが使う @internal */
+export type CallOptions = { timed?: { since: { perf: number; wall: number } } };
+
 export type RouteClient<K extends ClientKey> = {
   call<N extends (typeof CLIENT_OPERATIONS)[K][number]>(
     name: N,
     items: readonly [ItemOf<OpNamed<N>>, ...ItemOf<OpNamed<N>>[]],
+    options?: CallOptions,
   ): Promise<RouteReply<N>>;
 };
 
 function clientOf<K extends ClientKey>(key: K, send: ApiSender): RouteClient<K> {
   const names = new Set<string>(CLIENT_OPERATIONS[key]);
   return {
-    async call(name, items) {
+    async call(name, items, options) {
       if (!names.has(name)) throw new TypeError(`呼べる操作の表に無い操作: ${name}`);
+      const timed = options?.timed === undefined ? {} : { timed: options.timed };
       // 結果は送信の口が操作の結果の zod で確かめてある。型だけを呼んだ操作に絞る
-      return (await send({ name, items })) as RouteReply<typeof name>;
+      return (await send({ name, items, ...timed })) as RouteReply<typeof name>;
     },
   };
 }

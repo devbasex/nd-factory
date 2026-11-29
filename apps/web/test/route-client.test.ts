@@ -57,6 +57,18 @@ describe("routeClientOf", () => {
     expect(send.mock.calls.map(([call]) => call.name)).toEqual([...ROUTE_OPERATIONS.R6]);
   });
 
+  it("送り直しの時刻の読み出しを始めた時点（timed）を、送信の口へそのまま渡す。渡さない呼び出しには付けない", async () => {
+    const send = vi.fn<ApiSender>(async () => ({ kind: "aborted", reason: "session" }));
+    const client = routeClientOf("R6", send);
+    const [name] = ROUTE_OPERATIONS.R6;
+    await client.call(name, [{} as never], { timed: { since: { perf: 5, wall: 1_700_000_000_000 } } });
+    await client.call(name, [{} as never]);
+    expect(send.mock.calls.map(([call]) => call)).toEqual([
+      { name, items: [{}], timed: { since: { perf: 5, wall: 1_700_000_000_000 } } },
+      { name, items: [{}] },
+    ]);
+  });
+
   it("ほかのルートの操作の名前は型が拒み、実行の時も送らずに投げる", async () => {
     const send = vi.fn<ApiSender>();
     const client = routeClientOf("R6", send);

@@ -72,7 +72,7 @@ async function removeRow(tx: QueueTx, answerTag: string): Promise<boolean> {
 }
 
 // 件の行を保留へ書いてから、送る列から消す（送る列から保留へ移す）
-async function toHeld(tx: QueueTx, row: OutboxRow, reason: HoldReason): Promise<void> {
+async function toHeld(tx: QueueTx, row: Omit<HeldRow, "holdReason">, reason: HoldReason): Promise<void> {
   const held: HeldRow = { ...row, holdReason: reason };
   await tx.objectStore("held").put(held);
   await tx.objectStore("outbox").delete(row.answerTag);
@@ -116,12 +116,12 @@ export function localIdOf(body: Pick<OutboxBody, "localId" | "idempotencyKey">):
   return id;
 }
 
-/** 送る列の行。答えの ID・対象・プロジェクトをタグにし、中身を暗号化する（enqueue と隔離からの戻しで共有する） */
-export async function outboxRowOf(
+/** 送る列の行。答えの ID・対象・プロジェクトをタグにし、中身を暗号化する（enqueue・隔離からの戻し・直の送信の記録で共有する） */
+export async function outboxRowOf<K extends HeldRow["kind"] = OutboxRow["kind"]>(
   keys: { key: CryptoKey; tagKey: CryptoKey },
   body: OutboxBody,
-  kind: OutboxRow["kind"],
-): Promise<OutboxRow> {
+  kind: K,
+): Promise<Omit<OutboxRow, "kind"> & { kind: K }> {
   return {
     answerTag: await tagOf(keys.tagKey, localIdOf(body)),
     targetTag: await tagOf(keys.tagKey, body.operation, body.targetId),
@@ -131,8 +131,9 @@ export async function outboxRowOf(
   };
 }
 
-// 後から押した件の番号が、先に押した件の保存より先に取られないようにする錠。持つ間はネットワークを待たない
-const locked = async <T>(fn: () => Promise<T>): Promise<T> => await navigator.locks.request("nd-outbox", fn);
+// 後から押した件の番号が、先に押した件の保存より先に取られないようにする錠。持つ間はネットワークを待たない。
+// 直の送信の記録（direct-records.ts）も、保留の件を書く錠としてこれを使う
+export const locked = async <T>(fn: () => Promise<T>): Promise<T> => await navigator.locks.request("nd-outbox", fn);
 
 export function createOutbox({ db, clock }: { db: DeviceDb; clock: Clock }): Outbox {
   async function ownerKeys() {
@@ -159,7 +160,7 @@ export function createOutbox({ db, clock }: { db: DeviceDb; clock: Clock }): Out
   }
 
   // 行を復号して本文の一部を差し替え、暗号化し直した行
-  async function resealedRow<R extends OutboxRow>(key: CryptoKey, row: R, change: Partial<OutboxBody>): Promise<R> {
+  async function resealedRow<R extends OutboxRow | HeldRow>(key: CryptoKey, row: R, change: Partial<OutboxBody>): Promise<R> {
     const body: OutboxBody = { ...(await unseal<OutboxBody>(key, row)), ...change };
     return { ...row, ...(await seal(key, body)) };
   }
@@ -222,9 +223,10 @@ export function createOutbox({ db, clock }: { db: DeviceDb; clock: Clock }): Out
       const queued = await db.get("outbox", answerTag);
       if (queued !== undefined) return { item: await itemOf(key, queued), held: false };
       const row = await db.get("held", answerTag);
-      if (row === undefined) return null;
-      const { holdReason: _reason, ...rest } = row;
-      return { item: await itemOf(key, rest), held: true };
+      // 直に送った書き込みの記録（kind が direct）は送る列の件ではない
+      if (row === undefined || row.kind === "direct") return null;
+      const { holdReason: _reason, kind, ...rest } = row;
+      return { item: await itemOf(key, { ...rest, kind }), held: true };
     },
 
     async takeBack(item, outcome, change) {
