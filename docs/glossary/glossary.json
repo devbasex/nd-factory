@@ -298,29 +298,25 @@
       "term": "招待",
       "context": "identity",
       "meaning": "チームの持ち主が、ある人をチームの席へ招く申し出。受けると席になる。受けた・取り下げた・期限を過ぎた招待からは席を作らない",
-      "source": "",
-      "pending_source": "issues/issue-133-design.md"
+      "source": "docs/design/data.md"
     },
     {
       "term": "GitHub App の導入",
       "context": "project",
       "meaning": "GitHub の組織か個人のアカウントに nd-factory の GitHub App を入れたもの。チームが結ぶと、そのチームのプロジェクトがその導入のリポジトリを登録できる（登録する時に GitHub の権限を照合する）。同じ導入を複数のチームが結べる",
-      "source": "",
-      "pending_source": "issues/issue-133-design.md"
+      "source": "docs/design/data.md"
     },
     {
       "term": "持ち込みのキー",
       "context": "execution",
       "meaning": "チームが登録した推論の API キー（`byok`）。値はシークレットにだけ置き、nd-factory の画面と記録には名前だけを出す",
-      "source": "",
-      "pending_source": "issues/issue-133-design.md"
+      "source": "docs/design/data.md"
     },
     {
       "term": "実行の設定",
       "context": "execution",
       "meaning": "チームが決める、既定の実行の場所・推論の手段・使う持ち込みのキーの組。チームの行に置く。スプリントとオーガナイザーは、始める時に実行の場所と推論の手段だけを写す。使う持ち込みのキーは写さず、ホステッドの `byok` のレーンについて、ランナーがそのときのチームの行から読む",
-      "source": "",
-      "pending_source": "issues/issue-133-design.md"
+      "source": "docs/design/data.md"
     }
   ]
 }
