@@ -59,7 +59,7 @@ function discriminatorOf(item: unknown, key: string | undefined): DiscriminatorV
   if (key === undefined || !isRow(item)) return undefined;
   const value = item[key];
   if (value === undefined) return undefined;
-  return value === null || ["string", "number", "bigint", "boolean"].includes(typeof value) ? (value as DiscriminatorValue) : String(value);
+  return value === null || ["string", "number", "boolean"].includes(typeof value) ? (value as DiscriminatorValue) : String(value);
 }
 
 // 書き込みの反映先を、アイテムの判別値で解く。読み出しの材料が無い反映先は、一覧かを名前で決め、見本を持たないものとみなす

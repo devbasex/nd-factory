@@ -518,7 +518,7 @@ describe("defineOperation の入力欄と書いた後の反映先", () => {
   });
 
   it("判別値の見本の名前の形は、型と値が違えばいつも違う", () => {
-    const values = ["1", 1, true, "true", false, null, "null", "", "~n1", "a.b", "a%2Eb", 1n, "é"] as const;
+    const values = ["1", 1, true, "true", false, null, "null", "", "~n1", "a.b", "a%2Eb", "é"] as const;
     const tokens = values.map((v) => afterDiscriminatorToken(v));
     expect(new Set(tokens).size).toBe(values.length);
     for (const t of tokens) expect(t).not.toContain(".");
@@ -552,6 +552,15 @@ describe("defineOperation の入力欄と書いた後の反映先", () => {
     ["判別の鍵でない判別値", { after: [{ read: "approvals.get", target: "item.approval_id", discriminator: "reason" }] }, /判別/],
     ["入力欄がオブジェクトのときの判別値", { fields: z.strictObject({ reason: z.string() }), item: itemWith(z.strictObject({ reason: z.string() }), answerExtra) }, /判別/],
     ["読み出しの名前の形が違う反映先", { after: [{ read: "approvals", target: "item.approval_id" }] }, /読み出し/],
+    // bigint と undefined の判別値は JSON Schema に出せず、生成が止まるか判別値の列挙から黙って外れる
+    ...(() => {
+      const big = z.discriminatedUnion("answer", [z.strictObject({ answer: z.literal(1n) }), z.strictObject({ answer: z.literal("1") })]);
+      const undef = z.discriminatedUnion("answer", [z.strictObject({ answer: z.literal(undefined) }), z.strictObject({ answer: z.literal("1") })]);
+      return [
+        ["bigint の判別値", { fields: big, item: itemWith(big, answerExtra), after: [] }, /JSON で表せる/],
+        ["undefined の判別値", { fields: undef, item: itemWith(undef, answerExtra), after: [] }, /JSON で表せる/],
+      ] as const;
+    })(),
   ] as const)("%s で投げる", (_label, over, why) => {
     expect(() => defineOperation(answerOp(over as never))).toThrow(why);
   });

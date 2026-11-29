@@ -202,7 +202,7 @@ graph LR
 - 読む操作が冪等キーか全部か無かを持つ
 - `humanOnly` が `always` で `mcpRead` が無い、または `never` で `mcpRead` がある
 - `onceOnly` の場所が成功の結果に無い・`null` を受けない・冪等キーの無い操作に書いてある
-- `fields` が `z.strictObject` でも `z.strictObject` だけの判別つきの union でもない（`z.object` は余分なキーを通し、`itemWith` が組むアイテムの合否と食い違うため）。判別の鍵が `z.literal` でも `z.enum` でもない枝を持つ（判別値ごとの見本を `checkAfter` が列挙できないため）。または refinement（`refine`・`superRefine`・`z.custom`）を中に持つ（refinement の条件は JSON Schema と OpenAPI に出ないため）
+- `fields` が `z.strictObject` でも `z.strictObject` だけの判別つきの union でもない（`z.object` は余分なキーを通し、`itemWith` が組むアイテムの合否と食い違うため）。判別の鍵が `z.literal` でも `z.enum` でもない枝を持つ（判別値ごとの見本を `checkAfter` が列挙できないため）。判別の鍵が、JSON で表せない値（`bigint`・`undefined`・`NaN`・`Infinity`）を取る枝を持つ。判別値に使えるのは、文字列・有限の数・真偽値・`null` だけである（ほかの値は JSON Schema に出せず、生成が止まるか判別値の一覧から黙って外れるため）。または refinement（`refine`・`superRefine`・`z.custom`）を中に持つ（refinement の条件は JSON Schema と OpenAPI に出ないため）
 - `after` を読む操作が持つ。`after` の読み出しの名前の形が違う。`target` が `item.<項目>`・`result.item.<項目>` の形でない。`target` の項目が無い（`item.<項目>` なら入力アイテムに、`result.item.<項目>` なら成功結果の `item` に、その項目が必要）。`target` の項目が、どれかの枝で必ずある文字列でない。`discriminator` が `fields` の判別つきの union の判別の鍵でない。`appendedRef` の名前の形が違う。これらの診断は操作の名前・反映先の位置（何個目か）・違反の種類だけを出し、`read`・`target`・`discriminator`・`appendedRef` の値を載せない（誤って貼った秘密の値や実際の端点を CI のログに残さない）
 - `rowId` を一覧でない操作が持つ。または、その項目が一覧の行の形に無いか、行の形のどれかの枝で必ずある文字列でない
 - `targetId` を書く操作か一覧の操作が持つ。または、その項目がアイテムか結果の `item` に無い

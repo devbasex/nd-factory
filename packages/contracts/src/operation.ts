@@ -272,15 +272,26 @@ function isFieldsShape(schema: unknown): schema is FieldsShape {
   return isStrictObject(schema);
 }
 
-// 判別の鍵の値。z.literal と z.enum が持てる値で、数の 1 と文字列の "1" は別の値である
-export type DiscriminatorValue = string | number | bigint | boolean | null;
+// 判別の鍵の値。JSON で表せる原始の値（文字列・有限の数・真偽値・null）だけで、数の 1 と文字列の "1" は別の値である。
+// bigint と undefined は JSON Schema に出せないため、checkFields が入力欄の定義で拒む
+export type DiscriminatorValue = string | number | boolean | null;
+
+// JSON で表せる判別値か（bigint・undefined・NaN・Infinity は表せない）
+function isJsonDiscriminator(value: unknown): value is DiscriminatorValue {
+  return value === null || typeof value === "string" || typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value));
+}
 
 // 判別つきの union の 1 つの枝の、判別の鍵が取りうる値（型を変えずに返す）。z.literal と z.enum のほかは列挙できないため null
-function branchDiscriminatorValues(branch: z.ZodObject, key: string): DiscriminatorValue[] | null {
+function branchRawDiscriminatorValues(branch: z.ZodObject, key: string): unknown[] | null {
   const field: unknown = (branch.shape as Record<string, unknown>)[key];
-  if (field instanceof z.ZodLiteral) return [...(field.values as Set<unknown>)].filter((v): v is DiscriminatorValue => v !== undefined);
-  if (field instanceof z.ZodEnum) return field.options as DiscriminatorValue[];
+  if (field instanceof z.ZodLiteral) return [...(field.values as Set<unknown>)];
+  if (field instanceof z.ZodEnum) return [...(field.options as unknown[])];
   return null;
+}
+
+// 枝の判別の鍵が取りうる値のうち、JSON で表せるもの（表せない値は checkFields が定義で拒む）
+function branchDiscriminatorValues(branch: z.ZodObject, key: string): DiscriminatorValue[] | null {
+  return branchRawDiscriminatorValues(branch, key)?.filter(isJsonDiscriminator) ?? null;
 }
 
 // 入力欄の判別つきの union の、判別の鍵が取りうるすべての値（枝の順・型を変えない）。入力欄が判別つきの union でなければ空
@@ -309,12 +320,12 @@ function escapeToken(text: string): string {
 
 // 判別値を見本の名前の末尾に置く形にする。値ごとに別の形になり（数の 1 は ~n1、文字列の "1" は 1）、「.」を含まない。
 // 文字列は英数字・_・- のほかを %XX に替えた形（manual.review は manual%2Ereview、空の文字列は ~s）。
-// 文字列でない値は「~」と型の印の後ろに値を同じ規則で替えた形（数は ~n、bigint は ~i、真偽値は ~b、null は ~z。0.5 は ~n0%2E5）。
+// 文字列でない値は「~」と型の印の後ろに値を同じ規則で替えた形（数は ~n、真偽値は ~b、null は ~z。0.5 は ~n0%2E5）。
 // 文字列の「~」は %7E に替わるため、文字列の形が「~」で始まることはない
 export function afterDiscriminatorToken(value: DiscriminatorValue): string {
   if (typeof value === "string") return value === "" ? "~s" : escapeToken(value);
   if (value === null) return "~z";
-  const tag = typeof value === "number" ? "n" : typeof value === "bigint" ? "i" : "b";
+  const tag = typeof value === "number" ? "n" : "b";
   return `~${tag}${escapeToken(String(value))}`;
 }
 
@@ -470,8 +481,13 @@ function checkFields(name: string, fields: FieldsShape | null): void {
   // 判別値ごとの書いた後の見本を生成で照らせるよう、判別の鍵は値を列挙できる形だけにする
   if (fields instanceof z.ZodDiscriminatedUnion) {
     const key = String(fields.def.discriminator);
-    if ((fields.options as readonly z.ZodObject[]).some((o) => branchDiscriminatorValues(o, key) === null)) {
+    const branches = (fields.options as readonly z.ZodObject[]).map((o) => branchRawDiscriminatorValues(o, key));
+    if (branches.some((values) => values === null)) {
       fail(name, `入力欄の判別の鍵 ${key} は、どの枝も z.literal か z.enum で書く`);
+    }
+    // bigint・undefined・NaN・Infinity は JSON Schema と見本の名前に出せないため拒む。診断には値を載せない
+    if (branches.some((values) => values?.some((v) => !isJsonDiscriminator(v)))) {
+      fail(name, `入力欄の判別の鍵 ${key} の値は、JSON で表せる文字列・有限の数・真偽値・null だけにする`);
     }
   }
 }
