@@ -1,6 +1,6 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
-import { type FormEvent, useCallback, useMemo, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { generatePath, Link } from "react-router";
 import type { RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
@@ -18,7 +18,7 @@ import { TimeText } from "../ui/time-text.tsx";
 import { checkFields, type FieldErrors } from "./shared/form.ts";
 import { useScreenRead } from "./shared/read.ts";
 import { useWriter } from "./shared/use-writer.ts";
-import type { WriteOutcome } from "./shared/write.ts";
+import type { UnconfirmedWrite, WriteOutcome } from "./shared/write.ts";
 
 // オーガナイザーの会話（R15 と、R2 の PC とタブレットの幅の右の段）。項目の種類ごとの出し方・立てた人だけの入力欄・取り下げ
 // （screens.md の「オーガナイザー（一覧と会話）」、organizer.md の「会話の項目」）
@@ -142,6 +142,28 @@ function Item({ row, canWithdraw, onWithdraw }: { row: ShownRow; canWithdraw: bo
   }
 }
 
+// 送った結果ごとに入力欄の下へ出す文。送れた・止めたときは null
+function sendNote(outcome: WriteOutcome): MessageKey | null {
+  switch (outcome.kind) {
+    case "queued":
+    case "confirmed":
+    case "aborted":
+      return null;
+    case "rejected":
+      return reasonKey(outcome.reason);
+    case "offline":
+      return "common.needsConnection";
+    case "unconfirmed":
+      return "screens.organizerChat.states.sendUnconfirmed";
+    case "resume":
+      return "write.resume.note";
+    case "busy":
+      return "write.busy";
+    default:
+      return "screens.organizerChat.states.sendFailed";
+  }
+}
+
 type ComposerProps = { onSend: (values: { kind: HumanKind; body: string }) => Promise<WriteOutcome | null> };
 
 function Composer({ onSend }: ComposerProps) {
@@ -161,12 +183,8 @@ function Composer({ onSend }: ComposerProps) {
     setErrors({});
     const outcome = await onSend(values);
     if (outcome === null) return;
-    if (outcome.kind === "queued" || outcome.kind === "confirmed") {
-      setBody("");
-      setNote(null);
-    } else if (outcome.kind === "rejected") setNote(reasonKey(outcome.reason));
-    else if (outcome.kind === "offline") setNote("common.needsConnection");
-    else if (outcome.kind !== "aborted") setNote("screens.organizerChat.states.sendFailed");
+    if (outcome.kind === "queued" || outcome.kind === "confirmed") setBody("");
+    if (outcome.kind !== "aborted") setNote(sendNote(outcome));
   };
   const bodyError = errors["body"];
   return (
@@ -240,6 +258,9 @@ export function Conversation({ client: anyClient, io, self, organizer, returnTo 
   const [local, setLocal] = useState<Local[]>([]);
   // 取り下げを押した項目は、結果を待たずに隠す
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+  // 送る列へ置いた取り下げの件。送り終えた後に読み直した行で、隠したままにするかを決める。
+  // 値は外すと決めた時点の写し（これと違う写しが届いてから決める）
+  const released = useRef(new Map<string, unknown>());
   const [note, setNote] = useState<MessageKey | null>(null);
   const creator = isCreator(organizer, self);
   const ended = organizer.state === "ended";
@@ -256,8 +277,19 @@ export function Conversation({ client: anyClient, io, self, organizer, returnTo 
   const [blind, setBlind] = useState<{ values: { kind: HumanKind; body: string }; done: (o: WriteOutcome) => void } | null>(null);
   const ctx = { ids: { organizer_id: organizerId } };
 
-  const settle = (outcome: WriteOutcome, values: { kind: HumanKind; body: string }) => {
-    if (outcome.kind === "queued") {
+  // 結果を確かめられていない投稿の記録。残っている間は同じ会話への投稿が同じ記録を返すので、
+  // 「確かめ直す」と「新しく送る」（確認のダイアログの後）を出す
+  const [left, setLeft] = useState<UnconfirmedWrite | null>(null);
+  const [anewOpen, setAnewOpen] = useState(false);
+
+  const settle = (outcome: WriteOutcome, values: { kind: HumanKind; body: string } | null) => {
+    if (outcome.kind === "resume") setLeft(outcome.pending);
+    else if (outcome.kind === "unconfirmed") {
+      // 届いたかどうかが分からない。会話を読み直し、記録が残っていれば確かめ直せるようにする
+      setLeft(outcome.row === "not_confirmed" ? null : outcome.pending);
+      reload();
+    } else if (outcome.kind !== "busy" && outcome.kind !== "aborted") setLeft(null);
+    if (outcome.kind === "queued" && values !== null) {
       const entry = { answerTag: outcome.answerTag, ...values, at: new Date(now()).toISOString() };
       setLocal((list) => [...list, entry]);
       // 端末が送り終えて読み直すまでは、押した項目を先に出しておく
@@ -283,15 +315,65 @@ export function Conversation({ client: anyClient, io, self, organizer, returnTo 
     blind.done(outcome);
   };
 
-  const withdraw = async (row: ShownRow) => {
-    const key = row.message_id ?? row.answer_tag ?? "";
-    // 取り下げられなかった項目は元に戻す
-    const unhide = () =>
+  const unhideKey = useCallback(
+    (key: string) =>
       setHidden((set) => {
         const next = new Set(set);
         next.delete(key);
         return next;
-      });
+      }),
+    [],
+  );
+
+  // 今の写し。読めていないときは null
+  const source: readonly ShownRow[] | null =
+    read.kind === "rows" || read.kind === "empty" ? read.value : read.kind === "offline" ? (read.value ?? null) : null;
+  const sourceRef = useRef(source);
+  sourceRef.current = source;
+
+  // 送る列の取り下げは後で拒まれることがある（409 already_delivered など）。送り終えて読み直した写しで、
+  // 項目がまだ取り下げられていなければ会話へ戻し、取り下げられなかったことを出す
+  useEffect(() => {
+    if (source === null) return;
+    for (const [key, before] of released.current) {
+      if (before === source) continue;
+      released.current.delete(key);
+      unhideKey(key);
+      const row = source.find((r) => r.message_id === key || r.answer_tag === key);
+      if (row !== undefined && row.withdrawn_at === null) {
+        setNote(row.delivered_at === null ? "screens.organizerChat.states.withdrawFailed" : reasonKey("already_delivered"));
+      }
+    }
+  }, [source, unhideKey]);
+
+  // 送る列へ置いた取り下げを送り終えたら読み直し、読み直した行で隠すかを決める
+  const releaseAfterQueued = (key: string) => {
+    void afterQueued().then(() => {
+      released.current.set(key, sourceRef.current);
+    });
+  };
+
+  const recheckLeft = async () => {
+    if (left === null) return;
+    setNote(null);
+    const outcome = await writer.recheck(left);
+    settle(outcome, null);
+    setNote(sendNote(outcome));
+  };
+
+  const startLeftAnew = async () => {
+    setAnewOpen(false);
+    if (left === null) return;
+    setNote(null);
+    const outcome = await writer.startAnew(left);
+    settle(outcome, null);
+    setNote(sendNote(outcome));
+  };
+
+  const withdraw = async (row: ShownRow) => {
+    const key = row.message_id ?? row.answer_tag ?? "";
+    // 取り下げられなかった項目は元に戻す
+    const unhide = () => unhideKey(key);
     setHidden((set) => new Set(set).add(key));
     setNote(null);
     if (row.message_id === null) {
@@ -305,8 +387,8 @@ export function Conversation({ client: anyClient, io, self, organizer, returnTo 
         setLocal((list) => list.filter((l) => l.answerTag !== row.answer_tag));
         reload();
       } else if (result === "enqueued") {
-        // 取り下げの件を送る列に置いた。端末が送り終えたら読み直す
-        void afterQueued();
+        // 取り下げの件を送る列に置いた。端末が送り終えたら読み直し、取り下げられたかを読み直した行で決める
+        releaseAfterQueued(key);
       } else {
         // held: 送信が始まっていて、届いたかが分からない。保留の一覧で確かめてもらう
         // unconfirmed: 送り終えたが、項目の ID をまだ受け取っておらず取り下げられない
@@ -317,7 +399,7 @@ export function Conversation({ client: anyClient, io, self, organizer, returnTo 
       return;
     }
     const outcome = await writer.submit(WITHDRAW, {}, { ids: { message_id: row.message_id, organizer_id: organizerId } });
-    if (outcome.kind === "queued") void afterQueued();
+    if (outcome.kind === "queued") releaseAfterQueued(key);
     else if (outcome.kind === "confirmed") reload();
     else {
       // 取り下げられなかった項目は元に戻し、理由を出す
@@ -327,7 +409,7 @@ export function Conversation({ client: anyClient, io, self, organizer, returnTo 
     }
   };
 
-  const rows: ShownRow[] = read.kind === "rows" || read.kind === "empty" ? read.value : read.kind === "offline" ? (read.value ?? []) : [];
+  const rows: readonly ShownRow[] = source ?? [];
   const tags = new Set(rows.map((r) => r.answer_tag));
   const shown = [
     ...rows,
@@ -374,6 +456,16 @@ export function Conversation({ client: anyClient, io, self, organizer, returnTo 
           {t(note)}
         </p>
       )}
+      {left === null || ended || !creator ? null : (
+        <p className="nd-chat-left" data-state="unconfirmed">
+          <Button needsConnection={!io.online()} onClick={() => void recheckLeft()}>
+            {t("write.resume.recheck")}
+          </Button>
+          <Button needsConnection={!io.online()} onClick={() => setAnewOpen(true)}>
+            {t("write.resume.anew")}
+          </Button>
+        </p>
+      )}
       {ended ? null : creator ? <Composer onSend={send} /> : <p className="nd-note" data-composer="creator-only">{t("screens.organizerChat.states.creatorOnly")}</p>}
       <ConfirmDialog
         open={blind !== null}
@@ -385,6 +477,14 @@ export function Conversation({ client: anyClient, io, self, organizer, returnTo 
           blind?.done({ kind: "aborted" });
           setBlind(null);
         }}
+      />
+      <ConfirmDialog
+        open={anewOpen}
+        title={t("write.resume.title")}
+        body={t("write.resume.body")}
+        confirmLabel={t("write.resume.anew")}
+        onConfirm={() => void startLeftAnew()}
+        onClose={() => setAnewOpen(false)}
       />
     </section>
   );

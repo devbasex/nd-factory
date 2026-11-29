@@ -20,7 +20,7 @@ import { Conversation, type OrganizerRow } from "./conversation.tsx";
 import { checkFields, type FieldErrors } from "./shared/form.ts";
 import { useScreenRead } from "./shared/read.ts";
 import { useWriter } from "./shared/use-writer.ts";
-import type { WriteOutcome } from "./shared/write.ts";
+import type { UnconfirmedWrite, WriteOutcome } from "./shared/write.ts";
 
 // R2 オーガナイザーの一覧と、PC とタブレットの幅の右の段の会話（screens.md の「オーガナイザー（一覧と会話）」）
 
@@ -208,7 +208,36 @@ export function OrganizersScreen({ client, io, self }: RouteScreenProps<"R2">) {
     blind.done(created(await writer.startAnew({ op: "organizers.create", values: blind.values, ctx: { ids: {} } })));
   };
 
+  // 結果を確かめられていない「立てる」の記録。残っている間は、どの「立てる」も同じ記録を返すので、
+  // 「確かめ直す」と「新しく立てる」（確認のダイアログの後）を出す
+  const [left, setLeft] = useState<UnconfirmedWrite | null>(null);
+  const [leftNote, setLeftNote] = useState<MessageKey | null>(null);
+  const [anewOpen, setAnewOpen] = useState(false);
+  const recheckLeft = async () => {
+    if (left === null) return;
+    setLeftNote(null);
+    setLeftNote(created(await writer.recheck(left)));
+  };
+  const startLeftAnew = async () => {
+    setAnewOpen(false);
+    if (left === null) return;
+    setLeftNote(null);
+    setLeftNote(created(await writer.startAnew(left)));
+  };
+
   const created = (outcome: WriteOutcome): MessageKey | null => {
+    if (outcome.kind === "resume") {
+      setLeft(outcome.pending);
+      return "write.resume.note";
+    }
+    if (outcome.kind === "unconfirmed") {
+      // 立ったかどうかが分からない。一覧を読み直し、記録が残っていれば確かめ直せるようにする
+      read.reload();
+      setLeft(outcome.row === "not_confirmed" ? null : outcome.pending);
+      return "screens.organizers.states.createUnconfirmed";
+    }
+    if (outcome.kind === "busy") return "write.busy";
+    setLeft(null);
     if (outcome.kind === "confirmed") {
       const made = outcome.item as Partial<OrganizerRow>;
       if (typeof made.organizer_id === "string" && typeof made.project_id === "string") {
@@ -301,6 +330,21 @@ export function OrganizersScreen({ client, io, self }: RouteScreenProps<"R2">) {
     <>
       <TopBar title={t("routes.organizers.title")} action={value !== null && value.organizers.length > 0 ? createButton : undefined} />
       {creating ? <CreateForm projects={projects} onCreate={create} onCancel={() => setCreating(false)} /> : null}
+      {left === null ? null : (
+        <section className="nd-form" data-state="unconfirmed">
+          <Button needsConnection={!online} onClick={() => void recheckLeft()}>
+            {t("write.resume.recheck")}
+          </Button>
+          <Button needsConnection={!online} onClick={() => setAnewOpen(true)}>
+            {t("screens.organizers.actions.createAnew")}
+          </Button>
+        </section>
+      )}
+      {leftNote === null ? null : (
+        <p className="nd-note" role="status">
+          {t(leftNote)}
+        </p>
+      )}
       {body}
       <ConfirmDialog
         open={blind !== null}
@@ -312,6 +356,14 @@ export function OrganizersScreen({ client, io, self }: RouteScreenProps<"R2">) {
           blind?.done(null);
           setBlind(null);
         }}
+      />
+      <ConfirmDialog
+        open={anewOpen}
+        title={t("write.resume.title")}
+        body={t("write.resume.body")}
+        confirmLabel={t("screens.organizers.actions.createAnew")}
+        onConfirm={() => void startLeftAnew()}
+        onClose={() => setAnewOpen(false)}
       />
     </>
   );

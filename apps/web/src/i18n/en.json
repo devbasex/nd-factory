@@ -197,7 +197,8 @@
       },
       "actions": {
         "create": "Start an organizer",
-        "showList": "Show the list"
+        "showList": "Show the list",
+        "createAnew": "Start a new one"
       },
       "items": {
         "stopped": "Stopped",
@@ -214,7 +215,8 @@
         "ended": "Ended",
         "waiting": "Waiting for input",
         "responding": "Responding",
-        "createFailed": "Could not start the organizer"
+        "createFailed": "Could not start the organizer",
+        "createUnconfirmed": "Could not confirm whether the organizer was started. The list was reloaded; if it is not there, start it again"
       }
     },
     "organizerChat": {
@@ -229,6 +231,7 @@
         "delivered": "Delivered",
         "creatorOnly": "Only the person who started this organizer can send",
         "sendFailed": "Could not send",
+        "sendUnconfirmed": "Could not confirm whether it reached the organizer. The conversation was reloaded; if it is not there, send it again",
         "withdrawFailed": "Could not withdraw",
         "withdrawHeld": "Could not withdraw because sending had already started. Check whether it reached the organizer in \"Operations that were not sent\"",
         "withdrawUnconfirmed": "It was just sent, so it cannot be withdrawn yet. Reload the conversation and try again",
@@ -290,6 +293,14 @@
       "title": "The result of an earlier operation is not confirmed",
       "body": "This device cannot confirm the result of an earlier operation, so sending again may deliver it twice. Send it as new?",
       "action": "Send as new"
+    },
+    "busy": "Another tab is checking the result of the same operation. Try again in a moment",
+    "resume": {
+      "note": "The result of the same operation sent earlier is not confirmed yet. Check it again, or send it as new",
+      "recheck": "Check again",
+      "anew": "Send as new",
+      "title": "The earlier operation may have arrived",
+      "body": "If the earlier operation reached the server, sending it as new will apply it twice. Send it as new?"
     }
   }
 }
