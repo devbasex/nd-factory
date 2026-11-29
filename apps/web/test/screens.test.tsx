@@ -1,7 +1,7 @@
 import { act } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { App, type AppDeps, type FrameState, useFrameData } from "../src/app/App.tsx";
+import { App, type AppDeps, type FrameState, frameStateOf, useFrameData } from "../src/app/App.tsx";
 import { frameClientOf, type RouteParams } from "../src/app/operations.ts";
 import type { RouteId } from "../src/routes/route-table.ts";
 import type { BootState } from "../src/app/boot.ts";
@@ -293,12 +293,12 @@ describe("useFrameData", () => {
       }
     });
 
-  // 描いた枠の状態を外へ渡す。ルートの値は描き直しで替える
+  // 描いた枠の状態を外へ渡す。Ready と同じく、読み出しはルートを替えても残る 1 つの部品が持ち、ルートの値は描き直しで替える
   function probe(send: ApiSender, route: RouteId, params: RouteParams) {
     const client = frameClientOf(send);
     const seen: { frame: FrameState | null } = { frame: null };
     function Probe({ route: r, params: p }: { route: RouteId; params: RouteParams }) {
-      seen.frame = useFrameData(client, r, p, true);
+      seen.frame = frameStateOf(useFrameData(client, r === "R1", true), r, p);
       return null;
     }
     const view = render(<Probe route={route} params={params} />);
@@ -357,6 +357,47 @@ describe("useFrameData", () => {
     expect(seen.frame?.counts).toBeNull();
     expect(seen.frame?.role(null)).toBe("unknown");
     expect(seen.frame?.sprintsPath).toBeNull();
+  });
+
+  it("画面を移っても場所の一覧と役割を読み直さずに残し、つながっていなくても場所のメニューに出す", async () => {
+    window.history.replaceState(null, "", `/t/${TEAM_A}`);
+    let online = true;
+    const listeners = new Set<() => void>();
+    const connectivity = {
+      online: () => online,
+      subscribe: (l: () => void) => (listeners.add(l), () => void listeners.delete(l)),
+    };
+    const send = sender();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const { createRoot } = await import("react-dom/client");
+    const root = createRoot(host);
+    const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, relogin: async () => {}, api: API };
+    await act(async () => root.render(<App deps={deps({ connectivity, sender: () => send })} state={ready} />));
+    const menu = () => host.querySelector<HTMLButtonElement>(".nd-place button[aria-expanded]");
+    const placeLink = (name: string) => [...host.querySelectorAll(".nd-place a")].find((a) => a.textContent === name);
+    click(menu());
+    await vi.waitFor(() => expect(placeLink("acme-web")).toBeDefined());
+    const reads = (name: string) => send.mock.calls.filter(([call]) => call.name === name).length;
+    const before = { teams: reads("teams.list"), projects: reads("projects.list") };
+
+    // つながりが切れた後に、場所のメニューから別の画面へ移る
+    await act(async () => {
+      online = false;
+      for (const l of listeners) l();
+    });
+    click(placeLink("acme-web"));
+    await settle();
+    expect(window.location.pathname).toBe(`/p/${PROJECT}`);
+    click(menu());
+    expect(placeLink("acme")).toBeDefined();
+    expect(placeLink("acme-lab")).toBeDefined();
+    expect(placeLink("acme-web")).toBeDefined();
+    expect({ teams: reads("teams.list"), projects: reads("projects.list") }).toEqual(before);
+
+    act(() => root.unmount());
+    host.remove();
+    window.history.replaceState(null, "", "/");
   });
 
   it("サインインの画面では枠の操作を読まない", async () => {
