@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { createClock } from "@nd-factory/core/clock";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createSender } from "../../src/offline/send.ts";
 import { createSync, type ListResult, type ScreenRead, type SyncDeps } from "../../src/offline/sync.ts";
@@ -36,6 +37,7 @@ async function setup() {
     wait: t.wait,
     cache: t.cache,
     send: t.sender,
+    clock: { ...createClock(), epochMs: () => t.state.wall },
     ops: OPS,
     perfNow: () => t.state.perf,
     wallNow: () => t.state.wall,

@@ -19,10 +19,26 @@ afterEach(unmountAll);
 
 const settle = () => act(async () => {});
 
+// 押したときに組む件。中身は端末のデータの口へそのまま渡ることだけを見る
+const drafted = (operation: string, targetId: string) => ({
+  operation,
+  targetId,
+  projectId: null,
+  input: {},
+  item: { id: targetId },
+  localId: `local-${targetId}`,
+  idempotencyKey: null,
+});
+const action = (label: string, operation: string, targetId: string): PlaceholderAction => ({
+  label,
+  operation,
+  targetId,
+  draft: () => drafted(operation, targetId),
+});
 const ACTIONS: PlaceholderAction[] = [
-  { label: "承認する", operation: "approvals.answer", targetId: "apr_1", projectId: "prj_1", input: {} },
-  { label: "既読にする", operation: "notices.mark_read", targetId: "ntc_1", projectId: null, input: {} },
-  { label: "チームを作る", operation: "teams.create", targetId: "new", projectId: null, input: {} },
+  action("承認する", "approvals.answer", "apr_1"),
+  action("既読にする", "notices.mark_read", "ntc_1"),
+  action("チームを作る", "teams.create", "new"),
 ];
 
 function fakeView(initial: Partial<DeviceSnapshot> = {}) {
@@ -67,7 +83,7 @@ describe("仮の画面の操作", () => {
     expect(host.textContent).toContain("つながると使えます");
     expect(buttonNamed(host, "承認する")?.disabled).toBe(false);
     click(buttonNamed(host, "既読にする"));
-    expect(view.press).toHaveBeenCalledWith({ operation: "notices.mark_read", targetId: "ntc_1", projectId: null, input: {} });
+    expect(view.press).toHaveBeenCalledWith(drafted("notices.mark_read", "ntc_1"));
   });
 
   it("つながっていれば、つながってから押す操作は押せる（送る列には入れない）", async () => {

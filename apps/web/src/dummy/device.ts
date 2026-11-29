@@ -1,11 +1,15 @@
-import { createClock } from "@nd-factory/core/clock";
+import { defineOperation, okItem, type OperationDef } from "@nd-factory/contracts/operation";
+import { OPERATIONS } from "@nd-factory/contracts/operations";
+import { type Clock, createClock } from "@nd-factory/core/clock";
+import { z } from "zod";
 import { createLogger } from "@nd-factory/core/log";
 import { createDeviceView, type DeviceView } from "../app/device-view.ts";
 import type { ApiSender } from "../offline/api-transport.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
 import { seal, tagOf } from "../offline/crypto.ts";
 import { createOwner, openDeviceDb, readOwner } from "../offline/db.ts";
-import { createOutbox } from "../offline/outbox.ts";
+import { buildItem } from "../offline/item-build.ts";
+import { createOutbox, type Draft } from "../offline/outbox.ts";
 import { createSendWait } from "../offline/send-wait.ts";
 import type { ScreenRead } from "../offline/sync.ts";
 import type { PlaceholderAction } from "../screens/placeholder.tsx";
@@ -17,21 +21,57 @@ const FINGERPRINT = "example-fingerprint";
 const PROJECT = "prj_example";
 const TEAM = "team_example";
 
-const approval = (targetId: string, label: string): PlaceholderAction => ({
-  label,
-  operation: "approvals.answer",
-  targetId,
-  projectId: PROJECT,
-  input: { comment: "作り物のコメント" },
-  check: { version: 1, material_digest: "example-digest" },
-});
-const notice = (targetId: string, label: string): PlaceholderAction => ({
-  label,
-  operation: "notices.mark_read",
-  targetId,
-  projectId: null,
-  input: {},
-});
+// 仮の画面の操作のアイテムの形。操作の形はまだ未定なので、ダミーの送り先が読む対象の ID（id）を持つ作り物の形で組む。
+// 仮の画面と一緒に消す（#28 の Task 9）
+const standIn = (name: string, item: z.ZodType): OperationDef =>
+  defineOperation({
+    name,
+    features: ["F1"],
+    access: "write",
+    delegationKind: "run",
+    idempotencyKey: OPERATIONS.some((op) => op.name === name && op.idempotencyKey),
+    item,
+    result: okItem(z.strictObject({ id: z.string() })),
+    owner: "#28",
+  });
+const KEY = { idempotency_key: z.string().optional() };
+const STAND_IN_OPS: readonly OperationDef[] = [
+  standIn("approvals.answer", z.strictObject({ id: z.string(), comment: z.string(), version: z.number(), material_digest: z.string(), ...KEY })),
+  standIn("notices.mark_read", z.strictObject({ id: z.string(), ...KEY })),
+  standIn("teams.create", z.strictObject({ id: z.string(), ...KEY })),
+];
+
+function action(
+  label: string,
+  base: { operation: string; targetId: string; projectId: string | null; input: Record<string, unknown>; check?: Record<string, string | number> },
+  clock: Clock,
+): PlaceholderAction {
+  const draft = (): Draft => {
+    const built = buildItem(
+      { operation: base.operation, fields: base.input, ids: { id: base.targetId }, ...(base.check === undefined ? {} : { check: base.check }) },
+      { clock, ops: STAND_IN_OPS },
+    );
+    if (!built.ok) throw new Error(`仮の画面の操作を組めない: ${base.operation}`);
+    return { ...base, item: built.item, localId: built.localId, idempotencyKey: built.idempotencyKey };
+  };
+  return { label, operation: base.operation, targetId: base.targetId, draft };
+}
+
+const dummyClock = createClock();
+const approval = (targetId: string, label: string): PlaceholderAction =>
+  action(
+    label,
+    {
+      operation: "approvals.answer",
+      targetId,
+      projectId: PROJECT,
+      input: { comment: "作り物のコメント" },
+      check: { version: 1, material_digest: "example-digest" },
+    },
+    dummyClock,
+  );
+const notice = (targetId: string, label: string): PlaceholderAction =>
+  action(label, { operation: "notices.mark_read", targetId, projectId: null, input: {} }, dummyClock);
 
 export const DUMMY_ACTIONS: readonly PlaceholderAction[] = [
   approval("apr_example-open", "承認する（受付中）"),
@@ -39,7 +79,7 @@ export const DUMMY_ACTIONS: readonly PlaceholderAction[] = [
   approval("apr_example-changed", "承認する（資料が変わった）"),
   notice("ntc_example-1", "通知 1 を既読にする"),
   notice("ntc_example-2", "通知 2 を既読にする"),
-  { label: "チームを作る", operation: "teams.create", targetId: "team_example-new", projectId: null, input: {} },
+  action("チームを作る", { operation: "teams.create", targetId: "team_example-new", projectId: null, input: {} }, dummyClock),
 ];
 
 // 対象の ID の末尾で、サーバーの今の状態を作り分ける
@@ -85,8 +125,7 @@ export async function openDummyDevice(connectivity: Connectivity, pending: boole
   const empty: ScreenRead = { kind: "ok", snapshots: [], lists: [], missing: [] };
   const channel = new BroadcastChannel("nd-device");
   if (pending && (await db.count("outbox")) === 0) {
-    const { label: _label, ...draft } = DUMMY_ACTIONS[0]!;
-    await createOutbox({ db, clock }).enqueue(owner, { ...draft, pressedFloor: clock.epochMs() });
+    await createOutbox({ db, clock }).enqueue(owner, { ...DUMMY_ACTIONS[0]!.draft(), pressedFloor: clock.epochMs() });
   }
   return createDeviceView({
     db,

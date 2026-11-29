@@ -3,8 +3,9 @@ import { createClock } from "@nd-factory/core/clock";
 import { beforeEach, describe, expect, it } from "vitest";
 import { unseal } from "../../src/offline/crypto.ts";
 import { MissingCheckError } from "../../src/offline/operation-classes.ts";
-import { createOutbox, type Draft, type OutboxItem } from "../../src/offline/outbox.ts";
+import { createOutbox, type Draft, localIdOf, type OutboxItem } from "../../src/offline/outbox.ts";
 import { freshIndexedDb, openDb, OTHER_USER, signedIn } from "./support.ts";
+import { drafted } from "./drafts.ts";
 
 beforeEach(freshIndexedDb);
 
@@ -16,14 +17,14 @@ async function setup() {
   return { db, keys, owner, outbox, setNow: (ms: number) => void (now = ms) };
 }
 
-const answer = (targetId: string, reason = "example-reason"): Draft => ({
+const answer = (targetId: string, reason = "example-reason"): Draft => drafted({
   operation: "approvals.answer",
   targetId,
   projectId: "p-example",
   input: { answer: "approve", reason },
   check: { version: 3, material_digest: "sha256:example" },
 });
-const message = (text: string): Draft => ({
+const message = (text: string): Draft => drafted({
   operation: "organizer_messages.create",
   targetId: "org-example",
   projectId: "p-example",
@@ -33,6 +34,24 @@ const message = (text: string): Draft => ({
 const texts = (items: OutboxItem[]) => items.map((i) => (i.input as { text?: string; reason?: string }).text ?? (i.input as { reason: string }).reason);
 
 describe("送る列", () => {
+  it("件は Draft のアイテム・localId・冪等キーをそのまま持ち、新しいキーも識別子も作らない", async () => {
+    const { db, owner, outbox } = await setup();
+    const draft = answer("a");
+    const item = await outbox.enqueue(owner, draft);
+    expect(item).toMatchObject({ item: draft.item, localId: draft.localId, idempotencyKey: draft.idempotencyKey });
+    expect(localIdOf(item)).toBe(draft.localId);
+    // 同じ localId の件は 1 つだけになる
+    await expect(outbox.enqueue(owner, { ...draft, targetId: "b" })).rejects.toThrow();
+    expect(await db.count("outbox")).toBe(1);
+    db.close();
+  });
+
+  it("旧形式の件の識別子は今までの冪等キーで、どちらも無ければ作れない", () => {
+    expect(localIdOf({ idempotencyKey: "key-legacy" })).toBe("key-legacy");
+    expect(localIdOf({ localId: "local", idempotencyKey: null })).toBe("local");
+    expect(() => localIdOf({ idempotencyKey: null })).toThrow();
+  });
+
   it("時計が戻っても押した順に読め、IndexedDB に平文の ID と入力が無い", async () => {
     const { db, owner, outbox, setNow } = await setup();
     await outbox.enqueue(owner, message("one"));

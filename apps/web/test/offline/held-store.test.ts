@@ -4,11 +4,12 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { AuthzRecord } from "../../src/offline/authz.ts";
 import { createHeldStore, type HeldItem, visibleFieldsOf } from "../../src/offline/held-store.ts";
 import { createOutbox, type Draft } from "../../src/offline/outbox.ts";
+import { type DraftBase, drafted } from "./drafts.ts";
 import { freshIndexedDb, openDb, signedIn } from "./support.ts";
 
 beforeEach(freshIndexedDb);
 
-const draft: Draft = {
+const draft: DraftBase = {
   operation: "approvals.answer",
   targetId: "apr-example",
   projectId: "p-example",
@@ -20,7 +21,7 @@ async function heldOne(over: Partial<Draft> = {}) {
   const db = await openDb();
   const { owner } = await signedIn(db);
   const outbox = createOutbox({ db, clock: createClock() });
-  await outbox.enqueue(owner, { ...draft, ...over });
+  await outbox.enqueue(owner, drafted({ ...draft, ...over }));
   const [item] = (await outbox.readBatch()).items;
   await outbox.moveToHeld([item!.answerTag], "revoked");
   return { db, store: createHeldStore({ db, owner }), answerTag: item!.answerTag };

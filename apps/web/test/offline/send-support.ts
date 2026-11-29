@@ -6,6 +6,7 @@ import { createCacheStore } from "../../src/offline/cache-store.ts";
 import { operationClassOf } from "../../src/offline/operation-classes.ts";
 import { createOutbox, type Draft } from "../../src/offline/outbox.ts";
 import { createSendWait } from "../../src/offline/send-wait.ts";
+import { type DraftBase, drafted } from "./drafts.ts";
 import { openDb, signedIn, USER } from "./support.ts";
 
 // そろえ方のテストの準備。操作の形は未定なので、作り物の操作の表を使う
@@ -95,16 +96,22 @@ export async function sendSetup() {
     if (cls.check.includes("material_digest")) check["material_digest"] = "sha256:example";
     return { check };
   };
-  const enqueue = (operation: string, targetId = "target-example", over: Partial<Draft> = {}) =>
-    outbox.enqueue({ ...owner, flagged }, {
-      operation,
-      targetId,
-      projectId: "p-example",
-      input: { text: targetId },
-      pressedFloor: NOW,
-      ...checkOf(operation),
-      ...over,
-    });
+  const enqueue = (operation: string, targetId = "target-example", over: Partial<DraftBase> = {}) =>
+    outbox.enqueue(
+      { ...owner, flagged },
+      drafted(
+        {
+          operation,
+          targetId,
+          projectId: "p-example",
+          input: { text: targetId },
+          pressedFloor: NOW,
+          ...checkOf(operation),
+          ...over,
+        },
+        OPS,
+      ),
+    );
   return {
     db,
     keys,

@@ -178,6 +178,7 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
     wait,
     cache,
     send,
+    clock: d.clock,
     ops: d.ops,
     perfNow: d.perfNow,
     wallNow,
