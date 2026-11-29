@@ -605,7 +605,7 @@ function rowsOf(result: unknown): Row[] {
 // 読み出しが表にあるか、判別値の枝ごとに見本があるかを照らし、見本ごとに反映先の種類（afterKindOf。ダミーの選び方と同じ規則）で次を照らす。
 // 行を作る反映先（create）は、k 件目の成功の結果と読み出しの側の k 件目の見本が、createdIdsOf の取り方（一覧は行の ID、1 件の読み出しは反映先の項目）で同じ ID か。
 // 既にある行を変える一覧の反映先は、見本の鍵が一覧に現れうる行の ID とそろい、足す行が鍵の行を指すか。
-// 既にある対象を変える 1 件の読み出しの反映先は、ダミーが返す見本の先頭があるか
+// 既にある対象を変える 1 件の読み出しの反映先は、見本があり、並びの見本はどれも反映先の項目に対象の ID を持ち、その ID が重ならないか
 export function checkAfter(ops: readonly OperationDef[]): ExampleProblem[] {
   const problems: ExampleProblem[] = [];
   const byName = new Map(ops.map((op) => [op.name, op]));
@@ -640,6 +640,8 @@ export function checkAfter(ops: readonly OperationDef[]): ExampleProblem[] {
           checkModified(read, after, sample, add);
         } else if ((Array.isArray(sample) ? sample.length : Object.keys(sample).length) === 0) {
           add(`${target.read} の ${label} の書いた後の見本が空`);
+        } else if (Array.isArray(sample)) {
+          checkTargeted(sample, createdIdsOf(false, path).seen, `${target.read} の ${label}`, add);
         }
       }
     });
@@ -667,6 +669,18 @@ function checkCreated(
     else if (made.has(id)) add(`${k + 1} 件目の書き込みの成功の結果の ID が、前の件目の結果と重なる`);
     if (id !== null) made.add(id);
   }
+}
+
+// 対象の ID をアイテムから取る 1 件の読み出しの並びの見本: ダミーは、反映先の項目の item の値が読み出しの対象の ID と同じ見本を引く。
+// どの見本もその項目に ID を持ち、ID が重ならない（重なると、後の見本が引かれない）
+function checkTargeted(shown: readonly unknown[], idOf: (sample: unknown) => string | null, label: string, add: (problem: string) => void): void {
+  const ids = new Set<string>();
+  shown.forEach((sample, k) => {
+    const id = idOf(sample);
+    if (id === null) add(`${label} の書いた後の ${k + 1} 件目の見本が、反映先の項目に対象の ID を持たない`);
+    else if (ids.has(id)) add(`${label} の書いた後の ${k + 1} 件目の見本の対象の ID が、前の件目の見本と重なる`);
+    if (id !== null) ids.add(id);
+  });
 }
 
 // 既にある行を変える書き込み: 鍵が、一覧の normal の行と行を作る書き込みの行の ID とそろい、足す行が鍵の行の ID を項目に持つ

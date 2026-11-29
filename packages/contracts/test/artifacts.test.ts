@@ -33,6 +33,7 @@ import {
   NORMAL_COMMENT_IDS,
   PROJECT_A,
   REVIEW_FIELDS,
+  REVIEW_ID,
   SCREEN_FIXTURE_OPERATIONS,
 } from "./fixtures/screen-operations.ts";
 
@@ -861,6 +862,31 @@ describe("checkAfter", () => {
   it("1 件の読み出しの、既にある対象を変える書き込みの見本が空だと問題になる", () => {
     const after = { ...FIXTURE_REVIEW_GET.examples?.after, "fixture_reviews.answer.approved": [] };
     expect(checkAfter([withAfter(after), FIXTURE_REVIEW_ANSWER])).toEqual([expect.objectContaining({ problem: expect.stringContaining("空") })]);
+  });
+
+  it("対象の ID をアイテムから取る 1 件の読み出しの並びの見本は、どれも反映先の項目に異なる対象の ID を持つ", () => {
+    const other = `apr_01935b4e-7c2a-7d10-8f3e-${(120).toString(16).padStart(12, "0")}`;
+    const openedOf = (id: string) => ({ ok: true, item: { review_id: id, state: "waiting" } });
+    const open = defineOperation({
+      name: "fixture_reviews.open",
+      features: ["F1"],
+      access: "write",
+      delegationKind: "run",
+      item: z.strictObject({ review_id: idOf("apr"), title: z.string() }),
+      result: okItem(z.strictObject({ review_id: idOf("apr"), state: z.enum(["waiting"]) })),
+      after: [{ read: "fixture_reviews.get", target: "item.review_id" }],
+      owner: "#28",
+    });
+    const getWith = (samples: unknown[]) => withAfter({ ...FIXTURE_REVIEW_GET.examples?.after, "fixture_reviews.open": samples });
+    expect(checkAfter([getWith([openedOf(REVIEW_ID), openedOf(other)]), open])).toEqual([]);
+    for (const [samples, needle] of [
+      [[openedOf(REVIEW_ID), openedOf(REVIEW_ID)], "重なる"],
+      [[openedOf(REVIEW_ID), { ok: true, item: { state: "waiting" } }], "対象の ID を持たない"],
+    ] as const) {
+      expect(checkAfter([getWith([...samples]), open]), needle).toEqual([
+        expect.objectContaining({ operation: "fixture_reviews.open", problem: expect.stringContaining(needle) }),
+      ]);
+    }
   });
 
   it("z.enum で複数の答えをまとめた枝も、答えごとの見本を求める", () => {

@@ -13,6 +13,7 @@ import {
   type ItemOf,
   type OperationDef,
   type ResultOf,
+  resultItemFieldOf,
   resultSchemaOf,
   rowIdKeyOf,
   rowIdOf,
@@ -20,6 +21,7 @@ import {
 } from "./operation.ts";
 import { OPERATIONS } from "./operations/index.ts";
 import { requestProblemOf } from "./reasons.ts";
+import { bodyFaultOf } from "./request-body.ts";
 
 // 画面とテストが操作を呼ぶ口と、生成したダミーを返す送り手（設計の決定 16）。
 // 画面の外のコードのため、zod と操作の表だけを読み、React・DOM・node: の組み込みを import しない
@@ -123,6 +125,7 @@ export function httpTransport(opts: { baseUrl: string; fetch: typeof fetch; toke
 const UNAVAILABLE = { status: 503, body: { type: "about:blank", status: 503, reason: "unavailable" } } as const;
 const NOT_FOUND = { ok: false, status: 404, reason: "not_found" } as const;
 const KEY_REUSED = { ok: false, status: 422, reason: "idempotency_key_reused" } as const;
+const NOT_APPLIED = { ok: false, status: 409, reason: "not_applied" } as const;
 
 type Reply = { status: number; body: unknown };
 type Row = Record<string, unknown>;
@@ -136,16 +139,8 @@ function keyOf(item: unknown): string | null {
   return isRow(item) && typeof item["idempotency_key"] === "string" ? item["idempotency_key"] : null;
 }
 
-// 鍵の順によらない JSON の文字列（同じ冪等の鍵のアイテムの中身が同じかを比べる）
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-  if (isRow(value)) {
-    return `{${Object.keys(value)
-      .sort()
-      .map((k) => `${JSON.stringify(k)}:${canonical(value[k])}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(value) ?? "null";
+function isOk(body: unknown): boolean {
+  return isRow(body) && body["ok"] === true;
 }
 
 // 書き込みの見本を選ぶときの材料。ops は操作の表、docs は反映先の読み出しのダミー（反映先の種類を見本の形で決める）
@@ -217,23 +212,25 @@ function listRowIdKeyOf(read: DummyDoc, table: Record<string, AfterChange>): str
 }
 
 // 既にある行を変える書き込みの、変える行の ID。操作の定義が示す項目だけから取り、アイテムのほかの ID の項目は見ない。
-// 1 件の読み出しは反映先の項目（item.<項目>）の値、一覧は一覧の行の ID の項目と同じ名前のアイテムの項目の値（取り下げならアイテムの message_id）。
-// 取れなければ null
-export function changedRowIdOf(read: DummyDoc, target: AfterTarget, table: Record<string, AfterChange>, item: unknown): string | null {
+// 1 件の読み出しは反映先の項目の値（item.<項目> はアイテムの、result.item.<項目> は成功の結果の item の値）、
+// 一覧は一覧の行の ID の項目と同じ名前のアイテムの項目の値（取り下げならアイテムの message_id）。取れなければ null
+export function changedRowIdOf(read: DummyDoc, target: AfterTarget, table: Record<string, AfterChange>, item: unknown, result: unknown = null): string | null {
   if (!isRow(item)) return null;
   const path = afterPathOf(target.target);
-  const field = read.operation.endsWith(".list") ? listRowIdKeyOf(read, table) : path?.side === "item" ? path.field : null;
+  if (!read.operation.endsWith(".list")) return path === null ? null : afterTargetIdOf(path, item, result);
+  const field = listRowIdKeyOf(read, table);
   const id = field === null ? undefined : item[field];
   return typeof id === "string" ? id : null;
 }
 
-// 既にある行を変える書き込みが、反映先の読み出しの変えた後の見本に無い行を指すか。見本の上限で処理できない書き込みで、成功を返さない
-function lacksChangedRow(table: DummyTable, op: OperationDef, item: unknown): boolean {
+// 既にある行を変える書き込みが、反映先の読み出しの変えた後の見本に無い行を指すか。見本の上限で処理できない書き込みで、成功を返さない。
+// result は書き込みの成功の結果（反映先が result.item.<項目> のときの行の ID の取り元）
+function lacksChangedRow(table: DummyTable, op: OperationDef, item: unknown, result: unknown): boolean {
   return op.after.some((a) => {
     const read = table[a.read];
     const sample = read?.after[afterSampleKey(op.name, discriminatorOf(item, a.discriminator))];
     if (read == null || sample === undefined || Array.isArray(sample)) return false;
-    const id = changedRowIdOf(read, a, sample, item);
+    const id = changedRowIdOf(read, a, sample, item, result);
     return id === null || !Object.hasOwn(sample, id);
   });
 }
@@ -256,8 +253,9 @@ function writePathOf(ops: readonly OperationDef[], write: string, read: string):
 
 // 書いた後の記録の並びを、読み出しの見本へ先頭から当てはめる。一覧は normal の行に作った行を足し、変えた行を替えて足す行を足す。
 // 1 件の読み出しは、見本のある最後の書き込みの見本を返す。見本が並びのとき、反映先の種類（afterKindOf）が create なら成功の結果の ID で引き、
-// modify なら先頭を返す。当てはまる見本が 1 つも無ければ null
-function applyAfter(doc: DummyDoc, op: OperationDef, base: unknown, entries: readonly AfterEntry[], ops: readonly OperationDef[]): unknown | null {
+// modify なら、反映先の項目の item の値が読み出しの対象の ID（targetId）と同じ見本を引く（入力で ID を指定した作成で、別の ID の見本を返さない）。
+// 書き込みが操作の表に無ければ先頭を返す。当てはまる見本が 1 つも無ければ null
+function applyAfter(doc: DummyDoc, op: OperationDef, base: unknown, entries: readonly AfterEntry[], ops: readonly OperationDef[], targetId: string): unknown | null {
   const found = entries.flatMap((e) => {
     const sample = doc.after[sampleKey(e)];
     return sample === undefined ? [] : [{ e, sample }];
@@ -270,7 +268,8 @@ function applyAfter(doc: DummyDoc, op: OperationDef, base: unknown, entries: rea
     const { e, sample } = last;
     if (!Array.isArray(sample)) return e.kind === "modify" ? (sample[e.rowId]?.row ?? null) : null;
     const path = writePathOf(ops, e.write, op.name);
-    if (path === null || afterKindOf(false, path, sample) === "modify") return sample[0] ?? null;
+    if (path === null) return sample[0] ?? null;
+    if (afterKindOf(false, path, sample) === "modify") return sample.find((s) => resultItemFieldOf(s, path.field) === targetId) ?? null;
     return e.kind === "create" ? createdSampleOf(sample, e.resultId, createdIdsOf(false, path).seen) : null;
   }
   if (!isRow(base) || !Array.isArray(base["items"])) return null;
@@ -307,7 +306,7 @@ function pickRead(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPic
   for (const id of ids) {
     const entries = pick.after(op.name, id);
     if (entries.length === 0) continue;
-    const applied = applyAfter(doc, op, base, entries, ops);
+    const applied = applyAfter(doc, op, base, entries, ops, id);
     if (applied !== null) return { status: 200, body: applied };
   }
   return { status: 200, body: base };
@@ -368,6 +367,9 @@ export function createDummyTransport<N extends string>(
   return async (op, items) => {
     const now = pick();
     if (now.offline) throw new TypeError("ダミーのつながりが無い");
+    // 本文の誤り（同じ対象の重なり・数の上限）は、API と同じ検査で要求全体の 400 にする。冪等の鍵の照らしより先に効く
+    const fault = bodyFaultOf(items, op);
+    if (fault !== null) return { status: 400, body: { type: "about:blank", status: 400, reason: fault } };
     const doc = table[op.name] ?? null;
     if (doc === null) return UNAVAILABLE;
     const ctx: DummyContext = { ops, docs: table };
@@ -376,20 +378,21 @@ export function createDummyTransport<N extends string>(
     const createdCounts = new Map<string, number>();
     const pairKey = (read: string, id: string) => JSON.stringify([read, id]);
     const created: CreatedInRequest = (read, id) => createdCounts.get(pairKey(read, id)) ?? 0;
-    // 同じ要求の前のアイテムが成功した冪等の鍵と、そのアイテムの中身と結果。同じ鍵の後のアイテムは、中身が同じなら同じ結果を、違えば 422 を返す
-    const settled = new Map<string, { content: string; body: unknown }>();
+    // 同じ要求の前のアイテムが成功した冪等の鍵。同じ鍵と同じ中身のアイテムは本文の重なり（bodyFaultOf）で先に断つため、
+    // 同じ鍵の後のアイテムは中身が違うものだけで、422 を返す
+    const settled = new Set<string>();
+    // 前の要求で確定した結果（冪等の鍵の再送）を返したアイテムの位置
+    const replayedAt = new Set<number>();
     const replies = items.map((item, i): Reply => {
       const key = op.idempotencyKey ? keyOf(item) : null;
-      const earlier = key === null ? undefined : settled.get(key);
-      if (earlier !== undefined) {
-        return { status: 200, body: earlier.content === canonical(item) ? withoutOnceOnly(earlier.body, op.onceOnly) : KEY_REUSED };
-      }
+      if (key !== null && settled.has(key)) return { status: 200, body: KEY_REUSED };
       const replayed = key !== null && now.replay(key) !== null;
+      if (replayed) replayedAt.add(i);
       const reply = pickDummy(doc, op, item, now, { index: i, created, ops, docs: table });
       // 成功を返す書き込みが、変えた後の見本の無い行を指すなら、成功を返さずに要求全体の 503 にする（再読み込みで反映されない成功を返さない）
-      const succeeded = op.access === "write" && reply.status === 200 && isRow(reply.body) && reply.body["ok"] === true;
-      if (succeeded && lacksChangedRow(table, op, item)) return UNAVAILABLE;
-      if (succeeded && key !== null) settled.set(key, { content: canonical(item), body: reply.body });
+      const succeeded = op.access === "write" && reply.status === 200 && isOk(reply.body);
+      if (succeeded && lacksChangedRow(table, op, item, reply.body)) return UNAVAILABLE;
+      if (succeeded && key !== null) settled.add(key);
       if (succeeded && !replayed) {
         for (const t of targetsOf(op, item, ctx)) {
           if (t.kind !== "create") continue;
@@ -400,6 +403,11 @@ export function createDummyTransport<N extends string>(
       return reply;
     });
     const failed = replies.find((r) => r.status !== 200);
-    return failed ?? { status: 200, body: replies.map((r) => r.body) };
+    if (failed !== undefined) return failed;
+    const bodies = replies.map((r) => r.body);
+    // 全部か無かの操作は、今回のアイテムが 1 つでも失敗すれば今回の書き込みをすべて確定せず、成功したはずのアイテムに 409 not_applied を返す。
+    // 前の要求で確定した結果（冪等の鍵の再送）は、ほかのアイテムの失敗によらずそのまま返す（API の allOrNothing と同じ規則）
+    if (op.allOrNothing === null || !bodies.some((b, i) => !replayedAt.has(i) && !isOk(b))) return { status: 200, body: bodies };
+    return { status: 200, body: bodies.map((b, i) => (replayedAt.has(i) || !isOk(b) ? b : NOT_APPLIED)) };
   };
 }
