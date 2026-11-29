@@ -144,6 +144,11 @@
 - **変更内容:** R2 の一覧（止まったものが上・終わったものは 7 日以内だけ畳む）と、R15 の会話（入力欄は立てた人だけ・取り下げ・項目の種類ごとの出し方・答えの Markdown は `app-or-github`）を作る。会話の送信と取り下げの書いた後の見本を書く
 - **満たす受け入れ条件:** 3・4・5・6
 - **進め方:** 止まったオーガナイザーが動いているものより上に出る e2e → 通す最小実装 → 整理
+- **実装の中で決めたこと（2026-11-29、conductor。worker の報告の 3 つの問いへの答え）:**
+  - ID の種類のプレフィックス: オーガナイザーを `org`、会話の項目を `msg` とし、`docs/design/api.md` の「ID の種類のプレフィックス」の表と `packages/contracts/src/ids.ts` の `ID_KINDS` に足す。プレフィックスの数を数えるテスト（`values.test.ts` など）は 18 に直す。理由: 設計書の「操作の形の決め方」が ID を `<種類のプレフィックス>_<UUIDv7>` にすると定めており、表に無いと形を書けない。足すだけで、ほかの種類は変えない
+  - 立てた人の見分け方: `organizers.list`・`organizers.get` の結果の行に `created_by`（data.md の列）を持たせ、起動が読んだ自分の利用者の ID（`users-client.ts` の `UserRow` の `id`）を `RouteScreenProps` の `self` として画面へ渡して照らす。立てた人でない人と `ended` の場合は単体テスト（`screens.test.tsx`）で確かめ、ダミーの `role` は広げない。理由: 結果の行の項目は data.md の列で、画面だけの組み立ての項目を API に足さない。自分の ID は画面の口の値で、API の形を変えない
+  - キャッシュ中の項目の先映し: (a) `organizer_messages.create` を送る列へ置くとき、同じトランザクションで会話の写し（`organizer-messages`）の `items` の末尾に `answer_tag` つきの項目を先に映す。(b) `ScreenDevice` に `withdraw(answerTag)` を足す。(c) 書き込みの結果の `queued` に `answerTag` を持たせる。(d) ダミーの端末は、形の決まった操作の送る列の件をダミーの送り手（書いた後の記録つき）へ回す。対象ファイルに `apps/web/src/offline/`・`apps/web/src/screens/shared/write.ts`・`apps/web/src/dummy/device.ts` とそのテストを足す。理由: screens.md がキャッシュして送る操作を画面の写しに先に映すと定め、`send.ts` の `sentIdWrite`・`withdraw` もそれを前提にしている。先映しを書く場所が無いと受け入れ条件 5 を満たせない
+  - ルートごとのクライアントと画面の口（`routeClientOf`・`createScreenIo`）を App の組み立てへ通す配線も、この単位で行う。通した書き出しの `@internal` は外す
 
 ### Task 13: 承認待ちの一覧を作る（区切り 2 の後半。R16）
 
