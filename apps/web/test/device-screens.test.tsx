@@ -60,6 +60,7 @@ function fakeView(initial: Partial<DeviceSnapshot> = {}) {
       deny: async () => "session",
       readSnapshot: async () => ({ kind: "none" }),
       press: vi.fn(async () => {}),
+      subscribe: () => () => {},
     },
     idle: async () => {},
   };
