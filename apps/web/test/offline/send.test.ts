@@ -10,7 +10,7 @@ import { buildItem } from "../../src/offline/item-build.ts";
 import { createOutbox, type Outbox, type OutboxBody, type OutboxItem, outboxRowOf } from "../../src/offline/outbox.ts";
 import { classifyResult, createSender, type Round, type SendEvent } from "../../src/offline/send.ts";
 import { z } from "zod";
-import { denied, json, NOW, OPS, ok, sendSetup } from "./send-support.ts";
+import { ACCESS_LOST, denied, json, NOW, OPS, ok, sendSetup } from "./send-support.ts";
 import { freshIndexedDb } from "./support.ts";
 
 beforeEach(freshIndexedDb);
@@ -373,7 +373,8 @@ describe("送る列を送る", () => {
     const t = await setup();
     await t.enqueue("questions.answer", "first");
     await t.enqueue("questions.answer", "second");
-    t.replies.push(() => denied(403, "scope_insufficient"));
+    // 要求全体の理由（scope_insufficient など）は要素の結果に出ないので、操作が宣言した印の無い 403 を使う
+    t.replies.push(() => denied(403, ACCESS_LOST));
     expect(await t.run()).toBe("done");
     expect(t.counts.reconfirm).toBe(1);
     expect(t.sent()).toEqual(["first", "second"]);

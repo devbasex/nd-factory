@@ -1,4 +1,5 @@
 import { defineOperation, okItem, okList, type OperationDef } from "@nd-factory/contracts/operation";
+import type { ReasonDef } from "@nd-factory/contracts/reasons";
 import { createClock } from "@nd-factory/core/clock";
 import { z } from "zod";
 import { createApiSender } from "../../src/offline/api-transport.ts";
@@ -12,7 +13,11 @@ import { openDb, signedIn, USER } from "./support.ts";
 // そろえ方のテストの準備。操作の形は未定なので、作り物の操作の表を使う
 
 const any = z.looseObject({});
-const write = (name: string, idempotencyKey: boolean): OperationDef =>
+// 権限の喪失を示し得る 403（keepsAccess の印の無い理由）。共通の要素の理由の 403 は印を持つので、作り物の操作に足す
+export const ACCESS_LOST = "access_lost_example";
+const LOST: ReasonDef = { code: ACCESS_LOST, status: 403, when: "always" };
+
+const write = (name: string, idempotencyKey: boolean, reasons: readonly ReasonDef[] = []): OperationDef =>
   defineOperation({
     name,
     features: ["F1"],
@@ -21,6 +26,7 @@ const write = (name: string, idempotencyKey: boolean): OperationDef =>
     idempotencyKey,
     item: any,
     result: okItem(z.object({ id: z.string(), message_id: z.string().optional() })),
+    reasons,
     owner: "#1",
   });
 const list = (name: string): OperationDef =>
@@ -36,7 +42,7 @@ const list = (name: string): OperationDef =>
 
 export const OPS: OperationDef[] = [
   list("projects.list"),
-  write("questions.answer", true),
+  write("questions.answer", true, [LOST]),
   write("users.update", false),
   write("projects.close", false),
   write("organizer_messages.create", true),
