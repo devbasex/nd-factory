@@ -1019,10 +1019,16 @@ function cell(text: string): string {
   return text.replaceAll("|", "\\|");
 }
 
+// 定数・列挙・判別値の値を表に書く形。JSON の書き方にして、文字列は引用符で囲む（数の 1 は `1`、文字列の "1" は `"1"`）。
+// 型の欄（typeText）と枝の欄（branchTag）が同じ形で書き、型の違う同じ見た目の値を取り違えさせない
+function literalText(value: unknown): string {
+  return `\`${JSON.stringify(value)}\``;
+}
+
 // 入力欄の 1 つの項目の JSON Schema の型を表の文にする。表に出せない形は投げる
 function typeText(name: string, schema: JsonSchema): string {
-  if ("const" in schema) return `定数 \`${String(schema["const"])}\``;
-  if (Array.isArray(schema["enum"])) return `列挙（${schema["enum"].map((v) => `\`${String(v)}\``).join("・")}）`;
+  if ("const" in schema) return `定数 ${literalText(schema["const"])}`;
+  if (Array.isArray(schema["enum"])) return `列挙（${schema["enum"].map(literalText).join("・")}）`;
   const anyOf = schema["anyOf"];
   if (Array.isArray(anyOf)) {
     const others = (anyOf as JsonSchema[]).filter((s) => s["type"] !== "null");
@@ -1073,7 +1079,7 @@ function boundText(schema: JsonSchema): string {
 // 判別つきの union の枝の、判別の鍵の値（z.literal は const、z.enum は enum に出る）
 function branchTag(discriminator: string, prop: JsonSchema | undefined): string {
   const values = prop === undefined ? [] : "const" in prop ? [prop["const"]] : Array.isArray(prop["enum"]) ? prop["enum"] : [];
-  return `\`${discriminator}\` = ${values.map((v) => `\`${String(v)}\``).join("・")}`;
+  return `\`${discriminator}\` = ${(values as unknown[]).map(literalText).join("・")}`;
 }
 
 // 入力欄を持つ操作ごとの、入力欄・型・必須・上限の Markdown の表（generated/input-fields.md）。判別つきの union は枝ごとに行を出す

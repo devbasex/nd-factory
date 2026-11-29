@@ -282,7 +282,7 @@ flowchart LR
 | `mcp-tools.json` | 人だけでない入口 `user` の操作のツールの定義（名前・説明・入力・出力・注記）。今は 45 件 | #11 の `createMcpHandler`・#1 の対応の検査 |
 | `routes.json` | 操作ごとの `{method: "POST", path, operation, endpoint}`。GitHub の Webhook は載せない（I12 の外で、#5 が足す） | `ApiRoutes`・#1 の対応の検査 |
 | `reasons.json` | `{"request": […], "item": […], "operations": {"<操作>": […]}}`。`operations` の値は `itemReasonsOf(op)` の `code` と `status` | 画面の翻訳のファイルの鍵の検査（#12） |
-| `input-fields.md` | `fields` を持つ操作ごとの、入力欄・型・必須・上限の Markdown の表。判別つきの union は枝ごとに行を出し、`z.enum` の枝はその枝の判別値をすべて出す。数の端を含まない境界（`lt`・`gt`）は「10 未満」「0 より大きい」と書く。表に出せない型（`z.date` など）は生成を止める | 設計書と画面の文言を書く人 |
+| `input-fields.md` | `fields` を持つ操作ごとの、入力欄・型・必須・上限の Markdown の表。判別つきの union は枝ごとに行を出し、`z.enum` の枝はその枝の判別値をすべて出す。判別値・定数・列挙の値は、枝の欄でも型の欄でも JSON の書き方で出す。文字列は引用符で囲むので、数の `1` は `1`、文字列の `"1"` は `"1"` と出る。数の端を含まない境界（`lt`・`gt`）は「10 未満」「0 より大きい」と書く。表に出せない型（`z.date` など）は生成を止める | 設計書と画面の文言を書く人 |
 | `dummy/<操作>.json`・`dummy/index.json` | 操作ごとの `normal`・`empty`・`edge`・`failures`・`byRole`・`after`・`byProject` と、操作の名前からファイルへの対応。形の未定の操作は作らない（今は `index.json` と `waiting_counts.get.json`） | 画面のダミーの送信部品（#12・#28） |
 | `pending.json` | 形の未定の操作と受け持つ課題 | 計画 |
 

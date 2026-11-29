@@ -1243,12 +1243,12 @@ describe("buildInputFields", () => {
     expect(text).toContain("## `fixture_reviews.answer`");
     expect(text).toContain("## `fixture_comments.create`");
     expect(text).not.toContain("## `fixture_reviews.get`");
-    expect(text).toMatch(/\| `answer` = `request_changes` \| `reason` \| 文字列 \| 必須 \| 1〜2000 字 \|/);
+    expect(text).toMatch(/\| `answer` = `"request_changes"` \| `reason` \| 文字列 \| 必須 \| 1〜2000 字 \|/);
   });
 
   it("union の枝ごとに必須を出す", () => {
-    expect(text).toMatch(/\| `answer` = `rejected` \| `reason` \| 文字列 \| 任意 \| 1〜2000 字 \|/);
-    expect(text).toMatch(/\| `answer` = `approved` \| `answer` \| 定数 `approved` \| 必須 \| — \|/);
+    expect(text).toMatch(/\| `answer` = `"rejected"` \| `reason` \| 文字列 \| 任意 \| 1〜2000 字 \|/);
+    expect(text).toMatch(/\| `answer` = `"approved"` \| `answer` \| 定数 `"approved"` \| 必須 \| — \|/);
   });
 
   it("端を含まない数の境界を「より大きい」「未満」で出す", () => {
@@ -1264,7 +1264,16 @@ describe("buildInputFields", () => {
   it("z.enum の判別値の枝は、その枝の値をすべて出す", () => {
     const fields = z.discriminatedUnion("answer", [z.strictObject({ answer: z.literal("approved") }), z.strictObject({ answer: z.enum(["request_changes", "rejected"]) })]);
     const op = defineOperation({ ...FIXTURE_REVIEW_ANSWER, name: "fixture_enums.answer", fields, item: itemWith(fields, { review_id: idOf("apr"), version: z.int().min(1), idempotency_key: z.uuid() }), after: [] });
-    expect(buildInputFields([op])).toContain("| `answer` = `request_changes`・`rejected` | `answer` |");
+    expect(buildInputFields([op])).toContain('| `answer` = `"request_changes"`・`"rejected"` | `answer` | 列挙（`"request_changes"`・`"rejected"`） |');
+  });
+
+  it("数の 1 と文字列の \"1\" の判別値を、枝の欄と型の欄で見分けられる形で出す", () => {
+    const fields = z.discriminatedUnion("answer", [z.strictObject({ answer: z.literal(1) }), z.strictObject({ answer: z.literal("1"), reason: z.string().min(1).max(2000) })]);
+    const op = defineOperation({ ...FIXTURE_REVIEW_ANSWER, name: "fixture_mixed.answer", fields, item: itemWith(fields, { review_id: idOf("apr"), version: z.int().min(1), idempotency_key: z.uuid() }), after: [] });
+    const table = buildInputFields([op]);
+    expect(table).toContain("| `answer` = `1` | `answer` | 定数 `1` | 必須 | — |");
+    expect(table).toContain('| `answer` = `"1"` | `answer` | 定数 `"1"` | 必須 | — |');
+    expect(table).toContain('| `answer` = `"1"` | `reason` | 文字列 | 必須 | 1〜2000 字 |');
   });
 
   it("表に出せない型で投げる", () => {
