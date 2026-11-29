@@ -335,7 +335,7 @@ export function projectOf(row: unknown): string | null {
 
 // 既にある行を変える書き込みの成功の結果が、変えた後の行（row）と食い違わないか。結果の item が行自身の ID の項目（rowField）か
 // 所属のプロジェクトの ID（PROJECT_FIELD）を持つなら、どちらも row と同じ値のときだけ真で、持たない項目は照らさない。
-// ダミーの選び方（client.ts の modifyPoolOf）・成功の検査（changedInProject）・生成の照らし（artifacts.ts の checkAfter）が、この 1 つの規則で照らす
+// ダミーの選び方と生成の照らしの候補（after-pool.ts の successCandidatesOf）・成功の検査（client.ts の changedInProject）が、この 1 つの規則で照らす
 export function resultMatchesRow(result: unknown, row: unknown, rowField: string | null): boolean {
   const resultRow = rowField === null ? null : resultItemFieldOf(result, rowField);
   const resultProject = resultItemFieldOf(result, PROJECT_FIELD);
@@ -401,8 +401,8 @@ export function afterTargetIdOf(path: AfterPath, item: unknown, result: unknown)
   return path.side === "item" ? stringAt(item, path.field) : resultItemFieldOf(result, path.field);
 }
 
-// 書いた後の反映先の種類。create は行を作る書き込みで、読み出しの側の k 件目の見本を k 件目の成功の結果の ID で引き、組ごとに作った件数を数える。
-// modify は既にある対象を変える書き込みで、作った件数に数えない。読み出しの側の見本で決める。
+// 書いた後の反映先の種類。create は行を作る書き込みで、読み出しの側の見本を成功の結果の ID で引き、組ごとに使った結果の ID を記録する。
+// modify は既にある対象を変える書き込みで、使った結果に数えない。読み出しの側の見本で決める。
 // - 行の ID を鍵にした表: modify（変える行の見本で引く）
 // - 並びで、一覧の読み出しか、対象の ID を成功の結果から取る 1 件の読み出し: create
 // - 並びで、対象の ID をアイテムから取る 1 件の読み出し: modify（承認の答えや、入力で ID を指定した作成のように、その対象の状態を見本の先頭へ移す）

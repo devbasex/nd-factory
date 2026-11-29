@@ -3,6 +3,7 @@ import { type Faker, faker } from "@faker-js/faker";
 import { z } from "zod";
 import { createDocument } from "zod-openapi";
 import { fake, seed, setFaker } from "zod-schema-faker/v4";
+import { type AfterReadOf, successCandidatesOf } from "../src/after-pool.ts";
 import type { DummyDoc } from "../src/client.ts";
 import { SECRET_SHAPES } from "../src/data.ts";
 import { PREFIX_SHAPE } from "../src/settings.ts";
@@ -27,7 +28,6 @@ import {
   PROJECT_FIELD,
   projectOf,
   resultItemFieldOf,
-  resultMatchesRow,
   resultSchemaOf,
   rowIdOf,
   type Shape,
@@ -651,6 +651,7 @@ function rowsOf(result: unknown): Row[] {
 export function checkAfter(ops: readonly OperationDef[]): ExampleProblem[] {
   const problems: ExampleProblem[] = [];
   const byName = new Map(ops.map((op) => [op.name, op]));
+  const readOf = readOfTable(byName);
   for (const write of ops) {
     write.after.forEach((target, index) => {
       const add = (problem: string) => problems.push({ operation: write.name, scene: "after", index, problem });
@@ -664,10 +665,10 @@ export function checkAfter(ops: readonly OperationDef[]): ExampleProblem[] {
       const path = afterPathOf(target.target);
       if (path === null) return;
       // 診断には見本の名前（判別値を含む）を載せず、書き込みの名前と判別値の位置を載せる。判別値に誤って置いた秘密の値を CI の記録に出さない
-      const keys =
+      const keys: { key: string; label: string; value?: string }[] =
         target.discriminator === undefined
           ? [{ key: afterSampleKey(write.name), label: write.name }]
-          : discriminatorValuesOf(write.fields).map((v, i) => ({ key: afterSampleKey(write.name, v), label: `${write.name} の判別値の ${i + 1} 個目` }));
+          : discriminatorValuesOf(write.fields).map((v, i) => ({ key: afterSampleKey(write.name, v), label: `${write.name} の判別値の ${i + 1} 個目`, value: v }));
       const after = examplesOf(read).after;
       const list = read.verb === "list";
       const rowField = listRowIdFieldOf(read);
@@ -683,7 +684,7 @@ export function checkAfter(ops: readonly OperationDef[]): ExampleProblem[] {
       }
       // プロジェクト別の見本を持つ一覧は、作る行・変えた後の行・足す行がどのプロジェクトの行かを project_id で照らす
       const projects = list ? projectsOf(read) : null;
-      for (const { key, label } of keys) {
+      for (const { key, label, value } of keys) {
         const sample = after[key];
         if (sample === undefined) {
           add(`${target.read} に ${label} の書いた後の見本が無い`);
@@ -697,7 +698,7 @@ export function checkAfter(ops: readonly OperationDef[]): ExampleProblem[] {
           if (projects !== null) checkCreatedProjects(write, sample, projects, path, add);
         } else if (list && !Array.isArray(sample)) {
           checkModified(read, after, sample, rowField ?? "", target.appendedRef, projects, add);
-          if (projects !== null && path.field === PROJECT_FIELD) checkModifyResults(write, sample, rowField, createsRows(write, byName), add);
+          if (projects !== null && path.field === PROJECT_FIELD) checkModifyResults(write, sample, rowField, value, readOf, add);
         } else if ((Array.isArray(sample) ? sample.length : Object.keys(sample).length) === 0) {
           add(`${target.read} の ${label} の書いた後の見本が空`);
         } else if (Array.isArray(sample)) {
@@ -832,38 +833,44 @@ function checkModified(
   });
 }
 
+// 反映先の読み出しの材料（after-pool.ts の AfterReadOf）を、操作の定義の見本から組む。ダミーは生成したダミーから同じ形で組む
+function readOfTable(byName: ReadonlyMap<string, OperationDef>): AfterReadOf {
+  return (name) => {
+    const read = byName.get(name);
+    if (read === undefined) return undefined;
+    const examples = examplesOf(read);
+    return { list: read.verb === "list", rowField: listRowIdFieldOf(read), after: examples.after, byProject: examples.byProject };
+  };
+}
+
 // プロジェクト別の見本を持つ一覧で、プロジェクトの ID を反映先にして既にある行を変える書き込み: 変えた後の見本の鍵の行ごとに、
-// ダミーが選べる成功の結果（client.ts の modifyPoolOf と同じ resultMatchesRow で、変えた後の行と食い違わない結果）が 1 件以上ある。
-// 無いと、一覧に出たその行を更新するたびに要求全体の 503 になる。行を作る反映先も持つ書き込みは、ダミーが先頭の AFTER_ROWS 件から選ぶため、その中で探す。
-// 診断には鍵の値でなく位置を載せる
+// その行を更新するアイテム（判別値はこの見本の判別値、project_id は変えた後の行の値、行自身の ID は鍵）について、
+// ダミーが選べる成功の結果の候補（after-pool.ts の successCandidatesOf。ダミーと同じ規則）が 1 件以上ある。
+// 候補の規則は、判別値ごとに反映先の種類を決め、行を作る反映先があれば先頭の AFTER_ROWS 件に絞り、作る先のプロジェクトの条件と変える行の条件をすべて当てる。
+// 無いと、一覧に出たその行を更新するたびに要求全体の 503 になる。診断には鍵の値でなく位置を載せる
 function checkModifyResults(
   write: OperationDef,
   table: Record<string, AfterChange>,
   rowField: string | null,
-  creates: boolean,
+  value: string | undefined,
+  readOf: AfterReadOf,
   add: (problem: string) => void,
 ): void {
+  if (rowField === null) return;
+  // 判別の鍵は、どの反映先でも入力欄の同じ判別の鍵（checkAfter が照らす）。この見本が判別値を持たなければ、ほかの反映先の判別値をすべて試す
+  const discriminators = [...new Set(write.after.flatMap((t) => (t.discriminator === undefined ? [] : [t.discriminator])))];
+  const values = value !== undefined ? [value] : discriminators.length > 0 ? discriminatorValuesOf(write.fields) : [undefined];
   const normal = examplesOf(write).normal;
-  const results = creates ? normal.slice(0, AFTER_ROWS) : normal;
-  Object.values(table).forEach((change, k) => {
-    if (!results.some((result) => resultMatchesRow(result, change.row, rowField))) {
-      add(`変えた後の見本の ${k + 1} 個目の行に合う成功の結果が、書き込みの見本（normal${creates ? ` の先頭 ${AFTER_ROWS} 件` : ""}）に無い（その行の更新がいつも 503 になる）`);
+  Object.entries(table).forEach(([key, change], k) => {
+    for (const v of values) {
+      const item: Record<string, unknown> = { [PROJECT_FIELD]: projectOf(change.row) ?? undefined, [rowField]: key };
+      if (v !== undefined) for (const d of discriminators) item[d] = v;
+      const { creates, pool } = successCandidatesOf(write, item, normal, readOf);
+      if (pool.length > 0) continue;
+      const where = creates ? `normal の先頭 ${AFTER_ROWS} 件のうち、作る先と変える行の条件をすべて満たすもの` : "normal";
+      add(`変えた後の見本の ${k + 1} 個目の行に合う成功の結果が、書き込みの見本（${where}）に無い（その行の更新がいつも 503 になる）`);
+      return;
     }
-  });
-}
-
-// 書き込みが、どれかの反映先に行を作るか（反映先の種類が create の見本を持つか）。ダミーと同じ afterKindOf で決める
-function createsRows(write: OperationDef, byName: ReadonlyMap<string, OperationDef>): boolean {
-  return write.after.some((target) => {
-    const read = byName.get(target.read);
-    const path = afterPathOf(target.target);
-    if (read === undefined || path === null) return false;
-    const keys =
-      target.discriminator === undefined ? [afterSampleKey(write.name)] : discriminatorValuesOf(write.fields).map((v) => afterSampleKey(write.name, v));
-    return keys.some((key) => {
-      const sample = examplesOf(read).after[key];
-      return Array.isArray(sample) && afterKindOf(read.verb === "list", path, sample) === "create";
-    });
   });
 }
 
@@ -876,7 +883,7 @@ function projectsOf(read: OperationDef): ReadonlySet<string> | null {
 // プロジェクト別の見本を持つ一覧へ行を作る書き込み: ダミーが返す先頭の AFTER_ROWS 件の見本の行が、プロジェクト別の見本の鍵の project_id を持つ。
 // ダミーは読み出したプロジェクトと同じ project_id の行だけを一覧に足すため、どのプロジェクトにも属さない行は一覧に出ない。
 // k 件目の成功の結果が project_id を持てば、k 件目の見本の行と同じ値である（書き込みの応答と読み直した一覧で所属が食い違わない）。
-// 反映先がアイテムの project_id のときは、ダミーは作るプロジェクトの行の見本と組になる成功の結果だけから、そのプロジェクトに作った件数の次を選ぶ。
+// 反映先がアイテムの project_id のときは、ダミーは作るプロジェクトの行の見本と組になる成功の結果だけから、そのプロジェクトでまだ使っていない最初の結果を選ぶ。
 // そのため、プロジェクト別の見本の鍵のどのプロジェクトにも、先頭の AFTER_ROWS 件の中に 1 行以上の見本が要る（無いと、そのプロジェクトへの作成がいつも 503 になる）。
 // 診断にはプロジェクトの ID を載せず、鍵の位置を載せる
 function checkCreatedProjects(

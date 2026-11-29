@@ -14,7 +14,7 @@ import {
   type Transport,
 } from "../src/client.ts";
 import { z } from "zod";
-import { AFTER_ROWS, defineOperation, type ItemOf, itemWith, MAX_ITEMS, okItem, resultSchemaOf } from "../src/operation.ts";
+import { AFTER_ROWS, defineOperation, type ItemOf, itemWith, MAX_ITEMS, okItem, okList, resultSchemaOf } from "../src/operation.ts";
 import { OPERATIONS } from "../src/operations/index.ts";
 import { canonicalJson, itemFingerprintOf } from "../src/request-body.ts";
 import { FIXTURE_CREATE, FIXTURE_LIST, FIXTURE_OPERATIONS } from "./fixtures/operations.ts";
@@ -508,6 +508,128 @@ describe("pickDummy", () => {
     // 未使用の先頭の結果が A の行を指していても、B の行に合う結果を返す
     const res = await createDummyTransport(table, () => pickOf(), ops)(publish, [{ title: "t", board_id: rowB["board_id"], project_id: PROJECT_B }]);
     expect(res).toEqual({ status: 200, body: [normal[1]] });
+    // 後ろの候補（A の行の 2 つ目の結果）が先に使われていても、同じ ID を再び選ばず、候補の先頭の未使用の結果を返す
+    const rowA = rows[0] ?? {};
+    const usedLater = (read: string, id: string): readonly AfterEntry[] =>
+      read === "fixture_publishes.get" && id === publishIdOf(2) ? [{ write: "fixture_boards.publish", kind: "create", nth: 1, resultId: publishIdOf(2) }] : [];
+    const again = await createDummyTransport(table, () => pickOf({ after: usedLater }), ops)(publish, [{ title: "t", board_id: rowA["board_id"], project_id: PROJECT_A }]);
+    expect(again).toEqual({ status: 200, body: [normal[0]] });
+  });
+
+  // プロジェクト別の一覧で既にある行を変え、別のプロジェクト別の一覧へ写しを作る書き込み。A に 2 行、B に 1 行がある
+  const idAt = (prefix: string, n: number) => `${prefix}_00000000-0000-7000-8000-${String(n).padStart(12, "0")}`;
+  const [copyA1, copyA2, copyB] = [
+    { board_id: idAt("spr", 401), project_id: PROJECT_A, title: "a1" },
+    { board_id: idAt("spr", 402), project_id: PROJECT_A, title: "a2" },
+    { board_id: idAt("spr", 403), project_id: PROJECT_B, title: "b" },
+  ] as const;
+  const copyIdOf = (k: number) => idAt("spr", 500 + k);
+  const pageOf = (rows: readonly unknown[]) => ({ ok: true, items: rows, next_cursor: null });
+  // pointed は k 件目の成功の結果が変える行、projects は k 件目の結果が作る写しの所属。withProject が偽なら成功の結果は project_id を持たない
+  const copyOpsOf = (pointed: readonly { board_id: string; project_id: string }[], projects: readonly string[], withProject: boolean) => {
+    const results = pointed.map((r, k) => (withProject ? { board_id: r.board_id, project_id: r.project_id, copy_id: copyIdOf(k) } : { board_id: r.board_id, copy_id: copyIdOf(k) }));
+    const made = pointed.map((r, k) => ({ copy_id: copyIdOf(k), board_id: r.board_id, project_id: projects[k] ?? "" }));
+    const changed = Object.fromEntries([copyA1, copyA2, copyB].map((r) => [r.board_id, { row: { ...r, title: "copied" } }]));
+    const boards = defineOperation({
+      ...FIXTURE_BOARD_LIST,
+      examples: { byProject: { [PROJECT_A]: [pageOf([copyA1, copyA2])], [PROJECT_B]: [pageOf([copyB])] }, after: { "fixture_boards.copy": changed } },
+    });
+    const copies = defineOperation({
+      name: "fixture_copies.list",
+      features: ["F1"],
+      access: "read",
+      delegationKind: "read",
+      item: z.strictObject({ project_ids: z.array(z.string()).min(1).max(20).optional(), cursor: z.string().nullable() }),
+      result: okList(z.strictObject({ copy_id: z.string(), board_id: z.string(), project_id: z.string() })),
+      rowId: "copy_id",
+      examples: {
+        byProject: { [PROJECT_A]: [pageOf([{ copy_id: idAt("spr", 490), board_id: copyA1.board_id, project_id: PROJECT_A }])], [PROJECT_B]: [pageOf([])] },
+        after: { "fixture_boards.copy": made },
+      },
+      owner: "#28",
+    });
+    const copy = defineOperation({
+      name: "fixture_boards.copy",
+      features: ["F1"],
+      access: "write",
+      delegationKind: "run",
+      fields: boardFields,
+      item: itemWith(boardFields, { board_id: z.string(), project_id: z.string() }),
+      result: okItem(withProject ? z.strictObject({ board_id: z.string(), project_id: z.string(), copy_id: z.string() }) : z.strictObject({ board_id: z.string(), copy_id: z.string() })),
+      after: [
+        { read: "fixture_boards.list", target: "item.project_id" },
+        { read: "fixture_copies.list", target: "item.project_id" },
+      ],
+      examples: { normal: results.map((item) => ({ ok: true, item })), edge: [] },
+      owner: "#28",
+    });
+    return { boards, copies, copy, ops: [boards, copies, copy] };
+  };
+
+  it("同じプロジェクトの別の行を続けて変えて写しも作る書き込みは、使った結果の ID で判定し、未使用の結果を飛ばさず、上限より前に 503 にしない", async () => {
+    // 成功の結果は A1・A2・A1・B・A2 の行を順に指し、写しはその行のプロジェクトに作る
+    const { boards, copies, copy, ops } = copyOpsOf([copyA1, copyA2, copyA1, copyB, copyA2], [PROJECT_A, PROJECT_A, PROJECT_A, PROJECT_B, PROJECT_A], true);
+    expect(checkAfter(ops)).toEqual([]);
+    const table = {
+      "fixture_boards.list": buildDummy(boards) as DummyDoc,
+      "fixture_copies.list": buildDummy(copies) as DummyDoc,
+      "fixture_boards.copy": buildDummy(copy) as DummyDoc,
+    };
+    const normal = table["fixture_boards.copy"].normal;
+    const madeInA = (ks: number[]) =>
+      logOf({ [`fixture_copies.list ${PROJECT_A}`]: ks.map((k, i): AfterEntry => ({ write: "fixture_boards.copy", kind: "create", nth: i + 1, resultId: copyIdOf(k) })) });
+    const send = (row: { board_id: string; project_id: string }, after: DummyPick["after"]) =>
+      createDummyTransport(table, () => pickOf({ after }), ops)(copy, [{ title: "t", board_id: row.board_id, project_id: row.project_id }]);
+    expect(await send(copyA2, madeInA([]))).toEqual({ status: 200, body: [normal[1]] });
+    // A2 で作った分を数えず、A1 の最初の結果を返す
+    expect(await send(copyA1, madeInA([1]))).toEqual({ status: 200, body: [normal[0]] });
+    // A に 2 件作った後も、A1 の未使用の結果を返す
+    expect(await send(copyA1, madeInA([1, 0]))).toEqual({ status: 200, body: [normal[2]] });
+    expect((await send(copyA1, madeInA([1, 0, 2]))).status).toBe(503);
+  });
+
+  it("生成の照らしは、変えた後の行ごとに、作る先のプロジェクトの条件と変える行の条件をすべて満たす成功の結果があるかを照らす", () => {
+    // A1 の行を指す結果は 1 件目だけで、その結果が作る写しは B に属する。ダミーは A1 の更新を初回から 503 にする
+    const { ops } = copyOpsOf([copyA1, copyB, copyA2, copyB, copyA2], [PROJECT_B, PROJECT_A, PROJECT_A, PROJECT_B, PROJECT_A], false);
+    expect(checkAfter(ops).filter((p) => p.problem.includes("合う成功の結果"))).toHaveLength(1);
+    // A1 を指す結果の写しが A に属すれば、問題にならない
+    const fine = copyOpsOf([copyA1, copyB, copyA2, copyB, copyA2], [PROJECT_A, PROJECT_B, PROJECT_A, PROJECT_B, PROJECT_A], false);
+    expect(checkAfter(fine.ops).filter((p) => p.problem.includes("合う成功の結果"))).toEqual([]);
+  });
+
+  it("作成と更新を判別値で切り替える書き込みは、更新の判別値では normal の全体から選び、生成の照らしも同じ範囲で照らす", async () => {
+    const boards = doc("fixture_boards.list");
+    const rowOf = (project: string) => listBody({ body: boards.byProject?.[project]?.[0] }).items[0] ?? {};
+    const listed = [rowOf(PROJECT_A), rowOf(PROJECT_B)];
+    const saveFields = z.discriminatedUnion("mode", [
+      z.strictObject({ mode: z.literal("create"), title: z.string().min(1).max(200) }),
+      z.strictObject({ mode: z.literal("rename"), title: z.string().min(1).max(200) }),
+    ]);
+    const changed = Object.fromEntries([...listed, ...createdBoards].map((r) => [String(r["board_id"]), { row: { ...r, title: "renamed" } }]));
+    const list = boardListWith({ "fixture_boards.save.create": createdBoards, "fixture_boards.save.rename": changed });
+    // 先頭の AFTER_ROWS 件は作った行の結果で、既にある A・B の行の更新の結果は 6 件目と 7 件目にだけある
+    const results = [...createdBoards, ...listed].map((r) => ({ board_id: String(r["board_id"]), project_id: String(r["project_id"]) }));
+    const save = defineOperation({
+      name: "fixture_boards.save",
+      features: ["F1"],
+      access: "write",
+      delegationKind: "run",
+      fields: saveFields,
+      item: itemWith(saveFields, { board_id: z.string(), project_id: z.string() }),
+      result: okItem(z.strictObject({ board_id: z.string(), project_id: z.string() })),
+      after: [{ read: "fixture_boards.list", target: "item.project_id", discriminator: "mode" }],
+      examples: { normal: results.map((item) => ({ ok: true, item })), edge: [] },
+      owner: "#28",
+    });
+    const ops = [list, save];
+    expect(checkAfter(ops).filter((p) => p.problem.includes("合う成功の結果"))).toEqual([]);
+    const table = { "fixture_boards.list": buildDummy(list) as DummyDoc, "fixture_boards.save": buildDummy(save) as DummyDoc };
+    const normal = table["fixture_boards.save"].normal;
+    const rowA = listed[0] ?? {};
+    const renamed = await createDummyTransport(table, () => pickOf(), ops)(save, [{ mode: "rename", title: "t", board_id: rowA["board_id"], project_id: PROJECT_A }]);
+    expect(renamed).toEqual({ status: 200, body: [normal[AFTER_ROWS]] });
+    const created = await createDummyTransport(table, () => pickOf(), ops)(save, [{ mode: "create", title: "t", board_id: rowA["board_id"], project_id: PROJECT_B }]);
+    expect(created).toEqual({ status: 200, body: [normal[1]] });
   });
 
   it("行を作る書き込みは、成功の見本が AFTER_ROWS より多くても AFTER_ROWS 件目の次で要求全体の 503", () => {
