@@ -245,7 +245,9 @@
       "actions": {
         "send": "Send",
         "withdraw": "Withdraw",
-        "older": "Load older items"
+        "older": "Load older items",
+        "menu": "More actions",
+        "withdrawWithReason": "Withdraw with a reason"
       },
       "items": {
         "flow": "Conversation",
@@ -258,6 +260,10 @@
         "approveElsewhere": "Approve with the buttons on the approval screen",
         "waiting_one": "{{count}} waiting for approval",
         "waiting_other": "{{count}} waiting for approval"
+      },
+      "withdrawDialog": {
+        "title": "Withdraw with a reason",
+        "body": "This item will be withdrawn. The reason is optional"
       },
       "stateChanges": {
         "paused": "Paused",
@@ -279,6 +285,14 @@
         "required": "Write a message",
         "tooLong": "The message is too long",
         "invalid": "Rewrite the message"
+      }
+    },
+    "organizer_messages_withdraw": {
+      "reason": {
+        "label": "Reason for withdrawing (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
       }
     },
     "organizers_create": {

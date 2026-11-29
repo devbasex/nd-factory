@@ -245,7 +245,9 @@
       "actions": {
         "send": "送る",
         "withdraw": "取り下げる",
-        "older": "古い項目を読む"
+        "older": "古い項目を読む",
+        "menu": "その他の操作",
+        "withdrawWithReason": "理由を添えて取り下げる"
       },
       "items": {
         "flow": "会話",
@@ -258,6 +260,10 @@
         "approveElsewhere": "承認は承認の画面のボタンで行います",
         "waiting_one": "承認待ち {{count}} 件",
         "waiting_other": "承認待ち {{count}} 件"
+      },
+      "withdrawDialog": {
+        "title": "理由を添えて取り下げる",
+        "body": "この項目を取り下げます。理由は書かなくても取り下げられます"
       },
       "stateChanges": {
         "paused": "休止しました",
@@ -279,6 +285,14 @@
         "required": "本文を書いてください",
         "tooLong": "本文が長すぎます",
         "invalid": "本文を書き直してください"
+      }
+    },
+    "organizer_messages_withdraw": {
+      "reason": {
+        "label": "取り下げる理由（任意）",
+        "required": "理由を書いてください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を書き直してください"
       }
     },
     "organizers_create": {

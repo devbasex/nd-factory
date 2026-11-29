@@ -92,7 +92,15 @@ const STATE_KEYS: Record<NonNullable<MessageRow["state_change"]>, MessageKey> = 
   ended: "screens.organizerChat.stateChanges.ended",
 };
 
-function Item({ row, canWithdraw, onWithdraw }: { row: ShownRow; canWithdraw: boolean; onWithdraw: (row: ShownRow) => void }) {
+type ItemProps = {
+  row: ShownRow;
+  canWithdraw: boolean;
+  onWithdraw: (row: ShownRow) => void;
+  // 項目のメニューの「理由を添えて取り下げる」
+  onAskReason: (row: ShownRow) => void;
+};
+
+function Item({ row, canWithdraw, onWithdraw, onAskReason }: ItemProps) {
   const { t } = useI18n();
   const projectId = row.project_id;
   const sprintPath = row.sprint_id === null ? null : generatePath(routePath("R5"), { projectId, sprintId: row.sprint_id });
@@ -108,6 +116,12 @@ function Item({ row, canWithdraw, onWithdraw }: { row: ShownRow; canWithdraw: bo
           <Badge row={row} />
           {canWithdraw && withdrawable(row) ? <Button onClick={() => onWithdraw(row)}>{t("screens.organizerChat.actions.withdraw")}</Button> : null}
         </p>
+        {canWithdraw && withdrawable(row) ? (
+          <details className="nd-msg-menu">
+            <summary>{t("screens.organizerChat.actions.menu")}</summary>
+            <Button onClick={() => onAskReason(row)}>{t("screens.organizerChat.actions.withdrawWithReason")}</Button>
+          </details>
+        ) : null}
       </li>
     );
   }
@@ -241,6 +255,50 @@ function Composer({ onSend }: ComposerProps) {
         </p>
       )}
     </form>
+  );
+}
+
+// 理由の欄（任意）つきの取り下げの確認。理由が空なら添えずに取り下げる
+function WithdrawDialog({ onConfirm, onClose }: { onConfirm: (reason: string | undefined) => void; onClose: () => void }) {
+  const { t } = useI18n();
+  const [reason, setReason] = useState("");
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const confirm = () => {
+    const value = reason === "" ? undefined : reason;
+    const checked = checkFields(WITHDRAW, value === undefined ? {} : { reason: value });
+    if (!checked.ok) {
+      setErrors("errors" in checked ? checked.errors : {});
+      return;
+    }
+    onConfirm(value);
+  };
+  const error = errors["reason"];
+  return (
+    <ConfirmDialog
+      open
+      title={t("screens.organizerChat.withdrawDialog.title")}
+      body={t("screens.organizerChat.withdrawDialog.body")}
+      confirmLabel={t("screens.organizerChat.actions.withdraw")}
+      onConfirm={confirm}
+      onClose={onClose}
+    >
+      <div className="nd-field">
+        <label htmlFor="nd-withdraw-reason">{t("fields.organizer_messages_withdraw.reason.label")}</label>
+        <textarea
+          id="nd-withdraw-reason"
+          name="reason"
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
+          aria-invalid={error !== undefined}
+          aria-describedby={error === undefined ? undefined : "nd-withdraw-reason-error"}
+        />
+        {error === undefined ? null : (
+          <span className="nd-error" id="nd-withdraw-reason-error">
+            {t(error)}
+          </span>
+        )}
+      </div>
+    </ConfirmDialog>
   );
 }
 
@@ -393,7 +451,10 @@ export function Conversation({ client: anyClient, io, self, organizer, returnTo 
     setNote(sendNote(outcome));
   };
 
-  const withdraw = async (row: ShownRow) => {
+  // 理由の欄を出している項目
+  const [asking, setAsking] = useState<ShownRow | null>(null);
+
+  const withdraw = async (row: ShownRow, reason?: string) => {
     const key = row.message_id ?? row.answer_tag ?? "";
     // 取り下げられなかった項目は元に戻す
     const unhide = () => unhideKey(key);
@@ -405,7 +466,7 @@ export function Conversation({ client: anyClient, io, self, organizer, returnTo 
         setNote("screens.organizerChat.states.withdrawFailed");
         return;
       }
-      const result = await io.device.withdraw(row.answer_tag, conversation);
+      const result = await io.device.withdraw(row.answer_tag, conversation, ...(reason === undefined ? [] : [reason]));
       if (result === "removed") {
         setLocal((list) => list.filter((l) => l.answerTag !== row.answer_tag));
         reload();
@@ -421,7 +482,8 @@ export function Conversation({ client: anyClient, io, self, organizer, returnTo 
       }
       return;
     }
-    const outcome = await writer.submit(WITHDRAW, {}, { ids: { message_id: row.message_id, organizer_id: organizerId } });
+    const values = reason === undefined ? {} : { reason };
+    const outcome = await writer.submit(WITHDRAW, values, { ids: { message_id: row.message_id, organizer_id: organizerId } });
     if (outcome.kind === "queued") releaseAfterQueued(key);
     else if (outcome.kind === "confirmed") reload();
     else {
@@ -460,7 +522,13 @@ export function Conversation({ client: anyClient, io, self, organizer, returnTo 
       )}
       <ol className="nd-chat-flow" data-state={read.kind === "loading" ? undefined : "messages"}>
         {shown.map((row) => (
-          <Item key={row.message_id ?? row.answer_tag} row={row} canWithdraw={creator && !ended} onWithdraw={(r) => void withdraw(r)} />
+          <Item
+            key={row.message_id ?? row.answer_tag}
+            row={row}
+            canWithdraw={creator && !ended}
+            onWithdraw={(r) => void withdraw(r)}
+            onAskReason={setAsking}
+          />
         ))}
       </ol>
       {note === null ? null : (
@@ -479,6 +547,15 @@ export function Conversation({ client: anyClient, io, self, organizer, returnTo 
         </p>
       )}
       {ended ? null : creator ? <Composer onSend={send} /> : <p className="nd-note" data-composer="creator-only">{t("screens.organizerChat.states.creatorOnly")}</p>}
+      {asking === null ? null : (
+        <WithdrawDialog
+          onConfirm={(reason) => {
+            setAsking(null);
+            void withdraw(asking, reason);
+          }}
+          onClose={() => setAsking(null)}
+        />
+      )}
       <ConfirmDialog
         open={blind !== null}
         title={t("write.blind.title")}

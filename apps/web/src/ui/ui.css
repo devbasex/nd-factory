@@ -452,6 +452,18 @@ textarea {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.nd-msg-menu > summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--font-size-note);
+  color: var(--color-muted);
+  cursor: pointer;
+}
+.nd-msg-menu > button {
+  display: block;
+  margin-inline-start: auto;
+}
 .nd-msg-state,
 .nd-chat-head {
   display: flex;

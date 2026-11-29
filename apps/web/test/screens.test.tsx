@@ -708,6 +708,30 @@ describe("オーガナイザーの会話（R15）", () => {
     expect(host.textContent).not.toContain("作り物の送った指示");
   });
 
+  it("項目のメニューの「理由を添えて取り下げる」から、理由の欄に書いた理由を添えて取り下げる", async () => {
+    installLocks();
+    const { host, calls } = conversation(ACTIVE, SAMPLE_SELF_ID, (name, sent) =>
+      name === "organizer_messages.withdraw"
+        ? [{ ok: true, item: { message_id: sent[0]!["message_id"], organizer_id: ACTIVE.organizer_id, withdrawn_at: "2026-01-02T03:10:00.000Z" } }]
+        : listReply(MESSAGES),
+    );
+    await settle();
+    click(buttonNamed(items(host).at(-1)!, "理由を添えて取り下げる"));
+    const dialog = host.querySelector<HTMLElement>('[role="dialog"]')!;
+    const textarea = dialog.querySelector("textarea")!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "作り物の理由");
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    click([...dialog.querySelectorAll("button")].find((b) => b.textContent === "取り下げる"));
+    // 端末のデータを使えないと前の送信の結果を確かめられないので、確認を挟むことがある
+    await until(() => expect(calls.some((c) => c.name === "organizer_messages.withdraw")).toBe(true));
+    expect(calls.find((c) => c.name === "organizer_messages.withdraw")?.items[0]).toMatchObject({
+      reason: "作り物の理由",
+      message_id: MESSAGES[7]!["message_id"],
+    });
+  });
+
   it("続きがあれば「古い項目を読む」を出し、古いページを先頭に足す", async () => {
     const older = { ...MESSAGES[0]!, message_id: "msg_01935b4e-7c2a-7d10-8f3e-00000000f002", body: "作り物の古い指示" };
     const { host } = conversation(ACTIVE, SAMPLE_SELF_ID, (_name, sent) =>

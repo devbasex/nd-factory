@@ -101,7 +101,8 @@ export type ScreenDevice = {
   press(draft: Draft): Promise<string | null>;
   // 送る列の件を取り下げる。会話の投稿の先映しした行も写しから外す。
   // 結果は送り手の取り下げの結果（QueueSender.withdraw）のままで、画面は "removed" のときだけ項目を消す
-  withdraw(answerTag: string, conversation?: Conversation): Promise<WithdrawResult>;
+  // reason は利用者が取り下げに添えた理由。送信が始まっていた件では、投稿の成功の後の取り下げに載る
+  withdraw(answerTag: string, conversation?: Conversation, reason?: string): Promise<WithdrawResult>;
   // 画面の状態（最後に開いた会話など）を端末のキャッシュ（暗号化）に置く。読むときは readSnapshot(kind, STATE_TARGET)。
   // 見られないプロジェクトの値と、セッションが替わった後の値は置かない。置けなくても画面は続ける
   remember(kind: ScreenStateKind, value: unknown): Promise<void>;
@@ -119,7 +120,7 @@ export type DeviceView = {
   start(): () => void;
   refresh(): Promise<void>;
   press(draft: Draft): Promise<string | null>;
-  withdraw(answerTag: string, conversation?: Conversation): Promise<WithdrawResult>;
+  withdraw(answerTag: string, conversation?: Conversation, reason?: string): Promise<WithdrawResult>;
   // 利用者が読んだ結果の知らせを外す
   dismiss(key: number): void;
   heldStore: HeldStore;
@@ -339,9 +340,9 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
   }
 
   // 送る列の件を取り下げる。端末だけにあった会話の投稿なら、先映しした行も会話の写しから外す
-  async function withdraw(answerTag: string, conversation?: Conversation): Promise<WithdrawResult> {
+  async function withdraw(answerTag: string, conversation?: Conversation, reason?: string): Promise<WithdrawResult> {
     const organizerId = conversation?.organizerId ?? targets.get(answerTag);
-    const result = await sender.withdraw(owner, answerTag, conversation);
+    const result = await sender.withdraw(owner, answerTag, conversation, reason);
     if (result === "removed" && organizerId !== undefined) {
       const write = await prepareConversationWrite({ db, cache }, owner, organizerId, (rows) => withoutAnswer(rows, answerTag));
       const guard = write === null ? null : await prepareGuard(db, owner);
