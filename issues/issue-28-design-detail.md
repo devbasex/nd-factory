@@ -33,7 +33,7 @@ apps/web/
 docs/specifications/{screen-foundation,screen-offline-data}.md
 ```
 
-依存の向き: `packages/contracts` は zod だけに依存し、`apps/web` から一方向に読まれる。`apps/web` の中は、設計文書の「構成要素」の図のとおり `app/` → `screens/` → `ui/`・`i18n/` の向きを保つ。例外は `screens/shared/` が読む次の 2 つである。1 つは `app/operations.ts` の型で、`import type` で型だけを読む。もう 1 つは `offline/` の `item-build.ts` と、写し・送る列・確定待ちの型である。`offline/resend-time.ts` は送信の口を引数で受け、`app/` も `screens/` も読まない。`dummy/` を読むのは `app/compose.ts` の動的な import だけである。どの向きにも循環は無い。この設計では、依存関係の検査（`.dependency-cruiser.cjs`）に規則を足し、`screens/` から汎用のクライアントと送信への import を落とす。
+この設計の実装の後の依存の向き: `packages/contracts` は zod だけに依存し、`apps/web` から一方向に読まれる。`apps/web` の中は、設計文書の「構成要素」の図のとおり `app/` → `screens/` → `ui/`・`i18n/` の向きを保つ。例外は `screens/shared/` が読む次の 2 つである。1 つは `app/operations.ts` の型で、`import type` で型だけを読む。もう 1 つは `offline/` の `item-build.ts` と、写し・送る列・確定待ちの型である。`offline/resend-time.ts` は送信の口を引数で受け、`app/` も `screens/` も読まない。`dummy/` を読むのは `app/compose.ts` の動的な import だけである。どの向きにも循環は無い。この設計では、依存関係の検査（`.dependency-cruiser.cjs`）に規則を足し、`screens/` から汎用のクライアントと送信への import を落とす。
 
 | パス | 種類 | 役割 1 文 | 依存する先 | クラスまたはモジュール | メソッドと最上位の関数 |
 | --- | --- | --- | --- | --- | --- |
@@ -206,7 +206,7 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
-| `createGuardedSender` | `apps/web/src/offline/api-transport.ts` | 新設 | `(d: GuardedDeps) => ApiSender` | fetch の直前に、サインインの錠の中で照合の関数を呼ぶ。外れたら fetch を呼ばずに `aborted` を返す。通ったら送り、応答の HTTP のステータスコード・`Date`・`Retry-After` を拾う |
+| `createGuardedSender` | `apps/web/src/offline/api-transport.ts` | 新設 | `(d: GuardedDeps) => ApiSender` | fetch の直前に、サインインの錠の中で、送ってよいセッションかを確かめる照合の関数（場面ごとの中身は下の表）を呼ぶ。外れたら fetch を呼ばずに `aborted` を返す。通ったら送り、応答の HTTP のステータスコード・`Date`・`Retry-After` を拾う |
 | `createApiSender` | 同上 | 変更 | `(d: SenderDeps) => ApiSender` | 今の `check` を照合の関数として `createGuardedSender` に渡すだけにする |
 | `apiSessionOf` | `apps/web/src/app/boot.ts` | 新設 | `(auth: AuthClient) => () => Promise<ApiSession \| null>` | 呼ぶたびに `getUser` を読み、期限の切れていない利用者の token とセッションの指紋を返す |
 | `boot` | 同上 | 変更 | `(deps: BootDeps) => Promise<BootState>` | `ready` に `api: { baseUrl, session, opened }` を足す。`fetchSelf` と 401 の判定は変えない |
