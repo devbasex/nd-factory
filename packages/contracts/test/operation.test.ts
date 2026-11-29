@@ -497,8 +497,8 @@ describe("defineOperation の入力欄と書いた後の反映先", () => {
       { fields: z.discriminatedUnion("answer", [z.strictObject({ answer: z.literal("approved") }), z.object({ answer: z.literal("rejected") })]), after: [] },
       /入力欄の形/,
     ],
-    ["アイテムにも結果にも無い項目を指す反映先", { after: [{ read: "approvals.get", target: "item.no_such" }] }, /反映先の項目/],
-    ["item・result.item でない反映先", { after: [{ read: "approvals.get", target: "approval_id" }] }, /反映先の項目/],
+    ["アイテムにも結果にも無い項目を指す反映先", { after: [{ read: "approvals.get", target: "item.no_such" }] }, /項目（after\.target）が無い/],
+    ["item・result.item でない反映先", { after: [{ read: "approvals.get", target: "approval_id" }] }, /項目（after\.target）は item/],
     ["判別の鍵でない判別値", { after: [{ read: "approvals.get", target: "item.approval_id", discriminator: "reason" }] }, /判別/],
     ["入力欄がオブジェクトのときの判別値", { fields: z.strictObject({ reason: z.string() }), item: itemWith(z.strictObject({ reason: z.string() }), answerExtra) }, /判別/],
     ["読み出しの名前の形が違う反映先", { after: [{ read: "approvals", target: "item.approval_id" }] }, /読み出し/],
@@ -516,6 +516,34 @@ describe("defineOperation の入力欄と書いた後の反映先", () => {
     expect(() => defineOperation(base({ item: withProject.item, targetId: "project_id" }))).toThrow(/対象自身の ID の項目が結果の item に無い/);
     expect(() => defineOperation(base({ name: "sprints.list", result: okList(sprint), targetId: "sprint_id" }))).toThrow(/一覧でない読む操作/);
     expect(() => defineOperation(answerOp({ targetId: "approval_id" }))).toThrow(/一覧でない読む操作/);
+  });
+
+  it("反映先の欄の値を、定義の誤りの診断に載せない", () => {
+    const pasted = "https://api.acme.example.com/v1";
+    for (const after of [
+      [{ read: pasted, target: "item.approval_id" }],
+      [{ read: "approvals.get", target: pasted }],
+      [{ read: "approvals.get", target: `item.${"x".repeat(3)}_${"secret"}` }],
+      [{ read: "approvals.get", target: "item.approval_id", discriminator: pasted }],
+      [{ read: "approvals.get", target: "item.approval_id", appendedRef: pasted }],
+    ]) {
+      let message = "";
+      try {
+        defineOperation(answerOp({ after } as never));
+      } catch (e) {
+        message = (e as Error).message;
+      }
+      expect(message).toMatch(/書いた後の反映先の 1 個目/);
+      expect(message).not.toContain(pasted);
+      expect(message).not.toContain("xxx_secret");
+    }
+  });
+
+  it("一覧の行自身の ID の項目は、一覧の操作が行の形にある項目だけを示せる", () => {
+    const listOf = (over: Record<string, unknown>) => base({ name: "sprints.list", result: okList(sprint), ...over });
+    expect(defineOperation(listOf({ rowId: "sprint_id" })).rowId).toBe("sprint_id");
+    expect(() => defineOperation(listOf({ rowId: "no_such_id" }))).toThrow(/rowId）が行の形に無い/);
+    expect(() => defineOperation(base({ rowId: "sprint_id" }))).toThrow(/一覧の操作だけ/);
   });
 
   it("読む操作は反映先を持たない", () => {

@@ -87,6 +87,8 @@ export const FIXTURE_COMMENT_LIST = defineOperation({
   delegationKind: "read",
   item: z.strictObject({ thread_id: idOf("spr"), cursor: z.string().nullable() }),
   result: okList(comment),
+  // 行は会話の ID（thread_id）も持つので、行自身の ID の項目を示す
+  rowId: "comment_id",
   examples: {
     normal: [{ ok: true, items: NORMAL_COMMENT_IDS.map((id, i) => row(id, `sample ${i}`, false)), next_cursor: null }],
     edge: [],
@@ -129,7 +131,7 @@ const FIXTURE_COMMENT_WITHDRAW = defineOperation({
   fields: WITHDRAW_FIELDS,
   item: itemWith(WITHDRAW_FIELDS, { comment_id: idOf("ntc"), thread_id: idOf("spr") }),
   result: okItem(z.strictObject({ comment_id: idOf("ntc"), withdrawn_at: z.string() })),
-  after: [{ read: "fixture_comments.list", target: "item.thread_id" }],
+  after: [{ read: "fixture_comments.list", target: "item.thread_id", appendedRef: "withdraws" }],
   owner: "#28",
 });
 
@@ -147,6 +149,8 @@ export const FIXTURE_BOARD_LIST = defineOperation({
   delegationKind: "read",
   item: z.strictObject({ project_ids: z.array(idOf("prj")).min(1).max(20).optional(), cursor: z.string().nullable() }),
   result: okList(board),
+  // 行はプロジェクトの ID も持つので、行自身の ID の項目を示す
+  rowId: "board_id",
   examples: { byProject: { [PROJECT_A]: [boardList(PROJECT_A, 1)], [PROJECT_B]: [boardList(PROJECT_B, 2)] } },
   owner: "#28",
 });

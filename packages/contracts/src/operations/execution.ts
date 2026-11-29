@@ -7,6 +7,7 @@ export const EXECUTION_OPERATIONS = [
   read("execution_settings.get", ["F17"]),
   human("execution_settings.update", ["F17"], "execution_settings.get", OWNER_ONLY),
   read("model_keys.list", ["F17"]),
-  human("model_keys.create", ["F17"], "model_keys.list", OWNER_ONLY_IDEMPOTENT),
+  // 持ち込みのキーは秘密の値（docs/design/api.md の人だけの操作の理由）
+  human("model_keys.create", ["F17"], "model_keys.list", { ...OWNER_ONLY_IDEMPOTENT, secretInput: true }),
   human("model_keys.delete", ["F17"], "model_keys.list", OWNER_ONLY),
 ] as const;

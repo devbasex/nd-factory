@@ -14,8 +14,11 @@ import {
   afterSampleKey,
   createdIdsOf,
   discriminatorValuesOf,
+  idFieldsOfShape,
   isPending,
   itemReasonsOf,
+  listRowIdFieldOf,
+  listRowShapeOf,
   MAX_ITEMS,
   type OperationDef,
   type OperationExamples,
@@ -540,7 +543,7 @@ export function checkExamples(ops: readonly OperationDef[]): ExampleProblem[] {
       problems.push({ operation: op.name, scene: "empty", index: 0, problem: `一覧の封筒が ok・items・next_cursor のほかに必須の項目を持つため、examples.empty を書く` });
     }
     // 一覧の書いた後の行と変えた後の行は一覧の要素の形で、1 件の読み出しの書いた後の見本は結果の形で照らす
-    const rowSchema = listRowSchemaOf(op) ?? schema;
+    const rowSchema = listRowShapeOf(op) ?? schema;
     const scenes: Array<[ExampleScene, unknown[], z.ZodType]> = [
       ["normal", examples.normal, schema],
       ["edge", examples.edge, schema],
@@ -560,8 +563,19 @@ export function checkExamples(ops: readonly OperationDef[]): ExampleProblem[] {
     const after = Object.entries(examples.after);
     keyProblems("after", after.map(([key]) => key));
     after.forEach(([, sample], n) => {
+      // 形の違う値（ID 別の見本に置いた文字列など）は、プロパティを読む前に断ち、値を含まない診断だけを返す
+      if (!Array.isArray(sample) && !isRow(sample)) {
+        problems.push({ operation: op.name, scene: `after.${n}`, index: 0, problem: "書いた後の見本が、並びでも ID 別の表でもない" });
+        return;
+      }
       if (!Array.isArray(sample)) keyProblems(`after.${n}.keys`, Object.keys(sample));
-      const values = Array.isArray(sample) ? sample : Object.values(sample).flatMap((c: AfterChange) => ("appended" in c ? [c.row, c.appended] : [c.row]));
+      const values = Array.isArray(sample)
+        ? sample
+        : Object.values(sample).flatMap((c: unknown, index) => {
+            if (isAfterChange(c)) return "appended" in c ? [c.row, c.appended] : [c.row];
+            problems.push({ operation: op.name, scene: `after.${n}`, index, problem: "ID 別の見本の値が { row, appended? } の形でない" });
+            return [];
+          });
       scenes.push([`after.${n}`, values, rowSchema]);
     });
     for (const [scene, values, against] of scenes) {
@@ -583,17 +597,15 @@ export function checkExamples(ops: readonly OperationDef[]): ExampleProblem[] {
   return problems;
 }
 
-// 一覧の操作の要素の形。一覧でない操作と形の未定は null
-function listRowSchemaOf(op: OperationDef): z.ZodType | null {
-  if (op.verb !== "list" || isPending(op.result)) return null;
-  const items: unknown = (op.result.shape as Record<string, unknown>)["items"];
-  return items instanceof z.ZodArray ? (items.element as z.ZodType) : null;
-}
-
 type Row = Record<string, unknown>;
 
 function isRow(value: unknown): value is Row {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+// 変えた後の見本の 1 件が { row, appended? } の形か
+function isAfterChange(value: unknown): value is AfterChange {
+  return isRow(value) && "row" in value;
 }
 
 // 一覧の結果の行
@@ -614,8 +626,9 @@ export function checkAfter(ops: readonly OperationDef[]): ExampleProblem[] {
     write.after.forEach((target, index) => {
       const add = (problem: string) => problems.push({ operation: write.name, scene: "after", index, problem });
       const read = byName.get(target.read);
+      // 未登録の名前は操作の表に無い値（誤って貼った秘密の値や実際の端点でありうる）なので、診断に載せず位置（index）だけを書く
       if (read === undefined) {
-        add(`書いた後の反映先の読み出し ${target.read} が操作の表に無い`);
+        add("書いた後の反映先の読み出し（after.read）が操作の表に無い");
         return;
       }
       // 反映先の項目の形は defineOperation が照らす
@@ -628,21 +641,28 @@ export function checkAfter(ops: readonly OperationDef[]): ExampleProblem[] {
           : discriminatorValuesOf(write.fields).map((v, i) => ({ key: afterSampleKey(write.name, v), label: `${write.name} の判別値の ${i + 1} 個目` }));
       const after = examplesOf(read).after;
       const list = read.verb === "list";
+      const rowField = listRowIdFieldOf(read);
+      if (list && rowField === null) {
+        add(`${target.read} の一覧の行自身の ID の項目が 1 つに決まらない（一覧の操作の定義に rowId で行自身の ID の項目を書く）`);
+        return;
+      }
       for (const { key, label } of keys) {
         const sample = after[key];
         if (sample === undefined) {
           add(`${target.read} に ${label} の書いた後の見本が無い`);
           continue;
         }
+        // 形の違う見本は checkExamples が診断する。ここではプロパティを読まずに飛ばす
+        if (!Array.isArray(sample) && (!isRow(sample) || !Object.values(sample).every(isAfterChange))) continue;
         if (Array.isArray(sample) && afterKindOf(list, path, sample) === "create") {
-          const ids = createdIdsOf(list, path);
+          const ids = createdIdsOf(list, rowField, path);
           checkCreated(write, sample, ids.made, ids.seen, add);
         } else if (list && !Array.isArray(sample)) {
-          checkModified(read, after, sample, add);
+          checkModified(read, after, sample, rowField ?? "", target.appendedRef, add);
         } else if ((Array.isArray(sample) ? sample.length : Object.keys(sample).length) === 0) {
           add(`${target.read} の ${label} の書いた後の見本が空`);
         } else if (Array.isArray(sample)) {
-          checkTargeted(sample, createdIdsOf(false, path).seen, `${target.read} の ${label}`, add);
+          checkTargeted(sample, createdIdsOf(false, null, path).seen, `${target.read} の ${label}`, add);
         } else {
           checkKeyedTargets(sample, readTargetIdFieldOf(read), `${target.read} の ${label}`, add);
         }
@@ -686,12 +706,6 @@ function checkTargeted(shown: readonly unknown[], idOf: (sample: unknown) => str
   });
 }
 
-// 形の、名前が _id で終わる項目の名前（オブジェクトの和なら、どれかの選択肢にあるもの）
-function idFieldsOfShape(shape: unknown): string[] {
-  const objects = shape instanceof z.ZodObject ? [shape] : shape instanceof z.ZodUnion || shape instanceof z.ZodDiscriminatedUnion ? (shape.options as unknown[]).filter((o) => o instanceof z.ZodObject) : [];
-  return [...new Set(objects.flatMap((o) => Object.keys(o.shape as Record<string, unknown>).filter((k) => k.endsWith("_id"))))];
-}
-
 // 1 件の読み出しの対象自身の ID の項目の名前。操作の定義が targetId で示していれば、それを使う。
 // 示していなければ、読み出しのアイテム（入力）の ID の項目のうち、結果の定義の item にもあるものを使う。
 // 読み出しはこの項目で対象を指すので、結果の item の同じ項目が対象自身の ID である。
@@ -721,28 +735,38 @@ function checkKeyedTargets(table: Record<string, AfterChange>, idField: string |
   });
 }
 
-// 既にある行を変える書き込み: 鍵が、一覧の normal の行と行を作る書き込みの行の ID とそろい、足す行が鍵の行の ID を項目に持つ
+// 一覧の読み出しが返せる見本の行。ダミーの読み出し（pickRead）が元にする見本と同じで、プロジェクト別の見本のすべてと、
+// 役割別の見本があればその両方の役割の、無ければ normal の行である
+function listedRowsOf(read: OperationDef): Row[] {
+  const examples = examplesOf(read);
+  const base = examples.byRole === null ? examples.normal : [...examples.byRole.owner, ...examples.byRole.member];
+  return [...Object.values(examples.byProject ?? {}).flat(), ...base].flatMap(rowsOf);
+}
+
+// 既にある行を変える書き込み: 鍵が、一覧に現れうる行（読み出しが返せる見本の行と、行を作る書き込みの行）の ID とそろう。
+// 各鍵の変えた後の行は、行自身の ID の項目（rowField）の値が鍵と同じ。足す行は、参照先の項目（反映先の appendedRef）の値が鍵と同じ
 function checkModified(
   read: OperationDef,
   after: ExampleSet["after"],
   table: Record<string, AfterChange>,
+  rowField: string,
+  appendedRef: string | undefined,
   add: (problem: string) => void,
 ): void {
   const created = Object.values(after).filter((v): v is unknown[] => Array.isArray(v)).flat();
-  const rows = [...examplesOf(read).normal.flatMap(rowsOf), ...created];
-  const ids = new Set(rows.map(rowIdOf).filter((id): id is string => id !== null));
+  const rows = [...listedRowsOf(read), ...created];
+  const ids = new Set(rows.map((r) => rowIdOf(r, rowField)).filter((id): id is string => id !== null));
   const keys = new Set(Object.keys(table));
   const missing = [...ids].filter((id) => !keys.has(id)).length;
   const extra = [...keys].filter((key) => !ids.has(key)).length;
   if (missing > 0) add(`一覧に現れうる行のうち ${missing} 行に、変えた後の見本の鍵が無い`);
   if (extra > 0) add(`変えた後の見本の鍵のうち ${extra} 個が、一覧に現れうる行を指さない`);
-  for (const [key, change] of Object.entries(table)) {
-    if (!("appended" in change)) continue;
-    const appended = change.appended;
-    if (!isRow(appended) || !Object.values(appended).some((v) => v === key)) {
-      add("変えた後の見本の足す行が、鍵の行の ID を項目に持たない");
-    }
-  }
+  Object.entries(table).forEach(([key, change], k) => {
+    if (rowIdOf(change.row, rowField) !== key) add(`変えた後の見本の ${k + 1} 個目の行の、行自身の ID が鍵と違う`);
+    if (!("appended" in change)) return;
+    if (appendedRef === undefined) add(`変えた後の見本の ${k + 1} 個目が足す行を持つが、書き込みの反映先に足す行の参照先の項目（appendedRef）が無い`);
+    else if (rowIdOf(change.appended, appendedRef) !== key) add(`変えた後の見本の ${k + 1} 個目の足す行の、参照先の項目の値が鍵と違う`);
+  });
 }
 
 const NO_BOUND = "—";

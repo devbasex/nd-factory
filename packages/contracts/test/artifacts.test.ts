@@ -757,6 +757,29 @@ describe("checkExamples の役割別・プロジェクト別・書いた後の�
     expect(afterProblems).toEqual([expect.objectContaining({ scene: "after.1.keys", problem: expect.stringContaining("example.com") })]);
     for (const p of [...projectProblems, ...afterProblems]) expect(JSON.stringify(p)).not.toContain(key);
   });
+
+  it("ID 別の見本に形の違う値を置いても投げず、値を含まない診断を返す", () => {
+    const pasted = "ghs_abcdefABCDEF0123";
+    const after = FIXTURE_COMMENT_LIST.examples?.after ?? {};
+    const modify = after["fixture_comments.withdraw"] as Record<string, unknown>;
+    const [firstKey] = Object.keys(modify);
+    const list = defineOperation({
+      ...FIXTURE_COMMENT_LIST,
+      examples: { ...FIXTURE_COMMENT_LIST.examples, after: { ...after, "fixture_comments.withdraw": { ...modify, [firstKey ?? ""]: pasted } as never, "fixture_comments.other": pasted as never } },
+    });
+    const others = SCREEN_FIXTURE_OPERATIONS.filter((o) => o.name.startsWith("fixture_comments.") && o.name !== "fixture_comments.list");
+    let problems: unknown[] = [];
+    expect(() => {
+      problems = [...checkExamples([list]), ...checkAfter([list, ...others])];
+    }).not.toThrow();
+    expect(problems).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ scene: "after.1", problem: expect.stringContaining("{ row, appended? } の形でない") }),
+        expect.objectContaining({ scene: "after.2", problem: expect.stringContaining("並びでも ID 別の表でもない") }),
+      ]),
+    );
+    expect(JSON.stringify(problems)).not.toContain(pasted);
+  });
 });
 
 describe("checkAfter", () => {
@@ -1040,6 +1063,74 @@ describe("checkAfter", () => {
       const list = defineOperation({ ...FIXTURE_COMMENT_LIST, examples: { ...FIXTURE_COMMENT_LIST.examples, after: { ...after, "fixture_comments.withdraw": table } } });
       expect(checkAfter([list, ...others]), label).toEqual([expect.objectContaining({ operation: "fixture_comments.withdraw", problem: expect.stringContaining(needle) })]);
     }
+  });
+
+  const commentOthers = () => SCREEN_FIXTURE_OPERATIONS.filter((o) => o.name.startsWith("fixture_comments.") && o.name !== "fixture_comments.list");
+  const listWith = (over: Record<string, unknown>) => defineOperation({ ...FIXTURE_COMMENT_LIST, ...over } as never);
+  type Change = { row: Record<string, unknown>; appended?: Record<string, unknown> };
+  const withdrawTable = () => (FIXTURE_COMMENT_LIST.examples?.after ?? {})["fixture_comments.withdraw"] as Record<string, Change>;
+
+  it("変えた後の行の、行自身の ID が鍵と違うと問題になる", () => {
+    const table = withdrawTable();
+    const [a, b] = NORMAL_COMMENT_IDS;
+    const swapped = { ...table, [a]: { ...table[a], row: table[b]?.row } };
+    const list = listWith({ examples: { ...FIXTURE_COMMENT_LIST.examples, after: { ...FIXTURE_COMMENT_LIST.examples?.after, "fixture_comments.withdraw": swapped } } });
+    expect(checkAfter([list, ...commentOthers()])).toEqual([expect.objectContaining({ problem: expect.stringContaining("行自身の ID が鍵と違う") })]);
+  });
+
+  it("足す行は、参照先の項目（appendedRef）の値だけを鍵と照らす", () => {
+    const table = withdrawTable();
+    const [a, b] = NORMAL_COMMENT_IDS;
+    // 本文に鍵の ID を書いても、参照先の項目が別の行を指せば通さない
+    const elsewhere = { ...table, [a]: { ...table[a], appended: { ...table[a]?.appended, body: a, withdraws: b } } };
+    const list = listWith({ examples: { ...FIXTURE_COMMENT_LIST.examples, after: { ...FIXTURE_COMMENT_LIST.examples?.after, "fixture_comments.withdraw": elsewhere } } });
+    expect(checkAfter([list, ...commentOthers()])).toEqual([expect.objectContaining({ problem: expect.stringContaining("参照先の項目の値が鍵と違う") })]);
+    // 反映先に appendedRef が無ければ、足す行を照らせないので問題にする
+    const withdraw = commentOthers().find((o) => o.name === "fixture_comments.withdraw");
+    const noRef = defineOperation({ ...withdraw, after: [{ read: "fixture_comments.list", target: "item.thread_id" }] } as never);
+    const rest = commentOthers().filter((o) => o.name !== "fixture_comments.withdraw");
+    expect(checkAfter([FIXTURE_COMMENT_LIST, noRef, ...rest])[0]).toEqual(expect.objectContaining({ problem: expect.stringContaining("appendedRef") }));
+  });
+
+  it("プロジェクト別と役割別の見本にだけ現れる行も、変えた後の見本の鍵に求める", () => {
+    const normal = FIXTURE_COMMENT_LIST.examples?.normal ?? [];
+    const table = withdrawTable();
+    const extraId = `ntc_01935b4e-7c2a-7d10-8f3e-${"9".repeat(12)}`;
+    const base = (normal[0] ?? {}) as { items: Record<string, unknown>[] };
+    const onlyHere = { ...base, items: [{ ...base.items[0], comment_id: extraId }] };
+    const byRole = { owner: [...normal, onlyHere], member: normal };
+    // 鍵が無ければ欠けとして問題にする
+    const lacking = listWith({ examples: { ...FIXTURE_COMMENT_LIST.examples, byRole } });
+    expect(checkAfter([lacking, ...commentOthers()])).toEqual([expect.objectContaining({ problem: expect.stringContaining("鍵が無い") })]);
+    // 鍵を用意すれば、余分な鍵として拒まない
+    const row = { ...table[NORMAL_COMMENT_IDS[0]]?.row, comment_id: extraId };
+    const appended = { ...table[NORMAL_COMMENT_IDS[0]]?.appended, withdraws: extraId };
+    const after = { ...FIXTURE_COMMENT_LIST.examples?.after, "fixture_comments.withdraw": { ...table, [extraId]: { row, appended } } };
+    const covered = listWith({ examples: { ...FIXTURE_COMMENT_LIST.examples, byRole, after } });
+    expect(checkAfter([covered, ...commentOthers()])).toEqual([]);
+  });
+
+  it("一覧の行自身の ID は rowId で決め、項目の並びによらない", () => {
+    const after = FIXTURE_COMMENT_LIST.examples?.after ?? {};
+    // thread_id を comment_id より前に並べても、別々の投稿を重なりとみなさない
+    const reorder = (r: unknown) => {
+      const { thread_id, ...rest } = r as Record<string, unknown>;
+      return { thread_id, ...rest };
+    };
+    const created = (after["fixture_comments.create"] as unknown[]).map(reorder);
+    const list = listWith({ examples: { ...FIXTURE_COMMENT_LIST.examples, after: { ...after, "fixture_comments.create": created } } });
+    expect(checkAfter([list, ...commentOthers()])).toEqual([]);
+    // rowId が無く、行の形に _id の項目が 2 つあれば、rowId を書かせる
+    const unset = listWith({ rowId: null });
+    expect(checkAfter([unset, ...commentOthers()])).toEqual(expect.arrayContaining([expect.objectContaining({ problem: expect.stringContaining("rowId") })]));
+  });
+
+  it("未登録の反映先の読み出しの名前を、診断に載せない", () => {
+    const pasted = "acme_internal.secret_endpoint";
+    const create = defineOperation({ ...FIXTURE_COMMENT_CREATE, after: [{ read: pasted, target: "item.thread_id" }] } as never);
+    const problems = checkAfter([create]);
+    expect(problems).toEqual([expect.objectContaining({ operation: "fixture_comments.create", problem: expect.stringContaining("操作の表に無い") })]);
+    expect(JSON.stringify(problems)).not.toContain(pasted);
   });
 });
 

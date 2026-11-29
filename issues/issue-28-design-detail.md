@@ -879,7 +879,7 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | `pickDummy` | 同上 | 新設 | `(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPick) => { status: number; body: unknown }` | 設計文書の「ダミーのクエリパラメータ」の選択順の表のとおり、要求全体の 503・アイテムの 404・空・書いた後・役割・`failure` のどれを返すかを決める。書き込みでは、反映する前に `pick.replay(idempotency_key)` を調べ、成功済みなら同じ結果を返し、記録も件数も増やさない（`onceOnly` の項目は `null`）。`byProject` を持つ一覧では、アイテムの `project_ids` が 1 つだけならその鍵の見本を返し、鍵が無ければアイテムの 404 にする。行を絞らない |
 | `createDummyApp` | `apps/web/src/dummy/dummy-client.ts` | 変更 | `(url: URL, win: Pick<Window, "sessionStorage" \| "document">) => DummyApp` | URL の値を読み、ダミーの fetch・認証・つながり・端末のデータ・今のログインの外しの入口を返す。仮の表示データと固定の枠を消す |
 | `readDummyParams` | 同上 | 新設 | `(url: URL) => DummyParams` | `scenario`・`connection`・`role`・`failure` を読み、知らない値を既定に倒す |
-| `createAfterLog` | 同上 | 新設 | `(storage: Pick<Storage, "getItem" \| "setItem" \| "removeItem">, params: DummyParams) => AfterLog` | 書き込みの成功を `after` の組ごとに、成功した順の並びで記録する。行を作る書き込みは何件目かと成功の結果の ID を、既にある行を変える書き込みは変える行の ID（取り下げならアイテムの `message_id`）を持つ。冪等キーごとの成功の結果を記録し（`replay`）、同じキーの 2 回目には記録を足さない。`in_progress` の回数を数える。URL の値が前と違えば記録を消す。見本の上限で処理できない書き込みを、記録の前に判定する（`accepts`） |
+| `createAfterLog` | 同上 | 新設 | `(storage: Pick<Storage, "getItem" \| "setItem" \| "removeItem">, params: DummyParams) => AfterLog` | 書き込みの成功を `after` の組ごとに、成功した順の並びで記録する。行を作る書き込みは何件目かと成功の結果の ID を、既にある行を変える書き込みは変える行の ID（取り下げならアイテムの `message_id`）を持つ。冪等キーごとの再送の記録を `dummyReplayOf` で作って残し（`replay`。アイテムの指紋と、`onceOnly` の場所を `null` にした成功の結果だけを持つ）、同じキーの 2 回目には記録を足さない。アイテムに秘密の値を含む操作（`secretInput`）は `dummyReplayOf` が `null` を返し、記録に残さない。`in_progress` の回数を数える。URL の値が前と違えば記録を消す。見本の上限で処理できない書き込みを、記録の前に判定する（`accepts`） |
 | `createDummyClock` | 同上 | 新設 | `(storage: Pick<Storage, "getItem">) => Clock` | 作り物の基準の時刻に、`sessionStorage` の進めた量を足した時刻を返す |
 
 - `pickDummy`
@@ -901,7 +901,7 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | 名前 | 種類 | 保存先 | 既定値 |
 | --- | --- | --- | --- |
 | `DummyDoc` | 型（今の項目に `byRole: { owner: unknown[]; member: unknown[] } \| null`・`after: Record<string, unknown[] \| Record<string, { row: unknown; appended?: unknown }>>`・`byProject: Record<string, unknown[]> \| null` を足す） | `client.ts` | — |
-| `DummyPick` | 型（`{ scenario: DummyScenario; role: "owner" \| "member"; failure: string \| null; offline: boolean; after: (op: string, targetId: string) => readonly AfterEntry[]; attempt: (key: string) => number; replay: (key: string) => unknown \| null }`。`replay` は冪等キーの成功の結果を返し、無ければ `null`） | `client.ts` | — |
+| `DummyPick` | 型（`{ scenario: DummyScenario; role: "owner" \| "member"; failure: string \| null; offline: boolean; after: (op: string, targetId: string) => readonly AfterEntry[]; attempt: (key: string) => number; replay: (op: string, key: string) => DummyReplay \| null }`。`replay` は操作の名前と冪等キーの組の再送の記録 `{ fingerprint, result }` を返し、無ければ `null`） | `client.ts` | — |
 | `AfterEntry` | 型（`{ write: string; discriminator?: string } & ({ kind: "create"; nth: number; resultId: string } \| { kind: "modify"; rowId: string })`。`modify` は、読み出しの側で `rowId` の行を見本の `row` に替え、見本に `appended` があれば記録の順に一覧へ足す） | `client.ts` | — |
 | `AFTER_ROWS` | 定数 | `packages/contracts/src/operation.ts`（生成とダミーの両方が読む） | 5 |
 | `SLOW_MS` | 定数 | `dummy-client.ts` | 2,000（今の値） |

@@ -35,8 +35,9 @@ export type ResultShape = SuccessEnvelope | PendingShape;
 export type FieldsShape = z.ZodObject | z.ZodDiscriminatedUnion<readonly z.ZodObject[]>;
 
 // 書いた後に変わる読み出しと、その読み出しの対象の ID を取り出す項目（item.<項目> か result.item.<項目>）。
-// discriminator は入力欄の判別の鍵で、判別値ごとに読み出しの側の書いた後の見本を選ぶ
-export type AfterTarget = { readonly read: string; readonly target: string; readonly discriminator?: string };
+// discriminator は入力欄の判別の鍵で、判別値ごとに読み出しの側の書いた後の見本を選ぶ。
+// appendedRef は、一覧の行を変える書き込みが足す行（取り下げの項目など）の、変えた行の ID を持つ項目の名前
+export type AfterTarget = { readonly read: string; readonly target: string; readonly discriminator?: string; readonly appendedRef?: string };
 
 // 既にある行を変える書き込みの、読み出しの側の見本。変えた後の行と、足す行（取り下げの項目など）
 export type AfterChange = { row: unknown; appended?: unknown };
@@ -72,6 +73,8 @@ export type OperationInput<N extends string, I extends Shape, R extends ResultSh
   fields?: FieldsShape | null;
   after?: readonly AfterTarget[];
   targetId?: string | null;
+  rowId?: string | null;
+  secretInput?: boolean;
   reasons?: readonly ReasonDef[];
   auditKeys?: readonly string[];
   order?: string | null;
@@ -106,6 +109,11 @@ export type OperationDef<N extends string = string, I extends Shape = Shape, R e
   // 1 件の読み出しの、対象自身の ID の項目の名前（アイテムと結果の item の両方にある項目）。null なら、両方にある名前が _id で終わる項目が 1 つだけのときにそれを使う。
   // 所属先の ID（project_id など）が入出力に共存する読み出しは、これを書いて対象自身の ID を示す
   readonly targetId: string | null;
+  // 一覧の行自身の ID の項目の名前（一覧の操作だけ）。null なら、行の形に名前が _id で終わる項目が 1 つだけのときにそれを使う。
+  // 行が所属先の ID（thread_id など）も持つ一覧は、これを書いて行自身の ID を示す。生成の照らし・ダミーの書き込みと読み直しが同じ項目を使う
+  readonly rowId: string | null;
+  // アイテムに秘密の値（持ち込みのキー・送信先の値など）を含む操作か。ダミーの再送の記録（dummyReplayOf）に残さない
+  readonly secretInput: boolean;
   readonly reasons: readonly ReasonDef[];
   readonly auditKeys: readonly string[];
   readonly order: string | null;
@@ -261,17 +269,36 @@ export function afterSampleKey(write: string, discriminator?: string): string {
   return discriminator === undefined ? write : `${write}.${discriminator}`;
 }
 
-// 行か結果の item の行の ID（最初の、名前が _id で終わる文字列の項目の値）。生成の照らしとダミーの選び方が同じ ID を使う
-export function rowIdOf(value: unknown): string | null {
-  const key = rowIdKeyOf(value);
-  return key === null ? null : ((value as Record<string, unknown>)[key] as string);
+// 形の、名前が _id で終わる項目の名前（オブジェクトの和なら、どれかの選択肢にあるもの）
+export function idFieldsOfShape(shape: unknown): string[] {
+  const objects =
+    shape instanceof z.ZodObject
+      ? [shape]
+      : shape instanceof z.ZodUnion || shape instanceof z.ZodDiscriminatedUnion
+        ? (shape.options as unknown[]).filter((o): o is z.ZodObject => o instanceof z.ZodObject)
+        : [];
+  return [...new Set(objects.flatMap((o) => Object.keys(o.shape as Record<string, unknown>).filter((k) => k.endsWith("_id"))))];
 }
 
-// rowIdOf が値を取る項目の名前（無ければ null）
-export function rowIdKeyOf(value: unknown): string | null {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
-  const record = value as Record<string, unknown>;
-  return Object.keys(record).find((k) => k.endsWith("_id") && typeof record[k] === "string") ?? null;
+// 一覧の操作の行の形。一覧でない操作と形の未定は null
+export function listRowShapeOf(op: OperationDef): z.ZodType | null {
+  if (op.verb !== "list" || isPending(op.result)) return null;
+  const items: unknown = (op.result.shape as Record<string, unknown>)["items"];
+  return items instanceof z.ZodArray ? (items.element as z.ZodType) : null;
+}
+
+// 一覧の行自身の ID の項目の名前。操作の定義の rowId があればそれを、無ければ行の形の、名前が _id で終わる項目が 1 つだけのときにそれを使う。
+// 決まらなければ null（生成の照らしが rowId を書かせる）。生成の照らしとダミーの書き込みと読み直しが、どれもこの項目を使う
+export function listRowIdFieldOf(op: OperationDef): string | null {
+  if (op.verb !== "list") return null;
+  if (op.rowId !== null) return op.rowId;
+  const fields = idFieldsOfShape(listRowShapeOf(op));
+  return fields.length === 1 ? (fields[0] ?? null) : null;
+}
+
+// 行の、行自身の ID の項目（listRowIdFieldOf）の文字列の値。取れなければ null
+export function rowIdOf(value: unknown, field: string | null): string | null {
+  return field === null ? null : stringAt(value, field);
 }
 
 // 1 回だけ返す値を null に替えた写し（冪等の鍵の 2 回目に返す値）。場所は操作の定義の onceOnly（"item.token" の形）だけで、
@@ -346,10 +373,15 @@ export function afterKindOf(readIsList: boolean, path: AfterPath, sample: unknow
 }
 
 // 行を作る反映先の、作った ID の取り方。made は書き込みの成功の結果から、seen は読み出しの側の見本から取る。
-// 一覧は行の ID（rowIdOf。結果の側は item の行の ID）、1 件の読み出しは反映先の項目の、item の値。生成の照らしとダミーの選び方が同じ取り方を使う
-export function createdIdsOf(readIsList: boolean, path: AfterPath): { made: (result: unknown) => string | null; seen: (sample: unknown) => string | null } {
+// 一覧は行自身の ID の項目（rowField。listRowIdFieldOf）の値で、結果の側は item の同じ項目の値。1 件の読み出しは反映先の項目の、item の値。
+// 生成の照らしとダミーの選び方が同じ取り方を使う
+export function createdIdsOf(
+  readIsList: boolean,
+  rowField: string | null,
+  path: AfterPath,
+): { made: (result: unknown) => string | null; seen: (sample: unknown) => string | null } {
   if (readIsList) {
-    return { made: (result) => rowIdOf(result !== null && typeof result === "object" ? (result as Record<string, unknown>)["item"] : undefined), seen: rowIdOf };
+    return { made: (result) => resultItemFieldOf(result, rowField ?? ""), seen: (sample) => rowIdOf(sample, rowField) };
   }
   const byField = (value: unknown) => resultItemFieldOf(value, path.field);
   return { made: byField, seen: byField };
@@ -368,25 +400,27 @@ function checkFields(name: string, fields: FieldsShape | null): void {
   }
 }
 
-// 反映先の項目がアイテムか成功の結果にあり、判別値の項目が入力欄の判別の鍵であるかを照らす
+// 反映先の項目が、item.<項目> なら入力アイテムに、result.item.<項目> なら成功結果の item にあり、判別値の項目が入力欄の判別の鍵であるかを照らす。
+// 反映先の欄に誤って貼った秘密の値や実際の端点を生成のログに出さないため、診断には欄の値を載せず、反映先の位置と違反の種類だけを書く
 function checkAfter(name: string, access: Access, item: Shape, result: ResultShape, fields: FieldsShape | null, after: readonly AfterTarget[]): void {
   if (after.length === 0) return;
   if (access === "read") fail(name, "読む操作は書いた後の反映先を持たない");
-  for (const a of after) {
-    if (!READ_NAME.test(a.read)) fail(name, `書いた後の反映先の読み出しの名前の形が違う: ${a.read}`);
+  after.forEach((a, index) => {
+    const at = `書いた後の反映先の ${index + 1} 個目`;
+    if (!READ_NAME.test(a.read)) fail(name, `${at}の読み出し（after.read）の名前の形が違う`);
     const path = afterPathOf(a.target);
-    if (path === null) fail(name, `書いた後の反映先の項目は item.<項目> か result.item.<項目> で書く: ${a.target}`);
+    if (path === null) fail(name, `${at}の項目（after.target）は item.<項目> か result.item.<項目> で書く`);
     const from = path.side === "item" ? item : result;
-    if (!isPending(from)) {
-      const at = schemasAt(from, path.side === "item" ? [path.field] : ["item", path.field]);
-      if (at.length === 0) fail(name, `書いた後の反映先の項目がアイテムにも結果にも無い: ${a.target}`);
+    if (!isPending(from) && schemasAt(from, path.side === "item" ? [path.field] : ["item", path.field]).length === 0) {
+      fail(name, `${at}の項目（after.target）が無い。item.<項目> なら入力アイテムに、result.item.<項目> なら成功結果の item に、その項目が必要`);
     }
     if (a.discriminator !== undefined) {
       if (!(fields instanceof z.ZodDiscriminatedUnion) || fields.def.discriminator !== a.discriminator) {
-        fail(name, `書いた後の反映先の判別値の項目が入力欄の判別の鍵でない: ${a.discriminator}`);
+        fail(name, `${at}の判別値の項目（after.discriminator）が入力欄の判別の鍵でない`);
       }
     }
-  }
+    if (a.appendedRef !== undefined && !TARGET_ID.test(a.appendedRef)) fail(name, `${at}の足す行の参照先の項目（after.appendedRef）の名前の形が違う`);
+  });
 }
 
 const TARGET_ID = new RegExp(`^${SEGMENT}$`);
@@ -399,6 +433,15 @@ function checkTargetId(name: string, access: Access, verb: string, item: Shape, 
   if (!TARGET_ID.test(targetId)) fail(name, "対象自身の ID の項目の名前の形が違う");
   if (!isPending(item) && schemasAt(item, [targetId]).length === 0) fail(name, "対象自身の ID の項目がアイテムに無い");
   if (!isPending(result) && schemasAt(result, ["item", targetId]).length === 0) fail(name, "対象自身の ID の項目が結果の item に無い");
+}
+
+// 一覧の行自身の ID の項目は、一覧の操作だけが持ち、行の形にある。診断には値を載せない
+function checkRowId(op: OperationDef): void {
+  if (op.rowId === null) return;
+  if (op.verb !== "list") fail(op.name, "一覧の行自身の ID の項目（rowId）は、一覧の操作だけが持つ");
+  if (!TARGET_ID.test(op.rowId)) fail(op.name, "一覧の行自身の ID の項目（rowId）の名前の形が違う");
+  const row = listRowShapeOf(op);
+  if (row !== null && schemasAt(row, [op.rowId]).length === 0) fail(op.name, "一覧の行自身の ID の項目（rowId）が行の形に無い");
 }
 
 // 見本の種類を照らす。役割別は持ち主とメンバーの両方、プロジェクト別は一覧だけ、書いた後は読む操作だけが持つ
@@ -433,6 +476,7 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
   const fields = def.fields ?? null;
   const after = def.after ?? [];
   const targetId = def.targetId ?? null;
+  const rowId = def.rowId ?? null;
   const examples = def.examples ?? null;
 
   if (endpoint === "user" && features.length === 0) fail(def.name, "受け口 user の操作は機能を 1 つ以上持つ");
@@ -457,7 +501,7 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
   checkTargetId(def.name, def.access, verb, def.item, def.result, targetId);
   checkExampleKinds(def.name, def.access, verb, examples);
 
-  return {
+  const built: OperationDef<N, I, R> = {
     name: def.name,
     entity,
     verb,
@@ -477,6 +521,8 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
     fields,
     after,
     targetId,
+    rowId,
+    secretInput: def.secretInput ?? false,
     reasons,
     auditKeys: def.auditKeys ?? [],
     order,
@@ -484,6 +530,8 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
     description_en: def.description_en ?? `${verb} ${entity}`,
     owner: def.owner,
   };
+  checkRowId(built);
+  return built;
 }
 
 // どの値も通さない形と、受け持つ子の番号

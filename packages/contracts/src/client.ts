@@ -10,18 +10,19 @@ import {
   type AfterTarget,
   afterTargetIdOf,
   createdIdsOf,
+  AFTER_ROWS,
   isPending,
   type ItemOf,
+  listRowIdFieldOf,
   type OperationDef,
   type ResultOf,
   resultItemFieldOf,
   resultSchemaOf,
-  rowIdKeyOf,
   rowIdOf,
   withoutOnceOnly,
 } from "./operation.ts";
 import { OPERATIONS } from "./operations/index.ts";
-import { requestProblemOf } from "./reasons.ts";
+import { itemFailureOf, requestProblem, requestProblemOf } from "./reasons.ts";
 import { bodyFaultOf, canonicalJson } from "./request-body.ts";
 
 // 画面とテストが操作を呼ぶ口と、生成したダミーを返す送り手（設計の決定 16）。
@@ -53,7 +54,7 @@ export type DummyRole = "owner" | "member";
 export type AfterEntry = { write: string; discriminator?: string } & ({ kind: "create"; nth: number; resultId: string } | { kind: "modify"; rowId: string });
 
 // 要求ごとの見本の選び方。after は読み出しの名前と対象の ID の組の記録の並び（成功した順）、attempt は冪等の鍵ごとの今の送信が何回目か（1 から）、
-// replay は操作の名前と冪等の鍵の組で前の要求が確定したアイテムと成功の結果（無ければ null）を返す。API と同じく操作ごとに照らすため、
+// replay は操作の名前と冪等の鍵の組で前の要求が確定したときの再送の記録（dummyReplayOf が作るもの。無ければ null）を返す。API と同じく操作ごとに照らすため、
 // 別の操作が同じ鍵で確定した結果は返さない。記録と数えは呼び手（ダミーのクライアント）が持つ
 export type DummyPick = {
   scenario: DummyScenario;
@@ -65,8 +66,28 @@ export type DummyPick = {
   replay: (op: string, key: string) => DummyReplay | null;
 };
 
-// 操作の名前と冪等の鍵の組で前の要求が確定したときの、そのアイテム（item）と成功の結果（result）
-export type DummyReplay = { item: unknown; result: unknown };
+// 操作の名前と冪等の鍵の組で前の要求が確定したときの再送の記録。アイテムそのものは持たず、照合に使う指紋（fingerprint）と、
+// 1 回だけ返す値（onceOnly）の場所を null にした成功の結果（result）だけを持つ。呼び手はこれを端末に残してよい
+export type DummyReplay = { fingerprint: string; result: unknown };
+
+// アイテムの指紋。キーの順によらない JSON（canonicalJson）の、64 ビットの FNV-1a を 16 進で書いたもの。
+// ダミーの再送の照合だけに使い、元の値を取り出せない形で記録に残すための値で、改ざんへの強さは求めない
+export function replayFingerprintOf(item: unknown): string {
+  const text = canonicalJson(item);
+  let hash = 0xcbf29ce484222325n;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= BigInt(text.charCodeAt(i));
+    hash = (hash * 0x100000001b3n) & 0xffffffffffffffffn;
+  }
+  return hash.toString(16).padStart(16, "0");
+}
+
+// 確定した書き込みの、端末に残す再送の記録。アイテムに秘密の値を含む操作（secretInput）は記録に残さず null を返す
+// （呼び手は記録しない。同じ冪等の鍵の送り直しは新しい要求として扱われる）
+export function dummyReplayOf(op: OperationDef, item: unknown, result: unknown): DummyReplay | null {
+  if (op.secretInput) return null;
+  return { fingerprint: replayFingerprintOf(item), result: withoutOnceOnly(result, op.onceOnly) };
+}
 
 export type RequestFailure = { ok: false; status: number; reason: string };
 
@@ -127,10 +148,11 @@ export function httpTransport(opts: { baseUrl: string; fetch: typeof fetch; toke
   };
 }
 
-const UNAVAILABLE = { status: 503, body: { type: "about:blank", status: 503, reason: "unavailable" } } as const;
-const NOT_FOUND = { ok: false, status: 404, reason: "not_found" } as const;
-const KEY_REUSED = { ok: false, status: 422, reason: "idempotency_key_reused" } as const;
-const NOT_APPLIED = { ok: false, status: 409, reason: "not_applied" } as const;
+// 状態と理由のコードの組は理由の表（reasons.ts）から組む
+const UNAVAILABLE = requestProblem("unavailable");
+const NOT_FOUND = itemFailureOf("not_found");
+const KEY_REUSED = itemFailureOf("idempotency_key_reused");
+const NOT_APPLIED = itemFailureOf("not_applied");
 
 type Reply = { status: number; body: unknown };
 type Row = Record<string, unknown>;
@@ -148,7 +170,7 @@ function isOk(body: unknown): boolean {
   return isRow(body) && body["ok"] === true;
 }
 
-// 冪等の鍵の照らし。API と同じく、同じ操作の同じ鍵で前の要求が確定したアイテムと、キーの順によらず同じ中身のときだけ再送（replay）とし、
+// 冪等の鍵の照らし。API と同じく、同じ操作の同じ鍵で前の要求が確定したアイテムと、キーの順によらず同じ中身（指紋が同じ）のときだけ再送（replay）とし、
 // 中身が違えば idempotency_key_reused（reused）にする。その操作で確定した結果が無ければ null（別の操作の同じ鍵は新しい要求として扱う）
 type ReplayCheck = { kind: "replay"; result: unknown } | { kind: "reused" } | null;
 
@@ -156,7 +178,7 @@ function replayCheckOf(pick: DummyPick, op: OperationDef, key: string | null, it
   if (key === null) return null;
   const saved = pick.replay(op.name, key);
   if (saved === null) return null;
-  return canonicalJson(saved.item) === canonicalJson(item) ? { kind: "replay", result: saved.result } : { kind: "reused" };
+  return saved.fingerprint === replayFingerprintOf(item) ? { kind: "replay", result: saved.result } : { kind: "reused" };
 }
 
 // 書き込みの見本を選ぶときの材料。ops は操作の表、docs は反映先の読み出しのダミー（反映先の種類を見本の形で決める）
@@ -168,6 +190,17 @@ const NO_CONTEXT: DummyContext = { ops: OPERATIONS, docs: {} };
 function isListRead(ops: readonly OperationDef[], read: string): boolean {
   const found = ops.find((o) => o.name === read);
   return found === undefined ? read.endsWith(".list") : found.verb === "list";
+}
+
+// 一覧の読み出しの、行自身の ID の項目（listRowIdFieldOf）。操作の表に無いか決まらなければ null
+function rowFieldOf(ops: readonly OperationDef[], read: string): string | null {
+  const found = ops.find((o) => o.name === read);
+  return found === undefined ? null : listRowIdFieldOf(found);
+}
+
+// 変えた後の見本の 1 件が { row, appended? } の形か（生成の照らしを通らない値でも、プロパティを読む前に確かめる）
+function isChange(value: unknown): value is AfterChange {
+  return isRow(value) && "row" in value;
 }
 
 // 書き込みのアイテムの判別値（反映先が判別の鍵を持たなければ undefined）
@@ -217,26 +250,14 @@ function createdCountOf(doc: DummyDoc, op: OperationDef, item: unknown, pick: Du
   return counts.length === 0 ? -1 : Math.max(...counts);
 }
 
-// 一覧の行の ID の項目の名前（rowIdOf が値を取る項目）。一覧の normal の行か、変えた後の見本の行から取る
-function listRowIdKeyOf(read: DummyDoc, table: Record<string, AfterChange>): string | null {
-  const rows = [...read.normal.flatMap((r) => (isRow(r) && Array.isArray(r["items"]) ? r["items"] : [])), ...Object.values(table).map((c) => c.row)];
-  for (const row of rows) {
-    const key = rowIdKeyOf(row);
-    if (key !== null) return key;
-  }
-  return null;
-}
-
 // 既にある行を変える書き込みの、変える行の ID。操作の定義が示す項目だけから取り、アイテムのほかの ID の項目は見ない。
 // 1 件の読み出しは反映先の項目の値（item.<項目> はアイテムの、result.item.<項目> は成功の結果の item の値）、
-// 一覧は一覧の行の ID の項目と同じ名前のアイテムの項目の値（取り下げならアイテムの message_id）。取れなければ null
-export function changedRowIdOf(read: DummyDoc, target: AfterTarget, table: Record<string, AfterChange>, item: unknown, result: unknown = null): string | null {
+// 一覧は一覧の操作の定義の行自身の ID の項目（listRowIdFieldOf）と同じ名前のアイテムの項目の値（取り下げならアイテムの message_id）。取れなければ null
+export function changedRowIdOf(ops: readonly OperationDef[], target: AfterTarget, item: unknown, result: unknown = null): string | null {
   if (!isRow(item)) return null;
   const path = afterPathOf(target.target);
-  if (!read.operation.endsWith(".list")) return path === null ? null : afterTargetIdOf(path, item, result);
-  const field = listRowIdKeyOf(read, table);
-  const id = field === null ? undefined : item[field];
-  return typeof id === "string" ? id : null;
+  if (!isListRead(ops, target.read)) return path === null ? null : afterTargetIdOf(path, item, result);
+  return rowIdOf(item, rowFieldOf(ops, target.read));
 }
 
 // 既にある対象を変える 1 件の読み出しの、並びの見本のうち、反映先の項目の item の値が対象の ID（targetId）と同じもの。無ければ null。
@@ -259,8 +280,8 @@ function lacksChangedRow(ctx: DummyContext, op: OperationDef, item: unknown, res
       const id = afterTargetIdOf(path, item, result);
       return id === null || targetedSampleOf(sample, path, id) === null;
     }
-    const id = changedRowIdOf(read, a, sample, item, result);
-    return id === null || !Object.hasOwn(sample, id);
+    const id = changedRowIdOf(ctx.ops, a, item, result);
+    return id === null || !Object.hasOwn(sample, id) || !isChange(sample[id]);
   });
 }
 
@@ -295,22 +316,26 @@ function applyAfter(doc: DummyDoc, op: OperationDef, base: unknown, entries: rea
     const last = found.at(-1);
     if (last === undefined) return null;
     const { e, sample } = last;
-    if (!Array.isArray(sample)) return e.kind === "modify" ? (sample[e.rowId]?.row ?? null) : null;
+    if (!Array.isArray(sample)) {
+      const change = e.kind === "modify" ? sample[e.rowId] : undefined;
+      return isChange(change) ? change.row : null;
+    }
     const path = writePathOf(ops, e.write, op.name);
     if (path === null) return sample[0] ?? null;
     if (afterKindOf(false, path, sample) === "modify") return targetedSampleOf(sample, path, targetId);
-    return e.kind === "create" ? createdSampleOf(sample, e.resultId, createdIdsOf(false, path).seen) : null;
+    return e.kind === "create" ? createdSampleOf(sample, e.resultId, createdIdsOf(false, null, path).seen) : null;
   }
   if (!isRow(base) || !Array.isArray(base["items"])) return null;
+  const rowField = listRowIdFieldOf(op);
   let rows: unknown[] = [...base["items"]];
   for (const { e, sample } of found) {
     if (e.kind === "create" && Array.isArray(sample)) {
-      const row = createdSampleOf(sample, e.resultId, rowIdOf);
+      const row = createdSampleOf(sample, e.resultId, (s) => rowIdOf(s, rowField));
       if (row !== null) rows.push(row);
     } else if (e.kind === "modify" && !Array.isArray(sample)) {
       const change = sample[e.rowId];
-      if (change === undefined) continue;
-      rows = rows.map((r) => (rowIdOf(r) === e.rowId ? change.row : r));
+      if (!isChange(change)) continue;
+      rows = rows.map((r) => (rowIdOf(r, rowField) === e.rowId ? change.row : r));
       if ("appended" in change) rows.push(change.appended);
     }
   }
@@ -320,9 +345,11 @@ function applyAfter(doc: DummyDoc, op: OperationDef, base: unknown, entries: rea
 // 読み出しの見本の選び方（設計の「ダミーのクエリパラメータ」の選択順の表の 5・6 行）
 function pickRead(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPick, index: number, ops: readonly OperationDef[]): Reply {
   let base: unknown;
+  let project: string | null = null;
   const projects = isRow(item) ? item["project_ids"] : undefined;
   if (doc.byProject !== null && Array.isArray(projects) && projects.length === 1) {
-    const sample = doc.byProject[String(projects[0])];
+    project = String(projects[0]);
+    const sample = doc.byProject[project];
     if (sample === undefined || sample.length === 0) return { status: 200, body: NOT_FOUND };
     base = sample[index % sample.length];
   } else {
@@ -330,8 +357,9 @@ function pickRead(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPic
     if (from.length === 0) return UNAVAILABLE;
     base = from[index % from.length];
   }
-  // 対象の ID はアイテムの文字列の項目のどれか。記録のある最初の組を使う
-  const ids = isRow(item) ? Object.values(item).filter((v): v is string => typeof v === "string") : [];
+  // 対象の ID は、プロジェクト別の見本を選んだならそのプロジェクトの ID を先に、続けてアイテムの文字列の項目のどれか。記録のある最初の組を使う
+  const strings = isRow(item) ? Object.values(item).filter((v): v is string => typeof v === "string") : [];
+  const ids = project === null ? strings : [project, ...strings];
   for (const id of ids) {
     const entries = pick.after(op.name, id);
     if (entries.length === 0) continue;
@@ -343,7 +371,7 @@ function pickRead(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPic
 
 // 書き込みの見本の選び方。冪等の鍵の成功済み・failure・empty・成功の順に当てはめる。
 // 行を作る反映先を持つ書き込みは、反映先の組の作った件数 k（同じ要求の前のアイテムがその組に新しく作った件数 created を含む）の次の成功の結果を返し、
-// 見本の上限を超えれば要求全体の 503。冪等の再送と失敗したアイテムは created に数えない。既にある対象を変えるだけの書き込みは要求の中の位置で選ぶ
+// 見本の上限（AFTER_ROWS。生成の照らしが照らす件数）を超えれば要求全体の 503。冪等の再送と失敗したアイテムは created に数えない。既にある対象を変えるだけの書き込みは要求の中の位置で選ぶ
 function pickWrite(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPick, index: number, created: CreatedInRequest, ctx: DummyContext): Reply {
   const key = keyOf(item);
   const check = replayCheckOf(pick, op, key, item);
@@ -359,7 +387,7 @@ function pickWrite(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPi
   if (doc.normal.length === 0) return UNAVAILABLE;
   const made = createdCountOf(doc, op, item, pick, created, ctx);
   if (made < 0) return { status: 200, body: doc.normal[index % doc.normal.length] };
-  const result = doc.normal[made];
+  const result = made < AFTER_ROWS ? doc.normal[made] : undefined;
   return result === undefined ? UNAVAILABLE : { status: 200, body: result };
 }
 
@@ -397,7 +425,7 @@ export function createDummyTransport<N extends string>(
     if (now.offline) throw new TypeError("ダミーのつながりが無い");
     // 本文の誤り（同じ対象の重なり・数の上限）は、API と同じ検査で要求全体の 400 にする。冪等の鍵の照らしより先に効く
     const fault = bodyFaultOf(items, op);
-    if (fault !== null) return { status: 400, body: { type: "about:blank", status: 400, reason: fault } };
+    if (fault !== null) return requestProblem(fault);
     const doc = table[op.name] ?? null;
     if (doc === null) return UNAVAILABLE;
     const ctx: DummyContext = { ops, docs: table };
