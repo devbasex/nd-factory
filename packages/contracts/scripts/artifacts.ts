@@ -865,7 +865,8 @@ function checkChangedRowInput(
       : [];
   const shapes: z.ZodType[] = branches.length > 0 ? branches : [item];
   if (shapes.every((shape) => isStringIdAt(shape, [rowField]))) return;
-  add(`${label} の入力の形が、${target.read} の一覧の行自身の ID の項目 ${rowField} を必ずある文字列として持たない（変える行の ID を取れず、その行の更新がいつも 503 になる）`);
+  // rowId の欄に誤って貼った秘密の値を CI の記録に出さないため、項目の名前（rowField）は載せず、操作の名前と反映先の位置（index）で示す
+  add(`${label} の入力の形が、${target.read} の一覧の行自身の ID の項目（一覧の操作の定義の rowId）を必ずある文字列として持たない（変える行の ID を取れず、その行の更新がいつも 503 になる）`);
 }
 
 type ChangingTarget = ResolvedTarget & { sample: Record<string, AfterChange>; rowField: string };
@@ -892,11 +893,36 @@ function changedRowCombosOf(write: OperationDef, targets: readonly ChangingTarge
   return combos.flatMap((c) => (c.project === null ? [] : [{ project: c.project, ids: c.ids, at: c.at }]));
 }
 
+// 書き込みの入力の形が、判別値（value）の枝で、組の値（values の項目ごとの値）をすべて受け付けるか。
+// 判別つきの union は value の枝（value が無ければどれかの枝）の、各項目の形で照らす。枝が値を受け付けない組（枝ごとに受け付ける ID が違う定義など）は、
+// 利用者が入力できないため成功の見本を求めない。項目の形を読めない入力（形の未定・strictObject でも判別つきの union でもない形）は受け付けるものとみなす
+function inputAccepts(write: OperationDef, value: string | undefined, values: Record<string, unknown>): boolean {
+  if (isPending(write.item)) return true;
+  const item: z.ZodType = write.item;
+  let branches: readonly z.ZodObject[];
+  if (item instanceof z.ZodDiscriminatedUnion) {
+    const key = String(item.def.discriminator);
+    const options = item.options as readonly z.ZodObject[];
+    branches = value === undefined ? options : options.filter((o) => branchDiscriminatorValues(o, key)?.includes(value) === true);
+  } else if (item instanceof z.ZodObject) {
+    branches = [item];
+  } else {
+    return true;
+  }
+  return branches.some((branch) =>
+    Object.entries(values).every(([field, v]) => {
+      const shape: unknown = (branch.shape as Record<string, unknown>)[field];
+      return shape instanceof z.ZodType && shape.safeParse(v).success;
+    }),
+  );
+}
+
 // プロジェクト別の見本を持つ一覧で、プロジェクトの ID を反映先にして既にある行を変える書き込み: 1 つの入力で変える行の組ごとに、
 // その行を更新するアイテム（判別値はこの見本の判別値、project_id は変えた後の行の値、各更新先の行自身の ID は組の行の鍵）について、
 // ダミーが選べる成功の結果の候補（after-pool.ts の successCandidatesOf。ダミーと同じ規則）が 1 件以上ある。
-// 行自身の ID の項目が違う複数の一覧を同時に変える書き込みは、更新先ごとの行の、同じプロジェクトのすべての組み合わせを照らす
-// （更新先ごとに 1 行ずつ照らすと、入力の形が受け付ける別の組み合わせの候補の有無を見逃す）。
+// 行自身の ID の項目が違う複数の一覧を同時に変える書き込みは、更新先ごとの行の、同じプロジェクトの組み合わせのうち、
+// 判別値の枝の入力の形が受け付けるもの（inputAccepts）をすべて照らす
+// （更新先ごとに 1 行ずつ照らすと、入力の形が受け付ける別の組み合わせの候補の有無を見逃す。入力で指定できない組み合わせは照らさない）。
 // 候補の規則は、判別値ごとに反映先の種類を決め、行を作る反映先があれば先頭の AFTER_ROWS 件に絞り、作る先のプロジェクトの条件と変える行の条件をすべて当てる。
 // 無いと、一覧に出たその行の組を更新するたびに要求全体の 503 になる。同じ組を 1 度だけ照らすよう、更新先のうち最初のもの（current がそれのとき）で照らす。
 // 診断には鍵の値でなく位置を載せる
@@ -921,6 +947,8 @@ function checkModifyResults(
     if (changing[0]?.target !== current) continue;
     for (const combo of changedRowCombosOf(write, changing)) {
       const item = { ...base, [PROJECT_FIELD]: combo.project, ...combo.ids };
+      // 書き込みの入力の形が、この判別値の枝でこの組の値を受け付けなければ、利用者はこの組を更新できないため照らさない
+      if (!inputAccepts(write, v, item)) continue;
       const { creates, pool } = successCandidatesOf(write, item, normal, readOf);
       if (pool.length > 0) continue;
       const where = creates ? `normal の先頭 ${AFTER_ROWS} 件のうち、作る先と変える行の条件をすべて満たすもの` : "normal";

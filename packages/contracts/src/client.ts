@@ -193,12 +193,31 @@ function isChange(value: unknown): value is AfterChange {
 }
 
 // 反映先の読み出しの材料（after-pool.ts の AfterReadOf）。一覧かは操作の表で、表に無ければ名前で決める。
-// 読み出しのダミーが無ければ見本を持たないものとみなす
+// 読み出しのダミーが無ければ見本を持たないものとみなす。
+// プロジェクト別の見本（byProject）を持つ一覧は、作った行と変えた行のプロジェクトを行自身の ID で照らすため、行自身の ID の項目が決まる
+// 一覧の操作の定義を ops に含めることを呼び出しの契約とし、決まらなければ投げる（requireRowFields）
 function readOfContext(ctx: DummyContext): AfterReadOf {
   return (read) => {
     const doc = ctx.docs[read];
-    return { list: isListRead(ctx.ops, read), rowField: rowFieldOf(ctx.ops, read), after: doc?.after ?? {}, byProject: doc?.byProject ?? null };
+    const byProject = doc?.byProject ?? null;
+    const rowField = rowFieldOf(ctx.ops, read);
+    if (byProject !== null && rowField === null) throw lacksRowField(read);
+    return { list: isListRead(ctx.ops, read), rowField, after: doc?.after ?? {}, byProject };
   };
+}
+
+function lacksRowField(read: string): TypeError {
+  return new TypeError(`プロジェクト別の見本を持つ一覧 ${read} の、行自身の ID の項目が決まる操作の定義を ops に渡す（作った行と変えた行のプロジェクトを照らせない）`);
+}
+
+// 操作の表の書き込みの反映先のうち、プロジェクト別の見本を持つ一覧が、どれも行自身の ID の項目が決まる操作の定義を ops に持つか。
+// 持たなければ、利用者の書き込みを 503 にする前に、送り手を組んだ時点で投げる
+function requireRowFields(ctx: DummyContext): void {
+  for (const op of ctx.ops) {
+    for (const t of op.after) {
+      if ((ctx.docs[t.read]?.byProject ?? null) !== null && rowFieldOf(ctx.ops, t.read) === null) throw lacksRowField(t.read);
+    }
+  }
 }
 
 // 同じ要求の前のアイテムが、読み出しの名前と対象の ID の組ごとに作った結果の ID（行を作る反映先の、成功の結果が作る ID。after-pool.ts の madeIdOf）
@@ -211,17 +230,19 @@ const NONE_CREATED: CreatedInRequest = () => NO_IDS;
 // 反映先の組（読み出しの名前と、アイテムか結果から取った対象の ID）の作った記録（同じ書き込みの create の resultId）か、
 // 同じ要求の前のアイテムがその組に作った結果の ID にあれば、使われている。どれかの反映先で使われていれば真。
 // 読み出しの定義が操作の表に無い（ops を省いた呼び出しなど）ため一覧の行自身の ID の項目が決まらず、作る ID を取れない反映先は、
-// 従来どおり組の作った件数（記録の数と、同じ要求の前のアイテムがその組に作った数の和）で選ぶ位置を決める。
-// 対象の ID をアイテムから取る組は候補の先頭からその件数までを、成功の結果から取る組は 1 件でも作った組の結果を、使ったものとみなす
+// 組の作った件数（記録の数と、同じ要求の前のアイテムがその組に作った数の和）で選ぶ位置を決める。
+// 候補のうち同じ組の対象の ID を持つもの（対象の ID をアイテムから取る組は候補の全体、成功の結果から取る組は結果の対象の ID が同じもの）を
+// 候補の順に並べ、その並びの先頭からその件数までを使ったものとみなす（同じ対象に作った後も、その対象の 2 件目以降の候補を選べる）
 function usedResult(
   op: OperationDef,
   item: unknown,
   targets: readonly ResolvedTarget[],
   pick: DummyPick,
   created: CreatedInRequest,
-  result: unknown,
+  pool: readonly unknown[],
   position: number,
 ): boolean {
+  const result = pool[position];
   return targets.some((t) => {
     if (t.kind !== "create") return false;
     const id = afterTargetIdOf(t.path, item, result);
@@ -230,7 +251,8 @@ function usedResult(
     const made = madeIdOf(t, result);
     if (made !== null) return created(t.read, id).has(made) || recorded.some((e) => e.kind === "create" && e.resultId === made);
     const count = recorded.length + created(t.read, id).size;
-    return t.path.side === "result" ? count > 0 : position < count;
+    const rank = pool.slice(0, position).filter((r) => afterTargetIdOf(t.path, item, r) === id).length;
+    return rank < count;
   });
 }
 
@@ -384,8 +406,8 @@ function pickWrite(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPi
   if (doc.normal.length === 0) return UNAVAILABLE;
   const { creates, targets, pool } = successCandidatesOf(op, item, doc.normal, readOfContext(ctx));
   if (!creates) return pool.length === 0 ? UNAVAILABLE : { status: 200, body: pool[index % pool.length] };
-  const result = pool.find((r, position) => !usedResult(op, item, targets, pick, created, r, position));
-  return result === undefined ? UNAVAILABLE : { status: 200, body: result };
+  const position = pool.findIndex((_, p) => !usedResult(op, item, targets, pick, created, pool, p));
+  return position < 0 ? UNAVAILABLE : { status: 200, body: pool[position] };
 }
 
 // pickDummy の、要求の中の位置と前のアイテムの結果。index は要求の中の位置、created は同じ要求の前のアイテムが組ごとに新しく作った結果の ID、
@@ -420,6 +442,7 @@ export function createDummyTransport<N extends string>(
   ops: readonly OperationDef[] = OPERATIONS,
 ): Transport {
   const table = dummies as DummyTable;
+  requireRowFields({ ops, docs: table });
   return async (op, items) => {
     const now = pick();
     if (now.offline) throw new TypeError("ダミーのつながりが無い");
