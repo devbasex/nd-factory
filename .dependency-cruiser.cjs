@@ -95,6 +95,17 @@ module.exports = {
       from: { pathNot: ["^packages/core/src/usage-limit", "^packages/contracts/"] },
       to: { path: PLAN_VALUE_FILES },
     },
+    {
+      name: "screens-use-route-client-only",
+      comment:
+        "画面は、渡されたルートごとのクライアントだけで操作を呼ぶ。汎用のクライアントと送信を import すると、画面一覧の表の外の操作を呼べてしまう（#28 の決定 2・I14）。型だけの import は通す",
+      severity: "error",
+      from: { path: "^apps/web/src/screens/" },
+      to: {
+        path: ["^packages/contracts/src/client\\.ts$", "^apps/web/src/offline/api-transport\\.ts$", "^apps/web/src/offline/send\\.ts$"],
+        dependencyTypesNot: ["type-only"],
+      },
+    },
   ],
   options: {
     // 型だけの import も依存として数える

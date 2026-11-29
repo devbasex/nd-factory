@@ -1,0 +1,59 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { OPERATIONS } from "../src/operations/index.ts";
+
+// 受け入れ条件 26・I14: 画面の文書の画面一覧の表と、スキーマの正本の操作の一覧の対応を、正本の側から照らす。
+// 画面の側の型の絞り（RouteClient<R>）は apps/web/test/route-client.test.ts が見る
+const SCREENS_DOC = new URL("../../../docs/design/screens.md", import.meta.url);
+
+// 画面が受け持つ機能（screens.md の冒頭の F1〜F20・F24・F25）
+const SCREEN_FEATURES = [...Array.from({ length: 20 }, (_, i) => `F${i + 1}`), "F24", "F25"];
+
+type ScreenRow = { route: string; features: string[]; operations: string[] };
+
+// 画面一覧の表の行（| R1 `/signin` | 画面 | 機能 | 読む・書く API の操作 | …）を読む
+function screenRows(doc: string): ScreenRow[] {
+  return [...doc.matchAll(/^\| (R\d+) `[^`]+` \| [^|]+ \| ([^|]+) \| ([^|]+) \|/gm)].map((m) => ({
+    route: m[1] ?? "",
+    features: (m[2] ?? "").trim().split("・"),
+    operations: [...(m[3] ?? "").matchAll(/`([a-z_]+\.[a-z_]+)`/g)].map((o) => o[1] ?? ""),
+  }));
+}
+
+const FEATURES_BY_NAME = new Map<string, readonly string[]>(OPERATIONS.map((op) => [op.name, op.features]));
+
+// 行の「機能」の列の機能のうち、その行の操作のどれの features にも無いもの
+function uncovered(row: ScreenRow): string[] {
+  const covered = new Set(row.operations.flatMap((name) => FEATURES_BY_NAME.get(name) ?? []));
+  return row.features.filter((f) => !covered.has(f));
+}
+
+const ROWS = screenRows(readFileSync(SCREENS_DOC, "utf8"));
+
+describe("画面一覧の表とスキーマの正本の操作の対応", () => {
+  it("16 本のルートの行を読み、画面が呼ぶ 76 の操作はどれもスキーマの正本の操作の一覧にある（読み込みで落ちない）", () => {
+    expect(ROWS.map((r) => r.route)).toEqual(Array.from({ length: 16 }, (_, i) => `R${i + 1}`));
+    const used = new Set(ROWS.flatMap((r) => r.operations));
+    expect(used.size).toBe(76);
+    expect([...used].filter((name) => !FEATURES_BY_NAME.has(name))).toEqual([]);
+  });
+
+  it("F1〜F20・F24・F25 のそれぞれが、1 つ以上のルートに挙がる", () => {
+    const listed = new Set(ROWS.flatMap((r) => r.features));
+    expect(SCREEN_FEATURES.filter((f) => !listed.has(f))).toEqual([]);
+    expect([...listed].filter((f) => !SCREEN_FEATURES.includes(f))).toEqual([]);
+  });
+
+  it("どの行も、「機能」の列の機能を、その行の操作の機能（features）が覆う", () => {
+    expect(ROWS.flatMap((r) => uncovered(r).map((f) => `${r.route} ${f}`))).toEqual([]);
+  });
+
+  it("ある機能の操作を行から消すと、その行の対応の無い機能に出る", () => {
+    const r6 = ROWS.find((r) => r.route === "R6");
+    if (r6 === undefined) throw new Error("R6 の行が無い");
+    // R6 の F12（承認と差し戻し）を受け持つ操作を消す
+    const without = { ...r6, operations: r6.operations.filter((name) => !(FEATURES_BY_NAME.get(name) ?? []).includes("F12")) };
+    expect(without.operations.length).toBeLessThan(r6.operations.length);
+    expect(uncovered(without)).toEqual(["F12"]);
+  });
+});

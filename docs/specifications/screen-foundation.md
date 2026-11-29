@@ -37,8 +37,10 @@
 | 画面の描き分け | `src/app/App.tsx` | 起動の状態に応じて、枠とルーターか起動の途中の表示を描く。`<html lang>` を決めた言語へ書き換える |
 | 画面マップの表 | `src/routes/route-table.ts` | 16 本のルートの行と、戻り先の判定 |
 | ルートと操作の対応 | `src/routes/route-operations.generated.ts` | 画面の文書の「画面一覧」の表から生成した、ルートごとの操作の名前 |
-| ルーター | `src/routes/router.tsx` | 表の行から React Router のルートを作る |
+| ルーター | `src/routes/router.tsx` | 表の行から React Router のルートを作る。画面の工場（`ScreenFactory`）は、ルートの ID で絞った行（`RouteDef<R>`）を受ける |
+| ルートごとのクライアント | `src/app/operations.ts` | ルートごと・枠ごとに呼べる操作を型で絞ったクライアントと、画面の読み書きが使う口（`ScreenIo`）と、対象のチームの役割 |
 | 画面 | `src/screens/` | 仮の画面・サインイン（R1）・自分の設定（R14）・保留の一覧のダイアログ |
+| 入力の検査 | `src/screens/shared/form.ts` | 入力欄の値を操作の入力欄の形（`fields`）で検査し、外れた入力欄ごとに文言のキーを返す |
 | 共通の部品 | `src/ui/` | 19 の部品と、その一覧 `catalog.ts`。見た目の値と共通の CSS（`ui.css`） |
 | 翻訳 | `src/i18n/` | 翻訳のファイル（`ja.json`・`en.json`）・言語の決め方・キーの引き当て・書式 |
 | Service Worker | `src/sw/` | 保存の規則（`cache-rules.ts`）・本体（`service-worker.ts`）・登録（`register.ts`） |
@@ -46,7 +48,7 @@
 | 生成と検査のスクリプト | `scripts/` | 見た目の値の生成・ルートと操作の対応の生成・Service Worker のビルド・成果物のモジュールの一覧・ダミーの混入の検査 |
 | e2e の計測 | `e2e/support/` | 手数・ページの数・回線の絞り・押せる要素の大きさ |
 
-依存の向きは `main.tsx` → `app/` → `screens/` → `ui/`・`i18n/` で、`app/` が `routes/`・`offline/`・`sw/register.ts` を組む。`offline/`・`ui/`・`routes/` は `app/` と `screens/` を読まない。`dummy/` は起動の組み立ての動的な import だけが読む。大域の `fetch` を直に呼ぶのは `app/compose.ts` と `sw/service-worker.ts` だけである。
+依存の向きは `main.tsx` → `app/` → `screens/` → `ui/`・`i18n/` で、`app/` が `routes/`・`offline/`・`sw/register.ts` を組む。`offline/`・`ui/`・`routes/` は `app/` と `screens/` を読まない。`dummy/` は起動の組み立ての動的な import だけが読む。`screens/` は、汎用のクライアント（`packages/contracts/src/client.ts`）と送信（`src/offline/api-transport.ts`・`src/offline/send.ts`）を値として import しない（依存関係の検査の規則 `screens-use-route-client-only`。型だけの import は通す）。大域の `fetch` を直に呼ぶのは `app/compose.ts` と `sw/service-worker.ts` だけである。
 
 ## 背景
 
@@ -304,6 +306,34 @@ API の CORS は `Date` ヘッダーを公開する（`infra/lib/app-stack.ts` �
 | 画面の殻の初回の大きさ | 約 206 KB（gzip。圧縮前は約 686 KB）。事前に保存する 6 ファイルの合計 |
 | S2「Web アプリを開く」の仮の画面の初回の読み込み（ダミー・`NETWORK_4G`・Service Worker の保存なし） | 2,192〜2,211 ミリ秒（ヘッドレスの Chromium、Playwright 1.65.1、3 つの幅） |
 
+### ルートごとのクライアント
+
+画面が呼べる操作は、画面の文書の画面一覧の表から作った `ROUTE_OPERATIONS` のそのルートの行だけである（I14）。
+
+- `routeClientOf(route, send)` は、送信の口（`ApiSender`）を、`ROUTE_OPERATIONS[route]` の名前だけを受ける型（`RouteClient<R>`）に絞って返す。結果の型は呼んだ操作の結果の形に絞る。表の外の名前は型検査（`npm run check`）が拒み、実行の時も送らずに `TypeError` を投げる。枠のクライアント（`frameClientOf`）も同じ作り方で、枠の 4 つの操作だけを受ける
+- 型の絞りは、渡されたクライアントを通した呼び出ししか縛らない。そこで、`src/screens/` の下のファイルが汎用のクライアントと送信を値として import すると、依存関係の検査（`npm run deps-check`）が規則 `screens-use-route-client-only` で落とす
+- `createScreenIo` は、画面の読み書きが使う口（つながり・API の時刻の読み出し・端末のデータの入口・認証の扱い・時計）を 1 つにまとめる。時刻の読み出しは、つながっているときだけ送信の口で `projects.list` の最初のページを読み、応答の `Date` を返す。つながっていなければ読まずに `null` を返す。画面には送信の口を渡さない。端末のデータを使えないときは、端末のデータの入口を `null` にする
+- `roleFor` は、対象のチームの `teams.list` の行の `my_role`（`owner`・`member`）を返す。対象は、R8 ではプロジェクトの割り当て先のチーム（`projects.get` の結果の `team_id`）、R9〜R13 ではルートの `teamId` である。ほかのルート、対象の行を読む前・読めないとき・行が無いとき・知らない役割の値は `unknown` を返す
+
+### 入力の検査
+
+`checkFields(operation, values)` は、入力欄の値を操作の定義の入力欄の形（`fields`）で検査する。上限の値は操作の定義だけに置き、画面と翻訳のファイルに写さない。
+
+- 形に合えば、検査した値を返す
+- 外れた入力欄ごとに、最初の外れの文言のキー `fields.<操作の名前の . を _ にしたもの>.<項目>.<外れ方>` を返す。入力欄は zod の issue の `path` の先頭の名前で決め、判別つきの union はどの枝の項目も入力欄に数える
+- issue の `path` が入力欄に当たらない（知らない項目・値がオブジェクトでない）ときは、画面の誤りとして `screenError` を返す。操作が入力欄の形を持たないか、スキーマの正本に無いときは `TypeError` を投げる
+
+外れ方は、zod の issue と外れた項目の値から次のとおり当てる（`failureKindOf`）。zod 4 の issue は入力の値を持たないので、項目の値は検査した値から引く。
+
+| zod の issue | 外れ方 |
+| --- | --- |
+| `invalid_type`・`invalid_union`（判別の値の外れ）で、値が無いか空文字 | `required` |
+| `too_big`（文字列）・`too_small`（文字列） | `tooLong`・`tooShort`（下限が 1 の空文字は `required`） |
+| `too_big`（配列）・`too_small`（配列） | `tooMany`・`tooFew` |
+| そのほか（形式の外れ・値の外れ・値のある型の外れなど） | `invalid` |
+
+`focusFirstError(form, errors)` は、外れた最初の入力欄（フォームの並び順）へフォーカスを移す。外れが無いか、外れた欄がフォームに無ければフォーカスを動かさない。
+
 ## テスト観点
 
 | 観点 | 確かめ方 |
@@ -313,6 +343,9 @@ API の CORS は `Date` ヘッダーを公開する（`infra/lib/app-stack.ts` �
 | どの幅でも、押せる要素が 44 px 未満だと落ちる | e2e（`layout.spec.ts`・`routes.spec.ts`） |
 | 部品の一覧とディレクトリの `*.tsx` が両方向で一致する | 単体テスト（`ui.test.tsx`） |
 | 画面の操作と、スキーマの正本の操作の一覧が対応する。生成物が古いと落ちる | `npm run generate:check` と単体テスト（`route-table.test.ts`） |
+| ルートのクライアントは表の外の操作の名前を型と実行の時の両方で拒む。F1〜F20・F24・F25 のそれぞれが 1 つ以上のルートの操作に対応し、画面一覧の各行の「機能」の列を、その行の操作の機能が覆う | 型検査と単体テスト（`route-client.test.ts`・`packages/contracts/test/screen-operations.test.ts`） |
+| 画面のファイルが汎用のクライアントと送信を値として import すると落ち、型だけの import は通る | 単体テスト（`tools/test/deps-config.test.ts`）と `npm run deps-check` |
+| 入力の検査が、外れた入力欄ごとに外れ方のキーを返し、当たらない `path` を画面の誤りにする | 単体テスト（`form.test.ts`） |
 | 言語を切り替えると文言が変わり、日時は利用者の時刻帯で出る。`ja` と `en` のキーの集合が一致する | e2e（`i18n.spec.ts`）と単体テスト |
 | 手数とページの数が上限を超えると落ちる。待ち時間を絞りの設定と一緒に記録する | e2e（`budget.spec.ts`） |
 | 本番の成果物にダミーが無い。ダミーの mode では `scenario` と `connection` で状態が変わる | ビルドの検査と e2e（`dummy.spec.ts`） |

@@ -17,7 +17,7 @@ const CRUISE_TIMEOUT = 120_000;
 
 /** 作り物のワークスペース（名前・置き場・package.json の exports） */
 const WORKSPACES: { name: string; dir: string; exports: Record<string, string> }[] = [
-  { name: "contracts", dir: "packages/contracts", exports: { "./schema": "./src/schema.ts", "./plans": "./src/plans.ts" } },
+  { name: "contracts", dir: "packages/contracts", exports: { "./schema": "./src/schema.ts", "./plans": "./src/plans.ts", "./client": "./src/client.ts" } },
   { name: "core", dir: "packages/core", exports: { "./*": "./src/*.ts" } },
   { name: "api", dir: "apps/api", exports: { "./handler": "./src/handler.ts" } },
   { name: "web", dir: "apps/web", exports: {} },
@@ -33,6 +33,20 @@ const ALLOWED_FILES: Record<string, string> = {
   "packages/contracts/src/schema.ts": 'import { z } from "zod";\nexport const schema = z;\n',
   "packages/contracts/src/plans.ts": 'import data from "../data/plans.json" with { type: "json" };\nexport const plans = data;\nexport type Plan = { name: string };\n',
   "packages/contracts/data/plans.json": '[{ "name": "acme-free" }]\n',
+  "packages/contracts/src/client.ts": 'export const createOperationClient = () => null;\nexport type OperationClient = unknown;\n',
+  "apps/web/src/offline/api-transport.ts": 'export const createApiSender = () => null;\nexport type ApiReply = unknown;\n',
+  "apps/web/src/offline/send.ts": 'export const createSender = () => null;\nexport type SendEvent = unknown;\n',
+  "apps/web/src/app/operations.ts": 'import { createOperationClient } from "@nd-factory/contracts/client";\nimport { createApiSender } from "../offline/api-transport.ts";\nexport const routeClientOf = [createOperationClient, createApiSender];\n',
+  // 画面は、ルートごとのクライアントの値と、送信の口の型だけを読める
+  "apps/web/src/screens/ok-screen.ts": [
+    'import { routeClientOf } from "../app/operations.ts";',
+    'import type { ApiReply } from "../offline/api-transport.ts";',
+    'import type { SendEvent } from "../offline/send.ts";',
+    'import type { OperationClient } from "@nd-factory/contracts/client";',
+    "export const screen = routeClientOf;",
+    "export type T = [ApiReply, SendEvent, OperationClient];",
+    "",
+  ].join("\n"),
   "packages/core/src/clock.ts": "export const now = () => 0;\nexport type Now = () => number;\n",
   "packages/core/src/ids.ts": "export const id = () => \"id\";\n",
   "packages/core/src/redact.ts": "export const redact = (v: string) => v;\n",
@@ -109,6 +123,12 @@ const VIOLATIONS: Violation[] = [
     { file: "packages/core/src/bad-react-dom.ts", code: 'import { createRoot } from "react-dom";\nexport const c = createRoot;\n', note: "react-dom" },
     { file: "tools/checks/src/bad-plugin-react.ts", code: 'import react from "@vitejs/plugin-react";\nexport const r = react;\n', note: "@vitejs/plugin-react" },
   ].map((v) => ({ ...v, rule: "react-only-in-web" })),
+  ...[
+    { file: "apps/web/src/screens/bad-client-name.ts", code: 'import { createOperationClient } from "@nd-factory/contracts/client";\nexport const c = createOperationClient;\n', note: "汎用のクライアントの名前の import" },
+    { file: "apps/web/src/screens/shared/bad-client-relative.ts", code: 'import { createOperationClient } from "../../../../../packages/contracts/src/client.ts";\nexport const c = createOperationClient;\n', note: "汎用のクライアントの相対のパスの import（画面の下の置き場）" },
+    { file: "apps/web/src/screens/bad-api-sender.ts", code: 'import { createApiSender } from "../offline/api-transport.ts";\nexport const s = createApiSender;\n', note: "API の送信の口" },
+    { file: "apps/web/src/screens/bad-send.ts", code: 'import { createSender } from "../offline/send.ts";\nexport const s = createSender;\n', note: "送る列の送信" },
+  ].map((v) => ({ ...v, rule: "screens-use-route-client-only" })),
   ...[
     { file: "apps/api/src/bad-plans-name.ts", code: 'import { plans } from "@nd-factory/contracts/plans";\nexport const p = plans;\n', note: "名前の import（書き出し）" },
     { file: "packages/core/src/bad-plans-relative.ts", code: 'import { plans } from "../../contracts/src/plans.ts";\nexport const p = plans;\n', note: "相対のパスの import（判定のモジュールの外の core）" },
