@@ -894,6 +894,8 @@ function changedRowCombosOf(write: OperationDef, targets: readonly ChangingTarge
 }
 
 // 書き込みの入力の形が、判別値（value）の枝で、組の値（values の項目ごとの値）をすべて受け付けるか。
+// value は見本の名前を引く文字列（branchDiscriminatorValues が文字列にしたもの）で、枝を選ぶことにだけ使う。values には判別の鍵を含めない
+// （真偽値や数の判別値は、文字列のままでは判別の鍵の形に合わない）。
 // 判別つきの union は value の枝（value が無ければどれかの枝）の、各項目の形で照らす。枝が値を受け付けない組（枝ごとに受け付ける ID が違う定義など）は、
 // 利用者が入力できないため成功の見本を求めない。項目の形を読めない入力（形の未定・strictObject でも判別つきの union でもない形）は受け付けるものとみなす
 function inputAccepts(write: OperationDef, value: string | undefined, values: Record<string, unknown>): boolean {
@@ -918,7 +920,8 @@ function inputAccepts(write: OperationDef, value: string | undefined, values: Re
 }
 
 // プロジェクト別の見本を持つ一覧で、プロジェクトの ID を反映先にして既にある行を変える書き込み: 1 つの入力で変える行の組ごとに、
-// その行を更新するアイテム（判別値はこの見本の判別値、project_id は変えた後の行の値、各更新先の行自身の ID は組の行の鍵）について、
+// その行を更新するアイテム（判別値はこの見本の判別値、各更新先の行自身の ID は組の行の鍵。item.project_id を反映先にする書き込みでは、
+// project_id は変えた後の行の値）について、
 // ダミーが選べる成功の結果の候補（after-pool.ts の successCandidatesOf。ダミーと同じ規則）が 1 件以上ある。
 // 行自身の ID の項目が違う複数の一覧を同時に変える書き込みは、更新先ごとの行の、同じプロジェクトの組み合わせのうち、
 // 判別値の枝の入力の形が受け付けるもの（inputAccepts）をすべて照らす
@@ -937,6 +940,11 @@ function checkModifyResults(
   const discriminators = [...new Set(write.after.flatMap((t) => (t.discriminator === undefined ? [] : [t.discriminator])))];
   const values = value !== undefined ? [value] : discriminators.length > 0 ? discriminatorValuesOf(write.fields) : [undefined];
   const normal = examplesOf(write).normal;
+  // 入力の project_id は、アイテムの project_id を反映先にする書き込みだけが持つ（成功の結果から取る書き込みの入力は持たなくてよい）
+  const projectFromItem = write.after.some((t) => {
+    const p = afterPathOf(t.target);
+    return p !== null && p.side === "item" && p.field === PROJECT_FIELD;
+  });
   const reported = new Set<string>();
   for (const v of values) {
     const base: Record<string, unknown> = {};
@@ -946,9 +954,12 @@ function checkModifyResults(
     );
     if (changing[0]?.target !== current) continue;
     for (const combo of changedRowCombosOf(write, changing)) {
-      const item = { ...base, [PROJECT_FIELD]: combo.project, ...combo.ids };
-      // 書き込みの入力の形が、この判別値の枝でこの組の値を受け付けなければ、利用者はこの組を更新できないため照らさない
-      if (!inputAccepts(write, v, item)) continue;
+      const input: Record<string, unknown> = projectFromItem ? { [PROJECT_FIELD]: combo.project, ...combo.ids } : { ...combo.ids };
+      // 書き込みの入力の形が、この判別値の枝でこの組の値を受け付けなければ、利用者はこの組を更新できないため照らさない。
+      // 判別値は枝の選択（inputAccepts の value）にだけ使い、項目の形では照らさない（base の判別値は見本の名前を引く文字列で、
+      // z.literal(true) などの文字列でない判別値の形には合わない）
+      if (!inputAccepts(write, v, input)) continue;
+      const item = { ...base, ...input };
       const { creates, pool } = successCandidatesOf(write, item, normal, readOf);
       if (pool.length > 0) continue;
       const where = creates ? `normal の先頭 ${AFTER_ROWS} 件のうち、作る先と変える行の条件をすべて満たすもの` : "normal";

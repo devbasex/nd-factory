@@ -763,6 +763,64 @@ describe("pickDummy", () => {
     expect(created).toEqual({ status: 200, body: [normal[1]] });
   });
 
+  it("プロジェクトを成功の結果から取る更新は、入力が project_id を持たなくても、生成の照らしが行ごとに合う成功の結果を求める", async () => {
+    const boards = doc("fixture_boards.list");
+    const rowOf = (project: string) => listBody({ body: boards.byProject?.[project]?.[0] }).items[0] ?? {};
+    const [rowA, rowB] = [rowOf(PROJECT_A), rowOf(PROJECT_B)];
+    const renamed = Object.fromEntries([rowA, rowB].map((r) => [String(r["board_id"]), { row: { ...r, title: "renamed" } }]));
+    const list = boardListWith({ "fixture_boards.rename": renamed });
+    const resultOf = (r: Record<string, unknown>) => ({ board_id: String(r["board_id"]), project_id: String(r["project_id"]) });
+    // 入力は board_id だけを持ち、プロジェクトは成功の結果の project_id から取る
+    const renameWith = (rows: readonly Record<string, unknown>[]) =>
+      defineOperation({
+        name: "fixture_boards.rename",
+        features: ["F1"],
+        access: "write",
+        delegationKind: "run",
+        fields: boardFields,
+        item: itemWith(boardFields, { board_id: z.string() }),
+        result: okItem(z.strictObject({ board_id: z.string(), project_id: z.string() })),
+        after: [{ read: "fixture_boards.list", target: "result.item.project_id" }],
+        examples: { normal: rows.map((r) => ({ ok: true, item: resultOf(r) })), edge: [] },
+        owner: "#28",
+      });
+    // B の行に合う成功の結果が無いと、ダミーは B の行の更新をいつも 503 にするため、生成の照らしが断つ
+    const lacking = renameWith([rowA]);
+    const table = { "fixture_boards.list": buildDummy(list) as DummyDoc, "fixture_boards.rename": buildDummy(lacking) as DummyDoc };
+    expect((await createDummyTransport(table, () => pickOf(), [list, lacking])(lacking, [{ title: "t", board_id: rowB["board_id"] }])).status).toBe(503);
+    expect(checkAfter([list, lacking]).filter((p) => p.problem.includes("合う成功の結果"))).not.toEqual([]);
+    expect(checkAfter([list, renameWith([rowA, rowB])]).filter((p) => p.problem.includes("合う成功の結果"))).toEqual([]);
+  });
+
+  it("真偽値の判別値で切り替える更新も、生成の照らしがその判別値の枝の行ごとに合う成功の結果を求める", () => {
+    const boards = doc("fixture_boards.list");
+    const rowOf = (project: string) => listBody({ body: boards.byProject?.[project]?.[0] }).items[0] ?? {};
+    const [rowA, rowB] = [rowOf(PROJECT_A), rowOf(PROJECT_B)];
+    const flagFields = z.discriminatedUnion("notify", [
+      z.strictObject({ notify: z.literal(true), title: z.string().min(1).max(200) }),
+      z.strictObject({ notify: z.literal(false), title: z.string().min(1).max(200) }),
+    ]);
+    const changed = Object.fromEntries([rowA, rowB].map((r) => [String(r["board_id"]), { row: { ...r, title: "flagged" } }]));
+    const list = boardListWith({ "fixture_boards.flag.true": changed, "fixture_boards.flag.false": changed });
+    const flagWith = (rows: readonly Record<string, unknown>[]) =>
+      defineOperation({
+        name: "fixture_boards.flag",
+        features: ["F1"],
+        access: "write",
+        delegationKind: "run",
+        fields: flagFields,
+        item: itemWith(flagFields, { board_id: z.string(), project_id: z.string() }),
+        result: okItem(z.strictObject({ board_id: z.string(), project_id: z.string() })),
+        after: [{ read: "fixture_boards.list", target: "item.project_id", discriminator: "notify" }],
+        examples: { normal: rows.map((r) => ({ ok: true, item: { board_id: String(r["board_id"]), project_id: String(r["project_id"]) } })), edge: [] },
+        owner: "#28",
+      });
+    const lackingOf = (rows: readonly Record<string, unknown>[]) => checkAfter([list, flagWith(rows)]).filter((p) => p.problem.includes("合う成功の結果"));
+    // B の行に合う成功の結果が無いと、どちらの判別値の枝でも B の行の更新がいつも 503 になる
+    expect(lackingOf([rowA])).toHaveLength(2);
+    expect(lackingOf([rowA, rowB])).toEqual([]);
+  });
+
   it("行を作る書き込みは、成功の見本が AFTER_ROWS より多くても AFTER_ROWS 件目の次で要求全体の 503", () => {
     const create = doc("fixture_comments.create");
     const extra = { ok: true, item: { comment_id: `ntc_${UUID_V7}`, thread_id: THREAD_ID } };

@@ -211,12 +211,12 @@ function lacksRowField(read: string): TypeError {
 }
 
 // 操作の表の書き込みの反映先のうち、プロジェクト別の見本を持つ一覧が、どれも行自身の ID の項目が決まる操作の定義を ops に持つか。
-// 持たなければ、利用者の書き込みを 503 にする前に、送り手を組んだ時点で投げる
+// 持たなければ、利用者の書き込みを 503 にする前に、送り手を組んだ時点で投げる。
+// 投げる条件は readOfContext の 1 か所に置き、ここは反映先ごとにそれを呼ぶ（初期化と個別の呼び出しで受け付ける定義を食い違わせない）
 function requireRowFields(ctx: DummyContext): void {
+  const readOf = readOfContext(ctx);
   for (const op of ctx.ops) {
-    for (const t of op.after) {
-      if ((ctx.docs[t.read]?.byProject ?? null) !== null && rowFieldOf(ctx.ops, t.read) === null) throw lacksRowField(t.read);
-    }
+    for (const t of op.after) readOf(t.read);
   }
 }
 

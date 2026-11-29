@@ -22,7 +22,7 @@ import {
 // 反映先の種類は、アイテムの判別値の見本で決める（操作全体ではなく、判別値ごとに作るか変えるかが変わる）
 
 // 反映先の読み出しの側の材料。ダミーは生成したダミーから、生成の照らしは操作の定義の見本から組む
-export type AfterRead = {
+type AfterRead = {
   list: boolean;
   rowField: string | null;
   after: Readonly<Record<string, unknown[] | Record<string, AfterChange>>>;
@@ -53,7 +53,7 @@ function isChange(value: unknown): value is AfterChange {
 }
 
 // 書き込みのアイテムの判別値（反映先が判別の鍵を持たなければ undefined）
-export function discriminatorOf(item: unknown, key: string | undefined): string | undefined {
+function discriminatorOf(item: unknown, key: string | undefined): string | undefined {
   if (key === undefined || !isRow(item)) return undefined;
   const value = item[key];
   return value === undefined ? undefined : String(value);
