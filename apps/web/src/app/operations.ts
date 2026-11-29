@@ -1,5 +1,5 @@
 import type { CallResult } from "@nd-factory/contracts/client";
-import type { ItemOf } from "@nd-factory/contracts/operation";
+import type { ItemOf, ResultOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import type { Clock } from "@nd-factory/core/clock";
 import type { ApiReply, ApiSender, SessionOwner } from "../offline/api-transport.ts";
@@ -62,27 +62,62 @@ export function routeClientOf<R extends RouteId>(route: R, send: ApiSender): Rou
   return clientOf(route, send);
 }
 
+// 枠が全ページを読む一覧の操作
+type PagedName = "teams.list" | "projects.list";
+
+// 一覧の操作の成功の結果の 1 行
+export type ListRow<N extends PagedName> = Extract<ResultOf<OpNamed<N>>, { ok: true }> extends { items: readonly (infer T)[] } ? T : never;
+
+// 全ページを読んだ結果。kind は端末のデータのそろえ方の読み手（offline/sync.ts の ListResult）と同じ分け方にする。
+// denied はアイテムの 403・404、auth は 401、temporary はそのほか（通信の失敗・送らなかった・5xx・途中のページの失敗）
+export type PagesRead<T> = { kind: "ok"; items: T[]; date: string | null } | { kind: "denied" | "temporary" | "auth" };
+
+// 読むページの上限。不透明なカーソルが同じ値を返し続けても読み終わるようにする（100 行 × 100 ページ）
+/** @internal */
+export const MAX_PAGES = 100;
+
+const TEMPORARY = { kind: "temporary" } as const;
+
+type PageResult = { ok: true; items?: unknown; next_cursor?: string | null } | { ok: false; status: number };
+
+// 一覧を next_cursor が null になるまで読む。途中のページで失敗したら、読めたページも捨てて失敗を返す
+export async function readAllPages<N extends PagedName>(client: RouteClient<"frame">, name: N): Promise<PagesRead<ListRow<N>>> {
+  const call = client.call as unknown as (n: PagedName, items: readonly [{ cursor?: string }]) => Promise<ApiReply>;
+  const items: ListRow<N>[] = [];
+  let date: string | null = null;
+  let cursor: string | undefined;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const reply = await call(name, [cursor === undefined ? {} : { cursor }]);
+    if (reply.kind !== "response") return TEMPORARY;
+    if (!reply.result.ok) return reply.status === 401 ? { kind: "auth" } : TEMPORARY;
+    const first = reply.result.results[0] as PageResult | undefined;
+    if (first === undefined) return TEMPORARY;
+    if (!first.ok) return first.status === 403 || first.status === 404 ? { kind: "denied" } : TEMPORARY;
+    if (!Array.isArray(first.items)) return TEMPORARY;
+    items.push(...(first.items as ListRow<N>[]));
+    date = reply.date ?? date;
+    if (first.next_cursor === null || first.next_cursor === undefined) return { kind: "ok", items, date };
+    cursor = first.next_cursor;
+  }
+  return TEMPORARY;
+}
+
 // ルートの値（react-router の params）
-/** 後の単位の画面が使う。今はテストだけが使う @internal */
 export type RouteParams = Readonly<Partial<Record<string, string>>>;
 
 // teams.list の行のうち、役割を決めるのに読む項目
 type TeamRow = { readonly team_id: string; readonly my_role: string };
 // 読めた teams.list の行。読む前と読めないときは null
-/** 後の単位の画面が使う。今はテストだけが使う @internal */
 export type TeamsRead = readonly TeamRow[] | null;
 // projects.get の結果のうち、割り当て先のチームを決める項目
-/** 後の単位の画面が使う。今はテストだけが使う @internal */
 export type ProjectRead = { readonly team_id: string };
 
-/** 後の単位の画面が使う。今はテストだけが使う @internal */
 export type Role = "owner" | "member" | "unknown";
 
 const TEAM_ROUTES: ReadonlySet<RouteId> = new Set(["R9", "R10", "R11", "R12", "R13"]);
 
 // 対象のチームの行の my_role を返す。対象は R8 がプロジェクトの割り当て先、R9〜R13 がルートの teamId。
 // ほかのルートは役割で出し分けない。対象の行を読む前・読めないとき・知らない役割の値は unknown
-/** 後の単位の画面が使う。今はテストだけが使う @internal */
 export function roleFor(route: RouteId, params: RouteParams, teams: TeamsRead, project: ProjectRead | null): Role {
   const teamId = route === "R8" ? project?.team_id : TEAM_ROUTES.has(route) ? params["teamId"] : undefined;
   if (teamId === undefined || teams === null) return "unknown";

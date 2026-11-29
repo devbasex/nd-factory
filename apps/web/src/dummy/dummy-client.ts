@@ -10,6 +10,8 @@ import {
   dummyReplayOf,
   type Transport,
 } from "@nd-factory/contracts/client";
+import projectsList from "@nd-factory/contracts/generated/dummy/projects.list.json";
+import teamsList from "@nd-factory/contracts/generated/dummy/teams.list.json";
 import waitingCounts from "@nd-factory/contracts/generated/dummy/waiting_counts.get.json";
 import {
   AFTER_ROWS,
@@ -26,7 +28,7 @@ import {
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { requestProblem } from "@nd-factory/contracts/reasons";
 import type { Clock } from "@nd-factory/core/clock";
-import type { AppDeps, FrameData } from "../app/App.tsx";
+import type { AppDeps } from "../app/App.tsx";
 import type { AuthClient } from "../app/boot.ts";
 import type { ApiSender } from "../offline/api-transport.ts";
 import { type Connectivity, createConnectivity } from "../offline/connectivity.ts";
@@ -67,7 +69,11 @@ const SCENARIOS: Record<DummyScenario, () => Promise<PlaceholderData>> = {
 };
 
 // 形の決まった操作の、生成したサンプル。ここに無い操作は送り手が 503 を返す
-const DOCS: Readonly<Record<string, DummyDoc | null>> = { "waiting_counts.get": waitingCounts as DummyDoc };
+const DOCS: Readonly<Record<string, DummyDoc | null>> = {
+  "teams.list": teamsList as DummyDoc,
+  "projects.list": projectsList as DummyDoc,
+  "waiting_counts.get": waitingCounts as DummyDoc,
+};
 
 const SCENARIO_VALUES: readonly DummyScenario[] = ["normal", "empty", "error", "slow", "notFound"];
 const CONNECTION_VALUES = ["online", "offline", "pending"] as const;
@@ -379,7 +385,6 @@ export type DummyApp = {
   connectivity: Connectivity;
   seedPending: boolean;
   offlineData: NonNullable<AppDeps["offlineData"]>;
-  frame: FrameData;
   frameSend: ApiSender;
   fetch: typeof fetch;
   createAuth: () => AuthClient;
@@ -416,12 +421,6 @@ export function createDummyApp(url: URL, win: Pick<Window, "sessionStorage" | "d
     connectivity,
     seedPending,
     offlineData: { open: () => openDummyDevice(connectivity, seedPending, prepared()), actions: DUMMY_ACTIONS },
-    frame: {
-      places: [{ to: "/t/team_00000000-0000-7000-8000-000000000001", name: "acme" }],
-      sprintsPath: "/p/prj_00000000-0000-7000-8000-000000000001",
-      pending: 0,
-      held: 0,
-    },
     frameSend: dummySender(connectivity, params, createLoggedTransport(params, afterLog), createDummyClock(win.sessionStorage)),
     // 設定の値と利用者の読み出しだけに答え、外へは何も送らない
     fetch: async (input) =>

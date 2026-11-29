@@ -22,6 +22,8 @@ const GENERATED = [
   `${GENERATED_DIR}/pending.json`,
   `${GENERATED_DIR}/input-fields.md`,
   `${DUMMY_DIR}/index.json`,
+  `${DUMMY_DIR}/teams.list.json`,
+  `${DUMMY_DIR}/projects.list.json`,
   `${DUMMY_DIR}/waiting_counts.get.json`,
 ];
 const FIXTURE_DUMMIES = FIXTURE_OPERATIONS.map((op) => `${DUMMY_DIR}/${op.name}.json`);

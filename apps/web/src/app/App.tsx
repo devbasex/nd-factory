@@ -1,9 +1,9 @@
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
-import { RouterProvider } from "react-router";
+import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { generatePath, RouterProvider, useParams } from "react-router";
 import { type I18n, I18nContext } from "../i18n/context.ts";
 import type { ApiSender } from "../offline/api-transport.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
-import type { RouteDef } from "../routes/route-table.ts";
+import { type RouteDef, type RouteId, routePath } from "../routes/route-table.ts";
 import { createAppRouter } from "../routes/router.tsx";
 import { MeScreen } from "../screens/me.tsx";
 import { HeldListDialog } from "../screens/held-list.tsx";
@@ -17,22 +17,13 @@ import { OfflineBanner } from "../ui/offline-banner.tsx";
 import type { ApiSource, BootState } from "./boot.ts";
 import type { DEVICE_PARTS } from "./device.ts";
 import { type DeviceView, EMPTY_DEVICE } from "./device-view.ts";
-import { frameClientOf, type RouteClient } from "./operations.ts";
+import { frameClientOf, type ListRow, type ProjectRead, readAllPages, type Role, roleFor, type RouteClient, type RouteParams } from "./operations.ts";
 
 const PlaceholderScreen = lazy(async () => ({ default: (await import("../screens/placeholder.tsx")).PlaceholderScreen }));
-
-export type FrameData = {
-  places: readonly Place[];
-  sprintsPath: string | null;
-  // 帯に出す確定待ちと保留の数
-  pending: number;
-  held: number;
-};
 
 export type AppDeps = {
   i18n: I18n;
   connectivity: Connectivity;
-  frame: FrameData;
   // 起動が返した API の出所から、画面を開いたセッションで照合する送信の口を作る。枠のバッジの数もこの口で読む
   sender: (api: ApiSource) => ApiSender;
   // 仮の画面の表示データ。本番の組み立ては行の無いデータを渡す
@@ -61,8 +52,8 @@ const DeviceContext = createContext<PlaceholderDevice | undefined>(undefined);
 const noSubscribe = () => () => {};
 const noSnapshot = () => EMPTY_DEVICE;
 
-// 帯の件数と保留の一覧。端末のデータを開いていなければ、組み立てが渡した数を出す
-function Banner({ online, frame }: { online: boolean; frame: FrameData }) {
+// 帯の件数と保留の一覧。端末のデータを開いていなければ、確定待ちと保留の件は無い
+function Banner({ online }: { online: boolean }) {
   const view = useContext(DeviceContext)?.view;
   const state = useSyncExternalStore(view?.subscribe ?? noSubscribe, view?.snapshot ?? noSnapshot);
   const [open, setOpen] = useState(false);
@@ -71,8 +62,8 @@ function Banner({ online, frame }: { online: boolean; frame: FrameData }) {
     <>
       <OfflineBanner
         online={online}
-        pending={view === undefined ? frame.pending : state.pending.length}
-        held={view === undefined ? frame.held : state.held}
+        pending={view === undefined ? 0 : state.pending.length}
+        held={view === undefined ? 0 : state.held}
         onShowHeld={view === undefined ? undefined : () => setOpen(true)}
       />
       {view === undefined ? null : (
@@ -114,36 +105,124 @@ function useFrameCounts(client: RouteClient<"frame">, skip: boolean, online: boo
   return counts;
 }
 
-function Screen({ route, deps, state, frameClient }: { route: RouteDef; deps: AppDeps; state: ReadyState; frameClient: RouteClient<"frame"> }) {
-  const online = useOnline(deps.connectivity);
+type TeamRows = ListRow<"teams.list">[];
+type ProjectRows = ListRow<"projects.list">[];
+
+// 場所の一覧の元になる teams.list と projects.list の全ページ。読み終わるまでと読めないときは null。
+// 読む契機は枠の件数と同じ（サインイン画面の外を初めて表示したときと、つながりが戻ったとき）。読み直しに失敗したら前に読めた行を残す
+function useFrameLists(client: RouteClient<"frame">, skip: boolean, online: boolean): { teams: TeamRows | null; projects: ProjectRows | null } {
+  const [teams, setTeams] = useState<TeamRows | null>(null);
+  const [projects, setProjects] = useState<ProjectRows | null>(null);
+  useEffect(() => {
+    if (skip || !online) return;
+    let live = true;
+    // 読めなければ場所の一覧と役割を出さない
+    void readAllPages(client, "teams.list").then(
+      (read) => {
+        if (live && read.kind === "ok") setTeams(read.items);
+      },
+      () => {},
+    );
+    void readAllPages(client, "projects.list").then(
+      (read) => {
+        if (live && read.kind === "ok") setProjects(read.items);
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [client, skip, online]);
+  return { teams, projects };
+}
+
+/** @internal */
+export type FrameSource = { counts: FrameCounts | null; teams: TeamRows | null; projects: ProjectRows | null };
+
+const NO_FRAME_SOURCE: FrameSource = { counts: null, teams: null, projects: null };
+
+// 枠の操作の読み出し（件数と場所の一覧の元）。ルートごとの画面は移るたびに作り直されるので、ログインの間に 1 度だけ置く Ready が呼ぶ。
+// skip はサインイン画面を開いているあいだ真にする
+/** @internal */
+export function useFrameData(client: RouteClient<"frame">, skip: boolean, online: boolean): FrameSource {
+  const counts = useFrameCounts(client, skip, online);
+  const { teams, projects } = useFrameLists(client, skip, online);
+  return useMemo(() => ({ counts, teams, projects }), [counts, teams, projects]);
+}
+
+/** @internal */
+export type FrameState = {
+  counts: FrameCounts | null;
+  // 読み込み中と、teams.list と projects.list のどちらも読めないときは null
+  places: readonly Place[] | null;
+  sprintsPath: string | null;
+  // 画面の対象のチームの、自分の席の役割。R8 は割り当て先のチームを決める projects.get の結果を渡し、ほかのルートは null を渡す。
+  // 対象は前に開いたチームでなく、そのルートの対象だけで決める（roleFor）
+  role(project: ProjectRead | null): Role;
+};
+
+// 枠の操作の読み出しと今のルートから、件数・場所の一覧・スプリントの行き先・対象のチームの役割を作る。
+// 場所の一覧は API が返す順のまま、チームの行の後にプロジェクトの行を並べる（並べ替えと「チームを作る」は #196）
+/** @internal */
+export function frameStateOf(source: FrameSource, route: RouteId, params: RouteParams): FrameState {
+  const { counts, teams, projects } = source;
+  const places =
+    teams === null && projects === null
+      ? null
+      : [
+          ...(teams ?? []).map((t) => ({ to: generatePath(routePath("R9"), { teamId: t.team_id }), name: t.name })),
+          ...(projects ?? []).map((p) => ({ to: generatePath(routePath("R3"), { projectId: p.project_id }), name: p.name })),
+        ];
+  const projectId = params["projectId"];
+  return {
+    counts,
+    places,
+    sprintsPath: projectId === undefined ? null : generatePath(routePath("R3"), { projectId }),
+    role: (project) => roleFor(route, params, teams, project),
+  };
+}
+
+// Ready が読んだ枠の操作の結果を、ルートごとの画面へ渡す
+const FrameSourceContext = createContext<FrameSource>(NO_FRAME_SOURCE);
+
+type ScreenProps = { route: RouteDef; deps: AppDeps; state: ReadyState; frame: FrameState; online: boolean };
+
+// ルートごとの機能の画面。表に無いルートは仮の画面を出す
+const SCREENS: Partial<Record<RouteId, (p: ScreenProps) => ReactNode>> = {
+  R14: ({ deps, state }) => <MeScreen user={state.self} onRetry={deps.reload} />,
+};
+
+function Placeholder({ route, deps, online }: ScreenProps) {
   const device = useContext(DeviceContext);
-  const counts = useFrameCounts(frameClient, route.id === "R1", online);
-  if (route.id === "R1") return <SigninScreen offline={!online} onSignin={() => void state.relogin()} />;
-  const { places, sprintsPath } = deps.frame;
   return (
-    <AppFrame
-      current={route.nav}
-      places={places}
-      counts={counts}
-      sprintsPath={sprintsPath}
-      banner={<Banner online={online} frame={deps.frame} />}
-    >
-      {route.id === "R14" ? (
-        <MeScreen user={state.self} onRetry={deps.reload} />
-      ) : (
-        <Suspense fallback={<Loading />}>
-          <PlaceholderScreen key={route.id} route={route} load={deps.placeholder} online={online} device={device} />
-        </Suspense>
-      )}
+    <Suspense fallback={<Loading />}>
+      <PlaceholderScreen key={route.id} route={route} load={deps.placeholder} online={online} device={device} />
+    </Suspense>
+  );
+}
+
+function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state: ReadyState }) {
+  const online = useOnline(deps.connectivity);
+  const params = useParams();
+  const frame = frameStateOf(useContext(FrameSourceContext), route.id, params);
+  if (route.id === "R1") return <SigninScreen offline={!online} onSignin={() => void state.relogin()} />;
+  const Body = SCREENS[route.id] ?? Placeholder;
+  return (
+    <AppFrame current={route.nav} places={frame.places} counts={frame.counts} sprintsPath={frame.sprintsPath} banner={<Banner online={online} />}>
+      <Body route={route} deps={deps} state={state} frame={frame} online={online} />
     </AppFrame>
   );
 }
 
 function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
-  const [router] = useState(() => {
-    const frameClient = frameClientOf(deps.sender(state.api));
-    return createAppRouter((route) => <Screen route={route} deps={deps} state={state} frameClient={frameClient} />);
-  });
+  const [router] = useState(() => createAppRouter((route) => <Screen route={route} deps={deps} state={state} />));
+  const [frameClient] = useState(() => frameClientOf(deps.sender(state.api)));
+  const online = useOnline(deps.connectivity);
+  const routeId = useSyncExternalStore(
+    (listener) => router.subscribe(listener),
+    () => router.state.matches.at(-1)?.route.id,
+  );
+  const frameSource = useFrameData(frameClient, routeId === "R1", online);
   const [device, setDevice] = useState<PlaceholderDevice>();
   const offlineData = deps.offlineData;
   useEffect(() => {
@@ -166,7 +245,9 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   }, [offlineData]);
   return (
     <DeviceContext value={device}>
-      <RouterProvider router={router} />
+      <FrameSourceContext value={frameSource}>
+        <RouterProvider router={router} />
+      </FrameSourceContext>
     </DeviceContext>
   );
 }

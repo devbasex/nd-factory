@@ -44,7 +44,6 @@ describe("composeApp", () => {
     const deps = await composeApp({ window });
     expect(await deps.placeholder()).toEqual({ kind: "empty" });
     expect(document.documentElement.dataset["nd"]).toBeUndefined();
-    expect(deps.frame.pending).toBe(0);
   });
 
   it("本番の mode の送信の口は、画面を開いたセッションの token で大域の fetch へ送る", async () => {

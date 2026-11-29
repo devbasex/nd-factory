@@ -1,4 +1,8 @@
+import { z } from "zod";
+import { idOf } from "../ids.ts";
+import { okList } from "../operation.ts";
 import { OWNER_ONLY, OWNER_ONLY_IDEMPOTENT, ownedBy } from "./marks.ts";
+import { pageItem } from "./paging.ts";
 
 // F4〜F6: プロジェクト・GitHub App の導入・リポジトリ・割り当ての移し（受け持つ子 #5）
 const { read, write, human } = ownedBy("#5");
@@ -12,8 +16,38 @@ const { read, write, human } = ownedBy("#5");
 const PROJECTS_CREATE_MAX_ITEMS = 19;
 const REPOSITORIES_ADD_MAX_ITEMS = 24;
 
+// 見られるプロジェクトの一覧。枠の場所の一覧と、見られるプロジェクトの確かめ（そろえ方の段 1）が読む。
+// team_id は今の割り当て先のチーム
+const projectListRow = z.strictObject({
+  project_id: idOf("prj"),
+  team_id: idOf("team"),
+  name: z.string().min(1),
+});
+
+const PROJECT_A = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
+const PROJECT_B = "prj_01935b4e-7c2a-7d10-8f3e-00000000a012";
+// teams.list の見本のチーム
+const TEAM_A = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
+const TEAM_B = "team_01935b4e-7c2a-7d10-8f3e-00000000a002";
+
 export const PROJECT_OPERATIONS = [
-  read("projects.list", ["F4", "F7"]),
+  read("projects.list", ["F4", "F7"], {
+    item: z.strictObject(pageItem),
+    result: okList(projectListRow),
+    examples: {
+      normal: [
+        {
+          ok: true,
+          items: [
+            { project_id: PROJECT_A, team_id: TEAM_A, name: "acme-web" },
+            { project_id: PROJECT_B, team_id: TEAM_B, name: "acme-api" },
+          ],
+          next_cursor: null,
+        },
+      ],
+      edge: [{ ok: true, items: [{ project_id: PROJECT_A, team_id: TEAM_A, name: "p".repeat(200) }], next_cursor: null }],
+    },
+  }),
   read("projects.get", ["F4"]),
   human("projects.create", ["F4"], "teams.list", { ...OWNER_ONLY_IDEMPOTENT, allOrNothing: { maxItems: PROJECTS_CREATE_MAX_ITEMS } }),
   // ask_human_only を変える要素だけ人だけ（docs/design/api.md の操作一覧）。委任が自分の答えられる問いの範囲を広げないため

@@ -3,7 +3,8 @@ import waitingCounts from "@nd-factory/contracts/generated/dummy/waiting_counts.
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { createClock } from "@nd-factory/core/clock";
 import { describe, expect, it, vi } from "vitest";
-import { createScreenIo, frameClientOf, roleFor, routeClientOf } from "../src/app/operations.ts";
+import { createReaders } from "../src/app/device.ts";
+import { createScreenIo, frameClientOf, type ListRow, MAX_PAGES, readAllPages, roleFor, routeClientOf } from "../src/app/operations.ts";
 import { ROUTE_OPERATIONS } from "../src/routes/route-operations.generated.ts";
 import type { ApiSender } from "../src/offline/api-transport.ts";
 
@@ -157,6 +158,115 @@ describe("roleFor", () => {
     for (const route of ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R14", "R15", "R16"] as const) {
       expect(roleFor(route, { teamId: TEAM_A }, teams, { team_id: TEAM_A }), route).toBe("unknown");
     }
+  });
+});
+
+// 一覧の 1 ページの応答
+function page(items: unknown[], next: string | null, date: string | null = null) {
+  return {
+    kind: "response" as const,
+    status: 200,
+    result: { ok: true as const, results: [{ ok: true, items, next_cursor: next }] as never },
+    retryAfter: null,
+    date,
+    owner: OWNER,
+  };
+}
+
+const failed = (status: number, itemStatus?: number) => ({
+  kind: "response" as const,
+  status,
+  result:
+    itemStatus === undefined
+      ? { ok: false as const, status, reason: status === 401 ? "unauthenticated" : "unavailable" }
+      : { ok: true as const, results: [{ ok: false, status: itemStatus, reason: "not_found" }] as never },
+  retryAfter: null,
+  date: null,
+  owner: OWNER,
+});
+
+const PROJECT_A = "prj_01935b4e-7c2a-7d10-8f3e-0000000000a1";
+const PROJECT_B = "prj_01935b4e-7c2a-7d10-8f3e-0000000000b1";
+
+describe("readAllPages", () => {
+  it("next_cursor が null になるまで、前のページの next_cursor を cursor に入れて読み、行をつなぐ", async () => {
+    const send = vi
+      .fn<ApiSender>()
+      .mockResolvedValueOnce(page([{ team_id: TEAM_A, name: "acme", my_role: "owner" }], "c-1"))
+      .mockResolvedValueOnce(page([{ team_id: TEAM_B, name: "acme-lab", my_role: "member" }], null, "Fri, 02 Jan 2026 03:04:05 GMT"));
+    const read = await readAllPages(frameClientOf(send), "teams.list");
+    expect(read).toEqual({
+      kind: "ok",
+      items: [
+        { team_id: TEAM_A, name: "acme", my_role: "owner" },
+        { team_id: TEAM_B, name: "acme-lab", my_role: "member" },
+      ],
+      date: "Fri, 02 Jan 2026 03:04:05 GMT",
+    });
+    expect(send.mock.calls.map(([call]) => call.items)).toEqual([[{}], [{ cursor: "c-1" }]]);
+    // 行の型は操作の結果の形から導く
+    if (read.kind === "ok") {
+      const role: ListRow<"teams.list">["my_role"] = read.items[0]!.my_role;
+      expect(role).toBe("owner");
+    }
+  });
+
+  it("途中のページで失敗したら、読めたページも捨てて temporary を返す", async () => {
+    const send = vi
+      .fn<ApiSender>()
+      .mockResolvedValueOnce(page([{ team_id: TEAM_A, name: "acme", my_role: "owner" }], "c-1"))
+      .mockResolvedValueOnce(failed(503));
+    expect(await readAllPages(frameClientOf(send), "teams.list")).toEqual({ kind: "temporary" });
+  });
+
+  it("401 は auth、アイテムの 403・404 は denied、通信の失敗と送らなかったものは temporary", async () => {
+    const one = async (reply: Awaited<ReturnType<ApiSender>>) => readAllPages(frameClientOf(async () => reply), "projects.list");
+    expect(await one(failed(401))).toEqual({ kind: "auth" });
+    expect(await one(failed(200, 404))).toEqual({ kind: "denied" });
+    expect(await one(failed(200, 403))).toEqual({ kind: "denied" });
+    expect(await one(failed(200, 500))).toEqual({ kind: "temporary" });
+    expect(await one({ kind: "network", owner: OWNER })).toEqual({ kind: "temporary" });
+    expect(await one({ kind: "aborted", reason: "session" })).toEqual({ kind: "temporary" });
+  });
+
+  it("カーソルが続き続けても、上限のページで止めて temporary を返す", async () => {
+    const send = vi.fn<ApiSender>(async () => page([], "again"));
+    expect(await readAllPages(frameClientOf(send), "projects.list")).toEqual({ kind: "temporary" });
+    expect(send).toHaveBeenCalledTimes(MAX_PAGES);
+  });
+});
+
+describe("createReaders", () => {
+  const owner = { userId: OWNER.userId, sessionId: "s" } as never;
+
+  it("段 1 のプロジェクトとチームを、projects.list と teams.list の全ページから読む", async () => {
+    const send = vi.fn<ApiSender>(async (call) =>
+      call.name === "projects.list"
+        ? (call.items[0] as { cursor?: string }).cursor === undefined
+          ? page([{ project_id: PROJECT_A, team_id: TEAM_A, name: "acme-web" }], "c-1")
+          : page([{ project_id: PROJECT_B, team_id: TEAM_B, name: "acme-api" }], null, "Fri, 02 Jan 2026 03:04:05 GMT")
+        : page([{ team_id: TEAM_A, name: "acme", my_role: "owner" }], null),
+    );
+    const readers = createReaders(send);
+    expect(await readers.projects(owner)).toEqual({
+      kind: "ok",
+      items: [
+        { id: PROJECT_A, teamId: TEAM_A },
+        { id: PROJECT_B, teamId: TEAM_B },
+      ],
+      date: "Fri, 02 Jan 2026 03:04:05 GMT",
+    });
+    expect(await readers.teams(owner)).toEqual({ kind: "ok", items: [{ id: TEAM_A }], date: null });
+  });
+
+  it("読めなければ一時の失敗のまま返し、形の未定の読み出しは一時の失敗にする", async () => {
+    const readers = createReaders(async () => ({ kind: "network", owner: OWNER }));
+    expect(await readers.projects(owner)).toEqual({ kind: "temporary" });
+    expect(await readers.teams(owner)).toEqual({ kind: "temporary" });
+    expect(await readers.transfers(owner, TEAM_A)).toEqual({ kind: "temporary" });
+    expect(await readers.screen(owner)).toEqual({ kind: "temporary" });
+    expect(await readers.lists(owner)).toEqual({ kind: "temporary" });
+    expect(await readers.target(owner, {} as never)).toBe("temporary");
   });
 });
 

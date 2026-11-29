@@ -1,4 +1,4 @@
-import { createApiSender } from "../offline/api-transport.ts";
+import { type ApiSender, createApiSender } from "../offline/api-transport.ts";
 import { addDenied, judgeVisibility, nextAuthz, withAuthzLock } from "../offline/authz.ts";
 import { createCacheStore } from "../offline/cache-store.ts";
 import { createHeldStore, visibleFieldsOf } from "../offline/held-store.ts";
@@ -16,19 +16,34 @@ import { createSender } from "../offline/send.ts";
 import { createSendWait } from "../offline/send-wait.ts";
 import { snapshotKindOf } from "../offline/snapshot-kinds.ts";
 import { createSync, type SyncReaders } from "../offline/sync.ts";
+import { frameClientOf, readAllPages } from "./operations.ts";
 
 // 端末のデータの部品。ログインの切り替え（#4 の「サインインを確定する」呼び出し）までは、本番の起動で呼ばない
 
-// 操作の形が未定の間、本番の読み出しは一時の失敗にする。何も消さない
+// 操作の形が未定の読み出しは一時の失敗にする。何も消さない
 const temporary = async () => ({ kind: "temporary" as const });
-const PENDING_READERS: SyncReaders = {
-  projects: temporary,
-  teams: temporary,
-  transfers: temporary,
-  screen: temporary,
-  lists: temporary,
-  target: async () => "temporary",
-};
+
+// そろえ方の読み手。段 1 の見られるプロジェクトとチームは、枠のクライアントで projects.list と teams.list の全ページを読む。
+// 送るセッションの照合は送信の口が持つので、ここでは端末のデータの持ち主を読まない。
+// 割り当ての移し・見ている画面・一覧・件の対象の読み出しは、それを読む画面の操作の形が決まるまで一時の失敗にする
+/** @internal */
+export function createReaders(send: ApiSender): SyncReaders {
+  const client = frameClientOf(send);
+  return {
+    async projects() {
+      const read = await readAllPages(client, "projects.list");
+      return read.kind === "ok" ? { ...read, items: read.items.map((p) => ({ id: p.project_id, teamId: p.team_id })) } : read;
+    },
+    async teams() {
+      const read = await readAllPages(client, "teams.list");
+      return read.kind === "ok" ? { ...read, items: read.items.map((t) => ({ id: t.team_id })) } : read;
+    },
+    transfers: temporary,
+    screen: temporary,
+    lists: temporary,
+    target: async () => "temporary",
+  };
+}
 
 export const DEVICE_PARTS = {
   createDeviceView,
@@ -36,7 +51,7 @@ export const DEVICE_PARTS = {
   createSendWait,
   createSender,
   createSync,
-  readers: PENDING_READERS,
+  createReaders,
   openDeviceDb,
   readOwner,
   createOwner,
