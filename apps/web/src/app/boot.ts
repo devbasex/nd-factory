@@ -66,7 +66,7 @@ async function sessionOfToken(accessToken: string): Promise<ApiSession | null> {
   }
 }
 
-/** 呼ぶたびに getUser を読み、期限の切れていない利用者の token とセッションの指紋を返す */
+/** 呼ぶたびに getUser を読み、期限の切れていない利用者の token とセッションの指紋を返す。起動の中で使い、テストが確かめるために書き出す @internal */
 export function apiSessionOf(auth: Pick<AuthClient, "getUser">): () => Promise<ApiSession | null> {
   return async () => {
     const user = await auth.getUser();

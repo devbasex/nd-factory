@@ -14,7 +14,7 @@ export const DEADLINE_MS = 24 * 60 * 60 * 1000;
 
 export type SessionOwner = { userId: string; fingerprint: string };
 
-export type ApiCall = {
+type ApiCall = {
   name: string;
   items: readonly unknown[];
   // そろえ方の回の持ち主。回でないリクエストは持たない
@@ -61,7 +61,7 @@ export type SenderDeps = {
 
 export type ApiSender = (call: ApiCall) => Promise<ApiReply>;
 
-export type Abort = Extract<ApiReply, { kind: "aborted" }>["reason"];
+type Abort = Extract<ApiReply, { kind: "aborted" }>["reason"];
 
 // 照合の関数を受けて送る共通の送信。場面ごとの違いは照合の関数だけにする
 export type GuardedDeps = {

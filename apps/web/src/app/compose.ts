@@ -67,7 +67,7 @@ type RealDeps = Pick<
   "serviceWorker" | "fetch" | "createAuth" | "connectivity" | "placeholder" | "frame" | "sender"
 >;
 
-/** 送信の口の場面。ログインの切り替え（設計文書の「用語」の表）の前と、切り替えの後で端末のデータを使えるか */
+/** 送信の口の場面。ログインの切り替え（設計文書の「用語」の表）の前と、切り替えの後で端末のデータを使えるか @internal */
 export type SenderScene = "before-switch" | "device" | "no-device";
 
 type SceneBase = {
@@ -80,6 +80,7 @@ type SceneBase = {
   session: () => Promise<ApiSession | null>;
 };
 
+/** 場面ごとに送信の口が要るもの @internal */
 export type SenderSceneDeps = {
   "before-switch": SceneBase;
   device: SceneBase & Pick<SenderDeps, "db" | "flagged" | "memory" | "perfNow" | "wallNow">;
@@ -95,7 +96,7 @@ function sessionCheck(d: SceneBase, flagged: () => boolean): GuardedDeps["check"
   };
 }
 
-/** 場面に合う照合の関数で送信の口を作る。画面とルートごとのクライアントは、どの場面の口かを読まない */
+/** 場面に合う照合の関数で送信の口を作る。画面とルートごとのクライアントは、どの場面の口かを読まない @internal */
 export function senderFor<S extends SenderScene>(scene: S, d: SenderSceneDeps[S]): ApiSender {
   const base = { baseUrl: d.baseUrl, fetch: d.fetch, ops: d.ops, session: d.session };
   switch (scene) {
