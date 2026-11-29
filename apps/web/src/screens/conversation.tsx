@@ -332,9 +332,11 @@ export function Conversation({ client: anyClient, io, self, organizer, returnTo 
   sourceRef.current = source;
 
   // 送る列の取り下げは後で拒まれることがある（409 already_delivered など）。送り終えて読み直した写しで、
-  // 項目がまだ取り下げられていなければ会話へ戻し、取り下げられなかったことを出す
+  // 項目がまだ取り下げられていなければ会話へ戻し、取り下げられなかったことを出す。
+  // 読み直しは先に端末の写し（stale）を出す。これは送る前に読んだ写しなので、ネットワークで読み直した写しが届くまで決めない
+  const fresh = read.kind === "empty" || (read.kind === "rows" && !read.stale);
   useEffect(() => {
-    if (source === null) return;
+    if (source === null || !fresh) return;
     for (const [key, before] of released.current) {
       if (before === source) continue;
       released.current.delete(key);
@@ -344,7 +346,7 @@ export function Conversation({ client: anyClient, io, self, organizer, returnTo 
         setNote(row.delivered_at === null ? "screens.organizerChat.states.withdrawFailed" : reasonKey("already_delivered"));
       }
     }
-  }, [source, unhideKey]);
+  }, [source, fresh, unhideKey]);
 
   // 送る列へ置いた取り下げを送り終えたら読み直し、読み直した行で隠すかを決める
   const releaseAfterQueued = (key: string) => {
