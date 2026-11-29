@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { generatePath, Link, useLocation, useNavigate } from "react-router";
 import { STATE_TARGET } from "../app/device-view.ts";
 import type { ListRow, RouteScreenProps } from "../app/operations.ts";
@@ -20,6 +20,7 @@ import { Conversation, type OrganizerRow } from "./conversation.tsx";
 import { checkFields, type FieldErrors } from "./shared/form.ts";
 import { useScreenRead } from "./shared/read.ts";
 import { useWriter } from "./shared/use-writer.ts";
+import { useVisibleReload } from "./shared/visible-reload.ts";
 import type { UnconfirmedWrite, WriteOutcome } from "./shared/write.ts";
 
 // R2 オーガナイザーの一覧と、PC とタブレットの幅の右の段の会話（screens.md の「オーガナイザー（一覧と会話）」）
@@ -208,6 +209,9 @@ export function OrganizersScreen({ client, io, self }: RouteScreenProps<"R2">) {
     [],
   );
   const read = useScreenRead(spec, client, io);
+  useVisibleReload(read.reload, io);
+  // 右の段に出した会話。読み直しで並びが替わっても、入力中の会話を入れ替えない
+  const pinned = useRef<string | undefined>(undefined);
   const writer = useWriter(client, io, { returnTo: "/" });
   const online = io.online();
   const lastOpened = useLastConversation(io.device);
@@ -323,7 +327,8 @@ export function OrganizersScreen({ client, io, self }: RouteScreenProps<"R2">) {
     // 最後に開いた会話が今も一覧にあればその会話を出す。無ければ、PC とタブレットの幅では先頭の会話を右の段に出し、
     // スマートフォンの幅では一覧だけを出す（screens.md の R2）
     const last = lastOpened === null ? undefined : shown.find((o) => o.organizer_id === lastOpened);
-    const selected = last ?? shown[0];
+    const selected = last ?? shown.find((o) => o.organizer_id === pinned.current) ?? shown[0];
+    pinned.current = selected?.organizer_id;
     const opened = last !== undefined && !showList;
     body = (
       <div className="nd-organizers" data-state="rows" data-opened={opened ? "" : undefined}>

@@ -11,6 +11,7 @@ import { TopBar } from "../ui/top-bar.tsx";
 import { Conversation, type OrganizerRow } from "./conversation.tsx";
 import { OrganizerBadge } from "./organizers.tsx";
 import { useScreenRead } from "./shared/read.ts";
+import { useVisibleReload } from "./shared/visible-reload.ts";
 
 // R15 オーガナイザーの会話。見出し（題・状態のバッジ・承認待ちの件数・止まった理由）と、会話の流れと入力欄
 // （screens.md の「オーガナイザー（一覧と会話）」）
@@ -33,6 +34,7 @@ export function OrganizerChatScreen({ client, io, self, params }: RouteScreenPro
     [organizerId, projectId, returnTo],
   );
   const read = useScreenRead(spec, client, io);
+  useVisibleReload(read.reload, io);
   const organizer = read.kind === "rows" ? read.value : read.kind === "offline" ? read.value : null;
   const openedId = organizer?.organizer_id ?? null;
   const openedProject = organizer?.project_id ?? null;

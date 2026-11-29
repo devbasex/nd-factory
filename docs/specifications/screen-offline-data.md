@@ -281,7 +281,7 @@ refresh token の期限は、token の `auth_time` から 30 日である。行�
 | `deny(ticket, projectId)` | `held`・`memory`・`session` | 直に送った書き込みが、プロジェクトへの拒否を受けた。上の「保留の並びに足す」のとおり |
 | `readSnapshot(kind, targetId)` | `value`（値・受け取った時刻・判定に使った世代）・`none`・`held`・`session` | 写しを、`nd-authz` の共有ロックの中で、セッション・失効の世代・`judgeVisibility` を確かめてから返す |
 | `press(draft)` | 件の答えの ID、または保存できなければ `null` | 送る列へ置く。会話の投稿と取り下げは上の「写しにする種類の表」のとおり先映しする。つながっていれば次の回を待たずに送る |
-| `withdraw(answerTag, conversation?)` | `removed`（送る前の件を消した）・`held`（送り始めていたので保留の件にした）・`enqueued`（取り下げの件を送る列に置いた）・`unconfirmed`（項目の ID がまだ無く取り下げられない） | 送る列の件を取り下げる。送る前の会話への投稿を消したときは、先映しした行も会話の写しから外す。画面は `removed` のときだけ項目を消したと確定する。`conversation` は、送った後の投稿の項目の ID を会話の写しから引くときに使う |
+| `withdraw(answerTag, conversation?)` | `removed`（送る前の件を消した）・`held`（送り始めていたので保留の件にした）・`enqueued`（取り下げの件を送る列に置いた）・`unconfirmed`（項目の ID がまだ無く取り下げられない） | 送る列の件を取り下げる。取り下げの件を置いたとき（`enqueued`）は、つながっていれば次の回を待たずに送る。送る前の会話への投稿を消したときは、先映しした行も会話の写しから外す。画面は `removed` のときだけ項目を消したと確定する。`conversation` は、送った後の投稿の項目の ID を会話の写しから引くときに使う |
 | `sent(organizerId)` | — | その会話の投稿と取り下げの件が送る列から無くなるのを待つ。つながっていない間は終わらない。画面は、待った後に読み直して成否を決める |
 
 #### 画面の読み出し
@@ -290,10 +290,11 @@ refresh token の期限は、token の `auth_time` から 30 日である。行�
 
 | 場面 | 振る舞い |
 | --- | --- |
+| 画面を開いたまま（R2 の一覧、R2・R15 の会話、R15 の見出し） | 画面が見えていてつながっている間、そろえ方と同じ 30 秒ごとに読み直す（`useVisibleReload`）。読み足したページがあれば、同じページの数まで読む。R2 の右の段の会話は、一覧の並びが替わっても入れ替えない |
 | 端末のデータあり・写しあり・つながっている | `readSnapshot` の値を `rows`（`stale`）で先に出し、`begin` の後に読み直す。結果は `apply` に渡し、`show` の中で `flushSync` で表示を替える。`dropped` なら写しに残った値を出し直し、`held` なら保留の表示にする。保留の表示は、見られる対象の記録か保留の件数が変わったとき（`ScreenDevice.subscribe`）に読み直す。送る列の件を重ねる画面（読み出しの指定の `overlaid`。会話）は、`shown` の後に、重ね直した写しの値を読んで出す（写しを読めなければ読み直した値のまま） |
 | 端末のデータ無し | 写しを使わない。送る前に失効の世代と今のセッションを取り、応答のときに世代が同じで、セッションが今のもので、タブの中の送信の順番が最後に反映したものより後のときだけ出す。前のセッションの応答は捨てる。世代が進んでいれば保留の表示にし、メモリの保留に確かめ直させてから、新しい世代で読み直す |
 | つながっていない | 読まない。「読める」ルートで端末のデータがあれば写し、ほかは表示中の値か空を `offline` で出す |
-| 読み直せない（5xx・通信の失敗・`response_invalid`） | 写しがあれば残して読み直せなかった時刻を付け、無ければ `error` |
+| 読み直せない（5xx・通信の失敗・`response_invalid`） | 写しか、同じ読み出しで前に読めた値があれば残して読み直せなかった時刻を付け、無ければ `error` |
 | アイテムの 404 | 端末のデータがあれば `missing` として `apply` に渡し、無ければメモリの保留（`createMemoryHold`）へプロジェクトを渡す。どちらも「見つからない」を出す |
 | 401 | `handleAuthReply` が、送ったセッションが今のものかを確かめる。今のものの `unauthorized` は取り直して 1 回だけ送り直し、取れなければサインインへ移す。今のものの `session_ended` はサインアウトの手順へ渡す。前のセッションの 401 は捨てる |
 
@@ -326,7 +327,7 @@ R16 のプロジェクトごとの読み分け（`perProject`）は、`projects.
 | アイテムの 409 `in_progress`・5xx・通信の失敗・HTTP 200 の `response_invalid` | 確定したか分からない | 同じ |
 | 401 | `handleAuthReply` に渡し、取り直せたら同じ本文で 1 回だけ送り直す | 同じ |
 
-確定したか分からないとき、冪等キーを持つ操作は同じアイテムと同じキーで送り直す。送り直しは 5 回までで、待ちは 1・2・4・8・16 秒（429 は `retryUntilFrom`）。送り直すたびにその直前に API の時刻を読み、`checkDeadline`（`direct`）が `send` でなければ止める。冪等キーを持たない操作は送り直さない。止めた後は対象を読み直し、`judgeReread` が `changed`・`not_confirmed`・`in_progress`・`unknown` のどれかを返す。`not_confirmed` は、直前の同じキーの応答が未適用の終了（`isUnappliedEnd`。送り直しのアイテムの 409 で理由が `in_progress` でない）で、対象が操作の前のままのときだけである。読み直した対象の状態からは確定と決めない。読み直す操作と状態の項目は `write.ts` の表（`approvals.answer`・`questions.answer`・`sprints.cancel`・`project_transfers.create`・`invitations.accept`）にあり、ほかの操作と `sprints.create` は `unknown` である。`unknown` の `model_keys.create` は R11、`projects.close` は R8 を確かめる場所として返す。画面を離れたら（`AbortSignal`）待ちと送り直しを止め、記録を残す。
+確定したか分からないとき、冪等キーを持つ操作は同じアイテムと同じキーで送り直す。送り直しは 5 回までで、待ちは 1・2・4・8・16 秒（429 は `retryUntilFrom`）。送り直すたびにその直前に API の時刻を読み、`checkDeadline`（`direct`）が `send` でなければ止める。冪等キーを持たない操作は自動では送り直さない。会話の項目の取り下げ（`organizer_messages.withdraw`）は、渡す前で取り下げ前の項目にだけ掛かり、繰り返し送っても結果が増えない。そこで、結果が分からなければ送信中の記録を消して `unknown` を返し、画面は会話を読み直して、押し直せるようにする。ほかの操作は、止めた後に対象を読み直し、`judgeReread` が `changed`・`not_confirmed`・`in_progress`・`unknown` のどれかを返す。`not_confirmed` は、直前の同じキーの応答が未適用の終了（`isUnappliedEnd`。送り直しのアイテムの 409 で理由が `in_progress` でない）で、対象が操作の前のままのときだけである。読み直した対象の状態からは確定と決めない。読み直す操作と状態の項目は `write.ts` の表（`approvals.answer`・`questions.answer`・`sprints.cancel`・`project_transfers.create`・`invitations.accept`）にあり、ほかの操作と `sprints.create` は `unknown` である。`unknown` の `model_keys.create` は R11、`projects.close` は R8 を確かめる場所として返す。画面を離れたら（`AbortSignal`）待ちと送り直しを止め、記録を残す。
 
 権限の喪失を示し得る拒否（プロジェクトに属する操作のアイテムの 404 と、`keepsAccess` の印の無い理由のアイテムの 403）は、初回と送り直しの両方で `deniedProjectOf` がプロジェクトを決め、端末のデータがあれば送信を始める前に取った番号で `deny` へ、無ければメモリの保留へ渡す。
 

@@ -353,6 +353,8 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
     }
     await refresh();
     d.channel.post();
+    // 取り下げの件を置いた。次の定期の回を待つと、その間に指示が渡って取り下げられなくなる
+    if (result === "enqueued" && d.connectivity.online()) sendNow();
     return result;
   }
 

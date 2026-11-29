@@ -413,6 +413,19 @@ describe("画面の読み書きの入口", () => {
     t.db.close();
   });
 
+  it("送り終えた後の投稿をつながっているときに取り下げると、30 秒を待たずに送る", async () => {
+    const t = await setup();
+    await t.connect(true);
+    const { screen } = t.view;
+    const row = { message_id: "msg-1", answer_tag: "tag-sent", project_id: "p-example", kind: "instruction", body: "作り物の指示", withdrawn_at: null };
+    await screen.apply((await screen.begin())!, conversation([row]), [{ project: "p-example" }], () => {});
+    await expect(screen.withdraw("tag-sent", { organizerId: "org-1", projectId: "p-example" })).resolves.toBe("enqueued");
+    await t.view.idle();
+    expect(t.writes()).toHaveLength(1);
+    expect(await t.db.count("outbox")).toBe(0);
+    t.db.close();
+  });
+
   it("会話の写しが無ければ先映しせずに件だけを送る列へ置く", async () => {
     const t = await setup();
     await t.connect(false);

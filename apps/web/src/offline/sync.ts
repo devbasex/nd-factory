@@ -19,7 +19,7 @@ import type { SnapshotKind } from "./snapshot-kinds.ts";
 
 // そろえ方の起動と段の順（#12 の設計書の「処理の流れ」）。段 1 で見られる範囲をそろえ、段 2 で送り、段 3〜5 で読み直す
 
-const RELOAD_INTERVAL_MS = 30_000;
+export const RELOAD_INTERVAL_MS = 30_000;
 const SYNC_LOCK = "nd-sync";
 // 保留の書き込みが別の書き込みと競合したときに、同じセッションのままやり直す回数
 const DENY_RETRY = 3;

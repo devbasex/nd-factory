@@ -4,6 +4,7 @@ import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import type { CallOptions, RouteClient, ScreenIo } from "../../app/operations.ts";
 import type { ApiReply } from "../../offline/api-transport.ts";
+import { WITHDRAW } from "../../offline/conversation.ts";
 import { buildItem } from "../../offline/item-build.ts";
 import { missingChecks, operationClassOf } from "../../offline/operation-classes.ts";
 import type { Draft } from "../../offline/outbox.ts";
@@ -416,6 +417,10 @@ export function createUnconfirmedStore(d: UnconfirmedStoreDeps): UnconfirmedStor
 
 // ---- 書き込み ----
 
+// 冪等キーを持たないが、繰り返し送っても結果が増えない操作。会話の項目の取り下げは、渡す前で取り下げ前の項目にだけ
+// 掛かる（docs/design/organizer.md の「会話の項目」）。結果が分からなくても記録を残さず、押し直せるようにする
+const REPEATABLE: ReadonlySet<string> = new Set([WITHDRAW]);
+
 export type WriteOutcome =
   // item は createOperationClient が検証した成功のアイテム。tokenLost は 1 度だけ返す値を受け取れなかった
   | { kind: "confirmed"; item: Record<string, unknown>; tokenLost?: true }
@@ -658,6 +663,10 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
       await store.settle(claim);
       await passDenied(def, built.item, verdict, ticket);
       return { kind: "rejected", status: verdict.status, reason: verdict.reason, retryAfter: verdict.retryAfter } as const;
+    }
+    if (REPEATABLE.has(def.name)) {
+      await store.settle(claim);
+      return { kind: "unconfirmed", row: "unknown", state: undefined, pending: current } as const;
     }
     await store.update(claim, current);
     // キーを持たない操作は送り直さず、対象を読み直す

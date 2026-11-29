@@ -6,6 +6,7 @@ import type { RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { formatDateTime } from "../i18n/format.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
+import { CREATE, WITHDRAW } from "../offline/conversation.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
@@ -18,6 +19,7 @@ import { TimeText } from "../ui/time-text.tsx";
 import { checkFields, type FieldErrors } from "./shared/form.ts";
 import { useScreenRead } from "./shared/read.ts";
 import { useWriter } from "./shared/use-writer.ts";
+import { useVisibleReload } from "./shared/visible-reload.ts";
 import type { UnconfirmedWrite, WriteOutcome } from "./shared/write.ts";
 
 // オーガナイザーの会話（R15 と、R2 の PC とタブレットの幅の右の段）。項目の種類ごとの出し方・立てた人だけの入力欄・取り下げ
@@ -62,9 +64,6 @@ const KIND_KEYS: Record<HumanKind, MessageKey> = {
 };
 const HUMAN_KINDS = Object.keys(KIND_KEYS) as HumanKind[];
 const isHuman = (kind: string): kind is HumanKind => Object.hasOwn(KIND_KEYS, kind);
-
-const CREATE = "organizer_messages.create";
-const WITHDRAW = "organizer_messages.withdraw";
 
 // 会話の項目の答えた後の印（送った・取り下げた）を待つ間に出す、押した項目の先映し
 type Local = { answerTag: string; kind: HumanKind; body: string; at: string };
@@ -344,6 +343,7 @@ export function Conversation({ client: anyClient, io, self, organizer, returnTo 
   const creator = isCreator(organizer, self);
   const ended = organizer.state === "ended";
   const { reload } = read;
+  useVisibleReload(reload, io);
 
   // キャッシュして送った件は、送る列から無くなったら読み直す
   const afterQueued = useCallback(async () => {

@@ -708,6 +708,64 @@ describe("オーガナイザーの会話（R15）", () => {
     expect(host.textContent).not.toContain("作り物の送った指示");
   });
 
+  it("端末のデータを使えないとき、取り下げの結果が分からなくても、押し直すと送り直す", async () => {
+    installLocks();
+    let fail = true;
+    const { client, calls } = chatClientOf<"R15">((name, sent) =>
+      name === "organizer_messages.withdraw"
+        ? [{ ok: true, item: { message_id: sent[0]!["message_id"], organizer_id: ACTIVE.organizer_id, withdrawn_at: "2026-01-02T03:10:00.000Z" } }]
+        : listReply(MESSAGES),
+    );
+    const flaky = {
+      call: async (...args: Parameters<typeof client.call>) => {
+        const reply = await client.call(...args);
+        if (args[0] !== "organizer_messages.withdraw" || !fail) return reply;
+        fail = false;
+        return { kind: "network" };
+      },
+    } as unknown as typeof client;
+    const { host } = render(<Conversation route="R15" client={flaky} io={chatIo()} self={SAMPLE_SELF_ID} organizer={ACTIVE} returnTo="/" />);
+    await settle();
+    const withdraws = () => calls.filter((c) => c.name === "organizer_messages.withdraw");
+    click(buttonNamed(items(host).at(-1)!, "取り下げる"));
+    await until(() => expect(host.textContent).toContain("取り下げられませんでした"));
+    click(buttonNamed(items(host).at(-1)!, "取り下げる"));
+    await until(() => expect(withdraws()).toHaveLength(2));
+  });
+
+  it("見えている間は 30 秒ごとに読み直し、読み足した古いページを残し、失敗しても前の表示を残す", async () => {
+    const ticks: (() => void)[] = [];
+    const real = window.setInterval.bind(window);
+    const spy = vi.spyOn(window, "setInterval").mockImplementation(((fn: () => void, ms?: number) => {
+      if (ms !== 30_000) return real(fn, ms);
+      ticks.push(fn);
+      return 0;
+    }) as typeof window.setInterval);
+    const older = { ...MESSAGES[0]!, message_id: "msg_01935b4e-7c2a-7d10-8f3e-00000000f004", body: "作り物の古い指示" };
+    const answer = { ...MESSAGES[1]!, message_id: "msg_01935b4e-7c2a-7d10-8f3e-00000000f005", body: "作り物の新しい答え" };
+    let latest: Record<string, unknown>[] = MESSAGES;
+    let down = false;
+    const { client } = chatClientOf<"R15">((_name, sent) =>
+      sent[0]!["cursor"] === undefined ? [{ ok: true, items: latest, next_cursor: "older" }] : listReply([older]),
+    );
+    const flaky = {
+      call: async (...args: Parameters<typeof client.call>) => (down ? { kind: "network" } : client.call(...args)),
+    } as unknown as typeof client;
+    const { host } = render(<Conversation route="R15" client={flaky} io={chatIo()} self={SAMPLE_SELF_ID} organizer={ACTIVE} returnTo="/" />);
+    await settle();
+    click(buttonNamed(host, "古い項目を読む"));
+    await until(() => expect(items(host)).toHaveLength(MESSAGES.length + 1));
+    latest = [...MESSAGES, answer];
+    act(() => ticks.at(-1)!());
+    await until(() => expect(items(host).at(-1)?.textContent).toContain("作り物の新しい答え"));
+    expect(items(host)[0]?.textContent).toContain("作り物の古い指示");
+    down = true;
+    act(() => ticks.at(-1)!());
+    await settle();
+    expect(items(host)).toHaveLength(MESSAGES.length + 2);
+    spy.mockRestore();
+  });
+
   it("項目のメニューの「理由を添えて取り下げる」から、理由の欄に書いた理由を添えて取り下げる", async () => {
     installLocks();
     const { host, calls } = conversation(ACTIVE, SAMPLE_SELF_ID, (name, sent) =>
