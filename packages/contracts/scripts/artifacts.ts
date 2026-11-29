@@ -556,6 +556,12 @@ function shapeProblem(error: z.ZodError): string {
 export function checkExamples(ops: readonly OperationDef[]): ExampleProblem[] {
   const problems: ExampleProblem[] = [];
   for (const op of ops) {
+    // 判別値は afterSampleKey が %XX に替えて見本名にするため、見本名の照らしでは元の値のメールや秘密の形を見落とす。
+    // 替える前の値を同じ決まりで照らし、診断には値でなく何個目の判別値かを載せる
+    discriminatorValuesOf(op.fields).forEach((value, index) => {
+      if (typeof value !== "string" && typeof value !== "number") return;
+      for (const p of leafProblems(value)) problems.push({ operation: op.name, scene: "fields.discriminator", index, problem: `入力欄の判別値: ${p}` });
+    });
     if (isPending(op.result)) continue;
     const schema = resultSchemaOf(op);
     const examples = examplesOf(op);

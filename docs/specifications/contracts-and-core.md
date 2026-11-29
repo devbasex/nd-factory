@@ -299,6 +299,8 @@ MCP のツールの入力の形は、`{"items": {"type": "array", "minItems": 1,
 
 `checkExamples` は見本（`normal`・`edge`・`null` でない `empty`・`byRole.owner`・`byRole.member`・`byProject`・`after`）を次で検査し、問題が 1 つでもあれば `generateArtifacts` が書かずに終了コード 2 で止まる。検査は文字列と数の値に加えて、オブジェクトのキーと、`byProject` と `after` の鍵（プロジェクトの ID・見本の名前・変えた後の見本の行の ID）も見る。診断は操作の名前・場面と位置・違反の種類だけを持ち、当たった値を含めない（標準エラーに出て CI のログに残るため）。`byProject` と `after` の場面の名前には鍵を入れず、並びでの位置で `byProject.<n>`・`after.<n>` と書く。鍵そのものの問題は場面 `byProject`・`after`・`after.<n>.keys` と鍵の位置で書く。
 
+`checkExamples` は、`fields` の判別つきの union の判別値（文字列と数）も、下の秘密の形と作り物の値の決まりで検査する。見本名は判別値を `afterSampleKey` で `%XX` に替えた形なので、見本名の検査だけでは、元の値にあるメールや秘密の形を見落とすためである。診断は場面 `fields.discriminator` と、何個目の判別値か（枝の順の位置）で書き、判別値を載せない。
+
 - 結果の zod を通らない
 - 秘密の形の値に当たる
 - 12 桁の数で `123456789012` でない

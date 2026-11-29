@@ -206,6 +206,24 @@ describe("checkExamples", () => {
     for (const p of problems) for (const secret of secrets) expect(p.problem).not.toContain(secret);
   });
 
+  it("入力欄の判別値を見本名に替える前の値で照らし、診断に値を含めない", () => {
+    const op = (value: string | number) => {
+      const fields = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("plain") }), z.strictObject({ kind: z.literal(value) })]);
+      return defineOperation({ ...FIXTURE_CREATE, name: "fixture_kinds.create", fields, item: itemWith(fields, { project_id: idOf("prj") }), owner: "#2" });
+    };
+    expect(checkExamples([op("ops@example.com")])).toEqual([]);
+    for (const [value, needle] of [
+      ["ops@corp.test", "example.com"],
+      [210987654321, "123456789012"],
+      ["ghs_abcdefABCDEF0123", "github_app_token"],
+    ] as const) {
+      const problems = checkExamples([op(value)]);
+      expect(problems, String(value)).toEqual([expect.objectContaining({ operation: "fixture_kinds.create", scene: "fields.discriminator", index: 1 })]);
+      expect(problems[0]?.problem).toContain(needle);
+      expect(problems[0]?.problem).not.toContain(String(value));
+    }
+  });
+
   it("空の場面の書いた見本も結果の形で照らす", () => {
     const op = defineOperation({ ...FIXTURE_LIST, name: "fixture_notes.list", examples: { empty: { ok: true, items: [] } }, owner: "#2" });
     expect(checkExamples([op])).toEqual([expect.objectContaining({ scene: "empty", index: 0 })]);
