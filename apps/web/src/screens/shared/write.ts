@@ -421,7 +421,8 @@ export type WriteOutcome =
   | { kind: "confirmed"; item: Record<string, unknown>; tokenLost?: true }
   | { kind: "rejected"; status: number; reason: string; retryAfter: string | null }
   | { kind: "unconfirmed"; row: RereadRow; state: unknown; pending: UnconfirmedWrite; checkAt?: RouteId }
-  | { kind: "queued" }
+  // answerTag は送る列に置いた件の答えの ID。会話の先映しした行の取り下げ（ScreenDevice.withdraw）に使う
+  | { kind: "queued"; answerTag: string }
   | { kind: "pending" }
   | { kind: "offline" }
   | { kind: "aborted" }
@@ -695,8 +696,10 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
         localId: built.localId,
         idempotencyKey: built.idempotencyKey,
       };
-      await device.press(draft);
-      return cls.class === "queued" ? { kind: "queued" } : { kind: "pending" };
+      const answerTag = await device.press(draft);
+      // 端末に保存できなかった。結果は端末の帯の結果の一覧に出る
+      if (answerTag === null) return { kind: "failed" };
+      return cls.class === "queued" ? { kind: "queued", answerTag } : { kind: "pending" };
     }
     return direct(def, built, values, ctx, anew);
   }

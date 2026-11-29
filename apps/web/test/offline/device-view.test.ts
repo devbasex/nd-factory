@@ -303,11 +303,51 @@ describe("画面の読み書きの入口", () => {
     t.db.close();
   });
 
-  it("画面の入口の press は送る列へ置く", async () => {
+  it("画面の入口の press は送る列へ置き、件の答えの ID を返す", async () => {
     const t = await setup();
     await t.connect(false);
-    await t.view.screen.press(t.draft("q-1"));
-    expect(t.view.snapshot().pending).toHaveLength(1);
+    const tag = await t.view.screen.press(t.draft("q-1"));
+    expect(t.view.snapshot().pending).toEqual([expect.objectContaining({ answerTag: tag })]);
+    t.db.close();
+  });
+
+  // 会話の写し（organizer_messages.list の行の並び）を置く
+  const conversation = (rows: unknown[]): Extract<ScreenRead, { kind: "ok" }> => ({
+    kind: "ok",
+    snapshots: [{ kind: "organizer-messages", targetId: "org-1", value: rows }],
+    lists: [],
+    missing: [],
+  });
+  const posted = () =>
+    drafted({ operation: "organizer_messages.create", targetId: "org-1", projectId: "p-example", input: { kind: "question", body: "作り物の質問" } });
+
+  it("会話への投稿は、件を足すのと同じトランザクションで会話の写しの末尾に答えの ID つきの行を先映しする", async () => {
+    const t = await setup();
+    await t.connect(true);
+    const { screen } = t.view;
+    const row = { message_id: "msg-1", project_id: "p-example", kind: "answer", body: "作り物の答え" };
+    await screen.apply((await screen.begin())!, conversation([row]), [{ project: "p-example" }], () => {});
+    await t.connect(false);
+    const tag = (await screen.press(posted()))!;
+    const found = await screen.readSnapshot("organizer-messages", "org-1");
+    expect(found).toMatchObject({ kind: "value", value: [row, { answer_tag: tag, message_id: null, kind: "question", body: "作り物の質問" }] });
+    // 読み直して写しを置き換えても、送る列にある間は重ねる
+    await screen.apply((await screen.begin())!, conversation([row]), [{ project: "p-example" }], () => {});
+    expect(await screen.readSnapshot("organizer-messages", "org-1")).toMatchObject({ value: [row, { answer_tag: tag }] });
+    // 送る前に取り下げると、送る列の件も先映しした行も消える
+    await screen.withdraw(tag, { organizerId: "org-1", projectId: "p-example" });
+    expect(await t.db.count("outbox")).toBe(0);
+    expect(await screen.readSnapshot("organizer-messages", "org-1")).toMatchObject({ value: [row] });
+    t.db.close();
+  });
+
+  it("会話の写しが無ければ先映しせずに件だけを送る列へ置く", async () => {
+    const t = await setup();
+    await t.connect(false);
+    const tag = await t.view.screen.press(posted());
+    expect(tag).not.toBeNull();
+    expect(await t.db.count("outbox")).toBe(1);
+    expect(await t.view.screen.readSnapshot("organizer-messages", "org-1")).toEqual({ kind: "none" });
     t.db.close();
   });
 });

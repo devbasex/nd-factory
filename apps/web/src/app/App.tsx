@@ -1,23 +1,39 @@
 import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { generatePath, RouterProvider, useParams } from "react-router";
 import { type I18n, I18nContext } from "../i18n/context.ts";
-import type { ApiSender } from "../offline/api-transport.ts";
+import { createClock, type Clock } from "@nd-factory/core/clock";
+import { type ApiSender, sameSession } from "../offline/api-transport.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
 import { type RouteDef, type RouteId, routePath } from "../routes/route-table.ts";
 import { createAppRouter } from "../routes/router.tsx";
 import { MeScreen } from "../screens/me.tsx";
+import { OrganizerChatScreen } from "../screens/organizer-chat.tsx";
+import { OrganizersScreen } from "../screens/organizers.tsx";
 import { HeldListDialog } from "../screens/held-list.tsx";
 import type { PlaceholderAction, PlaceholderData, PlaceholderDevice } from "../screens/placeholder.tsx";
 import { SigninScreen } from "../screens/signin.tsx";
 import type { CATALOG } from "../ui/catalog.ts";
-import { AppFrame, type FrameCounts, type Place } from "../ui/app-frame.tsx";
+import { AppFrame, type FrameCounts } from "../ui/app-frame.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { OfflineBanner } from "../ui/offline-banner.tsx";
 import type { ApiSource, BootState } from "./boot.ts";
 import type { DEVICE_PARTS } from "./device.ts";
 import { type DeviceView, EMPTY_DEVICE } from "./device-view.ts";
-import { frameClientOf, type ListRow, type ProjectRead, readAllPages, type Role, roleFor, type RouteClient, type RouteParams } from "./operations.ts";
+import {
+  createScreenIo,
+  type FrameState,
+  frameClientOf,
+  type ListRow,
+  readAllPages,
+  roleFor,
+  type RouteClient,
+  routeClientOf,
+  type RouteParams,
+  type RouteScreenProps,
+  type ScreenAuth,
+  type ScreenIo,
+} from "./operations.ts";
 
 const PlaceholderScreen = lazy(async () => ({ default: (await import("../screens/placeholder.tsx")).PlaceholderScreen }));
 
@@ -35,6 +51,10 @@ export type AppDeps = {
   device: typeof DEVICE_PARTS;
   // 端末のデータにつないだ画面。ログインの切り替えまで、本番の組み立ては渡さない
   offlineData?: { open: () => Promise<DeviceView>; actions: readonly PlaceholderAction[] };
+  // 画面の読み書きが使う認証の扱い。無ければ起動が返した API の出所のセッションで照合する
+  screenAuth?: (state: ReadyState) => ScreenAuth;
+  // 画面の時計。無ければ端末の時計
+  clock?: Clock;
 };
 
 type ReadyState = Extract<BootState, { kind: "ready" }>;
@@ -150,16 +170,6 @@ export function useFrameData(client: RouteClient<"frame">, skip: boolean, online
   return useMemo(() => ({ counts, teams, projects }), [counts, teams, projects]);
 }
 
-/** @internal */
-export type FrameState = {
-  counts: FrameCounts | null;
-  // 読み込み中と、teams.list と projects.list のどちらも読めないときは null
-  places: readonly Place[] | null;
-  sprintsPath: string | null;
-  // 画面の対象のチームの、自分の席の役割。R8 は割り当て先のチームを決める projects.get の結果を渡し、ほかのルートは null を渡す。
-  // 対象は前に開いたチームでなく、そのルートの対象だけで決める（roleFor）
-  role(project: ProjectRead | null): Role;
-};
 
 // 枠の操作の読み出しと今のルートから、件数・場所の一覧・スプリントの行き先・対象のチームの役割を作る。
 // 場所の一覧は API が返す順のまま、チームの行の後にプロジェクトの行を並べる（並べ替えと「チームを作る」は #196）
@@ -185,11 +195,37 @@ export function frameStateOf(source: FrameSource, route: RouteId, params: RouteP
 // Ready が読んだ枠の操作の結果を、ルートごとの画面へ渡す
 const FrameSourceContext = createContext<FrameSource>(NO_FRAME_SOURCE);
 
-type ScreenProps = { route: RouteDef; deps: AppDeps; state: ReadyState; frame: FrameState; online: boolean };
+type ScreenProps = { route: RouteDef; deps: AppDeps; state: ReadyState; frame: FrameState; online: boolean; io: ScreenIo; params: RouteParams };
+
+// 起動が返した API の出所のセッションで照合する、画面の認証の扱い。token の取り直しは #196 が持つので、取り直さずにサインインをやり直す
+function readyAuth(state: ReadyState): ScreenAuth {
+  const { opened } = state.api;
+  return {
+    current: () => (opened.userId === "" ? null : opened),
+    isCurrent: async (owner) => {
+      const now = await state.api.session();
+      return now !== null && sameSession(now, owner) && sameSession(owner, opened);
+    },
+    refresh: async () => false,
+    signin: () => state.relogin(),
+    sessionEnded: () => state.relogin(),
+  };
+}
+
+// ルートごとのクライアントと役割を組み、機能の画面へ渡す
+function routed<R extends RouteId>(id: R, Body: (p: RouteScreenProps<R>) => ReactNode) {
+  return function Routed({ deps, state, frame, io, params }: ScreenProps) {
+    const [client] = useState(() => routeClientOf(id, deps.sender(state.api)));
+    const self = state.self.kind === "ok" ? state.self.user.id : null;
+    return <Body client={client} io={io} role={frame.role(null)} frame={frame} self={self} params={params} />;
+  };
+}
 
 // ルートごとの機能の画面。表に無いルートは仮の画面を出す
 const SCREENS: Partial<Record<RouteId, (p: ScreenProps) => ReactNode>> = {
+  R2: routed("R2", OrganizersScreen),
   R14: ({ deps, state }) => <MeScreen user={state.self} onRetry={deps.reload} />,
+  R15: routed("R15", OrganizerChatScreen),
 };
 
 function Placeholder({ route, deps, online }: ScreenProps) {
@@ -201,15 +237,35 @@ function Placeholder({ route, deps, online }: ScreenProps) {
   );
 }
 
+// 画面の読み書きが使う口。端末のデータを開いたら作り直す
+function useScreenIo(deps: AppDeps, state: ReadyState): ScreenIo {
+  const device = useContext(DeviceContext)?.view.screen ?? null;
+  const [send] = useState(() => deps.sender(state.api));
+  const [auth] = useState(() => (deps.screenAuth ?? readyAuth)(state));
+  return useMemo(
+    () =>
+      createScreenIo({
+        send,
+        online: () => deps.connectivity.online(),
+        device,
+        auth,
+        clock: deps.clock ?? createClock(),
+        perfNow: () => performance.now(),
+      }),
+    [send, auth, device, deps.connectivity, deps.clock],
+  );
+}
+
 function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state: ReadyState }) {
   const online = useOnline(deps.connectivity);
   const params = useParams();
   const frame = frameStateOf(useContext(FrameSourceContext), route.id, params);
+  const io = useScreenIo(deps, state);
   if (route.id === "R1") return <SigninScreen offline={!online} onSignin={() => void state.relogin()} />;
   const Body = SCREENS[route.id] ?? Placeholder;
   return (
     <AppFrame current={route.nav} places={frame.places} counts={frame.counts} sprintsPath={frame.sprintsPath} banner={<Banner online={online} />}>
-      <Body route={route} deps={deps} state={state} frame={frame} online={online} />
+      <Body key={route.id} route={route} deps={deps} state={state} frame={frame} online={online} io={io} params={params} />
     </AppFrame>
   );
 }

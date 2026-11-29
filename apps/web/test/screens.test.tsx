@@ -1,8 +1,16 @@
+import organizerMessagesList from "@nd-factory/contracts/generated/dummy/organizer_messages.list.json";
+import organizersListDoc from "@nd-factory/contracts/generated/dummy/organizers.list.json";
+import projectsListDoc from "@nd-factory/contracts/generated/dummy/projects.list.json";
+import { SAMPLE_SELF_ID } from "@nd-factory/contracts/operations";
 import { act } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { App, type AppDeps, type FrameState, frameStateOf, useFrameData } from "../src/app/App.tsx";
-import { frameClientOf, type RouteParams } from "../src/app/operations.ts";
+import { App, type AppDeps, frameStateOf, useFrameData } from "../src/app/App.tsx";
+import type { FrameState } from "../src/app/operations.ts";
+import { frameClientOf, type RouteClient, type RouteParams, type ScreenIo } from "../src/app/operations.ts";
+import type { ScreenDevice } from "../src/app/device-view.ts";
+import { Conversation, type OrganizerRow } from "../src/screens/conversation.tsx";
+import { badgeOf, OrganizersScreen, sectionsOf } from "../src/screens/organizers.tsx";
 import type { RouteId } from "../src/routes/route-table.ts";
 import type { BootState } from "../src/app/boot.ts";
 import { createI18n } from "../src/i18n/context.ts";
@@ -12,9 +20,9 @@ import { MeScreen } from "../src/screens/me.tsx";
 import { type PlaceholderData, PlaceholderScreen } from "../src/screens/placeholder.tsx";
 import { SigninScreen } from "../src/screens/signin.tsx";
 import { DEVICE_PARTS } from "../src/app/device.ts";
-import type { ApiSender } from "../src/offline/api-transport.ts";
+import type { ApiReply, ApiSender } from "../src/offline/api-transport.ts";
 import { CATALOG } from "../src/ui/catalog.ts";
-import { buttonNamed, click, render, unmountAll } from "./support/render.tsx";
+import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
 
 // 起動が返す API の出所の作り物。送信の口は組み立ての作り物が持つので、ここは読まれない
 const API = { baseUrl: "https://api.example.com", session: async () => null, opened: { userId: "u", fingerprint: "f" } };
@@ -405,5 +413,268 @@ describe("useFrameData", () => {
     probe(send, "R1", {});
     await settle();
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+// ---- R2・R15 オーガナイザーの一覧と会話（#28 の Task 12） ----
+
+type ChatHandler = (name: string, items: readonly Record<string, unknown>[]) => unknown;
+
+const OWNER_SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
+const replyOf = (results: unknown): ApiReply => ({
+  kind: "response",
+  status: 200,
+  result: { ok: true, results: results as never },
+  retryAfter: null,
+  date: null,
+  owner: OWNER_SESSION,
+});
+
+function chatClientOf<R extends RouteId>(handler: ChatHandler) {
+  const calls: { name: string; items: readonly Record<string, unknown>[] }[] = [];
+  const client = {
+    call: async (name: string, items: readonly Record<string, unknown>[]) => {
+      calls.push({ name, items });
+      return replyOf(handler(name, items));
+    },
+  } as unknown as RouteClient<R>;
+  return { client, calls };
+}
+
+// Web Locks の作り物。書き込みの送信中の記録のロックに使う
+function installLocks() {
+  const locks = { request: async (name: string, _o: unknown, fn: (lock: unknown) => Promise<unknown>) => fn({ name }) };
+  Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
+}
+
+function chatIo(device: ScreenDevice | null = null): ScreenIo {
+  return {
+    online: () => true,
+    readTime: async () => null,
+    device,
+    auth: {
+      current: () => OWNER_SESSION,
+      isCurrent: async () => true,
+      refresh: async () => false,
+      signin: async () => {},
+      sessionEnded: async () => {},
+    },
+    clock: { epochMs: () => NOW } as ScreenIo["clock"],
+  };
+}
+
+const ORGANIZERS = (organizersListDoc as unknown as { normal: [{ items: OrganizerRow[] }] }).normal[0].items;
+const MESSAGES = (organizerMessagesList as unknown as { normal: [{ items: Record<string, unknown>[] }] }).normal[0].items;
+const PROJECTS = (projectsListDoc as unknown as { normal: [{ items: unknown[] }] }).normal[0].items;
+const listReply = (items: unknown[]) => [{ ok: true, items, next_cursor: null }];
+const ACTIVE = ORGANIZERS.find((o) => o.state === "active" && o.created_by === SAMPLE_SELF_ID)!;
+const FRAME = { counts: null, places: null, sprintsPath: null, role: () => "unknown" as const };
+const items = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>(".nd-chat-flow > li")];
+// 非同期の段（Web Crypto の要約など）を挟む処理が終わるまで、描き直しを流しながら待つ
+async function until(check: () => void): Promise<void> {
+  for (let i = 0; i < 50; i++) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    try {
+      check();
+      return;
+    } catch {
+      // まだ終わっていない
+    }
+  }
+  check();
+}
+
+describe("オーガナイザーの一覧（R2）", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("止まったものを動いているものより上に出し、終わったものは 7 日以内のものだけを畳んで出す", () => {
+    const sections = sectionsOf(ORGANIZERS, NOW);
+    expect(sections.stopped.map((o) => o.state)).toEqual(["stopped"]);
+    expect(new Set(sections.running.map((o) => o.state))).toEqual(new Set(["active", "paused"]));
+    // 動いているものは最後の項目の新しい順
+    const at = sections.running.map((o) => Date.parse(o.last_message!.at));
+    expect(at).toEqual([...at].sort((a, b) => b - a));
+    // 7 日より前に終わったものは出さない
+    expect(sections.ended.map((o) => o.ended_at)).toEqual(["2025-12-31T03:04:05.000Z"]);
+    expect(sectionsOf(ORGANIZERS, NOW + 7 * 86_400_000).ended).toEqual([]);
+  });
+
+  it("状態のバッジは応答中・入力待ち・休止中・止まったを分ける", () => {
+    expect(badgeOf({ state: "active", inflight_message_id: "msg_x" }).key).toBe("screens.organizers.states.responding");
+    expect(badgeOf({ state: "active", inflight_message_id: null }).key).toBe("screens.organizers.states.waiting");
+    expect(badgeOf({ state: "paused", inflight_message_id: null }).key).toBe("screens.organizers.states.paused");
+    expect(badgeOf({ state: "stopped", inflight_message_id: null }).key).toBe("screens.organizers.states.stopped");
+  });
+
+  it("生成した見本で、止まったものの節を動いているものの節より上に描き、終わったものを畳む", async () => {
+    const { client } = chatClientOf<"R2">((name) =>
+      name === "organizers.list" ? listReply(ORGANIZERS) : name === "projects.list" ? listReply(PROJECTS) : listReply(MESSAGES),
+    );
+    const { host } = render(<OrganizersScreen client={client} io={chatIo()} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />);
+    await settle();
+    const sections = [...host.querySelectorAll("[data-section]")].map((e) => e.getAttribute("data-section"));
+    expect(sections).toEqual(["stopped", "running", "ended"]);
+    const stopped = host.querySelector('[data-section="stopped"]')!;
+    expect(stopped.textContent).toContain("使える量の上限で止まりました");
+    expect(host.querySelector('[data-section="running"]')?.textContent).toContain("休止中");
+    // 畳んだ節は開くまで行を出さない
+    expect(host.querySelector('[data-section="ended"] [data-organizer]')).toBeNull();
+    click(host.querySelector('[data-section="ended"] button'));
+    expect(host.querySelectorAll('[data-section="ended"] [data-organizer]')).toHaveLength(1);
+  });
+
+  it("オーガナイザーが 0 件のとき、空の状態と「オーガナイザーを立てる」を出す", async () => {
+    const { client } = chatClientOf<"R2">((name) => (name === "projects.list" ? listReply(PROJECTS) : listReply([])));
+    const { host } = render(<OrganizersScreen client={client} io={chatIo()} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />);
+    await settle();
+    const empty = host.querySelector('main [data-state="empty"], [data-state="empty"]');
+    expect(empty?.textContent).toContain("オーガナイザーがありません");
+    expect(buttonNamed(host, "オーガナイザーを立てる")).toBeDefined();
+  });
+});
+
+describe("オーガナイザーの会話（R15）", () => {
+  const conversation = (organizer: OrganizerRow, self: string | null, handler: ChatHandler, device: ScreenDevice | null = null) => {
+    const { client, calls } = chatClientOf<"R15">(handler);
+    const view = render(<Conversation route="R15" client={client} io={chatIo(device)} self={self} organizer={organizer} returnTo="/" />);
+    return { ...view, calls };
+  };
+  const messages = () => listReply(MESSAGES);
+
+  it("入力欄は立てた人にだけ出し、ほかの人には「立てた人だけが送れます」を出す", async () => {
+    const mine = conversation(ACTIVE, SAMPLE_SELF_ID, messages);
+    await settle();
+    expect(mine.host.querySelector("form.nd-composer")).not.toBeNull();
+    const other = conversation(ACTIVE, "usr_01935b4e-7c2a-7d10-8f3e-00000000ffff", messages);
+    await settle();
+    expect(other.host.querySelector("form.nd-composer")).toBeNull();
+    expect(other.host.textContent).toContain("立てた人だけが送れます");
+    // 立てた人でない人には取り下げも出さない
+    expect(buttonNamed(other.host, "取り下げる")).toBeUndefined();
+    // 自分の ID を読めないときも立てた人として扱わない
+    const unknown = conversation(ACTIVE, null, messages);
+    await settle();
+    expect(unknown.host.querySelector("form.nd-composer")).toBeNull();
+  });
+
+  it("終わった会話には入力欄を出さない", async () => {
+    const { host } = conversation({ ...ACTIVE, state: "ended", ended_at: "2026-01-02T00:00:00.000Z" }, SAMPLE_SELF_ID, messages);
+    await settle();
+    expect(host.querySelector("form.nd-composer")).toBeNull();
+    expect(host.textContent).not.toContain("立てた人だけが送れます");
+    expect(buttonNamed(host, "取り下げる")).toBeUndefined();
+  });
+
+  it("項目の種類ごとに出し分け、答えの Markdown は生の HTML・画像・外のリンクを要素にしない", async () => {
+    const { host } = conversation(ACTIVE, SAMPLE_SELF_ID, messages);
+    await settle();
+    const kinds = items(host).map((li) => li.getAttribute("data-kind"));
+    expect(kinds).toEqual(["human", "answer", "line", "line", "boxed", "boxed", "state", "human"]);
+    const answer = host.querySelector('[data-kind="answer"]')!;
+    expect(answer.querySelector("script, img")).toBeNull();
+    const hrefs = [...answer.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+    expect(hrefs).toEqual([expect.stringMatching(/^\/p\/prj_.+\/sprints\/spr_/), "https://github.com/acme/web/issues/12"]);
+    expect(answer.textContent).toContain("外のページ");
+    // 承認待ちは承認の画面へのリンクと、承認は承認の画面で行う旨
+    const boxed = host.querySelector('[data-kind="boxed"]')!;
+    expect(boxed.querySelector("a")?.getAttribute("href")).toMatch(/^\/p\/prj_.+\/approvals\/apr_/);
+    expect(boxed.textContent).toContain("承認は承認の画面のボタンで行います");
+    expect(host.querySelector('[data-kind="line"] a')?.getAttribute("href")).toMatch(/\/sprints\/spr_/);
+  });
+
+  it("渡す前の項目にキャッシュ中のバッジと「取り下げる」を出し、渡した項目には出さない", async () => {
+    const { host } = conversation(ACTIVE, SAMPLE_SELF_ID, messages);
+    await settle();
+    const human = items(host).filter((li) => li.getAttribute("data-kind") === "human");
+    expect(human[0]?.textContent).not.toContain("キャッシュ中");
+    expect(buttonNamed(human[0]!, "取り下げる")).toBeUndefined();
+    expect(human[1]?.textContent).toContain("キャッシュ中");
+    expect(buttonNamed(human[1]!, "取り下げる")).toBeDefined();
+  });
+
+  it("端末のデータを使えないときは、確認の後に送り、キャッシュ中の項目が末尾に出て、取り下げると消える", async () => {
+    installLocks();
+    let rows = [...MESSAGES];
+    const created = { ...MESSAGES[7]!, message_id: "msg_01935b4e-7c2a-7d10-8f3e-00000000f001", body: "作り物の送った指示" };
+    const { host, calls } = conversation(ACTIVE, SAMPLE_SELF_ID, (name, sent) => {
+      if (name === "organizer_messages.create") {
+        rows = [...rows, created];
+        return [{ ok: true, item: { message_id: created.message_id, organizer_id: ACTIVE.organizer_id } }];
+      }
+      if (name === "organizer_messages.withdraw") {
+        rows = rows.map((r) => (r["message_id"] === sent[0]!["message_id"] ? { ...r, withdrawn_at: "2026-01-02T03:10:00.000Z" } : r));
+        return [{ ok: true, item: { message_id: sent[0]!["message_id"], organizer_id: ACTIVE.organizer_id, withdrawn_at: "2026-01-02T03:10:00.000Z" } }];
+      }
+      return listReply(rows);
+    });
+    await settle();
+    const textarea = host.querySelector("textarea")!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "作り物の送った指示");
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    click(buttonNamed(host, "送る"));
+    // 端末のデータを使えないと前の送信の結果を確かめられないので、確認のダイアログを通してから新しいキーで送る
+    await until(() => expect(buttonNamed(host, "新しく送る")).toBeDefined());
+    click(buttonNamed(host, "新しく送る"));
+    await until(() => expect(items(host).at(-1)?.textContent).toContain("作り物の送った指示"));
+    expect(calls.filter((c) => c.name === "organizer_messages.create")[0]?.items[0]).toMatchObject({
+      kind: "instruction",
+      body: "作り物の送った指示",
+      organizer_id: ACTIVE.organizer_id,
+    });
+    const last = items(host).at(-1)!;
+    expect(last.textContent).toContain("作り物の送った指示");
+    expect(last.textContent).toContain("キャッシュ中");
+    click(buttonNamed(last, "取り下げる"));
+    await until(() => expect(calls.some((c) => c.name === "organizer_messages.withdraw")).toBe(true));
+    expect(calls.some((c) => c.name === "organizer_messages.withdraw" && c.items[0]!["message_id"] === created.message_id)).toBe(true);
+    expect(host.textContent).not.toContain("作り物の送った指示");
+  });
+
+  it("本文が空なら送らず、入力欄の文言を出す", async () => {
+    const { host, calls } = conversation(ACTIVE, SAMPLE_SELF_ID, messages);
+    await settle();
+    click(buttonNamed(host, "送る"));
+    await settle();
+    expect(calls.some((c) => c.name === "organizer_messages.create")).toBe(false);
+    expect(host.textContent).toContain("本文を書いてください");
+  });
+
+  it("端末のデータを使えるときは 1 手で送る列へ置き、未送信の項目を末尾に出し、取り下げは端末の件を消す", async () => {
+    const withdraw = vi.fn(async () => {});
+    let release: () => void = () => {};
+    const device = {
+      begin: async () => null,
+      apply: async () => "shown",
+      deny: async () => "held",
+      readSnapshot: async () => ({ kind: "none" }),
+      press: vi.fn(async () => "tag-1"),
+      withdraw,
+      sent: () => new Promise<void>((resolve) => (release = resolve)),
+      records: { claim: async () => ({ kind: "session" }), update: async () => {}, remove: async () => {} },
+      subscribe: () => () => {},
+    } as unknown as ScreenDevice;
+    const { host } = conversation(ACTIVE, SAMPLE_SELF_ID, messages, device);
+    await settle();
+    const textarea = host.querySelector("textarea")!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "まだ送っていない指示");
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    click(buttonNamed(host, "送る"));
+    await settle();
+    expect(device.press).toHaveBeenCalledWith(expect.objectContaining({ operation: "organizer_messages.create", targetId: ACTIVE.organizer_id }));
+    const last = items(host).at(-1)!;
+    expect(last.textContent).toContain("まだ送っていない指示");
+    expect(last.textContent).toContain("未送信");
+    click(buttonNamed(last, "取り下げる"));
+    await settle();
+    expect(withdraw).toHaveBeenCalledWith("tag-1", { organizerId: ACTIVE.organizer_id, projectId: ACTIVE.project_id });
+    expect(items(host).some((li) => li.textContent?.includes("まだ送っていない指示"))).toBe(false);
+    release();
+    await settle();
   });
 });

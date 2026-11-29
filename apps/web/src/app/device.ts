@@ -26,7 +26,6 @@ const temporary = async () => ({ kind: "temporary" as const });
 // そろえ方の読み手。段 1 の見られるプロジェクトとチームは、枠のクライアントで projects.list と teams.list の全ページを読む。
 // 送るセッションの照合は送信の口が持つので、ここでは端末のデータの持ち主を読まない。
 // 割り当ての移し・見ている画面・一覧・件の対象の読み出しは、それを読む画面の操作の形が決まるまで一時の失敗にする
-/** @internal */
 export function createReaders(send: ApiSender): SyncReaders {
   const client = frameClientOf(send);
   return {

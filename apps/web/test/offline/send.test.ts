@@ -482,7 +482,7 @@ describe("取り下げ", () => {
       guard,
       "organizer-messages",
       "org-1",
-      { items: [{ answer_tag: answerTag }] },
+      [{ answer_tag: answerTag }],
       await nextSeq(t.db),
     ))!;
     const tx = t.db.transaction(["keys", "login", "snapshots", "outbox", "held", "authz"], "readwrite");

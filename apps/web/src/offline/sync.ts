@@ -6,6 +6,7 @@ import { bumpGeneration, type GenerationStore } from "./authz-generation.ts";
 import type { SessionOwner } from "./api-transport.ts";
 import type { CacheStore } from "./cache-store.ts";
 import type { Connectivity } from "./connectivity.ts";
+import { CREATE, conversationRows, overlayConversation } from "./conversation.ts";
 import { tagOf } from "./crypto.ts";
 import { type DeviceDb, nextSeq } from "./db.ts";
 import { commitGuarded, type Guard, type GuardedTx, type Owner, prepareGuard } from "./guarded-commit.ts";
@@ -24,7 +25,6 @@ const SYNC_LOCK = "nd-sync";
 const DENY_RETRY = 3;
 
 // 一覧は全ページを読み終えた結果にする。date は最後のページの応答の Date ヘッダーの値（読めなければ無し）
-/** @internal */
 export type ListResult<T> =
   | { kind: "ok"; items: T[]; date?: string | null }
   | { kind: "denied" }
@@ -113,12 +113,25 @@ class Stop extends Error {
   override name = "Stop";
 }
 
+// 読み直した写しに、送る列のキャッシュして送る件を重ねる。会話への投稿は会話の行の並びの末尾に先映しし（会話の写しでない
+// 値には重ねない）、ほかの件は入力欄の値を写しの値に重ねる
+function overlayQueued(item: OutboxItem, value: unknown): unknown {
+  if (item.operation !== CREATE) return { ...(value as object), ...(item.input as object) };
+  const rows = conversationRows(value);
+  if (rows === null) return value;
+  return overlayConversation(rows, {
+    answerTag: item.answerTag,
+    input: item.input,
+    pressedAt: item.pressedAt,
+    ...(item.sentItemId === undefined ? {} : { sentItemId: item.sentItemId }),
+  });
+}
+
 export function createSync(d: SyncDeps): Sync {
   const idempotentOf = (operation: string) =>
     (d.ops ?? (OPERATIONS as readonly OperationDef[])).some((op) => op.name === operation && op.idempotencyKey);
 
-  const overlay =
-    d.overlay ?? ((item: OutboxItem, value: unknown) => ({ ...(value as object), ...(item.input as object) }));
+  const overlay = d.overlay ?? overlayQueued;
 
   async function guardOf(owner: Owner): Promise<Guard> {
     const guard = await prepareGuard(d.db, owner);

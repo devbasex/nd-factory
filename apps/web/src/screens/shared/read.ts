@@ -336,6 +336,8 @@ export type ReadSpec<R extends RouteId, T> = {
   projectId?: string;
   // 画面一覧の「オフライン」の列
   offline?: "readable" | "unreadable";
+  // 読み直しを写しへ置いた後、送る列の件を重ねた写しの値を出す（会話への投稿の先映し。#28 の Task 12）
+  overlaid?: true;
   // サインインの戻り先
   returnTo: string;
   select: (parts: ReadParts) => T;
@@ -673,8 +675,9 @@ async function run<R extends RouteId, T>(
     });
     if (!alive()) return;
     if (result === "held") set({ ...LOADING, state: { kind: "held" } });
-    // 写しに残った新しい値か、削除の印のとおりの表示へ戻す
+    // 写しに残った新しい値か、削除の印のとおりの表示へ戻す。送る列の件を重ねる画面は、重ねた写しの値を出す
     if (result === "dropped") await showStored(spec, io, ops, set);
+    else if (result === "shown" && spec.overlaid === true) await showOverlaid(spec, io, ops, set);
     return;
   }
 
@@ -780,6 +783,18 @@ async function applyNotFound<R extends RouteId, T>(
   order.applied = Math.max(order.applied, sent);
   set({ ...LOADING, state: { kind: "notFound" } }, true);
   if (projectId !== undefined) await hold?.hold(projectId);
+}
+
+// 読み直しを写しへ置いた後に、送る列の件を重ねた写しの値を出す。写しを読めなければ、読み直した値の表示のままにする
+async function showOverlaid<R extends RouteId, T>(spec: ReadSpec<R, T>, io: ScreenIo, ops: string[], set: Setter): Promise<void> {
+  if (io.device === null || spec.snapshot === undefined) return;
+  const found = await io.device.readSnapshot(spec.snapshot.kind, spec.snapshot.targetId);
+  if (found.kind !== "value") return;
+  set({
+    state: { kind: "rows", value: partsOf(ops, found.value), stale: false, failedAt: null, generation: found.generation },
+    projects: projectIdsOf(spec.snapshot.kind, found.value),
+    cursors: {},
+  });
 }
 
 // apply が退けた応答の後に、写しに残った値を出し直す

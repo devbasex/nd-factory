@@ -145,7 +145,9 @@ function deviceOf(generation: AuthzGeneration) {
       if (found === undefined) return { kind: "none" };
       return { kind: "value", value: found.value, receivedAt: 0, generation: generation.read() ?? 0 };
     },
-    press: async () => {},
+    press: async () => null,
+    withdraw: async () => {},
+    sent: async () => {},
     records: { claim: async () => ({ kind: "session" }), update: async () => {}, remove: async () => {} },
   };
   return {

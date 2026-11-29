@@ -55,6 +55,8 @@ export async function composeApp({ window: win }: BrowserEnv): Promise<AppDeps &
       // 生成したサンプルを返すダミーの fetch ができるまで、ダミーの送信の口は API の出所を読まない
       sender: () => dummy.frameSend,
       offlineData: dummy.offlineData,
+      clock: dummy.clock,
+      screenAuth: dummy.screenAuth,
     };
   }
 

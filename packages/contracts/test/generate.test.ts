@@ -25,6 +25,12 @@ const GENERATED = [
   `${DUMMY_DIR}/teams.list.json`,
   `${DUMMY_DIR}/projects.list.json`,
   `${DUMMY_DIR}/waiting_counts.get.json`,
+  `${DUMMY_DIR}/organizers.list.json`,
+  `${DUMMY_DIR}/organizers.get.json`,
+  `${DUMMY_DIR}/organizers.create.json`,
+  `${DUMMY_DIR}/organizer_messages.list.json`,
+  `${DUMMY_DIR}/organizer_messages.create.json`,
+  `${DUMMY_DIR}/organizer_messages.withdraw.json`,
 ];
 const FIXTURE_DUMMIES = FIXTURE_OPERATIONS.map((op) => `${DUMMY_DIR}/${op.name}.json`);
 

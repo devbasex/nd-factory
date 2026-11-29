@@ -260,35 +260,11 @@
     "owner": "#11"
   },
   {
-    "operation": "organizers.list",
-    "owner": "#10"
-  },
-  {
-    "operation": "organizers.get",
-    "owner": "#10"
-  },
-  {
-    "operation": "organizers.create",
-    "owner": "#10"
-  },
-  {
     "operation": "organizers.close",
     "owner": "#10"
   },
   {
     "operation": "organizers.resume",
-    "owner": "#10"
-  },
-  {
-    "operation": "organizer_messages.list",
-    "owner": "#10"
-  },
-  {
-    "operation": "organizer_messages.create",
-    "owner": "#10"
-  },
-  {
-    "operation": "organizer_messages.withdraw",
     "owner": "#10"
   },
   {

@@ -1,0 +1,284 @@
+import { type FormEvent, useMemo, useState } from "react";
+import { generatePath, Link, useNavigate } from "react-router";
+import type { RouteScreenProps } from "../app/operations.ts";
+import { useI18n } from "../i18n/context.ts";
+import { type MessageKey, reasonKey } from "../i18n/translate.ts";
+import { routePath } from "../routes/route-table.ts";
+import { Button } from "../ui/button.tsx";
+import { Collapsible } from "../ui/collapsible.tsx";
+import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { ErrorNotice } from "../ui/error-notice.tsx";
+import { EmptyState } from "../ui/empty-state.tsx";
+import { Loading } from "../ui/loading.tsx";
+import { SelectField } from "../ui/select-field.tsx";
+import { StatusBadge } from "../ui/status-badge.tsx";
+import { TextField } from "../ui/text-field.tsx";
+import { TimeText } from "../ui/time-text.tsx";
+import { TopBar } from "../ui/top-bar.tsx";
+import { Conversation, type OrganizerRow } from "./conversation.tsx";
+import { checkFields, type FieldErrors } from "./shared/form.ts";
+import { useScreenRead } from "./shared/read.ts";
+import { useWriter } from "./shared/use-writer.ts";
+import type { WriteOutcome } from "./shared/write.ts";
+
+// R2 オーガナイザーの一覧と、PC とタブレットの幅の右の段の会話（screens.md の「オーガナイザー（一覧と会話）」）
+
+// 終わったものを畳んで出す期間（screens.md の「一覧: 終わったもの」）
+const ENDED_WITHIN_MS = 7 * 24 * 60 * 60 * 1000;
+
+type ProjectRow = { project_id: string; name: string };
+
+export type OrganizerSections = { stopped: OrganizerRow[]; running: OrganizerRow[]; ended: OrganizerRow[] };
+
+const lastAt = (o: OrganizerRow) => (o.last_message === null ? 0 : Date.parse(o.last_message.at));
+const byLastDesc = (a: OrganizerRow, b: OrganizerRow) => lastAt(b) - lastAt(a);
+
+/** 一覧を区画に分ける。止まったものと動いているものは最後の項目の新しい順、終わったものは 7 日以内のものを終わった新しい順 @internal */
+export function sectionsOf(rows: readonly OrganizerRow[], now: number): OrganizerSections {
+  const endedAt = (o: OrganizerRow) => (o.ended_at === null ? Number.NaN : Date.parse(o.ended_at));
+  return {
+    stopped: rows.filter((o) => o.state === "stopped").sort(byLastDesc),
+    running: rows.filter((o) => o.state === "active" || o.state === "paused").sort(byLastDesc),
+    ended: rows
+      .filter((o) => o.state === "ended" && now - endedAt(o) <= ENDED_WITHIN_MS)
+      .sort((a, b) => endedAt(b) - endedAt(a)),
+  };
+}
+
+type BadgeSpec = { tone: "stopped" | "running" | "waiting" | "neutral" | "done"; key: MessageKey };
+
+/** 状態のバッジ。active は処理中の項目があれば応答中、無ければ入力待ち @internal */
+export function badgeOf(o: Pick<OrganizerRow, "state" | "inflight_message_id">): BadgeSpec {
+  switch (o.state) {
+    case "stopped":
+      return { tone: "stopped", key: "screens.organizers.states.stopped" };
+    case "paused":
+      return { tone: "neutral", key: "screens.organizers.states.paused" };
+    case "ended":
+      return { tone: "done", key: "screens.organizers.states.ended" };
+    default:
+      return o.inflight_message_id === null
+        ? { tone: "waiting", key: "screens.organizers.states.waiting" }
+        : { tone: "running", key: "screens.organizers.states.responding" };
+  }
+}
+
+export function OrganizerBadge({ organizer }: { organizer: Pick<OrganizerRow, "state" | "inflight_message_id"> }) {
+  const badge = badgeOf(organizer);
+  return <StatusBadge tone={badge.tone} labelKey={badge.key} />;
+}
+
+const chatPath = (o: Pick<OrganizerRow, "project_id" | "organizer_id">) =>
+  generatePath(routePath("R15"), { projectId: o.project_id, organizerId: o.organizer_id });
+
+function Row({ organizer, project }: { organizer: OrganizerRow; project: string | undefined }) {
+  const { t } = useI18n();
+  const ended = organizer.state === "ended";
+  return (
+    <li className="nd-organizer" data-organizer={organizer.organizer_id} data-organizer-state={organizer.state}>
+      <Link to={chatPath(organizer)}>{organizer.title}</Link>
+      {project === undefined ? null : <span className="nd-note">{project}</span>}
+      {ended ? (
+        organizer.ended_at === null ? null : (
+          <span className="nd-note">
+            {t("screens.organizers.items.endedAt")} <TimeText iso={organizer.ended_at} mode="relative" />
+          </span>
+        )
+      ) : (
+        <>
+          <OrganizerBadge organizer={organizer} />
+          {organizer.state === "stopped" && organizer.stop_reason !== null ? (
+            <span className="nd-note">{t(reasonKey(organizer.stop_reason))}</span>
+          ) : null}
+          {organizer.last_message === null ? null : (
+            <span className="nd-note">
+              {organizer.last_message.summary} <TimeText iso={organizer.last_message.at} mode="relative" />
+            </span>
+          )}
+          {organizer.waiting_count > 0 ? (
+            <span className="nd-note">{t("screens.organizers.items.waiting", { count: organizer.waiting_count })}</span>
+          ) : null}
+        </>
+      )}
+    </li>
+  );
+}
+
+function CreateForm({ projects, onCreate, onCancel }: { projects: readonly ProjectRow[]; onCreate: (v: { project_id: string; title: string }) => Promise<MessageKey | null>; onCancel: () => void }) {
+  const { t } = useI18n();
+  const [projectId, setProjectId] = useState(projects[0]?.project_id ?? "");
+  const [title, setTitle] = useState("");
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [note, setNote] = useState<MessageKey | null>(null);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    const values = { project_id: projectId, title };
+    const checked = checkFields("organizers.create", values);
+    if (!checked.ok) {
+      setErrors("errors" in checked ? checked.errors : {});
+      return;
+    }
+    setErrors({});
+    setNote(await onCreate(values));
+  };
+  return (
+    <form className="nd-form" onSubmit={(event) => void submit(event)} noValidate aria-label={t("screens.organizers.actions.create")}>
+      <SelectField
+        label={t("fields.organizers_create.project_id.label")}
+        value={projectId}
+        options={projects.map((p) => ({ value: p.project_id, label: p.name }))}
+        onChange={setProjectId}
+      />
+      <TextField label={t("fields.organizers_create.title.label")} value={title} onChange={setTitle} errorKey={errors["title"]} />
+      <span className="nd-button-box">
+        <button type="submit" className="nd-button" data-variant="primary">
+          {t("screens.organizers.actions.create")}
+        </button>
+      </span>
+      <Button onClick={onCancel}>{t("common.cancel")}</Button>
+      {note === null ? null : (
+        <p className="nd-note" role="status">
+          {t(note)}
+        </p>
+      )}
+    </form>
+  );
+}
+
+export function OrganizersScreen({ client, io, self }: RouteScreenProps<"R2">) {
+  const { t, now } = useI18n();
+  const navigate = useNavigate();
+  const [creating, setCreating] = useState(false);
+  const spec = useMemo(
+    () => ({
+      reads: [
+        { op: "organizers.list" as const, item: {}, pages: "all" as const },
+        { op: "projects.list" as const, item: {}, pages: "all" as const },
+      ] as const,
+      snapshot: { kind: "organizers" as const, targetId: "list" },
+      offline: "readable" as const,
+      returnTo: "/",
+      select: (parts: Readonly<Record<string, unknown>>) => ({
+        organizers: (parts["organizers.list"] ?? []) as OrganizerRow[],
+        projects: (parts["projects.list"] ?? []) as ProjectRow[],
+      }),
+    }),
+    [],
+  );
+  const read = useScreenRead(spec, client, io);
+  const writer = useWriter(client, io, { returnTo: "/" });
+  const online = io.online();
+
+  // 照合できない間の印があるときは、確認のダイアログの後に新しいキーで立てる
+  const [blind, setBlind] = useState<{ values: { project_id: string; title: string }; done: (k: MessageKey | null) => void } | null>(null);
+
+  const create = async (values: { project_id: string; title: string }): Promise<MessageKey | null> => {
+    const outcome = await writer.submit("organizers.create", values, { ids: {} });
+    if (outcome.kind === "confirm-first") return new Promise((resolve) => setBlind({ values, done: resolve }));
+    return created(outcome);
+  };
+
+  const createAnew = async () => {
+    if (blind === null) return;
+    setBlind(null);
+    blind.done(created(await writer.startAnew({ op: "organizers.create", values: blind.values, ctx: { ids: {} } })));
+  };
+
+  const created = (outcome: WriteOutcome): MessageKey | null => {
+    if (outcome.kind === "confirmed") {
+      const made = outcome.item as Partial<OrganizerRow>;
+      if (typeof made.organizer_id === "string" && typeof made.project_id === "string") {
+        navigate(chatPath({ organizer_id: made.organizer_id, project_id: made.project_id }));
+        return null;
+      }
+      read.reload();
+      setCreating(false);
+      return null;
+    }
+    if (outcome.kind === "rejected") return reasonKey(outcome.reason);
+    if (outcome.kind === "offline") return "common.needsConnection";
+    if (outcome.kind === "aborted") return null;
+    return "screens.organizers.states.createFailed";
+  };
+
+  const value = read.kind === "rows" || read.kind === "empty" ? read.value : read.kind === "offline" ? read.value : null;
+  const projects = value?.projects ?? [];
+  const createButton = (
+    <Button variant="primary" needsConnection={!online} onClick={() => setCreating(true)}>
+      {t("screens.organizers.actions.create")}
+    </Button>
+  );
+
+  let body;
+  if (read.kind === "loading") body = <Loading />;
+  else if (read.kind === "error") body = <ErrorNotice code="unavailable" onRetry={read.reload} />;
+  else if (read.kind === "notFound" || read.kind === "held") body = <EmptyState kind="notFound" nextTo="/" />;
+  else if (value === null) body = <EmptyState kind="offlineNotCached" nextTo="/" />;
+  else if (value.organizers.length === 0) {
+    body = (
+      <section className="nd-empty" data-state="empty">
+        <p>{t("screens.organizers.empty.title")}</p>
+        {createButton}
+      </section>
+    );
+  } else {
+    const names = new Map(projects.map((p) => [p.project_id, p.name]));
+    const sections = sectionsOf(value.organizers, now());
+    const list = (rows: OrganizerRow[]) => (
+      <ul className="nd-organizer-list">
+        {rows.map((o) => (
+          <Row key={o.organizer_id} organizer={o} project={names.get(o.project_id)} />
+        ))}
+      </ul>
+    );
+    const selected = [...sections.stopped, ...sections.running, ...sections.ended][0];
+    body = (
+      <div className="nd-organizers" data-state="rows">
+        <div className="nd-organizers-list">
+          {sections.stopped.length === 0 ? null : (
+            <section aria-label={t("screens.organizers.items.stopped")} data-section="stopped">
+              <h2>{t("screens.organizers.items.stopped")}</h2>
+              {list(sections.stopped)}
+            </section>
+          )}
+          {sections.running.length === 0 ? null : (
+            <section aria-label={t("screens.organizers.items.running")} data-section="running">
+              <h2>{t("screens.organizers.items.running")}</h2>
+              {list(sections.running)}
+            </section>
+          )}
+          {sections.ended.length === 0 ? null : (
+            <div data-section="ended">
+              <Collapsible heading={t("screens.organizers.items.ended", { count: sections.ended.length })}>{list(sections.ended)}</Collapsible>
+            </div>
+          )}
+        </div>
+        {selected === undefined ? null : (
+          <div className="nd-organizers-chat" data-chat={selected.organizer_id}>
+            <h2>{selected.title}</h2>
+            <Conversation key={selected.organizer_id} route="R2" client={client} io={io} self={self} organizer={selected} returnTo="/" />
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <TopBar title={t("routes.organizers.title")} action={value !== null && value.organizers.length > 0 ? createButton : undefined} />
+      {creating ? <CreateForm projects={projects} onCreate={create} onCancel={() => setCreating(false)} /> : null}
+      {body}
+      <ConfirmDialog
+        open={blind !== null}
+        title={t("write.blind.title")}
+        body={t("write.blind.body")}
+        confirmLabel={t("write.blind.action")}
+        onConfirm={() => void createAnew()}
+        onClose={() => {
+          blind?.done(null);
+          setBlind(null);
+        }}
+      />
+    </>
+  );
+}

@@ -20,7 +20,7 @@ const write = (name: string, idempotencyKey: boolean): OperationDef =>
     delegationKind: "run",
     idempotencyKey,
     item: any,
-    result: okItem(z.object({ id: z.string() })),
+    result: okItem(z.object({ id: z.string(), message_id: z.string().optional() })),
     owner: "#1",
   });
 const list = (name: string): OperationDef =>
@@ -49,7 +49,8 @@ export const NOW = Date.parse("2026-11-26T00:00:00Z");
 type Request = { name: string; items: Record<string, unknown>[] };
 export type Answer = Response | Error | undefined;
 
-export const ok = (id = "id-example") => json([{ ok: true, item: { id } }]);
+// 成功のアイテム。会話への投稿の成功は、作った項目の ID を message_id に持つ
+export const ok = (id = "id-example") => json([{ ok: true, item: { id, message_id: id } }]);
 export const denied = (status: number, reason: string) => json([{ ok: false, status, reason }]);
 export function json(body: unknown, init: ResponseInit = {}): Response {
   return new Response(JSON.stringify(body), { ...init, headers: { date: new Date(NOW).toUTCString(), ...init.headers } });

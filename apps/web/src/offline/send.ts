@@ -7,6 +7,7 @@ import type { CacheStore } from "./cache-store.ts";
 import type { DeviceDb, HoldReason } from "./db.ts";
 import { commitGuarded, type GuardedTx, type Owner, prepareGuard, sameRow } from "./guarded-commit.ts";
 import { buildItem, rebuildLegacy } from "./item-build.ts";
+import { CREATE, conversationRows, WITHDRAW } from "./conversation.ts";
 import { missingChecks, type OperationClass, operationClassOf } from "./operation-classes.ts";
 import { type Outbox, type OutboxItem, SessionChangedError } from "./outbox.ts";
 import { checkDeadline, dateOf, readApiTime } from "./resend-time.ts";
@@ -122,13 +123,10 @@ export type QueueSender = {
   ): Promise<"removed" | "held" | "enqueued" | "unconfirmed">;
 };
 
-type Conversing = { items?: { answer_tag?: string; id?: string }[] };
 type TimeRead = { apiNow: number | null; since: { perf: number; wall: number } };
 type Next = "next" | "stop";
 type Write = (tx: GuardedTx) => Promise<boolean>;
 
-const WITHDRAW = "organizer_messages.withdraw";
-const CREATE = "organizer_messages.create";
 // 自分の設定は、表示の保留の対象にしない
 const OWN_SETTINGS = new Set(["users.update", "notices.mark_read"]);
 
@@ -219,10 +217,10 @@ export function createSender(d: SendDeps): QueueSender {
       ({ found, unreadable, unchanged } = await d.cache.readGuarded(guard, "organizer-messages", item.targetId));
       if (unreadable) return "unconfirmed";
     }
-    const value = found?.value as Conversing | undefined;
-    if (found === null || !value?.items?.some((i) => i.answer_tag === item.answerTag)) return unchanged;
-    const items = value.items.map((i) => (i.answer_tag === item.answerTag ? { ...i, id: itemId } : i));
-    const replace = await d.cache.prepareReplace(guard, "organizer-messages", item.targetId, { ...value, items }, found.fetchSeq);
+    const rows = found === null ? null : conversationRows(found.value);
+    if (found === null || rows === null || !rows.some((r) => r.answer_tag === item.answerTag)) return unchanged;
+    const next = rows.map((r) => (r.answer_tag === item.answerTag ? { ...r, message_id: itemId } : r));
+    const replace = await d.cache.prepareReplace(guard, "organizer-messages", item.targetId, next, found.fetchSeq);
     if (replace === null) return unchanged;
     return async (tx: GuardedTx) => (await unchanged(tx)) && (await replace(tx));
   }
@@ -366,7 +364,7 @@ export function createSender(d: SendDeps): QueueSender {
     }
     if (decision.kind === "done") {
       const result = reply.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
-      const itemId = (result as { item?: { id?: string } } | undefined)?.item?.id;
+      const itemId = (result as { item?: { message_id?: string } } | undefined)?.item?.message_id;
       // 件の反映と待機の解除は、この応答を受けたセッションの照合と同じトランザクションで行う。
       // 照合が外れたら、どちらも変えずに回を止める
       const settled =
@@ -492,7 +490,8 @@ export function createSender(d: SendDeps): QueueSender {
 
   async function sentId(answerTag: string, conversation: Conversation): Promise<string | null> {
     const found = await d.cache.read("organizer-messages", conversation.organizerId);
-    return (found?.value as Conversing | undefined)?.items?.find((i) => i.answer_tag === answerTag)?.id ?? null;
+    const id = conversationRows(found?.value)?.find((r) => r.answer_tag === answerTag)?.message_id;
+    return typeof id === "string" ? id : null;
   }
 
   return {

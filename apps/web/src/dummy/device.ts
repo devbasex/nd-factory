@@ -3,7 +3,8 @@ import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { type Clock, createClock } from "@nd-factory/core/clock";
 import { z } from "zod";
 import { createLogger } from "@nd-factory/core/log";
-import { createDeviceView, type DeviceView } from "../app/device-view.ts";
+import { createReaders } from "../app/device.ts";
+import { createDeviceView, type DeviceView, type DeviceViewDeps } from "../app/device-view.ts";
 import type { ApiSender } from "../offline/api-transport.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
 import { seal, tagOf } from "../offline/crypto.ts";
@@ -11,13 +12,16 @@ import { createOwner, type DeviceDb, type KeyRow, openDeviceDb, readOwner } from
 import { buildItem } from "../offline/item-build.ts";
 import { createOutbox, type Draft } from "../offline/outbox.ts";
 import { createSendWait } from "../offline/send-wait.ts";
-import type { ScreenRead } from "../offline/sync.ts";
+import type { ListResult, ScreenRead } from "../offline/sync.ts";
 import type { PlaceholderAction } from "../screens/placeholder.tsx";
 
 // ダミーの mode の端末のデータ。本物の端末のデータベースとそろえ方を使い、送り先だけを作り物にする
 
 const USER = "example-user-sub";
 const FINGERPRINT = "example-fingerprint";
+
+/** ダミーのセッション。ダミーの送り手の応答と端末のデータの持ち主が同じセッションを指す */
+export const DUMMY_SESSION = { userId: USER, fingerprint: FINGERPRINT } as const;
 const PROJECT = "prj_example";
 const TEAM = "team_example";
 
@@ -105,8 +109,37 @@ export async function prepareDummyKeys(): Promise<DummyKeys> {
   }
 }
 
-/** pending は、確定待ちを送れないまま残す。prepared は prepareDummyKeys の結果 */
-export async function openDummyDevice(connectivity: Connectivity, pending: boolean, prepared: Promise<DummyKeys>): Promise<DeviceView> {
+// 仮の画面の操作の名前。この操作の件だけを作り物の送り先へ送る
+const STAND_IN_NAMES = new Set(STAND_IN_OPS.map((op) => op.name));
+
+// そろえ方の読み手。見られるプロジェクトとチームは、ダミーの送り手で生成した見本の一覧を読み、仮の画面の操作の対象を足す。
+// 見本の一覧が 404 のとき（scenario=notFound）は仮の画面の操作の対象だけを見られるとし、一時の失敗はそのまま返す（何も消さない）
+function dummyReaders(dummySend: ApiSender | undefined): DeviceViewDeps["readers"] {
+  const empty: ScreenRead = { kind: "ok", snapshots: [], lists: [], missing: [] };
+  const sampled = dummySend === undefined ? null : createReaders(dummySend);
+  const withStandIn = <T>(read: ListResult<T>, standIn: T): ListResult<T> =>
+    read.kind === "ok" ? { ...read, items: [standIn, ...read.items] } : read.kind === "denied" ? { kind: "ok", items: [standIn] } : read;
+  const none = { kind: "ok" as const, items: [] };
+  return {
+    projects: async (owner) => withStandIn(sampled === null ? none : await sampled.projects(owner), { id: PROJECT, teamId: TEAM }),
+    teams: async (owner) => withStandIn(sampled === null ? none : await sampled.teams(owner), { id: TEAM }),
+    transfers: async () => ({ kind: "ok", items: [] }),
+    screen: async () => empty,
+    lists: async () => empty,
+    target: async () => "temporary",
+  };
+}
+
+/**
+ * pending は、確定待ちを送れないまま残す。prepared は prepareDummyKeys の結果。dummySend はダミーの送り手（書いた後の記録つき）で、
+ * 形の決まった操作の送る列の件と、見られるプロジェクトの読み出しをこれへ回す（#28 の Task 12）
+ */
+export async function openDummyDevice(
+  connectivity: Connectivity,
+  pending: boolean,
+  prepared: Promise<DummyKeys>,
+  dummySend?: ApiSender,
+): Promise<DeviceView> {
   const { db, keys } = await prepared;
   await db.put("login", {
     id: "login",
@@ -124,6 +157,7 @@ export async function openDummyDevice(connectivity: Connectivity, pending: boole
   record();
   const send: ApiSender = async (call) => {
     if (pending) return { kind: "network", owner: session };
+    if (dummySend !== undefined && !STAND_IN_NAMES.has(call.name) && call.name !== "projects.list") return dummySend(call);
     const id = (call.items[0] as { id?: string }).id;
     if (call.name !== "projects.list") {
       sent.push(id ?? "");
@@ -141,7 +175,6 @@ export async function openDummyDevice(connectivity: Connectivity, pending: boole
     };
   };
 
-  const empty: ScreenRead = { kind: "ok", snapshots: [], lists: [], missing: [] };
   const channel = new BroadcastChannel("nd-device");
   if (pending && (await db.count("outbox")) === 0) {
     await createOutbox({ db, clock }).enqueue(owner, { ...draftOf(approvalBase(SEED_TARGET), clock), pressedFloor: clock.epochMs() });
@@ -152,14 +185,7 @@ export async function openDummyDevice(connectivity: Connectivity, pending: boole
     perfNow: () => performance.now(),
     owner,
     send,
-    readers: {
-      projects: async () => ({ kind: "ok", items: [{ id: PROJECT, teamId: TEAM }] }),
-      teams: async () => ({ kind: "ok", items: [{ id: TEAM }] }),
-      transfers: async () => ({ kind: "ok", items: [] }),
-      screen: async () => empty,
-      lists: async () => empty,
-      target: async () => "temporary",
-    },
+    readers: dummyReaders(dummySend),
     connectivity,
     document,
     timers: { setInterval: (fn, ms) => window.setInterval(fn, ms), clearInterval: (id) => window.clearInterval(id) },

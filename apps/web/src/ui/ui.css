@@ -375,3 +375,91 @@ textarea {
   list-style: none;
   padding: 0;
 }
+
+/* オーガナイザーの一覧と会話（R2・R15）。狭い幅では一覧だけを出し、会話は R15 で開く */
+.nd-organizer-list {
+  list-style: none;
+  padding: 0;
+}
+.nd-organizer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  border-block-end: 1px solid var(--color-border);
+}
+.nd-organizers-chat {
+  display: none;
+}
+.nd-chat-flow {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.nd-msg {
+  max-inline-size: 100%;
+}
+.nd-msg[data-kind="human"] {
+  align-self: flex-end;
+  text-align: end;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-inline-end-width: 4px;
+  border-radius: var(--radius-base);
+}
+.nd-msg[data-kind="answer"] {
+  align-self: flex-start;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+}
+.nd-msg[data-kind="line"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-note);
+  color: var(--color-muted);
+}
+.nd-msg[data-kind="boxed"] {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+}
+.nd-msg[data-kind="state"] {
+  align-self: center;
+  font-size: var(--font-size-note);
+  color: var(--color-muted);
+}
+.nd-msg-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.nd-msg-state,
+.nd-chat-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.nd-chat-head {
+  justify-content: flex-start;
+}
+.nd-composer textarea {
+  min-block-size: calc(var(--size-target-min) * 2);
+}
+@media (min-width: 640px) {
+  .nd-organizers {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    gap: var(--space-4);
+  }
+  .nd-organizers-chat {
+    display: block;
+  }
+}
