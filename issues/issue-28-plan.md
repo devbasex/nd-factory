@@ -1,0 +1,273 @@
+# #28: 16 本のルートの機能の画面を、スキーマの正本から作るダミーデータで通しで操作できる
+
+## 関連リンク
+
+- 要求仕様: [issue-28-requirements.md](./issue-28-requirements.md)（正は [#28](https://github.com/devbasex/nd-factory/issues/28) の本文）。受け入れ条件は番号で指す
+- 設計書: [issue-28-design.md](./issue-28-design.md)、詳細設計書: [issue-28-design-detail.md](./issue-28-design-detail.md)
+- モード: `standard`（この工程に渡されたモード。変更の種類は要求仕様の「新規作成」なので、設計書と実装計画を省かない）
+
+## 修正対象
+
+詳細設計書の「地図」から引き写す。関数ごとの仕様は、詳細設計書の構成要素ごとの節にある。テストのファイルは、各節の「単体テストの観点」と、設計書の「設計の結果」の触るファイルにある。
+
+| ファイル | 変える中身 |
+| --- | --- |
+| `packages/contracts/src/operation.ts` | 操作の定義に入力欄の形（`fields`）・書いた後の反映先（`after`）・役割別と書いた後とプロジェクト別の見本を足す。`itemWith`・`keepsAccessReason` を新設する |
+| `packages/contracts/src/reasons.ts` | 理由のコードに「権限の喪失を示さない」印（`keepsAccess`）を持たせる |
+| `packages/contracts/src/client.ts` | ダミーの送り手が、見本の選び方を呼び手から受ける（`createDummyTransport` を変え、`pickDummy` を新設） |
+| `packages/contracts/src/operations/marks.ts` | 行の作り手（`ownedBy`）が、形を渡されたら形の決まった行を作る |
+| `packages/contracts/src/operations/*.ts`（11 本） | 画面が呼ぶ 76 の操作に、形・理由のコード・見本を書く |
+| `packages/contracts/scripts/artifacts.ts` | MCP の入力の `items` にアイテムの形を置く。入力欄の表（`buildInputFields`）と、書いた後の見本の検査（`checkAfter`）を足す |
+| `packages/contracts/scripts/generate.ts` | `input-fields.md` を生成物に加え、`checkAfter` の問題で止まる |
+| `packages/contracts/generated/*` | 生成物。`npm run generate` で作り直し、手で直さない |
+| `apps/web/src/offline/api-transport.ts` | 照合の関数を受けて送る共通の送信（`createGuardedSender`）を切り出す |
+| `apps/web/src/offline/item-build.ts`（新設） | アイテムを組んで検査し、冪等キーと件の識別子（`localId`）を作る唯一の場所 |
+| `apps/web/src/offline/resend-time.ts`（新設） | 送り直しの直前の API の時刻の読み出しと、期限の判定（`send.ts` から移す） |
+| `apps/web/src/offline/outbox.ts` | 件に検査済みのアイテム・`localId`・冪等キーを持たせ、`enqueue` はキーを作らない |
+| `apps/web/src/offline/send.ts` | 件のアイテムをそのまま送る。旧形式の件は組み直すか保留にする |
+| `apps/web/src/offline/revocation.ts` | `holdDenied` が、保留を保存できたか・競合したか・セッションが替わったかを返す |
+| `apps/web/src/offline/sync.ts` | 画面の読み出しを受ける `begin`・`apply` と、直の送信の拒否を受ける `deny` を足す |
+| `apps/web/src/app/device-view.ts` | 端末のデータの口に、画面の読み書きが使う入口を足す |
+| `apps/web/src/app/device.ts` | 未定の読み出し（`PENDING_READERS`）を、ルートごとのクライアントで読む読み手（`createReaders`）に替える |
+| `apps/web/src/app/boot.ts` | `ready` に API の出所を足す（`apiSessionOf` を新設） |
+| `apps/web/src/app/operations.ts`（新設） | ルートごとに呼べる操作を型で絞ったクライアントと、画面の読み書きの口を作る |
+| `apps/web/src/app/compose.ts` | 場面ごとの照合の関数で送信の口を作り（`senderFor`）、画面の口を渡す。仮の画面と固定の枠のデータを渡さなくなる |
+| `apps/web/src/app/App.tsx` | 枠のデータを枠の操作から読み、ルートごとの画面にクライアントと役割を渡す |
+| `apps/web/src/routes/router.tsx` | 画面の工場の型（`ScreenFactory`）を `RouteId` で絞る |
+| `apps/web/src/screens/shared/read.ts`（新設） | 写しを先に出し、読み直した結果を 6 つの状態に分け、そろえ方へ渡す |
+| `apps/web/src/screens/shared/write.ts`（新設） | 入力欄の値からアイテムを組み、操作の区分に従って送り、結果を 3 つに分ける |
+| `apps/web/src/screens/shared/form.ts`（新設） | 入力欄の値を操作の `fields` で検査し、外れた項目ごとに文言のキーを返す |
+| `apps/web/src/screens/*.tsx`（新設 14 本・変更 2 本） | 16 本のルートの機能の画面とダイアログ |
+| `apps/web/src/screens/placeholder.tsx` | 削除する |
+| `apps/web/src/ui/document-body.tsx` | リンクの行き先の決まりを引数で受ける（`resolveLink` を新設） |
+| `apps/web/src/ui/app-frame.tsx` | 場所の一覧と件数を、読み込み中と読めない状態を含めて受ける |
+| `apps/web/src/dummy/dummy-client.ts` | URL の値と書いた後の記録から見本の選び方を組み、`Date` を付けて返す |
+| `apps/web/src/dummy/device.ts` | 仮の画面の操作（`DUMMY_ACTIONS`）を消し、確定待ちの 1 件を共通の組み立てで置く |
+| `apps/web/src/i18n/ja.json`・`en.json` | 画面・入力の外れ・理由の文言 |
+| `.dependency-cruiser.cjs` | 画面から汎用のクライアントと送信への import を落とす規則（`screens-use-route-client-only`） |
+| `apps/web/e2e/support/measure.ts` | 待ち時間を幅とワーカーごとのファイルに書き、手数を終わりの表示まで数える |
+| `apps/web/e2e/support/{merge-timings,merge-timings-cli,budget-scenes,timings-setup,timings-reporter}.ts`（新設） | 待ち時間の記録をまとめ、手数の目標の場面の不足で落とす |
+| `apps/web/playwright.config.ts` | `globalSetup`・`globalTeardown`・`reporter` を置く |
+| `apps/web/e2e/*.spec.ts` | 描き分けの組・アクセシビリティ・役割・画面ごとの操作・手数の e2e |
+| `docs/specifications/screen-foundation.md`・`screen-offline-data.md` | 直した基盤の振る舞いに書き換える（設計書の決定 9） |
+
+## タスク分解
+
+最初のタスクは、変更の種類（新規作成）に合わせて、1 つの場面を形の定義から画面まで通しで動かす。その後に、詳細設計の依存の向き（スキーマの正本 → 送信 → 読み書き → 画面）に沿って基盤を入れ、設計書の決定 7 の作る順の区切りごとに、操作の形・画面・e2e をそろえて入れる。
+
+どのタスクも、変えた基盤の振る舞いを、同じタスクで基盤の確定仕様（`screen-foundation.md`・`screen-offline-data.md`）にも書く（決定 9）。形を変えたタスクは `npm run generate` で生成物を作り直してコミットする。
+
+### Task 1: 枠の待っている件数を、形を書いた操作の生成したサンプルからダミーで出す
+
+- **対象ファイル:** `packages/contracts/src/operations/marks.ts`・`waiting_counts.get` を持つ操作のファイル・`packages/contracts/generated/`・`apps/web/src/app/operations.ts`（`frameClientOf` だけ）・`apps/web/src/app/compose.ts`・`apps/web/src/app/App.tsx`・`apps/web/src/ui/app-frame.tsx`・`apps/web/test/route-client.test.ts`・`apps/web/test/compose.test.ts`
+- **変更内容:** `ownedBy` が形を受けるようにし、`waiting_counts.get` 1 つに形と見本を書く。枠のクライアントでその操作を読み、固定の件数の代わりに生成したサンプルの値をバッジに出す。ダミーのクライアントはこのタスクでは変えず、今の `createDummyTransport` が生成したサンプルを返すことを使う
+- **満たす受け入れ条件:** 無し（24 と 26 の土台。形の定義から画面までの経路を、後のタスクより先に 1 本通す）
+- **進め方:** 枠のバッジがサンプルの値を出す失敗するテスト → 通す最小実装 → 整理
+
+### Task 2: 操作の定義の器と、生成物の検査を足す
+
+- **対象ファイル:** `packages/contracts/src/operation.ts`・`reasons.ts`・`client.ts`・`scripts/artifacts.ts`・`scripts/generate.ts`・`generated/`（`input-fields.md` の新設を含む）・`test/client.test.ts`・`test/artifacts.test.ts`・`test/operations-roundtrip.test.ts`
+- **変更内容:** `fields`・`after`・見本の種類（`byRole`・`after`・`byProject`）・`itemWith`・`keepsAccessReason`・`keepsAccess` の印を足す。`buildMcpTools` は MCP の入力の `items` の要素にアイテムの JSON Schema を置く。`checkExamples` は書いた後の見本も検査し、`checkAfter` と `buildInputFields` を足す。`pickDummy` を新設する。操作の形はまだ書かず、テストの中の定義で器の振る舞いを確かめる
+- **満たす受け入れ条件:** 28・29。19 と 24 と I14 の MCP の入力の行の土台
+- **進め方:** 判別つきの union の `fields` を zod・JSON Schema・OpenAPI に通して合否がそろうテストと、`after` の指す項目が無い定義で生成が落ちるテスト → 通す最小実装 → 整理
+
+### Task 3: 送信の口を、画面を開いたセッションで照合して送る形にそろえる
+
+- **対象ファイル:** `apps/web/src/offline/api-transport.ts`・`apps/web/src/app/boot.ts`・`apps/web/src/app/compose.ts`（`senderFor`）・`apps/web/test/offline/api-transport.test.ts`（新設）・`apps/web/test/boot.test.ts`・`apps/web/test/compose.test.ts`
+- **変更内容:** `createApiSender` から `createGuardedSender` を切り出す。`BootState.ready` に API の出所（`api: { baseUrl, session }`）を足す。起動の組み立ては、ログインの切り替えの前・後・端末のデータベースを開けないときの 3 つの場面に合う照合の関数で送信の口を作る。`fetchSelf` と起動の 401 の判定は変えない
+- **満たす受け入れ条件:** 無し（設計書のテスト設計の「本番の API の出所」の行を満たす。12・14 の確定の土台）
+- **進め方:** 画面を開いた後に別の利用者の token に替わると fetch を呼ばず `aborted` を返すテスト → 通す最小実装 → 整理
+
+### Task 4: 送り直しの期限と、アイテムの共通の組み立てを 1 か所にする
+
+- **対象ファイル:** `apps/web/src/offline/resend-time.ts`（新設）・`item-build.ts`（新設）・`outbox.ts`・`send.ts`・`apps/web/test/offline/resend-time.test.ts`（新設）・`item-build.test.ts`（新設）・`outbox.test.ts`・`send.test.ts`
+- **変更内容:** `readTime` と `checkDeadline` を `resend-time.ts` へ移す。`buildItem`・`rebuildLegacy` を作り、`Draft` に検査済みのアイテム・`localId`・冪等キーを足す。`enqueue` はキーを作らず、`bodyOf` はアイテムをそのまま送る。`withdraw` の取り下げの件も共通の組み立てで組む。旧形式の件は、まだ送っていなければ組み直し、組み直せない件と送った後の件は保留の件にする
+- **満たす受け入れ条件:** 無し（設計書のテスト設計の「冪等キーの発行元」「送り直しの拒否と期限」の行を満たす。12・20 の土台）
+- **進め方:** 確定待ちに置いた承認が、つながった後に確定のときと同じアイテムとキーで送られるテスト → 通す最小実装 → 整理
+
+### Task 5: そろえ方に、画面の読み出しと直の送信の拒否を受ける入口を足す
+
+- **対象ファイル:** `apps/web/src/offline/revocation.ts`・`sync.ts`・`apps/web/src/app/device-view.ts`・`apps/web/test/offline/revocation.test.ts`・`sync.test.ts`・`device-view.test.ts`・`docs/specifications/screen-offline-data.md`
+- **変更内容:** `holdDenied` が `held`・`stale`・`session` を返すようにする。`sync.ts` に `begin`・`apply`・`deny` を足し、段 5 の `missing` もこの結果を確かめてから `projects.list` を読み直す。失効の世代（`nd-authz-gen`）を、見られる集合か保留の並びが変わったときだけ進める
+- **満たす受け入れ条件:** 無し（2 と MVV の Value 9 の土台。設計書のテスト設計の「直に送った書き込みの拒否」「読み出しの番号」の行のうち、そろえ方の側）
+- **進め方:** 保存の照合が `stale` を返したときに、セッションが同じなら競合として返すテスト → 通す最小実装 → 整理
+
+### Task 6: 画面が呼べる操作を型と依存関係の検査で絞り、入力の検査を作る
+
+- **対象ファイル:** `apps/web/src/app/operations.ts`（`routeClientOf`・`createScreenIo`・`roleFor`）・`apps/web/src/routes/router.tsx`・`apps/web/src/screens/shared/form.ts`（新設）・`.dependency-cruiser.cjs`・`tools/test/deps-config.test.ts`・`apps/web/test/route-client.test.ts`・`apps/web/test/form.test.ts`（新設）・`packages/contracts/test/screen-operations.test.ts`（新設）
+- **変更内容:** `RouteClient<R>` で、そのルートの操作の名前だけを受ける。画面のファイルから汎用のクライアントと送信を import すると落ちる規則を足す。`checkFields` は `fields` の zod の issue の `path` を入力欄に当て、文言のキーを返す
+- **満たす受け入れ条件:** 26。19 の土台
+- **進め方:** 表の外の操作の名前を型が拒むテストと、画面のファイルから `createOperationClient` を import する違反例で依存関係の検査が落ちるテスト → 通す最小実装 → 整理
+
+### Task 7: 画面の読み出しを作る
+
+- **対象ファイル:** `apps/web/src/screens/shared/read.ts`（新設）・`apps/web/test/read.test.tsx`（新設）
+- **変更内容:** `useScreenRead`・`classifyRead`・`toScreenRead`・`mergePage`・`handleAuthReply`・`createMemoryHold` を作る。写しへ置く単位・読む条件ごとの写し・読み出しの番号とセッション・共有ロックの内側の反映・描くときの世代の照合・端末のデータを使えないときのメモリの保留・R16 のプロジェクトごとの読み分けを、詳細設計の「読み出し」の節のとおりに作る
+- **満たす受け入れ条件:** 無し（2・8 の土台。設計書のテスト設計の「写しへ置く単位」「読む条件ごとの写し」「会話の写しの並び」の行）
+- **進め方:** 先に送った読み出しの 200 が失効の後に届いても写しにも表示にも出ないテスト → 通す最小実装 → 整理
+
+### Task 8: 画面の書き込みを作る
+
+- **対象ファイル:** `apps/web/src/screens/shared/write.ts`（新設）・`apps/web/test/write.test.ts`（新設）
+- **変更内容:** `createWriter`・`classifyDirect`・`deniedProjectOf`・`judgeReread`・`resendWaitMs` を作る。操作の 3 つの区分での送り分け・結果の 3 つの分け方・同じキーでの送り直し・未適用の終了の判定・画面を離れた後の引き継ぎ（排他ロックと「照合できない間の印」）・1 度だけ返す値を受け取れなかったときの案内・直に送った書き込みの拒否を、詳細設計の「書き込み」の節のとおりに作る
+- **満たす受け入れ条件:** 無し（12・14・16・20 の土台）
+- **進め方:** 409 `in_progress` を受けると同じアイテムと同じキーで送り直し、上限で「確定したかを確かめられませんでした」を出すテスト → 通す最小実装 → 整理
+
+### Task 9: ダミーのクライアントと資料の本文を、機能の画面に要る形に直す
+
+- **対象ファイル:** `apps/web/src/dummy/dummy-client.ts`・`apps/web/src/dummy/device.ts`（確定待ちの 1 件を共通の組み立てで置く）・`apps/web/src/ui/document-body.tsx`・`apps/web/test/dummy-client.test.ts`・`apps/web/test/ui.test.tsx`・`docs/specifications/screen-foundation.md`
+- **変更内容:** `connection=online`・`role`・`failure` を足し、`scenario=error` を要求全体の 503 にする。書いた後の記録（`createAfterLog`）と見本の選択順、ダミーの時計（`createDummyClock`）を作る。資料の本文は、リンクの行き先の決まり（`app-or-github` が既定、`app-or-https`）を引数で受ける
+- **満たす受け入れ条件:** 無し（1・6・24 の土台）
+- **進め方:** `scenario=error` で `failures` を選ばず要求全体の 503 を返すテストと、画面と同じパスで別のオリジンの URL を押せる形にしないテスト → 通す最小実装 → 整理
+
+### Task 10: 描き分けの組とアクセシビリティの e2e を足す
+
+- **対象ファイル:** `apps/web/e2e/matrix.spec.ts`（新設）・`apps/web/e2e/a11y.spec.ts`（新設）・`apps/web/package.json`・`package-lock.json`
+- **変更内容:** `@axe-core/playwright` を開発の依存に足す。1 本のルートと 1 つの幅ごとに 1 つのテストにして、15 の組を順に開く（決定 8）。組の始めに端末のデータベースとダミーの書き込みの記録を消す。期待は「オンラインの空と見つからないの出し方」の表から作り、この時点では仮の画面も 5 つの状態を出すことを見る
+- **満たす受け入れ条件:** 無し（1・23 の土台。全部のルートが機能の画面になる Task 21 で満たす）
+- **進め方:** 組の始めに写しを消さないと前の組の写しで `slow` を描いて落ちることを確かめる → 通す最小実装 → 整理
+
+### Task 11: 枠とナビゲーションと場所の切り替えを、枠の操作から作る（区切り 1）
+
+- **対象ファイル:** 枠の操作（`organizers.list`・`teams.list`・`projects.list`）を持つ操作のファイル・`generated/`・`apps/web/src/app/App.tsx`（`useFrameData`・`SCREENS`）・`apps/web/src/ui/app-frame.tsx`・`apps/web/src/app/device.ts`（`createReaders`）・`apps/web/src/i18n/ja.json`・`en.json`・`apps/web/e2e/roles.spec.ts`（新設）・`docs/specifications/screen-foundation.md`
+- **変更内容:** 固定の `FrameData` を、枠の操作の読み出しに替える。`teams.list` の `my_role` を、R8 では対象のプロジェクトの割り当て先、R9〜R13 ではルートの `teamId` の行から取り、画面へ渡す。#196 が持つ枠の細部（今の場所の題・場所の一覧の並びと「チームを作る」・PC の持ち主のチームの行き先・スマートフォンの固定の帯）には手を入れない
+- **満たす受け入れ条件:** 無し（17 の役割の出所の土台）
+- **進め方:** 前に開いたチームと対象のチームの役割が違う場合に、対象のチームの役割を渡すテスト → 通す最小実装 → 整理
+
+### Task 12: オーガナイザーの一覧と会話を作る（区切り 2 の前半。R2・R15）
+
+- **対象ファイル:** `organizers.*`・`organizer_messages.*`・`notices.mark_read` を持つ操作のファイル・`generated/`・`apps/web/src/screens/organizers.tsx`（新設）・`organizer-chat.tsx`（新設）・`apps/web/src/i18n/ja.json`・`en.json`・`apps/web/test/screens.test.tsx`・`apps/web/e2e/organizers.spec.ts`（新設）
+- **変更内容:** R2 の一覧（止まったものが上・終わったものは 7 日以内だけ畳む）と、R15 の会話（入力欄は立てた人だけ・取り下げ・項目の種類ごとの出し方・答えの Markdown は `app-or-github`）を作る。会話の送信と取り下げの書いた後の見本を書く
+- **満たす受け入れ条件:** 3・4・5・6
+- **進め方:** 止まったオーガナイザーが動いているものより上に出る e2e → 通す最小実装 → 整理
+
+### Task 13: 承認待ちの一覧を作る（区切り 2 の後半。R16）
+
+- **対象ファイル:** `approvals.list`・`questions.list`・`sprints.list`・`notices.list` を持つ操作のファイル・`generated/`・`apps/web/src/screens/approvals.tsx`（新設）・`apps/web/src/i18n/ja.json`・`en.json`・`apps/web/test/screens.test.tsx`・`apps/web/e2e/approvals.spec.ts`（新設。R16 の分）
+- **変更内容:** 止まったオーガナイザー・人を待つもの・動いているスプリントの順の 3 つの節を作る。プロジェクトごとのアイテムで読み、読めなかったプロジェクトの数だけを出す。一覧の操作に、プロジェクト別の見本（`byProject`）を書く
+- **満たす受け入れ条件:** 7・8
+- **進め方:** 人を待つものが待ち始めた古い順に並び、押すと移って既読になる e2e → 通す最小実装 → 整理
+
+### Task 14: 承認の詳細と問いを作る（区切り 3。R6・R7）
+
+- **対象ファイル:** `approvals.get`・`approvals.answer`・`questions.get`・`questions.answer` を持つ操作のファイル・`generated/`・`apps/web/src/screens/approval-detail.tsx`（新設）・`question.tsx`（新設）・`apps/web/src/i18n/ja.json`・`en.json`・`apps/web/test/screens.test.tsx`・`apps/web/e2e/approvals.spec.ts`（R6・R7 の分を足す）
+- **変更内容:** 承認は確認のダイアログなしの 1 手で確定し、要約値の先頭 8 文字を出す。差し戻しは理由が空なら確定しない。起票の依頼は 2 つの答えだけにする。答えの語ごとの書いた後の見本を書く。R7 は選択肢と「推し」を出し、前もって選ばない
+- **満たす受け入れ条件:** 12・13・14・15
+- **進め方:** 理由が空の差し戻しで「差し戻す理由を書いてください」を出して確定しない e2e → 通す最小実装 → 整理
+
+### Task 15: スプリントの一覧と詳細を作る（区切り 4。R3・R5）
+
+- **対象ファイル:** `projects.get`・`sprints.get`・`lanes.list`・`progress_events.list`・`usage_records.list`・`sprints.cancel` を持つ操作のファイル・`generated/`・`apps/web/src/screens/sprints.tsx`（新設）・`sprint-detail.tsx`（新設）・`apps/web/src/i18n/ja.json`・`en.json`・`apps/web/test/screens.test.tsx`・`apps/web/e2e/sprints.spec.ts`（新設）
+- **変更内容:** R3 はスプリントの行と「始める」へのリンクを出す。R5 は見出し・人を待つもの・レーン・進捗の事象（新しい順の 50 件と読み足し）・取り消す（確認のダイアログ・オフラインでは確定待ち）を出す
+- **満たす受け入れ条件:** 9・11
+- **進め方:** 「取り消す」が確認のダイアログを出してから確定する e2e → 通す最小実装 → 整理
+
+### Task 16: スプリントを始める画面を作る（区切り 5。R4）
+
+- **対象ファイル:** `issue_candidates.list`・`usage.get`・`execution_settings.get`・`sprints.create` を持つ操作のファイル・`generated/`・`apps/web/src/screens/sprint-start.tsx`（新設）・`apps/web/src/i18n/ja.json`・`en.json`・`apps/web/test/screens.test.tsx`・`apps/web/e2e/sprints.spec.ts`（R4 の分を足す）
+- **変更内容:** 課題の選択（0 件と 21 件の文言）・使える量の上限での不可・候補 0 件の文言・409 `credential_rotation_in_progress` の文言を作る。結果の分からない開始は残った件の「確かめ直す」を主の操作にし、「別のスプリントとして始める」だけが新しいキーを作る
+- **満たす受け入れ条件:** 10
+- **進め方:** 21 件を選ぶと「1 回に選べるのは 20 件までです」を出して確定しない e2e → 通す最小実装 → 整理
+
+### Task 17: 自分の設定とサインインの画面を作る（区切り 6。R14・R1）
+
+- **対象ファイル:** `users.*`・`login_links.create`・`logins.*`・`notification_targets.*`・`delegations.*`・`sessions.*` を持つ操作のファイル・`generated/`・`apps/web/src/screens/me.tsx`・`signin.tsx`・`apps/web/src/app/compose.ts`（`linkLogin`・`unlinkCurrent` の入口と、R14 の利用者の表示の出所）・`apps/web/src/i18n/ja.json`・`en.json`・`apps/web/test/screens.test.tsx`・`apps/web/e2e/settings.spec.ts`（新設。R14 の分）
+- **変更内容:** R14 の利用者の表示は、本番では起動の `fetchSelf` の結果、ダミーでは `users.get` のサンプルから出す。つなぐ流れと今のログインの外しは入口へ渡し、`write.ts` を通さない。委任の token は 1 度だけ出す。R1 は `scenario` によらず通常のサインインの画面を出す
+- **満たす受け入れ条件:** 16
+- **進め方:** 確認のダイアログで「つなぐ」を押したときだけ結ぶ e2e → 通す最小実装 → 整理
+
+### Task 18: プロジェクトの設定と、プロジェクトを作る画面を作る（区切り 7 の 1 つ目。R8・R10）
+
+- **対象ファイル:** `projects.update`・`projects.close`・`projects.create`・`repositories.*`・`github_installations.*`・`project_transfers.create`・`project_transfers.delete` を持つ操作のファイル・`generated/`・`apps/web/src/screens/project-settings.tsx`（新設）・`project-new.tsx`（新設）・`apps/web/src/i18n/ja.json`・`en.json`・`apps/web/test/screens.test.tsx`・`apps/web/e2e/settings.spec.ts`（R8・R10 の分を足す）
+- **変更内容:** R8 の名前・リポジトリ・割り当てと、409 `credential_rotation_in_progress`・`project_transfer_in_progress` の文言を作る。オフラインで新しく開くと中身を出さず、表示したまま切れたときは割り当てを移す・取り下げる・閉じるを確定待ちにできる。R10 はメンバーに案内の文を出す
+- **満たす受け入れ条件:** 20
+- **進め方:** R8 で 409 `project_transfer_in_progress` を受けると理由の文言を出して確定しない e2e → 通す最小実装 → 整理
+
+### Task 19: チームの画面を作る（区切り 7 の 2 つ目。R9）
+
+- **対象ファイル:** `teams.get`・`teams.update`・`teams.create`・`seats.*`・`invitations.*`・`project_transfers.list`・`project_transfers.accept` を持つ操作のファイル・`generated/`・`apps/web/src/screens/team.tsx`（新設）・`apps/web/src/i18n/ja.json`・`en.json`・`apps/web/test/screens.test.tsx`・`apps/web/e2e/settings.spec.ts`（R9 の分を足す）
+- **変更内容:** 席・招待・プロジェクト・受け入れ待ちと、チームを作る・人を招くのダイアログを作る。メンバーにも全員の席を出す。招待のリンク（クエリパラメータ `invitation`）から開いたときは、招待を受ける操作だけを出す
+- **満たす受け入れ条件:** 無し（17・19 のうち R9 の分。全部の設定の画面がそろう Task 21 で満たす）
+- **進め方:** 招待のリンクから開くと `teams.get` と `seats.list` を読まず、招待を受ける操作だけを出すテスト → 通す最小実装 → 整理
+
+### Task 20: 実行の場所・使える量と費用・操作の記録の画面を作る（区切り 7 の 3 つ目。R11・R12・R13）
+
+- **対象ファイル:** `execution_settings.update`・`model_keys.*`・`machines.*`・`spend_caps.update`・`audit_records.list` を持つ操作のファイル・`generated/`・`apps/web/src/screens/execution.tsx`（新設）・`usage.tsx`（新設）・`audit.tsx`（新設）・`apps/web/src/i18n/ja.json`・`en.json`・`apps/web/test/screens.test.tsx`・`apps/web/e2e/settings.spec.ts`（R11〜R13 の分を足す）
+- **変更内容:** R11 は `byok` のキーの値を出さず、手元のマシンの登録のダイアログを持つ。R12 は上限額を今月の使った額より小さくすると確認のダイアログを出す。R13 はメンバーに主体の絞り込みを出さない。`audit_records.list` に役割ごとの見本（`byRole`）を書く
+- **満たす受け入れ条件:** 18
+- **進め方:** R12 で上限額を使った額より小さくすると確認のダイアログの文言が出る e2e → 通す最小実装 → 整理
+
+### Task 21: 仮の画面を消し、16 本のルートの描き分けを合格させる
+
+- **対象ファイル:** `apps/web/src/screens/placeholder.tsx`（削除）・`apps/web/src/dummy/device.ts`（`DUMMY_ACTIONS` を消す）・`apps/web/src/app/compose.ts`（`placeholder` を渡さなくなる）・`apps/web/src/app/App.tsx`（`SCREENS` を 16 本にする）・`apps/web/e2e/matrix.spec.ts`・`a11y.spec.ts`・`roles.spec.ts`・`dummy.spec.ts`・`apps/web/test/screens.test.tsx`・`docs/specifications/screen-foundation.md`
+- **変更内容:** 仮の画面と専用の表示データを消す。描き分けの期待から仮の画面の扱いを外し、16 本のルートがすべて機能の画面で 720 の組とアクセシビリティの検査を通ることを見る。役割の e2e を R8〜R13 のすべてにそろえる
+- **満たす受け入れ条件:** 1・2・17・19・21・23・24・25・27
+- **進め方:** 仮の画面を 1 本残すと落ちる検査 → 通す最小実装 → 整理
+
+### Task 22: 手数の目標の 11 場面と、待ち時間の記録をそろえる
+
+- **対象ファイル:** `apps/web/e2e/support/measure.ts`・`merge-timings.ts`（新設）・`merge-timings-cli.ts`（新設）・`budget-scenes.ts`（新設）・`timings-setup.ts`（新設）・`timings-reporter.ts`（新設）・`apps/web/playwright.config.ts`・`apps/web/e2e/budget.spec.ts`・`apps/web/test/merge-timings.test.ts`（新設）・`docs/specifications/screen-foundation.md`
+- **変更内容:** `recordTiming` を幅とワーカーごとのファイルに書き、`globalTeardown` でまとめて場面の不足で落とす。`countActions` は終わりの表示を受ける。`budget.spec.ts` は `BUDGET_SCENES` の 11 場面からテストを作る。11 場面の画面がすべてそろうのはこの時点なので、`full` の範囲の検査はこのタスクで入れる
+- **満たす受け入れ条件:** 22
+- **進め方:** `full` の実行で場面のテストを 1 つ消すと落ちるテスト（`merge-timings.test.ts`） → 通す最小実装 → 整理
+
+## レビューの単位
+
+1 つの課題の見込みの差分が 1,000 行を大きく超えるので、タスクの依存の向きで分ける（基盤 → 区切りごとの画面）。どの単位も単独でテストが通り、終えた後も画面が動く。行数は追加と削除の和で、`git diff --shortstat <ベース>...HEAD -- . ':(exclude)packages/contracts/generated' ':(exclude)package-lock.json' ':(exclude)apps/web/src/routes/route-operations.generated.ts'` で数える（生成物とロックファイルは数えない）。
+
+| 単位 | 含むタスク | 満たす受け入れ条件 | 見込みの差分の行数 | 実際の行数 |
+| --- | --- | --- | --- | --- |
+| 通しの 1 場面 | Task 1 | 無し | 約 350 | （実装の後に書き足す） |
+| 操作の定義の器 | Task 2 | 28・29 | 約 800 | （実装の後に書き足す） |
+| 送信の口 | Task 3 | 無し | 約 450 | （実装の後に書き足す） |
+| 送り直しの期限と共通の組み立て | Task 4 | 無し | 約 800 | （実装の後に書き足す） |
+| そろえ方の入口 | Task 5 | 無し | 約 750 | （実装の後に書き足す） |
+| ルートごとのクライアントと入力の検査 | Task 6 | 26 | 約 500 | （実装の後に書き足す） |
+| 画面の読み出し | Task 7 | 無し | 約 900 | （実装の後に書き足す） |
+| 画面の書き込み | Task 8 | 無し | 約 950 | （実装の後に書き足す） |
+| ダミーと資料の本文 | Task 9 | 無し | 約 650 | （実装の後に書き足す） |
+| 描き分けとアクセシビリティの e2e | Task 10 | 無し | 約 350 | （実装の後に書き足す） |
+| 区切り 1 枠 | Task 11 | 無し | 約 500 | （実装の後に書き足す） |
+| 区切り 2 R2・R15 | Task 12 | 3・4・5・6 | 約 950 | （実装の後に書き足す） |
+| 区切り 2 R16 | Task 13 | 7・8 | 約 700 | （実装の後に書き足す） |
+| 区切り 3 R6・R7 | Task 14 | 12・13・14・15 | 約 900 | （実装の後に書き足す） |
+| 区切り 4 R3・R5 | Task 15 | 9・11 | 約 800 | （実装の後に書き足す） |
+| 区切り 5 R4 | Task 16 | 10 | 約 600 | （実装の後に書き足す） |
+| 区切り 6 R14・R1 | Task 17 | 16 | 約 950 | （実装の後に書き足す） |
+| 区切り 7 R8・R10 | Task 18 | 20 | 約 850 | （実装の後に書き足す） |
+| 区切り 7 R9 | Task 19 | 無し | 約 750 | （実装の後に書き足す） |
+| 区切り 7 R11・R12・R13 | Task 20 | 18 | 約 850 | （実装の後に書き足す） |
+| 仮の画面の削除と描き分けの合格 | Task 21 | 1・2・17・19・21・23・24・25・27 | 約 500 | （実装の後に書き足す） |
+| 手数の目標と待ち時間の記録 | Task 22 | 22 | 約 450 | （実装の後に書き足す） |
+
+満たす受け入れ条件が「無し」の単位は、後の単位が満たす条件の土台だけを入れる単位である。何の土台かは、各タスクの「満たす受け入れ条件」に書いた。見込みは、詳細設計の関数の数と、今のファイルの行数（`send.ts` 540 行・`outbox.ts` 358 行・`sync.ts` 348 行・`artifacts.ts` 516 行など）から見積もった。区切りの単位で 1,000 行を超えそうになったら、実装の途中で画面ごとに分け直す。
+
+## リファクタリングの時機
+
+| 時機 | 対象 | 理由 |
+| --- | --- | --- |
+| 実装の前（準備のリファクタリング） | しない | 最も大きい `send.ts` は 540 行で、触るのは 22 タスク中 1 タスク（Task 4）、覆うテストは `send.test.ts` に 40 件ある。`sync.ts` は 348 行で、触るのは Task 5 だけ、テストは 15 件ある。どちらもタスクが集中せず、構造の直し（`checkDeadline` を `resend-time.ts` へ移すなど）は Task 4 の中で設計どおりに行う |
+| 実装の中 | 各タスクで行う | `tdd-cycle` のリファクタリングのステップ |
+| スプリントの終わり（cross-refactoring） | 画面の確認のダイアログの理由の欄、画面ごとの `ReadState` の出し分け、`operations/*.ts` の共通の値の形、`ja.json`・`en.json` のキーの並び | 理由の欄つきの確認のダイアログは Task 12・15・17〜20 の画面が同じ形で持つ。`ReadState` の出し分けは Task 12〜20 の 14 本の画面が持つ。`operations/projects.ts` などの操作のファイルと翻訳のファイルは、Task 11〜20 の複数の単位が触る |
+
+## リスクと対処
+
+| リスク | 対処 |
+| --- | --- |
+| 設計書の決定 1（76 の操作の最初の形をこの課題が書く）と決定 9（基盤の確定仕様を同じ Pull Request で直す）は、設計承認ゲートの判断を要する。承認されなければ、この分け方の前提が崩れる | この計画は、両方が承認された前提で並べている。決定 1 が承認されなければ、操作の形を書く Task 1・2・11〜20 は受け持つ課題を待つ。決定 9 が承認されなければ、Task 3〜5・9 の基盤の直しと確定仕様の直しを、先に出す 1 つの Pull Request にまとめる |
+| 決定 1 が承認されたら、api.md の分担の表と決定 56 を直す全体の設計の Pull Request を、この課題の実装より先に出す（設計書の決定 1） | Task 1 を始める前に、その Pull Request がマージされたことを確かめる |
+| 22 の単位で、1 つのスプリントに収まらないおそれがある（設計書の「未確認のまま残ること」） | 子を分けるかは設計承認ゲートの前に決める。分けるときの切れ目は、この表の単位の境目（基盤の Task 1〜10 と、区切りの Task 11〜22）を使う |
+| 描き分けとアクセシビリティの e2e（720 の組と 240 回の検査）が CI のジョブの上限を超えるおそれがある | Task 10 と Task 21 の単位の Pull Request で、CI の e2e のジョブの時間を測る。上限を超えたら `--shard` で分け、Task 22 の `ND_TIMINGS_SCOPE` と shard の集め方を使う |
+| 同じファイル（`App.tsx`・`app-frame.tsx`・`compose.ts`）を、画面の基盤の続き（[#196](https://github.com/devbasex/nd-factory/issues/196)）と利用者とチーム（[#4](https://github.com/devbasex/nd-factory/issues/4)）も触る | Task 11 は #196 が持つ枠の細部に手を入れない。Task 17 は `fetchSelf`・`users-client.ts`・`PUT /v1/users` を消さない（消すのは #4） |
+
+## 切り戻し手順
+
+- 単位ごとの Pull Request をスプリントブランチへ入れるので、単位の Pull Request を後ろから順に revert すれば、その単位の前まで戻せる。データベースの移行は無い
+- Task 4 を入れた後に端末の送る列へ置いた新しい形式の件は、Task 4 を revert すると旧い組み立てで送られる。この組み立ては `strictObject` のアイテムに拒まれ、件は保留の件になる。本番の環境へ出るのは `main` へのマージの後なので、切り戻しの影響は検証環境の端末だけである
+
+## 完了の定義
+
+- [ ] 受け入れ条件 1〜29 をすべて満たし、条件ごとに、設計書の「テスト設計」の行の検証手段と結果が対応している
+- [ ] CI の `check`（`npm run check`：lint・型検査・生成物の差・単体テスト）と `e2e`（`npm run e2e`）が通る。このリポジトリはテストを CI に寄せる（`.ndf/project.json` の `test.ci.only`）
+- [ ] `npm run build -w apps/web` のダミーの混入の検査と、CI の漏れの検査が通る
+- [ ] 「レビューの単位」の表の実際の行数を書き足した
