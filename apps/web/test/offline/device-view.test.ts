@@ -341,6 +341,21 @@ describe("画面の読み書きの入口", () => {
     t.db.close();
   });
 
+  it("先映しした行を足す・外す書き込みは、写しの受け取った時刻を変えない（14 日の期限を延ばさない）", async () => {
+    const t = await setup();
+    await t.connect(true);
+    const { screen } = t.view;
+    const row = { message_id: "msg-1", project_id: "p-example", kind: "answer", body: "作り物の答え" };
+    await screen.apply((await screen.begin())!, conversation([row]), [{ project: "p-example" }], () => {});
+    await t.connect(false);
+    t.state.wall = NOW + 86_400_000;
+    const tag = (await screen.press(posted()))!;
+    expect(await screen.readSnapshot("organizer-messages", "org-1")).toMatchObject({ receivedAt: NOW });
+    await screen.withdraw(tag, { organizerId: "org-1", projectId: "p-example" });
+    expect(await screen.readSnapshot("organizer-messages", "org-1")).toMatchObject({ receivedAt: NOW, value: [row] });
+    t.db.close();
+  });
+
   it("最後に開いた会話を画面の状態として端末のキャッシュに置き、読み出せる", async () => {
     const t = await setup();
     await t.connect(true);

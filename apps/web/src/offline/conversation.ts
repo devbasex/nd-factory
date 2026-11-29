@@ -104,7 +104,8 @@ export function withoutAnswer(rows: readonly ConversationRow[], answerTag: strin
 type Write = (tx: GuardedTx) => Promise<boolean>;
 
 /**
- * 会話の写しを読み、change で変えた並びを書く書き込みを返す。写しが無いか、変えた並びが同じなら、読んだときのままかだけを
+ * 会話の写しを読み、change で変えた並びを書く書き込みを返す。端末で書き換えただけで受け取っていないので、受け取った時刻と
+ * 番号は変えない（変えると、受け取ってから 14 日の期限が操作のたびに延びる）。写しが無いか、変えた並びが同じなら、読んだときのままかだけを
  * 確かめる書き込みを返す。持ち主の照合が外れたか、復号できない写しなら null（呼び出し元は写しに触れずに続ける）
  */
 export async function prepareConversationWrite(
@@ -119,7 +120,8 @@ export async function prepareConversationWrite(
   if (unreadable) return null;
   const rows = found === null ? null : conversationRows(found.value);
   if (found === null || rows === null) return unchanged;
-  const replace = await d.cache.prepareReplace(guard, "organizer-messages", organizerId, change(rows), found.fetchSeq);
+  const { fetchSeq, receivedAt } = found;
+  const replace = await d.cache.prepareReplace(guard, "organizer-messages", organizerId, change(rows), fetchSeq, receivedAt);
   if (replace === null) return unchanged;
   return async (tx) => (await unchanged(tx)) && (await replace(tx));
 }

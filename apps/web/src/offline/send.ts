@@ -224,7 +224,9 @@ export function createSender(d: SendDeps): QueueSender {
     const rows = found === null ? null : conversationRows(found.value);
     if (found === null || rows === null || !rows.some((r) => r.answer_tag === item.answerTag)) return unchanged;
     const next = rows.map((r) => (r.answer_tag === item.answerTag ? { ...r, message_id: itemId } : r));
-    const replace = await d.cache.prepareReplace(guard, "organizer-messages", item.targetId, next, found.fetchSeq);
+    // 端末で項目の ID を書くだけなので、受け取った時刻は変えない
+    const { fetchSeq, receivedAt } = found;
+    const replace = await d.cache.prepareReplace(guard, "organizer-messages", item.targetId, next, fetchSeq, receivedAt);
     if (replace === null) return unchanged;
     return async (tx: GuardedTx) => (await unchanged(tx)) && (await replace(tx));
   }

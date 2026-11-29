@@ -178,8 +178,8 @@ async function setup() {
       }
       return read;
     },
-    prepareReplace: async (guard, kind, targetId, value, fetchSeq) => {
-      const write = await t.cache.prepareReplace(guard, kind, targetId, value, fetchSeq);
+    prepareReplace: async (guard, kind, targetId, value, fetchSeq, receivedAt) => {
+      const write = await t.cache.prepareReplace(guard, kind, targetId, value, fetchSeq, receivedAt);
       const conflicts = hooks.conversationConflicts ?? 0;
       if (conflicts > 0) {
         hooks.conversationConflicts = conflicts - 1;
