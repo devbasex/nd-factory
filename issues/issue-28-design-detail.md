@@ -33,7 +33,7 @@ apps/web/
 docs/specifications/{screen-foundation,screen-offline-data}.md
 ```
 
-依存の向き: `packages/contracts` は zod だけに依存し、`apps/web` から一方向に読まれる。`apps/web` の中は、設計文書の「構成要素」の図のとおり `app/` → `screens/` → `ui/`・`i18n/` の向きを保つ。例外は 2 つで、`screens/shared/` が `app/operations.ts` の型だけを `import type` で読むことと、`screens/shared/` が `offline/` の `item-build.ts` と、写し・送る列・確定待ちの型を読むことである。`offline/resend-time.ts` は送信の口を引数で受け、`app/` も `screens/` も読まない。`dummy/` を読むのは `app/compose.ts` の動的な import だけである。どの向きにも循環は無い。依存関係の検査（`.dependency-cruiser.cjs`）が、`screens/` から汎用のクライアントと送信への import を落とす。
+依存の向き: `packages/contracts` は zod だけに依存し、`apps/web` から一方向に読まれる。`apps/web` の中は、設計文書の「構成要素」の図のとおり `app/` → `screens/` → `ui/`・`i18n/` の向きを保つ。例外は `screens/shared/` が読む次の 2 つである。1 つは `app/operations.ts` の型で、`import type` で型だけを読む。もう 1 つは `offline/` の `item-build.ts` と、写し・送る列・確定待ちの型である。`offline/resend-time.ts` は送信の口を引数で受け、`app/` も `screens/` も読まない。`dummy/` を読むのは `app/compose.ts` の動的な import だけである。どの向きにも循環は無い。依存関係の検査（`.dependency-cruiser.cjs`）が、`screens/` から汎用のクライアントと送信への import を落とす。
 
 | パス | 種類 | 役割 1 文 | 依存する先 | クラスまたはモジュール | メソッドと最上位の関数 |
 | --- | --- | --- | --- | --- | --- |
@@ -691,7 +691,7 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 
 ### 関数の仕様
 
-画面の部品は、どれも `RouteScreenProps<R>`（`{ client: RouteClient<R>; io: ScreenIo; role: "owner" | "member" | "unknown"; frame: FrameState }`）を受け、`useScreenRead` と `createWriter` だけで読み書きする。ダイアログは呼ぶ画面のファイルの中に置く。
+画面の部品は、どれも `RouteScreenProps<R>` を受け、`useScreenRead` と `createWriter` だけで読み書きする。`RouteScreenProps<R>` の形は `{ client: RouteClient<R>; io: ScreenIo; role: "owner" | "member" | "unknown"; frame: FrameState }` である。ダイアログは呼ぶ画面のファイルの中に置く。
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
@@ -905,7 +905,7 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 
 満たす決定: 決定 2、受け入れ条件 26、I14
 
-`.dependency-cruiser.cjs` の `forbidden` に規則 `screens-use-route-client-only` を足す。`from` は `^apps/web/src/screens/`、`to` は `^packages/contracts/src/client\.ts$`・`^apps/web/src/offline/api-transport\.ts$`・`^apps/web/src/offline/send\.ts$` で、`dependencyTypesNot: ["type-only"]` にして型だけの import は通す。`tools/test/deps-config.test.ts` に、画面のファイルが `createOperationClient` を import する違反例で落ちることと、`import type { ApiReply }` が通ることを足す。
+`.dependency-cruiser.cjs` の `forbidden` に規則 `screens-use-route-client-only` を足す。`from` は `^apps/web/src/screens/` である。`to` は `^packages/contracts/src/client\.ts$`・`^apps/web/src/offline/api-transport\.ts$`・`^apps/web/src/offline/send\.ts$` の 3 つである。`dependencyTypesNot: ["type-only"]` にして、型だけの import は通す。`tools/test/deps-config.test.ts` に、画面のファイルが `createOperationClient` を import する違反例で落ちることと、`import type { ApiReply }` が通ることを足す。
 
 ## e2e
 
