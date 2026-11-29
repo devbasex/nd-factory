@@ -229,6 +229,8 @@
         "creatorOnly": "Only the person who started this organizer can send",
         "sendFailed": "Could not send",
         "withdrawFailed": "Could not withdraw",
+        "withdrawHeld": "Could not withdraw because sending had already started. Check whether it reached the organizer in \"Operations that were not sent\"",
+        "withdrawUnconfirmed": "It was just sent, so it cannot be withdrawn yet. Reload the conversation and try again",
         "notFound": "Not found, or you do not have permission to view it"
       },
       "actions": {

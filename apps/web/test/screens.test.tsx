@@ -644,7 +644,7 @@ describe("オーガナイザーの会話（R15）", () => {
   });
 
   it("端末のデータを使えるときは 1 手で送る列へ置き、未送信の項目を末尾に出し、取り下げは端末の件を消す", async () => {
-    const withdraw = vi.fn(async () => {});
+    const withdraw = vi.fn(async () => "removed" as const);
     let release: () => void = () => {};
     const device = {
       begin: async () => null,
@@ -676,5 +676,37 @@ describe("オーガナイザーの会話（R15）", () => {
     expect(items(host).some((li) => li.textContent?.includes("まだ送っていない指示"))).toBe(false);
     release();
     await settle();
+  });
+
+  it.each([
+    ["held", "「送れなかった操作」の一覧で確かめてください"],
+    ["unconfirmed", "まだ取り下げられません"],
+  ] as const)("端末の件の取り下げが %s なら、項目を元に戻して理由を出す", async (result, note) => {
+    const withdraw = vi.fn(async () => result);
+    const device = {
+      begin: async () => null,
+      apply: async () => "shown",
+      deny: async () => "held",
+      readSnapshot: async () => ({ kind: "none" }),
+      press: vi.fn(async () => "tag-1"),
+      withdraw,
+      sent: () => new Promise<void>(() => {}),
+      records: { claim: async () => ({ kind: "session" }), update: async () => {}, remove: async () => {} },
+      subscribe: () => () => {},
+    } as unknown as ScreenDevice;
+    const { host } = conversation(ACTIVE, SAMPLE_SELF_ID, messages, device);
+    await settle();
+    const textarea = host.querySelector("textarea")!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "送信中の指示");
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    click(buttonNamed(host, "送る"));
+    await settle();
+    click(buttonNamed(items(host).at(-1)!, "取り下げる"));
+    await settle();
+    expect(withdraw).toHaveBeenCalledWith("tag-1", { organizerId: ACTIVE.organizer_id, projectId: ACTIVE.project_id });
+    expect(items(host).some((li) => li.textContent?.includes("送信中の指示"))).toBe(true);
+    expect(host.textContent).toContain(note);
   });
 });

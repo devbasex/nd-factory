@@ -335,7 +335,7 @@ describe("画面の読み書きの入口", () => {
     await screen.apply((await screen.begin())!, conversation([row]), [{ project: "p-example" }], () => {});
     expect(await screen.readSnapshot("organizer-messages", "org-1")).toMatchObject({ value: [row, { answer_tag: tag }] });
     // 送る前に取り下げると、送る列の件も先映しした行も消える
-    await screen.withdraw(tag, { organizerId: "org-1", projectId: "p-example" });
+    expect(await screen.withdraw(tag, { organizerId: "org-1", projectId: "p-example" })).toBe("removed");
     expect(await t.db.count("outbox")).toBe(0);
     expect(await screen.readSnapshot("organizer-messages", "org-1")).toMatchObject({ value: [row] });
     t.db.close();

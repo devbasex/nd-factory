@@ -16,7 +16,7 @@ import { createHeldStore, type HeldStore, type HeldView, visibleFieldsOf } from 
 import { MissingCheckError } from "../offline/operation-classes.ts";
 import { createOutbox, type Draft } from "../offline/outbox.ts";
 import { unreadableQuarantine } from "../offline/quarantine.ts";
-import { createSender, type SendEvent } from "../offline/send.ts";
+import { createSender, type QueueSender, type SendEvent } from "../offline/send.ts";
 import { createSendWait } from "../offline/send-wait.ts";
 import { projectIdsOf, type SnapshotKind } from "../offline/snapshot-kinds.ts";
 import { createSync, type Sync, type SyncDeps, type SyncReaders } from "../offline/sync.ts";
@@ -84,6 +84,10 @@ type SnapshotRead =
 // 会話の項目の取り下げで、端末の写しから項目の ID を引く会話
 type Conversation = { organizerId: string; projectId: string };
 
+// removed: 送る前の件を消した。held: 送信が始まっていた件を保留の件にした（保留の一覧で確かめる）。
+// enqueued: 取り下げの件を送る列に置いた。unconfirmed: 送り終えたが、写しに項目の ID がまだ無く取り下げられない
+export type WithdrawResult = Awaited<ReturnType<QueueSender["withdraw"]>>;
+
 export type ScreenDevice = {
   begin: Sync["begin"];
   apply: Sync["apply"];
@@ -91,8 +95,9 @@ export type ScreenDevice = {
   readSnapshot(kind: SnapshotKind, targetId: string): Promise<SnapshotRead>;
   // 送る列に置いた件の答えの ID を返す。保存できなければ null
   press(draft: Draft): Promise<string | null>;
-  // 送る列の件を取り下げる。会話の投稿の先映しした行も写しから外す
-  withdraw(answerTag: string, conversation?: Conversation): Promise<void>;
+  // 送る列の件を取り下げる。会話の投稿の先映しした行も写しから外す。
+  // 結果は送り手の取り下げの結果（QueueSender.withdraw）のままで、画面は "removed" のときだけ項目を消す
+  withdraw(answerTag: string, conversation?: Conversation): Promise<WithdrawResult>;
   // つながっている間に押した件の送信が終わるのを待つ
   sent(): Promise<void>;
   // 直に送る書き込みの「送信中」の記録の置き場（保留の件として暗号化して置く）。書き込みの部品（write.ts の createUnconfirmedStore）へ渡す
@@ -107,7 +112,7 @@ export type DeviceView = {
   start(): () => void;
   refresh(): Promise<void>;
   press(draft: Draft): Promise<string | null>;
-  withdraw(answerTag: string, conversation?: Conversation): Promise<void>;
+  withdraw(answerTag: string, conversation?: Conversation): Promise<WithdrawResult>;
   heldStore: HeldStore;
   // 保留の一覧に出す項目。読む前と後にセッションを照合し、外れたら stale
   readHeld(): Promise<HeldView[] | "stale">;
@@ -315,7 +320,7 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
   }
 
   // 送る列の件を取り下げる。端末だけにあった会話の投稿なら、先映しした行も会話の写しから外す
-  async function withdraw(answerTag: string, conversation?: Conversation): Promise<void> {
+  async function withdraw(answerTag: string, conversation?: Conversation): Promise<WithdrawResult> {
     const organizerId = conversation?.organizerId ?? targets.get(answerTag);
     const result = await sender.withdraw(owner, answerTag, conversation);
     if (result === "removed" && organizerId !== undefined) {
@@ -328,6 +333,7 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
     }
     await refresh();
     d.channel.post();
+    return result;
   }
 
   return {

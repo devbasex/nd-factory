@@ -285,12 +285,35 @@ export function Conversation({ client: anyClient, io, self, organizer, returnTo 
 
   const withdraw = async (row: ShownRow) => {
     const key = row.message_id ?? row.answer_tag ?? "";
+    // 取り下げられなかった項目は元に戻す
+    const unhide = () =>
+      setHidden((set) => {
+        const next = new Set(set);
+        next.delete(key);
+        return next;
+      });
     setHidden((set) => new Set(set).add(key));
     setNote(null);
     if (row.message_id === null) {
-      if (row.answer_tag !== undefined) await io.device?.withdraw(row.answer_tag, conversation);
-      setLocal((list) => list.filter((l) => l.answerTag !== row.answer_tag));
-      reload();
+      if (row.answer_tag === undefined || io.device === null || io.device === undefined) {
+        unhide();
+        setNote("screens.organizerChat.states.withdrawFailed");
+        return;
+      }
+      const result = await io.device.withdraw(row.answer_tag, conversation);
+      if (result === "removed") {
+        setLocal((list) => list.filter((l) => l.answerTag !== row.answer_tag));
+        reload();
+      } else if (result === "enqueued") {
+        // 取り下げの件を送る列に置いた。端末が送り終えたら読み直す
+        void afterQueued();
+      } else {
+        // held: 送信が始まっていて、届いたかが分からない。保留の一覧で確かめてもらう
+        // unconfirmed: 送り終えたが、項目の ID をまだ受け取っておらず取り下げられない
+        unhide();
+        setNote(result === "held" ? "screens.organizerChat.states.withdrawHeld" : "screens.organizerChat.states.withdrawUnconfirmed");
+        reload();
+      }
       return;
     }
     const outcome = await writer.submit(WITHDRAW, {}, { ids: { message_id: row.message_id, organizer_id: organizerId } });
@@ -298,11 +321,7 @@ export function Conversation({ client: anyClient, io, self, organizer, returnTo 
     else if (outcome.kind === "confirmed") reload();
     else {
       // 取り下げられなかった項目は元に戻し、理由を出す
-      setHidden((set) => {
-        const next = new Set(set);
-        next.delete(key);
-        return next;
-      });
+      unhide();
       setNote(outcome.kind === "rejected" ? reasonKey(outcome.reason) : outcome.kind === "offline" ? "common.needsConnection" : "screens.organizerChat.states.withdrawFailed");
       reload();
     }
