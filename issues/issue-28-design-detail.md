@@ -2,7 +2,7 @@
 
 設計文書 [issue-28-design.md](./issue-28-design.md) の構成要素と構造を、ファイルと関数の粒度へ下ろした文書である。読み手は実装する人とコードレビュー担当で、要る構成要素の節だけを引いて読む。決定・受け入れ条件・用語（写し・送る列・確定待ち・保留の件・枠の操作・R1〜R16 など）は設計文書の「用語」と「決定の記録」のとおりで、ここでは説明し直さない。
 
-この課題では新しい関数を 2 つ以上作り、既存の関数のシグネチャも変える（`createDummyTransport`・`checkDeadline`・`recordTiming` など）。そのため、設計文書には畳まずに別ファイルにした。
+この課題では新しい関数を 2 つ以上作り、既存の関数のシグネチャも変える（`createDummyTransport`・`checkDeadline`・`recordTiming` など）。そのため、設計文書の中には入れず、別のファイルにした。
 
 ## 地図
 
@@ -33,7 +33,7 @@ apps/web/
 docs/specifications/{screen-foundation,screen-offline-data}.md
 ```
 
-依存の向き: `packages/contracts` は zod だけに依存し、`apps/web` から一方向に読まれる。`apps/web` の中は、設計文書の「構成要素」の図のとおり `app/` → `screens/` → `ui/`・`i18n/` の向きを保つ。例外は `screens/shared/` が読む次の 2 つである。1 つは `app/operations.ts` の型で、`import type` で型だけを読む。もう 1 つは `offline/` の `item-build.ts` と、写し・送る列・確定待ちの型である。`offline/resend-time.ts` は送信の口を引数で受け、`app/` も `screens/` も読まない。`dummy/` を読むのは `app/compose.ts` の動的な import だけである。どの向きにも循環は無い。依存関係の検査（`.dependency-cruiser.cjs`）が、`screens/` から汎用のクライアントと送信への import を落とす。
+依存の向き: `packages/contracts` は zod だけに依存し、`apps/web` から一方向に読まれる。`apps/web` の中は、設計文書の「構成要素」の図のとおり `app/` → `screens/` → `ui/`・`i18n/` の向きを保つ。例外は `screens/shared/` が読む次の 2 つである。1 つは `app/operations.ts` の型で、`import type` で型だけを読む。もう 1 つは `offline/` の `item-build.ts` と、写し・送る列・確定待ちの型である。`offline/resend-time.ts` は送信の口を引数で受け、`app/` も `screens/` も読まない。`dummy/` を読むのは `app/compose.ts` の動的な import だけである。どの向きにも循環は無い。この設計では、依存関係の検査（`.dependency-cruiser.cjs`）に規則を足し、`screens/` から汎用のクライアントと送信への import を落とす。
 
 | パス | 種類 | 役割 1 文 | 依存する先 | クラスまたはモジュール | メソッドと最上位の関数 |
 | --- | --- | --- | --- | --- | --- |
@@ -193,7 +193,7 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
-| `buildMcpTools` | 形を書いた 44 のツールの `items` の要素が HTTP のアイテムの JSON Schema と一致し、必須の ID の無い入力を MCP の形も zod も拒む（`artifacts.test.ts`） | 形の未定の操作は今の `{ not: {} }` のまま | — |
+| `buildMcpTools` | 形を書いた操作と重なる 44 のツール（今の `mcp-tools.json` にあるもの）の `items` の要素が HTTP のアイテムの JSON Schema と一致し、必須の ID の無い入力を MCP の形も zod も拒む（`artifacts.test.ts`） | 形の未定の操作は今の `{ not: {} }` のまま | — |
 | `checkExamples` | 今の反例に加え、`after` と `byRole` の見本も照らす | — | `example.com` 以外のメール・形に合わない書いた後の見本を問題にする |
 | `checkAfter` | `approvals.answer` の 3 つの答えの見本がそろうと問題が無い | 判別値を持たない操作 | 答えを 1 つ消すと問題になる。無い読み出しを指すと問題になる |
 | `buildInputFields` | 差し戻しの理由の上限が表に出る | union の枝ごとの必須 | 表に出せない型で投げる |
@@ -206,11 +206,11 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
-| `createGuardedSender` | `apps/web/src/offline/api-transport.ts` | 新設 | `(d: GuardedDeps) => ApiSender` | fetch の直前にサインインの錠の中で照合の関数を呼び、外れたら fetch を呼ばずに `aborted` を返し、状態の番号・`Date`・`Retry-After` を拾う |
+| `createGuardedSender` | `apps/web/src/offline/api-transport.ts` | 新設 | `(d: GuardedDeps) => ApiSender` | fetch の直前に、サインインの錠の中で照合の関数を呼ぶ。外れたら fetch を呼ばずに `aborted` を返す。通ったら送り、応答の HTTP のステータスコード・`Date`・`Retry-After` を拾う |
 | `createApiSender` | 同上 | 変更 | `(d: SenderDeps) => ApiSender` | 今の `check` を照合の関数として `createGuardedSender` に渡すだけにする |
 | `apiSessionOf` | `apps/web/src/app/boot.ts` | 新設 | `(auth: AuthClient) => () => Promise<ApiSession \| null>` | 呼ぶたびに `getUser` を読み、期限の切れていない利用者の token とセッションの指紋を返す |
 | `boot` | 同上 | 変更 | `(deps: BootDeps) => Promise<BootState>` | `ready` に `api: { baseUrl, session, opened }` を足す。`fetchSelf` と 401 の判定は変えない |
-| `senderFor` | `apps/web/src/app/compose.ts` | 新設 | `(scene: SenderScene, d: SenderSceneDeps) => ApiSender` | 場面（切り替えの前・端末のデータあり・端末のデータベースを開けない・ダミー）に合う照合の関数を選んで送信の口を作る |
+| `senderFor` | `apps/web/src/app/compose.ts` | 新設 | `(scene: SenderScene, d: SenderSceneDeps) => ApiSender` | 場面（ログインの切り替えの前・切り替えの後で端末のデータあり・切り替えの後で端末のデータベースを開けない・ダミー。ログインの切り替えは設計文書の「用語」の表）に合う照合の関数を選んで送信の口を作る |
 
 - `createGuardedSender`
   - 事前条件: `d.session()` は token の取り直しを済ませて返す
@@ -243,7 +243,7 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | --- | --- |
 | `before-switch` | `session()` が `null` でないこと |
 | `device` | 今の `check`（端末の鍵・ログインの行・メモリのセッション・送る列の件・期限・時刻の新しさ） |
-| `no-device` | サインアウトの途中のフラグ（`localStorage`）が無く、#196 の起動のメモリのセッションの指紋が `opened` と同じこと |
+| `no-device` | サインアウトの途中のフラグ（`localStorage`）が無く、#196 が作る起動の処理がメモリに持つセッションの指紋が、`opened` と同じこと |
 | `dummy` | ダミーのセッションが `opened` と同じこと（`before-switch` と同じ関数をダミーのセッションで使う） |
 
 ### 既存の部品の再利用
@@ -314,7 +314,7 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 
 ## 読み出し
 
-満たす決定: 決定 3、受け入れ条件 1・2・7・8、Value 9
+満たす決定: 決定 3、受け入れ条件 1・2・7・8、Value 9（プロジェクトは割り当てられたチームにだけ見せる）
 
 ### 関数の仕様
 
@@ -362,8 +362,8 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | `classifyRead` | `response`・401 | `auth` |
 | `classifyRead` | `response`・5xx か `response_invalid`、または `network` | `error` |
 | `handleAuthReply` | `unauthorized`・送ったセッションが現行 | トークンを取り直し、取れれば `retry`、取れなければ `signin` |
-| `handleAuthReply` | `session_ended`・(i) か (ii) | `auth.sessionEnded(owner)`（サインアウトの手順は #4 と #196 の起動が持つ） |
-| `handleAuthReply` | 送ったセッションが現行でない（(iii)） | `ignored`。送ったセッションの token と表示だけを捨てる |
+| `handleAuthReply` | `session_ended`・(i) フラグが無くログインのキャッシュの指紋が送ったセッションと同じか、(ii) フラグの指紋が送ったセッションと同じ（設計文書の「送った後の 401」） | `auth.sessionEnded(owner)`（サインアウトの手順は #4 と #196 の起動が持つ） |
+| `handleAuthReply` | 送ったセッションが現行でない（(iii)。(i) と (ii) のどちらでもない） | `ignored`。送ったセッションの token と表示だけを捨てる |
 
 - 繰り返しの終わる条件: 続きのページは `next_cursor` が `null` になるまで読む。途中で失敗したら、その一覧を `ScreenRead.lists` に入れない
 - 計算量の注意: `mergePage` は件数の上限（会話は 200 件）までの配列の連結で、ページごとに 1 回だけ呼ぶ
@@ -376,7 +376,7 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | `ReadState<T>` | 型（`loading`・`rows`（`value`・`stale`・`failedAt`）・`empty`・`error`・`notFound`・`offline`（`value \| null`）・`held`） | `read.ts` | — |
 | `ReadTicket` | 型（`{ fetchSeq: number; owner: SessionOwner }`。端末のデータを使えないときは `{ holdCount: number; owner }`） | `sync.ts` と `read.ts` | — |
 
-「写しへ置く単位」の表の条件は、`ReadSpec` の `snapshot.targetId`（`all`・`sprint:<ID>`・`stopped-mine`・`project:<ID>`・`running`）に入れる。「全件の確認」が「しない」の一覧は、その条件の写しを読み切った一覧で置き換えるだけで、`ScreenRead.lists` には入れない。「する」の一覧（R3 の `sprints.list`）だけが、`lists` に `{ kind: "sprint", projectId }` を入れ、`cache-store.ts` の `recordList` が返らなかった詳細に削除の印を付ける。設計文書のこの表は、この設計の実装では変えない。
+「写しへ置く単位」の表の条件は、`ReadSpec` の `snapshot.targetId`（`all`・`sprint:<ID>`・`stopped-mine`・`project:<ID>`・`running`）に入れる。設計文書の「写しへ置く単位」の表で「全件の確認」を「しない」とした一覧は、その条件の写しを読み切った一覧で置き換えるだけで、`ScreenRead.lists` には入れない。「する」の一覧（R3 の `sprints.list`）だけが、`lists` に `{ kind: "sprint", projectId }` を入れ、`cache-store.ts` の `recordList` が返らなかった詳細に削除の印を付ける。設計文書のこの表は、この設計の実装では変えない。
 
 ### 並行と排他
 
@@ -415,12 +415,12 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
-| `createSync` | `apps/web/src/offline/sync.ts` | 変更 | `(d: SyncDeps) => Sync`。`Sync` に `begin`・`apply`・`deny` を足す | 画面の読み出しと直の送信の拒否を、段 3〜5 と段 2 と同じ処理で受ける |
-| `Sync.begin` | 同上 | 新設 | `() => Promise<ReadTicket \| null>` | 送る前に番号（`nextSeq`）と今のセッションを取る。持ち主が無ければ `null` |
+| `createSync` | `apps/web/src/offline/sync.ts` | 変更 | `(d: SyncDeps) => Sync`。`Sync` に `begin`・`apply`・`deny` を足す | 画面の読み出しを、つながったときのそろえ方の段 3〜5（見ている画面の読み直し・一覧の読み直し・消えたものを消す）と同じ処理で受ける。直の送信の拒否を、段 2（確定待ちとキャッシュを送る）の送信が 403・404 を受けたときと同じ処理で受ける。段の番号は設計文書の「用語」の表にある |
+| `Sync.begin` | 同上 | 新設 | `() => Promise<ReadTicket \| null>` | 送る前に番号（`nextSeq`）と今のセッションを取る。端末のデータの持ち主（データベースのデータを持つ 1 人の利用者。席の役割の持ち主とは別）が無ければ `null` |
 | `Sync.apply` | 同上 | 新設 | `(ticket: ReadTicket, read: Extract<ScreenRead, { kind: "ok" }>, targets: Target[], show: () => void) => Promise<"shown" \| "dropped" \| "held" \| "session">` | 番号で写しを置き換え、一覧を記録し、404 を扱った後、共有ロックの中でセッションと `judgeVisibility` を確かめて `show` を同期で呼ぶ |
 | `Sync.deny` | 同上 | 新設 | `(ticket: ReadTicket, projectId: string) => Promise<void>` | そのプロジェクトを保留の並びに足し、全タブを保留し、`projects.list` を全ページ読み直す |
 | `createDeviceView` | `apps/web/src/app/device-view.ts` | 変更 | `(d: DeviceViewDeps) => DeviceView`。`DeviceView` に `screen: ScreenDevice` を足す | 画面の読み書きに、`begin`・`apply`・`deny`・写しの読み出し・`press` を渡す |
-| `createReaders` | `apps/web/src/app/device.ts` | 新設 | `(send: ApiSender) => SyncReaders` | 段 1・段 3〜5 の読み出しを、ルートごとのクライアントの読み出しで作る |
+| `createReaders` | `apps/web/src/app/device.ts` | 新設 | `(send: ApiSender) => SyncReaders` | 段 1（見られるプロジェクトを確かめる）と段 3〜5 の読み出しを、ルートごとのクライアントの読み出しで作る |
 
 - `Sync.apply`
   - 事前条件: `ticket` は `begin` が返した値で、`read` はその後に送った読み出しの結果である
@@ -431,7 +431,7 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 
 | 関数 | 失敗 | 原因 | 検出する場所 | 扱い | 利用者に見える出力と終了コード | 後始末と再実行の可否 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `Sync.apply` | 持ち主の照合が外れる | 別のタブのサインアウトか切り替え | `prepareGuard` が `null` | 呼び出し元へ返す（`session`） | 出さない | 何も書かない |
+| `Sync.apply` | 端末のデータの持ち主の照合が外れる | 別のタブのサインアウトか切り替え | `prepareGuard` が `null` | 呼び出し元へ返す（`session`） | 出さない | 何も書かない |
 | `Sync.apply` | 番号が保存済みより古い | 遅れた応答 | `prepareReplace` が `null` | 書かずに続ける | 判定の結果どおり | — |
 | `Sync.deny` | `projects.list` を読み切れない | 回線 | `refresh` が `null` | 保留を続ける | 読み直しを待つ表示 | 次の回で読み直す |
 | `createReaders` | 読み出しが 5xx・通信の失敗 | 回線 | `classifyRead` と同じ分け方 | 呼び出し元へ返す（`temporary`） | 段の今の扱いのまま | 次の回 |
@@ -550,7 +550,7 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | `Draft` | 型（今の項目に `item: Record<string, unknown>`・`localId: string`・`idempotencyKey: string \| null` を足す） | `outbox.ts` | — |
 | `OutboxBody` | 型（`idempotencyKey: string \| null`・`localId?: string`・`item?: Record<string, unknown>`。旧形式の件は `localId` と `item` を持たない） | `outbox.ts` | — |
 
-送り直しの期限の余裕（23 時間・2 分）と既定の待ち時間は、今の `send.ts` と `send-wait.ts` の値を `resend-time.ts` と `retryUntilFrom` から読み、`write.ts` に写さない。
+送り直しの期限の余裕（23 時間・2 分）は、今の `send.ts` から `resend-time.ts` へ移した定数を読む。既定の待ち時間は、`send-wait.ts` の `retryUntilFrom` を読む。`write.ts` には、どちらの値も写さない。
 
 ### 並行と排他
 
@@ -616,7 +616,7 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | 関数 | 失敗 | 原因 | 検出する場所 | 扱い | 利用者に見える出力と終了コード | 後始末と再実行の可否 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `readApiTime` | `Date` が無いか読めない | 中継・CORS | `dateOf` が `null` | 呼び出し元へ返す（`apiNow: null`） | 呼び手の `checkDeadline` が `unknown` を返す | 送り直さない |
-| `readApiTime` | 読み出しの失敗 | 回線・401・429 | 応答の `kind` と状態の番号 | 呼び出し元へ返す | 呼び手が扱う | 呼び手が判断する |
+| `readApiTime` | 読み出しの失敗 | 回線・401・429 | 応答の `kind` とHTTP のステータスコード | 呼び出し元へ返す | 呼び手が扱う | 呼び手が判断する |
 
 ### 内部のデータと定数
 
@@ -929,7 +929,7 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | --- | --- | --- | --- | --- | --- | --- |
 | `recordTiming` | 絞りが決めた値でない | テストの誤り | 今の照合 | 止める | テストが落ちる | テストを直す |
 | `mergeTimings` | 記録のファイルが無い | 手数の e2e を打たなかった | ディレクトリの読み出し | 既定値で続ける（空の配列を書く） | まとめの確認（`budget.spec.ts`）が場面の不足で落ちる | — |
-| `prepareCombo` | 組の失敗 | 画面の誤り | `expect` | 止める | 失敗の文に組の URL を出す | 同じルートと幅の残りの組は出ない（決定 8 の代償） |
+| `prepareCombo` | 組の失敗 | 画面の誤り | `expect` | 止める | 失敗の文に組の URL を出す | 同じルートと幅の残りの組は打たれず、結果にも出ない（1 つのテストで組を順に回す決定 8 の代償） |
 
 ### 内部のデータと定数
 
