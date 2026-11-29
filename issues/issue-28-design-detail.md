@@ -117,7 +117,7 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | --- | --- | --- | --- |
 | `FieldsShape` | 型（`z.ZodObject` か `z.ZodDiscriminatedUnion<z.ZodObject[]>`） | `operation.ts` | — |
 | `AfterTarget` | 型（`{ read: string; target: string; discriminator?: string }`。`target` は `item.<項目>` か `result.item.<項目>`） | `operation.ts` | — |
-| `OperationExamples` | 型（今の `normal`・`edge`・`empty` に `byRole?: { owner: unknown[]; member: unknown[] }` と `after?: Record<string, unknown[]>`・`byProject?: Record<string, unknown[]>` を足す。`after` の鍵は `<書き込みの操作の名前>` か `<書き込みの操作の名前>.<判別値>`。既にある行を変える書き込みの `after` は、行の ID を鍵にした `{ row; appended?: unknown }`（変えた後の行と、足す行）の表である。`byProject` は、アイテムに `project_ids` を持つ一覧の操作で、プロジェクトの ID を鍵にした一覧の見本） | `operation.ts` | — |
+| `OperationExamples` | 型（今の `normal`・`edge`・`empty` に `byRole?: { owner: unknown[]; member: unknown[] }` と `after?: Record<string, unknown[]>`・`byProject?: Record<string, unknown[]>` を足す。`after` の鍵は `<書き込みの操作の名前>` か `afterSampleKey(<書き込みの操作の名前>, <判別値>)` で作った名前で、判別値をそのまま末尾に置かない（判別値の形の作り方は [確定仕様の操作の表](../docs/specifications/contracts-and-core.md#操作の表) の `examples` の行）。既にある行を変える書き込みの `after` は、行の ID を鍵にした `{ row; appended?: unknown }`（変えた後の行と、足す行）の表である。`byProject` は、アイテムに `project_ids` を持つ一覧の操作で、プロジェクトの ID を鍵にした一覧の見本） | `operation.ts` | — |
 | `OperationShape` | 型（`{ item; result; fields?; after?; reasons?; examples?; onceOnly? }`） | `marks.ts` | — |
 | `ReasonDef.keepsAccess` | 型の項目（`true` だけを書く） | `reasons.ts` | 省けば偽。`role_insufficient` と、`monthly_cap_reached`・`place_not_allowed`・`inference_not_allowed`・`currency_mismatch` に付ける |
 
