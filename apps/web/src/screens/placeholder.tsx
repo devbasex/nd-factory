@@ -23,8 +23,8 @@ export type PlaceholderData =
   | { kind: "error"; reason: string }
   | { kind: "notFound" };
 
-// 仮の画面の操作。label は作り物の対象の名前
-export type PlaceholderAction = Draft & { label: string };
+// 仮の画面の操作。label は作り物の対象の名前。draft は押すたびに共通の組み立てで組んだ件を返す
+export type PlaceholderAction = { label: string; operation: string; targetId: string; draft: () => Draft };
 
 export type PlaceholderDevice = { view: DeviceView; actions: readonly PlaceholderAction[] };
 
@@ -56,16 +56,16 @@ function Actions({ device, online }: { device: PlaceholderDevice; online: boolea
     <>
       <ul className="nd-actions">
         {actions.map((action) => {
-          const { label, ...draft } = action;
-          const { class: cls } = operationClassOf(draft.operation);
-          const pending = state.pending.find(same(draft));
+          const { label } = action;
+          const { class: cls } = operationClassOf(action.operation);
+          const pending = state.pending.find(same(action));
           return (
-            <li key={`${draft.operation}:${draft.targetId}`}>
+            <li key={`${action.operation}:${action.targetId}`}>
               {pending === undefined ? (
                 <Button
                   needsConnection={cls === "online" && !online}
                   // つながってから押す操作の送信は、機能の画面（#28）が持つ
-                  onClick={cls === "online" ? undefined : () => void view.press(draft)}
+                  onClick={cls === "online" ? undefined : () => void view.press(action.draft())}
                 >
                   {label}
                 </Button>

@@ -5,6 +5,7 @@ import { createDeviceView, type DeviceViewDeps } from "../../src/app/device-view
 import type { ListResult, ScreenRead } from "../../src/offline/sync.ts";
 import { NOW, OPS, sendSetup } from "./send-support.ts";
 import { freshIndexedDb } from "./support.ts";
+import { drafted } from "./drafts.ts";
 
 // 画面と端末のデータをつなぐ部品。押す・送る・確定と食い違い・取り下げ・保留の件数を、画面が読む形で確かめる
 
@@ -51,13 +52,14 @@ async function setup({ apiTime = NOW as number | null, onStale = () => {} } = {}
     onStale,
   };
   const view = createDeviceView(deps);
-  const draft = (targetId: string, operation = "questions.answer") => ({
-    operation,
-    targetId,
-    projectId: "p-example",
-    input: { text: targetId },
-    check: { version: 3 },
-  });
+  const draft = (targetId: string, operation = "questions.answer") =>
+    drafted({
+      operation,
+      targetId,
+      projectId: "p-example",
+      input: { text: targetId },
+      check: { version: 3 },
+    });
   const connect = async (value: boolean) => {
     online = value;
     for (const fn of listeners) fn();

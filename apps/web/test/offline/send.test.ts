@@ -1,12 +1,15 @@
 // @vitest-environment node
+import { defineOperation, okItem, type OperationDef, pendingShape } from "@nd-factory/contracts/operation";
 import { createClock } from "@nd-factory/core/clock";
 import { beforeEach, describe, expect, it } from "vitest";
 import { seal, unseal } from "../../src/offline/crypto.ts";
 import { nextSeq } from "../../src/offline/db.ts";
 import { prepareGuard } from "../../src/offline/guarded-commit.ts";
 import { operationClassOf } from "../../src/offline/operation-classes.ts";
-import { createOutbox, type Outbox, type OutboxItem } from "../../src/offline/outbox.ts";
-import { checkDeadline, classifyResult, createSender, type Round, type SendEvent } from "../../src/offline/send.ts";
+import { buildItem } from "../../src/offline/item-build.ts";
+import { createOutbox, type Outbox, type OutboxBody, type OutboxItem, outboxRowOf } from "../../src/offline/outbox.ts";
+import { classifyResult, createSender, type Round, type SendEvent } from "../../src/offline/send.ts";
+import { z } from "zod";
 import { denied, json, NOW, OPS, ok, sendSetup } from "./send-support.ts";
 import { freshIndexedDb } from "./support.ts";
 
@@ -66,28 +69,6 @@ describe("段 2 の結果の判定", () => {
       reply: reply(200, { status: 404, reason: "not_found" }),
     });
     expect(decision).toMatchObject({ kind: "reject", hold: false, deny: true });
-  });
-});
-
-describe("期限", () => {
-  const item = (over: Partial<OutboxItem>) =>
-    ({ kind: "confirm", pressedAt: 0, pressedFloor: 0, sendStarted: false, sentAt: null, ...over }) as OutboxItem;
-
-  it("確定待ちは API の時刻で 23 時間 58 分未満、端末の時刻で 24 時間未満だけ送る", () => {
-    expect(checkDeadline(item({}), 23 * HOUR + 58 * 60_000 - 1, 1)).toBe("send");
-    expect(checkDeadline(item({}), 23 * HOUR + 58 * 60_000, 1)).toBe("expired");
-    expect(checkDeadline(item({}), 1, 24 * HOUR)).toBe("expired");
-    expect(checkDeadline(item({ pressedFloor: null }), 1, 1)).toBe("expired");
-    expect(checkDeadline(item({}), null, 1)).toBe("expired");
-  });
-
-  it("送ったことのある件は期限切れでなく結果未確認にし、送り直しは 23 時間未満だけにする", () => {
-    expect(checkDeadline(item({ sendStarted: true, sentAt: 0 }), 1, 24 * HOUR)).toBe("unknown");
-    const queued = item({ kind: "queued", sendStarted: true, sentAt: 0 });
-    expect(checkDeadline(queued, 23 * HOUR - 1, 1)).toBe("send");
-    expect(checkDeadline(queued, 23 * HOUR, 1)).toBe("unknown");
-    expect(checkDeadline({ ...queued, sentAt: null }, 1, 1)).toBe("unknown");
-    expect(checkDeadline(queued, null, 1)).toBe("unknown");
   });
 });
 
@@ -202,6 +183,7 @@ async function setup() {
     wait,
     cache,
     send: t.sender,
+    clock: { ...createClock(), epochMs: () => t.state.wall },
     ops: OPS,
     perfNow: () => t.state.perf,
     wallNow: () => t.state.wall,
@@ -771,6 +753,176 @@ describe("取り下げ", () => {
     const conversation = { organizerId: "org-1", projectId: "p-example" };
     expect(await t.sender.withdraw(t.owner, item.answerTag, conversation)).toBe("enqueued");
     expect((await t.outbox.readBatch()).items).toMatchObject([{ operation: "organizer_messages.withdraw", targetId: "msg-1" }]);
+    t.db.close();
+  });
+});
+
+// 件のアイテム（#28 の設計書の決定 4 の「冪等キーの発行元」）。アイテムの形を厳しくした操作の表で送る
+describe("件のアイテム", () => {
+  const strictWrite = (name: string, idempotencyKey: boolean, item: z.ZodType): OperationDef =>
+    defineOperation({
+      name,
+      features: ["F1"],
+      access: "write",
+      delegationKind: "run",
+      idempotencyKey,
+      item,
+      result: okItem(z.object({ id: z.string() })),
+      owner: "#1",
+    });
+  const ANSWER = strictWrite(
+    "questions.answer",
+    true,
+    z.strictObject({ question_id: z.string(), text: z.string(), version: z.number(), idempotency_key: z.string() }),
+  );
+  const WITHDRAW = strictWrite(
+    "organizer_messages.withdraw",
+    false,
+    z.strictObject({ message_id: z.string(), organizer_id: z.string(), reason: z.string().optional() }),
+  );
+  const PENDING_WITHDRAW = defineOperation({
+    name: "organizer_messages.withdraw",
+    features: ["F1"],
+    access: "write",
+    delegationKind: "run",
+    item: pendingShape("#1"),
+    result: okItem(z.object({ id: z.string() })),
+    owner: "#1",
+  });
+
+  async function strict(replace: OperationDef[] = [ANSWER, WITHDRAW]) {
+    const t = await sendSetup();
+    const ops = [...OPS.filter((o) => !replace.some((r) => r.name === o.name)), ...replace];
+    const logs: string[] = [];
+    const round: Round = {
+      owner: t.owner,
+      mismatchProjectIds: new Set<string>(),
+      apiNow: null,
+      revert: async () => {},
+      reconfirm: async () => {},
+      onAuth: () => {},
+      report: () => {},
+    };
+    const queue = createSender({
+      db: t.db,
+      outbox: t.outbox,
+      wait: t.wait,
+      cache: t.cache,
+      send: t.sender,
+      clock: { ...createClock(), epochMs: () => t.state.wall },
+      ops,
+      perfNow: () => t.state.perf,
+      wallNow: () => t.state.wall,
+      log: { info: (message) => void logs.push(message), warn: (message) => void logs.push(message) },
+      notify: () => {},
+    });
+    const run = async () => queue.sendQueue(round, (await t.outbox.readBatch()).items);
+    const held = async () => (await t.db.getAll("held")).map((r) => r.holdReason);
+    // #28 より前に置いた、item と localId を持たない件
+    const legacy = async (over: Partial<OutboxBody> = {}) => {
+      const body: OutboxBody = {
+        operation: "questions.answer",
+        targetId: "q-1",
+        projectId: "p-example",
+        input: { text: "旧い件" },
+        check: { version: 1 },
+        idempotencyKey: "key-legacy",
+        pressedAt: NOW,
+        pressedFloor: NOW,
+        seq: await nextSeq(t.db),
+        sendStarted: false,
+        sentAt: null,
+        ...over,
+      };
+      await t.db.add("outbox", await outboxRowOf(t.keys, body, "confirm"));
+    };
+    return { ...t, ops, queue, run, held, legacy, logs };
+  }
+
+  it("確定待ちに置いた承認は、つながった後に確定のときに組んだアイテムとキーのまま送り、id などを足さない", async () => {
+    const t = await strict();
+    const draft = { operation: "questions.answer", targetId: "q-1", projectId: "p-example", input: { text: "はい" }, check: { version: 2 }, pressedFloor: NOW };
+    // 確定のときに、ルートの ID・照合の値・入力欄の値から共通の組み立てで組んだアイテム
+    const built = buildItem(
+      { operation: "questions.answer", fields: { text: "はい" }, ids: { question_id: "q-1" }, check: { version: 2 } },
+      { clock: createClock(), ops: t.ops },
+    );
+    if (!built.ok) throw new Error("組めない");
+    await t.outbox.enqueue(t.owner, { ...draft, item: built.item, localId: built.localId, idempotencyKey: built.idempotencyKey });
+    expect(await t.run()).toBe("done");
+    expect(t.writes().map((r) => r.items[0])).toEqual([built.item]);
+    expect(built.item["idempotency_key"]).toBe(built.idempotencyKey);
+    expect(await t.db.count("outbox")).toBe(0);
+    t.db.close();
+  });
+
+  it("キーを持たない操作の件にも localId があり、送るアイテムに idempotency_key が無い", async () => {
+    const t = await strict();
+    const item = await t.enqueue("users.update", "me");
+    expect(item.localId).toEqual(expect.any(String));
+    expect(item.idempotencyKey).toBeNull();
+    expect(await t.run()).toBe("done");
+    expect(t.writes()[0]!.items[0]).not.toHaveProperty("idempotency_key");
+    t.db.close();
+  });
+
+  it("旧形式のまだ送っていない件は、件のキーのまま新しい形式に組み直して送る", async () => {
+    const t = await strict();
+    await t.legacy();
+    expect(await t.run()).toBe("done");
+    expect(t.writes().map((r) => r.items[0])).toEqual([{ question_id: "q-1", text: "旧い件", version: 1, idempotency_key: "key-legacy" }]);
+    expect(await t.db.count("outbox")).toBe(0);
+    expect(t.logs).toContain("旧形式の送る列の件を扱った");
+    t.db.close();
+  });
+
+  it("組み直せない旧形式の件は、入力を残した保留の件にして送らない", async () => {
+    const t = await strict();
+    await t.legacy({ input: { body: "形の合わない入力" } });
+    expect(await t.run()).toBe("done");
+    expect(t.writes()).toEqual([]);
+    expect(await t.held()).toEqual(["unmigrated"]);
+    t.db.close();
+  });
+
+  it("送った後の旧形式の件は組み直さず、結果の分からない保留の件にして送らない", async () => {
+    const t = await strict();
+    await t.legacy({ sendStarted: true, sentAt: NOW });
+    expect(await t.run()).toBe("done");
+    expect(t.writes()).toEqual([]);
+    expect(await t.held()).toEqual(["unknown-result"]);
+    t.db.close();
+  });
+
+  it("送信中に理由を添えて取り下げた会話の項目は、取り下げの件がその理由入りのアイテムを持ち、つながった後にそのまま送る", async () => {
+    const t = await strict();
+    const item = await t.enqueue("organizer_messages.create", "hello", { targetId: "org-1" });
+    t.replies.push(async () => {
+      expect(await t.queue.withdraw(t.owner, item.answerTag, undefined, "言い直す")).toBe("held");
+      return ok("msg-1");
+    });
+    expect(await t.run()).toBe("done");
+    expect(await t.db.count("held")).toBe(0);
+    const [withdraw] = (await t.outbox.readBatch()).items;
+    const expected = { message_id: "msg-1", organizer_id: "org-1", reason: "言い直す" };
+    expect(withdraw).toMatchObject({ operation: "organizer_messages.withdraw", targetId: "msg-1", item: expected, idempotencyKey: null });
+    expect(withdraw!.localId).toEqual(expect.any(String));
+    expect(await t.run()).toBe("done");
+    expect(t.writes().at(-1)!.items[0]).toEqual(expected);
+    t.db.close();
+  });
+
+  it("取り下げのアイテムを組めなければ、取り下げの件を置かず、元の件を保留の件に残す", async () => {
+    const t = await strict([ANSWER, PENDING_WITHDRAW]);
+    const item = await t.enqueue("organizer_messages.create", "hello", { targetId: "org-1" });
+    t.replies.push(async () => {
+      expect(await t.queue.withdraw(t.owner, item.answerTag)).toBe("held");
+      return ok("msg-1");
+    });
+    expect(await t.run()).toBe("done");
+    expect(await t.held()).toEqual(["unknown-result"]);
+    expect(await t.db.count("outbox")).toBe(0);
+    expect(t.logs).toContain("取り下げのアイテムを組めなかった");
     t.db.close();
   });
 });

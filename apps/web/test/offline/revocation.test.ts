@@ -9,6 +9,7 @@ import { prepareGuard } from "../../src/offline/guarded-commit.ts";
 import { createOutbox } from "../../src/offline/outbox.ts";
 import { applyRevocation, holdDenied, planRevocation, readLocalIndex } from "../../src/offline/revocation.ts";
 import { freshIndexedDb, openDb, signedIn } from "./support.ts";
+import { drafted } from "./drafts.ts";
 
 beforeEach(freshIndexedDb);
 
@@ -34,7 +35,7 @@ async function setup() {
     await tx.done;
   };
   const enqueue = (projectId: string, targetId: string) =>
-    outbox.enqueue(owner, { operation: "questions.answer", targetId, projectId, input: { text: "example" }, check: { version: 1 } });
+    outbox.enqueue(owner, drafted({ operation: "questions.answer", targetId, projectId, input: { text: "example" }, check: { version: 1 } }));
   const record = async () => unseal<AuthzRecord>(keys.key, (await db.get("authz", "authz"))!);
   const apply = async (lists: ListsRead) => {
     const guard = (await prepareGuard(db, owner))!;
@@ -91,14 +92,17 @@ describe("失効の反映", () => {
 
   it("送るのを一度も始めていない受け入れの確定待ちは残す", async () => {
     const { db, owner, outbox, apply } = await setup();
-    await outbox.enqueue(owner, {
-      operation: "project_transfers.accept",
-      targetId: "tr",
-      projectId: "p-new",
-      input: {},
-      check: { version: 1 },
-      transfer: { teamId: "t-a", transferId: "tr" },
-    });
+    await outbox.enqueue(
+      owner,
+      drafted({
+        operation: "project_transfers.accept",
+        targetId: "tr",
+        projectId: "p-new",
+        input: {},
+        check: { version: 1 },
+        transfer: { teamId: "t-a", transferId: "tr" },
+      }),
+    );
     await apply(read([]));
     expect(await db.count("outbox")).toBe(1);
     db.close();
