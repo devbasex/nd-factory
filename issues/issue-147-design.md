@@ -464,7 +464,7 @@ stateDiagram-v2
     offline --> online: 応答の検証の確かめが届いた
     online --> 止めた: 判定の表の「止める」
     offline --> 止めた: 判定の表の「止める」
-    登録待ち --> [*]: machines.delete
+    登録待ち --> 外した: machines.delete
     online --> 外した: machines.delete
     offline --> 外した: machines.delete
     止めた --> 外した: machines.delete
@@ -473,6 +473,8 @@ stateDiagram-v2
       消去の通知だけを受ける（決定 12）
     end note
 ```
+
+登録待ちのマシンを外したときも、マシンの行を消さずに「外した」にする。`compromised` で外したときに止めた時刻と理由（`owner_reported`）を記す先の行を残し、外した後に届く要求を「要求の検証の判定」の表の 2 の行で 401 `machine_deleted` として返すためである。
 
 止めたマシンを `online` へ戻す遷移は持たない。同じ PC をもう一度使うときは、外した後に `nd-runtime init --new-key` を打って端末の鍵の組を作り直し、新しい指紋で登録の token を発行し直す。止めたマシンでは、盗んだ側が同じ鍵を持ったままのためである。API は、全チームの止めた鍵の指紋を `machines.create` で受けない（決定 11）。`--new-key` を付けない `init` は既にある鍵を消さない。`--new-key` でも、マシンが登録待ち・`online`・`offline` の間と、消去の通知が残っている間は鍵を消さない。この間に消せるのは、確認つきの作り直しだけである（`--new-key --force` を打ち、表示したマシンの ID を打ち込む。決定 5）。ただし、一度でも止めたと nd ランタイムが知っているマシン（検証できた 401 `machine_suspended` を一度でも受けたマシン）の通知は、残っていても鍵の作り直しを妨げない（決定 5）。登録の token の期限（最後のハートビートから 90 日）を過ぎたマシンも、外したマシンと同じく消去の通知だけを受ける。
 
