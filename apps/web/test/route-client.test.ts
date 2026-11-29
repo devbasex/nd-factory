@@ -1,7 +1,10 @@
 import { createDummyTransport, createOperationClient, type DummyDoc } from "@nd-factory/contracts/client";
 import waitingCounts from "@nd-factory/contracts/generated/dummy/waiting_counts.get.json";
+import { OPERATIONS } from "@nd-factory/contracts/operations";
+import { createClock } from "@nd-factory/core/clock";
 import { describe, expect, it, vi } from "vitest";
-import { frameClientOf } from "../src/app/operations.ts";
+import { createScreenIo, frameClientOf, roleFor, routeClientOf } from "../src/app/operations.ts";
+import { ROUTE_OPERATIONS } from "../src/routes/route-operations.generated.ts";
 import type { ApiSender } from "../src/offline/api-transport.ts";
 
 const OWNER = { userId: "example-user-sub", fingerprint: "fp" };
@@ -43,5 +46,149 @@ describe("frameClientOf", () => {
     // @ts-expect-error 枠の操作でない
     await expect(client.call("approvals.answer", [{}])).rejects.toThrow(TypeError);
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe("routeClientOf", () => {
+  it("そのルートの表の操作は送信の口へ渡す", async () => {
+    const send = vi.fn<ApiSender>(async () => ({ kind: "aborted", reason: "session" }));
+    const client = routeClientOf("R6", send);
+    for (const name of ROUTE_OPERATIONS.R6) await client.call(name, [{} as never]);
+    expect(send.mock.calls.map(([call]) => call.name)).toEqual([...ROUTE_OPERATIONS.R6]);
+  });
+
+  it("ほかのルートの操作の名前は型が拒み、実行の時も送らずに投げる", async () => {
+    const send = vi.fn<ApiSender>();
+    const client = routeClientOf("R6", send);
+    // @ts-expect-error R6 の表に無い（R7 の操作）
+    await expect(client.call("questions.answer", [{}])).rejects.toThrow(TypeError);
+    // @ts-expect-error スキーマの正本に無い名前
+    await expect(client.call("nowhere.get", [{}])).rejects.toThrow(TypeError);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("どのルートのクライアントも、そのルートの表の名前だけを受ける", async () => {
+    for (const id of Object.keys(ROUTE_OPERATIONS) as (keyof typeof ROUTE_OPERATIONS)[]) {
+      const send = vi.fn<ApiSender>(async () => ({ kind: "aborted", reason: "session" }));
+      const client = routeClientOf(id, send) as { call(name: string, items: readonly unknown[]): Promise<unknown> };
+      const outside = OPERATIONS.map((op) => op.name).filter((name) => !(ROUTE_OPERATIONS[id] as readonly string[]).includes(name));
+      for (const name of outside) await expect(client.call(name, [{}]), `${id} ${name}`).rejects.toThrow(TypeError);
+      for (const name of ROUTE_OPERATIONS[id]) await client.call(name, [{}]);
+      expect(send).toHaveBeenCalledTimes(ROUTE_OPERATIONS[id].length);
+    }
+  });
+});
+
+// 全体の設計の機能一覧のうち、画面が受け持つ機能（screens.md の冒頭）
+const SCREEN_FEATURES = [...Array.from({ length: 20 }, (_, i) => `F${i + 1}`), "F24", "F25"];
+
+// ルートの操作の表のどの操作の機能（スキーマの正本の features）にも現れない機能
+function uncoveredFeatures(table: Readonly<Record<string, readonly string[]>>, features: readonly string[]): string[] {
+  const byName = new Map<string, readonly string[]>(OPERATIONS.map((op) => [op.name, op.features]));
+  const covered = new Set(Object.values(table).flatMap((names) => names.flatMap((n) => byName.get(n) ?? [])));
+  return features.filter((f) => !covered.has(f));
+}
+
+describe("受け入れ条件 26: 画面の機能と、ルートの操作の対応", () => {
+  it("F1〜F20・F24・F25 のそれぞれが、1 つ以上のルートの操作に対応する", () => {
+    expect(uncoveredFeatures(ROUTE_OPERATIONS, SCREEN_FEATURES)).toEqual([]);
+  });
+
+  it("ある機能の操作を表から消すと、その機能が対応の無い機能に出る", () => {
+    // F12（承認と差し戻し）を持つ操作をすべての行から消す
+    const f12 = new Set(OPERATIONS.filter((op) => op.features.includes("F12")).map((op) => op.name));
+    const without = Object.fromEntries(Object.entries(ROUTE_OPERATIONS).map(([id, names]) => [id, names.filter((n) => !f12.has(n))]));
+    expect(uncoveredFeatures(without, SCREEN_FEATURES)).toEqual(["F12"]);
+  });
+});
+
+const TEAM_A = "team_01935b4e-7c2a-7d10-8f3e-00000000000a";
+const TEAM_B = "team_01935b4e-7c2a-7d10-8f3e-00000000000b";
+
+describe("roleFor", () => {
+  const teams = [
+    { team_id: TEAM_A, my_role: "owner" },
+    { team_id: TEAM_B, my_role: "member" },
+  ] as const;
+
+  it("R8 は、プロジェクトの割り当て先のチームの役割を返す", () => {
+    expect(roleFor("R8", { projectId: "prj_x" }, teams, { team_id: TEAM_B })).toBe("member");
+    expect(roleFor("R8", { projectId: "prj_x" }, teams, { team_id: TEAM_A })).toBe("owner");
+  });
+
+  it("R9〜R13 は、ルートの teamId のチームの役割を返す", () => {
+    for (const route of ["R9", "R10", "R11", "R12", "R13"] as const) {
+      expect(roleFor(route, { teamId: TEAM_A }, teams, null), route).toBe("owner");
+      expect(roleFor(route, { teamId: TEAM_B }, teams, null), route).toBe("member");
+    }
+  });
+
+  it("前に開いたチームの役割でなく、対象のチームの役割を返す", () => {
+    // 持ち主のチーム（TEAM_A）のプロジェクトを開いた後でも、R9 の対象が TEAM_B なら member
+    expect(roleFor("R8", { projectId: "prj_x" }, teams, { team_id: TEAM_A })).toBe("owner");
+    expect(roleFor("R9", { teamId: TEAM_B }, teams, { team_id: TEAM_A })).toBe("member");
+  });
+
+  it("対象の行を読む前・読めないとき・行が無いときは unknown", () => {
+    expect(roleFor("R9", { teamId: TEAM_A }, null, null)).toBe("unknown");
+    expect(roleFor("R9", { teamId: "team_01935b4e-7c2a-7d10-8f3e-0000000000ff" }, teams, null)).toBe("unknown");
+    expect(roleFor("R9", {}, teams, null)).toBe("unknown");
+    expect(roleFor("R8", { projectId: "prj_x" }, teams, null)).toBe("unknown");
+    expect(roleFor("R8", { projectId: "prj_x" }, null, { team_id: TEAM_A })).toBe("unknown");
+  });
+
+  it("知らない役割の値は unknown にする", () => {
+    expect(roleFor("R9", { teamId: TEAM_A }, [{ team_id: TEAM_A, my_role: "admin" }], null)).toBe("unknown");
+  });
+
+  it("ほかのルートは役割で出し分けず unknown", () => {
+    for (const route of ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R14", "R15", "R16"] as const) {
+      expect(roleFor(route, { teamId: TEAM_A }, teams, { team_id: TEAM_A }), route).toBe("unknown");
+    }
+  });
+});
+
+describe("createScreenIo", () => {
+  const clock = createClock(() => Date.parse("2026-11-17T03:04:05Z"));
+  const auth = {
+    current: () => OWNER,
+    isCurrent: async () => true,
+    refresh: async () => true,
+    signin: async () => undefined,
+    sessionEnded: async () => undefined,
+  };
+
+  it("時刻の読み出しは、送信の口で projects.list の最初のページを読み、応答の Date を返す", async () => {
+    const send = vi.fn<ApiSender>(async () => ({
+      kind: "response",
+      status: 200,
+      result: { ok: true, results: [] },
+      retryAfter: null,
+      date: "Tue, 17 Nov 2026 03:04:00 GMT",
+      owner: OWNER,
+    }));
+    const io = createScreenIo({ send, online: () => true, device: null, auth, clock, perfNow: () => 10 });
+    const read = await io.readTime();
+    expect(send.mock.calls.map(([call]) => call.name)).toEqual(["projects.list"]);
+    expect(read?.apiNow).toBe(Date.parse("2026-11-17T03:04:00Z"));
+    expect(read?.since).toEqual({ perf: 10, wall: clock.epochMs() });
+  });
+
+  it("つながっていないときは時刻を読まずに null を返す", async () => {
+    const send = vi.fn<ApiSender>();
+    const io = createScreenIo({ send, online: () => false, device: null, auth, clock, perfNow: () => 0 });
+    expect(await io.readTime()).toBeNull();
+    expect(io.online()).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("画面に送信の口を渡さず、端末のデータ・認証・時計はそのまま渡す", () => {
+    const device = { begin: vi.fn(), apply: vi.fn(), deny: vi.fn(), readSnapshot: vi.fn(), press: vi.fn() };
+    const io = createScreenIo({ send: vi.fn<ApiSender>(), online: () => true, device: device as never, auth, clock, perfNow: () => 0 });
+    expect(io.device).toBe(device);
+    expect(io.auth).toBe(auth);
+    expect(io.clock).toBe(clock);
+    expect(Object.keys(io).sort()).toEqual(["auth", "clock", "device", "online", "readTime"]);
+    expect(createScreenIo({ send: vi.fn<ApiSender>(), online: () => true, device: null, auth, clock, perfNow: () => 0 }).device).toBeNull();
   });
 });

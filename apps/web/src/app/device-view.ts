@@ -79,7 +79,7 @@ type SnapshotRead =
   | { kind: "none" | "held" | "session" };
 
 // 画面の読み書きが使う端末のデータの入口（#28 の詳細設計の「そろえ方」）
-type ScreenDevice = {
+export type ScreenDevice = {
   begin: Sync["begin"];
   apply: Sync["apply"];
   deny: Sync["deny"];

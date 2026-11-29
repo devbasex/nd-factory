@@ -1,14 +1,21 @@
 import type { CallResult } from "@nd-factory/contracts/client";
 import type { ItemOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
-import type { ApiReply, ApiSender } from "../offline/api-transport.ts";
+import type { Clock } from "@nd-factory/core/clock";
+import type { ApiReply, ApiSender, SessionOwner } from "../offline/api-transport.ts";
+import { readApiTime } from "../offline/resend-time.ts";
+import { ROUTE_OPERATIONS } from "../routes/route-operations.generated.ts";
+import type { RouteId } from "../routes/route-table.ts";
+import type { ScreenDevice } from "./device-view.ts";
 
-// 呼べる操作を型で絞ったクライアント。送信は送信の口に任せ、クライアントは名前と結果の型を絞るだけにする
+// 呼べる操作を型で絞ったクライアントと、画面の読み書きが使う口。送信は送信の口に任せ、クライアントは名前と結果の型を絞るだけにする。
+// 画面は送信の口を持たず、ここで作ったクライアントと口だけを受ける（#28 の詳細設計の「ルートごとのクライアント」）
 
 // 枠（どのルートでも出る画面の外側）が読む操作。画面一覧の R2 と R16 の行にある 4 つ
 const FRAME_OPERATIONS = ["waiting_counts.get", "organizers.list", "teams.list", "projects.list"] as const;
 
-const CLIENT_OPERATIONS = { frame: FRAME_OPERATIONS } as const;
+// ルートごとの操作は、画面の文書の画面一覧の表から作った ROUTE_OPERATIONS だけを正にする
+const CLIENT_OPERATIONS = { ...ROUTE_OPERATIONS, frame: FRAME_OPERATIONS } as const;
 
 type ClientKey = keyof typeof CLIENT_OPERATIONS;
 
@@ -40,4 +47,74 @@ function clientOf<K extends ClientKey>(key: K, send: ApiSender): RouteClient<K> 
 // 枠の 4 つの操作だけを受けるクライアント
 export function frameClientOf(send: ApiSender): RouteClient<"frame"> {
   return clientOf("frame", send);
+}
+
+// そのルートの、画面一覧の表の操作だけを受けるクライアント
+export function routeClientOf<R extends RouteId>(route: R, send: ApiSender): RouteClient<R> {
+  return clientOf(route, send);
+}
+
+// ルートの値（react-router の params）
+export type RouteParams = Readonly<Partial<Record<string, string>>>;
+
+// teams.list の行のうち、役割を決めるのに読む項目
+export type TeamRow = { readonly team_id: string; readonly my_role: string };
+// 読めた teams.list の行。読む前と読めないときは null
+export type TeamsRead = readonly TeamRow[] | null;
+// projects.get の結果のうち、割り当て先のチームを決める項目
+export type ProjectRead = { readonly team_id: string };
+
+export type Role = "owner" | "member" | "unknown";
+
+const TEAM_ROUTES: ReadonlySet<RouteId> = new Set(["R9", "R10", "R11", "R12", "R13"]);
+
+// 対象のチームの行の my_role を返す。対象は R8 がプロジェクトの割り当て先、R9〜R13 がルートの teamId。
+// ほかのルートは役割で出し分けない。対象の行を読む前・読めないとき・知らない役割の値は unknown
+export function roleFor(route: RouteId, params: RouteParams, teams: TeamsRead, project: ProjectRead | null): Role {
+  const teamId = route === "R8" ? project?.team_id : TEAM_ROUTES.has(route) ? params["teamId"] : undefined;
+  if (teamId === undefined || teams === null) return "unknown";
+  const role = teams.find((t) => t.team_id === teamId)?.my_role;
+  return role === "owner" || role === "member" ? role : "unknown";
+}
+
+export type TimeRead = Awaited<ReturnType<typeof readApiTime>>;
+
+// 画面が使う認証の扱い。照合とサインインのやり直しは起動の組み立てが持つ
+export type ScreenAuth = {
+  current(): SessionOwner | null;
+  isCurrent(owner: SessionOwner): Promise<boolean>;
+  refresh(): Promise<boolean>;
+  signin(returnTo: string): Promise<void>;
+  sessionEnded(owner: SessionOwner): Promise<void>;
+};
+
+export type ScreenIo = {
+  online(): boolean;
+  // 送り直しの直前に API の時刻を読む。つながっていなければ読まずに null
+  readTime(): Promise<TimeRead | null>;
+  // 端末のデータを使えないときは null
+  device: ScreenDevice | null;
+  auth: ScreenAuth;
+  clock: Clock;
+};
+
+export type ScreenIoDeps = {
+  send: ApiSender;
+  online: () => boolean;
+  device: ScreenDevice | null;
+  auth: ScreenAuth;
+  clock: Clock;
+  // 送り方と同じ単調な時計
+  perfNow: () => number;
+};
+
+// 画面の読み書きが使う口を 1 つにまとめる。送信の口は時刻の読み出しの中に閉じ、画面へは渡さない
+export function createScreenIo(d: ScreenIoDeps): ScreenIo {
+  return {
+    online: d.online,
+    readTime: async () => (d.online() ? readApiTime(d.send, { perfNow: d.perfNow, wallNow: () => d.clock.epochMs() }) : null),
+    device: d.device,
+    auth: d.auth,
+    clock: d.clock,
+  };
 }
