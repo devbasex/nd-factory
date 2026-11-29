@@ -322,12 +322,82 @@ describe("pickDummy", () => {
     const ids = Array.from({ length: CREATED_COMMENT_IDS.length }, (_, i) => `apr_01935b4e-7c2a-7d10-8f3e-${(90 + i).toString(16).padStart(12, "0")}`);
     const resultOf = (id: string) => ({ ok: true, item: { review_id: id, state: "waiting" } });
     const get = defineOperation({ ...FIXTURE_REVIEW_GET, examples: { ...FIXTURE_REVIEW_GET.examples, after: { ...FIXTURE_REVIEW_GET.examples?.after, "fixture_reviews.create": ids.map(resultOf) } } });
+    const create = defineOperation({
+      name: "fixture_reviews.create",
+      features: ["F1"],
+      access: "write",
+      delegationKind: "run",
+      item: z.strictObject({ title: z.string() }),
+      result: okItem(z.strictObject({ review_id: z.string(), state: z.enum(["waiting"]) })),
+      after: [{ read: "fixture_reviews.get", target: "result.item.review_id" }],
+      examples: { normal: ids.map(resultOf), edge: [] },
+      owner: "#28",
+    });
     const getDoc = buildDummy(get) as DummyDoc;
     for (const id of ids.slice(0, 3)) {
       // 結果の ID の組は毎回初めての組なので、組の中の何件目はいつも 1
       const after = logOf({ [`fixture_reviews.get ${id}`]: [{ write: "fixture_reviews.create", kind: "create", nth: 1, resultId: id }] });
-      expect(pickDummy(getDoc, get, { review_id: id }, pickOf({ after })).body, id).toEqual(resultOf(id));
+      expect(pickDummy(getDoc, get, { review_id: id }, pickOf({ after }), 0, undefined, [get, create]).body, id).toEqual(resultOf(id));
     }
+  });
+
+  it("作った見本は checkAfter が照らす ID の項目で引き、先に並んだ見本のほかの項目が結果の ID と同じでもその見本を返さない", () => {
+    const ids = Array.from({ length: CREATED_COMMENT_IDS.length + 1 }, (_, i) => `apr_01935b4e-7c2a-7d10-8f3e-${(100 + i).toString(16).padStart(12, "0")}`);
+    // k 件目の見本は、参照先の ID に k+1 件目の結果の ID を持つ
+    const resultOf = (k: number) => ({ ok: true, item: { review_id: ids[k] ?? "", parent_id: ids[k + 1] ?? "" } });
+    const shape = okItem(z.strictObject({ review_id: z.string(), parent_id: z.string() }));
+    const samples = CREATED_COMMENT_IDS.map((_, k) => resultOf(k));
+    const get = defineOperation({
+      name: "fixture_reviews.get",
+      features: ["F1"],
+      access: "read",
+      delegationKind: "read",
+      item: z.strictObject({ review_id: z.string() }),
+      result: shape,
+      examples: { normal: [resultOf(0)], edge: [], after: { "fixture_reviews.create": samples } },
+      owner: "#28",
+    });
+    const create = defineOperation({
+      name: "fixture_reviews.create",
+      features: ["F1"],
+      access: "write",
+      delegationKind: "run",
+      item: z.strictObject({ title: z.string() }),
+      result: shape,
+      after: [{ read: "fixture_reviews.get", target: "result.item.review_id" }],
+      examples: { normal: samples, edge: [] },
+      owner: "#28",
+    });
+    const getDoc = buildDummy(get) as DummyDoc;
+    const id = ids[1] ?? "";
+    const after = logOf({ [`fixture_reviews.get ${id}`]: [{ write: "fixture_reviews.create", kind: "create", nth: 1, resultId: id }] });
+    expect(pickDummy(getDoc, get, { review_id: id }, pickOf({ after }), 0, undefined, [get, create]).body).toEqual(resultOf(1));
+    // 一覧は行の ID で引く。本文に別の作った行の ID を置いた見本があっても、その行を返さない
+    const list = doc("fixture_comments.list");
+    const created = list.after["fixture_comments.create"] as Array<Record<string, unknown>>;
+    const decoy = { ...list, after: { ...list.after, "fixture_comments.create": created.map((r, k) => (k === 0 ? { ...r, body: CREATED_COMMENT_IDS[1] } : r)) } };
+    const entries: AfterEntry[] = [{ write: "fixture_comments.create", kind: "create", nth: 1, resultId: CREATED_COMMENT_IDS[1] ?? "" }];
+    const body = listBody(pickDummy(decoy, FIXTURE_COMMENT_LIST, listItem, pickOf({ after: logOf({ [`fixture_comments.list ${THREAD_ID}`]: entries }) })));
+    expect(body.items.at(-1)).toEqual(created[1]);
+  });
+
+  it("異なる会話への作成を同じ要求で送ると、作った件数を会話ごとに数え、前の会話への作成を後の会話の位置に足さない", async () => {
+    const create = doc("fixture_comments.create");
+    const OTHER_THREAD = "spr_01935b4e-7c2a-7d10-8f3e-0000000000cc";
+    const KEY_2 = "01935b4e-7c2a-7d10-8f3e-0000000000bb";
+    // 後の会話には、見本の上限の 1 つ手前まで作った記録がある
+    const n = CREATED_COMMENT_IDS.length - 1;
+    const made = Array.from({ length: n }, (_, i): AfterEntry => ({ write: "fixture_comments.create", kind: "create", nth: i + 1, resultId: CREATED_COMMENT_IDS[i] ?? "" }));
+    const after = logOf({ [`fixture_comments.list ${OTHER_THREAD}`]: made });
+    const transport = createDummyTransport(docs, () => pickOf({ after }), SCREEN_FIXTURE_OPERATIONS);
+    const items = [
+      { body: "a", thread_id: THREAD_ID, idempotency_key: KEY },
+      { body: "b", thread_id: OTHER_THREAD, idempotency_key: KEY_2 },
+    ];
+    expect(await transport(FIXTURE_COMMENT_CREATE, items)).toEqual({ status: 200, body: [create.normal[0], create.normal[n]] });
+    // 同じ会話への 2 件は、要求の中で位置を進める
+    const same = [items[0], { ...items[0], idempotency_key: KEY_2 }];
+    expect(await transport(FIXTURE_COMMENT_CREATE, same)).toEqual({ status: 200, body: [create.normal[0], create.normal[1]] });
   });
 
   it("冪等の再送と新規の作成を同じ要求で送ると、新規の作成だけで成功の結果の位置を進める", async () => {

@@ -149,11 +149,18 @@ function resultFieldOf(result: unknown, field: string): string | null {
   return typeof id === "string" ? id : null;
 }
 
-// その書き込みが既に作った件数。アイテムから取れる組は組ごとの作った記録の数、成功の結果から取れる組は、
-// 成功の結果の見本のうち、その結果の ID の組に作った記録があるものの数を数え、多いほうを返す
-function createdCountOf(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPick): number {
-  const createdBy = (read: string, id: string) => pick.after(read, id).some((e) => e.kind === "create" && e.write === op.name);
-  const counts = itemTargetsOf(op, item).map(([read, id]) => pick.after(read, id).filter((e) => e.kind === "create" && e.write === op.name).length);
+// 同じ要求の前のアイテムが、読み出しの名前と対象の ID の組ごとに新しく作った件数
+export type CreatedInRequest = (read: string, id: string) => number;
+
+const NONE_CREATED: CreatedInRequest = () => 0;
+
+// その書き込みが既に作った件数。アイテムから取れる組は、組ごとの作った記録の数と、同じ要求の前のアイテムがその組に作った件数の和。
+// 成功の結果から取れる組は、成功の結果の見本のうち、その結果の ID の組に作った記録があるか同じ要求の前のアイテムが作ったものの数。多いほうを返す
+function createdCountOf(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPick, created: CreatedInRequest): number {
+  const createdBy = (read: string, id: string) => created(read, id) > 0 || pick.after(read, id).some((e) => e.kind === "create" && e.write === op.name);
+  const counts = itemTargetsOf(op, item).map(
+    ([read, id]) => pick.after(read, id).filter((e) => e.kind === "create" && e.write === op.name).length + created(read, id),
+  );
   for (const [read, field] of resultTargetsOf(op)) {
     counts.push(
       doc.normal.filter((result) => {
@@ -207,19 +214,23 @@ function sampleKey(entry: AfterEntry): string {
   return afterSampleKey(entry.write, entry.discriminator);
 }
 
-// 作った行の見本のうち、成功の結果の ID を項目の値に持つもの（一覧は行、1 件の読み出しは結果の item の項目）。
-// 生成の照らし（checkAfter）が、k 件目の見本が k 件目の成功の結果と同じ ID を持ち、結果の ID が重ならないことを保つ
-function createdSampleOf(sample: readonly unknown[], resultId: string, list: boolean): unknown | null {
-  const found = sample.find((s) => {
-    const row = list ? s : isRow(s) ? s["item"] : undefined;
-    return isRow(row) && Object.values(row).includes(resultId);
-  });
-  return found ?? null;
+// 作った行の見本のうち、生成の照らし（checkAfter）が照らす ID の項目の値が成功の結果の ID と同じもの。
+// 一覧は行の ID（rowIdOf）、1 件の読み出しは、書き込みの反映先が指定する結果の項目（result.item.<項目>）の、見本の item の値で引く。
+// 見本の本文や参照先の ID など、ほかの項目の値は見ない。checkAfter が、k 件目の見本が k 件目の成功の結果と同じ ID を持ち、結果の ID が重ならないことを保つ
+function createdSampleOf(sample: readonly unknown[], resultId: string, idOf: (s: unknown) => string | null): unknown | null {
+  return sample.find((s) => idOf(s) === resultId) ?? null;
+}
+
+// 1 件の読み出しの、作った見本を引く ID の項目。書き込みの定義の反映先のうち、この読み出しへ結果の ID で反映するもの（result.item.<項目>）の項目。
+// 書き込みが操作の表に無いか、そうした反映先が無ければ null
+function createdFieldOf(ops: readonly OperationDef[], write: string, read: string): string | null {
+  const target = ops.find((o) => o.name === write)?.after.find((a) => a.read === read && a.target.startsWith("result.item."));
+  return target === undefined ? null : target.target.slice("result.item.".length);
 }
 
 // 書いた後の記録の並びを、読み出しの見本へ先頭から当てはめる。一覧は normal の行に作った行を足し、変えた行を替えて足す行を足す。
 // 1 件の読み出しは、見本のある最後の書き込みの見本を返す。作った行の見本は成功の結果の ID で引く。当てはまる見本が 1 つも無ければ null
-function applyAfter(doc: DummyDoc, op: OperationDef, base: unknown, entries: readonly AfterEntry[]): unknown | null {
+function applyAfter(doc: DummyDoc, op: OperationDef, base: unknown, entries: readonly AfterEntry[], ops: readonly OperationDef[]): unknown | null {
   const found = entries.flatMap((e) => {
     const sample = doc.after[sampleKey(e)];
     return sample === undefined ? [] : [{ e, sample }];
@@ -229,14 +240,18 @@ function applyAfter(doc: DummyDoc, op: OperationDef, base: unknown, entries: rea
     const last = found.at(-1);
     if (last === undefined) return null;
     const { e, sample } = last;
-    if (Array.isArray(sample)) return e.kind === "create" ? createdSampleOf(sample, e.resultId, false) : (sample[0] ?? null);
+    if (Array.isArray(sample)) {
+      if (e.kind !== "create") return sample[0] ?? null;
+      const field = createdFieldOf(ops, e.write, op.name);
+      return field === null ? null : createdSampleOf(sample, e.resultId, (s) => resultFieldOf(s, field));
+    }
     return e.kind === "modify" ? (sample[e.rowId]?.row ?? null) : null;
   }
   if (!isRow(base) || !Array.isArray(base["items"])) return null;
   let rows: unknown[] = [...base["items"]];
   for (const { e, sample } of found) {
     if (e.kind === "create" && Array.isArray(sample)) {
-      const row = createdSampleOf(sample, e.resultId, true);
+      const row = createdSampleOf(sample, e.resultId, rowIdOf);
       if (row !== null) rows.push(row);
     } else if (e.kind === "modify" && !Array.isArray(sample)) {
       const change = sample[e.rowId];
@@ -249,7 +264,7 @@ function applyAfter(doc: DummyDoc, op: OperationDef, base: unknown, entries: rea
 }
 
 // 読み出しの見本の選び方（設計の「ダミーのクエリパラメータ」の選択順の表の 5・6 行）
-function pickRead(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPick, index: number): Reply {
+function pickRead(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPick, index: number, ops: readonly OperationDef[]): Reply {
   let base: unknown;
   const projects = isRow(item) ? item["project_ids"] : undefined;
   if (doc.byProject !== null && Array.isArray(projects) && projects.length === 1) {
@@ -266,16 +281,16 @@ function pickRead(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPic
   for (const id of ids) {
     const entries = pick.after(op.name, id);
     if (entries.length === 0) continue;
-    const applied = applyAfter(doc, op, base, entries);
+    const applied = applyAfter(doc, op, base, entries, ops);
     if (applied !== null) return { status: 200, body: applied };
   }
   return { status: 200, body: base };
 }
 
 // 書き込みの見本の選び方。冪等の鍵の成功済み・failure・empty・成功の順に当てはめる。
-// 行を作る書き込みは、反映先の組の作った件数 k と、同じ要求の前のアイテムが新しく作った件数 created の和の次の成功の結果を返し、
+// 行を作る書き込みは、反映先の組の作った件数 k（同じ要求の前のアイテムがその組に新しく作った件数 created を含む）の次の成功の結果を返し、
 // 見本の上限を超えれば要求全体の 503。冪等の再送と失敗したアイテムは created に数えない
-function pickWrite(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPick, index: number, created: number): Reply {
+function pickWrite(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPick, index: number, created: CreatedInRequest): Reply {
   const key = keyOf(item);
   if (key !== null) {
     const replayed = pick.replay(key);
@@ -289,16 +304,25 @@ function pickWrite(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPi
   }
   if (pick.scenario === "empty" && doc.empty !== null) return { status: 200, body: doc.empty };
   if (doc.normal.length === 0) return UNAVAILABLE;
-  const made = createdCountOf(doc, op, item, pick);
+  const made = createdCountOf(doc, op, item, pick, created);
   if (made < 0) return { status: 200, body: doc.normal[index % doc.normal.length] };
-  const result = doc.normal[made + created];
+  const result = doc.normal[made];
   return result === undefined ? UNAVAILABLE : { status: 200, body: result };
 }
 
 // 要素 1 件に返すものを、生成したダミーの見本から選ぶ（設計の「ダミーのクエリパラメータ」の選択順）。
 // 要求全体の誤りは status が 200 でない値で返す。値を作らず、行を絞らず、見本の値を書き換えない（1 回だけ返す値の null を除く）。
-// つながっていないとき（選択順の 1 行目）は送り手が扱う。index は要求の中の位置、created は同じ要求の前のアイテムが新しく作った件数
-export function pickDummy(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPick, index = 0, created = 0): Reply {
+// つながっていないとき（選択順の 1 行目）は送り手が扱う。index は要求の中の位置、created は同じ要求の前のアイテムが組ごとに新しく作った件数、
+// ops は 1 件の読み出しで作った見本を引く項目を、書き込みの反映先から取るための操作の表
+export function pickDummy(
+  doc: DummyDoc,
+  op: OperationDef,
+  item: unknown,
+  pick: DummyPick,
+  index = 0,
+  created: CreatedInRequest = NONE_CREATED,
+  ops: readonly OperationDef[] = OPERATIONS,
+): Reply {
   if (pick.scenario === "error") return UNAVAILABLE;
   if (pick.scenario === "notFound") return { status: 200, body: NOT_FOUND };
   if (op.access === "write") return pickWrite(doc, op, item, pick, index, created);
@@ -306,28 +330,44 @@ export function pickDummy(doc: DummyDoc, op: OperationDef, item: unknown, pick: 
     if (doc.empty !== null) return { status: 200, body: doc.empty };
     return doc.normal.length === 0 ? UNAVAILABLE : { status: 200, body: doc.normal[index % doc.normal.length] };
   }
-  return pickRead(doc, op, item, pick, index);
+  return pickRead(doc, op, item, pick, index, ops);
 }
 
 // 生成したダミーから、要求の各要素に結果を 1 件ずつ組んで返す。選び方は要求ごとに読む。
-// つながっていなければ fetch と同じく TypeError で送らず、要素の 1 つでも要求全体の誤りならその誤りを返す
-export function createDummyTransport<N extends string>(dummies: Readonly<Record<N, DummyDoc | null>>, pick: () => DummyPick): Transport {
+// つながっていなければ fetch と同じく TypeError で送らず、要素の 1 つでも要求全体の誤りならその誤りを返す。
+// ops は操作の表で、テストは同じ defineOperation で組んだ操作の表を渡せる
+export function createDummyTransport<N extends string>(
+  dummies: Readonly<Record<N, DummyDoc | null>>,
+  pick: () => DummyPick,
+  ops: readonly OperationDef[] = OPERATIONS,
+): Transport {
   const table = dummies as Readonly<Record<string, DummyDoc | null | undefined>>;
   return async (op, items) => {
     const now = pick();
     if (now.offline) throw new TypeError("ダミーのつながりが無い");
     const doc = table[op.name] ?? null;
     if (doc === null) return UNAVAILABLE;
-    // 新しく作った件数は、成功して新しく作ったアイテム（冪等の再送でも失敗でもないもの）だけで進める
-    let created = 0;
+    // 新しく作った件数は、成功して新しく作ったアイテム（冪等の再送でも失敗でもないもの）だけで、反映先の組（読み出しの名前・対象の ID）ごとに進める
+    const createdCounts = new Map<string, number>();
+    const pairKey = (read: string, id: string) => JSON.stringify([read, id]);
+    const created: CreatedInRequest = (read, id) => createdCounts.get(pairKey(read, id)) ?? 0;
     const replies = items.map((item, i) => {
       const key = keyOf(item);
       const replayed = key !== null && now.replay(key) !== null;
-      const reply = pickDummy(doc, op, item, now, i, created);
+      const reply = pickDummy(doc, op, item, now, i, created, ops);
       // 成功を返す書き込みが、変えた後の見本の無い行を指すなら、成功を返さずに要求全体の 503 にする（再読み込みで反映されない成功を返さない）
       const succeeded = op.access === "write" && reply.status === 200 && isRow(reply.body) && reply.body["ok"] === true;
       if (succeeded && lacksChangedRow(table, op, item)) return UNAVAILABLE;
-      if (succeeded && !replayed) created += 1;
+      if (succeeded && !replayed) {
+        const pairs = [
+          ...itemTargetsOf(op, item),
+          ...resultTargetsOf(op).flatMap(([read, field]): Array<[string, string]> => {
+            const id = resultFieldOf(reply.body, field);
+            return id === null ? [] : [[read, id]];
+          }),
+        ];
+        for (const [read, id] of pairs) createdCounts.set(pairKey(read, id), created(read, id) + 1);
+      }
       return reply;
     });
     const failed = replies.find((r) => r.status !== 200);
