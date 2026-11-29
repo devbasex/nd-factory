@@ -109,7 +109,7 @@ export type Outbox = {
   countPending(owner: Owner): Promise<{ confirm: number; queued: number; held: number }>;
 };
 
-/** 件の識別子。新しい形式は localId、旧形式は今までの冪等キー（今の answerTag を変えないため） */
+/** 件の識別子。新しい形式は localId、旧形式は今までの冪等キー（今の answerTag を変えないため）。テストが確かめるために書き出す @internal */
 export function localIdOf(body: Pick<OutboxBody, "localId" | "idempotencyKey">): string {
   const id = body.localId ?? body.idempotencyKey;
   if (id === null) throw new Error("件の識別子が無い");
