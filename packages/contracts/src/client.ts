@@ -223,7 +223,8 @@ function isProjectTarget(ctx: DummyContext, read: string, path: AfterPath): bool
 
 // 行を作る書き込みが選べる成功の結果の並び（先頭の AFTER_ROWS 件）。プロジェクト別の一覧へアイテムの project_id で作る反映先があれば、
 // 作った行の見本（成功の結果の行の ID で引く）がそのプロジェクトの行である結果だけに絞る。
-// 作った件数（createdCountOf）はプロジェクトごとに数えるため、絞った並びの何件目かと組になる（別のプロジェクトの行の見本と組の結果を返さない）
+// 作った件数（createdCountOf）は、アイテムから取れる組はプロジェクトごとに、成功の結果から取れる組はこの絞った並びの中で数えるため、
+// 絞った並びの何件目かと組になる（別のプロジェクトの行の見本と組の結果を返さない。別のプロジェクトで作った結果を数えて見本を飛ばさない）
 function createPoolOf(doc: DummyDoc, op: OperationDef, item: unknown, ctx: DummyContext): unknown[] {
   let pool = doc.normal.slice(0, AFTER_ROWS);
   for (const t of targetsOf(op, item, ctx)) {
@@ -235,6 +236,27 @@ function createPoolOf(doc: DummyDoc, op: OperationDef, item: unknown, ctx: Dummy
   return pool;
 }
 
+// 既にある行を変える書き込みが選べる成功の結果の並び。プロジェクト別の一覧で既にある行を変える反映先があれば、成功の結果が
+// 変える行の ID（一覧の行自身の ID の項目）や所属のプロジェクトの ID（PROJECT_FIELD）を持つとき、変えた後の見本の行と同じ値の結果だけに絞る
+// （別のプロジェクトの別の行を指す成功を返さない）。結果がその項目を持たなければ絞らない。変えた後の見本が無い行は lacksChangedRow が断つ
+function modifyPoolOf(doc: DummyDoc, op: OperationDef, item: unknown, ctx: DummyContext): unknown[] {
+  let pool = doc.normal;
+  for (const a of op.after) {
+    const path = afterPathOf(a.target);
+    if (path === null || !isProjectTarget(ctx, a.read, path)) continue;
+    const sample = ctx.docs[a.read]?.after[afterSampleKey(op.name, discriminatorOf(item, a.discriminator))];
+    const rowField = rowFieldOf(ctx.ops, a.read);
+    const rowId = changedRowIdOf(ctx.ops, a, item);
+    if (sample === undefined || Array.isArray(sample) || rowField === null || rowId === null || !Object.hasOwn(sample, rowId)) continue;
+    const change = sample[rowId];
+    if (!isChange(change)) continue;
+    const project = projectOf(change.row);
+    const agrees = (value: string | null, want: string | null) => value === null || value === want;
+    pool = pool.filter((result) => agrees(resultItemFieldOf(result, rowField), rowId) && agrees(resultItemFieldOf(result, PROJECT_FIELD), project));
+  }
+  return pool;
+}
+
 // 同じ要求の前のアイテムが、読み出しの名前と対象の ID の組ごとに新しく作った件数
 export type CreatedInRequest = (read: string, id: string) => number;
 
@@ -242,9 +264,16 @@ const NONE_CREATED: CreatedInRequest = () => 0;
 
 // その書き込みが既に作った件数。行を作る反映先（種類が create）だけを数え、既にある対象を変える反映先は数えない。
 // アイテムから取れる組は、組ごとの作った記録の数と、同じ要求の前のアイテムがその組に作った件数の和。
-// 成功の結果から取れる組は、成功の結果の見本のうち、その結果の ID の組に作った記録があるか同じ要求の前のアイテムが作ったものの数。
-// 多いほうを返し、行を作る反映先が無ければ -1
-function createdCountOf(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPick, created: CreatedInRequest, ctx: DummyContext): number {
+// 成功の結果から取れる組は、選べる結果の並び（pool。createPoolOf）のうち、その結果の ID の組に作った記録があるか同じ要求の前のアイテムが作ったものの数。
+// 候補と同じ範囲で数えるため、別のプロジェクトで作った結果を数えない。多いほうを返し、行を作る反映先が無ければ -1
+function createdCountOf(
+  op: OperationDef,
+  item: unknown,
+  pick: DummyPick,
+  created: CreatedInRequest,
+  ctx: DummyContext,
+  pool: readonly unknown[],
+): number {
   const createsOf = (read: string, id: string) => pick.after(read, id).filter((e) => e.kind === "create" && e.write === op.name).length;
   const counts = targetsOf(op, item, ctx)
     .filter((t) => t.kind === "create")
@@ -253,7 +282,7 @@ function createdCountOf(doc: DummyDoc, op: OperationDef, item: unknown, pick: Du
         const id = afterTargetIdOf(path, item, null);
         return id === null ? 0 : createsOf(read, id) + created(read, id);
       }
-      return doc.normal.filter((result) => {
+      return pool.filter((result) => {
         const id = afterTargetIdOf(path, item, result);
         return id !== null && (created(read, id) > 0 || createsOf(read, id) > 0);
       }).length;
@@ -304,12 +333,17 @@ function lacksChangedRow(ctx: DummyContext, op: OperationDef, item: unknown, res
 
 // プロジェクト別の一覧へプロジェクトの ID を反映先にして既にある行を変える書き込みの、変えた後の行が、反映先のプロジェクト
 // （アイテムか成功の結果の project_id。書いた後の記録はこのプロジェクトにひも付く）の行か。
-// 違えば、読み直した一覧（applyAfter は別のプロジェクトの行を混ぜない）に変更が出ないため、成功を返さない。ほかの反映先は照らさない
+// 違えば、読み直した一覧（applyAfter は別のプロジェクトの行を混ぜない）に変更が出ないため、成功を返さない。
+// 成功の結果が行の ID か project_id を持つなら、それも変えた後の行と同じかを照らす（別の行を指す成功を返さない。選び方は modifyPoolOf）。ほかの反映先は照らさない
 function changedInProject(ctx: DummyContext, target: AfterTarget, item: unknown, result: unknown, change: AfterChange): boolean {
   const path = afterPathOf(target.target);
   if (path === null || !isProjectTarget(ctx, target.read, path)) return true;
   const project = afterTargetIdOf(path, item, result);
-  return project !== null && projectOf(change.row) === project;
+  if (project === null || projectOf(change.row) !== project) return false;
+  const rowField = rowFieldOf(ctx.ops, target.read);
+  const resultRow = rowField === null ? null : resultItemFieldOf(result, rowField);
+  const resultProject = resultItemFieldOf(result, PROJECT_FIELD);
+  return (resultRow === null || resultRow === rowIdOf(change.row, rowField)) && (resultProject === null || resultProject === project);
 }
 
 // プロジェクト別の一覧へ、プロジェクトの ID を反映先にして行を作る書き込みの、作った行の見本（成功の結果の ID で引く）が、そのプロジェクトの行か。
@@ -420,7 +454,8 @@ function pickRead(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPic
 // 書き込みの見本の選び方。冪等の鍵の成功済み・failure・empty・成功の順に当てはめる。
 // 行を作る反映先を持つ書き込みは、反映先の組の作った件数 k（同じ要求の前のアイテムがその組に新しく作った件数 created を含む）の次の成功の結果を、
 // 選べる結果の並び（createPoolOf。プロジェクト別の一覧へ作るなら、そのプロジェクトの行の見本と組の結果だけ）から返し、
-// 並びを使い切れば要求全体の 503（並びは見本の上限 AFTER_ROWS 件まで。生成の照らしが照らす件数）。冪等の再送と失敗したアイテムは created に数えない。既にある対象を変えるだけの書き込みは要求の中の位置で選ぶ
+// 並びを使い切れば要求全体の 503（並びは見本の上限 AFTER_ROWS 件まで。生成の照らしが照らす件数）。冪等の再送と失敗したアイテムは created に数えない。
+// 既にある対象を変えるだけの書き込みは、選べる結果の並び（modifyPoolOf。プロジェクト別の一覧なら変えた後の行と同じ ID の結果だけ）から要求の中の位置で選ぶ
 function pickWrite(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPick, at: WriteAt, ctx: DummyContext): Reply {
   const { index, created, fingerprint } = at;
   const key = keyOf(item);
@@ -435,9 +470,13 @@ function pickWrite(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPi
   }
   if (pick.scenario === "empty" && doc.empty !== null) return { status: 200, body: doc.empty };
   if (doc.normal.length === 0) return UNAVAILABLE;
-  const made = createdCountOf(doc, op, item, pick, created, ctx);
-  if (made < 0) return { status: 200, body: doc.normal[index % doc.normal.length] };
-  const result = createPoolOf(doc, op, item, ctx)[made];
+  const pool = createPoolOf(doc, op, item, ctx);
+  const made = createdCountOf(op, item, pick, created, ctx, pool);
+  if (made < 0) {
+    const changes = modifyPoolOf(doc, op, item, ctx);
+    return changes.length === 0 ? UNAVAILABLE : { status: 200, body: changes[index % changes.length] };
+  }
+  const result = pool[made];
   return result === undefined ? UNAVAILABLE : { status: 200, body: result };
 }
 

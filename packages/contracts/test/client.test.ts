@@ -351,6 +351,58 @@ describe("pickDummy", () => {
     expect(listBody(read).items.map((r) => r["board_id"])).toContain(boardIdOf(1));
   });
 
+  it("プロジェクト別の一覧と作った ID の 1 件の読み出しの両方へ作る書き込みは、別のプロジェクトで作った結果を数えずに、そのプロジェクトの見本を順に返す", async () => {
+    const list = boardListWith({ "fixture_boards.create": createdBoards });
+    const get = defineOperation({
+      name: "fixture_boards.get",
+      features: ["F1"],
+      access: "read",
+      delegationKind: "read",
+      item: z.strictObject({ board_id: z.string() }),
+      result: okItem(z.strictObject({ board_id: z.string(), project_id: z.string(), title: z.string() })),
+      examples: { normal: [{ ok: true, item: createdBoards[0] }], edge: [], after: { "fixture_boards.create": createdBoards.map((b) => ({ ok: true, item: b })) } },
+      owner: "#28",
+    });
+    const create = defineOperation({
+      ...boardCreate,
+      after: [
+        { read: "fixture_boards.list", target: "item.project_id" },
+        { read: "fixture_boards.get", target: "result.item.board_id" },
+      ],
+    });
+    const ops = [list, get, create];
+    expect(checkAfter(ops)).toEqual([]);
+    const table = {
+      "fixture_boards.list": buildDummy(list) as DummyDoc,
+      "fixture_boards.get": buildDummy(get) as DummyDoc,
+      "fixture_boards.create": buildDummy(create) as DummyDoc,
+    };
+    const normal = table["fixture_boards.create"].normal;
+    // 作った記録は、一覧のプロジェクトの組と、作った ID の 1 件の読み出しの組の両方に残る
+    const madeAt = (ks: number[]) =>
+      logOf(
+        Object.fromEntries(
+          [PROJECT_A, PROJECT_B].flatMap((project) => {
+            const inProject = ks.filter((k) => boardProjectOf(k) === project);
+            const listed: [string, AfterEntry[]] = [
+              `fixture_boards.list ${project}`,
+              inProject.map((k, i) => ({ write: "fixture_boards.create", kind: "create", nth: i + 1, resultId: boardIdOf(k) })),
+            ];
+            const got = inProject.map((k): [string, AfterEntry[]] => [`fixture_boards.get ${boardIdOf(k)}`, [{ write: "fixture_boards.create", kind: "create", nth: 1, resultId: boardIdOf(k) }]]);
+            return [listed, ...got];
+          }),
+        ),
+      );
+    const send = (project: string, after: DummyPick["after"]) =>
+      createDummyTransport(table, () => pickOf({ after }), ops)(create, [{ title: "t", project_id: project }]);
+    // A で 1 件作った後も、B の最初の見本から返し、B の 2 回目も成功する
+    expect(await send(PROJECT_B, madeAt([0]))).toEqual({ status: 200, body: [normal[1]] });
+    expect(await send(PROJECT_B, madeAt([0, 1]))).toEqual({ status: 200, body: [normal[3]] });
+    // A は A の見本の順に進み、B で作った結果を数えない
+    expect(await send(PROJECT_A, madeAt([0, 1, 3]))).toEqual({ status: 200, body: [normal[2]] });
+    expect((await send(PROJECT_B, madeAt([0, 1, 3]))).status).toBe(503);
+  });
+
   it("プロジェクト別の一覧で既にある行を変える書き込みは、変えた後の行が反映先のプロジェクトの行でなければ成功を返さずに要求全体の 503", async () => {
     const boards = doc("fixture_boards.list");
     const rowOf = (project: string) => listBody({ body: boards.byProject?.[project]?.[0] }).items[0] ?? {};
@@ -358,7 +410,7 @@ describe("pickDummy", () => {
     const rowB = rowOf(PROJECT_B);
     const renamed = Object.fromEntries([rowA, rowB].map((r) => [String(r["board_id"]), { row: { ...r, title: "renamed" } }]));
     const list = boardListWith({ "fixture_boards.rename": renamed });
-    const renameWith = (target: string, resultProject: string) =>
+    const renameWith = (target: string, resultProject: string, normal: readonly Record<string, unknown>[] = [{ board_id: String(rowA["board_id"]), project_id: resultProject }]) =>
       defineOperation({
         name: "fixture_boards.rename",
         features: ["F1"],
@@ -368,7 +420,7 @@ describe("pickDummy", () => {
         item: itemWith(boardFields, { board_id: z.string(), project_id: z.string() }),
         result: okItem(z.strictObject({ board_id: z.string(), project_id: z.string() })),
         after: [{ read: "fixture_boards.list", target }],
-        examples: { normal: [{ ok: true, item: { board_id: String(rowA["board_id"]), project_id: resultProject } }], edge: [] },
+        examples: { normal: normal.map((item) => ({ ok: true, item })), edge: [] },
         owner: "#28",
       });
     const unavailable = { status: 503, body: { type: "about:blank", status: 503, reason: "unavailable" } };
@@ -384,6 +436,18 @@ describe("pickDummy", () => {
       const res = await createDummyTransport(table, () => pickOf(), ops)(rename, [{ title: "t", ...item }]);
       if (ok) expect(res.status, label).toBe(200);
       else expect(res, label).toEqual(unavailable);
+    }
+    // アイテムの project_id を反映先にした更新でも、成功の結果は変えた行の ID と project_id を持つものを選び、別のプロジェクトの別の行を指す結果を返さない
+    const resultOf = (r: Record<string, unknown>) => ({ board_id: String(r["board_id"]), project_id: String(r["project_id"]) });
+    for (const [label, normal, expected] of [
+      ["B の行に合う結果がある", [resultOf(rowA), resultOf(rowB)], { ok: true, item: resultOf(rowB) }],
+      ["A の行の結果しか無い", [resultOf(rowA)], null],
+    ] as const) {
+      const rename = renameWith("item.project_id", PROJECT_A, normal);
+      const ops = [list, rename];
+      const table = { "fixture_boards.list": buildDummy(list) as DummyDoc, "fixture_boards.rename": buildDummy(rename) as DummyDoc };
+      const res = await createDummyTransport(table, () => pickOf(), ops)(rename, [{ title: "t", board_id: rowB["board_id"], project_id: PROJECT_B }]);
+      expect(res, label).toEqual(expected === null ? unavailable : { status: 200, body: [expected] });
     }
   });
 
