@@ -10,7 +10,6 @@ import {
   AFTER_ROWS,
   type AfterChange,
   afterKindOf,
-  type AfterPath,
   afterPathOf,
   afterSampleKey,
   createdIdsOf,
@@ -645,7 +644,7 @@ export function checkAfter(ops: readonly OperationDef[]): ExampleProblem[] {
         } else if (Array.isArray(sample)) {
           checkTargeted(sample, createdIdsOf(false, path).seen, `${target.read} の ${label}`, add);
         } else {
-          checkKeyedTargets(sample, path, `${target.read} の ${label}`, add);
+          checkKeyedTargets(sample, resultIdFieldsOf(read), `${target.read} の ${label}`, add);
         }
       }
     });
@@ -687,11 +686,27 @@ function checkTargeted(shown: readonly unknown[], idOf: (sample: unknown) => str
   });
 }
 
+// 1 件の読み出しの結果の定義の item にある、名前が _id で終わる項目の名前（item がオブジェクトの和なら、どれかの選択肢にあるもの）
+function resultIdFieldsOf(read: OperationDef): string[] {
+  if (isPending(read.result) || !(read.result instanceof z.ZodObject)) return [];
+  const item: unknown = (read.result.shape as Record<string, unknown>)["item"];
+  const objects = item instanceof z.ZodObject ? [item] : item instanceof z.ZodUnion ? (item.options as unknown[]).filter((o) => o instanceof z.ZodObject) : [];
+  return [...new Set(objects.flatMap((o) => Object.keys(o.shape as Record<string, unknown>).filter((k) => k.endsWith("_id"))))];
+}
+
 // 行の ID を鍵にした 1 件の読み出しの見本: ダミーは、書き込みの対象の ID（反映先の項目の値）を鍵に見本を引いて返す。
-// 鍵と、見本の行の反映先の項目の item の値が同じか（違うと、ある対象を変えた後に別の対象の見本を返す）。診断には鍵の値でなく位置を載せる
-function checkKeyedTargets(table: Record<string, AfterChange>, path: AfterPath, label: string, add: (problem: string) => void): void {
+// 見本の行が鍵の対象を表すか、読み出しの側の結果の定義の ID の項目（resultIdFieldsOf）のどれかの item の値が鍵と同じかで照らす。
+// 書き込みの反映先の項目の名前（target_review_id など）は、読み出しの結果の項目の名前（review_id など）と違ってよいため使わない。
+// 違うと、ある対象を変えた後に別の対象の見本を返す。診断には鍵の値でなく位置を載せる
+function checkKeyedTargets(table: Record<string, AfterChange>, idFields: readonly string[], label: string, add: (problem: string) => void): void {
+  if (idFields.length === 0) {
+    add(`${label} の読み出しの結果の定義の item に、名前が _id で終わる項目が無い`);
+    return;
+  }
   Object.entries(table).forEach(([key, change], k) => {
-    if (resultItemFieldOf(change.row, path.field) !== key) add(`${label} の書いた後の ${k + 1} 個目の見本の鍵が、見本の反映先の項目の対象の ID と違う`);
+    if (!idFields.some((field) => resultItemFieldOf(change.row, field) === key)) {
+      add(`${label} の書いた後の ${k + 1} 個目の見本の鍵が、見本の行の、読み出しの結果の ID の項目の値と違う`);
+    }
   });
 }
 

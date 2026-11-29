@@ -906,7 +906,28 @@ describe("checkAfter", () => {
     const getWith = (row: unknown) => withAfter({ ...FIXTURE_REVIEW_GET.examples?.after, "fixture_reviews.open": { [REVIEW_ID]: { row } } });
     expect(checkAfter([getWith(resultOf(REVIEW_ID)), open])).toEqual([]);
     expect(checkAfter([getWith(resultOf(other)), open])).toEqual([
-      expect.objectContaining({ operation: "fixture_reviews.open", problem: expect.stringContaining("鍵が、見本の反映先の項目の対象の ID と違う") }),
+      expect.objectContaining({ operation: "fixture_reviews.open", problem: expect.stringContaining("鍵が、見本の行の、読み出しの結果の ID の項目の値と違う") }),
+    ]);
+  });
+
+  it("行の ID を鍵にした 1 件の読み出しの見本は、書き込みの反映先と違う名前の、読み出しの結果の ID の項目で照らす", () => {
+    const other = `apr_01935b4e-7c2a-7d10-8f3e-${(122).toString(16).padStart(12, "0")}`;
+    const resultOf = (id: string) => ({ ok: true, item: { review_id: id, state: "waiting" } });
+    const reopen = defineOperation({
+      name: "fixture_reviews.reopen",
+      features: ["F1"],
+      access: "write",
+      delegationKind: "run",
+      item: z.strictObject({ target_review_id: idOf("apr") }),
+      result: okItem(z.strictObject({ target_review_id: idOf("apr") })),
+      after: [{ read: "fixture_reviews.get", target: "item.target_review_id" }],
+      examples: { normal: [{ ok: true, item: { target_review_id: REVIEW_ID } }], edge: [] },
+      owner: "#28",
+    });
+    const getWith = (row: unknown) => withAfter({ ...FIXTURE_REVIEW_GET.examples?.after, "fixture_reviews.reopen": { [REVIEW_ID]: { row } } });
+    expect(checkAfter([getWith(resultOf(REVIEW_ID)), reopen])).toEqual([]);
+    expect(checkAfter([getWith(resultOf(other)), reopen])).toEqual([
+      expect.objectContaining({ operation: "fixture_reviews.reopen", problem: expect.stringContaining("鍵が、見本の行の、読み出しの結果の ID の項目の値と違う") }),
     ]);
   });
 
