@@ -142,7 +142,7 @@ graph TD
 | `connection` | `pending` | 確定待ちが 1 件ある状態にする |
 | `role` | `owner`（既定）・`member` | 下の表の操作だけ、`normal` の 2 つの見本のうち値に合う方を返す。ほかの操作は値によらず同じ見本を返す。知らない値は `owner` |
 
-`failure` の `in_progress` の 2 つの値は、冪等キーを持ち、生成した `failures` に `in_progress` を持つ書き込みの操作に、次のように効く。ダミーは、受けた `idempotency_key` ごとの送った回数をタブの `sessionStorage` に数える。
+`failure` の `in_progress` の 2 つの値は、冪等キーを持ち、生成した `failures` に `in_progress` を持つ書き込みの操作に、次のように効く。ダミーは、受けた `idempotency_key` ごとの送った回数をタブの `sessionStorage` に数える。冪等キーと回数は、書いた後の記録と同じく暗号化して保存する（詳細設計の `createAfterLog`）。
 
 | 値 | 1 回目 | 同じキーの 2 回目から | 確かめる場面 |
 | --- | --- | --- | --- |
