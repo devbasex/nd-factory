@@ -240,6 +240,24 @@ describe("checkExamples", () => {
     }
   });
 
+  it("入力欄の名前と、説明・正規表現の文字列も照らし、診断に値を含めない", () => {
+    const op = (fields: z.ZodType) =>
+      defineOperation({ ...FIXTURE_CREATE, name: "fixture_kinds.create", fields: fields as never, item: itemWith(fields as never, { project_id: idOf("prj") }), owner: "#2" });
+    expect(checkExamples([op(z.strictObject({ mode: z.string().describe("ops@example.com に送る") }))])).toEqual([]);
+    for (const [fields, value, kind, needle] of [
+      [z.strictObject({ ghs_abcdefABCDEF0123: z.string() }), "ghs_abcdefABCDEF0123", "形の項目名", "github_app_token"],
+      [z.strictObject({ mode: z.string().describe("ops@corp.test に送る") }), "ops@corp.test", "形の文字列", "example.com"],
+      [z.strictObject({ mode: z.string().regex(/^210987654321$/) }), "210987654321", "形の文字列", "123456789012"],
+    ] as const) {
+      const problems = checkExamples([op(fields)]);
+      expect(problems.length, value).toBeGreaterThan(0);
+      expect(problems[0]).toEqual(expect.objectContaining({ operation: "fixture_kinds.create", scene: "schema.fields" }));
+      expect(problems[0]?.problem).toContain(kind);
+      expect(problems[0]?.problem).toContain(needle);
+      for (const p of problems) expect(p.problem).not.toContain(value);
+    }
+  });
+
   it("空の場面の書いた見本も結果の形で照らす", () => {
     const op = defineOperation({ ...FIXTURE_LIST, name: "fixture_notes.list", examples: { empty: { ok: true, items: [] } }, owner: "#2" });
     expect(checkExamples([op])).toEqual([expect.objectContaining({ scene: "empty", index: 0 })]);
@@ -1296,5 +1314,12 @@ describe("buildInputFields", () => {
     const fields = z.strictObject({ blob: z.date() });
     const op = defineOperation({ ...FIXTURE_COMMENT_CREATE, name: "fixture_blobs.create", fields, item: z.strictObject({ blob: z.string() }), after: [] });
     expect(() => buildInputFields([op])).toThrow(/表に出せない/);
+  });
+
+  it("表に出せない型の診断に、入力欄の名前を含めず位置を載せる", () => {
+    const fields = z.strictObject({ project_id: z.string(), secret_named_field: z.date() });
+    const op = defineOperation({ ...FIXTURE_COMMENT_CREATE, name: "fixture_blobs.create", fields, item: z.strictObject({ blob: z.string() }), after: [] });
+    expect(() => buildInputFields([op])).toThrow("fixture_blobs.create の 1 番目の枝の 2 番目の入力欄: 入力欄の型を表に出せない");
+    expect(() => buildInputFields([op])).not.toThrow(/secret_named_field/);
   });
 });
