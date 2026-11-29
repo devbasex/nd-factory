@@ -2,6 +2,7 @@
 import { createClock } from "@nd-factory/core/clock";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createDeviceView, type DeviceViewDeps } from "../../src/app/device-view.ts";
+import { AUTHZ_GENERATION_KEY, generationStoreOf } from "../../src/offline/authz-generation.ts";
 import type { ListResult, ScreenRead } from "../../src/offline/sync.ts";
 import { NOW, OPS, sendSetup } from "./send-support.ts";
 import { freshIndexedDb } from "./support.ts";
@@ -22,6 +23,7 @@ async function setup({ apiTime = NOW as number | null, onStale = () => {} } = {}
   const listeners = new Set<() => void>();
   const channel = new Set<() => void>();
   const posted: number[] = [];
+  const storage = new Map<string, string>();
   const deps: DeviceViewDeps = {
     db: t.db,
     clock: { ...createClock(), epochMs: () => t.state.wall },
@@ -50,6 +52,10 @@ async function setup({ apiTime = NOW as number | null, onStale = () => {} } = {}
     log: { info: () => {}, warn: () => {} },
     onAuth: () => {},
     onStale,
+    generation: generationStoreOf(() => ({
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => void storage.set(key, value),
+    })),
   };
   const view = createDeviceView(deps);
   const draft = (targetId: string, operation = "questions.answer") =>
@@ -65,8 +71,15 @@ async function setup({ apiTime = NOW as number | null, onStale = () => {} } = {}
     for (const fn of listeners) fn();
     await view.idle();
   };
-  return { ...t, view, draft, connect, channel };
+  return { ...t, view, deps, draft, connect, channel, storage };
 }
+
+const sprint: Extract<ScreenRead, { kind: "ok" }> = {
+  kind: "ok",
+  snapshots: [{ kind: "sprint", targetId: "s1", value: { project_id: "p-example", name: "example" } }],
+  lists: [],
+  missing: [],
+};
 
 describe("画面と端末のデータ", () => {
   it("つながっていないときに押すと確定待ちになり、送らず、確定と出さない。期限は押してから 24 時間", async () => {
@@ -214,6 +227,60 @@ describe("画面と端末のデータ", () => {
     await expect(t.db.count("held")).resolves.toBe(0);
     await expect(t.view.readHeld()).resolves.toBe("stale");
     stop();
+    t.db.close();
+  });
+});
+
+describe("画面の読み書きの入口", () => {
+  it("番号を取って読み出しを写しに置き、判定を通った写しを世代と一緒に返す", async () => {
+    const t = await setup();
+    await t.connect(true);
+    const { screen } = t.view;
+    expect(await screen.readSnapshot("sprint", "s1")).toEqual({ kind: "none" });
+    const ticket = (await screen.begin())!;
+    let shown = 0;
+    expect(await screen.apply(ticket, sprint, [{ project: "p-example" }], () => void shown++)).toBe("shown");
+    expect(shown).toBe(1);
+    expect(await screen.readSnapshot("sprint", "s1")).toMatchObject({
+      kind: "value",
+      value: { name: "example" },
+      receivedAt: NOW,
+      generation: 0,
+    });
+    t.db.close();
+  });
+
+  it("保留中のプロジェクトの写しと、記録に入っていない失効の世代があるときの写しは held にする", async () => {
+    const t = await setup();
+    await t.connect(true);
+    const { screen } = t.view;
+    await screen.apply((await screen.begin())!, sprint, [{ project: "p-example" }], () => {});
+    t.storage.set(AUTHZ_GENERATION_KEY, "7");
+    expect(await screen.readSnapshot("sprint", "s1")).toEqual({ kind: "held" });
+    t.storage.set(AUTHZ_GENERATION_KEY, "0");
+    t.deps.readers.projects = async () => ({ kind: "temporary" });
+    expect(await screen.deny((await screen.begin())!, "p-example")).toBe("held");
+    expect(await screen.readSnapshot("sprint", "s1")).toEqual({ kind: "held" });
+    t.db.close();
+  });
+
+  it("別のタブでログインが替わっていれば、写しを返さずに session にする", async () => {
+    const t = await setup();
+    await t.connect(true);
+    const { screen } = t.view;
+    await screen.apply((await screen.begin())!, sprint, [{ project: "p-example" }], () => {});
+    const login = (await t.db.get("login", "login"))!;
+    await t.db.put("login", { ...login, fingerprintTag: "other-session" });
+    expect(await screen.readSnapshot("sprint", "s1")).toEqual({ kind: "session" });
+    expect(await screen.begin()).toBeNull();
+    t.db.close();
+  });
+
+  it("画面の入口の press は送る列へ置く", async () => {
+    const t = await setup();
+    await t.connect(false);
+    await t.view.screen.press(t.draft("q-1"));
+    expect(t.view.snapshot().pending).toHaveLength(1);
     t.db.close();
   });
 });

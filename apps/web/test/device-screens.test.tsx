@@ -54,6 +54,13 @@ function fakeView(initial: Partial<DeviceSnapshot> = {}) {
     heldStore: { count: async () => 0, list: async () => [], discard: async () => "kept" },
     readHeld: async () => [],
     stale: vi.fn(),
+    screen: {
+      begin: async () => null,
+      apply: async () => "session",
+      deny: async () => "session",
+      readSnapshot: async () => ({ kind: "none" }),
+      press: vi.fn(async () => {}),
+    },
     idle: async () => {},
   };
   const publish = (next: Partial<DeviceSnapshot>) =>

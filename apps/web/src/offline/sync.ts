@@ -1,12 +1,14 @@
 import type { OperationDef } from "@nd-factory/contracts/operation";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import type { Logger } from "@nd-factory/core/log";
-import { addDenied, type ListsRead } from "./authz.ts";
+import { addDenied, judgeVisibility, type ListsRead, type Target, withAuthzLock } from "./authz.ts";
+import { bumpGeneration, type GenerationStore } from "./authz-generation.ts";
 import type { SessionOwner } from "./api-transport.ts";
 import type { CacheStore } from "./cache-store.ts";
 import type { Connectivity } from "./connectivity.ts";
+import { tagOf } from "./crypto.ts";
 import { type DeviceDb, nextSeq } from "./db.ts";
-import { commitGuarded, type Guard, type Owner, prepareGuard } from "./guarded-commit.ts";
+import { commitGuarded, type Guard, type GuardedTx, type Owner, prepareGuard } from "./guarded-commit.ts";
 import { operationClassOf } from "./operation-classes.ts";
 import type { Outbox, OutboxItem } from "./outbox.ts";
 import { applyRevocation, holdDenied, planRevocation, readLocalIndex } from "./revocation.ts";
@@ -18,6 +20,8 @@ import type { SnapshotKind } from "./snapshot-kinds.ts";
 
 const RELOAD_INTERVAL_MS = 30_000;
 const SYNC_LOCK = "nd-sync";
+// 保留の書き込みが別の書き込みと競合したときに、同じセッションのままやり直す回数
+const DENY_RETRY = 3;
 
 // 一覧は全ページを読み終えた結果にする。date は最後のページの応答の Date ヘッダーの値（読めなければ無し）
 /** @internal */
@@ -40,6 +44,12 @@ export type ScreenRead =
     }
   | { kind: "temporary" }
   | { kind: "auth" };
+
+type OkRead = Extract<ScreenRead, { kind: "ok" }>;
+
+// 画面の読み出しを送る前に取る番号とセッション。generation は送る前に読んだ失効の世代（読めなければ null）
+/** @internal */
+export type ReadTicket = { fetchSeq: number; generation: number | null; owner: SessionOwner };
 
 // 読み出しの形は操作を持つ課題が決めるので、関数で受け取る
 export type SyncReaders = {
@@ -79,11 +89,21 @@ export type SyncDeps = {
   onEvent: (event: SendEvent) => void;
   // 回を通し終えた。画面は端末のデータを読み直す
   onRound?: () => void;
+  // 失効の世代（localStorage の nd-authz-gen）
+  generation: GenerationStore;
+  // 保留を端末のデータベースへ保存できないときの、メモリの保留と合図。無ければ失効の世代を進めて合図だけを送る
+  holdInMemory?: (projectId: string) => void | Promise<void>;
 };
 
 export type Sync = {
   start(): () => void;
   runOnce(): Promise<RoundReport>;
+  // 画面の読み出しを送る前に呼ぶ。端末のデータの持ち主が無ければ null
+  begin(): Promise<ReadTicket | null>;
+  // begin の後に送った読み出しの結果を、段 3〜5 と同じ処理で写しに置き、共有ロックの中で表示を判定して show を呼ぶ
+  apply(ticket: ReadTicket, read: OkRead, targets: Target[], show: () => void): Promise<"shown" | "dropped" | "held" | "session">;
+  // 直に送った書き込みがプロジェクトへの拒否を受けた。保留を保存してから projects.list を読み直す
+  deny(ticket: ReadTicket, projectId: string): Promise<"held" | "memory" | "session">;
   /** @internal 起こした回が終わるのを待つ */
   idle(): Promise<void>;
 };
@@ -130,6 +150,8 @@ export function createSync(d: SyncDeps): Sync {
 
   // projects.list と teams.list を読んで、見られる範囲をそろえる。読み切れなければ null
   async function refresh(owner: Owner, deniedTeams: string[] = []): Promise<{ mismatch: Set<string> } | null> {
+    // 読み始める前の失効の世代。全ページを読み切った記録は、ここまでの失効を反映している
+    const seen = d.generation.read();
     const projectsStartSeq = await nextSeq(d.db);
     const projects = await noteDate(checked(await d.readers.projects(owner), owner), owner);
     const listedSeq = await nextSeq(d.db);
@@ -161,7 +183,14 @@ export function createSync(d: SyncDeps): Sync {
     };
     // 場所の一覧は新しい記録に合わせて作ったので、古い記録とは照合しない
     const write = await d.cache.prepareReplace({ ...guard, authz: null }, "places", "places", places, listedSeq);
-    if ((await applyRevocation(guard, plan, { notify: d.notify, places: write })) === "stale") {
+    // 置き換える場所の一覧の行は、失ったプロジェクトを含んでいても消す写しから外す。先に消すと、同じトランザクションの
+    // 置き換えが「読んだときから行が変わった」と外れ、失効をいつまでも反映できない。行の ID は cache-store.ts と同じ作り方
+    if (write !== null) {
+      const placesId = await tagOf(guard.keys.tagKey, "places", "places");
+      plan.deleteSnapshots = plan.deleteSnapshots.filter((id) => id !== placesId);
+    }
+    const applied = await applyRevocation(guard, plan, { notify: d.notify, places: write, generation: d.generation, seen });
+    if (applied === "stale") {
       throw new Stop("別の書き込みと重なった");
     }
     return { mismatch: new Set(plan.authz.mismatchProjectIds) };
@@ -207,29 +236,66 @@ export function createSync(d: SyncDeps): Sync {
     return { ...refreshed, unverified };
   }
 
-  // 読み直した値に送る列の件を重ねて書く。読んだ後に送る列が変わっていれば書かない
-  async function replace(owner: Owner, snapshot: Snapshot, fetchSeq: number): Promise<void> {
+  // 読み直した値に送る列の件を重ねて書く。読んだ後に送る列が変わっていれば書かない。古い番号か見られない対象で
+  // 退けたら old、別の書き込みと重なって書けなければ stale
+  async function replace(owner: Owner, snapshot: Snapshot, fetchSeq: number): Promise<"written" | "old" | "stale"> {
     const queued = (await d.outbox.readBatch()).items;
     const mine = queued.filter((item) => item.kind === "queued" && item.targetId === snapshot.targetId);
     const value = mine.reduce((current, item) => overlay(item, current), snapshot.value);
     const guard = await guardOf(owner);
     const write = await d.cache.prepareReplace(guard, snapshot.kind, snapshot.targetId, value, fetchSeq);
-    if (write === null) return;
+    if (write === null) return "old";
     const tags = queued.map((item) => item.answerTag).sort();
-    await commitGuarded(guard, async (tx) => {
+    const result = await commitGuarded(guard, async (tx) => {
       if (mine.length > 0 && (await tx.objectStore("outbox").getAllKeys()).join() !== tags.join()) return false;
       return write(tx);
     });
+    return result === "committed" ? "written" : "stale";
   }
 
-  // 段 5。アイテムの 404 だけではプロジェクトの失効と決めないので、一覧を読み直す
-  async function missing(owner: Owner, target: { kind: SnapshotKind; targetId: string; projectId: string }, seq: number) {
-    const guard = await guardOf(owner);
-    const write = await d.cache.prepareGone(guard, target.kind, target.targetId, seq);
-    // 保存済みの行より古い 404 は反映しない
-    if (write === null) return;
-    await holdDenied(guard, { id: target.projectId, writes: [write], notify: d.notify });
-    await refresh(owner);
+  // プロジェクトを保留の並びに足す。writes が null を返せば、古い 404 として何も書かずに dropped。保存が別の
+  // 書き込みと競合したら、同じセッションのまま writes から作り直す。上限ではメモリの保留と合図に切り替える。
+  // 読み直しは呼び出し元が、保留が済んだ後に始める
+  async function holdProject(
+    owner: Owner,
+    projectId: string,
+    writes: (guard: Guard) => Promise<((tx: GuardedTx) => Promise<boolean>)[] | null>,
+  ): Promise<"held" | "memory" | "dropped" | "session"> {
+    for (let attempt = 0; attempt <= DENY_RETRY; attempt++) {
+      const guard = await prepareGuard(d.db, owner);
+      if (guard === null) return "session";
+      const prepared = await writes(guard);
+      if (prepared === null) return "dropped";
+      const result = await holdDenied(guard, { id: projectId, writes: prepared, notify: d.notify, generation: d.generation });
+      if (result !== "stale") return result;
+    }
+    d.log.warn("保留を保存できないため、メモリの保留に切り替えた", { retries: DENY_RETRY });
+    await (d.holdInMemory ?? (() => bumpGeneration(d.generation)))(projectId);
+    return "memory";
+  }
+
+  // 段 5。アイテムの 404 だけではプロジェクトの失効と決めないので、削除の印と保留を保存してから一覧を読み直す
+  const missing = (owner: Owner, target: OkRead["missing"][number], seq: number) =>
+    holdProject(owner, target.projectId, async (guard) => {
+      const write = await d.cache.prepareGone(guard, target.kind, target.targetId, seq);
+      // 保存済みの行より古い 404 は反映しない
+      return write === null ? null : [write];
+    });
+
+  // 読み出しの結果を写しに置く。退けた応答（古い番号・より新しい削除の印・古い 404）があれば dropped を真にする。
+  // 保留に足したプロジェクトがあれば recheck を真にする（呼び出し元が一覧を読み直す）
+  async function applyRead(owner: Owner, read: OkRead, fetchSeq: number) {
+    let dropped = false;
+    let recheck = false;
+    for (const snapshot of read.snapshots) if ((await replace(owner, snapshot, fetchSeq)) !== "written") dropped = true;
+    for (const list of read.lists) await d.cache.recordList(await guardOf(owner), list.scope, list.ids, fetchSeq);
+    for (const target of read.missing) {
+      const result = await missing(owner, target, fetchSeq);
+      if (result === "session") throw new Stop("持ち主の照合が外れた");
+      if (result === "dropped") dropped = true;
+      else recheck = true;
+    }
+    return { dropped, recheck };
   }
 
   // 段 3・段 4。読めなければ前の写しを残す
@@ -237,10 +303,71 @@ export function createSync(d: SyncDeps): Sync {
     const fetchSeq = await nextSeq(d.db);
     const result = checked(await reader(owner), owner);
     if (result.kind !== "ok") return false;
-    for (const snapshot of result.snapshots) await replace(owner, snapshot, fetchSeq);
-    for (const list of result.lists) await d.cache.recordList(await guardOf(owner), list.scope, list.ids, fetchSeq);
-    for (const target of result.missing) await missing(owner, target, fetchSeq);
+    if ((await applyRead(owner, result, fetchSeq)).recheck) await refresh(owner);
     return true;
+  }
+
+  // 画面の入口が受けた番号のセッションが、このタブの今のセッションか
+  function ownerOf(ticket: ReadTicket): Owner | null {
+    const owner = d.owner();
+    if (owner === null || owner.userId !== ticket.owner.userId || owner.fingerprint !== ticket.owner.fingerprint) return null;
+    return owner;
+  }
+
+  // 画面の入口からの読み直し。読み切れなくても保留を続けるだけなので、回を止める理由は外へ出さない
+  async function recheck(owner: Owner): Promise<void> {
+    try {
+      await refresh(owner);
+    } catch (error) {
+      if (!(error instanceof Stop)) throw error;
+      d.log.info("見られる範囲を読み直せなかった", { reason: error.message });
+    }
+  }
+
+  async function begin(): Promise<ReadTicket | null> {
+    const owner = d.owner();
+    if (owner === null || (await prepareGuard(d.db, owner, { readAuthz: false })) === null) return null;
+    const generation = d.generation.read();
+    const fetchSeq = await nextSeq(d.db);
+    return { fetchSeq, generation, owner: { userId: owner.userId, fingerprint: owner.fingerprint } };
+  }
+
+  async function apply(ticket: ReadTicket, read: OkRead, targets: Target[], show: () => void) {
+    const owner = ownerOf(ticket);
+    if (owner === null) return "session" as const;
+    let applied: Awaited<ReturnType<typeof applyRead>>;
+    try {
+      applied = await applyRead(owner, read, ticket.fetchSeq);
+    } catch (error) {
+      if (!(error instanceof Stop)) throw error;
+      return (await prepareGuard(d.db, owner, { readAuthz: false })) === null ? ("session" as const) : ("dropped" as const);
+    }
+    if (applied.recheck) await recheck(owner);
+    // 保存の採否と表示の採否をそろえる。退けた応答は judgeVisibility へ進まない
+    if (applied.dropped) return "dropped" as const;
+    // 判定から表示への反映までを共有ロックの内側で続けて行い、間に失効の書き込みを挟ませない
+    return await withAuthzLock("shared", async () => {
+      const guard = await prepareGuard(d.db, owner);
+      if (guard === null) return "session" as const;
+      const current = d.generation.read();
+      // 記録に入っていない失効（メモリの保留など）があるか、世代を読めなければ、一覧を読み直すまで出さない
+      if (current === null || (guard.authz?.generation ?? 0) < current) return "held" as const;
+      const verdicts = targets.map((target) => judgeVisibility(guard.authz, target, ticket.fetchSeq));
+      if (verdicts.includes("hold")) return "held" as const;
+      if (verdicts.includes("drop")) return "dropped" as const;
+      show();
+      return "shown" as const;
+    });
+  }
+
+  async function deny(ticket: ReadTicket, projectId: string) {
+    const owner = ownerOf(ticket);
+    if (owner === null) return "session" as const;
+    const result = await holdProject(owner, projectId, async () => []);
+    // 前のセッションで受けた拒否を、今のセッションへ引き継がない
+    if (result === "session" || result === "dropped") return "session" as const;
+    await recheck(owner);
+    return result;
   }
 
   function roundOf(owner: Owner, mismatch: Set<string>): Round {
@@ -327,6 +454,9 @@ export function createSync(d: SyncDeps): Sync {
 
   return {
     runOnce,
+    begin,
+    apply,
+    deny,
     idle: () => running,
     start() {
       const visible = () => {
