@@ -1,16 +1,15 @@
 import { type ReactNode, useId, useState } from "react";
+import type { ResultOf } from "@nd-factory/contracts/operation";
+import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { Link } from "react-router";
 import { useI18n } from "../i18n/context.ts";
 import { type NavId, routePath } from "../routes/route-table.ts";
 
 export type Place = { to: string; name: string };
 
-export type FrameCounts = {
-  // 人を待つもの（承認の依頼と問い）の数
-  waiting: number;
-  // 止まったオーガナイザーの数
-  stopped: number;
-};
+// waiting_counts.get の成功の結果の item。waiting は人を待つもの（承認の依頼と問い）の数、stopped は止まったオーガナイザーの数
+type WaitingCountsOp = Extract<(typeof OPERATIONS)[number], { name: "waiting_counts.get" }>;
+export type FrameCounts = Extract<ResultOf<WaitingCountsOp>, { ok: true }>["item"];
 
 export type AppFrameProps = {
   current: NavId | null;

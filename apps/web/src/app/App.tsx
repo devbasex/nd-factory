@@ -91,11 +91,12 @@ function Banner({ online, frame }: { online: boolean; frame: FrameData }) {
   );
 }
 
-// バッジの数を waiting_counts.get から読む。読み終わるまでと読めないときは null
-function useFrameCounts(client: RouteClient<"frame">, skip: boolean): FrameCounts | null {
+// バッジの数を waiting_counts.get から読む。読み終わるまでと読めないときは null。
+// つながっていないときは送らず、つながりが戻ったら読み直す。つながりが変わる前に始めた読み取りの結果は捨てる
+function useFrameCounts(client: RouteClient<"frame">, skip: boolean, online: boolean): FrameCounts | null {
   const [counts, setCounts] = useState<FrameCounts | null>(null);
   useEffect(() => {
-    if (skip) return;
+    if (skip || !online) return;
     let live = true;
     void client.call("waiting_counts.get", [{}]).then(
       (reply) => {
@@ -109,14 +110,14 @@ function useFrameCounts(client: RouteClient<"frame">, skip: boolean): FrameCount
     return () => {
       live = false;
     };
-  }, [client, skip]);
+  }, [client, skip, online]);
   return counts;
 }
 
 function Screen({ route, deps, state, frameClient }: { route: RouteDef; deps: AppDeps; state: ReadyState; frameClient: RouteClient<"frame"> }) {
   const online = useOnline(deps.connectivity);
   const device = useContext(DeviceContext);
-  const counts = useFrameCounts(frameClient, route.id === "R1");
+  const counts = useFrameCounts(frameClient, route.id === "R1", online);
   if (route.id === "R1") return <SigninScreen offline={!online} onSignin={() => void state.relogin()} />;
   const { places, sprintsPath } = deps.frame;
   return (

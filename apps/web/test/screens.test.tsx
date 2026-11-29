@@ -213,6 +213,36 @@ describe("App", () => {
     window.history.replaceState(null, "", "/");
   });
 
+  it("枠のバッジは、つながっていないあいだは読まず、つながりが戻ったら読み直す", async () => {
+    window.history.replaceState(null, "", "/me");
+    const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, relogin: noop };
+    let online = false;
+    const listeners = new Set<() => void>();
+    const connectivity = {
+      online: () => online,
+      subscribe: (l: () => void) => (listeners.add(l), () => void listeners.delete(l)),
+    };
+    const frameSend = vi.fn<ApiSender>(async () => ({
+      kind: "response",
+      status: 200,
+      result: { ok: true, results: [{ ok: true, item: { waiting: 2, stopped: 1 } }] as never },
+      retryAfter: null,
+      date: null,
+      owner: { userId: "u", fingerprint: "f" },
+    }));
+    const view = await draw(ready, { connectivity, frameSend });
+    expect(frameSend).not.toHaveBeenCalled();
+    expect(view.host.querySelector("[data-count]")).toBeNull();
+    await act(async () => {
+      online = true;
+      for (const l of listeners) l();
+    });
+    await vi.waitFor(() => expect(view.host.querySelector('[data-nav="approvals"] [data-count]')?.textContent).toBe("2"));
+    expect(frameSend).toHaveBeenCalledTimes(1);
+    view.done();
+    window.history.replaceState(null, "", "/");
+  });
+
   it("言語を替えると、画面の文言が翻訳のファイルの文に変わる", async () => {
     const view = await draw({ kind: "login_waiting" }, { i18n: createI18n("en", "UTC", () => 0) });
     expect(view.host.textContent).toContain("Waiting for sign-in");
