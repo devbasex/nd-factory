@@ -321,7 +321,7 @@
     {
       "term": "端末の鍵",
       "context": "execution",
-      "meaning": "nd ランタイムが登録のときに作り、手元のマシンの要求を証明する鍵の組。秘密鍵は TPM かマシンのファイルに置き、マシンの外へ出さない",
+      "meaning": "nd ランタイムが初期化（`nd-runtime init`）のときに作り、手元のマシンの要求に DPoP の proof として署名する鍵の組。持ち主は登録の token を発行するときにその指紋を入れる。秘密鍵は TPM かマシンのファイルに置き、マシンの外へ出さない",
       "source": "issues/issue-147-design.md"
     },
     {
