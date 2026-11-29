@@ -582,6 +582,9 @@ function schemaStringsOf(schema: unknown, out: Array<[SchemaStringKind, string |
   for (const [k, v] of Object.entries(schema)) {
     if (k === "const" || k === "enum" || k === "default" || k === "examples") {
       for (const leaf of leaves(v)) out.push(["形の定数・列挙値", leaf]);
+    } else if (k === "required" && Array.isArray(v) && v.every((name) => typeof name === "string")) {
+      // required の要素は properties の鍵と同じ入力欄の名前なので、項目名として数える
+      for (const name of v) out.push(["形の項目名", name]);
     } else if (SCHEMA_MAPS.has(k) && v !== null && typeof v === "object" && !Array.isArray(v)) {
       for (const [name, child] of Object.entries(v)) {
         out.push(["形の項目名", name]);
