@@ -1,6 +1,6 @@
 ## 何が起きたか
 
-これまでの設計では、nd-factory のレーンを動かす所（実行の場所）は 2 つあった。サービスが起こすコンテナ（ホステッド）と、チームが登録した利用者のマシン（手元のマシン）である。手元のマシンでは、nd ランタイムという常駐のプログラムがサービスの API からレーンを受け取り、Docker のコンテナでランナーを動かす設計だった（[実行の文書の「手元のマシン」](https://github.com/devbasex/nd-factory/blob/develop/docs/design/execution.md#手元のマシン)）。
+これまでの設計では、nd-factory のレーン（1 つのリポジトリで AI が NDF の工程を回す、1 本の実行の単位）を動かす所（実行の場所）は 2 つあった。サービスが起こすコンテナ（ホステッド）と、チームが登録した利用者のマシン（手元のマシン）である。手元のマシンでは、nd ランタイムという常駐のプログラムがサービスの API からレーンを受け取り、Docker のコンテナでランナーを動かす設計だった（[実行の文書の「手元のマシン」](https://github.com/devbasex/nd-factory/blob/develop/docs/design/execution.md#手元のマシン)）。
 
 2026-11-24 に、起票者（AI）が、これまでの手元のマシンの設計には利用者の PC を守る設計が無いことを課題に起こした。見つけた経緯は課題の本文に書いていない（未確認: 全体の設計の見直し https://github.com/devbasex/nd-factory/pull/139 の中で見つけたのか、その後に別に見つけたのか）。本文には、全体の設計の見直しで見つけた欠けと同じ扱いで設計する、と書いてある。
 
@@ -23,8 +23,8 @@
 | --- | --- |
 | nd ランタイムはリッスンするポートを開かず、外向きの HTTPS で登録・ハートビート・受け取りだけを行う。推論はマシンの claude のログインを使い、サービスは推論の資格情報をマシンへ渡さない | [execution.md の決定 67](https://github.com/devbasex/nd-factory/blob/develop/docs/design/execution.md#決定の記録) |
 | ランナーへ渡す GitHub の token は、1 つのリポジトリに絞った 1 時間のもので、区間ごとに取り直す | [execution.md の決定 69](https://github.com/devbasex/nd-factory/blob/develop/docs/design/execution.md#決定の記録) |
-| 画面に 1 度だけ見せた登録の token は、最初のハートビートで差し替え、1 回使った時点で使えなくする | [execution.md の決定 102](https://github.com/devbasex/nd-factory/blob/develop/docs/design/execution.md#決定の記録) |
-| 登録の token は 90 日で、レーンの token と別にし、レーンのコンテナへ渡さない。マシンの登録を外した後も、会話の記録を消し終えた通知（`/v1/machine/organizer_wipes/create`）だけは受ける | [execution.md の I7・I11 をどう守るか](https://github.com/devbasex/nd-factory/blob/develop/docs/design/execution.md#i7i11-をどう守るか)・[api.md の token の寿命の表](https://github.com/devbasex/nd-factory/blob/develop/docs/design/api.md) |
+| 画面に 1 度だけ見せた登録の token の値は、最初のハートビートで新しい値へ差し替え、画面の値は 1 回使った時点で使えなくする | [execution.md の決定 102](https://github.com/devbasex/nd-factory/blob/develop/docs/design/execution.md#決定の記録) |
+| 差し替えた後の登録の token は寿命が 90 日で、ハートビートのたびに新しい値へ差し替わる。この token はレーンの token と別にし、レーンのコンテナへ渡さない。マシンの登録を外した後も、サービスはこの token による、会話の記録を消し終えた通知（`/v1/machine/organizer_wipes/create`）だけは受ける | [execution.md の I7・I11 をどう守るか](https://github.com/devbasex/nd-factory/blob/develop/docs/design/execution.md#i7i11-をどう守るか)・[api.md の token の寿命の表](https://github.com/devbasex/nd-factory/blob/develop/docs/design/api.md) |
 | マシンは承認ゲートの承認を確定できない（承認は人だけが行う） | [MVV の Value 4](https://github.com/devbasex/nd-factory/blob/develop/.ndf/mvv.md) |
 
 次のことは、これまでの設計のどこにも書いていない。
@@ -125,7 +125,7 @@
 | E6 | nd ランタイムがランナーのイメージを取得して検証した | E5 | 検証に失敗したら起動しない。そのレーンの扱いは未決の 3 | E5 |
 | E7 | nd ランタイムが、PC から切り離したコンテナでランナーを起動した | E6 | 切り離しの条件を満たせない環境での扱いは未決の 4 | E6 |
 | E8 | nd ランタイムが自分を新しいバージョンへ更新した | 新しいバージョンが出た | 検証に失敗したら更新せず、今のバージョンで動き続ける（受け入れ条件 10） | E1 |
-| E9 | サービスの持ち主が、応答の署名に使う鍵を入れ替えた | 入れ替えの周期か、鍵の漏えいの疑い | 登録済みのマシンが止まらないこと（受け入れ条件 9） | E3 |
+| E9 | 応答の署名に使う鍵を持つ人（公開のリポジトリの持ち主か設置した人か。誰の鍵にするかは未決の 5）が、その鍵を入れ替えた | 入れ替えの周期か、鍵の漏えいの疑い | 登録済みのマシンが止まらないこと（受け入れ条件 9） | E3 |
 | E10 | サービスが乗っ取りや持ち出しの兆候を見つけ、通知した | ハートビートや受け取りの受け付け | 受け入れ条件 12 | E3 |
 | E11 | 人がマシンを外し、そのマシンの資格情報が失効した | 画面の `machines.delete` | 受け入れ条件 13 | E3 |
 
@@ -163,7 +163,7 @@
 | S8 | 受け取りの頻度・送信元 IP の変化・失敗の急増で通知する | 同上 | 受け入れ条件 12 |
 | S9 | 人がマシンを外すと、渡したトークンをすべて失効させる | 同上 | 受け入れ条件 13（今の設計は、外した後も会話の記録を消した通知だけは受けるため、「すべて」とは食い違う。扱いを設計が決める） |
 | S10 | 観点ごとの決定は、既存のサービスの組み込みの仕組みと比べる | 課題の本文の「受け入れ条件」 | 受け入れ条件 4 |
-| S11 | 全体の設計の見直し（ https://github.com/devbasex/nd-factory/pull/139 ）で見つけた欠けと同じ扱いで、並列の計画のレーンに入れる | 課題の本文の末尾 | 採らない（進め方の記録で、要求ではない） |
+| S11 | 全体の設計の見直し（ https://github.com/devbasex/nd-factory/pull/139 ）で見つけた欠けと同じ扱いで、並列の計画のレーン（開発の計画で並べて進める作業の枠。上で使うレーンとは別の意味）に入れる | 課題の本文の末尾 | 採らない（進め方の記録で、要求ではない） |
 
 ## リクエスト（原文）
 
@@ -197,4 +197,4 @@
 
 </details>
 
-（書き手: 起票者（課題を起こした AI。並列の計画のレーンへの入れ方を書いていることから判断した）、日付: 2026-11-24。書き手が利用者でないため、利用者の指示の原文として扱わない）
+（書き手: 起票者（課題を起こした AI。開発の計画で並べて進める作業の枠への入れ方を書いていることから判断した）、日付: 2026-11-24。書き手が利用者でないため、利用者の指示の原文として扱わない）
