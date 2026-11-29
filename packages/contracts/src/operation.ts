@@ -482,12 +482,13 @@ function checkFields(name: string, fields: FieldsShape | null): void {
   if (fields instanceof z.ZodDiscriminatedUnion) {
     const key = String(fields.def.discriminator);
     const branches = (fields.options as readonly z.ZodObject[]).map((o) => branchRawDiscriminatorValues(o, key));
+    // 判別の鍵の名前に誤って貼った秘密の値を生成のログに出さないため、診断には鍵の名前も値も載せず、操作の名前と違反の種類だけを書く
     if (branches.some((values) => values === null)) {
-      fail(name, `入力欄の判別の鍵 ${key} は、どの枝も z.literal か z.enum で書く`);
+      fail(name, "入力欄の判別の鍵は、どの枝も z.literal か z.enum で書く");
     }
-    // bigint・undefined・NaN・Infinity は JSON Schema と見本の名前に出せないため拒む。診断には値を載せない
+    // bigint・undefined・NaN・Infinity は JSON Schema と見本の名前に出せないため拒む
     if (branches.some((values) => values?.some((v) => !isJsonDiscriminator(v)))) {
-      fail(name, `入力欄の判別の鍵 ${key} の値は、JSON で表せる文字列・有限の数・真偽値・null だけにする`);
+      fail(name, "入力欄の判別の鍵の値は、JSON で表せる文字列・有限の数・真偽値・null だけにする");
     }
   }
 }
