@@ -1684,6 +1684,10 @@
       {
         "code": "in_progress",
         "status": 409
+      },
+      {
+        "code": "organizer_owner_only",
+        "status": 403
       }
     ],
     "organizer_messages.withdraw": [
@@ -1710,6 +1714,10 @@
       {
         "code": "already_delivered",
         "status": 409
+      },
+      {
+        "code": "organizer_owner_only",
+        "status": 403
       }
     ],
     "issue_requests.create": [

@@ -42,6 +42,11 @@
       "ok": false,
       "status": 409,
       "reason": "already_delivered"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "organizer_owner_only"
     }
   ],
   "byRole": null,

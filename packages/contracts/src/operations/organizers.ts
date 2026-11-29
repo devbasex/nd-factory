@@ -93,6 +93,10 @@ const CREATE_FIELDS = z.strictObject({ project_id: idOf("prj"), title: z.string(
 // 取り下げの入力欄。理由は任意（docs/design/api.md の「承認する以外の答えの理由」）
 const WITHDRAW_FIELDS = z.strictObject({ reason: z.string().min(1).max(2000).optional() });
 
+// 送る・取り下げるを、立てた人でない主体が呼んだときの理由（docs/design/organizer.md の「立てた人だけが動かす」）。
+// プロジェクトは読めたままなので、権限の喪失を示さない印を付ける
+const OWNER_ONLY = { code: "organizer_owner_only", status: 403, when: "always", keepsAccess: true } as const;
+
 // ---- 見本 ----
 
 const uuid = (n: number): string => `01935b4e-7c2a-7d10-8f3e-${n.toString(16).padStart(12, "0")}`;
@@ -264,6 +268,7 @@ export const ORGANIZER_OPERATIONS = [
     item: itemWith(MESSAGE_FIELDS, { organizer_id: idOf("org"), idempotency_key: uuidValue }),
     result: okItem(z.strictObject({ message_id: idOf("msg"), organizer_id: idOf("org") })),
     after: [{ read: "organizer_messages.list", target: "item.organizer_id" }],
+    reasons: [OWNER_ONLY],
     examples: {
       normal: CREATED_MESSAGES.map((m) => one({ message_id: m.message_id, organizer_id: m.organizer_id })),
       edge: [],
@@ -275,7 +280,7 @@ export const ORGANIZER_OPERATIONS = [
     result: okItem(z.strictObject({ message_id: idOf("msg"), organizer_id: idOf("org"), withdrawn_at: at })),
     after: [{ read: "organizer_messages.list", target: "item.organizer_id", appendedRef: "withdraws" }],
     // 渡した後の項目は取り下げられない（docs/design/organizer.md の「渡し方と取り下げ」）
-    reasons: [{ code: "already_delivered", status: 409, when: "always" }],
+    reasons: [{ code: "already_delivered", status: 409, when: "always" }, OWNER_ONLY],
     examples: {
       normal: [one({ message_id: MESSAGES[7]!.message_id, organizer_id: ORG_ACTIVE, withdrawn_at: "2026-01-02T03:10:00.000Z" })],
       edge: [],

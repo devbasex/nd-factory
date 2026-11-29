@@ -60,6 +60,18 @@ describe("段 2 の結果の判定", () => {
     expect(classify({ cls: operationClassOf("users.update"), idempotent: false, reply: reply(503) })).toBe("retry");
   });
 
+  it("権限の喪失を示さない理由の 403 は、初回も再送も対象を保留の並びに足さない", () => {
+    const input = {
+      cls: operationClassOf("organizer_messages.withdraw"),
+      idempotent: false,
+      hasInput: false,
+      reply: reply(200, { status: 403, reason: "organizer_owner_only" }),
+      keepsAccess: (reason: string) => reason === "organizer_owner_only",
+    };
+    expect(classifyResult({ ...input, resent: false })).toMatchObject({ kind: "reject", deny: false });
+    expect(classifyResult({ ...input, resent: true })).toMatchObject({ kind: "unknown", deny: false });
+  });
+
   it("入力を持たないキャッシュして送るの拒否は保留にしない", () => {
     const decision = classifyResult({
       cls: operationClassOf("notices.mark_read"),
@@ -361,12 +373,23 @@ describe("送る列を送る", () => {
     const t = await setup();
     await t.enqueue("questions.answer", "first");
     await t.enqueue("questions.answer", "second");
-    t.replies.push(() => denied(403, "role_insufficient"));
+    t.replies.push(() => denied(403, "scope_insufficient"));
     expect(await t.run()).toBe("done");
     expect(t.counts.reconfirm).toBe(1);
     expect(t.sent()).toEqual(["first", "second"]);
     expect(await t.held()).toEqual(["rejected"]);
     expect((await prepareGuard(t.db, t.owner))!.authz!.denied.map((d) => d.id)).toEqual(["p-example"]);
+    t.db.close();
+  });
+
+  it("権限の喪失を示さない印のある 403 は、対象の表示を保留せず、確かめ直さない", async () => {
+    const t = await setup();
+    await t.enqueue("questions.answer", "first");
+    t.replies.push(() => denied(403, "role_insufficient"));
+    expect(await t.run()).toBe("done");
+    expect(t.counts.reconfirm).toBe(0);
+    expect(await t.held()).toEqual(["rejected"]);
+    expect((await prepareGuard(t.db, t.owner))!.authz?.denied ?? []).toEqual([]);
     t.db.close();
   });
 

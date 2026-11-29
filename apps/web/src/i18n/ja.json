@@ -139,6 +139,7 @@
       "start_failed": "起動できませんでした",
       "machine_offline": "手元のマシンが止まっています",
       "already_delivered": "オーガナイザーへ渡した後なので取り下げられません",
+      "organizer_owner_only": "オーガナイザーを立てた人だけが操作できます",
       "project_transfer_in_progress": "プロジェクトの割り当てを移している途中です",
       "credential_rotation_in_progress": "資格情報を差し替えている途中です",
       "monthly_cap_reached": "今月の上限額に達しています"

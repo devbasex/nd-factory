@@ -139,6 +139,7 @@
       "start_failed": "Could not start",
       "machine_offline": "The local machine is offline",
       "already_delivered": "It was already delivered to the organizer, so it cannot be withdrawn",
+      "organizer_owner_only": "Only the person who started this organizer can do this",
       "project_transfer_in_progress": "The project is being transferred",
       "credential_rotation_in_progress": "Credentials are being rotated",
       "monthly_cap_reached": "The monthly spending cap is reached"

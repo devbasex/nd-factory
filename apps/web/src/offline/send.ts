@@ -1,4 +1,4 @@
-import type { OperationDef } from "@nd-factory/contracts/operation";
+import { keepsAccessReason, type OperationDef } from "@nd-factory/contracts/operation";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import type { Clock } from "@nd-factory/core/clock";
 import type { Logger } from "@nd-factory/core/log";
@@ -35,8 +35,10 @@ export function classifyResult(input: {
   idempotent: boolean;
   hasInput: boolean;
   reply: Answered;
+  // 権限の喪失を示さない理由か（操作の定義の keepsAccess の印）。省けば、どの 403 も権限の喪失を示し得るとする
+  keepsAccess?: (reason: string) => boolean;
 }): SendDecision {
-  const { cls, resent, idempotent, hasInput, reply } = input;
+  const { cls, resent, idempotent, hasInput, reply, keepsAccess } = input;
   // 同じキーで 1 回目の結果を引けない操作は、2 回実行しても変わらないものだけを送り直す
   const resendable = idempotent || (cls.class === "queued" && cls.resendableWithoutKey);
   const temporary: SendDecision = resendable
@@ -50,8 +52,10 @@ export function classifyResult(input: {
   });
   const forbidden = (result: Result) => result.status === 403 || result.status === 404;
   const byStatus = (result: Result): SendDecision => {
-    if (forbidden(result)) return resent ? { kind: "unknown", deny: true, stop: false, result } : rejected(result, true);
-    return rejected(result, false);
+    if (!forbidden(result)) return rejected(result, false);
+    // 印のある 403 は、対象の表示を保留しない（直の送信の deniedProjectOf と同じ）
+    const deny = !(result.status === 403 && keepsAccess?.(result.reason) === true);
+    return resent ? { kind: "unknown", deny, stop: false, result } : rejected(result, deny);
   };
 
   if (reply.kind === "network") return temporary;
@@ -131,8 +135,8 @@ type Write = (tx: GuardedTx) => Promise<boolean>;
 const OWN_SETTINGS = new Set(["users.update", "notices.mark_read"]);
 
 export function createSender(d: SendDeps): QueueSender {
-  const idempotentOf = (operation: string) =>
-    (d.ops ?? (OPERATIONS as readonly OperationDef[])).some((op) => op.name === operation && op.idempotencyKey);
+  const defOf = (operation: string) => (d.ops ?? (OPERATIONS as readonly OperationDef[])).find((op) => op.name === operation);
+  const idempotentOf = (operation: string) => defOf(operation)?.idempotencyKey === true;
 
   // 送るアイテム。共通の組み立てが検査したアイテムを持つ件はそのまま送り、何も足さない。
   // item を持たない旧形式の件は、まだ送っていなければ組み直し、組めないか送り始めた件は保留にする
@@ -481,6 +485,10 @@ export function createSender(d: SendDeps): QueueSender {
         idempotent,
         hasInput: cls.class === "queued" && cls.keepsInput,
         reply,
+        keepsAccess: (reason) => {
+          const def = defOf(item.operation);
+          return def !== undefined && keepsAccessReason(def, reason);
+        },
       });
       // 印を戻す判断は、送る前の印で行う
       return apply(round, { ...item, sendStarted: resent }, decision, reply, waitSeen);
