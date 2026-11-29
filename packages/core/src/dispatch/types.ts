@@ -1,4 +1,5 @@
 import type { OperationDef } from "@nd-factory/contracts/operation";
+import type { BodyFaultReason } from "@nd-factory/contracts/request-body";
 import type { AuditChannel } from "../audit.ts";
 import type { AuthEndpoint, AuthSetup, Principal } from "../auth/authenticate.ts";
 import type { ItemAuthz, ScopeReader } from "../authorize.ts";
@@ -17,8 +18,8 @@ export type { ItemResult };
 // 振り分けを通る受け口。GitHub の Webhook は操作の表の経路でないため振り分けを通らない
 export type CallEndpoint = Exclude<AuthEndpoint, "github">;
 
-// 要求全体の誤りの理由のうち、本文で決まるもの（readHttpCall の検査の順）
-export type BodyFaultReason = "body_not_json" | "body_not_array" | "body_empty" | "too_many_items" | "duplicate_item";
+// 要求全体の誤りの理由のうち、本文で決まるもの（readHttpCall の検査の順）。ダミーの送り手と同じ型を contracts から使う
+export type { BodyFaultReason };
 
 // readHttpCall が見つけた要求全体の誤り。dispatch が記録の行とともに返す（404・405 は認証の前、400 は認証の後）。404・405 は理由のコードを持たない。
 // 404 は表に無い HTTP の経路で、呼び出しの操作の名前は空（記録の行の操作は null）

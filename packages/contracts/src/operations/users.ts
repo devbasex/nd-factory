@@ -9,6 +9,7 @@ export const USER_OPERATIONS = [
   read("users.get", ["F1", "F2"]),
   write("users.update", ["F2"], "manage"),
   human("login_links.create", ["F1"], "users.get", IDEMPOTENT),
-  human("logins.create", ["F1"], "users.get", IDEMPOTENT),
+  // 交換のアイテムが認可コードを含む
+  human("logins.create", ["F1"], "users.get", { ...IDEMPOTENT, secretInput: true }),
   human("logins.delete", ["F1"], "users.get", IDEMPOTENT),
 ] as const;

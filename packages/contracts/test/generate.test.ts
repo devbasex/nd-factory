@@ -9,6 +9,7 @@ import { defineOperation, okItem } from "../src/operation.ts";
 import { OPERATIONS } from "../src/operations/index.ts";
 import { money } from "../src/values.ts";
 import { FIXTURE_OPERATIONS } from "./fixtures/operations.ts";
+import { FIXTURE_REVIEW_ANSWER, SCREEN_FIXTURE_OPERATIONS } from "./fixtures/screen-operations.ts";
 
 const OUTPUTS = ["packages/contracts/schema/settings.schema.json", "infra/settings.example.json", "docs/operations/setup.md"];
 // 操作の表からの生成物。ダミーは index.json と、形を書いた操作の分だけ
@@ -19,6 +20,7 @@ const GENERATED = [
   `${GENERATED_DIR}/routes.json`,
   `${GENERATED_DIR}/reasons.json`,
   `${GENERATED_DIR}/pending.json`,
+  `${GENERATED_DIR}/input-fields.md`,
   `${DUMMY_DIR}/index.json`,
   `${DUMMY_DIR}/waiting_counts.get.json`,
 ];
@@ -137,6 +139,37 @@ describe("generateArtifacts", () => {
     await expect(generateArtifactsFor(root, "write", [...OPERATIONS, bad])).rejects.toBeInstanceOf(GenerateError);
     expect(existsSync(join(root, GENERATED_DIR))).toBe(false);
     expect(existsSync(join(root, OUTPUTS[0]!))).toBe(false);
+  });
+
+  it("JSON Schema に変換できない形で、例外のメッセージ（形の ID）を出さずに投げる", async () => {
+    const id = "ghs_abcdefABCDEF0123";
+    const bad = defineOperation({
+      name: "fixture_bills.update",
+      features: ["F1"],
+      access: "write",
+      delegationKind: "manage",
+      item: z.strictObject({ bill_id: idOf("prj"), note: z.string().meta({ id }), count: z.int().meta({ id }) }),
+      result: okItem(z.strictObject({ note: z.string() })),
+      owner: "#2",
+    });
+    const run = generateArtifactsFor(root, "write", [...OPERATIONS, bad]);
+    await expect(run).rejects.toThrow(/fixture_bills\.update の schema\.item\[0\]: 形を JSON Schema に変換できない（Error）/);
+    await expect(generateArtifactsFor(root, "write", [...OPERATIONS, bad])).rejects.not.toThrow(id);
+    expect(existsSync(join(root, GENERATED_DIR))).toBe(false);
+  });
+
+  it("書いた後の反映先の読み出しが表に無い定義で、書かずに投げる", async () => {
+    const run = generateArtifactsFor(root, "write", [...OPERATIONS, FIXTURE_REVIEW_ANSWER]);
+    await expect(run).rejects.toBeInstanceOf(GenerateError);
+    await expect(generateArtifactsFor(root, "write", [...OPERATIONS, FIXTURE_REVIEW_ANSWER])).rejects.toThrow(/fixture_reviews\.answer の after\[0\]/);
+    expect(existsSync(join(root, GENERATED_DIR))).toBe(false);
+  });
+
+  it("入力欄を持つ操作の型と上限の表を input-fields.md に書く", async () => {
+    await generateArtifactsFor(root, "write", [...OPERATIONS, ...SCREEN_FIXTURE_OPERATIONS]);
+    const text = readFileSync(join(root, GENERATED_DIR, "input-fields.md"), "utf8");
+    expect(text).toContain("## `fixture_reviews.answer`");
+    expect(text).toContain("1〜2000 字");
   });
 
   it("見本は JSON Schema の必須のキーを持ち、client_id を持たない", async () => {

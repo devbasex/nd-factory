@@ -8,18 +8,35 @@ import {
   buildOperationSchemas,
   buildPending,
   buildReasons,
+  buildInputFields,
   buildRoutes,
+  checkAfter,
   checkExamples,
   edgeOf,
   examplesOf,
   fakeExamples,
 } from "../scripts/artifacts.ts";
 import { idOf } from "../src/ids.ts";
-import { defineOperation, isPending, itemReasonsOf, okItem, okList, type OperationDef, pendingShape, resultSchemaOf } from "../src/operation.ts";
+import { AFTER_ROWS, defineOperation, isPending, itemReasonsOf, itemWith, okItem, okList, type OperationDef, pendingShape, resultSchemaOf } from "../src/operation.ts";
 import { OPERATIONS } from "../src/operations/index.ts";
 import { settingsSchema } from "../src/settings.ts";
 import { awsAccountId, money } from "../src/values.ts";
 import { FIXTURE_CREATE, FIXTURE_LIST, FIXTURE_OPERATIONS } from "./fixtures/operations.ts";
+import {
+  CREATED_COMMENT_IDS,
+  FIXTURE_BOARD_LIST,
+  FIXTURE_COMMENT_CREATE,
+  FIXTURE_COMMENT_LIST,
+  FIXTURE_REVIEW_ANSWER,
+  FIXTURE_REVIEW_GET,
+  FIXTURE_TEAM_LIST,
+  NORMAL_COMMENT_IDS,
+  PROJECT_A,
+  PROJECT_B,
+  REVIEW_FIELDS,
+  REVIEW_ID,
+  SCREEN_FIXTURE_OPERATIONS,
+} from "./fixtures/screen-operations.ts";
 
 const ALL: readonly OperationDef[] = [...OPERATIONS, ...FIXTURE_OPERATIONS];
 
@@ -187,6 +204,84 @@ describe("checkExamples", () => {
     const problems = checkExamples([withExamples(value)]);
     expect(problems.length).toBeGreaterThan(0);
     for (const p of problems) for (const secret of secrets) expect(p.problem).not.toContain(secret);
+  });
+
+  it("入力欄の判別値を見本名に替える前の値で照らし、診断に値を含めない", () => {
+    const op = (value: string | number) => {
+      const fields = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("plain") }), z.strictObject({ kind: z.literal(value) })]);
+      return defineOperation({ ...FIXTURE_CREATE, name: "fixture_kinds.create", fields, item: itemWith(fields, { project_id: idOf("prj") }), owner: "#2" });
+    };
+    expect(checkExamples([op("ops@example.com")])).toEqual([]);
+    for (const [value, needle] of [
+      ["ops@corp.test", "example.com"],
+      [210987654321, "123456789012"],
+      ["ghs_abcdefABCDEF0123", "github_app_token"],
+    ] as const) {
+      const problems = checkExamples([op(value)]);
+      expect(problems, String(value)).toEqual([expect.objectContaining({ operation: "fixture_kinds.create", scene: "schema.fields", index: 1 })]);
+      expect(problems[0]?.problem).toContain(needle);
+      expect(problems[0]?.problem).not.toContain(String(value));
+    }
+  });
+
+  it("判別に使わない入力欄の定数と列挙値も照らし、診断に値を含めない", () => {
+    const op = (fields: z.ZodType) =>
+      defineOperation({ ...FIXTURE_CREATE, name: "fixture_kinds.create", fields: fields as never, item: itemWith(fields as never, { project_id: idOf("prj") }), owner: "#2" });
+    expect(checkExamples([op(z.strictObject({ mode: z.literal("ops@example.com") }))])).toEqual([]);
+    for (const [fields, value, needle] of [
+      [z.strictObject({ mode: z.literal("ghs_abcdefABCDEF0123") }), "ghs_abcdefABCDEF0123", "github_app_token"],
+      [z.strictObject({ mode: z.enum(["plain", "ops@corp.test"]) }), "ops@corp.test", "example.com"],
+      [z.strictObject({ mode: z.literal(210987654321) }), "210987654321", "123456789012"],
+    ] as const) {
+      const problems = checkExamples([op(fields)]);
+      expect(problems, value).toEqual([expect.objectContaining({ operation: "fixture_kinds.create", scene: "schema.fields" })]);
+      expect(problems[0]?.problem).toContain(needle);
+      expect(problems[0]?.problem).not.toContain(value);
+    }
+  });
+
+  it("入力欄の名前と、説明・正規表現の文字列も照らし、診断に値を含めない", () => {
+    const op = (fields: z.ZodType) =>
+      defineOperation({ ...FIXTURE_CREATE, name: "fixture_kinds.create", fields: fields as never, item: itemWith(fields as never, { project_id: idOf("prj") }), owner: "#2" });
+    expect(checkExamples([op(z.strictObject({ mode: z.string().describe("ops@example.com に送る") }))])).toEqual([]);
+    for (const [fields, value, kind, needle] of [
+      [z.strictObject({ ghs_abcdefABCDEF0123: z.string() }), "ghs_abcdefABCDEF0123", "形の項目名", "github_app_token"],
+      [z.strictObject({ mode: z.string().describe("ops@corp.test に送る") }), "ops@corp.test", "形の文字列", "example.com"],
+      [z.strictObject({ mode: z.string().regex(/^210987654321$/) }), "210987654321", "形の文字列", "123456789012"],
+    ] as const) {
+      const problems = checkExamples([op(fields)]);
+      expect(problems.length, value).toBeGreaterThan(0);
+      expect(problems[0]).toEqual(expect.objectContaining({ operation: "fixture_kinds.create", scene: "schema.fields" }));
+      expect(problems[0]?.problem).toContain(kind);
+      expect(problems[0]?.problem).toContain(needle);
+      for (const p of problems) expect(p.problem).not.toContain(value);
+    }
+  });
+
+  it(".meta() の example のオブジェクトの鍵と、拡張のメタデータの数も照らし、診断に値を含めない", () => {
+    const op = (fields: z.ZodType) =>
+      defineOperation({ ...FIXTURE_CREATE, name: "fixture_kinds.create", fields: fields as never, item: itemWith(fields as never, { project_id: idOf("prj") }), owner: "#2" });
+    expect(checkExamples([op(z.strictObject({ mode: z.string().meta({ example: { "ops@example.com": 1 }, "x-account": 123456789012 }) }))])).toEqual([]);
+    for (const [fields, value, kind, needle] of [
+      [z.strictObject({ mode: z.string().meta({ example: { "ops@corp.test": 1 } }) }), "ops@corp.test", "形の欄の名前", "example.com"],
+      [z.strictObject({ mode: z.string().meta({ "x-account": 210987654321 }) }), "210987654321", "形の文字列・数", "123456789012"],
+    ] as const) {
+      const problems = checkExamples([op(fields)]);
+      expect(problems.length, value).toBeGreaterThan(0);
+      expect(problems[0]).toEqual(expect.objectContaining({ operation: "fixture_kinds.create", scene: "schema.fields" }));
+      expect(problems[0]?.problem).toContain(kind);
+      expect(problems[0]?.problem).toContain(needle);
+      for (const p of problems) expect(p.problem).not.toContain(value);
+    }
+  });
+
+  it("JSON Schema に変換できない形を問題にし、診断に例外のメッセージ（形の ID）を含めない", () => {
+    const id = "ghs_abcdefABCDEF0123";
+    const fields = z.strictObject({ a: z.string().meta({ id }), b: z.int().meta({ id }) });
+    const op = defineOperation({ ...FIXTURE_CREATE, name: "fixture_kinds.create", fields, item: itemWith(fields, { project_id: idOf("prj") }), owner: "#2" });
+    const problems = checkExamples([op]);
+    expect(problems).toContainEqual(expect.objectContaining({ operation: "fixture_kinds.create", scene: "schema.fields", index: 0, problem: "形を JSON Schema に変換できない（Error）" }));
+    for (const p of problems) expect(p.problem).not.toContain(id);
   });
 
   it("空の場面の書いた見本も結果の形で照らす", () => {
@@ -408,7 +503,11 @@ describe("buildMcpTools", () => {
 
   it("全部か無かの操作の maxItems と注記", () => {
     const create = tools.find((t) => t.name === "fixture_notes.create");
-    expect(create?.inputSchema).toEqual({ type: "object", properties: { items: { type: "array", minItems: 1, maxItems: 2 } }, required: ["items"] });
+    expect(create?.inputSchema).toEqual({
+      type: "object",
+      properties: { items: { type: "array", minItems: 1, maxItems: 2, items: buildOperationSchemas(ALL).$defs["fixture_notes.create.item"] } },
+      required: ["items"],
+    });
     expect(create?.annotations).toEqual({ readOnlyHint: false, idempotentHint: true, destructiveHint: false });
     const list = tools.find((t) => t.name === "fixture_notes.list");
     expect(list?.inputSchema).toMatchObject({ properties: { items: { maxItems: 100 } } });
@@ -639,5 +738,614 @@ describe("__proto__ という名前の項目", () => {
     expect(item.required).toContain("__proto__");
     const zod = z.toJSONSchema(shape, { io: "input" }) as { properties: Record<string, unknown> };
     expect(JSON.stringify(item.properties)).toBe(JSON.stringify(zod.properties));
+  });
+});
+
+describe("buildMcpTools の入力のアイテム", () => {
+  const ops: readonly OperationDef[] = [...OPERATIONS, ...FIXTURE_OPERATIONS, ...SCREEN_FIXTURE_OPERATIONS];
+  const schemas = buildOperationSchemas(ops);
+  const tools = buildMcpTools(ops, schemas);
+
+  it("形を書いた操作の items の要素は HTTP のアイテムの JSON Schema と同じで、必須の ID の無い入力を MCP の形も zod も拒む", () => {
+    const shaped = ops.filter((op) => !isPending(op.item) && op.endpoint === "user" && op.humanOnly !== "always");
+    expect(shaped.length).toBeGreaterThan(0);
+    const ajv = new Ajv2020({ strict: false, validateFormats: false });
+    for (const op of shaped) {
+      const tool = tools.find((t) => t.name === op.name);
+      const items = (tool?.inputSchema["properties"] as { items: { items: unknown } }).items.items;
+      expect(items, op.name).toEqual(rebasedItem(schemas, op.name));
+    }
+    const tool = tools.find((t) => t.name === "fixture_reviews.answer");
+    const validate = ajv.compile(tool?.inputSchema ?? {});
+    const good = { answer: "approved", review_id: `apr_${UUID_V7}`, version: 1, idempotency_key: UUID_V7 };
+    const { review_id: _drop, ...noId } = good;
+    expect(validate({ items: [good] })).toBe(true);
+    expect(validate({ items: [noId] })).toBe(false);
+    expect(FIXTURE_REVIEW_ANSWER.item.safeParse(noId).success).toBe(false);
+  });
+
+  it("形の未定の操作の items の要素は not の形", () => {
+    const pending = ops.find((op) => isPending(op.item) && op.endpoint === "user" && op.humanOnly !== "always");
+    const tool = tools.find((t) => t.name === pending?.name);
+    expect(tool?.inputSchema).toMatchObject({ properties: { items: { items: { not: {} } } } });
+  });
+});
+
+// 生成物の $defs の場所を根にした参照を、道具の入力の items の要素の場所へ付け替えた形（自分へ戻る形が無ければ同じ値）
+function rebasedItem(schemas: ReturnType<typeof buildOperationSchemas>, name: string): unknown {
+  const text = JSON.stringify(schemas.$defs[`${name}.item`]);
+  return JSON.parse(text.replaceAll(`"#/$defs/${name}.item`, '"#/properties/items/items'));
+}
+
+describe("checkExamples の役割別・プロジェクト別・書いた後の見本", () => {
+  it("画面のテスト用の操作は問題 0", () => {
+    expect(checkExamples(SCREEN_FIXTURE_OPERATIONS)).toEqual([]);
+  });
+
+  it("形に合わない書いた後の見本と、作り物でないメールの書いた後の見本を問題にする", () => {
+    const bad = defineOperation({
+      ...FIXTURE_REVIEW_GET,
+      examples: {
+        ...FIXTURE_REVIEW_GET.examples,
+        after: {
+          ...FIXTURE_REVIEW_GET.examples?.after,
+          "fixture_reviews.answer.approved": [{ ok: true, item: { review_id: "x", state: "approved" } }],
+          "fixture_reviews.answer.rejected": [{ ok: true, item: { review_id: `apr_${UUID_V7}`, state: "rejected", note: "ops@corp.test" } }],
+        },
+      },
+    });
+    const problems = checkExamples([bad]);
+    expect(problems).toEqual(
+      expect.arrayContaining([
+        // 場面の名前は見本の並びでの位置（approved が 0 番目、rejected が 2 番目）
+        expect.objectContaining({ scene: "after.0", index: 0, problem: expect.stringContaining("結果の形に合わない") }),
+        expect.objectContaining({ scene: "after.2", index: 0, problem: expect.stringContaining("example.com") }),
+      ]),
+    );
+  });
+
+  it("一覧の書いた後の行と変えた後の行は、一覧の要素の形で照らす", () => {
+    const after = FIXTURE_COMMENT_LIST.examples?.after ?? {};
+    const bad = defineOperation({
+      ...FIXTURE_COMMENT_LIST,
+      examples: { ...FIXTURE_COMMENT_LIST.examples, after: { ...after, "fixture_comments.create": [{ comment_id: "x" }] } },
+    });
+    expect(checkExamples([bad])).toEqual([expect.objectContaining({ scene: "after.0", index: 0 })]);
+  });
+
+  it("役割の見本の形を照らし、プロジェクト別の見本の行の project_id が鍵と違えば問題にする", () => {
+    const role = defineOperation({ ...FIXTURE_TEAM_LIST, examples: { byRole: { owner: [{ ok: true }], member: [] } } });
+    expect(checkExamples([role])).toEqual([expect.objectContaining({ scene: "byRole.owner", index: 0 })]);
+    const other = FIXTURE_BOARD_LIST.examples?.byProject?.[PROJECT_A] ?? [];
+    const project = defineOperation({ ...FIXTURE_BOARD_LIST, examples: { byProject: { [`prj_${UUID_V7}`]: other } } });
+    expect(checkExamples([project])).toEqual([
+      expect.objectContaining({ scene: "byProject.0", index: 0, problem: expect.stringContaining("project_id") }),
+    ]);
+  });
+
+  it("見本の鍵だけに置いた作り物でない値も問題にし、診断に鍵の値を載せない", () => {
+    const key = "ops@corp.test";
+    const project = defineOperation({ ...FIXTURE_BOARD_LIST, examples: { byProject: { [key]: [] } } });
+    const projectProblems = checkExamples([project]);
+    expect(projectProblems).toEqual([expect.objectContaining({ scene: "byProject", index: 0, problem: expect.stringContaining("example.com") })]);
+    const after = FIXTURE_COMMENT_LIST.examples?.after ?? {};
+    const modify = after["fixture_comments.withdraw"] as Record<string, unknown>;
+    const first = Object.values(modify)[0];
+    const list = defineOperation({ ...FIXTURE_COMMENT_LIST, examples: { ...FIXTURE_COMMENT_LIST.examples, after: { ...after, "fixture_comments.withdraw": { ...modify, [key]: first } as never } } });
+    const afterProblems = checkExamples([list]);
+    expect(afterProblems).toEqual([expect.objectContaining({ scene: "after.1.keys", problem: expect.stringContaining("example.com") })]);
+    for (const p of [...projectProblems, ...afterProblems]) expect(JSON.stringify(p)).not.toContain(key);
+  });
+
+  it("ID 別の見本に形の違う値を置いても投げず、値を含まない診断を返す", () => {
+    const pasted = "ghs_abcdefABCDEF0123";
+    const after = FIXTURE_COMMENT_LIST.examples?.after ?? {};
+    const modify = after["fixture_comments.withdraw"] as Record<string, unknown>;
+    const [firstKey] = Object.keys(modify);
+    const list = defineOperation({
+      ...FIXTURE_COMMENT_LIST,
+      examples: { ...FIXTURE_COMMENT_LIST.examples, after: { ...after, "fixture_comments.withdraw": { ...modify, [firstKey ?? ""]: pasted } as never, "fixture_comments.other": pasted as never } },
+    });
+    const others = SCREEN_FIXTURE_OPERATIONS.filter((o) => o.name.startsWith("fixture_comments.") && o.name !== "fixture_comments.list");
+    let problems: unknown[] = [];
+    expect(() => {
+      problems = [...checkExamples([list]), ...checkAfter([list, ...others])];
+    }).not.toThrow();
+    expect(problems).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ scene: "after.1", problem: expect.stringContaining("{ row, appended? } の形でない") }),
+        expect.objectContaining({ scene: "after.2", problem: expect.stringContaining("並びでも ID 別の表でもない") }),
+      ]),
+    );
+    expect(JSON.stringify(problems)).not.toContain(pasted);
+  });
+
+  it("ID 別の見本の値が row・appended のほかの項目を持てば値を伏せて問題にし、ダミーには row と appended だけを書き出す", () => {
+    const pasted = "ops@corp.test";
+    const after = FIXTURE_COMMENT_LIST.examples?.after ?? {};
+    const modify = after["fixture_comments.withdraw"] as Record<string, Record<string, unknown>>;
+    const [firstKey = ""] = Object.keys(modify);
+    const extra = { ...modify, [firstKey]: { ...modify[firstKey], note: pasted } };
+    const list = defineOperation({ ...FIXTURE_COMMENT_LIST, examples: { ...FIXTURE_COMMENT_LIST.examples, after: { ...after, "fixture_comments.withdraw": extra as never } } });
+    const problems = checkExamples([list]);
+    expect(problems).toEqual([expect.objectContaining({ scene: "after.1", index: 0, problem: expect.stringContaining("row・appended のほかの項目") })]);
+    expect(JSON.stringify(problems)).not.toContain(pasted);
+    expect(JSON.stringify(buildDummy(list))).not.toContain(pasted);
+    expect(buildDummy(list)?.after["fixture_comments.withdraw"]).toEqual(modify);
+  });
+});
+
+describe("checkAfter", () => {
+  // 要る見本の集合は、入力欄の判別つきの union の枝から導く（答えの数や値を手で書かない）
+  const answers = REVIEW_FIELDS.options.map((o) => [...(o.shape.answer.values as Set<string>)][0] ?? "");
+  const withAfter = (after: Record<string, unknown>) =>
+    defineOperation({ ...FIXTURE_REVIEW_GET, examples: { ...FIXTURE_REVIEW_GET.examples, after: after as never } });
+
+  it("画面のテスト用の操作は、判別の枝のすべての答えに見本がそろい問題 0", () => {
+    expect(answers.length).toBeGreaterThan(1);
+    expect(checkAfter(SCREEN_FIXTURE_OPERATIONS)).toEqual([]);
+  });
+
+  it("答えの見本を 1 つずつ消すと、それぞれ問題になる", () => {
+    const full = FIXTURE_REVIEW_GET.examples?.after ?? {};
+    answers.forEach((answer, i) => {
+      const key = `fixture_reviews.answer.${answer}`;
+      const { [key]: _drop, ...rest } = full;
+      const problems = checkAfter([withAfter(rest), FIXTURE_REVIEW_ANSWER]);
+      // 診断には判別値を載せず、判別値の位置を載せる
+      expect(problems, answer).toEqual([expect.objectContaining({ operation: "fixture_reviews.answer", problem: expect.stringContaining(`判別値の ${i + 1} 個目`) })]);
+      expect(JSON.stringify(problems), answer).not.toContain(key);
+    });
+  });
+
+  it("判別値を持たない書き込みは、書き込みの名前の見本を求める", () => {
+    const { ["fixture_comments.create"]: _drop, ...rest } = FIXTURE_COMMENT_LIST.examples?.after ?? {};
+    const list = defineOperation({ ...FIXTURE_COMMENT_LIST, examples: { ...FIXTURE_COMMENT_LIST.examples, after: rest } });
+    expect(checkAfter([list, FIXTURE_COMMENT_CREATE])).toEqual([expect.objectContaining({ problem: expect.stringContaining("fixture_comments.create") })]);
+  });
+
+  it("表に無い読み出しを指すと問題になり、診断には読み出しの名前を載せず反映先の位置だけを載せる", () => {
+    const problems = checkAfter([FIXTURE_REVIEW_ANSWER]);
+    expect(problems).toEqual([expect.objectContaining({ operation: "fixture_reviews.answer", scene: "after", index: 0, problem: expect.stringContaining("操作の表に無い") })]);
+    expect(JSON.stringify(problems)).not.toContain("fixture_reviews.get");
+  });
+
+  it("k 件目の書き込みの成功の結果と、読み出しの側の k 件目の行の ID が食い違うと問題になる", () => {
+    const after = FIXTURE_COMMENT_LIST.examples?.after ?? {};
+    const created = (after["fixture_comments.create"] as Array<Record<string, unknown>>).slice();
+    created.reverse();
+    const list = defineOperation({ ...FIXTURE_COMMENT_LIST, examples: { ...FIXTURE_COMMENT_LIST.examples, after: { ...after, "fixture_comments.create": created } } });
+    const problems = checkAfter([list, FIXTURE_COMMENT_CREATE, ...SCREEN_FIXTURE_OPERATIONS.filter((o) => o.name === "fixture_comments.withdraw")]);
+    expect(problems.length).toBeGreaterThan(0);
+    expect(problems.every((p) => p.problem.includes("件目"))).toBe(true);
+  });
+
+  it("1 件の読み出しへ結果の ID で反映する行を作る書き込みは、AFTER_ROWS 件の見本と ID を照らす", () => {
+    const ids = Array.from({ length: CREATED_COMMENT_IDS.length }, (_, i) => `apr_01935b4e-7c2a-7d10-8f3e-${(80 + i).toString(16).padStart(12, "0")}`);
+    const results = ids.map((id) => ({ ok: true, item: { review_id: id, state: "waiting" } }));
+    const create = defineOperation({
+      name: "fixture_reviews.create",
+      features: ["F1"],
+      access: "write",
+      delegationKind: "run",
+      item: z.strictObject({ title: z.string() }),
+      result: okItem(z.strictObject({ review_id: idOf("apr"), state: z.enum(["waiting"]) })),
+      after: [{ read: "fixture_reviews.get", target: "result.item.review_id" }],
+      examples: { normal: results, edge: [] },
+      owner: "#28",
+    });
+    const getWith = (samples: unknown[]) => withAfter({ ...FIXTURE_REVIEW_GET.examples?.after, "fixture_reviews.create": samples });
+    expect(checkAfter([getWith(results), create])).toEqual([]);
+    for (const samples of [[], results.slice(0, 2), results.slice().reverse()]) {
+      const problems = checkAfter([getWith(samples), create]);
+      expect(problems.length, String(samples.length)).toBeGreaterThan(0);
+      expect(problems.every((p) => p.operation === "fixture_reviews.create" && p.problem.includes("件目"))).toBe(true);
+    }
+  });
+
+  it("1 件の読み出しへ結果の ID で反映する書き込みは、先頭の親 ID でなく反映先に指定した結果の項目を照らす", () => {
+    const projectId = `prj_01935b4e-7c2a-7d10-8f3e-${(70).toString(16).padStart(12, "0")}`;
+    const ids = Array.from({ length: CREATED_COMMENT_IDS.length }, (_, i) => `apr_01935b4e-7c2a-7d10-8f3e-${(90 + i).toString(16).padStart(12, "0")}`);
+    // 先頭に親の project_id を置き、どの件目も同じ値にする
+    const resultOf = (id: string) => ({ ok: true, item: { project_id: projectId, review_id: id } });
+    const shape = okItem(z.strictObject({ project_id: idOf("prj"), review_id: idOf("apr") }));
+    const get = defineOperation({
+      name: "fixture_reviews.get",
+      features: ["F1"],
+      access: "read",
+      delegationKind: "read",
+      item: z.strictObject({ review_id: idOf("apr") }),
+      result: shape,
+      examples: { normal: [resultOf(ids[0] ?? "")], edge: [], after: { "fixture_reviews.create": ids.map(resultOf) } },
+      owner: "#28",
+    });
+    const createWith = (results: unknown[]) =>
+      defineOperation({
+        name: "fixture_reviews.create",
+        features: ["F1"],
+        access: "write",
+        delegationKind: "run",
+        item: z.strictObject({ project_id: idOf("prj") }),
+        result: shape,
+        after: [{ read: "fixture_reviews.get", target: "result.item.review_id" }],
+        examples: { normal: results, edge: [] },
+        owner: "#28",
+      });
+    expect(checkAfter([get, createWith(ids.map(resultOf))])).toEqual([]);
+    const problems = checkAfter([get, createWith(ids.slice().reverse().map(resultOf))]);
+    expect(problems.length).toBeGreaterThan(0);
+    expect(problems.every((p) => p.problem.includes("ID が違う"))).toBe(true);
+  });
+
+  it("1 件の読み出しの、既にある対象を変える書き込みの見本が空だと問題になる", () => {
+    const after = { ...FIXTURE_REVIEW_GET.examples?.after, "fixture_reviews.answer.approved": [] };
+    expect(checkAfter([withAfter(after), FIXTURE_REVIEW_ANSWER])).toEqual([expect.objectContaining({ problem: expect.stringContaining("空") })]);
+  });
+
+  it("対象の ID をアイテムから取る 1 件の読み出しの並びの見本は、どれも反映先の項目に異なる対象の ID を持つ", () => {
+    const other = `apr_01935b4e-7c2a-7d10-8f3e-${(120).toString(16).padStart(12, "0")}`;
+    const openedOf = (id: string) => ({ ok: true, item: { review_id: id, state: "waiting" } });
+    const open = defineOperation({
+      name: "fixture_reviews.open",
+      features: ["F1"],
+      access: "write",
+      delegationKind: "run",
+      item: z.strictObject({ review_id: idOf("apr"), title: z.string() }),
+      result: okItem(z.strictObject({ review_id: idOf("apr"), state: z.enum(["waiting"]) })),
+      after: [{ read: "fixture_reviews.get", target: "item.review_id" }],
+      owner: "#28",
+    });
+    const getWith = (samples: unknown[]) => withAfter({ ...FIXTURE_REVIEW_GET.examples?.after, "fixture_reviews.open": samples });
+    expect(checkAfter([getWith([openedOf(REVIEW_ID), openedOf(other)]), open])).toEqual([]);
+    for (const [samples, needle] of [
+      [[openedOf(REVIEW_ID), openedOf(REVIEW_ID)], "重なる"],
+      [[openedOf(REVIEW_ID), { ok: true, item: { state: "waiting" } }], "対象の ID を持たない"],
+    ] as const) {
+      expect(checkAfter([getWith([...samples]), open]), needle).toEqual([
+        expect.objectContaining({ operation: "fixture_reviews.open", problem: expect.stringContaining(needle) }),
+      ]);
+    }
+  });
+
+  it("行の ID を鍵にした 1 件の読み出しの見本は、鍵と見本の反映先の項目の対象の ID が同じ", () => {
+    const other = `apr_01935b4e-7c2a-7d10-8f3e-${(121).toString(16).padStart(12, "0")}`;
+    const resultOf = (id: string) => ({ ok: true, item: { review_id: id, state: "waiting" } });
+    const open = defineOperation({
+      name: "fixture_reviews.open",
+      features: ["F1"],
+      access: "write",
+      delegationKind: "run",
+      item: z.strictObject({ project_id: idOf("prj") }),
+      result: okItem(z.strictObject({ review_id: idOf("apr"), state: z.enum(["waiting"]) })),
+      after: [{ read: "fixture_reviews.get", target: "result.item.review_id" }],
+      examples: { normal: [resultOf(REVIEW_ID)], edge: [] },
+      owner: "#28",
+    });
+    const getWith = (row: unknown) => withAfter({ ...FIXTURE_REVIEW_GET.examples?.after, "fixture_reviews.open": { [REVIEW_ID]: { row } } });
+    expect(checkAfter([getWith(resultOf(REVIEW_ID)), open])).toEqual([]);
+    expect(checkAfter([getWith(resultOf(other)), open])).toEqual([
+      expect.objectContaining({ operation: "fixture_reviews.open", problem: expect.stringContaining("鍵が、見本の行の、読み出しの対象自身の ID の項目の値と違う") }),
+    ]);
+  });
+
+  it("行の ID を鍵にした 1 件の読み出しの見本は、書き込みの反映先と違う名前の、読み出しの結果の ID の項目で照らす", () => {
+    const other = `apr_01935b4e-7c2a-7d10-8f3e-${(122).toString(16).padStart(12, "0")}`;
+    const resultOf = (id: string) => ({ ok: true, item: { review_id: id, state: "waiting" } });
+    const reopen = defineOperation({
+      name: "fixture_reviews.reopen",
+      features: ["F1"],
+      access: "write",
+      delegationKind: "run",
+      item: z.strictObject({ target_review_id: idOf("apr") }),
+      result: okItem(z.strictObject({ target_review_id: idOf("apr") })),
+      after: [{ read: "fixture_reviews.get", target: "item.target_review_id" }],
+      examples: { normal: [{ ok: true, item: { target_review_id: REVIEW_ID } }], edge: [] },
+      owner: "#28",
+    });
+    const getWith = (row: unknown) => withAfter({ ...FIXTURE_REVIEW_GET.examples?.after, "fixture_reviews.reopen": { [REVIEW_ID]: { row } } });
+    expect(checkAfter([getWith(resultOf(REVIEW_ID)), reopen])).toEqual([]);
+    expect(checkAfter([getWith(resultOf(other)), reopen])).toEqual([
+      expect.objectContaining({ operation: "fixture_reviews.reopen", problem: expect.stringContaining("鍵が、見本の行の、読み出しの対象自身の ID の項目の値と違う") }),
+    ]);
+  });
+
+  it("行の ID を鍵にした 1 件の読み出しの見本は、参照先の ID の項目だけが鍵と同じなら通さない", () => {
+    const other = `apr_01935b4e-7c2a-7d10-8f3e-${(123).toString(16).padStart(12, "0")}`;
+    // 読み出しの結果は、対象自身の review_id と、参照先の previous_review_id を持つ
+    const get = defineOperation({
+      ...FIXTURE_REVIEW_GET,
+      result: okItem(z.strictObject({ review_id: idOf("apr"), previous_review_id: idOf("apr").nullable(), state: z.enum(["waiting", "approved", "request_changes", "rejected"]) })),
+      examples: {
+        normal: [{ ok: true, item: { review_id: REVIEW_ID, previous_review_id: null, state: "waiting" } }],
+        edge: [],
+        after: {
+          ...Object.fromEntries(answers.map((a) => [`fixture_reviews.answer.${a}`, [{ ok: true, item: { review_id: REVIEW_ID, previous_review_id: null, state: a } }]])),
+        },
+      },
+    });
+    const reopen = defineOperation({
+      name: "fixture_reviews.reopen",
+      features: ["F1"],
+      access: "write",
+      delegationKind: "run",
+      item: z.strictObject({ target_review_id: idOf("apr") }),
+      result: okItem(z.strictObject({ target_review_id: idOf("apr") })),
+      after: [{ read: "fixture_reviews.get", target: "item.target_review_id" }],
+      examples: { normal: [{ ok: true, item: { target_review_id: REVIEW_ID } }], edge: [] },
+      owner: "#28",
+    });
+    const getWith = (item: unknown) =>
+      defineOperation({ ...get, examples: { ...get.examples, after: { ...get.examples?.after, "fixture_reviews.reopen": { [REVIEW_ID]: { row: { ok: true, item } } } } } });
+    // 正常: 書き込みの target_review_id と読み出しの review_id で名前が違っても、対象自身の ID が鍵と同じなら通す
+    expect(checkAfter([getWith({ review_id: REVIEW_ID, previous_review_id: other, state: "waiting" }), reopen, FIXTURE_REVIEW_ANSWER])).toEqual([]);
+    // 異常: 対象自身の ID は別のレビューで、参照先の previous_review_id だけが鍵と同じ
+    expect(checkAfter([getWith({ review_id: other, previous_review_id: REVIEW_ID, state: "waiting" }), reopen, FIXTURE_REVIEW_ANSWER])).toEqual([
+      expect.objectContaining({ operation: "fixture_reviews.reopen", problem: expect.stringContaining("鍵が、見本の行の、読み出しの対象自身の ID の項目の値と違う") }),
+    ]);
+  });
+
+  it("所属先の ID が入出力に共存する 1 件の読み出しは、targetId で示した対象自身の ID の項目で照らす", () => {
+    const other = `apr_01935b4e-7c2a-7d10-8f3e-${(124).toString(16).padStart(12, "0")}`;
+    // 読み出しの入力と結果は、対象自身の review_id と、所属先の project_id の両方を持つ
+    const getOf = (targetId: string | null) =>
+      defineOperation({
+        ...FIXTURE_REVIEW_GET,
+        item: z.strictObject({ project_id: idOf("prj"), review_id: idOf("apr") }),
+        result: okItem(z.strictObject({ project_id: idOf("prj"), review_id: idOf("apr"), state: z.enum(["waiting", "approved", "request_changes", "rejected"]) })),
+        targetId,
+        examples: {
+          normal: [{ ok: true, item: { project_id: PROJECT_A, review_id: REVIEW_ID, state: "waiting" } }],
+          edge: [],
+          after: Object.fromEntries(answers.map((a) => [`fixture_reviews.answer.${a}`, [{ ok: true, item: { project_id: PROJECT_A, review_id: REVIEW_ID, state: a } }]])),
+        },
+      });
+    const reopen = defineOperation({
+      name: "fixture_reviews.reopen",
+      features: ["F1"],
+      access: "write",
+      delegationKind: "run",
+      item: z.strictObject({ project_id: idOf("prj"), target_review_id: idOf("apr") }),
+      result: okItem(z.strictObject({ target_review_id: idOf("apr") })),
+      after: [{ read: "fixture_reviews.get", target: "item.target_review_id" }],
+      examples: { normal: [{ ok: true, item: { target_review_id: REVIEW_ID } }], edge: [] },
+      owner: "#28",
+    });
+    const getWith = (targetId: string | null, item: unknown) => {
+      const get = getOf(targetId);
+      return defineOperation({ ...get, examples: { ...get.examples, after: { ...get.examples?.after, "fixture_reviews.reopen": { [REVIEW_ID]: { row: { ok: true, item } } } } } });
+    };
+    const right = { project_id: PROJECT_A, review_id: REVIEW_ID, state: "waiting" };
+    const wrong = { project_id: PROJECT_A, review_id: other, state: "waiting" };
+    // 正常: targetId で review_id を示せば、鍵が対象自身の ID と同じ見本を通す
+    expect(checkAfter([getWith("review_id", right), reopen, FIXTURE_REVIEW_ANSWER])).toEqual([]);
+    // 異常: 対象自身の ID が鍵と違えば、所属先の ID が同じでも通さない
+    expect(checkAfter([getWith("review_id", wrong), reopen, FIXTURE_REVIEW_ANSWER])).toEqual([
+      expect.objectContaining({ operation: "fixture_reviews.reopen", problem: expect.stringContaining("鍵が、見本の行の、読み出しの対象自身の ID の項目の値と違う") }),
+    ]);
+    // targetId を書かなければ、review_id と project_id のどちらか決まらないので、targetId を書かせる
+    expect(checkAfter([getWith(null, right), reopen, FIXTURE_REVIEW_ANSWER])).toEqual([
+      expect.objectContaining({ operation: "fixture_reviews.reopen", problem: expect.stringContaining("targetId") }),
+    ]);
+  });
+
+  it("z.enum で複数の答えをまとめた枝も、答えごとの見本を求める", () => {
+    const fields = z.discriminatedUnion("answer", [
+      z.strictObject({ answer: z.literal("approved") }),
+      z.strictObject({ answer: z.enum(["request_changes", "rejected"]), reason: z.string().min(1).max(2000) }),
+    ]);
+    const answer = defineOperation({ ...FIXTURE_REVIEW_ANSWER, fields, item: itemWith(fields, { review_id: idOf("apr"), version: z.int().min(1), idempotency_key: z.uuid() }) });
+    const full = FIXTURE_REVIEW_GET.examples?.after ?? {};
+    expect(checkAfter([FIXTURE_REVIEW_GET, answer])).toEqual([]);
+    const { ["fixture_reviews.answer.rejected"]: _drop, ...rest } = full;
+    expect(checkAfter([withAfter(rest), answer])).toEqual([expect.objectContaining({ problem: expect.stringContaining("判別値の 3 個目") })]);
+  });
+
+  it("行を作る書き込みの成功の結果は AFTER_ROWS 件ある", () => {
+    expect(FIXTURE_COMMENT_CREATE.examples?.normal).toHaveLength(CREATED_COMMENT_IDS.length);
+  });
+
+  it("既にある行を変える書き込みの見本の鍵が現れうる行とそろわない・足す行が鍵の行を指さないと問題になる", () => {
+    const after = FIXTURE_COMMENT_LIST.examples?.after ?? {};
+    const modify = after["fixture_comments.withdraw"] as Record<string, { row: Record<string, unknown>; appended?: Record<string, unknown> }>;
+    const { [NORMAL_COMMENT_IDS[0]]: _drop, ...missing } = modify;
+    const second = NORMAL_COMMENT_IDS[1];
+    const wrongAppend = { ...modify, [second]: { row: modify[second]?.row, appended: { ...modify[second]?.appended, withdraws: null } } };
+    const others = SCREEN_FIXTURE_OPERATIONS.filter((o) => o.name.startsWith("fixture_comments.") && o.name !== "fixture_comments.list");
+    for (const [label, table, needle] of [
+      ["鍵の欠け", missing, "鍵"],
+      ["足す行", wrongAppend, "足す行"],
+    ] as const) {
+      const list = defineOperation({ ...FIXTURE_COMMENT_LIST, examples: { ...FIXTURE_COMMENT_LIST.examples, after: { ...after, "fixture_comments.withdraw": table } } });
+      expect(checkAfter([list, ...others]), label).toEqual([expect.objectContaining({ operation: "fixture_comments.withdraw", problem: expect.stringContaining(needle) })]);
+    }
+  });
+
+  const commentOthers = () => SCREEN_FIXTURE_OPERATIONS.filter((o) => o.name.startsWith("fixture_comments.") && o.name !== "fixture_comments.list");
+  const listWith = (over: Record<string, unknown>) => defineOperation({ ...FIXTURE_COMMENT_LIST, ...over } as never);
+  type Change = { row: Record<string, unknown>; appended?: Record<string, unknown> };
+  const withdrawTable = () => (FIXTURE_COMMENT_LIST.examples?.after ?? {})["fixture_comments.withdraw"] as Record<string, Change>;
+
+  it("変えた後の行の、行自身の ID が鍵と違うと問題になる", () => {
+    const table = withdrawTable();
+    const [a, b] = NORMAL_COMMENT_IDS;
+    const swapped = { ...table, [a]: { ...table[a], row: table[b]?.row } };
+    const list = listWith({ examples: { ...FIXTURE_COMMENT_LIST.examples, after: { ...FIXTURE_COMMENT_LIST.examples?.after, "fixture_comments.withdraw": swapped } } });
+    expect(checkAfter([list, ...commentOthers()])).toEqual([expect.objectContaining({ problem: expect.stringContaining("行自身の ID が鍵と違う") })]);
+  });
+
+  it("足す行は、参照先の項目（appendedRef）の値だけを鍵と照らす", () => {
+    const table = withdrawTable();
+    const [a, b] = NORMAL_COMMENT_IDS;
+    // 本文に鍵の ID を書いても、参照先の項目が別の行を指せば通さない
+    const elsewhere = { ...table, [a]: { ...table[a], appended: { ...table[a]?.appended, body: a, withdraws: b } } };
+    const list = listWith({ examples: { ...FIXTURE_COMMENT_LIST.examples, after: { ...FIXTURE_COMMENT_LIST.examples?.after, "fixture_comments.withdraw": elsewhere } } });
+    expect(checkAfter([list, ...commentOthers()])).toEqual([expect.objectContaining({ problem: expect.stringContaining("参照先の項目の値が鍵と違う") })]);
+    // 反映先に appendedRef が無ければ、足す行を照らせないので問題にする
+    const withdraw = commentOthers().find((o) => o.name === "fixture_comments.withdraw");
+    const noRef = defineOperation({ ...withdraw, after: [{ read: "fixture_comments.list", target: "item.thread_id" }] } as never);
+    const rest = commentOthers().filter((o) => o.name !== "fixture_comments.withdraw");
+    expect(checkAfter([FIXTURE_COMMENT_LIST, noRef, ...rest])[0]).toEqual(expect.objectContaining({ problem: expect.stringContaining("appendedRef") }));
+  });
+
+  it("足す行は固有の行自身の ID を持ち、一覧に現れうる行ともほかの足す行とも重ならない", () => {
+    const table = withdrawTable();
+    const [a, b] = NORMAL_COMMENT_IDS;
+    const withTable = (t: Record<string, Change>) =>
+      listWith({ examples: { ...FIXTURE_COMMENT_LIST.examples, after: { ...FIXTURE_COMMENT_LIST.examples?.after, "fixture_comments.withdraw": t } } });
+    // 足す行の ID を元の行と同じにする
+    const sameAsKey = { ...table, [a]: { ...table[a], appended: { ...table[a]?.appended, comment_id: a } } } as Record<string, Change>;
+    expect(checkAfter([withTable(sameAsKey), ...commentOthers()])).toEqual([expect.objectContaining({ problem: expect.stringContaining("一覧に現れうる行の ID と重なる") })]);
+    // 2 つの足す行の ID を同じにする
+    const twice = { ...table, [b]: { ...table[b], appended: { ...table[b]?.appended, comment_id: table[a]?.appended?.["comment_id"] } } } as Record<string, Change>;
+    expect(checkAfter([withTable(twice), ...commentOthers()])).toEqual([expect.objectContaining({ problem: expect.stringContaining("前の足す行の ID と重なる") })]);
+  });
+
+  it("作る行の見本が AFTER_ROWS 件を超えると、変えた後の見本の鍵を求めずに作る行の見本の位置で問題にする", () => {
+    const after = FIXTURE_COMMENT_LIST.examples?.after ?? {};
+    const created = after["fixture_comments.create"] as Record<string, unknown>[];
+    const sixth = { ...created[0], comment_id: `ntc_01935b4e-7c2a-7d10-8f3e-${"7".repeat(12)}` };
+    const list = listWith({ examples: { ...FIXTURE_COMMENT_LIST.examples, after: { ...after, "fixture_comments.create": [...created, sixth] } } });
+    expect(checkAfter([list, ...commentOthers()])).toEqual([
+      expect.objectContaining({ operation: "fixture_comments.create", problem: expect.stringContaining(`${AFTER_ROWS} 件を超える`) }),
+    ]);
+  });
+
+  it("一覧の行自身の ID の項目が、行のどの枝でも必ずある文字列でなければ問題にする", () => {
+    const numbered = z.strictObject({ comment_id: idOf("ntc"), thread_id: idOf("spr"), body: z.string(), withdrawn_at: z.string().nullable(), withdraws: idOf("ntc").nullable(), version: z.int() });
+    // rowId を書かずに、名前が _id で終わる項目が 1 つも文字列でない行の形
+    const list = listWith({ rowId: null, result: okList(z.strictObject({ entry_id: z.int(), body: z.string() })), examples: { normal: [], edge: [] } });
+    expect(checkAfter([list, ...commentOthers()])).toEqual(
+      expect.arrayContaining([expect.objectContaining({ problem: expect.stringContaining("必ずある文字列でない") })]),
+    );
+    expect(() => listWith({ result: okList(numbered), rowId: "version" })).toThrow(/必ずある文字列でない/);
+  });
+
+  it("プロジェクト別の見本を持つ一覧へ作る行と変えた後の行は、所属のプロジェクトを照らす", () => {
+    const boardOf = (n: number, project: string) => ({ board_id: `spr_01935b4e-7c2a-7d10-8f3e-${String(n).padStart(12, "0")}`, project_id: project, title: `board ${n}` });
+    // 作る行の見本は A・B・A・B・A の順に並ぶ
+    const projectAt = (k: number) => (k % 2 === 0 ? PROJECT_A : PROJECT_B);
+    const fields = z.strictObject({ title: z.string().min(1).max(200) });
+    const createWith = (resultProject: (k: number) => string) =>
+      defineOperation({
+        name: "fixture_boards.create",
+        features: ["F1"],
+        access: "write",
+        delegationKind: "run",
+        fields,
+        item: itemWith(fields, { project_id: idOf("prj") }),
+        result: okItem(z.strictObject({ board_id: idOf("spr"), project_id: idOf("prj") })),
+        after: [{ read: "fixture_boards.list", target: "item.project_id" }],
+        examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => ({ ok: true, item: { board_id: boardOf(100 + k, projectAt(k)).board_id, project_id: resultProject(k) } })), edge: [] },
+        owner: "#28",
+      });
+    const create = createWith(projectAt);
+    const rows = (project: (k: number) => string) => Array.from({ length: AFTER_ROWS }, (_, k) => boardOf(100 + k, project(k)));
+    const listOf = (created: unknown[]) => defineOperation({ ...FIXTURE_BOARD_LIST, examples: { ...FIXTURE_BOARD_LIST.examples, after: { "fixture_boards.create": created } } });
+    expect(checkAfter([listOf(rows(projectAt)), create])).toEqual([]);
+    const unknown = rows(projectAt).map((r, k) => (k === 0 ? { ...r, project_id: `prj_${UUID_V7}` } : r));
+    expect(checkAfter([listOf(unknown), create])).toEqual([expect.objectContaining({ problem: expect.stringContaining("鍵のどれでもない") })]);
+    // 成功の結果の project_id が、組になる見本の行の project_id と違う
+    expect(checkAfter([listOf(rows(projectAt)), createWith(() => PROJECT_A)])).toEqual(
+      [1, 3].map((k) => expect.objectContaining({ problem: expect.stringContaining(`${k + 1} 件目の書き込みの成功の結果の project_id`) })),
+    );
+    // B の行の見本が 1 つも無いと、B への作成がいつも 503 になるため問題にする。診断にはプロジェクトの ID を載せず、鍵の位置を載せる
+    const onlyA = checkAfter([listOf(rows(() => PROJECT_A)), createWith(() => PROJECT_A)]);
+    expect(onlyA).toEqual([expect.objectContaining({ problem: expect.stringContaining("2 個目の鍵のプロジェクトに、作る行の見本が") })]);
+    expect(JSON.stringify(onlyA)).not.toContain(PROJECT_B);
+  });
+
+  it("プロジェクト別と役割別の見本にだけ現れる行も、変えた後の見本の鍵に求める", () => {
+    const normal = FIXTURE_COMMENT_LIST.examples?.normal ?? [];
+    const table = withdrawTable();
+    const extraId = `ntc_01935b4e-7c2a-7d10-8f3e-${"9".repeat(12)}`;
+    const base = (normal[0] ?? {}) as { items: Record<string, unknown>[] };
+    const onlyHere = { ...base, items: [{ ...base.items[0], comment_id: extraId }] };
+    const byRole = { owner: [...normal, onlyHere], member: normal };
+    // 鍵が無ければ欠けとして問題にする
+    const lacking = listWith({ examples: { ...FIXTURE_COMMENT_LIST.examples, byRole } });
+    expect(checkAfter([lacking, ...commentOthers()])).toEqual([expect.objectContaining({ problem: expect.stringContaining("鍵が無い") })]);
+    // 鍵を用意すれば、余分な鍵として拒まない
+    const row = { ...table[NORMAL_COMMENT_IDS[0]]?.row, comment_id: extraId };
+    const appended = { ...table[NORMAL_COMMENT_IDS[0]]?.appended, comment_id: `ntc_01935b4e-7c2a-7d10-8f3e-${"8".repeat(12)}`, withdraws: extraId };
+    const after = { ...FIXTURE_COMMENT_LIST.examples?.after, "fixture_comments.withdraw": { ...table, [extraId]: { row, appended } } };
+    const covered = listWith({ examples: { ...FIXTURE_COMMENT_LIST.examples, byRole, after } });
+    expect(checkAfter([covered, ...commentOthers()])).toEqual([]);
+  });
+
+  it("一覧の行自身の ID は rowId で決め、項目の並びによらない", () => {
+    const after = FIXTURE_COMMENT_LIST.examples?.after ?? {};
+    // thread_id を comment_id より前に並べても、別々の投稿を重なりとみなさない
+    const reorder = (r: unknown) => {
+      const { thread_id, ...rest } = r as Record<string, unknown>;
+      return { thread_id, ...rest };
+    };
+    const created = (after["fixture_comments.create"] as unknown[]).map(reorder);
+    const list = listWith({ examples: { ...FIXTURE_COMMENT_LIST.examples, after: { ...after, "fixture_comments.create": created } } });
+    expect(checkAfter([list, ...commentOthers()])).toEqual([]);
+    // rowId が無く、行の形に _id の項目が 2 つあれば、rowId を書かせる
+    const unset = listWith({ rowId: null });
+    expect(checkAfter([unset, ...commentOthers()])).toEqual(expect.arrayContaining([expect.objectContaining({ problem: expect.stringContaining("rowId") })]));
+  });
+
+  it("未登録の反映先の読み出しの名前を、診断に載せない", () => {
+    const pasted = "acme_internal.secret_endpoint";
+    const create = defineOperation({ ...FIXTURE_COMMENT_CREATE, after: [{ read: pasted, target: "item.thread_id" }] } as never);
+    const problems = checkAfter([create]);
+    expect(problems).toEqual([expect.objectContaining({ operation: "fixture_comments.create", problem: expect.stringContaining("操作の表に無い") })]);
+    expect(JSON.stringify(problems)).not.toContain(pasted);
+  });
+});
+
+describe("buildInputFields", () => {
+  const text = buildInputFields(SCREEN_FIXTURE_OPERATIONS);
+
+  it("入力欄を持つ操作ごとに表を作り、差し戻しの理由の上限が出る", () => {
+    expect(text).toContain("## `fixture_reviews.answer`");
+    expect(text).toContain("## `fixture_comments.create`");
+    expect(text).not.toContain("## `fixture_reviews.get`");
+    expect(text).toMatch(/\| `answer` = `"request_changes"` \| `reason` \| 文字列 \| 必須 \| 1〜2000 字 \|/);
+  });
+
+  it("union の枝ごとに必須を出す", () => {
+    expect(text).toMatch(/\| `answer` = `"rejected"` \| `reason` \| 文字列 \| 任意 \| 1〜2000 字 \|/);
+    expect(text).toMatch(/\| `answer` = `"approved"` \| `answer` \| 定数 `"approved"` \| 必須 \| — \|/);
+  });
+
+  it("端を含まない数の境界を「より大きい」「未満」で出す", () => {
+    const fields = z.strictObject({ below: z.number().lt(10), between: z.number().gt(0).lt(10), mixed: z.int().min(1).lt(10), both: z.int().min(1).max(9) });
+    const op = defineOperation({ ...FIXTURE_COMMENT_CREATE, name: "fixture_bounds.create", fields, item: itemWith(fields, {}), after: [] });
+    const table = buildInputFields([op]);
+    expect(table).toMatch(/\| `below` \| 数 \| 必須 \| 10 未満 \|/);
+    expect(table).toMatch(/\| `between` \| 数 \| 必須 \| 0 より大きい・10 未満 \|/);
+    expect(table).toMatch(/\| `mixed` \| 整数 \| 必須 \| 1 以上・10 未満 \|/);
+    expect(table).toMatch(/\| `both` \| 整数 \| 必須 \| 1〜9 \|/);
+  });
+
+  it("z.enum の判別値の枝は、その枝の値をすべて出す", () => {
+    const fields = z.discriminatedUnion("answer", [z.strictObject({ answer: z.literal("approved") }), z.strictObject({ answer: z.enum(["request_changes", "rejected"]) })]);
+    const op = defineOperation({ ...FIXTURE_REVIEW_ANSWER, name: "fixture_enums.answer", fields, item: itemWith(fields, { review_id: idOf("apr"), version: z.int().min(1), idempotency_key: z.uuid() }), after: [] });
+    expect(buildInputFields([op])).toContain('| `answer` = `"request_changes"`・`"rejected"` | `answer` | 列挙（`"request_changes"`・`"rejected"`） |');
+  });
+
+  it("数の 1 と文字列の \"1\" の判別値を、枝の欄と型の欄で見分けられる形で出す", () => {
+    const fields = z.discriminatedUnion("answer", [z.strictObject({ answer: z.literal(1) }), z.strictObject({ answer: z.literal("1"), reason: z.string().min(1).max(2000) })]);
+    const op = defineOperation({ ...FIXTURE_REVIEW_ANSWER, name: "fixture_mixed.answer", fields, item: itemWith(fields, { review_id: idOf("apr"), version: z.int().min(1), idempotency_key: z.uuid() }), after: [] });
+    const table = buildInputFields([op]);
+    expect(table).toContain("| `answer` = `1` | `answer` | 定数 `1` | 必須 | — |");
+    expect(table).toContain('| `answer` = `"1"` | `answer` | 定数 `"1"` | 必須 | — |');
+    expect(table).toContain('| `answer` = `"1"` | `reason` | 文字列 | 必須 | 1〜2000 字 |');
+  });
+
+  it("JSON Schema に変換できない型（z.date）で投げる", () => {
+    const fields = z.strictObject({ blob: z.date() });
+    const op = defineOperation({ ...FIXTURE_COMMENT_CREATE, name: "fixture_blobs.create", fields, item: z.strictObject({ blob: z.string() }), after: [] });
+    expect(() => buildInputFields([op])).toThrow(/表に出せない/);
+  });
+
+  it("JSON Schema に変換でき表に出せない型の診断に、入力欄の名前を含めず位置を載せる", () => {
+    const fields = z.strictObject({ project_id: z.string(), secret_named_field: z.union([z.string(), z.int()]) });
+    const op = defineOperation({ ...FIXTURE_COMMENT_CREATE, name: "fixture_blobs.create", fields, item: z.strictObject({ blob: z.string() }), after: [] });
+    expect(() => buildInputFields([op])).toThrow("fixture_blobs.create の 1 番目の枝の 2 番目の入力欄: 入力欄の型を表に出せない");
+    expect(() => buildInputFields([op])).not.toThrow(/secret_named_field/);
   });
 });

@@ -1,7 +1,7 @@
-import { MAX_ITEMS, type OperationDef } from "@nd-factory/contracts/operation";
 import { operationByRoute } from "@nd-factory/contracts/operations";
+import { bodyFaultOf, itemFingerprintOf } from "@nd-factory/contracts/request-body";
 import type { AuditChannel } from "../audit.ts";
-import type { BodyFaultReason, CallEndpoint, DispatchResult, HttpEvent, HttpResponse, OperationCall, Problem, RequestFault } from "./types.ts";
+import type { CallEndpoint, DispatchResult, HttpEvent, HttpResponse, OperationCall, Problem, RequestFault } from "./types.ts";
 
 // HTTP の要求を共通の呼び出しへ読み、振り分けの結果を HTTP の応答へ書く（docs/design/api.md の「呼び出しの規約」）
 
@@ -9,71 +9,9 @@ export function problem(status: number, reason: string | null): Problem {
   return { kind: "problem", status, reason };
 }
 
-// キーの順によらない JSON（同じ対象の重なりと冪等の鍵の fingerprint に使う）。
-// 本文は JSON.parse を通ればどれだけ深くても受けるため、再帰せずに積みで書き出す（深い入れ子でスタックを使い切らない）
-type Piece = { readonly value: unknown } | { readonly text: string };
-
-export function canonicalJson(value: unknown): string {
-  const out: string[] = [];
-  const stack: Piece[] = [{ value }];
-  for (let piece = stack.pop(); piece !== undefined; piece = stack.pop()) {
-    if ("text" in piece) {
-      out.push(piece.text);
-      continue;
-    }
-    const v = piece.value;
-    if (v === null || typeof v !== "object") {
-      out.push(JSON.stringify(v) ?? "null");
-      continue;
-    }
-    // 積みは後から出すため、書き出す順の逆に積む
-    const parts: Piece[] = [];
-    if (Array.isArray(v)) {
-      parts.push({ text: "[" });
-      v.forEach((element: unknown, i) => {
-        if (i > 0) parts.push({ text: "," });
-        parts.push({ value: element });
-      });
-      parts.push({ text: "]" });
-    } else {
-      const entries = Object.entries(v)
-        .filter(([, e]) => e !== undefined)
-        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-      parts.push({ text: "{" });
-      entries.forEach(([k, e], i) => {
-        parts.push({ text: `${i > 0 ? "," : ""}${JSON.stringify(k)}:` });
-        parts.push({ value: e });
-      });
-      parts.push({ text: "}" });
-    }
-    for (let i = parts.length - 1; i >= 0; i -= 1) stack.push(parts[i] as Piece);
-  }
-  return out.join("");
-}
-
-// 同じ対象かを比べる値。冪等の鍵は要素の送り直しを見分ける値で対象を指さないため、冪等の鍵を持つ操作では除いて比べる
-// （同じリポジトリの追加・同じログインの外しを別の鍵で 2 回指す要求を、ハンドラーを呼ぶ前に断つ）
-function targetOf(item: unknown, op: OperationDef | null): unknown {
-  if (op?.idempotencyKey !== true || item === null || typeof item !== "object" || Array.isArray(item)) return item;
-  const { idempotency_key: _key, ...rest } = item as Record<string, unknown>;
-  return rest;
-}
-
-// 本文の検査の順: 配列でない → 空 → 数の上限 → 同じ対象の重なり（JSON でないは読む所で先に見る）。
-// 数の上限は全部か無かの操作では操作の定義の上限。MCP の入口の arguments.items も dispatch がこの関数で照らす
-export function bodyFaultOf(items: unknown, op: OperationDef | null): BodyFaultReason | null {
-  if (!Array.isArray(items)) return "body_not_array";
-  if (items.length === 0) return "body_empty";
-  const max = op?.allOrNothing?.maxItems ?? MAX_ITEMS;
-  if (items.length > max) return "too_many_items";
-  const seen = new Set<string>();
-  for (const item of items) {
-    const key = canonicalJson(targetOf(item, op));
-    if (seen.has(key)) return "duplicate_item";
-    seen.add(key);
-  }
-  return null;
-}
+// 本文の検査（bodyFaultOf）と冪等の鍵のアイテムの指紋（itemFingerprintOf。キーの順によらない JSON の SHA-256）は、
+// ダミーの送り手と同じ規則で照らすよう contracts に置く
+export { bodyFaultOf, itemFingerprintOf };
 
 // 受け口は受けた HTTP の経路の頭で決まる（/v1/runner/…・/v1/machine/…、ほかは利用者向け）
 function endpointOfPath(path: string): CallEndpoint {
