@@ -99,14 +99,14 @@ const whole = (status: number, reason: string, retryAfter: string | null = null)
 const NETWORK: Sent = { kind: "network", owner: OWNER };
 const INVALID = response(200, { ok: false, status: 0, reason: "response_invalid" });
 
-type Call = { name: string; items: readonly Record<string, unknown>[] };
+type Call = { name: string; items: readonly Record<string, unknown>[]; options?: { timed?: { since: { perf: number; wall: number } } } };
 type Handler = (name: string, items: readonly Record<string, unknown>[], n: number) => ApiReply | Promise<ApiReply>;
 
 function clientOf(handler: Handler) {
   const calls: Call[] = [];
   const client = {
-    call: async (name: string, items: readonly Record<string, unknown>[]) => {
-      calls.push({ name, items });
+    call: async (name: string, items: readonly Record<string, unknown>[], options?: Call["options"]) => {
+      calls.push({ name, items, ...(options === undefined ? {} : { options }) });
       return handler(name, items, calls.filter((c) => c.name === name).length);
     },
   } as unknown as RouteClient<RouteId>;
@@ -122,7 +122,7 @@ function ioOf(over: Partial<ScreenIo> = {}) {
     online: () => true,
     readTime: async () => {
       reads.n++;
-      return { reply: itemOk({}), apiNow: now, since: { perf: 0, wall: now } };
+      return { reply: itemOk({}), apiNow: now, since: { perf: reads.n, wall: now } };
     },
     device: null,
     auth: {
@@ -438,6 +438,40 @@ describe("Writer.submit の直の送信", () => {
     expect(store.blinded()).toBe(false);
   });
 
+  it("送り直しは、直前に読んだ時刻の読み出しを始めた時点を timed で送信の口へ渡す。初回は渡さない", async () => {
+    const { io } = ioOf();
+    const { client, calls } = clientOf((_n, _i, n) => (n < 3 ? itemFail(409, "in_progress") : itemOk({ id: "x" })));
+    const { writer } = writerOf(client, io);
+    expect(await writer.submit("approvals.answer", APPROVE.values, APPROVE.ctx)).toMatchObject({ kind: "confirmed" });
+    // 初回の前に 1 度、送り直しのたびに 1 度読む（読んだ回数を perf に入れてある）
+    expect(calls.map((c) => c.options)).toEqual([undefined, { timed: { since: { perf: 2, wall: expect.any(Number) } } }, { timed: { since: { perf: 3, wall: expect.any(Number) } } }]);
+  });
+
+  it("送り直しが時刻の新しさの照合（stale-time）で送られなかったら、時刻を読み直して同じアイテムとキーで 1 度だけ送り直す", async () => {
+    const { io, reads } = ioOf();
+    const { client, calls } = clientOf((_n, _i, n) =>
+      n === 1 ? itemFail(409, "in_progress") : n === 2 ? { kind: "aborted", reason: "stale-time" } : itemOk({ id: "x" }),
+    );
+    const { writer, waits } = writerOf(client, io);
+    expect(await writer.submit("approvals.answer", APPROVE.values, APPROVE.ctx)).toMatchObject({ kind: "confirmed" });
+    expect(calls).toHaveLength(3);
+    expect(new Set(calls.map((c) => JSON.stringify(c.items)))).toHaveProperty("size", 1);
+    expect(reads.n).toBe(3);
+    expect(calls[2]!.options).toEqual({ timed: { since: { perf: 3, wall: expect.any(Number) } } });
+    // 照合で送らなかった分は待ちを足さない
+    expect(waits).toEqual([1000]);
+  });
+
+  it("時刻の読み直しの後も stale-time なら、記録を残して aborted を返す", async () => {
+    const { io } = ioOf();
+    const { client, calls } = clientOf((_n, _i, n) => (n === 1 ? itemFail(409, "in_progress") : { kind: "aborted", reason: "stale-time" }));
+    const records = recordsOf();
+    const { writer } = writerOf(client, io, { store: storeOf({ records }) });
+    expect(await writer.submit("approvals.answer", APPROVE.values, APPROVE.ctx)).toEqual({ kind: "aborted" });
+    expect(calls).toHaveLength(3);
+    expect([...records.rows.values()]).toMatchObject([{ phase: "stopped" }]);
+  });
+
   it("409 in_progress が上限まで続くと、読み直して「確定したかを確かめられませんでした」の結果を返す", async () => {
     const { io } = ioOf();
     const { client, calls } = clientOf((name) =>
@@ -571,7 +605,7 @@ describe("Writer.submit の直の送信", () => {
     const outcome = await writer.submit("sprints.create", { issues: [1] }, { ids: { project_id: "p-1" } });
     expect(outcome).toMatchObject({ kind: "unconfirmed", row: "unknown" });
     expect(calls).toHaveLength(1);
-    expect([...records.rows.values()]).toMatchObject([{ operation: "sprints.create", phase: "stopped" }]);
+    expect([...records.rows.values()]).toMatchObject([{ operation: "sprints.create", phase: "stopped", input: { issues: [1] } }]);
   });
 });
 
@@ -638,6 +672,7 @@ describe("createUnconfirmedStore", () => {
     target: JSON.stringify([["project_id", "p-1"]]),
     projectId: "p-1",
     item: { project_id: "p-1", issues: [1], idempotency_key: "k-1" },
+    input: { issues: [1] },
     idempotencyKey: "k-1",
     resend: "with_body",
     phase: "sending",

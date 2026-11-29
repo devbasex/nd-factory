@@ -2,7 +2,7 @@ import { IDEMPOTENCY_TTL_SECONDS, keepsAccessReason, type OperationDef, PROJECT_
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
-import type { RouteClient, ScreenIo } from "../../app/operations.ts";
+import type { CallOptions, RouteClient, ScreenIo } from "../../app/operations.ts";
 import type { ApiReply } from "../../offline/api-transport.ts";
 import { buildItem } from "../../offline/item-build.ts";
 import { missingChecks, operationClassOf } from "../../offline/operation-classes.ts";
@@ -28,6 +28,8 @@ export const BLIND_KEY = "nd-direct-blind";
 const KEY_TTL_MS = IDEMPOTENCY_TTL_SECONDS * 1000;
 // 認証の取り直しの後に、同じ送信を送り直す回数
 const AUTH_RETRY = 1;
+// 送り直し 1 回あたりの時刻の読み出しの回数（時刻の新しさの照合で送らなかったときに 1 度読み直す）
+const TIME_READS = 2;
 
 type ItemResult = { ok: true; item?: unknown } | { ok: false; status: number; reason: string };
 
@@ -219,6 +221,8 @@ export type UnconfirmedWrite = {
   target: string;
   projectId: string | null;
   item: Record<string, unknown> | null;
+  // 保留の件の一覧に出す入力欄の値。秘密の項目を持つアイテムは null
+  input: unknown;
   idempotencyKey: string | null;
   resend: "with_body" | "state_only";
   phase: "sending" | "stopped";
@@ -230,7 +234,8 @@ export type UnconfirmedWrite = {
 
 // 端末のデータを使えるときの記録の置き場（#12 の保留の件として暗号化して置く）。同じ利用者・操作・対象の記録の
 // 確認と登録は、保留の件を書く排他ロックの中で 1 つのトランザクションで行う。anew は新しいキーで始め直す件で、
-// 残った件と並べて置く。session はこのタブのセッションが端末の持ち主に合わない
+// 残った件と並べて置く。session はこのタブのセッションが端末の持ち主に合わない。
+// 端末側の実装は offline/direct-records.ts で、画面は ScreenIo.device.records をそのまま渡す
 export type DirectRecords = {
   claim(write: UnconfirmedWrite, anew: boolean): Promise<{ kind: "created" } | { kind: "existing"; write: UnconfirmedWrite } | { kind: "session" }>;
   update(write: UnconfirmedWrite): Promise<void>;
@@ -463,7 +468,7 @@ export type WriterOptions = {
   sleep?: (ms: number, signal?: AbortSignal) => Promise<boolean>;
 };
 
-type Caller = (name: string, items: readonly unknown[]) => Promise<ApiReply>;
+type Caller = (name: string, items: readonly unknown[], options?: CallOptions) => Promise<ApiReply>;
 const callerOf = (client: unknown): Caller => (client as { call: Caller }).call.bind(client);
 
 // 記録の対象。ルートの ID を名前の順に並べた JSON で、startAnew がルートの ID へ戻す
@@ -497,12 +502,32 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
   }
 
   // 401 を共通の関数で扱い、取り直せたら同じ本文で 1 回だけ送り直す。サインインへ移るか前のセッションなら null
-  async function send(name: string, item: Row): Promise<ApiReply | null> {
-    let reply = await call(name, [item]);
+  async function send(name: string, item: Row, callOptions?: CallOptions): Promise<ApiReply | null> {
+    let reply = await call(name, [item], callOptions);
     for (let attempt = 0; reply.kind !== "aborted" && classifyDirect(reply, false).kind === "auth"; attempt++) {
       const handled = await handleAuthReply(reply, io.auth, options.returnTo);
       if (handled !== "retry" || attempt >= AUTH_RETRY) return null;
-      reply = await call(name, [item]);
+      reply = await call(name, [item], callOptions);
+    }
+    return reply;
+  }
+
+  // 期限の内と確かめてから、時刻の読み出しを始めた時点（timed）を添えて送る。送信の口が時刻の新しさの照合で
+  // 送らなかった（stale-time）ときは、時刻を読み直して 1 度だけ送り直す（send.ts の送る列と同じ回数）。
+  // 期限の外か期限を確かめられなければ expired
+  async function sendTimed(name: string, item: Row, pending: UnconfirmedWrite): Promise<ApiReply | null | "expired"> {
+    let reply: ApiReply | null = null;
+    for (let read = 0; read < TIME_READS; read++) {
+      const time = await io.readTime();
+      const deadline = checkDeadline(
+        { kind: "direct", pressedAt: pending.sentAt ?? 0, pressedFloor: null, sendStarted: true, sentAt: pending.sentAt, sentPerf: pending.sentPerf ?? undefined },
+        time?.apiNow ?? null,
+        io.clock.epochMs(),
+        perfNow(),
+      );
+      if (deadline !== "send" || time === null) return "expired";
+      reply = await send(name, item, { timed: { since: time.since } });
+      if (reply === null || reply.kind !== "aborted" || reply.reason !== "stale-time") return reply;
     }
     return reply;
   }
@@ -553,15 +578,8 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
     for (let attempt = 1; attempt <= limit; attempt++) {
       if (lastReply !== null && !(await sleep(resendWaitMs(attempt, lastReply, io.clock.epochMs()), signal))) break;
       if (left()) break;
-      const time = await io.readTime();
-      const deadline = checkDeadline(
-        { kind: "direct", pressedAt: current.sentAt ?? 0, pressedFloor: null, sendStarted: true, sentAt: current.sentAt, sentPerf: current.sentPerf ?? undefined },
-        time?.apiNow ?? null,
-        io.clock.epochMs(),
-        perfNow(),
-      );
-      if (deadline !== "send") break;
-      const reply = await send(def.name, item);
+      const reply = await sendTimed(def.name, item, current);
+      if (reply === "expired") break;
       // 送っていないか、サインインへ移った。結果は分からないまま記録を残す
       if (reply === null || reply.kind === "aborted") {
         await store.update(claim, { ...current, phase: "stopped" });
@@ -583,7 +601,13 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
   }
 
   // 直に送る。初回の送信の前に記録を登録し、キーを持つ操作だけ初回の前に API の時刻を読む
-  async function direct(def: OperationDef, built: { item: Row; idempotencyKey: string | null; localId: string }, ctx: SubmitContext, anew: boolean) {
+  async function direct(
+    def: OperationDef,
+    built: { item: Row; idempotencyKey: string | null; localId: string },
+    input: unknown,
+    ctx: SubmitContext,
+    anew: boolean,
+  ) {
     const owner = io.auth.current();
     if (owner === null) return { kind: "aborted" } as const;
     const projectId = typeof built.item[PROJECT_FIELD] === "string" ? (built.item[PROJECT_FIELD] as string) : (options.routeProjectId ?? null);
@@ -595,6 +619,7 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
       target: targetOf(ctx.ids),
       projectId,
       item: def.secretInput ? null : built.item,
+      input: def.secretInput ? null : input,
       idempotencyKey: built.idempotencyKey,
       resend: withBody ? "with_body" : "state_only",
       phase: "sending",
@@ -673,7 +698,7 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
       await device.press(draft);
       return cls.class === "queued" ? { kind: "queued" } : { kind: "pending" };
     }
-    return direct(def, built, ctx, anew);
+    return direct(def, built, values, ctx, anew);
   }
 
   return {
@@ -703,7 +728,7 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
       const ids = idsOfTarget(from.target);
       const built = buildItem({ operation: from.operation, fields, ids: {} }, { clock: io.clock, ops });
       if (!built.ok) return { kind: "failed" };
-      return direct(def, built, { ids }, true);
+      return direct(def, built, from.input, { ids }, true);
     },
   };
 }

@@ -2,7 +2,7 @@
 import { createClock } from "@nd-factory/core/clock";
 import { beforeEach, describe, expect, it } from "vitest";
 import { seal, tagOf, unseal } from "../../src/offline/crypto.ts";
-import { createOwner, type DeviceDb, deleteDeviceDb, type OutboxRow } from "../../src/offline/db.ts";
+import { createOwner, type DeviceDb, deleteDeviceDb, type HeldRow, type OutboxRow } from "../../src/offline/db.ts";
 import { createOutbox, type Draft, localIdOf, type OutboxBody } from "../../src/offline/outbox.ts";
 import { quarantinePending, restoreQuarantined } from "../../src/offline/quarantine.ts";
 import { freshIndexedDb, openDb, signedIn, USER } from "./support.ts";
@@ -29,8 +29,8 @@ const queued = (text: string, projectId: string | null = "p-example"): Draft => 
 type Keys = { key: CryptoKey; tagKey: CryptoKey };
 
 // 行が本文から作った列だけを持ち、その値が本文から作ったタグであること
-async function expectRowOf(row: OutboxRow, keys: Keys, body: OutboxBody, kind: OutboxRow["kind"]) {
-  const { holdReason: _reason, ...columns } = row as OutboxRow & { holdReason?: unknown };
+async function expectRowOf(row: OutboxRow | HeldRow, keys: Keys, body: OutboxBody, kind: OutboxRow["kind"]) {
+  const { holdReason: _reason, ...columns } = row as (OutboxRow | HeldRow) & { holdReason?: unknown };
   const expected = ["answerTag", "data", "iv", "kind", "targetTag", ...(body.projectId === null ? [] : ["projectTag"])];
   expect(Object.keys(columns).sort()).toEqual(expected.sort());
   expect(row.answerTag).toBe(await tagOf(keys.tagKey, localIdOf(body)));
@@ -129,7 +129,7 @@ describe("隔離から戻すときの送る列の行", () => {
       const { answerTag: _a, targetTag: _t, kind: _k, projectTag: _p, iv: _iv, ...body } = item;
       return body;
     };
-    const restored = new Map<string, { row: OutboxRow; store: string; reason?: string }>();
+    const restored = new Map<string, { row: OutboxRow | HeldRow; store: string; reason?: string }>();
     for (const row of await db.getAll("outbox")) restored.set(row.answerTag, { row, store: "outbox" });
     for (const row of await db.getAll("held")) restored.set(row.answerTag, { row, store: "held", reason: row.holdReason });
     expect(restored.size).toBe(4);
