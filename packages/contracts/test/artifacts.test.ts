@@ -906,7 +906,7 @@ describe("checkAfter", () => {
     const getWith = (row: unknown) => withAfter({ ...FIXTURE_REVIEW_GET.examples?.after, "fixture_reviews.open": { [REVIEW_ID]: { row } } });
     expect(checkAfter([getWith(resultOf(REVIEW_ID)), open])).toEqual([]);
     expect(checkAfter([getWith(resultOf(other)), open])).toEqual([
-      expect.objectContaining({ operation: "fixture_reviews.open", problem: expect.stringContaining("鍵が、見本の行の、読み出しの結果の ID の項目の値と違う") }),
+      expect.objectContaining({ operation: "fixture_reviews.open", problem: expect.stringContaining("鍵が、見本の行の、読み出しの対象自身の ID の項目の値と違う") }),
     ]);
   });
 
@@ -927,7 +927,42 @@ describe("checkAfter", () => {
     const getWith = (row: unknown) => withAfter({ ...FIXTURE_REVIEW_GET.examples?.after, "fixture_reviews.reopen": { [REVIEW_ID]: { row } } });
     expect(checkAfter([getWith(resultOf(REVIEW_ID)), reopen])).toEqual([]);
     expect(checkAfter([getWith(resultOf(other)), reopen])).toEqual([
-      expect.objectContaining({ operation: "fixture_reviews.reopen", problem: expect.stringContaining("鍵が、見本の行の、読み出しの結果の ID の項目の値と違う") }),
+      expect.objectContaining({ operation: "fixture_reviews.reopen", problem: expect.stringContaining("鍵が、見本の行の、読み出しの対象自身の ID の項目の値と違う") }),
+    ]);
+  });
+
+  it("行の ID を鍵にした 1 件の読み出しの見本は、参照先の ID の項目だけが鍵と同じなら通さない", () => {
+    const other = `apr_01935b4e-7c2a-7d10-8f3e-${(123).toString(16).padStart(12, "0")}`;
+    // 読み出しの結果は、対象自身の review_id と、参照先の previous_review_id を持つ
+    const get = defineOperation({
+      ...FIXTURE_REVIEW_GET,
+      result: okItem(z.strictObject({ review_id: idOf("apr"), previous_review_id: idOf("apr").nullable(), state: z.enum(["waiting", "approved", "request_changes", "rejected"]) })),
+      examples: {
+        normal: [{ ok: true, item: { review_id: REVIEW_ID, previous_review_id: null, state: "waiting" } }],
+        edge: [],
+        after: {
+          ...Object.fromEntries(answers.map((a) => [`fixture_reviews.answer.${a}`, [{ ok: true, item: { review_id: REVIEW_ID, previous_review_id: null, state: a } }]])),
+        },
+      },
+    });
+    const reopen = defineOperation({
+      name: "fixture_reviews.reopen",
+      features: ["F1"],
+      access: "write",
+      delegationKind: "run",
+      item: z.strictObject({ target_review_id: idOf("apr") }),
+      result: okItem(z.strictObject({ target_review_id: idOf("apr") })),
+      after: [{ read: "fixture_reviews.get", target: "item.target_review_id" }],
+      examples: { normal: [{ ok: true, item: { target_review_id: REVIEW_ID } }], edge: [] },
+      owner: "#28",
+    });
+    const getWith = (item: unknown) =>
+      defineOperation({ ...get, examples: { ...get.examples, after: { ...get.examples?.after, "fixture_reviews.reopen": { [REVIEW_ID]: { row: { ok: true, item } } } } } });
+    // 正常: 書き込みの target_review_id と読み出しの review_id で名前が違っても、対象自身の ID が鍵と同じなら通す
+    expect(checkAfter([getWith({ review_id: REVIEW_ID, previous_review_id: other, state: "waiting" }), reopen, FIXTURE_REVIEW_ANSWER])).toEqual([]);
+    // 異常: 対象自身の ID は別のレビューで、参照先の previous_review_id だけが鍵と同じ
+    expect(checkAfter([getWith({ review_id: other, previous_review_id: REVIEW_ID, state: "waiting" }), reopen, FIXTURE_REVIEW_ANSWER])).toEqual([
+      expect.objectContaining({ operation: "fixture_reviews.reopen", problem: expect.stringContaining("鍵が、見本の行の、読み出しの対象自身の ID の項目の値と違う") }),
     ]);
   });
 

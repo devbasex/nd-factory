@@ -644,7 +644,7 @@ export function checkAfter(ops: readonly OperationDef[]): ExampleProblem[] {
         } else if (Array.isArray(sample)) {
           checkTargeted(sample, createdIdsOf(false, path).seen, `${target.read} の ${label}`, add);
         } else {
-          checkKeyedTargets(sample, resultIdFieldsOf(read), `${target.read} の ${label}`, add);
+          checkKeyedTargets(sample, readTargetIdFieldOf(read), `${target.read} の ${label}`, add);
         }
       }
     });
@@ -686,26 +686,35 @@ function checkTargeted(shown: readonly unknown[], idOf: (sample: unknown) => str
   });
 }
 
-// 1 件の読み出しの結果の定義の item にある、名前が _id で終わる項目の名前（item がオブジェクトの和なら、どれかの選択肢にあるもの）
-function resultIdFieldsOf(read: OperationDef): string[] {
-  if (isPending(read.result) || !(read.result instanceof z.ZodObject)) return [];
-  const item: unknown = (read.result.shape as Record<string, unknown>)["item"];
-  const objects = item instanceof z.ZodObject ? [item] : item instanceof z.ZodUnion ? (item.options as unknown[]).filter((o) => o instanceof z.ZodObject) : [];
+// 形の、名前が _id で終わる項目の名前（オブジェクトの和なら、どれかの選択肢にあるもの）
+function idFieldsOfShape(shape: unknown): string[] {
+  const objects = shape instanceof z.ZodObject ? [shape] : shape instanceof z.ZodUnion || shape instanceof z.ZodDiscriminatedUnion ? (shape.options as unknown[]).filter((o) => o instanceof z.ZodObject) : [];
   return [...new Set(objects.flatMap((o) => Object.keys(o.shape as Record<string, unknown>).filter((k) => k.endsWith("_id"))))];
 }
 
+// 1 件の読み出しの対象自身の ID の項目の名前。読み出しのアイテム（入力）の ID の項目のうち、結果の定義の item にもあるもの。
+// 読み出しはこの項目で対象を指すので、結果の item の同じ項目が対象自身の ID である。
+// 結果の item のほかの ID の項目（previous_review_id のような参照先の ID）は対象自身を表さないので使わない。
+// 1 つに決まらなければ null（照らせないため、定義を直させる）
+function readTargetIdFieldOf(read: OperationDef): string | null {
+  if (isPending(read.item) || isPending(read.result) || !(read.result instanceof z.ZodObject)) return null;
+  const inResult = new Set(idFieldsOfShape((read.result.shape as Record<string, unknown>)["item"]));
+  const fields = idFieldsOfShape(read.item).filter((f) => inResult.has(f));
+  return fields.length === 1 ? (fields[0] ?? null) : null;
+}
+
 // 行の ID を鍵にした 1 件の読み出しの見本: ダミーは、書き込みの対象の ID（反映先の項目の値）を鍵に見本を引いて返す。
-// 見本の行が鍵の対象を表すか、読み出しの側の結果の定義の ID の項目（resultIdFieldsOf）のどれかの item の値が鍵と同じかで照らす。
+// 見本の行の、読み出しの対象自身の ID の項目（readTargetIdFieldOf）の item の値が鍵と同じかで照らす。
 // 書き込みの反映先の項目の名前（target_review_id など）は、読み出しの結果の項目の名前（review_id など）と違ってよいため使わない。
 // 違うと、ある対象を変えた後に別の対象の見本を返す。診断には鍵の値でなく位置を載せる
-function checkKeyedTargets(table: Record<string, AfterChange>, idFields: readonly string[], label: string, add: (problem: string) => void): void {
-  if (idFields.length === 0) {
-    add(`${label} の読み出しの結果の定義の item に、名前が _id で終わる項目が無い`);
+function checkKeyedTargets(table: Record<string, AfterChange>, idField: string | null, label: string, add: (problem: string) => void): void {
+  if (idField === null) {
+    add(`${label} の読み出しの対象自身の ID の項目が 1 つに決まらない（読み出しのアイテムと結果の定義の item の両方にある、名前が _id で終わる項目を 1 つにする）`);
     return;
   }
   Object.entries(table).forEach(([key, change], k) => {
-    if (!idFields.some((field) => resultItemFieldOf(change.row, field) === key)) {
-      add(`${label} の書いた後の ${k + 1} 個目の見本の鍵が、見本の行の、読み出しの結果の ID の項目の値と違う`);
+    if (resultItemFieldOf(change.row, idField) !== key) {
+      add(`${label} の書いた後の ${k + 1} 個目の見本の鍵が、見本の行の、読み出しの対象自身の ID の項目の値と違う`);
     }
   });
 }
