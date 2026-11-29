@@ -371,7 +371,12 @@ function hasRefinement(schema: z.core.$ZodType, seen = new Set<z.core.$ZodType>(
 }
 
 const READ_NAME = new RegExp(`^${SEGMENT}(?:\\.${SEGMENT})+$`);
-const AFTER_KEY = new RegExp(`^${SEGMENT}(?:\\.${SEGMENT})+$`);
+// 書いた後の見本の名前（afterSampleKey）の判別値の部分。判別値は z.literal(1) や z.literal(true) のような文字列でない値も、
+// String で文字列にして名前に使うため、操作の名前の区切りとは別の形で照らす。区切りの「.」は判別値に含めない
+const AFTER_DISCRIMINATOR = "[A-Za-z0-9_-]+";
+const AFTER_DISCRIMINATOR_VALUE = new RegExp(`^${AFTER_DISCRIMINATOR}$`);
+// 書いた後の見本の名前は、書き込みの操作の名前か、その後ろに「.<判別値>」を付けたもの
+const AFTER_KEY = new RegExp(`^${SEGMENT}(?:\\.${SEGMENT})+(?:\\.${AFTER_DISCRIMINATOR})?$`);
 const AFTER_TARGET = new RegExp(`^(item|result\\.item)\\.(${SEGMENT})$`);
 
 // 書いた後の反映先の項目（item.<項目> か result.item.<項目>）を解いたもの。side は対象の ID をアイテムと成功の結果のどちらから取るか、field は項目の名前。
@@ -464,6 +469,10 @@ function checkAfter(name: string, access: Access, item: Shape, result: ResultSha
       if (!(fields instanceof z.ZodDiscriminatedUnion) || fields.def.discriminator !== a.discriminator) {
         fail(name, `${at}の判別値の項目（after.discriminator）が入力欄の判別の鍵でない`);
       }
+      // 判別値ごとの書いた後の見本の名前（afterSampleKey）が checkExampleKinds の形に合うよう、判別値の形を照らす。診断には値でなく位置を載せる
+      discriminatorValuesOf(fields).forEach((v, i) => {
+        if (!AFTER_DISCRIMINATOR_VALUE.test(v)) fail(name, `${at}の判別値の ${i + 1} 個目が、書いた後の見本の名前に使える形（英数字・_・-）でない`);
+      });
     }
     if (a.appendedRef !== undefined && !TARGET_ID.test(a.appendedRef)) fail(name, `${at}の足す行の参照先の項目（after.appendedRef）の名前の形が違う`);
   });

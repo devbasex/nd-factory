@@ -3,6 +3,7 @@ import { z } from "zod";
 import { idOf } from "../src/ids.ts";
 import {
   AFTER_ROWS,
+  afterSampleKey,
   defineOperation,
   discriminatorValuesOf,
   IDEMPOTENCY_TTL_SECONDS,
@@ -486,6 +487,22 @@ describe("defineOperation の入力欄と書いた後の反映先", () => {
     expect(discriminatorValuesOf(z.strictObject({ answer: z.string() }))).toEqual([]);
   });
 
+  it("数の判別値の反映先を受け付け、見本の名前に使えない判別値は位置だけを載せて拒む", () => {
+    const numeric = z.discriminatedUnion("answer", [z.strictObject({ answer: z.literal(1) }), z.strictObject({ answer: z.literal(2), reason: z.string().min(1) })]);
+    const op = defineOperation(answerOp({ fields: numeric, item: itemWith(numeric, answerExtra) }));
+    expect(discriminatorValuesOf(op.fields).map((v) => afterSampleKey(op.name, v))).toEqual(["approvals.answer.1", "approvals.answer.2"]);
+    expect(() => defineOperation(base({ examples: { after: { "approvals.answer.1": [], "approvals.answer.2": [] } } }))).not.toThrow();
+    const spaced = z.discriminatedUnion("answer", [z.strictObject({ answer: z.literal("ok") }), z.strictObject({ answer: z.literal("ops@corp.test") })]);
+    let message = "";
+    try {
+      defineOperation(answerOp({ fields: spaced, item: itemWith(spaced, answerExtra) }));
+    } catch (e) {
+      message = String(e);
+    }
+    expect(message).toMatch(/判別値の 2 個目/);
+    expect(message).not.toContain("ops@corp.test");
+  });
+
   it("結果の項目を反映先に指せる", () => {
     expect(() => defineOperation(answerOp({ after: [{ read: "approvals.get", target: "result.item.approval_id" }] }))).not.toThrow();
   });
@@ -569,6 +586,9 @@ describe("defineOperation の入力欄と書いた後の反映先", () => {
     expect(() => defineOperation(answerOp({ examples: { after: {} } }))).toThrow(/書いた後の見本/);
     expect(() => defineOperation(base({ examples: { after: { "approvals.answer.approved": [] } } }))).not.toThrow();
     expect(() => defineOperation(base({ examples: { after: { "Approvals answer": [] } } }))).toThrow(/書いた後の見本の名前/);
+    // 数や真偽値の判別値（z.literal(1)・z.literal(true)）は String で名前に使うため、判別値の部分は数字で始まってもよい
+    expect(() => defineOperation(base({ examples: { after: { "fixture_boards.flag.1": [], "fixture_boards.flag.true": [] } } }))).not.toThrow();
+    expect(() => defineOperation(base({ examples: { after: { "fixture_boards.1.flag": [] } } }))).toThrow(/書いた後の見本の名前/);
     // 診断には見本の名前の値でなく位置を載せる
     const secret = "ops@corp.test";
     expect(() => defineOperation(base({ examples: { after: { "approvals.answer.approved": [], [secret]: [] } } }))).toThrow(/2 個目/);
