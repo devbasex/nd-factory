@@ -7,7 +7,7 @@ import { createDeviceView, type DeviceView } from "../app/device-view.ts";
 import type { ApiSender } from "../offline/api-transport.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
 import { seal, tagOf } from "../offline/crypto.ts";
-import { createOwner, openDeviceDb, readOwner } from "../offline/db.ts";
+import { createOwner, type DeviceDb, type KeyRow, openDeviceDb, readOwner } from "../offline/db.ts";
 import { buildItem } from "../offline/item-build.ts";
 import { createOutbox, type Draft } from "../offline/outbox.ts";
 import { createSendWait } from "../offline/send-wait.ts";
@@ -41,40 +41,38 @@ const STAND_IN_OPS: readonly OperationDef[] = [
   standIn("teams.create", z.strictObject({ id: z.string(), ...KEY })),
 ];
 
-function action(
-  label: string,
-  base: { operation: string; targetId: string; projectId: string | null; input: Record<string, unknown>; check?: Record<string, string | number> },
-  clock: Clock,
-): PlaceholderAction {
-  const draft = (): Draft => {
-    const built = buildItem(
-      { operation: base.operation, fields: base.input, ids: { id: base.targetId }, ...(base.check === undefined ? {} : { check: base.check }) },
-      { clock, ops: STAND_IN_OPS },
-    );
-    if (!built.ok) throw new Error(`仮の画面の操作を組めない: ${base.operation}`);
-    return { ...base, item: built.item, localId: built.localId, idempotencyKey: built.idempotencyKey };
-  };
-  return { label, operation: base.operation, targetId: base.targetId, draft };
+type ActionBase = { operation: string; targetId: string; projectId: string | null; input: Record<string, unknown>; check?: Record<string, string | number> };
+
+// 確定の件の下書きを、共通の組み立て（item-build.ts の buildItem）で組む。仮の画面の操作と、connection=pending の確定待ちの 1 件が使う
+function draftOf(base: ActionBase, clock: Clock): Draft {
+  const built = buildItem(
+    { operation: base.operation, fields: base.input, ids: { id: base.targetId }, ...(base.check === undefined ? {} : { check: base.check }) },
+    { clock, ops: STAND_IN_OPS },
+  );
+  if (!built.ok) throw new Error(`仮の画面の操作を組めない: ${base.operation}`);
+  return { ...base, item: built.item, localId: built.localId, idempotencyKey: built.idempotencyKey };
+}
+
+function action(label: string, base: ActionBase, clock: Clock): PlaceholderAction {
+  return { label, operation: base.operation, targetId: base.targetId, draft: () => draftOf(base, clock) };
 }
 
 const dummyClock = createClock();
-const approval = (targetId: string, label: string): PlaceholderAction =>
-  action(
-    label,
-    {
-      operation: "approvals.answer",
-      targetId,
-      projectId: PROJECT,
-      input: { comment: "作り物のコメント" },
-      check: { version: 1, material_digest: "example-digest" },
-    },
-    dummyClock,
-  );
+// 承認の答えの下書きの元。connection=pending の確定待ちは受付中の 1 件を置く
+const approvalBase = (targetId: string): ActionBase => ({
+  operation: "approvals.answer",
+  targetId,
+  projectId: PROJECT,
+  input: { comment: "作り物のコメント" },
+  check: { version: 1, material_digest: "example-digest" },
+});
+const SEED_TARGET = "apr_example-open";
+const approval = (targetId: string, label: string): PlaceholderAction => action(label, approvalBase(targetId), dummyClock);
 const notice = (targetId: string, label: string): PlaceholderAction =>
   action(label, { operation: "notices.mark_read", targetId, projectId: null, input: {} }, dummyClock);
 
 export const DUMMY_ACTIONS: readonly PlaceholderAction[] = [
-  approval("apr_example-open", "承認する（受付中）"),
+  approval(SEED_TARGET, "承認する（受付中）"),
   approval("apr_example-closed", "承認する（受付終了）"),
   approval("apr_example-changed", "承認する（資料が変わった）"),
   notice("ntc_example-1", "通知 1 を既読にする"),
@@ -85,10 +83,31 @@ export const DUMMY_ACTIONS: readonly PlaceholderAction[] = [
 // 対象の ID の末尾で、サーバーの今の状態を作り分ける
 const REFUSALS: Record<string, string> = { "-closed": "state_mismatch", "-changed": "version_mismatch" };
 
-/** pending は、確定待ちを送れないまま残す */
-export async function openDummyDevice(connectivity: Connectivity, pending: boolean): Promise<DeviceView> {
+export type DummyKeys = { db: DeviceDb; keys: KeyRow };
+
+/**
+ * 端末のデータベースを開き、鍵を読む（無ければ作る）。ダミーの端末のデータと、ダミーのクライアントの書いた後の記録の暗号化が、
+ * この 1 回の結果を共有する。別々に用意すると、初回の起動で両方が鍵の無いことを読み、後の createOwner が ConstraintError で失敗する。
+ * 別のタブが先に鍵を作って ConstraintError になったときは、保存済みの鍵を読み直す
+ */
+export async function prepareDummyKeys(): Promise<DummyKeys> {
   const db = await openDeviceDb({ onClosed: () => {} });
-  const keys = (await readOwner(db)) ?? (await createOwner(db, USER));
+  const found = await readOwner(db);
+  if (found !== null) return { db, keys: found };
+  try {
+    return { db, keys: await createOwner(db, USER) };
+  } catch (error) {
+    // 例外の型は IndexedDB の実装で違う（ブラウザーは DOMException）ので、名前で見る
+    const constraint = error instanceof Error && error.name === "ConstraintError";
+    const again = constraint ? await readOwner(db) : null;
+    if (again === null) throw error;
+    return { db, keys: again };
+  }
+}
+
+/** pending は、確定待ちを送れないまま残す。prepared は prepareDummyKeys の結果 */
+export async function openDummyDevice(connectivity: Connectivity, pending: boolean, prepared: Promise<DummyKeys>): Promise<DeviceView> {
+  const { db, keys } = await prepared;
   await db.put("login", {
     id: "login",
     userTag: keys.ownerTag,
@@ -125,7 +144,7 @@ export async function openDummyDevice(connectivity: Connectivity, pending: boole
   const empty: ScreenRead = { kind: "ok", snapshots: [], lists: [], missing: [] };
   const channel = new BroadcastChannel("nd-device");
   if (pending && (await db.count("outbox")) === 0) {
-    await createOutbox({ db, clock }).enqueue(owner, { ...DUMMY_ACTIONS[0]!.draft(), pressedFloor: clock.epochMs() });
+    await createOutbox({ db, clock }).enqueue(owner, { ...draftOf(approvalBase(SEED_TARGET), clock), pressedFloor: clock.epochMs() });
   }
   return createDeviceView({
     db,
