@@ -27,7 +27,7 @@ apps/web/
   src/ui/{document-body.tsx,app-frame.tsx}、src/dummy/{dummy-client.ts,device.ts}、src/routes/router.tsx
   src/i18n/{ja,en}.json
   e2e/{matrix,a11y,roles,organizers,approvals,sprints,settings}.spec.ts*、e2e/{budget,dummy}.spec.ts
-  e2e/support/measure.ts、e2e/support/{merge-timings.ts*,timings-setup.ts*,timings-reporter.ts*}、playwright.config.ts
+  e2e/support/measure.ts、e2e/support/{merge-timings.ts*,merge-timings-cli.ts*,budget-scenes.ts*,timings-setup.ts*,timings-reporter.ts*}、playwright.config.ts
   test/…（各節の「単体テストの観点」）
 .dependency-cruiser.cjs、tools/test/deps-config.test.ts
 docs/specifications/{screen-foundation,screen-offline-data}.md
@@ -71,7 +71,9 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | `apps/web/src/i18n/ja.json`・`en.json` | 変更 | 画面・入力の外れ・理由の文言 | — | — | — |
 | `.dependency-cruiser.cjs` | 変更 | 画面から汎用のクライアントと送信への import を落とす | — | — | 規則 `screens-use-route-client-only` |
 | `apps/web/e2e/support/measure.ts` | 変更 | 待ち時間を幅とワーカーごとのファイルに書き、手数を終わりの表示まで数える | `@playwright/test` | モジュール | `recordTiming`（変更）・`countActions`（変更） |
-| `apps/web/e2e/support/merge-timings.ts` | 新設 | 全体の終わりに今回の実行の記録を 1 つにまとめ、場面の不足で落とす | `node:fs` | モジュール | `mergeTimings`（既定の書き出し） |
+| `apps/web/e2e/support/merge-timings.ts` | 新設 | 全体の終わりに今回の実行の記録を 1 つにまとめ、場面の不足で落とす | `node:fs`・`budget-scenes.ts` | モジュール | `teardown`（既定の書き出し。`FullConfig` を受ける）・`mergeTimings` |
+| `apps/web/e2e/support/merge-timings-cli.ts` | 新設 | 全 shard を集めるジョブの入口 | `merge-timings.ts` | モジュール | `main` |
+| `apps/web/e2e/support/budget-scenes.ts` | 新設 | 手数の目標の 11 場面の定数 | — | モジュール | `BUDGET_SCENES` |
 | `apps/web/e2e/support/timings-setup.ts` | 新設 | 全体の始めに前の実行の記録を消し、実行の ID を置く | `node:fs` | モジュール | `clearTimings`（既定の書き出し） |
 | `apps/web/playwright.config.ts` | 変更 | `globalSetup` に `timings-setup.ts`、`globalTeardown` に `merge-timings.ts`、`reporter` に `timings-reporter.ts` を置く | — | — | — |
 | `apps/web/e2e/support/timings-reporter.ts` | 新設 | その実行が受け持った手数の目標のテストを、場面と幅の組で書き出す | `@playwright/test/reporter` | クラス | `TimingsReporter.onBegin` |
@@ -115,7 +117,7 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | --- | --- | --- | --- |
 | `FieldsShape` | 型（`z.ZodObject` か `z.ZodDiscriminatedUnion<z.ZodObject[]>`） | `operation.ts` | — |
 | `AfterTarget` | 型（`{ read: string; target: string; discriminator?: string }`。`target` は `item.<項目>` か `result.item.<項目>`） | `operation.ts` | — |
-| `OperationExamples` | 型（今の `normal`・`edge`・`empty` に `byRole?: { owner: unknown[]; member: unknown[] }` と `after?: Record<string, unknown[]>` を足す。`after` の鍵は `<書き込みの操作の名前>` か `<書き込みの操作の名前>.<判別値>`） | `operation.ts` | — |
+| `OperationExamples` | 型（今の `normal`・`edge`・`empty` に `byRole?: { owner: unknown[]; member: unknown[] }` と `after?: Record<string, unknown[]>`・`byProject?: Record<string, unknown[]>` を足す。`after` の鍵は `<書き込みの操作の名前>` か `<書き込みの操作の名前>.<判別値>`。既にある行を変える書き込みの `after` は、行の ID を鍵にした `{ row; appended?: unknown }`（変えた後の行と、足す行）の表である。`byProject` は、アイテムに `project_ids` を持つ一覧の操作で、プロジェクトの ID を鍵にした一覧の見本） | `operation.ts` | — |
 | `OperationShape` | 型（`{ item; result; fields?; after?; reasons?; examples?; onceOnly? }`） | `marks.ts` | — |
 | `ReasonDef.keepsAccess` | 型の項目（`true` だけを書く） | `reasons.ts` | 省けば偽。`role_insufficient` と、`monthly_cap_reached`・`place_not_allowed`・`inference_not_allowed`・`currency_mismatch` に付ける |
 
@@ -188,10 +190,10 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
 | `buildMcpTools` | `packages/contracts/scripts/artifacts.ts` | 変更 | `(ops: readonly OperationDef[], schemas: JsonSchemaDoc) => McpToolDoc[]` | 入力の `items` の要素に、同じ操作のアイテムの JSON Schema（`$defs["<操作>.item"]` を `#/properties/items/items` へ付け替えたもの）を置く |
-| `examplesOf` | 同上 | 変更 | `(op: OperationDef) => ExampleSet` | 今の 3 つの場面に `byRole` と `after` を足して返す。行を作る書き込みでは、成功の結果の見本を `AFTER_ROWS` 件、ID を分けて順に作る。既にある行を変える書き込み（`organizer_messages.withdraw` など）では、その一覧に現れうる行（`normal` の行と、行を作る書き込みの `AFTER_ROWS` 件の行）ごとに、変えた後の行の見本を行の ID を鍵にして作る |
-| `buildDummy` | 同上 | 変更 | `(op: OperationDef) => DummyDoc \| null` | `byRole` と `after` を持つダミーを作る |
-| `checkExamples` | 同上 | 変更 | `(ops: readonly OperationDef[]) => ExampleProblem[]` | `byRole.owner`・`byRole.member`・`after.*` の見本も、結果の形と値の決まりで照らす |
-| `checkAfter` | 同上 | 新設 | `(ops: readonly OperationDef[]) => ExampleProblem[]` | `after` の読み出しの操作が表にあり、判別値の枝ごとに読み出しの側に書いた後の見本があるかを照らす。行を作る書き込みの成功の結果の k 件目と、読み出しの側の書いた後の見本の k 件目が同じ ID を持つかも照らす（設計文書の「ダミーのクエリパラメータ」の `AFTER_ROWS`）。既にある行を変える書き込みでは、見本の鍵が、その一覧に現れうる行の ID とそろうかを照らす |
+| `examplesOf` | 同上 | 変更 | `(op: OperationDef) => ExampleSet` | 今の 3 つの場面に `byRole` と `after` を足して返す。行を作る書き込みでは、成功の結果の見本を `AFTER_ROWS` 件、ID を分けて順に作る。既にある行を変える書き込み（`organizer_messages.withdraw` など）では、その一覧に現れうる行（`normal` の行と、行を作る書き込みの `AFTER_ROWS` 件の行）ごとに、変えた後の行（取り下げなら `withdrawn_at` の付いた元の項目）と足す行（取り下げなら取り下げの項目）の見本を、行の ID を鍵にして作る。アイテムに `project_ids` を持つ一覧の操作では、`projects.list` の `normal` の見本のプロジェクトごとに `byProject` の見本を作る |
+| `buildDummy` | 同上 | 変更 | `(op: OperationDef) => DummyDoc \| null` | `byRole`・`after`・`byProject` を持つダミーを作る |
+| `checkExamples` | 同上 | 変更 | `(ops: readonly OperationDef[]) => ExampleProblem[]` | `byRole.owner`・`byRole.member`・`after.*`・`byProject.*` の見本も、結果の形と値の決まりで照らす。`byProject` の各行の `project_id` が鍵と同じかも照らす |
+| `checkAfter` | 同上 | 新設 | `(ops: readonly OperationDef[]) => ExampleProblem[]` | `after` の読み出しの操作が表にあり、判別値の枝ごとに読み出しの側に書いた後の見本があるかを照らす。行を作る書き込みの成功の結果の k 件目と、読み出しの側の書いた後の見本の k 件目が同じ ID を持つかも照らす（設計文書の「ダミーのクエリパラメータ」の `AFTER_ROWS`）。既にある行を変える書き込みでは、見本の鍵が、その一覧に現れうる行の ID とそろうかと、取り下げの足す行が鍵の行の ID を指すかを照らす |
 | `buildInputFields` | 同上 | 新設 | `(ops: readonly OperationDef[]) => string` | `fields` を持つ操作ごとに、入力欄・型・必須・上限の Markdown の表を作る |
 | `operationFiles` | `packages/contracts/scripts/generate.ts` | 変更 | `(ops: readonly OperationDef[]) => Promise<Array<[string, string]>>` | `checkAfter` の問題も生成を止める問題に足し、`input-fields.md` を書く |
 
@@ -398,7 +400,8 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | `ReadSpec` | 型（`{ reads: { op; items; pages?: "all" \| "first" }[]; snapshot?: { kind: SnapshotKind; targetId: string }; listScope?: { kind: SnapshotKind; projectId: string }; order?: "append" \| "prepend"; perProject?: boolean }`） | `read.ts` | — |
 | `ReadState<T>` | 型（`loading`・`rows`（`value`・`stale`・`failedAt`・`unreadProjects`（`perProject` のときだけ）・`generation`）・`empty`・`error`・`notFound`・`offline`（`value \| null`）・`held`） | `read.ts` | — |
 | `ReadTicket` | 型（`{ fetchSeq: number; generation: number; owner: SessionOwner }`。端末のデータを使えないときは `{ generation: number; owner }`。`generation` は送る前に読んだ `localStorage` の失効の世代） | `sync.ts` と `read.ts` | — |
-| `AuthzGeneration` | 型（`{ read(): number \| null; bump(): void; subscribe(cb: () => void): () => void }`。`read` は `localStorage` の `nd-authz-gen` を同期で読み、読めないか壊れていれば `null`。`subscribe` は `storage` イベントを購読する） | `read.ts` | — |
+| `AUTHZ_POLL_MS` | 定数 | `read.ts` | 1,000（画面が見えている間に世代を確かめる間隔。表示中の DOM を保留へ切り替えるまでの最大の遅れ） |
+| `AuthzGeneration` | 型（`{ read(): number \| null; bump(): void; subscribe(cb: () => void): () => void }`。`read` は `localStorage` の `nd-authz-gen` を同期で読む。キーが無ければ 0 を返す（新しい端末・初回の起動）。`null` を返すのは、`localStorage` が例外を投げるか、値が 0 以上の整数でない（壊れている）ときだけである。`subscribe` は `storage` イベント・`AUTHZ_POLL_MS` ごとの確かめ（画面が見えている間）・`visibilitychange`・`focus` を購読し、世代が変わったときだけ呼ぶ） | `read.ts` | — |
 
 「写しへ置く単位」の表の条件は、`ReadSpec` の `snapshot.targetId`（`all`・`sprint:<ID>`・`waiting:<ID>`・`stopped-mine:<ID>`・`project:<ID>`・`running:<ID>`）に入れる。R16 の節の読み出しは、設計文書の「オンラインの空と見つからないの出し方」の R16 の手順で、プロジェクトごとのアイテムで送る。`ReadSpec` の `perProject: true` がこの手順を選び、`useScreenRead` は `projects.list` の全ページで今見られるプロジェクトを決めてから、プロジェクトごとのアイテムを 1 つのリクエストに入れる。各アイテムは、承認済みの一覧の入力に合わせ、そのプロジェクト 1 つだけを入れた `project_ids` を持つ。続きのページのアイテムも、同じ `project_ids` と条件に `cursor` を足す。要求全体が 5xx か通信の失敗になったら、プロジェクトごとのリクエストに分けて送り直す。要求全体の 429 は分けず、`resendWaitMs`（`Retry-After` か `retryUntilFrom` の既定の待ち）の後に同じリクエストを 1 回送る。結果は、プロジェクトごとに成功・404・一時的な失敗に分け、成功したプロジェクトの写しだけを置き換える。一時的な失敗が 1 つでもあれば、`projects.list` を全ページ読み直し、今も返るプロジェクトだけを `ReadState.rows.unreadProjects` の数に入れ、その行を前の写しから出す。返らなかったプロジェクトは数えず、`missing` として渡す。読み直しを読み切れなければ、一時的な失敗のプロジェクトを数にも行にも入れない。設計文書の「写しへ置く単位」の表で「全件の確認」を「しない」とした一覧は、その条件の写しを読み切った一覧で置き換えるだけで、`ScreenRead.lists` には入れない。「する」の一覧（R3 の `sprints.list`）だけが、`lists` に `{ kind: "sprint", projectId }` を入れ、`cache-store.ts` の `recordList` が返らなかった詳細に削除の印を付ける。設計文書のこの表は、この設計の実装では変えない。
 
@@ -406,7 +409,7 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 
 | 同時に走りうる処理 | 共有する資源 | 排他の取り方 | 冪等性と中断からの再開 |
 | --- | --- | --- | --- |
-| 画面の読み出しの反映と、別のタブの失効の書き込み | 見える対象の記録と写し・DOM・`localStorage` の失効の世代 | `withAuthzLock("shared")` の中で判定し、`flushSync` で React の状態を更新して DOM への反映を終えてからロックを放す。失効は同じ名前の排他ロックの中で、保留を保存した後に `localStorage` の失効の世代を進める。書き手のタブのメモリだけを進めても、ほかのタブの `useSyncExternalStore` が読む値は変わらないためである。画面の部品は、`getSnapshot` で `localStorage` の世代を描くたびに直に読み、値に付いた世代より新しければ保留の表示を描いて確かめ直す。`storage` イベントは再描画のきっかけにだけ使い、届くのが遅れても次の描画で新しい世代を読む。世代を読めなければ保留の表示を描く | 反映しなかった応答は捨て、次の読み直しで取り直す |
+| 画面の読み出しの反映と、別のタブの失効の書き込み | 見える対象の記録と写し・DOM・`localStorage` の失効の世代 | `withAuthzLock("shared")` の中で判定し、`flushSync` で React の状態を更新して DOM への反映を終えてからロックを放す。失効は同じ名前の排他ロックの中で、保留を保存した後に `localStorage` の失効の世代を進める。進めるのは、新しく失効したか保留に足したプロジェクトがあるときだけで、見える対象の記録にも同じトランザクションで反映した世代を書く（設計文書の「世代を進める条件」「世代の記録」）。書き手のタブのメモリだけを進めても、ほかのタブの `useSyncExternalStore` が読む値は変わらないためである。画面の部品は、`getSnapshot` で `localStorage` の世代を描くたびに直に読み、値に付いた世代より新しければ保留の表示を描いて確かめ直す。確かめ直しは、記録の世代が今の世代以上なら記録に `judgeVisibility` を掛け、古いか読めなければ `projects.list` を全ページ読み直すまで保留する。既に描いた DOM は、`subscribe` のきっかけ（`storage` イベント・`AUTHZ_POLL_MS` の確かめ・見える状態に戻ったとき）で `flushSync` で保留の表示へ切り替える。世代を読めなければ保留の表示を描く | 反映しなかった応答は捨て、次の読み直しで取り直す |
 | 同じ操作とアイテムの組の読み出し | リクエスト | 鍵（操作の名前とアイテムの JSON）ごとに、進行中の `Promise` を 1 つだけ持つ | 画面を離れたら `AbortSignal` で止める |
 
 ### 既存の部品の再利用
@@ -424,7 +427,7 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
-| `useScreenRead` | 写しを先に出し、読み直しで置き換える（`read.test.tsx`）。`slow` で写しを出したまま読む | 端末のデータを使えない値を渡すと、写しを使わずにつながっているときだけ読む。端末のデータを使えないときの 404 で、メモリの保留へ渡し、ほかのタブも合図で保留する | 先に送った読み出しの 200 が失効の後に届いても出さない（失効の排他ロックの前後で DOM を観測する）。別のアカウントの後に届いた応答を出さない。新しい読み直しが依頼の削除を反映した後に、古い 200 が届いても依頼を戻さない。タブ間の知らせ（`storage` イベントと `notify`）を遅らせても、別のタブが失効を書いた後の応答と描き直しで承認資料を出さない（2 つのタブを開く e2e で、知らせの配送を遅らせる）。`localStorage` が例外を投げると、プロジェクトに属する値を描かない |
+| `useScreenRead` | 写しを先に出し、読み直しで置き換える（`read.test.tsx`）。`slow` で写しを出したまま読む | 端末のデータを使えない値を渡すと、写しを使わずにつながっているときだけ読む。端末のデータを使えないときの 404 で、メモリの保留へ渡し、ほかのタブも合図で保留する | 先に送った読み出しの 200 が失効の後に届いても出さない（失効の排他ロックの前後で DOM を観測する）。別のアカウントの後に届いた応答を出さない。新しい読み直しが依頼の削除を反映した後に、古い 200 が届いても依頼を戻さない。タブ間の知らせ（`storage` イベントと `notify`）を遅らせても、別のタブが失効を書いた後の応答と描き直しで承認資料を出さない（2 つのタブを開く e2e で、知らせの配送を遅らせる）。`localStorage` が例外を投げるか値が壊れていると、プロジェクトに属する値を描かない。`nd-authz-gen` が無いときは世代 0 として値を描く。メモリの保留が世代だけを進めたとき、端末のデータを使える別のタブは、記録の世代が古いので保留し、`projects.list` を読み直すまで資料を出さない。`storage` イベントを遅らせて再描画を起こさない状態で、既に描いた承認資料が `AUTHZ_POLL_MS` の確かめで DOM から消える |
 | `classifyRead` | 一覧の 0 件で `empty`、1 件の読み出しの 404 で `notFound` | — | `response_invalid` と `network` で `error`、`aborted` で何もしない |
 | `toScreenRead` | R5 の 3 つの操作が `sprint` の 1 件にそろう | 1 つだけ読めないとその部分を前の値のまま | R16 のプロジェクトごとの承認待ちと R5 の絞った承認待ちが別の写しになる |
 | `useScreenRead`（`perProject`） | プロジェクトごとのアイテム（`project_ids` にプロジェクト 1 つ）の結果から、成功の行だけを出し、404 を数えない。続きのページも同じ `project_ids` で読む | 要求全体の 503 でプロジェクトごとのリクエストに分け、`projects.list` の読み直しで今も返る失敗したプロジェクトだけを数える。要求全体の 429 では分けず、待ってから同じリクエストを 1 回送る | `projects.list` を読み切れないと数を出さない。503 の後の読み直しで返らないプロジェクトの写しの行を出さない |
@@ -445,7 +448,8 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | `Sync.apply` | 同上 | 新設 | `(ticket: ReadTicket, read: Extract<ScreenRead, { kind: "ok" }>, targets: Target[], show: () => void) => Promise<"shown" \| "dropped" \| "held" \| "session">` | 番号で写しを置き換え、一覧を記録し、404 を扱った後、共有ロックの中でセッションと `judgeVisibility` を確かめて `show` を同期で呼ぶ |
 | `Sync.deny` | 同上 | 新設 | `(ticket: ReadTicket, projectId: string) => Promise<"held" \| "memory" \| "session">` | そのプロジェクトを保留の並びに足し、保存できたと確かめてから、全タブを保留し、`projects.list` を全ページ読み直す。競合のやり直しの上限ではメモリの保留に切り替える。セッションが替わったら何もしない |
 | `missing`（`sync.ts` の内側の関数） | 同上 | 変更 | `(owner, target, seq) => Promise<"held" \| "memory" \| "dropped" \| "session">` | 段 5 の 404 を受ける。`prepareGone` が `null`（保存済みの行より古い 404）なら何も書かずに `dropped`。今の 404 なら `holdDenied` に削除の印と保留を渡し、結果を `deny` と同じく分ける。`stale` なら `prepareGuard` と `prepareGone` からやり直し（`DENY_RETRY` 回まで）、やり直しで `null` なら `dropped`。保存を確かめた後か、メモリの保留に切り替えた後にだけ `refresh` を始める。`session` では `refresh` を始めない |
-| `holdDenied` | `apps/web/src/offline/revocation.ts` | 変更 | `(guard: Guard, o: {…}) => Promise<"held" \| "stale" \| "session">` | 保留の書き込みは今の処理のまま行う。`commitGuarded` の結果は `committed` と `stale` の 2 つだけなので、次のように変換して返す。`committed` は `held` にし、`localStorage` の失効の世代（`nd-authz-gen`）を排他ロックの中で進める。`stale` は、`prepareGuard(guard.db, guard.owner)` で読み直し、`null` か、`keys.ownerTag` とログインの行が `guard` と違えば `session`、同じなら `stale` にする。これまでは結果を返さずに戻っていた |
+| `holdDenied` | `apps/web/src/offline/revocation.ts` | 変更 | `(guard: Guard, o: {…}) => Promise<"held" \| "stale" \| "session">` | 保留の書き込みは今の処理のまま行う。`commitGuarded` の結果は `committed` と `stale` の 2 つだけなので、次のように変換して返す。`committed` は `held` にし、新しく保留に足したプロジェクトがあるときだけ、`localStorage` の失効の世代（`nd-authz-gen`）を排他ロックの中で進める。既に保留の並びにあるプロジェクトを足し直しただけなら進めない。`stale` は、`prepareGuard(guard.db, guard.owner)` で読み直し、`null` か、`keys.ownerTag` かログインの行の `fingerprintTag` が `guard` と違えば `session`、どちらも同じなら `stale` にする。ログインの行の IV と暗号文は照らさない（同じセッションの token の取り直しが行を暗号化し直すため）。これまでは結果を返さずに戻っていた |
+| `applyRevocation` | `apps/web/src/offline/revocation.ts` | 変更 | 今のまま | 保存の前と後の見られるプロジェクトの集合と保留の並びを比べ、外れたか足したプロジェクトがあるときだけ、見える対象の記録に新しい世代を書き、保存の後に `nd-authz-gen` を進める。許す集合が同じ定期の確かめでは進めない |
 | `createDeviceView` | `apps/web/src/app/device-view.ts` | 変更 | `(d: DeviceViewDeps) => DeviceView`。`DeviceView` に `screen: ScreenDevice` を足す | 画面の読み書きに、`begin`・`apply`・`deny`・写しの読み出し・`press` を渡す |
 | `createReaders` | `apps/web/src/app/device.ts` | 新設 | `(send: ApiSender) => SyncReaders` | 段 1（見られるプロジェクトを確かめる）と段 3〜5 の読み出しを、ルートごとのクライアントの読み出しで作る |
 
@@ -490,7 +494,8 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | `Sync.apply` | 判定を通ると `show` を 1 回呼ぶ（`sync.test.ts`） | 判定の後に排他ロックで失効を書いても、表示に出ない | 番号が失効より古いと `dropped`。`prepareReplace` が `null` の古い応答と、より新しい削除の印のある対象で `show` を呼ばない。セッションが違うと何も書かない |
 | `Sync.deny` | 保留の並びに足し、`projects.list` を全ページ読み、返らなければ写しを消す | 段 1 の書き込みと競合して `holdDenied` が `stale` を返すと、やり直して保存してから読み直す | 読み切れなければ保留を続ける。やり直しの上限で、メモリの保留と合図に切り替わり、別のタブも保留する。`stale` のまま読み直しへ進まない。セッションを切り替えた後に `session` を返し、切り替え先の画面を保留しない |
 | `missing` | 今の 404 で、削除の印と保留を保存してから `projects.list` を読み直す | 段 1 と競合すると、削除の印から作り直して保存してから読み直す。作り直しで古い 404 と分かれば捨てる | 古い 404 で何も書かない。保存の競合のまま `refresh` を始めない。`refresh` も失敗したとき、別のタブにそのプロジェクトの資料が残らない |
-| `holdDenied` | `committed` で `held` を返し、失効の世代を進める | — | セッションの替わった `stale` で `session`、同じセッションの `stale` で `stale` を返す |
+| `applyRevocation` | 割り当てを外されたプロジェクトがあると、記録と `nd-authz-gen` の両方の世代を進める（`revocation.test.ts`） | 許す集合と保留の並びが同じ定期の確かめ（`refresh`）では世代を進めず、別のタブの資料が隠れない | — |
+| `holdDenied` | `committed` で `held` を返し、新しく足したプロジェクトがあれば失効の世代を進める | 拒否の保存と同じセッションの token の取り直し（`writeRefreshed`）が重なり、ログインの行の IV だけが変わった `stale` で `stale` を返し、`deny` がやり直して保留を保存する | セッションの替わった `stale`（利用者か指紋が違う）で `session`、同じ利用者と指紋の `stale` で `stale` を返す |
 
 ## 書き込み
 
@@ -506,8 +511,11 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | `classifyDirect` | 同上 | 新設 | `(reply: Exclude<ApiReply, { kind: "aborted" }>, resent: boolean) => DirectVerdict` | 直の送信の応答を、確定した・確定していない・確定したか分からない・認証に分ける |
 | `deniedProjectOf` | 同上 | 新設 | `(op: OperationDef, item: Record<string, unknown>, verdict: DirectVerdict, routeProjectId: string \| null) => string \| null` | 権限の喪失を示し得る 403・404 のとき、失効の処理へ渡すプロジェクトの ID を返す |
 | `judgeReread` | 同上 | 新設 | `(op: string, sent: Record<string, unknown>, lastReply: DirectVerdict, after: unknown) => RereadRow` | 送り直しを止めた後に読み直した結果が、確定した・確定していない・処理中・判断できないのどれかを返す |
+| `isUnappliedEnd` | 同上 | 新設 | `(lastReply: DirectVerdict \| null) => boolean` | 同じキーの送り直しの応答が「未適用の終了」（アイテムの 409 で、理由が `in_progress` でない）なら真を返す。`judgeReread` と画面の確定のボタンの判定は、これだけを使う |
 | `Writer.startAnew` | 同上 | 新設 | `(pending: UnconfirmedWrite) => Promise<WriteOutcome>` | 「別のスプリントとして始める」など、利用者が別の操作として選んだときだけ、確認のダイアログの後に新しいキーで組み直して送る。残った件は保留の件の一覧に残す |
-| `createUnconfirmedStore` | 同上 | 新設 | `(d: { device: ScreenDevice \| null; session: Pick<Storage, "getItem" \| "setItem" \| "removeItem">; locks: LockManager; owner: SessionOwner; userId: string }) => UnconfirmedStore` | 直に送る書き込みの「送信中」の記録を、初回の送信の前に登録する（`claim`）。同じ利用者・操作・対象の記録の確認と登録を同じ排他区間で行い、既にあればその件を返す。端末のデータがあれば #12 の保留の件（暗号化）に本文ごと置く。無ければ本文をメモリにだけ持ち、`sessionStorage` には本文の無い記録とセッションの指紋だけを置き、利用者の ID・操作・対象の ID の SHA-256 を名前にした Web Locks の排他ロックを持ち続ける。ほかのタブとの間に中身を流さない |
+| `createUnconfirmedStore` | 同上 | 新設 | `(d: { device: ScreenDevice \| null; blind: Pick<Storage, "getItem" \| "setItem">; locks: LockManager; owner: SessionOwner; userId: string; wallNow: () => number }) => UnconfirmedStore` | 直に送る書き込みの「送信中」の記録を、初回の送信の前に登録する（`claim`）。どちらの経路でも、最初に利用者の ID・操作・対象の ID の SHA-256 を名前にした Web Locks の排他ロックを `ifAvailable` で取り、取れなければ `busy` を返す。取れたら、そのタブに記録がある間は持ち続ける。端末のデータがあれば、そのロックの中で #12 の保留の件（暗号化）に本文ごと置き、同じ利用者・操作・対象の記録の確認と登録を 1 つのトランザクションで行い、既にあればその件を返す。無ければ記録をメモリにだけ持ち、`blind`（`localStorage`）の `nd-direct-blind` に乱数と保持期間の終わりの時刻だけの印を足す。`sessionStorage` は使わない。ほかのタブとの間に中身を流さない |
+| `UnconfirmedStore.release` | 同上 | 新設 | `(claim: Claim) => Promise<void>` | 送信の口が送信の直前の照合で `aborted` を返したとき（fetch を呼んでいない）に呼ぶ。その押下が作った記録だけを消し（端末のデータがあれば保留の件を、無ければメモリの記録と自分の印を）、その押下が取った排他ロックを放す |
+| `UnconfirmedStore.blinded` | 同上 | 新設 | `() => boolean` | `nd-direct-blind` に保持期間の内の印が 1 つでもあるか、このタブが端末のデータを使えないときに真を返す。真の間、画面は照合の値（`version`）を持たない冪等キーつきの操作の通常の確定を出さず、確認のダイアログを通してから `Writer.startAnew` で送る。保持期間を過ぎた印は消す |
 | `resendWaitMs` | 同上 | 新設 | `(attempt: number, reply: ApiReply, wallNow: number) => number` | 送り直しの前の待ち時間を返す。429 は `retryUntilFrom` に任せる |
 | `buildItem` | `apps/web/src/offline/item-build.ts` | 新設 | `(input: BuildInput, d: { clock: Clock; ops?: readonly OperationDef[] }) => BuildResult` | ルートの ID・照合の値・入力欄の値からアイテムを組み、完全なアイテムの形で検査し、冪等キーと `localId` を作る |
 | `rebuildLegacy` | 同上 | 新設 | `(item: OutboxItem, d: { ops?: readonly OperationDef[] }) => { ok: true; item: Record<string, unknown> } \| { ok: false }` | `item` を持たない旧形式のまだ送っていない件を、保存した入力と照合の値から組み直す |
@@ -551,6 +559,9 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | `Writer.submit` | 上のどれでもない・冪等キーを持つ操作 | 直に送る。初回の前に `io.readTime()` で API の時刻を読み、送り直しの起点に使う |
 | `Writer.submit` | 上のどれでもない・冪等キーを持たない操作 | 時刻を読まずに、すぐ直に送る（送り直さないので起点が要らない） |
 | `Writer.submit` | 直に送る前 | 初回の送信の前に `createUnconfirmedStore.claim` で「送信中」の記録を登録する。同じ利用者・操作・対象の記録の確認と登録は同じ排他区間で行う |
+| `Writer.submit` | `claim` が `busy` を返した（別のタブが同じ排他ロックを持つ） | 送らずに「別のタブで同じ操作の結果を確かめています」を返す |
+| `Writer.submit` | `claim` の後、送信の口が `aborted` を返した | `UnconfirmedStore.release` でその押下の記録を消し、ロックを放してから、`aborted` を返す。記録を「送信中」のまま残さない |
+| `Writer.submit` | `UnconfirmedStore.blinded()` が真で、照合の値を持たない冪等キーつきの操作 | 通常の確定では送らない。画面は確認のダイアログを出し、利用者が確かめた後に `Writer.startAnew` で送る |
 | `Writer.submit` | 同じ操作と同じ対象に、結果の分からない件か送信中の件が残っている（`claim` が既にある件を返した） | 新しく組まず、残った件の「確かめ直す」を主の操作にする（`Writer.recheck`）。新しいキーで送るのは `Writer.startAnew` だけ |
 | `classifyDirect` | 初回・アイテムの成功 | 確定した |
 | `classifyDirect` | 初回・アイテムの 400・403・404・409（`in_progress` を除く）・422、要求全体の 429 | 確定していない |
@@ -565,15 +576,15 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 
 送り直しを止めた後の `judgeReread` の行は、操作ごとに次のとおりである。表に無い操作は「判断できない」にする（設計文書の「送り直しの続け方」）。`judgeReread` は「確定した」を返さない。確定したと決めるのは、同じキーの送り直しのアイテムの成功だけで、`Writer` が `classifyDirect` の結果で決める。対象の状態は、別の人の答えや、同じ語でも外す課題の指定が違う答えでも同じに見えるためである。
 
-「確定していない」を返すのは、直前の同じキーの応答（`lastReply`）が、そのキーの処理が終わったことを示すとき（アイテムの 400・409（`in_progress` を除く）・422）だけである。`lastReply` が `in_progress`・要求全体の 429・5xx・通信の失敗・応答を失った（`null`）・アイテムの 403・404 のどれかなら、先の要求がまだ処理中かもしれないので、対象が操作の前のままでも「処理中か分からない」（`in_progress`）を返す。
+「確定していない」を返すのは、直前の同じキーの応答（`lastReply`）が「未適用の終了」（設計文書の「送り直しの続け方」）のときだけである。未適用の終了とは、同じキーの送り直しに返ったアイテムの 409 のうち、理由が `in_progress` でないものである。判定は `isUnappliedEnd(lastReply)` の 1 か所に置き、下の表の各行はこの関数だけを参照する。`lastReply` がそれ以外（409 `in_progress`・400 `item_invalid`・422 `idempotency_key_reused`・要求全体の 429・5xx・通信の失敗・応答を失った（`null`）・アイテムの 403・404）なら、先の要求がまだ処理中かもしれないので、対象が操作の前のままでも「処理中か分からない」（`in_progress`）を返す。
 
 | 操作 | 読み直す対象 | 状態が変わった（`changed`。今の状態を出し、送った操作の結果は分からないとする。確定のボタンは押せない） | 確定していない（`not_confirmed`） | 処理中か分からない（`in_progress`） |
 | --- | --- | --- | --- | --- |
-| `approvals.answer` | `approvals.get` | 答え済み（答えた人と答えの語・外した課題を今の状態として出す） | 待っていて、`version` が送った値と同じで、`lastReply` が 400・409・422 | 待っていて、`version` が送った値と同じで、`lastReply` がそれ以外 |
+| `approvals.answer` | `approvals.get` | 答え済み（答えた人と答えの語・外した課題を今の状態として出す） | 待っていて、`version` が送った値と同じで、`isUnappliedEnd(lastReply)` が真 | 待っていて、`version` が送った値と同じで、`isUnappliedEnd(lastReply)` が偽 |
 | `questions.answer` | `questions.get` | 答え済み（答えた人と答えを今の状態として出す） | 同上 | 同上 |
-| `sprints.cancel` | `sprints.get` | 取り消し済み・取り消しの途中 | 動いていて、`version` が送った値と同じで、`lastReply` が 400・409・422 | 動いていて、`version` が送った値と同じで、`lastReply` がそれ以外 |
+| `sprints.cancel` | `sprints.get` | 取り消し済み・取り消しの途中 | 動いていて、`version` が送った値と同じで、`isUnappliedEnd(lastReply)` が真 | 動いていて、`version` が送った値と同じで、`isUnappliedEnd(lastReply)` が偽 |
 | `sprints.create` | 読み直さない（R4 は `sprints.list` を呼べず、同じ課題を含むスプリントを今回の送信に結び付けられない） | — | — | —（`judgeReread` はいつも「判断できない」を返す） |
-| `project_transfers.create` | `projects.get` | 移行がある（移す先を今の状態として出す） | 移行が無く、`version` が送った値と同じで、`lastReply` が 400・409・422 | 移行が無く、`version` が送った値と同じで、`lastReply` がそれ以外 |
+| `project_transfers.create` | `projects.get` | 移行がある（移す先を今の状態として出す） | 移行が無く、`version` が送った値と同じで、`isUnappliedEnd(lastReply)` が真 | 移行が無く、`version` が送った値と同じで、`isUnappliedEnd(lastReply)` が偽 |
 | `invitations.accept` | 枠の `teams.list`（本人の所属だけを返し、チームの中身を読まない）。`seats.list` は読まない | 対象のチームの行がある（加わっている。`invitation` を外した R9 を開く） | — | — |
 
 招待のリンクの経路（「R9 の招待のリンク」）では、同じキーの送り直しの結果を先に使う。成功なら加わったとして R9 を開く。結果が分からないときだけ、上の表のとおり `teams.list` で加わっているかを確かめる。
@@ -590,7 +601,7 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | `RESEND_LIMIT` | 定数 | `write.ts` | 5 |
 | `RESEND_BASE_MS` | 定数 | `write.ts` | 1,000（送り直すたびに倍にし、16,000 で止める） |
 | `WriteOutcome` | 型（`confirmed`（`item`: `createOperationClient` が検証した成功のアイテム。`tokenLost?: true`）・`rejected`（理由）・`unconfirmed`（`RereadRow`・読み直した対象の今の状態 `state`・`UnconfirmedWrite`・確かめる場所 `checkAt?: RouteId`）・`checking`・`queued`・`pending`・`offline`・`aborted`）。R4 は `confirmed.item` のスプリントの ID で R5 を開き、R14 と R11 は `tokenLost` のとき `confirmed.item` の委任の ID か手元のマシンの ID を取り消す対象にする | `write.ts` | — |
-| `UnconfirmedWrite` | 型（`{ operation; userId; target: string; item: Record<string, unknown> \| null; idempotencyKey: string \| null; resend: "with_body" \| "state_only"; phase: "sending" \| "stopped"; sentAt; sentPerf; lastReply: DirectVerdict \| null }`。`target` は操作の名前とルートの ID から作る。`resend` は、`item` と `idempotencyKey` の両方を持つときだけ `with_body` にする。秘密の項目を持つアイテムは `item` を `null` にする。端末のデータを使えないときに `sessionStorage` へ置く形は、`item` を持たない） | `write.ts` | — |
+| `UnconfirmedWrite` | 型（`{ operation; userId; target: string; item: Record<string, unknown> \| null; idempotencyKey: string \| null; resend: "with_body" \| "state_only"; phase: "sending" \| "stopped"; sentAt; sentPerf; lastReply: DirectVerdict \| null }`。`target` は操作の名前とルートの ID から作る。`resend` は、`item` と `idempotencyKey` の両方を持つときだけ `with_body` にする。秘密の項目を持つアイテムは `item` を `null` にする。端末のデータを使えないときはメモリにだけ持つ） | `write.ts` | — |
 | `DENY_RETRY` | 定数 | `sync.ts` | 3 |
 | `RereadRow` | 型（`"changed" \| "not_confirmed" \| "in_progress" \| "unknown"`。`confirmed` は持たない。確定は同じキーの送り直しの成功で `WriteOutcome.confirmed` になる） | `write.ts` | — |
 | `BuildInput` | 型（`{ operation: string; fields: unknown; ids: Record<string, string>; check?: Record<string, string \| number> }`） | `item-build.ts` | — |
@@ -605,7 +616,7 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | 同時に走りうる処理 | 共有する資源 | 排他の取り方 | 冪等性と中断からの再開 |
 | --- | --- | --- | --- |
 | 直の送り直しと、同じ画面の確定のボタン | 冪等キー | 送り直しが終わるまで確定のボタンを押せなくする | 同じキーで送るので、2 度目は 1 回目の結果を返す |
-| 初回の送信・結果の分からない件と、再読み込み・別のタブの同じ操作 | 冪等キー・残った件 | 初回の送信の前に `claim` を呼ぶ。端末のデータがあれば、保留の件の排他ロックの中で、同じ利用者・操作・対象の記録の確認と「送信中」の記録の登録を 1 つのトランザクションで行う。無ければ、利用者の ID・操作・対象の ID の SHA-256 を名前にした Web Locks を `ifAvailable` で取り、取れたら持ち続け、取れなければ既に記録がある。画面は、既にある件を返されたら新しく組まずに残った件から始める | 新しいキーは `Writer.startAnew` でだけ作る。端末のデータを使えないとき、元のタブを閉じるとロックと記録が消えるので、記録がある間は `beforeunload` の確認を出す |
+| 初回の送信・結果の分からない件と、再読み込み・別のタブの同じ操作 | 冪等キー・残った件 | 初回の送信の前に `claim` を呼ぶ。どちらの経路も、最初に利用者の ID・操作・対象の ID の SHA-256 を名前にした Web Locks を `ifAvailable` で取り、取れなければ `busy`。取れたら記録がある間は持ち続ける。端末のデータがあれば、その中で保留の件の排他ロックを取り、同じ利用者・操作・対象の記録の確認と「送信中」の記録の登録を 1 つのトランザクションで行う。無ければメモリに記録を持ち、`nd-direct-blind` に印を足す。画面は、既にある件を返されたら新しく組まずに残った件から始める | 新しいキーは `Writer.startAnew` でだけ作る。片方のタブだけが端末のデータベースを開けないときも、同じロックを先に取るので 2 つの `claim` は成功しない。片方の保存先にしか記録が無い場合は次のとおりである。端末のデータベースにだけある記録は、端末のデータを使えないタブからは読めないので、そのタブは `blinded()` が真になり通常の確定を出さない。メモリにだけある記録は、そのタブが生きている間はロックで、再読み込みか閉じた後は印で、ほかのタブの通常の確定を止める。記録がある間は `beforeunload` の確認も出す |
 | `enqueue` と別のタブの `enqueue` | 送る列の番号 | 今の `nd-outbox` の錠 | `localId` が同じ件は 1 つだけになる |
 | 送信中の取り下げと送る列の送信 | 件 | 今の `withSigninLock` | 今のまま |
 
@@ -637,9 +648,9 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | `Writer.submit` | オフラインで承認を確定待ちに置き、つながった後に送ったアイテムが確定のときのアイテムとキーに一致する（`write.test.ts`） | 押した後に写しが新しくなっても送る値が変わらない | 端末のデータを使えないのに送る列へ置かない。`aborted` を送り直さない |
 | `classifyDirect` | 初回の成功で確定した | 送り直しの 429 で待って送り直す | 送り直しの 403 で「確定しませんでした」と出さない。初回の 403 で確定していない。HTTP 200 の `response_invalid` で確定したか分からない |
 | `deniedProjectOf` | 承認の 403 でプロジェクトの ID | — | `role_insufficient` と `monthly_cap_reached` で `null` |
-| `judgeReread` | 表の 6 つの操作の各行 | 表に無い操作で判断できない。`sprints.create` はいつも判断できない | 読み直しに失敗したら判断できない。直前の応答が `in_progress`・429・通信の失敗・応答を失った・403・404 のどれかで依頼が待っていて同じ `version` なら処理中か分からないで、確定のボタンを押せない。答え済みの依頼を読むと `changed` を返し、確定とは扱わない。招待の確かめで `seats.list` を呼ばない |
+| `judgeReread` | 表の 6 つの操作の各行。`lastReply` が `in_progress` でない 409 で対象が操作の前なら `not_confirmed` | 表に無い操作で判断できない。`sprints.create` はいつも判断できない | 読み直しに失敗したら判断できない。直前の応答が `in_progress`・400 `item_invalid`・422 `idempotency_key_reused`・429・通信の失敗・応答を失った・403・404 のどれかで依頼が待っていて同じ `version` なら処理中か分からないで、確定のボタンを押せない。答え済みの依頼を読むと `changed` を返し、確定とは扱わない。招待の確かめで `seats.list` を呼ばない |
 | `Writer.submit`（直の送信） | キーを持たない操作は `readTime` を呼ばずに送る | — | 初回の成功の応答を失った委任の発行で、送り直しの成功の token が `null` なら `tokenLost` を返す |
-| `createUnconfirmedStore` | R4 の開始の件が、再読み込みと別のタブで引ける。初回の応答を待つ間に別のタブで `claim` すると、既にある件が返り、新しく送らない | 端末のデータが無いとき、同じタブは `sessionStorage` の記録で状態だけを確かめ、別のタブはロックが持たれていることで気付く。セッションの指紋が違う `sessionStorage` の記録は読まずに消す | 秘密の項目を持つアイテムを残さない。端末のデータが無いとき、`sessionStorage` に本文（会話の本文・答え・理由）を置かない。タブの間に中身を流さない。新しいキーでの開始は `startAnew` を通したときだけ |
+| `createUnconfirmedStore` | R4 の開始の件が、再読み込みと別のタブで引ける（端末のデータあり）。初回の応答を待つ間に別のタブで `claim` すると、既にある件か `busy` が返り、新しく送らない | 一方のタブは端末のデータあり、もう一方は無しで、両方から R4 の開始を押すと、片方の `claim` だけが成功する。端末のデータが無いタブを再読み込みした後、別のタブの `blinded()` が真になり、通常の開始を出さない。印は保持期間を過ぎると無視される。送信の直前の照合で `aborted` になると、`release` で記録が消えてロックが放され、サインインし直した同じ利用者が通常の開始を押せる | 秘密の項目を持つアイテムを残さない。端末のデータが無いとき、`sessionStorage` と `localStorage` に対象の ID・冪等キー・本文（会話の本文・答え・理由）を置かない（両方の中身を見る）。印は乱数と時刻だけを持つ。タブの間に中身を流さない。新しいキーでの開始は `startAnew` を通したときだけ |
 | `resendWaitMs` | 1・2・4・8・16 秒 | 5 回目で 16 秒 | `Retry-After` が無い 429 で既定の待ち時間 |
 | `buildItem` | 冪等キーを持つ操作にだけ `idempotency_key` が 1 つ入る（`offline/item-build.test.ts`） | キーを持たない操作にも `localId` がある | 形に外れると `ok: false` |
 | `rebuildLegacy` | まだ送っていない旧形式の件を新しい形式で組む | — | 組めない件で `ok: false` |
@@ -865,10 +876,10 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
 | `createDummyTransport` | `packages/contracts/src/client.ts` | 変更 | `(dummies: Readonly<Record<string, DummyDoc \| null>>, pick: () => DummyPick) => Transport` | 要求ごとに `pick` を読み、`pickDummy` が選んだ見本を返す |
-| `pickDummy` | 同上 | 新設 | `(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPick) => { status: number; body: unknown }` | 設計文書の「ダミーのクエリパラメータ」の選択順の表のとおり、要求全体の 503・アイテムの 404・空・書いた後・役割・`failure` のどれを返すかを決める |
+| `pickDummy` | 同上 | 新設 | `(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPick) => { status: number; body: unknown }` | 設計文書の「ダミーのクエリパラメータ」の選択順の表のとおり、要求全体の 503・アイテムの 404・空・書いた後・役割・`failure` のどれを返すかを決める。書き込みでは、反映する前に `pick.replay(idempotency_key)` を調べ、成功済みなら同じ結果を返し、記録も件数も増やさない（`onceOnly` の項目は `null`）。`byProject` を持つ一覧では、アイテムの `project_ids` が 1 つだけならその鍵の見本を返し、鍵が無ければアイテムの 404 にする。行を絞らない |
 | `createDummyApp` | `apps/web/src/dummy/dummy-client.ts` | 変更 | `(url: URL, win: Pick<Window, "sessionStorage" \| "document">) => DummyApp` | URL の値を読み、ダミーの fetch・認証・つながり・端末のデータ・今のログインの外しの入口を返す。仮の表示データと固定の枠を消す |
 | `readDummyParams` | 同上 | 新設 | `(url: URL) => DummyParams` | `scenario`・`connection`・`role`・`failure` を読み、知らない値を既定に倒す |
-| `createAfterLog` | 同上 | 新設 | `(storage: Pick<Storage, "getItem" \| "setItem" \| "removeItem">, params: DummyParams) => AfterLog` | 書き込みの成功を `after` の組ごとに、成功した順の並びで記録する。行を作る書き込みは何件目かと成功の結果の ID を、既にある行を変える書き込みは変える行の ID（取り下げならアイテムの `message_id`）を持つ。`in_progress` の回数を数える。URL の値が前と違えば記録を消す。見本の上限で処理できない書き込みを、記録の前に判定する（`accepts`） |
+| `createAfterLog` | 同上 | 新設 | `(storage: Pick<Storage, "getItem" \| "setItem" \| "removeItem">, params: DummyParams) => AfterLog` | 書き込みの成功を `after` の組ごとに、成功した順の並びで記録する。行を作る書き込みは何件目かと成功の結果の ID を、既にある行を変える書き込みは変える行の ID（取り下げならアイテムの `message_id`）を持つ。冪等キーごとの成功の結果を記録し（`replay`）、同じキーの 2 回目には記録を足さない。`in_progress` の回数を数える。URL の値が前と違えば記録を消す。見本の上限で処理できない書き込みを、記録の前に判定する（`accepts`） |
 | `createDummyClock` | 同上 | 新設 | `(storage: Pick<Storage, "getItem">) => Clock` | 作り物の基準の時刻に、`sessionStorage` の進めた量を足した時刻を返す |
 
 - `pickDummy`
@@ -889,13 +900,13 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 
 | 名前 | 種類 | 保存先 | 既定値 |
 | --- | --- | --- | --- |
-| `DummyDoc` | 型（今の項目に `byRole: { owner: unknown[]; member: unknown[] } \| null`・`after: Record<string, unknown[]>` を足す） | `client.ts` | — |
-| `DummyPick` | 型（`{ scenario: DummyScenario; role: "owner" \| "member"; failure: string \| null; offline: boolean; after: (op: string, targetId: string) => readonly AfterEntry[]; attempt: (key: string) => number }`） | `client.ts` | — |
-| `AfterEntry` | 型（`{ write: string; discriminator?: string } & ({ kind: "create"; nth: number; resultId: string } \| { kind: "modify"; rowId: string })`） | `client.ts` | — |
+| `DummyDoc` | 型（今の項目に `byRole: { owner: unknown[]; member: unknown[] } \| null`・`after: Record<string, unknown[] \| Record<string, { row: unknown; appended?: unknown }>>`・`byProject: Record<string, unknown[]> \| null` を足す） | `client.ts` | — |
+| `DummyPick` | 型（`{ scenario: DummyScenario; role: "owner" \| "member"; failure: string \| null; offline: boolean; after: (op: string, targetId: string) => readonly AfterEntry[]; attempt: (key: string) => number; replay: (key: string) => unknown \| null }`。`replay` は冪等キーの成功の結果を返し、無ければ `null`） | `client.ts` | — |
+| `AfterEntry` | 型（`{ write: string; discriminator?: string } & ({ kind: "create"; nth: number; resultId: string } \| { kind: "modify"; rowId: string })`。`modify` は、読み出しの側で `rowId` の行を見本の `row` に替え、見本に `appended` があれば記録の順に一覧へ足す） | `client.ts` | — |
 | `AFTER_ROWS` | 定数 | `packages/contracts/src/operation.ts`（生成とダミーの両方が読む） | 5 |
 | `SLOW_MS` | 定数 | `dummy-client.ts` | 2,000（今の値） |
 | `DUMMY_EPOCH` | 定数 | `dummy-client.ts` | `2026-01-02T03:04:05.000Z` |
-| `sessionStorage` の鍵 | 定数 | `dummy-client.ts` | `nd.dummy.after`・`nd.dummy.attempts`・`nd.dummy.params`・`nd.dummy.clockOffsetMs` |
+| `sessionStorage` の鍵 | 定数 | `dummy-client.ts` | `nd.dummy.after`・`nd.dummy.results`・`nd.dummy.attempts`・`nd.dummy.params`・`nd.dummy.clockOffsetMs` |
 
 ### 既存の部品の再利用
 
@@ -910,8 +921,8 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
-| `pickDummy` | 選択順の表の 6 行（`client.test.ts`・`dummy-client.test.ts`） | 書いた後の記録があっても `empty`・`notFound`・`error` が先に効く | `failure` が操作の `failures` に無い理由なら何も変えない |
-| `createAfterLog` | 承認の答えごとに `after.approvals.answer.<答えの語>` を選ぶ。会話の取り下げを会話の ID の組に、行の ID（`message_id`）つきで記録する。同じ会話へ 2 件続けて送ると、並びに 2 件が順に残り、読み直しで 2 件が別々の項目として出る | `in_progress` は 2 回目から成功、`in_progress_stuck` は 409 のまま。投稿を `AFTER_ROWS` 件送った後の取り下げも読み直しに出る | URL の値が違うと記録が消える。2 件送った後に、1 件目と 2 件目のどちらを選んで取り下げても、選んだ行だけが変わる。`AFTER_ROWS` を超えた投稿は 503 になり、成功を返さない |
+| `pickDummy` | 選択順の表の 6 行（`client.test.ts`・`dummy-client.test.ts`）。2 つのプロジェクトの `project_ids` のアイテムに、それぞれのプロジェクトの `byProject` の見本を返し、行の `project_id` がアイテムのプロジェクトと同じ | 書いた後の記録があっても `empty`・`notFound`・`error` が先に効く。同じ冪等キーの 2 回目は 1 回目の成功の結果を返し、読み直しの件数が増えない | `failure` が操作の `failures` に無い理由なら何も変えない。`byProject` に無いプロジェクトでアイテムの 404 |
+| `createAfterLog` | 承認の答えごとに `after.approvals.answer.<答えの語>` を選ぶ。会話の取り下げを会話の ID の組に、行の ID（`message_id`）つきで記録し、再読み込みの後の読み直しで、元の投稿に `withdrawn_at` が付いた状態と取り下げの項目の両方が出る。同じ会話へ 2 件続けて送ると、並びに 2 件が順に残り、読み直しで 2 件が別々の項目として出る | `in_progress` は 2 回目から成功、`in_progress_stuck` は 409 のまま。投稿を `AFTER_ROWS` 件送った後の取り下げも読み直しに出る | URL の値が違うと記録が消える。2 件送った後に、1 件目と 2 件目のどちらを選んで取り下げても、選んだ行だけが変わる。`AFTER_ROWS` を超えた投稿は 503 になり、成功を返さない |
 | `createDummyClock` | 進めた量だけ `Date` が進む | — | — |
 
 ## 資料の本文
@@ -982,23 +993,27 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
-| `recordTiming` | `apps/web/e2e/support/measure.ts` | 変更 | `(scene: string, ms: number, setting: NetworkSetting \| undefined, info: Pick<TestInfo, "project" \| "workerIndex">) => Promise<void>` | `test-results/timings/<プロジェクト>-<ワーカー>.json` に、今回の実行の ID（環境変数 `ND_TIMINGS_RUN`）と一緒に足す |
+| `recordTiming` | `apps/web/e2e/support/measure.ts` | 変更 | `(scene: string, ms: number, setting: NetworkSetting \| undefined, info: Pick<TestInfo, "project" \| "workerIndex">) => Promise<void>` | `test-results/timings/<プロジェクト>-<ワーカー>.json` に、今回の実行の ID（環境変数 `ND_TIMINGS_RUN`）・CI 全体の値（`ND_TIMINGS_CI_RUN`。無ければ `null`）・shard の番号（`run.json` の `config.shard`。無ければ `null`）と一緒に足す |
 | `countActions` | `apps/web/e2e/support/measure.ts` | 変更 | `(page: Page, end: Locator) => { tap(locator: Locator): Promise<void>; result(): Promise<Count> }` | 利用者の操作で開いたページだけを数える。`result` は終わりの表示（`end`）が出るのを待ってから数を返し、確定の結果として画面が自分で移った先（開始の成功の後の R5）をページに数えない |
-| `clearTimings` | `apps/web/e2e/support/timings-setup.ts` | 新設 | `(config: FullConfig) => Promise<void>`（`globalSetup` の既定の書き出し） | `test-results/timings/` と前の `test-results/timings.json` を消し、今回の実行の ID を `ND_TIMINGS_RUN` に置く。`config.shard` を `test-results/timings/run.json` に書く |
-| `mergeTimings` | `apps/web/e2e/support/merge-timings.ts` | 新設 | `(o?: { all?: boolean }) => Promise<void>`（`globalTeardown` の既定の書き出しは引数なしで呼ぶ。全 shard を集めるジョブは `--all` で呼ぶ） | 今回の実行の ID のファイルだけを、幅と場面の名前を付けて `test-results/timings.json` にまとめる。続けて、確かめる範囲の場面と幅がそろうかを確かめ、足りなければ例外を投げる。範囲は、`all` か、絞らない全体の実行（`clearTimings` が記録した `config.shard` が無く、受け持った組が 11 行 × 3 幅のすべて）なら 11 行 × 3 幅、そのほか（`--shard`・`--last-failed`・`--project`・`--grep`）は `TimingsReporter` が書き出した受け持った組だけである |
-| `TimingsReporter.onBegin` | `apps/web/e2e/support/timings-reporter.ts` | 新設 | `(config: FullConfig, suite: Suite) => void` | `suite.allTests()` から手数の目標のテスト（場面の注記を持つもの）を選び、場面と幅（プロジェクトの名前）の組を、今回の実行の ID と一緒に `test-results/timings/scheduled.json` に書く |
+| `clearTimings` | `apps/web/e2e/support/timings-setup.ts` | 新設 | `(config: FullConfig) => Promise<void>`（`globalSetup` の既定の書き出し） | `test-results/timings/` と前の `test-results/timings.json` を消し、今回の実行の ID を `ND_TIMINGS_RUN` に置く。`config.shard` と、範囲の指定（`ND_TIMINGS_SCOPE`。無ければ `full`）と、CLI の絞りの有無（`process.argv` の `--last-failed`・`--project`・`--grep`・`--grep-invert`・ファイルの指定）を `test-results/timings/run.json` に書く |
+| `teardown` | `apps/web/e2e/support/merge-timings.ts` | 新設 | `(config: FullConfig) => Promise<void>`（`globalTeardown` の既定の書き出し。Playwright は `FullConfig` を渡して呼ぶ） | `run.json` の範囲を読み、`mergeTimings` を呼ぶ。範囲が `full` なのに `config.shard` か CLI の絞りがあれば、範囲の指定の誤りとして例外を投げる。`full` なら `required: "all"`、`partial` なら `required: "scheduled"` を渡す |
+| `mergeTimings` | 同上 | 新設 | `(o: { dirs: readonly string[]; runIds: "current" \| { ciRun: string }; required: "all" \| "scheduled"; projects: readonly string[] }) => Promise<void>` | 集めるだけの関数で、Playwright の引数を受けない。`runIds` が `current` なら今回の実行の ID のファイルだけを、`{ ciRun }` ならその CI 全体の値を持つファイルだけを読み、幅と場面の名前を付けて `test-results/timings.json` にまとめる。続けて、`required` が `all` なら `BUDGET_SCENES` × `projects` の 33 組、`scheduled` なら `TimingsReporter` が書き出した受け持った組がそろうかを確かめ、足りなければ例外を投げる。`ciRun` のときは、記録の shard の番号が 1 から総数まですべてそろうことも確かめる |
+| `main` | `apps/web/e2e/support/merge-timings-cli.ts` | 新設 | `(argv: readonly string[]) => Promise<number>` | 全 shard を集めるジョブの入口。`--all --ci-run <値> --dir <取り込んだ成果物のディレクトリ>…` を読み、`mergeTimings({ dirs, runIds: { ciRun }, required: "all", projects })` を呼ぶ。`projects` は `playwright.config.ts` の幅の名前から取る。足りなければ終了コード 1 |
+| `TimingsReporter.onBegin` | `apps/web/e2e/support/timings-reporter.ts` | 新設 | `(config: FullConfig, suite: Suite) => void` | `suite.allTests()` から手数の目標のテスト（場面の注記を持つもの）を選び、場面と幅（プロジェクトの名前）の組を、今回の実行の ID と一緒に `test-results/timings/scheduled.json` に書く。この組は `partial` の範囲にだけ使い、`full` の範囲を決めない |
 | `prepareCombo` | `apps/web/e2e/matrix.spec.ts` | 新設 | `(page: Page, route: RouteDef, combo: Combo) => Promise<void>` | 組の始めに端末のデータベースとダミーの記録を消し、「組ごとの準備」の表のとおり写しと確定待ちを作る |
 | `expectedFor` | 同上 | 新設 | `(route: RouteDef, combo: Combo) => Expectation` | 設計文書の「オンラインの空と見つからないの出し方」とオフラインの表から、組の期待を作る |
 
 - `mergeTimings`
-  - 副作用: `test-results/timings/` を読み、`test-results/timings.json` を書く
+  - 副作用: `dirs` の下を読み、`test-results/timings.json` を書く
+- shard に分けた CI: 各 shard のジョブは `ND_TIMINGS_SCOPE=partial` と同じ `ND_TIMINGS_CI_RUN` を付けて打ち、`test-results/timings/` を `timings-<shard の番号>` の名前の成果物としてアップロードする。集めるジョブは、すべての成果物を `test-results/shards/<番号>/` に取り込み、`main` を `--all --ci-run <値>` で呼ぶ。今の CI は shard に分けないので、既定の `full` のまま `teardown` が 33 組を確かめる
 
 ### 異常系の処理
 
 | 関数 | 失敗 | 原因 | 検出する場所 | 扱い | 利用者に見える出力と終了コード | 後始末と再実行の可否 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `recordTiming` | 絞りが決めた値でない | テストの誤り | 今の照合 | 止める | テストが落ちる | テストを直す |
-| `mergeTimings` | 記録のファイルが無いか、確かめる範囲の場面か幅が足りない | 受け持った手数の e2e の計測の漏れ | 今回の実行の ID のファイルの読み出しと、確かめる範囲（受け持った組か 11 場面 × 3 幅）の照らし | まとめた記録を書いた後に止める（例外を投げる） | 足りない場面と幅を出し、Playwright の実行が失敗の終了コードで終わる | 計測を直して打ち直す。部分の実行では、受け持たない組の不足で落とさない |
+| `mergeTimings` | 記録のファイルが無いか、確かめる範囲の場面か幅か shard が足りない | 手数の e2e の計測の漏れ・shard の成果物の取り込み漏れ | 実行の ID か CI 全体の値のファイルの読み出しと、確かめる範囲（`all` は 33 組、`scheduled` は受け持った組）の照らし | まとめた記録を書いた後に止める（例外を投げる） | 足りない場面と幅と shard を出し、Playwright の実行か集めるジョブが失敗の終了コードで終わる | 計測を直して打ち直す。`partial` では、受け持たない組の不足で落とさない |
+| `teardown` | 範囲が `full` なのに `config.shard` か CLI の絞りがある | 呼び出し側の指定の誤り | `run.json` | 止める（例外を投げる） | 「絞った実行は ND_TIMINGS_SCOPE=partial を付ける」を出して失敗 | 範囲を指定して打ち直す |
 | `prepareCombo` | 組の失敗 | 画面の誤り | `expect` | 止める | 失敗の文に組の URL を出す | 同じルートと幅の残りの組は打たれず、結果にも出ない（1 つのテストで組を順に回す決定 8 の代償） |
 
 ### 内部のデータと定数
@@ -1008,6 +1023,7 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | `COMBOS` | 定数（`scenario` の 5 値 × `connection` の 3 値） | `matrix.spec.ts` | 15 組 |
 | `A11Y_TAGS` | 定数 | `a11y.spec.ts` | `["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]` |
 | `TIMINGS_DIR` | 定数 | `measure.ts` | `test-results/timings` |
+| `BUDGET_SCENES` | 定数（手数の目標の 11 場面の名前。`budget.spec.ts` はこの定数からテストを作る） | `e2e/support/budget-scenes.ts` | screens.md の手数の目標の表の 11 行 |
 
 ### 既存の部品の再利用
 
@@ -1022,6 +1038,6 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
-| `mergeTimings` | 3 つの幅のワーカーのファイルが 1 つにまとまり、手数の 11 行の場面がどの幅にもある（`apps/web/test/merge-timings.test.ts` で作り物のファイルを置いて呼ぶ。`budget.spec.ts` はまとめた記録を読まない） | ワーカーが 1 つ。`--shard=1/2` で受け持った組だけの記録がそろえば通る。1 つの幅だけの打ち直しで、その幅の記録がそろえば通る | 記録が無いか、受け持った組の場面が 1 つ欠けると例外を投げる。`all` で 11 × 3 のどれかが欠けると例外を投げる。前の実行の ID のファイルを数えない |
+| `mergeTimings`・`teardown`・`main` | 3 つの幅のワーカーのファイルが 1 つにまとまり、`BUDGET_SCENES` の 11 場面がどの幅にもある（`apps/web/test/merge-timings.test.ts` で作り物のファイルを置いて呼ぶ。`budget.spec.ts` はまとめた記録を読まない）。`teardown` を `FullConfig` を渡して呼べる（`playwright.config.ts` の `globalTeardown` が指す既定の書き出しが `FullConfig` を受ける関数であることを見る）。`main` が、同じ CI 全体の値を持つ 2 つの shard の成果物のディレクトリから 33 組をそろえる | ワーカーが 1 つ。`partial` で、`--shard=1/2` の受け持った組だけの記録がそろえば通る。`partial` で、1 つの幅だけの打ち直しで、その幅の記録がそろえば通る | 記録が無いか、`full` で場面が 1 つ欠けると例外を投げる。`full` で場面のテストの注記を 1 つ消し、受け持った組が 32 組になっても例外を投げる。`full` のまま `config.shard` があると例外を投げる。`main` で shard が 1 つ欠けるか、別の CI 全体の値の記録だけがあると失敗する。前の実行の ID のファイルを数えない |
 | `countActions` | 開始のシナリオ（R3 → R4 → 始める → R5 の「始めました」）が 1 ページで数えられる（`budget.spec.ts`） | — | 「始めました」が出る前に `result` が戻らない。利用者の操作でもう 1 ページ開くと 2 ページになる |
 | `prepareCombo` | 各組が準備の表の写しと確定待ちの件数から始まる | `slow` で写しが無く読み込み中を出す | 前の組の写しで `slow` を描くと落ちる |
