@@ -24,3 +24,6 @@
 | 錠 | — | Web Locks API で取るロック。同じ端末のタブの間で、処理を同時に 1 つに限る | — | — | `docs/specifications/screen-offline-data.md` |
 | つながってから押す | — | 外部のサービスとのその場でのやり取りが要る操作や、その場でしか結果を受け取れない操作を、オフラインでは押せなくする扱い。取り消せない操作でも、サーバーが後から照合できるもの（承認・差し戻しなど）は確定待ちに入れ、この扱いにしない | — | — | `docs/specifications/screen-offline-data.md` |
 | 画面の殻 | — | 画面の HTML・JS・CSS・アイコン・翻訳のファイルの 1 揃い。Service Worker が保存する | — | — | `docs/specifications/screen-foundation.md` |
+| 配布の鍵 | — | 設置した人の AWS の KMS に置き、配布の目録と応答の鍵の証明に署名する鍵。nd ランタイムが登録で固定する信頼の起点 | — | — | `issues/issue-147-design.md` |
+| 応答の鍵 | — | 設置した人の AWS の KMS に置き、API の関数が応答の署名に使う短命の鍵を証明する鍵 | — | — | `issues/issue-147-design.md` |
+| 配布の目録 | — | nd ランタイムの配布物とランナーのイメージの SHA-256・ダイジェストを並べ、配布の鍵で署名したファイル | — | — | `issues/issue-147-design.md` |
