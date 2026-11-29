@@ -80,6 +80,16 @@
 | 7 | 利用者の取得（`users.get`）が 401 で、送り直しの印がタブの `sessionStorage`（キー `nd.reauth`）に無い | 印を置いてログインへ 1 回だけ送り直す |
 | 8 | 上のどれでもない | `ready`。2 回目の 401 はエラーと「もう一度」を出し、送り直しを繰り返さない |
 
+`ready` は利用者の情報・再ログインの関数に加えて、API の出所（`api: { baseUrl, session, opened }`）を返す。
+
+| 項目 | 中身 |
+| --- | --- |
+| `baseUrl` | 設定の `api_url` |
+| `session` | 呼ぶたびに認証のクライアントの `getUser` を読み、期限の切れていない利用者の access token・`sub`・セッションの指紋（`sub` と `origin_jti` をつないだ SHA-256）を返す（`apiSessionOf`）。利用者が無い・期限切れ・claim を読めないときは `null`。署名は検証しない（API が検証する） |
+| `opened` | `ready` を返したときのセッション（画面を開いたセッション）の `sub` と指紋。token の claim を読めなければ、どのセッションとも一致しない空の値 |
+
+`fetchSelf` と 401 の判定（順 7・8）は、API の出所を足す前と変わらない。
+
 サインインの後に戻す先は、同じ配信元の画面マップの path だけにする。それ以外は `/` に戻す。
 
 ログインのキャッシュ（refresh token）の保存先は、今はタブの `sessionStorage` である（`oidc-client-ts` の `WebStorageStateStore`）。暗号化した端末のデータベースへの切り替えは、#4 の「サインインを確定する」呼び出しと同じリリースで行う（[画面の基盤の続き #196](https://github.com/devbasex/nd-factory/issues/196)）。切り替えるまで、本番の起動は端末のデータベースを開かず、写し・送る列・そろえ方を動かさない。端末のデータの部品は起動の組み立ての `device` に入れて渡してあり、ダミーの mode だけが使う。
@@ -134,7 +144,19 @@
 - 読み直しに失敗したときは、前に読めた件数を出したままにする
 - 数が 99 を超えると `99+` を出す
 
-本番の起動の組み立ては、画面を開いたセッションで照合する送信の口ができるまで、枠の操作を送らない（バッジを出さない）。
+枠の操作は、起動の組み立ての `sender` が `ready` の API の出所から作る送信の口で送る（下の「送信の口の場面」）。
+
+### 送信の口の場面
+
+起動の組み立ての `senderFor` は、場面に合う照合の関数を選んで送信の口（`ApiSender`）を作る。どの場面も、照合の関数は fetch の直前にサインインの錠（`SIGNIN_LOCK`）の中で呼ばれ、外れたら fetch を呼ばずに `aborted`（`session`）を返す。送るセッション（`owner`）が画面を開いたセッション（`opened`）と違えば、どの場面でも送らない。送ったリクエストの `Authorization` は、照合を通したセッションの token である。
+
+| 場面 | 送るセッション | 照合 | 今の使い手 |
+| --- | --- | --- | --- |
+| `before-switch`（ログインの切り替えの前） | `ready` の `api.session` | 錠の中で `session` を読み直し、`null` でなく、送るセッションと同じであること | 本番の起動の組み立て |
+| `device`（切り替えの後で、端末のデータを使えるとき） | 渡されたセッション。画面を開いたセッションと違えば、端末のデータを読む前に外す | `createApiSender` の照合（[オフラインのデータの仕様](screen-offline-data.md) の「段 2 の送る前の確かめ」） | まだ無い（ログインの切り替え [#196](https://github.com/devbasex/nd-factory/issues/196) で使う） |
+| `no-device`（切り替えの後で、端末のデータベースを開けないとき） | 起動がメモリに持つ今のセッション | サインアウトの途中のフラグが無く、錠の中で読み直したメモリのセッションが送るセッションと同じであること | まだ無い（#196 が起動のメモリのセッションを読む口を作った後に使う） |
+
+ダミーの mode の送信の口は、生成したサンプルを返すダミーの fetch ができるまで、API の出所を読まずに下の「枠の送信の口」を返す。
 
 ### 共通の部品
 
@@ -216,7 +238,7 @@ mode `dummy` のビルド（`vite build --mode dummy`）のときだけ、起動
 
 ダミーの mode は、端末のデータベースと送る列とそろえ方の本物の部品を使い、送り先だけを作り物にする（`src/dummy/device.ts`）。対象の ID の末尾が `-closed` なら `state_mismatch`、`-changed` なら `version_mismatch` で確定待ちを拒む。
 
-枠の送信の口（`frameSend`）は、生成したサンプル（`packages/contracts/generated/dummy/<操作>.json`）を `createDummyTransport` に渡して返す。今サンプルを持つのは形を書いた `waiting_counts.get` だけで、ほかの操作には要求全体の 503 `unavailable` を返す。場面は `scenario` に従い（知らない値は `normal`）、`connection=offline` では送らずに通信の失敗を返す。
+枠の送信の口（ダミーのクライアントの `frameSend`。起動の組み立ての `sender` が返す）は、生成したサンプル（`packages/contracts/generated/dummy/<操作>.json`）を `createDummyTransport` に渡して返す。今サンプルを持つのは形を書いた `waiting_counts.get` だけで、ほかの操作には要求全体の 503 `unavailable` を返す。場面は `scenario` に従い（知らない値は `normal`）、`connection=offline` では送らずに通信の失敗を返す。
 
 #### 本番の成果物の検査
 
@@ -297,6 +319,7 @@ API の CORS は `Date` ヘッダーを公開する（`infra/lib/app-stack.ts` �
 | Service Worker の保存先に API のレスポンスが無い。オフラインで画面の URL を直に開くと起動する | e2e（`offline.spec.ts`） |
 | 旧い版のタブは自分の版のチャンクと設定の値を読み続け、開き直すと新しい版になる。更新で設定を読めなくても旧い値を引き継ぐ | e2e（`sw-update.spec.ts`） |
 | 骨組みの起動の振る舞い（認可の頁への送り・`login_ready`・401 の 1 回の送り直し・設定と戻りの失敗） | e2e（`user-page.spec.ts`）と単体テスト（`boot.test.ts`） |
+| `ready` の API の出所と、送信の口の場面ごとの照合（別のセッションの token・token の無いとき・フラグで fetch を呼ばない） | 単体テスト（`boot.test.ts`・`compose.test.ts`・`offline/api-transport.test.ts`） |
 | 資料の本文で `<script>` と `javascript:` のリンクが要素にならない | 単体テスト（`ui.test.tsx`） |
 
 ## 関連リンク

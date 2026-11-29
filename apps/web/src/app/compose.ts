@@ -4,11 +4,21 @@ import { WebStorageStateStore } from "oidc-client-ts";
 import { createAuth } from "../auth.ts";
 import { createI18n } from "../i18n/context.ts";
 import { pickLocale } from "../i18n/locales.ts";
+import {
+  type ApiSender,
+  type ApiSession,
+  createApiSender,
+  createGuardedSender,
+  type GuardedDeps,
+  type SenderDeps,
+  type SessionOwner,
+  sameSession,
+} from "../offline/api-transport.ts";
 import { createConnectivity } from "../offline/connectivity.ts";
 import { registerServiceWorker } from "../sw/register.ts";
 import { CATALOG } from "../ui/catalog.ts";
 import type { AppDeps } from "./App.tsx";
-import type { BootDeps } from "./boot.ts";
+import type { ApiSource, BootDeps } from "./boot.ts";
 import { DEVICE_PARTS } from "./device.ts";
 
 // 本物かダミーを選び、各要素を 1 度だけ組む
@@ -43,7 +53,8 @@ export async function composeApp({ window: win }: BrowserEnv): Promise<AppDeps &
       connectivity: dummy.connectivity,
       placeholder: dummy.placeholder,
       frame: dummy.frame,
-      frameSend: dummy.frameSend,
+      // 生成したサンプルを返すダミーの fetch ができるまで、ダミーの送信の口は API の出所を読まない
+      sender: () => dummy.frameSend,
       offlineData: dummy.offlineData,
     };
   }
@@ -53,12 +64,66 @@ export async function composeApp({ window: win }: BrowserEnv): Promise<AppDeps &
 
 type RealDeps = Pick<
   AppDeps & BootDeps,
-  "serviceWorker" | "fetch" | "createAuth" | "connectivity" | "placeholder" | "frame" | "frameSend"
+  "serviceWorker" | "fetch" | "createAuth" | "connectivity" | "placeholder" | "frame" | "sender"
 >;
+
+/** 送信の口の場面。ログインの切り替え（設計文書の「用語」の表）の前と、切り替えの後で端末のデータを使えるか */
+export type SenderScene = "before-switch" | "device" | "no-device";
+
+type SceneBase = {
+  baseUrl: string;
+  fetch: typeof fetch;
+  ops?: GuardedDeps["ops"];
+  // 画面を開いたセッション。送るセッションがこれと違えば送らない
+  opened: SessionOwner;
+  // 送るセッション。切り替えの前は認証のクライアント、端末のデータベースを開けないときは起動のメモリのセッション
+  session: () => Promise<ApiSession | null>;
+};
+
+export type SenderSceneDeps = {
+  "before-switch": SceneBase;
+  device: SceneBase & Pick<SenderDeps, "db" | "flagged" | "memory" | "perfNow" | "wallNow">;
+  "no-device": SceneBase & { flagged: () => boolean };
+};
+
+// 錠の中でセッションを読み直し、送るセッションと画面を開いたセッションの両方と同じときだけ送る
+function sessionCheck(d: SceneBase, flagged: () => boolean): GuardedDeps["check"] {
+  return async (_call, owner) => {
+    if (flagged() || !sameSession(owner, d.opened)) return "session";
+    const now = await d.session();
+    return now !== null && sameSession(owner, now) ? null : "session";
+  };
+}
+
+/** 場面に合う照合の関数で送信の口を作る。画面とルートごとのクライアントは、どの場面の口かを読まない */
+export function senderFor<S extends SenderScene>(scene: S, d: SenderSceneDeps[S]): ApiSender {
+  const base = { baseUrl: d.baseUrl, fetch: d.fetch, ops: d.ops, session: d.session };
+  switch (scene) {
+    case "before-switch":
+      return createGuardedSender({ ...base, check: sessionCheck(d, () => false) });
+    case "no-device": {
+      const deps = d as SenderSceneDeps["no-device"];
+      return createGuardedSender({ ...base, check: sessionCheck(deps, deps.flagged) });
+    }
+    case "device": {
+      const deps = d as SenderSceneDeps["device"];
+      // 端末の照合は createApiSender が持つ。画面を開いたセッションと違うセッションは、端末のデータを読む前に外す
+      return createApiSender({
+        ...deps,
+        session: async () => {
+          const session = await deps.session();
+          return session !== null && sameSession(session, deps.opened) ? session : null;
+        },
+      });
+    }
+  }
+  throw new TypeError(`送信の口の場面ではない: ${String(scene)}`);
+}
 
 // ダミーでないときの、本物のブラウザーにつなぐ依存
 function realDeps(win: BrowserEnv["window"]): RealDeps {
   const log = createLogger({ request_id: "-", fn: "web", endpoint: "web" });
+  const apiFetch: typeof fetch = (input, init) => win.fetch(input, init);
   return {
     // 開発のサーバーには sw.js が無い
     serviceWorker: import.meta.env.PROD
@@ -69,7 +134,7 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
         }
       : undefined,
     // 大域の fetch を呼ぶのは起動の組み立ての 1 か所だけ
-    fetch: (input, init) => win.fetch(input, init),
+    fetch: apiFetch,
     // #4 の「サインインを確定する」呼び出しを有効にするまで、token はタブを閉じれば消える session storage にだけ置く
     createAuth: (config) => {
       const store = new WebStorageStateStore({ store: win.sessionStorage });
@@ -78,7 +143,8 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
     connectivity: createConnectivity(win),
     placeholder: async () => ({ kind: "empty" }),
     frame: { places: [], sprintsPath: null, pending: 0, held: 0 },
-    // 画面を開いたセッションで照合する送信の口ができるまで、枠の操作は送らずバッジを出さない
-    frameSend: async () => ({ kind: "aborted", reason: "session" }),
+    // ログインの切り替え（#196）までは、タブごとの認証のクライアントのセッションで照合する
+    sender: (api: ApiSource) =>
+      senderFor("before-switch", { baseUrl: api.baseUrl, fetch: apiFetch, session: api.session, opened: api.opened }),
   };
 }

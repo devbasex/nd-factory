@@ -1,5 +1,7 @@
 import type { WebConfig } from "@nd-factory/contracts/web-config";
 import type { UserManager } from "oidc-client-ts";
+import type { ApiSession, SessionOwner } from "../offline/api-transport.ts";
+import { sessionFingerprint } from "../offline/login-store.ts";
 import { isMapPath, matchReturn, type ReturnKind } from "../routes/route-table.ts";
 import { loadRuntimeConfig } from "../runtime-config.ts";
 import { fetchSelf, type SelfResult } from "../users-client.ts";
@@ -24,7 +26,16 @@ export type BootState =
   | { kind: "signin"; signin: () => Promise<void> }
   // 戻り先の処理。return:link と return:signout の処理は #4 が持つため、URL を保ったまま渡す
   | { kind: "returning"; target: ReturnKind; error?: string; retry?: () => Promise<void> }
-  | { kind: "ready"; self: SelfResult; relogin: () => Promise<void> };
+  | { kind: "ready"; self: SelfResult; relogin: () => Promise<void>; api: ApiSource };
+
+/** API の出所。画面の送信の口はここから API の URL と、送るセッションと、画面を開いたセッションを受ける */
+export type ApiSource = {
+  baseUrl: string;
+  // 呼ぶたびに認証のクライアントを読み直す。無いか期限切れなら null
+  session: () => Promise<ApiSession | null>;
+  // ready を返したときのセッション。token の claim を読めなければ、どのセッションとも一致しない空の値
+  opened: SessionOwner;
+};
 
 /** 401 でログインへ送り直したことの印。送り直しは頁の移動をまたぐので、タブの保管に置いて繰り返しを止める @internal */
 export const REAUTH_KEY = "nd.reauth";
@@ -37,6 +48,31 @@ function returnPath(state: unknown): string {
   if (typeof to !== "string" || !to.startsWith("/") || to.includes("\\")) return "/";
   const url = new URL(to, BASE);
   return url.origin === BASE && isMapPath(url.pathname) ? `${url.pathname}${url.search}` : "/";
+}
+
+// どのセッションとも一致しない値。sub も指紋（SHA-256 の 16 進）も空にはならない
+const NO_SESSION: SessionOwner = { userId: "", fingerprint: "" };
+
+// 署名は API が検証する。ここでは指紋の元の項目を読むだけ。読めなければ null
+async function sessionOfToken(accessToken: string): Promise<ApiSession | null> {
+  try {
+    const base64 = (accessToken.split(".")[1] ?? "").replaceAll("-", "+").replaceAll("_", "/");
+    const claims = JSON.parse(atob(base64)) as Record<string, unknown>;
+    const { sub, origin_jti } = claims;
+    if (typeof sub !== "string" || typeof origin_jti !== "string" || sub === "") return null;
+    return { accessToken, userId: sub, fingerprint: await sessionFingerprint(sub, origin_jti) };
+  } catch {
+    return null;
+  }
+}
+
+/** 呼ぶたびに getUser を読み、期限の切れていない利用者の token とセッションの指紋を返す */
+export function apiSessionOf(auth: Pick<AuthClient, "getUser">): () => Promise<ApiSession | null> {
+  return async () => {
+    const user = await auth.getUser();
+    if (!user || user.expired) return null;
+    return sessionOfToken(user.access_token);
+  };
 }
 
 export async function boot(deps: BootDeps): Promise<BootState> {
@@ -94,5 +130,11 @@ export async function boot(deps: BootDeps): Promise<BootState> {
     await auth.removeUser();
     return toLogin();
   }
-  return { kind: "ready", self, relogin };
+  const opened = await sessionOfToken(token);
+  const api: ApiSource = {
+    baseUrl: config.api_url,
+    session: apiSessionOf(auth),
+    opened: opened === null ? NO_SESSION : { userId: opened.userId, fingerprint: opened.fingerprint },
+  };
+  return { kind: "ready", self, relogin, api };
 }

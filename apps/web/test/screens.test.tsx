@@ -14,6 +14,9 @@ import type { ApiSender } from "../src/offline/api-transport.ts";
 import { CATALOG } from "../src/ui/catalog.ts";
 import { buttonNamed, click, render, unmountAll } from "./support/render.tsx";
 
+// 起動が返す API の出所の作り物。送信の口は組み立ての作り物が持つので、ここは読まれない
+const API = { baseUrl: "https://api.example.com", session: async () => null, opened: { userId: "u", fingerprint: "f" } };
+
 const ROW = { id: "sub-1", created_at: "2026-01-02T23:30:00.000Z" };
 
 afterEach(unmountAll);
@@ -26,7 +29,7 @@ function deps(over: Partial<AppDeps> = {}): AppDeps {
     i18n: createI18n("ja", "UTC", () => Date.parse("2026-01-03T00:00:00.000Z")),
     connectivity: { online: () => true, subscribe: () => () => {} },
     frame: { places: [], sprintsPath: null, pending: 0, held: 0 },
-    frameSend: async () => ({ kind: "aborted", reason: "session" }),
+    sender: () => async () => ({ kind: "aborted", reason: "session" }),
     placeholder: async () => ({ kind: "empty" }),
     reload: vi.fn(),
     components: CATALOG,
@@ -176,14 +179,14 @@ describe("App", () => {
 
   it("ready は枠の中に画面を出し、2 回目の 401 はエラーと「もう一度」", async () => {
     window.history.replaceState(null, "", "/me");
-    const ready = await draw({ kind: "ready", self: { kind: "ok", user: ROW }, relogin: noop });
+    const ready = await draw({ kind: "ready", self: { kind: "ok", user: ROW }, relogin: noop, api: API });
     expect(ready.host.querySelector("nav [aria-current]")?.getAttribute("data-nav")).toBe("settings");
     await vi.waitFor(() => expect(ready.host.textContent).toContain("sub-1"));
     ready.done();
     window.history.replaceState(null, "", "/");
 
     const relogin = vi.fn(noop);
-    const denied = await draw({ kind: "ready", self: { kind: "unauthorized" }, relogin });
+    const denied = await draw({ kind: "ready", self: { kind: "unauthorized" }, relogin, api: API });
     click(buttonNamed(denied.host, "もう一度"));
     expect(relogin).toHaveBeenCalledTimes(1);
     denied.done();
@@ -191,7 +194,7 @@ describe("App", () => {
 
   it("枠のバッジは waiting_counts.get の結果から出し、読めなければ出さない", async () => {
     window.history.replaceState(null, "", "/me");
-    const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, relogin: noop };
+    const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, relogin: noop, api: API };
     const counts: ApiSender = async () => ({
       kind: "response",
       status: 200,
@@ -201,10 +204,13 @@ describe("App", () => {
       owner: { userId: "u", fingerprint: "f" },
     });
     const frameSend = vi.fn(counts);
-    const shown = await draw(ready, { frameSend });
+    const sender = vi.fn(() => frameSend);
+    const shown = await draw(ready, { sender });
     await vi.waitFor(() => expect(shown.host.querySelector('[data-nav="approvals"] [data-count]')?.textContent).toBe("3"));
     expect(shown.host.querySelector('[data-nav="organizers"] [data-count]')?.textContent).toBe("99+");
     expect(frameSend.mock.calls[0]?.[0]).toMatchObject({ name: "waiting_counts.get", items: [{}] });
+    // 送信の口は、起動が返した API の出所から作る
+    expect(sender).toHaveBeenCalledWith(API);
     shown.done();
 
     const hidden = await draw(ready);
@@ -215,7 +221,7 @@ describe("App", () => {
 
   it("枠のバッジは、つながっていないあいだは読まず、つながりが戻ったら読み直す", async () => {
     window.history.replaceState(null, "", "/me");
-    const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, relogin: noop };
+    const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, relogin: noop, api: API };
     let online = false;
     const listeners = new Set<() => void>();
     const connectivity = {
@@ -230,7 +236,7 @@ describe("App", () => {
       date: null,
       owner: { userId: "u", fingerprint: "f" },
     }));
-    const view = await draw(ready, { connectivity, frameSend });
+    const view = await draw(ready, { connectivity, sender: () => frameSend });
     expect(frameSend).not.toHaveBeenCalled();
     expect(view.host.querySelector("[data-count]")).toBeNull();
     await act(async () => {

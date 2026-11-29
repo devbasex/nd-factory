@@ -4,8 +4,9 @@ import { tagOf } from "./crypto.ts";
 import { type DeviceDb, readOwner } from "./db.ts";
 import { withSigninLock } from "./quarantine.ts";
 
-// API への 1 つの送り方。照合した token をそのまま送り、照合と送信の開始の間にサインアウトや
-// アカウントの切り替えが入らないようにする（#12 の設計書の「送信の直前の照合と token の固定」）
+// API への送り方。照合した token をそのまま送り、照合と送信の開始の間にサインアウトや
+// アカウントの切り替えが入らないようにする（#12 の設計書の「送信の直前の照合と token の固定」）。
+// 場面ごとの照合の関数は起動の組み立て（compose.ts の senderFor）が選ぶ
 
 // 時刻の読み出しを始めてから、件を送り始めるまでに許す長さ
 const TIME_READ_MAX_MS = 60_000;
@@ -13,7 +14,7 @@ export const DEADLINE_MS = 24 * 60 * 60 * 1000;
 
 export type SessionOwner = { userId: string; fingerprint: string };
 
-type ApiCall = {
+export type ApiCall = {
   name: string;
   items: readonly unknown[];
   // そろえ方の回の持ち主。回でないリクエストは持たない
@@ -40,6 +41,9 @@ export type ApiReply =
   // 本物の fetch を呼んでいない
   | { kind: "aborted"; reason: "session" | "gone" | "stale-time" | "deadline" };
 
+// 送る access token と、その利用者とセッションの指紋
+export type ApiSession = { accessToken: string } & SessionOwner;
+
 export type SenderDeps = {
   db: DeviceDb;
   baseUrl: string;
@@ -48,7 +52,7 @@ export type SenderDeps = {
   // サインアウトか連携ログインの解除の途中のフラグがあるか
   flagged: () => boolean;
   // 送る access token と、その利用者とセッションの指紋。取り直しもここで済ませる
-  session: () => Promise<({ accessToken: string } & SessionOwner) | null>;
+  session: () => Promise<ApiSession | null>;
   // このタブのメモリの利用者とセッション
   memory: () => SessionOwner | null;
   perfNow: () => number;
@@ -57,7 +61,18 @@ export type SenderDeps = {
 
 export type ApiSender = (call: ApiCall) => Promise<ApiReply>;
 
-type Abort = Extract<ApiReply, { kind: "aborted" }>["reason"];
+export type Abort = Extract<ApiReply, { kind: "aborted" }>["reason"];
+
+// 照合の関数を受けて送る共通の送信。場面ごとの違いは照合の関数だけにする
+export type GuardedDeps = {
+  baseUrl: string;
+  fetch: typeof fetch;
+  ops?: readonly OperationDef[];
+  // 送る access token と、その利用者とセッションの指紋。取り直しもここで済ませる
+  session: () => Promise<ApiSession | null>;
+  // サインインの錠の中で、fetch の直前に呼ぶ。送ってよければ null を返す。応答と token の取り直しは待たない
+  check: (call: ApiCall, owner: SessionOwner) => Promise<Abort | null>;
+};
 
 class Aborted extends Error {
   override name = "Aborted";
@@ -68,46 +83,21 @@ class Aborted extends Error {
   }
 }
 
-export function createApiSender(d: SenderDeps): ApiSender {
-  const same = (a: SessionOwner, b: SessionOwner | null) => b !== null && a.userId === b.userId && a.fingerprint === b.fingerprint;
+export const sameSession = (a: SessionOwner, b: SessionOwner | null): boolean =>
+  b !== null && a.userId === b.userId && a.fingerprint === b.fingerprint;
 
-  // 錠の中で読む。応答と token の取り直しは待たない
-  async function check(call: ApiCall, token: SessionOwner, tags: { user: string; fingerprint: string }): Promise<Abort | null> {
-    if (d.flagged()) return "session";
-    const tx = d.db.transaction(["keys", "login", "outbox"], "readonly");
-    const [keys, login, queued] = await Promise.all([
-      tx.objectStore("keys").get("main"),
-      tx.objectStore("login").get("login"),
-      call.answerTag === undefined ? undefined : tx.objectStore("outbox").get(call.answerTag),
-    ]);
-    await tx.done;
-    const memory = d.memory();
-    if (keys === undefined || login === undefined) return "session";
-    if (login.userTag !== keys.ownerTag || login.userTag !== tags.user || login.fingerprintTag !== tags.fingerprint) return "session";
-    if (!same(token, call.round ?? memory) || !same(token, memory)) return "session";
-    if (call.answerTag !== undefined && queued === undefined) return "gone";
-    if (call.pressedAt !== undefined && d.wallNow() - call.pressedAt >= DEADLINE_MS) return "deadline";
-    if (call.timed !== undefined) {
-      const { since } = call.timed;
-      const fresh = (elapsed: number) => elapsed >= 0 && elapsed < TIME_READ_MAX_MS;
-      if (!fresh(d.perfNow() - since.perf) || !fresh(d.wallNow() - since.wall)) return "stale-time";
-    }
-    return null;
-  }
-
+export function createGuardedSender(d: GuardedDeps): ApiSender {
   return async (call) => {
     const session = await d.session();
-    const keys = await readOwner(d.db);
-    if (session === null || keys === null) return { kind: "aborted", reason: "session" };
+    if (session === null) return { kind: "aborted", reason: "session" };
     const owner: SessionOwner = { userId: session.userId, fingerprint: session.fingerprint };
-    const tags = { user: await tagOf(keys.tagKey, owner.userId), fingerprint: await tagOf(keys.tagKey, owner.fingerprint) };
 
     // 呼び出しの口は状態とヘッダーを捨てることがあるので、リクエストごとに持つ
     const seen: { status: number; retryAfter: string | null; date: string | null } = { status: 0, retryAfter: null, date: null };
     const guarded: typeof fetch = async (input, init) => {
       let pending: Promise<Response> | undefined;
       await withSigninLock(async () => {
-        const reason = await check(call, owner, tags);
+        const reason = await d.check(call, owner);
         if (reason !== null) throw new Aborted(reason);
         // 照合から送信の開始まで await を挟まない。応答は錠を放してから待つ
         pending = d.fetch(input, init);
@@ -133,4 +123,36 @@ export function createApiSender(d: SenderDeps): ApiSender {
       return { kind: "network", owner };
     }
   };
+}
+
+// 端末のデータを使える場面の送り方。端末の鍵・ログインの行・メモリのセッション・送る列の件・期限・時刻の新しさで照合する
+export function createApiSender(d: SenderDeps): ApiSender {
+  // 錠の中で読む。応答と token の取り直しは待たない
+  async function check(call: ApiCall, owner: SessionOwner): Promise<Abort | null> {
+    if (d.flagged()) return "session";
+    const owned = await readOwner(d.db);
+    if (owned === null) return "session";
+    const tags = { user: await tagOf(owned.tagKey, owner.userId), fingerprint: await tagOf(owned.tagKey, owner.fingerprint) };
+    const tx = d.db.transaction(["keys", "login", "outbox"], "readonly");
+    const [keys, login, queued] = await Promise.all([
+      tx.objectStore("keys").get("main"),
+      tx.objectStore("login").get("login"),
+      call.answerTag === undefined ? undefined : tx.objectStore("outbox").get(call.answerTag),
+    ]);
+    await tx.done;
+    const memory = d.memory();
+    if (keys === undefined || login === undefined) return "session";
+    if (login.userTag !== keys.ownerTag || login.userTag !== tags.user || login.fingerprintTag !== tags.fingerprint) return "session";
+    if (!sameSession(owner, call.round ?? memory) || !sameSession(owner, memory)) return "session";
+    if (call.answerTag !== undefined && queued === undefined) return "gone";
+    if (call.pressedAt !== undefined && d.wallNow() - call.pressedAt >= DEADLINE_MS) return "deadline";
+    if (call.timed !== undefined) {
+      const { since } = call.timed;
+      const fresh = (elapsed: number) => elapsed >= 0 && elapsed < TIME_READ_MAX_MS;
+      if (!fresh(d.perfNow() - since.perf) || !fresh(d.wallNow() - since.wall)) return "stale-time";
+    }
+    return null;
+  }
+
+  return createGuardedSender({ baseUrl: d.baseUrl, fetch: d.fetch, ops: d.ops, session: d.session, check });
 }

@@ -14,7 +14,7 @@ import { AppFrame, type FrameCounts, type Place } from "../ui/app-frame.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { OfflineBanner } from "../ui/offline-banner.tsx";
-import type { BootState } from "./boot.ts";
+import type { ApiSource, BootState } from "./boot.ts";
 import type { DEVICE_PARTS } from "./device.ts";
 import { type DeviceView, EMPTY_DEVICE } from "./device-view.ts";
 import { frameClientOf, type RouteClient } from "./operations.ts";
@@ -33,8 +33,8 @@ export type AppDeps = {
   i18n: I18n;
   connectivity: Connectivity;
   frame: FrameData;
-  // 枠の操作を送る口。バッジの数をここから読む
-  frameSend: ApiSender;
+  // 起動が返した API の出所から、画面を開いたセッションで照合する送信の口を作る。枠のバッジの数もこの口で読む
+  sender: (api: ApiSource) => ApiSender;
   // 仮の画面の表示データ。本番の組み立ては行の無いデータを渡す
   placeholder: () => Promise<PlaceholderData>;
   reload: () => void;
@@ -141,7 +141,7 @@ function Screen({ route, deps, state, frameClient }: { route: RouteDef; deps: Ap
 
 function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const [router] = useState(() => {
-    const frameClient = frameClientOf(deps.frameSend);
+    const frameClient = frameClientOf(deps.sender(state.api));
     return createAppRouter((route) => <Screen route={route} deps={deps} state={state} frameClient={frameClient} />);
   });
   const [device, setDevice] = useState<PlaceholderDevice>();

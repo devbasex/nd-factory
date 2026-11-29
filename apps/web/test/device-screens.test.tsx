@@ -10,6 +10,9 @@ import { type PlaceholderAction, PlaceholderScreen } from "../src/screens/placeh
 import { CATALOG } from "../src/ui/catalog.ts";
 import { buttonNamed, click, render, unmountAll } from "./support/render.tsx";
 
+// 起動が返す API の出所の作り物。送信の口は組み立ての作り物が持つので、ここは読まれない
+const API = { baseUrl: "https://api.example.com", session: async () => null, opened: { userId: "u", fingerprint: "f" } };
+
 // 仮の画面の操作と、帯の件数・保留の一覧を端末のデータの値から描く
 
 afterEach(unmountAll);
@@ -110,14 +113,14 @@ describe("枠と端末のデータ", () => {
       i18n: createI18n("ja", "UTC", () => 0),
       connectivity: { online: () => true, subscribe: () => () => {} },
       frame: { places: [], sprintsPath: null, pending: 0, held: 0 },
-      frameSend: async () => ({ kind: "aborted", reason: "session" }),
+      sender: () => async () => ({ kind: "aborted", reason: "session" }),
       placeholder: rows,
       reload: vi.fn(),
       components: CATALOG,
       device: DEVICE_PARTS,
       offlineData: { open: async () => fake.view, actions: ACTIONS },
     };
-    const state = { kind: "ready" as const, self: { kind: "error" as const, reason: "unavailable" }, relogin: async () => {} };
+    const state = { kind: "ready" as const, self: { kind: "error" as const, reason: "unavailable" }, relogin: async () => {}, api: API };
     const outer = document.createElement("div");
     document.body.append(outer);
     const root = createRoot(outer);
