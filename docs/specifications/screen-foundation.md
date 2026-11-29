@@ -44,7 +44,7 @@
 | 共通の部品 | `src/ui/` | 19 の部品と、その一覧 `catalog.ts`。見た目の値と共通の CSS（`ui.css`） |
 | 翻訳 | `src/i18n/` | 翻訳のファイル（`ja.json`・`en.json`）・言語の決め方・キーの引き当て・書式 |
 | Service Worker | `src/sw/` | 保存の規則（`cache-rules.ts`）・本体（`service-worker.ts`）・登録（`register.ts`） |
-| ダミーのクライアント | `src/dummy/` | ダミーの表示データ・つながり・端末のデータ |
+| ダミーのクライアント | `src/dummy/` | クエリパラメータの読み取り・ダミーの送信の口と書いた後の記録・ダミーの時計・仮の画面の表示データ・つながり・端末のデータ |
 | 生成と検査のスクリプト | `scripts/` | 見た目の値の生成・ルートと操作の対応の生成・Service Worker のビルド・成果物のモジュールの一覧・ダミーの混入の検査 |
 | e2e の計測 | `e2e/support/` | 手数・ページの数・回線の絞り・押せる要素の大きさ |
 
@@ -158,7 +158,7 @@
 | `device`（切り替えの後で、端末のデータを使えるとき） | 渡されたセッション。画面を開いたセッションと違えば、端末のデータを読む前に外す | `createApiSender` の照合（[オフラインのデータの仕様](screen-offline-data.md) の「段 2 の送る前の確かめ」） | まだ無い（ログインの切り替え [#196](https://github.com/devbasex/nd-factory/issues/196) で使う） |
 | `no-device`（切り替えの後で、端末のデータベースを開けないとき） | 起動がメモリに持つ今のセッション | サインアウトの途中のフラグが無く、錠の中で読み直したメモリのセッションが送るセッションと同じであること | まだ無い（#196 が起動のメモリのセッションを読む口を作った後に使う） |
 
-ダミーの mode の送信の口は、生成したサンプルを返すダミーの fetch ができるまで、API の出所を読まずに下の「枠の送信の口」を返す。
+ダミーの mode の送信の口は、API の出所を読まずに下の「枠の送信の口」（生成したサンプルを返すダミーの送信の口）を返す。
 
 ### 共通の部品
 
@@ -188,7 +188,14 @@
 
 - 幅の区切りは CSS の `@media (min-width: 640px)` と `(min-width: 1024px)` だけに置き、TSX は幅を読まない。ナビゲーションの 4 つの行き先（オーガナイザー・承認待ち・スプリント・設定）は、640 px 未満で下の帯、1024 px 未満で細い帯、1024 px 以上で横の帯に、同じ順で出る
 - 押せる要素の最小の大きさは、見た目の値 `size.target.min`（44 px）を共通の CSS の 1 か所で当てる
-- 資料の本文（`DocumentBody`）は Markdown を `mdast-util-from-markdown`（GFM）で構文木にし、段落・見出し・箇条・表・コード・引用・強調・リンクだけを React の要素にする。HTML の節は捨て、画像は代わりの文だけを出す。リンクの行き先は `https:` と画面マップの path だけを `href` にする。`dangerouslySetInnerHTML` は使わない
+- 資料の本文（`DocumentBody`）は Markdown を `mdast-util-from-markdown`（GFM）で構文木にし、段落・見出し・箇条・表・コード・引用・強調・リンクだけを React の要素にする。HTML の節は捨て、画像は代わりの文だけを出す。`dangerouslySetInnerHTML` は使わない
+- リンクの行き先は、引数のリンクの決まり（`links`）に従って `resolveLink` が決める。行き先をアプリのオリジン（引数の `origin`。既定は今のページのオリジン）を基に解析し、解析した後のオリジンで判定する。下の表に当たらない行き先（`javascript:`・`http:`・別のオリジンの画面と同じパス・アプリのオリジンの画面マップに無いパス・解析できない値）は、リンクにせず文字だけを出す
+
+  | 解析した後の行き先 | `app-or-github`（既定） | `app-or-https` |
+  | --- | --- | --- |
+  | アプリと同じオリジンで、パスが画面マップに合う | 画面の中のリンク（パス・クエリ・ハッシュ） | 同じ |
+  | オリジンが `https://github.com` | 新しいタブの外のリンク（`rel="noopener noreferrer"`） | 同じ |
+  | ほかの `https:` | 文字だけ | 新しいタブの外のリンク |
 - 確認のダイアログは `<dialog>` の `showModal` を使い、フォーカスを中に留め、Esc で確定せずに閉じる
 
 ### 見た目の値
@@ -229,18 +236,28 @@ Service Worker が保存するのは、画面の殻と画面の設定の値だ�
 
 ### ダミーのクライアント
 
-mode `dummy` のビルド（`vite build --mode dummy`）のときだけ、起動の組み立てが `src/dummy/dummy-client.ts` を動的に読み込む。外へは何も送らず、作り物の値だけを使う。クエリパラメータ `scenario` と `connection` を読むのは、このモジュールの中だけである。
+mode `dummy` のビルド（`vite build --mode dummy`）のときだけ、起動の組み立てが `src/dummy/dummy-client.ts` を動的に読み込む。外へは何も送らず、作り物の値だけを使う。クエリパラメータ `scenario`・`connection`・`role`・`failure` を読むのは、このモジュールの中だけである（`readDummyParams`）。
 
-| クエリパラメータ | 値 | 画面の状態 |
+| クエリパラメータ | 値 | 振る舞い |
 | --- | --- | --- |
-| `scenario` | `normal`（既定）・`empty`・`error`・`notFound`・`slow` | 仮の画面が、行あり・空・エラー・見つからない・2 秒の読み込み中の後に行あり、を出す。知らない値は `normal` |
-| `connection` | `offline` | つながっていないとして扱う |
+| `scenario` | `normal`（既定）・`empty`・`error`・`notFound`・`slow` | 送信の口は、生成したサンプルの `normal`・`empty` を返す。`error` は、どの操作にも要求全体の 503 `unavailable` を返し、操作ごとの失敗のサンプル（`failures`）を選ばない。`notFound` はアイテムの 404 `not_found` を返す。`slow` は 2 秒待ってから `normal` を返す。仮の画面は、行あり・空・エラー・見つからない・2 秒の読み込み中の後に行あり、を出す。知らない値は `normal` |
+| `connection` | `online`（既定） | 値を付けないときと同じ。ブラウザーのつながりに従う |
+| `connection` | `offline` | つながっていないとして扱う。送信の口は送らずに通信の失敗を返す |
 | `connection` | `pending` | 確定待ちが 1 件ある状態にする |
-| `connection` | 無し | ブラウザーのつながりに従う |
+| `role` | `owner`（既定）・`member` | 役割ごとの見本（`byRole`）を持つ操作だけ、値に合う方の `normal` を返す。知らない値は `owner` |
+| `failure` | 理由のコード・`in_progress`・`in_progress_stuck` | 書き込みの操作のうち、生成した `failures` にその理由を持つ操作だけ、そのアイテムの失敗を返す。読み出しと、その理由を持たない操作には効かない。`in_progress` は同じ冪等キーの 1 回目だけ 409 `in_progress` を返し、2 回目から成功する。`in_progress_stuck` は 409 `in_progress` を返し続ける。値の無いときと、理由のコードの形でない値は何も変えない |
 
-ダミーの mode は、端末のデータベースと送る列とそろえ方の本物の部品を使い、送り先だけを作り物にする（`src/dummy/device.ts`）。対象の ID の末尾が `-closed` なら `state_mismatch`、`-changed` なら `version_mismatch` で確定待ちを拒む。
+見本の選び方（選択順・プロジェクト別の見本・書いた後の見本の当てはめ方）は `packages/contracts/src/client.ts` の `pickDummy` が持ち、ダミーのクライアントは URL の値と下の記録から選び方（`DummyPick`）を組むだけである。値を作らず、行を絞らない。
 
-枠の送信の口（ダミーのクライアントの `frameSend`。起動の組み立ての `sender` が返す）は、生成したサンプル（`packages/contracts/generated/dummy/<操作>.json`）を `createDummyTransport` に渡して返す。今サンプルを持つのは形を書いた `waiting_counts.get` だけで、ほかの操作には要求全体の 503 `unavailable` を返す。場面は `scenario` に従い（知らない値は `normal`）、`connection=offline` では送らずに通信の失敗を返す。
+- 書いた後の記録（`createAfterLog`）: 書き込みが成功すると、操作の定義の `after` の反映先（読み出しの名前と対象の ID の組）ごとに、成功した順の並びで記録する。行を作る書き込みは組の中の何件目かと成功の結果が作る ID を、既にある行を変える書き込みは変える行の ID を持つ。読み直しは、この記録を書いた後の見本に当てはめて返す。冪等キーごとの再送の記録（アイテムの指紋と、1 回だけ返す値を `null` にした成功の結果）と、冪等キーごとの送信回数も同じ記録に持つ。同じ操作の同じ冪等キーの送り直しは、記録も件数も増やさずに 1 回目の結果を返す
+- 記録の置き場: 3 つをまとめた値の全体を端末の暗号化（`src/offline/crypto.ts` の `seal`。鍵は端末のデータベースの鍵）で暗号化し、`sessionStorage` の `nd.dummy.after` へ 1 回の `setItem` で置く。平文では書かない。暗号化か保存に失敗した書き込みは、記録を変えずに要求全体の 503 `unavailable` を返す。見本の上限（行を作る書き込みは組ごとに `AFTER_ROWS` 件、変えた後の見本の無い行）で処理できない書き込みも、記録を足さずに 503 を返す。同じタブの書き込みは 1 本の鎖で順に通し、重なった 2 つの書き込みの記録を失わない
+- 記録を消すとき: `scenario`・`connection`・`role` のどれかが前と違う URL を開いたとき（前の値は `nd.dummy.params`）と、タブを閉じたとき。置いてある値が壊れているか復号できない（端末のデータベースを消して鍵が替わった）ときは、記録の無い状態で続ける
+- 端末のデータベースの鍵の用意（`src/dummy/device.ts` の `prepareDummyKeys`）は 1 回だけ行い、ダミーの端末のデータと書いた後の記録の暗号化が共有する。別のタブが先に鍵を作っていたときは、保存済みの鍵を読み直す。端末のデータベースを開けないときは、読み出しは記録の無いものとして選び、書き込みは 503 を返す
+- 時計（`createDummyClock`）: 送信の口の応答の `Date` は、作り物の基準の時刻 `2026-01-02T03:04:05.000Z` に、`sessionStorage` の `nd.dummy.clockOffsetMs`（ミリ秒）を足した時刻である。読めない値は 0 とみなす
+
+ダミーの mode は、端末のデータベースと送る列とそろえ方の本物の部品を使い、送り先だけを作り物にする（`src/dummy/device.ts`）。`connection=pending` の確定待ちの 1 件は、共通の組み立て（`src/offline/item-build.ts` の `buildItem`）で組んで置く。対象の ID の末尾が `-closed` なら `state_mismatch`、`-changed` なら `version_mismatch` で確定待ちを拒む。
+
+枠の送信の口（ダミーのクライアントの `frameSend`。起動の組み立ての `sender` が返す）は、上の選び方で、生成したサンプル（`packages/contracts/generated/dummy/<操作>.json`）を返す。今サンプルを持つのは形を書いた `waiting_counts.get` だけで、ほかの操作には要求全体の 503 `unavailable` を返す。
 
 #### 本番の成果物の検査
 
@@ -349,11 +366,12 @@ API の CORS は `Date` ヘッダーを公開する（`infra/lib/app-stack.ts` �
 | 言語を切り替えると文言が変わり、日時は利用者の時刻帯で出る。`ja` と `en` のキーの集合が一致する | e2e（`i18n.spec.ts`）と単体テスト |
 | 手数とページの数が上限を超えると落ちる。待ち時間を絞りの設定と一緒に記録する | e2e（`budget.spec.ts`） |
 | 本番の成果物にダミーが無い。ダミーの mode では `scenario` と `connection` で状態が変わる | ビルドの検査と e2e（`dummy.spec.ts`） |
+| ダミーの `scenario=error` は `failure` を付けても要求全体の 503 を返す。`role` と `failure`（`in_progress`・`in_progress_stuck`）で見本が変わる。書いた後の記録が読み直しに出て、再読み込みの後も残り、暗号化した 1 つの鍵だけに置かれる。保存の失敗と見本の上限で 503 を返し、記録を足さない。応答の `Date` がダミーの時計の時刻になる | 単体テスト（`dummy-client.test.ts`） |
 | Service Worker の保存先に API のレスポンスが無い。オフラインで画面の URL を直に開くと起動する | e2e（`offline.spec.ts`） |
 | 旧い版のタブは自分の版のチャンクと設定の値を読み続け、開き直すと新しい版になる。更新で設定を読めなくても旧い値を引き継ぐ | e2e（`sw-update.spec.ts`） |
 | 骨組みの起動の振る舞い（認可の頁への送り・`login_ready`・401 の 1 回の送り直し・設定と戻りの失敗） | e2e（`user-page.spec.ts`）と単体テスト（`boot.test.ts`） |
 | `ready` の API の出所と、送信の口の場面ごとの照合（別のセッションの token・token の無いとき・フラグで fetch を呼ばない） | 単体テスト（`boot.test.ts`・`compose.test.ts`・`offline/api-transport.test.ts`） |
-| 資料の本文で `<script>` と `javascript:` のリンクが要素にならない | 単体テスト（`ui.test.tsx`） |
+| 資料の本文で `<script>` と `javascript:` のリンクが要素にならない。画面と同じパスの別のオリジンの URL を、既定の決まりでは押せる形にしない | 単体テスト（`ui.test.tsx`） |
 
 ## 関連リンク
 

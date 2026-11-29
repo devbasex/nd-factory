@@ -10,7 +10,7 @@ import { Collapsible } from "../src/ui/collapsible.tsx";
 import { ConfirmDialog } from "../src/ui/confirm-dialog.tsx";
 import { DataList } from "../src/ui/data-list.tsx";
 import { DetailList } from "../src/ui/detail-list.tsx";
-import { DocumentBody } from "../src/ui/document-body.tsx";
+import { DocumentBody, resolveLink } from "../src/ui/document-body.tsx";
 import { EmptyState } from "../src/ui/empty-state.tsx";
 import { ErrorNotice } from "../src/ui/error-notice.tsx";
 import { Loading } from "../src/ui/loading.tsx";
@@ -288,10 +288,40 @@ describe("資料の本文", () => {
     expect(host.textContent).toContain("代わりの文");
   });
 
-  it("https: と画面マップの path は押せる", () => {
+  it("既定の決まりでは GitHub と画面マップの path は押せる", () => {
     const host = body("[外](https://github.com/acme/repo) [内](/approvals)");
     const hrefs = [...host.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     expect(hrefs).toEqual(["https://github.com/acme/repo", "/approvals"]);
     expect(host.querySelector("a")?.getAttribute("rel")).toContain("noreferrer");
+  });
+
+  it("画面と同じパスでも別のオリジンの URL は、既定の決まりでは文字だけにし、app-or-https では外のリンクにする", () => {
+    const markdown = "[別](https://example.com/approvals)";
+    expect(body(markdown).querySelector("a")).toBeNull();
+    expect(body(markdown).textContent).toContain("別");
+    const host = render(<DocumentBody markdown={markdown} links="app-or-https" origin={ORIGIN} />).host;
+    expect(host.querySelector("a")?.getAttribute("href")).toBe("https://example.com/approvals");
+    expect(host.querySelector("a")?.getAttribute("target")).toBe("_blank");
+  });
+});
+
+const ORIGIN = "https://app.example.com";
+
+describe("resolveLink", () => {
+  it.each([
+    ["/approvals?x=1#a", "app-or-github", { kind: "app", to: "/approvals?x=1#a" }],
+    [`${ORIGIN}/approvals`, "app-or-github", { kind: "app", to: "/approvals" }],
+    ["https://github.com/acme/repo/pull/1", "app-or-github", { kind: "external", href: "https://github.com/acme/repo/pull/1" }],
+    ["https://example.com/approvals", "app-or-github", null],
+    ["https://github.com.example.com/x", "app-or-github", null],
+    ["https://example.com/approvals", "app-or-https", { kind: "external", href: "https://example.com/approvals" }],
+    ["//example.com/approvals", "app-or-github", null],
+    ["/\\example.com/approvals", "app-or-github", null],
+    ["http://example.com/", "app-or-https", null],
+    ["javascript:alert(1)", "app-or-https", null],
+    ["/nowhere", "app-or-https", null],
+    ["http://[", "app-or-https", null],
+  ] as const)("%s を %s で", (href, policy, expected) => {
+    expect(resolveLink(href, policy, ORIGIN)).toEqual(expected);
   });
 });

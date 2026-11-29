@@ -45,7 +45,7 @@ export async function composeApp({ window: win }: BrowserEnv): Promise<AppDeps &
   // 本番のビルドでは分岐が偽と決まり、ダミーのモジュールは成果物に入らない
   if (import.meta.env.MODE === "dummy") {
     const { createDummyApp } = await import("../dummy/dummy-client.ts");
-    const dummy = createDummyApp(new URL(win.location.href));
+    const dummy = createDummyApp(new URL(win.location.href), win);
     return {
       ...base,
       fetch: dummy.fetch,
