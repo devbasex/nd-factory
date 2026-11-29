@@ -2,11 +2,14 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 import { z } from "zod";
 import { idOf } from "../src/ids.ts";
 import {
+  AFTER_ROWS,
   defineOperation,
   IDEMPOTENCY_TTL_SECONDS,
   isPending,
   itemFailure,
   itemReasonsOf,
+  itemWith,
+  keepsAccessReason,
   MAX_ITEMS,
   okItem,
   okList,
@@ -62,6 +65,8 @@ describe("defineOperation", () => {
     expect(op.auditKeys).toEqual([]);
     expect(op.order).toBeNull();
     expect(op.examples).toBeNull();
+    expect(op.fields).toBeNull();
+    expect(op.after).toEqual([]);
     expect(op.description_en).toBe("get sprints");
     expect(op.owner).toBe("#6");
   });
@@ -84,6 +89,8 @@ describe("defineOperation", () => {
       "onceOnly",
       "item",
       "result",
+      "fields",
+      "after",
       "reasons",
       "auditKeys",
       "order",
@@ -403,5 +410,114 @@ describe("操作の規約の値", () => {
   it("要素の上限と冪等の鍵の期限", () => {
     expect(MAX_ITEMS).toBe(100);
     expect(IDEMPOTENCY_TTL_SECONDS).toBe(86400);
+  });
+});
+
+// 入力欄の形・書いた後の反映先・見本の種類（#28 の詳細設計の「操作の形」）
+const ANSWER_FIELDS = z.discriminatedUnion("answer", [
+  z.strictObject({ answer: z.literal("approved") }),
+  z.strictObject({ answer: z.literal("request_changes"), reason: z.string().min(1).max(2000) }),
+]);
+const APPROVAL_ID = `apr_${UUID_V7}`;
+const answerExtra = { approval_id: idOf("apr"), version: z.int().min(1) };
+
+function answerOp(over: Partial<OperationInput<string, Shape, ResultShape>> = {}): OperationInput<string, Shape, ResultShape> {
+  return {
+    name: "approvals.answer",
+    features: ["F11"],
+    access: "write",
+    delegationKind: "run",
+    fields: ANSWER_FIELDS,
+    item: itemWith(ANSWER_FIELDS, answerExtra),
+    result: okItem(z.strictObject({ approval_id: idOf("apr"), version: z.int().min(1) })),
+    after: [{ read: "approvals.get", target: "item.approval_id", discriminator: "answer" }],
+    owner: "#28",
+    ...over,
+  };
+}
+
+describe("itemWith", () => {
+  it("判別つきの union の枝ごとに足した項目を持ち、理由の無い差し戻しと知らない項目を拒む", () => {
+    const item = itemWith(ANSWER_FIELDS, answerExtra);
+    expect(passes(item, { answer: "approved", approval_id: APPROVAL_ID, version: 1 })).toBe(true);
+    expect(passes(item, { answer: "request_changes", reason: "直す", approval_id: APPROVAL_ID, version: 1 })).toBe(true);
+    expect(passes(item, { answer: "request_changes", approval_id: APPROVAL_ID, version: 1 })).toBe(false);
+    expect(passes(item, { answer: "approved", reason: "x", approval_id: APPROVAL_ID, version: 1 })).toBe(false);
+    expect(passes(item, { answer: "approved", version: 1 })).toBe(false);
+    expect(item).toBeInstanceOf(z.ZodDiscriminatedUnion);
+  });
+
+  it("オブジェクトの入力欄に足し、足す項目が空でも strict", () => {
+    const fields = z.strictObject({ title: z.string().min(1) });
+    const item = itemWith(fields, {});
+    expect(passes(item, { title: "a" })).toBe(true);
+    expect(passes(item, { title: "a", other: 1 })).toBe(false);
+    expectTypeOf<z.infer<typeof item>>().toEqualTypeOf<{ title: string }>();
+  });
+
+  it("足す項目の鍵が入力欄と重なると投げる", () => {
+    expect(() => itemWith(ANSWER_FIELDS, { answer: z.string() })).toThrow(OperationDefinitionError);
+    expect(() => itemWith(z.strictObject({ title: z.string() }), { title: z.string() })).toThrow(/重なる/);
+  });
+});
+
+describe("defineOperation の入力欄と書いた後の反映先", () => {
+  it("入力欄と反映先を持つ定義を返す", () => {
+    const op = defineOperation(answerOp());
+    expect(op.fields).toBe(ANSWER_FIELDS);
+    expect(op.after).toEqual([{ read: "approvals.get", target: "item.approval_id", discriminator: "answer" }]);
+    expect(AFTER_ROWS).toBe(5);
+  });
+
+  it("結果の項目を反映先に指せる", () => {
+    expect(() => defineOperation(answerOp({ after: [{ read: "approvals.get", target: "result.item.approval_id" }] }))).not.toThrow();
+  });
+
+  it.each([
+    ["refinement を持つ入力欄", { fields: z.strictObject({ n: z.int().refine((v) => v > 0) }), item: z.strictObject({ n: z.int() }), after: [] }, /refinement/],
+    ["入れ子の refinement", { fields: z.strictObject({ a: z.array(z.string().superRefine(() => {})) }), item: z.strictObject({ a: z.array(z.string()) }), after: [] }, /refinement/],
+    ["オブジェクトでも判別つきの union でもない入力欄", { fields: z.string(), after: [] }, /入力欄の形/],
+    ["アイテムにも結果にも無い項目を指す反映先", { after: [{ read: "approvals.get", target: "item.no_such" }] }, /反映先の項目/],
+    ["item・result.item でない反映先", { after: [{ read: "approvals.get", target: "approval_id" }] }, /反映先の項目/],
+    ["判別の鍵でない判別値", { after: [{ read: "approvals.get", target: "item.approval_id", discriminator: "reason" }] }, /判別/],
+    ["入力欄がオブジェクトのときの判別値", { fields: z.strictObject({ reason: z.string() }), item: itemWith(z.strictObject({ reason: z.string() }), answerExtra) }, /判別/],
+    ["読み出しの名前の形が違う反映先", { after: [{ read: "approvals", target: "item.approval_id" }] }, /読み出し/],
+  ] as const)("%s で投げる", (_label, over, why) => {
+    expect(() => defineOperation(answerOp(over as never))).toThrow(why);
+  });
+
+  it("読む操作は反映先を持たない", () => {
+    expect(() => defineOperation(base({ after: [{ read: "sprints.list", target: "item.sprint_id" }] }))).toThrow(/読む操作は書いた後の反映先/);
+  });
+
+  it("役割別の見本は持ち主とメンバーの両方を持ち、プロジェクト別の見本は一覧だけ、書いた後の見本は読む操作だけが持つ", () => {
+    expect(() => defineOperation(base({ examples: { byRole: { owner: [], member: [] } } }))).not.toThrow();
+    expect(() => defineOperation(base({ examples: { byRole: { owner: [] } as never } }))).toThrow(/役割別の見本/);
+    expect(() => defineOperation(base({ examples: { byProject: {} } }))).toThrow(/プロジェクト別の見本/);
+    expect(() => defineOperation(answerOp({ examples: { after: {} } }))).toThrow(/書いた後の見本/);
+    expect(() => defineOperation(base({ examples: { after: { "approvals.answer.approved": [] } } }))).not.toThrow();
+    expect(() => defineOperation(base({ examples: { after: { "Approvals answer": [] } } }))).toThrow(/書いた後の見本の名前/);
+  });
+});
+
+describe("keepsAccessReason", () => {
+  const op = defineOperation(
+    answerOp({
+      reasons: [
+        { code: "monthly_cap_reached", status: 403, when: "always", keepsAccess: true },
+        { code: "fixture_forbidden", status: 403, when: "always" },
+      ],
+    }),
+  );
+
+  it("印のある理由で真", () => {
+    expect(keepsAccessReason(op, "role_insufficient")).toBe(true);
+    expect(keepsAccessReason(op, "monthly_cap_reached")).toBe(true);
+  });
+
+  it("操作が持たない理由・not_found・印の無い 403 で偽", () => {
+    expect(keepsAccessReason(op, "place_not_allowed")).toBe(false);
+    expect(keepsAccessReason(op, "not_found")).toBe(false);
+    expect(keepsAccessReason(op, "fixture_forbidden")).toBe(false);
   });
 });

@@ -1,5 +1,5 @@
 import { createClock } from "@nd-factory/core/clock";
-import { createDummyTransport, createOperationClient, type DummyDoc, type DummyScenario } from "@nd-factory/contracts/client";
+import { createDummyTransport, createOperationClient, type DummyDoc, type DummyPick, type DummyScenario } from "@nd-factory/contracts/client";
 import waitingCounts from "@nd-factory/contracts/generated/dummy/waiting_counts.get.json";
 import type { AppDeps, FrameData } from "../app/App.tsx";
 import type { AuthClient } from "../app/boot.ts";
@@ -40,7 +40,9 @@ const SESSION = { userId: "example-user-sub", fingerprint: "dummy-fingerprint" }
 
 // 生成したサンプルを返す送信の口。つながっていなければ送らない
 function dummySender(connectivity: Connectivity, scenario: DummyScenario): ApiSender {
-  const client = createOperationClient(createDummyTransport(DOCS, () => scenario));
+  // 役割・個別の失敗・書いた後の記録は、URL の値と記録を読む組み立てが入るまで既定の値で選ぶ
+  const pick: DummyPick = { scenario, role: "owner", failure: null, offline: false, after: () => [], attempt: () => 1, replay: () => null };
+  const client = createOperationClient(createDummyTransport(DOCS, () => pick));
   const clock = createClock();
   return async (call) => {
     if (!connectivity.online()) return { kind: "network", owner: SESSION };

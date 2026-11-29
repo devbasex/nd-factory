@@ -10,6 +10,9 @@ export { MAX_ITEMS };
 // 冪等の鍵の済みの行を残す秒（24 時間）
 export const IDEMPOTENCY_TTL_SECONDS = 86400;
 
+// 行を作る書き込みの、成功の結果と読み出しの側の書いた後の行の見本の件数（生成とダミーの両方が読む）
+export const AFTER_ROWS = 5;
+
 export type Endpoint = "user" | "runner" | "machine";
 export type Access = "read" | "write";
 export type HumanOnly = "always" | "per_item" | "never";
@@ -28,8 +31,28 @@ export type SuccessEnvelope = z.ZodObject<{ ok: z.ZodLiteral<true> } & z.core.$Z
 
 export type ResultShape = SuccessEnvelope | PendingShape;
 
-// 書いた場面だけ生成した見本を上書きする。empty は要素 1 個に返す空の結果 1 件（null は空の場面を持たない）
-export type OperationExamples = { normal?: unknown[]; edge?: unknown[]; empty?: unknown };
+// 入力欄の項目だけの形。strictObject か、strictObject だけの判別つきの union（入力欄どうしの条件は refinement でなく枝で書く）
+export type FieldsShape = z.ZodObject | z.ZodDiscriminatedUnion<readonly z.ZodObject[]>;
+
+// 書いた後に変わる読み出しと、その読み出しの対象の ID を取り出す項目（item.<項目> か result.item.<項目>）。
+// discriminator は入力欄の判別の鍵で、判別値ごとに読み出しの側の書いた後の見本を選ぶ
+export type AfterTarget = { readonly read: string; readonly target: string; readonly discriminator?: string };
+
+// 既にある行を変える書き込みの、読み出しの側の見本。変えた後の行と、足す行（取り下げの項目など）
+export type AfterChange = { row: unknown; appended?: unknown };
+
+// 書いた場面だけ生成した見本を上書きする。empty は要素 1 個に返す空の結果 1 件（null は空の場面を持たない）。
+// byRole は席の役割ごとの normal、byProject はプロジェクトの ID ごとの一覧の見本、after は書いた後の読み出しの見本である。
+// after の鍵は <書き込みの操作の名前> か <書き込みの操作の名前>.<判別値>。行を作る書き込みは k 件目の行（一覧）か結果（1 件）の並び、
+// 既にある行を変える書き込みは行の ID を鍵にした AfterChange の表
+export type OperationExamples = {
+  normal?: unknown[];
+  edge?: unknown[];
+  empty?: unknown;
+  byRole?: { owner: unknown[]; member: unknown[] };
+  after?: Record<string, unknown[] | Record<string, AfterChange>>;
+  byProject?: Record<string, unknown[]>;
+};
 
 // defineOperation へ渡す値。既定を持つ項目は省ける
 export type OperationInput<N extends string, I extends Shape, R extends ResultShape> = {
@@ -46,6 +69,8 @@ export type OperationInput<N extends string, I extends Shape, R extends ResultSh
   onceOnly?: readonly string[];
   item: I;
   result: R;
+  fields?: FieldsShape | null;
+  after?: readonly AfterTarget[];
   reasons?: readonly ReasonDef[];
   auditKeys?: readonly string[];
   order?: string | null;
@@ -73,6 +98,10 @@ export type OperationDef<N extends string = string, I extends Shape = Shape, R e
   readonly onceOnly: readonly string[];
   readonly item: I;
   readonly result: R;
+  // 入力欄の項目だけの形。入力欄を持たない操作は null
+  readonly fields: FieldsShape | null;
+  // 書いた後に変わる読み出し。読む操作と反映先の無い書き込みは空
+  readonly after: readonly AfterTarget[];
   readonly reasons: readonly ReasonDef[];
   readonly auditKeys: readonly string[];
   readonly order: string | null;
@@ -198,6 +227,72 @@ function checkOnceOnly(name: string, idempotencyKey: boolean, result: ResultShap
   }
 }
 
+function isFieldsShape(schema: unknown): schema is FieldsShape {
+  if (schema instanceof z.ZodDiscriminatedUnion) return schema.options.length > 0 && schema.options.every((o) => o instanceof z.ZodObject);
+  return schema instanceof z.ZodObject;
+}
+
+// 形の中に refinement（refine・superRefine・z.custom）があるか。refinement の条件は JSON Schema と OpenAPI に出ない
+function hasRefinement(schema: z.core.$ZodType, seen = new Set<z.core.$ZodType>()): boolean {
+  if (seen.has(schema)) return false;
+  seen.add(schema);
+  const def = schema._zod.def as z.core.$ZodTypeDef & Record<string, unknown>;
+  if (def.type === "custom") return true;
+  if (((def.checks ?? []) as z.core.$ZodCheck[]).some((c) => c._zod.def.check === "custom")) return true;
+  const children: unknown[] = [];
+  if (def.type === "object") children.push(...Object.values(def.shape as Record<string, unknown>), def.catchall);
+  else if (def.type === "lazy") children.push((def.getter as () => unknown)());
+  else for (const key of ["element", "innerType", "options", "left", "right", "items", "rest", "keyType", "valueType", "in", "out"]) children.push(def[key]);
+  return children.flat().some((c) => c instanceof z.core.$ZodType && hasRefinement(c, seen));
+}
+
+const READ_NAME = new RegExp(`^${SEGMENT}(?:\\.${SEGMENT})+$`);
+const AFTER_KEY = new RegExp(`^${SEGMENT}(?:\\.${SEGMENT})+$`);
+const AFTER_TARGET = new RegExp(`^(item|result\\.item)\\.(${SEGMENT})$`);
+
+function checkFields(name: string, fields: FieldsShape | null): void {
+  if (fields === null) return;
+  if (!isFieldsShape(fields)) fail(name, "入力欄の形は strictObject か、strictObject だけの判別つきの union で書く");
+  if (hasRefinement(fields)) fail(name, "入力欄の形に refinement（refine・superRefine）を使わない。入力欄どうしの条件は判別つきの union の枝で書く");
+}
+
+// 反映先の項目がアイテムか成功の結果にあり、判別値の項目が入力欄の判別の鍵であるかを照らす
+function checkAfter(name: string, access: Access, item: Shape, result: ResultShape, fields: FieldsShape | null, after: readonly AfterTarget[]): void {
+  if (after.length === 0) return;
+  if (access === "read") fail(name, "読む操作は書いた後の反映先を持たない");
+  for (const a of after) {
+    if (!READ_NAME.test(a.read)) fail(name, `書いた後の反映先の読み出しの名前の形が違う: ${a.read}`);
+    const m = AFTER_TARGET.exec(a.target);
+    if (m === null) fail(name, `書いた後の反映先の項目は item.<項目> か result.item.<項目> で書く: ${a.target}`);
+    const [, side, field = ""] = m;
+    const from = side === "item" ? item : result;
+    if (!isPending(from)) {
+      const at = schemasAt(from, side === "item" ? [field] : ["item", field]);
+      if (at.length === 0) fail(name, `書いた後の反映先の項目がアイテムにも結果にも無い: ${a.target}`);
+    }
+    if (a.discriminator !== undefined) {
+      if (!(fields instanceof z.ZodDiscriminatedUnion) || fields.def.discriminator !== a.discriminator) {
+        fail(name, `書いた後の反映先の判別値の項目が入力欄の判別の鍵でない: ${a.discriminator}`);
+      }
+    }
+  }
+}
+
+// 見本の種類を照らす。役割別は持ち主とメンバーの両方、プロジェクト別は一覧だけ、書いた後は読む操作だけが持つ
+function checkExampleKinds(name: string, access: Access, verb: string, examples: OperationExamples | null): void {
+  if (examples === null) return;
+  if (examples.byRole !== undefined && !(Array.isArray(examples.byRole.owner) && Array.isArray(examples.byRole.member))) {
+    fail(name, "役割別の見本は owner と member の両方を配列で持つ");
+  }
+  if (examples.byProject !== undefined && verb !== "list") fail(name, "プロジェクト別の見本は一覧の操作だけが持つ");
+  if (examples.after !== undefined) {
+    if (access !== "read") fail(name, "書いた後の見本は読む操作だけが持つ");
+    for (const key of Object.keys(examples.after)) {
+      if (!AFTER_KEY.test(key)) fail(name, `書いた後の見本の名前の形が違う: ${key}`);
+    }
+  }
+}
+
 // 印を照らし、HTTP の経路と既定の値を足した定義を返す。印が食い違えば投げる（モジュールの読み込みで落ちる）
 export function defineOperation<N extends string, I extends Shape, R extends ResultShape>(def: OperationInput<N, I, R>): OperationDef<N, I, R> {
   const endpoint = def.endpoint ?? "user";
@@ -211,6 +306,9 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
   const order = def.order ?? null;
   const reasons = def.reasons ?? [];
   const onceOnly = def.onceOnly ?? [];
+  const fields = def.fields ?? null;
+  const after = def.after ?? [];
+  const examples = def.examples ?? null;
 
   if (endpoint === "user" && features.length === 0) fail(def.name, "受け口 user の操作は機能を 1 つ以上持つ");
   if (endpoint !== "user" && features.length > 0) fail(def.name, "受け口 user でない操作は機能を持たない");
@@ -229,6 +327,9 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
   checkReasons(def.name, reasons);
   checkResult(def.name, verb, endpoint, def.result);
   checkOnceOnly(def.name, idempotencyKey, def.result, onceOnly);
+  checkFields(def.name, fields);
+  checkAfter(def.name, def.access, def.item, def.result, fields, after);
+  checkExampleKinds(def.name, def.access, verb, examples);
 
   return {
     name: def.name,
@@ -247,10 +348,12 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
     onceOnly,
     item: def.item,
     result: def.result,
+    fields,
+    after,
     reasons,
     auditKeys: def.auditKeys ?? [],
     order,
-    examples: def.examples ?? null,
+    examples,
     description_en: def.description_en ?? `${verb} ${entity}`,
     owner: def.owner,
   };
@@ -331,6 +434,36 @@ export function itemReasonsOf<Op extends OperationDef>(op: Op): ReasonsOf<Op> {
   const [first, ...rest] = [...ITEM_REASONS.filter(applies), ...op.reasons];
   if (first === undefined) throw new OperationDefinitionError(`${op.name}: 要素の理由が空`);
   return [first, ...rest];
+}
+
+// 入力欄の形に、ルートの ID・照合の値・冪等の鍵の項目を足したアイテムの形。判別つきの union は枝ごとに足す
+// （zod の pick と extend は判別つきの union を受けないため、union へは掛けない）
+export type ItemOfFields<F extends FieldsShape, E extends z.ZodRawShape> =
+  F extends z.ZodDiscriminatedUnion<infer O extends readonly z.ZodObject[]>
+    ? z.ZodDiscriminatedUnion<{ -readonly [K in keyof O]: z.ZodObject<O[K]["shape"] & E, z.core.$strict> }>
+    : F extends z.ZodObject
+      ? z.ZodObject<F["shape"] & E, z.core.$strict>
+      : never;
+
+export function itemWith<F extends FieldsShape, E extends z.ZodRawShape>(fields: F, extra: E): ItemOfFields<F, E> {
+  const extraKeys = Object.keys(extra);
+  const join = (o: z.ZodObject): z.ZodObject => {
+    const overlap = extraKeys.filter((k) => Object.hasOwn(o.shape, k));
+    if (overlap.length > 0) throw new OperationDefinitionError(`アイテムに足す項目が入力欄と重なる: ${overlap.join("・")}`);
+    return z.strictObject({ ...o.shape, ...extra });
+  };
+  if (fields instanceof z.ZodDiscriminatedUnion) {
+    const [first, ...rest] = (fields.options as readonly z.ZodObject[]).map(join);
+    if (first === undefined) throw new OperationDefinitionError("入力欄の判別つきの union の枝が空");
+    return z.discriminatedUnion(fields.def.discriminator, [first, ...rest]) as unknown as ItemOfFields<F, E>;
+  }
+  if (!(fields instanceof z.ZodObject)) throw new OperationDefinitionError("入力欄の形は strictObject か、strictObject だけの判別つきの union で書く");
+  return join(fields) as unknown as ItemOfFields<F, E>;
+}
+
+// その操作でその理由のコードが「権限の喪失を示さない」印を持つか。操作が持たない理由は偽
+export function keepsAccessReason(op: OperationDef, code: string): boolean {
+  return itemReasonsOf(op).find((r) => r.code === code)?.keepsAccess === true;
 }
 
 // 結果の和の成功の選択肢。形の未定は外す

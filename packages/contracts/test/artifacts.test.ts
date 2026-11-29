@@ -8,7 +8,9 @@ import {
   buildOperationSchemas,
   buildPending,
   buildReasons,
+  buildInputFields,
   buildRoutes,
+  checkAfter,
   checkExamples,
   edgeOf,
   examplesOf,
@@ -20,6 +22,19 @@ import { OPERATIONS } from "../src/operations/index.ts";
 import { settingsSchema } from "../src/settings.ts";
 import { awsAccountId, money } from "../src/values.ts";
 import { FIXTURE_CREATE, FIXTURE_LIST, FIXTURE_OPERATIONS } from "./fixtures/operations.ts";
+import {
+  CREATED_COMMENT_IDS,
+  FIXTURE_BOARD_LIST,
+  FIXTURE_COMMENT_CREATE,
+  FIXTURE_COMMENT_LIST,
+  FIXTURE_REVIEW_ANSWER,
+  FIXTURE_REVIEW_GET,
+  FIXTURE_TEAM_LIST,
+  NORMAL_COMMENT_IDS,
+  PROJECT_A,
+  REVIEW_FIELDS,
+  SCREEN_FIXTURE_OPERATIONS,
+} from "./fixtures/screen-operations.ts";
 
 const ALL: readonly OperationDef[] = [...OPERATIONS, ...FIXTURE_OPERATIONS];
 
@@ -408,7 +423,11 @@ describe("buildMcpTools", () => {
 
   it("全部か無かの操作の maxItems と注記", () => {
     const create = tools.find((t) => t.name === "fixture_notes.create");
-    expect(create?.inputSchema).toEqual({ type: "object", properties: { items: { type: "array", minItems: 1, maxItems: 2 } }, required: ["items"] });
+    expect(create?.inputSchema).toEqual({
+      type: "object",
+      properties: { items: { type: "array", minItems: 1, maxItems: 2, items: buildOperationSchemas(ALL).$defs["fixture_notes.create.item"] } },
+      required: ["items"],
+    });
     expect(create?.annotations).toEqual({ readOnlyHint: false, idempotentHint: true, destructiveHint: false });
     const list = tools.find((t) => t.name === "fixture_notes.list");
     expect(list?.inputSchema).toMatchObject({ properties: { items: { maxItems: 100 } } });
@@ -639,5 +658,171 @@ describe("__proto__ という名前の項目", () => {
     expect(item.required).toContain("__proto__");
     const zod = z.toJSONSchema(shape, { io: "input" }) as { properties: Record<string, unknown> };
     expect(JSON.stringify(item.properties)).toBe(JSON.stringify(zod.properties));
+  });
+});
+
+describe("buildMcpTools の入力のアイテム", () => {
+  const ops: readonly OperationDef[] = [...OPERATIONS, ...FIXTURE_OPERATIONS, ...SCREEN_FIXTURE_OPERATIONS];
+  const schemas = buildOperationSchemas(ops);
+  const tools = buildMcpTools(ops, schemas);
+
+  it("形を書いた操作の items の要素は HTTP のアイテムの JSON Schema と同じで、必須の ID の無い入力を MCP の形も zod も拒む", () => {
+    const shaped = ops.filter((op) => !isPending(op.item) && op.endpoint === "user" && op.humanOnly !== "always");
+    expect(shaped.length).toBeGreaterThan(0);
+    const ajv = new Ajv2020({ strict: false, validateFormats: false });
+    for (const op of shaped) {
+      const tool = tools.find((t) => t.name === op.name);
+      const items = (tool?.inputSchema["properties"] as { items: { items: unknown } }).items.items;
+      expect(items, op.name).toEqual(rebasedItem(schemas, op.name));
+    }
+    const tool = tools.find((t) => t.name === "fixture_reviews.answer");
+    const validate = ajv.compile(tool?.inputSchema ?? {});
+    const good = { answer: "approved", review_id: `apr_${UUID_V7}`, version: 1, idempotency_key: UUID_V7 };
+    const { review_id: _drop, ...noId } = good;
+    expect(validate({ items: [good] })).toBe(true);
+    expect(validate({ items: [noId] })).toBe(false);
+    expect(FIXTURE_REVIEW_ANSWER.item.safeParse(noId).success).toBe(false);
+  });
+
+  it("形の未定の操作の items の要素は not の形", () => {
+    const pending = ops.find((op) => isPending(op.item) && op.endpoint === "user" && op.humanOnly !== "always");
+    const tool = tools.find((t) => t.name === pending?.name);
+    expect(tool?.inputSchema).toMatchObject({ properties: { items: { items: { not: {} } } } });
+  });
+});
+
+// 生成物の $defs の場所を根にした参照を、道具の入力の items の要素の場所へ付け替えた形（自分へ戻る形が無ければ同じ値）
+function rebasedItem(schemas: ReturnType<typeof buildOperationSchemas>, name: string): unknown {
+  const text = JSON.stringify(schemas.$defs[`${name}.item`]);
+  return JSON.parse(text.replaceAll(`"#/$defs/${name}.item`, '"#/properties/items/items'));
+}
+
+describe("checkExamples の役割別・プロジェクト別・書いた後の見本", () => {
+  it("画面のテスト用の操作は問題 0", () => {
+    expect(checkExamples(SCREEN_FIXTURE_OPERATIONS)).toEqual([]);
+  });
+
+  it("形に合わない書いた後の見本と、作り物でないメールの書いた後の見本を問題にする", () => {
+    const bad = defineOperation({
+      ...FIXTURE_REVIEW_GET,
+      examples: {
+        ...FIXTURE_REVIEW_GET.examples,
+        after: {
+          ...FIXTURE_REVIEW_GET.examples?.after,
+          "fixture_reviews.answer.approved": [{ ok: true, item: { review_id: "x", state: "approved" } }],
+          "fixture_reviews.answer.rejected": [{ ok: true, item: { review_id: `apr_${UUID_V7}`, state: "rejected", note: "ops@corp.test" } }],
+        },
+      },
+    });
+    const problems = checkExamples([bad]);
+    expect(problems).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ scene: "after.fixture_reviews.answer.approved", index: 0, problem: expect.stringContaining("結果の形に合わない") }),
+        expect.objectContaining({ scene: "after.fixture_reviews.answer.rejected", index: 0, problem: expect.stringContaining("example.com") }),
+      ]),
+    );
+  });
+
+  it("一覧の書いた後の行と変えた後の行は、一覧の要素の形で照らす", () => {
+    const after = FIXTURE_COMMENT_LIST.examples?.after ?? {};
+    const bad = defineOperation({
+      ...FIXTURE_COMMENT_LIST,
+      examples: { ...FIXTURE_COMMENT_LIST.examples, after: { ...after, "fixture_comments.create": [{ comment_id: "x" }] } },
+    });
+    expect(checkExamples([bad])).toEqual([expect.objectContaining({ scene: "after.fixture_comments.create", index: 0 })]);
+  });
+
+  it("役割の見本の形を照らし、プロジェクト別の見本の行の project_id が鍵と違えば問題にする", () => {
+    const role = defineOperation({ ...FIXTURE_TEAM_LIST, examples: { byRole: { owner: [{ ok: true }], member: [] } } });
+    expect(checkExamples([role])).toEqual([expect.objectContaining({ scene: "byRole.owner", index: 0 })]);
+    const other = FIXTURE_BOARD_LIST.examples?.byProject?.[PROJECT_A] ?? [];
+    const project = defineOperation({ ...FIXTURE_BOARD_LIST, examples: { byProject: { [`prj_${UUID_V7}`]: other } } });
+    expect(checkExamples([project])).toEqual([
+      expect.objectContaining({ scene: `byProject.prj_${UUID_V7}`, index: 0, problem: expect.stringContaining("project_id") }),
+    ]);
+  });
+});
+
+describe("checkAfter", () => {
+  // 要る見本の集合は、入力欄の判別つきの union の枝から導く（答えの数や値を手で書かない）
+  const answers = REVIEW_FIELDS.options.map((o) => [...(o.shape.answer.values as Set<string>)][0] ?? "");
+  const withAfter = (after: Record<string, unknown>) =>
+    defineOperation({ ...FIXTURE_REVIEW_GET, examples: { ...FIXTURE_REVIEW_GET.examples, after: after as never } });
+
+  it("画面のテスト用の操作は、判別の枝のすべての答えに見本がそろい問題 0", () => {
+    expect(answers.length).toBeGreaterThan(1);
+    expect(checkAfter(SCREEN_FIXTURE_OPERATIONS)).toEqual([]);
+  });
+
+  it("答えの見本を 1 つずつ消すと、それぞれ問題になる", () => {
+    const full = FIXTURE_REVIEW_GET.examples?.after ?? {};
+    for (const answer of answers) {
+      const key = `fixture_reviews.answer.${answer}`;
+      const { [key]: _drop, ...rest } = full;
+      const problems = checkAfter([withAfter(rest), FIXTURE_REVIEW_ANSWER]);
+      expect(problems, answer).toEqual([expect.objectContaining({ operation: "fixture_reviews.answer", problem: expect.stringContaining(key) })]);
+    }
+  });
+
+  it("判別値を持たない書き込みは、書き込みの名前の見本を求める", () => {
+    const { ["fixture_comments.create"]: _drop, ...rest } = FIXTURE_COMMENT_LIST.examples?.after ?? {};
+    const list = defineOperation({ ...FIXTURE_COMMENT_LIST, examples: { ...FIXTURE_COMMENT_LIST.examples, after: rest } });
+    expect(checkAfter([list, FIXTURE_COMMENT_CREATE])).toEqual([expect.objectContaining({ problem: expect.stringContaining("fixture_comments.create") })]);
+  });
+
+  it("表に無い読み出しを指すと問題になる", () => {
+    expect(checkAfter([FIXTURE_REVIEW_ANSWER])).toEqual([expect.objectContaining({ operation: "fixture_reviews.answer", problem: expect.stringContaining("fixture_reviews.get") })]);
+  });
+
+  it("k 件目の書き込みの成功の結果と、読み出しの側の k 件目の行の ID が食い違うと問題になる", () => {
+    const after = FIXTURE_COMMENT_LIST.examples?.after ?? {};
+    const created = (after["fixture_comments.create"] as Array<Record<string, unknown>>).slice();
+    created.reverse();
+    const list = defineOperation({ ...FIXTURE_COMMENT_LIST, examples: { ...FIXTURE_COMMENT_LIST.examples, after: { ...after, "fixture_comments.create": created } } });
+    const problems = checkAfter([list, FIXTURE_COMMENT_CREATE, ...SCREEN_FIXTURE_OPERATIONS.filter((o) => o.name === "fixture_comments.withdraw")]);
+    expect(problems.length).toBeGreaterThan(0);
+    expect(problems.every((p) => p.problem.includes("件目"))).toBe(true);
+  });
+
+  it("行を作る書き込みの成功の結果は AFTER_ROWS 件ある", () => {
+    expect(FIXTURE_COMMENT_CREATE.examples?.normal).toHaveLength(CREATED_COMMENT_IDS.length);
+  });
+
+  it("既にある行を変える書き込みの見本の鍵が現れうる行とそろわない・足す行が鍵の行を指さないと問題になる", () => {
+    const after = FIXTURE_COMMENT_LIST.examples?.after ?? {};
+    const modify = after["fixture_comments.withdraw"] as Record<string, { row: Record<string, unknown>; appended?: Record<string, unknown> }>;
+    const { [NORMAL_COMMENT_IDS[0]]: _drop, ...missing } = modify;
+    const second = NORMAL_COMMENT_IDS[1];
+    const wrongAppend = { ...modify, [second]: { row: modify[second]?.row, appended: { ...modify[second]?.appended, withdraws: null } } };
+    const others = SCREEN_FIXTURE_OPERATIONS.filter((o) => o.name.startsWith("fixture_comments.") && o.name !== "fixture_comments.list");
+    for (const [label, table, needle] of [
+      ["鍵の欠け", missing, "鍵"],
+      ["足す行", wrongAppend, "足す行"],
+    ] as const) {
+      const list = defineOperation({ ...FIXTURE_COMMENT_LIST, examples: { ...FIXTURE_COMMENT_LIST.examples, after: { ...after, "fixture_comments.withdraw": table } } });
+      expect(checkAfter([list, ...others]), label).toEqual([expect.objectContaining({ operation: "fixture_comments.withdraw", problem: expect.stringContaining(needle) })]);
+    }
+  });
+});
+
+describe("buildInputFields", () => {
+  const text = buildInputFields(SCREEN_FIXTURE_OPERATIONS);
+
+  it("入力欄を持つ操作ごとに表を作り、差し戻しの理由の上限が出る", () => {
+    expect(text).toContain("## `fixture_reviews.answer`");
+    expect(text).toContain("## `fixture_comments.create`");
+    expect(text).not.toContain("## `fixture_reviews.get`");
+    expect(text).toMatch(/\| `answer` = `request_changes` \| `reason` \| 文字列 \| 必須 \| 1〜2000 字 \|/);
+  });
+
+  it("union の枝ごとに必須を出す", () => {
+    expect(text).toMatch(/\| `answer` = `rejected` \| `reason` \| 文字列 \| 任意 \| 1〜2000 字 \|/);
+    expect(text).toMatch(/\| `answer` = `approved` \| `answer` \| 定数 `approved` \| 必須 \| — \|/);
+  });
+
+  it("表に出せない型で投げる", () => {
+    const fields = z.strictObject({ blob: z.date() });
+    const op = defineOperation({ ...FIXTURE_COMMENT_CREATE, name: "fixture_blobs.create", fields, item: z.strictObject({ blob: z.string() }), after: [] });
+    expect(() => buildInputFields([op])).toThrow(/表に出せない/);
   });
 });

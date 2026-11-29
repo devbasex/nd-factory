@@ -11,6 +11,8 @@ export type ReasonDef = {
   readonly code: string;
   readonly status: ReasonStatus;
   readonly when: ReasonWhen;
+  // 権限の喪失を示さない理由（役割の不足・使える量の上限・置き場の不許可など）の印。true だけを書き、省けば偽
+  readonly keepsAccess?: true;
 };
 
 // 理由のコードの形
@@ -38,7 +40,7 @@ export const REQUEST_REASONS = [
 export const ITEM_REASONS = [
   { code: "item_invalid", status: 400, when: "always" },
   { code: "not_found", status: 404, when: "always" },
-  { code: "role_insufficient", status: 403, when: "always" },
+  { code: "role_insufficient", status: 403, when: "always", keepsAccess: true },
   { code: "human_only", status: 403, when: "human_only_per_item" },
   { code: "version_mismatch", status: 409, when: "write" },
   { code: "state_mismatch", status: 409, when: "write" },

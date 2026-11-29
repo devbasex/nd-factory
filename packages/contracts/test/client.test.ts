@@ -1,9 +1,35 @@
 import { describe, expect, it } from "vitest";
 import { buildDummy } from "../scripts/artifacts.ts";
-import { createDummyTransport, createOperationClient, type DummyDoc, type DummyScenario, httpTransport, type Transport } from "../src/client.ts";
-import { defineOperation, type ItemOf, MAX_ITEMS, resultSchemaOf } from "../src/operation.ts";
+import {
+  type AfterEntry,
+  createDummyTransport,
+  createOperationClient,
+  type DummyDoc,
+  type DummyPick,
+  type DummyScenario,
+  httpTransport,
+  pickDummy,
+  type Transport,
+} from "../src/client.ts";
+import { z } from "zod";
+import { defineOperation, type ItemOf, MAX_ITEMS, okItem, resultSchemaOf } from "../src/operation.ts";
 import { OPERATIONS } from "../src/operations/index.ts";
 import { FIXTURE_CREATE, FIXTURE_LIST, FIXTURE_OPERATIONS } from "./fixtures/operations.ts";
+import {
+  CREATED_COMMENT_IDS,
+  FIXTURE_BOARD_LIST,
+  FIXTURE_COMMENT_CREATE,
+  FIXTURE_COMMENT_LIST,
+  FIXTURE_REVIEW_ANSWER,
+  FIXTURE_REVIEW_GET,
+  FIXTURE_TEAM_LIST,
+  NORMAL_COMMENT_IDS,
+  PROJECT_A,
+  PROJECT_B,
+  REVIEW_ID,
+  SCREEN_FIXTURE_OPERATIONS,
+  THREAD_ID,
+} from "./fixtures/screen-operations.ts";
 
 const UUID_V7 = "01935b4e-7c2a-7d10-8f3e-2b6f0c9a1d42";
 const PROJECT_ID = `prj_${UUID_V7}`;
@@ -27,9 +53,14 @@ function replying(status: number, body: unknown): Transport {
 
 const DUMMIES: Record<string, DummyDoc | null> = Object.fromEntries(FIXTURE_OPERATIONS.map((op) => [op.name, buildDummy(op)]));
 
+// 書いた後の記録の無い選び方。over で場面ごとの値を替える
+function pickOf(over: Partial<DummyPick> = {}): DummyPick {
+  return { scenario: "normal", role: "owner", failure: null, offline: false, after: () => [], attempt: () => 1, replay: () => null, ...over };
+}
+
 function dummyClient(scenario: DummyScenario, dummies: Record<string, DummyDoc | null> = DUMMIES) {
   return createOperationClient(
-    createDummyTransport(dummies, () => scenario),
+    createDummyTransport(dummies, () => pickOf({ scenario })),
     FIXTURE_OPERATIONS,
   );
 }
@@ -120,7 +151,7 @@ describe("createDummyTransport", () => {
   const listDoc = DUMMIES["fixture_notes.list"];
 
   it("場面ごとに要素ごとに 1 件ずつ返し、結果の zod に合う", async () => {
-    for (const scenario of ["normal", "slow", "empty", "error", "notFound"] as const) {
+    for (const scenario of ["normal", "slow", "empty", "notFound"] as const) {
       const res = await dummyClient(scenario).call("fixture_notes.list", [LIST_ITEM]);
       expect(res.ok, scenario).toBe(true);
       if (!res.ok) continue;
@@ -137,8 +168,9 @@ describe("createDummyTransport", () => {
     expect(five).toEqual({ ok: true, results: [0, 1, 2, 3, 4].map((i) => normal[i % normal.length]) });
   });
 
-  it("error は理由を順に回し、notFound は 404、list の empty は空の一覧、create の empty は normal と同じ", async () => {
-    expect(await dummyClient("error").call("fixture_notes.create", [CREATE_ITEM])).toEqual({ ok: true, results: [createDoc?.failures[0]] });
+  it("error は失敗の見本を選ばず要求全体の 503、notFound は 404、list の empty は空の一覧、create の empty は normal と同じ", async () => {
+    expect(createDoc?.failures.length).toBeGreaterThan(0);
+    expect(await dummyClient("error").call("fixture_notes.create", [CREATE_ITEM])).toEqual({ ok: false, status: 503, reason: "unavailable" });
     expect(await dummyClient("notFound").call("fixture_notes.create", [CREATE_ITEM])).toEqual({
       ok: true,
       results: [{ ok: false, status: 404, reason: "not_found" }],
@@ -162,11 +194,135 @@ describe("createDummyTransport", () => {
   });
 
   it("形の未定の操作と、failures が 0 件の操作の error は要求全体の unavailable の 503", async () => {
-    const pending = createOperationClient(createDummyTransport({ "projects.get": null }, () => "normal"), OPERATIONS);
+    const pending = createOperationClient(createDummyTransport({ "projects.get": null }, () => pickOf()), OPERATIONS);
     expect(await pending.call("projects.get", [{} as never])).toEqual({ ok: false, status: 503, reason: "unavailable" });
     const noFailures = { "fixture_notes.list": { ...listDoc, failures: [] } as DummyDoc };
     expect(await dummyClient("error", noFailures).call("fixture_notes.list", [LIST_ITEM])).toEqual({ ok: false, status: 503, reason: "unavailable" });
     const noNormal = { "fixture_notes.list": { ...listDoc, normal: [] } as DummyDoc };
     expect(await dummyClient("normal", noNormal).call("fixture_notes.list", [LIST_ITEM])).toEqual({ ok: false, status: 503, reason: "unavailable" });
+  });
+});
+
+describe("pickDummy", () => {
+  const docs = Object.fromEntries(SCREEN_FIXTURE_OPERATIONS.map((op) => [op.name, buildDummy(op)])) as Record<string, DummyDoc>;
+  const doc = (name: string): DummyDoc => {
+    const d = docs[name];
+    if (d === undefined) throw new Error(`ダミーが無い: ${name}`);
+    return d;
+  };
+  const KEY = "01935b4e-7c2a-7d10-8f3e-0000000000aa";
+  const answerItem = (answer: string) => ({ answer, review_id: REVIEW_ID, version: 1, idempotency_key: KEY });
+  const listItem = { thread_id: THREAD_ID, cursor: null };
+  const getItem = { review_id: REVIEW_ID };
+  // 組（読み出しの名前・対象の ID）ごとの書いた後の記録
+  const logOf = (entries: Record<string, readonly AfterEntry[]>) => (op: string, id: string) => entries[`${op} ${id}`] ?? [];
+  const approved: AfterEntry[] = [{ write: "fixture_reviews.answer", discriminator: "approved", kind: "modify", rowId: REVIEW_ID }];
+  const listBody = (res: { body: unknown }) => res.body as { ok: true; items: Array<Record<string, unknown>> };
+
+  it("1: つながっていなければ送らない（送り手が投げる）", async () => {
+    const transport = createDummyTransport(docs, () => pickOf({ offline: true }));
+    await expect(transport(FIXTURE_REVIEW_GET, [getItem])).rejects.toThrow(TypeError);
+  });
+
+  it("2〜4: error・notFound・empty は書いた後の記録より先に効く", () => {
+    const after = logOf({ [`fixture_reviews.get ${REVIEW_ID}`]: approved });
+    const get = doc("fixture_reviews.get");
+    expect(pickDummy(get, FIXTURE_REVIEW_GET, getItem, pickOf({ scenario: "error", after }))).toEqual({
+      status: 503,
+      body: { type: "about:blank", status: 503, reason: "unavailable" },
+    });
+    expect(pickDummy(get, FIXTURE_REVIEW_GET, getItem, pickOf({ scenario: "notFound", after }))).toEqual({ status: 200, body: { ok: false, status: 404, reason: "not_found" } });
+    expect(pickDummy(get, FIXTURE_REVIEW_GET, getItem, pickOf({ scenario: "empty", after }))).toEqual({ status: 200, body: get.empty });
+    const list = doc("fixture_comments.list");
+    const created = logOf({ [`fixture_comments.list ${THREAD_ID}`]: [{ write: "fixture_comments.create", kind: "create", nth: 1, resultId: CREATED_COMMENT_IDS[0] ?? "" }] });
+    expect(pickDummy(list, FIXTURE_COMMENT_LIST, listItem, pickOf({ scenario: "empty", after: created }))).toEqual({ status: 200, body: { ok: true, items: [], next_cursor: null } });
+  });
+
+  it("5: 1 件の読み出しは、判別値ごとの書いた後の見本の、並びの最後の書き込みの見本を返す", () => {
+    const get = doc("fixture_reviews.get");
+    const rejected: AfterEntry = { write: "fixture_reviews.answer", discriminator: "rejected", kind: "modify", rowId: REVIEW_ID };
+    const after = logOf({ [`fixture_reviews.get ${REVIEW_ID}`]: [...approved, rejected] });
+    expect(pickDummy(get, FIXTURE_REVIEW_GET, getItem, pickOf({ after }))).toEqual({ status: 200, body: get.after["fixture_reviews.answer.rejected"]?.[0 as never] });
+    for (const scenario of ["normal", "slow"] as const) {
+      const body = pickDummy(get, FIXTURE_REVIEW_GET, getItem, pickOf({ scenario, after: logOf({ [`fixture_reviews.get ${REVIEW_ID}`]: approved }) })).body;
+      expect(body).toMatchObject({ item: { state: "approved" } });
+    }
+  });
+
+  it("5: 一覧は normal の行に作った行を順に足し、変えた行だけを替えて足す行を記録の順に足す", () => {
+    const list = doc("fixture_comments.list");
+    const entries: AfterEntry[] = [
+      { write: "fixture_comments.create", kind: "create", nth: 1, resultId: CREATED_COMMENT_IDS[0] ?? "" },
+      { write: "fixture_comments.create", kind: "create", nth: 2, resultId: CREATED_COMMENT_IDS[1] ?? "" },
+      { write: "fixture_comments.withdraw", kind: "modify", rowId: CREATED_COMMENT_IDS[1] ?? "" },
+    ];
+    const body = listBody(pickDummy(list, FIXTURE_COMMENT_LIST, listItem, pickOf({ after: logOf({ [`fixture_comments.list ${THREAD_ID}`]: entries }) })));
+    expect(body.items.map((r) => r["comment_id"])).toEqual([...NORMAL_COMMENT_IDS, CREATED_COMMENT_IDS[0], CREATED_COMMENT_IDS[1], expect.any(String)]);
+    expect(body.items.map((r) => r["withdrawn_at"] !== null)).toEqual([false, false, false, true, false]);
+    expect(body.items[4]?.["withdraws"]).toBe(CREATED_COMMENT_IDS[1]);
+    expect(resultSchemaOf(FIXTURE_COMMENT_LIST).safeParse(body).success).toBe(true);
+    // 見本の値を書き換えない
+    expect(list.normal[0]).toEqual(FIXTURE_COMMENT_LIST.examples?.normal?.[0]);
+  });
+
+  it("6: 役割の見本は role で選び、プロジェクト別の見本はアイテムの project_ids が 1 つのときにその鍵で選ぶ", () => {
+    const teams = doc("fixture_teams.list");
+    const roleOf = (role: "owner" | "member") => listBody(pickDummy(teams, FIXTURE_TEAM_LIST, { cursor: null }, pickOf({ role }))).items[0]?.["my_role"];
+    expect(roleOf("owner")).toBe("owner");
+    expect(roleOf("member")).toBe("member");
+    const boards = doc("fixture_boards.list");
+    for (const project of [PROJECT_A, PROJECT_B]) {
+      const body = listBody(pickDummy(boards, FIXTURE_BOARD_LIST, { project_ids: [project], cursor: null }, pickOf()));
+      expect(body).toEqual(boards.byProject?.[project]?.[0]);
+      expect(body.items.every((r) => r["project_id"] === project)).toBe(true);
+    }
+    expect(pickDummy(boards, FIXTURE_BOARD_LIST, { project_ids: [`prj_${UUID_V7}`], cursor: null }, pickOf()).body).toEqual({ ok: false, status: 404, reason: "not_found" });
+    expect(pickDummy(boards, FIXTURE_BOARD_LIST, { project_ids: [PROJECT_A, PROJECT_B], cursor: null }, pickOf()).body).toEqual(boards.normal[0]);
+  });
+
+  it("書き込みは k 件目に k 件目の成功の結果を返し、見本の上限を超えると要求全体の 503", () => {
+    const create = doc("fixture_comments.create");
+    const item = { body: "a", thread_id: THREAD_ID, idempotency_key: KEY };
+    const made = (n: number): AfterEntry[] =>
+      Array.from({ length: n }, (_, i) => ({ write: "fixture_comments.create", kind: "create", nth: i + 1, resultId: CREATED_COMMENT_IDS[i] ?? "" }));
+    const pickAt = (n: number) => pickOf({ after: logOf({ [`fixture_comments.list ${THREAD_ID}`]: made(n) }) });
+    expect(pickDummy(create, FIXTURE_COMMENT_CREATE, item, pickAt(0)).body).toEqual(create.normal[0]);
+    expect(pickDummy(create, FIXTURE_COMMENT_CREATE, item, pickAt(2)).body).toEqual(create.normal[2]);
+    expect(pickDummy(create, FIXTURE_COMMENT_CREATE, item, pickAt(CREATED_COMMENT_IDS.length)).status).toBe(503);
+  });
+
+  it("同じ冪等の鍵の 2 回目は 1 回目の成功の結果を返し、1 回だけ返す値を null にする", () => {
+    const onceOp = defineOperation({ ...FIXTURE_REVIEW_ANSWER, onceOnly: ["item.version"], result: okItem(z.strictObject({ review_id: z.string(), version: z.int().nullable() })) });
+    const first = { ok: true, item: { review_id: REVIEW_ID, version: 7 } };
+    const replayed = pickDummy(doc("fixture_reviews.answer"), onceOp, answerItem("approved"), pickOf({ replay: (key) => (key === KEY ? first : null), failure: "fixture_locked" }));
+    expect(replayed).toEqual({ status: 200, body: { ok: true, item: { review_id: REVIEW_ID, version: null } } });
+    expect(first.item.version).toBe(7);
+  });
+
+  it("failure は書き込みの failures にある理由だけを返し、読み出しと持たない理由には効かない", () => {
+    const answer = doc("fixture_reviews.answer");
+    expect(pickDummy(answer, FIXTURE_REVIEW_ANSWER, answerItem("approved"), pickOf({ failure: "fixture_locked" })).body).toEqual({ ok: false, status: 409, reason: "fixture_locked" });
+    expect(pickDummy(answer, FIXTURE_REVIEW_ANSWER, answerItem("approved"), pickOf({ failure: "no_such_reason" })).body).toEqual(answer.normal[0]);
+    const get = doc("fixture_reviews.get");
+    expect(pickDummy(get, FIXTURE_REVIEW_GET, getItem, pickOf({ failure: "not_found" })).body).toEqual(get.normal[0]);
+  });
+
+  it("in_progress は同じ鍵の 2 回目から成功、in_progress_stuck は 409 のまま", () => {
+    const answer = doc("fixture_reviews.answer");
+    const inProgress = { ok: false, status: 409, reason: "in_progress" };
+    for (const [failure, second] of [
+      ["in_progress", answer.normal[0]],
+      ["in_progress_stuck", inProgress],
+    ] as const) {
+      expect(pickDummy(answer, FIXTURE_REVIEW_ANSWER, answerItem("approved"), pickOf({ failure, attempt: () => 1 })).body, failure).toEqual(inProgress);
+      expect(pickDummy(answer, FIXTURE_REVIEW_ANSWER, answerItem("approved"), pickOf({ failure, attempt: () => 2 })).body, failure).toEqual(second);
+    }
+  });
+
+  it("送り手は要求の 1 つでも要求全体の誤りなら、その誤りを返す", async () => {
+    const transport = createDummyTransport(docs, () => pickOf({ scenario: "error" }));
+    expect(await transport(FIXTURE_REVIEW_GET, [getItem])).toMatchObject({ status: 503 });
+    const ok = createDummyTransport(docs, () => pickOf());
+    expect(await ok(FIXTURE_REVIEW_GET, [getItem, getItem])).toEqual({ status: 200, body: [doc("fixture_reviews.get").normal[0], doc("fixture_reviews.get").normal[0]] });
   });
 });

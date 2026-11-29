@@ -6,6 +6,7 @@ import { z } from "zod";
 import { EXIT_CODES } from "../src/exit-codes.ts";
 import type { OperationDef } from "../src/operation.ts";
 import { type Settings, settingsSchema } from "../src/settings.ts";
+import { GenerateError } from "./generate-error.ts";
 
 // 形の正本から生成物を作る（設定の 3 つと、操作の表からの generated/*）。手で直すと次の check で差が出るため、直すのは正本の側だけにする
 
@@ -31,9 +32,7 @@ const EXAMPLE: Settings = {
   ops: { notify_emails: [] },
 };
 
-export class GenerateError extends Error {
-  override name = "GenerateError";
-}
+export { GenerateError };
 
 type Mode = "write" | "check";
 
@@ -93,7 +92,7 @@ const SHOWN_PROBLEMS = 10;
 async function operationFiles(ops: readonly OperationDef[]): Promise<Array<[string, string]>> {
   // 操作の表とデータの読み込みの誤り（印の食い違い）も、ここで投げて終了コード 2 にするため、組む関数は呼ぶときに読む
   const a = await import("./artifacts.ts");
-  const problems = a.checkExamples(ops);
+  const problems = [...a.checkExamples(ops), ...a.checkAfter(ops)];
   if (problems.length > 0) {
     const shown = problems.slice(0, SHOWN_PROBLEMS).map((p) => `${p.operation} の ${p.scene}[${p.index}]: ${p.problem}`);
     throw new GenerateError(`見本の照らしで ${problems.length} 件の問題がある\n${shown.join("\n")}`);
@@ -108,6 +107,7 @@ async function operationFiles(ops: readonly OperationDef[]): Promise<Array<[stri
     [`${GENERATED_DIR}/routes.json`, json(a.buildRoutes(ops))],
     [`${GENERATED_DIR}/reasons.json`, json(a.buildReasons(ops))],
     [`${GENERATED_DIR}/pending.json`, json(a.buildPending(ops))],
+    [`${GENERATED_DIR}/input-fields.md`, a.buildInputFields(ops)],
     [`${DUMMY_DIR}/index.json`, json(index)],
     ...dummies.flatMap(([name, doc]): Array<[string, string]> => (doc === null ? [] : [[`${DUMMY_DIR}/${name}.json`, json(doc)]])),
   ];

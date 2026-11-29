@@ -29,12 +29,12 @@
 | 値の形 | `utcDateTime`・`calendarMonth`・`money`・`currencyCode`・`languageTag`・`timeZone`・`githubRepo`・`githubIssueRef`・`itemsArray` | `packages/contracts/src/values.ts` |
 | ID の形・token の形 | `ID_KINDS`・`idOf`・`delegationToken`・`machineToken` | `src/ids.ts`・`src/tokens.ts` |
 | 理由のコードの共通の集まり | `REQUEST_REASONS`・`ITEM_REASONS`・`ReasonDef` | `src/reasons.ts` |
-| 操作の定義の枠 | `defineOperation`・`pendingShape`・`isPending`・`okItem`・`okList`・`itemFailure`・`resultSchemaOf`・`itemReasonsOf` | `src/operation.ts` |
+| 操作の定義の枠 | `defineOperation`・`pendingShape`・`isPending`・`okItem`・`okList`・`itemFailure`・`resultSchemaOf`・`itemReasonsOf`・`itemWith`・`keepsAccessReason`・`AFTER_ROWS` | `src/operation.ts` |
 | 操作の表 | `OPERATIONS`・`operationByName`・`operationByRoute` | `src/operations/` |
 | データのファイル | `RETRY_POLICIES`・`SECRET_SHAPES`・`NDF_CONTRACTS`・`PLANS` | `src/data.ts`・`data/*.json` |
 | NDF の契約の値 | `ndfContractSet`・`ndfAnswerWord` | `src/ndf.ts` |
-| 生成 | `generateArtifacts`・`build*`・`checkExamples`・`fakeExamples` | `scripts/generate.ts`・`scripts/artifacts.ts` |
-| 操作を呼ぶ口 | `createOperationClient`・`httpTransport`・`createDummyTransport` | `src/client.ts` |
+| 生成 | `generateArtifacts`・`build*`・`checkExamples`・`checkAfter`・`fakeExamples` | `scripts/generate.ts`・`scripts/artifacts.ts` |
+| 操作を呼ぶ口 | `createOperationClient`・`httpTransport`・`createDummyTransport`・`pickDummy` | `src/client.ts` |
 | 行の形・テーブルの仕様 | 行ごとの zod・`TABLES`・`TableSpec` | `src/rows/*.ts`・`src/tables.ts` |
 | 行の版の読み手と書き手 | `rowCodec`・`readRow`・`writeRow`・`rowReplaceOf`・`repairIdentity` | `src/row-codec.ts` |
 | 横断の部品 | 下の「横断の部品」の表 | `packages/core/src/` |
@@ -184,12 +184,14 @@ graph LR
 | 12 | `idempotencyKey` | 冪等キーを持つか | 偽 |
 | 13 | `onceOnly` | 1 回だけ返す値の、成功の結果の中の場所（`item.token` の形）。冪等キーの 2 回目はこの場所だけを `null` にする | `[]` |
 | 14 | `item`・`result` | zod か `PendingShape`。`result` は `okItem`・`okList` が作る成功の封筒 | — |
-| 15 | `reasons` | 操作ごとの理由のコード（`ITEM_REASONS` と同じコードは書けない） | `[]` |
-| 16 | `auditKeys` | 記録の行に写すアイテムの鍵の名前 | `[]` |
-| 17 | `order` | 一覧の並びの説明（`list` だけ） | `null` |
-| 18 | `examples` | `{ normal?, edge?, empty? }`。書いた場面だけ、生成した見本を上書きする | `null` |
-| 19 | `description_en` | 英語の説明 | `"<verb> <entity>"` |
-| 20 | `owner` | 受け持つ課題 `#<番号>` | — |
+| 15 | `fields` | 入力欄の項目だけの形。`z.strictObject` か、`z.strictObject` だけの `z.discriminatedUnion`。入力欄どうしの条件（差し戻しのときだけ理由が必須など）は判別つきの union の枝で書く。`item` は `itemWith(fields, <ルートの ID・照合の値・冪等キー>)` で組む | `null` |
+| 16 | `after` | 書いた後に変わる読み出しの並び。1 件は `{ read: <読み出しの操作の名前>, target: "item.<項目>" か "result.item.<項目>", discriminator?: <fields の判別の鍵> }` | `[]` |
+| 17 | `reasons` | 操作ごとの理由のコード（`ITEM_REASONS` と同じコードは書けない）。権限の喪失を示さない理由は `keepsAccess: true` を持つ | `[]` |
+| 18 | `auditKeys` | 記録の行に写すアイテムの鍵の名前 | `[]` |
+| 19 | `order` | 一覧の並びの説明（`list` だけ） | `null` |
+| 20 | `examples` | `{ normal?, edge?, empty?, byRole?, after?, byProject? }`。書いた場面だけ、生成した見本を上書きする。`byRole` は席の役割ごと（`owner`・`member`）の `normal`、`byProject` はプロジェクトの ID ごとの一覧の見本、`after` は書いた後の読み出しの見本である。`after` の鍵は `<書き込みの操作の名前>` か `<書き込みの操作の名前>.<判別値>` で、値は行を作る書き込みなら k 件目の行（一覧）か結果（1 件）の並び、既にある行を変える書き込みなら行の ID を鍵にした `{ row, appended? }`（変えた後の行と足す行）の表 | `null` |
+| 21 | `description_en` | 英語の説明 | `"<verb> <entity>"` |
+| 22 | `owner` | 受け持つ課題 `#<番号>` | — |
 
 `defineOperation` は、次のどれかに当たる定義をモジュールの読み込みで例外にする（`check` の型検査とテストが先に落とす）。
 
@@ -197,9 +199,14 @@ graph LR
 - 読む操作が冪等キーか全部か無かを持つ
 - `humanOnly` が `always` で `mcpRead` が無い、または `never` で `mcpRead` がある
 - `onceOnly` の場所が成功の結果に無い・`null` を受けない・冪等キーの無い操作に書いてある
+- `fields` がオブジェクトでも判別つきの union でもない、または refinement（`refine`・`superRefine`・`z.custom`）を中に持つ（refinement の条件は JSON Schema と OpenAPI に出ないため）
+- `after` を読む操作が持つ。`after` の読み出しの名前の形が違う。`target` が `item.<項目>`・`result.item.<項目>` の形でない、またはその項目がアイテムにも結果にも無い。`discriminator` が `fields` の判別つきの union の判別の鍵でない
+- `examples.byRole` が `owner` と `member` の両方を配列で持たない。`examples.byProject` を一覧でない操作が持つ。`examples.after` を書く操作が持つ、またはその鍵の形が違う
 - `result` が成功の封筒の決まりを外れる。決まりは、`ok` を `z.literal(true)` で持つ `z.strictObject` であること、`list` は `ok`・`items`（配列）・`next_cursor`（文字列か `null`）を省けない項目で持つこと、ほかの動詞は `ok`・`item`（オブジェクトか、オブジェクトだけの和）を持つこと、入口 `user` はこのほかのキーを持たないこと、どの封筒も失敗のキー（`status`・`reason`・`fields`）を持たないこと
 
 アイテムの結果の zod は `resultSchemaOf(op)` で、`ok` を判別の鍵にした成功の封筒と失敗の和である。失敗の側は `itemFailure(itemReasonsOf(op))` で、理由ごとに `status` と `reason` を `z.literal` で縛ったオブジェクトを `reason` で判別する和にしたものである。`itemReasonsOf(op)` は、`ITEM_REASONS` のうちその操作に当たるもの（`when` で決まる）に `op.reasons` を続けた配列で、結果の形・`generated/reasons.json`・失敗のダミーはどれもこれから作る。型は `ItemOf<"<操作>">`・`ResultOf<"<操作>">`（`z.infer`）で引く。形の未定の操作に `resultSchemaOf` を呼ぶと投げ、その操作の `ResultOf` は失敗の側だけになる（成功の側の `ResultShapeOf` が `PendingShape` を外して `never` になる）。`ReasonsOf<Op>` は `readonly [ReasonDef, ...ReasonDef[]]` で、`ITEM_REASONS` の 3 つの常に入る理由があるため空にならない。型の上では理由を `ReasonDef` に広げるため、`ResultOf` の失敗の側は `{ ok: false; status; reason: string; fields? }` になり、理由ごとの `status` と `reason` の組は実行時の zod の和が縛る。型引数は、操作ごとの理由をリテラルで残す形へ後で絞っても呼び手の書き方が変わらないように置いている。
+
+`itemWith(fields, extra)` は、入力欄の形に `extra` の項目を足したアイテムの形を `z.strictObject` で作る。判別つきの union は枝ごとに足して同じ判別の鍵の union にする（zod の `pick`・`extend` は判別つきの union を受けないため、union へは掛けない）。`extra` の鍵が入力欄と重なると投げる。`keepsAccessReason(op, code)` は、`itemReasonsOf(op)` のうちそのコードの理由が `keepsAccess` の印を持つかを返し、操作が持たない理由は偽である。共通の理由では `role_insufficient` が印を持つ。`AFTER_ROWS`（5）は、行を作る書き込みの成功の結果と読み出しの側の書いた後の行の見本の件数で、生成とダミーの両方が読む。
 
 `OPERATIONS` は全体の設計の操作の一覧の表の順（F1〜F20 の表の上から、続けてランナー・手元のマシン）に並べ、名前とルートの重なりを読み込みで例外にする。今の生成物（`generated/routes.json`）では、操作は 90（入口 `user` 77・`runner` 10・`machine` 3）で、`waiting_counts.get` のほかは形の未定である。DB の用意のタスクのルートは持たない（DB セットアップ関数は HTTP のルートを持たず非同期で呼ばれる。[DB セットアップ関数](db-prep-function.md)）。
 
@@ -270,25 +277,37 @@ flowchart LR
 | `mcp-tools.json` | 人だけでない入口 `user` の操作のツールの定義（名前・説明・入力・出力・注記）。今は 45 件 | #11 の `createMcpHandler`・#1 の対応の検査 |
 | `routes.json` | 操作ごとの `{method: "POST", path, operation, endpoint}`。GitHub の Webhook は載せない（I12 の外で、#5 が足す） | `ApiRoutes`・#1 の対応の検査 |
 | `reasons.json` | `{"request": […], "item": […], "operations": {"<操作>": […]}}`。`operations` の値は `itemReasonsOf(op)` の `code` と `status` | 画面の翻訳のファイルの鍵の検査（#12） |
-| `dummy/<操作>.json`・`dummy/index.json` | 操作ごとの `normal`・`empty`・`edge`・`failures` と、操作の名前からファイルへの対応。形の未定の操作は作らない（今は `index.json` と `waiting_counts.get.json`） | 画面のダミーの送信部品（#12・#28） |
+| `input-fields.md` | `fields` を持つ操作ごとの、入力欄・型・必須・上限の Markdown の表。判別つきの union は枝ごとに行を出す。表に出せない型（`z.date` など）は生成を止める | 設計書と画面の文言を書く人 |
+| `dummy/<操作>.json`・`dummy/index.json` | 操作ごとの `normal`・`empty`・`edge`・`failures`・`byRole`・`after`・`byProject` と、操作の名前からファイルへの対応。形の未定の操作は作らない（今は `index.json` と `waiting_counts.get.json`） | 画面のダミーの送信部品（#12・#28） |
 | `pending.json` | 形の未定の操作と受け持つ課題 | 計画 |
 
-MCP のツールの入力の形はアイテムの形を持たず、`{"items": {"type": "array", "minItems": 1, "maxItems": <MAX_ITEMS か allOrNothing.maxItems>}}` を必須に持つオブジェクトである。出力の形は結果の配列の JSON Schema で、MCP の仕様 2026-07-28 版が `structuredContent` に配列を許すことに合わせている。注記は `readOnlyHint`（`access` が `read`）・`idempotentHint`（冪等キーを持つ）・`destructiveHint`（動詞が `delete`・`remove`・`cancel`・`revoke`）である。
+MCP のツールの入力の形は、`{"items": {"type": "array", "minItems": 1, "maxItems": <MAX_ITEMS か allOrNothing.maxItems>, "items": <アイテムの形>}}` を必須に持つオブジェクトである。アイテムの形は `operations.schema.json` の `<操作>.item` と同じ値で、中の `$ref` を `#/properties/items/items` を根に付け替える。形の未定の操作は `{"not": {}}` である。出力の形は結果の配列の JSON Schema で、MCP の仕様 2026-07-28 版が `structuredContent` に配列を許すことに合わせている。注記は `readOnlyHint`（`access` が `read`）・`idempotentHint`（冪等キーを持つ）・`destructiveHint`（動詞が `delete`・`remove`・`cancel`・`revoke`）である。
 
 ダミーデータの中身は次のとおりである。
 
 | 場面 | 作り方 |
 | --- | --- |
-| `normal`（3 件）・`edge`（上の端と下の端の 2 件） | `examples` があればそれを、無ければ `fakeExamples` が結果の zod から `zod-schema-faker`（`zod-schema-faker/v4`）で作る。種は操作の名前の SHA-256 の頭 8 桁。端の値は、文字列・配列・数を形の上限と下限へ寄せ、省ける項目を置く（上）・省く（下）。倍数の制約がある数は範囲の内側で端に最も近い倍数を選ぶ。メール・アカウント ID・接頭辞の形は、生成の前に形の木を写して作り物の値（`ops@example.com`・`123456789012`・`acme`）の literal へ置き換える（`zod-schema-faker` の上書きはメールに届かないため）。再帰する形の深い層も同じく置き換える |
+| `normal`（3 件。`after` を持つ書き込みは `AFTER_ROWS` 件）・`edge`（上の端と下の端の 2 件） | `examples` があればそれを、無ければ `fakeExamples` が結果の zod から `zod-schema-faker`（`zod-schema-faker/v4`）で作る。種は操作の名前の SHA-256 の頭 8 桁。端の値は、文字列・配列・数を形の上限と下限へ寄せ、省ける項目を置く（上）・省く（下）。倍数の制約がある数は範囲の内側で端に最も近い倍数を選ぶ。メール・アカウント ID・接頭辞の形は、生成の前に形の木を写して作り物の値（`ops@example.com`・`123456789012`・`acme`）の literal へ置き換える（`zod-schema-faker` の上書きはメールに届かないため）。再帰する形の深い層も同じく置き換える |
 | `empty`（アイテム 1 個に返す結果 1 件） | `examples.empty` があれば動詞によらずそれ（`null` なら空の場面を持たない）。無ければ `list` は `{"ok": true, "items": [], "next_cursor": null}`、`get` は 404 `not_found` の失敗、ほかは `null`。`ok`・`items`・`next_cursor` のほかに必須の項目を持つ `list` は、空の一覧での値を生成で決めず、`examples.empty` を必須にする |
 | `failures` | `itemReasonsOf(op)` の理由ごとに 1 件。どれも `resultSchemaOf` の zod を通る |
+| `byRole`・`after`・`byProject` | `examples` に書いた値。書かなければ `null`・`{}`・`null` |
 
-`checkExamples` は見本（`normal`・`edge`・`null` でない `empty`）を次で検査し、問題が 1 つでもあれば `generateArtifacts` が書かずに終了コード 2 で止まる。検査は文字列と数の値に加えて、オブジェクトのキーも見る。診断は操作の名前・場面と位置・違反の種類だけを持ち、当たった値を含めない（標準エラーに出て CI のログに残るため）。
+`checkExamples` は見本（`normal`・`edge`・`null` でない `empty`・`byRole.owner`・`byRole.member`・`byProject.<ID>`・`after.<名前>`）を次で検査し、問題が 1 つでもあれば `generateArtifacts` が書かずに終了コード 2 で止まる。検査は文字列と数の値に加えて、オブジェクトのキーも見る。診断は操作の名前・場面と位置・違反の種類だけを持ち、当たった値を含めない（標準エラーに出て CI のログに残るため）。
 
 - 結果の zod を通らない
 - 秘密の形の値に当たる
 - 12 桁の数で `123456789012` でない
 - `@` を含む値で、ドメインが `example.com` でない
+- `byProject` の見本の一覧の行の `project_id` が鍵と違う
+
+一覧の操作の `after` の値（作った行・変えた行・足す行）は一覧の要素の形で、1 件の読み出しの `after` の値は結果の形で照らす。
+
+`checkAfter` は書き込みの `after` を次で検査し、問題があれば同じく書かずに止まる。
+
+- `read` の操作が操作の表に無い
+- 読み出しの側に、`<書き込みの名前>`（判別値を持たないとき）か、`fields` の判別の枝のすべての値の `<書き込みの名前>.<判別値>` の見本が無い
+- 一覧の読み出しの、行を作る書き込みの見本で、書き込みの k 件目の成功の結果の `item` と読み出しの k 件目の行（k は 1〜`AFTER_ROWS`）の ID（最初の `_id` の項目）が無いか違う
+- 一覧の読み出しの、既にある行を変える書き込みの見本の鍵が、一覧に現れうる行（`normal` の行と、行を作る書き込みの見本の行）の ID とそろわない。足す行が鍵の行の ID を項目に持たない
 
 `generated/dummy/` の直下の `.json` で、どの操作にも当たらないファイル（古いダミー）は、`check` で差に数え、`write` で消す。
 
@@ -300,7 +319,8 @@ MCP のツールの入力の形はアイテムの形を持たず、`{"items": {"
 | --- | --- |
 | `createOperationClient(transport)` | `call(name, items)` がアイテムの配列（1 個以上。型は `ItemOf<N>`）を送り、応答を結果の zod で検証して `{ ok: true; results }`（要求と同じ数・同じ順）を返す。要求全体の誤りは `{ ok: false; status; reason }` で、HTTP の状態が 200 でなく、本文が problem の形（`type: "about:blank"`・`status`・`reason`）で、本文の `status` が HTTP の状態と同じで、組が `REQUEST_REASONS` にあるときだけ受ける。ほかの非 200 の応答と、結果の zod に合わない応答は `{ ok: false; status: 0; reason: "response_invalid" }` を返す。例外は投げない |
 | `httpTransport({ baseUrl, fetch, token })` | `POST <baseUrl>/v1/<entity>/<verb>` に `Authorization: Bearer` と JSON の本文で送る |
-| `createDummyTransport(dummies, scenario)` | 生成したダミーから、要求の各アイテムに結果を 1 件ずつ組み、`{ status: 200, body: <要求と同じ件数・同じ順の配列> }` を返す。場面は呼ぶたびに `scenario()` で読む。`i` 番目の結果は、`normal`・`slow` で `normal[i % 件数]`（待ちは画面の基盤が足す）、`empty` で `empty`（`null` なら `normal` と同じ）、`error` で `failures[i % 件数]`、`notFound` で 404 `not_found`。ダミーの無い操作（形の未定）・`normal` が 0 件・`error` で `failures` が 0 件のときは要求全体の 503 `unavailable` |
+| `createDummyTransport(dummies, pick)` | 生成したダミーから、要求の各アイテムに `pickDummy` で結果を 1 件ずつ選び、`{ status: 200, body: <要求と同じ件数・同じ順の配列> }` を返す。選び方（`DummyPick`）は呼ぶたびに `pick()` で読む。`offline` なら fetch と同じく `TypeError` を投げて送らない。ダミーの無い操作（形の未定）と、アイテムの 1 つでも要求全体の誤りを選んだときは、その要求全体の誤り（503 `unavailable`）を返す |
+| `pickDummy(doc, op, item, pick, index?)` | アイテム 1 件に返すものを見本から選ぶ。値を作らず、行を絞らず、見本の値を書き換えない。順は、`scenario=error` で要求全体の 503 `unavailable`（`failures` は選ばない）、`notFound` でアイテムの 404 `not_found` である。書き込みは続けて、冪等キーの成功の結果（`pick.replay`）があればそれを `onceOnly` の場所を `null` にして返し、`pick.failure` が `failures` にある理由ならその失敗を返す（`in_progress` は同じキーの 2 回目から成功、`in_progress_stuck` は 409 `in_progress` のまま。回数は `pick.attempt`）。`empty` は `null` でない `empty`、ほかは成功の見本で、`after` を持つ書き込みは反映先の組の作った件数 k に `normal[k]` を返し、見本の件数を超えれば要求全体の 503 である。読み出しは、`empty` で `empty`（`null` なら `normal`）を返す。ほかは、`byProject` を持ちアイテムの `project_ids` が 1 つならその鍵の見本（鍵が無ければアイテムの 404）、`byRole` を持てば `pick.role` の見本、無ければ `normal[index % 件数]` を元にする。アイテムの文字列の項目の値を対象の ID として `pick.after(<操作>, <ID>)` の記録があれば、記録を先頭から当てはめる。一覧は元の行に作った行を順に足し、変えた行を `row` に替えて `appended` を足す。1 件の読み出しは見本のある最後の書き込みの見本を返す |
 
 場面の値（`normal`・`empty`・`error`・`slow`・`notFound`）は [画面のダミーデータで作り切る段](../design/screens.md#ダミーデータで作り切る段) の値である。
 
