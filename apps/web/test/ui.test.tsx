@@ -66,6 +66,13 @@ describe("枠", () => {
     expect(render(frame({ counts: null })).host.querySelector("[data-count]")).toBeNull();
   });
 
+  it("行き先の名前は見える文字から取り（aria-label で見える数と食い違わせない）、待ちの数は説明に出す", () => {
+    const { host } = render(frame({ counts: { waiting: 3, stopped: 0 } }));
+    const approvals = host.querySelector('[data-nav="approvals"]');
+    expect(items(host).filter((e) => e.hasAttribute("aria-label"))).toEqual([]);
+    expect(document.getElementById(approvals?.getAttribute("aria-describedby") ?? "")?.textContent).toBe("待っているもの 3 件");
+  });
+
   it("プロジェクトを選んでいなければ、スプリントは場所の一覧を開く", () => {
     const { host } = render(frame({ places: [{ to: "/t/team_1", name: "acme" }] }));
     const sprints = host.querySelector('[data-nav="sprints"]');

@@ -40,10 +40,11 @@ export function AppFrame({ current, places, counts: frameCounts, sprintsPath, ba
   const item = ({ id, path, mark }: (typeof ITEMS)[number]) => {
     const count = counts[id] ?? 0;
     const described = `${menu}-${id}`;
+    // 名前は見える行き先の文字から取る。aria-label で上書きすると、見える数と名前が食い違う（WCAG 2.5.3）。
+    // 待ちの数は説明にだけ出し、名前と読み上げの本文に重ねない
     const common = {
       "data-nav": id,
       className: "nd-nav-item",
-      "aria-label": t(`nav.${id}`),
       "aria-current": current === id ? ("page" as const) : undefined,
       "aria-describedby": count > 0 ? described : undefined,
     };
@@ -56,7 +57,7 @@ export function AppFrame({ current, places, counts: frameCounts, sprintsPath, ba
             <span data-count aria-hidden="true" className="nd-count">
               {count > 99 ? "99+" : count}
             </span>
-            <span id={described} className="nd-visually-hidden">
+            <span id={described} aria-hidden="true" className="nd-visually-hidden">
               {t("nav.waiting", { count })}
             </span>
           </>
