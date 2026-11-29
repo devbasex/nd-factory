@@ -1,0 +1,971 @@
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
+import type { RouteClient, ScreenIo } from "../../app/operations.ts";
+import type { ApiReply, SessionOwner } from "../../offline/api-transport.ts";
+import { AUTHZ_GENERATION_KEY, bumpGeneration, type GenerationStore, localGeneration } from "../../offline/authz-generation.ts";
+import { retryUntilFrom } from "../../offline/send-wait.ts";
+import { kindDefOf, projectIdsOf, type SnapshotKind } from "../../offline/snapshot-kinds.ts";
+import type { ReadTicket, ScreenRead } from "../../offline/sync.ts";
+import type { RouteId } from "../../routes/route-table.ts";
+
+// 画面の読み出し（#28 の詳細設計の「読み出し」）。写しがあれば先に出し、裏で読み直した結果を状態に分け、
+// そろえ方の判定（apply）を通ったものだけを表示に反映する。写しの書き換えはそろえ方に任せ、ここでは書かない
+
+// 画面が見えている間に失効の世代を確かめる間隔。表示中の DOM を保留へ切り替えるまでの最大の遅れ
+const AUTHZ_POLL_MS = 1_000;
+// 認証の取り直しの後に、同じ読み出しを送り直す回数
+const AUTH_RETRY = 1;
+
+type OkRead = Extract<ScreenRead, { kind: "ok" }>;
+type Response = Extract<ApiReply, { kind: "response" }>;
+
+// ---- 失効の世代 ----
+
+export type AuthzGeneration = {
+  // localStorage の nd-authz-gen を同期で読む。キーが無ければ 0、読めないか壊れていれば null
+  read(): number | null;
+  bump(): Promise<number>;
+  // 世代が変わったときだけ呼ぶ
+  subscribe(cb: () => void): () => void;
+};
+
+type EventTarget = Pick<Window, "addEventListener" | "removeEventListener">;
+
+export type AuthzGenerationDeps = {
+  store: GenerationStore;
+  // storage と focus のイベントを受ける窓
+  window: EventTarget;
+  document: Pick<Document, "visibilityState" | "addEventListener" | "removeEventListener">;
+  timers: { setInterval(fn: () => void, ms: number): number; clearInterval(id: number): void };
+};
+
+// 世代の変化を、storage イベント・見えている間の AUTHZ_POLL_MS ごとの確かめ・見える状態に戻ったとき・focus で知らせる
+export function createAuthzGeneration(d: AuthzGenerationDeps): AuthzGeneration {
+  const listeners = new Set<() => void>();
+  let last = d.store.read();
+  let stop: (() => void) | null = null;
+  const check = () => {
+    const now = d.store.read();
+    if (now === last) return;
+    last = now;
+    for (const cb of [...listeners]) cb();
+  };
+  const onStorage = (event: Event) => {
+    const key = (event as StorageEvent).key;
+    if (key === null || key === undefined || key === AUTHZ_GENERATION_KEY) check();
+  };
+  const onVisible = () => {
+    if (d.document.visibilityState === "visible") check();
+  };
+  const listen = () => {
+    d.window.addEventListener("storage", onStorage);
+    d.window.addEventListener("focus", check);
+    d.document.addEventListener("visibilitychange", onVisible);
+    const timer = d.timers.setInterval(onVisible, AUTHZ_POLL_MS);
+    return () => {
+      d.window.removeEventListener("storage", onStorage);
+      d.window.removeEventListener("focus", check);
+      d.document.removeEventListener("visibilitychange", onVisible);
+      d.timers.clearInterval(timer);
+    };
+  };
+  return {
+    read: () => d.store.read(),
+    async bump() {
+      const next = await bumpGeneration(d.store);
+      check();
+      return next;
+    },
+    subscribe(cb) {
+      listeners.add(cb);
+      if (stop === null) {
+        last = d.store.read();
+        stop = listen();
+      }
+      return () => {
+        listeners.delete(cb);
+        if (listeners.size === 0 && stop !== null) {
+          stop();
+          stop = null;
+        }
+      };
+    },
+  };
+}
+
+let windowGeneration: AuthzGeneration | null = null;
+
+// 画面の localStorage の世代。タブに 1 つ
+function defaultGeneration(): AuthzGeneration {
+  windowGeneration ??= createAuthzGeneration({
+    store: localGeneration(),
+    window,
+    document,
+    timers: { setInterval: (fn, ms) => window.setInterval(fn, ms), clearInterval: (id) => window.clearInterval(id) },
+  });
+  return windowGeneration;
+}
+
+// ---- メモリの保留 ----
+
+// projects.list の全ページを読んだ結果。読み切れなければ failed
+export type ProjectsCheck = { kind: "ok"; projectIds: readonly string[] } | { kind: "failed" };
+
+export type MemoryHold = {
+  // 端末のデータを使えないときの拒否と 404。そのプロジェクトを保留し、世代を進めてほかのタブへ合図し、読み直す
+  hold(projectId: string): Promise<void>;
+  // 表示してよいか。hold は確かめ直すまでの保留、drop は読み直しで返らなかった
+  verdict(projectId: string): "show" | "hold" | "drop";
+  subscribe(cb: () => void): () => void;
+  // 保留があれば projects.list を全ページ読み直す
+  recheck(): Promise<void>;
+  // 世代の変化とフォーカスの戻りを受け始める
+  start(): () => void;
+};
+
+export function createMemoryHold(d: {
+  generation: AuthzGeneration;
+  refresh: () => Promise<ProjectsCheck>;
+  visibility: Pick<Document, "addEventListener" | "removeEventListener" | "visibilityState">;
+}): MemoryHold {
+  const held = new Set<string>();
+  const gone = new Set<string>();
+  const listeners = new Set<() => void>();
+  // 合図を受けた。どのプロジェクトが失効したかを知らないので、表示中のすべてを保留する
+  let all = false;
+  // 合図の後の読み直しで返ったプロジェクト。ここに無いプロジェクトは出さない
+  let allowed: ReadonlySet<string> | null = null;
+  // このタブが進めた世代。自分の合図では、ほかのプロジェクトまで保留しない
+  let own: number | null = null;
+  let checking: Promise<void> | null = null;
+  let again = false;
+
+  const notify = () => {
+    for (const cb of [...listeners]) cb();
+  };
+
+  async function readOnce(): Promise<void> {
+    const pending = [...held];
+    const wasAll = all;
+    const result = await d.refresh();
+    // 途中のページの失敗では、保留を続ける
+    if (result.kind !== "ok") return;
+    const ids = new Set(result.projectIds);
+    for (const id of pending) {
+      held.delete(id);
+      if (!ids.has(id)) gone.add(id);
+    }
+    for (const id of [...gone]) if (ids.has(id)) gone.delete(id);
+    if (wasAll) {
+      all = false;
+      allowed = ids;
+    } else if (allowed !== null) allowed = ids;
+    notify();
+  }
+
+  const recheck = async (): Promise<void> => {
+    if (!all && held.size === 0) return;
+    if (checking !== null) {
+      again = true;
+      return checking;
+    }
+    checking = (async () => {
+      do {
+        again = false;
+        await readOnce();
+      } while (again && (all || held.size > 0));
+    })().finally(() => {
+      checking = null;
+    });
+    return checking;
+  };
+
+  // 世代を進めている間に届いた知らせ。進め終えてから、自分の世代と違えば合図として扱う
+  let bumping = 0;
+  let missed = false;
+  const onSignal = () => {
+    if (bumping > 0) {
+      missed = true;
+      return;
+    }
+    if (d.generation.read() === own) return;
+    all = true;
+    notify();
+    void recheck();
+  };
+
+  return {
+    async hold(projectId) {
+      held.add(projectId);
+      gone.delete(projectId);
+      notify();
+      bumping++;
+      try {
+        own = await d.generation.bump();
+      } finally {
+        bumping--;
+      }
+      if (missed && bumping === 0) {
+        missed = false;
+        onSignal();
+      }
+      await recheck();
+    },
+    verdict(projectId) {
+      if (gone.has(projectId)) return "drop";
+      if (all || held.has(projectId)) return "hold";
+      if (allowed !== null && !allowed.has(projectId)) return "drop";
+      return "show";
+    },
+    subscribe(cb) {
+      listeners.add(cb);
+      return () => void listeners.delete(cb);
+    },
+    recheck,
+    start() {
+      const stop = d.generation.subscribe(onSignal);
+      const onFocus = () => {
+        if (d.visibility.visibilityState === "visible") void recheck();
+      };
+      d.visibility.addEventListener("visibilitychange", onFocus);
+      d.visibility.addEventListener("focus", onFocus);
+      return () => {
+        stop();
+        d.visibility.removeEventListener("visibilitychange", onFocus);
+        d.visibility.removeEventListener("focus", onFocus);
+      };
+    },
+  };
+}
+
+// ---- 応答の分け方 ----
+
+export type ReadVerdict =
+  | { kind: "rows" | "empty"; results: readonly unknown[] }
+  | { kind: "notFound" }
+  | { kind: "error"; status: number | null; retryAfter: string | null; date: string | null }
+  | { kind: "auth"; reason: string; owner: SessionOwner }
+  | { kind: "aborted" };
+
+type ItemResult = { ok: true; item?: unknown; items?: unknown[]; next_cursor?: string | null } | { ok: false; status: number; reason: string };
+
+// 応答を行あり・空・エラー・見つからない・認証・送っていないに分ける。1 つでもアイテムの 404 があれば見つからない
+export function classifyRead(reply: ApiReply, verb: "get" | "list"): ReadVerdict {
+  if (reply.kind === "aborted") return { kind: "aborted" };
+  if (reply.kind === "network") return { kind: "error", status: null, retryAfter: null, date: null };
+  const { result } = reply;
+  if (!result.ok) {
+    if (reply.status === 401) return { kind: "auth", reason: result.reason, owner: reply.owner };
+    return { kind: "error", status: result.status === 0 ? null : result.status, retryAfter: reply.retryAfter, date: reply.date };
+  }
+  const items = result.results as readonly ItemResult[];
+  if (items.some((item) => !item.ok && item.status === 404)) return { kind: "notFound" };
+  if (items.some((item) => !item.ok)) return { kind: "error", status: null, retryAfter: null, date: reply.date };
+  const empty = verb === "list" && items.every((item) => item.ok && (item.items ?? []).length === 0);
+  return { kind: empty ? "empty" : "rows", results: items };
+}
+
+// ---- 認証 ----
+
+type ScreenAuth = ScreenIo["auth"];
+
+// 401 を、送ったセッションが今のものかで分けて扱う。前のセッションの 401 で今のセッションからサインアウトさせない
+export async function handleAuthReply(reply: ApiReply, auth: ScreenAuth, returnTo: string): Promise<"retry" | "signin" | "ignored"> {
+  if (reply.kind !== "response" || reply.status !== 401 || reply.result.ok) return "ignored";
+  // 送ったセッションが現行でない（切り替えの後に届いた）なら、その応答だけを捨てる
+  if (!(await auth.isCurrent(reply.owner))) return "ignored";
+  if (reply.result.reason === "session_ended") {
+    await auth.sessionEnded(reply.owner);
+    return "signin";
+  }
+  if (await auth.refresh()) return "retry";
+  await auth.signin(returnTo);
+  return "signin";
+}
+
+// ---- ページ ----
+
+// 続きのページを並びの順を保って足し、上限を超えた最も古い行を落とす。append は新しい順の一覧（末尾が古い）、
+// prepend は時系列の昇順で過去へ遡る一覧（先頭が古い）
+export function mergePage(prev: unknown[], page: unknown[], order: "append" | "prepend", limit: number | undefined): unknown[] {
+  if (order === "append") {
+    const merged = [...prev, ...page];
+    return limit === undefined ? merged : merged.slice(0, limit);
+  }
+  const merged = [...page, ...prev];
+  return limit === undefined || merged.length <= limit ? merged : merged.slice(merged.length - limit);
+}
+
+// ---- 写しへ置く単位 ----
+
+type RouteOp<R extends RouteId> = Parameters<RouteClient<R>["call"]>[0];
+
+type ReadOp<R extends RouteId> = {
+  op: RouteOp<R>;
+  // 読む条件のアイテム。続きのページは cursor を足して送る
+  item: Readonly<Record<string, unknown>>;
+  // all は next_cursor が null になるまで読む。first は最初のページだけ読み、続きは loadMore で読む
+  pages?: "all" | "first";
+  // perProject のとき、このアイテムの写しの対象。対象の ID は `<prefix>:<プロジェクトの ID>`
+  perProject?: { kind: SnapshotKind; prefix: string };
+};
+
+// 操作の名前を鍵にした、読めた結果（get は item、list は行の配列）
+type ReadParts = Readonly<Record<string, unknown>>;
+
+export type ReadSpec<R extends RouteId, T> = {
+  reads: readonly [ReadOp<R>, ...ReadOp<R>[]];
+  // 1 件にまとめて写しへ置く対象（「写しへ置く単位」の表の行）
+  snapshot?: { kind: SnapshotKind; targetId: string };
+  // 全件を確かめた一覧（R3 の sprints.list）。返らなかった詳細に削除の印を付ける
+  listScope?: { kind: SnapshotKind; projectId: string; idOf: (row: unknown) => string };
+  order?: "append" | "prepend";
+  // R16 のプロジェクトごとの読み分け。今見られるプロジェクトを projects.list の全ページで決める
+  perProject?: { projects: () => Promise<ProjectsCheck> };
+  // 対象が属するプロジェクト。404 を受けたときに保留へ渡す。無ければ前の値から集める
+  projectId?: string;
+  // 画面一覧の「オフライン」の列
+  offline?: "readable" | "unreadable";
+  // サインインの戻り先
+  returnTo: string;
+  select: (parts: ReadParts) => T;
+};
+
+export type ReadPart = { kind: "ok"; value: unknown; complete: boolean } | { kind: "error" } | { kind: "notFound" };
+
+type ReadGroup = {
+  snapshot?: { kind: SnapshotKind; targetId: string };
+  projectId?: string;
+  // 読み出しの操作の名前ごとの結果
+  parts: ReadonlyMap<string, ReadPart>;
+  // 前の写しの値。読めなかった部分を残すのに使う
+  previous: unknown;
+};
+
+export type ReadResults = { groups: readonly ReadGroup[] };
+
+// 写しの 1 件の値を、操作の名前を鍵にした値へ戻す。操作が 1 つなら値そのものがその操作の結果
+function partsOf(ops: readonly string[], value: unknown): Record<string, unknown> {
+  if (value === null || value === undefined) return {};
+  if (ops.length === 1) return { [ops[0]!]: value };
+  return typeof value === "object" ? { ...(value as Record<string, unknown>) } : {};
+}
+
+function snapshotValueOf(ops: readonly string[], parts: Record<string, unknown>): unknown {
+  return ops.length === 1 ? parts[ops[0]!] : parts;
+}
+
+// 1 つの画面の読み出しの結果を、写しの種類と対象の ID の組に組む。読めなかった部分は前の値のまま残す
+export function toScreenRead<R extends RouteId>(spec: ReadSpec<R, unknown>, results: ReadResults): OkRead {
+  const out: OkRead = { kind: "ok", snapshots: [], lists: [], missing: [] };
+  for (const group of results.groups) {
+    if (group.snapshot === undefined) continue;
+    const ops = [...group.parts.keys()];
+    const statuses = [...group.parts.values()];
+    if (statuses.some((p) => p.kind === "notFound")) {
+      const projectId = group.projectId ?? projectIdsOf(group.snapshot.kind, group.previous)[0];
+      if (projectId !== undefined) out.missing.push({ ...group.snapshot, projectId });
+      continue;
+    }
+    if (!statuses.some((p) => p.kind === "ok")) continue;
+    const parts = partsOf(ops, group.previous);
+    for (const [op, part] of group.parts) if (part.kind === "ok") parts[op] = part.value;
+    out.snapshots.push({ ...group.snapshot, value: snapshotValueOf(ops, parts) });
+  }
+  const scope = spec.listScope;
+  const main = results.groups[0]?.parts.get(spec.reads[0].op);
+  // 途中のページまでの一覧は渡さない
+  if (scope !== undefined && main?.kind === "ok" && main.complete && Array.isArray(main.value)) {
+    out.lists.push({ scope: { kind: scope.kind, projectId: scope.projectId }, ids: main.value.map(scope.idOf) });
+  }
+  return out;
+}
+
+// ---- 状態 ----
+
+export type ReadState<T> =
+  | { kind: "loading" }
+  | {
+      kind: "rows";
+      value: T;
+      // 写しを出している（読み直しの前か、読み直せなかった）
+      stale: boolean;
+      // 読み直せなかった時刻
+      failedAt: number | null;
+      // perProject のとき、一時的に読めなかったプロジェクトの数
+      unreadProjects?: number;
+      generation: number;
+    }
+  | { kind: "empty"; value: T; generation: number }
+  | { kind: "error" }
+  | { kind: "notFound" }
+  | { kind: "offline"; value: T | null }
+  | { kind: "held" };
+
+export type ScreenReadView<T> = ReadState<T> & {
+  reload(): void;
+  // first で読んだ一覧の続きがあれば読み足す
+  loadMore: (() => void) | null;
+};
+
+// 内側の状態。parts は描き分けの前の値で、プロジェクトの照合に使う
+type Inner = {
+  state: ReadState<ReadParts>;
+  projects: readonly string[];
+  cursors: Readonly<Record<string, string | null>>;
+};
+
+const LOADING: Inner = { state: { kind: "loading" }, projects: [], cursors: {} };
+
+export type ReadOptions = {
+  generation?: AuthzGeneration;
+  // 端末のデータを使えないときのメモリの保留
+  hold?: MemoryHold;
+};
+
+type Fetched = { verdict: ReadVerdict; value: unknown; cursor: string | null };
+
+// 同じ操作とアイテムの組の読み出しは、進行中の 1 つにまとめる
+const inflight = new WeakMap<object, Map<string, Promise<ApiReply>>>();
+
+function callShared<R extends RouteId>(client: RouteClient<R>, op: RouteOp<R>, item: unknown): Promise<ApiReply> {
+  let byKey = inflight.get(client);
+  if (byKey === undefined) {
+    byKey = new Map();
+    inflight.set(client, byKey);
+  }
+  const key = `${op}\u0000${JSON.stringify(item)}`;
+  const found = byKey.get(key);
+  if (found !== undefined) return found;
+  const map = byKey;
+  const call = (client.call as unknown as (n: string, items: readonly [unknown]) => Promise<ApiReply>)(op, [item]).finally(() =>
+    map.delete(key),
+  );
+  map.set(key, call);
+  return call;
+}
+
+const verbOf = (op: string): "get" | "list" => (op.endsWith(".list") ? "list" : "get");
+
+function pageOf(verdict: ReadVerdict): { value: unknown; cursor: string | null } {
+  if (verdict.kind !== "rows" && verdict.kind !== "empty") return { value: undefined, cursor: null };
+  const first = verdict.results[0] as Extract<ItemResult, { ok: true }> | undefined;
+  if (first?.items !== undefined) return { value: first.items, cursor: first.next_cursor ?? null };
+  return { value: first?.item, cursor: null };
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+export function useScreenRead<R extends RouteId, T>(
+  spec: ReadSpec<R, T>,
+  client: RouteClient<R>,
+  io: ScreenIo,
+  options: ReadOptions = {},
+): ScreenReadView<T> {
+  const generation = options.generation ?? defaultGeneration();
+  const hold = options.hold;
+  const [inner, setInner] = useState<Inner>(LOADING);
+  const innerRef = useRef(inner);
+  innerRef.current = inner;
+  const specRef = useRef(spec);
+  specRef.current = spec;
+  // 対象ごとの最後に反映した送信の順番（端末のデータを使えないとき）
+  const order = useRef({ sent: 0, applied: 0 });
+  const [round, setRound] = useState(0);
+  const key = useMemo(
+    () => JSON.stringify([spec.reads.map((r) => [r.op, r.item, r.pages, r.perProject]), spec.snapshot, spec.listScope?.projectId]),
+    [spec.reads, spec.snapshot, spec.listScope?.projectId],
+  );
+
+  const subscribe = useCallback(
+    (cb: () => void) => {
+      // 既に描いた DOM も、世代の変化を受けたら同期で保留の表示へ切り替える
+      const sync = () => flushSync(cb);
+      const stops = [generation.subscribe(sync), hold?.subscribe(sync) ?? (() => {})];
+      return () => stops.forEach((stop) => stop());
+    },
+    [generation, hold],
+  );
+  const current = useSyncExternalStore(subscribe, generation.read, generation.read);
+  // 保留の判定を描くたびに読むため、保留の変化で描き直す
+  useSyncExternalStore(
+    subscribe,
+    () => (hold === undefined ? "" : inner.projects.map((p) => hold.verdict(p)).join()),
+    () => "",
+  );
+
+  useEffect(() => {
+    let alive = true;
+    const set = (next: Inner, sync = false) => {
+      if (!alive) return;
+      if (sync) flushSync(() => setInner(next));
+      else setInner(next);
+    };
+    void run(specRef.current, client, io, generation, hold, innerRef, order.current, set, () => alive).catch(() => {
+      if (alive && innerRef.current.state.kind === "loading") set({ ...LOADING, state: { kind: "error" } });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [key, round, client, io, generation, hold]);
+
+  const reload = useCallback(() => setRound((n) => n + 1), []);
+  // 描いていた値より世代が進んだ。保留の表示を描いたうえで、写しの判定か読み直しで確かめ直す
+  const valueGeneration = "generation" in inner.state ? inner.state.generation : null;
+  const outdated = valueGeneration !== null && current !== null && current > valueGeneration && inner.projects.length > 0;
+  useEffect(() => {
+    if (outdated) reload();
+  }, [outdated, current, reload]);
+  const view = describe(inner, current, hold, spec.select);
+  const loadMore = useMore(spec, client, io, generation, inner, setInner);
+  return { ...view, reload, loadMore };
+}
+
+// 内側の状態を描く状態へ。値の世代より今の世代が新しいか、世代を読めなければ、プロジェクトに属する値を描かない
+function describe<T>(inner: Inner, current: number | null, hold: MemoryHold | undefined, select: (p: ReadParts) => T): ReadState<T> {
+  const { state, projects } = inner;
+  const value = "value" in state ? state.value : null;
+  if (value !== null && projects.length > 0) {
+    const generationOf = "generation" in state ? state.generation : null;
+    if (current === null || (generationOf !== null && current > generationOf)) return { kind: "held" };
+    const verdicts = hold === undefined ? [] : projects.map((p) => hold.verdict(p));
+    if (verdicts.includes("hold")) return { kind: "held" };
+    if (verdicts.includes("drop")) return { kind: "notFound" };
+  }
+  switch (state.kind) {
+    case "rows":
+      return { ...state, value: select(state.value) };
+    case "empty":
+      return { ...state, value: select(state.value) };
+    case "offline":
+      return { kind: "offline", value: state.value === null ? null : select(state.value) };
+    default:
+      return state;
+  }
+}
+
+function opsOf<R extends RouteId>(spec: ReadSpec<R, unknown>): string[] {
+  return spec.reads.filter((r) => r.perProject === undefined).map((r) => r.op);
+}
+
+type Setter = (next: Inner, sync?: boolean) => void;
+
+async function run<R extends RouteId, T>(
+  spec: ReadSpec<R, T>,
+  client: RouteClient<R>,
+  io: ScreenIo,
+  generation: AuthzGeneration,
+  hold: MemoryHold | undefined,
+  ref: { current: Inner },
+  order: { sent: number; applied: number },
+  set: Setter,
+  alive: () => boolean,
+): Promise<void> {
+  const device = io.device;
+  const ops = opsOf(spec);
+  let shown: Inner | null = null;
+
+  // 1. 写しを先に出す
+  if (device !== null && spec.snapshot !== undefined) {
+    const found = await device.readSnapshot(spec.snapshot.kind, spec.snapshot.targetId);
+    if (!alive()) return;
+    if (found.kind === "session") return;
+    if (found.kind === "held") set({ ...LOADING, state: { kind: "held" } });
+    if (found.kind === "value") {
+      const parts = partsOf(ops, found.value);
+      shown = {
+        state: { kind: "rows", value: parts, stale: true, failedAt: null, generation: found.generation },
+        projects: projectIdsOf(spec.snapshot.kind, found.value),
+        cursors: {},
+      };
+      set(shown);
+    }
+  }
+
+  // 2. つながっていなければ読み直さない
+  if (!io.online()) {
+    const readable = (spec.offline ?? "readable") === "readable" && device !== null;
+    const memory = ref.current.state.kind === "rows" ? ref.current : null;
+    const base = readable ? shown : memory;
+    const value = base !== null && base.state.kind === "rows" ? base.state.value : null;
+    set({ state: { kind: "offline", value }, projects: base?.projects ?? [], cursors: {} });
+    return;
+  }
+
+  if (spec.perProject !== undefined) return runPerProject(spec, client, io, generation, hold, ref, order, set, alive);
+
+  // 3. 送る前に番号とセッションを取る
+  const ticket = await ticketOf(io, generation);
+  if (ticket === null || !alive()) return;
+  const sent = ++order.sent;
+
+  const fetched = new Map<string, Fetched>();
+  for (const read of spec.reads) {
+    const result = await fetchAll(client, read, read.item, io, spec.returnTo);
+    if (result === "stop" || !alive()) return;
+    fetched.set(read.op, result);
+  }
+
+  const mainOp = spec.reads[0].op;
+  const main = fetched.get(mainOp)!;
+  const parts = new Map<string, ReadPart>();
+  for (const [op, f] of fetched) parts.set(op, partOf(f));
+  const previous = shown !== null && shown.state.kind === "rows" ? snapshotValueOf(ops, { ...shown.state.value }) : null;
+  const read = toScreenRead(spec, {
+    groups: [{ snapshot: spec.snapshot, projectId: spec.projectId, parts, previous }],
+  });
+
+  // 読み直せなかった。写しを残し、上に「読み直せませんでした」を出す
+  if (main.verdict.kind === "error" || main.verdict.kind === "aborted") {
+    if (main.verdict.kind === "aborted") return;
+    if (shown !== null && shown.state.kind === "rows") set({ ...shown, state: { ...shown.state, failedAt: io.clock.epochMs() } });
+    else set({ ...LOADING, state: { kind: "error" } });
+    return;
+  }
+
+  if (main.verdict.kind === "notFound") {
+    await applyNotFound(spec, io, ticket, read, shown, hold, sent, order, set);
+    return;
+  }
+
+  const value: Record<string, unknown> = previous === null ? {} : partsOf(ops, previous);
+  for (const [op, part] of parts) if (part.kind === "ok") value[op] = part.value;
+  const projects = projectIdsOf(spec.snapshot?.kind ?? "section", value);
+  const cursors = Object.fromEntries([...fetched].map(([op, f]) => [op, f.cursor]));
+  const next = (gen: number): Inner => ({
+    state:
+      main.verdict.kind === "empty"
+        ? { kind: "empty", value, generation: gen }
+        : { kind: "rows", value, stale: false, failedAt: null, generation: gen },
+    projects,
+    cursors,
+  });
+
+  if (device !== null && "fetchSeq" in ticket) {
+    const result = await device.apply(ticket, read, projects.map((project) => ({ project })), () => {
+      const gen = generation.read();
+      if (gen !== null) set(next(gen), true);
+    });
+    if (!alive()) return;
+    if (result === "held") set({ ...LOADING, state: { kind: "held" } });
+    // 写しに残った新しい値か、削除の印のとおりの表示へ戻す
+    if (result === "dropped") await showStored(spec, io, ops, set);
+    return;
+  }
+
+  // 端末のデータを使えないとき。世代とセッションが送る前と同じで、後に送った応答を反映していなければ出す
+  const gen = generation.read();
+  if (gen === null || gen !== ticket.generation) {
+    set({ ...LOADING, state: { kind: "held" } });
+    await hold?.recheck();
+    return;
+  }
+  if (!(await io.auth.isCurrent(ticket.owner))) return;
+  if (sent <= order.applied) return;
+  order.applied = sent;
+  set(next(gen), true);
+}
+
+async function ticketOf(io: ScreenIo, generation: AuthzGeneration): Promise<ReadTicket | { generation: number | null; owner: SessionOwner } | null> {
+  if (io.device !== null) return io.device.begin();
+  const owner = io.auth.current();
+  return owner === null ? null : { generation: generation.read(), owner };
+}
+
+function partOf(f: Fetched): ReadPart {
+  if (f.verdict.kind === "notFound") return { kind: "notFound" };
+  if (f.verdict.kind === "rows" || f.verdict.kind === "empty") return { kind: "ok", value: f.value, complete: f.cursor === null };
+  return { kind: "error" };
+}
+
+// 1 つの読み出しを送る。pages が all なら全ページ読み、途中で失敗したらその読み出しをエラーにする。
+// 401 は送ったセッションで分け、取り直せたら 1 回だけ送り直す。サインインへ移るか前のセッションなら stop
+async function fetchAll<R extends RouteId>(
+  client: RouteClient<R>,
+  read: ReadOp<R>,
+  item: Readonly<Record<string, unknown>>,
+  io: ScreenIo,
+  returnTo: string,
+): Promise<Fetched | "stop"> {
+  const verb = verbOf(read.op);
+  let rows: unknown[] | null = null;
+  let cursor: string | null = null;
+  let verdict: ReadVerdict;
+  for (;;) {
+    let reply = await callShared(client, read.op, cursor === null ? item : { ...item, cursor });
+    for (let attempt = 0; ; attempt++) {
+      verdict = classifyRead(reply, verb);
+      if (verdict.kind !== "auth") break;
+      const handled = await handleAuthReply(reply, io.auth, returnTo);
+      if (handled !== "retry" || attempt >= AUTH_RETRY) return "stop";
+      reply = await callShared(client, read.op, cursor === null ? item : { ...item, cursor });
+    }
+    if (verdict.kind !== "rows" && verdict.kind !== "empty") return { verdict, value: undefined, cursor: null };
+    const page = pageOf(verdict);
+    if (!Array.isArray(page.value)) return { verdict, value: page.value, cursor: null };
+    rows = rows === null ? page.value : mergePage(rows, page.value, "append", undefined);
+    cursor = page.cursor;
+    if (cursor === null || read.pages !== "all") break;
+  }
+  const kind = rows.length === 0 ? "empty" : "rows";
+  return { verdict: { kind, results: (verdict as { results: readonly unknown[] }).results }, value: rows, cursor };
+}
+
+async function applyNotFound<R extends RouteId, T>(
+  spec: ReadSpec<R, T>,
+  io: ScreenIo,
+  ticket: ReadTicket | { generation: number | null; owner: SessionOwner },
+  read: OkRead,
+  shown: Inner | null,
+  hold: MemoryHold | undefined,
+  sent: number,
+  order: { sent: number; applied: number },
+  set: Setter,
+): Promise<void> {
+  const projectId = spec.projectId ?? shown?.projects[0];
+  const device = io.device;
+  if (device !== null && "fetchSeq" in ticket) {
+    const result = await device.apply(ticket, read, [], () => set({ ...LOADING, state: { kind: "notFound" } }, true));
+    if (result === "held") set({ ...LOADING, state: { kind: "held" } });
+    if (result === "dropped") await showStored(spec, io, opsOf(spec), set);
+    return;
+  }
+  if (!(await io.auth.isCurrent(ticket.owner))) return;
+  // 後に送った読み出しが 404 になった後に、古い成功を出さない
+  order.applied = Math.max(order.applied, sent);
+  set({ ...LOADING, state: { kind: "notFound" } }, true);
+  if (projectId !== undefined) await hold?.hold(projectId);
+}
+
+// apply が退けた応答の後に、写しに残った値を出し直す
+async function showStored<R extends RouteId, T>(spec: ReadSpec<R, T>, io: ScreenIo, ops: string[], set: Setter): Promise<void> {
+  if (io.device === null || spec.snapshot === undefined) return;
+  const found = await io.device.readSnapshot(spec.snapshot.kind, spec.snapshot.targetId);
+  if (found.kind === "value") {
+    set({
+      state: { kind: "rows", value: partsOf(ops, found.value), stale: false, failedAt: null, generation: found.generation },
+      projects: projectIdsOf(spec.snapshot.kind, found.value),
+      cursors: {},
+    });
+  } else if (found.kind === "held") set({ ...LOADING, state: { kind: "held" } });
+  else if (found.kind === "none") set({ ...LOADING, state: { kind: "notFound" } });
+}
+
+// ---- R16 のプロジェクトごとの読み分け ----
+
+type ProjectOutcome = { kind: "ok"; value: unknown } | { kind: "notFound" } | { kind: "temporary" };
+
+async function sendPerProject<R extends RouteId>(
+  client: RouteClient<R>,
+  read: ReadOp<R>,
+  projects: readonly string[],
+  io: ScreenIo,
+): Promise<Map<string, ProjectOutcome>> {
+  const out = new Map<string, ProjectOutcome>();
+  const itemOf = (p: string) => ({ ...read.item, project_ids: [p] });
+  const call = (ps: readonly string[]) =>
+    (client.call as unknown as (n: string, items: readonly unknown[]) => Promise<ApiReply>)(read.op, ps.map(itemOf));
+  const take = (ps: readonly string[], reply: Response) => {
+    const results = reply.result.ok ? (reply.result.results as readonly ItemResult[]) : [];
+    ps.forEach((p, i) => {
+      const r = results[i];
+      if (r === undefined) out.set(p, { kind: "temporary" });
+      else if (r.ok) out.set(p, { kind: "ok", value: r.items ?? r.item });
+      else out.set(p, r.status === 404 ? { kind: "notFound" } : { kind: "temporary" });
+    });
+  };
+  if (projects.length === 0) return out;
+  let reply = await call(projects);
+  // 要求全体の 429 は分けず、待ってから同じリクエストを 1 回送る
+  if (reply.kind === "response" && reply.status === 429) {
+    const now = io.clock.epochMs();
+    await sleep(Math.max(0, retryUntilFrom(reply.retryAfter, reply.date, now, 0).retryUntil - now));
+    reply = await call(projects);
+  }
+  if (reply.kind === "response" && reply.result.ok) {
+    take(projects, reply);
+    return out;
+  }
+  const whole = reply.kind === "network" || (reply.kind === "response" && reply.status >= 500);
+  if (!whole) {
+    for (const p of projects) out.set(p, { kind: "temporary" });
+    return out;
+  }
+  // 要求全体の 5xx・通信の失敗は、プロジェクトごとのリクエストに分けて送り直し、失敗したプロジェクトを特定する
+  for (const p of projects) {
+    const single = await call([p]);
+    if (single.kind === "response" && single.result.ok) take([p], single);
+    else out.set(p, { kind: "temporary" });
+  }
+  return out;
+}
+
+async function runPerProject<R extends RouteId, T>(
+  spec: ReadSpec<R, T>,
+  client: RouteClient<R>,
+  io: ScreenIo,
+  generation: AuthzGeneration,
+  hold: MemoryHold | undefined,
+  ref: { current: Inner },
+  order: { sent: number; applied: number },
+  set: Setter,
+  alive: () => boolean,
+): Promise<void> {
+  const check = spec.perProject!;
+  const ticket = await ticketOf(io, generation);
+  if (ticket === null) return;
+  const sent = ++order.sent;
+  const listed = await check.projects();
+  if (!alive()) return;
+  if (listed.kind !== "ok") {
+    // 表示中の行を出したまま「読み直せませんでした」。数は出さない
+    const shown = ref.current;
+    if (shown.state.kind === "rows") set({ ...shown, state: { ...shown.state, failedAt: io.clock.epochMs(), unreadProjects: undefined } });
+    else set({ ...LOADING, state: { kind: "error" } });
+    return;
+  }
+  const projects = listed.projectIds;
+  const reads = spec.reads.filter((r) => r.perProject !== undefined);
+  const outcomes = new Map<string, Map<string, ProjectOutcome>>();
+  for (const read of reads) outcomes.set(read.op, await sendPerProject(client, read, projects, io));
+  if (!alive()) return;
+
+  const temporary = new Set<string>();
+  const notFound = new Set<string>();
+  for (const byProject of outcomes.values()) {
+    for (const [p, o] of byProject) {
+      if (o.kind === "temporary") temporary.add(p);
+      if (o.kind === "notFound") notFound.add(p);
+    }
+  }
+  // 一時的に失敗したプロジェクトは、今も見られるかを読み直してから数える
+  let counted = new Set<string>();
+  if (temporary.size > 0) {
+    const again = await check.projects();
+    if (again.kind === "ok") {
+      const ids = new Set(again.projectIds);
+      for (const p of temporary) {
+        if (ids.has(p)) counted.add(p);
+        else notFound.add(p);
+      }
+    } else counted = new Set();
+  }
+
+  // 写しの対象ごとにまとめる
+  const groups: (ReadGroup & { projectId: string })[] = [];
+  const keyOf = (r: ReadOp<R>, p: string) => `${r.perProject!.kind}\u0000${r.perProject!.prefix}:${p}`;
+  const byTarget = new Map<string, { snapshot: { kind: SnapshotKind; targetId: string }; projectId: string; parts: Map<string, ReadPart> }>();
+  for (const p of projects) {
+    for (const read of reads) {
+      const k = keyOf(read, p);
+      let g = byTarget.get(k);
+      if (g === undefined) {
+        g = { snapshot: { kind: read.perProject!.kind, targetId: `${read.perProject!.prefix}:${p}` }, projectId: p, parts: new Map() };
+        byTarget.set(k, g);
+      }
+      const o = outcomes.get(read.op)?.get(p);
+      g.parts.set(read.op, o?.kind === "ok" ? { kind: "ok", value: o.value, complete: true } : notFound.has(p) ? { kind: "notFound" } : { kind: "error" });
+    }
+  }
+  // 数えるプロジェクトの行は、前の写しから出す
+  const stored = new Map<string, unknown>();
+  if (io.device !== null) {
+    for (const g of byTarget.values()) {
+      if (!counted.has(g.projectId)) continue;
+      const found = await io.device.readSnapshot(g.snapshot.kind, g.snapshot.targetId);
+      if (found.kind === "value") stored.set(`${g.snapshot.kind}\u0000${g.snapshot.targetId}`, found.value);
+    }
+  }
+  for (const g of byTarget.values()) {
+    groups.push({ ...g, previous: stored.get(`${g.snapshot.kind}\u0000${g.snapshot.targetId}`) ?? null });
+  }
+  const read = toScreenRead(spec as ReadSpec<R, unknown>, { groups });
+
+  // 成功したプロジェクトの行と、数えるプロジェクトの前の写しの行をつなぐ
+  const value: Record<string, unknown[]> = {};
+  for (const g of groups) {
+    for (const [op, part] of g.parts) {
+      const rows = part.kind === "ok" ? part.value : counted.has(g.projectId) ? partsOf([...g.parts.keys()], g.previous)[op] : undefined;
+      if (Array.isArray(rows)) value[op] = [...(value[op] ?? []), ...rows];
+      else value[op] ??= [];
+    }
+  }
+  const shownProjects = groups
+    .filter((g) => !notFound.has(g.projectId) && (!temporary.has(g.projectId) || counted.has(g.projectId)))
+    .map((g) => g.projectId);
+  const empty = Object.values(value).every((rows) => rows.length === 0);
+  const next = (gen: number): Inner => ({
+    state: empty
+      ? { kind: "empty", value, generation: gen }
+      : { kind: "rows", value, stale: false, failedAt: null, unreadProjects: counted.size, generation: gen },
+    projects: [...new Set(shownProjects)],
+    cursors: {},
+  });
+
+  if (io.device !== null && "fetchSeq" in ticket) {
+    const result = await io.device.apply(ticket, read, [...new Set(shownProjects)].map((project) => ({ project })), () => {
+      const gen = generation.read();
+      if (gen !== null) set(next(gen), true);
+    });
+    if (result === "held") set({ ...LOADING, state: { kind: "held" } });
+    return;
+  }
+  const gen = generation.read();
+  if (gen === null || gen !== ticket.generation || !(await io.auth.isCurrent(ticket.owner)) || sent <= order.applied) return;
+  order.applied = sent;
+  set(next(gen), true);
+  for (const p of notFound) await hold?.hold(p);
+}
+
+// ---- 読み足し ----
+
+function useMore<R extends RouteId, T>(
+  spec: ReadSpec<R, T>,
+  client: RouteClient<R>,
+  io: ScreenIo,
+  generation: AuthzGeneration,
+  inner: Inner,
+  setInner: (next: Inner) => void,
+): (() => void) | null {
+  const read = spec.reads.find((r) => r.pages === "first" && typeof inner.cursors[r.op] === "string");
+  const busy = useRef(false);
+  if (read === undefined || inner.state.kind !== "rows" || !io.online()) return null;
+  const cursor = inner.cursors[read.op]!;
+  return () => {
+    if (busy.current) return;
+    busy.current = true;
+    void (async () => {
+      try {
+        const ticket = await ticketOf(io, generation);
+        if (ticket === null) return;
+        const fetched = await fetchAll(client, { ...read, pages: "first" }, { ...read.item, cursor }, io, spec.returnTo);
+        if (fetched === "stop" || !Array.isArray(fetched.value)) return;
+        const state = inner.state;
+        if (state.kind !== "rows") return;
+        const limit = spec.snapshot === undefined ? undefined : kindDefOf(spec.snapshot.kind)?.limit;
+        const prev = state.value[read.op];
+        const rows = mergePage(Array.isArray(prev) ? prev : [], fetched.value, spec.order ?? "append", limit);
+        const value = { ...state.value, [read.op]: rows };
+        const next = (gen: number): Inner => ({
+          ...inner,
+          state: { ...state, value, generation: gen },
+          cursors: { ...inner.cursors, [read.op]: fetched.cursor },
+        });
+        const ops = opsOf(spec);
+        if (io.device !== null && "fetchSeq" in ticket && spec.snapshot !== undefined) {
+          const ok: OkRead = { kind: "ok", snapshots: [{ ...spec.snapshot, value: snapshotValueOf(ops, value) }], lists: [], missing: [] };
+          await io.device.apply(ticket, ok, inner.projects.map((project) => ({ project })), () => {
+            const gen = generation.read();
+            if (gen !== null) flushSync(() => setInner(next(gen)));
+          });
+          return;
+        }
+        const gen = generation.read();
+        if (gen === null || gen !== ticket.generation || !(await io.auth.isCurrent(ticket.owner))) return;
+        flushSync(() => setInner(next(gen)));
+      } finally {
+        busy.current = false;
+      }
+    })();
+  };
+}
