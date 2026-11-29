@@ -69,6 +69,8 @@ describe("defineOperation", () => {
     expect(op.fields).toBeNull();
     expect(op.after).toEqual([]);
     expect(op.targetId).toBeNull();
+    expect(op.rowId).toBeNull();
+    expect(op.secretInput).toBe(false);
     expect(op.description_en).toBe("get sprints");
     expect(op.owner).toBe("#6");
   });
@@ -94,6 +96,8 @@ describe("defineOperation", () => {
       "fields",
       "after",
       "targetId",
+      "rowId",
+      "secretInput",
       "reasons",
       "auditKeys",
       "order",

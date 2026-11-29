@@ -113,7 +113,7 @@ export type OperationDef<N extends string = string, I extends Shape = Shape, R e
   // 行が所属先の ID（thread_id など）も持つ一覧は、これを書いて行自身の ID を示す。生成の照らし・ダミーの書き込みと読み直しが同じ項目を使う
   readonly rowId: string | null;
   // アイテムに秘密の値か認可の情報（持ち込みのキー・送信先の値・認可コードなど）を含む操作か。
-  // ダミーの再送の記録（dummyReplayOf）に sealed の印を付け、呼び手は端末の暗号化（apps/web の offline/crypto.ts の seal）を通してだけ残す
+  // ダミーの再送の記録（dummyReplayOf）は、この印によらず、どの操作の記録も呼び手が端末の暗号化（apps/web の offline/crypto.ts の seal）を通してだけ残す
   readonly secretInput: boolean;
   readonly reasons: readonly ReasonDef[];
   readonly auditKeys: readonly string[];
@@ -322,6 +322,15 @@ export function listRowIdFieldOf(op: OperationDef): string | null {
 // 行の、行自身の ID の項目（listRowIdFieldOf）の文字列の値。取れなければ null
 export function rowIdOf(value: unknown, field: string | null): string | null {
   return field === null ? null : stringAt(value, field);
+}
+
+// 一覧の行の所属のプロジェクトの ID の項目。プロジェクト別の見本（byProject）の鍵と照らす。
+// 生成の照らし（artifacts.ts）とダミーの書き込みと読み直し（client.ts）が、どちらもこの項目と projectOf で所属を決める
+export const PROJECT_FIELD = "project_id";
+
+// 行の、所属のプロジェクトの ID（PROJECT_FIELD）の文字列の値。取れなければ null
+export function projectOf(row: unknown): string | null {
+  return stringAt(row, PROJECT_FIELD);
 }
 
 // 1 回だけ返す値を null に替えた写し（冪等の鍵の 2 回目に返す値）。場所は操作の定義の onceOnly（"item.token" の形）だけで、

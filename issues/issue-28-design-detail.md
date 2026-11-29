@@ -876,16 +876,16 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
 | `createDummyTransport` | `packages/contracts/src/client.ts` | 変更 | `(dummies: Readonly<Record<string, DummyDoc \| null>>, pick: () => DummyPick) => Transport` | 要求ごとに `pick` を読み、`pickDummy` が選んだ見本を返す |
-| `pickDummy` | 同上 | 新設 | `(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPick) => { status: number; body: unknown }` | 設計文書の「ダミーのクエリパラメータ」の選択順の表のとおり、要求全体の 503・アイテムの 404・空・書いた後・役割・`failure` のどれを返すかを決める。書き込みの前に `pick.replay(op.name, idempotency_key)` で確定記録を取得し、入力の指紋（`itemFingerprintOf`。呼び手が先に求めて渡す）が一致すれば保存した結果を返し、記録も件数も増やさない（`onceOnly` の項目は `null`）。指紋が違えばアイテムの 422 `idempotency_key_reused` を返す。`byProject` を持つ一覧では、アイテムの `project_ids` が 1 つだけならその鍵の見本を返し、鍵が無ければアイテムの 404 にする。行を絞らない |
+| `pickDummy` | 同上 | 新設 | `(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPick, at?: PickAt) => { status: number; body: unknown }` | 設計文書の「ダミーのクエリパラメータ」の選択順の表のとおり、要求全体の 503・アイテムの 404・空・書いた後・役割・`failure` のどれを返すかを決める。書き込みの前に `pick.replay(op.name, idempotency_key)` で確定記録を取得し、入力の指紋が記録の指紋と一致すれば保存した結果を返し、記録も件数も増やさない（`onceOnly` の項目は `null`）。指紋が違えばアイテムの 422 `idempotency_key_reused` を返す。指紋は非同期で求めるため、`pickDummy` の中では求めない。再送を照合するときは、呼び手が第 5 引数の `at.fingerprint` に `await itemFingerprintOf(item)` の値を渡す（`PickAt` は `{ index?, created?, ops?, docs?, fingerprint? }`。ほかの項目は要求の中の位置・同じ要求で作った件数・操作の表・反映先の読み出しのダミー）。確定記録があるのに `at.fingerprint` が無ければ、照合できないので `TypeError` を投げる。`byProject` を持つ一覧では、アイテムの `project_ids` が 1 つだけならその鍵の見本を返し、鍵が無ければアイテムの 404 にする。行を絞らない |
 | `createDummyApp` | `apps/web/src/dummy/dummy-client.ts` | 変更 | `(url: URL, win: Pick<Window, "sessionStorage" \| "document">) => DummyApp` | URL の値を読み、ダミーの fetch・認証・つながり・端末のデータ・今のログインの外しの入口を返す。仮の表示データと固定の枠を消す |
 | `readDummyParams` | 同上 | 新設 | `(url: URL) => DummyParams` | `scenario`・`connection`・`role`・`failure` を読み、知らない値を既定に倒す |
-| `createAfterLog` | 同上 | 新設 | `(storage: Pick<Storage, "getItem" \| "setItem" \| "removeItem">, params: DummyParams) => AfterLog` | 書き込みの成功を `after` の組ごとに、成功した順の並びで記録する。行を作る書き込みは何件目かと成功の結果の ID を、既にある行を変える書き込みは変える行の ID（取り下げならアイテムの `message_id`）を持つ。冪等キーごとの再送の記録を `dummyReplayOf` で作って残し（`replay`。アイテムの指紋と、`onceOnly` の場所を `null` にした成功の結果だけを持つ）、同じキーの 2 回目には記録を足さない。アイテムに秘密の値か認可の情報を含む操作（`secretInput`。持ち込みのキー・送信先の値・`logins.create` の認可コード）の記録は `sealed: true` を持つ。この記録は `sessionStorage` に平文で書かず、端末の暗号化（`apps/web/src/offline/crypto.ts` の `seal`）を通して残し、同じ冪等キーの送り直しにも確定した結果を返す。`in_progress` の回数を数える。URL の値が前と違えば記録を消す。見本の上限で処理できない書き込みを、記録の前に判定する（`accepts`） |
+| `createAfterLog` | 同上 | 新設 | `(storage: Pick<Storage, "getItem" \| "setItem" \| "removeItem">, params: DummyParams, key: CryptoKey) => Promise<AfterLog>` | 書き込みの成功を `after` の組ごとに、成功した順の並びで記録する。行を作る書き込みは何件目かと成功の結果の ID を、既にある行を変える書き込みは変える行の ID（取り下げならアイテムの `message_id`）を持つ。冪等キーごとの再送の記録を `dummyReplayOf` で作って残し（`replay`。アイテムの指紋と、`onceOnly` の場所を `null` にした成功の結果だけを持つ）、同じキーの 2 回目には記録を足さない。再送の記録は、操作によらずすべて端末の暗号化（`apps/web/src/offline/crypto.ts` の `seal`・`unseal`）を通して `sessionStorage` に残し、平文で書かない。指紋と結果が、利用者がフォームに入力した値（招待先のメールアドレス・持ち込みのキーなど）に由来するためである。暗号化のキー `key` は、呼び手の `createDummyApp` が端末のデータベースの鍵（`apps/web/src/offline/db.ts` の `readOwner`。無ければ `createOwner`。`apps/web/src/dummy/device.ts` と同じ取り方）から取得して渡す。この鍵は端末のデータベースに残るので、再読み込みの後も同じキーになる。`createAfterLog` は、作るときに `sessionStorage` に残した記録を `unseal` で復号して手元に読み込み、読み込み終えてから `AfterLog` を返す。`createDummyApp` はそれを待ってから送信を受け付ける。`replay`（`DummyPick.replay` へ渡す関数）は同期で、復号済みの記録を返す。書き込みが確定したら、記録を `seal` で暗号化して書き終えてから成功を返す。`in_progress` の回数を数える。URL の値が前と違えば記録を消す。見本の上限で処理できない書き込みを、記録の前に判定する（`accepts`） |
 | `createDummyClock` | 同上 | 新設 | `(storage: Pick<Storage, "getItem">) => Clock` | 作り物の基準の時刻に、`sessionStorage` の進めた量を足した時刻を返す |
 
 - `pickDummy`
   - 事後条件: 値を作らず、`DummyDoc` の見本から選ぶだけである。行を絞らず、値を書き換えない
 - `createDummyApp`
-  - 副作用: `sessionStorage`（書いた後の記録・`in_progress` の回数・時計の進めた量）。外へは送らない
+  - 副作用: `sessionStorage`（書いた後の記録・暗号化した再送の記録・`in_progress` の回数・時計の進めた量）と、端末のデータベースの鍵の読み出し（無ければ作成）。外へは送らない
 
 ### 異常系の処理
 
@@ -894,14 +894,14 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | `createDummyTransport` | 形の未定の操作 | ダミーが無い | `doc === null` | 呼び出し元へ返す（要求全体の 503） | エラーと「もう一度」 | — |
 | `createDummyTransport` | 見本の上限で処理できない書き込み | 行を作る書き込みが `AFTER_ROWS` 件を超えた・変えた後の見本が無い行を指す | `AfterLog.accepts` が偽 | 記録を足さず、成功を返さずに要求全体の 503 `unavailable` を返す | エラーと「もう一度」 | タブを開き直すか URL の値を替えると記録が消える |
 | `createDummyApp` | `sessionStorage` に書けない | 容量・ブラウザーの設定 | `setItem` の例外 | 既定値で続ける（書いた後の記録を持たない） | 読み直すと `normal` の見本に戻る | タブを開き直す |
-| `createAfterLog` | `sessionStorage` の値が壊れている | 手で書き換えた | JSON の解析 | 既定値で続ける（記録を消す） | `normal` の見本 | — |
+| `createAfterLog` | `sessionStorage` の値が壊れている・再送の記録を復号できない | 手で書き換えた・端末のデータベースを消して鍵が替わった | JSON の解析・`unseal` の `UnreadableError` | 既定値で続ける（記録を消す） | `normal` の見本 | — |
 
 ### 内部のデータと定数
 
 | 名前 | 種類 | 保存先 | 既定値 |
 | --- | --- | --- | --- |
 | `DummyDoc` | 型（今の項目に `byRole: { owner: unknown[]; member: unknown[] } \| null`・`after: Record<string, unknown[] \| Record<string, { row: unknown; appended?: unknown }>>`・`byProject: Record<string, unknown[]> \| null` を足す） | `client.ts` | — |
-| `DummyPick` | 型（`{ scenario: DummyScenario; role: "owner" \| "member"; failure: string \| null; offline: boolean; after: (op: string, targetId: string) => readonly AfterEntry[]; attempt: (key: string) => number; replay: (op: string, key: string) => DummyReplay \| null }`。`replay` は操作の名前と冪等キーの組の再送の記録 `{ fingerprint, result, sealed }` を返し、無ければ `null`。`sealed` が真の記録は端末の暗号化を通して残したもの） | `client.ts` | — |
+| `DummyPick` | 型（`{ scenario: DummyScenario; role: "owner" \| "member"; failure: string \| null; offline: boolean; after: (op: string, targetId: string) => readonly AfterEntry[]; attempt: (key: string) => number; replay: (op: string, key: string) => DummyReplay \| null }`。`replay` は同期の関数で、操作の名前と冪等キーの組の再送の記録 `{ fingerprint, result }` を返し、無ければ `null`。`createAfterLog` が作るときに復号して読み込んだ記録を返す） | `client.ts` | — |
 | `AfterEntry` | 型（`{ write: string; discriminator?: string } & ({ kind: "create"; nth: number; resultId: string } \| { kind: "modify"; rowId: string })`。`modify` は、読み出しの側で `rowId` の行を見本の `row` に替え、見本に `appended` があれば記録の順に一覧へ足す） | `client.ts` | — |
 | `AFTER_ROWS` | 定数 | `packages/contracts/src/operation.ts`（生成とダミーの両方が読む） | 5 |
 | `SLOW_MS` | 定数 | `dummy-client.ts` | 2,000（今の値） |
@@ -915,7 +915,7 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | `pickDummy` | `createDummyTransport` の `pool` | `packages/contracts/src/client.ts` を読む | 中身を `pickDummy` へ移し、`scenario=error` を 503 に変える。選び方を 2 か所に持たない |
 | `readDummyParams` | `createDummyApp` の今の URL の読み取り | `apps/web/src/dummy/dummy-client.ts` を読む | 切り出して使う |
 | `createAfterLog` | — | `grep -rn "sessionStorage" apps/web/src/dummy` | 該当なし。新しく作る |
-| `createAfterLog` の `sealed` の記録の保存 | `seal`・`unseal`（`apps/web/src/offline/crypto.ts`。AES-GCM） | `apps/web/src/offline/crypto.ts` を読む | 暗号化は自前で書かず、この関数を使う |
+| `createAfterLog` の再送の記録の暗号化と復号 | `seal`・`unseal`（`apps/web/src/offline/crypto.ts`。AES-GCM） | `apps/web/src/offline/crypto.ts` を読む | 暗号化は自前で書かず、この関数を使う |
 | `itemFingerprintOf`（`packages/contracts/src/request-body.ts`） | API の冪等キーの指紋（`packages/core/src/dispatch/dispatch.ts` の `fingerprintOf`。`@noble/hashes` の SHA-256）と、Web Crypto（`apps/web/src/offline/crypto.ts` が使う `crypto.subtle`） | 2 つのファイルと `.dependency-cruiser.cjs` を読む | API とダミーの両方がこの関数を使い、規則を 1 か所に置く。`packages/contracts` は zod のほかに依存しない決まりのため `@noble/hashes` を使わず、Web Crypto の `digest`（非同期）で同じ SHA-256 を求める。比べた案と、規則を変えるときの扱いは確定仕様（`docs/specifications/contracts-and-core.md` の「アイテムの指紋」）に書く |
 | `createDummyClock` | `createClock`（`@nd-factory/core/clock`） | `grep -n "export" packages/core/src/clock.ts` | 型の `Clock` だけを使う。時刻はダミーの基準から作る |
 

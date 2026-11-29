@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { buildDummy } from "../scripts/artifacts.ts";
+import { buildDummy, checkAfter } from "../scripts/artifacts.ts";
 import {
   type AfterEntry,
   createDummyTransport,
@@ -14,7 +14,7 @@ import {
   type Transport,
 } from "../src/client.ts";
 import { z } from "zod";
-import { AFTER_ROWS, defineOperation, type ItemOf, MAX_ITEMS, okItem, resultSchemaOf } from "../src/operation.ts";
+import { AFTER_ROWS, defineOperation, type ItemOf, itemWith, MAX_ITEMS, okItem, resultSchemaOf } from "../src/operation.ts";
 import { OPERATIONS } from "../src/operations/index.ts";
 import { canonicalJson, itemFingerprintOf } from "../src/request-body.ts";
 import { FIXTURE_CREATE, FIXTURE_LIST, FIXTURE_OPERATIONS } from "./fixtures/operations.ts";
@@ -166,7 +166,9 @@ describe("createDummyTransport", () => {
   it("要素 1 個の normal は 1 件、要素 5 個の normal は見本を順に回して 5 件", async () => {
     const one = await dummyClient("normal").call("fixture_notes.list", [LIST_ITEM]);
     expect(one).toEqual({ ok: true, results: [listDoc?.normal[0]] });
-    const five = await dummyClient("normal").call("fixture_notes.list", [LIST_ITEM, LIST_ITEM, LIST_ITEM, LIST_ITEM, LIST_ITEM]);
+    // 同じアイテムを重ねると API と同じく要求全体の 400 duplicate_item になるため、続きの位置を要素ごとに変える
+    const items = [0, 1, 2, 3, 4].map((i) => ({ ...LIST_ITEM, cursor: `c${i}` })) as [typeof LIST_ITEM, ...(typeof LIST_ITEM)[]];
+    const five = await dummyClient("normal").call("fixture_notes.list", items);
     const normal = listDoc?.normal ?? [];
     expect(five).toEqual({ ok: true, results: [0, 1, 2, 3, 4].map((i) => normal[i % normal.length]) });
   });
@@ -308,6 +310,83 @@ describe("pickDummy", () => {
     expect(body.items.every((r) => r["project_id"] === PROJECT_B)).toBe(true);
   });
 
+  // プロジェクト別の一覧へ、アイテムの project_id で行を作る書き込み。作る行の見本は A・B・A・B・A の順に並ぶ
+  const boardIdOf = (k: number) => `spr_00000000-0000-7000-8000-${String(200 + k).padStart(12, "0")}`;
+  const boardProjectOf = (k: number) => (k % 2 === 0 ? PROJECT_A : PROJECT_B);
+  const boardFields = z.strictObject({ title: z.string().min(1).max(200) });
+  const boardCreate = defineOperation({
+    name: "fixture_boards.create",
+    features: ["F1"],
+    access: "write",
+    delegationKind: "run",
+    fields: boardFields,
+    item: itemWith(boardFields, { project_id: z.string() }),
+    result: okItem(z.strictObject({ board_id: z.string(), project_id: z.string() })),
+    after: [{ read: "fixture_boards.list", target: "item.project_id" }],
+    examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => ({ ok: true, item: { board_id: boardIdOf(k), project_id: boardProjectOf(k) } })), edge: [] },
+    owner: "#28",
+  });
+  const boardListWith = (after: Record<string, unknown>) => defineOperation({ ...FIXTURE_BOARD_LIST, examples: { ...FIXTURE_BOARD_LIST.examples, after: after as never } });
+  const createdBoards = Array.from({ length: AFTER_ROWS }, (_, k) => ({ board_id: boardIdOf(k), project_id: boardProjectOf(k), title: `made ${k}` }));
+
+  it("プロジェクト別の一覧へ作る書き込みは、作るプロジェクトの行の見本と組の成功の結果を、そのプロジェクトで作った件数の順に返す", async () => {
+    const list = boardListWith({ "fixture_boards.create": createdBoards });
+    const ops = [list, boardCreate];
+    expect(checkAfter(ops)).toEqual([]);
+    const table = { "fixture_boards.list": buildDummy(list) as DummyDoc, "fixture_boards.create": buildDummy(boardCreate) as DummyDoc };
+    const normal = table["fixture_boards.create"].normal;
+    const madeIn = (project: string, ks: number[]) =>
+      logOf({ [`fixture_boards.list ${project}`]: ks.map((k, i): AfterEntry => ({ write: "fixture_boards.create", kind: "create", nth: i + 1, resultId: boardIdOf(k) })) });
+    const send = (project: string, after: DummyPick["after"]) =>
+      createDummyTransport(table, () => pickOf({ after }), ops)(boardCreate, [{ title: "t", project_id: project }]);
+    // 先頭の見本（A）と別のプロジェクト（B）から作り始めても、B の行の見本と組の結果を返す
+    expect(await send(PROJECT_B, madeIn(PROJECT_B, []))).toEqual({ status: 200, body: [normal[1]] });
+    expect(await send(PROJECT_B, madeIn(PROJECT_B, [1]))).toEqual({ status: 200, body: [normal[3]] });
+    // B の行の見本を使い切ると 503
+    expect((await send(PROJECT_B, madeIn(PROJECT_B, [1, 3]))).status).toBe(503);
+    // A は A の見本の順に進む
+    expect(await send(PROJECT_A, madeIn(PROJECT_A, [0]))).toEqual({ status: 200, body: [normal[2]] });
+    // 読み直した B の一覧に、作った行が出る
+    const read = pickDummy(table["fixture_boards.list"], list, { project_ids: [PROJECT_B], cursor: null }, pickOf({ after: madeIn(PROJECT_B, [1]) }), { ops });
+    expect(listBody(read).items.map((r) => r["board_id"])).toContain(boardIdOf(1));
+  });
+
+  it("プロジェクト別の一覧で既にある行を変える書き込みは、変えた後の行が反映先のプロジェクトの行でなければ成功を返さずに要求全体の 503", async () => {
+    const boards = doc("fixture_boards.list");
+    const rowOf = (project: string) => listBody({ body: boards.byProject?.[project]?.[0] }).items[0] ?? {};
+    const rowA = rowOf(PROJECT_A);
+    const rowB = rowOf(PROJECT_B);
+    const renamed = Object.fromEntries([rowA, rowB].map((r) => [String(r["board_id"]), { row: { ...r, title: "renamed" } }]));
+    const list = boardListWith({ "fixture_boards.rename": renamed });
+    const renameWith = (target: string, resultProject: string) =>
+      defineOperation({
+        name: "fixture_boards.rename",
+        features: ["F1"],
+        access: "write",
+        delegationKind: "run",
+        fields: boardFields,
+        item: itemWith(boardFields, { board_id: z.string(), project_id: z.string() }),
+        result: okItem(z.strictObject({ board_id: z.string(), project_id: z.string() })),
+        after: [{ read: "fixture_boards.list", target }],
+        examples: { normal: [{ ok: true, item: { board_id: String(rowA["board_id"]), project_id: resultProject } }], edge: [] },
+        owner: "#28",
+      });
+    const unavailable = { status: 503, body: { type: "about:blank", status: 503, reason: "unavailable" } };
+    for (const [label, target, resultProject, item, ok] of [
+      ["アイテムの project_id が行と同じ", "item.project_id", PROJECT_A, { board_id: rowA["board_id"], project_id: PROJECT_A }, true],
+      ["アイテムの project_id が行と違う", "item.project_id", PROJECT_A, { board_id: rowA["board_id"], project_id: PROJECT_B }, false],
+      ["成功の結果の project_id が行と同じ", "result.item.project_id", PROJECT_A, { board_id: rowA["board_id"], project_id: PROJECT_A }, true],
+      ["成功の結果の project_id が行と違う", "result.item.project_id", PROJECT_A, { board_id: rowB["board_id"], project_id: PROJECT_B }, false],
+    ] as const) {
+      const rename = renameWith(target, resultProject);
+      const ops = [list, rename];
+      const table = { "fixture_boards.list": buildDummy(list) as DummyDoc, "fixture_boards.rename": buildDummy(rename) as DummyDoc };
+      const res = await createDummyTransport(table, () => pickOf(), ops)(rename, [{ title: "t", ...item }]);
+      if (ok) expect(res.status, label).toBe(200);
+      else expect(res, label).toEqual(unavailable);
+    }
+  });
+
   it("行を作る書き込みは、成功の見本が AFTER_ROWS より多くても AFTER_ROWS 件目の次で要求全体の 503", () => {
     const create = doc("fixture_comments.create");
     const extra = { ok: true, item: { comment_id: `ntc_${UUID_V7}`, thread_id: THREAD_ID } };
@@ -363,7 +442,8 @@ describe("pickDummy", () => {
   it("既にある行を変える書き込みが、変えた後の見本の無い行を指すと成功を返さずに要求全体の 503", async () => {
     const withdraw = SCREEN_FIXTURE_OPERATIONS.find((o) => o.name === "fixture_comments.withdraw");
     if (withdraw === undefined) throw new Error("取り下げの操作が無い");
-    const transport = createDummyTransport(docs, () => pickOf());
+    // 変える行の ID の項目は一覧の定義の rowId で決まるため、一覧の定義を含む操作の表を渡す
+    const transport = createDummyTransport(docs, () => pickOf(), SCREEN_FIXTURE_OPERATIONS);
     const known = { comment_id: NORMAL_COMMENT_IDS[0], thread_id: THREAD_ID };
     expect(await transport(withdraw, [known])).toMatchObject({ status: 200 });
     const unknown = { comment_id: `ntc_${UUID_V7}`, thread_id: THREAD_ID };
@@ -454,8 +534,8 @@ describe("pickDummy", () => {
       { body: "b", thread_id: OTHER_THREAD, idempotency_key: KEY_2 },
     ];
     expect(await transport(FIXTURE_COMMENT_CREATE, items)).toEqual({ status: 200, body: [create.normal[0], create.normal[n]] });
-    // 同じ会話への 2 件は、要求の中で位置を進める
-    const same = [items[0], { ...items[0], idempotency_key: KEY_2 }];
+    // 同じ会話への 2 件は、要求の中で位置を進める（冪等の鍵だけが違うアイテムは同じ内容とみなされるため、本文も変える）
+    const same = [items[0], { ...items[0], body: "a2", idempotency_key: KEY_2 }];
     expect(await transport(FIXTURE_COMMENT_CREATE, same)).toEqual({ status: 200, body: [create.normal[0], create.normal[1]] });
   });
 
@@ -471,7 +551,7 @@ describe("pickDummy", () => {
       { body: "b", thread_id: THREAD_ID, idempotency_key: KEY_2 },
     ];
     const fingerprint = await itemFingerprintOf(items[0]);
-    const replay = (_op: string, key: string) => (key === KEY ? { fingerprint, result: create.normal[0], sealed: false } : null);
+    const replay = (_op: string, key: string) => (key === KEY ? { fingerprint, result: create.normal[0] } : null);
     const transport = createDummyTransport(docs, () => pickOf({ after, replay }));
     expect(await transport(FIXTURE_COMMENT_CREATE, items)).toEqual({ status: 200, body: [create.normal[0], create.normal[1]] });
   });
@@ -488,7 +568,7 @@ describe("pickDummy", () => {
     expect(await transport(FIXTURE_COMMENT_CREATE, [first, again, next])).toEqual(duplicate);
     // 前の要求で確定した鍵の再送でも、重なりの検査が先に効く
     const fingerprint = await itemFingerprintOf(first);
-    const replaying = createDummyTransport(docs, () => pickOf({ replay: (_op, key) => (key === KEY ? { fingerprint, result: create.normal[0], sealed: false } : null) }), SCREEN_FIXTURE_OPERATIONS);
+    const replaying = createDummyTransport(docs, () => pickOf({ replay: (_op, key) => (key === KEY ? { fingerprint, result: create.normal[0] } : null) }), SCREEN_FIXTURE_OPERATIONS);
     expect(await replaying(FIXTURE_COMMENT_CREATE, [first, again])).toEqual(duplicate);
     // 任意の項目の省略と undefined の指定は、API と同じく同じ中身とみなす
     expect(await transport(FIXTURE_COMMENT_CREATE, [first, { ...first, extra: undefined }])).toEqual(duplicate);
@@ -511,7 +591,7 @@ describe("pickDummy", () => {
     expect(await transport(whole, [first, { ...first, body: "b" }])).toEqual({ status: 200, body: [notApplied, reused] });
     // KEY は前の要求で確定済み。その再送の結果はそのまま返し、今回の新しいアイテムだけを確定しない
     const fingerprint = await itemFingerprintOf(first);
-    const replay = (_op: string, key: string) => (key === KEY ? { fingerprint, result: create.normal[0], sealed: false } : null);
+    const replay = (_op: string, key: string) => (key === KEY ? { fingerprint, result: create.normal[0] } : null);
     const replaying = createDummyTransport(docs, () => pickOf({ replay }), ops);
     const fresh = { body: "b", thread_id: THREAD_ID, idempotency_key: KEY_2 };
     expect(await replaying(whole, [first, fresh, { ...fresh, body: "c" }])).toEqual({ status: 200, body: [create.normal[0], notApplied, reused] });
@@ -613,7 +693,7 @@ describe("pickDummy", () => {
     const onceOp = defineOperation({ ...FIXTURE_REVIEW_ANSWER, onceOnly: ["item.version"], result: okItem(z.strictObject({ review_id: z.string(), version: z.int().nullable() })) });
     const first = { ok: true, item: { review_id: REVIEW_ID, version: 7 } };
     const saved = await itemFingerprintOf(answerItem("approved"));
-    const replay = (_op: string, key: string) => (key === KEY ? { fingerprint: saved, result: first, sealed: false } : null);
+    const replay = (_op: string, key: string) => (key === KEY ? { fingerprint: saved, result: first } : null);
     const replayed = pickDummy(doc("fixture_reviews.answer"), onceOp, answerItem("approved"), pickOf({ replay, failure: "fixture_locked" }), { fingerprint: saved });
     expect(replayed).toEqual({ status: 200, body: { ok: true, item: { review_id: REVIEW_ID, version: null } } });
     // 同じ鍵で中身の違うアイテムは、確定した結果を返さずに 422
@@ -624,19 +704,20 @@ describe("pickDummy", () => {
     expect(first.item.version).toBe(7);
   });
 
-  it("再送の記録はアイテムを持たず指紋と 1 回だけ返す値を消した結果を持ち、秘密や認可の情報を含む操作の記録には暗号化して残す印を付ける", async () => {
+  it("再送の記録はアイテムを持たず、指紋と 1 回だけ返す値を消した結果だけを持ち、秘密を含む操作も同じ形の記録で確定した結果を返す", async () => {
     const onceOp = defineOperation({ ...FIXTURE_REVIEW_ANSWER, onceOnly: ["item.version"], result: okItem(z.strictObject({ review_id: z.string(), version: z.int().nullable() })) });
     const record = await dummyReplayOf(onceOp, answerItem("approved"), { ok: true, item: { review_id: REVIEW_ID, version: 7 } });
-    expect(record).toEqual({ fingerprint: await itemFingerprintOf(answerItem("approved")), result: { ok: true, item: { review_id: REVIEW_ID, version: null } }, sealed: false });
+    // 操作によらず呼び手が暗号化して残すため、保存の扱いを分ける印を持たない
+    expect(record).toEqual({ fingerprint: await itemFingerprintOf(answerItem("approved")), result: { ok: true, item: { review_id: REVIEW_ID, version: null } } });
     expect(JSON.stringify(record)).not.toContain(KEY);
     // キーの順によらず同じ指紋
     const { answer, ...rest } = answerItem("approved");
     expect(await itemFingerprintOf({ ...rest, answer })).toBe(await itemFingerprintOf(answerItem("approved")));
-    // 秘密を含む操作も確定した結果を記録し、同じ鍵の送り直しに返せる。記録は暗号化して残す印を持つ
+    // 秘密を含む操作も同じ形で確定した結果を記録し、同じ鍵の送り直しに返せる
     const secret = defineOperation({ ...FIXTURE_REVIEW_ANSWER, secretInput: true });
-    const sealed = await dummyReplayOf(secret, answerItem("approved"), { ok: true, item: { review_id: REVIEW_ID, version: 7 } });
-    expect(sealed.sealed).toBe(true);
-    const again = pickDummy(doc("fixture_reviews.answer"), secret, answerItem("approved"), pickOf({ replay: () => sealed }), { fingerprint: await itemFingerprintOf(answerItem("approved")) });
+    const secretRecord = await dummyReplayOf(secret, answerItem("approved"), { ok: true, item: { review_id: REVIEW_ID, version: 7 } });
+    expect(Object.keys(secretRecord).sort()).toEqual(["fingerprint", "result"]);
+    const again = pickDummy(doc("fixture_reviews.answer"), secret, answerItem("approved"), pickOf({ replay: () => secretRecord }), { fingerprint: await itemFingerprintOf(answerItem("approved")) });
     expect(again).toEqual({ status: 200, body: { ok: true, item: { review_id: REVIEW_ID, version: 7 } } });
     for (const name of ["model_keys.create", "notification_targets.create", "logins.create"]) expect(OPERATIONS.find((o) => o.name === name)?.secretInput).toBe(true);
   });
@@ -652,7 +733,7 @@ describe("pickDummy", () => {
     const answer = doc("fixture_reviews.answer");
     const other = { ok: true, item: { review_id: REVIEW_ID, version: 9 } };
     // 別の操作（fixture_comments.create）だけが KEY で確定している
-    const replay = (op: string, key: string) => (op === "fixture_comments.create" && key === KEY ? { fingerprint: "0".repeat(64), result: other, sealed: false } : null);
+    const replay = (op: string, key: string) => (op === "fixture_comments.create" && key === KEY ? { fingerprint: "0".repeat(64), result: other } : null);
     const picked = pickDummy(answer, FIXTURE_REVIEW_ANSWER, answerItem("approved"), pickOf({ replay }));
     expect(picked).toEqual({ status: 200, body: answer.normal[0] });
   });
@@ -681,6 +762,8 @@ describe("pickDummy", () => {
     const transport = createDummyTransport(docs, () => pickOf({ scenario: "error" }));
     expect(await transport(FIXTURE_REVIEW_GET, [getItem])).toMatchObject({ status: 503 });
     const ok = createDummyTransport(docs, () => pickOf());
-    expect(await ok(FIXTURE_REVIEW_GET, [getItem, getItem])).toEqual({ status: 200, body: [doc("fixture_reviews.get").normal[0], doc("fixture_reviews.get").normal[0]] });
+    // 同じアイテムの重なりは要求全体の 400 のため、2 件目は別の対象を指す
+    const normal = doc("fixture_reviews.get").normal;
+    expect(await ok(FIXTURE_REVIEW_GET, [getItem, { review_id: `apr_${UUID_V7}` }])).toEqual({ status: 200, body: [0, 1].map((i) => normal[i % normal.length]) });
   });
 });

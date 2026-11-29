@@ -9,6 +9,7 @@ import { PREFIX_SHAPE } from "../src/settings.ts";
 import {
   AFTER_ROWS,
   type AfterChange,
+  type AfterPath,
   afterKindOf,
   afterPathOf,
   afterSampleKey,
@@ -23,6 +24,8 @@ import {
   MAX_ITEMS,
   type OperationDef,
   type OperationExamples,
+  PROJECT_FIELD,
+  projectOf,
   resultItemFieldOf,
   resultSchemaOf,
   rowIdOf,
@@ -689,7 +692,7 @@ export function checkAfter(ops: readonly OperationDef[]): ExampleProblem[] {
         if (Array.isArray(sample) && afterKindOf(list, path, sample) === "create") {
           const ids = createdIdsOf(list, rowField, path);
           checkCreated(write, sample, ids.made, ids.seen, add);
-          if (projects !== null) checkCreatedProjects(sample, projects, add);
+          if (projects !== null) checkCreatedProjects(write, sample, projects, path, add);
         } else if (list && !Array.isArray(sample)) {
           checkModified(read, after, sample, rowField ?? "", target.appendedRef, projects, add);
         } else if ((Array.isArray(sample) ? sample.length : Object.keys(sample).length) === 0) {
@@ -799,7 +802,7 @@ function checkModified(
   const ids = new Set(rows.map((r) => rowIdOf(r, rowField)).filter((id): id is string => id !== null));
   const projectOfId = new Map(rows.flatMap((r) => {
     const id = rowIdOf(r, rowField);
-    return id === null ? [] : [[id, r[PROJECT_FIELD]] as const];
+    return id === null ? [] : [[id, projectOf(r)] as const];
   }));
   const appendedIds = new Set<string>();
   const keys = new Set(Object.keys(table));
@@ -826,13 +829,6 @@ function checkModified(
   });
 }
 
-// プロジェクト別の見本（byProject）と照らす、行の所属のプロジェクトの ID の項目。ダミーの読み出し（client.ts）も同じ項目で、別のプロジェクトの行を一覧に混ぜない
-const PROJECT_FIELD = "project_id";
-
-function projectOf(row: unknown): string | null {
-  return isRow(row) && typeof row[PROJECT_FIELD] === "string" ? row[PROJECT_FIELD] : null;
-}
-
 // 一覧のプロジェクト別の見本の鍵。プロジェクト別の見本を持たなければ null
 function projectsOf(read: OperationDef): ReadonlySet<string> | null {
   const byProject = examplesOf(read).byProject;
@@ -840,11 +836,33 @@ function projectsOf(read: OperationDef): ReadonlySet<string> | null {
 }
 
 // プロジェクト別の見本を持つ一覧へ行を作る書き込み: ダミーが返す先頭の AFTER_ROWS 件の見本の行が、プロジェクト別の見本の鍵の project_id を持つ。
-// ダミーは読み出したプロジェクトと同じ project_id の行だけを一覧に足すため、どのプロジェクトにも属さない行は一覧に出ない
-function checkCreatedProjects(shown: readonly unknown[], projects: ReadonlySet<string>, add: (problem: string) => void): void {
+// ダミーは読み出したプロジェクトと同じ project_id の行だけを一覧に足すため、どのプロジェクトにも属さない行は一覧に出ない。
+// k 件目の成功の結果が project_id を持てば、k 件目の見本の行と同じ値である（書き込みの応答と読み直した一覧で所属が食い違わない）。
+// 反映先がアイテムの project_id のときは、ダミーは作るプロジェクトの行の見本と組になる成功の結果だけから、そのプロジェクトに作った件数の次を選ぶ。
+// そのため、プロジェクト別の見本の鍵のどのプロジェクトにも、先頭の AFTER_ROWS 件の中に 1 行以上の見本が要る（無いと、そのプロジェクトへの作成がいつも 503 になる）。
+// 診断にはプロジェクトの ID を載せず、鍵の位置を載せる
+function checkCreatedProjects(
+  write: OperationDef,
+  shown: readonly unknown[],
+  projects: ReadonlySet<string>,
+  path: AfterPath,
+  add: (problem: string) => void,
+): void {
+  const results = examplesOf(write).normal;
+  const covered = new Set<string>();
   shown.slice(0, AFTER_ROWS).forEach((row, k) => {
     const project = projectOf(row);
-    if (project === null || !projects.has(project)) add(`読み出しの側の ${k + 1} 件目の見本の project_id が、プロジェクト別の見本の鍵のどれでもない`);
+    if (project === null || !projects.has(project)) {
+      add(`読み出しの側の ${k + 1} 件目の見本の project_id が、プロジェクト別の見本の鍵のどれでもない`);
+      return;
+    }
+    covered.add(project);
+    const resultProject = resultItemFieldOf(results[k], PROJECT_FIELD);
+    if (resultProject !== null && resultProject !== project) add(`${k + 1} 件目の書き込みの成功の結果の project_id が、読み出しの側の ${k + 1} 件目の見本の project_id と違う`);
+  });
+  if (path.side !== "item" || path.field !== PROJECT_FIELD) return;
+  [...projects].forEach((project, n) => {
+    if (!covered.has(project)) add(`プロジェクト別の見本の ${n + 1} 個目の鍵のプロジェクトに、作る行の見本が先頭の ${AFTER_ROWS} 件の中に無い`);
   });
 }
 

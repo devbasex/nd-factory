@@ -32,6 +32,7 @@ import {
   FIXTURE_TEAM_LIST,
   NORMAL_COMMENT_IDS,
   PROJECT_A,
+  PROJECT_B,
   REVIEW_FIELDS,
   REVIEW_ID,
   SCREEN_FIXTURE_OPERATIONS,
@@ -825,8 +826,10 @@ describe("checkAfter", () => {
     expect(checkAfter([list, FIXTURE_COMMENT_CREATE])).toEqual([expect.objectContaining({ problem: expect.stringContaining("fixture_comments.create") })]);
   });
 
-  it("表に無い読み出しを指すと問題になる", () => {
-    expect(checkAfter([FIXTURE_REVIEW_ANSWER])).toEqual([expect.objectContaining({ operation: "fixture_reviews.answer", problem: expect.stringContaining("fixture_reviews.get") })]);
+  it("表に無い読み出しを指すと問題になり、診断には読み出しの名前を載せず反映先の位置だけを載せる", () => {
+    const problems = checkAfter([FIXTURE_REVIEW_ANSWER]);
+    expect(problems).toEqual([expect.objectContaining({ operation: "fixture_reviews.answer", scene: "after", index: 0, problem: expect.stringContaining("操作の表に無い") })]);
+    expect(JSON.stringify(problems)).not.toContain("fixture_reviews.get");
   });
 
   it("k 件目の書き込みの成功の結果と、読み出しの側の k 件目の行の ID が食い違うと問題になる", () => {
@@ -1141,24 +1144,36 @@ describe("checkAfter", () => {
 
   it("プロジェクト別の見本を持つ一覧へ作る行と変えた後の行は、所属のプロジェクトを照らす", () => {
     const boardOf = (n: number, project: string) => ({ board_id: `spr_01935b4e-7c2a-7d10-8f3e-${String(n).padStart(12, "0")}`, project_id: project, title: `board ${n}` });
+    // 作る行の見本は A・B・A・B・A の順に並ぶ
+    const projectAt = (k: number) => (k % 2 === 0 ? PROJECT_A : PROJECT_B);
     const fields = z.strictObject({ title: z.string().min(1).max(200) });
-    const create = defineOperation({
-      name: "fixture_boards.create",
-      features: ["F1"],
-      access: "write",
-      delegationKind: "run",
-      fields,
-      item: itemWith(fields, { project_id: idOf("prj") }),
-      result: okItem(z.strictObject({ board_id: idOf("spr"), project_id: idOf("prj") })),
-      after: [{ read: "fixture_boards.list", target: "item.project_id" }],
-      examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => ({ ok: true, item: { board_id: boardOf(100 + k, PROJECT_A).board_id, project_id: PROJECT_A } })), edge: [] },
-      owner: "#28",
-    });
-    const rows = (project: string) => Array.from({ length: AFTER_ROWS }, (_, k) => boardOf(100 + k, project));
+    const createWith = (resultProject: (k: number) => string) =>
+      defineOperation({
+        name: "fixture_boards.create",
+        features: ["F1"],
+        access: "write",
+        delegationKind: "run",
+        fields,
+        item: itemWith(fields, { project_id: idOf("prj") }),
+        result: okItem(z.strictObject({ board_id: idOf("spr"), project_id: idOf("prj") })),
+        after: [{ read: "fixture_boards.list", target: "item.project_id" }],
+        examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => ({ ok: true, item: { board_id: boardOf(100 + k, projectAt(k)).board_id, project_id: resultProject(k) } })), edge: [] },
+        owner: "#28",
+      });
+    const create = createWith(projectAt);
+    const rows = (project: (k: number) => string) => Array.from({ length: AFTER_ROWS }, (_, k) => boardOf(100 + k, project(k)));
     const listOf = (created: unknown[]) => defineOperation({ ...FIXTURE_BOARD_LIST, examples: { ...FIXTURE_BOARD_LIST.examples, after: { "fixture_boards.create": created } } });
-    expect(checkAfter([listOf(rows(PROJECT_A)), create])).toEqual([]);
-    const unknown = rows(PROJECT_A).map((r, k) => (k === 0 ? { ...r, project_id: `prj_${UUID_V7}` } : r));
-    expect(checkAfter([listOf(unknown), create])).toEqual([expect.objectContaining({ problem: expect.stringContaining("project_id") })]);
+    expect(checkAfter([listOf(rows(projectAt)), create])).toEqual([]);
+    const unknown = rows(projectAt).map((r, k) => (k === 0 ? { ...r, project_id: `prj_${UUID_V7}` } : r));
+    expect(checkAfter([listOf(unknown), create])).toEqual([expect.objectContaining({ problem: expect.stringContaining("鍵のどれでもない") })]);
+    // 成功の結果の project_id が、組になる見本の行の project_id と違う
+    expect(checkAfter([listOf(rows(projectAt)), createWith(() => PROJECT_A)])).toEqual(
+      [1, 3].map((k) => expect.objectContaining({ problem: expect.stringContaining(`${k + 1} 件目の書き込みの成功の結果の project_id`) })),
+    );
+    // B の行の見本が 1 つも無いと、B への作成がいつも 503 になるため問題にする。診断にはプロジェクトの ID を載せず、鍵の位置を載せる
+    const onlyA = checkAfter([listOf(rows(() => PROJECT_A)), createWith(() => PROJECT_A)]);
+    expect(onlyA).toEqual([expect.objectContaining({ problem: expect.stringContaining("2 個目の鍵のプロジェクトに、作る行の見本が") })]);
+    expect(JSON.stringify(onlyA)).not.toContain(PROJECT_B);
   });
 
   it("プロジェクト別と役割別の見本にだけ現れる行も、変えた後の見本の鍵に求める", () => {

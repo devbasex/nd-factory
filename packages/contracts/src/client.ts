@@ -15,6 +15,8 @@ import {
   type ItemOf,
   listRowIdFieldOf,
   type OperationDef,
+  PROJECT_FIELD,
+  projectOf,
   type ResultOf,
   resultItemFieldOf,
   resultSchemaOf,
@@ -67,15 +69,13 @@ export type DummyPick = {
 };
 
 // 操作の名前と冪等の鍵の組で前の要求が確定したときの再送の記録。アイテムそのものは持たず、照合に使う指紋（fingerprint。API と同じ itemFingerprintOf）と、
-// 1 回だけ返す値（onceOnly）の場所を null にした成功の結果（result）と、端末の暗号化を通して残すかの印（sealed）を持つ。
-// sealed が偽の記録は、呼び手がそのまま端末（sessionStorage）に残してよい。
-// sealed が真の記録は、アイテムに秘密の値か認可の情報を含む操作（secretInput）のもので、指紋と結果がその値に由来する。
-// 呼び手は端末の暗号化（apps/web の offline/crypto.ts の seal。AES-GCM）を通してだけ残し、平文で端末に書かない
-export type DummyReplay = { fingerprint: string; result: unknown; sealed: boolean };
+// 1 回だけ返す値（onceOnly）の場所を null にした成功の結果（result）を持つ。指紋と結果は利用者がフォームに入力した値に由来するため、
+// 呼び手は操作によらずどの記録も端末の暗号化（apps/web の offline/crypto.ts の seal。AES-GCM）を通してだけ端末（sessionStorage）に残し、平文で書かない
+export type DummyReplay = { fingerprint: string; result: unknown };
 
 // 確定した書き込みの、端末に残す再送の記録。どの操作も記録を返し、同じ冪等の鍵の送り直しに確定した結果を返せるようにする
 export async function dummyReplayOf(op: OperationDef, item: unknown, result: unknown): Promise<DummyReplay> {
-  return { fingerprint: await itemFingerprintOf(item), result: withoutOnceOnly(result, op.onceOnly), sealed: op.secretInput };
+  return { fingerprint: await itemFingerprintOf(item), result: withoutOnceOnly(result, op.onceOnly) };
 }
 
 export type RequestFailure = { ok: false; status: number; reason: string };
@@ -151,13 +151,6 @@ function isRow(value: unknown): value is Row {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-// プロジェクト別の見本（byProject）の鍵と照らす、行の所属のプロジェクトの ID の項目
-const PROJECT_FIELD = "project_id";
-
-function projectOf(row: unknown): string | null {
-  return isRow(row) && typeof row[PROJECT_FIELD] === "string" ? row[PROJECT_FIELD] : null;
-}
-
 function keyOf(item: unknown): string | null {
   return isRow(item) && typeof item["idempotency_key"] === "string" ? item["idempotency_key"] : null;
 }
@@ -208,18 +201,38 @@ function discriminatorOf(item: unknown, key: string | undefined): string | undef
   return value === undefined ? undefined : String(value);
 }
 
-type ResolvedTarget = { read: string; path: AfterPath; kind: AfterKind };
+type ResolvedTarget = { read: string; path: AfterPath; kind: AfterKind; sample: unknown[] | Record<string, AfterChange> };
 
-// 書き込みの反映先ごとの、解いた項目と種類（afterKindOf）。種類は、そのアイテムの判別値の、読み出しの側の書いた後の見本の形で決める。
-// 読み出しのダミーか見本が無ければ、見本を並びとみなす
+// 書き込みの反映先ごとの、解いた項目と種類（afterKindOf）と、そのアイテムの判別値の読み出しの側の書いた後の見本。種類は見本の形で決める。
+// 読み出しのダミーか見本が無ければ、見本を空の並びとみなす
 function targetsOf(op: OperationDef, item: unknown, ctx: DummyContext): ResolvedTarget[] {
   return op.after.flatMap((a): ResolvedTarget[] => {
     const path = afterPathOf(a.target);
     if (path === null) return [];
     const list = isListRead(ctx.ops, a.read);
     const sample = ctx.docs[a.read]?.after[afterSampleKey(op.name, discriminatorOf(item, a.discriminator))] ?? [];
-    return [{ read: a.read, path, kind: afterKindOf(list, path, sample) }];
+    return [{ read: a.read, path, kind: afterKindOf(list, path, sample), sample }];
   });
+}
+
+// 反映先の読み出しが、プロジェクト別の見本（byProject）を持つ一覧で、反映先の項目が所属のプロジェクトの ID（PROJECT_FIELD）か。
+// このとき書き込みの対象の ID はプロジェクトの ID で、読み直した一覧はそのプロジェクトの行だけを見せる
+function isProjectTarget(ctx: DummyContext, read: string, path: AfterPath): boolean {
+  return path.field === PROJECT_FIELD && isListRead(ctx.ops, read) && (ctx.docs[read]?.byProject ?? null) !== null;
+}
+
+// 行を作る書き込みが選べる成功の結果の並び（先頭の AFTER_ROWS 件）。プロジェクト別の一覧へアイテムの project_id で作る反映先があれば、
+// 作った行の見本（成功の結果の行の ID で引く）がそのプロジェクトの行である結果だけに絞る。
+// 作った件数（createdCountOf）はプロジェクトごとに数えるため、絞った並びの何件目かと組になる（別のプロジェクトの行の見本と組の結果を返さない）
+function createPoolOf(doc: DummyDoc, op: OperationDef, item: unknown, ctx: DummyContext): unknown[] {
+  let pool = doc.normal.slice(0, AFTER_ROWS);
+  for (const t of targetsOf(op, item, ctx)) {
+    if (t.kind !== "create" || t.path.side !== "item" || !Array.isArray(t.sample) || !isProjectTarget(ctx, t.read, t.path)) continue;
+    const project = afterTargetIdOf(t.path, item, null);
+    const sample = t.sample;
+    pool = pool.filter((result) => project !== null && createdInProject(ctx, t.read, sample, result, project));
+  }
+  return pool;
 }
 
 // 同じ要求の前のアイテムが、読み出しの名前と対象の ID の組ごとに新しく作った件数
@@ -267,6 +280,7 @@ function targetedSampleOf(sample: readonly unknown[], path: AfterPath, targetId:
 // 既にある対象を変える書き込みが、反映先の読み出しの変えた後の見本に無い対象を指すか。見本の上限で処理できない書き込みで、成功を返さない。
 // 行の ID を鍵にした表は鍵で、1 件の読み出しの並びの見本（afterKindOf が modify）は読み出しと同じ targetedSampleOf で照らす。
 // プロジェクト別の一覧へプロジェクトの ID を反映先にして行を作る書き込みは、作った行の見本がそのプロジェクトの行かで照らす（createdInProject）。
+// 同じ反映先で既にある行を変える書き込みは、変えた後の行がそのプロジェクトの行かも照らす（changedInProject）。
 // result は書き込みの成功の結果（反映先が result.item.<項目> のときの行の ID の取り元）
 function lacksChangedRow(ctx: DummyContext, op: OperationDef, item: unknown, result: unknown): boolean {
   return op.after.some((a) => {
@@ -278,12 +292,24 @@ function lacksChangedRow(ctx: DummyContext, op: OperationDef, item: unknown, res
       if (path === null) return false;
       const list = isListRead(ctx.ops, a.read);
       const id = afterTargetIdOf(path, item, result);
-      if (afterKindOf(list, path, sample) === "create") return list && read.byProject !== null && path.field === PROJECT_FIELD && !createdInProject(ctx, a.read, sample, result, id);
+      if (afterKindOf(list, path, sample) === "create") return isProjectTarget(ctx, a.read, path) && !createdInProject(ctx, a.read, sample, result, id);
       return id === null || targetedSampleOf(sample, path, id) === null;
     }
     const id = changedRowIdOf(ctx.ops, a, item, result);
-    return id === null || !Object.hasOwn(sample, id) || !isChange(sample[id]);
+    if (id === null || !Object.hasOwn(sample, id)) return true;
+    const change = sample[id];
+    return !isChange(change) || !changedInProject(ctx, a, item, result, change);
   });
+}
+
+// プロジェクト別の一覧へプロジェクトの ID を反映先にして既にある行を変える書き込みの、変えた後の行が、反映先のプロジェクト
+// （アイテムか成功の結果の project_id。書いた後の記録はこのプロジェクトにひも付く）の行か。
+// 違えば、読み直した一覧（applyAfter は別のプロジェクトの行を混ぜない）に変更が出ないため、成功を返さない。ほかの反映先は照らさない
+function changedInProject(ctx: DummyContext, target: AfterTarget, item: unknown, result: unknown, change: AfterChange): boolean {
+  const path = afterPathOf(target.target);
+  if (path === null || !isProjectTarget(ctx, target.read, path)) return true;
+  const project = afterTargetIdOf(path, item, result);
+  return project !== null && projectOf(change.row) === project;
 }
 
 // プロジェクト別の一覧へ、プロジェクトの ID を反映先にして行を作る書き込みの、作った行の見本（成功の結果の ID で引く）が、そのプロジェクトの行か。
@@ -392,8 +418,9 @@ function pickRead(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPic
 }
 
 // 書き込みの見本の選び方。冪等の鍵の成功済み・failure・empty・成功の順に当てはめる。
-// 行を作る反映先を持つ書き込みは、反映先の組の作った件数 k（同じ要求の前のアイテムがその組に新しく作った件数 created を含む）の次の成功の結果を返し、
-// 見本の上限（AFTER_ROWS。生成の照らしが照らす件数）を超えれば要求全体の 503。冪等の再送と失敗したアイテムは created に数えない。既にある対象を変えるだけの書き込みは要求の中の位置で選ぶ
+// 行を作る反映先を持つ書き込みは、反映先の組の作った件数 k（同じ要求の前のアイテムがその組に新しく作った件数 created を含む）の次の成功の結果を、
+// 選べる結果の並び（createPoolOf。プロジェクト別の一覧へ作るなら、そのプロジェクトの行の見本と組の結果だけ）から返し、
+// 並びを使い切れば要求全体の 503（並びは見本の上限 AFTER_ROWS 件まで。生成の照らしが照らす件数）。冪等の再送と失敗したアイテムは created に数えない。既にある対象を変えるだけの書き込みは要求の中の位置で選ぶ
 function pickWrite(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPick, at: WriteAt, ctx: DummyContext): Reply {
   const { index, created, fingerprint } = at;
   const key = keyOf(item);
@@ -410,7 +437,7 @@ function pickWrite(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPi
   if (doc.normal.length === 0) return UNAVAILABLE;
   const made = createdCountOf(doc, op, item, pick, created, ctx);
   if (made < 0) return { status: 200, body: doc.normal[index % doc.normal.length] };
-  const result = made < AFTER_ROWS ? doc.normal[made] : undefined;
+  const result = createPoolOf(doc, op, item, ctx)[made];
   return result === undefined ? UNAVAILABLE : { status: 200, body: result };
 }
 
