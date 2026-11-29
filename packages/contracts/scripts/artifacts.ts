@@ -552,16 +552,55 @@ function shapeProblem(error: z.ZodError): string {
   return `結果の形に合わない（${codes.join("・")}）`;
 }
 
+// 生成物に出る形。入力欄（fields）と要素（item）は入力のモード、結果は出力のモードで出す（buildOperationSchemas・buildInputFields と同じ）
+function publishedSchemasOf(op: OperationDef): Array<[ExampleScene, z.ZodType, "input" | "output"]> {
+  const out: Array<[ExampleScene, z.ZodType, "input" | "output"]> = [];
+  if (op.fields !== null) out.push(["schema.fields", op.fields, "input"]);
+  out.push(["schema.item", shapeSchema(op.item), "input"], ["schema.result", resultShapeSchema(op), "output"]);
+  return out;
+}
+
+// 形の名前を鍵に持つ欄。値はどれも形で、鍵は項目の名前なので定数として集めない
+const SCHEMA_MAPS = new Set(["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"]);
+
+// JSON Schema の const・enum・default・examples の値に含まれる文字列と数（オブジェクトの値は鍵も含める）。どれも生成物にそのまま出る
+function constantsOf(schema: unknown, out: Array<string | number> = []): Array<string | number> {
+  if (Array.isArray(schema)) {
+    for (const s of schema) constantsOf(s, out);
+    return out;
+  }
+  if (schema === null || typeof schema !== "object") return out;
+  for (const [k, v] of Object.entries(schema)) {
+    if (k === "const" || k === "enum" || k === "default" || k === "examples") leaves(v, out);
+    else if (SCHEMA_MAPS.has(k) && v !== null && typeof v === "object") for (const child of Object.values(v)) constantsOf(child, out);
+    else constantsOf(v, out);
+  }
+  return out;
+}
+
 // 見本を結果の形・秘密の形・作り物の値の決まりで照らす。問題が 1 つでもあれば生成は書かない
 export function checkExamples(ops: readonly OperationDef[]): ExampleProblem[] {
   const problems: ExampleProblem[] = [];
   for (const op of ops) {
-    // 判別値は afterSampleKey が %XX に替えて見本名にするため、見本名の照らしでは元の値のメールや秘密の形を見落とす。
-    // 替える前の値を同じ決まりで照らし、診断には値でなく何個目の判別値かを載せる
-    discriminatorValuesOf(op.fields).forEach((value, index) => {
-      if (typeof value !== "string" && typeof value !== "number") return;
-      for (const p of leafProblems(value)) problems.push({ operation: op.name, scene: "fields.discriminator", index, problem: `入力欄の判別値: ${p}` });
-    });
+    // 生成物（input-fields.md・操作の JSON Schema・OpenAPI・MCP の道具）に出る形の定数と列挙値を、見本と同じ決まりで照らす。
+    // 判別値は afterSampleKey が %XX に替えて見本名にするため見本名の照らしでは見落とし、判別に使わない項目の z.literal・z.enum は見本に出ないことがある。
+    // 診断には値でなく、どの形の何個目の値かを載せる
+    const seen = new Set<string | number>();
+    for (const [scene, schema, io] of publishedSchemasOf(op)) {
+      let json: JsonSchema;
+      try {
+        json = toSchema(schema, io);
+      } catch {
+        // JSON Schema に出せない形は生成物の組み立てで止まる。ここでは照らせる形だけを照らす
+        continue;
+      }
+      // 要素の形は入力欄の形を含むため、同じ値は最初に出た形でだけ照らす
+      const fresh = [...new Set(constantsOf(json))].filter((value) => !seen.has(value));
+      for (const value of fresh) seen.add(value);
+      fresh.forEach((value, index) => {
+        for (const p of leafProblems(value)) problems.push({ operation: op.name, scene, index, problem: `形の定数・列挙値: ${p}` });
+      });
+    }
     if (isPending(op.result)) continue;
     const schema = resultSchemaOf(op);
     const examples = examplesOf(op);

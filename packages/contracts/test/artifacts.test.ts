@@ -218,9 +218,25 @@ describe("checkExamples", () => {
       ["ghs_abcdefABCDEF0123", "github_app_token"],
     ] as const) {
       const problems = checkExamples([op(value)]);
-      expect(problems, String(value)).toEqual([expect.objectContaining({ operation: "fixture_kinds.create", scene: "fields.discriminator", index: 1 })]);
+      expect(problems, String(value)).toEqual([expect.objectContaining({ operation: "fixture_kinds.create", scene: "schema.fields", index: 1 })]);
       expect(problems[0]?.problem).toContain(needle);
       expect(problems[0]?.problem).not.toContain(String(value));
+    }
+  });
+
+  it("判別に使わない入力欄の定数と列挙値も照らし、診断に値を含めない", () => {
+    const op = (fields: z.ZodType) =>
+      defineOperation({ ...FIXTURE_CREATE, name: "fixture_kinds.create", fields: fields as never, item: itemWith(fields as never, { project_id: idOf("prj") }), owner: "#2" });
+    expect(checkExamples([op(z.strictObject({ mode: z.literal("ops@example.com") }))])).toEqual([]);
+    for (const [fields, value, needle] of [
+      [z.strictObject({ mode: z.literal("ghs_abcdefABCDEF0123") }), "ghs_abcdefABCDEF0123", "github_app_token"],
+      [z.strictObject({ mode: z.enum(["plain", "ops@corp.test"]) }), "ops@corp.test", "example.com"],
+      [z.strictObject({ mode: z.literal(210987654321) }), "210987654321", "123456789012"],
+    ] as const) {
+      const problems = checkExamples([op(fields)]);
+      expect(problems, value).toEqual([expect.objectContaining({ operation: "fixture_kinds.create", scene: "schema.fields" })]);
+      expect(problems[0]?.problem).toContain(needle);
+      expect(problems[0]?.problem).not.toContain(value);
     }
   });
 
