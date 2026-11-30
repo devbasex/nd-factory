@@ -28,7 +28,7 @@ import { DEVICE_PARTS } from "../src/app/device.ts";
 import type { ApiReply, ApiSender } from "../src/offline/api-transport.ts";
 import { overlayConversation } from "../src/offline/conversation.ts";
 import { CATALOG } from "../src/ui/catalog.ts";
-import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
+import { buttonNamed, click, NOW, render, unmountAll, typeInto } from "./support/render.tsx";
 
 // 起動が返す API の出所の作り物。送信の口は組み立ての作り物が持つので、ここは読まれない
 const API = { baseUrl: "https://api.example.com", session: async () => null, opened: { userId: "u", fingerprint: "f" } };
@@ -562,6 +562,16 @@ describe("オーガナイザーの一覧（R2）", () => {
     expect(empty?.textContent).toContain("オーガナイザーがありません");
     expect(buttonNamed(host, "オーガナイザーを立てる")).toBeDefined();
   });
+
+  it("題を書かずに立てると、欄に文言を出して送らない", async () => {
+    const { client, calls } = chatClientOf<"R2">((name) => (name === "projects.list" ? listReply(PROJECTS) : listReply([])));
+    const { host } = render(<OrganizersScreen client={client} io={chatIo()} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />);
+    await settle();
+    click(buttonNamed(host, "オーガナイザーを立てる"));
+    click(host.querySelector('form.nd-form button[type="submit"]'));
+    await until(() => expect(host.querySelector("form.nd-form")?.textContent).toContain("題を書いてください"));
+    expect(calls.filter((c) => c.name === "organizers.create")).toHaveLength(0);
+  });
 });
 
 describe("読み直しの失敗の知らせ（R2・R15）", () => {
@@ -802,6 +812,18 @@ describe("オーガナイザーの会話（R15）", () => {
       reason: "作り物の理由",
       message_id: MESSAGES[7]!["message_id"],
     });
+  });
+
+  it("取り下げる理由が長すぎると、欄に文言を出して送らない", async () => {
+    installLocks();
+    const { host, calls } = conversation(ACTIVE, SAMPLE_SELF_ID, () => listReply(MESSAGES));
+    await settle();
+    click(buttonNamed(items(host).at(-1)!, "理由を添えて取り下げる"));
+    const dialog = host.querySelector<HTMLElement>('[role="dialog"]')!;
+    typeInto(dialog.querySelector("textarea"), "x".repeat(10_001));
+    click([...dialog.querySelectorAll("button")].find((b) => b.textContent === "取り下げる"));
+    await until(() => expect(dialog.querySelector(".nd-error")?.textContent).toBe("理由が長すぎます"));
+    expect(calls.filter((c) => c.name === "organizer_messages.withdraw")).toHaveLength(0);
   });
 
   it("開くと最新へ送り、古い項目を先頭に足しても送り直さない", async () => {
@@ -1243,6 +1265,16 @@ describe("会話の見出しと、終える・再開する（R15）", () => {
     await until(() => expect(head(host).textContent).toContain("終わった"));
     expect(buttonNamed(head(host), "終える")).toBeUndefined();
     expect(host.querySelector("form.nd-composer")).toBeNull();
+  });
+
+  it("終える理由が長すぎると、欄に文言を出して送らない", async () => {
+    const { host, calls } = chat(ACTIVE);
+    await until(() => expect(buttonNamed(head(host), "終える")).toBeDefined());
+    click(buttonNamed(head(host), "終える"));
+    typeInto(host.querySelector('[role="dialog"] textarea'), "x".repeat(10_001));
+    click(dialogButton(host, "終える"));
+    await until(() => expect(host.querySelector('[role="dialog"]')?.textContent).toContain("理由が長すぎます"));
+    expect(calls.filter((c) => c.name === "organizers.close")).toHaveLength(0);
   });
 
   it("理由を書かずに終えると、アイテムに理由を持たせない", async () => {

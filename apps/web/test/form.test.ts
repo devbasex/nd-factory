@@ -4,6 +4,7 @@ import { idOf } from "@nd-factory/contracts/ids";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { checkFields, failureKindOf, focusFirstError } from "../src/screens/shared/form.ts";
+import { errorsOf } from "../src/screens/shared/settings-parts.tsx";
 
 // 入力欄の形を持つ作り物の操作。本番の操作と同じ defineOperation で組む
 const REVIEW_FIELDS = z.discriminatedUnion("answer", [
@@ -118,6 +119,18 @@ describe("checkFields", () => {
       expect(operationByName(op.name)).toBe(op);
       expect(() => checkFields(op.name, {})).not.toThrow();
     }
+  });
+});
+
+// 設定の画面が使う取り出し。外れが無ければ null、画面の誤りは空の errors（null にしないので送らない）
+describe("errorsOf", () => {
+  it("形に合えば errors は null で、空の欄を落とした値を返す", () => {
+    expect(errorsOf("teams.update", { name: "acme" })).toEqual({ values: { name: "acme" }, errors: null });
+    expect(errorsOf("teams.update", { name: "" })).toEqual({ values: {}, errors: { name: "fields.teams_update.name.required" } });
+  });
+
+  it("入力欄に当たらない issue は、空の errors を返す", () => {
+    expect(errorsOf("teams.update", { name: "acme", extra: "x" }).errors).toEqual({});
   });
 });
 

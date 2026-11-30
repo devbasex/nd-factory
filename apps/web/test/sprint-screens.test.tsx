@@ -12,7 +12,7 @@ import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { SprintDetailScreen } from "../src/screens/sprint-detail.tsx";
 import { SprintsScreen } from "../src/screens/sprints.tsx";
-import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
+import { buttonNamed, click, NOW, render, unmountAll, typeInto } from "./support/render.tsx";
 
 // R3 スプリントの一覧と R5 スプリントの詳細（#28 の受け入れ条件 9・11）。読み出しの値は生成した見本
 
@@ -266,6 +266,16 @@ describe("スプリントの詳細（R5）", () => {
     await until(() => expect(host.textContent).toContain("このスプリントはもう終わっています"));
     await until(() => expect(host.querySelector("[data-heading]")?.textContent).toContain("終わった"));
     expect(buttonNamed(host, "取り消す")).toBeUndefined();
+  });
+
+  it("取り消す理由が長すぎると、欄に文言を出して送らない", async () => {
+    const { host, calls } = detailScreen(detailHandler());
+    await rowsReady(host);
+    click(buttonNamed(host, "取り消す"));
+    typeInto(host.querySelector('[role="dialog"] textarea'), "x".repeat(10_001));
+    click([...host.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === "取り消す"));
+    await until(() => expect(host.querySelector('[role="dialog"]')?.textContent).toContain("理由が長すぎます"));
+    expect(calls.filter((c) => c.name === "sprints.cancel")).toHaveLength(0);
   });
 
   it("つながっていないときの取り消しは確定待ちに置き、バッジと期限と取り下げを出す", async () => {

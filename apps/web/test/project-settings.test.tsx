@@ -9,7 +9,7 @@ import type { FrameState, Role, RouteClient, ScreenIo } from "../src/app/operati
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { ProjectNewScreen } from "../src/screens/project-new.tsx";
 import { ProjectSettingsScreen } from "../src/screens/project-settings.tsx";
-import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
+import { buttonNamed, click, NOW, render, unmountAll, typeInto } from "./support/render.tsx";
 
 // R8 プロジェクトの設定と R10 プロジェクトを作る（#28 の受け入れ条件 20）。読み出しの値は生成した見本
 
@@ -308,6 +308,40 @@ describe("プロジェクトの設定（R8）", () => {
     click(buttonNamed(section(host, "name"), "名前を変える"));
     await until(() => expect(named("projects.update")).toHaveLength(1));
     expect(named("projects.update")[0]!.item).toEqual({ project_id: PROJECT_ID, name: "acme-web-2", version: PROJECT["version"] });
+  });
+
+  it("空の名前・選んでいないリポジトリは、欄に文言を出して送らない", async () => {
+    const { host, named } = settingsScreen(handlerOf(), { device: deviceOf().device });
+    await rowsReady(host);
+    typeInto(section(host, "name").querySelector("input"), "");
+    click(buttonNamed(section(host, "name"), "名前を変える"));
+    expect(section(host, "name").textContent).toContain("名前を書いてください");
+    const repos = section(host, "repositories");
+    await until(() => expect(repos.querySelector('[data-part="add"] select')).not.toBeNull());
+    click(buttonNamed(repos, "足す"));
+    expect(repos.querySelector('[data-field-error="github_repo"]')?.textContent).toBe("足すリポジトリを選んでください");
+    expect(named("projects.update")).toHaveLength(0);
+    expect(named("repositories.add")).toHaveLength(0);
+  });
+
+  it.each([
+    ["閉じる", "close", null],
+    ["取り下げる", "assignment", { transfer_id: "trf_01935b4e-7c2a-7d10-8f3e-00000000a201", to_team_id: TEAM_B, to_team_name: "acme-lab", state: "waiting", created_at: "2026-01-02T03:00:00.000Z" }],
+  ] as const)("「%s」の理由が長すぎると、欄に文言を出して送らない", async (button, part, transferring) => {
+    const item = transferring === null ? PROJECT : { ...PROJECT, transfer: transferring };
+    const { host, named } = settingsScreen(handlerOf({ "projects.get": () => ({ ok: true, item }) }), { device: deviceOf().device });
+    await rowsReady(host);
+    click(buttonNamed(section(host, part), button));
+    typeInto(host.querySelector('[role="dialog"] textarea'), "x".repeat(10_001));
+    click(dialogButton(host, button));
+    // 割り当ての取り下げは確定でダイアログが閉じるので、開き直して文言を見る
+    if (part === "assignment") {
+      expect(host.querySelector('[role="dialog"]')).toBeNull();
+      click(buttonNamed(section(host, part), button));
+    }
+    expect(host.querySelector('[role="dialog"]')?.textContent).toContain("理由が長すぎます");
+    expect(named("projects.close")).toHaveLength(0);
+    expect(named("project_transfers.delete")).toHaveLength(0);
   });
 
   it("リポジトリは主を先に出し、主には「外す」を出さない。足す候補は導入の対象から登録済みを除いたもの", async () => {

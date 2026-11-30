@@ -8,7 +8,7 @@ import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { groupCandidates, lanesOf, makesCycle, SprintStartScreen } from "../src/screens/sprint-start.tsx";
-import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
+import { buttonNamed, click, NOW, render, unmountAll, typeInto } from "./support/render.tsx";
 
 // R4 スプリントを始める（#28 の受け入れ条件 10）。読み出しの値は生成した見本
 
@@ -183,6 +183,20 @@ describe("スプリントを始める（R4）", () => {
     click(startButton(host));
     await until(() => expect(starts()).toHaveLength(1));
     expect((starts()[0]!.item["issues"] as string[]).length).toBe(20);
+  });
+
+  it("絞り込みが長すぎる間だけ欄に文言を出し、ほかの欄の文言は残す", async () => {
+    const { host } = startScreen(handlerOf());
+    await rowsReady(host);
+    click(startButton(host));
+    await until(() => expect(host.querySelector('[data-field-error="issues"]')).not.toBeNull());
+    const input = host.querySelector<HTMLInputElement>('input:not([type="checkbox"]):not([type="radio"])');
+    typeInto(input, "x".repeat(101));
+    expect(host.textContent).toContain("絞り込む文字が長すぎます");
+    expect(host.querySelector('[data-field-error="issues"]')).not.toBeNull();
+    typeInto(input, "x");
+    expect(host.textContent).not.toContain("絞り込む文字が長すぎます");
+    expect(host.querySelector('[data-field-error="issues"]')).not.toBeNull();
   });
 
   it("確定すると、選んだ課題とプロジェクトと冪等キーを送り、始めたスプリントの R5 へ移って「始めました」を出す", async () => {

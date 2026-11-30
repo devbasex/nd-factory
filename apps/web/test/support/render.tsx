@@ -41,6 +41,15 @@ export function buttonNamed(host: HTMLElement, name: string): HTMLButtonElement 
   return [...host.querySelectorAll("button")].find((b) => b.textContent?.includes(name));
 }
 
+// React が見る input の出来事で、欄の値を書き換える
+export function typeInto(field: Element | null | undefined, value: string): void {
+  if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) throw new Error("書く欄が無い");
+  act(() => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
 export function unmountAll(): void {
   for (const { root, host } of roots.splice(0)) {
     act(() => root.unmount());

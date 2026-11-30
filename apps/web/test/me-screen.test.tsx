@@ -6,7 +6,7 @@ import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { IssuedDialog, type LinkFlow, type LinkLogin, MeScreen, type SelfSource, type UnlinkCurrent } from "../src/screens/me.tsx";
-import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
+import { buttonNamed, click, NOW, render, unmountAll, typeInto } from "./support/render.tsx";
 
 // R14 自分の設定（#28 の受け入れ条件 16）。読み出しの値は生成した見本
 
@@ -319,5 +319,16 @@ describe("委任", () => {
     expect(calls.some((c) => c.name === "delegations.revoke")).toBe(false);
     click(dialogButton("取り消す"));
     await until(() => expect(calls.find((c) => c.name === "delegations.revoke")?.item).toMatchObject({ delegation_id: id }));
+  });
+
+  it("取り消す理由が長すぎると、欄に文言を出して送らない", async () => {
+    const { host, calls } = meScreen();
+    const id = DELEGATIONS[0]!["delegation_id"] as string;
+    await until(() => expect(host.querySelector(`[data-delegation="${id}"]`)).not.toBeNull());
+    click(buttonNamed(host.querySelector(`[data-delegation="${id}"]`)!, "取り消す"));
+    typeInto(dialog()?.querySelector("input, textarea"), "x".repeat(2_001));
+    click(dialogButton("取り消す"));
+    await until(() => expect(dialog()?.textContent).toContain("理由が長すぎます"));
+    expect(calls.some((c) => c.name === "delegations.revoke")).toBe(false);
   });
 });
