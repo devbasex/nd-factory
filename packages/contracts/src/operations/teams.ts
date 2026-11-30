@@ -1,36 +1,155 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
-import { okList } from "../operation.ts";
+import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../operation.ts";
+import { uuid as uuidValue } from "../rows/common.ts";
 import { seatRole } from "../rows/teams.ts";
 import { IDEMPOTENT, OWNER_ONLY, OWNER_ONLY_IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem } from "./paging.ts";
+import { list, uuid } from "./samples.ts";
 
-// F3: チーム・席・招待（受け持つ子 #4）
+// F3: チーム・席・招待（受け持つ子 #4）。
+// 画面 R9 が読み書きする操作の最初の形は #28 が書く（docs/design/api.md の分担の表）
 const { read, write, human } = ownedBy("#4");
+
+const at = z.iso.datetime();
+const version = z.int().min(1);
+const teamName = z.string().min(1).max(100);
+// 理由は任意（docs/design/api.md の「承認する以外の答えの理由」）
+const REASON_FIELDS = z.strictObject({ reason: z.string().min(1).max(10_000).optional() });
 
 // 自分が席を持つチームの一覧。枠の場所の一覧と、画面へ渡す自分の席の役割（my_role）の出所（#28 の設計の「席の役割」）。
 // 自分の役割はこの結果だけが持ち、ほかの操作の結果には持たせない
 const teamListRow = z.strictObject({
   team_id: idOf("team"),
-  name: z.string().min(1).max(100),
+  name: teamName,
   my_role: seatRole,
 });
 type TeamListRow = z.infer<typeof teamListRow>;
 
-const TEAM_A = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
-const TEAM_B = "team_01935b4e-7c2a-7d10-8f3e-00000000a002";
+// チームの 1 件（R9 の名前）。docs/design/data.md のチームの行のうち、画面が読む項目
+const teamDetail = z.strictObject({
+  team_id: idOf("team"),
+  name: teamName,
+  version,
+  created_at: at,
+});
+type TeamDetail = z.infer<typeof teamDetail>;
+
+// 席の 1 行（R9 の席の一覧の呼び名・役割・加えた時刻）。席は data.md の席の行のとおりチームと利用者の組で決まるので、
+// 行自身の ID は利用者の ID にする。役割は各席の役割で、自分の役割の出所に使わない（設計の「席の役割」）
+const seatListRow = z.strictObject({
+  user_id: idOf("usr"),
+  display_name: z.string().max(32),
+  role: seatRole,
+  added_at: at,
+  version,
+});
+type SeatListRow = z.infer<typeof seatListRow>;
+
+// 招待の 1 行。状態は data.md の招待の行の accepted_at・withdrawn_at・expires_at から導く。
+// 招く相手の指定の仕方（メールアドレス）は #4 が列を足す（data.md の招待の行）
+const invitationListRow = z.strictObject({
+  invitation_id: idOf("inv"),
+  email: z.email().max(254),
+  role: seatRole,
+  state: z.enum(["pending", "accepted", "withdrawn", "expired"]),
+  created_at: at,
+  expires_at: at,
+});
+type InvitationListRow = z.infer<typeof invitationListRow>;
+
+const TEAM_A = `team_${uuid(0xa001)}`;
+const TEAM_B = `team_${uuid(0xa002)}`;
+
+const one = <T>(item: T) => ({ ok: true, item });
+
 // 役割ごとの見本は、チームの数と並びを同じにして、役割だけを替える
 const teamsOf = (role: TeamListRow["my_role"]) => [
-  {
-    ok: true,
-    items: [
-      { team_id: TEAM_A, name: "acme", my_role: role },
-      { team_id: TEAM_B, name: "acme-lab", my_role: role },
-    ],
-    next_cursor: null,
-  },
+  list([
+    { team_id: TEAM_A, name: "acme", my_role: role },
+    { team_id: TEAM_B, name: "acme-lab", my_role: role },
+  ]),
 ];
 
+const TEAM: TeamDetail = { team_id: TEAM_A, name: "acme", version: 1, created_at: "2026-01-01T00:00:00.000Z" };
+const TEAM_OTHER: TeamDetail = { team_id: TEAM_B, name: "acme-lab", version: 1, created_at: "2026-01-01T00:00:00.000Z" };
+
+// 作ったチーム。成功の結果の k 件目と、teams.list・teams.get の書いた後の見本の k 件目が同じ ID を持つ。作った人は持ち主になる
+const CREATED_TEAMS: TeamDetail[] = Array.from({ length: AFTER_ROWS }, (_, k) => ({
+  team_id: `team_${uuid(0xa030 + k)}`,
+  name: `acme-new-${k + 1}`,
+  version: 1,
+  created_at: "2026-01-02T03:00:00.000Z",
+}));
+
+// 招待を受けて加わったチーム。招待のリンクの見本のチームで、受ける前の teams.list には無い。加わった人はメンバーになる
+const INVITED_TEAMS: TeamDetail[] = Array.from({ length: AFTER_ROWS }, (_, k) => ({
+  team_id: `team_${uuid(0xa020 + k)}`,
+  name: `acme-guest-${k + 1}`,
+  version: 1,
+  created_at: "2026-01-01T00:00:00.000Z",
+}));
+
+const listRowOf = (t: TeamDetail, role: TeamListRow["my_role"]): TeamListRow => ({ team_id: t.team_id, name: t.name, my_role: role });
+
+const seat = (n: number, over: Partial<SeatListRow>): SeatListRow => ({
+  user_id: `usr_${uuid(0xb000 + n)}`,
+  display_name: `acme-${n}`,
+  role: "member",
+  added_at: "2026-01-01T00:00:00.000Z",
+  version: 1,
+  ...over,
+});
+
+const SEATS: SeatListRow[] = [
+  seat(1, { display_name: "acme", role: "owner" }),
+  seat(2, { display_name: "acme-dev", added_at: "2026-01-01T01:00:00.000Z" }),
+  // 呼び名の無い利用者
+  seat(3, { display_name: "", added_at: "2026-01-01T02:00:00.000Z" }),
+];
+
+// 役割を変える見本。一覧の行ごとに、役割を替えて版を進めた行
+const ROLE_CHANGED = Object.fromEntries(
+  SEATS.map((row): [string, AfterChange] => [row.user_id, { row: { ...row, role: row.role === "owner" ? "member" : "owner", version: row.version + 1 } }]),
+);
+
+const invitation = (n: number, over: Partial<InvitationListRow>): InvitationListRow => ({
+  invitation_id: `inv_${uuid(0xb100 + n)}`,
+  email: `guest-${n}@example.com`,
+  role: "member",
+  state: "pending",
+  created_at: "2026-01-02T00:00:00.000Z",
+  expires_at: "2026-01-09T00:00:00.000Z",
+  ...over,
+});
+
+const INVITATIONS: InvitationListRow[] = [
+  invitation(1, { email: "ops@example.com" }),
+  invitation(2, { role: "owner", state: "expired", created_at: "2025-12-20T00:00:00.000Z", expires_at: "2025-12-27T00:00:00.000Z" }),
+];
+
+// 招いた招待。成功の結果の k 件目と、invitations.list の書いた後の見本の k 件目が同じ ID を持つ
+const CREATED_INVITATIONS: InvitationListRow[] = Array.from({ length: AFTER_ROWS }, (_, k) =>
+  invitation(0x10 + k, { email: `invited-${k + 1}@example.com`, created_at: "2026-01-02T03:00:00.000Z", expires_at: "2026-01-09T03:00:00.000Z" }),
+);
+
+// 取り下げの見本。一覧に現れうる行（normal の行と招く書き込みが作る行）ごとに、取り下げた後の行。行は消さない（data.md の招待の行）
+const WITHDRAWN = Object.fromEntries(
+  [...INVITATIONS, ...CREATED_INVITATIONS].map((row): [string, AfterChange] => [row.invitation_id, { row: { ...row, state: "withdrawn" } }]),
+);
+
+// 招待のリンクの見本の招待。受け先のチームは INVITED_TEAMS の先頭
+const INVITATION_LINK = `inv_${uuid(0xb201)}`;
+
+// 名前の入力欄（作る・変える）
+const NAME_FIELDS = z.strictObject({ name: teamName });
+// 人を招く入力欄
+const INVITE_FIELDS = z.strictObject({ email: z.email().max(254), role: seatRole });
+// 役割を変える入力欄
+const ROLE_FIELDS = z.strictObject({ role: seatRole });
+
+// 席と招待の一覧への反映先は、読み出しの対象（一覧のアイテムのチームの ID）を指す。ダミーは一覧を読むアイテムの ID で書いた後の記録を引くため、
+// 行の ID（利用者・招待）を指すと記録が読み出しに当たらない（#28 の設計の「書いた後の反映先」）
 export const TEAM_OPERATIONS = [
   read("teams.list", ["F3"], {
     item: z.strictObject(pageItem),
@@ -38,18 +157,100 @@ export const TEAM_OPERATIONS = [
     examples: {
       normal: teamsOf("owner"),
       // 名前は上限の 100 文字
-      edge: [{ ok: true, items: [{ team_id: TEAM_A, name: "a".repeat(100), my_role: "member" }], next_cursor: null }],
+      edge: [list([{ team_id: TEAM_A, name: "a".repeat(100), my_role: "member" }])],
       byRole: { owner: teamsOf("owner"), member: teamsOf("member") },
+      after: {
+        "teams.create": CREATED_TEAMS.map((t) => listRowOf(t, "owner")),
+        "invitations.accept": INVITED_TEAMS.map((t) => listRowOf(t, "member")),
+      },
     },
   }),
-  read("teams.get", ["F3"]),
-  human("teams.create", ["F3"], "teams.list", IDEMPOTENT),
-  write("teams.update", ["F3"], "manage", OWNER_ONLY),
-  read("seats.list", ["F3"]),
-  human("seats.update", ["F3"], "seats.list", OWNER_ONLY),
-  human("seats.delete", ["F3"], "seats.list", OWNER_ONLY),
-  read("invitations.list", ["F3"]),
-  human("invitations.create", ["F3"], "invitations.list", OWNER_ONLY_IDEMPOTENT),
-  human("invitations.accept", ["F3"], "invitations.list", IDEMPOTENT),
-  human("invitations.delete", ["F3"], "invitations.list", OWNER_ONLY),
+  read("teams.get", ["F3"], {
+    item: z.strictObject({ team_id: idOf("team") }),
+    result: okItem(teamDetail),
+    examples: {
+      normal: [one(TEAM)],
+      edge: [one({ ...TEAM, name: "t".repeat(100) })],
+      after: {
+        "teams.create": CREATED_TEAMS.map(one),
+        "teams.update": [one({ ...TEAM, name: "acme-renamed", version: 2 }), one({ ...TEAM_OTHER, name: "acme-lab-renamed", version: 2 })],
+        "invitations.accept": INVITED_TEAMS.map(one),
+      },
+    },
+  }),
+  human("teams.create", ["F3"], "teams.list", IDEMPOTENT, {
+    fields: NAME_FIELDS,
+    item: itemWith(NAME_FIELDS, { idempotency_key: uuidValue }),
+    result: okItem(z.strictObject({ team_id: idOf("team") })),
+    after: [
+      { read: "teams.list", target: "result.item.team_id" },
+      { read: "teams.get", target: "result.item.team_id" },
+    ],
+    examples: { normal: CREATED_TEAMS.map((t) => one({ team_id: t.team_id })), edge: [] },
+  }),
+  write("teams.update", ["F3"], "manage", OWNER_ONLY, {
+    fields: NAME_FIELDS,
+    item: itemWith(NAME_FIELDS, { team_id: idOf("team"), version }),
+    result: okItem(z.strictObject({ team_id: idOf("team"), version })),
+    after: [{ read: "teams.get", target: "item.team_id" }],
+    examples: { normal: [one({ team_id: TEAM_A, version: 2 })], edge: [] },
+  }),
+  read("seats.list", ["F3"], {
+    item: z.strictObject({ team_id: idOf("team"), ...pageItem }),
+    result: okList(seatListRow),
+    rowId: "user_id",
+    examples: {
+      normal: [list(SEATS)],
+      edge: [list([seat(4, { display_name: "s".repeat(32), role: "owner" })])],
+      after: { "seats.update": ROLE_CHANGED },
+    },
+  }),
+  human("seats.update", ["F3"], "seats.list", OWNER_ONLY, {
+    fields: ROLE_FIELDS,
+    item: itemWith(ROLE_FIELDS, { team_id: idOf("team"), user_id: idOf("usr"), version }),
+    result: okItem(z.strictObject({ user_id: idOf("usr"), version })),
+    after: [{ read: "seats.list", target: "item.team_id" }],
+    examples: { normal: [one({ user_id: SEATS[1]!.user_id, version: 2 })], edge: [] },
+  }),
+  // 外した席は一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（画面は確定の後に読み直す）
+  human("seats.delete", ["F3"], "seats.list", OWNER_ONLY, {
+    fields: REASON_FIELDS,
+    item: itemWith(REASON_FIELDS, { team_id: idOf("team"), user_id: idOf("usr"), version }),
+    result: okItem(z.strictObject({ user_id: idOf("usr") })),
+    examples: { normal: [one({ user_id: SEATS[1]!.user_id })], edge: [] },
+  }),
+  read("invitations.list", ["F3"], {
+    item: z.strictObject({ team_id: idOf("team"), ...pageItem }),
+    result: okList(invitationListRow),
+    rowId: "invitation_id",
+    examples: {
+      normal: [list(INVITATIONS)],
+      edge: [list([invitation(3, { email: `${"e".repeat(64)}@example.com` })])],
+      after: { "invitations.create": CREATED_INVITATIONS, "invitations.delete": WITHDRAWN },
+    },
+  }),
+  human("invitations.create", ["F3"], "invitations.list", OWNER_ONLY_IDEMPOTENT, {
+    fields: INVITE_FIELDS,
+    item: itemWith(INVITE_FIELDS, { team_id: idOf("team"), idempotency_key: uuidValue }),
+    result: okItem(z.strictObject({ invitation_id: idOf("inv"), team_id: idOf("team") })),
+    after: [{ read: "invitations.list", target: "item.team_id" }],
+    examples: { normal: CREATED_INVITATIONS.map((i) => one({ invitation_id: i.invitation_id, team_id: TEAM_A })), edge: [] },
+  }),
+  // 招待のリンク（R9 の invitation）から受ける。受けた人はまだ席を持たないので、反映先は本人の所属を返す teams.list と、加わったチームの teams.get
+  human("invitations.accept", ["F3"], "invitations.list", IDEMPOTENT, {
+    item: z.strictObject({ invitation_id: idOf("inv"), team_id: idOf("team"), idempotency_key: uuidValue }),
+    result: okItem(z.strictObject({ team_id: idOf("team"), invitation_id: idOf("inv") })),
+    after: [
+      { read: "teams.list", target: "result.item.team_id" },
+      { read: "teams.get", target: "result.item.team_id" },
+    ],
+    examples: { normal: INVITED_TEAMS.map((t) => one({ team_id: t.team_id, invitation_id: INVITATION_LINK })), edge: [] },
+  }),
+  human("invitations.delete", ["F3"], "invitations.list", OWNER_ONLY, {
+    fields: REASON_FIELDS,
+    item: itemWith(REASON_FIELDS, { team_id: idOf("team"), invitation_id: idOf("inv") }),
+    result: okItem(z.strictObject({ invitation_id: idOf("inv") })),
+    after: [{ read: "invitations.list", target: "item.team_id" }],
+    examples: { normal: [one({ invitation_id: INVITATIONS[0]!.invitation_id })], edge: [] },
+  }),
 ] as const;

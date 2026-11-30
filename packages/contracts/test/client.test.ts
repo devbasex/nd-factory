@@ -58,7 +58,7 @@ const DUMMIES: Record<string, DummyDoc | null> = Object.fromEntries(FIXTURE_OPER
 
 // 書いた後の記録の無い選び方。over で場面ごとの値を替える
 function pickOf(over: Partial<DummyPick> = {}): DummyPick {
-  return { scenario: "normal", role: "owner", failure: null, offline: false, after: () => [], attempt: () => 1, replay: () => null, ...over };
+  return { scenario: "normal", role: "owner", failure: null, offline: false, after: () => [], afterAll: () => [], attempt: () => 1, replay: () => null, ...over };
 }
 
 function dummyClient(scenario: DummyScenario, dummies: Record<string, DummyDoc | null> = DUMMIES) {
@@ -288,6 +288,30 @@ describe("pickDummy", () => {
     }
     expect(pickDummy(boards, FIXTURE_BOARD_LIST, { project_ids: [`prj_${UUID_V7}`], cursor: null }, pickOf()).body).toEqual({ ok: false, status: 404, reason: "not_found" });
     expect(pickDummy(boards, FIXTURE_BOARD_LIST, { project_ids: [PROJECT_A, PROJECT_B], cursor: null }, pickOf()).body).toEqual(boards.normal[0]);
+  });
+
+  it("5: アイテムに対象の ID が無い一覧は、その読み出しのすべての組の記録を組の順に当て、ほかの読み出しの記録は当てない", () => {
+    const teams = doc("fixture_teams.list");
+    const created = { team_id: "team_01935b4e-7c2a-7d10-8f3e-2b6f0c9a1e51", name: "acme-new", my_role: "owner" };
+    const joined = { team_id: "team_01935b4e-7c2a-7d10-8f3e-2b6f0c9a1e52", name: "acme-guest", my_role: "member" };
+    const withAfter = { ...teams, after: { "fixture_teams.create": [created], "fixture_teams.join": [joined] } };
+    // 組は作った・加わったチームの ID ごとで、一覧のアイテム（cursor だけ）では指せない
+    const all: Record<string, readonly AfterEntry[]> = {
+      "fixture_teams.list": [
+        { write: "fixture_teams.create", kind: "create", nth: 1, resultId: created.team_id },
+        { write: "fixture_teams.join", kind: "create", nth: 1, resultId: joined.team_id },
+      ],
+      "fixture_comments.list": [{ write: "fixture_comments.create", kind: "create", nth: 1, resultId: CREATED_COMMENT_IDS[0] ?? "" }],
+    };
+    const afterAll = (op: string) => all[op] ?? [];
+    const body = listBody(pickDummy(withAfter, FIXTURE_TEAM_LIST, { cursor: null }, pickOf({ afterAll })));
+    const before = listBody({ body: teams.byRole?.owner[0] }).items.map((r) => r["team_id"]);
+    expect(body.items.map((r) => r["team_id"])).toEqual([...before, created.team_id, joined.team_id]);
+    expect(resultSchemaOf(FIXTURE_TEAM_LIST).safeParse(body).success).toBe(true);
+    // 対象の ID を持つ一覧は組で引き、ほかの組の記録を当てない
+    const list = doc("fixture_comments.list");
+    const scoped = listBody(pickDummy(list, FIXTURE_COMMENT_LIST, listItem, pickOf({ afterAll })));
+    expect(scoped.items.map((r) => r["comment_id"])).toEqual(NORMAL_COMMENT_IDS);
   });
 
   it("6: プロジェクト別の見本を選んだ一覧は、選んだプロジェクトの ID の書いた後の記録を当てはめる", () => {

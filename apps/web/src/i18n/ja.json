@@ -658,6 +658,92 @@
       "states": {
         "failed": "作れませんでした"
       }
+    },
+    "team": {
+      "sections": {
+        "name": "名前",
+        "seats": "席",
+        "invitations": "招待",
+        "projects": "プロジェクト",
+        "transfers": "受け入れ待ちの割り当て",
+        "create": "チームを作る"
+      },
+      "items": {
+        "noName": "呼び名がありません",
+        "addedAt": "加えた時刻",
+        "expires": "期限",
+        "from": "移す元: {{team}}",
+        "unread": "読めませんでした"
+      },
+      "roles": {
+        "owner": "持ち主",
+        "member": "メンバー"
+      },
+      "invitationStates": {
+        "pending": "待っています",
+        "accepted": "受けました",
+        "withdrawn": "取り下げました",
+        "expired": "期限切れ"
+      },
+      "transferStates": {
+        "stopping": "止めている途中",
+        "waiting": "受け入れ待ち"
+      },
+      "empty": {
+        "invitations": "招待はありません",
+        "projects": "このチームのプロジェクトはありません",
+        "transfers": "受け入れ待ちの割り当てはありません"
+      },
+      "actions": {
+        "rename": "名前を変える",
+        "invite": "人を招く",
+        "inviteSend": "招く",
+        "toOwner": "持ち主にする",
+        "toMember": "メンバーにする",
+        "remove": "外す",
+        "withdraw": "取り下げる",
+        "accept": "受け入れる",
+        "createTeam": "チームを作る",
+        "create": "作る",
+        "createProject": "プロジェクトを作る",
+        "acceptInvitation": "招待を受ける"
+      },
+      "remove": {
+        "title": "席を外しますか",
+        "body": "{{name}} はこのチームのプロジェクトを見られなくなります"
+      },
+      "withdraw": {
+        "title": "招待を取り下げますか",
+        "body": "{{email}} への招待のリンクは使えなくなります"
+      },
+      "invite": {
+        "title": "人を招く",
+        "body": "招いた人は、招待のリンクからこのチームに加わります"
+      },
+      "accept": {
+        "title": "割り当てを受け入れますか",
+        "body": "{{team}} の「{{project}}」を、このチームのプロジェクトにします"
+      },
+      "create": {
+        "title": "チームを作る",
+        "body": "作った人がチームの持ち主になります"
+      },
+      "invitation": {
+        "title": "チームへの招待",
+        "body": "招待を受けると、このチームに加わります",
+        "unusable": "この招待は使えません"
+      },
+      "states": {
+        "renamed": "名前を変えました",
+        "roleChanged": "役割を変えました",
+        "removed": "席を外しました",
+        "invited": "招きました",
+        "withdrawn": "招待を取り下げました",
+        "accepted": "割り当てを受け入れました",
+        "created": "チームを作りました",
+        "joined": "チームに加わりました",
+        "failed": "処理できませんでした"
+      }
     }
   },
   "fields": {
@@ -867,6 +953,58 @@
     "projects_close": {
       "reason": {
         "label": "閉じる理由（任意）",
+        "required": "理由を書いてください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を書き直してください"
+      }
+    },
+    "teams_create": {
+      "name": {
+        "label": "名前",
+        "required": "名前を書いてください",
+        "tooLong": "名前が長すぎます",
+        "invalid": "名前を書き直してください"
+      }
+    },
+    "teams_update": {
+      "name": {
+        "label": "名前",
+        "required": "名前を書いてください",
+        "tooLong": "名前が長すぎます",
+        "invalid": "名前を書き直してください"
+      }
+    },
+    "invitations_create": {
+      "email": {
+        "label": "メールアドレス",
+        "required": "メールアドレスを書いてください",
+        "tooLong": "メールアドレスが長すぎます",
+        "invalid": "メールアドレスを書き直してください"
+      },
+      "role": {
+        "label": "役割",
+        "required": "役割を選んでください",
+        "invalid": "役割を選び直してください"
+      }
+    },
+    "seats_update": {
+      "role": {
+        "label": "役割",
+        "required": "役割を選んでください",
+        "invalid": "役割を選び直してください"
+      }
+    },
+    "seats_delete": {
+      "reason": {
+        "label": "外す理由（任意）",
+        "required": "理由を書いてください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を書き直してください"
+      }
+    },
+    "invitations_delete": {
+      "reason": {
+        "label": "取り下げる理由（任意）",
         "required": "理由を書いてください",
         "tooLong": "理由が長すぎます",
         "invalid": "理由を書き直してください"

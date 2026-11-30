@@ -658,6 +658,92 @@
       "states": {
         "failed": "Could not create"
       }
+    },
+    "team": {
+      "sections": {
+        "name": "Name",
+        "seats": "Seats",
+        "invitations": "Invitations",
+        "projects": "Projects",
+        "transfers": "Assignments waiting for acceptance",
+        "create": "Create a team"
+      },
+      "items": {
+        "noName": "No display name",
+        "addedAt": "Added",
+        "expires": "Expires",
+        "from": "From: {{team}}",
+        "unread": "Could not read"
+      },
+      "roles": {
+        "owner": "Owner",
+        "member": "Member"
+      },
+      "invitationStates": {
+        "pending": "Waiting",
+        "accepted": "Accepted",
+        "withdrawn": "Withdrawn",
+        "expired": "Expired"
+      },
+      "transferStates": {
+        "stopping": "Stopping",
+        "waiting": "Waiting for acceptance"
+      },
+      "empty": {
+        "invitations": "No invitations",
+        "projects": "This team has no projects",
+        "transfers": "No assignments are waiting for acceptance"
+      },
+      "actions": {
+        "rename": "Rename",
+        "invite": "Invite someone",
+        "inviteSend": "Invite",
+        "toOwner": "Make owner",
+        "toMember": "Make member",
+        "remove": "Remove",
+        "withdraw": "Withdraw",
+        "accept": "Accept",
+        "createTeam": "Create a team",
+        "create": "Create",
+        "createProject": "Create a project",
+        "acceptInvitation": "Accept the invitation"
+      },
+      "remove": {
+        "title": "Remove this seat?",
+        "body": "{{name}} will no longer see this team's projects"
+      },
+      "withdraw": {
+        "title": "Withdraw this invitation?",
+        "body": "The invitation link for {{email}} will stop working"
+      },
+      "invite": {
+        "title": "Invite someone",
+        "body": "The invited person joins this team from the invitation link"
+      },
+      "accept": {
+        "title": "Accept this assignment?",
+        "body": "\"{{project}}\" from {{team}} becomes a project of this team"
+      },
+      "create": {
+        "title": "Create a team",
+        "body": "You become the owner of the team you create"
+      },
+      "invitation": {
+        "title": "Team invitation",
+        "body": "Accept the invitation to join this team",
+        "unusable": "This invitation cannot be used"
+      },
+      "states": {
+        "renamed": "Renamed",
+        "roleChanged": "Changed the role",
+        "removed": "Removed the seat",
+        "invited": "Invited",
+        "withdrawn": "Withdrew the invitation",
+        "accepted": "Accepted the assignment",
+        "created": "Created the team",
+        "joined": "Joined the team",
+        "failed": "Could not process"
+      }
     }
   },
   "fields": {
@@ -867,6 +953,58 @@
     "projects_close": {
       "reason": {
         "label": "Reason for closing (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
+      }
+    },
+    "teams_create": {
+      "name": {
+        "label": "Name",
+        "required": "Write a name",
+        "tooLong": "The name is too long",
+        "invalid": "Rewrite the name"
+      }
+    },
+    "teams_update": {
+      "name": {
+        "label": "Name",
+        "required": "Write a name",
+        "tooLong": "The name is too long",
+        "invalid": "Rewrite the name"
+      }
+    },
+    "invitations_create": {
+      "email": {
+        "label": "Email address",
+        "required": "Write an email address",
+        "tooLong": "The email address is too long",
+        "invalid": "Rewrite the email address"
+      },
+      "role": {
+        "label": "Role",
+        "required": "Choose a role",
+        "invalid": "Choose the role again"
+      }
+    },
+    "seats_update": {
+      "role": {
+        "label": "Role",
+        "required": "Choose a role",
+        "invalid": "Choose the role again"
+      }
+    },
+    "seats_delete": {
+      "reason": {
+        "label": "Reason for removing (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
+      }
+    },
+    "invitations_delete": {
+      "reason": {
+        "label": "Reason for withdrawing (optional)",
         "required": "Write a reason",
         "tooLong": "The reason is too long",
         "invalid": "Rewrite the reason"

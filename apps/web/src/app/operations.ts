@@ -178,6 +178,8 @@ export type FrameState = {
   // teams.list の行（自分が席を持つチームの ID と名前）。読み込み中と読めないときは null。
   // R8 は割り当てたチームの名前と、割り当てを移す先の選択肢に、R10 は割り当てるチームの名前に使う
   teams: readonly { readonly team_id: string; readonly name: string }[] | null;
+  // 枠の場所の一覧（teams.list・projects.list）を読み直す。チームを作った後と招待を受けた後に R9 が呼ぶ。読み直す口が無ければ持たない
+  reloadPlaces?: () => void;
   // 画面の対象のチームの、自分の席の役割。R8 は割り当て先のチームを決める projects.get の結果を渡し、ほかのルートは null を渡す。
   // 対象は前に開いたチームでなく、そのルートの対象だけで決める（roleFor）
   role(project: ProjectRead | null): Role;

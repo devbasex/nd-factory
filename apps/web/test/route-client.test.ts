@@ -12,7 +12,7 @@ const OWNER = { userId: "example-user-sub", fingerprint: "fp" };
 
 // 生成したサンプルを返す送信の口。送信の照合は送信の口のテストが見るので、ここでは結果の受け渡しだけを見る
 function dummySender(): ApiSender {
-  const pick = { scenario: "normal", role: "owner", failure: null, offline: false, after: () => [], attempt: () => 1, replay: () => null } as const;
+  const pick = { scenario: "normal", role: "owner", failure: null, offline: false, after: () => [], afterAll: () => [], attempt: () => 1, replay: () => null } as const;
   const client = createOperationClient(createDummyTransport({ "waiting_counts.get": waitingCounts as DummyDoc }, () => pick));
   return async (call) => {
     const result = await client.call(call.name as never, call.items as never);

@@ -18,6 +18,10 @@ import delegationsList from "@nd-factory/contracts/generated/dummy/delegations.l
 import delegationsRevoke from "@nd-factory/contracts/generated/dummy/delegations.revoke.json";
 import executionSettingsGet from "@nd-factory/contracts/generated/dummy/execution_settings.get.json";
 import githubInstallationsList from "@nd-factory/contracts/generated/dummy/github_installations.list.json";
+import invitationsAccept from "@nd-factory/contracts/generated/dummy/invitations.accept.json";
+import invitationsCreate from "@nd-factory/contracts/generated/dummy/invitations.create.json";
+import invitationsDelete from "@nd-factory/contracts/generated/dummy/invitations.delete.json";
+import invitationsList from "@nd-factory/contracts/generated/dummy/invitations.list.json";
 import issueCandidatesList from "@nd-factory/contracts/generated/dummy/issue_candidates.list.json";
 import lanesList from "@nd-factory/contracts/generated/dummy/lanes.list.json";
 import loginsDelete from "@nd-factory/contracts/generated/dummy/logins.delete.json";
@@ -30,8 +34,10 @@ import organizersCreate from "@nd-factory/contracts/generated/dummy/organizers.c
 import organizersGet from "@nd-factory/contracts/generated/dummy/organizers.get.json";
 import organizersList from "@nd-factory/contracts/generated/dummy/organizers.list.json";
 import progressEventsList from "@nd-factory/contracts/generated/dummy/progress_events.list.json";
+import projectTransfersAccept from "@nd-factory/contracts/generated/dummy/project_transfers.accept.json";
 import projectTransfersCreate from "@nd-factory/contracts/generated/dummy/project_transfers.create.json";
 import projectTransfersDelete from "@nd-factory/contracts/generated/dummy/project_transfers.delete.json";
+import projectTransfersList from "@nd-factory/contracts/generated/dummy/project_transfers.list.json";
 import projectsClose from "@nd-factory/contracts/generated/dummy/projects.close.json";
 import projectsCreate from "@nd-factory/contracts/generated/dummy/projects.create.json";
 import projectsGet from "@nd-factory/contracts/generated/dummy/projects.get.json";
@@ -43,11 +49,17 @@ import questionsList from "@nd-factory/contracts/generated/dummy/questions.list.
 import repositoriesAdd from "@nd-factory/contracts/generated/dummy/repositories.add.json";
 import repositoriesList from "@nd-factory/contracts/generated/dummy/repositories.list.json";
 import repositoriesRemove from "@nd-factory/contracts/generated/dummy/repositories.remove.json";
+import seatsDelete from "@nd-factory/contracts/generated/dummy/seats.delete.json";
+import seatsList from "@nd-factory/contracts/generated/dummy/seats.list.json";
+import seatsUpdate from "@nd-factory/contracts/generated/dummy/seats.update.json";
 import sprintsCancel from "@nd-factory/contracts/generated/dummy/sprints.cancel.json";
 import sprintsCreate from "@nd-factory/contracts/generated/dummy/sprints.create.json";
 import sprintsGet from "@nd-factory/contracts/generated/dummy/sprints.get.json";
 import sprintsList from "@nd-factory/contracts/generated/dummy/sprints.list.json";
+import teamsCreate from "@nd-factory/contracts/generated/dummy/teams.create.json";
+import teamsGet from "@nd-factory/contracts/generated/dummy/teams.get.json";
 import teamsList from "@nd-factory/contracts/generated/dummy/teams.list.json";
+import teamsUpdate from "@nd-factory/contracts/generated/dummy/teams.update.json";
 import usageGet from "@nd-factory/contracts/generated/dummy/usage.get.json";
 import usageRecordsList from "@nd-factory/contracts/generated/dummy/usage_records.list.json";
 import usersGet from "@nd-factory/contracts/generated/dummy/users.get.json";
@@ -111,6 +123,18 @@ const SCENARIOS: Record<DummyScenario, () => Promise<PlaceholderData>> = {
 // 形の決まった操作の、生成したサンプル。ここに無い操作は送り手が 503 を返す
 const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "teams.list": teamsList as DummyDoc,
+  "teams.get": teamsGet as DummyDoc,
+  "teams.create": teamsCreate as DummyDoc,
+  "teams.update": teamsUpdate as DummyDoc,
+  "seats.list": seatsList as DummyDoc,
+  "seats.update": seatsUpdate as DummyDoc,
+  "seats.delete": seatsDelete as DummyDoc,
+  "invitations.list": invitationsList as DummyDoc,
+  "invitations.create": invitationsCreate as DummyDoc,
+  "invitations.accept": invitationsAccept as DummyDoc,
+  "invitations.delete": invitationsDelete as DummyDoc,
+  "project_transfers.list": projectTransfersList as DummyDoc,
+  "project_transfers.accept": projectTransfersAccept as DummyDoc,
   "projects.list": projectsList as DummyDoc,
   "projects.get": projectsGet as DummyDoc,
   "projects.create": projectsCreate as DummyDoc,
@@ -200,7 +224,7 @@ type Reply = { status: number; body: unknown };
 type LoggedEntry = { read: string; targetId: string; entry: AfterEntry };
 
 // 選び方のうち、記録から読む部分
-type LogView = Pick<DummyPick, "after" | "attempt" | "replay">;
+type LogView = Pick<DummyPick, "after" | "afterAll" | "attempt" | "replay">;
 
 type DocTable = Readonly<Record<string, DummyDoc | null>>;
 
@@ -225,6 +249,11 @@ type AfterLog = {
 const UNAVAILABLE = requestProblem("unavailable");
 const emptyState = (): LogState => ({ after: {}, replay: {}, attempts: {} });
 const pairKey = (a: string, b: string) => JSON.stringify([a, b]);
+// after の鍵の読み出しの名前。鍵の形が違えば null
+const readOfPair = (key: string): string | null => {
+  const pair: unknown = JSON.parse(key);
+  return Array.isArray(pair) && typeof pair[0] === "string" ? pair[0] : null;
+};
 
 function isRow(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -311,6 +340,7 @@ function acceptsOn(state: LogState, added: readonly LoggedEntry[], ctx: DummyCon
 function viewOf(state: LogState): LogView {
   return {
     after: (op, targetId) => state.after[pairKey(op, targetId)] ?? [],
+    afterAll: (op) => Object.entries(state.after).flatMap(([k, entries]) => (readOfPair(k) === op ? entries : [])),
     attempt: (key) => state.attempts[key] ?? 1,
     replay: (op, key) => state.replay[pairKey(op, key)] ?? null,
   };
@@ -418,7 +448,7 @@ function withAdded(after: LogState["after"], added: readonly LoggedEntry[]): Log
   return next;
 }
 
-const NO_LOG: LogView = { after: () => [], attempt: () => 1, replay: () => null };
+const NO_LOG: LogView = { after: () => [], afterAll: () => [], attempt: () => 1, replay: () => null };
 
 /**
  * URL の値と書いた後の記録から見本の選び方を組む送り手。読み出しは確定した記録を読み、書き込みは記録を通して送る。

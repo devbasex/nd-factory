@@ -20,55 +20,7 @@
     "owner": "#4"
   },
   {
-    "operation": "teams.get",
-    "owner": "#4"
-  },
-  {
-    "operation": "teams.create",
-    "owner": "#4"
-  },
-  {
-    "operation": "teams.update",
-    "owner": "#4"
-  },
-  {
-    "operation": "seats.list",
-    "owner": "#4"
-  },
-  {
-    "operation": "seats.update",
-    "owner": "#4"
-  },
-  {
-    "operation": "seats.delete",
-    "owner": "#4"
-  },
-  {
-    "operation": "invitations.list",
-    "owner": "#4"
-  },
-  {
-    "operation": "invitations.create",
-    "owner": "#4"
-  },
-  {
-    "operation": "invitations.accept",
-    "owner": "#4"
-  },
-  {
-    "operation": "invitations.delete",
-    "owner": "#4"
-  },
-  {
     "operation": "github_installations.link",
-    "owner": "#5"
-  },
-  {
-    "operation": "project_transfers.list",
-    "owner": "#5"
-  },
-  {
-    "operation": "project_transfers.accept",
     "owner": "#5"
   },
   {

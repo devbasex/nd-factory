@@ -5,7 +5,7 @@ import type { RouteId } from "../../routes/route-table.ts";
 import { useWriter } from "./use-writer.ts";
 import type { SubmitContext, UnconfirmedWrite, WriteOutcome } from "./write.ts";
 
-// 設定の画面（R8・R10）の書き込みの確定と結果の文言。確定の後と拒まれた後は読み直し、
+// 設定の画面（R8〜R10）の書き込みの確定と結果の文言。確定の後と拒まれた後は読み直し、
 // 確定待ちに置いた件は画面の確定待ちのバッジ（usePendingEntry）が出す
 
 type ActionNote = { key: MessageKey; alert: boolean };
@@ -27,13 +27,22 @@ export type SettingsAction = {
   setNote(note: ActionNote | null): void;
 };
 
-export function useSettingsAction<R extends RouteId>(
-  client: RouteClient<R>,
-  io: ScreenIo,
-  options: { returnTo: string; routeProjectId?: string | null; failed: MessageKey; reload: () => void },
-): SettingsAction {
-  const { returnTo, routeProjectId = null, failed, reload } = options;
-  const writer = useWriter(client, io, { returnTo, routeProjectId });
+export type SettingsActionOptions = {
+  returnTo: string;
+  routeProjectId?: string | null;
+  failed: MessageKey;
+  reload: () => void;
+  // 枠の操作で読み直す書き込み（招待の受け入れ）の、枠のクライアント
+  frame?: RouteClient<"frame">;
+  // 拒まれた理由の文言。無ければ理由のコードの文言
+  rejectedKey?: (status: number, reason: string) => MessageKey;
+  // 送り直しを止めた後の読み直しで対象が変わったと分かったら、確定と同じに扱う。招待の受け入れは、加わったかだけを確かめるため
+  changedIsDone?: boolean;
+};
+
+export function useSettingsAction<R extends RouteId>(client: RouteClient<R>, io: ScreenIo, options: SettingsActionOptions): SettingsAction {
+  const { returnTo, routeProjectId = null, failed, reload, frame, rejectedKey = (_status, reason) => reasonKey(reason), changedIsDone = false } = options;
+  const writer = useWriter(client, io, { returnTo, routeProjectId, ...(frame === undefined ? {} : { frame }) });
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<ActionNote | null>(null);
   const [rejected, setRejected] = useState<string | null>(null);
@@ -44,6 +53,11 @@ export function useSettingsAction<R extends RouteId>(
   const settle = (outcome: WriteOutcome, done: MessageKey, onConfirmed: Blind["onConfirmed"], pressed: Blind | null) => {
     setLeft(null);
     setRejected(null);
+    if (outcome.kind === "unconfirmed" && outcome.row === "changed" && changedIsDone) {
+      setNote({ key: done, alert: false });
+      onConfirmed?.({});
+      return;
+    }
     switch (outcome.kind) {
       case "confirmed":
         setNote({ key: done, alert: false });
@@ -52,7 +66,7 @@ export function useSettingsAction<R extends RouteId>(
         return;
       case "rejected":
         setRejected(outcome.reason);
-        setNote({ key: reasonKey(outcome.reason), alert: true });
+        setNote({ key: rejectedKey(outcome.status, outcome.reason), alert: true });
         reload();
         return;
       case "unconfirmed":

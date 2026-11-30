@@ -143,3 +143,58 @@ test("R10 をメンバーが直に開くと、作る操作を出さずに持ち�
   await expect(main(page).locator("[data-member]")).toHaveText("チームの持ち主に作成を頼んでください");
   await expect(button(page, "作る")).toHaveCount(0);
 });
+
+// R9 チーム（#28 の Task 19）。見本のチーム・席・招待（packages/contracts/src/operations/teams.ts）。
+// 招待のリンクの見本の招待は、受ける前の teams.list に無いチーム（acme-guest-1）への招待
+const INVITED_TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a020";
+const INVITATION = "inv_01935b4e-7c2a-7d10-8f3e-00000000b201";
+const teamUrl = `${DUMMY}/t/${TEAM_A}`;
+const teamSection = (page: Page, name: string) => main(page).locator(`[data-section="${name}"]`);
+const MANAGE = ["名前を変える", "人を招く", "外す", "メンバーにする", "持ち主にする", "取り下げる", "受け入れる", "プロジェクトを作る"];
+
+test("R9 を招待のリンクから開くと招待を受ける操作だけを出し、受けると invitation を外した R9 に移る", async ({ page }) => {
+  await page.goto(`${DUMMY}/t/${INVITED_TEAM}?invitation=${INVITATION}`);
+  await expect(button(page, "招待を受ける")).toBeVisible();
+  await expect(main(page).locator("[data-section]")).toHaveCount(0);
+  await button(page, "招待を受ける").click();
+
+  await expect(page).toHaveURL(`${DUMMY}/t/${INVITED_TEAM}`);
+  await expect(teamSection(page, "name")).toContainText("acme-guest-1");
+  // 加わったチームが場所の一覧に出て、役割（メンバー）で出し分ける
+  await page.getByRole("button", { name: "チームとプロジェクトの切り替え" }).click();
+  await expect(page.locator(".nd-place a", { hasText: "acme-guest-1" })).toHaveAttribute("href", `/t/${INVITED_TEAM}`);
+  await page.keyboard.press("Escape");
+  for (const name of MANAGE) await expect(button(page, name)).toHaveCount(0);
+});
+
+test("R9 はメンバーに全員の席を出し、管理の操作を出さない", async ({ page }) => {
+  await page.goto(`${teamUrl}?role=member`);
+  await expect(teamSection(page, "name")).toContainText("acme");
+  await expect(teamSection(page, "seats").locator("[data-seat]")).toHaveCount(3);
+  await expect(teamSection(page, "invitations").locator("[data-invitation]")).toHaveCount(2);
+  for (const name of MANAGE) await expect(button(page, name)).toHaveCount(0);
+  await expect(main(page).locator("[data-section] input, [data-section] select, [data-section] textarea")).toHaveCount(0);
+});
+
+test("R9 の持ち主は人を招くダイアログで招き、招待の一覧に出す", async ({ page }) => {
+  await page.goto(teamUrl);
+  await expect(teamSection(page, "invitations").locator("[data-invitation]")).toHaveCount(2);
+  await button(page, "人を招く").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("メールアドレス").fill("invited-1@example.com");
+  await dialog.getByRole("button", { name: "招く", exact: true }).click();
+  await expect(main(page).locator('[data-part="note"]')).toHaveText("招きました");
+  await expect(teamSection(page, "invitations").locator("[data-invitation]")).toHaveCount(3);
+  await expect(teamSection(page, "invitations")).toContainText("invited-1@example.com");
+  expect(await smallTargets(page)).toEqual([]);
+});
+
+test("R9 で受け入れ待ちの割り当てを受け入れると、確認の後に確定する", async ({ page }) => {
+  await page.goto(teamUrl);
+  const row = teamSection(page, "transfers").locator("[data-transfer]", { hasText: "acme-api" });
+  await row.getByRole("button", { name: "受け入れる", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("acme-lab の「acme-api」");
+  await dialog.getByRole("button", { name: "受け入れる", exact: true }).click();
+  await expect(main(page).locator('[data-part="note"]')).toHaveText("割り当てを受け入れました");
+});

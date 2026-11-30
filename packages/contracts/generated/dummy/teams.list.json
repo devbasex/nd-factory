@@ -91,7 +91,62 @@
       }
     ]
   },
-  "after": {},
+  "after": {
+    "teams.create": [
+      {
+        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a030",
+        "name": "acme-new-1",
+        "my_role": "owner"
+      },
+      {
+        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a031",
+        "name": "acme-new-2",
+        "my_role": "owner"
+      },
+      {
+        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a032",
+        "name": "acme-new-3",
+        "my_role": "owner"
+      },
+      {
+        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a033",
+        "name": "acme-new-4",
+        "my_role": "owner"
+      },
+      {
+        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a034",
+        "name": "acme-new-5",
+        "my_role": "owner"
+      }
+    ],
+    "invitations.accept": [
+      {
+        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a020",
+        "name": "acme-guest-1",
+        "my_role": "member"
+      },
+      {
+        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a021",
+        "name": "acme-guest-2",
+        "my_role": "member"
+      },
+      {
+        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a022",
+        "name": "acme-guest-3",
+        "my_role": "member"
+      },
+      {
+        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a023",
+        "name": "acme-guest-4",
+        "my_role": "member"
+      },
+      {
+        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a024",
+        "name": "acme-guest-5",
+        "my_role": "member"
+      }
+    ]
+  },
   "byProject": null,
   "refusals": null
 }
