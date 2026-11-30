@@ -110,8 +110,9 @@ test("つながっていないとき、つながってから押す操作は押�
 
   await context.setOffline(true);
   await expect(create).toBeDisabled();
-  // 押せない理由は「オーガナイザーを立てる」の注記で確かめる（会話の見出しの終える・再開するも同じ注記を持つ）
-  await expect(main(page).locator(".nd-button-box", { has: create }).getByText("つながると使えます")).toBeVisible();
+  // 押せない理由は「オーガナイザーを立てる」の注記で確かめる（会話の見出しの終える・再開するも同じ注記を持つ）。
+  // has の中の locator は箱の中から探すので、main から始めない
+  await expect(main(page).locator(".nd-button-box", { has: page.getByRole("button", { name: "オーガナイザーを立てる", exact: true }) }).getByText("つながると使えます")).toBeVisible();
   await expect(create).toHaveAccessibleDescription("つながると使えます");
   // 承認待ちの一覧で、問いの行と依頼の行をこの順に押すと、それぞれの通知の既読が送る列に溜まる。
   // 押す前に、写しから未読の印が出るのを待つ（未読と分かる前に押した行は既読を送らない）
