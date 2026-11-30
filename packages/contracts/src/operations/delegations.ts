@@ -97,5 +97,92 @@ export const DELEGATION_OPERATIONS = [
   }),
 ] as const;
 
-// 操作の一覧の最後の行（F20）。表の順に並べるため委任と分けて出す
-export const AUDIT_OPERATIONS = [read("audit_records.list", ["F20"])] as const;
+// 操作の記録の入口（screens.md の R13 の入口の値）
+const entry = z.enum(["screen", "api", "mcp", "runner", "machine", "github", "scheduled", "db_setup"]);
+
+// 操作の記録の 1 行（screens.md の R13 の項目と data.md の操作の記録の列）。主体は人か、だれの委任のどのクライアントか。
+// 秘密と個人情報の値は記録に無いので、行の形にも持たない（I9）。対象は操作の対象の ID
+const actor = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("human"), user_id: idOf("usr"), display_name: z.string().max(32) }),
+  z.strictObject({
+    kind: z.literal("delegation"),
+    user_id: idOf("usr"),
+    display_name: z.string().max(32),
+    delegation_id: idOf("dlg"),
+    client_name: z.string().min(1).max(64),
+  }),
+  // 主体の決まらない要求（定期ジョブ・GitHub・ランナーなど）
+  z.strictObject({ kind: z.literal("system") }),
+]);
+const auditRow = z.strictObject({
+  record_id: idOf("aud"),
+  occurred_at: at,
+  actor,
+  entry,
+  operation: z.string().regex(/^[a-z_]+\.[a-z_]+$/),
+  target: z.string().min(1).max(128).nullable(),
+  result: z.strictObject({
+    outcome: z.enum(["ok", "partial", "rejected"]),
+    status: z.int().min(100).max(599),
+    reasons: z.array(z.string().regex(/^[a-z][a-z0-9_]*$/)).max(20),
+  }),
+});
+type AuditRow = z.infer<typeof auditRow>;
+
+// 絞り込みの入力欄（R13 のプロジェクト・主体・入口・期間）。どれも省ける。主体は利用者の ID で指す
+const AUDIT_FIELDS = z.strictObject({
+  project_id: idOf("prj").optional(),
+  actor: idOf("usr").optional(),
+  entry: entry.optional(),
+  from: at.optional(),
+  to: at.optional(),
+});
+
+const SELF = `usr_${uuid(0xb001)}`;
+const OTHER = `usr_${uuid(0xb002)}`;
+const audit = (n: number, over: Partial<AuditRow>): AuditRow => ({
+  record_id: `aud_${uuid(0xf100 + n)}`,
+  occurred_at: `2026-01-02T0${Math.min(n, 9)}:00:00.000Z`,
+  actor: { kind: "human", user_id: SELF, display_name: "acme" },
+  entry: "screen",
+  operation: "sprints.create",
+  target: `prj_${uuid(0xa011)}`,
+  result: { outcome: "ok", status: 200, reasons: [] },
+  ...over,
+});
+
+// 自分と自分の委任の記録
+const OWN_RECORDS: AuditRow[] = [
+  audit(4, {}),
+  audit(3, {
+    actor: { kind: "delegation", user_id: SELF, display_name: "acme", delegation_id: DELEGATIONS[0]!.delegation_id, client_name: "acme-ci" },
+    entry: "mcp",
+    operation: "approvals.list",
+  }),
+];
+// ほかの人とその委任の記録、主体の決まらない記録を含む（持ち主の見本）
+const TEAM_RECORDS: AuditRow[] = [
+  ...OWN_RECORDS,
+  audit(2, {
+    actor: { kind: "human", user_id: OTHER, display_name: "acme-dev" },
+    operation: "seats.update",
+    result: { outcome: "rejected", status: 403, reasons: ["role_insufficient"] },
+  }),
+  audit(1, { actor: { kind: "system" }, entry: "scheduled", operation: "sprints.cancel", target: null }),
+];
+
+// 操作の一覧の最後の行（F20）。表の順に並べるため委任と分けて出す。
+// メンバーへ記録を絞るのはサーバーの認可で、役割ごとの見本はその結果を写したもの（#28 の設計の決定 5）
+export const AUDIT_OPERATIONS = [
+  read("audit_records.list", ["F20"], {
+    fields: AUDIT_FIELDS,
+    item: itemWith(AUDIT_FIELDS, { team_id: idOf("team"), ...pageItem }),
+    result: okList(auditRow),
+    rowId: "record_id",
+    examples: {
+      normal: [list(TEAM_RECORDS)],
+      edge: [list([audit(5, { operation: "organizers.create", target: "t".repeat(128) })])],
+      byRole: { owner: [list(TEAM_RECORDS)], member: [list(OWN_RECORDS)] },
+    },
+  }),
+] as const;

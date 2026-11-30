@@ -153,7 +153,7 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | `delegations.revoke` | `reason`（任意） | `delegation_id` | R14（取り消すの確認のダイアログ） |
 | `seats.delete` | `reason`（任意） | `team_id`・`user_id`・`version` | R9（外すの確認のダイアログ） |
 | `invitations.delete` | `reason`（任意） | `team_id`・`invitation_id` | R9（招待を取り下げるの確認のダイアログ） |
-| `machines.delete` | `reason`（任意） | `team_id`・`machine_id` | R11（外すの確認のダイアログ） |
+| `machines.delete` | `removal_kind`（必須。`no_longer_used`・`compromised`）・`reason`（任意） | `team_id`・`machine_id` | R11（外すの確認のダイアログ） |
 | `model_keys.delete` | `reason`（任意） | `team_id`・`model_key_id` | R11（外すの確認のダイアログ） |
 | `notification_targets.delete` | `reason`（任意） | `notification_target_id` | R14（外すの確認のダイアログ） |
 | `repositories.remove` | `reason`（任意） | `project_id`・`repository_id` | R8（外すの確認のダイアログ） |

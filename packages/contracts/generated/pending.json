@@ -44,40 +44,8 @@
     "owner": "#8"
   },
   {
-    "operation": "execution_settings.update",
-    "owner": "#6"
-  },
-  {
-    "operation": "model_keys.list",
-    "owner": "#6"
-  },
-  {
-    "operation": "model_keys.create",
-    "owner": "#6"
-  },
-  {
-    "operation": "model_keys.delete",
-    "owner": "#6"
-  },
-  {
-    "operation": "machines.list",
-    "owner": "#7"
-  },
-  {
     "operation": "machines.create",
     "owner": "#7"
-  },
-  {
-    "operation": "machines.delete",
-    "owner": "#7"
-  },
-  {
-    "operation": "spend_caps.update",
-    "owner": "#29"
-  },
-  {
-    "operation": "audit_records.list",
-    "owner": "#11"
   },
   {
     "operation": "organizers.close",

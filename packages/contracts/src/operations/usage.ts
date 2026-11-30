@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
-import { okItem, okList } from "../operation.ts";
+import { itemWith, okItem, okList } from "../operation.ts";
 import { reasonCode } from "../rows/common.ts";
 import { segmentId } from "../rows/sprints.ts";
 import { usageKind, usageQuantity } from "../rows/usage.ts";
@@ -50,7 +50,9 @@ const usageItem = z.strictObject({
   version: z.int().min(1),
 });
 
-const USAGE = {
+type Usage = z.infer<typeof usageItem>;
+
+const USAGE: Usage = {
   team_id: TEAM_A,
   month: "2026-01",
   used: { amount_minor: 12_345, currency: "USD" },
@@ -58,6 +60,9 @@ const USAGE = {
   start_blocked: null,
   version: 1,
 };
+
+// 月間上限額の入力欄。額は通貨の最小単位で、通貨はチームの通貨のまま変えない（screens.md の R12）
+const CAP_FIELDS = z.strictObject({ amount: z.int().min(0).max(10_000_000_000) });
 
 export const USAGE_OPERATIONS = [
   read("usage.get", ["F19"], {
@@ -70,11 +75,14 @@ export const USAGE_OPERATIONS = [
         { ok: true, item: { ...USAGE, used: { amount_minor: 50_000, currency: "USD" }, start_blocked: "monthly_cap_reached" } },
         { ok: true, item: { ...USAGE, cap: null } },
       ],
+      // 使える量と費用の画面（R12）の未設定の状態。今月はまだ使っておらず、上限額を決めていない（#28 の設計の「いつもある設定を読む」）
+      empty: { ok: true, item: { ...USAGE, used: { amount_minor: 0, currency: "USD" }, cap: null } },
+      after: { "spend_caps.update": [{ ok: true, item: { ...USAGE, cap: { amount_minor: 10_000, currency: "USD" }, version: 2 } }] },
     },
   }),
   read("usage_records.list", ["F9", "F19"], {
     // 読む範囲は project_ids で指したプロジェクトの記録だけで、省けない。sprint_id はその中の絞り込みで、
-    // スプリントの詳細は 1 つのプロジェクトと 1 つのスプリントを指す。使える量と費用（R12）の絞り込みは #28 の Task 20 が足す
+    // スプリントの詳細は 1 つのプロジェクトと 1 つのスプリントを指す。使える量と費用（R12）は、チームに今割り当てたプロジェクトを指して読む
     item: z.strictObject({ ...requiredProjectsItem, sprint_id: idOf("spr").optional(), ...pageItem }),
     result: okList(usageRecordRow),
     rowId: "segment_id",
@@ -83,5 +91,11 @@ export const USAGE_OPERATIONS = [
       edge: [{ ok: true, items: [{ ...record(1, 0, "2026-01-02T01:30:00.000Z"), quantity: [] }], next_cursor: null }],
     },
   }),
-  human("spend_caps.update", ["F19"], "usage.get", OWNER_ONLY),
+  human("spend_caps.update", ["F19"], "usage.get", OWNER_ONLY, {
+    fields: CAP_FIELDS,
+    item: itemWith(CAP_FIELDS, { team_id: idOf("team"), version: z.int().min(1) }),
+    result: okItem(z.strictObject({ team_id: idOf("team"), version: z.int().min(1) })),
+    after: [{ read: "usage.get", target: "item.team_id" }],
+    examples: { normal: [{ ok: true, item: { team_id: TEAM_A, version: 2 } }], edge: [] },
+  }),
 ] as const;

@@ -198,3 +198,73 @@ test("R9 で受け入れ待ちの割り当てを受け入れると、確認の�
   await dialog.getByRole("button", { name: "受け入れる", exact: true }).click();
   await expect(main(page).locator('[data-part="note"]')).toHaveText("割り当てを受け入れました");
 });
+
+// R11 実行の場所・R12 使える量と費用・R13 操作の記録（#28 の受け入れ条件 18）。見本のチームの値
+// （packages/contracts/src/operations/execution.ts・usage.ts・delegations.ts）
+const executionUrl = `${DUMMY}/t/${TEAM_A}/execution`;
+const usageUrl = `${DUMMY}/t/${TEAM_A}/usage`;
+const auditUrl = `${DUMMY}/t/${TEAM_A}/audit`;
+
+test("R12 で月間上限額を今月の使った額より小さくして保存しようとすると、確認のダイアログを出してから保存する", async ({ page }) => {
+  await page.goto(usageUrl);
+  await expect(teamSection(page, "usage")).toContainText("$123.45");
+  await main(page).getByLabel("月間上限額", { exact: true }).fill("100");
+  await button(page, "上限額を保存する").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("今月はこの後スプリントを始められなくなります");
+  // 「やめる」なら保存しない
+  await dialog.getByRole("button", { name: "やめる", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(main(page).locator('[data-part="note"]')).toHaveCount(0);
+
+  await button(page, "上限額を保存する").click();
+  await page.getByRole("dialog").getByRole("button", { name: "保存する", exact: true }).click();
+  await expect(main(page).locator('[data-part="note"]')).toHaveText("上限額を保存しました");
+  await expect(main(page).locator('[data-part="cap"]')).toContainText("$100.00");
+  expect(await smallTargets(page)).toEqual([]);
+});
+
+test("R12 で使った額以上の上限額は、確認のダイアログなしで保存する", async ({ page }) => {
+  await page.goto(usageUrl);
+  await main(page).getByLabel("月間上限額", { exact: true }).fill("200");
+  await button(page, "上限額を保存する").click();
+  await expect(main(page).locator('[data-part="note"]')).toHaveText("上限額を保存しました");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("R11 は持ち込みのキーを足しても、キーの値を画面に出さない", async ({ page }) => {
+  await page.goto(executionUrl);
+  await expect(teamSection(page, "keys").locator("[data-key]")).toHaveCount(2);
+  await button(page, "キーを足す").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("提供元").fill("acme-inference");
+  await dialog.getByLabel("キー").fill("example-model-key-value");
+  await dialog.getByRole("button", { name: "足す", exact: true }).click();
+  await expect(main(page).locator('[data-part="note"]')).toHaveText("キーを足しました");
+  await expect(teamSection(page, "keys").locator("[data-key]")).toHaveCount(3);
+  await expect(page.getByText("example-model-key-value")).toHaveCount(0);
+  expect(await page.content()).not.toContain("example-model-key-value");
+  expect(await smallTargets(page)).toEqual([]);
+});
+
+test("R11・R12 のメンバーには変える操作を出さず、読む項目は出す", async ({ page }) => {
+  await page.goto(`${executionUrl}?role=member`);
+  await expect(teamSection(page, "settings")).toContainText("サービスの実行環境");
+  await expect(teamSection(page, "machines").locator("[data-machine]")).toHaveCount(3);
+  for (const name of ["変える", "キーを足す", "外す", "手元のマシンを登録する"]) await expect(button(page, name)).toHaveCount(0);
+  await page.goto(`${usageUrl}?role=member`);
+  await expect(teamSection(page, "usage")).toContainText("$123.45");
+  await expect(button(page, "上限額を保存する")).toHaveCount(0);
+  await expect(main(page).getByLabel("月間上限額", { exact: true })).toHaveCount(0);
+});
+
+test("R13 は記録の項目を出し、メンバーには自分と自分の委任の記録だけを出して主体の絞り込みを出さない", async ({ page }) => {
+  await page.goto(auditUrl);
+  await expect(main(page).locator("[data-record]")).toHaveCount(4);
+  await expect(main(page).getByLabel("主体")).toBeVisible();
+  await page.goto(`${auditUrl}?role=member`);
+  await expect(main(page).locator("[data-record]")).toHaveCount(2);
+  await expect(main(page).getByLabel("主体")).toHaveCount(0);
+  await expect(main(page).getByLabel("入口")).toBeVisible();
+  expect(await smallTargets(page)).toEqual([]);
+});

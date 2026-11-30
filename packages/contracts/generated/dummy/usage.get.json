@@ -20,9 +20,18 @@
     }
   ],
   "empty": {
-    "ok": false,
-    "status": 404,
-    "reason": "not_found"
+    "ok": true,
+    "item": {
+      "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+      "month": "2026-01",
+      "used": {
+        "amount_minor": 0,
+        "currency": "USD"
+      },
+      "cap": null,
+      "start_blocked": null,
+      "version": 1
+    }
   },
   "edge": [
     {
@@ -75,7 +84,27 @@
     }
   ],
   "byRole": null,
-  "after": {},
+  "after": {
+    "spend_caps.update": [
+      {
+        "ok": true,
+        "item": {
+          "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+          "month": "2026-01",
+          "used": {
+            "amount_minor": 12345,
+            "currency": "USD"
+          },
+          "cap": {
+            "amount_minor": 10000,
+            "currency": "USD"
+          },
+          "start_blocked": null,
+          "version": 2
+        }
+      }
+    ]
+  },
   "byProject": null,
   "refusals": null
 }

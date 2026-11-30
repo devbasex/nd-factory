@@ -140,6 +140,49 @@
 | --- | --- | --- | --- | --- |
 | — | `reason` | 文字列 | 任意 | 1〜2000 字 |
 
+## `execution_settings.update`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `place` | 列挙（`"hosted"`・`"machine"`） | 必須 | — |
+| — | `inference` | 列挙（`"managed"`・`"byok"`） | 必須 | — |
+
+## `model_keys.create`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `provider` | 文字列 | 必須 | 1〜64 字 |
+| — | `key` | 文字列 | 必須 | 1〜4096 字 |
+
+## `model_keys.delete`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `reason` | 文字列 | 任意 | 1〜10000 字 |
+
+## `machines.delete`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `removal_kind` | 列挙（`"no_longer_used"`・`"compromised"`） | 必須 | — |
+| — | `reason` | 文字列 | 任意 | 1〜10000 字 |
+
+## `spend_caps.update`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `amount` | 整数 | 必須 | 0〜10000000000 |
+
+## `audit_records.list`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `project_id` | 文字列（形の決まり） | 任意 | — |
+| — | `actor` | 文字列（形の決まり） | 任意 | — |
+| — | `entry` | 列挙（`"screen"`・`"api"`・`"mcp"`・`"runner"`・`"machine"`・`"github"`・`"scheduled"`・`"db_setup"`） | 任意 | — |
+| — | `from` | 文字列（date-time） | 任意 | — |
+| — | `to` | 文字列（date-time） | 任意 | — |
+
 ## `organizers.create`
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |

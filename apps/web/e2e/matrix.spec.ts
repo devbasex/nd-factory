@@ -46,11 +46,7 @@ const READ_KIND: Record<RouteId, ReadKind> = {
 
 // まだ機能の画面でないルートの今の出し方。placeholder は仮の画面。
 // 機能の画面に替えたルートをここから外し、全部のルートが機能の画面になったら表ごと消す（#28 の Task 21）
-const INTERIM: Partial<Record<RouteId, "placeholder">> = {
-  R11: "placeholder",
-  R12: "placeholder",
-  R13: "placeholder",
-};
+const INTERIM: Partial<Record<RouteId, "placeholder">> = {};
 
 const EMPTY_VIEW: Record<Exclude<ReadKind, "none">, View> = { list: "empty", target: "notFound", setting: "unset" };
 

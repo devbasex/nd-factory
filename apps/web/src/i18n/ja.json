@@ -744,6 +744,146 @@
         "joined": "チームに加わりました",
         "failed": "処理できませんでした"
       }
+    },
+    "execution": {
+      "sections": {
+        "settings": "既定の実行の場所と推論の手段",
+        "keys": "持ち込みのキー",
+        "machines": "手元のマシン"
+      },
+      "actions": {
+        "change": "変える",
+        "addKey": "キーを足す",
+        "add": "足す",
+        "remove": "外す",
+        "register": "手元のマシンを登録する"
+      },
+      "items": {
+        "addedAt": "足した時刻",
+        "lastUsed": "最後に使った時刻",
+        "neverUsed": "まだ使っていません",
+        "lastHeartbeat": "最後のハートビート",
+        "noHeartbeat": "まだハートビートがありません",
+        "maxLanes": "同時に {{count}} レーン",
+        "keyInHardware": "鍵の保存先: TPM",
+        "keyInFile": "鍵の保存先: ファイル（TPM が無く、鍵をファイルに置いています）",
+        "runtime": "nd ランタイム {{version}}",
+        "clockSkew": "時計のずれ {{seconds}} 秒"
+      },
+      "machineStates": {
+        "pending": "登録待ち",
+        "online": "動いている",
+        "offline": "つながっていない",
+        "suspended": "止めた"
+      },
+      "suspendedReasons": {
+        "token_reused": "登録の token が盗まれた兆候があり、止めました",
+        "owner_reported": "盗まれた・なくした・疑わしいとして外しました"
+      },
+      "removalKinds": {
+        "unselected": "選んでください",
+        "no_longer_used": "使わなくなった",
+        "compromised": "盗まれた・なくした・疑わしい"
+      },
+      "addKey": {
+        "title": "持ち込みのキーを足す",
+        "body": "キーの値は送った後に画面に出しません。保存した後も、だれも読み出せません"
+      },
+      "removeKey": {
+        "title": "キーを外しますか",
+        "body": "{{provider}} のキーを外します。外したキーは使えなくなります"
+      },
+      "removeMachine": {
+        "title": "手元のマシンを外しますか",
+        "body": "{{name}} を外します。外したマシンではスプリントを動かせなくなります"
+      },
+      "register": {
+        "title": "手元のマシンを登録する",
+        "notReady": "nd ランタイムの配布物の情報をまだ出せないため、登録へ進めません。配布物が用意されると、ここに配布物の URL と SHA-256 を出します"
+      },
+      "empty": {
+        "keys": "持ち込みのキーはまだありません",
+        "machines": "手元のマシンはまだ登録していません"
+      },
+      "states": {
+        "changed": "実行の場所と推論の手段を変えました",
+        "keyAdded": "キーを足しました",
+        "keyRemoved": "キーを外しました",
+        "machineRemoved": "手元のマシンを外しました",
+        "failed": "保存できませんでした"
+      }
+    },
+    "usage": {
+      "sections": {
+        "usage": "今月の使える量",
+        "cap": "月間上限額を変える",
+        "records": "費用の記録"
+      },
+      "items": {
+        "month": "月（UTC）",
+        "used": "今月の使った額",
+        "cap": "今の上限額",
+        "noCap": "上限なし",
+        "start": "スプリントを始められるか",
+        "startable": "始められます",
+        "currency": "通貨: {{currency}}（チームの通貨のまま変えません）",
+        "unread": "読めませんでした"
+      },
+      "actions": {
+        "save": "上限額を保存する",
+        "confirm": "保存する",
+        "older": "古い記録を読む"
+      },
+      "below": {
+        "title": "今月の使った額より小さい上限額です",
+        "body": "今月はこの後スプリントを始められなくなります"
+      },
+      "empty": {
+        "cap": "月間上限額はまだ決めていません",
+        "records": "費用の記録はまだありません"
+      },
+      "states": {
+        "saved": "上限額を保存しました",
+        "failed": "保存できませんでした"
+      }
+    },
+    "audit": {
+      "sections": {
+        "filters": "絞り込み"
+      },
+      "filters": {
+        "all": "すべて",
+        "period": "期間"
+      },
+      "periods": {
+        "all": "すべての期間",
+        "day": "24 時間以内",
+        "week": "7 日以内",
+        "month": "30 日以内"
+      },
+      "entries": {
+        "screen": "画面",
+        "api": "API",
+        "mcp": "MCP",
+        "runner": "ランナー",
+        "machine": "手元のマシン",
+        "github": "GitHub",
+        "scheduled": "定期ジョブ",
+        "db_setup": "DB セットアップ"
+      },
+      "outcomes": {
+        "ok": "成功",
+        "partial": "一部だけ成功",
+        "rejected": "拒否"
+      },
+      "items": {
+        "system": "サービス",
+        "noName": "呼び名がありません",
+        "delegation": "{{name}} の委任（{{client}}）"
+      },
+      "actions": {
+        "older": "古い記録を読む"
+      }
     }
   },
   "fields": {
@@ -1008,6 +1148,82 @@
         "required": "理由を書いてください",
         "tooLong": "理由が長すぎます",
         "invalid": "理由を書き直してください"
+      }
+    },
+    "execution_settings_update": {
+      "place": {
+        "label": "実行の場所",
+        "required": "実行の場所を選んでください",
+        "invalid": "実行の場所を選び直してください"
+      },
+      "inference": {
+        "label": "推論の手段",
+        "required": "推論の手段を選んでください",
+        "invalid": "推論の手段を選び直してください"
+      }
+    },
+    "model_keys_create": {
+      "provider": {
+        "label": "提供元",
+        "required": "提供元を書いてください",
+        "tooLong": "提供元が長すぎます",
+        "invalid": "提供元を書き直してください"
+      },
+      "key": {
+        "label": "キー",
+        "required": "キーを書いてください",
+        "tooLong": "キーが長すぎます",
+        "invalid": "キーを書き直してください"
+      }
+    },
+    "model_keys_delete": {
+      "reason": {
+        "label": "外す理由（任意）",
+        "required": "理由を書いてください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を書き直してください"
+      }
+    },
+    "machines_delete": {
+      "removal_kind": {
+        "label": "外す理由の種類",
+        "required": "外す理由の種類を選んでください",
+        "invalid": "外す理由の種類を選び直してください"
+      },
+      "reason": {
+        "label": "外す理由（任意）",
+        "required": "理由を書いてください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を書き直してください"
+      }
+    },
+    "spend_caps_update": {
+      "amount": {
+        "label": "月間上限額",
+        "required": "月間上限額を書いてください",
+        "invalid": "0 以上の額を、通貨の最小の単位までで書いてください"
+      }
+    },
+    "audit_records_list": {
+      "project_id": {
+        "label": "プロジェクト",
+        "invalid": "プロジェクトを選び直してください"
+      },
+      "actor": {
+        "label": "主体",
+        "invalid": "主体を選び直してください"
+      },
+      "entry": {
+        "label": "入口",
+        "invalid": "入口を選び直してください"
+      },
+      "from": {
+        "label": "期間の始まり",
+        "invalid": "期間の始まりを選び直してください"
+      },
+      "to": {
+        "label": "期間の終わり",
+        "invalid": "期間の終わりを選び直してください"
       }
     }
   },
