@@ -53,6 +53,7 @@ const FRAME = {
   places: [{ to: `/p/${PROJECT}`, name: "acme-web" }],
   sprintsPath: null,
   projectTeams: null,
+  teams: null,
   role: () => "unknown" as const,
 };
 

@@ -54,7 +54,35 @@
     }
   ],
   "byRole": null,
-  "after": {},
+  "after": {
+    "projects.create": [
+      {
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a301",
+        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+        "name": "acme-new-1"
+      },
+      {
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a302",
+        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+        "name": "acme-new-2"
+      },
+      {
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a303",
+        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+        "name": "acme-new-3"
+      },
+      {
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a304",
+        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+        "name": "acme-new-4"
+      },
+      {
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a305",
+        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+        "name": "acme-new-5"
+      }
+    ]
+  },
   "byProject": null,
   "refusals": null
 }

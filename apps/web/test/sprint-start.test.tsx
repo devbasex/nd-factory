@@ -57,6 +57,7 @@ const FRAME = {
   places: [{ to: `/p/${PROJECT}`, name: "acme-web" }],
   sprintsPath: null,
   projectTeams: new Map([[PROJECT, TEAM]]) as ReadonlyMap<string, string> | null,
+  teams: null,
   role: () => "unknown" as const,
 };
 

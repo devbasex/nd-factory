@@ -112,7 +112,8 @@ function compare(ops: readonly OperationDef[]): Comparison {
 }
 
 describe("形の往復", () => {
-  it("形のある操作とテスト用の操作で、zod と JSON Schema の合否が同じ", () => {
+  // 形を書いた操作の数に比例して時間が掛かる（並べて走らせると 5 秒の既定を超える）ので、上限を延ばす
+  it("形のある操作とテスト用の操作で、zod と JSON Schema の合否が同じ", { timeout: 30_000 }, () => {
     const shaped = OPERATIONS.filter((op) => !isPending(op.item) && !isPending(op.result));
     const result = compare([...shaped, ...FIXTURE_OPERATIONS, ...SCREEN_FIXTURE_OPERATIONS]);
     expect(result.mismatches).toEqual([]);

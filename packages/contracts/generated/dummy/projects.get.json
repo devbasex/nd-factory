@@ -7,7 +7,9 @@
         "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
         "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
         "name": "acme-web",
-        "version": 1
+        "version": 1,
+        "transfer": null,
+        "unfinished_sprints": 2
       }
     }
   ],
@@ -23,7 +25,15 @@
         "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
         "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
         "name": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
-        "version": 1
+        "version": 1,
+        "transfer": {
+          "transfer_id": "trf_01935b4e-7c2a-7d10-8f3e-00000000a201",
+          "to_team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a002",
+          "to_team_name": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+          "state": "stopping",
+          "created_at": "2026-01-02T03:00:00.000Z"
+        },
+        "unfinished_sprints": 999
       }
     }
   ],
@@ -45,7 +55,161 @@
     }
   ],
   "byRole": null,
-  "after": {},
+  "after": {
+    "projects.create": [
+      {
+        "ok": true,
+        "item": {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a301",
+          "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+          "name": "acme-new-1",
+          "version": 1,
+          "transfer": null,
+          "unfinished_sprints": 0
+        }
+      },
+      {
+        "ok": true,
+        "item": {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a302",
+          "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+          "name": "acme-new-2",
+          "version": 1,
+          "transfer": null,
+          "unfinished_sprints": 0
+        }
+      },
+      {
+        "ok": true,
+        "item": {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a303",
+          "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+          "name": "acme-new-3",
+          "version": 1,
+          "transfer": null,
+          "unfinished_sprints": 0
+        }
+      },
+      {
+        "ok": true,
+        "item": {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a304",
+          "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+          "name": "acme-new-4",
+          "version": 1,
+          "transfer": null,
+          "unfinished_sprints": 0
+        }
+      },
+      {
+        "ok": true,
+        "item": {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a305",
+          "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+          "name": "acme-new-5",
+          "version": 1,
+          "transfer": null,
+          "unfinished_sprints": 0
+        }
+      }
+    ],
+    "projects.update": [
+      {
+        "ok": true,
+        "item": {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+          "name": "acme-web-renamed",
+          "version": 2,
+          "transfer": null,
+          "unfinished_sprints": 2
+        }
+      },
+      {
+        "ok": true,
+        "item": {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a002",
+          "name": "acme-api-renamed",
+          "version": 2,
+          "transfer": null,
+          "unfinished_sprints": 1
+        }
+      }
+    ],
+    "project_transfers.create": [
+      {
+        "ok": true,
+        "item": {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+          "name": "acme-web",
+          "version": 2,
+          "transfer": {
+            "transfer_id": "trf_01935b4e-7c2a-7d10-8f3e-00000000a201",
+            "to_team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a002",
+            "to_team_name": "acme-lab",
+            "state": "stopping",
+            "created_at": "2026-01-02T03:00:00.000Z"
+          },
+          "unfinished_sprints": 2
+        }
+      },
+      {
+        "ok": true,
+        "item": {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a002",
+          "name": "acme-api",
+          "version": 2,
+          "transfer": {
+            "transfer_id": "trf_01935b4e-7c2a-7d10-8f3e-00000000a201",
+            "to_team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+            "to_team_name": "acme",
+            "state": "stopping",
+            "created_at": "2026-01-02T03:00:00.000Z"
+          },
+          "unfinished_sprints": 1
+        }
+      }
+    ],
+    "project_transfers.delete": [
+      {
+        "ok": true,
+        "item": {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+          "name": "acme-web",
+          "version": 2,
+          "transfer": {
+            "transfer_id": "trf_01935b4e-7c2a-7d10-8f3e-00000000a201",
+            "to_team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a002",
+            "to_team_name": "acme-lab",
+            "state": "withdrawn",
+            "created_at": "2026-01-02T03:00:00.000Z"
+          },
+          "unfinished_sprints": 2
+        }
+      },
+      {
+        "ok": true,
+        "item": {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a002",
+          "name": "acme-api",
+          "version": 2,
+          "transfer": {
+            "transfer_id": "trf_01935b4e-7c2a-7d10-8f3e-00000000a201",
+            "to_team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+            "to_team_name": "acme",
+            "state": "withdrawn",
+            "created_at": "2026-01-02T03:00:00.000Z"
+          },
+          "unfinished_sprints": 1
+        }
+      }
+    ]
+  },
   "byProject": null,
   "refusals": null
 }

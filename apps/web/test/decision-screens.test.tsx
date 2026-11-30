@@ -55,7 +55,7 @@ function screen(route: "R6" | "R7", { rows, answer, device, online }: Options) {
     },
   } as unknown;
   const first = rows[0]!;
-  const common = { io: ioOf(device ?? null, online), role: "unknown" as const, frame: { counts: null, places: null, sprintsPath: null, projectTeams: null, role: () => "unknown" as const }, self: null };
+  const common = { io: ioOf(device ?? null, online), role: "unknown" as const, frame: { counts: null, places: null, sprintsPath: null, projectTeams: null, teams: null, role: () => "unknown" as const }, self: null };
   const view = render(
     route === "R6" ? (
       <ApprovalDetailScreen {...common} client={client as RouteClient<"R6">} params={{ projectId: first["project_id"] as string, approvalId: first["approval_id"] as string }} />

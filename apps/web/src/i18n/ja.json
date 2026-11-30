@@ -575,6 +575,89 @@
           "30d": "30 日"
         }
       }
+    },
+    "projectSettings": {
+      "sections": {
+        "name": "名前",
+        "repositories": "リポジトリ",
+        "assignment": "割り当て",
+        "close": "プロジェクトを閉じる"
+      },
+      "items": {
+        "team": "割り当てたチーム",
+        "transferTo": "移す先",
+        "transferState": "移行の状態",
+        "primary": "主",
+        "sub": "サブ",
+        "noTransfer": "移していません",
+        "unread": "読めませんでした"
+      },
+      "empty": {
+        "candidates": "足せるリポジトリがありません",
+        "teams": "移す先にできるチームがありません"
+      },
+      "transferStates": {
+        "stopping": "止めている途中",
+        "waiting": "受け入れ待ち",
+        "withdrawn": "取り下げた後の片づけ中"
+      },
+      "actions": {
+        "rename": "名前を変える",
+        "add": "足す",
+        "remove": "外す",
+        "transfer": "移す",
+        "withdraw": "取り下げる",
+        "close": "閉じる"
+      },
+      "transfer": {
+        "title": "割り当てを移しますか",
+        "body_one": "終わっていないスプリント {{count}} 件を取り消します。取り消したスプリントは戻りません",
+        "body_other": "終わっていないスプリント {{count}} 件を取り消します。取り消したスプリントは戻りません"
+      },
+      "withdraw": {
+        "title": "割り当ての移行を取り下げますか",
+        "body": "止めたスプリントは戻りません。始め直してください"
+      },
+      "close": {
+        "title": "プロジェクトを閉じますか",
+        "body_one": "終わっていないスプリント {{count}} 件を取り消します。閉じた後はどのチームからも見えなくなり、元に戻せません",
+        "body_other": "終わっていないスプリント {{count}} 件を取り消します。閉じた後はどのチームからも見えなくなり、元に戻せません"
+      },
+      "states": {
+        "renamed": "名前を変えました",
+        "added": "リポジトリを足しました",
+        "removed": "リポジトリを外しました",
+        "transferred": "割り当てを移し始めました",
+        "withdrawn": "割り当ての移行を取り下げました",
+        "created": "プロジェクトを作りました",
+        "failed": "処理できませんでした"
+      }
+    },
+    "projectNew": {
+      "sections": {
+        "installations": "GitHub App の導入",
+        "repositories": "リポジトリ"
+      },
+      "items": {
+        "team": "割り当てるチーム",
+        "primary": "主",
+        "sub": "サブ"
+      },
+      "installationStates": {
+        "active": "使える",
+        "suspended": "止まっています"
+      },
+      "empty": {
+        "installations": "このチームには GitHub App が入っていません",
+        "repositories": "登録できるリポジトリがありません"
+      },
+      "memberNote": "チームの持ち主に作成を頼んでください",
+      "actions": {
+        "create": "作る"
+      },
+      "states": {
+        "failed": "作れませんでした"
+      }
     }
   },
   "fields": {
@@ -719,6 +802,71 @@
     "delegations_revoke": {
       "reason": {
         "label": "取り消す理由（任意）",
+        "required": "理由を書いてください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を書き直してください"
+      }
+    },
+    "projects_create": {
+      "name": {
+        "label": "名前",
+        "required": "名前を書いてください",
+        "tooLong": "名前が長すぎます",
+        "invalid": "名前を書き直してください"
+      },
+      "primary_repository": {
+        "label": "主のリポジトリ",
+        "required": "主のリポジトリを 1 つ選んでください",
+        "invalid": "主のリポジトリを 1 つ選んでください"
+      },
+      "sub_repositories": {
+        "label": "サブのリポジトリ",
+        "required": "サブのリポジトリを選んでください",
+        "tooMany": "サブのリポジトリが多すぎます",
+        "invalid": "サブのリポジトリを選び直してください"
+      }
+    },
+    "projects_update": {
+      "name": {
+        "label": "名前",
+        "required": "名前を書いてください",
+        "tooLong": "名前が長すぎます",
+        "invalid": "名前を書き直してください"
+      }
+    },
+    "repositories_add": {
+      "github_repo": {
+        "label": "足すリポジトリ",
+        "required": "足すリポジトリを選んでください",
+        "invalid": "足すリポジトリを選び直してください"
+      }
+    },
+    "repositories_remove": {
+      "reason": {
+        "label": "外す理由（任意）",
+        "required": "理由を書いてください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を書き直してください"
+      }
+    },
+    "project_transfers_create": {
+      "to_team_id": {
+        "label": "移す先のチーム",
+        "required": "移す先のチームを選んでください",
+        "invalid": "移す先のチームを選び直してください"
+      }
+    },
+    "project_transfers_delete": {
+      "reason": {
+        "label": "取り下げる理由（任意）",
+        "required": "理由を書いてください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を書き直してください"
+      }
+    },
+    "projects_close": {
+      "reason": {
+        "label": "閉じる理由（任意）",
         "required": "理由を書いてください",
         "tooLong": "理由が長すぎます",
         "invalid": "理由を書き直してください"

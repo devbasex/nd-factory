@@ -74,3 +74,72 @@ test("R14 で今サインインしている手段を外すと、確認の後に�
   await expect(page).toHaveURL(`${DUMMY}/signin`);
   await expect(page.getByRole("button", { name: "サインインする", exact: true })).toBeVisible();
 });
+
+// R8 プロジェクトの設定・R10 プロジェクトを作る（#28 の受け入れ条件 20）。見本のプロジェクトとチーム
+// （packages/contracts/src/operations/projects.ts・teams.ts）
+const PROJECT_A = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
+const TEAM_A = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
+const TEAM_B = "team_01935b4e-7c2a-7d10-8f3e-00000000a002";
+const settingsUrl = `${DUMMY}/p/${PROJECT_A}/settings`;
+const assignment = (page: Page) => main(page).locator('[data-section="assignment"]');
+
+for (const [reason, text] of [
+  ["project_transfer_in_progress", "プロジェクトの割り当てを移している途中です"],
+  ["credential_rotation_in_progress", "資格情報を差し替えている途中です"],
+] as const) {
+  test(`R8 で割り当てを移すが 409 ${reason} を受けると、理由の文言を出し、確定しない`, async ({ page }) => {
+    await page.goto(`${settingsUrl}?failure=${reason}`);
+    await assignment(page).getByLabel("移す先のチーム").selectOption(TEAM_B);
+    await assignment(page).getByRole("button", { name: "移す", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("終わっていないスプリント 2 件を取り消します");
+    await dialog.getByRole("button", { name: "移す", exact: true }).click();
+    await expect(main(page).getByRole("alert")).toHaveText(text);
+    // 確定していないので、移す先は無いままで、もう一度移せる
+    await expect(assignment(page)).toContainText("移していません");
+    await expect(assignment(page).getByRole("button", { name: "移す", exact: true })).toBeEnabled();
+    await expect(assignment(page).getByRole("button", { name: "取り下げる", exact: true })).toHaveCount(0);
+  });
+}
+
+test("R8 で割り当てを移すと、移す先と状態を出し、取り下げるを出す", async ({ page }) => {
+  await page.goto(settingsUrl);
+  await expect(assignment(page)).toContainText("acme");
+  await assignment(page).getByLabel("移す先のチーム").selectOption(TEAM_B);
+  await assignment(page).getByRole("button", { name: "移す", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "移す", exact: true }).click();
+  await expect(main(page).locator('[data-part="note"]')).toHaveText("割り当てを移し始めました");
+  await expect(assignment(page)).toContainText("acme-lab");
+  await expect(assignment(page)).toContainText("止めている途中");
+  await expect(assignment(page).getByRole("button", { name: "取り下げる", exact: true })).toBeVisible();
+  expect(await smallTargets(page)).toEqual([]);
+});
+
+test("R8 はメンバーに操作を出さず、読む項目だけを出す", async ({ page }) => {
+  await page.goto(`${settingsUrl}?role=member`);
+  await expect(main(page).locator('[data-section="name"]')).toContainText("acme-web");
+  await expect(main(page).locator('[data-section="repositories"] [data-repository]')).toHaveCount(2);
+  await expect(assignment(page)).toContainText("移していません");
+  await expect(main(page).locator("button, select, input, textarea")).toHaveCount(0);
+});
+
+test("R10 で主のリポジトリを選ばずに作ると理由を出し、選んで作るとプロジェクトの設定へ移る", async ({ page }) => {
+  await page.goto(`${DUMMY}/t/${TEAM_A}/projects/new`);
+  await main(page).getByLabel("名前").fill("acme-new");
+  await main(page).locator('[data-candidate="acme/ui"] input[type="checkbox"]').check();
+  await button(page, "作る").click();
+  await expect(main(page).locator('[data-field-error="primary_repository"]')).toHaveText("主のリポジトリを 1 つ選んでください");
+  await expect(page).toHaveURL(`${DUMMY}/t/${TEAM_A}/projects/new`);
+
+  await main(page).locator('[data-candidate="acme/web"] input[type="radio"]').check();
+  await button(page, "作る").click();
+  await expect(page).toHaveURL(/\/p\/prj_[^/]+\/settings$/);
+  await expect(main(page).locator("[data-created]")).toHaveText("プロジェクトを作りました");
+  await expect(main(page).locator('[data-section="name"] input')).toHaveValue("acme-new-1");
+});
+
+test("R10 をメンバーが直に開くと、作る操作を出さずに持ち主に頼むよう案内する", async ({ page }) => {
+  await page.goto(`${DUMMY}/t/${TEAM_A}/projects/new?role=member`);
+  await expect(main(page).locator("[data-member]")).toHaveText("チームの持ち主に作成を頼んでください");
+  await expect(button(page, "作る")).toHaveCount(0);
+});
