@@ -69,6 +69,15 @@
     "GH_TOKEN": "user",
     "NDF_STATE_HOME": "user"
   },
+  "claudeEnv": {
+    "PATH": "user",
+    "HOME": "user",
+    "ANTHROPIC_API_KEY": "ndf",
+    "CLAUDE_CODE_USE_BEDROCK": "user",
+    "ANTHROPIC_AUTH_TOKEN": "user",
+    "AWS_REGION": null,
+    "ANTHROPIC_BASE_URL": null
+  },
   "files": [
     {
       "id": "plan-progress",
