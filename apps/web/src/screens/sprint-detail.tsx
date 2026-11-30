@@ -9,9 +9,6 @@ import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { DetailList } from "../ui/detail-list.tsx";
-import { EmptyState } from "../ui/empty-state.tsx";
-import { ErrorNotice } from "../ui/error-notice.tsx";
-import { Loading } from "../ui/loading.tsx";
 import { MoneyText } from "../ui/money-text.tsx";
 import { PendingBadge } from "../ui/pending-badge.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
@@ -20,6 +17,7 @@ import { TopBar } from "../ui/top-bar.tsx";
 import { type PendingEntry, projectNameOf, ReasonField, usePendingEntry, Waiting, withdrawEntry } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, type ScreenReadView, useScreenRead } from "./shared/read.ts";
+import { readStateBody } from "./shared/read-state.tsx";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 import { useWriter } from "./shared/use-writer.ts";
@@ -546,28 +544,22 @@ export function SprintDetailScreen({ client, io, frame, params }: RouteScreenPro
   const waiting = waitingValue === null ? null : waitingOf(waitingValue.approvals, waitingValue.questions, sprintId);
   const usage = usageRead.kind === "rows" || usageRead.kind === "empty" ? costOf(usageRead.value) : null;
 
-  let body;
-  if (read.kind === "loading") body = <Loading />;
-  else if (read.kind === "error") body = <ErrorNotice code="unavailable" onRetry={read.reload} />;
-  else if (read.kind === "notFound" || read.kind === "empty" || read.kind === "held") body = <EmptyState kind="notFound" nextTo="/" />;
-  else if (detail === null || sprint === null) body = <EmptyState kind="offlineNotCached" nextTo="/" />;
-  else {
-    body = (
-      <div data-state="rows">
-        {started ? (
-          <p className="nd-note" role="status" data-started="">
-            {t("screens.sprintDetail.states.started")}
-          </p>
-        ) : null}
-        <Heading sprint={sprint} projectName={projectNameOf(frame, projectId)} cost={usage} />
-        <StopReason sprint={sprint} />
-        <CancelSection sprint={sprint} lanes={detail.lanes} cancel={cancel} online={io.online()} />
-        <WaitingSection items={waiting} unread={waitingRead.kind === "error" || waitingRead.kind === "notFound"} now={io.clock.epochMs()} />
-        <LanesSection lanes={detail.lanes} />
-        <EventsSection events={detail.events} lanes={detail.lanes} loadMore={read.loadMore} />
-      </div>
-    );
-  }
+  const shown = detail === null || sprint === null ? null : { detail, sprint };
+  const body = readStateBody(read, shown, ({ detail, sprint }) => (
+    <div data-state="rows">
+      {started ? (
+        <p className="nd-note" role="status" data-started="">
+          {t("screens.sprintDetail.states.started")}
+        </p>
+      ) : null}
+      <Heading sprint={sprint} projectName={projectNameOf(frame, projectId)} cost={usage} />
+      <StopReason sprint={sprint} />
+      <CancelSection sprint={sprint} lanes={detail.lanes} cancel={cancel} online={io.online()} />
+      <WaitingSection items={waiting} unread={waitingRead.kind === "error" || waitingRead.kind === "notFound"} now={io.clock.epochMs()} />
+      <LanesSection lanes={detail.lanes} />
+      <EventsSection events={detail.events} lanes={detail.lanes} loadMore={read.loadMore} />
+    </div>
+  ));
   return (
     <>
       <TopBar title={t("routes.sprintDetail.title")} />
