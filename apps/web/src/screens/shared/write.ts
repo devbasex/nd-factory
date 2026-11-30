@@ -20,11 +20,13 @@ import { handleAuthReply, type MemoryHold } from "./read.ts";
 // 確定したか分からない送信は、初回の送信の前に記録を作り、画面を離れても引き継ぐ
 
 // 送り直しの回数の上限
+/** @internal */
 export const RESEND_LIMIT = 5;
 // 送り直しの最初の待ち。送り直すたびに倍にし、RESEND_MAX_MS で止める
 const RESEND_BASE_MS = 1_000;
 const RESEND_MAX_MS = 16_000;
 // 端末のデータを使えないタブの「照合できない間の印」。乱数と保持期間の終わりの時刻だけを持つ
+/** @internal */
 export const BLIND_KEY = "nd-direct-blind";
 const KEY_TTL_MS = IDEMPOTENCY_TTL_SECONDS * 1000;
 // 認証の取り直しの後に、同じ送信を送り直す回数
@@ -38,6 +40,7 @@ type ItemResult = { ok: true; item?: unknown } | { ok: false; status: number; re
 
 // 直の送信の応答の分け方。scope は拒否がアイテムか要求全体か。next は確定したか分からないときの続け方
 // （again は間を空けて送り直す、wait は Retry-After まで待って送り直す、stop は送り直しをやめて読み直す）
+/** @internal */
 export type DirectVerdict =
   | { kind: "confirmed"; item: Record<string, unknown> }
   | { kind: "rejected"; scope: "item" | "request"; status: number; reason: string; retryAfter: string | null }
@@ -55,6 +58,7 @@ export type DirectVerdict =
 
 const REJECTABLE = new Set([400, 403, 404, 409, 422]);
 
+/** @internal */
 export function classifyDirect(reply: Exclude<ApiReply, { kind: "aborted" }>, resent: boolean): DirectVerdict {
   const unknown = (next: "again" | "wait" | "stop", scope: "item" | "request" | "none", status: number | null, reason: string | null) =>
     ({
@@ -93,6 +97,7 @@ export function classifyDirect(reply: Exclude<ApiReply, { kind: "aborted" }>, re
 
 // 権限の喪失を示し得る拒否のとき、失効の処理へ渡すプロジェクトの ID。プロジェクトに属する操作のアイテムの 404 と、
 // 権限の喪失を示さない印の無い理由のアイテムの 403 だけが当たる。初回と送り直しの両方に当てる
+/** @internal */
 export function deniedProjectOf(
   op: OperationDef,
   item: Record<string, unknown>,
@@ -109,6 +114,7 @@ export function deniedProjectOf(
 
 // 同じキーの送り直しの応答が「未適用の終了」（アイテムの 409 で、理由が in_progress でない）か。
 // 判定はここ 1 か所に置き、judgeReread と画面の確定のボタンの判定はこれだけを使う
+/** @internal */
 export function isUnappliedEnd(lastReply: DirectVerdict | null): boolean {
   return (
     lastReply !== null &&
@@ -175,6 +181,7 @@ const REREAD: Readonly<Record<string, RereadRule>> = {
   },
 };
 
+/** @internal */
 export function judgeReread(op: string, sent: Row, lastReply: DirectVerdict | null, after: unknown): RereadRow {
   const rule = REREAD[op];
   if (rule === undefined || after === undefined || after === null) return "unknown";
@@ -189,6 +196,7 @@ const CHECK_AT: Readonly<Record<string, RouteId>> = { "model_keys.create": "R11"
 // ---- 待ち ----
 
 // 送り直しの前の待ち時間。429 は Retry-After に任せ、無ければ今の既定の待ち（retryUntilFrom）を使う
+/** @internal */
 export function resendWaitMs(attempt: number, reply: ApiReply, wallNow: number): number {
   if (reply.kind === "response" && reply.status === 429) {
     return Math.max(0, retryUntilFrom(reply.retryAfter, reply.date, wallNow, 0).retryUntil - wallNow);

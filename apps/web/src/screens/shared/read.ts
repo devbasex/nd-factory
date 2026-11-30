@@ -21,6 +21,7 @@ type Response = Extract<ApiReply, { kind: "response" }>;
 
 // ---- 失効の世代 ----
 
+/** @internal */
 export type AuthzGeneration = {
   // localStorage の nd-authz-gen を同期で読む。キーが無ければ 0、読めないか壊れていれば null
   read(): number | null;
@@ -31,7 +32,7 @@ export type AuthzGeneration = {
 
 type EventTarget = Pick<Window, "addEventListener" | "removeEventListener">;
 
-export type AuthzGenerationDeps = {
+type AuthzGenerationDeps = {
   store: GenerationStore;
   // storage と focus のイベントを受ける窓
   window: EventTarget;
@@ -40,6 +41,7 @@ export type AuthzGenerationDeps = {
 };
 
 // 世代の変化を、storage イベント・見えている間の AUTHZ_POLL_MS ごとの確かめ・見える状態に戻ったとき・focus で知らせる
+/** @internal */
 export function createAuthzGeneration(d: AuthzGenerationDeps): AuthzGeneration {
   const listeners = new Set<() => void>();
   let last = d.store.read();
@@ -123,6 +125,7 @@ export type MemoryHold = {
   start(): () => void;
 };
 
+/** @internal */
 export function createMemoryHold(d: {
   generation: AuthzGeneration;
   refresh: () => Promise<ProjectsCheck>;
@@ -250,7 +253,7 @@ export function createMemoryHold(d: {
 
 // ---- 応答の分け方 ----
 
-export type ReadVerdict =
+type ReadVerdict =
   | { kind: "rows" | "empty"; results: readonly unknown[] }
   | { kind: "notFound" }
   | { kind: "error"; status: number | null; retryAfter: string | null; date: string | null }
@@ -260,6 +263,7 @@ export type ReadVerdict =
 type ItemResult = { ok: true; item?: unknown; items?: unknown[]; next_cursor?: string | null } | { ok: false; status: number; reason: string };
 
 // 応答を行あり・空・エラー・見つからない・認証・送っていないに分ける。1 つでもアイテムの 404 があれば見つからない
+/** @internal */
 export function classifyRead(reply: ApiReply, verb: "get" | "list"): ReadVerdict {
   if (reply.kind === "aborted") return { kind: "aborted" };
   if (reply.kind === "network") return { kind: "error", status: null, retryAfter: null, date: null };
@@ -297,6 +301,7 @@ export async function handleAuthReply(reply: ApiReply, auth: ScreenAuth, returnT
 
 // 続きのページを並びの順を保って足し、上限を超えた最も古い行を落とす。append は新しい順の一覧（末尾が古い）、
 // prepend は時系列の昇順で過去へ遡る一覧（先頭が古い）
+/** @internal */
 export function mergePage(prev: unknown[], page: unknown[], order: "append" | "prepend", limit: number | undefined): unknown[] {
   if (order === "append") {
     const merged = [...prev, ...page];
@@ -343,6 +348,7 @@ export type ReadSpec<R extends RouteId, T> = {
   select: (parts: ReadParts) => T;
 };
 
+/** @internal */
 export type ReadPart = { kind: "ok"; value: unknown; complete: boolean } | { kind: "error" } | { kind: "notFound" };
 
 type ReadGroup = {
@@ -354,7 +360,7 @@ type ReadGroup = {
   previous: unknown;
 };
 
-export type ReadResults = { groups: readonly ReadGroup[] };
+type ReadResults = { groups: readonly ReadGroup[] };
 
 // 写しの 1 件の値を、操作の名前を鍵にした値へ戻す。操作が 1 つなら値そのものがその操作の結果
 function partsOf(ops: readonly string[], value: unknown): Record<string, unknown> {
@@ -368,6 +374,7 @@ function snapshotValueOf(ops: readonly string[], parts: Record<string, unknown>)
 }
 
 // 1 つの画面の読み出しの結果を、写しの種類と対象の ID の組に組む。読めなかった部分は前の値のまま残す
+/** @internal */
 export function toScreenRead<R extends RouteId>(spec: ReadSpec<R, unknown>, results: ReadResults): OkRead {
   const out: OkRead = { kind: "ok", snapshots: [], lists: [], missing: [] };
   for (const group of results.groups) {
@@ -395,6 +402,7 @@ export function toScreenRead<R extends RouteId>(spec: ReadSpec<R, unknown>, resu
 
 // ---- 状態 ----
 
+/** @internal */
 export type ReadState<T> =
   | { kind: "loading" }
   | {

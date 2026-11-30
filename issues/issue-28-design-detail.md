@@ -281,7 +281,7 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
-| `createGuardedSender` | 照合を通ると、解析済みの結果と `Date`・`Retry-After`・`owner` を返す（`offline/api-transport.test.ts`） | `Retry-After` と `Date` が無い応答で `null` | 照合が外れると fetch を呼ばない。fetch の例外で `network` |
+| `createGuardedSender` | 照合を通ると、解析済みの結果と `Date`・`Retry-After`・`owner` を返す（`apps/web/test/offline/api-transport.test.ts`） | `Retry-After` と `Date` が無い応答で `null` | 照合が外れると fetch を呼ばない。fetch の例外で `network` |
 | `apiSessionOf` | 期限内の利用者の token と指紋を返す（`boot.test.ts`） | 期限ちょうど | 利用者が無い・期限切れで `null` |
 | `senderFor` | 切り替えの前に別の指紋の token を返されると fetch を呼ばない（`compose.test.ts`）。`Authorization` が画面を開いたセッションの token になる | — | token が `null` で fetch を呼ばない |
 
@@ -652,7 +652,7 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | `Writer.submit`（直の送信） | キーを持たない操作は `readTime` を呼ばずに送る | — | 初回の成功の応答を失った委任の発行で、送り直しの成功の token が `null` なら `tokenLost` を返す |
 | `createUnconfirmedStore` | R4 の開始の件が、再読み込みと別のタブで引ける（端末のデータあり）。初回の応答を待つ間に別のタブで `claim` すると、既にある件か `busy` が返り、新しく送らない | 一方のタブは端末のデータあり、もう一方は無しで、両方から R4 の開始を押すと、片方の `claim` だけが成功する。端末のデータが無いタブを再読み込みした後、別のタブの `blinded()` が真になり、通常の開始を出さない。印は保持期間を過ぎると無視される。送信の直前の照合で `aborted` になると、`release` で記録が消えてロックが放され、サインインし直した同じ利用者が通常の開始を押せる | 秘密の項目を持つアイテムを残さない。端末のデータが無いとき、`sessionStorage` と `localStorage` に対象の ID・冪等キー・本文（会話の本文・答え・理由）を置かない（両方の中身を見る）。印は乱数と時刻だけを持つ。タブの間に中身を流さない。新しいキーでの開始は `startAnew` を通したときだけ |
 | `resendWaitMs` | 1・2・4・8・16 秒 | 5 回目で 16 秒 | `Retry-After` が無い 429 で既定の待ち時間 |
-| `buildItem` | 冪等キーを持つ操作にだけ `idempotency_key` が 1 つ入る（`offline/item-build.test.ts`） | キーを持たない操作にも `localId` がある | 形に外れると `ok: false` |
+| `buildItem` | 冪等キーを持つ操作にだけ `idempotency_key` が 1 つ入る（`apps/web/test/offline/item-build.test.ts`） | キーを持たない操作にも `localId` がある | 形に外れると `ok: false` |
 | `rebuildLegacy` | まだ送っていない旧形式の件を新しい形式で組む | — | 組めない件で `ok: false` |
 | `Outbox.enqueue` | `Draft` のキーと `localId` をそのまま持つ（`outbox.test.ts`） | — | 照合の値がそろわないと `MissingCheckError` |
 | `bodyOf`・`QueueSender.withdraw` | `item` を持つ件をそのまま送る。取り下げの件が `item` を持つ（`send.test.ts`） | — | 送った後の旧形式の件を組み直さずに保留にする |
@@ -699,7 +699,7 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
-| `checkDeadline` | 送る列の今のテストがそのまま通る（`offline/resend-time.test.ts`・`send.test.ts`） | API の時刻で 23 時間ちょうど。端末の時計と `performance.now()` を進めたスリープの後 | 初回の時刻か API の時刻が読めないと `unknown` |
+| `checkDeadline` | 送る列の今のテストがそのまま通る（`apps/web/test/offline/resend-time.test.ts`・`send.test.ts`） | API の時刻で 23 時間ちょうど。端末の時計と `performance.now()` を進めたスリープの後 | 初回の時刻か API の時刻が読めないと `unknown` |
 | `readApiTime` | `Date` から時刻を得る | — | `Date` が無いと `null`。応答を失った後は前の `Date` を使わない |
 
 ## 入力の検査

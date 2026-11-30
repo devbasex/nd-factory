@@ -6,13 +6,14 @@ import type { MessageKey } from "../../i18n/translate.ts";
 // 入力欄の値を、操作の定義が持つ入力欄の形（fields）で検査し、外れた入力欄ごとに文言のキーを返す（#28 の設計の決定 4）。
 // 上限の値は操作の定義だけに置き、ここにも翻訳のファイルにも写さない
 
-export type FailureKind = "required" | "tooLong" | "tooShort" | "tooMany" | "tooFew" | "invalid";
+type FailureKind = "required" | "tooLong" | "tooShort" | "tooMany" | "tooFew" | "invalid";
 
 export type FieldErrors = Readonly<Record<string, MessageKey>>;
 
 export type FieldsCheck = { ok: true; value: unknown } | { ok: false; errors: FieldErrors } | { ok: false; screenError: true };
 
 // zod の issue の種類を外れ方へ当てる。zod 4 の issue は入力の値を持たないので、外れた項目の値（value）を呼び手から受ける
+/** @internal */
 export function failureKindOf(issue: z.core.$ZodIssue, value: unknown): FailureKind {
   const empty = value === undefined || value === "";
   switch (issue.code) {
@@ -76,6 +77,7 @@ export function fieldErrorsOf(checked: FieldsCheck): FieldErrors | null {
 }
 
 // 外れた最初の入力欄（フォームの並び順）へフォーカスを移す。文言は入力欄の aria-describedby で読ませる
+/** @internal */
 export function focusFirstError(form: HTMLFormElement, errors: FieldErrors): void {
   for (const element of Array.from(form.elements)) {
     const name = element.getAttribute("name");
