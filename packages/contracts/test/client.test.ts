@@ -122,7 +122,7 @@ describe("createOperationClient", () => {
 
   it("既定の表は操作の表で、形の未定の操作の成功の応答は response_invalid", async () => {
     const client = createOperationClient(replying(200, [{ ok: true, item: {} }]));
-    expect(await client.call("projects.get", [{} as never])).toEqual({ ok: false, status: 0, reason: "response_invalid" });
+    expect(await client.call("issue_requests.create", [{} as never])).toEqual({ ok: false, status: 0, reason: "response_invalid" });
   });
 });
 
@@ -204,8 +204,8 @@ describe("createDummyTransport", () => {
   });
 
   it("形の未定の操作と、failures が 0 件の操作の error は要求全体の unavailable の 503", async () => {
-    const pending = createOperationClient(createDummyTransport({ "projects.get": null }, () => pickOf()), OPERATIONS);
-    expect(await pending.call("projects.get", [{} as never])).toEqual({ ok: false, status: 503, reason: "unavailable" });
+    const pending = createOperationClient(createDummyTransport({ "issue_requests.create": null }, () => pickOf()), OPERATIONS);
+    expect(await pending.call("issue_requests.create", [{} as never])).toEqual({ ok: false, status: 503, reason: "unavailable" });
     const noFailures = { "fixture_notes.list": { ...listDoc, failures: [] } as DummyDoc };
     expect(await dummyClient("error", noFailures).call("fixture_notes.list", [LIST_ITEM])).toEqual({ ok: false, status: 503, reason: "unavailable" });
     const noNormal = { "fixture_notes.list": { ...listDoc, normal: [] } as DummyDoc };

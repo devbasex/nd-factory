@@ -68,10 +68,6 @@
     "owner": "#4"
   },
   {
-    "operation": "projects.get",
-    "owner": "#5"
-  },
-  {
     "operation": "projects.create",
     "owner": "#5"
   },
@@ -125,22 +121,6 @@
   },
   {
     "operation": "sprints.create",
-    "owner": "#6"
-  },
-  {
-    "operation": "sprints.get",
-    "owner": "#6"
-  },
-  {
-    "operation": "lanes.list",
-    "owner": "#6"
-  },
-  {
-    "operation": "progress_events.list",
-    "owner": "#6"
-  },
-  {
-    "operation": "sprints.cancel",
     "owner": "#6"
   },
   {
@@ -209,10 +189,6 @@
   },
   {
     "operation": "usage.get",
-    "owner": "#29"
-  },
-  {
-    "operation": "usage_records.list",
     "owner": "#29"
   },
   {

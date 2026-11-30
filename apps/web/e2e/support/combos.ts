@@ -11,7 +11,13 @@ export const CONNECTIONS = ["online", "offline", "pending"] as const;
 export type Scenario = (typeof SCENARIOS)[number];
 export type Connection = (typeof CONNECTIONS)[number];
 
-const concrete = (path: string) => path.replace(/:\w+/g, "x_1");
+// プロジェクトとスプリントは、生成した見本の ID（packages/contracts/src/operations/samples.ts）にする。
+// プロジェクトで絞る一覧のダミーは、見本に無いプロジェクトを 404 にするため（スプリントの一覧 R3 など）
+const SAMPLE_PARAMS: Readonly<Record<string, string>> = {
+  projectId: "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+  sprintId: "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+};
+const concrete = (path: string) => path.replace(/:(\w+)/g, (_, name: string) => SAMPLE_PARAMS[name] ?? "x_1");
 
 /** connection を渡さなければ、URL に connection を付けない */
 export function comboUrl(route: RouteDef, scenario: Scenario, connection?: Connection): string {

@@ -1,0 +1,93 @@
+{
+  "operation": "usage_records.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "segment_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004#SEG#0000000002",
+          "kind": "inference",
+          "quantity": [
+            {
+              "unit": "tokens_in",
+              "value": 2400
+            }
+          ],
+          "amount": {
+            "amount_minor": 180,
+            "currency": "USD"
+          },
+          "occurred_at": "2026-01-02T02:50:00.000Z"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "segment_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004#SEG#0000000001",
+          "kind": "inference",
+          "quantity": [
+            {
+              "unit": "tokens_in",
+              "value": 1200
+            }
+          ],
+          "amount": {
+            "amount_minor": 125,
+            "currency": "USD"
+          },
+          "occurred_at": "2026-01-02T01:30:00.000Z"
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "segment_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004#SEG#0000000001",
+          "kind": "inference",
+          "quantity": [],
+          "amount": {
+            "amount_minor": 0,
+            "currency": "USD"
+          },
+          "occurred_at": "2026-01-02T01:30:00.000Z"
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null
+}

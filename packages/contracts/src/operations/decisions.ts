@@ -38,8 +38,9 @@ type ApprovalListRow = z.infer<typeof approvalListRow>;
 const questionListRow = z.strictObject({ question_id: idOf("qst"), human_only: z.boolean(), ...waitingRow });
 type QuestionListRow = z.infer<typeof questionListRow>;
 
-// 一覧のアイテム。承認待ちの一覧は state に waiting を指して、プロジェクトごとに読む
-const listItem = z.strictObject({ state: decisionState.optional(), ...projectsItem, ...pageItem });
+// 一覧のアイテム。承認待ちの一覧は state に waiting を指して、プロジェクトごとに読む。
+// スプリントの詳細（R5）は sprint_id でそのスプリントの待ちだけに絞る
+const listItem = z.strictObject({ state: decisionState.optional(), sprint_id: idOf("spr").optional(), ...projectsItem, ...pageItem });
 
 // 理由と添える文の上限（docs/design/api.md の「承認する以外の答えの理由」と screens.md の入力の項目）
 const REASON_MAX = 10_000;

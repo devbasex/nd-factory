@@ -24,8 +24,13 @@ const GENERATED = [
   `${DUMMY_DIR}/index.json`,
   `${DUMMY_DIR}/teams.list.json`,
   `${DUMMY_DIR}/projects.list.json`,
+  `${DUMMY_DIR}/projects.get.json`,
   `${DUMMY_DIR}/waiting_counts.get.json`,
   `${DUMMY_DIR}/sprints.list.json`,
+  `${DUMMY_DIR}/sprints.get.json`,
+  `${DUMMY_DIR}/lanes.list.json`,
+  `${DUMMY_DIR}/progress_events.list.json`,
+  `${DUMMY_DIR}/sprints.cancel.json`,
   `${DUMMY_DIR}/approvals.list.json`,
   `${DUMMY_DIR}/approvals.get.json`,
   `${DUMMY_DIR}/approvals.answer.json`,
@@ -34,6 +39,7 @@ const GENERATED = [
   `${DUMMY_DIR}/questions.answer.json`,
   `${DUMMY_DIR}/notices.list.json`,
   `${DUMMY_DIR}/notices.mark_read.json`,
+  `${DUMMY_DIR}/usage_records.list.json`,
   `${DUMMY_DIR}/organizers.list.json`,
   `${DUMMY_DIR}/organizers.get.json`,
   `${DUMMY_DIR}/organizers.create.json`,
@@ -121,7 +127,7 @@ describe("generateArtifacts", () => {
     for (const p of FIXTURE_DUMMIES) expect(existsSync(join(root, p))).toBe(true);
     const index = JSON.parse(readFileSync(join(root, DUMMY_DIR, "index.json"), "utf8")) as Record<string, string | null>;
     expect(index["fixture_notes.list"]).toBe("fixture_notes.list.json");
-    expect(index["projects.get"]).toBeNull();
+    expect(index["issue_requests.create"]).toBeNull();
     expect(await generateArtifactsFor(root, "check", OPERATIONS)).toEqual(expect.arrayContaining(FIXTURE_DUMMIES));
     await generateArtifacts(root, "write");
     for (const p of FIXTURE_DUMMIES) expect(existsSync(join(root, p))).toBe(false);

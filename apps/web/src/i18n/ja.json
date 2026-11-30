@@ -394,6 +394,77 @@
       "actions": {
         "answer": "答える"
       }
+    },
+    "sprints": {
+      "actions": {
+        "start": "スプリントを始める"
+      },
+      "empty": "このプロジェクトのスプリントはまだありません",
+      "states": {
+        "running": "動いている",
+        "stopped": "止まった",
+        "finished": "終わった",
+        "canceled": "取り消した"
+      }
+    },
+    "sprintDetail": {
+      "sections": {
+        "lanes": "レーン",
+        "events": "進捗の事象",
+        "stopReason": "止まった理由"
+      },
+      "items": {
+        "startedBy": "始めた人と時刻",
+        "place": "実行の場所",
+        "inference": "推論の手段",
+        "cost": "費用",
+        "costUnread": "読めませんでした",
+        "noCost": "まだかかっていません",
+        "after": "{{repos}} を待っています",
+        "stopNext": "承認待ちの一覧で、次にすることを確かめる"
+      },
+      "places": {
+        "hosted": "サービスの実行環境",
+        "machine": "手元のマシン"
+      },
+      "inferences": {
+        "managed": "サービスの推論",
+        "byok": "持ち込みのキー"
+      },
+      "laneStates": {
+        "waiting": "始まっていない",
+        "running": "動いている",
+        "finished": "終わった",
+        "stopped": "止まった",
+        "failed": "失敗した",
+        "canceled": "取り消した"
+      },
+      "issueStates": {
+        "waiting": "待っている",
+        "running": "進めている",
+        "done": "終わった",
+        "failed": "失敗した",
+        "dropped": "外した"
+      },
+      "empty": {
+        "lanes": "レーンはまだありません",
+        "events": "進捗の事象はまだありません"
+      },
+      "actions": {
+        "cancel": "取り消す",
+        "older": "古い事象を読む"
+      },
+      "cancel": {
+        "title": "スプリントを取り消す",
+        "body_one": "{{count}} 本のレーンが止まります。取り消した後は元に戻せません",
+        "body_other": "{{count}} 本のレーンが止まります。取り消した後は元に戻せません"
+      },
+      "states": {
+        "canceled": "取り消しました",
+        "ended": "このスプリントはもう終わっています。今の状態を読み直しました",
+        "changed": "スプリントが変わりました。今の状態を読み直しました",
+        "failed": "取り消せませんでした"
+      }
     }
   },
   "fields": {
@@ -477,6 +548,14 @@
         "required": "答えを書いてください",
         "tooLong": "答えが長すぎます",
         "invalid": "答えを書き直してください"
+      }
+    },
+    "sprints_cancel": {
+      "reason": {
+        "label": "取り消す理由（任意）",
+        "required": "理由を書いてください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を書き直してください"
       }
     }
   },

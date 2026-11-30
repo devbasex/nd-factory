@@ -394,6 +394,77 @@
       "actions": {
         "answer": "Answer"
       }
+    },
+    "sprints": {
+      "actions": {
+        "start": "Start a sprint"
+      },
+      "empty": "This project has no sprints yet",
+      "states": {
+        "running": "Running",
+        "stopped": "Stopped",
+        "finished": "Finished",
+        "canceled": "Canceled"
+      }
+    },
+    "sprintDetail": {
+      "sections": {
+        "lanes": "Lanes",
+        "events": "Progress events",
+        "stopReason": "Why it stopped"
+      },
+      "items": {
+        "startedBy": "Started by and at",
+        "place": "Where it runs",
+        "inference": "Inference",
+        "cost": "Cost",
+        "costUnread": "Could not be read",
+        "noCost": "Nothing spent yet",
+        "after": "Waiting for {{repos}}",
+        "stopNext": "Check what to do next in the approvals list"
+      },
+      "places": {
+        "hosted": "Hosted runtime",
+        "machine": "Your machine"
+      },
+      "inferences": {
+        "managed": "Managed inference",
+        "byok": "Your own key"
+      },
+      "laneStates": {
+        "waiting": "Not started",
+        "running": "Running",
+        "finished": "Finished",
+        "stopped": "Stopped",
+        "failed": "Failed",
+        "canceled": "Canceled"
+      },
+      "issueStates": {
+        "waiting": "Waiting",
+        "running": "In progress",
+        "done": "Done",
+        "failed": "Failed",
+        "dropped": "Dropped"
+      },
+      "empty": {
+        "lanes": "No lanes yet",
+        "events": "No progress events yet"
+      },
+      "actions": {
+        "cancel": "Cancel",
+        "older": "Load older events"
+      },
+      "cancel": {
+        "title": "Cancel the sprint",
+        "body_one": "{{count}} lane will stop. You cannot undo the cancellation",
+        "body_other": "{{count}} lanes will stop. You cannot undo the cancellation"
+      },
+      "states": {
+        "canceled": "Canceled",
+        "ended": "This sprint has already ended. The current state was reloaded",
+        "changed": "The sprint has changed. The current state was reloaded",
+        "failed": "Could not cancel"
+      }
     }
   },
   "fields": {
@@ -477,6 +548,14 @@
         "required": "Write your answer",
         "tooLong": "The answer is too long",
         "invalid": "Rewrite your answer"
+      }
+    },
+    "sprints_cancel": {
+      "reason": {
+        "label": "Reason for canceling (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
       }
     }
   },
