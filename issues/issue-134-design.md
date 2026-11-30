@@ -119,7 +119,7 @@ graph TD
 | 全体の設計の I4・I5 とテストの表（変える） | 上の「不変条件」で足す文と、条件をわざと破ってテストが落ちることを確かめる方法を持つ |
 | API の設計の `/v1/runner/answers/list`（変える） | 届いた答えの `delivered_seqs` を、進行テーブルの ID と事象の番号の組の一覧で返す |
 | API の設計の `/v1/runner/answer_deliveries/create`（変える） | 成功を返した後の `delivered_seqs` に、受けた番号を進行テーブルの ID との組で含める |
-| API の設計の差分を述べる表の `delivered_seqs` の行（変える） | 並びの要素を、進行テーブルの ID と事象の番号の組と書く |
+| API の設計の「入出力の変わり目」の表の `delivered_seqs` の行（変える） | 並びの要素を、進行テーブルの ID と事象の番号の組と書く |
 | データの設計の「承認の依頼」の表（変える） | `delivered_seqs` の組を作るための進行テーブルの ID を持つ |
 | 画面の設計の「スプリントの詳細」（変える） | 止まった理由と次にすることを持つ |
 | ランナー（実装は #6） | 判定してレーンを失敗にする |
@@ -337,7 +337,7 @@ flowchart TD
 | `docs/design/execution.md` | 「通知」の「止まった」の行で、チームの持ち主にも送る理由に、この 2 つのコードを含める | 2・3 |
 | `docs/design/execution.md` | 「設定の値」に、読み出し 1 回の時間の上限（30 秒）と、続けて失敗してよい回数（5 回目の失敗でレーンを失敗にする）の行を足す | 3 |
 | `docs/design/execution.md` | 「決定の記録」に決定 1〜4 を決定 109〜112 として足す。決定が引く STD1・STD2 は「外部の調査」に行を足して、その文書の番号へ置き換える。「確認できなかったこと」と「未確認のまま残ること」に、この文書の同じ名前の表の行を移す | 1〜4 |
-| `docs/design/api.md` | 「ランナー・手元のマシンの HTTP のルート」の `/v1/runner/answers/list` の行と、差分を述べる表の同じルートの行で、`delivered_seqs` の要素を `machine_id`（進行テーブルの ID）と `seq` の組にする | 2 |
+| `docs/design/api.md` | 「ランナー・手元のマシンの HTTP のルート」の `/v1/runner/answers/list` の行と、「入出力の変わり目」の表の同じルートの行で、`delivered_seqs` の要素を `machine_id`（進行テーブルの ID）と `seq` の組にする | 2 |
 | `docs/design/api.md` | `/v1/runner/answer_deliveries/create` の行に、成功を返した後の `delivered_seqs` が、受けた番号を進行テーブルの ID との組で含むことを足す。リクエストのアイテムは変えない | 2 |
 | `docs/design/data.md` | 「承認の依頼」の表に `machine_id`（進行テーブルの ID。NULL を許す。送達の対象外の依頼は持たない）の列を足す。区間の報告から作る依頼は、API がその依頼を受けた時にこの列を書く。問いのレコードの列は、この変更の範囲の外である。コードの問いのレコードの定義（`packages/contracts/src/rows/decisions.ts` の `questionRow`）には、同じ名前の列がすでにある | 2 |
 | `docs/design/overview.md` | 不変条件の表の I4 と I5 の行へ、この文書の「不変条件」の文を反映する | 1〜3 |
