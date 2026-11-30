@@ -864,6 +864,30 @@
       {
         "code": "in_progress",
         "status": 409
+      },
+      {
+        "code": "monthly_cap_reached",
+        "status": 403
+      },
+      {
+        "code": "place_not_allowed",
+        "status": 403
+      },
+      {
+        "code": "inference_not_allowed",
+        "status": 403
+      },
+      {
+        "code": "currency_mismatch",
+        "status": 403
+      },
+      {
+        "code": "project_transfer_in_progress",
+        "status": 409
+      },
+      {
+        "code": "credential_rotation_in_progress",
+        "status": 409
       }
     ],
     "sprints.list": [

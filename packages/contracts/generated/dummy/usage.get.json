@@ -1,0 +1,81 @@
+{
+  "operation": "usage.get",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+        "month": "2026-01",
+        "used": {
+          "amount_minor": 12345,
+          "currency": "USD"
+        },
+        "cap": {
+          "amount_minor": 50000,
+          "currency": "USD"
+        },
+        "start_blocked": null,
+        "version": 1
+      }
+    }
+  ],
+  "empty": {
+    "ok": false,
+    "status": 404,
+    "reason": "not_found"
+  },
+  "edge": [
+    {
+      "ok": true,
+      "item": {
+        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+        "month": "2026-01",
+        "used": {
+          "amount_minor": 50000,
+          "currency": "USD"
+        },
+        "cap": {
+          "amount_minor": 50000,
+          "currency": "USD"
+        },
+        "start_blocked": "monthly_cap_reached",
+        "version": 1
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+        "month": "2026-01",
+        "used": {
+          "amount_minor": 12345,
+          "currency": "USD"
+        },
+        "cap": null,
+        "start_blocked": null,
+        "version": 1
+      }
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

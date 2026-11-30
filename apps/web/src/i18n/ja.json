@@ -143,7 +143,10 @@
       "organizer_owner_only": "オーガナイザーを立てた人だけが操作できます",
       "project_transfer_in_progress": "プロジェクトの割り当てを移している途中です",
       "credential_rotation_in_progress": "資格情報を差し替えている途中です",
-      "monthly_cap_reached": "今月の上限額に達しています"
+      "monthly_cap_reached": "今月の上限額に達しています",
+      "place_not_allowed": "この実行の場所は今の料金プランで使えません",
+      "inference_not_allowed": "この推論の手段は使えません",
+      "currency_mismatch": "使った額と上限額の通貨が違います"
     }
   },
   "held": {
@@ -466,7 +469,41 @@
         "canceled": "取り消しました",
         "ended": "このスプリントはもう終わっています。今の状態を読み直しました",
         "changed": "スプリントが変わりました。今の状態を読み直しました",
-        "failed": "取り消せませんでした"
+        "failed": "取り消せませんでした",
+        "started": "始めました"
+      }
+    },
+    "sprintStart": {
+      "sections": {
+        "lanes": "レーンの計画",
+        "usage": "実行の場所と使える量"
+      },
+      "items": {
+        "selected": "選んだ課題 {{count}} 件",
+        "after": "先に終えるレーン",
+        "parallel": "なし（並列に動く）",
+        "usage": "今月の使った額 / 上限額",
+        "noCap": "上限額なし",
+        "unread": "読めませんでした"
+      },
+      "empty": {
+        "candidates": "このプロジェクトに開いている課題がありません",
+        "filtered": "絞り込みに合う課題がありません",
+        "lanes": "課題を選ぶと、リポジトリごとのレーンがここに出ます"
+      },
+      "actions": {
+        "start": "始める",
+        "openIssues": "GitHub の課題を開く",
+        "openUsage": "使える量と費用を開く",
+        "openSprints": "スプリントの一覧で確かめる",
+        "anew": "別のスプリントとして始める"
+      },
+      "anew": {
+        "title": "別のスプリントとして始めますか",
+        "body": "先の開始が済んでいれば、スプリントが 2 つになります"
+      },
+      "states": {
+        "failed": "始められませんでした"
       }
     }
   },
@@ -559,6 +596,29 @@
         "required": "理由を書いてください",
         "tooLong": "理由が長すぎます",
         "invalid": "理由を書き直してください"
+      }
+    },
+    "issue_candidates_list": {
+      "query": {
+        "label": "絞り込み（題と番号）",
+        "required": "絞り込む文字を書いてください",
+        "tooLong": "絞り込む文字が長すぎます",
+        "invalid": "絞り込む文字を書き直してください"
+      }
+    },
+    "sprints_create": {
+      "issues": {
+        "label": "課題",
+        "required": "課題を 1 つ以上選んでください",
+        "tooFew": "課題を 1 つ以上選んでください",
+        "tooMany": "1 回に選べるのは 20 件までです",
+        "invalid": "課題を選び直してください"
+      },
+      "lanes": {
+        "label": "レーンの順",
+        "required": "レーンの順を選んでください",
+        "tooMany": "レーンが多すぎます",
+        "invalid": "レーンの順を選び直してください"
       }
     }
   },

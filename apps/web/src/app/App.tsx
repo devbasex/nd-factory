@@ -18,6 +18,7 @@ import { HeldListDialog } from "../screens/held-list.tsx";
 import type { PlaceholderAction, PlaceholderData, PlaceholderDevice } from "../screens/placeholder.tsx";
 import { SigninScreen } from "../screens/signin.tsx";
 import { SprintDetailScreen } from "../screens/sprint-detail.tsx";
+import { SprintStartScreen } from "../screens/sprint-start.tsx";
 import { SprintsScreen } from "../screens/sprints.tsx";
 import type { CATALOG } from "../ui/catalog.ts";
 import { AppFrame, type FrameCounts } from "../ui/app-frame.tsx";
@@ -253,6 +254,7 @@ function ApprovalsRoute({ deps, state, frame, io, params }: ScreenProps) {
 const SCREENS: Partial<Record<RouteId, (p: ScreenProps) => ReactNode>> = {
   R2: routed("R2", OrganizersScreen),
   R3: routed("R3", SprintsScreen),
+  R4: routed("R4", SprintStartScreen),
   R5: routed("R5", SprintDetailScreen),
   R6: routed("R6", ApprovalDetailScreen),
   R7: routed("R7", QuestionScreen),

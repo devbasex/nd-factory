@@ -143,7 +143,10 @@
       "organizer_owner_only": "Only the person who started this organizer can do this",
       "project_transfer_in_progress": "The project is being transferred",
       "credential_rotation_in_progress": "Credentials are being rotated",
-      "monthly_cap_reached": "The monthly spending cap is reached"
+      "monthly_cap_reached": "The monthly spending cap is reached",
+      "place_not_allowed": "This place to run is not allowed on the current plan",
+      "inference_not_allowed": "This inference option is not available",
+      "currency_mismatch": "The spend and the cap are in different currencies"
     }
   },
   "held": {
@@ -466,7 +469,41 @@
         "canceled": "Canceled",
         "ended": "This sprint has already ended. The current state was reloaded",
         "changed": "The sprint has changed. The current state was reloaded",
-        "failed": "Could not cancel"
+        "failed": "Could not cancel",
+        "started": "Sprint started"
+      }
+    },
+    "sprintStart": {
+      "sections": {
+        "lanes": "Lane plan",
+        "usage": "Where it runs and usage"
+      },
+      "items": {
+        "selected": "{{count}} issues selected",
+        "after": "Lane to finish first",
+        "parallel": "None (runs in parallel)",
+        "usage": "Spent this month / monthly cap",
+        "noCap": "No cap",
+        "unread": "Could not be read"
+      },
+      "empty": {
+        "candidates": "This project has no open issues",
+        "filtered": "No issues match the filter",
+        "lanes": "Lanes for each repository appear here once you select issues"
+      },
+      "actions": {
+        "start": "Start",
+        "openIssues": "Open GitHub issues",
+        "openUsage": "Open usage and costs",
+        "openSprints": "Check the sprint list",
+        "anew": "Start as a separate sprint"
+      },
+      "anew": {
+        "title": "Start as a separate sprint?",
+        "body": "If the earlier start went through, you will have two sprints"
+      },
+      "states": {
+        "failed": "Could not start the sprint"
       }
     }
   },
@@ -559,6 +596,29 @@
         "required": "Write a reason",
         "tooLong": "The reason is too long",
         "invalid": "Rewrite the reason"
+      }
+    },
+    "issue_candidates_list": {
+      "query": {
+        "label": "Filter (title or number)",
+        "required": "Enter text to filter by",
+        "tooLong": "The filter text is too long",
+        "invalid": "Rewrite the filter text"
+      }
+    },
+    "sprints_create": {
+      "issues": {
+        "label": "Issues",
+        "required": "Select at least one issue",
+        "tooFew": "Select at least one issue",
+        "tooMany": "You can select up to 20 issues at a time",
+        "invalid": "Select the issues again"
+      },
+      "lanes": {
+        "label": "Lane order",
+        "required": "Choose the lane order",
+        "tooMany": "Too many lanes",
+        "invalid": "Choose the lane order again"
       }
     }
   },
