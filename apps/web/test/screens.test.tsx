@@ -611,8 +611,10 @@ describe("読み直しの失敗の知らせ（R2・R15）", () => {
       if (name === "organizers.get") return [{ ok: true, item: ACTIVE }];
       return name === "organizers.list" ? listReply(ORGANIZERS) : name === "projects.list" ? listReply(PROJECTS) : listReply(MESSAGES);
     });
+    // 通信の失敗の応答は、送ったセッションを持つ（api-transport.ts の ApiReply）。無いと前のセッションの応答として捨てられる
+    const offline: ApiReply = { kind: "network", owner: OWNER_SESSION };
     const flaky = {
-      call: async (...args: Parameters<typeof client.call>) => (down && args[0] === failing ? { kind: "network" } : client.call(...args)),
+      call: async (...args: Parameters<typeof client.call>) => (down && args[0] === failing ? offline : client.call(...args)),
     } as unknown as typeof client;
     const props = { client: flaky, io: chatIo(), role: "unknown" as const, frame: FRAME, self: SAMPLE_SELF_ID };
     const { host } = render(
