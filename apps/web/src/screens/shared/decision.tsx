@@ -11,7 +11,7 @@ import { DetailList, type DetailListProps } from "../../ui/detail-list.tsx";
 import { PendingBadge } from "../../ui/pending-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { useWriter } from "./use-writer.ts";
-import type { UnconfirmedWrite, Writer, WriteOutcome } from "./write.ts";
+import type { RereadRow, UnconfirmedWrite, Writer, WriteOutcome } from "./write.ts";
 
 // 承認の詳細（R6）と問い（R7）が共有する、答えの確定と状態の出し方（screens.md の承認の詳細の状態の表）
 
@@ -78,6 +78,16 @@ const RESULT_UNKNOWN: MessageKey = "screens.decision.states.resultUnknown";
 const rejectionNote = (reason: string): MessageKey =>
   reason === "version_mismatch" ? CHANGED : reason === "state_mismatch" ? NOT_WAITING : reasonKey(reason);
 
+// 結果を確かめられない行の文言
+const unconfirmedNote = (row: RereadRow): MessageKey =>
+  row === "not_confirmed"
+    ? "screens.decision.states.notConfirmed"
+    : row === "changed"
+      ? RESULT_UNKNOWN
+      : row === "in_progress"
+        ? "screens.decision.states.inProgress"
+        : "screens.decision.states.unconfirmed";
+
 // 確定を押した時点の答えを、画面の項目の名前と値で表したもの
 type Sends = DetailListProps["items"];
 
@@ -124,14 +134,9 @@ export function useDecision<R extends DecisionRoute>(o: DecisionOptions<R>): Dec
         reload();
         return;
       case "unconfirmed":
-        if (outcome.row === "not_confirmed") setNote("screens.decision.states.notConfirmed");
-        else if (outcome.row === "changed") {
-          setNote(RESULT_UNKNOWN);
-          setClosed(true);
-        } else {
-          setNote(outcome.row === "in_progress" ? "screens.decision.states.inProgress" : "screens.decision.states.unconfirmed");
-          setLeft(outcome.pending);
-        }
+        setNote(unconfirmedNote(outcome.row));
+        if (outcome.row === "changed") setClosed(true);
+        else if (outcome.row !== "not_confirmed") setLeft(outcome.pending);
         reload();
         return;
       case "resume":
