@@ -505,6 +505,76 @@
       "states": {
         "failed": "始められませんでした"
       }
+    },
+    "me": {
+      "unset": "未設定",
+      "displayName": "呼び名",
+      "locale": "言語",
+      "timeZone": "時刻帯",
+      "failed": "操作できませんでした。もう一度試してください",
+      "idps": {
+        "google": "Google",
+        "github": "GitHub"
+      },
+      "logins": {
+        "title": "サインインの手段",
+        "current": "今のサインイン",
+        "remove": "外す",
+        "removeTitle": "サインインの手段を外す",
+        "removeBody": "{{idp}} でサインインできなくなります。外しますか",
+        "removeCurrentBody": "今サインインしている {{idp}} を外すと、この端末からサインアウトします。外しますか",
+        "removed": "サインインの手段を外しました",
+        "unavailable": "今はこの手段を外せません"
+      },
+      "link": {
+        "action": "{{idp}} をつなぐ",
+        "title": "サインインの手段をつなぐ",
+        "body": "{{idp}} の {{account}} をつなぎます。このアカウントで合っていれば「つなぐ」を押してください",
+        "confirm": "つなぐ",
+        "linked": "サインインの手段をつなぎました",
+        "checking": "つなぐアカウントを確かめています",
+        "unavailable": "今はサインインの手段をつなげません",
+        "alreadyLinked": "このアカウントは既にほかの利用者につながっています。IdP で別のアカウントを選び直してください",
+        "accountUnidentifiable": "このアカウントはメールアドレスを返さないため、つなげません。IdP の側でメールアドレスを共有するか、別のアカウントを選んでください",
+        "linkInvalid": "つなぐ操作が無効になりました。つなぐ操作を始め直してください"
+      },
+      "delegations": {
+        "title": "委任",
+        "empty": "委任はまだありません",
+        "issue": "委任を発行する",
+        "issueTitle": "委任を発行する",
+        "issueBody": "範囲・期限・クライアントの名前を選んでください。token は発行の直後に 1 度だけ出します",
+        "issueConfirm": "発行する",
+        "issuedTitle": "委任を発行しました",
+        "issuedBody": "token はこの 1 回だけ表示します。閉じる前に写してください",
+        "copy": "写す",
+        "copied": "写しました",
+        "tokenLost": "発行は済みましたが、token を表示できません。この委任を取り消してから発行し直してください",
+        "lostNote": "token を表示できなかった委任があります。取り消してから発行し直してください",
+        "revoke": "取り消す",
+        "revokeTitle": "委任を取り消す",
+        "revokeBody": "{{name}} の委任を取り消します。取り消した委任は戻せません",
+        "revoked": "委任を取り消しました",
+        "expires": "期限",
+        "lastUsed": "最後に使った時刻",
+        "unused": "まだ使っていません",
+        "states": {
+          "active": "有効",
+          "revoked": "取り消し済み",
+          "expired": "期限切れ"
+        },
+        "kinds": {
+          "read": "読む",
+          "run": "動かす",
+          "manage": "管理する"
+        },
+        "expiresIn": {
+          "1h": "1 時間",
+          "1d": "1 日",
+          "7d": "7 日",
+          "30d": "30 日"
+        }
+      }
     }
   },
   "fields": {
@@ -619,6 +689,39 @@
         "required": "レーンの順を選んでください",
         "tooMany": "レーンが多すぎます",
         "invalid": "レーンの順を選び直してください"
+      }
+    },
+    "delegations_create": {
+      "client_name": {
+        "label": "クライアントの名前",
+        "required": "クライアントの名前を書いてください",
+        "tooLong": "クライアントの名前が長すぎます",
+        "invalid": "クライアントの名前を書き直してください"
+      },
+      "kind": {
+        "label": "操作の種類",
+        "required": "操作の種類を選んでください",
+        "invalid": "操作の種類を選び直してください"
+      },
+      "project_ids": {
+        "label": "プロジェクト",
+        "required": "プロジェクトを 1 つ以上選んでください",
+        "tooFew": "プロジェクトを 1 つ以上選んでください",
+        "tooMany": "プロジェクトが多すぎます",
+        "invalid": "プロジェクトを選び直してください"
+      },
+      "expires_at": {
+        "label": "期限",
+        "required": "期限を選んでください",
+        "invalid": "期限を選び直してください"
+      }
+    },
+    "delegations_revoke": {
+      "reason": {
+        "label": "取り消す理由（任意）",
+        "required": "理由を書いてください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を書き直してください"
       }
     }
   },

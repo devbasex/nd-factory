@@ -10,7 +10,7 @@ import { type RouteDef, type RouteId, routePath } from "../routes/route-table.ts
 import { createAppRouter } from "../routes/router.tsx";
 import { ApprovalDetailScreen } from "../screens/approval-detail.tsx";
 import { ApprovalsScreen } from "../screens/approvals.tsx";
-import { MeScreen } from "../screens/me.tsx";
+import { type LinkLogin, MeScreen, type SelfSource, type UnlinkCurrent } from "../screens/me.tsx";
 import { OrganizerChatScreen } from "../screens/organizer-chat.tsx";
 import { OrganizersScreen } from "../screens/organizers.tsx";
 import { QuestionScreen } from "../screens/question.tsx";
@@ -63,6 +63,11 @@ export type AppDeps = {
   screenAuth?: (state: ReadyState) => ScreenAuth;
   // 画面の時計。無ければ端末の時計
   clock?: Clock;
+  // R14 の利用者の表示の出所。read はルートごとのクライアントで users.get を読む（ダミー）。無ければ起動が読んだ fetchSelf の結果（本番。#4 まで）
+  selfFrom?: "read";
+  // R14 のサインインの手段をつなぐ流れと、今のログインの外しの入口。無ければ画面は出さない（本番は #4 が入れる）
+  linkLogin?: LinkLogin;
+  unlinkCurrent?: UnlinkCurrent;
 };
 
 type ReadyState = Extract<BootState, { kind: "ready" }>;
@@ -251,6 +256,24 @@ function ApprovalsRoute({ deps, state, frame, io, params }: ScreenProps) {
   return <ApprovalsScreen client={client} io={io} role={frame.role(null)} frame={frame} self={self} params={params} projects={projects} />;
 }
 
+// 自分の設定。利用者の表示の出所と、つなぐ流れ・今のログインの外しの入口を起動の組み立てから渡す
+function MeRoute({ deps, state, frame, io, params }: ScreenProps) {
+  const [client] = useState(() => routeClientOf("R14", deps.sender(state.api)));
+  const self: SelfSource = deps.selfFrom === "read" ? { kind: "read" } : { kind: "boot", self: state.self };
+  return (
+    <MeScreen
+      client={client}
+      io={io}
+      role={frame.role(null)}
+      frame={frame}
+      self={self}
+      params={params}
+      linkLogin={deps.linkLogin}
+      unlinkCurrent={deps.unlinkCurrent}
+    />
+  );
+}
+
 // ルートごとの機能の画面。表に無いルートは仮の画面を出す
 const SCREENS: Partial<Record<RouteId, (p: ScreenProps) => ReactNode>> = {
   R2: routed("R2", OrganizersScreen),
@@ -259,7 +282,7 @@ const SCREENS: Partial<Record<RouteId, (p: ScreenProps) => ReactNode>> = {
   R5: routed("R5", SprintDetailScreen),
   R6: routed("R6", ApprovalDetailScreen),
   R7: routed("R7", QuestionScreen),
-  R14: ({ deps, state }) => <MeScreen user={state.self} onRetry={deps.reload} />,
+  R14: (p) => <MeRoute {...p} />,
   R15: routed("R15", OrganizerChatScreen),
   R16: (p) => <ApprovalsRoute {...p} />,
 };

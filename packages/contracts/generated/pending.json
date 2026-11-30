@@ -8,10 +8,6 @@
     "owner": "#4"
   },
   {
-    "operation": "users.get",
-    "owner": "#4"
-  },
-  {
     "operation": "users.update",
     "owner": "#4"
   },
@@ -21,10 +17,6 @@
   },
   {
     "operation": "logins.create",
-    "owner": "#4"
-  },
-  {
-    "operation": "logins.delete",
     "owner": "#4"
   },
   {
@@ -134,18 +126,6 @@
   {
     "operation": "notification_targets.delete",
     "owner": "#8"
-  },
-  {
-    "operation": "delegations.list",
-    "owner": "#11"
-  },
-  {
-    "operation": "delegations.create",
-    "owner": "#11"
-  },
-  {
-    "operation": "delegations.revoke",
-    "owner": "#11"
   },
   {
     "operation": "execution_settings.update",

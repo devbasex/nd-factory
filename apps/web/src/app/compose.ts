@@ -57,6 +57,8 @@ export async function composeApp({ window: win }: BrowserEnv): Promise<AppDeps &
       offlineData: dummy.offlineData,
       clock: dummy.clock,
       screenAuth: dummy.screenAuth,
+      selfFrom: "read",
+      linkLogin: dummy.linkLogin,
     };
   }
 

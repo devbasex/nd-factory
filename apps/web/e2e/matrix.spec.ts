@@ -8,8 +8,8 @@ type Combo = { scenario: Scenario; connection: Connection };
 
 const COMBOS: readonly Combo[] = SCENARIOS.flatMap((scenario) => CONNECTIONS.map((connection) => ({ scenario, connection })));
 
-// 画面に出る主な表示。signin は R1 のサインインの画面、self は起動が読んだ利用者の表示
-type View = "rows" | "empty" | "unset" | "error" | "notFound" | "offlineNotCached" | "signin" | "self";
+// 画面に出る主な表示。signin は R1 のサインインの画面
+type View = "rows" | "empty" | "unset" | "error" | "notFound" | "offlineNotCached" | "signin";
 
 type Expectation = {
   // 写しが無い slow は、読み込み中を出してから view を出す
@@ -44,16 +44,15 @@ const READ_KIND: Record<RouteId, ReadKind> = {
   R14: "setting",
 };
 
-// まだ機能の画面でないルートの今の出し方。placeholder は仮の画面、self は骨組みの利用者の表示（R14）。
+// まだ機能の画面でないルートの今の出し方。placeholder は仮の画面。
 // 機能の画面に替えたルートをここから外し、全部のルートが機能の画面になったら表ごと消す（#28 の Task 21）
-const INTERIM: Partial<Record<RouteId, "placeholder" | "self">> = {
+const INTERIM: Partial<Record<RouteId, "placeholder">> = {
   R8: "placeholder",
   R9: "placeholder",
   R10: "placeholder",
   R11: "placeholder",
   R12: "placeholder",
   R13: "placeholder",
-  R14: "self",
 };
 
 const EMPTY_VIEW: Record<Exclude<ReadKind, "none">, View> = { list: "empty", target: "notFound", setting: "unset" };
@@ -78,7 +77,6 @@ function placeholderView(route: RouteDef, { scenario, connection }: Combo): View
 function expectedFor(route: RouteDef, combo: Combo): Expectation {
   const base = { pending: combo.connection === "pending" ? 1 : 0, framed: route.id !== "R1", offline: combo.connection === "offline" };
   const interim = INTERIM[route.id];
-  if (interim === "self") return { ...base, loadingFirst: false, view: "self" };
   const view = interim === "placeholder" ? placeholderView(route, combo) : designedView(route, combo);
   // 写しも読み出しも無いときは待たない。機能の画面はオフラインでは読み直さない
   const reads = interim === "placeholder" ? view === "rows" : view !== "signin" && combo.connection !== "offline";
@@ -93,6 +91,7 @@ const SNAPSHOTS: Partial<Record<RouteId, readonly string[]>> = {
   R5: ["sprint", "approvals-list"],
   R6: ["approval"],
   R7: ["question"],
+  R14: ["self"],
   R15: ["organizers", "organizer-messages"],
   // オフラインでは、場所の一覧の写しのプロジェクトごとの写しを出す
   R16: ["places", "approvals-list", "sprint-list", "organizers", "notices"],
@@ -167,7 +166,6 @@ const outboxCount = (page: Page) =>
 
 function viewLocator(page: Page, view: View) {
   if (view === "signin") return page.locator('[data-state="signin"]');
-  if (view === "self") return page.locator("main dl.nd-detail");
   return page.locator(`main [data-state="${view}"]`);
 }
 

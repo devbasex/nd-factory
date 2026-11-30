@@ -35,6 +35,11 @@ const SHAPED: readonly string[] = [
   "sprints.create",
   "notices.list",
   "notices.mark_read",
+  "users.get",
+  "logins.delete",
+  "delegations.list",
+  "delegations.create",
+  "delegations.revoke",
 ];
 
 // 操作の表を docs/design/api.md の操作の一覧と照らす。一覧の写しをテストに持たず、文書の表を読む

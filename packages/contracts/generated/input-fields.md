@@ -44,6 +44,21 @@
 | `mode` = `"text"` | `mode` | 定数 `"text"` | 必須 | — |
 | `mode` = `"text"` | `text` | 文字列 | 必須 | 1〜10000 字 |
 
+## `delegations.create`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `client_name` | 文字列 | 必須 | 1〜64 字 |
+| — | `kind` | 列挙（`"read"`・`"run"`・`"manage"`） | 必須 | — |
+| — | `project_ids` | 配列（文字列（形の決まり）） | 必須 | 1〜100 件 |
+| — | `expires_at` | 文字列（date-time） | 必須 | — |
+
+## `delegations.revoke`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `reason` | 文字列 | 任意 | 1〜2000 字 |
+
 ## `organizers.create`
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |

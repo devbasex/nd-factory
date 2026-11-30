@@ -1,0 +1,255 @@
+{
+  "operation": "delegations.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "delegation_id": "dlg_01935b4e-7c2a-7d10-8f3e-00000000f001",
+          "client_name": "acme-ci",
+          "kind": "run",
+          "project_ids": [
+            "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+            "prj_01935b4e-7c2a-7d10-8f3e-00000000a012"
+          ],
+          "expires_at": "2026-01-09T03:04:05.000Z",
+          "last_used_at": "2026-01-02T02:00:00.000Z",
+          "state": "active"
+        },
+        {
+          "delegation_id": "dlg_01935b4e-7c2a-7d10-8f3e-00000000f002",
+          "client_name": "acme-review",
+          "kind": "read",
+          "project_ids": [
+            "prj_01935b4e-7c2a-7d10-8f3e-00000000a011"
+          ],
+          "expires_at": "2026-01-09T03:04:05.000Z",
+          "last_used_at": null,
+          "state": "active"
+        },
+        {
+          "delegation_id": "dlg_01935b4e-7c2a-7d10-8f3e-00000000f003",
+          "client_name": "acme-old",
+          "kind": "read",
+          "project_ids": [
+            "prj_01935b4e-7c2a-7d10-8f3e-00000000a011"
+          ],
+          "expires_at": "2026-01-09T03:04:05.000Z",
+          "last_used_at": "2026-01-02T02:00:00.000Z",
+          "state": "revoked"
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "delegation_id": "dlg_01935b4e-7c2a-7d10-8f3e-00000000f004",
+          "client_name": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "kind": "read",
+          "project_ids": [
+            "prj_01935b4e-7c2a-7d10-8f3e-00000000a011"
+          ],
+          "expires_at": "2026-01-09T03:04:05.000Z",
+          "last_used_at": "2026-01-02T02:00:00.000Z",
+          "state": "active"
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {
+    "delegations.create": [
+      {
+        "delegation_id": "dlg_01935b4e-7c2a-7d10-8f3e-00000000f010",
+        "client_name": "acme-new-1",
+        "kind": "read",
+        "project_ids": [
+          "prj_01935b4e-7c2a-7d10-8f3e-00000000a011"
+        ],
+        "expires_at": "2026-01-09T03:04:05.000Z",
+        "last_used_at": null,
+        "state": "active"
+      },
+      {
+        "delegation_id": "dlg_01935b4e-7c2a-7d10-8f3e-00000000f011",
+        "client_name": "acme-new-2",
+        "kind": "read",
+        "project_ids": [
+          "prj_01935b4e-7c2a-7d10-8f3e-00000000a011"
+        ],
+        "expires_at": "2026-01-09T03:04:05.000Z",
+        "last_used_at": null,
+        "state": "active"
+      },
+      {
+        "delegation_id": "dlg_01935b4e-7c2a-7d10-8f3e-00000000f012",
+        "client_name": "acme-new-3",
+        "kind": "read",
+        "project_ids": [
+          "prj_01935b4e-7c2a-7d10-8f3e-00000000a011"
+        ],
+        "expires_at": "2026-01-09T03:04:05.000Z",
+        "last_used_at": null,
+        "state": "active"
+      },
+      {
+        "delegation_id": "dlg_01935b4e-7c2a-7d10-8f3e-00000000f013",
+        "client_name": "acme-new-4",
+        "kind": "read",
+        "project_ids": [
+          "prj_01935b4e-7c2a-7d10-8f3e-00000000a011"
+        ],
+        "expires_at": "2026-01-09T03:04:05.000Z",
+        "last_used_at": null,
+        "state": "active"
+      },
+      {
+        "delegation_id": "dlg_01935b4e-7c2a-7d10-8f3e-00000000f014",
+        "client_name": "acme-new-5",
+        "kind": "read",
+        "project_ids": [
+          "prj_01935b4e-7c2a-7d10-8f3e-00000000a011"
+        ],
+        "expires_at": "2026-01-09T03:04:05.000Z",
+        "last_used_at": null,
+        "state": "active"
+      }
+    ],
+    "delegations.revoke": {
+      "dlg_01935b4e-7c2a-7d10-8f3e-00000000f001": {
+        "row": {
+          "delegation_id": "dlg_01935b4e-7c2a-7d10-8f3e-00000000f001",
+          "client_name": "acme-ci",
+          "kind": "run",
+          "project_ids": [
+            "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+            "prj_01935b4e-7c2a-7d10-8f3e-00000000a012"
+          ],
+          "expires_at": "2026-01-09T03:04:05.000Z",
+          "last_used_at": "2026-01-02T02:00:00.000Z",
+          "state": "revoked"
+        }
+      },
+      "dlg_01935b4e-7c2a-7d10-8f3e-00000000f002": {
+        "row": {
+          "delegation_id": "dlg_01935b4e-7c2a-7d10-8f3e-00000000f002",
+          "client_name": "acme-review",
+          "kind": "read",
+          "project_ids": [
+            "prj_01935b4e-7c2a-7d10-8f3e-00000000a011"
+          ],
+          "expires_at": "2026-01-09T03:04:05.000Z",
+          "last_used_at": null,
+          "state": "revoked"
+        }
+      },
+      "dlg_01935b4e-7c2a-7d10-8f3e-00000000f003": {
+        "row": {
+          "delegation_id": "dlg_01935b4e-7c2a-7d10-8f3e-00000000f003",
+          "client_name": "acme-old",
+          "kind": "read",
+          "project_ids": [
+            "prj_01935b4e-7c2a-7d10-8f3e-00000000a011"
+          ],
+          "expires_at": "2026-01-09T03:04:05.000Z",
+          "last_used_at": "2026-01-02T02:00:00.000Z",
+          "state": "revoked"
+        }
+      },
+      "dlg_01935b4e-7c2a-7d10-8f3e-00000000f010": {
+        "row": {
+          "delegation_id": "dlg_01935b4e-7c2a-7d10-8f3e-00000000f010",
+          "client_name": "acme-new-1",
+          "kind": "read",
+          "project_ids": [
+            "prj_01935b4e-7c2a-7d10-8f3e-00000000a011"
+          ],
+          "expires_at": "2026-01-09T03:04:05.000Z",
+          "last_used_at": null,
+          "state": "revoked"
+        }
+      },
+      "dlg_01935b4e-7c2a-7d10-8f3e-00000000f011": {
+        "row": {
+          "delegation_id": "dlg_01935b4e-7c2a-7d10-8f3e-00000000f011",
+          "client_name": "acme-new-2",
+          "kind": "read",
+          "project_ids": [
+            "prj_01935b4e-7c2a-7d10-8f3e-00000000a011"
+          ],
+          "expires_at": "2026-01-09T03:04:05.000Z",
+          "last_used_at": null,
+          "state": "revoked"
+        }
+      },
+      "dlg_01935b4e-7c2a-7d10-8f3e-00000000f012": {
+        "row": {
+          "delegation_id": "dlg_01935b4e-7c2a-7d10-8f3e-00000000f012",
+          "client_name": "acme-new-3",
+          "kind": "read",
+          "project_ids": [
+            "prj_01935b4e-7c2a-7d10-8f3e-00000000a011"
+          ],
+          "expires_at": "2026-01-09T03:04:05.000Z",
+          "last_used_at": null,
+          "state": "revoked"
+        }
+      },
+      "dlg_01935b4e-7c2a-7d10-8f3e-00000000f013": {
+        "row": {
+          "delegation_id": "dlg_01935b4e-7c2a-7d10-8f3e-00000000f013",
+          "client_name": "acme-new-4",
+          "kind": "read",
+          "project_ids": [
+            "prj_01935b4e-7c2a-7d10-8f3e-00000000a011"
+          ],
+          "expires_at": "2026-01-09T03:04:05.000Z",
+          "last_used_at": null,
+          "state": "revoked"
+        }
+      },
+      "dlg_01935b4e-7c2a-7d10-8f3e-00000000f014": {
+        "row": {
+          "delegation_id": "dlg_01935b4e-7c2a-7d10-8f3e-00000000f014",
+          "client_name": "acme-new-5",
+          "kind": "read",
+          "project_ids": [
+            "prj_01935b4e-7c2a-7d10-8f3e-00000000a011"
+          ],
+          "expires_at": "2026-01-09T03:04:05.000Z",
+          "last_used_at": null,
+          "state": "revoked"
+        }
+      }
+    }
+  },
+  "byProject": null,
+  "refusals": null
+}
