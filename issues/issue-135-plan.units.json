@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "issues": [135],
+  "tasks": [
+    {"id": "T1", "title": "使い方のデータと書き出しに claude の組を足す", "files": ["packages/contracts/data/ndf-contract-use.json", "packages/contracts/src/ndf-contract-use-schema.ts", "packages/contracts/src/ndf-contract-use.ts", "packages/contracts/test/ndf-contract-use.test.ts", "tools/test/ndf-contract-sync.test.ts", "tools/test/ndf-contract-check.test.ts"], "lines": 60, "criteria": ["135:4"], "after": []},
+    {"id": "T2", "title": "照合の検査が claude の組の作り手を比べる", "files": ["tools/checks/src/ndf-contract-check.ts", "tools/test/ndf-contract-check.test.ts"], "lines": 130, "criteria": ["135:2", "135:4"], "after": ["T1"]},
+    {"id": "T3", "title": "確定仕様を直した照合の検査に合わせる", "files": ["docs/specifications/ndf-contract-use.md"], "lines": 15, "criteria": ["135:4"], "after": ["T2"]},
+    {"id": "T4", "title": "実行の設計に渡す環境変数の 2 つの表と照合の扱いを書く", "files": ["docs/design/execution.md"], "lines": 60, "criteria": ["135:1", "135:2", "135:3", "135:4"], "after": []},
+    {"id": "T5", "title": "引継ぎ文書を残して戻す決まりを実行とデータの設計に書く", "files": ["docs/design/execution.md", "docs/design/data.md"], "lines": 110, "criteria": ["135:5", "135:6", "135:7", "135:8"], "after": []},
+    {"id": "T6", "title": "承認資料に読み手役の確認の行を足す", "files": ["docs/design/execution.md", "docs/design/screens.md"], "lines": 40, "criteria": ["135:9", "135:10", "135:11", "135:12"], "after": []},
+    {"id": "T7", "title": "決定 113〜116 と出典・未確認の行を書き写す", "files": ["docs/design/execution.md"], "lines": 60, "criteria": ["135:3", "135:4"], "after": ["T4", "T5", "T6"]}
+  ],
+  "units": [
+    {"name": "照合の検査の claude の組", "tasks": ["T1", "T2", "T3"], "after": [{"unit": "自動で通った承認ゲートの設計の反映", "issue": 134, "reason": "設計書が 2 つの課題の実装を 1 本ずつ順に進めると定めるため"}]},
+    {"name": "環境変数・引継ぎ文書・承認資料の設計の反映", "tasks": ["T4", "T5", "T6", "T7"], "after": [{"unit": "照合の検査の claude の組", "reason": "実行の設計の照合の (3) が、この単位で足す claudeEnv を指すため"}, {"unit": "自動で通った承認ゲートの設計の反映", "issue": 134, "reason": "実行・データ・画面の設計書の同じ節と表を直し、決定の番号が #134 の後に続くため"}]}
+  ]
+}
