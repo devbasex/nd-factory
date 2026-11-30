@@ -28,8 +28,8 @@
     },
     {
       "id": "T4",
-      "title": "見直しの決定を残し未決 R1・R2 の決定を要求仕様書へ反映する",
-      "files": ["docs/design/decisions.md", "docs/requirements.md"],
+      "title": "見直しの決定を残し承認された MVV の改訂と持ち主の決定を反映する",
+      "files": ["docs/design/decisions.md", "docs/requirements.md", ".ndf/mvv.md", ".ndf/mvv.json"],
       "lines": 120,
       "criteria": ["261:1", "261:2", "261:3", "261:4", "261:6"],
       "after": []

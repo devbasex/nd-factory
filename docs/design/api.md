@@ -227,7 +227,7 @@ ID の種類のプレフィックス:
 | `sprints.cancel` | `/v1/sprints/cancel` | F10 | ツール | — | 書く（run） |
 | `approvals.list` | `/v1/approvals/list` | F7・F11 | ツール | — | 読む（read） |
 | `approvals.get` | `/v1/approvals/get` | F11 | ツール（承認資料を含む） | — | 読む（read） |
-| `approvals.answer` | `/v1/approvals/answer` | F12 | 依頼と材料の読み出しだけ（`approvals.get`） | `human_only` | 書く（アイテムは理由 `reason` と、設計承認ゲートだけ外す課題 `drop_issues` を持つ。[入出力の変わり目](#入出力の変わり目)） |
+| `approvals.answer` | `/v1/approvals/answer` | F12 | ツール（起票の依頼でないアイテムは、段階 `human` では 403 `human_only`） | 起票の依頼でないアイテムだけ `human_only` | 書く（run。アイテムは理由 `reason` と、設計承認ゲートだけ外す課題 `drop_issues` を持つ。[入出力の変わり目](#入出力の変わり目)） |
 | `questions.list` | `/v1/questions/list` | F7・F13 | ツール | — | 読む（read） |
 | `questions.get` | `/v1/questions/get` | F13 | ツール | — | 読む（read） |
 | `questions.answer` | `/v1/questions/answer` | F13 | ツール（「`human_only` か」が真の問いのアイテムは 403 `human_only`） | 「`human_only` か」が真の問いだけ `human_only`（[実行の設計にある区分表](execution.md#区分とだれが答えられるか)） | 書く（run） |
@@ -288,7 +288,7 @@ F18 には、[手元のマシンの守り](machine.md) が足す次の 2 つの�
 
 | 操作 | 理由（MVV の項目） |
 | --- | --- |
-| `approvals.answer`・「`human_only` か」が真の問いの `questions.answer` | 承認ゲートとレッドラインの承認と、`human_only` の区分の問いの答えは `human_only`（Value 4、I4）。問いの「`human_only` か」は、問いを作るときに [実行の設計にある区分表](execution.md#区分とだれが答えられるか) で決めて問いのレコードに持つ。区分の一覧はその表を正本とし、この文書は写さない（決定 57） |
+| 起票の依頼でないアイテムの `approvals.answer`・「`human_only` か」が真の問いの `questions.answer` | 承認ゲートとレッドラインの承認と、`human_only` の区分の問いの答えは `human_only`（Value 4、I4）。起票の依頼は、レッドライン（C5）だが `human_only` にしない（nd-factory の持ち主の決定、2026-11-30。下の「人の確定の段階」）。問いの「`human_only` か」は、問いを作るときに [実行の設計にある区分表](execution.md#区分とだれが答えられるか) で決めて問いのレコードに持つ。区分の一覧はその表を正本とし、この文書は写さない（決定 57） |
 | `projects.create`・`project_transfers.*`・`projects.close` | プロジェクトの割り当ての作成・変更・外しは `human_only`（P2、I3） |
 | `teams.create`・`seats.update`・`seats.delete`・`invitations.create`・`invitations.accept`・`invitations.delete` | 席はプロジェクトを見られる人を決める。席を足すことはチームの外の人へ見せることに当たる（P2）。席を変える・外す操作も、同じ判断の流れに置くため `human_only` にそろえる |
 | `delegations.create`・`delegations.revoke` | 委任が委任を作ると、人の確認しない範囲が広がる（Value 4） |
@@ -323,10 +323,12 @@ F18 には、[手元のマシンの守り](machine.md) が足す次の 2 つの�
 
 **この文書と他の文書が「`human_only`」とした確定を人に限るかは、設置の段階（`human` か `ai`）で決まる。** 段階 `human` の設置では人に限る。段階 `ai` の設置では、委任とオーガナイザー専用の委任（AI エージェント）も同じ確定を行える（nd-factory の持ち主の決定、2026-11-24。決定 156）。段階は下の表で決める。段階 `human` になるのは、宣言した本番の設置だけではない。段階を決める 2 つのキー（`launch_declared`・`environment_kind`）が欠落か不正な設置も `human` になる。当たる確定は次のとおり。
 
-- 承認の依頼すべての確定（[全体の設計](overview.md) の不変条件 I4）
+- 承認の依頼の確定（[全体の設計](overview.md) の不変条件 I4）。起票の依頼は除く
 - 区分が `human_only` の問いへの答え（同じく I4）
 - オーガナイザー専用の委任に通さない操作（同じく I24。終える・`approvals.answer`・`questions.answer`）
 - 上の表の `human_only` の操作
+
+**起票の依頼の答えは、どの段階でも人が発行したふつうの委任が確定できる**（nd-factory の持ち主の決定、2026-11-30）。オーガナイザー専用の委任は、段階 `human` では起票の依頼にも答えられない（I24）。起票の依頼は共通原則の C5 に当たり、この決定は共通原則と食い違う。持ち主が [全体の要求仕様書の R3](../requirements.md#r3-の内容) を決めるまで、委任に確定させる認可を作らない。段階 `ai` の扱いのうち、共通原則の C1〜C8 に当たる確定も同じである。
 
 | 設置 | 段階 | `human_only` の確定 |
 | --- | --- | --- |
@@ -441,6 +443,7 @@ DB セットアップ関数が関数の中から呼ぶプロジェクトのモ�
 | --- | --- |
 | `approvals.answer` | アイテムに `reason`（文字列、0〜10,000 字。差し戻すでは必須、ほかは任意。[承認する以外の答えの理由](#承認する以外の答えの理由)）と `drop_issues`（整数の配列、任意、設計承認ゲートの依頼だけ）を足す。外れたらアイテムの 400 `item_invalid` |
 | `questions.answer` | 問いの「`human_only` か」が真のアイテムを 403 `human_only`。委任でない主体（人）のアイテムは受ける |
+| `approvals.answer`（委任の主体） | 起票の依頼でないアイテムを 403 `human_only`。起票の依頼のアイテムは受ける（I4） |
 | `projects.update` | `ask_human_only` を変えるアイテムを、委任からは 403 `human_only`。委任でない主体（人）のアイテムは受ける |
 | `sprints.create`・`project_transfers.create` | 移行の間はアイテムの 409 `project_transfer_in_progress`、差し替えの保留の間はアイテムの 409 `credential_rotation_in_progress`（I20）。認可の判定に使った今の割り当ての ID（`current_assign_id`）が書き込みの時点で変わっていれば、存在しないときと同じ 404 で書かない（I20・I2） |
 | `project_transfers.create`・`project_transfers.accept`・`project_transfers.delete` | 作成は移行中のフラグと止める依頼（移す途中の状態の「止め終えたか」が偽）を 1 つの書き込みで書いてから E18 を出す。受け入れは、フラグが対象の移行の ID と同じで「取り下げたか」が偽であることを条件に入れ、割り当てレコードの追加・今の割り当ての差し替え・フラグを空にする更新を 1 つのトランザクションで書いて E17 を出す（条件が外れたら 409 `state_mismatch` で割り当てを変えない）。取り下げは「取り下げたか」を真にし、フラグを空にするのは[全体設計の割り当てを変える流れ](overview.md#割り当てを変える流れ) の条件がそろった後だけ |
@@ -638,10 +641,10 @@ AI エージェントが、画面と同じ操作を MCP のツールとして呼
 
 | 点 | 決まり |
 | --- | --- |
-| ツール | `human_only` の操作は MCP のツールにしない。対になる読み出しのツール（例: `approvals.answer` に対する `approvals.get`）で、依頼と判断の材料を読める |
+| ツール | `human_only` の操作は MCP のツールにしない。対になる読み出しのツール（例: `delegations.create` に対する `delegations.list`）で、依頼と判断の材料を読める |
 | 読み出しの結果 | 人の確定を待つ対象は `needs_human: true` と、画面で確定する場所のリンク（`confirm_url`）を持つ。エージェントは人へリンクを渡して待つ |
 | API から呼んだとき | 委任の token で `human_only` の操作の HTTP のルートを呼ぶと、リクエスト全体を 403 `human_only` で断り、何も保存しない |
-| アイテムごとに `human_only` になる操作 | `questions.answer` はツールにある。問いの「`human_only` か」が真のアイテムだけを 403 `human_only` にし、ほかのアイテムは答えを受ける。「`human_only` か」は [実行の設計にある区分表](execution.md#区分とだれが答えられるか) で決まる。`ndf-ask:human-action` の問いと、区分表に載っていない区分の問いは、`human_only` として扱う |
+| アイテムごとに `human_only` になる操作 | `questions.answer` と `approvals.answer` はツールにある。`questions.answer` は、問いの「`human_only` か」が真のアイテムだけを 403 `human_only` にする。「`human_only` か」は [実行の設計にある区分表](execution.md#区分とだれが答えられるか) で決まる。`ndf-ask:human-action` の問いと、区分表に載っていない区分の問いは、`human_only` として扱う。`approvals.answer` は、起票の依頼でないアイテムだけを 403 `human_only` にする |
 
 
 #### 実行の流れ
@@ -1048,6 +1051,8 @@ API のアイテムの項目・型・必須か・理由のコードは、スキ�
 採らなかった案: `human_only` の範囲を設計から外す形は、商用利用の後に範囲を決め直すことになり、本番で効かせる範囲を誤りやすい。設置ごとに `human_only` の操作を 1 つずつ選ぶ形は、設定の組が増え、段階の宣言 1 つで切り替わらない。
 
 根拠: Mission / Value 4（MVV バージョン 3）
+
+2026-11-30 の持ち主の決定で改めた: 起票の依頼の答えは、段階 `human` の設置でも、人が発行したふつうの委任が確定できる。段階 `ai` の扱いは変えない。根拠はプロジェクト MVV の Value 4 の[改訂案（版 5。未承認）](../../issues/issue-261-mvv-revision.md)で、共通原則との食い違いは [全体の要求仕様書の R3](../requirements.md#r3-の内容) で決める。
 
 ### 決定 157: 画面を開かずに承認できるよう CLI を用意し、`human_only` の操作は実行のたびに IdP の再認証を求める
 
