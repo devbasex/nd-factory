@@ -304,6 +304,7 @@ const USE_DATA = {
   skillPrefix: "ndf:",
   env: [],
   envSetBy: {},
+  claudeEnv: {},
   files: [],
 };
 

@@ -256,6 +256,7 @@ export function buildContractUse(data: unknown, generated: unknown, accepted: Nd
     entrypoints: gen.entrypoints,
     env: hand.env,
     envSetBy: hand.envSetBy,
+    claudeEnv: hand.claudeEnv,
     files: gen.files.map((file) => ({ ...file, fields: fields.get(file.id) ?? [] })),
     reportItems: REPORT_ITEMS,
     report: gen.report,
