@@ -114,7 +114,10 @@ export type ScreenDevice = {
   pending(): Promise<readonly string[]>;
   // この対象の確定待ちの件（承認の詳細と問いの、バッジ・期限・取り下げ）。無ければ null
   pendingOf(targetId: string): Promise<{ answerTag: string; deadline: string } | null>;
-  // 送る列を読み直すたびに呼ぶ。pendingOf を引き直す契機
+  // この対象の件を後の送信でサーバーが拒んでいれば、その理由のコードを返し、拒否の知らせを外す。
+  // この対象の最後の結果が拒否でなければ null
+  takeRejection(targetId: string): string | null;
+  // 送る列を読み直すたびと、操作の結果が増えるたびに呼ぶ。pendingOf を引き直す契機
   watch(listener: () => void): () => void;
   // 見られる対象の記録か保留の件数が変わったときだけ呼ぶ。保留の表示にした画面は、これを受けて読み直す
   subscribe(listener: () => void): () => void;
@@ -445,6 +448,14 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
         if (!(await sessionMatches(db, owner))) return null;
         const found = (await outbox.readBatch()).items.find((item) => item.kind === "confirm" && item.targetId === targetId);
         return found === undefined ? null : { answerTag: found.answerTag, deadline: deadlineOf(found.pressedAt) };
+      },
+      takeRejection(targetId) {
+        // 結果は新しい順に並ぶ
+        const latest = state.results.find((result) => result.targetId === targetId);
+        if (latest === undefined) return null;
+        const rest = state.results.filter((result) => result.targetId !== targetId || result.kind !== "rejected");
+        if (rest.length !== state.results.length) publish({ results: rest });
+        return latest.kind === "rejected" ? (latest.reason ?? "") : null;
       },
       watch(listener) {
         listeners.add(listener);

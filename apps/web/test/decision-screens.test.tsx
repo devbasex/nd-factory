@@ -107,7 +107,20 @@ function pendingDevice(entry: { answerTag: string; deadline: string } | null) {
     for (const l of listeners) l();
     return "removed" as const;
   });
+  let rejection: string | null = null;
+  // 確定待ちを後で送り、サーバーが拒んだ
+  const reject = (reason: string) =>
+    act(() => {
+      current = null;
+      rejection = reason;
+      for (const l of listeners) l();
+    });
   const device = {
+    takeRejection: () => {
+      const found = rejection;
+      rejection = null;
+      return found;
+    },
     begin: async () => ({ fetchSeq: 1, generation: 0, owner: SESSION }),
     apply: async (_t: unknown, _r: unknown, _p: unknown, show: () => void) => (show(), "shown"),
     deny: async () => "held",
@@ -122,7 +135,7 @@ function pendingDevice(entry: { answerTag: string; deadline: string } | null) {
     records: { claim: async () => ({ kind: "created" }), update: async () => {}, remove: async () => {} },
     subscribe: () => () => {},
   } as unknown as ScreenDevice;
-  return { device, press, withdraw };
+  return { device, press, withdraw, reject };
 }
 
 beforeEach(() => {
@@ -211,6 +224,7 @@ describe("承認の詳細（R6）", () => {
     expect(host.querySelector('[role="dialog"]')).toBeNull();
     await until(() => expect(answers()).toHaveLength(1));
     expect(answers()[0]).toMatchObject({ answer: "rejected" });
+    expect(answers()[0]).not.toHaveProperty("reason");
   });
 
   it("答え済みは、ボタンの代わりに答え・答えた人・時刻を出し、NDF へ渡せていない間はその旨を出す", async () => {
@@ -257,6 +271,85 @@ describe("承認の詳細（R6）", () => {
       expect(host.textContent).toContain("この依頼はもう答えを待っていません");
       expect(host.querySelector("[data-answered]")?.textContent).toContain("承認しない");
     });
+  });
+
+  it("結果を確かめられずに残った件があれば、確認のダイアログの後に、直前に押した答えを新しいキーで送る", async () => {
+    const kept: Row[] = [];
+    const left = {
+      id: "local-1",
+      operation: "approvals.answer",
+      userId: SESSION.userId,
+      target: JSON.stringify([["approval_id", DESIGN["approval_id"]]]),
+      projectId: DESIGN["project_id"],
+      item: { approval_id: DESIGN["approval_id"], answer: "approved", idempotency_key: "key-old" },
+      input: { answer: "approved" },
+      idempotencyKey: "key-old",
+      resend: "with_body",
+      phase: "stopped",
+      sentAt: null,
+      sentPerf: null,
+      lastReply: null,
+    };
+    const { device } = pendingDevice(null);
+    const records = {
+      claim: async (write: Row, anew: boolean) => (anew ? { kind: "created" } : { kind: "existing", write: left }),
+      update: async () => {},
+      remove: async (write: Row) => void kept.push(write),
+    };
+    const { host, answers } = screen("R6", { rows: [DESIGN], device: { ...device, records } as unknown as ScreenDevice });
+    await ready(host);
+    click(buttonNamed(host, "差し戻す"));
+    type(host.querySelector("textarea")!, "作り物の指摘");
+    click(buttonNamed(host, "差し戻しを確定する"));
+    await until(() => expect(buttonNamed(host, "新しく送る")).toBeDefined());
+    expect(buttonNamed(host, "確かめ直す")).toBeDefined();
+    expect(answers()).toHaveLength(0);
+    click(buttonNamed(host, "新しく送る"));
+    const dialog = host.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("二重になります");
+    expect(answers()).toHaveLength(0);
+    click([...dialog.querySelectorAll("button")].find((b) => b.textContent === "新しく送る"));
+    await until(() => expect(answers()).toHaveLength(1));
+    expect(answers()[0]).toMatchObject({ answer: "request_changes", reason: "作り物の指摘", version: DESIGN["version"] });
+    expect(answers()[0]!["idempotency_key"]).not.toBe("key-old");
+    // 残っていた件は消さない
+    expect(kept.map((w) => w["id"])).not.toContain("local-1");
+  });
+
+  it("確定待ちが後の送信で 409 version_mismatch になったら、「承認資料が変わりました」と新しい資料を出す", async () => {
+    const changed = { ...DESIGN, version: 2, material_digest: "9e8d7c6b".repeat(8), material: "作り物の新しい資料" };
+    const { device, reject } = pendingDevice({ answerTag: "tag-1", deadline: "2026-01-03T00:00:00.000Z" });
+    const { host } = screen("R6", { rows: [DESIGN, changed], device });
+    await until(() => expect(host.textContent).toContain("つながってから確定"));
+    reject("version_mismatch");
+    await until(() => {
+      expect(host.textContent).toContain("承認資料が変わりました");
+      expect(host.textContent).toContain("作り物の新しい資料");
+      expect(buttonNamed(host, "承認する")?.disabled).toBe(false);
+    });
+  });
+
+  it("送ったことのある確定待ちを取り下げて保留になったら、確定したか分からないことを出して読み直す", async () => {
+    const { device } = pendingDevice({ answerTag: "tag-1", deadline: "2026-01-03T00:00:00.000Z" });
+    const held = { ...device, withdraw: async () => "held" as const } as ScreenDevice;
+    const { host, reads } = screen("R6", { rows: [DESIGN], device: held });
+    await until(() => expect(host.textContent).toContain("つながってから確定"));
+    const before = reads();
+    click(buttonNamed(host, "取り下げる"));
+    await until(() => {
+      expect(host.textContent).toContain("送った操作が確定したかは分かりません");
+      expect(reads()).toBeGreaterThan(before);
+    });
+  });
+
+  it("起票しないときは、任意の理由を添えられる", async () => {
+    const { host, answers } = screen("R6", { rows: [ISSUE_REQUEST] });
+    await ready(host);
+    type(host.querySelector("textarea")!, "作り物の理由");
+    click(buttonNamed(host, "起票しない"));
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    await until(() => expect(answers()).toHaveLength(1));
+    expect(answers()[0]).toMatchObject({ answer: "rejected", reason: "作り物の理由" });
   });
 
   it("つながっていないときは確定待ちに置き、バッジ・期限・取り下げを出して、答えのボタンを出さない", async () => {

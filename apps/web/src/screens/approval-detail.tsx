@@ -193,7 +193,8 @@ function Answered({ approval }: { approval: Approval }) {
   );
 }
 
-// 答えの欄。承認は確認のダイアログなしの 1 手（決定 23）。差し戻しは理由の欄を開く手で確認を兼ねる
+// 答えの欄。承認は確認のダイアログなしの 1 手（決定 23）。差し戻しは理由の欄を開く手で確認を兼ねる。
+// 起票の依頼は、起票しないときに添える任意の理由の欄を初めから出す
 function Answers({ approval, decision }: { approval: Approval; decision: Decision }) {
   const { t } = useI18n();
   const [rejecting, setRejecting] = useState(false);
@@ -222,13 +223,22 @@ function Answers({ approval, decision }: { approval: Approval; decision: Decisio
 
   if (approval.gate === "issue_request") {
     return (
-      <div className="nd-answer-bar" data-answers="">
-        <Button variant="approve" disabled={decision.locked} onClick={() => send("approved", "")}>
-          {t("screens.approvalDetail.actions.createIssue")}
-        </Button>
-        <Button disabled={decision.locked} onClick={() => send("rejected", "")}>
-          {t("screens.approvalDetail.actions.skipIssue")}
-        </Button>
+      <div data-answers="">
+        <ReasonField
+          id="nd-approval-reason"
+          label={t("fields.approvals_answer.reason.label")}
+          value={reason}
+          onChange={setReason}
+          errorKey={errors["reason"]}
+        />
+        <div className="nd-answer-bar">
+          <Button variant="approve" disabled={decision.locked} onClick={() => send("approved", "")}>
+            {t("screens.approvalDetail.actions.createIssue")}
+          </Button>
+          <Button disabled={decision.locked} onClick={() => send("rejected", reason)}>
+            {t("screens.approvalDetail.actions.skipIssue")}
+          </Button>
+        </div>
       </div>
     );
   }

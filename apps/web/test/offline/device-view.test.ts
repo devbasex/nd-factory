@@ -121,6 +121,11 @@ describe("画面と端末のデータ", () => {
     expect(t.view.snapshot().held).toBe(1);
     expect((await t.view.heldStore.list())[0]?.body?.input).toEqual({ text: "q-1" });
     expect(await t.view.readHeld()).toMatchObject([{ content: { input: { text: "q-1" } } }]);
+    // 画面は拒否の理由を 1 度だけ受け取り、知らせはそこで外れる
+    expect(t.view.screen.takeRejection("q-2")).toBeNull();
+    expect(t.view.screen.takeRejection("q-1")).toBe("state_mismatch");
+    expect(t.view.screen.takeRejection("q-1")).toBeNull();
+    expect(t.view.snapshot().results).toEqual([]);
     stop();
     t.db.close();
   });

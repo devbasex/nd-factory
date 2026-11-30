@@ -168,6 +168,7 @@ Task 12 は、会話の見出しのうち状態のバッジ・止まった理由
 - **実装の中で決めたこと（2026-11-30、worker）:**
   - 確定待ちのバッジに期限と取り下げを出すために、`ScreenDevice`（`app/device-view.ts`）へ `pendingOf(targetId)` と `watch(listener)` を足した。今までの `pending()` は対象の ID だけを返し、期限と取り下げる件が分からない
   - R6・R7 の `notices.mark_read` は作っていない。このルートの操作の表に `notices.list` が無く、開いた画面が通知の ID を知る手段が設計に無い（R16 から開くと R16 が既読にする）
+  - 確定待ちが後の送信で拒まれた理由を R6・R7 に出すために、`ScreenDevice` へ `takeRejection(targetId)` を足した。拒否の理由は端末の操作の結果にだけあり、画面が読む口が無かった（レビューの指摘）
 
 ### Task 15: スプリントの一覧と詳細を作る（区切り 4。R3・R5）
 

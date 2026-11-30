@@ -67,6 +67,7 @@ function fakeView(initial: Partial<DeviceSnapshot> = {}) {
       sent: async () => {},
       pending: async () => [],
       pendingOf: async () => null,
+      takeRejection: () => null,
       watch: () => () => {},
       subscribe: () => () => {},
     },
