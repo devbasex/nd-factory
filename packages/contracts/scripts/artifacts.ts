@@ -333,8 +333,10 @@ function fakeValueOf(def: z.core.$ZodTypeDef & Record<string, unknown>): string 
 }
 
 // 形が自分へ戻れるのは z.lazy と、shape に getter を持つ object だけである。この 2 つは子を写す前に写しを作って memo に入れ、
-// 子は初めて読まれたときに写す。循環で戻ってきた枝も同じ写しを指すため、再帰の深い層まで作り物の値になる
-function withFakeValues(schema: z.core.$ZodType, memo = new Map<z.core.$ZodType, z.core.$ZodType>()): z.core.$ZodType {
+// 子は初めて読まれたときに写す。循環で戻ってきた枝も同じ写しを指すため、再帰の深い層まで作り物の値になる。
+// 形の往復のテスト（tools/test/contracts-round-trip.test.ts）も、要素の見本をこの写しから作る
+/** @internal */
+export function withFakeValues(schema: z.core.$ZodType, memo = new Map<z.core.$ZodType, z.core.$ZodType>()): z.core.$ZodType {
   const known = memo.get(schema);
   if (known) return known;
   const def = schema._zod.def as z.core.$ZodTypeDef & Record<string, unknown>;

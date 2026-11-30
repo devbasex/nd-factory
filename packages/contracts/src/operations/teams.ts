@@ -148,6 +148,8 @@ const INVITE_FIELDS = z.strictObject({ email: z.email().max(254), role: seatRole
 // 役割を変える入力欄
 const ROLE_FIELDS = z.strictObject({ role: seatRole });
 
+// 席と招待の一覧への反映先は、読み出しの対象（一覧のアイテムのチームの ID）を指す。ダミーは一覧を読むアイテムの ID で書いた後の記録を引くため、
+// 行の ID（利用者・招待）を指すと記録が読み出しに当たらない（#28 の設計の「書いた後の反映先」）
 export const TEAM_OPERATIONS = [
   read("teams.list", ["F3"], {
     item: z.strictObject(pageItem),
@@ -207,7 +209,7 @@ export const TEAM_OPERATIONS = [
     fields: ROLE_FIELDS,
     item: itemWith(ROLE_FIELDS, { team_id: idOf("team"), user_id: idOf("usr"), version }),
     result: okItem(z.strictObject({ user_id: idOf("usr"), version })),
-    after: [{ read: "seats.list", target: "item.user_id" }],
+    after: [{ read: "seats.list", target: "item.team_id" }],
     examples: { normal: [one({ user_id: SEATS[1]!.user_id, version: 2 })], edge: [] },
   }),
   // 外した席は一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（画面は確定の後に読み直す）
@@ -231,7 +233,7 @@ export const TEAM_OPERATIONS = [
     fields: INVITE_FIELDS,
     item: itemWith(INVITE_FIELDS, { team_id: idOf("team"), idempotency_key: uuidValue }),
     result: okItem(z.strictObject({ invitation_id: idOf("inv"), team_id: idOf("team") })),
-    after: [{ read: "invitations.list", target: "result.item.invitation_id" }],
+    after: [{ read: "invitations.list", target: "item.team_id" }],
     examples: { normal: CREATED_INVITATIONS.map((i) => one({ invitation_id: i.invitation_id, team_id: TEAM_A })), edge: [] },
   }),
   // 招待のリンク（R9 の invitation）から受ける。受けた人はまだ席を持たないので、反映先は本人の所属を返す teams.list と、加わったチームの teams.get
@@ -248,7 +250,7 @@ export const TEAM_OPERATIONS = [
     fields: REASON_FIELDS,
     item: itemWith(REASON_FIELDS, { team_id: idOf("team"), invitation_id: idOf("inv") }),
     result: okItem(z.strictObject({ invitation_id: idOf("inv") })),
-    after: [{ read: "invitations.list", target: "item.invitation_id" }],
+    after: [{ read: "invitations.list", target: "item.team_id" }],
     examples: { normal: [one({ invitation_id: INVITATIONS[0]!.invitation_id })], edge: [] },
   }),
 ] as const;
