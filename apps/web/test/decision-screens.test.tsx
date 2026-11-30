@@ -372,6 +372,19 @@ describe("承認の詳細（R6）", () => {
     });
   });
 
+  it("確定待ちの取り下げが失敗したら、確定したか分からないことを出して読み直す", async () => {
+    const { device } = pendingDevice({ answerTag: "tag-1", deadline: "2026-01-03T00:00:00.000Z" });
+    const failing = { ...device, withdraw: async () => Promise.reject(new Error("作り物の失敗")) } as ScreenDevice;
+    const { host, reads } = screen("R6", { rows: [DESIGN], device: failing });
+    await until(() => expect(host.textContent).toContain("つながってから確定"));
+    const before = reads();
+    click(buttonNamed(host, "取り下げる"));
+    await until(() => {
+      expect(host.textContent).toContain("送った操作が確定したかは分かりません");
+      expect(reads()).toBeGreaterThan(before);
+    });
+  });
+
   it("起票しないときは、任意の理由を添えられる", async () => {
     const { host, answers } = screen("R6", { rows: [ISSUE_REQUEST] });
     await ready(host);

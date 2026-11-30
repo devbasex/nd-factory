@@ -304,6 +304,32 @@ describe("スプリントの詳細（R5）", () => {
     expect(calls.filter((c) => c.name === "sprints.cancel")).toHaveLength(0);
   });
 
+  it.each([
+    ["held", async () => "held"],
+    ["失敗", async () => Promise.reject(new Error("作り物の失敗"))],
+  ])("取り消しの確定待ちの取り下げの結果が %s なら、確定したか分からないことを出して読み直す", async (_result, withdraw) => {
+    const device = {
+      takeRejection: () => null,
+      begin: async () => ({ fetchSeq: 1, generation: 0, owner: SESSION }),
+      apply: async (_t: unknown, _r: unknown, _p: unknown, show: () => void) => (show(), "shown"),
+      readSnapshot: async () => ({ kind: "none" }),
+      withdraw,
+      pendingOf: async () => ({ answerTag: "tag-1", deadline: "2026-01-03T00:00:00.000Z" }),
+      watch: () => () => {},
+      records: { claim: async () => ({ kind: "created" }), update: async () => {}, remove: async () => {} },
+      subscribe: () => () => {},
+    } as unknown as ScreenDevice;
+    const { host, calls } = detailScreen(detailHandler(), device);
+    await until(() => expect(buttonNamed(host, "取り下げる")).toBeDefined());
+    const reads = () => calls.filter((c) => c.name === "sprints.get").length;
+    const before = reads();
+    click(buttonNamed(host, "取り下げる"));
+    await until(() => {
+      expect(host.textContent).toContain("送った操作が確定したかは分かりません");
+      expect(reads()).toBeGreaterThan(before);
+    });
+  });
+
   it("費用の記録を読めなければ、費用の欄だけを「読めませんでした」にする", async () => {
     const { host } = detailScreen(detailHandler({ "usage_records.list": () => UNAVAILABLE }));
     await rowsReady(host);

@@ -355,6 +355,72 @@ describe("プロジェクトの設定（R8）", () => {
     const { host } = settingsScreen(handlerOf({ "projects.get": () => ({ ok: false, status: 404, reason: "not_found" }) }));
     await until(() => expect(host.querySelector('[data-state="notFound"]')).not.toBeNull());
   });
+  // 確定待ちの件の取り下げ。pendingId を対象にした件が 1 つ残っている端末で開く
+  const TRANSFERRING = { ...PROJECT, version: 3, transfer: { transfer_id: "trf_01935b4e-7c2a-7d10-8f3e-00000000a201", to_team_id: TEAM_B, to_team_name: "acme-lab", state: "waiting", created_at: "2026-01-02T03:00:00.000Z" } };
+  const UNKNOWN = "送った操作が確定したかは分かりません";
+  const settled = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 20))));
+
+  async function pendingScreen(pendingId: string, project: Row, withdraw: (tag: string) => Promise<string>) {
+    const device = {
+      ...deviceOf().device,
+      pendingOf: async (targetId: string) => (targetId === pendingId ? { answerTag: "tag-7", deadline: "2026-01-03T00:00:00.000Z" } : null),
+      withdraw,
+    } as unknown as ScreenDevice;
+    const view = settingsScreen(handlerOf({ "projects.get": () => ({ ok: true, item: project }) }), { device });
+    await rowsReady(view.host);
+    await until(() => expect(buttonNamed(section(view.host, "assignment"), "取り下げる")).toBeDefined());
+    await settled();
+    const press = () => click(buttonNamed(section(view.host, "assignment"), "取り下げる"));
+    const note = () => view.host.querySelector('[data-part="note"]');
+    return { ...view, press, note, reads: () => view.named("projects.get").length };
+  }
+
+  describe.each([
+    ["プロジェクトを対象にした確定待ち", PROJECT_ID, PROJECT],
+    ["移行を対象にした確定待ち", TRANSFERRING.transfer.transfer_id, TRANSFERRING],
+  ])("%sの取り下げ", (_label, pendingId, project) => {
+    it("端末から消せたら、知らせを出さず、読み直さない", async () => {
+      const withdraw = vi.fn(async () => "removed");
+      const { press, note, reads } = await pendingScreen(pendingId, project, withdraw);
+      const before = reads();
+      press();
+      await settled();
+      expect(withdraw.mock.calls).toEqual([["tag-7"]]);
+      expect(note()).toBeNull();
+      expect(reads()).toBe(before);
+    });
+
+    it.each([
+      ["held", async () => "held"],
+      ["enqueued", async () => "enqueued"],
+      ["unconfirmed", async () => "unconfirmed"],
+      ["失敗", async () => Promise.reject(new Error("作り物の失敗"))],
+    ])("結果が %s なら、確定したか分からないことを状態として出して読み直す", async (_result, withdraw) => {
+      const { press, note, reads } = await pendingScreen(pendingId, project, withdraw);
+      const before = reads();
+      press();
+      await until(() => {
+        expect(note()?.textContent).toBe(UNKNOWN);
+        expect(reads()).toBeGreaterThan(before);
+      });
+      expect(note()?.getAttribute("role")).toBe("status");
+    });
+
+    it("押した時点で、前の知らせを消す", async () => {
+      let presses = 0;
+      // 2 回目は結果が返らないままにする
+      const { host, press, note } = await pendingScreen(pendingId, project, () => (presses++ === 0 ? Promise.resolve("held") : new Promise<string>(() => {})));
+      press();
+      await until(() => {
+        expect(note()?.textContent).toBe(UNKNOWN);
+        expect(buttonNamed(section(host, "assignment"), "取り下げる")).toBeDefined();
+      });
+      await settled();
+      press();
+      expect(presses).toBe(2);
+      expect(note()).toBeNull();
+    });
+  });
 });
 
 describe("プロジェクトを作る（R10）", () => {
