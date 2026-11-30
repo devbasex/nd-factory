@@ -121,6 +121,11 @@ describe("画面と端末のデータ", () => {
     expect(t.view.snapshot().held).toBe(1);
     expect((await t.view.heldStore.list())[0]?.body?.input).toEqual({ text: "q-1" });
     expect(await t.view.readHeld()).toMatchObject([{ content: { input: { text: "q-1" } } }]);
+    // 画面は拒否の理由を 1 度だけ受け取り、知らせはそこで外れる
+    expect(t.view.screen.takeRejection("q-2")).toBeNull();
+    expect(t.view.screen.takeRejection("q-1")).toBe("state_mismatch");
+    expect(t.view.screen.takeRejection("q-1")).toBeNull();
+    expect(t.view.snapshot().results).toEqual([]);
     stop();
     t.db.close();
   });
@@ -145,6 +150,26 @@ describe("画面と端末のデータ", () => {
     await t.view.press(t.draft("q-1"));
     await t.view.press(t.draft("n-1", "notices.mark_read"));
     expect(await t.view.screen.pending()).toEqual(["q-1"]);
+    stop();
+    t.db.close();
+  });
+
+  it("画面の口の pendingOf は、対象の確定待ちの件の答えの ID と期限を返し、watch は件が変わると呼ぶ", async () => {
+    const t = await setup();
+    const stop = t.view.start();
+    await t.connect(false);
+    const watched = vi.fn();
+    const unwatch = t.view.screen.watch(watched);
+    await t.view.press(t.draft("q-1"));
+    expect(watched).toHaveBeenCalled();
+    const entry = t.view.snapshot().pending[0]!;
+    expect(await t.view.screen.pendingOf("q-1")).toEqual({ answerTag: entry.answerTag, deadline: entry.deadline });
+    expect(await t.view.screen.pendingOf("q-2")).toBeNull();
+    unwatch();
+    watched.mockClear();
+    await t.view.withdraw(entry.answerTag);
+    expect(watched).not.toHaveBeenCalled();
+    expect(await t.view.screen.pendingOf("q-1")).toBeNull();
     stop();
     t.db.close();
   });

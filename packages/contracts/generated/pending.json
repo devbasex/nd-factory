@@ -144,22 +144,6 @@
     "owner": "#6"
   },
   {
-    "operation": "approvals.get",
-    "owner": "#8"
-  },
-  {
-    "operation": "approvals.answer",
-    "owner": "#8"
-  },
-  {
-    "operation": "questions.get",
-    "owner": "#8"
-  },
-  {
-    "operation": "questions.answer",
-    "owner": "#8"
-  },
-  {
     "operation": "notification_targets.list",
     "owner": "#8"
   },

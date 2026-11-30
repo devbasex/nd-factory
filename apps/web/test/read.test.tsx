@@ -151,6 +151,9 @@ function deviceOf(generation: AuthzGeneration) {
     sent: async () => {},
     records: { claim: async () => ({ kind: "session" }), update: async () => {}, remove: async () => {} },
     pending: async () => [],
+    pendingOf: async () => null,
+    takeRejection: () => null,
+    watch: () => () => {},
   };
   return {
     device,

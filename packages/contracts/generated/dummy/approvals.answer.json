@@ -1,0 +1,79 @@
+{
+  "operation": "approvals.answer",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d002",
+        "state": "answered",
+        "version": 2
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d032",
+        "state": "answered",
+        "version": 2
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d012",
+        "state": "answered",
+        "version": 2
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d022",
+        "state": "answered",
+        "version": 2
+      }
+    }
+  ],
+  "empty": null,
+  "edge": [],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "version_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "state_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 422,
+      "reason": "idempotency_key_reused"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "in_progress"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null
+}

@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
-import { okList } from "../operation.ts";
-import { decisionState } from "../rows/decisions.ts";
-import { githubIssueRef } from "../values.ts";
+import { ndfAnswerWord } from "../ndf.ts";
+import { itemWith, okItem, okList } from "../operation.ts";
+import { uuid as uuidValue, sha256Hex } from "../rows/common.ts";
+import { decisionState, deliveryState, questionOption } from "../rows/decisions.ts";
+import { githubIssueRef, githubRepo } from "../values.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem, projectsItem } from "./paging.ts";
 import { APPROVAL_A, byProject, list, ORG_ACTIVE, PROJECT_A, PROJECT_B, QUESTION_A, SPRINT_A, uuid } from "./samples.ts";
@@ -38,6 +40,91 @@ type QuestionListRow = z.infer<typeof questionListRow>;
 
 // 一覧のアイテム。承認待ちの一覧は state に waiting を指して、プロジェクトごとに読む
 const listItem = z.strictObject({ state: decisionState.optional(), ...projectsItem, ...pageItem });
+
+// 理由と添える文の上限（docs/design/api.md の「承認する以外の答えの理由」と screens.md の入力の項目）
+const REASON_MAX = 10_000;
+const text = z.string().min(1).max(REASON_MAX);
+// 外す課題。設計承認ゲートの依頼の答えにだけ添える（ほかの依頼に付けたアイテムは API が拒む）
+const dropIssues = z.array(z.int().min(1)).min(1).max(20).optional();
+
+// 承認の答えの入力欄。差し戻しは理由が必須で、承認は理由を持たず、ほかの答えは任意
+const APPROVAL_FIELDS = z.discriminatedUnion("answer", [
+  z.strictObject({ answer: z.literal("approved"), drop_issues: dropIssues }),
+  z.strictObject({ answer: z.literal("request_changes"), reason: text, drop_issues: dropIssues }),
+  z.strictObject({ answer: z.enum(ndfAnswerWord.exclude(["approved", "request_changes"]).options), reason: text.optional(), drop_issues: dropIssues }),
+]);
+
+const optionKey = z.string().min(1).max(100);
+// 問いの答えの入力欄。選択肢のある問いは選択肢が必須で理由を添えられ、無い問いは文が回答の本文
+const QUESTION_FIELDS = z.discriminatedUnion("mode", [
+  z.strictObject({ mode: z.literal("choice"), choice_id: optionKey, reason: text.optional() }),
+  z.strictObject({ mode: z.literal("text"), text }),
+]);
+
+const BODY_MAX = 20_000;
+const body = z.string().min(1).max(BODY_MAX);
+const name = z.string().min(1).max(100);
+const visibility = z.enum(["private", "internal", "public"]);
+
+// 1 件の読み出しの共通の項目。一覧の行に、出したレーンと送達の状態を足す
+const detailRow = { ...waitingRow, lane_id: idOf("lane").nullable(), delivery: deliveryState.nullable() };
+
+// 承認の依頼の 1 件。依頼の行に、承認資料（docs/design/execution.md の「承認資料」）と答えを足す
+const approvalDetail = z.strictObject({
+  approval_id: idOf("apr"),
+  gate,
+  ...detailRow,
+  material_digest: sha256Hex,
+  // 目的・差分の要約・決めたこと・検査の結果・リンクの本文（Markdown）。起票の依頼は持たない
+  material: body.nullable(),
+  pull_request: z
+    .strictObject({
+      url: z.string().regex(/^https:\/\/github\.com\//).max(300),
+      head_sha: z.string().regex(/^[0-9a-f]{40}$/),
+      changed_files: z.int().min(0),
+      changed_lines: z.int().min(0),
+      ci: z.enum(["success", "failure", "pending", "none"]),
+    })
+    .nullable(),
+  // 起票の依頼の送信先と中身。outcome は承認の後の起票の結果（docs/design/execution.md の「起票の依頼」の I21）
+  issue_request: z
+    .strictObject({
+      repository: githubRepo,
+      visibility,
+      compared_visibility: visibility,
+      title,
+      body,
+      labels: z.array(z.string().min(1).max(50)).max(20),
+      outcome: z.strictObject({ created: z.boolean(), reason: z.enum(["destination_unregistered", "visibility_widened"]).nullable() }).nullable(),
+    })
+    .nullable(),
+  // 承認ゲートの結果の routes のキー。起票の依頼は持たない
+  routes: z.array(ndfAnswerWord).max(ndfAnswerWord.options.length),
+  answer: z
+    .strictObject({
+      word: ndfAnswerWord,
+      reason: text.nullable(),
+      drop_issues: z.array(z.int().min(1)).max(20),
+      answered_by_name: name,
+      answered_at: at,
+    })
+    .nullable(),
+});
+type ApprovalDetail = z.infer<typeof approvalDetail>;
+
+// 問いの 1 件。options が空なら選択肢の無い問い
+const questionDetail = z.strictObject({
+  question_id: idOf("qst"),
+  human_only: z.boolean(),
+  ...detailRow,
+  category: name,
+  body,
+  background: body.nullable(),
+  options: z.array(questionOption.extend({ key: optionKey })).max(20),
+  recommended: optionKey.nullable(),
+  answer: z.strictObject({ choice_id: optionKey.nullable(), text: text.nullable(), answered_by_name: name, answered_at: at }).nullable(),
+});
+type QuestionDetail = z.infer<typeof questionDetail>;
 
 // ---- 見本 ----
 
@@ -93,6 +180,128 @@ const QUESTIONS: QuestionListRow[] = [
 
 const longest = { title: "t".repeat(200), issues: Array.from({ length: 20 }, (_, i) => `acme/web#${i + 1}`), sprint_id: null };
 
+
+// ---- 1 件の見本 ----
+
+const ISSUE_APPROVAL = `apr_${uuid(0xd032)}`;
+const TEXT_QUESTION = `qst_${uuid(0xd013)}`;
+const DIGEST = "3f9a1c7e".repeat(8);
+const ANSWERED_AT = "2026-01-02T03:10:00.000Z";
+
+const MATERIAL = [
+  "## 目的",
+  "",
+  "ログイン画面から、利用者がサインインできるようにします。",
+  "",
+  "## 決めたこと",
+  "",
+  "- サインインは外部の IdP に任せます",
+  "- [課題](https://github.com/acme/web/issues/12)",
+  "",
+  "## 検査の結果",
+  "",
+  "単体テストと画面のテストが通りました。",
+  "",
+  "<script>alert(1)</script>",
+].join("\n");
+
+const DESIGN: ApprovalDetail = {
+  approval_id: APPROVAL_A,
+  gate: "design",
+  ...waiting({ title: "ログイン画面の設計の承認", organizer_id: ORG_ACTIVE, organizer_title: "ログイン画面の課題を進める", issues: ["acme/web#12", "acme/web#13"], waiting_since: "2026-01-02T01:00:00.000Z" }),
+  lane_id: `lane_${uuid(0xd004)}`,
+  delivery: null,
+  material_digest: DIGEST,
+  material: MATERIAL,
+  pull_request: { url: "https://github.com/acme/web/pull/14", head_sha: "0a1b2c3d".repeat(5), changed_files: 6, changed_lines: 240, ci: "success" },
+  issue_request: null,
+  routes: ["approved", "request_changes", "rejected"],
+  answer: null,
+};
+
+const ISSUE_REQUEST: ApprovalDetail = {
+  ...DESIGN,
+  approval_id: ISSUE_APPROVAL,
+  gate: "issue_request",
+  title: "共通の部品の不具合の起票",
+  sprint_id: null,
+  lane_id: null,
+  issues: [],
+  material: null,
+  pull_request: null,
+  issue_request: {
+    repository: "acme/ui",
+    visibility: "private",
+    compared_visibility: "private",
+    title: "ボタンの文字が切れる",
+    body: "幅の狭い端末で、ボタンの文字が切れます。",
+    labels: ["bug"],
+    outcome: null,
+  },
+  routes: [],
+};
+
+// 一覧の見本のほかの依頼（レッドライン・リリース）。ダミーの 1 件の読み出しは先頭を返すので、答えた後の見本のためだけに持つ
+const OTHERS: ApprovalDetail[] = [`apr_${uuid(0xd012)}`, `apr_${uuid(0xd022)}`].map((id) => ({ ...DESIGN, approval_id: id }));
+const APPROVAL_DETAILS = [DESIGN, ISSUE_REQUEST, ...OTHERS];
+
+const answeredApproval = (d: ApprovalDetail, word: (typeof ndfAnswerWord.options)[number]): ApprovalDetail => ({
+  ...d,
+  state: "answered",
+  waiting_since: null,
+  version: d.version + 1,
+  delivery: d.gate === "issue_request" ? null : "delivering",
+  issue_request: d.issue_request === null ? null : { ...d.issue_request, outcome: { created: word === "approved", reason: null } },
+  answer: { word, reason: word === "request_changes" ? "作り物の指摘" : null, drop_issues: [], answered_by_name: "acme", answered_at: ANSWERED_AT },
+});
+
+const OPTIONS = [
+  { key: "split", label: "2 つに分ける", description: "画面と API を別の課題にします。" },
+  { key: "keep", label: "分けない", description: "1 つの課題のまま進めます。" },
+];
+
+const CHOICE: QuestionDetail = {
+  question_id: QUESTION_A,
+  human_only: false,
+  ...waiting({ title: "課題を分けますか", waiting_since: "2026-01-02T02:00:00.000Z" }),
+  lane_id: `lane_${uuid(0xd004)}`,
+  delivery: null,
+  category: "ndf-ask:cost",
+  body: "課題の差分が大きくなりそうです。2 つに分けますか。",
+  background: "分けると、レビューは小さくなり、実行の回数が増えます。",
+  options: OPTIONS,
+  recommended: "split",
+  answer: null,
+};
+const TEXT: QuestionDetail = {
+  ...CHOICE,
+  question_id: TEXT_QUESTION,
+  human_only: true,
+  category: "ndf-ask:legal",
+  title: "返す形をどうしますか",
+  body: "返す形の決まりを書いてください。",
+  background: null,
+  options: [],
+  recommended: null,
+};
+
+const answeredQuestion = (d: QuestionDetail, choice: string | null, answerText: string | null): QuestionDetail => ({
+  ...d,
+  state: "answered",
+  waiting_since: null,
+  version: d.version + 1,
+  delivery: "delivering",
+  answer: { choice_id: choice, text: answerText, answered_by_name: "acme", answered_at: ANSWERED_AT },
+});
+
+const one = <T>(item: T) => ({ ok: true, item });
+const answerResult = (key: "approval_id" | "question_id", id: string) => one({ [key]: id, state: "answered", version: 2 });
+const answerShape = (key: "approval_id" | "question_id", kind: "apr" | "qst") =>
+  okItem(z.strictObject({ [key]: idOf(kind), state: decisionState, version: z.int().min(1) }));
+
+// 長い本文の見本。英数字を長く続けると、生成の秘密の形の照らしが遅くなるので、日本語の文字にする
+const longText = "長".repeat(BODY_MAX);
+
 export const DECISION_OPERATIONS = [
   read("approvals.list", ["F7", "F11"], {
     item: listItem,
@@ -104,8 +313,25 @@ export const DECISION_OPERATIONS = [
       byProject: byProject(APPROVALS),
     },
   }),
-  read("approvals.get", ["F11"]),
-  human("approvals.answer", ["F12"], "approvals.get", IDEMPOTENT),
+  read("approvals.get", ["F11"], {
+    item: z.strictObject({ approval_id: idOf("apr") }),
+    result: okItem(approvalDetail),
+    targetId: "approval_id",
+    examples: {
+      normal: [one(DESIGN), one(ISSUE_REQUEST)],
+      edge: [one({ ...DESIGN, title: "t".repeat(200), material: longText, pull_request: null, delivery: null })],
+      after: Object.fromEntries(
+        ndfAnswerWord.options.map((word) => [`approvals.answer.${word}`, APPROVAL_DETAILS.map((d) => one(answeredApproval(d, word)))]),
+      ),
+    },
+  }),
+  human("approvals.answer", ["F12"], "approvals.get", IDEMPOTENT, {
+    fields: APPROVAL_FIELDS,
+    item: itemWith(APPROVAL_FIELDS, { approval_id: idOf("apr"), version: z.int().min(1), material_digest: sha256Hex, idempotency_key: uuidValue }),
+    result: answerShape("approval_id", "apr"),
+    after: [{ read: "approvals.get", target: "item.approval_id", discriminator: "answer" }],
+    examples: { normal: APPROVAL_DETAILS.map((d) => answerResult("approval_id", d.approval_id)), edge: [] },
+  }),
   read("questions.list", ["F7", "F13"], {
     item: listItem,
     result: okList(questionListRow),
@@ -116,7 +342,25 @@ export const DECISION_OPERATIONS = [
       byProject: byProject(QUESTIONS),
     },
   }),
-  read("questions.get", ["F13"]),
+  read("questions.get", ["F13"], {
+    item: z.strictObject({ question_id: idOf("qst") }),
+    result: okItem(questionDetail),
+    targetId: "question_id",
+    examples: {
+      normal: [one(CHOICE), one(TEXT)],
+      edge: [one({ ...CHOICE, title: "t".repeat(200), body: longText, background: null, recommended: null })],
+      after: {
+        "questions.answer.choice": [CHOICE, TEXT].map((d) => one(answeredQuestion(d, "split", null))),
+        "questions.answer.text": [CHOICE, TEXT].map((d) => one(answeredQuestion(d, null, "作り物の答え"))),
+      },
+    },
+  }),
   // 「人だけか」が真の問いの要素だけを 403 human_only にする（決定 57）
-  write("questions.answer", ["F13"], "run", { ...IDEMPOTENT, humanOnly: "per_item" }),
+  write("questions.answer", ["F13"], "run", { ...IDEMPOTENT, humanOnly: "per_item" }, {
+    fields: QUESTION_FIELDS,
+    item: itemWith(QUESTION_FIELDS, { question_id: idOf("qst"), version: z.int().min(1), idempotency_key: uuidValue }),
+    result: answerShape("question_id", "qst"),
+    after: [{ read: "questions.get", target: "item.question_id", discriminator: "mode" }],
+    examples: { normal: [CHOICE, TEXT].map((d) => answerResult("question_id", d.question_id)), edge: [] },
+  }),
 ] as const;

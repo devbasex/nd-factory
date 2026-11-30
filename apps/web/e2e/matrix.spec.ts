@@ -50,8 +50,6 @@ const INTERIM: Partial<Record<RouteId, "placeholder" | "self">> = {
   R3: "placeholder",
   R4: "placeholder",
   R5: "placeholder",
-  R6: "placeholder",
-  R7: "placeholder",
   R8: "placeholder",
   R9: "placeholder",
   R10: "placeholder",
@@ -94,6 +92,8 @@ function expectedFor(route: RouteDef, combo: Combo): Expectation {
 // 機能の画面に替えた「読める」ルートをここに足す
 const SNAPSHOTS: Partial<Record<RouteId, readonly string[]>> = {
   R2: ["organizers"],
+  R6: ["approval"],
+  R7: ["question"],
   R15: ["organizers", "organizer-messages"],
   // オフラインでは、場所の一覧の写しのプロジェクトごとの写しを出す
   R16: ["places", "approvals-list", "sprint-list", "organizers", "notices"],

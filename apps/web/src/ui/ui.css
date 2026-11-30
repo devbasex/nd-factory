@@ -539,3 +539,42 @@ textarea {
     overflow-y: auto;
   }
 }
+
+/* 答えの欄は箱を作らない。固定の帯が動ける範囲（包む箱）を画面の本文の全体にし、
+   答えの欄が画面の外にある間に帯が欄の頭まで引き上がって、課題や選択肢の上へ重ならないようにする */
+.nd-answers {
+  display: contents;
+}
+/* 承認の詳細と問いの答え。スマートフォンの幅では、画面の下の帯の上に固定する */
+.nd-answer-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+}
+@media (max-width: 639px) {
+  .nd-answer-bar {
+    position: sticky;
+    inset-block-end: calc(var(--size-target-min) + var(--space-4) + env(safe-area-inset-bottom));
+    background: var(--color-ground);
+  }
+}
+.nd-choices {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.nd-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--size-target-min);
+}
+.nd-choice input {
+  inline-size: var(--size-target-min);
+  block-size: var(--size-target-min);
+  flex: none;
+}
+.nd-choice .nd-note {
+  display: block;
+}
