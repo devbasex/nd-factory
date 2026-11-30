@@ -23,6 +23,12 @@ const SHAPED: readonly string[] = [
   "questions.get",
   "questions.answer",
   "sprints.list",
+  "projects.get",
+  "sprints.get",
+  "lanes.list",
+  "progress_events.list",
+  "usage_records.list",
+  "sprints.cancel",
   "notices.list",
   "notices.mark_read",
 ];

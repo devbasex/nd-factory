@@ -1,0 +1,316 @@
+import approvalsListDoc from "@nd-factory/contracts/generated/dummy/approvals.list.json";
+import lanesListDoc from "@nd-factory/contracts/generated/dummy/lanes.list.json";
+import progressEventsDoc from "@nd-factory/contracts/generated/dummy/progress_events.list.json";
+import questionsListDoc from "@nd-factory/contracts/generated/dummy/questions.list.json";
+import sprintsGetDoc from "@nd-factory/contracts/generated/dummy/sprints.get.json";
+import sprintsListDoc from "@nd-factory/contracts/generated/dummy/sprints.list.json";
+import usageRecordsDoc from "@nd-factory/contracts/generated/dummy/usage_records.list.json";
+import { act } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ScreenDevice } from "../src/app/device-view.ts";
+import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
+import type { ApiReply } from "../src/offline/api-transport.ts";
+import { SprintDetailScreen } from "../src/screens/sprint-detail.tsx";
+import { SprintsScreen } from "../src/screens/sprints.tsx";
+import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
+
+// R3 スプリントの一覧と R5 スプリントの詳細（#28 の受け入れ条件 9・11）。読み出しの値は生成した見本
+
+type Row = Record<string, unknown>;
+type Page = { ok: true; items: Row[]; next_cursor: string | null };
+const pageOf = (doc: unknown) => (doc as { normal: Page[] }).normal[0]!;
+const SPRINTS = pageOf(sprintsListDoc).items;
+const SPRINT = (sprintsGetDoc as { normal: { item: Row }[] }).normal[0]!.item;
+const LANES = pageOf(lanesListDoc).items;
+const EVENTS = pageOf(progressEventsDoc);
+const APPROVALS = pageOf(approvalsListDoc).items;
+const QUESTIONS = pageOf(questionsListDoc).items;
+const USAGE = pageOf(usageRecordsDoc).items;
+const PROJECT = SPRINT["project_id"] as string;
+const SPRINT_ID = SPRINT["sprint_id"] as string;
+
+const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
+const reply = (results: unknown): ApiReply => ({
+  kind: "response",
+  status: 200,
+  result: { ok: true, results: results as never },
+  retryAfter: null,
+  date: null,
+  owner: SESSION,
+});
+const UNAVAILABLE: ApiReply = { ...reply([]), status: 503, result: { ok: false, status: 503, reason: "unavailable" } } as ApiReply;
+
+const ioOf = (device: ScreenDevice | null, online = true): ScreenIo => ({
+  online: () => online,
+  readTime: async () => null,
+  device,
+  auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
+  clock: { epochMs: () => NOW } as ScreenIo["clock"],
+});
+
+const FRAME = {
+  counts: null,
+  places: [{ to: `/p/${PROJECT}`, name: "acme-web" }],
+  sprintsPath: null,
+  role: () => "unknown" as const,
+};
+
+type Handler = (name: string, item: Row) => unknown;
+
+function clientOf(handler: Handler) {
+  const calls: { name: string; item: Row }[] = [];
+  const client = {
+    call: async (name: string, items: readonly Row[]) => {
+      calls.push({ name, item: items[0]! });
+      const out = handler(name, items[0]!);
+      return out === UNAVAILABLE ? UNAVAILABLE : reply([out]);
+    },
+  };
+  return { client, calls };
+}
+
+const list = (items: Row[], next: string | null = null) => ({ ok: true, items, next_cursor: next });
+
+// R5 の操作ごとの既定の結果
+const detailHandler =
+  (over: Partial<Record<string, (item: Row) => unknown>> = {}): Handler =>
+  (name, item) => {
+    const own = over[name];
+    if (own !== undefined) return own(item);
+    switch (name) {
+      case "sprints.get":
+        return { ok: true, item: SPRINT };
+      case "lanes.list":
+        return list(LANES);
+      case "progress_events.list":
+        return EVENTS;
+      case "approvals.list":
+        return list(APPROVALS);
+      case "questions.list":
+        return list(QUESTIONS);
+      case "usage_records.list":
+        return list(USAGE);
+      default:
+        return { ok: true, item: { sprint_id: SPRINT_ID, state: "canceled", version: 2 } };
+    }
+  };
+
+async function until(check: () => void): Promise<void> {
+  for (let i = 0; i < 50; i++) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    try {
+      check();
+      return;
+    } catch {
+      // まだ終わっていない
+    }
+  }
+  check();
+}
+
+function sprintsScreen(handler: Handler) {
+  const { client, calls } = clientOf(handler);
+  const view = render(
+    <SprintsScreen client={client as RouteClient<"R3">} io={ioOf(null)} role="unknown" frame={FRAME} self={null} params={{ projectId: PROJECT }} />,
+  );
+  return { ...view, calls };
+}
+
+function detailScreen(handler: Handler, device: ScreenDevice | null = null, online = true) {
+  const { client, calls } = clientOf(handler);
+  const view = render(
+    <SprintDetailScreen
+      client={client as RouteClient<"R5">}
+      io={ioOf(device, online)}
+      role="unknown"
+      frame={FRAME}
+      self={null}
+      params={{ projectId: PROJECT, sprintId: SPRINT_ID }}
+    />,
+  );
+  return { ...view, calls };
+}
+
+beforeEach(() => {
+  const locks = { request: async (name: string, _o: unknown, fn: (lock: unknown) => Promise<unknown>) => fn({ name }) };
+  Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
+  window.localStorage.clear();
+});
+afterEach(unmountAll);
+
+const rowsReady = (host: HTMLElement) => until(() => expect(host.querySelector('[data-state="rows"]')).not.toBeNull());
+
+describe("スプリントの一覧（R3）", () => {
+  const handler: Handler = (name) =>
+    name === "projects.get" ? { ok: true, item: { project_id: PROJECT, team_id: "team_x", name: "acme-web", version: 1 } } : list(SPRINTS);
+
+  it("このプロジェクトのスプリントの行に、題・状態のバッジ・時刻を出し、行は詳細へ、「始める」は開始の画面へ移る", async () => {
+    const { host, calls } = sprintsScreen(handler);
+    await rowsReady(host);
+    const rows = [...host.querySelectorAll<HTMLElement>("[data-row]")];
+    const own = SPRINTS.filter((s) => s["project_id"] === PROJECT);
+    expect(rows.map((r) => r.dataset["row"])).toEqual(own.map((s) => s["sprint_id"]));
+    const first = rows[0]!;
+    expect(first.textContent).toContain(own[0]!["title"] as string);
+    expect(first.querySelector(".nd-badge")?.textContent).toContain("動いている");
+    expect(first.querySelector("time")?.getAttribute("datetime")).toBe(own[0]!["started_at"]);
+    expect(first.querySelector("a")?.getAttribute("href")).toBe(`/p/${PROJECT}/sprints/${own[0]!["sprint_id"]}`);
+    expect(host.querySelector("[data-start]")?.getAttribute("href")).toBe(`/p/${PROJECT}/start`);
+    expect(host.querySelector("header")?.textContent).toContain("acme-web");
+    expect(calls.find((c) => c.name === "sprints.list")?.item).toEqual({ project_ids: [PROJECT] });
+  });
+
+  it("スプリントが 0 件なら、空の状態と「始める」へのリンクを出す", async () => {
+    const { host } = sprintsScreen((name) => (name === "projects.get" ? handler(name, {}) : list([])));
+    await until(() => expect(host.querySelector('[data-state="empty"]')).not.toBeNull());
+    expect(host.querySelector('[data-state="empty"] a')?.getAttribute("href")).toBe(`/p/${PROJECT}/start`);
+  });
+
+  it("プロジェクトが見つからなければ、一覧を出さずに「見つからないか、見る権限がありません」を出す", async () => {
+    const { host } = sprintsScreen((name) => (name === "projects.get" ? { ok: false, status: 404, reason: "not_found" } : list(SPRINTS)));
+    await until(() => expect(host.querySelector('[data-state="notFound"]')).not.toBeNull());
+    expect(host.querySelector("[data-row]")).toBeNull();
+  });
+});
+
+describe("スプリントの詳細（R5）", () => {
+  it("見出しに題・状態・プロジェクト・始めた人・実行の場所・推論の手段・通貨つきの費用を出す", async () => {
+    const { host } = detailScreen(detailHandler());
+    await rowsReady(host);
+    const heading = host.querySelector<HTMLElement>("[data-heading]")!;
+    expect(heading.querySelector("h2")?.textContent).toBe(SPRINT["title"]);
+    expect(heading.textContent).toContain("動いている");
+    expect(heading.textContent).toContain("acme-web");
+    expect(heading.textContent).toContain(SPRINT["started_by_name"] as string);
+    expect(heading.textContent).toContain("サービスの実行環境");
+    expect(heading.textContent).toContain("サービスの推論");
+    await until(() => expect(heading.textContent).toContain("$3.05"));
+  });
+
+  it("人を待つものは、このスプリントの承認の依頼と問いだけを待ち始めた古い順に出す", async () => {
+    const { host, calls } = detailScreen(detailHandler());
+    await rowsReady(host);
+    const own = [...APPROVALS, ...QUESTIONS]
+      .filter((r) => r["sprint_id"] === SPRINT_ID && r["state"] === "waiting")
+      .sort((a, b) => Date.parse(a["waiting_since"] as string) - Date.parse(b["waiting_since"] as string));
+    await until(() => expect(host.querySelectorAll('[data-section="waiting"] [data-row]')).toHaveLength(own.length));
+    const ids = [...host.querySelectorAll<HTMLElement>('[data-section="waiting"] [data-row]')].map((r) => r.dataset["row"]);
+    expect(ids).toEqual(own.map((r) => r["approval_id"] ?? r["question_id"]));
+    expect(calls.find((c) => c.name === "approvals.list")?.item).toEqual({ state: "waiting", project_ids: [PROJECT], sprint_id: SPRINT_ID });
+  });
+
+  it("レーンはリポジトリごとに状態・待つレーン・課題ごとの状態・PR と CI を出す", async () => {
+    const { host } = detailScreen(detailHandler());
+    await rowsReady(host);
+    const lanes = [...host.querySelectorAll<HTMLElement>("[data-lane]")];
+    expect(lanes).toHaveLength(LANES.length);
+    const waiting = LANES.find((l) => (l["after"] as string[]).length > 0)!;
+    const shown = host.querySelector<HTMLElement>(`[data-lane="${waiting["lane_id"] as string}"]`)!;
+    const awaited = LANES.find((l) => l["lane_id"] === (waiting["after"] as string[])[0])!;
+    expect(shown.querySelector("[data-after]")?.textContent).toContain(awaited["repository"] as string);
+    const withPr = LANES.find((l) => l["pull_request"] !== null)!;
+    const prLane = host.querySelector<HTMLElement>(`[data-lane="${withPr["lane_id"] as string}"]`)!;
+    expect(prLane.querySelector("a")?.getAttribute("href")).toBe((withPr["pull_request"] as Row)["url"]);
+  });
+
+  it("進捗の事象は新しい順の 50 件を出し、「古い事象を読む」で続きを末尾に足す", async () => {
+    const older = EVENTS.items.slice(0, 3).map((e, i) => ({ ...e, seq: 10 - i, occurred_at: `2026-01-01T0${i}:00:00.000Z` }));
+    const { host, calls } = detailScreen(detailHandler({ "progress_events.list": (item) => (item["cursor"] === undefined ? EVENTS : list(older)) }));
+    await rowsReady(host);
+    expect(host.querySelectorAll("[data-event]")).toHaveLength(50);
+    expect(calls.find((c) => c.name === "progress_events.list")?.item).toEqual({ project_ids: [PROJECT], sprint_id: SPRINT_ID, limit: 50 });
+    click(buttonNamed(host, "古い事象を読む"));
+    await until(() => expect(host.querySelectorAll("[data-event]")).toHaveLength(53));
+    expect(calls.filter((c) => c.name === "progress_events.list").at(-1)?.item).toEqual({ project_ids: [PROJECT], sprint_id: SPRINT_ID, limit: 50, cursor: EVENTS.next_cursor });
+    const last = [...host.querySelectorAll("[data-event] time")].at(-1)?.getAttribute("datetime");
+    expect(last).toBe(older.at(-1)!.occurred_at);
+    expect(buttonNamed(host, "古い事象を読む")).toBeUndefined();
+  });
+
+  it("「取り消す」は止まるレーンの数と取り消せないことを確認のダイアログで出し、確定するまで送らない", async () => {
+    const { host, calls } = detailScreen(detailHandler());
+    await rowsReady(host);
+    const cancels = () => calls.filter((c) => c.name === "sprints.cancel");
+    click(buttonNamed(host, "取り消す"));
+    const dialog = host.querySelector<HTMLElement>('[role="dialog"]')!;
+    const stopping = LANES.filter((l) => ["waiting", "assigned", "running", "waiting_human", "paused", "waiting_cap"].includes(l["state"] as string)).length;
+    expect(dialog.textContent).toContain(`${stopping} 本のレーンが止まります`);
+    expect(dialog.textContent).toContain("元に戻せません");
+    expect(cancels()).toHaveLength(0);
+    click([...dialog.querySelectorAll("button")].find((b) => b.textContent === "やめる"));
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(cancels()).toHaveLength(0);
+    click(buttonNamed(host, "取り消す"));
+    click([...host.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === "取り消す"));
+    await until(() => expect(cancels()).toHaveLength(1));
+    expect(cancels()[0]!.item).toMatchObject({ sprint_id: SPRINT_ID, version: SPRINT["version"] });
+    expect(cancels()[0]!.item["idempotency_key"]).toEqual(expect.any(String));
+    await until(() => expect(host.textContent).toContain("取り消しました"));
+  });
+
+  it("もう終わっていた（409 state_mismatch）ら、その旨を出して読み直す", async () => {
+    let reads = 0;
+    const { host } = detailScreen(
+      detailHandler({
+        "sprints.cancel": () => ({ ok: false, status: 409, reason: "state_mismatch" }),
+        "sprints.get": () => ({ ok: true, item: reads++ === 0 ? SPRINT : { ...SPRINT, state: "finished", version: 2 } }),
+      }),
+    );
+    await rowsReady(host);
+    click(buttonNamed(host, "取り消す"));
+    click([...host.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === "取り消す"));
+    await until(() => expect(host.textContent).toContain("このスプリントはもう終わっています"));
+    await until(() => expect(host.querySelector("[data-heading]")?.textContent).toContain("終わった"));
+    expect(buttonNamed(host, "取り消す")).toBeUndefined();
+  });
+
+  it("つながっていないときの取り消しは確定待ちに置き、バッジと期限と取り下げを出す", async () => {
+    let current: { answerTag: string; deadline: string } | null = null;
+    const listeners = new Set<() => void>();
+    const press = vi.fn(async () => {
+      current = { answerTag: "tag-1", deadline: "2026-01-03T00:00:00.000Z" };
+      for (const l of listeners) l();
+      return "tag-1";
+    });
+    const value = { "sprints.get": SPRINT, "lanes.list": LANES, "progress_events.list": EVENTS.items };
+    const device = {
+      takeRejection: () => null,
+      begin: async () => ({ fetchSeq: 1, generation: 0, owner: SESSION }),
+      apply: async (_t: unknown, _r: unknown, _p: unknown, show: () => void) => (show(), "shown"),
+      readSnapshot: async (kind: string) => (kind === "sprint" ? { kind: "value", value, receivedAt: NOW, generation: 0 } : { kind: "none" }),
+      press,
+      withdraw: async () => "removed",
+      pendingOf: async () => current,
+      watch: (listener: () => void) => {
+        listeners.add(listener);
+        return () => void listeners.delete(listener);
+      },
+      records: { claim: async () => ({ kind: "created" }), update: async () => {}, remove: async () => {} },
+      subscribe: () => () => {},
+    } as unknown as ScreenDevice;
+    const { host, calls } = detailScreen(detailHandler(), device, false);
+    await until(() => expect(buttonNamed(host, "取り消す")).toBeDefined());
+    expect(host.querySelector("[data-cost-unread]")).not.toBeNull();
+    click(buttonNamed(host, "取り消す"));
+    click([...host.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === "取り消す"));
+    await until(() => expect(host.textContent).toContain("つながってから確定"));
+    expect(press).toHaveBeenCalledWith(expect.objectContaining({ operation: "sprints.cancel", targetId: SPRINT_ID, check: { version: SPRINT["version"] } }));
+    expect(host.textContent).toContain("期限");
+    expect(buttonNamed(host, "取り下げる")).toBeDefined();
+    expect(calls.filter((c) => c.name === "sprints.cancel")).toHaveLength(0);
+  });
+
+  it("費用の記録を読めなければ、費用の欄だけを「読めませんでした」にする", async () => {
+    const { host } = detailScreen(detailHandler({ "usage_records.list": () => UNAVAILABLE }));
+    await rowsReady(host);
+    await until(() => expect(host.querySelector("[data-cost-unread]")?.textContent).toBe("読めませんでした"));
+    expect(host.querySelectorAll("[data-lane]")).toHaveLength(LANES.length);
+  });
+
+  it("スプリントが見つからなければ「見つからないか、見る権限がありません」を出す", async () => {
+    const { host } = detailScreen(detailHandler({ "sprints.get": () => ({ ok: false, status: 404, reason: "not_found" }) }));
+    await until(() => expect(host.querySelector('[data-state="notFound"]')).not.toBeNull());
+  });
+});

@@ -15,6 +15,7 @@ import {
   listRowIdFieldOf,
   type OperationDef,
   projectOf,
+  refusalOf,
   type ResultOf,
   resultItemFieldOf,
   resultMatchesRow,
@@ -36,7 +37,8 @@ export type DummyScenario = "normal" | "empty" | "error" | "slow" | "notFound";
 export type DummyFailure = { ok: false; status: number; reason: string };
 
 // generated/dummy/<操作>.json の形。normal と failures は送り手が要素ごとに 1 件を選ぶ元の並び。
-// byRole は席の役割ごとの normal、byProject はプロジェクトの ID ごとの一覧、after は書いた後の読み出しの見本（鍵は操作の定義の examples.after と同じ）
+// byRole は席の役割ごとの normal、byProject はプロジェクトの ID ごとの一覧、after は書いた後の読み出しの見本（鍵は操作の定義の examples.after と同じ）、
+// refusals は書き込みの対象の ID ごとの失敗の理由のコード（操作の定義の examples.refusals と同じ）
 export type DummyDoc = {
   operation: string;
   normal: unknown[];
@@ -46,6 +48,7 @@ export type DummyDoc = {
   byRole: { owner: unknown[]; member: unknown[] } | null;
   after: Record<string, unknown[] | Record<string, AfterChange>>;
   byProject: Record<string, unknown[]> | null;
+  refusals: Record<string, string> | null;
 };
 
 export type DummyRole = "owner" | "member";
@@ -386,7 +389,7 @@ function pickRead(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPic
   return { status: 200, body: base };
 }
 
-// 書き込みの見本の選び方。冪等の鍵の成功済み・failure・empty・成功の順に当てはめる。
+// 書き込みの見本の選び方。冪等の鍵の成功済み・failure・拒む見本（refusals）・empty・成功の順に当てはめる。
 // 成功の結果は、アイテムの判別値で決めた候補（after-pool.ts の successCandidatesOf。生成の照らしと同じ規則）から選ぶ。
 // 行を作る反映先を持つアイテムは、候補の先頭から、使われていない（usedResult。反映先の組の作った記録と、同じ要求の前のアイテムが作った結果に無い）最初の結果を返し、
 // 無ければ要求全体の 503（候補は見本の上限 AFTER_ROWS 件まで。生成の照らしが照らす件数）。冪等の再送と失敗したアイテムは使ったものに数えない。
@@ -403,6 +406,10 @@ function pickWrite(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPi
     const settles = pick.failure === "in_progress" && key !== null && pick.attempt(key) > 1;
     if (failure !== undefined && !settles) return { status: 200, body: failure };
   }
+  // 今の状態が照合の値と食い違う見本の対象は、その理由の失敗を返す
+  const refusal = refusalOf(op, doc.refusals, item);
+  const refused = refusal === null ? undefined : doc.failures.find((f) => f.reason === refusal);
+  if (refused !== undefined) return { status: 200, body: refused };
   if (pick.scenario === "empty" && doc.empty !== null) return { status: 200, body: doc.empty };
   if (doc.normal.length === 0) return UNAVAILABLE;
   const { creates, targets, pool } = successCandidatesOf(op, item, doc.normal, readOfContext(ctx));

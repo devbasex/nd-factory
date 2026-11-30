@@ -47,9 +47,7 @@ const READ_KIND: Record<RouteId, ReadKind> = {
 // まだ機能の画面でないルートの今の出し方。placeholder は仮の画面、self は骨組みの利用者の表示（R14）。
 // 機能の画面に替えたルートをここから外し、全部のルートが機能の画面になったら表ごと消す（#28 の Task 21）
 const INTERIM: Partial<Record<RouteId, "placeholder" | "self">> = {
-  R3: "placeholder",
   R4: "placeholder",
-  R5: "placeholder",
   R8: "placeholder",
   R9: "placeholder",
   R10: "placeholder",
@@ -92,6 +90,8 @@ function expectedFor(route: RouteDef, combo: Combo): Expectation {
 // 機能の画面に替えた「読める」ルートをここに足す
 const SNAPSHOTS: Partial<Record<RouteId, readonly string[]>> = {
   R2: ["organizers"],
+  R3: ["sprint-list"],
+  R5: ["sprint", "approvals-list"],
   R6: ["approval"],
   R7: ["question"],
   R15: ["organizers", "organizer-messages"],

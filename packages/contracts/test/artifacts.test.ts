@@ -595,8 +595,8 @@ describe("buildOpenApi", () => {
 
   it("受け口 user の操作だけを POST で持ち、形の未定は not の形", () => {
     expect(Object.keys(doc.paths ?? {})).toEqual(ALL.filter((op) => op.endpoint === "user").map((op) => op.route));
-    expect(doc.paths?.["/v1/projects/get"]?.post?.operationId).toBe("projects.get");
-    expect(doc.components?.schemas?.["projects.get.item"]).toEqual({ not: {} });
+    expect(doc.paths?.["/v1/issue_requests/create"]?.post?.operationId).toBe("issue_requests.create");
+    expect(doc.components?.schemas?.["issue_requests.create.item"]).toEqual({ not: {} });
     expect(doc.components?.securitySchemes?.bearer).toEqual({ type: "http", scheme: "bearer" });
   });
 });
@@ -712,7 +712,7 @@ describe("buildReasons・buildRoutes・buildPending", () => {
     const pending = buildPending(ALL);
     expect(pending).toHaveLength(OPERATIONS.filter((op) => isPending(op.item) || isPending(op.result)).length);
     expect(pending.find((p) => p.operation === "waiting_counts.get")).toBeUndefined();
-    expect(pending.find((p) => p.operation === "projects.get")).toEqual({ operation: "projects.get", owner: "#5" });
+    expect(pending.find((p) => p.operation === "issue_requests.create")).toEqual({ operation: "issue_requests.create", owner: "#10" });
     const half = defineOperation({ ...FIXTURE_LIST, name: "fixture_notes.find", order: null, result: pendingShape("#9"), owner: "#9" });
     expect(buildPending([half])).toEqual([{ operation: "fixture_notes.find", owner: "#9" }]);
   });

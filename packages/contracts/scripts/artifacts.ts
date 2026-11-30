@@ -65,6 +65,7 @@ export type ExampleSet = Examples & {
   byRole: { owner: unknown[]; member: unknown[] } | null;
   after: NonNullable<OperationExamples["after"]>;
   byProject: Record<string, unknown[]> | null;
+  refusals: Record<string, string> | null;
 };
 
 const JSON_SCHEMA_DRAFT = "https://json-schema.org/draft/2020-12/schema";
@@ -478,15 +479,16 @@ export function examplesOf(op: OperationDef): ExampleSet {
     byRole: written?.byRole ?? null,
     after: written?.after ?? {},
     byProject: written?.byProject ?? null,
+    refusals: written?.refusals ?? null,
   };
 }
 
 // 要素か結果のどちらかの形が未定なら作らない（buildPending と同じ判定。ダミーの送り手はその操作に 503 を返す）
 export function buildDummy(op: OperationDef): DummyDoc | null {
   if (isPending(op.item) || isPending(op.result)) return null;
-  const { normal, edge, empty, byRole, after, byProject } = examplesOf(op);
+  const { normal, edge, empty, byRole, after, byProject, refusals } = examplesOf(op);
   const failures = itemReasonsOf(op).map((r) => ({ ok: false as const, status: r.status, reason: r.code }));
-  return { operation: op.name, normal, empty, edge, failures, byRole, after: afterForDummy(after), byProject };
+  return { operation: op.name, normal, empty, edge, failures, byRole, after: afterForDummy(after), byProject, refusals };
 }
 
 // ダミーへ書き出す書いた後の見本。ID 別の表の値は row と appended だけを写し、checkExamples が照らさないほかの項目を生成物に出さない
@@ -663,6 +665,7 @@ export function checkExamples(ops: readonly OperationDef[]): ExampleProblem[] {
     const byProject = Object.entries(examples.byProject ?? {});
     keyProblems("byProject", byProject.map(([key]) => key));
     byProject.forEach(([, values], n) => scenes.push([`byProject.${n}`, values, schema]));
+    keyProblems("refusals", Object.keys(examples.refusals ?? {}));
     const after = Object.entries(examples.after);
     keyProblems("after", after.map(([key]) => key));
     after.forEach(([, sample], n) => {

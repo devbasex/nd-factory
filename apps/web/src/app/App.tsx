@@ -17,6 +17,8 @@ import { QuestionScreen } from "../screens/question.tsx";
 import { HeldListDialog } from "../screens/held-list.tsx";
 import type { PlaceholderAction, PlaceholderData, PlaceholderDevice } from "../screens/placeholder.tsx";
 import { SigninScreen } from "../screens/signin.tsx";
+import { SprintDetailScreen } from "../screens/sprint-detail.tsx";
+import { SprintsScreen } from "../screens/sprints.tsx";
 import type { CATALOG } from "../ui/catalog.ts";
 import { AppFrame, type FrameCounts } from "../ui/app-frame.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
@@ -250,6 +252,8 @@ function ApprovalsRoute({ deps, state, frame, io, params }: ScreenProps) {
 // ルートごとの機能の画面。表に無いルートは仮の画面を出す
 const SCREENS: Partial<Record<RouteId, (p: ScreenProps) => ReactNode>> = {
   R2: routed("R2", OrganizersScreen),
+  R3: routed("R3", SprintsScreen),
+  R5: routed("R5", SprintDetailScreen),
   R6: routed("R6", ApprovalDetailScreen),
   R7: routed("R7", QuestionScreen),
   R14: ({ deps, state }) => <MeScreen user={state.self} onRetry={deps.reload} />,

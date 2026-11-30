@@ -17,11 +17,11 @@ import type { UnconfirmedWrite, Writer, WriteOutcome } from "./write.ts";
 
 type DecisionRoute = "R6" | "R7";
 
-type PendingEntry = { answerTag: string; deadline: string };
+export type PendingEntry = { answerTag: string; deadline: string };
 
 // この対象の確定待ちの 1 件。端末のデータを使えないときは無い。件が無くなったら（送ったか保留になった）読み直す。
-// 後の送信が拒まれていれば、その理由を onRejected へ渡して読み直す
-function usePendingEntry(
+// 後の送信が拒まれていれば、その理由を onRejected へ渡して読み直す。スプリントの取り消し（R5）も使う
+export function usePendingEntry(
   device: ScreenIo["device"],
   targetId: string,
   reload: () => void,

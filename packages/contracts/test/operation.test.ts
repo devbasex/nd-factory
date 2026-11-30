@@ -609,6 +609,14 @@ describe("defineOperation の入力欄と書いた後の反映先", () => {
     expect(() => defineOperation(base({ after: [{ read: "sprints.list", target: "item.sprint_id" }] }))).toThrow(/読む操作は書いた後の反映先/);
   });
 
+  it("拒む見本は、対象の ID をアイテムから取る反映先を持つ書き込みだけが、その操作のアイテムの失敗の理由で持つ", () => {
+    const refusals = { [APPROVAL_ID]: "version_mismatch" };
+    expect(() => defineOperation(answerOp({ examples: { refusals } }))).not.toThrow();
+    expect(() => defineOperation(base({ examples: { refusals } }))).toThrow(/拒む見本は書き込みの操作だけ/);
+    expect(() => defineOperation(answerOp({ after: [], examples: { refusals } }))).toThrow(/対象の ID をアイテムから取る反映先/);
+    expect(() => defineOperation(answerOp({ examples: { refusals: { [APPROVAL_ID]: "no_such_reason" } } }))).toThrow(/拒む見本の理由.*1 個目/);
+  });
+
   it("役割別の見本は持ち主とメンバーの両方を持ち、プロジェクト別の見本は一覧だけ、書いた後の見本は読む操作だけが持つ", () => {
     expect(() => defineOperation(base({ examples: { byRole: { owner: [], member: [] } } }))).not.toThrow();
     expect(() => defineOperation(base({ examples: { byRole: { owner: [] } as never } }))).toThrow(/役割別の見本/);

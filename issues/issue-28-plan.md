@@ -173,10 +173,26 @@ Task 12 は、会話の見出しのうち状態のバッジ・止まった理由
 
 ### Task 15: スプリントの一覧と詳細を作る（区切り 4。R3・R5）
 
-- **対象ファイル:** `projects.get`・`sprints.get`・`lanes.list`・`progress_events.list`・`usage_records.list`・`sprints.cancel` を持つ操作のファイル・`generated/`・`apps/web/src/screens/sprints.tsx`（新設）・`sprint-detail.tsx`（新設）・`apps/web/src/i18n/ja.json`・`en.json`・`apps/web/test/screens.test.tsx`・`apps/web/e2e/sprints.spec.ts`（新設）
+- **対象ファイル:** `projects.get`・`sprints.get`・`lanes.list`・`progress_events.list`・`usage_records.list`・`sprints.cancel` を持つ操作のファイル・`generated/`・`apps/web/src/screens/sprints.tsx`（新設）・`sprint-detail.tsx`（新設）・`apps/web/src/i18n/ja.json`・`en.json`・`apps/web/test/screens.test.tsx`・`apps/web/e2e/sprints.spec.ts`（新設）・`apps/web/e2e/confirm.spec.ts`
 - **変更内容:** R3 はスプリントの行と「始める」へのリンクを出す。R5 は見出し・人を待つもの・レーン・進捗の事象（新しい順の 50 件と読み足し）・取り消す（確認のダイアログ・オフラインでは確定待ち）を出す
 - **満たす受け入れ条件:** 9・11
 - **進め方:** 「取り消す」が確認のダイアログを出してから確定する e2e → 通す最小実装 → 整理
+- **実装の中で決めたこと（2026-11-30、worker）:**
+  - R5 の「このスプリントの待ち」を読むために、`approvals.list`・`questions.list` のアイテムに任意の条件 `sprint_id` を足した（api.md の「ページ送り」の `<条件>`）。ダミーは行を絞らないので、画面も行の `sprint_id` で絞る
+  - `projects.get` は R3 が読む名前と版だけを持つ形にした。R8 が読む項目は Task 18 が足す。形の未定の操作の例として `projects.get` を使っていた contracts のテスト（`artifacts.test.ts`・`generate.test.ts`・`client.test.ts`）は、画面に無い `issue_requests.create` へ替えた
+  - `usage_records.list` は `sprint_id` で絞るアイテムだけを持つ。R12 の絞り込みは Task 20 が足す。費用は通貨ごとに最小単位で足してから出す
+  - 描き分けとアクセシビリティの e2e の URL（`e2e/support/combos.ts`）は、`projectId` と `sprintId` を見本の ID にした。プロジェクトで絞る一覧のダミーは、見本に無いプロジェクトを 404 にするため
+  - `dummy.spec.ts` は、R3 が機能の画面になり空の scenario で「見つからない」を出すので、一覧の画面の R16 で確かめる形にした
+- **実装の中で決めたこと（2026-11-30、conductor。worker の問い「仮の画面に頼る confirm.spec.ts の扱い」への答え）:**
+  - `apps/web/e2e/confirm.spec.ts` は、この単位で機能の画面の確定待ちの e2e に書き直す（案 a）。R3 が機能の画面になり、仮の画面の操作（「チームを作る」「承認する（受付中）」など）が `/p/prj_example` から消えるため。残る仮の画面（R4・R8〜R13）はオフラインで読めないルートで、行き先を移すだけでは通らない
+  - 書き直しの先は、オフラインで読める機能の画面の確定待ちの操作（R6 の承認する・R5 の取り消す）とする。確かめる中身（つながっていない間は確定しない・つながった後に今の状態と合うものだけ確定する・食い違いの理由を出す・再読み込みの後も拒まれた件を読めて破棄できる・connection=pending と offline の見え方）は今の 4 件から減らさない。ダミーの見本の状態（受付中・受付終了・資料が変わった）は見本の行で作る
+  - 選ばなかった案: (b) Task 21 まで試験を外す（その間 #12 の確定待ちの通しの確かめが無くなる）、(c) e2e 用に仮の画面のルートを残す（Task 21 で消す仮の画面に試験が頼り続ける）
+  - Task 21 の対象ファイルに confirm.spec.ts が無かったのは計画の漏れで、この単位で書き直すので Task 21 には足さない
+- **実装の中で決めたこと（2026-11-30、worker。confirm.spec.ts の書き直し）:**
+  - 形の決まった操作の確定待ちを、つながった後に対象ごとに拒ませるため、書き込みの見本に拒む見本 `examples.refusals`（対象の ID → アイテムの失敗の理由のコード）を足した。ダミーの選び方は `failure` の値の次に当てる。`approvals.answer` は、承認待ちの一覧の見本に足した受付の終わった依頼（`state_mismatch`）と資料の変わった依頼（`version_mismatch`）を拒む。2 件は `sprint_id` を持たず、R5 の「このスプリントの待ち」を変えない
+  - `connection=pending` の確定待ちの 1 件は、仮の画面の操作から、R6 の見本の先頭の依頼への「承認する」に替えた。`scenario` で一覧の見本が空か 404 になっても保留へ移らないよう、ダミーのそろえ方はその依頼のプロジェクトとチームを、仮の画面の操作の対象と同じく見られるものとして足す
+  - 送った順の記録（`data-nd-sent`）は、形の決まった操作の書き込みの対象の ID も残す。キャッシュして送る操作（通知の既読）の順を、R16 の行を押す順で確かめる
+  - R16 を開いた直後に行を押すと、R6 が「見つからないか、見る権限がありません」を出すことがある（変更の前の HEAD でも 45 回中 2 回）。この単位の外の不具合なので直さず、e2e は一覧の写しが置かれてから押す
 
 ### Task 16: スプリントを始める画面を作る（区切り 5。R4）
 
@@ -257,7 +273,7 @@ Task 12 は、会話の見出しのうち状態のバッジ・止まった理由
 | 区切り 2 R2・R15 | Task 12 | 3・4・5・6 | 約 950 | 2,259 |
 | 区切り 2 R16 | Task 13 | 7・8 | 約 700 | （実装の後に書き足す） |
 | 区切り 3 R6・R7 | Task 14 | 12・13・14・15 | 約 900 | 1,954 |
-| 区切り 4 R3・R5 | Task 15 | 9・11 | 約 800 | （実装の後に書き足す） |
+| 区切り 4 R3・R5 | Task 15 | 9・11 | 約 800 | 2,069（confirm.spec.ts の書き直しの 414 を含む） |
 | 区切り 5 R4 | Task 16 | 10 | 約 600 | （実装の後に書き足す） |
 | 区切り 6 R14・R1 | Task 17 | 16 | 約 950 | （実装の後に書き足す） |
 | 区切り 7 R8・R10 | Task 18 | 20 | 約 850 | （実装の後に書き足す） |

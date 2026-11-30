@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
-import { okList } from "../operation.ts";
+import { okItem, okList } from "../operation.ts";
 import { OWNER_ONLY, OWNER_ONLY_IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem } from "./paging.ts";
 
@@ -48,7 +48,16 @@ export const PROJECT_OPERATIONS = [
       edge: [{ ok: true, items: [{ project_id: PROJECT_A, team_id: TEAM_A, name: "p".repeat(200) }], next_cursor: null }],
     },
   }),
-  read("projects.get", ["F4"]),
+  read("projects.get", ["F4"], {
+    item: z.strictObject({ project_id: idOf("prj") }),
+    // プロジェクトの 1 件。スプリントの一覧（R3）は名前を出す。プロジェクトの設定（R8）が読む項目は #28 の Task 18 が足す
+    result: okItem(z.strictObject({ ...projectListRow.shape, version: z.int().min(1) })),
+    targetId: "project_id",
+    examples: {
+      normal: [{ ok: true, item: { project_id: PROJECT_A, team_id: TEAM_A, name: "acme-web", version: 1 } }],
+      edge: [{ ok: true, item: { project_id: PROJECT_A, team_id: TEAM_A, name: "p".repeat(200), version: 1 } }],
+    },
+  }),
   human("projects.create", ["F4"], "teams.list", { ...OWNER_ONLY_IDEMPOTENT, allOrNothing: { maxItems: PROJECTS_CREATE_MAX_ITEMS } }),
   // ask_human_only を変える要素だけ人だけ（docs/design/api.md の操作一覧）。委任が自分の答えられる問いの範囲を広げないため
   write("projects.update", ["F4"], "manage", { ...OWNER_ONLY, humanOnly: "per_item" }),

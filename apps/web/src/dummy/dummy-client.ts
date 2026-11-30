@@ -13,6 +13,7 @@ import {
 import approvalsAnswer from "@nd-factory/contracts/generated/dummy/approvals.answer.json";
 import approvalsGet from "@nd-factory/contracts/generated/dummy/approvals.get.json";
 import approvalsList from "@nd-factory/contracts/generated/dummy/approvals.list.json";
+import lanesList from "@nd-factory/contracts/generated/dummy/lanes.list.json";
 import noticesList from "@nd-factory/contracts/generated/dummy/notices.list.json";
 import noticesMarkRead from "@nd-factory/contracts/generated/dummy/notices.mark_read.json";
 import organizerMessagesCreate from "@nd-factory/contracts/generated/dummy/organizer_messages.create.json";
@@ -21,12 +22,17 @@ import organizerMessagesWithdraw from "@nd-factory/contracts/generated/dummy/org
 import organizersCreate from "@nd-factory/contracts/generated/dummy/organizers.create.json";
 import organizersGet from "@nd-factory/contracts/generated/dummy/organizers.get.json";
 import organizersList from "@nd-factory/contracts/generated/dummy/organizers.list.json";
+import progressEventsList from "@nd-factory/contracts/generated/dummy/progress_events.list.json";
+import projectsGet from "@nd-factory/contracts/generated/dummy/projects.get.json";
 import projectsList from "@nd-factory/contracts/generated/dummy/projects.list.json";
 import questionsAnswer from "@nd-factory/contracts/generated/dummy/questions.answer.json";
 import questionsGet from "@nd-factory/contracts/generated/dummy/questions.get.json";
 import questionsList from "@nd-factory/contracts/generated/dummy/questions.list.json";
+import sprintsCancel from "@nd-factory/contracts/generated/dummy/sprints.cancel.json";
+import sprintsGet from "@nd-factory/contracts/generated/dummy/sprints.get.json";
 import sprintsList from "@nd-factory/contracts/generated/dummy/sprints.list.json";
 import teamsList from "@nd-factory/contracts/generated/dummy/teams.list.json";
+import usageRecordsList from "@nd-factory/contracts/generated/dummy/usage_records.list.json";
 import waitingCounts from "@nd-factory/contracts/generated/dummy/waiting_counts.get.json";
 import {
   AFTER_ROWS,
@@ -87,6 +93,7 @@ const SCENARIOS: Record<DummyScenario, () => Promise<PlaceholderData>> = {
 const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "teams.list": teamsList as DummyDoc,
   "projects.list": projectsList as DummyDoc,
+  "projects.get": projectsGet as DummyDoc,
   "waiting_counts.get": waitingCounts as DummyDoc,
   "organizers.list": organizersList as DummyDoc,
   "organizers.get": organizersGet as DummyDoc,
@@ -101,6 +108,11 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "questions.get": questionsGet as DummyDoc,
   "questions.answer": questionsAnswer as DummyDoc,
   "sprints.list": sprintsList as DummyDoc,
+  "sprints.get": sprintsGet as DummyDoc,
+  "lanes.list": lanesList as DummyDoc,
+  "progress_events.list": progressEventsList as DummyDoc,
+  "sprints.cancel": sprintsCancel as DummyDoc,
+  "usage_records.list": usageRecordsList as DummyDoc,
   "notices.list": noticesList as DummyDoc,
   "notices.mark_read": noticesMarkRead as DummyDoc,
 };

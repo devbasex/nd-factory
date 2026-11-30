@@ -48,6 +48,36 @@
           "state": "waiting",
           "waiting_since": "2026-01-02T00:30:00.000Z",
           "version": 1
+        },
+        {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d042",
+          "gate": "redline",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": null,
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/web#12"
+          ],
+          "title": "受付の終わった依頼の確認",
+          "state": "waiting",
+          "waiting_since": "2026-01-02T01:40:00.000Z",
+          "version": 1
+        },
+        {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d052",
+          "gate": "redline",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": null,
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/web#12"
+          ],
+          "title": "資料の変わった依頼の確認",
+          "state": "waiting",
+          "waiting_since": "2026-01-02T01:50:00.000Z",
+          "version": 1
         }
       ],
       "next_cursor": null
@@ -153,6 +183,36 @@
             "state": "waiting",
             "waiting_since": "2026-01-02T02:30:00.000Z",
             "version": 1
+          },
+          {
+            "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d042",
+            "gate": "redline",
+            "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+            "sprint_id": null,
+            "organizer_id": null,
+            "organizer_title": null,
+            "issues": [
+              "acme/web#12"
+            ],
+            "title": "受付の終わった依頼の確認",
+            "state": "waiting",
+            "waiting_since": "2026-01-02T01:40:00.000Z",
+            "version": 1
+          },
+          {
+            "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d052",
+            "gate": "redline",
+            "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+            "sprint_id": null,
+            "organizer_id": null,
+            "organizer_title": null,
+            "issues": [
+              "acme/web#12"
+            ],
+            "title": "資料の変わった依頼の確認",
+            "state": "waiting",
+            "waiting_since": "2026-01-02T01:50:00.000Z",
+            "version": 1
           }
         ],
         "next_cursor": null
@@ -181,5 +241,6 @@
         "next_cursor": null
       }
     ]
-  }
+  },
+  "refusals": null
 }

@@ -45,7 +45,9 @@ export type AfterChange = { row: unknown; appended?: unknown };
 // 書いた場面だけ生成した見本を上書きする。empty は要素 1 個に返す空の結果 1 件（null は空の場面を持たない）。
 // byRole は席の役割ごとの normal、byProject はプロジェクトの ID ごとの一覧の見本、after は書いた後の読み出しの見本である。
 // after の鍵は <書き込みの操作の名前> か <書き込みの操作の名前>.<判別値の形>（afterSampleKey で作る。manual.review は manual%2Ereview、数の 1 は ~n1）。行を作る書き込みは k 件目の行（一覧）か結果（1 件）の並び、
-// 既にある行を変える書き込みは行の ID を鍵にした AfterChange の表
+// 既にある行を変える書き込みは行の ID を鍵にした AfterChange の表。
+// refusals は書き込みの対象（反映先の項目をアイテムから取る item.<項目> の値）の ID ごとに、その対象へのアイテムが返す失敗の理由のコードで、
+// 今の状態が送った照合の値と食い違う見本の対象を作る
 export type OperationExamples = {
   normal?: unknown[];
   edge?: unknown[];
@@ -53,6 +55,7 @@ export type OperationExamples = {
   byRole?: { owner: unknown[]; member: unknown[] };
   after?: Record<string, unknown[] | Record<string, AfterChange>>;
   byProject?: Record<string, unknown[]>;
+  refusals?: Record<string, string>;
 };
 
 // defineOperation へ渡す値。既定を持つ項目は省ける
@@ -561,6 +564,34 @@ function checkExampleKinds(name: string, access: Access, verb: string, examples:
   }
 }
 
+// 拒む見本を照らす。書き込みで、対象の ID をアイテムから取る反映先を持つ操作だけが持ち、理由はその操作のアイテムの失敗の理由に限る。
+// 鍵（対象の ID）と値は例外に載せない（位置だけを載せる）
+function checkRefusals(op: OperationDef): void {
+  const refusals = op.examples?.refusals;
+  if (refusals === undefined) return;
+  if (op.access === "read") fail(op.name, "拒む見本は書き込みの操作だけが持つ");
+  if (refusalTargetsOf(op).length === 0) fail(op.name, "拒む見本は、対象の ID をアイテムから取る反映先（item.<項目>）を持つ操作だけが持つ");
+  const codes = new Set(itemReasonsOf(op).map((r) => r.code));
+  Object.values(refusals).forEach((reason, index) => {
+    if (!codes.has(reason)) fail(op.name, `拒む見本の理由が、この操作のアイテムの失敗の理由に無い: ${index + 1} 個目`);
+  });
+}
+
+// 拒む見本の鍵と照らす、アイテムの反映先の項目
+function refusalTargetsOf(op: Pick<OperationDef, "after">): AfterPath[] {
+  return op.after.map((t) => afterPathOf(t.target)).filter((p): p is AfterPath => p !== null && p.side === "item");
+}
+
+// 書き込みのアイテムの対象が拒む見本にあれば、その理由のコード。無ければ null
+export function refusalOf(op: Pick<OperationDef, "after">, refusals: Readonly<Record<string, string>> | null | undefined, item: unknown): string | null {
+  if (refusals == null) return null;
+  for (const path of refusalTargetsOf(op)) {
+    const id = afterTargetIdOf(path, item, null);
+    if (id !== null && Object.hasOwn(refusals, id)) return refusals[id] ?? null;
+  }
+  return null;
+}
+
 // 印を照らし、HTTP の経路と既定の値を足した定義を返す。印が食い違えば投げる（モジュールの読み込みで落ちる）
 export function defineOperation<N extends string, I extends Shape, R extends ResultShape>(def: OperationInput<N, I, R>): OperationDef<N, I, R> {
   const endpoint = def.endpoint ?? "user";
@@ -632,6 +663,7 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
     owner: def.owner,
   };
   checkRowId(built);
+  checkRefusals(built);
   return built;
 }
 
