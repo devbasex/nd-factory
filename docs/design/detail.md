@@ -592,13 +592,13 @@ classDiagram
 | 読み手（`ScopeReader`）の中身 | 各コンテキストの課題 |
 | DB セットアップ関数の 3 つの処理を通す判定（下の「処理の手順」）。今の `authorize` は、この主体をすべて `scope_insufficient` で拒む | [実行の課題（#6）](https://github.com/devbasex/nd-factory/issues/6) |
 | オーガナイザー専用の委任をふつうの委任と見分け、[全体の設計](overview.md) の不変条件 I24 の操作（`questions.answer`、会話への書き込みなど）を拒む判定。今の `authorize` と主体の型には、この区別が無い。I24 は拒む操作の一部を設置の段階で変えるが、段階を認可へつなぐまで（下の #181）は、段階 `human` の範囲で拒む | [AI のオーガナイザーの課題（#10）](https://github.com/devbasex/nd-factory/issues/10) |
-| 委任が作る委任と取り消せる委任を親の内側に絞る判定と、`ancestor_delegation_ids` を書く `delegations.create` のハンドラー、書き込みの確定に入れる祖先の `ConditionCheck`（[API の設計の委任](api.md#委任)・[データの文書の委任の行の祖先](data.md#委任の行の祖先)）。[R3 の保留](api.md#r3-まで保留する扱い) を解くときに作る | [委任と MCP の課題（#11）](https://github.com/devbasex/nd-factory/issues/11) |
+| 委任が作る委任と取り消せる委任を親の内側に絞る判定と、`ancestor_delegation_ids` を書く `delegations.create` のハンドラー、書き込みの確定に入れる祖先の `ConditionCheck`（[API の設計の委任](api.md#委任)・[データの文書の委任の行の祖先](data.md#委任の行の祖先)）。[R3 の保留](api.md#r3-まで保留する扱い) を解くときに作る。R3 の選択肢 (A) では、委任の発行と取り消しが共通原則の C2 に当たるため、委任からの呼び出しは共通原則が改訂されるまで 403 `human_only` で、この扱いも作らない | [委任と MCP の課題（#11）](https://github.com/devbasex/nd-factory/issues/11) |
 | 起票の依頼の答えを委任から受ける判定。`approvals.answer` を、起票の依頼でないアイテムだけ `human_only` にする（契約の定義の変更を含む。I4） | [承認と問いの課題（#8）](https://github.com/devbasex/nd-factory/issues/8) |
 | 設置の段階による扱い（下の段落） | [段階を決める 2 つの設定キーを認可へつなぐ課題（#181）](https://github.com/devbasex/nd-factory/issues/181) |
 
 この節の仕様は、今のところ設置の段階を問わず、委任の `human_only` の確定を拒む。持ち主は 2026-11-30 に、段階 `ai` の設置では委任の確定を認め、起票の依頼はどの段階でも委任が答えられると決めた（[全体の要求仕様書の R1・R2](../requirements.md#r1-の内容)、[API の設計の「人の確定の段階」](api.md#人の確定の段階)）。
 
-委任に確定を許す認可は、次の 2 つがそろってから足す。プロジェクト MVV の[改訂（版 5）](../../issues/issue-261-mvv-revision.md)がマージ先のブランチに入ることと、持ち主が [R3（共通原則との食い違い）](../requirements.md#r3-の内容) を決めることである。段階の扱いは [段階を決める 2 つの設定キーを認可へつなぐ課題（#181）](https://github.com/devbasex/nd-factory/issues/181) で、起票の依頼の扱いは [承認と問いの課題（#8）](https://github.com/devbasex/nd-factory/issues/8) で足す。
+委任に確定を許す認可は、次の 2 つがそろってから足す。プロジェクト MVV の[改訂（版 5）](../../issues/issue-261-mvv-revision.md)がマージ先のブランチに入ることと、持ち主が [R3（共通原則との食い違い）](../requirements.md#r3-の内容) を決めることである。R3 でどちらを選んでも、確定が共通原則と MVV の P に当たるかを判定する方法を、別の設計の PR で決めるまでは足さない。開く範囲は [API の設計の保留の節](api.md#r3-まで保留する扱い) に従う。段階の扱いは [段階を決める 2 つの設定キーを認可へつなぐ課題（#181）](https://github.com/devbasex/nd-factory/issues/181) で、起票の依頼の扱いは [承認と問いの課題（#8）](https://github.com/devbasex/nd-factory/issues/8) で足す。
 
 段階 `ai` の設置で `human_only` の操作を扱う規則は、API の設計の中でも食い違う。MCP のツールに出すかと、委任の呼び出しを 403 で拒むかの 2 点である。この食い違いは [規則を 1 つにそろえる課題（#182）](https://github.com/devbasex/nd-factory/issues/182) で扱う。
 
