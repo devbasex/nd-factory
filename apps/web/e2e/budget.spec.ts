@@ -1,34 +1,186 @@
-import { expect, test } from "@playwright/test";
-import { assertBudget, countActions, NETWORK_4G, recordTiming, throttle } from "./support/measure.ts";
+import { expect, type Locator, type Page, type TestInfo, test } from "@playwright/test";
+import { BUDGET_SCENES, type BudgetSceneName, MANY_ISSUES, SCENE_ANNOTATION } from "./support/budget-scenes.ts";
+import { resetDevice } from "./support/combos.ts";
+import { snapshotKinds } from "./support/device-db.ts";
+import { assertBudget, countActions, type NetworkSetting, recordTiming, throttle } from "./support/measure.ts";
+import { stubNetwork } from "./support/network.ts";
 
-// 手数とページの数を数える仕組みと、回線の絞りの記録を仮の画面で確かめる。実際の操作の計測は機能の画面（#28）が書く
+// 手数の目標の 11 場面（screens.md の「手数の目標」。#28 の受け入れ条件 22）。BUDGET_SCENES から場面ごとのテストを作り、
+// 始まりの画面から終わりの表示までの手数とページの数を数えて、上限を超えると落とす。
+// 端末の通知と Slack の中の操作は数えず、開く画面の URL を始まりに置いて、開く 1 手と 1 ページだけを数える。
+// 待ち時間は回線を 4G 相当に絞って測り、記録するだけで合否には使わない。記録の不足は全体の終わり（merge-timings.ts）が落とす。
+// 見本の ID は packages/contracts/src/operations/ の見本と同じ
 
 const DUMMY = "http://localhost:4174";
+const PROD = "http://localhost:4173";
+const PROJECT_A = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
+const APPROVAL = "apr_01935b4e-7c2a-7d10-8f3e-00000000d002";
+const QUESTION = "qst_01935b4e-7c2a-7d10-8f3e-00000000d003";
+const ORG_ACTIVE = "org_01935b4e-7c2a-7d10-8f3e-00000000c001";
 
-test("手数とページの数を数え、上限を超えると失敗する", async ({ page }) => {
-  await page.goto(`${DUMMY}/`);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("オーガナイザー");
-  const counter = countActions(page);
-  await counter.tap(page.locator('[data-nav="approvals"]'));
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("承認待ちの一覧");
-  await counter.tap(page.locator('[data-nav="settings"]'));
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("自分の設定");
+const CHAT = `${DUMMY}/p/${PROJECT_A}/organizers/${ORG_ACTIVE}`;
+const SPRINTS = `${DUMMY}/p/${PROJECT_A}`;
+const QUEUE = `${DUMMY}/approvals`;
+const APPROVAL_URL = `${DUMMY}/p/${PROJECT_A}/approvals/${APPROVAL}`;
+// 承認待ちの一覧（R16）をオフラインで出すのに要る写しの種類（matrix.spec.ts の SNAPSHOTS と同じ）
+const QUEUE_SNAPSHOTS = ["places", "approvals-list", "sprint-list", "organizers", "notices"];
 
-  const count = counter.result();
-  expect(count).toEqual({ actions: 2, pages: 2 });
-  expect(() => assertBudget("仮の場面", count, { actions: 2, pages: 2 })).not.toThrow();
-  expect(() => assertBudget("仮の場面", count, { actions: 1, pages: 2 })).toThrow("手数 2/1");
-  expect(() => assertBudget("仮の場面", count, { actions: 2, pages: 1 })).toThrow("ページ 2/1");
+const main = (page: Page) => page.locator("main");
+const button = (page: Page, name: string) => main(page).getByRole("button", { name, exact: true });
+const queueRow = (page: Page, id: string) => main(page).locator(`[data-section="waiting"] [data-row="${id}"]`).getByRole("link");
+const answered = (page: Page) => main(page).locator("[data-answered]");
+
+type Run = ReturnType<typeof countActions> & { setting: NetworkSetting; startedAt: number; after?: () => Promise<void> };
+
+// 回線を絞り、時計と数え始める。準備の読み込みは絞らずに済ませてから呼ぶ
+async function begin(page: Page, end: Locator, after?: () => Promise<void>): Promise<Run> {
+  const setting = await throttle(page);
+  const counter = countActions(page, end);
+  return { ...counter, setting, startedAt: performance.now(), ...(after === undefined ? {} : { after }) };
+}
+
+// R3 → R4（リンク）→ 課題を選ぶ → 始める → R5 の「始めました」。R5 へは確定の結果として画面が自分で移るので、ページに数えない
+async function startSprint(page: Page, issues: number): Promise<Run> {
+  await page.goto(SPRINTS);
+  const startLink = main(page).getByRole("link", { name: "スプリントを始める" }).first();
+  await expect(startLink).toBeVisible();
+  const run = await begin(page, main(page).locator("[data-started]").filter({ hasText: "始めました" }));
+  await run.tap(startLink);
+  const candidates = main(page).locator('[data-section="candidates"] input[type="checkbox"]');
+  for (let i = 0; i < issues; i++) await run.tap(candidates.nth(i));
+  await run.tap(main(page).locator("[data-start]").getByRole("button", { name: "始める", exact: true }));
+  return run;
+}
+
+// 承認待ちの一覧（R16）から行を押して承認の詳細（R6）を開き、「承認する」の 1 手で確定する
+async function approveFromQueue(page: Page, run: Run): Promise<Run> {
+  await run.tap(queueRow(page, APPROVAL));
+  await run.tap(button(page, "承認する"));
+  return run;
+}
+
+async function openQueue(page: Page): Promise<void> {
+  await page.goto(QUEUE);
+  await expect(queueRow(page, APPROVAL)).toBeVisible();
+}
+
+const FLOWS: Record<BudgetSceneName, (page: Page, info: TestInfo) => Promise<Run>> = {
+  "S15 会話で指示する": async (page) => {
+    await page.goto(CHAT);
+    const human = main(page).locator('.nd-chat-flow > li[data-kind="human"]');
+    await expect(human.first()).toBeVisible();
+    const before = await human.count();
+    await page.getByLabel("本文").fill("作り物の指示を送る");
+    const run = await begin(page, human.nth(before).filter({ hasText: "キャッシュ中" }));
+    await run.tap(page.getByRole("button", { name: "送る" }));
+    return run;
+  },
+  "S1 始める（課題 1 つ）": (page) => startSprint(page, 1),
+  "S1 始める（課題 n 個）": (page) => startSprint(page, MANY_ISSUES),
+  // Web アプリを開くと、最後に開いた会話（スマートフォンの幅では一覧）と承認待ちの数が読める
+  "S2 いま": async (page, info) => {
+    const run = await begin(page, page.locator('[data-nav="approvals"] [data-count]'), async () => {
+      const last = info.project.name === "phone" ? ".nd-organizers-list [data-organizer]" : ".nd-organizers-chat [data-organizer-head]";
+      await expect(main(page).locator(last).first()).toBeVisible();
+    });
+    await run.open(`${DUMMY}/`);
+    return run;
+  },
+  "S3 承認": async (page) => {
+    await openQueue(page);
+    return approveFromQueue(page, await begin(page, answered(page)));
+  },
+  "S3 差し戻し": async (page) => {
+    await openQueue(page);
+    const run = await begin(page, answered(page));
+    await run.tap(queueRow(page, APPROVAL));
+    await run.tap(button(page, "差し戻す"));
+    await main(page).getByLabel("理由", { exact: true }).fill("作り物の差し戻しの理由");
+    await run.tap(button(page, "差し戻しを確定する"));
+    return run;
+  },
+  "S4 問い": async (page) => {
+    await openQueue(page);
+    const run = await begin(page, answered(page));
+    await run.tap(queueRow(page, QUESTION));
+    await run.tap(main(page).locator('input[type="radio"]').first());
+    await run.tap(button(page, "答える"));
+    return run;
+  },
+  // 通知を押す 1 手で承認の詳細を開き、会話を通らない
+  "S5 通知から承認": async (page) => {
+    const run = await begin(page, answered(page));
+    await run.open(APPROVAL_URL, { external: true });
+    await run.tap(button(page, "承認する"));
+    return run;
+  },
+  // Slack はプロジェクトを指す URL を運ばないので、承認待ちの一覧を開いてから行を押す
+  "S5 Slack から承認": async (page) => {
+    const run = await begin(page, answered(page));
+    await run.open(QUEUE, { external: true });
+    return approveFromQueue(page, run);
+  },
+  // つながっているうちに受け取った写しから、オフラインで承認待ちの一覧（動いているスプリントを含む）と承認資料を読む
+  "S6 移動中に読む": async (page) => {
+    await openQueue(page);
+    await expect.poll(() => snapshotKinds(page)).toEqual(expect.arrayContaining(QUEUE_SNAPSHOTS));
+    await page.goto(APPROVAL_URL);
+    await expect(main(page).locator("[data-material]")).toBeVisible();
+    await expect.poll(() => snapshotKinds(page)).toContain("approval");
+    const run = await begin(page, main(page).locator("[data-material]"));
+    await run.open(`${QUEUE}?connection=offline`);
+    await expect(main(page).locator('[data-section="sprints"] [data-row]').first()).toBeVisible();
+    await run.tap(queueRow(page, APPROVAL));
+    return run;
+  },
+  // 本番の配信物で、利用者プールの認可を差し替えて通す。サインイン済みでサインインの画面（R1）を開き、
+  // 「サインインする」の 1 手と IdP の画面の後に、オーガナイザー（R2）が開く
+  サインインから: async (page) => {
+    await stubNetwork(page, { loginReady: true, finishLogin: true });
+    await page.goto(`${PROD}/signin`);
+    await expect(page).toHaveURL(`${PROD}/`);
+    await page.goto(`${PROD}/signin`);
+    const signin = page.locator('[data-state="signin"]').getByRole("button", { name: "サインインする" });
+    await expect(signin).toBeVisible();
+    const run = await begin(page, page.getByRole("heading", { level: 1, name: "オーガナイザー" }), async () => {
+      await expect(page).toHaveURL(`${PROD}/`);
+    });
+    await run.tap(signin);
+    return run;
+  },
+};
+
+test.beforeEach(async ({ page }) => {
+  await resetDevice(page);
 });
 
-test("回線を絞って待ち時間を測り、絞りの設定と一緒に記録する", async ({ page }) => {
-  const setting = await throttle(page);
-  const start = performance.now();
-  await page.goto(`${DUMMY}/`);
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  const ms = performance.now() - start;
-  // 絞りが掛かっていれば、往復の遅延より速くは開けない
-  expect(ms).toBeGreaterThan(NETWORK_4G.latencyMs);
-  await recordTiming("S2 Web アプリを開く（仮の画面）", ms, setting);
-  await expect(recordTiming("絞りなし", ms, undefined)).rejects.toThrow("回線の絞り");
+for (const scene of BUDGET_SCENES) {
+  test(`${scene.name} は手数 ${scene.budget.actions}・ページ ${scene.budget.pages} 以内で終わる`, { annotation: { type: SCENE_ANNOTATION, description: scene.name } }, async ({ page }, info) => {
+    // 回線を絞ると配信物の読み込みが遅くなる
+    test.setTimeout(120_000);
+    const run = await FLOWS[scene.name](page, info);
+    const count = await run.result();
+    const ms = performance.now() - run.startedAt;
+    await run.after?.();
+    assertBudget(scene.name, count, scene.budget);
+    await recordTiming(scene.name, ms, run.setting, info);
+  });
+}
+
+test("終わりの表示が出る前に数を返さず、利用者の操作でもう 1 ページ開くと 2 ページに数える", async ({ page }) => {
+  await openQueue(page);
+  const end = main(page).locator('[data-section="waiting"]');
+  const counter = countActions(page, end);
+  await counter.tap(queueRow(page, APPROVAL));
+  await expect(page).toHaveURL(APPROVAL_URL);
+  // 承認の詳細には承認待ちの節が無いので、一覧へ戻るまで result は戻らない
+  let settled = false;
+  const result = counter.result().then((count) => {
+    settled = true;
+    return count;
+  });
+  await expect(main(page).locator("[data-material]")).toBeVisible();
+  expect(settled).toBe(false);
+  await counter.tap(page.locator('[data-nav="approvals"]'));
+  expect(await result).toEqual({ actions: 2, pages: 2 });
 });

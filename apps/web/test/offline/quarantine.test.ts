@@ -3,7 +3,7 @@ import { createClock } from "@nd-factory/core/clock";
 import { beforeEach, describe, expect, it } from "vitest";
 import { seal, tagOf, unseal } from "../../src/offline/crypto.ts";
 import { createOwner, type DeviceDb, deleteDeviceDb } from "../../src/offline/db.ts";
-import { createOutbox, type Draft, type OutboxBody } from "../../src/offline/outbox.ts";
+import { createOutbox, type Draft, localIdOf, type OutboxBody } from "../../src/offline/outbox.ts";
 import {
   quarantinePending,
   restoreQuarantined,
@@ -11,17 +11,18 @@ import {
   unreadableQuarantine,
 } from "../../src/offline/quarantine.ts";
 import { freshIndexedDb, openDb, OTHER_USER, signedIn, USER } from "./support.ts";
+import { drafted } from "./drafts.ts";
 
 beforeEach(freshIndexedDb);
 
-const confirm = (targetId: string): Draft => ({
+const confirm = (targetId: string): Draft => drafted({
   operation: "approvals.answer",
   targetId,
   projectId: "p-example",
   input: { reason: targetId },
   check: { version: 1, material_digest: "sha256:example" },
 });
-const queued = (text: string): Draft => ({
+const queued = (text: string): Draft => drafted({
   operation: "organizer_messages.create",
   targetId: "org-example",
   projectId: "p-example",
@@ -104,7 +105,7 @@ describe("隔離", () => {
     expect(held.map((h) => h.reason).sort()).toEqual(["restored", "revoked", "unknown-result"]);
     const [row] = await db.getAll("outbox");
     expect(row!.projectTag).toBe(await tagOf(keys.tagKey, "p-example"));
-    expect(row!.answerTag).toBe(await tagOf(keys.tagKey, first.items.message.idempotencyKey));
+    expect(row!.answerTag).toBe(await tagOf(keys.tagKey, localIdOf(first.items.message)));
     await expect(quarantinedCount()).resolves.toBe(0);
     db.close();
   });

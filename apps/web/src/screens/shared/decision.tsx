@@ -1,0 +1,304 @@
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { generatePath, Link } from "react-router";
+import type { FrameState, RouteClient, ScreenIo } from "../../app/operations.ts";
+import { useI18n } from "../../i18n/context.ts";
+import { formatElapsed } from "../../i18n/format.ts";
+import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
+import { routePath } from "../../routes/route-table.ts";
+import { Button } from "../../ui/button.tsx";
+import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
+import { DetailList, type DetailListProps } from "../../ui/detail-list.tsx";
+import { PendingBadge } from "../../ui/pending-badge.tsx";
+import { TimeText } from "../../ui/time-text.tsx";
+import { useWriter } from "./use-writer.ts";
+import type { RereadRow, UnconfirmedWrite, Writer, WriteOutcome } from "./write.ts";
+
+// 承認の詳細（R6）と問い（R7）が共有する、答えの確定と状態の出し方（screens.md の承認の詳細の状態の表）
+
+type DecisionRoute = "R6" | "R7";
+
+export type PendingEntry = { answerTag: string; deadline: string };
+
+// この対象の確定待ちの 1 件。端末のデータを使えないときは無い。件が無くなったら（送ったか保留になった）読み直す。
+// 後の送信が拒まれていれば、その理由を onRejected へ渡して読み直す。スプリントの取り消し（R5）も使う
+export function usePendingEntry(
+  device: ScreenIo["device"],
+  targetId: string,
+  reload: () => void,
+  onRejected: (reason: string) => void,
+): PendingEntry | null {
+  const [entry, setEntry] = useState<PendingEntry | null>(null);
+  const had = useRef(false);
+  useEffect(() => {
+    if (device === null) return;
+    let alive = true;
+    const check = () =>
+      void device.pendingOf(targetId).then(
+        (found) => {
+          if (!alive) return;
+          setEntry(found);
+          const rejected = found === null ? device.takeRejection(targetId) : null;
+          if (rejected !== null) onRejected(rejected);
+          if (rejected !== null || (had.current && found === null)) reload();
+          had.current = found !== null;
+        },
+        () => {},
+      );
+    check();
+    const stop = device.watch(check);
+    return () => {
+      alive = false;
+      stop();
+    };
+  }, [device, targetId, reload, onRejected]);
+  return entry;
+}
+
+// 確定待ちの 1 件を取り下げる。端末から消せた件のほかは、サーバーに届いたかが分からないので unknown を呼ぶ
+export function withdrawEntry(device: NonNullable<ScreenIo["device"]>, entry: PendingEntry, unknown: () => void): void {
+  void device.withdraw(entry.answerTag).then((result) => (result === "removed" ? undefined : unknown()), unknown);
+}
+
+type DecisionOptions<R extends DecisionRoute> = {
+  client: RouteClient<R>;
+  io: ScreenIo;
+  op: Parameters<Writer<R>["submit"]>[0];
+  // 対象の ID の項目と値（アイテムのルートの ID）
+  ids: Record<string, string>;
+  targetId: string;
+  projectId: string;
+  returnTo: string;
+  reload: () => void;
+};
+
+const CHANGED: MessageKey = "screens.decision.states.changed";
+const NOT_WAITING: MessageKey = "screens.decision.states.notWaiting";
+const RESULT_UNKNOWN: MessageKey = "screens.decision.states.resultUnknown";
+
+const rejectionNote = (reason: string): MessageKey =>
+  reason === "version_mismatch" ? CHANGED : reason === "state_mismatch" ? NOT_WAITING : reasonKey(reason);
+
+// 結果を確かめられない行の文言
+const unconfirmedNote = (row: RereadRow): MessageKey =>
+  row === "not_confirmed"
+    ? "screens.decision.states.notConfirmed"
+    : row === "changed"
+      ? RESULT_UNKNOWN
+      : row === "in_progress"
+        ? "screens.decision.states.inProgress"
+        : "screens.decision.states.unconfirmed";
+
+// 確定を押した時点の答えを、画面の項目の名前と値で表したもの
+type Sends = DetailListProps["items"];
+
+export type Decision = {
+  submit(values: unknown, check: Record<string, string | number>, sends: Sends): void;
+  // 真の間は答えのボタンを押せない
+  locked: boolean;
+  note: MessageKey | null;
+  // 結果を確かめられていない送信。あれば「確かめ直す」を出す
+  left: UnconfirmedWrite | null;
+  recheck(): void;
+  // 残った件を置いたまま、直前に押した答えを新しいキーで送る
+  startAnew(): void;
+  // startAnew が送る内容。今の入力欄の値とは違うことがあるので、確認のダイアログに出す
+  sends: Sends;
+  pending: PendingEntry | null;
+  withdraw(): void;
+};
+
+export function useDecision<R extends DecisionRoute>(o: DecisionOptions<R>): Decision {
+  const { client, io, op, ids, targetId, projectId, returnTo, reload } = o;
+  const writer = useWriter(client, io, { returnTo, routeProjectId: projectId });
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<MessageKey | null>(null);
+  const [left, setLeft] = useState<UnconfirmedWrite | null>(null);
+  // 確定した、または対象が操作を受けないと分かった。読み直しの結果が届くまでボタンを押せなくする
+  const [closed, setClosed] = useState(false);
+  // 直前に押した答え。「新しく送る」は残った件の中身でなく、これを送る
+  const [pressed, setPressed] = useState<{ values: unknown; check: Record<string, string | number>; sends: Sends } | null>(null);
+  const onRejected = useCallback((reason: string) => setNote(rejectionNote(reason)), []);
+  const pending = usePendingEntry(io.device, targetId, reload, onRejected);
+
+  const settle = (outcome: WriteOutcome) => {
+    setLeft(null);
+    switch (outcome.kind) {
+      case "confirmed":
+        setNote(null);
+        setClosed(true);
+        reload();
+        return;
+      case "rejected":
+        // 資料が変わったときは新しい資料を読み直して、もう一度押せる
+        setNote(rejectionNote(outcome.reason));
+        reload();
+        return;
+      case "unconfirmed":
+        setNote(unconfirmedNote(outcome.row));
+        if (outcome.row === "changed") setClosed(true);
+        else if (outcome.row !== "not_confirmed") setLeft(outcome.pending);
+        reload();
+        return;
+      case "resume":
+        setNote("write.resume.note");
+        setLeft(outcome.pending);
+        return;
+      case "busy":
+        setNote("write.busy");
+        return;
+      case "offline":
+        setNote("common.needsConnection");
+        return;
+      case "pending":
+      case "queued":
+      case "aborted":
+        setNote(null);
+        return;
+      default:
+        setNote("screens.decision.states.failed");
+    }
+  };
+
+  const run = async (send: () => Promise<WriteOutcome>) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      settle(await send());
+    } catch {
+      setNote("screens.decision.states.failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onChecking = useCallback(() => setNote("screens.decision.states.checking"), []);
+
+  return {
+    submit: (values, check, sends) => {
+      setPressed({ values, check, sends });
+      void run(() => writer.submit(op, values, { ids, check, onChecking }));
+    },
+    locked: busy || closed || left !== null,
+    note,
+    left,
+    recheck: () => {
+      if (left !== null) void run(() => writer.recheck(left));
+    },
+    startAnew: () => {
+      if (pressed !== null) void run(() => writer.startAnew({ op, values: pressed.values, ctx: { ids, check: pressed.check, onChecking } }));
+    },
+    sends: pressed?.sends ?? [],
+    pending,
+    withdraw: () => {
+      const device = io.device;
+      if (pending === null || device === null) return;
+      setNote(null);
+      withdrawEntry(device, pending, () => {
+        setNote(RESULT_UNKNOWN);
+        reload();
+      });
+    },
+  };
+}
+
+type StatusProps = { decision: Decision; state: "waiting" | "answered" | "canceled"; delivery: string | null; online: boolean };
+
+// 答えの状態の知らせ。確定待ち・確かめ直し・資料が変わった・待っていない・実行へ渡している
+export function DecisionStatus({ decision, state, delivery, online }: StatusProps) {
+  const { t } = useI18n();
+  const [confirming, setConfirming] = useState(false);
+  // 押した後に読み直して待っていなければ、資料の変化でなく「待っていない」を出す
+  const note = decision.note === CHANGED && state !== "waiting" ? NOT_WAITING : decision.note;
+  return (
+    <>
+      {state === "canceled" && note !== NOT_WAITING ? <p role="status">{t(NOT_WAITING)}</p> : null}
+      {state === "canceled" ? <p className="nd-note">{t("screens.decision.states.canceled")}</p> : null}
+      {note === null ? null : (
+        <p className="nd-note" role="status">
+          {t(note)}
+        </p>
+      )}
+      {state === "answered" && delivery !== null && delivery !== "delivered" ? (
+        <p className="nd-note" role="status">
+          {t("screens.decision.states.delivering")}
+        </p>
+      ) : null}
+      {decision.left === null ? null : (
+        <p>
+          <Button needsConnection={!online} onClick={decision.recheck}>
+            {t("write.resume.recheck")}
+          </Button>
+          {state !== "waiting" ? null : (
+            <Button needsConnection={!online} onClick={() => setConfirming(true)}>
+              {t("write.resume.anew")}
+            </Button>
+          )}
+        </p>
+      )}
+      <ConfirmDialog
+        open={confirming && decision.left !== null && state === "waiting"}
+        title={t("write.resume.title")}
+        body={t("write.resume.body")}
+        confirmLabel={t("write.resume.anew")}
+        onConfirm={() => {
+          setConfirming(false);
+          decision.startAnew();
+        }}
+        onClose={() => setConfirming(false)}
+      >
+        <p>{t("screens.decision.states.willSend")}</p>
+        <DetailList items={decision.sends} />
+      </ConfirmDialog>
+      {state === "waiting" && decision.pending !== null ? (
+        <p>
+          <PendingBadge deadline={decision.pending.deadline} onWithdraw={decision.withdraw} />
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+// プロジェクトの名前。枠の場所の一覧にあれば出し、無ければ ID を出す（この画面の操作の表に projects.list は無い）
+export function projectNameOf(frame: FrameState, projectId: string): string {
+  const to = generatePath(routePath("R3"), { projectId });
+  return frame.places?.find((p) => p.to === to)?.name ?? projectId;
+}
+
+export function Waiting({ since, now }: { since: string | null; now: number }) {
+  const { t, locale, timeZone } = useI18n();
+  if (since === null) return null;
+  return (
+    <>
+      <TimeText iso={since} mode="relative" />{" "}
+      <span className="nd-note">{t("screens.approvals.items.waitingFor", { time: formatElapsed(since, now, { locale, timeZone }) })}</span>
+    </>
+  );
+}
+
+export function SprintLink({ projectId, sprintId }: { projectId: string; sprintId: string }): ReactNode {
+  const { t } = useI18n();
+  return <Link to={generatePath(routePath("R5"), { projectId, sprintId })}>{t("screens.decision.items.openSprint")}</Link>;
+}
+
+type ReasonFieldProps = { id: string; label: string; value: string; onChange: (value: string) => void; errorKey: MessageKey | undefined };
+
+export function ReasonField({ id, label, value, onChange, errorKey }: ReasonFieldProps) {
+  const { t } = useI18n();
+  return (
+    <div className="nd-field">
+      <label htmlFor={id}>{label}</label>
+      <textarea
+        id={id}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        aria-invalid={errorKey !== undefined}
+        aria-describedby={errorKey === undefined ? undefined : `${id}-error`}
+      />
+      {errorKey === undefined ? null : (
+        <span className="nd-error" id={`${id}-error`}>
+          {t(errorKey)}
+        </span>
+      )}
+    </div>
+  );
+}

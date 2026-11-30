@@ -1,0 +1,246 @@
+{
+  "operation": "approvals.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d002",
+          "gate": "design",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
+          "organizer_title": "ログイン画面の課題を進める",
+          "issues": [
+            "acme/web#12"
+          ],
+          "title": "ログイン画面の設計の承認",
+          "state": "waiting",
+          "waiting_since": "2026-01-02T01:00:00.000Z",
+          "version": 1
+        },
+        {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d012",
+          "gate": "redline",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/web#12"
+          ],
+          "title": "課金に触れる操作の確認",
+          "state": "waiting",
+          "waiting_since": "2026-01-02T02:30:00.000Z",
+          "version": 1
+        },
+        {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d022",
+          "gate": "release",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/api#34"
+          ],
+          "title": "請求の API のリリース承認",
+          "state": "waiting",
+          "waiting_since": "2026-01-02T00:30:00.000Z",
+          "version": 1
+        },
+        {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d042",
+          "gate": "redline",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": null,
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/web#12"
+          ],
+          "title": "受付の終わった依頼の確認",
+          "state": "waiting",
+          "waiting_since": "2026-01-02T01:40:00.000Z",
+          "version": 1
+        },
+        {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d052",
+          "gate": "redline",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": null,
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/web#12"
+          ],
+          "title": "資料の変わった依頼の確認",
+          "state": "waiting",
+          "waiting_since": "2026-01-02T01:50:00.000Z",
+          "version": 1
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d002",
+          "gate": "issue_request",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": null,
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
+          "organizer_title": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+          "issues": [
+            "acme/web#1",
+            "acme/web#2",
+            "acme/web#3",
+            "acme/web#4",
+            "acme/web#5",
+            "acme/web#6",
+            "acme/web#7",
+            "acme/web#8",
+            "acme/web#9",
+            "acme/web#10",
+            "acme/web#11",
+            "acme/web#12",
+            "acme/web#13",
+            "acme/web#14",
+            "acme/web#15",
+            "acme/web#16",
+            "acme/web#17",
+            "acme/web#18",
+            "acme/web#19",
+            "acme/web#20"
+          ],
+          "title": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+          "state": "waiting",
+          "waiting_since": "2026-01-02T02:00:00.000Z",
+          "version": 1
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": {
+    "prj_01935b4e-7c2a-7d10-8f3e-00000000a011": [
+      {
+        "ok": true,
+        "items": [
+          {
+            "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d002",
+            "gate": "design",
+            "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+            "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+            "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
+            "organizer_title": "ログイン画面の課題を進める",
+            "issues": [
+              "acme/web#12"
+            ],
+            "title": "ログイン画面の設計の承認",
+            "state": "waiting",
+            "waiting_since": "2026-01-02T01:00:00.000Z",
+            "version": 1
+          },
+          {
+            "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d012",
+            "gate": "redline",
+            "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+            "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+            "organizer_id": null,
+            "organizer_title": null,
+            "issues": [
+              "acme/web#12"
+            ],
+            "title": "課金に触れる操作の確認",
+            "state": "waiting",
+            "waiting_since": "2026-01-02T02:30:00.000Z",
+            "version": 1
+          },
+          {
+            "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d042",
+            "gate": "redline",
+            "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+            "sprint_id": null,
+            "organizer_id": null,
+            "organizer_title": null,
+            "issues": [
+              "acme/web#12"
+            ],
+            "title": "受付の終わった依頼の確認",
+            "state": "waiting",
+            "waiting_since": "2026-01-02T01:40:00.000Z",
+            "version": 1
+          },
+          {
+            "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d052",
+            "gate": "redline",
+            "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+            "sprint_id": null,
+            "organizer_id": null,
+            "organizer_title": null,
+            "issues": [
+              "acme/web#12"
+            ],
+            "title": "資料の変わった依頼の確認",
+            "state": "waiting",
+            "waiting_since": "2026-01-02T01:50:00.000Z",
+            "version": 1
+          }
+        ],
+        "next_cursor": null
+      }
+    ],
+    "prj_01935b4e-7c2a-7d10-8f3e-00000000a012": [
+      {
+        "ok": true,
+        "items": [
+          {
+            "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d022",
+            "gate": "release",
+            "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+            "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+            "organizer_id": null,
+            "organizer_title": null,
+            "issues": [
+              "acme/api#34"
+            ],
+            "title": "請求の API のリリース承認",
+            "state": "waiting",
+            "waiting_since": "2026-01-02T00:30:00.000Z",
+            "version": 1
+          }
+        ],
+        "next_cursor": null
+      }
+    ]
+  },
+  "refusals": null
+}

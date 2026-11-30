@@ -1,0 +1,184 @@
+{
+  "operation": "invitations.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "invitation_id": "inv_01935b4e-7c2a-7d10-8f3e-00000000b101",
+          "email": "ops@example.com",
+          "role": "member",
+          "state": "pending",
+          "created_at": "2026-01-02T00:00:00.000Z",
+          "expires_at": "2026-01-09T00:00:00.000Z"
+        },
+        {
+          "invitation_id": "inv_01935b4e-7c2a-7d10-8f3e-00000000b102",
+          "email": "guest-2@example.com",
+          "role": "owner",
+          "state": "expired",
+          "created_at": "2025-12-20T00:00:00.000Z",
+          "expires_at": "2025-12-27T00:00:00.000Z"
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "invitation_id": "inv_01935b4e-7c2a-7d10-8f3e-00000000b103",
+          "email": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee@example.com",
+          "role": "member",
+          "state": "pending",
+          "created_at": "2026-01-02T00:00:00.000Z",
+          "expires_at": "2026-01-09T00:00:00.000Z"
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {
+    "invitations.create": [
+      {
+        "invitation_id": "inv_01935b4e-7c2a-7d10-8f3e-00000000b110",
+        "email": "invited-1@example.com",
+        "role": "member",
+        "state": "pending",
+        "created_at": "2026-01-02T03:00:00.000Z",
+        "expires_at": "2026-01-09T03:00:00.000Z"
+      },
+      {
+        "invitation_id": "inv_01935b4e-7c2a-7d10-8f3e-00000000b111",
+        "email": "invited-2@example.com",
+        "role": "member",
+        "state": "pending",
+        "created_at": "2026-01-02T03:00:00.000Z",
+        "expires_at": "2026-01-09T03:00:00.000Z"
+      },
+      {
+        "invitation_id": "inv_01935b4e-7c2a-7d10-8f3e-00000000b112",
+        "email": "invited-3@example.com",
+        "role": "member",
+        "state": "pending",
+        "created_at": "2026-01-02T03:00:00.000Z",
+        "expires_at": "2026-01-09T03:00:00.000Z"
+      },
+      {
+        "invitation_id": "inv_01935b4e-7c2a-7d10-8f3e-00000000b113",
+        "email": "invited-4@example.com",
+        "role": "member",
+        "state": "pending",
+        "created_at": "2026-01-02T03:00:00.000Z",
+        "expires_at": "2026-01-09T03:00:00.000Z"
+      },
+      {
+        "invitation_id": "inv_01935b4e-7c2a-7d10-8f3e-00000000b114",
+        "email": "invited-5@example.com",
+        "role": "member",
+        "state": "pending",
+        "created_at": "2026-01-02T03:00:00.000Z",
+        "expires_at": "2026-01-09T03:00:00.000Z"
+      }
+    ],
+    "invitations.delete": {
+      "inv_01935b4e-7c2a-7d10-8f3e-00000000b101": {
+        "row": {
+          "invitation_id": "inv_01935b4e-7c2a-7d10-8f3e-00000000b101",
+          "email": "ops@example.com",
+          "role": "member",
+          "state": "withdrawn",
+          "created_at": "2026-01-02T00:00:00.000Z",
+          "expires_at": "2026-01-09T00:00:00.000Z"
+        }
+      },
+      "inv_01935b4e-7c2a-7d10-8f3e-00000000b102": {
+        "row": {
+          "invitation_id": "inv_01935b4e-7c2a-7d10-8f3e-00000000b102",
+          "email": "guest-2@example.com",
+          "role": "owner",
+          "state": "withdrawn",
+          "created_at": "2025-12-20T00:00:00.000Z",
+          "expires_at": "2025-12-27T00:00:00.000Z"
+        }
+      },
+      "inv_01935b4e-7c2a-7d10-8f3e-00000000b110": {
+        "row": {
+          "invitation_id": "inv_01935b4e-7c2a-7d10-8f3e-00000000b110",
+          "email": "invited-1@example.com",
+          "role": "member",
+          "state": "withdrawn",
+          "created_at": "2026-01-02T03:00:00.000Z",
+          "expires_at": "2026-01-09T03:00:00.000Z"
+        }
+      },
+      "inv_01935b4e-7c2a-7d10-8f3e-00000000b111": {
+        "row": {
+          "invitation_id": "inv_01935b4e-7c2a-7d10-8f3e-00000000b111",
+          "email": "invited-2@example.com",
+          "role": "member",
+          "state": "withdrawn",
+          "created_at": "2026-01-02T03:00:00.000Z",
+          "expires_at": "2026-01-09T03:00:00.000Z"
+        }
+      },
+      "inv_01935b4e-7c2a-7d10-8f3e-00000000b112": {
+        "row": {
+          "invitation_id": "inv_01935b4e-7c2a-7d10-8f3e-00000000b112",
+          "email": "invited-3@example.com",
+          "role": "member",
+          "state": "withdrawn",
+          "created_at": "2026-01-02T03:00:00.000Z",
+          "expires_at": "2026-01-09T03:00:00.000Z"
+        }
+      },
+      "inv_01935b4e-7c2a-7d10-8f3e-00000000b113": {
+        "row": {
+          "invitation_id": "inv_01935b4e-7c2a-7d10-8f3e-00000000b113",
+          "email": "invited-4@example.com",
+          "role": "member",
+          "state": "withdrawn",
+          "created_at": "2026-01-02T03:00:00.000Z",
+          "expires_at": "2026-01-09T03:00:00.000Z"
+        }
+      },
+      "inv_01935b4e-7c2a-7d10-8f3e-00000000b114": {
+        "row": {
+          "invitation_id": "inv_01935b4e-7c2a-7d10-8f3e-00000000b114",
+          "email": "invited-5@example.com",
+          "role": "member",
+          "state": "withdrawn",
+          "created_at": "2026-01-02T03:00:00.000Z",
+          "expires_at": "2026-01-09T03:00:00.000Z"
+        }
+      }
+    }
+  },
+  "byProject": null,
+  "refusals": null
+}

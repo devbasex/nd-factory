@@ -1,21 +1,21 @@
-import type { OperationDef } from "@nd-factory/contracts/operation";
+import { keepsAccessReason, type OperationDef } from "@nd-factory/contracts/operation";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
+import type { Clock } from "@nd-factory/core/clock";
 import type { Logger } from "@nd-factory/core/log";
-import { type ApiReply, type ApiSender, DEADLINE_MS, type SessionOwner } from "./api-transport.ts";
+import type { ApiReply, ApiSender, SessionOwner } from "./api-transport.ts";
 import type { CacheStore } from "./cache-store.ts";
 import type { DeviceDb, HoldReason } from "./db.ts";
 import { commitGuarded, type GuardedTx, type Owner, prepareGuard, sameRow } from "./guarded-commit.ts";
+import { buildItem, rebuildLegacy } from "./item-build.ts";
+import { CREATE, conversationRows, overlayWithdrawal, prepareConversationWrite, WITHDRAW } from "./conversation.ts";
 import { missingChecks, type OperationClass, operationClassOf } from "./operation-classes.ts";
 import { type Outbox, type OutboxItem, SessionChangedError } from "./outbox.ts";
+import { checkDeadline, dateOf, readApiTime } from "./resend-time.ts";
 import { holdDenied } from "./revocation.ts";
 import { retryUntilFrom, type SendWait } from "./send-wait.ts";
 import { withSigninLock } from "./quarantine.ts";
 
 // そろえ方の段 2（送る列を送る）と取り下げ（#12 の設計書の「段 2 の結果ごとの扱い」「確定待ちの取り下げ」）
-
-const API_DEADLINE_MS = DEADLINE_MS - 2 * 60 * 1000;
-// 冪等キーの 24 時間の保持期間より、1 時間手前で送り直しをやめる
-const KEY_RESEND_MS = 23 * 60 * 60 * 1000;
 
 type Result = { status: number; reason: string };
 
@@ -35,8 +35,10 @@ export function classifyResult(input: {
   idempotent: boolean;
   hasInput: boolean;
   reply: Answered;
+  // 権限の喪失を示さない理由か（操作の定義の keepsAccess の印）。省けば、どの 403 も権限の喪失を示し得るとする
+  keepsAccess?: (reason: string) => boolean;
 }): SendDecision {
-  const { cls, resent, idempotent, hasInput, reply } = input;
+  const { cls, resent, idempotent, hasInput, reply, keepsAccess } = input;
   // 同じキーで 1 回目の結果を引けない操作は、2 回実行しても変わらないものだけを送り直す
   const resendable = idempotent || (cls.class === "queued" && cls.resendableWithoutKey);
   const temporary: SendDecision = resendable
@@ -50,8 +52,10 @@ export function classifyResult(input: {
   });
   const forbidden = (result: Result) => result.status === 403 || result.status === 404;
   const byStatus = (result: Result): SendDecision => {
-    if (forbidden(result)) return resent ? { kind: "unknown", deny: true, stop: false, result } : rejected(result, true);
-    return rejected(result, false);
+    if (!forbidden(result)) return rejected(result, false);
+    // 印のある 403 は、対象の表示を保留しない（直の送信の deniedProjectOf と同じ）
+    const deny = !(result.status === 403 && keepsAccess?.(result.reason) === true);
+    return resent ? { kind: "unknown", deny, stop: false, result } : rejected(result, deny);
   };
 
   if (reply.kind === "network") return temporary;
@@ -73,21 +77,6 @@ export function classifyResult(input: {
   if (result.status === 422) return { kind: "unknown", deny: false, stop: false, result };
   if (result.status === 429 || result.status >= 500) return temporary;
   return byStatus(result);
-}
-
-// apiNowMs は件ごとに読み直した API の時刻。送り直しでない「キャッシュして送る」には呼ばない
-/** @internal */
-export function checkDeadline(item: OutboxItem, apiNowMs: number | null, wallNowMs: number): "send" | "expired" | "unknown" {
-  if (item.kind === "confirm") {
-    const late =
-      wallNowMs - item.pressedAt >= DEADLINE_MS ||
-      item.pressedFloor === null ||
-      apiNowMs === null ||
-      apiNowMs - item.pressedFloor >= API_DEADLINE_MS;
-    if (late) return item.sendStarted ? "unknown" : "expired";
-  }
-  if (!item.sendStarted) return "send";
-  return item.sentAt === null || apiNowMs === null || apiNowMs - item.sentAt >= KEY_RESEND_MS ? "unknown" : "send";
 }
 
 export type SendEvent = {
@@ -118,6 +107,8 @@ export type SendDeps = {
   wait: SendWait;
   cache: CacheStore;
   send: ApiSender;
+  // 取り下げのアイテムを組むときに、件の識別子を作る
+  clock: Clock;
   ops?: readonly OperationDef[];
   perfNow: () => number;
   wallNow: () => number;
@@ -127,40 +118,54 @@ export type SendDeps = {
 
 export type QueueSender = {
   sendQueue(round: Round, batch: OutboxItem[]): Promise<"done" | "stopped">;
+  // reason は利用者が取り下げに添えた理由。取り下げのアイテムの入力欄の値に入れる
   withdraw(
     owner: Owner,
     answerTag: string,
     conversation?: Conversation,
+    reason?: string,
   ): Promise<"removed" | "held" | "enqueued" | "unconfirmed">;
 };
 
-type Conversing = { items?: { answer_tag?: string; id?: string }[] };
 type TimeRead = { apiNow: number | null; since: { perf: number; wall: number } };
 type Next = "next" | "stop";
 type Write = (tx: GuardedTx) => Promise<boolean>;
 
-const WITHDRAW = "organizer_messages.withdraw";
-const CREATE = "organizer_messages.create";
 // 自分の設定は、表示の保留の対象にしない
 const OWN_SETTINGS = new Set(["users.update", "notices.mark_read"]);
 
-const dateOf = (header: string | null) => {
-  const ms = header === null ? Number.NaN : Date.parse(header);
-  return Number.isNaN(ms) ? null : ms;
-};
-
 export function createSender(d: SendDeps): QueueSender {
-  const idempotentOf = (operation: string) =>
-    (d.ops ?? (OPERATIONS as readonly OperationDef[])).some((op) => op.name === operation && op.idempotencyKey);
+  const defOf = (operation: string) => (d.ops ?? (OPERATIONS as readonly OperationDef[])).find((op) => op.name === operation);
+  const idempotentOf = (operation: string) => defOf(operation)?.idempotencyKey === true;
 
-  // アイテムの形は操作を持つ課題が決める。未定の間は、対象の ID・入力・照合の値を並べる
-  const bodyOf = (item: OutboxItem, idempotent: boolean) => ({
-    id: item.targetId,
-    ...(item.input as object),
-    ...item.check,
-    ...(item.transfer === undefined ? {} : { transfer_id: item.transfer.transferId }),
-    ...(idempotent ? { idempotency_key: item.idempotencyKey } : {}),
-  });
+  // 送るアイテム。共通の組み立てが検査したアイテムを持つ件はそのまま送り、何も足さない。
+  // item を持たない旧形式の件は、まだ送っていなければ組み直し、組めないか送り始めた件は保留にする
+  // （送った件を組み直すと、同じキーで 1 回目と違う本文を送り得る）
+  const bodyOf = (item: OutboxItem): { kind: "send"; item: Record<string, unknown> } | { kind: "hold" } => {
+    if (item.item !== undefined) return { kind: "send", item: item.item };
+    const rebuilt = item.sendStarted ? null : rebuildLegacy(item, { ops: d.ops });
+    const kind = rebuilt?.ok === true ? "rebuilt" : "held";
+    d.log.info("旧形式の送る列の件を扱った", { operation: item.operation, result: kind });
+    return rebuilt?.ok === true ? { kind: "send", item: rebuilt.item } : { kind: "hold" };
+  };
+
+  // 会話の項目の取り下げのアイテムを、共通の組み立てで組む。組めなければ null
+  const withdrawDraft = (itemId: string, organizerId: string, projectId: string | null, reason?: string) => {
+    const built = buildItem(
+      {
+        operation: WITHDRAW,
+        fields: reason === undefined ? {} : { reason },
+        ids: { message_id: itemId, organizer_id: organizerId },
+      },
+      { clock: d.clock, ops: d.ops },
+    );
+    if (!built.ok) {
+      d.log.warn("取り下げのアイテムを組めなかった", { operation: WITHDRAW });
+      return null;
+    }
+    const { item, localId, idempotencyKey } = built;
+    return { operation: WITHDRAW, targetId: itemId, projectId, input: reason === undefined ? {} : { reason }, item, localId, idempotencyKey };
+  };
 
   function report(round: Round, item: OutboxItem, kind: SendEvent["kind"], reason?: string): void {
     round.report({ kind, answerTag: item.answerTag, operation: item.operation, reason });
@@ -184,14 +189,13 @@ export function createSender(d: SendDeps): QueueSender {
 
   // 件ごとに送る直前に API の今の時刻を読む。この回で前に受けた Date は使わない
   async function readTime(round: Round): Promise<TimeRead | null> {
-    const since = { perf: d.perfNow(), wall: d.wallNow() };
-    const reply = await d.send({ name: "projects.list", items: [{}], round: round.owner });
+    const { reply, apiNow, since } = await readApiTime(d.send, { round: round.owner, perfNow: d.perfNow, wallNow: d.wallNow });
     if (reply.kind !== "response") return null;
     if (reply.status === 401) round.onAuth(reply.owner);
     if (reply.status === 429) await rateLimit(round, reply.retryAfter, reply.date);
     if (reply.status !== 200 || !reply.result.ok) return null;
     if (!(await note(round, reply.date))) return null;
-    return { apiNow: dateOf(reply.date), since };
+    return { apiNow, since };
   }
 
   async function giveUp(round: Round, item: OutboxItem, why: "expired" | "unknown"): Promise<void> {
@@ -217,17 +221,19 @@ export function createSender(d: SendDeps): QueueSender {
       ({ found, unreadable, unchanged } = await d.cache.readGuarded(guard, "organizer-messages", item.targetId));
       if (unreadable) return "unconfirmed";
     }
-    const value = found?.value as Conversing | undefined;
-    if (found === null || !value?.items?.some((i) => i.answer_tag === item.answerTag)) return unchanged;
-    const items = value.items.map((i) => (i.answer_tag === item.answerTag ? { ...i, id: itemId } : i));
-    const replace = await d.cache.prepareReplace(guard, "organizer-messages", item.targetId, { ...value, items }, found.fetchSeq);
+    const rows = found === null ? null : conversationRows(found.value);
+    if (found === null || rows === null || !rows.some((r) => r.answer_tag === item.answerTag)) return unchanged;
+    const next = rows.map((r) => (r.answer_tag === item.answerTag ? { ...r, message_id: itemId } : r));
+    // 端末で項目の ID を書くだけなので、受け取った時刻は変えない
+    const { fetchSeq, receivedAt } = found;
+    const replace = await d.cache.prepareReplace(guard, "organizer-messages", item.targetId, next, fetchSeq, receivedAt);
     if (replace === null) return unchanged;
     return async (tx: GuardedTx) => (await unchanged(tx)) && (await replace(tx));
   }
 
   // 取り下げで保留へ移った成功の件を消し、同じトランザクションで返った項目の取り下げを足す。
-  // item は送ったときに読んだ件で、保留の件がその iv のまま（取り下げは暗号文のまま移す）のときだけ当てる。
-  // 保留の件が無いか iv が違えば、何も変えずに changed を返す
+  // item は送ったときに読んだ件で、保留の件がその取り下げで移った件（Outbox.withdrawnOf）のときだけ当てる。
+  // 保留の件が無いか別の件なら、何も変えずに changed を返す。取り下げのアイテムを組めないときも changed を返し、元の件は保留に残す
   async function withdrawHeld(
     round: Round,
     item: OutboxItem,
@@ -235,14 +241,19 @@ export function createSender(d: SendDeps): QueueSender {
     waitSeen: Uint8Array | null,
     conversation: ((tx: GuardedTx) => Promise<boolean>) | null,
   ): Promise<"done" | "stale" | "changed" | "session"> {
-    const draft = { operation: WITHDRAW, targetId: itemId, projectId: item.projectId, input: {} };
+    // 取り下げは暗号文のまま移すので iv は送ったときのまま。理由を添えた取り下げは暗号化し直すので、その保留の行の iv を見る
+    const withdrawn = await d.outbox.withdrawnOf(item);
+    if (withdrawn === null) return "changed";
+    const draft = withdrawDraft(itemId, item.targetId, item.projectId, withdrawn.reason);
+    // 取り下げのアイテムを組めなければ、取り下げの件を置かずに元の件を保留の件のまま利用者に出す
+    if (draft === null) return "changed";
     // 写しの照合が外れたら、enqueue の中で同じ写しのまま試し直さないよう、投げて抜ける
     const stale = new Error("会話の写しが読んだ後に変わった");
     const changed = new Error("保留の件が送ったときの件と違う");
     try {
       await d.outbox.enqueue(round.owner, draft, async (tx) => {
         const held = await tx.objectStore("held").get(item.answerTag);
-        if (!sameRow(held, item.iv)) throw changed;
+        if (!sameRow(held, withdrawn.iv)) throw changed;
         if (conversation !== null && !(await conversation(tx))) throw stale;
         await tx.objectStore("held").delete(item.answerTag);
         await d.wait.clearIn(tx, waitSeen);
@@ -359,7 +370,7 @@ export function createSender(d: SendDeps): QueueSender {
     }
     if (decision.kind === "done") {
       const result = reply.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
-      const itemId = (result as { item?: { id?: string } } | undefined)?.item?.id;
+      const itemId = (result as { item?: { message_id?: string } } | undefined)?.item?.message_id;
       // 件の反映と待機の解除は、この応答を受けたセッションの照合と同じトランザクションで行う。
       // 照合が外れたら、どちらも変えずに回を止める
       const settled =
@@ -410,6 +421,13 @@ export function createSender(d: SendDeps): QueueSender {
       await giveUp(round, item, "unknown");
       return "next";
     }
+    const body = bodyOf(item);
+    if (body.kind === "hold") {
+      // 入力を残した保留の件にし、自動で送らない。送り始めた件は結果の分からない件にする
+      await d.outbox.settle(item, { kind: "hold", reason: resent ? "unknown-result" : "unmigrated" });
+      d.notify();
+      return "next";
+    }
     const timedSend = item.kind === "confirm" || (resent && idempotent);
 
     // 時刻の読み直しは 1 件につき 1 回まで
@@ -436,7 +454,7 @@ export function createSender(d: SendDeps): QueueSender {
       const waitSeen = await d.wait.seen();
       const reply = await d.send({
         name: item.operation,
-        items: [bodyOf(item, idempotent)],
+        items: [body.item],
         round: round.owner,
         answerTag: item.answerTag,
         timed: time === null ? undefined : { since: time.since },
@@ -469,6 +487,10 @@ export function createSender(d: SendDeps): QueueSender {
         idempotent,
         hasInput: cls.class === "queued" && cls.keepsInput,
         reply,
+        keepsAccess: (reason) => {
+          const def = defOf(item.operation);
+          return def !== undefined && keepsAccessReason(def, reason);
+        },
       });
       // 印を戻す判断は、送る前の印で行う
       return apply(round, { ...item, sendStarted: resent }, decision, reply, waitSeen);
@@ -478,7 +500,8 @@ export function createSender(d: SendDeps): QueueSender {
 
   async function sentId(answerTag: string, conversation: Conversation): Promise<string | null> {
     const found = await d.cache.read("organizer-messages", conversation.organizerId);
-    return (found?.value as Conversing | undefined)?.items?.find((i) => i.answer_tag === answerTag)?.id ?? null;
+    const id = conversationRows(found?.value)?.find((r) => r.answer_tag === answerTag)?.message_id;
+    return typeof id === "string" ? id : null;
   }
 
   return {
@@ -493,7 +516,7 @@ export function createSender(d: SendDeps): QueueSender {
     },
 
     // 送信の開始と同じ錠で、1 つずつ行う
-    withdraw: (owner, answerTag, conversation) =>
+    withdraw: (owner, answerTag, conversation, reason) =>
       withSigninLock(async () => {
         for (let attempt = 0; attempt < 3; attempt += 1) {
           const found = await d.outbox.find(answerTag);
@@ -502,11 +525,17 @@ export function createSender(d: SendDeps): QueueSender {
           if (item.sentItemId !== undefined) {
             // 成功を受けたが写しへ反映できていない件。受けた項目の ID で取り下げを足し、同じトランザクションで件を消す
             const store = found.held ? "held" : "outbox";
+            const draft = withdrawDraft(item.sentItemId, item.targetId, item.projectId, reason ?? item.withdrawReason);
+            if (draft === null) {
+              // 取り下げのアイテムを組めなければ、元の件を保留の件にして利用者に出す
+              if (found.held || (await d.outbox.takeBack(item, { kind: "hold", reason: "unknown-result" }))) return "held";
+              continue;
+            }
             const changed = new Error("取り下げる件が読んだ後に変わった");
             try {
               await d.outbox.enqueue(
                 owner,
-                { operation: WITHDRAW, targetId: item.sentItemId, projectId: item.projectId, input: {} },
+                draft,
                 async (tx) => {
                   const row = await tx.objectStore(store).get(answerTag);
                   if (!sameRow(row, item.iv)) throw changed;
@@ -524,16 +553,28 @@ export function createSender(d: SendDeps): QueueSender {
           const outcome = item.sendStarted
             ? { kind: "hold" as const, reason: "unknown-result" as const }
             : { kind: "remove" as const };
-          if (await d.outbox.takeBack(item, outcome)) return item.sendStarted ? "held" : "removed";
+          // 送信中の件は、取り下げの求めと理由を元の件に保存する。投稿の成功の後に、この理由で取り下げの件を組む
+          const change = item.sendStarted && reason !== undefined ? { withdrawReason: reason } : undefined;
+          if (await d.outbox.takeBack(item, outcome, change)) return item.sendStarted ? "held" : "removed";
         }
         const itemId = conversation === undefined ? null : await sentId(answerTag, conversation);
         if (itemId === null) return "unconfirmed";
-        await d.outbox.enqueue(owner, {
-          operation: WITHDRAW,
-          targetId: itemId,
-          projectId: conversation!.projectId,
-          input: {},
-        });
+        const draft = withdrawDraft(itemId, conversation!.organizerId, conversation!.projectId, reason);
+        if (draft === null) return "unconfirmed";
+        // 件を足すのと同じトランザクションで、会話の写しの項目に取り下げを先映しする
+        const write = await prepareConversationWrite(d, owner, conversation!.organizerId, (rows) =>
+          overlayWithdrawal(rows, itemId, d.clock.epochMs()),
+        );
+        await d.outbox.enqueue(
+          owner,
+          draft,
+          write === null
+            ? undefined
+            : async (tx) => {
+                await write(tx);
+                return true;
+              },
+        );
         return "enqueued";
       }),
   };

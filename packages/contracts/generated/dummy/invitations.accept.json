@@ -1,0 +1,83 @@
+{
+  "operation": "invitations.accept",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a020",
+        "invitation_id": "inv_01935b4e-7c2a-7d10-8f3e-00000000b201"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a021",
+        "invitation_id": "inv_01935b4e-7c2a-7d10-8f3e-00000000b201"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a022",
+        "invitation_id": "inv_01935b4e-7c2a-7d10-8f3e-00000000b201"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a023",
+        "invitation_id": "inv_01935b4e-7c2a-7d10-8f3e-00000000b201"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a024",
+        "invitation_id": "inv_01935b4e-7c2a-7d10-8f3e-00000000b201"
+      }
+    }
+  ],
+  "empty": null,
+  "edge": [],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "version_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "state_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 422,
+      "reason": "idempotency_key_reused"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "in_progress"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

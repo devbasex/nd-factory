@@ -15,7 +15,15 @@ export default defineConfig({
   testDir: "./e2e",
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
-  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
+  // 手数の目標の待ち時間は、始めに前の記録を消し（timings-setup.ts）、終わりに 1 つにまとめて場面と幅の不足で落とす（merge-timings.ts）。
+  // 確かめる範囲は ND_TIMINGS_SCOPE（full が既定。--shard・--project・--grep などで絞るときは partial）で指定する
+  globalSetup: "./e2e/support/timings-setup.ts",
+  globalTeardown: "./e2e/support/merge-timings.ts",
+  reporter: [
+    ["list"],
+    ...(process.env.CI ? [["html", { open: "never" }] as const] : []),
+    ["./e2e/support/timings-reporter.ts"],
+  ],
   use: {
     baseURL: `http://localhost:${PORT}`,
     locale: "ja-JP",

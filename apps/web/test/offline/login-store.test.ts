@@ -7,6 +7,7 @@ import { forgetDeviceMemory } from "../../src/offline/erase.ts";
 import { createLoginStore, REFRESH_TTL_MS, sessionFingerprint } from "../../src/offline/login-store.ts";
 import { createOutbox } from "../../src/offline/outbox.ts";
 import { freshIndexedDb, openDb, OTHER_USER, USER } from "./support.ts";
+import { drafted } from "./drafts.ts";
 
 beforeEach(freshIndexedDb);
 
@@ -182,7 +183,7 @@ describe("ログインのキャッシュ", () => {
     const db = await openDb();
     await createOutbox({ db, clock: createClock() }).enqueue(
       { userId: USER, fingerprint: await sessionFingerprint("sub-example", "jti-1"), flagged: () => false },
-      { operation: "organizer_messages.create", targetId: "org-example", projectId: null, input: { text: "x" } },
+      drafted({ operation: "organizer_messages.create", targetId: "org-example", projectId: null, input: { text: "x" } }),
     );
     db.close();
 

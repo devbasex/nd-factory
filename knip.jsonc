@@ -24,7 +24,12 @@
       "entry": ["src/sw/service-worker.ts!"],
       "includeEntryExports": true,
       // production の検査は配る src を対象にし、生成のスクリプト・e2e・テストの部品を数えない（#12）
-      "project": ["**/*.{ts,tsx}!", "!scripts/**!", "!e2e/**!", "!test/**!"]
+      "project": [
+        "**/*.{ts,tsx}!",
+        "!scripts/**!",
+        "!e2e/**!",
+        "!test/**!"
+      ]
     },
     // 合成の起点（cdk.json の app）と設置のコマンド（ルートのスクリプト nd-setup）は knip が拾う
     "infra": {},

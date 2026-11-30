@@ -11,5 +11,5 @@ test("英語のブラウザーでは英語の文を出し、日時は利用者�
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("My settings");
   expect(await page.getAttribute("html", "lang")).toBe("en");
   // 2026-01-02T03:04 UTC は、ロサンゼルスでは前の日
-  await expect(page.locator("time")).toContainText("01/01/2026");
+  await expect(page.locator("main dl.nd-detail time").first()).toContainText("01/01/2026");
 });

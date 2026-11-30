@@ -1,0 +1,273 @@
+{
+  "operation": "sprints.get",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+        "title": "ログイン画面の課題を進める",
+        "issues": [
+          "acme/web#12"
+        ],
+        "state": "running",
+        "started_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+        "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
+        "started_at": "2026-01-02T00:00:00.000Z",
+        "ended_at": null,
+        "end_reason": null,
+        "lanes": {
+          "finished": 1,
+          "total": 3
+        },
+        "phase": "実装",
+        "updated_at": "2026-01-02T02:55:00.000Z",
+        "version": 1,
+        "place": "hosted",
+        "inference": "managed",
+        "started_by_name": "acme"
+      }
+    }
+  ],
+  "empty": {
+    "ok": false,
+    "status": 404,
+    "reason": "not_found"
+  },
+  "edge": [
+    {
+      "ok": true,
+      "item": {
+        "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+        "title": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+        "issues": [
+          "acme/web#1",
+          "acme/web#2",
+          "acme/web#3",
+          "acme/web#4",
+          "acme/web#5",
+          "acme/web#6",
+          "acme/web#7",
+          "acme/web#8",
+          "acme/web#9",
+          "acme/web#10",
+          "acme/web#11",
+          "acme/web#12",
+          "acme/web#13",
+          "acme/web#14",
+          "acme/web#15",
+          "acme/web#16",
+          "acme/web#17",
+          "acme/web#18",
+          "acme/web#19",
+          "acme/web#20"
+        ],
+        "state": "running",
+        "started_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+        "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
+        "started_at": "2026-01-02T00:00:00.000Z",
+        "ended_at": null,
+        "end_reason": null,
+        "lanes": {
+          "finished": 1,
+          "total": 3
+        },
+        "phase": null,
+        "updated_at": "2026-01-02T02:55:00.000Z",
+        "version": 1,
+        "place": "hosted",
+        "inference": "managed",
+        "started_by_name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+      }
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {
+    "sprints.create": [
+      {
+        "ok": true,
+        "item": {
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d101",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "選んだ課題を進める",
+          "issues": [
+            "acme/web#40"
+          ],
+          "state": "running",
+          "started_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "organizer_id": null,
+          "started_at": "2026-01-02T03:00:00.000Z",
+          "ended_at": null,
+          "end_reason": null,
+          "lanes": {
+            "finished": 0,
+            "total": 1
+          },
+          "phase": null,
+          "updated_at": "2026-01-02T03:00:00.000Z",
+          "version": 1,
+          "place": "hosted",
+          "inference": "managed",
+          "started_by_name": "acme"
+        }
+      },
+      {
+        "ok": true,
+        "item": {
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d102",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "選んだ課題を進める",
+          "issues": [
+            "acme/web#40"
+          ],
+          "state": "running",
+          "started_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "organizer_id": null,
+          "started_at": "2026-01-02T03:00:00.000Z",
+          "ended_at": null,
+          "end_reason": null,
+          "lanes": {
+            "finished": 0,
+            "total": 1
+          },
+          "phase": null,
+          "updated_at": "2026-01-02T03:00:00.000Z",
+          "version": 1,
+          "place": "hosted",
+          "inference": "managed",
+          "started_by_name": "acme"
+        }
+      },
+      {
+        "ok": true,
+        "item": {
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d103",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "選んだ課題を進める",
+          "issues": [
+            "acme/web#40"
+          ],
+          "state": "running",
+          "started_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "organizer_id": null,
+          "started_at": "2026-01-02T03:00:00.000Z",
+          "ended_at": null,
+          "end_reason": null,
+          "lanes": {
+            "finished": 0,
+            "total": 1
+          },
+          "phase": null,
+          "updated_at": "2026-01-02T03:00:00.000Z",
+          "version": 1,
+          "place": "hosted",
+          "inference": "managed",
+          "started_by_name": "acme"
+        }
+      },
+      {
+        "ok": true,
+        "item": {
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d104",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "選んだ課題を進める",
+          "issues": [
+            "acme/web#40"
+          ],
+          "state": "running",
+          "started_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "organizer_id": null,
+          "started_at": "2026-01-02T03:00:00.000Z",
+          "ended_at": null,
+          "end_reason": null,
+          "lanes": {
+            "finished": 0,
+            "total": 1
+          },
+          "phase": null,
+          "updated_at": "2026-01-02T03:00:00.000Z",
+          "version": 1,
+          "place": "hosted",
+          "inference": "managed",
+          "started_by_name": "acme"
+        }
+      },
+      {
+        "ok": true,
+        "item": {
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d105",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "選んだ課題を進める",
+          "issues": [
+            "acme/web#40"
+          ],
+          "state": "running",
+          "started_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "organizer_id": null,
+          "started_at": "2026-01-02T03:00:00.000Z",
+          "ended_at": null,
+          "end_reason": null,
+          "lanes": {
+            "finished": 0,
+            "total": 1
+          },
+          "phase": null,
+          "updated_at": "2026-01-02T03:00:00.000Z",
+          "version": 1,
+          "place": "hosted",
+          "inference": "managed",
+          "started_by_name": "acme"
+        }
+      }
+    ],
+    "sprints.cancel": [
+      {
+        "ok": true,
+        "item": {
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "ログイン画面の課題を進める",
+          "issues": [
+            "acme/web#12"
+          ],
+          "state": "canceled",
+          "started_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
+          "started_at": "2026-01-02T00:00:00.000Z",
+          "ended_at": "2026-01-02T03:00:00.000Z",
+          "end_reason": "canceled",
+          "lanes": {
+            "finished": 1,
+            "total": 3
+          },
+          "phase": "実装",
+          "updated_at": "2026-01-02T02:55:00.000Z",
+          "version": 2,
+          "place": "hosted",
+          "inference": "managed",
+          "started_by_name": "acme"
+        }
+      }
+    ]
+  },
+  "byProject": null,
+  "refusals": null
+}

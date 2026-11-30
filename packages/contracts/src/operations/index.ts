@@ -6,6 +6,8 @@ import { MACHINE_ENDPOINT_OPERATIONS } from "./machine-endpoint.ts";
 import { MACHINE_OPERATIONS } from "./machines.ts";
 import { NOTICE_OPERATIONS } from "./notices.ts";
 import { ORGANIZER_MACHINE_OPERATIONS, ORGANIZER_OPERATIONS, ORGANIZER_RUNNER_OPERATIONS } from "./organizers.ts";
+
+export { SAMPLE_SELF_ID } from "./organizers.ts";
 import { PROJECT_OPERATIONS } from "./projects.ts";
 import { RUNNER_OPERATIONS } from "./runner.ts";
 import { SPRINT_OPERATIONS } from "./sprints.ts";

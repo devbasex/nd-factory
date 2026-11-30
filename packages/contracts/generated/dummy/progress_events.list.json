@@ -1,0 +1,504 @@
+{
+  "operation": "progress_events.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "seq": 100,
+          "kind": "phase_started",
+          "occurred_at": "2026-01-02T02:55:00.000Z",
+          "summary": "工程を始めました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d006",
+          "seq": 99,
+          "kind": "phase_finished",
+          "occurred_at": "2026-01-02T02:52:00.000Z",
+          "summary": "工程を終えました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "seq": 98,
+          "kind": "segment_started",
+          "occurred_at": "2026-01-02T02:49:00.000Z",
+          "summary": "区間を始めました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d006",
+          "seq": 97,
+          "kind": "segment_finished",
+          "occurred_at": "2026-01-02T02:46:00.000Z",
+          "summary": "区間を終えました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "seq": 96,
+          "kind": "phase_started",
+          "occurred_at": "2026-01-02T02:43:00.000Z",
+          "summary": "工程を始めました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d006",
+          "seq": 95,
+          "kind": "phase_finished",
+          "occurred_at": "2026-01-02T02:40:00.000Z",
+          "summary": "工程を終えました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "seq": 94,
+          "kind": "segment_started",
+          "occurred_at": "2026-01-02T02:37:00.000Z",
+          "summary": "区間を始めました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d006",
+          "seq": 93,
+          "kind": "segment_finished",
+          "occurred_at": "2026-01-02T02:34:00.000Z",
+          "summary": "区間を終えました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "seq": 92,
+          "kind": "phase_started",
+          "occurred_at": "2026-01-02T02:31:00.000Z",
+          "summary": "工程を始めました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d006",
+          "seq": 91,
+          "kind": "phase_finished",
+          "occurred_at": "2026-01-02T02:28:00.000Z",
+          "summary": "工程を終えました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "seq": 90,
+          "kind": "segment_started",
+          "occurred_at": "2026-01-02T02:25:00.000Z",
+          "summary": "区間を始めました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d006",
+          "seq": 89,
+          "kind": "segment_finished",
+          "occurred_at": "2026-01-02T02:22:00.000Z",
+          "summary": "区間を終えました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "seq": 88,
+          "kind": "phase_started",
+          "occurred_at": "2026-01-02T02:19:00.000Z",
+          "summary": "工程を始めました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d006",
+          "seq": 87,
+          "kind": "phase_finished",
+          "occurred_at": "2026-01-02T02:16:00.000Z",
+          "summary": "工程を終えました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "seq": 86,
+          "kind": "segment_started",
+          "occurred_at": "2026-01-02T02:13:00.000Z",
+          "summary": "区間を始めました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d006",
+          "seq": 85,
+          "kind": "segment_finished",
+          "occurred_at": "2026-01-02T02:10:00.000Z",
+          "summary": "区間を終えました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "seq": 84,
+          "kind": "phase_started",
+          "occurred_at": "2026-01-02T02:07:00.000Z",
+          "summary": "工程を始めました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d006",
+          "seq": 83,
+          "kind": "phase_finished",
+          "occurred_at": "2026-01-02T02:04:00.000Z",
+          "summary": "工程を終えました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "seq": 82,
+          "kind": "segment_started",
+          "occurred_at": "2026-01-02T02:01:00.000Z",
+          "summary": "区間を始めました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d006",
+          "seq": 81,
+          "kind": "segment_finished",
+          "occurred_at": "2026-01-02T01:58:00.000Z",
+          "summary": "区間を終えました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "seq": 80,
+          "kind": "phase_started",
+          "occurred_at": "2026-01-02T01:55:00.000Z",
+          "summary": "工程を始めました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d006",
+          "seq": 79,
+          "kind": "phase_finished",
+          "occurred_at": "2026-01-02T01:52:00.000Z",
+          "summary": "工程を終えました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "seq": 78,
+          "kind": "segment_started",
+          "occurred_at": "2026-01-02T01:49:00.000Z",
+          "summary": "区間を始めました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d006",
+          "seq": 77,
+          "kind": "segment_finished",
+          "occurred_at": "2026-01-02T01:46:00.000Z",
+          "summary": "区間を終えました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "seq": 76,
+          "kind": "phase_started",
+          "occurred_at": "2026-01-02T01:43:00.000Z",
+          "summary": "工程を始めました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d006",
+          "seq": 75,
+          "kind": "phase_finished",
+          "occurred_at": "2026-01-02T01:40:00.000Z",
+          "summary": "工程を終えました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "seq": 74,
+          "kind": "segment_started",
+          "occurred_at": "2026-01-02T01:37:00.000Z",
+          "summary": "区間を始めました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d006",
+          "seq": 73,
+          "kind": "segment_finished",
+          "occurred_at": "2026-01-02T01:34:00.000Z",
+          "summary": "区間を終えました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "seq": 72,
+          "kind": "phase_started",
+          "occurred_at": "2026-01-02T01:31:00.000Z",
+          "summary": "工程を始めました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d006",
+          "seq": 71,
+          "kind": "phase_finished",
+          "occurred_at": "2026-01-02T01:28:00.000Z",
+          "summary": "工程を終えました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "seq": 70,
+          "kind": "segment_started",
+          "occurred_at": "2026-01-02T01:25:00.000Z",
+          "summary": "区間を始めました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d006",
+          "seq": 69,
+          "kind": "segment_finished",
+          "occurred_at": "2026-01-02T01:22:00.000Z",
+          "summary": "区間を終えました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "seq": 68,
+          "kind": "phase_started",
+          "occurred_at": "2026-01-02T01:19:00.000Z",
+          "summary": "工程を始めました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d006",
+          "seq": 67,
+          "kind": "phase_finished",
+          "occurred_at": "2026-01-02T01:16:00.000Z",
+          "summary": "工程を終えました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "seq": 66,
+          "kind": "segment_started",
+          "occurred_at": "2026-01-02T01:13:00.000Z",
+          "summary": "区間を始めました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d006",
+          "seq": 65,
+          "kind": "segment_finished",
+          "occurred_at": "2026-01-02T01:10:00.000Z",
+          "summary": "区間を終えました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "seq": 64,
+          "kind": "phase_started",
+          "occurred_at": "2026-01-02T01:07:00.000Z",
+          "summary": "工程を始めました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d006",
+          "seq": 63,
+          "kind": "phase_finished",
+          "occurred_at": "2026-01-02T01:04:00.000Z",
+          "summary": "工程を終えました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "seq": 62,
+          "kind": "segment_started",
+          "occurred_at": "2026-01-02T01:01:00.000Z",
+          "summary": "区間を始めました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d006",
+          "seq": 61,
+          "kind": "segment_finished",
+          "occurred_at": "2026-01-02T00:58:00.000Z",
+          "summary": "区間を終えました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "seq": 60,
+          "kind": "phase_started",
+          "occurred_at": "2026-01-02T00:55:00.000Z",
+          "summary": "工程を始めました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d006",
+          "seq": 59,
+          "kind": "phase_finished",
+          "occurred_at": "2026-01-02T00:52:00.000Z",
+          "summary": "工程を終えました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "seq": 58,
+          "kind": "segment_started",
+          "occurred_at": "2026-01-02T00:49:00.000Z",
+          "summary": "区間を始めました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d006",
+          "seq": 57,
+          "kind": "segment_finished",
+          "occurred_at": "2026-01-02T00:46:00.000Z",
+          "summary": "区間を終えました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "seq": 56,
+          "kind": "phase_started",
+          "occurred_at": "2026-01-02T00:43:00.000Z",
+          "summary": "工程を始めました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d006",
+          "seq": 55,
+          "kind": "phase_finished",
+          "occurred_at": "2026-01-02T00:40:00.000Z",
+          "summary": "工程を終えました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "seq": 54,
+          "kind": "segment_started",
+          "occurred_at": "2026-01-02T00:37:00.000Z",
+          "summary": "区間を始めました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d006",
+          "seq": 53,
+          "kind": "segment_finished",
+          "occurred_at": "2026-01-02T00:34:00.000Z",
+          "summary": "区間を終えました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "seq": 52,
+          "kind": "phase_started",
+          "occurred_at": "2026-01-02T00:31:00.000Z",
+          "summary": "工程を始めました"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d006",
+          "seq": 51,
+          "kind": "phase_finished",
+          "occurred_at": "2026-01-02T00:28:00.000Z",
+          "summary": "工程を終えました"
+        }
+      ],
+      "next_cursor": "c-progress-2"
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "seq": 100,
+          "kind": "phase_started",
+          "occurred_at": "2026-01-02T02:55:00.000Z",
+          "summary": "ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss"
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

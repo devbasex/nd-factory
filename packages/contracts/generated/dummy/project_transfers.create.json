@@ -1,0 +1,65 @@
+{
+  "operation": "project_transfers.create",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "transfer_id": "trf_01935b4e-7c2a-7d10-8f3e-00000000a201",
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011"
+      }
+    }
+  ],
+  "empty": null,
+  "edge": [],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "version_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "state_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 422,
+      "reason": "idempotency_key_reused"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "in_progress"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "project_transfer_in_progress"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "credential_rotation_in_progress"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

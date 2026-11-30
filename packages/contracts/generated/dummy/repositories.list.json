@@ -1,0 +1,111 @@
+{
+  "operation": "repositories.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "repo_id": "repo_01935b4e-7c2a-7d10-8f3e-00000000a101",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "github_repo": "acme/web",
+          "primary": true,
+          "added_at": "2026-01-01T00:00:00.000Z"
+        },
+        {
+          "repo_id": "repo_01935b4e-7c2a-7d10-8f3e-00000000a102",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "github_repo": "acme/ui",
+          "primary": false,
+          "added_at": "2026-01-01T01:00:00.000Z"
+        },
+        {
+          "repo_id": "repo_01935b4e-7c2a-7d10-8f3e-00000000a103",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "github_repo": "acme/api",
+          "primary": true,
+          "added_at": "2026-01-01T00:00:00.000Z"
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "repo_id": "repo_01935b4e-7c2a-7d10-8f3e-00000000a104",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "github_repo": "ooooooooooooooooooooooooooooooooooooooo/rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+          "primary": true,
+          "added_at": "2026-01-01T00:00:00.000Z"
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {
+    "repositories.add": [
+      {
+        "repo_id": "repo_01935b4e-7c2a-7d10-8f3e-00000000a110",
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+        "github_repo": "acme/docs",
+        "primary": false,
+        "added_at": "2026-01-02T03:00:00.000Z"
+      },
+      {
+        "repo_id": "repo_01935b4e-7c2a-7d10-8f3e-00000000a111",
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+        "github_repo": "acme/added-2",
+        "primary": false,
+        "added_at": "2026-01-02T03:00:00.000Z"
+      },
+      {
+        "repo_id": "repo_01935b4e-7c2a-7d10-8f3e-00000000a112",
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+        "github_repo": "acme/added-3",
+        "primary": false,
+        "added_at": "2026-01-02T03:00:00.000Z"
+      },
+      {
+        "repo_id": "repo_01935b4e-7c2a-7d10-8f3e-00000000a113",
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+        "github_repo": "acme/added-4",
+        "primary": false,
+        "added_at": "2026-01-02T03:00:00.000Z"
+      },
+      {
+        "repo_id": "repo_01935b4e-7c2a-7d10-8f3e-00000000a114",
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+        "github_repo": "acme/added-5",
+        "primary": false,
+        "added_at": "2026-01-02T03:00:00.000Z"
+      }
+    ]
+  },
+  "byProject": null,
+  "refusals": null
+}
