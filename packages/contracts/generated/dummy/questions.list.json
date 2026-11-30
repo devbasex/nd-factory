@@ -1,0 +1,156 @@
+{
+  "operation": "questions.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "question_id": "qst_01935b4e-7c2a-7d10-8f3e-00000000d003",
+          "human_only": false,
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/web#12"
+          ],
+          "title": "課題を分けますか",
+          "state": "waiting",
+          "waiting_since": "2026-01-02T02:00:00.000Z",
+          "version": 1
+        },
+        {
+          "question_id": "qst_01935b4e-7c2a-7d10-8f3e-00000000d013",
+          "human_only": true,
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/api#35"
+          ],
+          "title": "返す形をどちらにしますか",
+          "state": "waiting",
+          "waiting_since": "2026-01-02T01:30:00.000Z",
+          "version": 1
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "question_id": "qst_01935b4e-7c2a-7d10-8f3e-00000000d003",
+          "human_only": false,
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": null,
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/web#1",
+            "acme/web#2",
+            "acme/web#3",
+            "acme/web#4",
+            "acme/web#5",
+            "acme/web#6",
+            "acme/web#7",
+            "acme/web#8",
+            "acme/web#9",
+            "acme/web#10",
+            "acme/web#11",
+            "acme/web#12",
+            "acme/web#13",
+            "acme/web#14",
+            "acme/web#15",
+            "acme/web#16",
+            "acme/web#17",
+            "acme/web#18",
+            "acme/web#19",
+            "acme/web#20"
+          ],
+          "title": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+          "state": "waiting",
+          "waiting_since": null,
+          "version": 1
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": {
+    "prj_01935b4e-7c2a-7d10-8f3e-00000000a011": [
+      {
+        "ok": true,
+        "items": [
+          {
+            "question_id": "qst_01935b4e-7c2a-7d10-8f3e-00000000d003",
+            "human_only": false,
+            "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+            "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+            "organizer_id": null,
+            "organizer_title": null,
+            "issues": [
+              "acme/web#12"
+            ],
+            "title": "課題を分けますか",
+            "state": "waiting",
+            "waiting_since": "2026-01-02T02:00:00.000Z",
+            "version": 1
+          }
+        ],
+        "next_cursor": null
+      }
+    ],
+    "prj_01935b4e-7c2a-7d10-8f3e-00000000a012": [
+      {
+        "ok": true,
+        "items": [
+          {
+            "question_id": "qst_01935b4e-7c2a-7d10-8f3e-00000000d013",
+            "human_only": true,
+            "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+            "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+            "organizer_id": null,
+            "organizer_title": null,
+            "issues": [
+              "acme/api#35"
+            ],
+            "title": "返す形をどちらにしますか",
+            "state": "waiting",
+            "waiting_since": "2026-01-02T01:30:00.000Z",
+            "version": 1
+          }
+        ],
+        "next_cursor": null
+      }
+    ]
+  },
+  "refusals": null
+}

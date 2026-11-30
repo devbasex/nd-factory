@@ -347,6 +347,30 @@
       "context": "platform",
       "meaning": "nd ランタイムの配布物とランナーのイメージの SHA-256・ダイジェストを並べ、配布の鍵で署名したファイル",
       "source": "docs/design/machine.md"
+    },
+    {
+      "term": "進め方",
+      "context": "execution",
+      "meaning": "NDF のスプリントが、承認ゲートを人に尋ねるかを決める値（normal・auto・fast）。レーンで許すのは normal だけ",
+      "source": "docs/design/execution.md"
+    },
+    {
+      "term": "自動の通過",
+      "context": "judgment",
+      "meaning": "NDF が MVV 判定の結果で、人に尋ねずに承認ゲートを通すこと。サービスの承認の確定に数えない",
+      "source": "docs/design/execution.md"
+    },
+    {
+      "term": "引継ぎ文書",
+      "context": "execution",
+      "meaning": "NDF が会話を切り替えるときに、続きに要る内容を作業のリポジトリの .ndf/handoff/ に書くファイル",
+      "source": "docs/design/execution.md"
+    },
+    {
+      "term": "読み手役の確認",
+      "context": "judgment",
+      "meaning": "NDF が承認を求める前に、文書を書いた担当とは別の AI に質問の文と承認資料を読ませる手順",
+      "source": "docs/design/execution.md"
     }
   ]
 }

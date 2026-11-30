@@ -1,0 +1,64 @@
+{
+  "operation": "github_installations.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "installation_id": 1001,
+          "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+          "account": "acme",
+          "state": "active",
+          "repositories": [
+            "acme/web",
+            "acme/ui",
+            "acme/docs",
+            "acme/api"
+          ]
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "installation_id": 1001,
+          "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+          "account": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "state": "suspended",
+          "repositories": []
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

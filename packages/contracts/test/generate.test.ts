@@ -9,9 +9,10 @@ import { defineOperation, okItem } from "../src/operation.ts";
 import { OPERATIONS } from "../src/operations/index.ts";
 import { money } from "../src/values.ts";
 import { FIXTURE_OPERATIONS } from "./fixtures/operations.ts";
+import { FIXTURE_REVIEW_ANSWER, SCREEN_FIXTURE_OPERATIONS } from "./fixtures/screen-operations.ts";
 
 const OUTPUTS = ["packages/contracts/schema/settings.schema.json", "infra/settings.example.json", "docs/operations/setup.md"];
-// 操作の表からの生成物。今の操作はどれも形の未定のため、ダミーは index.json だけ
+// 操作の表からの生成物。ダミーは index.json と、形を書いた操作の分だけ
 const GENERATED = [
   `${GENERATED_DIR}/operations.schema.json`,
   `${GENERATED_DIR}/openapi.json`,
@@ -19,7 +20,72 @@ const GENERATED = [
   `${GENERATED_DIR}/routes.json`,
   `${GENERATED_DIR}/reasons.json`,
   `${GENERATED_DIR}/pending.json`,
+  `${GENERATED_DIR}/input-fields.md`,
   `${DUMMY_DIR}/index.json`,
+  `${DUMMY_DIR}/users.get.json`,
+  `${DUMMY_DIR}/logins.delete.json`,
+  `${DUMMY_DIR}/teams.list.json`,
+  `${DUMMY_DIR}/teams.get.json`,
+  `${DUMMY_DIR}/teams.create.json`,
+  `${DUMMY_DIR}/teams.update.json`,
+  `${DUMMY_DIR}/seats.list.json`,
+  `${DUMMY_DIR}/seats.update.json`,
+  `${DUMMY_DIR}/seats.delete.json`,
+  `${DUMMY_DIR}/invitations.list.json`,
+  `${DUMMY_DIR}/invitations.create.json`,
+  `${DUMMY_DIR}/invitations.accept.json`,
+  `${DUMMY_DIR}/invitations.delete.json`,
+  `${DUMMY_DIR}/projects.list.json`,
+  `${DUMMY_DIR}/projects.get.json`,
+  `${DUMMY_DIR}/projects.create.json`,
+  `${DUMMY_DIR}/projects.update.json`,
+  `${DUMMY_DIR}/github_installations.list.json`,
+  `${DUMMY_DIR}/repositories.list.json`,
+  `${DUMMY_DIR}/repositories.add.json`,
+  `${DUMMY_DIR}/repositories.remove.json`,
+  `${DUMMY_DIR}/project_transfers.list.json`,
+  `${DUMMY_DIR}/project_transfers.create.json`,
+  `${DUMMY_DIR}/project_transfers.accept.json`,
+  `${DUMMY_DIR}/project_transfers.delete.json`,
+  `${DUMMY_DIR}/projects.close.json`,
+  `${DUMMY_DIR}/waiting_counts.get.json`,
+  `${DUMMY_DIR}/issue_candidates.list.json`,
+  `${DUMMY_DIR}/sprints.create.json`,
+  `${DUMMY_DIR}/sprints.list.json`,
+  `${DUMMY_DIR}/sprints.get.json`,
+  `${DUMMY_DIR}/lanes.list.json`,
+  `${DUMMY_DIR}/progress_events.list.json`,
+  `${DUMMY_DIR}/sprints.cancel.json`,
+  `${DUMMY_DIR}/approvals.list.json`,
+  `${DUMMY_DIR}/approvals.get.json`,
+  `${DUMMY_DIR}/approvals.answer.json`,
+  `${DUMMY_DIR}/questions.list.json`,
+  `${DUMMY_DIR}/questions.get.json`,
+  `${DUMMY_DIR}/questions.answer.json`,
+  `${DUMMY_DIR}/notices.list.json`,
+  `${DUMMY_DIR}/notices.mark_read.json`,
+  `${DUMMY_DIR}/delegations.list.json`,
+  `${DUMMY_DIR}/delegations.create.json`,
+  `${DUMMY_DIR}/delegations.revoke.json`,
+  `${DUMMY_DIR}/execution_settings.get.json`,
+  `${DUMMY_DIR}/execution_settings.update.json`,
+  `${DUMMY_DIR}/model_keys.list.json`,
+  `${DUMMY_DIR}/model_keys.create.json`,
+  `${DUMMY_DIR}/model_keys.delete.json`,
+  `${DUMMY_DIR}/machines.list.json`,
+  `${DUMMY_DIR}/machines.delete.json`,
+  `${DUMMY_DIR}/usage.get.json`,
+  `${DUMMY_DIR}/usage_records.list.json`,
+  `${DUMMY_DIR}/spend_caps.update.json`,
+  `${DUMMY_DIR}/audit_records.list.json`,
+  `${DUMMY_DIR}/organizers.list.json`,
+  `${DUMMY_DIR}/organizers.get.json`,
+  `${DUMMY_DIR}/organizers.create.json`,
+  `${DUMMY_DIR}/organizers.close.json`,
+  `${DUMMY_DIR}/organizers.resume.json`,
+  `${DUMMY_DIR}/organizer_messages.list.json`,
+  `${DUMMY_DIR}/organizer_messages.create.json`,
+  `${DUMMY_DIR}/organizer_messages.withdraw.json`,
 ];
 const FIXTURE_DUMMIES = FIXTURE_OPERATIONS.map((op) => `${DUMMY_DIR}/${op.name}.json`);
 
@@ -101,7 +167,7 @@ describe("generateArtifacts", () => {
     for (const p of FIXTURE_DUMMIES) expect(existsSync(join(root, p))).toBe(true);
     const index = JSON.parse(readFileSync(join(root, DUMMY_DIR, "index.json"), "utf8")) as Record<string, string | null>;
     expect(index["fixture_notes.list"]).toBe("fixture_notes.list.json");
-    expect(index["projects.get"]).toBeNull();
+    expect(index["issue_requests.create"]).toBeNull();
     expect(await generateArtifactsFor(root, "check", OPERATIONS)).toEqual(expect.arrayContaining(FIXTURE_DUMMIES));
     await generateArtifacts(root, "write");
     for (const p of FIXTURE_DUMMIES) expect(existsSync(join(root, p))).toBe(false);
@@ -136,6 +202,37 @@ describe("generateArtifacts", () => {
     await expect(generateArtifactsFor(root, "write", [...OPERATIONS, bad])).rejects.toBeInstanceOf(GenerateError);
     expect(existsSync(join(root, GENERATED_DIR))).toBe(false);
     expect(existsSync(join(root, OUTPUTS[0]!))).toBe(false);
+  });
+
+  it("JSON Schema に変換できない形で、例外のメッセージ（形の ID）を出さずに投げる", async () => {
+    const id = "ghs_abcdefABCDEF0123";
+    const bad = defineOperation({
+      name: "fixture_bills.update",
+      features: ["F1"],
+      access: "write",
+      delegationKind: "manage",
+      item: z.strictObject({ bill_id: idOf("prj"), note: z.string().meta({ id }), count: z.int().meta({ id }) }),
+      result: okItem(z.strictObject({ note: z.string() })),
+      owner: "#2",
+    });
+    const run = generateArtifactsFor(root, "write", [...OPERATIONS, bad]);
+    await expect(run).rejects.toThrow(/fixture_bills\.update の schema\.item\[0\]: 形を JSON Schema に変換できない（Error）/);
+    await expect(generateArtifactsFor(root, "write", [...OPERATIONS, bad])).rejects.not.toThrow(id);
+    expect(existsSync(join(root, GENERATED_DIR))).toBe(false);
+  });
+
+  it("書いた後の反映先の読み出しが表に無い定義で、書かずに投げる", async () => {
+    const run = generateArtifactsFor(root, "write", [...OPERATIONS, FIXTURE_REVIEW_ANSWER]);
+    await expect(run).rejects.toBeInstanceOf(GenerateError);
+    await expect(generateArtifactsFor(root, "write", [...OPERATIONS, FIXTURE_REVIEW_ANSWER])).rejects.toThrow(/fixture_reviews\.answer の after\[0\]/);
+    expect(existsSync(join(root, GENERATED_DIR))).toBe(false);
+  });
+
+  it("入力欄を持つ操作の型と上限の表を input-fields.md に書く", async () => {
+    await generateArtifactsFor(root, "write", [...OPERATIONS, ...SCREEN_FIXTURE_OPERATIONS]);
+    const text = readFileSync(join(root, GENERATED_DIR, "input-fields.md"), "utf8");
+    expect(text).toContain("## `fixture_reviews.answer`");
+    expect(text).toContain("1〜2000 字");
   });
 
   it("見本は JSON Schema の必須のキーを持ち、client_id を持たない", async () => {

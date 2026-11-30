@@ -10,3 +10,5 @@
 | 問い | — | NDF が区分を付けて人へ出す、承認の依頼でない問い | — | — | `docs/design/overview.md` |
 | 承認資料 | — | 承認の依頼が添える、承認の判断に要る材料（題・目的・差分の要約・リンク）。要約値でバージョンを見分ける | — | — | `docs/design/overview.md` |
 | 答えの送達 | — | 確定した答えを、ランナーが NDF へ ndf answer で渡し終えるまでの流れ。状態は未渡し・渡し中・届いた・失敗。対象は NDF の区間の報告から作った承認の依頼（ndf-gate:* と ndf-ask:redline:<番号>）の答えと、ndf-ask:human-action を除く問いの答え（委任が確定したものも含む）。ndf-ask:human-action の答えと起票の依頼の答えは対象外 | — | — | `docs/design/execution.md` |
+| 自動の通過 | — | NDF が MVV 判定の結果で、人に尋ねずに承認ゲートを通すこと。サービスの承認の確定に数えない | — | — | `docs/design/execution.md` |
+| 読み手役の確認 | — | NDF が承認を求める前に、文書を書いた担当とは別の AI に質問の文と承認資料を読ませる手順 | — | — | `docs/design/execution.md` |

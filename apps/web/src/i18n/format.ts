@@ -31,6 +31,13 @@ export function formatRelative(iso: string, nowMs: number, o: FormatOpts): strin
   return format.format(Math.trunc(diff / HOUR_MS), "hour");
 }
 
+// 待っている時間（「待って 12 分」の値）。分・時間・日のうち、切り捨てて 1 以上になる最も大きい単位で出す
+export function formatElapsed(iso: string, nowMs: number, o: FormatOpts): string {
+  const elapsed = Math.max(0, nowMs - Date.parse(iso));
+  const [unit, ms] = elapsed >= DAY_MS ? (["day", DAY_MS] as const) : elapsed >= HOUR_MS ? (["hour", HOUR_MS] as const) : (["minute", MINUTE_MS] as const);
+  return new Intl.NumberFormat(o.locale, { style: "unit", unit, unitDisplay: "long" }).format(Math.floor(elapsed / ms));
+}
+
 /** 数を出す画面は機能の画面（#28）が作る @internal */
 export function formatNumber(n: number, locale: Locale): string {
   return new Intl.NumberFormat(locale).format(n);

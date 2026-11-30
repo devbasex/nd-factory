@@ -1,3 +1,4 @@
+import { operationByName } from "@nd-factory/contracts/operations";
 import { describe, expect, it } from "vitest";
 import type { Principal } from "../src/auth/authenticate.ts";
 import { authorize, visibleProjectIds, type AuthzDecision, type ItemAuthz } from "../src/authorize.ts";
@@ -223,6 +224,63 @@ describe("authorize: チームと本人の対象", () => {
     expect(items(await authorize(human(OWNER), teamsRename, [{ team_id: TEAM_A }], scope))).toEqual([{ decision: "allow", projectId: null, role: "owner" }]);
     expect(items(await authorize(human(OWNER), teamsRename, [{ team_id: TEAM_B }], scope))).toEqual([NOT_FOUND]);
     expect(items(await authorize(human(MEMBER), teamsRename, [{ team_id: TEAM_A }], scope))).toEqual([{ decision: "deny", status: 403, reason: "role_insufficient" }]);
+  });
+
+  it("使える量と実行の場所の読み出しはチームの ID で指し、席で判定する（席の無いチームと席を持たない人は 404）", async () => {
+    const table = world();
+    const scope = fakeScope(table);
+    for (const name of ["usage.get", "execution_settings.get"]) {
+      const op = operationByName(name)!;
+      expect(items(await authorize(human(MEMBER), op, [{ team_id: TEAM_A }], scope))).toEqual([{ decision: "allow", projectId: null, role: "member" }]);
+      expect(items(await authorize(human(MEMBER), op, [{ team_id: TEAM_B }], scope))).toEqual([NOT_FOUND]);
+      expect(items(await authorize(human(OUTSIDER), op, [{ team_id: TEAM_A }], scope))).toEqual([NOT_FOUND]);
+    }
+  });
+
+  it("委任は、チームに今割り当てたプロジェクトが全部委任の範囲に入るときだけチームを指す読み出しを通し、範囲の外があれば 404", async () => {
+    const table = fakeTable();
+    const P_A2 = id("prj", 24); // チーム A に割り当てた 2 つ目
+    seedWorld(table, {
+      seats: [
+        { teamId: TEAM_A, userId: MEMBER, role: "member" },
+        { teamId: TEAM_B, userId: OWNER, role: "owner" },
+      ],
+      projects: [
+        { projectId: P_A, teamId: TEAM_A },
+        { projectId: P_A2, teamId: TEAM_A },
+        { projectId: P_B, teamId: TEAM_B },
+      ],
+    });
+    const scope = fakeScope(table);
+    for (const name of ["usage.get", "execution_settings.get"]) {
+      const op = operationByName(name)!;
+      // 1 つのプロジェクトに絞った委任は、範囲の外のプロジェクトも割り当てたチームを読めない
+      expect(items(await authorize(delegation(MEMBER, [P_A], "read"), op, [{ team_id: TEAM_A }], scope))).toEqual([NOT_FOUND]);
+      // 範囲がチームのプロジェクトの全部を覆えば、席で判定する
+      expect(items(await authorize(delegation(MEMBER, [P_A, P_A2], "read"), op, [{ team_id: TEAM_A }], scope))).toEqual([{ decision: "allow", projectId: null, role: "member" }]);
+      // 席の無いチームは、範囲によらず 404
+      expect(items(await authorize(delegation(MEMBER, [P_A, P_A2, P_B], "read"), op, [{ team_id: TEAM_B }], scope))).toEqual([NOT_FOUND]);
+    }
+  });
+
+  it("委任は、プロジェクトを今 1 件も割り当てていないチームを指す読み出しを、席があっても 404 にする（本人は席で通す）", async () => {
+    const table = fakeTable();
+    // MEMBER はチーム A・B に席を持つ。チーム A にはプロジェクトを割り当てていない
+    seedWorld(table, {
+      seats: [
+        { teamId: TEAM_A, userId: MEMBER, role: "member" },
+        { teamId: TEAM_B, userId: MEMBER, role: "member" },
+      ],
+      projects: [{ projectId: P_B, teamId: TEAM_B }],
+    });
+    const scope = fakeScope(table);
+    for (const name of ["usage.get", "execution_settings.get"]) {
+      const op = operationByName(name)!;
+      // チーム B のプロジェクトだけに絞った委任は、プロジェクトが 0 件のチーム A を読めない
+      expect(items(await authorize(delegation(MEMBER, [P_B], "read"), op, [{ team_id: TEAM_A }], scope))).toEqual([NOT_FOUND]);
+      expect(items(await authorize(delegation(MEMBER, [P_B], "read"), op, [{ team_id: TEAM_B }], scope))).toEqual([{ decision: "allow", projectId: null, role: "member" }]);
+      expect(items(await authorize(human(MEMBER), op, [{ team_id: TEAM_A }], scope))).toEqual([{ decision: "allow", projectId: null, role: "member" }]);
+    }
   });
 
   it("本人の対象は本人だけが見え、ほかの人は 404", async () => {

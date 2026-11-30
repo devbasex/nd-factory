@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
-import { type AuthClient, boot, type BootDeps, REAUTH_KEY } from "../src/app/boot.ts";
+import { User } from "oidc-client-ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { apiSessionOf, type AuthClient, boot, type BootDeps, REAUTH_KEY } from "../src/app/boot.ts";
+import { sessionFingerprint } from "../src/offline/login-store.ts";
 
 const CONFIG = {
   api_url: "https://api.example.com",
@@ -118,8 +120,9 @@ describe("boot", () => {
     expect(s.apiCalls).toHaveLength(1);
   });
 
-  it.each([[undefined], ["https://evil.example.com/"], ["//evil.example.com"], ["/nowhere"]])(
-    "戻す先が画面マップの path でなければ（%s）/ にする",
+  // サインインの画面（R1）からサインインし直したときは、サインインの画面へ戻さずオーガナイザー（R2）を開く（screens.md の手数の目標の「サインインから」）
+  it.each([[undefined], ["https://evil.example.com/"], ["//evil.example.com"], ["/nowhere"], ["/signin"], ["/signin?x=1"]])(
+    "戻す先が画面マップの path でないかサインインの画面なら（%s）/ にする",
     async (returnTo) => {
       const s = setup({ href: "https://app.example.com/?code=abc&state=xyz", returnTo });
       await boot(s.deps);
@@ -182,5 +185,90 @@ describe("boot", () => {
     const s = setup({ user: { access_token: "tok" }, api: [{ status: 503, body: { reason: "store_unavailable" } }] });
     expect(await boot(s.deps)).toMatchObject({ kind: "ready", self: { kind: "error", reason: "store_unavailable" } });
     expect(s.apiCalls).toHaveLength(1);
+  });
+});
+
+// 署名の無い作り物の access token。apiSessionOf は claim を読むだけで署名を検証しない
+function jwt(claims: Record<string, unknown>): string {
+  const part = (v: unknown) => btoa(JSON.stringify(v)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+  return `${part({ alg: "none" })}.${part(claims)}.sig`;
+}
+
+const authOf = (getUser: () => Promise<unknown>) => ({ getUser }) as unknown as AuthClient;
+
+describe("apiSessionOf", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("期限内の利用者の token と、sub と origin_jti から作った指紋を返す", async () => {
+    const token = jwt({ sub: "sub-1", origin_jti: "jti-1" });
+    const session = apiSessionOf(authOf(async () => ({ access_token: token, expired: false })));
+    expect(await session()).toEqual({
+      accessToken: token,
+      userId: "sub-1",
+      fingerprint: await sessionFingerprint("sub-1", "jti-1"),
+    });
+  });
+
+  it("呼ぶたびに getUser を読み直す", async () => {
+    const users = [jwt({ sub: "sub-1", origin_jti: "jti-1" }), jwt({ sub: "sub-2", origin_jti: "jti-2" })];
+    const session = apiSessionOf(authOf(async () => ({ access_token: users.shift(), expired: false })));
+    expect((await session())?.userId).toBe("sub-1");
+    expect((await session())?.userId).toBe("sub-2");
+  });
+
+  it("期限ちょうどの token は期限切れとして null を返す", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse("2026-01-02T03:04:05.000Z"));
+    const user = new User({
+      access_token: jwt({ sub: "sub-1", origin_jti: "jti-1" }),
+      token_type: "Bearer",
+      profile: { sub: "sub-1", iss: "https://acme-test.auth.example.com", aud: "example-app-client", exp: 0, iat: 0 },
+      expires_at: Math.floor(Date.now() / 1000),
+    });
+    expect(await apiSessionOf(authOf(async () => user))()).toBeNull();
+  });
+
+  it.each([
+    ["利用者が無い", null],
+    ["期限切れ", { access_token: jwt({ sub: "sub-1", origin_jti: "jti-1" }), expired: true }],
+    ["claim を読めない", { access_token: "not-a-jwt", expired: false }],
+    ["origin_jti が無い", { access_token: jwt({ sub: "sub-1" }), expired: false }],
+  ])("%s なら null を返す", async (_label, user) => {
+    expect(await apiSessionOf(authOf(async () => user))()).toBeNull();
+  });
+});
+
+describe("ready の API の出所", () => {
+  it("設定の api_url と、画面を開いたセッションと、呼ぶたびに読み直すセッションを返す", async () => {
+    const token = jwt({ sub: "sub-1", origin_jti: "jti-1" });
+    const s = setup({ user: { access_token: token, expired: false } });
+    const state = await boot(s.deps);
+    if (state.kind !== "ready") throw new Error("ready でない");
+    const opened = { userId: "sub-1", fingerprint: await sessionFingerprint("sub-1", "jti-1") };
+    expect(state.api.baseUrl).toBe(CONFIG.api_url);
+    expect(state.api.opened).toEqual(opened);
+    expect(await state.api.session()).toEqual({ accessToken: token, ...opened });
+
+    // 画面を開いた後に別の利用者へ替わっても、画面を開いたセッションは替わらない
+    const other = jwt({ sub: "sub-2", origin_jti: "jti-2" });
+    s.auth.getUser.mockResolvedValue({ access_token: other, expired: false });
+    expect(await state.api.session()).toMatchObject({ accessToken: other, userId: "sub-2" });
+    expect(state.api.opened).toEqual(opened);
+  });
+
+  it("サインインの戻りでは、戻りで受けた token のセッションを画面を開いたセッションにする", async () => {
+    const s = setup({ href: "https://app.example.com/?code=abc&state=xyz", returnTo: "/me" });
+    const token = jwt({ sub: "sub-3", origin_jti: "jti-3" });
+    s.auth.signinRedirectCallback.mockResolvedValue({ access_token: token, expired: false, state: { returnTo: "/me" } });
+    const state = await boot(s.deps);
+    if (state.kind !== "ready") throw new Error("ready でない");
+    expect(state.api.opened).toEqual({ userId: "sub-3", fingerprint: await sessionFingerprint("sub-3", "jti-3") });
+  });
+
+  it("claim を読めない token では、画面を開いたセッションをどのセッションとも一致しない値にする", async () => {
+    const state = await boot(setup({ user: { access_token: "tok", expired: false } }).deps);
+    if (state.kind !== "ready") throw new Error("ready でない");
+    expect(state.api.opened).toEqual({ userId: "", fingerprint: "" });
+    expect(await state.api.session()).toBeNull();
   });
 });

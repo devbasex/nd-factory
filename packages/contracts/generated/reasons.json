@@ -740,6 +740,14 @@
       {
         "code": "in_progress",
         "status": 409
+      },
+      {
+        "code": "project_transfer_in_progress",
+        "status": 409
+      },
+      {
+        "code": "credential_rotation_in_progress",
+        "status": 409
       }
     ],
     "project_transfers.accept": [
@@ -863,6 +871,30 @@
       },
       {
         "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "monthly_cap_reached",
+        "status": 403
+      },
+      {
+        "code": "place_not_allowed",
+        "status": 403
+      },
+      {
+        "code": "inference_not_allowed",
+        "status": 403
+      },
+      {
+        "code": "currency_mismatch",
+        "status": 403
+      },
+      {
+        "code": "project_transfer_in_progress",
+        "status": 409
+      },
+      {
+        "code": "credential_rotation_in_progress",
         "status": 409
       }
     ],
@@ -1580,6 +1612,22 @@
       {
         "code": "in_progress",
         "status": 409
+      },
+      {
+        "code": "organizer_limit",
+        "status": 409
+      },
+      {
+        "code": "project_transfer_in_progress",
+        "status": 409
+      },
+      {
+        "code": "credential_rotation_in_progress",
+        "status": 409
+      },
+      {
+        "code": "monthly_cap_reached",
+        "status": 403
       }
     ],
     "organizers.close": [
@@ -1602,6 +1650,18 @@
       {
         "code": "state_mismatch",
         "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "organizer_owner_only",
+        "status": 403
       }
     ],
     "organizers.resume": [
@@ -1624,6 +1684,34 @@
       {
         "code": "state_mismatch",
         "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "organizer_owner_only",
+        "status": 403
+      },
+      {
+        "code": "organizer_limit",
+        "status": 409
+      },
+      {
+        "code": "project_transfer_in_progress",
+        "status": 409
+      },
+      {
+        "code": "credential_rotation_in_progress",
+        "status": 409
+      },
+      {
+        "code": "monthly_cap_reached",
+        "status": 403
       }
     ],
     "organizer_messages.list": [
@@ -1668,6 +1756,10 @@
       {
         "code": "in_progress",
         "status": 409
+      },
+      {
+        "code": "organizer_owner_only",
+        "status": 403
       }
     ],
     "organizer_messages.withdraw": [
@@ -1690,6 +1782,14 @@
       {
         "code": "state_mismatch",
         "status": 409
+      },
+      {
+        "code": "already_delivered",
+        "status": 409
+      },
+      {
+        "code": "organizer_owner_only",
+        "status": 403
       }
     ],
     "issue_requests.create": [

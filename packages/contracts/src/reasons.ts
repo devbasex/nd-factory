@@ -11,6 +11,8 @@ export type ReasonDef = {
   readonly code: string;
   readonly status: ReasonStatus;
   readonly when: ReasonWhen;
+  // 権限の喪失を示さない理由（役割の不足・使える量の上限・置き場の不許可など）の印。true だけを書き、省けば偽
+  readonly keepsAccess?: true;
 };
 
 // 理由のコードの形
@@ -38,7 +40,7 @@ export const REQUEST_REASONS = [
 export const ITEM_REASONS = [
   { code: "item_invalid", status: 400, when: "always" },
   { code: "not_found", status: 404, when: "always" },
-  { code: "role_insufficient", status: 403, when: "always" },
+  { code: "role_insufficient", status: 403, when: "always", keepsAccess: true },
   { code: "human_only", status: 403, when: "human_only_per_item" },
   { code: "version_mismatch", status: 409, when: "write" },
   { code: "state_mismatch", status: 409, when: "write" },
@@ -57,7 +59,7 @@ export const problemBody = z.strictObject({
 
 export type RequestReasonCode = (typeof REQUEST_REASONS)[number]["code"];
 
-const REQUEST_REASON_STATUS = new Map<string, number>(REQUEST_REASONS.map((r) => [r.code, r.status]));
+const REQUEST_REASON_STATUS = new Map<string, ReasonStatus>(REQUEST_REASONS.map((r) => [r.code, r.status]));
 
 // 本文の理由が正本に登録した状態と合い、本文の status が HTTP の状態と同じとき、その本文を返す。合わなければ null
 // （中継が返した 502 の本文などは API が返した正規の失敗とみなさない）
@@ -66,4 +68,19 @@ export function requestProblemOf(httpStatus: number, body: unknown): z.infer<typ
   if (!parsed.success) return null;
   const { status, reason } = parsed.data;
   return status === httpStatus && REQUEST_REASON_STATUS.get(reason) === status ? parsed.data : null;
+}
+
+export type ItemReasonCode = (typeof ITEM_REASONS)[number]["code"];
+
+const ITEM_REASON_STATUS = new Map<string, ReasonStatus>(ITEM_REASONS.map((r) => [r.code, r.status]));
+
+// 要求全体の誤りの応答（HTTP の状態と problem の本文）。状態は理由の表（REQUEST_REASONS）から引き、手で写さない
+export function requestProblem(code: RequestReasonCode): { status: ReasonStatus; body: z.infer<typeof problemBody> } {
+  const status = REQUEST_REASON_STATUS.get(code) as ReasonStatus;
+  return { status, body: { type: "about:blank", status, reason: code } };
+}
+
+// 共通の理由の、アイテムの失敗の結果。状態は理由の表（ITEM_REASONS）から引き、手で写さない
+export function itemFailureOf(code: ItemReasonCode): { ok: false; status: ReasonStatus; reason: ItemReasonCode } {
+  return { ok: false, status: ITEM_REASON_STATUS.get(code) as ReasonStatus, reason: code };
 }

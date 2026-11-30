@@ -1,0 +1,210 @@
+# 入力欄の型と上限
+
+操作の定義の入力欄の形（`fields`）から `npm run generate` が作る生成物である。手で直さない。
+
+## `teams.create`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `name` | 文字列 | 必須 | 1〜100 字 |
+
+## `teams.update`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `name` | 文字列 | 必須 | 1〜100 字 |
+
+## `seats.update`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `role` | 列挙（`"owner"`・`"member"`） | 必須 | — |
+
+## `seats.delete`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `reason` | 文字列 | 任意 | 1〜10000 字 |
+
+## `invitations.create`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `email` | 文字列（email） | 必須 | 254 字まで |
+| — | `role` | 列挙（`"owner"`・`"member"`） | 必須 | — |
+
+## `invitations.delete`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `reason` | 文字列 | 任意 | 1〜10000 字 |
+
+## `projects.create`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `name` | 文字列 | 必須 | 1〜100 字 |
+| — | `primary_repository` | 文字列（形の決まり） | 必須 | — |
+| — | `sub_repositories` | 配列（文字列（形の決まり）） | 任意 | 10 件まで |
+
+## `projects.update`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `name` | 文字列 | 必須 | 1〜100 字 |
+
+## `repositories.add`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `github_repo` | 文字列（形の決まり） | 必須 | — |
+
+## `repositories.remove`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `reason` | 文字列 | 任意 | 1〜10000 字 |
+
+## `project_transfers.create`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `to_team_id` | 文字列（形の決まり） | 必須 | — |
+
+## `project_transfers.delete`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `reason` | 文字列 | 任意 | 1〜10000 字 |
+
+## `projects.close`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `reason` | 文字列 | 任意 | 1〜10000 字 |
+
+## `issue_candidates.list`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `query` | 文字列 | 任意 | 1〜100 字 |
+
+## `sprints.create`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `issues` | 配列（文字列（形の決まり）） | 必須 | 1〜20 件 |
+| — | `lanes` | 配列（オブジェクト） | 任意 | 20 件まで |
+
+## `sprints.cancel`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `reason` | 文字列 | 任意 | 1〜10000 字 |
+
+## `approvals.answer`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| `answer` = `"approved"` | `answer` | 定数 `"approved"` | 必須 | — |
+| `answer` = `"approved"` | `drop_issues` | 配列（整数） | 任意 | 1〜20 件 |
+| `answer` = `"request_changes"` | `answer` | 定数 `"request_changes"` | 必須 | — |
+| `answer` = `"request_changes"` | `reason` | 文字列 | 必須 | 1〜10000 字 |
+| `answer` = `"request_changes"` | `drop_issues` | 配列（整数） | 任意 | 1〜20 件 |
+| `answer` = `"rejected"`・`"retry"`・`"finish"`・`"cancel"` | `answer` | 列挙（`"rejected"`・`"retry"`・`"finish"`・`"cancel"`） | 必須 | — |
+| `answer` = `"rejected"`・`"retry"`・`"finish"`・`"cancel"` | `reason` | 文字列 | 任意 | 1〜10000 字 |
+| `answer` = `"rejected"`・`"retry"`・`"finish"`・`"cancel"` | `drop_issues` | 配列（整数） | 任意 | 1〜20 件 |
+
+## `questions.answer`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| `mode` = `"choice"` | `mode` | 定数 `"choice"` | 必須 | — |
+| `mode` = `"choice"` | `choice_id` | 文字列 | 必須 | 1〜100 字 |
+| `mode` = `"choice"` | `reason` | 文字列 | 任意 | 1〜10000 字 |
+| `mode` = `"text"` | `mode` | 定数 `"text"` | 必須 | — |
+| `mode` = `"text"` | `text` | 文字列 | 必須 | 1〜10000 字 |
+
+## `delegations.create`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `client_name` | 文字列 | 必須 | 1〜64 字 |
+| — | `kind` | 列挙（`"read"`・`"run"`・`"manage"`） | 必須 | — |
+| — | `project_ids` | 配列（文字列（形の決まり）） | 必須 | 1〜100 件 |
+| — | `expires_at` | 文字列（date-time） | 必須 | — |
+
+## `delegations.revoke`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `reason` | 文字列 | 任意 | 1〜2000 字 |
+
+## `execution_settings.update`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `place` | 列挙（`"hosted"`・`"machine"`） | 必須 | — |
+| — | `inference` | 列挙（`"managed"`・`"byok"`） | 必須 | — |
+
+## `model_keys.create`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `provider` | 文字列 | 必須 | 1〜64 字 |
+| — | `key` | 文字列 | 必須 | 1〜4096 字 |
+
+## `model_keys.delete`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `reason` | 文字列 | 任意 | 1〜10000 字 |
+
+## `machines.delete`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `removal_kind` | 列挙（`"no_longer_used"`・`"compromised"`） | 必須 | — |
+| — | `reason` | 文字列 | 任意 | 1〜10000 字 |
+
+## `spend_caps.update`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `amount` | 整数 | 必須 | 0〜10000000000 |
+
+## `audit_records.list`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `project_id` | 文字列（形の決まり） | 任意 | — |
+| — | `actor` | 文字列（形の決まり） | 任意 | — |
+| — | `entry` | 列挙（`"screen"`・`"api"`・`"mcp"`・`"runner"`・`"machine"`・`"github"`・`"scheduled"`・`"db_setup"`） | 任意 | — |
+| — | `from` | 文字列（date-time） | 任意 | — |
+| — | `to` | 文字列（date-time） | 任意 | — |
+
+## `organizers.create`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `project_id` | 文字列（形の決まり） | 必須 | — |
+| — | `title` | 文字列 | 必須 | 1〜200 字 |
+
+## `organizers.close`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `reason` | 文字列 | 任意 | 1〜2000 字 |
+
+## `organizer_messages.create`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `kind` | 列挙（`"instruction"`・`"question"`・`"issue_request"`） | 必須 | — |
+| — | `body` | 文字列 | 必須 | 1〜8000 字 |
+
+## `organizer_messages.withdraw`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `reason` | 文字列 | 任意 | 1〜2000 字 |

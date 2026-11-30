@@ -2,23 +2,24 @@
 import { createClock } from "@nd-factory/core/clock";
 import { beforeEach, describe, expect, it } from "vitest";
 import { seal, tagOf, unseal } from "../../src/offline/crypto.ts";
-import { createOwner, type DeviceDb, deleteDeviceDb, type OutboxRow } from "../../src/offline/db.ts";
-import { createOutbox, type Draft, type OutboxBody } from "../../src/offline/outbox.ts";
+import { createOwner, type DeviceDb, deleteDeviceDb, type HeldRow, type OutboxRow } from "../../src/offline/db.ts";
+import { createOutbox, type Draft, localIdOf, type OutboxBody } from "../../src/offline/outbox.ts";
 import { quarantinePending, restoreQuarantined } from "../../src/offline/quarantine.ts";
 import { freshIndexedDb, openDb, signedIn, USER } from "./support.ts";
+import { drafted } from "./drafts.ts";
 
 // 送る列の行（主キー・対象・種類・プロジェクトのタグと暗号文）の作り方を、足すときと隔離から戻すときの両方で固定する
 
 beforeEach(freshIndexedDb);
 
-const confirm = (targetId: string, projectId: string | null = "p-example"): Draft => ({
+const confirm = (targetId: string, projectId: string | null = "p-example"): Draft => drafted({
   operation: "approvals.answer",
   targetId,
   projectId,
   input: { reason: targetId },
   check: { version: 1, material_digest: "sha256:example" },
 });
-const queued = (text: string, projectId: string | null = "p-example"): Draft => ({
+const queued = (text: string, projectId: string | null = "p-example"): Draft => drafted({
   operation: "organizer_messages.create",
   targetId: "org-example",
   projectId,
@@ -28,11 +29,11 @@ const queued = (text: string, projectId: string | null = "p-example"): Draft => 
 type Keys = { key: CryptoKey; tagKey: CryptoKey };
 
 // 行が本文から作った列だけを持ち、その値が本文から作ったタグであること
-async function expectRowOf(row: OutboxRow, keys: Keys, body: OutboxBody, kind: OutboxRow["kind"]) {
-  const { holdReason: _reason, ...columns } = row as OutboxRow & { holdReason?: unknown };
+async function expectRowOf(row: OutboxRow | HeldRow, keys: Keys, body: OutboxBody, kind: OutboxRow["kind"]) {
+  const { holdReason: _reason, ...columns } = row as (OutboxRow | HeldRow) & { holdReason?: unknown };
   const expected = ["answerTag", "data", "iv", "kind", "targetTag", ...(body.projectId === null ? [] : ["projectTag"])];
   expect(Object.keys(columns).sort()).toEqual(expected.sort());
-  expect(row.answerTag).toBe(await tagOf(keys.tagKey, body.idempotencyKey));
+  expect(row.answerTag).toBe(await tagOf(keys.tagKey, localIdOf(body)));
   expect(row.targetTag).toBe(await tagOf(keys.tagKey, body.operation, body.targetId));
   expect(row.kind).toBe(kind);
   if (body.projectId === null) expect("projectTag" in row).toBe(false);
@@ -58,13 +59,15 @@ async function recreate(db: DeviceDb) {
 }
 
 describe("足すときの送る列の行", () => {
-  it("確定待ちは、冪等キー・操作と対象・プロジェクトのタグと、押した時点の本文の暗号文を持つ", async () => {
+  it("確定待ちは、件の識別子・操作と対象・プロジェクトのタグと、押した時点の本文の暗号文を持つ", async () => {
     const { db, keys, owner, outbox } = await setup();
-    const item = await outbox.enqueue(owner, { ...confirm("a"), pressedFloor: 42 });
+    const draft = confirm("a");
+    const item = await outbox.enqueue(owner, { ...draft, pressedFloor: 42 });
     const row = (await db.get("outbox", item.answerTag))!;
+    // 件は共通の組み立てが作ったアイテム・識別子・キーをそのまま持ち、送る列はキーを作らない
+    expect(row.answerTag).toBe(await tagOf(keys.tagKey, draft.localId));
     const body: OutboxBody = {
-      ...confirm("a"),
-      idempotencyKey: item.idempotencyKey,
+      ...draft,
       pressedAt: 7_000,
       pressedFloor: 42,
       seq: item.seq,
@@ -79,18 +82,20 @@ describe("足すときの送る列の行", () => {
 
   it("キャッシュして送る件は kind が queued で、押した下限が無ければ null を入れる", async () => {
     const { db, keys, owner, outbox } = await setup();
-    const item = await outbox.enqueue(owner, queued("hello"));
+    const draft = queued("hello");
+    const item = await outbox.enqueue(owner, draft);
     const row = (await db.get("outbox", item.answerTag))!;
-    await expectRowOf(row, keys, { ...queued("hello"), idempotencyKey: item.idempotencyKey, pressedAt: 7_000, pressedFloor: null, seq: item.seq, sendStarted: false, sentAt: null }, "queued");
+    await expectRowOf(row, keys, { ...draft, pressedAt: 7_000, pressedFloor: null, seq: item.seq, sendStarted: false, sentAt: null }, "queued");
     db.close();
   });
 
   it("プロジェクトの無い件は projectTag の列を持たない", async () => {
     const { db, keys, owner, outbox } = await setup();
-    const item = await outbox.enqueue(owner, queued("no-project", null));
+    const draft = queued("no-project", null);
+    const item = await outbox.enqueue(owner, draft);
     const row = (await db.get("outbox", item.answerTag))!;
     expect("projectTag" in item).toBe(false);
-    await expectRowOf(row, keys, { ...queued("no-project", null), idempotencyKey: item.idempotencyKey, pressedAt: 7_000, pressedFloor: null, seq: item.seq, sendStarted: false, sentAt: null }, "queued");
+    await expectRowOf(row, keys, { ...draft, pressedAt: 7_000, pressedFloor: null, seq: item.seq, sendStarted: false, sentAt: null }, "queued");
     db.close();
   });
 
@@ -124,7 +129,7 @@ describe("隔離から戻すときの送る列の行", () => {
       const { answerTag: _a, targetTag: _t, kind: _k, projectTag: _p, iv: _iv, ...body } = item;
       return body;
     };
-    const restored = new Map<string, { row: OutboxRow; store: string; reason?: string }>();
+    const restored = new Map<string, { row: OutboxRow | HeldRow; store: string; reason?: string }>();
     for (const row of await db.getAll("outbox")) restored.set(row.answerTag, { row, store: "outbox" });
     for (const row of await db.getAll("held")) restored.set(row.answerTag, { row, store: "held", reason: row.holdReason });
     expect(restored.size).toBe(4);
@@ -137,7 +142,7 @@ describe("隔離から戻すときの送る列の行", () => {
     ] as const;
     const seqs: number[] = [];
     for (const c of cases) {
-      const found = restored.get(await tagOf(keys.tagKey, c.item.idempotencyKey))!;
+      const found = restored.get(await tagOf(keys.tagKey, localIdOf(c.item)))!;
       expect(found).toBeDefined();
       expect(found.store).toBe(c.store);
       expect(found.reason).toBe(c.reason);

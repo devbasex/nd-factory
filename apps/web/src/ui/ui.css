@@ -241,6 +241,12 @@ textarea {
 }
 
 /* スマートフォン: 行き先は画面の下の帯 */
+.nd-banner [data-notice] {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
 .nd-body > main {
   padding: var(--space-4);
   padding-block-end: calc(var(--size-target-min) + var(--space-8));
@@ -374,4 +380,201 @@ textarea {
 .nd-actions {
   list-style: none;
   padding: 0;
+}
+
+/* オーガナイザーの一覧と会話（R2・R15）。狭い幅では一覧だけを出し、会話は R15 で開く */
+.nd-organizer-list {
+  list-style: none;
+  padding: 0;
+}
+.nd-organizer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  border-block-end: 1px solid var(--color-border);
+}
+/* 承認待ちの一覧の行。行の全体を押せるリンクにする */
+.nd-queue {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.nd-queue-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  min-block-size: 44px;
+  padding-block: 0.5rem;
+  color: inherit;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.nd-queue li + li {
+  border-block-start: 1px solid;
+}
+
+.nd-organizers-chat {
+  display: none;
+}
+/* スマートフォンの幅で最後に開いた会話があれば、一覧の代わりにその会話を出す */
+.nd-organizers[data-opened] .nd-organizers-list {
+  display: none;
+}
+.nd-organizers[data-opened] .nd-organizers-chat {
+  display: block;
+}
+.nd-chat-flow {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.nd-msg {
+  max-inline-size: 100%;
+}
+.nd-msg[data-kind="human"] {
+  align-self: flex-end;
+  text-align: end;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-inline-end-width: 4px;
+  border-radius: var(--radius-base);
+}
+.nd-msg[data-kind="answer"] {
+  align-self: flex-start;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+}
+.nd-msg[data-kind="line"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-note);
+  color: var(--color-muted);
+}
+.nd-msg[data-kind="boxed"] {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+}
+.nd-msg[data-kind="state"] {
+  align-self: center;
+  font-size: var(--font-size-note);
+  color: var(--color-muted);
+}
+.nd-msg-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.nd-msg-menu > summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--font-size-note);
+  color: var(--color-muted);
+  cursor: pointer;
+}
+.nd-msg-menu > button {
+  display: block;
+  margin-inline-start: auto;
+}
+.nd-msg-state,
+.nd-chat-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.nd-chat-head {
+  justify-content: flex-start;
+}
+/* 入力欄は会話の下端に固定する。スマートフォンの幅では、画面の下の帯の行き先の上に置く */
+.nd-chat {
+  --nd-chat-bottom: calc(var(--size-target-min) + var(--space-4) + env(safe-area-inset-bottom));
+}
+.nd-composer {
+  position: sticky;
+  inset-block-end: var(--nd-chat-bottom);
+  background: var(--color-surface);
+  border-block-start: 1px solid var(--color-border);
+  padding-block: var(--space-2);
+}
+.nd-chat-end {
+  scroll-margin-block-end: var(--nd-chat-bottom);
+}
+.nd-composer textarea {
+  min-block-size: calc(var(--size-target-min) * 2);
+}
+@media (min-width: 640px) {
+  .nd-organizers {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    gap: var(--space-4);
+  }
+  .nd-organizers-chat {
+    display: block;
+  }
+  .nd-organizers[data-opened] .nd-organizers-list {
+    display: block;
+  }
+  .nd-organizers-back {
+    display: none;
+  }
+  /* 左の帯の幅では下の帯が無い。右の段の会話は、一覧を画面の外へ送らないように流れの中だけをスクロールする */
+  .nd-chat {
+    --nd-chat-bottom: 0px;
+  }
+  .nd-organizers-chat .nd-chat-flow {
+    max-block-size: 50vh;
+    overflow-y: auto;
+  }
+}
+
+/* 答えの欄は箱を作らない。固定の帯が動ける範囲（包む箱）を画面の本文の全体にし、
+   答えの欄が画面の外にある間に帯が欄の頭まで引き上がって、課題や選択肢の上へ重ならないようにする */
+.nd-answers {
+  display: contents;
+}
+/* 承認の詳細と問いの答え。スマートフォンの幅では、画面の下の帯の上に固定する */
+.nd-answer-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+}
+@media (max-width: 639px) {
+  .nd-answer-bar {
+    position: sticky;
+    inset-block-end: calc(var(--size-target-min) + var(--space-4) + env(safe-area-inset-bottom));
+    background: var(--color-ground);
+  }
+}
+.nd-choices {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.nd-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--size-target-min);
+}
+.nd-choice input {
+  inline-size: var(--size-target-min);
+  block-size: var(--size-target-min);
+  flex: none;
+}
+.nd-choice .nd-note {
+  display: block;
 }

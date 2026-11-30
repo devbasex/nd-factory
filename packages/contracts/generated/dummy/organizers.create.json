@@ -1,0 +1,103 @@
+{
+  "operation": "organizers.create",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c010",
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c011",
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c012",
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c013",
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c014",
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011"
+      }
+    }
+  ],
+  "empty": null,
+  "edge": [],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "version_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "state_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 422,
+      "reason": "idempotency_key_reused"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "in_progress"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "organizer_limit"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "project_transfer_in_progress"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "credential_rotation_in_progress"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "monthly_cap_reached"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

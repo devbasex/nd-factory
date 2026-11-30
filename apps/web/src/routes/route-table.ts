@@ -3,12 +3,12 @@ import { ROUTE_OPERATIONS } from "./route-operations.generated.ts";
 
 // 画面マップの表。ルーター・ナビゲーション・e2e・操作の対応の検査がこの表を読む
 
-type RouteId = keyof typeof ROUTE_OPERATIONS;
+export type RouteId = keyof typeof ROUTE_OPERATIONS;
 type RouteGroup = "signin" | "main" | "project" | "team" | "me";
 export type NavId = "organizers" | "approvals" | "sprints" | "settings";
 
-export type RouteDef = {
-  readonly id: RouteId;
+export type RouteDef<R extends RouteId = RouteId> = {
+  readonly id: R;
   readonly path: string;
   readonly group: RouteGroup;
   readonly titleKey: MessageKey;

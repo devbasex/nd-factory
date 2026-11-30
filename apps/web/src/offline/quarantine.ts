@@ -1,6 +1,6 @@
 import { type DBSchema, openDB } from "idb";
 import { tagOf, unseal } from "./crypto.ts";
-import { type DeviceDb, type HeldRow, type HoldReason, nextSeq, type OutboxRow, readOwner } from "./db.ts";
+import { type DeviceDb, type HeldRow, type HoldReason, nextSeq, readOwner } from "./db.ts";
 import { type OutboxBody, outboxRowOf } from "./outbox.ts";
 
 // データベースを消す必要があるのに、持ち主が破棄を確認していない件を、別の IndexedDB に暗号文のまま残す（IW7・IW13）
@@ -109,10 +109,12 @@ export async function restoreQuarantined(db: DeviceDb, userId: string): Promise<
       for (const { item, body } of readable.sort((a, b) => a.body.seq - b.body.seq)) {
         const next: OutboxBody = { ...body, seq: await nextSeq(db) };
         // 答えの ID から作り直すので、やり直しても 2 件にならない
-        const row = await outboxRowOf(current, next, item.kind);
         const destination = destinationOf(item, body);
-        if (destination === "outbox") await db.put("outbox", row);
-        else await db.put("held", { ...row, holdReason: destination });
+        if (destination === "outbox" && item.kind !== "direct") await db.put("outbox", await outboxRowOf(current, next, item.kind));
+        else {
+          const row = await outboxRowOf(current, next, item.kind);
+          await db.put("held", { ...row, holdReason: destination === "outbox" ? "restored" : destination });
+        }
         await removeItems(q, owner.ownerTag, [item.answerTag]);
       }
     }
@@ -135,7 +137,7 @@ export async function rollbackQuarantine(db: DeviceDb): Promise<void> {
 }
 
 type Unreadable = {
-  items: ReadonlyArray<{ answerTag: string; kind: OutboxRow["kind"] }>;
+  items: ReadonlyArray<{ answerTag: string; kind: HeldRow["kind"] }>;
   discard: (answerTag: string) => Promise<"deleted" | "kept" | "stale">;
 };
 
@@ -162,7 +164,7 @@ export async function unreadableQuarantine(
   if (seen === null) return "stale";
 
   const items = await withQuarantine(async (q) => {
-    const found: { answerTag: string; kind: OutboxRow["kind"] }[] = [];
+    const found: { answerTag: string; kind: HeldRow["kind"] }[] = [];
     for (const owner of await ownersOf(q, userId)) {
       for (const item of await q.getAllFromIndex("items", "ownerTag", owner.ownerTag)) {
         const readable = await unseal(owner.key, item).then(
