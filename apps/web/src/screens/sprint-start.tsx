@@ -38,6 +38,7 @@ const FILTER = "issue_candidates.list";
 const CAP_REASONS: ReadonlySet<string> = new Set(["monthly_cap_reached", "place_not_allowed", "inference_not_allowed", "currency_mismatch"]);
 
 // リポジトリごとの見出しの並び。リポジトリは候補に初めて出た順、その中は NDF の棚卸しの順位の順、順位が無ければ GitHub の更新の新しい順
+/** @internal */
 export function groupCandidates(rows: readonly Candidate[]): { repository: string; rows: Candidate[] }[] {
   const groups = new Map<string, Candidate[]>();
   for (const row of rows) groups.set(row.repository, [...(groups.get(row.repository) ?? []), row]);
@@ -52,11 +53,13 @@ export function groupCandidates(rows: readonly Candidate[]): { repository: strin
 
 // 選んだ課題のリポジトリごとのレーン。並びは選んだ課題に初めて出た順
 const repositoryOf = (issue: string) => issue.slice(0, issue.lastIndexOf("#"));
+/** @internal */
 export function lanesOf(issues: readonly string[]): string[] {
   return [...new Set(issues.map(repositoryOf))];
 }
 
 // after の先をたどって lane に戻るか（輪になる順は付けられない）
+/** @internal */
 export function makesCycle(after: Readonly<Record<string, string>>, lane: string, before: string): boolean {
   const seen = new Set<string>();
   for (let at: string | undefined = before; at !== undefined && at !== ""; at = after[at]) {
