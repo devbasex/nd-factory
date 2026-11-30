@@ -839,17 +839,23 @@ async function showOverlaid<R extends RouteId, T>(
   });
 }
 
+type FoundSnapshot = Extract<Awaited<ReturnType<NonNullable<ScreenIo["device"]>["readSnapshot"]>>, { kind: "value" }>;
+
+// 写しの値を、読み直し済みで続きの無い行ありの状態にする
+function storedRowsOf(kind: SnapshotKind, ops: string[], found: FoundSnapshot): Inner {
+  return {
+    state: { kind: "rows", value: partsOf(ops, found.value), stale: false, failedAt: null, generation: found.generation },
+    projects: projectIdsOf(kind, found.value),
+    cursors: {},
+  };
+}
+
 // apply が退けた応答の後に、写しに残った値を出し直す
 async function showStored<R extends RouteId, T>(spec: ReadSpec<R, T>, io: ScreenIo, ops: string[], set: Setter): Promise<void> {
   if (io.device === null || spec.snapshot === undefined) return;
   const found = await io.device.readSnapshot(spec.snapshot.kind, spec.snapshot.targetId);
-  if (found.kind === "value") {
-    set({
-      state: { kind: "rows", value: partsOf(ops, found.value), stale: false, failedAt: null, generation: found.generation },
-      projects: projectIdsOf(spec.snapshot.kind, found.value),
-      cursors: {},
-    });
-  } else if (found.kind === "held") set({ ...LOADING, state: { kind: "held" } });
+  if (found.kind === "value") set(storedRowsOf(spec.snapshot.kind, ops, found));
+  else if (found.kind === "held") set({ ...LOADING, state: { kind: "held" } });
   else if (found.kind === "none") set({ ...LOADING, state: { kind: "notFound" } });
 }
 
