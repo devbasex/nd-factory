@@ -28,7 +28,7 @@
     },
     {
       "id": "T4",
-      "title": "見直しの決定を残し未決 R1 の決定を要求仕様書へ反映する",
+      "title": "見直しの決定を残し未決 R1・R2 の決定を要求仕様書へ反映する",
       "files": ["docs/design/decisions.md", "docs/requirements.md"],
       "lines": 120,
       "criteria": ["261:1", "261:2", "261:3", "261:4", "261:6"],
