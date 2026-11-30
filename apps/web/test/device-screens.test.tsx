@@ -65,6 +65,7 @@ function fakeView(initial: Partial<DeviceSnapshot> = {}) {
       withdraw: vi.fn(async () => "removed" as const),
       remember: vi.fn(async () => {}),
       sent: async () => {},
+      pending: async () => [],
       subscribe: () => () => {},
     },
     idle: async () => {},

@@ -3,7 +3,8 @@ import { idOf } from "../ids.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../operation.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
-import { pageItem } from "./paging.ts";
+import { pageItem, projectsItem } from "./paging.ts";
+import { APPROVAL_A, byProject, list, ORG_ACTIVE, PROJECT_A, PROJECT_B, QUESTION_A, SPRINT_A, uuid } from "./samples.ts";
 
 // F24・F25: オーガナイザーと会話、オーガナイザーのランナー・手元のマシン向けの HTTP のルート（受け持つ子 #10。
 // docs/design-process/issue-24/plan.md の L2）。専用の委任だけが呼べる issue_requests.create の制限（I24）の印は、
@@ -40,6 +41,8 @@ const organizerRow = z.strictObject({
   inflight_message_id: idOf("msg").nullable(),
   waiting_count: z.int().min(0),
   last_message: z.strictObject({ summary: z.string().max(200), at }).nullable(),
+  // stopped になった時刻（承認待ちの一覧の「止まった時刻」）と、終わった時刻
+  stopped_at: at.nullable(),
   ended_at: at.nullable(),
   version: z.int().min(1),
 });
@@ -102,20 +105,9 @@ const OWNER_ONLY = { code: "organizer_owner_only", status: 403, when: "always", 
 
 // ---- 見本 ----
 
-const uuid = (n: number): string => `01935b4e-7c2a-7d10-8f3e-${n.toString(16).padStart(12, "0")}`;
-
-// projects.list の見本のプロジェクト
-const PROJECT_A = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
-const PROJECT_B = "prj_01935b4e-7c2a-7d10-8f3e-00000000a012";
-
 /** ダミーのサインインした利用者の ID。見本のオーガナイザーの多くはこの利用者が立てた（ダミーのクライアントの利用者の読み出しと同じ値） */
 export const SAMPLE_SELF_ID = `usr_${uuid(0xb001)}`;
 const OTHER_USER = `usr_${uuid(0xb002)}`;
-
-const ORG_ACTIVE = `org_${uuid(0xc001)}`;
-const SPRINT = `spr_${uuid(0xd001)}`;
-const APPROVAL = `apr_${uuid(0xd002)}`;
-const QUESTION = `qst_${uuid(0xd003)}`;
 
 const organizer = (n: number, over: Partial<OrganizerRow>): OrganizerRow => ({
   organizer_id: `org_${uuid(0xc000 + n)}`,
@@ -127,6 +119,7 @@ const organizer = (n: number, over: Partial<OrganizerRow>): OrganizerRow => ({
   inflight_message_id: null,
   waiting_count: 0,
   last_message: { summary: "作り物の項目の要約", at: "2026-01-02T02:00:00.000Z" },
+  stopped_at: null,
   ended_at: null,
   version: 1,
   ...over,
@@ -137,7 +130,7 @@ const organizer = (n: number, over: Partial<OrganizerRow>): OrganizerRow => ({
 const ORGANIZERS: OrganizerRow[] = [
   organizer(1, { title: "ログイン画面の課題を進める", inflight_message_id: `msg_${uuid(0xe008)}`, waiting_count: 1, last_message: { summary: "設計の承認を待っています", at: "2026-01-02T02:50:00.000Z" } }),
   organizer(2, { title: "請求の画面を直す", project_id: PROJECT_B, state: "paused", last_message: { summary: "入力を待つ間に休止しました", at: "2026-01-02T01:00:00.000Z" } }),
-  organizer(3, { title: "検索の速さを上げる", state: "stopped", stop_reason: "usage_limit", last_message: { summary: "使える量の上限で止まりました", at: "2026-01-01T22:00:00.000Z" } }),
+  organizer(3, { title: "検索の速さを上げる", state: "stopped", stop_reason: "usage_limit", stopped_at: "2026-01-01T22:00:00.000Z", last_message: { summary: "使える量の上限で止まりました", at: "2026-01-01T22:00:00.000Z" } }),
   organizer(4, { title: "通知の文言をそろえる", state: "ended", ended_at: "2025-12-31T03:04:05.000Z", last_message: null }),
   organizer(5, { title: "古いレーンを片づける", state: "ended", ended_at: "2025-12-20T03:04:05.000Z", last_message: null }),
   organizer(6, { title: "API の型を見直す", created_by: OTHER_USER, last_message: { summary: "作り物の答え", at: "2026-01-02T02:30:00.000Z" } }),
@@ -172,7 +165,7 @@ const message = (n: number, over: Partial<MessageRow>): MessageRow => ({
 const ANSWER = [
   "ログイン画面の課題を 2 つに分けました。",
   "",
-  `- [スプリントの詳細](/p/${PROJECT_A}/sprints/${SPRINT})`,
+  `- [スプリントの詳細](/p/${PROJECT_A}/sprints/${SPRINT_A})`,
   "- [課題](https://github.com/acme/web/issues/12)",
   "- [外のページ](https://example.com/acme)",
   "- [スクリプト](javascript:alert(1))",
@@ -186,11 +179,11 @@ const ANSWER = [
 const MESSAGES: MessageRow[] = [
   message(1, { body: "ログイン画面の課題を進めてください", author_name: "acme", delivered_at: "2026-01-02T02:16:00.000Z" }),
   message(2, { kind: "answer", body: ANSWER }),
-  message(3, { kind: "phase_report", body: "設計から実装へ進みました", sprint_id: SPRINT }),
-  message(4, { kind: "lane_event", body: "レーン 1 が始まりました", sprint_id: SPRINT }),
-  message(5, { kind: "approval_waiting", body: "設計の承認", approval_id: APPROVAL }),
+  message(3, { kind: "phase_report", body: "設計から実装へ進みました", sprint_id: SPRINT_A }),
+  message(4, { kind: "lane_event", body: "レーン 1 が始まりました", sprint_id: SPRINT_A }),
+  message(5, { kind: "approval_waiting", body: "設計の承認", approval_id: APPROVAL_A }),
   // 承認待ちは待っているまま、問いは答えた後
-  message(6, { kind: "question_waiting", body: "課題を分けますか", question_id: QUESTION, answered_at: "2026-01-02T02:42:00.000Z" }),
+  message(6, { kind: "question_waiting", body: "課題を分けますか", question_id: QUESTION_A, answered_at: "2026-01-02T02:42:00.000Z" }),
   message(7, { kind: "organizer_state", state_change: "paused" }),
   message(8, { kind: "question", body: "レビューの観点を教えてください", author_name: "acme" }),
 ];
@@ -211,18 +204,19 @@ const WITHDRAWN = Object.fromEntries(
   ]),
 );
 
-const list = <T>(items: T[]) => ({ ok: true, items, next_cursor: null });
 const one = <T>(item: T) => ({ ok: true, item });
 
 export const ORGANIZER_OPERATIONS = [
   read("organizers.list", ["F24"], {
-    item: z.strictObject(pageItem),
+    // 承認待ちの一覧は、自分が立てた止まったものを state と created_by で指して、プロジェクトごとに読む
+    item: z.strictObject({ state: organizerState.optional(), created_by: idOf("usr").optional(), ...projectsItem, ...pageItem }),
     result: okList(organizerRow),
     // 行はプロジェクトと立てた人と処理中の項目の ID も持つので、行自身の ID の項目を示す
     rowId: "organizer_id",
     examples: {
       normal: [list(ORGANIZERS)],
       edge: [list([organizer(7, { title: "t".repeat(200) })])],
+      byProject: byProject(ORGANIZERS),
       after: { "organizers.create": CREATED_ORGANIZERS },
     },
   }),

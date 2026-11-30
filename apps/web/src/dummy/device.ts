@@ -157,7 +157,9 @@ export async function openDummyDevice(
   record();
   const send: ApiSender = async (call) => {
     if (pending) return { kind: "network", owner: session };
-    if (dummySend !== undefined && !STAND_IN_NAMES.has(call.name) && call.name !== "projects.list") return dummySend(call);
+    // 仮の画面の操作の件は、アイテムに対象の ID（id）を持つ。形の決まった操作の件（同じ名前の notices.mark_read を含む）は持たない
+    const standInCall = STAND_IN_NAMES.has(call.name) && (call.items[0] as { id?: string }).id !== undefined;
+    if (dummySend !== undefined && !standInCall && call.name !== "projects.list") return dummySend(call);
     const id = (call.items[0] as { id?: string }).id;
     if (call.name !== "projects.list") {
       sent.push(id ?? "");

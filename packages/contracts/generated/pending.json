@@ -128,10 +128,6 @@
     "owner": "#6"
   },
   {
-    "operation": "sprints.list",
-    "owner": "#6"
-  },
-  {
     "operation": "sprints.get",
     "owner": "#6"
   },
@@ -148,10 +144,6 @@
     "owner": "#6"
   },
   {
-    "operation": "approvals.list",
-    "owner": "#8"
-  },
-  {
     "operation": "approvals.get",
     "owner": "#8"
   },
@@ -160,23 +152,11 @@
     "owner": "#8"
   },
   {
-    "operation": "questions.list",
-    "owner": "#8"
-  },
-  {
     "operation": "questions.get",
     "owner": "#8"
   },
   {
     "operation": "questions.answer",
-    "owner": "#8"
-  },
-  {
-    "operation": "notices.list",
-    "owner": "#8"
-  },
-  {
-    "operation": "notices.mark_read",
     "owner": "#8"
   },
   {

@@ -271,6 +271,39 @@
         "resumed": "再開しました",
         "ended": "終わりました"
       }
+    },
+    "approvals": {
+      "kinds": {
+        "design": "設計承認",
+        "release": "リリース承認",
+        "redline": "レッドライン",
+        "issueRequest": "起票の依頼",
+        "question": "問い"
+      },
+      "actions": {
+        "filter": "プロジェクトで絞る"
+      },
+      "items": {
+        "stopped": "止まったオーガナイザー",
+        "waiting": "人を待つもの",
+        "sprints": "動いているスプリント",
+        "allProjects": "すべて",
+        "unread": "未読",
+        "waitingFor": "待って {{time}}",
+        "organizer": "始めたオーガナイザー: {{title}}",
+        "lanes": "レーン {{finished}}/{{total}}",
+        "phase": "今の工程: {{phase}}"
+      },
+      "empty": {
+        "waiting": "人を待つものはありません"
+      },
+      "states": {
+        "running": "動いている",
+        "stopped": "止まった",
+        "stoppedUnread": "読めませんでした",
+        "unreadProjects_one": "読めないプロジェクトが {{count}} 件あります",
+        "unreadProjects_other": "読めないプロジェクトが {{count}} 件あります"
+      }
     }
   },
   "fields": {

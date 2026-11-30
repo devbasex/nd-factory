@@ -620,6 +620,16 @@ async function run<R extends RouteId, T>(
     }
   }
 
+  // プロジェクトごとの読み分けは、場所の一覧の写しのプロジェクトごとの写しをつないで先に出す
+  if (device !== null && spec.perProject !== undefined && (memory === null || !io.online())) {
+    const stored = await storedPerProject(spec, device);
+    if (!alive()) return;
+    if (stored !== null) {
+      shown = stored;
+      set(stored);
+    }
+  }
+
   // 2. つながっていなければ読み直さない
   if (!io.online()) {
     const readable = (spec.offline ?? "readable") === "readable" && device !== null;
@@ -935,6 +945,46 @@ async function sendPerProject<R extends RouteId>(
   return out;
 }
 
+// 写しの対象（種類と対象の ID の前置き）ごとの操作の名前
+function targetsOf<R extends RouteId>(spec: ReadSpec<R, unknown>): { kind: SnapshotKind; prefix: string; ops: string[] }[] {
+  const targets = new Map<string, { kind: SnapshotKind; prefix: string; ops: string[] }>();
+  for (const read of spec.reads) {
+    if (read.perProject === undefined) continue;
+    const { kind, prefix } = read.perProject;
+    const key = `${kind}\u0000${prefix}`;
+    const found = targets.get(key) ?? { kind, prefix, ops: [] };
+    found.ops.push(read.op);
+    targets.set(key, found);
+  }
+  return [...targets.values()];
+}
+
+// 場所の一覧の写し（そろえ方の段 1 が置く）のプロジェクトごとの写しを、操作ごとの行につなぐ。1 件も無ければ null。
+// 保留か見られない写しは足さない
+async function storedPerProject<R extends RouteId>(spec: ReadSpec<R, unknown>, device: NonNullable<ScreenIo["device"]>): Promise<Inner | null> {
+  const places = await device.readSnapshot("places", "places");
+  if (places.kind !== "value") return null;
+  const listed = (places.value as { projects?: readonly { project_id: string }[] } | null)?.projects ?? [];
+  const value: Record<string, unknown[]> = {};
+  const projects = new Set<string>();
+  for (const { project_id } of listed) {
+    for (const target of targetsOf(spec)) {
+      const found = await device.readSnapshot(target.kind, `${target.prefix}:${project_id}`);
+      if (found.kind !== "value") continue;
+      projects.add(project_id);
+      for (const [op, rows] of Object.entries(partsOf(target.ops, found.value))) {
+        if (Array.isArray(rows)) value[op] = [...(value[op] ?? []), ...rows];
+      }
+    }
+  }
+  if (projects.size === 0) return null;
+  return {
+    state: { kind: "rows", value, stale: true, failedAt: null, generation: places.generation },
+    projects: [...projects],
+    cursors: {},
+  };
+}
+
 async function runPerProject<R extends RouteId, T>(
   spec: ReadSpec<R, T>,
   client: RouteClient<R>,
@@ -1035,7 +1085,8 @@ async function runPerProject<R extends RouteId, T>(
     .map((g) => g.projectId);
   const empty = Object.values(value).every((rows) => rows.length === 0);
   const next = (gen: number): Inner => ({
-    state: empty
+    // 読めた行が 0 件でも、読めないプロジェクトがあれば数を出すので、空にしない
+    state: empty && counted.size === 0
       ? { kind: "empty", value, generation: gen }
       : { kind: "rows", value, stale: false, failedAt: null, unreadProjects: counted.size, generation: gen },
     projects: [...new Set(shownProjects)],

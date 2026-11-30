@@ -138,6 +138,17 @@ describe("画面と端末のデータ", () => {
     t.db.close();
   });
 
+  it("画面の口の pending は、確定待ちの件の対象の ID だけを返す", async () => {
+    const t = await setup();
+    const stop = t.view.start();
+    await t.connect(false);
+    await t.view.press(t.draft("q-1"));
+    await t.view.press(t.draft("n-1", "notices.mark_read"));
+    expect(await t.view.screen.pending()).toEqual(["q-1"]);
+    stop();
+    t.db.close();
+  });
+
   it("つながっているときに押すと、30 秒を待たずに送る", async () => {
     const t = await setup();
     await t.view.press(t.draft("q-1"));

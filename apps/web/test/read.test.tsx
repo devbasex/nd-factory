@@ -150,6 +150,7 @@ function deviceOf(generation: AuthzGeneration) {
     remember: async () => {},
     sent: async () => {},
     records: { claim: async () => ({ kind: "session" }), update: async () => {}, remove: async () => {} },
+    pending: async () => [],
   };
   return {
     device,
@@ -666,6 +667,36 @@ describe("useScreenRead（R16 のプロジェクトごとの読み分け）", ()
     );
     await settle();
     expect(host.textContent).not.toContain("apr_other");
+  });
+
+  it("読めた行が 0 件でも、読めないプロジェクトがあれば数を持つ行ありにする", async () => {
+    const g = generationOf();
+    const { client } = clientOf<"R16">((_name, items) => {
+      if (items.length > 1) return fail(503, "unavailable");
+      return (items[0] as { project_ids: string[] }).project_ids[0] === "prj_1" ? ok([list([])]) : fail(503, "unavailable");
+    });
+    const { io } = ioOf({ device: deviceOf(g.generation).device });
+    const { host } = render(
+      <Probe spec={spec(async () => ({ kind: "ok", projectIds: ["prj_1", "prj_2"] }))} client={client} io={io} options={{ generation: g.generation }} />,
+    );
+    await settle();
+    expect(shownOf(host)).toBe("rows: unread=1");
+  });
+
+  it("つながっていなければ、場所の一覧の写しのプロジェクトごとの写しをつないで出す", async () => {
+    const g = generationOf();
+    const d = deviceOf(g.generation);
+    d.snapshots.set("places/places", { value: { projects: [{ project_id: "prj_1" }, { project_id: "prj_2" }] }, seq: 1 });
+    d.snapshots.set("approvals-list/waiting:prj_1", { value: [{ id: "apr_1", project_id: "prj_1" }], seq: 1 });
+    d.snapshots.set("approvals-list/waiting:prj_2", { value: [{ id: "apr_2", project_id: "prj_2" }], seq: 1 });
+    const { client, calls } = clientOf<"R16">(() => ok([]));
+    const { io } = ioOf({ device: d.device, online: false });
+    const projects = vi.fn(async () => ({ kind: "failed" as const }));
+    const { host } = render(<Probe spec={spec(projects)} client={client} io={io} options={{ generation: g.generation }} />);
+    await settle();
+    expect(shownOf(host)).toBe("offline:apr_1,apr_2");
+    expect(calls).toEqual([]);
+    expect(projects).not.toHaveBeenCalled();
   });
 
   it("projects.list を読み切れないと、数を出さずにエラーにする", async () => {
