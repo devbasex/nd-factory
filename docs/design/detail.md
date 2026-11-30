@@ -484,6 +484,7 @@ classDiagram
 | ログインをつなぐ照合の `verifyLoginToLink` と、`sessions.create`・`logins.*` のハンドラー | [利用者とチームの課題（#4）](https://github.com/devbasex/nd-factory/issues/4) |
 | 手元のマシン（`machine`）の DPoP の proof の照合と応答の署名（[手元のマシンの守り](machine.md) の決定 163・165。不変条件 I25）。この節の仕様は登録の token の照合までで、残りは #7 の詳細設計で足す | [手元のマシンの課題（#7）](https://github.com/devbasex/nd-factory/issues/7) |
 | オーガナイザーのレーンの token の照合。`/mcp` では、照合を通した token からオーガナイザー専用の委任を主体にする（[API の設計の「認証と主体」](api.md#認証と主体)・[「MCP」](api.md#mcp)）。この節の仕様には含めず、#10 の詳細設計で足す | [AI のオーガナイザーの課題（#10）](https://github.com/devbasex/nd-factory/issues/10) |
+| 祖先の委任の取り消しの照合。委任の行の `ancestor_delegation_ids` の行を読み、取り消されていれば `unauthorized` にする（[データの文書の委任の行の祖先](data.md#委任の行の祖先)）。今の `authenticate` は委任の行 1 件だけを照合する。委任から委任を作れるようにする前に足す | [委任と MCP の課題（#11）](https://github.com/devbasex/nd-factory/issues/11) |
 
 ### 関数の仕様
 
@@ -591,6 +592,7 @@ classDiagram
 | 読み手（`ScopeReader`）の中身 | 各コンテキストの課題 |
 | DB セットアップ関数の 3 つの処理を通す判定（下の「処理の手順」）。今の `authorize` は、この主体をすべて `scope_insufficient` で拒む | [実行の課題（#6）](https://github.com/devbasex/nd-factory/issues/6) |
 | オーガナイザー専用の委任をふつうの委任と見分け、[全体の設計](overview.md) の不変条件 I24 の操作（`questions.answer`、会話への書き込みなど）を拒む判定。今の `authorize` と主体の型には、この区別が無い。I24 は拒む操作の一部を設置の段階で変えるが、段階を認可へつなぐまで（下の #181）は、段階 `human` の範囲で拒む | [AI のオーガナイザーの課題（#10）](https://github.com/devbasex/nd-factory/issues/10) |
+| 委任が作る委任と取り消せる委任を親の内側に絞る判定と、`ancestor_delegation_ids` を書く `delegations.create` のハンドラー、書き込みの確定に入れる祖先の `ConditionCheck`（[API の設計の委任](api.md#委任)・[データの文書の委任の行の祖先](data.md#委任の行の祖先)）。[R3 の保留](api.md#r3-まで保留する扱い) を解くときに作る | [委任と MCP の課題（#11）](https://github.com/devbasex/nd-factory/issues/11) |
 | 起票の依頼の答えを委任から受ける判定。`approvals.answer` を、起票の依頼でないアイテムだけ `human_only` にする（契約の定義の変更を含む。I4） | [承認と問いの課題（#8）](https://github.com/devbasex/nd-factory/issues/8) |
 | 設置の段階による扱い（下の段落） | [段階を決める 2 つの設定キーを認可へつなぐ課題（#181）](https://github.com/devbasex/nd-factory/issues/181) |
 
