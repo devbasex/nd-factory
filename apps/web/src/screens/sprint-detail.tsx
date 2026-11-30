@@ -41,14 +41,17 @@ const CANCEL = "sprints.cancel";
 
 const LANE_STATES: Record<Lane["state"], { tone: StatusBadgeProps["tone"]; key: MessageKey }> = {
   waiting: { tone: "neutral", key: "screens.sprintDetail.laneStates.waiting" },
+  assigned: { tone: "pending", key: "screens.sprintDetail.laneStates.assigned" },
   running: { tone: "running", key: "screens.sprintDetail.laneStates.running" },
+  waiting_human: { tone: "waiting", key: "screens.sprintDetail.laneStates.waitingHuman" },
+  paused: { tone: "waiting", key: "screens.sprintDetail.laneStates.paused" },
+  waiting_cap: { tone: "stopped", key: "screens.sprintDetail.laneStates.waitingCap" },
   finished: { tone: "done", key: "screens.sprintDetail.laneStates.finished" },
-  stopped: { tone: "stopped", key: "screens.sprintDetail.laneStates.stopped" },
   failed: { tone: "failed", key: "screens.sprintDetail.laneStates.failed" },
   canceled: { tone: "neutral", key: "screens.sprintDetail.laneStates.canceled" },
 };
-// 取り消すと止まるレーン（まだ終わっていないもの）
-const STOPPABLE: ReadonlySet<Lane["state"]> = new Set(["waiting", "running", "stopped"]);
+// 取り消すと止まるレーン。終わりの状態（完了・失敗・取り消した）でないもの（docs/design/execution.md の「レーンの状態」）
+const STOPPABLE: ReadonlySet<Lane["state"]> = new Set(["waiting", "assigned", "running", "waiting_human", "paused", "waiting_cap"]);
 
 const ISSUE_STATES: Record<Lane["issues"][number]["state"], MessageKey> = {
   waiting: "screens.sprintDetail.issueStates.waiting",
@@ -485,8 +488,8 @@ export function SprintDetailScreen({ client, io, frame, params }: RouteScreenPro
     (): ReadSpec<"R5", Detail> => ({
       reads: [
         { op: "sprints.get", item: { sprint_id: sprintId } },
-        { op: "lanes.list", item: { sprint_id: sprintId }, pages: "all" },
-        { op: "progress_events.list", item: { sprint_id: sprintId, limit: 50 }, pages: "first" },
+        { op: "lanes.list", item: { project_ids: [projectId], sprint_id: sprintId }, pages: "all" },
+        { op: "progress_events.list", item: { project_ids: [projectId], sprint_id: sprintId, limit: 50 }, pages: "first" },
       ],
       snapshot: { kind: "sprint", targetId: sprintId },
       projectId,
@@ -523,12 +526,12 @@ export function SprintDetailScreen({ client, io, frame, params }: RouteScreenPro
   // 費用の記録。読めなければ費用の欄だけを「読めませんでした」にする
   const usageSpec = useMemo(
     (): ReadSpec<"R5", UsageRecord[]> => ({
-      reads: [{ op: "usage_records.list", item: { sprint_id: sprintId }, pages: "all" }],
+      reads: [{ op: "usage_records.list", item: { project_ids: [projectId], sprint_id: sprintId }, pages: "all" }],
       offline: "unreadable",
       returnTo,
       select: (parts) => ((parts["usage_records.list"] ?? []) as UsageRecord[]).filter((r) => r.sprint_id === sprintId),
     }),
-    [sprintId, returnTo],
+    [sprintId, projectId, returnTo],
   );
 
   const read = useScreenRead(spec, client, io);

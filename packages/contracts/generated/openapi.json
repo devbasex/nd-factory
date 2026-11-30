@@ -3749,6 +3749,15 @@
       "lanes.list.item": {
         "type": "object",
         "properties": {
+          "project_ids": {
+            "minItems": 1,
+            "maxItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            }
+          },
           "sprint_id": {
             "type": "string",
             "pattern": "^spr_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -3764,6 +3773,7 @@
           }
         },
         "required": [
+          "project_ids",
           "sprint_id"
         ],
         "additionalProperties": false
@@ -3771,6 +3781,15 @@
       "progress_events.list.item": {
         "type": "object",
         "properties": {
+          "project_ids": {
+            "minItems": 1,
+            "maxItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            }
+          },
           "sprint_id": {
             "type": "string",
             "pattern": "^spr_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -3786,6 +3805,7 @@
           }
         },
         "required": [
+          "project_ids",
           "sprint_id"
         ],
         "additionalProperties": false
@@ -4230,6 +4250,15 @@
       "usage_records.list.item": {
         "type": "object",
         "properties": {
+          "project_ids": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            }
+          },
           "sprint_id": {
             "type": "string",
             "pattern": "^spr_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -4244,6 +4273,9 @@
             "minLength": 1
           }
         },
+        "required": [
+          "project_ids"
+        ],
         "additionalProperties": false
       },
       "spend_caps.update.item": {
@@ -5659,9 +5691,12 @@
                       "type": "string",
                       "enum": [
                         "waiting",
+                        "assigned",
                         "running",
+                        "waiting_human",
+                        "paused",
+                        "waiting_cap",
                         "finished",
-                        "stopped",
                         "failed",
                         "canceled"
                       ]

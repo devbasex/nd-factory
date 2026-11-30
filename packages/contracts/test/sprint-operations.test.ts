@@ -7,6 +7,7 @@ import { operationByName } from "../src/operations/index.ts";
 
 const UUID = "01935b4e-7c2a-7d10-8f3e-00000000d001";
 const SPRINT = `spr_${UUID}`;
+const PROJECT = `prj_${UUID}`;
 
 const op = (name: string): OperationDef => operationByName(name)!;
 const itemOf = (name: string) => op(name).item as z.ZodType;
@@ -34,12 +35,27 @@ describe("sprints.cancel のアイテム", () => {
 });
 
 describe("スプリントの詳細の読み出しのアイテム", () => {
-  it("レーン・進捗の事象・費用の記録は 1 つのスプリントで読み、ページを送れる", () => {
+  it("レーン・進捗の事象・費用の記録は 1 つのプロジェクトの 1 つのスプリントで読み、ページを送れる", () => {
     for (const name of ["lanes.list", "progress_events.list", "usage_records.list"]) {
-      expect(accepts(name, { sprint_id: SPRINT })).toBe(true);
-      expect(accepts(name, { sprint_id: SPRINT, limit: 50, cursor: "c" })).toBe(true);
-      expect(accepts(name, { sprint_id: "spr_x" })).toBe(false);
+      expect(accepts(name, { project_ids: [PROJECT], sprint_id: SPRINT })).toBe(true);
+      expect(accepts(name, { project_ids: [PROJECT], sprint_id: SPRINT, limit: 50, cursor: "c" })).toBe(true);
+      expect(accepts(name, { project_ids: [PROJECT], sprint_id: "spr_x" })).toBe(false);
+      // 読むプロジェクトを省いたアイテムは受けない
+      expect(accepts(name, { sprint_id: SPRINT })).toBe(false);
     }
+  });
+
+  it("レーンと進捗の事象は、プロジェクトを 1 つだけ指し、スプリントを省けない", () => {
+    for (const name of ["lanes.list", "progress_events.list"]) {
+      expect(accepts(name, { project_ids: [PROJECT] })).toBe(false);
+      expect(accepts(name, { project_ids: [PROJECT, PROJECT], sprint_id: SPRINT })).toBe(false);
+    }
+  });
+
+  it("費用の記録は、範囲の無いアイテムを受けない", () => {
+    expect(accepts("usage_records.list", {})).toBe(false);
+    expect(accepts("usage_records.list", { project_ids: [] })).toBe(false);
+    expect(accepts("usage_records.list", { project_ids: [PROJECT] })).toBe(true);
   });
 
   it("承認の依頼と問いの一覧は、1 つのスプリントで絞れる", () => {

@@ -5,7 +5,7 @@ import { identifier, inference, place, reasonCode, uuid as uuidValue } from "../
 import { sprintState } from "../rows/sprints.ts";
 import { githubIssueRef, githubRepo } from "../values.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
-import { pageItem, projectsItem } from "./paging.ts";
+import { pageItem, projectsItem, sprintScopeItem } from "./paging.ts";
 import { byProject, list, ORG_ACTIVE, PROJECT_A, PROJECT_B, SPRINT_A, uuid } from "./samples.ts";
 import { LANES, PROGRESS_EVENTS, PROGRESS_NEXT } from "./sprint-samples.ts";
 
@@ -104,8 +104,10 @@ type SprintDetail = z.infer<typeof sprintDetail>;
 const DETAIL: SprintDetail = { ...SPRINTS[0]!, place: "hosted", inference: "managed", started_by_name: "acme" };
 const one = <T>(item: T) => ({ ok: true, item });
 
-// レーンの状態。始まっていない・動いている・終わった・止まった・失敗した・取り消した
-const laneState = z.enum(["waiting", "running", "finished", "stopped", "failed", "canceled"]);
+// レーンの状態。docs/design/execution.md の「レーンの状態」の 9 つを 1 つずつ値にし、まとめも読み替えもしない。
+// 待ち（waiting）・割り当て済み（assigned）・動いている（running）・人を待つ（waiting_human）・休止（paused）・
+// 上限の待ち（waiting_cap）・完了（finished）・失敗（failed）・取り消した（canceled）。終わりの状態は完了・失敗・取り消したの 3 つ
+const laneState = z.enum(["waiting", "assigned", "running", "waiting_human", "paused", "waiting_cap", "finished", "failed", "canceled"]);
 // レーンの中の課題ごとの状態。外した課題は dropped
 const laneIssueState = z.enum(["waiting", "running", "done", "failed", "dropped"]);
 const ci = z.enum(["success", "failure", "pending", "none"]);
@@ -136,8 +138,8 @@ const progressEventListRow = z.strictObject({
   summary: z.string().min(1).max(200),
 });
 
-// 1 つのスプリントの一覧のアイテム
-const sprintPageItem = z.strictObject({ sprint_id: idOf("spr"), ...pageItem });
+// 1 つのスプリントの一覧のアイテム。読む範囲は project_ids の 1 つのプロジェクトの中の、sprint_id のスプリントだけ
+const sprintPageItem = z.strictObject({ ...sprintScopeItem, ...pageItem });
 
 // 取り消しの入力欄。理由は任意（docs/design/api.md の「承認する以外の答えの理由」）
 const CANCEL_FIELDS = z.strictObject({ reason: z.string().min(1).max(10_000).optional() });

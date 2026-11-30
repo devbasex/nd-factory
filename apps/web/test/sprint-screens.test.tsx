@@ -220,10 +220,10 @@ describe("スプリントの詳細（R5）", () => {
     const { host, calls } = detailScreen(detailHandler({ "progress_events.list": (item) => (item["cursor"] === undefined ? EVENTS : list(older)) }));
     await rowsReady(host);
     expect(host.querySelectorAll("[data-event]")).toHaveLength(50);
-    expect(calls.find((c) => c.name === "progress_events.list")?.item).toEqual({ sprint_id: SPRINT_ID, limit: 50 });
+    expect(calls.find((c) => c.name === "progress_events.list")?.item).toEqual({ project_ids: [PROJECT], sprint_id: SPRINT_ID, limit: 50 });
     click(buttonNamed(host, "古い事象を読む"));
     await until(() => expect(host.querySelectorAll("[data-event]")).toHaveLength(53));
-    expect(calls.filter((c) => c.name === "progress_events.list").at(-1)?.item).toEqual({ sprint_id: SPRINT_ID, limit: 50, cursor: EVENTS.next_cursor });
+    expect(calls.filter((c) => c.name === "progress_events.list").at(-1)?.item).toEqual({ project_ids: [PROJECT], sprint_id: SPRINT_ID, limit: 50, cursor: EVENTS.next_cursor });
     const last = [...host.querySelectorAll("[data-event] time")].at(-1)?.getAttribute("datetime");
     expect(last).toBe(older.at(-1)!.occurred_at);
     expect(buttonNamed(host, "古い事象を読む")).toBeUndefined();
@@ -235,7 +235,7 @@ describe("スプリントの詳細（R5）", () => {
     const cancels = () => calls.filter((c) => c.name === "sprints.cancel");
     click(buttonNamed(host, "取り消す"));
     const dialog = host.querySelector<HTMLElement>('[role="dialog"]')!;
-    const stopping = LANES.filter((l) => ["waiting", "running", "stopped"].includes(l["state"] as string)).length;
+    const stopping = LANES.filter((l) => ["waiting", "assigned", "running", "waiting_human", "paused", "waiting_cap"].includes(l["state"] as string)).length;
     expect(dialog.textContent).toContain(`${stopping} 本のレーンが止まります`);
     expect(dialog.textContent).toContain("元に戻せません");
     expect(cancels()).toHaveLength(0);

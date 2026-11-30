@@ -432,10 +432,13 @@
         "byok": "Your own key"
       },
       "laneStates": {
-        "waiting": "Not started",
+        "waiting": "Waiting",
+        "assigned": "Assigned",
         "running": "Running",
+        "waitingHuman": "Waiting for a person",
+        "paused": "Paused",
+        "waitingCap": "Waiting for the spending cap",
         "finished": "Finished",
-        "stopped": "Stopped",
         "failed": "Failed",
         "canceled": "Canceled"
       },

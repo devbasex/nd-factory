@@ -432,11 +432,14 @@
         "byok": "持ち込みのキー"
       },
       "laneStates": {
-        "waiting": "始まっていない",
+        "waiting": "待ち",
+        "assigned": "割り当て済み",
         "running": "動いている",
-        "finished": "終わった",
-        "stopped": "止まった",
-        "failed": "失敗した",
+        "waitingHuman": "人を待つ",
+        "paused": "休止",
+        "waitingCap": "上限の待ち",
+        "finished": "完了",
+        "failed": "失敗",
         "canceled": "取り消した"
       },
       "issueStates": {
