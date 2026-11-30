@@ -11,7 +11,7 @@ import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { projectNameOf } from "./shared/decision.tsx";
-import { type ReadSpec, type ScreenReadView, useScreenRead } from "./shared/read.ts";
+import { type ReadSpec, type ScreenReadView, useScreenRead, valueOf } from "./shared/read.ts";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 
@@ -53,7 +53,7 @@ function sprintsBody({ project, read, projectId, startTo, t }: SprintsBodyArgs) 
   }
   if (read.kind === "loading") return <Loading />;
   if (read.kind === "error") return <ErrorNotice code="unavailable" onRetry={read.reload} />;
-  const sprints = read.kind === "rows" || read.kind === "empty" || read.kind === "offline" ? read.value : null;
+  const sprints = valueOf(read);
   if (sprints === null) return <EmptyState kind="offlineNotCached" nextTo="/" />;
   if (sprints.length === 0) {
     return (
