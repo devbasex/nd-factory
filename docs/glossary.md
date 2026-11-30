@@ -6,8 +6,8 @@
 | --- | --- | ---: | --- |
 | 利用者とチーム（`identity`） | 利用者・ログインの組・チーム・席・委任・利用者の設定 | 5 | `docs/glossary/identity.md` |
 | プロジェクト（`project`） | プロジェクト・リポジトリ・割り当て | 3 | `docs/glossary/project.md` |
-| 実行（`execution`） | スプリント・レーン・区間・実行の場所・推論の手段・進捗の事象 | 11 | `docs/glossary/execution.md` |
-| 人の判断（`judgment`） | 承認の依頼・問い・答え・承認資料 | 4 | `docs/glossary/judgment.md` |
+| 実行（`execution`） | スプリント・レーン・区間・実行の場所・推論の手段・進捗の事象 | 13 | `docs/glossary/execution.md` |
+| 人の判断（`judgment`） | 承認の依頼・問い・答え・承認資料 | 6 | `docs/glossary/judgment.md` |
 | 通知（`notice`） | 通知・通知先・既読 | 1 | `docs/glossary/notice.md` |
 | 使える量と費用（`usage`） | 料金プラン・使える量・月間上限額・費用の記録 | 0 | `docs/glossary/usage.md` |
 | 操作の記録（`audit`） | 操作の記録・主体・入口 | 1 | `docs/glossary/audit.md` |
