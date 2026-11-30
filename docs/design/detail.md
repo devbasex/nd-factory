@@ -603,13 +603,16 @@ classDiagram
 | 委任の確定を受ける認可（保留を解くときに作る） | 作る課題 |
 | --- | --- |
 | 段階 `ai` の設置で、承認の依頼の確定、`human_only` の区分の問いの答え、`human_only` の操作を委任から受ける判定。`human_only` の操作に要る委任の操作の種類を、契約の定義へ足す（[API の設計の委任](api.md#委任)） | [段階を決める 2 つの設定キーを認可へつなぐ課題（#181）](https://github.com/devbasex/nd-factory/issues/181) から分ける課題 |
+| 委任の行の `confirm_scope` を発行と専用の委任の作成で書き、認可がその範囲の確定だけを通す判定（[API の設計の R3 まで保留する扱い](api.md#r3-まで保留する扱い)）。この表のほかの課題も、この判定を掛けてから確定を開く | [段階を決める 2 つの設定キーを認可へつなぐ課題（#181）](https://github.com/devbasex/nd-factory/issues/181) から分ける課題 |
 | 起票の依頼の答えを委任から受ける判定。`approvals.answer` のアイテムの判定で、起票の依頼を見分ける（I4） | [承認と問いの課題（#8）](https://github.com/devbasex/nd-factory/issues/8) から分ける課題 |
 | 段階 `ai` の設置で、オーガナイザー専用の委任の `approvals.answer`・`questions.answer`・終えるを通す判定（I24） | [AI のオーガナイザーの課題（#10）](https://github.com/devbasex/nd-factory/issues/10) から分ける課題 |
 | 委任が作る委任と取り消せる委任を親の内側に絞る判定と、委任から呼んだ `delegations.create` で子の行の `ancestor_delegation_ids` を書く処理、書き込みの確定に入れる祖先の `ConditionCheck`、認証の祖先の取り消しの照合（[API の設計の委任](api.md#委任)・[データの文書の委任の行の祖先](data.md#委任の行の祖先)）。R3 の選択肢 (A) では、委任の発行と取り消しが共通原則の C2 に当たるため、委任からの呼び出しは共通原則が改訂されるまで 403 `human_only` で、この扱いも作らない | [委任と MCP の課題（#11）](https://github.com/devbasex/nd-factory/issues/11) から分ける課題 |
 
 分ける課題が委任の確定を開くのは、次の 2 つがそろってからである。プロジェクト MVV の[改訂（版 5）](../../issues/issue-261-mvv-revision.md)がマージ先のブランチに入ることと、持ち主が [R3（共通原則との食い違い）](../requirements.md#r3-の内容) を決めることである。R3 でどちらを選んでも、確定が共通原則と MVV の P に当たるかを判定する方法を、別の設計の PR で決めるまでは開かない。開く範囲は [API の設計の保留の節](api.md#r3-まで保留する扱い) に従う。
 
-段階 `ai` の設置で `human_only` の操作を扱う規則は、API の設計の中でも食い違う。MCP のツールに出すかと、委任の呼び出しを 403 で拒むかの 2 点である。この食い違いは [規則を 1 つにそろえる課題（#182）](https://github.com/devbasex/nd-factory/issues/182) で扱う。
+保留の間は、段階を問わず、`human_only` の操作を MCP のツールに出さず、委任の呼び出しを 403 `human_only` にする。保留を解いた後の扱いは [API の設計の保留の節](api.md#r3-まで保留する扱い) に従う。
+
+保留を解く前に残る作業は、[段階 `ai` の設置の `human_only` の操作の扱いをそろえる課題（#182）](https://github.com/devbasex/nd-factory/issues/182) で扱う。[全体の設計](overview.md) の不変条件 I14 と [API の設計の照合する検査](api.md#照合する検査i14) は、段階を問わず、`human_only` の操作が MCP のツールに無いことを求めている。R3 で選択肢 (A) が選ばれて段階 `ai` の委任に操作を開くときは、開く操作をツールに出せる形に直す。(B) では、`human_only` の操作はツールに出さないままである。
 
 ### 関数の仕様
 
@@ -806,7 +809,7 @@ classDiagram
 
 保存先は `packages/core`（`dispatch`）。HTTP の受け口と共通の振り分け（`readHttpCall`・`dispatch`・`writeHttpResponse`）は #2 で実装済みである。残る作業は MCP の受け口の 5 つの関数（`readMcpCall`・`createMcpHandler`・`createMcpServer`・`serveMcp`・`writeMcpResponse`）と MCP の SDK の追加で、[委任と MCP の課題（#11）](https://github.com/devbasex/nd-factory/issues/11) が `packages/core/src/dispatch/mcp.ts` に実装する。
 
-この節の仕様では、`tools/list` は設置の段階を問わず `human_only` の操作を出さない。[API の設計の「MCP」](api.md#mcp) は、段階 `ai` の設置では出すとしていて、食い違う。どちらにそろえるかは [段階 `ai` の設置での `human_only` の操作の扱いを決める課題（#182）](https://github.com/devbasex/nd-factory/issues/182) で決める。
+この節の仕様では、`tools/list` は設置の段階を問わず `human_only` の操作を出さない。これは [R3 まで保留](api.md#r3-まで保留する扱い)する間の扱いである。保留を解いた後の扱いは API の設計の保留の節に従い、残る作業は [認可の節](#認可) に書いた [#182](https://github.com/devbasex/nd-factory/issues/182) で扱う。
 
 ### 関数の仕様
 

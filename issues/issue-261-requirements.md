@@ -72,7 +72,7 @@
 
 - 前提 1: 文書の規則の基準は、この課題の作業で使う NDF 11.0.61 の文書の役割の表（`requirements-design` の `references/document-roles.md`）と、文書の書き方・直し方の基準とする
 - 前提 2: 「提供」は、`develop` へマージし、反映のパイプラインが運用する環境（検証環境）へ反映して、利用者が使える状態になることを指す。本番の環境はまだ無いため（[AGENTS.md の「反映の経路」](../AGENTS.md)）、本番への提供は段の条件に含めない
-- 前提 3: 段の順は、プロジェクト MVV の Value 2（画面先行: 機能の画面をダミーデータで作り切ってから API の中身をつなぐ）に反しない。機能の画面は実装中である（[機能の画面の課題（#28）](https://github.com/devbasex/nd-factory/issues/28)。[PR #271](https://github.com/devbasex/nd-factory/pull/271) は `develop` へマージ済みで、課題は開いている）。提供の段階（段）は、各機能の API の中身をつなぐ順を分けたものである。API をつなぐ作業は、#28 が完了した後に始める
+- 前提 3: 段の順は、プロジェクト MVV の Value 2（画面先行: 機能の画面をダミーデータで作り切ってから API の中身をつなぐ）に反しない。機能の画面は実装中である（[機能の画面の課題（#28）](https://github.com/devbasex/nd-factory/issues/28)。[PR #271](https://github.com/devbasex/nd-factory/pull/271) は `develop` へマージ済み（[マージのコミット 01dbd45](https://github.com/devbasex/nd-factory/commit/01dbd45fcb1cd74fc432a33b05252b04d0c50ecd)）で、課題は開いている）。提供の段階（段）は、各機能の API の中身をつなぐ順を分けたものである。API をつなぐ作業は、#28 が完了した後に始める
 - 前提 4: このリポジトリは公開されているため、利用者の組織の名前・社内の事情・インフラの実際の値を文書に書かない（プロジェクト MVV の Value 7）
 - 前提 5: 文書は、要求仕様書 → 設計書・詳細設計書 → 全体の開発計画 → 並列開発計画 → 課題ごとの実装計画 の順に、後の文書が前の文書を元にする
 - 前提 6: この課題の文書が承認されるまで、NDF の AI が個別の課題の作業を自動で始める仕組みを止めている（2026-11-30 の時点）。その時点で作業中だった #28・[#134](https://github.com/devbasex/nd-factory/issues/134)・[#135](https://github.com/devbasex/nd-factory/issues/135) は、完了まで続ける
