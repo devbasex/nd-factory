@@ -127,7 +127,7 @@ graph LR
 
 | 置き場 | 中身 | 作り方 |
 | --- | --- | --- |
-| `packages/contracts/data/ndf-contract-use.json` | `entrypoints`（使うインタフェースの 11 の id）・`skillPrefix`（`ndf:`）・`env`（インタフェースと実行の場（`hosted`・`local`）の組ごとに渡す環境変数の名前）・`envSetBy`（`set_by` が `service` でない名前とその値）・`files`（読むファイルの id ごとに翻訳が読む項目） | 手で書く |
+| `packages/contracts/data/ndf-contract-use.json` | `entrypoints`（使うインタフェースの 11 の id）・`skillPrefix`（`ndf:`）・`env`（インタフェースと実行の場（`hosted`・`local`）の組ごとに渡す環境変数の名前）・`envSetBy`（`set_by` が `service` でない名前とその値）・`claudeEnv`（claude 自身の動作と推論に要る渡す名前と、`env.json` に期待する `set_by`。行が無いはずの名前は `null`）・`files`（読むファイルの id ごとに翻訳が読む項目） | 手で書く |
 | `packages/contracts/src/ndf-contract-use-schema.ts` の `REPORT_ITEMS` | ランナーが区間の報告から読む項目の名前。読み取りの戻り値の `items` の型をこの定数から作るため、JSON ではなくコードに置く | 手で書く |
 | `packages/contracts/data/ndf-contract-use.generated.json` | `commit`（生成の元にした固定の点）・`entrypoints`（使うインタフェースの行の `id`・`kind`・`target`・`lead`・`args`・`env`・`files`）・`files`（その行の `files` が指す読むファイルの `id` と `path`）・`report`（区間の報告の形。`values` は契約の `shape.values` のキーを契約の順に並べた配列、`required` と `material` は契約の値そのまま） | 生成のコマンドが書く |
 
@@ -144,6 +144,7 @@ graph LR
 | --- | --- |
 | `env` | `skill-workflow` と `block-next` のそれぞれに、`hosted` と `local` の 2 組。名前は `NDF_FACTORY_RUN`・`NDF_VERSION`・`NDF_STATE_HOME`・`NDF_MVV_STATE_DIR`・`NDF_ISSUE_REQUEST_FILE`・`GH_TOKEN`。`hosted` だけに `NDF_PROGRESS_DB` を足す |
 | `envSetBy` | `GH_TOKEN`・`NDF_STATE_HOME` が `user` |
+| `claudeEnv` | `PATH`・`HOME`・`CLAUDE_CODE_USE_BEDROCK`・`ANTHROPIC_AUTH_TOKEN` が `user`、`ANTHROPIC_API_KEY` が `ndf`、`AWS_REGION`・`ANTHROPIC_BASE_URL` が `null` |
 | `files` | `plan-progress`（`step`・`attention`）・`ask-journal`（項目なし）・`gate-rejections`（項目なし）・`issue-request`（`repo`・`title`・`body`・`labels`） |
 | `REPORT_ITEMS` | `結果`・`課題`・`区分`・`承認ゲート`・`質問`・`Pull Request`・`材料`・`人に頼むこと`・`理由` |
 
@@ -166,7 +167,7 @@ graph LR
 | --- | --- |
 | `acceptedVersions` | `NDF_CONTRACTS.accepted` |
 | `pinnedCommit` | 生成の `commit` |
-| `skillPrefix`・`env`・`envSetBy` | 手で書くデータの値 |
+| `skillPrefix`・`env`・`envSetBy`・`claudeEnv` | 手で書くデータの値 |
 | `entrypoints` | 生成の行 |
 | `files` | 生成の `files`（`id`・`path`）に、手で書く `fields` を id で付けたもの。手で書くデータに無い id は `fields` が空 |
 | `reportItems` | `REPORT_ITEMS` |
@@ -259,7 +260,7 @@ graph LR
 | --- | --- |
 | 1 | `entrypoint-cases.json` のすべてのサンプル（固定の点では 26 件）について、参照するインタフェースの id が `entrypoints.json` にあるかを先に確かめる。この段は使うインタフェースで絞らない。絞った後に確かめると、使うインタフェースのサンプルの参照先が壊れたときに、そのサンプルが絞り込みで外れて見落とすためである。次に、使うインタフェースへのサンプル（固定の点では 21 件）だけを `judgeCall` へ通し、`valid` と同じ判定になるかを比べる。判定が例外を投げても食い違いにする |
 | 2 | `version.json` の `history` の最後の行（バージョンと sha256）が、受ける組にある。`history` が空でも食い違いにする |
-| 3 | 使い方の `env` の組ごとに、名前がそのインタフェースの `env` 列にあり、`env.json` の行にある。`envSetBy` に載せた名前は `set_by` がその値と同じで、載せない名前は `set_by` が `service` である |
+| 3 | 使い方の `env` の組ごとに、名前がそのインタフェースの `env` 列にあり、`env.json` の行にある。`envSetBy` に載せた名前は `set_by` がその値と同じで、載せない名前は `set_by` が `service` である。あわせて `claudeEnv` の名前を `env.json` と比べる。期待する値がある名前は行があって `set_by` が同じで、`null` の名前は行が無い。食い違いは `env.json` のパスと id `claudeEnv` で出す。claude の組はインタフェースの `env` 列と照合しない。`env` 列は NDF のインタフェースが受ける名前の列で、claude の名前は載らないためである |
 | 4 | 使い方の読むファイルごとに、`ndf-files.json` の行があり、`reader` が `service` で、`path` が生成の値と同じで、`fields` が翻訳が読む項目を含む |
 | 5 | `unattended-report.json` の `shape.items` が `REPORT_ITEMS` を含む。生成の区間の報告の形が契約の `shape` と同じ（`values` はキーの並び、`required` と `material` はオブジェクトのキーの順によらない値の全体）。`cases` のサンプル（固定の点では 16 件）を `readReport` へ通し、`result` と `errors` の有無がサンプルと同じ |
 | 6 | 生成のファイルの固定の点が `ndf-pin.json` と同じ。使うインタフェースがすべて `entrypoints.json` にあり、生成した行の `kind`・`target`・`lead`・`args`・`env`・`files` が契約の行と同じ。値は出さない（行が長くなるため） |
@@ -465,6 +466,7 @@ graph LR
 | 書き出しが無く、取得先が取得できない値でも、`fail: no-contract-use <固定の点>` と終了コード 1 で、`read:` の行を出さない。食い違いが無ければ終了コード 0 で `checked:` の行を出し、`skip:` の行を出さない | 同上 |
 | `ask-journal` に `fields` を足した契約で、`notice:` の行が標準出力と要約の両方に出て、終了コードと食い違いの件数が変わらない | 同上 |
 | 生成が、フィクスチャの契約から手で書く id の行・`path`・区間の報告の形を作り、コミットした生成のファイルと同じになる。使わないインタフェースの行が入らない。契約に無い id で `ContractUseSyncError` と終了コード 1 で、生成のファイルを書き換えない。固定の点を取得できないと 2。手で書く id を 1 件足して生成のファイルと食い違わせた作業ツリーでも起動して書き直す | `tools/test/ndf-contract-sync.test.ts`（生成の形）・`tools/test/ndf-contract-check.test.ts`（`mainNdfContractSync`） |
+| 固定の点のデータで claude の組が通る。`claudeEnv` の期待する値と違う `set_by`・行の消失・`null` の名前の行の追加が、それぞれ 3 項目目の食い違いになる | `tools/test/ndf-contract-check.test.ts` |
 | 固定の点で、照合が `checked: fixed 8d22be728e81983e5051799bcee4637ff65f0071 1-6` を出し、終了コード 0 で終わる | 手元と CI の `npm run ndf-contract` |
 
 ## 関連リンク

@@ -29,6 +29,8 @@ export const ndfContractUseData = z.strictObject({
   env: z.array(z.strictObject({ entrypoint: z.string(), site: z.enum(["hosted", "local"]), names: strings })),
   /** 渡す名前のうち、`env.json` の `set_by` が `service` でない名前とその値 */
   envSetBy: z.record(z.string(), z.string()),
+  /** claude 自身の動作と推論に要る渡す名前と、`env.json` に期待する `set_by`。行が無いはずの名前は null */
+  claudeEnv: z.record(z.string(), z.string().nullable()),
   /** 読むファイルの id と、翻訳が読む項目 */
   files: z.array(z.strictObject({ id: z.string(), fields: strings })),
 });
@@ -140,6 +142,8 @@ export type NdfContractUse = {
   env: NdfContractUseData["env"];
   /** 渡す名前のうち `set_by` が `service` でない名前とその値（照合の 3 項目目） */
   envSetBy: Readonly<Record<string, string>>;
+  /** claude の組の名前と `env.json` に期待する `set_by`（行が無いはずの名前は null。照合の 3 項目目） */
+  claudeEnv: Readonly<Record<string, string | null>>;
   /** 読むファイルの `path` と翻訳が読む項目（照合の 4 項目目） */
   files: readonly { id: string; path: string; fields: readonly string[] }[];
   /** ランナーが区間の報告から読む項目の名前（`REPORT_ITEMS`。照合の 5 項目目） */

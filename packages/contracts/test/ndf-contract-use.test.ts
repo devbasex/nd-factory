@@ -355,6 +355,18 @@ describe("ndfContractUse", () => {
     expect(ndfContractUse.report).toEqual(GENERATED.report);
   });
 
+  it("claude の組の名前と、env.json に期待する set_by を持つ（行が無いはずの名前は null）", () => {
+    expect(ndfContractUse.claudeEnv).toEqual({
+      PATH: "user",
+      HOME: "user",
+      ANTHROPIC_API_KEY: "ndf",
+      CLAUDE_CODE_USE_BEDROCK: "user",
+      ANTHROPIC_AUTH_TOKEN: "user",
+      AWS_REGION: null,
+      ANTHROPIC_BASE_URL: null,
+    });
+  });
+
   it("judgeCall と readReport は生成のデータで判定し、読む", () => {
     expect(ndfContractUse.judgeCall(caseById("resume"))).toBe(true);
     expect(ndfContractUse.judgeCall(caseById("loop-record"))).toBe(false);
@@ -376,6 +388,12 @@ describe("buildContractUse", () => {
   it("手で書くデータの形が違うと DataFileError", () => {
     expect(() => build({ ...clone(useData), extra: 1 })).toThrow(DataFileError);
     expect(() => build({ ...clone(useData), skillPrefix: 1 })).toThrow(DataFileError);
+  });
+
+  it("claudeEnv の無い手で書くデータは DataFileError", () => {
+    const data: Record<string, unknown> = clone(useData);
+    delete data.claudeEnv;
+    expect(() => build(data)).toThrow(DataFileError);
   });
 
   it("生成のデータの形が違うと DataFileError", () => {
