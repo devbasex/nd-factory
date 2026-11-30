@@ -163,7 +163,16 @@ async function visibility(view: View, op: OperationDef, item: unknown, target: T
     }
     case "team": {
       const role = view.seats.get(target.teamId);
-      return role === undefined ? null : { projectId: null, role };
+      if (role === undefined) return null;
+      // 委任は、委任した人の今の範囲と委任の範囲との重なりまで（docs/design/api.md の「判定の決まり」）。チームの読み書きは
+      // そのチームに割り当てたプロジェクトの全部に及ぶ（月の使った額・上限額・既定の実行の設定など）ため、チームに今割り当てた
+      // プロジェクトが 1 つでも委任の範囲の外にあれば、存在しないときと同じに扱う（1 つのプロジェクトに絞った委任が、範囲の外の
+      // プロジェクトも合わせたチームの値を読めないように。Value 9）
+      if (view.principal.kind === "delegation") {
+        const assigned = await scope.projectsOfTeams([target.teamId]);
+        if (assigned.some((p) => p.teamId === target.teamId && !view.visible.has(p.projectId))) return null;
+      }
+      return { projectId: null, role };
     }
     case "user":
       return target.userId === view.principal.userId ? { projectId: null, role: null } : null;

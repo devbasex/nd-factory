@@ -237,6 +237,32 @@ describe("authorize: チームと本人の対象", () => {
     }
   });
 
+  it("委任は、チームに今割り当てたプロジェクトが全部委任の範囲に入るときだけチームを指す読み出しを通し、範囲の外があれば 404", async () => {
+    const table = fakeTable();
+    const P_A2 = id("prj", 24); // チーム A に割り当てた 2 つ目
+    seedWorld(table, {
+      seats: [
+        { teamId: TEAM_A, userId: MEMBER, role: "member" },
+        { teamId: TEAM_B, userId: OWNER, role: "owner" },
+      ],
+      projects: [
+        { projectId: P_A, teamId: TEAM_A },
+        { projectId: P_A2, teamId: TEAM_A },
+        { projectId: P_B, teamId: TEAM_B },
+      ],
+    });
+    const scope = fakeScope(table);
+    for (const name of ["usage.get", "execution_settings.get"]) {
+      const op = operationByName(name)!;
+      // 1 つのプロジェクトに絞った委任は、範囲の外のプロジェクトも割り当てたチームを読めない
+      expect(items(await authorize(delegation(MEMBER, [P_A], "read"), op, [{ team_id: TEAM_A }], scope))).toEqual([NOT_FOUND]);
+      // 範囲がチームのプロジェクトの全部を覆えば、席で判定する
+      expect(items(await authorize(delegation(MEMBER, [P_A, P_A2], "read"), op, [{ team_id: TEAM_A }], scope))).toEqual([{ decision: "allow", projectId: null, role: "member" }]);
+      // 席の無いチームは、範囲によらず 404
+      expect(items(await authorize(delegation(MEMBER, [P_A, P_A2, P_B], "read"), op, [{ team_id: TEAM_B }], scope))).toEqual([NOT_FOUND]);
+    }
+  });
+
   it("本人の対象は本人だけが見え、ほかの人は 404", async () => {
     const table = world();
     const scope = fakeScope(table);
