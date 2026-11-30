@@ -14,6 +14,7 @@
 | 100〜119 | 実行の続き | [execution.md](execution.md#決定の記録) |
 | 120〜139 | 画面の続き | [screens.md](screens.md#決定の記録) |
 | 140〜159 | プラットフォームの続き | [platform.md](platform.md#決定の記録) |
+| 160〜179 | 手元のマシンの守り | [machine.md](machine.md#決定の記録) |
 
 ## 決定の記録
 
