@@ -172,6 +172,9 @@ export type FrameState = {
   // 読み込み中と、teams.list と projects.list のどちらも読めないときは null
   places: readonly { to: string; name: string }[] | null;
   sprintsPath: string | null;
+  // projects.list の行の、プロジェクトの ID から今の割り当て先のチームの ID への対応。読み込み中と読めないときは null。
+  // R4 はこれでチームを決めて usage.get・execution_settings.get をチームの ID で指す（席で判定する読み出し）
+  projectTeams: ReadonlyMap<string, string> | null;
   // 画面の対象のチームの、自分の席の役割。R8 は割り当て先のチームを決める projects.get の結果を渡し、ほかのルートは null を渡す。
   // 対象は前に開いたチームでなく、そのルートの対象だけで決める（roleFor）
   role(project: ProjectRead | null): Role;

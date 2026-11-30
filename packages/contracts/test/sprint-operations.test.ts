@@ -137,10 +137,11 @@ describe("スプリントを始める画面の読み出し", () => {
     expect(firstItems("issue_candidates.list").items.length).toBeGreaterThan(20);
   });
 
-  it("使える量と実行の場所は、チームかプロジェクトのどちらか 1 つで指す", () => {
+  it("使える量と実行の場所はチームの ID だけで指し、プロジェクトの ID では指せない", () => {
     for (const name of ["usage.get", "execution_settings.get"]) {
-      expect(accepts(name, { project_id: PROJECT })).toBe(true);
       expect(accepts(name, { team_id: `team_${UUID}` })).toBe(true);
+      expect(accepts(name, { project_id: PROJECT })).toBe(false);
+      expect(accepts(name, { team_id: `team_${UUID}`, project_id: PROJECT })).toBe(false);
       expect(accepts(name, {})).toBe(false);
     }
   });

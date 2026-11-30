@@ -50,7 +50,15 @@ const ioOf = (screenDevice: ScreenDevice | null, online = true): ScreenIo => ({
   clock: { epochMs: () => NOW } as ScreenIo["clock"],
 });
 
-const FRAME = { counts: null, places: [{ to: `/p/${PROJECT}`, name: "acme-web" }], sprintsPath: null, role: () => "unknown" as const };
+const TEAM = USAGE["team_id"] as string;
+// 枠の projects.list の行の対応。このプロジェクトはチーム TEAM に割り当ててある
+const FRAME = {
+  counts: null,
+  places: [{ to: `/p/${PROJECT}`, name: "acme-web" }],
+  sprintsPath: null,
+  projectTeams: new Map([[PROJECT, TEAM]]) as ReadonlyMap<string, string> | null,
+  role: () => "unknown" as const,
+};
 
 type Handler = (name: string, item: Row) => unknown;
 const list = (items: Row[]) => ({ ok: true, items, next_cursor: null });
@@ -77,7 +85,7 @@ function Where() {
   return <output data-path={location.pathname} data-started={String((location.state as { started?: unknown } | null)?.started === true)} />;
 }
 
-function startScreen(handler: Handler, screenDevice: ScreenDevice | null = device, online = true) {
+function startScreen(handler: Handler, screenDevice: ScreenDevice | null = device, online = true, frame = FRAME) {
   const calls: { name: string; item: Row }[] = [];
   const client = {
     call: async (name: string, items: readonly Row[]) => {
@@ -87,7 +95,7 @@ function startScreen(handler: Handler, screenDevice: ScreenDevice | null = devic
   };
   const view = render(
     <>
-      <SprintStartScreen client={client as RouteClient<"R4">} io={ioOf(screenDevice, online)} role="unknown" frame={FRAME} self={null} params={{ projectId: PROJECT }} />
+      <SprintStartScreen client={client as RouteClient<"R4">} io={ioOf(screenDevice, online)} role="unknown" frame={frame} self={null} params={{ projectId: PROJECT }} />
       <Where />
     </>,
   );
@@ -220,8 +228,17 @@ describe("スプリントを始める（R4）", () => {
     expect(usage.textContent).toContain("$123.45");
     expect(usage.textContent).toContain("$500.00");
     expect(usage.querySelector("select, input")).toBeNull();
-    expect(calls.find((c) => c.name === "usage.get")?.item).toEqual({ project_id: PROJECT });
-    expect(calls.find((c) => c.name === "execution_settings.get")?.item).toEqual({ project_id: PROJECT });
+    // チームの読み出しはチームの ID で指し、サーバーはチームの席で判定する（プロジェクトの ID では指さない）
+    expect(calls.find((c) => c.name === "usage.get")?.item).toEqual({ team_id: TEAM });
+    expect(calls.find((c) => c.name === "execution_settings.get")?.item).toEqual({ team_id: TEAM });
+  });
+
+  it("枠の projects.list にこのプロジェクトが無ければ、チームの読み出しを送らずに読めないと出す", async () => {
+    const { host, calls } = startScreen(handlerOf(), device, true, { ...FRAME, projectTeams: new Map() });
+    await rowsReady(host);
+    const usage = host.querySelector('[data-section="usage"]')!;
+    await until(() => expect(usage.textContent).toContain("読めません"));
+    expect(calls.some((c) => c.name === "usage.get" || c.name === "execution_settings.get")).toBe(false);
   });
 
   it("使える量が上限に当たっていると、判定の理由と R12 へのリンクを出して「始める」を押せなくする", async () => {

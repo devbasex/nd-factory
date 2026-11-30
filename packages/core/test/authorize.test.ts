@@ -1,3 +1,4 @@
+import { operationByName } from "@nd-factory/contracts/operations";
 import { describe, expect, it } from "vitest";
 import type { Principal } from "../src/auth/authenticate.ts";
 import { authorize, visibleProjectIds, type AuthzDecision, type ItemAuthz } from "../src/authorize.ts";
@@ -223,6 +224,17 @@ describe("authorize: チームと本人の対象", () => {
     expect(items(await authorize(human(OWNER), teamsRename, [{ team_id: TEAM_A }], scope))).toEqual([{ decision: "allow", projectId: null, role: "owner" }]);
     expect(items(await authorize(human(OWNER), teamsRename, [{ team_id: TEAM_B }], scope))).toEqual([NOT_FOUND]);
     expect(items(await authorize(human(MEMBER), teamsRename, [{ team_id: TEAM_A }], scope))).toEqual([{ decision: "deny", status: 403, reason: "role_insufficient" }]);
+  });
+
+  it("使える量と実行の場所の読み出しはチームの ID で指し、席で判定する（席の無いチームと席を持たない人は 404）", async () => {
+    const table = world();
+    const scope = fakeScope(table);
+    for (const name of ["usage.get", "execution_settings.get"]) {
+      const op = operationByName(name)!;
+      expect(items(await authorize(human(MEMBER), op, [{ team_id: TEAM_A }], scope))).toEqual([{ decision: "allow", projectId: null, role: "member" }]);
+      expect(items(await authorize(human(MEMBER), op, [{ team_id: TEAM_B }], scope))).toEqual([NOT_FOUND]);
+      expect(items(await authorize(human(OUTSIDER), op, [{ team_id: TEAM_A }], scope))).toEqual([NOT_FOUND]);
+    }
   });
 
   it("本人の対象は本人だけが見え、ほかの人は 404", async () => {

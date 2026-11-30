@@ -475,7 +475,7 @@ const MESSAGES = (organizerMessagesList as unknown as { normal: [{ items: Record
 const PROJECTS = (projectsListDoc as unknown as { normal: [{ items: unknown[] }] }).normal[0].items;
 const listReply = (items: unknown[]) => [{ ok: true, items, next_cursor: null }];
 const ACTIVE = ORGANIZERS.find((o) => o.state === "active" && o.created_by === SAMPLE_SELF_ID)!;
-const FRAME = { counts: null, places: null, sprintsPath: null, role: () => "unknown" as const };
+const FRAME = { counts: null, places: null, sprintsPath: null, projectTeams: null, role: () => "unknown" as const };
 const items = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>(".nd-chat-flow > li")];
 // 非同期の段（Web Crypto の要約など）を挟む処理が終わるまで、描き直しを流しながら待つ
 async function until(check: () => void): Promise<void> {

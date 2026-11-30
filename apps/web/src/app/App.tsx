@@ -206,6 +206,7 @@ export function frameStateOf(source: FrameSource, route: RouteId, params: RouteP
     counts,
     places,
     sprintsPath: projectId === undefined ? null : generatePath(routePath("R3"), { projectId }),
+    projectTeams: projects === null ? null : new Map(projects.map((p) => [p.project_id, p.team_id])),
     role: (project) => roleFor(route, params, teams, project),
   };
 }

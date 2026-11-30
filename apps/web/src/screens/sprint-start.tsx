@@ -1,6 +1,6 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { generatePath, Link, useLocation, useNavigate } from "react-router";
 import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
@@ -315,6 +315,53 @@ function LanePlan({ lanes, after, onAfter }: { lanes: readonly string[]; after: 
   );
 }
 
+// チームの使える量と実行の場所の読み出しの値。読めた値が無ければ null
+type TeamView = { usage: Usage | null; usageUnread: boolean; settings: Settings | null };
+const TEAM_LOADING: TeamView = { usage: null, usageUnread: false, settings: null };
+const TEAM_UNREAD: TeamView = { usage: null, usageUnread: true, settings: null };
+
+// チームの ID で指す読み出し（usage.get・execution_settings.get）。認可はチームの席で判定する（docs/design/api.md の「判定の決まり」）。
+// チームが決まってから置き、チームが替われば作り直す。何も描かず、読めた値を onChange で返す
+function TeamReads({
+  teamId,
+  client,
+  io,
+  returnTo,
+  onChange,
+}: {
+  teamId: string;
+  client: RouteClient<"R4">;
+  io: ScreenIo;
+  returnTo: string;
+  onChange: (view: TeamView, teamId: string) => void;
+}) {
+  const usageSpec = useMemo(
+    (): ReadSpec<"R4", Usage | null> => ({
+      reads: [{ op: "usage.get", item: { team_id: teamId } }],
+      offline: "unreadable",
+      returnTo,
+      select: (parts) => (parts["usage.get"] ?? null) as Usage | null,
+    }),
+    [teamId, returnTo],
+  );
+  const settingsSpec = useMemo(
+    (): ReadSpec<"R4", Settings | null> => ({
+      reads: [{ op: "execution_settings.get", item: { team_id: teamId } }],
+      offline: "unreadable",
+      returnTo,
+      select: (parts) => (parts["execution_settings.get"] ?? null) as Settings | null,
+    }),
+    [teamId, returnTo],
+  );
+  const usageRead = useScreenRead(usageSpec, client, io);
+  const settingsRead = useScreenRead(settingsSpec, client, io);
+  const usage = usageRead.kind === "rows" ? usageRead.value : null;
+  const settings = settingsRead.kind === "rows" ? settingsRead.value : null;
+  const usageUnread = usageRead.kind === "error" || usageRead.kind === "notFound";
+  useEffect(() => onChange({ usage, usageUnread, settings }, teamId), [usage, usageUnread, settings, onChange, teamId]);
+  return null;
+}
+
 export function SprintStartScreen({ client, io, frame, params }: RouteScreenProps<"R4">) {
   const { t } = useI18n();
   const location = useLocation();
@@ -334,27 +381,12 @@ export function SprintStartScreen({ client, io, frame, params }: RouteScreenProp
     }),
     [projectId, returnTo],
   );
-  const usageSpec = useMemo(
-    (): ReadSpec<"R4", Usage | null> => ({
-      reads: [{ op: "usage.get", item: { project_id: projectId } }],
-      offline: "unreadable",
-      returnTo,
-      select: (parts) => (parts["usage.get"] ?? null) as Usage | null,
-    }),
-    [projectId, returnTo],
-  );
-  const settingsSpec = useMemo(
-    (): ReadSpec<"R4", Settings | null> => ({
-      reads: [{ op: "execution_settings.get", item: { project_id: projectId } }],
-      offline: "unreadable",
-      returnTo,
-      select: (parts) => (parts["execution_settings.get"] ?? null) as Settings | null,
-    }),
-    [projectId, returnTo],
-  );
   const read = useScreenRead(candidatesSpec, client, io);
-  const usageRead = useScreenRead(usageSpec, client, io);
-  const settingsRead = useScreenRead(settingsSpec, client, io);
+  // 使える量と実行の場所は、枠の projects.list の行から決めたこのプロジェクトの今の割り当て先のチームで読む
+  const teamOfProject = frame.projectTeams === null ? null : (frame.projectTeams.get(projectId) ?? null);
+  // 読めた値は読んだチームと組で持ち、チームが替わった直後に前のチームの値を出さない
+  const [team, setTeam] = useState<{ teamId: string; view: TeamView } | null>(null);
+  const onTeam = useCallback((view: TeamView, teamId: string) => setTeam({ teamId, view }), []);
   const start = useStart(client, io, projectId, returnTo);
 
   const [selected, setSelected] = useState<string[]>([]);
@@ -363,8 +395,10 @@ export function SprintStartScreen({ client, io, frame, params }: RouteScreenProp
   const [errors, setErrors] = useState<FieldErrors>({});
   const [anewOpen, setAnewOpen] = useState(false);
 
-  const usage = usageRead.kind === "rows" ? usageRead.value : null;
-  const settings = settingsRead.kind === "rows" ? settingsRead.value : null;
+  // 枠の一覧を読めていて、このプロジェクトが載っていなければ、使える量と実行の場所を読めないと出す
+  const shown =
+    teamOfProject === null ? (frame.projectTeams === null ? TEAM_LOADING : TEAM_UNREAD) : team?.teamId === teamOfProject ? team.view : TEAM_LOADING;
+  const { usage, settings } = shown;
   const lanes = lanesOf(selected);
   const blockedBy = usage?.start_blocked ?? null;
   const capReason = blockedBy ?? (start.rejected !== null && CAP_REASONS.has(start.rejected) ? start.rejected : null);
@@ -398,7 +432,7 @@ export function SprintStartScreen({ client, io, frame, params }: RouteScreenProp
   };
 
   const candidates = read.kind === "rows" || read.kind === "empty" ? read.value : null;
-  const teamId = usage?.team_id ?? null;
+  const teamId = usage?.team_id ?? teamOfProject;
 
   let body;
   if (read.kind === "loading") body = <Loading />;
@@ -424,7 +458,7 @@ export function SprintStartScreen({ client, io, frame, params }: RouteScreenProp
         </p>
         <CandidateList candidates={candidates} selected={selected} onToggle={toggle} query={errors["query"] === undefined ? query : ""} />
         <LanePlan lanes={lanes} after={after} onAfter={changeAfter} />
-        <UsageSection usage={usage} unread={usageRead.kind === "error" || usageRead.kind === "notFound"} settings={settings} />
+        <UsageSection usage={usage} unread={shown.usageUnread} settings={settings} />
         {capReason === null ? null : <CapReason reason={capReason} teamId={teamId} />}
         <section data-start="">
           {issuesError === undefined ? null : (
@@ -470,6 +504,7 @@ export function SprintStartScreen({ client, io, frame, params }: RouteScreenProp
   return (
     <>
       <TopBar title={t("routes.sprintStart.title")} description={projectNameOf(frame, projectId)} />
+      {teamOfProject === null ? null : <TeamReads key={teamOfProject} teamId={teamOfProject} client={client} io={io} returnTo={returnTo} onChange={onTeam} />}
       {body}
       <ConfirmDialog
         open={anewOpen}

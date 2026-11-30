@@ -5698,34 +5698,17 @@
           "minItems": 1,
           "maxItems": 100,
           "items": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "team_id": {
-                    "type": "string",
-                    "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-                  }
-                },
-                "required": [
-                  "team_id"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "project_id": {
-                    "type": "string",
-                    "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-                  }
-                },
-                "required": [
-                  "project_id"
-                ],
-                "additionalProperties": false
+            "type": "object",
+            "properties": {
+              "team_id": {
+                "type": "string",
+                "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
               }
-            ]
+            },
+            "required": [
+              "team_id"
+            ],
+            "additionalProperties": false
           }
         }
       },
@@ -5959,34 +5942,17 @@
           "minItems": 1,
           "maxItems": 100,
           "items": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "team_id": {
-                    "type": "string",
-                    "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-                  }
-                },
-                "required": [
-                  "team_id"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "project_id": {
-                    "type": "string",
-                    "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-                  }
-                },
-                "required": [
-                  "project_id"
-                ],
-                "additionalProperties": false
+            "type": "object",
+            "properties": {
+              "team_id": {
+                "type": "string",
+                "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
               }
-            ]
+            },
+            "required": [
+              "team_id"
+            ],
+            "additionalProperties": false
           }
         }
       },
