@@ -204,24 +204,27 @@ function Answers({ approval, decision }: { approval: Approval; decision: Decisio
   const [drop, setDrop] = useState<readonly number[]>([]);
   const check = { version: approval.version, material_digest: approval.material_digest };
 
-  // 「新しく送る」の確認に出す内容。send が組む値と同じ条件で、送らない項目は出さず、空の項目は「なし」にする
-  const sendsOf = (answer: Word, text: string) => {
+  // 「新しく送る」の確認に出す内容。send が組んだ値から作る。この答えに添えられる項目（takes）が空なら「なし」にする
+  const sendsOf = (values: { answer: Word; reason?: string; drop_issues?: number[] }, takes: { reason: boolean; drop: boolean }) => {
     const none = t("screens.decision.items.none");
+    const { answer, reason: sentReason, drop_issues: dropped } = values;
     const wordKey = (approval.gate === "issue_request" ? ISSUE_WORD_KEYS[answer] : undefined) ?? WORD_KEYS[answer];
-    const dropped = [...drop].sort((a, b) => a - b).map((n) => `#${n}`);
     return [
       { name: t("screens.decision.items.answer"), value: t(wordKey) },
-      ...(answer === "approved" ? [] : [{ name: t("fields.approvals_answer.reason.label"), value: text || none }]),
-      ...(approval.gate === "design" ? [{ name: t("fields.approvals_answer.drop_issues.label"), value: dropped.join(" ") || none }] : []),
+      ...(takes.reason ? [{ name: t("fields.approvals_answer.reason.label"), value: sentReason || none }] : []),
+      ...(takes.drop
+        ? [{ name: t("fields.approvals_answer.drop_issues.label"), value: dropped?.map((n) => `#${n}`).join(" ") ?? none }]
+        : []),
     ];
   };
 
   // 入力欄の形で検査してから確定する。外す課題は設計承認ゲートの依頼にだけ添える
   const send = (answer: Word, text: string): boolean => {
+    const takes = { reason: answer !== "approved", drop: approval.gate === "design" };
     const values = {
       answer,
-      ...(answer === "approved" || (text === "" && answer !== "request_changes") ? {} : { reason: text }),
-      ...(approval.gate === "design" && drop.length > 0 ? { drop_issues: [...drop].sort((a, b) => a - b) } : {}),
+      ...(takes.reason && (text !== "" || answer === "request_changes") ? { reason: text } : {}),
+      ...(takes.drop && drop.length > 0 ? { drop_issues: [...drop].sort((a, b) => a - b) } : {}),
     };
     const checked = checkFields(ANSWER, values);
     if (!checked.ok) {
@@ -229,7 +232,7 @@ function Answers({ approval, decision }: { approval: Approval; decision: Decisio
       return false;
     }
     setErrors({});
-    decision.submit(values, check, sendsOf(answer, text));
+    decision.submit(values, check, sendsOf(values, takes));
     return true;
   };
 
