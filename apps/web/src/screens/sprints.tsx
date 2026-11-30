@@ -11,7 +11,7 @@ import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { projectNameOf } from "./shared/decision.tsx";
-import { type ReadSpec, useScreenRead } from "./shared/read.ts";
+import { type ReadSpec, type ScreenReadView, useScreenRead } from "./shared/read.ts";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 
@@ -27,6 +27,61 @@ export const SPRINT_STATES: Record<SprintRow["state"], { tone: StatusBadgeProps[
   finished: { tone: "done", key: "screens.sprints.states.finished" },
   canceled: { tone: "neutral", key: "screens.sprints.states.canceled" },
 };
+
+// 「始める」へのリンク。見出しのリンクだけに data-start を付ける
+function StartLink({ to, dataStart }: { to: string; dataStart?: string }) {
+  const { t } = useI18n();
+  return (
+    <Link className="nd-link-block" to={to} data-start={dataStart}>
+      {t("screens.sprints.actions.start")}
+    </Link>
+  );
+}
+
+type SprintsBodyArgs = {
+  project: ScreenReadView<Project | null>;
+  read: ScreenReadView<SprintRow[]>;
+  projectId: string;
+  startTo: string;
+  t: ReturnType<typeof useI18n>["t"];
+};
+
+// 一覧の本文。読み出しの状態で出し分ける
+function sprintsBody({ project, read, projectId, startTo, t }: SprintsBodyArgs) {
+  if (project.kind === "notFound" || read.kind === "notFound" || read.kind === "held" || project.kind === "held") {
+    return <EmptyState kind="notFound" nextTo="/" />;
+  }
+  if (read.kind === "loading") return <Loading />;
+  if (read.kind === "error") return <ErrorNotice code="unavailable" onRetry={read.reload} />;
+  const sprints = read.kind === "rows" || read.kind === "empty" || read.kind === "offline" ? read.value : null;
+  if (sprints === null) return <EmptyState kind="offlineNotCached" nextTo="/" />;
+  if (sprints.length === 0) {
+    return (
+      <section className="nd-empty" data-state="empty">
+        <p>{t("screens.sprints.empty")}</p>
+        <StartLink to={startTo} />
+      </section>
+    );
+  }
+  return (
+    <div data-state="rows">
+      <ul className="nd-queue">
+        {sprints.map((s) => (
+          <li key={s.sprint_id} data-row={s.sprint_id}>
+            <Link className="nd-queue-row" to={generatePath(routePath("R5"), { projectId, sprintId: s.sprint_id })}>
+              <StatusBadge tone={SPRINT_STATES[s.state].tone} labelKey={SPRINT_STATES[s.state].key} />
+              <span>{s.title}</span>
+              <span className="nd-note">{t("screens.approvals.items.lanes", { finished: s.lanes.finished, total: s.lanes.total })}</span>
+              <span className="nd-note">
+                <TimeText iso={s.ended_at ?? s.started_at} mode="relative" />
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 export function SprintsScreen({ client, io, frame, params }: RouteScreenProps<"R3">) {
   const { t } = useI18n();
@@ -66,54 +121,12 @@ export function SprintsScreen({ client, io, frame, params }: RouteScreenProps<"R
 
   const name = (project.kind === "rows" ? project.value?.name : undefined) ?? projectNameOf(frame, projectId);
   const startTo = generatePath(routePath("R4"), { projectId });
-  const start = (
-    <Link className="nd-link-block" to={startTo} data-start="">
-      {t("screens.sprints.actions.start")}
-    </Link>
-  );
-  const sprints = read.kind === "rows" || read.kind === "empty" || read.kind === "offline" ? read.value : null;
-
-  let body;
-  if (project.kind === "notFound" || read.kind === "notFound" || read.kind === "held" || project.kind === "held") {
-    body = <EmptyState kind="notFound" nextTo="/" />;
-  } else if (read.kind === "loading") body = <Loading />;
-  else if (read.kind === "error") body = <ErrorNotice code="unavailable" onRetry={read.reload} />;
-  else if (sprints === null) body = <EmptyState kind="offlineNotCached" nextTo="/" />;
-  else if (sprints.length === 0) {
-    body = (
-      <section className="nd-empty" data-state="empty">
-        <p>{t("screens.sprints.empty")}</p>
-        <Link className="nd-link-block" to={startTo}>
-          {t("screens.sprints.actions.start")}
-        </Link>
-      </section>
-    );
-  } else {
-    body = (
-      <div data-state="rows">
-        <ul className="nd-queue">
-          {sprints.map((s) => (
-            <li key={s.sprint_id} data-row={s.sprint_id}>
-              <Link className="nd-queue-row" to={generatePath(routePath("R5"), { projectId, sprintId: s.sprint_id })}>
-                <StatusBadge tone={SPRINT_STATES[s.state].tone} labelKey={SPRINT_STATES[s.state].key} />
-                <span>{s.title}</span>
-                <span className="nd-note">{t("screens.approvals.items.lanes", { finished: s.lanes.finished, total: s.lanes.total })}</span>
-                <span className="nd-note">
-                  <TimeText iso={s.ended_at ?? s.started_at} mode="relative" />
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </div>
-    );
-  }
 
   return (
     <>
-      <TopBar title={t("routes.sprints.title")} description={name} action={start} />
+      <TopBar title={t("routes.sprints.title")} description={name} action={<StartLink to={startTo} dataStart="" />} />
       {read.kind === "rows" && read.failedAt !== null ? <ReloadFailedNotice at={read.failedAt} /> : null}
-      {body}
+      {sprintsBody({ project, read, projectId, startTo, t })}
     </>
   );
 }
