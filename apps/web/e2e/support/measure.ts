@@ -1,14 +1,14 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
-import type { Locator, Page } from "@playwright/test";
+import { join } from "node:path";
+import type { Locator, Page, TestInfo } from "@playwright/test";
+import { type NetworkSetting, RUN_FILE, type RunInfo, TIMINGS_DIR, type TimingRecord } from "./timings-files.ts";
 
 // 手数・ページの数・回線の絞り・押せる要素の大きさの計測
 
-export type NetworkSetting = { latencyMs: number; downloadBytesPerSec: number; uploadBytesPerSec: number };
+export type { NetworkSetting } from "./timings-files.ts";
 
 export const NETWORK_4G: NetworkSetting = { latencyMs: 150, downloadBytesPerSec: 200_000, uploadBytesPerSec: 93_750 };
 
-const TIMINGS = resolve(import.meta.dirname, "../../test-results/timings.json");
 const MIN_TARGET = 44;
 
 export async function throttle(page: Page): Promise<NetworkSetting> {
@@ -25,24 +25,62 @@ export async function throttle(page: Page): Promise<NetworkSetting> {
 
 export type Count = { actions: number; pages: number };
 
-// 押した回数と、移った先の path の数を数える
-export function countActions(page: Page) {
+/**
+ * 押した回数と、利用者の操作で開いたページの数を数える。数えるページは 3 つだけである。
+ * (1) `open` で開いたページ（Web アプリを開く・通知と Slack から開く URL）、(2) 押したリンクの行き先へ移ったページ、
+ * (3) サインインのように、別の配信元（IdP）へ出て戻ったページ。
+ * ボタンの確定の結果として画面が自分で移った先（開始の成功の後の R5 など）は、場面の終わりに当たるので数えない。
+ * `result` は終わりの表示（`end`）が出るのを待ってから数を返す
+ */
+export function countActions(page: Page, end: Locator) {
   let actions = 0;
-  const paths: string[] = [];
-  let current = new URL(page.url()).pathname;
+  let pages = 0;
+  // 押したリンクの行き先の path。移ったら 1 ページに数えて消す
+  const expected: string[] = [];
+  let origin: string | null = originOf(page.url());
+  let away = false;
   page.on("framenavigated", (frame) => {
     if (frame !== page.mainFrame()) return;
-    const path = new URL(frame.url()).pathname;
-    if (path !== current) paths.push(path);
-    current = path;
+    const url = new URL(frame.url());
+    if (!url.protocol.startsWith("http")) return;
+    origin ??= url.origin;
+    if (url.origin !== origin) {
+      away = true;
+      return;
+    }
+    const at = expected.indexOf(url.pathname);
+    if (away || at >= 0) pages += 1;
+    if (at >= 0) expected.splice(at, 1);
+    away = false;
   });
   return {
+    /** 画面の URL（絶対の URL）を開く。external は通知と Slack の中で押した 1 手を数える（中の操作は数えず、開く URL を始まりに置く） */
+    async open(url: string, opts: { external?: boolean } = {}): Promise<void> {
+      if (opts.external === true) actions += 1;
+      pages += 1;
+      origin = new URL(url).origin;
+      await page.goto(url);
+    },
     async tap(locator: Locator): Promise<void> {
       actions += 1;
+      const href = await locator.evaluate((e) => e.closest("a[href]")?.getAttribute("href") ?? null);
+      if (href !== null) expected.push(new URL(href, page.url()).pathname);
       await locator.click();
     },
-    result: (): Count => ({ actions, pages: paths.length }),
+    async result(): Promise<Count> {
+      await end.waitFor({ state: "visible" });
+      return { actions, pages };
+    },
   };
+}
+
+function originOf(href: string): string | null {
+  try {
+    const url = new URL(href);
+    return url.protocol.startsWith("http") ? url.origin : null;
+  } catch {
+    return null;
+  }
 }
 
 export function assertBudget(scene: string, count: Count, budget: Count): void {
@@ -53,15 +91,38 @@ export function assertBudget(scene: string, count: Count, budget: Count): void {
   }
 }
 
-// 待ち時間は記録だけに使い、合否には使わない。絞りが決めた値でなければ記録せずに落とす
-export async function recordTiming(scene: string, ms: number, setting: NetworkSetting | undefined): Promise<void> {
-  if (JSON.stringify(setting) !== JSON.stringify(NETWORK_4G)) {
+/**
+ * 待ち時間は記録だけに使い、合否には使わない。絞りが決めた値でなければ記録せずに落とす。
+ * 幅（プロジェクトの名前）とワーカーごとのファイルに、今回の実行の ID・CI 全体の値・shard の番号と一緒に足す。
+ * 同じファイルを書くのは 1 つのワーカーだけなので、ほかのワーカーの書き込みを上書きしない
+ */
+export async function recordTiming(
+  scene: string,
+  ms: number,
+  setting: NetworkSetting | undefined,
+  info: Pick<TestInfo, "project" | "workerIndex">,
+  dir: string = TIMINGS_DIR,
+): Promise<void> {
+  if (setting === undefined || JSON.stringify(setting) !== JSON.stringify(NETWORK_4G)) {
     throw new Error(`回線の絞りが決めた値と違う: ${JSON.stringify(setting)}`);
   }
-  await mkdir(dirname(TIMINGS), { recursive: true });
-  const before = await readFile(TIMINGS, "utf8").catch(() => "[]");
-  const records = [...(JSON.parse(before) as unknown[]), { scene, ms, setting }];
-  await writeFile(TIMINGS, `${JSON.stringify(records, null, 2)}\n`);
+  const run = process.env["ND_TIMINGS_RUN"];
+  if (run === undefined || run === "") throw new Error("今回の実行の ID（ND_TIMINGS_RUN）が無い。globalSetup の timings-setup.ts を通す");
+  const runInfo = JSON.parse(await readFile(join(dir, RUN_FILE), "utf8")) as RunInfo;
+  const file = join(dir, `${info.project.name}-${info.workerIndex}.json`);
+  await mkdir(dir, { recursive: true });
+  const before = JSON.parse(await readFile(file, "utf8").catch(() => "[]")) as TimingRecord[];
+  const record: TimingRecord = {
+    run,
+    ciRun: runInfo.ciRun,
+    shard: runInfo.shard,
+    project: info.project.name,
+    worker: info.workerIndex,
+    scene,
+    ms,
+    setting,
+  };
+  await writeFile(file, `${JSON.stringify([...before, record], null, 2)}\n`);
 }
 
 // 幅か高さが 44 px 未満の押せる要素（文中のリンクと、フォーカスするまで隠すリンクを除く）

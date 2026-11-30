@@ -120,8 +120,9 @@ describe("boot", () => {
     expect(s.apiCalls).toHaveLength(1);
   });
 
-  it.each([[undefined], ["https://evil.example.com/"], ["//evil.example.com"], ["/nowhere"]])(
-    "戻す先が画面マップの path でなければ（%s）/ にする",
+  // サインインの画面（R1）からサインインし直したときは、サインインの画面へ戻さずオーガナイザー（R2）を開く（screens.md の手数の目標の「サインインから」）
+  it.each([[undefined], ["https://evil.example.com/"], ["//evil.example.com"], ["/nowhere"], ["/signin"], ["/signin?x=1"]])(
+    "戻す先が画面マップの path でないかサインインの画面なら（%s）/ にする",
     async (returnTo) => {
       const s = setup({ href: "https://app.example.com/?code=abc&state=xyz", returnTo });
       await boot(s.deps);
