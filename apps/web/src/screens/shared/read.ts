@@ -420,6 +420,11 @@ export type ScreenReadView<T> = ReadState<T> & {
   loadMore: (() => void) | null;
 };
 
+// 読み出しの値。読み込み中・エラーなどで値が無ければ null
+export function valueOf<T>(read: ScreenReadView<T>): T | null {
+  return read.kind === "rows" || read.kind === "empty" || read.kind === "offline" ? read.value : null;
+}
+
 // 内側の状態。parts は描き分けの前の値で、プロジェクトの照合に使う
 type Inner = {
   state: ReadState<ReadParts>;

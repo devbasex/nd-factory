@@ -17,7 +17,7 @@ import { TopBar } from "../ui/top-bar.tsx";
 import { minorDigitsOf } from "./shared/currency.ts";
 import { type PendingEntry, projectNameOf, ReasonField, usePendingEntry, Waiting, withdrawEntry } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
-import { type ReadSpec, type ScreenReadView, useScreenRead } from "./shared/read.ts";
+import { type ReadSpec, useScreenRead, valueOf } from "./shared/read.ts";
 import { readStateBody } from "./shared/read-state.tsx";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
 import { INFERENCE_KEYS, PLACE_KEYS } from "./shared/sprint-keys.ts";
@@ -74,10 +74,6 @@ const GATE_KEYS: Record<ApprovalRow["gate"], MessageKey> = {
   redline: "screens.approvals.kinds.redline",
   issue_request: "screens.approvals.kinds.issueRequest",
 };
-
-function valueOf<T>(read: ScreenReadView<T>): T | null {
-  return read.kind === "rows" || read.kind === "empty" || read.kind === "offline" ? read.value : null;
-}
 
 // 同じレーンと連番の事象は 1 つだけ出す（読み足したページが前のページと重なっても 2 度出さない）
 function uniqueEvents(events: readonly ProgressEvent[]): ProgressEvent[] {

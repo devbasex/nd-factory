@@ -13,8 +13,8 @@ import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
-import type { ProjectsCheck, ReadSpec, ScreenReadView } from "./shared/read.ts";
-import { useScreenRead } from "./shared/read.ts";
+import type { ProjectsCheck, ReadSpec } from "./shared/read.ts";
+import { useScreenRead, valueOf } from "./shared/read.ts";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
 import { useWriter } from "./shared/use-writer.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
@@ -99,12 +99,6 @@ function Row({ id, to, onOpen, children }: { id: string; to: string; onOpen: (id
       </Link>
     </li>
   );
-}
-
-// 節の読み出しの値。読み込み中・エラーなどで値が無ければ null
-function valueOf<T>(read: ScreenReadView<T>): T | null {
-  if (read.kind === "rows" || read.kind === "empty" || read.kind === "offline") return read.value;
-  return null;
 }
 
 // 見られるプロジェクトを読み、名前を覚える。読めるまで names は null。404（denied）は「見つからない」を出すために覚える
