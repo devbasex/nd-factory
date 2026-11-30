@@ -1,23 +1,22 @@
 import { useEffect, useMemo } from "react";
-import { generatePath, Link, useLocation } from "react-router";
+import { Link, useLocation } from "react-router";
 import type { RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
-import { reasonKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { Conversation, type OrganizerRow } from "./conversation.tsx";
-import { OrganizerBadge } from "./organizers.tsx";
+import { OrganizerHead } from "./organizers.tsx";
 import { useScreenRead } from "./shared/read.ts";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 
-// R15 オーガナイザーの会話。見出し（題・状態のバッジ・承認待ちの件数・止まった理由）と、会話の流れと入力欄
+// R15 オーガナイザーの会話。見出し（題・状態のバッジ・実行の場所・承認待ちの件数・止まった理由と手・終える／再開する）と、会話の流れと入力欄
 // （screens.md の「オーガナイザー（一覧と会話）」）
 
-export function OrganizerChatScreen({ client, io, self, params }: RouteScreenProps<"R15">) {
+export function OrganizerChatScreen({ client, io, self, frame, params }: RouteScreenProps<"R15">) {
   const { t } = useI18n();
   const location = useLocation();
   const organizerId = params["organizerId"] ?? "";
@@ -54,15 +53,15 @@ export function OrganizerChatScreen({ client, io, self, params }: RouteScreenPro
   else {
     body = (
       <div data-state="rows">
-        <p className="nd-chat-head">
-          <OrganizerBadge organizer={organizer} />
-          {organizer.state === "stopped" && organizer.stop_reason !== null ? (
-            <span className="nd-note">{t(reasonKey(organizer.stop_reason))}</span>
-          ) : null}
-          {organizer.waiting_count > 0 ? (
-            <Link to={generatePath(routePath("R16"))}>{t("screens.organizerChat.items.waiting", { count: organizer.waiting_count })}</Link>
-          ) : null}
-        </p>
+        <OrganizerHead
+          client={client}
+          io={io}
+          self={self}
+          organizer={organizer}
+          teamId={frame.projectTeams?.get(organizer.project_id) ?? null}
+          returnTo={returnTo}
+          onChanged={read.reload}
+        />
         <Conversation key={organizer.organizer_id} route="R15" client={client} io={io} self={self} organizer={organizer} returnTo={returnTo} />
       </div>
     );

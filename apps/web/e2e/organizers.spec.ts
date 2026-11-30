@@ -101,3 +101,38 @@ test("会話を開くと最新の項目と入力欄が画面の中に出る", as
   await expect(flow(page).locator("> li").last()).toBeInViewport();
   await expect(page.getByRole("button", { name: "送る" })).toBeInViewport();
 });
+
+// 会話の見出しの実行の場所と、終える・再開する（#28 の Task 23。screens.md の「オーガナイザー（一覧と会話）」）
+
+test("立てた人に「再開する」が出て、押すと状態のバッジが変わる", async ({ page }, info) => {
+  // スマートフォンの幅の R2 は一覧だけを出すので、右の段の会話は PC とタブレットの幅で確かめる
+  test.skip(info.project.name === "phone", "右の段の会話は PC とタブレットの幅だけ");
+  await page.goto(`${DUMMY}/`);
+  const chat = page.locator("main .nd-organizers-chat");
+  const head = chat.locator("[data-organizer-head]");
+  // 止まったものが先頭なので、右の段には止まったオーガナイザー（使える量の上限）を出す
+  await expect(head).toContainText("止まった");
+  await expect(head).toContainText("使える量の上限で止まりました");
+  await expect(head).toContainText("実行の場所");
+  const id = await chat.getAttribute("data-chat");
+  await head.getByRole("button", { name: "再開する" }).click();
+  await expect(head).toContainText("入力待ち");
+  await expect(head.getByRole("button", { name: "再開する" })).toHaveCount(0);
+  await expect(page.locator(`main .nd-organizers-list [data-organizer="${id}"]`)).toHaveAttribute("data-organizer-state", "active");
+  expect(await smallTargets(page)).toEqual([]);
+});
+
+test("会話の見出しに実行の場所を出し、「終える」は確認のダイアログを通してから終える", async ({ page }) => {
+  await page.goto(CHAT);
+  const head = page.locator("main [data-organizer-head]");
+  await expect(head).toContainText("実行の場所: サービスの実行環境");
+  await head.getByRole("button", { name: "終える" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("始めたスプリントは止まりません");
+  await expect(dialog).toContainText("元に戻せません");
+  await dialog.getByLabel("終える理由（任意）").fill("作り物の終える理由");
+  await dialog.getByRole("button", { name: "終える" }).click();
+  await expect(head).toContainText("終わった");
+  await expect(head.getByRole("button", { name: "終える" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "送る" })).toHaveCount(0);
+});

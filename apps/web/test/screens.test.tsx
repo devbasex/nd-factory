@@ -16,7 +16,7 @@ import type { ScreenDevice } from "../src/app/device-view.ts";
 import { ApprovalsScreen } from "../src/screens/approvals.tsx";
 import { Conversation, type OrganizerRow } from "../src/screens/conversation.tsx";
 import { OrganizerChatScreen } from "../src/screens/organizer-chat.tsx";
-import { badgeOf, OrganizersScreen, sectionsOf } from "../src/screens/organizers.tsx";
+import { badgeOf, OrganizerHead, OrganizersScreen, sectionsOf } from "../src/screens/organizers.tsx";
 import type { RouteId } from "../src/routes/route-table.ts";
 import type { BootState } from "../src/app/boot.ts";
 import { createI18n } from "../src/i18n/context.ts";
@@ -1180,5 +1180,192 @@ describe("承認待ちの一覧（R16）", () => {
     });
     expect(rowIdsIn(host, "waiting")).toEqual(WAITING.filter((r) => r["project_id"] === only).map(idOfWaiting));
     expect(sectionsIn(host)).toEqual(["waiting", "sprints"]);
+  });
+});
+
+// ---- R2・R15 会話の見出しの実行の場所と、終える・再開する（#28 の Task 23） ----
+
+describe("会話の見出しと、終える・再開する（R15）", () => {
+  beforeEach(installLocks);
+
+  const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
+  const STOPPED = ORGANIZERS.find((o) => o.state === "stopped" && o.created_by === SAMPLE_SELF_ID)!;
+  const OTHER = "usr_01935b4e-7c2a-7d10-8f3e-00000000ffff";
+  type WriteOver = (name: string, item: Record<string, unknown>) => unknown;
+
+  // 1 件の読み出しは、書き込みが通った後は書いた後の行を返す
+  function chat(organizer: OrganizerRow, over: { self?: string | null; write?: WriteOver } = {}) {
+    let current = organizer;
+    const { client, calls } = chatClientOf<"R15">((name, sent) => {
+      if (name === "organizers.get") return [{ ok: true, item: current }];
+      if (name === "organizers.close" || name === "organizers.resume") {
+        const out = over.write?.(name, sent[0]!);
+        if (out !== undefined) return [out];
+        current =
+          name === "organizers.close"
+            ? { ...current, state: "ended", ended_at: "2026-01-02T03:20:00.000Z", version: current.version + 1 }
+            : { ...current, state: "active", stop_reason: null, stopped_at: null, version: current.version + 1 };
+        return [{ ok: true, item: { organizer_id: current.organizer_id, state: current.state, version: current.version } }];
+      }
+      return listReply(MESSAGES);
+    });
+    const frame = { ...FRAME, projectTeams: new Map([[organizer.project_id, TEAM]]) };
+    const view = render(
+      <OrganizerChatScreen
+        client={client}
+        io={chatIo()}
+        role="unknown"
+        frame={frame}
+        self={over.self === undefined ? SAMPLE_SELF_ID : over.self}
+        params={{ projectId: organizer.project_id, organizerId: organizer.organizer_id }}
+      />,
+    );
+    return { ...view, calls };
+  }
+  const head = (host: HTMLElement) => host.querySelector<HTMLElement>("[data-organizer-head]")!;
+  const dialogButton = (host: HTMLElement, name: string) => [...host.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === name);
+
+  it("見出しに実行の場所を出し、立てた人には「終える」を出す。ほかの人と終わった会話には出さない", async () => {
+    const mine = chat(ACTIVE);
+    await until(() => expect(head(mine.host)).not.toBeNull());
+    expect(head(mine.host).textContent).toContain("実行の場所: サービスの実行環境");
+    expect(buttonNamed(head(mine.host), "終える")).toBeDefined();
+    // 動いているものには再開するを出さない
+    expect(buttonNamed(head(mine.host), "再開する")).toBeUndefined();
+
+    const machine = chat({ ...ACTIVE, place: "machine" });
+    await until(() => expect(head(machine.host)?.textContent).toContain("実行の場所: 手元のマシン"));
+
+    const other = chat(ACTIVE, { self: OTHER });
+    await until(() => expect(head(other.host)).not.toBeNull());
+    expect(buttonNamed(head(other.host), "終える")).toBeUndefined();
+    // 自分の ID を読めないときも立てた人として扱わない
+    const unknown = chat(ACTIVE, { self: null });
+    await until(() => expect(head(unknown.host)).not.toBeNull());
+    expect(buttonNamed(head(unknown.host), "終える")).toBeUndefined();
+
+    const ended = chat({ ...ACTIVE, state: "ended", ended_at: "2026-01-02T00:00:00.000Z" });
+    await until(() => expect(head(ended.host)).not.toBeNull());
+    expect(buttonNamed(head(ended.host), "終える")).toBeUndefined();
+    expect(buttonNamed(head(ended.host), "再開する")).toBeUndefined();
+  });
+
+  it("「終える」は、始めたスプリントは止まらないことと戻せないことを確認のダイアログで出し、確定するまで送らず、理由を添えて終える", async () => {
+    const { host, calls } = chat(ACTIVE);
+    await until(() => expect(buttonNamed(head(host), "終える")).toBeDefined());
+    const closes = () => calls.filter((c) => c.name === "organizers.close");
+    click(buttonNamed(head(host), "終える"));
+    const dialog = host.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("始めたスプリントは止まりません");
+    expect(dialog.textContent).toContain("元に戻せません");
+    click(dialogButton(host, "やめる"));
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(closes()).toHaveLength(0);
+
+    click(buttonNamed(head(host), "終える"));
+    const reason = host.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(reason, "作り物の終える理由");
+      reason.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    click(dialogButton(host, "終える"));
+    await until(() => expect(closes()).toHaveLength(1));
+    expect(closes()[0]!.items[0]).toMatchObject({ organizer_id: ACTIVE.organizer_id, version: ACTIVE.version, reason: "作り物の終える理由" });
+    expect(closes()[0]!.items[0]!["idempotency_key"]).toEqual(expect.any(String));
+    // 終えた後は読み直した状態のバッジを出し、終える・入力欄を出さない
+    await until(() => expect(head(host).textContent).toContain("終わった"));
+    expect(buttonNamed(head(host), "終える")).toBeUndefined();
+    expect(host.querySelector("form.nd-composer")).toBeNull();
+  });
+
+  it("理由を書かずに終えると、アイテムに理由を持たせない", async () => {
+    const { host, calls } = chat(ACTIVE);
+    await until(() => expect(buttonNamed(head(host), "終える")).toBeDefined());
+    click(buttonNamed(head(host), "終える"));
+    click(dialogButton(host, "終える"));
+    await until(() => expect(calls.some((c) => c.name === "organizers.close")).toBe(true));
+    expect(calls.find((c) => c.name === "organizers.close")!.items[0]).not.toHaveProperty("reason");
+  });
+
+  it("立てた人に「再開する」が出て、押すと organizers.resume を送り、状態のバッジが変わる", async () => {
+    const { host, calls } = chat(STOPPED);
+    await until(() => expect(buttonNamed(head(host), "再開する")).toBeDefined());
+    expect(head(host).textContent).toContain("止まった");
+    click(buttonNamed(head(host), "再開する"));
+    await until(() => expect(calls.some((c) => c.name === "organizers.resume")).toBe(true));
+    expect(calls.find((c) => c.name === "organizers.resume")!.items[0]).toMatchObject({ organizer_id: STOPPED.organizer_id, version: STOPPED.version });
+    await until(() => expect(head(host).textContent).toContain("入力待ち"));
+    expect(buttonNamed(head(host), "再開する")).toBeUndefined();
+  });
+
+  it("ほかの人には、止まったオーガナイザーでも「再開する」を出さない", async () => {
+    const { host } = chat(STOPPED, { self: OTHER });
+    await until(() => expect(head(host)?.textContent).toContain("止まった"));
+    expect(buttonNamed(head(host), "再開する")).toBeUndefined();
+  });
+
+  it("再開が拒まれたら、理由を出して読み直す", async () => {
+    const { host, calls } = chat(STOPPED, { write: () => ({ ok: false, status: 409, reason: "organizer_limit" }) });
+    await until(() => expect(buttonNamed(head(host), "再開する")).toBeDefined());
+    const reads = () => calls.filter((c) => c.name === "organizers.get").length;
+    const before = reads();
+    click(buttonNamed(head(host), "再開する"));
+    await until(() => expect(head(host).textContent).toContain("動かせるオーガナイザーの数の上限です"));
+    expect(reads()).toBeGreaterThan(before);
+  });
+
+  it.each([
+    ["delegation_ended", true, null],
+    ["creator_lost_access", false, null],
+    ["project_transferred", true, null],
+    ["usage_limit", true, `/t/${TEAM}/usage`],
+    ["organizer_limit", true, null],
+    ["start_failed", true, `/t/${TEAM}/execution`],
+    ["machine_offline", false, `/t/${TEAM}/execution`],
+  ] as const)("止まった理由が %s なら、理由と、理由に応じた手を出す（再開する: %s・行き先: %s）", async (reason, resumable, to) => {
+    const { host } = chat({ ...STOPPED, stop_reason: reason });
+    await until(() => expect(head(host)).not.toBeNull());
+    expect(buttonNamed(head(host), "再開する") !== undefined).toBe(resumable);
+    const links = [...head(host).querySelectorAll<HTMLAnchorElement>("a[data-stop-action]")].map((a) => a.getAttribute("href"));
+    expect(links).toEqual(to === null ? [] : [to]);
+  });
+
+  it("つながっていなければ、「終える」と「再開する」を押せなくし、つながると使える旨を出す", async () => {
+    const { client } = chatClientOf<"R15">(() => []);
+    const io = { ...chatIo(), online: () => false };
+    const { host } = render(<OrganizerHead client={client} io={io} self={SAMPLE_SELF_ID} organizer={STOPPED} teamId={TEAM} returnTo="/" onChanged={() => {}} />);
+    await settle();
+    expect(buttonNamed(head(host), "再開する")?.disabled).toBe(true);
+    expect(buttonNamed(head(host), "終える")?.disabled).toBe(true);
+    expect(head(host).textContent).toContain("つながると使えます");
+  });
+});
+
+describe("一覧の右の段の会話の見出し（R2）", () => {
+  beforeEach(installLocks);
+
+  it("右の段の会話にも実行の場所と、立てた人の「再開する」を出し、押すと一覧の状態のバッジが変わる", async () => {
+    const stopped = ORGANIZERS.find((o) => o.state === "stopped")!;
+    let rows = [...ORGANIZERS];
+    const resumed = (o: OrganizerRow): OrganizerRow => ({ ...o, state: "active", stop_reason: null, stopped_at: null, version: o.version + 1 });
+    const { client, calls } = chatClientOf<"R2">((name, sent) => {
+      if (name === "organizers.resume") {
+        rows = rows.map((o) => (o.organizer_id === sent[0]!["organizer_id"] ? resumed(o) : o));
+        return [{ ok: true, item: { organizer_id: stopped.organizer_id, state: "active", version: stopped.version + 1 } }];
+      }
+      if (name === "organizers.list") return listReply(rows);
+      if (name === "projects.list") return listReply(PROJECTS);
+      return listReply(name === "teams.list" ? [] : MESSAGES);
+    });
+    const { host } = render(<OrganizersScreen client={client} io={chatIo()} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />);
+    const pane = () => host.querySelector<HTMLElement>(".nd-organizers-chat [data-organizer-head]");
+    await until(() => expect(pane()?.textContent).toContain("実行の場所"));
+    expect(host.querySelector(".nd-organizers-chat")?.getAttribute("data-chat")).toBe(stopped.organizer_id);
+    click(buttonNamed(pane()!, "再開する"));
+    await until(() => expect(calls.some((c) => c.name === "organizers.resume")).toBe(true));
+    const state = () => host.querySelector(`[data-organizer="${stopped.organizer_id}"]`)?.getAttribute("data-organizer-state");
+    await until(() => expect(state()).toBe("active"));
+    // 並びが替わっても右の段の会話は入れ替えない
+    expect(host.querySelector(".nd-organizers-chat")?.getAttribute("data-chat")).toBe(stopped.organizer_id);
   });
 });

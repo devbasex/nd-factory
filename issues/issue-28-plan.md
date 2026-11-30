@@ -296,6 +296,13 @@ Task 12 は、会話の見出しのうち状態のバッジ・止まった理由
 - **未確認:** 実行の場所を、どの読み出しから出すか。R2・R15 の操作の一覧には実行の設定の読み出しが無いので、オーガナイザーの行の項目にできるかを、このタスクの初めに確かめる。操作の一覧を変える必要があれば、設計の Pull Request を先に出す
 - **満たす受け入れ条件:** 無し（画面の文書の F24 の「終える・再開する」）
 - **進め方:** 立てた人に「再開する」が出て、押すと状態のバッジが変わる e2e → 通す最小実装 → 整理
+- **実装の中で決めたこと（2026-11-30、worker）:**
+  - 未確認だった実行の場所の出所: オーガナイザーの行（`organizers.list`・`organizers.get` の結果）に `place` を足した。data.md の「実行の設定」が、オーガナイザーの持つ実行の場所を立てた時の値を写した記録と定めており、行の項目は data.md の列から取る決まり（Task 12）に合う。操作の一覧は変えないので、設計の Pull Request は出していない
+  - `organizers.close` と `organizers.resume` は、どちらも `organizer_id`・`version`・冪等キーをアイテムに持つ。終えるは専用の委任を取り消してレーンを止め（外へ働きかける）、再開するは新しい専用の委任を作るため（api.md の「冪等キー」）。バージョンは organizer.md の「読んだ時の状態とバージョンを条件に」から取った。終えるの理由は任意で、取り下げと同じ上限（2000 字）にした
+  - 理由のコード: どちらも `organizer_owner_only`。再開するには、照合の表の立てる・再開するの列から `organizer_limit`・`project_transfer_in_progress`・`credential_rotation_in_progress`・`monthly_cap_reached`（使える量の判定）を足した
+  - 止まった理由ごとの手: 再開するは `delegation_ended`・`project_transferred`・`usage_limit`・`organizer_limit`・`start_failed` に出す。`creator_lost_access` は organizer.md の「再開できない。終える」に従い出さない。`machine_offline` はマシンが戻ると自動で戻るので出さない。設定の画面への手は、`usage_limit` が R12（使える量）、`start_failed` と `machine_offline` が R11（実行の場所）。チームは枠の `projectTeams` から取り、読めなければ出さない
+  - 見出しは `organizers.tsx` の `OrganizerHead` に置き、R15 と R2 の右の段の両方から使う。終える・再開するは「つながってから押す」の区分（オフラインでは押せない）
+  - e2e（`organizers.spec.ts` の 2 件）は書いたが、worker の環境ではブラウザの描画の枠（requestAnimationFrame）が進まず、変更の前の HEAD の既存の e2e も同じくクリックの待ちで落ちるため、打てていない
 
 ## レビューの単位
 

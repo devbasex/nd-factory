@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
-import { uuid as uuidValue } from "../rows/common.ts";
+import { place, uuid as uuidValue } from "../rows/common.ts";
 import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../operation.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem, projectsItem } from "./paging.ts";
@@ -37,6 +37,9 @@ const organizerRow = z.strictObject({
   stop_reason: stopReason.nullable(),
   // 立てた人の利用者の ID。送る・取り下げる・終える・再開するを出すかを画面が照らす
   created_by: idOf("usr"),
+  // 実行の場所。立てた時（再開した時）のチームの既定を写した記録で、チームの設定を変えても書き換えない（data.md の「実行の設定」）。
+  // 会話の見出しが出す（screens.md の「オーガナイザー（一覧と会話）」）
+  place,
   // 処理中の項目。値があれば「応答中」、active で空なら「入力待ち」
   inflight_message_id: idOf("msg").nullable(),
   waiting_count: z.int().min(0),
@@ -99,7 +102,14 @@ const CREATE_FIELDS = z.strictObject({ project_id: idOf("prj"), title: z.string(
 // 取り下げの入力欄。理由は任意（docs/design/api.md の「承認する以外の答えの理由」）
 const WITHDRAW_FIELDS = z.strictObject({ reason: z.string().min(1).max(2000).optional() });
 
-// 送る・取り下げるを、立てた人でない主体が呼んだときの理由（docs/design/organizer.md の「立てた人だけが動かす」）。
+// 終えるの入力欄。理由は任意（docs/design/api.md の「承認する以外の答えの理由」）
+const CLOSE_FIELDS = WITHDRAW_FIELDS;
+// 終える・再開するのアイテム。読んだ時のバージョンを条件に書く（docs/design/organizer.md の「単位と状態」）
+const STATE_ITEM = { organizer_id: idOf("org"), version: z.int().min(1), idempotency_key: uuidValue };
+// 終える・再開するの結果。移った先の状態とバージョン
+const STATE_RESULT = okItem(z.strictObject({ organizer_id: idOf("org"), state: organizerState, version: z.int().min(1) }));
+
+// 送る・取り下げる・終える・再開するを、立てた人でない主体が呼んだときの理由（docs/design/organizer.md の「立てた人だけが動かす」）。
 // プロジェクトは読めたままなので、権限の喪失を示さない印を付ける
 const OWNER_ONLY = { code: "organizer_owner_only", status: 403, when: "always", keepsAccess: true } as const;
 
@@ -116,6 +126,7 @@ const organizer = (n: number, over: Partial<OrganizerRow>): OrganizerRow => ({
   state: "active",
   stop_reason: null,
   created_by: SAMPLE_SELF_ID,
+  place: "hosted",
   inflight_message_id: null,
   waiting_count: 0,
   last_message: { summary: "作り物の項目の要約", at: "2026-01-02T02:00:00.000Z" },
@@ -129,7 +140,7 @@ const organizer = (n: number, over: Partial<OrganizerRow>): OrganizerRow => ({
 // 並びは API の返す順のままにせず、画面が区画ごとに並べ直すことを確かめられるよう混ぜる
 const ORGANIZERS: OrganizerRow[] = [
   organizer(1, { title: "ログイン画面の課題を進める", inflight_message_id: `msg_${uuid(0xe008)}`, waiting_count: 1, last_message: { summary: "設計の承認を待っています", at: "2026-01-02T02:50:00.000Z" } }),
-  organizer(2, { title: "請求の画面を直す", project_id: PROJECT_B, state: "paused", last_message: { summary: "入力を待つ間に休止しました", at: "2026-01-02T01:00:00.000Z" } }),
+  organizer(2, { title: "請求の画面を直す", project_id: PROJECT_B, state: "paused", place: "machine", last_message: { summary: "入力を待つ間に休止しました", at: "2026-01-02T01:00:00.000Z" } }),
   organizer(3, { title: "検索の速さを上げる", state: "stopped", stop_reason: "usage_limit", stopped_at: "2026-01-01T22:00:00.000Z", last_message: { summary: "使える量の上限で止まりました", at: "2026-01-01T22:00:00.000Z" } }),
   organizer(4, { title: "通知の文言をそろえる", state: "ended", ended_at: "2025-12-31T03:04:05.000Z", last_message: null }),
   organizer(5, { title: "古いレーンを片づける", state: "ended", ended_at: "2025-12-20T03:04:05.000Z", last_message: null }),
@@ -206,6 +217,18 @@ const WITHDRAWN = Object.fromEntries(
 
 const one = <T>(item: T) => ({ ok: true, item });
 
+// 終えた後と再開した後の見本。一覧と 1 件の読み出しに現れうる行（normal の行と立てる書き込みが作る行）ごとの、変えた後の行。
+// 一覧は行を、1 件の読み出しは結果の全体を替える
+const changedTo = (over: Partial<OrganizerRow>, wrap: (row: OrganizerRow) => unknown) =>
+  Object.fromEntries(
+    [...ORGANIZERS, ...CREATED_ORGANIZERS].map((row): [string, AfterChange] => [row.organizer_id, { row: wrap({ ...row, ...over, version: row.version + 1 }) }]),
+  );
+const CLOSE_CHANGE: Partial<OrganizerRow> = { state: "ended", stop_reason: null, inflight_message_id: null, ended_at: "2026-01-02T03:20:00.000Z" };
+const RESUME_CHANGE: Partial<OrganizerRow> = { state: "active", stop_reason: null, stopped_at: null };
+const asRow = (row: OrganizerRow) => row;
+// 再開の見本の対象。止まったもの（使える量の上限）
+const STOPPED_SAMPLE = ORGANIZERS[2]!;
+
 export const ORGANIZER_OPERATIONS = [
   read("organizers.list", ["F24"], {
     // 承認待ちの一覧は、自分が立てた止まったものを state と created_by で指して、プロジェクトごとに読む
@@ -217,7 +240,11 @@ export const ORGANIZER_OPERATIONS = [
       normal: [list(ORGANIZERS)],
       edge: [list([organizer(7, { title: "t".repeat(200) })])],
       byProject: byProject(ORGANIZERS),
-      after: { "organizers.create": CREATED_ORGANIZERS },
+      after: {
+        "organizers.create": CREATED_ORGANIZERS,
+        "organizers.close": changedTo(CLOSE_CHANGE, asRow),
+        "organizers.resume": changedTo(RESUME_CHANGE, asRow),
+      },
     },
   }),
   read("organizers.get", ["F24"], {
@@ -227,7 +254,11 @@ export const ORGANIZER_OPERATIONS = [
     examples: {
       normal: [one(ORGANIZERS[0])],
       edge: [one(organizer(1, { title: "t".repeat(200), waiting_count: 1000 }))],
-      after: { "organizers.create": CREATED_ORGANIZERS.map(one) },
+      after: {
+        "organizers.create": CREATED_ORGANIZERS.map(one),
+        "organizers.close": changedTo(CLOSE_CHANGE, one),
+        "organizers.resume": changedTo(RESUME_CHANGE, one),
+      },
     },
   }),
   human("organizers.create", ["F24"], "organizers.list", IDEMPOTENT, {
@@ -249,8 +280,37 @@ export const ORGANIZER_OPERATIONS = [
       edge: [],
     },
   }),
-  human("organizers.close", ["F24"], "organizers.get"),
-  human("organizers.resume", ["F24"], "organizers.get"),
+  // 戻せない ended へ移す。専用の委任を取り消し、レーンを止める（外へ働きかける）ので冪等キーを持つ。
+  // 始めたスプリントは止めない（docs/design/organizer.md の「単位と状態」）
+  human("organizers.close", ["F24"], "organizers.get", IDEMPOTENT, {
+    fields: CLOSE_FIELDS,
+    item: itemWith(CLOSE_FIELDS, STATE_ITEM),
+    result: STATE_RESULT,
+    after: [
+      { read: "organizers.list", target: "item.organizer_id" },
+      { read: "organizers.get", target: "item.organizer_id" },
+    ],
+    reasons: [OWNER_ONLY],
+    examples: { normal: [one({ organizer_id: ORG_ACTIVE, state: "ended", version: 2 })], edge: [] },
+  }),
+  // stopped から active へ戻す。新しい専用の委任を作るので冪等キーを持つ。照合が外れたら止めずにエラーを返す
+  // （docs/design/organizer.md の「単位と状態」の照合の表）
+  human("organizers.resume", ["F24"], "organizers.get", IDEMPOTENT, {
+    item: z.strictObject(STATE_ITEM),
+    result: STATE_RESULT,
+    after: [
+      { read: "organizers.list", target: "item.organizer_id" },
+      { read: "organizers.get", target: "item.organizer_id" },
+    ],
+    reasons: [
+      OWNER_ONLY,
+      { code: "organizer_limit", status: 409, when: "always" },
+      { code: "project_transfer_in_progress", status: 409, when: "always" },
+      { code: "credential_rotation_in_progress", status: 409, when: "always" },
+      { code: "monthly_cap_reached", status: 403, when: "always", keepsAccess: true },
+    ],
+    examples: { normal: [one({ organizer_id: STOPPED_SAMPLE.organizer_id, state: "active", version: STOPPED_SAMPLE.version + 1 })], edge: [] },
+  }),
   read("organizer_messages.list", ["F25"], {
     item: z.strictObject({ organizer_id: idOf("org"), ...pageItem }),
     result: okList(messageRow),

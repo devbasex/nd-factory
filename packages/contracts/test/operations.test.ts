@@ -13,6 +13,8 @@ const SHAPED: readonly string[] = [
   "organizers.list",
   "organizers.get",
   "organizers.create",
+  "organizers.close",
+  "organizers.resume",
   "organizer_messages.list",
   "organizer_messages.create",
   "organizer_messages.withdraw",

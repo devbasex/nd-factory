@@ -243,14 +243,21 @@
         "withdrawFailed": "取り下げられませんでした",
         "withdrawHeld": "送信が始まっていたため取り下げられませんでした。オーガナイザーへ届いたかどうかを「送れなかった操作」の一覧で確かめてください",
         "withdrawUnconfirmed": "送り終えた直後のため、まだ取り下げられません。会話を読み直してから、もう一度取り下げてください",
-        "notFound": "見つからないか、見る権限がありません"
+        "notFound": "見つからないか、見る権限がありません",
+        "closed": "終えました",
+        "resumed": "再開しました",
+        "changeFailed": "操作できませんでした"
       },
       "actions": {
         "send": "送る",
         "withdraw": "取り下げる",
         "older": "古い項目を読む",
         "menu": "その他の操作",
-        "withdrawWithReason": "理由を添えて取り下げる"
+        "withdrawWithReason": "理由を添えて取り下げる",
+        "close": "終える",
+        "resume": "再開する",
+        "execution": "実行の場所の設定を開く",
+        "usage": "使える量を開く"
       },
       "items": {
         "flow": "会話",
@@ -262,11 +269,16 @@
         "openQuestion": "問いの画面を開く",
         "approveElsewhere": "承認は承認の画面のボタンで行います",
         "waiting_one": "承認待ち {{count}} 件",
-        "waiting_other": "承認待ち {{count}} 件"
+        "waiting_other": "承認待ち {{count}} 件",
+        "place": "実行の場所"
       },
       "withdrawDialog": {
         "title": "理由を添えて取り下げる",
         "body": "この項目を取り下げます。理由は書かなくても取り下げられます"
+      },
+      "close": {
+        "title": "オーガナイザーを終える",
+        "body": "このオーガナイザーを終えます。始めたスプリントは止まりません。終えた後は元に戻せません。会話は読めますが、送れません"
       },
       "stateChanges": {
         "paused": "休止しました",
@@ -919,6 +931,14 @@
         "required": "題を書いてください",
         "tooLong": "題が長すぎます",
         "invalid": "題を書き直してください"
+      }
+    },
+    "organizers_close": {
+      "reason": {
+        "label": "終える理由（任意）",
+        "required": "理由を書いてください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を書き直してください"
       }
     },
     "approvals_answer": {
