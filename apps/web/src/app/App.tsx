@@ -22,6 +22,7 @@ import { SigninScreen } from "../screens/signin.tsx";
 import { SprintDetailScreen } from "../screens/sprint-detail.tsx";
 import { SprintStartScreen } from "../screens/sprint-start.tsx";
 import { SprintsScreen } from "../screens/sprints.tsx";
+import { TeamScreen } from "../screens/team.tsx";
 import type { CATALOG } from "../ui/catalog.ts";
 import { AppFrame, type FrameCounts } from "../ui/app-frame.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
@@ -154,10 +155,17 @@ type TeamRows = ListRow<"teams.list">[];
 type ProjectRows = ListRow<"projects.list">[];
 
 // 場所の一覧の元になる teams.list と projects.list の全ページ。読み終わるまでと読めないときは null。
-// 読む契機は枠の件数と同じ（サインイン画面の外を初めて表示したときと、つながりが戻ったとき）。読み直しに失敗したら前に読めた行を残す
-function useFrameLists(client: RouteClient<"frame">, skip: boolean, online: boolean): { teams: TeamRows | null; projects: ProjectRows | null } {
+// 読む契機は枠の件数と同じ（サインイン画面の外を初めて表示したときと、つながりが戻ったとき）と、画面が読み直しを求めたとき（reload）。
+// 読み直しに失敗したら前に読めた行を残す
+function useFrameLists(
+  client: RouteClient<"frame">,
+  skip: boolean,
+  online: boolean,
+): { teams: TeamRows | null; projects: ProjectRows | null; reload: () => void } {
   const [teams, setTeams] = useState<TeamRows | null>(null);
   const [projects, setProjects] = useState<ProjectRows | null>(null);
+  const [asked, setAsked] = useState(0);
+  const reload = useCallback(() => setAsked((n) => n + 1), []);
   useEffect(() => {
     if (skip || !online) return;
     let live = true;
@@ -177,12 +185,12 @@ function useFrameLists(client: RouteClient<"frame">, skip: boolean, online: bool
     return () => {
       live = false;
     };
-  }, [client, skip, online]);
-  return { teams, projects };
+  }, [client, skip, online, asked]);
+  return { teams, projects, reload };
 }
 
 /** @internal */
-export type FrameSource = { counts: FrameCounts | null; teams: TeamRows | null; projects: ProjectRows | null };
+export type FrameSource = { counts: FrameCounts | null; teams: TeamRows | null; projects: ProjectRows | null; reloadPlaces?: () => void };
 
 const NO_FRAME_SOURCE: FrameSource = { counts: null, teams: null, projects: null };
 
@@ -191,8 +199,8 @@ const NO_FRAME_SOURCE: FrameSource = { counts: null, teams: null, projects: null
 /** @internal */
 export function useFrameData(client: RouteClient<"frame">, skip: boolean, online: boolean): FrameSource {
   const counts = useFrameCounts(client, skip, online);
-  const { teams, projects } = useFrameLists(client, skip, online);
-  return useMemo(() => ({ counts, teams, projects }), [counts, teams, projects]);
+  const { teams, projects, reload } = useFrameLists(client, skip, online);
+  return useMemo(() => ({ counts, teams, projects, reloadPlaces: reload }), [counts, teams, projects, reload]);
 }
 
 
@@ -200,7 +208,7 @@ export function useFrameData(client: RouteClient<"frame">, skip: boolean, online
 // 場所の一覧は API が返す順のまま、チームの行の後にプロジェクトの行を並べる（並べ替えと「チームを作る」は #196）
 /** @internal */
 export function frameStateOf(source: FrameSource, route: RouteId, params: RouteParams): FrameState {
-  const { counts, teams, projects } = source;
+  const { counts, teams, projects, reloadPlaces } = source;
   const places =
     teams === null && projects === null
       ? null
@@ -215,6 +223,7 @@ export function frameStateOf(source: FrameSource, route: RouteId, params: RouteP
     sprintsPath: projectId === undefined ? null : generatePath(routePath("R3"), { projectId }),
     projectTeams: projects === null ? null : new Map(projects.map((p) => [p.project_id, p.team_id])),
     teams: teams === null ? null : teams.map((t) => ({ team_id: t.team_id, name: t.name })),
+    ...(reloadPlaces === undefined ? {} : { reloadPlaces }),
     role: (project) => roleFor(route, params, teams, project),
   };
 }
@@ -259,6 +268,14 @@ function ApprovalsRoute({ deps, state, frame, io, params }: ScreenProps) {
   return <ApprovalsScreen client={client} io={io} role={frame.role(null)} frame={frame} self={self} params={params} projects={projects} />;
 }
 
+// チーム。招待の受け入れの確定を、本人の所属だけを返す枠の操作（teams.list）で確かめる口も渡す
+function TeamRoute({ deps, state, frame, io, params }: ScreenProps) {
+  const [client] = useState(() => routeClientOf("R9", deps.sender(state.api)));
+  const [frameClient] = useState(() => frameClientOf(deps.sender(state.api)));
+  const self = state.self.kind === "ok" ? state.self.user.id : null;
+  return <TeamScreen client={client} io={io} role={frame.role(null)} frame={frame} self={self} params={params} frameClient={frameClient} />;
+}
+
 // 自分の設定。利用者の表示の出所と、つなぐ流れ・今のログインの外しの入口を起動の組み立てから渡す
 function MeRoute({ deps, state, frame, io, params }: ScreenProps) {
   const [client] = useState(() => routeClientOf("R14", deps.sender(state.api)));
@@ -286,6 +303,7 @@ const SCREENS: Partial<Record<RouteId, (p: ScreenProps) => ReactNode>> = {
   R6: routed("R6", ApprovalDetailScreen),
   R7: routed("R7", QuestionScreen),
   R8: routed("R8", ProjectSettingsScreen),
+  R9: (p) => <TeamRoute {...p} />,
   R10: routed("R10", ProjectNewScreen),
   R14: (p) => <MeRoute {...p} />,
   R15: routed("R15", OrganizerChatScreen),

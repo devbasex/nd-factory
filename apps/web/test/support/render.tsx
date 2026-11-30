@@ -11,7 +11,8 @@ const roots: { root: Root; host: HTMLElement }[] = [];
 
 export const NOW = Date.parse("2026-01-03T00:00:00.000Z");
 
-export function render(node: ReactNode, i18n: Partial<I18n> = {}) {
+// at はルーターの最初の場所（クエリパラメータを読む画面のテストが渡す）
+export function render(node: ReactNode, i18n: Partial<I18n> = {}, at = "/") {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -21,7 +22,7 @@ export function render(node: ReactNode, i18n: Partial<I18n> = {}) {
     act(() => {
       root.render(
         <I18nContext value={value}>
-          <MemoryRouter>{next}</MemoryRouter>
+          <MemoryRouter initialEntries={[at]}>{next}</MemoryRouter>
         </I18nContext>,
       );
     });

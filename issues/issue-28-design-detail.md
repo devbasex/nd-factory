@@ -135,7 +135,7 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | `delegations.create` | `client_name`・`kind`・`project_ids`・`expires_at` | `idempotency_key` | R14 |
 | `teams.create`・`teams.update` | `name` | `team_id`（更新）・`version`（更新）・`idempotency_key`（作成） | R9 |
 | `invitations.create` | `email`・`role` | `team_id`・`idempotency_key` | R9 |
-| `seats.update` | `role` | `team_id`・`seat_id`・`version` | R9 |
+| `seats.update` | `role` | `team_id`・`user_id`・`version` | R9 |
 | `projects.create` | `name`・`primary_repository`・`sub_repositories` | `team_id`・`idempotency_key` | R10 |
 | `projects.update` | `name` | `project_id`・`version` | R8 |
 | `repositories.add` | `repositories` | `project_id`・`idempotency_key` | R8 |
@@ -151,7 +151,7 @@ docs/specifications/{screen-foundation,screen-offline-data}.md
 | `project_transfers.delete` | `reason`（任意） | `project_id`・`transfer_id` | R8（取り下げるの確認のダイアログ） |
 | `projects.close` | `reason`（任意） | `project_id`・`version` | R8（閉じるの確認のダイアログ） |
 | `delegations.revoke` | `reason`（任意） | `delegation_id` | R14（取り消すの確認のダイアログ） |
-| `seats.delete` | `reason`（任意） | `team_id`・`seat_id`・`version` | R9（外すの確認のダイアログ） |
+| `seats.delete` | `reason`（任意） | `team_id`・`user_id`・`version` | R9（外すの確認のダイアログ） |
 | `invitations.delete` | `reason`（任意） | `team_id`・`invitation_id` | R9（招待を取り下げるの確認のダイアログ） |
 | `machines.delete` | `reason`（任意） | `team_id`・`machine_id` | R11（外すの確認のダイアログ） |
 | `model_keys.delete` | `reason`（任意） | `team_id`・`model_key_id` | R11（外すの確認のダイアログ） |

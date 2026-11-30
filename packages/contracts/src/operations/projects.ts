@@ -143,6 +143,34 @@ const ADD_FIELDS = z.strictObject({ github_repo: githubRepo });
 // 割り当てを移す入力欄（R8）。移す先のチーム
 const TRANSFER_FIELDS = z.strictObject({ to_team_id: idOf("team") });
 
+// 受け入れ先のチームに届いた割り当ての移行の 1 行（R9 の受け入れ待ちの割り当て）。移す元のチームとプロジェクトの名前を持ち、
+// version は受け入れの照合に使うプロジェクトの版。受け入れられるのは止め終えた（waiting）移行だけ
+const incomingTransferRow = z.strictObject({
+  transfer_id: idOf("trf"),
+  project_id: idOf("prj"),
+  project_name: projectName,
+  from_team_id: idOf("team"),
+  from_team_name: teamName,
+  to_team_id: idOf("team"),
+  state: z.enum(["stopping", "waiting"]),
+  version,
+  created_at: at,
+});
+type IncomingTransferRow = z.infer<typeof incomingTransferRow>;
+
+// PROJECT_B（TEAM_B）を TEAM_A へ移す移行。止め終えて受け入れを待つ
+const INCOMING: IncomingTransferRow = {
+  transfer_id: `trf_${uuid(0xa202)}`,
+  project_id: PROJECT_B,
+  project_name: "acme-api",
+  from_team_id: TEAM_B,
+  from_team_name: "acme-lab",
+  to_team_id: TEAM_A,
+  state: "waiting",
+  version: 2,
+  created_at: "2026-01-02T00:00:00.000Z",
+};
+
 // 割り当ての移行の間と、資格情報の差し替えの保留の間は 409（I20）
 const TRANSFER_BLOCKED = [
   { code: "project_transfer_in_progress", status: 409, when: "always" },
@@ -253,7 +281,17 @@ export const PROJECT_OPERATIONS = [
     result: okItem(z.strictObject({ repo_id: idOf("repo") })),
     examples: { normal: [one({ repo_id: REPOSITORIES[1]!.repo_id })], edge: [] },
   }),
-  read("project_transfers.list", ["F6"]),
+  // 受け入れ先のチームに届いた移行の一覧（R9）。受け入れた後は一覧から消えるが、書いた後の見本は行を消す形を持たないので、
+  // 受け入れは反映先を持たない（画面は確定の後に読み直す）
+  read("project_transfers.list", ["F6"], {
+    item: z.strictObject({ team_id: idOf("team"), ...pageItem }),
+    result: okList(incomingTransferRow),
+    rowId: "transfer_id",
+    examples: {
+      normal: [list([INCOMING, { ...INCOMING, transfer_id: `trf_${uuid(0xa203)}`, project_name: "acme-batch", state: "stopping", version: 1 }])],
+      edge: [list([{ ...INCOMING, project_name: "p".repeat(100), from_team_name: "t".repeat(100) }])],
+    },
+  }),
   // 確定待ちに置くとき、移す先のチームの ID と対象のバージョンを保存する（screens.md の「操作の 3 つの区分」）
   human("project_transfers.create", ["F6"], "project_transfers.list", OWNER_ONLY_IDEMPOTENT, {
     fields: TRANSFER_FIELDS,
@@ -263,7 +301,13 @@ export const PROJECT_OPERATIONS = [
     reasons: TRANSFER_BLOCKED,
     examples: { normal: [one({ transfer_id: TRANSFER_A, project_id: PROJECT_A })], edge: [] },
   }),
-  human("project_transfers.accept", ["F6"], "project_transfers.list", OWNER_ONLY),
+  // 確定待ちに置くとき、対象のバージョン・移行の ID・受け入れ先のチームの ID を保存する（screens.md の「オフライン」）。
+  // 受け入れ先のチームはまだこのプロジェクトを見られないので、アイテムにプロジェクトの ID を持たせない
+  human("project_transfers.accept", ["F6"], "project_transfers.list", OWNER_ONLY, {
+    item: z.strictObject({ transfer_id: idOf("trf"), team_id: idOf("team"), version }),
+    result: okItem(z.strictObject({ transfer_id: idOf("trf"), project_id: idOf("prj") })),
+    examples: { normal: [one({ transfer_id: INCOMING.transfer_id, project_id: INCOMING.project_id })], edge: [] },
+  }),
   // 確定待ちに置くとき、取り下げる移行の ID と対象のバージョンを保存する
   human("project_transfers.delete", ["F6"], "project_transfers.list", OWNER_ONLY, {
     fields: REASON_FIELDS,
