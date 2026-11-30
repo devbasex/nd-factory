@@ -238,7 +238,7 @@ function Answers({ approval, decision }: { approval: Approval; decision: Decisio
 
   if (approval.gate === "issue_request") {
     return (
-      <div data-answers="">
+      <div className="nd-answers" data-answers="">
         <ReasonField
           id="nd-approval-reason"
           label={t("fields.approvals_answer.reason.label")}
@@ -261,7 +261,7 @@ function Answers({ approval, decision }: { approval: Approval; decision: Decisio
   const others = OTHER_WORDS.filter((word) => approval.routes.includes(word));
   const candidates = approval.gate === "design" ? approval.issues.map(issueOf) : [];
   return (
-    <div data-answers="">
+    <div className="nd-answers" data-answers="">
       {candidates.length === 0 ? null : (
         <fieldset className="nd-choices">
           <legend>{t("fields.approvals_answer.drop_issues.label")}</legend>

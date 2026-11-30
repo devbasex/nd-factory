@@ -110,7 +110,7 @@ function Answers({ question, decision }: { question: Question; decision: Decisio
   };
   const choiceError = errors["choice_id"];
   return (
-    <div data-answers="">
+    <div className="nd-answers" data-answers="">
       {hasOptions ? (
         <fieldset className="nd-choices" aria-describedby={choiceError === undefined ? undefined : "nd-question-choice-error"}>
           <legend>{t("fields.questions_answer.choice_id.label")}</legend>
