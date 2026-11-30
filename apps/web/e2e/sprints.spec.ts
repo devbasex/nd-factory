@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { resetDevice } from "./support/combos.ts";
+import { snapshotKinds } from "./support/device-db.ts";
 import { smallTargets } from "./support/measure.ts";
 
 // R3 スプリントの一覧と R5 スプリントの詳細を、生成したサンプルのダミーで通して確かめる（#28 の受け入れ条件 9・11）。
@@ -77,30 +78,3 @@ test("つながっていないときの取り消しは、確認のダイアロ�
   await button(page, "取り下げる").click();
   await expect(button(page, "取り消す")).toBeVisible();
 });
-
-// 端末のデータベースにある写しの種類。データベースか保存先がまだ無ければ空
-const snapshotKinds = (page: Page) =>
-  page.evaluate(async () => {
-    if (!(await indexedDB.databases()).some((db) => db.name === "nd-device")) return [];
-    return new Promise<string[]>((resolve, reject) => {
-      const open = indexedDB.open("nd-device");
-      open.onerror = () => reject(open.error ?? new Error("開けない"));
-      open.onsuccess = () => {
-        const db = open.result;
-        if (!db.objectStoreNames.contains("snapshots")) {
-          db.close();
-          resolve([]);
-          return;
-        }
-        const rows = db.transaction("snapshots").objectStore("snapshots").getAll();
-        rows.onerror = () => {
-          db.close();
-          reject(rows.error ?? new Error("読めない"));
-        };
-        rows.onsuccess = () => {
-          db.close();
-          resolve((rows.result as { kind: string }[]).map((row) => row.kind));
-        };
-      };
-    });
-  });

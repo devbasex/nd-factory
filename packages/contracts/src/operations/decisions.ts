@@ -152,6 +152,11 @@ const question = (id: string, over: Partial<QuestionListRow>): QuestionListRow =
   ...(waiting(over) as Omit<QuestionListRow, "question_id" | "human_only">),
 });
 
+// 一覧では答えを待つのに、答えを送ると今の状態と食い違う見本の依頼。受付が終わった依頼と、資料が変わった依頼
+// （approvals.answer の拒む見本。確定待ちが、つながった後に今の状態と合うものだけ確定することを確かめる）
+const APPROVAL_CLOSED = `apr_${uuid(0xd042)}`;
+const APPROVAL_CHANGED = `apr_${uuid(0xd052)}`;
+
 // 待ち始めた時刻は、API の返す順にせず混ぜる。画面が古い順に並べ直すことを確かめられるようにする
 const APPROVALS: ApprovalListRow[] = [
   approval(APPROVAL_A, "design", {
@@ -167,6 +172,8 @@ const APPROVALS: ApprovalListRow[] = [
     title: "請求の API のリリース承認",
     waiting_since: "2026-01-02T00:30:00.000Z",
   }),
+  approval(APPROVAL_CLOSED, "redline", { sprint_id: null, title: "受付の終わった依頼の確認", waiting_since: "2026-01-02T01:40:00.000Z" }),
+  approval(APPROVAL_CHANGED, "redline", { sprint_id: null, title: "資料の変わった依頼の確認", waiting_since: "2026-01-02T01:50:00.000Z" }),
 ];
 const QUESTIONS: QuestionListRow[] = [
   question(QUESTION_A, { title: "課題を分けますか", waiting_since: "2026-01-02T02:00:00.000Z" }),
@@ -331,7 +338,11 @@ export const DECISION_OPERATIONS = [
     item: itemWith(APPROVAL_FIELDS, { approval_id: idOf("apr"), version: z.int().min(1), material_digest: sha256Hex, idempotency_key: uuidValue }),
     result: answerShape("approval_id", "apr"),
     after: [{ read: "approvals.get", target: "item.approval_id", discriminator: "answer" }],
-    examples: { normal: APPROVAL_DETAILS.map((d) => answerResult("approval_id", d.approval_id)), edge: [] },
+    examples: {
+      normal: APPROVAL_DETAILS.map((d) => answerResult("approval_id", d.approval_id)),
+      edge: [],
+      refusals: { [APPROVAL_CLOSED]: "state_mismatch", [APPROVAL_CHANGED]: "version_mismatch" },
+    },
   }),
   read("questions.list", ["F7", "F13"], {
     item: listItem,

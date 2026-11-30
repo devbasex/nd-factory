@@ -1,3 +1,5 @@
+import approvalsGet from "@nd-factory/contracts/generated/dummy/approvals.get.json";
+import projectsList from "@nd-factory/contracts/generated/dummy/projects.list.json";
 import { defineOperation, okItem, type OperationDef } from "@nd-factory/contracts/operation";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { type Clock, createClock } from "@nd-factory/core/clock";
@@ -47,7 +49,7 @@ const STAND_IN_OPS: readonly OperationDef[] = [
 
 type ActionBase = { operation: string; targetId: string; projectId: string | null; input: Record<string, unknown>; check?: Record<string, string | number> };
 
-// 確定の件の下書きを、共通の組み立て（item-build.ts の buildItem）で組む。仮の画面の操作と、connection=pending の確定待ちの 1 件が使う
+// 確定の件の下書きを、共通の組み立て（item-build.ts の buildItem）で組む。仮の画面の操作が使う
 function draftOf(base: ActionBase, clock: Clock): Draft {
   const built = buildItem(
     { operation: base.operation, fields: base.input, ids: { id: base.targetId }, ...(base.check === undefined ? {} : { check: base.check }) },
@@ -57,12 +59,31 @@ function draftOf(base: ActionBase, clock: Clock): Draft {
   return { ...base, item: built.item, localId: built.localId, idempotencyKey: built.idempotencyKey };
 }
 
+// connection=pending の確定待ちの 1 件。承認の詳細（R6）の見本の先頭の依頼への「承認する」を、画面と同じ組み立てで組む。
+// 照合の値は、画面が表示する見本の版と資料の要約値
+function seedDraft(clock: Clock): Draft {
+  const input = { answer: "approved" };
+  const check = { version: SEED_SHOWN.version, material_digest: SEED_SHOWN.material_digest };
+  const built = buildItem({ operation: "approvals.answer", fields: input, ids: { approval_id: SEED_SHOWN.approval_id }, check }, { clock });
+  if (!built.ok) throw new Error("確定待ちの見本を組めない");
+  return {
+    operation: "approvals.answer",
+    targetId: SEED_SHOWN.approval_id,
+    projectId: SEED_SHOWN.project_id,
+    input,
+    check,
+    item: built.item,
+    localId: built.localId,
+    idempotencyKey: built.idempotencyKey,
+  };
+}
+
 function action(label: string, base: ActionBase, clock: Clock): PlaceholderAction {
   return { label, operation: base.operation, targetId: base.targetId, draft: () => draftOf(base, clock) };
 }
 
 const dummyClock = createClock();
-// 承認の答えの下書きの元。connection=pending の確定待ちは受付中の 1 件を置く
+// 承認の答えの下書きの元
 const approvalBase = (targetId: string): ActionBase => ({
   operation: "approvals.answer",
   targetId,
@@ -70,13 +91,12 @@ const approvalBase = (targetId: string): ActionBase => ({
   input: { comment: "作り物のコメント" },
   check: { version: 1, material_digest: "example-digest" },
 });
-const SEED_TARGET = "apr_example-open";
 const approval = (targetId: string, label: string): PlaceholderAction => action(label, approvalBase(targetId), dummyClock);
 const notice = (targetId: string, label: string): PlaceholderAction =>
   action(label, { operation: "notices.mark_read", targetId, projectId: null, input: {} }, dummyClock);
 
 export const DUMMY_ACTIONS: readonly PlaceholderAction[] = [
-  approval(SEED_TARGET, "承認する（受付中）"),
+  approval("apr_example-open", "承認する（受付中）"),
   approval("apr_example-closed", "承認する（受付終了）"),
   approval("apr_example-changed", "承認する（資料が変わった）"),
   notice("ntc_example-1", "通知 1 を既読にする"),
@@ -111,18 +131,45 @@ export async function prepareDummyKeys(): Promise<DummyKeys> {
 
 // 仮の画面の操作の名前。この操作の件だけを作り物の送り先へ送る
 const STAND_IN_NAMES = new Set(STAND_IN_OPS.map((op) => op.name));
+// 書き込みの操作の名前。送った記録（data-nd-sent）に、送った順に対象の ID を残す
+const WRITE_NAMES: ReadonlySet<string> = new Set(OPERATIONS.filter((op) => op.access === "write").map((op) => op.name));
 
-// そろえ方の読み手。見られるプロジェクトとチームは、ダミーの送り手で生成した見本の一覧を読み、仮の画面の操作の対象を足す。
-// 見本の一覧が 404 のとき（scenario=notFound）は仮の画面の操作の対象だけを見られるとし、一時の失敗はそのまま返す（何も消さない）
+// 形の決まった操作のアイテムの対象の ID。名前が _id で終わる文字列の項目のうち、所属先のプロジェクトでない最初の値
+function targetIdOf(item: unknown): string {
+  const entries = typeof item === "object" && item !== null ? Object.entries(item) : [];
+  const found = entries.find(([key, value]) => key.endsWith("_id") && key !== "project_id" && typeof value === "string");
+  return (found?.[1] as string | undefined) ?? "";
+}
+
+// connection=pending の確定待ちの依頼（承認の詳細の見本の先頭）と、その所属のプロジェクトとチーム
+type SeedShown = { approval_id: string; project_id: string; version: number; material_digest: string };
+const SEED_SHOWN = (approvalsGet.normal[0] as { item: SeedShown }).item;
+const SEED_PROJECT = { id: SEED_SHOWN.project_id, teamId: seedTeamOf(SEED_SHOWN.project_id) };
+
+function seedTeamOf(projectId: string): string {
+  const rows = (projectsList.normal[0] as { items: { project_id: string; team_id: string }[] }).items;
+  const row = rows.find((r) => r.project_id === projectId);
+  if (row === undefined) throw new Error("確定待ちの見本の依頼のプロジェクトが、プロジェクトの一覧の見本に無い");
+  return row.team_id;
+}
+
+// そろえ方の読み手。見られるプロジェクトとチームは、ダミーの送り手で生成した見本の一覧を読み、仮の画面の操作の対象と、
+// connection=pending の確定待ちの依頼の所属を足す（scenario で一覧の見本が空か 404 になっても、置いた確定待ちを保留へ移さない）。
+// 見本の一覧が 404 のとき（scenario=notFound）は足したものだけを見られるとし、一時の失敗はそのまま返す（何も消さない）
 function dummyReaders(dummySend: ApiSender | undefined): DeviceViewDeps["readers"] {
   const empty: ScreenRead = { kind: "ok", snapshots: [], lists: [], missing: [] };
   const sampled = dummySend === undefined ? null : createReaders(dummySend);
-  const withStandIn = <T>(read: ListResult<T>, standIn: T): ListResult<T> =>
-    read.kind === "ok" ? { ...read, items: [standIn, ...read.items] } : read.kind === "denied" ? { kind: "ok", items: [standIn] } : read;
+  const withStandIn = <T extends { id: string }>(read: ListResult<T>, standIns: readonly T[]): ListResult<T> => {
+    if (read.kind === "denied") return { kind: "ok", items: [...standIns] };
+    if (read.kind !== "ok") return read;
+    const added = standIns.filter((s) => !read.items.some((item) => item.id === s.id));
+    return { ...read, items: [...added, ...read.items] };
+  };
   const none = { kind: "ok" as const, items: [] };
   return {
-    projects: async (owner) => withStandIn(sampled === null ? none : await sampled.projects(owner), { id: PROJECT, teamId: TEAM }),
-    teams: async (owner) => withStandIn(sampled === null ? none : await sampled.teams(owner), { id: TEAM }),
+    projects: async (owner) =>
+      withStandIn(sampled === null ? none : await sampled.projects(owner), [{ id: PROJECT, teamId: TEAM }, SEED_PROJECT]),
+    teams: async (owner) => withStandIn(sampled === null ? none : await sampled.teams(owner), [{ id: TEAM }, { id: SEED_PROJECT.teamId }]),
     transfers: async () => ({ kind: "ok", items: [] }),
     screen: async () => empty,
     lists: async () => empty,
@@ -159,7 +206,13 @@ export async function openDummyDevice(
     if (pending) return { kind: "network", owner: session };
     // 仮の画面の操作の件は、アイテムに対象の ID（id）を持つ。形の決まった操作の件（同じ名前の notices.mark_read を含む）は持たない
     const standInCall = STAND_IN_NAMES.has(call.name) && (call.items[0] as { id?: string }).id !== undefined;
-    if (dummySend !== undefined && !standInCall && call.name !== "projects.list") return dummySend(call);
+    if (dummySend !== undefined && !standInCall && call.name !== "projects.list") {
+      if (WRITE_NAMES.has(call.name)) {
+        sent.push(...call.items.map(targetIdOf));
+        record();
+      }
+      return dummySend(call);
+    }
     const id = (call.items[0] as { id?: string }).id;
     if (call.name !== "projects.list") {
       sent.push(id ?? "");
@@ -179,7 +232,7 @@ export async function openDummyDevice(
 
   const channel = new BroadcastChannel("nd-device");
   if (pending && (await db.count("outbox")) === 0) {
-    await createOutbox({ db, clock }).enqueue(owner, { ...draftOf(approvalBase(SEED_TARGET), clock), pressedFloor: clock.epochMs() });
+    await createOutbox({ db, clock }).enqueue(owner, { ...seedDraft(clock), pressedFloor: clock.epochMs() });
   }
   return createDeviceView({
     db,

@@ -75,5 +75,9 @@
   ],
   "byRole": null,
   "after": {},
-  "byProject": null
+  "byProject": null,
+  "refusals": {
+    "apr_01935b4e-7c2a-7d10-8f3e-00000000d042": "state_mismatch",
+    "apr_01935b4e-7c2a-7d10-8f3e-00000000d052": "version_mismatch"
+  }
 }

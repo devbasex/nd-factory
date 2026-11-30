@@ -1180,6 +1180,22 @@ describe("pickDummy", () => {
     expect(pickDummy(get, FIXTURE_REVIEW_GET, getItem, pickOf({ failure: "not_found" })).body).toEqual(get.normal[0]);
   });
 
+  it("拒む見本の対象へのアイテムはその理由の失敗を返し、ほかの対象と failure の値には効かない", () => {
+    const refusing = defineOperation({ ...FIXTURE_REVIEW_ANSWER, examples: { refusals: { [REVIEW_ID]: "fixture_locked" } } });
+    const answer = buildDummy(refusing)!;
+    expect(answer.refusals).toEqual({ [REVIEW_ID]: "fixture_locked" });
+    expect(pickDummy(answer, refusing, answerItem("approved"), pickOf()).body).toEqual({ ok: false, status: 409, reason: "fixture_locked" });
+    const other = { ...answerItem("approved"), review_id: "apr_00000000-0000-7000-8000-00000000a999" };
+    expect(pickDummy(answer, refusing, other, pickOf()).body).toEqual(answer.normal[0]);
+    // failure の値は拒む見本より先に効く
+    expect(pickDummy(answer, refusing, answerItem("approved"), pickOf({ failure: "fixture_cap_reached" })).body).toEqual({
+      ok: false,
+      status: 403,
+      reason: "fixture_cap_reached",
+    });
+    expect(doc("fixture_reviews.answer").refusals).toBeNull();
+  });
+
   it("in_progress は同じ鍵の 2 回目から成功、in_progress_stuck は 409 のまま", () => {
     const answer = doc("fixture_reviews.answer");
     const inProgress = { ok: false, status: 409, reason: "in_progress" };
