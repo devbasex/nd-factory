@@ -84,3 +84,71 @@ describe("見本", () => {
     expect(first!.item["started_by_name"]).toEqual(expect.any(String));
   });
 });
+
+// スプリントを始める（R4）の操作の形（#28 の受け入れ条件 10）
+describe("sprints.create のアイテム", () => {
+  const issues = (n: number) => Array.from({ length: n }, (_, i) => `acme/web#${i + 1}`);
+  const base = { project_id: PROJECT, idempotency_key: UUID };
+
+  it("課題は 1〜20 件で、0 件と 21 件は受けない", () => {
+    expect(accepts("sprints.create", { ...base, issues: issues(1) })).toBe(true);
+    expect(accepts("sprints.create", { ...base, issues: issues(20) })).toBe(true);
+    expect(accepts("sprints.create", { ...base, issues: [] })).toBe(false);
+    expect(accepts("sprints.create", { ...base, issues: issues(21) })).toBe(false);
+  });
+
+  it("入力欄の形も 0 件を足りない、21 件を多すぎるとして外す", () => {
+    const fields = op("sprints.create").fields!;
+    const codeOf = (n: number) => fields.safeParse({ issues: issues(n) }).error?.issues[0]?.code;
+    expect(codeOf(0)).toBe("too_small");
+    expect(codeOf(21)).toBe("too_big");
+  });
+
+  it("レーンの順は任意で、プロジェクトと冪等キーの無いアイテムは受けない", () => {
+    const lanes = [{ repository: "acme/ui", after: ["acme/web"] }];
+    expect(accepts("sprints.create", { ...base, issues: ["acme/web#1", "acme/ui#2"], lanes })).toBe(true);
+    expect(accepts("sprints.create", { issues: issues(1), idempotency_key: UUID })).toBe(false);
+    expect(accepts("sprints.create", { issues: issues(1), project_id: PROJECT })).toBe(false);
+  });
+
+  it("使える量の上限と、割り当ての移し・資格情報の差し替えの 409 を理由に持つ", () => {
+    const codes = op("sprints.create").reasons.map((r) => r.code);
+    expect(codes).toEqual(expect.arrayContaining(["monthly_cap_reached", "credential_rotation_in_progress", "project_transfer_in_progress"]));
+  });
+
+  it("始めた後の sprints.list と sprints.get の見本は、成功の結果と同じ ID のスプリントを持つ", () => {
+    const created = (op("sprints.create").examples!.normal as { item: Row }[]).map((r) => r.item["sprint_id"]);
+    const listed = (op("sprints.list").examples!.after!["sprints.create"] as Row[]).map((r) => r["sprint_id"]);
+    const got = (op("sprints.get").examples!.after!["sprints.create"] as { item: Row }[]).map((r) => r.item["sprint_id"]);
+    expect(listed).toEqual(created);
+    expect(got).toEqual(created);
+  });
+});
+
+describe("スプリントを始める画面の読み出し", () => {
+  it("課題の候補はプロジェクトで読み、絞り込みは 100 字まで", () => {
+    expect(accepts("issue_candidates.list", { project_id: PROJECT })).toBe(true);
+    expect(accepts("issue_candidates.list", { project_id: PROJECT, query: "q".repeat(100) })).toBe(true);
+    expect(accepts("issue_candidates.list", { project_id: PROJECT, query: "q".repeat(101) })).toBe(false);
+    expect(accepts("issue_candidates.list", {})).toBe(false);
+  });
+
+  it("候補の normal は、1 回に選べる上限より多い 21 件以上を持つ", () => {
+    expect(firstItems("issue_candidates.list").items.length).toBeGreaterThan(20);
+  });
+
+  it("使える量と実行の場所はチームの ID だけで指し、プロジェクトの ID では指せない", () => {
+    for (const name of ["usage.get", "execution_settings.get"]) {
+      expect(accepts(name, { team_id: `team_${UUID}` })).toBe(true);
+      expect(accepts(name, { project_id: PROJECT })).toBe(false);
+      expect(accepts(name, { team_id: `team_${UUID}`, project_id: PROJECT })).toBe(false);
+      expect(accepts(name, {})).toBe(false);
+    }
+  });
+
+  it("使える量の見本は、始められる月と、判定の理由で始められない月を持つ", () => {
+    const items = [...(op("usage.get").examples!.normal as { item: Row }[]), ...(op("usage.get").examples!.edge as { item: Row }[])];
+    expect(items.some((r) => r.item["start_blocked"] === null)).toBe(true);
+    expect(items.some((r) => r.item["start_blocked"] === "monthly_cap_reached")).toBe(true);
+  });
+});

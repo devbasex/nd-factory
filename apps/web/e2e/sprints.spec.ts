@@ -78,3 +78,66 @@ test("つながっていないときの取り消しは、確認のダイアロ�
   await button(page, "取り下げる").click();
   await expect(button(page, "取り消す")).toBeVisible();
 });
+
+// R4 スプリントを始める（#28 の受け入れ条件 10）。課題の候補の見本は packages/contracts/src/operations/sprint-samples.ts の 22 件
+const startUrl = `${DUMMY}/p/${PROJECT_A}/start`;
+const candidates = (page: Page) => main(page).locator('[data-section="candidates"] input[type="checkbox"]');
+const startButton = (page: Page) => main(page).locator("[data-start]").getByRole("button", { name: "始める", exact: true });
+
+test("課題を 1 件も選ばずに「始める」を押すと「課題を 1 つ以上選んでください」を出し、確定しない", async ({ page }) => {
+  await page.goto(startUrl);
+  await expect(candidates(page).first()).toBeVisible();
+  await startButton(page).click();
+  await expect(main(page).getByRole("alert")).toContainText("課題を 1 つ以上選んでください");
+  await expect(page).toHaveURL(startUrl);
+  expect(await smallTargets(page)).toEqual([]);
+});
+
+test("21 件選ぶと「1 回に選べるのは 20 件までです」を出して確定せず、20 件に減らすと始めて R5 で「始めました」を出す", async ({ page }) => {
+  await page.goto(startUrl);
+  await expect(candidates(page)).toHaveCount(22);
+  for (let i = 0; i < 21; i++) await candidates(page).nth(i).check();
+  await expect(main(page).locator("[data-selected]")).toContainText("21");
+  await startButton(page).click();
+  await expect(main(page).getByRole("alert")).toContainText("1 回に選べるのは 20 件までです");
+  await expect(page).toHaveURL(startUrl);
+  await candidates(page).nth(20).uncheck();
+  await startButton(page).click();
+  await expect(page).toHaveURL(/\/p\/prj_[^/]+\/sprints\/spr_/);
+  await expect(main(page).locator("[data-started]")).toHaveText("始めました");
+  await expect(main(page).locator("[data-heading] h2")).toHaveText("選んだ課題を進める");
+});
+
+test("レーンの計画は選んだ課題のリポジトリごとに出し、実行の場所と使える量を読むだけで出す", async ({ page }) => {
+  await page.goto(startUrl);
+  await main(page).locator('[data-candidate="acme/web#40"] input').check();
+  await main(page).locator('[data-candidate="acme/ui#41"] input').check();
+  await expect(main(page).locator('[data-section="lanes"] [data-lane]')).toHaveCount(2);
+  await expect(main(page).locator('[data-section="usage"]')).toContainText("サービスの実行環境");
+  await expect(main(page).locator('[data-section="usage"]')).toContainText("$123.45");
+  expect(await smallTargets(page)).toEqual([]);
+});
+
+test("409 credential_rotation_in_progress を受けると理由の文言を出し、確定しない", async ({ page }) => {
+  await page.goto(`${startUrl}?failure=credential_rotation_in_progress`);
+  await candidates(page).first().check();
+  await startButton(page).click();
+  await expect(main(page).getByRole("alert")).toContainText("資格情報を差し替えている途中です");
+  await expect(page).toHaveURL(`${startUrl}?failure=credential_rotation_in_progress`);
+  await expect(startButton(page)).toBeEnabled();
+});
+
+test("使える量の上限で拒まれると、理由と R12 へのリンクを出して「始める」を押せなくする", async ({ page }) => {
+  await page.goto(`${startUrl}?failure=monthly_cap_reached`);
+  await candidates(page).first().check();
+  await startButton(page).click();
+  const cap = main(page).locator("[data-cap]");
+  await expect(cap).toContainText("今月の上限額に達しています");
+  await expect(cap.getByRole("link", { name: "使える量と費用を開く" })).toHaveAttribute("href", /^\/t\/team_[^/]+\/usage$/);
+  await expect(startButton(page)).toBeDisabled();
+});
+
+test("候補が 0 件なら「このプロジェクトに開いている課題がありません」を出す", async ({ page }) => {
+  await page.goto(`${startUrl}?scenario=empty`);
+  await expect(main(page).locator('[data-state="empty"]')).toContainText("このプロジェクトに開いている課題がありません");
+});

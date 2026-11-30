@@ -1,13 +1,13 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
-import { itemWith, okItem, okList } from "../operation.ts";
+import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { identifier, inference, place, reasonCode, uuid as uuidValue } from "../rows/common.ts";
 import { sprintState } from "../rows/sprints.ts";
 import { githubIssueRef, githubRepo } from "../values.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem, projectsItem, sprintScopeItem } from "./paging.ts";
 import { byProject, list, ORG_ACTIVE, PROJECT_A, PROJECT_B, SPRINT_A, uuid } from "./samples.ts";
-import { LANES, PROGRESS_EVENTS, PROGRESS_NEXT } from "./sprint-samples.ts";
+import { CANDIDATES, LANES, PROGRESS_EVENTS, PROGRESS_NEXT } from "./sprint-samples.ts";
 
 // F7〜F10: 待ちの数・課題の候補・スプリント・レーン・進捗の事象（受け持つ子 #6）
 const { read, write } = ownedBy("#6");
@@ -141,6 +141,49 @@ const progressEventListRow = z.strictObject({
 // 1 つのスプリントの一覧のアイテム。読む範囲は project_ids の 1 つのプロジェクトの中の、sprint_id のスプリントだけ
 const sprintPageItem = z.strictObject({ ...sprintScopeItem, ...pageItem });
 
+// ---- スプリントを始める（R4） ----
+
+// 課題の候補の行。プロジェクトに登録したリポジトリの開いている GitHub の課題（docs/design/execution.md の「スプリントを始める流れ」の段 1）。
+// rank は NDF の棚卸しの順位で、無ければ null（画面は順位順、無ければ更新の新しい順に並べる）
+const issueCandidateRow = z.strictObject({
+  project_id: idOf("prj"),
+  repository: githubRepo,
+  issue: githubIssueRef,
+  number: z.int().min(1),
+  title: z.string().min(1).max(256),
+  url: z.string().regex(/^https:\/\/github\.com\//).max(300),
+  rank: z.int().min(1).nullable(),
+  updated_at: at,
+});
+
+// 候補の絞り込みの入力欄（題と番号。screens.md の「スプリントを始める」）
+const CANDIDATE_FIELDS = z.strictObject({ query: z.string().min(1).max(100).optional() });
+
+// 1 回に始められる課題の数（screens.md の「スプリントを始める」の課題の上限）
+const START_ISSUES_MAX = 20;
+
+// 始めるの入力欄。issues は選んだ課題（1〜20 件）、lanes はレーンの間の順（after は前に終わっているべきレーンのリポジトリ）。
+// lanes を省くか after を空にしたレーンは並列に動く。輪になる順は API が 400 item_invalid で拒む
+const START_FIELDS = z.strictObject({
+  issues: z.array(githubIssueRef).min(1).max(START_ISSUES_MAX),
+  lanes: z
+    .array(z.strictObject({ repository: githubRepo, after: z.array(githubRepo).max(START_ISSUES_MAX) }))
+    .max(START_ISSUES_MAX)
+    .optional(),
+});
+
+// 始めた後のスプリント。成功の結果の k 件目と、sprints.list・sprints.get の書いた後の見本の k 件目が同じ ID を持つ
+const CREATED_SPRINTS = Array.from({ length: AFTER_ROWS }, (_, k) =>
+  sprint(`spr_${uuid(0xd101 + k)}`, {
+    title: "選んだ課題を進める",
+    issues: ["acme/web#40"],
+    started_at: "2026-01-02T03:00:00.000Z",
+    lanes: { finished: 0, total: 1 },
+    phase: null,
+    updated_at: "2026-01-02T03:00:00.000Z",
+  }),
+);
+
 // 取り消しの入力欄。理由は任意（docs/design/api.md の「承認する以外の答えの理由」）
 const CANCEL_FIELDS = z.strictObject({ reason: z.string().min(1).max(10_000).optional() });
 
@@ -155,8 +198,40 @@ export const SPRINT_OPERATIONS = [
       empty: { ok: true, item: { waiting: 0, stopped: 0 } },
     },
   }),
-  read("issue_candidates.list", ["F8"]),
-  write("sprints.create", ["F8"], "run", IDEMPOTENT),
+  read("issue_candidates.list", ["F8"], {
+    fields: CANDIDATE_FIELDS,
+    item: itemWith(CANDIDATE_FIELDS, { project_id: idOf("prj"), ...pageItem }),
+    result: okList(issueCandidateRow),
+    // 行はプロジェクトの ID も持つので、行自身の ID の項目を示す
+    rowId: "issue",
+    examples: {
+      normal: [list(CANDIDATES)],
+      edge: [list([{ ...CANDIDATES[0]!, title: "t".repeat(256), rank: null }])],
+    },
+  }),
+  write("sprints.create", ["F8"], "run", IDEMPOTENT, {
+    fields: START_FIELDS,
+    item: itemWith(START_FIELDS, { project_id: idOf("prj"), idempotency_key: uuidValue }),
+    result: okItem(z.strictObject({ sprint_id: idOf("spr"), project_id: idOf("prj") })),
+    after: [
+      { read: "sprints.list", target: "result.item.sprint_id" },
+      { read: "sprints.get", target: "result.item.sprint_id" },
+    ],
+    // 使える量の判定の理由は権限の喪失を示さない（docs/design/api.md の「アイテムのエラー」）。
+    // 割り当ての移しと資格情報の差し替えの間は 409（I20）
+    reasons: [
+      { code: "monthly_cap_reached", status: 403, when: "always", keepsAccess: true },
+      { code: "place_not_allowed", status: 403, when: "always", keepsAccess: true },
+      { code: "inference_not_allowed", status: 403, when: "always", keepsAccess: true },
+      { code: "currency_mismatch", status: 403, when: "always", keepsAccess: true },
+      { code: "project_transfer_in_progress", status: 409, when: "always" },
+      { code: "credential_rotation_in_progress", status: 409, when: "always" },
+    ],
+    examples: {
+      normal: CREATED_SPRINTS.map((s) => one({ sprint_id: s.sprint_id, project_id: s.project_id })),
+      edge: [],
+    },
+  }),
   read("sprints.list", ["F7", "F9"], {
     // states は読む状態の絞り込み。承認待ちの一覧は running と stopped を指して、プロジェクトごとに読む
     item: z.strictObject({ states: z.array(sprintState).min(1).optional(), ...projectsItem, ...pageItem }),
@@ -176,6 +251,7 @@ export const SPRINT_OPERATIONS = [
         ]),
       ],
       byProject: byProject(SPRINTS),
+      after: { "sprints.create": CREATED_SPRINTS },
     },
   }),
   read("sprints.get", ["F9"], {
@@ -185,7 +261,10 @@ export const SPRINT_OPERATIONS = [
     examples: {
       normal: [one(DETAIL)],
       edge: [one({ ...DETAIL, title: "t".repeat(200), issues: Array.from({ length: 20 }, (_, i) => `acme/web#${i + 1}`), started_by_name: "n".repeat(100), phase: null })],
-      after: { "sprints.cancel": [one({ ...DETAIL, state: "canceled", ended_at: "2026-01-02T03:00:00.000Z", end_reason: "canceled", version: 2 })] },
+      after: {
+        "sprints.create": CREATED_SPRINTS.map((s) => one({ ...DETAIL, ...s })),
+        "sprints.cancel": [one({ ...DETAIL, state: "canceled", ended_at: "2026-01-02T03:00:00.000Z", end_reason: "canceled", version: 2 })],
+      },
     },
   }),
   read("lanes.list", ["F9"], {

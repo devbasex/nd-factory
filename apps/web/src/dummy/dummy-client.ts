@@ -13,6 +13,8 @@ import {
 import approvalsAnswer from "@nd-factory/contracts/generated/dummy/approvals.answer.json";
 import approvalsGet from "@nd-factory/contracts/generated/dummy/approvals.get.json";
 import approvalsList from "@nd-factory/contracts/generated/dummy/approvals.list.json";
+import executionSettingsGet from "@nd-factory/contracts/generated/dummy/execution_settings.get.json";
+import issueCandidatesList from "@nd-factory/contracts/generated/dummy/issue_candidates.list.json";
 import lanesList from "@nd-factory/contracts/generated/dummy/lanes.list.json";
 import noticesList from "@nd-factory/contracts/generated/dummy/notices.list.json";
 import noticesMarkRead from "@nd-factory/contracts/generated/dummy/notices.mark_read.json";
@@ -29,9 +31,11 @@ import questionsAnswer from "@nd-factory/contracts/generated/dummy/questions.ans
 import questionsGet from "@nd-factory/contracts/generated/dummy/questions.get.json";
 import questionsList from "@nd-factory/contracts/generated/dummy/questions.list.json";
 import sprintsCancel from "@nd-factory/contracts/generated/dummy/sprints.cancel.json";
+import sprintsCreate from "@nd-factory/contracts/generated/dummy/sprints.create.json";
 import sprintsGet from "@nd-factory/contracts/generated/dummy/sprints.get.json";
 import sprintsList from "@nd-factory/contracts/generated/dummy/sprints.list.json";
 import teamsList from "@nd-factory/contracts/generated/dummy/teams.list.json";
+import usageGet from "@nd-factory/contracts/generated/dummy/usage.get.json";
 import usageRecordsList from "@nd-factory/contracts/generated/dummy/usage_records.list.json";
 import waitingCounts from "@nd-factory/contracts/generated/dummy/waiting_counts.get.json";
 import {
@@ -113,6 +117,10 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "progress_events.list": progressEventsList as DummyDoc,
   "sprints.cancel": sprintsCancel as DummyDoc,
   "usage_records.list": usageRecordsList as DummyDoc,
+  "issue_candidates.list": issueCandidatesList as DummyDoc,
+  "usage.get": usageGet as DummyDoc,
+  "execution_settings.get": executionSettingsGet as DummyDoc,
+  "sprints.create": sprintsCreate as DummyDoc,
   "notices.list": noticesList as DummyDoc,
   "notices.mark_read": noticesMarkRead as DummyDoc,
 };

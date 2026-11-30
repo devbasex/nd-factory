@@ -101,6 +101,143 @@
   ],
   "byRole": null,
   "after": {
+    "sprints.create": [
+      {
+        "ok": true,
+        "item": {
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d101",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "選んだ課題を進める",
+          "issues": [
+            "acme/web#40"
+          ],
+          "state": "running",
+          "started_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "organizer_id": null,
+          "started_at": "2026-01-02T03:00:00.000Z",
+          "ended_at": null,
+          "end_reason": null,
+          "lanes": {
+            "finished": 0,
+            "total": 1
+          },
+          "phase": null,
+          "updated_at": "2026-01-02T03:00:00.000Z",
+          "version": 1,
+          "place": "hosted",
+          "inference": "managed",
+          "started_by_name": "acme"
+        }
+      },
+      {
+        "ok": true,
+        "item": {
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d102",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "選んだ課題を進める",
+          "issues": [
+            "acme/web#40"
+          ],
+          "state": "running",
+          "started_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "organizer_id": null,
+          "started_at": "2026-01-02T03:00:00.000Z",
+          "ended_at": null,
+          "end_reason": null,
+          "lanes": {
+            "finished": 0,
+            "total": 1
+          },
+          "phase": null,
+          "updated_at": "2026-01-02T03:00:00.000Z",
+          "version": 1,
+          "place": "hosted",
+          "inference": "managed",
+          "started_by_name": "acme"
+        }
+      },
+      {
+        "ok": true,
+        "item": {
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d103",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "選んだ課題を進める",
+          "issues": [
+            "acme/web#40"
+          ],
+          "state": "running",
+          "started_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "organizer_id": null,
+          "started_at": "2026-01-02T03:00:00.000Z",
+          "ended_at": null,
+          "end_reason": null,
+          "lanes": {
+            "finished": 0,
+            "total": 1
+          },
+          "phase": null,
+          "updated_at": "2026-01-02T03:00:00.000Z",
+          "version": 1,
+          "place": "hosted",
+          "inference": "managed",
+          "started_by_name": "acme"
+        }
+      },
+      {
+        "ok": true,
+        "item": {
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d104",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "選んだ課題を進める",
+          "issues": [
+            "acme/web#40"
+          ],
+          "state": "running",
+          "started_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "organizer_id": null,
+          "started_at": "2026-01-02T03:00:00.000Z",
+          "ended_at": null,
+          "end_reason": null,
+          "lanes": {
+            "finished": 0,
+            "total": 1
+          },
+          "phase": null,
+          "updated_at": "2026-01-02T03:00:00.000Z",
+          "version": 1,
+          "place": "hosted",
+          "inference": "managed",
+          "started_by_name": "acme"
+        }
+      },
+      {
+        "ok": true,
+        "item": {
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d105",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "選んだ課題を進める",
+          "issues": [
+            "acme/web#40"
+          ],
+          "state": "running",
+          "started_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "organizer_id": null,
+          "started_at": "2026-01-02T03:00:00.000Z",
+          "ended_at": null,
+          "end_reason": null,
+          "lanes": {
+            "finished": 0,
+            "total": 1
+          },
+          "phase": null,
+          "updated_at": "2026-01-02T03:00:00.000Z",
+          "version": 1,
+          "place": "hosted",
+          "inference": "managed",
+          "started_by_name": "acme"
+        }
+      }
+    ],
     "sprints.cancel": [
       {
         "ok": true,

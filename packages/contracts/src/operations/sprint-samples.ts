@@ -73,3 +73,35 @@ export const PROGRESS_EVENTS = Array.from({ length: 50 }, (_, i) => {
 
 // 古い分の続きのカーソル（作り物の不透明な値）
 export const PROGRESS_NEXT = "c-progress-2";
+
+// ---- スプリントを始める（R4）の課題の候補 ----
+
+// 課題の候補の 1 件。リポジトリごとに見出しを付けて出すので、リポジトリをまたいで並べる。
+// 1 回に選べる上限（20 件）を超えて選べることを確かめるため、候補は 22 件にする
+const CANDIDATE_REPOS = ["acme/web", "acme/ui", "acme/docs"] as const;
+const CANDIDATE_TITLES = [
+  "ログイン画面の文言を直す",
+  "検索の結果を並べ替える",
+  "通知の設定を足す",
+  "一覧の読み込みを速くする",
+  "エラーの表示をそろえる",
+  "設定の画面に説明を足す",
+  "古い API の呼び出しを外す",
+  "テストの待ちを減らす",
+];
+
+export const CANDIDATES = Array.from({ length: 22 }, (_, i) => {
+  const repository = CANDIDATE_REPOS[i % CANDIDATE_REPOS.length]!;
+  const number = 40 + i;
+  return {
+    project_id: PROJECT_A,
+    repository,
+    issue: `${repository}#${number}`,
+    number,
+    title: CANDIDATE_TITLES[i % CANDIDATE_TITLES.length]!,
+    url: `https://github.com/${repository}/issues/${number}`,
+    // 棚卸しの順位は先頭の 5 件だけが持つ
+    rank: i < 5 ? i + 1 : null,
+    updated_at: new Date(Date.UTC(2026, 0, 2, 3, 0) - i * 3_600_000).toISOString(),
+  };
+});

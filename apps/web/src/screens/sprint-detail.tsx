@@ -68,11 +68,11 @@ const CI_KEYS: Record<NonNullable<Lane["pull_request"]>["ci"], MessageKey> = {
   none: "screens.approvalDetail.ci.none",
 };
 
-const PLACE_KEYS: Record<Sprint["place"], MessageKey> = {
+export const PLACE_KEYS: Record<Sprint["place"], MessageKey> = {
   hosted: "screens.sprintDetail.places.hosted",
   machine: "screens.sprintDetail.places.machine",
 };
-const INFERENCE_KEYS: Record<Sprint["inference"], MessageKey> = {
+export const INFERENCE_KEYS: Record<Sprint["inference"], MessageKey> = {
   managed: "screens.sprintDetail.inferences.managed",
   byok: "screens.sprintDetail.inferences.byok",
 };
@@ -100,7 +100,7 @@ function uniqueEvents(events: readonly ProgressEvent[]): ProgressEvent[] {
 }
 
 // 通貨の最小単位の桁数（ISO 4217 の minor unit。USD は 2、JPY は 0）
-const minorDigitsOf = (currency: string): number => {
+export const minorDigitsOf = (currency: string): number => {
   try {
     return new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
   } catch {
@@ -482,6 +482,8 @@ export function SprintDetailScreen({ client, io, frame, params }: RouteScreenPro
   const returnTo = `${location.pathname}${location.search}`;
   const projectId = params["projectId"] ?? "";
   const sprintId = params["sprintId"] ?? "";
+  // 始める（R4）から確定して移ったときは「始めました」を出す
+  const started = (location.state as { started?: unknown } | null)?.started === true;
 
   // スプリント・レーン・進捗の事象を 1 件の写し（sprint）にまとめる。進捗の事象は新しい順の 50 件を読み、続きは読み足す
   const spec = useMemo(
@@ -560,6 +562,11 @@ export function SprintDetailScreen({ client, io, frame, params }: RouteScreenPro
   else {
     body = (
       <div data-state="rows">
+        {started ? (
+          <p className="nd-note" role="status" data-started="">
+            {t("screens.sprintDetail.states.started")}
+          </p>
+        ) : null}
         <Heading sprint={sprint} projectName={projectNameOf(frame, projectId)} cost={usage} />
         <StopReason sprint={sprint} />
         <CancelSection sprint={sprint} lanes={detail.lanes} cancel={cancel} online={io.online()} />

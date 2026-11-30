@@ -116,14 +116,6 @@
     "owner": "#5"
   },
   {
-    "operation": "issue_candidates.list",
-    "owner": "#6"
-  },
-  {
-    "operation": "sprints.create",
-    "owner": "#6"
-  },
-  {
     "operation": "notification_targets.list",
     "owner": "#8"
   },
@@ -156,10 +148,6 @@
     "owner": "#11"
   },
   {
-    "operation": "execution_settings.get",
-    "owner": "#6"
-  },
-  {
     "operation": "execution_settings.update",
     "owner": "#6"
   },
@@ -186,10 +174,6 @@
   {
     "operation": "machines.delete",
     "owner": "#7"
-  },
-  {
-    "operation": "usage.get",
-    "owner": "#29"
   },
   {
     "operation": "spend_caps.update",
