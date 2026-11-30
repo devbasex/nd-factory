@@ -59,7 +59,6 @@ const INTERIM: Partial<Record<RouteId, "placeholder" | "self">> = {
   R12: "placeholder",
   R13: "placeholder",
   R14: "self",
-  R16: "placeholder",
 };
 
 const EMPTY_VIEW: Record<Exclude<ReadKind, "none">, View> = { list: "empty", target: "notFound", setting: "unset" };
@@ -96,6 +95,8 @@ function expectedFor(route: RouteDef, combo: Combo): Expectation {
 const SNAPSHOTS: Partial<Record<RouteId, readonly string[]>> = {
   R2: ["organizers"],
   R15: ["organizers", "organizer-messages"],
+  // オフラインでは、場所の一覧の写しのプロジェクトごとの写しを出す
+  R16: ["places", "approvals-list", "sprint-list", "organizers", "notices"],
 };
 
 // 端末のデータベースにある写しの種類。データベースか保存先がまだ無ければ空

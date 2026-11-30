@@ -271,6 +271,39 @@
         "resumed": "Resumed",
         "ended": "Ended"
       }
+    },
+    "approvals": {
+      "kinds": {
+        "design": "Design approval",
+        "release": "Release approval",
+        "redline": "Red line",
+        "issueRequest": "Issue request",
+        "question": "Question"
+      },
+      "actions": {
+        "filter": "Filter by project"
+      },
+      "items": {
+        "stopped": "Stopped organizers",
+        "waiting": "Waiting for a person",
+        "sprints": "Active sprints",
+        "allProjects": "All",
+        "unread": "Unread",
+        "waitingFor": "Waiting for {{time}}",
+        "organizer": "Started by organizer: {{title}}",
+        "lanes": "Lanes {{finished}}/{{total}}",
+        "phase": "Current stage: {{phase}}"
+      },
+      "empty": {
+        "waiting": "Nothing is waiting for a person"
+      },
+      "states": {
+        "running": "Running",
+        "stopped": "Stopped",
+        "stoppedUnread": "Could not be read",
+        "unreadProjects_one": "{{count}} project could not be read",
+        "unreadProjects_other": "{{count}} projects could not be read"
+      }
     }
   },
   "fields": {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import en from "../src/i18n/en.json";
-import { formatDateTime, formatMoney, formatNumber, formatRelative } from "../src/i18n/format.ts";
+import { formatDateTime, formatMoney, formatNumber, formatRelative, formatElapsed } from "../src/i18n/format.ts";
 import ja from "../src/i18n/ja.json";
 import { pickLocale } from "../src/i18n/locales.ts";
 import { createTranslator, reasonKey } from "../src/i18n/translate.ts";
@@ -68,5 +68,22 @@ describe("日時・数・金額", () => {
     expect(formatMoney(12.5, "USD", "en")).toBe("$12.50");
     expect(formatMoney(12.5, null, "en")).toBeNull();
     expect(formatMoney(12.5, "", "en")).toBeNull();
+  });
+});
+
+describe("待っている時間", () => {
+  const now = Date.parse("2026-01-03T00:00:00.000Z");
+  const ja = { locale: "ja" as const, timeZone: "UTC" };
+
+  it("分・時間・日のうち、切り捨てて 1 以上になる最も大きい単位で出す", () => {
+    expect(formatElapsed("2026-01-02T23:48:00.000Z", now, ja)).toBe("12 分");
+    expect(formatElapsed("2026-01-02T01:00:00.000Z", now, ja)).toBe("23 時間");
+    expect(formatElapsed("2025-12-31T00:00:00.000Z", now, ja)).toBe("3 日");
+    expect(formatElapsed("2026-01-02T23:48:00.000Z", now, { locale: "en", timeZone: "UTC" })).toBe("12 minutes");
+  });
+
+  it("1 分に満たないときと、始まりが先の時刻のときは 0 分にする", () => {
+    expect(formatElapsed("2026-01-02T23:59:30.000Z", now, ja)).toBe("0 分");
+    expect(formatElapsed("2026-01-03T00:05:00.000Z", now, ja)).toBe("0 分");
   });
 });

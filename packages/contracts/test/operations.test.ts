@@ -16,6 +16,11 @@ const SHAPED: readonly string[] = [
   "organizer_messages.list",
   "organizer_messages.create",
   "organizer_messages.withdraw",
+  "approvals.list",
+  "questions.list",
+  "sprints.list",
+  "notices.list",
+  "notices.mark_read",
 ];
 
 // 操作の表を docs/design/api.md の操作の一覧と照らす。一覧の写しをテストに持たず、文書の表を読む

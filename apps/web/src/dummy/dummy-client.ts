@@ -10,6 +10,9 @@ import {
   dummyReplayOf,
   type Transport,
 } from "@nd-factory/contracts/client";
+import approvalsList from "@nd-factory/contracts/generated/dummy/approvals.list.json";
+import noticesList from "@nd-factory/contracts/generated/dummy/notices.list.json";
+import noticesMarkRead from "@nd-factory/contracts/generated/dummy/notices.mark_read.json";
 import organizerMessagesCreate from "@nd-factory/contracts/generated/dummy/organizer_messages.create.json";
 import organizerMessagesList from "@nd-factory/contracts/generated/dummy/organizer_messages.list.json";
 import organizerMessagesWithdraw from "@nd-factory/contracts/generated/dummy/organizer_messages.withdraw.json";
@@ -17,6 +20,8 @@ import organizersCreate from "@nd-factory/contracts/generated/dummy/organizers.c
 import organizersGet from "@nd-factory/contracts/generated/dummy/organizers.get.json";
 import organizersList from "@nd-factory/contracts/generated/dummy/organizers.list.json";
 import projectsList from "@nd-factory/contracts/generated/dummy/projects.list.json";
+import questionsList from "@nd-factory/contracts/generated/dummy/questions.list.json";
+import sprintsList from "@nd-factory/contracts/generated/dummy/sprints.list.json";
 import teamsList from "@nd-factory/contracts/generated/dummy/teams.list.json";
 import waitingCounts from "@nd-factory/contracts/generated/dummy/waiting_counts.get.json";
 import {
@@ -85,6 +90,11 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "organizer_messages.list": organizerMessagesList as DummyDoc,
   "organizer_messages.create": organizerMessagesCreate as DummyDoc,
   "organizer_messages.withdraw": organizerMessagesWithdraw as DummyDoc,
+  "approvals.list": approvalsList as DummyDoc,
+  "questions.list": questionsList as DummyDoc,
+  "sprints.list": sprintsList as DummyDoc,
+  "notices.list": noticesList as DummyDoc,
+  "notices.mark_read": noticesMarkRead as DummyDoc,
 };
 
 const SCENARIO_VALUES: readonly DummyScenario[] = ["normal", "empty", "error", "slow", "notFound"];

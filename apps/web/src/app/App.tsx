@@ -8,6 +8,7 @@ import { WITHDRAW } from "../offline/conversation.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
 import { type RouteDef, type RouteId, routePath } from "../routes/route-table.ts";
 import { createAppRouter } from "../routes/router.tsx";
+import { ApprovalsScreen } from "../screens/approvals.tsx";
 import { MeScreen } from "../screens/me.tsx";
 import { OrganizerChatScreen } from "../screens/organizer-chat.tsx";
 import { OrganizersScreen } from "../screens/organizers.tsx";
@@ -233,11 +234,23 @@ function routed<R extends RouteId>(id: R, Body: (p: RouteScreenProps<R>) => Reac
   };
 }
 
+// 承認待ちの一覧。プロジェクトごとに読むので、見られるプロジェクトを枠の操作（projects.list）で読む口も渡す
+function ApprovalsRoute({ deps, state, frame, io, params }: ScreenProps) {
+  const [client] = useState(() => routeClientOf("R16", deps.sender(state.api)));
+  const [projects] = useState(() => {
+    const frameClient = frameClientOf(deps.sender(state.api));
+    return () => readAllPages(frameClient, "projects.list");
+  });
+  const self = state.self.kind === "ok" ? state.self.user.id : null;
+  return <ApprovalsScreen client={client} io={io} role={frame.role(null)} frame={frame} self={self} params={params} projects={projects} />;
+}
+
 // ルートごとの機能の画面。表に無いルートは仮の画面を出す
 const SCREENS: Partial<Record<RouteId, (p: ScreenProps) => ReactNode>> = {
   R2: routed("R2", OrganizersScreen),
   R14: ({ deps, state }) => <MeScreen user={state.self} onRetry={deps.reload} />,
   R15: routed("R15", OrganizerChatScreen),
+  R16: (p) => <ApprovalsRoute {...p} />,
 };
 
 function Placeholder({ route, deps, online }: ScreenProps) {

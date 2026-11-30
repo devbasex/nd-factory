@@ -33,7 +33,7 @@ export function createReaders(send: ApiSender): SyncReaders {
   return {
     async projects() {
       const read = await readAllPages(client, "projects.list");
-      return read.kind === "ok" ? { ...read, items: read.items.map((p) => ({ id: p.project_id, teamId: p.team_id })) } : read;
+      return read.kind === "ok" ? { ...read, items: read.items.map((p) => ({ id: p.project_id, teamId: p.team_id, name: p.name })) } : read;
     },
     async teams() {
       const read = await readAllPages(client, "teams.list");

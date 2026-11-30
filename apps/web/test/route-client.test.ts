@@ -251,8 +251,8 @@ describe("createReaders", () => {
     expect(await readers.projects(owner)).toEqual({
       kind: "ok",
       items: [
-        { id: PROJECT_A, teamId: TEAM_A },
-        { id: PROJECT_B, teamId: TEAM_B },
+        { id: PROJECT_A, teamId: TEAM_A, name: "acme-web" },
+        { id: PROJECT_B, teamId: TEAM_B, name: "acme-api" },
       ],
       date: "Fri, 02 Jan 2026 03:04:05 GMT",
     });

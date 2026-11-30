@@ -110,6 +110,8 @@ export type ScreenDevice = {
   sent(organizerId: string): Promise<void>;
   // 直に送る書き込みの「送信中」の記録の置き場（保留の件として暗号化して置く）。書き込みの部品（write.ts の createUnconfirmedStore）へ渡す
   records: DirectRecordStore;
+  // 確定待ちの件の対象の ID（一覧の行の確定待ちのバッジ）。読めなければ空
+  pending(): Promise<readonly string[]>;
   // 見られる対象の記録か保留の件数が変わったときだけ呼ぶ。保留の表示にした画面は、これを受けて読み直す
   subscribe(listener: () => void): () => void;
 };
@@ -430,6 +432,7 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
       remember,
       sent,
       records,
+      pending: async () => (await outbox.readBatch()).items.filter((item) => item.kind === "confirm").map((item) => item.targetId),
       subscribe(listener) {
         screenListeners.add(listener);
         return () => void screenListeners.delete(listener);
