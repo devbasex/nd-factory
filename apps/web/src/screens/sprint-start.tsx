@@ -16,7 +16,7 @@ import { MoneyText } from "../ui/money-text.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { projectNameOf } from "./shared/decision.tsx";
-import { checkFields, type FieldErrors } from "./shared/form.ts";
+import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { useWriter } from "./shared/use-writer.ts";
 import type { SubmitContext, UnconfirmedWrite, WriteOutcome, Writer } from "./shared/write.ts";
@@ -412,10 +412,10 @@ export function SprintStartScreen({ client, io, frame, params }: RouteScreenProp
   };
   const changeQuery = (value: string) => {
     setQuery(value);
-    const checked = value === "" ? null : checkFields(FILTER, { query: value });
+    const message = value === "" ? undefined : fieldErrorsOf(checkFields(FILTER, { query: value }))?.["query"];
     setErrors((prev) => {
       const { query: _q, ...rest } = prev;
-      return checked !== null && !checked.ok && "errors" in checked && checked.errors["query"] !== undefined ? { ...rest, query: checked.errors["query"] } : rest;
+      return message !== undefined ? { ...rest, query: message } : rest;
     });
   };
   const changeAfter = (lane: string, before: string) => setAfter((prev) => ({ ...prev, [lane]: before }));
@@ -425,9 +425,9 @@ export function SprintStartScreen({ client, io, frame, params }: RouteScreenProp
     const ordered = lanes.filter((lane) => (after[lane] ?? "") !== "" && lanes.includes(after[lane]!));
     const values: StartValues =
       ordered.length === 0 ? { issues: selected } : { issues: selected, lanes: ordered.map((lane) => ({ repository: lane, after: [after[lane]!] })) };
-    const checked = checkFields(START, values);
-    if (!checked.ok) {
-      setErrors("errors" in checked ? checked.errors : {});
+    const invalid = fieldErrorsOf(checkFields(START, values));
+    if (invalid !== null) {
+      setErrors(invalid);
       return;
     }
     setErrors({});

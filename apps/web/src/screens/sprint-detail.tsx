@@ -18,7 +18,7 @@ import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { type PendingEntry, projectNameOf, ReasonField, usePendingEntry, Waiting, withdrawEntry } from "./shared/decision.tsx";
-import { checkFields, type FieldErrors } from "./shared/form.ts";
+import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, type ScreenReadView, useScreenRead } from "./shared/read.ts";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
 import { useVisibleReload } from "./shared/visible-reload.ts";
@@ -227,9 +227,9 @@ function CancelSection({ sprint, lanes, cancel, online }: { sprint: Sprint; lane
 
   const confirm = () => {
     const values = reason === "" ? {} : { reason };
-    const checked = checkFields(CANCEL, values);
-    if (!checked.ok) {
-      setErrors("errors" in checked ? checked.errors : {});
+    const invalid = fieldErrorsOf(checkFields(CANCEL, values));
+    if (invalid !== null) {
+      setErrors(invalid);
       return;
     }
     setErrors({});

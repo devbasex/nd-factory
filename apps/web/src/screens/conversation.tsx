@@ -15,7 +15,7 @@ import { Loading } from "../ui/loading.tsx";
 import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge } from "../ui/status-badge.tsx";
 import { TimeText } from "../ui/time-text.tsx";
-import { checkFields, type FieldErrors } from "./shared/form.ts";
+import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { useScreenRead } from "./shared/read.ts";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
 import { useWriter } from "./shared/use-writer.ts";
@@ -207,9 +207,9 @@ function Composer({ onSend }: ComposerProps) {
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const values = { kind, body };
-    const checked = checkFields(CREATE, values);
-    if (!checked.ok) {
-      setErrors("errors" in checked ? checked.errors : {});
+    const invalid = fieldErrorsOf(checkFields(CREATE, values));
+    if (invalid !== null) {
+      setErrors(invalid);
       return;
     }
     setErrors({});
@@ -264,9 +264,9 @@ function WithdrawDialog({ onConfirm, onClose }: { onConfirm: (reason: string | u
   const [errors, setErrors] = useState<FieldErrors>({});
   const confirm = () => {
     const value = reason === "" ? undefined : reason;
-    const checked = checkFields(WITHDRAW, value === undefined ? {} : { reason: value });
-    if (!checked.ok) {
-      setErrors("errors" in checked ? checked.errors : {});
+    const invalid = fieldErrorsOf(checkFields(WITHDRAW, value === undefined ? {} : { reason: value }));
+    if (invalid !== null) {
+      setErrors(invalid);
       return;
     }
     onConfirm(value);

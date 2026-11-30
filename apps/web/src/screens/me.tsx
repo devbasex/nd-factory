@@ -16,7 +16,7 @@ import { TimeText } from "../ui/time-text.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import type { SelfResult } from "../users-client.ts";
 import { projectNameOf } from "./shared/decision.tsx";
-import { checkFields, type FieldErrors } from "./shared/form.ts";
+import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { useWriter } from "./shared/use-writer.ts";
 import type { WriteOutcome } from "./shared/write.ts";
@@ -530,9 +530,9 @@ function IssueDialog({ frame, now, onIssue, onClose }: { frame: MeProps["frame"]
   const confirm = () => {
     const ms = EXPIRES.find((e) => e.value === expires)!.ms;
     const values = { client_name: name, kind, project_ids: [...chosen], expires_at: new Date(now + ms).toISOString() };
-    const checked = checkFields("delegations.create", values);
-    if (!checked.ok) {
-      setErrors("errors" in checked ? checked.errors : {});
+    const invalid = fieldErrorsOf(checkFields("delegations.create", values));
+    if (invalid !== null) {
+      setErrors(invalid);
       return;
     }
     onIssue(values);
@@ -640,9 +640,9 @@ function RevokeDialog({ target, onRevoke, onClose }: { target: Delegation; onRev
   const [errors, setErrors] = useState<FieldErrors>({});
   const confirm = () => {
     const values = reason === "" ? {} : { reason };
-    const checked = checkFields("delegations.revoke", values);
-    if (!checked.ok) {
-      setErrors("errors" in checked ? checked.errors : {});
+    const invalid = fieldErrorsOf(checkFields("delegations.revoke", values));
+    if (invalid !== null) {
+      setErrors(invalid);
       return;
     }
     onRevoke(values);

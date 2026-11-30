@@ -13,7 +13,7 @@ import { Loading } from "../ui/loading.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
-import { checkFields, type FieldErrors } from "./shared/form.ts";
+import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 
@@ -72,9 +72,9 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
 
   const submit = () => {
     const values: Values = { name, ...(primary === "" ? {} : { primary_repository: primary }), ...(subs.length === 0 ? {} : { sub_repositories: subs }) };
-    const checked = checkFields(CREATE, values);
-    if (!checked.ok) {
-      setErrors("errors" in checked ? checked.errors : {});
+    const invalid = fieldErrorsOf(checkFields(CREATE, values));
+    if (invalid !== null) {
+      setErrors(invalid);
       return;
     }
     setErrors({});

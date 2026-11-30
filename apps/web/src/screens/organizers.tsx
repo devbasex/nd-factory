@@ -18,7 +18,7 @@ import { TimeText } from "../ui/time-text.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { Conversation, type OrganizerRow } from "./conversation.tsx";
 import { ReasonField } from "./shared/decision.tsx";
-import { checkFields, type FieldErrors } from "./shared/form.ts";
+import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { useScreenRead } from "./shared/read.ts";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
 import { useWriter } from "./shared/use-writer.ts";
@@ -168,9 +168,9 @@ export function OrganizerHead({ client: anyClient, io, self, organizer, teamId, 
   };
   const confirmClose = () => {
     const values = reason === "" ? {} : { reason };
-    const checked = checkFields(CLOSE, values);
-    if (!checked.ok) {
-      setErrors("errors" in checked ? checked.errors : {});
+    const invalid = fieldErrorsOf(checkFields(CLOSE, values));
+    if (invalid !== null) {
+      setErrors(invalid);
       return;
     }
     setErrors({});
@@ -281,9 +281,9 @@ function CreateForm({ projects, onCreate, onCancel }: { projects: readonly Proje
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const values = { project_id: projectId, title };
-    const checked = checkFields("organizers.create", values);
-    if (!checked.ok) {
-      setErrors("errors" in checked ? checked.errors : {});
+    const invalid = fieldErrorsOf(checkFields("organizers.create", values));
+    if (invalid !== null) {
+      setErrors(invalid);
       return;
     }
     setErrors({});

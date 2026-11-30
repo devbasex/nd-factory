@@ -4,7 +4,7 @@ import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
 import { Loading } from "../../ui/loading.tsx";
-import { checkFields, type FieldErrors } from "./form.ts";
+import { checkFields, type FieldErrors, fieldErrorsOf } from "./form.ts";
 import type { ScreenReadView } from "./read.ts";
 import type { SettingsAction } from "./settings-action.ts";
 
@@ -17,8 +17,7 @@ const filled = (values: Record<string, string>) => Object.fromEntries(Object.ent
 export function errorsOf(operation: string, values: Record<string, unknown>): { values: Record<string, unknown>; errors: FieldErrors | null } {
   const text = Object.fromEntries(Object.entries(values).filter(([, v]) => typeof v === "string")) as Record<string, string>;
   const sent = { ...Object.fromEntries(Object.entries(values).filter(([, v]) => typeof v !== "string" && v !== undefined)), ...filled(text) };
-  const checked = checkFields(operation, sent);
-  return { values: sent, errors: checked.ok ? null : "errors" in checked ? checked.errors : {} };
+  return { values: sent, errors: fieldErrorsOf(checkFields(operation, sent)) };
 }
 
 // 主の読み出しと別に並べて読む一覧の、出せる行。読み込み中は loading、読めなければ unread

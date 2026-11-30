@@ -69,6 +69,12 @@ export function checkFields(
   return { ok: false, errors };
 }
 
+// 検査の結果を、欄ごとの文言にする。外れが無ければ null。画面の誤りは空（どの欄にも文言を出さないが、null ではないので送らない）
+export function fieldErrorsOf(checked: FieldsCheck): FieldErrors | null {
+  if (checked.ok) return null;
+  return "errors" in checked ? checked.errors : {};
+}
+
 // 外れた最初の入力欄（フォームの並び順）へフォーカスを移す。文言は入力欄の aria-describedby で読ませる
 export function focusFirstError(form: HTMLFormElement, errors: FieldErrors): void {
   for (const element of Array.from(form.elements)) {

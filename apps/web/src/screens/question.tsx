@@ -15,7 +15,7 @@ import { StatusBadge } from "../ui/status-badge.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { type Decision, DecisionStatus, projectNameOf, ReasonField, SprintLink, useDecision, Waiting } from "./shared/decision.tsx";
-import { checkFields, type FieldErrors } from "./shared/form.ts";
+import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { useScreenRead } from "./shared/read.ts";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
 import { useVisibleReload } from "./shared/visible-reload.ts";
@@ -89,9 +89,9 @@ function Answers({ question, decision }: { question: Question; decision: Decisio
     const values = hasOptions
       ? { mode: "choice", ...(choice === null ? {} : { choice_id: choice }), ...(text === "" ? {} : { reason: text }) }
       : { mode: "text", text };
-    const checked = checkFields(ANSWER, values);
-    if (!checked.ok) {
-      setErrors("errors" in checked ? checked.errors : {});
+    const invalid = fieldErrorsOf(checkFields(ANSWER, values));
+    if (invalid !== null) {
+      setErrors(invalid);
       return;
     }
     setErrors({});

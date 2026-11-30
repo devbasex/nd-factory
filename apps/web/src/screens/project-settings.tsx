@@ -17,7 +17,7 @@ import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { type PendingEntry, projectNameOf, ReasonField, usePendingEntry, withdrawEntry } from "./shared/decision.tsx";
-import { checkFields, type FieldErrors } from "./shared/form.ts";
+import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 
@@ -57,9 +57,9 @@ function NameSection({ project, owner, action, online }: { project: Project; own
   const [name, setName] = useState(project.name);
   const [errors, setErrors] = useState<FieldErrors>({});
   const submit = () => {
-    const checked = checkFields("projects.update", { name });
-    if (!checked.ok) {
-      setErrors("errors" in checked ? checked.errors : {});
+    const invalid = fieldErrorsOf(checkFields("projects.update", { name }));
+    if (invalid !== null) {
+      setErrors(invalid);
       return;
     }
     setErrors({});
@@ -156,9 +156,9 @@ function AddRepository({
 
   const add = () => {
     const values = { github_repo: repo };
-    const checked = checkFields("repositories.add", repo === "" ? {} : values);
-    if (!checked.ok) {
-      setErrors("errors" in checked ? checked.errors : {});
+    const invalid = fieldErrorsOf(checkFields("repositories.add", repo === "" ? {} : values));
+    if (invalid !== null) {
+      setErrors(invalid);
       return;
     }
     setErrors({});
@@ -214,9 +214,9 @@ function AssignmentSection({ project, frame, owner, action, pending, withdrawalP
 
   const ask = () => {
     // 選んでいない欄は値を渡さず、必須の欄の空として文言を出す
-    const checked = checkFields("project_transfers.create", to === "" ? {} : { to_team_id: to });
-    if (!checked.ok) {
-      setErrors("errors" in checked ? checked.errors : {});
+    const invalid = fieldErrorsOf(checkFields("project_transfers.create", to === "" ? {} : { to_team_id: to }));
+    if (invalid !== null) {
+      setErrors(invalid);
       return;
     }
     setErrors({});
@@ -231,9 +231,9 @@ function AssignmentSection({ project, frame, owner, action, pending, withdrawalP
     }
     if (transfer === null) return;
     const values = reason === "" ? {} : { reason };
-    const checked = checkFields("project_transfers.delete", values);
-    if (!checked.ok) {
-      setErrors("errors" in checked ? checked.errors : {});
+    const invalid = fieldErrorsOf(checkFields("project_transfers.delete", values));
+    if (invalid !== null) {
+      setErrors(invalid);
       return;
     }
     setReason("");
@@ -331,9 +331,9 @@ function CloseSection({ project, action, locked }: { project: Project; action: S
   const [errors, setErrors] = useState<FieldErrors>({});
   const confirm = () => {
     const values = reason === "" ? {} : { reason };
-    const checked = checkFields("projects.close", values);
-    if (!checked.ok) {
-      setErrors("errors" in checked ? checked.errors : {});
+    const invalid = fieldErrorsOf(checkFields("projects.close", values));
+    if (invalid !== null) {
+      setErrors(invalid);
       return;
     }
     setErrors({});
