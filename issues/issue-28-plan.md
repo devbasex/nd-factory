@@ -271,6 +271,8 @@ Task 12 は、会話の見出しのうち状態のバッジ・止まった理由
   - R12 の「料金プランの名前」は、`usage.get` の結果にも R12 の操作の一覧のほかの操作にも項目が無いので出していない
   - 409 `machine_key_retired` の案内は、登録のダイアログが `machines.create` を送らないので作っていない
 
+- **実装の中で決めたこと（2026-11-30、conductor。worker の問い「設計に無い 4 部品を設計の課題へ回すか」への答え）:** 回す。マシンの登録のダイアログの 2・3 段と `machines.create`、止めたマシンの消去の確認、R12 の料金プランの名前、409 `machine_key_retired` の案内は #266 で設計 PR を通して決め（#7 が決める操作は #7 に合わせる）、決めた後に #28 の計画のタスクへ入れる（#255・#259・#262 と同じ扱い）。この単位はこの 4 つを作らずに PR へ進める
+
 ### Task 21: 仮の画面を消し、16 本のルートの描き分けを合格させる
 
 - **対象ファイル:** `apps/web/src/screens/placeholder.tsx`（削除）・`apps/web/src/dummy/device.ts`（`DUMMY_ACTIONS` を消す）・`apps/web/src/app/compose.ts`（`placeholder` を渡さなくなる）・`apps/web/src/app/App.tsx`（`SCREENS` を 16 本にする）・`apps/web/e2e/matrix.spec.ts`・`a11y.spec.ts`・`roles.spec.ts`・`dummy.spec.ts`・`apps/web/test/screens.test.tsx`・`docs/specifications/screen-foundation.md`
