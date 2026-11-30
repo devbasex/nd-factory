@@ -181,16 +181,19 @@ function NameSection({ team, owner, action, online }: { team: Team; owner: boole
   );
 }
 
-// 席の一覧。メンバーにも全員の席を出す。持ち主にだけ、役割を変える・外す（確認）を出す
-function SeatsSection({ team, seats, owner, action, online }: { team: Team; seats: readonly Seat[]; owner: boolean; action: SettingsAction; online: boolean }) {
+// 席の一覧。メンバーにも全員の席を出す。持ち主にだけ、役割を変える・外す（確認）を出す。
+// 自分の席を変えた・外したときは、枠の役割と場所の一覧（teams.list）も読み直す。読み直さないと古い役割のまま持ち主の操作が残る
+type SeatsProps = { team: Team; seats: readonly Seat[]; owner: boolean; action: SettingsAction; online: boolean; frame: FrameState; self: string | null };
+function SeatsSection({ team, seats, owner, action, online, frame, self }: SeatsProps) {
   const { t } = useI18n();
   const [removing, setRemoving] = useState<Seat | null>(null);
   const [reason, setReason] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
   const ids = (seat: Seat) => ({ team_id: team.team_id, user_id: seat.user_id });
+  const afterOwn = (seat: Seat) => (self !== null && seat.user_id === self ? () => frame.reloadPlaces?.() : undefined);
   const changeRole = (seat: Seat) => {
     const role: SeatRole = seat.role === "owner" ? "member" : "owner";
-    action.run("seats.update", { role }, { ids: ids(seat), check: { version: seat.version } }, "screens.team.states.roleChanged");
+    action.run("seats.update", { role }, { ids: ids(seat), check: { version: seat.version } }, "screens.team.states.roleChanged", afterOwn(seat));
   };
   const remove = () => {
     if (removing === null) return;
@@ -199,7 +202,7 @@ function SeatsSection({ team, seats, owner, action, online }: { team: Team; seat
     if (checked.errors !== null) return;
     setRemoving(null);
     setReason("");
-    action.run("seats.delete", checked.values, { ids: ids(removing), check: { version: removing.version } }, "screens.team.states.removed");
+    action.run("seats.delete", checked.values, { ids: ids(removing), check: { version: removing.version } }, "screens.team.states.removed", afterOwn(removing));
   };
   return (
     <section aria-label={t("screens.team.sections.seats")} data-section="seats">
@@ -456,7 +459,8 @@ function CreateTeam({ frame, action, online }: { frame: FrameState; action: Sett
   );
 }
 
-function TeamBody({ client, io, frame, teamId }: { client: RouteClient<"R9">; io: ScreenIo; frame: FrameState; teamId: string }) {
+type TeamBodyProps = { client: RouteClient<"R9">; io: ScreenIo; frame: FrameState; self: string | null; teamId: string };
+function TeamBody({ client, io, frame, self, teamId }: TeamBodyProps) {
   const { t } = useI18n();
   const location = useLocation();
   const returnTo = `${location.pathname}${location.search}`;
@@ -534,7 +538,7 @@ function TeamBody({ client, io, frame, teamId }: { client: RouteClient<"R9">; io
       <div data-state="rows">
         <ActionNotes action={action} online={online} />
         <NameSection key={`${team.team_id}:${team.version}`} team={team} owner={owner} action={action} online={online} />
-        <SeatsSection team={team} seats={detail.seats} owner={owner} action={action} online={online} />
+        <SeatsSection team={team} seats={detail.seats} owner={owner} action={action} online={online} frame={frame} self={self} />
         <InvitationsSection team={team} invitations={rowsOf(invitationsRead)} owner={owner} action={action} online={online} />
         <ProjectsSection teamId={teamId} projects={rowsOf(projectsRead)} owner={owner} />
         <section aria-label={t("screens.team.sections.transfers")} data-section="transfers">
@@ -558,12 +562,12 @@ function TeamBody({ client, io, frame, teamId }: { client: RouteClient<"R9">; io
   );
 }
 
-export function TeamScreen({ client, io, frame, params, frameClient }: RouteScreenProps<"R9"> & { frameClient?: RouteClient<"frame"> }) {
+export function TeamScreen({ client, io, frame, self, params, frameClient }: RouteScreenProps<"R9"> & { frameClient?: RouteClient<"frame"> }) {
   const [search] = useSearchParams();
   const teamId = params["teamId"] ?? "";
   const invitation = search.get("invitation");
   if (invitation !== null) {
     return <InvitationAccept key={invitation} client={client} io={io} frame={frame} frameClient={frameClient} teamId={teamId} invitationId={invitation} />;
   }
-  return <TeamBody client={client} io={io} frame={frame} teamId={teamId} />;
+  return <TeamBody client={client} io={io} frame={frame} self={self} teamId={teamId} />;
 }
