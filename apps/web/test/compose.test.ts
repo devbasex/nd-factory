@@ -40,9 +40,9 @@ describe("createConnectivity", () => {
 });
 
 describe("composeApp", () => {
-  it("本番の mode では仮の画面に行の無いデータを渡し、ダミーを読まない", async () => {
+  it("本番の mode ではダミーを読まず、端末のデータを開く入口を渡さない", async () => {
     const deps = await composeApp({ window });
-    expect(await deps.placeholder()).toEqual({ kind: "empty" });
+    expect(deps.offlineData).toBeUndefined();
     expect(document.documentElement.dataset["nd"]).toBeUndefined();
   });
 
@@ -77,12 +77,12 @@ describe("composeApp", () => {
     expect(reply).toMatchObject({ kind: "response", status: 200, result: { ok: true, results: [waitingCounts.normal[0]] } });
   });
 
-  it("dummy の mode ではダミーの表示データとつながりに替わる", async () => {
+  it("dummy の mode ではダミーのつながりと端末のデータに替わる", async () => {
     vi.stubEnv("MODE", "dummy");
     window.history.replaceState(null, "", "/?connection=offline");
     const deps = await composeApp({ window });
     expect(deps.connectivity.online()).toBe(false);
-    expect((await deps.placeholder()).kind).toBe("rows");
+    expect(deps.offlineData).toBeDefined();
     window.history.replaceState(null, "", "/");
   });
 });

@@ -10,22 +10,15 @@ import { type RouteDef, type RouteId, routePath } from "../routes/route-table.ts
 import { createAppRouter } from "../routes/router.tsx";
 import { ApprovalDetailScreen } from "../screens/approval-detail.tsx";
 import { ApprovalsScreen } from "../screens/approvals.tsx";
-import { AuditScreen } from "../screens/audit.tsx";
-import { ExecutionScreen } from "../screens/execution.tsx";
 import { type LinkLogin, MeScreen, type SelfSource, type UnlinkCurrent } from "../screens/me.tsx";
 import { OrganizerChatScreen } from "../screens/organizer-chat.tsx";
 import { OrganizersScreen } from "../screens/organizers.tsx";
-import { ProjectNewScreen } from "../screens/project-new.tsx";
-import { ProjectSettingsScreen } from "../screens/project-settings.tsx";
 import { QuestionScreen } from "../screens/question.tsx";
 import { HeldListDialog } from "../screens/held-list.tsx";
-import type { PlaceholderAction, PlaceholderData, PlaceholderDevice } from "../screens/placeholder.tsx";
 import { SigninScreen } from "../screens/signin.tsx";
 import { SprintDetailScreen } from "../screens/sprint-detail.tsx";
 import { SprintStartScreen } from "../screens/sprint-start.tsx";
 import { SprintsScreen } from "../screens/sprints.tsx";
-import { TeamScreen } from "../screens/team.tsx";
-import { UsageScreen } from "../screens/usage.tsx";
 import type { CATALOG } from "../ui/catalog.ts";
 import { AppFrame, type FrameCounts } from "../ui/app-frame.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
@@ -49,22 +42,26 @@ import {
   type ScreenIo,
 } from "./operations.ts";
 
-const PlaceholderScreen = lazy(async () => ({ default: (await import("../screens/placeholder.tsx")).PlaceholderScreen }));
+// 設定の画面（R8〜R13）は、オフラインで読めず開く回数も少ないので、分けて読み込む。分けたチャンクも Service Worker が事前に保存する
+const ProjectSettingsScreen = lazy(async () => ({ default: (await import("../screens/project-settings.tsx")).ProjectSettingsScreen }));
+const TeamScreen = lazy(async () => ({ default: (await import("../screens/team.tsx")).TeamScreen }));
+const ProjectNewScreen = lazy(async () => ({ default: (await import("../screens/project-new.tsx")).ProjectNewScreen }));
+const ExecutionScreen = lazy(async () => ({ default: (await import("../screens/execution.tsx")).ExecutionScreen }));
+const UsageScreen = lazy(async () => ({ default: (await import("../screens/usage.tsx")).UsageScreen }));
+const AuditScreen = lazy(async () => ({ default: (await import("../screens/audit.tsx")).AuditScreen }));
 
 export type AppDeps = {
   i18n: I18n;
   connectivity: Connectivity;
   // 起動が返した API の出所から、画面を開いたセッションで照合する送信の口を作る。枠のバッジの数もこの口で読む
   sender: (api: ApiSource) => ApiSender;
-  // 仮の画面の表示データ。本番の組み立ては行の無いデータを渡す
-  placeholder: () => Promise<PlaceholderData>;
   reload: () => void;
   // 共通の部品の一覧。機能の画面（#28）がまだ使わない部品も、起動の組み立てから届くようにする
   components: typeof CATALOG;
   // 端末のデータの部品。ログインの切り替えと、#4 のサインインとサインアウトが呼ぶ
   device: typeof DEVICE_PARTS;
-  // 端末のデータにつないだ画面。ログインの切り替えまで、本番の組み立ては渡さない
-  offlineData?: { open: () => Promise<DeviceView>; actions: readonly PlaceholderAction[] };
+  // 端末のデータを開く入口。ログインの切り替えまで、本番の組み立ては渡さない
+  offlineData?: { open: () => Promise<DeviceView> };
   // 画面の読み書きが使う認証の扱い。無ければ起動が返した API の出所のセッションで照合する
   screenAuth?: (state: ReadyState) => ScreenAuth;
   // 画面の時計。無ければ端末の時計
@@ -86,14 +83,14 @@ function useOnline(connectivity: Connectivity): boolean {
 }
 
 // ルーターは 1 度だけ作るので、後から開く端末のデータは文脈で渡す
-const DeviceContext = createContext<PlaceholderDevice | undefined>(undefined);
+const DeviceContext = createContext<DeviceView | undefined>(undefined);
 
 const noSubscribe = () => () => {};
 const noSnapshot = () => EMPTY_DEVICE;
 
 // 帯の件数と保留の一覧。端末のデータを開いていなければ、確定待ちと保留の件は無い
 function Banner({ online }: { online: boolean }) {
-  const view = useContext(DeviceContext)?.view;
+  const view = useContext(DeviceContext);
   const state = useSyncExternalStore(view?.subscribe ?? noSubscribe, view?.snapshot ?? noSnapshot);
   const [open, setOpen] = useState(false);
   const changed = useCallback(() => void view?.refresh(), [view]);
@@ -297,8 +294,8 @@ function MeRoute({ deps, state, frame, io, params }: ScreenProps) {
   );
 }
 
-// ルートごとの機能の画面。表に無いルートは仮の画面を出す
-const SCREENS: Partial<Record<RouteId, (p: ScreenProps) => ReactNode>> = {
+/** ルートごとの機能の画面。R1 のほかの 15 本のルートをすべて持つ（R1 は枠の外のサインインの画面） @internal */
+export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) => ReactNode>> = {
   R2: routed("R2", OrganizersScreen),
   R3: routed("R3", SprintsScreen),
   R4: routed("R4", SprintStartScreen),
@@ -316,18 +313,9 @@ const SCREENS: Partial<Record<RouteId, (p: ScreenProps) => ReactNode>> = {
   R16: (p) => <ApprovalsRoute {...p} />,
 };
 
-function Placeholder({ route, deps, online }: ScreenProps) {
-  const device = useContext(DeviceContext);
-  return (
-    <Suspense fallback={<Loading />}>
-      <PlaceholderScreen key={route.id} route={route} load={deps.placeholder} online={online} device={device} />
-    </Suspense>
-  );
-}
-
 // 画面の読み書きが使う口。端末のデータを開いたら作り直す
 function useScreenIo(deps: AppDeps, state: ReadyState): ScreenIo {
-  const device = useContext(DeviceContext)?.view.screen ?? null;
+  const device = useContext(DeviceContext)?.screen ?? null;
   const [send] = useState(() => deps.sender(state.api));
   const [auth] = useState(() => (deps.screenAuth ?? readyAuth)(state));
   return useMemo(
@@ -350,10 +338,12 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const frame = frameStateOf(useContext(FrameSourceContext), route.id, params);
   const io = useScreenIo(deps, state);
   if (route.id === "R1") return <SigninScreen offline={!online} onSignin={() => void state.relogin()} />;
-  const Body = SCREENS[route.id] ?? Placeholder;
+  const Body = SCREENS[route.id];
   return (
     <AppFrame current={route.nav} places={frame.places} counts={frame.counts} sprintsPath={frame.sprintsPath} banner={<Banner online={online} />}>
-      <Body key={route.id} route={route} deps={deps} state={state} frame={frame} online={online} io={io} params={params} />
+      <Suspense fallback={<Loading />}>
+        <Body key={route.id} route={route} deps={deps} state={state} frame={frame} online={online} io={io} params={params} />
+      </Suspense>
     </AppFrame>
   );
 }
@@ -367,7 +357,7 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
     () => router.state.matches.at(-1)?.route.id,
   );
   const frameSource = useFrameData(frameClient, routeId === "R1", online);
-  const [device, setDevice] = useState<PlaceholderDevice>();
+  const [device, setDevice] = useState<DeviceView>();
   const offlineData = deps.offlineData;
   useEffect(() => {
     if (offlineData === undefined) return;
@@ -378,7 +368,7 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
       (view) => {
         if (closed) return;
         stop = view.start();
-        setDevice({ view, actions: offlineData.actions });
+        setDevice(view);
       },
       () => {},
     );

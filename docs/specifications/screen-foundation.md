@@ -12,7 +12,7 @@
 - ダミーのクライアント: mode `dummy` のビルドだけに入り、クエリパラメータで画面の状態を切り替える。本番の成果物に入らないことをビルドの検査で確かめる
 - e2e の計測: 3 つの幅・手数とページの数・回線の絞り・押せる要素の大きさを数える
 
-機能の画面の中身はまだ無い。16 本のルートには、題と 5 つの状態（読み込み中・空・エラー・見つからない・オフライン）だけを出す仮の画面を置く。R1（サインイン）と R14（自分の設定の利用者の表示）だけは実際の表示を持つ。
+16 本のルートは、すべて機能の画面を出す（#28）。基盤の時点で置いていた、題と 5 つの状態だけを出す仮の画面（`placeholder.tsx`）と、その専用の表示データは #28 で消した。
 
 端末に置くデータ（端末のキャッシュ・送る列・保留の件・隔離・ログインのキャッシュ）と、つながったときのそろえ方は [端末のデータとそろえ方](screen-offline-data.md) にある。
 
@@ -25,7 +25,6 @@
 | 画面マップの表 | 16 本の HTTP のルートの行を持つ表（`apps/web/src/routes/route-table.ts` の `ROUTES`） |
 | 戻り先 | 画面ではない 3 つの受け口（サインインの戻り・連携ログインの戻り・サインアウトの戻り）。ルートにせず、ルーターの前で見分ける |
 | 起動の組み立て | 本物かダミーのクライアントを 1 か所で選び、各要素を組む処理（`apps/web/src/app/compose.ts` の `composeApp`） |
-| 仮の画面 | 題と 5 つの状態だけを出す画面（`apps/web/src/screens/placeholder.tsx`） |
 
 ## 構成要素と責務
 
@@ -39,12 +38,12 @@
 | ルートと操作の対応 | `src/routes/route-operations.generated.ts` | 画面の文書の「画面一覧」の表から生成した、ルートごとの操作の名前 |
 | ルーター | `src/routes/router.tsx` | 表の行から React Router のルートを作る。画面の工場（`ScreenFactory`）は、ルートの ID で絞った行（`RouteDef<R>`）を受ける |
 | ルートごとのクライアント | `src/app/operations.ts` | ルートごと・枠ごとに呼べる操作を型で絞ったクライアントと、画面の読み書きが使う口（`ScreenIo`）と、対象のチームの役割 |
-| 画面 | `src/screens/` | 仮の画面・サインイン（R1）・自分の設定（R14）・保留の一覧のダイアログ |
+| 画面 | `src/screens/` | 16 本のルートの機能の画面・保留の一覧のダイアログ |
 | 入力の検査 | `src/screens/shared/form.ts` | 入力欄の値を操作の入力欄の形（`fields`）で検査し、外れた入力欄ごとに文言のキーを返す |
 | 共通の部品 | `src/ui/` | 19 の部品と、その一覧 `catalog.ts`。見た目の値と共通の CSS（`ui.css`） |
 | 翻訳 | `src/i18n/` | 翻訳のファイル（`ja.json`・`en.json`）・言語の決め方・キーの引き当て・書式 |
 | Service Worker | `src/sw/` | 保存の規則（`cache-rules.ts`）・本体（`service-worker.ts`）・登録（`register.ts`） |
-| ダミーのクライアント | `src/dummy/` | クエリパラメータの読み取り・ダミーの送信の口と書いた後の記録・ダミーの時計・仮の画面の表示データ・つながり・端末のデータ |
+| ダミーのクライアント | `src/dummy/` | クエリパラメータの読み取り・ダミーの送信の口と書いた後の記録・ダミーの時計・つながり・端末のデータ |
 | 生成と検査のスクリプト | `scripts/` | 見た目の値の生成・ルートと操作の対応の生成・Service Worker のビルド・成果物のモジュールの一覧・ダミーの混入の検査 |
 | e2e の計測 | `e2e/support/` | 手数・ページの数・回線の絞り・押せる要素の大きさ・描き分けの組の URL と端末のデータの消し方 |
 
@@ -121,7 +120,7 @@
 
 - ルーターは表の 16 行からルートを作る。表に無い path は、履歴を置き換えて `/` へ移す
 - 戻り先は、ルーターより先に次の順で判定する（`matchReturn`）。`/signed-out` はサインアウトの戻り、`/me/logins/return` は連携ログインの戻り、`code` と `state` の両方のクエリパラメータを持つ `/` はサインインの戻りである。`code` か `state` の片方だけの `/` は戻り先にしない
-- 仮の画面は `React.lazy` で分けて読み込む。分けたチャンクも Service Worker が事前に保存する一覧に載る
+- 設定の画面（R8〜R13）は、オフラインで読めず開く回数も少ないので、`React.lazy` で分けて読み込む。分けたチャンクも Service Worker が事前に保存する一覧に載る。旧い版のタブが自分の版のチャンクを取れることは、R13 のチャンクで確かめる（`e2e/support/releases.ts`）
 
 #### ルートと操作の対応の生成
 
@@ -172,7 +171,7 @@
 - 読む契機は件数と同じで、サインイン画面の外を初めて表示したときと、接続が戻ったときである。サインイン画面では読まない。ほかの画面へ移っても読み直さず、読めた行をそのまま使う。例外は、画面が `FrameState.reloadPlaces()` で読み直しを求めたときで、R9 はチームを作った後と招待を受けた後に呼び、`teams.list` と `projects.list` を読み直す（件数は読み直さない）。読み直しに失敗したら、前に読めた行を残す
 - 読み終わるまでと、`teams.list` と `projects.list` のどちらも読めないときは、場所の一覧を `null` にし、場所のメニューを開いても一覧も「切り替える先がありません」も出さない。片方だけ読めたときは、読めた方の行だけを出す
 - 役割は、画面へ `FrameState.role(project)` として渡す。R8 の画面は割り当て先を決める `projects.get` の結果を渡し、ほかのルートは `null` を渡す。`teams.list` の全ページを読むまでと、読めないときは `unknown` である。対象は前に開いたチームでなく、そのルートの対象だけで決める
-- ルートごとの機能の画面は `SCREENS` の表に置き、`route`・`deps`・`state`・`frame`（`FrameState`）・`online` を受ける。表に無いルートは仮の画面を出す。今の表は R14 だけである
+- ルートごとの機能の画面は `SCREENS` の表に置き、`route`・`deps`・`state`・`frame`（`FrameState`）・`online` を受ける。表は R1 のほかの 15 本のルートをすべて持つ（型が欠けを落とし、単体テストが仮の画面のモジュールが無いことを確かめる）。R1 は枠の外のサインインの画面を出す
 - 帯の確定待ちと保留の件数は、端末のデータを開いていなければ 0 である
 
 端末のデータのそろえ方の読み手（`src/app/device.ts` の `createReaders(send)`）は、段 1 の見られるプロジェクトとチームを、枠のクライアントで `projects.list` と `teams.list` の全ページから読む（`readAllPages`）。割り当ての移し・見ている画面・一覧・件の対象の読み出しは、それを読む画面の操作の形が決まるまで一時の失敗（`temporary`）を返し、何も消さない。
@@ -269,7 +268,7 @@ mode `dummy` のビルド（`vite build --mode dummy`）のときだけ、起動
 
 | クエリパラメータ | 値 | 振る舞い |
 | --- | --- | --- |
-| `scenario` | `normal`（既定）・`empty`・`error`・`notFound`・`slow` | 送信の口は、生成したサンプルの `normal`・`empty` を返す。`error` は、どの操作にも要求全体の 503 `unavailable` を返し、操作ごとの失敗のサンプル（`failures`）を選ばない。`notFound` はアイテムの 404 `not_found` を返す。`slow` は 2 秒待ってから `normal` を返す。仮の画面は、行あり・空・エラー・見つからない・2 秒の読み込み中の後に行あり、を出す。知らない値は `normal` |
+| `scenario` | `normal`（既定）・`empty`・`error`・`notFound`・`slow` | 送信の口は、生成したサンプルの `normal`・`empty` を返す。`error` は、どの操作にも要求全体の 503 `unavailable` を返し、操作ごとの失敗のサンプル（`failures`）を選ばない。`notFound` はアイテムの 404 `not_found` を返す。`slow` は 2 秒待ってから `normal` を返す。知らない値は `normal` |
 | `connection` | `online`（既定） | 値を付けないときと同じ。ブラウザーのつながりに従う |
 | `connection` | `offline` | つながっていないとして扱う。送信の口は送らずに通信の失敗を返す |
 | `connection` | `pending` | 確定待ちが 1 件ある状態にする |
@@ -284,9 +283,9 @@ mode `dummy` のビルド（`vite build --mode dummy`）のときだけ、起動
 - 端末のデータベースの鍵の用意（`src/dummy/device.ts` の `prepareDummyKeys`）は 1 回だけ行い、ダミーの端末のデータと書いた後の記録の暗号化が共有する。別のタブが先に鍵を作っていたときは、保存済みの鍵を読み直す。端末のデータベースを開けないときは、読み出しは記録の無いものとして選び、書き込みは 503 を返す
 - 時計（`createDummyClock`）: 送信の口の応答の `Date` は、作り物の基準の時刻 `2026-01-02T03:04:05.000Z` に、`sessionStorage` の `nd.dummy.clockOffsetMs`（ミリ秒）を足した時刻である。読めない値は 0 とみなす
 
-ダミーの mode は、端末のデータベースと送る列とそろえ方の本物の部品を使い、送り先だけを作り物にする（`src/dummy/device.ts`）。`connection=pending` の確定待ちの 1 件は、承認の詳細（R6）の見本の先頭の依頼（`approvals.get` の `normal` の先頭）への「承認する」（`approvals.answer`。照合の値はその見本の版と資料の要約値）を、共通の組み立て（`src/offline/item-build.ts` の `buildItem`）で組んで置く。仮の画面の操作の件は、対象の ID の末尾が `-closed` なら `state_mismatch`、`-changed` なら `version_mismatch` で確定待ちを拒む。形の決まった操作の件は、生成したサンプルの拒む見本（`examples.refusals`）で拒む。今は `approvals.answer` が、承認待ちの一覧の見本のうち受付の終わった依頼に `state_mismatch`、資料の変わった依頼に `version_mismatch` を返す。送り先は、送った書き込みの対象の ID を送った順に `<html>` の `data-nd-sent` へ JSON の配列で残す（e2e が送った順を確かめる。形の決まった操作の件は、名前が `_id` で終わり `project_id` でない最初の文字列の項目の値）。
+ダミーの mode は、端末のデータベースと送る列とそろえ方の本物の部品を使い、送り先だけを作り物にする（`src/dummy/device.ts`）。`connection=pending` の確定待ちの 1 件は、承認の詳細（R6）の見本の先頭の依頼（`approvals.get` の `normal` の先頭）への「承認する」（`approvals.answer`。照合の値はその見本の版と資料の要約値）を、共通の組み立て（`src/offline/item-build.ts` の `buildItem`）で組んで置く。送る列の件は、生成したサンプルの拒む見本（`examples.refusals`）で拒む。今は `approvals.answer` が、承認待ちの一覧の見本のうち受付の終わった依頼に `state_mismatch`、資料の変わった依頼に `version_mismatch` を返す。送り先は、送った書き込みの対象の ID を送った順に `<html>` の `data-nd-sent` へ JSON の配列で残す（e2e が送った順を確かめる。対象の ID は、名前が `_id` で終わり `project_id` でない最初の文字列の項目の値）。
 
-枠の送信の口（ダミーのクライアントの `frameSend`。起動の組み立ての `sender` が返す）は、上の選び方で、生成したサンプル（`packages/contracts/generated/dummy/<操作>.json`）を返す。今サンプルを持つのは形を書いた `teams.list`・`projects.list`・`waiting_counts.get`・`organizers.list`・`organizers.get`・`organizers.create`・`organizer_messages.list`・`organizer_messages.create`・`organizer_messages.withdraw` だけで、ほかの操作には要求全体の 503 `unavailable` を返す。ダミーの端末のデータは、仮の画面の操作のほかの送る列の件をこの送信の口（書いた後の記録つき）へ回し、そろえ方の見られるプロジェクトとチームも、この送信の口で読んだ見本の一覧に仮の画面の操作の対象と `connection=pending` の確定待ちの依頼の所属（プロジェクトとチーム）を足して決める（見本の一覧が 404 なら足したものだけ、一時の失敗はそのまま返す）。`scenario` で一覧の見本が空か 404 になっても、置いた確定待ちを保留へ移さないためである。ダミーの送信の口の応答と端末のデータの持ち主は、同じダミーのセッション（`DUMMY_SESSION`）を指す。`teams.list` は `role` の値に合う役割別の見本（どのチームも `my_role` が `owner` か `member`）を返す。
+枠の送信の口（ダミーのクライアントの `frameSend`。起動の組み立ての `sender` が返す）は、上の選び方で、生成したサンプル（`packages/contracts/generated/dummy/<操作>.json`）を返す。今サンプルを持つのは形を書いた `teams.list`・`projects.list`・`waiting_counts.get`・`organizers.list`・`organizers.get`・`organizers.create`・`organizer_messages.list`・`organizer_messages.create`・`organizer_messages.withdraw` だけで、ほかの操作には要求全体の 503 `unavailable` を返す。ダミーの端末のデータは、送る列の件をこの送信の口（書いた後の記録つき）へ回し、そろえ方の見られるプロジェクトとチームも、この送信の口で読んだ見本の一覧に `connection=pending` の確定待ちの依頼の所属（プロジェクトとチーム）を足して決める（見本の一覧が 404 なら足したものだけ、一時の失敗はそのまま返す）。`scenario` で一覧の見本が空か 404 になっても、置いた確定待ちを保留へ移さないためである。ダミーの送信の口の応答と端末のデータの持ち主は、同じダミーのセッション（`DUMMY_SESSION`）を指す。`teams.list` は `role` の値に合う役割別の見本（どのチームも `my_role` が `owner` か `member`）を返す。
 
 #### 本番の成果物の検査
 
@@ -308,7 +307,7 @@ mode `dummy` のビルド（`vite build --mode dummy`）のときだけ、起動
 | 待ち時間（`recordTiming`） | 絞りの設定と一緒に `test-results/timings.json` へ記録する。合否には使わない |
 | 押せる要素の大きさ（`smallTargets`） | 文中のリンクを除き、幅か高さが 44 px 未満の要素を返す |
 
-この課題は仕組みを作り、仮の画面で上限を超えると落ちることを確かめている。実際の操作の場面は、機能の画面（#28）がこの計測で書く。
+基盤（#12）は仕組みを作り、当時の仮の画面（#28 で消した）で上限を超えると落ちることを確かめた。実際の操作の場面は、機能の画面（#28）がこの計測で書く。
 
 `apps/web/e2e/support/combos.ts` は、描き分けの組とアクセシビリティの検査が開くダミーの mode の URL（`comboUrl`）と、端末のデータを消す部品（`resetDevice`）を持つ。`resetDevice` は、画面の部品を読み込まない同じオリジンの空のページ（試験の中でネットワークの手前で返す）へ移ってから、端末のデータベース・ダミーの書き込みの記録（`sessionStorage`）・失効の世代（`localStorage`）を消す。画面を離れてから消すので、端末のデータベースの接続に消すのを待たされない。
 
@@ -352,7 +351,7 @@ API の CORS は `Date` ヘッダーを公開する（`infra/lib/app-stack.ts` �
 | 項目 | 値 |
 | --- | --- |
 | 画面の殻の初回の大きさ | 約 206 KB（gzip。圧縮前は約 686 KB）。事前に保存する 6 ファイルの合計 |
-| S2「Web アプリを開く」の仮の画面の初回の読み込み（ダミー・`NETWORK_4G`・Service Worker の保存なし） | 2,192〜2,211 ミリ秒（ヘッドレスの Chromium、Playwright 1.65.1、3 つの幅） |
+| S2「Web アプリを開く」の仮の画面（#12 の時点。#28 で消した）の初回の読み込み（ダミー・`NETWORK_4G`・Service Worker の保存なし） | 2,192〜2,211 ミリ秒（ヘッドレスの Chromium、Playwright 1.65.1、3 つの幅） |
 
 ### ルートごとのクライアント
 
@@ -362,7 +361,7 @@ API の CORS は `Date` ヘッダーを公開する（`infra/lib/app-stack.ts` �
 - 型の絞りは、渡されたクライアントを通した呼び出ししか縛らない。そこで、`src/screens/` の下のファイルが汎用のクライアントと送信を値として import すると、依存関係の検査（`npm run deps-check`）が規則 `screens-use-route-client-only` で落とす
 - `createScreenIo` は、画面の読み書きが使う口（つながり・API の時刻の読み出し・端末のデータの入口・認証の扱い・時計）を 1 つにまとめる。時刻の読み出しは、つながっているときだけ送信の口で `projects.list` の最初のページを読み、応答の `Date` を返す。つながっていなければ読まずに `null` を返す。画面には送信の口を渡さない。端末のデータを使えないときは、端末のデータの入口を `null` にする
 - `roleFor` は、対象のチームの `teams.list` の行の `my_role`（`owner`・`member`）を返す。対象は、R8 ではプロジェクトの割り当て先のチーム（`projects.get` の結果の `team_id`）、R9〜R13 ではルートの `teamId` である。ほかのルート、対象の行を読む前・読めないとき・行が無いとき・知らない役割の値は `unknown` を返す
-- 機能の画面は `RouteScreenProps<R>`（ルートごとのクライアント・画面の口・対象のチームの役割・枠のデータ・自分の利用者の ID・ルートの値）を受ける。App はルートごとに `routeClientOf` でクライアントを作り、画面の口（`createScreenIo`）を、起動が返した API の出所のセッションで照合する認証の扱いと、端末のデータを開いた後の端末のデータの入口から作る。ダミーの mode は、ダミーのセッションで照合する認証の扱いとダミーの時計を起動の組み立てから渡す（`AppDeps.screenAuth`・`AppDeps.clock`）。今、機能の画面を出すのは R2（オーガナイザーの一覧）・R14・R15（オーガナイザーの会話）で、ほかのルートは仮の画面を出す
+- 機能の画面は `RouteScreenProps<R>`（ルートごとのクライアント・画面の口・対象のチームの役割・枠のデータ・自分の利用者の ID・ルートの値）を受ける。App はルートごとに `routeClientOf` でクライアントを作り、画面の口（`createScreenIo`）を、起動が返した API の出所のセッションで照合する認証の扱いと、端末のデータを開いた後の端末のデータの入口から作る。ダミーの mode は、ダミーのセッションで照合する認証の扱いとダミーの時計を起動の組み立てから渡す（`AppDeps.screenAuth`・`AppDeps.clock`）。16 本のルートは、すべて機能の画面を出す
 - 自分の利用者の ID は、起動が読んだ利用者の行（`users-client.ts` の `UserRow` の `id`）で、読めなければ `null` である。R2・R15 は、これと結果の行の `created_by` を照らして、立てた人にだけ会話の入力欄と取り下げを出す。会話は、開いたときと末尾の項目が変わったときに最新へ送り、入力欄を会話の下端に固定する。取り下げは 1 手の「取り下げる」と、項目のメニューの「理由を添えて取り下げる」（理由の欄は任意）の 2 つである。ダミーの利用者の ID は、見本のオーガナイザーを立てた人と同じ値（`SAMPLE_SELF_ID`）である
 
 ### 入力の検査

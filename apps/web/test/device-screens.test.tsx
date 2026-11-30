@@ -5,41 +5,17 @@ import { App, type AppDeps } from "../src/app/App.tsx";
 import { DEVICE_PARTS } from "../src/app/device.ts";
 import { type DeviceSnapshot, type DeviceView, EMPTY_DEVICE } from "../src/app/device-view.ts";
 import { createI18n } from "../src/i18n/context.ts";
-import { ROUTES } from "../src/routes/route-table.ts";
-import { type PlaceholderAction, PlaceholderScreen } from "../src/screens/placeholder.tsx";
 import { CATALOG } from "../src/ui/catalog.ts";
-import { buttonNamed, click, render, unmountAll } from "./support/render.tsx";
+import { buttonNamed, click, unmountAll } from "./support/render.tsx";
 
 // 起動が返す API の出所の作り物。送信の口は組み立ての作り物が持つので、ここは読まれない
 const API = { baseUrl: "https://api.example.com", session: async () => null, opened: { userId: "u", fingerprint: "f" } };
 
-// 仮の画面の操作と、帯の件数・保留の一覧を端末のデータの値から描く
+// 帯の件数と保留の一覧を、端末のデータの値から描く
 
 afterEach(unmountAll);
 
 const settle = () => act(async () => {});
-
-// 押したときに組む件。中身は端末のデータの口へそのまま渡ることだけを見る
-const drafted = (operation: string, targetId: string) => ({
-  operation,
-  targetId,
-  projectId: null,
-  input: {},
-  item: { id: targetId },
-  localId: `local-${targetId}`,
-  idempotencyKey: null,
-});
-const action = (label: string, operation: string, targetId: string): PlaceholderAction => ({
-  label,
-  operation,
-  targetId,
-  draft: () => drafted(operation, targetId),
-});
-const ACTIONS: PlaceholderAction[] = [
-  action("承認する", "approvals.answer", "apr_1"),
-  action("既読にする", "notices.mark_read", "ntc_1"),
-  action("チームを作る", "teams.create", "new"),
-];
 
 function fakeView(initial: Partial<DeviceSnapshot> = {}) {
   let state: DeviceSnapshot = { ...EMPTY_DEVICE, ...initial };
@@ -81,60 +57,6 @@ function fakeView(initial: Partial<DeviceSnapshot> = {}) {
   return { view, publish };
 }
 
-const rows = async () => ({ kind: "rows" as const, rows: [{ id: "1", title: "行1" }] });
-const route = ROUTES.find((r) => r.id === "R3")!;
-
-async function screen(online: boolean, initial: Partial<DeviceSnapshot> = {}) {
-  const fake = fakeView(initial);
-  const rendered = render(
-    <PlaceholderScreen route={route} load={rows} online={online} device={{ view: fake.view, actions: ACTIONS }} />,
-  );
-  await settle();
-  return { ...rendered, ...fake };
-}
-
-describe("仮の画面の操作", () => {
-  it("つながっていないとき、つながってから押す操作は押せず理由を出し、ほかの 2 区分は押せる", async () => {
-    const { host, view } = await screen(false);
-    expect(buttonNamed(host, "チームを作る")?.disabled).toBe(true);
-    expect(host.textContent).toContain("つながると使えます");
-    expect(buttonNamed(host, "承認する")?.disabled).toBe(false);
-    click(buttonNamed(host, "既読にする"));
-    expect(view.press).toHaveBeenCalledWith(drafted("notices.mark_read", "ntc_1"));
-  });
-
-  it("つながっていれば、つながってから押す操作は押せる（送る列には入れない）", async () => {
-    const { host, view } = await screen(true);
-    expect(buttonNamed(host, "チームを作る")?.disabled).toBe(false);
-    click(buttonNamed(host, "チームを作る"));
-    expect(view.press).not.toHaveBeenCalled();
-  });
-
-  it("確定待ちの対象はバッジを出して押せなくし、取り下げへ渡す。確定とは出さない", async () => {
-    const { host, view } = await screen(false, {
-      pending: [{ answerTag: "tag", operation: "approvals.answer", targetId: "apr_1", deadline: "2026-01-02T00:00:00.000Z" }],
-    });
-    expect(host.textContent).toContain("つながってから確定");
-    expect(host.textContent).not.toContain("確定しました");
-    expect(buttonNamed(host, "承認する")).toBeUndefined();
-    click(buttonNamed(host, "取り下げる"));
-    expect(view.withdraw).toHaveBeenCalledWith("tag");
-  });
-
-  it("結果は対象の名前と、食い違いの理由と一緒に出す", async () => {
-    const { host, publish } = await screen(true);
-    publish({
-      results: [
-        { key: 2, kind: "rejected", operation: "approvals.answer", targetId: "apr_1", reason: "state_mismatch" },
-        { key: 1, kind: "confirmed", operation: "approvals.answer", targetId: "apr_2" },
-      ],
-    });
-    expect(host.querySelector('[role="alert"]')?.textContent).toContain("食い違いがあり、確定していません");
-    expect(host.textContent).toContain("状態が変わりました");
-    expect(host.textContent).toContain("確定しました");
-  });
-});
-
 describe("枠と端末のデータ", () => {
   it("帯の件数は端末のデータから出し、「内容を確認する」で保留の一覧を開く", async () => {
     window.history.replaceState(null, "", "/p/prj_1");
@@ -146,11 +68,10 @@ describe("枠と端末のデータ", () => {
       i18n: createI18n("ja", "UTC", () => 0),
       connectivity: { online: () => true, subscribe: () => () => {} },
       sender: () => async () => ({ kind: "aborted", reason: "session" }),
-      placeholder: rows,
       reload: vi.fn(),
       components: CATALOG,
       device: DEVICE_PARTS,
-      offlineData: { open: async () => fake.view, actions: ACTIONS },
+      offlineData: { open: async () => fake.view },
     };
     const state = { kind: "ready" as const, self: { kind: "error" as const, reason: "unavailable" }, relogin: async () => {}, api: API };
     const outer = document.createElement("div");

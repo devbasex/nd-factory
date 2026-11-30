@@ -44,14 +44,10 @@ const READ_KIND: Record<RouteId, ReadKind> = {
   R14: "setting",
 };
 
-// まだ機能の画面でないルートの今の出し方。placeholder は仮の画面。
-// 機能の画面に替えたルートをここから外し、全部のルートが機能の画面になったら表ごと消す（#28 の Task 21）
-const INTERIM: Partial<Record<RouteId, "placeholder">> = {};
-
 const EMPTY_VIEW: Record<Exclude<ReadKind, "none">, View> = { list: "empty", target: "notFound", setting: "unset" };
 
 // 機能の画面の出し方。オフラインでは読み直さず、「読める」ルートは組の準備で作った写しを、「読めない」ルートは「つながると読めます」を出す
-function designedView(route: RouteDef, { scenario, connection }: Combo): View {
+function viewFor(route: RouteDef, { scenario, connection }: Combo): View {
   const kind = READ_KIND[route.id];
   if (kind === "none") return "signin";
   if (connection === "offline") return route.offline ? "rows" : "offlineNotCached";
@@ -60,24 +56,15 @@ function designedView(route: RouteDef, { scenario, connection }: Combo): View {
   return scenario;
 }
 
-// 仮の画面の出し方。写しを読まず、「読める」ルートはオフラインでも scenario の行を出し、行が無ければ「つながると読めます」を出す
-function placeholderView(route: RouteDef, { scenario, connection }: Combo): View {
-  const rows = scenario === "normal" || scenario === "slow";
-  if (connection === "offline") return route.offline && rows ? "rows" : "offlineNotCached";
-  return rows ? "rows" : scenario;
-}
-
 function expectedFor(route: RouteDef, combo: Combo): Expectation {
   const base = { pending: combo.connection === "pending" ? 1 : 0, framed: route.id !== "R1", offline: combo.connection === "offline" };
-  const interim = INTERIM[route.id];
-  const view = interim === "placeholder" ? placeholderView(route, combo) : designedView(route, combo);
-  // 写しも読み出しも無いときは待たない。機能の画面はオフラインでは読み直さない
-  const reads = interim === "placeholder" ? view === "rows" : view !== "signin" && combo.connection !== "offline";
+  const view = viewFor(route, combo);
+  // 読み出しが無いときは待たない。機能の画面はオフラインでは読み直さない
+  const reads = view !== "signin" && combo.connection !== "offline";
   return { ...base, loadingFirst: combo.scenario === "slow" && reads, view };
 }
 
-// 機能の画面の「読める」ルートが、オフラインで出すのに要る写しの種類（src/offline/snapshot-kinds.ts）。
-// 機能の画面に替えた「読める」ルートをここに足す
+// 「読める」ルートが、オフラインで出すのに要る写しの種類（src/offline/snapshot-kinds.ts）
 const SNAPSHOTS: Partial<Record<RouteId, readonly string[]>> = {
   R2: ["organizers"],
   R3: ["sprint-list"],
@@ -125,7 +112,6 @@ async function prepareCombo(page: Page, route: RouteDef, combo: Combo): Promise<
   await page.goto(source);
   await expect(page.getByRole("heading", { level: 1 }), `写しを作る ${source}`).toBeVisible();
   await settled(page, `写しを作る ${source}`);
-  if (INTERIM[route.id] !== undefined) return;
   // 画面は、端末のデータを開く前に読んだ値を先に出し、開いた後に読み直して写しへ置く。
   // 項目が出ただけでは写しがまだ無いことがあるので、写しが置かれるのを待ってから組の URL を開く
   const kinds = SNAPSHOTS[route.id];
