@@ -25,7 +25,7 @@ graph TD
 - 全体の設計書は、最初に読む [overview.md](../docs/design/overview.md) と、主題ごとに分けた 9 本からなっていた。9 本は `api.md`・`data.md`・`decisions.md`・`detail.md`・`execution.md`・`machine.md`・`organizer.md`・`platform.md`・`screens.md` である。overview.md は「目的 → 適用範囲 → あるべき姿 → あるべき姿の根拠」の節で始まっていた。利用者（A1〜A7）と利用の場面（S1〜S16）の表も overview.md にあった
 - 分けた 9 本のうち 6 本は、「外部の調査 → 決定の記録 → 未確認のまま残ること」の順に節を並べていた。6 本は `api.md`・`execution.md`・`machine.md`・`organizer.md`・`platform.md`・`screens.md` である
 - 全体の詳細設計書（[detail.md](../docs/design/detail.md)）は「受け持つ子の課題 → ファイル配置 → クラスと関数の構造 → 関数の仕様 → 異常系の処理 → …」の順に節を並べていた。子の課題とは、全体の設計の課題（#24）を分けた実装の課題である。その番号 K0〜K15 は、[子の課題の順](../docs/design-process/issue-24/plan.md) の表で決めたものである
-- 機能の画面は実装中だった（#28。実装の [PR #271](https://github.com/devbasex/nd-factory/pull/271) は未マージ）。`develop` にある画面は、サインインと自分の設定の利用者の表示のほかは仮の画面だった。API の中身はサインインした利用者の読み書き（`apps/api/src/users-handler.ts`）までで、ほかの機能の API はまだ無かった
+- 機能の画面は実装中だった（#28。この設計を書き始めた時点では、実装の [PR #271](https://github.com/devbasex/nd-factory/pull/271) は未マージだった。その後 `develop` へマージされた）。書き始めた時点の `develop` にあった画面は、サインインと自分の設定の利用者の表示のほかは仮の画面だった。API の中身はサインインした利用者の読み書き（`apps/api/src/users-handler.ts`）までで、ほかの機能の API はまだ無かった
 
 ## 文脈と制約
 
@@ -59,7 +59,7 @@ graph TD
 - 全体の設計書は、overview.md を設計書の節の順（要約の段落 → 今の姿 → 解き方の全体像 など）に組み直し、分けた文書は節の並びだけをそろえる。変える所と理由は `docs/design/decisions.md` に残す（決定 180〜190）
 - 全体の詳細設計書は「地図（ファイル配置と依存の向き）→ 構成要素ごとの小見出し」の順に書き直し、構成要素ごとに満たす決定を番号で示す
 - 全体の開発計画は段ごとの課題・依存と触る場所・見込みの並列度・後に回すものを持ち、全体の実装計画を兼ねる。並列開発計画は全体の開発計画からだけ作る
-- 委任の扱いは、持ち主の 2026-11-30 の決定（決定 10・11）に合わせて、全体の設計（`api.md`・`overview.md`・`execution.md`・`organizer.md`・`screens.md`・`detail.md`）を設計 Pull Request で直す。前提になる MVV の改訂案（[issue-261-mvv-revision.md](./issue-261-mvv-revision.md)）も同じ設計承認ゲートで承認を受ける
+- 委任の扱いは、持ち主の 2026-11-30 の決定（決定 10・11）に合わせて、全体の設計（`api.md`・`data.md`・`overview.md`・`execution.md`・`organizer.md`・`screens.md`・`detail.md`）を設計 Pull Request で直す。前提になる MVV の改訂案（[issue-261-mvv-revision.md](./issue-261-mvv-revision.md)）も同じ設計承認ゲートで承認を受ける
 - 持ち主は、前半の文書（要求仕様書・設計書の見直し・詳細設計書）を設計承認ゲートで、後半の文書（開発計画・並列開発計画）をリリース承認ゲートで承認する
 
 ## 構成要素
@@ -71,7 +71,7 @@ graph TD
 | 全体の要求仕様書 `docs/requirements.md`（新設） | 利用者・利用の場面・場面ごとの必要な機能と受け入れ条件・提供の段階・後に回すもの | 設計（この設計書と同じ工程） | 設計承認ゲート |
 | この設計書 `issues/issue-261-design.md` | 全体の設計書の見直しの結果（下の表）と、変える所の決定 | 設計 | 設計承認ゲート |
 | 全体の詳細設計書 `docs/design/detail.md` | 地図と、構成要素ごとの満たす決定・関数の仕様・異常系・単体テストの観点 | 詳細設計 | 設計承認ゲート |
-| 全体の設計書の直し（`docs/design/` の 8 本。下の表の「変える」の行のうち `detail.md` を除く） | 下の「全体の設計書の見直しの結果」の「変える」の行を反映する。決定 180〜190 を `decisions.md` に足す | 実装 | 設計承認ゲート（直す中身は見直しの結果の表で承認を受ける） |
+| 全体の設計書の直し（`docs/design/` の 9 本。下の表の「変える」の行のうち `detail.md` を除く） | 下の「全体の設計書の見直しの結果」の「変える」の行を反映する（`data.md` の節の追加は設計で済み、実装ではリンクだけを直す）。決定 180〜190 を `decisions.md` に足す | 実装 | 設計承認ゲート（直す中身は見直しの結果の表で承認を受ける） |
 | 全体の開発計画 `docs/development-plan.md`（新設） | 段ごとの課題・依存と触る場所・見込みの並列度・後に回すもの。並列開発計画の直し方の手順 | 実装 | リリース承認ゲート |
 | 並列開発計画 `.ndf/parallel/<計画名>/<計画名>.json`（コミットしない） | 開発計画の段と課題をレーンにし、触る場所の重なる組に順序の指定（`after`）を付ける | 実装 | リリース承認ゲート（コミットしないため、持ち主は承認資料に載る表を読む。決定 2） |
 | スプリント実行計画 `.ndf/parallel/<計画名>/<スプリント実行計画の名前>.json`（コミットしない） | 並列開発計画のレーンが指す、流す作業（課題の組）の順を書いた NDF の JSON。開発計画の段と課題から作り、`ndf lanes init` へ並列開発計画と一緒に渡す | 実装（並列開発計画と同時） | リリース承認ゲート（コミットしないため、持ち主は承認資料に載る表を読む。決定 2） |
@@ -96,10 +96,10 @@ graph TD
 | [organizer.md](../docs/design/organizer.md) | 変える | 「外部の調査」を末尾へ移す | 同上 | 決定 8 |
 | [platform.md](../docs/design/platform.md) | 変える | 「外部の調査」を末尾へ移す。1,000 行を超えている（1,024 行）分け方は、範囲の外の課題として実装で起票する | 同上。分けると中身の書き直しになり、この課題の範囲の外である | 決定 8 |
 | [screens.md](../docs/design/screens.md) | 変える | 「外部の調査」を末尾へ移す | 同上 | 決定 8 |
-| [data.md](../docs/design/data.md) | 変えない | — | 決定の記録と外部の調査を持たない分けた文書で、節の並びが役割の表と食い違わない | — |
+| [data.md](../docs/design/data.md) | 変える | 「委任の行の祖先」の節を足す。委任の行の列 `ancestor_delegation_ids`、認証が祖先の行を読む追加の読み取り、書き込みのトランザクションに入れる `ConditionCheck` を定める（設計の Pull Request で直し済み） | 親の委任を取り消したら、そこから作った委任も次のリクエストから使えなくするためである。節の並びは直さない（決定の記録と外部の調査を持たず、役割の表と食い違わない） | 決定 10 |
 | [mock/](../docs/design/mock/) | 変えない | — | 画面のモックで、文書の役割の表の対象ではない | — |
 
-扱いの列の「変える・変えない」は、節と本文を直すかどうかを指す。移した節や見出しを指すリンクの向け直しは別に行い、「変えない」の `data.md` と、表に無い `docs/specifications/contracts-and-core.md` のリンクも直す（「影響と危険」）。`platform.md` では、非機能の表の「運用・保守性」の行の書き換えと、`overview.md` の冒頭を指すリンクの向け直しも行う。
+扱いの列の「変える・変えない」は、節と本文を直すかどうかを指す。移した節や見出しを指すリンクの向け直しは別に行い、`data.md` と、表に無い `docs/specifications/contracts-and-core.md` のリンクも直す（「影響と危険」）。`platform.md` では、非機能の表の「運用・保守性」の行の書き換えと、`overview.md` の冒頭を指すリンクの向け直しも行う。
 
 overview.md の変える所は次の 5 つである。ドメインモデル・機能一覧・不変条件のテスト設計・人へ残す判断・未確認のまま残ることは変えない。
 
@@ -217,13 +217,13 @@ overview.md の変える所は次の 5 つである。ドメインモデル・�
 - 決めた人: 持ち主（2026-11-30）。この決定と合わない今の MVV の文は、改訂案で改める
 - 根拠: Value 1「操作の手数と待ち時間を減らす変更を選ぶ」（MVV バージョン 4）
 
-### 決定 11: 起票の依頼を人の待ちにしないため、どの段階の設置でも人が発行した委任が答えられるようにする
+### 決定 11: 起票の依頼を人の待ちにしないため、NDF の共通原則が改訂された後は、どの段階の設置でも人が発行した委任が答えられるようにする
 
 - **質問**: 起票の依頼（共通原則の C5 の承認）を委任が答えられる決定 78 を Value 4 に合わせて変えるか、Value 4 を改めるか（全体の要求仕様書の R2）
-- **選んだ案**: 持ち主が 2026-11-30 に選んだ。Value 4 を改め、段階 `human` の設置でも起票の依頼の答えは人が発行したふつうの委任から受ける。全体の設計の不変条件 I4・I23 と API の設計を直す。オーガナイザー専用の委任の扱い（I24）は変えない
+- **選んだ案**: 持ち主が 2026-11-30 に選んだ。Value 4 を改め、段階 `human` の設置でも起票の依頼の答えは人が発行したふつうの委任から受ける。全体の設計の不変条件 I4・I23 と API の設計を直す。オーガナイザー専用の委任の扱い（I24）は変えない。ただし、起票の依頼の承認は共通原則の C5 に当たるため、NDF の共通原則が改訂されるまでは委任の答えを拒む（全体の要求仕様書の受け入れ条件 S9-3）。R3 で選択肢 (B) が選ばれると、この決定は反映しない
 - 採らなかった案: 決定 78 を変えて、どの設置でも人に限る（起票の依頼が人の答えを待つ）
 - 採らなかった案: 段階 `human` の設置では専用の委任にも答えさせる（起票の依頼を出す本人が、自分の依頼を承認できる）
-- **代償**: AI が、人の確認なしに他のリポジトリへ内容を出せる。共通原則の C5 は MVV の改訂では緩められないため、扱いを持ち主が決める（[全体の要求仕様書の R3](../docs/requirements.md#r3-の内容)）
+- **代償**: この決定が効くと、AI が、人の確認なしに他のリポジトリへ内容を出せる。共通原則の C5 は MVV の改訂では緩められないため、扱いを持ち主が決める（[全体の要求仕様書の R3](../docs/requirements.md#r3-の内容)）
 - 決めた人: 持ち主（2026-11-30）。この決定と合わない今の MVV の文は、改訂案で改める
 - 根拠: Value 1「操作の手数と待ち時間を減らす変更を選ぶ」（MVV バージョン 4）
 
@@ -279,7 +279,7 @@ overview.md の変える所は次の 5 つである。ドメインモデル・�
 
 | ファイル | 変える中身 | 決定 |
 | --- | --- | --- |
-| `docs/development-plan.md`（新設） | 全体の開発計画（段ごとの課題・依存と触る場所・見込みの並列度・後に回すもの・並列開発計画の直し方の手順）を書く | 2・6・9 |
+| `docs/development-plan.md`（新設） | 全体の開発計画（段ごとの課題・依存と触る場所・見込みの並列度・後に回すもの・並列開発計画の直し方の手順）を書く。R3 の決定を全体の設計へ反映する設計の課題を、段 4 の作業と、委任の確定の認可を作る課題より前に置く。反映はこの課題の実装の Pull Request に含めず、その課題の設計の Pull Request で行う | 2・6・9・10・11 |
 | `docs/requirements.md` | 全体の要求仕様書（設計の工程で新設した）。持ち主の 2026-11-30 の決定（R1・R2）は設計 Pull Request で反映した。実装では、設計承認ゲートで決まる [R3](../docs/requirements.md#r3-の内容) と MVV の改訂の結果を反映する | 3・4・5・10・11 |
 | `docs/design/overview.md` | 「全体の設計書の見直しの結果」の表の下の 1〜5 を行う。詳細設計書を指すリンクと説明を直す（下の「詳細設計書を指すリンクの向け直し」） | 4・8 |
 | `docs/design/decisions.md` | 「決定の保存先」に行を足し、決定 180〜190 を転記する | 8 |
@@ -291,7 +291,7 @@ overview.md の変える所は次の 5 つである。ドメインモデル・�
 | `docs/design/organizer.md` | 「外部の調査」を末尾へ移す | 8 |
 | `docs/design/platform.md` | 「外部の調査」を末尾へ移す。非機能の表の「運用・保守性」の行を書き換える。詳細設計書と `overview.md` の冒頭へのリンクを向け直す | 8 |
 | `docs/design/screens.md` | 「外部の調査」を末尾へ移す。詳細設計書へのリンクを向け直す | 8 |
-| `docs/design/data.md` | リンクの向け直しだけ | 8 |
+| `docs/design/data.md` | 「委任の行の祖先」の節を足した（設計の工程で直し済み）。実装ではリンクを向け直す | 8・10 |
 | `docs/specifications/contracts-and-core.md` | リンクの向け直しだけ | 8 |
 | `docs/design-process/issue-24/plan.md` | 冒頭に、今の開発の順が全体の開発計画にあるというリンクの 1 行を足す | 7 |
 | `docs/design-process/issue-24/README.md` | `plan.md` の説明から「開発の計画」という語を外す | 7 |
@@ -316,7 +316,7 @@ overview.md の変える所は次の 5 つである。ドメインモデル・�
 
 | 課題 | 扱い | 統合先 | 触るファイル |
 | --- | --- | --- | --- |
-| #261 | 実装する | — | `docs/development-plan.md`（新設）、`docs/requirements.md`、`docs/design/overview.md`、`docs/design/decisions.md`、`docs/design/detail.md`、`docs/design/api.md`、`docs/design/execution.md`、`docs/design/machine.md`、`docs/design/organizer.md`、`docs/design/platform.md`、`docs/design/screens.md`、`docs/design/data.md`（リンクの向け直しだけ）、`docs/specifications/contracts-and-core.md`（リンクの向け直しだけ）、`docs/design-process/issue-24/plan.md`、`docs/design-process/issue-24/README.md`、`docs/design-process/issue-24/how-designed.md`、`AGENTS.md`、`.ndf/mvv.md`、`.ndf/mvv.json` |
+| #261 | 実装する | — | `docs/development-plan.md`（新設）、`docs/requirements.md`、`docs/design/overview.md`、`docs/design/decisions.md`、`docs/design/detail.md`、`docs/design/api.md`、`docs/design/execution.md`、`docs/design/machine.md`、`docs/design/organizer.md`、`docs/design/platform.md`、`docs/design/screens.md`、`docs/design/data.md`（委任の行の祖先の節の追加とリンクの向け直し）、`docs/specifications/contracts-and-core.md`（リンクの向け直しだけ）、`docs/design-process/issue-24/plan.md`、`docs/design-process/issue-24/README.md`、`docs/design-process/issue-24/how-designed.md`、`AGENTS.md`、`.ndf/mvv.md`、`.ndf/mvv.json` |
 
 ## 未確認のまま残ること
 
