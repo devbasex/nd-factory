@@ -78,15 +78,6 @@ describe("createDummyClock", () => {
 
 describe("createDummyApp", () => {
   it.each([
-    ["normal", "rows"],
-    ["empty", "empty"],
-    ["error", "error"],
-    ["notFound", "notFound"],
-  ])("仮の画面は scenario=%s で %s", async (scenario, kind) => {
-    expect((await app(`?scenario=${scenario}`).placeholder()).kind).toBe(kind);
-  });
-
-  it.each([
     ["online", true, false],
     ["offline", false, false],
     ["pending", true, true],

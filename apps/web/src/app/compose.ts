@@ -51,7 +51,6 @@ export async function composeApp({ window: win }: BrowserEnv): Promise<AppDeps &
       fetch: dummy.fetch,
       createAuth: dummy.createAuth,
       connectivity: dummy.connectivity,
-      placeholder: dummy.placeholder,
       // 生成したサンプルを返すダミーの fetch ができるまで、ダミーの送信の口は API の出所を読まない
       sender: () => dummy.frameSend,
       offlineData: dummy.offlineData,
@@ -68,7 +67,7 @@ export async function composeApp({ window: win }: BrowserEnv): Promise<AppDeps &
 
 type RealDeps = Pick<
   AppDeps & BootDeps,
-  "serviceWorker" | "fetch" | "createAuth" | "connectivity" | "placeholder" | "sender"
+  "serviceWorker" | "fetch" | "createAuth" | "connectivity" | "sender"
 >;
 
 /** 送信の口の場面。ログインの切り替え（設計文書の「用語」の表）の前と、切り替えの後で端末のデータを使えるか @internal */
@@ -146,7 +145,6 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
       return createAuth(config, { userStore: store, stateStore: store });
     },
     connectivity: createConnectivity(win),
-    placeholder: async () => ({ kind: "empty" }),
     // ログインの切り替え（#196）までは、タブごとの認証のクライアントのセッションで照合する
     sender: (api: ApiSource) =>
       senderFor("before-switch", { baseUrl: api.baseUrl, fetch: apiFetch, session: api.session, opened: api.opened }),

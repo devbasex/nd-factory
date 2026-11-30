@@ -95,8 +95,7 @@ import type { ApiSender } from "../offline/api-transport.ts";
 import { type Connectivity, createConnectivity } from "../offline/connectivity.ts";
 import { type Sealed, seal, unseal } from "../offline/crypto.ts";
 import type { LinkFlow, LinkLogin, UnlinkCurrent } from "../screens/me.tsx";
-import type { PlaceholderData } from "../screens/placeholder.tsx";
-import { DUMMY_ACTIONS, DUMMY_SESSION, type DummyKeys, openDummyDevice, prepareDummyKeys } from "./device.ts";
+import { DUMMY_SESSION, type DummyKeys, openDummyDevice, prepareDummyKeys } from "./device.ts";
 
 // ダミーの mode だけが読むモジュール。クエリパラメータ scenario・connection・role・failure を読むのはここだけで、値は作り物だけを使う
 
@@ -112,23 +111,6 @@ export const DUMMY_EPOCH = "2026-01-02T03:04:05.000Z";
 const AFTER_KEY = "nd.dummy.after";
 const PARAMS_KEY = "nd.dummy.params";
 const CLOCK_OFFSET_KEY = "nd.dummy.clockOffsetMs";
-
-const ROWS: PlaceholderData = {
-  kind: "rows",
-  rows: [
-    { id: "spr_00000000-0000-7000-8000-000000000001", title: "acme: sample row 1" },
-    { id: "spr_00000000-0000-7000-8000-000000000002", title: "acme: sample row 2" },
-  ],
-};
-
-// 仮の画面の表示データ。仮の画面と一緒に消す（#28 の Task 21）
-const SCENARIOS: Record<DummyScenario, () => Promise<PlaceholderData>> = {
-  normal: async () => ROWS,
-  empty: async () => ({ kind: "empty" }),
-  error: async () => ({ kind: "error", reason: "unavailable" }),
-  notFound: async () => ({ kind: "notFound" }),
-  slow: () => new Promise((resolve) => setTimeout(() => resolve(ROWS), SLOW_MS)),
-};
 
 // 形の決まった操作の、生成したサンプル。ここに無い操作は送り手が 503 を返す
 const DOCS: Readonly<Record<string, DummyDoc | null>> = {
@@ -510,7 +492,6 @@ function dummySender(connectivity: Connectivity, params: DummyParams, transport:
 }
 
 export type DummyApp = {
-  placeholder: () => Promise<PlaceholderData>;
   connectivity: Connectivity;
   seedPending: boolean;
   offlineData: NonNullable<AppDeps["offlineData"]>;
@@ -603,10 +584,9 @@ export function createDummyApp(url: URL, win: Pick<Window, "sessionStorage" | "d
   const clock = createDummyClock(win.sessionStorage);
   const frameSend = dummySender(connectivity, params, createLoggedTransport(params, afterLog), clock);
   return {
-    placeholder: SCENARIOS[params.scenario],
     connectivity,
     seedPending,
-    offlineData: { open: () => openDummyDevice(connectivity, seedPending, prepared(), frameSend), actions: DUMMY_ACTIONS },
+    offlineData: { open: () => openDummyDevice(connectivity, seedPending, prepared(), frameSend) },
     frameSend,
     clock,
     screenAuth: () => ({

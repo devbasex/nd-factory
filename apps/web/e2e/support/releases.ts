@@ -33,7 +33,8 @@ export async function releases(count: number): Promise<Release[]> {
   const paths = [...new Set([...sw.matchAll(/["'`](\/[\w./-]+\.\w+)["'`]/g)].map((m) => m[1]!))].filter(
     (path) => path !== "/config.json" && path !== "/sw.js",
   );
-  const lazy = paths.find((path) => /\/assets\/placeholder-[\w-]+\.js$/.test(path));
+  // 分けて読み込む設定の画面のうち、操作の記録（R13）のチャンク
+  const lazy = paths.find((path) => /\/assets\/audit-[\w-]+\.js$/.test(path));
   if (version === undefined || lazy === undefined) throw new Error("sw.js から版かチャンクを読めない");
 
   return Array.from({ length: count }, (_, i) => {

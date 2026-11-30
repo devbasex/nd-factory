@@ -9,7 +9,7 @@ import { SAMPLE_SELF_ID } from "@nd-factory/contracts/operations";
 import { act } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { App, type AppDeps, frameStateOf, useFrameData } from "../src/app/App.tsx";
+import { App, type AppDeps, frameStateOf, SCREENS, useFrameData } from "../src/app/App.tsx";
 import type { FrameState } from "../src/app/operations.ts";
 import { frameClientOf, type RouteClient, type RouteParams, type ScreenIo } from "../src/app/operations.ts";
 import type { ScreenDevice } from "../src/app/device-view.ts";
@@ -23,7 +23,6 @@ import { createI18n } from "../src/i18n/context.ts";
 import { ROUTES } from "../src/routes/route-table.ts";
 import { createAppRouter } from "../src/routes/router.tsx";
 import { BootIdentity } from "../src/screens/me.tsx";
-import { type PlaceholderData, PlaceholderScreen } from "../src/screens/placeholder.tsx";
 import { SigninScreen } from "../src/screens/signin.tsx";
 import { DEVICE_PARTS } from "../src/app/device.ts";
 import type { ApiReply, ApiSender } from "../src/offline/api-transport.ts";
@@ -38,7 +37,6 @@ const ROW = { id: "sub-1", created_at: "2026-01-02T23:30:00.000Z" };
 
 afterEach(unmountAll);
 
-const route = (id: string) => ROUTES.find((r) => r.id === id)!;
 const settle = () => act(async () => {});
 
 function deps(over: Partial<AppDeps> = {}): AppDeps {
@@ -46,7 +44,6 @@ function deps(over: Partial<AppDeps> = {}): AppDeps {
     i18n: createI18n("ja", "UTC", () => Date.parse("2026-01-03T00:00:00.000Z")),
     connectivity: { online: () => true, subscribe: () => () => {} },
     sender: () => async () => ({ kind: "aborted", reason: "session" }),
-    placeholder: async () => ({ kind: "empty" }),
     reload: vi.fn(),
     components: CATALOG,
     device: DEVICE_PARTS,
@@ -54,47 +51,17 @@ function deps(over: Partial<AppDeps> = {}): AppDeps {
   };
 }
 
-describe("仮の画面", () => {
-  const screen = (data: () => Promise<PlaceholderData>, online = true, id = "R3") =>
-    render(<PlaceholderScreen route={route(id)} load={data} online={online} />);
-  const state = (host: HTMLElement) => host.querySelector("[data-state]")?.getAttribute("data-state");
-
-  it.each([
-    [{ kind: "rows", rows: [{ id: "1", title: "行1" }] }, "rows"],
-    [{ kind: "empty" }, "empty"],
-    [{ kind: "notFound" }, "notFound"],
-    [{ kind: "error", reason: "unavailable" }, "error"],
-  ] as const)("題と、表示データ %o の状態を出す", async (data, expected) => {
-    const { host } = screen(async () => data as PlaceholderData);
-    await settle();
-    expect(host.querySelector("h1")?.textContent).toBe("スプリントの一覧");
-    expect(state(host)).toBe(expected);
+describe("機能の画面の表", () => {
+  // 仮の画面（placeholder.tsx）を消し、R1 のほかの 15 本のルートがすべて機能の画面を持つ（#28 の受け入れ条件 27）
+  it("R1 のほかのルートはすべて、表に機能の画面を持つ", () => {
+    const missing = ROUTES.filter((r) => r.id !== "R1" && SCREENS[r.id as Exclude<RouteId, "R1">] === undefined).map((r) => r.id);
+    expect(missing).toEqual([]);
+    expect(Object.keys(SCREENS).sort()).toEqual(ROUTES.filter((r) => r.id !== "R1").map((r) => r.id).sort());
   });
 
-  it("読み終わるまでは読み込み中", () => {
-    expect(state(screen(() => new Promise(() => {})).host)).toBe("loading");
-  });
-
-  it("読み込みが失敗したらエラーと「もう一度」で、押すと読み直す", async () => {
-    const load = vi.fn<() => Promise<PlaceholderData>>().mockRejectedValueOnce(new Error("x"));
-    load.mockResolvedValue({ kind: "empty" });
-    const { host } = screen(load);
-    await settle();
-    expect(state(host)).toBe("error");
-    click(buttonNamed(host, "もう一度"));
-    await settle();
-    expect(state(host)).toBe("empty");
-  });
-
-  it("オフラインで、読めない画面や写しの無い画面は、つながると読める旨を出す", async () => {
-    const rows = async (): Promise<PlaceholderData> => ({ kind: "rows", rows: [{ id: "1", title: "行1" }] });
-    for (const view of [screen(rows, false, "R4"), screen(async () => ({ kind: "empty" }), false)]) {
-      await settle();
-      expect(state(view.host)).toBe("offlineNotCached");
-    }
-    const cached = screen(rows, false);
-    await settle();
-    expect(state(cached.host)).toBe("rows");
+  it("画面の置き場に仮の画面のモジュールが無い", () => {
+    const modules = Object.keys(import.meta.glob("../src/screens/**/*.tsx"));
+    expect(modules.filter((path) => /placeholder/i.test(path))).toEqual([]);
   });
 });
 
