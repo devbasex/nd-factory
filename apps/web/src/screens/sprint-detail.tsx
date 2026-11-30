@@ -17,7 +17,7 @@ import { PendingBadge } from "../ui/pending-badge.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
-import { type PendingEntry, projectNameOf, ReasonField, usePendingEntry, Waiting } from "./shared/decision.tsx";
+import { type PendingEntry, projectNameOf, ReasonField, usePendingEntry, Waiting, withdrawEntry } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors } from "./shared/form.ts";
 import { type ReadSpec, type ScreenReadView, useScreenRead } from "./shared/read.ts";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
@@ -210,18 +210,10 @@ function useCancel(client: RouteClient<"R5">, io: ScreenIo, sprintId: string, pr
       const device = io.device;
       if (pending === null || device === null) return;
       setNote(null);
-      void device.withdraw(pending.answerTag).then(
-        (result) => {
-          // 端末から消せた件のほかは、サーバーに届いたかが分からない
-          if (result === "removed") return;
-          setNote({ key: "screens.decision.states.resultUnknown", alert: false });
-          reload();
-        },
-        () => {
-          setNote({ key: "screens.decision.states.resultUnknown", alert: false });
-          reload();
-        },
-      );
+      withdrawEntry(device, pending, () => {
+        setNote({ key: "screens.decision.states.resultUnknown", alert: false });
+        reload();
+      });
     },
   };
 }

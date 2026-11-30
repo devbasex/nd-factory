@@ -54,6 +54,11 @@ export function usePendingEntry(
   return entry;
 }
 
+// 確定待ちの 1 件を取り下げる。端末から消せた件のほかは、サーバーに届いたかが分からないので unknown を呼ぶ
+export function withdrawEntry(device: NonNullable<ScreenIo["device"]>, entry: PendingEntry, unknown: () => void): void {
+  void device.withdraw(entry.answerTag).then((result) => (result === "removed" ? undefined : unknown()), unknown);
+}
+
 type DecisionOptions<R extends DecisionRoute> = {
   client: RouteClient<R>;
   io: ScreenIo;
@@ -183,18 +188,10 @@ export function useDecision<R extends DecisionRoute>(o: DecisionOptions<R>): Dec
       const device = io.device;
       if (pending === null || device === null) return;
       setNote(null);
-      void device.withdraw(pending.answerTag).then(
-        (result) => {
-          // 端末から消せた件のほかは、サーバーに届いたかが分からない
-          if (result === "removed") return;
-          setNote(RESULT_UNKNOWN);
-          reload();
-        },
-        () => {
-          setNote(RESULT_UNKNOWN);
-          reload();
-        },
-      );
+      withdrawEntry(device, pending, () => {
+        setNote(RESULT_UNKNOWN);
+        reload();
+      });
     },
   };
 }

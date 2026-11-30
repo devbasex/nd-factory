@@ -16,7 +16,7 @@ import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
-import { type PendingEntry, projectNameOf, ReasonField, usePendingEntry } from "./shared/decision.tsx";
+import { type PendingEntry, projectNameOf, ReasonField, usePendingEntry, withdrawEntry } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
@@ -41,16 +41,15 @@ const TRANSFER_STATES: Record<Transfer["state"], { tone: StatusBadgeProps["tone"
 
 const teamNameOf = (frame: FrameState, teamId: string): string => frame.teams?.find((t) => t.team_id === teamId)?.name ?? teamId;
 
-// 確定待ちの件の取り下げ。端末から消せた件のほかは、サーバーに届いたかが分からない
+// 確定待ちの件の取り下げ。前の知らせは押した時点で消す
 function withdrawPending(io: ScreenIo, pending: PendingEntry | null, action: SettingsAction, reload: () => void): void {
   const device = io.device;
   if (pending === null || device === null) return;
   action.setNote(null);
-  const unknown = () => {
+  withdrawEntry(device, pending, () => {
     action.setNote({ key: "screens.decision.states.resultUnknown", alert: false });
     reload();
-  };
-  void device.withdraw(pending.answerTag).then((result) => (result === "removed" ? undefined : unknown()), unknown);
+  });
 }
 
 function NameSection({ project, owner, action, online }: { project: Project; owner: boolean; action: SettingsAction; online: boolean }) {

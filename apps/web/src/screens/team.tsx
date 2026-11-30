@@ -17,7 +17,7 @@ import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
-import { ReasonField, usePendingEntry } from "./shared/decision.tsx";
+import { ReasonField, usePendingEntry, withdrawEntry } from "./shared/decision.tsx";
 import type { FieldErrors } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
@@ -343,11 +343,10 @@ function TransferRow({ teamId, transfer, owner, io, action, reload }: TransferRo
   const withdrawPending = () => {
     const device = io.device;
     if (pending === null || device === null) return;
-    const unknown = () => {
+    withdrawEntry(device, pending, () => {
       action.setNote({ key: "screens.decision.states.resultUnknown", alert: false });
       reload();
-    };
-    void device.withdraw(pending.answerTag).then((result) => (result === "removed" ? undefined : unknown()), unknown);
+    });
   };
   return (
     <li className="nd-queue-row" data-transfer={transfer.transfer_id}>
