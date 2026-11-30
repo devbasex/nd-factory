@@ -591,21 +591,20 @@ classDiagram
 | --- | --- |
 | 読み手（`ScopeReader`）の中身 | 各コンテキストの課題 |
 | DB セットアップ関数の 3 つの処理を通す判定（下の「処理の手順」）。今の `authorize` は、この主体をすべて `scope_insufficient` で拒む | [実行の課題（#6）](https://github.com/devbasex/nd-factory/issues/6) |
-| オーガナイザー専用の委任をふつうの委任と見分け、[全体の設計](overview.md) の不変条件 I24 の操作（`questions.answer`、会話への書き込みなど）を拒む判定。今の `authorize` と主体の型には、この区別が無い。I24 は拒む操作の一部を設置の段階で変えるが、この課題では、段階を問わず段階 `human` の範囲で拒む | [AI のオーガナイザーの課題（#10）](https://github.com/devbasex/nd-factory/issues/10) |
+| オーガナイザー専用の委任をふつうの委任と見分け、[全体の設計](overview.md) の不変条件 I24 の操作（`questions.answer`、会話への書き込みなど）を拒む判定。今の `authorize` と主体の型には、この区別が無い。拒む範囲は、設置の段階によって変わらない | [AI のオーガナイザーの課題（#10）](https://github.com/devbasex/nd-factory/issues/10) |
 | 委任の `approvals.answer` を、アイテムごとに拒む形にする。今の契約の定義は操作の全体が `human_only` なので、アイテムごとの判定に変えて MCP のツールにする（契約の定義と [API の設計の操作の一覧](api.md#操作の一覧) の行を一緒に直す。I4）。依頼の種類は見分けず、起票の依頼を含むすべてのアイテムを 403 `human_only` にする | [承認と問いの課題（#8）](https://github.com/devbasex/nd-factory/issues/8) |
 | 委任の `questions.answer` のうち、`human_only` の区分の問いのアイテムを拒む判定（読み手の `isHumanOnlyItem`）。操作の定義は、今もアイテムごとの判定である | [承認と問いの課題（#8）](https://github.com/devbasex/nd-factory/issues/8) |
 | 設置の段階を決める（2 つの設定キー、合成で入れる `ND_CONFIRMATION_STAGE`、API がこの値から段階を決める処理。[API の設計の「人の確定の段階」](api.md#人の確定の段階)）。決めた段階がどちらでも、委任の確定は拒む | [段階を決める 2 つの設定キーを認可へつなぐ課題（#181）](https://github.com/devbasex/nd-factory/issues/181) |
 
 この節の仕様と上の表の作業は、設置の段階を問わず、委任の `human_only` の確定を拒むところまでである。持ち主は 2026-11-30 に、段階 `ai` の設置では委任の確定を認め、起票の依頼はどの段階でも委任が答えられると決めた（[全体の要求仕様書の R1・R2](../requirements.md#r1-の内容)、[API の設計の「人の確定の段階」](api.md#人の確定の段階)）。
 
-委任の確定を受ける認可は、上の表の課題には入れない。#181・#8・#10・#11 のそれぞれから分けて起票する課題が作る（[全体の要求仕様書の R3](../requirements.md#r3-の内容)）。上の表の課題と、人による承認と問いの回答の実装は、下の条件がそろうのを待たない。
+委任の確定を受ける認可は、上の表の課題には入れない。#181・#8・#11 のそれぞれから分けて起票する課題が作る（[全体の要求仕様書の R3](../requirements.md#r3-の内容)）。上の表の課題と、人による承認と問いの回答の実装は、下の条件がそろうのを待たない。
 
 | 委任の確定を受ける認可（保留を解くときに作る） | 作る課題 |
 | --- | --- |
 | 段階 `ai` の設置で、承認の依頼の確定、`human_only` の区分の問いの答え、`human_only` の操作を委任から受ける判定。`human_only` の操作に要る委任の操作の種類を、契約の定義へ足す（[API の設計の委任](api.md#委任)） | [段階を決める 2 つの設定キーを認可へつなぐ課題（#181）](https://github.com/devbasex/nd-factory/issues/181) から分ける課題 |
-| 委任の行の `confirm_scope` を発行と専用の委任の作成で書き、認可がその範囲の確定だけを通す判定（[API の設計の R3 まで保留する扱い](api.md#r3-まで保留する扱い)）。この表のほかの課題も、この判定を掛けてから確定を開く | [段階を決める 2 つの設定キーを認可へつなぐ課題（#181）](https://github.com/devbasex/nd-factory/issues/181) から分ける課題 |
+| 委任の行の `confirm_scope` を発行で書き、認可がその範囲の確定だけを通す判定（[API の設計の R3 まで保留する扱い](api.md#r3-まで保留する扱い)）。この表のほかの課題も、この判定を掛けてから確定を開く | [段階を決める 2 つの設定キーを認可へつなぐ課題（#181）](https://github.com/devbasex/nd-factory/issues/181) から分ける課題 |
 | 起票の依頼の答えを委任から受ける判定。`approvals.answer` のアイテムの判定で、起票の依頼を見分ける（I4） | [承認と問いの課題（#8）](https://github.com/devbasex/nd-factory/issues/8) から分ける課題 |
-| 段階 `ai` の設置で、オーガナイザー専用の委任の `approvals.answer`・`questions.answer`・終えるを通す判定（I24） | [AI のオーガナイザーの課題（#10）](https://github.com/devbasex/nd-factory/issues/10) から分ける課題 |
 | 委任が作る委任と取り消せる委任を親の内側に絞る判定と、委任から呼んだ `delegations.create` で子の行の `ancestor_delegation_ids` を書く処理、書き込みの確定に入れる祖先の `ConditionCheck`、認証の祖先の取り消しの照合（[API の設計の委任](api.md#委任)・[データの文書の委任の行の祖先](data.md#委任の行の祖先)）。R3 の選択肢 (A) では、委任の発行と取り消しが共通原則の C2 に当たるため、委任からの呼び出しは共通原則が改訂されるまで 403 `human_only` で、この扱いも作らない | [委任と MCP の課題（#11）](https://github.com/devbasex/nd-factory/issues/11) から分ける課題 |
 
 分ける課題が委任の確定を開くのは、次の 2 つがそろってからである。プロジェクト MVV の[改訂（版 5）](../../issues/issue-261-mvv-revision.md)がマージ先のブランチに入ることと、持ち主が [R3（共通原則との食い違い）](../requirements.md#r3-の内容) を決めることである。R3 でどちらを選んでも、確定が共通原則と MVV の P に当たるかを判定する方法を、別の設計の PR で決めるまでは開かない。開く範囲は [API の設計の保留の節](api.md#r3-まで保留する扱い) に従う。
