@@ -37,9 +37,11 @@ import noticesMarkRead from "@nd-factory/contracts/generated/dummy/notices.mark_
 import organizerMessagesCreate from "@nd-factory/contracts/generated/dummy/organizer_messages.create.json";
 import organizerMessagesList from "@nd-factory/contracts/generated/dummy/organizer_messages.list.json";
 import organizerMessagesWithdraw from "@nd-factory/contracts/generated/dummy/organizer_messages.withdraw.json";
+import organizersClose from "@nd-factory/contracts/generated/dummy/organizers.close.json";
 import organizersCreate from "@nd-factory/contracts/generated/dummy/organizers.create.json";
 import organizersGet from "@nd-factory/contracts/generated/dummy/organizers.get.json";
 import organizersList from "@nd-factory/contracts/generated/dummy/organizers.list.json";
+import organizersResume from "@nd-factory/contracts/generated/dummy/organizers.resume.json";
 import progressEventsList from "@nd-factory/contracts/generated/dummy/progress_events.list.json";
 import projectTransfersAccept from "@nd-factory/contracts/generated/dummy/project_transfers.accept.json";
 import projectTransfersCreate from "@nd-factory/contracts/generated/dummy/project_transfers.create.json";
@@ -158,6 +160,8 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "organizers.list": organizersList as DummyDoc,
   "organizers.get": organizersGet as DummyDoc,
   "organizers.create": organizersCreate as DummyDoc,
+  "organizers.close": organizersClose as DummyDoc,
+  "organizers.resume": organizersResume as DummyDoc,
   "organizer_messages.list": organizerMessagesList as DummyDoc,
   "organizer_messages.create": organizerMessagesCreate as DummyDoc,
   "organizer_messages.withdraw": organizerMessagesWithdraw as DummyDoc,
