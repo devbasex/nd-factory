@@ -1,3 +1,5 @@
+元の Issue: https://github.com/devbasex/nd-factory/issues/134
+
 ## 何が起きたか
 
 2026-11-24 に、nd-factory の全体の設計を、開発の工程を進める仕組み NDF の 11 系に合わせて見直した（設計 Pull Request のブランチ `design/review-ndf11`）。その中で、実行の設計書（ [docs/design/execution.md](https://github.com/devbasex/nd-factory/blob/develop/docs/design/execution.md) ）に、次の欠けが見つかった。
