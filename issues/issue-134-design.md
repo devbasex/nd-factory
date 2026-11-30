@@ -83,6 +83,7 @@ graph TD
 | --- | --- | --- | --- | --- |
 | スプリント | 実行の制御 | スプリント | レーン・区間 | 失敗の理由のコード |
 | 承認の依頼 | 人の判断のモジュール | 承認の依頼 | 答え | 送達の状態・進行テーブルの ID と事象の番号 |
+| 問い | 人の判断のモジュール | 問い | 答え | 送達の状態・進行テーブルの ID と事象の番号 |
 
 自動の通過は、どちらの集約にも承認の依頼や答えを作らない。
 
@@ -120,7 +121,8 @@ graph TD
 | API の設計の `/v1/runner/answers/list`（変える） | 届いた答えの `delivered_seqs` を、進行テーブルの ID と事象の番号の組の一覧で返す |
 | API の設計の `/v1/runner/answer_deliveries/create`（変える） | 成功を返した後の `delivered_seqs` に、受けた番号を進行テーブルの ID との組で含める |
 | API の設計の「入出力の変わり目」の表の `delivered_seqs` の行（変える） | 並びの要素を、進行テーブルの ID と事象の番号の組と書く |
-| データの設計の「承認の依頼」の表（変える） | `delivered_seqs` の組を作るための進行テーブルの ID を持つ |
+| データの設計の「承認の依頼」と「問い」の表（変える・足す） | `delivered_seqs` の組を作るための進行テーブルの ID を持つ |
+| `packages/contracts/src/rows/decisions.ts` の `approvalRow`・`questionRow`（直すのは #6） | 同じ ID の列をレコードの形に持つ |
 | 画面の設計の「スプリントの詳細」（変える） | 止まった理由と次にすることを持つ |
 | ランナー（実装は #6） | 判定してレーンを失敗にする |
 
@@ -128,9 +130,11 @@ graph TD
 
 この設計では、API の経路と画面の項目を増やさない。増える値はレーンの失敗の理由のコード 2 つで、形が変わるレスポンスは `delivered_seqs` の 1 つである。
 
+この設計では、nd-factory のレコードと API は進行テーブルの ID を `progress_machine_id` という名前で持つ。型は空でない文字列で、固定の点の NDF では `<階層>:<リポジトリの短いキー>:<名前>` の形である（`src/ndf/progress/model.py` の `machine_id`）。`machine_id` という名前は、nd-factory では手元のマシンの ID（`mch_<UUID>`）に使うため、レコードと API では使わない。NDF のコマンドの引数と結果の名前は `machine_id` のままである。
+
 | 出力 | 形 |
 | --- | --- |
-| `/v1/runner/answers/list` の `delivered_seqs` | 要素を番号だけから、進行テーブルの ID（`machine_id`）と事象の番号（`seq`）の組に変える。ID は、答えた承認の依頼か問いのレコードに記した値で、`seq` は答えのレコードの `ndf_event_seqs` の値である |
+| `/v1/runner/answers/list` の `delivered_seqs` | 要素を番号だけから、進行テーブルの ID（`progress_machine_id`）と事象の番号（`seq`）の組に変える。ID は、答えた承認の依頼か問いのレコードに記した値で、`seq` は答えのレコードの `ndf_event_seqs` の値である |
 | レーンの失敗の理由のコード | `gate_auto_passed`（足す）・`progress_check_failed`（足す）・`answer_outside_runner`（今のまま） |
 | 進捗の事象 | ランナーが区間とレーンの失敗を API へ送る。載せるのは、理由のコード・当たった事象の進行テーブルの ID と番号・承認ゲートの区分（`design`）だけ。`progress_check_failed` は理由のコードだけを載せる。MVV 判定の文（`payload.mvv_gate` と事象の `reason`）は載せない |
 | 通知の宛先 | 始めた人（委任なら委任した人）とチームの持ち主。3 つのコードとも同じ（実行の設計の決定 74） |
@@ -292,7 +296,7 @@ flowchart TD
 | claude が別の書き方で指定して、許可の設定をすり抜ける | 照合する守りが残る。レーンは失敗になる |
 | 同じ課題を新しいスプリントで始めると、前のレーンの答えの事象が同じ進行テーブルに残り、始めた直後にまた失敗するおそれがある | やり直しの手順はこの設計で定めない。画面は新しいスプリントで始め直すことを案内せず、今は続けられないと出す（「未確認のまま残ること」の「前のスプリントの事象」） |
 | 公開インタフェース: 要求仕様は「変わらない見込み」とするが、この設計では `delivered_seqs` の要素の形が変わる | このレスポンスを読むのはランナーだけで、ランナーのコードはまだ無い |
-| データ: 要求仕様は「変わらない見込み」とするが、この設計では承認の依頼のレコードに進行テーブルの ID の列が要る | ランナーのコードはまだ無く、承認の依頼のレコードもまだ書かれていない（コードは [#6](https://github.com/devbasex/nd-factory/issues/6)） |
+| データ: 要求仕様は「変わらない見込み」とするが、この設計では承認の依頼と問いのレコードに進行テーブルの ID の列が要る | ランナーのコードはまだ無く、どちらのレコードもまだ書かれていない。レコードの形のコードは [#6](https://github.com/devbasex/nd-factory/issues/6) が直す |
 | 実行の設計を同じ時期に [#135](https://github.com/devbasex/nd-factory/issues/135) も直す | 直す節の重なりは「レーンの状態」の図、「通知」、「設定の値」と、決定・出典・未確認の行の追記である。2 つの実装は 1 本ずつ順に進める |
 
 ## 用語
@@ -337,9 +341,10 @@ flowchart TD
 | `docs/design/execution.md` | 「通知」の「止まった」の行で、チームの持ち主にも送る理由に、この 2 つのコードを含める | 2・3 |
 | `docs/design/execution.md` | 「設定の値」に、読み出し 1 回の時間の上限（30 秒）と、続けて失敗してよい回数（5 回目の失敗でレーンを失敗にする）の行を足す | 3 |
 | `docs/design/execution.md` | 「決定の記録」に決定 1〜4 を決定 109〜112 として足す。決定が引く STD1・STD2 は「外部の調査」に行を足して、その文書の番号へ置き換える。「確認できなかったこと」と「未確認のまま残ること」に、この文書の同じ名前の表の行を移す | 1〜4 |
-| `docs/design/api.md` | 「ランナー・手元のマシンの HTTP のルート」の `/v1/runner/answers/list` の行と、「入出力の変わり目」の表の同じルートの行で、`delivered_seqs` の要素を `machine_id`（進行テーブルの ID）と `seq` の組にする | 2 |
+| `docs/design/api.md` | 「ランナー・手元のマシンの HTTP のルート」の `/v1/runner/answers/list` の行と、「入出力の変わり目」の表の同じルートの行で、`delivered_seqs` の要素を `progress_machine_id`（進行テーブルの ID）と `seq` の組にする | 2 |
 | `docs/design/api.md` | `/v1/runner/answer_deliveries/create` の行に、成功を返した後の `delivered_seqs` が、受けた番号を進行テーブルの ID との組で含むことを足す。リクエストのアイテムは変えない | 2 |
-| `docs/design/data.md` | 「承認の依頼」の表に `machine_id`（進行テーブルの ID。NULL を許す。送達の対象外の依頼は持たない）の列を足す。区間の報告から作る依頼は、API がその依頼を受けた時にこの列を書く。問いのレコードの列は、この変更の範囲の外である。コードの問いのレコードの定義（`packages/contracts/src/rows/decisions.ts` の `questionRow`）には、同じ名前の列がすでにある | 2 |
+| `docs/design/data.md` | 「承認の依頼」の表に `progress_machine_id`（進行テーブルの ID。文字列。NULL を許す。送達の対象外の依頼は持たない）の列を足す。あわせて「問い」の表を足し、同じ名前と型の列を書く（NULL を許す。送達の対象外の問いは持たなくてよい。ほかの列は今のとおり [#2](https://github.com/devbasex/nd-factory/issues/2) の範囲）。区間の報告から依頼や問いを作るときは、API がそれを受けた時にこの列を書く | 2 |
+| `packages/contracts/src/rows/decisions.ts`（この課題では変えず、[#6](https://github.com/devbasex/nd-factory/issues/6) が直す） | 今の `questionRow` の `machine_id` は `idOf("mch")`（手元のマシンの ID の形）で、進行テーブルの ID を受けない。この列を `progress_machine_id: z.string().min(1).optional()` に置き換え、`approvalRow` にも同じ列を足す。[確定仕様の契約とコア](../docs/specifications/contracts-and-core.md) の列の一覧と生成物も同じ Pull Request で直す。どちらのレコードもまだ書かれていないため、テーブルの移行は要らない | 2 |
 | `docs/design/overview.md` | 不変条件の表の I4 と I5 の行へ、この文書の「不変条件」の文を反映する | 1〜3 |
 | `docs/design/overview.md` | テストの表の I4 と I5 の行に、この文書の「テスト設計」の壊し方を反映する | 1〜3 |
 | `docs/design/screens.md` | 「スプリントの詳細」の「止まった理由」に、`gate_auto_passed` と `progress_check_failed` の理由と次にすることを足す。承認待ちの一覧と承認の詳細は変えない | 2・4 |
