@@ -8,7 +8,7 @@ import type { SubmitContext, UnconfirmedWrite, WriteOutcome } from "./write.ts";
 // 設定の画面（R8・R10）の書き込みの確定と結果の文言。確定の後と拒まれた後は読み直し、
 // 確定待ちに置いた件は画面の確定待ちのバッジ（usePendingEntry）が出す
 
-export type ActionNote = { key: MessageKey; alert: boolean };
+type ActionNote = { key: MessageKey; alert: boolean };
 
 // 照合できない間の印で止めた押下。確認のダイアログを通してから新しいキーで送る
 type Blind = { op: string; values: unknown; ctx: SubmitContext; done: MessageKey; onConfirmed?: (item: Record<string, unknown>) => void };
