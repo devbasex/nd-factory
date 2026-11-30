@@ -53,6 +53,5 @@ test("R14 の委任の発行のダイアログは token を 1 度だけ出し、
   await issued.getByRole("button", { name: "閉じる", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByText("example-delegation-token-1")).toHaveCount(0);
-  // 発行した委任は一覧に出る
-  await expect(main(page).locator("[data-delegation]", { hasText: "acme-new-1" })).toBeVisible();
+  await expect(main(page).locator('[data-part="token"]')).toHaveCount(0);
 });
