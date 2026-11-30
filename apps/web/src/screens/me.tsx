@@ -31,7 +31,7 @@ export type SelfSource = { kind: "boot"; self: SelfResult } | { kind: "read" };
 /** 今のセッションのログインを外す入口。外した後のサインアウトの手順まで入口が持つ */
 export type UnlinkCurrent = () => Promise<"done" | "unavailable">;
 
-export type Idp = "google" | "github";
+type Idp = "google" | "github";
 
 /** つなぐ流れの段。confirm_ready はサーバーが照合したつなぐアカウントを持つ */
 export type LinkFlow =
@@ -381,7 +381,7 @@ function LinkSection({ idps, linkLogin, online, device, onLinked }: LinkProps) {
 // ---- 委任 ----
 
 /** 発行の結果。token は閉じるまでこの値だけが持ち、閉じたら消す */
-export type Issued = { kind: "token"; token: string } | { kind: "lost" };
+type Issued = { kind: "token"; token: string } | { kind: "lost" };
 
 type DelegationsProps = Pick<MeProps, "client" | "io" | "frame"> & { returnTo: string };
 
@@ -585,7 +585,10 @@ function IssueDialog({ frame, now, onIssue, onClose }: { frame: MeProps["frame"]
   );
 }
 
-/** 発行の結果のダイアログ。token は 1 度だけ出し、写す操作を置く。閉じたら呼び出し元が値を消す */
+/**
+ * 発行の結果のダイアログ。token は 1 度だけ出し、写す操作を置く。閉じたら呼び出し元が値を消す
+ * @internal
+ */
 export function IssuedDialog({ issued, onClose }: { issued: Issued; onClose: () => void }) {
   const { t } = useI18n();
   const ref = useRef<HTMLDialogElement>(null);
