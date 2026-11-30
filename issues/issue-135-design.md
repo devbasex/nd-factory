@@ -360,7 +360,7 @@ B を選んだ場合は、実装の前にこの設計の次の所も直す。
 | 公開インタフェース: 要求仕様は「変わらない見込み」とするが、この設計では使い方の書き出しに `claudeEnv` が増える | パッケージの中の利用者は照合の検査とそのテスト、後のランナーだけである。承認資料の項目（コードを値に持つ）が 1 つ増える。保存の形のスキーマは要約値だけを持つため変わらない |
 | `PATH`・`HOME` などのほかに、claude やツールが要る名前がある（`LANG` など） | 渡さずに始め、#6 で区間を通して確認する。要れば表と `claudeEnv` に足す |
 | 読み手役の結果の文が「判断の材料」節の外に書かれる。節は次のレベル 1・2 の見出しで終わる | 節の外の文は承認資料に載らない。その場合も、画面は「合格を意味しない」と表示するため、承認する人を合格と誤解させない |
-| 実行の設計を同じ時期に [#134](https://github.com/devbasex/nd-factory/issues/134) も直す | 重なるのは「レーンの状態」の図。2 つの実装は 1 本ずつ順に進める |
+| 実行の設計を同じ時期に [#134](https://github.com/devbasex/nd-factory/issues/134) も直す | 重なるのは「レーンの状態」の図、「通知」、「設定の値」と、決定・出典・未確認の行の追記。2 つの実装は 1 本ずつ順に進める |
 
 ## 用語
 
@@ -390,11 +390,42 @@ B を選んだ場合は、実装の前にこの設計の次の所も直す。
 | 9〜11 | 承認資料に読み手役の行があり、材料の形に合うコードを持つ。画面は翻訳のファイルの文を出す。`reading-checks.jsonl` を開かない | 行が消える・資料に日本語の文が入る・「確認した」「合格」を表示する・記録を読む |
 | 12 | 材料の中の読み手役の文に条件に合わない URL があれば、承認の依頼を作らない | 承認の依頼ができる |
 
+## どこを変えるか
+
+（詳細設計はこのセクションに畳む。新設する関数 1・シグネチャを変える関数 0 のため）
+
+この設計では、次の所を変える。ランナーの振る舞いは文書だけを直し、コードは [#6](https://github.com/devbasex/nd-factory/issues/6) が実装する。「決定」の列は、行が満たす「決定の記録」の番号である。固定の点のテストのデータ（`tools/test/fixtures/ndf-contract-8d22be7/env.json`）は変えない。claude の組の 5 つの名前の行を持ち、行が無いはずの 2 つの名前の行を持たないためである。
+
+| ファイル | 変える中身 | 決定 |
+| --- | --- | --- |
+| `docs/design/execution.md` | 「ランナーの責務」の「NDF を起動する」の行を、2 つの表で渡すとした名前だけを渡し、ランナーの環境を引き継がない形へ変える。同じ節の表に「引継ぎ文書を残す」の行を、読むファイルの表に `handoff`（読まない）の行を足す | 1・3 |
+| `docs/design/execution.md` | 「NDF との契約」の「渡す環境変数」の行と表を、この文書の NDF の組と claude の組の 2 つの表と箇条へ置き換える。「推論の資格情報」は、渡す名前についてこの表を参照する | 1 |
+| `docs/design/execution.md` | 「ホステッド」に、固める対象と時点、次の区間の起動の内容、戻す順、保存と復元の失敗の扱い、claude が書けるファイルの守り、答えのファイルの扱いを書く（この文書の「データ構造」と「処理の流れ」）。手元のマシンが同じ作業場所を残すことも書く | 3 |
+| `docs/design/execution.md` | 「レーンの状態」の図に「上限の待ち → 失敗」を足し、失敗の理由に `handoff_save_failed`・`handoff_restore_failed` を足す | 3 |
+| `docs/design/execution.md` | 「使える量の判定」に、ホステッドの上限の待ちのレーンは「保存の完了」の事象を受けるまで割り当て直さないことを足す | 3 |
+| `docs/design/execution.md` | 「通知」に、保存の最初の失敗と `handoff_save_failed`（始めた人とチームの持ち主）、`handoff_restore_failed`（始めた人）を足す | 3 |
+| `docs/design/execution.md` | 「設定の値」に、保存の送り直しの間隔（60 秒）と、続けて失敗してよい時間（30 分）の行を足す | 3 |
+| `docs/design/execution.md` | 「承認資料」の表に「読み手役の確認」の行を足し、材料の形のコードの表と読み方の表を書く。「材料の URL の受け入れ条件」の 2 つの行に、読み手役の確認の文を含むことを足す | 4 |
+| `docs/design/execution.md` | 「契約の照合の定期の検査」の (3) に、claude の組の照合を足す | 2 |
+| `docs/design/execution.md` | 「決定の記録」に決定 1〜4 を決定 113〜116 として足す。決定が引く出典は「外部の調査」に行を足して、その文書の番号へ置き換える。「未確認のまま残ること」に、この文書の同じ名前の表の行を足す | 1〜4 |
+| `docs/design/data.md` | 「状態用 S3 バケット」の表に、`handoff.tar.gz` と `next-segment.json` の行を足す | 3 |
+| `docs/design/screens.md` | 「承認の詳細」に読み手役の確認の行を足し、`material_inline`・`material_url` の文を翻訳のファイルから出すことを書く | 4 |
+| `docs/specifications/ndf-contract-use.md` | 使い方のデータの 2 つの表（保存先と中身・今の値）と書き出しの形の表に `claudeEnv` を足し、照合の表の 3 の行に claude の組の照合を足す | 2 |
+| `packages/contracts/data/ndf-contract-use.json` | 「契約の照合の検査の (3)」の JSON の `claudeEnv`（7 つの名前）を足す。`env` と `envSetBy` は変えない | 2 |
+| `packages/contracts/src/ndf-contract-use-schema.ts` | `ndfContractUseData` に `claudeEnv: z.record(z.string(), z.string().nullable())` を、型 `NdfContractUse` に `claudeEnv: Readonly<Record<string, string \| null>>` を足す | 2 |
+| `packages/contracts/src/ndf-contract-use.ts` | `buildContractUse`（シグネチャは同じ）: これまでの書き出しは `claudeEnv` を持たない。この設計では手で書くデータの値をそのまま返す。データに `claudeEnv` が無ければ、スキーマの検査で `DataFileError` になる | 2 |
+| `tools/checks/src/ndf-contract-check.ts` | `checkClaudeEnv`（新設）。入力: `use.claudeEnv`、`env.json` の名前と `set_by` の対応、食い違いの配列。返り: 無し（配列へ足す）。異常系: 期待する値がある名前の行が無い、行の `set_by` が期待と違う、`null` の名前の行がある。どれも照合の番号 3、パスは `env.json`、`id` は `claudeEnv` の食い違いにし、当たった名前を `detail` に並べる。例外は投げない | 2 |
+| `tools/checks/src/ndf-contract-check.ts` | `checkEnv`（シグネチャは同じ）: これまでは `env` の組だけを照合する。この設計では続けて `checkClaudeEnv` を呼ぶ。`env.json` が読めなければ、今のとおりその食い違いだけを出す。claude の組は `env` 列と照合しない | 2 |
+| `tools/checks/src/ndf-contract-check.ts` | `isContractUse`（シグネチャは同じ）: これまでは `claudeEnv` を見ない。この設計では、`claudeEnv` がオブジェクトでない書き出しを偽にし、今の「形が違う」の扱い（終了コード 2）にする | 2 |
+| `packages/contracts/test/ndf-contract-use.test.ts` | 書き出しが `claudeEnv` を持つことと、`claudeEnv` の無いデータが `DataFileError` になることを足す | 2 |
+| `tools/test/ndf-contract-check.test.ts` | 作り物の使い方に `claudeEnv` を足し、固定の点のデータで通ること、`set_by` の違い・行の消失・`null` の名前の行の追加で 3 の食い違いになることを足す | 2 |
+| `tools/test/ndf-contract-sync.test.ts` | 手で書くデータの作り物に空の `claudeEnv` を足す。足さないと、生成のコマンドが形の違いで終了コード 2 になる | 2 |
+
 ## 設計の結果
 
 | 課題 | 扱い | 統合先 | 触るファイル |
 | --- | --- | --- | --- |
-| #135 | 実装する | — | `docs/design/execution.md`、`docs/design/data.md`、`docs/design/screens.md`、`docs/specifications/ndf-contract-use.md`、`packages/contracts/data/ndf-contract-use.json`、`packages/contracts/src/ndf-contract-use-schema.ts`、`packages/contracts/src/ndf-contract-use.ts`、`packages/contracts/test/ndf-contract-use.test.ts`、`tools/checks/src/ndf-contract-check.ts`、`tools/test/ndf-contract-check.test.ts`、`tools/test/fixtures/ndf-contract-8d22be7/env.json` |
+| #135 | 実装する | — | `docs/design/execution.md`、`docs/design/data.md`、`docs/design/screens.md`、`docs/specifications/ndf-contract-use.md`、`packages/contracts/data/ndf-contract-use.json`、`packages/contracts/src/ndf-contract-use-schema.ts`、`packages/contracts/src/ndf-contract-use.ts`、`packages/contracts/test/ndf-contract-use.test.ts`、`tools/checks/src/ndf-contract-check.ts`、`tools/test/ndf-contract-check.test.ts`、`tools/test/ndf-contract-sync.test.ts` |
 
 ## 未確認のまま残ること
 

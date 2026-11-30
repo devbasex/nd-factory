@@ -118,6 +118,7 @@ graph TD
 | API の設計の `/v1/runner/answers/list`（変える） | 届いた答えの `delivered_seqs` を、進行テーブルの ID と事象の番号の組の一覧で返す |
 | API の設計の `/v1/runner/answer_deliveries/create`（変える） | 成功を返した後の `delivered_seqs` に、受けた番号を進行テーブルの ID との組で含める |
 | API の設計の差分を述べる表の `delivered_seqs` の行（変える） | 並びの要素を、進行テーブルの ID と事象の番号の組と書く |
+| データの設計の「承認の依頼」の表（変える） | `delivered_seqs` の組を作るための進行テーブルの ID を持つ |
 | 画面の設計の「スプリントの詳細」（変える） | 止まった理由と次にすることを持つ |
 | ランナー（実装は #6） | 判定してレーンを失敗にする |
 
@@ -272,7 +273,8 @@ flowchart TD
 | claude が別の書き方で指定して、許可の設定をすり抜ける | 照合する守りが残る。レーンは失敗になる |
 | 同じ課題を新しいスプリントで始めると、前のレーンの答えの事象が同じ進行テーブルに残り、始めた直後に毎回失敗して、やり直せない | 「未確認のまま残ること」の「前のスプリントの事象」 |
 | 公開インタフェース: 要求仕様は「変わらない見込み」とするが、この設計では `delivered_seqs` の要素の形が変わる | このレスポンスを読むのはランナーだけで、ランナーのコードはまだ無い |
-| 実行の設計を同じ時期に [#135](https://github.com/devbasex/nd-factory/issues/135) も直す | 直す節の重なりは「レーンの状態」の図だけである。2 つの実装は 1 本ずつ順に進める |
+| データ: 要求仕様は「変わらない見込み」とするが、この設計では承認の依頼のレコードに進行テーブルの ID の列が要る | ランナーのコードはまだ無く、承認の依頼のレコードもまだ書かれていない（コードは [#6](https://github.com/devbasex/nd-factory/issues/6)） |
+| 実行の設計を同じ時期に [#135](https://github.com/devbasex/nd-factory/issues/135) も直す | 直す節の重なりは「レーンの状態」の図、「通知」、「設定の値」と、決定・出典・未確認の行の追記である。2 つの実装は 1 本ずつ順に進める |
 
 ## 用語
 
@@ -300,11 +302,34 @@ flowchart TD
 | 7 | この文書の「固定の点の NDF で確認したこと」が実行の設計へ移る | 手段か結果が欠ける |
 | 決定 3 | `--pace auto` を持つ `ndf progress new` が拒まれる | 拒まれずに進行テーブルができる |
 
+## どこを変えるか
+
+（詳細設計はこのセクションに畳む。新設する関数 0・シグネチャを変える関数 0 のため）
+
+この設計では、次の文書の節を変える。コードは変えず、ランナーの振る舞いは [#6](https://github.com/devbasex/nd-factory/issues/6) が実装する。「決定」の列は、行が満たす「決定の記録」の番号である。
+
+| ファイル | 変える中身 | 決定 |
+| --- | --- | --- |
+| `docs/design/execution.md` | 「守り: 承認ゲートを無効にさせない」の「防ぐ: 許可の設定」の行に、`--pace auto`・`--pace fast` を持つ `ndf progress new` を拒むことを足し、レーンで許す進め方が `normal` だけであることを書く | 1・3 |
+| `docs/design/execution.md` | 同じ節の「照合する」の行の読む時点を、区間の後だけから、30 秒ごとと区間の終わりへ変える。節の中に、この文書の「処理の流れ」の図と本文（照合の単位・照合ができないとき・区間が失敗で終わった場合・自動の通過の形・付け替えに気づくための検査とテスト）と「判定の例」の表を移す | 2・3 |
+| `docs/design/execution.md` | 同じ節に、この文書の「固定の点の NDF で確認したこと」の手段と結果の表を移す（受け入れ条件 7） | — |
+| `docs/design/execution.md` | 「答えの送達」の「照合する」の行で、`delivered_seqs` の要素と照合の単位を、進行テーブルの ID と事象の番号の組にする | 2 |
+| `docs/design/execution.md` | 「レーンの状態」の図と表で、照合する守りの失敗の理由に `gate_auto_passed`・`progress_check_failed` を足す | 2・3 |
+| `docs/design/execution.md` | 「通知」の「止まった」の行で、チームの持ち主にも送る理由に、この 2 つのコードを含める | 2・3 |
+| `docs/design/execution.md` | 「設定の値」に、読み出し 1 回の時間の上限（30 秒）と、続けて失敗してよい回数（5 回目の失敗でレーンを失敗にする）の行を足す | 3 |
+| `docs/design/execution.md` | 「決定の記録」に決定 1〜4 を決定 109〜112 として足す。決定が引く STD1・STD2 は「外部の調査」に行を足して、その文書の番号へ置き換える。「確認できなかったこと」と「未確認のまま残ること」に、この文書の同じ名前の表の行を移す | 1〜4 |
+| `docs/design/api.md` | 「ランナー・手元のマシンの HTTP のルート」の `/v1/runner/answers/list` の行と、差分を述べる表の同じルートの行で、`delivered_seqs` の要素を `machine_id`（進行テーブルの ID）と `seq` の組にする | 2 |
+| `docs/design/api.md` | `/v1/runner/answer_deliveries/create` の行に、成功を返した後の `delivered_seqs` が、受けた番号を進行テーブルの ID との組で含むことを足す。リクエストのアイテムは変えない | 2 |
+| `docs/design/data.md` | 「承認の依頼」の表に `machine_id`（進行テーブルの ID。NULL を許す。送達の対象外の依頼は持たない）の列を足す。区間の報告から作る依頼を受けた時に書く。問いのレコードの列はこの文書の範囲の外で、コードには同じ名前の列がある | 2 |
+| `docs/design/overview.md` | 不変条件の表の I4 と I5 の行へ、この文書の「不変条件」の文を反映する | 1〜3 |
+| `docs/design/overview.md` | テストの表の I4 と I5 の行に、この文書の「テスト設計」の壊し方を反映する | 1〜3 |
+| `docs/design/screens.md` | 「スプリントの詳細」の「止まった理由」に、`gate_auto_passed` と `progress_check_failed` の理由と次にすることを足す。承認待ちの一覧と承認の詳細は変えない | 2・4 |
+
 ## 設計の結果
 
 | 課題 | 扱い | 統合先 | 触るファイル |
 | --- | --- | --- | --- |
-| #134 | 実装する | — | `docs/design/execution.md`、`docs/design/api.md`、`docs/design/overview.md`、`docs/design/screens.md` |
+| #134 | 実装する | — | `docs/design/execution.md`、`docs/design/api.md`、`docs/design/data.md`、`docs/design/overview.md`、`docs/design/screens.md` |
 
 ## 未確認のまま残ること
 
