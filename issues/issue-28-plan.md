@@ -229,6 +229,7 @@ Task 12 は、会話の見出しのうち状態のバッジ・止まった理由
   - R10 は、役割が分からない（`teams.list` に対象のチームが無いか読めていない）ときも作る欄を出し、メンバーと分かったときだけ案内を出す。認可はサーバーが決める
   - R8 の 409 の「スプリントが止まりきっていない」は、理由のコードの名前が設計に無いので、`projects.close` の理由に足していない。`project_transfer_in_progress`・`credential_rotation_in_progress` は `project_transfers.create` の理由に置いた（I20 が名を挙げる操作）
   - R10 の「GitHub App を入れる」（GitHub へ移り R10 へ戻る）と、戻りの `github_installations.link` は作っていない。導入の URL が画面の設定に無く、結ぶ操作の入力（結ぶ人の GitHub の token と許すリポジトリの選び方）が設計に無いためで、`github_installations.link` は形の未定のまま残した
+- **実装の中で決めたこと（2026-11-30、conductor。worker の問い「設計に無い 2 点を設計の課題に回すか」への答え）:** 回す。R10 の GitHub App の導入の流れと `github_installations.link` の形、R8 の「スプリントが止まりきっていない」の理由のコードは #259 で設計 PR を通して決め、決めた後に #28 の計画のタスクへ入れる（Task 16 の #255 と同じ扱い）。名前と入力が設計に無いまま画面とサーバーの形を作ると、後で設計とコードの両方を直すことになるため。この単位はこの 2 つを作らずに PR へ進める
 
 ### Task 19: チームの画面を作る（区切り 7 の 2 つ目。R9）
 
