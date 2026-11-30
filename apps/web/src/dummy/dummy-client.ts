@@ -10,6 +10,12 @@ import {
   dummyReplayOf,
   type Transport,
 } from "@nd-factory/contracts/client";
+import organizerMessagesCreate from "@nd-factory/contracts/generated/dummy/organizer_messages.create.json";
+import organizerMessagesList from "@nd-factory/contracts/generated/dummy/organizer_messages.list.json";
+import organizerMessagesWithdraw from "@nd-factory/contracts/generated/dummy/organizer_messages.withdraw.json";
+import organizersCreate from "@nd-factory/contracts/generated/dummy/organizers.create.json";
+import organizersGet from "@nd-factory/contracts/generated/dummy/organizers.get.json";
+import organizersList from "@nd-factory/contracts/generated/dummy/organizers.list.json";
 import projectsList from "@nd-factory/contracts/generated/dummy/projects.list.json";
 import teamsList from "@nd-factory/contracts/generated/dummy/teams.list.json";
 import waitingCounts from "@nd-factory/contracts/generated/dummy/waiting_counts.get.json";
@@ -25,7 +31,7 @@ import {
   type OperationDef,
   rowIdOf,
 } from "@nd-factory/contracts/operation";
-import { OPERATIONS } from "@nd-factory/contracts/operations";
+import { OPERATIONS, SAMPLE_SELF_ID } from "@nd-factory/contracts/operations";
 import { requestProblem } from "@nd-factory/contracts/reasons";
 import type { Clock } from "@nd-factory/core/clock";
 import type { AppDeps } from "../app/App.tsx";
@@ -34,7 +40,7 @@ import type { ApiSender } from "../offline/api-transport.ts";
 import { type Connectivity, createConnectivity } from "../offline/connectivity.ts";
 import { type Sealed, seal, unseal } from "../offline/crypto.ts";
 import type { PlaceholderData } from "../screens/placeholder.tsx";
-import { DUMMY_ACTIONS, type DummyKeys, openDummyDevice, prepareDummyKeys } from "./device.ts";
+import { DUMMY_ACTIONS, DUMMY_SESSION, type DummyKeys, openDummyDevice, prepareDummyKeys } from "./device.ts";
 
 // ダミーの mode だけが読むモジュール。クエリパラメータ scenario・connection・role・failure を読むのはここだけで、値は作り物だけを使う
 
@@ -73,6 +79,12 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "teams.list": teamsList as DummyDoc,
   "projects.list": projectsList as DummyDoc,
   "waiting_counts.get": waitingCounts as DummyDoc,
+  "organizers.list": organizersList as DummyDoc,
+  "organizers.get": organizersGet as DummyDoc,
+  "organizers.create": organizersCreate as DummyDoc,
+  "organizer_messages.list": organizerMessagesList as DummyDoc,
+  "organizer_messages.create": organizerMessagesCreate as DummyDoc,
+  "organizer_messages.withdraw": organizerMessagesWithdraw as DummyDoc,
 };
 
 const SCENARIO_VALUES: readonly DummyScenario[] = ["normal", "empty", "error", "slow", "notFound"];
@@ -360,7 +372,7 @@ export function createLoggedTransport(
   };
 }
 
-const SESSION = { userId: "example-user-sub", fingerprint: "dummy-fingerprint" };
+const SESSION = DUMMY_SESSION;
 
 // 生成したサンプルを返す送信の口。つながっていなければ送らない。応答の Date はダミーの時計の時刻
 function dummySender(connectivity: Connectivity, params: DummyParams, transport: Transport, clock: Clock): ApiSender {
@@ -386,6 +398,9 @@ export type DummyApp = {
   seedPending: boolean;
   offlineData: NonNullable<AppDeps["offlineData"]>;
   frameSend: ApiSender;
+  // 画面の時計と認証の扱い。応答の Date と同じダミーの時計で、どのセッションの照合もダミーのセッションに合わせる
+  clock: Clock;
+  screenAuth: NonNullable<AppDeps["screenAuth"]>;
   fetch: typeof fetch;
   createAuth: () => AuthClient;
 };
@@ -397,7 +412,8 @@ const CONFIG = {
   login_ready: true,
 };
 
-const USER = { id: "example-user-sub", created_at: "2026-01-02T03:04:05.000Z" };
+// サインインした利用者。見本のオーガナイザーを立てた人と同じ ID にする
+const USER = { id: SAMPLE_SELF_ID, created_at: "2026-01-02T03:04:05.000Z" };
 
 export function createDummyApp(url: URL, win: Pick<Window, "sessionStorage" | "document">): DummyApp {
   win.document.documentElement.dataset["nd"] = DUMMY_MARK;
@@ -416,12 +432,22 @@ export function createDummyApp(url: URL, win: Pick<Window, "sessionStorage" | "d
       ({ keys: k }) => createAfterLog(win.sessionStorage, params, k.key),
       () => null,
     ));
+  const clock = createDummyClock(win.sessionStorage);
+  const frameSend = dummySender(connectivity, params, createLoggedTransport(params, afterLog), clock);
   return {
     placeholder: SCENARIOS[params.scenario],
     connectivity,
     seedPending,
-    offlineData: { open: () => openDummyDevice(connectivity, seedPending, prepared()), actions: DUMMY_ACTIONS },
-    frameSend: dummySender(connectivity, params, createLoggedTransport(params, afterLog), createDummyClock(win.sessionStorage)),
+    offlineData: { open: () => openDummyDevice(connectivity, seedPending, prepared(), frameSend), actions: DUMMY_ACTIONS },
+    frameSend,
+    clock,
+    screenAuth: () => ({
+      current: () => SESSION,
+      isCurrent: async (owner) => owner.userId === SESSION.userId && owner.fingerprint === SESSION.fingerprint,
+      refresh: async () => false,
+      signin: async () => {},
+      sessionEnded: async () => {},
+    }),
     // 設定の値と利用者の読み出しだけに答え、外へは何も送らない
     fetch: async (input) =>
       Response.json(String(input) === "/config.json" ? CONFIG : [{ status: "ok", item: USER }]),

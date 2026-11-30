@@ -1,4 +1,5 @@
 import { type ApiSender, createApiSender } from "../offline/api-transport.ts";
+import { conversationIdOf } from "../offline/conversation.ts";
 import { addDenied, judgeVisibility, nextAuthz, withAuthzLock } from "../offline/authz.ts";
 import { createCacheStore } from "../offline/cache-store.ts";
 import { createHeldStore, visibleFieldsOf } from "../offline/held-store.ts";
@@ -25,8 +26,8 @@ const temporary = async () => ({ kind: "temporary" as const });
 
 // そろえ方の読み手。段 1 の見られるプロジェクトとチームは、枠のクライアントで projects.list と teams.list の全ページを読む。
 // 送るセッションの照合は送信の口が持つので、ここでは端末のデータの持ち主を読まない。
-// 割り当ての移し・見ている画面・一覧・件の対象の読み出しは、それを読む画面の操作の形が決まるまで一時の失敗にする
-/** @internal */
+// 件の対象は、会話の投稿と取り下げの件だけを読み直す（拒まれた件の先映しを戻す）。
+// 割り当ての移し・見ている画面・一覧・ほかの件の対象の読み出しは、それを読む画面の操作の形が決まるまで一時の失敗にする
 export function createReaders(send: ApiSender): SyncReaders {
   const client = frameClientOf(send);
   return {
@@ -41,7 +42,17 @@ export function createReaders(send: ApiSender): SyncReaders {
     transfers: temporary,
     screen: temporary,
     lists: temporary,
-    target: async () => "temporary",
+    // 会話の先頭のページを読み直す。アイテムの 404 は値を null にして、写しを消させる
+    async target(_owner, item) {
+      const organizerId = conversationIdOf(item);
+      if (organizerId === null) return "temporary";
+      const reply = await send({ name: "organizer_messages.list", items: [{ organizer_id: organizerId }] });
+      if (reply.kind !== "response" || !reply.result.ok) return "temporary";
+      const first = reply.result.results[0] as { ok: true; items: unknown[] } | { ok: false; status: number } | undefined;
+      const snapshot = { kind: "organizer-messages" as const, targetId: organizerId };
+      if (first?.ok === true) return { ...snapshot, value: first.items };
+      return first?.status === 404 ? { ...snapshot, value: null } : "temporary";
+    },
   };
 }
 

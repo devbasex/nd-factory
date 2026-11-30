@@ -228,7 +228,10 @@ function deviceOf() {
       return "held";
     },
     readSnapshot: async () => ({ kind: "none" }),
-    press: async (draft: Draft) => void pressed.push(draft),
+    press: async (draft: Draft) => {
+      pressed.push(draft);
+      return `tag-${pressed.length}`;
+    },
     subscribe: () => () => {},
   } as unknown as ScreenDevice;
   return { device, pressed, denied, ticket };
@@ -379,12 +382,20 @@ describe("Writer.submit の送り分け", () => {
     expect(pressed).toEqual([]);
   });
 
+  it("送る列へ保存できなければ、送ったことにせず failed を返す", async () => {
+    const { device } = deviceOf();
+    const { io } = ioOf({ device: { ...device, press: async () => null } });
+    const { client } = clientOf(() => itemOk({}));
+    const { writer } = writerOf(client, io);
+    expect(await writer.submit("notices.mark_read", undefined, { ids: { notice_id: "n-1" } })).toEqual({ kind: "failed" });
+  });
+
   it("キャッシュして送る操作は端末のデータがあれば送る列へ置く", async () => {
     const { device, pressed } = deviceOf();
     const { io } = ioOf({ device });
     const { client, calls } = clientOf(() => itemOk({}));
     const { writer } = writerOf(client, io);
-    expect(await writer.submit("notices.mark_read", undefined, { ids: { notice_id: "n-1" } })).toEqual({ kind: "queued" });
+    expect(await writer.submit("notices.mark_read", undefined, { ids: { notice_id: "n-1" } })).toEqual({ kind: "queued", answerTag: "tag-1" });
     expect(pressed[0]).toMatchObject({ operation: "notices.mark_read", targetId: "n-1", idempotencyKey: null });
     expect(calls).toEqual([]);
   });

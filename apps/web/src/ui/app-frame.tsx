@@ -5,7 +5,7 @@ import { Link } from "react-router";
 import { useI18n } from "../i18n/context.ts";
 import { type NavId, routePath } from "../routes/route-table.ts";
 
-export type Place = { to: string; name: string };
+type Place = { to: string; name: string };
 
 // waiting_counts.get の成功の結果の item。waiting は人を待つもの（承認の依頼と問い）の数、stopped は止まったオーガナイザーの数
 type WaitingCountsOp = Extract<(typeof OPERATIONS)[number], { name: "waiting_counts.get" }>;

@@ -6,7 +6,17 @@ import { indexOperations, OPERATIONS, operationByName, operationByRoute } from "
 import { IDEMPOTENT, ownedBy } from "../src/operations/marks.ts";
 
 // 形を書いた操作。ほかは受け持つ子が形を書くまで形の未定
-const SHAPED: readonly string[] = ["teams.list", "projects.list", "waiting_counts.get"];
+const SHAPED: readonly string[] = [
+  "teams.list",
+  "projects.list",
+  "waiting_counts.get",
+  "organizers.list",
+  "organizers.get",
+  "organizers.create",
+  "organizer_messages.list",
+  "organizer_messages.create",
+  "organizer_messages.withdraw",
+];
 
 // 操作の表を docs/design/api.md の操作の一覧と照らす。一覧の写しをテストに持たず、文書の表を読む
 

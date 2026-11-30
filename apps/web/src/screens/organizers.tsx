@@ -1,0 +1,412 @@
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { generatePath, Link, useLocation, useNavigate } from "react-router";
+import { STATE_TARGET } from "../app/device-view.ts";
+import type { ListRow, RouteScreenProps } from "../app/operations.ts";
+import { useI18n } from "../i18n/context.ts";
+import { type MessageKey, reasonKey } from "../i18n/translate.ts";
+import { routePath } from "../routes/route-table.ts";
+import { Button } from "../ui/button.tsx";
+import { Collapsible } from "../ui/collapsible.tsx";
+import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { ErrorNotice } from "../ui/error-notice.tsx";
+import { EmptyState } from "../ui/empty-state.tsx";
+import { Loading } from "../ui/loading.tsx";
+import { SelectField } from "../ui/select-field.tsx";
+import { StatusBadge } from "../ui/status-badge.tsx";
+import { TextField } from "../ui/text-field.tsx";
+import { TimeText } from "../ui/time-text.tsx";
+import { TopBar } from "../ui/top-bar.tsx";
+import { Conversation, type OrganizerRow } from "./conversation.tsx";
+import { checkFields, type FieldErrors } from "./shared/form.ts";
+import { useScreenRead } from "./shared/read.ts";
+import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
+import { useWriter } from "./shared/use-writer.ts";
+import { useVisibleReload } from "./shared/visible-reload.ts";
+import type { UnconfirmedWrite, WriteOutcome } from "./shared/write.ts";
+
+// R2 オーガナイザーの一覧と、PC とタブレットの幅の右の段の会話（screens.md の「オーガナイザー（一覧と会話）」）
+
+// 終わったものを畳んで出す期間（screens.md の「一覧: 終わったもの」）
+const ENDED_WITHIN_MS = 7 * 24 * 60 * 60 * 1000;
+
+type ProjectRow = ListRow<"projects.list">;
+type TeamRow = ListRow<"teams.list">;
+
+export type OrganizerSections = { stopped: OrganizerRow[]; running: OrganizerRow[]; ended: OrganizerRow[] };
+
+const lastAt = (o: OrganizerRow) => (o.last_message === null ? 0 : Date.parse(o.last_message.at));
+const byLastDesc = (a: OrganizerRow, b: OrganizerRow) => lastAt(b) - lastAt(a);
+
+/** 一覧を区画に分ける。止まったものと動いているものは最後の項目の新しい順、終わったものは 7 日以内のものを終わった新しい順 @internal */
+export function sectionsOf(rows: readonly OrganizerRow[], now: number): OrganizerSections {
+  const endedAt = (o: OrganizerRow) => (o.ended_at === null ? Number.NaN : Date.parse(o.ended_at));
+  return {
+    stopped: rows.filter((o) => o.state === "stopped").sort(byLastDesc),
+    running: rows.filter((o) => o.state === "active" || o.state === "paused").sort(byLastDesc),
+    ended: rows
+      .filter((o) => o.state === "ended" && now - endedAt(o) <= ENDED_WITHIN_MS)
+      .sort((a, b) => endedAt(b) - endedAt(a)),
+  };
+}
+
+type BadgeSpec = { tone: "stopped" | "running" | "waiting" | "neutral" | "done"; key: MessageKey };
+
+/** 状態のバッジ。active は処理中の項目があれば応答中、無ければ入力待ち @internal */
+export function badgeOf(o: Pick<OrganizerRow, "state" | "inflight_message_id">): BadgeSpec {
+  switch (o.state) {
+    case "stopped":
+      return { tone: "stopped", key: "screens.organizers.states.stopped" };
+    case "paused":
+      return { tone: "neutral", key: "screens.organizers.states.paused" };
+    case "ended":
+      return { tone: "done", key: "screens.organizers.states.ended" };
+    default:
+      return o.inflight_message_id === null
+        ? { tone: "waiting", key: "screens.organizers.states.waiting" }
+        : { tone: "running", key: "screens.organizers.states.responding" };
+  }
+}
+
+export function OrganizerBadge({ organizer }: { organizer: Pick<OrganizerRow, "state" | "inflight_message_id"> }) {
+  const badge = badgeOf(organizer);
+  return <StatusBadge tone={badge.tone} labelKey={badge.key} />;
+}
+
+const chatPath = (o: Pick<OrganizerRow, "project_id" | "organizer_id">) =>
+  generatePath(routePath("R15"), { projectId: o.project_id, organizerId: o.organizer_id });
+
+function Row({ organizer, project }: { organizer: OrganizerRow; project: string | undefined }) {
+  const { t } = useI18n();
+  const ended = organizer.state === "ended";
+  return (
+    <li className="nd-organizer" data-organizer={organizer.organizer_id} data-organizer-state={organizer.state}>
+      <Link to={chatPath(organizer)}>{organizer.title}</Link>
+      {project === undefined ? null : <span className="nd-note">{project}</span>}
+      {ended ? (
+        organizer.ended_at === null ? null : (
+          <span className="nd-note">
+            {t("screens.organizers.items.endedAt")} <TimeText iso={organizer.ended_at} mode="relative" />
+          </span>
+        )
+      ) : (
+        <>
+          <OrganizerBadge organizer={organizer} />
+          {organizer.state === "stopped" && organizer.stop_reason !== null ? (
+            <span className="nd-note">{t(reasonKey(organizer.stop_reason))}</span>
+          ) : null}
+          {organizer.last_message === null ? null : (
+            <span className="nd-note">
+              {organizer.last_message.summary} <TimeText iso={organizer.last_message.at} mode="relative" />
+            </span>
+          )}
+          {organizer.waiting_count > 0 ? (
+            <span className="nd-note">{t("screens.organizers.items.waiting", { count: organizer.waiting_count })}</span>
+          ) : null}
+        </>
+      )}
+    </li>
+  );
+}
+
+function CreateForm({ projects, onCreate, onCancel }: { projects: readonly ProjectRow[]; onCreate: (v: { project_id: string; title: string }) => Promise<MessageKey | null>; onCancel: () => void }) {
+  const { t } = useI18n();
+  const [projectId, setProjectId] = useState(projects[0]?.project_id ?? "");
+  const [title, setTitle] = useState("");
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [note, setNote] = useState<MessageKey | null>(null);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    const values = { project_id: projectId, title };
+    const checked = checkFields("organizers.create", values);
+    if (!checked.ok) {
+      setErrors("errors" in checked ? checked.errors : {});
+      return;
+    }
+    setErrors({});
+    setNote(await onCreate(values));
+  };
+  return (
+    <form className="nd-form" onSubmit={(event) => void submit(event)} noValidate aria-label={t("screens.organizers.actions.create")}>
+      <SelectField
+        label={t("fields.organizers_create.project_id.label")}
+        value={projectId}
+        options={projects.map((p) => ({ value: p.project_id, label: p.name }))}
+        onChange={setProjectId}
+      />
+      <TextField label={t("fields.organizers_create.title.label")} value={title} onChange={setTitle} errorKey={errors["title"]} />
+      <span className="nd-button-box">
+        <button type="submit" className="nd-button" data-variant="primary">
+          {t("screens.organizers.actions.create")}
+        </button>
+      </span>
+      <Button onClick={onCancel}>{t("common.cancel")}</Button>
+      {note === null ? null : (
+        <p className="nd-note" role="status">
+          {t(note)}
+        </p>
+      )}
+    </form>
+  );
+}
+
+// 立てる先のプロジェクトが無いときの案内。持ち主にはプロジェクトを作る先を、ほかの人には持ち主に頼むことを出す
+function NoProject({ teams }: { teams: readonly TeamRow[] }) {
+  const { t } = useI18n();
+  const owned = teams.filter((team) => team.my_role === "owner");
+  if (owned.length === 0) return <p>{t("screens.organizers.empty.askOwner")}</p>;
+  return (
+    <>
+      <p>{t("screens.organizers.empty.createProject")}</p>
+      {owned.map((team) => (
+        <Link key={team.team_id} className="nd-link-block" to={generatePath(routePath("R10"), { teamId: team.team_id })}>
+          {t("screens.organizers.empty.createProjectIn", { team: team.name })}
+        </Link>
+      ))}
+    </>
+  );
+}
+
+// 端末のキャッシュにある、最後に開いた会話（R15）のオーガナイザーの ID。読めない間と無いときは null
+function useLastConversation(device: RouteScreenProps<"R2">["io"]["device"]): string | null {
+  const [id, setId] = useState<string | null>(null);
+  useEffect(() => {
+    if (device === null) return;
+    let alive = true;
+    void device.readSnapshot("last-conversation", STATE_TARGET).then(
+      (found) => {
+        const value = found.kind === "value" ? (found.value as { organizer_id?: unknown } | null) : null;
+        if (alive && typeof value?.organizer_id === "string") setId(value.organizer_id);
+      },
+      () => {},
+    );
+    return () => {
+      alive = false;
+    };
+  }, [device]);
+  return id;
+}
+
+export function OrganizersScreen({ client, io, self }: RouteScreenProps<"R2">) {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const [creating, setCreating] = useState(false);
+  const spec = useMemo(
+    () => ({
+      reads: [
+        { op: "organizers.list" as const, item: {}, pages: "all" as const },
+        { op: "projects.list" as const, item: {}, pages: "all" as const },
+        { op: "teams.list" as const, item: {}, pages: "all" as const },
+      ] as const,
+      snapshot: { kind: "organizers" as const, targetId: "list" },
+      offline: "readable" as const,
+      returnTo: "/",
+      select: (parts: Readonly<Record<string, unknown>>) => ({
+        organizers: (parts["organizers.list"] ?? []) as OrganizerRow[],
+        // 読めていないときは null。0 件の案内と取り違えない
+        projects: (parts["projects.list"] ?? null) as ProjectRow[] | null,
+        teams: (parts["teams.list"] ?? []) as TeamRow[],
+      }),
+    }),
+    [],
+  );
+  const read = useScreenRead(spec, client, io);
+  useVisibleReload(read.reload, io);
+  // 右の段に出した会話。読み直しで並びが替わっても、入力中の会話を入れ替えない
+  const pinned = useRef<string | undefined>(undefined);
+  const writer = useWriter(client, io, { returnTo: "/" });
+  const online = io.online();
+  const lastOpened = useLastConversation(io.device);
+  // スマートフォンの幅で、最後に開いた会話の代わりに一覧を出すよう利用者が選んだ
+  // 会話の「戻る」で来たときは、初めから一覧を出す
+  const location = useLocation();
+  const [showList, setShowList] = useState(() => (location.state as { showList?: unknown } | null)?.showList === true);
+
+  // 照合できない間の印があるときは、確認のダイアログの後に新しいキーで立てる
+  const [blind, setBlind] = useState<{ values: { project_id: string; title: string }; done: (k: MessageKey | null) => void } | null>(null);
+
+  const create = async (values: { project_id: string; title: string }): Promise<MessageKey | null> => {
+    const outcome = await writer.submit("organizers.create", values, { ids: {} });
+    if (outcome.kind === "confirm-first") return new Promise((resolve) => setBlind({ values, done: resolve }));
+    return created(outcome);
+  };
+
+  const createAnew = async () => {
+    if (blind === null) return;
+    setBlind(null);
+    blind.done(created(await writer.startAnew({ op: "organizers.create", values: blind.values, ctx: { ids: {} } })));
+  };
+
+  // 結果を確かめられていない「立てる」の記録。残っている間は、どの「立てる」も同じ記録を返すので、
+  // 「確かめ直す」と「新しく立てる」（確認のダイアログの後）を出す
+  const [left, setLeft] = useState<UnconfirmedWrite | null>(null);
+  const [leftNote, setLeftNote] = useState<MessageKey | null>(null);
+  const [anewOpen, setAnewOpen] = useState(false);
+  const recheckLeft = async () => {
+    if (left === null) return;
+    setLeftNote(null);
+    setLeftNote(created(await writer.recheck(left)));
+  };
+  const startLeftAnew = async () => {
+    setAnewOpen(false);
+    if (left === null) return;
+    setLeftNote(null);
+    setLeftNote(created(await writer.startAnew(left)));
+  };
+
+  const created = (outcome: WriteOutcome): MessageKey | null => {
+    if (outcome.kind === "resume") {
+      setLeft(outcome.pending);
+      return "write.resume.note";
+    }
+    if (outcome.kind === "unconfirmed") {
+      // 立ったかどうかが分からない。一覧を読み直し、記録が残っていれば確かめ直せるようにする
+      read.reload();
+      setLeft(outcome.row === "not_confirmed" ? null : outcome.pending);
+      return "screens.organizers.states.createUnconfirmed";
+    }
+    if (outcome.kind === "busy") return "write.busy";
+    setLeft(null);
+    if (outcome.kind === "confirmed") {
+      const made = outcome.item as Partial<OrganizerRow>;
+      if (typeof made.organizer_id === "string" && typeof made.project_id === "string") {
+        navigate(chatPath({ organizer_id: made.organizer_id, project_id: made.project_id }));
+        return null;
+      }
+      read.reload();
+      setCreating(false);
+      return null;
+    }
+    if (outcome.kind === "rejected") return reasonKey(outcome.reason);
+    if (outcome.kind === "offline") return "common.needsConnection";
+    if (outcome.kind === "aborted") return null;
+    return "screens.organizers.states.createFailed";
+  };
+
+  const value = read.kind === "rows" || read.kind === "empty" ? read.value : read.kind === "offline" ? read.value : null;
+  const projects = value?.projects ?? [];
+  const noProject = value?.projects?.length === 0;
+  const createButton = (
+    <Button variant="primary" needsConnection={!online} onClick={() => setCreating(true)}>
+      {t("screens.organizers.actions.create")}
+    </Button>
+  );
+
+  let body;
+  if (read.kind === "loading") body = <Loading />;
+  else if (read.kind === "error") body = <ErrorNotice code="unavailable" onRetry={read.reload} />;
+  else if (read.kind === "notFound" || read.kind === "held") body = <EmptyState kind="notFound" nextTo="/" />;
+  else if (value === null) body = <EmptyState kind="offlineNotCached" nextTo="/" />;
+  else if (value.organizers.length === 0) {
+    body = (
+      <section className="nd-empty" data-state="empty">
+        <p>{t("screens.organizers.empty.title")}</p>
+        {/* プロジェクトが 0 なら立てる先が無いので、ボタンを押せなくして案内を出す */}
+        {noProject ? (
+          <>
+            <Button variant="primary" disabled>
+              {t("screens.organizers.actions.create")}
+            </Button>
+            <NoProject teams={value.teams} />
+          </>
+        ) : (
+          createButton
+        )}
+      </section>
+    );
+  } else {
+    const names = new Map(projects.map((p) => [p.project_id, p.name]));
+    // 「7 日以内」は画面の口の時計で決める（ダミーの mode では、見本の日時と同じ基準のダミーの時計）
+    const sections = sectionsOf(value.organizers, io.clock.epochMs());
+    const list = (rows: OrganizerRow[]) => (
+      <ul className="nd-organizer-list">
+        {rows.map((o) => (
+          <Row key={o.organizer_id} organizer={o} project={names.get(o.project_id)} />
+        ))}
+      </ul>
+    );
+    const shown = [...sections.stopped, ...sections.running, ...sections.ended];
+    // 最後に開いた会話が今も一覧にあればその会話を出す。無ければ、PC とタブレットの幅では先頭の会話を右の段に出し、
+    // スマートフォンの幅では一覧だけを出す（screens.md の R2）
+    const last = lastOpened === null ? undefined : shown.find((o) => o.organizer_id === lastOpened);
+    const selected = last ?? shown.find((o) => o.organizer_id === pinned.current) ?? shown[0];
+    pinned.current = selected?.organizer_id;
+    const opened = last !== undefined && !showList;
+    body = (
+      <div className="nd-organizers" data-state="rows" data-opened={opened ? "" : undefined}>
+        <div className="nd-organizers-list">
+          {sections.stopped.length === 0 ? null : (
+            <section aria-label={t("screens.organizers.items.stopped")} data-section="stopped">
+              <h2>{t("screens.organizers.items.stopped")}</h2>
+              {list(sections.stopped)}
+            </section>
+          )}
+          {sections.running.length === 0 ? null : (
+            <section aria-label={t("screens.organizers.items.running")} data-section="running">
+              <h2>{t("screens.organizers.items.running")}</h2>
+              {list(sections.running)}
+            </section>
+          )}
+          {sections.ended.length === 0 ? null : (
+            <div data-section="ended">
+              <Collapsible heading={t("screens.organizers.items.ended", { count: sections.ended.length })}>{list(sections.ended)}</Collapsible>
+            </div>
+          )}
+        </div>
+        {selected === undefined ? null : (
+          <div className="nd-organizers-chat" data-chat={selected.organizer_id}>
+            {opened ? (
+              <p className="nd-organizers-back">
+                <Button onClick={() => setShowList(true)}>{t("screens.organizers.actions.showList")}</Button>
+              </p>
+            ) : null}
+            <h2>{selected.title}</h2>
+            <Conversation key={selected.organizer_id} route="R2" client={client} io={io} self={self} organizer={selected} returnTo="/" />
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <TopBar title={t("routes.organizers.title")} action={value !== null && value.organizers.length > 0 && !noProject ? createButton : undefined} />
+      {creating ? <CreateForm projects={projects} onCreate={create} onCancel={() => setCreating(false)} /> : null}
+      {left === null ? null : (
+        <section className="nd-form" data-state="unconfirmed">
+          <Button needsConnection={!online} onClick={() => void recheckLeft()}>
+            {t("write.resume.recheck")}
+          </Button>
+          <Button needsConnection={!online} onClick={() => setAnewOpen(true)}>
+            {t("screens.organizers.actions.createAnew")}
+          </Button>
+        </section>
+      )}
+      {leftNote === null ? null : (
+        <p className="nd-note" role="status">
+          {t(leftNote)}
+        </p>
+      )}
+      {read.kind === "rows" && read.failedAt !== null ? <ReloadFailedNotice at={read.failedAt} /> : null}
+      {body}
+      <ConfirmDialog
+        open={blind !== null}
+        title={t("write.blind.title")}
+        body={t("write.blind.body")}
+        confirmLabel={t("write.blind.action")}
+        onConfirm={() => void createAnew()}
+        onClose={() => {
+          blind?.done(null);
+          setBlind(null);
+        }}
+      />
+      <ConfirmDialog
+        open={anewOpen}
+        title={t("write.resume.title")}
+        body={t("write.resume.body")}
+        confirmLabel={t("screens.organizers.actions.createAnew")}
+        onConfirm={() => void startLeftAnew()}
+        onClose={() => setAnewOpen(false)}
+      />
+    </>
+  );
+}

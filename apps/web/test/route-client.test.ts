@@ -268,6 +268,16 @@ describe("createReaders", () => {
     expect(await readers.lists(owner)).toEqual({ kind: "temporary" });
     expect(await readers.target(owner, {} as never)).toBe("temporary");
   });
+
+  it("会話の項目の件の対象は会話の先頭のページを読み直し、404 は値を null にする", async () => {
+    const item = { operation: "organizer_messages.withdraw", targetId: "msg-1", item: { organizer_id: "org-1" } } as never;
+    const send = vi.fn<ApiSender>(async () => page([{ message_id: "msg-1" }], null));
+    const target = { kind: "organizer-messages", targetId: "org-1" };
+    expect(await createReaders(send).target(owner, item)).toEqual({ ...target, value: [{ message_id: "msg-1" }] });
+    expect(send).toHaveBeenCalledWith({ name: "organizer_messages.list", items: [{ organizer_id: "org-1" }] });
+    const gone = createReaders(async () => ({ ...page([], null), result: { ok: true as const, results: [{ ok: false, status: 404 }] as never } }));
+    expect(await gone.target(owner, item)).toEqual({ ...target, value: null });
+  });
 });
 
 describe("createScreenIo", () => {

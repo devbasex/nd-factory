@@ -336,6 +336,8 @@ export type ReadSpec<R extends RouteId, T> = {
   projectId?: string;
   // 画面一覧の「オフライン」の列
   offline?: "readable" | "unreadable";
+  // 読み直しを写しへ置いた後、送る列の件を重ねた写しの値を出す（会話への投稿の先映し。#28 の Task 12）
+  overlaid?: true;
   // サインインの戻り先
   returnTo: string;
   select: (parts: ReadParts) => T;
@@ -485,6 +487,9 @@ export function useScreenRead<R extends RouteId, T>(
   specRef.current = spec;
   // 対象ごとの最後に反映した送信の順番（端末のデータを使えないとき）
   const order = useRef({ sent: 0, applied: 0 });
+  // 表示している値の読み出しの鍵と、その鍵で読み足したページの数。読み直しは同じページの数まで読む
+  const shownKey = useRef("");
+  const depth = useRef({ key: "", pages: 1 });
   const [round, setRound] = useState(0);
   const key = useMemo(
     () => JSON.stringify([spec.reads.map((r) => [r.op, r.item, r.pages, r.perProject]), spec.snapshot, spec.listScope?.projectId]),
@@ -512,12 +517,17 @@ export function useScreenRead<R extends RouteId, T>(
 
   useEffect(() => {
     let alive = true;
+    if (depth.current.key !== key) depth.current = { key, pages: 1 };
+    // この鍵で前に読めた値。読み直しに失敗しても残す
+    const kind = innerRef.current.state.kind;
+    const memory = shownKey.current === key && (kind === "rows" || kind === "empty") ? innerRef.current : null;
     const set = (next: Inner, sync = false) => {
       if (!alive) return;
+      shownKey.current = key;
       if (sync) flushSync(() => setInner(next));
       else setInner(next);
     };
-    void run(specRef.current, client, io, generation, hold, innerRef, order.current, set, () => alive, reload).catch(() => {
+    void run(specRef.current, client, io, generation, hold, innerRef, memory, depth.current.pages, order.current, set, () => alive, reload).catch(() => {
       if (alive && innerRef.current.state.kind === "loading") set({ ...LOADING, state: { kind: "error" } });
     });
     return () => {
@@ -541,7 +551,7 @@ export function useScreenRead<R extends RouteId, T>(
     if (outdated) reload();
   }, [outdated, current, reload]);
   const view = describe(inner, current, hold, spec.select);
-  const loadMore = useMore(spec, client, io, generation, inner, setInner);
+  const loadMore = useMore(spec, client, io, generation, inner, setInner, () => depth.current.pages++);
   return { ...view, reload, loadMore };
 }
 
@@ -581,6 +591,8 @@ async function run<R extends RouteId, T>(
   generation: AuthzGeneration,
   hold: MemoryHold | undefined,
   ref: { current: Inner },
+  memory: Inner | null,
+  depth: number,
   order: { sent: number; applied: number },
   set: Setter,
   alive: () => boolean,
@@ -601,7 +613,8 @@ async function run<R extends RouteId, T>(
       shown = {
         state: { kind: "rows", value: parts, stale: true, failedAt: null, generation: found.generation },
         projects: projectIdsOf(spec.snapshot.kind, found.value),
-        cursors: {},
+        // 読み直しの間も「続き」を残す
+        cursors: memory?.cursors ?? {},
       };
       set(shown);
     }
@@ -610,8 +623,8 @@ async function run<R extends RouteId, T>(
   // 2. つながっていなければ読み直さない
   if (!io.online()) {
     const readable = (spec.offline ?? "readable") === "readable" && device !== null;
-    const memory = ref.current.state.kind === "rows" ? ref.current : null;
-    const base = readable ? shown : memory;
+    const current = ref.current.state.kind === "rows" ? ref.current : null;
+    const base = readable ? shown : current;
     const value = base !== null && base.state.kind === "rows" ? base.state.value : null;
     set({ state: { kind: "offline", value }, projects: base?.projects ?? [], cursors: {} });
     return;
@@ -626,7 +639,11 @@ async function run<R extends RouteId, T>(
 
   const fetched = new Map<string, Fetched>();
   for (const read of spec.reads) {
-    const result = await fetchAll(client, read, read.item, io, spec.returnTo, ticket.owner);
+    const limit = spec.snapshot === undefined ? undefined : kindDefOf(spec.snapshot.kind)?.limit;
+    const result = await fetchAll(client, read, read.item, io, spec.returnTo, ticket.owner, {
+      depth,
+      merge: (rows, page) => mergePage(rows, page, spec.order ?? "append", limit),
+    });
     if (result === "stop" || !alive()) return;
     fetched.set(read.op, result);
   }
@@ -643,8 +660,9 @@ async function run<R extends RouteId, T>(
   // 読み直せなかった。写しを残し、上に「読み直せませんでした」を出す
   if (main.verdict.kind === "error" || main.verdict.kind === "aborted") {
     if (main.verdict.kind === "aborted") return;
-    if (shown !== null && shown.state.kind === "rows") set({ ...shown, state: { ...shown.state, failedAt: io.clock.epochMs() } });
-    else set({ ...LOADING, state: { kind: "error" } });
+    const kept = shown ?? memory;
+    if (kept !== null && kept.state.kind === "rows") set({ ...kept, state: { ...kept.state, failedAt: io.clock.epochMs() } });
+    else if (kept === null) set({ ...LOADING, state: { kind: "error" } });
     return;
   }
 
@@ -653,7 +671,12 @@ async function run<R extends RouteId, T>(
     return;
   }
 
-  const value: Record<string, unknown> = previous === null ? {} : partsOf(ops, previous);
+  // 失効の世代が進む前の値は引き継がない。読めなかった部分に、見られなくなったプロジェクトが新しい世代の値として残る
+  const before =
+    memory !== null && "generation" in memory.state && memory.state.generation === ticket.generation
+      ? (memory.state.value as Record<string, unknown>)
+      : {};
+  const value: Record<string, unknown> = previous === null ? { ...before } : partsOf(ops, previous);
   for (const [op, part] of parts) if (part.kind === "ok") value[op] = part.value;
   const projects = projectIdsOf(spec.snapshot?.kind ?? "section", value);
   const cursors = Object.fromEntries([...fetched].map(([op, f]) => [op, f.cursor]));
@@ -673,8 +696,9 @@ async function run<R extends RouteId, T>(
     });
     if (!alive()) return;
     if (result === "held") set({ ...LOADING, state: { kind: "held" } });
-    // 写しに残った新しい値か、削除の印のとおりの表示へ戻す
+    // 写しに残った新しい値か、削除の印のとおりの表示へ戻す。送る列の件を重ねる画面は、重ねた写しの値を出す
     if (result === "dropped") await showStored(spec, io, ops, set);
+    else if (result === "shown" && spec.overlaid === true) await showOverlaid(spec, io, ops, cursors, set);
     return;
   }
 
@@ -729,8 +753,11 @@ async function fetchAll<R extends RouteId>(
   io: ScreenIo,
   returnTo: string,
   owner: SessionOwner,
+  // 最初のページだけの読み出しで、読み足したページの数まで続きを読むときの重ね方
+  more: { depth: number; merge: (rows: unknown[], page: unknown[]) => unknown[] } = { depth: 1, merge: (rows) => rows },
 ): Promise<Fetched | "stop"> {
   const verb = verbOf(read.op);
+  let pages = 0;
   let rows: unknown[] | null = null;
   let cursor: string | null = null;
   let verdict: ReadVerdict;
@@ -748,9 +775,10 @@ async function fetchAll<R extends RouteId>(
     if (verdict.kind !== "rows" && verdict.kind !== "empty") return { verdict, value: undefined, cursor: null };
     const page = pageOf(verdict);
     if (!Array.isArray(page.value)) return { verdict, value: page.value, cursor: null };
-    rows = rows === null ? page.value : mergePage(rows, page.value, "append", undefined);
+    rows = rows === null ? page.value : read.pages === "all" ? mergePage(rows, page.value, "append", undefined) : more.merge(rows, page.value);
     cursor = page.cursor;
-    if (cursor === null || read.pages !== "all") break;
+    pages += 1;
+    if (cursor === null || (read.pages !== "all" && pages >= more.depth)) break;
   }
   const kind = rows.length === 0 ? "empty" : "rows";
   return { verdict: { kind, results: (verdict as { results: readonly unknown[] }).results }, value: rows, cursor };
@@ -780,6 +808,25 @@ async function applyNotFound<R extends RouteId, T>(
   order.applied = Math.max(order.applied, sent);
   set({ ...LOADING, state: { kind: "notFound" } }, true);
   if (projectId !== undefined) await hold?.hold(projectId);
+}
+
+// 読み直しを写しへ置いた後に、送る列の件を重ねた写しの値を出す。写しを読めなければ、読み直した値の表示のままにする
+async function showOverlaid<R extends RouteId, T>(
+  spec: ReadSpec<R, T>,
+  io: ScreenIo,
+  ops: string[],
+  // 読み直した一覧の続き。重ねた値を出しても読み足せるように残す
+  cursors: Inner["cursors"],
+  set: Setter,
+): Promise<void> {
+  if (io.device === null || spec.snapshot === undefined) return;
+  const found = await io.device.readSnapshot(spec.snapshot.kind, spec.snapshot.targetId);
+  if (found.kind !== "value") return;
+  set({
+    state: { kind: "rows", value: partsOf(ops, found.value), stale: false, failedAt: null, generation: found.generation },
+    projects: projectIdsOf(spec.snapshot.kind, found.value),
+    cursors,
+  });
 }
 
 // apply が退けた応答の後に、写しに残った値を出し直す
@@ -1021,10 +1068,15 @@ function useMore<R extends RouteId, T>(
   generation: AuthzGeneration,
   inner: Inner,
   setInner: (next: Inner) => void,
+  added: () => void,
 ): (() => void) | null {
   const read = spec.reads.find((r) => r.pages === "first" && typeof inner.cursors[r.op] === "string");
   const busy = useRef(false);
   if (read === undefined || inner.state.kind !== "rows" || !io.online()) return null;
+  const limit = spec.snapshot === undefined ? undefined : kindDefOf(spec.snapshot.kind)?.limit;
+  const loaded = inner.state.value[read.op];
+  // 過去へ遡る一覧は、上限まで読んだら、読み足した古い行をすぐ落とすことになる
+  if (spec.order === "prepend" && limit !== undefined && Array.isArray(loaded) && loaded.length >= limit) return null;
   const cursor = inner.cursors[read.op]!;
   return () => {
     if (busy.current) return;
@@ -1035,9 +1087,9 @@ function useMore<R extends RouteId, T>(
         if (ticket === null) return;
         const fetched = await fetchAll(client, { ...read, pages: "first" }, { ...read.item, cursor }, io, spec.returnTo, ticket.owner);
         if (fetched === "stop" || !Array.isArray(fetched.value)) return;
+        added();
         const state = inner.state;
         if (state.kind !== "rows") return;
-        const limit = spec.snapshot === undefined ? undefined : kindDefOf(spec.snapshot.kind)?.limit;
         const prev = state.value[read.op];
         const rows = mergePage(Array.isArray(prev) ? prev : [], fetched.value, spec.order ?? "append", limit);
         const value = { ...state.value, [read.op]: rows };

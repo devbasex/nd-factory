@@ -161,6 +161,15 @@ describe("状態を出す部品", () => {
     expect(failed.host.textContent).toContain("読み直せませんでした");
   });
 
+  it("拒まれた操作の知らせは、つながっていてほかに何も無くても出し、閉じられる", () => {
+    const onDismiss = vi.fn();
+    const notices = [{ key: 3, text: "作り物の知らせ" }];
+    const { host } = render(<OfflineBanner online pending={0} held={0} notices={notices} onDismiss={onDismiss} />);
+    expect(host.querySelector('[role="status"]')?.textContent).toContain("作り物の知らせ");
+    click(buttonNamed(host, "閉じる"));
+    expect(onDismiss).toHaveBeenCalledWith(3);
+  });
+
   it("確定待ちのバッジは期限を出し、押すと取り下げる", () => {
     const onWithdraw = vi.fn();
     const { host } = render(<PendingBadge deadline="2026-01-04T00:00:00.000Z" onWithdraw={onWithdraw} />);

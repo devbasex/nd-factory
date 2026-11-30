@@ -57,7 +57,6 @@ export function frameClientOf(send: ApiSender): RouteClient<"frame"> {
 }
 
 // そのルートの、画面一覧の表の操作だけを受けるクライアント
-/** 後の単位の画面が使う。今はテストだけが使う @internal */
 export function routeClientOf<R extends RouteId>(route: R, send: ApiSender): RouteClient<R> {
   return clientOf(route, send);
 }
@@ -128,7 +127,7 @@ export function roleFor(route: RouteId, params: RouteParams, teams: TeamsRead, p
 type TimeRead = Awaited<ReturnType<typeof readApiTime>>;
 
 // 画面が使う認証の扱い。照合とサインインのやり直しは起動の組み立てが持つ
-type ScreenAuth = {
+export type ScreenAuth = {
   current(): SessionOwner | null;
   isCurrent(owner: SessionOwner): Promise<boolean>;
   refresh(): Promise<boolean>;
@@ -136,7 +135,6 @@ type ScreenAuth = {
   sessionEnded(owner: SessionOwner): Promise<void>;
 };
 
-/** 後の単位の画面が使う。今はテストだけが使う @internal */
 export type ScreenIo = {
   online(): boolean;
   // 送り直しの直前に API の時刻を読む。つながっていなければ読まずに null
@@ -147,7 +145,6 @@ export type ScreenIo = {
   clock: Clock;
 };
 
-/** 後の単位の画面が使う。今はテストだけが使う @internal */
 export type ScreenIoDeps = {
   send: ApiSender;
   online: () => boolean;
@@ -159,7 +156,6 @@ export type ScreenIoDeps = {
 };
 
 // 画面の読み書きが使う口を 1 つにまとめる。送信の口は時刻の読み出しの中に閉じ、画面へは渡さない
-/** 後の単位の画面が使う。今はテストだけが使う @internal */
 export function createScreenIo(d: ScreenIoDeps): ScreenIo {
   return {
     online: d.online,
@@ -169,3 +165,25 @@ export function createScreenIo(d: ScreenIoDeps): ScreenIo {
     clock: d.clock,
   };
 }
+
+// 枠の操作の読み出しと今のルートから作る、枠と画面が読む値
+export type FrameState = {
+  counts: { waiting: number; stopped: number } | null;
+  // 読み込み中と、teams.list と projects.list のどちらも読めないときは null
+  places: readonly { to: string; name: string }[] | null;
+  sprintsPath: string | null;
+  // 画面の対象のチームの、自分の席の役割。R8 は割り当て先のチームを決める projects.get の結果を渡し、ほかのルートは null を渡す。
+  // 対象は前に開いたチームでなく、そのルートの対象だけで決める（roleFor）
+  role(project: ProjectRead | null): Role;
+};
+
+// ルートごとの機能の画面が受ける値（#28 の詳細設計の「機能の画面」）。self は起動が読んだ自分の利用者の ID で、
+// 読めなければ null。立てた人だけに出す操作（R2・R15 の入力欄など）を、結果の行の created_by と照らして決める
+export type RouteScreenProps<R extends RouteId> = {
+  client: RouteClient<R>;
+  io: ScreenIo;
+  role: Role;
+  frame: FrameState;
+  self: string | null;
+  params: RouteParams;
+};

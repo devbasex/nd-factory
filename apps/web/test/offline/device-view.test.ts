@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { createClock } from "@nd-factory/core/clock";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createDeviceView, type DeviceViewDeps } from "../../src/app/device-view.ts";
+import { createDeviceView, type DeviceViewDeps, STATE_TARGET } from "../../src/app/device-view.ts";
 import { AUTHZ_GENERATION_KEY, generationStoreOf } from "../../src/offline/authz-generation.ts";
 import type { ListResult, ScreenRead } from "../../src/offline/sync.ts";
 import { NOW, OPS, sendSetup } from "./send-support.ts";
@@ -303,11 +303,136 @@ describe("画面の読み書きの入口", () => {
     t.db.close();
   });
 
-  it("画面の入口の press は送る列へ置く", async () => {
+  it("画面の入口の press は送る列へ置き、件の答えの ID を返す", async () => {
     const t = await setup();
     await t.connect(false);
-    await t.view.screen.press(t.draft("q-1"));
-    expect(t.view.snapshot().pending).toHaveLength(1);
+    const tag = await t.view.screen.press(t.draft("q-1"));
+    expect(t.view.snapshot().pending).toEqual([expect.objectContaining({ answerTag: tag })]);
+    t.db.close();
+  });
+
+  // 会話の写し（organizer_messages.list の行の並び）を置く
+  const conversation = (rows: unknown[]): Extract<ScreenRead, { kind: "ok" }> => ({
+    kind: "ok",
+    snapshots: [{ kind: "organizer-messages", targetId: "org-1", value: rows }],
+    lists: [],
+    missing: [],
+  });
+  const posted = () =>
+    drafted({ operation: "organizer_messages.create", targetId: "org-1", projectId: "p-example", input: { kind: "question", body: "作り物の質問" } });
+
+  it("会話への投稿は、件を足すのと同じトランザクションで会話の写しの末尾に答えの ID つきの行を先映しする", async () => {
+    const t = await setup();
+    await t.connect(true);
+    const { screen } = t.view;
+    const row = { message_id: "msg-1", project_id: "p-example", kind: "answer", body: "作り物の答え" };
+    await screen.apply((await screen.begin())!, conversation([row]), [{ project: "p-example" }], () => {});
+    await t.connect(false);
+    const tag = (await screen.press(posted()))!;
+    const found = await screen.readSnapshot("organizer-messages", "org-1");
+    expect(found).toMatchObject({ kind: "value", value: [row, { answer_tag: tag, message_id: null, kind: "question", body: "作り物の質問" }] });
+    // 読み直して写しを置き換えても、送る列にある間は重ねる
+    await screen.apply((await screen.begin())!, conversation([row]), [{ project: "p-example" }], () => {});
+    expect(await screen.readSnapshot("organizer-messages", "org-1")).toMatchObject({ value: [row, { answer_tag: tag }] });
+    // 送る前に取り下げると、送る列の件も先映しした行も消える
+    expect(await screen.withdraw(tag, { organizerId: "org-1", projectId: "p-example" })).toBe("removed");
+    expect(await t.db.count("outbox")).toBe(0);
+    expect(await screen.readSnapshot("organizer-messages", "org-1")).toMatchObject({ value: [row] });
+    t.db.close();
+  });
+
+  it("先映しした行を足す・外す書き込みは、写しの受け取った時刻を変えない（14 日の期限を延ばさない）", async () => {
+    const t = await setup();
+    await t.connect(true);
+    const { screen } = t.view;
+    const row = { message_id: "msg-1", project_id: "p-example", kind: "answer", body: "作り物の答え" };
+    await screen.apply((await screen.begin())!, conversation([row]), [{ project: "p-example" }], () => {});
+    await t.connect(false);
+    t.state.wall = NOW + 86_400_000;
+    const tag = (await screen.press(posted()))!;
+    expect(await screen.readSnapshot("organizer-messages", "org-1")).toMatchObject({ receivedAt: NOW });
+    await screen.withdraw(tag, { organizerId: "org-1", projectId: "p-example" });
+    expect(await screen.readSnapshot("organizer-messages", "org-1")).toMatchObject({ receivedAt: NOW, value: [row] });
+    t.db.close();
+  });
+
+  it("最後に開いた会話を画面の状態として端末のキャッシュに置き、読み出せる", async () => {
+    const t = await setup();
+    await t.connect(true);
+    const { screen } = t.view;
+    await screen.apply((await screen.begin())!, conversation([]), [{ project: "p-example" }], () => {});
+    await screen.remember("last-conversation", { organizer_id: "org-1", project_id: "p-example" });
+    expect(await screen.readSnapshot("last-conversation", STATE_TARGET)).toMatchObject({
+      kind: "value",
+      value: { organizer_id: "org-1", project_id: "p-example" },
+    });
+    t.db.close();
+  });
+
+  it("空の会話へ投稿した写しはプロジェクトのタグを持ち、見る権限を失うと消える", async () => {
+    const t = await setup();
+    await t.connect(true);
+    const { screen } = t.view;
+    await screen.apply((await screen.begin())!, conversation([]), [{ project: "p-example" }], () => {});
+    await t.connect(false);
+    await screen.press(posted());
+    const stop = t.view.start();
+    expect(await screen.readSnapshot("organizer-messages", "org-1")).toMatchObject({
+      value: [{ project_id: "p-example", organizer_id: "org-1" }],
+    });
+    t.deps.readers.projects = async () => found([]);
+    await t.connect(true);
+    expect(await screen.readSnapshot("organizer-messages", "org-1")).toEqual({ kind: "none" });
+    stop();
+    t.db.close();
+  });
+
+  it("取り下げは写しに先映しして読み直しでも重ね、送る列から無くなるまで送り終わりを知らせない", async () => {
+    const t = await setup();
+    await t.connect(true);
+    const { screen } = t.view;
+    const row = { message_id: "msg-1", project_id: "p-example", kind: "instruction", body: "作り物の指示", withdrawn_at: null };
+    await screen.apply((await screen.begin())!, conversation([row]), [{ project: "p-example" }], () => {});
+    await t.connect(false);
+    const draft = drafted({ operation: "organizer_messages.withdraw", targetId: "msg-1", projectId: "p-example", input: {} });
+    await screen.press({ ...draft, item: { message_id: "msg-1", organizer_id: "org-1" } });
+    const withdrawn = { value: [{ message_id: "msg-1", withdrawn_at: new Date(NOW).toISOString() }] };
+    expect(await screen.readSnapshot("organizer-messages", "org-1")).toMatchObject(withdrawn);
+    await screen.apply((await screen.begin())!, conversation([row]), [{ project: "p-example" }], () => {});
+    expect(await screen.readSnapshot("organizer-messages", "org-1")).toMatchObject(withdrawn);
+    let done = false;
+    const sent = screen.sent("org-1").then(() => void (done = true));
+    const stop = t.view.start();
+    await t.view.refresh();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(done).toBe(false);
+    await t.connect(true);
+    await sent;
+    expect(await t.db.count("outbox")).toBe(0);
+    stop();
+    t.db.close();
+  });
+
+  it("送り終えた後の投稿をつながっているときに取り下げると、30 秒を待たずに送る", async () => {
+    const t = await setup();
+    await t.connect(true);
+    const { screen } = t.view;
+    const row = { message_id: "msg-1", answer_tag: "tag-sent", project_id: "p-example", kind: "instruction", body: "作り物の指示", withdrawn_at: null };
+    await screen.apply((await screen.begin())!, conversation([row]), [{ project: "p-example" }], () => {});
+    await expect(screen.withdraw("tag-sent", { organizerId: "org-1", projectId: "p-example" })).resolves.toBe("enqueued");
+    await t.view.idle();
+    expect(t.writes()).toHaveLength(1);
+    expect(await t.db.count("outbox")).toBe(0);
+    t.db.close();
+  });
+
+  it("会話の写しが無ければ先映しせずに件だけを送る列へ置く", async () => {
+    const t = await setup();
+    await t.connect(false);
+    const tag = await t.view.screen.press(posted());
+    expect(tag).not.toBeNull();
+    expect(await t.db.count("outbox")).toBe(1);
+    expect(await t.view.screen.readSnapshot("organizer-messages", "org-1")).toEqual({ kind: "none" });
     t.db.close();
   });
 });

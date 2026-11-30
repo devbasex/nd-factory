@@ -4,6 +4,7 @@ import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import type { CallOptions, RouteClient, ScreenIo } from "../../app/operations.ts";
 import type { ApiReply } from "../../offline/api-transport.ts";
+import { WITHDRAW } from "../../offline/conversation.ts";
 import { buildItem } from "../../offline/item-build.ts";
 import { missingChecks, operationClassOf } from "../../offline/operation-classes.ts";
 import type { Draft } from "../../offline/outbox.ts";
@@ -416,12 +417,17 @@ export function createUnconfirmedStore(d: UnconfirmedStoreDeps): UnconfirmedStor
 
 // ---- 書き込み ----
 
+// 冪等キーを持たないが、繰り返し送っても結果が増えない操作。会話の項目の取り下げは、渡す前で取り下げ前の項目にだけ
+// 掛かる（docs/design/organizer.md の「会話の項目」）。結果が分からなくても記録を残さず、押し直せるようにする
+const REPEATABLE: ReadonlySet<string> = new Set([WITHDRAW]);
+
 export type WriteOutcome =
   // item は createOperationClient が検証した成功のアイテム。tokenLost は 1 度だけ返す値を受け取れなかった
   | { kind: "confirmed"; item: Record<string, unknown>; tokenLost?: true }
   | { kind: "rejected"; status: number; reason: string; retryAfter: string | null }
   | { kind: "unconfirmed"; row: RereadRow; state: unknown; pending: UnconfirmedWrite; checkAt?: RouteId }
-  | { kind: "queued" }
+  // answerTag は送る列に置いた件の答えの ID。会話の先映しした行の取り下げ（ScreenDevice.withdraw）に使う
+  | { kind: "queued"; answerTag: string }
   | { kind: "pending" }
   | { kind: "offline" }
   | { kind: "aborted" }
@@ -658,6 +664,10 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
       await passDenied(def, built.item, verdict, ticket);
       return { kind: "rejected", status: verdict.status, reason: verdict.reason, retryAfter: verdict.retryAfter } as const;
     }
+    if (REPEATABLE.has(def.name)) {
+      await store.settle(claim);
+      return { kind: "unconfirmed", row: "unknown", state: undefined, pending: current } as const;
+    }
     await store.update(claim, current);
     // キーを持たない操作は送り直さず、対象を読み直す
     if (built.idempotencyKey === null) return stopAndReread(claim, current, built.item);
@@ -695,8 +705,10 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
         localId: built.localId,
         idempotencyKey: built.idempotencyKey,
       };
-      await device.press(draft);
-      return cls.class === "queued" ? { kind: "queued" } : { kind: "pending" };
+      const answerTag = await device.press(draft);
+      // 端末に保存できなかった。結果は端末の帯の結果の一覧に出る
+      if (answerTag === null) return { kind: "failed" };
+      return cls.class === "queued" ? { kind: "queued", answerTag } : { kind: "pending" };
     }
     return direct(def, built, values, ctx, anew);
   }

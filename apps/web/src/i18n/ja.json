@@ -104,7 +104,8 @@
     "held_one": "送れなかった操作が {{count}} 件あります",
     "held_other": "送れなかった操作が {{count}} 件あります",
     "reloadFailed": "読み直せませんでした（{{time}}）",
-    "showHeld": "内容を確認する"
+    "showHeld": "内容を確認する",
+    "rejected": "「{{operation}}」は受け付けられませんでした: {{reason}}"
   },
   "pending": {
     "waiting": "つながってから確定",
@@ -130,7 +131,19 @@
       "not_found": "見つからないか、見る権限がありません",
       "role_insufficient": "この操作をする役割がありません",
       "version_mismatch": "ほかで先に変わりました",
-      "state_mismatch": "状態が変わりました"
+      "state_mismatch": "状態が変わりました",
+      "delegation_ended": "専用の委任が切れたため止まりました",
+      "creator_lost_access": "立てた人がプロジェクトを見られなくなったため止まりました",
+      "project_transferred": "プロジェクトの割り当てが移ったため止まりました",
+      "usage_limit": "使える量の上限で止まりました",
+      "organizer_limit": "動かせるオーガナイザーの数の上限です",
+      "start_failed": "起動できませんでした",
+      "machine_offline": "手元のマシンが止まっています",
+      "already_delivered": "オーガナイザーへ渡した後なので取り下げられません",
+      "organizer_owner_only": "オーガナイザーを立てた人だけが操作できます",
+      "project_transfer_in_progress": "プロジェクトの割り当てを移している途中です",
+      "credential_rotation_in_progress": "資格情報を差し替えている途中です",
+      "monthly_cap_reached": "今月の上限額に達しています"
     }
   },
   "held": {
@@ -178,5 +191,137 @@
     "expired": "期限が過ぎたため送りませんでした",
     "saveFailed": "保存できませんでした",
     "checkMissing": "読んだときの内容がそろっていないため、保存しませんでした。対象を開き直してから、もう一度操作してください"
+  },
+  "screens": {
+    "organizers": {
+      "empty": {
+        "title": "オーガナイザーがありません",
+        "createProject": "オーガナイザーを立てるには、先にプロジェクトを作ってください",
+        "createProjectIn": "{{team}} にプロジェクトを作る",
+        "askOwner": "オーガナイザーを立てるにはプロジェクトが要ります。チームの持ち主にプロジェクトの作成を頼んでください"
+      },
+      "actions": {
+        "create": "オーガナイザーを立てる",
+        "showList": "一覧を出す",
+        "createAnew": "新しく立てる"
+      },
+      "items": {
+        "stopped": "止まったもの",
+        "running": "動いているもの",
+        "ended_one": "終わったもの（{{count}} 件）",
+        "ended_other": "終わったもの（{{count}} 件）",
+        "endedAt": "終わった時刻",
+        "waiting_one": "承認待ち {{count}} 件",
+        "waiting_other": "承認待ち {{count}} 件"
+      },
+      "states": {
+        "stopped": "止まった",
+        "paused": "休止中",
+        "ended": "終わった",
+        "waiting": "入力待ち",
+        "responding": "応答中",
+        "createFailed": "オーガナイザーを立てられませんでした",
+        "createUnconfirmed": "オーガナイザーを立てられたかどうかを確かめられませんでした。一覧を読み直したので、立っていなければもう一度立ててください"
+      }
+    },
+    "organizerChat": {
+      "kinds": {
+        "instruction": "指示",
+        "question": "質問",
+        "issue_request": "起票の依頼"
+      },
+      "states": {
+        "unsent": "未送信",
+        "cached": "キャッシュ中",
+        "delivered": "渡した",
+        "creatorOnly": "立てた人だけが送れます",
+        "sendFailed": "送れませんでした",
+        "sendUnconfirmed": "オーガナイザーへ届いたかどうかを確かめられませんでした。会話を読み直したので、届いていなければもう一度送ってください",
+        "withdrawFailed": "取り下げられませんでした",
+        "withdrawHeld": "送信が始まっていたため取り下げられませんでした。オーガナイザーへ届いたかどうかを「送れなかった操作」の一覧で確かめてください",
+        "withdrawUnconfirmed": "送り終えた直後のため、まだ取り下げられません。会話を読み直してから、もう一度取り下げてください",
+        "notFound": "見つからないか、見る権限がありません"
+      },
+      "actions": {
+        "send": "送る",
+        "withdraw": "取り下げる",
+        "older": "古い項目を読む",
+        "menu": "その他の操作",
+        "withdrawWithReason": "理由を添えて取り下げる"
+      },
+      "items": {
+        "flow": "会話",
+        "sprint": "スプリントの詳細を開く",
+        "approval": "承認待ち",
+        "question": "問い",
+        "answered": "答えた",
+        "openApproval": "承認の画面を開く",
+        "openQuestion": "問いの画面を開く",
+        "approveElsewhere": "承認は承認の画面のボタンで行います",
+        "waiting_one": "承認待ち {{count}} 件",
+        "waiting_other": "承認待ち {{count}} 件"
+      },
+      "withdrawDialog": {
+        "title": "理由を添えて取り下げる",
+        "body": "この項目を取り下げます。理由は書かなくても取り下げられます"
+      },
+      "stateChanges": {
+        "paused": "休止しました",
+        "stopped": "止まりました",
+        "resumed": "再開しました",
+        "ended": "終わりました"
+      }
+    }
+  },
+  "fields": {
+    "organizer_messages_create": {
+      "kind": {
+        "label": "送る種類",
+        "required": "送る種類を選んでください",
+        "invalid": "送る種類を選び直してください"
+      },
+      "body": {
+        "label": "本文",
+        "required": "本文を書いてください",
+        "tooLong": "本文が長すぎます",
+        "invalid": "本文を書き直してください"
+      }
+    },
+    "organizer_messages_withdraw": {
+      "reason": {
+        "label": "取り下げる理由（任意）",
+        "required": "理由を書いてください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を書き直してください"
+      }
+    },
+    "organizers_create": {
+      "project_id": {
+        "label": "プロジェクト",
+        "required": "プロジェクトを選んでください",
+        "invalid": "プロジェクトを選び直してください"
+      },
+      "title": {
+        "label": "題",
+        "required": "題を書いてください",
+        "tooLong": "題が長すぎます",
+        "invalid": "題を書き直してください"
+      }
+    }
+  },
+  "write": {
+    "blind": {
+      "title": "前の操作の結果を確かめられていません",
+      "body": "この端末では前に送った操作の結果を確かめられないため、新しく送ると二重に届くことがあります。新しく送りますか",
+      "action": "新しく送る"
+    },
+    "busy": "別のタブで、同じ操作の結果を確かめています。しばらくしてから、もう一度操作してください",
+    "resume": {
+      "note": "前に送った同じ操作の結果を、まだ確かめていません。結果を確かめ直すか、新しく送ってください",
+      "recheck": "確かめ直す",
+      "anew": "新しく送る",
+      "title": "前の操作が届いているかもしれません",
+      "body": "前に送った操作がサーバーへ届いていると、新しく送った分と合わせて二重になります。新しく送りますか"
+    }
   }
 }

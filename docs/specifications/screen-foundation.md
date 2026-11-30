@@ -203,7 +203,7 @@
 | `loading.tsx` | 読み込み中 | 動く・動きを減らす |
 | `error-notice.tsx` | エラーの表示 | やり直せる・やり直せない |
 | `confirm-dialog.tsx` | 確認のダイアログ | 開・閉 |
-| `offline-banner.tsx` | オフラインの帯 | 出ない・オフライン・読み直せない・保留あり |
+| `offline-banner.tsx` | オフラインの帯 | 出ない・オフライン・読み直せない・保留あり・拒まれた操作の知らせあり（閉じられる） |
 | `pending-badge.tsx` | 確定待ちのバッジ | 確定待ち・結果未確認 |
 | `action-result.tsx` | 操作の結果 | 成功（`status`）・失敗（`alert`） |
 | `time-text.tsx` | 時刻 | 相対・絶対 |
@@ -223,7 +223,7 @@
   | アプリと同じオリジンで、パスが画面マップに合う | 画面の中のリンク（パス・クエリ・ハッシュ） | 同じ |
   | オリジンが `https://github.com` | 新しいタブの外のリンク（`rel="noopener noreferrer"`） | 同じ |
   | ほかの `https:` | 文字だけ | 新しいタブの外のリンク |
-- 確認のダイアログは `<dialog>` の `showModal` を使い、フォーカスを中に留め、Esc で確定せずに閉じる
+- 確認のダイアログは `<dialog>` の `showModal` を使い、フォーカスを中に留め、Esc で確定せずに閉じる。確定の前に書く欄（取り下げの理由など）を置け、開くと欄があれば欄に、無ければ最初のボタンにフォーカスを移す
 
 ### 見た目の値
 
@@ -284,7 +284,7 @@ mode `dummy` のビルド（`vite build --mode dummy`）のときだけ、起動
 
 ダミーの mode は、端末のデータベースと送る列とそろえ方の本物の部品を使い、送り先だけを作り物にする（`src/dummy/device.ts`）。`connection=pending` の確定待ちの 1 件は、共通の組み立て（`src/offline/item-build.ts` の `buildItem`）で組んで置く。対象の ID の末尾が `-closed` なら `state_mismatch`、`-changed` なら `version_mismatch` で確定待ちを拒む。
 
-枠の送信の口（ダミーのクライアントの `frameSend`。起動の組み立ての `sender` が返す）は、上の選び方で、生成したサンプル（`packages/contracts/generated/dummy/<操作>.json`）を返す。今サンプルを持つのは形を書いた `teams.list`・`projects.list`・`waiting_counts.get` だけで、ほかの操作には要求全体の 503 `unavailable` を返す。`teams.list` は `role` の値に合う役割別の見本（どのチームも `my_role` が `owner` か `member`）を返す。
+枠の送信の口（ダミーのクライアントの `frameSend`。起動の組み立ての `sender` が返す）は、上の選び方で、生成したサンプル（`packages/contracts/generated/dummy/<操作>.json`）を返す。今サンプルを持つのは形を書いた `teams.list`・`projects.list`・`waiting_counts.get`・`organizers.list`・`organizers.get`・`organizers.create`・`organizer_messages.list`・`organizer_messages.create`・`organizer_messages.withdraw` だけで、ほかの操作には要求全体の 503 `unavailable` を返す。ダミーの端末のデータは、仮の画面の操作のほかの送る列の件をこの送信の口（書いた後の記録つき）へ回し、そろえ方の見られるプロジェクトとチームも、この送信の口で読んだ見本の一覧に仮の画面の操作の対象を足して決める（見本の一覧が 404 なら仮の画面の操作の対象だけ、一時の失敗はそのまま返す）。ダミーの送信の口の応答と端末のデータの持ち主は、同じダミーのセッション（`DUMMY_SESSION`）を指す。`teams.list` は `role` の値に合う役割別の見本（どのチームも `my_role` が `owner` か `member`）を返す。
 
 #### 本番の成果物の検査
 
@@ -360,6 +360,8 @@ API の CORS は `Date` ヘッダーを公開する（`infra/lib/app-stack.ts` �
 - 型の絞りは、渡されたクライアントを通した呼び出ししか縛らない。そこで、`src/screens/` の下のファイルが汎用のクライアントと送信を値として import すると、依存関係の検査（`npm run deps-check`）が規則 `screens-use-route-client-only` で落とす
 - `createScreenIo` は、画面の読み書きが使う口（つながり・API の時刻の読み出し・端末のデータの入口・認証の扱い・時計）を 1 つにまとめる。時刻の読み出しは、つながっているときだけ送信の口で `projects.list` の最初のページを読み、応答の `Date` を返す。つながっていなければ読まずに `null` を返す。画面には送信の口を渡さない。端末のデータを使えないときは、端末のデータの入口を `null` にする
 - `roleFor` は、対象のチームの `teams.list` の行の `my_role`（`owner`・`member`）を返す。対象は、R8 ではプロジェクトの割り当て先のチーム（`projects.get` の結果の `team_id`）、R9〜R13 ではルートの `teamId` である。ほかのルート、対象の行を読む前・読めないとき・行が無いとき・知らない役割の値は `unknown` を返す
+- 機能の画面は `RouteScreenProps<R>`（ルートごとのクライアント・画面の口・対象のチームの役割・枠のデータ・自分の利用者の ID・ルートの値）を受ける。App はルートごとに `routeClientOf` でクライアントを作り、画面の口（`createScreenIo`）を、起動が返した API の出所のセッションで照合する認証の扱いと、端末のデータを開いた後の端末のデータの入口から作る。ダミーの mode は、ダミーのセッションで照合する認証の扱いとダミーの時計を起動の組み立てから渡す（`AppDeps.screenAuth`・`AppDeps.clock`）。今、機能の画面を出すのは R2（オーガナイザーの一覧）・R14・R15（オーガナイザーの会話）で、ほかのルートは仮の画面を出す
+- 自分の利用者の ID は、起動が読んだ利用者の行（`users-client.ts` の `UserRow` の `id`）で、読めなければ `null` である。R2・R15 は、これと結果の行の `created_by` を照らして、立てた人にだけ会話の入力欄と取り下げを出す。会話は、開いたときと末尾の項目が変わったときに最新へ送り、入力欄を会話の下端に固定する。取り下げは 1 手の「取り下げる」と、項目のメニューの「理由を添えて取り下げる」（理由の欄は任意）の 2 つである。ダミーの利用者の ID は、見本のオーガナイザーを立てた人と同じ値（`SAMPLE_SELF_ID`）である
 
 ### 入力の検査
 

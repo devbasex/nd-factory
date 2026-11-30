@@ -10,7 +10,7 @@ import { buildItem } from "../../src/offline/item-build.ts";
 import { createOutbox, type Outbox, type OutboxBody, type OutboxItem, outboxRowOf } from "../../src/offline/outbox.ts";
 import { classifyResult, createSender, type Round, type SendEvent } from "../../src/offline/send.ts";
 import { z } from "zod";
-import { denied, json, NOW, OPS, ok, sendSetup } from "./send-support.ts";
+import { ACCESS_LOST, denied, json, NOW, OPS, ok, sendSetup } from "./send-support.ts";
 import { freshIndexedDb } from "./support.ts";
 
 beforeEach(freshIndexedDb);
@@ -58,6 +58,18 @@ describe("段 2 の結果の判定", () => {
       stop: true,
     });
     expect(classify({ cls: operationClassOf("users.update"), idempotent: false, reply: reply(503) })).toBe("retry");
+  });
+
+  it("権限の喪失を示さない理由の 403 は、初回も再送も対象を保留の並びに足さない", () => {
+    const input = {
+      cls: operationClassOf("organizer_messages.withdraw"),
+      idempotent: false,
+      hasInput: false,
+      reply: reply(200, { status: 403, reason: "organizer_owner_only" }),
+      keepsAccess: (reason: string) => reason === "organizer_owner_only",
+    };
+    expect(classifyResult({ ...input, resent: false })).toMatchObject({ kind: "reject", deny: false });
+    expect(classifyResult({ ...input, resent: true })).toMatchObject({ kind: "unknown", deny: false });
   });
 
   it("入力を持たないキャッシュして送るの拒否は保留にしない", () => {
@@ -166,8 +178,8 @@ async function setup() {
       }
       return read;
     },
-    prepareReplace: async (guard, kind, targetId, value, fetchSeq) => {
-      const write = await t.cache.prepareReplace(guard, kind, targetId, value, fetchSeq);
+    prepareReplace: async (guard, kind, targetId, value, fetchSeq, receivedAt) => {
+      const write = await t.cache.prepareReplace(guard, kind, targetId, value, fetchSeq, receivedAt);
       const conflicts = hooks.conversationConflicts ?? 0;
       if (conflicts > 0) {
         hooks.conversationConflicts = conflicts - 1;
@@ -361,12 +373,24 @@ describe("送る列を送る", () => {
     const t = await setup();
     await t.enqueue("questions.answer", "first");
     await t.enqueue("questions.answer", "second");
-    t.replies.push(() => denied(403, "role_insufficient"));
+    // 要求全体の理由（scope_insufficient など）は要素の結果に出ないので、操作が宣言した印の無い 403 を使う
+    t.replies.push(() => denied(403, ACCESS_LOST));
     expect(await t.run()).toBe("done");
     expect(t.counts.reconfirm).toBe(1);
     expect(t.sent()).toEqual(["first", "second"]);
     expect(await t.held()).toEqual(["rejected"]);
     expect((await prepareGuard(t.db, t.owner))!.authz!.denied.map((d) => d.id)).toEqual(["p-example"]);
+    t.db.close();
+  });
+
+  it("権限の喪失を示さない印のある 403 は、対象の表示を保留せず、確かめ直さない", async () => {
+    const t = await setup();
+    await t.enqueue("questions.answer", "first");
+    t.replies.push(() => denied(403, "role_insufficient"));
+    expect(await t.run()).toBe("done");
+    expect(t.counts.reconfirm).toBe(0);
+    expect(await t.held()).toEqual(["rejected"]);
+    expect((await prepareGuard(t.db, t.owner))!.authz?.denied ?? []).toEqual([]);
     t.db.close();
   });
 
@@ -482,7 +506,7 @@ describe("取り下げ", () => {
       guard,
       "organizer-messages",
       "org-1",
-      { items: [{ answer_tag: answerTag }] },
+      [{ answer_tag: answerTag }],
       await nextSeq(t.db),
     ))!;
     const tx = t.db.transaction(["keys", "login", "snapshots", "outbox", "held", "authz"], "readwrite");

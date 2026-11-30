@@ -104,7 +104,8 @@
     "held_one": "{{count}} operation could not be sent",
     "held_other": "{{count}} operations could not be sent",
     "reloadFailed": "Could not refresh ({{time}})",
-    "showHeld": "Review"
+    "showHeld": "Review",
+    "rejected": "\"{{operation}}\" was not accepted: {{reason}}"
   },
   "pending": {
     "waiting": "Confirms when online",
@@ -130,7 +131,19 @@
       "not_found": "Not found, or you do not have access",
       "role_insufficient": "Your role does not allow this",
       "version_mismatch": "This was changed elsewhere",
-      "state_mismatch": "The state has changed"
+      "state_mismatch": "The state has changed",
+      "delegation_ended": "Stopped because its delegation ended",
+      "creator_lost_access": "Stopped because the person who started it can no longer view the project",
+      "project_transferred": "Stopped because the project was transferred",
+      "usage_limit": "Stopped at the usage limit",
+      "organizer_limit": "The limit of running organizers is reached",
+      "start_failed": "Could not start",
+      "machine_offline": "The local machine is offline",
+      "already_delivered": "It was already delivered to the organizer, so it cannot be withdrawn",
+      "organizer_owner_only": "Only the person who started this organizer can do this",
+      "project_transfer_in_progress": "The project is being transferred",
+      "credential_rotation_in_progress": "Credentials are being rotated",
+      "monthly_cap_reached": "The monthly spending cap is reached"
     }
   },
   "held": {
@@ -178,5 +191,137 @@
     "expired": "Not sent because it expired",
     "saveFailed": "Could not save",
     "checkMissing": "Not saved because the details read with the item are incomplete. Reopen the item and try again"
+  },
+  "screens": {
+    "organizers": {
+      "empty": {
+        "title": "No organizers yet",
+        "createProject": "Create a project before you start an organizer",
+        "createProjectIn": "Create a project in {{team}}",
+        "askOwner": "An organizer needs a project. Ask a team owner to create one"
+      },
+      "actions": {
+        "create": "Start an organizer",
+        "showList": "Show the list",
+        "createAnew": "Start a new one"
+      },
+      "items": {
+        "stopped": "Stopped",
+        "running": "Running",
+        "ended_one": "Ended ({{count}})",
+        "ended_other": "Ended ({{count}})",
+        "endedAt": "Ended",
+        "waiting_one": "{{count}} waiting for approval",
+        "waiting_other": "{{count}} waiting for approval"
+      },
+      "states": {
+        "stopped": "Stopped",
+        "paused": "Paused",
+        "ended": "Ended",
+        "waiting": "Waiting for input",
+        "responding": "Responding",
+        "createFailed": "Could not start the organizer",
+        "createUnconfirmed": "Could not confirm whether the organizer was started. The list was reloaded; if it is not there, start it again"
+      }
+    },
+    "organizerChat": {
+      "kinds": {
+        "instruction": "Instruction",
+        "question": "Question",
+        "issue_request": "Issue request"
+      },
+      "states": {
+        "unsent": "Not sent",
+        "cached": "Cached",
+        "delivered": "Delivered",
+        "creatorOnly": "Only the person who started this organizer can send",
+        "sendFailed": "Could not send",
+        "sendUnconfirmed": "Could not confirm whether it reached the organizer. The conversation was reloaded; if it is not there, send it again",
+        "withdrawFailed": "Could not withdraw",
+        "withdrawHeld": "Could not withdraw because sending had already started. Check whether it reached the organizer in \"Operations that were not sent\"",
+        "withdrawUnconfirmed": "It was just sent, so it cannot be withdrawn yet. Reload the conversation and try again",
+        "notFound": "Not found, or you do not have permission to view it"
+      },
+      "actions": {
+        "send": "Send",
+        "withdraw": "Withdraw",
+        "older": "Load older items",
+        "menu": "More actions",
+        "withdrawWithReason": "Withdraw with a reason"
+      },
+      "items": {
+        "flow": "Conversation",
+        "sprint": "Open the sprint",
+        "approval": "Waiting for approval",
+        "question": "Question",
+        "answered": "Answered",
+        "openApproval": "Open the approval",
+        "openQuestion": "Open the question",
+        "approveElsewhere": "Approve with the buttons on the approval screen",
+        "waiting_one": "{{count}} waiting for approval",
+        "waiting_other": "{{count}} waiting for approval"
+      },
+      "withdrawDialog": {
+        "title": "Withdraw with a reason",
+        "body": "This item will be withdrawn. The reason is optional"
+      },
+      "stateChanges": {
+        "paused": "Paused",
+        "stopped": "Stopped",
+        "resumed": "Resumed",
+        "ended": "Ended"
+      }
+    }
+  },
+  "fields": {
+    "organizer_messages_create": {
+      "kind": {
+        "label": "Kind",
+        "required": "Choose a kind",
+        "invalid": "Choose the kind again"
+      },
+      "body": {
+        "label": "Message",
+        "required": "Write a message",
+        "tooLong": "The message is too long",
+        "invalid": "Rewrite the message"
+      }
+    },
+    "organizer_messages_withdraw": {
+      "reason": {
+        "label": "Reason for withdrawing (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
+      }
+    },
+    "organizers_create": {
+      "project_id": {
+        "label": "Project",
+        "required": "Choose a project",
+        "invalid": "Choose the project again"
+      },
+      "title": {
+        "label": "Title",
+        "required": "Write a title",
+        "tooLong": "The title is too long",
+        "invalid": "Rewrite the title"
+      }
+    }
+  },
+  "write": {
+    "blind": {
+      "title": "The result of an earlier operation is not confirmed",
+      "body": "This device cannot confirm the result of an earlier operation, so sending again may deliver it twice. Send it as new?",
+      "action": "Send as new"
+    },
+    "busy": "Another tab is checking the result of the same operation. Try again in a moment",
+    "resume": {
+      "note": "The result of the same operation sent earlier is not confirmed yet. Check it again, or send it as new",
+      "recheck": "Check again",
+      "anew": "Send as new",
+      "title": "The earlier operation may have arrived",
+      "body": "If the earlier operation reached the server, sending it as new will apply it twice. Send it as new?"
+    }
   }
 }

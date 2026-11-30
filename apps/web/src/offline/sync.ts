@@ -6,6 +6,7 @@ import { bumpGeneration, type GenerationStore } from "./authz-generation.ts";
 import type { SessionOwner } from "./api-transport.ts";
 import type { CacheStore } from "./cache-store.ts";
 import type { Connectivity } from "./connectivity.ts";
+import { CREATE, conversationIdOf, conversationRows, overlayQueuedItem, WITHDRAW } from "./conversation.ts";
 import { tagOf } from "./crypto.ts";
 import { type DeviceDb, nextSeq } from "./db.ts";
 import { commitGuarded, type Guard, type GuardedTx, type Owner, prepareGuard } from "./guarded-commit.ts";
@@ -18,13 +19,12 @@ import type { SnapshotKind } from "./snapshot-kinds.ts";
 
 // そろえ方の起動と段の順（#12 の設計書の「処理の流れ」）。段 1 で見られる範囲をそろえ、段 2 で送り、段 3〜5 で読み直す
 
-const RELOAD_INTERVAL_MS = 30_000;
+export const RELOAD_INTERVAL_MS = 30_000;
 const SYNC_LOCK = "nd-sync";
 // 保留の書き込みが別の書き込みと競合したときに、同じセッションのままやり直す回数
 const DENY_RETRY = 3;
 
 // 一覧は全ページを読み終えた結果にする。date は最後のページの応答の Date ヘッダーの値（読めなければ無し）
-/** @internal */
 export type ListResult<T> =
   | { kind: "ok"; items: T[]; date?: string | null }
   | { kind: "denied" }
@@ -113,12 +113,19 @@ class Stop extends Error {
   override name = "Stop";
 }
 
+// 読み直した写しに、送る列のキャッシュして送る件を重ねる。会話の投稿と取り下げは会話の行の並びに先映しし（会話の写しでない
+// 値には重ねない）、ほかの件は入力欄の値を写しの値に重ねる
+function overlayQueued(item: OutboxItem, value: unknown): unknown {
+  if (item.operation !== CREATE && item.operation !== WITHDRAW) return { ...(value as object), ...(item.input as object) };
+  const rows = conversationRows(value);
+  return rows === null ? value : overlayQueuedItem(rows, item);
+}
+
 export function createSync(d: SyncDeps): Sync {
   const idempotentOf = (operation: string) =>
     (d.ops ?? (OPERATIONS as readonly OperationDef[])).some((op) => op.name === operation && op.idempotencyKey);
 
-  const overlay =
-    d.overlay ?? ((item: OutboxItem, value: unknown) => ({ ...(value as object), ...(item.input as object) }));
+  const overlay = d.overlay ?? overlayQueued;
 
   async function guardOf(owner: Owner): Promise<Guard> {
     const guard = await prepareGuard(d.db, owner);
@@ -240,7 +247,10 @@ export function createSync(d: SyncDeps): Sync {
   // 退けたら old、別の書き込みと重なって書けなければ stale
   async function replace(owner: Owner, snapshot: Snapshot, fetchSeq: number): Promise<"written" | "old" | "stale"> {
     const queued = (await d.outbox.readBatch()).items;
-    const mine = queued.filter((item) => item.kind === "queued" && item.targetId === snapshot.targetId);
+    // 取り下げの件の対象は項目の ID なので、会話の ID でも照らす
+    const mine = queued.filter(
+      (item) => item.kind === "queued" && (item.targetId === snapshot.targetId || conversationIdOf(item) === snapshot.targetId),
+    );
     const value = mine.reduce((current, item) => overlay(item, current), snapshot.value);
     const guard = await guardOf(owner);
     const write = await d.cache.prepareReplace(guard, snapshot.kind, snapshot.targetId, value, fetchSeq);

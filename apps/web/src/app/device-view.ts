@@ -7,15 +7,16 @@ import { type AuthzRecord, judgeVisibility, withAuthzLock } from "../offline/aut
 import { type GenerationStore, localGeneration } from "../offline/authz-generation.ts";
 import { createCacheStore } from "../offline/cache-store.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
-import { unseal } from "../offline/crypto.ts";
+import { CREATE, conversationIdOf, overlayQueuedItem, prepareConversationWrite, withoutAnswer } from "../offline/conversation.ts";
+import { tagOf, unseal } from "../offline/crypto.ts";
 import { createDirectRecords, type DirectRecordStore } from "../offline/direct-records.ts";
-import { type DeviceDb, readOwner } from "../offline/db.ts";
-import { type Owner, prepareGuard, sameBytes, sessionMatches } from "../offline/guarded-commit.ts";
+import { type DeviceDb, nextSeq, readOwner } from "../offline/db.ts";
+import { commitGuarded, type GuardedTx, type Owner, prepareGuard, sameBytes, sessionMatches } from "../offline/guarded-commit.ts";
 import { createHeldStore, type HeldStore, type HeldView, visibleFieldsOf } from "../offline/held-store.ts";
 import { MissingCheckError } from "../offline/operation-classes.ts";
 import { createOutbox, type Draft } from "../offline/outbox.ts";
 import { unreadableQuarantine } from "../offline/quarantine.ts";
-import { createSender, type SendEvent } from "../offline/send.ts";
+import { createSender, type QueueSender, type SendEvent } from "../offline/send.ts";
 import { createSendWait } from "../offline/send-wait.ts";
 import { projectIdsOf, type SnapshotKind } from "../offline/snapshot-kinds.ts";
 import { createSync, type Sync, type SyncDeps, type SyncReaders } from "../offline/sync.ts";
@@ -80,12 +81,33 @@ type SnapshotRead =
   | { kind: "none" | "held" | "session" };
 
 // 画面の読み書きが使う端末のデータの入口（#28 の詳細設計の「そろえ方」）
+// 会話の項目の取り下げで、端末の写しから項目の ID を引く会話
+type Conversation = { organizerId: string; projectId: string };
+
+// removed: 送る前の件を消した。held: 送信が始まっていた件を保留の件にした（保留の一覧で確かめる）。
+// enqueued: 取り下げの件を送る列に置いた。unconfirmed: 送り終えたが、写しに項目の ID がまだ無く取り下げられない
+// 画面の状態の写しの種類と、その対象の ID（利用者ごとの鍵で分かれるので、対象は 1 つだけ）
+type ScreenStateKind = "last-conversation";
+export const STATE_TARGET = "self";
+
+type WithdrawResult = Awaited<ReturnType<QueueSender["withdraw"]>>;
+
 export type ScreenDevice = {
   begin: Sync["begin"];
   apply: Sync["apply"];
   deny: Sync["deny"];
   readSnapshot(kind: SnapshotKind, targetId: string): Promise<SnapshotRead>;
-  press(draft: Draft): Promise<void>;
+  // 送る列に置いた件の答えの ID を返す。保存できなければ null
+  press(draft: Draft): Promise<string | null>;
+  // 送る列の件を取り下げる。会話の投稿の先映しした行も写しから外す。
+  // 結果は送り手の取り下げの結果（QueueSender.withdraw）のままで、画面は "removed" のときだけ項目を消す
+  // reason は利用者が取り下げに添えた理由。送信が始まっていた件では、投稿の成功の後の取り下げに載る
+  withdraw(answerTag: string, conversation?: Conversation, reason?: string): Promise<WithdrawResult>;
+  // 画面の状態（最後に開いた会話など）を端末のキャッシュ（暗号化）に置く。読むときは readSnapshot(kind, STATE_TARGET)。
+  // 見られないプロジェクトの値と、セッションが替わった後の値は置かない。置けなくても画面は続ける
+  remember(kind: ScreenStateKind, value: unknown): Promise<void>;
+  // この会話の投稿と取り下げの件が、送る列から無くなるのを待つ。つながっていなければ、つながって送るまで終わらない
+  sent(organizerId: string): Promise<void>;
   // 直に送る書き込みの「送信中」の記録の置き場（保留の件として暗号化して置く）。書き込みの部品（write.ts の createUnconfirmedStore）へ渡す
   records: DirectRecordStore;
   // 見られる対象の記録か保留の件数が変わったときだけ呼ぶ。保留の表示にした画面は、これを受けて読み直す
@@ -97,8 +119,10 @@ export type DeviceView = {
   subscribe(listener: () => void): () => void;
   start(): () => void;
   refresh(): Promise<void>;
-  press(draft: Draft): Promise<void>;
-  withdraw(answerTag: string): Promise<void>;
+  press(draft: Draft): Promise<string | null>;
+  withdraw(answerTag: string, conversation?: Conversation, reason?: string): Promise<WithdrawResult>;
+  // 利用者が読んだ結果の知らせを外す
+  dismiss(key: number): void;
   heldStore: HeldStore;
   // 保留の一覧に出す項目。読む前と後にセッションを照合し、外れたら stale
   readHeld(): Promise<HeldView[] | "stale">;
@@ -190,12 +214,20 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
     });
   }
 
+  // 送る列が変わったかもしれないとき（読み直しの後）に確かめる、送り終わりの待ち
+  const sendWaiters = new Set<() => void>();
+
   // 読み直しは 1 つずつ行う。後に始めた読み直しが、先の古い結果で上書きされないようにする
   let reading: Promise<void> = Promise.resolve();
   const refresh = (): Promise<void> => {
-    reading = reading.then(reread).catch((error: unknown) => {
-      log.warn("端末のデータを読めない", { error: error instanceof Error ? error.name : "unknown" });
-    });
+    reading = reading
+      .then(reread)
+      .catch((error: unknown) => {
+        log.warn("端末のデータを読めない", { error: error instanceof Error ? error.name : "unknown" });
+      })
+      .then(() => {
+        for (const check of [...sendWaiters]) check();
+      });
     return reading;
   };
 
@@ -269,19 +301,90 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
     );
   };
 
-  async function press(draft: Draft): Promise<void> {
+  // 会話の投稿と取り下げは、件を足すのと同じトランザクションで会話の写しに先映しする（#28 の Task 12）。投稿は末尾に
+  // 答えの ID つきの行を足し、取り下げは項目の行に取り下げた時刻を付ける。
+  // 写しが無いか、読んだ後に変わっていれば先映しせずに件だけを足す（読み直しのたびに、そろえ方が送る列の件を重ねる）
+  async function projectionOf(draft: Draft): Promise<((tx: GuardedTx) => Promise<boolean>) | undefined> {
+    const organizerId = conversationIdOf(draft);
+    if (organizerId === null) return undefined;
+    const keys = await readOwner(db);
+    if (keys === null) return undefined;
+    const answerTag = await tagOf(keys.tagKey, draft.localId);
+    const pressedAt = d.clock.epochMs();
+    const write = await prepareConversationWrite({ db, cache }, owner, organizerId, (rows) =>
+      overlayQueuedItem(rows, { ...draft, answerTag, pressedAt }),
+    );
+    if (write === null) return undefined;
+    return async (tx) => {
+      await write(tx);
+      return true;
+    };
+  }
+
+  async function press(draft: Draft): Promise<string | null> {
+    let answerTag: string;
     try {
-      const item = await outbox.enqueue(owner, { ...draft, pressedFloor: await pressedFloor() });
+      const item = await outbox.enqueue(owner, { ...draft, pressedFloor: await pressedFloor() }, await projectionOf(draft));
       targets.set(item.answerTag, item.targetId);
+      answerTag = item.answerTag;
     } catch (error) {
       log.warn("操作を保存できない", { operation: draft.operation, error: error instanceof Error ? error.name : "unknown" });
       const kind = error instanceof MissingCheckError ? "check-missing" : "save-failed";
       addResult({ kind, operation: draft.operation, targetId: draft.targetId });
-      return;
+      return null;
     }
     await refresh();
     d.channel.post();
     if (d.connectivity.online()) sendNow();
+    return answerTag;
+  }
+
+  // 送る列の件を取り下げる。端末だけにあった会話の投稿なら、先映しした行も会話の写しから外す
+  async function withdraw(answerTag: string, conversation?: Conversation, reason?: string): Promise<WithdrawResult> {
+    const organizerId = conversation?.organizerId ?? targets.get(answerTag);
+    const result = await sender.withdraw(owner, answerTag, conversation, reason);
+    if (result === "removed" && organizerId !== undefined) {
+      const write = await prepareConversationWrite({ db, cache }, owner, organizerId, (rows) => withoutAnswer(rows, answerTag));
+      const guard = write === null ? null : await prepareGuard(db, owner);
+      // 外せなかった行は、次の読み直しの置き換えで消える（送る列に件が無いので重ね直さない）
+      if (write !== null && guard !== null && (await commitGuarded(guard, write)) !== "committed") {
+        log.info("先映しした行を写しから外せなかった", { operation: CREATE });
+      }
+    }
+    await refresh();
+    d.channel.post();
+    // 取り下げの件を置いた。次の定期の回を待つと、その間に指示が渡って取り下げられなくなる
+    if (result === "enqueued" && d.connectivity.online()) sendNow();
+    return result;
+  }
+
+  // 送信の回がほかで動いていると、後から足した件はその回の後も送る列に残る。件が無くなったことを送る列で確かめる
+  const sent = (organizerId: string) =>
+    new Promise<void>((resolve) => {
+      const check = () =>
+        void (async () => {
+          // 読めない行を保留へ移す読み出しなので、持ち主の照合が外れたタブでは読まない
+          if (!(await sessionMatches(db, owner))) return;
+          const { items } = await outbox.readBatch();
+          if (items.some((item) => item.kind === "queued" && conversationIdOf(item) === organizerId)) return;
+          sendWaiters.delete(check);
+          resolve();
+        })().catch((error: unknown) => log.warn("送る列を読めない", { error: error instanceof Error ? error.name : "unknown" }));
+      sendWaiters.add(check);
+      void sending.then(check);
+    });
+
+  async function remember(kind: ScreenStateKind, value: unknown): Promise<void> {
+    try {
+      await withAuthzLock("shared", async () => {
+        const guard = await prepareGuard(db, owner);
+        if (guard === null) return;
+        const write = await cache.prepareReplace(guard, kind, STATE_TARGET, value, await nextSeq(db));
+        if (write !== null) await commitGuarded(guard, write);
+      });
+    } catch (error) {
+      log.warn("画面の状態を保存できない", { kind, error: error instanceof Error ? error.name : "unknown" });
+    }
   }
 
   return {
@@ -301,11 +404,8 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
     },
     refresh,
     press,
-    async withdraw(answerTag) {
-      await sender.withdraw(owner, answerTag);
-      await refresh();
-      d.channel.post();
-    },
+    withdraw,
+    dismiss: (key) => publish({ results: state.results.filter((result) => result.key !== key) }),
     heldStore,
     // 画面へ反映する側は shared の錠で読む。記録はこの錠の間は書き換わらない
     readHeld: () =>
@@ -326,6 +426,9 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
       deny: sync.deny,
       readSnapshot,
       press,
+      withdraw,
+      remember,
+      sent,
       records,
       subscribe(listener) {
         screenListeners.add(listener);
