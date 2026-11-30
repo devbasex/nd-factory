@@ -744,6 +744,146 @@
         "joined": "Joined the team",
         "failed": "Could not process"
       }
+    },
+    "execution": {
+      "sections": {
+        "settings": "Default place and inference",
+        "keys": "Your own keys",
+        "machines": "Your machines"
+      },
+      "actions": {
+        "change": "Change",
+        "addKey": "Add a key",
+        "add": "Add",
+        "remove": "Remove",
+        "register": "Register a machine"
+      },
+      "items": {
+        "addedAt": "Added",
+        "lastUsed": "Last used",
+        "neverUsed": "Not used yet",
+        "lastHeartbeat": "Last heartbeat",
+        "noHeartbeat": "No heartbeat yet",
+        "maxLanes": "{{count}} lanes at once",
+        "keyInHardware": "Key stored in: TPM",
+        "keyInFile": "Key stored in: a file (no TPM; the key is kept in a file)",
+        "runtime": "nd runtime {{version}}",
+        "clockSkew": "Clock skew {{seconds}} s"
+      },
+      "machineStates": {
+        "pending": "Waiting to register",
+        "online": "Running",
+        "offline": "Not connected",
+        "suspended": "Stopped"
+      },
+      "suspendedReasons": {
+        "token_reused": "Stopped because the registration token looked stolen",
+        "owner_reported": "Removed as stolen, lost, or suspicious"
+      },
+      "removalKinds": {
+        "unselected": "Choose one",
+        "no_longer_used": "No longer used",
+        "compromised": "Stolen, lost, or suspicious"
+      },
+      "addKey": {
+        "title": "Add your own key",
+        "body": "The key is not shown after you send it. Once saved, no one can read it back"
+      },
+      "removeKey": {
+        "title": "Remove this key?",
+        "body": "The {{provider}} key will be removed and can no longer be used"
+      },
+      "removeMachine": {
+        "title": "Remove this machine?",
+        "body": "{{name}} will be removed and can no longer run sprints"
+      },
+      "register": {
+        "title": "Register a machine",
+        "notReady": "The nd runtime download is not available yet, so you cannot register. When it is ready, its URL and SHA-256 appear here"
+      },
+      "empty": {
+        "keys": "No keys yet",
+        "machines": "No machines registered yet"
+      },
+      "states": {
+        "changed": "Changed the place and inference",
+        "keyAdded": "Added the key",
+        "keyRemoved": "Removed the key",
+        "machineRemoved": "Removed the machine",
+        "failed": "Could not save"
+      }
+    },
+    "usage": {
+      "sections": {
+        "usage": "This month's usage",
+        "cap": "Change the monthly cap",
+        "records": "Cost records"
+      },
+      "items": {
+        "month": "Month (UTC)",
+        "used": "Spent this month",
+        "cap": "Current cap",
+        "noCap": "No cap",
+        "start": "Can sprints start",
+        "startable": "Yes",
+        "currency": "Currency: {{currency}} (stays the team's currency)",
+        "unread": "Could not read"
+      },
+      "actions": {
+        "save": "Save the cap",
+        "confirm": "Save",
+        "older": "Read older records"
+      },
+      "below": {
+        "title": "The cap is below this month's spending",
+        "body": "You will not be able to start sprints for the rest of this month"
+      },
+      "empty": {
+        "cap": "No monthly cap yet",
+        "records": "No cost records yet"
+      },
+      "states": {
+        "saved": "Saved the cap",
+        "failed": "Could not save"
+      }
+    },
+    "audit": {
+      "sections": {
+        "filters": "Filters"
+      },
+      "filters": {
+        "all": "All",
+        "period": "Period"
+      },
+      "periods": {
+        "all": "Any time",
+        "day": "Last 24 hours",
+        "week": "Last 7 days",
+        "month": "Last 30 days"
+      },
+      "entries": {
+        "screen": "Screen",
+        "api": "API",
+        "mcp": "MCP",
+        "runner": "Runner",
+        "machine": "Your machine",
+        "github": "GitHub",
+        "scheduled": "Scheduled job",
+        "db_setup": "DB setup"
+      },
+      "outcomes": {
+        "ok": "Succeeded",
+        "partial": "Partly succeeded",
+        "rejected": "Rejected"
+      },
+      "items": {
+        "system": "Service",
+        "noName": "No display name",
+        "delegation": "{{name}}'s delegation ({{client}})"
+      },
+      "actions": {
+        "older": "Read older records"
+      }
     }
   },
   "fields": {
@@ -1008,6 +1148,82 @@
         "required": "Write a reason",
         "tooLong": "The reason is too long",
         "invalid": "Rewrite the reason"
+      }
+    },
+    "execution_settings_update": {
+      "place": {
+        "label": "Where to run",
+        "required": "Choose where to run",
+        "invalid": "Choose where to run again"
+      },
+      "inference": {
+        "label": "Inference",
+        "required": "Choose the inference",
+        "invalid": "Choose the inference again"
+      }
+    },
+    "model_keys_create": {
+      "provider": {
+        "label": "Provider",
+        "required": "Write the provider",
+        "tooLong": "The provider is too long",
+        "invalid": "Rewrite the provider"
+      },
+      "key": {
+        "label": "Key",
+        "required": "Write the key",
+        "tooLong": "The key is too long",
+        "invalid": "Rewrite the key"
+      }
+    },
+    "model_keys_delete": {
+      "reason": {
+        "label": "Reason for removing (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
+      }
+    },
+    "machines_delete": {
+      "removal_kind": {
+        "label": "Why you are removing it",
+        "required": "Choose why you are removing it",
+        "invalid": "Choose why you are removing it again"
+      },
+      "reason": {
+        "label": "Reason for removing (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
+      }
+    },
+    "spend_caps_update": {
+      "amount": {
+        "label": "Monthly cap",
+        "required": "Write the monthly cap",
+        "invalid": "Write an amount of 0 or more, down to the currency's smallest unit"
+      }
+    },
+    "audit_records_list": {
+      "project_id": {
+        "label": "Project",
+        "invalid": "Choose the project again"
+      },
+      "actor": {
+        "label": "Actor",
+        "invalid": "Choose the actor again"
+      },
+      "entry": {
+        "label": "Entry point",
+        "invalid": "Choose the entry point again"
+      },
+      "from": {
+        "label": "From",
+        "invalid": "Choose the start again"
+      },
+      "to": {
+        "label": "To",
+        "invalid": "Choose the end again"
       }
     }
   },

@@ -13,10 +13,12 @@ import {
 import approvalsAnswer from "@nd-factory/contracts/generated/dummy/approvals.answer.json";
 import approvalsGet from "@nd-factory/contracts/generated/dummy/approvals.get.json";
 import approvalsList from "@nd-factory/contracts/generated/dummy/approvals.list.json";
+import auditRecordsList from "@nd-factory/contracts/generated/dummy/audit_records.list.json";
 import delegationsCreate from "@nd-factory/contracts/generated/dummy/delegations.create.json";
 import delegationsList from "@nd-factory/contracts/generated/dummy/delegations.list.json";
 import delegationsRevoke from "@nd-factory/contracts/generated/dummy/delegations.revoke.json";
 import executionSettingsGet from "@nd-factory/contracts/generated/dummy/execution_settings.get.json";
+import executionSettingsUpdate from "@nd-factory/contracts/generated/dummy/execution_settings.update.json";
 import githubInstallationsList from "@nd-factory/contracts/generated/dummy/github_installations.list.json";
 import invitationsAccept from "@nd-factory/contracts/generated/dummy/invitations.accept.json";
 import invitationsCreate from "@nd-factory/contracts/generated/dummy/invitations.create.json";
@@ -25,6 +27,11 @@ import invitationsList from "@nd-factory/contracts/generated/dummy/invitations.l
 import issueCandidatesList from "@nd-factory/contracts/generated/dummy/issue_candidates.list.json";
 import lanesList from "@nd-factory/contracts/generated/dummy/lanes.list.json";
 import loginsDelete from "@nd-factory/contracts/generated/dummy/logins.delete.json";
+import machinesDelete from "@nd-factory/contracts/generated/dummy/machines.delete.json";
+import machinesList from "@nd-factory/contracts/generated/dummy/machines.list.json";
+import modelKeysCreate from "@nd-factory/contracts/generated/dummy/model_keys.create.json";
+import modelKeysDelete from "@nd-factory/contracts/generated/dummy/model_keys.delete.json";
+import modelKeysList from "@nd-factory/contracts/generated/dummy/model_keys.list.json";
 import noticesList from "@nd-factory/contracts/generated/dummy/notices.list.json";
 import noticesMarkRead from "@nd-factory/contracts/generated/dummy/notices.mark_read.json";
 import organizerMessagesCreate from "@nd-factory/contracts/generated/dummy/organizer_messages.create.json";
@@ -52,6 +59,7 @@ import repositoriesRemove from "@nd-factory/contracts/generated/dummy/repositori
 import seatsDelete from "@nd-factory/contracts/generated/dummy/seats.delete.json";
 import seatsList from "@nd-factory/contracts/generated/dummy/seats.list.json";
 import seatsUpdate from "@nd-factory/contracts/generated/dummy/seats.update.json";
+import spendCapsUpdate from "@nd-factory/contracts/generated/dummy/spend_caps.update.json";
 import sprintsCancel from "@nd-factory/contracts/generated/dummy/sprints.cancel.json";
 import sprintsCreate from "@nd-factory/contracts/generated/dummy/sprints.create.json";
 import sprintsGet from "@nd-factory/contracts/generated/dummy/sprints.get.json";
@@ -173,6 +181,14 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "delegations.revoke": delegationsRevoke as DummyDoc,
   "usage.get": usageGet as DummyDoc,
   "execution_settings.get": executionSettingsGet as DummyDoc,
+  "execution_settings.update": executionSettingsUpdate as DummyDoc,
+  "model_keys.list": modelKeysList as DummyDoc,
+  "model_keys.create": modelKeysCreate as DummyDoc,
+  "model_keys.delete": modelKeysDelete as DummyDoc,
+  "machines.list": machinesList as DummyDoc,
+  "machines.delete": machinesDelete as DummyDoc,
+  "spend_caps.update": spendCapsUpdate as DummyDoc,
+  "audit_records.list": auditRecordsList as DummyDoc,
   "sprints.create": sprintsCreate as DummyDoc,
   "notices.list": noticesList as DummyDoc,
   "notices.mark_read": noticesMarkRead as DummyDoc,

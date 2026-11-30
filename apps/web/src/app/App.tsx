@@ -10,6 +10,8 @@ import { type RouteDef, type RouteId, routePath } from "../routes/route-table.ts
 import { createAppRouter } from "../routes/router.tsx";
 import { ApprovalDetailScreen } from "../screens/approval-detail.tsx";
 import { ApprovalsScreen } from "../screens/approvals.tsx";
+import { AuditScreen } from "../screens/audit.tsx";
+import { ExecutionScreen } from "../screens/execution.tsx";
 import { type LinkLogin, MeScreen, type SelfSource, type UnlinkCurrent } from "../screens/me.tsx";
 import { OrganizerChatScreen } from "../screens/organizer-chat.tsx";
 import { OrganizersScreen } from "../screens/organizers.tsx";
@@ -23,6 +25,7 @@ import { SprintDetailScreen } from "../screens/sprint-detail.tsx";
 import { SprintStartScreen } from "../screens/sprint-start.tsx";
 import { SprintsScreen } from "../screens/sprints.tsx";
 import { TeamScreen } from "../screens/team.tsx";
+import { UsageScreen } from "../screens/usage.tsx";
 import type { CATALOG } from "../ui/catalog.ts";
 import { AppFrame, type FrameCounts } from "../ui/app-frame.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
@@ -305,6 +308,9 @@ const SCREENS: Partial<Record<RouteId, (p: ScreenProps) => ReactNode>> = {
   R8: routed("R8", ProjectSettingsScreen),
   R9: (p) => <TeamRoute {...p} />,
   R10: routed("R10", ProjectNewScreen),
+  R11: routed("R11", ExecutionScreen),
+  R12: routed("R12", UsageScreen),
+  R13: routed("R13", AuditScreen),
   R14: (p) => <MeRoute {...p} />,
   R15: routed("R15", OrganizerChatScreen),
   R16: (p) => <ApprovalsRoute {...p} />,

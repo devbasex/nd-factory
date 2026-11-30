@@ -18,9 +18,10 @@ import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { ReasonField, usePendingEntry } from "./shared/decision.tsx";
-import { checkFields, type FieldErrors } from "./shared/form.ts";
-import { type ReadSpec, type ScreenReadView, useScreenRead } from "./shared/read.ts";
+import type { FieldErrors } from "./shared/form.ts";
+import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
+import { ActionNotes, BlindDialog, errorsOf, ListState as SharedListState, rowsOf } from "./shared/settings-parts.tsx";
 
 // R9 チーム。チームの名前・席の一覧・招待の一覧・プロジェクトの一覧・受け入れ待ちの割り当て（screens.md の「設定の各画面」の R9 の行）。
 // オフラインでは「読めない」画面で、つながっていない端末で開いても中身を出さない。割り当てを受け入れるは確定待ちの操作で、
@@ -51,60 +52,12 @@ const TRANSFER_STATES: Record<Transfer["state"], { tone: StatusBadgeProps["tone"
 
 const teamPath = (teamId: string) => generatePath(routePath("R9"), { teamId });
 
-// 選んでいない欄と空の欄は値を渡さず、必須の欄の空として文言を出す
-const filled = (values: Record<string, string>) => Object.fromEntries(Object.entries(values).filter(([, v]) => v !== ""));
-
-function errorsOf(operation: string, values: Record<string, string>): { values: Record<string, string>; errors: FieldErrors | null } {
-  const sent = filled(values);
-  const checked = checkFields(operation, sent);
-  return { values: sent, errors: checked.ok ? null : "errors" in checked ? checked.errors : {} };
-}
-
-// 主の読み出し（チームと席）と別に並べて読む一覧の、出せる行。読み込み中は loading、読めなければ unread
-function rowsOf<T>(read: ScreenReadView<T[]>): T[] | "loading" | "unread" {
-  if (read.kind === "rows" || read.kind === "empty") return read.value;
-  return read.kind === "loading" ? "loading" : "unread";
-}
-
+// 主の読み出しと別に並べて読む一覧の状態。読めなかったときの文言はチームの画面のもの
 function ListState({ rows, emptyKey, children }: { rows: unknown[] | "loading" | "unread"; emptyKey: MessageKey; children: ReactNode }) {
-  const { t } = useI18n();
-  if (rows === "loading") return <Loading />;
-  if (rows === "unread") return <p className="nd-note">{t("screens.team.items.unread")}</p>;
-  if (rows.length === 0) return <p className="nd-note">{t(emptyKey)}</p>;
-  return <ul className="nd-queue">{children}</ul>;
-}
-
-function ActionNotes({ action, online }: { action: SettingsAction; online: boolean }) {
-  const { t } = useI18n();
   return (
-    <>
-      {action.note === null ? null : (
-        <p className="nd-note" role={action.note.alert ? "alert" : "status"} data-part="note">
-          {t(action.note.key)}
-        </p>
-      )}
-      {action.left === null ? null : (
-        <p>
-          <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={action.recheck}>
-            {t("write.resume.recheck")}
-          </Button>
-        </p>
-      )}
-    </>
-  );
-}
-
-function BlindDialog({ action }: { action: SettingsAction }) {
-  const { t } = useI18n();
-  return (
-    <ConfirmDialog
-      open={action.blind}
-      title={t("write.blind.title")}
-      body={t("write.blind.body")}
-      confirmLabel={t("write.blind.action")}
-      onConfirm={action.sendBlind}
-      onClose={action.dropBlind}
-    />
+    <SharedListState rows={rows} emptyKey={emptyKey} unreadKey="screens.team.items.unread">
+      {children}
+    </SharedListState>
   );
 }
 
