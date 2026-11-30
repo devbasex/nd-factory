@@ -20,7 +20,7 @@ import {
   useScreenRead,
 } from "../src/screens/shared/read.ts";
 import type { RouteId } from "../src/routes/route-table.ts";
-import { render, unmountAll } from "./support/render.tsx";
+import { click, render, unmountAll } from "./support/render.tsx";
 
 // 画面の読み出し。写しを先に出し、読み直した結果をそろえ方の判定に通してから出す。失効の後に届いた応答・
 // 別のセッションの応答・世代の進んだ値を描かない
@@ -387,6 +387,141 @@ describe("useScreenRead（端末のデータあり）", () => {
     await settle();
     expect(shownOf(host)).toBe("notFound:");
     expect(d.applied).toEqual([{ kind: "ok", snapshots: [], lists: [], missing: [{ kind: "sprint", targetId: "spr_1", projectId: "prj_1" }] }]);
+  });
+});
+
+// 写しの値から組む行ありの状態。apply が退けた後の出し直しと、先に出す写し・送る列の件を重ねた写しの違いを固定する
+describe("useScreenRead（写しの値から組む行ありの状態）", () => {
+  type Found = Awaited<ReturnType<ScreenDevice["readSnapshot"]>>;
+  const stored = (value: unknown, generation = 0): Found => ({ kind: "value", value, receivedAt: 0, generation });
+
+  const LIST_SPEC: ReadSpec<"R5", string> = {
+    ...SPRINT_SPEC,
+    reads: [{ op: "sprints.get", item: { id: "spr_1" }, pages: "first" }],
+    select: (parts) => ((parts["sprints.get"] ?? []) as { name: string }[]).map((r) => r.name).join(","),
+  };
+  const row = (name: string, project_id = "prj_1") => ({ project_id, name });
+
+  function MoreProbe(props: { spec: ReadSpec<"R5", string>; client: RouteClient<"R5">; io: ScreenIo; options: ReadOptions }) {
+    const view = useScreenRead(props.spec, props.client, props.io, props.options);
+    const text = "value" in view && view.value !== null ? view.value : "";
+    const extra = view.kind === "rows" ? `${view.stale ? " stale" : ""}${view.failedAt !== null ? " failed" : ""}` : "";
+    return (
+      <>
+        <p>
+          {view.kind}:{text}
+          {extra}
+          {view.loadMore !== null ? " more" : ""}
+        </p>
+        <button onClick={view.reload}>reload</button>
+      </>
+    );
+  }
+
+  // 1 回目の写しの読み出しは first、apply の後の読み出しは after を返し、apply は result を返す
+  async function draw(o: { first?: Found; after: Found; spec?: ReadSpec<"R5", string>; reply?: ApiReply; options?: ReadOptions }) {
+    const g = generationOf();
+    const d = deviceOf(g.generation);
+    let applied = false;
+    d.device.readSnapshot = async () => (applied ? o.after : (o.first ?? { kind: "none" }));
+    d.device.apply = async () => {
+      applied = true;
+      return "dropped";
+    };
+    const { client } = clientOf<"R5">(() => o.reply ?? ok([one(row("退けた応答"))]));
+    const { io } = ioOf({ device: d.device });
+    const view = render(
+      <MoreProbe spec={o.spec ?? SPRINT_SPEC} client={client} io={io} options={{ generation: g.generation, ...o.options }} />,
+    );
+    await settle();
+    return { ...view, g };
+  }
+
+  it("退けた後の写しの値は、古い印も失敗の印も無い行ありで出す", async () => {
+    const { host } = await draw({ first: stored(row("前")), after: stored(row("残った値")) });
+    expect(shownOf(host)).toBe("rows:残った値");
+  });
+
+  it("404 を退けた後も、写しの値を行ありで出す", async () => {
+    const { host } = await draw({ after: stored(row("残った値")), reply: ok([missing]) });
+    expect(shownOf(host)).toBe("rows:残った値");
+  });
+
+  it("退けた後の写しが保留なら保留、無ければ見つからない、別のセッションなら表示を変えない", async () => {
+    const first = stored(row("前"));
+    expect(shownOf((await draw({ first, after: { kind: "held" } })).host)).toBe("held:");
+    expect(shownOf((await draw({ first, after: { kind: "none" } })).host)).toBe("notFound:");
+    expect(shownOf((await draw({ first, after: { kind: "session" } })).host)).toBe("rows:前 stale");
+  });
+
+  it("操作が複数なら、写しの値の操作の名前ごとに分けて出す", async () => {
+    const spec: ReadSpec<"R5", string> = {
+      ...SPRINT_SPEC,
+      reads: [
+        { op: "sprints.get", item: { id: "spr_1" } },
+        { op: "approvals.list", item: { sprint_id: "spr_1" } },
+      ],
+      select: (parts) => JSON.stringify(parts),
+    };
+    const value = { "sprints.get": row("残った値"), "approvals.list": [] };
+    const { host } = await draw({ spec, after: stored(value), reply: ok([one(row("退けた応答"))]) });
+    expect(shownOf(host)).toBe(`rows:${JSON.stringify(value)}`);
+  });
+
+  it("出し直す値の世代は写しの世代にする", async () => {
+    const { host, g } = await draw({ after: stored(row("残った値"), 5) });
+    // 今の世代が写しの世代を超えなければ、描き続ける
+    g.bumpElsewhere();
+    await g.tick();
+    await settle();
+    expect(shownOf(host)).toBe("rows:残った値");
+  });
+
+  it("出し直す値のプロジェクトは写しの値から取る", async () => {
+    const hold = {
+      verdict: (project: string) => (project === "prj_stored" ? "drop" : "ok"),
+      subscribe: () => () => {},
+      hold: async () => {},
+    } as unknown as NonNullable<ReadOptions["hold"]>;
+    const { host } = await draw({ after: stored(row("残った値", "prj_stored")), options: { hold } });
+    expect(shownOf(host)).toBe("notFound:");
+  });
+
+  it("先に出す写しは古い印を付けて前の続きを残し、退けた後の出し直しは続きを捨てる", async () => {
+    const g = generationOf();
+    const d = deviceOf(g.generation);
+    const second = deferred<ApiReply>();
+    let n = 0;
+    const { client } = clientOf<"R5">(() => (n++ === 0 ? ok([list([row("1 件目")], "c1")]) : second.promise));
+    const { io } = ioOf({ device: d.device });
+    const { host } = render(<MoreProbe spec={LIST_SPEC} client={client} io={io} options={{ generation: g.generation }} />);
+    await settle();
+    expect(shownOf(host)).toBe("rows:1 件目 more");
+    click(host.querySelector("button"));
+    await settle();
+    expect(shownOf(host)).toBe("rows:1 件目 stale more");
+    d.device.apply = async () => "dropped";
+    second.resolve(ok([list([row("退けた応答")], "c2")]));
+    await settle();
+    expect(shownOf(host)).toBe("rows:1 件目");
+  });
+
+  it("送る列の件を重ねた写しの値は、古い印を付けず、読み直した続きを残して出す", async () => {
+    const g = generationOf();
+    const d = deviceOf(g.generation);
+    let applied = false;
+    d.device.readSnapshot = async () => (applied ? stored([row("読み直し"), row("送る列の件")]) : { kind: "none" });
+    d.device.apply = async (_ticket, _read, _targets, show) => {
+      applied = true;
+      show();
+      return "shown";
+    };
+    const { client } = clientOf<"R5">(() => ok([list([row("読み直し")], "c1")]));
+    const { io } = ioOf({ device: d.device });
+    const spec = { ...LIST_SPEC, overlaid: true as const };
+    const { host } = render(<MoreProbe spec={spec} client={client} io={io} options={{ generation: g.generation }} />);
+    await settle();
+    expect(shownOf(host)).toBe("rows:読み直し,送る列の件 more");
   });
 });
 
