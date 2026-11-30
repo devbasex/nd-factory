@@ -322,31 +322,31 @@
       "term": "端末の鍵",
       "context": "execution",
       "meaning": "nd ランタイムが初期化（`nd-runtime init`）のときに作り、手元のマシンの要求に DPoP の proof として署名する鍵の組。持ち主は登録の token を発行するときにその指紋を入れる。秘密鍵は TPM かマシンのファイルに置き、マシンの外へ出さない",
-      "source": "issues/issue-147-design.md"
+      "source": "docs/design/machine.md"
     },
     {
       "term": "推論の中継",
       "context": "execution",
       "meaning": "レーンの中の claude からの推論の要求に、claude に見せない資格情報を付けて推論の提供元へ送る部品。オーガナイザーのレーンではランナーが、手元のマシンでは nd ランタイムが持つ",
-      "source": "issues/issue-147-design.md"
+      "source": "docs/design/machine.md"
     },
     {
       "term": "配布の鍵",
       "context": "platform",
       "meaning": "設置した人の AWS の KMS に置き、配布の目録と応答の鍵の証明に署名する鍵。nd ランタイムが登録で固定する信頼の起点",
-      "source": "issues/issue-147-design.md"
+      "source": "docs/design/machine.md"
     },
     {
       "term": "応答の鍵",
       "context": "platform",
       "meaning": "設置した人の AWS の KMS に置き、API の関数が応答の署名に使う短命の鍵を証明する鍵",
-      "source": "issues/issue-147-design.md"
+      "source": "docs/design/machine.md"
     },
     {
       "term": "配布の目録",
       "context": "platform",
       "meaning": "nd ランタイムの配布物とランナーのイメージの SHA-256・ダイジェストを並べ、配布の鍵で署名したファイル",
-      "source": "issues/issue-147-design.md"
+      "source": "docs/design/machine.md"
     }
   ]
 }
