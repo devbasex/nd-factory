@@ -81,6 +81,8 @@ const GENERATED = [
   `${DUMMY_DIR}/organizers.list.json`,
   `${DUMMY_DIR}/organizers.get.json`,
   `${DUMMY_DIR}/organizers.create.json`,
+  `${DUMMY_DIR}/organizers.close.json`,
+  `${DUMMY_DIR}/organizers.resume.json`,
   `${DUMMY_DIR}/organizer_messages.list.json`,
   `${DUMMY_DIR}/organizer_messages.create.json`,
   `${DUMMY_DIR}/organizer_messages.withdraw.json`,

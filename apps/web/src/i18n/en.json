@@ -243,14 +243,21 @@
         "withdrawFailed": "Could not withdraw",
         "withdrawHeld": "Could not withdraw because sending had already started. Check whether it reached the organizer in \"Operations that were not sent\"",
         "withdrawUnconfirmed": "It was just sent, so it cannot be withdrawn yet. Reload the conversation and try again",
-        "notFound": "Not found, or you do not have permission to view it"
+        "notFound": "Not found, or you do not have permission to view it",
+        "closed": "Ended",
+        "resumed": "Resumed",
+        "changeFailed": "Could not complete the operation"
       },
       "actions": {
         "send": "Send",
         "withdraw": "Withdraw",
         "older": "Load older items",
         "menu": "More actions",
-        "withdrawWithReason": "Withdraw with a reason"
+        "withdrawWithReason": "Withdraw with a reason",
+        "close": "End",
+        "resume": "Resume",
+        "execution": "Open execution settings",
+        "usage": "Open usage"
       },
       "items": {
         "flow": "Conversation",
@@ -262,11 +269,16 @@
         "openQuestion": "Open the question",
         "approveElsewhere": "Approve with the buttons on the approval screen",
         "waiting_one": "{{count}} waiting for approval",
-        "waiting_other": "{{count}} waiting for approval"
+        "waiting_other": "{{count}} waiting for approval",
+        "place": "Runs on"
       },
       "withdrawDialog": {
         "title": "Withdraw with a reason",
         "body": "This item will be withdrawn. The reason is optional"
+      },
+      "close": {
+        "title": "End the organizer",
+        "body": "This organizer will end. Sprints it started keep running. You cannot undo this; the conversation stays readable but you cannot send to it"
       },
       "stateChanges": {
         "paused": "Paused",
@@ -919,6 +931,14 @@
         "required": "Write a title",
         "tooLong": "The title is too long",
         "invalid": "Rewrite the title"
+      }
+    },
+    "organizers_close": {
+      "reason": {
+        "label": "Reason for ending (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
       }
     },
     "approvals_answer": {

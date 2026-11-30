@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { generatePath, Link, useLocation, useNavigate } from "react-router";
 import { STATE_TARGET } from "../app/device-view.ts";
-import type { ListRow, RouteScreenProps } from "../app/operations.ts";
+import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
@@ -17,12 +17,14 @@ import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { Conversation, type OrganizerRow } from "./conversation.tsx";
+import { ReasonField } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors } from "./shared/form.ts";
 import { useScreenRead } from "./shared/read.ts";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
 import { useWriter } from "./shared/use-writer.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 import type { UnconfirmedWrite, WriteOutcome } from "./shared/write.ts";
+import { PLACE_KEYS } from "./sprint-detail.tsx";
 
 // R2 オーガナイザーの一覧と、PC とタブレットの幅の右の段の会話（screens.md の「オーガナイザー（一覧と会話）」）
 
@@ -67,9 +69,171 @@ export function badgeOf(o: Pick<OrganizerRow, "state" | "inflight_message_id">):
   }
 }
 
-export function OrganizerBadge({ organizer }: { organizer: Pick<OrganizerRow, "state" | "inflight_message_id"> }) {
+function OrganizerBadge({ organizer }: { organizer: Pick<OrganizerRow, "state" | "inflight_message_id"> }) {
   const badge = badgeOf(organizer);
   return <StatusBadge tone={badge.tone} labelKey={badge.key} />;
+}
+
+// ---- 会話の見出し（R15 と、R2 の右の段） ----
+
+type StopReason = NonNullable<OrganizerRow["stop_reason"]>;
+
+// 止まった理由ごとの手。resume は再開するを出すか、to は理由を解く設定の画面（screens.md の「止まった」の行）。
+// creator_lost_access は再開できず終えるだけ、machine_offline はマシンが戻ると自動で戻る（docs/design/organizer.md の「単位と状態」）
+const STOP_ACTIONS: Record<StopReason, { resume: boolean; to: "R11" | "R12" | null }> = {
+  delegation_ended: { resume: true, to: null },
+  creator_lost_access: { resume: false, to: null },
+  project_transferred: { resume: true, to: null },
+  usage_limit: { resume: true, to: "R12" },
+  organizer_limit: { resume: true, to: null },
+  start_failed: { resume: true, to: "R11" },
+  machine_offline: { resume: false, to: "R11" },
+};
+const STOP_LINK_KEYS: Record<"R11" | "R12", MessageKey> = {
+  R11: "screens.organizerChat.actions.execution",
+  R12: "screens.organizerChat.actions.usage",
+};
+
+const CLOSE = "organizers.close";
+const RESUME = "organizers.resume";
+type HeadNote = { key: MessageKey; alert: boolean };
+
+export type OrganizerHeadProps = {
+  client: RouteClient<"R2"> | RouteClient<"R15">;
+  io: ScreenIo;
+  self: string | null;
+  organizer: OrganizerRow;
+  // プロジェクトの今の割り当て先のチーム。読めなければ null で、設定の画面への手を出さない
+  teamId: string | null;
+  returnTo: string;
+  // 終えた・再開した・拒まれた後に、開いたオーガナイザーを読み直す
+  onChanged: () => void;
+};
+
+/** 会話の見出し。状態のバッジ・実行の場所・止まった理由と理由に応じた手・承認待ちの件数・立てた人の終える／再開する */
+export function OrganizerHead({ client: anyClient, io, self, organizer, teamId, returnTo, onChanged }: OrganizerHeadProps) {
+  const { t } = useI18n();
+  // R2 と R15 の表はどちらも終える・再開するを持つので、R15 のクライアントの型で呼ぶ
+  const client = anyClient as RouteClient<"R15">;
+  const writer = useWriter(client, io, { returnTo, routeProjectId: organizer.project_id });
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<HeadNote | null>(null);
+  const [closing, setClosing] = useState(false);
+  const [reason, setReason] = useState("");
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const online = io.online();
+  const mine = self !== null && organizer.created_by === self;
+  const stopped = organizer.state === "stopped" && organizer.stop_reason !== null ? STOP_ACTIONS[organizer.stop_reason] : null;
+
+  // 結果を出し、確定・拒否・結果の分からない件は開いたオーガナイザーを読み直す
+  const settle = (outcome: WriteOutcome, done: MessageKey) => {
+    switch (outcome.kind) {
+      case "confirmed":
+        setNote({ key: done, alert: false });
+        break;
+      case "rejected":
+        setNote({ key: reasonKey(outcome.reason), alert: true });
+        break;
+      case "unconfirmed":
+        setNote({ key: "screens.decision.states.resultUnknown", alert: false });
+        break;
+      case "resume":
+        setNote({ key: "write.resume.note", alert: false });
+        return;
+      case "busy":
+        setNote({ key: "write.busy", alert: false });
+        return;
+      case "offline":
+        setNote({ key: "common.needsConnection", alert: false });
+        return;
+      case "aborted":
+        return;
+      default:
+        setNote({ key: "screens.organizerChat.states.changeFailed", alert: true });
+        return;
+    }
+    onChanged();
+  };
+  const run = async (op: typeof CLOSE | typeof RESUME, values: unknown, done: MessageKey) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      const ctx = { ids: { organizer_id: organizer.organizer_id }, check: { version: organizer.version } };
+      settle(await writer.submit(op, values, ctx), done);
+    } catch {
+      setNote({ key: "screens.organizerChat.states.changeFailed", alert: true });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const confirmClose = () => {
+    const values = reason === "" ? {} : { reason };
+    const checked = checkFields(CLOSE, values);
+    if (!checked.ok) {
+      setErrors("errors" in checked ? checked.errors : {});
+      return;
+    }
+    setErrors({});
+    setClosing(false);
+    void run(CLOSE, values, "screens.organizerChat.states.closed");
+  };
+
+  return (
+    <section className="nd-chat-head" data-organizer-head="">
+      <p>
+        <OrganizerBadge organizer={organizer} />
+        <span className="nd-note">
+          {t("screens.organizerChat.items.place")}: {t(PLACE_KEYS[organizer.place])}
+        </span>
+        {organizer.waiting_count > 0 ? (
+          <Link to={generatePath(routePath("R16"))}>{t("screens.organizerChat.items.waiting", { count: organizer.waiting_count })}</Link>
+        ) : null}
+      </p>
+      {stopped === null || organizer.stop_reason === null ? null : (
+        <p>
+          <span className="nd-note">{t(reasonKey(organizer.stop_reason))}</span>
+          {stopped.to === null || teamId === null ? null : (
+            <Link data-stop-action="" to={generatePath(routePath(stopped.to), { teamId })}>
+              {t(STOP_LINK_KEYS[stopped.to])}
+            </Link>
+          )}
+        </p>
+      )}
+      {mine && organizer.state !== "ended" ? (
+        <p>
+          {stopped?.resume === true ? (
+            <Button variant="primary" needsConnection={!online} disabled={busy} onClick={() => void run(RESUME, undefined, "screens.organizerChat.states.resumed")}>
+              {t("screens.organizerChat.actions.resume")}
+            </Button>
+          ) : null}
+          <Button needsConnection={!online} disabled={busy} onClick={() => setClosing(true)}>
+            {t("screens.organizerChat.actions.close")}
+          </Button>
+        </p>
+      ) : null}
+      {note === null ? null : (
+        <p className="nd-note" role={note.alert ? "alert" : "status"}>
+          {t(note.key)}
+        </p>
+      )}
+      <ConfirmDialog
+        open={closing}
+        title={t("screens.organizerChat.close.title")}
+        body={t("screens.organizerChat.close.body")}
+        confirmLabel={t("screens.organizerChat.actions.close")}
+        onConfirm={confirmClose}
+        onClose={() => setClosing(false)}
+      >
+        <ReasonField
+          id={`nd-organizer-close-reason-${organizer.organizer_id}`}
+          label={t("fields.organizers_close.reason.label")}
+          value={reason}
+          onChange={setReason}
+          errorKey={errors["reason"]}
+        />
+      </ConfirmDialog>
+    </section>
+  );
 }
 
 const chatPath = (o: Pick<OrganizerRow, "project_id" | "organizer_id">) =>
@@ -186,7 +350,7 @@ function useLastConversation(device: RouteScreenProps<"R2">["io"]["device"]): st
   return id;
 }
 
-export function OrganizersScreen({ client, io, self }: RouteScreenProps<"R2">) {
+export function OrganizersScreen({ client, io, self, frame }: RouteScreenProps<"R2">) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
@@ -360,6 +524,16 @@ export function OrganizersScreen({ client, io, self }: RouteScreenProps<"R2">) {
               </p>
             ) : null}
             <h2>{selected.title}</h2>
+            <OrganizerHead
+              key={`head-${selected.organizer_id}`}
+              client={client}
+              io={io}
+              self={self}
+              organizer={selected}
+              teamId={frame.projectTeams?.get(selected.project_id) ?? null}
+              returnTo="/"
+              onChanged={read.reload}
+            />
             <Conversation key={selected.organizer_id} route="R2" client={client} io={io} self={self} organizer={selected} returnTo="/" />
           </div>
         )}

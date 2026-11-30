@@ -11,6 +11,7 @@
           "state": "active",
           "stop_reason": null,
           "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "place": "hosted",
           "inflight_message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e008",
           "waiting_count": 1,
           "last_message": {
@@ -28,6 +29,7 @@
           "state": "paused",
           "stop_reason": null,
           "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "place": "machine",
           "inflight_message_id": null,
           "waiting_count": 0,
           "last_message": {
@@ -45,6 +47,7 @@
           "state": "stopped",
           "stop_reason": "usage_limit",
           "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "place": "hosted",
           "inflight_message_id": null,
           "waiting_count": 0,
           "last_message": {
@@ -62,6 +65,7 @@
           "state": "ended",
           "stop_reason": null,
           "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "place": "hosted",
           "inflight_message_id": null,
           "waiting_count": 0,
           "last_message": null,
@@ -76,6 +80,7 @@
           "state": "ended",
           "stop_reason": null,
           "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "place": "hosted",
           "inflight_message_id": null,
           "waiting_count": 0,
           "last_message": null,
@@ -90,6 +95,7 @@
           "state": "active",
           "stop_reason": null,
           "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b002",
+          "place": "hosted",
           "inflight_message_id": null,
           "waiting_count": 0,
           "last_message": {
@@ -120,6 +126,7 @@
           "state": "active",
           "stop_reason": null,
           "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "place": "hosted",
           "inflight_message_id": null,
           "waiting_count": 0,
           "last_message": {
@@ -161,6 +168,7 @@
         "state": "active",
         "stop_reason": null,
         "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+        "place": "hosted",
         "inflight_message_id": null,
         "waiting_count": 0,
         "last_message": null,
@@ -175,6 +183,7 @@
         "state": "active",
         "stop_reason": null,
         "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+        "place": "hosted",
         "inflight_message_id": null,
         "waiting_count": 0,
         "last_message": null,
@@ -189,6 +198,7 @@
         "state": "active",
         "stop_reason": null,
         "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+        "place": "hosted",
         "inflight_message_id": null,
         "waiting_count": 0,
         "last_message": null,
@@ -203,6 +213,7 @@
         "state": "active",
         "stop_reason": null,
         "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+        "place": "hosted",
         "inflight_message_id": null,
         "waiting_count": 0,
         "last_message": null,
@@ -217,6 +228,7 @@
         "state": "active",
         "stop_reason": null,
         "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+        "place": "hosted",
         "inflight_message_id": null,
         "waiting_count": 0,
         "last_message": null,
@@ -224,7 +236,409 @@
         "ended_at": null,
         "version": 1
       }
-    ]
+    ],
+    "organizers.close": {
+      "org_01935b4e-7c2a-7d10-8f3e-00000000c001": {
+        "row": {
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "ログイン画面の課題を進める",
+          "state": "ended",
+          "stop_reason": null,
+          "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "place": "hosted",
+          "inflight_message_id": null,
+          "waiting_count": 1,
+          "last_message": {
+            "summary": "設計の承認を待っています",
+            "at": "2026-01-02T02:50:00.000Z"
+          },
+          "stopped_at": null,
+          "ended_at": "2026-01-02T03:20:00.000Z",
+          "version": 2
+        }
+      },
+      "org_01935b4e-7c2a-7d10-8f3e-00000000c002": {
+        "row": {
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c002",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "title": "請求の画面を直す",
+          "state": "ended",
+          "stop_reason": null,
+          "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "place": "machine",
+          "inflight_message_id": null,
+          "waiting_count": 0,
+          "last_message": {
+            "summary": "入力を待つ間に休止しました",
+            "at": "2026-01-02T01:00:00.000Z"
+          },
+          "stopped_at": null,
+          "ended_at": "2026-01-02T03:20:00.000Z",
+          "version": 2
+        }
+      },
+      "org_01935b4e-7c2a-7d10-8f3e-00000000c003": {
+        "row": {
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c003",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "検索の速さを上げる",
+          "state": "ended",
+          "stop_reason": null,
+          "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "place": "hosted",
+          "inflight_message_id": null,
+          "waiting_count": 0,
+          "last_message": {
+            "summary": "使える量の上限で止まりました",
+            "at": "2026-01-01T22:00:00.000Z"
+          },
+          "stopped_at": "2026-01-01T22:00:00.000Z",
+          "ended_at": "2026-01-02T03:20:00.000Z",
+          "version": 2
+        }
+      },
+      "org_01935b4e-7c2a-7d10-8f3e-00000000c004": {
+        "row": {
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c004",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "通知の文言をそろえる",
+          "state": "ended",
+          "stop_reason": null,
+          "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "place": "hosted",
+          "inflight_message_id": null,
+          "waiting_count": 0,
+          "last_message": null,
+          "stopped_at": null,
+          "ended_at": "2026-01-02T03:20:00.000Z",
+          "version": 2
+        }
+      },
+      "org_01935b4e-7c2a-7d10-8f3e-00000000c005": {
+        "row": {
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c005",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "古いレーンを片づける",
+          "state": "ended",
+          "stop_reason": null,
+          "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "place": "hosted",
+          "inflight_message_id": null,
+          "waiting_count": 0,
+          "last_message": null,
+          "stopped_at": null,
+          "ended_at": "2026-01-02T03:20:00.000Z",
+          "version": 2
+        }
+      },
+      "org_01935b4e-7c2a-7d10-8f3e-00000000c006": {
+        "row": {
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c006",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "API の型を見直す",
+          "state": "ended",
+          "stop_reason": null,
+          "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b002",
+          "place": "hosted",
+          "inflight_message_id": null,
+          "waiting_count": 0,
+          "last_message": {
+            "summary": "作り物の答え",
+            "at": "2026-01-02T02:30:00.000Z"
+          },
+          "stopped_at": null,
+          "ended_at": "2026-01-02T03:20:00.000Z",
+          "version": 2
+        }
+      },
+      "org_01935b4e-7c2a-7d10-8f3e-00000000c010": {
+        "row": {
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c010",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "作り物のオーガナイザー 1",
+          "state": "ended",
+          "stop_reason": null,
+          "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "place": "hosted",
+          "inflight_message_id": null,
+          "waiting_count": 0,
+          "last_message": null,
+          "stopped_at": null,
+          "ended_at": "2026-01-02T03:20:00.000Z",
+          "version": 2
+        }
+      },
+      "org_01935b4e-7c2a-7d10-8f3e-00000000c011": {
+        "row": {
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c011",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "作り物のオーガナイザー 2",
+          "state": "ended",
+          "stop_reason": null,
+          "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "place": "hosted",
+          "inflight_message_id": null,
+          "waiting_count": 0,
+          "last_message": null,
+          "stopped_at": null,
+          "ended_at": "2026-01-02T03:20:00.000Z",
+          "version": 2
+        }
+      },
+      "org_01935b4e-7c2a-7d10-8f3e-00000000c012": {
+        "row": {
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c012",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "作り物のオーガナイザー 3",
+          "state": "ended",
+          "stop_reason": null,
+          "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "place": "hosted",
+          "inflight_message_id": null,
+          "waiting_count": 0,
+          "last_message": null,
+          "stopped_at": null,
+          "ended_at": "2026-01-02T03:20:00.000Z",
+          "version": 2
+        }
+      },
+      "org_01935b4e-7c2a-7d10-8f3e-00000000c013": {
+        "row": {
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c013",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "作り物のオーガナイザー 4",
+          "state": "ended",
+          "stop_reason": null,
+          "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "place": "hosted",
+          "inflight_message_id": null,
+          "waiting_count": 0,
+          "last_message": null,
+          "stopped_at": null,
+          "ended_at": "2026-01-02T03:20:00.000Z",
+          "version": 2
+        }
+      },
+      "org_01935b4e-7c2a-7d10-8f3e-00000000c014": {
+        "row": {
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c014",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "作り物のオーガナイザー 5",
+          "state": "ended",
+          "stop_reason": null,
+          "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "place": "hosted",
+          "inflight_message_id": null,
+          "waiting_count": 0,
+          "last_message": null,
+          "stopped_at": null,
+          "ended_at": "2026-01-02T03:20:00.000Z",
+          "version": 2
+        }
+      }
+    },
+    "organizers.resume": {
+      "org_01935b4e-7c2a-7d10-8f3e-00000000c001": {
+        "row": {
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "ログイン画面の課題を進める",
+          "state": "active",
+          "stop_reason": null,
+          "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "place": "hosted",
+          "inflight_message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e008",
+          "waiting_count": 1,
+          "last_message": {
+            "summary": "設計の承認を待っています",
+            "at": "2026-01-02T02:50:00.000Z"
+          },
+          "stopped_at": null,
+          "ended_at": null,
+          "version": 2
+        }
+      },
+      "org_01935b4e-7c2a-7d10-8f3e-00000000c002": {
+        "row": {
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c002",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "title": "請求の画面を直す",
+          "state": "active",
+          "stop_reason": null,
+          "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "place": "machine",
+          "inflight_message_id": null,
+          "waiting_count": 0,
+          "last_message": {
+            "summary": "入力を待つ間に休止しました",
+            "at": "2026-01-02T01:00:00.000Z"
+          },
+          "stopped_at": null,
+          "ended_at": null,
+          "version": 2
+        }
+      },
+      "org_01935b4e-7c2a-7d10-8f3e-00000000c003": {
+        "row": {
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c003",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "検索の速さを上げる",
+          "state": "active",
+          "stop_reason": null,
+          "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "place": "hosted",
+          "inflight_message_id": null,
+          "waiting_count": 0,
+          "last_message": {
+            "summary": "使える量の上限で止まりました",
+            "at": "2026-01-01T22:00:00.000Z"
+          },
+          "stopped_at": null,
+          "ended_at": null,
+          "version": 2
+        }
+      },
+      "org_01935b4e-7c2a-7d10-8f3e-00000000c004": {
+        "row": {
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c004",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "通知の文言をそろえる",
+          "state": "active",
+          "stop_reason": null,
+          "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "place": "hosted",
+          "inflight_message_id": null,
+          "waiting_count": 0,
+          "last_message": null,
+          "stopped_at": null,
+          "ended_at": "2025-12-31T03:04:05.000Z",
+          "version": 2
+        }
+      },
+      "org_01935b4e-7c2a-7d10-8f3e-00000000c005": {
+        "row": {
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c005",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "古いレーンを片づける",
+          "state": "active",
+          "stop_reason": null,
+          "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "place": "hosted",
+          "inflight_message_id": null,
+          "waiting_count": 0,
+          "last_message": null,
+          "stopped_at": null,
+          "ended_at": "2025-12-20T03:04:05.000Z",
+          "version": 2
+        }
+      },
+      "org_01935b4e-7c2a-7d10-8f3e-00000000c006": {
+        "row": {
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c006",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "API の型を見直す",
+          "state": "active",
+          "stop_reason": null,
+          "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b002",
+          "place": "hosted",
+          "inflight_message_id": null,
+          "waiting_count": 0,
+          "last_message": {
+            "summary": "作り物の答え",
+            "at": "2026-01-02T02:30:00.000Z"
+          },
+          "stopped_at": null,
+          "ended_at": null,
+          "version": 2
+        }
+      },
+      "org_01935b4e-7c2a-7d10-8f3e-00000000c010": {
+        "row": {
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c010",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "作り物のオーガナイザー 1",
+          "state": "active",
+          "stop_reason": null,
+          "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "place": "hosted",
+          "inflight_message_id": null,
+          "waiting_count": 0,
+          "last_message": null,
+          "stopped_at": null,
+          "ended_at": null,
+          "version": 2
+        }
+      },
+      "org_01935b4e-7c2a-7d10-8f3e-00000000c011": {
+        "row": {
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c011",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "作り物のオーガナイザー 2",
+          "state": "active",
+          "stop_reason": null,
+          "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "place": "hosted",
+          "inflight_message_id": null,
+          "waiting_count": 0,
+          "last_message": null,
+          "stopped_at": null,
+          "ended_at": null,
+          "version": 2
+        }
+      },
+      "org_01935b4e-7c2a-7d10-8f3e-00000000c012": {
+        "row": {
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c012",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "作り物のオーガナイザー 3",
+          "state": "active",
+          "stop_reason": null,
+          "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "place": "hosted",
+          "inflight_message_id": null,
+          "waiting_count": 0,
+          "last_message": null,
+          "stopped_at": null,
+          "ended_at": null,
+          "version": 2
+        }
+      },
+      "org_01935b4e-7c2a-7d10-8f3e-00000000c013": {
+        "row": {
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c013",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "作り物のオーガナイザー 4",
+          "state": "active",
+          "stop_reason": null,
+          "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "place": "hosted",
+          "inflight_message_id": null,
+          "waiting_count": 0,
+          "last_message": null,
+          "stopped_at": null,
+          "ended_at": null,
+          "version": 2
+        }
+      },
+      "org_01935b4e-7c2a-7d10-8f3e-00000000c014": {
+        "row": {
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c014",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "title": "作り物のオーガナイザー 5",
+          "state": "active",
+          "stop_reason": null,
+          "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "place": "hosted",
+          "inflight_message_id": null,
+          "waiting_count": 0,
+          "last_message": null,
+          "stopped_at": null,
+          "ended_at": null,
+          "version": 2
+        }
+      }
+    }
   },
   "byProject": {
     "prj_01935b4e-7c2a-7d10-8f3e-00000000a011": [
@@ -238,6 +652,7 @@
             "state": "active",
             "stop_reason": null,
             "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+            "place": "hosted",
             "inflight_message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e008",
             "waiting_count": 1,
             "last_message": {
@@ -255,6 +670,7 @@
             "state": "stopped",
             "stop_reason": "usage_limit",
             "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+            "place": "hosted",
             "inflight_message_id": null,
             "waiting_count": 0,
             "last_message": {
@@ -272,6 +688,7 @@
             "state": "ended",
             "stop_reason": null,
             "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+            "place": "hosted",
             "inflight_message_id": null,
             "waiting_count": 0,
             "last_message": null,
@@ -286,6 +703,7 @@
             "state": "ended",
             "stop_reason": null,
             "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+            "place": "hosted",
             "inflight_message_id": null,
             "waiting_count": 0,
             "last_message": null,
@@ -300,6 +718,7 @@
             "state": "active",
             "stop_reason": null,
             "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b002",
+            "place": "hosted",
             "inflight_message_id": null,
             "waiting_count": 0,
             "last_message": {
@@ -325,6 +744,7 @@
             "state": "paused",
             "stop_reason": null,
             "created_by": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+            "place": "machine",
             "inflight_message_id": null,
             "waiting_count": 0,
             "last_message": {

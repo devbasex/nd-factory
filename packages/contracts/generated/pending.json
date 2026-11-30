@@ -48,14 +48,6 @@
     "owner": "#7"
   },
   {
-    "operation": "organizers.close",
-    "owner": "#10"
-  },
-  {
-    "operation": "organizers.resume",
-    "owner": "#10"
-  },
-  {
     "operation": "issue_requests.create",
     "owner": "#10"
   },
