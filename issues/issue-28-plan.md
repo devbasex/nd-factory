@@ -1,5 +1,7 @@
 # #28: 16 本のルートの機能の画面を、スキーマの正本から作るダミーデータで通しで操作できる
 
+受け入れ条件のハッシュ値: #28=1f4833e5b101
+
 ## 関連リンク
 
 - 要求仕様: [issue-28-requirements.md](./issue-28-requirements.md)（正は [#28](https://github.com/devbasex/nd-factory/issues/28) の本文）。受け入れ条件は番号で指す
