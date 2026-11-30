@@ -227,12 +227,18 @@ ID の種類のプレフィックス:
 | `sprints.cancel` | `/v1/sprints/cancel` | F10 | ツール | — | 書く（run） |
 | `approvals.list` | `/v1/approvals/list` | F7・F11 | ツール | — | 読む（read） |
 | `approvals.get` | `/v1/approvals/get` | F11 | ツール（承認資料を含む） | — | 読む（read） |
-| `approvals.answer` | `/v1/approvals/answer` | F12 | ツール（[R3 まで保留](#r3-まで保留する扱い) の間は、起票の依頼を含め、委任のアイテムをすべて 403 `human_only`。保留を解いた後は、段階 `human` では起票の依頼でないアイテムだけを 403 `human_only`） | 起票の依頼でないアイテムだけ `human_only` | 書く（run。アイテムは理由 `reason` と、設計承認ゲートだけ外す課題 `drop_issues` を持つ。[入出力の変わり目](#入出力の変わり目)） |
+| `approvals.answer` | `/v1/approvals/answer` | F12 | 依頼と材料の読み出しだけ（`approvals.get`） | `human_only` | 書く（アイテムは理由 `reason` と、設計承認ゲートだけ外す課題 `drop_issues` を持つ。[入出力の変わり目](#入出力の変わり目)） |
 | `questions.list` | `/v1/questions/list` | F7・F13 | ツール | — | 読む（read） |
 | `questions.get` | `/v1/questions/get` | F13 | ツール | — | 読む（read） |
 | `questions.answer` | `/v1/questions/answer` | F13 | ツール（「`human_only` か」が真の問いのアイテムは 403 `human_only`） | 「`human_only` か」が真の問いだけ `human_only`（[実行の設計にある区分表](execution.md#区分とだれが答えられるか)） | 書く（run） |
 | `notices.list` | `/v1/notices/list` | F14 | ツール | — | 読む（read） |
 | `notices.mark_read` | `/v1/notices/mark_read` | F14 | ツール | — | 書く（run） |
+
+`approvals.answer` の行の「MCP のツールか」「`human_only` か」「読む / 書く」の欄は、今の[契約の定義](../../packages/contracts/src/operations/decisions.ts)の値である。この表は契約の定義のテストが読んで照らすので、契約の定義を変える変更で一緒に直す。直した後の形は次のとおりである。
+
+- MCP: ツール。[R3 まで保留](#r3-まで保留する扱い) の間は、起票の依頼を含め、委任のアイテムをすべて 403 `human_only` にする。保留を解いた後は、段階 `human` では起票の依頼でないアイテムだけを 403 `human_only` にする
+- `human_only`: 起票の依頼でないアイテムだけ
+- 読む / 書く: 書く（run）
 
 #### 通知先・委任・実行・費用・記録（F15〜F20）
 
