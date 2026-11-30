@@ -573,7 +573,6 @@ function describe<T>(inner: Inner, current: number | null, hold: MemoryHold | un
   }
   switch (state.kind) {
     case "rows":
-      return { ...state, value: select(state.value) };
     case "empty":
       return { ...state, value: select(state.value) };
     case "offline":
