@@ -10,7 +10,7 @@ import { Collapsible } from "../src/ui/collapsible.tsx";
 import { ConfirmDialog } from "../src/ui/confirm-dialog.tsx";
 import { DataList } from "../src/ui/data-list.tsx";
 import { DetailList } from "../src/ui/detail-list.tsx";
-import { DocumentBody } from "../src/ui/document-body.tsx";
+import { DocumentBody, resolveLink } from "../src/ui/document-body.tsx";
 import { EmptyState } from "../src/ui/empty-state.tsx";
 import { ErrorNotice } from "../src/ui/error-notice.tsx";
 import { Loading } from "../src/ui/loading.tsx";
@@ -44,7 +44,7 @@ describe("部品のカタログ", () => {
 
 describe("枠", () => {
   const frame = (over: Partial<Parameters<typeof AppFrame>[0]> = {}) => (
-    <AppFrame current="approvals" places={[]} waiting={0} stopped={0} sprintsPath={null} {...over}>
+    <AppFrame current="approvals" places={[]} counts={{ waiting: 0, stopped: 0 }} sprintsPath={null} {...over}>
       <p>本文</p>
     </AppFrame>
   );
@@ -60,8 +60,17 @@ describe("枠", () => {
 
   it("待ちの数は 0 なら出さず、99 を超えると 99+ にする", () => {
     expect(render(frame()).host.querySelector("[data-count]")).toBeNull();
-    const { host } = render(frame({ waiting: 100 }));
+    const { host } = render(frame({ counts: { waiting: 100, stopped: 1 } }));
     expect(host.querySelector('[data-nav="approvals"] [data-count]')?.textContent).toBe("99+");
+    expect(host.querySelector('[data-nav="organizers"] [data-count]')?.textContent).toBe("1");
+    expect(render(frame({ counts: null })).host.querySelector("[data-count]")).toBeNull();
+  });
+
+  it("行き先の名前は見える文字から取り（aria-label で見える数と食い違わせない）、待ちの数は説明に出す", () => {
+    const { host } = render(frame({ counts: { waiting: 3, stopped: 0 } }));
+    const approvals = host.querySelector('[data-nav="approvals"]');
+    expect(items(host).filter((e) => e.hasAttribute("aria-label"))).toEqual([]);
+    expect(document.getElementById(approvals?.getAttribute("aria-describedby") ?? "")?.textContent).toBe("待っているもの 3 件");
   });
 
   it("プロジェクトを選んでいなければ、スプリントは場所の一覧を開く", () => {
@@ -71,6 +80,16 @@ describe("枠", () => {
     expect(host.querySelector('a[href="/t/team_1"]')).toBeNull();
     click(sprints);
     expect(host.querySelector('a[href="/t/team_1"]')?.textContent).toBe("acme");
+  });
+
+  it("場所の一覧を読めていない（null）ときは、開いても一覧も「切り替える先がありません」も出さない", () => {
+    const { host } = render(frame({ places: null }));
+    click(host.querySelector(".nd-place button"));
+    expect(host.querySelector(".nd-place li")).toBeNull();
+    expect(host.textContent).not.toContain("切り替える先がありません");
+    const empty = render(frame({ places: [] })).host;
+    click(empty.querySelector(".nd-place button"));
+    expect(empty.textContent).toContain("切り替える先がありません");
   });
 
   it("プロジェクトを選んでいれば、スプリントはその一覧へのリンク", () => {
@@ -140,6 +159,15 @@ describe("状態を出す部品", () => {
     expect(banner?.textContent).toContain("送れなかった操作が 1 件あります");
     const failed = render(<OfflineBanner online pending={0} held={0} reloadFailedAt="2026-01-02T03:04:00.000Z" />);
     expect(failed.host.textContent).toContain("読み直せませんでした");
+  });
+
+  it("拒まれた操作の知らせは、つながっていてほかに何も無くても出し、閉じられる", () => {
+    const onDismiss = vi.fn();
+    const notices = [{ key: 3, text: "作り物の知らせ" }];
+    const { host } = render(<OfflineBanner online pending={0} held={0} notices={notices} onDismiss={onDismiss} />);
+    expect(host.querySelector('[role="status"]')?.textContent).toContain("作り物の知らせ");
+    click(buttonNamed(host, "閉じる"));
+    expect(onDismiss).toHaveBeenCalledWith(3);
   });
 
   it("確定待ちのバッジは期限を出し、押すと取り下げる", () => {
@@ -286,10 +314,40 @@ describe("資料の本文", () => {
     expect(host.textContent).toContain("代わりの文");
   });
 
-  it("https: と画面マップの path は押せる", () => {
+  it("既定の決まりでは GitHub と画面マップの path は押せる", () => {
     const host = body("[外](https://github.com/acme/repo) [内](/approvals)");
     const hrefs = [...host.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     expect(hrefs).toEqual(["https://github.com/acme/repo", "/approvals"]);
     expect(host.querySelector("a")?.getAttribute("rel")).toContain("noreferrer");
+  });
+
+  it("画面と同じパスでも別のオリジンの URL は、既定の決まりでは文字だけにし、app-or-https では外のリンクにする", () => {
+    const markdown = "[別](https://example.com/approvals)";
+    expect(body(markdown).querySelector("a")).toBeNull();
+    expect(body(markdown).textContent).toContain("別");
+    const host = render(<DocumentBody markdown={markdown} links="app-or-https" origin={ORIGIN} />).host;
+    expect(host.querySelector("a")?.getAttribute("href")).toBe("https://example.com/approvals");
+    expect(host.querySelector("a")?.getAttribute("target")).toBe("_blank");
+  });
+});
+
+const ORIGIN = "https://app.example.com";
+
+describe("resolveLink", () => {
+  it.each([
+    ["/approvals?x=1#a", "app-or-github", { kind: "app", to: "/approvals?x=1#a" }],
+    [`${ORIGIN}/approvals`, "app-or-github", { kind: "app", to: "/approvals" }],
+    ["https://github.com/acme/repo/pull/1", "app-or-github", { kind: "external", href: "https://github.com/acme/repo/pull/1" }],
+    ["https://example.com/approvals", "app-or-github", null],
+    ["https://github.com.example.com/x", "app-or-github", null],
+    ["https://example.com/approvals", "app-or-https", { kind: "external", href: "https://example.com/approvals" }],
+    ["//example.com/approvals", "app-or-github", null],
+    ["/\\example.com/approvals", "app-or-github", null],
+    ["http://example.com/", "app-or-https", null],
+    ["javascript:alert(1)", "app-or-https", null],
+    ["/nowhere", "app-or-https", null],
+    ["http://[", "app-or-https", null],
+  ] as const)("%s を %s で", (href, policy, expected) => {
+    expect(resolveLink(href, policy, ORIGIN)).toEqual(expected);
   });
 });

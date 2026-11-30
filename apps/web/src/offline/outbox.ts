@@ -1,6 +1,5 @@
 import type { Clock } from "@nd-factory/core/clock";
 import type { IDBPTransaction } from "idb";
-import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { seal, tagOf, unseal } from "./crypto.ts";
 import { type DeviceDb, type DeviceSchema, type HeldRow, type HoldReason, nextSeq, type OutboxRow, readOwner } from "./db.ts";
 import { commitGuarded, type GuardedTx, type Owner, prepareGuard, sameBytes, sameRow } from "./guarded-commit.ts";
@@ -18,11 +17,19 @@ export type Draft = {
   // 割り当ての受け入れだけが持つ、押した時点の受け入れ先
   transfer?: { teamId: string; transferId: string };
   pressedFloor?: number | null;
+  // 共通の組み立て（item-build.ts の buildItem）が完全なアイテムの形で検査したアイテム。送るときはこれをそのまま送る
+  item: Record<string, unknown>;
+  // 端末の中で件を指す識別子。答えの ID（answerTag）はこれから作る
+  localId: string;
+  // 冪等キー。操作の定義が冪等キーを持つときだけ値を持ち、アイテムの idempotency_key と同じである
+  idempotencyKey: string | null;
 };
 
-/** 暗号文の中の項目（#12 の設計書の「送る列の 1 件の中身」） */
-export type OutboxBody = Omit<Draft, "pressedFloor"> & {
-  idempotencyKey: string;
+/** 暗号文の中の項目（#12 の設計書の「送る列の 1 件の中身」）。#28 より前に置いた旧形式の件は item と localId を持たない */
+export type OutboxBody = Omit<Draft, "pressedFloor" | "item" | "localId" | "idempotencyKey"> & {
+  idempotencyKey: string | null;
+  localId?: string;
+  item?: Record<string, unknown>;
   pressedAt: number;
   pressedFloor: number | null;
   seq: number;
@@ -32,6 +39,8 @@ export type OutboxBody = Omit<Draft, "pressedFloor"> & {
   result?: { status: number; reason: string };
   // 会話への送信の成功が返した項目の ID。会話の写しへ書けないまま件を残すときに足す
   sentItemId?: string;
+  // 送信中に利用者が理由を添えて取り下げた件の、その理由。投稿の成功の後に組む取り下げのアイテムへ渡す
+  withdrawReason?: string;
 };
 
 export type OutboxItem = OutboxBody & Pick<OutboxRow, "answerTag" | "targetTag" | "kind" | "projectTag" | "iv">;
@@ -63,7 +72,7 @@ async function removeRow(tx: QueueTx, answerTag: string): Promise<boolean> {
 }
 
 // 件の行を保留へ書いてから、送る列から消す（送る列から保留へ移す）
-async function toHeld(tx: QueueTx, row: OutboxRow, reason: HoldReason): Promise<void> {
+async function toHeld(tx: QueueTx, row: Omit<HeldRow, "holdReason">, reason: HoldReason): Promise<void> {
   const held: HeldRow = { ...row, holdReason: reason };
   await tx.objectStore("held").put(held);
   await tx.objectStore("outbox").delete(row.answerTag);
@@ -75,8 +84,8 @@ export type Outbox = {
   // 呼び出し元の照合したトランザクションの中で、同じ答えの件を送る列から、無ければ保留から消す
   removeIn(tx: GuardedTx, answerTag: string): Promise<boolean>;
   find(answerTag: string): Promise<{ item: OutboxItem; held: boolean } | null>;
-  // 読んだときから行が変わっていないときだけ、送る列から消すか保留に移す
-  takeBack(item: OutboxItem, outcome: Exclude<Outcome, { kind: "keep" }>): Promise<boolean>;
+  // 読んだときから行が変わっていないときだけ、送る列から消すか保留に移す。change は保留へ移す件の本文に足す
+  takeBack(item: OutboxItem, outcome: Exclude<Outcome, { kind: "keep" }>, change?: Partial<OutboxBody>): Promise<boolean>;
   readBatch(): Promise<{ items: OutboxItem[]; unreadable: string[] }>;
   markSendStarted(item: OutboxItem, sentAt: number | null): Promise<OutboxItem | null>;
   // 成功の応答が返した項目の ID を、送る列の件に書く。also は同じ照合したトランザクションで書くもの。
@@ -95,17 +104,26 @@ export type Outbox = {
   moveToHeld(answerTags: string[], reason: HoldReason): Promise<number>;
   // 送り始めの印を付けた後、リクエストを始める前に取り下げで保留へ移った同じ件を、送らなかった件として消す
   dropWithdrawnUnsent(item: OutboxItem): Promise<boolean>;
+  // 送ったときの件が取り下げで保留へ移っていれば、その保留の行の iv と添えた理由。無いか別の件なら null
+  withdrawnOf(item: OutboxItem): Promise<{ iv: Uint8Array; reason?: string } | null>;
   countPending(owner: Owner): Promise<{ confirm: number; queued: number; held: number }>;
 };
 
-/** 送る列の行。答えの ID・対象・プロジェクトをタグにし、中身を暗号化する（enqueue と隔離からの戻しで共有する） */
-export async function outboxRowOf(
+/** 件の識別子。新しい形式は localId、旧形式は今までの冪等キー（今の answerTag を変えないため）。テストが確かめるために書き出す @internal */
+export function localIdOf(body: Pick<OutboxBody, "localId" | "idempotencyKey">): string {
+  const id = body.localId ?? body.idempotencyKey;
+  if (id === null) throw new Error("件の識別子が無い");
+  return id;
+}
+
+/** 送る列の行。答えの ID・対象・プロジェクトをタグにし、中身を暗号化する（enqueue・隔離からの戻し・直の送信の記録で共有する） */
+export async function outboxRowOf<K extends HeldRow["kind"] = OutboxRow["kind"]>(
   keys: { key: CryptoKey; tagKey: CryptoKey },
   body: OutboxBody,
-  kind: OutboxRow["kind"],
-): Promise<OutboxRow> {
+  kind: K,
+): Promise<Omit<OutboxRow, "kind"> & { kind: K }> {
   return {
-    answerTag: await tagOf(keys.tagKey, body.idempotencyKey),
+    answerTag: await tagOf(keys.tagKey, localIdOf(body)),
     targetTag: await tagOf(keys.tagKey, body.operation, body.targetId),
     kind,
     ...(body.projectId === null ? {} : { projectTag: await tagOf(keys.tagKey, body.projectId) }),
@@ -113,8 +131,9 @@ export async function outboxRowOf(
   };
 }
 
-// 後から押した件の番号が、先に押した件の保存より先に取られないようにする錠。持つ間はネットワークを待たない
-const locked = async <T>(fn: () => Promise<T>): Promise<T> => await navigator.locks.request("nd-outbox", fn);
+// 後から押した件の番号が、先に押した件の保存より先に取られないようにする錠。持つ間はネットワークを待たない。
+// 直の送信の記録（direct-records.ts）も、保留の件を書く錠としてこれを使う
+export const locked = async <T>(fn: () => Promise<T>): Promise<T> => await navigator.locks.request("nd-outbox", fn);
 
 export function createOutbox({ db, clock }: { db: DeviceDb; clock: Clock }): Outbox {
   async function ownerKeys() {
@@ -141,7 +160,7 @@ export function createOutbox({ db, clock }: { db: DeviceDb; clock: Clock }): Out
   }
 
   // 行を復号して本文の一部を差し替え、暗号化し直した行
-  async function resealedRow<R extends OutboxRow>(key: CryptoKey, row: R, change: Partial<OutboxBody>): Promise<R> {
+  async function resealedRow<R extends OutboxRow | HeldRow>(key: CryptoKey, row: R, change: Partial<OutboxBody>): Promise<R> {
     const body: OutboxBody = { ...(await unseal<OutboxBody>(key, row)), ...change };
     return { ...row, ...(await seal(key, body)) };
   }
@@ -183,23 +202,48 @@ export function createOutbox({ db, clock }: { db: DeviceDb; clock: Clock }): Out
     return found;
   }
 
+  // 取り下げで保留へ移った、送ったときの件の保留の行の iv。取り下げは行をそのまま移すので、印を付けた後の暗号文と
+  // 同じなら同じ件である。理由を添えた取り下げは理由を足して暗号化し直すので、理由と送る列の番号で同じ件と確かめる
+  async function withdrawnOf(item: OutboxItem): Promise<{ iv: Uint8Array; reason?: string } | null> {
+    const row = await db.get("held", item.answerTag);
+    if (row === undefined) return null;
+    const { key } = await ownerKeys();
+    const body = await unseal<OutboxBody>(key, row).catch(() => null);
+    const reason = body?.withdrawReason === undefined ? {} : { reason: body.withdrawReason };
+    if (sameBytes(row.iv, item.iv)) return { iv: row.iv, ...reason };
+    const resealed = body !== null && body.withdrawReason !== undefined && body.seq === item.seq && body.sendStarted;
+    return resealed ? { iv: row.iv, ...reason } : null;
+  }
+
   return {
+    withdrawnOf,
+
     async find(answerTag) {
       const { key } = await ownerKeys();
       const queued = await db.get("outbox", answerTag);
       if (queued !== undefined) return { item: await itemOf(key, queued), held: false };
       const row = await db.get("held", answerTag);
-      if (row === undefined) return null;
-      const { holdReason: _reason, ...rest } = row;
-      return { item: await itemOf(key, rest), held: true };
+      // 直に送った書き込みの記録（kind が direct）は送る列の件ではない
+      if (row === undefined || row.kind === "direct") return null;
+      const { holdReason: _reason, kind, ...rest } = row;
+      return { item: await itemOf(key, { ...rest, kind }), held: true };
     },
 
-    async takeBack(item, outcome) {
+    async takeBack(item, outcome, change) {
+      // 本文に足すものがあれば、読んだときの行から暗号化し直しておく（書き込みの中では暗号化を待てない）
+      const resealed =
+        change === undefined || outcome.kind !== "hold"
+          ? null
+          : await (async () => {
+              const { key } = await ownerKeys();
+              const seen = await db.get("outbox", item.answerTag);
+              return seen === undefined || !sameBytes(seen.iv, item.iv) ? null : resealedRow(key, seen, change);
+            })();
       const tx = await writing();
       const row = await tx.objectStore("outbox").get(item.answerTag);
-      const unchanged = row !== undefined && sameBytes(row.iv, item.iv);
+      const unchanged = row !== undefined && sameBytes(row.iv, item.iv) && (change === undefined || outcome.kind !== "hold" || resealed !== null);
       if (unchanged) {
-        if (outcome.kind === "hold") await toHeld(tx, row, outcome.reason);
+        if (outcome.kind === "hold") await toHeld(tx, resealed ?? row, outcome.reason);
         else await tx.objectStore("outbox").delete(item.answerTag);
       }
       await tx.done;
@@ -213,9 +257,9 @@ export function createOutbox({ db, clock }: { db: DeviceDb; clock: Clock }): Out
       if (missing.length > 0) throw new MissingCheckError(draft.operation, missing);
       return locked(async () => {
         const seq = await nextSeq(db);
+        // キーと識別子は共通の組み立てが作ったものをそのまま持つ。ここでは作らない
         const body: OutboxBody = {
           ...draft,
-          idempotencyKey: newIdempotencyKey(clock),
           pressedAt: clock.epochMs(),
           pressedFloor: draft.pressedFloor ?? null,
           seq,
@@ -235,6 +279,9 @@ export function createOutbox({ db, clock }: { db: DeviceDb; clock: Clock }): Out
               if (!sameRow(current, old.iv)) return false;
               await tx.objectStore("outbox").delete(old.answerTag);
             }
+            // 同じ localId の件は 1 つだけにする（同じ押下の件を別のタブが先に足していれば足さない）
+            if ((await tx.objectStore("outbox").get(row.answerTag)) !== undefined) return false;
+            if ((await tx.objectStore("held").get(row.answerTag)) !== undefined) return false;
             await tx.objectStore("outbox").add(row);
             return also === undefined ? true : also(tx);
           });
@@ -334,10 +381,10 @@ export function createOutbox({ db, clock }: { db: DeviceDb; clock: Clock }): Out
     moveToHeld,
 
     async dropWithdrawnUnsent(item) {
+      const expected = (await withdrawnOf(item))?.iv ?? null;
       const tx = await writing();
       const row = await tx.objectStore("held").get(item.answerTag);
-      // 取り下げは行をそのまま移すので、印を付けた後の暗号文と同じなら同じ件である
-      const same = row !== undefined && row.holdReason === "unknown-result" && sameBytes(row.iv, item.iv);
+      const same = expected !== null && row !== undefined && row.holdReason === "unknown-result" && sameBytes(row.iv, expected);
       if (same) await tx.objectStore("held").delete(item.answerTag);
       await tx.done;
       return same;

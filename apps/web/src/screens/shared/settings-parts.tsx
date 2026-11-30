@@ -1,0 +1,71 @@
+import type { ReactNode } from "react";
+import { useI18n } from "../../i18n/context.ts";
+import type { MessageKey } from "../../i18n/translate.ts";
+import { Button } from "../../ui/button.tsx";
+import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
+import { Loading } from "../../ui/loading.tsx";
+import { checkFields, type FieldErrors, fieldErrorsOf } from "./form.ts";
+import type { ScreenReadView } from "./read.ts";
+import type { SettingsAction } from "./settings-action.ts";
+
+// 設定の画面（R9・R11〜R13）が共有する部品。書き込みの結果の文言・照合できない間の確認・入力欄の検査・別の組で読む一覧の状態
+
+// 選んでいない欄と空の欄は値を渡さず、必須の欄の空として文言を出す
+const filled = (values: Record<string, string>) => Object.fromEntries(Object.entries(values).filter(([, v]) => v !== ""));
+
+// 入力欄の値を操作の fields で検査する。外れた欄が無ければ errors は null
+export function errorsOf(operation: string, values: Record<string, unknown>): { values: Record<string, unknown>; errors: FieldErrors | null } {
+  const text = Object.fromEntries(Object.entries(values).filter(([, v]) => typeof v === "string")) as Record<string, string>;
+  const sent = { ...Object.fromEntries(Object.entries(values).filter(([, v]) => typeof v !== "string" && v !== undefined)), ...filled(text) };
+  return { values: sent, errors: fieldErrorsOf(checkFields(operation, sent)) };
+}
+
+// 主の読み出しと別に並べて読む一覧の、出せる行。読み込み中は loading、読めなければ unread
+export function rowsOf<T>(read: ScreenReadView<T[]>): T[] | "loading" | "unread" {
+  if (read.kind === "rows" || read.kind === "empty") return read.value;
+  return read.kind === "loading" ? "loading" : "unread";
+}
+
+type ListStateProps = { rows: unknown[] | "loading" | "unread"; emptyKey: MessageKey; unreadKey: MessageKey; children: ReactNode };
+
+export function ListState({ rows, emptyKey, unreadKey, children }: ListStateProps) {
+  const { t } = useI18n();
+  if (rows === "loading") return <Loading />;
+  if (rows === "unread") return <p className="nd-note">{t(unreadKey)}</p>;
+  if (rows.length === 0) return <p className="nd-note">{t(emptyKey)}</p>;
+  return <ul className="nd-queue">{children}</ul>;
+}
+
+export function ActionNotes({ action, online }: { action: SettingsAction; online: boolean }) {
+  const { t } = useI18n();
+  return (
+    <>
+      {action.note === null ? null : (
+        <p className="nd-note" role={action.note.alert ? "alert" : "status"} data-part="note">
+          {t(action.note.key)}
+        </p>
+      )}
+      {action.left === null ? null : (
+        <p>
+          <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={action.recheck}>
+            {t("write.resume.recheck")}
+          </Button>
+        </p>
+      )}
+    </>
+  );
+}
+
+export function BlindDialog({ action }: { action: SettingsAction }) {
+  const { t } = useI18n();
+  return (
+    <ConfirmDialog
+      open={action.blind}
+      title={t("write.blind.title")}
+      body={t("write.blind.body")}
+      confirmLabel={t("write.blind.action")}
+      onConfirm={action.sendBlind}
+      onClose={action.dropBlind}
+    />
+  );
+}

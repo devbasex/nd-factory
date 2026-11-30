@@ -1,0 +1,275 @@
+{
+  "operation": "issue_candidates.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "repository": "acme/web",
+          "issue": "acme/web#40",
+          "number": 40,
+          "title": "ログイン画面の文言を直す",
+          "url": "https://github.com/acme/web/issues/40",
+          "rank": 1,
+          "updated_at": "2026-01-02T03:00:00.000Z"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "repository": "acme/ui",
+          "issue": "acme/ui#41",
+          "number": 41,
+          "title": "検索の結果を並べ替える",
+          "url": "https://github.com/acme/ui/issues/41",
+          "rank": 2,
+          "updated_at": "2026-01-02T02:00:00.000Z"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "repository": "acme/docs",
+          "issue": "acme/docs#42",
+          "number": 42,
+          "title": "通知の設定を足す",
+          "url": "https://github.com/acme/docs/issues/42",
+          "rank": 3,
+          "updated_at": "2026-01-02T01:00:00.000Z"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "repository": "acme/web",
+          "issue": "acme/web#43",
+          "number": 43,
+          "title": "一覧の読み込みを速くする",
+          "url": "https://github.com/acme/web/issues/43",
+          "rank": 4,
+          "updated_at": "2026-01-02T00:00:00.000Z"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "repository": "acme/ui",
+          "issue": "acme/ui#44",
+          "number": 44,
+          "title": "エラーの表示をそろえる",
+          "url": "https://github.com/acme/ui/issues/44",
+          "rank": 5,
+          "updated_at": "2026-01-01T23:00:00.000Z"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "repository": "acme/docs",
+          "issue": "acme/docs#45",
+          "number": 45,
+          "title": "設定の画面に説明を足す",
+          "url": "https://github.com/acme/docs/issues/45",
+          "rank": null,
+          "updated_at": "2026-01-01T22:00:00.000Z"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "repository": "acme/web",
+          "issue": "acme/web#46",
+          "number": 46,
+          "title": "古い API の呼び出しを外す",
+          "url": "https://github.com/acme/web/issues/46",
+          "rank": null,
+          "updated_at": "2026-01-01T21:00:00.000Z"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "repository": "acme/ui",
+          "issue": "acme/ui#47",
+          "number": 47,
+          "title": "テストの待ちを減らす",
+          "url": "https://github.com/acme/ui/issues/47",
+          "rank": null,
+          "updated_at": "2026-01-01T20:00:00.000Z"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "repository": "acme/docs",
+          "issue": "acme/docs#48",
+          "number": 48,
+          "title": "ログイン画面の文言を直す",
+          "url": "https://github.com/acme/docs/issues/48",
+          "rank": null,
+          "updated_at": "2026-01-01T19:00:00.000Z"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "repository": "acme/web",
+          "issue": "acme/web#49",
+          "number": 49,
+          "title": "検索の結果を並べ替える",
+          "url": "https://github.com/acme/web/issues/49",
+          "rank": null,
+          "updated_at": "2026-01-01T18:00:00.000Z"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "repository": "acme/ui",
+          "issue": "acme/ui#50",
+          "number": 50,
+          "title": "通知の設定を足す",
+          "url": "https://github.com/acme/ui/issues/50",
+          "rank": null,
+          "updated_at": "2026-01-01T17:00:00.000Z"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "repository": "acme/docs",
+          "issue": "acme/docs#51",
+          "number": 51,
+          "title": "一覧の読み込みを速くする",
+          "url": "https://github.com/acme/docs/issues/51",
+          "rank": null,
+          "updated_at": "2026-01-01T16:00:00.000Z"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "repository": "acme/web",
+          "issue": "acme/web#52",
+          "number": 52,
+          "title": "エラーの表示をそろえる",
+          "url": "https://github.com/acme/web/issues/52",
+          "rank": null,
+          "updated_at": "2026-01-01T15:00:00.000Z"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "repository": "acme/ui",
+          "issue": "acme/ui#53",
+          "number": 53,
+          "title": "設定の画面に説明を足す",
+          "url": "https://github.com/acme/ui/issues/53",
+          "rank": null,
+          "updated_at": "2026-01-01T14:00:00.000Z"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "repository": "acme/docs",
+          "issue": "acme/docs#54",
+          "number": 54,
+          "title": "古い API の呼び出しを外す",
+          "url": "https://github.com/acme/docs/issues/54",
+          "rank": null,
+          "updated_at": "2026-01-01T13:00:00.000Z"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "repository": "acme/web",
+          "issue": "acme/web#55",
+          "number": 55,
+          "title": "テストの待ちを減らす",
+          "url": "https://github.com/acme/web/issues/55",
+          "rank": null,
+          "updated_at": "2026-01-01T12:00:00.000Z"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "repository": "acme/ui",
+          "issue": "acme/ui#56",
+          "number": 56,
+          "title": "ログイン画面の文言を直す",
+          "url": "https://github.com/acme/ui/issues/56",
+          "rank": null,
+          "updated_at": "2026-01-01T11:00:00.000Z"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "repository": "acme/docs",
+          "issue": "acme/docs#57",
+          "number": 57,
+          "title": "検索の結果を並べ替える",
+          "url": "https://github.com/acme/docs/issues/57",
+          "rank": null,
+          "updated_at": "2026-01-01T10:00:00.000Z"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "repository": "acme/web",
+          "issue": "acme/web#58",
+          "number": 58,
+          "title": "通知の設定を足す",
+          "url": "https://github.com/acme/web/issues/58",
+          "rank": null,
+          "updated_at": "2026-01-01T09:00:00.000Z"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "repository": "acme/ui",
+          "issue": "acme/ui#59",
+          "number": 59,
+          "title": "一覧の読み込みを速くする",
+          "url": "https://github.com/acme/ui/issues/59",
+          "rank": null,
+          "updated_at": "2026-01-01T08:00:00.000Z"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "repository": "acme/docs",
+          "issue": "acme/docs#60",
+          "number": 60,
+          "title": "エラーの表示をそろえる",
+          "url": "https://github.com/acme/docs/issues/60",
+          "rank": null,
+          "updated_at": "2026-01-01T07:00:00.000Z"
+        },
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "repository": "acme/web",
+          "issue": "acme/web#61",
+          "number": 61,
+          "title": "設定の画面に説明を足す",
+          "url": "https://github.com/acme/web/issues/61",
+          "rank": null,
+          "updated_at": "2026-01-01T06:00:00.000Z"
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "repository": "acme/web",
+          "issue": "acme/web#40",
+          "number": 40,
+          "title": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+          "url": "https://github.com/acme/web/issues/40",
+          "rank": null,
+          "updated_at": "2026-01-02T03:00:00.000Z"
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

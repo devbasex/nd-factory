@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useId, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef } from "react";
 import { useI18n } from "../i18n/context.ts";
 import { Button } from "./button.tsx";
 
@@ -10,13 +10,15 @@ export type ConfirmProps = {
   confirmLabel: string;
   onConfirm: () => void;
   onClose: () => void;
+  // 確定の前に書く欄（取り消しの理由など）
+  children?: ReactNode;
 };
 
 export function ConfirmDialog(props: ConfirmProps) {
   return props.open ? <OpenDialog {...props} /> : null;
 }
 
-function OpenDialog({ title, body, confirmLabel, onConfirm, onClose }: ConfirmProps) {
+function OpenDialog({ title, body, confirmLabel, onConfirm, onClose, children }: ConfirmProps) {
   const { t } = useI18n();
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useId();
@@ -28,7 +30,7 @@ function OpenDialog({ title, body, confirmLabel, onConfirm, onClose }: ConfirmPr
     // showModal の無い環境では open の属性で出す
     if (typeof dialog.showModal === "function") dialog.showModal();
     else dialog.setAttribute("open", "");
-    dialog.querySelector("button")?.focus();
+    dialog.querySelector<HTMLElement>("textarea, button")?.focus();
     return () => {
       if (previous instanceof HTMLElement) previous.focus();
     };
@@ -41,9 +43,9 @@ function OpenDialog({ title, body, confirmLabel, onConfirm, onClose }: ConfirmPr
       return;
     }
     if (event.key !== "Tab") return;
-    const buttons = [...(ref.current?.querySelectorAll<HTMLElement>("button:not(:disabled)") ?? [])];
-    const first = buttons[0];
-    const last = buttons.at(-1);
+    const targets = [...(ref.current?.querySelectorAll<HTMLElement>("textarea, button:not(:disabled)") ?? [])];
+    const first = targets[0];
+    const last = targets.at(-1);
     const [edge, next] = event.shiftKey ? [first, last] : [last, first];
     if (document.activeElement === edge) {
       event.preventDefault();
@@ -55,6 +57,7 @@ function OpenDialog({ title, body, confirmLabel, onConfirm, onClose }: ConfirmPr
     <dialog ref={ref} className="nd-dialog" role="dialog" aria-modal="true" aria-labelledby={heading} onKeyDown={onKeyDown}>
       <h2 id={heading}>{title}</h2>
       <p>{body}</p>
+      {children}
       <div className="nd-dialog-actions">
         <Button onClick={onClose}>{t("common.cancel")}</Button>
         <Button variant="primary" onClick={onConfirm}>

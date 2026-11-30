@@ -1,0 +1,222 @@
+{
+  "operation": "lanes.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "repository": "acme/web",
+          "state": "running",
+          "phase": "実装",
+          "after": [],
+          "issues": [
+            {
+              "issue": "acme/web#12",
+              "state": "running"
+            },
+            {
+              "issue": "acme/web#13",
+              "state": "waiting"
+            }
+          ],
+          "pull_request": {
+            "url": "https://github.com/acme/web/pull/14",
+            "ci": "pending"
+          },
+          "updated_at": "2026-01-02T02:55:00.000Z"
+        },
+        {
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d005",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "repository": "acme/ui",
+          "state": "waiting",
+          "phase": null,
+          "after": [
+            "lane_01935b4e-7c2a-7d10-8f3e-00000000d004"
+          ],
+          "issues": [
+            {
+              "issue": "acme/ui#7",
+              "state": "waiting"
+            }
+          ],
+          "pull_request": null,
+          "updated_at": "2026-01-02T00:00:00.000Z"
+        },
+        {
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d006",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "repository": "acme/docs",
+          "state": "finished",
+          "phase": null,
+          "after": [],
+          "issues": [
+            {
+              "issue": "acme/docs#3",
+              "state": "done"
+            }
+          ],
+          "pull_request": {
+            "url": "https://github.com/acme/docs/pull/5",
+            "ci": "success"
+          },
+          "updated_at": "2026-01-02T01:40:00.000Z"
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
+          "repository": "acme/web",
+          "state": "running",
+          "phase": null,
+          "after": [
+            "lane_01935b4e-7c2a-7d10-8f3e-00000000e100",
+            "lane_01935b4e-7c2a-7d10-8f3e-00000000e101",
+            "lane_01935b4e-7c2a-7d10-8f3e-00000000e102",
+            "lane_01935b4e-7c2a-7d10-8f3e-00000000e103",
+            "lane_01935b4e-7c2a-7d10-8f3e-00000000e104",
+            "lane_01935b4e-7c2a-7d10-8f3e-00000000e105",
+            "lane_01935b4e-7c2a-7d10-8f3e-00000000e106",
+            "lane_01935b4e-7c2a-7d10-8f3e-00000000e107",
+            "lane_01935b4e-7c2a-7d10-8f3e-00000000e108",
+            "lane_01935b4e-7c2a-7d10-8f3e-00000000e109",
+            "lane_01935b4e-7c2a-7d10-8f3e-00000000e10a",
+            "lane_01935b4e-7c2a-7d10-8f3e-00000000e10b",
+            "lane_01935b4e-7c2a-7d10-8f3e-00000000e10c",
+            "lane_01935b4e-7c2a-7d10-8f3e-00000000e10d",
+            "lane_01935b4e-7c2a-7d10-8f3e-00000000e10e",
+            "lane_01935b4e-7c2a-7d10-8f3e-00000000e10f",
+            "lane_01935b4e-7c2a-7d10-8f3e-00000000e110",
+            "lane_01935b4e-7c2a-7d10-8f3e-00000000e111",
+            "lane_01935b4e-7c2a-7d10-8f3e-00000000e112",
+            "lane_01935b4e-7c2a-7d10-8f3e-00000000e113"
+          ],
+          "issues": [
+            {
+              "issue": "acme/web#1",
+              "state": "waiting"
+            },
+            {
+              "issue": "acme/web#2",
+              "state": "waiting"
+            },
+            {
+              "issue": "acme/web#3",
+              "state": "waiting"
+            },
+            {
+              "issue": "acme/web#4",
+              "state": "waiting"
+            },
+            {
+              "issue": "acme/web#5",
+              "state": "waiting"
+            },
+            {
+              "issue": "acme/web#6",
+              "state": "waiting"
+            },
+            {
+              "issue": "acme/web#7",
+              "state": "waiting"
+            },
+            {
+              "issue": "acme/web#8",
+              "state": "waiting"
+            },
+            {
+              "issue": "acme/web#9",
+              "state": "waiting"
+            },
+            {
+              "issue": "acme/web#10",
+              "state": "waiting"
+            },
+            {
+              "issue": "acme/web#11",
+              "state": "waiting"
+            },
+            {
+              "issue": "acme/web#12",
+              "state": "waiting"
+            },
+            {
+              "issue": "acme/web#13",
+              "state": "waiting"
+            },
+            {
+              "issue": "acme/web#14",
+              "state": "waiting"
+            },
+            {
+              "issue": "acme/web#15",
+              "state": "waiting"
+            },
+            {
+              "issue": "acme/web#16",
+              "state": "waiting"
+            },
+            {
+              "issue": "acme/web#17",
+              "state": "waiting"
+            },
+            {
+              "issue": "acme/web#18",
+              "state": "waiting"
+            },
+            {
+              "issue": "acme/web#19",
+              "state": "waiting"
+            },
+            {
+              "issue": "acme/web#20",
+              "state": "waiting"
+            }
+          ],
+          "pull_request": null,
+          "updated_at": "2026-01-02T02:55:00.000Z"
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

@@ -140,7 +140,7 @@ function checkVersion(files: ContractFiles, use: NdfContractUse, findings: Contr
 /**
  * 3: 口と実行の場の組ごとの渡す環境変数の名前が、その口の `env` 列にあり、`env.json` の行にある。
  * 使い方の `envSetBy` に載せた名前は `set_by` がその値と同じで（`GH_TOKEN`・`NDF_STATE_HOME` の `user`）、
- * 載せない名前は `set_by` が `service` である
+ * 載せない名前は `set_by` が `service` である。claude の組は `env` 列と照らさず、`checkClaudeEnv` で照らす
  */
 function checkEnv(files: ContractFiles, use: NdfContractUse, findings: ContractFinding[]): void {
   const entrypoints = read(files, "domains/entrypoints.json", 3, findings);
@@ -150,6 +150,38 @@ function checkEnv(files: ContractFiles, use: NdfContractUse, findings: ContractF
   for (const pair of use.env) {
     checkEnvPair(pair, entrypoints, setBy, use.envSetBy, findings);
   }
+  checkClaudeEnv(use.claudeEnv, setBy, findings);
+}
+
+/**
+ * 3 の claude の組ぶん。期待する `set_by` を持つ名前は `env.json` に行があって値が同じで、
+ * null の名前（契約の外の名前）は行が無い
+ */
+function checkClaudeEnv(
+  claudeEnv: NdfContractUse["claudeEnv"],
+  setBy: ReadonlyMap<string, string>,
+  findings: ContractFinding[],
+): void {
+  const notKnown: string[] = [];
+  const otherSetter: string[] = [];
+  const added: string[] = [];
+  for (const [name, expected] of Object.entries(claudeEnv)) {
+    const actual = setBy.get(name);
+    if (expected === null) {
+      if (actual !== undefined) added.push(name);
+    } else if (actual === undefined) {
+      notKnown.push(name);
+    } else if (actual !== expected) {
+      otherSetter.push(`${name}（set_by: ${actual}。使い方は ${expected}）`);
+    }
+  }
+  const report = (names: string[], what: string): void => {
+    if (names.length === 0) return;
+    findings.push({ check: 3, path: `${CONTRACT_DIR}/domains/env.json`, id: "claudeEnv", detail: `${what}: ${list(names)}` });
+  };
+  report(notKnown, "env.json に無い名前");
+  report(otherSetter, "set_by が使い方の claudeEnv の値と違う名前");
+  report(added, "行が無いはずなのに env.json にある名前");
 }
 
 /** 3 の口と実行の場の 1 組ぶん。口の表・口の `env` 列・`env.json` の行と `set_by` を照らす */
@@ -463,6 +495,7 @@ function isContractUse(value: unknown): value is NdfContractUse {
     use.entrypoints.every((row) => isObject(row) && typeof (row as { id?: unknown }).id === "string") &&
     Array.isArray(use.env) &&
     isObject(use.envSetBy) &&
+    isObject(use.claudeEnv) &&
     Array.isArray(use.files) &&
     use.files.every((file) => isObject(file) && typeof (file as { path?: unknown }).path === "string") &&
     Array.isArray(use.reportItems) &&

@@ -9,6 +9,7 @@ import { defineOperation, isPending, MAX_ITEMS, okItem, type OperationDef, resul
 import { OPERATIONS } from "../src/operations/index.ts";
 import { itemsArray, UTC_DATE_TIME } from "../src/values.ts";
 import { FIXTURE_OPERATIONS } from "./fixtures/operations.ts";
+import { FIXTURE_REVIEW_ANSWER, REVIEW_ID, SCREEN_FIXTURE_OPERATIONS } from "./fixtures/screen-operations.ts";
 
 // 形の往復（受け入れ条件 7）。操作ごとに見本と反例を、zod と生成した JSON Schema（Ajv 2020）の両方で検証し、合否を比べる
 
@@ -111,9 +112,10 @@ function compare(ops: readonly OperationDef[]): Comparison {
 }
 
 describe("形の往復", () => {
-  it("形のある操作とテスト用の操作で、zod と JSON Schema の合否が同じ", () => {
+  // 形を書いた操作の数に比例して時間が掛かる（並べて走らせると 5 秒の既定を超える）ので、上限を延ばす
+  it("形のある操作とテスト用の操作で、zod と JSON Schema の合否が同じ", { timeout: 30_000 }, () => {
     const shaped = OPERATIONS.filter((op) => !isPending(op.item) && !isPending(op.result));
-    const result = compare([...shaped, ...FIXTURE_OPERATIONS]);
+    const result = compare([...shaped, ...FIXTURE_OPERATIONS, ...SCREEN_FIXTURE_OPERATIONS]);
     expect(result.mismatches).toEqual([]);
     expect(result.items).toBeGreaterThan(0);
     expect(result.openApiItems).toBeGreaterThan(0);
@@ -144,5 +146,32 @@ describe("形の往復", () => {
       owner: "#2",
     });
     expect(compare([op]).mismatches.length).toBeGreaterThan(0);
+  });
+
+  it("判別つきの union の入力欄から組んだアイテムは、zod・JSON Schema・OpenAPI で合否がそろう", () => {
+    const ajv = new Ajv2020({ strict: true, validateFormats: false });
+    ajv.addSchema(buildOperationSchemas(SCREEN_FIXTURE_OPERATIONS), "ops");
+    const openApi = new Ajv2020({ strict: false, validateFormats: false });
+    openApi.addSchema({ components: buildOpenApi(SCREEN_FIXTURE_OPERATIONS).components ?? {} }, "openapi");
+    const byJson = ajv.getSchema("ops#/$defs/fixture_reviews.answer.item");
+    const byOpenApi = openApi.getSchema("openapi#/components/schemas/fixture_reviews.answer.item");
+    if (byJson === undefined || byOpenApi === undefined) throw new Error("アイテムの形が無い");
+    const base = { review_id: REVIEW_ID, version: 1, idempotency_key: "00000000-0000-7000-8000-000000000001" };
+    const cases: Array<[string, unknown, boolean]> = [
+      ["理由つきの差し戻し", { ...base, answer: "request_changes", reason: "直す" }, true],
+      ["理由の無い承認", { ...base, answer: "approved" }, true],
+      ["理由の無い却下", { ...base, answer: "rejected" }, true],
+      ["理由の無い差し戻し", { ...base, answer: "request_changes" }, false],
+      ["空の理由の差し戻し", { ...base, answer: "request_changes", reason: "" }, false],
+      ["理由つきの承認", { ...base, answer: "approved", reason: "x" }, false],
+      ["知らない答え", { ...base, answer: "maybe" }, false],
+      ["ID の無い承認", { answer: "approved", version: 1, idempotency_key: base.idempotency_key }, false],
+      ["知らない項目", { ...base, answer: "approved", extra_key: 1 }, false],
+    ];
+    for (const [label, value, expected] of cases) {
+      expect(FIXTURE_REVIEW_ANSWER.item.safeParse(value).success, `${label} zod`).toBe(expected);
+      expect(byJson(value), `${label} JSON Schema`).toBe(expected);
+      expect(byOpenApi(value), `${label} OpenAPI`).toBe(expected);
+    }
   });
 });

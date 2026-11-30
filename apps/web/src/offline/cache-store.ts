@@ -30,11 +30,19 @@ export type CacheStore = {
     guard: Guard,
     kind: SnapshotKind,
     targetId: string,
-  ): Promise<{ found: { value: unknown; fetchSeq: number } | null; unreadable: boolean; unchanged: Write }>;
+  ): Promise<{ found: { value: unknown; receivedAt: number; fetchSeq: number } | null; unreadable: boolean; unchanged: Write }>;
   // 復号できない写しが見つかったときに、セッションと、復号できなかった行が読んだときのままか（seen）を照合したうえで
   // 写しをすべて消す。行が別のタブで書き換わるか消えていれば changed で何も消さず、呼び出し元は行を読み直す
   dropAll(guard: Guard, seen: Write): Promise<"committed" | "changed" | "stale">;
-  prepareReplace(guard: Guard, kind: SnapshotKind, targetId: string, value: unknown, fetchSeq: number): Promise<Write | null>;
+  // receivedAt は、受け取った中身を端末で書き換えるときに、前の写しの受け取った時刻を渡す。省けば今（受け取った中身を置くとき）
+  prepareReplace(
+    guard: Guard,
+    kind: SnapshotKind,
+    targetId: string,
+    value: unknown,
+    fetchSeq: number,
+    receivedAt?: number,
+  ): Promise<Write | null>;
   applyOptimistic(guard: Guard, kind: SnapshotKind, targetId: string, change: (value: unknown) => unknown): Promise<void>;
   markGone(guard: Guard, kind: SnapshotKind, targetId: string, goneSeq: number): Promise<void>;
   // 削除の印を、ほかの書き込みと同じトランザクションで書くとき
@@ -139,7 +147,8 @@ export function createCacheStore({ db, wallNow, log, notify }: CacheDeps): Cache
               return null;
             });
       const fresh = body?.type === "value" && current !== undefined && wallNow() - current.receivedAt <= SNAPSHOT_TTL_MS;
-      return { found: fresh ? { value: body.value, fetchSeq: body.fetchSeq } : null, unreadable, unchanged: same };
+      const found = fresh ? { value: body.value, receivedAt: current.receivedAt, fetchSeq: body.fetchSeq } : null;
+      return { found, unreadable, unchanged: same };
     },
 
     async dropAll(guard, seen) {
@@ -157,7 +166,7 @@ export function createCacheStore({ db, wallNow, log, notify }: CacheDeps): Cache
       return changed ? "changed" : result;
     },
 
-    async prepareReplace(guard, kind, targetId, value, fetchSeq) {
+    async prepareReplace(guard, kind, targetId, value, fetchSeq, receivedAt) {
       const def = kindDefOf(kind);
       if (def === null) return null;
       const { key, tagKey } = guard.keys;
@@ -178,7 +187,7 @@ export function createCacheStore({ db, wallNow, log, notify }: CacheDeps): Cache
       }
 
       const projectTags = await Promise.all(projects.map((p) => tagOf(tagKey, p)));
-      const next = row(id, kind, projectTags, await seal(key, { type: "value", value: limited(kind, value), fetchSeq }));
+      const next = row(id, kind, projectTags, await seal(key, { type: "value", value: limited(kind, value), fetchSeq }), receivedAt);
       return async (tx) => {
         if (!(await unchanged(tx, id, current?.row.iv ?? null))) return false;
         if (list !== null && !(await unchanged(tx, list.id, list.iv))) return false;

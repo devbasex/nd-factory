@@ -14,10 +14,11 @@ import { commitGuarded, prepareGuard } from "../../src/offline/guarded-commit.ts
 import { createOutbox, type Draft } from "../../src/offline/outbox.ts";
 import { restoreQuarantined } from "../../src/offline/quarantine.ts";
 import { freshIndexedDb, openDb, signedIn, USER } from "./support.ts";
+import { drafted } from "./drafts.ts";
 
 beforeEach(freshIndexedDb);
 
-const message = (text: string): Draft => ({
+const message = (text: string): Draft => drafted({
   operation: "organizer_messages.create",
   targetId: "org-example",
   projectId: "p-example",

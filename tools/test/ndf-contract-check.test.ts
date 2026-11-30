@@ -147,6 +147,7 @@ function fakeUse(): NdfContractUse {
       { entrypoint: "skill-workflow", site: "local", names: ["NDF_FACTORY_RUN", READ_WORD, "GH_TOKEN"] },
     ],
     envSetBy: { GH_TOKEN: "user" },
+    claudeEnv: {},
     files: [
       { id: "plan-progress", path: "<sprint>/<n>-<plan>-state/progress.jsonl", fields: ["step", "attention"] },
       { id: "ask-journal", path: "ask.jsonl", fields: [] },
@@ -239,7 +240,7 @@ function pinnedContract(): Record<string, Json> {
   return contract;
 }
 
-/** 実行の設計（docs/design/execution.md の「渡す環境変数」）でランナーが手元のマシンへ渡す名前 */
+/** 実行の設計（docs/design/execution.md の「渡す環境変数」の NDF の組）でランナーが手元のマシンへ渡す名前 */
 const RUNNER_LOCAL_NAMES = [
   "NDF_FACTORY_RUN",
   READ_WORD,
@@ -251,6 +252,17 @@ const RUNNER_LOCAL_NAMES = [
 /** 同じくホステッドへ渡す名前（手元のマシンの名前と NDF_PROGRESS_DB） */
 const RUNNER_HOSTED_NAMES = [...RUNNER_LOCAL_NAMES, "NDF_PROGRESS_DB"];
 
+/** 実行の設計の claude の組と、固定の点の env.json に期待する set_by（行が無いはずの名前は null） */
+const CLAUDE_ENV: NdfContractUse["claudeEnv"] = {
+  PATH: "user",
+  HOME: "user",
+  ANTHROPIC_API_KEY: "ndf",
+  CLAUDE_CODE_USE_BEDROCK: "user",
+  ANTHROPIC_AUTH_TOKEN: "user",
+  AWS_REGION: null,
+  ANTHROPIC_BASE_URL: null,
+};
+
 /** 固定の点のデータで照らす使い方。実行の設計どおりのホステッド・手元のマシンの一覧と、user の 2 つの名前の envSetBy */
 function pinnedUse(envSetBy: Record<string, string> = { GH_TOKEN: "user", NDF_STATE_HOME: "user" }): NdfContractUse {
   return {
@@ -261,6 +273,7 @@ function pinnedUse(envSetBy: Record<string, string> = { GH_TOKEN: "user", NDF_ST
       { entrypoint: "skill-workflow", site: "local", names: RUNNER_LOCAL_NAMES },
     ],
     envSetBy,
+    claudeEnv: CLAUDE_ENV,
   };
 }
 
@@ -446,6 +459,32 @@ describe("compareContract", () => {
     const findings = compare(asFiles(contract), fakeUse());
     expect(checksOf(findings)).toEqual([3]);
     expect(findings[0]?.detail).toContain("使い方は user");
+  });
+
+  /** 固定の点のデータの env.json を書き換えて照合し、claude の組の食い違い 1 件を確かめる */
+  function expectClaudeFinding(change: (rows: Json[]) => Json[], detail: string): void {
+    const contract = pinnedContract();
+    const env = contract["domains/env.json"] as Rows;
+    contract["domains/env.json"] = { ...env, rows: change(structuredClone(env.rows)) };
+    const findings = compare(asFiles(contract), pinnedUse());
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({ check: 3, id: "claudeEnv", path: `${CONTRACT_DIR}/domains/env.json` });
+    expect(findings[0]?.detail).toContain(detail);
+  }
+
+  it("3: claude の組の名前の set_by が使い方の claudeEnv と違うと 3 の食い違い", () => {
+    expectClaudeFinding(
+      (rows) => rows.map((row) => (row.id === "ANTHROPIC_API_KEY" ? { ...row, set_by: "user" } : row)),
+      "ANTHROPIC_API_KEY（set_by: user。使い方は ndf）",
+    );
+  });
+
+  it("3: claude の組の名前の行が env.json から消えると 3 の食い違い", () => {
+    expectClaudeFinding((rows) => rows.filter((row) => row.id !== "HOME"), "HOME");
+  });
+
+  it("3: 行が無いはずの claude の組の名前の行が env.json に足されると 3 の食い違い", () => {
+    expectClaudeFinding((rows) => [...rows, { id: "AWS_REGION", set_by: "user" }], "AWS_REGION");
   });
 
   it("4: 読むファイルの fields から翻訳が読む項目を消すと 4 の食い違い", () => {

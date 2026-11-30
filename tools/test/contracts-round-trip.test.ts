@@ -20,6 +20,8 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 /** #2 の書き出し（K2-3）の置き場。操作の表と、結果の zod を組む関数と、形の未定の判定 */
 const OPERATIONS = "packages/contracts/src/operations/index.ts";
 const OPERATION = "packages/contracts/src/operation.ts";
+/** #2 の見本の生成。メール・アカウント ID・接頭辞の形を作り物の値へ置き換えた写し（`withFakeValues`）を、要素の見本にも使う */
+const ARTIFACTS = "packages/contracts/scripts/artifacts.ts";
 /** #2 の生成物（K2-3）。経路の登録が無い間は照らすこと 8 の比べを「相手が無い」で飛ばす */
 const GENERATED = {
   jsonSchema: "packages/contracts/generated/operations.schema.json",
@@ -657,6 +659,14 @@ function readJson(path: string): unknown {
   return JSON.parse(readFileSync(join(ROOT, path), "utf8"));
 }
 
+/** `dummy/index.json` は操作の名前から見本のファイルの名前への対応（形の未定の操作は null）。対応をたどり、操作ごとの見本を読む */
+function readDummies(): unknown {
+  const index = readJson(GENERATED.dummy);
+  if (!isRecord(index)) return index;
+  const dir = dirname(GENERATED.dummy);
+  return Object.fromEntries(Object.entries(index).map(([name, file]) => [name, typeof file === "string" ? readJson(join(dir, file)) : file]));
+}
+
 /**
  * #2 の書き出しを読む。`tools` は #2 の書き出しが入る前も型の検査を通るよう、置き場のファイルを実行の時に import し、形はここで照らす
  */
@@ -667,13 +677,18 @@ async function loadContracts(): Promise<ContractsInput> {
   if (typeof resultSchemaOf !== "function" || typeof isPending !== "function" || typeof maxItems !== "number") {
     throw new Error(`${OPERATION} に resultSchemaOf・isPending・MAX_ITEMS が無い`);
   }
+  // zod-schema-faker のメールの形は内部の randexp で作り、長さの上限を重ねると値を上限で切ってメールの形を外す。
+  // #2 の見本の生成と同じく、作り物の値へ置き換えた写しから要素の見本を作る（docs/specifications/contracts-and-core.md の見本の行）
+  const { withFakeValues } = (await import(pathToFileURL(join(ROOT, ARTIFACTS)).href)) as { withFakeValues?: unknown };
+  if (typeof withFakeValues !== "function") throw new Error(`${ARTIFACTS} に withFakeValues が無い`);
+  const fakeable = withFakeValues as (schema: z.ZodType) => z.ZodType;
   return {
     operations: parseOperations(operations.OPERATIONS),
     resultSchemaOf: (op) => (resultSchemaOf as (op: unknown) => z.ZodType)(op),
     isPending: (shape) => (isPending as (shape: unknown) => boolean)(shape),
     maxItems,
-    dummy: parseDummy(readJson(GENERATED.dummy)),
-    itemExamples: fakeItems,
+    dummy: parseDummy(readDummies()),
+    itemExamples: (item, name) => fakeItems(fakeable(item), name),
   };
 }
 

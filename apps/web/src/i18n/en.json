@@ -104,7 +104,8 @@
     "held_one": "{{count}} operation could not be sent",
     "held_other": "{{count}} operations could not be sent",
     "reloadFailed": "Could not refresh ({{time}})",
-    "showHeld": "Review"
+    "showHeld": "Review",
+    "rejected": "\"{{operation}}\" was not accepted: {{reason}}"
   },
   "pending": {
     "waiting": "Confirms when online",
@@ -130,7 +131,22 @@
       "not_found": "Not found, or you do not have access",
       "role_insufficient": "Your role does not allow this",
       "version_mismatch": "This was changed elsewhere",
-      "state_mismatch": "The state has changed"
+      "state_mismatch": "The state has changed",
+      "delegation_ended": "Stopped because its delegation ended",
+      "creator_lost_access": "Stopped because the person who started it can no longer view the project",
+      "project_transferred": "Stopped because the project was transferred",
+      "usage_limit": "Stopped at the usage limit",
+      "organizer_limit": "The limit of running organizers is reached",
+      "start_failed": "Could not start",
+      "machine_offline": "The local machine is offline",
+      "already_delivered": "It was already delivered to the organizer, so it cannot be withdrawn",
+      "organizer_owner_only": "Only the person who started this organizer can do this",
+      "project_transfer_in_progress": "The project is being transferred",
+      "credential_rotation_in_progress": "Credentials are being rotated",
+      "monthly_cap_reached": "The monthly spending cap is reached",
+      "place_not_allowed": "This place to run is not allowed on the current plan",
+      "inference_not_allowed": "This inference option is not available",
+      "currency_mismatch": "The spend and the cap are in different currencies"
     }
   },
   "held": {
@@ -143,7 +159,8 @@
     "discardFailed": "Could not discard",
     "kind": {
       "queued": "Saved to send",
-      "confirm": "Waiting for confirmation"
+      "confirm": "Waiting for confirmation",
+      "direct": "Sent directly"
     },
     "reason": {
       "unmigrated": "The app was updated and this can no longer be sent. Check the content and try again if needed",
@@ -177,5 +194,1072 @@
     "expired": "Not sent because it expired",
     "saveFailed": "Could not save",
     "checkMissing": "Not saved because the details read with the item are incomplete. Reopen the item and try again"
+  },
+  "screens": {
+    "organizers": {
+      "empty": {
+        "title": "No organizers yet",
+        "createProject": "Create a project before you start an organizer",
+        "createProjectIn": "Create a project in {{team}}",
+        "askOwner": "An organizer needs a project. Ask a team owner to create one"
+      },
+      "actions": {
+        "create": "Start an organizer",
+        "showList": "Show the list",
+        "createAnew": "Start a new one"
+      },
+      "items": {
+        "stopped": "Stopped",
+        "running": "Running",
+        "ended_one": "Ended ({{count}})",
+        "ended_other": "Ended ({{count}})",
+        "endedAt": "Ended",
+        "waiting_one": "{{count}} waiting for approval",
+        "waiting_other": "{{count}} waiting for approval"
+      },
+      "states": {
+        "stopped": "Stopped",
+        "paused": "Paused",
+        "ended": "Ended",
+        "waiting": "Waiting for input",
+        "responding": "Responding",
+        "createFailed": "Could not start the organizer",
+        "createUnconfirmed": "Could not confirm whether the organizer was started. The list was reloaded; if it is not there, start it again"
+      }
+    },
+    "organizerChat": {
+      "kinds": {
+        "instruction": "Instruction",
+        "question": "Question",
+        "issue_request": "Issue request"
+      },
+      "states": {
+        "unsent": "Not sent",
+        "cached": "Cached",
+        "delivered": "Delivered",
+        "creatorOnly": "Only the person who started this organizer can send",
+        "sendFailed": "Could not send",
+        "sendUnconfirmed": "Could not confirm whether it reached the organizer. The conversation was reloaded; if it is not there, send it again",
+        "withdrawFailed": "Could not withdraw",
+        "withdrawHeld": "Could not withdraw because sending had already started. Check whether it reached the organizer in \"Operations that were not sent\"",
+        "withdrawUnconfirmed": "It was just sent, so it cannot be withdrawn yet. Reload the conversation and try again",
+        "notFound": "Not found, or you do not have permission to view it",
+        "closed": "Ended",
+        "resumed": "Resumed",
+        "changeFailed": "Could not complete the operation"
+      },
+      "actions": {
+        "send": "Send",
+        "withdraw": "Withdraw",
+        "older": "Load older items",
+        "menu": "More actions",
+        "withdrawWithReason": "Withdraw with a reason",
+        "close": "End",
+        "resume": "Resume",
+        "execution": "Open execution settings",
+        "usage": "Open usage"
+      },
+      "items": {
+        "flow": "Conversation",
+        "sprint": "Open the sprint",
+        "approval": "Waiting for approval",
+        "question": "Question",
+        "answered": "Answered",
+        "openApproval": "Open the approval",
+        "openQuestion": "Open the question",
+        "approveElsewhere": "Approve with the buttons on the approval screen",
+        "waiting_one": "{{count}} waiting for approval",
+        "waiting_other": "{{count}} waiting for approval",
+        "place": "Runs on"
+      },
+      "withdrawDialog": {
+        "title": "Withdraw with a reason",
+        "body": "This item will be withdrawn. The reason is optional"
+      },
+      "close": {
+        "title": "End the organizer",
+        "body": "This organizer will end. Sprints it started keep running. You cannot undo this; the conversation stays readable but you cannot send to it"
+      },
+      "stateChanges": {
+        "paused": "Paused",
+        "stopped": "Stopped",
+        "resumed": "Resumed",
+        "ended": "Ended"
+      }
+    },
+    "approvals": {
+      "kinds": {
+        "design": "Design approval",
+        "release": "Release approval",
+        "redline": "Red line",
+        "issueRequest": "Issue request",
+        "question": "Question"
+      },
+      "actions": {
+        "filter": "Filter by project"
+      },
+      "items": {
+        "stopped": "Stopped organizers",
+        "waiting": "Waiting for a person",
+        "sprints": "Active sprints",
+        "allProjects": "All",
+        "unread": "Unread",
+        "waitingFor": "Waiting for {{time}}",
+        "organizer": "Started by organizer: {{title}}",
+        "lanes": "Lanes {{finished}}/{{total}}",
+        "phase": "Current stage: {{phase}}"
+      },
+      "empty": {
+        "waiting": "Nothing is waiting for a person"
+      },
+      "states": {
+        "running": "Running",
+        "stopped": "Stopped",
+        "stoppedUnread": "Could not be read",
+        "unreadProjects_one": "{{count}} project could not be read",
+        "unreadProjects_other": "{{count}} projects could not be read"
+      }
+    },
+    "decision": {
+      "items": {
+        "project": "Project",
+        "waitingSince": "Waiting since",
+        "source": "Raised by",
+        "openSprint": "Sprint details",
+        "openOrganizer": "Organizer conversation",
+        "answer": "Answer",
+        "answeredBy": "Answered by",
+        "answeredAt": "Answered at",
+        "none": "None"
+      },
+      "states": {
+        "changed": "The approval material has changed",
+        "notWaiting": "This request is no longer waiting for an answer",
+        "canceled": "Current state: canceled",
+        "delivering": "Your answer was accepted. Passing it to the run",
+        "checking": "Checking whether it was confirmed",
+        "notConfirmed": "Not confirmed. You can press again",
+        "inProgress": "Still processing, or could not check whether it was confirmed",
+        "unconfirmed": "Could not check whether it was confirmed",
+        "resultUnknown": "It is unknown whether your operation was confirmed",
+        "failed": "Could not confirm",
+        "willSend": "The following will be sent. It is what you had when you pressed the answer button, without any changes made to the fields since"
+      }
+    },
+    "approvalDetail": {
+      "items": {
+        "repository": "Repository",
+        "issues": "Issues",
+        "material": "Approval material",
+        "diff": "{{files}} files and {{lines}} lines changed.",
+        "digest": "Digest {{digest}}",
+        "destination": "Destination",
+        "visibility": "Visibility",
+        "comparedVisibility": "Compared visibility",
+        "issueTitle": "Title",
+        "issueBody": "Body",
+        "labels": "Labels"
+      },
+      "words": {
+        "approved": "Approve",
+        "request_changes": "Request changes",
+        "rejected": "Reject",
+        "retry": "Retry",
+        "finish": "Finish",
+        "cancel": "Cancel the lane"
+      },
+      "actions": {
+        "confirmRequestChanges": "Confirm the request for changes",
+        "others": "Other answers",
+        "createIssue": "Create the issue",
+        "skipIssue": "Do not create the issue"
+      },
+      "effects": {
+        "rejected": "The lane is canceled and stops.",
+        "retry": "The lane does not stop and does the same work again.",
+        "finish": "The lane ends without running the rest.",
+        "cancel": "The lane is canceled and stops."
+      },
+      "ci": {
+        "success": "CI passed.",
+        "failure": "CI failed.",
+        "pending": "CI is running.",
+        "none": "There is no CI result."
+      },
+      "outcomes": {
+        "destination_unregistered": "The issue was not created. The destination is not registered in the project",
+        "visibility_widened": "The issue was not created. The destination became more visible"
+      }
+    },
+    "question": {
+      "items": {
+        "question": "Question",
+        "background": "Background",
+        "sprint": "Sprint",
+        "lane": "Lane",
+        "humanOnly": "Only a person can answer",
+        "recommended": "Recommended"
+      },
+      "categories": {
+        "irreversible": "Irreversible operation",
+        "cost": "Cost",
+        "legal": "Legal",
+        "humanAction": "Waiting for a human action"
+      },
+      "actions": {
+        "answer": "Answer"
+      }
+    },
+    "sprints": {
+      "actions": {
+        "start": "Start a sprint"
+      },
+      "empty": "This project has no sprints yet",
+      "states": {
+        "running": "Running",
+        "stopped": "Stopped",
+        "finished": "Finished",
+        "canceled": "Canceled"
+      }
+    },
+    "sprintDetail": {
+      "sections": {
+        "lanes": "Lanes",
+        "events": "Progress events",
+        "stopReason": "Why it stopped"
+      },
+      "items": {
+        "startedBy": "Started by and at",
+        "place": "Where it runs",
+        "inference": "Inference",
+        "cost": "Cost",
+        "costUnread": "Could not be read",
+        "noCost": "Nothing spent yet",
+        "after": "Waiting for {{repos}}",
+        "stopNext": "Check what to do next in the approvals list"
+      },
+      "places": {
+        "hosted": "Hosted runtime",
+        "machine": "Your machine"
+      },
+      "inferences": {
+        "managed": "Managed inference",
+        "byok": "Your own key"
+      },
+      "laneStates": {
+        "waiting": "Waiting",
+        "assigned": "Assigned",
+        "running": "Running",
+        "waitingHuman": "Waiting for a person",
+        "paused": "Paused",
+        "waitingCap": "Waiting for the spending cap",
+        "finished": "Finished",
+        "failed": "Failed",
+        "canceled": "Canceled"
+      },
+      "issueStates": {
+        "waiting": "Waiting",
+        "running": "In progress",
+        "done": "Done",
+        "failed": "Failed",
+        "dropped": "Dropped"
+      },
+      "empty": {
+        "lanes": "No lanes yet",
+        "events": "No progress events yet"
+      },
+      "actions": {
+        "cancel": "Cancel",
+        "older": "Load older events"
+      },
+      "cancel": {
+        "title": "Cancel the sprint",
+        "body_one": "{{count}} lane will stop. You cannot undo the cancellation",
+        "body_other": "{{count}} lanes will stop. You cannot undo the cancellation"
+      },
+      "states": {
+        "canceled": "Canceled",
+        "ended": "This sprint has already ended. The current state was reloaded",
+        "changed": "The sprint has changed. The current state was reloaded",
+        "failed": "Could not cancel",
+        "started": "Sprint started"
+      }
+    },
+    "sprintStart": {
+      "sections": {
+        "lanes": "Lane plan",
+        "usage": "Where it runs and usage"
+      },
+      "items": {
+        "selected": "{{count}} issues selected",
+        "after": "Lane to finish first",
+        "parallel": "None (runs in parallel)",
+        "usage": "Spent this month / monthly cap",
+        "noCap": "No cap",
+        "unread": "Could not be read"
+      },
+      "empty": {
+        "candidates": "This project has no open issues",
+        "filtered": "No issues match the filter",
+        "lanes": "Lanes for each repository appear here once you select issues"
+      },
+      "actions": {
+        "start": "Start",
+        "openIssues": "Open GitHub issues",
+        "openUsage": "Open usage and costs",
+        "openSprints": "Check the sprint list",
+        "anew": "Start as a separate sprint"
+      },
+      "anew": {
+        "title": "Start as a separate sprint?",
+        "body": "If the earlier start went through, you will have two sprints"
+      },
+      "states": {
+        "failed": "Could not start the sprint"
+      }
+    },
+    "me": {
+      "unset": "Not set",
+      "displayName": "Display name",
+      "locale": "Language",
+      "timeZone": "Time zone",
+      "failed": "The operation failed. Try again",
+      "idps": {
+        "google": "Google",
+        "github": "GitHub"
+      },
+      "logins": {
+        "title": "Sign-in methods",
+        "current": "Current sign-in",
+        "remove": "Remove",
+        "removeTitle": "Remove a sign-in method",
+        "removeBody": "You will no longer be able to sign in with {{idp}}. Remove it?",
+        "removeCurrentBody": "Removing {{idp}}, which you are signed in with now, signs you out of this device. Remove it?",
+        "removed": "The sign-in method was removed",
+        "unavailable": "This method cannot be removed now"
+      },
+      "link": {
+        "action": "Connect {{idp}}",
+        "title": "Connect a sign-in method",
+        "body": "Connect {{account}} on {{idp}}. If this is the right account, press Connect",
+        "confirm": "Connect",
+        "linked": "The sign-in method was connected",
+        "checking": "Checking the account to connect",
+        "unavailable": "Sign-in methods cannot be connected now",
+        "alreadyLinked": "This account is already connected to another user. Choose another account at the IdP",
+        "accountUnidentifiable": "This account does not share an email address, so it cannot be connected. Share the email address at the IdP or choose another account",
+        "linkInvalid": "The connection is no longer valid. Start connecting again"
+      },
+      "delegations": {
+        "title": "Delegations",
+        "empty": "No delegations yet",
+        "issue": "Issue a delegation",
+        "issueTitle": "Issue a delegation",
+        "issueBody": "Choose the scope, expiry, and client name. The token is shown once right after issuing",
+        "issueConfirm": "Issue",
+        "issuedTitle": "Delegation issued",
+        "issuedBody": "The token is shown only this once. Copy it before closing",
+        "copy": "Copy",
+        "copied": "Copied",
+        "tokenLost": "The delegation was issued, but the token cannot be shown. Revoke this delegation and issue it again",
+        "lostNote": "A delegation's token could not be shown. Revoke it and issue it again",
+        "revoke": "Revoke",
+        "revokeTitle": "Revoke a delegation",
+        "revokeBody": "Revoke the delegation for {{name}}. A revoked delegation cannot be restored",
+        "revoked": "The delegation was revoked",
+        "expires": "Expires",
+        "lastUsed": "Last used",
+        "unused": "Not used yet",
+        "states": {
+          "active": "Active",
+          "revoked": "Revoked",
+          "expired": "Expired"
+        },
+        "kinds": {
+          "read": "Read",
+          "run": "Run",
+          "manage": "Manage"
+        },
+        "expiresIn": {
+          "1h": "1 hour",
+          "1d": "1 day",
+          "7d": "7 days",
+          "30d": "30 days"
+        }
+      }
+    },
+    "projectSettings": {
+      "sections": {
+        "name": "Name",
+        "repositories": "Repositories",
+        "assignment": "Assignment",
+        "close": "Close the project"
+      },
+      "items": {
+        "team": "Assigned team",
+        "transferTo": "Moving to",
+        "transferState": "Move status",
+        "primary": "Primary",
+        "sub": "Sub",
+        "noTransfer": "Not moving",
+        "unread": "Could not read"
+      },
+      "empty": {
+        "candidates": "No repositories can be added",
+        "teams": "No team to move to"
+      },
+      "transferStates": {
+        "stopping": "Stopping",
+        "waiting": "Waiting for acceptance",
+        "withdrawn": "Cleaning up after withdrawal"
+      },
+      "actions": {
+        "rename": "Rename",
+        "add": "Add",
+        "remove": "Remove",
+        "transfer": "Move",
+        "withdraw": "Withdraw",
+        "close": "Close"
+      },
+      "transfer": {
+        "title": "Move the assignment?",
+        "body_one": "{{count}} unfinished sprint will be canceled. Canceled sprints do not come back",
+        "body_other": "{{count}} unfinished sprints will be canceled. Canceled sprints do not come back"
+      },
+      "withdraw": {
+        "title": "Withdraw the move?",
+        "body": "Stopped sprints do not come back. Start them again"
+      },
+      "close": {
+        "title": "Close the project?",
+        "body_one": "{{count}} unfinished sprint will be canceled. After closing, no team can see the project, and you cannot undo it",
+        "body_other": "{{count}} unfinished sprints will be canceled. After closing, no team can see the project, and you cannot undo it"
+      },
+      "states": {
+        "renamed": "Renamed",
+        "added": "Added the repository",
+        "removed": "Removed the repository",
+        "transferred": "Started moving the assignment",
+        "withdrawn": "Withdrew the move",
+        "created": "Created the project",
+        "failed": "Could not process"
+      }
+    },
+    "projectNew": {
+      "sections": {
+        "installations": "GitHub App installations",
+        "repositories": "Repositories"
+      },
+      "items": {
+        "team": "Team to assign",
+        "primary": "Primary",
+        "sub": "Sub"
+      },
+      "installationStates": {
+        "active": "Available",
+        "suspended": "Suspended"
+      },
+      "empty": {
+        "installations": "The GitHub App is not installed for this team",
+        "repositories": "No repositories can be registered"
+      },
+      "memberNote": "Ask a team owner to create the project",
+      "actions": {
+        "create": "Create"
+      },
+      "states": {
+        "failed": "Could not create"
+      }
+    },
+    "team": {
+      "sections": {
+        "name": "Name",
+        "seats": "Seats",
+        "invitations": "Invitations",
+        "projects": "Projects",
+        "transfers": "Assignments waiting for acceptance",
+        "create": "Create a team"
+      },
+      "items": {
+        "noName": "No display name",
+        "addedAt": "Added",
+        "expires": "Expires",
+        "from": "From: {{team}}",
+        "unread": "Could not read"
+      },
+      "roles": {
+        "owner": "Owner",
+        "member": "Member"
+      },
+      "invitationStates": {
+        "pending": "Waiting",
+        "accepted": "Accepted",
+        "withdrawn": "Withdrawn",
+        "expired": "Expired"
+      },
+      "transferStates": {
+        "stopping": "Stopping",
+        "waiting": "Waiting for acceptance"
+      },
+      "empty": {
+        "invitations": "No invitations",
+        "projects": "This team has no projects",
+        "transfers": "No assignments are waiting for acceptance"
+      },
+      "actions": {
+        "rename": "Rename",
+        "invite": "Invite someone",
+        "inviteSend": "Invite",
+        "toOwner": "Make owner",
+        "toMember": "Make member",
+        "remove": "Remove",
+        "withdraw": "Withdraw",
+        "accept": "Accept",
+        "createTeam": "Create a team",
+        "create": "Create",
+        "createProject": "Create a project",
+        "acceptInvitation": "Accept the invitation"
+      },
+      "remove": {
+        "title": "Remove this seat?",
+        "body": "{{name}} will no longer see this team's projects"
+      },
+      "withdraw": {
+        "title": "Withdraw this invitation?",
+        "body": "The invitation link for {{email}} will stop working"
+      },
+      "invite": {
+        "title": "Invite someone",
+        "body": "The invited person joins this team from the invitation link"
+      },
+      "accept": {
+        "title": "Accept this assignment?",
+        "body": "\"{{project}}\" from {{team}} becomes a project of this team"
+      },
+      "create": {
+        "title": "Create a team",
+        "body": "You become the owner of the team you create"
+      },
+      "invitation": {
+        "title": "Team invitation",
+        "body": "Accept the invitation to join this team",
+        "unusable": "This invitation cannot be used"
+      },
+      "states": {
+        "renamed": "Renamed",
+        "roleChanged": "Changed the role",
+        "removed": "Removed the seat",
+        "invited": "Invited",
+        "withdrawn": "Withdrew the invitation",
+        "accepted": "Accepted the assignment",
+        "created": "Created the team",
+        "joined": "Joined the team",
+        "failed": "Could not process"
+      }
+    },
+    "execution": {
+      "sections": {
+        "settings": "Default place and inference",
+        "keys": "Your own keys",
+        "machines": "Your machines"
+      },
+      "actions": {
+        "change": "Change",
+        "addKey": "Add a key",
+        "add": "Add",
+        "remove": "Remove",
+        "register": "Register a machine"
+      },
+      "items": {
+        "addedAt": "Added",
+        "lastUsed": "Last used",
+        "neverUsed": "Not used yet",
+        "lastHeartbeat": "Last heartbeat",
+        "noHeartbeat": "No heartbeat yet",
+        "maxLanes": "{{count}} lanes at once",
+        "keyInHardware": "Key stored in: TPM",
+        "keyInFile": "Key stored in: a file (no TPM; the key is kept in a file)",
+        "runtime": "nd runtime {{version}}",
+        "clockSkew": "Clock skew {{seconds}} s"
+      },
+      "machineStates": {
+        "pending": "Waiting to register",
+        "online": "Running",
+        "offline": "Not connected",
+        "suspended": "Stopped"
+      },
+      "suspendedReasons": {
+        "token_reused": "Stopped because the registration token looked stolen",
+        "owner_reported": "Removed as stolen, lost, or suspicious"
+      },
+      "removalKinds": {
+        "unselected": "Choose one",
+        "no_longer_used": "No longer used",
+        "compromised": "Stolen, lost, or suspicious"
+      },
+      "addKey": {
+        "title": "Add your own key",
+        "body": "The key is not shown after you send it. Once saved, no one can read it back"
+      },
+      "removeKey": {
+        "title": "Remove this key?",
+        "body": "The {{provider}} key will be removed and can no longer be used"
+      },
+      "removeMachine": {
+        "title": "Remove this machine?",
+        "body": "{{name}} will be removed and can no longer run sprints"
+      },
+      "register": {
+        "title": "Register a machine",
+        "notReady": "The nd runtime download is not available yet, so you cannot register. When it is ready, its URL and SHA-256 appear here"
+      },
+      "empty": {
+        "keys": "No keys yet",
+        "machines": "No machines registered yet"
+      },
+      "states": {
+        "changed": "Changed the place and inference",
+        "keyAdded": "Added the key",
+        "keyRemoved": "Removed the key",
+        "machineRemoved": "Removed the machine",
+        "failed": "Could not save"
+      }
+    },
+    "usage": {
+      "sections": {
+        "usage": "This month's usage",
+        "cap": "Change the monthly cap",
+        "records": "Cost records"
+      },
+      "items": {
+        "month": "Month (UTC)",
+        "used": "Spent this month",
+        "cap": "Current cap",
+        "noCap": "No cap",
+        "start": "Can sprints start",
+        "startable": "Yes",
+        "currency": "Currency: {{currency}} (stays the team's currency)",
+        "unread": "Could not read"
+      },
+      "actions": {
+        "save": "Save the cap",
+        "confirm": "Save",
+        "older": "Read older records"
+      },
+      "below": {
+        "title": "The cap is below this month's spending",
+        "body": "You will not be able to start sprints for the rest of this month"
+      },
+      "empty": {
+        "cap": "No monthly cap yet",
+        "records": "No cost records yet"
+      },
+      "states": {
+        "saved": "Saved the cap",
+        "failed": "Could not save"
+      }
+    },
+    "audit": {
+      "sections": {
+        "filters": "Filters"
+      },
+      "filters": {
+        "all": "All",
+        "period": "Period"
+      },
+      "periods": {
+        "all": "Any time",
+        "day": "Last 24 hours",
+        "week": "Last 7 days",
+        "month": "Last 30 days"
+      },
+      "entries": {
+        "screen": "Screen",
+        "api": "API",
+        "mcp": "MCP",
+        "runner": "Runner",
+        "machine": "Your machine",
+        "github": "GitHub",
+        "scheduled": "Scheduled job",
+        "db_setup": "DB setup"
+      },
+      "outcomes": {
+        "ok": "Succeeded",
+        "partial": "Partly succeeded",
+        "rejected": "Rejected"
+      },
+      "items": {
+        "system": "Service",
+        "noName": "No display name",
+        "delegation": "{{name}}'s delegation ({{client}})"
+      },
+      "actions": {
+        "older": "Read older records"
+      }
+    }
+  },
+  "fields": {
+    "organizer_messages_create": {
+      "kind": {
+        "label": "Kind",
+        "required": "Choose a kind",
+        "invalid": "Choose the kind again"
+      },
+      "body": {
+        "label": "Message",
+        "required": "Write a message",
+        "tooLong": "The message is too long",
+        "invalid": "Rewrite the message"
+      }
+    },
+    "organizer_messages_withdraw": {
+      "reason": {
+        "label": "Reason for withdrawing (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
+      }
+    },
+    "organizers_create": {
+      "project_id": {
+        "label": "Project",
+        "required": "Choose a project",
+        "invalid": "Choose the project again"
+      },
+      "title": {
+        "label": "Title",
+        "required": "Write a title",
+        "tooLong": "The title is too long",
+        "invalid": "Rewrite the title"
+      }
+    },
+    "organizers_close": {
+      "reason": {
+        "label": "Reason for ending (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
+      }
+    },
+    "approvals_answer": {
+      "answer": {
+        "label": "Answer",
+        "required": "Choose an answer",
+        "tooLong": "The answer is too long",
+        "invalid": "Choose the answer again"
+      },
+      "reason": {
+        "label": "Reason",
+        "required": "Write why you request changes",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
+      },
+      "drop_issues": {
+        "label": "Issues to drop",
+        "required": "Choose the issues to drop",
+        "tooLong": "Too many issues to drop",
+        "invalid": "Choose the issues again",
+        "tooMany": "Too many issues to drop",
+        "tooFew": "Choose the issues to drop"
+      }
+    },
+    "questions_answer": {
+      "mode": {
+        "label": "Answer type",
+        "required": "Choose how to answer",
+        "tooLong": "The answer type is too long",
+        "invalid": "Choose the answer type again"
+      },
+      "choice_id": {
+        "label": "Option",
+        "required": "Choose an option",
+        "tooLong": "The option is too long",
+        "invalid": "Choose the option again"
+      },
+      "reason": {
+        "label": "Note",
+        "required": "Write a note",
+        "tooLong": "The note is too long",
+        "invalid": "Rewrite the note"
+      },
+      "text": {
+        "label": "Note",
+        "required": "Write your answer",
+        "tooLong": "The answer is too long",
+        "invalid": "Rewrite your answer"
+      }
+    },
+    "sprints_cancel": {
+      "reason": {
+        "label": "Reason for canceling (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
+      }
+    },
+    "issue_candidates_list": {
+      "query": {
+        "label": "Filter (title or number)",
+        "required": "Enter text to filter by",
+        "tooLong": "The filter text is too long",
+        "invalid": "Rewrite the filter text"
+      }
+    },
+    "sprints_create": {
+      "issues": {
+        "label": "Issues",
+        "required": "Select at least one issue",
+        "tooFew": "Select at least one issue",
+        "tooMany": "You can select up to 20 issues at a time",
+        "invalid": "Select the issues again"
+      },
+      "lanes": {
+        "label": "Lane order",
+        "required": "Choose the lane order",
+        "tooMany": "Too many lanes",
+        "invalid": "Choose the lane order again"
+      }
+    },
+    "delegations_create": {
+      "client_name": {
+        "label": "Client name",
+        "required": "Enter the client name",
+        "tooLong": "The client name is too long",
+        "invalid": "Enter the client name again"
+      },
+      "kind": {
+        "label": "Kind of operations",
+        "required": "Choose the kind of operations",
+        "invalid": "Choose the kind of operations again"
+      },
+      "project_ids": {
+        "label": "Projects",
+        "required": "Choose at least one project",
+        "tooFew": "Choose at least one project",
+        "tooMany": "Too many projects",
+        "invalid": "Choose the projects again"
+      },
+      "expires_at": {
+        "label": "Expiry",
+        "required": "Choose the expiry",
+        "invalid": "Choose the expiry again"
+      }
+    },
+    "delegations_revoke": {
+      "reason": {
+        "label": "Reason for revoking (optional)",
+        "required": "Enter a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Enter the reason again"
+      }
+    },
+    "projects_create": {
+      "name": {
+        "label": "Name",
+        "required": "Write a name",
+        "tooLong": "The name is too long",
+        "invalid": "Rewrite the name"
+      },
+      "primary_repository": {
+        "label": "Primary repository",
+        "required": "Choose one primary repository",
+        "invalid": "Choose one primary repository"
+      },
+      "sub_repositories": {
+        "label": "Sub repositories",
+        "required": "Choose sub repositories",
+        "tooMany": "Too many sub repositories",
+        "invalid": "Choose the sub repositories again"
+      }
+    },
+    "projects_update": {
+      "name": {
+        "label": "Name",
+        "required": "Write a name",
+        "tooLong": "The name is too long",
+        "invalid": "Rewrite the name"
+      }
+    },
+    "repositories_add": {
+      "github_repo": {
+        "label": "Repository to add",
+        "required": "Choose a repository to add",
+        "invalid": "Choose the repository again"
+      }
+    },
+    "repositories_remove": {
+      "reason": {
+        "label": "Reason for removing (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
+      }
+    },
+    "project_transfers_create": {
+      "to_team_id": {
+        "label": "Team to move to",
+        "required": "Choose the team to move to",
+        "invalid": "Choose the team again"
+      }
+    },
+    "project_transfers_delete": {
+      "reason": {
+        "label": "Reason for withdrawing (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
+      }
+    },
+    "projects_close": {
+      "reason": {
+        "label": "Reason for closing (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
+      }
+    },
+    "teams_create": {
+      "name": {
+        "label": "Name",
+        "required": "Write a name",
+        "tooLong": "The name is too long",
+        "invalid": "Rewrite the name"
+      }
+    },
+    "teams_update": {
+      "name": {
+        "label": "Name",
+        "required": "Write a name",
+        "tooLong": "The name is too long",
+        "invalid": "Rewrite the name"
+      }
+    },
+    "invitations_create": {
+      "email": {
+        "label": "Email address",
+        "required": "Write an email address",
+        "tooLong": "The email address is too long",
+        "invalid": "Rewrite the email address"
+      },
+      "role": {
+        "label": "Role",
+        "required": "Choose a role",
+        "invalid": "Choose the role again"
+      }
+    },
+    "seats_update": {
+      "role": {
+        "label": "Role",
+        "required": "Choose a role",
+        "invalid": "Choose the role again"
+      }
+    },
+    "seats_delete": {
+      "reason": {
+        "label": "Reason for removing (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
+      }
+    },
+    "invitations_delete": {
+      "reason": {
+        "label": "Reason for withdrawing (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
+      }
+    },
+    "execution_settings_update": {
+      "place": {
+        "label": "Where to run",
+        "required": "Choose where to run",
+        "invalid": "Choose where to run again"
+      },
+      "inference": {
+        "label": "Inference",
+        "required": "Choose the inference",
+        "invalid": "Choose the inference again"
+      }
+    },
+    "model_keys_create": {
+      "provider": {
+        "label": "Provider",
+        "required": "Write the provider",
+        "tooLong": "The provider is too long",
+        "invalid": "Rewrite the provider"
+      },
+      "key": {
+        "label": "Key",
+        "required": "Write the key",
+        "tooLong": "The key is too long",
+        "invalid": "Rewrite the key"
+      }
+    },
+    "model_keys_delete": {
+      "reason": {
+        "label": "Reason for removing (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
+      }
+    },
+    "machines_delete": {
+      "removal_kind": {
+        "label": "Why you are removing it",
+        "required": "Choose why you are removing it",
+        "invalid": "Choose why you are removing it again"
+      },
+      "reason": {
+        "label": "Reason for removing (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
+      }
+    },
+    "spend_caps_update": {
+      "amount": {
+        "label": "Monthly cap",
+        "required": "Write the monthly cap",
+        "invalid": "Write an amount of 0 or more, down to the currency's smallest unit"
+      }
+    },
+    "audit_records_list": {
+      "project_id": {
+        "label": "Project",
+        "invalid": "Choose the project again"
+      },
+      "actor": {
+        "label": "Actor",
+        "invalid": "Choose the actor again"
+      },
+      "entry": {
+        "label": "Entry point",
+        "invalid": "Choose the entry point again"
+      },
+      "from": {
+        "label": "From",
+        "invalid": "Choose the start again"
+      },
+      "to": {
+        "label": "To",
+        "invalid": "Choose the end again"
+      }
+    }
+  },
+  "write": {
+    "blind": {
+      "title": "The result of an earlier operation is not confirmed",
+      "body": "This device cannot confirm the result of an earlier operation, so sending again may deliver it twice. Send it as new?",
+      "action": "Send as new"
+    },
+    "busy": "Another tab is checking the result of the same operation. Try again in a moment",
+    "resume": {
+      "note": "The result of the same operation sent earlier is not confirmed yet. Check it again, or send it as new",
+      "recheck": "Check again",
+      "anew": "Send as new",
+      "title": "The earlier operation may have arrived",
+      "body": "If the earlier operation reached the server, sending it as new will apply it twice. Send it as new?"
+    }
   }
 }

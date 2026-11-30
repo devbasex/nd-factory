@@ -1,7 +1,11 @@
 // @vitest-environment node
+import { createClock } from "@nd-factory/core/clock";
 import { beforeEach, describe, expect, it } from "vitest";
+import { AUTHZ_GENERATION_KEY, generationStoreOf } from "../../src/offline/authz-generation.ts";
+import type { AuthzRecord } from "../../src/offline/authz.ts";
+import { seal, unseal } from "../../src/offline/crypto.ts";
 import { createSender } from "../../src/offline/send.ts";
-import { createSync, type ListResult, type ScreenRead, type SyncDeps } from "../../src/offline/sync.ts";
+import { createSync, type ListResult, type ReadTicket, type ScreenRead, type SyncDeps } from "../../src/offline/sync.ts";
 import { denied, NOW, OPS, sendSetup } from "./send-support.ts";
 import { freshIndexedDb } from "./support.ts";
 
@@ -26,6 +30,12 @@ async function setup() {
     lists: async () => (order.push("lists"), empty),
     target: async () => "temporary",
   };
+  // タブの間で共有する localStorage の代わり
+  const storage = new Map<string, string>();
+  const generation = generationStoreOf(() => ({
+    getItem: (key) => storage.get(key) ?? null,
+    setItem: (key, value) => void storage.set(key, value),
+  }));
   const log = {
     info: (message: string, fields?: unknown) => void logs.push([message, fields]),
     warn: (message: string, fields?: unknown) => void logs.push([message, fields]),
@@ -36,6 +46,7 @@ async function setup() {
     wait: t.wait,
     cache: t.cache,
     send: t.sender,
+    clock: { ...createClock(), epochMs: () => t.state.wall },
     ops: OPS,
     perfNow: () => t.state.perf,
     wallNow: () => t.state.wall,
@@ -69,10 +80,64 @@ async function setup() {
     notify: () => {},
     onAuth: () => {},
     onEvent: () => {},
+    generation,
+    holdInMemory: (projectId) => {
+      order.push(`memory:${projectId}`);
+      storage.set(AUTHZ_GENERATION_KEY, String((generation.read() ?? 0) + 1));
+    },
   });
   const held = async () => (await t.db.getAll("held")).map((r) => r.holdReason);
-  return { ...t, sync, readers, order, logs, timers, listeners, visibility, held, setOnline: (v: boolean) => void (online = v) };
+  const record = async () => {
+    const row = await t.db.get("authz", "authz");
+    return row === undefined ? null : unseal<AuthzRecord>(t.keys.key, row);
+  };
+  // 同じセッションの token の取り直しと同じく、同じ指紋のままログインの行を暗号化し直す
+  const reseal = async () => {
+    const login = (await t.db.get("login", "login"))!;
+    await t.db.put("login", { ...login, ...(await seal(t.keys.key, {})) });
+  };
+  // 失効の記録を書く排他ロックを先に取り、待っている書き手が来たらログインの行を書き換えて放す。times 回、競合させる
+  const conflict = async (times: number) => {
+    for (let i = 0; i < times; i++) {
+      await navigator.locks.request("nd-authz", { mode: "exclusive" }, async () => {
+        while (!((await navigator.locks.query()).pending ?? []).some((lock) => lock.name === "nd-authz")) {
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+        await reseal();
+      });
+    }
+  };
+  return {
+    ...t,
+    sync,
+    readers,
+    order,
+    logs,
+    timers,
+    listeners,
+    visibility,
+    held,
+    record,
+    storage,
+    reseal,
+    conflict,
+    setOnline: (v: boolean) => void (online = v),
+  };
 }
+
+const sprint = (targetId: string, value: Record<string, unknown> = {}): Extract<ScreenRead, { kind: "ok" }> => ({
+  kind: "ok",
+  snapshots: [{ kind: "sprint", targetId, value: { project_id: "p-example", ...value } }],
+  lists: [],
+  missing: [],
+});
+const gone = (targetId: string): Extract<ScreenRead, { kind: "ok" }> => ({
+  kind: "ok",
+  snapshots: [],
+  lists: [],
+  missing: [{ kind: "sprint", targetId, projectId: "p-example" }],
+});
+const onProject = [{ project: "p-example" }];
 
 const accept = { transfer: { teamId: "t-new", transferId: "tr-1" }, projectId: "p-new" };
 
@@ -143,6 +208,31 @@ describe("そろえ方", () => {
     await t.sync.runOnce();
     expect(t.writes()).toEqual([]);
     expect(await t.held()).toEqual(["revoked"]);
+    expect((await t.cache.read("places", "places"))?.value).toEqual({
+      teams: [{ id: "t-a" }],
+      projects: [{ project_id: "p-example", team_id: "t-a" }],
+    });
+    t.db.close();
+  });
+
+  it("場所の一覧の写しは、プロジェクトの名前を持つ", async () => {
+    const t = await setup();
+    t.readers.projects = async () => found([{ id: "p-example", teamId: "t-a", name: "acme-web" }]);
+    await t.sync.runOnce();
+    expect((await t.cache.read("places", "places"))?.value).toEqual({
+      teams: [{ id: "t-a" }],
+      projects: [{ project_id: "p-example", team_id: "t-a", name: "acme-web" }],
+    });
+    t.db.close();
+  });
+
+  it("前の回の場所の一覧にあったプロジェクトを失うと、場所の一覧を置き換えて失効を反映する", async () => {
+    const t = await setup();
+    t.readers.projects = async () => found([{ id: "p-example", teamId: "t-a" }, { id: "p-lost", teamId: "t-a" }]);
+    await t.sync.runOnce();
+    t.readers.projects = async () => found([{ id: "p-example", teamId: "t-a" }]);
+    expect(await t.sync.runOnce()).toMatchObject({ kind: "done" });
+    expect((await t.record())?.allowedProjectIds).toEqual(["p-example"]);
     expect((await t.cache.read("places", "places"))?.value).toEqual({
       teams: [{ id: "t-a" }],
       projects: [{ project_id: "p-example", team_id: "t-a" }],
@@ -273,6 +363,222 @@ describe("そろえ方", () => {
     for (const secret of ["secret-input", "p-example", "target-example", "token-a", "usr_example-a"]) {
       expect(text).not.toContain(secret);
     }
+    t.db.close();
+  });
+
+  it("段 5 の 404 の保存が競合すると、削除の印から作り直して保存してから一覧を読み直す", async () => {
+    const t = await setup();
+    t.readers.screen = async () => sprint("s1");
+    await t.sync.runOnce();
+    const ticket = (await t.sync.begin())!;
+    t.order.length = 0;
+    const conflicted = t.conflict(1);
+    expect(await t.sync.apply(ticket, gone("s1"), [], () => {})).toBe("shown");
+    await conflicted;
+    expect(await t.cache.read("sprint", "s1")).toBeNull();
+    // 読み直した projects.list が返したので、保留を解いた
+    expect((await t.record())?.denied.map((d) => d.id)).toEqual([]);
+    expect(t.order).toEqual(["projects", "teams"]);
+    t.db.close();
+  });
+});
+
+describe("画面の読み出しの入口", () => {
+  it("送る前に番号と今のセッションを取り、端末のデータの持ち主が無ければ null", async () => {
+    const t = await setup();
+    t.storage.set(AUTHZ_GENERATION_KEY, "4");
+    const ticket = (await t.sync.begin())!;
+    expect(ticket).toMatchObject({ generation: 4, owner: { userId: t.owner.userId, fingerprint: t.owner.fingerprint } });
+    expect((await t.sync.begin())!.fetchSeq).toBeGreaterThan(ticket.fetchSeq);
+    await t.db.delete("login", "login");
+    expect(await t.sync.begin()).toBeNull();
+    t.db.close();
+  });
+
+  it("判定を通ると写しを置き換え、共有ロックの内側で show を 1 回呼ぶ", async () => {
+    const t = await setup();
+    await t.sync.runOnce();
+    const ticket = (await t.sync.begin())!;
+    const shown: string[] = [];
+    const show = () => {
+      shown.push("show");
+      // show の間に失効を書きにくる排他ロックは、show が戻った後にしか取れない
+      void navigator.locks.request("nd-authz", { mode: "exclusive" }, async () => void shown.push("exclusive"));
+    };
+    expect(await t.sync.apply(ticket, sprint("s1"), onProject, show)).toBe("shown");
+    await navigator.locks.request("nd-authz", { mode: "exclusive" }, async () => {});
+    expect(shown).toEqual(["show", "exclusive"]);
+    expect((await t.cache.read("sprint", "s1"))?.value).toEqual({ project_id: "p-example" });
+    t.db.close();
+  });
+
+  it("送った後に失効が反映された読み出しは、写しにも表示にも出さない", async () => {
+    const t = await setup();
+    await t.sync.runOnce();
+    const ticket = (await t.sync.begin())!;
+    t.readers.projects = async () => found([]);
+    await t.sync.runOnce();
+    expect(t.storage.get(AUTHZ_GENERATION_KEY)).toBe("1");
+    let shown = 0;
+    expect(await t.sync.apply(ticket, sprint("s1"), onProject, () => void shown++)).toBe("dropped");
+    expect(shown).toBe(0);
+    expect(await t.cache.read("sprint", "s1")).toBeNull();
+    t.db.close();
+  });
+
+  it("後に送った読み出しが先に反映されていれば、古い応答で写しも表示も戻さない", async () => {
+    const t = await setup();
+    await t.sync.runOnce();
+    const older = (await t.sync.begin())!;
+    const newer = (await t.sync.begin())!;
+    let shown = 0;
+    expect(await t.sync.apply(newer, sprint("s1", { name: "new" }), onProject, () => void shown++)).toBe("shown");
+    expect(await t.sync.apply(older, sprint("s1", { name: "old" }), onProject, () => void shown++)).toBe("dropped");
+    expect(shown).toBe(1);
+    expect((await t.cache.read("sprint", "s1"))?.value).toMatchObject({ name: "new" });
+    t.db.close();
+  });
+
+  it("より新しい削除の印がある対象の古い成功は出さず、古い 404 は何も書かない", async () => {
+    const t = await setup();
+    await t.sync.runOnce();
+    const older = (await t.sync.begin())!;
+    const newer = (await t.sync.begin())!;
+    let shown = 0;
+    await t.sync.apply(newer, sprint("s1"), onProject, () => void shown++);
+    // 古い 404 は保存済みの行より古いので捨て、一覧も読み直さない
+    t.order.length = 0;
+    const before = await t.record();
+    expect(await t.sync.apply(older, gone("s1"), onProject, () => void shown++)).toBe("dropped");
+    expect(shown).toBe(1);
+    expect(t.order).toEqual([]);
+    expect(await t.record()).toEqual(before);
+    expect(await t.cache.read("sprint", "s1")).not.toBeNull();
+
+    // 新しい 404 の後に届いた古い成功は出さない
+    const third = (await t.sync.begin())!;
+    const fourth = (await t.sync.begin())!;
+    t.readers.projects = async () => (t.order.push("projects"), { kind: "temporary" });
+    expect(await t.sync.apply(fourth, gone("s1"), onProject, () => {})).toBe("held");
+    expect(t.order).toEqual(["projects"]);
+    shown = 0;
+    expect(await t.sync.apply(third, sprint("s1"), onProject, () => void shown++)).toBe("dropped");
+    expect(shown).toBe(0);
+    expect(await t.cache.read("sprint", "s1")).toBeNull();
+    t.db.close();
+  });
+
+  it("送ったセッションが今のセッションと違えば、何も書かずに session を返す", async () => {
+    const t = await setup();
+    await t.sync.runOnce();
+    const ticket = (await t.sync.begin())!;
+    const other: ReadTicket = { ...ticket, owner: { ...ticket.owner, fingerprint: "fp-other" } };
+    let shown = 0;
+    expect(await t.sync.apply(other, sprint("s1"), onProject, () => void shown++)).toBe("session");
+    await t.db.delete("login", "login");
+    expect(await t.sync.apply(ticket, sprint("s1"), onProject, () => void shown++)).toBe("session");
+    expect(shown).toBe(0);
+    expect(await t.db.count("snapshots")).toBe(1);
+    t.db.close();
+  });
+
+  it("記録に入っていない失効の世代が進んでいるか、世代を読めなければ held を返して出さない", async () => {
+    const t = await setup();
+    await t.sync.runOnce();
+    let shown = 0;
+    // ほかのタブのメモリの保留が世代だけを進めた
+    t.storage.set(AUTHZ_GENERATION_KEY, "3");
+    expect(await t.sync.apply((await t.sync.begin())!, sprint("s1"), onProject, () => void shown++)).toBe("held");
+    t.storage.set(AUTHZ_GENERATION_KEY, "broken");
+    expect(await t.sync.apply((await t.sync.begin())!, sprint("s1"), onProject, () => void shown++)).toBe("held");
+    expect(shown).toBe(0);
+    // projects.list を読み直した記録は、読み始める前の世代までを反映する
+    t.storage.set(AUTHZ_GENERATION_KEY, "3");
+    await t.sync.runOnce();
+    expect(await t.sync.apply((await t.sync.begin())!, sprint("s1"), onProject, () => void shown++)).toBe("shown");
+    expect(shown).toBe(1);
+    t.db.close();
+  });
+
+  it("保留中のプロジェクトの読み出しは held を返して出さない", async () => {
+    const t = await setup();
+    await t.sync.runOnce();
+    t.readers.projects = async () => ({ kind: "temporary" });
+    expect(await t.sync.deny((await t.sync.begin())!, "p-example")).toBe("held");
+    let shown = 0;
+    expect(await t.sync.apply((await t.sync.begin())!, { ...sprint("s1"), snapshots: [] }, onProject, () => void shown++)).toBe(
+      "held",
+    );
+    expect(shown).toBe(0);
+    t.db.close();
+  });
+});
+
+describe("直に送った書き込みの拒否", () => {
+  it("保留の並びに足して世代を進め、保存の後に projects.list を全ページ読み、返らなければ写しを消す", async () => {
+    const t = await setup();
+    await t.sync.runOnce();
+    await t.sync.apply((await t.sync.begin())!, sprint("s1"), onProject, () => {});
+    const ticket = (await t.sync.begin())!;
+    t.order.length = 0;
+    t.readers.projects = async () => (t.order.push("projects"), found([]));
+    expect(await t.sync.deny(ticket, "p-example")).toBe("held");
+    expect(t.order).toEqual(["projects", "teams"]);
+    expect(await t.cache.read("sprint", "s1")).toBeNull();
+    expect(t.storage.get(AUTHZ_GENERATION_KEY)).toBe("2");
+    expect((await t.record())?.generation).toBe(2);
+    t.db.close();
+  });
+
+  it("projects.list を読み切れなければ保留を続ける", async () => {
+    const t = await setup();
+    await t.sync.runOnce();
+    await t.sync.apply((await t.sync.begin())!, sprint("s1"), onProject, () => {});
+    t.readers.projects = async () => ({ kind: "temporary" });
+    expect(await t.sync.deny((await t.sync.begin())!, "p-example")).toBe("held");
+    expect((await t.record())?.denied.map((d) => d.id)).toEqual(["p-example"]);
+    expect(await t.cache.read("sprint", "s1")).not.toBeNull();
+    t.db.close();
+  });
+
+  it("段 1 の書き込みと競合すると、同じセッションでやり直して保存してから読み直す", async () => {
+    const t = await setup();
+    await t.sync.runOnce();
+    t.order.length = 0;
+    t.readers.projects = async () => (t.order.push("projects"), { kind: "temporary" });
+    const conflicted = t.conflict(2);
+    expect(await t.sync.deny((await t.sync.begin())!, "p-example")).toBe("held");
+    await conflicted;
+    expect(t.order).toEqual(["projects"]);
+    expect((await t.record())?.denied.map((d) => d.id)).toEqual(["p-example"]);
+    t.db.close();
+  });
+
+  it("やり直しの上限まで競合すると、メモリの保留と合図に切り替えてから読み直す", async () => {
+    const t = await setup();
+    await t.sync.runOnce();
+    t.order.length = 0;
+    const conflicted = t.conflict(4);
+    expect(await t.sync.deny((await t.sync.begin())!, "p-example")).toBe("memory");
+    await conflicted;
+    expect(t.order).toEqual(["memory:p-example", "projects", "teams"]);
+    expect((await t.record())?.denied).toEqual([]);
+    expect(t.storage.get(AUTHZ_GENERATION_KEY)).toBe("1");
+    t.db.close();
+  });
+
+  it("セッションを切り替えた後は session を返し、保留も読み直しもしない", async () => {
+    const t = await setup();
+    await t.sync.runOnce();
+    const ticket = (await t.sync.begin())!;
+    t.order.length = 0;
+    await t.db.delete("login", "login");
+    expect(await t.sync.deny(ticket, "p-example")).toBe("session");
+    const other: ReadTicket = { ...ticket, owner: { ...ticket.owner, userId: "usr_example-b" } };
+    expect(await t.sync.deny(other, "p-example")).toBe("session");
+    expect(t.order).toEqual([]);
+    expect((await t.record())?.denied).toEqual([]);
+    expect(t.storage.has(AUTHZ_GENERATION_KEY)).toBe(false);
     t.db.close();
   });
 });

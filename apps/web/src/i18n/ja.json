@@ -104,7 +104,8 @@
     "held_one": "送れなかった操作が {{count}} 件あります",
     "held_other": "送れなかった操作が {{count}} 件あります",
     "reloadFailed": "読み直せませんでした（{{time}}）",
-    "showHeld": "内容を確認する"
+    "showHeld": "内容を確認する",
+    "rejected": "「{{operation}}」は受け付けられませんでした: {{reason}}"
   },
   "pending": {
     "waiting": "つながってから確定",
@@ -130,7 +131,22 @@
       "not_found": "見つからないか、見る権限がありません",
       "role_insufficient": "この操作をする役割がありません",
       "version_mismatch": "ほかで先に変わりました",
-      "state_mismatch": "状態が変わりました"
+      "state_mismatch": "状態が変わりました",
+      "delegation_ended": "専用の委任が切れたため止まりました",
+      "creator_lost_access": "立てた人がプロジェクトを見られなくなったため止まりました",
+      "project_transferred": "プロジェクトの割り当てが移ったため止まりました",
+      "usage_limit": "使える量の上限で止まりました",
+      "organizer_limit": "動かせるオーガナイザーの数の上限です",
+      "start_failed": "起動できませんでした",
+      "machine_offline": "手元のマシンが止まっています",
+      "already_delivered": "オーガナイザーへ渡した後なので取り下げられません",
+      "organizer_owner_only": "オーガナイザーを立てた人だけが操作できます",
+      "project_transfer_in_progress": "プロジェクトの割り当てを移している途中です",
+      "credential_rotation_in_progress": "資格情報を差し替えている途中です",
+      "monthly_cap_reached": "今月の上限額に達しています",
+      "place_not_allowed": "この実行の場所は今の料金プランで使えません",
+      "inference_not_allowed": "この推論の手段は使えません",
+      "currency_mismatch": "使った額と上限額の通貨が違います"
     }
   },
   "held": {
@@ -143,7 +159,8 @@
     "discardFailed": "破棄できませんでした",
     "kind": {
       "queued": "キャッシュして送る",
-      "confirm": "確定待ち"
+      "confirm": "確定待ち",
+      "direct": "直に送った操作"
     },
     "reason": {
       "unmigrated": "画面の更新で送れなくなりました。内容を確かめて、必要ならもう一度操作してください",
@@ -177,5 +194,1072 @@
     "expired": "期限が過ぎたため送りませんでした",
     "saveFailed": "保存できませんでした",
     "checkMissing": "読んだときの内容がそろっていないため、保存しませんでした。対象を開き直してから、もう一度操作してください"
+  },
+  "screens": {
+    "organizers": {
+      "empty": {
+        "title": "オーガナイザーがありません",
+        "createProject": "オーガナイザーを立てるには、先にプロジェクトを作ってください",
+        "createProjectIn": "{{team}} にプロジェクトを作る",
+        "askOwner": "オーガナイザーを立てるにはプロジェクトが要ります。チームの持ち主にプロジェクトの作成を頼んでください"
+      },
+      "actions": {
+        "create": "オーガナイザーを立てる",
+        "showList": "一覧を出す",
+        "createAnew": "新しく立てる"
+      },
+      "items": {
+        "stopped": "止まったもの",
+        "running": "動いているもの",
+        "ended_one": "終わったもの（{{count}} 件）",
+        "ended_other": "終わったもの（{{count}} 件）",
+        "endedAt": "終わった時刻",
+        "waiting_one": "承認待ち {{count}} 件",
+        "waiting_other": "承認待ち {{count}} 件"
+      },
+      "states": {
+        "stopped": "止まった",
+        "paused": "休止中",
+        "ended": "終わった",
+        "waiting": "入力待ち",
+        "responding": "応答中",
+        "createFailed": "オーガナイザーを立てられませんでした",
+        "createUnconfirmed": "オーガナイザーを立てられたかどうかを確かめられませんでした。一覧を読み直したので、立っていなければもう一度立ててください"
+      }
+    },
+    "organizerChat": {
+      "kinds": {
+        "instruction": "指示",
+        "question": "質問",
+        "issue_request": "起票の依頼"
+      },
+      "states": {
+        "unsent": "未送信",
+        "cached": "キャッシュ中",
+        "delivered": "渡した",
+        "creatorOnly": "立てた人だけが送れます",
+        "sendFailed": "送れませんでした",
+        "sendUnconfirmed": "オーガナイザーへ届いたかどうかを確かめられませんでした。会話を読み直したので、届いていなければもう一度送ってください",
+        "withdrawFailed": "取り下げられませんでした",
+        "withdrawHeld": "送信が始まっていたため取り下げられませんでした。オーガナイザーへ届いたかどうかを「送れなかった操作」の一覧で確かめてください",
+        "withdrawUnconfirmed": "送り終えた直後のため、まだ取り下げられません。会話を読み直してから、もう一度取り下げてください",
+        "notFound": "見つからないか、見る権限がありません",
+        "closed": "終えました",
+        "resumed": "再開しました",
+        "changeFailed": "操作できませんでした"
+      },
+      "actions": {
+        "send": "送る",
+        "withdraw": "取り下げる",
+        "older": "古い項目を読む",
+        "menu": "その他の操作",
+        "withdrawWithReason": "理由を添えて取り下げる",
+        "close": "終える",
+        "resume": "再開する",
+        "execution": "実行の場所の設定を開く",
+        "usage": "使える量を開く"
+      },
+      "items": {
+        "flow": "会話",
+        "sprint": "スプリントの詳細を開く",
+        "approval": "承認待ち",
+        "question": "問い",
+        "answered": "答えた",
+        "openApproval": "承認の画面を開く",
+        "openQuestion": "問いの画面を開く",
+        "approveElsewhere": "承認は承認の画面のボタンで行います",
+        "waiting_one": "承認待ち {{count}} 件",
+        "waiting_other": "承認待ち {{count}} 件",
+        "place": "実行の場所"
+      },
+      "withdrawDialog": {
+        "title": "理由を添えて取り下げる",
+        "body": "この項目を取り下げます。理由は書かなくても取り下げられます"
+      },
+      "close": {
+        "title": "オーガナイザーを終える",
+        "body": "このオーガナイザーを終えます。始めたスプリントは止まりません。終えた後は元に戻せません。会話は読めますが、送れません"
+      },
+      "stateChanges": {
+        "paused": "休止しました",
+        "stopped": "止まりました",
+        "resumed": "再開しました",
+        "ended": "終わりました"
+      }
+    },
+    "approvals": {
+      "kinds": {
+        "design": "設計承認",
+        "release": "リリース承認",
+        "redline": "レッドライン",
+        "issueRequest": "起票の依頼",
+        "question": "問い"
+      },
+      "actions": {
+        "filter": "プロジェクトで絞る"
+      },
+      "items": {
+        "stopped": "止まったオーガナイザー",
+        "waiting": "人を待つもの",
+        "sprints": "動いているスプリント",
+        "allProjects": "すべて",
+        "unread": "未読",
+        "waitingFor": "待って {{time}}",
+        "organizer": "始めたオーガナイザー: {{title}}",
+        "lanes": "レーン {{finished}}/{{total}}",
+        "phase": "今の工程: {{phase}}"
+      },
+      "empty": {
+        "waiting": "人を待つものはありません"
+      },
+      "states": {
+        "running": "動いている",
+        "stopped": "止まった",
+        "stoppedUnread": "読めませんでした",
+        "unreadProjects_one": "読めないプロジェクトが {{count}} 件あります",
+        "unreadProjects_other": "読めないプロジェクトが {{count}} 件あります"
+      }
+    },
+    "decision": {
+      "items": {
+        "project": "プロジェクト",
+        "waitingSince": "待ち始め",
+        "source": "出した元",
+        "openSprint": "スプリントの詳細",
+        "openOrganizer": "オーガナイザーの会話",
+        "answer": "答え",
+        "answeredBy": "答えた人",
+        "answeredAt": "答えた時刻",
+        "none": "なし"
+      },
+      "states": {
+        "changed": "承認資料が変わりました",
+        "notWaiting": "この依頼はもう答えを待っていません",
+        "canceled": "今の状態: 取り消した",
+        "delivering": "答えは受け付けました。実行へ渡しています",
+        "checking": "確定を確かめています",
+        "notConfirmed": "確定していません。もう一度押せます",
+        "inProgress": "処理中か、確定したかを確かめられませんでした",
+        "unconfirmed": "確定したかを確かめられませんでした",
+        "resultUnknown": "送った操作が確定したかは分かりません",
+        "failed": "確定できませんでした",
+        "willSend": "次の内容を送ります。前に答えのボタンを押した時点の内容で、その後に入力欄で変えた分は含みません"
+      }
+    },
+    "approvalDetail": {
+      "items": {
+        "repository": "リポジトリ",
+        "issues": "課題",
+        "material": "承認資料",
+        "diff": "変えたファイル {{files}} 個、{{lines}} 行。",
+        "digest": "要約値 {{digest}}",
+        "destination": "送信先",
+        "visibility": "公開範囲",
+        "comparedVisibility": "比べた公開範囲",
+        "issueTitle": "題",
+        "issueBody": "本文",
+        "labels": "ラベル"
+      },
+      "words": {
+        "approved": "承認する",
+        "request_changes": "差し戻す",
+        "rejected": "承認しない",
+        "retry": "やり直す",
+        "finish": "終える",
+        "cancel": "取り消す"
+      },
+      "actions": {
+        "confirmRequestChanges": "差し戻しを確定する",
+        "others": "ほかの答え",
+        "createIssue": "起票する",
+        "skipIssue": "起票しない"
+      },
+      "effects": {
+        "rejected": "レーンは取り消され、止まります。",
+        "retry": "レーンは止めず、同じ作業をやり直します。",
+        "finish": "残りを実行せずに終えます。",
+        "cancel": "レーンは取り消され、止まります。"
+      },
+      "ci": {
+        "success": "CI は成功しました。",
+        "failure": "CI は失敗しました。",
+        "pending": "CI は実行中です。",
+        "none": "CI の結果はありません。"
+      },
+      "outcomes": {
+        "destination_unregistered": "起票しませんでした。送信先がプロジェクトに登録されていません",
+        "visibility_widened": "起票しませんでした。送信先の公開範囲が広くなりました"
+      }
+    },
+    "question": {
+      "items": {
+        "question": "問い",
+        "background": "背景",
+        "sprint": "スプリント",
+        "lane": "レーン",
+        "humanOnly": "人だけが答えられる",
+        "recommended": "推し"
+      },
+      "categories": {
+        "irreversible": "取り消せない操作",
+        "cost": "費用",
+        "legal": "法務",
+        "humanAction": "人の操作の待ち"
+      },
+      "actions": {
+        "answer": "答える"
+      }
+    },
+    "sprints": {
+      "actions": {
+        "start": "スプリントを始める"
+      },
+      "empty": "このプロジェクトのスプリントはまだありません",
+      "states": {
+        "running": "動いている",
+        "stopped": "止まった",
+        "finished": "終わった",
+        "canceled": "取り消した"
+      }
+    },
+    "sprintDetail": {
+      "sections": {
+        "lanes": "レーン",
+        "events": "進捗の事象",
+        "stopReason": "止まった理由"
+      },
+      "items": {
+        "startedBy": "始めた人と時刻",
+        "place": "実行の場所",
+        "inference": "推論の手段",
+        "cost": "費用",
+        "costUnread": "読めませんでした",
+        "noCost": "まだかかっていません",
+        "after": "{{repos}} を待っています",
+        "stopNext": "承認待ちの一覧で、次にすることを確かめる"
+      },
+      "places": {
+        "hosted": "サービスの実行環境",
+        "machine": "手元のマシン"
+      },
+      "inferences": {
+        "managed": "サービスの推論",
+        "byok": "持ち込みのキー"
+      },
+      "laneStates": {
+        "waiting": "待ち",
+        "assigned": "割り当て済み",
+        "running": "動いている",
+        "waitingHuman": "人を待つ",
+        "paused": "休止",
+        "waitingCap": "上限の待ち",
+        "finished": "完了",
+        "failed": "失敗",
+        "canceled": "取り消した"
+      },
+      "issueStates": {
+        "waiting": "待っている",
+        "running": "進めている",
+        "done": "終わった",
+        "failed": "失敗した",
+        "dropped": "外した"
+      },
+      "empty": {
+        "lanes": "レーンはまだありません",
+        "events": "進捗の事象はまだありません"
+      },
+      "actions": {
+        "cancel": "取り消す",
+        "older": "古い事象を読む"
+      },
+      "cancel": {
+        "title": "スプリントを取り消す",
+        "body_one": "{{count}} 本のレーンが止まります。取り消した後は元に戻せません",
+        "body_other": "{{count}} 本のレーンが止まります。取り消した後は元に戻せません"
+      },
+      "states": {
+        "canceled": "取り消しました",
+        "ended": "このスプリントはもう終わっています。今の状態を読み直しました",
+        "changed": "スプリントが変わりました。今の状態を読み直しました",
+        "failed": "取り消せませんでした",
+        "started": "始めました"
+      }
+    },
+    "sprintStart": {
+      "sections": {
+        "lanes": "レーンの計画",
+        "usage": "実行の場所と使える量"
+      },
+      "items": {
+        "selected": "選んだ課題 {{count}} 件",
+        "after": "先に終えるレーン",
+        "parallel": "なし（並列に動く）",
+        "usage": "今月の使った額 / 上限額",
+        "noCap": "上限額なし",
+        "unread": "読めませんでした"
+      },
+      "empty": {
+        "candidates": "このプロジェクトに開いている課題がありません",
+        "filtered": "絞り込みに合う課題がありません",
+        "lanes": "課題を選ぶと、リポジトリごとのレーンがここに出ます"
+      },
+      "actions": {
+        "start": "始める",
+        "openIssues": "GitHub の課題を開く",
+        "openUsage": "使える量と費用を開く",
+        "openSprints": "スプリントの一覧で確かめる",
+        "anew": "別のスプリントとして始める"
+      },
+      "anew": {
+        "title": "別のスプリントとして始めますか",
+        "body": "先の開始が済んでいれば、スプリントが 2 つになります"
+      },
+      "states": {
+        "failed": "始められませんでした"
+      }
+    },
+    "me": {
+      "unset": "未設定",
+      "displayName": "呼び名",
+      "locale": "言語",
+      "timeZone": "時刻帯",
+      "failed": "操作できませんでした。もう一度試してください",
+      "idps": {
+        "google": "Google",
+        "github": "GitHub"
+      },
+      "logins": {
+        "title": "サインインの手段",
+        "current": "今のサインイン",
+        "remove": "外す",
+        "removeTitle": "サインインの手段を外す",
+        "removeBody": "{{idp}} でサインインできなくなります。外しますか",
+        "removeCurrentBody": "今サインインしている {{idp}} を外すと、この端末からサインアウトします。外しますか",
+        "removed": "サインインの手段を外しました",
+        "unavailable": "今はこの手段を外せません"
+      },
+      "link": {
+        "action": "{{idp}} をつなぐ",
+        "title": "サインインの手段をつなぐ",
+        "body": "{{idp}} の {{account}} をつなぎます。このアカウントで合っていれば「つなぐ」を押してください",
+        "confirm": "つなぐ",
+        "linked": "サインインの手段をつなぎました",
+        "checking": "つなぐアカウントを確かめています",
+        "unavailable": "今はサインインの手段をつなげません",
+        "alreadyLinked": "このアカウントは既にほかの利用者につながっています。IdP で別のアカウントを選び直してください",
+        "accountUnidentifiable": "このアカウントはメールアドレスを返さないため、つなげません。IdP の側でメールアドレスを共有するか、別のアカウントを選んでください",
+        "linkInvalid": "つなぐ操作が無効になりました。つなぐ操作を始め直してください"
+      },
+      "delegations": {
+        "title": "委任",
+        "empty": "委任はまだありません",
+        "issue": "委任を発行する",
+        "issueTitle": "委任を発行する",
+        "issueBody": "範囲・期限・クライアントの名前を選んでください。token は発行の直後に 1 度だけ出します",
+        "issueConfirm": "発行する",
+        "issuedTitle": "委任を発行しました",
+        "issuedBody": "token はこの 1 回だけ表示します。閉じる前に写してください",
+        "copy": "写す",
+        "copied": "写しました",
+        "tokenLost": "発行は済みましたが、token を表示できません。この委任を取り消してから発行し直してください",
+        "lostNote": "token を表示できなかった委任があります。取り消してから発行し直してください",
+        "revoke": "取り消す",
+        "revokeTitle": "委任を取り消す",
+        "revokeBody": "{{name}} の委任を取り消します。取り消した委任は戻せません",
+        "revoked": "委任を取り消しました",
+        "expires": "期限",
+        "lastUsed": "最後に使った時刻",
+        "unused": "まだ使っていません",
+        "states": {
+          "active": "有効",
+          "revoked": "取り消し済み",
+          "expired": "期限切れ"
+        },
+        "kinds": {
+          "read": "読む",
+          "run": "動かす",
+          "manage": "管理する"
+        },
+        "expiresIn": {
+          "1h": "1 時間",
+          "1d": "1 日",
+          "7d": "7 日",
+          "30d": "30 日"
+        }
+      }
+    },
+    "projectSettings": {
+      "sections": {
+        "name": "名前",
+        "repositories": "リポジトリ",
+        "assignment": "割り当て",
+        "close": "プロジェクトを閉じる"
+      },
+      "items": {
+        "team": "割り当てたチーム",
+        "transferTo": "移す先",
+        "transferState": "移行の状態",
+        "primary": "主",
+        "sub": "サブ",
+        "noTransfer": "移していません",
+        "unread": "読めませんでした"
+      },
+      "empty": {
+        "candidates": "足せるリポジトリがありません",
+        "teams": "移す先にできるチームがありません"
+      },
+      "transferStates": {
+        "stopping": "止めている途中",
+        "waiting": "受け入れ待ち",
+        "withdrawn": "取り下げた後の片づけ中"
+      },
+      "actions": {
+        "rename": "名前を変える",
+        "add": "足す",
+        "remove": "外す",
+        "transfer": "移す",
+        "withdraw": "取り下げる",
+        "close": "閉じる"
+      },
+      "transfer": {
+        "title": "割り当てを移しますか",
+        "body_one": "終わっていないスプリント {{count}} 件を取り消します。取り消したスプリントは戻りません",
+        "body_other": "終わっていないスプリント {{count}} 件を取り消します。取り消したスプリントは戻りません"
+      },
+      "withdraw": {
+        "title": "割り当ての移行を取り下げますか",
+        "body": "止めたスプリントは戻りません。始め直してください"
+      },
+      "close": {
+        "title": "プロジェクトを閉じますか",
+        "body_one": "終わっていないスプリント {{count}} 件を取り消します。閉じた後はどのチームからも見えなくなり、元に戻せません",
+        "body_other": "終わっていないスプリント {{count}} 件を取り消します。閉じた後はどのチームからも見えなくなり、元に戻せません"
+      },
+      "states": {
+        "renamed": "名前を変えました",
+        "added": "リポジトリを足しました",
+        "removed": "リポジトリを外しました",
+        "transferred": "割り当てを移し始めました",
+        "withdrawn": "割り当ての移行を取り下げました",
+        "created": "プロジェクトを作りました",
+        "failed": "処理できませんでした"
+      }
+    },
+    "projectNew": {
+      "sections": {
+        "installations": "GitHub App の導入",
+        "repositories": "リポジトリ"
+      },
+      "items": {
+        "team": "割り当てるチーム",
+        "primary": "主",
+        "sub": "サブ"
+      },
+      "installationStates": {
+        "active": "使える",
+        "suspended": "止まっています"
+      },
+      "empty": {
+        "installations": "このチームには GitHub App が入っていません",
+        "repositories": "登録できるリポジトリがありません"
+      },
+      "memberNote": "チームの持ち主に作成を頼んでください",
+      "actions": {
+        "create": "作る"
+      },
+      "states": {
+        "failed": "作れませんでした"
+      }
+    },
+    "team": {
+      "sections": {
+        "name": "名前",
+        "seats": "席",
+        "invitations": "招待",
+        "projects": "プロジェクト",
+        "transfers": "受け入れ待ちの割り当て",
+        "create": "チームを作る"
+      },
+      "items": {
+        "noName": "呼び名がありません",
+        "addedAt": "加えた時刻",
+        "expires": "期限",
+        "from": "移す元: {{team}}",
+        "unread": "読めませんでした"
+      },
+      "roles": {
+        "owner": "持ち主",
+        "member": "メンバー"
+      },
+      "invitationStates": {
+        "pending": "待っています",
+        "accepted": "受けました",
+        "withdrawn": "取り下げました",
+        "expired": "期限切れ"
+      },
+      "transferStates": {
+        "stopping": "止めている途中",
+        "waiting": "受け入れ待ち"
+      },
+      "empty": {
+        "invitations": "招待はありません",
+        "projects": "このチームのプロジェクトはありません",
+        "transfers": "受け入れ待ちの割り当てはありません"
+      },
+      "actions": {
+        "rename": "名前を変える",
+        "invite": "人を招く",
+        "inviteSend": "招く",
+        "toOwner": "持ち主にする",
+        "toMember": "メンバーにする",
+        "remove": "外す",
+        "withdraw": "取り下げる",
+        "accept": "受け入れる",
+        "createTeam": "チームを作る",
+        "create": "作る",
+        "createProject": "プロジェクトを作る",
+        "acceptInvitation": "招待を受ける"
+      },
+      "remove": {
+        "title": "席を外しますか",
+        "body": "{{name}} はこのチームのプロジェクトを見られなくなります"
+      },
+      "withdraw": {
+        "title": "招待を取り下げますか",
+        "body": "{{email}} への招待のリンクは使えなくなります"
+      },
+      "invite": {
+        "title": "人を招く",
+        "body": "招いた人は、招待のリンクからこのチームに加わります"
+      },
+      "accept": {
+        "title": "割り当てを受け入れますか",
+        "body": "{{team}} の「{{project}}」を、このチームのプロジェクトにします"
+      },
+      "create": {
+        "title": "チームを作る",
+        "body": "作った人がチームの持ち主になります"
+      },
+      "invitation": {
+        "title": "チームへの招待",
+        "body": "招待を受けると、このチームに加わります",
+        "unusable": "この招待は使えません"
+      },
+      "states": {
+        "renamed": "名前を変えました",
+        "roleChanged": "役割を変えました",
+        "removed": "席を外しました",
+        "invited": "招きました",
+        "withdrawn": "招待を取り下げました",
+        "accepted": "割り当てを受け入れました",
+        "created": "チームを作りました",
+        "joined": "チームに加わりました",
+        "failed": "処理できませんでした"
+      }
+    },
+    "execution": {
+      "sections": {
+        "settings": "既定の実行の場所と推論の手段",
+        "keys": "持ち込みのキー",
+        "machines": "手元のマシン"
+      },
+      "actions": {
+        "change": "変える",
+        "addKey": "キーを足す",
+        "add": "足す",
+        "remove": "外す",
+        "register": "手元のマシンを登録する"
+      },
+      "items": {
+        "addedAt": "足した時刻",
+        "lastUsed": "最後に使った時刻",
+        "neverUsed": "まだ使っていません",
+        "lastHeartbeat": "最後のハートビート",
+        "noHeartbeat": "まだハートビートがありません",
+        "maxLanes": "同時に {{count}} レーン",
+        "keyInHardware": "鍵の保存先: TPM",
+        "keyInFile": "鍵の保存先: ファイル（TPM が無く、鍵をファイルに置いています）",
+        "runtime": "nd ランタイム {{version}}",
+        "clockSkew": "時計のずれ {{seconds}} 秒"
+      },
+      "machineStates": {
+        "pending": "登録待ち",
+        "online": "動いている",
+        "offline": "つながっていない",
+        "suspended": "止めた"
+      },
+      "suspendedReasons": {
+        "token_reused": "登録の token が盗まれた兆候があり、止めました",
+        "owner_reported": "盗まれた・なくした・疑わしいとして外しました"
+      },
+      "removalKinds": {
+        "unselected": "選んでください",
+        "no_longer_used": "使わなくなった",
+        "compromised": "盗まれた・なくした・疑わしい"
+      },
+      "addKey": {
+        "title": "持ち込みのキーを足す",
+        "body": "キーの値は送った後に画面に出しません。保存した後も、だれも読み出せません"
+      },
+      "removeKey": {
+        "title": "キーを外しますか",
+        "body": "{{provider}} のキーを外します。外したキーは使えなくなります"
+      },
+      "removeMachine": {
+        "title": "手元のマシンを外しますか",
+        "body": "{{name}} を外します。外したマシンではスプリントを動かせなくなります"
+      },
+      "register": {
+        "title": "手元のマシンを登録する",
+        "notReady": "nd ランタイムの配布物の情報をまだ出せないため、登録へ進めません。配布物が用意されると、ここに配布物の URL と SHA-256 を出します"
+      },
+      "empty": {
+        "keys": "持ち込みのキーはまだありません",
+        "machines": "手元のマシンはまだ登録していません"
+      },
+      "states": {
+        "changed": "実行の場所と推論の手段を変えました",
+        "keyAdded": "キーを足しました",
+        "keyRemoved": "キーを外しました",
+        "machineRemoved": "手元のマシンを外しました",
+        "failed": "保存できませんでした"
+      }
+    },
+    "usage": {
+      "sections": {
+        "usage": "今月の使える量",
+        "cap": "月間上限額を変える",
+        "records": "費用の記録"
+      },
+      "items": {
+        "month": "月（UTC）",
+        "used": "今月の使った額",
+        "cap": "今の上限額",
+        "noCap": "上限なし",
+        "start": "スプリントを始められるか",
+        "startable": "始められます",
+        "currency": "通貨: {{currency}}（チームの通貨のまま変えません）",
+        "unread": "読めませんでした"
+      },
+      "actions": {
+        "save": "上限額を保存する",
+        "confirm": "保存する",
+        "older": "古い記録を読む"
+      },
+      "below": {
+        "title": "今月の使った額より小さい上限額です",
+        "body": "今月はこの後スプリントを始められなくなります"
+      },
+      "empty": {
+        "cap": "月間上限額はまだ決めていません",
+        "records": "費用の記録はまだありません"
+      },
+      "states": {
+        "saved": "上限額を保存しました",
+        "failed": "保存できませんでした"
+      }
+    },
+    "audit": {
+      "sections": {
+        "filters": "絞り込み"
+      },
+      "filters": {
+        "all": "すべて",
+        "period": "期間"
+      },
+      "periods": {
+        "all": "すべての期間",
+        "day": "24 時間以内",
+        "week": "7 日以内",
+        "month": "30 日以内"
+      },
+      "entries": {
+        "screen": "画面",
+        "api": "API",
+        "mcp": "MCP",
+        "runner": "ランナー",
+        "machine": "手元のマシン",
+        "github": "GitHub",
+        "scheduled": "定期ジョブ",
+        "db_setup": "DB セットアップ"
+      },
+      "outcomes": {
+        "ok": "成功",
+        "partial": "一部だけ成功",
+        "rejected": "拒否"
+      },
+      "items": {
+        "system": "サービス",
+        "noName": "呼び名がありません",
+        "delegation": "{{name}} の委任（{{client}}）"
+      },
+      "actions": {
+        "older": "古い記録を読む"
+      }
+    }
+  },
+  "fields": {
+    "organizer_messages_create": {
+      "kind": {
+        "label": "送る種類",
+        "required": "送る種類を選んでください",
+        "invalid": "送る種類を選び直してください"
+      },
+      "body": {
+        "label": "本文",
+        "required": "本文を書いてください",
+        "tooLong": "本文が長すぎます",
+        "invalid": "本文を書き直してください"
+      }
+    },
+    "organizer_messages_withdraw": {
+      "reason": {
+        "label": "取り下げる理由（任意）",
+        "required": "理由を書いてください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を書き直してください"
+      }
+    },
+    "organizers_create": {
+      "project_id": {
+        "label": "プロジェクト",
+        "required": "プロジェクトを選んでください",
+        "invalid": "プロジェクトを選び直してください"
+      },
+      "title": {
+        "label": "題",
+        "required": "題を書いてください",
+        "tooLong": "題が長すぎます",
+        "invalid": "題を書き直してください"
+      }
+    },
+    "organizers_close": {
+      "reason": {
+        "label": "終える理由（任意）",
+        "required": "理由を書いてください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を書き直してください"
+      }
+    },
+    "approvals_answer": {
+      "answer": {
+        "label": "答え",
+        "required": "答えを選んでください",
+        "tooLong": "答えが長すぎます",
+        "invalid": "答えを選び直してください"
+      },
+      "reason": {
+        "label": "理由",
+        "required": "差し戻す理由を書いてください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を書き直してください"
+      },
+      "drop_issues": {
+        "label": "外す課題",
+        "required": "外す課題を選んでください",
+        "tooLong": "外す課題が多すぎます",
+        "invalid": "外す課題を選び直してください",
+        "tooMany": "外す課題が多すぎます",
+        "tooFew": "外す課題を選んでください"
+      }
+    },
+    "questions_answer": {
+      "mode": {
+        "label": "答え方",
+        "required": "答え方を選んでください",
+        "tooLong": "答え方が長すぎます",
+        "invalid": "答え方を選び直してください"
+      },
+      "choice_id": {
+        "label": "選択肢",
+        "required": "選択肢を選んでください",
+        "tooLong": "選択肢が長すぎます",
+        "invalid": "選択肢を選び直してください"
+      },
+      "reason": {
+        "label": "添える文",
+        "required": "添える文を書いてください",
+        "tooLong": "添える文が長すぎます",
+        "invalid": "添える文を書き直してください"
+      },
+      "text": {
+        "label": "添える文",
+        "required": "答えを書いてください",
+        "tooLong": "答えが長すぎます",
+        "invalid": "答えを書き直してください"
+      }
+    },
+    "sprints_cancel": {
+      "reason": {
+        "label": "取り消す理由（任意）",
+        "required": "理由を書いてください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を書き直してください"
+      }
+    },
+    "issue_candidates_list": {
+      "query": {
+        "label": "絞り込み（題と番号）",
+        "required": "絞り込む文字を書いてください",
+        "tooLong": "絞り込む文字が長すぎます",
+        "invalid": "絞り込む文字を書き直してください"
+      }
+    },
+    "sprints_create": {
+      "issues": {
+        "label": "課題",
+        "required": "課題を 1 つ以上選んでください",
+        "tooFew": "課題を 1 つ以上選んでください",
+        "tooMany": "1 回に選べるのは 20 件までです",
+        "invalid": "課題を選び直してください"
+      },
+      "lanes": {
+        "label": "レーンの順",
+        "required": "レーンの順を選んでください",
+        "tooMany": "レーンが多すぎます",
+        "invalid": "レーンの順を選び直してください"
+      }
+    },
+    "delegations_create": {
+      "client_name": {
+        "label": "クライアントの名前",
+        "required": "クライアントの名前を書いてください",
+        "tooLong": "クライアントの名前が長すぎます",
+        "invalid": "クライアントの名前を書き直してください"
+      },
+      "kind": {
+        "label": "操作の種類",
+        "required": "操作の種類を選んでください",
+        "invalid": "操作の種類を選び直してください"
+      },
+      "project_ids": {
+        "label": "プロジェクト",
+        "required": "プロジェクトを 1 つ以上選んでください",
+        "tooFew": "プロジェクトを 1 つ以上選んでください",
+        "tooMany": "プロジェクトが多すぎます",
+        "invalid": "プロジェクトを選び直してください"
+      },
+      "expires_at": {
+        "label": "期限",
+        "required": "期限を選んでください",
+        "invalid": "期限を選び直してください"
+      }
+    },
+    "delegations_revoke": {
+      "reason": {
+        "label": "取り消す理由（任意）",
+        "required": "理由を書いてください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を書き直してください"
+      }
+    },
+    "projects_create": {
+      "name": {
+        "label": "名前",
+        "required": "名前を書いてください",
+        "tooLong": "名前が長すぎます",
+        "invalid": "名前を書き直してください"
+      },
+      "primary_repository": {
+        "label": "主のリポジトリ",
+        "required": "主のリポジトリを 1 つ選んでください",
+        "invalid": "主のリポジトリを 1 つ選んでください"
+      },
+      "sub_repositories": {
+        "label": "サブのリポジトリ",
+        "required": "サブのリポジトリを選んでください",
+        "tooMany": "サブのリポジトリが多すぎます",
+        "invalid": "サブのリポジトリを選び直してください"
+      }
+    },
+    "projects_update": {
+      "name": {
+        "label": "名前",
+        "required": "名前を書いてください",
+        "tooLong": "名前が長すぎます",
+        "invalid": "名前を書き直してください"
+      }
+    },
+    "repositories_add": {
+      "github_repo": {
+        "label": "足すリポジトリ",
+        "required": "足すリポジトリを選んでください",
+        "invalid": "足すリポジトリを選び直してください"
+      }
+    },
+    "repositories_remove": {
+      "reason": {
+        "label": "外す理由（任意）",
+        "required": "理由を書いてください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を書き直してください"
+      }
+    },
+    "project_transfers_create": {
+      "to_team_id": {
+        "label": "移す先のチーム",
+        "required": "移す先のチームを選んでください",
+        "invalid": "移す先のチームを選び直してください"
+      }
+    },
+    "project_transfers_delete": {
+      "reason": {
+        "label": "取り下げる理由（任意）",
+        "required": "理由を書いてください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を書き直してください"
+      }
+    },
+    "projects_close": {
+      "reason": {
+        "label": "閉じる理由（任意）",
+        "required": "理由を書いてください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を書き直してください"
+      }
+    },
+    "teams_create": {
+      "name": {
+        "label": "名前",
+        "required": "名前を書いてください",
+        "tooLong": "名前が長すぎます",
+        "invalid": "名前を書き直してください"
+      }
+    },
+    "teams_update": {
+      "name": {
+        "label": "名前",
+        "required": "名前を書いてください",
+        "tooLong": "名前が長すぎます",
+        "invalid": "名前を書き直してください"
+      }
+    },
+    "invitations_create": {
+      "email": {
+        "label": "メールアドレス",
+        "required": "メールアドレスを書いてください",
+        "tooLong": "メールアドレスが長すぎます",
+        "invalid": "メールアドレスを書き直してください"
+      },
+      "role": {
+        "label": "役割",
+        "required": "役割を選んでください",
+        "invalid": "役割を選び直してください"
+      }
+    },
+    "seats_update": {
+      "role": {
+        "label": "役割",
+        "required": "役割を選んでください",
+        "invalid": "役割を選び直してください"
+      }
+    },
+    "seats_delete": {
+      "reason": {
+        "label": "外す理由（任意）",
+        "required": "理由を書いてください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を書き直してください"
+      }
+    },
+    "invitations_delete": {
+      "reason": {
+        "label": "取り下げる理由（任意）",
+        "required": "理由を書いてください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を書き直してください"
+      }
+    },
+    "execution_settings_update": {
+      "place": {
+        "label": "実行の場所",
+        "required": "実行の場所を選んでください",
+        "invalid": "実行の場所を選び直してください"
+      },
+      "inference": {
+        "label": "推論の手段",
+        "required": "推論の手段を選んでください",
+        "invalid": "推論の手段を選び直してください"
+      }
+    },
+    "model_keys_create": {
+      "provider": {
+        "label": "提供元",
+        "required": "提供元を書いてください",
+        "tooLong": "提供元が長すぎます",
+        "invalid": "提供元を書き直してください"
+      },
+      "key": {
+        "label": "キー",
+        "required": "キーを書いてください",
+        "tooLong": "キーが長すぎます",
+        "invalid": "キーを書き直してください"
+      }
+    },
+    "model_keys_delete": {
+      "reason": {
+        "label": "外す理由（任意）",
+        "required": "理由を書いてください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を書き直してください"
+      }
+    },
+    "machines_delete": {
+      "removal_kind": {
+        "label": "外す理由の種類",
+        "required": "外す理由の種類を選んでください",
+        "invalid": "外す理由の種類を選び直してください"
+      },
+      "reason": {
+        "label": "外す理由（任意）",
+        "required": "理由を書いてください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を書き直してください"
+      }
+    },
+    "spend_caps_update": {
+      "amount": {
+        "label": "月間上限額",
+        "required": "月間上限額を書いてください",
+        "invalid": "0 以上の額を、通貨の最小の単位までで書いてください"
+      }
+    },
+    "audit_records_list": {
+      "project_id": {
+        "label": "プロジェクト",
+        "invalid": "プロジェクトを選び直してください"
+      },
+      "actor": {
+        "label": "主体",
+        "invalid": "主体を選び直してください"
+      },
+      "entry": {
+        "label": "入口",
+        "invalid": "入口を選び直してください"
+      },
+      "from": {
+        "label": "期間の始まり",
+        "invalid": "期間の始まりを選び直してください"
+      },
+      "to": {
+        "label": "期間の終わり",
+        "invalid": "期間の終わりを選び直してください"
+      }
+    }
+  },
+  "write": {
+    "blind": {
+      "title": "前の操作の結果を確かめられていません",
+      "body": "この端末では前に送った操作の結果を確かめられないため、新しく送ると二重に届くことがあります。新しく送りますか",
+      "action": "新しく送る"
+    },
+    "busy": "別のタブで、同じ操作の結果を確かめています。しばらくしてから、もう一度操作してください",
+    "resume": {
+      "note": "前に送った同じ操作の結果を、まだ確かめていません。結果を確かめ直すか、新しく送ってください",
+      "recheck": "確かめ直す",
+      "anew": "新しく送る",
+      "title": "前の操作が届いているかもしれません",
+      "body": "前に送った操作がサーバーへ届いていると、新しく送った分と合わせて二重になります。新しく送りますか"
+    }
   }
 }

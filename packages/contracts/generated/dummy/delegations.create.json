@@ -1,0 +1,83 @@
+{
+  "operation": "delegations.create",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "delegation_id": "dlg_01935b4e-7c2a-7d10-8f3e-00000000f010",
+        "token": "example-delegation-token-1"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "delegation_id": "dlg_01935b4e-7c2a-7d10-8f3e-00000000f011",
+        "token": "example-delegation-token-2"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "delegation_id": "dlg_01935b4e-7c2a-7d10-8f3e-00000000f012",
+        "token": "example-delegation-token-3"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "delegation_id": "dlg_01935b4e-7c2a-7d10-8f3e-00000000f013",
+        "token": "example-delegation-token-4"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "delegation_id": "dlg_01935b4e-7c2a-7d10-8f3e-00000000f014",
+        "token": "example-delegation-token-5"
+      }
+    }
+  ],
+  "empty": null,
+  "edge": [],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "version_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "state_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 422,
+      "reason": "idempotency_key_reused"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "in_progress"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

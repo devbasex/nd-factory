@@ -1,0 +1,89 @@
+{
+  "operation": "machines.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "name": "acme-pc-1",
+          "state": "online",
+          "last_heartbeat_at": "2026-01-02T23:59:00.000Z",
+          "max_lanes": 2,
+          "key_storage": "hardware",
+          "suspended_reason": null,
+          "runtime_version": "1.0.0",
+          "clock_skew_seconds": 0
+        },
+        {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e202",
+          "name": "acme-pc-2",
+          "state": "offline",
+          "last_heartbeat_at": "2026-01-01T12:00:00.000Z",
+          "max_lanes": 2,
+          "key_storage": "file",
+          "suspended_reason": null,
+          "runtime_version": "1.0.0",
+          "clock_skew_seconds": 3
+        },
+        {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e203",
+          "name": "acme-pc-3",
+          "state": "suspended",
+          "last_heartbeat_at": "2026-01-01T08:00:00.000Z",
+          "max_lanes": 2,
+          "key_storage": "hardware",
+          "suspended_reason": "token_reused",
+          "runtime_version": "1.0.0",
+          "clock_skew_seconds": 0
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e204",
+          "name": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+          "state": "pending",
+          "last_heartbeat_at": null,
+          "max_lanes": 2,
+          "key_storage": "hardware",
+          "suspended_reason": null,
+          "runtime_version": null,
+          "clock_skew_seconds": null
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

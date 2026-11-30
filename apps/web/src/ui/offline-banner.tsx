@@ -10,10 +10,14 @@ export type OfflineBannerProps = {
   reloadFailedAt?: string;
   // 保留の一覧を開く
   onShowHeld?: () => void;
+  // 送った後にサーバーが拒んだ操作の知らせ。利用者が閉じるまで、どの画面でも出す
+  notices?: readonly { key: number; text: string }[];
+  onDismiss?: (key: number) => void;
 };
 
 // 枠の上端の 1 本の帯。出すものが無ければ描かない
-export function OfflineBanner({ online, pending, held, lastReceivedAt, reloadFailedAt, onShowHeld }: OfflineBannerProps) {
+export function OfflineBanner(props: OfflineBannerProps) {
+  const { online, pending, held, lastReceivedAt, reloadFailedAt, onShowHeld, notices = [], onDismiss } = props;
   const { t, locale, timeZone } = useI18n();
   const time = (iso: string) => formatDateTime(iso, { locale, timeZone });
   const lines: string[] = [];
@@ -25,13 +29,19 @@ export function OfflineBanner({ online, pending, held, lastReceivedAt, reloadFai
   }
   if (pending > 0) lines.push(t("offline.pending", { count: pending }));
   if (held > 0) lines.push(t("offline.held", { count: held }));
-  if (lines.length === 0) return null;
+  if (lines.length === 0 && notices.length === 0) return null;
   return (
     <div className="nd-banner" role="status" data-online={online}>
       {lines.map((line) => (
         <span key={line}>{line}</span>
       ))}
       {held > 0 && onShowHeld !== undefined ? <Button onClick={onShowHeld}>{t("offline.showHeld")}</Button> : null}
+      {notices.map((notice) => (
+        <span key={notice.key} data-notice>
+          {notice.text}
+          {onDismiss === undefined ? null : <Button onClick={() => onDismiss(notice.key)}>{t("common.close")}</Button>}
+        </span>
+      ))}
     </div>
   );
 }
