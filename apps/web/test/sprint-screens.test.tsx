@@ -435,3 +435,118 @@ describe("スプリントの詳細（R5）の読み出しの状態の出し分�
     expect(stateOf(host, "error")).toBeNull();
   });
 });
+
+describe("スプリントの一覧（R3）の本文の出し分けと「始める」のリンク", () => {
+  const PROJECT_ITEM = { project_id: PROJECT, team_id: "team_x", name: "acme-web", version: 1 };
+  const NOT_FOUND = { ok: false, status: 404, reason: "not_found" };
+  const START = `/p/${PROJECT}/start`;
+  const handlerOf =
+    (sprints: () => unknown = () => list(SPRINTS), project: () => unknown = () => ({ ok: true, item: PROJECT_ITEM })): Handler =>
+    (name) =>
+      name === "projects.get" ? project() : sprints();
+
+  // 一覧の写しだけを返す端末のデータ。apply の結果は、写しを持つ一覧と写しを持たないプロジェクトで分ける
+  const deviceOf = (rows: Row[] | null, listApplied: "shown" | "held" = "shown", projectApplied: "shown" | "held" = "shown") =>
+    ({
+      begin: async () => ({ fetchSeq: 1, generation: 0, owner: SESSION }),
+      apply: async (_t: unknown, read: { snapshots: unknown[] }, _p: unknown, show: () => void) => {
+        const result = read.snapshots.length > 0 ? listApplied : projectApplied;
+        if (result === "shown") show();
+        return result;
+      },
+      readSnapshot: async () => (rows === null ? { kind: "none" } : { kind: "value", value: rows, receivedAt: NOW, generation: 0 }),
+      subscribe: () => () => {},
+    }) as unknown as ScreenDevice;
+
+  function screen(handler: Handler, device: ScreenDevice | null = null, online = true) {
+    const { client, calls } = clientOf(handler);
+    const view = render(
+      <SprintsScreen client={client as RouteClient<"R3">} io={ioOf(device, online)} role="unknown" frame={FRAME} self={null} params={{ projectId: PROJECT }} />,
+    );
+    return { ...view, calls };
+  }
+
+  const stateOf = (host: HTMLElement, state: string) => host.querySelector<HTMLElement>(`[data-state="${state}"]`);
+  // 本文は 1 つの状態だけで、見出しの「始める」はどの状態でも出る
+  const expectOnly = (host: HTMLElement, state: string) => {
+    expect([...host.querySelectorAll<HTMLElement>("[data-state]")].map((e) => e.dataset["state"])).toEqual([state]);
+    const start = host.querySelector<HTMLAnchorElement>("header a[data-start]")!;
+    expect(start.getAttribute("href")).toBe(START);
+    expect(start.className).toBe("nd-link-block");
+    expect(start.textContent).toBe("スプリントを始める");
+  };
+  const shows = async (host: HTMLElement, state: string) => {
+    await until(() => expect(stateOf(host, state)).not.toBeNull());
+    expectOnly(host, state);
+  };
+
+  it("読み終わるまでは読み込み中を出す", async () => {
+    const { host } = screen(handlerOf());
+    expectOnly(host, "loading");
+    await shows(host, "rows");
+  });
+
+  it("0 件なら、説明の文と「始める」のリンクを出し、本文のリンクには data-start を付けない", async () => {
+    const { host } = screen(handlerOf(() => list([])));
+    await shows(host, "empty");
+    const empty = stateOf(host, "empty")!;
+    expect(empty.tagName).toBe("SECTION");
+    expect(empty.className).toBe("nd-empty");
+    expect(empty.querySelector("p")?.textContent).toBe("このプロジェクトのスプリントはまだありません");
+    const link = empty.querySelector("a")!;
+    expect(link.getAttribute("href")).toBe(START);
+    expect(link.className).toBe("nd-link-block");
+    expect(link.textContent).toBe("スプリントを始める");
+    expect(link.hasAttribute("data-start")).toBe(false);
+    expect(host.querySelectorAll("[data-start]")).toHaveLength(1);
+  });
+
+  it("一覧を読めなければ理由 unavailable のエラーを出し、再試行で読み直す", async () => {
+    let reads = 0;
+    const { host } = screen(handlerOf(() => (reads++ === 0 ? UNAVAILABLE : list(SPRINTS))));
+    await shows(host, "error");
+    expect(stateOf(host, "error")?.dataset["reason"]).toBe("unavailable");
+    click(stateOf(host, "error")?.querySelector("button"));
+    await shows(host, "rows");
+  });
+
+  it.each([
+    ["一覧が見つからない", handlerOf(() => NOT_FOUND), null],
+    ["一覧が保留", handlerOf(), deviceOf(null, "held")],
+    ["プロジェクトが保留", handlerOf(), deviceOf(null, "shown", "held")],
+    // プロジェクトの 404 は一覧のエラーより先に見る
+    ["プロジェクトが見つからず一覧がエラー", handlerOf(() => UNAVAILABLE, () => NOT_FOUND), null],
+  ])("%sなら、「/」へのリンクつきの見つからない状態を出す", async (_name, handler, device) => {
+    const { host } = screen(handler, device);
+    await shows(host, "notFound");
+    expect(stateOf(host, "notFound")?.querySelector("a")?.getAttribute("href")).toBe("/");
+  });
+
+  it.each([
+    ["端末のデータが無い", null],
+    ["写しが無い", deviceOf(null)],
+  ])("つながっていなくて%sなら、写し無しの状態を出す", async (_name, device) => {
+    const { host, calls } = screen(handlerOf(), device, false);
+    await shows(host, "offlineNotCached");
+    expect(stateOf(host, "offlineNotCached")?.querySelector("a")?.getAttribute("href")).toBe("/");
+    expect(calls).toHaveLength(0);
+  });
+
+  it.each([
+    ["行がある", "rows", SPRINTS],
+    ["0 件の", "empty", []],
+  ])("つながっていなくて%s写しがあれば中身（%s）を出し、名前は場所の一覧から出す", async (_name, state, rows) => {
+    const { host, calls } = screen(handlerOf(), deviceOf(rows as Row[]), false);
+    await shows(host, state);
+    expect(host.querySelector("header .nd-note")?.textContent).toBe("acme-web");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("読み直しに失敗したら写しの行を残し、行の上に読み直せなかった知らせを出す", async () => {
+    const { host } = screen(handlerOf(() => UNAVAILABLE), deviceOf(SPRINTS));
+    await until(() => expect(host.textContent).toContain("読み直せませんでした"));
+    expectOnly(host, "rows");
+    const notice = [...host.querySelectorAll('[role="status"]')].find((e) => e.textContent?.includes("読み直せませんでした"))!;
+    expect(notice.compareDocumentPosition(stateOf(host, "rows")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
