@@ -505,6 +505,76 @@
       "states": {
         "failed": "Could not start the sprint"
       }
+    },
+    "me": {
+      "unset": "Not set",
+      "displayName": "Display name",
+      "locale": "Language",
+      "timeZone": "Time zone",
+      "failed": "The operation failed. Try again",
+      "idps": {
+        "google": "Google",
+        "github": "GitHub"
+      },
+      "logins": {
+        "title": "Sign-in methods",
+        "current": "Current sign-in",
+        "remove": "Remove",
+        "removeTitle": "Remove a sign-in method",
+        "removeBody": "You will no longer be able to sign in with {{idp}}. Remove it?",
+        "removeCurrentBody": "Removing {{idp}}, which you are signed in with now, signs you out of this device. Remove it?",
+        "removed": "The sign-in method was removed",
+        "unavailable": "This method cannot be removed now"
+      },
+      "link": {
+        "action": "Connect {{idp}}",
+        "title": "Connect a sign-in method",
+        "body": "Connect {{account}} on {{idp}}. If this is the right account, press Connect",
+        "confirm": "Connect",
+        "linked": "The sign-in method was connected",
+        "checking": "Checking the account to connect",
+        "unavailable": "Sign-in methods cannot be connected now",
+        "alreadyLinked": "This account is already connected to another user. Choose another account at the IdP",
+        "accountUnidentifiable": "This account does not share an email address, so it cannot be connected. Share the email address at the IdP or choose another account",
+        "linkInvalid": "The connection is no longer valid. Start connecting again"
+      },
+      "delegations": {
+        "title": "Delegations",
+        "empty": "No delegations yet",
+        "issue": "Issue a delegation",
+        "issueTitle": "Issue a delegation",
+        "issueBody": "Choose the scope, expiry, and client name. The token is shown once right after issuing",
+        "issueConfirm": "Issue",
+        "issuedTitle": "Delegation issued",
+        "issuedBody": "The token is shown only this once. Copy it before closing",
+        "copy": "Copy",
+        "copied": "Copied",
+        "tokenLost": "The delegation was issued, but the token cannot be shown. Revoke this delegation and issue it again",
+        "lostNote": "A delegation's token could not be shown. Revoke it and issue it again",
+        "revoke": "Revoke",
+        "revokeTitle": "Revoke a delegation",
+        "revokeBody": "Revoke the delegation for {{name}}. A revoked delegation cannot be restored",
+        "revoked": "The delegation was revoked",
+        "expires": "Expires",
+        "lastUsed": "Last used",
+        "unused": "Not used yet",
+        "states": {
+          "active": "Active",
+          "revoked": "Revoked",
+          "expired": "Expired"
+        },
+        "kinds": {
+          "read": "Read",
+          "run": "Run",
+          "manage": "Manage"
+        },
+        "expiresIn": {
+          "1h": "1 hour",
+          "1d": "1 day",
+          "7d": "7 days",
+          "30d": "30 days"
+        }
+      }
     }
   },
   "fields": {
@@ -619,6 +689,39 @@
         "required": "Choose the lane order",
         "tooMany": "Too many lanes",
         "invalid": "Choose the lane order again"
+      }
+    },
+    "delegations_create": {
+      "client_name": {
+        "label": "Client name",
+        "required": "Enter the client name",
+        "tooLong": "The client name is too long",
+        "invalid": "Enter the client name again"
+      },
+      "kind": {
+        "label": "Kind of operations",
+        "required": "Choose the kind of operations",
+        "invalid": "Choose the kind of operations again"
+      },
+      "project_ids": {
+        "label": "Projects",
+        "required": "Choose at least one project",
+        "tooFew": "Choose at least one project",
+        "tooMany": "Too many projects",
+        "invalid": "Choose the projects again"
+      },
+      "expires_at": {
+        "label": "Expiry",
+        "required": "Choose the expiry",
+        "invalid": "Choose the expiry again"
+      }
+    },
+    "delegations_revoke": {
+      "reason": {
+        "label": "Reason for revoking (optional)",
+        "required": "Enter a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Enter the reason again"
       }
     }
   },

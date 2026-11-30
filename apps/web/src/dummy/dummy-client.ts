@@ -13,9 +13,13 @@ import {
 import approvalsAnswer from "@nd-factory/contracts/generated/dummy/approvals.answer.json";
 import approvalsGet from "@nd-factory/contracts/generated/dummy/approvals.get.json";
 import approvalsList from "@nd-factory/contracts/generated/dummy/approvals.list.json";
+import delegationsCreate from "@nd-factory/contracts/generated/dummy/delegations.create.json";
+import delegationsList from "@nd-factory/contracts/generated/dummy/delegations.list.json";
+import delegationsRevoke from "@nd-factory/contracts/generated/dummy/delegations.revoke.json";
 import executionSettingsGet from "@nd-factory/contracts/generated/dummy/execution_settings.get.json";
 import issueCandidatesList from "@nd-factory/contracts/generated/dummy/issue_candidates.list.json";
 import lanesList from "@nd-factory/contracts/generated/dummy/lanes.list.json";
+import loginsDelete from "@nd-factory/contracts/generated/dummy/logins.delete.json";
 import noticesList from "@nd-factory/contracts/generated/dummy/notices.list.json";
 import noticesMarkRead from "@nd-factory/contracts/generated/dummy/notices.mark_read.json";
 import organizerMessagesCreate from "@nd-factory/contracts/generated/dummy/organizer_messages.create.json";
@@ -37,6 +41,7 @@ import sprintsList from "@nd-factory/contracts/generated/dummy/sprints.list.json
 import teamsList from "@nd-factory/contracts/generated/dummy/teams.list.json";
 import usageGet from "@nd-factory/contracts/generated/dummy/usage.get.json";
 import usageRecordsList from "@nd-factory/contracts/generated/dummy/usage_records.list.json";
+import usersGet from "@nd-factory/contracts/generated/dummy/users.get.json";
 import waitingCounts from "@nd-factory/contracts/generated/dummy/waiting_counts.get.json";
 import {
   AFTER_ROWS,
@@ -58,6 +63,7 @@ import type { AuthClient } from "../app/boot.ts";
 import type { ApiSender } from "../offline/api-transport.ts";
 import { type Connectivity, createConnectivity } from "../offline/connectivity.ts";
 import { type Sealed, seal, unseal } from "../offline/crypto.ts";
+import type { LinkFlow, LinkLogin, UnlinkCurrent } from "../screens/me.tsx";
 import type { PlaceholderData } from "../screens/placeholder.tsx";
 import { DUMMY_ACTIONS, DUMMY_SESSION, type DummyKeys, openDummyDevice, prepareDummyKeys } from "./device.ts";
 
@@ -118,6 +124,11 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "sprints.cancel": sprintsCancel as DummyDoc,
   "usage_records.list": usageRecordsList as DummyDoc,
   "issue_candidates.list": issueCandidatesList as DummyDoc,
+  "users.get": usersGet as DummyDoc,
+  "logins.delete": loginsDelete as DummyDoc,
+  "delegations.list": delegationsList as DummyDoc,
+  "delegations.create": delegationsCreate as DummyDoc,
+  "delegations.revoke": delegationsRevoke as DummyDoc,
   "usage.get": usageGet as DummyDoc,
   "execution_settings.get": executionSettingsGet as DummyDoc,
   "sprints.create": sprintsCreate as DummyDoc,
@@ -441,7 +452,58 @@ export type DummyApp = {
   screenAuth: NonNullable<AppDeps["screenAuth"]>;
   fetch: typeof fetch;
   createAuth: () => AuthClient;
+  linkLogin: LinkLogin;
+  unlinkCurrent: UnlinkCurrent;
 };
+
+const LINK_KEY = "nd.dummy.link";
+const LINK_FLOW_ID = "dummy-link-flow";
+
+// R14 のサインインの手段をつなぐ入口のダミー。IdP へ移る代わりに、IdP から戻った状態（照合したアカウントの確認を待つ段）を
+// 作り物の値で sessionStorage に置き、画面を読み込み直す。確定は送らず、結んだ段を返す
+function createDummyLink(win: Pick<Window, "sessionStorage"> & Partial<Pick<Window, "location">>, connectivity: Connectivity): LinkLogin {
+  const read = (): LinkFlow | null => {
+    const raw = win.sessionStorage.getItem(LINK_KEY);
+    return raw === null ? null : (JSON.parse(raw) as LinkFlow);
+  };
+  const done = (flow: LinkFlow): LinkFlow => {
+    win.sessionStorage.removeItem(LINK_KEY);
+    return flow;
+  };
+  return {
+    start: async (idp) => {
+      if (!connectivity.online()) return "unavailable";
+      const flow: LinkFlow = { id: LINK_FLOW_ID, stage: "confirm_ready", idp, accountLabel: "ops@example.com" };
+      win.sessionStorage.setItem(LINK_KEY, JSON.stringify(flow));
+      win.location?.reload();
+      return "redirected";
+    },
+    // 確定待ちの段で読み込み直したときは、送り直した確定が通った扱いにする
+    resume: async () => {
+      const flow = read();
+      return flow?.stage === "confirming" ? done({ id: flow.id, stage: "linked" }) : flow;
+    },
+    confirm: async (flowId) => {
+      win.sessionStorage.setItem(LINK_KEY, JSON.stringify({ id: flowId, stage: "confirming" } satisfies LinkFlow));
+      return done({ id: flowId, stage: "linked" });
+    },
+    cancel: async () => {
+      win.sessionStorage.removeItem(LINK_KEY);
+    },
+  };
+}
+
+// R14 の今のログインを外す入口のダミー。サーバーへは送らず、確認の後にダミーのセッションの記録（つなぐ流れ・書いた後の記録）を
+// 片づけてサインインの画面へ移る。つながっていなければ使えないと返す（#28 の設計文書の「今のログインの外し」）
+function createDummyUnlink(win: Pick<Window, "sessionStorage"> & Partial<Pick<Window, "location">>, connectivity: Connectivity): UnlinkCurrent {
+  return async () => {
+    if (!connectivity.online()) return "unavailable";
+    win.sessionStorage.removeItem(LINK_KEY);
+    win.sessionStorage.removeItem(AFTER_KEY);
+    win.location?.assign("/signin");
+    return "done";
+  };
+}
 
 const CONFIG = {
   api_url: "https://api.example.com",
@@ -453,7 +515,7 @@ const CONFIG = {
 // サインインした利用者。見本のオーガナイザーを立てた人と同じ ID にする
 const USER = { id: SAMPLE_SELF_ID, created_at: "2026-01-02T03:04:05.000Z" };
 
-export function createDummyApp(url: URL, win: Pick<Window, "sessionStorage" | "document">): DummyApp {
+export function createDummyApp(url: URL, win: Pick<Window, "sessionStorage" | "document"> & Partial<Pick<Window, "location">>): DummyApp {
   win.document.documentElement.dataset["nd"] = DUMMY_MARK;
   const params = readDummyParams(url);
   const seedPending = params.connection === "pending";
@@ -489,6 +551,8 @@ export function createDummyApp(url: URL, win: Pick<Window, "sessionStorage" | "d
     // 設定の値と利用者の読み出しだけに答え、外へは何も送らない
     fetch: async (input) =>
       Response.json(String(input) === "/config.json" ? CONFIG : [{ status: "ok", item: USER }]),
+    linkLogin: createDummyLink(win, connectivity),
+    unlinkCurrent: createDummyUnlink(win, connectivity),
     createAuth: () =>
       ({
         getUser: async () => user,

@@ -22,7 +22,7 @@ import type { BootState } from "../src/app/boot.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import { ROUTES } from "../src/routes/route-table.ts";
 import { createAppRouter } from "../src/routes/router.tsx";
-import { MeScreen } from "../src/screens/me.tsx";
+import { BootIdentity } from "../src/screens/me.tsx";
 import { type PlaceholderData, PlaceholderScreen } from "../src/screens/placeholder.tsx";
 import { SigninScreen } from "../src/screens/signin.tsx";
 import { DEVICE_PARTS } from "../src/app/device.ts";
@@ -108,9 +108,9 @@ describe("サインインの画面と自分の設定", () => {
     expect(host.textContent).toContain("つながると使えます");
   });
 
-  it("利用者の ID と、利用者の時刻帯の日時を出す", () => {
-    const utc = render(<MeScreen user={{ kind: "ok", user: ROW }} />, { timeZone: "UTC" });
-    const tokyo = render(<MeScreen user={{ kind: "ok", user: ROW }} />, { timeZone: "Asia/Tokyo" });
+  it("本番の mode の利用者の表示は、起動が読んだ利用者の ID と、利用者の時刻帯の日時を出す", () => {
+    const utc = render(<BootIdentity self={{ kind: "ok", user: ROW }} />, { timeZone: "UTC" });
+    const tokyo = render(<BootIdentity self={{ kind: "ok", user: ROW }} />, { timeZone: "Asia/Tokyo" });
     expect(utc.host.textContent).toContain("sub-1");
     expect(utc.host.querySelector("time")?.getAttribute("datetime")).toBe(ROW.created_at);
     expect(utc.host.querySelector("time")?.textContent).toContain("2026/01/02");
@@ -118,9 +118,9 @@ describe("サインインの画面と自分の設定", () => {
   });
 
   it("読めなければ理由の文を出し、受けた値を HTML として読まない", () => {
-    const { host } = render(<MeScreen user={{ kind: "error", reason: "store_unavailable" }} />);
+    const { host } = render(<BootIdentity self={{ kind: "error", reason: "store_unavailable" }} />);
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("保存先を利用できません");
-    const injected = render(<MeScreen user={{ kind: "ok", user: { ...ROW, id: "<img src=x>" } }} />);
+    const injected = render(<BootIdentity self={{ kind: "ok", user: { ...ROW, id: "<img src=x>" } }} />);
     expect(injected.host.querySelector("img")).toBeNull();
   });
 });

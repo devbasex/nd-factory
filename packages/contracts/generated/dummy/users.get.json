@@ -1,0 +1,95 @@
+{
+  "operation": "users.get",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "user_id": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+        "display_name": "acme",
+        "locale": "ja",
+        "time_zone": "Asia/Tokyo",
+        "created_at": "2026-01-02T03:04:05.000Z",
+        "logins": [
+          {
+            "idp": "google",
+            "subject": "acme-google",
+            "account_label": "ops@example.com",
+            "is_current": true,
+            "bound_auth_time": "2026-01-02T03:04:05.000Z"
+          },
+          {
+            "idp": "github",
+            "subject": "acme-github",
+            "account_label": "ops@example.com",
+            "is_current": false,
+            "bound_auth_time": "2026-01-02T03:04:05.000Z"
+          }
+        ],
+        "version": 1
+      }
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "item": {
+      "user_id": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+      "display_name": "",
+      "locale": "ja",
+      "time_zone": "Asia/Tokyo",
+      "created_at": "2026-01-02T03:04:05.000Z",
+      "logins": [
+        {
+          "idp": "google",
+          "subject": "acme-google",
+          "account_label": "ops@example.com",
+          "is_current": true,
+          "bound_auth_time": "2026-01-02T03:04:05.000Z"
+        }
+      ],
+      "version": 1
+    }
+  },
+  "edge": [
+    {
+      "ok": true,
+      "item": {
+        "user_id": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+        "display_name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "locale": "ja",
+        "time_zone": "Asia/Tokyo",
+        "created_at": "2026-01-02T03:04:05.000Z",
+        "logins": [
+          {
+            "idp": "google",
+            "subject": "acme-google",
+            "account_label": "ops@example.com",
+            "is_current": true,
+            "bound_auth_time": "2026-01-02T03:04:05.000Z"
+          }
+        ],
+        "version": 1
+      }
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}
