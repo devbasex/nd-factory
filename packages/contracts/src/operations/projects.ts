@@ -3,6 +3,7 @@ import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { githubRepo } from "../values.ts";
+import { at, REASON_FIELDS, version } from "./fields.ts";
 import { OWNER_ONLY, OWNER_ONLY_IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem } from "./paging.ts";
 import { list, PROJECT_A, PROJECT_B, uuid } from "./samples.ts";
@@ -21,13 +22,9 @@ const SUB_REPOSITORIES_MAX = 10;
 const PROJECTS_CREATE_MAX_ITEMS = 6;
 const REPOSITORIES_ADD_MAX_ITEMS = 24;
 
-const at = z.iso.datetime();
-const version = z.int().min(1);
 // プロジェクトの名前（screens.md の「プロジェクトを作る」の 1〜100 字）
 const projectName = z.string().min(1).max(100);
 const teamName = z.string().min(1).max(100);
-// 理由は任意（docs/design/api.md の「承認する以外の答えの理由」）
-const REASON_FIELDS = z.strictObject({ reason: z.string().min(1).max(10_000).optional() });
 
 // 見られるプロジェクトの一覧。枠の場所の一覧と、見られるプロジェクトの確かめ（そろえ方の段 1）が読む。
 // team_id は今の割り当て先のチーム

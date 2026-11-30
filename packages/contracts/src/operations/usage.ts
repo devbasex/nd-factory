@@ -5,6 +5,7 @@ import { reasonCode } from "../rows/common.ts";
 import { segmentId } from "../rows/sprints.ts";
 import { usageKind, usageQuantity } from "../rows/usage.ts";
 import { money } from "../values.ts";
+import { at, version } from "./fields.ts";
 import { OWNER_ONLY, ownedBy } from "./marks.ts";
 import { pageItem, requiredProjectsItem } from "./paging.ts";
 import { PROJECT_A, SPRINT_A, uuid } from "./samples.ts";
@@ -22,7 +23,7 @@ const usageRecordRow = z.strictObject({
   kind: usageKind,
   quantity: z.array(usageQuantity).max(4),
   amount: money,
-  occurred_at: z.iso.datetime(),
+  occurred_at: at,
 });
 
 const LANE = `lane_${uuid(0xd004)}`;
@@ -47,7 +48,7 @@ const usageItem = z.strictObject({
   // 月間上限額。決めていなければ null
   cap: money.nullable(),
   start_blocked: reasonCode.nullable(),
-  version: z.int().min(1),
+  version,
 });
 
 type Usage = z.infer<typeof usageItem>;
@@ -93,8 +94,8 @@ export const USAGE_OPERATIONS = [
   }),
   human("spend_caps.update", ["F19"], "usage.get", OWNER_ONLY, {
     fields: CAP_FIELDS,
-    item: itemWith(CAP_FIELDS, { team_id: idOf("team"), version: z.int().min(1) }),
-    result: okItem(z.strictObject({ team_id: idOf("team"), version: z.int().min(1) })),
+    item: itemWith(CAP_FIELDS, { team_id: idOf("team"), version }),
+    result: okItem(z.strictObject({ team_id: idOf("team"), version })),
     after: [{ read: "usage.get", target: "item.team_id" }],
     examples: { normal: [{ ok: true, item: { team_id: TEAM_A, version: 2 } }], edge: [] },
   }),

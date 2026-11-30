@@ -2,6 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { place, uuid as uuidValue } from "../rows/common.ts";
 import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../operation.ts";
+import { at, version } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem, projectsItem } from "./paging.ts";
 import { APPROVAL_A, byProject, list, ORG_ACTIVE, PROJECT_A, PROJECT_B, QUESTION_A, SPRINT_A, uuid } from "./samples.ts";
@@ -25,7 +26,6 @@ const stopReason = z.enum([
   "start_failed",
   "machine_offline",
 ]);
-const at = z.iso.datetime();
 
 // オーガナイザーの行。data.md のオーガナイザーの列に、一覧の行の中身（screens.md の「オーガナイザー（一覧と会話）」）の
 // 最後の項目の要約と時刻・承認待ちの数・終わった時刻を足す
@@ -47,7 +47,7 @@ const organizerRow = z.strictObject({
   // stopped になった時刻（承認待ちの一覧の「止まった時刻」）と、終わった時刻
   stopped_at: at.nullable(),
   ended_at: at.nullable(),
-  version: z.int().min(1),
+  version,
 });
 type OrganizerRow = z.infer<typeof organizerRow>;
 
@@ -105,9 +105,9 @@ const WITHDRAW_FIELDS = z.strictObject({ reason: z.string().min(1).max(2000).opt
 // 終えるの入力欄。理由は任意（docs/design/api.md の「承認する以外の答えの理由」）
 const CLOSE_FIELDS = WITHDRAW_FIELDS;
 // 終える・再開するのアイテム。読んだ時のバージョンを条件に書く（docs/design/organizer.md の「単位と状態」）
-const STATE_ITEM = { organizer_id: idOf("org"), version: z.int().min(1), idempotency_key: uuidValue };
+const STATE_ITEM = { organizer_id: idOf("org"), version, idempotency_key: uuidValue };
 // 終える・再開するの結果。移った先の状態とバージョン
-const STATE_RESULT = okItem(z.strictObject({ organizer_id: idOf("org"), state: organizerState, version: z.int().min(1) }));
+const STATE_RESULT = okItem(z.strictObject({ organizer_id: idOf("org"), state: organizerState, version }));
 
 // 送る・取り下げる・終える・再開するを、立てた人でない主体が呼んだときの理由（docs/design/organizer.md の「立てた人だけが動かす」）。
 // プロジェクトは読めたままなので、権限の喪失を示さない印を付ける

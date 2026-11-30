@@ -2,6 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { inference, place, uuid as uuidValue } from "../rows/common.ts";
+import { at, REASON_FIELDS, version } from "./fields.ts";
 import { OWNER_ONLY, OWNER_ONLY_IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem } from "./paging.ts";
 import { list, uuid } from "./samples.ts";
@@ -11,8 +12,6 @@ import { TEAM_A, teamScopeItem } from "./team-scope.ts";
 // 画面 R11 が読み書きする操作の最初の形は #28 が書く（docs/design/api.md の分担の表）
 const { read, human } = ownedBy("#6");
 
-const version = z.int().min(1);
-const at = z.iso.datetime();
 const one = <T>(item: T) => ({ ok: true, item });
 
 // チームの既定の実行の場所と推論の手段（data.md のチームの default_place・default_inference）。
@@ -54,8 +53,6 @@ const CREATED_KEYS: ModelKeyRow[] = Array.from({ length: AFTER_ROWS }, (_, k) =>
 
 // 持ち込みのキーを足す入力欄。key は秘密の値で、この入力欄にだけあり、結果の形・見本・生成物には現れない
 const KEY_FIELDS = z.strictObject({ provider, key: z.string().min(1).max(4096) });
-// 外す理由は任意（docs/design/api.md の「承認する以外の答えの理由」）
-const REASON_FIELDS = z.strictObject({ reason: z.string().min(1).max(10_000).optional() });
 
 // 一覧への反映先は、読み出しの対象（一覧のアイテムのチームの ID）を指す（team.ts の席と招待の一覧と同じ）
 export const EXECUTION_OPERATIONS = [

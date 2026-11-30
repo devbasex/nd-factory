@@ -2,6 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
+import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem } from "./paging.ts";
 import { list, PROJECT_A, PROJECT_B, uuid } from "./samples.ts";
@@ -10,7 +11,6 @@ import { list, PROJECT_A, PROJECT_B, uuid } from "./samples.ts";
 // 画面 R14 が読み書きする操作の最初の形は #28 が書く（docs/design/api.md の分担の表）
 const { read, human } = ownedBy("#11");
 
-const at = z.iso.datetime();
 const kind = z.enum(["read", "run", "manage"]);
 
 // 委任の一覧の行（docs/design/api.md の「委任」と、screens.md の R14 の委任の一覧の項目）。token は持たない

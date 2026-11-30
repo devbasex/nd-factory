@@ -2,6 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { okItem } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
+import { at, version } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { SAMPLE_SELF_ID } from "./organizers.ts";
 
@@ -9,7 +10,6 @@ import { SAMPLE_SELF_ID } from "./organizers.ts";
 // 画面 R14 が読み書きする操作の最初の形は #28 が書く（docs/design/api.md の分担の表）
 const { read, write, human } = ownedBy("#4");
 
-const at = z.iso.datetime();
 const idp = z.enum(["google", "github"]);
 
 // 利用者のログインの組（data.md の USER#<利用者> / LOGIN#<IdP>#<主体>）。外すアイテムは一覧で読んだ bound_auth_time を持つ
@@ -31,7 +31,7 @@ const selfRow = z.strictObject({
   time_zone: z.string().min(1).max(64),
   created_at: at,
   logins: z.array(loginRow).min(1).max(2),
-  version: z.int().min(1),
+  version,
 });
 type SelfRow = z.infer<typeof selfRow>;
 

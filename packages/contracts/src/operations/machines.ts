@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { itemWith, okItem, okList } from "../operation.ts";
+import { at, optionalReason } from "./fields.ts";
 import { OWNER_ONLY, OWNER_ONLY_IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem } from "./paging.ts";
 import { list, uuid } from "./samples.ts";
@@ -10,8 +11,6 @@ import { list, uuid } from "./samples.ts";
 // machines.create は形の未定のまま残す。登録のダイアログは、配布物を示す読み取りの操作（名前は #7 が決める）が値を返すまで
 // 最初の段から先へ進まず、machines.create を送らないため（machine.md の「最初の反映」）
 const { read, human } = ownedBy("#7");
-
-const at = z.iso.datetime();
 
 // 手元のマシンの 1 行（screens.md の R11 の手元のマシン一覧の項目）。状態は machine.md の状態の遷移の、外していない 4 つ。
 // 止めた理由は止めたマシンだけが持つ（data.md の止めた時刻と理由）
@@ -49,7 +48,7 @@ const MACHINES: MachineRow[] = [
 ];
 
 // 外す入力欄。外す理由の種類は必ず選ぶ（既定の値を持たない）。自由な文の理由は任意（machine.md の決定 170）
-const DELETE_FIELDS = z.strictObject({ removal_kind: z.enum(["no_longer_used", "compromised"]), reason: z.string().min(1).max(10_000).optional() });
+const DELETE_FIELDS = z.strictObject({ removal_kind: z.enum(["no_longer_used", "compromised"]), reason: optionalReason });
 
 export const MACHINE_OPERATIONS = [
   read("machines.list", ["F18"], {

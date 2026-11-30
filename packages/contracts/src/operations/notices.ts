@@ -2,14 +2,13 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { okItem, okList } from "../operation.ts";
 import { noticeKind } from "../rows/notices.ts";
+import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem } from "./paging.ts";
 import { APPROVAL_A, list, PROJECT_A, PROJECT_B, QUESTION_A, SPRINT_A, uuid } from "./samples.ts";
 
 // F14・F15: 知らせ・通知先（受け持つ子 #8）
 const { read, write, human } = ownedBy("#8");
-
-const at = z.iso.datetime();
 
 // 通知の行（自分宛てだけ）。data.md の通知の列から、送り手だけが使う送達の状態を除く
 const noticeListRow = z.strictObject({

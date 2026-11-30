@@ -3,6 +3,7 @@ import { idOf } from "../ids.ts";
 import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { seatRole } from "../rows/teams.ts";
+import { at, REASON_FIELDS, version } from "./fields.ts";
 import { IDEMPOTENT, OWNER_ONLY, OWNER_ONLY_IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem } from "./paging.ts";
 import { list, uuid } from "./samples.ts";
@@ -11,11 +12,7 @@ import { list, uuid } from "./samples.ts";
 // 画面 R9 が読み書きする操作の最初の形は #28 が書く（docs/design/api.md の分担の表）
 const { read, write, human } = ownedBy("#4");
 
-const at = z.iso.datetime();
-const version = z.int().min(1);
 const teamName = z.string().min(1).max(100);
-// 理由は任意（docs/design/api.md の「承認する以外の答えの理由」）
-const REASON_FIELDS = z.strictObject({ reason: z.string().min(1).max(10_000).optional() });
 
 // 自分が席を持つチームの一覧。枠の場所の一覧と、画面へ渡す自分の席の役割（my_role）の出所（#28 の設計の「席の役割」）。
 // 自分の役割はこの結果だけが持ち、ほかの操作の結果には持たせない

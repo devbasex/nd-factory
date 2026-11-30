@@ -4,6 +4,7 @@ import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { identifier, inference, place, reasonCode, uuid as uuidValue } from "../rows/common.ts";
 import { sprintState } from "../rows/sprints.ts";
 import { githubIssueRef, githubRepo } from "../values.ts";
+import { at, REASON_FIELDS, version } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem, projectsItem, sprintScopeItem } from "./paging.ts";
 import { byProject, list, ORG_ACTIVE, PROJECT_A, PROJECT_B, SPRINT_A, uuid } from "./samples.ts";
@@ -25,7 +26,6 @@ const waitingCounts = okItem(
 
 // スプリントの一覧の行。data.md のスプリントの列に、一覧の 1 行の項目（screens.md の「承認待ちの一覧」の動いているスプリント）の
 // レーンの進み具合・今の工程・最終更新の時刻を足す
-const at = z.iso.datetime();
 const sprintListRow = z.strictObject({
   sprint_id: idOf("spr"),
   project_id: idOf("prj"),
@@ -42,7 +42,7 @@ const sprintListRow = z.strictObject({
   // 今の工程の名前（NDF の値のまま）。まだ無ければ空
   phase: z.string().min(1).max(100).nullable(),
   updated_at: at,
-  version: z.int().min(1),
+  version,
 });
 type SprintListRow = z.infer<typeof sprintListRow>;
 
@@ -185,7 +185,7 @@ const CREATED_SPRINTS = Array.from({ length: AFTER_ROWS }, (_, k) =>
 );
 
 // 取り消しの入力欄。理由は任意（docs/design/api.md の「承認する以外の答えの理由」）
-const CANCEL_FIELDS = z.strictObject({ reason: z.string().min(1).max(10_000).optional() });
+const CANCEL_FIELDS = REASON_FIELDS;
 
 export const SPRINT_OPERATIONS = [
   read("waiting_counts.get", ["F7", "F14"], {
@@ -296,8 +296,8 @@ export const SPRINT_OPERATIONS = [
   }),
   write("sprints.cancel", ["F10"], "run", IDEMPOTENT, {
     fields: CANCEL_FIELDS,
-    item: itemWith(CANCEL_FIELDS, { sprint_id: idOf("spr"), version: z.int().min(1), idempotency_key: uuidValue }),
-    result: okItem(z.strictObject({ sprint_id: idOf("spr"), state: sprintState, version: z.int().min(1) })),
+    item: itemWith(CANCEL_FIELDS, { sprint_id: idOf("spr"), version, idempotency_key: uuidValue }),
+    result: okItem(z.strictObject({ sprint_id: idOf("spr"), state: sprintState, version })),
     after: [{ read: "sprints.get", target: "item.sprint_id" }],
     examples: { normal: [one({ sprint_id: SPRINT_A, state: "canceled", version: 2 })], edge: [] },
   }),

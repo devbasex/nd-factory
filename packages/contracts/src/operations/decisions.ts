@@ -5,6 +5,7 @@ import { itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue, sha256Hex } from "../rows/common.ts";
 import { decisionState, deliveryState, questionOption } from "../rows/decisions.ts";
 import { githubIssueRef, githubRepo } from "../values.ts";
+import { at, version } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem, projectsItem } from "./paging.ts";
 import { APPROVAL_A, byProject, list, ORG_ACTIVE, PROJECT_A, PROJECT_B, QUESTION_A, SPRINT_A, uuid } from "./samples.ts";
@@ -17,7 +18,6 @@ const { read, write, human } = ownedBy("#8");
 // 承認の依頼の種類。設計承認ゲート・リリース承認ゲート・レッドライン・起票の依頼（docs/design/execution.md の「区分と、だれが答えられるか」）
 const gate = z.enum(["design", "release", "redline", "issue_request"]);
 
-const at = z.iso.datetime();
 const title = z.string().min(1).max(200);
 
 // 一覧の行の共通の項目。data.md の承認の依頼の列に、承認待ちの一覧の 1 行の項目（screens.md の「承認待ちの一覧」）の
@@ -31,7 +31,7 @@ const waitingRow = {
   title,
   state: decisionState,
   waiting_since: at.nullable(),
-  version: z.int().min(1),
+  version,
 };
 const approvalListRow = z.strictObject({ approval_id: idOf("apr"), gate, ...waitingRow });
 type ApprovalListRow = z.infer<typeof approvalListRow>;
@@ -305,7 +305,7 @@ const answeredQuestion = (d: QuestionDetail, choice: string | null, answerText: 
 const one = <T>(item: T) => ({ ok: true, item });
 const answerResult = (key: "approval_id" | "question_id", id: string) => one({ [key]: id, state: "answered", version: 2 });
 const answerShape = (key: "approval_id" | "question_id", kind: "apr" | "qst") =>
-  okItem(z.strictObject({ [key]: idOf(kind), state: decisionState, version: z.int().min(1) }));
+  okItem(z.strictObject({ [key]: idOf(kind), state: decisionState, version }));
 
 // 長い本文の見本。英数字を長く続けると、生成の秘密の形の照らしが遅くなるので、日本語の文字にする
 const longText = "長".repeat(BODY_MAX);
@@ -335,7 +335,7 @@ export const DECISION_OPERATIONS = [
   }),
   human("approvals.answer", ["F12"], "approvals.get", IDEMPOTENT, {
     fields: APPROVAL_FIELDS,
-    item: itemWith(APPROVAL_FIELDS, { approval_id: idOf("apr"), version: z.int().min(1), material_digest: sha256Hex, idempotency_key: uuidValue }),
+    item: itemWith(APPROVAL_FIELDS, { approval_id: idOf("apr"), version, material_digest: sha256Hex, idempotency_key: uuidValue }),
     result: answerShape("approval_id", "apr"),
     after: [{ read: "approvals.get", target: "item.approval_id", discriminator: "answer" }],
     examples: {
@@ -370,7 +370,7 @@ export const DECISION_OPERATIONS = [
   // 「人だけか」が真の問いの要素だけを 403 human_only にする（決定 57）
   write("questions.answer", ["F13"], "run", { ...IDEMPOTENT, humanOnly: "per_item" }, {
     fields: QUESTION_FIELDS,
-    item: itemWith(QUESTION_FIELDS, { question_id: idOf("qst"), version: z.int().min(1), idempotency_key: uuidValue }),
+    item: itemWith(QUESTION_FIELDS, { question_id: idOf("qst"), version, idempotency_key: uuidValue }),
     result: answerShape("question_id", "qst"),
     after: [{ read: "questions.get", target: "item.question_id", discriminator: "mode" }],
     examples: { normal: [CHOICE, TEXT].map((d) => answerResult("question_id", d.question_id)), edge: [] },
