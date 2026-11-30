@@ -112,6 +112,10 @@ export type ScreenDevice = {
   records: DirectRecordStore;
   // 確定待ちの件の対象の ID（一覧の行の確定待ちのバッジ）。読めなければ空
   pending(): Promise<readonly string[]>;
+  // この対象の確定待ちの件（承認の詳細と問いの、バッジ・期限・取り下げ）。無ければ null
+  pendingOf(targetId: string): Promise<{ answerTag: string; deadline: string } | null>;
+  // 送る列を読み直すたびに呼ぶ。pendingOf を引き直す契機
+  watch(listener: () => void): () => void;
   // 見られる対象の記録か保留の件数が変わったときだけ呼ぶ。保留の表示にした画面は、これを受けて読み直す
   subscribe(listener: () => void): () => void;
 };
@@ -135,6 +139,9 @@ export type DeviceView = {
 };
 
 const RESULT_LIMIT = 5;
+
+// 確定待ちを送る期限
+const deadlineOf = (pressedAt: number) => new Date(pressedAt + DEADLINE_MS).toISOString();
 
 export function createDeviceView(d: DeviceViewDeps): DeviceView {
   const { db, log, owner } = d;
@@ -208,7 +215,7 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
           answerTag,
           operation,
           targetId,
-          deadline: new Date(pressedAt + DEADLINE_MS).toISOString(),
+          deadline: deadlineOf(pressedAt),
         })),
       queued: items.filter((item) => item.kind === "queued").length,
       held,
@@ -433,6 +440,16 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
       sent,
       records,
       pending: async () => (await outbox.readBatch()).items.filter((item) => item.kind === "confirm").map((item) => item.targetId),
+      async pendingOf(targetId) {
+        // 読めない行を保留へ移す読み出しなので、持ち主の照合が外れたタブでは読まない
+        if (!(await sessionMatches(db, owner))) return null;
+        const found = (await outbox.readBatch()).items.find((item) => item.kind === "confirm" && item.targetId === targetId);
+        return found === undefined ? null : { answerTag: found.answerTag, deadline: deadlineOf(found.pressedAt) };
+      },
+      watch(listener) {
+        listeners.add(listener);
+        return () => void listeners.delete(listener);
+      },
       subscribe(listener) {
         screenListeners.add(listener);
         return () => void screenListeners.delete(listener);

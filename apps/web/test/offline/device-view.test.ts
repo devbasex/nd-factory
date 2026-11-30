@@ -149,6 +149,26 @@ describe("画面と端末のデータ", () => {
     t.db.close();
   });
 
+  it("画面の口の pendingOf は、対象の確定待ちの件の答えの ID と期限を返し、watch は件が変わると呼ぶ", async () => {
+    const t = await setup();
+    const stop = t.view.start();
+    await t.connect(false);
+    const watched = vi.fn();
+    const unwatch = t.view.screen.watch(watched);
+    await t.view.press(t.draft("q-1"));
+    expect(watched).toHaveBeenCalled();
+    const entry = t.view.snapshot().pending[0]!;
+    expect(await t.view.screen.pendingOf("q-1")).toEqual({ answerTag: entry.answerTag, deadline: entry.deadline });
+    expect(await t.view.screen.pendingOf("q-2")).toBeNull();
+    unwatch();
+    watched.mockClear();
+    await t.view.withdraw(entry.answerTag);
+    expect(watched).not.toHaveBeenCalled();
+    expect(await t.view.screen.pendingOf("q-1")).toBeNull();
+    stop();
+    t.db.close();
+  });
+
   it("つながっているときに押すと、30 秒を待たずに送る", async () => {
     const t = await setup();
     await t.view.press(t.draft("q-1"));

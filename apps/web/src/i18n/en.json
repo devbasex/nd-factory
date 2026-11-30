@@ -304,6 +304,94 @@
         "unreadProjects_one": "{{count}} project could not be read",
         "unreadProjects_other": "{{count}} projects could not be read"
       }
+    },
+    "decision": {
+      "items": {
+        "project": "Project",
+        "waitingSince": "Waiting since",
+        "source": "Raised by",
+        "openSprint": "Sprint details",
+        "openOrganizer": "Organizer conversation",
+        "answer": "Answer",
+        "answeredBy": "Answered by",
+        "answeredAt": "Answered at"
+      },
+      "states": {
+        "changed": "The approval material has changed",
+        "notWaiting": "This request is no longer waiting for an answer",
+        "canceled": "Current state: canceled",
+        "delivering": "Your answer was accepted. Passing it to the run",
+        "checking": "Checking whether it was confirmed",
+        "notConfirmed": "Not confirmed. You can press again",
+        "inProgress": "Still processing, or could not check whether it was confirmed",
+        "unconfirmed": "Could not check whether it was confirmed",
+        "resultUnknown": "It is unknown whether your operation was confirmed",
+        "failed": "Could not confirm"
+      }
+    },
+    "approvalDetail": {
+      "items": {
+        "repository": "Repository",
+        "issues": "Issues",
+        "material": "Approval material",
+        "diff": "{{files}} files and {{lines}} lines changed.",
+        "digest": "Digest {{digest}}",
+        "destination": "Destination",
+        "visibility": "Visibility",
+        "comparedVisibility": "Compared visibility",
+        "issueTitle": "Title",
+        "issueBody": "Body",
+        "labels": "Labels"
+      },
+      "words": {
+        "approved": "Approve",
+        "request_changes": "Request changes",
+        "rejected": "Reject",
+        "retry": "Retry",
+        "finish": "Finish",
+        "cancel": "Cancel the lane"
+      },
+      "actions": {
+        "confirmRequestChanges": "Confirm the request for changes",
+        "others": "Other answers",
+        "createIssue": "Create the issue",
+        "skipIssue": "Do not create the issue"
+      },
+      "effects": {
+        "rejected": "The lane is canceled and stops.",
+        "retry": "The lane does not stop and does the same work again.",
+        "finish": "The lane ends without running the rest.",
+        "cancel": "The lane is canceled and stops."
+      },
+      "ci": {
+        "success": "CI passed.",
+        "failure": "CI failed.",
+        "pending": "CI is running.",
+        "none": "There is no CI result."
+      },
+      "outcomes": {
+        "destination_unregistered": "The issue was not created. The destination is not registered in the project",
+        "visibility_widened": "The issue was not created. The destination became more visible"
+      }
+    },
+    "question": {
+      "items": {
+        "question": "Question",
+        "background": "Background",
+        "sprint": "Sprint",
+        "lane": "Lane",
+        "humanOnly": "Only a person can answer",
+        "recommended": "Recommended"
+      },
+      "categories": {
+        "irreversible": "Irreversible operation",
+        "cost": "Cost",
+        "legal": "Legal",
+        "humanAction": "Waiting for a human action"
+      },
+      "actions": {
+        "answer": "Answer"
+      }
     }
   },
   "fields": {
@@ -339,6 +427,54 @@
         "required": "Write a title",
         "tooLong": "The title is too long",
         "invalid": "Rewrite the title"
+      }
+    },
+    "approvals_answer": {
+      "answer": {
+        "label": "Answer",
+        "required": "Choose an answer",
+        "tooLong": "The answer is too long",
+        "invalid": "Choose the answer again"
+      },
+      "reason": {
+        "label": "Reason",
+        "required": "Write why you request changes",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
+      },
+      "drop_issues": {
+        "label": "Issues to drop",
+        "required": "Choose the issues to drop",
+        "tooLong": "Too many issues to drop",
+        "invalid": "Choose the issues again",
+        "tooMany": "Too many issues to drop",
+        "tooFew": "Choose the issues to drop"
+      }
+    },
+    "questions_answer": {
+      "mode": {
+        "label": "Answer type",
+        "required": "Choose how to answer",
+        "tooLong": "The answer type is too long",
+        "invalid": "Choose the answer type again"
+      },
+      "choice_id": {
+        "label": "Option",
+        "required": "Choose an option",
+        "tooLong": "The option is too long",
+        "invalid": "Choose the option again"
+      },
+      "reason": {
+        "label": "Note",
+        "required": "Write a note",
+        "tooLong": "The note is too long",
+        "invalid": "Rewrite the note"
+      },
+      "text": {
+        "label": "Note",
+        "required": "Write your answer",
+        "tooLong": "The answer is too long",
+        "invalid": "Rewrite your answer"
       }
     }
   },

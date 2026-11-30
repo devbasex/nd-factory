@@ -304,6 +304,94 @@
         "unreadProjects_one": "読めないプロジェクトが {{count}} 件あります",
         "unreadProjects_other": "読めないプロジェクトが {{count}} 件あります"
       }
+    },
+    "decision": {
+      "items": {
+        "project": "プロジェクト",
+        "waitingSince": "待ち始め",
+        "source": "出した元",
+        "openSprint": "スプリントの詳細",
+        "openOrganizer": "オーガナイザーの会話",
+        "answer": "答え",
+        "answeredBy": "答えた人",
+        "answeredAt": "答えた時刻"
+      },
+      "states": {
+        "changed": "承認資料が変わりました",
+        "notWaiting": "この依頼はもう答えを待っていません",
+        "canceled": "今の状態: 取り消した",
+        "delivering": "答えは受け付けました。実行へ渡しています",
+        "checking": "確定を確かめています",
+        "notConfirmed": "確定していません。もう一度押せます",
+        "inProgress": "処理中か、確定したかを確かめられませんでした",
+        "unconfirmed": "確定したかを確かめられませんでした",
+        "resultUnknown": "送った操作が確定したかは分かりません",
+        "failed": "確定できませんでした"
+      }
+    },
+    "approvalDetail": {
+      "items": {
+        "repository": "リポジトリ",
+        "issues": "課題",
+        "material": "承認資料",
+        "diff": "変えたファイル {{files}} 個、{{lines}} 行。",
+        "digest": "要約値 {{digest}}",
+        "destination": "送信先",
+        "visibility": "公開範囲",
+        "comparedVisibility": "比べた公開範囲",
+        "issueTitle": "題",
+        "issueBody": "本文",
+        "labels": "ラベル"
+      },
+      "words": {
+        "approved": "承認する",
+        "request_changes": "差し戻す",
+        "rejected": "承認しない",
+        "retry": "やり直す",
+        "finish": "終える",
+        "cancel": "取り消す"
+      },
+      "actions": {
+        "confirmRequestChanges": "差し戻しを確定する",
+        "others": "ほかの答え",
+        "createIssue": "起票する",
+        "skipIssue": "起票しない"
+      },
+      "effects": {
+        "rejected": "レーンは取り消され、止まります。",
+        "retry": "レーンは止めず、同じ作業をやり直します。",
+        "finish": "残りを実行せずに終えます。",
+        "cancel": "レーンは取り消され、止まります。"
+      },
+      "ci": {
+        "success": "CI は成功しました。",
+        "failure": "CI は失敗しました。",
+        "pending": "CI は実行中です。",
+        "none": "CI の結果はありません。"
+      },
+      "outcomes": {
+        "destination_unregistered": "起票しませんでした。送信先がプロジェクトに登録されていません",
+        "visibility_widened": "起票しませんでした。送信先の公開範囲が広くなりました"
+      }
+    },
+    "question": {
+      "items": {
+        "question": "問い",
+        "background": "背景",
+        "sprint": "スプリント",
+        "lane": "レーン",
+        "humanOnly": "人だけが答えられる",
+        "recommended": "推し"
+      },
+      "categories": {
+        "irreversible": "取り消せない操作",
+        "cost": "費用",
+        "legal": "法務",
+        "humanAction": "人の操作の待ち"
+      },
+      "actions": {
+        "answer": "答える"
+      }
     }
   },
   "fields": {
@@ -339,6 +427,54 @@
         "required": "題を書いてください",
         "tooLong": "題が長すぎます",
         "invalid": "題を書き直してください"
+      }
+    },
+    "approvals_answer": {
+      "answer": {
+        "label": "答え",
+        "required": "答えを選んでください",
+        "tooLong": "答えが長すぎます",
+        "invalid": "答えを選び直してください"
+      },
+      "reason": {
+        "label": "理由",
+        "required": "差し戻す理由を書いてください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を書き直してください"
+      },
+      "drop_issues": {
+        "label": "外す課題",
+        "required": "外す課題を選んでください",
+        "tooLong": "外す課題が多すぎます",
+        "invalid": "外す課題を選び直してください",
+        "tooMany": "外す課題が多すぎます",
+        "tooFew": "外す課題を選んでください"
+      }
+    },
+    "questions_answer": {
+      "mode": {
+        "label": "答え方",
+        "required": "答え方を選んでください",
+        "tooLong": "答え方が長すぎます",
+        "invalid": "答え方を選び直してください"
+      },
+      "choice_id": {
+        "label": "選択肢",
+        "required": "選択肢を選んでください",
+        "tooLong": "選択肢が長すぎます",
+        "invalid": "選択肢を選び直してください"
+      },
+      "reason": {
+        "label": "添える文",
+        "required": "添える文を書いてください",
+        "tooLong": "添える文が長すぎます",
+        "invalid": "添える文を書き直してください"
+      },
+      "text": {
+        "label": "添える文",
+        "required": "答えを書いてください",
+        "tooLong": "答えが長すぎます",
+        "invalid": "答えを書き直してください"
       }
     }
   },
