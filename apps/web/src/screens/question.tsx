@@ -95,7 +95,18 @@ function Answers({ question, decision }: { question: Question; decision: Decisio
       return;
     }
     setErrors({});
-    decision.submit(values, { version: question.version });
+    // 「新しく送る」の確認に出す内容
+    const chosen = question.options.find((o) => o.key === choice)?.label ?? "";
+    decision.submit(
+      values,
+      { version: question.version },
+      hasOptions
+        ? [
+            { name: t("screens.decision.items.answer"), value: chosen },
+            { name: t("fields.questions_answer.reason.label"), value: text || t("screens.decision.items.none") },
+          ]
+        : [{ name: t("fields.questions_answer.text.label"), value: text }],
+    );
   };
   const choiceError = errors["choice_id"];
   return (

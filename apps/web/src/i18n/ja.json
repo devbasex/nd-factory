@@ -314,7 +314,8 @@
         "openOrganizer": "オーガナイザーの会話",
         "answer": "答え",
         "answeredBy": "答えた人",
-        "answeredAt": "答えた時刻"
+        "answeredAt": "答えた時刻",
+        "none": "なし"
       },
       "states": {
         "changed": "承認資料が変わりました",
@@ -326,7 +327,8 @@
         "inProgress": "処理中か、確定したかを確かめられませんでした",
         "unconfirmed": "確定したかを確かめられませんでした",
         "resultUnknown": "送った操作が確定したかは分かりません",
-        "failed": "確定できませんでした"
+        "failed": "確定できませんでした",
+        "willSend": "次の内容を送ります。前に答えのボタンを押した時点の内容で、その後に入力欄で変えた分は含みません"
       }
     },
     "approvalDetail": {

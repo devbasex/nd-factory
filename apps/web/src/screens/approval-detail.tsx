@@ -204,6 +204,18 @@ function Answers({ approval, decision }: { approval: Approval; decision: Decisio
   const [drop, setDrop] = useState<readonly number[]>([]);
   const check = { version: approval.version, material_digest: approval.material_digest };
 
+  // 「新しく送る」の確認に出す内容。send が組む値と同じ条件で、送らない項目は出さず、空の項目は「なし」にする
+  const sendsOf = (answer: Word, text: string) => {
+    const none = t("screens.decision.items.none");
+    const wordKey = (approval.gate === "issue_request" ? ISSUE_WORD_KEYS[answer] : undefined) ?? WORD_KEYS[answer];
+    const dropped = [...drop].sort((a, b) => a - b).map((n) => `#${n}`);
+    return [
+      { name: t("screens.decision.items.answer"), value: t(wordKey) },
+      ...(answer === "approved" ? [] : [{ name: t("fields.approvals_answer.reason.label"), value: text || none }]),
+      ...(approval.gate === "design" ? [{ name: t("fields.approvals_answer.drop_issues.label"), value: dropped.join(" ") || none }] : []),
+    ];
+  };
+
   // 入力欄の形で検査してから確定する。外す課題は設計承認ゲートの依頼にだけ添える
   const send = (answer: Word, text: string): boolean => {
     const values = {
@@ -217,7 +229,7 @@ function Answers({ approval, decision }: { approval: Approval; decision: Decisio
       return false;
     }
     setErrors({});
-    decision.submit(values, check);
+    decision.submit(values, check, sendsOf(answer, text));
     return true;
   };
 

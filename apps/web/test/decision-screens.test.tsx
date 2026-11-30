@@ -93,6 +93,40 @@ function type(element: HTMLTextAreaElement, value: string) {
   });
 }
 
+// 同じ操作と対象の、結果を確かめられていない件が残っている端末の作り物。新しいキー（anew）の登録だけが通る
+function leftoverDevice(operation: string, field: string, row: Row) {
+  const left = {
+    id: "local-1",
+    operation,
+    userId: SESSION.userId,
+    target: JSON.stringify([[field, row[field]]]),
+    projectId: row["project_id"],
+    item: { [field]: row[field], idempotency_key: "key-old" },
+    input: {},
+    idempotencyKey: "key-old",
+    resend: "with_body",
+    phase: "stopped",
+    sentAt: null,
+    sentPerf: null,
+    lastReply: null,
+  };
+  const removed: Row[] = [];
+  const records = {
+    claim: async (_write: Row, anew: boolean) => (anew ? { kind: "created" } : { kind: "existing", write: left }),
+    update: async () => {},
+    remove: async (write: Row) => void removed.push(write),
+  };
+  return { device: { ...pendingDevice(null).device, records } as unknown as ScreenDevice, removed };
+}
+
+// 「新しく送る」を押して出る確認のダイアログ
+function openAnew(host: HTMLElement): HTMLElement {
+  click(buttonNamed(host, "新しく送る"));
+  return host.querySelector<HTMLElement>('[role="dialog"]')!;
+}
+const confirmAnew = (dialog: HTMLElement) => click([...dialog.querySelectorAll("button")].find((b) => b.textContent === "新しく送る"));
+const shownIn = (dialog: HTMLElement) => [...dialog.querySelectorAll("dd")].map((d) => d.textContent);
+
 // 確定待ちを持つ端末の作り物
 function pendingDevice(entry: { answerTag: string; deadline: string } | null) {
   let current = entry;
@@ -274,29 +308,8 @@ describe("承認の詳細（R6）", () => {
   });
 
   it("結果を確かめられずに残った件があれば、確認のダイアログの後に、直前に押した答えを新しいキーで送る", async () => {
-    const kept: Row[] = [];
-    const left = {
-      id: "local-1",
-      operation: "approvals.answer",
-      userId: SESSION.userId,
-      target: JSON.stringify([["approval_id", DESIGN["approval_id"]]]),
-      projectId: DESIGN["project_id"],
-      item: { approval_id: DESIGN["approval_id"], answer: "approved", idempotency_key: "key-old" },
-      input: { answer: "approved" },
-      idempotencyKey: "key-old",
-      resend: "with_body",
-      phase: "stopped",
-      sentAt: null,
-      sentPerf: null,
-      lastReply: null,
-    };
-    const { device } = pendingDevice(null);
-    const records = {
-      claim: async (write: Row, anew: boolean) => (anew ? { kind: "created" } : { kind: "existing", write: left }),
-      update: async () => {},
-      remove: async (write: Row) => void kept.push(write),
-    };
-    const { host, answers } = screen("R6", { rows: [DESIGN], device: { ...device, records } as unknown as ScreenDevice });
+    const { device, removed } = leftoverDevice("approvals.answer", "approval_id", DESIGN);
+    const { host, answers } = screen("R6", { rows: [DESIGN], device });
     await ready(host);
     click(buttonNamed(host, "差し戻す"));
     type(host.querySelector("textarea")!, "作り物の指摘");
@@ -304,16 +317,33 @@ describe("承認の詳細（R6）", () => {
     await until(() => expect(buttonNamed(host, "新しく送る")).toBeDefined());
     expect(buttonNamed(host, "確かめ直す")).toBeDefined();
     expect(answers()).toHaveLength(0);
-    click(buttonNamed(host, "新しく送る"));
-    const dialog = host.querySelector<HTMLElement>('[role="dialog"]')!;
+    const dialog = openAnew(host);
     expect(dialog.textContent).toContain("二重になります");
     expect(answers()).toHaveLength(0);
-    click([...dialog.querySelectorAll("button")].find((b) => b.textContent === "新しく送る"));
+    confirmAnew(dialog);
     await until(() => expect(answers()).toHaveLength(1));
     expect(answers()[0]).toMatchObject({ answer: "request_changes", reason: "作り物の指摘", version: DESIGN["version"] });
     expect(answers()[0]!["idempotency_key"]).not.toBe("key-old");
     // 残っていた件は消さない
-    expect(kept.map((w) => w["id"])).not.toContain("local-1");
+    expect(removed.map((w) => w["id"])).not.toContain("local-1");
+  });
+
+  it("確定を押した後に理由と外す課題を変えても、「新しく送る」の確認には送る内容（押した時点の値）を出す", async () => {
+    const { device } = leftoverDevice("approvals.answer", "approval_id", DESIGN);
+    const { host, answers } = screen("R6", { rows: [DESIGN], device });
+    await ready(host);
+    click(buttonNamed(host, "差し戻す"));
+    type(host.querySelector("textarea")!, "作り物の指摘");
+    click(buttonNamed(host, "差し戻しを確定する"));
+    await until(() => expect(buttonNamed(host, "新しく送る")).toBeDefined());
+    type(host.querySelector("textarea")!, "書き直した指摘");
+    click(host.querySelector('input[type="checkbox"][value="13"]'));
+    const dialog = openAnew(host);
+    expect(shownIn(dialog)).toEqual(["差し戻す", "作り物の指摘", "なし"]);
+    confirmAnew(dialog);
+    await until(() => expect(answers()).toHaveLength(1));
+    expect(answers()[0]).toMatchObject({ answer: "request_changes", reason: "作り物の指摘" });
+    expect(answers()[0]).not.toHaveProperty("drop_issues");
   });
 
   it("確定待ちが後の送信で 409 version_mismatch になったら、「承認資料が変わりました」と新しい資料を出す", async () => {
@@ -399,6 +429,24 @@ describe("問い（R7）", () => {
     click(buttonNamed(host, "答える"));
     await until(() => expect(answers()).toHaveLength(1));
     expect(answers()[0]).toMatchObject({ mode: "choice", choice_id: radios(host)[1]!.value, question_id: CHOICE["question_id"], version: CHOICE["version"] });
+    expect(answers()[0]).not.toHaveProperty("reason");
+  });
+
+  it("確定を押した後に選び直しても、「新しく送る」の確認には送る内容（押した時点の値）を出す", async () => {
+    const { device } = leftoverDevice("questions.answer", "question_id", CHOICE);
+    const { host, answers } = screen("R7", { rows: [CHOICE], device });
+    await ready(host);
+    const options = CHOICE["options"] as { key: string; label: string }[];
+    click(radios(host)[0]!);
+    click(buttonNamed(host, "答える"));
+    await until(() => expect(buttonNamed(host, "新しく送る")).toBeDefined());
+    click(radios(host)[1]!);
+    type(host.querySelector("textarea")!, "後から書いた文");
+    const dialog = openAnew(host);
+    expect(shownIn(dialog)).toEqual([options[0]!.label, "なし"]);
+    confirmAnew(dialog);
+    await until(() => expect(answers()).toHaveLength(1));
+    expect(answers()[0]).toMatchObject({ choice_id: options[0]!.key });
     expect(answers()[0]).not.toHaveProperty("reason");
   });
 

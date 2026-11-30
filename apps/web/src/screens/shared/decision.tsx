@@ -7,6 +7,7 @@ import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
+import { DetailList, type DetailListProps } from "../../ui/detail-list.tsx";
 import { PendingBadge } from "../../ui/pending-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { useWriter } from "./use-writer.ts";
@@ -72,8 +73,11 @@ const RESULT_UNKNOWN: MessageKey = "screens.decision.states.resultUnknown";
 const rejectionNote = (reason: string): MessageKey =>
   reason === "version_mismatch" ? CHANGED : reason === "state_mismatch" ? NOT_WAITING : reasonKey(reason);
 
+// 確定を押した時点の答えを、画面の項目の名前と値で表したもの
+type Sends = DetailListProps["items"];
+
 export type Decision = {
-  submit(values: unknown, check: Record<string, string | number>): void;
+  submit(values: unknown, check: Record<string, string | number>, sends: Sends): void;
   // 真の間は答えのボタンを押せない
   locked: boolean;
   note: MessageKey | null;
@@ -82,6 +86,8 @@ export type Decision = {
   recheck(): void;
   // 残った件を置いたまま、直前に押した答えを新しいキーで送る
   startAnew(): void;
+  // startAnew が送る内容。今の入力欄の値とは違うことがあるので、確認のダイアログに出す
+  sends: Sends;
   pending: PendingEntry | null;
   withdraw(): void;
 };
@@ -95,7 +101,7 @@ export function useDecision<R extends DecisionRoute>(o: DecisionOptions<R>): Dec
   // 確定した、または対象が操作を受けないと分かった。読み直しの結果が届くまでボタンを押せなくする
   const [closed, setClosed] = useState(false);
   // 直前に押した答え。「新しく送る」は残った件の中身でなく、これを送る
-  const pressed = useRef<{ values: unknown; check: Record<string, string | number> } | null>(null);
+  const [pressed, setPressed] = useState<{ values: unknown; check: Record<string, string | number>; sends: Sends } | null>(null);
   const onRejected = useCallback((reason: string) => setNote(rejectionNote(reason)), []);
   const pending = usePendingEntry(io.device, targetId, reload, onRejected);
 
@@ -158,8 +164,8 @@ export function useDecision<R extends DecisionRoute>(o: DecisionOptions<R>): Dec
   const onChecking = useCallback(() => setNote("screens.decision.states.checking"), []);
 
   return {
-    submit: (values, check) => {
-      pressed.current = { values, check };
+    submit: (values, check, sends) => {
+      setPressed({ values, check, sends });
       void run(() => writer.submit(op, values, { ids, check, onChecking }));
     },
     locked: busy || closed || left !== null,
@@ -169,9 +175,9 @@ export function useDecision<R extends DecisionRoute>(o: DecisionOptions<R>): Dec
       if (left !== null) void run(() => writer.recheck(left));
     },
     startAnew: () => {
-      const last = pressed.current;
-      if (last !== null) void run(() => writer.startAnew({ op, values: last.values, ctx: { ids, check: last.check, onChecking } }));
+      if (pressed !== null) void run(() => writer.startAnew({ op, values: pressed.values, ctx: { ids, check: pressed.check, onChecking } }));
     },
+    sends: pressed?.sends ?? [],
     pending,
     withdraw: () => {
       const device = io.device;
@@ -237,7 +243,10 @@ export function DecisionStatus({ decision, state, delivery, online }: StatusProp
           decision.startAnew();
         }}
         onClose={() => setConfirming(false)}
-      />
+      >
+        <p>{t("screens.decision.states.willSend")}</p>
+        <DetailList items={decision.sends} />
+      </ConfirmDialog>
       {state === "waiting" && decision.pending !== null ? (
         <p>
           <PendingBadge deadline={decision.pending.deadline} onWithdraw={decision.withdraw} />
