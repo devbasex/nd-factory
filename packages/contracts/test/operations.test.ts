@@ -24,6 +24,15 @@ const SHAPED: readonly string[] = [
   "questions.answer",
   "sprints.list",
   "projects.get",
+  "projects.create",
+  "projects.update",
+  "github_installations.list",
+  "repositories.list",
+  "repositories.add",
+  "repositories.remove",
+  "project_transfers.create",
+  "project_transfers.delete",
+  "projects.close",
   "sprints.get",
   "lanes.list",
   "progress_events.list",
@@ -211,10 +220,10 @@ describe("OPERATIONS", () => {
     expect([isPending(pending.item), isPending(pending.result)]).toEqual([true, true]);
   });
 
-  it("全部か無かは projects.create（19）と repositories.add（24）だけ", () => {
+  it("全部か無かは projects.create（6）と repositories.add（24）だけ", () => {
     const marked = OPERATIONS.filter((op) => op.allOrNothing !== null).map((op) => [op.name, op.allOrNothing?.maxItems]);
     expect(marked).toEqual([
-      ["projects.create", 19],
+      ["projects.create", 6],
       ["repositories.add", 24],
     ]);
   });

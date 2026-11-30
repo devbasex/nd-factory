@@ -60,31 +60,7 @@
     "owner": "#4"
   },
   {
-    "operation": "projects.create",
-    "owner": "#5"
-  },
-  {
-    "operation": "projects.update",
-    "owner": "#5"
-  },
-  {
-    "operation": "github_installations.list",
-    "owner": "#5"
-  },
-  {
     "operation": "github_installations.link",
-    "owner": "#5"
-  },
-  {
-    "operation": "repositories.list",
-    "owner": "#5"
-  },
-  {
-    "operation": "repositories.add",
-    "owner": "#5"
-  },
-  {
-    "operation": "repositories.remove",
     "owner": "#5"
   },
   {
@@ -92,19 +68,7 @@
     "owner": "#5"
   },
   {
-    "operation": "project_transfers.create",
-    "owner": "#5"
-  },
-  {
     "operation": "project_transfers.accept",
-    "owner": "#5"
-  },
-  {
-    "operation": "project_transfers.delete",
-    "owner": "#5"
-  },
-  {
-    "operation": "projects.close",
     "owner": "#5"
   },
   {

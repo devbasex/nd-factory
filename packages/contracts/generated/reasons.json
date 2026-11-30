@@ -740,6 +740,14 @@
       {
         "code": "in_progress",
         "status": 409
+      },
+      {
+        "code": "project_transfer_in_progress",
+        "status": 409
+      },
+      {
+        "code": "credential_rotation_in_progress",
+        "status": 409
       }
     ],
     "project_transfers.accept": [

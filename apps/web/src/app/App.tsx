@@ -13,6 +13,8 @@ import { ApprovalsScreen } from "../screens/approvals.tsx";
 import { type LinkLogin, MeScreen, type SelfSource, type UnlinkCurrent } from "../screens/me.tsx";
 import { OrganizerChatScreen } from "../screens/organizer-chat.tsx";
 import { OrganizersScreen } from "../screens/organizers.tsx";
+import { ProjectNewScreen } from "../screens/project-new.tsx";
+import { ProjectSettingsScreen } from "../screens/project-settings.tsx";
 import { QuestionScreen } from "../screens/question.tsx";
 import { HeldListDialog } from "../screens/held-list.tsx";
 import type { PlaceholderAction, PlaceholderData, PlaceholderDevice } from "../screens/placeholder.tsx";
@@ -212,6 +214,7 @@ export function frameStateOf(source: FrameSource, route: RouteId, params: RouteP
     places,
     sprintsPath: projectId === undefined ? null : generatePath(routePath("R3"), { projectId }),
     projectTeams: projects === null ? null : new Map(projects.map((p) => [p.project_id, p.team_id])),
+    teams: teams === null ? null : teams.map((t) => ({ team_id: t.team_id, name: t.name })),
     role: (project) => roleFor(route, params, teams, project),
   };
 }
@@ -282,6 +285,8 @@ const SCREENS: Partial<Record<RouteId, (p: ScreenProps) => ReactNode>> = {
   R5: routed("R5", SprintDetailScreen),
   R6: routed("R6", ApprovalDetailScreen),
   R7: routed("R7", QuestionScreen),
+  R8: routed("R8", ProjectSettingsScreen),
+  R10: routed("R10", ProjectNewScreen),
   R14: (p) => <MeRoute {...p} />,
   R15: routed("R15", OrganizerChatScreen),
   R16: (p) => <ApprovalsRoute {...p} />,

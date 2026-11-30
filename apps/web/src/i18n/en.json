@@ -575,6 +575,89 @@
           "30d": "30 days"
         }
       }
+    },
+    "projectSettings": {
+      "sections": {
+        "name": "Name",
+        "repositories": "Repositories",
+        "assignment": "Assignment",
+        "close": "Close the project"
+      },
+      "items": {
+        "team": "Assigned team",
+        "transferTo": "Moving to",
+        "transferState": "Move status",
+        "primary": "Primary",
+        "sub": "Sub",
+        "noTransfer": "Not moving",
+        "unread": "Could not read"
+      },
+      "empty": {
+        "candidates": "No repositories can be added",
+        "teams": "No team to move to"
+      },
+      "transferStates": {
+        "stopping": "Stopping",
+        "waiting": "Waiting for acceptance",
+        "withdrawn": "Cleaning up after withdrawal"
+      },
+      "actions": {
+        "rename": "Rename",
+        "add": "Add",
+        "remove": "Remove",
+        "transfer": "Move",
+        "withdraw": "Withdraw",
+        "close": "Close"
+      },
+      "transfer": {
+        "title": "Move the assignment?",
+        "body_one": "{{count}} unfinished sprint will be canceled. Canceled sprints do not come back",
+        "body_other": "{{count}} unfinished sprints will be canceled. Canceled sprints do not come back"
+      },
+      "withdraw": {
+        "title": "Withdraw the move?",
+        "body": "Stopped sprints do not come back. Start them again"
+      },
+      "close": {
+        "title": "Close the project?",
+        "body_one": "{{count}} unfinished sprint will be canceled. After closing, no team can see the project, and you cannot undo it",
+        "body_other": "{{count}} unfinished sprints will be canceled. After closing, no team can see the project, and you cannot undo it"
+      },
+      "states": {
+        "renamed": "Renamed",
+        "added": "Added the repository",
+        "removed": "Removed the repository",
+        "transferred": "Started moving the assignment",
+        "withdrawn": "Withdrew the move",
+        "created": "Created the project",
+        "failed": "Could not process"
+      }
+    },
+    "projectNew": {
+      "sections": {
+        "installations": "GitHub App installations",
+        "repositories": "Repositories"
+      },
+      "items": {
+        "team": "Team to assign",
+        "primary": "Primary",
+        "sub": "Sub"
+      },
+      "installationStates": {
+        "active": "Available",
+        "suspended": "Suspended"
+      },
+      "empty": {
+        "installations": "The GitHub App is not installed for this team",
+        "repositories": "No repositories can be registered"
+      },
+      "memberNote": "Ask a team owner to create the project",
+      "actions": {
+        "create": "Create"
+      },
+      "states": {
+        "failed": "Could not create"
+      }
     }
   },
   "fields": {
@@ -722,6 +805,71 @@
         "required": "Enter a reason",
         "tooLong": "The reason is too long",
         "invalid": "Enter the reason again"
+      }
+    },
+    "projects_create": {
+      "name": {
+        "label": "Name",
+        "required": "Write a name",
+        "tooLong": "The name is too long",
+        "invalid": "Rewrite the name"
+      },
+      "primary_repository": {
+        "label": "Primary repository",
+        "required": "Choose one primary repository",
+        "invalid": "Choose one primary repository"
+      },
+      "sub_repositories": {
+        "label": "Sub repositories",
+        "required": "Choose sub repositories",
+        "tooMany": "Too many sub repositories",
+        "invalid": "Choose the sub repositories again"
+      }
+    },
+    "projects_update": {
+      "name": {
+        "label": "Name",
+        "required": "Write a name",
+        "tooLong": "The name is too long",
+        "invalid": "Rewrite the name"
+      }
+    },
+    "repositories_add": {
+      "github_repo": {
+        "label": "Repository to add",
+        "required": "Choose a repository to add",
+        "invalid": "Choose the repository again"
+      }
+    },
+    "repositories_remove": {
+      "reason": {
+        "label": "Reason for removing (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
+      }
+    },
+    "project_transfers_create": {
+      "to_team_id": {
+        "label": "Team to move to",
+        "required": "Choose the team to move to",
+        "invalid": "Choose the team again"
+      }
+    },
+    "project_transfers_delete": {
+      "reason": {
+        "label": "Reason for withdrawing (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
+      }
+    },
+    "projects_close": {
+      "reason": {
+        "label": "Reason for closing (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
       }
     }
   },

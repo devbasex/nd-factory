@@ -17,6 +17,7 @@ import delegationsCreate from "@nd-factory/contracts/generated/dummy/delegations
 import delegationsList from "@nd-factory/contracts/generated/dummy/delegations.list.json";
 import delegationsRevoke from "@nd-factory/contracts/generated/dummy/delegations.revoke.json";
 import executionSettingsGet from "@nd-factory/contracts/generated/dummy/execution_settings.get.json";
+import githubInstallationsList from "@nd-factory/contracts/generated/dummy/github_installations.list.json";
 import issueCandidatesList from "@nd-factory/contracts/generated/dummy/issue_candidates.list.json";
 import lanesList from "@nd-factory/contracts/generated/dummy/lanes.list.json";
 import loginsDelete from "@nd-factory/contracts/generated/dummy/logins.delete.json";
@@ -29,11 +30,19 @@ import organizersCreate from "@nd-factory/contracts/generated/dummy/organizers.c
 import organizersGet from "@nd-factory/contracts/generated/dummy/organizers.get.json";
 import organizersList from "@nd-factory/contracts/generated/dummy/organizers.list.json";
 import progressEventsList from "@nd-factory/contracts/generated/dummy/progress_events.list.json";
+import projectTransfersCreate from "@nd-factory/contracts/generated/dummy/project_transfers.create.json";
+import projectTransfersDelete from "@nd-factory/contracts/generated/dummy/project_transfers.delete.json";
+import projectsClose from "@nd-factory/contracts/generated/dummy/projects.close.json";
+import projectsCreate from "@nd-factory/contracts/generated/dummy/projects.create.json";
 import projectsGet from "@nd-factory/contracts/generated/dummy/projects.get.json";
 import projectsList from "@nd-factory/contracts/generated/dummy/projects.list.json";
+import projectsUpdate from "@nd-factory/contracts/generated/dummy/projects.update.json";
 import questionsAnswer from "@nd-factory/contracts/generated/dummy/questions.answer.json";
 import questionsGet from "@nd-factory/contracts/generated/dummy/questions.get.json";
 import questionsList from "@nd-factory/contracts/generated/dummy/questions.list.json";
+import repositoriesAdd from "@nd-factory/contracts/generated/dummy/repositories.add.json";
+import repositoriesList from "@nd-factory/contracts/generated/dummy/repositories.list.json";
+import repositoriesRemove from "@nd-factory/contracts/generated/dummy/repositories.remove.json";
 import sprintsCancel from "@nd-factory/contracts/generated/dummy/sprints.cancel.json";
 import sprintsCreate from "@nd-factory/contracts/generated/dummy/sprints.create.json";
 import sprintsGet from "@nd-factory/contracts/generated/dummy/sprints.get.json";
@@ -104,6 +113,15 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "teams.list": teamsList as DummyDoc,
   "projects.list": projectsList as DummyDoc,
   "projects.get": projectsGet as DummyDoc,
+  "projects.create": projectsCreate as DummyDoc,
+  "projects.update": projectsUpdate as DummyDoc,
+  "projects.close": projectsClose as DummyDoc,
+  "github_installations.list": githubInstallationsList as DummyDoc,
+  "repositories.list": repositoriesList as DummyDoc,
+  "repositories.add": repositoriesAdd as DummyDoc,
+  "repositories.remove": repositoriesRemove as DummyDoc,
+  "project_transfers.create": projectTransfersCreate as DummyDoc,
+  "project_transfers.delete": projectTransfersDelete as DummyDoc,
   "waiting_counts.get": waitingCounts as DummyDoc,
   "organizers.list": organizersList as DummyDoc,
   "organizers.get": organizersGet as DummyDoc,

@@ -1,0 +1,196 @@
+import { useMemo, useState } from "react";
+import { generatePath, useLocation, useNavigate } from "react-router";
+import type { ListRow, RouteScreenProps } from "../app/operations.ts";
+import { useI18n } from "../i18n/context.ts";
+import type { MessageKey } from "../i18n/translate.ts";
+import { routePath } from "../routes/route-table.ts";
+import { Button } from "../ui/button.tsx";
+import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { DetailList } from "../ui/detail-list.tsx";
+import { EmptyState } from "../ui/empty-state.tsx";
+import { ErrorNotice } from "../ui/error-notice.tsx";
+import { Loading } from "../ui/loading.tsx";
+import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
+import { TextField } from "../ui/text-field.tsx";
+import { TopBar } from "../ui/top-bar.tsx";
+import { checkFields, type FieldErrors } from "./shared/form.ts";
+import { type ReadSpec, useScreenRead } from "./shared/read.ts";
+import { useSettingsAction } from "./shared/settings-action.ts";
+
+// R10 プロジェクトを作る。名前・割り当てるチーム（今のチーム）・GitHub App の導入の状態・リポジトリの候補（主を 1 つ、サブを 0 以上）
+// （screens.md の「設定の各画面」の R10 の行）。作るはつながってから押す操作で、確定すると作ったプロジェクトの設定（R8）へ移る。
+// メンバーには画面への導線を出さず、直に開いたら持ち主に頼むよう案内する。
+// GitHub App を入れる（GitHub へ移り R10 へ戻る）と、戻りの github_installations.link は、画面の設定に App の導入の URL が無く、
+// 結ぶ操作の入力の形も設計に無いため、この画面にはまだ置かない
+
+type Installation = ListRow<"github_installations.list">;
+
+const CREATE = "projects.create";
+
+const INSTALLATION_STATES: Record<Installation["state"], { tone: StatusBadgeProps["tone"]; key: MessageKey }> = {
+  active: { tone: "done", key: "screens.projectNew.installationStates.active" },
+  suspended: { tone: "stopped", key: "screens.projectNew.installationStates.suspended" },
+};
+
+type Values = { name: string; primary_repository?: string; sub_repositories?: string[] };
+
+export function ProjectNewScreen({ client, io, role, frame, params }: RouteScreenProps<"R10">) {
+  const { t } = useI18n();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const returnTo = `${location.pathname}${location.search}`;
+  const teamId = params["teamId"] ?? "";
+  const online = io.online();
+
+  const spec = useMemo(
+    (): ReadSpec<"R10", Installation[]> => ({
+      reads: [{ op: "github_installations.list", item: { team_id: teamId }, pages: "all" }],
+      offline: "unreadable",
+      returnTo,
+      select: (parts) => (parts["github_installations.list"] ?? []) as Installation[],
+    }),
+    [teamId, returnTo],
+  );
+  const read = useScreenRead(spec, client, io);
+  const action = useSettingsAction(client, io, { returnTo, failed: "screens.projectNew.states.failed", reload: read.reload });
+
+  const [name, setName] = useState("");
+  const [primary, setPrimary] = useState("");
+  const [subs, setSubs] = useState<string[]>([]);
+  const [errors, setErrors] = useState<FieldErrors>({});
+
+  const installations = read.kind === "rows" || read.kind === "empty" ? read.value : null;
+  // 登録の候補は、使える導入の対象のリポジトリ
+  const candidates = installations === null ? [] : [...new Set(installations.filter((i) => i.state === "active").flatMap((i) => i.repositories))];
+  const teamName = frame.teams?.find((team) => team.team_id === teamId)?.name ?? teamId;
+
+  const choosePrimary = (repo: string) => {
+    setPrimary(repo);
+    setSubs((list) => list.filter((r) => r !== repo));
+  };
+  const toggleSub = (repo: string, on: boolean) => setSubs((list) => (on ? [...list.filter((r) => r !== repo), repo] : list.filter((r) => r !== repo)));
+
+  const submit = () => {
+    const values: Values = { name, ...(primary === "" ? {} : { primary_repository: primary }), ...(subs.length === 0 ? {} : { sub_repositories: subs }) };
+    const checked = checkFields(CREATE, values);
+    if (!checked.ok) {
+      setErrors("errors" in checked ? checked.errors : {});
+      return;
+    }
+    setErrors({});
+    action.run(CREATE, values, { ids: { team_id: teamId } }, "screens.projectSettings.states.created", (item) => {
+      const projectId = item["project_id"];
+      if (typeof projectId === "string") navigate(generatePath(routePath("R8"), { projectId }), { state: { created: true } });
+    });
+  };
+
+  let body;
+  if (role === "member") {
+    // メンバーには作る操作を出さない（決定 120）
+    body = (
+      <section className="nd-empty" data-state="rows" data-member="">
+        <p>{t("screens.projectNew.memberNote")}</p>
+      </section>
+    );
+  } else if (read.kind === "loading") body = <Loading />;
+  else if (read.kind === "error") body = <ErrorNotice code="unavailable" onRetry={read.reload} />;
+  else if (read.kind === "notFound" || read.kind === "held") body = <EmptyState kind="notFound" nextTo="/" />;
+  else if (installations === null) body = <EmptyState kind="offlineNotCached" nextTo="/" />;
+  else if (installations.length === 0 || candidates.length === 0) {
+    body = (
+      <section className="nd-empty" data-state="empty">
+        <p>{t(installations.length === 0 ? "screens.projectNew.empty.installations" : "screens.projectNew.empty.repositories")}</p>
+      </section>
+    );
+  } else {
+    const primaryError = errors["primary_repository"];
+    const subsError = errors["sub_repositories"];
+    body = (
+      <div data-state="rows">
+        <TextField label={t("fields.projects_create.name.label")} value={name} onChange={setName} errorKey={errors["name"]} />
+        <DetailList items={[{ name: t("screens.projectNew.items.team"), value: teamName }]} />
+        <section aria-label={t("screens.projectNew.sections.installations")} data-section="installations">
+          <h2>{t("screens.projectNew.sections.installations")}</h2>
+          <ul className="nd-queue">
+            {installations.map((i) => (
+              <li key={i.installation_id} className="nd-queue-row" data-installation={i.account}>
+                <span>{i.account}</span>
+                <StatusBadge tone={INSTALLATION_STATES[i.state].tone} labelKey={INSTALLATION_STATES[i.state].key} />
+              </li>
+            ))}
+          </ul>
+        </section>
+        <section aria-label={t("screens.projectNew.sections.repositories")} data-section="repositories">
+          <fieldset className="nd-choices">
+            <legend>{t("screens.projectNew.sections.repositories")}</legend>
+            {candidates.map((repo) => (
+              <div key={repo} className="nd-queue-row" data-candidate={repo}>
+                <span>{repo}</span>
+                <label className="nd-choice">
+                  <input type="radio" name="primary_repository" value={repo} checked={primary === repo} onChange={() => choosePrimary(repo)} />
+                  <span>{t("screens.projectNew.items.primary")}</span>
+                </label>
+                <label className="nd-choice">
+                  <input
+                    type="checkbox"
+                    name="sub_repositories"
+                    value={repo}
+                    disabled={primary === repo}
+                    checked={subs.includes(repo)}
+                    onChange={(event) => toggleSub(repo, event.target.checked)}
+                  />
+                  <span>{t("screens.projectNew.items.sub")}</span>
+                </label>
+              </div>
+            ))}
+          </fieldset>
+          {primaryError === undefined ? null : (
+            <p className="nd-error" role="alert" data-field-error="primary_repository">
+              {t(primaryError)}
+            </p>
+          )}
+          {subsError === undefined ? null : (
+            <p className="nd-error" role="alert" data-field-error="sub_repositories">
+              {t(subsError)}
+            </p>
+          )}
+        </section>
+        <section data-create="">
+          {action.note === null ? null : (
+            <p className="nd-note" role={action.note.alert ? "alert" : "status"} data-part="note">
+              {t(action.note.key)}
+            </p>
+          )}
+          {action.left === null ? (
+            <p>
+              <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={submit}>
+                {t("screens.projectNew.actions.create")}
+              </Button>
+            </p>
+          ) : (
+            <p>
+              <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={action.recheck}>
+                {t("write.resume.recheck")}
+              </Button>
+            </p>
+          )}
+        </section>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <TopBar title={t("routes.projectNew.title")} description={teamName} />
+      {body}
+      <ConfirmDialog
+        open={action.blind}
+        title={t("write.blind.title")}
+        body={t("write.blind.body")}
+        confirmLabel={t("write.blind.action")}
+        onConfirm={action.sendBlind}
+        onClose={action.dropBlind}
+      />
+    </>
+  );
+}
