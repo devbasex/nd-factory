@@ -2,7 +2,7 @@ import type { WebConfig } from "@nd-factory/contracts/web-config";
 import type { UserManager } from "oidc-client-ts";
 import type { ApiSession, SessionOwner } from "../offline/api-transport.ts";
 import { sessionFingerprint } from "../offline/login-store.ts";
-import { isMapPath, matchReturn, type ReturnKind } from "../routes/route-table.ts";
+import { isMapPath, matchReturn, type ReturnKind, routePath } from "../routes/route-table.ts";
 import { loadRuntimeConfig } from "../runtime-config.ts";
 import { fetchSelf, type SelfResult } from "../users-client.ts";
 
@@ -42,12 +42,14 @@ export const REAUTH_KEY = "nd.reauth";
 
 const BASE = "https://base.invalid";
 
-// サインインの後に戻す先は、同じ配信元の画面マップの path だけにする
+// サインインの後に戻す先は、同じ配信元の画面マップの path だけにする。サインインの画面（R1）へは戻さず、
+// オーガナイザー（R2）を開く（screens.md の手数の目標の「サインインから」）
 function returnPath(state: unknown): string {
   const to = typeof state === "object" && state !== null && "returnTo" in state ? state.returnTo : undefined;
   if (typeof to !== "string" || !to.startsWith("/") || to.includes("\\")) return "/";
   const url = new URL(to, BASE);
-  return url.origin === BASE && isMapPath(url.pathname) ? `${url.pathname}${url.search}` : "/";
+  const back = url.origin === BASE && isMapPath(url.pathname) && url.pathname !== routePath("R1");
+  return back ? `${url.pathname}${url.search}` : "/";
 }
 
 // どのセッションとも一致しない値。sub も指紋（SHA-256 の 16 進）も空にはならない
