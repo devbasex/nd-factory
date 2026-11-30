@@ -352,3 +352,86 @@ describe("スプリントの詳細（R5）", () => {
     await until(() => expect(host.querySelector('[data-state="notFound"]')).not.toBeNull());
   });
 });
+
+describe("スプリントの詳細（R5）の読み出しの状態の出し分け", () => {
+  // 写しだけを返す端末のデータ。apply の結果で保留を作る
+  const deviceOf = (snapshot: unknown, applied: "shown" | "held" = "shown") =>
+    ({
+      takeRejection: () => null,
+      begin: async () => ({ fetchSeq: 1, generation: 0, owner: SESSION }),
+      apply: async (_t: unknown, _r: unknown, _p: unknown, show: () => void) => (applied === "shown" && show(), applied),
+      readSnapshot: async (kind: string) =>
+        kind === "sprint" && snapshot !== null ? { kind: "value", value: snapshot, receivedAt: NOW, generation: 0 } : { kind: "none" },
+      pendingOf: async () => null,
+      watch: () => () => {},
+      subscribe: () => () => {},
+    }) as unknown as ScreenDevice;
+  const CACHED = { "sprints.get": SPRINT, "lanes.list": LANES, "progress_events.list": EVENTS.items };
+
+  const stateOf = (host: HTMLElement, state: string) => host.querySelector<HTMLElement>(`[data-state="${state}"]`);
+  const expectOnly = (host: HTMLElement, state: string) => {
+    expect(host.querySelector("header")).not.toBeNull();
+    expect(stateOf(host, state)).not.toBeNull();
+    expect(stateOf(host, "rows")).toBeNull();
+    expect(host.querySelector("[data-heading]")).toBeNull();
+  };
+
+  it("読み終わるまでは読み込み中だけを出す", async () => {
+    const { host } = detailScreen(detailHandler());
+    expectOnly(host, "loading");
+    await rowsReady(host);
+    expect(stateOf(host, "loading")).toBeNull();
+  });
+
+  it("読めなければ理由 unavailable のエラーを出し、再試行で読み直す", async () => {
+    let reads = 0;
+    const { host } = detailScreen(detailHandler({ "sprints.get": () => (reads++ === 0 ? UNAVAILABLE : { ok: true, item: SPRINT }) }));
+    await until(() => expect(stateOf(host, "error")).not.toBeNull());
+    expectOnly(host, "error");
+    expect(stateOf(host, "error")?.dataset["reason"]).toBe("unavailable");
+    click(stateOf(host, "error")?.querySelector("button"));
+    await rowsReady(host);
+    expect(stateOf(host, "error")).toBeNull();
+  });
+
+  it("見つからなければ、中身を出さずに「/」へのリンクつきの見つからない状態を出す", async () => {
+    const { host } = detailScreen(detailHandler({ "sprints.get": () => ({ ok: false, status: 404, reason: "not_found" }) }));
+    await until(() => expect(stateOf(host, "notFound")).not.toBeNull());
+    expectOnly(host, "notFound");
+    expect(stateOf(host, "notFound")?.querySelector("a")?.getAttribute("href")).toBe("/");
+  });
+
+  it("保留になったら、見つからない状態を出す", async () => {
+    const { host } = detailScreen(detailHandler(), deviceOf(null, "held"));
+    await until(() => expect(stateOf(host, "notFound")).not.toBeNull());
+    expectOnly(host, "notFound");
+  });
+
+  it.each([
+    ["端末のデータが無い", null],
+    ["写しが無い", deviceOf(null)],
+    ["写しにスプリントが無い", deviceOf({ "lanes.list": LANES })],
+  ])("つながっていなくて%sなら、「/」へのリンクつきの写し無しの状態を出す", async (_name, device) => {
+    const { host, calls } = detailScreen(detailHandler(), device, false);
+    await until(() => expect(stateOf(host, "offlineNotCached")).not.toBeNull());
+    expectOnly(host, "offlineNotCached");
+    expect(stateOf(host, "offlineNotCached")?.querySelector("a")?.getAttribute("href")).toBe("/");
+    expect(calls.filter((c) => c.name === "sprints.get")).toHaveLength(0);
+  });
+
+  it("つながっていなくても写しがあれば中身を出し、読み直せなかった知らせは出さない", async () => {
+    const { host } = detailScreen(detailHandler(), deviceOf(CACHED), false);
+    await rowsReady(host);
+    expect(host.querySelector("[data-heading] h2")?.textContent).toBe(SPRINT["title"]);
+    expect(host.textContent).not.toContain("読み直せませんでした");
+  });
+
+  it("読み直しに失敗したら写しの中身を残し、中身の上に読み直せなかった知らせを出す", async () => {
+    const { host } = detailScreen(detailHandler({ "sprints.get": () => UNAVAILABLE }), deviceOf(CACHED));
+    await until(() => expect(host.textContent).toContain("読み直せませんでした"));
+    const notice = [...host.querySelectorAll('[role="status"]')].find((e) => e.textContent?.includes("読み直せませんでした"))!;
+    const rows = stateOf(host, "rows")!;
+    expect(notice.compareDocumentPosition(rows) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(stateOf(host, "error")).toBeNull();
+  });
+});
