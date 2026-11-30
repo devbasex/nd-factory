@@ -15,12 +15,13 @@ import { Loading } from "../ui/loading.tsx";
 import { MoneyText } from "../ui/money-text.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
+import { minorDigitsOf } from "./shared/currency.ts";
 import { projectNameOf } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
+import { INFERENCE_KEYS, PLACE_KEYS } from "./shared/sprint-keys.ts";
 import { useWriter } from "./shared/use-writer.ts";
 import type { SubmitContext, UnconfirmedWrite, WriteOutcome, Writer } from "./shared/write.ts";
-import { INFERENCE_KEYS, minorDigitsOf, PLACE_KEYS } from "./sprint-detail.tsx";
 
 // R4 スプリントを始める。課題の候補から 20 件までを選び、レーンの計画・実行の場所・使える量を見て始める
 // （screens.md の「スプリントを始める」）。始めるはつながってから押す操作で、確定すると R5 へ移る

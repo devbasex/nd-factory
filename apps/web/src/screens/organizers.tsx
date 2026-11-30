@@ -21,10 +21,10 @@ import { ReasonField } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { useScreenRead } from "./shared/read.ts";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
+import { PLACE_KEYS } from "./shared/sprint-keys.ts";
 import { useWriter } from "./shared/use-writer.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 import type { UnconfirmedWrite, WriteOutcome } from "./shared/write.ts";
-import { PLACE_KEYS } from "./sprint-detail.tsx";
 
 // R2 オーガナイザーの一覧と、PC とタブレットの幅の右の段の会話（screens.md の「オーガナイザー（一覧と会話）」）
 

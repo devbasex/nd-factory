@@ -21,7 +21,7 @@ import type { FieldErrors } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, BlindDialog, errorsOf } from "./shared/settings-parts.tsx";
-import { INFERENCE_KEYS, PLACE_KEYS } from "./sprint-detail.tsx";
+import { INFERENCE_KEYS, PLACE_KEYS } from "./shared/sprint-keys.ts";
 
 // R11 実行の場所。チームの既定の実行の場所と推論の手段・持ち込みのキーの一覧・手元のマシンの一覧を出し、持ち主には
 // 変える・キーを足す・外す・手元のマシンを登録する・外すを出す（screens.md の「設定の各画面」の R11 の行）。メンバーには読むだけ。

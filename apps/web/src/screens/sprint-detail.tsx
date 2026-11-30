@@ -14,11 +14,13 @@ import { PendingBadge } from "../ui/pending-badge.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
+import { minorDigitsOf } from "./shared/currency.ts";
 import { type PendingEntry, projectNameOf, ReasonField, usePendingEntry, Waiting, withdrawEntry } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, type ScreenReadView, useScreenRead } from "./shared/read.ts";
 import { readStateBody } from "./shared/read-state.tsx";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
+import { INFERENCE_KEYS, PLACE_KEYS } from "./shared/sprint-keys.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 import { useWriter } from "./shared/use-writer.ts";
 import type { UnconfirmedWrite, WriteOutcome } from "./shared/write.ts";
@@ -66,15 +68,6 @@ const CI_KEYS: Record<NonNullable<Lane["pull_request"]>["ci"], MessageKey> = {
   none: "screens.approvalDetail.ci.none",
 };
 
-export const PLACE_KEYS: Record<Sprint["place"], MessageKey> = {
-  hosted: "screens.sprintDetail.places.hosted",
-  machine: "screens.sprintDetail.places.machine",
-};
-export const INFERENCE_KEYS: Record<Sprint["inference"], MessageKey> = {
-  managed: "screens.sprintDetail.inferences.managed",
-  byok: "screens.sprintDetail.inferences.byok",
-};
-
 const GATE_KEYS: Record<ApprovalRow["gate"], MessageKey> = {
   design: "screens.approvals.kinds.design",
   release: "screens.approvals.kinds.release",
@@ -96,15 +89,6 @@ function uniqueEvents(events: readonly ProgressEvent[]): ProgressEvent[] {
     return true;
   });
 }
-
-// 通貨の最小単位の桁数（ISO 4217 の minor unit。USD は 2、JPY は 0）
-export const minorDigitsOf = (currency: string): number => {
-  try {
-    return new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
-  } catch {
-    return 2;
-  }
-};
 
 // 費用は通貨ごとに最小単位の整数で足してから、金額の部品が受ける単位へ直す。通貨の違う記録を 1 つの額にしない
 function costOf(records: readonly UsageRecord[]): { currency: string; amount: number }[] {

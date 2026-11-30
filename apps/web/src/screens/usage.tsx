@@ -16,11 +16,11 @@ import { MoneyText } from "../ui/money-text.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
+import { minorDigitsOf } from "./shared/currency.ts";
 import type { FieldErrors } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, BlindDialog, errorsOf, ListState, rowsOf } from "./shared/settings-parts.tsx";
-import { minorDigitsOf } from "./sprint-detail.tsx";
 
 // R12 使える量と費用。今月の使った額と上限額・使える量（判定が返す理由）・費用の記録（スプリントごと、新しい順）を出し、
 // 持ち主には月間上限額を変える操作を出す（screens.md の「設定の各画面」の R12 の行）。オフラインでは「読めない」画面。
