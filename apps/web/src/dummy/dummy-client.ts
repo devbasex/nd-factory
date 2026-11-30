@@ -224,7 +224,7 @@ type Reply = { status: number; body: unknown };
 type LoggedEntry = { read: string; targetId: string; entry: AfterEntry };
 
 // 選び方のうち、記録から読む部分
-type LogView = Pick<DummyPick, "after" | "attempt" | "replay">;
+type LogView = Pick<DummyPick, "after" | "afterAll" | "attempt" | "replay">;
 
 type DocTable = Readonly<Record<string, DummyDoc | null>>;
 
@@ -249,6 +249,11 @@ type AfterLog = {
 const UNAVAILABLE = requestProblem("unavailable");
 const emptyState = (): LogState => ({ after: {}, replay: {}, attempts: {} });
 const pairKey = (a: string, b: string) => JSON.stringify([a, b]);
+// after の鍵の読み出しの名前。鍵の形が違えば null
+const readOfPair = (key: string): string | null => {
+  const pair: unknown = JSON.parse(key);
+  return Array.isArray(pair) && typeof pair[0] === "string" ? pair[0] : null;
+};
 
 function isRow(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -335,6 +340,7 @@ function acceptsOn(state: LogState, added: readonly LoggedEntry[], ctx: DummyCon
 function viewOf(state: LogState): LogView {
   return {
     after: (op, targetId) => state.after[pairKey(op, targetId)] ?? [],
+    afterAll: (op) => Object.entries(state.after).flatMap(([k, entries]) => (readOfPair(k) === op ? entries : [])),
     attempt: (key) => state.attempts[key] ?? 1,
     replay: (op, key) => state.replay[pairKey(op, key)] ?? null,
   };
@@ -442,7 +448,7 @@ function withAdded(after: LogState["after"], added: readonly LoggedEntry[]): Log
   return next;
 }
 
-const NO_LOG: LogView = { after: () => [], attempt: () => 1, replay: () => null };
+const NO_LOG: LogView = { after: () => [], afterAll: () => [], attempt: () => 1, replay: () => null };
 
 /**
  * URL の値と書いた後の記録から見本の選び方を組む送り手。読み出しは確定した記録を読み、書き込みは記録を通して送る。

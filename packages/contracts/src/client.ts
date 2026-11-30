@@ -57,7 +57,8 @@ export type DummyRole = "owner" | "member";
 // 読み出しの側は、作った行の見本を成功の結果の ID で引く（結果の ID ごとに記録する組では、組の中の何件目かはいつも 1 のため）
 export type AfterEntry = { write: string; discriminator?: DiscriminatorValue } & ({ kind: "create"; nth: number; resultId: string } | { kind: "modify"; rowId: string });
 
-// 要求ごとの見本の選び方。after は読み出しの名前と対象の ID の組の記録の並び（成功した順）、attempt は冪等の鍵ごとの今の送信が何回目か（1 から）、
+// 要求ごとの見本の選び方。after は読み出しの名前と対象の ID の組の記録の並び（成功した順）、afterAll はその読み出しのすべての組の記録を
+// 組を初めて記録した順につないだ並び（アイテムに対象の ID が無い一覧の読み出しが使う）、attempt は冪等の鍵ごとの今の送信が何回目か（1 から）、
 // replay は操作の名前と冪等の鍵の組で前の要求が確定したときの再送の記録（dummyReplayOf が作るもの。無ければ null）を返す。API と同じく操作ごとに照らすため、
 // 別の操作が同じ鍵で確定した結果は返さない。記録と数えは呼び手（ダミーのクライアント）が持つ
 export type DummyPick = {
@@ -66,6 +67,7 @@ export type DummyPick = {
   failure: string | null;
   offline: boolean;
   after: (op: string, targetId: string) => readonly AfterEntry[];
+  afterAll: (op: string) => readonly AfterEntry[];
   attempt: (key: string) => number;
   replay: (op: string, key: string) => DummyReplay | null;
 };
@@ -380,6 +382,12 @@ function pickRead(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPic
   // 対象の ID は、プロジェクト別の見本を選んだならそのプロジェクトの ID を先に、続けてアイテムの文字列の項目のどれか。記録のある最初の組を使う
   const strings = isRow(item) ? Object.values(item).filter((v): v is string => typeof v === "string") : [];
   const ids = project === null ? strings : [project, ...strings];
+  // アイテムに対象の ID が無い一覧（本人の所属を返す teams.list など）は、その読み出しのすべての組の記録を当てる。
+  // 行を作った組（作ったチームの ID など）をアイテムで指せないため、組で引くと書いた後の行が出ない
+  if (ids.length === 0 && op.verb === "list") {
+    const applied = applyAfter(doc, op, base, pick.afterAll(op.name), ops, "", null);
+    return { status: 200, body: applied ?? base };
+  }
   for (const id of ids) {
     const entries = pick.after(op.name, id);
     if (entries.length === 0) continue;
