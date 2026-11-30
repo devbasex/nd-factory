@@ -20,6 +20,7 @@ import { type PendingEntry, projectNameOf, ReasonField, usePendingEntry, withdra
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
+import { ActionNotes, BlindDialog } from "./shared/settings-parts.tsx";
 
 // R8 プロジェクトの設定。名前・リポジトリ（主・サブ）・割り当てたチーム・移す先と状態（screens.md の「設定の各画面」の R8 の行）。
 // オフラインでは「読めない」画面で、つながっていない端末で開いても中身を出さない。割り当てを移す・取り下げる・閉じるは
@@ -413,18 +414,7 @@ export function ProjectSettingsScreen({ client, io, frame, params }: RouteScreen
             {t("screens.projectSettings.states.created")}
           </p>
         ) : null}
-        {action.note === null ? null : (
-          <p className="nd-note" role={action.note.alert ? "alert" : "status"} data-part="note">
-            {t(action.note.key)}
-          </p>
-        )}
-        {action.left === null ? null : (
-          <p>
-            <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={action.recheck}>
-              {t("write.resume.recheck")}
-            </Button>
-          </p>
-        )}
+        <ActionNotes action={action} online={online} />
         <NameSection key={`${project.project_id}:${project.version}`} project={project} owner={owner} action={action} online={online} />
         <RepositoriesSection project={project} repositories={detail.repositories} owner={owner} action={action} client={client} io={io} returnTo={returnTo} />
         <AssignmentSection
@@ -445,14 +435,7 @@ export function ProjectSettingsScreen({ client, io, frame, params }: RouteScreen
     <>
       <TopBar title={t("routes.projectSettings.title")} description={project?.name ?? projectNameOf(frame, projectId)} />
       {body}
-      <ConfirmDialog
-        open={action.blind}
-        title={t("write.blind.title")}
-        body={t("write.blind.body")}
-        confirmLabel={t("write.blind.action")}
-        onConfirm={action.sendBlind}
-        onClose={action.dropBlind}
-      />
+      <BlindDialog action={action} />
     </>
   );
 }
