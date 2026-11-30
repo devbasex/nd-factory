@@ -477,9 +477,13 @@ classDiagram
 
 満たす決定: 決定 48・91・99。不変条件 I3・I16。全体の要求の受け入れ条件 S8-1
 
-保存先は `packages/core`（`auth`）。`authenticate` と `idempotencyPrincipalKey` は #2 で実装済みである。残る作業は、ログインをつなぐ照合の `verifyLoginToLink` と、`sessions.create`・`logins.*` のハンドラーで、どちらも [利用者とチームの課題（#4）](https://github.com/devbasex/nd-factory/issues/4) が実装する。
+保存先は `packages/core`（`auth`）。`authenticate` と `idempotencyPrincipalKey` は #2 で実装済みである。ただし、下の表の照合と関数は未実装で、残る作業である。
 
-手元のマシン（`machine`）の認証の仕様は、この節では登録の token の照合までである。DPoP の proof の照合と応答の署名（[手元のマシンの守り](machine.md) の決定 163・165。不変条件 I25）は、#7 の詳細設計で足す。
+| 残る作業（未実装） | 実装する課題 |
+| --- | --- |
+| ログインをつなぐ照合の `verifyLoginToLink` と、`sessions.create`・`logins.*` のハンドラー | [利用者とチームの課題（#4）](https://github.com/devbasex/nd-factory/issues/4) |
+| 手元のマシン（`machine`）の DPoP の proof の照合と応答の署名（[手元のマシンの守り](machine.md) の決定 163・165。不変条件 I25）。この節の仕様は登録の token の照合までで、残りは #7 の詳細設計で足す | [手元のマシンの課題（#7）](https://github.com/devbasex/nd-factory/issues/7) |
+| オーガナイザーのレーンの token の照合。`/mcp` では、照合を通した token からオーガナイザー専用の委任を主体にする（[API の設計の「認証と主体」](api.md#認証と主体)・[「MCP」](api.md#mcp)）。この節の仕様には含めず、#10 の詳細設計で足す | [AI のオーガナイザーの課題（#10）](https://github.com/devbasex/nd-factory/issues/10) |
 
 ### 関数の仕様
 
@@ -526,7 +530,7 @@ classDiagram
 | --- | --- | --- |
 | `authenticate` | エンドポイント `user` で、token が 3 つの部分の JWT | Cognito の access token として、`aws-jwt-verify` の Cognito の検証（決定 48・LIB41）で署名（`kid` の公開鍵、RS256）・発行元・`client_id`・`token_use` が `access` を照合し、期限（`exp` は必須）と `nbf` はほかの token と同じく注入した時計だけで照合する（`aws-jwt-verify` は時計を受けず実時刻で照合するため、その照合を `graceSeconds` を無限にして止める）。ただし `req.operation` が `sessions.delete` のときだけは、`exp` を過ぎた token も、注入した時計で `exp` から `SESSION_DELETE_EXPIRED_GRACE_MS` の内なら期限で断たず、下の照合（取り消しの行・対応の行）へ進める（期限切れの access token しか持たず、refresh token でも取り直せない端末が、そのセッションの取り消しの行を API の側で確定できるようにするため。この操作が書くのはリクエストのセッション自身の取り消しの行だけで、ほかの書き込みと読み出しは渡らない）。公開鍵のキャッシュは組み込みの `SimpleJwksCache` と `SimplePenaltyBox` を既定のまま使い、取得側 `SimpleFetcher` に方針 `http-idp-keys` の `responseTimeout` だけを渡す。`username` と `auth_time`（有限の数）と `origin_jti`（空でない文字列）も必須にし、どれかが無いか形が違えば `unauthorized`。これらはどれも署名を検証した後の claim から採り、ヘッダーや本文から採らない。通れば `sub` で [Cognito の主体の対応の行](data.md#cognito-の主体の対応の行)（`COGNITO#<sub>` / `COGNITO`）と [セッションの取り消しの行](data.md#セッションの取り消しの行)（`COGNITO#<sub>` / `REVOKED#<origin_jti>`）を強整合で並べて読み、取り消しの行があれば `session_ended`（サインアウトしたセッション）。ただし `req.operation` が `sessions.delete` のときは取り消しの行で断たず、戻り値の `sessionRevokedAt` にその `revoked_at` を入れて下の照合へ進む（ハンドラーは行を書かずにその `revoked_at` を成功で返す）。対応の行があり token の `auth_time` が行の `bound_auth_time` 以後なら人（利用者の ID・Cognito の `sub`・`sessionId` に `origin_jti`・`boundAuthTime` に行の `bound_auth_time`・`authTime` に token の `auth_time`）。`bound_auth_time` より前なら、結ぶ前のサインインのセッションの token として `session_ended`。行が無ければ、操作が `sessions.create` のときだけ、`auth_time` が `LOGIN_BIND_FRESH_MS` の内であることを照合し、検証した `username` で利用者プールを読んで（`AdminGetUser`）利用者があり属性 `sub` が token と同じことと、属性 `identities` の IdP と主体を得て、「まだ結んでいない人」（`newcomer`。その値を持つ）にする。そのハンドラーはリクエストの本文でなくこの値で利用者とログインの行を作り（IdP の主体の一意の行が別の `cognito_sub` を持てば、ログインの付け替え。[データの文書の Cognito の主体の対応の行](data.md#cognito-の主体の対応の行)）、対応の行を「無いこと」を条件に書く。`sessions.create` の照合に外れた（新しさの境を越えた・利用者プールに利用者が無い・別の `sub` が返る・IdP の主体を引けない）主体は `unauthorized`（利用者が無いか別の `sub` が返るのは、外したログインの古い token に当たる）。行が無くほかの操作を呼んだ主体は `session_ended`（外したログインのセッションの token は、取り直しても通らない）。署名と claim と期限（`sessions.delete` は猶予の内）を通した後に、取り消しの行がある（`sessions.delete` を除く）・対応の行が無い（`sessions.create` を除く）・`auth_time` が `bound_auth_time` より前、のどれかで断つときは、`unauthorized` でなく `session_ended` を返す（[API の文書の 401 の本文](api.md#エラーの形)）。`sessions.create` の照合の外れは `unauthorized` のまま（セッションが断たれた証にならない） |
 | `authenticate` | エンドポイント `user` か `mcp` で、token が `ndfd_` で始まる | 委任として、中の利用者と委任の ID で行を強整合で読み、秘密の部分の SHA-256 を一定時間で比べ、期限と取り消しを照合する。入口はエンドポイントで `API` か `MCP` |
-| `authenticate` | エンドポイント `mcp` で、token が JWT | `unauthorized` |
+| `authenticate` | エンドポイント `mcp` で、token が JWT（オーガナイザーのレーンの token を除く。この token の照合は上の残る作業） | `unauthorized` |
 | `authenticate` | エンドポイント `runner` | Ed25519 の JWT で宛先「レーン」。引き換えの HTTP のルートだけ交換用トークン、ほかはレーンの token。レーンの行が終わっていないことと世代の番号とプロジェクトを照合し、交換用トークン はレーンの行がその世代を引き換え済みと記していれば `unauthorized`。`authenticate` は読んで拒否するだけで、1 回だけを守るのは引き換えのハンドラーが返す値と同じ `writeAtomically` に入れる条件付き書き込みで、条件は、レーンが終わっておらず（終了・取り消し済みでない）、今の世代が token の世代と同じで、その世代を引き換え済みと記していないこと（認証の読みの後の取り消しと世代の進みも断つ）。満たすときだけ引き換え済みと記す（記した時刻も持つ）。条件に外れれば値を返さずに `unauthorized`。引き換え済みと記した後にレスポンスを失ったタスクは、送り直しても `unauthorized` で接続の情報を受けられない。接続の情報は再開のために保存しない（平文で残さない）。レスポンスを失ったレーンを起こし直す手順は実行の課題（#6）が決める |
 | `authenticate` | エンドポイント `machine` で、token が `ndfm_` で始まる | 中のチームとマシンの ID で行を強整合で読み、要約を一定時間で比べ、取り消しと期限を照合する |
 | `authenticate` | エンドポイント `github` | `Authorization` を読まず、本文の HMAC-SHA256 をシークレットの値と一定時間で比べる。本文は受けたままのバイト列で受け、エンドポイントが文字列に直さない（API Gateway の base64 の本文は base64 から戻す） |
@@ -580,11 +584,20 @@ classDiagram
 
 満たす決定: 決定 49・53・57・91。不変条件 I2。全体の要求の受け入れ条件 S7-2
 
-保存先は `packages/core`（`authorize`）。判定の関数は #2 で実装済みである。残る作業は、読み手の中身（各コンテキストの課題）と、下の設置の段階による扱いである。
+保存先は `packages/core`（`authorize`）。判定の関数は #2 で実装済みである。ただし、下の表の中身と判定は未実装で、残る作業である。
+
+| 残る作業（未実装） | 実装する課題 |
+| --- | --- |
+| 読み手（`ScopeReader`）の中身 | 各コンテキストの課題 |
+| DB セットアップ関数の 3 つの処理を通す判定（下の「処理の手順」）。今の `authorize` は、この主体をすべて `scope_insufficient` で拒む | [実行の課題（#6）](https://github.com/devbasex/nd-factory/issues/6) |
+| オーガナイザー専用の委任をふつうの委任と見分け、[全体の設計](overview.md) の不変条件 I24 の操作（`questions.answer`、会話への書き込みなど）を拒む判定。今の `authorize` と主体の型には、この区別が無い。I24 は拒む操作の一部を設置の段階で変えるが、段階を認可へつなぐまで（下の #181）は、段階 `human` の範囲で拒む | [AI のオーガナイザーの課題（#10）](https://github.com/devbasex/nd-factory/issues/10) |
+| 設置の段階による扱い（下の段落） | [段階を決める 2 つの設定キーを認可へつなぐ課題（#181）](https://github.com/devbasex/nd-factory/issues/181) |
 
 この節の仕様は、設置の段階を問わず、委任の `human_only` の確定を拒む。[API の設計の「人の確定の段階」](api.md#人の確定の段階) は、段階 `ai` の設置では委任にも確定を認めるとしている。運用する環境でどうするかは [未決 R1](../requirements.md#r1-の内容) で決める。
 
-設置の段階による認可の違いは、[段階を決める 2 つの設定キーを認可へつなぐ課題（#181）](https://github.com/devbasex/nd-factory/issues/181) で足す。段階 `ai` の設置で `human_only` の操作を扱う規則は、API の設計の中でも食い違う。MCP のツールに出すかと、委任の呼び出しを 403 で拒むかの 2 点である。この食い違いは [規則を 1 つにそろえる課題（#182）](https://github.com/devbasex/nd-factory/issues/182) で扱う。
+R1 が決まるまでは、段階 `ai` の設置でも、委任に確定を許す認可は足さない。R1 で決まった内容を、[段階を決める 2 つの設定キーを認可へつなぐ課題（#181）](https://github.com/devbasex/nd-factory/issues/181) で足す。
+
+段階 `ai` の設置で `human_only` の操作を扱う規則は、API の設計の中でも食い違う。MCP のツールに出すかと、委任の呼び出しを 403 で拒むかの 2 点である。この食い違いは [規則を 1 つにそろえる課題（#182）](https://github.com/devbasex/nd-factory/issues/182) で扱う。
 
 ### 関数の仕様
 
@@ -826,7 +839,7 @@ classDiagram
 | 関数 | 失敗 | 原因 | 検出する場所 | 扱い | 利用者に見える出力と終了コード | 後始末と再実行の可否 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `createMcpServer` | JSON-RPC の形のエラー・知らない方法・知らないツール・ツール入力の外枠の形式エラー（`items` が配列でない・`MAX_ITEMS` を越える） | 呼び出し元のエラー | SDK のリクエストの読みと、SDK に登録した入力の形の照合し | SDK が JSON-RPC のエラーを返す（形のエラーは `-32700`・`-32600`、知らない方法は `-32601`、知らないツールと入力のエラーは `-32602`）。アイテムの形はここで照合しない | JSON-RPC のエラーレスポンス。HTTP の状態は SDK の決まりに従う。`serveMcp` が要約のレコードを 1 件書く | 後始末なし。呼び出し元が直して送り直せる |
-| `serveMcp` | token が無い・委任の token でない・照合に外れる | 呼び出し元のエラーか古い token（Cognito の token を `/mcp` へ送るなど） | SDK へ渡す前の `authenticate` | 呼び出し元へ返す（SDK へ渡さない） | リクエスト全体の 401 `unauthorized`。主体の無い記録のレコードを 1 件 | 後始末なし。委任の token で再実行できる |
+| `serveMcp` | token が無い・委任の token でない（オーガナイザーのレーンの token を除く。この token の照合は「認証」の節の残る作業）・照合に外れる | 呼び出し元のエラーか古い token（Cognito の token を `/mcp` へ送るなど） | SDK へ渡す前の `authenticate` | 呼び出し元へ返す（SDK へ渡さない） | リクエスト全体の 401 `unauthorized`。主体の無い記録のレコードを 1 件 | 後始末なし。委任の token で再実行できる |
 | `serveMcp` | 認証の依存先に届かない | ネットワーク・依存先の障害 | `authenticate` の `unavailable` | 呼び出し元へ返す（SDK へ渡さない） | リクエスト全体の 503 `unavailable`。記録のレコードを試み、書けなくても 503 のまま | 再実行できる |
 | `serveMcp` | `dispatch` を通らなかったレスポンスの要約のレコードを書けない | テーブルに届かない | `appendAudit` の失敗 | SDK のレスポンスを捨てて呼び出し元へ返す | リクエスト全体の 503 `audit_unavailable`（ツールの一覧などの値を返さない） | 何も書いていない。再実行できる |
 | `dispatch` | リクエスト全体の形のエラー | 本文のエラー | `readHttpCall` の戻り値。MCP の入口では `arguments.items` の空と同じ対象の重なりを `dispatch` が `readHttpCall` と同じ順で照合する | 呼び出し元へ返す | リクエスト全体の 400 と理由のコード（MCP では `writeMcpResponse` が `isError: true` にする）。記録のレコードを 1 件書く | 後始末なし |
