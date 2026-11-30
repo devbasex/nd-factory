@@ -263,6 +263,26 @@ describe("authorize: チームと本人の対象", () => {
     }
   });
 
+  it("委任は、プロジェクトを今 1 件も割り当てていないチームを指す読み出しを、席があっても 404 にする（本人は席で通す）", async () => {
+    const table = fakeTable();
+    // MEMBER はチーム A・B に席を持つ。チーム A にはプロジェクトを割り当てていない
+    seedWorld(table, {
+      seats: [
+        { teamId: TEAM_A, userId: MEMBER, role: "member" },
+        { teamId: TEAM_B, userId: MEMBER, role: "member" },
+      ],
+      projects: [{ projectId: P_B, teamId: TEAM_B }],
+    });
+    const scope = fakeScope(table);
+    for (const name of ["usage.get", "execution_settings.get"]) {
+      const op = operationByName(name)!;
+      // チーム B のプロジェクトだけに絞った委任は、プロジェクトが 0 件のチーム A を読めない
+      expect(items(await authorize(delegation(MEMBER, [P_B], "read"), op, [{ team_id: TEAM_A }], scope))).toEqual([NOT_FOUND]);
+      expect(items(await authorize(delegation(MEMBER, [P_B], "read"), op, [{ team_id: TEAM_B }], scope))).toEqual([{ decision: "allow", projectId: null, role: "member" }]);
+      expect(items(await authorize(human(MEMBER), op, [{ team_id: TEAM_A }], scope))).toEqual([{ decision: "allow", projectId: null, role: "member" }]);
+    }
+  });
+
   it("本人の対象は本人だけが見え、ほかの人は 404", async () => {
     const table = world();
     const scope = fakeScope(table);
