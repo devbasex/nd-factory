@@ -14,7 +14,7 @@
 | --- | --- |
 | `docs/design/execution.md` | 「1 つのレーンの中の課題」（照合で読む ID）、「守り: 承認ゲートを無効にさせない」（許可の設定・読む時点・処理の流れ・判定の例・固定の点で確認したこと）、「答えの送達」、「レーンの状態」、「通知」、「設定の値」、「外部の調査」、「確認できなかったこと」、「決定の記録」（決定 109〜112・117）、「未確認のまま残ること」 |
 | `docs/design/api.md` | `/v1/runner/answers/list`（2 つの表）と `/v1/runner/answer_deliveries/create` の `delivered_seqs` の形 |
-| `docs/design/data.md` | 「進行テーブルの DB」の持ち主と権限（用意の手順 6）。「承認の依頼」の表に `progress_machine_id` の列と、同じ列を持つ「問い」の表 |
+| `docs/design/data.md` | 「進行テーブルの DB」の持ち主と権限と `search_path`（用意の手順 6）、表の移行（「スキーマのバージョンと移行方法」の行とプロジェクトのレコードの列）。「承認の依頼」の表に `progress_machine_id` の列と、同じ列を持つ「問い」の表 |
 | `docs/design/overview.md` | 不変条件の表とテストの表の I4・I5 の行 |
 | `docs/design/screens.md` | 「スプリントの詳細」の「止まった理由」 |
 
@@ -39,7 +39,7 @@
 ### Task 3: API とデータの設計で、届いた答えの番号の組と、進行テーブルの DB の権限を直す
 
 - **対象ファイル:** `docs/design/api.md`、`docs/design/data.md`
-- **変更内容:** `api.md` の 2 つのルートの `delivered_seqs` を、`progress_machine_id` と `seq` の組にする。`data.md` の「承認の依頼」の表に `progress_machine_id` の列（文字列。NULL を許す。区間の報告から作る時に書く）を足し、同じ列を持つ「問い」の表を足す。「進行テーブルの DB」の表の「単位」の行と用意の手順 6 を、進行テーブルの表の持ち主を管理の役割にする形へ直す。レコードの形のコード（`decisions.ts`）と DB セットアップ関数（`provision.ts`）は #6 が直す
+- **変更内容:** `api.md` の 2 つのルートの `delivered_seqs` を、`progress_machine_id` と `seq` の組にする。`data.md` の「承認の依頼」の表に `progress_machine_id` の列（文字列。NULL を許す。区間の報告から作る時に書く）を足し、同じ列を持つ「問い」の表を足す。「進行テーブルの DB」の表の「単位」の行と用意の手順 6 を、進行テーブルの表を管理の役割が持つスキーマ `nd_progress` に置く形へ直す。役割の既定の `search_path`（`"$user", nd_progress`）と、ランナーが接続のときに指定する順も書く。「スキーマのバージョンと移行方法」の「進行テーブルの DB」の行を、固定の点を付け替えたときの表の移行の決まりに置き換え、表を移す契機と、そろえた表の定義の版の列を足す。レコードの形のコード（`decisions.ts`）と DB セットアップ関数（`provision.ts`）は #6 が直す
 - **満たす受け入れ条件:** 4・5
 - **進め方:** 読み合わせ。実行の設計の「答えの送達」と、組の書き方が同じことを確かめる
 
