@@ -33,6 +33,12 @@ export type ListResult<T> =
 
 type Snapshot = { kind: SnapshotKind; targetId: string; value: unknown };
 
+// 場所の一覧の写し。名前は、つながらない画面がプロジェクトの名前を出すのに使う（screens.md の「端末に保存するもの」）
+export type PlacesSnapshot = {
+  teams: { id: string }[];
+  projects: { project_id: string; team_id: string; name?: string }[];
+};
+
 export type ScreenRead =
   | {
       kind: "ok";
@@ -53,7 +59,7 @@ export type ReadTicket = { fetchSeq: number; generation: number | null; owner: S
 
 // 読み出しの形は操作を持つ課題が決めるので、関数で受け取る
 export type SyncReaders = {
-  projects(owner: Owner): Promise<ListResult<{ id: string; teamId: string }>>;
+  projects(owner: Owner): Promise<ListResult<{ id: string; teamId: string; name?: string }>>;
   teams(owner: Owner): Promise<ListResult<{ id: string }>>;
   transfers(owner: Owner, teamId: string): Promise<ListResult<{ id: string }>>;
   screen(owner: Owner): Promise<ScreenRead>;
@@ -184,9 +190,9 @@ export function createSync(d: SyncDeps): Sync {
     }
     const visible = projects.items.filter((p) => plan.authz.allowedProjectIds.includes(p.id));
     const teamIds = read.teams?.ids ?? [...new Set(visible.map((p) => p.teamId))];
-    const places = {
+    const places: PlacesSnapshot = {
       teams: teamIds.map((id) => ({ id })),
-      projects: visible.map((p) => ({ project_id: p.id, team_id: p.teamId })),
+      projects: visible.map((p) => ({ project_id: p.id, team_id: p.teamId, name: p.name })),
     };
     // 場所の一覧は新しい記録に合わせて作ったので、古い記録とは照合しない
     const write = await d.cache.prepareReplace({ ...guard, authz: null }, "places", "places", places, listedSeq);

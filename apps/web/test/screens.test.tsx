@@ -980,7 +980,7 @@ const WAITING = [...allRows(approvalsListDoc), ...allRows(questionsListDoc)].sor
 );
 const idOfWaiting = (row: Record<string, unknown>) => (row["approval_id"] ?? row["question_id"]) as string;
 
-type R16Options = { fail?: (name: string, project: string) => boolean; empty?: readonly string[]; device?: ScreenDevice; now?: number };
+type R16Options = { fail?: (name: string, project: string) => boolean; empty?: readonly string[]; device?: ScreenDevice; now?: number; self?: string | null };
 
 function approvalsScreen(options: R16Options = {}) {
   const calls: { name: string; items: readonly Record<string, unknown>[] }[] = [];
@@ -1010,7 +1010,7 @@ function approvalsScreen(options: R16Options = {}) {
       io={chatIo(options.device ?? null, options.now)}
       role="unknown"
       frame={FRAME}
-      self={SAMPLE_SELF_ID}
+      self={options.self === undefined ? SAMPLE_SELF_ID : options.self}
       params={{}}
       projects={async () => ({ kind: "ok", items: PROJECT_ROWS, date: null })}
     />,
@@ -1125,6 +1125,48 @@ describe("承認待ちの一覧（R16）", () => {
     const { host } = approvalsScreen({ empty: ["organizers.list", "approvals.list", "questions.list", "sprints.list"] });
     await until(() => expect(host.querySelector('[data-state="empty"]')).not.toBeNull());
     expect(sectionsIn(host)).toEqual([]);
+  });
+
+  it("つながっていなければ、場所の一覧の写しからプロジェクトの名前と絞り込みを出す", async () => {
+    const snapshots = new Map<string, unknown>([
+      ["places/places", { teams: [], projects: PROJECT_ROWS.map((p) => ({ project_id: p.project_id, team_id: p.team_id, name: p.name })) }],
+      ...PROJECT_ROWS.map(
+        (p) => [`approvals-list/waiting:${p.project_id}`, { "approvals.list": rowsByProject(approvalsListDoc, { project_ids: [p.project_id] }) }] as const,
+      ),
+    ]);
+    const device = {
+      readSnapshot: async (kind: string, targetId: string) => {
+        const value = snapshots.get(`${kind}/${targetId}`);
+        return value === undefined ? { kind: "none" } : { kind: "value", value, receivedAt: NOW, generation: 0 };
+      },
+      pending: async () => [],
+      subscribe: () => () => {},
+    } as unknown as ScreenDevice;
+    const { host } = render(
+      <ApprovalsScreen
+        client={{ call: vi.fn() } as unknown as RouteClient<"R16">}
+        io={{ ...chatIo(device), online: () => false }}
+        role="unknown"
+        frame={FRAME}
+        self={SAMPLE_SELF_ID}
+        params={{}}
+        projects={async () => ({ kind: "temporary" })}
+      />,
+    );
+    const approvals = allRows(approvalsListDoc);
+    await until(() => expect(host.querySelector("select")).not.toBeNull());
+    for (const row of approvals) {
+      const name = PROJECT_ROWS.find((p) => p.project_id === row["project_id"])!.name;
+      expect(host.querySelector(`[data-row="${row["approval_id"] as string}"]`)?.textContent).toContain(name);
+    }
+  });
+
+  it("自分の利用者の ID が無ければ、organizers.list を読まず、止まったオーガナイザーの節を「読めませんでした」にする", async () => {
+    const { host, calls } = approvalsScreen({ self: null });
+    await until(() => expect(rowIdsIn(host, "waiting")).toEqual(WAITING.map(idOfWaiting)));
+    expect(host.querySelector('[data-section="stopped"]')?.textContent).toContain("読めませんでした");
+    expect(rowIdsIn(host, "stopped")).toEqual([]);
+    expect(calls.filter((c) => c.name === "organizers.list")).toEqual([]);
   });
 
   it("プロジェクトで絞ると、そのプロジェクトの行だけを出す", async () => {

@@ -215,6 +215,17 @@ describe("そろえ方", () => {
     t.db.close();
   });
 
+  it("場所の一覧の写しは、プロジェクトの名前を持つ", async () => {
+    const t = await setup();
+    t.readers.projects = async () => found([{ id: "p-example", teamId: "t-a", name: "acme-web" }]);
+    await t.sync.runOnce();
+    expect((await t.cache.read("places", "places"))?.value).toEqual({
+      teams: [{ id: "t-a" }],
+      projects: [{ project_id: "p-example", team_id: "t-a", name: "acme-web" }],
+    });
+    t.db.close();
+  });
+
   it("前の回の場所の一覧にあったプロジェクトを失うと、場所の一覧を置き換えて失効を反映する", async () => {
     const t = await setup();
     t.readers.projects = async () => found([{ id: "p-example", teamId: "t-a" }, { id: "p-lost", teamId: "t-a" }]);

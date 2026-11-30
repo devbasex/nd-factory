@@ -4,6 +4,7 @@ import type { ListRow, PagesRead, RouteClient, RouteScreenProps } from "../app/o
 import { useI18n } from "../i18n/context.ts";
 import { formatElapsed } from "../i18n/format.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
+import type { PlacesSnapshot } from "../offline/sync.ts";
 import { routePath } from "../routes/route-table.ts";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
@@ -26,38 +27,25 @@ export type ProjectsSource = () => Promise<PagesRead<ListRow<"projects.list">>>;
 
 export type ApprovalsScreenProps = RouteScreenProps<"R16"> & { projects: ProjectsSource };
 
-type WaitingRow = {
-  project_id: string;
-  organizer_title: string | null;
-  issues: readonly string[];
-  title: string;
-  state: string;
-  waiting_since: string | null;
-};
-type ApprovalRow = WaitingRow & { approval_id: string; gate: "design" | "release" | "redline" | "issue_request" };
-type QuestionRow = WaitingRow & { question_id: string };
-type SprintRow = {
-  sprint_id: string;
-  project_id: string;
-  title: string;
-  state: "running" | "finished" | "stopped" | "canceled";
-  lanes: { finished: number; total: number };
-  phase: string | null;
-  updated_at: string;
-};
-type StoppedRow = {
-  organizer_id: string;
-  project_id: string;
-  title: string;
-  state: string;
-  stop_reason: string | null;
-  stopped_at: string | null;
-  created_by: string;
-};
-type NoticeRow = { notice_id: string; target_id: string; read_at: string | null };
+// 行の型と値の並びは、操作の定義（packages/contracts）から引く
+type ApprovalRow = ListRow<"approvals.list">;
+type QuestionRow = ListRow<"questions.list">;
+type SprintRow = ListRow<"sprints.list">;
+type StoppedRow = ListRow<"organizers.list">;
+type NoticeRow = ListRow<"notices.list">;
+// 承認の依頼と問いに共通の項目
+type WaitingRow = Pick<ApprovalRow, "project_id" | "organizer_title" | "issues" | "title" | "state" | "waiting_since">;
 
 // 人を待つもの 1 件。承認の依頼と問いを同じ並びにする
 type Waiting = WaitingRow & { id: string; kind: MessageKey; to: string };
+
+// 読めた結果は操作の名前を鍵にした値で届く。行の型は鍵の操作で決める
+function rowsOf<N extends "approvals.list" | "questions.list" | "sprints.list" | "organizers.list" | "notices.list">(
+  parts: Readonly<Record<string, unknown>>,
+  op: N,
+): ListRow<N>[] {
+  return (parts[op] ?? []) as ListRow<N>[];
+}
 
 const GATE_KEYS: Record<ApprovalRow["gate"], MessageKey> = {
   design: "screens.approvals.kinds.design",
@@ -94,6 +82,9 @@ const SPRINT_BADGES: Record<"running" | "stopped", { tone: StatusBadgeProps["ton
 
 type Names = ReadonlyMap<string, string>;
 
+// 見られるプロジェクトが無いものとして読む。何も送らない
+const noProjects = async (): Promise<ProjectsCheck> => ({ kind: "ok", projectIds: [] });
+
 function ProjectName({ names, id }: { names: Names; id: string }) {
   const name = names.get(id);
   return name === undefined ? null : <span className="nd-note">{name}</span>;
@@ -116,9 +107,9 @@ function valueOf<T>(read: ScreenReadView<T>): T | null {
   return null;
 }
 
-// 見られるプロジェクトを読み、名前を覚える。404（denied）は「見つからない」を出すために覚える
+// 見られるプロジェクトを読み、名前を覚える。読めるまで names は null。404（denied）は「見つからない」を出すために覚える
 function useProjects(projects: ProjectsSource) {
-  const [names, setNames] = useState<Names>(new Map());
+  const [names, setNames] = useState<Names | null>(null);
   const [denied, setDenied] = useState(false);
   const check = useCallback(async (): Promise<ProjectsCheck> => {
     const read = await projects();
@@ -128,6 +119,30 @@ function useProjects(projects: ProjectsSource) {
     return { kind: "ok", projectIds: read.items.map((p) => p.project_id) };
   }, [projects]);
   return { names, denied, check };
+}
+
+const NO_NAMES: Names = new Map();
+
+// 場所の一覧の写しのプロジェクトの名前。projects.list を読めていない間（オフラインを含む）に使う。
+// 出している行が変わるたびに読み直す
+function useStoredNames(device: ApprovalsScreenProps["io"]["device"], rows: string): Names {
+  const [names, setNames] = useState<Names>(NO_NAMES);
+  useEffect(() => {
+    if (device === null) return;
+    let alive = true;
+    void device.readSnapshot("places", "places").then(
+      (found) => {
+        if (!alive) return;
+        const listed = found.kind === "value" ? (found.value as PlacesSnapshot).projects : [];
+        setNames(new Map(listed.flatMap((p) => (p.name === undefined ? [] : [[p.project_id, p.name] as const]))));
+      },
+      () => {},
+    );
+    return () => {
+      alive = false;
+    };
+  }, [device, rows]);
+  return names;
 }
 
 // 確定待ちの対象の ID。端末のデータを使えないときは無い。出している行が変わるたびに読み直す
@@ -151,7 +166,7 @@ function usePendingTargets(device: ApprovalsScreenProps["io"]["device"], rows: s
 
 export function ApprovalsScreen({ client, io, self, projects }: ApprovalsScreenProps) {
   const { t, locale, timeZone } = useI18n();
-  const { names, denied, check } = useProjects(projects);
+  const { names: listedNames, denied, check } = useProjects(projects);
   const [only, setOnly] = useState("");
 
   const spec = useMemo(
@@ -165,14 +180,15 @@ export function ApprovalsScreen({ client, io, self, projects }: ApprovalsScreenP
       offline: "readable",
       returnTo: "/approvals",
       select: (parts) => ({
-        approvals: (parts["approvals.list"] ?? []) as ApprovalRow[],
-        questions: (parts["questions.list"] ?? []) as QuestionRow[],
-        sprints: (parts["sprints.list"] ?? []) as SprintRow[],
+        approvals: rowsOf(parts, "approvals.list"),
+        questions: rowsOf(parts, "questions.list"),
+        sprints: rowsOf(parts, "sprints.list"),
       }),
     }),
     [check],
   );
-  // 止まったオーガナイザーは補助の読み出しで、読めなくてもほかの節を出す
+  // 止まったオーガナイザーは補助の読み出しで、読めなくてもほかの節を出す。
+  // 自分の利用者の ID が無ければ、他人のものを読んで写しに置かないように、どのプロジェクトも読まない
   const stoppedSpec = useMemo(
     (): ReadSpec<"R16", StoppedRow[]> => ({
       reads: [
@@ -182,10 +198,10 @@ export function ApprovalsScreen({ client, io, self, projects }: ApprovalsScreenP
           perProject: { kind: "organizers", prefix: "stopped-mine" },
         },
       ],
-      perProject: { projects: check },
+      perProject: { projects: self === null ? noProjects : check },
       offline: "readable",
       returnTo: "/approvals",
-      select: (parts) => (parts["organizers.list"] ?? []) as StoppedRow[],
+      select: (parts) => rowsOf(parts, "organizers.list"),
     }),
     [check, self],
   );
@@ -195,7 +211,7 @@ export function ApprovalsScreen({ client, io, self, projects }: ApprovalsScreenP
       snapshot: { kind: "notices", targetId: "all" },
       offline: "readable",
       returnTo: "/approvals",
-      select: (parts) => (parts["notices.list"] ?? []) as NoticeRow[],
+      select: (parts) => rowsOf(parts, "notices.list"),
     }),
     [],
   );
@@ -208,7 +224,7 @@ export function ApprovalsScreen({ client, io, self, projects }: ApprovalsScreenP
   useVisibleReload(noticeRead.reload, io);
   const writer = useWriter(client, io, { returnTo: "/approvals" });
 
-  const notices = valueOf(noticeRead) ?? [];
+  const notices: readonly NoticeRow[] = valueOf(noticeRead) ?? [];
   const unread = new Map<string, string[]>();
   for (const n of notices) if (n.read_at === null) unread.set(n.target_id, [...(unread.get(n.target_id) ?? []), n.notice_id]);
   // 既読にした通知。同じ行を押し直しても送り直さない
@@ -232,8 +248,13 @@ export function ApprovalsScreen({ client, io, self, projects }: ApprovalsScreenP
   const pending = usePendingTargets(io.device, waiting.map((w) => w.id).join());
   // 止まったオーガナイザーは、自分が立てたものだけを出す（ダミーは行を絞らない）
   const stopped = (valueOf(stoppedRead) ?? []).filter((o) => o.state === "stopped" && o.created_by === self);
-  const stoppedFailed = stoppedRead.kind === "error" || (stoppedRead.kind === "rows" && (stoppedRead.unreadProjects ?? 0) > 0);
+  // 自分の利用者の ID が無いと自分のものを選べないので、読めなかったことにする
+  const stoppedFailed =
+    self === null || stoppedRead.kind === "error" || (stoppedRead.kind === "rows" && (stoppedRead.unreadProjects ?? 0) > 0);
   const unreadProjects = read.kind === "rows" ? (read.unreadProjects ?? 0) : 0;
+
+  const storedNames = useStoredNames(io.device, [...stopped, ...waiting, ...sprints].map((r) => r.project_id).join());
+  const names = listedNames ?? storedNames;
 
   // 絞り込みの選択肢は、行のあるプロジェクトだけにする。読めなかったプロジェクトの名前を出さない
   const shownIds = [...new Set([...stopped, ...waiting, ...sprints].map((r) => r.project_id))].filter((id) => names.has(id));

@@ -65,7 +65,7 @@ export function routeClientOf<R extends RouteId>(route: R, send: ApiSender): Rou
 type PagedName = "teams.list" | "projects.list";
 
 // 一覧の操作の成功の結果の 1 行
-export type ListRow<N extends PagedName> = Extract<ResultOf<OpNamed<N>>, { ok: true }> extends { items: readonly (infer T)[] } ? T : never;
+export type ListRow<N extends (typeof OPERATIONS)[number]["name"]> = Extract<ResultOf<OpNamed<N>>, { ok: true }> extends { items: readonly (infer T)[] } ? T : never;
 
 // 全ページを読んだ結果。kind は端末のデータのそろえ方の読み手（offline/sync.ts の ListResult）と同じ分け方にする。
 // denied はアイテムの 403・404、auth は 401、temporary はそのほか（通信の失敗・送らなかった・5xx・途中のページの失敗）
