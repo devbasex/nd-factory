@@ -671,7 +671,11 @@ async function run<R extends RouteId, T>(
     return;
   }
 
-  const before = memory !== null && "value" in memory.state ? (memory.state.value as Record<string, unknown>) : {};
+  // 失効の世代が進む前の値は引き継がない。読めなかった部分に、見られなくなったプロジェクトが新しい世代の値として残る
+  const before =
+    memory !== null && "generation" in memory.state && memory.state.generation === ticket.generation
+      ? (memory.state.value as Record<string, unknown>)
+      : {};
   const value: Record<string, unknown> = previous === null ? { ...before } : partsOf(ops, previous);
   for (const [op, part] of parts) if (part.kind === "ok") value[op] = part.value;
   const projects = projectIdsOf(spec.snapshot?.kind ?? "section", value);

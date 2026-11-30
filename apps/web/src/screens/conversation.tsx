@@ -4,7 +4,6 @@ import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } fro
 import { generatePath, Link } from "react-router";
 import type { RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
-import { formatDateTime } from "../i18n/format.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
 import { CREATE, WITHDRAW } from "../offline/conversation.ts";
 import { routePath } from "../routes/route-table.ts";
@@ -18,6 +17,7 @@ import { StatusBadge } from "../ui/status-badge.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { checkFields, type FieldErrors } from "./shared/form.ts";
 import { useScreenRead } from "./shared/read.ts";
+import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
 import { useWriter } from "./shared/use-writer.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 import type { UnconfirmedWrite, WriteOutcome } from "./shared/write.ts";
@@ -312,7 +312,7 @@ export type ConversationProps = {
 
 /** 会話の流れと入力欄。organizer は一覧か 1 件の読み出しで読んだ行 */
 export function Conversation({ client: anyClient, io, self, organizer, returnTo }: ConversationProps) {
-  const { t, now, locale, timeZone } = useI18n();
+  const { t, now } = useI18n();
   // R2 と R15 の表はどちらも会話の 3 つの操作を持つので、R15 のクライアントの型で呼ぶ
   const client = anyClient as ChatClient;
   const organizerId = organizer.organizer_id;
@@ -523,11 +523,7 @@ export function Conversation({ client: anyClient, io, self, organizer, returnTo 
     <section className="nd-chat" aria-label={t("screens.organizerChat.items.flow")}>
       {read.kind === "loading" ? <Loading /> : null}
       {read.kind === "error" ? <ErrorNotice code="unavailable" onRetry={reload} /> : null}
-      {read.kind === "rows" && read.failedAt !== null ? (
-        <p className="nd-note" role="status">
-          {t("offline.reloadFailed", { time: formatDateTime(new Date(read.failedAt).toISOString(), { locale, timeZone }) })}
-        </p>
-      ) : null}
+      {read.kind === "rows" && read.failedAt !== null ? <ReloadFailedNotice at={read.failedAt} /> : null}
       {read.loadMore === null ? null : (
         <p className="nd-chat-older">
           <Button onClick={read.loadMore}>{t("screens.organizerChat.actions.older")}</Button>

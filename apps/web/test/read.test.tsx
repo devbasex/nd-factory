@@ -442,6 +442,48 @@ describe("useScreenRead（端末のデータ無し）", () => {
     expect(painted.join()).not.toContain("失効の前の資料");
   });
 
+  it.each([
+    ["世代が同じ読み直しでは、読めなかった部分を前の値のまま残す", false, "rows:acme の画面"],
+    ["世代が進んだ後の読み直しでは、読めなかった部分に失効の前の値を残さない", true, "rows:"],
+  ])("%s", async (_name, revoked, expected) => {
+    const g = generationOf();
+    let down = false;
+    const { client } = clientOf<"R2">((name) => {
+      if (name === "organizers.list") return ok([list([{ project_id: "prj_1" }])]);
+      return down ? { kind: "network", owner: OWNER } : ok([list([{ project_id: "prj_2", name: "acme の画面" }])]);
+    });
+    const spec: ReadSpec<"R2", string> = {
+      reads: [
+        { op: "organizers.list", item: {}, pages: "all" },
+        { op: "projects.list", item: {}, pages: "all" },
+      ],
+      snapshot: { kind: "organizers", targetId: "list" },
+      returnTo: "/",
+      select: (parts) => ((parts["projects.list"] ?? []) as { name: string }[]).map((p) => p.name).join(),
+    };
+    let reload = () => {};
+    function Reloadable({ io }: { io: ScreenIo }) {
+      const view = useScreenRead(spec, client, io, { generation: g.generation });
+      reload = view.reload;
+      return (
+        <p>
+          {view.kind}:{view.kind === "rows" ? view.value : ""}
+        </p>
+      );
+    }
+    const { host } = render(<Reloadable io={ioOf().io} />);
+    await settle();
+    expect(shownOf(host)).toBe("rows:acme の画面");
+    down = true;
+    if (revoked) {
+      // ほかのタブが失効の世代を進めた。世代の変化を受けて読み直す
+      g.bumpElsewhere();
+      g.tick();
+    } else act(() => reload());
+    await settle();
+    expect(shownOf(host)).toBe(expected);
+  });
+
   it("アカウントを切り替えた直後の同じ読み出しに、前のアカウントで送った進行中の応答を渡さない", async () => {
     const g = generationOf();
     const before = deferred<ApiReply>();

@@ -19,6 +19,7 @@ import { TopBar } from "../ui/top-bar.tsx";
 import { Conversation, type OrganizerRow } from "./conversation.tsx";
 import { checkFields, type FieldErrors } from "./shared/form.ts";
 import { useScreenRead } from "./shared/read.ts";
+import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
 import { useWriter } from "./shared/use-writer.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 import type { UnconfirmedWrite, WriteOutcome } from "./shared/write.ts";
@@ -385,6 +386,7 @@ export function OrganizersScreen({ client, io, self }: RouteScreenProps<"R2">) {
           {t(leftNote)}
         </p>
       )}
+      {read.kind === "rows" && read.failedAt !== null ? <ReloadFailedNotice at={read.failedAt} /> : null}
       {body}
       <ConfirmDialog
         open={blind !== null}

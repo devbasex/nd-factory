@@ -10,6 +10,7 @@ import type { FrameState } from "../src/app/operations.ts";
 import { frameClientOf, type RouteClient, type RouteParams, type ScreenIo } from "../src/app/operations.ts";
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import { Conversation, type OrganizerRow } from "../src/screens/conversation.tsx";
+import { OrganizerChatScreen } from "../src/screens/organizer-chat.tsx";
 import { badgeOf, OrganizersScreen, sectionsOf } from "../src/screens/organizers.tsx";
 import type { RouteId } from "../src/routes/route-table.ts";
 import type { BootState } from "../src/app/boot.ts";
@@ -588,6 +589,45 @@ describe("オーガナイザーの一覧（R2）", () => {
     const empty = host.querySelector('main [data-state="empty"], [data-state="empty"]');
     expect(empty?.textContent).toContain("オーガナイザーがありません");
     expect(buttonNamed(host, "オーガナイザーを立てる")).toBeDefined();
+  });
+});
+
+describe("読み直しの失敗の知らせ（R2・R15）", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    ["R2 の一覧", "organizers.list"],
+    ["R15 の見出し", "organizers.get"],
+  ])("%sは、読み直しに失敗すると前の表示を残して「読み直せませんでした」を出す", async (_name, failing) => {
+    const ticks: (() => void)[] = [];
+    const real = window.setInterval.bind(window);
+    vi.spyOn(window, "setInterval").mockImplementation(((fn: () => void, ms?: number) => {
+      if (ms !== 30_000) return real(fn, ms);
+      ticks.push(fn);
+      return 0;
+    }) as typeof window.setInterval);
+    let down = false;
+    const { client } = chatClientOf<"R2" | "R15">((name) => {
+      if (name === "organizers.get") return [{ ok: true, item: ACTIVE }];
+      return name === "organizers.list" ? listReply(ORGANIZERS) : name === "projects.list" ? listReply(PROJECTS) : listReply(MESSAGES);
+    });
+    const flaky = {
+      call: async (...args: Parameters<typeof client.call>) => (down && args[0] === failing ? { kind: "network" } : client.call(...args)),
+    } as unknown as typeof client;
+    const props = { client: flaky, io: chatIo(), role: "unknown" as const, frame: FRAME, self: SAMPLE_SELF_ID };
+    const { host } = render(
+      failing === "organizers.list" ? (
+        <OrganizersScreen {...props} params={{}} />
+      ) : (
+        <OrganizerChatScreen {...props} params={{ projectId: ACTIVE.project_id, organizerId: ACTIVE.organizer_id }} />
+      ),
+    );
+    await until(() => expect(host.textContent).toContain(ACTIVE.title));
+    expect(host.textContent).not.toContain("読み直せませんでした");
+    down = true;
+    act(() => ticks.forEach((tick) => tick()));
+    await until(() => expect(host.textContent).toContain("読み直せませんでした"));
+    expect(host.textContent).toContain(ACTIVE.title);
   });
 });
 
