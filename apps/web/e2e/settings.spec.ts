@@ -55,3 +55,22 @@ test("R14 の委任の発行のダイアログは token を 1 度だけ出し、
   await expect(page.getByText("example-delegation-token-1")).toHaveCount(0);
   await expect(main(page).locator('[data-part="token"]')).toHaveCount(0);
 });
+
+test("R14 で今サインインしている手段を外すと、確認の後にサインインの画面へ移る", async ({ page }) => {
+  await page.goto(`${DUMMY}/me`);
+  const google = main(page).locator('[data-login="google"]');
+  await expect(google).toContainText("ops@example.com");
+  await google.getByRole("button", { name: "外す", exact: true }).click();
+
+  // 「やめる」なら外さず、R14 に留まる
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("この端末からサインアウトします");
+  await dialog.getByRole("button", { name: "やめる", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(`${DUMMY}/me`);
+
+  await google.getByRole("button", { name: "外す", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "外す", exact: true }).click();
+  await expect(page).toHaveURL(`${DUMMY}/signin`);
+  await expect(page.getByRole("button", { name: "サインインする", exact: true })).toBeVisible();
+});

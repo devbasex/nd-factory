@@ -63,7 +63,7 @@ import type { AuthClient } from "../app/boot.ts";
 import type { ApiSender } from "../offline/api-transport.ts";
 import { type Connectivity, createConnectivity } from "../offline/connectivity.ts";
 import { type Sealed, seal, unseal } from "../offline/crypto.ts";
-import type { LinkFlow, LinkLogin } from "../screens/me.tsx";
+import type { LinkFlow, LinkLogin, UnlinkCurrent } from "../screens/me.tsx";
 import type { PlaceholderData } from "../screens/placeholder.tsx";
 import { DUMMY_ACTIONS, DUMMY_SESSION, type DummyKeys, openDummyDevice, prepareDummyKeys } from "./device.ts";
 
@@ -453,6 +453,7 @@ export type DummyApp = {
   fetch: typeof fetch;
   createAuth: () => AuthClient;
   linkLogin: LinkLogin;
+  unlinkCurrent: UnlinkCurrent;
 };
 
 const LINK_KEY = "nd.dummy.link";
@@ -489,6 +490,18 @@ function createDummyLink(win: Pick<Window, "sessionStorage"> & Partial<Pick<Wind
     cancel: async () => {
       win.sessionStorage.removeItem(LINK_KEY);
     },
+  };
+}
+
+// R14 の今のログインを外す入口のダミー。サーバーへは送らず、確認の後にダミーのセッションの記録（つなぐ流れ・書いた後の記録）を
+// 片づけてサインインの画面へ移る。つながっていなければ使えないと返す（#28 の設計文書の「今のログインの外し」）
+function createDummyUnlink(win: Pick<Window, "sessionStorage"> & Partial<Pick<Window, "location">>, connectivity: Connectivity): UnlinkCurrent {
+  return async () => {
+    if (!connectivity.online()) return "unavailable";
+    win.sessionStorage.removeItem(LINK_KEY);
+    win.sessionStorage.removeItem(AFTER_KEY);
+    win.location?.assign("/signin");
+    return "done";
   };
 }
 
@@ -539,6 +552,7 @@ export function createDummyApp(url: URL, win: Pick<Window, "sessionStorage" | "d
     fetch: async (input) =>
       Response.json(String(input) === "/config.json" ? CONFIG : [{ status: "ok", item: USER }]),
     linkLogin: createDummyLink(win, connectivity),
+    unlinkCurrent: createDummyUnlink(win, connectivity),
     createAuth: () =>
       ({
         getUser: async () => user,

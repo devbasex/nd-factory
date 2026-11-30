@@ -59,6 +59,7 @@ export async function composeApp({ window: win }: BrowserEnv): Promise<AppDeps &
       screenAuth: dummy.screenAuth,
       selfFrom: "read",
       linkLogin: dummy.linkLogin,
+      unlinkCurrent: dummy.unlinkCurrent,
     };
   }
 
