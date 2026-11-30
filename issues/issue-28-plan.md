@@ -247,6 +247,8 @@ Task 12 は、会話の見出しのうち状態のバッジ・止まった理由
   - 読み出しは、チームと席を主の組にし、招待・プロジェクト・受け入れ待ちを別の組にして並べて読む。1 つの組の読み出しは順に送るので、5 本を 1 組にすると `scenario=slow`（1 本 2 秒）で描き分けの e2e の待ち（10 秒）を超えたため
   - 「最後の持ち主を外す・メンバーにする: 409 の理由を出す」（screens.md の R9 の行）は、理由のコードの名前が設計に無いので、`seats.update`・`seats.delete` の理由に足していない。今は 409 を受けると、理由のコードの汎用の文言を出す
 
+- **実装の中で決めたこと（2026-11-30、conductor。worker の問い「最後の持ち主を外す・メンバーにするの 409 の理由のコードを設計の課題に回すか」への答え）:** 回す。理由のコードの名前と返す操作は #262 で設計 PR を通して決め、決めた後に #28 の計画のタスクへ入れる（Task 16 の #255・Task 18 の #259 と同じ扱い）。この単位はこの表示を作らずに PR へ進める。押す操作を含む R9 の e2e とアクセシビリティの検査は、この機械の Chromium で走らないので CI で確かめる
+
 ### Task 20: 実行の場所・使える量と費用・操作の記録の画面を作る（区切り 7 の 3 つ目。R11・R12・R13）
 
 - **対象ファイル:** `execution_settings.update`・`model_keys.*`・`machines.*`・`spend_caps.update`・`audit_records.list` を持つ操作のファイル・`generated/`・`apps/web/src/screens/execution.tsx`（新設）・`usage.tsx`（新設）・`audit.tsx`（新設）・`apps/web/src/i18n/ja.json`・`en.json`・`apps/web/test/screens.test.tsx`・`apps/web/e2e/settings.spec.ts`（R11〜R13 の分を足す）
