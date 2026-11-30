@@ -11,6 +11,7 @@
 - **ランナー**: レーンの中で NDF を動かす nd-factory のプログラム
 - **区間**: ランナーが claude を 1 回起動して次の区切りまで動かす単位
 - **送達**: 確定した答えをランナーが NDF へ渡すこと
+- **キャッシュ**: ランナーが持つ、渡した答えの事象の一覧。API が `/v1/runner/answers/list` の `delivered_seqs` で返す値から組む（[実行の設計の「照合する」の行](../docs/design/execution.md#守り-承認ゲートを無効にさせない)）
 - **`ndf-ask:human-action` の問い**: 人にしかできない操作を求める NDF の問い。人は操作の後に「済んだ」と答える（[実行の設計の区分の表](../docs/design/execution.md#区分とだれが答えられるか)）
 - **進行テーブル**: NDF が課題ごとに作る、工程の状態と事象（起きたことを追記する記録）の組。NDF はステートマシンとも呼ぶ。`ndf progress new` が作り、ID（`machine_id`）で指す
 - **進行テーブルの DB**: 進行テーブルを保存する DB。ホステッド（サービスが起動するコンテナでの実行）ではプロジェクトごとの PostgreSQL、手元のマシンでは SQLite である
@@ -22,7 +23,7 @@ graph TD
     C --> P["ndf progress new --pace<br/>値は claude が決める（ここが決まっていない）"]
     P --> M["MVV 判定が「省ける」"]
     M --> A["answered の事象<br/>by: service:mvv"]
-    A --> G["照合する守り<br/>渡していない答え（この設計で直す）"]
+    A --> G["照合する守りが<br/>渡していない答えと判定する<br/>（扱いをこの設計で直す）"]
     G --> F["レーンが失敗<br/>answer_outside_runner"]
 ```
 
@@ -74,7 +75,7 @@ graph TD
 | コンテキスト | 何の語が 1 つの意味に決まるか |
 | --- | --- |
 | 実行 | レーンが失敗する理由。進め方 |
-| 人の判断 | 承認の依頼の答え。NDF の自動の通過はサービスの答えではない |
+| 人の判断 | 承認の依頼の答え。NDF の自動の通過は、サービス（nd-factory）が受け付けた答えではない |
 
 ### 集約
 
@@ -133,7 +134,7 @@ graph TD
 | レーンの失敗の理由のコード | `gate_auto_passed`（足す）・`progress_check_failed`（足す）・`answer_outside_runner`（今のまま） |
 | 進捗の事象 | ランナーが区間とレーンの失敗を API へ送る。載せるのは、理由のコード・当たった事象の進行テーブルの ID と番号・承認ゲートの区分（`design`）だけ。`progress_check_failed` は理由のコードだけを載せる。MVV 判定の文（`payload.mvv_gate` と事象の `reason`）は載せない |
 | 通知の宛先 | 始めた人（委任なら委任した人）とチームの持ち主。3 つのコードとも同じ（実行の設計の決定 74） |
-| 画面（スプリントの詳細の「止まった理由」） | 理由: NDF が承認ゲートを人に尋ねずに通した。次にすること: 設計 Pull Request がマージされていないかを確認する。リポジトリの指示と課題の本文から進め方 `auto`・`fast` の指定を外す。新しいスプリントを始める（同じ課題でも続けられるかは「未確認のまま残ること」） |
+| 画面（スプリントの詳細の「止まった理由」） | 理由: NDF が承認ゲートを人に尋ねずに通した。次にすること: 設計 Pull Request がマージされていないかを確認する。リポジトリの指示と課題の本文から進め方 `auto`・`fast` の指定を外す。新しいスプリントを始める。画面の文とは別の注: 同じ課題でも続けられるかは「未確認のまま残ること」にある |
 | 画面（同上。`progress_check_failed`） | 理由: 承認ゲートが人の答えで通ったかを確認できなかった。次にすること: 設計 Pull Request がマージされていないかを確認し、nd-factory を設置した人へ知らせる |
 
 ## 処理の流れ
@@ -158,7 +159,7 @@ flowchart TD
     D --> H{"渡し終えていない<br/>答えがあるか"}
     H -->|ある| I["送達の記録がそろうまで待つ"]
     I --> J
-    H -->|無い| J{"キャッシュに無い事象が<br/>すべて自動の通過の形か"}
+    H -->|無い| J{"キャッシュに無い答えの事象が<br/>すべて自動の通過の形か"}
     J -->|はい| E["レーンを失敗（gate_auto_passed）"]
     J -->|いいえ| O["レーンを失敗<br/>（answer_outside_runner）"]
     F -->|ある| W["渡した答えの事象の ID と番号の組が<br/>キャッシュに入るまで待つ"]
@@ -198,7 +199,7 @@ flowchart TD
 - `segment_crashed`・`segment_timeout`
 - `result_line_missing`・`result_value_unknown`
 - `report_item_invalid`・`material_url_rejected`
-- 区分が `ndf-ask:human-action` でない「できなかった」
+- 区間の報告が「できなかった」で、区分が `ndf-ask:human-action` でない
 
 レーンはどれも失敗になり、次へ進まない。理由のコードは次の順で決める。
 
@@ -338,7 +339,7 @@ flowchart TD
 | `docs/design/execution.md` | 「決定の記録」に決定 1〜4 を決定 109〜112 として足す。決定が引く STD1・STD2 は「外部の調査」に行を足して、その文書の番号へ置き換える。「確認できなかったこと」と「未確認のまま残ること」に、この文書の同じ名前の表の行を移す | 1〜4 |
 | `docs/design/api.md` | 「ランナー・手元のマシンの HTTP のルート」の `/v1/runner/answers/list` の行と、差分を述べる表の同じルートの行で、`delivered_seqs` の要素を `machine_id`（進行テーブルの ID）と `seq` の組にする | 2 |
 | `docs/design/api.md` | `/v1/runner/answer_deliveries/create` の行に、成功を返した後の `delivered_seqs` が、受けた番号を進行テーブルの ID との組で含むことを足す。リクエストのアイテムは変えない | 2 |
-| `docs/design/data.md` | 「承認の依頼」の表に `machine_id`（進行テーブルの ID。NULL を許す。送達の対象外の依頼は持たない）の列を足す。区間の報告から作る依頼を受けた時に書く。問いのレコードの列は、この変更の範囲の外である。コードの問いのレコードの定義（`packages/contracts/src/rows/decisions.ts` の `questionRow`）には、同じ名前の列がすでにある | 2 |
+| `docs/design/data.md` | 「承認の依頼」の表に `machine_id`（進行テーブルの ID。NULL を許す。送達の対象外の依頼は持たない）の列を足す。区間の報告から作る依頼は、API がその依頼を受けた時にこの列を書く。問いのレコードの列は、この変更の範囲の外である。コードの問いのレコードの定義（`packages/contracts/src/rows/decisions.ts` の `questionRow`）には、同じ名前の列がすでにある | 2 |
 | `docs/design/overview.md` | 不変条件の表の I4 と I5 の行へ、この文書の「不変条件」の文を反映する | 1〜3 |
 | `docs/design/overview.md` | テストの表の I4 と I5 の行に、この文書の「テスト設計」の壊し方を反映する | 1〜3 |
 | `docs/design/screens.md` | 「スプリントの詳細」の「止まった理由」に、`gate_auto_passed` と `progress_check_failed` の理由と次にすることを足す。承認待ちの一覧と承認の詳細は変えない | 2・4 |
