@@ -11,7 +11,7 @@
 扱うのは、リポジトリ内のモジュールの置き場と依存の向き、横断部品が公開する関数の仕様・異常系・並行と排他・ログの出し方・テスト観点である。
 各コンテキストのモジュール（利用者とチーム・プロジェクト・実行の制御ほか）の関数と、横断部品の形の細部（ファイルの分け方・型の項目順）は、ここでは決めず、下の構成要素ごとの「実装する課題」が詳細設計を書く。
 
-この文書は、頭の「地図」と、構成要素ごとの節からなる。各節は、満たす決定（番号は[決定の保存先](decisions.md#決定の保存先)の表で引く）と実装する課題の番号で始まる。全体の設計が「詳細設計が持つ」と回した中身は、構成要素の節か、その節の実装する課題の詳細設計が受ける。
+この文書は、頭の「地図」と、構成要素ごとの節からなる。各節は、満たす決定（番号は[決定の保存先](decisions.md#決定の保存先)の表で引く）と実装を受け持つ課題の番号で始まる。実装済みの部分がある節は、済んだ部分と残る作業を分けて書く。全体の設計が「詳細設計が持つ」と回した中身は、構成要素の節か、その節の実装する課題の詳細設計が受ける。
 
 ## 地図
 
@@ -60,23 +60,25 @@ nd-factory/
 | `infra` | `packages/contracts` | `apps/*` を import せず、エントリポイントのファイルのパスをアセットとして束ねるだけにする |
 | `tools` | `packages/contracts` | ほかの保存先のコードを文字として読む |
 
+`packages/core` の関数は、「未実装」と付けたものを除いて [#2 で実装済み](../specifications/contracts-and-core.md) である。「未実装」の後ろの番号は、その関数を足す課題である。
+
 | 保存先 | モジュール | 最上位の関数 |
 | --- | --- | --- |
 | `packages/contracts/` | 操作の表・値の形・ID のプレフィックス・理由のコード・設定の形 | 生成スクリプトの関数。操作定義の型 `OperationDef` を `core` へ出す |
-| `packages/core/` | `clock` | `createClock`（新設） |
-| `packages/core/` | `ids` | `newId`・`parseId`（新設） |
-| `packages/core/` | `idempotency` | `claimIdempotency`・`settleIdempotency`（新設） |
-| `packages/core/` | `redact` | `redact`（新設） |
-| `packages/core/` | `log` | `createLogger`（新設） |
-| `packages/core/` | `retry` | `classifyFailure`・`isRetryableCancellation`（新設） |
-| `packages/core/` | `outbound` | `callHttp`・`awsClient`（新設） |
+| `packages/core/` | `clock` | `createClock` |
+| `packages/core/` | `ids` | `newId`・`parseId` |
+| `packages/core/` | `idempotency` | `claimIdempotency`・`settleIdempotency` |
+| `packages/core/` | `redact` | `redact` |
+| `packages/core/` | `log` | `createLogger` |
+| `packages/core/` | `retry` | `classifyFailure`・`isRetryableCancellation` |
+| `packages/core/` | `outbound` | `callHttp`・`awsClient` |
 | `packages/core/` | `db` | `createDb`（テーブルへ送る境） |
-| `packages/core/` | `conditional-write` | `putIfAbsent`・`replaceIfVersion`・`deleteIfVersion`・`writeAtomically`（新設） |
-| `packages/core/` | `auth` | `authenticate`・`verifyLoginToLink`・`idempotencyPrincipalKey`（新設） |
-| `packages/core/` | `authorize` | `visibleProjectIds`・`authorize`（新設） |
-| `packages/core/` | `usage-limit` | `judgeUsage`・`usageAddItem`（新設） |
-| `packages/core/` | `audit` | `auditItem`・`appendAudit`（新設） |
-| `packages/core/` | `dispatch` | `readHttpCall`・`readMcpCall`・`createMcpHandler`・`createMcpServer`・`serveMcp`・`dispatch`・`writeHttpResponse`・`writeMcpResponse`（新設） |
+| `packages/core/` | `conditional-write` | `putIfAbsent`・`replaceIfVersion`・`deleteIfVersion`・`writeAtomically` |
+| `packages/core/` | `auth` | `authenticate`・`verifyLoginToLink`（未実装。#4）・`idempotencyPrincipalKey` |
+| `packages/core/` | `authorize` | `visibleProjectIds`・`authorize` |
+| `packages/core/` | `usage-limit` | `judgeUsage`・`usageAddItem` |
+| `packages/core/` | `audit` | `auditItem`・`appendAudit` |
+| `packages/core/` | `dispatch` | `readHttpCall`・`dispatch`・`writeHttpResponse`。`readMcpCall`・`createMcpHandler`・`createMcpServer`・`serveMcp`・`writeMcpResponse`（5 つとも未実装。#11） |
 | `apps/api/src/entries/` | API と MCP の 1 つの関数のエントリポイント・定期ジョブ・通知の送信側・テーブルの移行・DB セットアップ | エントリポイントの関数（HTTP は `readHttpCall` → `dispatch` → `writeHttpResponse`、MCP は `readMcpCall` → `serveMcp` を呼ぶだけ。`serveMcp` は SDK へ渡す前に `authenticate` で主体を決め、実行環境ごとに 1 回作った `createMcpHandler` のハンドラーへ渡す。ハンドラーはリクエストごとに `createMcpServer` でサーバーを作り、`tools/call` のツール処理の中で、決めた主体のまま `dispatch` → `writeMcpResponse` を呼ぶ。`dispatch` を通らなかったレスポンスは、返す前に `serveMcp` が `appendAudit` で要約のレコードを書く） |
 | `apps/api/src/modules/` | コンテキストごとのモジュール | 操作ごとのハンドラーと、`authorize` へ渡す読み手 |
 | `apps/api/src/db-prep/` | DB セットアップ関数の処理の本体 | `createDbPrepHandler` ほか（関数の粒度は #13 の詳細設計）。`packages/contracts`（と、できた後の `packages/core`）だけに依り、`modules/` を import しない。終わりの記録のインタフェースは型（ポート）だけを持ち、中身は `entries/db-prep.ts` が `modules/` のプロジェクトのモジュールから渡す（#6）。`entries/db-prep.ts` のほかは `db-prep/` を import しない |
@@ -115,21 +117,21 @@ classDiagram
     ScopeReader ..> Principal : 主体ごとに見える集まり
 ```
 
-各節の「既存の部品の再利用」の見方は次のとおりである。再利用の候補は、依存のライブラリ（各 `package.json` と `package-lock.json`）・足すと決めたライブラリ・Node 24 の組み込みである。リポジトリにある現行コードからの引き継ぎは、この表の範囲に入れない。表の「使えない（無い）」は、この範囲に使える部品が無いことを指し、今のコードの形を引き継がないことを指さない。
+各節の「既存の部品の再利用」の見方は次のとおりである。再利用の候補は、依存のライブラリ（各 `package.json` と `package-lock.json`）・足すと決めたライブラリ・Node 24 の組み込みである。リポジトリにある現行コードからの引き継ぎは、この表の範囲に入れない。表の「使えない（無い）」は、この範囲に使える部品が無いことを指し、今のコードの形を引き継がないことを指さない。表の「作る」は部品を自前で持つと決めたことを指し、これから作る作業が残ることは指さない（未実装の関数は「関数の仕様」の種類の列で分かる）。
 
 ## 時計と ID
 
 満たす決定: 決定 47・91。不変条件 I15。全体の要求の受け入れ条件 S12-1
 
-保存先は `packages/core`（`clock`・`ids`）、実装する課題は #2 である。
+保存先は `packages/core`（`clock`・`ids`）。#2 で実装済みである。
 
 ### 関数の仕様
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 1 文 |
 | --- | --- | --- | --- | --- |
-| `createClock` | `packages/core`（`clock`） | 新設 | `(source?: () => number) => Clock` | 今の時刻を UTC で返す時計を作り、テストで時刻の元を差し替えられるようにする |
-| `newId` | `packages/core`（`ids`） | 新設 | `(kind: IdKind, clock: Clock) => Id` | 種類のプレフィックスと UUIDv7 から ID を作る |
-| `parseId` | `packages/core`（`ids`） | 新設 | `(kind: IdKind, value: string) => Id \| null` | 受けた ID が指定の種類の形かを照合する |
+| `createClock` | `packages/core`（`clock`） | 既存 | `(source?: () => number) => Clock` | 今の時刻を UTC で返す時計を作り、テストで時刻の元を差し替えられるようにする |
+| `newId` | `packages/core`（`ids`） | 既存 | `(kind: IdKind, clock: Clock) => Id` | 種類のプレフィックスと UUIDv7 から ID を作る |
+| `parseId` | `packages/core`（`ids`） | 既存 | `(kind: IdKind, value: string) => Id \| null` | 受けた ID が指定の種類の形かを照合する |
 
 - `createClock`
   - 事前条件: `source` は UNIX のミリ秒を返す
@@ -149,7 +151,7 @@ classDiagram
 
 ### 既存の部品の再利用
 
-| 新設する関数 | 確認した既存の部品 | 確認した手段 | 結果 |
+| 関数 | 確認した既存の部品 | 確認した手段 | 結果 |
 | --- | --- | --- | --- |
 | `createClock` | 時計のライブラリ | 依存のライブラリの一覧 | 使えない（無い）。依存の注入で時刻の元を差し替える形で作る |
 | `newId` | `node:crypto` の `randomUUID`・`uuid` の `v7`（LIB46） | Node 24 の組み込みと `uuid` 14.0.3 の `v7` の実装 | `randomUUID` は UUIDv4 で時刻の順に並ばないため使えない。`uuid` の `v7` を足してバイト列を組む。`v7` は `msecs` と `seq` を渡すと内側の単調性の状態を使わず、渡した値でバイト列だけを組む。そのため、注入した時計と単調性の状態は `newId` が持つ（ビットの並びを自前で書かず、時刻の差し替えはテストで効かせる） |
@@ -167,14 +169,14 @@ classDiagram
 
 満たす決定: 決定 91。不変条件 I9
 
-保存先は `packages/core`（`redact`・`log`）、実装する課題は #2 である。
+保存先は `packages/core`（`redact`・`log`）。#2 で実装済みである。
 
 ### 関数の仕様
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 1 文 |
 | --- | --- | --- | --- | --- |
-| `redact` | `packages/core`（`redact`） | 新設 | `(value: unknown) => unknown` | 値のツリーをコピーし、秘密を示すキー名の値と秘密の形をした値を伏せる |
-| `createLogger` | `packages/core`（`log`） | 新設 | `(context: LogContext, sink?: (line: string) => void) => Logger` | リクエストの ID などの文脈を持った、JSON の 1 行を出すログの書き手を `pino`（LIB93）で作る |
+| `redact` | `packages/core`（`redact`） | 既存 | `(value: unknown) => unknown` | 値のツリーをコピーし、秘密を示すキー名の値と秘密の形をした値を伏せる |
+| `createLogger` | `packages/core`（`log`） | 既存 | `(context: LogContext, sink?: (line: string) => void) => Logger` | リクエストの ID などの文脈を持った、JSON の 1 行を出すログの書き手を `pino`（LIB93）で作る |
 
 - `redact`
   - 事後条件: 戻り値に、秘密の形のデータに当たるキーの値と、秘密の形に当たる文字列が残らない。元の値は変えない。循環は `"[cycle]"` に替える
@@ -206,7 +208,7 @@ classDiagram
 
 ### 既存の部品の再利用
 
-| 新設する関数 | 確認した既存の部品 | 確認した手段 | 結果 |
+| 関数 | 確認した既存の部品 | 確認した手段 | 結果 |
 | --- | --- | --- | --- |
 | `redact` | 伏せ字のライブラリ | 依存のライブラリの一覧 | 使えない（無い）。秘密の形は `packages/contracts/data/` の秘密の形のデータ（キーの名前と値の形）から読む。CI の漏れの検査の設定（`.gitleaks.toml`・`tools/checks/gitleaks-default.toml`）は別に持ち、`redact` はそれを読まず、このデータから gitleaks の設定を生成もしない（#1 の設計の決定 3） |
 | `createLogger` | ログのライブラリ（`pino`（LIB93）・Powertools の Logger） | 依存のライブラリの一覧と採用版の型の宣言 | 使う（`pino` を書き手にし、ブラウザーでは `pino` のブラウザーバージョンを使う）。値の形での伏せ字はどのライブラリも持たないため、`pino` の `formatters.log` と `hooks.logMethod` から自前の `redact` を通す。Powertools の Logger は `node:` の組み込みを読み、画面で動かないため使えない。直す前の結論は「使えない（1 行の JSON は `JSON.stringify` で足りるため足さない）。作る」で、構造化ログの書き手（レベル・子の文脈・書き先）を自前で持ち続けることになるため改めた（Value 15） |
@@ -222,16 +224,16 @@ classDiagram
 
 満たす決定: 決定 46・91
 
-保存先は `packages/core`（`retry`・`outbound`）、実装する課題は #2 である。
+保存先は `packages/core`（`retry`・`outbound`）。#2 で実装済みである。
 
 ### 関数の仕様
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 1 文 |
 | --- | --- | --- | --- | --- |
-| `classifyFailure` | `packages/core`（`retry`） | 新設 | `(e: unknown) => FailureClass` | HTTP の状態・`ky` のエラー・AWS SDK の例外の名前・ネットワークのエラーを 5 つの分類に分け、呼び手が結果の扱い（409・404・503 など）を決められるようにする。再試行の判断には使わない（再試行は `ky`・AWS SDK・`p-retry` の設定が持つ） |
-| `isRetryableCancellation` | `packages/core`（`retry`） | 新設 | `(e: unknown) => boolean` | `TransactionCanceledException` の取り消しの理由に一時の失敗（`TransactionConflict`・`ThrottlingError`・`ProvisionedThroughputExceeded`・`RequestLimitExceeded`）があり、拒否した理由（`ValidationError`・`ItemCollectionSizeLimitExceeded`）が無いかを返す（拒否した理由が並ぶ取り消しは送り直しても同じ件で拒否されるため偽）。AWS SDK はトランザクションの取り消しを繰り返さないため、`writeAtomically` の `p-retry` が繰り返す対象をこれで決める（`classifyFailure` と同じ理由の集まりを使う） |
-| `callHttp` | `packages/core`（`outbound`） | 新設 | `(req: OutboundRequest, policyName: HttpPolicyName, deps: OutboundDeps) => Promise<OutboundResult>`（`HttpPolicyName` は方針のデータのうち種類が `http` の方針の名前だけの型） | 外への HTTP の呼び出しを `ky`（LIB91）で、タイムアウト・再試行・分類つきで行う |
-| `awsClient` | `packages/core`（`outbound`） | 新設 | `<C>(Client: new (config: AwsClientConfig) => C, policyName: AwsPolicyName) => C`（`AwsPolicyName` は種類が `aws` の方針の名前だけの型） | AWS SDK のクライアントを、方針のデータの再試行の設定とタイムアウトで作る |
+| `classifyFailure` | `packages/core`（`retry`） | 既存 | `(e: unknown) => FailureClass` | HTTP の状態・`ky` のエラー・AWS SDK の例外の名前・ネットワークのエラーを 5 つの分類に分け、呼び手が結果の扱い（409・404・503 など）を決められるようにする。再試行の判断には使わない（再試行は `ky`・AWS SDK・`p-retry` の設定が持つ） |
+| `isRetryableCancellation` | `packages/core`（`retry`） | 既存 | `(e: unknown) => boolean` | `TransactionCanceledException` の取り消しの理由に一時の失敗（`TransactionConflict`・`ThrottlingError`・`ProvisionedThroughputExceeded`・`RequestLimitExceeded`）があり、拒否した理由（`ValidationError`・`ItemCollectionSizeLimitExceeded`）が無いかを返す（拒否した理由が並ぶ取り消しは送り直しても同じ件で拒否されるため偽）。AWS SDK はトランザクションの取り消しを繰り返さないため、`writeAtomically` の `p-retry` が繰り返す対象をこれで決める（`classifyFailure` と同じ理由の集まりを使う） |
+| `callHttp` | `packages/core`（`outbound`） | 既存 | `(req: OutboundRequest, policyName: HttpPolicyName, deps: OutboundDeps) => Promise<OutboundResult>`（`HttpPolicyName` は方針のデータのうち種類が `http` の方針の名前だけの型） | 外への HTTP の呼び出しを `ky`（LIB91）で、タイムアウト・再試行・分類つきで行う |
+| `awsClient` | `packages/core`（`outbound`） | 既存 | `<C>(Client: new (config: AwsClientConfig) => C, policyName: AwsPolicyName) => C`（`AwsPolicyName` は種類が `aws` の方針の名前だけの型） | AWS SDK のクライアントを、方針のデータの再試行の設定とタイムアウトで作る |
 
 - `classifyFailure`
   - 事後条件: 戻り値は `retryable`（一時の失敗。時を置けば通り得る。ライブラリが繰り返せるリクエストでは再試行を使い切った後。冪等でないリクエストの 408・500・502・503・504・タイムアウトのように、届いたか分からず繰り返さない失敗もこれに入り、繰り返すかは呼び手が決める）・`conflict`・`not_found`・`rejected`・`unknown` のどれか
@@ -297,7 +299,7 @@ classDiagram
 
 ### 既存の部品の再利用
 
-| 新設する関数 | 確認した既存の部品 | 確認した手段 | 結果 |
+| 関数 | 確認した既存の部品 | 確認した手段 | 結果 |
 | --- | --- | --- | --- |
 | 再試行（共通の `withRetry` を持たない） | AWS SDK の組み込みの再試行（`@smithy/core`）・`ky`（LIB91）・`p-retry`（LIB92）・`cockatiel`（LIB94）・`@humanwhocodes/retry` | 依存のライブラリの一覧と採用版の型の宣言 | 共通の再試行の部品を作らない。AWS SDK の呼び出しは SDK の再試行の設定（`awsClient`）、HTTP は `ky` の設定（`callHttp`）、どちらにも当たらない一時の失敗によるトランザクションの取り消し（衝突と書き込みの呼びすぎ）は `p-retry`（`writeAtomically`）で繰り返す。`cockatiel` は利用が狭く、SDK と `ky` が持つ再試行と二重になるため使わない。直す前の結論は「HTTP の呼び出しの繰り返しは作る（`withRetry`。全幅のゆらぎと待ちの差し込みを持つ）」で、2 つの値は設計が自分で置いた要件のため外した（Value 15） |
 | `classifyFailure` | AWS SDK の例外の型と名前 | `@aws-sdk/client-dynamodb` の例外の型 | 使う（例外の型と名前の両方で見る。`ky` の `HTTPError`・`TimeoutError` も見る）。分類は作る |
@@ -318,16 +320,16 @@ classDiagram
 
 満たす決定: 決定 45・54・82・91。不変条件 I4・I7・I9・I13
 
-保存先は `packages/core`（`conditional-write`・`db`）、実装する課題は #2 である。
+保存先は `packages/core`（`conditional-write`・`db`）。#2 で実装済みである。
 
 ### 関数の仕様
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 1 文 |
 | --- | --- | --- | --- | --- |
-| `putIfAbsent` | `packages/core`（`conditional-write`） | 新設 | `(spec: { table: TableName; item: Row; onConflict: ConflictRule }) => TransactItem` | 行が無いときだけ足す書き込みを組む |
-| `replaceIfVersion` | `packages/core`（`conditional-write`） | 新設 | `(spec: { table: TableName; item: Row; version: number; incarnation: string; expect: { version: Stored; incarnation: Stored }; extra?: Condition; onConflict: ConflictRule }) => TransactItem` | 読んだときに保存してあったバージョンと行の世代（`incarnation`）と同じときだけ、行を読んだ行から作った行全体で置き換え、バージョンを 1 つ上げる書き込みを組む（[行の書き手の決まり](../specifications/contracts-and-core.md#行の書き手の決まり) の決定 1・8） |
-| `deleteIfVersion` | `packages/core`（`conditional-write`） | 新設 | `(spec: { table: TableName; key: RowKey; expect: { version: Stored; incarnation: Stored }; extra?: Condition; onConflict: ConflictRule }) => TransactItem` | 読んだときに保存してあったバージョンと行の世代と同じときだけ行を消す書き込みを組む |
-| `writeAtomically` | `packages/core`（`conditional-write`） | 新設 | `(db: Db, items: readonly TransactItem[], log?: Logger) => Promise<WriteOutcome>` | 組んだ書き込みを 1 つのトランザクションで確定し、外れた条件を件ごとの扱いへ訳す |
+| `putIfAbsent` | `packages/core`（`conditional-write`） | 既存 | `(spec: { table: TableName; item: Row; onConflict: ConflictRule }) => TransactItem` | 行が無いときだけ足す書き込みを組む |
+| `replaceIfVersion` | `packages/core`（`conditional-write`） | 既存 | `(spec: { table: TableName; item: Row; version: number; incarnation: string; expect: { version: Stored; incarnation: Stored }; extra?: Condition; onConflict: ConflictRule }) => TransactItem` | 読んだときに保存してあったバージョンと行の世代（`incarnation`）と同じときだけ、行を読んだ行から作った行全体で置き換え、バージョンを 1 つ上げる書き込みを組む（[行の書き手の決まり](../specifications/contracts-and-core.md#行の書き手の決まり) の決定 1・8） |
+| `deleteIfVersion` | `packages/core`（`conditional-write`） | 既存 | `(spec: { table: TableName; key: RowKey; expect: { version: Stored; incarnation: Stored }; extra?: Condition; onConflict: ConflictRule }) => TransactItem` | 読んだときに保存してあったバージョンと行の世代と同じときだけ行を消す書き込みを組む |
+| `writeAtomically` | `packages/core`（`conditional-write`） | 既存 | `(db: Db, items: readonly TransactItem[], log?: Logger) => Promise<WriteOutcome>` | 組んだ書き込みを 1 つのトランザクションで確定し、外れた条件を件ごとの扱いへ訳す |
 
 - `putIfAbsent`
   - 事前条件: `item` は `pk`・`sk`・`schema_version` を持つ
@@ -382,7 +384,7 @@ classDiagram
 
 ### 既存の部品の再利用
 
-| 新設する関数 | 確認した既存の部品 | 確認した手段 | 結果 |
+| 関数 | 確認した既存の部品 | 確認した手段 | 結果 |
 | --- | --- | --- | --- |
 | `putIfAbsent` | `@aws-sdk/lib-dynamodb` の条件式 `attribute_not_exists(pk)` | `apps/api/package.json` の依存 | 使う（条件式で `TransactItem` を組む） |
 | `replaceIfVersion` | エンティティのバージョンの条件の部品 | 依存のライブラリの一覧 | 使えない（無い。AWS SDK for Java の `DynamoDBMapper` のバージョンの属性は同じ形だが Java の部品）。作る |
@@ -401,14 +403,14 @@ classDiagram
 
 満たす決定: 決定 42・91。不変条件 I5
 
-保存先は `packages/core`（`idempotency`）、実装する課題は #2 である。
+保存先は `packages/core`（`idempotency`）。#2 で実装済みである。
 
 ### 関数の仕様
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 1 文 |
 | --- | --- | --- | --- | --- |
-| `claimIdempotency` | `packages/core`（`idempotency`） | 新設 | `(db: Db, claim: IdempotencyClaimInput, clock: Clock, log?: Logger) => Promise<IdempotencyClaim>` | 主体・操作・鍵の組の 1 回目を押さえ、2 回目以降に前の結果か状態を返す |
-| `settleIdempotency` | `packages/core`（`idempotency`） | 新設 | `(leased: IdempotencyRow, result: ItemResult, op: Pick<OperationDef, "onceOnly">, clock: Clock) => TransactItem` | 借りの行を「済み」とアイテムの結果へ書き換える書き込みを組む |
+| `claimIdempotency` | `packages/core`（`idempotency`） | 既存 | `(db: Db, claim: IdempotencyClaimInput, clock: Clock, log?: Logger) => Promise<IdempotencyClaim>` | 主体・操作・鍵の組の 1 回目を押さえ、2 回目以降に前の結果か状態を返す |
+| `settleIdempotency` | `packages/core`（`idempotency`） | 既存 | `(leased: IdempotencyRow, result: ItemResult, op: Pick<OperationDef, "onceOnly">, clock: Clock) => TransactItem` | 借りの行を「済み」とアイテムの結果へ書き換える書き込みを組む |
 
 - `claimIdempotency`
   - 事前条件: `claim.fingerprint` はアイテムの正規化した JSON の SHA-256
@@ -459,7 +461,7 @@ classDiagram
 
 ### 既存の部品の再利用
 
-| 新設する関数 | 確認した既存の部品 | 確認した手段 | 結果 |
+| 関数 | 確認した既存の部品 | 確認した手段 | 結果 |
 | --- | --- | --- | --- |
 | `claimIdempotency` | `@aws-sdk/lib-dynamodb` の条件付き書き込みと強整合読み込み | `apps/api/package.json` の依存 | 使う（`attribute_not_exists` の条件と強整合読み込みで組む）。冪等キーのテーブルと期限は作る |
 | `settleIdempotency` | 同上 | 同上 | 使う（`replaceIfVersion` で、借りの行の `version` を条件にした置き換えの 1 件を組む） |
@@ -475,7 +477,7 @@ classDiagram
 
 満たす決定: 決定 48・91・99。不変条件 I3・I16。全体の要求の受け入れ条件 S8-1
 
-保存先は `packages/core`（`auth`）、実装する課題は #2（`sessions.create`・`logins.*` のハンドラーは #4） である。
+保存先は `packages/core`（`auth`）。`authenticate` と `idempotencyPrincipalKey` は #2 で実装済みである。残る作業は、ログインをつなぐ照合の `verifyLoginToLink` と、`sessions.create`・`logins.*` のハンドラーで、どちらも [利用者とチームの課題（#4）](https://github.com/devbasex/nd-factory/issues/4) が実装する。
 
 手元のマシン（`machine`）の認証の仕様は、この節では登録の token の照合までである。DPoP の proof の照合と応答の署名（[手元のマシンの守り](machine.md) の決定 163・165。不変条件 I25）は、#7 の詳細設計で足す。
 
@@ -483,9 +485,9 @@ classDiagram
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 1 文 |
 | --- | --- | --- | --- | --- |
-| `authenticate` | `packages/core`（`auth`） | 新設 | `(req: InboundRequest, deps: AuthDeps) => Promise<AuthResult>` | エンドポイントの種類と token の種類から、リクエストの主体を 1 つに決める |
+| `authenticate` | `packages/core`（`auth`） | 既存 | `(req: InboundRequest, deps: AuthDeps) => Promise<AuthResult>` | エンドポイントの種類と token の種類から、リクエストの主体を 1 つに決める |
 | `verifyLoginToLink` | `packages/core`（`auth`） | 新設 | `(loginToken: string, expected: { idp: "google" \| "github"; startedAt: number }, deps: AuthDeps) => Promise<{ ok: true; login: CognitoLogin; accountLabel: string } \| { ok: false; reason: "link_invalid" \| "already_linked" \| "account_unidentifiable" \| "unavailable" }>` | `logins.create` で、つなぐログインの access token を照合し、つなぐ主体を得る |
-| `idempotencyPrincipalKey` | `packages/core`（`auth`） | 新設 | `(principal: Principal, operation: string) => string` | 冪等キーの主体の部分（`IdempotencyClaimInput.principalKey`）を主体から決める |
+| `idempotencyPrincipalKey` | `packages/core`（`auth`） | 既存 | `(principal: Principal, operation: string) => string` | 冪等キーの主体の部分（`IdempotencyClaimInput.principalKey`）を主体から決める |
 
 - `authenticate`
   - 事前条件: `req.endpoint` はエンドポイント（`user`・`mcp`・`runner`・`machine`・`github`。受けた HTTP のルートのプレフィックスで決まる）。`req.operation` は `dispatch` が受けた経路を操作の表で引いて検証した操作の名前（表に無い経路は呼ぶ前に 404。本文とヘッダから採らない）。`deps` は鍵と読み手を持つ
@@ -560,7 +562,7 @@ classDiagram
 
 ### 既存の部品の再利用
 
-| 新設する関数 | 確認した既存の部品 | 確認した手段 | 結果 |
+| 関数 | 確認した既存の部品 | 確認した手段 | 結果 |
 | --- | --- | --- | --- |
 | `authenticate` | API Gateway の JWT の前段（`HttpJwtAuthorizer`）・`jwt-decode`・`aws-jwt-verify`（LIB41）・`jose`・`node:crypto` | 依存のライブラリの一覧・決定 48・Node 24 の組み込み | JWT の前段は使えない（委任の token を読めない。[認証と主体](api.md#認証と主体)）。`jwt-decode` は署名を確認ないため使えない（画面の依存だけにある）。Cognito の access token は `aws-jwt-verify` を足して確認する（決定 48）。公開鍵のキャッシュは組み込みの `SimpleJwksCache` と `SimplePenaltyBox` を既定のまま使う。`jose`（LIB95）は Cognito に固有の照合を自前で書くことになるため足さない。ランナーの Ed25519 の JWT は `node:crypto` の `verify` で確認する。委任とマシンの token の比べは `node:crypto` の `timingSafeEqual`・`createHash` を使う |
 | `verifyLoginToLink` | `aws-jwt-verify` の Cognito の検証・利用者プールの `AdminGetUser` | 依存のライブラリの一覧 | 使う（人の token と同じ検証を通す）。流れの照合は作る |
@@ -578,16 +580,18 @@ classDiagram
 
 満たす決定: 決定 49・53・57・91。不変条件 I2。全体の要求の受け入れ条件 S7-2
 
-保存先は `packages/core`（`authorize`）、実装する課題は #2（読み手の中身は各コンテキストの課題） である。
+保存先は `packages/core`（`authorize`）。判定の関数は #2 で実装済みである。残る作業は、読み手の中身（各コンテキストの課題）と、下の設置の段階による扱いである。
 
-この節の仕様は、委任の `human_only` の確定を拒む。設置の段階（[API の文書の人の確定の段階](api.md#人の確定の段階)）による扱いは [未決 R1](../requirements.md#r1-の内容) で決め、決まった内容を #181 で足す。MCP のツールの一覧との食い違いは #182 が扱う。
+この節の仕様は、設置の段階を問わず、委任の `human_only` の確定を拒む。[API の設計の「人の確定の段階」](api.md#人の確定の段階) は、段階 `ai` の設置では委任にも確定を認めるとしている。運用する環境でどうするかは [未決 R1](../requirements.md#r1-の内容) で決める。
+
+設置の段階による認可の違いは、[段階を決める 2 つの設定キーを認可へつなぐ課題（#181）](https://github.com/devbasex/nd-factory/issues/181) で足す。段階 `ai` の設置で `human_only` の操作を扱う規則は、API の設計の中でも食い違う。MCP のツールに出すかと、委任の呼び出しを 403 で拒むかの 2 点である。この食い違いは [規則を 1 つにそろえる課題（#182）](https://github.com/devbasex/nd-factory/issues/182) で扱う。
 
 ### 関数の仕様
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 1 文 |
 | --- | --- | --- | --- | --- |
-| `visibleProjectIds` | `packages/core`（`authorize`） | 新設 | `(principal: Principal, scope: ScopeReader) => Promise<readonly ProjectId[]>` | 主体が今見られるプロジェクトの ID の集まりを求める |
-| `authorize` | `packages/core`（`authorize`） | 新設 | `(principal: Principal, op: OperationDef, items: readonly unknown[], scope: ScopeReader) => Promise<AuthzDecision>` | 操作の表のフラグと主体から、リクエスト全体とアイテムごとに通すかを 1 か所で決める |
+| `visibleProjectIds` | `packages/core`（`authorize`） | 既存 | `(principal: Principal, scope: ScopeReader) => Promise<readonly ProjectId[]>` | 主体が今見られるプロジェクトの ID の集まりを求める |
+| `authorize` | `packages/core`（`authorize`） | 既存 | `(principal: Principal, op: OperationDef, items: readonly unknown[], scope: ScopeReader) => Promise<AuthzDecision>` | 操作の表のフラグと主体から、リクエスト全体とアイテムごとに通すかを 1 か所で決める |
 
 - `visibleProjectIds`
   - 事前条件: `principal` は `authenticate` が返したもの
@@ -636,7 +640,7 @@ classDiagram
 
 ### 既存の部品の再利用
 
-| 新設する関数 | 確認した既存の部品 | 確認した手段 | 結果 |
+| 関数 | 確認した既存の部品 | 確認した手段 | 結果 |
 | --- | --- | --- | --- |
 | `visibleProjectIds` | 席・割り当ての判定の部品 | 依存のライブラリの一覧 | 使えない（無い）。作る |
 | `authorize` | 認可のライブラリ | 依存のライブラリの一覧 | 使えない（無い）。見えないものを無いものと同じに返す判定を作る |
@@ -652,14 +656,14 @@ classDiagram
 
 満たす決定: 決定 8・76・77・91。不変条件 I8・I15。全体の要求の受け入れ条件 S10-1
 
-保存先は `packages/core`（`usage-limit`）、実装する課題は #2（上限額の操作と画面は #29） である。
+保存先は `packages/core`（`usage-limit`）。判定の関数は #2 で実装済みである。残る作業は上限額の操作と画面で、#29 が実装する。
 
 ### 関数の仕様
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 1 文 |
 | --- | --- | --- | --- | --- |
-| `judgeUsage` | `packages/core`（`usage-limit`） | 新設 | `(input: UsageInput, plan: PlanRow) => UsageVerdict` | 料金プランの値と使った量から、始めてよいか・割り当ててよいか・次の区間を起こしてよいかと理由を返す |
-| `usageAddItem` | `packages/core`（`usage-limit`） | 新設 | `(current: { raw: Row; row: UsageMonthRow } \| null, team: TeamId, cost: Money, clock: Clock) => { ok: true; item: TransactItem; row: UsageMonthRow } \| { ok: false; onConflict: "state_mismatch" }` | チームの月間利用量の行へ費用を足した行全体を組む（[行の書き手の決まり](../specifications/contracts-and-core.md#行の書き手の決まり) の決定 5） |
+| `judgeUsage` | `packages/core`（`usage-limit`） | 既存 | `(input: UsageInput, plan: PlanRow) => UsageVerdict` | 料金プランの値と使った量から、始めてよいか・割り当ててよいか・次の区間を起こしてよいかと理由を返す |
+| `usageAddItem` | `packages/core`（`usage-limit`） | 既存 | `(current: { raw: Row; row: UsageMonthRow } \| null, team: TeamId, cost: Money, clock: Clock) => { ok: true; item: TransactItem; row: UsageMonthRow } \| { ok: false; onConflict: "state_mismatch" }` | チームの月間利用量の行へ費用を足した行全体を組む（[行の書き手の決まり](../specifications/contracts-and-core.md#行の書き手の決まり) の決定 5） |
 
 - `judgeUsage`
   - 事前条件: `input.used` と `input.cap` は同じ形の金額（I15）
@@ -698,7 +702,7 @@ classDiagram
 
 ### 既存の部品の再利用
 
-| 新設する関数 | 確認した既存の部品 | 確認した手段 | 結果 |
+| 関数 | 確認した既存の部品 | 確認した手段 | 結果 |
 | --- | --- | --- | --- |
 | `judgeUsage` | 料金プラン・上限の比べの部品 | 依存のライブラリの一覧 | 使えない（無い）。作る |
 | `usageAddItem` | 同上 | 同上 | 使えない（無い）。`putIfAbsent` と `replaceIfVersion` で作る |
@@ -714,14 +718,14 @@ classDiagram
 
 満たす決定: 決定 54・82・91。不変条件 I9。全体の要求の受け入れ条件 S11-2
 
-保存先は `packages/core`（`audit`）、実装する課題は #2（記録の読み出しは #11） である。
+保存先は `packages/core`（`audit`）。記録を書く関数は #2 で実装済みである。残る作業は記録の読み出しで、#11 が実装する。
 
 ### 関数の仕様
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 1 文 |
 | --- | --- | --- | --- | --- |
-| `auditItem` | `packages/core`（`audit`） | 新設 | `(entry: AuditEntry, op: OperationDef \| null, clock: Clock) => TransactItem` | 操作の記録の 1 行を、許した鍵だけを写して組む |
-| `appendAudit` | `packages/core`（`audit`） | 新設 | `(db: Db, entry: AuditEntry, op: OperationDef \| null, clock: Clock) => Promise<void>` | 状態を書かないリクエスト（読む操作・拒否したリクエスト・リクエスト全体の要約）の記録を 1 行追記する |
+| `auditItem` | `packages/core`（`audit`） | 既存 | `(entry: AuditEntry, op: OperationDef \| null, clock: Clock) => TransactItem` | 操作の記録の 1 行を、許した鍵だけを写して組む |
+| `appendAudit` | `packages/core`（`audit`） | 既存 | `(db: Db, entry: AuditEntry, op: OperationDef \| null, clock: Clock) => Promise<void>` | 状態を書かないリクエスト（読む操作・拒否したリクエスト・リクエスト全体の要約）の記録を 1 行追記する |
 
 - `auditItem`
   - 事前条件: `entry` は主体・入口・結果を持つ
@@ -759,7 +763,7 @@ classDiagram
 
 ### 既存の部品の再利用
 
-| 新設する関数 | 確認した既存の部品 | 確認した手段 | 結果 |
+| 関数 | 確認した既存の部品 | 確認した手段 | 結果 |
 | --- | --- | --- | --- |
 | `auditItem` | 操作の記録の部品 | 依存のライブラリの一覧 | 使えない（無い）。作る |
 | `appendAudit` | 同上 | 同上 | 使えない（無い）。`writeAtomically` を通して作る |
@@ -775,19 +779,21 @@ classDiagram
 
 満たす決定: 決定 40・41・42・46・48・51・52・54・91。不変条件 I9・I12・I14
 
-保存先は `packages/core`（`dispatch`）、実装する課題は #2 である。
+保存先は `packages/core`（`dispatch`）。HTTP の受け口と共通の振り分け（`readHttpCall`・`dispatch`・`writeHttpResponse`）は #2 で実装済みである。残る作業は MCP の受け口の 5 つの関数（`readMcpCall`・`createMcpHandler`・`createMcpServer`・`serveMcp`・`writeMcpResponse`）と MCP の SDK の追加で、[委任と MCP の課題（#11）](https://github.com/devbasex/nd-factory/issues/11) が `packages/core/src/dispatch/mcp.ts` に実装する。
+
+この節の仕様では、`tools/list` は設置の段階を問わず `human_only` の操作を出さない。[API の設計の「MCP」](api.md#mcp) は、段階 `ai` の設置では出すとしていて、食い違う。どちらにそろえるかは [段階 `ai` の設置での `human_only` の操作の扱いを決める課題（#182）](https://github.com/devbasex/nd-factory/issues/182) で決める。
 
 ### 関数の仕様
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 1 文 |
 | --- | --- | --- | --- | --- |
-| `readHttpCall` | `packages/core`（`dispatch`） | 新設 | `(event: HttpEvent) => OperationCall \| Problem` | HTTP のリクエストを、エンドポイントの種類・入口・操作の名前・token・アイテムの配列を持つ共通の呼び出しへ読む |
+| `readHttpCall` | `packages/core`（`dispatch`） | 既存 | `(event: HttpEvent) => OperationCall \| Problem` | HTTP のリクエストを、エンドポイントの種類・入口・操作の名前・token・アイテムの配列を持つ共通の呼び出しへ読む |
 | `readMcpCall` | `packages/core`（`dispatch`） | 新設 | `(event: HttpEvent, webOrigin: string) => McpCall \| McpReply` | `/mcp` のリクエストを、SDK へ渡す前に HTTP の段で照合し、通るものを `serveMcp` が受ける形へ替える |
 | `createMcpHandler` | `packages/core`（`dispatch`） | 新設 | `(ops: readonly OperationDef[]) => McpHandler` | ツールの定義と `@modelcontextprotocol/server`（決定 51・LIB40）の HTTP のハンドラーを、セッションを持たず JSON の 1 レスポンスを返す設定で 1 回だけ作る |
 | `createMcpServer` | `packages/core`（`dispatch`） | 新設 | `(tools: readonly McpTool[], ctx: McpContext) => McpServer` | 1 つのリクエストのための SDK のサーバーを作り、ツール処理を、そのリクエストの主体のまま `dispatch` へつなぐ |
 | `serveMcp` | `packages/core`（`dispatch`） | 新設 | `(call: McpCall, deps: McpDeps) => Promise<Response>` | `/mcp` の 1 つのリクエストを、認証 → SDK → `dispatch` を通らなかったレスポンスの記録の順で通す |
-| `dispatch` | `packages/core`（`dispatch`） | 新設 | `(call: OperationCall, deps: DispatchDeps) => Promise<DispatchResult>` | 認証・形の検証・認可・冪等キー・ハンドラー・書き込み確定・操作の記録を、どのエンドポイントでも同じ順で通す |
-| `writeHttpResponse` | `packages/core`（`dispatch`） | 新設 | `(result: DispatchResult) => HttpResponse` | 振り分けの結果を HTTP のレスポンスへ書く |
+| `dispatch` | `packages/core`（`dispatch`） | 既存 | `(call: OperationCall, deps: DispatchDeps) => Promise<DispatchResult>` | 認証・形の検証・認可・冪等キー・ハンドラー・書き込み確定・操作の記録を、どのエンドポイントでも同じ順で通す |
+| `writeHttpResponse` | `packages/core`（`dispatch`） | 既存 | `(result: DispatchResult) => HttpResponse` | 振り分けの結果を HTTP のレスポンスへ書く |
 | `writeMcpResponse` | `packages/core`（`dispatch`） | 新設 | `(result: DispatchResult) => CallToolResult` | 振り分けの結果を、SDK が JSON-RPC のレスポンスへ書くツールの結果へ替える |
 
 - `readHttpCall`
@@ -884,7 +890,7 @@ classDiagram
 
 ### 既存の部品の再利用
 
-| 新設する関数 | 確認した既存の部品 | 確認した手段 | 結果 |
+| 関数 | 確認した既存の部品 | 確認した手段 | 結果 |
 | --- | --- | --- | --- |
 | `readHttpCall` | `zod` の検証 | スキーマの正本の依存 | 使う（アイテムの形は zod で照合する）。本文の検査の順（JSON でない・配列でない・空・数の上限・重なり）と base64 の本文の読みは作る |
 | `readMcpCall` | MCP の SDK（`@modelcontextprotocol/server`・LIB40） | 決定 51 | JSON-RPC の読みは SDK に任せる。`Origin` と方法の照合だけを SDK の前に作る |
@@ -912,7 +918,7 @@ classDiagram
 
 満たす決定: 決定 47・51・55・56。不変条件 I12・I14・I15
 
-保存先は `packages/contracts/`、実装する課題は #2（操作ごとの項目は下の表の課題） である。
+保存先は `packages/contracts/`。操作の表の枠と共通の値の形は #2 で実装済みである。残る作業は操作ごとの項目で、下の表の課題が足す。
 
 依存は zod を主にする（[地図](#地図) の依存の表）。操作定義の型 `OperationDef` と生成スクリプトを持つ。次の中身は、表の先が持つ。
 
@@ -926,7 +932,7 @@ classDiagram
 
 満たす決定: 決定 48・80・89・91。不変条件 I2・I14
 
-保存先は `apps/api/src/entries/api-fn.ts`・`apps/api/src/modules/`、実装する課題は #4（利用者とチーム）・#5（プロジェクトとリポジトリ）・#6（実行）・#7（手元のマシン）・#8（承認・問い・通知）・#10（オーガナイザー）・#11（委任と記録の読み出し）・#29（利用量と費用） である。
+保存先は `apps/api/src/entries/api-fn.ts`・`apps/api/src/modules/`、実装する課題は #4（利用者とチーム）・#5（プロジェクトとリポジトリ）・#6（実行）・#7（手元のマシン）・#8（承認・問い・通知）・#10（オーガナイザー）・#11（委任と記録の読み出し。MCP の受け口の関数は [操作の振り分け](#操作の振り分け)）・#29（利用量と費用） である。
 
 エントリポイントは [操作の振り分け](#操作の振り分け) を呼び、モジュールは操作ごとのハンドラーと [認可](#認可) へ渡す読み手を持つ。関数の粒度は各課題の詳細設計が持つ。
 
@@ -942,7 +948,7 @@ classDiagram
 
 満たす決定: 決定 82・88。不変条件 I18・I22
 
-保存先は `apps/api/src/entries/`、実装する課題は #6（定期ジョブのエントリポイントと予定）・#8（通知）・#2（テーブルの移行） である。
+保存先は `apps/api/src/entries/`。テーブルの移行の関数は #2 で実装済みで、その Lambda の資源と起こし方は、最初にスキーマの版を上げる課題が足す。残る作業の担当は #6（定期ジョブのエントリポイントと予定）と #8（通知）である。
 
 定期ジョブの処理ごとの中身は持ち主の課題（失効のやり直し #5・マシンの途切れ #7・送達のやり直し #8）が持つ。通知の送信側のエントリポイントと `apps/api/src/modules/` の通知は #8 が持つ。
 
