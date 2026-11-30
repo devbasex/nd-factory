@@ -58,8 +58,8 @@ const invitationListRow = z.strictObject({
 });
 type InvitationListRow = z.infer<typeof invitationListRow>;
 
-export const TEAM_A = `team_${uuid(0xa001)}`;
-export const TEAM_B = `team_${uuid(0xa002)}`;
+const TEAM_A = `team_${uuid(0xa001)}`;
+const TEAM_B = `team_${uuid(0xa002)}`;
 
 const one = <T>(item: T) => ({ ok: true, item });
 
@@ -139,7 +139,7 @@ const WITHDRAWN = Object.fromEntries(
 );
 
 // 招待のリンクの見本の招待。受け先のチームは INVITED_TEAMS の先頭
-export const INVITATION_LINK = `inv_${uuid(0xb201)}`;
+const INVITATION_LINK = `inv_${uuid(0xb201)}`;
 
 // 名前の入力欄（作る・変える）
 const NAME_FIELDS = z.strictObject({ name: teamName });
