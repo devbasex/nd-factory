@@ -121,7 +121,7 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 | --- | --- | --- |
 | [#285](https://github.com/devbasex/nd-factory/issues/285) | プロジェクトの割り当てを移す: 別のチームへ移し、受け入れ・取り下げ・閉じるを確定できる（#5 から分離。F6） | 段 4。割り当てを移す・閉じる操作は、段 1 の場面に要らない |
 | [#88](https://github.com/devbasex/nd-factory/issues/88) | 行の版の移し: migrate の Lambda が自分を起こし直す lambda:InvokeFunction の権限が設計に無い | 最初にスキーマのバージョンを上げる課題の前まで |
-| [#129](https://github.com/devbasex/nd-factory/issues/129) | 運用の見張り: API・関数・ストリーム・移しの失敗と流量の上限を、アラームと運用の知らせで見ていない | 段の受け入れ条件に含まれない運用の備え。段 1 から実際のデータを保存するため、前の段へ入れるかは持ち主が決める |
+| [#129](https://github.com/devbasex/nd-factory/issues/129) | 運用の見張り: API・関数・ストリーム・移しの失敗と流量の上限を、アラームと運用の知らせで見ていない | 段の受け入れ条件に含まれない運用の備えのため、段の作業にしない。段 1 から実際のデータを保存するので、流すときはこの文書に行を足してから流す |
 | [#130](https://github.com/devbasex/nd-factory/issues/130) | 戻しと保持: 表・進行表の DB・状態の S3 を戻す手順と、保持の期間・閉じたプロジェクトの片付けが無い | 同上 |
 | [#132](https://github.com/devbasex/nd-factory/issues/132) | 秘密の回し方: OAuth の secret・GitHub App の私有鍵・Web Push の鍵・管理の役割の器を回す手順と周期が無い | 同上 |
 
