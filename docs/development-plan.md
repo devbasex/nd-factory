@@ -1,6 +1,6 @@
 # 全体の開発計画: 段 1 から順に、実際の運用に使える場面を届ける
 
-nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（段）の順に並べた計画である。読み手は、次に流す課題と、同時に流せる課題を決める人と AI である。段 1・2 と段 4 は同時に 2 つまで、段 3 と段 5 は 1 つずつ流れる見込みである。
+nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（段）の順に並べた計画である。読み手は、次に流す課題と、同時に流せる課題を決める人と AI である。段 1・2 は同時に 2 つまで、段 3〜5 は 1 つずつ流れる見込みである。
 
 この文書は「どの順で流すか」だけを持つ。段の名前と「実運用で使える」の条件は[全体の要求仕様書の提供の段階](requirements.md#提供の段階)が、どう作るかは[全体の設計](design/overview.md)と[全体の詳細設計](design/detail.md)が持つ。下の「段ごとの課題」の表は、nd-factory 全体の実装計画を兼ねる。この文書は [全体: 要求仕様書・設計書・詳細設計書・開発計画を現在の NDF の規則で作り直し、実運用で使える機能をできたものから提供する段を決める（#261）](https://github.com/devbasex/nd-factory/issues/261) で書いた。
 
@@ -94,9 +94,12 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 
 | 作業 | 流せる条件 |
 | --- | --- |
-| `r3-design`・`redline-judge`・`confirm-delegation` | 下の「外部の依存」の改訂が NDF の版として出る |
+| `redline-judge` | 下の「外部の依存」の改訂が NDF の版として出る |
+| `r3-design` | `redline-judge` の条件に加えて、持ち主が[全体の要求仕様書の R3](requirements.md#r3-の内容)を決め、プロジェクト MVV を改訂するかも決める |
+| `confirm-delegation` | `r3-design` の条件に加えて、持ち主がプロジェクト MVV の改訂を承認し、改訂がマージ先のブランチに入る |
 | `hold-design` | 先に要る `r3-design` と同じ |
-| `confirm-issue-request`・`confirm-child` | 上の改訂に加えて、表の備考の条件がそろう |
+| `confirm-issue-request` | `confirm-delegation` の条件に加えて、R3 で選択肢 (A) が選ばれ、委任が C5（他のリポジトリへの公開）の承認を確定できるようにする NDF の共通原則の改訂が出る。この改訂は「外部の依存」の改訂（C1〜C4 が対象）とは別である |
+| `confirm-child` | `confirm-delegation` の条件に加えて、R3 で選択肢 (A) が選ばれ、委任の発行と取り消し（C2。認証・認可を変える）を委任に開く NDF の共通原則の改訂が出る。「外部の依存」の改訂だけでは足りない。2026-12-01 時点のその改訂の案では、一般公開した本番の環境と実在の利用者のデータに、C2 が当たったままになる |
 
 **外部の依存:** `r3-design`・`redline-judge`・`confirm-delegation`・`confirm-issue-request`・`confirm-child` は、このリポジトリの外の課題 [devbasex/ai-plugins#5037](https://github.com/devbasex/ai-plugins/issues/5037)（NDF の共通原則 C1〜C4 の当たる範囲を、本番・実在のデータ・開発環境の外に影響が残るものに限る改訂）が NDF の版として出た後に置く（持ち主の指示、2026-12-01）。`hold-design` は `r3-design` の結果が無いと始められないため、同じく後になる。委任に開く確定の範囲と、操作が当たるかの判定の方法が、この改訂で変わるためである。プロジェクト MVV の改訂の案（版 5）も、この限定を前提にして持ち主が改めて決める。それまで委任の確定は拒むままにする。拒むところまでの作業（`confirm-stage`・`delegation-mcp`）は、この依存を待たない。
 
@@ -116,8 +119,8 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 | 4 | `hold-design` | [#172](https://github.com/devbasex/nd-factory/issues/172) | 設計: 段階 human で、起票の依頼と ndf-ask:irreversible を設定で human_only から外せる（決定 72・78） | `r3-design` | contracts・tools<br>api.md・execution.md・detail.md | `r3-design` を先に要るため、あわせて保留する |
 | 4 | `hold-design` | [#182](https://github.com/devbasex/nd-factory/issues/182) | 設計: 段階 ai の設置での human_only の操作の扱いが、人の確定の段階・委任の表・MCP の tools/list と I14 で食い違う（決定 156） | 同じ作業 | 同じ作業 | — |
 | 4 | `confirm-delegation` | [#282](https://github.com/devbasex/nd-factory/issues/282) | 委任の確定の認可: 段階 ai の設置で、確定の範囲を持つ委任の承認・問い・人に限る操作の確定を受ける（#181 から分離） | `r3-design`、`redline-judge`、`confirm-stage`、`delegation-mcp`、`hold-design` | contracts・core・api | #181 から分けた。外部の依存の ai-plugins#5037 の後に置く |
-| 4 | `confirm-issue-request` | [#283](https://github.com/devbasex/nd-factory/issues/283) | 委任の確定の認可: 起票の依頼の答えを人が発行した委任から受ける判定を作る（#8 から分離） | `r3-design`、`redline-judge`、`approvals`、`confirm-delegation` | contracts・core・api | #8 から分けた。R3 の選択肢 (B) では作らず、課題を取り下げる。(A) でも、起票の依頼は共通原則の C5（他のリポジトリへ公開する）に当たるため、NDF の共通原則が改訂されるまで着手せず、委任の答えは 403 のままにする。外部の依存の ai-plugins#5037 の後に置く |
-| 4 | `confirm-child` | [#284](https://github.com/devbasex/nd-factory/issues/284) | 委任の確定の認可: 委任から作る委任と取り消せる委任を親の内側に絞り、祖先の取り消しを照らす（#11 から分離） | `r3-design`、`redline-judge`、`delegation-mcp`、`confirm-delegation` | contracts・core・api | #11 から分けた。R3 の選択肢 (B) では作らず、課題を取り下げる。(A) でも、委任の発行と取り消しは共通原則の C2（認証・認可を変える）に当たるため、NDF の共通原則が改訂されるまで着手せず、委任からの呼び出しは 403 のままにする。外部の依存の ai-plugins#5037 の後に置く |
+| 4 | `confirm-issue-request` | [#283](https://github.com/devbasex/nd-factory/issues/283) | 委任の確定の認可: 起票の依頼の答えを人が発行した委任から受ける判定を作る（#8 から分離） | `r3-design`、`redline-judge`、`approvals`、`confirm-delegation` | contracts・core・api | #8 から分けた。R3 の選択肢 (B) では作らず、課題を取り下げる。(A) でも、起票の依頼は共通原則の C5（他のリポジトリへ公開する）に当たるため、上の条件の表の C5 の改訂が出るまで着手せず、委任の答えは 403 のままにする。外部の依存の ai-plugins#5037 の後に置く |
+| 4 | `confirm-child` | [#284](https://github.com/devbasex/nd-factory/issues/284) | 委任の確定の認可: 委任から作る委任と取り消せる委任を親の内側に絞り、祖先の取り消しを照らす（#11 から分離） | `r3-design`、`redline-judge`、`delegation-mcp`、`confirm-delegation` | contracts・core・api | #11 から分けた。R3 の選択肢 (B) では作らず、課題を取り下げる。(A) でも、委任の発行と取り消しは共通原則の C2（認証・認可を変える）に当たるため、上の条件の表の C2 の改訂が出るまで着手せず、委任からの呼び出しは 403 のままにする。外部の依存の ai-plugins#5037 の後に置く |
 
 ## 見込みの並列度
 
@@ -128,7 +131,7 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 | 1 | 2 | `sessions-design`、`cdn-rewrite` |
 | 2 | 2 | `progress-db`、`dispatch-design` |
 | 3 | 1 | 無し（1 つずつ） |
-| 4 | 2 | `machine`、`transfer-design` |
+| 4 | 1 | 無し（1 つずつ） |
 | 5 | 1 | 無し（1 つずつ） |
 
 段をまたぐと、後の段の設計の作業が、前の段の実装と同時に流れることがある。段 5 は段 4 の後に届くため、触る場所が重なる段 4 の作業の後に置く。ただし、保留の作業は待たない。
