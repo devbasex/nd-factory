@@ -19,7 +19,7 @@ MVV の項目と、それを受ける節は次のとおりである。
 
 | 章 | arc42 の章 | 受ける所 |
 | --- | --- | --- |
-| 1 | 導入と目標 | 全体の設計の [目的](overview.md#目的)・[MVV と設計の節の対応](overview.md#mvv-と設計の節の対応) |
+| 1 | 導入と目標 | 全体の設計の [解き方の全体像](overview.md#解き方の全体像)・[MVV と設計の節の対応](overview.md#mvv-と設計の節の対応) |
 | 2 | 制約 | 下の [制約](#制約) |
 | 3 | 文脈と範囲 | 下の [文脈の図](#文脈の図) |
 | 4 | 解決の方針 | 下の [解決の方針](#解決の方針) |
@@ -41,7 +41,7 @@ MVV の項目と、それを受ける節は次のとおりである。
 | 実際のインフラの値・秘密をリポジトリ・合成の出力・CI の記録に置かない。AWS のアカウントとリージョンは profile、ほかは設定のファイル、秘密はシークレットから受ける | Value 7、[settings.md](../operations/settings.md) |
 | 反映は反映のパイプラインか設置のコマンドだけ。CI は AWS の資格情報を持たない | P1、[AGENTS.md](../../AGENTS.md)、[setup.md](../operations/setup.md)・[pipeline-approval.md](../operations/pipeline-approval.md) |
 | nd-factory の外で書かれたデータを取り込まない。作り直す前のサービスにある利用者データは引き継がない。テーブルの移行（[スキーマのバージョンと移行方法](data.md#スキーマのバージョンと移行方法)）は nd-factory が書いた行のスキーマバージョンを上げるためだけに使う | [要求](../design-process/issue-24/requirements.md) の前提 3 |
-| NDF は外部の系で変えない。やり取りは NDF の契約だけ。NDF のバージョンの数字で振る舞いを変えない | 全体の設計の [適用範囲](overview.md#適用範囲)、[NDF との契約](execution.md#ndf-との契約) |
+| NDF は外部の系で変えない。やり取りは NDF の契約だけ。NDF のバージョンの数字で振る舞いを変えない | 全体の設計の [文脈と制約](overview.md#文脈と制約)、[NDF との契約](execution.md#ndf-との契約) |
 
 ### 解決の方針
 
