@@ -78,19 +78,19 @@ API の経路は操作の表の 18 経路で、`PUT /v1/users` は無くなる�
 
 | 操作 | この設計が決めること |
 | --- | --- |
-| `sessions.create` | 初回・既存の利用者・付け替え（上の構成要素の表で定義。一意の行が既にあるとき、`sub` が違っても同じ IdP の主体なら 409 にせず既存の利用者へ結び直す）を同じ操作で受け、自分の利用者の行を返す。冪等キーの区切りは [API の冪等キー](../docs/design/api.md#冪等キー) のとおり |
-| `invitations.create` | アイテム（操作の入力の 1 件分。1 回の呼び出しは、アイテムの配列を送る）に招く相手の `email` を足す。役割は `owner` か `member` |
-| `invitations.accept`・`invitations.delete`・`seats.update`・`seats.delete` | アイテムはチームの ID と、招待か利用者の ID を持つ。読んだ `version` を持つ |
+| `sessions.create` | 初回・既存の利用者・付け替え（Cognito の利用者が作り直された後の入り直し。上の構成要素の表で定義）を、同じ操作で受ける。返すのは、サインインした本人の利用者の行である。IdP の主体の一意の行が既にあるときは、`sub` が違っても同じ IdP の主体なら 409 を返さず、既存の利用者へ結び直す。冪等キーを何の単位で分けるかは、[API の冪等キー](../docs/design/api.md#冪等キー) のとおり |
+| `invitations.create` | 1 回の呼び出しは、アイテム（操作の入力の 1 件分）の配列を送る。このアイテムに、招く相手の `email` を足す。役割は `owner` か `member` |
+| `invitations.accept`・`invitations.delete`・`seats.update`・`seats.delete` | アイテムはチームの ID を持つ。加えて、招待の操作は招待の ID を、席の操作は利用者の ID を持つ。同時の変更を見分けるため、直前に読んだ `version` も持つ |
 | 新しい理由のコード | 下の表（決定 5） |
 
 | 理由のコード | 操作 | いつ |
 | --- | --- | --- |
 | `last_login`（409） | `logins.delete` | 結んでいるログインが 1 つだけ |
-| `last_owner`（409） | `seats.update`・`seats.delete` | 持ち主が 1 人だけの席をメンバーにする・外す |
-| `invitation_accepted`・`invitation_withdrawn`・`invitation_expired`（409） | `invitations.accept`（3 つとも） | 招待が、受け済み・取り下げ済み・期限切れ |
-| `invitation_accepted`・`invitation_withdrawn`（409） | `invitations.delete` | 招待が、受け済み・取り下げ済み |
+| `last_owner`（409） | `seats.update`・`seats.delete` | チームの持ち主が 1 人だけのとき、その人の席をメンバーにする・外す |
+| `invitation_accepted`・`invitation_withdrawn`・`invitation_expired`（409） | `invitations.accept`（3 つとも） | 招待が、すでに受けられている・取り下げられている・期限が切れている |
+| `invitation_accepted`・`invitation_withdrawn`（409） | `invitations.delete` | 招待が、すでに受けられている・取り下げられている |
 
-検査は `npm run generate`（生成物の差）と、操作の表と画面・MCP・API の対応を照らす検査（I14）が行う。
+この形は 2 つで検査する。1 つは `npm run generate` で作り直した生成物との差、もう 1 つは操作の表と画面・MCP・API の対応を照らす検査（不変条件 I14）である。
 
 ## 処理の流れ
 

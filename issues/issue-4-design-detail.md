@@ -86,7 +86,7 @@ apps/web/src/
 | `createAuthReaders` | `modules/users/readers.ts` | 新設 | `(db: Db, cognito: CognitoAdmin, idps: IdpNames) => Pick<AuthReaders, "userOfSubject" \| "sessionRevocation" \| "cognitoIdentity">` | 対応の行・取り消しの行・利用者プールの利用者を読む |
 | `createCognitoAdmin` | `modules/users/cognito-admin.ts` | 新設 | `(client: CognitoIdentityProviderClient, userPoolId: string) => CognitoAdmin` | SDK の 3 つの呼び出しを 1 つのポートへ包む |
 | `buildFirstSignin` | `modules/users/writes.ts` | 新設 | `(login: CognitoLogin, userId: Id<"usr">, nowIso: string) => TransactItem[]` | 初回の 4 行（利用者・ログインの組・一意の行・対応の行）を `putIfAbsent` で組む |
-| `buildRelink` | `modules/users/writes.ts` | 新設 | `(login: CognitoLogin, read: RelinkRead, nowIso: string) => TransactItem[]` | 付け替え。前の対応の行を消し、新しい対応の行を書き、ログインの組と一意の行の `cognito_sub`・`bound_auth_time` を読んだ版で書き換える |
+| `buildRelink` | `modules/users/writes.ts` | 新設 | `(login: CognitoLogin, read: RelinkRead, nowIso: string) => TransactItem[]` | 付け替え。次の 3 つを 1 つのトランザクションで行う。(1) 前の対応の行を消す。(2) 新しい対応の行を書く。(3) 読んだ `version` を条件に、ログインの組と一意の行の `cognito_sub`・`bound_auth_time` を書き換える |
 | `buildLink` | `modules/users/writes.ts` | 新設 | `(link: Stored<LoginLinkRow>, user: Stored<UserRow>, nowIso: string) => TransactItem[]` | つなぐ確定。流れの行を `used` へ、3 行を書き、利用者の `login_count` を 1 足す |
 | `buildUnlink` | `modules/users/writes.ts` | 新設 | `(target: Stored<LoginRow>, user: Stored<UserRow>, binding: Stored<CognitoSubjectRow> \| null) => TransactItem[]` | 外す確定。3 行を消し、`login_count` を 1 引く |
 | `sessionsCreateHandler` | `modules/users/sessions.ts` | 新設 | `(deps: UserModuleDeps) => Handler` | 主体が `human` なら自分の行を返し、`newcomer` なら一意の行を読んで初回か付け替えを返す |
@@ -158,9 +158,9 @@ apps/web/src/
 | `WEB_ORIGIN` | 画面のオリジン（https の origin。末尾の `/` 無し） | `UserModuleConfig` |
 | `IDP_NAMES` | JSON。`{"google": "<Cognito での IdP の名前>", "github": "<同左>"}` | `UserModuleConfig` |
 | `ENABLED_IDPS` | 連携を有効にする IdP をコンマで区切った文字列（例 `google,github`）。1 つ以上 | `UserModuleConfig` |
-| `LOGIN_PROMPT` | `prompt` の値。空なら付けない | `UserModuleConfig` |
+| `LOGIN_PROMPT` | 認可の URL の `prompt` パラメーターの値。空なら付けない | `UserModuleConfig` |
 
-必須の値が無いか形が違うときは、`defaultApiDeps` が閉じた構成で組み、振り分けが 503 か 401 にする。
+必須の値が無いか形が違うときは、`defaultApiDeps` が、要求をすべて拒む構成（失敗側に倒す構成）で組む。拒む応答の状態コードは、認証の部品が決まりに従って 503 か 401 にする。
 
 ### 並行と排他
 
@@ -230,11 +230,11 @@ apps/web/src/
   - 副作用: DynamoDB の強い整合の読み
 - `seatsUpdateHandler`・`seatsDeleteHandler`
   - 事前条件: 主体はチームの持ち主（認可が先に判定する）
-  - 事後条件: 書き込みは、席の行の更新か削除・チームの行の `version` を 1 上げる更新・ほかの持ち主の席の `check` を 1 つのトランザクションにまとめる。チームの行の条件は `onConflict: "rebuild"`
+  - 事後条件: 書き込みは、席の行の更新か削除・チームの行の `version` を 1 上げる更新・ほかの持ち主の席の `check` を 1 つのトランザクションにまとめる。チームの行の条件は `onConflict: "rebuild"`（条件が外れたときは、読み直して組み直す）
   - 副作用: DynamoDB の強い整合の読み
 - `invitationsAcceptHandler`
   - 事前条件: 主体は `human`
-  - 事後条件: 判定の順は、(1) 招待の行の有無と `emailMatches`、(2) `invitationStateOf` による状態。(1) で外れたら、招待が無いときと同じアイテムの 404 `not_found` を返す。受け済み・取り下げ済み・期限切れの 409 は (1) を通った後にだけ返し、招待の相手でない人には状態を知らせない。招待を受けても、チームの行の `version` を上げない
+  - 事後条件: 判定の順は、(1) 招待の行の有無と `emailMatches`、(2) `invitationStateOf` による状態。(1) で外れたら、招待が無いときと同じ応答（アイテムの 404 `not_found`）を返す。受け済み・取り下げ済み・期限切れの 409 は (1) を通った後にだけ返し、招待の相手でない人には状態を知らせない。招待を受けても、チームの行の `version` を上げない
   - 副作用: 受ける人のログインの組を読む
 
 ### 異常系の処理
@@ -341,7 +341,7 @@ apps/web/src/
 | `emailLabel`（zod。前後の空白を除き小文字へそろえ、1〜254 字） | `packages/contracts/src/rows/users.ts` | 新設。ログインの組の `account_label`・招待の `email`・`invitations.create` の入力が同じ定義を使う |
 | `account_label`・`email_verified` | `packages/contracts/src/rows/users.ts` | ログインの組へ足す。`account_label` は任意 |
 | `email` | `packages/contracts/src/rows/teams.ts` | 招待の行へ足す |
-| 5 つの理由のコード | `packages/contracts/src/operations/users.ts`・`teams.ts` | 下の表のとおり、操作ごとの理由の一覧へ足す。生成物は `npm run generate` で作り直す |
+| 5 つの理由のコード | `packages/contracts/src/operations/users.ts`・`teams.ts` | 次の行のとおり、操作ごとの理由の一覧へ足す。生成物は `npm run generate` で作り直す |
 | 理由のコードを足す操作 | 同上 | `logins.delete` は `last_login`。`seats.update`・`seats.delete` は `last_owner`。`invitations.accept` は `invitation_accepted`・`invitation_withdrawn`・`invitation_expired` の 3 つ。`invitations.delete` は `invitation_accepted`・`invitation_withdrawn` の 2 つ |
 | `idps` | `packages/contracts/src/web-config.ts` | 画面の設定へ足す。値は `("google" \| "github")[]`、1 つ以上 |
 | `PUT /v1/users` と `users-api.ts` | `packages/contracts/src/users-api.ts` | 削除する |
@@ -369,14 +369,14 @@ apps/web/src/
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
-| `usersTableRecreated` | `infra/lib/deploy-guard.ts` | 新設 | `(deployed: unknown, next: unknown, usersTable: { logicalId: string; tableName: string }) => boolean` | 反映済みのテンプレートにある `db-users`（論理 ID か物理名で探す）が、次のテンプレートで置き換えか削除になるかを判定する |
-| `checkUsersTableEmpty` | `infra/lib/deploy-guard.ts` | 新設 | `(config: GuardConfig, aws: AwsCli) => Promise<void>` | `db-users` の IdP の主体の一意の行を数え、1 行でもあれば投げる |
+| `usersTableRecreated` | `infra/lib/deploy-guard.ts` | 新設 | `(deployed: unknown, next: unknown, usersTable: { logicalId: string; tableName: string }) => boolean` | 反映済み（今 AWS にある）のテンプレートにある `db-users`（論理 ID か物理名で探す）が、次のテンプレートで置き換えか削除になるかを判定する |
+| `checkUsersTableEmpty` | `infra/lib/deploy-guard.ts` | 新設 | `(config: GuardConfig, aws: AwsCli) => Promise<void>` | `db-users` の IdP の主体の一意の行を数え、1 行でもあれば投げる（表の作り直しで利用者のログインの結び付けが失われるため） |
 | `runDeployGuard` | `infra/lib/deploy-guard.ts` | 変更 | `(dir: string, env: Record<string, string \| undefined>, aws: AwsCli) => Promise<void>` | 既存の検査の後に、`usersTableRecreated` が真のときだけ `checkUsersTableEmpty` を打つ |
 | `AppStack` のコンストラクター | `infra/lib/app-stack.ts` | 変更 | `(scope: Construct, id: string, props: AppStackProps)` | 4 つの表・`api-fn`・18 の経路・Cognito の管理の権限を足し、古い表の定義を残して関数からの参照だけを外す。HTTP API の JWT オーソライザーは足さない |
 
 - `usersTableRecreated`
   - 事前条件: `GuardConfig` に `usersTable: { logicalId: string; tableName: string }` を足し、`pipeline-stack.ts` が `naming.ts` から埋める
-  - 事後条件: 反映中のテンプレートの `AWS::DynamoDB::Table` のうち、論理 ID が `usersTable.logicalId` と一致するもの、または `TableName` が `usersTable.tableName` と一致するものを探す（論理 ID だけで探さない。論理 ID や物理名を変える反映では、`naming.ts` の値は次の側の新しい値で、反映中のテンプレートには無いため）。どちらでも見つからなければ偽（失う行が無い）。見つかった表それぞれについて、次のテンプレートに、同じ論理 ID・同じ `TableName`・同じ `KeySchema`・同じ `LocalSecondaryIndexes` の表が無ければ真
+  - 事後条件: 反映済みのテンプレートの `AWS::DynamoDB::Table` のうち、論理 ID が `usersTable.logicalId` と一致するもの、または `TableName` が `usersTable.tableName` と一致するものを探す（論理 ID だけで探さない。論理 ID や物理名を変える反映では、`naming.ts` の値は次の側の新しい値で、反映済みのテンプレートには無いため）。どちらでも見つからなければ偽（失う行が無い）。見つかった表それぞれについて、次のテンプレートに、同じ論理 ID・同じ `TableName`・同じ `KeySchema`・同じ `LocalSecondaryIndexes` の表が無ければ真
   - 副作用: 無し
 - `checkUsersTableEmpty`
   - 事前条件: `aws` は AWS CLI を呼ぶ関数。反映のロールが `dynamodb:Scan` を持つ
@@ -415,7 +415,7 @@ apps/web/src/
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
-| `usersTableRecreated` | 同じ定義は偽・論理 ID だけを変えると真・`TableName` だけを変えると真・`KeySchema` が変わると真 | 反映中のテンプレートに論理 ID の表も `tableName` の表も無ければ偽 | 形が違うと投げる |
+| `usersTableRecreated` | 同じ定義は偽・論理 ID だけを変えると真・`TableName` だけを変えると真・`KeySchema` が変わると真 | 反映済みのテンプレートに論理 ID の表も `tableName` の表も無ければ偽 | 形が違うと投げる |
 | `checkUsersTableEmpty` | 0 行で通る・表が無くても通る | 1 行で止まる | 読めないと止まる |
 | `AppStack` | 合成の差分に古い表を消す行が無い・`db-users` が別の論理 ID・経路が 18・JWT オーソライザーが無い | 古い表の論理 ID | 古い表の論理 ID を変えると落ちる |
 

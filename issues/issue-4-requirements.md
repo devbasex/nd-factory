@@ -20,7 +20,7 @@
 
 | 調べたこと | コマンドと結果 |
 | --- | --- |
-| API の関数に、F1〜F3 の処理が無い | `git grep -n "handlers: {}" -- apps/api` が [apps/api/src/entries/api-fn.ts](../apps/api/src/entries/api-fn.ts) の 86 行の 1 件。操作ごとの処理の表が空で、人の token は「行が無い」として扱われ、どれも通らない |
+| API の関数に、サインイン・利用者の設定・チームと招待の処理が無い | `git grep -n "handlers: {}" -- apps/api` が [apps/api/src/entries/api-fn.ts](../apps/api/src/entries/api-fn.ts) の 86 行の 1 件。操作ごとの処理の表が空で、人の token で呼んだ操作は対応する処理の行が見つからないものとして扱われ、どれも通らない |
 | 操作の表の 18 操作のうち 5 つが、入出力の形が未定のまま | [users.ts](../packages/contracts/src/operations/users.ts) の 64〜80 行を読んだ。形を持たないのは `sessions.create`・`sessions.delete`・`users.update`・`login_links.create`・`logins.create`。`teams.*`・`seats.*`・`invitations.*` と `users.get`・`logins.delete` は形を持つ |
 | 利用者プールの IdP が Google だけ | `git grep -n "UserPoolIdentityProvider" -- infra/lib` の当たりは Google の 1 種類（[app-stack.ts](../infra/lib/app-stack.ts) の 14・196 行）。GitHub は反映パイプラインの接続の名前にだけ出る |
 | 骨組みの HTTP エンドポイントと呼び手が残っている | `PUT /v1/users` が [users-handler.ts](../apps/api/src/users-handler.ts)・[users-api.ts](../packages/contracts/src/users-api.ts)・[app-stack.ts](../infra/lib/app-stack.ts) の経路・[users-client.ts](../apps/web/src/users-client.ts) にある |
@@ -62,8 +62,8 @@
 ### エンジニア向けの補足
 
 - 18 の操作は、`sessions.create`・`sessions.delete`・`users.get`・`users.update`・`login_links.create`・`logins.create`・`logins.delete`・`teams.list`・`teams.get`・`teams.create`・`teams.update`・`seats.list`・`seats.update`・`seats.delete`・`invitations.list`・`invitations.create`・`invitations.accept`・`invitations.delete`（[操作の一覧](../docs/design/api.md#操作の一覧)）
-- 席は `invitations.accept` が作る。`seats.create` は無い
-- 席・招待を変える操作と、サインインに関する操作は `human_only` で、MCP にはツールを持たず、対になる読み出しのツールで満たす（I14）
+- この設計では、席は `invitations.accept` が作る。`seats.create` は作らない
+- この設計では、席・招待を変える操作と、サインインに関する操作を `human_only` にし、MCP にはツールを持たず、対になる読み出しのツールで満たす（I14）
 - 古い表を置き換える手順は、[開発の計画の「骨組みから置き換えるもの」](../docs/design-process/issue-24/plan.md#骨組みから置き換えるもの)のとおり。`db-users` を別の論理 ID で足し、古い表の定義（同じ論理 ID・同じ名前・残す設定）はスタックに残して、関数からの参照と権限だけを外す。古い表を消すのは #15 で、既存の反映の経路だけで 2 回に分けて行う
 
 ## 今の利用者への影響と互換
@@ -114,7 +114,7 @@
 
 - 前提 1: GitHub のログインを、Cognito の利用者プールの OIDC の IdP として直に受けられる。受けられない場合は、受け入れ条件 2・47 を満たせないため、この課題は止まり、持ち主に戻す（未決の表の 4 行目）
 - 前提 2: 1 つの子は 1 つのスプリントで閉じる大きさにする。超えると分かったら、詳細設計で子を分けて、この要求仕様書を直す
-- 前提 3: 個人で使う人は、持ち主が本人の 1 人のチームで扱う（[決定 2](../docs/design/decisions.md)）。そのチームを作る時点は、全体の設計に書かれておらず、詳細設計で決める（未決の表の 1 行目）
+- 前提 3: 個人で使う人も、本人 1 人だけのチームを作り、そのチームの持ち主（席の役割）として扱う（[決定 2](../docs/design/decisions.md)）。そのチームを作る時点は、全体の設計に書かれておらず、詳細設計で決める（未決の表の 1 行目）
 - 前提 4: CI は AWS の資格情報を持たない（[AGENTS.md](../AGENTS.md)）。Cognito の実際の呼び出しと、IdP との往復は、検証環境へ反映した後に手で確認する。CI では、Cognito と DynamoDB の呼び出しを差し替えた単体テストと、合成したテンプレートのテストで確認する
 
 ## 受け入れ条件
@@ -137,17 +137,17 @@
 - [ ] 9. 利用者が `login_links.create` で流れを始め、IdP でサインインして戻り、`logins.create` の交換と確定を行うと、同じ利用者のログインが 2 件になり、`users.get` の `logins` に出る。つなぐアカウントを利用者が画面で確認して確定を送るまでは、結ばれない
 - [ ] 10. I16: 別の利用者に結ばれている Google か GitHub のログインをつなぐと、409 `already_linked` になり、何も結ばれない。IdP の主体の一意の行は 1 件のままである。このテストは、一意の行が 2 つ書けるようにすると落ちる
 - [ ] 11. つなぐ流れを外れたサインイン（違う `state`・違う `code_verifier`・流れを始める前のサインイン・選んだ IdP と違うアカウント・期限を過ぎた流れ）は、409 `link_invalid` になり、何も結ばれない
-- [ ] 12. 表示の名前（メールアドレス）を返さない IdP のアカウントは、交換のアイテムで 409 `account_unidentifiable` になり、確定へ進めない
+- [ ] 12. 表示の名前（メールアドレス）を返さない IdP のアカウントは、`logins.create` の交換（1 回の呼び出しにまとめて送る処理の 1 件を「アイテム」と呼ぶ。そのうち、つなぐ前の確認の側）のアイテムで 409 `account_unidentifiable` になり、確定へ進めない
 - [ ] 13. 同じ確定のアイテムを同じ冪等キーで送り直すと、初回の結果が返り、ログインは 1 件しか増えない。つなぐ流れは 1 回しか使えない
 - [ ] 14. `logins.delete` が成功すると、そのログインの組・IdP の主体の一意の行・Cognito の主体の対応の行が消え、`login_count` が 1 減り、Cognito の利用者がサインアウトされて消える。外したログインの古い token は 401 `session_ended` になる
 - [ ] 15. 最後の 1 つのログインを外すと、409 になり（理由のコードを操作の定義に書く）、何も外れない。同時に別々のログインを外す 2 つのリクエストでも、最後の 1 つは外れない
 - [ ] 16. 読んだ後に別のタブで外して結び直したログインを外そうとすると 409 `version_mismatch`、対応の行が無いか別の利用者のものだと 409 `state_mismatch` になる
 - [ ] 17. 外す途中で Cognito の呼び出しが（利用者が無い場合を除いて）失敗すると、行は変わらずアイテムは確定せず、リクエスト全体が 503 `unavailable` になる。同じ冪等キーの送り直しは、先のリクエストの処理中とされる期間が過ぎた後に、最初からやり直せる
-- [ ] 18. Cognito の利用者を消した後で確定のトランザクションが外れても、利用者がそのログインでサインインし直すと、付け替えとして同じ利用者に結び直され、新しい利用者は作られない
+- [ ] 18. Cognito の利用者を消した後に、確定のトランザクションが失敗してログインが残っても、利用者がそのログインでサインインし直すと、付け替えとして同じ利用者に結び直され、新しい利用者は作られない
 
 外しのフラグ（#84 の確認の指摘 2 件）:
 
-- [ ] 19. 外しのフラグの `unlink_reason` は、照合で最初に受けた `logins.delete` が 409 `state_mismatch`・409 `version_mismatch`・404 のときだけ、その応答の理由のコードを持つ。422 `idempotency_key_reused`・成功・401・一時の失敗では持たない。これらの応答のそれぞれで、理由が残る（または残らない）ことを実装のテストで確認する
+- [ ] 19. 外しのフラグの `unlink_reason` は、起動した後に外しのフラグを見て最初に送った `logins.delete`（以下「照合」）が 409 `state_mismatch`・409 `version_mismatch`・404 のときだけ、その応答の理由のコードを持つ。422 `idempotency_key_reused`・成功・401・一時の失敗では持たない。これらの応答のそれぞれで、理由が残る（または残らない）ことを実装のテストで確認する
 - [ ] 20. 理由のコードを外しのフラグへ書いた後、`users.get` による存続の確認が終わる前にタブを閉じて再開すると、`logins.delete` を送り直さず、`users.get` による存続の確認から続ける。再開後に 401 `session_ended` を受けても、`unlink_result` は「確認できず」にならず、「外れなかった」のまま最初の理由を持つ
 - [ ] 21. 条件 20 の再開の後にサインアウトへ移ると、サインインの画面の告知に、フラグに書いた最初の理由のコードの文が出る
 
@@ -170,7 +170,7 @@
 - [ ] 33. `seats.update` で持ち主が役割を変えると、`seats.list` に反映される。メンバーが送ると 403 `role_insufficient` になる。最後の持ち主をメンバーにすると 409 になる（理由のコードを操作の定義に書く）
 - [ ] 34. `seats.delete` で持ち主が席を外すと、席は一覧から消え、外された人は、そのチームの `teams.get` で 404 `not_found` を受ける。最後の持ち主を外すと 409 になる
 - [ ] 35. 席を持たない利用者が、そのチームの `teams.get`・`seats.list`・`invitations.list` を呼ぶと、チームが無いときと同じ 404 `not_found` になる
-- [ ] 36. `teams.create`・`seats.update`・`seats.delete`・`invitations.create`・`invitations.accept`・`invitations.delete` と、サインインに関する 5 つの操作（`sessions.create`・`sessions.delete`・`login_links.create`・`logins.create`・`logins.delete`）は、委任の token では実行されず、[API の文書](../docs/design/api.md)の定めどおりに拒まれる
+- [ ] 36. `teams.create`・`seats.update`・`seats.delete`・`invitations.create`・`invitations.accept`・`invitations.delete` と、サインインに関する 5 つの操作（`sessions.create`・`sessions.delete`・`login_links.create`・`logins.create`・`logins.delete`）は、委任の token（他の人の権限を預かって動く token）では実行されず、[API の文書](../docs/design/api.md)の定めどおりに拒まれる
 
 API・MCP・画面の対応:
 
@@ -183,11 +183,11 @@ API・MCP・画面の対応:
 骨組みからの置き換え:
 
 - [ ] 42. 合成したテンプレートで、`db-users` が別の論理 ID の表として足され、古い表の論理 ID・名前・残す設定が変わらない。関数の環境変数と権限に、古い表が無い。古い表を消す差分を含まない
-- [ ] 43. 合成したテンプレートで、関数が `api-fn` の 1 つになり、`users-api` が無い。骨組みの画面の利用者の表示は画面の基盤の上へ置き直され、骨組みの呼び手（`fetchSelf`）とログインの控えの `sessionStorage` への読み書きが残っていない
+- [ ] 43. 合成したテンプレートで、関数が `api-fn` の 1 つになり、`users-api` が無い。骨組みの画面の利用者の表示は画面の基盤の上へ置き直され、骨組みの API の呼び出し側（`fetchSelf`）とログインの控え（ブラウザに保存したサインインの記録）の `sessionStorage` への読み書きが残っていない
 - [ ] 44. 前のバージョンの画面が残したログインの控え（骨組みの `sessionStorage` の控えと、控えの形のバージョンが古い IndexedDB の控え）は、読まずに消し、IdP のサインインへ戻す。IdP から戻ったときの `sessions.create` が新しい表に行を作ってから、保護された画面の操作へ進む
 - [ ] 45. 既にある `db-users` を作り直す反映（表の論理 ID の変更など）は、反映の前に `db-users` に IdP の主体の一意の行が 1 行も無いことを確認し、あれば反映を止める。`db-users` を作り直さない通常の反映は止めない
   - 変更（cross-review r2-2・r2-3）: 当初は「`sessions.create` を出す反映」を検査の対象にしていたが、通常の反映がサインイン済みの利用者の行だけで止まるため、設計の決定 6 に合わせて「既にある `db-users` を作り直す反映」に改めた
-- [ ] 46. 置き換えの Pull Request の本文に「利用者の行は次のサインインで作り直す」と書かれ、差分の表の足しを、`develop` へのマージの前に持ち主が Pull Request の差分で確認し、`main` へのマージの前のリリース承認ゲートでも見る（反映のパイプラインは人の承認の段を持たない）
+- [ ] 46. 置き換えの Pull Request の本文に「利用者の行は次のサインインで作り直す」と書かれ、`db-users` などの表を追加する差分を、`develop` へのマージの前に持ち主が Pull Request の差分で確認し、`main` へのマージの前のリリース承認ゲートでも見る（反映のパイプラインは人の承認の段を持たない）
   - 変更（cross-review r1-1）: 当初は「反映のパイプラインの人の承認」で見ると書いていたが、パイプラインに人の承認の段は無いため、`develop` へのマージの前の確認に改めた
 
 確認と設計:
@@ -221,7 +221,7 @@ API・MCP・画面の対応:
 | --- | --- |
 | 公開インタフェース | 変わる。`PUT /v1/users` が無くなり、`sessions.create` など 18 の操作が HTTP API・MCP に加わる。古いエンドポイントへの互換の経路は持たない（互換なし） |
 | データ | 変わる。利用者の表を `db-users` へ移し、今の行は移さず次のサインインで作り直す（C3）。古い表は消さずに残す（消すのは #15 の C4）。利用者・ログインの組・IdP の主体の一意の行・Cognito の主体の対応の行・チーム・席・招待の行を新しく書く |
-| 既存の振る舞い | 画面のサインインとサインアウト、骨組みの利用者の表示、API の関数の構成 |
+| 既存の振る舞い | 変わる。画面のサインインとサインアウトは API を通る形になり、骨組みの利用者の表示は画面の基盤の上へ置き直され、API の関数は `api-fn` の 1 つになる |
 
 ## ドメインイベント
 
@@ -247,7 +247,7 @@ API・MCP・画面の対応:
 | テスト | 範囲ごとの `npx vitest run`（`packages/contracts`・`packages/core`・`apps/api`・`apps/web`・`infra`）と `npm run e2e`（条件 1〜51） |
 | 静的解析・型検査 | `npm run lint`・`npm run typecheck`・`npm run generate:check`・`npm run check` |
 | 手動確認 | 検証環境へ反映した後に、条件 52〜55 を、実際の Google と GitHub のアカウントと、`curl -i` で行う |
-| 手動確認（マージ前） | 置き換えの Pull Request の本文の「利用者の行は次のサインインで作り直す」と、差分の表の足しを、`develop` へのマージの前に持ち主が Pull Request の差分で確認し、`main` へのマージの前のリリース承認ゲートでも見る（反映のパイプラインは人の承認の段を持たない）（条件 46） |
+| 手動確認（マージ前） | 置き換えの Pull Request の本文の「利用者の行は次のサインインで作り直す」と、`db-users` などの表を追加する差分を、`develop` へのマージの前に持ち主が Pull Request の差分で確認し、`main` へのマージの前のリリース承認ゲートでも見る（反映のパイプラインは人の承認の段を持たない）（条件 46） |
 
 ## リリース後の確認の計画
 
@@ -271,7 +271,7 @@ API・MCP・画面の対応:
 | 区分 | 内容 |
 | --- | --- |
 | 常に行う | 変更した範囲のテスト・lint・型検査の実行。例とテストには作り物の値だけを使う（アカウント `123456789012`・メール `ops@example.com`・接頭辞 `acme`） |
-| 確認してから行う | 利用者の表の置き換え（C3。設計承認ゲートとリリース承認ゲート）。公開インタフェースの変更（`PUT /v1/users` の削除）。`cdk bootstrap` の実行とパイプラインのスタックの反映（リリース承認ゲート。プロジェクト MVV の P1） |
+| 確認してから行う | 利用者の表の置き換え（C3。設計承認ゲートとリリース承認ゲート）。公開インタフェースの変更（`PUT /v1/users` の削除）。`cdk bootstrap` の実行とパイプラインのスタックの反映（リリース承認ゲート。プロジェクトの MVV の P1） |
 | 行わない | 古い利用者の表を消すこと（#15）。全体の設計の決め直し（別の Pull Request を先に出す）。設置のコマンドと反映のパイプラインの外での `cdk deploy`。CI への AWS の資格情報の追加。実際の Cognito・GitHub のクライアントの値を課題・PR・文書に書くこと |
 
 ## 未決
