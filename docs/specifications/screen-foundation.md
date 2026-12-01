@@ -361,7 +361,7 @@ mode `dummy` のビルド（`vite build --mode dummy`）のときだけ、起動
 
 そのため、1 つの spec や 1 つの幅だけを手元で打つときは `ND_TIMINGS_SCOPE=partial` を付ける。CI を `--shard` に分けるときは、各 shard のジョブが `ND_TIMINGS_SCOPE=partial` と同じ `ND_TIMINGS_CI_RUN` を付けて打ち、`test-results/timings/` を `timings-<shard の番号>` の成果物に上げる。集めるジョブは成果物を `test-results/shards/<番号>/` に取り込み、`node e2e/support/merge-timings-cli.ts --all --ci-run <値> --dir <ディレクトリ>…` を打つ。この入口は同じ CI 全体の値の記録だけを読み、1 から総数までの shard の `run.json` と 33 組がそろわなければ終了コード 1 で終える。今の CI は shard に分けないので、既定の `full` のまま全体の終わりが 33 組を確かめる。
 
-`apps/web/e2e/support/combos.ts` は、描き分けの組とアクセシビリティの検査が開くダミーの mode の URL（`comboUrl`）と、端末のデータを消す部品（`resetDevice`）を持つ。`resetDevice` は、画面の部品を読み込まない同じオリジンの空のページ（試験の中でネットワークの手前で返す）へ移ってから、端末のデータベース・ダミーの書き込みの記録（`sessionStorage`）・失効の世代（`localStorage`）を消す。画面を離れてから消すので、端末のデータベースの接続に消すのを待たされない。
+`apps/web/e2e/support/combos.ts` は、描き分けの組とアクセシビリティの検査が開くダミーの mode の URL（`comboUrl`）と、端末のデータを消す部品（`resetDevice`）を持つ。`resetDevice` は、画面の部品を読み込まない同じオリジンの空のページ（試験の中でネットワークの手前で返す）へ移ってから、端末のデータベース・ダミーの書き込みの記録（`sessionStorage`）・失効の世代（`localStorage`）を消す。画面を離れてから消すので、端末のデータベースの接続に消すのを待たされない。`scenario=slow` の読み出しの遅れ（2 秒のタイマー）は実時間で待たない。2 つの spec は `page.clock.install()` でページの時計を差し替え、`releaseSlow` が読み込み中の表示が消えるまで時計を進める。読み込み中が出ることの確かめは、時計を進める前に行う。
 
 ### 画面の状態の出し分け
 
