@@ -965,7 +965,7 @@ claude へ渡す環境変数の名前は[渡す環境変数](#渡す環境変数
 | `ndf-gate:1` | 承認の依頼（設計承認ゲート） | `human_only` | 承認ゲートの結果の `routes` のキー（例: 承認する・指摘を添えて差し戻す・承認しない）。設計承認ゲートでは外す課題（`--drop`）を選べる |
 | `ndf-gate:2` | 承認の依頼（リリース承認ゲート） | `human_only` | 同上 |
 | `ndf-ask:redline:<番号>` | 承認の依頼（レッドライン。`C1`〜`C8`・`P1`・`P2`・スプリントの R） | `human_only` | 承認する・承認しない |
-| 起票の依頼（[下](#起票の依頼)） | 承認の依頼（他のリポジトリへの公開。共通原則 C5） | `human_only` でない（人か、その人の委任。利用者の決定、2026-11-24） | 起票する・起票しない |
+| 起票の依頼（[下](#起票の依頼)） | 承認の依頼（他のリポジトリへの公開。共通原則 C5） | `human_only` でない（人か、その人の委任。利用者の決定、2026-11-24。段階 `human` の設置でも同じ、2026-11-30。委任の答えは [R3 まで保留](api.md#r3-まで保留する扱い)） | 起票する・起票しない |
 | `ndf-ask:irreversible` | 問い（取り消せない操作） | プロジェクトの設定（既定は `human_only`。下の「プロジェクトで変えられる区分」） | 問いの選択肢と推しの案 |
 | `ndf-ask:cost`・`ndf-ask:legal`・`ndf-ask:<プロジェクトが足した名前>` | 問い | プロジェクトの設定（既定は `human_only`） | 問いの選択肢と推しの案 |
 | `ndf-ask:human-action` | 問い（人の操作の待ち） | `human_only`（人にしかできない操作の後に「済んだ」と答えるため） | 済んだ・取り消す |
@@ -975,7 +975,7 @@ claude へ渡す環境変数の名前は[渡す環境変数](#渡す環境変数
 
 **プロジェクトで変えられる区分。** `ndf-ask:irreversible`・`ndf-ask:cost`・`ndf-ask:legal`・プロジェクトが足した区分・区分の無い値と知らない区分は、プロジェクトの設定 `ask_human_only`（区分ごとの真偽。`projects.update`）で `human_only` にするかを決める。既定はすべて `human_only` で、設定を外したときと読めないときも `human_only` に倒す。承認ゲート（`ndf-gate:*`）・レッドライン（`ndf-ask:redline:*`）・`ndf-ask:human-action` は設定で外せない。問いの「`human_only` か」は、問いを作るときの設定で決めて問いのレコードに持ち、後から設定を変えても作った問いは変えない。
 
-この表が、`human_only` の範囲を決める正本である。この範囲を人に限るのは段階が `human` の設置だけで、段階が `ai` の設置では委任と専用の委任も答えられる（API の文書の [人の確定の段階](api.md#人の確定の段階)）。問いの「`human_only` か」は、問いを作るときにこの表の区分で決めて問いのレコードに持ち、API はその値でアイテムごとに拒否する（[API の文書の `human_only` にした理由](api.md#human_only-にした理由)）。「`human_only`」の答えは、人がログインしたセッション（画面か、人が同じ API を直に呼ぶ）のリクエストだけが確定できる。委任の資格情報・レーンの token からの確定は、API・MCP とも 403 `human_only` である（I4、[認可](api.md#認可)）。API と MCP からは依頼と承認資料を読める。
+この表が、`human_only` の範囲を決める正本である。この範囲を人に限るのは段階が `human` の設置だけで、段階が `ai` の設置では委任も答えられる（API の文書の [人の確定の段階](api.md#人の確定の段階)。[R3 まで保留](api.md#r3-まで保留する扱い)）。オーガナイザー専用の委任は、どの段階でも答えられない（I24）。問いの「`human_only` か」は、問いを作るときにこの表の区分で決めて問いのレコードに持ち、API はその値でアイテムごとに拒否する（[API の文書の `human_only` にした理由](api.md#human_only-にした理由)）。「`human_only`」の答えは、人がログインしたセッション（画面か、人が同じ API を直に呼ぶ）のリクエストだけが確定できる。委任の資格情報・レーンの token からの確定は、API・MCP とも 403 `human_only` である（I4、[認可](api.md#認可)）。起票の依頼は `human_only` でないため、段階 `human` の設置でも、人が発行したふつうの委任が確定できる（共通原則と食い違うため [R3 まで保留](api.md#r3-まで保留する扱い)）。API と MCP からは依頼と承認資料を読める。
 
 ### 承認資料
 
@@ -1165,18 +1165,25 @@ sequenceDiagram
 ```mermaid
 stateDiagram-v2
     [*] --> 待っている: 区間の報告から作る（E10）
-    待っている --> 答えた: 人のログインのセッションが確定した（I4。委任は 403）
+    待っている --> 答えた: 確定できる主体が確定した（I4。下の表）
     待っている --> 取り消した: スプリントの取り消し・割り当ての移行・レーンの失敗
     答えた --> [*]
     取り消した --> [*]
 ```
+
+承認の依頼を確定できる主体は、依頼の種類と設置の段階で次のように決まる（I4）。レーンの token は、どの場合も 403 である。
+
+| 承認の依頼 | 段階 `human` | 段階 `ai` |
+| --- | --- | --- |
+| 起票の依頼 | 人のログインのセッションと、人が発行したふつうの委任（委任は [R3 まで保留](api.md#r3-まで保留する扱い)）。専用の委任は 403 | 人、委任（R3 まで保留）。専用の委任は 403 |
+| ほかの承認の依頼 | 人のログインのセッションだけ。委任と専用の委任は 403 | 人、委任（R3 まで保留）。専用の委任は 403 |
 
 問い:
 
 ```mermaid
 stateDiagram-v2
     [*] --> 待っている: 区間の報告から作る（E10）
-    待っている --> 答えた: `human_only` の区分は人のログインのセッション、ほかは人か委任が確定した（I4）
+    待っている --> 答えた: `human_only` の区分は人のログインのセッション（段階 `ai` は委任も。R3 まで保留）、ほかは人か委任が確定した（I4）
     待っている --> 取り消した: スプリントの取り消し・割り当ての移行・レーンの失敗
     答えた --> [*]
     取り消した --> [*]
@@ -1257,7 +1264,7 @@ NDF は、作業のリポジトリと別の送信先へ課題を起こすとき�
 | --- | --- |
 | 受ける | ランナーが増えた行を読み、伏せ字を通して進捗の事象「起票の依頼」として送る。題か本文が上限を超える行は送らず、注意の事象にする |
 | 確認する | API は次の順に確認する: 秘密らしい値が無い / 送信先がそのプロジェクトに登録したリポジトリ / GitHub App が送信先に入っている / 送信先の公開範囲が、レーンのリポジトリより広くない / そのスプリントで起こした数が上限（設定の値、既定 10）より少ない。外れたら起票せず、理由を事象に残し、始めた人へ通知する |
-| 承認へ出す | 確認が通った依頼を、承認の依頼（起票の依頼。`human_only` でなく、人かその人の委任が答える）にする。承認資料は送信先・題・本文・ラベルと、確認する段で読んだ送信先の公開範囲 |
+| 承認へ出す | 確認が通った依頼を、承認の依頼（起票の依頼。`human_only` でなく、人かその人の委任が答える。委任の答えは [R3 まで保留](api.md#r3-まで保留する扱い)）にする。承認資料は送信先・題・本文・ラベルと、確認する段で読んだ送信先の公開範囲 |
 | 起こす直前に照合する | 「起票する」の答えが確定したら、作成のリクエストの直前に送信先を読み直し、(1) 今もそのプロジェクトに登録したリポジトリである、(2) 公開範囲が承認資料に載せた送信先の公開範囲より広くない、(3) 公開範囲がレーンのリポジトリの公開範囲より広くない、の 3 つをすべて満たすときだけ起こす（I21）。公開範囲の広さは `private` ＜ `internal` ＜ `public` の順で比べる（LIB65）。外れたら作らずに、起票の結果を「作らなかった」（(1) は理由 `destination_unregistered`、(2)(3) は `visibility_widened`）にして事象（E20）に残し、始めた人へ通知する。承認の依頼は「答えた」のまま閉じる |
 | 起こす | 照合が通ったら、API が送信先の 1 リポジトリと `issues: write` だけに絞った導入の token を作り、Lambda の中で 1 回使って捨てる（LIB60）。ランナーへ渡さない |
 | 1 件だけ | 依頼のキーは「スプリントの ID と、送信先（小文字）・題・本文の sha256」。同じキーの依頼から課題は 1 件だけ作る。作成のリクエストの直前にフラグを書き、フラグのある依頼はレスポンスが届かなくても再作成しない（GitHub の課題の作成は冪等キーを持たないため） |
@@ -1496,70 +1503,6 @@ Web Push の OS に出す文面と Slack の DM は、固定の 1 文のまま�
 | 引継ぎ文書の保存と費用の事象の送り直しの間隔 | 60 秒 | ランナー |
 | 引継ぎ文書の保存と費用の事象が続けて失敗してよい時間 | 30 分 | ランナー |
 
-## 外部の調査
-
-| 種類 | 調べるか | 理由 |
-| --- | --- | --- |
-| 標準・仕様 | 調べる | 端末への通知（Web Push）に標準があり、NDF との契約は上流の公開された仕様である |
-| 主要な製品 | 調べる | 利用者のマシンでジョブを受けて動かす製品の、つなぎ方を比べる |
-| ライブラリとサービス | 調べる | GitHub の token・Fargate の起動・一時の資格情報・Bedrock の資格情報の渡し方・Slack の送り方を、使うサービスの一次情報で確認する |
-
-### 標準・仕様
-
-| # | 標準・仕様 | 何を定めているか | 設計への反映 | 出典 |
-| --- | --- | --- | --- | --- |
-| STD60 | VAPID（RFC 8292） | アプリのサーバーが ES256 の JWT（`aud` 必須、`exp` はリクエストから 24 時間以内）と公開鍵で名乗る。購読をサーバーの公開鍵に結ぶと、push のサービスはその秘密鍵で署名した送信だけを受ける | Web Push の購読をアプリの公開鍵に結び、秘密鍵はシークレットに置く | https://www.rfc-editor.org/rfc/rfc8292（2026-11-17） |
-| STD61 | Web Push のプロトコル（RFC 8030） | 切れた購読への送信に push のサービスは 404 を返す。TTL の間だけ保つ。TLS は push のサービスから中身を守らず、端から端までの暗号化を求める | 404 で通知先を無効にする。本文は暗号化し、載せる中身も絞る | https://www.rfc-editor.org/rfc/rfc8030（2026-11-17） |
-| STD62 | NDF の契約のファイル（固定の点 `752a9cf`（`ndf--v11.0.12`）の `plugins/ndf/contracts/`。前の固定の点 `f37ea4c` の `ndf-next` プラグインの契約のディレクトリと突き合わせた） | 呼び出し元が使えるインタフェース・環境変数・読むファイル・答えの引数・答えの語・契約バージョン。保存先は `ndf-next` プラグインの下から `plugins/ndf/contracts/` へ移った。`version.json` の最後の行はバージョン 4・`e80d8578…` からバージョン 8・`ed8b036584bec284dfc93a2bb5b988e2385b4f8f297d659399f5d3cb91b520c4` へ（v11.0.0 はバージョン 6）。インタフェースは 15 行・サンプルは 26 件・`set_by: service` の環境変数は 6 つのまま。記録のインタフェースとサンプルの id・設定のスキーマのインタフェース・答えの語は NDF 11 の名前（`file-journals`・`ask-journal`・`spec-ndf_settings`・`request_changes`）へ改名された。`reader: service` の読むファイルの `fields` は変わらず、`ask-journal` は `fields` を持たない | [NDF との契約](#ndf-との契約) の表の全体（決定 104・106） | `gh api repos/devbasex/ai-plugins/contents/plugins/ndf/contracts`（`ref` は `ndf-pin.json` の固定の値）と、2 つの固定点の契約ディレクトリの突き合わせ（2026-11-21） |
-| STD63 | NDF の契約の `ndf answer` と `ndf progress` の引数と結果（`C/schemas/io/answer.args.schema.json`・`answer.result.schema.json`・`progress.args.schema.json`・`progress.result.schema.json`、固定の点） | `ndf answer` の必須は `machine_id`（位置引数。進行テーブルの ID。前の固定の点から改名された）・`--gate`・`--result`・`--reason`・`--by`・`--key`。`--drop` は整数の配列で「設計承認ゲートで外す課題の番号」。`--key` は「同じキーの答え直しは書かない」。結果の `metrics.seqs` は書いた事象の番号、`metrics.replayed` は同じキーの答えが書いてあったか。一覧の `items` は事象ごとに `seq`・`gate_id`・`by` を持つ。`ndf progress` の副命令の位置引数も `machine_id`。結果の ID は 2 つとも `metrics.machine_id`（前の固定の点から改名された） | 確定から NDF への図の `--reason` と `--drop`。再起動のリトライを `--key` に任せ、照合する守りを事象の番号で行う（決定 100・103・105） | `gh api repos/devbasex/ai-plugins/contents/plugins/ndf/contracts/schemas/io/answer.args.schema.json` と同じ保存先の `answer.result`・`progress.args`・`progress.result`（`ref` は `ndf-pin.json` の固定の値）。前の固定点の同じ 4 つと `diff` で突き合わせた（2026-11-21） |
-| STD64 | devbasex/ai-plugins のブランチとタグ | デフォルトブランチは `main`。`develop` の HEAD は 2026-11-17 の `f37ea4c`（ndf v10.27.75 の配布）から進んでいない。`ndf--v11.0.12` のタグは軽量のタグ（参照が直にコミットを指す）で、`main` の上の `752a9cf`（2026-11-20） | 固定の点と、契約照合の検査が読む先（決定 104・107） | `gh api repos/devbasex/ai-plugins --jq .default_branch`、`gh api repos/devbasex/ai-plugins/git/ref/tags/ndf--v11.0.12`、`git log -1 origin/develop`（2026-11-21） |
-| STD65 | NDF の契約の区間の報告（固定の点の `C/hooks/unattended-report.json`。前の固定の点には無い） | `rule` が最後の `- 結果:` の行の値（前後の空白を除く）で読むことと、結果の行より後ろの `- <項目>: <値>` の行を項目として読むことを定める。`shape.values` は `判断が要る`・`完了`・`できなかった`、`shape.items` は 結果・課題・区分・承認ゲート・質問・Pull Request・材料・人に頼むこと・理由、`shape.required` は `判断が要る` に区分・質問・材料（区分が `ndf-gate:` なら承認ゲート、承認ゲートが「設計 Pull Request のマージ」なら Pull Request）、`できなかった` に理由（区分が `ndf-ask:human-action` なら人に頼むこと）、`shape.material` は `本文`（前に `## 判断の材料` の節）か `https://` の URL。`source` は「Factory のランナーが読むのは結果の行だけ」と注する。`entrypoints.json` の `report-unattended` の `source` は無い `forms/unattended-report.json` を指す。`次のコマンド:` の行と承認資料の「題」は `shape.items` に無い | [区間と結果の行](#区間と結果の行)・[承認資料](#承認資料)・使うインタフェースの `report-unattended`（決定 108） | `git show 752a9cf:plugins/ndf/contracts/hooks/unattended-report.json`・`hooks/guards.json`・`domains/entrypoints.json` と、前の固定点にある契約ディレクトリの一覧を突き合わせた（2026-11-21） |
-| STD66 | NDF の進め方（`pace.md`） | 進め方が変えるのは承認ゲートを MVV 判定で省けるかだけ。省くのは設計承認ゲート | 決定 109 | https://github.com/devbasex/ai-plugins/blob/8d22be728e81983e5051799bcee4637ff65f0071/plugins/ndf/skills/development-workflow/references/pace.md （2026-11-30） |
-| STD67 | NDF の進行の事象と `ndf progress` の形 | 事象の種類と、`show` が返す項目。進め方の値は返さない | 決定 110・111 | `plugins/ndf/contracts/workflow/progress.json`・`contracts/schemas/io/progress.result.schema.json`・`src/ndf/progress/command.py`（コミット `8d22be7`、2026-11-30） |
-| STD68 | GitHub App の権限と REST の対応 | `PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge` に要るのは Contents の書き込み | 決定 111 | https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps （2026-11-30） |
-| STD69 | GitHub のルールセットとブランチ保護 | 承認レビューの数とステータスチェック（付ける App の指定を含む）を必須にできる。Pull Request の作者は自分で承認できない。公開のリポジトリは無料のプランで使え、非公開のリポジトリは有料のプランが要る | 決定 111 | https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets ・ https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/reviewing-changes-in-pull-requests/approving-a-pull-request-with-required-reviews ・ https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets （2026-11-30） |
-| STD70 | PostgreSQL の表の権限と持ち主 | 変更と削除の権利は持ち主に伴う。表を `DROP` できるのは、表の持ち主・スキーマの持ち主・superuser だけ | 決定 117 | https://www.postgresql.org/docs/current/ddl-priv.html ・ https://www.postgresql.org/docs/current/sql-droptable.html （2026-11-30） |
-| STD71 | NDF の環境変数の表 | 名前ごとの作り手・秘密か・子への渡し方 | 決定 113・2 | `plugins/ndf/contracts/domains/env.json`（コミット `8d22be7`、2026-11-30） |
-| STD72 | NDF の引継ぎ文書と運用上限 | 置き場・書き手・セクション。会話の文脈の量が運用上限（既定 600,000 トークン）に達すると、引継ぎに要る呼び出しを除いて呼び出しを止める | 決定 115 | `skills/development-workflow/references/handoff.md`・`context-window.md`（同上） |
-
-### 主要な製品
-
-| # | 製品 | どう解いているか | 設計への反映 | 出典 |
-| --- | --- | --- | --- | --- |
-| PRD60 | GitHub Actions の自前のランナー | ランナーのホストは 443 への外向きの HTTPS だけを要る。1 回のジョブで登録を外す使い捨てのランナーがある。古いバージョンのランナーへはジョブを渡さない | 手元のマシンは外向きの HTTPS だけで登録・ハートビート・受け取りを行い、リッスンするポートを開かない | https://docs.github.com/en/actions/reference/runners/self-hosted-runners（2026-11-17） |
-
-### ライブラリとサービス
-
-| # | 候補 | バージョン | ライセンス | 最後のリリースの日付 | 終了のアナウンス | 要件を満たすか | 出典 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| LIB60 | GitHub App の導入の token（REST） | —（サービス） | —（サービス） | — | 無し | 満たす。`repositories`・`repository_ids` と `permissions` で 1 リポジトリ・特定の権限に絞れ、作ってから 1 時間で切れる。`DELETE /installation/token` でその token を失効できる | https://docs.github.com/en/rest/apps/apps#create-an-installation-access-token-for-an-app ・ https://docs.github.com/en/rest/apps/installations#revoke-an-installation-access-token（2026-11-17） |
-| LIB61 | Amazon ECS の `RunTask` | —（サービス） | —（サービス） | — | 無し | 満たす。`clientToken`（64 字まで）で冪等にでき、違うリクエストに同じ値を使うと `ConflictException`。`assignPublicIp` で公開 IP を付けられる。上書き（環境変数を含む）は合わせて 8,192 字まで | https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_RunTask.html（2026-11-17） |
-| LIB62 | AWS STS の `AssumeRole` | —（サービス） | —（サービス） | — | 無し | 満たす。既定 3,600 秒。役割の連鎖（引き受けた役割からの引き受け）は 1 時間を超えられない | https://docs.aws.amazon.com/STS/latest/APIReference/API_AssumeRole.html（2026-11-17） |
-| LIB63 | Claude Code の Bedrock の設定（`awsCredentialExport`） | —（固定のバージョンで確認する） | —（製品） | — | 無し | 満たす。コマンドはセッション開始時と資格情報を読み直すたびに打たれ、`Expiration` の 5 分前まで値を持つ。API の資格情報のエラーで手元の値を捨てて読み直す | https://code.claude.com/docs/en/amazon-bedrock（2026-11-17） |
-| LIB64 | Slack の `chat.postMessage` と OAuth v2（`oauth.v2.access`） | —（サービス） | —（サービス） | — | 無し | 満たす。bot の token で `channel` に利用者の ID を渡すと、アプリの bot とその利用者の 1 対 1 の DM を開いて送る。OAuth の戻りの `authed_user.id` は、Slack 側でアプリを認可した人の ID で、どの nd-factory の利用者が登録を始めたかは示さない。戻りを登録の開始に結ぶのは、呼び出し元が `state` で照合する。1 つの送信先へ 1 秒に 1 通が目安で、超えると 429 と `Retry-After`。`channel_not_found`・`invalid_auth`・`token_revoked`・`account_inactive` は送り直しても通らない | https://docs.slack.dev/reference/methods/chat.postMessage ・ https://docs.slack.dev/reference/methods/oauth.v2.access ・ https://docs.slack.dev/authentication/installing-with-oauth/ ・ https://docs.slack.dev/apis/web-api/rate-limits（2026-11-24） |
-| LIB65 | GitHub の REST のリポジトリの取得 | —（サービス） | —（サービス） | — | 無し | 満たす。レスポンスにリポジトリの `visibility`（`public` など）を持つ | https://docs.github.com/en/rest/repos/repos （2026-11-18） |
-| LIB66 | Claude Code の認証の環境変数 | —（固定のバージョンで確認する） | —（製品） | — | 無し | 満たす。`-p` では `ANTHROPIC_API_KEY` があれば必ず使う。`ANTHROPIC_AUTH_TOKEN` は Bearer で送り、`ANTHROPIC_BASE_URL` は送り先を変える | https://code.claude.com/docs/en/authentication （2026-11-30） |
-| LIB67 | Claude Code の Bedrock の設定 | 同上 | —（製品） | — | 無し | 満たす。`CLAUDE_CODE_USE_BEDROCK=1` で選ぶ。リージョンは `AWS_REGION`、無ければ profile、どちらも無ければ `us-east-1` | https://code.claude.com/docs/en/amazon-bedrock （2026-11-30） |
-| LIB68 | node-tar（npm の `tar`。週に約 1 億 1,300 万ダウンロード） | 8.0.3 | BlueOak-1.0.0 | 2026-11-30 | 無し | 満たす。展開先の外の名前とリンクを通る展開を拒み、`filter` で要素を選べる。脆弱性の公表と修正が続いている | https://github.com/isaacs/node-tar ・ https://github.com/isaacs/node-tar/security/advisories （2026-11-30） |
-| LIB69 | tar-stream（週に約 1 億 4,600 万ダウンロード） | 3.3.0 | MIT | 2026-11-23 | 無し | 一部。形式の読み書きだけで、ファイルを扱わない | https://github.com/mafintosh/tar-stream （2026-11-30） |
-| LIB70 | tar-fs（週に約 7,800 万ダウンロード） | 3.1.4 | MIT | 2026-11-23 | 無し | 一部。ディレクトリの固めと展開を持つが、2025 年に展開先の外へ書けるなどの脆弱性が 2 件公表された | https://github.com/mafintosh/tar-fs/security/advisories （2026-11-30） |
-| LIB71 | GNU tar（OS の `tar`） | 1.35 | GPL-3.0-or-later | 2023-07-18 | 無し | 一部。外部のコマンドで、リンクの要素の拒否は別に組む | https://ftp.gnu.org/gnu/tar/ （2026-11-30） |
-
-### 確認できなかったこと
-
-| 対象 | 試した手段 | 結果と理由 |
-| --- | --- | --- |
-| GitHub Actions の自前のランナーが長い問い合わせで仕事を受けること・止まったランナーを自動で外す日数 | https://docs.github.com/en/actions/hosting-your-own-runners/managing-self-hosted-runners/about-self-hosted-runners と上の PRD60 のページ | 2 つのページに記述が無かった |
-| Web Push の購読で `userVisibleOnly` を偽にできるブラウザーの範囲 | 試していない | 通知を出さない受け方は採らないので、設計は変わらない。主要なブラウザーが偽の購読を拒否することを、使う部品の側で確認する |
-| Web Push の本文の暗号化の方式（RFC 8291）の細部 | 試していない | RFC 8030 のページは暗号化を求めるだけで方式を名指さない。使う部品の側で確認する |
-| Claude Code の `-p` の結果の出力が推論の量（token の数）を持つ項目の名前 | 試していない | 固定のバージョンの claude で確認する |
-| 同じキーで `ndf answer` を 2 回打ったときの終了コードと出力（STD63） | 試していない。読んだのはスキーマの説明だけ | 打つと NDF の進行テーブルへ答えが書かれるため打っていない。#6 の詳細設計で、試しの進行テーブルに対して実測する |
-| 自動の通過の事象の実物 | 試していない | コードを読んで形を確認した。NDF を `auto` で動かすには承認済みの MVV と Pull Request と推論の呼び出しが要る |
-| ルールセットで NDF のマージが拒まれたときの動き | 試していない | GitHub の公式の文書を読んだだけで、ルールを掛けたリポジトリで NDF を動かしていない |
-| 引継ぎと読み手役の実際の出力 | 試していない | 手順書とコードを読んだ。NDF を動かすには推論の呼び出しが要る |
-
-調べた量: 候補 9 件・取得の試み 13 回（2026-11-17）。#32 で候補 2 件を足した（2026-11-18）。#41 で STD62・STD63 を固定の点の契約で調べ直し、候補 2 件（STD64・STD65）を足した（2026-11-21）。Slack の通知先をアプリとの DM に変え、LIB64 を `chat.postMessage` と OAuth v2 で調べ直した（取得の試み 3 回、2026-11-24）。#134 で STD66〜STD70 を足した（候補 5 件・取得の試み 7 回、2026-11-30）。#135 で STD71・STD72・LIB66〜LIB71 を足した（候補 8 件・取得の試み 7 回、2026-11-30）。
-
 ## 決定の記録
 
 ### 決定 60: スプリントを 1 回の確定で始めるため、計画をサービスが組み、リポジトリごとに 1 レーンと `after` で表す
@@ -1682,6 +1625,8 @@ Web Push の OS に出す文面と Slack の DM は、固定の 1 文のまま�
 
 
 2026-11-24 の利用者の決定で改めた: 起票の依頼は `human_only` から外す。`ndf-ask:irreversible`・`cost`・`legal`・プロジェクトが足した区分・知らない区分は、プロジェクトの設定 `ask_human_only` で決め、既定は `human_only` にする（[区分の表](#区分とだれが答えられるか)）。承認ゲート・レッドライン・`ndf-ask:human-action` は設定で外せない。
+
+2026-11-30 の持ち主の決定で改めた: 起票の依頼を人か委任が答える扱いは、段階 `human` の設置にも当てる（決定 78、[API の文書の人の確定の段階](api.md#人の確定の段階)）。委任の答えを受ける実装は [R3 まで保留](api.md#r3-まで保留する扱い) する。
 ### 決定 73: リリースのまとめをサービスに持たないため、オーガナイザーの保存先の変数を入れず、オーガナイザーのファイルを読まない
 
 リリースはレーン（リポジトリ）ごとに NDF が行う。オーガナイザーの保存先を入れると、NDF のレーンがリリースの依頼をサービスへ出し、サービスがリリースのまとめを担うことになる。機能を増やさず、承認の流れを区間の報告の 1 本に絞る（Value 1）。
@@ -2050,3 +1995,67 @@ NDF の答えの事象はキーを持たない（決定 70）。そこで、正�
 | 読み手役の結果が材料に載るか | 人のいない実行で NDF が結果の文を「判断の材料」節に書くかは、#6 で区間を通して確認する | #6 で区間を通す |
 | Bedrock の既定のモデル | `AWS_REGION` と `CLAUDE_CODE_USE_BEDROCK` だけで、推論のリージョンの既定のモデルを呼べるかは、#6 で確認する | #6 で確認する |
 | 区切りの時点の未 push の変更 | NDF が区間の終わり（「判断が要る」と、上限の待ちになりうる `ndf-next` の区切り）までに push するかは確認していない。#6 の詳細設計で固定の点を動かし、それぞれの時点でメインのチェックアウトと各 worktree に `git status --porcelain` と `git log --branches --not --remotes` を打って、残る変更を確認する。worktree が無いチェックアウトから NDF が続けられるかも確認する。残ることがあると分かれば、実装の前に設計へ戻して扱いを決める | #6 の詳細設計で固定の点を動かす |
+
+## 外部の調査
+
+| 種類 | 調べるか | 理由 |
+| --- | --- | --- |
+| 標準・仕様 | 調べる | 端末への通知（Web Push）に標準があり、NDF との契約は上流の公開された仕様である |
+| 主要な製品 | 調べる | 利用者のマシンでジョブを受けて動かす製品の、つなぎ方を比べる |
+| ライブラリとサービス | 調べる | GitHub の token・Fargate の起動・一時の資格情報・Bedrock の資格情報の渡し方・Slack の送り方を、使うサービスの一次情報で確認する |
+
+### 標準・仕様
+
+| # | 標準・仕様 | 何を定めているか | 設計への反映 | 出典 |
+| --- | --- | --- | --- | --- |
+| STD60 | VAPID（RFC 8292） | アプリのサーバーが ES256 の JWT（`aud` 必須、`exp` はリクエストから 24 時間以内）と公開鍵で名乗る。購読をサーバーの公開鍵に結ぶと、push のサービスはその秘密鍵で署名した送信だけを受ける | Web Push の購読をアプリの公開鍵に結び、秘密鍵はシークレットに置く | https://www.rfc-editor.org/rfc/rfc8292（2026-11-17） |
+| STD61 | Web Push のプロトコル（RFC 8030） | 切れた購読への送信に push のサービスは 404 を返す。TTL の間だけ保つ。TLS は push のサービスから中身を守らず、端から端までの暗号化を求める | 404 で通知先を無効にする。本文は暗号化し、載せる中身も絞る | https://www.rfc-editor.org/rfc/rfc8030（2026-11-17） |
+| STD62 | NDF の契約のファイル（固定の点 `752a9cf`（`ndf--v11.0.12`）の `plugins/ndf/contracts/`。前の固定の点 `f37ea4c` の `ndf-next` プラグインの契約のディレクトリと突き合わせた） | 呼び出し元が使えるインタフェース・環境変数・読むファイル・答えの引数・答えの語・契約バージョン。保存先は `ndf-next` プラグインの下から `plugins/ndf/contracts/` へ移った。`version.json` の最後の行はバージョン 4・`e80d8578…` からバージョン 8・`ed8b036584bec284dfc93a2bb5b988e2385b4f8f297d659399f5d3cb91b520c4` へ（v11.0.0 はバージョン 6）。インタフェースは 15 行・サンプルは 26 件・`set_by: service` の環境変数は 6 つのまま。記録のインタフェースとサンプルの id・設定のスキーマのインタフェース・答えの語は NDF 11 の名前（`file-journals`・`ask-journal`・`spec-ndf_settings`・`request_changes`）へ改名された。`reader: service` の読むファイルの `fields` は変わらず、`ask-journal` は `fields` を持たない | [NDF との契約](#ndf-との契約) の表の全体（決定 104・106） | `gh api repos/devbasex/ai-plugins/contents/plugins/ndf/contracts`（`ref` は `ndf-pin.json` の固定の値）と、2 つの固定点の契約ディレクトリの突き合わせ（2026-11-21） |
+| STD63 | NDF の契約の `ndf answer` と `ndf progress` の引数と結果（`C/schemas/io/answer.args.schema.json`・`answer.result.schema.json`・`progress.args.schema.json`・`progress.result.schema.json`、固定の点） | `ndf answer` の必須は `machine_id`（位置引数。進行テーブルの ID。前の固定の点から改名された）・`--gate`・`--result`・`--reason`・`--by`・`--key`。`--drop` は整数の配列で「設計承認ゲートで外す課題の番号」。`--key` は「同じキーの答え直しは書かない」。結果の `metrics.seqs` は書いた事象の番号、`metrics.replayed` は同じキーの答えが書いてあったか。一覧の `items` は事象ごとに `seq`・`gate_id`・`by` を持つ。`ndf progress` の副命令の位置引数も `machine_id`。結果の ID は 2 つとも `metrics.machine_id`（前の固定の点から改名された） | 確定から NDF への図の `--reason` と `--drop`。再起動のリトライを `--key` に任せ、照合する守りを事象の番号で行う（決定 100・103・105） | `gh api repos/devbasex/ai-plugins/contents/plugins/ndf/contracts/schemas/io/answer.args.schema.json` と同じ保存先の `answer.result`・`progress.args`・`progress.result`（`ref` は `ndf-pin.json` の固定の値）。前の固定点の同じ 4 つと `diff` で突き合わせた（2026-11-21） |
+| STD64 | devbasex/ai-plugins のブランチとタグ | デフォルトブランチは `main`。`develop` の HEAD は 2026-11-17 の `f37ea4c`（ndf v10.27.75 の配布）から進んでいない。`ndf--v11.0.12` のタグは軽量のタグ（参照が直にコミットを指す）で、`main` の上の `752a9cf`（2026-11-20） | 固定の点と、契約照合の検査が読む先（決定 104・107） | `gh api repos/devbasex/ai-plugins --jq .default_branch`、`gh api repos/devbasex/ai-plugins/git/ref/tags/ndf--v11.0.12`、`git log -1 origin/develop`（2026-11-21） |
+| STD65 | NDF の契約の区間の報告（固定の点の `C/hooks/unattended-report.json`。前の固定の点には無い） | `rule` が最後の `- 結果:` の行の値（前後の空白を除く）で読むことと、結果の行より後ろの `- <項目>: <値>` の行を項目として読むことを定める。`shape.values` は `判断が要る`・`完了`・`できなかった`、`shape.items` は 結果・課題・区分・承認ゲート・質問・Pull Request・材料・人に頼むこと・理由、`shape.required` は `判断が要る` に区分・質問・材料（区分が `ndf-gate:` なら承認ゲート、承認ゲートが「設計 Pull Request のマージ」なら Pull Request）、`できなかった` に理由（区分が `ndf-ask:human-action` なら人に頼むこと）、`shape.material` は `本文`（前に `## 判断の材料` の節）か `https://` の URL。`source` は「Factory のランナーが読むのは結果の行だけ」と注する。`entrypoints.json` の `report-unattended` の `source` は無い `forms/unattended-report.json` を指す。`次のコマンド:` の行と承認資料の「題」は `shape.items` に無い | [区間と結果の行](#区間と結果の行)・[承認資料](#承認資料)・使うインタフェースの `report-unattended`（決定 108） | `git show 752a9cf:plugins/ndf/contracts/hooks/unattended-report.json`・`hooks/guards.json`・`domains/entrypoints.json` と、前の固定点にある契約ディレクトリの一覧を突き合わせた（2026-11-21） |
+| STD66 | NDF の進め方（`pace.md`） | 進め方が変えるのは承認ゲートを MVV 判定で省けるかだけ。省くのは設計承認ゲート | 決定 109 | https://github.com/devbasex/ai-plugins/blob/8d22be728e81983e5051799bcee4637ff65f0071/plugins/ndf/skills/development-workflow/references/pace.md （2026-11-30） |
+| STD67 | NDF の進行の事象と `ndf progress` の形 | 事象の種類と、`show` が返す項目。進め方の値は返さない | 決定 110・111 | `plugins/ndf/contracts/workflow/progress.json`・`contracts/schemas/io/progress.result.schema.json`・`src/ndf/progress/command.py`（コミット `8d22be7`、2026-11-30） |
+| STD68 | GitHub App の権限と REST の対応 | `PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge` に要るのは Contents の書き込み | 決定 111 | https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps （2026-11-30） |
+| STD69 | GitHub のルールセットとブランチ保護 | 承認レビューの数とステータスチェック（付ける App の指定を含む）を必須にできる。Pull Request の作者は自分で承認できない。公開のリポジトリは無料のプランで使え、非公開のリポジトリは有料のプランが要る | 決定 111 | https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets ・ https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/reviewing-changes-in-pull-requests/approving-a-pull-request-with-required-reviews ・ https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets （2026-11-30） |
+| STD70 | PostgreSQL の表の権限と持ち主 | 変更と削除の権利は持ち主に伴う。表を `DROP` できるのは、表の持ち主・スキーマの持ち主・superuser だけ | 決定 117 | https://www.postgresql.org/docs/current/ddl-priv.html ・ https://www.postgresql.org/docs/current/sql-droptable.html （2026-11-30） |
+| STD71 | NDF の環境変数の表 | 名前ごとの作り手・秘密か・子への渡し方 | 決定 113・2 | `plugins/ndf/contracts/domains/env.json`（コミット `8d22be7`、2026-11-30） |
+| STD72 | NDF の引継ぎ文書と運用上限 | 置き場・書き手・セクション。会話の文脈の量が運用上限（既定 600,000 トークン）に達すると、引継ぎに要る呼び出しを除いて呼び出しを止める | 決定 115 | `skills/development-workflow/references/handoff.md`・`context-window.md`（同上） |
+
+### 主要な製品
+
+| # | 製品 | どう解いているか | 設計への反映 | 出典 |
+| --- | --- | --- | --- | --- |
+| PRD60 | GitHub Actions の自前のランナー | ランナーのホストは 443 への外向きの HTTPS だけを要る。1 回のジョブで登録を外す使い捨てのランナーがある。古いバージョンのランナーへはジョブを渡さない | 手元のマシンは外向きの HTTPS だけで登録・ハートビート・受け取りを行い、リッスンするポートを開かない | https://docs.github.com/en/actions/reference/runners/self-hosted-runners（2026-11-17） |
+
+### ライブラリとサービス
+
+| # | 候補 | バージョン | ライセンス | 最後のリリースの日付 | 終了のアナウンス | 要件を満たすか | 出典 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| LIB60 | GitHub App の導入の token（REST） | —（サービス） | —（サービス） | — | 無し | 満たす。`repositories`・`repository_ids` と `permissions` で 1 リポジトリ・特定の権限に絞れ、作ってから 1 時間で切れる。`DELETE /installation/token` でその token を失効できる | https://docs.github.com/en/rest/apps/apps#create-an-installation-access-token-for-an-app ・ https://docs.github.com/en/rest/apps/installations#revoke-an-installation-access-token（2026-11-17） |
+| LIB61 | Amazon ECS の `RunTask` | —（サービス） | —（サービス） | — | 無し | 満たす。`clientToken`（64 字まで）で冪等にでき、違うリクエストに同じ値を使うと `ConflictException`。`assignPublicIp` で公開 IP を付けられる。上書き（環境変数を含む）は合わせて 8,192 字まで | https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_RunTask.html（2026-11-17） |
+| LIB62 | AWS STS の `AssumeRole` | —（サービス） | —（サービス） | — | 無し | 満たす。既定 3,600 秒。役割の連鎖（引き受けた役割からの引き受け）は 1 時間を超えられない | https://docs.aws.amazon.com/STS/latest/APIReference/API_AssumeRole.html（2026-11-17） |
+| LIB63 | Claude Code の Bedrock の設定（`awsCredentialExport`） | —（固定のバージョンで確認する） | —（製品） | — | 無し | 満たす。コマンドはセッション開始時と資格情報を読み直すたびに打たれ、`Expiration` の 5 分前まで値を持つ。API の資格情報のエラーで手元の値を捨てて読み直す | https://code.claude.com/docs/en/amazon-bedrock（2026-11-17） |
+| LIB64 | Slack の `chat.postMessage` と OAuth v2（`oauth.v2.access`） | —（サービス） | —（サービス） | — | 無し | 満たす。bot の token で `channel` に利用者の ID を渡すと、アプリの bot とその利用者の 1 対 1 の DM を開いて送る。OAuth の戻りの `authed_user.id` は、Slack 側でアプリを認可した人の ID で、どの nd-factory の利用者が登録を始めたかは示さない。戻りを登録の開始に結ぶのは、呼び出し元が `state` で照合する。1 つの送信先へ 1 秒に 1 通が目安で、超えると 429 と `Retry-After`。`channel_not_found`・`invalid_auth`・`token_revoked`・`account_inactive` は送り直しても通らない | https://docs.slack.dev/reference/methods/chat.postMessage ・ https://docs.slack.dev/reference/methods/oauth.v2.access ・ https://docs.slack.dev/authentication/installing-with-oauth/ ・ https://docs.slack.dev/apis/web-api/rate-limits（2026-11-24） |
+| LIB65 | GitHub の REST のリポジトリの取得 | —（サービス） | —（サービス） | — | 無し | 満たす。レスポンスにリポジトリの `visibility`（`public` など）を持つ | https://docs.github.com/en/rest/repos/repos （2026-11-18） |
+| LIB66 | Claude Code の認証の環境変数 | —（固定のバージョンで確認する） | —（製品） | — | 無し | 満たす。`-p` では `ANTHROPIC_API_KEY` があれば必ず使う。`ANTHROPIC_AUTH_TOKEN` は Bearer で送り、`ANTHROPIC_BASE_URL` は送り先を変える | https://code.claude.com/docs/en/authentication （2026-11-30） |
+| LIB67 | Claude Code の Bedrock の設定 | 同上 | —（製品） | — | 無し | 満たす。`CLAUDE_CODE_USE_BEDROCK=1` で選ぶ。リージョンは `AWS_REGION`、無ければ profile、どちらも無ければ `us-east-1` | https://code.claude.com/docs/en/amazon-bedrock （2026-11-30） |
+| LIB68 | node-tar（npm の `tar`。週に約 1 億 1,300 万ダウンロード） | 8.0.3 | BlueOak-1.0.0 | 2026-11-30 | 無し | 満たす。展開先の外の名前とリンクを通る展開を拒み、`filter` で要素を選べる。脆弱性の公表と修正が続いている | https://github.com/isaacs/node-tar ・ https://github.com/isaacs/node-tar/security/advisories （2026-11-30） |
+| LIB69 | tar-stream（週に約 1 億 4,600 万ダウンロード） | 3.3.0 | MIT | 2026-11-23 | 無し | 一部。形式の読み書きだけで、ファイルを扱わない | https://github.com/mafintosh/tar-stream （2026-11-30） |
+| LIB70 | tar-fs（週に約 7,800 万ダウンロード） | 3.1.4 | MIT | 2026-11-23 | 無し | 一部。ディレクトリの固めと展開を持つが、2025 年に展開先の外へ書けるなどの脆弱性が 2 件公表された | https://github.com/mafintosh/tar-fs/security/advisories （2026-11-30） |
+| LIB71 | GNU tar（OS の `tar`） | 1.35 | GPL-3.0-or-later | 2023-07-18 | 無し | 一部。外部のコマンドで、リンクの要素の拒否は別に組む | https://ftp.gnu.org/gnu/tar/ （2026-11-30） |
+
+### 確認できなかったこと
+
+| 対象 | 試した手段 | 結果と理由 |
+| --- | --- | --- |
+| GitHub Actions の自前のランナーが長い問い合わせで仕事を受けること・止まったランナーを自動で外す日数 | https://docs.github.com/en/actions/hosting-your-own-runners/managing-self-hosted-runners/about-self-hosted-runners と上の PRD60 のページ | 2 つのページに記述が無かった |
+| Web Push の購読で `userVisibleOnly` を偽にできるブラウザーの範囲 | 試していない | 通知を出さない受け方は採らないので、設計は変わらない。主要なブラウザーが偽の購読を拒否することを、使う部品の側で確認する |
+| Web Push の本文の暗号化の方式（RFC 8291）の細部 | 試していない | RFC 8030 のページは暗号化を求めるだけで方式を名指さない。使う部品の側で確認する |
+| Claude Code の `-p` の結果の出力が推論の量（token の数）を持つ項目の名前 | 試していない | 固定のバージョンの claude で確認する |
+| 同じキーで `ndf answer` を 2 回打ったときの終了コードと出力（STD63） | 試していない。読んだのはスキーマの説明だけ | 打つと NDF の進行テーブルへ答えが書かれるため打っていない。#6 の詳細設計で、試しの進行テーブルに対して実測する |
+| 自動の通過の事象の実物 | 試していない | コードを読んで形を確認した。NDF を `auto` で動かすには承認済みの MVV と Pull Request と推論の呼び出しが要る |
+| ルールセットで NDF のマージが拒まれたときの動き | 試していない | GitHub の公式の文書を読んだだけで、ルールを掛けたリポジトリで NDF を動かしていない |
+| 引継ぎと読み手役の実際の出力 | 試していない | 手順書とコードを読んだ。NDF を動かすには推論の呼び出しが要る |
+
+調べた量: 候補 9 件・取得の試み 13 回（2026-11-17）。#32 で候補 2 件を足した（2026-11-18）。#41 で STD62・STD63 を固定の点の契約で調べ直し、候補 2 件（STD64・STD65）を足した（2026-11-21）。Slack の通知先をアプリとの DM に変え、LIB64 を `chat.postMessage` と OAuth v2 で調べ直した（取得の試み 3 回、2026-11-24）。#134 で STD66〜STD70 を足した（候補 5 件・取得の試み 7 回、2026-11-30）。#135 で STD71・STD72・LIB66〜LIB71 を足した（候補 8 件・取得の試み 7 回、2026-11-30）。

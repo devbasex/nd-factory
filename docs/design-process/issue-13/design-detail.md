@@ -38,7 +38,7 @@ docs/operations/settings.md
 package-lock.json
 ```
 
-依存の向き: `packages/contracts` ← `infra`・`apps/api` の一方向で、`infra` と `apps/api` は互いを import しない。`infra/lib/db-prep-function.ts` は `apps/api/src/entries/db-prep.ts` を `NodejsFunction` の起点のパスとして指すだけで、コードを import しない（今の API の関数と同じ形。[全体の詳細設計の依存の表](../../design/detail.md#クラスと関数の構造) の `infra` から `apps/*` への import の禁止に合う）。置き場は [全体の詳細設計の受け持つ子の課題](../../design/detail.md#受け持つ子の課題) の「`apps/api/src/entries/db-prep.ts`・`apps/api/src/db-prep/`」に合わせる。`db-prep/` は `packages/contracts` だけに依り、`modules/` を import しない。`db-prep/` を import するのは `entries/db-prep.ts` だけで、境界の検査（全体の設計の決定 91）の対象に入る（直に使う AWS SDK のクライアント・`pino`・`p-retry` は、検査を CI に載せる前に #56 が横断の部品へ寄せる）。
+依存の向き: `packages/contracts` ← `infra`・`apps/api` の一方向で、`infra` と `apps/api` は互いを import しない。`infra/lib/db-prep-function.ts` は `apps/api/src/entries/db-prep.ts` を `NodejsFunction` の起点のパスとして指すだけで、コードを import しない（今の API の関数と同じ形。[全体の詳細設計の依存の表](../../design/detail.md#地図) の `infra` から `apps/*` への import の禁止に合う）。置き場は [全体の詳細設計の DB セットアップ関数](../../design/detail.md#db-セットアップ関数) の「`apps/api/src/entries/db-prep.ts`・`apps/api/src/db-prep/`」に合わせる。`db-prep/` は `packages/contracts` だけに依り、`modules/` を import しない。`db-prep/` を import するのは `entries/db-prep.ts` だけで、境界の検査（全体の設計の決定 91）の対象に入る（直に使う AWS SDK のクライアント・`pino`・`p-retry` は、検査を CI に載せる前に #56 が横断の部品へ寄せる）。
 
 | パス | 種類 | 役割 1 文 | 依存する先 | クラスまたはモジュール | メソッドと最上位の関数 |
 | --- | --- | --- | --- | --- | --- |

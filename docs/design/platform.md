@@ -19,7 +19,7 @@ MVV の項目と、それを受ける節は次のとおりである。
 
 | 章 | arc42 の章 | 受ける所 |
 | --- | --- | --- |
-| 1 | 導入と目標 | 全体の設計の [目的](overview.md#目的)・[MVV と設計の節の対応](overview.md#mvv-と設計の節の対応) |
+| 1 | 導入と目標 | 全体の設計の [解き方の全体像](overview.md#解き方の全体像)・[MVV と設計の節の対応](overview.md#mvv-と設計の節の対応) |
 | 2 | 制約 | 下の [制約](#制約) |
 | 3 | 文脈と範囲 | 下の [文脈の図](#文脈の図) |
 | 4 | 解決の方針 | 下の [解決の方針](#解決の方針) |
@@ -41,7 +41,7 @@ MVV の項目と、それを受ける節は次のとおりである。
 | 実際のインフラの値・秘密をリポジトリ・合成の出力・CI の記録に置かない。AWS のアカウントとリージョンは profile、ほかは設定のファイル、秘密はシークレットから受ける | Value 7、[settings.md](../operations/settings.md) |
 | 反映は反映のパイプラインか設置のコマンドだけ。CI は AWS の資格情報を持たない | P1、[AGENTS.md](../../AGENTS.md)、[setup.md](../operations/setup.md)・[pipeline-approval.md](../operations/pipeline-approval.md) |
 | nd-factory の外で書かれたデータを取り込まない。作り直す前のサービスにある利用者データは引き継がない。テーブルの移行（[スキーマのバージョンと移行方法](data.md#スキーマのバージョンと移行方法)）は nd-factory が書いた行のスキーマバージョンを上げるためだけに使う | [要求](../design-process/issue-24/requirements.md) の前提 3 |
-| NDF は外部の系で変えない。やり取りは NDF の契約だけ。NDF のバージョンの数字で振る舞いを変えない | 全体の設計の [適用範囲](overview.md#適用範囲)、[NDF との契約](execution.md#ndf-との契約) |
+| NDF は外部の系で変えない。やり取りは NDF の契約だけ。NDF のバージョンの数字で振る舞いを変えない | 全体の設計の [文脈と制約](overview.md#文脈と制約)、[NDF との契約](execution.md#ndf-との契約) |
 
 ### 解決の方針
 
@@ -227,7 +227,7 @@ graph TD
 | タスクの SG | 受け入れを空にする。行きは 443（任意の送信先）と 5432（Aurora の SG だけ） | 公開のサブネットに置くため、外から入る道筋を持たない |
 | Aurora Serverless v2 | PostgreSQL（自動の一時停止を持つバージョン、LIB80）。出口の無いサブネット。ライター 1 台・リーダーなし。最小 0 ACU。最大 ACU は設定のファイルで受ける。Data API を有効にする（CDK の `enableDataApi: true`。使うのは DB セットアップ関数だけ。決定 83） | Value 6（使わない間は計算の費用が 0） |
 | Aurora の SG | タスクの SG からの 5432 だけを受ける | DB へ接続するのはタスクだけ。DB セットアップ関数は Data API で触れ、SG を通らない |
-| Cognito | 利用者プール。自分の登録を止め、Google（と GitHub）の IdP からだけ入る。画面のアプリのクライアントは秘密を持たず（PKCE）、token の取り消しを有効にし、refresh token の回し（rotation）を使わない（寿命 30 日をサインインから数える）。managed login を使える状態にするため、次の 2 つをそれぞれ定義する（どちらか一方では managed login にならない。[Cognito の managed login](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-managed-login.html)）。(a) 利用者プールのドメイン（`AWS::Cognito::UserPoolDomain`）のブランディングのバージョンを managed login にする（`ManagedLoginVersion` を 2。CDK の `managedLoginVersion: ManagedLoginVersion.NEWER_MANAGED_LOGIN`。1 は古い hosted UI）。(b) スタックで作る画面のアプリのクライアントに managed login のスタイルを割り当てる（`AWS::Cognito::ManagedLoginBranding` を、その利用者プールの ID とアプリのクライアントの ID に結んで 1 件作る。見た目は Cognito の既定の値 `UseCognitoProvidedValues: true`）。スタックのテストは、(a) のドメインのバージョンが 2 であることと、(b) のスタイルが同じスタックのアプリのクライアントの ID を参照して 1 件あることを、それぞれ照合する（`prompt`（連携の `select_account`・`login`、サインアウトの確認の `none`）は managed login でだけ効く。連携の `prompt` は IdP ごとの設定の値で、Google は `select_account`、GitHub は `login`。[詳細設計の `verifyLoginToLink`](detail.md#関数の仕様)）。アプリのクライアントは認可コードの付与・PKCE・scope `openid` を許し、許可済みのコールバック（`CallbackURLs`）に `<画面のオリジン>/`（通常のサインインの戻り）・`<画面のオリジン>/me/logins/return`（サインインの手段をつなぐ戻り。[詳細設計の `verifyLoginToLink`](detail.md#関数の仕様)）・`<画面のオリジン>/signed-out`（サインアウトの確認の戻りだけ）の 3 つを登録する。サインアウトの戻り先（`LogoutURLs`）には専用の `/signed-out` だけを登録し、サインインの戻り先（`/`）と分ける（[画面の文書のサインアウトで消す](screens.md#サインアウトで消す)）。IdP の属性の対応づけで、IdP の `email` を利用者プールの属性 `email` へ写す（連携の確認に出す表示の名前）| Value 9（だれが入れるかをサーバーの側で決める） |
+| Cognito | 利用者プール。自分の登録を止め、Google（と GitHub）の IdP からだけ入る。画面のアプリのクライアントは秘密を持たず（PKCE）、token の取り消しを有効にし、refresh token の回し（rotation）を使わない（寿命 30 日をサインインから数える）。managed login を使える状態にするため、次の 2 つをそれぞれ定義する（どちらか一方では managed login にならない。[Cognito の managed login](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-managed-login.html)）。(a) 利用者プールのドメイン（`AWS::Cognito::UserPoolDomain`）のブランディングのバージョンを managed login にする（`ManagedLoginVersion` を 2。CDK の `managedLoginVersion: ManagedLoginVersion.NEWER_MANAGED_LOGIN`。1 は古い hosted UI）。(b) スタックで作る画面のアプリのクライアントに managed login のスタイルを割り当てる（`AWS::Cognito::ManagedLoginBranding` を、その利用者プールの ID とアプリのクライアントの ID に結んで 1 件作る。見た目は Cognito の既定の値 `UseCognitoProvidedValues: true`）。スタックのテストは、(a) のドメインのバージョンが 2 であることと、(b) のスタイルが同じスタックのアプリのクライアントの ID を参照して 1 件あることを、それぞれ照合する（`prompt`（連携の `select_account`・`login`、サインアウトの確認の `none`）は managed login でだけ効く。連携の `prompt` は IdP ごとの設定の値で、Google は `select_account`、GitHub は `login`。[詳細設計の `verifyLoginToLink`](detail.md#認証)）。アプリのクライアントは認可コードの付与・PKCE・scope `openid` を許し、許可済みのコールバック（`CallbackURLs`）に `<画面のオリジン>/`（通常のサインインの戻り）・`<画面のオリジン>/me/logins/return`（サインインの手段をつなぐ戻り。[詳細設計の `verifyLoginToLink`](detail.md#認証)）・`<画面のオリジン>/signed-out`（サインアウトの確認の戻りだけ）の 3 つを登録する。サインアウトの戻り先（`LogoutURLs`）には専用の `/signed-out` だけを登録し、サインインの戻り先（`/`）と分ける（[画面の文書のサインアウトで消す](screens.md#サインアウトで消す)）。IdP の属性の対応づけで、IdP の `email` を利用者プールの属性 `email` へ写す（連携の確認に出す表示の名前）| Value 9（だれが入れるかをサーバーの側で決める） |
 | CloudFront と画面の S3 | 保存先は公開せず、配信は OAC で読む（LIB83）。料金は従量の課金（定額のプランに入らない）で、価格の区分は 100。画面の HTTP のルートを直に開いても画面が出るよう、既定の振る舞いに viewer request の CloudFront Function を結び、path の最後の区切りに `.` を含まないリクエストを `/index.html` に書き換える（`/`・`/signin`・`/me`・`/p/*`・`/t/*`。サインインの手段をつなぐ戻り先 `/me/logins/return` と、サインアウトの専用の戻り先 `/signed-out` も含む。画面マップに無いルートも画面が受けて `/` へ移す）。検索の値（`code`・`state`）は書き換えず画面へ渡す。`.` を含むリクエスト（`/config.json`・`/sw.js`・束のファイル）は書き換えず、S3 に無ければ 403 をそのまま返す。束のファイルは `/assets/*` の振る舞いに分け、関数を結ばない。403・404 を `index.html` に差し替えるエラーレスポンスの設定は置かない（決定 141・LIB94）。検証は、`/me/logins/return?code=…&state=…`・`/signed-out?error=login_required&state=…`・画面マップのルートの 1 つを直に開いて `index.html` が返ることを配信の試しに入れる | Value 3（HTTPS の配信で Service Worker が動く）・Value 6・Value 1（通知から画面を直に開く） |
 | 配布物の配信（CloudFront の `/downloads/` と配布物の保存先の S3） | 画面と同じ配信に `/downloads/` の振る舞いを足し、配布物の保存先の S3 を OAC で読む。中身は `blobs/<SHA-256>`（nd ランタイムの配布物とランナーのイメージのアーカイブ）・配布の目録の最新のキー・バージョンごとの写し `manifests/<バージョン>.json`・起点の切り替えの宣言 `roots/<世代>.json` で、どれも秘密を含まず認証なしで公開する。キャッシュは書き分ける。目録の最新のキーと `roots/` はキャッシュしない（管理されたキャッシュポリシー `CachingDisabled`）。`blobs/` と `manifests/` は名前で中身が決まるので長くキャッシュする。無効化は打たない。書くのは反映の段と設置のコマンドだけで、`roots/` へ書くのは設置のコマンドだけである。API の関数の役割には、目録のキーと `roots/*` の読み取り（`GetObject`）だけを許す（[手元のマシンの守りの決定 167](machine.md#決定の記録)・[API の関数が配布の目録を読む](machine.md#api-の関数が配布の目録を読む)） | Value 7（秘密を含まないものだけを公開で配る。真正性は目録の署名で守る）・Value 6（キャッシュしないキーは 1 台あたり 1 時間に 1 回ほどの取得で、費用はほぼ増えない） |
 | KMS の非対称の鍵 2 本（配布の鍵・応答の鍵） | `ECC_NIST_P256`・署名用。スタックから外しても、スタックを消しても残し（`RemovalPolicy.RETAIN`）、論理 ID を固定する。別の鍵へ替えるときは新しい鍵を別の論理 ID で足す。削除の予約は設置のコマンドの明示の操作だけで行う。配布の鍵は、配布の目録・応答の鍵の証明書・起点の切り替えの宣言に署名し、署名できるのは設置する主体と反映の段だけである。反映の段には公開鍵の読み取り（`kms:GetPublicKey`）も許す。最新の目録の署名を確かめ、起点の切り替えの宣言の公開鍵を KMS の値と比べるためである。API の関数には公開鍵の読み取りだけを許す。応答の鍵は短命の鍵の証明書に署名し、署名できるのは API の関数だけで、反映の段には公開鍵の読み取りだけを許す。応答の鍵を入れ替える反映の間は、関数に新旧 2 本での署名を許す（[手元のマシンの守りの決定 166](machine.md#決定の記録)） | Vision・Value 6（設置した人ごとに信頼の起点を持ち、誰の設置でも同じ形で成り立つ。2 本で月 2 ドル。下の [見込み](#見込み)）・Value 17（秘密鍵を持ち出せない置き場を選ぶ） |
@@ -438,7 +438,7 @@ Value 6 のとおり、運用の費用が増える構成や依存を足す PR �
 | NDF の契約の照合（定期） | NDF の契約（固定の点とデフォルトブランチの HEAD）と、ランナーが使う呼び出しの判定・区間の報告の読み取り・契約から生成した使い方との食い違い（F23）。契約のサンプルは判定と読み取りへ通して比べる。ランナーが実際に組み立てる呼び出しと環境変数は、この検査では通さず、ランナーの単体テストで同じ判定へ通す。上流の先端で変わったインタフェースの行（引数・環境変数など）は、生成した行との差としてこの検査が並べる。すべての PR・main への push・毎日 1 回で走らせる（[実行の契約の照合の定期の検査](execution.md#契約の照合の定期の検査)） | F23 |
 | 使っていないコード | どこからも読まれないファイル・使われない書き出し・使われない依存（knip）。検査の CI は #1 が足す | Value 13 |
 | ワークフローの点検 | ワークフローの広すぎる権限・資格情報の持ち出し・固定していない動作の参照など（zizmor）。検査の CI は #1 が足す | Value 14 |
-| 依存の向き | `packages/contracts` → `packages/core` → `apps/*` の一方向に反する import・`apps/*` どうしの import・`infra` から `apps/*` への import（[詳細設計の依存の表](detail.md#クラスと関数の構造)）。検査の CI は #1 が足す | Value 1・Value 7 |
+| 依存の向き | `packages/contracts` → `packages/core` → `apps/*` の一方向に反する import・`apps/*` どうしの import・`infra` から `apps/*` への import（[詳細設計の依存の表](detail.md#地図)）。検査の CI は #1 が足す | Value 1・Value 7 |
 | スタックのテストに足す行 | NAT が 1 件以上・タスクの SG に受け入れの規則・Lambda が VPC の中・`AWS::ECS::Service` か `TaskSet` が 1 件以上・タスクの役割に許可の文・Aurora の最小が 0 でない・テーブルとバケットが消せる設定・PITR が無い・画面配信の既定の振る舞いに経路を書き換える関数が無い・`/assets/*` の振る舞いに関数がある・403 か 404 を差し替えるエラーレスポンスの設定がある・利用者プールのドメインの `ManagedLoginVersion` が 2 でない・画面のアプリのクライアントの ID を参照する `AWS::Cognito::ManagedLoginBranding` が無い | Value 6・I11・Value 1 |
 | 画面ルートの書き換えの単体テスト | 書き換え関数のコードが、`/p/prj_x/approvals/apr_y`・`/t/team_x/usage`・`/me`・`/signin`・`/`・画面マップに無い `/foo` を `/index.html` に変えない、または `/config.json`・`/sw.js`・`/assets/app.js` を書き換える（関数のコードを vitest で直に呼ぶ。決定 141） | Value 1・Value 3 |
 
@@ -506,7 +506,7 @@ NDF のバージョンの数字の比べ（参照の検査）と CI の資格情
 | 性能 | 操作の応答が速い（Value 1） | 操作への画面の応答（INP）を 200 ミリ秒以内（STD80）。API のレスポンスは温まった Lambda で 95 パーセンタイル 1 秒以内。一覧は区切って返す | e2e と API の負荷の試験で測る |
 | 性能 | 承認の後にレーンが早く続く（Value 1） | 猶予の間の答えは同じタスクで続ける。猶予の後はタスクの起動と Aurora の再開（約 15 秒、LIB80）を足した時間で続く | 答えから次の区間の開始までを測る |
 | 運用・保守 | 障害と費用を運用する人が知る（A7） | ログは CloudWatch Logs に 30 日。運用通知の資源を 1 つの SNS トピック（`<prefix>-<environment>-ops`）にし、予算の通知・パイプラインの失敗・定期ジョブが見つけた止まったレーンの数・差し替えを呼び直す上限（I22）・応答の鍵の証明書の期限が近いこと（残りが 60 日・30 日・14 日・7 日を切った日と、7 日を切った後は毎日。送るのは、定期ジョブの関数ではなく、毎日 1 回スケジュールで起こす API の関数である。証明書の残りは、API の関数が配布の目録から読む値で確かめるためである。そのため、目録のキーの読み取りとこのトピックへの送信を、API の関数の役割に許す。[手元のマシンの守りの決定 166](machine.md#決定の記録)）をここへ送る。送信先のメールは設定のファイルで受け、空なら購読を作らない（LIB84。時間の課金を持たない。[決定 9](decisions.md#決定の記録)）。トピックの資源と送信先のキーは #13 | 予算の通知を低い額で試す |
-| 運用・保守性 | 子の課題の担当が、全体の設計だけを読んで新たに決めずに詳細設計へ進める（#24） | 「詳細設計が持つ」の行き先を、受け持つ子の課題か [詳細設計](detail.md) の節に限る。受け持つ子の課題の表を [詳細設計の受け持つ子の課題](detail.md#受け持つ子の課題) に置く | `grep -n '詳細設計' docs/design/*.md` の当たりが子の課題の番号か詳細設計の節を指す |
+| 運用・保守性 | 子の課題の担当が、全体の設計だけを読んで新たに決めずに詳細設計へ進める（#24） | 「詳細設計が持つ」の行き先を、実装する課題の番号か [詳細設計](detail.md) の節に限る。実装する課題の番号は詳細設計の構成要素ごとに書く | `grep -n '詳細設計' docs/design/*.md` の当たりが実装する課題の番号か詳細設計の節を指す |
 | 移行 | 形を変えても読めなくならない | 項目ごとのスキーマのバージョンと 2 段の反映（[スキーマのバージョンと移行方法](data.md#スキーマのバージョンと移行方法)） | 1 つ前のバージョンの項目を読む単体テスト |
 | 移行 | 2 段目の反映を戻せる | 書き手だけを前のバージョンへ戻す反映を出し、1 段目は次バージョンの項目が 0 件のときだけ戻す（[スキーマのバージョンと移行方法](data.md#スキーマのバージョンと移行方法)）。読み手とテーブルの移行は #2、切り戻しの手順を設置の手順に書くのは #14 | 切り戻しの予行（#14） |
 | 性能 | 増えたときに AWS の上限より先に止まる | 設置全体で同時に動くレーン数の上限を設定値で持ち、使える量の判定が料金プランの同時実行数と合わせて照合する（`concurrency_full` で待たせる）。Lambda・Fargate のクォータの値は設置する人が Service Quotas で読み、足りない設定の一覧に並べる。判定は #29、上限の設定キーは #13 | 上限の数だけレーンを動かし、次のレーンが待つことを試す |
@@ -514,75 +514,6 @@ NDF のバージョンの数字の比べ（参照の検査）と CI の資格情
 | セキュリティ | 秘密を置かない・渡し先を絞る（Value 7・C1） | 秘密はシークレットだけ。合成の出力には動的な参照だけ。タスクの役割は権限なし。通信は TLS、保存は既定の暗号化 | スタックのテストと漏れの検査 |
 | セキュリティ | 設計文書を含む差分が漏れの検査に当たらない（#24） | 漏れの検査（[設計の決まりを縛る検査](#設計の決まりを縛る検査)）を `docs/` にも掛ける。検査の CI は #1 | 作り物でない 12 桁を `docs/` に置いた PR が落ちる |
 | システム環境 | 誰でも自分の AWS へ設置できる（Value 6・Vision） | Node 24・AWS CDK（TypeScript）・Docker（ランナーのイメージ）。Aurora の自動一時停止と、Bedrock を使えるリージョンに依る機能は、合成か足りない設定の一覧で示す | 作り物の値での合成（CI）と、別のリージョンでの設置の予行 |
-
-## 外部の調査
-
-| 種類 | 調べるか | 理由 |
-| --- | --- | --- |
-| 標準・仕様 | 調べる | 画面の性能の目標と、Security Hub のコントロールに一次の定めがある。DB の側の排他は PostgreSQL の機能で、書き方の細則は Node の型の剥がしが打てる構文で決まる。arc42 と C4 は全体の設計の STD1・STD2 を引く |
-| 主要な製品 | 調べない | 保存先とインフラの選び方は MVV の Value 6（自前・NAT なし・Lambda は VPC の外・Fargate は公開のサブネット）と AWS サービスの性質で決まり、他の製品の構成で変わらない |
-| ライブラリとサービス | 調べる | 進行テーブルの DB・サービスのテーブル・タスクのネットワークと停止・配信・予算と運用の通知・イメージの保存先に AWS のサービスを使い、その性質と費用が設計を決める。画面の組み方は UI のフレームワークの候補と比べて決める |
-
-### 標準・仕様
-
-| # | 標準・仕様 | 何を定めているか | 設計への反映 | 出典 |
-| --- | --- | --- | --- | --- |
-| STD80 | Core Web Vitals | 良い体験の目安を LCP 2.5 秒以内・INP 200 ミリ秒以内・CLS 0.1 以内とし、スマートフォンと PC に分けた 75 パーセンタイルで測る | 画面の性能の目標に採る（決定 94） | https://web.dev/articles/vitals （2026-11-17） |
-| STD81 | Security Hub の ECS のコントロール | ECS.2 は `AWS::ECS::Service` の `AssignPublicIP` が `ENABLED` で失敗（重要度 High）。ECS.16 は `AWS::ECS::TaskSet` で同じ。ECS.8 は環境の値の AWS のキー、ECS.20 は root の利用者を見る | ECS のサービスとタスクセットを作らず、対象を持たない（決定 86） | https://docs.aws.amazon.com/securityhub/latest/userguide/ecs-controls.html （2026-11-17） |
-| STD82 | Security Hub の自動化ルール | 条件に合う検出結果の workflow の状態（`SUPPRESSED` など）と注記を自動で変える。作れるのは Security Hub の管理者のアカウントだけで、作ったリージョンにだけ効く | 今は作らない。ECS のサービスを足す日に比べる（決定 86） | https://docs.aws.amazon.com/securityhub/latest/userguide/automation-rules.html （2026-11-17） |
-| STD83 | PostgreSQL 16 の advisory lock | `pg_advisory_xact_lock` はトランザクション単位の排他ロックを取り、要れば待つ。トランザクションの終わりで外れる | 差し替えの番号を照合して書く間、同じ役割の差し替えを DB の側で 1 つにする（決定 95） | https://www.postgresql.org/docs/16/functions-admin.html （2026-11-18） |
-| STD84 | Node の型の剥がし（type stripping）と TypeScript の `erasableSyntaxOnly` | Node は型の注釈を消すだけで `.ts` を打つ。enum・引数のプロパティ・namespace のような JavaScript へ消すだけでは戻らない構文と、`.tsx` の JSX は打てない。`erasableSyntaxOnly` はそれらの構文を型検査で落とす | 書き方の細則を「消すだけで打てる構文だけを使う」にそろえ、型検査で縛る（決定 140） | https://nodejs.org/api/typescript.html ・ https://www.typescriptlang.org/tsconfig/#erasableSyntaxOnly （2026-11-18） |
-| STD85 | Lighthouse の通信の絞り | スマートフォンの既定の絞りは Slow 4G を模した RTT 150 ミリ秒・下り 1,638.4 Kbps と、CPU の 4 倍の遅さ | 配る束の転送の時間を LCP の目標と比べる目安に使う（決定 140） | https://github.com/GoogleChrome/lighthouse/blob/main/docs/throttling.md （2026-11-21） |
-
-### ライブラリとサービス
-
-| # | 候補 | バージョン | ライセンス | 最後のリリースの日付 | 終了のアナウンス | 要件を満たすか | 出典 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| LIB80 | Aurora Serverless v2 の自動の一時停止（PostgreSQL） | PostgreSQL 16.3・15.7・14.12・13.15 以上 | AWS のサービス | — | 無し | 満たす。最小 0 ACU で、利用者の接続が無い状態が既定 300 秒（300〜86,400 秒）続くと止まり、止まる間の計算の費用は 0。再開は通常 約 15 秒、24 時間を超えた後は 30 秒以上。利用者の接続が 1 本でも開いていると止まらない。RDS Proxy を付けると止まらない。保守で起き、起きた後 20 分以上は止まらない | https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-serverless-v2-auto-pause.html （2026-11-17） |
-| LIB81 | DynamoDB（リクエストの数の課金・TTL・条件式・ストリーム） | — | AWS のサービス | — | 無し | 満たす。リクエストの数の課金は使った分だけ。TTL は期限の後、数日のうちに書き込み容量を使わずに消す。条件式はキーで指した 1 行を照合して外れたら書かない。ストリームを Lambda が 1 秒に 4 回読み、失敗は記録が切れるまでやり直す（1 つのストリームに 2 つの関数まで）。`TransactWriteItems` は 100 件までの書き込みをテーブルをまたいで 1 つにまとめ、書かない行の条件は `ConditionCheck` で照合する。1 つのトランザクションで同じレコードを 2 回指せない | https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/capacity-mode.html ・ 同 TTL.html ・ 同 Expressions.ConditionExpressions.html ・ 同 Streams.Lambda.html ・ https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_TransactWriteItems.html （2026-11-17・2026-11-18） |
-| LIB82 | ECS Fargate のタスク（ネットワーク・`RunTask`） | プラットフォームのバージョン 1.4.0 | AWS のサービス | — | 無し | 満たす。イメージを取るには外への道筋が要り、公開のサブネットで公開 IP を付けるか、NAT か、ECR の Interface 型のエンドポイント。1.4.0 からは ECR・ログ・秘密の取得もタスクのネットワークを通る。`clientToken` は起動のリクエストの冪等キー（64 字まで） | https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-task-networking.html （2026-11-17）・ https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_RunTask.html （2026-11-18） |
-| LIB83 | CloudFront の OAC | — | AWS のサービス | — | 無し | 満たす。OAI より OAC を推す（全リージョンの S3・SSE-KMS）。従量課金は、毎月 1 TB の転送と 1,000 万回の HTTP(S) のリクエストまでが常に無料で、超えた分は米国・メキシコ・カナダで HTTPS のリクエスト 1 万回 0.0100 ドル・転送 1 GB 0.085 ドル（次の 9 TB まで）。定額のプランは配信ごとの月額で、超えた分の課金を持たない。Free（0 ドル）の目安量は月 100 万回・100 GB で、目安は固い上限ではなく、50%・80%・100% でメールが届き、初めて 3 倍までを超えた月は影響しない。何か月も大きく超え続けると、遠い拠点から配るなど配信が調整されることがあり、上の段（Pro は月 15 ドル・1,000 万回・50 TB）へ上げると戻る。AWS 無料利用枠を使うアカウントは定額のプランに入れない | https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-s3.html ・ https://aws.amazon.com/cloudfront/pricing/ （2026-11-17）・ https://aws.amazon.com/cloudfront/pricing/pay-as-you-go/ ・ https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html （2026-11-21） |
-| LIB84 | AWS Budgets と Amazon SNS（運用の通知） | — | AWS のサービス | — | 無し | 満たす。予算の監視と通知は無料。動作つきの予算は 2 つまで無料。SNS は時間の課金を持たず、月 100 万回のリクエストとメールの 1,000 通までは無料の枠 | https://aws.amazon.com/aws-cost-management/aws-budgets/pricing/ （2026-11-17）・ https://aws.amazon.com/sns/pricing/ （2026-11-18） |
-| LIB85 | ECR のライフサイクルの規則 | — | AWS のサービス | — | 無し | 満たす。押した数（`imageCountMoreThan`）か日数で古いイメージを 24 時間のうちに消す | https://docs.aws.amazon.com/AmazonECR/latest/userguide/LifecyclePolicies.html （2026-11-17） |
-| LIB86 | `vite` | 8.3.8 | MIT | 2026-11-11 | 無し | 満たす。画面をバンドルし、開発のサーバーを持つ。開発の依存だけで、配る画面に実行の時の依存を足さない。今の `apps/web` が使っている | https://registry.npmjs.org/vite （2026-11-18） |
-| LIB87 | `react`・`react-dom` | 19.3.1 | MIT | 2026-10-14 | 無し | 満たす。採る（決定 140）。2026 年 10 月の npm ダウンロード数は約 8.5 億回で、比べた候補の中で最も多い（preact 約 1.8 億回・lit 約 3,200 万回）。実行の時の依存が 2 つ増える（`react-dom` の展開後 約 7.7 MiB。React と `react-dom` だけを描く最小の画面をバンドルすると 1 つの JS のファイルで 219,469 バイト、gzip で 68.57 kB（Vite の表示。1 kB は 1,000 バイト）。測り方は下の [束の大きさの測り方](#束の大きさの測り方)）。TSX は Node の型除去で打てないため、画面のコードは Vite と vitest で変換する（STD84） | https://registry.npmjs.org/react ・ https://registry.npmjs.org/react-dom （2026-11-18）・ https://api.npmjs.org/downloads/point/2026-10-01:2026-10-31/react （同 preact・lit。2026-11-21） |
-| LIB88 | `preact` | 11.2.0 | MIT | 2026-11-06 | 無し | 満たす。React と書き方が近く小さい。React 向けの周辺部品は互換レイヤー `preact/compat` を通して使う。互換レイヤーは React との 100% 互換を目指す薄い層で、Preact は React の再実装ではなく、合成イベントを持たないなどの違いが残る。最小の画面をバンドルすると 11,481 バイト、gzip で 4.95 kB（[束の大きさの測り方](#束の大きさの測り方)） | https://registry.npmjs.org/preact （2026-11-18）・ https://preactjs.com/guide/v10/differences-to-react ・ https://preactjs.com/guide/v10/switching-to-preact （2026-11-21） |
-| LIB89 | `lit` | 3.3.3 | BSD-3-Clause | 2026-05-14 | 無し | 満たす。Web Components の上で JSX を使わずに書ける。宣言の書き方の多くがデコレーターに寄る。2026 年 10 月の npm の取得数は約 3,200 万回で、React の 4% ほど | https://registry.npmjs.org/lit （2026-11-18） |
-| LIB90 | `@vitejs/plugin-react` | 6.3.0 | MIT | 2026-11-09 | 無し | 満たす。Vite で TSX を変換し、開発のサーバーで部品を差し替える。開発の依存だけ | https://registry.npmjs.org/@vitejs/plugin-react （2026-11-21） |
-| LIB91 | RDS Data API（Aurora PostgreSQL） | Aurora PostgreSQL 16.1 以上（13.11・14.8・15.3・17.4・18.3 以上も） | AWS のサービス | — | 無し | 条件付きで満たす。Aurora PostgreSQL の Serverless と provisioned のクラスタで使え、米国西部（オレゴン）を含む各リージョンにバージョンの下限つきで載る。HTTPS のエンドポイントで SQL を打ち、Lambda を VPC に入れずに届く。一時停止した書き手へ Data API のリクエストが来ると、Aurora が書き手を再開してから処理する。再開の間のリクエストは `DatabaseResumingException` で拒否され、数秒待ってリトライするよう示される。呼び出しは同期で、45 秒で終わらなければ取り消してタイムアウトを返す（`continueAfterTimeout` の既定は偽。真にすると文は止まらずに続く）。SDK のタイムアウトは 45 秒より長く（1 分以上を推す）する。トランザクションは、その ID を使う呼び出しが 3 分無いとタイムアウトになり自動で巻き戻り、最長 1 時間で巻き戻る。`transactionId` の無い文は自動で確定する。レスポンスは 1 MiB まで。Aurora PostgreSQL 14 以上ではパスワードの暗号化に `scram-sha-256` だけを受ける。Data API は接続の池を持って呼び出しの間で使い回し、使い回す前に PostgreSQL では `DISCARD ALL` を打つ。池の接続が一時停止を妨げるかは書かれていない（一時停止は利用者の接続が開いている間は起きず、Data API のリクエストが頻繁だと止まらない、とだけある） | https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Concepts.Aurora_Fea_Regions_DB-eng.Feature.Data_API.html ・ https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/data-api.limitations.html ・ https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/data-api.session-management.html ・ https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/data-api-timeouts.html ・ https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/data-api.calling.cli.html ・ https://docs.aws.amazon.com/rdsdataservice/latest/APIReference/API_ExecuteStatement.html ・ https://docs.aws.amazon.com/rdsdataservice/latest/APIReference/API_BeginTransaction.html ・ https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-serverless-v2-auto-pause.html （2026-11-21） |
-| LIB92 | Lambda の非同期の呼び出し（キュー・再試行・最大の年齢） | — | AWS のサービス | — | 無し | 満たす。既定では関数がエラーを返すと 2 回まで再試行し、キューに最大 6 時間置く。スロットリングとシステムのエラーでは、既定で 6 時間までキューへ戻してリトライする。`MaximumRetryAttempts`（0〜2）と `MaximumEventAgeInSeconds`（60〜21,600 秒）で狭められる。キューは結果整合で、同じ呼び出しを関数へ 2 回以上届けうるため、関数は重複を扱う必要がある | https://docs.aws.amazon.com/lambda/latest/dg/invocation-async-error-handling.html ・ https://docs.aws.amazon.com/lambda/latest/api/API_PutFunctionEventInvokeConfig.html （2026-11-21） |
-| LIB93 | Secrets Manager のバージョンとラベル（`CreateSecret`・`PutSecretValue`・`UpdateSecretVersionStage`） | — | AWS のサービス | — | 無し | 満たす。値を持つ `CreateSecret` は最初のバージョンを作り `AWSCURRENT` を付ける。`PutSecretValue` は `VersionStages` を渡さないと `AWSCURRENT` を新しいバージョンへ移し、渡せばそのラベルだけを付ける（別のバージョンに付いていたラベルは外れる）。`ClientRequestToken` がバージョンの ID になり、同じ ID と同じ値の送り直しは何もしない（値が違えば失敗）。`UpdateSecretVersionStage` は `MoveToVersionId` と `RemoveFromVersionId` でラベルを移し、`AWSCURRENT` を移すと `AWSPREVIOUS` が自動で移る。ラベルを失ったバージョンは片付けの対象になるが、作って 24 時間のバージョンは残る。Secrets Manager は結果整合で、ラベルを移した直後の `GetSecretValue` と `DescribeSecret` は前のバージョンを返しうる（バージョンの ID を指した読みはラベルの付き外しに依らない） | https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_CreateSecret.html ・ https://docs.aws.amazon.com/secretsmanager/latest/userguide/troubleshoot.html ・ https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_PutSecretValue.html ・ https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_UpdateSecretVersionStage.html （2026-11-21） |
-| LIB94 | CloudFront Functions（viewer request） | — | AWS のサービス | — | 無し | 満たす。ビューワーからリクエストを受けた時（viewer request）に軽い JavaScript を拠点で打ち、リクエストの URI を書き換えられる。常に無料の枠は毎月 200 万回の呼び出しで、超えた分は 100 万回 0.10 ドル | https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-functions.html ・ https://aws.amazon.com/cloudfront/pricing/pay-as-you-go/ （2026-11-24） |
-
-### 束の大きさの測り方
-
-2026-11-21 に Linux（Node 26.13.1・npm）の空の作業場所で測った。大きさの単位はバイトで、kB は 1,000 バイトである。
-
-| 項目 | React（LIB87） | Preact（LIB88） |
-| --- | --- | --- |
-| 依存（バージョンを固定） | `react`・`react-dom` 19.3.1、開発の依存 `vite` 8.3.8・`@vitejs/plugin-react` 6.3.0 | `preact` 11.2.0、開発の依存 `vite` 8.3.8 |
-| `index.html` | `<div id="root">` と `<script type="module" src="/src/main.tsx">` だけ | 同じ |
-| `src/main.tsx` | `createRoot(document.getElementById("root")!).render(<p>hello</p>)`（`react-dom/client` から import） | `render(<p>hello</p>, document.getElementById("root")!)`（`preact` から import） |
-| `vite.config.ts` | `plugins: [react()]` | `oxc: { jsx: { runtime: "automatic", importSource: "preact" } }` |
-| バンドル方法 | `npm install --ignore-scripts` の後に `npx vite build`（既定の設定。圧縮あり） | 同じ |
-| 出た JS | 1 ファイル 219,469 バイト | 1 ファイル 11,481 バイト |
-| gzip | Vite の表示で 68.57 kB。`gzip -c -9` で 67,652 バイト | Vite の表示で 4.95 kB。`gzip -c -9` で 4,943 バイト |
-
-下の計算は Vite の表示の gzip の値（68,570 バイト）を使う。
-
-### 確認できなかったこと
-
-| 対象 | 試した手段 | 結果と理由 |
-| --- | --- | --- |
-| Fargate・Aurora の `us-west-2` の単価 | https://aws.amazon.com/fargate/pricing/ ・ https://aws.amazon.com/rds/aurora/pricing/ | 取得の結果に `us-east-1` の例の単価しか出なかった。単価の表が取得の結果に出ない |
-| CloudWatch Logs の単価の表 | https://aws.amazon.com/cloudwatch/pricing/ | 取得結果に単価表が出ず、計算例の単価（取り込み 0.50 ドル/GB）だけを読んだ |
-| Lambda の ARM64 の GB 秒の単価 | https://aws.amazon.com/lambda/pricing/ | ページの取得の結果に無かった。見込みは無料の枠の中と置いた |
-| GitHub を Cognito の OIDC の IdP として直に受けられるか | 試していない | GitHub の文書と Cognito の文書で確認する |
-| EventBridge スケジュール・DynamoDB の PITR・ストリームの単価 | 試していない | 上限の前に、見込み額への影響が小さいと見て取得しなかった。単価のページで確認する |
-| `ALTER ROLE … PASSWORD` を advisory lock と同じトランザクションの中で打てること | 試していない | PostgreSQL の `ALTER ROLE` のページを取得していない。[未確認のまま残ること](#未確認のまま残ること)へ移した |
-| AWS のクォータ（Lambda の同時実行・Fargate の vCPU）の既定の値 | 試していない | 値はアカウントとリージョンで違い、設置する人が Service Quotas で読む |
-
-調べた量: 候補 9 件・取得の試み 24 回（2026-11-17）。#32 で候補 8 件・取得の試み 13 回を足し、同じサービスの行（LIB81・LIB82・LIB84）は 1 行に畳んだ（2026-11-18）。CloudFront の料金のページ 2 つの取得と、束の大きさの測りを 2 回足した（2026-11-21）。#13 の DB セットアップの Data API の関数への移行で、候補 3 件（LIB91〜LIB93）・取得の試み 13 回（LIB91 のページ 8・LIB92 のページ 2・LIB93 のページ 3）を足した（2026-11-21）。決定 83・95・96 の Data API・非同期の呼び出し・シークレットのバージョンの事実は、この 3 行を出典にする。画面のルートの書き換えで、候補 1 件（LIB94）・取得の試み 3 回を足した（2026-11-24）。
 
 ## 決定の記録
 
@@ -1022,3 +953,72 @@ CI の定義は、`main` への push だけを起動の条件にしている所�
 | 画面の周辺部品の React 19 対応 | 国際化・PWA・テストの部品のうち使うものが React 19 で動くこと（決定 140） | #12 で部品を選ぶときに、各部品の対応バージョンを読み、単体テストで確認する |
 | React を入れた画面の LCP | 束の転送は計算で約 0.33 秒。解析と実行を含む LCP が 2.5 秒以内に収まること（決定 94・決定 140） | #12 の e2e で端末の幅と回線を絞って測る |
 | AWS のクォータの値 | Lambda の同時実行と Fargate の vCPU の既定の値は、アカウントとリージョンで違う | 設置する人が Service Quotas で読む（#14 の設置の予行） |
+
+## 外部の調査
+
+| 種類 | 調べるか | 理由 |
+| --- | --- | --- |
+| 標準・仕様 | 調べる | 画面の性能の目標と、Security Hub のコントロールに一次の定めがある。DB の側の排他は PostgreSQL の機能で、書き方の細則は Node の型の剥がしが打てる構文で決まる。arc42 と C4 は全体の設計の STD1・STD2 を引く |
+| 主要な製品 | 調べない | 保存先とインフラの選び方は MVV の Value 6（自前・NAT なし・Lambda は VPC の外・Fargate は公開のサブネット）と AWS サービスの性質で決まり、他の製品の構成で変わらない |
+| ライブラリとサービス | 調べる | 進行テーブルの DB・サービスのテーブル・タスクのネットワークと停止・配信・予算と運用の通知・イメージの保存先に AWS のサービスを使い、その性質と費用が設計を決める。画面の組み方は UI のフレームワークの候補と比べて決める |
+
+### 標準・仕様
+
+| # | 標準・仕様 | 何を定めているか | 設計への反映 | 出典 |
+| --- | --- | --- | --- | --- |
+| STD80 | Core Web Vitals | 良い体験の目安を LCP 2.5 秒以内・INP 200 ミリ秒以内・CLS 0.1 以内とし、スマートフォンと PC に分けた 75 パーセンタイルで測る | 画面の性能の目標に採る（決定 94） | https://web.dev/articles/vitals （2026-11-17） |
+| STD81 | Security Hub の ECS のコントロール | ECS.2 は `AWS::ECS::Service` の `AssignPublicIP` が `ENABLED` で失敗（重要度 High）。ECS.16 は `AWS::ECS::TaskSet` で同じ。ECS.8 は環境の値の AWS のキー、ECS.20 は root の利用者を見る | ECS のサービスとタスクセットを作らず、対象を持たない（決定 86） | https://docs.aws.amazon.com/securityhub/latest/userguide/ecs-controls.html （2026-11-17） |
+| STD82 | Security Hub の自動化ルール | 条件に合う検出結果の workflow の状態（`SUPPRESSED` など）と注記を自動で変える。作れるのは Security Hub の管理者のアカウントだけで、作ったリージョンにだけ効く | 今は作らない。ECS のサービスを足す日に比べる（決定 86） | https://docs.aws.amazon.com/securityhub/latest/userguide/automation-rules.html （2026-11-17） |
+| STD83 | PostgreSQL 16 の advisory lock | `pg_advisory_xact_lock` はトランザクション単位の排他ロックを取り、要れば待つ。トランザクションの終わりで外れる | 差し替えの番号を照合して書く間、同じ役割の差し替えを DB の側で 1 つにする（決定 95） | https://www.postgresql.org/docs/16/functions-admin.html （2026-11-18） |
+| STD84 | Node の型の剥がし（type stripping）と TypeScript の `erasableSyntaxOnly` | Node は型の注釈を消すだけで `.ts` を打つ。enum・引数のプロパティ・namespace のような JavaScript へ消すだけでは戻らない構文と、`.tsx` の JSX は打てない。`erasableSyntaxOnly` はそれらの構文を型検査で落とす | 書き方の細則を「消すだけで打てる構文だけを使う」にそろえ、型検査で縛る（決定 140） | https://nodejs.org/api/typescript.html ・ https://www.typescriptlang.org/tsconfig/#erasableSyntaxOnly （2026-11-18） |
+| STD85 | Lighthouse の通信の絞り | スマートフォンの既定の絞りは Slow 4G を模した RTT 150 ミリ秒・下り 1,638.4 Kbps と、CPU の 4 倍の遅さ | 配る束の転送の時間を LCP の目標と比べる目安に使う（決定 140） | https://github.com/GoogleChrome/lighthouse/blob/main/docs/throttling.md （2026-11-21） |
+
+### ライブラリとサービス
+
+| # | 候補 | バージョン | ライセンス | 最後のリリースの日付 | 終了のアナウンス | 要件を満たすか | 出典 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| LIB80 | Aurora Serverless v2 の自動の一時停止（PostgreSQL） | PostgreSQL 16.3・15.7・14.12・13.15 以上 | AWS のサービス | — | 無し | 満たす。最小 0 ACU で、利用者の接続が無い状態が既定 300 秒（300〜86,400 秒）続くと止まり、止まる間の計算の費用は 0。再開は通常 約 15 秒、24 時間を超えた後は 30 秒以上。利用者の接続が 1 本でも開いていると止まらない。RDS Proxy を付けると止まらない。保守で起き、起きた後 20 分以上は止まらない | https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-serverless-v2-auto-pause.html （2026-11-17） |
+| LIB81 | DynamoDB（リクエストの数の課金・TTL・条件式・ストリーム） | — | AWS のサービス | — | 無し | 満たす。リクエストの数の課金は使った分だけ。TTL は期限の後、数日のうちに書き込み容量を使わずに消す。条件式はキーで指した 1 行を照合して外れたら書かない。ストリームを Lambda が 1 秒に 4 回読み、失敗は記録が切れるまでやり直す（1 つのストリームに 2 つの関数まで）。`TransactWriteItems` は 100 件までの書き込みをテーブルをまたいで 1 つにまとめ、書かない行の条件は `ConditionCheck` で照合する。1 つのトランザクションで同じレコードを 2 回指せない | https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/capacity-mode.html ・ 同 TTL.html ・ 同 Expressions.ConditionExpressions.html ・ 同 Streams.Lambda.html ・ https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_TransactWriteItems.html （2026-11-17・2026-11-18） |
+| LIB82 | ECS Fargate のタスク（ネットワーク・`RunTask`） | プラットフォームのバージョン 1.4.0 | AWS のサービス | — | 無し | 満たす。イメージを取るには外への道筋が要り、公開のサブネットで公開 IP を付けるか、NAT か、ECR の Interface 型のエンドポイント。1.4.0 からは ECR・ログ・秘密の取得もタスクのネットワークを通る。`clientToken` は起動のリクエストの冪等キー（64 字まで） | https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-task-networking.html （2026-11-17）・ https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_RunTask.html （2026-11-18） |
+| LIB83 | CloudFront の OAC | — | AWS のサービス | — | 無し | 満たす。OAI より OAC を推す（全リージョンの S3・SSE-KMS）。従量課金は、毎月 1 TB の転送と 1,000 万回の HTTP(S) のリクエストまでが常に無料で、超えた分は米国・メキシコ・カナダで HTTPS のリクエスト 1 万回 0.0100 ドル・転送 1 GB 0.085 ドル（次の 9 TB まで）。定額のプランは配信ごとの月額で、超えた分の課金を持たない。Free（0 ドル）の目安量は月 100 万回・100 GB で、目安は固い上限ではなく、50%・80%・100% でメールが届き、初めて 3 倍までを超えた月は影響しない。何か月も大きく超え続けると、遠い拠点から配るなど配信が調整されることがあり、上の段（Pro は月 15 ドル・1,000 万回・50 TB）へ上げると戻る。AWS 無料利用枠を使うアカウントは定額のプランに入れない | https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-s3.html ・ https://aws.amazon.com/cloudfront/pricing/ （2026-11-17）・ https://aws.amazon.com/cloudfront/pricing/pay-as-you-go/ ・ https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html （2026-11-21） |
+| LIB84 | AWS Budgets と Amazon SNS（運用の通知） | — | AWS のサービス | — | 無し | 満たす。予算の監視と通知は無料。動作つきの予算は 2 つまで無料。SNS は時間の課金を持たず、月 100 万回のリクエストとメールの 1,000 通までは無料の枠 | https://aws.amazon.com/aws-cost-management/aws-budgets/pricing/ （2026-11-17）・ https://aws.amazon.com/sns/pricing/ （2026-11-18） |
+| LIB85 | ECR のライフサイクルの規則 | — | AWS のサービス | — | 無し | 満たす。押した数（`imageCountMoreThan`）か日数で古いイメージを 24 時間のうちに消す | https://docs.aws.amazon.com/AmazonECR/latest/userguide/LifecyclePolicies.html （2026-11-17） |
+| LIB86 | `vite` | 8.3.8 | MIT | 2026-11-11 | 無し | 満たす。画面をバンドルし、開発のサーバーを持つ。開発の依存だけで、配る画面に実行の時の依存を足さない。今の `apps/web` が使っている | https://registry.npmjs.org/vite （2026-11-18） |
+| LIB87 | `react`・`react-dom` | 19.3.1 | MIT | 2026-10-14 | 無し | 満たす。採る（決定 140）。2026 年 10 月の npm ダウンロード数は約 8.5 億回で、比べた候補の中で最も多い（preact 約 1.8 億回・lit 約 3,200 万回）。実行の時の依存が 2 つ増える（`react-dom` の展開後 約 7.7 MiB。React と `react-dom` だけを描く最小の画面をバンドルすると 1 つの JS のファイルで 219,469 バイト、gzip で 68.57 kB（Vite の表示。1 kB は 1,000 バイト）。測り方は下の [束の大きさの測り方](#束の大きさの測り方)）。TSX は Node の型除去で打てないため、画面のコードは Vite と vitest で変換する（STD84） | https://registry.npmjs.org/react ・ https://registry.npmjs.org/react-dom （2026-11-18）・ https://api.npmjs.org/downloads/point/2026-10-01:2026-10-31/react （同 preact・lit。2026-11-21） |
+| LIB88 | `preact` | 11.2.0 | MIT | 2026-11-06 | 無し | 満たす。React と書き方が近く小さい。React 向けの周辺部品は互換レイヤー `preact/compat` を通して使う。互換レイヤーは React との 100% 互換を目指す薄い層で、Preact は React の再実装ではなく、合成イベントを持たないなどの違いが残る。最小の画面をバンドルすると 11,481 バイト、gzip で 4.95 kB（[束の大きさの測り方](#束の大きさの測り方)） | https://registry.npmjs.org/preact （2026-11-18）・ https://preactjs.com/guide/v10/differences-to-react ・ https://preactjs.com/guide/v10/switching-to-preact （2026-11-21） |
+| LIB89 | `lit` | 3.3.3 | BSD-3-Clause | 2026-05-14 | 無し | 満たす。Web Components の上で JSX を使わずに書ける。宣言の書き方の多くがデコレーターに寄る。2026 年 10 月の npm の取得数は約 3,200 万回で、React の 4% ほど | https://registry.npmjs.org/lit （2026-11-18） |
+| LIB90 | `@vitejs/plugin-react` | 6.3.0 | MIT | 2026-11-09 | 無し | 満たす。Vite で TSX を変換し、開発のサーバーで部品を差し替える。開発の依存だけ | https://registry.npmjs.org/@vitejs/plugin-react （2026-11-21） |
+| LIB91 | RDS Data API（Aurora PostgreSQL） | Aurora PostgreSQL 16.1 以上（13.11・14.8・15.3・17.4・18.3 以上も） | AWS のサービス | — | 無し | 条件付きで満たす。Aurora PostgreSQL の Serverless と provisioned のクラスタで使え、米国西部（オレゴン）を含む各リージョンにバージョンの下限つきで載る。HTTPS のエンドポイントで SQL を打ち、Lambda を VPC に入れずに届く。一時停止した書き手へ Data API のリクエストが来ると、Aurora が書き手を再開してから処理する。再開の間のリクエストは `DatabaseResumingException` で拒否され、数秒待ってリトライするよう示される。呼び出しは同期で、45 秒で終わらなければ取り消してタイムアウトを返す（`continueAfterTimeout` の既定は偽。真にすると文は止まらずに続く）。SDK のタイムアウトは 45 秒より長く（1 分以上を推す）する。トランザクションは、その ID を使う呼び出しが 3 分無いとタイムアウトになり自動で巻き戻り、最長 1 時間で巻き戻る。`transactionId` の無い文は自動で確定する。レスポンスは 1 MiB まで。Aurora PostgreSQL 14 以上ではパスワードの暗号化に `scram-sha-256` だけを受ける。Data API は接続の池を持って呼び出しの間で使い回し、使い回す前に PostgreSQL では `DISCARD ALL` を打つ。池の接続が一時停止を妨げるかは書かれていない（一時停止は利用者の接続が開いている間は起きず、Data API のリクエストが頻繁だと止まらない、とだけある） | https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Concepts.Aurora_Fea_Regions_DB-eng.Feature.Data_API.html ・ https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/data-api.limitations.html ・ https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/data-api.session-management.html ・ https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/data-api-timeouts.html ・ https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/data-api.calling.cli.html ・ https://docs.aws.amazon.com/rdsdataservice/latest/APIReference/API_ExecuteStatement.html ・ https://docs.aws.amazon.com/rdsdataservice/latest/APIReference/API_BeginTransaction.html ・ https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-serverless-v2-auto-pause.html （2026-11-21） |
+| LIB92 | Lambda の非同期の呼び出し（キュー・再試行・最大の年齢） | — | AWS のサービス | — | 無し | 満たす。既定では関数がエラーを返すと 2 回まで再試行し、キューに最大 6 時間置く。スロットリングとシステムのエラーでは、既定で 6 時間までキューへ戻してリトライする。`MaximumRetryAttempts`（0〜2）と `MaximumEventAgeInSeconds`（60〜21,600 秒）で狭められる。キューは結果整合で、同じ呼び出しを関数へ 2 回以上届けうるため、関数は重複を扱う必要がある | https://docs.aws.amazon.com/lambda/latest/dg/invocation-async-error-handling.html ・ https://docs.aws.amazon.com/lambda/latest/api/API_PutFunctionEventInvokeConfig.html （2026-11-21） |
+| LIB93 | Secrets Manager のバージョンとラベル（`CreateSecret`・`PutSecretValue`・`UpdateSecretVersionStage`） | — | AWS のサービス | — | 無し | 満たす。値を持つ `CreateSecret` は最初のバージョンを作り `AWSCURRENT` を付ける。`PutSecretValue` は `VersionStages` を渡さないと `AWSCURRENT` を新しいバージョンへ移し、渡せばそのラベルだけを付ける（別のバージョンに付いていたラベルは外れる）。`ClientRequestToken` がバージョンの ID になり、同じ ID と同じ値の送り直しは何もしない（値が違えば失敗）。`UpdateSecretVersionStage` は `MoveToVersionId` と `RemoveFromVersionId` でラベルを移し、`AWSCURRENT` を移すと `AWSPREVIOUS` が自動で移る。ラベルを失ったバージョンは片付けの対象になるが、作って 24 時間のバージョンは残る。Secrets Manager は結果整合で、ラベルを移した直後の `GetSecretValue` と `DescribeSecret` は前のバージョンを返しうる（バージョンの ID を指した読みはラベルの付き外しに依らない） | https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_CreateSecret.html ・ https://docs.aws.amazon.com/secretsmanager/latest/userguide/troubleshoot.html ・ https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_PutSecretValue.html ・ https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_UpdateSecretVersionStage.html （2026-11-21） |
+| LIB94 | CloudFront Functions（viewer request） | — | AWS のサービス | — | 無し | 満たす。ビューワーからリクエストを受けた時（viewer request）に軽い JavaScript を拠点で打ち、リクエストの URI を書き換えられる。常に無料の枠は毎月 200 万回の呼び出しで、超えた分は 100 万回 0.10 ドル | https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-functions.html ・ https://aws.amazon.com/cloudfront/pricing/pay-as-you-go/ （2026-11-24） |
+
+### 束の大きさの測り方
+
+2026-11-21 に Linux（Node 26.13.1・npm）の空の作業場所で測った。大きさの単位はバイトで、kB は 1,000 バイトである。
+
+| 項目 | React（LIB87） | Preact（LIB88） |
+| --- | --- | --- |
+| 依存（バージョンを固定） | `react`・`react-dom` 19.3.1、開発の依存 `vite` 8.3.8・`@vitejs/plugin-react` 6.3.0 | `preact` 11.2.0、開発の依存 `vite` 8.3.8 |
+| `index.html` | `<div id="root">` と `<script type="module" src="/src/main.tsx">` だけ | 同じ |
+| `src/main.tsx` | `createRoot(document.getElementById("root")!).render(<p>hello</p>)`（`react-dom/client` から import） | `render(<p>hello</p>, document.getElementById("root")!)`（`preact` から import） |
+| `vite.config.ts` | `plugins: [react()]` | `oxc: { jsx: { runtime: "automatic", importSource: "preact" } }` |
+| バンドル方法 | `npm install --ignore-scripts` の後に `npx vite build`（既定の設定。圧縮あり） | 同じ |
+| 出た JS | 1 ファイル 219,469 バイト | 1 ファイル 11,481 バイト |
+| gzip | Vite の表示で 68.57 kB。`gzip -c -9` で 67,652 バイト | Vite の表示で 4.95 kB。`gzip -c -9` で 4,943 バイト |
+
+下の計算は Vite の表示の gzip の値（68,570 バイト）を使う。
+
+### 確認できなかったこと
+
+| 対象 | 試した手段 | 結果と理由 |
+| --- | --- | --- |
+| Fargate・Aurora の `us-west-2` の単価 | https://aws.amazon.com/fargate/pricing/ ・ https://aws.amazon.com/rds/aurora/pricing/ | 取得の結果に `us-east-1` の例の単価しか出なかった。単価の表が取得の結果に出ない |
+| CloudWatch Logs の単価の表 | https://aws.amazon.com/cloudwatch/pricing/ | 取得結果に単価表が出ず、計算例の単価（取り込み 0.50 ドル/GB）だけを読んだ |
+| Lambda の ARM64 の GB 秒の単価 | https://aws.amazon.com/lambda/pricing/ | ページの取得の結果に無かった。見込みは無料の枠の中と置いた |
+| GitHub を Cognito の OIDC の IdP として直に受けられるか | 試していない | GitHub の文書と Cognito の文書で確認する |
+| EventBridge スケジュール・DynamoDB の PITR・ストリームの単価 | 試していない | 上限の前に、見込み額への影響が小さいと見て取得しなかった。単価のページで確認する |
+| `ALTER ROLE … PASSWORD` を advisory lock と同じトランザクションの中で打てること | 試していない | PostgreSQL の `ALTER ROLE` のページを取得していない。[未確認のまま残ること](#未確認のまま残ること)へ移した |
+| AWS のクォータ（Lambda の同時実行・Fargate の vCPU）の既定の値 | 試していない | 値はアカウントとリージョンで違い、設置する人が Service Quotas で読む |
+
+調べた量: 候補 9 件・取得の試み 24 回（2026-11-17）。#32 で候補 8 件・取得の試み 13 回を足し、同じサービスの行（LIB81・LIB82・LIB84）は 1 行に畳んだ（2026-11-18）。CloudFront の料金のページ 2 つの取得と、束の大きさの測りを 2 回足した（2026-11-21）。#13 の DB セットアップの Data API の関数への移行で、候補 3 件（LIB91〜LIB93）・取得の試み 13 回（LIB91 のページ 8・LIB92 のページ 2・LIB93 のページ 3）を足した（2026-11-21）。決定 83・95・96 の Data API・非同期の呼び出し・シークレットのバージョンの事実は、この 3 行を出典にする。画面のルートの書き換えで、候補 1 件（LIB94）・取得の試み 3 回を足した（2026-11-24）。
