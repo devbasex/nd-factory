@@ -105,7 +105,7 @@
 - **対象ファイル:** `tools/test/leak-scan-archive.integration.test.ts`（新設）、`tools/test/leak-scan.integration.test.ts`、`docs/specifications/leak-check.md`、`docs/specifications/leak-scan.md`
 - **変更内容:** `describe` の「アーカイブと圧縮ファイル」と、それだけが使う `python`・`MAKE_ARCHIVES`・`archives` を移す。21 件。移し終えた後の元のファイルは 40 件になり、5 つのファイルの合計が 196 件になる。確定仕様 2 つの、分ける前のファイル 1 つを名指す記述を、5 つのファイルの記述に直す
 - **満たす受け入れ条件:** 6・8
-- **進め方:** Task 5 と同じ。最後に 5 つのファイルの件数の合計が 196 件で、ファイルごとの件数が詳細設計書の表と等しいことを確かめる
+- **進め方:** Task 5 と同じ。最後に 5 つのファイルの件数の合計が 196 件で、ファイルごとの件数が詳細設計書の表と等しいことを確かめる。あわせて、`tools/test/` の結合テストが `leak-scan` の 5 つと `workflow-audit` の 1 つの計 6 ファイルで、それぞれちょうど 1 つのジョブで実行されることを確かめる（Task 1 のテストは実在のファイルの数を固定しないので、この確認はここで行う）
 
 ## レビューの単位
 

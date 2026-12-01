@@ -449,8 +449,8 @@ docs/specifications/
 | `e2eGateViolations` | 今の `ci.yml` で空。`shard` の並びを 2 つ・4 つに変えても空 | — | 総数を `3` と書く（`#total`）。突き合わせの手順を外す（`#executed`）。集める手順を外す・`--all` を外す（`#timings`）。`needs` を外す（`#needs`） |
 | `judgeStatus` | `ci.yml` から読んだ `run` で、`success` が 0 | 空の値が 0 以外 | `failure`・`cancelled`・`skipped` の 3 つを、別々のテストで 0 以外と確認する。判定を `[[ "$SHARD_RESULT" != "failure" ]]` に変えた作り物では `skipped` が 0 になり、違いが見える |
 | `concurrencyViolations` | 今の `ci.yml` で空 | — | `cancel-in-progress` を消す（`#cancel`）。グループに `github.run_id` を足す（`#group`）。`concurrency` を消す（両方） |
-| `integrationFiles` | 今の木で、`leak-scan` の 5 つと `workflow-audit` の 1 つ | 一時の木で、下の階層のファイルも並べる | 無いディレクトリで例外 |
-| `integrationJobs` | 今の木の 6 つのファイルが、それぞれちょうど 1 つのジョブで実行される | 語の無い `npm run test:integration` は、すべてのファイルを実行すると数える | 名前が `leak-scan` を含まないファイルを足すと 0 件。`leak-scan` を 2 つのジョブで実行すると 2 件 |
+| `integrationFiles` | 一時の木に置いた結合テストのファイルを並べる。実在のファイルの数には依存させない（Task 1 の時点では `leak-scan` と `workflow-audit` の 2 つだけなので） | 一時の木で、下の階層のファイルも並べる | 無いディレクトリで例外 |
+| `integrationJobs` | 一時の木と、`ci.yml` の写しで、結合テストのファイルがそれぞれちょうど 1 つのジョブで実行される。実在の木では、そのときにあるファイルがすべて 1 つのジョブで実行される（個数は固定しない）。分割後の 6 ファイル（`leak-scan` の 5 つと `workflow-audit` の 1 つ）を数える確認は、実装計画の Task 10 で行う | 語の無い `npm run test:integration` は、すべてのファイルを実行すると数える | 名前が `leak-scan` を含まないファイルを足すと 0 件。`leak-scan` を 2 つのジョブで実行すると 2 件 |
 | `pullRequestChecks` | 今の定義で、必須のチェック 7 つと等しい。`shard` の並びを 2 つ・4 つに変えても等しい | — | matrix のジョブを `needs` から外すと、「 (行列の値つき)」の付いた名前が加わる。既存の、`leak-check-push` と `extra` のテストは変えずに通る |
 
 既存の権限・資格情報の語・`leakJobViolations` のテストは、条件も期待も変えない。
