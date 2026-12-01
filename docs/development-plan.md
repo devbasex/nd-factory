@@ -72,8 +72,8 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 | 3 | `notify-design` | [#170](https://github.com/devbasex/nd-factory/issues/170) | 通知: 外部の通知先の着信で、チームの外の人にプロジェクトの動きが伝わる | 同じ作業 | 同じ作業 | — |
 | 3 | `notifications` | [#286](https://github.com/devbasex/nd-factory/issues/286) | 通知: 人を待つものを Web Push と Slack で知らせ、通知先を管理できる（#8 から分離。F14・F15） | `approvals`、`notify-design` | contracts・api・web・infra | #8 から分けた |
 | 3 | `audit-read` | [#287](https://github.com/devbasex/nd-factory/issues/287) | 操作の記録を読む: プロジェクトの操作の記録を、だれが・いつ・どの入口から・何をしたかで読める（#11 から分離。F20） | `projects` | contracts・api・web | #11 から分けた |
-| 4 | `r3-design` | [#280](https://github.com/devbasex/nd-factory/issues/280) | 全体の設計: R3 の決定（委任に開く確定の範囲）を全体の設計とテスト設計へ反映する | 無し | api.md・data.md・overview.md・execution.md・organizer.md・screens.md・detail.md | 実装を含まない設計の Pull Request にする |
-| 4 | `redline-judge` | [#281](https://github.com/devbasex/nd-factory/issues/281) | 委任の確定: 操作が共通原則とプロジェクト MVV の P の承認に当たるかを判定する方法を設計で決めて実装する | 無し | contracts・core・api<br>api.md・detail.md | 方法を設計の Pull Request で決め、決めた判定をこの課題で実装する |
+| 4 | `r3-design` | [#280](https://github.com/devbasex/nd-factory/issues/280) | 全体の設計: R3 の決定（委任に開く確定の範囲）を全体の設計とテスト設計へ反映する | 無し | api.md・data.md・overview.md・execution.md・organizer.md・screens.md・detail.md | 実装を含まない設計の Pull Request にする。外部の依存の ai-plugins#5037 の後に置く |
+| 4 | `redline-judge` | [#281](https://github.com/devbasex/nd-factory/issues/281) | 委任の確定: 操作が共通原則とプロジェクト MVV の P の承認に当たるかを判定する方法を設計で決めて実装する | 無し | contracts・core・api<br>api.md・detail.md | 方法を設計の Pull Request で決め、決めた判定をこの課題で実装する。外部の依存の ai-plugins#5037 の後に置く |
 | 4 | `delegation-design` | [#93](https://github.com/devbasex/nd-factory/issues/93) | 設計: 1 回だけ返す token を持つ発行で、応答を失ったときの回復の手順が無い | 無し | contracts・core<br>api.md・detail.md・screens.md | — |
 | 4 | `delegation-design` | [#99](https://github.com/devbasex/nd-factory/issues/99) | MCP の道具の入力: items の件数の境界と応答が、全体の設計と #2 の生成物で食い違う | 同じ作業 | 同じ作業 | — |
 | 4 | `delegation-design` | [#150](https://github.com/devbasex/nd-factory/issues/150) | 操作の記録: 自由入力のクライアントの名前（委任の名前・MCP の名乗り）が記録に入り、個人情報が残りうる | 同じ作業 | 同じ作業 | — |
@@ -88,10 +88,12 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 | 4 | `machine` | [#7](https://github.com/devbasex/nd-factory/issues/7) | 手元のマシン: 利用者のマシンを登録し、nd ランタイムがレーンを受けて動かせる | `execution`、`machine-design` | contracts・api・web・nd-runtime・infra | — |
 | 4 | `hold-design` | [#172](https://github.com/devbasex/nd-factory/issues/172) | 設計: 段階 human で、起票の依頼と ndf-ask:irreversible を設定で human_only から外せる（決定 72・78） | `r3-design` | contracts・tools<br>api.md・execution.md・detail.md | — |
 | 4 | `hold-design` | [#182](https://github.com/devbasex/nd-factory/issues/182) | 設計: 段階 ai の設置での human_only の操作の扱いが、人の確定の段階・委任の表・MCP の tools/list と I14 で食い違う（決定 156） | 同じ作業 | 同じ作業 | — |
-| 4 | `confirm-delegation` | [#282](https://github.com/devbasex/nd-factory/issues/282) | 委任の確定の認可: 段階 ai の設置で、確定の範囲を持つ委任の承認・問い・人に限る操作の確定を受ける（#181 から分離） | `r3-design`、`redline-judge`、`confirm-stage`、`delegation-mcp`、`hold-design` | contracts・core・api | #181 から分けた |
+| 4 | `confirm-delegation` | [#282](https://github.com/devbasex/nd-factory/issues/282) | 委任の確定の認可: 段階 ai の設置で、確定の範囲を持つ委任の承認・問い・人に限る操作の確定を受ける（#181 から分離） | `r3-design`、`redline-judge`、`confirm-stage`、`delegation-mcp`、`hold-design` | contracts・core・api | #181 から分けた。外部の依存の ai-plugins#5037 の後に置く |
 | 5 | `organizer` | [#10](https://github.com/devbasex/nd-factory/issues/10) | AI のオーガナイザー: プロジェクトに 1 つ動く AI と会話で指示できる | `execution`、`approvals`、`delegation-mcp` | contracts・core・api・web・runner・infra | #10 からは委任の確定の課題を分けない。オーガナイザー専用の委任は、どの段階でも確定できないためである |
 
 段 4 の先頭の 2 つの作業（`r3-design`・`redline-judge`）の完了を段 4 の中で待つのは、委任の確定の認可を作る分けた課題と、その前提の `hold-design` だけである。人による承認と問いの回答（段 2）、通知（段 3）、委任の確定を拒むところまでの作業（`confirm-stage`・`delegation-mcp`）は待たない。`redline-judge` の実装は、触る場所が重なる段 4 の作業のうち、分けた課題でも `hold-design` でもないものの後に流す。
+
+**外部の依存:** `r3-design`・`redline-judge`・`confirm-delegation`・`confirm-issue-request`・`confirm-child` は、このリポジトリの外の課題 [devbasex/ai-plugins#5037](https://github.com/devbasex/ai-plugins/issues/5037)（NDF の共通原則 C1〜C4 の当たる範囲を、本番・実在のデータ・開発環境の外に影響が残るものに限る改訂）が NDF の版として出た後に置く（持ち主の指示、2026-12-01）。委任に開く確定の範囲と、操作が当たるかの判定の方法が、この改訂で変わるためである。プロジェクト MVV の改訂の案（版 5）も、この限定を前提にして持ち主が改めて決める。それまで委任の確定は拒むままにする。拒むところまでの作業（`confirm-stage`・`delegation-mcp`）は、この依存を待たない。並列開発計画は課題の外の依存を順序にできないため、改訂が出るまで上の作業を起動しない。
 
 段の受け入れ条件は、段の最後の作業を `develop` へマージして運用する環境へ反映した後に、[全体の要求仕様書の検証手段](requirements.md#検証手段)で判定する。判定のための課題は置かない。
 
@@ -103,8 +105,8 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 
 | 段（移す先） | 作業 | 課題 | 題 | 先に要る作業 | 触る場所 | 備考 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 4 | `confirm-issue-request` | [#283](https://github.com/devbasex/nd-factory/issues/283) | 委任の確定の認可: 起票の依頼の答えを人が発行した委任から受ける判定を作る（#8 から分離） | `r3-design`、`redline-judge`、`approvals`、`confirm-delegation` | contracts・core・api | #8 から分けた。R3 の選択肢 (B) では作らず、課題を取り下げる。(A) でも、起票の依頼は共通原則の C5（他のリポジトリへ公開する）に当たるため、NDF の共通原則が改訂されるまで着手せず、委任の答えは 403 のままにする |
-| 4 | `confirm-child` | [#284](https://github.com/devbasex/nd-factory/issues/284) | 委任の確定の認可: 委任から作る委任と取り消せる委任を親の内側に絞り、祖先の取り消しを照らす（#11 から分離） | `r3-design`、`redline-judge`、`delegation-mcp`、`confirm-delegation` | contracts・core・api | #11 から分けた。R3 の選択肢 (B) では作らず、課題を取り下げる。(A) でも、委任の発行と取り消しは共通原則の C2（認証・認可を変える）に当たるため、NDF の共通原則が改訂されるまで着手せず、委任からの呼び出しは 403 のままにする |
+| 4 | `confirm-issue-request` | [#283](https://github.com/devbasex/nd-factory/issues/283) | 委任の確定の認可: 起票の依頼の答えを人が発行した委任から受ける判定を作る（#8 から分離） | `r3-design`、`redline-judge`、`approvals`、`confirm-delegation` | contracts・core・api | #8 から分けた。R3 の選択肢 (B) では作らず、課題を取り下げる。(A) でも、起票の依頼は共通原則の C5（他のリポジトリへ公開する）に当たるため、NDF の共通原則が改訂されるまで着手せず、委任の答えは 403 のままにする。外部の依存の ai-plugins#5037 の後に置く |
+| 4 | `confirm-child` | [#284](https://github.com/devbasex/nd-factory/issues/284) | 委任の確定の認可: 委任から作る委任と取り消せる委任を親の内側に絞り、祖先の取り消しを照らす（#11 から分離） | `r3-design`、`redline-judge`、`delegation-mcp`、`confirm-delegation` | contracts・core・api | #11 から分けた。R3 の選択肢 (B) では作らず、課題を取り下げる。(A) でも、委任の発行と取り消しは共通原則の C2（認証・認可を変える）に当たるため、NDF の共通原則が改訂されるまで着手せず、委任からの呼び出しは 403 のままにする。外部の依存の ai-plugins#5037 の後に置く |
 
 ## 見込みの並列度
 
