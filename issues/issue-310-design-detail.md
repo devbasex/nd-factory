@@ -1,6 +1,15 @@
 # #310 の詳細設計: e2e のシャードとまとめのジョブ、漏れの検査の結合テストの分割
 
-設計書 [issue-310-design.md](./issue-310-design.md) の構成要素を、ファイルと関数の粒度へ下ろした文書である。新設する関数が 16、シグネチャを変える関数が 0 で、新設が 2 つ以上あるため別のファイルにした。この設計で責務を変える既存の関数は `pullRequestChecks` の 1 つである。決定の理由は設計書の「決定の記録」にあり、ここでは繰り返さない。
+設計書 [issue-310-design.md](./issue-310-design.md) の構成要素を、ファイルと関数の粒度へ下ろした文書である。新設する関数が 16、シグネチャを変える関数が 0 で、関数の粒度の設計なので、設計書とは別のファイルに書いた。この設計で責務を変える既存の関数は `pullRequestChecks` の 1 つである。決定の理由は設計書の「決定の記録」にあり、ここでは繰り返さない。
+
+この文書で使う語（設計書の「今の姿」にもある）:
+
+| 語 | 意味 |
+| --- | --- |
+| 幅 | Playwright の project。画面の幅ごとに `phone`・`tablet`・`desktop` の 3 つがある |
+| 手数の目標・手数の記録 | 画面の操作で押す回数と開くページの数に、場面ごとの上限を決めたもの。その実測の記録を `timings/` に書く |
+| 場面 | 手数の目標を決めた画面の操作の単位。11 場面 × 3 つの幅 = 33 組 |
+| テストの組 | 幅・spec のファイル・`describe` から題までの並びで 1 つに決まるテスト。件数の突き合わせはこの単位で比べる |
 
 パスはリポジトリのルートからのものである。コードは `develop` の `2d385b7f` を 2026-12-01 に読んだ。
 
@@ -89,7 +98,7 @@ docs/specifications/
 | 対象 | 失敗 | 原因 | 検出する場所 | 扱い | 利用者に見える出力と終了コード | 後始末と再実行の可否 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 手順 5 | テストの失敗 | テストか製品の不具合 | Playwright | 止める。ほかのシャードは続ける | `list` の報告。ジョブの失敗 | 手順 6 は動く。失敗したジョブだけの再実行で、成果物を上書きする |
-| 手順 5 | 受け持った場面の記録の欠け | 記録が書かれなかった | `merge-timings.ts`（`globalTeardown`） | 止める | 「待ち時間の記録が足りない」。ジョブの失敗 | 同上 |
+| 手順 5 | 受け持った場面（手数の目標を決めた画面の操作の場面）の記録の欠け | 記録が書かれなかった | `merge-timings.ts`（`globalTeardown`） | 止める | `merge-timings.ts` の既存の文言「待ち時間の記録が足りない。…」（手数の記録のこと）。ジョブの失敗 | 同上 |
 | 手順 6 | ファイルが 1 つも無い | e2e が始まる前に落ちた | `upload-artifact` | 止める | ジョブの失敗 | 失敗したジョブだけの再実行 |
 | 手順 6 | 報告だけが無い（`timings/` はある） | Playwright が報告を書く前に落ちた | `if-no-files-found` では見つからない。まとめのジョブの件数の突き合わせが、抜けとして見つける | 止める | 抜けた組の一覧。`e2e` の失敗 | 同上 |
 
@@ -126,11 +135,11 @@ docs/specifications/
 
 | 対象 | 失敗 | 原因 | 検出する場所 | 扱い | 利用者に見える出力と終了コード | 後始末と再実行の可否 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 手順 1 | シャードの結果が `success` でない | 失敗・取り消し・スキップ | 判定の 1 行 | 止める。後の手順は動かない | 手順の環境変数に結果の値が出る。終了コード 1 | 失敗したジョブだけの再実行で、シャードと `e2e` を打ち直す |
+| 手順 1 | シャードの結果が `success` でない | 失敗・取り消し・スキップ | 判定の 1 行 | 止める。後の手順は動かない | ジョブのログの手順の見出しに、環境変数 `SHARD_RESULT` の値が表示される。終了コード 1 | 失敗したジョブだけの再実行で、シャードと `e2e` を打ち直す |
 | 手順 5 | 成果物が 1 つも無い | 保持の 7 日を過ぎた再実行 | 手順 5 は失敗しない。手順 7 で、報告のパスが展開されずに読めない | 止める | 読めなかったパス。終了コード 2 | 全部のジョブを再実行する |
 | 手順 5 | 成果物の一部が無い | 同上 | 手順 7 が、抜けとして見つける | 止める | 抜けた組の一覧。終了コード 1 | 同上 |
 | 手順 6 | 一覧を作れない | spec の読み込みの誤り・題の重なり | Playwright | 止める | Playwright の誤りの表示。終了コード 1 | コードを直す |
-| 手順 7・8 | 下の「件数の突き合わせのコマンド」と「手数の記録の集め方」 | — | — | 止める | — | — |
+| 手順 7・8 | 下の「件数の突き合わせのコマンド」。手順 8 は今のコマンドの動作のまま（失敗すれば例外で止まり、終了コードは 0 でない） | — | — | 止める | — | — |
 
 ## 件数の突き合わせ（`executed-tests.ts`）
 
@@ -140,10 +149,10 @@ docs/specifications/
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
-| `readReport` | `apps/web/e2e/support/executed-tests.ts` | 新設 | `(report: unknown) => ReportedTest[]` | Playwright の JSON の報告の形を確認し、テストの組の並びに変える（書き出す） |
-| `collectTests` | 同上 | 新設 | `(suite: ReportSuite, describes: readonly string[]) => ReportedTest[]` | 1 つの suite の下のテストを、`describe` の入れ子をたどって集める（書き出さない） |
-| `reconcileExecuted` | 同上 | 新設 | `(listed: readonly ReportedTest[], shards: readonly ShardReport[]) => Reconciliation` | 全体の一覧とシャードの報告を組の単位で比べ、抜け・重複・一覧に無い組と、件数・秒・内訳を返す（書き出す） |
-| `problemsOf` | 同上 | 新設 | `(result: Reconciliation) => string[]` | 突き合わせの結果から、失敗にする問題の文を並べる。空なら一致（書き出す） |
+| `readReport` | `apps/web/e2e/support/executed-tests.ts` | 新設 | `(report: unknown) => ReportedTest[]` | Playwright の JSON の報告の形を確認し、テストの組の並びに変える（export する） |
+| `collectTests` | 同上 | 新設 | `(suite: ReportSuite, describes: readonly string[]) => ReportedTest[]` | 1 つの suite の下のテストを、`describe` の入れ子をたどって集める（export しない） |
+| `reconcileExecuted` | 同上 | 新設 | `(listed: readonly ReportedTest[], shards: readonly ShardReport[]) => Reconciliation` | 全体の一覧とシャードの報告を組の単位で比べ、抜け・重複・一覧に無い組と、件数・秒・内訳を返す（export する） |
+| `problemsOf` | 同上 | 新設 | `(result: Reconciliation) => string[]` | 突き合わせの結果から、失敗にする問題の文を並べる。空なら一致（export する） |
 
 - `readReport`
   - 事前条件: `report` は `JSON.parse` の値。一覧（`--list`）と、シャードの報告の両方に使う
@@ -157,14 +166,14 @@ docs/specifications/
 
 | 名前 | 種類 | 保存先 | 中身 |
 | --- | --- | --- | --- |
-| `ReportedTest` | 型（書き出す） | `executed-tests.ts` | `{ key: string; label: string; ran: boolean; ms: number; status: "expected" \| "unexpected" \| "flaky" \| "skipped" }` |
+| `ReportedTest` | 型（export する） | `executed-tests.ts` | `{ key: string; label: string; ran: boolean; ms: number; status: "expected" \| "unexpected" \| "flaky" \| "skipped" }` |
 | `key` | 値 | 同上 | `JSON.stringify([projectName, file, ...describe の題, テストの題])`。区切りの文字が題に含まれても、組が混ざらない |
 | `label` | 値 | 同上 | 同じ要素を ` / ` でつないだ、表示のための文字列 |
 | `ran` / `ms` | 値 | 同上 | `results` が 1 件以上か / `results` の `duration` の合計（ミリ秒） |
-| `ShardReport` | 型（書き出す） | 同上 | `{ name: string; tests: readonly ReportedTest[] }`。`name` は報告のファイルのパス |
-| `Reconciliation` | 型（書き出す） | 同上 | `{ total; missing; duplicated; unknown; shards; statuses }`。`total` は一覧の件数、`missing`・`duplicated`・`unknown` は `label` の並び、`shards` はシャードごとの `{ name; count; ms }`、`statuses` は `status` ごとの件数 |
+| `ShardReport` | 型（export する） | 同上 | `{ name: string; tests: readonly ReportedTest[] }`。`name` は報告のファイルのパス |
+| `Reconciliation` | 型（export する） | 同上 | `{ total; missing; duplicated; unknown; shards; statuses }`。`total` は一覧の件数、`missing`・`duplicated`・`unknown` は `label` の並び、`shards` はシャードごとの `{ name; count; ms }`、`statuses` は `status` ごとの件数 |
 | `REPORT` | 定数（zod の形） | 同上 | `suites[]`（`title`・`specs[]`・`suites?[]`）、`specs[]`（`title`・`file`・`tests[]`）、`tests[]`（`projectName`・`status`・`results[]`）、`results[]`（`duration`）だけを求め、ほかの鍵は読まない |
-| `ReportSuite` | 型（書き出さない） | 同上 | `REPORT` から `z.infer` で作る、1 つの suite の形 |
+| `ReportSuite` | 型（export しない） | 同上 | `REPORT` から `z.infer` で作る、1 つの suite の形 |
 
 ### 異常系の処理
 
@@ -217,10 +226,10 @@ docs/specifications/
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
-| `parse` | `apps/web/e2e/support/executed-tests-cli.ts` | 新設 | `(argv: readonly string[]) => Args \| string` | 引数を読む。誤りなら、その文を返す（書き出さない） |
-| `loadReport` | 同上 | 新設 | `(file: string) => Promise<ReportedTest[]>` | 1 つの報告のファイルを読み、`readReport` に渡す（書き出さない） |
-| `summaryLines` | 同上 | 新設 | `(result: Reconciliation) => string[]` | 全体の件数・内訳・シャードごとの件数と秒を、表示する行にする（書き出さない） |
-| `main` | 同上 | 新設 | `(argv: readonly string[]) => Promise<number>` | 読み込みから表示までを順に行い、終了コードを返す（書き出す） |
+| `parse` | `apps/web/e2e/support/executed-tests-cli.ts` | 新設 | `(argv: readonly string[]) => Args \| string` | 引数を読む。誤りなら、その文を返す（export しない） |
+| `loadReport` | 同上 | 新設 | `(file: string) => Promise<ReportedTest[]>` | 1 つの報告のファイルを読み、`readReport` に渡す（export しない） |
+| `summaryLines` | 同上 | 新設 | `(result: Reconciliation) => string[]` | 全体の件数・内訳・シャードごとの件数と秒を、表示する行にする（export しない） |
+| `main` | 同上 | 新設 | `(argv: readonly string[]) => Promise<number>` | 読み込みから表示までを順に行い、終了コードを返す（export する） |
 
 - `parse`
   - 事後条件: `Args` は `{ list: string; reports: string[] }`。`--report` の後ろは、次の `--` で始まる引数までをすべて報告のパスとして読む（`merge-timings-cli.ts` の `--dir` と同じ読み方）
@@ -277,7 +286,7 @@ docs/specifications/
 
 満たす決定: 決定 4・5、受け入れ条件 7
 
-この設計では、コードもテストも変えない。まとめのジョブの手順 8 が、今のコマンドを呼ぶだけである。各シャードの `run.json` の `ciRun`（`ND_TIMINGS_CI_RUN`）と、`--ci-run` の値は、どちらも実行の番号（`github.run_id`）になる。再実行しても実行の番号は変わらないので、前の試行の記録も同じ実行の記録として読む。
+この設計では、コードもテストも変えない。まとめのジョブの手順 8 が、今のコマンドを呼ぶだけである。各シャードの記録の `run.json`（実行ごとの印のファイル）の `ciRun`（`ND_TIMINGS_CI_RUN`）と、`--ci-run` の値は、どちらも実行の番号（`github.run_id`）になる。再実行しても実行の番号は変わらないので、前の試行の記録も同じ実行の記録として読む。
 
 ## Playwright の設定（`playwright.config.ts`）
 
@@ -302,14 +311,14 @@ docs/specifications/
 | `leak-scan-archive.integration.test.ts` | アーカイブと圧縮ファイル | 21 | 38.1 |
 | 合計 | 18 個の `describe` | 196 | 198.9 |
 
-秒は、2026-12-01 に手元で 4 コアに絞り（`taskset -c 0-3`）、gitleaks 8.30.1 で分ける前のファイルを実行した値である。4 コアでの Vitest の既定のワーカーは 3 つ（コアの数から 1 を引いた値）なので、いちばん重い 3 つのファイルが先に動けば、約 82 秒（44.3 + 38.1）に、同時に動かした遅れを足した値になる。設計書の見積もりの約 110 秒に収まる。いちばん長い 1 件は 4.7 秒で、1 件の上限（`TIMEOUT` の 60 秒）に余裕がある。
+秒は、2026-12-01 に手元で 4 コアに絞り（`taskset -c 0-3`）、gitleaks 8.30.1 で分ける前のファイルを実行した値である。4 コアでの Vitest の既定のワーカーは 3 つ（コアの数から 1 を引いた値）なので、重い順に 49.7・48.8・44.3 秒の 3 つのファイルを先に動かす。最初に空いた 44.3 秒のワーカーが 38.1 秒のファイルを引き受けるので、全体は約 82 秒（44.3 + 38.1）になる。同時に動かした遅れは、これに足す。設計書の見積もりの約 110 秒に収まる。いちばん長い 1 件は 4.7 秒で、1 件の上限（`TIMEOUT` の 60 秒）に余裕がある。
 
 この設計では、新設する関数も、シグネチャ・責務・失敗の扱いを変える関数も無い。部品は、使うファイルの数で置く場所を決めて移す。
 
 | 置く場所 | 部品 |
 | --- | --- |
-| `support/leak-scan.ts`（書き出す） | `ROOT`・`SCRIPT`・`ND_CONFIG`・`DEFAULT_CONFIG`・`TIMEOUT`・`tempDir`・`makeTree`・`pick`・`fake`・`digits`・`lower`・`hex`・`alnum`・`fakeAccount`・`fakeWord`・`fakeToken`・`gitResult`・`git`・`initRepo`・`commitAll`・`makeRepo`・`overlayConfig`・`scan`・`shownText`・`rulesByFile`・`which`・`fakePath`・`wrappedGitleaksPath`・`skipLine`・`SKIP_MESSAGE`・`UNSEARCHED_MESSAGE`・`HISTORY_MESSAGE`・`listOutput`・`forkRepo`・`countLine`・`secretScan`・`nul`・`elf`・`tokenLine`・`writeBytes`・`treeOf`・`addedAndRemoved`・`step`・`gitScan`・`hits`・`places`・`extendConfig`・`defaultWith` と、型 `ScanResult`・`RunResult` |
-| `support/leak-scan.ts`（書き出さない） | `ALLOWED_MARKS`・`GIT_IDENTITY`・`SECRET_SCRIPT`・`defaultConfigBeside`、型 `Finding`、gitleaks が PATH にあるかを確認する `beforeAll` |
+| `support/leak-scan.ts`（export する） | `ROOT`・`SCRIPT`・`ND_CONFIG`・`DEFAULT_CONFIG`・`TIMEOUT`・`tempDir`・`makeTree`・`pick`・`fake`・`digits`・`lower`・`hex`・`alnum`・`fakeAccount`・`fakeWord`・`fakeToken`・`gitResult`・`git`・`initRepo`・`commitAll`・`makeRepo`・`overlayConfig`・`scan`・`shownText`・`rulesByFile`・`which`・`fakePath`・`wrappedGitleaksPath`・`skipLine`・`SKIP_MESSAGE`・`UNSEARCHED_MESSAGE`・`HISTORY_MESSAGE`・`listOutput`・`forkRepo`・`countLine`・`secretScan`・`nul`・`elf`・`tokenLine`・`writeBytes`・`treeOf`・`addedAndRemoved`・`step`・`gitScan`・`hits`・`places`・`extendConfig`・`defaultWith` と、型 `ScanResult`・`RunResult` |
+| `support/leak-scan.ts`（export しない） | `ALLOWED_MARKS`・`GIT_IDENTITY`・`SECRET_SCRIPT`・`defaultConfigBeside`、型 `Finding`、gitleaks が PATH にあるかを確認する `beforeAll` |
 | `leak-scan.integration.test.ts` | `REPORT_KEYS`・`reportKeys`・`ENDPOINTS`・`leakTree`・`ND_RULES_BY_FILE`・`fakeGitleaksPath`・`gitleaksCountLine`・`HIDDEN_NOTE`・`NAMES_NOTE`・`fakeGitleaksReportPath`・`scanLines`・`base64url`・`serviceToken` |
 | `leak-scan-secret.integration.test.ts` | `EXPORT_SCRIPT`・`exportTree`・`blobOf`・`fileEntries`・`mktree`・`commitCraftedTree`・`missingBlob`・`commitFlatTree`・`storeBlob`・`binaryWith`・`EMPTY_SECRET_LINE`・`mergeRepo`・`exportedTree`・`exportedHistory` |
 | `leak-scan-binary.integration.test.ts` | `genericSecret` |
@@ -317,7 +326,7 @@ docs/specifications/
 
 - `support/leak-scan.ts` の `ROOT` は、ディレクトリが 1 つ深くなる分だけ `..` を足す
 - `spawnSync("gitleaks", …)` は、`support/leak-scan.ts` に文字どおり残す。knip が実行ファイルの使用を拾い、`knip.jsonc` の `ignoreBinaries` と突き合わせるためである（`support/require-binary.ts` の注）
-- どのファイルからも import しない部品は書き出さない。書き出すと、`npm run knip` が落ちる
+- どのファイルからも import しない部品は export しない。export すると、`npm run knip` が落ちる
 
 ### 並行と排他
 
@@ -347,7 +356,7 @@ docs/specifications/
 | `needsOf` | `tools/test/ci-definition.test.ts` | 新設 | `(job: Job \| null \| undefined) => string[]` | `needs` の 2 つの書き方（文字列・配列）を、ジョブの鍵の並びにそろえる |
 | `shardGroups` | 同上 | 新設 | `(doc: Workflow) => ShardGroup[]` | 1 つのまとめのジョブにつながる matrix のジョブを、まとめのジョブと組にして返す |
 | `shardGroupViolations` | 同上 | 新設 | `(workflow: LoadedWorkflow) => string[]` | どの組も、失敗・取り消し・スキップを成功にしない形かを確認し、外れた所を `jobs.<鍵>#<印>` で返す |
-| `e2eGateViolations` | 同上 | 新設 | `(ci: LoadedWorkflow) => string[]` | `ci.yml` の `e2e` の組に固有の形（総数の読み方・件数の突き合わせ・33 組の確認）を確認し、外れた所を返す |
+| `e2eGateViolations` | 同上 | 新設 | `(ci: LoadedWorkflow) => string[]` | `ci.yml` の `e2e` の組に固有の形（総数の読み方・件数の突き合わせ・手数の記録を `--all` で集めて 33 組を確認すること）を確認し、外れた所を返す |
 | `judgeStatus` | 同上 | 新設 | `(run: string, result: string) => number \| null` | 判定の手順の `run` を、シャードの結果の値を渡して実行し、終了コードを返す |
 | `concurrencyViolations` | 同上 | 新設 | `(workflow: LoadedWorkflow) => string[]` | 新しい push で古い実行を取り消す形かを確認し、外れた所を `concurrency#<印>` で返す |
 | `integrationFiles` | 同上 | 新設 | `(root: string) => string[]` | `tools/test/` の下の `*.integration.test.ts` を、ルートからの相対のパスで並べる |
@@ -397,7 +406,7 @@ docs/specifications/
 | `concurrency#group` | グループが `ci-${{ github.ref }}` と等しくない |
 | `concurrency#cancel` | `cancel-in-progress` が `true` でない |
 
-`integrationJobs` は、Pull Request で起動するワークフローの `run` の行のうち、`npm run test:integration` で始まるものだけを読む。`--` の後ろの語のどれかがファイルのパスの一部に含まれれば、そのファイルを実行すると数える。語が無ければ、すべてのファイルを実行すると数える。これは Vitest のファイルの絞りと同じ決め方である。ほかの書き方（`npx vitest` など）は数えないので、実行されない側に倒れ、テストが落ちる。
+`integrationJobs` は、Pull Request で起動するワークフローの `run` の行のうち、`npm run test:integration` で始まるものだけを読む。`--` の後ろの語のどれかがファイルのパスの一部に含まれれば、そのファイルを実行すると数える。語が無ければ、すべてのファイルを実行すると数える。これは Vitest のファイルの絞りと同じ決め方である。ほかの書き方（`npx vitest` など）は数えず、実行されないものとして扱うので、そのファイルがあればテストが落ちる。
 
 ### 内部のデータと定数
 
