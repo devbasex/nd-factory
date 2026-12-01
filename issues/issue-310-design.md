@@ -286,6 +286,8 @@ sequenceDiagram
 | 11 | `ci.yml` の `concurrency` が `cancel-in-progress: true` を持ち、グループが `github.ref` で分かれる | `cancel-in-progress` を消す、グループを実行ごとに変える |
 | 12 | 今の権限・資格情報の語の確認と、`workflow-audit` の SHA の固定の点検が、条件をゆるめずに通る | シャードのジョブに `actions: read` を足す、足す Actions をタグで指す |
 
+詳細設計（ファイル・関数の粒度）は [issue-310-design-detail.md](./issue-310-design-detail.md) にある。新設する関数が 16、シグネチャを変える関数が 0 のため、別のファイルにした。
+
 ## 設計の結果
 
 | 課題 | 扱い | 統合先 | 触るファイル |
