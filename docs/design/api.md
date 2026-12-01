@@ -84,7 +84,7 @@ API の操作は 1 つの画面に合わせず、エンティティ（スプリ�
 | 決まり | 中身 |
 | --- | --- |
 | どこに置くか | 新しいものを作る操作と、外へ働きかける操作（`sprints.create`・`sprints.cancel`・`approvals.answer`・`questions.answer`・`delegations.create`・`machines.create` など）と、レスポンスを失った送り直しに 1 回目の確定を返す要る `logins.delete`（外した行は消えるため、鍵が無いと送り直しが 404 になり、確定を知れない）のアイテムに `idempotency_key`（UUID の形）を必ず持たせる |
-| 何で見分けるか | 主体の利用者・呼び出し元・操作の名前・キーの 4 つの組。呼び出し元は、人の直の操作なら「人」、委任なら委任の ID。`sessions.create` だけは主体の利用者の代わりに、認証が検証した Cognito の `sub` と token の `auth_time`（IdP でサインインした時刻）の組で区切る。初回は利用者がまだ無く（まだ結んでいない人）、初回の確定の後にレスポンスを失って送り直すと対応の行ができて主体が人に変わるため、どちらでも同じ鍵にして初回の結果を返す。refresh token で取り直した token も `auth_time` を変えないため、同じサインインの送り直しは同じ組になる。ログインを外した後にサインインし直すと `auth_time` が変わるため、外す前の鍵で送り直しても外す前の利用者の結果は返らない（[Cognito の主体の対応の行](data.md#cognito-の主体の対応の行) を消した `sub` が作り直しの後に同じでも）。`logins.create` は主体の利用者にリクエストのセッション（Cognito の `sub`・`origin_jti`・対応の行の `bound_auth_time`）を足して区切り、流れを始めたセッションの外の再送へ保存した連携の候補を返さない（[詳細設計の `idempotencyPrincipalKey`](detail.md#関数の仕様)） |
+| 何で見分けるか | 主体の利用者・呼び出し元・操作の名前・キーの 4 つの組。呼び出し元は、人の直の操作なら「人」、委任なら委任の ID。`sessions.create` だけは主体の利用者の代わりに、認証が検証した Cognito の `sub` と token の `auth_time`（IdP でサインインした時刻）の組で区切る。初回は利用者がまだ無く（まだ結んでいない人）、初回の確定の後にレスポンスを失って送り直すと対応の行ができて主体が人に変わるため、どちらでも同じ鍵にして初回の結果を返す。refresh token で取り直した token も `auth_time` を変えないため、同じサインインの送り直しは同じ組になる。ログインを外した後にサインインし直すと `auth_time` が変わるため、外す前の鍵で送り直しても外す前の利用者の結果は返らない（[Cognito の主体の対応の行](data.md#cognito-の主体の対応の行) を消した `sub` が作り直しの後に同じでも）。`logins.create` は主体の利用者にリクエストのセッション（Cognito の `sub`・`origin_jti`・対応の行の `bound_auth_time`）を足して区切り、流れを始めたセッションの外の再送へ保存した連携の候補を返さない（[詳細設計の `idempotencyPrincipalKey`](detail.md#認証)） |
 | 結果を共有する範囲 | 同じ利用者の人の直の操作は、セッション（端末やサインインし直し）が違っても 1 回目の結果を共有する。端末がサインインし直した後に送り直しても 2 重に作らないためである。委任のリクエストは、同じ委任の中でだけ共有し、人の直の操作とも、同じ利用者のほかの委任とも共有しない |
 | 結果を返す前 | 2 回目も、今の主体で認可の判定（プロジェクトが見えるか・役割・委任の範囲・`human_only` か）を 1 回目と同じくアイテムごとに掛ける。通ったアイテムにだけ 1 回目の結果を返す。通らないアイテムには 1 回目の結果を返さず、今回の判定で出たエラー（見えなければ 404 `not_found`）を返す |
 | 2 回目 | 24 時間の間、同じ組の 2 回目は 1 回目のアイテムの結果を返し、状態を変えない。1 回だけ返す値（委任の token など）は 2 回目に `null` にする。どの値かは操作ごとにスキーマの正本（`onceOnly`）が場所で決め、その場所の形は `null` を受ける |
@@ -163,7 +163,7 @@ ID の種類のプレフィックス:
 | F11〜F15（`approvals.*`・`questions.*`・`notices.*`・`notification_targets.*`） | #8 |
 | F16・F20（`delegations.*`・`audit_records.list`） | #11 |
 | F19（`usage.get`・`usage_records.list`・`spend_caps.update`） | #29 |
-| F24・F25（`organizers.*`・`organizer_messages.*`・`issue_requests.create`）とオーガナイザーのランナー・手元のマシン向けの 5 つの HTTP のルート（`/v1/runner/organizer_inputs/list`・`/v1/runner/organizer_replies/create`・`/v1/runner/organizer_receipts/create`・`/v1/runner/organizer_transcripts/create`・`/v1/machine/organizer_wipes/create`） | #10（[開発の計画](../design-process/issue-24/plan.md) の L2 と課題 #10 の対象範囲。画面は #28） |
+| F24・F25（`organizers.*`・`organizer_messages.*`・`issue_requests.create`）とオーガナイザーのランナー・手元のマシン向けの 5 つの HTTP のルート（`/v1/runner/organizer_inputs/list`・`/v1/runner/organizer_replies/create`・`/v1/runner/organizer_receipts/create`・`/v1/runner/organizer_transcripts/create`・`/v1/machine/organizer_wipes/create`） | #10（[全体の開発計画](../development-plan.md#段ごとの課題)の段 5 と課題 #10 の対象範囲。画面は #28） |
 | DB セットアップ関数が呼ぶ 3 つの処理（`db_prep.is_current`・`db_prep.read_target`・`db_prep.record`）の本番の実装（終わりの記録のインタフェース）・DB セットアップ関数を非同期で呼ぶ API の側と定期ジョブ・インタフェースを DB セットアップ関数のエントリポイントへつなぐこと | #6（関数そのもの・呼び出しの値と終了結果の形・インタフェースの型は #13） |
 
 表の列の読み方:
@@ -537,7 +537,7 @@ GitHub が形を決める本文は配列にできないため、I12 の外に置
 
 | 主体 | token | 確認すること | 通れる HTTP のルート | 操作の記録の入口 |
 | --- | --- | --- | --- | --- |
-| 人 | Cognito の access token（Google か GitHub でサインイン） | 署名・発行元・クライアント・期限・`token_use` が access。`sub` で [Cognito の主体の対応の行](data.md#cognito-の主体の対応の行) を強整合で読んで利用者を引き、token の `auth_time` が行を結んだ時（`bound_auth_time`）より前なら断つ（結ぶ前のサインインのセッション）。行が無い主体（まだ結んでいないか、ログインを外した）は利用者を引かない。ログインを外すと、その Cognito の利用者をサインアウトさせて消し、対応の行も消すため、外したログインの古い token は通らない。ログインを結ぶ（初めてのサインイン・ログインの付け替え・`logins.create`）ときは、IdP と主体をリクエストの本文から採らず、検証した token の `username` で利用者プールを読んで得て、`auth_time` が 5 分の内のサインインだけを受ける。`logins.create` は今の利用者の token（Authorization）を照合し、つなぐログインの token はリクエストから受けず、`login_links.create` で今の利用者とセッション（`sub`・セッションの識別子 `origin_jti`・対応の行の `bound_auth_time`）に結んだ流れの認可コードをサーバーが交換して得る。つなぐ流れの外れはアイテムの 409 `link_invalid`（始め直す）と `already_linked`（別のアカウントを選び直す）で返す（[詳細設計の `verifyLoginToLink`](detail.md#関数の仕様)）。access token は `origin_jti` を必須にし（アプリのクライアントの token の取り消しを有効にする。無いか空なら 401）、その値をセッションの識別子として主体に持つ。サインアウトしたセッション（[セッションの取り消しの行](data.md#セッションの取り消しの行) がある `origin_jti`）の token は 401。ただし `sessions.delete` だけはその token を通し、取り消しが確定済みであること（行の `revoked_at`）を成功で返す（レスポンスを失った送り直しが、期限切れの 401 と取り違えずに確定を知るため）。期限も `sessions.delete` だけは例外にし、`exp` を過ぎた token を、`exp` から `SESSION_DELETE_EXPIRED_GRACE_MS`（30 日。refresh token の寿命と同じ）の内なら取り消しの行の有無によらず期限で断たない（行がまだ無ければ書いて確定する。access token を取り直せない端末が、手元の期限切れの token で取り消しを確定するため。[データの文書のセッションの取り消しの行](data.md#セッションの取り消しの行) の「`sessions.delete` の再送と期限切れ」）。ほかの操作は期限を過ぎた token を 401 にする。主体が人のすべての書く操作は、リクエスト元の対応の行とセッションを書き込みと同じトランザクションで照合し直す。人だけの操作に限らず、委任からも呼べる操作を人が呼んだとき（`sprints.create`・`sprints.cancel`・`questions.answer`・`users.update` など）も照合する。除くのは、主体がまだ結んでいない人の `sessions.create` と、取り消しの行を書く側の `sessions.delete` だけである（既にある利用者の `sessions.create` は照合する。[人の書き込みのリクエスト元の照合し](data.md#人の書き込みの要求元の照らし)） | 利用者向けの操作（`/v1/<エンティティ>/…`）。対応の行がまだ無い主体（初めてのサインイン）は、利用者を作る `sessions.create` だけ | 画面 |
+| 人 | Cognito の access token（Google か GitHub でサインイン） | 署名・発行元・クライアント・期限・`token_use` が access。`sub` で [Cognito の主体の対応の行](data.md#cognito-の主体の対応の行) を強整合で読んで利用者を引き、token の `auth_time` が行を結んだ時（`bound_auth_time`）より前なら断つ（結ぶ前のサインインのセッション）。行が無い主体（まだ結んでいないか、ログインを外した）は利用者を引かない。ログインを外すと、その Cognito の利用者をサインアウトさせて消し、対応の行も消すため、外したログインの古い token は通らない。ログインを結ぶ（初めてのサインイン・ログインの付け替え・`logins.create`）ときは、IdP と主体をリクエストの本文から採らず、検証した token の `username` で利用者プールを読んで得て、`auth_time` が 5 分の内のサインインだけを受ける。`logins.create` は今の利用者の token（Authorization）を照合し、つなぐログインの token はリクエストから受けず、`login_links.create` で今の利用者とセッション（`sub`・セッションの識別子 `origin_jti`・対応の行の `bound_auth_time`）に結んだ流れの認可コードをサーバーが交換して得る。つなぐ流れの外れはアイテムの 409 `link_invalid`（始め直す）と `already_linked`（別のアカウントを選び直す）で返す（[詳細設計の `verifyLoginToLink`](detail.md#認証)）。access token は `origin_jti` を必須にし（アプリのクライアントの token の取り消しを有効にする。無いか空なら 401）、その値をセッションの識別子として主体に持つ。サインアウトしたセッション（[セッションの取り消しの行](data.md#セッションの取り消しの行) がある `origin_jti`）の token は 401。ただし `sessions.delete` だけはその token を通し、取り消しが確定済みであること（行の `revoked_at`）を成功で返す（レスポンスを失った送り直しが、期限切れの 401 と取り違えずに確定を知るため）。期限も `sessions.delete` だけは例外にし、`exp` を過ぎた token を、`exp` から `SESSION_DELETE_EXPIRED_GRACE_MS`（30 日。refresh token の寿命と同じ）の内なら取り消しの行の有無によらず期限で断たない（行がまだ無ければ書いて確定する。access token を取り直せない端末が、手元の期限切れの token で取り消しを確定するため。[データの文書のセッションの取り消しの行](data.md#セッションの取り消しの行) の「`sessions.delete` の再送と期限切れ」）。ほかの操作は期限を過ぎた token を 401 にする。主体が人のすべての書く操作は、リクエスト元の対応の行とセッションを書き込みと同じトランザクションで照合し直す。人だけの操作に限らず、委任からも呼べる操作を人が呼んだとき（`sprints.create`・`sprints.cancel`・`questions.answer`・`users.update` など）も照合する。除くのは、主体がまだ結んでいない人の `sessions.create` と、取り消しの行を書く側の `sessions.delete` だけである（既にある利用者の `sessions.create` は照合する。[人の書き込みのリクエスト元の照合し](data.md#人の書き込みの要求元の照らし)） | 利用者向けの操作（`/v1/<エンティティ>/…`）。対応の行がまだ無い主体（初めてのサインイン）は、利用者を作る `sessions.create` だけ | 画面 |
 | 委任 | 委任の token（`ndfd_<利用者の ID>.<委任の ID>.<秘密の部分>` の形の不透明な値） | 中の利用者と委任の ID で委任のレコードを強整合で読み、秘密の部分の SHA-256 を一定時間で比べ、期限・取り消し・祖先の委任の取り消し（[委任](#委任) の「親の取り消し」）・委任した人の今の席を照合する。だれの委任（利用者の ID）とどのクライアント（クライアントの名前）かをリクエストの文脈に置く | 利用者向けの操作と `/mcp` | API か MCP（受けた HTTP のルートで決める） |
 | ランナー | 交換用トークン・レーンの token（Ed25519 で署名した JWT。送信先は「レーン」） | 署名・期限・送信先。レーンのレコードが終わっていないこと | `/v1/runner/…` だけ | ランナー |
 | オーガナイザーのレーン | 交換用トークン・レーンの token（同じ JWT。送信先は「オーガナイザーのレーン」で、オーガナイザーの ID と世代を持つ） | 署名・期限・送信先・世代が今の値であること。オーガナイザーが `active` であること。`/mcp` では、オーガナイザー専用の委任レコードを強整合で読み、期限・取り消し・祖先の委任の取り消し・立てた人の今の席を照合し、その委任を主体にする。ハートビートでも、専用の委任と立てた人の席を同じに照合する（[オーガナイザーの単位と状態](organizer.md#単位と状態)）。書き込みでは、ランナーの MCP の中継が付けた発行元の項目の ID（見出し `Nd-Organizer-Item`）が、そのオーガナイザーの渡した項目であることを照合し、冪等キーの組に使う（[オーガナイザーの渡し方と取り下げ](organizer.md#渡し方と取り下げ)） | `/v1/runner/…` のうちオーガナイザーのレーンに許したもの（下の [ランナー・手元のマシンの HTTP のルート](#ランナー手元のマシンの-http-のルート)）と `/mcp` | ランナーか MCP（`/mcp` では、専用の委任・立てた人・オーガナイザーの ID を記録に残す） |
@@ -563,7 +563,7 @@ GitHub が形を決める本文は配列にできないため、I12 の外に置
 
 オーガナイザー専用の委任は秘密の値を作らない。オーガナイザーのレーンはレーンの token で `/mcp` を呼び、API はその token のオーガナイザーの ID から専用の委任を引く（[オーガナイザーの資格情報](organizer.md#資格情報)）。そのため、委任の秘密をテーブル・状態用 S3 バケット・会話のキャッシュ・コンテナに置く経路が無い。
 
-不透明な値（委任の token・登録の token）は発行のレスポンスで 1 回だけ返し、サービスはその秘密の部分の SHA-256 の要約だけを持つ。照合する比べ方は一定時間で行う。プレフィックスと ID を平文で持つのは、ID から行をパーティションキーで強整合で読み、テーブルを探さずに照合するためである。秘密の部分は 32 バイトの乱数の base64url（スキーマの正本の token の形。[詳細設計の内部のデータと定数](detail.md#内部のデータと定数)）。
+不透明な値（委任の token・登録の token）は発行のレスポンスで 1 回だけ返し、サービスはその秘密の部分の SHA-256 の要約だけを持つ。照合する比べ方は一定時間で行う。プレフィックスと ID を平文で持つのは、ID から行をパーティションキーで強整合で読み、テーブルを探さずに照合するためである。秘密の部分は 32 バイトの乱数の base64url（スキーマの正本の token の形。[詳細設計の認証](detail.md#認証)）。
 
 ## 認可
 
@@ -860,59 +860,6 @@ classDiagram
 | 値の形 | 時刻帯の無い日時・通貨の無い金額を受ける形（I15） |
 | 配列 | リクエストかレスポンスの形が配列でない利用者向けの操作（I12） |
 
-## 外部の調査
-
-| 種類 | 調べるか | 理由 |
-| --- | --- | --- |
-| 標準・仕様 | 調べる | MCP・OAuth 2.1・エラーの形・冪等キー・日時と通貨と言語の形に、多くの実装が従う仕様がある |
-| 主要な製品 | 調べる | 冪等キーの扱いと、範囲と期限を持つ委任の token と、遠くの MCP の認証の解き方を比べる |
-| ライブラリとサービス | 調べる | MCP のサーバーの SDK・Cognito の token の検証・zod から OpenAPI を作るもの・UUIDv7 を組むものを使うかを決める |
-
-### 標準・仕様
-
-| # | 標準・仕様 | 何を定めているか | 設計への反映 | 出典 |
-| --- | --- | --- | --- | --- |
-| STD40 | MCP の仕様 2026-07-28 バージョン（認可・streamable HTTP・ツール） | 認可は任意。HTTP で認可を持つなら OAuth 2.1 に基づく形に倣う（SHOULD）。保護された資源の資料（RFC 9728）は必須、クライアント ID の資料が推し、動的な登録は非推奨。streamable HTTP は 1 つのエンドポイントへ POST、セッションと GET の流れを外した。`Origin` が不正なら 403（MUST）。ツールの名前は 1〜128 字・英数字と `_` `-` `.`。入力の形はオブジェクト。出力は `structuredContent` と `outputSchema`（配列も可）。ツールの一覧は認可で変えてよい | `/mcp` を POST だけ・セッションなし・JSON の 1 レスポンスにする。`Origin` を照合する。ツールの名前を操作の名前にする。入力を `{"items": [...]}` に包む。最初のバージョンは貼る token で、OAuth の流れを後に回す（決定 50・51） | https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization ・ https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http ・ https://modelcontextprotocol.io/specification/2026-07-28/server/tools （2026-11-17） |
-| STD41 | OAuth 2.1（draft-ietf-oauth-v2-1-17、2026-10-31。RFC でない） | PKCE を必須にし、implicit と password の付与を外し、戻り先の完全一致を求める | OAuth の流れを足すときの形として残す。今は Internet-Draft のため、最初のバージョンで認可サーバーを自前で作らない（決定 50） | https://datatracker.ietf.org/doc/draft-ietf-oauth-v2-1/ （2026-11-17） |
-| STD42 | RFC 9457（HTTP API の problem details） | `application/problem+json`。`type`・`status`・`title`・`detail`・`instance` と拡張の項目。`detail` は人が読む文 | リクエスト全体のエラーをこの形で返し、拡張の `reason` に理由のコードを置く。文言の `title`・`detail` は持たない（決定 41） | https://www.rfc-editor.org/rfc/rfc9457.html （2026-11-17） |
-| STD43 | HTTP の Idempotency-Key（draft-ietf-httpapi-idempotency-key-header-08、2026-10-22） | キーは呼び出し元が作る UUID などの値。違う中身での使い回しは 422、1 回目の途中は 409。期限の方針は資源が文書に書く | 違う中身は 422 `idempotency_key_reused`、途中は 409 `in_progress`、期限 24 時間。配列のアイテムごとに持つため、ヘッダでなくアイテムの項目に置く（決定 42） | https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/ （2026-11-17） |
-| STD44 | RFC 3339 と IANA の時刻帯の DB（2026f、2026-10-27） | RFC 3339 の日時は `Z` が UTC。IANA の DB は場所ごとの時刻の歴史を持ち、定期に改まる | 日時は `Z` の UTC だけを受ける。利用者の時刻帯は IANA の名前で持ち、表示は画面が行う（決定 47） | https://www.rfc-editor.org/rfc/rfc3339.html ・ https://www.iana.org/time-zones （2026-11-17） |
-| STD45 | ISO 4217（維持の機関 SIX）と BCP 47（RFC 5646・RFC 4647） | ISO 4217 は通貨ごとの英字 3 字・数字の符号・最小単位の桁。BCP 47 は言語タグの形と照合し方 | 金額を最小単位の整数と英字 3 字で持つ。言語を BCP 47 のタグで持つ（決定 47） | https://www.six-group.com/en/products-services/financial-information/market-reference-data/data-standards.html ・ https://www.rfc-editor.org/info/bcp47 （2026-11-17） |
-
-### 主要な製品
-
-| # | 製品 | どう解いているか | 設計への反映 | 出典 |
-| --- | --- | --- | --- | --- |
-| PRD40 | Stripe の API の冪等のリクエスト | `Idempotency-Key` で 1 回目の状態と本文を保存し、2 回目に同じレスポンスを返す。キーは 24 時間より古ければ消せる。中身が違えばエラー。GET と DELETE には要らない | 24 時間・同じレスポンス・中身の違いをエラーにする形を採る（決定 42） | https://docs.stripe.com/api/idempotent_requests （2026-11-17） |
-| PRD41 | GitHub の fine-grained personal access token | 持ち主・リポジトリ・権限の種類（read・write・admin、上は下を含む）を選ぶ。期限は既定 30 日、1〜366 日か無期限で、組織が上限を掛けられる | 範囲をプロジェクトと操作の種類（上は下を含む）で選び、期限を人が選ぶ形を採る。無期限は持たない（決定 49） | https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens （2026-11-17） |
-| PRD42 | GitHub の遠くの MCP サーバー | OAuth と、`Authorization` のヘッダに貼る PAT の両方を受ける。遠くの MCP に対応するツールは PAT で使えるべきとする | 貼る token で始め、OAuth を後から足す順を採る（決定 50） | https://github.com/github/github-mcp-server （2026-11-17） |
-
-### ライブラリとサービス
-
-| # | 候補 | バージョン | ライセンス | 最後のリリースの日付 | 終了のアナウンス | 要件を満たすか | 出典 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| LIB40 | `@modelcontextprotocol/server` | 2.4.0 | Apache-2.0 | 2026-10-23 | 無し | 満たす。2026-07-28 バージョンを実装する v2 の安定の系列。依存は zod 4。v1 の系列 `@modelcontextprotocol/sdk` 1.32.2（2026-10-23、MIT）は 2026-07-28 バージョンの前の系列で、LIB40 が置き換える | https://registry.npmjs.org/@modelcontextprotocol/server （2026-11-17） |
-| LIB41 | `aws-jwt-verify` | 5.2.1 | Apache-2.0 | 2026-06-05 | 無し | 満たす。Cognito の access token の署名・発行元・クライアント・`token_use` を確認する。公開鍵のキャッシュ（`SimpleJwksCache`）は知らない `kid` で取り直し、失敗した取り直しの後は `SimplePenaltyBox`（既定 10 秒）が待たせる。取得側（`SimpleFetcher`）は `responseTimeout` を設定でき、失敗を 1 回だけすぐに再実行する | https://registry.npmjs.org/aws-jwt-verify （2026-11-17） |
-| LIB42 | `zod-openapi` | 6.0.2 | MIT | 2026-08-31 | 無し | 満たす。zod 4 から OpenAPI を作る。依存が 1 つ増える | https://registry.npmjs.org/zod-openapi （2026-11-17） |
-| LIB43 | `@asteasolutions/zod-to-openapi` | 9.1.0 | MIT | 2026-07-19 | 無し | 満たす。zod から OpenAPI を作る。依存が 1 つ増える | https://registry.npmjs.org/@asteasolutions/zod-to-openapi （2026-11-17） |
-| LIB44 | Amazon Cognito の利用者プール（認可のエンドポイント） | —（サービス） | —（AWS のサービス） | — | 無し | 一部。PKCE（S256）と RFC 8707 の `resource` で送信先を縛れる。クライアントの動的な登録とクライアント ID の資料は第三者の資料が持たないとする（公式の文書では確認していない） | https://docs.aws.amazon.com/cognito/latest/developerguide/authorization-endpoint.html （2026-11-17） |
-| LIB46 | `uuid`（`v7`） | 14.0.3 | MIT | 2026-10-10 | 無し | 満たす。RFC 9562 の UUIDv7 を組む。`msecs` と `seq` を渡すと内側の状態を使わずにバイト列だけを組むため、注入した時計で作れる。実行の時の依存は無い | https://registry.npmjs.org/uuid ・ https://github.com/uuidjs/uuid/blob/main/src/v7.ts （2026-11-18） |
-| LIB91 | `ky` | 2.2.0 | MIT | 2026-10-09 | 無し | 満たす。組み込みの `fetch` の上で、再試行（回数・方法・状態のコード・`Retry-After` の上限・待ちの上限）・リクエストごとのタイムアウト・全体の期限・`fetch` の差し替えを設定で持つ。依存 0 | https://registry.npmjs.org/ky （2026-11-21） |
-| LIB92 | `p-retry` | 9.0.0 | MIT | 2026-11-02 | 無し | 満たす。非同期の処理を回数・待ちの下限と上限・`shouldRetry` で繰り返す。HTTP と AWS SDK の再試行に当たらない所（トランザクションの衝突）に使う | https://registry.npmjs.org/p-retry （2026-11-21） |
-| LIB93 | `pino` | 10.4.0 | MIT | 2026-10-02 | 無し | 満たす。1 行の JSON の構造化ログで、ブラウザーバージョンを持つ。伏せ字は鍵のパスだけで、値の形での伏せ字は持たない | https://registry.npmjs.org/pino （2026-11-21） |
-| LIB94 | `cockatiel` | 4.0.0 | MIT | 2026-05-26 | 無し | 満たす。全幅のゆらぎ・`Retry-After` を返す待ちの関数・タイムアウトの方針を持つ。採らない（利用が `ky` と AWS SDK より狭く、両方が持つ再試行と二重になる） | https://registry.npmjs.org/cockatiel （2026-11-21） |
-| LIB95 | `jose` | 6.2.18 | MIT | 2026-11-18 | 無し | 満たす。`createRemoteJWKSet` がキャッシュの保持・取り直しの間隔・同じ時の取り直しのまとめを設定で持つ。採らない（Cognito に固有の照合を自前で書くことになる。決定 48） | https://registry.npmjs.org/jose （2026-11-21） |
-
-### 確認できなかったこと
-
-| 対象 | 試した手段 | 結果と理由 |
-| --- | --- | --- |
-| ISO の公式のページ | https://www.iso.org/iso-4217-currency-codes.html | HTTP 403。維持の機関（SIX）のページで代えた |
-| Cognito がクライアントの動的な登録を持たないこと | 検索の語「Amazon Cognito user pool dynamic client registration RFC 7591 MCP authorization resource indicator」 | 第三者の資料だけが見つかった。公式の文書での確認は試していない |
-| OAuth 2.1 の草案の後半（refresh token の扱い） | https://datatracker.ietf.org/doc/draft-ietf-oauth-v2-1/ | ページが長く、前半だけを読んだ。上限のため続きを読んでいない |
-
-調べた量: 候補 16 件・取得の試み 26 回。
-
 ## 決定の記録
 
 ### 決定 40: 画面・API・MCP が同じ操作を同じ名前で指せるよう、操作の名前と HTTP のルートとツールの名前を 1 対 1 にし、メソッドを POST にそろえる
@@ -1006,7 +953,7 @@ classDiagram
 | 金額を小数で持つ | 通貨ごとの桁と丸めで食い違う |
 | ID を UUIDv4 にする | 作った順に並ばず、テーブルのソートキーに別の時刻が要る |
 
-UUIDv7 のバイト列は `uuid` の `v7`（LIB46）で組み、単調性の状態と時計は `newId` が持つ（[詳細設計の関数の仕様](detail.md#関数の仕様)）。
+UUIDv7 のバイト列は `uuid` の `v7`（LIB46）で組み、単調性の状態と時計は `newId` が持つ（[詳細設計の時計と ID](detail.md#時計と-id)）。
 
 - 作り方: 標準に倣う・ライブラリやサービスを使う
 - 比べた候補: STD44 / STD45 / LIB46
@@ -1156,3 +1103,56 @@ API のアイテムの項目・型・必須か・理由のコードは、スキ�
 | 操作の記録の量と費用 | 画面の読み直し・ハートビートまで 1 件ずつ記録したときの 1 か月の書き込みの数と費用を、動く環境で測る |
 | Cognito の access token を 15 分にしたときの画面の再取得 | 再取得が画面の操作の速さを落とさないかを、実機で確認する |
 | CLI の再認証で外部の IdP までログインし直すか | Cognito に `prompt=login` を送ったとき、Google・GitHub でもログインし直させるか（Cognito のセッションだけで済ませないか）を実機で確認する。済ませてしまうなら、CLI の再認証の決まり（決定 157）を子の課題で決め直す |
+
+## 外部の調査
+
+| 種類 | 調べるか | 理由 |
+| --- | --- | --- |
+| 標準・仕様 | 調べる | MCP・OAuth 2.1・エラーの形・冪等キー・日時と通貨と言語の形に、多くの実装が従う仕様がある |
+| 主要な製品 | 調べる | 冪等キーの扱いと、範囲と期限を持つ委任の token と、遠くの MCP の認証の解き方を比べる |
+| ライブラリとサービス | 調べる | MCP のサーバーの SDK・Cognito の token の検証・zod から OpenAPI を作るもの・UUIDv7 を組むものを使うかを決める |
+
+### 標準・仕様
+
+| # | 標準・仕様 | 何を定めているか | 設計への反映 | 出典 |
+| --- | --- | --- | --- | --- |
+| STD40 | MCP の仕様 2026-07-28 バージョン（認可・streamable HTTP・ツール） | 認可は任意。HTTP で認可を持つなら OAuth 2.1 に基づく形に倣う（SHOULD）。保護された資源の資料（RFC 9728）は必須、クライアント ID の資料が推し、動的な登録は非推奨。streamable HTTP は 1 つのエンドポイントへ POST、セッションと GET の流れを外した。`Origin` が不正なら 403（MUST）。ツールの名前は 1〜128 字・英数字と `_` `-` `.`。入力の形はオブジェクト。出力は `structuredContent` と `outputSchema`（配列も可）。ツールの一覧は認可で変えてよい | `/mcp` を POST だけ・セッションなし・JSON の 1 レスポンスにする。`Origin` を照合する。ツールの名前を操作の名前にする。入力を `{"items": [...]}` に包む。最初のバージョンは貼る token で、OAuth の流れを後に回す（決定 50・51） | https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization ・ https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http ・ https://modelcontextprotocol.io/specification/2026-07-28/server/tools （2026-11-17） |
+| STD41 | OAuth 2.1（draft-ietf-oauth-v2-1-17、2026-10-31。RFC でない） | PKCE を必須にし、implicit と password の付与を外し、戻り先の完全一致を求める | OAuth の流れを足すときの形として残す。今は Internet-Draft のため、最初のバージョンで認可サーバーを自前で作らない（決定 50） | https://datatracker.ietf.org/doc/draft-ietf-oauth-v2-1/ （2026-11-17） |
+| STD42 | RFC 9457（HTTP API の problem details） | `application/problem+json`。`type`・`status`・`title`・`detail`・`instance` と拡張の項目。`detail` は人が読む文 | リクエスト全体のエラーをこの形で返し、拡張の `reason` に理由のコードを置く。文言の `title`・`detail` は持たない（決定 41） | https://www.rfc-editor.org/rfc/rfc9457.html （2026-11-17） |
+| STD43 | HTTP の Idempotency-Key（draft-ietf-httpapi-idempotency-key-header-08、2026-10-22） | キーは呼び出し元が作る UUID などの値。違う中身での使い回しは 422、1 回目の途中は 409。期限の方針は資源が文書に書く | 違う中身は 422 `idempotency_key_reused`、途中は 409 `in_progress`、期限 24 時間。配列のアイテムごとに持つため、ヘッダでなくアイテムの項目に置く（決定 42） | https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/ （2026-11-17） |
+| STD44 | RFC 3339 と IANA の時刻帯の DB（2026f、2026-10-27） | RFC 3339 の日時は `Z` が UTC。IANA の DB は場所ごとの時刻の歴史を持ち、定期に改まる | 日時は `Z` の UTC だけを受ける。利用者の時刻帯は IANA の名前で持ち、表示は画面が行う（決定 47） | https://www.rfc-editor.org/rfc/rfc3339.html ・ https://www.iana.org/time-zones （2026-11-17） |
+| STD45 | ISO 4217（維持の機関 SIX）と BCP 47（RFC 5646・RFC 4647） | ISO 4217 は通貨ごとの英字 3 字・数字の符号・最小単位の桁。BCP 47 は言語タグの形と照合し方 | 金額を最小単位の整数と英字 3 字で持つ。言語を BCP 47 のタグで持つ（決定 47） | https://www.six-group.com/en/products-services/financial-information/market-reference-data/data-standards.html ・ https://www.rfc-editor.org/info/bcp47 （2026-11-17） |
+
+### 主要な製品
+
+| # | 製品 | どう解いているか | 設計への反映 | 出典 |
+| --- | --- | --- | --- | --- |
+| PRD40 | Stripe の API の冪等のリクエスト | `Idempotency-Key` で 1 回目の状態と本文を保存し、2 回目に同じレスポンスを返す。キーは 24 時間より古ければ消せる。中身が違えばエラー。GET と DELETE には要らない | 24 時間・同じレスポンス・中身の違いをエラーにする形を採る（決定 42） | https://docs.stripe.com/api/idempotent_requests （2026-11-17） |
+| PRD41 | GitHub の fine-grained personal access token | 持ち主・リポジトリ・権限の種類（read・write・admin、上は下を含む）を選ぶ。期限は既定 30 日、1〜366 日か無期限で、組織が上限を掛けられる | 範囲をプロジェクトと操作の種類（上は下を含む）で選び、期限を人が選ぶ形を採る。無期限は持たない（決定 49） | https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens （2026-11-17） |
+| PRD42 | GitHub の遠くの MCP サーバー | OAuth と、`Authorization` のヘッダに貼る PAT の両方を受ける。遠くの MCP に対応するツールは PAT で使えるべきとする | 貼る token で始め、OAuth を後から足す順を採る（決定 50） | https://github.com/github/github-mcp-server （2026-11-17） |
+
+### ライブラリとサービス
+
+| # | 候補 | バージョン | ライセンス | 最後のリリースの日付 | 終了のアナウンス | 要件を満たすか | 出典 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| LIB40 | `@modelcontextprotocol/server` | 2.4.0 | Apache-2.0 | 2026-10-23 | 無し | 満たす。2026-07-28 バージョンを実装する v2 の安定の系列。依存は zod 4。v1 の系列 `@modelcontextprotocol/sdk` 1.32.2（2026-10-23、MIT）は 2026-07-28 バージョンの前の系列で、LIB40 が置き換える | https://registry.npmjs.org/@modelcontextprotocol/server （2026-11-17） |
+| LIB41 | `aws-jwt-verify` | 5.2.1 | Apache-2.0 | 2026-06-05 | 無し | 満たす。Cognito の access token の署名・発行元・クライアント・`token_use` を確認する。公開鍵のキャッシュ（`SimpleJwksCache`）は知らない `kid` で取り直し、失敗した取り直しの後は `SimplePenaltyBox`（既定 10 秒）が待たせる。取得側（`SimpleFetcher`）は `responseTimeout` を設定でき、失敗を 1 回だけすぐに再実行する | https://registry.npmjs.org/aws-jwt-verify （2026-11-17） |
+| LIB42 | `zod-openapi` | 6.0.2 | MIT | 2026-08-31 | 無し | 満たす。zod 4 から OpenAPI を作る。依存が 1 つ増える | https://registry.npmjs.org/zod-openapi （2026-11-17） |
+| LIB43 | `@asteasolutions/zod-to-openapi` | 9.1.0 | MIT | 2026-07-19 | 無し | 満たす。zod から OpenAPI を作る。依存が 1 つ増える | https://registry.npmjs.org/@asteasolutions/zod-to-openapi （2026-11-17） |
+| LIB44 | Amazon Cognito の利用者プール（認可のエンドポイント） | —（サービス） | —（AWS のサービス） | — | 無し | 一部。PKCE（S256）と RFC 8707 の `resource` で送信先を縛れる。クライアントの動的な登録とクライアント ID の資料は第三者の資料が持たないとする（公式の文書では確認していない） | https://docs.aws.amazon.com/cognito/latest/developerguide/authorization-endpoint.html （2026-11-17） |
+| LIB46 | `uuid`（`v7`） | 14.0.3 | MIT | 2026-10-10 | 無し | 満たす。RFC 9562 の UUIDv7 を組む。`msecs` と `seq` を渡すと内側の状態を使わずにバイト列だけを組むため、注入した時計で作れる。実行の時の依存は無い | https://registry.npmjs.org/uuid ・ https://github.com/uuidjs/uuid/blob/main/src/v7.ts （2026-11-18） |
+| LIB91 | `ky` | 2.2.0 | MIT | 2026-10-09 | 無し | 満たす。組み込みの `fetch` の上で、再試行（回数・方法・状態のコード・`Retry-After` の上限・待ちの上限）・リクエストごとのタイムアウト・全体の期限・`fetch` の差し替えを設定で持つ。依存 0 | https://registry.npmjs.org/ky （2026-11-21） |
+| LIB92 | `p-retry` | 9.0.0 | MIT | 2026-11-02 | 無し | 満たす。非同期の処理を回数・待ちの下限と上限・`shouldRetry` で繰り返す。HTTP と AWS SDK の再試行に当たらない所（トランザクションの衝突）に使う | https://registry.npmjs.org/p-retry （2026-11-21） |
+| LIB93 | `pino` | 10.4.0 | MIT | 2026-10-02 | 無し | 満たす。1 行の JSON の構造化ログで、ブラウザーバージョンを持つ。伏せ字は鍵のパスだけで、値の形での伏せ字は持たない | https://registry.npmjs.org/pino （2026-11-21） |
+| LIB94 | `cockatiel` | 4.0.0 | MIT | 2026-05-26 | 無し | 満たす。全幅のゆらぎ・`Retry-After` を返す待ちの関数・タイムアウトの方針を持つ。採らない（利用が `ky` と AWS SDK より狭く、両方が持つ再試行と二重になる） | https://registry.npmjs.org/cockatiel （2026-11-21） |
+| LIB95 | `jose` | 6.2.18 | MIT | 2026-11-18 | 無し | 満たす。`createRemoteJWKSet` がキャッシュの保持・取り直しの間隔・同じ時の取り直しのまとめを設定で持つ。採らない（Cognito に固有の照合を自前で書くことになる。決定 48） | https://registry.npmjs.org/jose （2026-11-21） |
+
+### 確認できなかったこと
+
+| 対象 | 試した手段 | 結果と理由 |
+| --- | --- | --- |
+| ISO の公式のページ | https://www.iso.org/iso-4217-currency-codes.html | HTTP 403。維持の機関（SIX）のページで代えた |
+| Cognito がクライアントの動的な登録を持たないこと | 検索の語「Amazon Cognito user pool dynamic client registration RFC 7591 MCP authorization resource indicator」 | 第三者の資料だけが見つかった。公式の文書での確認は試していない |
+| OAuth 2.1 の草案の後半（refresh token の扱い） | https://datatracker.ietf.org/doc/draft-ietf-oauth-v2-1/ | ページが長く、前半だけを読んだ。上限のため続きを読んでいない |
+
+調べた量: 候補 16 件・取得の試み 26 回。

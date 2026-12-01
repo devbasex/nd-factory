@@ -360,69 +360,9 @@ stateDiagram-v2
 | 配布物の転送（CloudFront・正規の取得） | 0 ドル | マシン 5 台・月 4 回の更新で 30 GB。アカウントの無料の枠（毎月 1 TB）に入る | — |
 | 配布物の転送（CloudFront・第三者が繰り返し取得した場合） | 無料の枠を超えた分は、米国・メキシコ・カナダで 1 GB 0.085 ドル（プラットフォームの LIB83）。例: 1.5 GB のアーカイブを月 1,000 回取られると 1.5 TB で、超えた 0.5 TB ほどに 43 ドルほど。月 10 TB 取られると 770 ドルほど | 配布物と目録は認証なしで公開し、配布物の名前（SHA-256）は目録から誰でも分かる。この設計では上限を掛けない（決定 167） | (1) CloudFront の署名つき URL（LIB174）で、API が検証したマシンにだけ短い期限の URL を返す。秘密鍵を Secrets Manager に置くと月 0.40 ドル。第三者は取れなくなる。秘密鍵が漏れても、公開で配る今の案と同じ状態にとどまる。この設計では採らない（決定 167 の採らなかった案）。(2) AWS WAF のレート制限（LIB173）。Web ACL 月 5 ドル・ルール月 1 ドル・100 万回の要求 0.60 ドルで、月 6 ドルほど。IP ごとの上限は最も小さくして 10 回で、多くの IP からの取得は止まらない。(3) CloudFront の定額のプラン（プラットフォームの LIB83）。Pro は月 15 ドルで 50 TB までで、超えた分の課金を持たない。プラットフォームの文書は、CloudFront を従量の課金で使うと決めている。定額のプランには無料利用枠のアカウントでは入れないので、この案を採ると配信の形を全体から選び直すことになる |
 
-## 外部の調査
-
-| 種類 | 調べるか | 理由 |
-| --- | --- | --- |
-| 標準・仕様 | 調べる | 端末に結んだ token・署名の形・配布物の更新の守りに、公開の標準がある |
-| 主要な製品 | 調べる | 自前のマシンで仕事を受ける CI のランナーと、claude をコンテナで動かす公式の形を比べる |
-| ライブラリとサービス | 調べる | コンテナの切り離し・外へ出る通信の規則・鍵の保管・署名の検証・推論の中継・配布の目録の書き込み・配布物の取得の制限を、既存のものに任せられるかを決める |
-
-### 標準・仕様
-
-| # | 標準・仕様 | 何を定めているか | 設計への反映 | 出典 |
-| --- | --- | --- | --- | --- |
-| STD160 | RFC 9449 DPoP（2023-09） | 鍵の組に token を結ぶ。要求ごとの proof の JWT（`htm`・`htu`・`iat`・`jti`・`ath`）と、鍵の指紋 `jkt`、サーバーの nonce。§4.2 は proof に用途ごとの追加の claim を入れてよいとし、§4.3 は受け手が `htm`・`htu`・`iat`・署名・`jti` を検証することを定め、§11.1 は proof の再送への対策を述べる | 決定 163 | https://www.rfc-editor.org/rfc/rfc9449.html （2026-11-29） |
-| STD161 | RFC 9700 OAuth 2.0 Security BCP（2025-01） | 送信元に結んだ token（sender-constrained） を推す。リフレッシュトークンを回し、無効にした token の再提示で有効な token を失効させる。token と鍵の両方を盗まれると守れない | 決定 163・169 | https://www.rfc-editor.org/rfc/rfc9700.html （2026-11-29） |
-| STD162 | RFC 7515 JWS（2015-05） | 署名の形と保護ヘッダ。付録 F で本文を分離した署名を定め、受け手が本文を戻して検証する。JSON の一般の形で複数の署名を 1 つに持てる | 決定 165・166・167 | https://www.rfc-editor.org/rfc/rfc7515.html （2026-11-29） |
-| STD163 | The Update Framework 1.0.37 | バージョンの番号で巻き戻しを、期限で凍結（古い目録を見せ続けて更新を止める攻め）を防ぐ。起点の鍵の入れ替えは、古い起点と新しい起点の両方の署名で行い、受け手は世代の順に辿る | 決定 166・167 | https://theupdateframework.github.io/specification/latest/ （2026-11-29） |
-
-### 主要な製品
-
-| # | 製品 | どう解いているか | 設計への反映 | 出典 |
-| --- | --- | --- | --- | --- |
-| PRD160 | GitHub Actions の自前のランナー | 自前のランナーは信頼しないコードで永続的に乗っ取られ得る。1 回だけ仕事をする JIT のランナー、機微なデータを置かない、メタデータなどの機微なネットワークに届かせないことを推す | 決定 160・161・169 | https://docs.github.com/en/actions/reference/security/secure-use （2026-11-29） |
-| PRD161 | GitLab Runner | 特権のコンテナと `--pid=host` を勧めない。非 root の利用者・権限を外す。ランナーを別のネットワークに置き、メタデータへの通信を絞る。複製したランナーが同じ token で仕事を盗み得る | 決定 160・161・163・169 | https://docs.gitlab.com/runner/security/ （2026-11-29） |
-| PRD162 | Buildkite の署名つきパイプライン | 制御の側が乗っ取られても、エージェントが JWS の署名を検証して改ざんした仕事を拒む。鍵は AWS KMS の `ECC_NIST_P256` に置ける。検証に失敗したら既定で動かさない | 決定 165・166 | https://buildkite.com/docs/agent/v3/signed-pipelines （2026-11-29） |
-| PRD163 | Claude Code の dev container | コンテナの中では `~/.claude` の資格情報を持ち出され得ると警告し、ホストの秘密をマウントしないことと、通信の許可リストのファイアウォールを示す | 決定 161・164 | https://code.claude.com/docs/en/devcontainer （2026-11-29） |
-| PRD164 | Claude Code の LLM ゲートウェイ | `ANTHROPIC_BASE_URL` でゲートウェイへ送り、提供元の資格情報はゲートウェイの側に置き、開発者にはゲートウェイの資格情報だけを渡す形を示す | 決定 164 | https://code.claude.com/docs/en/llm-gateway （2026-11-29） |
-| PRD165 | Claude Code の認証 | `claude setup-token` は 1 年のサブスクリプションの OAuth の token を出し、保存しない。`ANTHROPIC_AUTH_TOKEN` は Bearer で送る。Linux のログインは `~/.claude/.credentials.json`（0600） | 決定 164 | https://code.claude.com/docs/en/authentication （2026-11-29） |
-
-### ライブラリとサービス
-
-| # | 候補 | バージョン | ライセンス | 最後のリリースの日付 | 終了のアナウンス | 要件を満たすか | 出典 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| LIB160 | Podman（rootless） | v6.2.1 | Apache-2.0 | 2026-11-24 | 無し | 満たす。rootless の既定の通信 pasta は既定でホストへのゲートウェイを写さない。`--userns=auto` は rootless でもコンテナごとに別の従属 UID の範囲を割り当てる。`--read-only`・`--cap-drop`・`no-new-privileges`・`--pids-limit` を持つ。API のソケットに接続できる主体は、その持ち主として任意の操作ができる | https://docs.podman.io/en/latest/markdown/podman-run.1.html ・ https://docs.podman.io/en/latest/markdown/podman-system-service.1.html ・`gh api repos/containers/podman/releases/latest`（2026-11-29） |
-| LIB161 | Docker Engine の rootless モード | v29.10.1 | Apache-2.0 | 2026-11-24 | 無し | 一部。デーモンとコンテナを非特権のユーザーの名前空間で動かす。追加のパッケージが要り、コンテナごとに別の UID の範囲を割り当てる記述は無い | https://docs.docker.com/engine/security/rootless/ ・`gh api repos/moby/moby/releases/latest`（2026-11-29） |
-| LIB162 | gVisor（runsc） | release-20261123.2 | Apache-2.0 | 2026-11-28 | 無し | 一部。サンドボックスごとに利用者の空間のカーネルを置き、脱出の危険を下げる。システムコールの多い仕事は遅く、互換でない呼び出しがある | https://gvisor.dev/docs/ ・`gh api repos/google/gvisor/releases/latest`（2026-11-29） |
-| LIB163 | AWS KMS の非対称の鍵 | — | AWS のサービス | — | 無し | 満たす。鍵 1 本月 1 ドル。非対称の ECC の署名は 1 万回 0.15 ドルで、無料の枠（月 2 万回）に入らない | https://aws.amazon.com/kms/pricing/ （2026-11-29） |
-| LIB164 | jose（npm） | 6.2.18 | MIT | 2026-11-18（登録簿の更新の日付） | 無し | 満たす。JWS・JWK・JWK の thumbprint を扱う | `npm view jose`・`gh api repos/panva/jose`（2026-11-29） |
-| LIB165 | cosign | v3.1.6 | Apache-2.0 | 2026-11-25 | 無し | 一部。KMS の鍵か鍵の無い署名でイメージとファイルに署名する。イメージの署名はレジストリに置く形が中心で、マシンが設置した人の ECR から取得できない | `gh api repos/sigstore/cosign/releases/latest`（2026-11-29） |
-| LIB166 | LiteLLM（プロキシ） | v1.111.1 | GitHub の判定は NOASSERTION（リポジトリに複数のライセンスの範囲がある） | 2026-11-29 | 無し | 一部。Claude Code のゲートウェイとして使える（PRD164）。Python の常駐のサーバーで、受け口は TCP のポートを前提にする。利用者ごとの鍵を持てるが、その管理にデータベースが要る。UNIX ソケットの受け口と、レーンの寿命に結んだ秘密の値は未確認 | `gh api repos/BerriAI/litellm/releases/latest`・ https://github.com/BerriAI/litellm （2026-11-29） |
-| LIB167 | nftables の `fib` の式 | — | GPL-2.0（Linux のカーネルと nftables） | — | 無し | 満たす（決定 161 の 2 の行）。`fib daddr type` は宛先のアドレスの種類（`local` など）を返し、prerouting・input・forward・output・postrouting のどの段でも使える。出力のインタフェース（`oif`・`oifname`）を返すのは prerouting・input・forward の段だけである。`meta skuid` で送り元のソケットの UID を照合できる。経路の次の宛先は `rt ip nexthop` で出力の段でも読める | https://www.netfilter.org/projects/nftables/manpage.html ・ https://wiki.nftables.org/wiki-nftables/index.php/Matching_routing_information （2026-11-29） |
-| LIB168 | nginx | release-1.31.10 | BSD-2-Clause | 2026-11-23 | 無し | 4 つの要件を設定で満たす（決定 164）。`listen` は `unix:` のパスで受けられる。`limit_except` でメソッドを絞れる。`proxy_pass_request_headers off` で元の要求のヘッダを渡さず、`proxy_set_header` で付け直せる。設定の変更は、ファイルを書き直して HUP のシグナルで読み直させる。別の実行ファイルとして配ることになる | https://nginx.org/en/docs/control.html ・ https://nginx.org/en/docs/http/ngx_http_core_module.html ・ https://nginx.org/en/docs/http/ngx_http_proxy_module.html ・`gh api repos/nginx/nginx/releases/latest`（2026-11-29） |
-| LIB169 | Caddy | v2.11.9 | Apache-2.0 | 2026-11-05 | 無し | 4 つの要件を設定で満たす（決定 164）。`bind unix//<パス>` で UNIX ソケットで受けられる。`method` と `path` の照合がある。`reverse_proxy` の `header_up -*` ですべての要求のヘッダを消し、残すものを付け直せる（文書は勧めないと書く）。管理の API（`POST /config/<パス>`・`DELETE /config/<パス>`）で、止めずに受け口と経路を足し引きでき、管理の API は UNIX ソケットで受けられる | https://caddyserver.com/docs/api ・ https://caddyserver.com/docs/caddyfile/options ・ https://caddyserver.com/docs/caddyfile/directives/bind ・ https://caddyserver.com/docs/caddyfile/directives/reverse_proxy ・ https://caddyserver.com/docs/caddyfile/matchers ・`gh api repos/caddyserver/caddy/releases/latest`（2026-11-29） |
-| LIB170 | HAProxy | 3.2 系の文書（GitHub のリリースは無い。最新のタグは v3.5-dev14） | GitHub の判定は NOASSERTION | 2026-11-27（最新のコミットの日付） | 無し | 4 つの要件を設定で満たす（決定 164）。`bind unix@<パス>` で受けられる。`path`・`method` で照合できる。`http-request del-header` は名前を正規表現で照合して消せ、`set-header` で付けられる | https://docs.haproxy.org/3.2/configuration.html ・`gh api repos/haproxy/haproxy/tags`（2026-11-29） |
-| LIB171 | Envoy | v1.40.2 | Apache-2.0 | 2026-10-27 | 無し | 一部（決定 164）。リスナーのアドレスに `pipe`（UNIX ソケット）を使える。経路で照合でき、`request_headers_to_add` で付けられる。ヘッダは `request_headers_to_remove` に並べた名前で消す形で、一覧に無いヘッダを消す設定は見つけていない | https://www.envoyproxy.io/docs/envoy/latest/api-v3/config/core/v3/address.proto ・ https://www.envoyproxy.io/docs/envoy/latest/api-v3/config/route/v3/route_components.proto ・`gh api repos/envoyproxy/envoy/releases/latest`（2026-11-29） |
-| LIB172 | Amazon S3 の条件付きの書き込み | — | AWS のサービス | — | 無し | 満たす（決定 167）。`PutObject` に `If-Match` で ETag を付けると、今の ETag と違えば 412 で失敗する。`If-None-Match` は同じキーがあれば 412 で失敗する。並んだ要求では 409 が返ることもある | https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html （2026-11-29） |
-| LIB173 | AWS WAF のレート制限 | — | AWS のサービス | — | 無し | 一部（決定 167）。Web ACL 月 5 ドル・ルール月 1 ドル・要求 100 万回 0.60 ドル。レート制限は評価の期間ごとの要求の数で掛け、最も小さい上限は 10 回である。数えるのは要求の数で、転送の量ではない | https://aws.amazon.com/waf/pricing/ ・ https://docs.aws.amazon.com/waf/latest/developerguide/waf-rule-statement-type-rate-based-high-level-settings.html （2026-11-29） |
-| LIB174 | CloudFront の署名つき URL | — | AWS のサービス | — | 無し | 満たす。採らない（決定 167 の採らなかった案）。信頼する鍵のグループに公開鍵を登録し、署名する側は RSA 2048 か ECDSA 256 の鍵の組の秘密鍵で URL に署名する | https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-trusted-signers.html （2026-11-29） |
-
-### 確認できなかったこと
-
-| 対象 | 試した手段 | 結果と理由 |
-| --- | --- | --- |
-| S3 の標準の保管の単価 | https://aws.amazon.com/s3/pricing/ | 取得した本文に保管の料金の表が無かった |
-| tuf-js（TUF の JavaScript の実装） | `npm view tuf-js`（6.0.3・MIT・2026-11-19） | 取得はできたが、種類ごとの候補の上限（6 件）に当たったため表に載せない。TUF を全部採らない理由は決定 167 に STD163 で書く |
-| 軽量 VM（Firecracker・Kata Containers） | 試していない | 取得の試みの上限に当たったため調べていない |
-| LiteLLM の UNIX ソケットの受け口 | 試していない | 取得の試みの上限に当たったため、公式の文書を読んでいない。決定 164 はこの結果に頼らない（「未確認のまま残ること」） |
-| 決定 161 の 4 の行（直結のネットワーク）を nftables の組み込みの式で書く方法 | nftables の man ページと wiki（LIB167） | `fib` の出力のインタフェースは出力の段で使えず、`rt ip nexthop` を宛先と比べる書き方は見つからなかった。決定 161 は 4 の行を補助のサービスで書き換える |
-
-調べた量: 候補 25 件・取得の試み 54 回（上限の 30 回を 24 回超えた。超えたのは LIB161 のライセンスの取得と、レビューの指摘を受けた LIB166〜LIB174 の取得である）。ライブラリとサービスは 15 件で、種類ごとの候補の上限（6 件）を 9 件超えた。LIB166〜LIB174 は、レビューで既存の仕組みと比べることを求められたため足した。
-
 ## 決定の記録
 
-#147 の決定 2〜12 を、決定 160〜170 として置く（[決定の保存先](decisions.md#決定の保存先)）。外部の調査の番号（STD・PRD・LIB）は上の「外部の調査」の表を、脅威の番号（T1〜T7）は「脅威と守り」の表を指す。決定ごとの観点は次のとおりである。
+#147 の決定 2〜12 を、決定 160〜170 として置く（[決定の保存先](decisions.md#決定の保存先)）。外部の調査の番号（STD・PRD・LIB）は下の「外部の調査」の表を、脅威の番号（T1〜T7）は「脅威と守り」の表を指す。決定ごとの観点は次のとおりである。
 
 | 決定 | 観点 |
 | --- | --- |
@@ -928,3 +868,63 @@ stateDiagram-v2
 | ランナーのイメージの大きさ | 配布物の保管と転送の量が決まる値で、まだ測っていない。#6 で測る |
 | 止めたマシンのレーンをやり直すときの状態のファイル | 状態用 S3 バケットの署名つき URL は取り消せず、マシンを止めた後も期限の 15 分までは使える。その間に、持ち出した側が発行済みの URL でファイルを書きうる（決定 170）。そのファイルをレーンのやり直しが読むかは確かめていない（実行の文書のやり直しの決まりで、失敗したレーンのファイルを引き継ぐか）。引き継ぐなら、#7 が止めた時刻より後に書かれたオブジェクトを除く（決定 170） |
 | LiteLLM の UNIX ソケットの受け口 | LiteLLM（LIB166）が UNIX ソケットで受けられるかは確かめていない。決定 164 で自前の中継を選んだ理由（配布と更新・資格情報の置き場・レーンごとの秘密の値とソケット）は、UNIX ソケットで受けられる逆プロキシ（LIB168〜LIB170）にも当てはまるので、この結果で決定 164 は変わらない |
+
+## 外部の調査
+
+| 種類 | 調べるか | 理由 |
+| --- | --- | --- |
+| 標準・仕様 | 調べる | 端末に結んだ token・署名の形・配布物の更新の守りに、公開の標準がある |
+| 主要な製品 | 調べる | 自前のマシンで仕事を受ける CI のランナーと、claude をコンテナで動かす公式の形を比べる |
+| ライブラリとサービス | 調べる | コンテナの切り離し・外へ出る通信の規則・鍵の保管・署名の検証・推論の中継・配布の目録の書き込み・配布物の取得の制限を、既存のものに任せられるかを決める |
+
+### 標準・仕様
+
+| # | 標準・仕様 | 何を定めているか | 設計への反映 | 出典 |
+| --- | --- | --- | --- | --- |
+| STD160 | RFC 9449 DPoP（2023-09） | 鍵の組に token を結ぶ。要求ごとの proof の JWT（`htm`・`htu`・`iat`・`jti`・`ath`）と、鍵の指紋 `jkt`、サーバーの nonce。§4.2 は proof に用途ごとの追加の claim を入れてよいとし、§4.3 は受け手が `htm`・`htu`・`iat`・署名・`jti` を検証することを定め、§11.1 は proof の再送への対策を述べる | 決定 163 | https://www.rfc-editor.org/rfc/rfc9449.html （2026-11-29） |
+| STD161 | RFC 9700 OAuth 2.0 Security BCP（2025-01） | 送信元に結んだ token（sender-constrained） を推す。リフレッシュトークンを回し、無効にした token の再提示で有効な token を失効させる。token と鍵の両方を盗まれると守れない | 決定 163・169 | https://www.rfc-editor.org/rfc/rfc9700.html （2026-11-29） |
+| STD162 | RFC 7515 JWS（2015-05） | 署名の形と保護ヘッダ。付録 F で本文を分離した署名を定め、受け手が本文を戻して検証する。JSON の一般の形で複数の署名を 1 つに持てる | 決定 165・166・167 | https://www.rfc-editor.org/rfc/rfc7515.html （2026-11-29） |
+| STD163 | The Update Framework 1.0.37 | バージョンの番号で巻き戻しを、期限で凍結（古い目録を見せ続けて更新を止める攻め）を防ぐ。起点の鍵の入れ替えは、古い起点と新しい起点の両方の署名で行い、受け手は世代の順に辿る | 決定 166・167 | https://theupdateframework.github.io/specification/latest/ （2026-11-29） |
+
+### 主要な製品
+
+| # | 製品 | どう解いているか | 設計への反映 | 出典 |
+| --- | --- | --- | --- | --- |
+| PRD160 | GitHub Actions の自前のランナー | 自前のランナーは信頼しないコードで永続的に乗っ取られ得る。1 回だけ仕事をする JIT のランナー、機微なデータを置かない、メタデータなどの機微なネットワークに届かせないことを推す | 決定 160・161・169 | https://docs.github.com/en/actions/reference/security/secure-use （2026-11-29） |
+| PRD161 | GitLab Runner | 特権のコンテナと `--pid=host` を勧めない。非 root の利用者・権限を外す。ランナーを別のネットワークに置き、メタデータへの通信を絞る。複製したランナーが同じ token で仕事を盗み得る | 決定 160・161・163・169 | https://docs.gitlab.com/runner/security/ （2026-11-29） |
+| PRD162 | Buildkite の署名つきパイプライン | 制御の側が乗っ取られても、エージェントが JWS の署名を検証して改ざんした仕事を拒む。鍵は AWS KMS の `ECC_NIST_P256` に置ける。検証に失敗したら既定で動かさない | 決定 165・166 | https://buildkite.com/docs/agent/v3/signed-pipelines （2026-11-29） |
+| PRD163 | Claude Code の dev container | コンテナの中では `~/.claude` の資格情報を持ち出され得ると警告し、ホストの秘密をマウントしないことと、通信の許可リストのファイアウォールを示す | 決定 161・164 | https://code.claude.com/docs/en/devcontainer （2026-11-29） |
+| PRD164 | Claude Code の LLM ゲートウェイ | `ANTHROPIC_BASE_URL` でゲートウェイへ送り、提供元の資格情報はゲートウェイの側に置き、開発者にはゲートウェイの資格情報だけを渡す形を示す | 決定 164 | https://code.claude.com/docs/en/llm-gateway （2026-11-29） |
+| PRD165 | Claude Code の認証 | `claude setup-token` は 1 年のサブスクリプションの OAuth の token を出し、保存しない。`ANTHROPIC_AUTH_TOKEN` は Bearer で送る。Linux のログインは `~/.claude/.credentials.json`（0600） | 決定 164 | https://code.claude.com/docs/en/authentication （2026-11-29） |
+
+### ライブラリとサービス
+
+| # | 候補 | バージョン | ライセンス | 最後のリリースの日付 | 終了のアナウンス | 要件を満たすか | 出典 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| LIB160 | Podman（rootless） | v6.2.1 | Apache-2.0 | 2026-11-24 | 無し | 満たす。rootless の既定の通信 pasta は既定でホストへのゲートウェイを写さない。`--userns=auto` は rootless でもコンテナごとに別の従属 UID の範囲を割り当てる。`--read-only`・`--cap-drop`・`no-new-privileges`・`--pids-limit` を持つ。API のソケットに接続できる主体は、その持ち主として任意の操作ができる | https://docs.podman.io/en/latest/markdown/podman-run.1.html ・ https://docs.podman.io/en/latest/markdown/podman-system-service.1.html ・`gh api repos/containers/podman/releases/latest`（2026-11-29） |
+| LIB161 | Docker Engine の rootless モード | v29.10.1 | Apache-2.0 | 2026-11-24 | 無し | 一部。デーモンとコンテナを非特権のユーザーの名前空間で動かす。追加のパッケージが要り、コンテナごとに別の UID の範囲を割り当てる記述は無い | https://docs.docker.com/engine/security/rootless/ ・`gh api repos/moby/moby/releases/latest`（2026-11-29） |
+| LIB162 | gVisor（runsc） | release-20261123.2 | Apache-2.0 | 2026-11-28 | 無し | 一部。サンドボックスごとに利用者の空間のカーネルを置き、脱出の危険を下げる。システムコールの多い仕事は遅く、互換でない呼び出しがある | https://gvisor.dev/docs/ ・`gh api repos/google/gvisor/releases/latest`（2026-11-29） |
+| LIB163 | AWS KMS の非対称の鍵 | — | AWS のサービス | — | 無し | 満たす。鍵 1 本月 1 ドル。非対称の ECC の署名は 1 万回 0.15 ドルで、無料の枠（月 2 万回）に入らない | https://aws.amazon.com/kms/pricing/ （2026-11-29） |
+| LIB164 | jose（npm） | 6.2.18 | MIT | 2026-11-18（登録簿の更新の日付） | 無し | 満たす。JWS・JWK・JWK の thumbprint を扱う | `npm view jose`・`gh api repos/panva/jose`（2026-11-29） |
+| LIB165 | cosign | v3.1.6 | Apache-2.0 | 2026-11-25 | 無し | 一部。KMS の鍵か鍵の無い署名でイメージとファイルに署名する。イメージの署名はレジストリに置く形が中心で、マシンが設置した人の ECR から取得できない | `gh api repos/sigstore/cosign/releases/latest`（2026-11-29） |
+| LIB166 | LiteLLM（プロキシ） | v1.111.1 | GitHub の判定は NOASSERTION（リポジトリに複数のライセンスの範囲がある） | 2026-11-29 | 無し | 一部。Claude Code のゲートウェイとして使える（PRD164）。Python の常駐のサーバーで、受け口は TCP のポートを前提にする。利用者ごとの鍵を持てるが、その管理にデータベースが要る。UNIX ソケットの受け口と、レーンの寿命に結んだ秘密の値は未確認 | `gh api repos/BerriAI/litellm/releases/latest`・ https://github.com/BerriAI/litellm （2026-11-29） |
+| LIB167 | nftables の `fib` の式 | — | GPL-2.0（Linux のカーネルと nftables） | — | 無し | 満たす（決定 161 の 2 の行）。`fib daddr type` は宛先のアドレスの種類（`local` など）を返し、prerouting・input・forward・output・postrouting のどの段でも使える。出力のインタフェース（`oif`・`oifname`）を返すのは prerouting・input・forward の段だけである。`meta skuid` で送り元のソケットの UID を照合できる。経路の次の宛先は `rt ip nexthop` で出力の段でも読める | https://www.netfilter.org/projects/nftables/manpage.html ・ https://wiki.nftables.org/wiki-nftables/index.php/Matching_routing_information （2026-11-29） |
+| LIB168 | nginx | release-1.31.10 | BSD-2-Clause | 2026-11-23 | 無し | 4 つの要件を設定で満たす（決定 164）。`listen` は `unix:` のパスで受けられる。`limit_except` でメソッドを絞れる。`proxy_pass_request_headers off` で元の要求のヘッダを渡さず、`proxy_set_header` で付け直せる。設定の変更は、ファイルを書き直して HUP のシグナルで読み直させる。別の実行ファイルとして配ることになる | https://nginx.org/en/docs/control.html ・ https://nginx.org/en/docs/http/ngx_http_core_module.html ・ https://nginx.org/en/docs/http/ngx_http_proxy_module.html ・`gh api repos/nginx/nginx/releases/latest`（2026-11-29） |
+| LIB169 | Caddy | v2.11.9 | Apache-2.0 | 2026-11-05 | 無し | 4 つの要件を設定で満たす（決定 164）。`bind unix//<パス>` で UNIX ソケットで受けられる。`method` と `path` の照合がある。`reverse_proxy` の `header_up -*` ですべての要求のヘッダを消し、残すものを付け直せる（文書は勧めないと書く）。管理の API（`POST /config/<パス>`・`DELETE /config/<パス>`）で、止めずに受け口と経路を足し引きでき、管理の API は UNIX ソケットで受けられる | https://caddyserver.com/docs/api ・ https://caddyserver.com/docs/caddyfile/options ・ https://caddyserver.com/docs/caddyfile/directives/bind ・ https://caddyserver.com/docs/caddyfile/directives/reverse_proxy ・ https://caddyserver.com/docs/caddyfile/matchers ・`gh api repos/caddyserver/caddy/releases/latest`（2026-11-29） |
+| LIB170 | HAProxy | 3.2 系の文書（GitHub のリリースは無い。最新のタグは v3.5-dev14） | GitHub の判定は NOASSERTION | 2026-11-27（最新のコミットの日付） | 無し | 4 つの要件を設定で満たす（決定 164）。`bind unix@<パス>` で受けられる。`path`・`method` で照合できる。`http-request del-header` は名前を正規表現で照合して消せ、`set-header` で付けられる | https://docs.haproxy.org/3.2/configuration.html ・`gh api repos/haproxy/haproxy/tags`（2026-11-29） |
+| LIB171 | Envoy | v1.40.2 | Apache-2.0 | 2026-10-27 | 無し | 一部（決定 164）。リスナーのアドレスに `pipe`（UNIX ソケット）を使える。経路で照合でき、`request_headers_to_add` で付けられる。ヘッダは `request_headers_to_remove` に並べた名前で消す形で、一覧に無いヘッダを消す設定は見つけていない | https://www.envoyproxy.io/docs/envoy/latest/api-v3/config/core/v3/address.proto ・ https://www.envoyproxy.io/docs/envoy/latest/api-v3/config/route/v3/route_components.proto ・`gh api repos/envoyproxy/envoy/releases/latest`（2026-11-29） |
+| LIB172 | Amazon S3 の条件付きの書き込み | — | AWS のサービス | — | 無し | 満たす（決定 167）。`PutObject` に `If-Match` で ETag を付けると、今の ETag と違えば 412 で失敗する。`If-None-Match` は同じキーがあれば 412 で失敗する。並んだ要求では 409 が返ることもある | https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html （2026-11-29） |
+| LIB173 | AWS WAF のレート制限 | — | AWS のサービス | — | 無し | 一部（決定 167）。Web ACL 月 5 ドル・ルール月 1 ドル・要求 100 万回 0.60 ドル。レート制限は評価の期間ごとの要求の数で掛け、最も小さい上限は 10 回である。数えるのは要求の数で、転送の量ではない | https://aws.amazon.com/waf/pricing/ ・ https://docs.aws.amazon.com/waf/latest/developerguide/waf-rule-statement-type-rate-based-high-level-settings.html （2026-11-29） |
+| LIB174 | CloudFront の署名つき URL | — | AWS のサービス | — | 無し | 満たす。採らない（決定 167 の採らなかった案）。信頼する鍵のグループに公開鍵を登録し、署名する側は RSA 2048 か ECDSA 256 の鍵の組の秘密鍵で URL に署名する | https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-trusted-signers.html （2026-11-29） |
+
+### 確認できなかったこと
+
+| 対象 | 試した手段 | 結果と理由 |
+| --- | --- | --- |
+| S3 の標準の保管の単価 | https://aws.amazon.com/s3/pricing/ | 取得した本文に保管の料金の表が無かった |
+| tuf-js（TUF の JavaScript の実装） | `npm view tuf-js`（6.0.3・MIT・2026-11-19） | 取得はできたが、種類ごとの候補の上限（6 件）に当たったため表に載せない。TUF を全部採らない理由は決定 167 に STD163 で書く |
+| 軽量 VM（Firecracker・Kata Containers） | 試していない | 取得の試みの上限に当たったため調べていない |
+| LiteLLM の UNIX ソケットの受け口 | 試していない | 取得の試みの上限に当たったため、公式の文書を読んでいない。決定 164 はこの結果に頼らない（「未確認のまま残ること」） |
+| 決定 161 の 4 の行（直結のネットワーク）を nftables の組み込みの式で書く方法 | nftables の man ページと wiki（LIB167） | `fib` の出力のインタフェースは出力の段で使えず、`rt ip nexthop` を宛先と比べる書き方は見つからなかった。決定 161 は 4 の行を補助のサービスで書き換える |
+
+調べた量: 候補 25 件・取得の試み 54 回（上限の 30 回を 24 回超えた。超えたのは LIB161 のライセンスの取得と、レビューの指摘を受けた LIB166〜LIB174 の取得である）。ライブラリとサービスは 15 件で、種類ごとの候補の上限（6 件）を 9 件超えた。LIB166〜LIB174 は、レビューで既存の仕組みと比べることを求められたため足した。
