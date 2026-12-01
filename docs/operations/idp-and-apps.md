@@ -1,6 +1,6 @@
 # IdP のクライアントと App の作り方
 
-ログインと GitHub との連携に使うクライアントと App は、それぞれの環境ごとに新しく作る。ほかの環境やほかのサービスのクライアントを使い回さない。クライアントの secret と App の秘密鍵は秘密の器（Secrets Manager）にだけ入れ、リポジトリ・設定のファイル・課題に書かない。
+ログインと GitHub との連携に使うクライアントと App は、それぞれの環境ごとに新しく作る。ほかの環境やほかのサービスのクライアントを使い回さない。クライアントの secret と App の秘密鍵は秘密の器（Secrets Manager）にだけ入れ、リポジトリ・設定のファイル・課題に書かない。このリポジトリのリリースだけに使う[リリース用の GitHub App](#リリース用の-github-app)は、秘密鍵の置き場が違う。
 
 | 作るもの | 何に使うか | いつ要るか |
 | --- | --- | --- |
@@ -82,3 +82,17 @@ aws cloudformation describe-stack-events --profile <profile> \
 1. 組織の持ち主が、AWS のコンソールの「CodePipeline > 設定 > 接続」で接続 `<prefix>-<environment>-github` を開き、「保留中の接続を更新」から AWS の接続の App を組織へ入れ、対象のリポジトリを選ぶ
 2. 接続の状態が `AVAILABLE` になったことを確かめる
 3. 起点のブランチの保護と反映を始められる主体の確認を終えるまで（[pipeline-approval.md](pipeline-approval.md)）、起点のブランチへ push しない
+
+## リリース用の GitHub App
+
+このリポジトリ（nd-factory）の `main` 宛ての Pull Request を、持ち主と違う名義で作るための App である。製品の機能が使う上の GitHub App とは別に作り、使い回さない。自分で設置する人には要らない。使い方は[反映の手順書の「main 宛ての Pull Request の作成と承認」](pipeline-approval.md#main-宛ての-pull-request-の作成と承認)にある。
+
+| 項目 | 値 |
+| --- | --- |
+| 権限 | Pull requests の読み書き・Contents の読み取り・Metadata の読み取り。ほかは付けない |
+| Webhook | 無効 |
+| インストール先 | このリポジトリだけ |
+| App ID と秘密鍵の置き場 | AI が作業する環境の、リポジトリの外の `~/.config/nd-factory-release/`（`app-id` と `private-key.pem`）。ディレクトリは 700、ファイルは 600。値はリポジトリ・課題に書かない |
+
+秘密鍵を AI が読める場所に置くので、AI はこの App の権限を使える。この App は `main` を更新できず（Contents は読み取りだけ）、`main` へのマージは持ち主の承認の後に行う。権限の追加と、秘密鍵の発行の確定は、持ち主に見せてから行う。秘密鍵を作り直したときは、使わない鍵を削除する。
+
