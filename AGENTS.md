@@ -15,7 +15,7 @@
 | `docs/operations/` | 設置・設定のファイル・反映のパイプライン・IdP のクライアントと App の作り方 |
 | `docs/requirements.md` | nd-factory の全体の要求仕様書（利用の場面・受け入れ条件・提供の段階） |
 | `docs/development-plan.md` | 全体の開発計画（提供の段階ごとの課題の順と依存。並列開発計画はこの文書から作り、直すときはこの文書を先に直す） |
-| `docs/design/` | nd-factory の承認済みの設計（全体・画面・API と MCP・実行・プラットフォーム・決定の記録・詳細設計）。入口は `overview.md`。子の課題はここを引いて詳細設計を書く |
+| `docs/design/` | nd-factory の承認済みの設計。入口は `overview.md` で、主題ごとの文書は [文書マップ](docs/design/overview.md#文書マップ) から辿る。子の課題はここを引いて詳細設計を書く |
 | `docs/design-process/` | 設計を作った経緯・作り方（設計そのものは持たない） |
 | `docs/specifications/` | 実装した機能の確定仕様（今のコードと一致する仕様。課題の設計と実装計画を、実装の後にここへ書き直す） |
 | `ndf-pin.json` | NDF の固定の値（キー `ndf_ref`）。このキーはこのファイルの 1 か所だけに置く |
