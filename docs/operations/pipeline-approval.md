@@ -418,7 +418,7 @@ aws iam simulate-principal-policy --profile <profile> --policy-source-arn <実�
 
 | 時点 | 人の承認 |
 | --- | --- |
-| `main` へのマージの前 | 要る。リリース承認ゲートで持ち主が答える。MVV 判定では代えない（`.ndf/pace.json` の `boundary_paths` が `**` を持つ） |
+| `main` へのマージの前 | 要る。持ち主が GitHub の画面で Pull Request を Approve する（リリース承認ゲート。`branch_strategy.approval.via` は `review`。手順は下の「[main 宛ての Pull Request の作成と承認](#main-宛ての-pull-request-の作成と承認)」）。MVV 判定では代えない（`.ndf/pace.json` の `boundary_paths` が `**` を持つ） |
 | `develop` へのマージの前 | リリースの承認は要らない。設計の承認など、中身の承認は変わらない。下の「[マージの前に人が行う操作の確認](#マージの前に人が行う操作の確認)」の行がある Pull Request は、済むまでマージしない |
 | マージの後の、アプリのスタックの個々の実行（準備・反映） | 要らない |
 | 反映の段への遷移の停止と再開、失敗した段のやり直しなどの運用の操作 | [承認を受ける操作](../specifications/deploy-pipeline.md#承認を受ける操作)の条件のまま |
@@ -427,9 +427,51 @@ aws iam simulate-principal-policy --profile <profile> --policy-source-arn <実�
 
 非公開の漏れ検査の扱いは、[CI の検査の手順書](ci-checks.md#検査ごとの秘密の受け方と結果の見え方)にある。
 
+### main 宛ての Pull Request の作成と承認
+
+`main` のルールセットは、Pull Request の作成者でない、書き込み権限を持つ人の承認を 1 件求める。持ち主の名義で作った Pull Request は持ち主が Approve できないので、`main` 宛ての Pull Request は、すべてリリース用の GitHub App（[idp-and-apps.md](idp-and-apps.md#リリース用の-github-app)）の名義で作る。`develop` からの昇格のほか、漏れの検査の許可だけを先に `main` へ入れる Pull Request も同じである。`main` を `develop` へ取り込む Pull Request は `develop` 宛てなので、App を使わない。
+
+| 順 | だれが | すること |
+| --- | --- | --- |
+| 1 | AI | 下のコマンドで、App の名義の Pull Request を作る |
+| 2 | AI | 承認資料を `ndf release-steps materials` で組み、`ndf document-rebuild gate --gate release` で読み手役に確かめさせ、`ndf release-steps present` で Pull Request に置く。この節で承認資料に書くと定めた内容も載せる |
+| 3 | 持ち主 | 資料を読み、GitHub の画面で Approve する。認めないときは Request changes に理由を添える |
+| 4 | AI | `ndf release-steps merge --root . --pr <番号> --budget 3600` でマージする。承認のレビューのコミットが HEAD と違えばマージされない |
+
+- この手順書で、`main` へのマージを持ち主が承認する「回答」「回答の記録」は、順 3 の Approve のことである。回答のコマンド（`ndf release-steps answer`）は打たない
+- AI は承認のレビューを送らない（`gh pr review --approve` を、持ち主のトークンでも App のトークンでも打たない）。AI は持ち主のアカウントのトークンで動くので、GitHub は持ち主の承認と区別できず、この決まりは技術では強制されない
+- 昇格の Pull Request の head は `develop` なので、承認の後に `develop` へ変更が入ると承認が失効する。Pull Request を作ってからマージが終わるまで、`develop` へのマージを止める。入ったときは、順 2 からやり直す
+
+次のコマンドは、App のインストールアクセストークンを発行して Pull Request を作り、終わりにトークンを失効させる。トークンは、このリポジトリだけと、Pull requests の読み書き・Contents の読み取りに絞る。要るのは `openssl`・`curl`・`jq`・`gh` である。秘密鍵とトークンは画面にもファイルにも出さないので、`set -x` を付けて打たない。`<...>` を置き換え、そのまま 1 回で打つ。
+
+```bash
+(
+set -euo pipefail
+repo=devbasex/nd-factory
+head_branch=develop
+title='<Pull Request の題>'
+body_file=<本文のファイル>
+dir="$HOME/.config/nd-factory-release"   # app-id と private-key.pem を置いた場所
+
+b64() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+now=$(date +%s)
+header=$(printf '{"alg":"RS256","typ":"JWT"}' | b64)
+claim=$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' $((now - 60)) $((now + 540)) "$(tr -d '[:space:]' < "$dir/app-id")" | b64)
+jwt="$header.$claim.$(printf '%s.%s' "$header" "$claim" | openssl dgst -sha256 -sign "$dir/private-key.pem" -binary | b64)"
+
+api() { curl -fsS -H @<(printf 'Authorization: Bearer %s' "$1") -H 'Accept: application/vnd.github+json' "${@:2}"; }
+installation=$(api "$jwt" "https://api.github.com/repos/$repo/installation" | jq -r .id)
+token=$(api "$jwt" -X POST "https://api.github.com/app/installations/$installation/access_tokens" \
+  -d "{\"repositories\":[\"${repo#*/}\"],\"permissions\":{\"pull_requests\":\"write\",\"contents\":\"read\"}}" | jq -er .token)
+trap 'api "$token" -X DELETE https://api.github.com/installation/token' EXIT
+
+GH_TOKEN="$token" gh api "repos/$repo/pulls" -f title="$title" -f head="$head_branch" -f base=main -F body=@"$body_file" --jq .html_url
+)
+```
+
 ### マージの経路
 
-- `main` へのマージは、NDF の工程のマージ（`develop` からの昇格、スプリントのデプロイの工程の `release-merge`、またはマージの工程と同じ形の `ndf ci merge --pr <番号> --approved-head <承認した HEAD> --approved-base main`）だけで行う。GitHub の画面や人の端末からマージしない。`main` への直の push・強制 push・削除は、ルールセットが拒む。画面や API からのマージは、必須の CI が通っていれば GitHub が許すので、マージ専用のアカウント（[#199](https://github.com/devbasex/nd-factory/issues/199)）が入るまでは止まらない
+- `main` へのマージは、NDF の工程のマージ（上の順 4 の `ndf release-steps merge`、`develop` からの昇格、スプリントのデプロイの工程の `release-merge`、またはマージの工程と同じ形の `ndf ci merge --pr <番号> --approved-head <承認した HEAD> --approved-base main`）だけで行う。GitHub の画面や人の端末からマージしない。`main` への直の push・強制 push・削除は、ルールセットが拒む。画面や API からのマージは、必須の CI が通り、承認がそろえば GitHub が許すので、マージ専用のアカウント（[#199](https://github.com/devbasex/nd-factory/issues/199)）が入るまでは止まらない
 - 昇格の後は、`main` を `develop` へ取り込む Pull Request をマージコミットでマージする。NDF の昇格の方式は、この Pull Request を作ってマージする。取り込まないと、次の昇格が `main` のルールセットの「最新の取り込み」を満たせない
 - エージェントが直接打つ `gh pr merge` は、NDF の監視（hook の `merge-production`）が止める。監視は打った作業場所の `.ndf/project.json` を読むので、反映先の一覧を切り替える前の設定を持つ作業場所では止まらない。切り替えが `main` に入った後は、メインディレクトリと開いているすべての作業場所へ `main` を取り込む。取り込みが済むまでは、`main` へのマージを工程のマージだけで行う
 - 設計 PR と、クローズ・マージの工程の Pull Request は、工程のステップ（`design-merge`、`approve-merge` の後の `merge`）にマージさせない。これらのステップは承認した HEAD とマージ先を受けないので、承認の後にマージ先が変わると承認の証跡を照らさずにマージし得る。持ち主の承認の後は、承認したときの提示（`presented-merge.json` の `head`・`base`）を `--approved-head`・`--approved-base` に渡した `ndf ci merge` でマージする。工程ごとの細かな順序は、[#166 の設計](../../issues/issue-166-design.md)の決定 10 の「切り替えの後の設計 PR」と、「影響と危険」の「クローズとマージの工程で、承認した対象だけをマージする」にある
