@@ -4,9 +4,9 @@
 
 関数の数は、新設が 43、シグネチャか責務を変える既存の関数が 7 である。新設が 2 つ以上あるため、別ファイルにしている。
 
-この設計は、全体の詳細設計（[認証](../docs/design/detail.md#認証)・[操作の振り分け](../docs/design/detail.md#操作の振り分け)）が決めた形を変えない。変えるのは次の 2 点だけで、実装を終えた後に確定仕様へ書き直すとき、全体の詳細設計の `verifyLoginToLink` の戻り値と `AuthReaders.cognitoIdentity` の戻り値へ同じ項目を足す。
+この設計は、全体の詳細設計（[認証](../docs/design/detail.md#認証)・[操作の振り分け](../docs/design/detail.md#操作の振り分け)）が決めた形を変えない。変えるのは次の 2 点だけである。実装を終えた後に確定仕様へ書き直すとき、この 2 点を全体の詳細設計の `verifyLoginToLink` の戻り値と `AuthReaders.cognitoIdentity` の戻り値へ書き足す。
 
-- 検証済みのメールアドレスの印 `emailVerified` を、つなぐ主体と IdP の主体の読みに足す
+- 検証済みのメールアドレスの印 `emailVerified` を、`verifyLoginToLink` の戻り値と `AuthReaders.cognitoIdentity` の戻り値に足す
 - 表示の名前 `accountLabel` を、小文字へそろえた値にする
 
 ## 地図
@@ -44,7 +44,7 @@ apps/web/src/
 | パス | 種類 | 役割 | 依存する先 | モジュール | 新設・変更する関数 |
 | --- | --- | --- | --- | --- | --- |
 | `packages/core/src/auth/verify-login-link.ts` | 新設 | つなぐログインの token を照合する | `authenticate.ts` の型・`tokens.ts` | `verify-login-link` | `verifyLoginToLink`（新設） |
-| `packages/core/src/auth/authenticate.ts` | 変更 | Cognito の管理ポートの型を足し、結ぶ主体に 2 項目を足す | `tokens.ts` | `authenticate` | `loginOf`（変更）。型 `CognitoAdmin`・`CognitoLogin`・`AuthReaders.cognitoIdentity` |
+| `packages/core/src/auth/authenticate.ts` | 変更 | Cognito の管理ポートの型を足し、`CognitoLogin` に 2 項目を足す | `tokens.ts` | `authenticate` | `loginOf`（変更）。型 `CognitoAdmin`・`CognitoLogin`・`AuthReaders.cognitoIdentity` |
 | `apps/api/src/modules/users/index.ts` | 新設 | 利用者の 7 操作のハンドラーを組む | `sessions.ts` ほか | `users` | `createUserHandlers`（新設） |
 | `apps/api/src/modules/users/readers.ts` | 新設 | 認証が読む 3 つの読み手 | `contracts/rows/users`・`CognitoAdmin` | `users/readers` | `createAuthReaders`（新設） |
 | `apps/api/src/modules/users/cognito-admin.ts` | 新設 | Cognito の SDK を 3 呼び出しのポートへ包む | `@aws-sdk/client-cognito-identity-provider` | `users/cognito-admin` | `createCognitoAdmin`（新設） |
@@ -96,7 +96,7 @@ apps/web/src/
 | `loginLinksCreateHandler` | `modules/users/link.ts` | 新設 | `(deps: UserModuleDeps) => Handler` | `open` の流れの行を書き、Cognito の認可の URL を返す |
 | `loginsCreateHandler` | `modules/users/link.ts` | 新設 | `(deps: UserModuleDeps) => Handler` | 交換のアイテムは流れの行を `verified` へ、確定のアイテムは結びを書く |
 | `loginsDeleteHandler` | `modules/users/unlink.ts` | 新設 | `(deps: UserModuleDeps) => Handler` | Cognito を 3 回呼んでから、`buildUnlink` の書き込みを返す |
-| `loginOf` | `packages/core/src/auth/authenticate.ts` | 変更 | `(claims: CognitoClaims, deps: AuthDeps) => Promise<CheckResult<CognitoLogin>>` | 結ぶ主体に `accountLabel`・`emailVerified` を載せる。シグネチャは変えない |
+| `loginOf` | `packages/core/src/auth/authenticate.ts` | 変更 | `(claims: CognitoClaims, deps: AuthDeps) => Promise<CheckResult<CognitoLogin>>` | `CognitoLogin` に `accountLabel`・`emailVerified` を載せる。シグネチャは変えない |
 
 - `buildRelink` の `RelinkRead`
   - 事前条件: ハンドラーが一意の行・その利用者のログインの組・前の対応の行・利用者の行を強い整合で読み、行の版（`stored`）を持っている
@@ -121,7 +121,7 @@ apps/web/src/
 | `usersUpdateHandler` | 読んだ `version` が古い | 並んだ更新 | `replaceIfVersion` の条件の外れ | 呼び出し元へ返す | アイテムの 409 `version_mismatch` | 読み直して送り直す |
 | `loginsDeleteHandler` | 利用者プールの呼び出しの失敗 | 障害・権限 | `CognitoAdmin` の例外（`UserNotFoundException` を除く） | 止める（行を書かず例外を投げる） | リクエスト全体の 503 `unavailable` | 行は変わらない。同じ冪等キーで最初からやり直せる |
 | `loginsDeleteHandler` | 最後のログイン | `login_count` が 1 | 利用者の行の読み | 呼び出し元へ返す | アイテムの 409 `last_login` | 何も変わらない |
-| `loginsDeleteHandler` | `AdminGetUser` が利用者を返さない・別の `sub` を返す | 利用者プールの利用者が先に消えた | 呼び出しの結果 | 既定値で続ける（残る 2 つを呼ばずに行を消す） | 成功 | 再実行しても同じ結果 |
+| `loginsDeleteHandler` | `AdminGetUser` が利用者を返さない・別の `sub` を返す | 利用者プールの利用者が先に消えた | 呼び出しの結果 | 失敗とせず続ける（残る 2 つを呼ばずに行を消す） | 成功 | 再実行しても同じ結果 |
 | `loginsDeleteHandler` | 確定のトランザクションが外れた | 並んだ書き込み | `onConflict: "rebuild"` | 再試行（`dispatch` が呼び直す。読み直した `login_count` で判定する） | 呼び直しの結果 | 呼び直しは `AdminGetUser` が利用者を返さず、Cognito を再び消さない |
 | `loginsCreateHandler` | 流れの行の照合の外れ・期限切れ・`code` の交換の失敗 | 流れを外れた戻り | 流れの行の読みと `verifyLoginToLink` | 呼び出し元へ返す | アイテムの 409 `link_invalid`・`already_linked`・`account_unidentifiable`・`state_mismatch` | 結ばない。流れを始め直せる |
 | `loginLinksCreateHandler` | 連携を有効にしていない IdP | 設定の値が無い | `config.linkIdps` の照合 | 呼び出し元へ返す | アイテムの 409 `link_invalid` | 何も書かない |
@@ -218,7 +218,7 @@ apps/web/src/
   - 副作用: DynamoDB の強い整合の読み
 - `invitationsAcceptHandler`
   - 事前条件: 主体は `human`
-  - 事後条件: 招待を受けても `version` を上げない。一致しないとき、招待が無いときと同じアイテムの 404 `not_found` を返す
+  - 事後条件: 招待を受けても、チームの行の `version` を上げない。一致しないとき、招待が無いときと同じアイテムの 404 `not_found` を返す
   - 副作用: 受ける人のログインの組を読む
 
 ### 異常系の処理
@@ -352,7 +352,7 @@ apps/web/src/
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
-| `usersTableRecreated` | `infra/lib/deploy-guard.ts` | 新設 | `(deployed: unknown, next: unknown, usersTable: { logicalId: string }) => boolean` | 反映が既にある `db-users` を作り直すかを、反映中のテンプレートと次のテンプレートから判定する |
+| `usersTableRecreated` | `infra/lib/deploy-guard.ts` | 新設 | `(deployed: unknown, next: unknown, usersTable: { logicalId: string }) => boolean` | 反映済みのテンプレートにある `db-users` が、次のテンプレートで置き換えか削除になるかを判定する |
 | `checkUsersTableEmpty` | `infra/lib/deploy-guard.ts` | 新設 | `(config: GuardConfig, aws: AwsCli) => Promise<void>` | `db-users` の IdP の主体の一意の行を数え、1 行でもあれば投げる |
 | `runDeployGuard` | `infra/lib/deploy-guard.ts` | 変更 | `(dir: string, env: Record<string, string \| undefined>, aws: AwsCli) => Promise<void>` | 既存の検査の後に、`usersTableRecreated` が真のときだけ `checkUsersTableEmpty` を打つ |
 | `AppStack` のコンストラクター | `infra/lib/app-stack.ts` | 変更 | `(scope: Construct, id: string, props: AppStackProps)` | 4 つの表・`api-fn`・18 の経路・Cognito の管理の権限を足し、古い表の定義を残して関数からの参照だけを外す。HTTP API の JWT オーソライザーは足さない |
@@ -414,7 +414,7 @@ apps/web/src/
 | `boot` | `apps/web/src/app/boot.ts` | 変更 | `(deps: BootDeps) => Promise<BootState>` | token をメモリだけに置き、`createSession` が成功した後に `confirmSignin` で控えを置き、`users.get` へ進む。古い控えは読まずに消す |
 | `confirmSignin` | `apps/web/src/offline/login-store.ts` | 変更 | `(userId: string) => Promise<void>` | 控えに `form_version` を書く |
 | `readSession` | `apps/web/src/offline/login-store.ts` | 変更 | `() => Promise<{ userId: string; refreshExpiresAt: number } \| null>` | `form_version` が今の版と違う控えを、読まずに消して `null` を返す |
-| `unlinkOutcomeOf` | `apps/web/src/offline/unlink-outcome.ts` | 新設 | `(first: UnlinkFirstResponse) => { stage: "check_session" \| "sent"; reason: string \| null }` | 照合で最初に受けた `logins.delete` の応答から、フラグの段と `unlink_reason` を決める |
+| `unlinkOutcomeOf` | `apps/web/src/offline/unlink-outcome.ts` | 新設 | `(first: UnlinkFirstResponse) => { stage: "check_session" \| "sent"; reason: string \| null }` | 照合（再起動の後に同じ冪等キーで `logins.delete` を送り直す動き）で最初に受けた応答から、フラグの段と `unlink_reason` を決める |
 | `resumeActionOf` | `apps/web/src/offline/unlink-outcome.ts` | 新設 | `(flag: { stage: "check_session" \| "sent" }) => "check_session" \| "resend_unlink"` | 再開の最初の動きを、フラグの段だけで決める |
 | `readFlag` | `apps/web/src/offline/signout-flag.ts` | 新設 | `() => Promise<SignoutFlag \| null>` | 途中のフラグを読む |
 | `updateFlag` | `apps/web/src/offline/signout-flag.ts` | 新設 | `(update: (flag: SignoutFlag) => SignoutFlag) => Promise<SignoutFlag>` | 段・`unlink_reason`・結果を 1 回の書き込みで更新する |
@@ -437,7 +437,7 @@ apps/web/src/
 | --- | --- | --- | --- | --- | --- | --- |
 | `createSession` | 401 | token の期限・利用者プールに利用者が無い | 応答の状態 | 呼び出し元へ返す（`unauthorized`） | サインインの画面に「サインインを終えられませんでした。もう一度サインインしてください」。token はメモリから捨てる | 端末には何も置かない。サインインし直せる |
 | `createSession` | 409・503・通信の失敗 | 競合・障害 | 応答の状態 | 呼び出し元へ返す（`error`） | 同じ告知か、つながっていないときの案内 | 控えを置かない。同じ冪等キーで送り直せる |
-| `readSession` | 古い形の控え | 前のバージョンの画面が置いた | `form_version` の比べ | 既定値で続ける（消して `null`） | サインインの画面 | 控えを消すだけで再実行しても同じ |
+| `readSession` | 古い形の控え | 前のバージョンの画面が置いた | `form_version` の比べ | 失敗とせず続ける（消して `null`） | サインインの画面 | 控えを消すだけで再実行しても同じ |
 | `updateFlag` | IndexedDB に書けない | 容量・拒否 | 書き込みの失敗 | 止める（次の段へ進まない） | 「サインアウトを続けられません。もう一度試してください」 | フラグは前の段のまま。再実行できる |
 | `runUnlinkCurrent` | 外しの照合の応答が 401・429・503・通信の失敗 | 一時の失敗 | 応答の状態 | 再試行（`sent` のまま、同じ冪等キーで送り直す） | 「確認中」 | 再実行できる |
 | `handleLinkReturn` | `error` つきの戻りか `code` が無い | 利用者の拒否・IdP のエラー | 検索の値 | 呼び出し元へ返す | 画面の文書のとおりの 2 つの告知 | キャッシュを消す。始め直せる |
