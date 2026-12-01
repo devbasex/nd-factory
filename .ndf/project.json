@@ -220,7 +220,7 @@
     ],
     "approval": {
       "target": "release_pr",
-      "via": "review"
+      "via": "gate"
     },
     "merge": {
       "actor": "ndf",

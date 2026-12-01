@@ -85,7 +85,7 @@ aws cloudformation describe-stack-events --profile <profile> \
 
 ## リリース用の GitHub App
 
-このリポジトリ（nd-factory）の `main` 宛ての Pull Request を、持ち主と違う名義で作るための App である。製品の機能が使う上の GitHub App とは別に作り、使い回さない。自分で設置する人には要らない。使い方は[反映の手順書の「main 宛ての Pull Request の作成と承認」](pipeline-approval.md#main-宛ての-pull-request-の作成と承認)にある。
+このリポジトリ（nd-factory）の Pull Request を、持ち主と違う名義で作るための App である。製品の機能が使う上の GitHub App とは別に作り、使い回さない。自分で設置する人には要らない。今の[リリースの手順](pipeline-approval.md#main-へのマージの承認とマージ)は、持ち主が会話で承認するので、この App を使わない。GitHub のレビューで承認する形（`approval.via: review`）へ戻すときは、持ち主が自分の Pull Request を Approve できないので、この App の名義で `main` 宛ての Pull Request を作る。
 
 | 項目 | 値 |
 | --- | --- |
@@ -94,5 +94,5 @@ aws cloudformation describe-stack-events --profile <profile> \
 | インストール先 | このリポジトリだけ |
 | App ID と秘密鍵の置き場 | AI が作業する環境の、リポジトリの外の `~/.config/nd-factory-release/`（`app-id` と `private-key.pem`）。ディレクトリは 700、ファイルは 600。値はリポジトリ・課題に書かない |
 
-秘密鍵を AI が読める場所に置くので、AI はこの App の権限を使える。この App は `main` を更新できず（Contents は読み取りだけ）、`main` へのマージは持ち主の承認の後に行う。権限の追加と、秘密鍵の発行の確定は、持ち主に見せてから行う。秘密鍵を作り直したときは、使わない鍵を削除する。
+秘密鍵を AI が読める場所に置くので、AI はこの App の権限を使える。この App は `main` を更新できない（Contents は読み取りだけ）。権限の追加と、秘密鍵の発行の確定は、持ち主に見せてから行う。秘密鍵を作り直したときは、使わない鍵を削除する。
 
