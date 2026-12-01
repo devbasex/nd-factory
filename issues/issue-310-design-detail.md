@@ -171,7 +171,7 @@ docs/specifications/
 | `label` | 値 | 同上 | 同じ要素を ` / ` でつないだ、表示のための文字列 |
 | `ran` / `ms` | 値 | 同上 | `results` が 1 件以上か / `results` の `duration` の合計（ミリ秒） |
 | `ShardReport` | 型（export する） | 同上 | `{ name: string; tests: readonly ReportedTest[] }`。`name` は報告のファイルのパス |
-| `Reconciliation` | 型（export する） | 同上 | `{ total; missing; duplicated; unknown; shards; statuses }`。`total` は一覧の件数、`missing`・`duplicated`・`unknown` は `label` の並び、`shards` はシャードごとの `{ name; count; ms }`、`statuses` は `status` ごとの件数 |
+| `Reconciliation` | 型（export する） | 同上 | `{ total; missing; duplicated; unknown; shards; statuses }`。`total` は一覧の件数、`missing`・`duplicated`・`unknown` は `label` の並び、`shards` はシャードごとの `{ name; count; ms }`、`statuses` は `status` ごとの件数。`statuses` は、シャードの報告のテスト 1 件ごとに、その `status` の値（成功・スキップなど）を数えた件数 |
 | `REPORT` | 定数（zod の形） | 同上 | `suites[]`（`title`・`specs[]`・`suites?[]`）、`specs[]`（`title`・`file`・`tests[]`）、`tests[]`（`projectName`・`status`・`results[]`）、`results[]`（`duration`）だけを求め、ほかの鍵は読まない |
 | `ReportSuite` | 型（export しない） | 同上 | `REPORT` から `z.infer` で作る、1 つの suite の形 |
 
@@ -307,7 +307,7 @@ docs/specifications/
 | `leak-scan.integration.test.ts` | nd-factory の規則、既定の規則、履歴の探し、gitleaks の生の出力、読めずに飛ばした対象、除外の拒み、生の出力を伏せた知らせ、サービスの token、絞った許可 | 40 | 18.0 |
 | `leak-scan-secret.integration.test.ts` | 木の取り出し、履歴の取り出し、秘密を使う探し、取り出した木と履歴の探し | 70 | 44.3 |
 | `leak-scan-tree.integration.test.ts` | 今の木の探し直し、道具の版の確かめ、名前で外すファイル | 36 | 48.8 |
-| `leak-scan-binary.integration.test.ts` | 履歴のバイナリと読み終えたことの確かめ | 29 | 49.7 |
+| `leak-scan-binary.integration.test.ts` | 履歴のバイナリと読み終えたことの確かめ（1 つの `describe` の題） | 29 | 49.7 |
 | `leak-scan-archive.integration.test.ts` | アーカイブと圧縮ファイル | 21 | 38.1 |
 | 合計 | 18 個の `describe` | 196 | 198.9 |
 
@@ -335,7 +335,7 @@ docs/specifications/
 | 5 つのテストのファイル（別のワーカー） | 一時のディレクトリ | `mkdtempSync` が、重ならない名前を作る。テストの中の git のリポジトリも、すべて一時のディレクトリに作る | ファイルごとに独立している。落ちたファイルだけを打ち直せる |
 | 同上 | 作業場所の `tools/checks/` と `.gitleaks.toml` | 読むだけで、書かない | — |
 | 同上 | `process.env` と、今のディレクトリ | どのテストも書き換えない（子のプロセスに、組み立てた値を渡す） | — |
-| `support/leak-scan.ts` の最上位の `useTempTree` と `beforeAll` | 読み込んだファイルの後片付けの登録 | Vitest の既定（`isolate: true`）が、ファイルごとに部品を読み直すので、どのファイルにも登録される | `--no-isolate` では、2 つ目のファイルで後片付けが登録されない。作り物の 2 つのファイルで、既定では通り、`--no-isolate` では落ちることを確認した（2026-12-01）。`vitest.integration.config.ts` に `isolate: false` を足さない |
+| `support/leak-scan.ts` の最上位の `useTempTree`（`support/temp-tree.ts` の関数）の呼び出しと `beforeAll` | 読み込んだファイルの後片付けの登録 | Vitest の既定（`isolate: true`）が、ファイルごとに部品を読み直すので、どのファイルにも登録される | `--no-isolate` では、2 つ目のファイルで後片付けが登録されない。作り物の 2 つのファイルで、既定では通り、`--no-isolate` では落ちることを確認した（2026-12-01）。`vitest.integration.config.ts` に `isolate: false` を足さない |
 
 ### 単体テストの観点
 
@@ -360,7 +360,7 @@ docs/specifications/
 | `judgeStatus` | 同上 | 新設 | `(run: string, result: string) => number \| null` | 判定の手順の `run` を、シャードの結果の値を渡して実行し、終了コードを返す |
 | `concurrencyViolations` | 同上 | 新設 | `(workflow: LoadedWorkflow) => string[]` | 新しい push で古い実行を取り消す形かを確認し、外れた所を `concurrency#<印>` で返す |
 | `integrationFiles` | 同上 | 新設 | `(root: string) => string[]` | `tools/test/` の下の `*.integration.test.ts` を、ルートからの相対のパスで並べる |
-| `integrationJobs` | 同上 | 新設 | `(workflows: LoadedWorkflow[], files: string[]) => Record<string, string[]>` | 結合テストのファイルごとに、実行するジョブを `<パス>#jobs.<鍵>` の並びで返す |
+| `integrationJobs` | 同上 | 新設 | `(workflows: LoadedWorkflow[], files: string[]) => Record<string, string[]>` | 結合テストのファイルごとに、実行するジョブを、ワークフローのファイルのパスと `jobs` の鍵をつないだ `<ワークフローのパス>#jobs.<鍵>` の並びで返す（返す辞書の鍵は、結合テストのファイルのパス） |
 | `pullRequestChecks` | 同上 | 変更 | `(workflows: LoadedWorkflow[]) => string[]`（変えない） | これまでは、`NOT_REQUIRED_JOBS` の鍵だけを除いていた。この設計では、`shardGroups` が返す matrix のジョブも除く |
 
 - `judgeStatus`
@@ -396,7 +396,7 @@ docs/specifications/
 | 印 | 当たる条件 |
 | --- | --- |
 | `jobs.<shard>#total` | `SHARD_TOTAL` が `${{ strategy.job-total }}` でない、`SHARD_INDEX` が `${{ matrix.shard }}` でない、`run` に `--shard="$SHARD_INDEX/$SHARD_TOTAL"` が無い |
-| `jobs.e2e#executed` | `run` に `executed-tests-cli.ts --list ` で始まり `--report ` を含む行が無い |
+| `jobs.e2e#executed` | `run` に、`executed-tests-cli.ts --list ` を含み、同じ行に `--report ` も含む行が無い |
 | `jobs.e2e#timings` | `run` に `merge-timings-cli.ts --all --ci-run ` を含む行が無い |
 
 `concurrencyViolations` は次の印を返す。
@@ -449,8 +449,8 @@ docs/specifications/
 | `e2eGateViolations` | 今の `ci.yml` で空。`shard` の並びを 2 つ・4 つに変えても空 | — | 総数を `3` と書く（`#total`）。突き合わせの手順を外す（`#executed`）。集める手順を外す・`--all` を外す（`#timings`）。`needs` を外す（`#needs`） |
 | `judgeStatus` | `ci.yml` から読んだ `run` で、`success` が 0 | 空の値が 0 以外 | `failure`・`cancelled`・`skipped` の 3 つを、別々のテストで 0 以外と確認する。判定を `[[ "$SHARD_RESULT" != "failure" ]]` に変えた作り物では `skipped` が 0 になり、違いが見える |
 | `concurrencyViolations` | 今の `ci.yml` で空 | — | `cancel-in-progress` を消す（`#cancel`）。グループに `github.run_id` を足す（`#group`）。`concurrency` を消す（両方） |
-| `integrationFiles` | 一時の木に置いた結合テストのファイルを並べる。実在のファイルの数には依存させない（Task 1 の時点では `leak-scan` と `workflow-audit` の 2 つだけなので） | 一時の木で、下の階層のファイルも並べる | 無いディレクトリで例外 |
-| `integrationJobs` | 一時の木と、`ci.yml` の写しで、結合テストのファイルがそれぞれちょうど 1 つのジョブで実行される。実在の木では、そのときにあるファイルがすべて 1 つのジョブで実行される（個数は固定しない）。分割後の 6 ファイル（`leak-scan` の 5 つと `workflow-audit` の 1 つ）を数える確認は、実装計画の Task 10 で行う | 語の無い `npm run test:integration` は、すべてのファイルを実行すると数える | 名前が `leak-scan` を含まないファイルを足すと 0 件。`leak-scan` を 2 つのジョブで実行すると 2 件 |
+| `integrationFiles` | 一時の木に置いた結合テストのファイルを並べる。実在のファイルの数には依存させない（実装の最初の段階では `leak-scan` と `workflow-audit` の 2 つだけなので） | 一時の木で、下の階層のファイルも並べる | 無いディレクトリで例外 |
+| `integrationJobs` | 一時の木と、`ci.yml` の写しで、結合テストのファイルがそれぞれちょうど 1 つのジョブで実行される。実在の木では、そのときにあるファイルがすべて 1 つのジョブで実行される（個数は固定しない）。分割後の 6 ファイル（`leak-scan` の 5 つと `workflow-audit` の 1 つ）を数える確認は、[実装計画](./issue-310-plan.md)の Task 10（実装の最後の段階）で行う | 語の無い `npm run test:integration` は、すべてのファイルを実行すると数える | 名前が `leak-scan` を含まないファイルを足すと 0 件。`leak-scan` を 2 つのジョブで実行すると 2 件 |
 | `pullRequestChecks` | 今の定義で、必須のチェック 7 つと等しい。`shard` の並びを 2 つ・4 つに変えても等しい | — | matrix のジョブを `needs` から外すと、「 (行列の値つき)」の付いた名前が加わる。既存の、`leak-check-push` と `extra` のテストは変えずに通る |
 
 既存の権限・資格情報の語・`leakJobViolations` のテストは、条件も期待も変えない。
