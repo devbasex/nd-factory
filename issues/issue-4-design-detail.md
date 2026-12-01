@@ -78,7 +78,7 @@ apps/web/src/
 
 ### 関数の仕様
 
-型の定義: `UserModuleDeps = { cognito: CognitoAdmin; clock: Clock; config: UserModuleConfig }`。`UserModuleConfig` は、Cognito の認可・トークンの端点の URL・アプリのクライアントの ID・画面のオリジン・IdP の名前の対応・連携を有効にする IdP と `prompt` の値を持ち、`api-fn.ts` が環境変数から 1 回組む。
+型の定義: `UserModuleDeps = { cognito: CognitoAdmin; clock: Clock; config: UserModuleConfig }`。`UserModuleConfig` は、Cognito の認可・トークンの端点の URL・アプリのクライアントの ID・画面のオリジン・IdP の名前の対応・連携を有効にする IdP と `prompt` の値を持ち、`api-fn.ts` が環境変数から 1 回組む。環境変数の名前と値の形は「内部のデータと定数」の表が決める。
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
@@ -144,7 +144,23 @@ apps/web/src/
 | --- | --- | --- | --- |
 | `UserModuleConfig` | 型 | `modules/users/index.ts` | 上の型の定義のとおり。環境変数から `api-fn.ts` が組む |
 | `CognitoAdmin` | 型（ポート） | `packages/core/src/auth/authenticate.ts` | `getUser(username)`・`globalSignOut(username)`・`deleteUser(username)` の 3 つ。`getUser` は `sub`・`identities`・`email`・`email_verified` を返し、利用者が無ければ `null` |
+| 環境変数の名前 | 名前 | `infra/lib/naming.ts`（`apiEnvNames` を 1 か所だけ持つ。`app-stack.ts` と `defaultApiDeps` は文字列を直に書かず、これを読む） | 下の表のとおり |
 | `LOGIN_LINK_TTL_MS` | 定数 | `packages/core/src/auth/authenticate.ts`（既存） | 600,000。流れの行の期限。この設計は値を変えない |
+
+`api-fn` の環境変数（設定するのは `app-stack.ts`、読むのは `defaultApiDeps`。表の名前の環境変数は既存の `tableEnvOf` のまま）:
+
+| 名前 | 値の形 | 読む先 |
+| --- | --- | --- |
+| `COGNITO_USER_POOL_ID` | 利用者プールの ID | `createCognitoCheck`・管理ポート |
+| `COGNITO_APP_CLIENT_ID` | アプリのクライアントの ID | `createCognitoCheck`・`UserModuleConfig` |
+| `COGNITO_AUTHORIZE_URL` | 認可の端点の URL（https） | `UserModuleConfig` |
+| `COGNITO_TOKEN_URL` | トークンの端点の URL（https） | `UserModuleConfig` |
+| `WEB_ORIGIN` | 画面のオリジン（https の origin。末尾の `/` 無し） | `UserModuleConfig` |
+| `IDP_NAMES` | JSON。`{"google": "<Cognito での IdP の名前>", "github": "<同左>"}` | `UserModuleConfig` |
+| `ENABLED_IDPS` | 連携を有効にする IdP をコンマで区切った文字列（例 `google,github`）。1 つ以上 | `UserModuleConfig` |
+| `LOGIN_PROMPT` | `prompt` の値。空なら付けない | `UserModuleConfig` |
+
+必須の値が無いか形が違うときは、`defaultApiDeps` が閉じた構成で組み、振り分けが 503 か 401 にする。
 
 ### 並行と排他
 
@@ -205,7 +221,7 @@ apps/web/src/
 | `seatsUpdateHandler`・`seatsDeleteHandler` | `modules/teams/seats.ts` | 新設 | `(deps) => Handler` | 持ち主が 0 人にならないときだけ、席の変更と削除を、チームの行の `version` とほかの持ち主の席の版を条件に確定する |
 | `invitationsListHandler` | `modules/teams/invitations.ts` | 新設 | `(deps) => Handler` | 招待を状態つきで返す |
 | `invitationsCreateHandler` | `modules/teams/invitations.ts` | 新設 | `(deps) => Handler` | 招待の行を `INVITATION_TTL_MS` の期限つきで書く |
-| `invitationsAcceptHandler` | `modules/teams/invitations.ts` | 新設 | `(deps) => Handler` | 受ける人のログインを読み、メールが一致し `open` のときだけ席と受けた印を書く |
+| `invitationsAcceptHandler` | `modules/teams/invitations.ts` | 新設 | `(deps) => Handler` | 受ける人のログインを読む。先に招待の行の有無と `emailMatches` を判定し、招待が無いか一致しなければ 404 `not_found` を返す。その後に状態を判定し、`open` のときだけ席と受けた印を書く。状態の 409 は一致した人にだけ返す |
 | `invitationsDeleteHandler` | `modules/teams/invitations.ts` | 新設 | `(deps) => Handler` | `open` と `expired` の招待に取り下げの印を書く |
 
 - `createSeatsOf`
@@ -218,7 +234,7 @@ apps/web/src/
   - 副作用: DynamoDB の強い整合の読み
 - `invitationsAcceptHandler`
   - 事前条件: 主体は `human`
-  - 事後条件: 招待を受けても、チームの行の `version` を上げない。一致しないとき、招待が無いときと同じアイテムの 404 `not_found` を返す
+  - 事後条件: 判定の順は、(1) 招待の行の有無と `emailMatches`、(2) `invitationStateOf` による状態。(1) で外れたら、招待が無いときと同じアイテムの 404 `not_found` を返す。受け済み・取り下げ済み・期限切れの 409 は (1) を通った後にだけ返し、招待の相手でない人には状態を知らせない。招待を受けても、チームの行の `version` を上げない
   - 副作用: 受ける人のログインの組を読む
 
 ### 異常系の処理
@@ -285,7 +301,7 @@ apps/web/src/
 | `ownersRemainAfter` | 持ち主が 2 人のときの変更と削除 | 持ち主 1 人・メンバーへの変更・メンバーの削除 | 持ち主 1 人を変える・外すと偽 |
 | `invitationStateOf` | 4 つの状態 | `expires_at` と同じ時刻・1 ミリ秒前と後 | 受け済みで期限切れは `accepted` |
 | `emailMatches` | 大文字小文字が違っても一致 | 検証済みが偽のログインだけの人 | 一致しない・ログインが無い |
-| `invitationsAcceptHandler` | 席と受けた印が書かれる | 期限の境 | 一致しないと 404・3 つの 409・同時の 2 つで 1 つだけ受ける |
+| `invitationsAcceptHandler` | 席と受けた印が書かれる | 期限の境 | 一致しないと 404・3 つの 409・同時の 2 つで 1 つだけ受ける。相手でない人が、受け済み・取り下げ済み・期限切れの招待で 404 になる（409 にならない） |
 | `seatsUpdateHandler`・`seatsDeleteHandler` | 変更・削除 | 持ち主が 2 人から 1 人になる | 最後の持ち主の 409・2 人が互いを外しても 1 人残る・席の無い人は 404 |
 | `teamsCreateHandler` | チームの行と持ち主の席 | 名前 100 字 | 名前が空 |
 | `createSeatsOf` | 席を役割つきで返す | 席が無ければ空 | 表に届かないと投げる |
@@ -325,7 +341,8 @@ apps/web/src/
 | `emailLabel`（zod。前後の空白を除き小文字へそろえ、1〜254 字） | `packages/contracts/src/rows/users.ts` | 新設。ログインの組の `account_label`・招待の `email`・`invitations.create` の入力が同じ定義を使う |
 | `account_label`・`email_verified` | `packages/contracts/src/rows/users.ts` | ログインの組へ足す。`account_label` は任意 |
 | `email` | `packages/contracts/src/rows/teams.ts` | 招待の行へ足す |
-| 5 つの理由のコード | `packages/contracts/src/operations/users.ts`・`teams.ts` | `last_login`・`last_owner`・`invitation_accepted`・`invitation_withdrawn`・`invitation_expired` を、操作ごとの理由の一覧へ足す。生成物は `npm run generate` で作り直す |
+| 5 つの理由のコード | `packages/contracts/src/operations/users.ts`・`teams.ts` | 下の表のとおり、操作ごとの理由の一覧へ足す。生成物は `npm run generate` で作り直す |
+| 理由のコードを足す操作 | 同上 | `logins.delete` は `last_login`。`seats.update`・`seats.delete` は `last_owner`。`invitations.accept` は `invitation_accepted`・`invitation_withdrawn`・`invitation_expired` の 3 つ。`invitations.delete` は `invitation_accepted`・`invitation_withdrawn` の 2 つ |
 | `idps` | `packages/contracts/src/web-config.ts` | 画面の設定へ足す。値は `("google" \| "github")[]`、1 つ以上 |
 | `PUT /v1/users` と `users-api.ts` | `packages/contracts/src/users-api.ts` | 削除する |
 
@@ -352,14 +369,14 @@ apps/web/src/
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
-| `usersTableRecreated` | `infra/lib/deploy-guard.ts` | 新設 | `(deployed: unknown, next: unknown, usersTable: { logicalId: string }) => boolean` | 反映済みのテンプレートにある `db-users` が、次のテンプレートで置き換えか削除になるかを判定する |
+| `usersTableRecreated` | `infra/lib/deploy-guard.ts` | 新設 | `(deployed: unknown, next: unknown, usersTable: { logicalId: string; tableName: string }) => boolean` | 反映済みのテンプレートにある `db-users`（論理 ID か物理名で探す）が、次のテンプレートで置き換えか削除になるかを判定する |
 | `checkUsersTableEmpty` | `infra/lib/deploy-guard.ts` | 新設 | `(config: GuardConfig, aws: AwsCli) => Promise<void>` | `db-users` の IdP の主体の一意の行を数え、1 行でもあれば投げる |
 | `runDeployGuard` | `infra/lib/deploy-guard.ts` | 変更 | `(dir: string, env: Record<string, string \| undefined>, aws: AwsCli) => Promise<void>` | 既存の検査の後に、`usersTableRecreated` が真のときだけ `checkUsersTableEmpty` を打つ |
 | `AppStack` のコンストラクター | `infra/lib/app-stack.ts` | 変更 | `(scope: Construct, id: string, props: AppStackProps)` | 4 つの表・`api-fn`・18 の経路・Cognito の管理の権限を足し、古い表の定義を残して関数からの参照だけを外す。HTTP API の JWT オーソライザーは足さない |
 
 - `usersTableRecreated`
   - 事前条件: `GuardConfig` に `usersTable: { logicalId: string; tableName: string }` を足し、`pipeline-stack.ts` が `naming.ts` から埋める
-  - 事後条件: 反映中のテンプレートに `usersTable.logicalId` の `AWS::DynamoDB::Table` が無ければ偽（失う行が無い）。あって次のテンプレートに無ければ真。どちらにもあるときは、`TableName`・`KeySchema`・`LocalSecondaryIndexes` のどれかが違えば真
+  - 事後条件: 反映中のテンプレートの `AWS::DynamoDB::Table` のうち、論理 ID が `usersTable.logicalId` と一致するもの、または `TableName` が `usersTable.tableName` と一致するものを探す（論理 ID だけで探さない。論理 ID や物理名を変える反映では、`naming.ts` の値は次の側の新しい値で、反映中のテンプレートには無いため）。どちらでも見つからなければ偽（失う行が無い）。見つかった表それぞれについて、次のテンプレートに、同じ論理 ID・同じ `TableName`・同じ `KeySchema`・同じ `LocalSecondaryIndexes` の表が無ければ真
   - 副作用: 無し
 - `checkUsersTableEmpty`
   - 事前条件: `aws` は AWS CLI を呼ぶ関数。反映のロールが `dynamodb:Scan` を持つ
@@ -398,7 +415,7 @@ apps/web/src/
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
-| `usersTableRecreated` | 同じ定義は偽・論理 ID が消えると真・`TableName` か `KeySchema` が変わると真 | 反映中のテンプレートに表が無ければ偽 | 形が違うと投げる |
+| `usersTableRecreated` | 同じ定義は偽・論理 ID だけを変えると真・`TableName` だけを変えると真・`KeySchema` が変わると真 | 反映中のテンプレートに論理 ID の表も `tableName` の表も無ければ偽 | 形が違うと投げる |
 | `checkUsersTableEmpty` | 0 行で通る・表が無くても通る | 1 行で止まる | 読めないと止まる |
 | `AppStack` | 合成の差分に古い表を消す行が無い・`db-users` が別の論理 ID・経路が 18・JWT オーソライザーが無い | 古い表の論理 ID | 古い表の論理 ID を変えると落ちる |
 

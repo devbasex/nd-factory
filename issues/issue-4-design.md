@@ -87,7 +87,8 @@ API の経路は操作の表の 18 経路で、`PUT /v1/users` は無くなる�
 | --- | --- | --- |
 | `last_login`（409） | `logins.delete` | 結んでいるログインが 1 つだけ |
 | `last_owner`（409） | `seats.update`・`seats.delete` | 持ち主が 1 人だけの席をメンバーにする・外す |
-| `invitation_accepted`・`invitation_withdrawn`・`invitation_expired`（409） | `invitations.accept` | 招待が、受け済み・取り下げ済み・期限切れ |
+| `invitation_accepted`・`invitation_withdrawn`・`invitation_expired`（409） | `invitations.accept`（3 つとも） | 招待が、受け済み・取り下げ済み・期限切れ |
+| `invitation_accepted`・`invitation_withdrawn`（409） | `invitations.delete` | 招待が、受け済み・取り下げ済み |
 
 検査は `npm run generate`（生成物の差）と、操作の表と画面・MCP・API の対応を照らす検査（I14）が行う。
 
