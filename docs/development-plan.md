@@ -17,6 +17,7 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 
 | 短い名前 | ディレクトリ |
 | --- | --- |
+| ci | `.github/workflows/` |
 | contracts | `packages/contracts/` |
 | core | `packages/core/` |
 | api | `apps/api/` |
@@ -34,6 +35,7 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 
 | 段 | 作業 | 課題 | 題 | 先に要る作業 | 触る場所 | 備考 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 1 | `ci-parallel` | [#310](https://github.com/devbasex/nd-factory/issues/310) | CI: e2e・check・leak-check を分けて並列に実行し、必須のチェックがそろうまでを 5 分以内にする | 無し | ci・tools・web | **優先度が高く、最初に流す**（持ち主、2026-12-01）。開発の基盤の作業で、段の受け入れ条件には含まれない。すべての Pull Request の CI の待ちを縮めるため、段 1 の先頭に置く。触る場所が重なる作業は、この後に流す |
 | 1 | `screens` | [#28](https://github.com/devbasex/nd-factory/issues/28) | 機能の画面: F1〜F20・F24・F25 の画面を、ダミーデータで通しで操作できる | 無し | contracts・web | 画面の実装は `develop` に入り、課題は開いている。残りを終えてから、API をつなぐ作業を始める |
 | 1 | `transport` | [#92](https://github.com/devbasex/nd-factory/issues/92) | 設計: 生成した画面の呼び出しが送る通信の部品の置き場と送り先が決まっていない | `screens` | contracts・core・web<br>platform.md・detail.md | — |
 | 1 | `github-idp` | [#86](https://github.com/devbasex/nd-factory/issues/86) | GitHub のサインイン: Cognito が GitHub を OIDC の IdP として直に受けられないため、仲介する OIDC の IdP を決める | 無し | api・infra<br>platform.md・api.md | — |
@@ -128,7 +130,7 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 
 | 段 | 見込みの並列度 | 同時に流せる作業の例 |
 | --- | --- | --- |
-| 1 | 2 | `sessions-design`、`cdn-rewrite` |
+| 1 | 2 | `ci-parallel`、`cdn-rewrite` |
 | 2 | 2 | `progress-db`、`dispatch-design` |
 | 3 | 1 | 無し（1 つずつ） |
 | 4 | 1 | 無し（1 つずつ） |
