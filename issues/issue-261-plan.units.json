@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "issues": [261],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "全体の開発計画を書き AGENTS.md からたどれるようにする",
+      "files": ["docs/development-plan.md", "AGENTS.md", "docs/design-process/issue-24/plan.md", "docs/design-process/issue-24/README.md"],
+      "lines": 320,
+      "criteria": ["261:9", "261:11", "261:12", "261:13"],
+      "after": []
+    },
+    {
+      "id": "T2",
+      "title": "並列開発計画とスプリント実行計画を作り検査を通す",
+      "files": [],
+      "lines": 0,
+      "criteria": ["261:14", "261:15", "261:16"],
+      "after": ["T1"]
+    },
+    {
+      "id": "T3",
+      "title": "overview.md を組み直し利用者と場面を要求仕様書へのリンクにする",
+      "files": ["docs/design/overview.md", "docs/design-process/issue-24/how-designed.md", "docs/design/platform.md", "docs/design/screens.md"],
+      "lines": 260,
+      "criteria": ["261:5"],
+      "after": ["T1"]
+    },
+    {
+      "id": "T4",
+      "title": "見直しの決定を残し承認された MVV の改訂と持ち主の決定を反映する",
+      "files": ["docs/design/decisions.md", "docs/requirements.md", ".ndf/mvv.md", ".ndf/mvv.json"],
+      "lines": 120,
+      "criteria": ["261:1", "261:2", "261:3", "261:4", "261:6"],
+      "after": []
+    },
+    {
+      "id": "T5",
+      "title": "API・実行・手元のマシンの文書の外部の調査を末尾へ移す",
+      "files": ["docs/design/api.md", "docs/design/execution.md", "docs/design/machine.md"],
+      "lines": 340,
+      "criteria": [],
+      "after": ["T1"]
+    },
+    {
+      "id": "T6",
+      "title": "残りの文書の節の順をそろえ詳細設計書へのリンクを向け直す",
+      "files": [
+        "docs/design/organizer.md",
+        "docs/design/platform.md",
+        "docs/design/screens.md",
+        "docs/design/data.md",
+        "docs/specifications/contracts-and-core.md",
+        "docs/design-process/issue-1/design.md",
+        "docs/design-process/issue-1/requirements.md",
+        "docs/design-process/issue-13/design.md",
+        "docs/design-process/issue-13/design-detail.md"
+      ],
+      "lines": 310,
+      "criteria": ["261:7", "261:8"],
+      "after": ["T3"]
+    }
+  ],
+  "units": [
+    {"name": "開発計画", "tasks": ["T1", "T2"], "after": []},
+    {
+      "name": "全体の組み直しと決定",
+      "tasks": ["T3", "T4"],
+      "after": [{"unit": "開発計画", "reason": "overview.md の文書マップと欠けの置き換えが開発計画を指す"}]
+    },
+    {
+      "name": "API・実行・マシンの節の順",
+      "tasks": ["T5"],
+      "after": [{"unit": "開発計画", "reason": "api.md の子の課題の順への参照を開発計画へ向け直す"}]
+    },
+    {
+      "name": "残りの節の順とリンク",
+      "tasks": ["T6"],
+      "after": [{"unit": "全体の組み直しと決定", "reason": "platform.md と screens.md を先の単位も直し、overview.md の組み直しの後の本文を指す"}]
+    }
+  ]
+}
