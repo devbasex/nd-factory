@@ -32,7 +32,7 @@ graph LR
 | `infra/lib/app-stack.ts` | 利用者プール・画面の配信・API の関数・利用者の表。スタックの環境（アカウントとリージョン）を明示して合成する。API の関数は `NodejsFunction` が `apps/api/` の起点を束ねる | ネットワーク・進行表の DB・ECS のクラスタ・DB の用意の関数・予算を足す。明示した環境では AZ の lookup が走るため、AZ の受け方を決める（決定 3） |
 | `infra/test/support.ts` | 「時間で費用が掛かる資源」の種類に `AWS::RDS::DBCluster`・`AWS::RDS::DBInstance` を含む | Aurora を足すと今のテストが落ちる。許しの一覧を理由つきで足す（決定 4） |
 | `infra/setup/nd-setup.ts` | `diff`（合成・差分・確認の値）と `deploy`（確認の値が同じときだけ反映） | `diff` の最後に足りない設定の一覧を足す |
-| `apps/api/` | 利用者の取得の処理 | DB の用意の関数の起点と SQL の手順を足す。置き場は [全体の詳細設計の受け持つ子の課題](../../design/detail.md#受け持つ子の課題) の「`apps/api/src/entries/db-prep.ts`・`apps/api/src/db-prep/`」のとおり |
+| `apps/api/` | 利用者の取得の処理 | DB の用意の関数の起点と SQL の手順を足す。置き場は [全体の詳細設計の DB セットアップ関数](../../design/detail.md#db-セットアップ関数) の「`apps/api/src/entries/db-prep.ts`・`apps/api/src/db-prep/`」のとおり |
 | `packages/contracts/src/settings.ts` | 接頭辞・環境・ログイン・パイプラインのキー。未知のキーは誤り | キーを足す（決定 7） |
 | 全体の設計の決定 83・87・90・95・96 | 進行表の DB への届き方（決定 83）・イメージの置き場（決定 87）・秘密の器の読み手（決定 90）・差し替えと時間切れ（決定 95・96）を決めている | 決定 15 で DB の用意を Data API の関数へ移し、決定 1 で決定 87 を直した。直す前の形を採らなかった理由は、それぞれの決定の「採らなかった案」にある |
 

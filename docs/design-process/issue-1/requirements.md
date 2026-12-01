@@ -17,7 +17,7 @@ nd-factory は公開のリポジトリで、全体の設計（`docs/design/`）�
 - CI は GitHub の workflow `.github/workflows/ci.yml` の 4 つのジョブ（`check`・`synth`・`e2e`・`ref-check`）で、AWS の資格情報を持たない。4 つは `.ndf/project.json` の `ci.required_checks` に宣言してある
 - 参照の検査（`tools/ref-check`、CI の `ref-check`）は、照合の語（CI の秘密 `REF_CHECK_TERMS`）の当たり・NDF の固定の値（`ndf-pin.json` の `ndf_ref`）が 1 か所でないこと・NDF の版を読む式と大小の比べが同じ行にあることを落とす
 - CI の定義のテスト（`tools/test/ci-definition.test.ts`、CI の `check` の中）は、`ci.yml` のジョブの集合と必須のチェックの宣言の食い違いと、`ci.yml` の中の AWS の資格情報の語を落とす。`ci.yml` 以外のワークフローは読まない
-- 全体の設計は、足す検査を [プラットフォームの検査](https://github.com/devbasex/nd-factory/blob/main/docs/design/platform.md#検査)・[API と MCP の照らす検査（I14）](https://github.com/devbasex/nd-factory/blob/main/docs/design/api.md#照らす検査i14)・[実行の契約の照合の定期の検査](https://github.com/devbasex/nd-factory/blob/main/docs/design/execution.md#契約の照合の定期の検査) に、置き場を [詳細設計のファイル配置](https://github.com/devbasex/nd-factory/blob/main/docs/design/detail.md#クラスと関数の構造) の `tools/checks/` に決めている
+- 全体の設計は、足す検査を [プラットフォームの検査](https://github.com/devbasex/nd-factory/blob/main/docs/design/platform.md#検査)・[API と MCP の照らす検査（I14）](https://github.com/devbasex/nd-factory/blob/main/docs/design/api.md#照らす検査i14)・[実行の契約の照合の定期の検査](https://github.com/devbasex/nd-factory/blob/main/docs/design/execution.md#契約の照合の定期の検査) に、置き場を [詳細設計のファイル配置](https://github.com/devbasex/nd-factory/blob/main/docs/design/detail.md#地図) の `tools/checks/` に決めている
 - NDF との契約は #41 の設計（PR #42）で ndf v11.0.12（契約の版 8）へ移る。契約の照合の検査（F23）が予告として読む先は、止まった `develop` の先端でなく ai-plugins の既定の枝の先端になる（#41 の決定 107）
 
 ## 何を足すか・変えるか
@@ -128,7 +128,7 @@ nd-factory は公開のリポジトリで、全体の設計（`docs/design/`）�
 
 | 項目 | 参照先 / 決めたこと |
 | --- | --- |
-| プロジェクト構造 | `AGENTS.md` の「リポジトリの形」。足す検査は `tools/checks/`（[詳細設計のファイル配置](https://github.com/devbasex/nd-factory/blob/main/docs/design/detail.md#クラスと関数の構造)） |
+| プロジェクト構造 | `AGENTS.md` の「リポジトリの形」。足す検査は `tools/checks/`（[詳細設計のファイル配置](https://github.com/devbasex/nd-factory/blob/main/docs/design/detail.md#地図)） |
 | コーディング規約 | [プラットフォームの言語と書き方の決まり](https://github.com/devbasex/nd-factory/blob/main/docs/design/platform.md#言語と書き方の決まり)。秘密とインフラの実際の値を置かない・照合の語をリポジトリに書かない・CI に AWS の資格情報を足さない（`AGENTS.md`） |
 
 ## 起票者の推定
@@ -161,7 +161,7 @@ nd-factory は公開のリポジトリで、全体の設計（`docs/design/`）�
 全体の設計の改訂（#32）で、この課題の詳細設計へ渡した欠けである。由来: R15・R13。
 
 - 中身: 依存の向きの検査（`packages/contracts` → `packages/core` → `apps/*` の一方向・`apps/*` どうしの import が無い・`infra` が `apps/*` を import しない）を、設計の決まりを縛る検査に足す。漏れの検査を `docs/` にも掛ける
-- 引く全体の設計の節: [detail.md の クラスと関数の構造](https://github.com/devbasex/nd-factory/blob/main/docs/design/detail.md#クラスと関数の構造)・[platform.md の 設計の決まりを縛る検査](https://github.com/devbasex/nd-factory/blob/main/docs/design/platform.md#設計の決まりを縛る検査)・[platform.md の 非機能の実現方式](https://github.com/devbasex/nd-factory/blob/main/docs/design/platform.md#非機能の実現方式)
+- 引く全体の設計の節: [detail.md の 地図](https://github.com/devbasex/nd-factory/blob/main/docs/design/detail.md#地図)・[platform.md の 設計の決まりを縛る検査](https://github.com/devbasex/nd-factory/blob/main/docs/design/platform.md#設計の決まりを縛る検査)・[platform.md の 非機能の実現方式](https://github.com/devbasex/nd-factory/blob/main/docs/design/platform.md#非機能の実現方式)
 
 
 

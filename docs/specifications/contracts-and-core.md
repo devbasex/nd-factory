@@ -391,7 +391,7 @@ MCP のツールの入力の形は、`{"items": {"type": "array", "minItems": 1,
 
 ### 横断の部品
 
-関数の仕様・異常系・処理の手順・並行と排他・ログは全体の [詳細設計](../design/detail.md#関数の仕様) のとおりである。置き場と、この仕組みで足した関数は次のとおりである。
+関数の仕様・異常系・処理の手順・並行と排他・ログは全体の [詳細設計](../design/detail.md) のとおりである。置き場と、この仕組みで足した関数は次のとおりである。
 
 | モジュール | ファイル | `exports` | 関数 |
 | --- | --- | --- | --- |
@@ -427,7 +427,7 @@ MCP のツールの入力の形は、`{"items": {"type": "array", "minItems": 1,
 
 #### 横断の部品の型
 
-型の項目は次の順で宣言する。値と既定は全体の [詳細設計の内部のデータと定数](../design/detail.md#内部のデータと定数) のとおりである。
+型の項目は次の順で宣言する。値と既定は全体の [詳細設計](../design/detail.md) の構成要素ごとの「内部のデータと定数」のとおりである。
 
 | 型 | 置き場 | 項目の並び |
 | --- | --- | --- |
@@ -451,11 +451,11 @@ MCP のツールの入力の形は、`{"items": {"type": "array", "minItems": 1,
 | `DispatchDeps` | `dispatch/types.ts` | `operations`・`handlers`・`scope`・`auth`・`db`・`clock`・`log` |
 | `Handler` | `dispatch/types.ts` | `(item, ctx: { principal; authz; clock; db }) => Promise<{ result; writes: TransactItem[] }>` |
 
-人の認証は、Cognito の `sub` で Cognito の主体の対応の行を強整合で読み、行があって token の `auth_time` が行の `bound_auth_time` 以後なら人として通す。ログインのつなぎ方と外し方の流れは、全体の設計の [データの文書の Cognito の主体の対応の行](../design/data.md#cognito-の主体の対応の行) と [詳細設計](../design/detail.md#関数の仕様) にある。
+人の認証は、Cognito の `sub` で Cognito の主体の対応の行を強整合で読み、行があって token の `auth_time` が行の `bound_auth_time` 以後なら人として通す。ログインのつなぎ方と外し方の流れは、全体の設計の [データの文書の Cognito の主体の対応の行](../design/data.md#cognito-の主体の対応の行) と [詳細設計の認証](../design/detail.md#認証) にある。
 
 ### HTTP の振り分け
 
-順は全体の [詳細設計の処理の手順](../design/detail.md#処理の手順) のとおりで、この仕組みは形の未定の操作とハンドラーの無い操作の扱いと、組み直しを足した。
+順は全体の [詳細設計の操作の振り分け](../design/detail.md#操作の振り分け) の処理の手順のとおりで、この仕組みは形の未定の操作とハンドラーの無い操作の扱いと、組み直しを足した。
 
 ```mermaid
 sequenceDiagram
@@ -743,7 +743,7 @@ sequenceDiagram
 ## 関連リンク
 
 - 全体の設計: [不変条件](../design/overview.md#不変条件)・[呼び出しの規約](../design/api.md#呼び出しの規約)・[値の形](../design/api.md#値の形)・[操作の一覧](../design/api.md#操作の一覧)・[スキーマの正本](../design/api.md#スキーマの正本)
-- 全体の詳細設計: [関数の仕様](../design/detail.md#関数の仕様)・[処理の手順](../design/detail.md#処理の手順)・[並行と排他](../design/detail.md#並行と排他)
+- 全体の詳細設計: [詳細設計](../design/detail.md)（横断の部品の関数の仕様・処理の手順・並行と排他）
 - データ: [テーブルとキー](../design/data.md#テーブルとキー)・[共通のカラム](../design/data.md#共通のカラム)・[Cognito の主体の対応の行](../design/data.md#cognito-の主体の対応の行)
 - プラットフォーム: [言語と書き方の決まり](../design/platform.md#言語と書き方の決まり)・[横断の部品の保存先の基準](../design/platform.md#横断の部品の保存先の基準)
 - 画面: [ダミーデータで作り切る段](../design/screens.md#ダミーデータで作り切る段)
