@@ -237,7 +237,9 @@ export function e2eGateViolations(ci: LoadedWorkflow): string[] {
   if (
     shardRun?.env?.SHARD_TOTAL !== "${{ strategy.job-total }}" ||
     shardRun.env.SHARD_INDEX !== "${{ matrix.shard }}" ||
-    !(shardRun.run as string).includes('--shard="$SHARD_INDEX/$SHARD_TOTAL"')
+    !(shardRun.run as string).includes('--shard="$SHARD_INDEX/$SHARD_TOTAL"') ||
+    // ルートの e2e は内側の npm run を呼ぶので、`npm run e2e -- --shard=…` は Playwright へ届かず全件を打つ。ワークスペースを直に指す
+    !/^npm run e2e -w apps\/web -- --shard=/.test((shardRun.run as string).trim())
   ) {
     found.push(`jobs.${group.shard}#total`);
   }

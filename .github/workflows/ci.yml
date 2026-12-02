@@ -111,7 +111,7 @@ jobs:
           SHARD_TOTAL: ${{ strategy.job-total }}
           ND_TIMINGS_SCOPE: partial
           ND_TIMINGS_CI_RUN: ${{ github.run_id }}
-        run: npm run e2e -- --shard="$SHARD_INDEX/$SHARD_TOTAL"
+        run: npm run e2e -w apps/web -- --shard="$SHARD_INDEX/$SHARD_TOTAL"
       - name: 実行した一覧と手数の記録を上げる
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
