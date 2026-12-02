@@ -78,29 +78,31 @@ apps/web/src/
 
 ### 関数の仕様
 
-型の定義: `UserModuleDeps = { cognito: CognitoAdmin; clock: Clock; config: UserModuleConfig }`。`UserModuleConfig` は、Cognito の認可・トークンの端点の URL・アプリのクライアントの ID・画面のオリジン・IdP の名前の対応・連携を有効にする IdP と `prompt` の値を持ち、`api-fn.ts` が環境変数から 1 回組む。環境変数の名前と値の形は「内部のデータと定数」の表が決める。
+この節の「ログインの組」は利用者と IdP のアカウントの対応を持つ行、「一意の行」は同じ IdP のアカウントを 2 人の利用者に結ばせない行、「対応の行」は Cognito の `sub` から利用者を引く行、「流れの行」はログインをつなぐ操作の進み具合を持つ行である（[データの文書](../docs/design/data.md)の行の名前）。`dispatch` は、認証・認可・冪等キー・操作の記録・書き込みの確定を行う #2 の振り分けの部品である。
+
+型の定義: `UserModuleDeps = { cognito: CognitoAdmin; clock: Clock; config: UserModuleConfig }`。`UserModuleConfig` は、`api-fn.ts` が環境変数から 1 回組む設定である。持つ項目と、環境変数の名前・値の形は、「内部のデータと定数」の表が決める。
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
-| `createUserHandlers` | `modules/users/index.ts` | 新設 | `(deps: UserModuleDeps) => Readonly<Record<UserOperationName, Handler>>` | 7 操作のハンドラーを組み、ハンドラーの表へ渡す |
+| `createUserHandlers` | `modules/users/index.ts` | 新設 | `(deps: UserModuleDeps) => Readonly<Record<UserOperationName, Handler>>` | 7 操作のハンドラーを組み、`dispatch` が参照する操作名とハンドラーの対応表（`api-fn.ts`）へ渡す |
 | `createAuthReaders` | `modules/users/readers.ts` | 新設 | `(db: Db, cognito: CognitoAdmin, idps: IdpNames) => Pick<AuthReaders, "userOfSubject" \| "sessionRevocation" \| "cognitoIdentity">` | 対応の行・取り消しの行・利用者プールの利用者を読む |
 | `createCognitoAdmin` | `modules/users/cognito-admin.ts` | 新設 | `(client: CognitoIdentityProviderClient, userPoolId: string) => CognitoAdmin` | SDK の 3 つの呼び出しを 1 つのポートへ包む |
-| `buildFirstSignin` | `modules/users/writes.ts` | 新設 | `(login: CognitoLogin, userId: Id<"usr">, nowIso: string) => TransactItem[]` | 初回の 4 行（利用者・ログインの組・一意の行・対応の行）を `putIfAbsent` で組む |
+| `buildFirstSignin` | `modules/users/writes.ts` | 新設 | `(login: CognitoLogin, userId: Id<"usr">, nowIso: string) => TransactItem[]` | 初回の 4 行（利用者・ログインの組・一意の行・対応の行）を、行が無いときだけ書く条件（`putIfAbsent`）つきで組む |
 | `buildRelink` | `modules/users/writes.ts` | 新設 | `(login: CognitoLogin, read: RelinkRead, nowIso: string) => TransactItem[]` | 付け替え。次の 3 つを 1 つのトランザクションで行う。(1) 前の対応の行を消す。(2) 新しい対応の行を書く。(3) 読んだ `version` を条件に、ログインの組と一意の行の `cognito_sub`・`bound_auth_time` を書き換える |
 | `buildLink` | `modules/users/writes.ts` | 新設 | `(link: Stored<LoginLinkRow>, user: Stored<UserRow>, nowIso: string) => TransactItem[]` | つなぐ確定。流れの行を `used` へ、3 行を書き、利用者の `login_count` を 1 足す |
 | `buildUnlink` | `modules/users/writes.ts` | 新設 | `(target: Stored<LoginRow>, user: Stored<UserRow>, binding: Stored<CognitoSubjectRow> \| null) => TransactItem[]` | 外す確定。3 行を消し、`login_count` を 1 引く |
-| `sessionsCreateHandler` | `modules/users/sessions.ts` | 新設 | `(deps: UserModuleDeps) => Handler` | 主体が `human` なら自分の行を返し、`newcomer` なら一意の行を読んで初回か付け替えを返す |
+| `sessionsCreateHandler` | `modules/users/sessions.ts` | 新設 | `(deps: UserModuleDeps) => Handler` | 主体が `human`（利用者の行がある人）なら自分の行を返す。`newcomer`（利用者プールには居るが、利用者の行がまだ無い人）なら、一意の行を読んで初回か付け替えを返す |
 | `sessionsDeleteHandler` | `modules/users/sessions.ts` | 新設 | `(deps: UserModuleDeps) => Handler` | 取り消しの行を、無いときだけ書く。`ctx.sessionRevokedAt` があれば書かずに成功で返す |
 | `usersGetHandler` | `modules/users/profile.ts` | 新設 | `(deps: UserModuleDeps) => Handler` | 利用者の行とログインの組を 1 回の読みで返す。`is_current` は主体の `cognitoSub` との一致で付ける |
 | `usersUpdateHandler` | `modules/users/profile.ts` | 新設 | `(deps: UserModuleDeps) => Handler` | 呼び名・言語・時刻帯を、読んだ `version` を条件に置き換える |
 | `loginLinksCreateHandler` | `modules/users/link.ts` | 新設 | `(deps: UserModuleDeps) => Handler` | `open` の流れの行を書き、Cognito の認可の URL を返す |
-| `loginsCreateHandler` | `modules/users/link.ts` | 新設 | `(deps: UserModuleDeps) => Handler` | 交換のアイテムは流れの行を `verified` へ、確定のアイテムは結びを書く |
+| `loginsCreateHandler` | `modules/users/link.ts` | 新設 | `(deps: UserModuleDeps) => Handler` | 1 回の呼び出しに入る 2 種類のアイテムを処理する。交換のアイテムは流れの行を `verified` へ進め、確定のアイテムは `buildLink` の書き込み（ログインの組などの 3 行と流れの行の `used`）を返す |
 | `loginsDeleteHandler` | `modules/users/unlink.ts` | 新設 | `(deps: UserModuleDeps) => Handler` | Cognito を 3 回呼んでから、`buildUnlink` の書き込みを返す |
 | `loginOf` | `packages/core/src/auth/authenticate.ts` | 変更 | `(claims: CognitoClaims, deps: AuthDeps) => Promise<CheckResult<CognitoLogin>>` | `CognitoLogin` に `accountLabel`・`emailVerified` を載せる。シグネチャは変えない |
 
 - `buildRelink` の `RelinkRead`
-  - 事前条件: ハンドラーが一意の行・その利用者のログインの組・前の対応の行・利用者の行を強い整合で読み、行の版（`stored`）を持っている
-  - 事後条件: `login_count` は変わらない。前の対応の行を消す件は、その行が読んだ版のままであることを条件にする
+  - 事前条件: ハンドラーが一意の行・その利用者のログインの組・前の対応の行・利用者の行を強い整合で読み、各行を読んだ時点の版（`stored`）を持っている
+  - 事後条件: `login_count` は変わらない。前の対応の行は、読んだ時点の版のままのときだけ消す
   - 副作用: 無し（書き込みは返すだけで、`dispatch` が確定する）
 - `sessionsCreateHandler`
   - 事前条件: 主体は `human` か `newcomer`。`newcomer` の `login` は `authenticate` が利用者プールから得た値で、本文から採らない
@@ -108,7 +110,7 @@ apps/web/src/
   - 副作用: DynamoDB の強い整合の読み
 - `loginsDeleteHandler`
   - 事前条件: `ctx.checkRequester()` が真を返した後にだけ Cognito を呼ぶ
-  - 事後条件: 3 つの呼び出しがすべて成功か「利用者が無い」の後にだけ、確定の書き込みを返す
+  - 事後条件: 3 つの呼び出し（`AdminGetUser`・`AdminUserGlobalSignOut`・`AdminDeleteUser`）をこの順に行い、各呼び出しが成功するか、利用者が無いと分かったときだけ次へ進む。3 つが終わった後にだけ、確定の書き込みを返す
   - 副作用: 利用者プールの `AdminGetUser`・`AdminUserGlobalSignOut`・`AdminDeleteUser`
 
 ### 異常系の処理
@@ -160,7 +162,7 @@ apps/web/src/
 | `ENABLED_IDPS` | 連携を有効にする IdP をコンマで区切った文字列（例 `google,github`）。1 つ以上 | `UserModuleConfig` |
 | `LOGIN_PROMPT` | 認可の URL の `prompt` パラメーターの値。空なら付けない | `UserModuleConfig` |
 
-必須の値が無いか形が違うときは、`defaultApiDeps` が、要求をすべて拒む構成（失敗側に倒す構成）で組む。拒む応答の状態コードは、認証の部品が決まりに従って 503 か 401 にする。
+必須の値が無いか形が違うときは、`defaultApiDeps` が、要求をすべて拒む構成（失敗側に倒す構成）で組む。拒む応答の状態コード（503 か 401）は、この設計では決めず、振り分け（`dispatch`）が既存の決まりで返す。
 
 ### 並行と排他
 
@@ -214,7 +216,7 @@ apps/web/src/
 | `ownersRemainAfter` | `modules/teams/rules.ts` | 新設 | `(seats: readonly SeatRow[], change: { kind: "role" \| "delete"; userId: Id<"usr">; role?: SeatRole }) => boolean` | 変えた後に持ち主が 1 人以上残るかを返す |
 | `invitationStateOf` | `modules/teams/rules.ts` | 新設 | `(row: InvitationRow, nowMs: number) => "open" \| "accepted" \| "withdrawn" \| "expired"` | 招待の状態を、受けた時刻・取り下げの時刻・期限から導く。受け済みと取り下げ済みを期限より先に判定する |
 | `emailMatches` | `modules/teams/rules.ts` | 新設 | `(invitationEmail: string, logins: readonly { accountLabel?: string; emailVerified: boolean }[]) => boolean` | 検証済みのログインのうち 1 つでもメールが一致するかを返す |
-| `teamsListHandler`・`teamsGetHandler` | `modules/teams/teams.ts` | 新設 | `(deps) => Handler` | 席を持つチームだけを返す。席の無いチームは無いものと同じに扱う |
+| `teamsListHandler`・`teamsGetHandler` | `modules/teams/teams.ts` | 新設 | `(deps) => Handler` | 席を持つチームだけを返す。一覧には席の無いチームを載せず、取得では 404 `not_found` を返す |
 | `teamsCreateHandler` | `modules/teams/teams.ts` | 新設 | `(deps) => Handler` | チームの行と作った人の持ち主の席を 1 つのトランザクションで書く |
 | `teamsUpdateHandler` | `modules/teams/teams.ts` | 新設 | `(deps) => Handler` | 持ち主だけが名前を、読んだ `version` を条件に変える |
 | `seatsListHandler` | `modules/teams/seats.ts` | 新設 | `(deps) => Handler` | チームの席を返す |
@@ -234,7 +236,7 @@ apps/web/src/
   - 副作用: DynamoDB の強い整合の読み
 - `invitationsAcceptHandler`
   - 事前条件: 主体は `human`
-  - 事後条件: 判定の順は、(1) 招待の行の有無と `emailMatches`、(2) `invitationStateOf` による状態。(1) で外れたら、招待が無いときと同じ応答（アイテムの 404 `not_found`）を返す。受け済み・取り下げ済み・期限切れの 409 は (1) を通った後にだけ返し、招待の相手でない人には状態を知らせない。招待を受けても、チームの行の `version` を上げない
+  - 事後条件: 判定の順は、(1) 招待の行の有無と `emailMatches`、(2) `invitationStateOf` による状態。(1) で外れたら、招待が無いときと同じ応答（404 `not_found`）を返す。受け済み・取り下げ済み・期限切れの 409 は (1) を通った後にだけ返し、招待の相手でない人には状態を知らせない。招待を受けても、チームの行の `version` を上げない
   - 副作用: 受ける人のログインの組を読む
 
 ### 異常系の処理
@@ -372,15 +374,15 @@ apps/web/src/
 | `usersTableRecreated` | `infra/lib/deploy-guard.ts` | 新設 | `(deployed: unknown, next: unknown, usersTable: { logicalId: string; tableName: string }) => boolean` | 反映済み（今 AWS にある）のテンプレートにある `db-users`（論理 ID か物理名で探す）が、次のテンプレートで置き換えか削除になるかを判定する |
 | `checkUsersTableEmpty` | `infra/lib/deploy-guard.ts` | 新設 | `(config: GuardConfig, aws: AwsCli) => Promise<void>` | `db-users` の IdP の主体の一意の行を数え、1 行でもあれば投げる（表の作り直しで利用者のログインの結び付けが失われるため） |
 | `runDeployGuard` | `infra/lib/deploy-guard.ts` | 変更 | `(dir: string, env: Record<string, string \| undefined>, aws: AwsCli) => Promise<void>` | 既存の検査の後に、`usersTableRecreated` が真のときだけ `checkUsersTableEmpty` を打つ |
-| `AppStack` のコンストラクター | `infra/lib/app-stack.ts` | 変更 | `(scope: Construct, id: string, props: AppStackProps)` | 4 つの表・`api-fn`・18 の経路・Cognito の管理の権限を足し、古い表の定義を残して関数からの参照だけを外す。HTTP API の JWT オーソライザーは足さない |
+| `AppStack` のコンストラクター | `infra/lib/app-stack.ts` | 変更 | `(scope: Construct, id: string, props: AppStackProps)` | 4 つの表・`api-fn`・18 の経路・Cognito の管理の権限を足し、反映で古い表が消えないよう、古い表の定義を残して関数からの参照だけを外す。18 の経路は、利用者の 7 操作とチームの 11 操作である。HTTP API の JWT オーソライザーは足さない |
 
 - `usersTableRecreated`
   - 事前条件: `GuardConfig` に `usersTable: { logicalId: string; tableName: string }` を足し、`pipeline-stack.ts` が `naming.ts` から埋める
-  - 事後条件: 反映済みのテンプレートの `AWS::DynamoDB::Table` のうち、論理 ID が `usersTable.logicalId` と一致するもの、または `TableName` が `usersTable.tableName` と一致するものを探す（論理 ID だけで探さない。論理 ID や物理名を変える反映では、`naming.ts` の値は次の側の新しい値で、反映済みのテンプレートには無いため）。どちらでも見つからなければ偽（失う行が無い）。見つかった表それぞれについて、次のテンプレートに、同じ論理 ID・同じ `TableName`・同じ `KeySchema`・同じ `LocalSecondaryIndexes` の表が無ければ真
+  - 事後条件: 次の順で判定する。(1) 反映済みのテンプレートの `AWS::DynamoDB::Table` から、論理 ID が `usersTable.logicalId` と一致するもの、または `TableName` が `usersTable.tableName` と一致するものを探す。(2) どちらでも見つからなければ偽（失う行が無い）。(3) 見つかった表それぞれについて、次のテンプレートに、同じ論理 ID・同じ `TableName`・同じ `KeySchema`・同じ `LocalSecondaryIndexes` の表が無ければ真。論理 ID だけで探さないのは、論理 ID や物理名を変える反映では、`naming.ts` の値が次の側の新しい値で、反映済みのテンプレートには無いためである
   - 副作用: 無し
 - `checkUsersTableEmpty`
   - 事前条件: `aws` は AWS CLI を呼ぶ関数。反映のロールが `dynamodb:Scan` を持つ
-  - 事後条件: `aws dynamodb scan --select COUNT` に `sk = "LOGIN"` かつ `pk` が `LOGIN#` で始まる条件を付けて数え、1 以上なら投げる。表が無い（`ResourceNotFoundException`）ときは 0 行として通る
+  - 事後条件: `aws dynamodb scan --select COUNT` で、IdP の主体の一意の行（`sk = "LOGIN"` かつ `pk` が `LOGIN#` で始まる行）だけを数え、1 以上なら投げる。表が無い（`ResourceNotFoundException`）ときは 0 行として通る
   - 副作用: 反映先の DynamoDB への読み取り（`Scan`）
 
 ### 異常系の処理
