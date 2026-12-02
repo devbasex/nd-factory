@@ -39,7 +39,7 @@ apps/web/
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
 | `isGithubInstallUrl` | `apps/web/src/github/return.ts` | 新設 | `(url: string) => boolean` | 移る先が `https://github.com` で、path が `/apps/` で始まるかだけを返す |
-| `rememberInstall` | `apps/web/src/github/return.ts` | 新設 | `(storage: Storage, state: string, teamId: string) => void` | `state` を key にして `team_id` を `sessionStorage` へ置く |
+| `rememberInstall` | `apps/web/src/github/return.ts` | 新設 | `(storage: Storage, state: string, teamId: string) => void` | `state` を key にして `team_id` を `sessionStorage` の項目として置く |
 | `readGithubReturn` | `apps/web/src/github/return.ts` | 新設 | `(url: URL, storage: Storage, history: Pick<History, "replaceState">) => GithubReturn` | 受けた値を読み、すぐ履歴から消し、検査を通ったときだけ値を返す |
 | `startInstall` | `apps/web/src/github/install-flow.ts` | 新設 | `(call: Authorize, teamId: string, go: (url: string) => void, storage: Storage) => Promise<StartResult>` | `authorize` を呼び、返りの URL を検査して `team_id` を覚え、移る |
 | `finishReturn` | `apps/web/src/github/install-flow.ts` | 新設 | `(call: Verify, value: Extract<GithubReturn, {kind: "ready"}>) => Promise<FinishResult>` | `verify` を呼び、候補と `state` を呼び出し元へ返す（保存先へ書かない） |
@@ -49,7 +49,7 @@ apps/web/
 
 - `readGithubReturn`
   - 事前条件: `url.pathname` が `/github/return`
-  - 事後条件: 戻り値にかかわらず、履歴の URL に `code`・`state`・`installation_id` が残らない。`ready` のとき `sessionStorage` の項目を消してある
+  - 事後条件: 戻り値にかかわらず、履歴の URL に `code`・`state`・`installation_id` が残らない。`ready` のとき、`state` を key にした `sessionStorage` の項目を消してある
   - 副作用: `history.replaceState`・`sessionStorage` の読み出しと削除
 - `startInstall`
   - 事後条件: 移ったときだけ `sessionStorage` に `state` の項目がある
@@ -72,9 +72,9 @@ apps/web/
 | 関数 | 条件の組み合わせ | 結果 |
 | --- | --- | --- |
 | `readGithubReturn` | `state` の項目あり・`code` あり・`installation_id` が正の整数 | `ready`。項目を消す |
-| `readGithubReturn` | 上のどれか 1 つでも外れる | `rejected`。項目は消さない（別のタブの戻りを壊さない） |
+| `readGithubReturn` | 上のどれか 1 つでも外れる | `rejected`。`sessionStorage` の項目は消さない（別のタブの戻りを壊さない） |
 
-- 繰り返し: 無し。`link` の失敗で `github_flow_invalid` のときはメモリの候補を捨てて導入の一覧を読み直し、`version_mismatch` のときは選んだ状態を残す。この分岐は画面の部品（`project-new.tsx`）が持ち、`install-flow.ts` は理由のコードを返すだけにする
+- 分岐（繰り返しは無い）: `link` の失敗で `github_flow_invalid` のときはメモリの候補を捨てて導入の一覧を読み直し、`version_mismatch` のときは選んだ状態を残す。この分岐は画面の部品（`project-new.tsx`）が持ち、`install-flow.ts` は理由のコードを返すだけにする
 
 ### 既存の部品の再利用
 
@@ -90,7 +90,7 @@ apps/web/
 | --- | --- | --- | --- |
 | `isGithubInstallUrl` | `https://github.com/apps/acme-factory/installations/new?state=x` で真 | `https://github.com/apps`（末尾の `/` なし）・大文字の host | 別の host・`http`・`https://github.com.example.com/apps/x` は偽 |
 | `rememberInstall`・`readGithubReturn` | 値が揃うと `ready`、履歴から `code` が消え、項目が消える | `installation_id` が `0`・負・小数 | `state` が無い・合わない・`code` が空で `rejected`、API を呼ばない |
-| `startInstall` | 返りの URL へ移り、項目が `state` の key で残る | `team_id` の ID の形が違う | 移り先の検査に外れる・`github_app_not_configured` で移らない |
+| `startInstall` | 返りの URL へ移り、項目が `state` の key で残る | `team_id` が ID の形でない | 移り先の検査に外れる・`github_app_not_configured` で移らない |
 | `finishReturn` | 候補と `state` を返し、保存先へ書かない | 候補 0 件・1,000 件・`truncated` が真 | 3 つの 409 と 503 が `failed` で理由のコードを返す |
 | `matchReturn` | `/github/return` で `return:github` | 末尾の `/`・検索の値つき | 既存の 3 つの戻り先の判定が変わらない |
 
