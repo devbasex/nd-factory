@@ -529,8 +529,7 @@ export function callerViolations(caller: LoadedWorkflow): string[] {
   else if (JSON.stringify(scan?.secrets) !== JSON.stringify({ LEAK_CHECK_PATTERN: "${{ secrets.LEAK_CHECK_PATTERN }}" })) {
     marks.push("secrets");
   }
-  const needs = scan?.needs;
-  if (!(needs === "generation" || (Array.isArray(needs) && needs.includes("generation")))) marks.push("needs");
+  if (!needsOf(scan).includes("generation")) marks.push("needs");
   const generationText = JSON.stringify(generation ?? {});
   if (!generationText.includes("vars.LEAK_CHECK_GENERATION") || !generationText.includes("inputs.generation")) {
     marks.push("generation");
