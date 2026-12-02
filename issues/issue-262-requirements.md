@@ -27,7 +27,7 @@
 | 形の正本（`packages/contracts/`） | 2 操作の失敗の見本（生成した `seats.update.json`・`seats.delete.json` の `failures`）は、400 `item_invalid`・404 `not_found`・403 `role_insufficient`・409 `version_mismatch`・409 `state_mismatch` の 5 つだけだった |
 | 画面（`apps/web/src/screens/team.tsx`） | 持ち主にだけ「メンバーにする」「外す」を出し、失敗は理由コードを翻訳した文で出していた。最後の持ち主の失敗に当たる専用の文は、日本語・英語の文言の表（`apps/web/src/i18n/ja.json`・`en.json`）に無かった。表に無い理由コードは汎用の「不明」の文になる（`reasonKey`） |
 | 確定仕様（[screen-foundation.md](../docs/specifications/screen-foundation.md) の「まだ無いもの」の表） | R9 の「最後の持ち主を外す・メンバーにするときの失敗の理由」が、この課題の担当として載っていた |
-| 開発計画（[development-plan.md](../docs/development-plan.md) の段 1） | #262 は、チームの設計をまとめて進める作業（作業名 `teams-design`）の 1 件で、触る場所は「contracts・api.md」だった。#4（利用者とチーム）は、この作業が終わった後に始める |
+| 開発計画（[development-plan.md](../docs/development-plan.md) の段 1） | #262 は、チームの設計をまとめて進める作業（作業名 `teams-design`）の 1 件で、触る場所は「contracts・api.md」だった。利用者とチームの課題（[#4](https://github.com/devbasex/nd-factory/issues/4)。席の操作のサーバー側を作る）は、この作業が終わった後に始める |
 
 「最後の持ち主」を拒むという決まり自体も、設計に書いていなかった。次の検索で、画面の設計・開発計画・確定仕様の 3 か所（`screens.md:614`・`development-plan.md:48`・`screen-foundation.md:41`）に当たり、API・データ・全体の設計の文書には当たらなかった（実行した日: 2026-12-01）。
 
@@ -116,7 +116,7 @@ Grep: 1 人以上|少なくとも 1 人|持ち主は.{0,12}(残|いる|必ず)|o
 - [ ] 12. 条件 8・9 の表示は、汎用の「状態が変わりました」（409 `state_mismatch` の文）にも、表に無い理由の「不明」の文にもならない
 - [ ] 13. 失敗の見本を付けない通常の操作では、今と同じく成功の文（役割を変えた・外した）が出る（退行しない）
       前提の確認: `npx vitest run apps/web/test/team-screen.test.tsx` → 19 件が通る（2026-12-01）
-- [ ] 14. 版の食い違い（409 `state_mismatch`）を受けたときの文は、今と同じ「状態が変わりました」である（退行しない）。既存のテスト「外すは確認のダイアログを通し、理由の欄の値を送る。409 を受けると理由を出す」が通る
+- [ ] 14. 状態の食い違い（409 `state_mismatch`）を受けたときの文は、今と同じ「状態が変わりました」である（退行しない）。既存のテスト「外すは確認のダイアログを通し、理由の欄の値を送る。409 を受けると理由を出す」が通る
 
 文書の整合と範囲:
 

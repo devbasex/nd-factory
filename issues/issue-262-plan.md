@@ -63,8 +63,8 @@
 | 時機 | 対象 | 理由 |
 | --- | --- | --- |
 | 実装の前（準備のリファクタリング） | しない | 触る既存ファイルは `teams.ts`・翻訳の表・テスト 2 つで、足すのは行だけである。`apps/web/test/team-screen.test.tsx`（399 行）へ足すタスクは 1 つだけ |
-| 実装の中 | 各タスクで行う | `tdd-cycle` のリファクタリングのステップ |
-| スプリントの終わり（cross-refactoring） | しない | 足すのは値と文で、単位をまたぐ重複が無い。[#255](https://github.com/devbasex/nd-factory/issues/255)・[#259](https://github.com/devbasex/nd-factory/issues/259) も同じ翻訳の表へ行を足すが、重複ではなく行の追加である |
+| 実装の中 | 各タスクで行う | テスト駆動の手順（`tdd-cycle`）の、テストが通った後に構造を整えるステップ |
+| スプリントの終わり（単位をまたぐ重複を整理する作業。`cross-refactoring`） | しない | 足すのは値と文で、単位をまたぐ重複が無い。[#255](https://github.com/devbasex/nd-factory/issues/255)・[#259](https://github.com/devbasex/nd-factory/issues/259) も同じ翻訳の表へ行を足すが、重複ではなく行の追加である |
 
 ## リスクと対処
 
