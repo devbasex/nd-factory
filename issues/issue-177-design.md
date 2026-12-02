@@ -183,6 +183,23 @@ sequenceDiagram
 | 19 | 3 つのパーティションの最長の設定で、実行のロールの管理ポリシーが 6,144 文字、bootstrap のテンプレートが 51,200 バイトに収まる | 名前だけで限る独立の文を足すと落ちる（6,151 文字） |
 | 20〜25 | 検証環境へ反映した後に、`curl -i` で 20〜24 を、ブラウザーで 25 を見る（CI は資格情報を持たない） | 関数を結ばずに反映すると 20〜22 と 25 が 403 になる。`/assets/*` に関数を結ぶと 24 が HTML の 200 になる |
 
+## どこを変えるか
+
+詳細設計はこのセクションに畳む。新設する関数が 1（`WEB_REWRITE_CODE` の中の `handler`）、シグネチャを変える関数が 0 のためである。`appResourceNames` と `stackRuleViolations` は、引数と宣言した戻り値の型を変えない。前者は返すオブジェクトに名前を 1 つ足し、後者は戻り値の要素の `rule` が取る値を 3 つ増やすだけで、今の呼び出し側は直さずに通る。テストのファイルにも、新しい補助の関数は足さない。
+
+| ファイル | 変える中身 | 決定 |
+| --- | --- | --- |
+| `infra/lib/web-rewrite.ts`（新設） | 文字列定数 `WEB_REWRITE_CODE` を export する。中身は CloudFront Function の関数 `handler(event)` 1 つで、ES5.1 の範囲で書く（`var` と `function` だけを使う）。**入力**: CloudFront のイベント（`event.request.uri` は `/` で始まる path）。**返り**: `event.request` そのもの。`uri.lastIndexOf(".") < uri.lastIndexOf("/")` のときだけ、`request.uri` を `/index.html` に置き換えてから返す。ほかのフィールド（`querystring`・`headers`・`method`）は触らない。**異常系**: 関数の中で例外を投げない。`uri` は CloudFront が必ず渡すので、値の検査はしない。実行時の失敗（上限を超えるなど）は CloudFront がその要求に 503 を返す仕組みに任せ、関数の中では扱わない。定数の直上のコメントに「ES5.1 の範囲で書く・単体テストが同じ文字列を評価する」を残す | 1・2 |
+| `infra/lib/app-stack.ts` | コンストラクタの配信の部分だけを変える。`Function`（`aws-cdk-lib/aws-cloudfront`）を `functionName: names.webRewriteFunction`・`code: FunctionCode.fromInline(WEB_REWRITE_CODE)`・`runtime: FunctionRuntime.JS_2_0`・`autoPublish: true` で作る。それを `defaultBehavior.functionAssociations` に `FunctionEventType.VIEWER_REQUEST` で結ぶ。`additionalBehaviors` に `"/assets/*"` を足し、既定の振る舞いと同じ origin の値（同じ OAC）と `ViewerProtocolPolicy.REDIRECT_TO_HTTPS` を渡し、関数は結ばない。origin の値は変数に 1 回だけ作り、2 つの振る舞いで共有する。`defaultRootObject`・`errorResponses`（置かない）・`BucketDeployment` は変えない | 1・2 |
+| `infra/lib/naming.ts` | `appResourceNames` の返すオブジェクトに `webRewriteFunction: resourceName(s, "web-rewrite")` を 1 行足す | 2 |
+| `infra/lib/app-bootstrap-template.ts` | `arnShapes` の `tagged` に `arn("cloudfront", \`function/${prefix}-*\`, "")` を足す（`prefix` は今ある `<prefix>-<environment>` の変数）。`EXECUTION_ALLOW` に `"AWS::CloudFront::Function"` の行を足し、`grant("requestTagged", "cloudfront", "CreateFunction TagResource")` と `grant("tagged", "cloudfront", "*Function")` を置く。`allowStatements` が資源の形ごとに 1 つの文へまとめるので、関数の操作はディストリビューションの行と同じ 2 つの文に入る。`tagged` の上のコメントに関数を加える | 3 |
+| `infra/test/support.ts` | `StackRule` に `web_rewrite_missing`（既定の振る舞いに viewer request の関数が無い）・`assets_function`（`/assets/*` の振る舞いに関数がある）・`error_fallback`（403 か 404 の `CustomErrorResponses` がある）を足す。`stackRuleViolations` のループで、型が `AWS::CloudFront::Distribution` の資源の `DistributionConfig` を見て、3 つを判定する。判定は既存の決まりと同じ形でループの中に書き、補助の関数は足さない。コメントの「8 つの決まり」を「11 の決まり」にする。`NAME_KEYS` に `"AWS::CloudFront::Function": "Name"` を足す | 1・2 |
+| `infra/test/web-rewrite.test.ts`（新設） | `new Function(\`${WEB_REWRITE_CODE}; return handler;\`)()` で関数を取り出し、受け入れ条件 1〜7 の path と検索の値・ヘッダーを渡して `uri` を確かめる | 1・2 |
+| `infra/test/app-stack.test.ts` | 合成したテンプレートで、受け入れ条件 8〜11・14 を確かめる。HTTPS への転送は、2 つの振る舞いの両方で見る | 1・2 |
+| `infra/test/stack-rules.test.ts` | 今の AppStack で 0 件のままであることに加え、3 つの違反を 1 つずつ入れたテンプレートで、その違反だけが返ることを確かめる（受け入れ条件 12） | 1・2 |
+| `infra/test/naming.test.ts` | 関数の名前が `<prefix>-<environment>-` で始まり、最長の設定で 64 文字以内であることを確かめる（受け入れ条件 13） | 2 |
+| `infra/test/app-bootstrap-template.test.ts` | 許可の評価で受け入れ条件 16〜18 を確かめ、許可の表の関数の行が要求のタグの文に `CreateFunction` と `TagResource` を持つことを見る。今ある最長の設定の文字数と bootstrap のテンプレートのバイト数のテスト（受け入れ条件 19）は、そのまま関数の分を含めて通す | 3 |
+
 ## 設計の結果
 
 | 課題 | 扱い | 統合先 | 触るファイル |
