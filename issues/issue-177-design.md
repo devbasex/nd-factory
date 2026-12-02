@@ -53,7 +53,7 @@ graph TD
 | 書き換えの関数のコード（新設 `infra/lib/web-rewrite.ts`） | CloudFront Function に載せるコードを、文字列定数 `WEB_REWRITE_CODE` で持つ。リクエストの `uri` の最後の `/` より後ろに `.` が無ければ `uri` を `/index.html` にして、同じリクエストを返す。ES5.1 の範囲で書く |
 | 配信の定義（変更 `infra/lib/app-stack.ts`） | これまでは既定の振る舞いだけを持っていた。この設計では、関数（実行環境 JS 2.0・作成と同時に公開）を作って既定の振る舞いに viewer request で結び、`/assets/*` の振る舞いを足す。`/assets/*` は既定の振る舞いと同じ保存先（同じ OAC）を指し、HTTP を HTTPS へ転送し、関数を結ばない。`defaultRootObject`・OAC・エラーレスポンスは今のまま（エラーレスポンスは置かない） |
 | 資源の名前（変更 `infra/lib/naming.ts`） | 関数の名前 `<prefix>-<environment>-web-rewrite` を、アプリのスタックの資源の名前の一覧に 1 行足す（最長でも 43 文字） |
-| 実行のロールの許可（変更 `infra/lib/app-bootstrap-template.ts`） | 資源の型 `AWS::CloudFront::Function` を許可の表に足す。作成は「この設置のタグを付ける要求だけに許す」既存の文へ、更新・公開・取得・削除は「この設置のタグを持つ資源にだけ許す」既存の文へ足す。後者には、名前で限った関数の ARN（`function/<prefix>-<environment>-*`）を加える |
+| 実行のロールの許可（変更 `infra/lib/app-bootstrap-template.ts`） | 資源の型 `AWS::CloudFront::Function` を許可の表に足す。作成とタグ付け（`CreateFunction`・`TagResource`）は「この設置のタグを付ける要求だけに許す」既存の文へ、更新・公開・取得・削除は「この設置のタグを持つ資源にだけ許す」既存の文へ足す。後者には、名前で限った関数の ARN（`function/<prefix>-<environment>-*`）を加える（決定 3） |
 | スタックの決まりの検査（変更 `infra/test/support.ts`） | これまでの 8 つの決まりに、配信の 3 つの違反（既定の振る舞いに書き換える関数が無い・`/assets/*` の振る舞いに関数がある・403 か 404 を差し替えるエラーレスポンスがある）を見つける決まりを足し、11 にする |
 | 名前の検査（変更 `infra/test/support.ts`） | 名前を持つ資源の一覧に関数の型を足し、名前の頭が `<prefix>-<environment>-` であることを検査する |
 
@@ -95,7 +95,7 @@ sequenceDiagram
 
 | 大項目 | 要求の条件 | 実現方式 | 確かめ方 |
 | --- | --- | --- | --- |
-| 性能・拡張性 | 関数を動かすのは既定の振る舞いだけで、画面のビルドの成果物の取得では動かさない。毎月 200 万回の無料の呼び出しを超えた分は 100 万回あたり 0.10 ドルの費用になる（プラットフォームの文書の決定 141 と LIB94） | `/assets/*` を別の振る舞いに分け、関数を結ばない | 受け入れ条件 9 の合成したテンプレートのテスト |
+| 性能・拡張性 | 関数を動かすのは既定の振る舞いだけで、画面のビルドの成果物の取得では動かさない。毎月 200 万回の無料の呼び出しを超えた分は 100 万回あたり 0.10 ドルの費用になる（プラットフォームの文書の決定 141 と、同じ文書で CloudFront Functions の料金を調べた LIB94） | `/assets/*` を別の振る舞いに分け、関数を結ばない | 受け入れ条件 9 の合成したテンプレートのテスト |
 | 移行性 | 反映のパイプラインを使う設置は、アプリ専用の bootstrap の更新 → パイプラインのスタックの反映 → この変更の反映の順に行う。順を守らないと反映が失敗し、画面の配信は反映の前のまま残る | 実装の Pull Request の「移行の手順」に順と手順書へのリンクを書く。検証環境では、`develop` へのマージの前に、持ち主の承認を受けた更新が済んでいることを見る | 要求仕様書の「手動確認（マージ前）」 |
 | セキュリティ | 画面の保存先は公開しない。実行のロールに足す権限は、この設置の書き換えの関数を扱う操作だけにする。アプリのロールの権限の境界は広げない | 保存先と OAC の設定は変えない。許可は名前とタグの両方で関数を限る。アプリのロールの権限の境界（permissions boundary）の定義は触らない | 受け入れ条件 14・16〜18 のテスト |
 
@@ -109,7 +109,7 @@ sequenceDiagram
 - 採らなかった案: TypeScript の関数を書き、文字列に変換して載せる（Node の型除去と vitest の変換で、変換後の文字列が変わる。載せるコードとテストが呼ぶコードが同じだと言えない）
 - 採らなかった案: esbuild でバンドルして載せる（数行の関数のために、ビルドのステップと生成物が増える）
 - **代償**: 文字列の中は、型検査と lint が働かない。単体テストと、ES5.1 の範囲で書く約束（定数の直上のコメントに残す）で補う
-- 根拠: Value 13 / Value 14（MVV バージョン 4）
+- 根拠: Value 13「重複と冗長を作らない」（関数のコードを 1 か所に置き、載せる側とテストが参照する）/ Value 14「モダンな開発の手順で品質を確かめる」（変更のたびに自動のテストで関数を確かめる）（MVV バージョン 4）
 
 ### 決定 2: 画面マップのコピーを関数に持たないため、`.` の位置だけで判定する短い関数を自前で書く
 
@@ -121,29 +121,40 @@ sequenceDiagram
 - **代償**: 最後の区切りに `.` を含む画面のルートは作れない（403 になる）。画面マップのルートの最後の区切りは、固定の名前か識別子である。識別子は `.` を含まない（例: プロジェクトの識別子は `prj_` と UUIDv7 の形。[形の定義](../packages/contracts/src/db-prep.ts)）
 - 作り方: 自前で作る・標準に倣う
 - 比べた候補: STD1 / STD2 / PRD1 / PRD2 / PRD3
-- 根拠: Value 1 / Value 3 / Value 13（MVV バージョン 4）
+- 根拠: Value 1「操作を速く分かりやすく」/ Value 3「どこでも、つながらなくても使える」/ Value 13「重複と冗長を作らない」（画面マップのルートの一覧を関数に写さない）（MVV バージョン 4）
 
 ### 決定 3: 実行のロールの許可を管理ポリシーの上限に収めるため、関数の許可を既存のタグで限る文に、名前で限った ARN を足す
 
 - **質問**: 関数の許可を、実行のロールのどの文に、どの条件で置くか
-- **選んだ案**: この設計では、許可の表に `AWS::CloudFront::Function` を足す。作成（`CreateFunction`）は資源を指定できないので、ディストリビューションの作成と同じ「この設置のタグを付ける要求だけに許す」文へ足す（STD4）。更新・公開・取得・削除は、「この設置のタグを持つ資源にだけ許す」既存の文へ足す。足すのは、操作のワイルドカード `*Function`（既存の文の `*Distribution*` と同じ書き方）と、名前で限った ARN（`function/<prefix>-<environment>-*`）である。名前とタグの両方が合うときだけ許す。最長の設定で 6,108 文字になる
+- **選んだ案**: この設計では、許可の表に `AWS::CloudFront::Function` を足し、関数の作成とタグ付けの許可と、作った後の操作の許可を、次の 2 つの既存の文に分けて置く。名前とタグの両方が合うときだけ許す。最長の設定で 6,108 文字になる
+  - **作成とタグ付け**: `CreateFunction` と `TagResource` を、ディストリビューションの作成と同じ「この設置のタグを付ける要求だけに許す」文（条件は `aws:RequestTag`、資源は `*`）へ足す。`CreateFunction` は資源を指定できず、条件に `aws:RequestTag` を使える（STD4）。STD4 の操作と権限の対応では、`CreateFunction` には `TagResource` の権限も要る。CloudFormation が作成の後に別の要求（`TagResource`）でタグを付ける場合も、作成した直後の関数にはまだタグが無いので、「この設置のタグを持つ資源にだけ許す」文では拒まれる。そのため `TagResource` も要求のタグで許す文に置き、どちらの経路でもタグ付けが通るようにする。`TagResource` はディストリビューションの行がすでにこの文へ足しているので、文を 1 つにまとめた後の文字数は増えない
+  - **作った後の操作**: 「この設置のタグを持つ資源にだけ許す」既存の文へ、操作のワイルドカード `*Function`（既存の文の `*Distribution*` と同じ書き方）と、名前で限った ARN（`function/<prefix>-<environment>-*`）を足す。この文で許されるのは、関数の ARN を対象に取る次の 6 つの操作である（2026-12-02 の STD4 の一覧）
+    - 更新・公開・削除: `UpdateFunction`・`PublishFunction`・`DeleteFunction`
+    - 取得: `DescribeFunction`・`GetFunction`
+    - 試しの実行: `TestFunction`（関数に試しの入力を渡して結果を見る操作で、資源を変えない）
+  - `*Function` は名前が `Function` で終わるほかの操作にも当たるが、この文では許されない。`CreateFunction` と `ListDistributionsByLambdaFunction` は資源を指定できない操作で、資源を ARN に限ったこの文には当たらない。`CreateConnectionFunction` などの接続の関数（`connection-function`）の操作は、資源の形がこの文の ARN と違う
 - 採らなかった案: 名前だけで限る独立の文を足す（最長の設定で 6,151 文字になり、上限の 6,144 文字を 7 文字超える。2026-12-02 に実測）
 - 採らなかった案: タグだけで限る `function/*` を既存の文へ足す（6,076 文字で入るが、名前の縛りが無い。受け入れ条件 18 は、別の設置の名前の関数を許さないことを求める）
 - 採らなかった案: 管理ポリシーを 2 つに分ける（bootstrap のテンプレートと実行のロールの付け方を変える。この課題の範囲を超える）
 - **代償**: 最長の設定で上限まで残り 36 文字になる。次に資源の型を足す変更は、この余白に入らない可能性が高く、ポリシーの分け方を先に決める必要がある
-- 根拠: Value 6 / Value 17（MVV バージョン 4）。STD4
+- 根拠: Value 6「自前の構成で、誰でも安く設置できる」/ Value 17「目先の手間より、長く良い形を選ぶ」（MVV バージョン 4）。STD4
 
 ## 影響と危険
 
 - **働く範囲**: このリポジトリの画面の配信と、実行のロールの許可。自分で設置する人も同じスタックを使うので、同じ変更が入る。利用先のリポジトリには働かない
 - **プロジェクトごとに違うもの**: 関数の名前と許可の条件は、設定の `prefix` と `environment` から作る。新しい設定の項目は足さない
-- **当たるモード**: `standard`
+- **当たるモード**: `standard`（NDF の工程の振り分けの区分）。設計と詳細設計を書き、設計承認ゲートで人が承認してから実装へ進む
 - bootstrap とパイプラインのスタックを更新する前に、この変更を反映すると、関数を作る権限が無く反映が失敗する（配信は反映の前のまま残る）。更新はプロジェクト MVV の P1（`cdk bootstrap` を打つ・その版を上げる）に当たる操作で、リリース承認ゲートで持ち主が承認する。この設計は、更新の順を実装の Pull Request の「移行の手順」と、マージ前の確認（要求仕様書の前提 4）に載せる
 - この設計の実装の後、ポリシーの余白は 36 文字になる。実装で受け入れ条件 19（ポリシーの文字数）のテストが落ちたときは、関数の許可の形を設計に戻して見直す。ほかの文を削って収める直しはしない
-- 開発計画の段 1 で `infra` を触る課題は、#86・#4・#196・#5 である。この変更が触るのは次の 3 か所だけで、重なる箇所は小さい
+- この変更が触る `infra/lib` は、次の 3 か所だけである
   - `infra/lib/app-stack.ts` の配信の部分
   - `infra/lib/naming.ts` の名前の一覧の 1 行
   - `infra/lib/app-bootstrap-template.ts` の許可の表の 1 型
+- [全体の開発計画](../docs/development-plan.md)の段 1 には、`infra` を触る課題がほかに 4 つある。4 つとも題と本文に配信の話は無いので、`app-stack.ts` の配信の部分とは重ならないと見ている。資源を足す課題は名前の一覧と許可の表に行を足すので、そこでは行の追加どうしがぶつかりうるが、1 行ずつの追加なので直しは小さい。ただし各課題の `infra` の変更はまだ設計されておらず、触る行は決まっていない
+  - GitHub のサインインを仲介する IdP を決める課題（[#86](https://github.com/devbasex/nd-factory/issues/86)）: Cognito の利用者プールの IdP の設定
+  - 利用者とチームの課題（[#4](https://github.com/devbasex/nd-factory/issues/4)）: 利用者の表（`db-users`）と Cognito の設定
+  - 画面の基盤の続きの課題（[#196](https://github.com/devbasex/nd-factory/issues/196)）: 計画の表は `infra` を触るとするが、課題の本文に `infra` の変更の中身は無い（未確認: どの資源を触るか）
+  - プロジェクトとリポジトリの課題（[#5](https://github.com/devbasex/nd-factory/issues/5)）: 計画の表は `infra` を触るとするが、課題の本文に `infra` の変更の中身は無い（未確認: どの資源を触るか）
 - 1 アカウントの関数の上限は 100 である（STD5）。1 つの設置は関数を 1 つだけ使う
 
 ## テスト設計
@@ -163,7 +174,7 @@ sequenceDiagram
 | 14 | `/` で返すファイル・HTTPS への転送・非公開の保存先と OAC・`prune: false` が今のままである。HTTPS への転送は、これまで検査するテストが無いので足す | OAC を外す・転送を外す・旧いファイルを消す設定にすると落ちる |
 | 15 | 合成の出力に実在の値が入らない（今あるテストが通る） | 作り物でない値を足すと落ちる |
 | 16 | 合成したスタックの資源の型が、すべて許可の表にある | 許可の表から関数の型を消すと落ちる |
-| 17・18 | 許可の評価で、この設置の名前とタグの関数の作成・更新・公開・削除が許され、別の設置のタグか名前の関数（`other-test-…`）と、タグの無い関数の更新・公開・削除が許されない | 条件のタグか名前の縛りを外すと落ちる |
+| 17・18 | 許可の評価で、この設置の名前とタグの関数の作成・更新・公開・削除が許される。作成した直後のタグがまだ無い関数に、この設置のタグを付ける要求（`TagResource`）も許される。一方、別の設置のタグか名前の関数（`other-test-…`）と、タグの無い関数の更新・公開・削除が許されない | 条件のタグか名前の縛りを外すと落ちる。ディストリビューションの行が同じ操作を許しているので、管理ポリシーの全体の評価だけでは関数の行の `TagResource` の抜けに気づけない。許可の表の関数の行が、要求のタグで許す文に `CreateFunction` と `TagResource` を持つことも確かめ、`TagResource` を外すと落ちるようにする |
 | 19 | 3 つのパーティションの最長の設定で、実行のロールの管理ポリシーが 6,144 文字、bootstrap のテンプレートが 51,200 バイトに収まる | 名前だけで限る独立の文を足すと落ちる（6,151 文字） |
 | 20〜25 | 検証環境へ反映した後に、`curl -i` で 20〜24 を、ブラウザーで 25 を見る（CI は資格情報を持たない） | 関数を結ばずに反映すると 20〜22 と 25 が 403 になる。`/assets/*` に関数を結ぶと 24 が HTML の 200 になる |
 
@@ -177,7 +188,7 @@ sequenceDiagram
 
 | 項目 | 内容 |
 | --- | --- |
-| 関数の作成にタグを渡す要求を、CloudFormation が出し、許可の文が通すか | 合成したテンプレートに `Tags` が出ることはテストで見る。AWS が作成の要求でタグを条件の値として扱うかは、実際の反映でしか分からない。bootstrap の更新の後に、検証環境へ最初に反映したときに分かる。通らなければ、作成の許可の条件を設計に戻して見直す |
+| CloudFormation が関数にタグを付ける経路と、許可の文がそれを通すか | 合成したテンプレートに `Tags` が出ることはテストで見る。CloudFormation が作成の要求（`CreateFunction`）にタグを載せるか、作成の後に `TagResource` で付けるかは、実際の反映でしか分からない。決定 3 は、どちらの経路でも `aws:RequestTag` の条件で通るように、2 つの操作を同じ文に置く。bootstrap の更新の後に、検証環境へ最初に反映したときに分かる。通らなければ、作成とタグ付けの許可の条件を設計に戻して見直す |
 | 関数が実機で受け取る `uri` の形（末尾の `/`・連続する `/`） | 受け入れ条件 20〜22・25 の確認で、代表の path が `index.html` を返すかを見る。`/me/` は検証環境の確認に足すかを実装の計画で決める |
 
 ## 外部の調査
@@ -197,7 +208,7 @@ sequenceDiagram
 | STD1 | CloudFront Functions のイベントの構造 | `request.uri` は path で、書き換えは `/` で始める。書き換えても、振る舞いの選択と送り先は変わらない。検索の値は別の `querystring` で渡る | `uri` だけを変えて同じリクエストを返す。`/assets/*` は書き換えと関係なく選ばれる | https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/functions-event-structure.html （2026-12-02） |
 | STD2 | CloudFront Functions の JavaScript 実行環境 2.0 | ES5.1 を満たし、ES6〜12 の一部（`const`・`let`・アロー関数）と `String.prototype.lastIndexOf` を使える | ES5.1 の範囲で書き、JS 2.0 を明示する | https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/functions-javascript-runtime-20.html （2026-12-02） |
 | STD3 | CloudFront の CreateFunction API の名前の制約 | 名前は 1〜64 文字で、`[a-zA-Z0-9-_]` | 名前を `<prefix>-<environment>-web-rewrite` にし、最長でも 43 文字 | https://docs.aws.amazon.com/cloudfront/latest/APIReference/API_CreateFunction.html （2026-12-02） |
-| STD4 | CloudFront の IAM（認可の参照） | 関数の ARN は `arn:<パーティション>:cloudfront::<アカウント>:function/<名前>`。`CreateFunction` は資源を指定できず、`aws:RequestTag` を使える。更新・公開・取得・削除・テストは関数の ARN と `aws:ResourceTag` を使える | 作成はタグを付ける要求の文、ほかは名前とタグの文に置く | https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazoncloudfront.html （2026-12-02） |
+| STD4 | CloudFront の IAM（認可の参照） | 関数の ARN は `arn:<パーティション>:cloudfront::<アカウント>:function/<名前>`。`CreateFunction` は資源を指定できず、`aws:RequestTag` を使え、`TagResource` の権限も要る。`TagResource` は関数の ARN と `aws:RequestTag`・`aws:ResourceTag` を使える。更新・公開・取得・削除・テストは関数の ARN と `aws:ResourceTag` を使える | 作成とタグ付けはタグを付ける要求の文、ほかは名前とタグの文に置く | https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazoncloudfront.html （2026-12-02） |
 | STD5 | CloudFront の関数の上限 | 1 アカウントに 100 関数、関数のコードは 10 KB まで | 設置ごとに関数を 1 つにする。コードは 10 KB に遠く及ばない | https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-limits.html （2026-12-02） |
 | STD6 | CloudFormation の `AWS::CloudFront::Function` | `Name`・`AutoPublish`・`Tags` を持つ | 作成と同時に公開し、タグを付ける | https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-cloudfront-function.html （2026-12-02） |
 
@@ -213,7 +224,7 @@ sequenceDiagram
 
 | # | 候補 | バージョン | ライセンス | 最後のリリースの日付 | 終了のアナウンス | 要件を満たすか | 出典 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| LIB1 | CDK の CloudFront の `Function`（L2。`aws-cdk-lib`） | 2.277.0（リポジトリの固定。最新は 2.278.0） | Apache-2.0 | 2026-11-20（パッケージ全体の更新） | 無し | 満たす。関数のコード・実行環境・名前・作成と同時の公開を指定でき、配信の振る舞いへ結べる。タグを付ける仕組み（`CfnFunction`）を持つ | https://registry.npmjs.org/aws-cdk-lib （2026-12-02。`npm view aws-cdk-lib@2.277.0 license` の結果） |
+| LIB1 | CDK の CloudFront の `Function`（L2。`aws-cdk-lib`） | 2.277.0（リポジトリの固定。最新は 2.278.0） | Apache-2.0 | 2026-11-20（パッケージ全体の更新） | 無し | 満たす。関数のコード・実行環境・名前・作成と同時の公開を指定でき、配信の振る舞いへ結べる。L2 の `Function` が作る L1 の `CfnFunction` はタグを付けられる資源（`ITaggableV2`）なので、スタックの全体にタグを付ける今の処理（`infra/lib/naming.ts` の `Tags.of(scope).add`）で、L1 を直に触らずに設置のタグが付く | https://registry.npmjs.org/aws-cdk-lib （2026-12-02。`npm view aws-cdk-lib@2.277.0 license` の結果） |
 | LIB2 | CloudFront Functions（viewer request） | — | AWS のサービス | — | 無し | 満たす。軽い JavaScript で `uri` を書き換えられ、毎月 200 万回の呼び出しまで無料（プラットフォームの文書の LIB94 と同じ） | https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/edge-functions-choosing.html （2026-12-02） |
 | LIB3 | Lambda@Edge（viewer request） | — | AWS のサービス | — | 無し | 満たす。ただし CloudFront Functions で足りる単純な書き換えに、Lambda の実行・バージョン・リージョンの制約を持ち込む。採らない | https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/edge-functions-choosing.html （2026-12-02） |
 | LIB4 | CloudFront のカスタムエラーレスポンス（403・404 を `index.html` に差し替える） | — | AWS のサービス | — | 無し | 満たさない。無い `config.json` やビルドの成果物まで HTML の 200 で返し、配信の失敗が隠れる（決定 141 が退けている） | https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/edge-functions-choosing.html （2026-12-02。差し替えの副作用は決定 141 の記述による） |
