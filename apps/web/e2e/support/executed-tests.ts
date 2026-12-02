@@ -59,13 +59,12 @@ export function readReport(report: unknown): ReportedTest[] {
   return parsed.suites.flatMap((suite) => collectTests(suite, []));
 }
 
-export function reconcileExecuted(listed: readonly ReportedTest[], shards: readonly ShardReport[]): Reconciliation {
-  const labels = new Map<string, string>();
-  const inList = new Map<string, number>();
-  for (const test of listed) {
-    labels.set(test.key, test.label);
-    inList.set(test.key, (inList.get(test.key) ?? 0) + 1);
-  }
+// シャードを走査し、シャードごとの件数・時間、ステータスの件数、実行されたテストの回数を集計する。
+// labels には、まだ名前の無い鍵へシャード側の名前を足す
+function tallyShards(
+  shards: readonly ShardReport[],
+  labels: Map<string, string>,
+): { executed: Map<string, number>; statuses: Record<string, number>; summaries: Reconciliation["shards"] } {
   const executed = new Map<string, number>();
   const statuses: Record<string, number> = {};
   const summaries = shards.map((shard) => {
@@ -81,6 +80,17 @@ export function reconcileExecuted(listed: readonly ReportedTest[], shards: reado
     }
     return { name: shard.name, count, ms };
   });
+  return { executed, statuses, summaries };
+}
+
+export function reconcileExecuted(listed: readonly ReportedTest[], shards: readonly ShardReport[]): Reconciliation {
+  const labels = new Map<string, string>();
+  const inList = new Map<string, number>();
+  for (const test of listed) {
+    labels.set(test.key, test.label);
+    inList.set(test.key, (inList.get(test.key) ?? 0) + 1);
+  }
+  const { executed, statuses, summaries } = tallyShards(shards, labels);
   const label = (key: string) => labels.get(key) ?? key;
   const missing = [...inList.keys()].filter((key) => !executed.has(key)).map(label);
   const unknown = [...executed.keys()].filter((key) => !inList.has(key)).map(label);
