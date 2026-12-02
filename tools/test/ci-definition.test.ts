@@ -432,7 +432,7 @@ export function secretWorkflowViolations(workflow: LoadedWorkflow, _ci: LoadedWo
   const jobs = Object.entries(doc.jobs ?? {});
   const steps = jobs.flatMap(([, job]) => job?.steps ?? []);
   const runs = steps.filter((step) => step.name !== GITLEAKS_STEP).flatMap((step) => (typeof step.run === "string" ? [step.run] : []));
-  const allRuns = steps.flatMap((step) => (typeof step.run === "string" ? [step.run] : []));
+  const allRuns = jobs.flatMap(([, job]) => runsOf(job));
   const runText = runs.join("\n");
 
   if (JSON.stringify(triggerNames(doc)) !== JSON.stringify(ALLOWED_TRIGGERS.secret)) marks.add("on");
@@ -477,8 +477,7 @@ export function secretWorkflowViolations(workflow: LoadedWorkflow, _ci: LoadedWo
   if (allRuns.some((run) => /GITHUB_ENV|GITHUB_OUTPUT|GITHUB_PATH/.test(run))) marks.add("github-files");
   if (allRuns.some((run) => run.includes("${{ inputs."))) marks.add("run-inputs");
 
-  const conditional = (item: Job | Step | null | undefined) => item?.if !== undefined || item?.["continue-on-error"] !== undefined;
-  if (jobs.some(([, job]) => conditional(job)) || steps.some((step) => conditional(step))) marks.add("conditions");
+  if (jobs.some(([, job]) => hasConditions(job)) || steps.some((step) => hasConditions(step))) marks.add("conditions");
 
   if (!isReadOnly(doc.permissions) || jobs.some(([, job]) => job?.permissions !== undefined)) marks.add("permissions");
 
