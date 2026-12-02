@@ -83,12 +83,17 @@ function tallyShards(
   return { executed, statuses, summaries };
 }
 
+// 鍵の数を 1 足す
+function increment(counts: Map<string, number>, key: string): void {
+  counts.set(key, (counts.get(key) ?? 0) + 1);
+}
+
 export function reconcileExecuted(listed: readonly ReportedTest[], shards: readonly ShardReport[]): Reconciliation {
   const labels = new Map<string, string>();
   const inList = new Map<string, number>();
   for (const test of listed) {
     labels.set(test.key, test.label);
-    inList.set(test.key, (inList.get(test.key) ?? 0) + 1);
+    increment(inList, test.key);
   }
   const { executed, statuses, summaries } = tallyShards(shards, labels);
   const label = (key: string) => labels.get(key) ?? key;
