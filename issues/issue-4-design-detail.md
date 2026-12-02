@@ -137,7 +137,7 @@ apps/web/src/
 | `sessionsCreateHandler` | 主体が `newcomer`、一意の行があり `cognito_sub` が同じ | 既にある利用者として返す。書き込みは無い（冪等キーの送り直し） |
 | `sessionsCreateHandler` | 主体が `newcomer`、一意の行があり `cognito_sub` が違う | `buildRelink` の書き込みを返す |
 | `loginsCreateHandler` | 流れの行が `open`・期限の前 | `verifyLoginToLink` を通し、`verified` への書き換え 1 件を返す |
-| `loginsCreateHandler` | 流れの行が `verified`・`used` で、冪等キーが同じ | 行に残した結果を返す。書き込みも交換も無い |
+| `loginsCreateHandler` | 流れの行が `verified` か `used` で、冪等キーが同じ | 行に残した結果を返す。書き込みも交換も無い |
 | `loginsCreateHandler` | 確定のアイテムで流れの行が `verified` | 候補の利用者を `AdminGetUser` で確かめ、`buildLink` を返す |
 
 ### 内部のデータと定数
@@ -149,7 +149,7 @@ apps/web/src/
 | 環境変数の名前 | 名前 | `infra/lib/naming.ts`（`apiEnvNames` を 1 か所だけ持つ。`app-stack.ts` と `defaultApiDeps` は文字列を直に書かず、これを読む） | 下の表のとおり |
 | `LOGIN_LINK_TTL_MS` | 定数 | `packages/core/src/auth/authenticate.ts`（既存） | 600,000。流れの行の期限。この設計は値を変えない |
 
-`api-fn` の環境変数（設定するのは `app-stack.ts`、読むのは `defaultApiDeps`。表の名前の環境変数は既存の `tableEnvOf` のまま）:
+次の環境変数は、`app-stack.ts` が設定し、`defaultApiDeps` が読む。DynamoDB の表の名前の環境変数は、既存の `tableEnvOf` のままにする。
 
 | 名前 | 値の形 | 読む先 |
 | --- | --- | --- |
@@ -168,7 +168,7 @@ apps/web/src/
 
 | 同時に走りうる処理 | 共有する資源 | 排他の取り方 | 冪等性と中断からの再開 |
 | --- | --- | --- | --- |
-| 同じ IdP のアカウントでの初回の `sessions.create` が 2 つ | IdP の主体の一意の行 | `putIfAbsent`。後の方は条件が外れて `already_linked` になるか、読み直して既存の利用者として返る | 冪等キーは検証した `sub` と `auth_time` の組で区切る。送り直しは初回の結果を返す |
+| 同じ IdP のアカウントでの初回の `sessions.create` が 2 つ | IdP の主体の一意の行 | `putIfAbsent`。後の方は条件が外れて `already_linked` になるか、読み直して既存の利用者として返る | 冪等キーは、検証した `sub` と `auth_time` の組ごとに区別する。送り直しは初回の結果を返す |
 | 別々のログインを外す `logins.delete` が 2 つ | 利用者の行の `login_count` | 利用者の行の `version` を条件にする。後の方は組み直し、読み直した `login_count` が 1 なら `last_login` | 同じ冪等キーの送り直しは最初からやり直して同じ結果になる |
 | `logins.delete` と `users.update` | 利用者の行 | 同じ `version` 条件。外しの確定の方が外れたら組み直す | 同上 |
 
@@ -232,7 +232,7 @@ apps/web/src/
   - 副作用: DynamoDB の強い整合の読み
 - `seatsUpdateHandler`・`seatsDeleteHandler`
   - 事前条件: 主体はチームの持ち主（認可が先に判定する）
-  - 事後条件: 書き込みは、席の行の更新か削除・チームの行の `version` を 1 上げる更新・ほかの持ち主の席の `check` を 1 つのトランザクションにまとめる。チームの行の条件は `onConflict: "rebuild"`（条件が外れたときは、読み直して組み直す）
+  - 事後条件: 書き込みは、次の 3 つを 1 つのトランザクションにまとめる。(1) 席の行の更新か削除。(2) チームの行の `version` を 1 上げる更新。(3) ほかの持ち主の席が変わっていないことの確認（`check`）。チームの行の条件は `onConflict: "rebuild"`（条件が外れたときは、読み直して組み直す）
   - 副作用: DynamoDB の強い整合の読み
 - `invitationsAcceptHandler`
   - 事前条件: 主体は `human`
@@ -244,7 +244,7 @@ apps/web/src/
 | 関数 | 失敗 | 原因 | 検出する場所 | 扱い | 利用者に見える出力と終了コード | 後始末と再実行の可否 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `seatsUpdateHandler`・`seatsDeleteHandler` | 最後の持ち主になる | 持ち主が 1 人だけの席の変更 | `ownersRemainAfter` が偽 | 呼び出し元へ返す | アイテムの 409 `last_owner` | 何も変わらない |
-| `seatsUpdateHandler`・`seatsDeleteHandler` | チームの行・ほかの持ち主の席が変わっていた | 並んだ席の変更 | トランザクションの条件の外れ | 再試行（`dispatch` が呼び直し、読み直して判定する） | 呼び直しの結果 | 呼び直しても何も重ならない |
+| `seatsUpdateHandler`・`seatsDeleteHandler` | チームの行・ほかの持ち主の席が変わっていた | 並んだ席の変更 | トランザクションの条件の外れ | 再試行（`dispatch` が呼び直し、読み直して判定する） | 呼び直しの結果 | 呼び直しても二重に書き込まれない |
 | `seatsUpdateHandler`・`seatsDeleteHandler` | 対象の席が読んだ `version` と違う | 並んだ更新 | 席の行の条件の外れ | 呼び出し元へ返す | アイテムの 409 `version_mismatch` | 読み直して送り直す |
 | `invitationsAcceptHandler` | 招待が受け済み・取り下げ済み・期限切れ | 状態 | `invitationStateOf` | 呼び出し元へ返す | アイテムの 409 `invitation_accepted`・`invitation_withdrawn`・`invitation_expired` | 何も変わらない |
 | `invitationsAcceptHandler` | メールが一致しない・招待が無い | 招待の相手でない | `emailMatches` と招待の行の読み | 呼び出し元へ返す | アイテムの 404 `not_found`（どちらも同じ本文） | 何も変わらない |
@@ -322,7 +322,7 @@ apps/web/src/
   - 事前条件・事後条件・副作用: [全体の詳細設計の認証](../docs/design/detail.md#認証)のとおり。この設計は、成功の戻り値へ `emailVerified` を足し、`accountLabel` を小文字へそろえた値にする
   - 副作用: IdP の公開鍵の取得・DynamoDB の強い整合の読み・利用者プールの `AdminGetUser`
 
-異常系の処理・単体テストの観点は、[全体の詳細設計](../docs/design/detail.md#認証)の表が持つ（失敗は 4 つで、増やさない）。この設計が足す観点は次の 2 つである。
+異常系の処理・単体テストの観点は、[全体の詳細設計](../docs/design/detail.md#認証)の表が持つ（失敗は 4 つで、増やさない）。この設計が足す観点は、次の表のとおりである。
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
@@ -361,7 +361,7 @@ apps/web/src/
   - 事後条件: `handlers` の鍵が操作の表の 18 操作と一致する。`delegation`・`machine`・`lane` の読み手と、席以外の `ScopeReader` のメソッドは、これまでどおり「無い」を返す
   - 副作用: Cognito の SDK クライアントを 1 つ作る（呼び出しはしない）
 
-単体テストの観点は、`handlers` の鍵と操作の表の一致、token の無い要求が 401 になること、環境変数が足りないとき 503 になることである。
+単体テストの観点は、`handlers` の鍵と操作の表の一致、token の無い要求が 401 になること、環境変数が足りないとき既存の決まりのとおり 503 か 401 になることである。
 
 ## アプリのスタックと反映の検査
 
@@ -374,11 +374,11 @@ apps/web/src/
 | `usersTableRecreated` | `infra/lib/deploy-guard.ts` | 新設 | `(deployed: unknown, next: unknown, usersTable: { logicalId: string; tableName: string }) => boolean` | 反映済み（今 AWS にある）のテンプレートにある `db-users`（論理 ID か物理名で探す）が、次のテンプレートで置き換えか削除になるかを判定する |
 | `checkUsersTableEmpty` | `infra/lib/deploy-guard.ts` | 新設 | `(config: GuardConfig, aws: AwsCli) => Promise<void>` | `db-users` の IdP の主体の一意の行を数え、1 行でもあれば投げる（表の作り直しで利用者のログインの結び付けが失われるため） |
 | `runDeployGuard` | `infra/lib/deploy-guard.ts` | 変更 | `(dir: string, env: Record<string, string \| undefined>, aws: AwsCli) => Promise<void>` | 既存の検査の後に、`usersTableRecreated` が真のときだけ `checkUsersTableEmpty` を打つ |
-| `AppStack` のコンストラクター | `infra/lib/app-stack.ts` | 変更 | `(scope: Construct, id: string, props: AppStackProps)` | 4 つの表・`api-fn`・18 の経路・Cognito の管理の権限を足し、反映で古い表が消えないよう、古い表の定義を残して関数からの参照だけを外す。18 の経路は、利用者の 7 操作とチームの 11 操作である。HTTP API の JWT オーソライザーは足さない |
+| `AppStack` のコンストラクター | `infra/lib/app-stack.ts` | 変更 | `(scope: Construct, id: string, props: AppStackProps)` | 4 つの表（`db-users`・`db-teams`・`db-audit`・`db-idempotency`）・`api-fn`・18 の経路・Cognito の管理の権限を足し、反映で古い `accounts` の表が消えないよう、その定義を残して関数からの参照だけを外す。18 の経路は、利用者の 7 操作とチームの 11 操作である。HTTP API の JWT オーソライザーは足さない |
 
 - `usersTableRecreated`
   - 事前条件: `GuardConfig` に `usersTable: { logicalId: string; tableName: string }` を足し、`pipeline-stack.ts` が `naming.ts` から埋める
-  - 事後条件: 次の順で判定する。(1) 反映済みのテンプレートの `AWS::DynamoDB::Table` から、論理 ID が `usersTable.logicalId` と一致するもの、または `TableName` が `usersTable.tableName` と一致するものを探す。(2) どちらでも見つからなければ偽（失う行が無い）。(3) 見つかった表それぞれについて、次のテンプレートに、同じ論理 ID・同じ `TableName`・同じ `KeySchema`・同じ `LocalSecondaryIndexes` の表が無ければ真。論理 ID だけで探さないのは、論理 ID や物理名を変える反映では、`naming.ts` の値が次の側の新しい値で、反映済みのテンプレートには無いためである
+  - 事後条件: 次の順で判定する。(1) 反映済みのテンプレートの `AWS::DynamoDB::Table` から、論理 ID が `usersTable.logicalId` と一致するもの、または `TableName` が `usersTable.tableName` と一致するものを探す。(2) どちらでも見つからなければ偽（失う行が無い）。(3) 見つかった表それぞれについて、次のテンプレートに、同じ論理 ID・同じ `TableName`・同じ `KeySchema`・同じ `LocalSecondaryIndexes` の表が無ければ真。論理 ID だけで探さないのは、次の理由による。論理 ID や物理名を変える反映では、`naming.ts` の値は次のテンプレート側の新しい値になる。その値は反映済みのテンプレートには無い
   - 副作用: 無し
 - `checkUsersTableEmpty`
   - 事前条件: `aws` は AWS CLI を呼ぶ関数。反映のロールが `dynamodb:Scan` を持つ
