@@ -80,10 +80,15 @@ function mktree(root: string, input: string, ...options: string[]): string {
 
 /** `git mktree` で 1 つの項目を持つ木を作り、`dir` の下に置いたコミットを作る（git の作業ツリーでは作れないパスのため） */
 function commitCraftedTree(root: string, dir: string, name: string, parent?: string): string {
-  const blob = git(root, "hash-object", "-w", "--stdin");
+  const blob = storeBlob(root, "");
   const inner = mktree(root, `100644 blob ${blob}\t${name}\n`);
   const outer = mktree(root, `040000 tree ${inner}\t${dir}\n`);
-  return git(root, "commit-tree", outer, ...(parent === undefined ? [] : ["-p", parent]), "-m", "crafted");
+  return commitTree(root, outer, "crafted", parent);
+}
+
+/** 木 `tree` を `message` でコミットにし（`parent` があれば親にする）、その名前を返す */
+function commitTree(root: string, tree: string, message: string, parent?: string): string {
+  return git(root, "commit-tree", tree, ...(parent === undefined ? [] : ["-p", parent]), "-m", message);
 }
 
 /** 倉庫に無い blob の名前（`git cat-file blob` が失敗する） */
@@ -98,7 +103,7 @@ function missingBlob(): string {
 function commitFlatTree(root: string, entries: [name: string, blob: string, mode?: string][], parent?: string): string {
   const input = entries.map(([name, blob, mode = "100644"]) => `${mode} blob ${blob}\t${name}\n`).join("");
   const tree = mktree(root, input, "--missing");
-  return git(root, "commit-tree", tree, ...(parent === undefined ? [] : ["-p", parent]), "-m", "flat");
+  return commitTree(root, tree, "flat", parent);
 }
 
 /** 中身を blob として倉庫に書き、名前を返す */
