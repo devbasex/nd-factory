@@ -27,7 +27,7 @@
         "name": "vitest",
         "runner": "vitest",
         "command": "npm run test",
-        "scope_command": "npx vitest run {paths}",
+        "scope_command": "npx vitest run --passWithNoTests {paths} && npx vitest run --config vitest.integration.config.ts {paths}",
         "needs": [],
         "paths": [
           "packages",
