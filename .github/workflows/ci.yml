@@ -86,9 +86,14 @@ jobs:
       - name: 作り物の値で合成する
         run: npm run synth
 
-  e2e:
+  # e2e を 3 つのシャードに分けて打つ。必須のチェックは、下のまとめのジョブ `e2e` が報告する
+  e2e-shard:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -101,7 +106,58 @@ jobs:
       - name: ブラウザーを入れる
         run: npx playwright install --with-deps chromium
       - name: 画面の e2e（利用者プールと API はネットワークの手前で差し替える）
-        run: npm run e2e
+        env:
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_TOTAL: ${{ strategy.job-total }}
+          ND_TIMINGS_SCOPE: partial
+          ND_TIMINGS_CI_RUN: ${{ github.run_id }}
+        run: npm run e2e -w apps/web -- --shard="$SHARD_INDEX/$SHARD_TOTAL"
+      - name: 実行した一覧と手数の記録を上げる
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-shard-${{ matrix.shard }}
+          path: |
+            apps/web/test-results/timings/
+            apps/web/test-results/e2e-report.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  # 必須のチェック `e2e`。シャードが失敗・取り消し・スキップでも必ず動き、最初の手順で成功でなければ落ちる。
+  # どの手順にも条件と continue-on-error を付けない（tools/test/ci-definition.test.ts が確かめる）
+  e2e:
+    needs: [e2e-shard]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: シャードの結果を判定する
+        env:
+          SHARD_RESULT: ${{ needs.e2e-shard.result }}
+        run: '[[ "$SHARD_RESULT" == "success" ]]'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - name: シャードの成果物を取り込む
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: e2e-shard-*
+          path: apps/web/test-results/shards
+      - name: 全体の一覧を作る
+        working-directory: apps/web
+        run: npx playwright test --list --reporter=json > "$RUNNER_TEMP/e2e-list.json"
+      - name: 実行した件数を突き合わせる
+        working-directory: apps/web
+        run: node e2e/support/executed-tests-cli.ts --list "$RUNNER_TEMP/e2e-list.json" --report test-results/shards/*/e2e-report.json
+      - name: 手数の目標の記録を集める
+        working-directory: apps/web
+        run: node e2e/support/merge-timings-cli.ts --all --ci-run "$GITHUB_RUN_ID" --dir test-results/shards/*/timings
 
   ref-check:
     runs-on: ubuntu-24.04
