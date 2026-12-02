@@ -88,7 +88,7 @@ apps/web/src/
 | `createAuthReaders` | `modules/users/readers.ts` | 新設 | `(db: Db, cognito: CognitoAdmin, idps: IdpNames) => Pick<AuthReaders, "userOfSubject" \| "sessionRevocation" \| "cognitoIdentity">` | 対応の行・取り消しの行・利用者プールの利用者を読む |
 | `createCognitoAdmin` | `modules/users/cognito-admin.ts` | 新設 | `(client: CognitoIdentityProviderClient, userPoolId: string) => CognitoAdmin` | SDK の 3 つの呼び出しを 1 つのポートへ包む |
 | `buildFirstSignin` | `modules/users/writes.ts` | 新設 | `(login: CognitoLogin, userId: Id<"usr">, nowIso: string) => TransactItem[]` | 初回の 4 行（利用者・ログインの組・一意の行・対応の行）を、行が無いときだけ書く条件（`putIfAbsent`）つきで組む |
-| `buildRelink` | `modules/users/writes.ts` | 新設 | `(login: CognitoLogin, read: RelinkRead, nowIso: string) => TransactItem[]` | 付け替え。次の 3 つを 1 つのトランザクションで行う。(1) 前の対応の行を消す。(2) 新しい対応の行を書く。(3) 読んだ `version` を条件に、ログインの組と一意の行の `cognito_sub`・`bound_auth_time` を書き換える |
+| `buildRelink` | `modules/users/writes.ts` | 新設 | `(login: CognitoLogin, read: RelinkRead, nowIso: string) => TransactItem[]` | 付け替え（Cognito の利用者が作り直された後に、同じ IdP のアカウントで入り直したとき、新しい Cognito の `sub` を既存の利用者へ結び直す処理）。次の 3 つを 1 つのトランザクションで行う。(1) 前の対応の行を消す。(2) 新しい対応の行を書く。(3) 読んだ `version` を条件に、ログインの組と一意の行の `cognito_sub`・`bound_auth_time` を書き換える |
 | `buildLink` | `modules/users/writes.ts` | 新設 | `(link: Stored<LoginLinkRow>, user: Stored<UserRow>, nowIso: string) => TransactItem[]` | つなぐ確定。流れの行を `used` へ、3 行を書き、利用者の `login_count` を 1 足す |
 | `buildUnlink` | `modules/users/writes.ts` | 新設 | `(target: Stored<LoginRow>, user: Stored<UserRow>, binding: Stored<CognitoSubjectRow> \| null) => TransactItem[]` | 外す確定。3 行を消し、`login_count` を 1 引く |
 | `sessionsCreateHandler` | `modules/users/sessions.ts` | 新設 | `(deps: UserModuleDeps) => Handler` | 主体が `human`（利用者の行がある人）なら自分の行を返す。`newcomer`（利用者プールには居るが、利用者の行がまだ無い人）なら、一意の行を読んで初回か付け替えを返す |
@@ -96,7 +96,7 @@ apps/web/src/
 | `usersGetHandler` | `modules/users/profile.ts` | 新設 | `(deps: UserModuleDeps) => Handler` | 利用者の行とログインの組を 1 回の読みで返す。`is_current` は主体の `cognitoSub` との一致で付ける |
 | `usersUpdateHandler` | `modules/users/profile.ts` | 新設 | `(deps: UserModuleDeps) => Handler` | 呼び名・言語・時刻帯を、読んだ `version` を条件に置き換える |
 | `loginLinksCreateHandler` | `modules/users/link.ts` | 新設 | `(deps: UserModuleDeps) => Handler` | `open` の流れの行を書き、Cognito の認可の URL を返す |
-| `loginsCreateHandler` | `modules/users/link.ts` | 新設 | `(deps: UserModuleDeps) => Handler` | 1 回の呼び出しに入る 2 種類のアイテムを処理する。交換のアイテムは流れの行を `verified` へ進め、確定のアイテムは `buildLink` の書き込み（ログインの組などの 3 行と流れの行の `used`）を返す |
+| `loginsCreateHandler` | `modules/users/link.ts` | 新設 | `(deps: UserModuleDeps) => Handler` | 1 回の呼び出しの `items` に入る 2 種類のアイテムを処理する。交換のアイテム（`code` を token に交換する項目）は流れの行を `verified` へ進め、確定のアイテム（つなぐことを確定する項目）は `buildLink` の書き込み（ログインの組などの 3 行と流れの行の `used`）を返す |
 | `loginsDeleteHandler` | `modules/users/unlink.ts` | 新設 | `(deps: UserModuleDeps) => Handler` | Cognito を 3 回呼んでから、`buildUnlink` の書き込みを返す |
 | `loginOf` | `packages/core/src/auth/authenticate.ts` | 変更 | `(claims: CognitoClaims, deps: AuthDeps) => Promise<CheckResult<CognitoLogin>>` | `CognitoLogin` に `accountLabel`・`emailVerified` を載せる。シグネチャは変えない |
 
@@ -256,7 +256,7 @@ apps/web/src/
 
 | 関数 | 条件の組み合わせ | 結果 |
 | --- | --- | --- |
-| `ownersRemainAfter` | 対象の席が持ち主で、`change` が `delete`、または `role` を `member` にする。ほかの持ち主が 0 人 | 偽 |
+| `ownersRemainAfter` | 対象の席が持ち主で、`change` が `delete` か、`role` を `member` にする変更である。さらに、ほかの持ち主が 0 人 | 偽 |
 | `ownersRemainAfter` | 対象の席がメンバーか、`role` を `owner` にする | 真 |
 | `ownersRemainAfter` | 対象の席が持ち主で、ほかの持ち主が 1 人以上 | 真 |
 | `invitationStateOf` | `accepted_at` がある | `accepted` |
@@ -354,7 +354,7 @@ apps/web/src/
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
-| `defaultApiDeps` | `apps/api/src/entries/api-fn.ts` | 変更 | `(env: Readonly<Record<string, string \| undefined>>, client?: DynamoDBDocumentClient) => ApiDeps` | ハンドラーの表を、利用者の 7 操作とチームの 11 操作で埋める。認証の読み手のうち 3 つと席の読み手を本物にし、ほかの読み手は「無い」を返すまま残す。Cognito の検証（`createCognitoCheck`）と管理ポートを環境変数から組む |
+| `defaultApiDeps` | `apps/api/src/entries/api-fn.ts` | 変更 | `(env: Readonly<Record<string, string \| undefined>>, client?: DynamoDBDocumentClient) => ApiDeps` | ハンドラーの表を、利用者の 7 操作とチームの 11 操作で埋める。認証の読み手のうち 3 つと席の読み手には実装を与える。ほかの読み手は、これまでどおり常に「無い」を返す仮の実装のまま残す。Cognito の検証（`createCognitoCheck`）と管理ポートを環境変数から組む |
 
 - `defaultApiDeps`
   - 事前条件: 環境変数に表の名前と Cognito の利用者プール・クライアントの ID がある。無ければ、これまでと同じく表の名前が足りない `Db` と閉じた検証で組み、振り分けが 503 か 401 にする
@@ -374,7 +374,7 @@ apps/web/src/
 | `usersTableRecreated` | `infra/lib/deploy-guard.ts` | 新設 | `(deployed: unknown, next: unknown, usersTable: { logicalId: string; tableName: string }) => boolean` | 反映済み（今 AWS にある）のテンプレートにある `db-users`（論理 ID か物理名で探す）が、次のテンプレートで置き換えか削除になるかを判定する |
 | `checkUsersTableEmpty` | `infra/lib/deploy-guard.ts` | 新設 | `(config: GuardConfig, aws: AwsCli) => Promise<void>` | `db-users` の IdP の主体の一意の行を数え、1 行でもあれば投げる（表の作り直しで利用者のログインの結び付けが失われるため） |
 | `runDeployGuard` | `infra/lib/deploy-guard.ts` | 変更 | `(dir: string, env: Record<string, string \| undefined>, aws: AwsCli) => Promise<void>` | 既存の検査の後に、`usersTableRecreated` が真のときだけ `checkUsersTableEmpty` を打つ |
-| `AppStack` のコンストラクター | `infra/lib/app-stack.ts` | 変更 | `(scope: Construct, id: string, props: AppStackProps)` | 4 つの表（`db-users`・`db-teams`・`db-audit`・`db-idempotency`）・`api-fn`・18 の経路・Cognito の管理の権限を足し、反映で古い `accounts` の表が消えないよう、その定義を残して関数からの参照だけを外す。18 の経路は、利用者の 7 操作とチームの 11 操作である。HTTP API の JWT オーソライザーは足さない |
+| `AppStack` のコンストラクター | `infra/lib/app-stack.ts` | 変更 | `(scope: Construct, id: string, props: AppStackProps)` | 4 つの表（`db-users`・`db-teams`・`db-audit`・`db-idempotency`）・`api-fn`・18 の経路・Cognito の管理の権限を足す。反映で古い `accounts` の表が消えないよう、その定義は残し、関数からの参照だけを外す。18 の経路は、利用者の 7 操作とチームの 11 操作である。HTTP API の JWT オーソライザーは足さない |
 
 - `usersTableRecreated`
   - 事前条件: `GuardConfig` に `usersTable: { logicalId: string; tableName: string }` を足し、`pipeline-stack.ts` が `naming.ts` から埋める
@@ -433,7 +433,7 @@ apps/web/src/
 | `boot` | `apps/web/src/app/boot.ts` | 変更 | `(deps: BootDeps) => Promise<BootState>` | token をメモリだけに置き、`createSession` が成功した後に `confirmSignin` で控えを置き、`users.get` へ進む。古い控えは読まずに消す |
 | `confirmSignin` | `apps/web/src/offline/login-store.ts` | 変更 | `(userId: string) => Promise<void>` | 控えに `form_version` を書く |
 | `readSession` | `apps/web/src/offline/login-store.ts` | 変更 | `() => Promise<{ userId: string; refreshExpiresAt: number } \| null>` | `form_version` が今の版と違う控えを、読まずに消して `null` を返す |
-| `unlinkOutcomeOf` | `apps/web/src/offline/unlink-outcome.ts` | 新設 | `(first: UnlinkFirstResponse) => { stage: "check_session" \| "sent"; reason: string \| null }` | 照合（再起動の後に同じ冪等キーで `logins.delete` を送り直す動き）で最初に受けた応答から、フラグの段と `unlink_reason` を決める |
+| `unlinkOutcomeOf` | `apps/web/src/offline/unlink-outcome.ts` | 新設 | `(first: UnlinkFirstResponse) => { stage: "check_session" \| "sent"; reason: string \| null }` | 照合（再起動の後に同じ冪等キーで `logins.delete` を送り直す動き）で最初に受けた応答から、段（`check_session` は `logins.delete` を送らず `users.get` で確かめる段、`sent` は `logins.delete` を送った段）とフラグの段と `unlink_reason` を決める |
 | `resumeActionOf` | `apps/web/src/offline/unlink-outcome.ts` | 新設 | `(flag: { stage: "check_session" \| "sent" }) => "check_session" \| "resend_unlink"` | 再開の最初の動きを、フラグの段だけで決める |
 | `readFlag` | `apps/web/src/offline/signout-flag.ts` | 新設 | `() => Promise<SignoutFlag \| null>` | 途中のフラグを読む |
 | `updateFlag` | `apps/web/src/offline/signout-flag.ts` | 新設 | `(update: (flag: SignoutFlag) => SignoutFlag) => Promise<SignoutFlag>` | 段・`unlink_reason`・結果を 1 回の書き込みで更新する |
