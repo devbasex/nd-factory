@@ -32,7 +32,12 @@ gitleaks は、一部のファイルを中身を読まずに飛ばすか、名�
 | `leak_scan/gitleaks.py` | gitleaks の起動、記録と報告の読み取り、一時の設定の生成 |
 | `leak_scan/relay.py` | gitleaks が起こす別のプロセス。目印を足し、写しの探しではコミットの行を元のコミットに書き換える |
 | `leak_scan/model.py` | 受け渡す型と固定の行 |
-| `tools/test/leak-scan.integration.test.ts` | 実物の gitleaks を打つ結合テスト |
+| `tools/test/leak-scan.integration.test.ts` | 実物の gitleaks を打つ結合テスト（規則と出力） |
+| `tools/test/leak-scan-secret.integration.test.ts` | 同上（木と履歴の取り出し、秘密を使う探し） |
+| `tools/test/leak-scan-tree.integration.test.ts` | 同上（今の木の探し直し、道具の版の確かめ、名前で外すファイル） |
+| `tools/test/leak-scan-binary.integration.test.ts` | 同上（履歴のバイナリと読み終えたことの確かめ） |
+| `tools/test/leak-scan-archive.integration.test.ts` | 同上（アーカイブと圧縮ファイル） |
+| `tools/test/support/leak-scan.ts` | 上の 5 つの結合テストのうち 2 つ以上が使う部品 |
 
 本体は Python の標準ライブラリだけを使う。依存の向きは `main.py` → `history.py` → `tree.py` → `archive.py`・`copyrepo.py` → `gitleaks.py` → `model.py` の一方向で、`relay.py` はほかのモジュールを読み込まない。`-B` は、探す木の中に `__pycache__` を作らないためである。
 
@@ -241,7 +246,7 @@ blob の全体も探すのは、前からある行と足した行にまたがる
 
 ## テスト観点
 
-どれも `tools/test/leak-scan.integration.test.ts` が実物の gitleaks で確かめる。失敗の経路は、偽の `gitleaks` と偽の `git` で起こす。当てる値は実行中に乱数から作る。
+どれも漏れの検査の結合テスト（`tools/test/leak-scan*.integration.test.ts` の 5 つのファイル）が実物の gitleaks で確かめる。失敗の経路は、偽の `gitleaks` と偽の `git` で起こす。当てる値は実行中に乱数から作る。
 
 | 観点 |
 | --- |
