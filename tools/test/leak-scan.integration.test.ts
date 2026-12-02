@@ -1,57 +1,71 @@
-import { spawnSync, type SpawnSyncReturns } from "node:child_process";
-import { randomBytes, randomInt } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { chmodSync, lstatSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { gzipSync } from "node:zlib";
-import { beforeAll, describe, expect, it } from "vitest";
-import { requireBinary } from "./support/require-binary.ts";
-import { useTempTree, write } from "./support/temp-tree.ts";
+import { describe, expect, it } from "vitest";
+import { write } from "./support/temp-tree.ts";
+import {
+  ROOT,
+  SCRIPT,
+  ND_CONFIG,
+  DEFAULT_CONFIG,
+  TIMEOUT,
+  tempDir,
+  makeTree,
+  pick,
+  fake,
+  digits,
+  lower,
+  hex,
+  alnum,
+  fakeAccount,
+  fakeWord,
+  fakeToken,
+  gitResult,
+  git,
+  initRepo,
+  commitAll,
+  makeRepo,
+  overlayConfig,
+  scan,
+  shownText,
+  rulesByFile,
+  which,
+  fakePath,
+  wrappedGitleaksPath,
+  skipLine,
+  SKIP_MESSAGE,
+  UNSEARCHED_MESSAGE,
+  HISTORY_MESSAGE,
+  listOutput,
+  forkRepo,
+  countLine,
+  secretScan,
+  nul,
+  elf,
+  tokenLine,
+  writeBytes,
+  treeOf,
+  addedAndRemoved,
+  step,
+  gitScan,
+  hits,
+  places,
+  extendConfig,
+  defaultWith,
+  type RunResult,
+  type ScanResult,
+} from "./support/leak-scan.ts";
 
 // gitleaks の設定（.gitleaks.toml と tools/checks/gitleaks-default.toml）と、除外を効かなくするスクリプト
 // tools/checks/leak-scan.sh が漏れを落とすことを確かめる（#1 の決定 3、受け入れ条件 1・2・3）。
 // gitleaks の実行ファイルを PATH から起こす。`leak-check` のジョブが固定の版を置いてから打つ。
 // 当てる値はすべて実行の時に生成した架空の値で、ソースには組み立ての手順だけを書く
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const SCRIPT = join(ROOT, "tools", "checks", "leak-scan.sh");
-const ND_CONFIG = join(ROOT, ".gitleaks.toml");
-const DEFAULT_CONFIG = join(ROOT, "tools", "checks", "gitleaks-default.toml");
-const TIMEOUT = 60_000;
-
-/** 許可に書いた作り物の値と印。生成した値がこれらを含まないことを確かめてから木に置く */
-const ALLOWED_MARKS = ["123456789012", "210987654321", "EXAMPLE", "acme", "example.com", "00000000-0000-7000-8000-"];
-
-type Finding = { RuleID: string; File: string; StartLine: number; EndLine: number; Commit: string };
 
 /** スクリプトが報告に残す項目。当たった行・伏せた値・コミットの本文と作者を残さない */
 const REPORT_KEYS = ["Commit", "EndLine", "File", "RuleID", "StartLine"];
-type ScanResult = { status: number | null; output: string; reportText: string | null; findings: Finding[] };
 
-const { tempDir, makeTree } = useTempTree("leak-scan-");
-
-beforeAll(() => {
-  requireBinary(spawnSync("gitleaks", ["version"], { encoding: "utf8" }), "gitleaks が PATH に無い。leak-check のジョブと同じ固定の版を置いて打つ");
-});
-
-function pick(chars: string, length: number): string {
-  return Array.from({ length }, () => chars[randomInt(chars.length)]).join("");
-}
-
-/** 生成した値が許可の印を含まず、形が合うことを確かめて返す */
-function fake(make: () => string, shape: RegExp): string {
-  for (;;) {
-    const value = make();
-    if (!ALLOWED_MARKS.some((mark) => value.includes(mark))) {
-      expect(value).toMatch(shape);
-      return value;
-    }
-  }
-}
-
-const digits = (length: number) => pick("0123456789", length);
-const lower = (length: number) => pick("abcdefghijklmnopqrstuvwxyz", length);
-const hex = (length: number) => pick("0123456789abcdef", length);
-const alnum = (length: number) => pick("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", length);
 /**
  * 既定の規則 `generic-api-key` の除外の語（stopwords。小文字に直した値に含むと外す）を作れない文字だけの値。
  * 母音・y・h・m・t・v・x・0 を除く（`html`・`md5`・`vpn`・`xxxxxx`・`000000` などを作らない）。
@@ -59,103 +73,9 @@ const alnum = (length: number) => pick("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN
  */
 const genericSecret = (length: number) => pick("BCDFGJKLNPQRSWZbcdfgjklnpqrswz123456789", length);
 
-/** 架空の AWS のアカウント ID（許可の値に合わない 12 桁） */
-const fakeAccount = () => fake(() => digits(12), /^[0-9]{12}$/);
-/** 架空の語（`nd` と小文字 10 字） */
-const fakeWord = () => fake(() => `nd${lower(10)}`, /^nd[a-z]{10}$/);
-/** 架空の token（gitleaks の既定の規則 `github-pat` の形だけ合わせたもの） */
-const fakeToken = () => fake(() => `${"ghp"}_${alnum(36)}`, /^ghp_[0-9A-Za-z]{36}$/);
-
-// CI のランナーは git の利用者の設定を持たないので、作り物の名前とメールを環境変数で渡す
-const GIT_IDENTITY = {
-  GIT_AUTHOR_NAME: "acme",
-  GIT_AUTHOR_EMAIL: "ops@example.com",
-  GIT_COMMITTER_NAME: "acme",
-  GIT_COMMITTER_EMAIL: "ops@example.com",
-};
-
-/** git を打ち、失敗しても投げずに結果を返す */
-function gitResult(cwd: string, ...args: string[]): SpawnSyncReturns<string> {
-  return spawnSync("git", ["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], {
-    cwd,
-    encoding: "utf8",
-    env: { ...process.env, ...GIT_IDENTITY },
-  });
-}
-
-function git(cwd: string, ...args: string[]): string {
-  const result = gitResult(cwd, ...args);
-  if (result.status !== 0) throw new Error(`git ${args.join(" ")} が失敗した: ${result.stderr}`);
-  return result.stdout.trim();
-}
-
-function initRepo(root: string): void {
-  git(root, "init", "-q", "-b", "main");
-}
-
-function commitAll(root: string, message: string): string {
-  git(root, "add", "-A");
-  git(root, "commit", "-q", "--allow-empty", "-m", message);
-  return git(root, "rev-parse", "HEAD");
-}
-
-/** 木を作って git の倉庫にし、全部を 1 つ目のコミットにする。木の根とそのコミットを返す */
-function makeRepo(files: Record<string, string>, message: string): { root: string; head: string } {
-  const root = makeTree(files);
-  initRepo(root);
-  return { root, head: commitAll(root, message) };
-}
-
-/**
- * `leak-check` のジョブが組むのと同じ重ねた設定（`.gitleaks.toml` を `[extend] path` で読み、規則 `nd-real-value` を足す）を
- * 一時のディレクトリに書く
- */
-function overlayConfig(pattern: string): string {
-  const path = join(tempDir("leak-overlay-"), "gitleaks.toml");
-  writeFileSync(
-    path,
-    `[extend]\npath = "${ND_CONFIG}"\n\n[[rules]]\nid = "nd-real-value"\ndescription = "CI の秘密 LEAK_CHECK_PATTERN の実際の値"\nregex = '''${pattern}'''\n`,
-  );
-  return path;
-}
-
-/**
- * スクリプトを子のプロセスで打ち、報告を木の外の一時のファイルに受ける。
- * 規則とファイルの組を照らすため既定で `--paths` を渡す（CI のジョブは渡さない。伏せる側は `paths: false` で確かめる）
- */
-function scan(
-  cwd: string,
-  args: string[],
-  { paths = true, env }: { paths?: boolean; env?: NodeJS.ProcessEnv } = {},
-): ScanResult {
-  const reportPath = join(tempDir("leak-report-"), "report.json");
-  const extra = paths ? ["--paths"] : [];
-  const result = spawnSync("bash", [SCRIPT, ...args, ...extra, "--report", reportPath], {
-    cwd,
-    encoding: "utf8",
-    ...(env === undefined ? {} : { env }),
-  });
-  const reportText = existsSync(reportPath) ? readFileSync(reportPath, "utf8") : null;
-  const findings = reportText === null ? [] : (JSON.parse(reportText) as Finding[]);
-  return { status: result.status, output: `${result.stdout}${result.stderr}`, reportText, findings };
-}
-
-/** 利用者に見える全部（出力と報告を繋いだもの） */
-function shownText(result: ScanResult): string {
-  return `${result.output}${result.reportText ?? ""}`;
-}
-
 /** 報告の当たりが持つ項目の名前（重ねず並べたもの） */
 function reportKeys(result: ScanResult): string[] {
   return [...new Set(result.findings.flatMap((f) => Object.keys(f)))].sort();
-}
-
-/** ファイルごとの当てた規則の id */
-function rulesByFile(findings: Finding[]): Record<string, string[]> {
-  const byFile: Record<string, string[]> = {};
-  for (const finding of findings) (byFile[finding.File] ??= []).push(finding.RuleID);
-  for (const rules of Object.values(byFile)) rules.sort();
-  return byFile;
 }
 
 /**
@@ -450,45 +370,6 @@ describe("履歴の探し", () => {
   }, TIMEOUT);
 });
 
-/** PATH から実行ファイルを引く（偽の実行ファイルを PATH の先頭に置く前の本物） */
-function which(name: string): string {
-  const found = spawnSync("bash", ["-c", `command -v ${name}`], { encoding: "utf8" });
-  if (found.status !== 0) throw new Error(`${name} が PATH に無い`);
-  return found.stdout.trim();
-}
-
-/** 偽の実行ファイル `name` を置いた PATH を返す。`extra` は隣に置くファイル（名前と中身） */
-function fakePath(name: string, body: string[], extra: Record<string, string> = {}): string {
-  const bin = tempDir("leak-fake-bin-");
-  writeFileSync(join(bin, name), `${body.join("\n")}\n`, { mode: 0o755 });
-  for (const [file, content] of Object.entries(extra)) writeFileSync(join(bin, file), content);
-  return `${bin}:${process.env.PATH ?? ""}`;
-}
-
-/** gitleaks の隣の既定の設定のファイル（偽の gitleaks を置くときは隣に写す） */
-const defaultConfigBeside = () => ({ "gitleaks.default.toml": readFileSync(join(dirname(which("gitleaks")), "gitleaks.default.toml"), "utf8") });
-
-/**
- * 本物の gitleaks を打ち、`after`（bash の行）で報告か記録を加工して、本物の終了コードで終える偽の gitleaks を置いた PATH を返す。
- * `after` では、`$report`（報告のパス）・`$sub`（dir か git）・`$source`・`$tag`（報告の番号。1 回目か 2 回目か）・`$status` を使える
- */
-function wrappedGitleaksPath(after: string[]): string {
-  return fakePath(
-    "gitleaks",
-    [
-      "#!/usr/bin/env bash",
-      'sub="$1"; source="$2"; report=""; args=("$@")',
-      'while (($# > 0)); do if [[ "$1" == --report-path ]]; then report="$2"; shift 2; else shift; fi; done',
-      'tag="${report##*report-}"; tag="${tag%.json}"',
-      "status=0",
-      `"${which("gitleaks")}" "\${args[@]}" || status=$?`,
-      ...after,
-      'exit "$status"',
-    ],
-    defaultConfigBeside(),
-  );
-}
-
 /**
  * 診断にファイルの名前を載せる偽の gitleaks を置いた PATH を返す（v8.30.1 の dir は読めないファイルの診断などに名前を載せる。
  * 実物で起こす条件は実行の環境に依るので、出力の扱いだけを偽の実行ファイルで確かめる）。本物を打った後に診断の行を足す
@@ -517,21 +398,11 @@ describe("gitleaks の生の出力", () => {
   }
 });
 
-/** gitleaks v8.30.1 が読めない対象を飛ばすときの標準エラーの 1 行（色の制御の列を含む実物の形） */
-function skipLine(path: string): string {
-  const esc = "\u001b";
-  return `${esc}[90m4:08PM${esc}[0m ${esc}[33mWRN${esc}[0m ${esc}[1mskipping file: permission denied${esc}[0m ${esc}[36mpath=${esc}[0m${path}`;
-}
-
 /** gitleaks v8.30.1 が当たりのあるときに標準エラーへ出す件数の 1 行（色の制御の列を含む実物の形） */
 function gitleaksCountLine(count: number): string {
   const esc = "\u001b";
   return `${esc}[90m4:08PM${esc}[0m ${esc}[31mWRN${esc}[0m ${esc}[1mleaks found: ${count}${esc}[0m`;
 }
-
-const SKIP_MESSAGE = "leak-scan: gitleaks が警告か誤りを出した";
-const UNSEARCHED_MESSAGE = "leak-scan: gitleaks が中身を読まずに飛ばしたファイルを探せなかった";
-const HISTORY_MESSAGE = "leak-scan: 履歴を最後まで探し終えたことを確かめられなかった";
 
 describe("読めずに飛ばした対象", () => {
   for (const mode of ["dir", "git"] as const) {
@@ -733,8 +604,6 @@ describe("生の出力を伏せた知らせ", () => {
 
 const EXPORT_SCRIPT = join(ROOT, "tools", "checks", "export-tree.sh");
 
-type RunResult = { status: number | null; output: string };
-
 /**
  * `export-tree.sh` を子のプロセスで打ち、標準出力と標準エラーを合わせて返す。
  * 引数は木の取り出し・履歴の取り出し・照らすだけの 2 つ（`--verify`・`--verify-history`）のどれか。
@@ -770,25 +639,6 @@ function fileEntries(root: string, commit: string): { path: string; sha: string 
     })
     .filter((entry) => ["100644", "100755", "120000"].includes(entry.mode))
     .map(({ path, sha }) => ({ path, sha }));
-}
-
-/** 出力先の普通のファイルの相対パス（並べたもの）と、普通のファイルでもディレクトリでもない物の数 */
-function listOutput(dir: string): { files: string[]; others: number } {
-  const files: string[] = [];
-  let others = 0;
-  for (const name of readdirSync(dir, { recursive: true, encoding: "utf8" })) {
-    const stat = lstatSync(join(dir, name));
-    if (stat.isFile()) files.push(name);
-    else if (!stat.isDirectory()) others += 1;
-  }
-  return { files: files.sort(), others };
-}
-
-/** 木を作って git の倉庫にし、空のコミットを分岐点にしてから、渡したファイルを置いたコミットを足す */
-function forkRepo(): { root: string; base: string } {
-  const root = makeTree({});
-  initRepo(root);
-  return { root, base: commitAll(root, "base") };
 }
 
 /** `input` を `git mktree` に渡して木を作り、その名前を返す（失敗なら投げる） */
@@ -1167,28 +1017,7 @@ describe("履歴の取り出し（export-tree.sh --history）", () => {
   });
 });
 
-const SECRET_SCRIPT = join(ROOT, "tools", "checks", "leak-scan-secret.sh");
 const EMPTY_SECRET_LINE = "leak-scan-secret: 秘密 LEAK_CHECK_PATTERN が空なので .gitleaks.toml だけで探す";
-const countLine = (count: number) => `leak-scan-secret: nd-real-value: ${count} 件`;
-
-/**
- * `leak-scan-secret.sh` を子のプロセスで打ち、標準出力と標準エラーを合わせて返す。
- * 秘密と必須の指定は引数からだけ渡し、テストを打つ人の環境の値を引き継がない
- */
-function secretScan(
-  cwd: string,
-  args: string[],
-  { pattern, require, path }: { pattern?: string; require?: boolean; path?: string } = {},
-): RunResult {
-  const env = Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => name !== "LEAK_CHECK_PATTERN" && name !== "LEAK_CHECK_REQUIRE_PATTERN"),
-  );
-  if (path !== undefined) env.PATH = path;
-  if (pattern !== undefined) env.LEAK_CHECK_PATTERN = pattern;
-  if (require === true) env.LEAK_CHECK_REQUIRE_PATTERN = "1";
-  const result = spawnSync("bash", [SECRET_SCRIPT, ...args], { cwd, encoding: "utf8", env });
-  return { status: result.status, output: `${result.stdout}${result.stderr}` };
-}
 
 /**
  * 共通のコミットから base と head を分け、base の側で `git merge --no-ff` して 2 つの親のマージコミットを作る。
@@ -1545,64 +1374,6 @@ const base64url = (length: number) => pick("abcdefghijklmnopqrstuvwxyzABCDEFGHIJ
 /** 架空の委任の token（`ndfd_`）か手元のマシンの登録の token（`ndfm_`） */
 const serviceToken = (head: "ndfd" | "ndfm") =>
   fake(() => `${head}_usr_${hex(12)}.id_${hex(12)}.${base64url(43)}`, /^ndf[dm]_usr_[0-9a-f]{12}\.id_[0-9a-f]{12}\.[0-9A-Za-z_-]{43}$/);
-
-/** 先頭に NUL を持つバイト列の後ろに本文を置く */
-const nul = (text: string) => Buffer.concat([Buffer.from([0, 1, 2, 10]), Buffer.from(text)]);
-/** ELF の頭を持つバイト列（gitleaks の dir が中身を読まずに飛ばす）。本文は 2 行目から。種類の判定には 52 バイトより長い頭が要る */
-const elf = (text: string) => Buffer.concat([Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0]), Buffer.alloc(64), Buffer.from(`\n${text}`)]);
-const tokenLine = () => `token ${fakeToken()}\n`;
-
-function writeBytes(root: string, path: string, body: Buffer | string): void {
-  mkdirSync(dirname(join(root, path)), { recursive: true });
-  writeFileSync(join(root, path), body);
-}
-
-function treeOf(files: Record<string, Buffer | string>): string {
-  const root = makeTree({});
-  for (const [path, body] of Object.entries(files)) writeBytes(root, path, body);
-  return root;
-}
-
-/** 空のコミットの後に files を足し、次のコミットで消した履歴 */
-function addedAndRemoved(files: Record<string, Buffer | string>): { root: string; base: string; added: string } {
-  const { root, base } = forkRepo();
-  for (const [path, body] of Object.entries(files)) writeBytes(root, path, body);
-  git(root, "add", "-A", "-f");
-  git(root, "commit", "-q", "-m", "add");
-  const added = git(root, "rev-parse", "HEAD");
-  for (const path of Object.keys(files)) rmSync(join(root, path));
-  commitAll(root, "remove");
-  return { root, base, added };
-}
-
-/** コミットを 1 つ足す。値が null のファイルは消す */
-function step(root: string, files: Record<string, Buffer | string | null>): string {
-  for (const [path, body] of Object.entries(files)) {
-    if (body === null) rmSync(join(root, path));
-    else writeBytes(root, path, body);
-  }
-  return commitAll(root, "step");
-}
-
-const gitScan = (root: string, config: string, base?: string, options?: Parameters<typeof scan>[2]) =>
-  scan(root, ["git", config, ...(base === undefined ? [] : ["--range", `${base}..HEAD`])], options);
-
-const hits = (result: ScanResult) => result.findings.map((f) => [f.RuleID, f.File, f.Commit]).sort();
-const places = (result: ScanResult) => result.findings.map((f) => [f.RuleID, f.File, f.StartLine]).sort();
-
-/** `[extend] path` で base を読み、extra を足した設定 */
-function extendConfig(base: string, extra: string): string {
-  const path = join(tempDir("leak-extend-"), "gitleaks.toml");
-  writeFileSync(path, `[extend]\npath = "${base}"\n\n${extra}`);
-  return path;
-}
-
-/** 既定の規則の設定の写しに extra を足した設定（`useDefault` を直に持つ形のまま） */
-function defaultWith(extra: string): string {
-  const path = join(tempDir("leak-default-"), "gitleaks-default.toml");
-  writeFileSync(path, `${readFileSync(DEFAULT_CONFIG, "utf8")}\n${extra}`);
-  return path;
-}
 
 /** 作業ディレクトリ dir で python3 のコードを打つ（アーカイブを作る） */
 function python(dir: string, code: string, input: string): void {
