@@ -180,6 +180,45 @@ function pullRequestChecks(workflows: LoadedWorkflow[]): string[] {
     });
 }
 
+/** 結合のテストを実行する npm のスクリプト（`vitest.integration.config.ts` を使う） */
+const INTEGRATION_COMMAND = "npm run test:integration";
+
+/** 木の根からの相対の `tools/test/` の `*.integration.test.ts` を、並べ替えて返す */
+export function integrationFiles(root: string): string[] {
+  return readdirSync(join(root, "tools", "test"))
+    .filter((name) => name.endsWith(".integration.test.ts"))
+    .sort()
+    .map((name) => `tools/test/${name}`);
+}
+
+/**
+ * `file`（木の根からの相対）を実行するジョブの鍵を返す。
+ * 結合のテストは `npm run test:integration [-- <絞り込み>…]` で実行し、絞り込みはファイルの相対パスの部分文字列で当てる（Vitest の既定）。
+ * 絞り込みが無いと、すべてのファイルに当たる
+ */
+export function integrationJobs(ci: LoadedWorkflow, file: string): string[] {
+  return Object.entries(ci.doc.jobs ?? {})
+    .filter(([, job]) =>
+      runsOf(job)
+        .flatMap((run) => run.split("\n"))
+        .map((line) => line.trim())
+        .filter((line) => line === INTEGRATION_COMMAND || line.startsWith(`${INTEGRATION_COMMAND} `))
+        .some((line) => {
+          const filters = line.slice(INTEGRATION_COMMAND.length).replace(/^\s*--\s*/, "").split(/\s+/).filter(Boolean);
+          return filters.length === 0 || filters.some((filter) => file.includes(filter));
+        }),
+    )
+    .map(([id]) => id);
+}
+
+/** どのジョブでも実行されないか、2 つ以上のジョブで実行される結合のテストのファイルを、`<ファイル>: <ジョブの鍵の並び>` で返す */
+function integrationJobViolations(ci: LoadedWorkflow, files: string[]): string[] {
+  return files.flatMap((file) => {
+    const jobs = integrationJobs(ci, file);
+    return jobs.length === 1 ? [] : [`${file}: [${jobs.join(", ")}]`];
+  });
+}
+
 /** gitleaks を置く手順の名前と、許す `run:`（版と要約値を持つ install-gitleaks.sh を 1 行で呼ぶだけ） */
 const GITLEAKS_STEP = "gitleaks を固定の版と要約値で置く";
 const GITLEAKS_RUN = 'tools/checks/install-gitleaks.sh "$RUNNER_TEMP/gitleaks"';
@@ -815,6 +854,43 @@ describe("leakJobViolations・patternSecretReaders・actorConditions", () => {
   });
 });
 
+describe("integrationFiles・integrationJobs", () => {
+  const ci = (): LoadedWorkflow => loadWorkflowFile(ROOT, CI_PATH);
+
+  it("tools/test/ の結合のテストを、相対パスで並べ替えて返す", () => {
+    const files = integrationFiles(ROOT);
+    expect(files).toEqual([...files].sort());
+    expect(files).toContain("tools/test/leak-scan.integration.test.ts");
+    expect(files).toContain("tools/test/workflow-audit.integration.test.ts");
+    expect(files.every((file) => /^tools\/test\/[^/]+\.integration\.test\.ts$/.test(file))).toBe(true);
+  });
+
+  it("絞り込みの語を含むファイルだけを、その手順のジョブで実行する", () => {
+    expect(integrationJobs(ci(), "tools/test/leak-scan.integration.test.ts")).toEqual(["leak-check"]);
+    expect(integrationJobs(ci(), "tools/test/workflow-audit.integration.test.ts")).toEqual(["workflow-audit"]);
+  });
+
+  it("どの絞り込みにも当たらない名前のファイルは、どのジョブでも実行されない", () => {
+    expect(integrationJobs(ci(), "tools/test/other.integration.test.ts")).toEqual([]);
+    expect(integrationJobViolations(ci(), ["tools/test/other.integration.test.ts"])).toEqual([
+      "tools/test/other.integration.test.ts: []",
+    ]);
+  });
+
+  it("絞り込みの無い手順は、すべてのファイルを実行する", () => {
+    const all = ciWith(["npm run test:integration -- workflow-audit", "npm run test:integration"]);
+    expect(integrationJobs(all, "tools/test/other.integration.test.ts")).toEqual(["workflow-audit"]);
+  });
+
+  it("2 つのジョブが同じファイルを実行すると当たる", () => {
+    const twice = ciWith(["npm run test:integration -- workflow-audit", "npm run test:integration -- workflow-audit leak-scan"]);
+    expect(integrationJobs(twice, "tools/test/leak-scan.integration.test.ts")).toEqual(["leak-check", "workflow-audit"]);
+    expect(integrationJobViolations(twice, ["tools/test/leak-scan.integration.test.ts"])).toEqual([
+      "tools/test/leak-scan.integration.test.ts: [leak-check, workflow-audit]",
+    ]);
+  });
+});
+
 describe("CI の定義", () => {
   const workflows = loadWorkflows(ROOT);
   const ci = workflows.find((workflow) => workflow.path === CI_PATH);
@@ -828,6 +904,13 @@ describe("CI の定義", () => {
     const checks = pullRequestChecks(workflows);
     expect(new Set(checks)).toEqual(new Set(declared.ci.required_checks));
     expect(checks).toHaveLength(declared.ci.required_checks.length);
+  });
+
+  it("結合のテストのファイルは、それぞれちょうど 1 つのジョブで実行される", () => {
+    if (!ci) throw new Error("ci.yml を読めない");
+    const files = integrationFiles(ROOT);
+    expect(files.length).toBeGreaterThan(0);
+    expect(integrationJobViolations(ci, files)).toEqual([]);
   });
 
   it("ジョブの名前がワークフローの間で重ならない", () => {
