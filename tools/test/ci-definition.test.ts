@@ -290,6 +290,16 @@ export function integrationFiles(root: string): string[] {
 }
 
 /**
+ * 前後の空白を除いた 1 行 `line` が、結合のテストのコマンドとして `file`（木の根からの相対）を実行するか。
+ * 絞り込みはファイルの相対パスの部分文字列で当て（Vitest の既定）、絞り込みが無いと、すべてのファイルに当たる
+ */
+function integrationLineRuns(line: string, file: string): boolean {
+  if (line !== INTEGRATION_COMMAND && !line.startsWith(`${INTEGRATION_COMMAND} `)) return false;
+  const filters = line.slice(INTEGRATION_COMMAND.length).replace(/^\s*--\s*/, "").split(/\s+/).filter(Boolean);
+  return filters.length === 0 || filters.some((filter) => file.includes(filter));
+}
+
+/**
  * `file`（木の根からの相対）を実行するジョブの鍵を返す。
  * 結合のテストは `npm run test:integration [-- <絞り込み>…]` で実行し、絞り込みはファイルの相対パスの部分文字列で当てる（Vitest の既定）。
  * 絞り込みが無いと、すべてのファイルに当たる
@@ -299,12 +309,7 @@ export function integrationJobs(ci: LoadedWorkflow, file: string): string[] {
     .filter(([, job]) =>
       runsOf(job)
         .flatMap((run) => run.split("\n"))
-        .map((line) => line.trim())
-        .filter((line) => line === INTEGRATION_COMMAND || line.startsWith(`${INTEGRATION_COMMAND} `))
-        .some((line) => {
-          const filters = line.slice(INTEGRATION_COMMAND.length).replace(/^\s*--\s*/, "").split(/\s+/).filter(Boolean);
-          return filters.length === 0 || filters.some((filter) => file.includes(filter));
-        }),
+        .some((line) => integrationLineRuns(line.trim(), file)),
     )
     .map(([id]) => id);
 }
