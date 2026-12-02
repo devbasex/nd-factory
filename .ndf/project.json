@@ -31,7 +31,9 @@
         "needs": [],
         "paths": [
           "packages",
-          "apps",
+          "apps/api",
+          "apps/web/src",
+          "apps/web/test",
           "infra",
           "tools",
           "vitest.config.ts",
