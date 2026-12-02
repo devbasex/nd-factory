@@ -141,6 +141,23 @@ graph TD
 | 13 | 冪等キーを持つ操作は、通信の失敗と 503 で同じアイテムと同じ冪等キーで送り直す | 送り直しで新しい冪等キーを作るか、送り直さないように壊すと落ちる（既存のテスト。退行しない） |
 | 14 | `npm run check`・`npm run deps-check`・`npm run knip` が通る | — |
 
+## どこを変えるか
+
+詳細設計はこのセクションに畳む。新設する関数が 0、シグネチャを変える関数が 0 のためである（`eslint.config.js` に足すのは定数だけで、`buildConfig` は引数と返り値を変えない）。
+
+| ファイル | 変える中身 | 決定 |
+| --- | --- | --- |
+| `docs/design/screens.md` | 新しい節「API へ送る部品」を「オフライン」の節の後に足す。節には次の 4 つを書く。(1) 画面の通信の部品は `packages/contracts/src/client.ts` の `httpTransport` と `apps/web/src/offline/api-transport.ts` の送信の口の 2 つであること。画面のコードはルートごとのクライアント（`apps/web/src/app/operations.ts`）から送信の口を通すこと。生成するのはルートごとに呼べる操作の一覧（`apps/web/src/routes/route-operations.generated.ts`）だけで、#1 の設計の経緯の K2-2 の `apps/web/src/generated/` は使わないこと。(2) 送り先は設定の値の `api_url` で、送る URL は `api_url` に操作の経路をつないだ絶対の URL になること。(3) `fetch` という名前のプロパティを読んでよいのは 4 ファイル（`app/compose.ts`・`sw/service-worker.ts`・`offline/api-transport.ts`・`app/boot.ts`）だけであること。(4) テストの観点として、冪等キーを持たない操作の送り直しの決まり（決定 4 の判定）を書くこと。用語「画面の通信の部品」は、用語集（`docs/glossary/glossary.json`）に設計の段で足してあるので、節ではその語を使う | 1・2・3・4 |
+| `docs/design/platform.md` | 横断の部品の表の「外部の呼び出し」の行を直す。画面はこの部品（`outbound`）を使わず、画面の通信の部品を通すと書き、`screens.md` の新しい節へリンクする。依存の検査の規則 `web-uses-browser-core-only` と同じことを述べる | 1 |
+| `eslint.config.js` | 定数を 2 つ足す。1 つ目は `WEB_FETCH_FILES` で、`fetch` という名前のプロパティを読んでよい 4 ファイルのパスの一覧である。2 つ目は `fetchPropertySyntax` で、`no-restricted-syntax` の選び方の一覧である。選び方は、`MemberExpression[property.name='fetch'][computed=false]`、`MemberExpression[computed=true][property.value='fetch']`、分割代入（`VariableDeclarator` と `AssignmentExpression` の左辺の `ObjectPattern`）の `fetch` のキー、型の位置を除く値としての文字列 `"fetch"`（`Literal[value='fetch']` のうち `TSLiteralType` と `Property` のキーの下に無いもの）である。オブジェクトのリテラルで `fetch` のキーを定義する形（`{ fetch: f }`）は落とさない。`buildConfig` の画面の塊（`{ files: WEB_SRC, rules: syntax(boundarySyntax, plan, routeSyntax) }`）を 2 つに分ける。4 ファイルの外の塊は `ignores: WEB_FETCH_FILES` を持ち、`syntax(boundarySyntax, plan, routeSyntax, fetchPropertySyntax)` にする。4 ファイルの塊は `files: WEB_FETCH_FILES` で、今と同じ `syntax(boundarySyntax, plan, routeSyntax)` にする。`no-restricted-globals` を持つ `boundaryRules` の塊は変えないので、4 ファイルにも直の `fetch` と `window.fetch` の検査が残る。`buildConfig` の引数（`{ planNames }`）と返り値（`tseslint.config` の結果）は変えない。4 ファイルの今の中身は、除外の注釈なしで通る | 3 |
+| `knip.jsonc` | `"tags": ["-screenPending"]` とその注記を消す。`apps/web` の注記のうち `apps/web/src/generated/` と K2-2 を前提にする文（生成を置く #2 の Pull Request で `entry` に足すという文）を消す。生成するのはルートごとに呼べる操作の一覧だけと書き直す。`includeEntryExports` と `project` の指定は変えない | 1 |
+| `tools/test/knip-config.test.ts` | 削除するテストは 3 種類である。`config.tags` が `["-screenPending"]` であることを求める期待、`@screenPending` で使われない書き出しを外すことを確かめるテスト、`describe("生成した画面の呼び出しを production の入口にする行（K2-2）")` の塊である。塊とあわせて、塊だけが使う補助（`GENERATED_ENTRY` など）も消す。代わりに、`knip.jsonc` が `tags` を持たないことと、`@screenPending` を付けた使われない書き出しも当たることを確かめるテストを足す。`includeEntryExports` と production の実行を確かめるテストは残す。そのテストが置く見本のファイル（`GENERATED`）は `apps/web/src/app/operations.ts` に置き換える | 1 |
+| `tools/test/lint-config.test.ts` | 経路の直書きの検査（`describe("…生成した画面の呼び出しは経路を…（K2-2・K2-3）")`）の見本のパス `GENERATED_PATH` を `apps/web/src/app/operations.ts` にし、題から K2-2 を外す。新しい `describe` を足し、テスト設計の受け入れ条件 5・6 の行を縛る。足す確かめは 5 つある。(1) 4 ファイルの外の画面のソースで、テスト設計の行 5 の 9 つの書き方がそれぞれ 1 件以上の誤りになる。(2) `apps/web/test`・`packages/contracts/src`・`apps/api/src` では `.fetch` の読み出しが誤りにならない。(3) 4 ファイルの外でも、`{ fetch: f }` と型の位置の `"fetch"` は誤りにならない。(4) 4 ファイルの今の中身が誤り 0 件で通り、4 ファイルでも直の `fetch` と `window.fetch` は誤りになる。(5) 経路の直書き・料金プランの名前・横断の部品の選び方が、4 ファイルにも 4 ファイルの外にも掛かる | 3 |
+| `tools/test/deps-config.test.ts` | 許された依存の見本に、起動の組み立て（`apps/web/src/app/compose.ts`）から送信の口を import する辺を足す。送信の口（`apps/web/src/offline/api-transport.ts`）から `@nd-factory/contracts/client` を import する辺も足す。どちらも誤りにならないことを確かめる。画面から `packages/core` の `outbound` を import すると `web-uses-browser-core-only` が 1 件の誤りを出す見本は今のまま残す | 1 |
+| `apps/web/test/offline/api-transport.test.ts` | テストを 1 つ足す。`baseUrl: "https://api.example.com"` で送信の口を作り、操作を呼ぶ。渡した `fetch` の偽物が受けた URL が `https://api.example.com/v1/` で始まることを確かめる | 2 |
+| `apps/web/test/offline/send.test.ts` | `classifyResult` のテストを足す。対象は `idempotent: false` で、かつ `resendableWithoutKey` の無い操作である。通信の失敗・503・本文が API の形でない応答は、送り直さずに結果未確認にする。要求全体の 429 は、何回目でも待機の期限を書いて送り直しを待ち、結果未確認にしない。HTTP 200 の本文のアイテムの 429 は、送り直さずに結果未確認にする。判定の関数は変えない | 4 |
+| `apps/web/test/write.test.ts` | `classifyDirect` と `direct` のテストを足す。対象は `REPEATABLE` に無く、冪等キーを持たない操作である。通信の失敗・503・本文が API の形でない応答では、送り直さずに対象を読み直す。要求全体の 429 では、初回でも 401 の後の送り直しでも確定していないとして返し、送信中の記録を残さない。アイテムの 429 では、送り直さずに対象を読み直す。判定の関数は変えない | 4 |
+
 ## 設計の結果
 
 | 課題 | 扱い | 統合先 | 触るファイル |
