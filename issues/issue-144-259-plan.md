@@ -69,7 +69,7 @@
 ### Task 6: GitHub App の流れと閉じる条件を設計書と手順書へ書く（#259）
 
 - **対象ファイル:** `docs/design/api.md`、`docs/design/data.md`、`docs/design/screens.md`、`docs/design/platform.md`、`docs/operations/idp-and-apps.md`、`docs/operations/settings.md`
-- **変更内容:** 3 操作の入力と結果・理由のコード、`projects.close` の拒む条件、取引の行と `running_sprints`、R10・R8 の動き（画面の設計の 77 行の直しを含む）、token の扱いと得方、設定のファイルの `github_app`、GitHub App に登録する戻り先の URL を書く
+- **変更内容:** 3 操作の入力と結果・理由のコード、`projects.close` の拒む条件、取引の行と `running_sprints`、R10・R8 の動き（`docs/design/screens.md` の、GitHub App を入れた後の戻りを R10 で受けると書いた箇条の直しを含む）、token の扱いと得方、設定のファイルの `github_app`、GitHub App に登録する戻り先の URL を書く
 - **満たす受け入れ条件:** 259:1・259:2・259:3・259:4・259:5・259:6・259:14・259:16・259:17・259:19
 - **進め方:** テスト駆動を適用しない（文書だけ）。設計書の決定 1〜7 と読み合わせ、契約（Task 5）と食い違わないことを確かめる
 
