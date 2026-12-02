@@ -1,6 +1,6 @@
 # #310 の詳細設計: e2e のシャードとまとめのジョブ、漏れの検査の結合テストの分割
 
-設計書 [issue-310-design.md](./issue-310-design.md) の構成要素を、ファイルと関数の粒度へ下ろした文書である。新設する関数が 16、シグネチャを変える関数が 0 で、関数の粒度の設計なので、設計書とは別のファイルに書いた。この設計で責務を変える既存の関数は `pullRequestChecks` の 1 つである。決定の理由は設計書の「決定の記録」にあり、ここでは繰り返さない。
+設計書 [issue-310-design.md](./issue-310-design.md) の構成要素を、ファイルと関数の粒度へ下ろした文書である。新設する関数は 16 で、シグネチャを変える関数は無い。関数の数が多いので、設計書とは別のファイルに書いた。この設計で責務を変える既存の関数は `pullRequestChecks` の 1 つである。決定の理由は設計書の「決定の記録」にあり、ここでは繰り返さない。各節の「満たす決定」の番号は、その「決定の記録」の番号である。
 
 この文書で使う語（設計書の「今の姿」にもある）:
 
@@ -57,7 +57,7 @@ docs/specifications/
 | `tools/test/leak-scan-tree.integration.test.ts` | 新設 | 今の木の探し直しと、名前で外すファイルの結合テスト | `support/leak-scan.ts` | テスト | — |
 | `tools/test/leak-scan-binary.integration.test.ts` | 新設 | 履歴のバイナリの結合テスト | `support/leak-scan.ts` | テスト | — |
 | `tools/test/leak-scan-archive.integration.test.ts` | 新設 | アーカイブと圧縮ファイルの結合テスト | `support/leak-scan.ts` | テスト | — |
-| `tools/test/support/leak-scan.ts` | 新設 | 2 つ以上の結合テストのファイルが使う部品 | `temp-tree.ts`・`require-binary.ts` | モジュール | 移すだけで、新設も変更も無い（下の「漏れの検査の結合テスト」） |
+| `tools/test/support/leak-scan.ts` | 新設 | 2 つ以上の結合テストのファイルが使う部品 | `temp-tree.ts`・`require-binary.ts` | モジュール | ファイルは新設。中の部品は既存の結合テストから移すだけで、新設する関数も変更する関数も無い（下の「漏れの検査の結合テスト」） |
 | `docs/specifications/screen-foundation.md` | 変更 | CI の分け方と成果物の名前を、実装した形に直す | — | — | — |
 | `docs/specifications/leak-check.md`・`docs/specifications/leak-scan.md` | 変更 | 結合テストのファイルの名前を、5 つのファイルに直す | — | — | — |
 
@@ -139,7 +139,8 @@ docs/specifications/
 | 手順 5 | 成果物が 1 つも無い | 保持の 7 日を過ぎた再実行 | 手順 5 は失敗しない。手順 7 で、報告のパスが展開されずに読めない | 止める | 読めなかったパス。終了コード 2 | 全部のジョブを再実行する |
 | 手順 5 | 成果物の一部が無い | 同上 | 手順 7 が、抜けとして見つける | 止める | 抜けた組の一覧。終了コード 1 | 同上 |
 | 手順 6 | 一覧を作れない | spec の読み込みの誤り・題の重なり | Playwright | 止める | Playwright の誤りの表示。終了コード 1 | コードを直す |
-| 手順 7・8 | 下の「件数の突き合わせのコマンド」。手順 8 は今のコマンドの動作のまま（失敗すれば例外で止まり、終了コードは 0 でない） | — | — | 止める | — | — |
+| 手順 7 | 失敗の内容は、下の「件数の突き合わせのコマンド」の表にある | — | — | 止める | — | — |
+| 手順 8 | `merge-timings-cli.ts` が例外で止まる（33 組の欠けなど）。終了コードは 0 でない。コードは変えない | — | — | 止める | — | — |
 
 ## 件数の突き合わせ（`executed-tests.ts`）
 
@@ -286,7 +287,7 @@ docs/specifications/
 
 満たす決定: 決定 4・5、受け入れ条件 7
 
-この設計では、コードもテストも変えない。まとめのジョブの手順 8 が、今のコマンドを呼ぶだけである。各シャードの記録の `run.json`（実行ごとの印のファイル）の `ciRun`（`ND_TIMINGS_CI_RUN`）と、`--ci-run` の値は、どちらも実行の番号（`github.run_id`）になる。再実行しても実行の番号は変わらないので、前の試行の記録も同じ実行の記録として読む。
+この設計では、コードもテストも変えない。まとめのジョブの手順 8 が、今のコマンドを呼ぶだけである。各シャードの記録の `run.json`（実行ごとの印のファイル）の `ciRun`（`ND_TIMINGS_CI_RUN`）と、`--ci-run` の値は、どちらも実行の番号（`github.run_id`）になる。失敗したジョブだけを再実行しても実行の番号は変わらない。そのため、前の試行が上げた記録も、同じ実行の記録として受け取る。
 
 ## Playwright の設定（`playwright.config.ts`）
 
@@ -335,7 +336,7 @@ docs/specifications/
 | 5 つのテストのファイル（別のワーカー） | 一時のディレクトリ | `mkdtempSync` が、重ならない名前を作る。テストの中の git のリポジトリも、すべて一時のディレクトリに作る | ファイルごとに独立している。落ちたファイルだけを打ち直せる |
 | 同上 | 作業場所の `tools/checks/` と `.gitleaks.toml` | 読むだけで、書かない | — |
 | 同上 | `process.env` と、今のディレクトリ | どのテストも書き換えない（子のプロセスに、組み立てた値を渡す） | — |
-| `support/leak-scan.ts` の最上位の `useTempTree`（`support/temp-tree.ts` の関数）の呼び出しと `beforeAll` | 読み込んだファイルの後片付けの登録 | Vitest の既定（`isolate: true`）が、ファイルごとに部品を読み直すので、どのファイルにも登録される | `--no-isolate` では、2 つ目のファイルで後片付けが登録されない。作り物の 2 つのファイルで、既定では通り、`--no-isolate` では落ちることを確認した（2026-12-01）。`vitest.integration.config.ts` に `isolate: false` を足さない |
+| `support/leak-scan.ts` の最上位の `useTempTree`（`support/temp-tree.ts` の関数）の呼び出しと `beforeAll` | 一時の木を消す後片付けの登録（ファイルごとに 1 回） | Vitest の既定（`isolate: true`）が、ファイルごとに部品を読み直すので、5 つのどのファイルにも登録される | `--no-isolate` では部品が 1 回しか読まれず、2 つ目以降のファイルで後片付けが登録されず、一時の木が残る。作り物の 2 つのファイルで、既定では通り、`--no-isolate` では落ちることを確認した（2026-12-01）。`vitest.integration.config.ts` に `isolate: false` を足さない |
 
 ### 単体テストの観点
 
@@ -356,7 +357,7 @@ docs/specifications/
 | `needsOf` | `tools/test/ci-definition.test.ts` | 新設 | `(job: Job \| null \| undefined) => string[]` | `needs` の 2 つの書き方（文字列・配列）を、ジョブの鍵の並びにそろえる |
 | `shardGroups` | 同上 | 新設 | `(doc: Workflow) => ShardGroup[]` | 1 つのまとめのジョブにつながる matrix のジョブを、まとめのジョブと組にして返す |
 | `shardGroupViolations` | 同上 | 新設 | `(workflow: LoadedWorkflow) => string[]` | どの組も、失敗・取り消し・スキップを成功にしない形かを確認し、外れた所を `jobs.<鍵>#<印>` で返す |
-| `e2eGateViolations` | 同上 | 新設 | `(ci: LoadedWorkflow) => string[]` | `ci.yml` の `e2e` の組に固有の形（総数の読み方・件数の突き合わせ・手数の記録を `--all` で集めて 33 組を確認すること）を確認し、外れた所を返す |
+| `e2eGateViolations` | 同上 | 新設 | `(ci: LoadedWorkflow) => string[]` | `ci.yml` の `e2e` の組に固有の形（シャードの総数を `strategy.job-total` から読むこと・件数の突き合わせ・手数の記録を `--all` で集めて 33 組を確認すること）を確認し、外れた所を返す |
 | `judgeStatus` | 同上 | 新設 | `(run: string, result: string) => number \| null` | 判定の手順の `run` を、シャードの結果の値を渡して実行し、終了コードを返す |
 | `concurrencyViolations` | 同上 | 新設 | `(workflow: LoadedWorkflow) => string[]` | 新しい push で古い実行を取り消す形かを確認し、外れた所を `concurrency#<印>` で返す |
 | `integrationFiles` | 同上 | 新設 | `(root: string) => string[]` | `tools/test/` の下の `*.integration.test.ts` を、ルートからの相対のパスで並べる |
@@ -373,11 +374,11 @@ docs/specifications/
 
 ### 処理の手順
 
-`shardGroups` は、同じワークフローの matrix のジョブごとに、`needs` でそれを名指す matrix でないジョブを数える。
+`shardGroups` は、同じワークフローの matrix のジョブごとに、そのジョブを `needs` に挙げている matrix でないジョブの数を数える。
 
-| 名指すジョブの数 | 結果 |
+| `needs` に挙げているジョブの数 | 結果 |
 | --- | --- |
-| 1 | `{ shard: <matrix のジョブの鍵>, gate: <名指すジョブの鍵> }` を返す |
+| 1 | `{ shard: <matrix のジョブの鍵>, gate: <`needs` に挙げているジョブの鍵> }` を返す |
 | 0 か 2 以上 | 返さない。必須のチェックの集合が食い違い、テストが落ちる |
 
 `shardGroupViolations` は、組ごとに次の印を返す。
@@ -444,13 +445,13 @@ docs/specifications/
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
 | `needsOf` | 文字列・配列 | `needs` が無い・ジョブが `null` | — |
-| `shardGroups` | 今の `ci.yml` で `e2e-shard` と `e2e` の 1 組 | matrix のジョブが無いワークフローで空 | 名指すジョブが 0・2 つの matrix のジョブを返さない |
+| `shardGroups` | 今の `ci.yml` で `e2e-shard` と `e2e` の 1 組 | matrix のジョブが無いワークフローで空 | `needs` に挙げているジョブが 0・2 つの matrix のジョブを返さない |
 | `shardGroupViolations` | 今の `ci.yml` で空。`shard` の並びを 2 つ・4 つに変えても空 | 組の無いワークフローで空 | `if` を消す・`!cancelled()` にする（`#if`）。判定を 2 番目の手順にする・`SHARD_RESULT` を別の値にする（`#judge`）。取り込みの手順に `if` を付ける・突き合わせに `continue-on-error` を付ける（`#conditions`）。`fail-fast` を消す・`true` にする（`#fail-fast`）。シャードに `continue-on-error` を付ける（`#continue-on-error`）。`needs` にほかのジョブを足す（`#needs`） |
 | `e2eGateViolations` | 今の `ci.yml` で空。`shard` の並びを 2 つ・4 つに変えても空 | — | 総数を `3` と書く（`#total`）。突き合わせの手順を外す（`#executed`）。集める手順を外す・`--all` を外す（`#timings`）。`needs` を外す（`#needs`） |
 | `judgeStatus` | `ci.yml` から読んだ `run` で、`success` が 0 | 空の値が 0 以外 | `failure`・`cancelled`・`skipped` の 3 つを、別々のテストで 0 以外と確認する。判定を `[[ "$SHARD_RESULT" != "failure" ]]` に変えた作り物では `skipped` が 0 になり、違いが見える |
 | `concurrencyViolations` | 今の `ci.yml` で空 | — | `cancel-in-progress` を消す（`#cancel`）。グループに `github.run_id` を足す（`#group`）。`concurrency` を消す（両方） |
 | `integrationFiles` | 一時の木に置いた結合テストのファイルを並べる。実在のファイルの数には依存させない（実装の最初の段階では `leak-scan` と `workflow-audit` の 2 つだけなので） | 一時の木で、下の階層のファイルも並べる | 無いディレクトリで例外 |
-| `integrationJobs` | 一時の木と、`ci.yml` の写しで、結合テストのファイルがそれぞれちょうど 1 つのジョブで実行される。実在の木では、そのときにあるファイルがすべて 1 つのジョブで実行される（個数は固定しない）。分割後の 6 ファイル（`leak-scan` の 5 つと `workflow-audit` の 1 つ）を数える確認は、[実装計画](./issue-310-plan.md)の Task 10（実装の最後の段階）で行う | 語の無い `npm run test:integration` は、すべてのファイルを実行すると数える | 名前が `leak-scan` を含まないファイルを足すと 0 件。`leak-scan` を 2 つのジョブで実行すると 2 件 |
+| `integrationJobs` | 一時の木と、`ci.yml` の写しで、結合テストのファイルがそれぞれちょうど 1 つのジョブで実行される。実在の木では、そのときにあるファイルがすべて 1 つのジョブで実行される（個数は固定しない）。分割後の 6 ファイル（`leak-scan` の 5 つと `workflow-audit` の 1 つ）を数える確認は、[実装計画](./issue-310-plan.md)の Task 10（実装の最後の段階）で行う | 語の無い `npm run test:integration` は、すべてのファイルを実行すると数える | `ci.yml` が `leak-scan` で絞るので、名前に `leak-scan` を含まないファイルを足すと、実行するジョブが 0 件になる。`leak-scan` を 2 つのジョブで実行すると 2 件 |
 | `pullRequestChecks` | 今の定義で、必須のチェック 7 つと等しい。`shard` の並びを 2 つ・4 つに変えても等しい | — | matrix のジョブを `needs` から外すと、「 (行列の値つき)」の付いた名前が加わる。既存の、`leak-check-push` と `extra` のテストは変えずに通る |
 
 既存の権限・資格情報の語・`leakJobViolations` のテストは、条件も期待も変えない。
