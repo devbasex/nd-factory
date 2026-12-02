@@ -101,6 +101,91 @@ describe("reconcileExecuted / problemsOf", () => {
   });
 });
 
+describe("reconcileExecuted のシャードの走査と集計", () => {
+  // ReportedTest を直に組み、走査と集計（件数・秒・内訳・ラベル・順序）の振る舞いを固定する
+  const t = (key: string, over: Partial<ReportedTest> = {}): ReportedTest => ({ key, label: `L:${key}`, ran: true, ms: 1, status: "expected", ...over });
+
+  it("ran が偽のテストは内訳には数えるが、件数・秒・実行には数えない", () => {
+    const result = reconcileExecuted([t("a"), t("b")], [{ name: "s", tests: [t("a", { ms: 7 }), t("b", { ran: false, ms: 100, status: "skipped" })] }]);
+    expect(result.shards).toEqual([{ name: "s", count: 1, ms: 7 }]);
+    expect(result.statuses).toEqual({ expected: 1, skipped: 1 });
+    expect(result.missing).toEqual(["L:b"]);
+  });
+
+  it("シャードは渡した順に並び、空のシャードと同じ名前のシャードもそのまま 1 行ずつ出る", () => {
+    const result = reconcileExecuted([t("a"), t("b")], [
+      { name: "z", tests: [t("b", { ms: 3 })] },
+      { name: "empty", tests: [] },
+      { name: "z", tests: [t("a", { ms: 4 })] },
+    ]);
+    expect(result.shards).toEqual([
+      { name: "z", count: 1, ms: 3 },
+      { name: "empty", count: 0, ms: 0 },
+      { name: "z", count: 1, ms: 4 },
+    ]);
+    expect(result.duplicated).toEqual([]);
+  });
+
+  it("シャードが無ければ shards は空、statuses は空のオブジェクト", () => {
+    const result = reconcileExecuted([t("a")], []);
+    expect(result).toEqual({ total: 1, missing: ["L:a"], duplicated: [], unknown: [], shards: [], statuses: {} });
+  });
+
+  it("内訳は 4 種のステータスを最初に出た順のキーで数える", () => {
+    const tests = [t("a", { status: "flaky" }), t("b", { status: "unexpected" }), t("c", { status: "flaky", ran: false }), t("d", { status: "skipped" }), t("e")];
+    const result = reconcileExecuted([], [{ name: "s", tests }]);
+    expect(result.statuses).toEqual({ flaky: 2, unexpected: 1, skipped: 1, expected: 1 });
+    expect(Object.keys(result.statuses)).toEqual(["flaky", "unexpected", "skipped", "expected"]);
+  });
+
+  it("別々のシャードで同じ組が走ると重複に出る", () => {
+    const result = reconcileExecuted([t("a")], [{ name: "s1", tests: [t("a")] }, { name: "s2", tests: [t("a")] }]);
+    expect(result.duplicated).toEqual(["L:a"]);
+    expect(result.missing).toEqual([]);
+  });
+
+  it("ラベルは一覧のものを優先し、一覧に無い組は最初に出たシャードのラベルを使う", () => {
+    const result = reconcileExecuted([t("a", { label: "一覧" }), t("a", { label: "一覧2" })], [
+      { name: "s1", tests: [t("a", { label: "シャード" }), t("x", { label: "最初" })] },
+      { name: "s2", tests: [t("x", { label: "後" })] },
+    ]);
+    // 一覧の中では後のラベルで上書きされる
+    expect(result.duplicated).toEqual(["一覧2", "最初"]);
+    expect(result.unknown).toEqual(["最初"]);
+  });
+
+  it("ran が偽の組はラベルの登録に使わず、後のシャードで走った時のラベルが出る", () => {
+    const result = reconcileExecuted([], [
+      { name: "s1", tests: [t("x", { ran: false, label: "未実行" })] },
+      { name: "s2", tests: [t("x", { label: "実行" })] },
+    ]);
+    expect(result.unknown).toEqual(["実行"]);
+    expect(result.duplicated).toEqual([]);
+  });
+
+  it("missing は一覧の順、unknown は実行の順、duplicated は一覧のキーの後に実行だけのキーの順", () => {
+    const listedTests = [t("c"), t("a"), t("b"), t("a"), t("d")];
+    const result = reconcileExecuted(listedTests, [
+      { name: "s1", tests: [t("z"), t("b"), t("z")] },
+      { name: "s2", tests: [t("y"), t("b"), t("y")] },
+    ]);
+    expect(result.total).toBe(5);
+    expect(result.missing).toEqual(["L:c", "L:a", "L:d"]);
+    expect(result.unknown).toEqual(["L:z", "L:y"]);
+    expect(result.duplicated).toEqual(["L:a", "L:b", "L:z", "L:y"]);
+    expect(result.shards).toEqual([{ name: "s1", count: 3, ms: 3 }, { name: "s2", count: 3, ms: 3 }]);
+    expect(result.statuses).toEqual({ expected: 6 });
+  });
+
+  it("入力の配列を書き換えない", () => {
+    const listedTests = [t("a")];
+    const shards: ShardReport[] = [{ name: "s", tests: [t("a"), t("b", { ran: false })] }];
+    const before = JSON.stringify({ listedTests, shards });
+    reconcileExecuted(listedTests, shards);
+    expect(JSON.stringify({ listedTests, shards })).toBe(before);
+  });
+});
+
 describe("main", () => {
   let dir: string;
   beforeEach(async () => {
