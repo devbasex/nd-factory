@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "issues": [177],
+  "tasks": [
+    {"id": "T1", "title": "今の配信の設定を縛るテストを足す", "files": ["infra/test/app-stack.test.ts"], "lines": 30, "criteria": ["177:14", "177:15"], "after": []},
+    {"id": "T2", "title": "実行のロールに、この設置の書き換えの関数を扱う許可を足す", "files": ["infra/lib/app-bootstrap-template.ts::arnShapes", "infra/lib/app-bootstrap-template.ts::EXECUTION_ALLOW", "infra/test/app-bootstrap-template.test.ts"], "lines": 110, "criteria": ["177:17", "177:18", "177:19"], "after": []},
+    {"id": "T3", "title": "書き換えの関数のコードを作る", "files": ["infra/lib/web-rewrite.ts", "infra/test/web-rewrite.test.ts"], "lines": 90, "criteria": ["177:1", "177:2", "177:3", "177:4", "177:5", "177:6", "177:7"], "after": []},
+    {"id": "T4", "title": "書き換えの関数を配信の既定の振る舞いに結び、/assets/* の振る舞いを分ける", "files": ["infra/lib/app-stack.ts", "infra/lib/naming.ts::appResourceNames", "infra/test/support.ts::NAME_KEYS", "infra/test/app-stack.test.ts", "infra/test/naming.test.ts"], "lines": 150, "criteria": ["177:8", "177:9", "177:10", "177:11", "177:13", "177:16"], "after": ["T1", "T2", "T3"]},
+    {"id": "T5", "title": "スタックの決まりの検査に、配信の 3 つの決まりを足す", "files": ["infra/test/support.ts::StackRule", "infra/test/support.ts::stackRuleViolations", "infra/test/stack-rules.test.ts"], "lines": 90, "criteria": ["177:12"], "after": ["T4"]}
+  ],
+  "units": [
+    {"name": "実行のロールの許可", "tasks": ["T2"], "after": []},
+    {"name": "画面の配信の書き換え", "tasks": ["T1", "T3", "T4", "T5"], "after": [{"unit": "実行のロールの許可", "reason": "配信に関数を足すと、合成したスタックの資源の型がすべて許可の表にあることを見る今のテスト（条件 16）が、許可の表の関数の行を要る"}]}
+  ]
+}
