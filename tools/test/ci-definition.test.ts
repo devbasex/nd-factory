@@ -753,15 +753,21 @@ describe("permissionBlocks", () => {
 
 const CI_PATH = join(".github", "workflows", "ci.yml");
 
-/** 実際の `ci.yml` の文字列を置き換えた作り物を読む。置き換える元が無ければ失敗する */
-function ciWith(...replacements: [string | RegExp, string][]): LoadedWorkflow {
-  let text = readFileSync(join(ROOT, CI_PATH), "utf8");
+/** `base` の文字列を順に置き換えて読み直した作り物を返す。置き換える元が無ければ失敗する */
+function replacedWorkflow(base: LoadedWorkflow, ...replacements: [string | RegExp, string][]): LoadedWorkflow {
+  let text = base.text;
   for (const [from, to] of replacements) {
     const next = text.replace(from, to);
-    if (next === text) throw new Error(`置き換える元が ci.yml に無い: ${String(from)}`);
+    if (next === text) throw new Error(`置き換える元が ${base.path} に無い: ${String(from)}`);
     text = next;
   }
-  return { path: CI_PATH, text, doc: docOf(text) };
+  return { ...base, text, doc: docOf(text) };
+}
+
+/** 実際の `ci.yml` の文字列を置き換えた作り物を読む。置き換える元が無ければ失敗する */
+function ciWith(...replacements: [string | RegExp, string][]): LoadedWorkflow {
+  const text = readFileSync(join(ROOT, CI_PATH), "utf8");
+  return replacedWorkflow({ path: CI_PATH, text, doc: {} as Workflow }, ...replacements);
 }
 
 describe("triggerNames・triggerViolations", () => {
@@ -775,11 +781,6 @@ describe("triggerNames・triggerViolations", () => {
   });
 
   const real = () => ({ workflows: loadWorkflows(ROOT), caller: loadWorkflowFile(ROOT, CALLER_PATH) });
-  const replaced = (workflow: LoadedWorkflow, from: string, to: string): LoadedWorkflow => {
-    const text = workflow.text.replace(from, to);
-    if (text === workflow.text) throw new Error(`置き換える元が無い: ${from}`);
-    return { ...workflow, text, doc: docOf(text) };
-  };
 
   it.each([
     ["leak-check-secret.yml に pull_request_target を足す", SECRET_WORKFLOW_PATH, "pull_request_target"],
@@ -788,14 +789,14 @@ describe("triggerNames・triggerViolations", () => {
   ])("%s と当たる", (_label, path, trigger) => {
     const { workflows, caller } = real();
     const changed = workflows.map((workflow) =>
-      workflow.path === path ? replaced(workflow, "\non:\n", `\non:\n  ${trigger}:\n`) : workflow,
+      workflow.path === path ? replacedWorkflow(workflow, ["\non:\n", `\non:\n  ${trigger}:\n`]) : workflow,
     );
     expect(triggerViolations(changed, caller)).toEqual([`${path}#on.${trigger}`]);
   });
 
   it("見本に push を足すと当たる", () => {
     const { workflows, caller } = real();
-    expect(triggerViolations(workflows, replaced(caller, "\non:\n", "\non:\n  push:\n"))).toEqual([`${CALLER_PATH}#on.push`]);
+    expect(triggerViolations(workflows, replacedWorkflow(caller, ["\non:\n", "\non:\n  push:\n"]))).toEqual([`${CALLER_PATH}#on.push`]);
   });
 });
 
@@ -814,11 +815,6 @@ describe("runCommandWords", () => {
 describe("secretWorkflowViolations・callerViolations", () => {
   const secret = () => loadWorkflowFile(ROOT, SECRET_WORKFLOW_PATH);
   const ci = () => loadWorkflowFile(ROOT, CI_PATH);
-  const broken = (base: LoadedWorkflow, from: string | RegExp, to: string): LoadedWorkflow => {
-    const text = base.text.replace(from, to);
-    if (text === base.text) throw new Error(`置き換える元が無い: ${String(from)}`);
-    return { ...base, text, doc: docOf(text) };
-  };
   const SCAN_STEP = "      - name: 秘密の規則を重ねて探す\n";
 
   it.each<[string, string | RegExp, string, string]>([
@@ -843,7 +839,7 @@ describe("secretWorkflowViolations・callerViolations", () => {
     ["pull_request_target を足す", "\non:\n", "\non:\n  pull_request_target:\n", "on"],
     ["必須の指定を変数にする", 'LEAK_CHECK_REQUIRE_PATTERN: "1"', "LEAK_CHECK_REQUIRE_PATTERN: ${{ vars.LEAK_CHECK_REQUIRE_PATTERN }}", "require"],
   ])("%s と、その印だけが出る", (_label, from, to, mark) => {
-    expect(secretWorkflowViolations(broken(secret(), from, to), ci())).toEqual([`${SECRET_WORKFLOW_PATH}#${mark}`]);
+    expect(secretWorkflowViolations(replacedWorkflow(secret(), [from, to]), ci())).toEqual([`${SECRET_WORKFLOW_PATH}#${mark}`]);
   });
 
   const caller = () => loadWorkflowFile(ROOT, CALLER_PATH);
@@ -853,7 +849,7 @@ describe("secretWorkflowViolations・callerViolations", () => {
     ["世代の確かめを外す", "    needs: generation\n", "", "needs"],
     ["世代の変数を読まない", "${{ vars.LEAK_CHECK_GENERATION }}", "1", "generation"],
   ])("見本で %s と当たる", (_label, from, to, mark) => {
-    expect(callerViolations(broken(caller(), from, to))).toContain(`${CALLER_PATH}#${mark}`);
+    expect(callerViolations(replacedWorkflow(caller(), [from, to]))).toContain(`${CALLER_PATH}#${mark}`);
   });
 });
 
