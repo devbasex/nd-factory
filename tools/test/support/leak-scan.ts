@@ -107,17 +107,23 @@ export function makeRepo(files: Record<string, string>, message: string): { root
   return { root, head: commitAll(root, message) };
 }
 
+/** 設定の中身を、`prefix` で始まる一時のディレクトリの `name` に書き、そのパスを返す */
+function writeTempConfig(prefix: string, name: string, content: string): string {
+  const path = join(tempDir(prefix), name);
+  writeFileSync(path, content);
+  return path;
+}
+
 /**
  * `leak-check` のジョブが組むのと同じ重ねた設定（`.gitleaks.toml` を `[extend] path` で読み、規則 `nd-real-value` を足す）を
  * 一時のディレクトリに書く
  */
 export function overlayConfig(pattern: string): string {
-  const path = join(tempDir("leak-overlay-"), "gitleaks.toml");
-  writeFileSync(
-    path,
+  return writeTempConfig(
+    "leak-overlay-",
+    "gitleaks.toml",
     `[extend]\npath = "${ND_CONFIG}"\n\n[[rules]]\nid = "nd-real-value"\ndescription = "CI の秘密 LEAK_CHECK_PATTERN の実際の値"\nregex = '''${pattern}'''\n`,
   );
-  return path;
 }
 
 /**
