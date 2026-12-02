@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "issues": [
+    92
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "送り先と依存の辺を縛るテストを足す",
+      "files": [
+        "apps/web/test/offline/api-transport.test.ts",
+        "tools/test/deps-config.test.ts"
+      ],
+      "lines": 50,
+      "criteria": [
+        "92:4",
+        "92:7",
+        "92:8"
+      ],
+      "after": []
+    },
+    {
+      "id": "T2",
+      "title": "冪等キーを持たない操作の送り直しの判定を縛るテストを足す",
+      "files": [
+        "apps/web/test/offline/send.test.ts",
+        "apps/web/test/write.test.ts"
+      ],
+      "lines": 220,
+      "criteria": [
+        "92:11",
+        "92:12",
+        "92:13"
+      ],
+      "after": []
+    },
+    {
+      "id": "T3",
+      "title": "fetch という名前のプロパティを読むコードを ESLint で 4 つのファイルに限る",
+      "files": [
+        "eslint.config.js::WEB_FETCH_FILES",
+        "eslint.config.js::fetchPropertySyntax",
+        "eslint.config.js::buildConfig",
+        "tools/test/lint-config.test.ts"
+      ],
+      "lines": 190,
+      "criteria": [
+        "92:5",
+        "92:6"
+      ],
+      "after": []
+    },
+    {
+      "id": "T4",
+      "title": "生成した呼び出しの置く場所の記述を、ルートごとのクライアントに揃える",
+      "files": [
+        "knip.jsonc",
+        "tools/test/knip-config.test.ts",
+        "tools/test/lint-config.test.ts"
+      ],
+      "lines": 90,
+      "criteria": [
+        "92:9",
+        "92:14"
+      ],
+      "after": [
+        "T3"
+      ]
+    },
+    {
+      "id": "T5",
+      "title": "画面の設計書に「API へ送る部品」の節を足し、横断の部品の表を直す",
+      "files": [
+        "docs/design/screens.md",
+        "docs/design/platform.md"
+      ],
+      "lines": 50,
+      "criteria": [
+        "92:1",
+        "92:2",
+        "92:3",
+        "92:10"
+      ],
+      "after": [
+        "T3"
+      ]
+    }
+  ],
+  "units": [
+    {
+      "name": "送り先と送り直しの退行テスト",
+      "tasks": [
+        "T1",
+        "T2"
+      ],
+      "after": []
+    },
+    {
+      "name": "fetch の検査と置く場所の記述",
+      "tasks": [
+        "T3",
+        "T4",
+        "T5"
+      ],
+      "after": []
+    }
+  ]
+}
