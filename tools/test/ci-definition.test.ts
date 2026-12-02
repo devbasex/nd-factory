@@ -1126,6 +1126,42 @@ describe("integrationFiles・integrationJobs", () => {
       "tools/test/leak-scan.integration.test.ts: [leak-check, workflow-audit]",
     ]);
   });
+
+  /** ジョブ `a` の 1 つの手順の `run:` を `run` にした作り物 */
+  const runWorkflow = (run: string): LoadedWorkflow => {
+    const text = `on: push\njobs:\n  a:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: ${JSON.stringify(run)}\n`;
+    return { path: "w.yml", text, doc: docOf(text) };
+  };
+  const FILE = "tools/test/leak-scan.integration.test.ts";
+
+  it.each([
+    ["絞り込みの無いコマンド", "npm run test:integration", true],
+    ["前後の空白を除いて比べる", "   npm run test:integration   ", true],
+    ["-- の後の絞り込みに当たる", "npm run test:integration -- leak-scan", true],
+    ["-- の後の絞り込みに当たらない", "npm run test:integration -- workflow-audit", false],
+    ["-- の無い絞り込みにも当たる", "npm run test:integration leak-scan", true],
+    ["-- の無い絞り込みに当たらない", "npm run test:integration workflow-audit", false],
+    ["-- だけは絞り込みが無い", "npm run test:integration --", true],
+    ["-- と空白だけは絞り込みが無い", "npm run test:integration --   ", true],
+    ["複数の絞り込みのどれかに当たる", "npm run test:integration -- other  leak-scan", true],
+    ["複数の絞り込みのどれにも当たらない", "npm run test:integration -- other workflow", false],
+    ["絞り込みはパスの部分文字列で当てる", "npm run test:integration -- tools/test/leak", true],
+    ["絞り込みは大文字と小文字を区別する", "npm run test:integration -- Leak-Scan", false],
+    ["コマンドの直後に空白が無い行は当たらない", "npm run test:integrationx", false],
+    ["別のコマンドの行は当たらない", "npm run test -- leak-scan", false],
+    ["行の途中のコマンドは当たらない", "cd x && npm run test:integration", false],
+    ["複数行の run のどれかの行で当たる", "echo a\n  npm run test:integration -- leak-scan\necho b", true],
+    ["複数行の run のどの行にも無ければ当たらない", "echo a\necho npm run test:integration", false],
+    ["-- の後の 2 つ目の -- は絞り込みの語になる", "npm run test:integration -- -- leak-scan", true],
+  ])("1 行の判定: %s", (_label, run, expected) => {
+    expect(integrationJobs(runWorkflow(run), FILE)).toEqual(expected ? ["a"] : []);
+  });
+
+  it("手順もジョブも無ければ、どのジョブも返さない", () => {
+    const text = "on: push\njobs:\n  a:\n    runs-on: ubuntu-24.04\n";
+    expect(integrationJobs({ path: "w.yml", text, doc: docOf(text) }, FILE)).toEqual([]);
+    expect(integrationJobs({ path: "w.yml", text: "", doc: {} as Workflow }, FILE)).toEqual([]);
+  });
 });
 
 describe("CI の定義", () => {
