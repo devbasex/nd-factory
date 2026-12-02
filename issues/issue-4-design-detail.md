@@ -110,7 +110,7 @@ apps/web/src/
   - 副作用: DynamoDB の強い整合の読み
 - `loginsDeleteHandler`
   - 事前条件: `ctx.checkRequester()` が真を返した後にだけ Cognito を呼ぶ
-  - 事後条件: 3 つの呼び出し（`AdminGetUser`・`AdminUserGlobalSignOut`・`AdminDeleteUser`）をこの順に行い、各呼び出しが成功するか、利用者が無いと分かったときだけ次へ進む。3 つが終わった後にだけ、確定の書き込みを返す
+  - 事後条件: 3 つの呼び出し（`AdminGetUser`・`AdminUserGlobalSignOut`・`AdminDeleteUser`）をこの順に行い、各呼び出しが成功したときだけ次の呼び出しへ進む。`AdminGetUser` が利用者を返さない、または別の `sub` を返したときは、残る 2 つを呼ばずに確定の書き込みへ進む。3 つが終わるか省かれた後にだけ、確定の書き込みを返す
   - 副作用: 利用者プールの `AdminGetUser`・`AdminUserGlobalSignOut`・`AdminDeleteUser`
 
 ### 異常系の処理
