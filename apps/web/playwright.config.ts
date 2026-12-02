@@ -21,7 +21,9 @@ export default defineConfig({
   globalTeardown: "./e2e/support/merge-timings.ts",
   reporter: [
     ["list"],
-    ...(process.env.CI ? [["html", { open: "never" }] as const] : []),
+    ...(process.env.CI
+      ? [["html", { open: "never" }] as const, ["json", { outputFile: "test-results/e2e-report.json" }] as const]
+      : []),
     ["./e2e/support/timings-reporter.ts"],
   ],
   use: {

@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { ROUTES, type RouteDef, type RouteId } from "../src/routes/route-table.ts";
-import { CONNECTIONS, type Connection, comboUrl, resetDevice, SCENARIOS, type Scenario, settled } from "./support/combos.ts";
+import { CONNECTIONS, type Connection, comboUrl, releaseSlow, resetDevice, SCENARIOS, type Scenario, settled } from "./support/combos.ts";
 
 // 描き分けの組。1 本のルートと 1 つの幅ごとに 1 つのテストにし、同じページで 15 の組の URL を順に開く（#28 の決定 8）
 
@@ -153,6 +153,7 @@ async function expectCombo(page: Page, url: string, expected: Expectation): Prom
   // 確定待ちの数を見てから、画面の表示を見る
   await expect.poll(() => outboxCount(page), { message: `確定待ちの数 ${url}` }).toBe(expected.pending);
   if (expected.loadingFirst) await expect(page.locator('main [data-state="loading"]'), `読み込み中 ${url}`).toBeVisible();
+  if (expected.loadingFirst) await releaseSlow(page, `読み込み中を終える ${url}`);
   await settled(page, url);
   const target = viewLocator(page, expected.view);
   await expect(target, `${expected.view} ${url}`).toBeVisible();
@@ -176,6 +177,8 @@ test.describe.configure({ mode: "parallel" });
 for (const route of ROUTES) {
   test(`${route.id} ${route.path} は 15 の組を描き分ける`, async ({ page }) => {
     test.setTimeout(90_000);
+    // slow の組の遅れを releaseSlow で進める
+    await page.clock.install();
     for (const combo of COMBOS) {
       const url = comboUrl(route, combo.scenario, combo.connection);
       // 落ちた組の URL を、失敗の文の段の名前に出す

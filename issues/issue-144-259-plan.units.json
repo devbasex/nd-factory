@@ -1,0 +1,255 @@
+{
+  "version": 1,
+  "issues": [
+    144,
+    259
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "issue": 144,
+      "title": "主リポジトリを外す要求の拒みを契約へ足す",
+      "files": [
+        "packages/contracts/src/operations/projects.ts",
+        "packages/contracts/test/operations.test.ts",
+        "packages/contracts/generated/reasons.json",
+        "packages/contracts/generated/openapi.json",
+        "packages/contracts/generated/dummy/repositories.remove.json"
+      ],
+      "lines": 60,
+      "criteria": [
+        "144:3",
+        "144:9"
+      ],
+      "after": []
+    },
+    {
+      "id": "T2",
+      "issue": 144,
+      "title": "主リポジトリを外す要求の拒みを設計書へ書く",
+      "files": [
+        "docs/design/api.md",
+        "docs/design/data.md",
+        "docs/design/overview.md",
+        "docs/design/screens.md"
+      ],
+      "lines": 120,
+      "criteria": [
+        "144:1",
+        "144:2",
+        "144:4",
+        "144:5",
+        "144:6",
+        "144:7",
+        "144:8",
+        "144:10"
+      ],
+      "after": [
+        "T1"
+      ]
+    },
+    {
+      "id": "T3",
+      "issue": 144,
+      "title": "主を外せない理由の文言と画面のテストを足す",
+      "files": [
+        "apps/web/src/i18n/ja.json",
+        "apps/web/src/i18n/en.json",
+        "apps/web/test/project-settings.test.tsx"
+      ],
+      "lines": 40,
+      "criteria": [
+        "144:8"
+      ],
+      "after": [
+        "T1"
+      ]
+    },
+    {
+      "id": "T4",
+      "issue": 259,
+      "title": "設定のファイルの github_app を足す",
+      "files": [
+        "packages/contracts/src/settings.ts",
+        "packages/contracts/test/settings.test.ts"
+      ],
+      "lines": 50,
+      "criteria": [
+        "259:4"
+      ],
+      "after": []
+    },
+    {
+      "id": "T5",
+      "issue": 259,
+      "title": "GitHub 導入の 3 操作と projects.close の理由を契約へ足す",
+      "files": [
+        "packages/contracts/src/operations/projects.ts",
+        "packages/contracts/test/operations.test.ts",
+        "packages/contracts/generated/reasons.json",
+        "packages/contracts/generated/openapi.json",
+        "packages/contracts/generated/operations.schema.json",
+        "packages/contracts/generated/routes.json",
+        "packages/contracts/generated/mcp-tools.json",
+        "packages/contracts/generated/input-fields.md"
+      ],
+      "lines": 200,
+      "criteria": [
+        "259:1",
+        "259:2",
+        "259:3",
+        "259:5",
+        "259:13"
+      ],
+      "after": [
+        "T4"
+      ]
+    },
+    {
+      "id": "T6",
+      "issue": 259,
+      "title": "GitHub App の流れと閉じる条件を設計書と手順書へ書く",
+      "files": [
+        "docs/design/api.md",
+        "docs/design/data.md",
+        "docs/design/screens.md",
+        "docs/design/platform.md",
+        "docs/operations/idp-and-apps.md",
+        "docs/operations/settings.md"
+      ],
+      "lines": 200,
+      "criteria": [
+        "259:1",
+        "259:2",
+        "259:3",
+        "259:4",
+        "259:5",
+        "259:6",
+        "259:14",
+        "259:16",
+        "259:17",
+        "259:19"
+      ],
+      "after": [
+        "T5"
+      ]
+    },
+    {
+      "id": "T7",
+      "issue": 259,
+      "title": "戻り先の処理を画面へ足す",
+      "files": [
+        "apps/web/src/github/return.ts",
+        "apps/web/src/github/install-flow.ts",
+        "apps/web/src/routes/route-table.ts",
+        "apps/web/test/route-table.test.ts",
+        "apps/web/test/github-return.test.ts",
+        "apps/web/src/app/App.tsx"
+      ],
+      "lines": 250,
+      "criteria": [
+        "259:8",
+        "259:14",
+        "259:18"
+      ],
+      "after": [
+        "T5"
+      ]
+    },
+    {
+      "id": "T8",
+      "issue": 259,
+      "title": "R10 の導入の部品と R8 の閉じる確認を作る",
+      "files": [
+        "apps/web/src/screens/project-new.tsx",
+        "apps/web/src/screens/project-settings.tsx",
+        "apps/web/src/dummy/dummy-client.ts",
+        "apps/web/src/i18n/ja.json",
+        "apps/web/src/i18n/en.json",
+        "apps/web/test/project-settings.test.tsx",
+        "apps/web/test/screens.test.tsx",
+        "apps/web/e2e/settings.spec.ts"
+      ],
+      "lines": 300,
+      "criteria": [
+        "259:7",
+        "259:9",
+        "259:10",
+        "259:11",
+        "259:12",
+        "259:15"
+      ],
+      "after": [
+        "T7"
+      ]
+    }
+  ],
+  "units": [
+    {
+      "name": "主リポジトリを外す要求の拒み",
+      "tasks": [
+        "T1",
+        "T2",
+        "T3"
+      ],
+      "after": []
+    },
+    {
+      "name": "GitHub App の契約と設定",
+      "tasks": [
+        "T4",
+        "T5"
+      ],
+      "after": [
+        {
+          "unit": "主リポジトリを外す要求の拒み",
+          "reason": "同じ projects.ts・operations.test.ts・generated を触り、生成物が衝突するため #144 を先に入れる"
+        }
+      ]
+    },
+    {
+      "name": "GitHub App の設計書と手順書",
+      "tasks": [
+        "T6"
+      ],
+      "after": [
+        {
+          "unit": "GitHub App の契約と設定",
+          "reason": "文書の形が契約と食い違わないことを確かめながら書く"
+        },
+        {
+          "unit": "主リポジトリを外す要求の拒み",
+          "reason": "同じ api.md・data.md・screens.md を触る"
+        }
+      ]
+    },
+    {
+      "name": "GitHub App の戻り先の処理",
+      "tasks": [
+        "T7"
+      ],
+      "after": [
+        {
+          "unit": "GitHub App の契約と設定",
+          "reason": "戻り先の処理が契約の 3 操作の型を使う"
+        }
+      ]
+    },
+    {
+      "name": "R10 の導入と R8 の閉じる確認",
+      "tasks": [
+        "T8"
+      ],
+      "after": [
+        {
+          "unit": "GitHub App の戻り先の処理",
+          "reason": "画面の部品が戻り先の処理の関数を呼ぶ"
+        },
+        {
+          "unit": "主リポジトリを外す要求の拒み",
+          "reason": "同じ i18n と project-settings.test.tsx を触る"
+        }
+      ]
+    }
+  ]
+}

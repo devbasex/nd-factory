@@ -57,3 +57,20 @@ export async function resetDevice(page: Page): Promise<void> {
 export async function settled(page: Page, message: string): Promise<void> {
   await expect(page.locator('[data-state="loading"]'), message).toHaveCount(0, { timeout: 10_000 });
 }
+
+/**
+ * slow の遅れ（ダミーの送り手の 2 秒のタイマー）を、実時間で待たずにページの時計を進めて終わらせる。
+ * 使う前に page.clock.install() で時計を差し替える（差し替えた時計は、進めなくても実時間で流れる）。
+ * 読み出しは続けて起きるので、読み込み中の表示が消えるまで繰り返し進める
+ */
+export async function releaseSlow(page: Page, message: string): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        await page.clock.runFor(2_000);
+        return page.locator('[data-state="loading"]').count();
+      },
+      { message, timeout: 10_000, intervals: [50] },
+    )
+    .toBe(0);
+}
