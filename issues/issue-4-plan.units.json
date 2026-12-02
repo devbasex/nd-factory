@@ -1,0 +1,379 @@
+{
+  "version": 1,
+  "issues": [
+    4
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "18 操作の入出力・理由のコード・行の定義を契約に足す",
+      "files": [
+        "packages/contracts/src/operations/users.ts",
+        "packages/contracts/src/operations/teams.ts",
+        "packages/contracts/src/rows/users.ts",
+        "packages/contracts/src/rows/teams.ts",
+        "packages/contracts/src/web-config.ts",
+        "packages/contracts/src/users-api.ts",
+        "packages/contracts/test/rows.test.ts",
+        "packages/contracts/test/user-operations.test.ts",
+        "packages/contracts/test/users-api.test.ts",
+        "packages/contracts/test/web-config.test.ts"
+      ],
+      "lines": 400,
+      "criteria": [
+        "4:8",
+        "4:23",
+        "4:25",
+        "4:26"
+      ],
+      "after": []
+    },
+    {
+      "id": "T2",
+      "title": "Cognito の管理ポートの型と、つなぐログインの照合を足す",
+      "files": [
+        "packages/core/src/auth/authenticate.ts",
+        "packages/core/src/auth/verify-login-link.ts",
+        "packages/core/test/auth.test.ts",
+        "packages/core/test/verify-login-link.test.ts"
+      ],
+      "lines": 350,
+      "criteria": [
+        "4:4",
+        "4:11",
+        "4:12"
+      ],
+      "after": [
+        "T1"
+      ]
+    },
+    {
+      "id": "T3",
+      "title": "認証の読み手・Cognito の管理・書き込みの組み立て・サインインの 2 操作を作る",
+      "files": [
+        "apps/api/src/modules/users/readers.ts",
+        "apps/api/src/modules/users/cognito-admin.ts",
+        "apps/api/src/modules/users/writes.ts",
+        "apps/api/src/modules/users/sessions.ts",
+        "apps/api/package.json",
+        "apps/api/test/modules/users.test.ts"
+      ],
+      "lines": 750,
+      "criteria": [
+        "4:1",
+        "4:3",
+        "4:4",
+        "4:5",
+        "4:6",
+        "4:7"
+      ],
+      "after": [
+        "T2"
+      ]
+    },
+    {
+      "id": "T4",
+      "title": "利用者の設定と、ログインをつなぐ・外す操作を作る",
+      "files": [
+        "apps/api/src/modules/users/profile.ts",
+        "apps/api/src/modules/users/link.ts",
+        "apps/api/src/modules/users/unlink.ts",
+        "apps/api/src/modules/users/index.ts",
+        "apps/api/test/modules/users.test.ts"
+      ],
+      "lines": 650,
+      "criteria": [
+        "4:9",
+        "4:10",
+        "4:13",
+        "4:14",
+        "4:15",
+        "4:16",
+        "4:17",
+        "4:18",
+        "4:22",
+        "4:24"
+      ],
+      "after": [
+        "T3"
+      ]
+    },
+    {
+      "id": "T5",
+      "title": "チーム・席・招待の 11 操作を作る",
+      "files": [
+        "apps/api/src/modules/teams/index.ts",
+        "apps/api/src/modules/teams/seats-of.ts",
+        "apps/api/src/modules/teams/rules.ts",
+        "apps/api/src/modules/teams/teams.ts",
+        "apps/api/src/modules/teams/seats.ts",
+        "apps/api/src/modules/teams/invitations.ts",
+        "apps/api/test/modules/teams.test.ts"
+      ],
+      "lines": 850,
+      "criteria": [
+        "4:27",
+        "4:28",
+        "4:29",
+        "4:30",
+        "4:31",
+        "4:32",
+        "4:33",
+        "4:34",
+        "4:35"
+      ],
+      "after": [
+        "T1"
+      ]
+    },
+    {
+      "id": "T6",
+      "title": "API の起点へ 18 の処理をつなぎ、骨組みの経路と関数を削除する",
+      "files": [
+        "apps/api/src/entries/api-fn.ts",
+        "apps/api/src/users-handler.ts",
+        "apps/api/src/user-store.ts",
+        "apps/api/test/api-fn.test.ts",
+        "apps/api/test/users-handler.test.ts",
+        "apps/api/test/user-store.test.ts"
+      ],
+      "lines": 350,
+      "criteria": [
+        "4:8",
+        "4:36",
+        "4:37",
+        "4:38",
+        "4:49"
+      ],
+      "after": [
+        "T4",
+        "T5"
+      ]
+    },
+    {
+      "id": "T7",
+      "title": "アプリのスタックに表・関数・経路を足し、反映の前の検査を足す",
+      "files": [
+        "infra/lib/app-stack.ts",
+        "infra/lib/naming.ts",
+        "infra/lib/pipeline-stack.ts",
+        "infra/lib/deploy-guard.ts",
+        "infra/lib/assembly-check.ts",
+        "infra/test/app-stack-login.test.ts",
+        "infra/test/app-stack.test.ts",
+        "infra/test/assembly-check.test.ts",
+        "infra/test/deploy-guard.test.ts",
+        "infra/test/naming.test.ts",
+        "infra/test/pipeline-stack.test.ts"
+      ],
+      "lines": 550,
+      "criteria": [
+        "4:42",
+        "4:43",
+        "4:45",
+        "4:46",
+        "4:50"
+      ],
+      "after": [
+        "T1"
+      ]
+    },
+    {
+      "id": "T8",
+      "title": "画面のサインインを sessions.create の後に控えを置く形にする",
+      "files": [
+        "apps/web/src/app/session-client.ts",
+        "apps/web/src/app/boot.ts",
+        "apps/web/src/app/App.tsx",
+        "apps/web/src/app/compose.ts",
+        "apps/web/src/auth.ts",
+        "apps/web/src/offline/login-store.ts",
+        "apps/web/src/screens/signin.tsx",
+        "apps/web/src/users-client.ts",
+        "apps/web/src/i18n/en.json",
+        "apps/web/src/i18n/ja.json",
+        "apps/web/test/boot.test.ts",
+        "apps/web/test/session-client.test.ts",
+        "apps/web/test/offline/login-store.test.ts",
+        "apps/web/test/users-client.test.ts"
+      ],
+      "lines": 500,
+      "criteria": [
+        "4:39",
+        "4:43",
+        "4:44"
+      ],
+      "after": [
+        "T6"
+      ]
+    },
+    {
+      "id": "T9",
+      "title": "サインアウトと今のログインの外しを、途中のフラグで再開できる形にする",
+      "files": [
+        "apps/web/src/app/signout.ts",
+        "apps/web/src/offline/signout-flag.ts",
+        "apps/web/src/offline/unlink-outcome.ts",
+        "apps/web/src/i18n/en.json",
+        "apps/web/src/i18n/ja.json",
+        "apps/web/test/signout.test.ts",
+        "apps/web/test/offline/signout-flag.test.ts",
+        "apps/web/test/offline/unlink-outcome.test.ts"
+      ],
+      "lines": 700,
+      "criteria": [
+        "4:19",
+        "4:20",
+        "4:21"
+      ],
+      "after": [
+        "T8"
+      ]
+    },
+    {
+      "id": "T10",
+      "title": "ログインをつなぐ流れと、自分の設定・チームの画面を API につなぐ",
+      "files": [
+        "apps/web/src/app/link-flow.ts",
+        "apps/web/src/screens/me.tsx",
+        "apps/web/src/screens/team.tsx",
+        "apps/web/src/i18n/en.json",
+        "apps/web/src/i18n/ja.json",
+        "apps/web/test/link-flow.test.ts",
+        "apps/web/test/me-screen.test.tsx",
+        "apps/web/test/team-screen.test.tsx"
+      ],
+      "lines": 800,
+      "criteria": [
+        "4:9",
+        "4:26",
+        "4:40",
+        "4:41"
+      ],
+      "after": [
+        "T9"
+      ]
+    }
+  ],
+  "units": [
+    {
+      "name": "契約",
+      "tasks": [
+        "T1"
+      ],
+      "after": []
+    },
+    {
+      "name": "認証の部品",
+      "tasks": [
+        "T2"
+      ],
+      "after": [
+        {
+          "unit": "契約",
+          "reason": "認証の部品が、契約のログインの組の列と理由のコードを使う"
+        }
+      ]
+    },
+    {
+      "name": "利用者のサインインの処理",
+      "tasks": [
+        "T3"
+      ],
+      "after": [
+        {
+          "unit": "認証の部品",
+          "reason": "サインインの処理が、契約の入出力と Cognito の管理ポートの型を使う"
+        }
+      ]
+    },
+    {
+      "name": "利用者の設定とログインの処理",
+      "tasks": [
+        "T4"
+      ],
+      "after": [
+        {
+          "unit": "利用者のサインインの処理",
+          "reason": "書き込みの組み立てと Cognito の管理を共有し、同じテストのファイルへ足す"
+        }
+      ]
+    },
+    {
+      "name": "チームの処理",
+      "tasks": [
+        "T5"
+      ],
+      "after": [
+        {
+          "unit": "契約",
+          "reason": "チーム・席・招待の入出力と行の定義を契約から読む"
+        }
+      ]
+    },
+    {
+      "name": "API の配線",
+      "tasks": [
+        "T6"
+      ],
+      "after": [
+        {
+          "unit": "利用者の設定とログインの処理",
+          "reason": "利用者の 7 操作のハンドラーを表へ渡す"
+        },
+        {
+          "unit": "チームの処理",
+          "reason": "チームの 11 操作のハンドラーを表へ渡す"
+        }
+      ]
+    },
+    {
+      "name": "アプリのスタックと反映の検査",
+      "tasks": [
+        "T7"
+      ],
+      "after": [
+        {
+          "unit": "契約",
+          "reason": "18 の経路を操作の表から作る"
+        }
+      ]
+    },
+    {
+      "name": "画面のサインイン",
+      "tasks": [
+        "T8"
+      ],
+      "after": [
+        {
+          "unit": "API の配線",
+          "reason": "画面が呼ぶ sessions.create が API に揃ってから、骨組みの呼び手を消す"
+        }
+      ]
+    },
+    {
+      "name": "画面のサインアウトと外し",
+      "tasks": [
+        "T9"
+      ],
+      "after": [
+        {
+          "unit": "画面のサインイン",
+          "reason": "サインアウトが、サインインの控えと同じ多言語の文言のファイルを使う"
+        }
+      ]
+    },
+    {
+      "name": "画面のつなぐ流れと設定・チーム",
+      "tasks": [
+        "T10"
+      ],
+      "after": [
+        {
+          "unit": "画面のサインアウトと外し",
+          "reason": "自分の設定の画面が今のログインの外しを呼び、同じ文言のファイルへ足す"
+        }
+      ]
+    }
+  ]
+}
