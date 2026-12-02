@@ -160,6 +160,22 @@ sequenceDiagram
 | 10 | API の設計に、404・403 の判定が主かどうかの判定より先にあることが書かれ、契約の見本の失敗の順が合っている | 順序を逆に書くと、cross-review が指摘する |
 | I1（不変条件） | #5 の実装のテスト: 主のアイテムが 409 になり行が残る。サブが外れる。削除と同時に別の要求が行を消すと 404 になる。条件を外すと主が消え、テストが落ちる | 削除の条件から `primary` を外すと、#5 のテストが落ちる（この課題では文書で指す） |
 
+## どこを変えるか
+
+（詳細設計はこのセクションに畳んだ。新設する関数 0・シグネチャを変える関数 0 のため。この課題は契約の理由の一覧と文書の文を足すだけで、関数を足さず、呼び出しの形も変えない）
+
+| ファイル | 変える中身 | 決定 |
+| --- | --- | --- |
+| `packages/contracts/src/operations/projects.ts` | `repositories.remove` の理由に `primary_repository`（409）を足す。見本の失敗のアイテムに主の形を足す | 決定 2 |
+| `packages/contracts/test/operations.test.ts` | 理由の一覧と見本の一致を縛る行を足す | 決定 2 |
+| `packages/contracts/generated/reasons.json`・`openapi.json`・`dummy/repositories.remove.json` | `npm run generate` で作り直す（手で直さない） | 決定 2 |
+| `docs/design/api.md` | 操作の表と判定の順（形 → 見えるか → 役割 → 主か）、サブと主が並ぶ要求の例を書く | 決定 1・2・4 |
+| `docs/design/data.md` | 削除の条件（`primary = 偽`・`ALL_OLD`）と、確定の時にも成り立つことを書く | 決定 1 |
+| `docs/design/overview.md` | 不変条件 I1 の「破れたときの扱い」に、主を外す要求の 409 と、テスト設計の行を足す | 決定 1 |
+| `docs/design/screens.md` | R8 の行が API の規定を指す | 決定 1 |
+| `apps/web/src/i18n/ja.json`・`en.json` | 理由 `primary_repository` の文言を足す（`reasonKey` が引く） | 決定 2 |
+| `apps/web/test/project-settings.test.tsx` | 主の行に「外す」を出さないことを縛る既存のテストを確かめ、無ければ足す | 決定 1 |
+
 ## 設計の結果
 
 | 課題 | 扱い | 統合先 | 触るファイル |
