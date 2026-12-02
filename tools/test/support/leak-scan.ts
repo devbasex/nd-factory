@@ -225,7 +225,7 @@ export function listOutput(dir: string): { files: string[]; others: number } {
   return { files: files.sort(), others };
 }
 
-/** 木を作って git の倉庫にし、空のコミットを分岐点にしてから、渡したファイルを置いたコミットを足す */
+/** 空の木を作って git の倉庫にし、空のコミットを 1 つだけ作る。木の根とそのコミット（分岐点）を返す */
 export function forkRepo(): { root: string; base: string } {
   const root = makeTree({});
   initRepo(root);
