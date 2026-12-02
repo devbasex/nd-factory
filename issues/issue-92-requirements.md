@@ -23,7 +23,7 @@
 | 送り先 | 画面の設定の値（`/config.json`）の `api_url`。API Gateway の、画面とは別のオリジンを指す | [画面の基盤の確定仕様](../docs/specifications/screen-foundation.md) |
 | 設計書の決まり | プラットフォームの設計の横断の部品の表は、`fetch` を外部の呼び出しの部品（`packages/core` の `outbound`）の外で直に使わないと決めている。一方で依存の検査（`.dependency-cruiser.cjs` の規則 `web-uses-browser-core-only`）は、画面が `packages/core` のうち時計・ID・伏せ字・ログの 4 つだけを使えるとしており、画面は `outbound` を使えない。画面が何を通して送るかは、設計書に書かれていない | [プラットフォームの設計の横断の部品の表](../docs/design/platform.md#横断の部品の保存先の基準) |
 | ESLint の検査 | 画面のソースで、直の `fetch`・`window.fetch`・`self.fetch`・`globalThis.fetch`・大域のオブジェクトからの分割代入を落とす。大域のオブジェクトを別の名前の変数か引数で受けてから `fetch` を読む書き方（起動の組み立ての `win.fetch`、Service Worker の `sw.fetch`）は落とさない。確定仕様の「大域の `fetch` を直に呼ぶのは起動の組み立てと Service Worker だけ」という決まりは、検査ではなく書き方の約束で守られている | `npx vitest run tools/test/lint-config.test.ts` が通り、`npx eslint apps/web/src/app/compose.ts apps/web/src/sw/service-worker.ts` も終了コード 0（2026-12-02） |
-| 送り直しの決まり | 画面の設計は、冪等キーを受けない確定待ちの操作について、送った結果が分からなければ送り直さずに結果未確認の保留にし、サーバーが処理の前に拒んだと分かる場合（401・429）は送り直すと決めている。実装は、送る列の結果の判定（`apps/web/src/offline/send.ts`）と直の送信（`apps/web/src/screens/shared/write.ts`）にある。冪等キーを持たなくても 2 回実行して結果が変わらない操作（例: 自分の設定を変える `users.update`）は、503 でも送り直す | [画面の設計の確定待ち](../docs/design/screens.md)・[端末のデータの確定仕様](../docs/specifications/screen-offline-data.md)・`apps/web/test/offline/send.test.ts` |
+| 送り直しの決まり | 画面の設計は、同じ操作を送り直しても重複して実行されないようにする識別子（冪等キー）を使えない確定待ちの操作について、送った結果が分からなければ送り直さずに結果未確認の保留にし（結果が分からないまま送り直すと、同じ操作が重複して実行されることがあるため）、サーバーが処理の前に拒んだと分かる場合（401・429）は送り直すと決めている。実装は、送る列の結果の判定（`apps/web/src/offline/send.ts`）と直の送信（`apps/web/src/screens/shared/write.ts`）にある。冪等キーを持たなくても 2 回実行して結果が変わらない操作（例: 自分の設定を変える `users.update`）は、503 でも送り直す | [画面の設計の確定待ち](../docs/design/screens.md)・[端末のデータの確定仕様](../docs/specifications/screen-offline-data.md)・`apps/web/test/offline/send.test.ts` |
 
 ## 何を足すか・変えるか
 
@@ -77,7 +77,12 @@
 - [ ] 2. 設計書に、その部品の送り先が画面の設定の値（`/config.json`）の `api_url` で、画面とは別のオリジンへ送ると書かれている
 - [ ] 3. 設計書の横断の部品の表（`docs/design/platform.md`）か、その表から辿れる節に、画面が `packages/core` の `outbound` を使わずに 1 の部品を通して送ることが書かれ、依存の検査の規則 `web-uses-browser-core-only` と食い違わない
 - [ ] 4. 送り先が `https://api.example.com` のとき、1 の部品が送る要求の URL は `https://api.example.com/v1/` で始まり、画面のオリジンへの相対のパスにならないことを単体テストが示す
-- [ ] 5. 設計書に書いた場所の外の画面のソース（`apps/web/src`）に大域の `fetch` を呼ぶコードを置くと、検査（`npm run lint`・`npm run deps-check`・`npm run test` のどれか）が落とす。落とす書き方は、直の `fetch`・`window`・`self`・`globalThis` からの参照・分割代入・大域のオブジェクトを別の名前の変数か引数で受けてから `fetch` を読む書き方で、それぞれをテストが示す
+- [ ] 5. 設計書に書いた場所の外の画面のソース（`apps/web/src`）に大域の `fetch` を呼ぶコードを置くと、検査（`npm run lint`・`npm run deps-check`・`npm run test` のどれか）が落とす。次の 4 つの書き方を落とすことを、それぞれテストが示す
+  - 直の `fetch`
+  - `window`・`self`・`globalThis` からの参照
+  - 分割代入
+  - 大域のオブジェクトを別の名前の変数か引数で受けてから `fetch` を読む書き方
+  - ~~落とす書き方は、直の `fetch`・`window`・`self`・`globalThis` からの参照・分割代入・大域のオブジェクトを別の名前の変数か引数で受けてから `fetch` を読む書き方で、それぞれをテストが示す~~ → 上の一覧の形へ変更（2026-12-02、レビューの指摘。区切りが入れ子で読み分けにくいため。落とす書き方は変えていない）
 - [ ] 6. 設計書に書いた場所で大域の `fetch` を呼ぶコードは、ESLint の除外の注釈（`eslint-disable`）を使わずに 5 の検査を通る
 - [ ] 7. 設計書が 1 の部品を使ってよいとした画面のコードから 1 の部品を import しても、依存の検査（`npm run deps-check`）が通る
 - [ ] 8. 画面のコードが `packages/core` のうち時計・ID・伏せ字・ログの外のモジュール（`outbound` を含む）を import すると、今と同じく依存の検査が落とす（退行しない）
