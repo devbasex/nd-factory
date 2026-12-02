@@ -135,7 +135,7 @@ graph TD
 | 6 | 既存の画面の規則（経路の直書き・料金プランの名前・横断の部品の選び方）が、許す 4 ファイルにも 4 ファイルの外にも今のとおり掛かる | 塊を分けたときに後の塊が前の `no-restricted-syntax` を上書きすると落ちる |
 | 7 | 起動の組み立てから送信の口を import し、送信の口から `@nd-factory/contracts/client` を import する辺が、依存の検査で誤りにならない | 規則がこの辺を落とすように壊すと落ちる |
 | 8 | 画面から `packages/core` の `outbound` などを import すると、今のとおり `web-uses-browser-core-only` が 1 件の誤りを出す | 規則を緩めると落ちる（既存のテスト。退行しない） |
-| 9 | `knip.jsonc` の注記と `tools/test/lint-config.test.ts`・`tools/test/knip-config.test.ts` が `apps/web/src/generated/` を前提にせず、設計書の置く場所（`apps/web/src/routes/`・`apps/web/src/app/operations.ts`）を指す。経路の直書きの見本は `apps/web/src/app/operations.ts` に置く。経路の登録の書き出しから経路を読む見本は lint の誤りが 0 件、経路を文字のまま書く見本は誤りが 1 件になる | 見本のパスを `apps/web/src/generated/` に戻すか、`tags` の `-screenPending` だけを残すと、テストと設計書が食い違う |
+| 9 | `knip.jsonc` の注記と `tools/test/lint-config.test.ts`・`tools/test/knip-config.test.ts` が `apps/web/src/generated/` を前提にせず、設計書の置く場所（`apps/web/src/routes/`・`apps/web/src/app/operations.ts`）を指す。`tools/test/lint-config.test.ts` で経路の直書きの検査に渡す見本のコードは、ファイル名を `apps/web/src/app/operations.ts` にする。経路の登録の書き出しから経路を読む見本は lint の誤りが 0 件、経路を文字のまま書く見本は誤りが 1 件になる | 見本のパスを `apps/web/src/generated/` に戻すか、`tags` の `-screenPending` だけを残すと、テストと設計書が食い違う |
 | 11 | 冪等キーを持たず 2 回実行すると結果が変わり得る操作で、通信の失敗・503・本文が API の形でない応答を受けると、送る列では結果未確認にして送り直さず、直の送信では送り直さずに対象を読み直す | 判定がこれらの応答を `retry` か送り直し（`again`）にするように壊すと落ちる |
 | 12 | 同じ操作で要求全体の 429 を受けると、送る列では待機の期限を書いて送り直しを待ち、結果未確認にしない。直の送信の初回では確定していないとして返し、送信中の記録を残さず、利用者が押し直せる | 429 を結果未確認にするか、送信中の記録を残すように壊すと落ちる |
 | 13 | 冪等キーを持つ操作は、通信の失敗と 503 で同じアイテムと同じ冪等キーで送り直す | 送り直しで新しい冪等キーを作るか、送り直さないように壊すと落ちる（既存のテスト。退行しない） |
