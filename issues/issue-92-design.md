@@ -58,7 +58,7 @@ graph TD
 - 画面の通信の部品を、スキーマの正本の送り方（`httpTransport`）と画面の送信の口の 2 つにする。画面の設計書には、その置く場所と、画面のコードが操作を呼ぶときはルートごとのクライアントから送信の口を通すことを書く
 - 送り先は設定の値の `api_url` で、送る URL は `api_url` に操作の経路（`/v1/...`）をつないだ絶対の URL になり、画面のオリジンへの相対のパスにはならない
 - `fetch` という名前のプロパティを読んでよいのは、起動の組み立て・Service Worker・送信の口・起動の 4 ファイルだけにし、ほかの画面のソースで読むと ESLint が落とす
-- 設計書の横断の部品の表の「外部の呼び出し」の行は、画面がこの部品を使わず、画面の通信の部品を通すと書き、依存の検査と同じことを述べる
+- 設計書の横断の部品の表の「外部の呼び出し」の行は、画面が横断の部品の `outbound` を使わず、画面の通信の部品を通すと書き、依存の検査と同じことを述べる
 - 冪等キーを持たない操作の送り直しの決まりは、画面の設計書のテストの観点に書き、送る列と直の送信の両方の単体テストで縛る
 
 ## 決定の記録
@@ -66,7 +66,14 @@ graph TD
 ### 決定 1: 操作の定義から送り方を 1 か所で組むため、画面の通信の部品をスキーマの正本の `httpTransport` と画面の送信の口の 2 つに定める
 
 - **質問**: 画面の通信の部品を、スキーマの正本（`packages/contracts`）・横断の部品の画面向けのモジュール（`packages/core`）・画面（`apps/web`）のどこに置くか
-- **選んだ案**: URL と本文を組む部分は、今のまま `packages/contracts/src/client.ts` の `httpTransport` に置く。サインインのロック・セッションの照合・通信の失敗の分類は、画面の送信の口（`apps/web/src/offline/api-transport.ts`）に置く。どちらも大域の `fetch` を読まず、起動の組み立てから渡された関数で送る。画面の設計書に新しい節「API へ送る部品」を足して、これを書く。生成した呼び出しの置く場所も、ルートごとに呼べる操作の一覧（`apps/web/src/routes/`）とルートごとのクライアント（`apps/web/src/app/operations.ts`）と書く。K2-2 の `apps/web/src/generated/` は使わない。この設計では操作ごとの呼び出しを生成しないので、生成した呼び出しのための検査の指定も次のようにする。`knip.jsonc` の `tags`（`-screenPending`）とその注記は削除する。`tools/test/knip-config.test.ts` のうち、このタグの指定と除外の動作を要求するテストと、`apps/web/src/generated/**` を入口にする行を要求するテストも削除する。画面の入口の書き出しを照らす指定（`includeEntryExports`）と、テストだけが呼ぶ書き出しを落とす production の実行は残し、そのテストの見本のファイルは `apps/web/src/app/operations.ts` に置き換える
+- **選んだ案**: 画面の通信の部品を次の部品 1・部品 2 に分けて置き、画面の設計書に新しい節「API へ送る部品」を足して書く。どちらの部品も大域の `fetch` を読まず、起動の組み立てから渡された関数で送る。あわせて、生成した呼び出しの扱いを決める。
+  - 部品 1: URL と本文を組む部分は、今のまま `packages/contracts/src/client.ts` の `httpTransport` に置く
+  - 部品 2: サインインのロック・セッションの照合・通信の失敗の分類は、画面の送信の口（`apps/web/src/offline/api-transport.ts`）に置く
+  - 生成した呼び出しの置く場所: 画面の設計書の節に、ルートごとに呼べる操作の一覧（`apps/web/src/routes/`）とルートごとのクライアント（`apps/web/src/app/operations.ts`）と書く。K2-2 の `apps/web/src/generated/` は使わない
+  - 生成した呼び出しのための検査の指定: この設計では操作ごとの呼び出しを生成しないので、次のようにする
+    - `knip.jsonc` の `tags`（`-screenPending`）とその注記は削除する
+    - `tools/test/knip-config.test.ts` のうち、このタグの指定と除外の動作を要求するテストを削除する。`apps/web/src/generated/**` を入口にする行を要求するテストも削除する
+    - 画面の入口の書き出しを照らす指定（`includeEntryExports`）と、テストだけが呼ぶ書き出しを落とす production の実行は残す。そのテストの見本のファイルは `apps/web/src/app/operations.ts` に置き換える
 - 採らなかった案: `packages/core` に画面向けのモジュール（仮の名前 `web-http`）を新しく置く（依存の検査の規則 `web-uses-browser-core-only` に 5 つ目のモジュールを足すことになる。また、操作の経路と本文の形は、スキーマの正本の操作の定義から決まる。横断の部品へ移すと、同じ操作の定義を読む送り方とダミーの送り方（`createDummyTransport`）が 2 つのパッケージに分かれる）
 - 採らなかった案: `httpTransport` を `apps/web` の中へ移す（API の操作の定義から HTTP の要求を組む部分は、人が任せた AI のエージェントや連携するシステムの呼び手も同じ形で使える。画面の中に置くと、ほかの呼び手が同じ組み方をコピーすることになる）
 - 採らなかった案: K2-2 のとおり操作ごとの呼び出しを `apps/web/src/generated/` に生成する（操作の定義から実行時に組む汎用のクライアントと、ルートごとのクライアントが既にある。生成すると、同じ呼び出しを 2 通りに持つことになる）
@@ -86,7 +93,12 @@ graph TD
 ### 決定 3: 大域の `fetch` を書き方の約束ではなく検査で守るため、`fetch` という名前のプロパティを読むコードを ESLint で 4 つのファイルに限る
 
 - **質問**: 大域のオブジェクトを別の名前の変数か引数で受けてから `fetch` を読む書き方を、どの手段で落とすか
-- **選んだ案**: `apps/web/src` のうち次の 4 ファイルを除くファイルで、`no-restricted-syntax` に選び方を足す。4 ファイルは、起動の組み立て（`app/compose.ts`）・Service Worker（`sw/service-worker.ts`）・送信の口（`offline/api-transport.ts`）・起動（`app/boot.ts`）である。足す選び方は、`fetch` という名前のプロパティの読み出し（`x.fetch` と `x["fetch"]`）・分割代入の `fetch` のキー・値としての文字列 `"fetch"` である。文字列の選び方は `Reflect.get(x, "fetch")` などを落とし、型の位置の文字列は除く。どの値のプロパティかを見分けないので、大域のオブジェクトをどんな名前で受けても落ちる。今ある `no-restricted-globals`（直の `fetch` と `window`・`self`・`globalThis`・`global` からの参照）と分割代入の選び方は、4 ファイルにも残す。4 ファイルは今の書き方のまま除外の注釈なしで通る。許すファイルの一覧は `eslint.config.js` の 1 か所に置き、画面の設計書の節と同じ 4 つにする
+- **選んだ案**: `apps/web/src` のうち次の 4 ファイルを除くファイルで、`no-restricted-syntax` に選び方を足す。
+  - 除く 4 ファイル: 起動の組み立て（`app/compose.ts`）・Service Worker（`sw/service-worker.ts`）・送信の口（`offline/api-transport.ts`）・起動（`app/boot.ts`）
+  - 足す選び方: `fetch` という名前のプロパティの読み出し（`x.fetch` と `x["fetch"]`）・分割代入の `fetch` のキー・値としての文字列 `"fetch"`。文字列の選び方は `Reflect.get(x, "fetch")` などを落とし、型の位置の文字列は除く
+  - どの値のプロパティかを見分けないので、大域のオブジェクトをどんな名前で受けても落ちる
+  - 今ある `no-restricted-globals`（直の `fetch` と `window`・`self`・`globalThis`・`global` からの参照）と分割代入の選び方は、4 ファイルにも残す。4 ファイルは今の書き方のまま除外の注釈なしで通る
+  - 許すファイルの一覧は `eslint.config.js` の 1 か所に置き、画面の設計書の節と同じ 4 つにする
 - 採らなかった案: 型の情報を使い、`Window` などの大域のオブジェクトの型から `fetch` を読むコードだけを落とす（引数を `{ fetch: typeof fetch }` のような狭い型で受けると、型から見分けられない。そのため、要求の受け入れ条件 5 の「引数で受けてから読む書き方」を落とせない。型の情報を読む lint は検査も遅くなる）
 - 採らなかった案: 大域のオブジェクト（`window`・`self`・`globalThis`）を値として渡すこと自体を落とす（今 `window` を値として渡している 3 ファイルの組み直しが要る。3 ファイルは `screens/shared/read.ts`・`screens/shared/use-writer.ts`・`dummy/dummy-client.ts` である。`window.self`・`window.top`・`document.defaultView` のように大域のオブジェクトを返すプロパティも別に落とす必要があり、選び方が増える）
 - 採らなかった案: 依存の検査（dependency-cruiser）で落とす（依存の検査は import の辺だけを見て、大域の名前の参照を見ない）
@@ -98,7 +110,16 @@ graph TD
 ### 決定 4: 届いたか分からない要求で同じ操作を 2 回実行しないため、冪等キーを持たず 2 回実行すると結果が変わり得る操作は、要求全体の 429 と 401 のときだけ自動で送り直す
 
 - **質問**: 冪等キーを持たない操作のうち、2 回実行すると結果が変わり得る操作を、どの応答で自動で送り直すか
-- **選んだ案**: API が処理の前に拒んだと分かる応答（要求全体の 429 と 401）のときだけ送り直す。要求全体の 429・401 とは、HTTP のレスポンスのステータスが 429・401 の場合を指す。HTTP 200 の本文に含まれるアイテムごとのエラー（`results` の中の 429 など）は含めず、実行されなかった保証に数えないので、自動で送り直さない。要求全体の 429 は、送る列では何回目に受けても、待機の期限を書いてから送り直す。直の送信では確定していないとして、利用者が押し直せる状態に戻す。どちらも結果未確認の保留にしない。直の送信がこの操作を自動で送り直すのは、401 を受けてサインインを取り直した後の 1 回だけで、その送り直しで受けた 429 も初回と同じに扱う。このため、この操作の直の送信には、初回と別に扱う 2 回目以降の 429 は無い。401 はサインインの手順の後に送り直す。通信の失敗（ブラウザーの `fetch` の `TypeError`）・503・本文が API の形でない応答では自動で送り直さず、結果未確認にして対象を読み直す。冪等キーを持つ操作は、今のとおり通信の失敗と 503 で同じアイテムと同じ冪等キーで送り直す。冪等キーを持たなくても 2 回実行して結果が変わらない操作（`resendableWithoutKey` のフラグと、直の送信の `REPEATABLE`）は今のとおり送り直してよい。判定は今の `classifyResult` と `classifyDirect` のままで、この決まりを画面の設計書のテストの観点に書き、単体テストで縛る
+- **選んだ案**: 送り直してよいのは、API が処理の前に拒んだと分かる応答（要求全体の 429 と 401）のときに限る。送り直し方は送る列と直の送信で違う。応答ごとの扱いは次のとおりである。
+  - 要求全体の 429・401: HTTP のレスポンスのステータスが 429・401 の場合を指す
+  - アイテムごとのエラー: HTTP 200 の本文に含まれるもの（`results` の中の 429 など）は要求全体の 429・401 に含めない。実行されなかった保証に数えないので、自動で送り直さない
+  - 要求全体の 429: 送る列では何回目に受けても、待機の期限を書いてから送り直す。直の送信では確定していないとして、利用者が押し直せる状態に戻す。どちらも結果未確認の保留にしない
+  - 直の送信の自動の送り直し: この操作を自動で送り直すのは、401 を受けてサインインを取り直した後の 1 回だけである。その送り直しで受けた 429 も初回と同じに扱う。このため、直の送信では、429 を初回で受けても 401 の後の送り直しで受けても、扱いは同じになる
+  - 401: サインインの手順の後に送り直す
+  - 通信の失敗（ブラウザーの `fetch` の `TypeError`）・503・本文が API の形でない応答: 自動で送り直さず、結果未確認にして対象を読み直す
+  - 冪等キーを持つ操作: 今のとおり、通信の失敗と 503 で同じアイテムと同じ冪等キーで送り直す
+  - 冪等キーを持たなくても 2 回実行して結果が変わらない操作（`resendableWithoutKey` のフラグと、直の送信の `REPEATABLE`）: 今のとおり送り直してよい
+  - 判定は今の `classifyResult` と `classifyDirect` のままにする。この決まりを画面の設計書のテストの観点に書き、単体テストで縛る
 - 採らなかった案: 429 だけを送り直す（API の認証（`authenticate`）は、署名と期限の照合に外れた要求を処理の前に要求全体の 401 で拒むので、401 も実行されていないと分かる。承認済みの画面の設計も 401 を送り直す）
 - 採らなかった案: 送る前に端末がつながっていたかで通信の失敗を分け、つながっていなければ送り直す（ブラウザーの `fetch` は、接続できなかったときと、届いた後に応答を失ったときに、同じ `TypeError` を返す。`fetch` は失敗の詳細をスクリプトに明かさない（STD2）。つながりの表示はどちらの場合も「つながっている」になり得る）
 - **代償**: 2 回実行すると結果が変わり得る操作は、通信の失敗のたびに結果未確認になり、利用者が読み直しの結果を見て押し直す手間が残る
@@ -112,7 +133,7 @@ graph TD
 - **プロジェクトごとに違うもの**: 送り先の `api_url` は、今のとおりリポジトリの外の設定の値（`/config.json`）から受ける。この設計で足す設定と引数は無い
 - **当たるモード**: 画面の本番の mode とダミーの mode の両方で、ESLint の検査は同じに掛かる。ダミーの mode の送り先（`dummy/dummy-client.ts`）は `fetch` という名前のプロパティを読まないので、許すファイルに入れない
 - **壊れうる箇所**: `eslint.config.js` の画面の塊は、許す 4 ファイルとそれ以外とで `no-restricted-syntax` の塊を分ける。分け方を誤ると、後の塊が前の塊の経路の直書き・料金プランの名前・横断の部品の選び方を上書きして消す。`tools/test/lint-config.test.ts` の既存の画面の行が、4 ファイルにも 4 ファイルの外にも掛かり続けることを確認する
-- **同じファイルを触る別の変更**: #4 は `app/boot.ts` の `fetchSelf` と `users-client.ts` を消す。消した後も起動は設定の値を渡された `fetch` で読むので、許すファイルの一覧から外さない。#4 が先にマージされても、この設計の一覧は変わらない
+- **同じファイルを触る別の変更**: #4 は `users-client.ts`（`fetchSelf`）と、起動（`app/boot.ts`）からの `fetchSelf` の呼び出しを消す。消した後も起動は設定の値を渡された `fetch` で読むので、許すファイルの一覧から外さない。#4 が先にマージされても、この設計の一覧は変わらない
 - **書きかけの文書**: #1 の設計の経緯（`docs/design-process/issue-1/`）の K2-2 は、作った経緯として残し、書き換えない。設計の正は画面の設計書の新しい節に置き、その節から K2-2 を使わないことを書く
 - **検査の及ばない所**: `XMLHttpRequest`・`WebSocket`・`EventSource`・`navigator.sendBeacon` のような `fetch` 以外の送り方は、この設計の検査の外である（要求の範囲は大域の `fetch`）。画面のソースは今これらを使っていない（`apps/web/src` を名前で検索して 0 件。2026-12-02）
 
@@ -131,7 +152,7 @@ graph TD
 | 5 | 許す 4 ファイルの外の画面のソースで、直の `fetch`・`window.fetch`・`self.fetch`・`globalThis.fetch`・大域のオブジェクトからの分割代入・大域のオブジェクトを別の名前の変数で受けてからの `.fetch`・引数で受けてからの `.fetch`・`x["fetch"]`・`Reflect.get(x, "fetch")` が、それぞれ 1 件以上の誤りになる | 足した選び方を外すか、許すファイルの一覧に `apps/web/src/**` を入れると落ちる |
 | 5 | `apps/web/src` の外（`apps/web/test`・`packages/*`・`apps/api`）では、`.fetch` のプロパティの読み出しは誤りにならない | 選び方を全体の塊に置くと、テストとスキーマの正本の `httpTransport` が落ちて気づく |
 | 5 | 許す 4 ファイルの外でも、オブジェクトのリテラルで `fetch` という名前のキーを定義すること（`{ fetch: f }`）と、型の位置の文字列 `"fetch"` は誤りにならない | 選び方がプロパティの定義や型まで拾うと、ダミーの送り先と起動の組み立ての型が落ちて気づく |
-| 6 | 許す 4 ファイルの今の中身が、除外の注釈なしで `npm run lint` を通る。4 ファイルでも直の `fetch` と `window.fetch` は今のとおり誤りになる | 4 ファイルから `no-restricted-globals` を外すと、直の `fetch` が通って落ちる |
+| 6 | 許す 4 ファイルの今の中身が、除外の注釈なしで `npm run lint` を通る。4 ファイルでも直の `fetch` と `window.fetch` は今のとおり誤りになる | 4 ファイルから `no-restricted-globals` を外すと、直の `fetch` が lint を通り、このテストが失敗する |
 | 6 | 既存の画面の規則（経路の直書き・料金プランの名前・横断の部品の選び方）が、許す 4 ファイルにも 4 ファイルの外にも今のとおり掛かる | 塊を分けたときに後の塊が前の `no-restricted-syntax` を上書きすると落ちる |
 | 7 | 起動の組み立てから送信の口を import し、送信の口から `@nd-factory/contracts/client` を import する辺が、依存の検査で誤りにならない | 規則がこの辺を落とすように壊すと落ちる |
 | 8 | 画面から `packages/core` の `outbound` などを import すると、今のとおり `web-uses-browser-core-only` が 1 件の誤りを出す | 規則を緩めると落ちる（既存のテスト。退行しない） |
@@ -152,7 +173,7 @@ graph TD
 | `eslint.config.js` | 定数を 2 つ足す。1 つ目は `WEB_FETCH_FILES` で、`fetch` という名前のプロパティを読んでよい 4 ファイルのパスの一覧である。2 つ目は `fetchPropertySyntax` で、`no-restricted-syntax` の選び方の一覧である。選び方は、`MemberExpression[property.name='fetch'][computed=false]`、`MemberExpression[computed=true][property.value='fetch']`、分割代入（`VariableDeclarator` と `AssignmentExpression` の左辺の `ObjectPattern`）の `fetch` のキー、型の位置を除く値としての文字列 `"fetch"`（`Literal[value='fetch']` のうち `TSLiteralType` と `Property` のキーの下に無いもの）である。オブジェクトのリテラルで `fetch` のキーを定義する形（`{ fetch: f }`）は落とさない。`buildConfig` の画面の塊（`{ files: WEB_SRC, rules: syntax(boundarySyntax, plan, routeSyntax) }`）を 2 つに分ける。4 ファイルの外の塊は `ignores: WEB_FETCH_FILES` を持ち、`syntax(boundarySyntax, plan, routeSyntax, fetchPropertySyntax)` にする。4 ファイルの塊は `files: WEB_FETCH_FILES` で、今と同じ `syntax(boundarySyntax, plan, routeSyntax)` にする。`no-restricted-globals` を持つ `boundaryRules` の塊は変えないので、4 ファイルにも直の `fetch` と `window.fetch` の検査が残る。`buildConfig` の引数（`{ planNames }`）と返り値（`tseslint.config` の結果）は変えない。4 ファイルの今の中身は、除外の注釈なしで通る | 3 |
 | `knip.jsonc` | `"tags": ["-screenPending"]` とその注記を消す。`apps/web` の注記のうち `apps/web/src/generated/` と K2-2 を前提にする文（生成を置く #2 の Pull Request で `entry` に足すという文）を消す。生成するのはルートごとに呼べる操作の一覧だけと書き直す。`includeEntryExports` と `project` の指定は変えない | 1 |
 | `tools/test/knip-config.test.ts` | 削除するテストは 3 種類である。`config.tags` が `["-screenPending"]` であることを求める期待、`@screenPending` で使われない書き出しを外すことを確かめるテスト、`describe("生成した画面の呼び出しを production の入口にする行（K2-2）")` の塊である。塊とあわせて、塊だけが使う補助（`GENERATED_ENTRY` など）も消す。代わりに、`knip.jsonc` が `tags` を持たないことと、`@screenPending` を付けた使われない書き出しも当たることを確かめるテストを足す。`includeEntryExports` と production の実行を確かめるテストは残す。そのテストが置く見本のファイル（`GENERATED`）は `apps/web/src/app/operations.ts` に置き換える | 1 |
-| `tools/test/lint-config.test.ts` | 経路の直書きの検査（`describe("…生成した画面の呼び出しは経路を…（K2-2・K2-3）")`）の見本のパス `GENERATED_PATH` を `apps/web/src/app/operations.ts` にし、題から K2-2 を外す。新しい `describe` を足し、テスト設計の受け入れ条件 5・6 の行を縛る。足す確かめは 5 つある。(1) 4 ファイルの外の画面のソースで、テスト設計の行 5 の 9 つの書き方がそれぞれ 1 件以上の誤りになる。(2) `apps/web/test`・`packages/contracts/src`・`apps/api/src` では `.fetch` の読み出しが誤りにならない。(3) 4 ファイルの外でも、`{ fetch: f }` と型の位置の `"fetch"` は誤りにならない。(4) 4 ファイルの今の中身が誤り 0 件で通り、4 ファイルでも直の `fetch` と `window.fetch` は誤りになる。(5) 経路の直書き・料金プランの名前・横断の部品の選び方が、4 ファイルにも 4 ファイルの外にも掛かる | 3 |
+| `tools/test/lint-config.test.ts` | 経路の直書きの検査（`describe("…生成した画面の呼び出しは経路を…（K2-2・K2-3）")`）の見本のパス `GENERATED_PATH` を `apps/web/src/app/operations.ts` にし、題から K2-2 を外す。新しい `describe` を足し、テスト設計の受け入れ条件 5・6 の行を縛る。足す確かめは 5 つある。(1) 4 ファイルの外の画面のソースで、テスト設計の受け入れ条件 5 の 1 行目に挙げた 9 つの書き方がそれぞれ 1 件以上の誤りになる。(2) `apps/web/test`・`packages/contracts/src`・`apps/api/src` では `.fetch` の読み出しが誤りにならない。(3) 4 ファイルの外でも、`{ fetch: f }` と型の位置の `"fetch"` は誤りにならない。(4) 4 ファイルの今の中身が誤り 0 件で通り、4 ファイルでも直の `fetch` と `window.fetch` は誤りになる。(5) 経路の直書き・料金プランの名前・横断の部品の選び方が、4 ファイルにも 4 ファイルの外にも掛かる | 3 |
 | `tools/test/deps-config.test.ts` | 許された依存の見本に、起動の組み立て（`apps/web/src/app/compose.ts`）から送信の口を import する辺を足す。送信の口（`apps/web/src/offline/api-transport.ts`）から `@nd-factory/contracts/client` を import する辺も足す。どちらも誤りにならないことを確かめる。画面から `packages/core` の `outbound` を import すると `web-uses-browser-core-only` が 1 件の誤りを出す見本は今のまま残す | 1 |
 | `apps/web/test/offline/api-transport.test.ts` | テストを 1 つ足す。`baseUrl: "https://api.example.com"` で送信の口を作り、操作を呼ぶ。渡した `fetch` の偽物が受けた URL が `https://api.example.com/v1/` で始まることを確かめる | 2 |
 | `apps/web/test/offline/send.test.ts` | `classifyResult` のテストを足す。対象は `idempotent: false` で、かつ `resendableWithoutKey` の無い操作である。通信の失敗・503・本文が API の形でない応答は、送り直さずに結果未確認にする。要求全体の 429 は、何回目でも待機の期限を書いて送り直しを待ち、結果未確認にしない。HTTP 200 の本文のアイテムの 429 は、送り直さずに結果未確認にする。判定の関数は変えない | 4 |
