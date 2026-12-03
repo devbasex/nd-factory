@@ -206,26 +206,27 @@ function racingCache(t: SendSetup, hooks: Hooks): SendSetup["cache"] {
   };
 }
 
-async function setup() {
-  const t = await sendSetup();
-  const events: SendEvent[] = [];
-  const reverted: string[] = [];
-  const counts = { reconfirm: 0, auth: 0 };
+// 送る側と、送る列を 1 回送る run、保留の理由を読む held を組む。渡さない依存と Round の呼び出し先は、素通しか何もしないもの
+function assembleSender(
+  t: SendSetup,
+  deps: Partial<Parameters<typeof createSender>[0]> = {},
+  callbacks: Partial<Pick<Round, "revert" | "reconfirm" | "onAuth" | "report">> = {},
+) {
   const round: Round = {
     owner: t.owner,
     mismatchProjectIds: new Set<string>(),
     apiNow: null,
-    revert: async (item) => void reverted.push(item.targetId),
-    reconfirm: async () => void (counts.reconfirm += 1),
-    onAuth: () => void (counts.auth += 1),
-    report: (event) => void events.push(event),
+    revert: async () => {},
+    reconfirm: async () => {},
+    onAuth: () => {},
+    report: () => {},
+    ...callbacks,
   };
-  const hooks: Hooks = { conversationReads: 0 };
   const sender = createSender({
     db: t.db,
-    outbox: racingOutbox(t, hooks),
-    wait: racingWait(t, hooks),
-    cache: racingCache(t, hooks),
+    outbox: t.outbox,
+    wait: t.wait,
+    cache: t.cache,
     send: t.sender,
     clock: { ...createClock(), epochMs: () => t.state.wall },
     ops: OPS,
@@ -233,9 +234,29 @@ async function setup() {
     wallNow: () => t.state.wall,
     log: { info: () => {}, warn: () => {} },
     notify: () => {},
+    ...deps,
   });
   const run = async () => sender.sendQueue(round, (await t.outbox.readBatch()).items);
   const held = async () => (await t.db.getAll("held")).map((r) => r.holdReason);
+  return { round, sender, run, held };
+}
+
+async function setup() {
+  const t = await sendSetup();
+  const events: SendEvent[] = [];
+  const reverted: string[] = [];
+  const counts = { reconfirm: 0, auth: 0 };
+  const hooks: Hooks = { conversationReads: 0 };
+  const { round, sender, run, held } = assembleSender(
+    t,
+    { outbox: racingOutbox(t, hooks), wait: racingWait(t, hooks), cache: racingCache(t, hooks) },
+    {
+      revert: async (item) => void reverted.push(item.targetId),
+      reconfirm: async () => void (counts.reconfirm += 1),
+      onAuth: () => void (counts.auth += 1),
+      report: (event) => void events.push(event),
+    },
+  );
   const sent = () => t.writes().map((r) => (r.items[0] as { text: string }).text);
   return { ...t, round, sender, events, reverted, counts, run, held, sent, hooks };
 }
@@ -867,30 +888,10 @@ describe("件のアイテム", () => {
     const t = await sendSetup();
     const ops = [...OPS.filter((o) => !replace.some((r) => r.name === o.name)), ...replace];
     const logs: string[] = [];
-    const round: Round = {
-      owner: t.owner,
-      mismatchProjectIds: new Set<string>(),
-      apiNow: null,
-      revert: async () => {},
-      reconfirm: async () => {},
-      onAuth: () => {},
-      report: () => {},
-    };
-    const queue = createSender({
-      db: t.db,
-      outbox: t.outbox,
-      wait: t.wait,
-      cache: t.cache,
-      send: t.sender,
-      clock: { ...createClock(), epochMs: () => t.state.wall },
+    const { sender: queue, run, held } = assembleSender(t, {
       ops,
-      perfNow: () => t.state.perf,
-      wallNow: () => t.state.wall,
       log: { info: (message) => void logs.push(message), warn: (message) => void logs.push(message) },
-      notify: () => {},
     });
-    const run = async () => queue.sendQueue(round, (await t.outbox.readBatch()).items);
-    const held = async () => (await t.db.getAll("held")).map((r) => r.holdReason);
     // #28 より前に置いた、item と localId を持たない件
     const legacy = async (over: Partial<OutboxBody> = {}) => {
       const body: OutboxBody = {
