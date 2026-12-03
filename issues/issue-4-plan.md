@@ -19,7 +19,7 @@
 | 利用者の処理 | `apps/api/src/modules/users/` | 利用者の 7 操作、認証の読み手、Cognito の管理の包み、5 つの書き込みの組み立て（外しの借りを含む） |
 | チームの処理 | `apps/api/src/modules/teams/` | チーム・席・招待の 11 操作と、持ち主・招待の状態・メールの照合の判定 |
 | API の起点 | `apps/api/src/entries/api-fn.ts` | 18 のハンドラーと本物の読み手をつなぐ。`users-handler.ts`・`user-store.ts` は切り替えの単位で削除する |
-| 反映の検査 | `infra/lib/deploy-guard.ts`・`pipeline-stack.ts`・`settings-file.ts`・`naming.ts`・`infra/setup/nd-setup.ts` | 既にある `db-users` を作り直す反映の前の検査を、反映のパイプラインと `nd-setup deploy` の両方に入れる。書き込みを止める設定の値 |
+| 反映の検査 | `infra/lib/deploy-guard.ts`・`pipeline-stack.ts`・`settings-file.ts`・`naming.ts`・`infra/setup/nd-setup.ts`、`packages/contracts/src/settings.ts`・`exit-codes.ts`・`packages/contracts/data/exit-codes.json` と生成物 | 既にある `db-users` を作り直す反映の前の検査を、反映のパイプラインと `nd-setup deploy` の両方に入れる。書き込みを止める設定の値 |
 | スタックの切り替え | `infra/lib/app-stack.ts`・`naming.ts` | 4 つの表・`api-fn`・18 の経路・Cognito の管理の権限・保護の印。`users-api` の関数と `PUT /v1/users` の経路を外す |
 | 画面 | `apps/web/src/app/`・`offline/`・`screens/`・`auth.ts`・`i18n/` | `sessions.create` の後に控えを置くサインイン、サインアウトと外しの途中のフラグ、ログインをつなぐ流れ、招待のリンク、R9・R14 の API 接続。`users-client.ts` は切り替えの単位で削除する |
 
@@ -75,8 +75,8 @@
 
 ### Task 7: 既にある db-users を作り直す反映の前の検査を、両方の反映の経路に入れる
 
-- **対象ファイル:** `infra/lib/deploy-guard.ts`、`pipeline-stack.ts`、`settings-file.ts`、`naming.ts`、`infra/setup/nd-setup.ts`、`infra/test/` の 5 ファイル
-- **変更内容:** 詳細設計書「アプリのスタックと反映の検査」の `protectedUsersTableOf`・`usersTableRecreated`・`checkUsersTableEmpty`・`guardUsersTable`。反映のパイプラインの `runDeployGuard` と、自分で設置する人の `nd-setup deploy`（`runDeploy`）が同じ `guardUsersTable` を打つ。設定の値 `usersTableFrozen`、保護の印の定数、反映のロールの読み取りの権限を足す。スタックの表と関数はまだ変えない（反映済みのテンプレートに印の付いた表が無いので、検査は通る）
+- **対象ファイル:** `infra/lib/deploy-guard.ts`、`pipeline-stack.ts`、`settings-file.ts`、`naming.ts`、`infra/setup/nd-setup.ts`、`infra/test/` の 5 ファイル、`packages/contracts/src/settings.ts`、`packages/contracts/src/exit-codes.ts`、`packages/contracts/data/exit-codes.json`、`packages/contracts/test/settings.test.ts`・`exit-codes.test.ts`、生成物（`packages/contracts/schema/settings.schema.json`・`infra/settings.example.json`・`docs/operations/setup.md` の終了コードの表）
+- **変更内容:** 詳細設計書「アプリのスタックと反映の検査」の `protectedUsersTableOf`・`usersTableRecreated`・`checkUsersTableEmpty`・`guardUsersTable`。反映のパイプラインの `runDeployGuard` と、自分で設置する人の `nd-setup deploy`（`runDeploy`）が同じ `guardUsersTable` を打つ。設定の値 `usersTableFrozen` は、設定のスキーマの正本（`packages/contracts/src/settings.ts` の `parseSettings`）に足し、`settings-file.ts` は読んだ値を渡すだけにする。`nd-setup deploy` の新しい終了コード `USERS_TABLE_GUARD` は、終了コードの正本（`packages/contracts/data/exit-codes.json`）と `exit-codes.ts` の名前の一覧に足す。どちらも `npm run generate` で生成物を作り直してコミットする（MVV Value 13）。保護の印の定数、反映のロールの読み取りの権限を足す。スタックの表と関数はまだ変えない（反映済みのテンプレートに印の付いた表が無いので、検査は通る）
 - **満たす受け入れ条件:** 45
 - **進め方:** 失敗するテスト（論理 ID と物理名を両方変えると止まる・表を消すと止まる・保護する表を特定できないと止まる・2 ページ目にだけ行があっても止まる・書き込みを止めていない作り直しは止まる・`nd-setup deploy` も止まって `cdk deploy` を呼ばない）→ 通す最小実装 → 整理
 

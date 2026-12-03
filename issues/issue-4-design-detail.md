@@ -18,6 +18,10 @@
 ```text
 packages/contracts/src/
   operations/users.ts  operations/teams.ts   # 18 操作の入出力・理由のコード・見本
+  settings.ts                                # usersTableFrozen（書き込みを止める設定の値。parseSettings が読む）
+  exit-codes.ts                              # 終了コードの名前に USERS_TABLE_GUARD を足す
+packages/contracts/data/
+  exit-codes.json                            # 終了コードの正本に USERS_TABLE_GUARD を足す
   rows/users.ts  rows/teams.ts               # 足す列 3 つと emailLabel（メールの正規形）
   web-config.ts                              # idps（サインインに出す IdP の一覧）
   users-api.ts                               # 削除
@@ -32,7 +36,7 @@ apps/api/src/
   users-handler.ts  user-store.ts            # 削除
 infra/lib/
   app-stack.ts  naming.ts  pipeline-stack.ts  deploy-guard.ts
-  settings-file.ts                           # usersTableFrozen（書き込みを止める設定の値）
+  settings-file.ts                           # 契約の parseSettings が返す usersTableFrozen を AppStack へ渡す
 infra/setup/
   nd-setup.ts                                # deploy の前に同じ検査を打つ
 apps/web/src/
@@ -465,7 +469,8 @@ apps/web/src/
 | 名前 | 種類 | 保存先 | 既定値 |
 | --- | --- | --- | --- |
 | 保護の印 | 定数 | `infra/lib/naming.ts` | `Metadata` の鍵 `nd:protected-table`、表の値 `users`、関数の値 `users-writer` |
-| `usersTableFrozen` | 設定の値 | `infra/lib/settings-file.ts` | 偽。真のとき `AppStack` が `api-fn` へ `USERS_TABLE_FROZEN=1` を渡す |
+| `usersTableFrozen` | 設定の値 | `packages/contracts/src/settings.ts`（設定のスキーマの正本。`parseSettings` が読む。`infra/lib/settings-file.ts` は読んだ値を渡すだけ） | 偽。真のとき `AppStack` が `api-fn` へ `USERS_TABLE_FROZEN=1` を渡す。`npm run generate` で設定の JSON Schema（`packages/contracts/schema/settings.schema.json`）と見本（`infra/settings.example.json`）を作り直す |
+| `EXIT.USERS_TABLE_GUARD` | 終了コード | `packages/contracts/data/exit-codes.json`（終了コードの正本）と `packages/contracts/src/exit-codes.ts` の名前の一覧 | 既存の最大のコードの次の番号。意味は「`db-users` を作り直す反映を検査が止めた」、AWS への書き込みは無し。`npm run generate` で `docs/operations/setup.md` の終了コードの表を作り直す |
 | `USERS_TABLE_FROZEN` | 環境変数 | `apiEnvNames`（`infra/lib/naming.ts`） | 無し。`1` のとき `defaultApiDeps` は `db-users` への書き込みをすべて 503 `unavailable` にする |
 | `db-users`・`db-teams`・`db-audit`・`db-idempotency`・`api-fn` の名前 | 名前 | `infra/lib/naming.ts` | 既存の名前の組み方に従う。`accounts` と `users-api` の名前は残す |
 

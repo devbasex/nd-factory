@@ -161,7 +161,15 @@
         "infra/test/pipeline-stack.test.ts",
         "infra/test/settings-file.test.ts",
         "infra/test/naming.test.ts",
-        "infra/test/nd-setup.test.ts"
+        "infra/test/nd-setup.test.ts",
+        "packages/contracts/src/settings.ts",
+        "packages/contracts/src/exit-codes.ts",
+        "packages/contracts/data/exit-codes.json",
+        "packages/contracts/test/settings.test.ts",
+        "packages/contracts/test/exit-codes.test.ts",
+        "packages/contracts/schema/settings.schema.json",
+        "infra/settings.example.json",
+        "docs/operations/setup.md"
       ],
       "lines": 450,
       "criteria": [
