@@ -12,6 +12,10 @@
 | `environment` | 必須 | 環境の名前。小文字の英数字で 2〜10 文字 | すべてのスタック（名前とタグ） |
 | `login.google` | 必須 | Google でログインを受ける。`client_id` が無い間は IdP を作らず、画面は「設定の待ち」を示す | アプリのスタック |
 | `login.google.client_id` | 任意 | Google の Web アプリのクライアントの ID。secret は秘密の器 `<prefix>/<environment>/google-oauth` に入れる。値を入れて確かめた後にだけ書く（[idp-and-apps.md](idp-and-apps.md)） | アプリのスタック |
+| `login.github` | 任意 | GitHub でのサインインを受ける。無ければサインインの手段は Google だけで、GitHub の資源を作らない。あっても `client_id` が無い間は、client secret を入れる秘密の器 `<prefix>/<environment>/github-oauth` だけを作る（[idp-and-apps.md の「GitHub の OAuth App」](idp-and-apps.md#github-の-oauth-app)） | アプリのスタック・設置のコマンド（足りない設定の一覧） |
+| `login.github.client_id` | 任意 | GitHub の OAuth App の client ID。secret は秘密の器 `<prefix>/<environment>/github-oauth` に入れる。値を入れて確かめた後にだけ書く。書くと仲介・IdP `github`・署名の鍵を作る。反映のパイプラインを併設した設置では、書く前にアプリ専用の bootstrap とパイプラインのスタックを更新する（[idp-and-apps.md](idp-and-apps.md#反映のパイプラインを併設した設置で先に行うこと)） | アプリのスタック |
+| `login.github.signing_keys` | `login.github` があれば必須 | 署名の鍵の枠の名前の配列。1〜2 個で、各々小文字の英数字で 1〜16 文字、重ねない。枠ごとに KMS の鍵を 1 本作る。2 個にするのは鍵の差し替えの間だけ（[idp-and-apps.md の「署名の鍵を差し替える」](idp-and-apps.md#署名の鍵を差し替える)） | アプリのスタック |
+| `login.github.active_signing_key` | `login.github` があれば必須 | ID token の署名に使う枠。`signing_keys` のどれかにする | アプリのスタック |
 | `pipeline` | 任意 | あるときだけ反映のパイプラインのスタックを作る | 反映のパイプラインのスタック |
 | `pipeline.repository` | `pipeline` があれば必須 | 起点のリポジトリ（`<組織>/<名前>`） | 同上 |
 | `pipeline.branch` | `pipeline` があれば必須 | 起点のブランチ。英数字と `.` `_` `-` `/` だけを使う | 同上 |
