@@ -224,6 +224,11 @@ const onlyTsx = (globs) => globs.filter((g) => g.endsWith(".tsx"));
 export function buildConfig({ planNames }) {
   const plan = planNames === null ? [] : planSyntax(planNames);
   const syntax = (...groups) => ({ "no-restricted-syntax": ["error", ...groups.flat()] });
+  // 画面の外の置き場を拡張子で 2 つの塊に分ける。*.tsx の塊には画面の外の TSX の選び方を足す
+  const syntaxByExtension = (globs, ...groups) => [
+    { files: onlyTs(globs), rules: syntax(...groups) },
+    { files: onlyTsx(globs), rules: syntax(...groups, tsxOutsideWebSyntax) },
+  ];
   return tseslint.config(
     {
       ignores: ["**/node_modules/**", "**/dist/**", "**/dist-dummy/**", "**/cdk.out/**", "**/test-results/**", "**/playwright-report/**"],
@@ -255,14 +260,11 @@ export function buildConfig({ planNames }) {
     { files: WEB_SRC, ignores: WEB_FETCH_FILES, rules: syntax(boundarySyntax, plan, routeSyntax, fetchPropertySyntax) },
     { files: WEB_FETCH_FILES, rules: syntax(boundarySyntax, plan, routeSyntax) },
     // apps/api: 横断の部品・経路（*.tsx は画面の外の TSX も）
-    { files: onlyTs(API_SRC), rules: syntax(boundarySyntax, routeSyntax) },
-    { files: onlyTsx(API_SRC), rules: syntax(boundarySyntax, routeSyntax, tsxOutsideWebSyntax) },
+    ...syntaxByExtension(API_SRC, boundarySyntax, routeSyntax),
     // ほかの apps/*: 横断の部品（*.tsx は画面の外の TSX も）
-    { files: onlyTs(OTHER_APP_SRC), rules: syntax(boundarySyntax) },
-    { files: onlyTsx(OTHER_APP_SRC), rules: syntax(boundarySyntax, tsxOutsideWebSyntax) },
+    ...syntaxByExtension(OTHER_APP_SRC, boundarySyntax),
     // infra/lib: 経路（*.tsx は画面の外の TSX も）
-    { files: onlyTs(INFRA_LIB), rules: syntax(routeSyntax) },
-    { files: onlyTsx(INFRA_LIB), rules: syntax(routeSyntax, tsxOutsideWebSyntax) },
+    ...syntaxByExtension(INFRA_LIB, routeSyntax),
     // 上のどれにも当たらない、apps/web の外の *.tsx
     {
       files: ["**/*.tsx"],
