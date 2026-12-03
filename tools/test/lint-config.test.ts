@@ -18,7 +18,7 @@ const FAKE_PLAN_NAMES = ["Acme Free", "Acme Pro"];
 
 let configModule: LintConfigModule;
 let repoLint: ESLint;
-let planLint: ESLint | undefined;
+const planLinters = new Map<readonly string[] | null, ESLint>();
 
 beforeAll(async () => {
   // 式で組んだ指定子の import は型を持たないので、このテストが読む形で受ける
@@ -26,14 +26,14 @@ beforeAll(async () => {
   repoLint = new ESLint({ cwd: ROOT });
 });
 
-/** 作り物の料金プランの名前を渡して組んだ設定で lint する ESLint */
-function planLinter(): ESLint {
-  planLint ??= new ESLint({
-    cwd: ROOT,
-    overrideConfigFile: true,
-    overrideConfig: configModule.buildConfig({ planNames: FAKE_PLAN_NAMES }),
-  });
-  return planLint;
+/** 料金プランの名前（既定は作り物）を渡して組んだ設定で lint する ESLint。同じ名前の組には同じものを返す */
+function planLinter(planNames: readonly string[] | null = FAKE_PLAN_NAMES): ESLint {
+  let eslint = planLinters.get(planNames);
+  if (eslint === undefined) {
+    eslint = new ESLint({ cwd: ROOT, overrideConfigFile: true, overrideConfig: configModule.buildConfig({ planNames }) });
+    planLinters.set(planNames, eslint);
+  }
+  return eslint;
 }
 
 type Finding = { ruleId: string | null; message: string };
@@ -384,11 +384,7 @@ describe("受け入れ条件 1・4: 画面での料金プランの名前の文�
   });
 
   it("全角の記号を含む名前も、文字列と JSX の本文で落とす（UTF-16 の符号単位ごとに逃がす）", async () => {
-    const eslint = new ESLint({
-      cwd: ROOT,
-      overrideConfigFile: true,
-      overrideConfig: configModule.buildConfig({ planNames: ["Acme（Pro）", "Acme/Team+", "Acme 🚀 Plus"] }),
-    });
+    const eslint = planLinter(["Acme（Pro）", "Acme/Team+", "Acme 🚀 Plus"]);
     const path = "apps/web/src/sample.tsx";
     for (const name of ["Acme（Pro）", "Acme/Team+", "Acme 🚀 Plus"]) {
       expect(await ruleHits(`export const p = "${name}";\n`, path, "no-restricted-syntax", eslint), name).toBe(1);
@@ -404,7 +400,7 @@ describe("受け入れ条件 1・4: 画面での料金プランの名前の文�
     await expect(configModule.loadPlanNames(() => Promise.resolve({ planNames: FAKE_PLAN_NAMES }), true)).resolves.toEqual(FAKE_PLAN_NAMES);
     await expect(configModule.loadPlanNames(() => Promise.resolve({ planNames: [1] }), true)).rejects.toThrow();
     // 名前が無ければ、画面で名前と同じ文字列を書いても選び方が無いので落ちない
-    const noPlanLint = new ESLint({ cwd: ROOT, overrideConfigFile: true, overrideConfig: configModule.buildConfig({ planNames: null }) });
+    const noPlanLint = planLinter(null);
     expect(await ruleHits('export const p = "Acme Pro";\n', "apps/web/src/sample.ts", "no-restricted-syntax", noPlanLint)).toBe(0);
   });
 });
