@@ -41,6 +41,15 @@ function secretNamed(template: Template, name: string): { id: string; props: Rec
   return { id, props: r.Properties ?? {} };
 }
 
+function tableNamed(template: Template, name: string) {
+  const found = Object.entries(resources(template)).filter(
+    ([, r]) => r.Type === "AWS::DynamoDB::GlobalTable" && r.Properties?.TableName === name,
+  );
+  expect(found, name).toHaveLength(1);
+  const [id, resource] = found[0]!;
+  return { id, resource };
+}
+
 function onlyResource(template: Template, type: string): { id: string; props: Record<string, unknown> } {
   const found = Object.entries(resources(template)).filter(([, r]) => r.Type === type);
   expect(found, type).toHaveLength(1);
@@ -58,6 +67,7 @@ describe("AppStack（client_id なし）", () => {
     expect(built.stack.stackName).toBe("acme-test-app");
     expect(nameViolations(built.template, BASE_SETTINGS)).toEqual([]);
     built.template.hasResourceProperties("AWS::DynamoDB::GlobalTable", { TableName: "acme-test-accounts" });
+    built.template.hasResourceProperties("AWS::DynamoDB::GlobalTable", { TableName: "acme-test-db-users" });
     built.template.hasResourceProperties("AWS::Cognito::UserPoolDomain", { Domain: LOGIN_DOMAIN });
     built.template.hasResourceProperties("AWS::SecretsManager::Secret", { Name: "acme/test/google-oauth" });
   });
@@ -84,11 +94,25 @@ describe("AppStack（client_id なし）", () => {
     });
   });
 
-  it("経路の Lambda は表の名前を USERS_TABLE で受ける", () => {
+  it("経路の Lambda は accounts の表の名前を USERS_TABLE で受ける", () => {
     built.template.hasResourceProperties("AWS::Lambda::Function", {
       FunctionName: "acme-test-users-api",
-      Environment: { Variables: { USERS_TABLE: Match.anyValue() } },
+      Environment: { Variables: { USERS_TABLE: { Ref: tableNamed(built.template, "acme-test-accounts").id } } },
     });
+  });
+
+  it("db-users の表は GitHub の設定が無くても 1 つあり、構成の ID は DbUsers で、expire_at の TTL を持ち、残る", () => {
+    const { id, resource } = tableNamed(built.template, "acme-test-db-users");
+    expect(id.startsWith("DbUsers")).toBe(true);
+    expect(resource.Properties?.TimeToLiveSpecification).toEqual({ AttributeName: "expire_at", Enabled: true });
+    expect(resource.DeletionPolicy).toBe("Retain");
+    expect(resource.UpdateReplacePolicy).toBe("Retain");
+  });
+
+  it("DynamoDB の表は accounts と db-users の 2 つで、accounts の構成の ID は UsersTable のまま", () => {
+    const tables = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::DynamoDB::GlobalTable");
+    expect(tables.map((r) => r.Properties?.TableName).sort()).toEqual(["acme-test-accounts", "acme-test-db-users"]);
+    expect(tableNamed(built.template, "acme-test-accounts").id.startsWith("UsersTable")).toBe(true);
   });
 
   it("Node の Lambda はどれも nodejs24.x で動く（束ねる依存の engines の下限を満たす。p-retry 9 は node>=22）", () => {
@@ -237,11 +261,14 @@ describe("AppStack（client_id なし）", () => {
   });
 
   it("利用者の表は PITR を持ち、表と画面の置き場はスタックを消しても残る", () => {
-    const table = onlyResource(built.template, "AWS::DynamoDB::GlobalTable");
-    expect(table.props.Replicas).toEqual([
-      expect.objectContaining({ PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true } }),
-    ]);
-    built.template.hasResource("AWS::DynamoDB::GlobalTable", { DeletionPolicy: "Retain", UpdateReplacePolicy: "Retain" });
+    for (const name of ["acme-test-accounts", "acme-test-db-users"]) {
+      const { resource } = tableNamed(built.template, name);
+      expect(resource.Properties?.Replicas).toEqual([
+        expect.objectContaining({ PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true } }),
+      ]);
+      expect(resource.DeletionPolicy).toBe("Retain");
+      expect(resource.UpdateReplacePolicy).toBe("Retain");
+    }
     built.template.hasResource("AWS::S3::Bucket", { DeletionPolicy: "Retain", UpdateReplacePolicy: "Retain" });
   });
 });

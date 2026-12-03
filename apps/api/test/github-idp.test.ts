@@ -1,11 +1,13 @@
 import { createHash, createPublicKey, generateKeyPairSync, sign as rsaSign, verify as rsaVerify, type KeyObject } from "node:crypto";
 import { GetPublicKeyCommand, SignCommand, type KMSClient } from "@aws-sdk/client-kms";
+import type { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { createClock } from "@nd-factory/core/clock";
 import { WriteUnavailableError } from "@nd-factory/core/conditional-write";
 import { createLogger } from "@nd-factory/core/log";
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2, Context } from "aws-lambda";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeTable } from "../../../packages/core/test/fakes/table.ts";
+import { defaultGithubIdpDeps } from "../src/entries/github-idp-fn.ts";
 import { githubPromptOf } from "../src/modules/github-idp/authorize.ts";
 import { codeDigestOf, createCodeMarks } from "../src/modules/github-idp/code-marks.ts";
 import { readGithubIdpConfig, type GithubIdpConfig } from "../src/modules/github-idp/config.ts";
@@ -1226,5 +1228,40 @@ describe("token の端点と口の中身", () => {
     expectTokenError(await respond(), 400, expected);
     expect(table.rows("users")).toEqual([]);
     expect(lines.join("\n")).not.toContain("acme-secret-value");
+  });
+});
+
+describe("defaultGithubIdpDeps", () => {
+  // 送ったコマンドを控える、DynamoDB と KMS のクライアントの差し替え
+  function wiredClients() {
+    const sent: unknown[] = [];
+    const send = async (command: { readonly input: unknown }): Promise<unknown> => {
+      sent.push(command.input);
+      return { PublicKey: new Uint8Array([1]) };
+    };
+    return { sent, clients: { dynamo: { send } as unknown as DynamoDBDocumentClient, kms: { send } as unknown as KMSClient } };
+  }
+
+  it("環境変数がそろえば設定を持ち、KMS の鍵と印の表を渡したクライアントで呼ぶ。組むだけでは何も呼ばない", async () => {
+    const { sent, clients } = wiredClients();
+    const deps = defaultGithubIdpDeps(ENV, clients);
+    expect(deps.config).toEqual(CONFIG);
+    expect(sent).toEqual([]);
+    await deps.signer.publicKey("a");
+    expect(sent).toEqual([{ KeyId: keyArn("a") }]);
+    expect(await deps.marks.markUsed("acme-code-value")).toBe("marked");
+    expect(JSON.stringify(sent[1])).toContain('"TableName":"acme-users"');
+    expect(JSON.stringify(sent[1])).toContain(`GHCODE#${codeDigestOf("acme-code-value")}`);
+  });
+
+  it.each(Object.keys(ENV))("%s が欠ければ設定が null で、組んだ処理は 503 を返す", async (name) => {
+    const { sent, clients } = wiredClients();
+    const deps = defaultGithubIdpDeps({ ...ENV, [name]: undefined }, clients);
+    expect(deps.config).toBeNull();
+    // ログは標準出力へ出さずに控える
+    const handle = createGithubIdpHandler({ ...deps, log: (context) => createLogger(context, () => {}) });
+    const response = (await handle(eventOf("GET", DISCOVERY), {} as Context)) as APIGatewayProxyStructuredResultV2;
+    expect(response.statusCode).toBe(503);
+    expect(sent).toEqual([]);
   });
 });
