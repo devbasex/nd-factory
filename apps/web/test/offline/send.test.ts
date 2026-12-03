@@ -84,6 +84,25 @@ describe("段 2 の結果の判定", () => {
   });
 });
 
+describe("冪等キーを持たず、2 回実行すると結果が変わり得る操作の送り直し（#92）", () => {
+  const decide = (answer: Parameters<typeof classifyResult>[0]["reply"], resent = false) =>
+    classifyResult({ cls: operationClassOf("projects.close"), resent, idempotent: false, hasInput: true, reply: answer });
+
+  it.each([
+    ["通信の失敗", { kind: "network" as const, owner: { userId: "u", fingerprint: "f" } }],
+    ["503", reply(503)],
+    ["本文が API の形でない 502", reply(502)],
+    ["本文が API の形でない 200", { ...reply(200), result: { ok: false as const, status: 0, reason: "response_invalid" } }],
+    ["HTTP 200 の本文のアイテムの 429", reply(200, { status: 429, reason: "too_many_requests" })],
+  ])("%s では送り直さず、結果未確認で止める（受け入れ条件 11）", (_name, answer) => {
+    expect(decide(answer)).toEqual({ kind: "unknown", deny: false, stop: true });
+  });
+
+  it.each([false, true])("要求全体の 429 は、実行されていないとして送り直しを待つ（resent=%s。受け入れ条件 12）", (resent) => {
+    expect(decide(reply(429), resent)).toEqual({ kind: "retry", rateLimited: true, unsent: true });
+  });
+});
+
 async function setup() {
   const t = await sendSetup();
   const events: SendEvent[] = [];
@@ -271,6 +290,23 @@ describe("送る列を送る", () => {
     expect(await t.run()).toBe("stopped");
     expect(await t.wait.read()).toEqual({ retryUntil: NOW + 30_000, backoffMs: 0 });
     expect((await t.outbox.readBatch()).items[0]).toMatchObject({ sendStarted: false });
+    t.db.close();
+  });
+
+  it("冪等キーを持たない確定待ちは、要求全体の 429 を重ねて受けても結果未確認にせず、待機の期限を書いて次の回で送り直す（#92 の受け入れ条件 12）", async () => {
+    const t = await setup();
+    await t.enqueue("projects.close");
+    const limited = () => json({}, { status: 429, headers: { "retry-after": "30" } });
+    t.replies.push(limited, limited);
+    for (let round = 0; round < 2; round += 1) {
+      expect(await t.run()).toBe("stopped");
+      expect(await t.wait.read()).toEqual({ retryUntil: NOW + 30_000, backoffMs: 0 });
+      expect((await t.outbox.readBatch()).items[0]).toMatchObject({ sendStarted: false });
+      expect(await t.held()).toEqual([]);
+    }
+    expect(await t.run()).toBe("done");
+    expect(t.writes()).toHaveLength(3);
+    expect(await t.db.count("outbox")).toBe(0);
     t.db.close();
   });
 
