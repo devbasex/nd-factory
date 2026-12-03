@@ -2,9 +2,17 @@
 
 設計書 [issue-86-design.md](./issue-86-design.md) の構成要素を、ファイルと関数の粒度へ下ろした文書である。読み手は実装する人とコードレビュー担当で、要る構成要素の節だけを引いて読む。要求は [issue-86-requirements.md](./issue-86-requirements.md) にあり、受け入れ条件の番号はこの要求仕様書のものである。
 
-この詳細設計で数えた関数は、新設が 26、シグネチャを変える既存の関数が 1（`AppStack` の `addLogin`）である。新設が 2 つ以上あるため、別ファイルにしている。
+この詳細設計で数えた関数は、新設が 26、シグネチャを変える既存の関数が 1（`AppStack` の `addLogin`）である。新設が 2 つ以上あるため、詳細設計を設計書の本文に入れず、この別ファイルに分けている。
 
-全体の設計の文書（`docs/design/` と `docs/operations/` の 7 本）の書き足しは関数を持たないため、この文書では扱わない。中身は設計書の「テスト設計」の受け入れ条件 1〜9 の行にある。
+この文書で繰り返し使う語は次のとおりで、どれも設計書と同じ意味である。
+
+| 語 | 意味 |
+| --- | --- |
+| 枠 | 署名の鍵の名前。設定のファイルの `login.github.signing_keys` に 1〜2 個並べ、枠ごとに KMS の鍵が 1 本ある。署名に使うのは `active_signing_key` の枠だけである |
+| 印 | GitHub との交換に成功した認可コードを記録する `db-users` の行（`GHCODE#` の行）。同じ認可コードの 2 回目の交換を拒むために書く |
+| ポート | 処理が外の資源（GitHub・KMS の署名・印の行）を呼ぶための型。中身の実装は入口が渡し、テストでは差し替える |
+
+全体の設計の文書（`docs/design/` と `docs/operations/` の 7 本）への書き足しは、関数を新設も変更もしないため、この文書では扱わない。中身は設計書の「テスト設計」の受け入れ条件 1〜9 の行にある。
 
 ## 地図
 
@@ -20,11 +28,11 @@ apps/api/src/
   modules/github-idp/ *
     index.ts                      # 5 つの端点への振り分けと発見の文書
     config.ts                     # 環境変数から設定を読む
-    ports.ts                      # GitHub・署名・印の口の型
+    ports.ts                      # GitHub・署名・印のポートの型
     http.ts                       # 引数の読み取りと応答の組み立て
     authorize.ts  token.ts  userinfo.ts
     keys.ts  id-token.ts          # 公開鍵の JWK と ID token の署名
-    github-client.ts  kms-signer.ts  code-marks.ts   # 口の中身
+    github-client.ts  kms-signer.ts  code-marks.ts   # ポートの実装
 apps/api/package.json             # @aws-sdk/client-kms を足す
 infra/lib/
   app-stack.ts  naming.ts
@@ -32,7 +40,12 @@ infra/setup/
   missing-settings.ts
 ```
 
-依存の向き: 入口（`entries/github-idp-fn.ts`）だけが口の中身（`github-client.ts`・`kms-signer.ts`・`code-marks.ts`）を作り、処理（`index.ts` と端点の 3 ファイル）へ渡す。端点の処理は `ports.ts` の型だけを読み、AWS の SDK と外の呼び出しの部品を直に読まない。`modules/github-idp/` は `packages/core`（`outbound`・`log`・`conditional-write`・`db`・`clock`・`dispatch` の `decodeHttpBody`）と `packages/contracts`（行の形）にだけ依存し、`apps/api` のほかのモジュールを読まない。`infra` は `packages/contracts` の設定の形だけを読む。循環は無い。構成要素どうしの関係は設計書の「構成要素」の配置の図が持ち、ここでは描き直さない。
+依存の向きは次のとおりで、循環は無い。構成要素どうしの関係は設計書の「構成要素」の配置の図が持ち、ここでは描き直さない。
+
+- 入口（`entries/github-idp-fn.ts`）だけが、ポートの実装（`github-client.ts`・`kms-signer.ts`・`code-marks.ts`）を作る。作った中身は、処理（`index.ts` と端点の 3 ファイル）へ渡す
+- 端点の処理は `ports.ts` の型だけを読み、AWS の SDK と外の呼び出しの部品を直に読まない
+- `modules/github-idp/` が依存するのは、`packages/core` と `packages/contracts`（行の形）だけである。`packages/core` から読むのは `outbound`・`log`・`conditional-write`・`db`・`clock`・`dispatch` の `decodeHttpBody` である。`apps/api` のほかのモジュールは読まない
+- `infra` は `packages/contracts` の設定の形だけを読む
 
 | パス | 種類 | 役割 | 依存する先 | モジュール | 新設・変更する関数 |
 | --- | --- | --- | --- | --- | --- |
@@ -40,18 +53,18 @@ infra/setup/
 | `packages/contracts/src/rows/users.ts` | 変更 | 使った認可コードの印の行の形・鍵・読み書きの部品を足す | `rows/common.ts`・`row-codec.ts` | `rows/users` | `githubCodeKey`（新設）。値 `githubCodeRow`・`githubCodeCodec`・`GITHUB_CODE_KEEP_MS` |
 | `packages/contracts/src/tables.ts` | 変更 | `db-users` の行の種類の一覧に `github_code` を足す | `rows/users.ts` | `tables` | 無し（`TABLES` の値だけ） |
 | `apps/api/src/modules/github-idp/config.ts` | 新設 | 環境変数を仲介の設定へ読む | `zod` | `github-idp/config` | `readGithubIdpConfig`（新設） |
-| `apps/api/src/modules/github-idp/ports.ts` | 新設 | GitHub・署名・印の口と、処理が受ける依存の型 | `core/clock`・`core/log` | `github-idp/ports` | 型だけ |
+| `apps/api/src/modules/github-idp/ports.ts` | 新設 | GitHub・署名・印のポートと、処理が受ける依存の型 | `core/clock`・`core/log` | `github-idp/ports` | 型だけ |
 | `apps/api/src/modules/github-idp/http.ts` | 新設 | 問い合わせとフォームの引数を読み、応答を組む | `core/dispatch` | `github-idp/http` | `readParams`・`jsonResponse`・`redirectResponse`（新設） |
 | `apps/api/src/modules/github-idp/index.ts` | 新設 | 経路で 5 つの端点へ振り分け、要求ごとのログを書く | 端点の 4 ファイル・`http.ts` | `github-idp` | `createGithubIdpHandler`・`discoveryDocument`（新設） |
 | `apps/api/src/modules/github-idp/authorize.ts` | 新設 | 認可の要求を照合し、GitHub の認可へ送る | `http.ts` | `github-idp/authorize` | `authorizeEndpoint`・`githubPromptOf`（新設） |
 | `apps/api/src/modules/github-idp/token.ts` | 新設 | 認可コードを交換し、印を書き、ID token を返す | `ports.ts`・`id-token.ts` | `github-idp/token` | `tokenEndpoint`・`tokenErrorOf`（新設） |
 | `apps/api/src/modules/github-idp/userinfo.ts` | 新設 | GitHub の token で利用者とメールアドレスを読む | `ports.ts` | `github-idp/userinfo` | `userinfoEndpoint`・`bearerTokenOf`（新設） |
 | `apps/api/src/modules/github-idp/keys.ts` | 新設 | 公開鍵を JWK にし、公開鍵の端点を返す | `node:crypto`・`ports.ts` | `github-idp/keys` | `jwksEndpoint`・`publicJwkOf`（新設） |
-| `apps/api/src/modules/github-idp/id-token.ts` | 新設 | ID token の頭と本文を組み、署名の口で署名する | `keys.ts`・`ports.ts` | `github-idp/id-token` | `signIdToken`（新設） |
-| `apps/api/src/modules/github-idp/github-client.ts` | 新設 | GitHub の 3 つの呼び出しを口の形へ包む | `core/outbound` | `github-idp/github-client` | `createGithubClient`（新設） |
-| `apps/api/src/modules/github-idp/kms-signer.ts` | 新設 | KMS の `Sign` と `GetPublicKey` を署名の口へ包む | `@aws-sdk/client-kms` | `github-idp/kms-signer` | `createKmsSigner`（新設） |
+| `apps/api/src/modules/github-idp/id-token.ts` | 新設 | ID token のヘッダーとペイロードを組み、署名のポートで署名する | `keys.ts`・`ports.ts` | `github-idp/id-token` | `signIdToken`（新設） |
+| `apps/api/src/modules/github-idp/github-client.ts` | 新設 | GitHub の 3 つの呼び出しをポートの形へ包む | `core/outbound` | `github-idp/github-client` | `createGithubClient`（新設） |
+| `apps/api/src/modules/github-idp/kms-signer.ts` | 新設 | KMS の `Sign` と `GetPublicKey` を署名のポートへ包む | `@aws-sdk/client-kms` | `github-idp/kms-signer` | `createKmsSigner`（新設） |
 | `apps/api/src/modules/github-idp/code-marks.ts` | 新設 | 認可コードの印を無いときだけ書く | `core/conditional-write`・`contracts/rows/users` | `github-idp/code-marks` | `createCodeMarks`・`codeDigestOf`（新設） |
-| `apps/api/src/entries/github-idp-fn.ts` | 新設 | 設定と口の中身を組み、Lambda の起点を出す | `modules/github-idp/`・`core/outbound`・`core/db` | `entries/github-idp-fn` | `defaultGithubIdpDeps`・`handler`（新設） |
+| `apps/api/src/entries/github-idp-fn.ts` | 新設 | 設定とポートの実装を組み、Lambda の起点を出す | `modules/github-idp/`・`core/outbound`・`core/db` | `entries/github-idp-fn` | `defaultGithubIdpDeps`・`handler`（新設） |
 | `apps/api/package.json`・`package-lock.json` | 変更 | KMS の SDK（`@aws-sdk/client-kms`、ほかの SDK と同じ版）を足す | — | — | 無し |
 | `infra/lib/naming.ts` | 変更 | 仲介の関数と秘密の入れ物の名前、利用者プールの戻り先の URL を出す | — | `naming` | `appResourceNames`（変更。返す名前を足す）・`idpResponseUrl`（新設）・`googleRedirectUri`（中身だけ変更） |
 | `infra/lib/app-stack.ts` | 変更 | 設定に応じて秘密の入れ物・鍵・仲介の関数・経路・IdP を合成する | `naming.ts`・`contracts/settings` | `app-stack` | `AppStack` のコンストラクター（変更）・`addLogin`（シグネチャを変更）・`addGithubIdp`（新設）・`throttleRoutes`（新設） |
@@ -63,7 +76,7 @@ infra/setup/
 
 満たす決定: 決定 2・3・5・6、受け入れ条件 2・3・5・11・13〜15・17
 
-この節は `apps/api/src/modules/github-idp/` の全体である。外から呼ばれる 5 つの端点の約束（入力・成功・失敗の状態と本文）は、設計書の「入出力のコントラクト」が持つ。ここはその約束を満たす内部の関数だけを書く。
+この節は `apps/api/src/modules/github-idp/` の全体である。外から呼ばれる 5 つの端点のコントラクト（入力・成功・失敗の状態と本文）は、設計書の「入出力のコントラクト」が持つ。ここはそのコントラクトを満たす内部の関数だけを書く。
 
 ### 関数の仕様
 
@@ -73,19 +86,19 @@ infra/setup/
 | `readParams` | `http.ts` | 新設 | `(raw: string \| undefined) => { ok: true; params: ReadonlyMap<string, string> } \| { ok: false }` | `application/x-www-form-urlencoded` の文字列を読み、同じ名前が 2 回出たら拒む |
 | `jsonResponse` | `http.ts` | 新設 | `(status: number, body: unknown, headers?: Record<string, string>) => HttpResponse` | JSON の本文と `Cache-Control: no-store` を持つ応答を組む |
 | `redirectResponse` | `http.ts` | 新設 | `(location: string) => HttpResponse` | 302 と `Location` と `Cache-Control: no-store` を持つ応答を組む |
-| `createGithubIdpHandler` | `index.ts` | 新設 | `(deps: GithubIdpDeps) => (event: APIGatewayProxyEventV2, context: Context) => Promise<APIGatewayProxyResultV2>` | 方法と経路で 5 つの端点へ振り分け、投げた例外を 503 にし、要求ごとに 1 行のログを書く |
+| `createGithubIdpHandler` | `index.ts` | 新設 | `(deps: GithubIdpDeps) => (event: APIGatewayProxyEventV2, context: Context) => Promise<APIGatewayProxyResultV2>` | HTTP メソッドとパスで 5 つの端点へ振り分け、投げた例外を 503 にし、要求ごとに 1 行のログを書く |
 | `discoveryDocument` | `index.ts` | 新設 | `(config: GithubIdpConfig) => Record<string, unknown>` | 発見の文書の本文を設定から組む |
 | `authorizeEndpoint` | `authorize.ts` | 新設 | `(query: ReadonlyMap<string, string>, config: GithubIdpConfig) => HttpResponse` | 戻り先と client ID を照合し、GitHub の認可の URL へ 302 で送る |
 | `githubPromptOf` | `authorize.ts` | 新設 | `(prompt: string \| undefined) => "select_account" \| null` | 空白で区切った `prompt` に `login` か `select_account` があれば `select_account` を返す |
 | `tokenEndpoint` | `token.ts` | 新設 | `(form: ReadonlyMap<string, string>, deps: EndpointDeps) => Promise<HttpResponse>` | 要求を照合し、GitHub と交換し、印を書き、利用者を読み、ID token を返す |
-| `tokenErrorOf` | `token.ts` | 新設 | `(result: Exclude<ExchangeResult, { kind: "ok" }>) => { status: 400 \| 503; error: "invalid_client" \| "invalid_grant" \| "temporarily_unavailable" }` | GitHub との交換の失敗を RFC 6749 の誤りへ写す |
+| `tokenErrorOf` | `token.ts` | 新設 | `(result: Exclude<ExchangeResult, { kind: "ok" }>) => { status: 400 \| 503; error: "invalid_client" \| "invalid_grant" \| "temporarily_unavailable" }` | GitHub との交換の失敗を RFC 6749 の誤りへ対応づける |
 | `userinfoEndpoint` | `userinfo.ts` | 新設 | `(authorization: string \| undefined, deps: EndpointDeps) => Promise<HttpResponse>` | GitHub の `/user` と `/user/emails` を読み、`sub`・`email`・`email_verified` を返す |
-| `bearerTokenOf` | `userinfo.ts` | 新設 | `(header: string \| undefined) => string \| null` | `Authorization` の頭書きから Bearer の token を取り出す |
+| `bearerTokenOf` | `userinfo.ts` | 新設 | `(header: string \| undefined) => string \| null` | `Authorization` のヘッダーから Bearer の token を取り出す |
 | `jwksEndpoint` | `keys.ts` | 新設 | `(deps: EndpointDeps) => Promise<HttpResponse>` | 設定のすべての枠の公開鍵を JWK の集まりにして返す |
 | `publicJwkOf` | `keys.ts` | 新設 | `(spkiDer: Uint8Array) => PublicJwk` | KMS の公開鍵（DER の SubjectPublicKeyInfo）を RSA の JWK にし、`kid` を付ける |
-| `signIdToken` | `id-token.ts` | 新設 | `(claims: IdTokenClaims, signer: SignerPort, slot: string) => Promise<string>` | 頭と本文を base64url にし、署名の口で署名した JWS の compact の形を返す |
-| `createGithubClient` | `github-client.ts` | 新設 | `(deps: OutboundDeps) => GithubPort` | GitHub の交換・`/user`・`/user/emails` を `callHttp` で呼び、結果を口の形へ写す |
-| `createKmsSigner` | `kms-signer.ts` | 新設 | `(client: KMSClient, keys: readonly SigningKeySlot[]) => SignerPort` | 枠の名前から鍵を引き、`Sign` と `GetPublicKey` を呼ぶ。公開鍵は実行環境ごとに控える |
+| `signIdToken` | `id-token.ts` | 新設 | `(claims: IdTokenClaims, signer: SignerPort, slot: string) => Promise<string>` | ヘッダーとペイロードを base64url にし、署名のポートで署名した JWS の compact の形を返す |
+| `createGithubClient` | `github-client.ts` | 新設 | `(deps: OutboundDeps) => GithubPort` | GitHub の交換・`/user`・`/user/emails` を `callHttp` で呼び、結果をポートの形へ対応づける |
+| `createKmsSigner` | `kms-signer.ts` | 新設 | `(client: KMSClient, keys: readonly SigningKeySlot[]) => SignerPort` | 枠の名前から鍵を引き、`Sign` と `GetPublicKey` を呼ぶ。公開鍵は実行環境ごとにキャッシュする |
 | `createCodeMarks` | `code-marks.ts` | 新設 | `(db: Db, clock: Clock) => CodeMarkPort` | 認可コードの印の行を、無いときだけ書く |
 | `codeDigestOf` | `code-marks.ts` | 新設 | `(code: string) => string` | 認可コードの SHA-256 の 16 進を返す |
 
@@ -101,11 +114,11 @@ infra/setup/
 - `tokenEndpoint`
   - 事前条件: `form` は `readParams` が読んだ本文。読めなかった本文は振り分けが 400 `invalid_request` にし、ここへ来ない
   - 事後条件: `id_token` を含む応答は、GitHub との交換と `/user` の読みに成功し、印の行を書けたときだけ返す。印の行は GitHub との交換に成功した後にだけ書く
-  - 副作用: GitHub への POST 1 回と GET 1 回、`db-users` への条件付きの書き込み 1 回、KMS の `Sign` 1 回（公開鍵を控えていなければ `GetPublicKey` 1 回）
+  - 副作用: GitHub への POST 1 回と GET 1 回、`db-users` への条件付きの書き込み 1 回、KMS の `Sign` 1 回。公開鍵がキャッシュに無ければ、KMS の `GetPublicKey` も 1 回
 - `userinfoEndpoint`
   - 副作用: GitHub への GET 2 回
 - `jwksEndpoint`
-  - 副作用: 控えに無い枠ごとに KMS の `GetPublicKey` 1 回
+  - 副作用: キャッシュに無い枠ごとに KMS の `GetPublicKey` 1 回
 - `createKmsSigner`
   - 副作用: KMS の `Sign`（`MessageType: RAW`・`SigningAlgorithm: RSASSA_PKCS1_V1_5_SHA_256`）と `GetPublicKey`
 - `createCodeMarks`
@@ -116,8 +129,8 @@ infra/setup/
 | 関数 | 失敗 | 原因 | 検出する場所 | 扱い | 利用者に見える出力と終了コード | 後始末と再実行の可否 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `createGithubIdpHandler` | 設定が無い | 環境変数の欠け・形の違い（反映の誤り） | `deps.config === null` | 止める | 503。token の経路は `temporarily_unavailable` の本文 | 反映を直すまで通らない |
-| `createGithubIdpHandler` | 経路が無い | 5 つの経路の外の方法と経路 | 振り分けの表 | 止める | 404 | 再実行しても通らない |
-| `createGithubIdpHandler` | 端点が投げた | 署名の口・印の口の失敗のうち端点が扱わなかったもの | 振り分けの `try` | 止める | 503（token の経路は `temporarily_unavailable` の本文） | 利用者プールがサインインをやり直させる |
+| `createGithubIdpHandler` | 経路が無い | 5 つの経路の外のHTTP メソッドとパス | 振り分けの表 | 止める | 404 | 再実行しても通らない |
+| `createGithubIdpHandler` | 端点が投げた | 署名のポート・印のポートの失敗のうち端点が扱わなかったもの | 振り分けの `try` | 止める | 503（token の経路は `temporarily_unavailable` の本文） | 利用者プールがサインインを失敗にし、利用者がやり直す |
 | `readParams` | 同じ名前が 2 回 | 改ざんか壊れた要求 | 読みの中 | 呼び出し元へ返す | 認可: 400。token: 400 `invalid_request` | 再実行しても通らない |
 | `authorizeEndpoint` | `client_id` か `redirect_uri` が違う | 偽の認可の要求 | 照合 | 止める | 400 の本文（どこへも送らない） | 再実行しても通らない |
 | `authorizeEndpoint` | `response_type` が `code` でない | 利用者プールの設定の違い | 照合 | 呼び出し元へ返す | 戻り先へ `error=unsupported_response_type` と `state` を付けて 302 | 再実行しても通らない |
@@ -132,17 +145,17 @@ infra/setup/
 | `userinfoEndpoint` | Bearer の token が無い | 要求の誤り | `bearerTokenOf` が `null` | 呼び出し元へ返す | 401 と `WWW-Authenticate: Bearer error="invalid_token"` | 再実行しても通らない |
 | `userinfoEndpoint` | GitHub が token を拒む | token の期限切れ・取り消し | `readUser`・`readPrimaryEmail` が `token_rejected` | 呼び出し元へ返す | 401 と `WWW-Authenticate: Bearer error="invalid_token"` | 再実行しても通らない |
 | `userinfoEndpoint` | GitHub に届かない | GitHub の障害・時間切れ | `unavailable` | 呼び出し元へ返す | 503 | 利用者プールがサインインを失敗にし、利用者がやり直す |
-| `jwksEndpoint` | 公開鍵を読めない | KMS に届かない・権限が無い | `signer.publicKey` が投げる | 呼び出し元へ返す | 503 | 控えは作らない。次の要求で読み直す |
+| `jwksEndpoint` | 公開鍵を読めない | KMS に届かない・権限が無い | `signer.publicKey` が投げる | 呼び出し元へ返す | 503 | キャッシュに残さない。次の要求で読み直す |
 | `createKmsSigner` | 知らない枠の名前 | 設定と呼び出しの食い違い（実装の誤り） | 枠の引き当て | 止める（`Error` を投げる） | 振り分けが 503 にする | 実装を直す |
-| `createKmsSigner` | KMS の呼び出しの失敗 | 届かない・権限・鍵の削除の予定 | SDK の例外 | 呼び出し元へ返す（例外のまま投げる） | 呼んだ端点が 503 にする | `publicKey` は失敗した約束を控えから消し、次で読み直す |
+| `createKmsSigner` | KMS の呼び出しの失敗 | 届かない・権限・鍵の削除の予定 | SDK の例外 | 呼び出し元へ返す（例外のまま投げる） | 呼んだ端点が 503 にする | `publicKey` は失敗した Promise をキャッシュから消し、次の呼び出しで読み直す |
 | `createGithubClient` | `callHttp` の `InsecureUrlError` | URL の定数の誤り（実装の誤り） | `callHttp` | 止める（投げる） | 振り分けが 503 にする | 実装を直す |
 | `createCodeMarks` | 表が断った | 行の形の誤り（実装の誤り） | `writeAtomically` が元の例外を投げる | 止める（投げる） | 振り分けが 503 にする | 実装を直す |
 
 ### 処理の手順
 
-`tokenErrorOf` と `createGithubClient` の結果の写しは次のとおりである。GitHub の交換の端点は、拒否を 200 と本文の `error` で返す（STD3）。状態だけを見て成功にしない。
+GitHub の応答を、ポートの結果と `tokenErrorOf` の誤りへ対応づける表は次のとおりである。GitHub の交換の端点は、拒否を 200 と本文の `error` で返す（STD3）。HTTP の状態コードだけを見て成功にしない。
 
-| 呼び出し | 条件の組み合わせ | 口の結果 | `tokenErrorOf` |
+| 呼び出し | 条件の組み合わせ | ポートの結果 | `tokenErrorOf` |
 | --- | --- | --- | --- |
 | 交換（`POST https://github.com/login/oauth/access_token`） | 200 で本文に文字列の `access_token` がある | `ok` | — |
 | 交換 | 200 で `error` が `incorrect_client_credentials`、または 401 | `client_rejected` | 400 `invalid_client` |
@@ -152,7 +165,7 @@ infra/setup/
 | `/user` | 401 | `token_rejected` | — |
 | `/user` | それ以外（403 の回数の制限・5xx・状態 0・`id` の欠け） | `unavailable` | — |
 | `/user/emails` | 200 で配列。`primary` が真の要素があれば、その `email` と `verified` | `ok`（要素か `null`） | — |
-| `/user/emails` | 403・404（範囲 `user:email` が無い） | `ok`（`null`） | — |
+| `/user/emails` | 403・404（スコープ `user:email` が無い） | `ok`（`null`） | — |
 | `/user/emails` | 401 | `token_rejected` | — |
 | `/user/emails` | それ以外 | `unavailable` | — |
 
@@ -177,7 +190,7 @@ infra/setup/
 | --- | --- | --- | --- |
 | `GithubIdpConfig` | 型 | `config.ts` | `{ issuer; clientId; redirectUri; signingKeys: readonly SigningKeySlot[]; activeSlot; usersTable }` |
 | `SigningKeySlot` | 型 | `ports.ts` | `{ slot: string; keyArn: string }` |
-| `GithubPort`・`ExchangeResult`・`ReadResult<T>` | 型 | `ports.ts` | 結果は `kind` で分ける判別の共用体（「処理の手順」の表の口の結果） |
+| `GithubPort`・`ExchangeResult`・`ReadResult<T>` | 型 | `ports.ts` | 結果は `kind` で分ける判別の共用体（「処理の手順」の表のポートの結果） |
 | `SignerPort` | 型 | `ports.ts` | `{ sign(slot, message: Uint8Array): Promise<Uint8Array>; publicKey(slot): Promise<Uint8Array> }` |
 | `CodeMarkPort` | 型 | `ports.ts` | `{ markUsed(code: string): Promise<"marked" \| "already_used"> }` |
 | `GithubIdpDeps` | 型 | `ports.ts` | `{ config: GithubIdpConfig \| null; github; signer; marks; clock; log: (context: LogContext) => Logger }` |
@@ -185,7 +198,7 @@ infra/setup/
 | `ID_TOKEN_TTL_S` | 定数 | `token.ts` | 300（設計書の「入出力のコントラクト」の 5 分） |
 | `GITHUB_SCOPE` | 定数 | `authorize.ts` | `user:email` |
 | GitHub の 3 つの URL | 定数 | `github-client.ts`（交換）・`authorize.ts`（認可） | `https://github.com/login/oauth/authorize`・`https://github.com/login/oauth/access_token`・`https://api.github.com` |
-| GitHub の REST の頭書き | 定数 | `github-client.ts` | `Accept: application/vnd.github+json`・`X-GitHub-Api-Version: 2022-11-28`・`User-Agent: nd-factory-github-idp`。交換は `Accept: application/json` |
+| GitHub の REST のヘッダー | 定数 | `github-client.ts` | `Accept: application/vnd.github+json`・`X-GitHub-Api-Version: 2022-11-28`・`User-Agent: nd-factory-github-idp`。交換は `Accept: application/json` |
 | 外への呼び出しの方針 | 設定値 | `packages/contracts/data/retry-policies.json` | 既存の `http-github` を使う。交換（POST）は `idempotent: false`、`/user` と `/user/emails` は `idempotent: true` |
 | KMS の呼び出しの方針 | 設定値 | 同上 | 既存の `aws-control`（`awsClient(KMSClient, "aws-control")`） |
 
@@ -204,17 +217,17 @@ infra/setup/
 
 | 同時に走りうる処理 | 共有する資源 | 排他の取り方 | 冪等性と中断からの再開 |
 | --- | --- | --- | --- |
-| 同じ認可コードを持つ 2 つの token の要求（利用者プールの再送・認可コードを知った第三者） | `db-users` の `GHCODE#<要約>` の行 | 印の行の `attribute_not_exists(pk)` の条件付きの書き込み（`putIfAbsent`）。GitHub が両方の交換に成功を返しても、行を書けた 1 つだけが ID token を返す | 冪等にしない。2 回目は `invalid_grant`。印を書いた後に中断したら、利用者はサインインをやり直す |
-| 同じ実行環境の中の公開鍵の読み（公開鍵の端点と署名） | `createKmsSigner` の公開鍵の控え（枠の名前から約束への `Map`） | 同じ枠の読みは控えた約束を共有する。失敗した約束は控えから消す | 公開鍵は鍵ごとに変わらないため、控えは実行環境の寿命のあいだ持つ |
+| 同じ認可コードを持つ 2 つの token の要求（利用者プールの再送・認可コードを知った第三者） | `db-users` の `GHCODE#<code_sha256>` の行 | 印の行の `attribute_not_exists(pk)` の条件付きの書き込み（`putIfAbsent`）。GitHub が両方の交換に成功を返しても、行を書けた 1 つだけが ID token を返す | 冪等にしない。2 回目は `invalid_grant`。印を書いた後に中断したら、利用者はサインインをやり直す |
+| 同じ実行環境の中の公開鍵の読み（公開鍵の端点と署名） | `createKmsSigner` の公開鍵のキャッシュ（枠の名前から、公開鍵を読む Promise への `Map`） | 同じ枠の読みは、キャッシュにある同じ Promise を待つ。失敗した Promise はキャッシュから消す | 公開鍵は鍵ごとに変わらないため、キャッシュは実行環境の寿命のあいだ持つ |
 
 ### ログと記録の出力
 
 | 関数 | 出すもの | レベルまたは書き先 | 出さないもの |
 | --- | --- | --- | --- |
-| `createGithubIdpHandler` | 端点の名前（`authorize`・`token`・`userinfo`・`jwks`・`discovery`）・結果の種類（`ok` か誤りの符号）・応答の状態・かかった時間 | 成功と 4xx は info、503 は error。ログの文脈の `fn` は `github-idp-fn` | 問い合わせとフォームの値（`code`・`state`・`client_secret`・`code_verifier`）、`Authorization` の頭書き |
+| `createGithubIdpHandler` | 端点の名前（`authorize`・`token`・`userinfo`・`jwks`・`discovery`）・結果の種類（`ok` かエラーコード）・応答の状態・かかった時間 | 成功と 4xx は info、503 は error。ログの文脈の `fn` は `github-idp-fn` | 問い合わせとフォームの値（`code`・`state`・`client_secret`・`code_verifier`）、`Authorization` のヘッダー |
 | `tokenEndpoint` | GitHub との交換の結果の種類（`client_rejected` など）と、GitHub の `error` の符号 | warn | `access_token`・ID token・GitHub の利用者 ID・メールアドレス |
-| `createGithubClient` | `callHttp` が書く要約（方針・相手 `github`・方法・状態・時間・分類） | `callHttp` の既存のレベル | URL・頭書き・本文（`callHttp` が出さない） |
-| `createCodeMarks` | `writeAtomically` が書く要約（表の名前・件の数・結果） | `writeAtomically` の既存のレベル | 行の値（鍵の要約値を含む） |
+| `createGithubClient` | `callHttp` が書く 1 行の概要（方針・相手 `github`・HTTP メソッド・状態・時間・分類） | `callHttp` の既存のレベル | URL・ヘッダー・本文（`callHttp` が出さない） |
+| `createCodeMarks` | `writeAtomically` が書く 1 行の概要（表の名前・件の数・結果） | `writeAtomically` の既存のレベル | 行の値（鍵に使う認可コードの SHA-256 の値を含む） |
 
 ### 既存の部品の再利用
 
@@ -227,15 +240,15 @@ infra/setup/
 | `createGithubIdpHandler` | `apps/api/src/entries/api-fn.ts` の `createApiHandler` | 同上 | 使えない（操作の表を通す振り分けで、操作の外の 5 つの経路を通せない）。503 で終える形と、要求ごとにログの書き手を作る形は倣う |
 | `discoveryDocument`・`authorizeEndpoint`・`githubPromptOf`・`tokenEndpoint`・`tokenErrorOf`・`userinfoEndpoint`・`bearerTokenOf`・`jwksEndpoint` | OIDC の提供者のライブラリ `oidc-provider` | 設計書の「外部の調査」の LIB3 | 使えない（決定 1。認可コードと token を自分で発行して持つ形になる） |
 | `publicJwkOf` | `node:crypto` の `createPublicKey(...).export({ format: "jwk" })`・`createHash` | Node.js の文書 | 使う（`n` と `e` を得る。`kid` は DER の SHA-256 を base64url にした値） |
-| `signIdToken` | `aws-jwt-verify`（`packages/core` の依存） | `packages/core/package.json` | 使えない（検証だけを持ち、署名を持たない）。JWT の署名のライブラリ（`jose` など）も、署名を KMS へ渡す口を持たないため使わない |
+| `signIdToken` | `aws-jwt-verify`（`packages/core` の依存） | `packages/core/package.json` | 使えない（検証だけを持ち、署名を持たない）。JWT の署名のライブラリ（`jose` など）も、署名を KMS へ渡すインターフェースを持たないため使わない |
 | `createGithubClient` | `packages/core/src/outbound.ts` の `callHttp` と方針 `http-github` | `grep -n "^export" packages/core/src/outbound.ts`・`packages/contracts/data/retry-policies.json` | 使う（時間切れ・再試行・ログの要約を持つ） |
 | `createKmsSigner` | `packages/core/src/outbound.ts` の `awsClient` と方針 `aws-control` | 同上 | 使う（KMS のクライアントは入口が `awsClient` で作って渡す） |
 | `createCodeMarks` | `packages/core/src/conditional-write.ts` の `putIfAbsent`・`rowToCreate`・`writeAtomically` | `grep -n "^export" packages/core/src/conditional-write.ts` | 使う（条件の外れは `{ ok: false }` で返り、届かないときは `WriteUnavailableError`） |
-| `codeDigestOf` | `packages/contracts/src/sha256.ts` の `sha256` | ファイルの頭のコメント | 使えない（秘密の要約には使わない決まり）。`packages/core/src/auth/tokens.ts` と同じく `node:crypto` の `createHash` を使う |
+| `codeDigestOf` | `packages/contracts/src/sha256.ts` の `sha256` | ファイルの頭のコメント | 使えない（秘密の値のハッシュには使わない決まり）。`packages/core/src/auth/tokens.ts` と同じく `node:crypto` の `createHash` を使う |
 
 ### 単体テストの観点
 
-テストは `apps/api/test/github-idp.test.ts` に置き、GitHub・署名・印の口を差し替える。署名の口の差し替えは、テストの中で作った RSA の鍵（`node:crypto` の `generateKeyPairSync`）で署名と公開鍵を返す。
+テストは `apps/api/test/github-idp.test.ts` に置き、GitHub・署名・印のポートを差し替える。署名のポートの差し替えは、テストの中で作った RSA の鍵（`node:crypto` の `generateKeyPairSync`）で署名と公開鍵を返す。
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
@@ -245,16 +258,16 @@ infra/setup/
 | `discoveryDocument` | 4 つの端点の URL が `issuer` の下にあり、設計書の値を持つ | — | — |
 | `authorizeEndpoint` | GitHub へ 302 し、`client_id`・`redirect_uri`・`state` をそのまま、`scope` を `user:email` にする | `code_challenge` があれば渡し、無ければ付けない | `redirect_uri` の違い（前方一致・末尾の `/` の違いを含む）・`client_id` の違い → 400 で `Location` が無い。`response_type` の違い → 戻り先へ `unsupported_response_type` |
 | `githubPromptOf` | `login` → `select_account`、`select_account` → `select_account` | `consent login` のような複数の値 | 無い・`consent` だけ → `null` |
-| `tokenEndpoint` | `access_token`・`token_type`・`id_token`・`scope` を返し、`id_token` の `sub` が GitHub の `id` の 10 進で `login` を含まない | 印の行が書かれた後の 2 回目 → `invalid_grant` | 照合の順の表の行ごと。GitHub が拒むか届かないときは印の口が呼ばれない。どの失敗の本文にも `id_token` が無い |
-| `tokenErrorOf` | 写しの表の行ごと | — | — |
+| `tokenEndpoint` | `access_token`・`token_type`・`id_token`・`scope` を返し、`id_token` の `sub` が GitHub の `id` の 10 進で `login` を含まない | 印の行が書かれた後の 2 回目 → `invalid_grant` | 照合の順の表の行ごと。GitHub が拒むか届かないときは印のポートが呼ばれない。どの失敗の本文にも `id_token` が無い |
+| `tokenErrorOf` | 対応づけの表の行ごと | — | — |
 | `userinfoEndpoint` | `sub`・`email`・`email_verified` を返す | 主のアドレスが未検証 → `email_verified: false`。主のアドレスが無い・403 → `sub` だけ | token が無い・GitHub が 401 → 401 と `WWW-Authenticate`。届かない → 503 |
 | `bearerTokenOf` | `Bearer abc` → `abc` | 小文字の `bearer` | 無い・`Basic` → `null` |
-| `jwksEndpoint` | 枠の数だけ JWK を返し、`kid` が `publicJwkOf` と一致する | 枠が 2 つ | 署名の口が投げる → 503 |
+| `jwksEndpoint` | 枠の数だけ JWK を返し、`kid` が `publicJwkOf` と一致する | 枠が 2 つ | 署名のポートが投げる → 503 |
 | `publicJwkOf` | `kty: RSA`・`use: sig`・`alg: RS256`・`n`・`e`・`kid` を持ち、`node:crypto` の `verify` で使える | — | — |
-| `signIdToken` | 頭の `kid` が署名に使った枠の公開鍵の指紋で、本文が `iss`・`sub`・`aud`・`iat`・`exp` を持ち、公開鍵で検証できる | `exp` が `iat` + 300 | 署名の口が投げる → そのまま投げる |
-| `createGithubClient` | 写しの表の行ごと（`fetch` を差し替えた `callHttp`） | — | 交換の 200 と `error` を成功にしない |
+| `signIdToken` | ヘッダーの `kid` が署名に使った枠の公開鍵の指紋で、ペイロードが `iss`・`sub`・`aud`・`iat`・`exp` を持ち、公開鍵で検証できる | `exp` が `iat` + 300 | 署名のポートが投げる → そのまま投げる |
+| `createGithubClient` | 対応づけの表の行ごと（`fetch` を差し替えた `callHttp`） | — | 交換の 200 と `error` を成功にしない |
 | `createKmsSigner` | 同じ枠の 2 回目の `publicKey` は KMS を呼ばない | — | 知らない枠 → 投げる。`GetPublicKey` の失敗の後の次の呼び出しは KMS を呼び直す |
-| `createCodeMarks` | 無ければ `marked`。行の鍵が `GHCODE#<要約>` で、`expire_at` が `used_at` の 15 分後 | — | 条件の外れ → `already_used`。届かない → `WriteUnavailableError` を投げる |
+| `createCodeMarks` | 無ければ `marked`。行の鍵が `GHCODE#<code_sha256>` で、`expire_at` が `used_at` の 15 分後 | — | 条件の外れ → `already_used`。届かない → `WriteUnavailableError` を投げる |
 | `codeDigestOf` | `node:crypto` の SHA-256 の 16 進と一致する | — | — |
 | ログ（全体） | — | — | 成功と失敗のどの経路でも、ログの出力に `code`・`client_secret`・`access_token`・`id_token`・GitHub の `id`・メールアドレスの値が現れない（受け入れ条件 17） |
 
@@ -266,7 +279,7 @@ infra/setup/
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
-| `defaultGithubIdpDeps` | `apps/api/src/entries/github-idp-fn.ts` | 新設 | `(env: Readonly<Record<string, string \| undefined>>, clients?: { dynamo?: DynamoDBDocumentClient; kms?: KMSClient }) => GithubIdpDeps` | 設定を読み、時計・ログ・GitHub の口・KMS の署名の口・印の口を組む |
+| `defaultGithubIdpDeps` | `apps/api/src/entries/github-idp-fn.ts` | 新設 | `(env: Readonly<Record<string, string \| undefined>>, clients?: { dynamo?: DynamoDBDocumentClient; kms?: KMSClient }) => GithubIdpDeps` | 設定を読み、時計・ログ・GitHub のポート・KMS の署名のポート・印のポートを組む |
 | `handler` | 同上 | 新設 | `(event: APIGatewayProxyEventV2, context: Context) => Promise<APIGatewayProxyResultV2>` | 実行環境ごとに 1 回 `createGithubIdpHandler(defaultGithubIdpDeps(process.env))` を組んで出す |
 
 - `defaultGithubIdpDeps`
@@ -302,7 +315,24 @@ infra/setup/
 | --- | --- | --- | --- | --- |
 | `githubCodeKey` | `packages/contracts/src/rows/users.ts` | 新設 | `(row: GithubCodeRow) => RowKey` | `{ pk: "GHCODE#<code_sha256>", sk: "GHCODE" }` を返す |
 
-行の形 `githubCodeRow` は `versionlessRow(1, { code_sha256: sha256Hex, used_at: utcDateTime, expire_at: expireAt })` にし、読み書きの部品 `githubCodeCodec` を `sessionRevocationCodec` と同じ形で足す。鍵を列から組むため、設計書の「データ構造」の列に `code_sha256` を足す（値は `pk` の `GHCODE#` の後ろと同じ）。`incarnation` は `putIfAbsent` がどの行にも足す共通の列である。`packages/contracts/src/tables.ts` の `users` の表に `{ name: "github_code", skPattern: /^GHCODE$/, codec: githubCodeCodec, writes: "append" }` を足し、行の見本（`packages/contracts/test/fixtures/rows.ts`）にも 1 行足す。
+行の形と、それを使う所は次のとおりである。
+
+- 行の形 `githubCodeRow` は、次の値にする
+
+  ```ts
+  versionlessRow(1, { code_sha256: sha256Hex, used_at: utcDateTime, expire_at: expireAt })
+  ```
+
+- 読み書きの部品 `githubCodeCodec` を、`sessionRevocationCodec` と同じ形で足す
+- 鍵を列から組むため、行は列 `code_sha256` を持つ（設計書の「データ構造」の列。値は `pk` の `GHCODE#` の後ろと同じ）
+- `incarnation` は、`putIfAbsent` が書くときにどの行にも足す共通の列なので、行の形には書かない
+- `packages/contracts/src/tables.ts` の `users` の表に、次の行の種類を足す
+
+  ```ts
+  { name: "github_code", skPattern: /^GHCODE$/, codec: githubCodeCodec, writes: "append" }
+  ```
+
+- 行の見本（`packages/contracts/test/fixtures/rows.ts`）にも 1 行足す
 
 ### 内部のデータと定数
 
@@ -320,7 +350,7 @@ infra/setup/
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
-| `githubCodeKey` | 鍵が `GHCODE#<要約>` と `GHCODE` | — | — |
+| `githubCodeKey` | 鍵が `GHCODE#<code_sha256>` と `GHCODE` | — | — |
 | `githubCodeRow`（`packages/contracts/test/rows.test.ts` の見本の照合） | 見本の行が形を通り、行の種類の表で `github_code` に当たる | — | `code_sha256` が 64 字の 16 進でない → 形が拒む |
 
 ## 設定の形
@@ -338,7 +368,7 @@ github: z.strictObject({
   .optional(),
 ```
 
-`SIGNING_KEY_SHAPE` は `/^[a-z0-9]{1,16}$/` で、`settings.ts` の 1 か所に置く。`refine` の 2 つは JSON Schema に出ないため、`parseSettings` だけが照合する（`npm run generate` が作り直す `packages/contracts/schema/settings.schema.json` と `infra/settings.example.json` は、形と型と枠の数だけを持つ）。新設する関数は無い。
+`SIGNING_KEY_SHAPE` は `/^[a-z0-9]{1,16}$/` で、`settings.ts` の 1 か所に置く。`refine` の 2 つは JSON Schema に出ないため、`parseSettings` だけが照合する。`npm run generate` が作り直す `packages/contracts/schema/settings.schema.json` と `infra/settings.example.json` は、形と型と枠の数だけを持つ。新設する関数は無い。
 
 ### 単体テストの観点
 
@@ -364,20 +394,21 @@ github: z.strictObject({
 | `idpResponseUrl` | `infra/lib/naming.ts` | 新設 | `(s: Naming, region: string) => string` | 利用者プールが IdP から戻りを受ける URL（`<ログインのドメイン>/oauth2/idpresponse`）を返す |
 
 - `addLogin`
-  - 事後条件: `supportedIdentityProviders` は、Google の `client_id` があれば `GOOGLE`、GitHub の `client_id` があれば `custom("github")` を持つ。どちらも無いときだけ、これまでどおり `COGNITO` にする。`login.github` が無い設定の合成の結果は、これまでと同じになる
+  - 事後条件: `supportedIdentityProviders` は、Google の `client_id` があれば `GOOGLE` を持つ。GitHub の `client_id` があれば `custom("github")` を持つ。どちらも無いときだけ、これまでどおり `COGNITO` にする。`login.github` が無い設定の合成の結果は、これまでと同じになる
 - `addGithubIdp`
   - 事後条件:
     - 枠ごとに KMS の鍵（`KeySpec.RSA_2048`・`KeyUsage.SIGN_VERIFY`・`RemovalPolicy.DESTROY`）が 1 本ある。構成の ID は `GithubSigningKey-<枠>` にし、枠の名前が同じ間は同じ鍵を保つ
     - 仲介の関数の権限は、`active_signing_key` の鍵の `kms:Sign`、すべての枠の鍵の `kms:GetPublicKey`、`db-users` の `dynamodb:PutItem` だけである。秘密の値の置き場の権限を持たない
     - 5 つの経路は仲介の関数へつながり、認可を付けない
-    - IdP `github` の `clientSecret` は `SecretValue.secretsManager(secret.secretArn).unsafeUnwrap()` の動的参照の文字列で、値を持たない。`endpoints` に 4 つの URL を明示し、`attributeRequestMethod` を `GET`、`scopes` を `["openid"]`、`attributeMapping` を `email` と `emailVerified` の 2 つにする
+    - IdP `github` の `clientSecret` は動的参照の文字列で、値を持たない。文字列は `SecretValue.secretsManager(secret.secretArn).unsafeUnwrap()` で作る
+    - IdP `github` は `endpoints` に 4 つの URL を明示する。`attributeRequestMethod` は `GET`、`scopes` は `["openid"]` にする。`attributeMapping` は `email` と `emailVerified` の 2 つにする
     - IdP は仲介の関数と 5 つの経路に依存し、画面のアプリのクライアントは IdP に依存する
   - 副作用: 合成の結果に資源を足す
 - `throttleRoutes`
   - 事後条件: 既定のステージ（`CfnStage`）の `routeSettings` に、経路ごとの `throttlingRateLimit: 5`・`throttlingBurstLimit: 10` がある
   - 経路のキー `GET /idp/github/.well-known/openid-configuration` は `.` を含むため、`addPropertyOverride` の点で区切るパスでは書けない。`CfnStage` の `routeSettings` の値をまとめて代入する
 
-仲介の関数は `NodejsFunction`（構成の ID `GithubIdpFunction`、名前 `githubIdpFunction`）で、束ね方・実行環境・アーキテクチャは `UsersFunction` と同じにする。記憶域は 256 MB、時間の上限は 35 秒にする。方針 `http-github` の全体の期限 30 秒より長くし、GitHub の呼び出しの途中で関数が切られないようにするためである。利用者プールが待つ時間はこれより短いかもしれない（設計書の「未確認のまま残ること」）。
+仲介の関数は `NodejsFunction`（構成の ID `GithubIdpFunction`、名前 `githubIdpFunction`）にする。束ね方・実行環境・アーキテクチャは `UsersFunction` と同じにする。記憶域は 256 MB、時間の上限は 35 秒にする。方針 `http-github` の全体の期限 30 秒より長くし、GitHub の呼び出しの途中で関数が切られないようにするためである。利用者プールが待つ時間はこれより短いかもしれない（設計書の「未確認のまま残ること」）。
 
 ### 異常系の処理
 
@@ -415,7 +446,19 @@ github: z.strictObject({
 | --- | --- | --- | --- | --- |
 | `checkGithubClientId` | `infra/setup/missing-settings.ts` | 新設 | `(ctx: MissingContext) => Promise<MissingItem[]>` | `login.github` があり `client_id` が無い設置へ、キー `github_client_id` の 1 行を返す |
 
-返す 1 行は、GitHub でのサインインがまだ使えないこと、`docs/operations/idp-and-apps.md` の順で GitHub の OAuth App を作ること、OAuth App の戻り先（`idpResponseUrl(ctx.settings, ctx.target.region)`）、client secret を入れる先（`<prefix>/<environment>/github-oauth`）、その後に `login.github.client_id` を書いて diff と deploy を打ち直すこと、を示す。`MISSING_CHECKS` の Google の行の次に `{ label: "GitHub の OAuth App の client ID", run: checkGithubClientId }` を足す。
+返す 1 行は、次のことを示す。
+
+- GitHub でのサインインがまだ使えないこと
+- `docs/operations/idp-and-apps.md` の順で GitHub の OAuth App を作ること
+- OAuth App の戻り先（`idpResponseUrl(ctx.settings, ctx.target.region)`）
+- client secret を入れる先（`<prefix>/<environment>/github-oauth`）
+- その後に `login.github.client_id` を書いて、diff と deploy を打ち直すこと
+
+`MISSING_CHECKS` には、Google の行の次に次の行を足す。
+
+```ts
+{ label: "GitHub の OAuth App の client ID", run: checkGithubClientId }
+```
 
 ### 既存の部品の再利用
 
