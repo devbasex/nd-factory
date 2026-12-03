@@ -1,10 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { afterEach, describe, expect, it } from "vitest";
+import { write } from "./support/temp-tree.ts";
 
 // knip.jsonc が、使われない書き出し・依存・ファイルと、使われない除外を落とすことを確かめる（#1 の決定 4・8）。
 // 一時の木にワークスペースの形を組み、設定のファイルを写して knip を子のプロセスで打つ
@@ -62,11 +63,6 @@ const trees: string[] = [];
 afterEach(() => {
   for (const t of trees.splice(0)) rmSync(t, { recursive: true, force: true });
 });
-
-function write(root: string, path: string, content: string): void {
-  mkdirSync(dirname(join(root, path)), { recursive: true });
-  writeFileSync(join(root, path), content);
-}
 
 /** 設定の入口から木に置くファイルのパスを求める。末尾の ! は knip の production の印で、パスの一部ではない */
 function entryPath(entry: string): string {
