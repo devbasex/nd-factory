@@ -427,7 +427,13 @@ apps/web/src/
 2. その表が、変更セットで消えるか置き換わるかを判定する。判定できないときは、置き換わるものとして扱い、3 の検査を通さずには進めない
 3. 消えるか置き換わるなら、書き込みを止めた状態の表を、反映済みのスタックが持つ物理名で、強い整合で全ページ走査する。IdP の主体の一意の行が 1 行でもあれば止める
 
-書き込みを止めた状態は、反映の経路の中だけで作る。作り直しの前の反映で、設定の値 `usersTableFrozen` を真にして `api-fn` へ環境変数 `USERS_TABLE_FROZEN=1` を渡す。この環境変数がある `api-fn` は、`db-users` へのすべての書き込み（初回のサインインを含む）をリクエスト全体の 503 `unavailable` にする。作り直しの反映の検査は、反映済みのテンプレートの `api-fn` にこの環境変数があることを確かめてから走査する。止める反映は作り直しより前に完了しており、その前に始まったリクエストは関数のタイムアウトまでに終わっているため、走査の間に行は増えない。DynamoDB の Scan は、強い整合を指定しても走査中の書き込みを含めた一時点の写しにはならない（[Scan の仕様](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_Scan.html)）ため、書き込みを止めずに走査して空と判定することはしない。
+書き込みを止めた状態は、反映の経路の中だけで作る。作り直しの前の反映で、設定の値 `usersTableFrozen` を真にして `api-fn` へ環境変数 `USERS_TABLE_FROZEN=1` を渡す。この環境変数がある `api-fn` は、`db-users` へのすべての書き込み（初回のサインインを含む）をリクエスト全体の 503 `unavailable` にする。反映済みのテンプレートにこの環境変数があるだけでは、古い設定で始まった `api-fn` の実行が終わった証拠にならない。そこで、作り直しの反映の検査は、走査の前に次の 3 つを確かめる。
+
+- 実際の関数の設定（`aws lambda get-function-configuration`）に `USERS_TABLE_FROZEN=1` があり、設定の更新（`LastUpdateStatus`）が `Successful` である
+- 関数の設定を最後に変えた時刻（`LastModified`）から、関数のタイムアウト（同じ応答の `Timeout`）に `FREEZE_SETTLE_MARGIN_MS` を足した時間が過ぎている。古い設定で始まった実行は、タイムアウトまでに必ず終わる
+- 実行する変更セットの次のテンプレートでも、`api-fn` に `USERS_TABLE_FROZEN=1` が残る。作り直しの反映そのものが書き込みを再開しないようにするためで、書き込みの再開は、新しい表ができた後の別の反映で行う
+
+検査から置き換えまでの間に、別の反映が書き込みを再開することも防ぐ。検査の後に実行するのは、検査の前に作った変更セットだけである。その間に別の反映がスタックを更新すると、CloudFormation はその変更セットを古いもの（`ExecutionStatus` が `OBSOLETE`）にし、実行が失敗する。実行の直前に `ExecutionStatus` が `AVAILABLE` であることも確かめる。この 2 つで、走査の間と置き換えまでの間に行は増えない。DynamoDB の Scan は、強い整合を指定しても走査中の書き込みを含めた一時点の写しにはならない（[Scan の仕様](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_Scan.html)）ため、書き込みを止めずに走査して空と判定することはしない。
 
 ### 関数の仕様
 
@@ -450,12 +456,12 @@ apps/web/src/
   - 事後条件: 偽を返すのは、次の 2 つを両方満たすときだけである。(1) 変更セットにその論理 ID の変更が無いか、変更の `Action` が `Modify` で `Replacement` が `False`。(2) 次のテンプレートに同じ論理 ID の `AWS::DynamoDB::Table` があり、`DeletionPolicy` と `UpdateReplacePolicy` が `Retain` のまま。`Action` が `Remove`、`Replacement` が `True` か `Conditional`、`Action` がそれ以外の値、変更の形を読めない、のどれかなら真（判定できないものは置き換えとして扱う）。置き換えの理由（物理名・鍵・`ImportSourceSpecification`・属性の型など）は、CloudFormation の判定に任せて一覧を持たない。反映済みの論理 ID で探すので、論理 ID と物理名を両方変える差分（変更セットでは `Remove`）も、表を消す差分も見逃さない
   - 副作用: 無し
 - `checkUsersTableEmpty`
-  - 事前条件: `tableName` は、反映済みのスタックの表の物理名（`aws cloudformation describe-stack-resource` の `PhysicalResourceId`）。反映のロールが `dynamodb:Scan` と `cloudformation:DescribeStackResource`・`cloudformation:GetTemplate`・`cloudformation:DescribeChangeSet`・`cloudformation:ExecuteChangeSet` を持つ
+  - 事前条件: `tableName` は、反映済みのスタックの表の物理名（`aws cloudformation describe-stack-resource` の `PhysicalResourceId`）。反映のロールが `dynamodb:Scan` と `cloudformation:DescribeStackResource`・`cloudformation:GetTemplate`・`cloudformation:DescribeChangeSet`・`cloudformation:ExecuteChangeSet`・`lambda:GetFunctionConfiguration` を持つ
   - 事後条件: `aws dynamodb scan --consistent-read --select COUNT --no-paginate` で、IdP の主体の一意の行（`sk = "LOGIN"` かつ `pk` が `LOGIN#` で始まる行）だけを数える。1 回の応答は 1 MB までしか読まず、フィルターは読んだ後に掛かるため、応答に `LastEvaluatedKey` がある間は `--exclusive-start-key` に渡して繰り返し、全ページの `Count` を合計する。合計が 1 以上なら投げる。表が無い（`ResourceNotFoundException`）ときは 0 行として通る
   - 副作用: 反映先の DynamoDB への読み取り（`Scan`）
 - `guardUsersTable`
   - 事前条件: `aws` は反映先のアカウントを読める AWS CLI を呼ぶ関数
-  - 事後条件: 次の順で打つ。(1) `aws cloudformation get-template` で反映済みのテンプレートを読む。スタックが無ければ通る。(2) `protectedUsersTableOf` が `null` なら通る。(3) `aws cloudformation describe-change-set` で変更セットを `NextToken` が無くなるまで読む。状態が `CREATE_COMPLETE` でなければ、変更が無いことを理由に `FAILED` になったときだけ通り、ほかは投げる。`usersTableRecreated` が偽なら通る。(4) 反映済みのテンプレートの印の付いた `api-fn` に環境変数 `USERS_TABLE_FROZEN=1` が無ければ、「先に `usersTableFrozen` を真にして反映し、書き込みを止める」と出して投げる。(5) 反映済みの表の物理名を読み、`checkUsersTableEmpty` を打つ
+  - 事後条件: 次の順で打つ。(1) `aws cloudformation get-template` で反映済みのテンプレートを読む。スタックが無ければ通る。(2) `protectedUsersTableOf` が `null` なら通る。(3) `aws cloudformation describe-change-set` で変更セットを `NextToken` が無くなるまで読む。状態が `CREATE_COMPLETE` でなければ、変更が無いことを理由に `FAILED` になったときだけ通り、ほかは投げる。`usersTableRecreated` が偽なら通る。(4) 書き込みが止まっていることを確かめる。反映済みのテンプレートの印の付いた `api-fn` と、`aws lambda get-function-configuration` で読んだ実際の関数の設定の両方に `USERS_TABLE_FROZEN=1` があり、`LastUpdateStatus` が `Successful` で、`LastModified` から `Timeout` の秒数と `FREEZE_SETTLE_MARGIN_MS` を足した時間が過ぎている。次のテンプレートの `api-fn` にも `USERS_TABLE_FROZEN=1` が残る。どれかに外れれば、外れた条件ごとの文（「先に `usersTableFrozen` を真にして反映し、書き込みを止める」「止めた反映から関数のタイムアウトが過ぎるまで待つ」「作り直しの反映では `usersTableFrozen` を真のままにする」）を出して投げる。(5) 反映済みの表の物理名を読み、`checkUsersTableEmpty` を打つ。(6) 呼び出し元は、通った後に変更セットの `ExecutionStatus` が `AVAILABLE` であることを確かめてから実行する
   - 副作用: 反映先の CloudFormation と DynamoDB の読み取り
 - `runDeploy`（`nd-setup deploy`）
   - 事前条件: 確認の値が `diff` のときと同じ
@@ -470,7 +476,10 @@ apps/web/src/
 | `checkUsersTableEmpty` | 読めない | 権限が無い・通信の失敗 | `aws` の失敗 | 止める | 反映の記録へ AWS CLI のエラーの種類だけを出す | 権限を足した後に再実行できる |
 | `guardUsersTable` | 変更セットを作れなかった | 変更が無い以外の理由の `FAILED` | 変更セットの状態 | 止める（実行しない） | 反映の段か `nd-setup deploy` が失敗する | 原因を直して再実行できる |
 | `usersTableRecreated`・`protectedUsersTableOf` | テンプレートを読めない・保護する表を特定できない | 形の違う入力・印の付いた表が 2 つ以上・印の付いた `api-fn` が無い | JSON の形の検査と印の数え | 止める（安全側で真ではなく投げる） | 反映の段か `nd-setup deploy` が失敗する | テンプレートを直して再実行できる |
-| `guardUsersTable` | 書き込みが止まっていない | 作り直しの前に `usersTableFrozen` を真にした反映をしていない | 反映済みの `api-fn` の環境変数 | 止める | 「先に `usersTableFrozen` を真にして反映し、書き込みを止める」 | 止める反映の後に再実行できる |
+| `guardUsersTable` | 書き込みが止まっていない | 作り直しの前に `usersTableFrozen` を真にした反映をしていない | 反映済みの `api-fn` の環境変数と、実際の関数の設定 | 止める | 「先に `usersTableFrozen` を真にして反映し、書き込みを止める」 | 止める反映の後に再実行できる |
+| `guardUsersTable` | 古い設定の実行が残っているかもしれない | 止める反映から関数のタイムアウトと余裕の時間が過ぎていない・設定の更新が `Successful` でない | 関数の設定の `LastModified`・`Timeout`・`LastUpdateStatus` | 止める | 「止めた反映から関数のタイムアウトが過ぎるまで待つ」 | 待った後に再実行できる |
+| `guardUsersTable` | 作り直しの反映が書き込みを再開する | 次のテンプレートで `usersTableFrozen` を偽に戻した | 次のテンプレートの `api-fn` の環境変数 | 止める | 「作り直しの反映では `usersTableFrozen` を真のままにする」 | 設定を直して再実行できる |
+| `runDeploy`・反映の段 | 検査の後に別の反映がスタックを更新した | 並んだ反映 | 変更セットの `ExecutionStatus` が `AVAILABLE` でない・実行の失敗 | 止める（実行しない） | 反映の段か `nd-setup deploy` が失敗する | 変更セットを作り直して、検査からやり直す |
 | `runDeploy` | 検査が投げた | 上のどれか | `guardUsersTable` の例外 | 止める（変更セットを実行しない） | 標準エラーへ理由の 1 行。終了コード `EXIT.USERS_TABLE_GUARD` | 原因を直して `diff` から打ち直す |
 
 ### 内部のデータと定数
@@ -480,6 +489,7 @@ apps/web/src/
 | 保護の印 | 定数 | `infra/lib/naming.ts` | `Metadata` の鍵 `nd:protected-table`、表の値 `users`、関数の値 `users-writer` |
 | `usersTableFrozen` | 設定の値 | `packages/contracts/src/settings.ts`（設定のスキーマの正本。`parseSettings` が読む。`infra/lib/settings-file.ts` は読んだ値を渡すだけ） | 偽。真のとき `AppStack` が `api-fn` へ `USERS_TABLE_FROZEN=1` を渡す。`npm run generate` で設定の JSON Schema（`packages/contracts/schema/settings.schema.json`）と見本（`infra/settings.example.json`）を作り直す |
 | `EXIT.USERS_TABLE_GUARD` | 終了コード | `packages/contracts/data/exit-codes.json`（終了コードの正本）と `packages/contracts/src/exit-codes.ts` の名前の一覧 | 既存の最大のコードの次の番号。意味は「`db-users` を作り直す反映を検査が止めた」、AWS への書き込みは無し。`npm run generate` で `docs/operations/setup.md` の終了コードの表を作り直す |
+| `FREEZE_SETTLE_MARGIN_MS` | 定数 | `infra/lib/deploy-guard.ts` | 60,000。関数のタイムアウトに足す余裕。関数の設定の更新と時計のずれを見込む |
 | `USERS_TABLE_FROZEN` | 環境変数 | `apiEnvNames`（`infra/lib/naming.ts`） | 無し。`1` のとき `defaultApiDeps` は `db-users` への書き込みをすべて 503 `unavailable` にする |
 | `db-users`・`db-teams`・`db-audit`・`db-idempotency`・`api-fn` の名前 | 名前 | `infra/lib/naming.ts` | 既存の名前の組み方に従う。`accounts` と `users-api` の名前は残す |
 
@@ -503,8 +513,8 @@ apps/web/src/
 | `protectedUsersTableOf` | 印の付いた表と関数を返す | 印の付いた表が無ければ `null` | 印の付いた表が 2 つ・印の付いた関数が無いと投げる |
 | `usersTableRecreated` | 変更セットにその論理 ID が無ければ偽・`Modify` で `Replacement` が `False` なら偽・`Remove` なら真（論理 ID を変えた・表を消した・論理 ID と `TableName` を両方変えた）・`Replacement` が `True` なら真（`TableName`・`KeySchema`・`ImportSourceSpecification`・既存の `AttributeDefinitions` の型の変更を写した変更セットの見本で確かめる） | `Replacement` が `Conditional` なら真。印を外しただけの差分は、反映済みの論理 ID で探すので偽。次のテンプレートの `DeletionPolicy` か `UpdateReplacePolicy` が `Retain` でなければ真 | 知らない `Action`・変更の形を読めないと真（偽にしない） |
 | `checkUsersTableEmpty` | 0 行で通る・表が無くても通る。`--consistent-read` を付けて打つ | 1 ページ目が 0 件で `LastEvaluatedKey` があり、2 ページ目に 1 行あれば止まる。渡した物理名（反映済みの値）で走査し、次のテンプレートの名前を使わない | 読めないと止まる |
-| `guardUsersTable` | 作り直さない反映は走査しない・スタックが無ければ通る・変更が無くて `FAILED` の変更セットは通る | 書き込みを止めた反映の後なら走査する | `USERS_TABLE_FROZEN` が無い作り直しは走査の前に止まる |
-| `runDeploy` | 作り直さない反映は、変更セットを作り、検査の後に同じ変更セットを実行する | アプリのスタックを選ばない反映は検査しない | 検査が投げると変更セットを実行せず `EXIT.USERS_TABLE_GUARD`。切り戻し（前の版の合成の結果を渡す反映）で `db-users` が消える差分も止まる |
+| `guardUsersTable` | 作り直さない反映は走査しない・スタックが無ければ通る・変更が無くて `FAILED` の変更セットは通る | 書き込みを止めた反映の後、関数の `LastModified` から `Timeout` と `FREEZE_SETTLE_MARGIN_MS` を足した時間をちょうど過ぎたら走査し、その 1 秒前なら止まる | `USERS_TABLE_FROZEN` が無い作り直しは走査の前に止まる。反映済みのテンプレートにはあるが、実際の関数の設定に無いか `LastUpdateStatus` が `Successful` でないと止まる。次のテンプレートで `USERS_TABLE_FROZEN` を外した作り直しも止まる |
+| `runDeploy` | 作り直さない反映は、変更セットを作り、検査の後に同じ変更セットを実行する。検査の後に変更セットの `ExecutionStatus` が `OBSOLETE` になっていれば実行せずに止まる | アプリのスタックを選ばない反映は検査しない | 検査が投げると変更セットを実行せず `EXIT.USERS_TABLE_GUARD`。切り戻し（前の版の合成の結果を渡す反映）で `db-users` が消える差分も止まる |
 | `defaultApiDeps` | `USERS_TABLE_FROZEN` が無ければ書ける | — | `USERS_TABLE_FROZEN=1` なら `sessions.create` の初回が 503 で、`db-users` に行が増えない |
 | `AppStack` | 合成の差分に古い表を消す行が無い・`db-users` が別の論理 ID・経路が 18・JWT オーソライザーが無い・アプリのクライアントの `CallbackURLs` が、画面のルート URL と `/me/logins/return` の URL の 2 つちょうど | 古い表の論理 ID。合成した `api-fn` の `Timeout`（秒）の 1,000 倍が `IDEMPOTENCY_LEASE_MS` より小さい | 古い表の論理 ID を変えると落ちる。`api-fn` のタイムアウトを `IDEMPOTENCY_LEASE_MS` 以上にすると落ちる |
 
