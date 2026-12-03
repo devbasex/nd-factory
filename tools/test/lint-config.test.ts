@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ESLint, type Linter } from "eslint";
@@ -329,9 +330,9 @@ describe("受け入れ条件 1・5: 画面・apps/api・infra/lib での HTTP �
   });
 });
 
-describe("受け入れ条件 1・5: 生成した画面の呼び出しは経路を形の正本の経路の登録から読む（K2-2・K2-3）", () => {
-  // 生成先（K2-2）。画面の src の規則がそのまま掛かる
-  const GENERATED_PATH = "apps/web/src/generated/calls.ts";
+describe("受け入れ条件 1・5: 生成した画面の呼び出しは経路を形の正本の経路の登録から読む（K2-3）", () => {
+  // ルートごとのクライアントの置き場（画面の設計の「API へ送る部品」）。画面の src の規則がそのまま掛かる
+  const GENERATED_PATH = "apps/web/src/app/operations.ts";
   const generatedCall = (path: string) =>
     [
       'import { httpRoutes } from "@nd-factory/contracts/routes";',
@@ -452,5 +453,110 @@ describe("受け入れ条件 14: 使われなくなった除外の注釈（決�
       filePath: join(ROOT, "apps/api/src/sample.ts"),
     });
     expect(result?.errorCount).toBe(1);
+  });
+});
+
+describe("課題 #92 の受け入れ条件 5・6: fetch という名前のプロパティを読めるのは画面の 4 ファイルだけ", () => {
+  // 画面の設計の「API へ送る部品」の節が許す 4 ファイル
+  const ALLOWED = [
+    "apps/web/src/app/compose.ts",
+    "apps/web/src/sw/service-worker.ts",
+    "apps/web/src/offline/api-transport.ts",
+    "apps/web/src/app/boot.ts",
+  ];
+  const OUTSIDE = ["apps/web/src/sample.ts", "apps/web/src/sample.tsx", "apps/web/src/app/operations.ts", "apps/web/src/offline/send.ts"];
+  const FETCH_RULES = ["no-restricted-globals", "no-restricted-syntax"];
+
+  const fetchHits = async (code: string, path: string) =>
+    (await lint(code, path)).filter((f) => f.ruleId !== null && FETCH_RULES.includes(f.ruleId)).length;
+
+  const banned: { name: string; code: string }[] = [
+    { name: "直の fetch", code: 'export const p = fetch("https://api.example.com");\n' },
+    { name: "window.fetch", code: 'export const p = window.fetch("https://api.example.com");\n' },
+    { name: "self.fetch", code: 'export const p = self.fetch("https://api.example.com");\n' },
+    { name: "globalThis.fetch", code: 'export const p = globalThis.fetch("https://api.example.com");\n' },
+    { name: "大域のオブジェクトからの分割代入", code: "const { fetch: send } = window;\nexport const s = send;\n" },
+    { name: "別の名前の変数で受けてからの .fetch", code: "const win = window;\nexport const s = win.fetch;\n" },
+    { name: "引数で受けてからの .fetch", code: "export const send = (win: Window) => win.fetch;\n" },
+    { name: "関数の引数の分割代入 { fetch }", code: 'export function send({ fetch }: Window) {\n  return fetch("https://api.example.com");\n}\n' },
+    { name: "関数の引数の分割代入 { fetch: send }", code: "export function request({ fetch: send }: Window) {\n  return send;\n}\n" },
+    { name: '["fetch"] での読み出し', code: 'export const send = (win: Window) => win["fetch"];\n' },
+    { name: "Reflect.get の文字列", code: 'export const send = (win: Window) => Reflect.get(win, "fetch") as unknown;\n' },
+  ];
+
+  for (const c of banned) {
+    it(`${c.name}は、4 ファイルの外の画面のソースで誤りになる`, async () => {
+      for (const path of OUTSIDE) {
+        expect(await fetchHits(c.code, path), path).toBeGreaterThan(0);
+      }
+    });
+  }
+
+  it("宣言と代入の外の分割代入（for-of・catch・入れ子・文字列のキー）も誤りになる", async () => {
+    const codes = [
+      "export function f(list: Window[]) {\n  for (const { fetch: send } of list) return send;\n  return null;\n}\n",
+      "export function f() {\n  try {\n    return null;\n  } catch ({ fetch: send }) {\n    return send;\n  }\n}\n",
+      "export const f = ({ win: { fetch: send } }: { win: Window }) => send;\n",
+      'export const f = ({ "fetch": send }: Window) => send;\n',
+    ];
+    for (const code of codes) {
+      expect(await fetchHits(code, "apps/web/src/sample.ts"), code).toBeGreaterThan(0);
+    }
+  });
+
+  it("画面の src の外（テスト・スキーマの正本・apps/api）では、.fetch の読み出しは誤りにならない", async () => {
+    const code = "export const send = (deps: { fetch: typeof fetch }) => deps.fetch;\n";
+    for (const path of ["apps/web/test/sample.test.ts", "packages/contracts/src/sample.ts", "apps/api/src/sample.ts"]) {
+      expect(await lint(code, path), path).toEqual([]);
+    }
+  });
+
+  it("4 ファイルの外でも、fetch という名前のキーの定義と型の位置の文字列は誤りにならない", async () => {
+    const code = [
+      "export const deps = (f: typeof fetch) => ({ fetch: f });",
+      'export const quoted = (f: typeof fetch) => ({ "fetch": f });',
+      'export type Sender = Pick<Window, "fetch">;',
+      'export type Send = Window["fetch"];',
+      "",
+    ].join("\n");
+    for (const path of OUTSIDE) {
+      expect(await lint(code, path), path).toEqual([]);
+    }
+  });
+
+  it("4 ファイルの今の中身は、除外の注釈なしで誤りが 0 件", async () => {
+    const results = await repoLint.lintFiles(ALLOWED.map((p) => join(ROOT, p)));
+    expect(results.map((r) => r.messages)).toEqual(ALLOWED.map(() => []));
+    for (const path of ALLOWED) {
+      expect(readFileSync(join(ROOT, path), "utf8"), path).not.toContain("eslint-disable");
+    }
+  });
+
+  it("4 ファイルでは、受け取ったものの .fetch と分割代入と文字列 fetch は誤りにならない", async () => {
+    const code = [
+      "export const send = (win: Window) => win.fetch;",
+      "export const pick = ({ fetch: f }: Window) => f;",
+      'export const get = (win: Window) => win["fetch"];',
+      'export const type = "fetch";',
+      "",
+    ].join("\n");
+    for (const path of ALLOWED) {
+      expect(await lint(code, path), path).toEqual([]);
+    }
+  });
+
+  it("4 ファイルでも、直の fetch と window・self・globalThis からの参照と分割代入は誤りになる", async () => {
+    for (const path of ALLOWED) {
+      for (const c of banned.slice(0, 5)) {
+        expect(await fetchHits(c.code, path), `${path}: ${c.name}`).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it("経路の直書き・料金プランの名前・横断の部品の選び方は、4 ファイルにも 4 ファイルの外にも掛かる", async () => {
+    const code = 'export const d = new Date();\nexport const path = "/v1/users";\nexport const p = "Acme Pro";\n';
+    for (const path of [...ALLOWED, "apps/web/src/sample.ts", "apps/web/src/sample.tsx"]) {
+      expect(await ruleHits(code, path, "no-restricted-syntax", planLinter()), path).toBe(3);
+    }
   });
 });

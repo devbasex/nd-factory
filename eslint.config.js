@@ -152,6 +152,30 @@ const boundarySyntax = [
   { selector: "Property[key.value='ConditionExpression']", message: `条件つきの書き込み${BOUNDARY}` },
 ];
 
+/**
+ * 画面の src のうち、`fetch` という名前のプロパティを読んでよいファイル。起動の組み立てと Service Worker は大域の `fetch` を読み、
+ * 送信の口と起動は渡された関数を読む。画面の設計の「API へ送る部品」の節と同じ一覧にする
+ */
+const WEB_FETCH_FILES = [
+  "apps/web/src/app/compose.ts",
+  "apps/web/src/sw/service-worker.ts",
+  "apps/web/src/offline/api-transport.ts",
+  "apps/web/src/app/boot.ts",
+];
+
+/**
+ * `fetch` という名前のプロパティの読み出しを落とす選び方。どの値のプロパティかを見分けないので、大域のオブジェクトを別の名前の
+ * 変数や引数で受けても落ちる。分割代入は親のノードを限らず、関数の引数・`for-of`・`catch` で受ける形も落とす。
+ * 文字列の `"fetch"` は `Reflect.get` などのために落とし、型の位置とプロパティのキー（定義）は落とさない
+ */
+const fetchPropertySyntax = [
+  "MemberExpression[computed=false][property.name='fetch']",
+  "MemberExpression[computed=true][property.value='fetch']",
+  "ObjectPattern > Property[computed=false][key.name='fetch']",
+  "ObjectPattern > Property[key.value='fetch']",
+  "Literal[value='fetch']:not(TSLiteralType > Literal):not(Property > Literal.key)",
+].map((selector) => ({ selector, message: `外部の呼び出し${BOUNDARY}。画面は画面の通信の部品を通して送る` }));
+
 /** 画面・`apps/api`・`infra/lib` で経路の直書きを落とす選び方（I14・K2-2・K2-3）。`\x2F` は `/` */
 const ROUTE_MESSAGE = "HTTP の経路は形の正本の経路の登録の書き出しからだけ読む（I14）";
 const routeSyntax = [
@@ -227,8 +251,9 @@ export function buildConfig({ planNames }) {
     { files: WEB_SRC, languageOptions: { globals: { window: "readonly", self: "readonly" } } },
     // Node.js の大域のオブジェクトを知らせ、`global.console` と `global.fetch` も `checkGlobalObject` で落とす
     { files: [...API_SRC, ...OTHER_APP_SRC], languageOptions: { globals: { global: "readonly" } } },
-    // 画面: 横断の部品・料金プランの名前・経路
-    { files: WEB_SRC, rules: syntax(boundarySyntax, plan, routeSyntax) },
+    // 画面: 横断の部品・料金プランの名前・経路。`fetch` という名前のプロパティは許す 4 ファイルの外で落とす
+    { files: WEB_SRC, ignores: WEB_FETCH_FILES, rules: syntax(boundarySyntax, plan, routeSyntax, fetchPropertySyntax) },
+    { files: WEB_FETCH_FILES, rules: syntax(boundarySyntax, plan, routeSyntax) },
     // apps/api: 横断の部品・経路（*.tsx は画面の外の TSX も）
     { files: onlyTs(API_SRC), rules: syntax(boundarySyntax, routeSyntax) },
     { files: onlyTsx(API_SRC), rules: syntax(boundarySyntax, routeSyntax, tsxOutsideWebSyntax) },
