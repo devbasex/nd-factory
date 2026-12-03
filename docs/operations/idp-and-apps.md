@@ -84,6 +84,13 @@ GitHub でのサインインは任意である。設定のファイルに `login
 
 ### 順序
 
+下の 1 と 6 でアプリのスタックを反映する経路は、使い方で違う。
+
+| 使い方 | アプリのスタックの反映 |
+| --- | --- |
+| 反映のパイプラインを使う運用する環境 | [settings.md の「運用する環境で設定を変える」](settings.md#運用する環境で設定を変える) に従い、反映のパイプラインで反映する。設置のコマンドでアプリのスタックを直に反映しない |
+| 自分で設置する人 | 設置のコマンドの `diff` と `deploy` で反映する |
+
 1. 設定のファイルの `login` に、`client_id` を書かずに `github` を置き、アプリのスタックを反映する。器 `<prefix>/<environment>/github-oauth` が自動で作った値で作られる。`signing_keys` と `active_signing_key` は `login.github` を書くときに必須で、枠の名前は小文字の英数字で 1〜16 文字にする
 
    ```json
@@ -97,17 +104,26 @@ GitHub でのサインインは任意である。設定のファイルに `login
 3. GitHub の組織の設定の「Developer settings > OAuth Apps」で新しい App を作る。作るのは組織の持ち主である
    - Homepage URL: 画面の配信の URL
    - Authorization callback URL: 2 で控えた URL
-4. client secret を作り、器へ入れる。secret は作った時の 1 回だけ表示されるため、画面を閉じる前に入れる。secret を設定のファイルとリポジトリに書かない
+4. client secret を作り、器へ入れる。secret は作った時の 1 回だけ表示されるため、画面を閉じる前に入れる。secret を設定のファイルとリポジトリに書かない。コマンドの引数に secret を直に書くと、シェルの履歴とプロセスの引数に残る。次のまとまりをそのまま貼り、`client secret:` と出てから secret を貼って Enter を押す（入力は画面に出ない）。secret は自分だけが読める一時のファイルを通して器へ渡り、ファイルはコマンドの終わりに消える
 
    ```bash
-   aws secretsmanager put-secret-value --profile <profile> \
-     --secret-id <prefix>/<environment>/github-oauth \
-     --secret-string '<client secret>'
+   (
+     umask 077
+     file=$(mktemp) || exit 1
+     trap 'rm -f "$file"' EXIT
+     printf 'client secret: '
+     IFS= read -rs secret
+     echo
+     [ -n "$secret" ] || { echo '入力が空のため中止した' >&2; exit 1; }
+     printf '%s' "$secret" > "$file"
+     aws secretsmanager put-secret-value --profile <profile> \
+       --secret-id <prefix>/<environment>/github-oauth \
+       --secret-string "file://$file"
+   )
    ```
 
-   シェルの履歴に残したくなければ、`--secret-string file://<一時のファイル>` で渡し、渡した後にファイルを消す
 5. 下の「器の値を確かめる」を通す
-6. 確かめが通ったときだけ、設定のファイルの `login.github` に `"client_id": "<OAuth App の client ID>"` を足し、`diff` と `deploy` を打ち直す。仲介・IdP `github`・署名の鍵が作られる
+6. 確かめが通ったときだけ、設定のファイルの `login.github` に `"client_id": "<OAuth App の client ID>"` を足し、上の表の経路でアプリのスタックを反映し直す。仲介・IdP `github`・署名の鍵が作られる
 
 ### 器の値を確かめる
 
