@@ -78,7 +78,7 @@ apps/web/src/
 
 ### 関数の仕様
 
-この節の「ログインの組」は利用者と IdP のアカウントの対応を持つ行、「一意の行」は同じ IdP のアカウントを 2 人の利用者に結ばせない行、「対応の行」は Cognito の `sub` から利用者を引く行、「流れの行」はログインをつなぐ操作の進み具合を持つ行である（[データの文書](../docs/design/data.md)の行の名前）。`dispatch` は、認証・認可・冪等キー・操作の記録・書き込みの確定を行う #2 の振り分けの部品である。
+この節の「ログインの組」は利用者と IdP のアカウントの対応を持つ行、「一意の行」は同じ IdP のアカウントを 2 人の利用者に結ばせない行、「対応の行」は Cognito の `sub` から利用者を引く行、「流れの行」はログインをつなぐ操作の進み具合を持つ行、「取り消しの行」はセッションを取り消したことを持つ行（セッションの取り消しの行）である（[データの文書](../docs/design/data.md)の行の名前）。`dispatch` は、認証・認可・冪等キー・操作の記録・書き込みの確定を行う #2 の振り分けの部品である。
 
 型の定義: `UserModuleDeps = { cognito: CognitoAdmin; clock: Clock; config: UserModuleConfig }`。`UserModuleConfig` は、`api-fn.ts` が環境変数から 1 回組む設定である。持つ項目と、環境変数の名前・値の形は、「内部のデータと定数」の表が決める。
 
@@ -200,7 +200,7 @@ apps/web/src/
 | `sessionsCreateHandler` | 初回・2 回目・付け替えの 3 つ | 冪等キーの送り直しで行が増えない | `already_linked`・`state_mismatch` |
 | `loginsDeleteHandler` | 3 行が消え `login_count` が減る | `login_count` が 2 と 1 | Cognito の失敗は 503 で行が変わらない。利用者が無ければ残る 2 つを呼ばない。並んだ 2 つの外しで 1 つ残る |
 | `loginsCreateHandler` | 交換で `verified`、確定で 3 行と `login_count` | `LOGIN_LINK_TTL_MS` の境 | 別のセッションからの送り直しは `link_invalid`。メール無しは `account_unidentifiable` |
-| `usersGetHandler`・`usersUpdateHandler` | 一覧と更新 | 33 字の呼び名・空の時刻帯 | 古い `version` は 409 |
+| `usersGetHandler`・`usersUpdateHandler` | 一覧と更新 | 33 字の呼び名と空の時刻帯は `item_invalid` | 古い `version` は 409 |
 | `createAuthReaders` | 3 つの読み | 取り消しの行の TTL 後も行があれば返す | 表に届かないと投げる |
 
 ## チームのモジュール
@@ -305,7 +305,7 @@ apps/web/src/
 | `emailMatches` | 大文字小文字が違っても一致 | 検証済みが偽のログインだけの人 | 一致しない・ログインが無い |
 | `invitationsAcceptHandler` | 席と受けた印が書かれる | 期限の境 | 一致しないと 404・3 つの 409・同時の 2 つで 1 つだけ受ける。相手でない人が、受け済み・取り下げ済み・期限切れの招待で 404 になる（409 にならない） |
 | `seatsUpdateHandler`・`seatsDeleteHandler` | 変更・削除 | 持ち主が 2 人から 1 人になる | 最後の持ち主の 409・2 人が互いを外しても 1 人残る・席の無い人は 404 |
-| `teamsCreateHandler` | チームの行と持ち主の席 | 名前 100 字 | 名前が空 |
+| `teamsCreateHandler` | チームの行と持ち主の席 | 名前 100 字は作れる | 名前が空 |
 | `createSeatsOf` | 席を役割つきで返す | 席が無ければ空 | 表に届かないと投げる |
 
 ## Cognito の管理ポートと `verifyLoginToLink`
@@ -389,7 +389,7 @@ apps/web/src/
 
 | 関数 | 失敗 | 原因 | 検出する場所 | 扱い | 利用者に見える出力と終了コード | 後始末と再実行の可否 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `checkUsersTableEmpty` | 1 行以上ある | 実際の利用者がいる | 数えた結果 | 止める（`Error` を投げ、反映しない） | 反映の記録へ「`db-users` に利用者の行がある」と出し、反映の段が失敗する | 何も変えない。移行の手順を済ませるまで再実行しても止まる |
+| `checkUsersTableEmpty` | 1 行以上ある | 実際の利用者がいる | 数えた結果 | 止める（`Error` を投げ、反映しない） | 反映の記録へ「`db-users` に利用者の行がある」と出し、反映の段が失敗する | 何も変えない。Pull Request の本文の「移行の手順」（要求仕様書の非機能の「移行性」が決める反映の順）を済ませるまで、再実行しても止まる |
 | `checkUsersTableEmpty` | 読めない | 権限が無い・通信の失敗 | `aws` の失敗 | 止める | 反映の記録へ AWS CLI のエラーの種類だけを出す | 権限を足した後に再実行できる |
 | `usersTableRecreated` | テンプレートを読めない | 形の違う入力 | JSON の形の検査 | 止める（安全側で真ではなく投げる） | 反映の段が失敗する | 再実行できる |
 
@@ -425,6 +425,8 @@ apps/web/src/
 
 満たす決定: 決定 8・9、受け入れ条件 19〜21・39〜41・44。サインアウトと外しの各段の中身は [画面の文書](../docs/design/screens.md#サインアウトで消す)が持ち、ここは関数の分け方と判定だけを決める。
 
+この節の「控え」は、サインインの後に端末の IndexedDB へ置くログインの控え（利用者の ID とリフレッシュの期限。`readSession` が返す値）である。
+
 ### 関数の仕様
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
@@ -433,7 +435,7 @@ apps/web/src/
 | `boot` | `apps/web/src/app/boot.ts` | 変更 | `(deps: BootDeps) => Promise<BootState>` | token をメモリだけに置き、`createSession` が成功した後に `confirmSignin` で控えを置き、`users.get` へ進む。古い控えは読まずに消す |
 | `confirmSignin` | `apps/web/src/offline/login-store.ts` | 変更 | `(userId: string) => Promise<void>` | 控えに `form_version` を書く |
 | `readSession` | `apps/web/src/offline/login-store.ts` | 変更 | `() => Promise<{ userId: string; refreshExpiresAt: number } \| null>` | `form_version` が今の版と違う控えを、読まずに消して `null` を返す |
-| `unlinkOutcomeOf` | `apps/web/src/offline/unlink-outcome.ts` | 新設 | `(first: UnlinkFirstResponse) => { stage: "check_session" \| "sent"; reason: string \| null }` | 照合（再起動の後に同じ冪等キーで `logins.delete` を送り直す動き）で最初に受けた応答から、段（`check_session` は `logins.delete` を送らず `users.get` で確かめる段、`sent` は `logins.delete` を送った段）とフラグの段と `unlink_reason` を決める |
+| `unlinkOutcomeOf` | `apps/web/src/offline/unlink-outcome.ts` | 新設 | `(first: UnlinkFirstResponse) => { stage: "check_session" \| "sent"; reason: string \| null }` | 照合（再起動の後に同じ冪等キーで `logins.delete` を送り直す動き）で最初に受けた応答から、フラグに書く段（`stage`。`check_session` は `logins.delete` を送らず `users.get` で確かめる段、`sent` は `logins.delete` を送った段）と、フラグの `unlink_reason` に書く理由（`reason`）を決める |
 | `resumeActionOf` | `apps/web/src/offline/unlink-outcome.ts` | 新設 | `(flag: { stage: "check_session" \| "sent" }) => "check_session" \| "resend_unlink"` | 再開の最初の動きを、フラグの段だけで決める |
 | `readFlag` | `apps/web/src/offline/signout-flag.ts` | 新設 | `() => Promise<SignoutFlag \| null>` | 途中のフラグを読む |
 | `updateFlag` | `apps/web/src/offline/signout-flag.ts` | 新設 | `(update: (flag: SignoutFlag) => SignoutFlag) => Promise<SignoutFlag>` | 段・`unlink_reason`・結果を 1 回の書き込みで更新する |
@@ -507,9 +509,9 @@ apps/web/src/
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
 | `createSession` | 200 で利用者の行を返す | 同じ冪等キーの送り直し | 401 は `unauthorized`・409・503 は `error` |
-| `boot` | `sessions.create` の後にだけ控えが置かれる | 控えの `form_version` が違う | 古い控えと `sessionStorage` の控えを読まずに消す。ダミーの応答を読まない |
+| `boot` | `sessions.create` の後にだけ控えが置かれる | 控えの `form_version` が違う | 古い控えと `sessionStorage` の控えを読まずに消す。これまで画面が読んでいたダミーの応答（#28 が置いた仮の応答）を読まない |
 | `readSession` | 今の版の控えを返す | 版の列が無い控え | 古い版は消して `null` |
-| `unlinkOutcomeOf`・`resumeActionOf` | 上の表の 5 行と、409 `in_progress`・429・503・通信の失敗 | 422 は理由を持たない | 理由を持つ条件が 1 か所だけ（応答の種類ごとの分岐を足すと落ちる） |
+| `unlinkOutcomeOf`・`resumeActionOf` | 上の表の 5 行と、409 `in_progress`・429・503・通信の失敗 | 422 は理由を持たない | 理由を持つのが 409 `state_mismatch`・409 `version_mismatch`・404 の 3 つだけで、ほかの応答はすべて理由を持たない（理由を決める所を 1 か所に保つ。応答の種類ごとの分岐を足すと落ちる） |
 | `updateFlag` | 段と理由が 1 回で書かれる | 錠を持たないと拒む | 書けなければ段を進めない |
 | `runUnlinkCurrent` | 外しの成功 | 照合の途中でタブを閉じて再開 | 再開の後の 401 `session_ended` でも `unlink_result` は「外れなかった」のまま理由を告知へ渡す |
 | `link-flow` の 3 つ | 開始・戻り・確定 | `state` の不一致 | 拒否の戻り・`code` の欠け・確定の 409 |
