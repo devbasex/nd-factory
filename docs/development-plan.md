@@ -35,8 +35,6 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 
 | 段 | 作業 | 課題 | 題 | 先に要る作業 | 触る場所 | 備考 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `ci-parallel` | [#310](https://github.com/devbasex/nd-factory/issues/310) | CI: e2e・check・leak-check を分けて並列に実行し、必須のチェックがそろうまでを 5 分以内にする | 無し | ci・tools・web | 優先度が高い（持ち主、2026-12-01）。開発の基盤の作業で、段の受け入れ条件には含まれない。すべての Pull Request の CI の待ちを縮める。触る場所が重なる作業は、この後に流す |
-| 1 | `transport` | [#92](https://github.com/devbasex/nd-factory/issues/92) | 設計: 生成した画面の呼び出しが送る通信の部品の置き場と送り先が決まっていない | 無し | contracts・core・web<br>platform.md・detail.md | — |
 | 1 | `github-idp` | [#86](https://github.com/devbasex/nd-factory/issues/86) | GitHub のサインイン: Cognito が GitHub を OIDC の IdP として直に受けられないため、仲介する OIDC の IdP を決める | 無し | api・infra<br>platform.md・api.md | — |
 | 1 | `sessions-design` | [#106](https://github.com/devbasex/nd-factory/issues/106) | 設計（logins.delete）: 同時の外しで最後のログインの Cognito の利用者を消し、作り直した利用者にも作用し得る | 無し | core・web<br>api.md・data.md・detail.md・screens.md | — |
 | 1 | `sessions-design` | [#107](https://github.com/devbasex/nd-factory/issues/107) | 設計（sessions.create の newcomer）: 確定と保存済みの成功の返しでセッションの取り消しを照らさない | 同じ作業 | 同じ作業 | — |
@@ -49,7 +47,7 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 | 1 | `projects-design` | [#144](https://github.com/devbasex/nd-factory/issues/144) | プロジェクトの設定: リポジトリを外す操作で主リポジトリを外す要求を拒む規定が、API とデータの設計に無い | 無し | contracts<br>api.md・data.md・screens.md | — |
 | 1 | `projects-design` | [#259](https://github.com/devbasex/nd-factory/issues/259) | プロジェクトの画面: GitHub App を入れる流れと「スプリントが止まりきっていない」の表示に要る形と理由のコードが設計に無い | 同じ作業 | 同じ作業 | — |
 | 1 | `cdn-rewrite` | [#177](https://github.com/devbasex/nd-factory/issues/177) | 画面の配信: 画面のルートを直に開いても画面が出るよう、CloudFront Function で index.html に書き換える（決定 141） | 無し | infra | — |
-| 1 | `users-teams` | [#4](https://github.com/devbasex/nd-factory/issues/4) | 利用者とチーム: Google か GitHub でサインインし、チームを作って人を招ける | `transport`、`github-idp`、`sessions-design`、`items-design`、`teams-design` | contracts・core・api・web・infra | 段 1〜4 の間、ログインの後に最初に開く画面をどう見せるかを、この課題の設計で決める。[全体の設計の決定 4](design/decisions.md#決定-4-手元の-claude-code-と同じく会話しながら開発を進められるようログインの後に最初に開く画面を-ai-のオーガナイザーの一覧と最後に開いた会話にする) の画面は、段 5 まで実際のデータで出せない |
+| 1 | `users-teams` | [#4](https://github.com/devbasex/nd-factory/issues/4) | 利用者とチーム: Google か GitHub でサインインし、チームを作って人を招ける | `github-idp`、`sessions-design`、`items-design`、`teams-design` | contracts・core・api・web・infra | 段 1〜4 の間、ログインの後に最初に開く画面をどう見せるかを、この課題の設計で決める。[全体の設計の決定 4](design/decisions.md#決定-4-手元の-claude-code-と同じく会話しながら開発を進められるようログインの後に最初に開く画面を-ai-のオーガナイザーの一覧と最後に開いた会話にする) の画面は、段 5 まで実際のデータで出せない |
 | 1 | `screen-session` | [#196](https://github.com/devbasex/nd-factory/issues/196) | 画面の基盤の続き: ログインの切り替え・Retry-After の公開・枠の細部を、#4 と設計の後に仕上げる | `users-teams` | contracts・web・infra | 端末に残すログインのキャッシュを暗号化した保存先へ移す。#4 の呼び出しと同じリリースで切り替える |
 | 1 | `projects` | [#5](https://github.com/devbasex/nd-factory/issues/5) | プロジェクトとリポジトリ: プロジェクトを作ってチームへ割り当て、リポジトリを登録できる | `users-teams`、`projects-design`、`items-design` | contracts・core・api・web・infra | F6（割り当てを移す・閉じる）は #285 が受ける |
 | 2 | `exec-design` | [#33](https://github.com/devbasex/nd-factory/issues/33) | 全体の設計: GitHub の token の失効に要る token の値をサービスが持つかが決まっていない | 無し | tools<br>execution.md・api.md・data.md・platform.md | — |
@@ -129,7 +127,7 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 
 | 段 | 見込みの並列度 | 同時に流せる作業の例 |
 | --- | --- | --- |
-| 1 | 2 | `ci-parallel`、`cdn-rewrite` |
+| 1 | 2 | `teams-design`、`cdn-rewrite` |
 | 2 | 2 | `progress-db`、`dispatch-design` |
 | 3 | 1 | 無し（1 つずつ） |
 | 4 | 1 | 無し（1 つずつ） |
