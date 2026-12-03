@@ -210,7 +210,8 @@
           "kind": "manual",
           "trigger": "設置する人が npm run nd-setup -- diff の差分と確認の値を読み、npm run nd-setup -- deploy --confirm <確認の値> で反映する。このリポジトリのデプロイの工程では打たない",
           "versioned": false,
-          "manual_reason": "設置する人が自分の AWS で差分を読んで反映するため"
+          "manual_reason": "設置する人が自分の AWS で差分を読んで反映するため",
+          "production": false
         }
       ]
     },
