@@ -34,7 +34,7 @@ graph TD
 - 秘密の値（GitHub の client secret・署名の秘密鍵）は、リポジトリ・合成したテンプレート・CI の記録・ログに置かない（[AGENTS.md](../AGENTS.md) の「秘密とインフラの値を置かない」）
 - AWS の資源は反映のパイプラインか設置のコマンドでだけ変える（MVV の P1）。署名の鍵の差し替えもこの経路で行う
 - CI は AWS の資格情報を持たない。利用者プール・GitHub との往復は、検証環境へ反映した後に手で確認する（要求の前提 4）
-- この課題は、決めた形を API とインフラに作るところまでを行う（要求の前提 1）。画面のサインインの選択肢と自分の設定の画面のつなぐ候補は、#4 の決定 7 が画面の設定の値 `idps` から作る
+- この課題は、決めた形を API とインフラに作るところまでを行う（要求の前提 1）。画面のサインインの選択肢と自分の設定の画面のつなぐ候補は、この課題では作らず、#4 の実装が画面の設定の値 `idps` から作る（#4 の設計の決定 7）。受け入れ条件 10 のサインインの画面と、条件 13 の自分の設定の画面は、#4 の実装が満たす。これは要求の対象範囲にあった「画面に GitHub を出すこと」を #4 へ移す変更なので、要求仕様書にも変更を残し、このプロジェクトの持ち主が設計承認ゲートで承認する
 - 例とテストの値は作り物（アカウント `123456789012`・リージョン `us-west-2`・接頭辞 `acme`・メール `ops@example.com`）だけを使う
 
 ## 解き方の全体像
@@ -52,8 +52,8 @@ graph LR
 
 この設計では、次の形にする。
 
-- 利用者プールは、Google に加えて、名前 `github` の OIDC の IdP として GitHub のサインインの仲介を受ける。仲介は、設定のファイルに `login.github.client_id` を書いた設置にだけ合成する。書かない設置は今と同じく Google だけになる
-- 仲介は、発見の文書・認可・token・userInfo・公開鍵の 5 つの端点を API の HTTP API の `/idp/github/` の下に持つ別の関数である。認可コードと access token は GitHub のものを通し、仲介は ID token への署名と属性の組み立てだけを足す。使った認可コードは、印を `db-users` に書いて 2 回目を拒む
+- 利用者プールは、Google に加えて、名前 `github` の OIDC の IdP として GitHub のサインインの仲介を受ける。仲介・IdP `github`・署名の鍵は、設定のファイルに `login.github.client_id` を書いた設置にだけ合成する。`client_id` を書かない設置のサインインの手段は、今と同じく Google だけになる。`login.github` を書いて `client_id` をまだ書かない設置には、client secret を入れる先の秘密の値の入れ物 `github-oauth` だけを足す
+- 仲介は、発見の文書・認可・token・userInfo・公開鍵の 5 つの端点を API の HTTP API の `/idp/github/` の下に持つ別の関数である。認可コードと access token は GitHub のものを通し、仲介は ID token への署名と属性の組み立てだけを足す。GitHub との交換に成功した認可コードは、印を `db-users` に書いて 2 回目に ID token を出さない
 - ID token の主体（`sub`）は GitHub の数値の利用者 ID にし、メールアドレスとそれが検証済みかは GitHub の主のメールアドレスの値をそのまま渡す。利用者プールの `identities` には、IdP の名前 `github` と GitHub の数値の利用者 ID が入る
 - 署名の鍵は KMS の非対称の鍵で、設定のファイルの鍵の枠ごとにスタックが作る。差し替えは、枠を足す・署名に使う枠を移す・古い枠を外す、の 3 回の反映で行い、その間は新旧の公開鍵を公開し続ける
 - ログインをつなぐ流れで利用者プールが送る `prompt=login` を、仲介は GitHub の `prompt=select_account` に変えて渡す。これで GitHub にアカウントの選び直しの画面を出させる
@@ -66,7 +66,7 @@ graph LR
 | 仲介の関数の入口（`apps/api/src/entries/github-idp-fn.ts`。新設） | 環境変数から設定（発行者の URL・GitHub の client ID・利用者プールの戻り先・鍵の枠）を読み、ポートの中身（外部の呼び出しの部品 `outbound`・KMS・DynamoDB）を渡して処理を呼ぶ |
 | 使った認可コードの印の行（`packages/contracts/src/rows/users.ts`） | `db-users` の新しい行の形と鍵 |
 | 設定の形（`packages/contracts/src/settings.ts`） | `login.github`（`client_id`・`signing_keys`・`active_signing_key`） |
-| アプリのスタック（`infra/lib/app-stack.ts`） | `github-oauth` の秘密の値の入れ物、署名の鍵の枠ごとの KMS の鍵、仲介の関数と 5 つの経路、利用者プールの OIDC の IdP `github`、画面のアプリのクライアントの許す IdP |
+| アプリのスタック（`infra/lib/app-stack.ts`） | `login.github` があれば `github-oauth` の秘密の値の入れ物。さらに `login.github.client_id` があれば、署名の鍵の枠ごとの KMS の鍵、仲介の関数と 5 つの経路とその呼び出しの頻度の上限、利用者プールの OIDC の IdP `github`、画面のアプリのクライアントの許す IdP への追加 |
 | 足りない設定の一覧（`infra/setup/missing-settings.ts`） | `login.github` があり `client_id` が無い設置へ、GitHub の OAuth App を作る手順を示す |
 
 配置は次のとおりである。仲介は API の関数（`api-fn`）と別の関数にし、権限と同時実行の枠を分ける（決定 6）。
@@ -114,13 +114,13 @@ erDiagram
 | --- | --- | --- | --- |
 | `pk` | 文字列 | 許さない | `GHCODE#` に、利用者プールが送った認可コードの SHA-256 の 16 進をつないだ値 |
 | `sk` | 文字列 | 許さない | 定数 `GHCODE` |
-| `used_at` | 文字列（ISO 8601、UTC） | 許さない | token の端点が初めてこのコードを受けた時刻 |
+| `used_at` | 文字列（ISO 8601、UTC） | 許さない | このコードの GitHub との交換に初めて成功し、印を書いた時刻 |
 | `expire_at` | 数（UNIX 秒） | 許さない | TTL。`used_at` に 15 分を足した時刻。GitHub の認可コードの寿命 10 分（STD3）より長くする |
 | `schema_version` | 数 | 許さない | 共通の列 |
 
 | 機能 | GHCODE の行 |
 | --- | --- |
-| token の端点で認可コードを交換する | C（無いときだけ書く。あれば交換しない） |
+| token の端点で認可コードを交換する | C（GitHub との交換に成功した後に、無いときだけ書く。あれば ID token を出さない） |
 | ほかの端点 | — |
 
 - 時系列の扱い: 行は書いた後に変えず、TTL で消える。使ったことの印は 15 分を過ぎれば要らない（GitHub がコードを受けない）ので、過去を残さない
@@ -135,17 +135,25 @@ erDiagram
 | --- | --- | --- | --- | --- |
 | `GET /idp/github/.well-known/openid-configuration` | 人が確認するとき（利用者プールは使わない。決定 6） | 無し | 200。`issuer`・4 つの端点の URL・`response_types_supported: ["code"]`・`subject_types_supported: ["public"]`・`id_token_signing_alg_values_supported: ["RS256"]`・`token_endpoint_auth_methods_supported: ["client_secret_post"]`・`claims_supported: ["sub","email","email_verified"]` | — |
 | `GET /idp/github/authorize` | ブラウザー（利用者プールが送る） | `response_type`・`client_id`・`redirect_uri`・`state`・`scope`・任意の `prompt`・任意の `code_challenge` と `code_challenge_method` | 302 で `https://github.com/login/oauth/authorize` へ。`client_id`・`redirect_uri`・`state` はそのまま、`scope` は `user:email`。`prompt` に `login` か `select_account` があれば `prompt=select_account` を足す（決定 5）。`code_challenge` はあれば渡す | `client_id` が設定と違う、または `redirect_uri` が利用者プールの戻り先（`<ログインのドメイン>/oauth2/idpresponse`）と違う: 400 で止め、どこへも送らない。`response_type` が `code` でない: 戻り先へ `error=unsupported_response_type` と `state` を付けて 302 |
-| `POST /idp/github/token` | 利用者プール | フォームの本文で `grant_type`・`code`・`redirect_uri`・`client_id`・`client_secret`・任意の `code_verifier` | 200 と `Cache-Control: no-store`。`access_token`（GitHub の token）・`token_type: "Bearer"`・`id_token`・`scope: "openid"` | 400 と RFC 6749 の誤りの本文。`grant_type` が違う: `unsupported_grant_type`。`client_id` が設定と違う・`client_secret` が無い・GitHub が client の認証を拒んだ: `invalid_client`。`redirect_uri` が戻り先と違う・印の行が既にある・GitHub がコードを拒んだ（使用済み・期限切れ・不正）: `invalid_grant`。GitHub か KMS か `db-users` の表に届かない: 503 と `temporarily_unavailable`。どの失敗も ID token を出さない |
+| `POST /idp/github/token` | 利用者プール | フォームの本文で `grant_type`・`code`・`redirect_uri`・`client_id`・`client_secret`・任意の `code_verifier` | 200 と `Cache-Control: no-store`。`access_token`（GitHub の token）・`token_type: "Bearer"`・`id_token`・`scope: "openid"` | 400 と RFC 6749 の誤りの本文。`grant_type` が違う: `unsupported_grant_type`。`client_id` が設定と違う・`client_secret` が無い・GitHub が client の認証を拒んだ: `invalid_client`。`redirect_uri` が戻り先と違う・GitHub がコードを拒んだ（使用済み・期限切れ・不正）・GitHub との交換は成功したが印の行が既にある: `invalid_grant`。GitHub か KMS か `db-users` の表に届かない: 503 と `temporarily_unavailable`。どの失敗も ID token を出さない。印の行は、GitHub との交換に成功したときだけ書く |
 | `GET /idp/github/userinfo` | 利用者プール | `Authorization: Bearer <GitHub の token>` | 200。`sub`（GitHub の数値の利用者 ID の 10 進の文字列）・`email`・`email_verified`。主のメールアドレスが無ければ `sub` だけ | GitHub が token を拒んだ: 401 と `WWW-Authenticate: Bearer error="invalid_token"`。GitHub に届かない: 503 |
 | `GET /idp/github/jwks` | 利用者プール | 無し | 200。設定の鍵の枠すべての公開鍵の JWK（`kty: "RSA"`・`use: "sig"`・`alg: "RS256"`・`kid`）。`kid` は KMS の公開鍵（DER の SubjectPublicKeyInfo）の SHA-256 を base64url にした値で、鍵の資源の ID を公開しない | KMS に届かない: 503 |
 
 ID token は JWS の compact の形にする。ヘッダーは `alg: "RS256"`・`typ: "JWT"`・`kid`（署名に使う枠の公開鍵の指紋）である。本文は `iss`・`sub`・`aud`（GitHub の client ID）・`iat`・`exp`（`iat` の 5 分後）である。署名は KMS の `Sign`（`RSASSA_PKCS1_V1_5_SHA_256`）で作り、秘密鍵は KMS の外へ出ない。
 
-設定のファイルに足すキーは次のとおりである。`login.github` が無い設置は、今と同じく Google だけを合成する。
+設定のファイルに足すキーは次のとおりである。合成する資源は、書いたキーで次の 3 通りになる。
+
+| 設定 | この設計で合成するもの |
+| --- | --- |
+| `login.github` が無い | 今と同じ（Google だけ） |
+| `login.github` があり、`client_id` が無い | 今の資源と、秘密の値の入れ物 `github-oauth` |
+| `login.github.client_id` がある | 上に加えて、仲介の関数と経路・IdP `github`・署名の KMS の鍵 |
+
+`login.github` に `signing_keys` か `active_signing_key` が欠ける設定は、`client_id` の有無によらず、設定の検証が拒む。キーは次のとおりである。
 
 | キー | 型 | 必須 | 意味 |
 | --- | --- | --- | --- |
-| `login.github.client_id` | 文字列（1 字以上） | 任意 | GitHub の OAuth App の client ID。秘密の値の置き場へ client secret を入れた後にだけ書く。無い間は仲介・IdP・鍵を合成しない |
+| `login.github.client_id` | 文字列（1 字以上） | 任意 | GitHub の OAuth App の client ID。秘密の値の置き場へ client secret を入れた後にだけ書く。無い間は仲介・IdP・署名の鍵を合成しない |
 | `login.github.signing_keys` | 文字列の配列（1〜2 個、各 `^[a-z0-9]{1,16}$`、重ならない） | `login.github` を書くときは必須 | 署名の鍵の枠の名前。枠ごとに KMS の鍵を 1 本作る |
 | `login.github.active_signing_key` | 文字列 | `login.github` を書くときは必須 | 署名に使う枠。`signing_keys` のどれかでなければ設定の検証で止める |
 
@@ -179,11 +187,15 @@ sequenceDiagram
     G->>B: 利用者プールの戻り先へ 302（code・state）
     B->>C: E5 code を渡す
     C->>P: E6 POST /token
+    P->>G: E4 code を交換する
+    alt GitHub が拒む・届かない
+        P-->>C: 400 か 503（ID token なし。印は書かない）
+    end
     P->>P: GHCODE の行を無いときだけ書く
     alt 行が既にある
         P-->>C: 400 invalid_grant
     end
-    P->>G: E4 code を交換し、/user を読む
+    P->>G: /user を読む
     alt GitHub が拒む・届かない
         P-->>C: 400 か 503（ID token なし）
     end
@@ -219,36 +231,37 @@ E8（画面の `sessions.create`・`logins.create` と、API が `identities` �
 - **代償**: 認証の部品を自前で保守する。OIDC の端点の振る舞いは、単体テストと検証環境の手の確認で守る
 - 作り方: 自前で作る・標準に倣う
 - 比べた候補: STD1 / STD6 / LIB1 / LIB2 / LIB3 / PRD1
-- 根拠: Value 15・Value 6・Value 17（MVV バージョン 4）。STD1・LIB1
+- 根拠: Value 15（車輪の再発明をしない）・Value 6（自前の構成で安く設置できる）・Value 17（目先の手間より長く良い形を選ぶ）（MVV バージョン 4）。STD1・LIB1
 
 ### 決定 2: 仲介の持つ状態と秘密を減らすため、GitHub の認可コードと access token をそのまま通し、使った認可コードの印だけを持つ
 
 - **質問**: 仲介が自分の認可コードと access token を発行して保存するか、GitHub のものを通すか
-- **選んだ案**: GitHub の OAuth App の戻り先を利用者プールの戻り先にし、GitHub の認可コードを利用者プールへ直に返させる。token の端点は、利用者プールから受けた client ID と client secret で GitHub のコードを交換し、GitHub の access token を返す。認可コードの期限とクライアントの認証は GitHub が照合する。認可コードの 2 回目の交換は、仲介も `GHCODE#` の行で拒む
+- **選んだ案**: GitHub の OAuth App の戻り先を利用者プールの戻り先にし、GitHub の認可コードを利用者プールへ直に返させる。token の端点は、利用者プールから受けた client ID と client secret で GitHub のコードを交換し、GitHub の access token を返す。認可コードの期限とクライアントの認証は GitHub が照合する。認可コードの 2 回目の交換は、仲介も `GHCODE#` の行で拒む。印の行は、GitHub との交換に成功した後に条件つきで書く。GitHub はそれまでにクライアントの認証と認可コードを照合しているので、偽の `client_secret` を付けた呼び出しは行を書けない
+- 採らなかった案: GitHub との交換の前に印の行を書く（`client_id` は公開の値なので、認可コードを知った第三者が偽の `client_secret` で呼ぶと、正規の利用者プールの交換が `invalid_grant` になる。認証の無い呼び出しの数だけ行が増え、GitHub の一時的な 503 でも印が残る）
 - 採らなかった案: 仲介が自分の認可コード・access token・client secret を持つ（GitHub の client secret を仲介の関数が秘密の値の置き場から読むことになり、認可の途中の状態の行と、利用者プールに渡す別の秘密が増える）
 - 採らなかった案: 使った認可コードの照合を GitHub だけに任せる（GitHub の文書で認可コードが 1 回だけ使えることを確認できなかった。「外部の調査」の「確認できなかったこと」）
 - **代償**: 期限切れとクライアントの認証の拒否は GitHub の応答に依る。単体テストは GitHub の応答を差し替えて、拒否のときに ID token を出さないことを示す。仲介は認可の要求の `nonce` を token の応答へ運べない（「未確認のまま残ること」）
 - 作り方: 自前で作る・標準に倣う
 - 比べた候補: STD1 / STD3 / LIB1 / LIB3
-- 根拠: Value 10・Value 7（MVV バージョン 4）。STD3
+- 根拠: Value 10（正しいデータ構造から作る）・Value 7（公開を前提に値を置かない）（MVV バージョン 4）。STD3
 
 ### 決定 3: login を変えても同じ利用者として入れるよう、主体を GitHub の数値の利用者 ID にし、メールアドレスは主のアドレスと GitHub の検証済みの値をそのまま渡す
 
 - **質問**: ID token の `sub` と、利用者プールへ渡すメールアドレスを、GitHub の何から取るか
-- **選んだ案**: `sub` は `GET /user` の `id`（数値）の 10 進の文字列にする。メールアドレスは `GET /user/emails` のうち `primary` が真のものとし、`email_verified` は GitHub の `verified` をそのまま渡す。主のアドレスが無ければメールアドレスを渡さない。GitHub へ求める範囲は `user:email` だけにする
+- **選んだ案**: `sub` は `GET /user` の `id`（数値）の 10 進の文字列にする。メールアドレスは `GET /user/emails` のうち `primary` が真のものとし、`email_verified` は GitHub の `verified` をそのまま渡す。主のアドレスが無ければメールアドレスを渡さない。GitHub へ求める範囲は `user:email` だけにする。主のアドレスが未検証でも、そのまま `email_verified` を偽にして渡す。#4 の招待の照合は `email_verified` が真のログインだけを見るので、未検証のアドレスが検証済みとして使われることはない
 - 採らなかった案: `login`（ユーザー名）を主体にする（利用者が変えられ、変えた後に別の利用者になる）
 - 採らなかった案: `node_id` を主体にする（GitHub の全体の ID の形は移行の途中にあり、同じ利用者の値が変わり得る。数値の `id` は REST の利用者の値として文書にある）
 - 採らなかった案: `GET /user` の公開のメールアドレスを使う（利用者が非公開にすると空になり、検証済みかの値を持たない）
-- 採らなかった案: 主のアドレスが未検証なら別の検証済みのアドレスを渡す（利用者が選んだ主のアドレスと違う表示の名前になる。#4 の招待の照合は `email_verified` を読むので、未検証のまま渡せば検証済みとして使われない）
+- 採らなかった案: 主のアドレスが未検証なら別の検証済みのアドレスを渡す（ログインをつなぐ流れの確認の画面は、メールアドレスをアカウントの表示の名前として出し、利用者はそれでアカウントを見分ける。[詳細設計の `verifyLoginToLink`](../docs/design/detail.md#認証)。そのため本人が GitHub で主に指定したアドレスを表示し、別の検証済みのアドレスへの置き換えは行わない）
 - **代償**: 主のアドレスを未検証のままにしている利用者は、#4 の招待を受けられない
-- 根拠: Value 9（MVV バージョン 4）。STD5・STD6
+- 根拠: Value 9（プロジェクトは割り当てられたチームにだけ見せる）（MVV バージョン 4）。STD5・STD6
 
 ### 決定 4: 秘密鍵を誰も取り出せないよう、署名の鍵を KMS の非対称の鍵にし、設定のファイルの枠ごとにスタックが作る
 
 - **質問**: ID token の署名の鍵をどこに置き、どう差し替えるか
 - **選んだ案**: 鍵は KMS の `RSA_2048`・`SIGN_VERIFY` の鍵にし、設定のファイルの `login.github.signing_keys` の枠ごとにアプリのスタックが 1 本作る。仲介の関数には、`active_signing_key` の鍵の `kms:Sign` と、すべての枠の鍵の `kms:GetPublicKey` だけを許す。公開鍵の端点はすべての枠の公開鍵を返す。差し替えは次の 3 回の反映で行う。
   1. 新しい枠を `signing_keys` に足して反映する（公開鍵が 2 つになる）
-  2. 1 時間以上おいて `active_signing_key` を新しい枠にして反映する
+  2. 1 時間以上おいて `active_signing_key` を新しい枠にして反映する（1 時間で足りるかは未確認。「未確認のまま残ること」）
   3. ID token の寿命（5 分）より長くおいて古い枠を外して反映する（古い鍵は KMS の削除の予定に入る）
 
   どの段でも、利用者プールが受ける ID token の `kid` の公開鍵は公開されているので、差し替えの間もサインインは通る
@@ -259,7 +272,7 @@ E8（画面の `sessions.create`・`logins.create` と、API が `identities` �
 - **代償**: 鍵 1 本に月 1 ドル（差し替えの間は 2 本）と、署名の要求ごとの費用がかかる。差し替えに 3 回の反映が要る
 - 作り方: ライブラリやサービスを使う
 - 比べた候補: LIB4 / LIB1 / STD6
-- 根拠: Value 7・P1（MVV バージョン 4）。STD6・LIB4
+- 根拠: Value 7（公開を前提に値を置かない）・P1（反映の経路の外で AWS の資源を変えるには人の承認が要る）（MVV バージョン 4）。STD6・LIB4
 
 ### 決定 5: ログインをつなぐ流れで別の GitHub のアカウントを選べるよう、利用者プールが送る `prompt` の `login` と `select_account` を GitHub の `prompt=select_account` に変える
 
@@ -268,17 +281,17 @@ E8（画面の `sessions.create`・`logins.create` と、API が `identities` �
 - 採らなかった案: いつも `prompt=select_account` を付ける（通常のサインインでも毎回アカウントの選びの画面が出て、手数が増える。MVV の Value 1）
 - 採らなかった案: GitHub の `login` の引数でアカウントを示す（つなぐアカウントは GitHub の選びの画面で初めて決まり、仲介は認可の要求を作る時点でその名前を持たない）
 - **代償**: GitHub は再認証（`prompt=login`）を持たないので、GitHub の側のセッションの再入力は求めない。選びの画面で今のアカウントを選べば、今のアカウントが返る（#4 の `already_linked` が拒む）
-- 根拠: Value 1・Value 9（MVV バージョン 4）。STD2・STD3・STD6
+- 根拠: Value 1（操作を速く分かりやすく）・Value 9（プロジェクトは割り当てられたチームにだけ見せる）（MVV バージョン 4）。STD2・STD3・STD6
 
 ### 決定 6: Google のサインインと API を仲介の障害から切り離すため、仲介を API の HTTP API の下の別の関数にし、利用者プールへ端点を明示して渡す
 
 - **質問**: 仲介をどの実行の単位に置き、利用者プールへどう端点を教えるか
-- **選んだ案**: 仲介は `api-fn` と別の関数（`github-idp-fn`）にし、同じ HTTP API の `/idp/github/` の下の 5 つの経路につなぐ。この 5 つの経路には、利用者の token を確かめる認可を付けない。利用者プールの IdP には 4 つの端点の URL を明示し、作るときに発見の文書を読ませない。仲介の関数と経路の作成の後に IdP を作るよう、スタックで依存を張る
+- **選んだ案**: 仲介は `api-fn` と別の関数（`github-idp-fn`）にし、同じ HTTP API の `/idp/github/` の下の 5 つの経路につなぐ。この 5 つの経路には、利用者の token を確かめる認可を付けない。認証の無い呼び出しで費用と GitHub への呼び出しが増え続けないよう、5 つの経路のそれぞれに API Gateway のスロットル（毎秒 5 要求、バースト 10）を掛ける。超えた要求には API Gateway が 429 を返し、仲介の関数を起こさない。利用者プールの IdP には 4 つの端点の URL を明示し、作るときに発見の文書を読ませない。仲介の関数と経路の作成の後に IdP を作るよう、スタックで依存を張る
 - 採らなかった案: `api-fn` の中に置く（KMS の署名の権限が API の関数に付き、同時実行の枠を API の操作と取り合う）
 - 採らなかった案: 関数の URL か別の HTTP API に置く（発行者の URL が API の端点と別になり、設定の値と画面の配信の許す送り先が増える）
 - 採らなかった案: 利用者プールに発見の文書を読ませる（IdP を作る時点で経路が反映済みである必要があり、反映の順に依る）
-- **代償**: 関数が 1 本増える。発見の文書は利用者プールが使わず、人の確認と標準への準拠のためだけに置く
-- 根拠: Value 6・Value 11（MVV バージョン 4）。STD1・LIB5
+- **代償**: 関数が 1 本増える。発見の文書は利用者プールが使わず、人の確認と標準への準拠のためだけに置く。スロットルの枠はすべての呼び出し元で共有するので、大量の呼び出しを受けている間は GitHub のサインインが 429 で失敗し得る（Google のサインインは影響を受けない）。上限を超えて GitHub のサインインが重なる設置では、値の見直しが要る
+- 根拠: Value 6（自前の構成で安く設置できる）・Value 11（責務の分かれた設計にする）（MVV バージョン 4）。STD1・LIB5
 
 ### 決定 7: 費用の増え方を設置する人が読めるよう、仲介で増える運用の費用と依存するサービスを見込みに足す
 
@@ -287,11 +300,11 @@ E8（画面の `sessions.create`・`logins.create` と、API が `identities` �
   - KMS の鍵は 1 本で月 1 ドル（差し替えの間は 2 本で 2 ドル）
   - 署名は GitHub のサインイン 1 回に 1 回で、非対称の鍵の要求は無料の枠に入らない（単価は手元のマシンの設計の見込みの 1 万回 0.15 ドルを使う）
   - 利用者プールの料金では、OIDC の IdP から入る利用者は月 50 人まで無料で、それを超えた月の利用者 1 人に 0.015 ドルがかかる（Google から入る利用者の無料の枠 1 万人とは別。LIB6）
-  - 関数・HTTP API・`db-users` の書き込みは GitHub のサインインの回数だけで、無料の枠か月 0.01 ドル未満に収まる
+  - 関数・HTTP API・`db-users` の書き込みは、GitHub のサインインの回数に比例する分は無料の枠か月 0.01 ドル未満に収まる。認証の無い呼び出しを受けると関数と HTTP API の費用が増え、その上限は決定 6 のスロットルで決まる
   - 依存するサービスは、GitHub（OAuth と REST の API）・KMS・Lambda・API Gateway・DynamoDB・利用者プールの OIDC の連携である
 - 採らなかった案: 費用の見込みに載せない（GitHub の利用者が 50 人を超えると利用者プールの費用が Google と違う単価で増え、設置する人が予想できない）
 - **代償**: 月の費用は GitHub から入る利用者の数に比例して増える
-- 根拠: Value 6（MVV バージョン 4）。LIB4・LIB6
+- 根拠: Value 6（自前の構成で安く設置できる）（MVV バージョン 4）。LIB4・LIB6
 
 ### 決定 8: #4 の GitHub の受け入れ条件を分けずに閉じられるよう、この課題を #4 の実装より先に入れる
 
@@ -299,11 +312,11 @@ E8（画面の `sessions.create`・`logins.create` と、API が `identities` �
 - **選んだ案**: 開発計画の依存（#4 は作業 `github-idp` に依存する）のとおり、この課題の実装を #4 の実装より先に反映する。#4 は Google と GitHub の両方で受け入れ条件 2・52・55 を満たし、Google だけで閉じる分け方をしない。#4 の画面の設定の値 `idps` は、この設計の `login.github.client_id` の有無から `github` を足す
 - 採らなかった案: #4 を Google だけで先に閉じる（GitHub の部分の受け入れ条件を別の課題へ移すことになり、要求の F1 の受け入れが二重に管理される）
 - **代償**: この課題の受け入れ条件 10・12・13 は `sessions.create` と自分の設定の画面（#4）を使うので、#4 の実装を検証環境へ反映した後に手で確認する（「影響と危険」）
-- 根拠: Value 13（MVV バージョン 4）
+- 根拠: Value 13（重複と冗長を作らない）（MVV バージョン 4）
 
 ## 影響と危険
 
-- **働く範囲**: このリポジトリの API・インフラ・全体の設計と運用の文書。自分で設置する人には、`login.github` を書いた設置にだけ、仲介の関数・経路・KMS の鍵・OIDC の IdP が入る。書かない設置の合成の結果は変わらない
+- **働く範囲**: このリポジトリの API・インフラ・全体の設計と運用の文書。自分で設置する人には、`login.github.client_id` を書いた設置にだけ、仲介の関数・経路・KMS の鍵・OIDC の IdP が入る。`login.github` を書いて `client_id` を書かない設置に入るのは、秘密の値の入れ物 `github-oauth` だけである。`login.github` を書かない設置の合成の結果は変わらない
 - **プロジェクトごとに違うもの**: GitHub の client ID と鍵の枠の名前は設定のファイルで受ける。client secret は秘密の値の置き場 `<prefix>/<environment>/github-oauth` から受ける。発行者の URL と利用者プールの戻り先は、スタックが API の端点とログインのドメインから作る
 - **当たるモード**: GitHub を選んだサインインと、GitHub のログインをつなぐ流れ
 
@@ -332,15 +345,16 @@ E8（画面の `sessions.create`・`logins.create` と、API が `identities` �
 | 4・16 | 合成のテストで、`signing_keys` の枠の数だけ KMS の鍵ができ、`kms:Sign` が `active_signing_key` の鍵だけに付き、`kms:GetPublicKey` がすべての枠に付く。単体テストで、公開鍵の端点が枠すべての公開鍵を返し、ID token の `kid` がその 1 つに当たる | 署名の権限をすべての枠へ付けるか、公開鍵を署名に使う枠だけにするように壊すと落ちる |
 | 5・13 | 認可の端点が、`prompt=login` か `prompt=select_account` の要求で GitHub へ `prompt=select_account` を付け、`prompt` の無い要求では付けない | `prompt` を捨てるか、常に付けるように壊すと落ちる |
 | 14 | 認可の端点が、`redirect_uri` が利用者プールの戻り先と違う要求と、`client_id` が設定と違う要求に 400 を返し、どこへも 302 しない | 戻り先の照合を外すか、前方一致にするように壊すと落ちる |
-| 15 | token の端点が、`client_id` の違い・`client_secret` の欠け・GitHub の client の認証の拒否・`GHCODE#` の行が既にある 2 回目・GitHub の期限切れの拒否のそれぞれで、ID token を含まない 400 を返す。2 回目では GitHub を呼ばない | 印の行の条件付きの書き込みを外すか、GitHub の応答の `error` を見落とすように壊すと落ちる |
+| 15 | token の端点が、`client_id` の違い・`client_secret` の欠け・GitHub の client の認証の拒否・GitHub の期限切れの拒否のそれぞれで、ID token を含まない 400 を返す。GitHub が 2 回目の交換に成功を返しても、`GHCODE#` の行が既にあれば ID token を含まない 400 を返す。GitHub が拒むか届かないときは、`GHCODE#` の行を書かない | 印の行の条件付きの書き込みを外すか、GitHub との交換の前に印を書くか、GitHub の応答の `error` を見落とすように壊すと落ちる |
 | 17 | 合成のテストで、テンプレートの IdP `github` の client secret が `{{resolve:secretsmanager:...}}` の動的参照で、仲介の関数の権限に `secretsmanager:GetSecretValue` が無い。単体テストで、ログの出力に token・認可コード・client secret・ID token の値が現れない | secret を文字のまま渡すか、ログに要求の本文を書くように壊すと落ちる |
-| 18 | `login.github` の無い設定で合成すると、今と同じく Google の IdP だけで、仲介の関数・経路・KMS の鍵が無い（`infra/test/app-stack-login.test.ts` の今の照合を保つ） | `login.github` の有無によらず仲介を合成するように壊すと落ちる |
+| 18 | `login.github` の無い設定で合成すると、今と同じく Google の IdP だけで、`github-oauth`・仲介の関数・経路・KMS の鍵が無い（`infra/test/app-stack-login.test.ts` の今の照合を保つ）。`login.github` があり `client_id` が無い設定で合成すると、`github-oauth` はあるが、IdP `github`・仲介の関数・経路・KMS の鍵が無い | `client_id` の有無によらず仲介を合成するように壊すと落ちる |
 | 19 | Google の IdP・アプリのクライアント・`packages/core/test/auth.test.ts` の今の照合が通る | Google の IdP の設定を変えると落ちる |
 | 10・12・13 | 検証環境で手で確認する（#4 の実装の反映の後。「影響と危険」） | — |
 | 20・21 | GitHub を外す案を採らない（決定 1）ので当てない | — |
 | 22 | `npm run check` と `npm run e2e` が通る | — |
+| 認証の無い呼び出しの上限（決定 6） | 合成のテストで、仲介の 5 つの経路のそれぞれにスロットル（毎秒 5 要求、バースト 10）が付く | 経路のスロットルを外すと落ちる |
 | 非機能の可用性 | 合成のテストで、仲介が `api-fn` と別の関数で、Google の IdP が仲介の URL を持たない | 仲介の経路を `api-fn` へつなぐと落ちる |
-| 設定の検証 | `active_signing_key` が `signing_keys` に無い設定、枠が 0 個か 3 個以上の設定、同じ名前の枠を持つ設定を、設定の検証が拒む | 検証を外すと落ちる |
+| 設定の検証 | `active_signing_key` が `signing_keys` に無い設定、枠が 0 個か 3 個以上の設定、同じ名前の枠を持つ設定、`client_id` はあるが `signing_keys` が無い設定を、設定の検証が拒む | 検証を外すと落ちる |
 
 ## 設計の結果
 
@@ -352,7 +366,9 @@ E8（画面の `sessions.create`・`logins.create` と、API が `identities` �
 
 | 判断 | 当たるレッドライン | なぜ当たるか |
 | --- | --- | --- |
-| GitHub のサインインの仲介を足すか | C1 / C2 | 仲介は GitHub の client secret を通し、ID token を署名する鍵を使って誰がサインインできるかを決める認証の部品なので、C1（秘密に触れる）と C2（認証を変える）に当たるため、利用者が決める |
+| GitHub のサインインの仲介を足すか | C1 / C2 | 仲介は GitHub の client secret を通し、ID token を署名する鍵を使って誰がサインインできるかを決める認証の部品なので、C1（秘密に触れる）と C2（認証を変える）に当たるため、このプロジェクトの持ち主が設計承認ゲートで決める |
+
+あわせて、画面に GitHub を出すことを #4 へ移す要求の対象範囲の変更（「文脈と制約」）も、このプロジェクトの持ち主が同じ設計承認ゲートで承認する。
 
 ## 未確認のまま残ること
 
@@ -362,6 +378,8 @@ E8（画面の `sessions.create`・`logins.create` と、API が `identities` �
 | 利用者プールが token と userInfo の端点を待つ時間 | 時間を越えると利用者プールは誤りを返す（STD2）が、値は文書に無い。検証環境で、関数の起動の直後のサインインが通るかを測って分かる |
 | GitHub のアカウントの選びの画面の中身 | `prompt=select_account` で選びの画面が出る（STD3）が、サインインしているアカウントが 1 つのときに別のアカウントを足す操作が出るかは試していない。受け入れ条件 13 の確認で分かる |
 | GitHub が使った認可コードを拒むか | OAuth 2.0（RFC 6749）は 2 回目の使用を拒むことを求めるが、GitHub の文書では確認していない。仲介は印の行で拒むので、結果は変わらない |
+| GitHub がクライアントの認証を拒んだときに認可コードを使用済みにするか | 使用済みにするなら、認可コードを知った第三者が偽の `client_secret` で呼ぶと、仲介が印を書かなくても正規の交換が失敗する。GitHub の文書では確認していない。検証環境で、偽の `client_secret` の呼び出しの後に同じ認可コードの交換が通るかを試すと分かる |
+| 利用者プールが公開鍵を読み直すまでの時間 | 鍵の差し替え（決定 4）の 2 段目の「1 時間以上」を裏付ける値は、利用者プールの文書で確認していない。知らない `kid` の ID token を受けたときに利用者プールが `jwks_uri` を読み直すかも未確認である。受け入れ条件 16 の確認で、手順どおりの差し替えの後にサインインが通るかを見て分かる |
 | 利用者プールの refresh token の更新が IdP を呼ぶか | 呼ばなければ、仲介の障害の間も GitHub でサインインした利用者のセッションは続く。Google でサインインした利用者は仲介を通らないので、どちらでも影響を受けない。仲介の関数を手で止めて試すことは MVV の P1 に当たるので行わず、仲介の関数の誤りの記録と、GitHub でサインインした利用者のセッションが仲介の障害の間に切れたかで分かる |
 
 ## 外部の調査
