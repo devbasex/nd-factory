@@ -2,7 +2,7 @@
 
 設計書 [issue-4-design.md](./issue-4-design.md) の構成要素を、ファイルと関数の粒度へ下ろした文書である。読み手は実装する人とコードレビュー担当で、要る構成要素の節だけを引いて読む。要求は [issue-4-requirements.md](./issue-4-requirements.md) にある。受け入れ条件の番号はこの要求仕様書のものである。
 
-関数の数は、新設が 49、シグネチャか責務を変える既存の関数が 9 である。新設が 2 つ以上あるため、別ファイルにしている。
+関数の数は、新設が 51、シグネチャか責務を変える既存の関数が 10 である。新設が 2 つ以上あるため、別ファイルにしている。
 
 この設計は、全体の詳細設計（[認証](../docs/design/detail.md#認証)・[操作の振り分け](../docs/design/detail.md#操作の振り分け)）とデータの文書が決めた形を、次の 4 点だけ変える。実装を終えた後に確定仕様へ書き直すとき、この 4 点を全体の詳細設計とデータの文書の該当する箇所へ書き足す。
 
@@ -68,7 +68,7 @@ apps/web/src/
 | `apps/api/src/modules/teams/teams.ts` | 新設 | `teams.list`・`get`・`create`・`update` | `rules.ts` | `teams/teams` | `teamsListHandler`・`teamsGetHandler`・`teamsCreateHandler`・`teamsUpdateHandler`（新設） |
 | `apps/api/src/modules/teams/seats.ts` | 新設 | `seats.list`・`update`・`delete` | `rules.ts` | `teams/seats` | `seatsListHandler`・`seatsUpdateHandler`・`seatsDeleteHandler`（新設） |
 | `apps/api/src/modules/teams/invitations.ts` | 新設 | `invitations.list`・`create`・`accept`・`delete` | `rules.ts`・`core/auth` の `CognitoAdmin` の型 | `teams/invitations` | `invitationsListHandler`・`invitationsCreateHandler`・`invitationsAcceptHandler`・`invitationsDeleteHandler`（新設） |
-| `apps/api/src/entries/api-fn.ts` | 変更 | 18 のハンドラーと本物の読み手を渡す | 両モジュール | `entries/api-fn` | `defaultApiDeps`（変更。「API の起点の配線」の節） |
+| `apps/api/src/entries/api-fn.ts` | 変更 | 18 のハンドラーと本物の読み手を渡す。配線した 4 用途の表だけで起動する | 両モジュール | `entries/api-fn` | `defaultApiDeps`・`tableNamesOf`（変更）、`wiredOnlyDb`（新設）。「API の起点の配線」の節 |
 | `infra/lib/deploy-guard.ts` | 変更 | `db-users` を作り直す反映の前の検査 | `assembly-check.ts` | `deploy-guard` | `protectedUsersTableOf`・`usersTableRecreated`・`checkUsersTableEmpty`・`guardUsersTable`（新設）、`runDeployGuard`（変更） |
 | `infra/setup/nd-setup.ts` | 変更 | 自分で設置する人の反映にも同じ検査を打つ | `deploy-guard.ts` | `nd-setup` | `runDeploy`（変更） |
 | `infra/lib/app-stack.ts` | 変更 | 表・関数・経路・権限を足す | `naming.ts` | `app-stack` | `AppStack` のコンストラクター（変更） |
