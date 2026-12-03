@@ -293,11 +293,28 @@ describe("appExecutionPolicy", () => {
     expect(allowedWithTags(action, KEY, {})).toBe(false);
   });
 
-  it.each(["kms:CreateKey", "kms:TagResource"])("鍵を作る %s は、この設置のタグを付ける要求だけに許す", (action) => {
+  it("鍵を作る kms:CreateKey は、この設置のタグを付ける要求だけに許す", () => {
     // 作る前の鍵は ARN が無いので、資源は * で渡る
-    expect(allowedWithTags(action, "*", tagsOf("RequestTag", "acme", "test"))).toBe(true);
-    expect(allowedWithTags(action, "*", tagsOf("RequestTag", "other", "test"))).toBe(false);
-    expect(allowedWithTags(action, "*", {})).toBe(false);
+    expect(allowedWithTags("kms:CreateKey", "*", tagsOf("RequestTag", "acme", "test"))).toBe(true);
+    expect(allowedWithTags("kms:CreateKey", "*", tagsOf("RequestTag", "other", "test"))).toBe(false);
+    expect(allowedWithTags("kms:CreateKey", "*", {})).toBe(false);
+  });
+
+  it("鍵を作るときのタグ付け（kms:TagResource）は、この設置のタグを付ける要求だけを許す文にある", () => {
+    // 作る途中のタグ付けは、タグの無い鍵への拒否に当たらないことを検証用のアカウントで確かめた（2026-12-03）。
+    // この判定は手元の allows で真似られないので、許可の文と条件だけを見る
+    const allowed = statements(doc, "Allow", "kms:TagResource", "*");
+    expect(allowed.map((s) => s.Condition)).toEqual([{ StringEquals: tagsOf("RequestTag", "acme", "test") }]);
+  });
+
+  it("タグの無い既存の鍵には、この設置のタグを付けられない", () => {
+    const tags = { ...tagsOf("RequestTag", "acme", "test") };
+    expect(allowedWithTags("kms:TagResource", KEY, tags)).toBe(false);
+    expect(statements(doc, "Deny", "kms:TagResource", KEY).map((s) => s.Condition)).toContainEqual({
+      Null: { "aws:ResourceTag/app-prefix": "true" },
+    });
+    // この設置のタグを持つ鍵のタグ付けは拒まない
+    expect(allowedWithTags("kms:TagResource", KEY, { ...tags, ...tagsOf("ResourceTag", "acme", "test") })).toBe(true);
   });
 
   it.each(["kms:Sign", "kms:Decrypt", "kms:CreateGrant"])("%s を許さない", (action) => {

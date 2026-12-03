@@ -116,6 +116,14 @@ function otherInstallationDenies(s: BootstrapInput["settings"]): Statement[] {
   });
 }
 
+// タグの無い既存の KMS の鍵に、この設置のタグを付けるのを拒む。鍵のタグ付けの許可は要求のタグしか見ないので、
+// これが無いと、実行のロールは既存の鍵にこの設置のタグを付けて、この設置の鍵として操作できる。
+// タグを付けて鍵を作る CreateKey はこの拒否に当たらない（検証用のアカウントで 2026-12-03 に確かめた）
+function untaggedKeyTagDeny(): Statement {
+  const [prefixKey] = TAG_KEYS;
+  return { Effect: "Deny", Action: "kms:TagResource", Resource: "*", Condition: { Null: { [`aws:ResourceTag/${prefixKey}`]: "true" } } };
+}
+
 type Shapes = ReturnType<typeof arnShapes>;
 type ListShape = { [K in keyof Shapes]: Shapes[K] extends string[] ? K : never }[keyof Shapes];
 type Grant = { on: ListShape; actions: string[] };
@@ -237,7 +245,8 @@ function iamStatements(shapes: Shapes): Statement[] {
     },
     {
       Effect: "Allow",
-      Action: ["iam:UpdateAssumeRolePolicy", "iam:UpdateRole*", "iam:DeleteRole", "iam:*TagRole", "iam:Get*", "iam:List*"],
+      // iam:Update*Role* は UpdateAssumeRolePolicy と UpdateRole* に当たる。資源はアプリのロールだけ
+      Action: ["iam:Update*Role*", "iam:DeleteRole", "iam:*TagRole", "iam:Get*", "iam:List*"],
       Resource: shapes.appRole,
     },
     {
@@ -286,6 +295,13 @@ function mergeWholeService(statements: Statement[]): Statement[] {
   ];
 }
 
+// 同じ文の別のワイルドカードの操作に含まれる操作を落とす（例: lambda:*LayerVersion があれば lambda:GetLayerVersion）。
+// 許可の範囲は変わらず、管理ポリシーの上限に収めるために短くする
+function withoutCovered(actions: string[]): string[] {
+  const glob = (a: string) => new RegExp(`^${a.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`);
+  return actions.filter((a) => !actions.some((other) => other !== a && other.includes("*") && glob(other).test(a)));
+}
+
 // 同じ資源の形の操作を 1 つの文にまとめる。管理ポリシーの上限（6,144 文字）に収める
 function allowStatements(
   grants: readonly Grant[],
@@ -301,7 +317,7 @@ function allowStatements(
   return mergeWholeService(
     [...byShape].map(([on, actions]) => ({
       Effect: "Allow",
-      Action: [...actions].sort(),
+      Action: withoutCovered([...actions]).sort(),
       Resource: shapes[on],
       ...(conditions[on] ? { Condition: conditions[on] } : {}),
     })),
@@ -311,7 +327,7 @@ function allowStatements(
 export function appExecutionPolicy(input: BootstrapInput): PolicyDocument {
   const shapes = arnShapes(input);
   // BootstrapVersion のパラメーターの解決は、資源の型によらず要る
-  const base = grant("bootstrapVersion", "ssm", "GetParameter GetParameters");
+  const base = grant("bootstrapVersion", "ssm", "GetParameter*");
   return {
     Version: "2012-10-17",
     Statement: [
@@ -322,6 +338,7 @@ export function appExecutionPolicy(input: BootstrapInput): PolicyDocument {
       ...iamStatements(shapes),
       ...denyStatements(shapes),
       ...otherInstallationDenies(input.settings),
+      untaggedKeyTagDeny(),
     ],
   };
 }
