@@ -243,7 +243,7 @@ apps/web/src/
 | `seatsUpdateHandler`・`seatsDeleteHandler` | `modules/teams/seats.ts` | 新設 | `(deps) => Handler` | 試行ごとに要求した人が今も持ち主であることを確かめ、持ち主が 0 人にならないときだけ、席の変更と削除を、チームの行の `version`・要求した人の席の版と役割・ほかの持ち主の席の版を条件に確定する |
 | `invitationsListHandler` | `modules/teams/invitations.ts` | 新設 | `(deps) => Handler` | 招待を、`invitationStateOf` が返す状態（`pending`・`accepted`・`withdrawn`・`expired`）つきで返す |
 | `invitationsCreateHandler` | `modules/teams/invitations.ts` | 新設 | `(deps) => Handler` | 試行ごとに要求した人の席を強い整合で読み、`requesterIsOwner` で今も `owner` であることを確かめる。通れば、招待の行を `INVITATION_TTL_MS` の期限つきで書く書き込みと、要求した人の席が読んだ `version` のままで役割が `owner` であることの確認（`check`。`onConflict: "rebuild"`）を、1 つのトランザクションで書く |
-| `invitationsAcceptHandler` | `modules/teams/invitations.ts` | 新設 | `(deps) => Handler` | 要求したセッションのログインを、利用者プールの今の属性で照合する。先に招待の行の有無と `emailMatches` を判定し、招待が無いか一致しなければ 404 `not_found` を返す。その後に状態を判定し、`pending` のときだけ席と受けた印を、照合に使ったログインの組の行の確認と同じトランザクションで書く。状態の 409 は一致した人にだけ返す |
+| `invitationsAcceptHandler` | `modules/teams/invitations.ts` | 新設 | `(deps) => Handler` | 要求したセッションのログインを、受ける直前のサインインで利用者プールに書かれた属性で照合する。最初に要求の token のサインインの新しさを確かめ、古ければ招待を読まずに 409 `reauth_required` を返す。次に招待の行の有無と `emailMatches` を判定し、招待が無いか一致しなければ 404 `not_found` を返す。その後に状態を判定し、`pending` のときだけ席と受けた印を、照合に使ったログインの組の行の確認と同じトランザクションで書く。状態の 409 は一致した人にだけ返す |
 | `invitationsDeleteHandler` | `modules/teams/invitations.ts` | 新設 | `(deps) => Handler` | `pending` と `expired` の招待に取り下げの印を書く。`invitationsCreateHandler` と同じく、試行ごとに要求した人が今も `owner` であることを確かめ、その席の `version` と役割の確認（`check`）を取り下げの書き込みと同じトランザクションに入れる |
 
 - `createSeatsOf`
@@ -257,8 +257,9 @@ apps/web/src/
 - `invitationsAcceptHandler`
   - 事前条件: 主体は `human`
   - 事後条件: 判定の順は次のとおりである
+    0. 主体の `authTime`（要求の token の `auth_time`。エポックの秒）の 1,000 倍が、時計の今の時刻から `INVITATION_REAUTH_MS` を引いた時刻より前なら、409 `reauth_required` を返し、招待も利用者プールも読まない。利用者プールは、IdP が属性を返さなかったサインインでも前の値を残し、サインインし直していないセッションでも最後に保存した値を返すため、受ける直前のサインインの値だけで照合する（設計書の決定 2）
     1. 招待の行を強い整合で読む。無ければ 404 `not_found`
-    2. 主体の対応の行と、その対応の行が指すログインの組の行を強い整合で読む。対応の行の `cognito_username` で利用者プールを読み（`AdminGetUser`）、`sub` が主体の `sub` と同じときの `email`・`email_verified` を `emailMatches` に渡す。偽なら、招待が無いときと同じ 404 `not_found`。利用者プールに届かなければ、例外を投げてリクエスト全体の 503 `unavailable` にし、席を作らない
+    2. 主体の対応の行と、その対応の行が指すログインの組の行を強い整合で読む。ログインの組の `idp` が `INVITATION_EMAIL_IDPS` に無ければ、招待が無いときと同じ 404 `not_found`。対応の行の `cognito_username` で利用者プールを読み（`AdminGetUser`）、`sub` が主体の `sub` と同じときの `email`・`email_verified` を `emailMatches` に渡す。偽なら、招待が無いときと同じ 404 `not_found`。利用者プールに届かなければ、例外を投げてリクエスト全体の 503 `unavailable` にし、席を作らない
     3. `invitationStateOf` で状態を判定する。渡す時刻は、時計の今の時刻に `INVITATION_COMMIT_MARGIN_MS` を足した時刻（以下「確定の上限」）にする。席を確定するのはこの処理の中で、関数のタイムアウトより後にはならないため、確定の上限で期限内なら、確定の時点でも期限内である。受け済み・取り下げ済み・期限切れの 409 は 2 を通った後にだけ返し、招待の相手でない人には状態を知らせない
     4. `pending` なら、次の 3 つを 1 つのトランザクションで書く。招待の行の受けた印（読んだ `version` と、`expires_at` が確定の上限より後であることを条件にする。`expires_at` は末尾 `Z` のミリ秒までの UTC の日時で、確定の上限も同じ形の文字列で渡すので、文字列の大小で比べられる）。席の追加（`putIfAbsent`）。照合に使ったログインの組の行が、同じ `user_id` で、読んだ `cognito_sub` と `version` のままであることの確認（`check`）。リクエスト元の対応の行とセッションの取り消しの行は、`dispatch` が足す照合が確かめる
   - 招待を受けても、チームの行の `version` を上げない。ログインの組の行の `account_label`・`email_verified`（表示のための写し）は照合に使わない
@@ -274,6 +275,7 @@ apps/web/src/
 | `seatsUpdateHandler`・`seatsDeleteHandler` | 対象の席が読んだ `version` と違う | 並んだ更新 | 席の行の条件の外れ | 呼び出し元へ返す | アイテムの 409 `version_mismatch` | 読み直して送り直す |
 | `invitationsAcceptHandler` | 招待が受け済み・取り下げ済み・期限切れ | 状態 | `invitationStateOf` | 呼び出し元へ返す | アイテムの 409 `invitation_accepted`・`invitation_withdrawn`・`invitation_expired` | 何も変わらない |
 | `invitationsAcceptHandler` | メールが一致しない・招待が無い | 招待の相手でない。または、IdP 側でメールアドレスを変えた後にサインインし直し、利用者プールの値が変わった | `emailMatches` と招待の行の読み | 呼び出し元へ返す | アイテムの 404 `not_found`（どちらも同じ本文） | 何も変わらない |
+| `invitationsAcceptHandler` | サインインが古い | 要求の token の IdP でのサインインから `INVITATION_REAUTH_MS` を過ぎている | 主体の `authTime` | 呼び出し元へ返す（招待を読まない） | アイテムの 409 `reauth_required`。画面は IdP のサインインし直しへ送る | 何も変わらない。サインインし直した後に送り直せる |
 | `invitationsAcceptHandler` | 利用者プールに届かない | 障害・権限 | `CognitoAdmin` の例外 | 止める（席を作らず例外を投げる） | リクエスト全体の 503 `unavailable` | 何も変わらない。再実行できる |
 | `invitationsAcceptHandler` | 照合に使ったログインが外された・付け替わった | 照合の後に別のセッションで `logins.delete` などが確定した | ログインの組の行の `check` の外れ | 呼び出し元へ返す | アイテムの 409 `state_mismatch` | 席も受けた印も書かれない |
 | `invitationsAcceptHandler` | 既に席を持つ | 同じ人が 2 回受けた | 席の `putIfAbsent` の外れ | 呼び出し元へ返す | アイテムの 409 `state_mismatch` | 受け済みの印は変わらない |
@@ -301,6 +303,8 @@ apps/web/src/
 | 名前 | 種類 | 保存先 | 既定値 |
 | --- | --- | --- | --- |
 | `INVITATION_TTL_MS` | 定数 | `modules/teams/rules.ts` | 604,800,000（7 日） |
+| `INVITATION_REAUTH_MS` | 定数 | `modules/teams/rules.ts` | `packages/core/src/auth/authenticate.ts` の `LOGIN_BIND_FRESH_MS`（300,000。5 分）を使い、値を写さない |
+| `INVITATION_EMAIL_IDPS` | 定数 | `modules/teams/rules.ts` | `["google"]`。サインインのたびに `email` と `email_verified` を必ず返す IdP だけを載せる（設計書の決定 2・STD6） |
 | `INVITATION_COMMIT_MARGIN_MS` | 定数 | `modules/teams/rules.ts` | `api-fn` のタイムアウトと同じ 10,000。`packages/core/src/idempotency.ts` の `API_FUNCTION_TIMEOUT_MS` を export して使い、値を写さない。期限までこれより短い招待は、受ける操作では期限切れとして扱う |
 
 ### 並行と排他
@@ -337,7 +341,7 @@ apps/web/src/
 | `requesterIsOwner` | 持ち主の席を版つきで返す | 要求した人が対象の席と同じ | 席が無い・`member` なら `null` |
 | `invitationStateOf` | 4 つの状態。作ったばかりの招待が `pending` になり、`invitations.list` の結果が公開のスキーマ（`invitationListRow`）の検証を通る | `expires_at` と同じ時刻・1 ミリ秒前と後 | 受け済みで期限切れは `accepted`。契約に無い状態の名前（`open` など）を返すと、スキーマの検証で落ちる |
 | `emailMatches` | 大文字小文字が違っても一致 | `email_verified` が偽 | 一致しない・`current` が `null` |
-| `invitationsAcceptHandler` | 席と受けた印が書かれる | 期限の境。期限の `INVITATION_COMMIT_MARGIN_MS` より前に読んだ招待は受けられ、期限まで残りがそれより短い招待は 409 `invitation_expired` で席が無い。処理の途中で期限をまたぐ場合（期限の 5 秒前に受諾を始め、確定の時点では期限を過ぎうる）も、409 `invitation_expired` で席が無い。書き込みの招待の行の条件に `expires_at` と確定の上限の比べが入っていること（外すと落ちる）と、偽物の表がその条件を評価して外れたときに読み直して `invitation_expired` を返すことを確かめる | 一致しないと 404・3 つの 409・同時の 2 つで 1 つだけ受ける。相手でない人が、受け済み・取り下げ済み・期限切れの招待で 404 になる（409 にならない）。ログインの組の写し（`account_label`）は一致するが利用者プールの今の `email` が違うと 404。利用者プールの偽物が失敗すると 503 で席が無い。照合の後に偽物の表でそのログインを外すと、確定が 409 `state_mismatch` で席が無い |
+| `invitationsAcceptHandler` | 席と受けた印が書かれる。サインインから 5 分以内の token で受けられる | サインインからちょうど 5 分と、その 1 秒後。5 分を過ぎた token は、招待があってもなくても 409 `reauth_required` で、偽物の表と偽物の利用者プールを 1 回も読まない。`github` のログインは利用者プールの値が一致しても 404。期限の境。期限の `INVITATION_COMMIT_MARGIN_MS` より前に読んだ招待は受けられ、期限まで残りがそれより短い招待は 409 `invitation_expired` で席が無い。処理の途中で期限をまたぐ場合（期限の 5 秒前に受諾を始め、確定の時点では期限を過ぎうる）も、409 `invitation_expired` で席が無い。書き込みの招待の行の条件に `expires_at` と確定の上限の比べが入っていること（外すと落ちる）と、偽物の表がその条件を評価して外れたときに読み直して `invitation_expired` を返すことを確かめる | 一致しないと 404・3 つの 409・同時の 2 つで 1 つだけ受ける。相手でない人が、受け済み・取り下げ済み・期限切れの招待で 404 になる（409 にならない）。ログインの組の写し（`account_label`）は一致するが利用者プールの今の `email` が違うと 404。利用者プールの偽物が失敗すると 503 で席が無い。照合の後に偽物の表でそのログインを外すと、確定が 409 `state_mismatch` で席が無い |
 | `seatsUpdateHandler`・`seatsDeleteHandler` | 変更・削除 | 持ち主が 2 人から 1 人になる | 最後の持ち主の 409・2 人が互いを外しても 1 人残り、先に外された側の要求は呼び直しの中で認可で止まる（404 か 403。席の行の変更も削除も確定しない）・最初の認可の後に要求した人をメンバーにすると 403・席の無い人は 404 |
 | `teamsCreateHandler` | チームの行と持ち主の席 | 名前 100 字 | 名前が空 |
 | `invitationsCreateHandler`・`invitationsDeleteHandler` | 持ち主が招待を作る・取り下げる | 要求した人の席の確認が、招待の書き込みと同じトランザクションに入る | 最初の認可の後、確定の前に要求した人の席を外すと、招待は作られず取り下げも書かれない（席が無ければ 404、メンバーにすれば 403）。トランザクションから席の確認を外すと落ちる |
@@ -379,8 +383,8 @@ apps/web/src/
 | `account_label`・`email_verified` | `packages/contracts/src/rows/users.ts` | ログインの組へ足す。`account_label` は任意 |
 | `unlink_lease` | `packages/contracts/src/rows/users.ts` | 利用者の行へ足す。任意で、`{ idempotency_key: string; expires_at: 日時（末尾 `Z`）; idp: "google" \| "github"; subject: string; cognito_sub: string; cognito_username: string }`（外す対象のログインを含む。設計書の決定 10） |
 | `email` | `packages/contracts/src/rows/teams.ts` | 招待の行へ足す |
-| 5 つの理由のコード | `packages/contracts/src/operations/users.ts`・`teams.ts` | 次の行のとおり、操作ごとの理由の一覧へ足す。生成物は `npm run generate` で作り直す |
-| 理由のコードを足す操作 | 同上 | `logins.delete` は `last_login`。`seats.update`・`seats.delete` は `last_owner`。`invitations.accept` は `invitation_accepted`・`invitation_withdrawn`・`invitation_expired` の 3 つ。`invitations.delete` は `invitation_accepted`・`invitation_withdrawn` の 2 つ |
+| 6 つの理由のコード | `packages/contracts/src/operations/users.ts`・`teams.ts` | 次の行のとおり、操作ごとの理由の一覧へ足す。生成物は `npm run generate` で作り直す |
+| 理由のコードを足す操作 | 同上 | `logins.delete` は `last_login`。`seats.update`・`seats.delete` は `last_owner`。`invitations.accept` は `invitation_accepted`・`invitation_withdrawn`・`invitation_expired`・`reauth_required` の 4 つ。`invitations.delete` は `invitation_accepted`・`invitation_withdrawn` の 2 つ |
 | `idps` | `packages/contracts/src/web-config.ts` | 画面の設定へ足す。値は `("google" \| "github")[]`、1 つ以上 |
 | `PUT /v1/users` と `users-api.ts` | `packages/contracts/src/users-api.ts` | 削除する |
 
@@ -497,7 +501,7 @@ apps/web/src/
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
 | `createSession` | `apps/web/src/app/session-client.ts` | 新設 | `(apiUrl: string, token: string, idempotencyKey: string, fetchFn: typeof fetch) => Promise<SessionResult>` | `sessions.create` を 1 回送り、自分の利用者の行を返す。`SelfResult` の型もここへ移す |
-| `boot` | `apps/web/src/app/boot.ts` | 変更 | `(deps: BootDeps) => Promise<BootState>` | token をメモリだけに置き、`createSession` が成功した後に `confirmSignin` で控えを置き、`users.get` へ進む。古い控えは読まずに消す。サインインへ送るとき、今の画面の経路が招待のリンクなら、`oidc-client-ts` の `signinRedirect` の `state` に戻る先として渡し、戻った後に `safeReturnPath` を通った値だけを開く |
+| `boot` | `apps/web/src/app/boot.ts` | 変更 | `(deps: BootDeps) => Promise<BootState>` | token をメモリだけに置き、`createSession` が成功した後に `confirmSignin` で控えを置き、`users.get` へ進む。古い控えは読まずに消す。サインインへ送るとき、今の画面の経路が招待のリンクなら、`oidc-client-ts` の `signinRedirect` の `state` に戻る先として渡し、戻った後に `safeReturnPath` を通った値だけを開く。「招待を受ける」が 409 `reauth_required` を受けたときも、同じ招待の経路を `state` に入れ、認可の URL に `prompt=login` を付けて IdP のサインインし直しへ送る |
 | `invitationLinkOf` | `apps/web/src/app/invitation-link.ts` | 新設 | `(origin: string, teamId: string, invitationId: string) => string` | 招待のリンク `<origin>/t/<teamId>?invitation=<invitationId>` を組む。R9 の招待を作った直後の告知と、招待の一覧の `pending` の行の「リンクをコピー」が使う |
 | `safeReturnPath` | `apps/web/src/app/invitation-link.ts` | 新設 | `(value: unknown) => string \| null` | サインインから戻った `state` の値が、同じオリジンの `/t/<team>?invitation=<inv>` の形のときだけその経路を返す。ほかは `null`（別のサイトへ飛ばさない） |
 | `confirmSignin` | `apps/web/src/offline/login-store.ts` | 変更 | `(userId: string) => Promise<void>` | 控えに `form_version` を書く |
@@ -593,4 +597,4 @@ apps/web/src/
 | `runUnlinkCurrent` | 外しの成功 | 照合の途中でタブを閉じて再開 | 再開の後の 401 `session_ended` でも `unlink_result` は「外れなかった」のまま理由を告知へ渡す |
 | `link-flow` の 3 つ | 開始・戻り・確定 | `state` の不一致 | 拒否の戻り・`code` の欠け・確定の 409 |
 | `invitationLinkOf`・`safeReturnPath` | 組んだリンクを `safeReturnPath` が受ける | クエリの順や余分な値 | 別のオリジン・`//` で始まる値・`/t/` 以外の経路は `null` |
-| `boot`（招待のリンク） | サインインしていない人が招待のリンクを開くと、サインインと `sessions.create` の後に同じ招待の「招待を受ける」が開く | — | `state` が `safeReturnPath` を通らなければ既定の画面を開く |
+| `boot`（招待のリンク） | サインインしていない人が招待のリンクを開くと、サインインと `sessions.create` の後に同じ招待の「招待を受ける」が開く。「招待を受ける」が 409 `reauth_required` を受けると、`prompt=login` を付けた IdP のサインインし直しへ送り、戻った後に同じ招待が開く | — | `state` が `safeReturnPath` を通らなければ既定の画面を開く |
