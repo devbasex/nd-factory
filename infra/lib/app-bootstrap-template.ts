@@ -62,8 +62,10 @@ function arnShapes(input: BootstrapInput) {
     assetsBucket: [`arn:${partition}:s3:::cdk-${qualifier}-assets-${account}-${region}`],
     assets: [`arn:${partition}:s3:::cdk-${qualifier}-assets-${account}-${region}/*`],
     apiGateway: ["apis", "apis/*", "tags/*"].map((path) => `arn:${partition}:apigateway:${region}::/${path}`),
-    // 名前で限れず、タグで限る資源（Cognito のユーザープールと CloudFront のディストリビューション）
-    tagged: [arn("cognito-idp", "userpool/*"), arn("cloudfront", "distribution/*", "")],
+    // 名前で限れず、タグで限る資源（Cognito のユーザープール・CloudFront のディストリビューション・KMS の鍵）
+    tagged: [arn("cognito-idp", "userpool/*"), arn("cloudfront", "distribution/*", ""), arn("kms", "key/*")],
+    // アプリのロールが署名に使う KMS の鍵。権限の境界がタグで限る
+    key: [arn("kms", "key/*")],
     // タグを持てないので、この設置に限れない
     originAccessControl: [arn("cloudfront", "origin-access-control/*", "")],
     ec2: [arn("ec2", "*")],
@@ -179,6 +181,8 @@ export const EXECUTION_ALLOW: Readonly<Record<string, readonly Grant[]>> = {
   "AWS::ECS::Cluster": [grant("any", "ecs", "CreateCluster"), own("ecsCluster", "ecs")],
   "AWS::IAM::Policy": [],
   "AWS::IAM::Role": [],
+  // 署名の鍵。操作は管理ポリシーの上限に収めるためワイルドカードで書き、署名（kms:Sign）はどちらにも当たらない
+  "AWS::KMS::Key": [grant("requestTagged", "kms", "CreateKey TagResource"), grant("tagged", "kms", "*Key* *Resource*")],
   "AWS::Lambda::EventInvokeConfig": [own("function", "lambda")],
   "AWS::Lambda::Function": [own("function", "lambda"), grant("layer", "lambda", "GetLayerVersion"), ASSET_READ],
   "AWS::Lambda::LayerVersion": [grant("layer", "lambda", "*LayerVersion"), ASSET_READ],
@@ -344,6 +348,8 @@ const APP_BOUNDARY: readonly Grant[] = [
   // ランナーのタスクの実行のロール
   grant("any", "ecr", "GetAuthorizationToken"),
   grant("ecrRepository", "ecr", "BatchCheckLayerAvailability GetDownloadUrlForLayer BatchGetImage"),
+  // GitHub のサインインの仲介の関数: ID token の署名と公開鍵の読み
+  grant("key", "kms", "Sign GetPublicKey"),
   // DB の用意の関数
   grant("dbCluster", "rds-data", "ExecuteStatement BeginTransaction CommitTransaction RollbackTransaction"),
   grant("secret", "secretsmanager", "GetSecretValue DescribeSecret UpdateSecretVersionStage"),
@@ -351,11 +357,12 @@ const APP_BOUNDARY: readonly Grant[] = [
 
 export function appPermissionsBoundary(input: BootstrapInput): PolicyDocument {
   const shapes = arnShapes(input);
+  const tagged = ownTags(input.settings, "aws:ResourceTag");
   return {
     Version: "2012-10-17",
     Statement: [
-      // ディストリビューションは名前で限れないので、この設置のタグが付いたものの無効化だけを許す
-      ...allowStatements(APP_BOUNDARY, shapes, { distribution: ownTags(input.settings, "aws:ResourceTag") }),
+      // ディストリビューションと鍵は名前で限れないので、この設置のタグが付いたものだけを許す
+      ...allowStatements(APP_BOUNDARY, shapes, { distribution: tagged, key: tagged }),
       { Effect: "Deny", Action: ["ssm:PutParameter", "ssm:DeleteParameter", "ssm:DeleteParameters"], Resource: shapes.parameters },
       // SG の規則は名前で限れないので、別の設置の分をタグで拒む
       ...otherInstallationDenies(input.settings),
