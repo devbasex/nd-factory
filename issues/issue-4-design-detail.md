@@ -167,7 +167,7 @@ apps/web/src/
 | `COGNITO_CALL_TIMEOUT_MS` | 定数 | `modules/users/cognito-admin.ts` | 3,000。`createCognitoAdmin` が SDK のクライアントの 1 回の要求の上限に設定する。`loginsDeleteHandler` は、借りの残り時間がこれより短いと `AdminDeleteUser` を呼ばない |
 | `IDEMPOTENCY_LEASE_MS` と `api-fn` のタイムアウトの関係 | 条件 | `packages/core/src/idempotency.ts`（既存の定数）・`infra/lib/app-stack.ts` | `IDEMPOTENCY_LEASE_MS`（20,000）は `api-fn` のタイムアウト（10 秒）より長い。Cognito の 3 回の呼び出しは同じ関数の実行の中で行うため、借りを置いたリクエストは借りの期限の前に必ず終わる。`AppStack` は `api-fn` のタイムアウトに `API_FUNCTION_TIMEOUT_MS` を使い、値を写さない。スタックのテストがこの条件を確かめる |
 
-次の環境変数は、`app-stack.ts` が設定し、`defaultApiDeps` が読む。DynamoDB の表の名前の環境変数は、既存の `tableEnvOf` のままにする。
+次の環境変数は、`app-stack.ts` が設定し、`defaultApiDeps` が読む。DynamoDB の表の名前の環境変数の名前は、既存の `tableEnvOf`（`<用途の大文字>_TABLE`）のままにする。ただし、この設計のスタックが渡すのは `USERS_TABLE`・`TEAMS_TABLE`・`AUDIT_TABLE`・`IDEMPOTENCY_TABLE` の 4 つだけで、ほかの 6 用途の表はまだ無い。表の名前の組み方は「API の起点の配線」の節で決める。
 
 | 名前 | 値の形 | 読む先 |
 | --- | --- | --- |
@@ -394,14 +394,16 @@ apps/web/src/
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
+| `tableNamesOf` | `apps/api/src/entries/api-fn.ts` | 変更 | `(env: Readonly<Record<string, string \| undefined>>) => { names: TableNames; wired: ReadonlySet<TableName> } \| null` | `WIRED_TABLE_PURPOSES`（`users`・`teams`・`audit`・`idempotency`）の環境変数がすべてあれば、その名前を返す。今までの「10 用途すべてが要る」をやめる。1 つでも無いか空なら `null`。ほかの用途の環境変数は読まず、`names` のその用途には AWS へ届かない印の値を入れ、`wired` に入れない |
+| `wiredOnlyDb` | `apps/api/src/entries/api-fn.ts` | 新設 | `(db: Db, wired: ReadonlySet<TableName>) => Db` | `Db` の各メソッドとトランザクションの各件の表の用途を確かめ、`wired` に無い用途なら AWS へ送らずに投げる（`TableNotWired`）。振り分けが 503 `unavailable` にする |
 | `defaultApiDeps` | `apps/api/src/entries/api-fn.ts` | 変更 | `(env: Readonly<Record<string, string \| undefined>>, client?: DynamoDBDocumentClient) => ApiDeps` | ハンドラーの表を、利用者の 7 操作とチームの 11 操作で埋める。認証の読み手のうち 3 つと席の読み手には実装を与える。ほかの読み手は、これまでどおり常に「無い」を返す仮の実装のまま残す。Cognito の検証（`createCognitoCheck`）と管理ポートを環境変数から組む |
 
 - `defaultApiDeps`
-  - 事前条件: 環境変数に表の名前と Cognito の利用者プール・クライアントの ID がある。無ければ、これまでと同じく表の名前が足りない `Db` と閉じた検証で組み、振り分けが 503 か 401 にする
+  - 事前条件: 環境変数に、配線した 4 用途の表の名前と Cognito の利用者プール・クライアントの ID がある。無ければ、これまでと同じく表の名前が足りない `Db` と閉じた検証で組み、振り分けが 503 か 401 にする。あれば、`createDb` で組んだ `Db` を `wiredOnlyDb` で包む
   - 事後条件: `handlers` の鍵が操作の表の 18 操作と一致する。`delegation`・`machine`・`lane` の読み手と、席以外の `ScopeReader` のメソッドは、これまでどおり「無い」を返す
   - 副作用: Cognito の SDK クライアントを 1 つ作る（呼び出しはしない）
 
-単体テストの観点は、`handlers` の鍵と操作の表の一致、token の無い要求が 401 になること、環境変数が足りないとき既存の決まりのとおり 503 か 401 になることである。
+単体テストの観点は、`handlers` の鍵と操作の表の一致、token の無い要求が 401 になること、環境変数が足りないとき既存の決まりのとおり 503 か 401 になることである。加えて、次の 2 つのテストで、スタックが渡す環境変数だけで起動できることを確かめる。(1) `apps/api/test/api-fn.test.ts`: `apiEnvNames` が挙げる名前（4 用途の表と Cognito の値）だけを持つ環境で `defaultApiDeps` を組み、偽物の DynamoDB と偽物の Cognito で `sessions.create` の初回が成功する。配線していない用途（`projects` など）の表へのアクセスは、AWS へ送らずに 503 になる。(2) `infra/test/app-stack.test.ts`: 合成した `api-fn` の環境変数の名前が、`apiEnvNames` の名前とちょうど一致する（足りない名前も余分な名前も無い）。
 
 ## アプリのスタックと反映の検査
 

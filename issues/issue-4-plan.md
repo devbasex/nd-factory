@@ -69,9 +69,9 @@
 ### Task 6: API の起点へ 18 の処理をつなぐ
 
 - **対象ファイル:** `apps/api/src/entries/api-fn.ts`、`apps/api/test/api-fn.test.ts`
-- **変更内容:** `defaultApiDeps` が 18 のハンドラーと本物の読み手をつなぎ、`USERS_TABLE_FROZEN` を読む。骨組みの関数（`users-handler.ts`・`user-store.ts`）はまだ消さない（スタックがまだ `users-api` を使うため。Task 11 で消す）
+- **変更内容:** `defaultApiDeps` が 18 のハンドラーと本物の読み手をつなぎ、`USERS_TABLE_FROZEN` を読む。`tableNamesOf` は配線した 4 用途（`users`・`teams`・`audit`・`idempotency`）の環境変数だけを要求し、ほかの用途の表へのアクセスは `wiredOnlyDb` が AWS へ送らずに拒む（詳細設計書の「API の起点の配線」）。骨組みの関数（`users-handler.ts`・`user-store.ts`）はまだ消さない（スタックがまだ `users-api` を使うため。Task 11 で消す）
 - **満たす受け入れ条件:** 36・37・38・49
-- **進め方:** 失敗するテスト（ハンドラーの鍵が操作の表の 18 操作と一致する・委任の token が 11 操作を拒まれる・`USERS_TABLE_FROZEN=1` で初回のサインインが 503）→ 通す最小実装 → 整理
+- **進め方:** 失敗するテスト（ハンドラーの鍵が操作の表の 18 操作と一致する・委任の token が 11 操作を拒まれる・`USERS_TABLE_FROZEN=1` で初回のサインインが 503・`apiEnvNames` が挙げる 4 用途の表と Cognito の値だけの環境で `sessions.create` の初回が成功する・配線していない用途の表へのアクセスは 503）→ 通す最小実装 → 整理
 
 ### Task 7: 既にある db-users を作り直す反映の前の検査を、両方の反映の経路に入れる
 
@@ -109,7 +109,7 @@
 - **対象ファイル:** `infra/lib/app-stack.ts`、`naming.ts`、`infra/test/` の 3 ファイル、`packages/contracts/src/users-api.ts`（削除）、`packages/contracts/test/users-api.test.ts`（削除）、`apps/api/src/users-handler.ts`（削除）、`apps/api/src/user-store.ts`（削除）、`apps/api/test/users-handler.test.ts`（削除）、`apps/api/test/user-store.test.ts`（削除）
 - **変更内容:** `AppStack` に 4 つの表・`api-fn`・18 の経路・Cognito の管理の権限・保護の印・`usersTableFrozen` の受け渡しを足し、`users-api` の関数・`PUT /v1/users` の経路・HTTP API の JWT オーソライザーを外す。古い `accounts` の表の定義は残す。骨組みの契約・ハンドラー・保存の部品とそのテストを消す
 - **満たす受け入れ条件:** 8・42・43・46・50
-- **進め方:** 失敗するテスト（合成の差分に古い表を消す行が無い・経路が 18 で `PUT /v1/users` が無い・`db-users` と `api-fn` に保護の印がある・`api-fn` のタイムアウトが `IDEMPOTENCY_LEASE_MS` より短い）→ 通す最小実装 → 整理
+- **進め方:** 失敗するテスト（合成した `api-fn` の環境変数の名前が `apiEnvNames` とちょうど一致する。Task 6 のテストが、その名前だけで `sessions.create` の初回が成功することを確かめている・合成の差分に古い表を消す行が無い・経路が 18 で `PUT /v1/users` が無い・`db-users` と `api-fn` に保護の印がある・`api-fn` のタイムアウトが `IDEMPOTENCY_LEASE_MS` より短い）→ 通す最小実装 → 整理
 
 ## レビューの単位
 
