@@ -560,3 +560,66 @@ describe("課題 #92 の受け入れ条件 5・6: fetch という名前のプロ
     }
   });
 });
+
+describe("置き場と拡張子（*.ts・*.tsx）ごとに掛かる no-restricted-syntax の選び方の組", () => {
+  /** 選び方の組を、選び方に付けた案内の文で見分ける */
+  const groupOf = (message: string): string => {
+    if (message.includes("決定 140")) return "tsx";
+    if (message.includes("I14")) return "route";
+    if (message.includes("画面の通信の部品")) return "fetch";
+    return "boundary";
+  };
+
+  type SyntaxEntry = [severity: number, ...selectors: { selector: string; message: string }[]];
+
+  async function syntaxOf(path: string): Promise<{ severity: number; selectors: string[]; groups: string[] } | null> {
+    const config = (await repoLint.calculateConfigForFile(join(ROOT, path))) as { rules?: Record<string, unknown> };
+    const entry = config.rules?.["no-restricted-syntax"] as SyntaxEntry | undefined;
+    if (entry === undefined) return null;
+    const [severity, ...options] = entry;
+    const names = options.map((o) => groupOf(o.message));
+    return {
+      severity,
+      selectors: options.map((o) => o.selector),
+      // 同じ組の選び方は続けて並ぶので、続きを 1 つにまとめて組の並びにする
+      groups: names.filter((name, i) => name !== names[i - 1]),
+    };
+  }
+
+  // `*` は置き場の直下と入れ子の両方で確かめる
+  const PLACES: { dir: string; ts: string[]; tsx: string[] }[] = [
+    { dir: "apps/api/src", ts: ["boundary", "route"], tsx: ["boundary", "route", "tsx"] },
+    { dir: "apps/runner/src", ts: ["boundary"], tsx: ["boundary", "tsx"] },
+    { dir: "apps/nd-runtime/src", ts: ["boundary"], tsx: ["boundary", "tsx"] },
+    { dir: "apps/db-prep/src", ts: ["boundary"], tsx: ["boundary", "tsx"] },
+    { dir: "infra/lib", ts: ["route"], tsx: ["route", "tsx"] },
+  ];
+
+  for (const place of PLACES) {
+    it(`${place.dir} の *.ts と *.tsx は、*.tsx だけに画面の外の TSX の選び方が足される`, async () => {
+      for (const name of ["sample", "nested/deep/sample"]) {
+        const ts = await syntaxOf(`${place.dir}/${name}.ts`);
+        const tsx = await syntaxOf(`${place.dir}/${name}.tsx`);
+        expect(ts?.severity, name).toBe(2);
+        expect(tsx?.severity, name).toBe(2);
+        expect(ts?.groups, name).toEqual(place.ts);
+        expect(tsx?.groups, name).toEqual(place.tsx);
+        expect(tsx?.selectors, name).toEqual([...(ts?.selectors ?? []), "Program"]);
+      }
+    });
+  }
+
+  it("画面の src の *.ts と *.tsx は同じ選び方で、画面の外の TSX の選び方を持たない", async () => {
+    const ts = await syntaxOf("apps/web/src/sample.ts");
+    const tsx = await syntaxOf("apps/web/src/sample.tsx");
+    expect(ts?.groups).toEqual(["boundary", "route", "fetch"]);
+    expect(tsx).toEqual(ts);
+  });
+
+  it("どの置き場にも当たらない apps/web の外の *.tsx は TSX の選び方だけで、対の *.ts には選び方が無い", async () => {
+    for (const path of ["packages/core/src/sample", "infra/bin/sample", "apps/api/test/sample", "tools/checks/src/sample"]) {
+      expect(await syntaxOf(`${path}.ts`), path).toBeNull();
+      expect((await syntaxOf(`${path}.tsx`))?.selectors, path).toEqual(["Program"]);
+    }
+  });
+});
