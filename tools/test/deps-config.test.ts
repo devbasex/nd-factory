@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -6,6 +6,7 @@ import { type ICruiseOptions, type ICruiseResult, cruise } from "dependency-crui
 import extractDepcruiseOptions from "dependency-cruiser/config-utl/extract-depcruise-options";
 import extractTSConfig from "dependency-cruiser/config-utl/extract-ts-config";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { write } from "./support/temp-tree.ts";
 
 // .dependency-cruiser.cjs の規則が、置き場の間の依存の向きに反する import を落とすことを確かめる（#1 の決定 2）。
 // 一時の木に作り物のワークスペースを組み、設定のファイルのまま dependency-cruiser の API で照らす
@@ -146,11 +147,6 @@ const VIOLATIONS: Violation[] = [
     },
   ].map((v) => ({ ...v, rule: "plan-values-only-in-usage-limit" })),
 ];
-
-function write(root: string, path: string, content: string): void {
-  mkdirSync(dirname(join(root, path)), { recursive: true });
-  writeFileSync(join(root, path), content);
-}
 
 /** 一時の木の tsconfig.base.json の中身 */
 const TSCONFIG_BASE = { compilerOptions: { module: "NodeNext", moduleResolution: "NodeNext", allowImportingTsExtensions: true, resolveJsonModule: true, noEmit: true } };
