@@ -57,7 +57,7 @@
 - **対象ファイル:** `apps/api/src/modules/users/` の `writes.ts`・`profile.ts`・`link.ts`・`unlink.ts`・`index.ts`、`apps/api/test/modules/users.test.ts`
 - **変更内容:** `buildUnlinkLease`・`buildUnlink`・`usersGetHandler`・`usersUpdateHandler`・`loginLinksCreateHandler`・`loginsCreateHandler`・`loginsDeleteHandler`・`createUserHandlers`
 - **満たす受け入れ条件:** 9・10・13・14・15・16・17・18・22・24
-- **進め方:** 失敗するテスト（外しの借りの行が生成した行の契約を通り、`expires_at` を数値にすると落ちる・並んだ 2 つの外しで 1 つ残り、外せなかった側は Cognito を呼ばず、残したログインの token で認証が通る・対象の照合に外れると Cognito を呼ばない・Cognito の失敗は 503 で行が変わらない）→ 通す最小実装 → 整理
+- **進め方:** 失敗するテスト（外しの借りの行が生成した行の契約を通り、`expires_at` を数値にすると落ちる・並んだ 2 つの外しで 1 つ残り、外せなかった側は Cognito を呼ばず、残したログインの token で認証が通る・対象の照合に外れると Cognito を呼ばない・Cognito の失敗は 503 で行が変わらない・借りの残り時間が `COGNITO_CALL_TIMEOUT_MS` 以下なら `AdminDeleteUser` を呼ばずに 503）→ 通す最小実装 → 整理
 
 ### Task 5: チーム・席・招待の 11 操作を作る
 
@@ -109,7 +109,7 @@
 - **対象ファイル:** `infra/lib/app-stack.ts`、`naming.ts`、`infra/test/` の 3 ファイル、`packages/contracts/src/users-api.ts`（削除）、`packages/contracts/test/users-api.test.ts`（削除）、`apps/api/src/users-handler.ts`（削除）、`apps/api/src/user-store.ts`（削除）、`apps/api/test/users-handler.test.ts`（削除）、`apps/api/test/user-store.test.ts`（削除）
 - **変更内容:** `AppStack` に 4 つの表・`api-fn`・18 の経路・Cognito の管理の権限・保護の印・`usersTableFrozen` の受け渡しを足し、`users-api` の関数・`PUT /v1/users` の経路・HTTP API の JWT オーソライザーを外す。古い `accounts` の表の定義は残す。骨組みの契約・ハンドラー・保存の部品とそのテストを消す
 - **満たす受け入れ条件:** 8・42・43・46・50
-- **進め方:** 失敗するテスト（合成の差分に古い表を消す行が無い・経路が 18 で `PUT /v1/users` が無い・`db-users` と `api-fn` に保護の印がある）→ 通す最小実装 → 整理
+- **進め方:** 失敗するテスト（合成の差分に古い表を消す行が無い・経路が 18 で `PUT /v1/users` が無い・`db-users` と `api-fn` に保護の印がある・`api-fn` のタイムアウトが `IDEMPOTENCY_LEASE_MS` より短い）→ 通す最小実装 → 整理
 
 ## レビューの単位
 

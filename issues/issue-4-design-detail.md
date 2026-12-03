@@ -120,7 +120,7 @@ apps/web/src/
   - 事前条件: Cognito を呼ぶ前に、次の 2 つの照合をこの順にすべて通っている。どれかに外れたら、借りを置かず Cognito も呼ばずに返す
     - 対象の照合（ハンドラーが行う）: 利用者の行・対象のログインの組の行（`USER#<利用者>` / `LOGIN#<idp>#<subject>`）・その `cognito_sub` の対応の行を強い整合で読む。ログインの組の行が無ければ 404 `not_found`。アイテムの `bound_auth_time` がログインの組の行と違えば 409 `version_mismatch`。対応の行が無いか、`user_id` が今の利用者でなければ 409 `state_mismatch`。利用者の行の `login_count` が 2 未満なら 409 `last_login`。`unlink_lease` が別の冪等キーで期限の前なら 409 `in_progress`
     - リクエスト元の照合（`dispatch` が行う）: `ctx.checkRequesterWith([buildUnlinkLease(...)])` の戻り値を `=== "ok"` で比べ、`ok` のときだけ Cognito へ進む。`requester_mismatch` なら 409 `state_mismatch`。`extra_conflict`（借りの条件が外れた）なら、対象の照合から読み直してやり直す。やり直しは `DISPATCH_REBUILD_LIMIT` 回までで、使い切ればリクエスト全体の 503 `unavailable`
-  - 事後条件: 3 つの呼び出し（`AdminGetUser`・`AdminUserGlobalSignOut`・`AdminDeleteUser`）をこの順に行い、各呼び出しが成功したときだけ次の呼び出しへ進む。`AdminGetUser` が利用者を返さない、または対応の行の `cognito_sub` と別の `sub` を返したときは、残る 2 つを呼ばずに確定の書き込みへ進む。3 つが終わるか省かれた後にだけ、照合済みの 3 行を渡した `buildUnlink` の書き込みを返す。利用者の行は、借りを置いた書き込みの後の行（`version` が 1 上がり、`unlink_lease` を持つ行）を渡す。`dispatch` が確定の外れでハンドラーを呼び直したときも、Cognito を呼ぶ前に同じ 2 つの照合をやり直す（自分の借りがあれば借りの条件は通る）
+  - 事後条件: 3 つの呼び出し（`AdminGetUser`・`AdminUserGlobalSignOut`・`AdminDeleteUser`）をこの順に行い、各呼び出しが成功したときだけ次の呼び出しへ進む。`AdminGetUser` が利用者を返さない、または対応の行の `cognito_sub` と別の `sub` を返したときは、残る 2 つを呼ばずに確定の書き込みへ進む。`AdminDeleteUser` を呼ぶ直前に、時計の今の時刻と借りの `expires_at` の差が `COGNITO_CALL_TIMEOUT_MS` より長いことを確かめる。短ければ `AdminDeleteUser` を呼ばずに例外を投げ、リクエスト全体の 503 `unavailable` にする（借りの期限の後に、別の外しと重なって Cognito の利用者を消さないため。設計書の決定 10）。3 つが終わるか省かれた後にだけ、照合済みの 3 行を渡した `buildUnlink` の書き込みを返す。利用者の行は、借りを置いた書き込みの後の行（`version` が 1 上がり、`unlink_lease` を持つ行）を渡す。`dispatch` が確定の外れでハンドラーを呼び直したときも、Cognito を呼ぶ前に同じ 2 つの照合をやり直す（自分の借りがあれば借りの条件は通る）
   - 副作用: DynamoDB の強い整合の読みと借りの書き込み、利用者プールの `AdminGetUser`・`AdminUserGlobalSignOut`・`AdminDeleteUser`
 
 ### 異常系の処理
@@ -162,6 +162,8 @@ apps/web/src/
 | `CognitoAdmin` | 型（ポート） | `packages/core/src/auth/authenticate.ts` | `getUser(username)`・`globalSignOut(username)`・`deleteUser(username)` の 3 つ。`getUser` は `sub`・`identities`・`email`・`email_verified` を返し、利用者が無ければ `null` |
 | 環境変数の名前 | 名前 | `infra/lib/naming.ts`（`apiEnvNames` を 1 か所だけ持つ。`app-stack.ts` と `defaultApiDeps` は文字列を直に書かず、これを読む） | 下の表のとおり |
 | `LOGIN_LINK_TTL_MS` | 定数 | `packages/core/src/auth/authenticate.ts`（既存） | 600,000。流れの行の期限。この設計は値を変えない |
+| `COGNITO_CALL_TIMEOUT_MS` | 定数 | `modules/users/cognito-admin.ts` | 3,000。`createCognitoAdmin` が SDK のクライアントの 1 回の要求の上限に設定する。`loginsDeleteHandler` は、借りの残り時間がこれより短いと `AdminDeleteUser` を呼ばない |
+| `IDEMPOTENCY_LEASE_MS` と `api-fn` のタイムアウトの関係 | 条件 | `packages/core/src/idempotency.ts`（既存の定数）・`infra/lib/app-stack.ts` | `IDEMPOTENCY_LEASE_MS`（20,000）は `api-fn` のタイムアウト（10 秒）より長い。Cognito の 3 回の呼び出しは同じ関数の実行の中で行うため、借りを置いたリクエストは借りの期限の前に必ず終わる。`AppStack` は `api-fn` のタイムアウトに `API_FUNCTION_TIMEOUT_MS` を使い、値を写さない。スタックのテストがこの条件を確かめる |
 
 次の環境変数は、`app-stack.ts` が設定し、`defaultApiDeps` が読む。DynamoDB の表の名前の環境変数は、既存の `tableEnvOf` のままにする。
 
@@ -212,7 +214,7 @@ apps/web/src/
 | `buildFirstSignin` | 4 件がすべて `putIfAbsent`・同じ `login_count` 1 | 利用者の ID の接頭辞 | 一意の行の条件を外すと落ちる |
 | `buildRelink` | 前の対応の行の削除・新しい対応の行・2 行の書き換えで `login_count` が変わらない | `bound_auth_time` の更新 | 前の対応の行が変わっていたら条件が外れる |
 | `sessionsCreateHandler` | 初回・2 回目・付け替えの 3 つ | 冪等キーの送り直しで行が増えない | `already_linked`・`state_mismatch` |
-| `loginsDeleteHandler` | 3 行が消え `login_count` が減り、借りが外れる | `login_count` が 2 と 1（1 は Cognito を呼ばずに `last_login`）。借りの期限の前と後 | Cognito の失敗は 503 で行が変わらない。利用者が無ければ残る 2 つを呼ばない。ログインの組の行が無いと 404、`bound_auth_time` が違うと `version_mismatch`、対応の行が無いか別の利用者だと `state_mismatch` で、どれも Cognito を呼ばない。並んだ 2 つの外しで 1 つ残り、外せなかった側は Cognito の偽物の呼び出しが 0 回で、残したログインの token が `authenticate` を通る（DynamoDB の行数だけで確かめない） |
+| `loginsDeleteHandler` | 3 行が消え `login_count` が減り、借りが外れる | `login_count` が 2 と 1（1 は Cognito を呼ばずに `last_login`）。借りの期限の前と後。`AdminDeleteUser` の直前に借りの残り時間が `COGNITO_CALL_TIMEOUT_MS` 以下になるよう偽物の時計を進めると、`AdminDeleteUser` を呼ばずに 503 | Cognito の失敗は 503 で行が変わらない。利用者が無ければ残る 2 つを呼ばない。ログインの組の行が無いと 404、`bound_auth_time` が違うと `version_mismatch`、対応の行が無いか別の利用者だと `state_mismatch` で、どれも Cognito を呼ばない。並んだ 2 つの外しで 1 つ残り、外せなかった側は Cognito の偽物の呼び出しが 0 回で、残したログインの token が `authenticate` を通る（DynamoDB の行数だけで確かめない） |
 | `buildUnlinkLease`・`buildUnlink` | 借りの置き換えと、3 行の削除・借りの外し。組んだ利用者の行が、生成した行の契約（`unlink_lease.expires_at` は末尾 `Z` の日時）を通り、その行だけが保存される | 期限ちょうどの借り・同じ冪等キーの借り | 別の冪等キーの期限の前の借りで条件が外れる。`expires_at` を数値で組むと、行の契約に通らず落ちる。`binding` を渡さない呼び出しは型で通らない |
 | `loginsCreateHandler` | 交換で `verified`、確定で 3 行と `login_count` | `LOGIN_LINK_TTL_MS` の境 | 別のセッションからの送り直しは `link_invalid`。メール無しは `account_unidentifiable` |
 | `usersGetHandler`・`usersUpdateHandler` | 一覧と更新 | 33 字の呼び名・空の時刻帯 | 古い `version` は 409 |
@@ -482,7 +484,7 @@ apps/web/src/
 | `guardUsersTable` | 作り直さない反映は走査しない・スタックが無ければ通る | 書き込みを止めた反映の後なら走査する | `USERS_TABLE_FROZEN` が無い作り直しは走査の前に止まる |
 | `runDeploy` | 作り直さない反映は `cdk deploy` を呼ぶ | アプリのスタックを選ばない反映は検査しない | 検査が投げると `cdk deploy` を呼ばず `EXIT.USERS_TABLE_GUARD`。切り戻し（前の版の合成の結果を渡す反映）で `db-users` が消える差分も止まる |
 | `defaultApiDeps` | `USERS_TABLE_FROZEN` が無ければ書ける | — | `USERS_TABLE_FROZEN=1` なら `sessions.create` の初回が 503 で、`db-users` に行が増えない |
-| `AppStack` | 合成の差分に古い表を消す行が無い・`db-users` が別の論理 ID・経路が 18・JWT オーソライザーが無い | 古い表の論理 ID | 古い表の論理 ID を変えると落ちる |
+| `AppStack` | 合成の差分に古い表を消す行が無い・`db-users` が別の論理 ID・経路が 18・JWT オーソライザーが無い | 古い表の論理 ID。合成した `api-fn` の `Timeout`（秒）の 1,000 倍が `IDEMPOTENCY_LEASE_MS` より小さい | 古い表の論理 ID を変えると落ちる。`api-fn` のタイムアウトを `IDEMPOTENCY_LEASE_MS` 以上にすると落ちる |
 
 ## 画面の利用者の部分
 
