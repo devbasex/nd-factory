@@ -371,6 +371,12 @@
       "context": "judgment",
       "meaning": "NDF が承認を求める前に、文書を書いた担当とは別の AI に質問の文と承認資料を読ませる手順",
       "source": "docs/design/execution.md"
+    },
+    {
+      "term": "画面の通信の部品",
+      "context": "platform",
+      "meaning": "画面が API へ要求を送るときに通る部品。スキーマの正本の送り方と画面の送信の口の 2 つで、どちらも大域の fetch を読まず、起動の組み立てから渡された関数で送る",
+      "source": "docs/design/screens.md"
     }
   ]
 }
