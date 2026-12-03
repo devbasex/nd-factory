@@ -104,6 +104,7 @@ erDiagram
     GHCODE {
         string pk "GHCODE#<認可コードの SHA-256 の 16 進>"
         string sk "GHCODE"
+        string code_sha256
         string used_at
         number expire_at "TTL"
         number schema_version
@@ -114,6 +115,7 @@ erDiagram
 | --- | --- | --- | --- |
 | `pk` | 文字列 | 許さない | `GHCODE#` に、利用者プールが送った認可コードの SHA-256 の 16 進をつないだ値 |
 | `sk` | 文字列 | 許さない | 定数 `GHCODE` |
+| `code_sha256` | 文字列（64 字の 16 進） | 許さない | 認可コードの SHA-256 の 16 進。`pk` の `GHCODE#` の後ろと同じ値で、行から鍵を組むために持つ |
 | `used_at` | 文字列（ISO 8601、UTC） | 許さない | このコードの GitHub との交換に初めて成功し、印を書いた時刻 |
 | `expire_at` | 数（UNIX 秒） | 許さない | TTL。`used_at` に 15 分を足した時刻。GitHub の認可コードの寿命 10 分（STD3）より長くする |
 | `schema_version` | 数 | 許さない | 共通の列 |
@@ -360,7 +362,9 @@ E8（画面の `sessions.create`・`logins.create` と、API が `identities` �
 
 | 課題 | 扱い | 統合先 | 触るファイル |
 | --- | --- | --- | --- |
-| #86 | 実装する | — | `docs/design/platform.md`、`docs/design/data.md`、`docs/design/detail.md`、`docs/design/api.md`、`docs/design/overview.md`、`docs/operations/idp-and-apps.md`、`docs/operations/settings.md`、`packages/contracts/src/settings.ts`、`packages/contracts/schema/settings.schema.json`、`infra/settings.example.json`、`packages/contracts/src/rows/users.ts`、`packages/contracts/test/settings.test.ts`、`apps/api/src/modules/github-idp/`、`apps/api/src/entries/github-idp-fn.ts`、`apps/api/test/github-idp.test.ts`、`infra/lib/app-stack.ts`、`infra/lib/naming.ts`、`infra/setup/missing-settings.ts`、`infra/test/app-stack-login.test.ts`、`infra/test/naming.test.ts`、`infra/test/missing-settings.test.ts` |
+| #86 | 実装する | — | `docs/design/platform.md`、`docs/design/data.md`、`docs/design/detail.md`、`docs/design/api.md`、`docs/design/overview.md`、`docs/operations/idp-and-apps.md`、`docs/operations/settings.md`、`packages/contracts/src/settings.ts`、`packages/contracts/schema/settings.schema.json`、`infra/settings.example.json`、`packages/contracts/src/rows/users.ts`、`packages/contracts/src/tables.ts`、`packages/contracts/test/fixtures/rows.ts`、`packages/contracts/test/settings.test.ts`、`apps/api/src/modules/github-idp/`、`apps/api/src/entries/github-idp-fn.ts`、`apps/api/test/github-idp.test.ts`、`apps/api/package.json`、`package-lock.json`、`infra/lib/app-stack.ts`、`infra/lib/naming.ts`、`infra/setup/missing-settings.ts`、`infra/test/app-stack-login.test.ts`、`infra/test/naming.test.ts`、`infra/test/missing-settings.test.ts` |
+
+詳細設計書は [issue-86-design-detail.md](./issue-86-design-detail.md)（新設する関数が 2 つ以上あり、既存の関数のシグネチャも変えるため、別ファイルにする）。
 
 ## 人へ残す判断
 
