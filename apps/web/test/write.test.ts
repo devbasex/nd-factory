@@ -210,6 +210,9 @@ function writerOf(client: RouteClient<RouteId>, io: ScreenIo, over: Partial<Writ
   return { writer, waits, store };
 }
 
+const close = (writer: ReturnType<typeof writerOf>["writer"]) =>
+  writer.submit("projects.close", {}, { ids: { project_id: "p-1" }, check: { version: 1 } });
+
 const APPROVE: { values: unknown; ctx: SubmitContext } = {
   values: { answer: "approved" },
   ctx: { ids: { approval_id: "a-1", project_id: "p-1" }, check: { version: 3, material_digest: "d1g3st00" } },
@@ -406,7 +409,7 @@ describe("Writer.submit の送り分け", () => {
     const { writer } = writerOf(client, io);
     expect(await writer.submit("notices.mark_read", undefined, { ids: { notice_id: "n-1" } })).toEqual({ kind: "offline" });
     expect(await writer.submit("approvals.answer", APPROVE.values, APPROVE.ctx)).toEqual({ kind: "offline" });
-    expect(await writer.submit("projects.close", {}, { ids: { project_id: "p-1" }, check: { version: 1 } })).toEqual({ kind: "offline" });
+    expect(await close(writer)).toEqual({ kind: "offline" });
     expect(calls).toEqual([]);
   });
 
@@ -424,7 +427,7 @@ describe("Writer.submit の直の送信", () => {
     const { io, reads } = ioOf();
     const { client, calls } = clientOf(() => itemOk({ id: "x" }));
     const { writer } = writerOf(client, io);
-    expect(await writer.submit("projects.close", {}, { ids: { project_id: "p-1" }, check: { version: 1 } })).toMatchObject({ kind: "confirmed" });
+    expect(await close(writer)).toMatchObject({ kind: "confirmed" });
     expect(reads.n).toBe(0);
     expect(calls[0]!.items[0]).toEqual({ project_id: "p-1", version: 1 });
     expect(await writer.submit("approvals.answer", APPROVE.values, APPROVE.ctx)).toMatchObject({ kind: "confirmed" });
@@ -550,7 +553,7 @@ describe("Writer.submit の直の送信", () => {
     const { io } = ioOf();
     const { client, calls } = clientOf(() => whole(503, "unavailable"));
     const { writer } = writerOf(client, io);
-    const outcome = await writer.submit("projects.close", {}, { ids: { project_id: "p-1" }, check: { version: 1 } });
+    const outcome = await close(writer);
     expect(outcome).toMatchObject({ kind: "unconfirmed", row: "unknown", checkAt: "R8", pending: { resend: "state_only" } });
     expect(calls.filter((c) => c.name === "projects.close")).toHaveLength(1);
   });
@@ -623,8 +626,6 @@ describe("Writer.submit の直の送信", () => {
 // projects.close は冪等キーを持たず、REPEATABLE（繰り返しても結果が増えない操作）にも無い
 describe("冪等キーを持たず、2 回実行すると結果が変わり得る操作の直の送信（#92）", () => {
   const TOO_MANY = whole(429, "too_many_requests", "3");
-  const close = (writer: ReturnType<typeof writerOf>["writer"]) =>
-    writer.submit("projects.close", {}, { ids: { project_id: "p-1" }, check: { version: 1 } });
 
   function setup(handler: Handler) {
     const { io } = ioOf({ auth: { ...ioOf().io.auth, refresh: async () => true } });
