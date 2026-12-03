@@ -141,7 +141,7 @@ erDiagram
 | `GET /idp/github/.well-known/openid-configuration` | 人が確認するとき（利用者プールは使わない。決定 6） | 無し | 200。`issuer`・4 つの端点の URL・`response_types_supported: ["code"]`・`subject_types_supported: ["public"]`・`id_token_signing_alg_values_supported: ["RS256"]`・`token_endpoint_auth_methods_supported: ["client_secret_post"]`・`claims_supported: ["sub","email","email_verified"]` | — |
 | `GET /idp/github/authorize` | ブラウザー（利用者プールが送る） | `response_type`・`client_id`・`redirect_uri`・`state`・`scope`・任意の `prompt`・任意の `code_challenge` と `code_challenge_method` | 302 で `https://github.com/login/oauth/authorize` へ。`client_id`・`redirect_uri`・`state` はそのまま、`scope` は `user:email`。`prompt` に `login` か `select_account` があれば `prompt=select_account` を足す（決定 5）。`code_challenge` はあれば渡す | `client_id` が設定と違う、または `redirect_uri` が利用者プールの戻り先（`<ログインのドメイン>/oauth2/idpresponse`）と違う: 400 で止め、どこへも送らない。`response_type` が `code` でない: 戻り先へ `error=unsupported_response_type` と `state` を付けて 302 |
 | `POST /idp/github/token` | 利用者プール | フォームの本文で `grant_type`・`code`・`redirect_uri`・`client_id`・`client_secret`・任意の `code_verifier` | 200 と `Cache-Control: no-store`。`access_token`（GitHub の token）・`token_type: "Bearer"`・`id_token`・`scope: "openid"` | 400 と RFC 6749 の誤りの本文。`grant_type` が違う: `unsupported_grant_type`。`client_id` が設定と違う・`client_secret` が無い・GitHub が client の認証を拒んだ: `invalid_client`。`redirect_uri` が戻り先と違う・GitHub がコードを拒んだ（使用済み・期限切れ・不正）・GitHub との交換は成功したが印の行が既にある: `invalid_grant`。GitHub か KMS か `db-users` の表に届かない: 503 と `temporarily_unavailable`。どの失敗も ID token を出さない。印の行は、GitHub との交換に成功したときだけ書く |
-| `GET /idp/github/userinfo` | 利用者プール | `Authorization: Bearer <GitHub の token>` | 200。`sub`（GitHub の数値の利用者 ID の 10 進の文字列）・`email`・`email_verified`。主のメールアドレスが無ければ `sub` だけ | GitHub が token を拒んだ: 401 と `WWW-Authenticate: Bearer error="invalid_token"`。GitHub に届かない: 503 |
+| `GET /idp/github/userinfo` | 利用者プール | `Authorization: Bearer <GitHub の token>` | 200。`sub`（GitHub の数値の利用者 ID の 10 進の文字列）・`email`・`email_verified`。主のメールアドレスが得られなければ `sub` と `email_verified: false` だけ | GitHub が token を拒んだ: 401 と `WWW-Authenticate: Bearer error="invalid_token"`。GitHub に届かない: 503 |
 | `GET /idp/github/jwks` | 利用者プール | 無し | 200。設定の鍵の枠すべての公開鍵の JWK（`kty: "RSA"`・`use: "sig"`・`alg: "RS256"`・`kid`）。`kid` は KMS の公開鍵（DER の SubjectPublicKeyInfo）の SHA-256 を base64url にした値で、鍵の資源の ID を公開しない | KMS に届かない: 503 |
 
 ID token は JWS の compact の形にする。ヘッダーは `alg: "RS256"`・`typ: "JWT"`・`kid`（署名に使う枠の公開鍵の指紋）である。本文は `iss`・`sub`・`aud`（GitHub の client ID）・`iat`・`exp`（`iat` の 5 分後）である。署名は KMS の `Sign`（`RSASSA_PKCS1_V1_5_SHA_256`）で作り、秘密鍵は KMS の外へ出ない。
@@ -253,7 +253,7 @@ E8（画面の `sessions.create`・`logins.create` と、API が `identities` �
 ### 決定 3: login を変えても同じ利用者として入れるよう、主体を GitHub の数値の利用者 ID にし、メールアドレスは主のアドレスと GitHub の検証済みの値をそのまま渡す
 
 - **質問**: ID token の `sub` と、利用者プールへ渡すメールアドレスを、GitHub の何から取るか
-- **選んだ案**: `sub` は `GET /user` の `id`（数値）の 10 進の文字列にする。メールアドレスは `GET /user/emails` のうち `primary` が真のものとし、`email_verified` は GitHub の `verified` をそのまま渡す。主のアドレスが無ければメールアドレスを渡さない。GitHub へ求める範囲は `user:email` だけにする。主のアドレスが未検証でも、そのまま `email_verified` を偽にして渡す。#4 の招待の照合は `email_verified` が真のログインだけを見るので、未検証のアドレスが検証済みとして使われることはない
+- **選んだ案**: `sub` は `GET /user` の `id`（数値）の 10 進の文字列にする。メールアドレスは `GET /user/emails` のうち `primary` が真のものとし、`email_verified` は GitHub の `verified` をそのまま渡す。主のアドレスが無ければメールアドレスを渡さず、`email_verified: false` を渡す（利用者プールは送られない属性を消さないため、以前の「検証済み」を打ち消す）。GitHub へ求める範囲は `user:email` だけにする。主のアドレスが未検証でも、そのまま `email_verified` を偽にして渡す。#4 の招待の照合は `email_verified` が真のログインだけを見るので、未検証のアドレスが検証済みとして使われることはない
 - 採らなかった案: `login`（ユーザー名）を主体にする（利用者が変えられ、変えた後に別の利用者になる）
 - 採らなかった案: `node_id` を主体にする（GitHub のグローバル ID（`node_id`）の形式は移行の途中にあり、同じ利用者の値が変わり得る。数値の `id` は REST の利用者の値として文書にある）
 - 採らなかった案: `GET /user` の公開のメールアドレスを使う（利用者が非公開にすると空になり、検証済みかの値を持たない）
@@ -347,7 +347,7 @@ E8（画面の `sessions.create`・`logins.create` と、API が `identities` �
 | --- | --- | --- |
 | 1〜9 | 全体の設計（platform.md・data.md・detail.md・api.md・overview.md）の変更だけを載せた Pull Request を実装より先に出し、その差分を読み、仲介の受け持ち・主体・メールアドレス・鍵と差し替え・選び直し・未確認の行の置き換え・採らなかった案・費用・未決の行が書かれていることを判定する | どれかの記述を欠くと、設計の Pull Request の差分の判定で落ちる |
 | 2・11 | token の端点が返す ID token と userInfo の `sub` が、差し替えた GitHub の `/user` の `id` の 10 進の文字列で、`login` を含まない | `sub` を `login` か `node_id` から作るように壊すと落ちる |
-| 3 | 主のアドレスが未検証の GitHub の応答で、userInfo の `email_verified` が偽になる。主のアドレスが無い応答では `email` を返さない | 検証済みの値を常に真にするか、別の検証済みのアドレスを選ぶように壊すと落ちる |
+| 3 | 主のアドレスが未検証の GitHub の応答で、userInfo の `email_verified` が偽になる。主のアドレスが無い応答では `email` を返さず、`email_verified` が偽になる | 検証済みの値を常に真にするか、別の検証済みのアドレスを選ぶように壊すと落ちる |
 | 4・16 | 合成のテストで、`signing_keys` の枠の数だけ KMS の鍵ができ、`kms:Sign` が `active_signing_key` の鍵だけに付き、`kms:GetPublicKey` がすべての枠に付く。単体テストで、公開鍵の端点が枠すべての公開鍵を返し、ID token の `kid` がその 1 つに当たる | 署名の権限をすべての枠へ付けるか、公開鍵を署名に使う枠だけにするように壊すと落ちる |
 | 5・13 | 認可の端点が、`prompt=login` か `prompt=select_account` の要求で GitHub へ `prompt=select_account` を付け、`prompt` の無い要求では付けない | `prompt` を捨てるか、常に付けるように壊すと落ちる |
 | 14 | 認可の端点が、`redirect_uri` が利用者プールの戻り先と違う要求と、`client_id` が設定と違う要求に 400 を返し、どこへも 302 しない | 戻り先の照合を外すか、前方一致にするように壊すと落ちる |
