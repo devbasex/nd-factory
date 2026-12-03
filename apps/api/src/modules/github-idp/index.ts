@@ -1,8 +1,10 @@
 import type { HttpResponse } from "@nd-factory/core/dispatch";
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2, Context } from "aws-lambda";
+import { authorizeEndpoint } from "./authorize.ts";
 import type { GithubIdpConfig } from "./config.ts";
-import { jsonResponse } from "./http.ts";
+import { jsonResponse, readParams } from "./http.ts";
 import type { EndpointDeps, GithubIdpDeps } from "./ports.ts";
+import { userinfoEndpoint } from "./userinfo.ts";
 
 // GitHub のサインインの仲介の振り分け。利用者プールとブラウザーが呼ぶ端点で、操作の表（/v1/<操作>）の外に置く。
 // 要求ごとのログは端点の名前・結果の種類・状態・時間だけを書き、要求の値（問い合わせ・本文・頭書き・パス）と例外の文を出さない
@@ -37,17 +39,34 @@ const ROUTES: ReadonlyMap<string, Route> = new Map([
     "GET /idp/github/.well-known/openid-configuration",
     { endpoint: "discovery", run: (_event, deps) => jsonResponse(200, discoveryDocument(deps.config)) },
   ],
+  [
+    "GET /idp/github/authorize",
+    {
+      endpoint: "authorize",
+      run: (event, deps) => {
+        const query = readParams(event.rawQueryString);
+        return query.ok ? authorizeEndpoint(query.params, deps.config) : jsonResponse(400, { error: "invalid_request" });
+      },
+    },
+  ],
+  [
+    "GET /idp/github/userinfo",
+    { endpoint: "userinfo", run: (event, deps) => userinfoEndpoint(event.headers["authorization"], deps) },
+  ],
 ]);
 
 function unavailable(): HttpResponse {
   return jsonResponse(503, { error: "temporarily_unavailable" });
 }
 
-// ログに出す結果の種類。失敗は仲介が組んだ本文の error の符号。
-// ログのための読み取りで応答を変えないよう、読めない本文では投げずに "error" にする
+// ログに出す結果の種類。失敗は仲介が組んだ本文の error の符号で、戻り先へ誤りを返す 302 は Location の error の符号。
+// ログのための読み取りで応答を変えないよう、読めない応答では投げずに "error" にする
 function outcomeOf(response: HttpResponse): string {
-  if (response.statusCode < 400) return "ok";
   try {
+    if (response.statusCode < 400) {
+      const location = response.headers["location"];
+      return (location === undefined ? null : new URL(location).searchParams.get("error")) ?? "ok";
+    }
     const { error } = JSON.parse(response.body) as { error?: unknown };
     return typeof error === "string" ? error : "error";
   } catch {
