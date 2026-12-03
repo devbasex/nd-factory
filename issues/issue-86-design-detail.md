@@ -148,7 +148,7 @@ infra/setup/
 | `userinfoEndpoint` | GitHub に届かない | GitHub の障害・時間切れ | `unavailable` | 呼び出し元へ返す | 503 | 利用者プールがサインインを失敗にし、利用者がやり直す |
 | `jwksEndpoint` | 公開鍵を読めない | KMS に届かない・権限が無い | `signer.publicKey` が投げる | 呼び出し元へ返す | 503 | キャッシュに残さない。次の要求で読み直す |
 | `createKmsSigner` | 知らない枠の名前 | 設定と呼び出しの食い違い（実装の誤り） | 枠の引き当て | 止める（`Error` を投げる） | 振り分けが 503 にする | 実装を直す |
-| `createKmsSigner` | KMS の呼び出しの失敗 | 届かない・権限・鍵の削除の予定 | SDK の例外 | 呼び出し元へ返す（例外のまま投げる） | 呼んだ端点が 503 にする | `publicKey` は失敗した Promise をキャッシュから消し、次の呼び出しで読み直す |
+| `createKmsSigner` | KMS の呼び出しの失敗 | 届かない・権限・鍵が削除の予約の中 | SDK の例外 | 呼び出し元へ返す（例外のまま投げる） | 呼んだ端点が 503 にする | `publicKey` は失敗した Promise をキャッシュから消し、次の呼び出しで読み直す |
 | `createGithubClient` | `callHttp` の `InsecureUrlError` | URL の定数の誤り（実装の誤り） | `callHttp` | 止める（投げる） | 振り分けが 503 にする | 実装を直す |
 | `createCodeMarks` | 表が断った | 行の形の誤り（実装の誤り） | `writeAtomically` が元の例外を投げる | 止める（投げる） | 振り分けが 503 にする | 実装を直す |
 
@@ -397,7 +397,7 @@ github: z.strictObject({
 - `AppStack` のコンストラクター
   - 事後条件:
     - `db-users` の表が、`login.github` の有無によらず 1 つある。`new ServiceTable(this, "DbUsers", { purpose: "users", names: s })` で作るので、名前・鍵・索引・TTL（`expire_at`）・残す設定は表の仕様（`tables.ts`）が決める。仲介には `table` として渡し、表の名前を `USERS_TABLE` に入れる
-    - この表を最初に作るのはこの課題である。後に入る #4 は、同じ構成の ID の表を使う。構成の ID を変えると、表の作り直しになる
+    - この表を最初に作るのはこの課題である。後に入る利用者とチームの課題（#4）も、同じ構成の ID（CDK のコンストラクト ID）`DbUsers` の表を使う。構成の ID を変えると、表が作り直される
     - 今の `accounts` の表（構成の ID `UsersTable`）と、それを使う `UsersFunction` は変えない
     - `webConfig.login_ready` は、`login.google.client_id` か `login.github.client_id` があれば真にする。偽のままだと、画面（`apps/web/src/app/boot.ts`）はサインインへ送らず、設定の待ちを示す
 - `addLogin`
@@ -452,17 +452,17 @@ github: z.strictObject({
 
 | 足す先 | 許す操作 | 資源と条件 |
 | --- | --- | --- |
-| `EXECUTION_ALLOW` の `AWS::KMS::Key`（作成） | `kms:CreateKey`・`kms:TagResource` | 資源は `*`（`requestTagged`）。この設置のタグを付ける要求だけ |
-| `EXECUTION_ALLOW` の `AWS::KMS::Key`（読み取り・更新・削除の予定） | `kms:*Key*`・`kms:*Resource*` | この設置のリージョンの鍵（`tagged` に `key/*` の ARN を足す）。この設置のタグが付いた鍵だけ |
-| `APP_BOUNDARY` | `kms:Sign`・`kms:GetPublicKey` | この設置のリージョンの鍵（`key/*`）。この設置のタグが付いた鍵だけ。`appPermissionsBoundary` が、ディストリビューションと同じく条件を指定する |
+| `EXECUTION_ALLOW` の `AWS::KMS::Key`（作成） | `kms:CreateKey`・`kms:TagResource` | 資源は `*`。要求のタグ（`aws:RequestTag`）がこの設置のタグに合う要求だけを許す（テンプレートの条件の組 `requestTagged` を使う） |
+| `EXECUTION_ALLOW` の `AWS::KMS::Key`（読み取り・更新・削除の予約（`kms:ScheduleKeyDeletion`）） | `kms:*Key*`・`kms:*Resource*` | 資源はこの設置のリージョンの鍵（`key/*` の ARN。テンプレートの資源の組 `tagged` に足す）。資源のタグ（`aws:ResourceTag`）がこの設置のタグに合う鍵だけを許す |
+| `APP_BOUNDARY` | `kms:Sign`・`kms:GetPublicKey` | この設置のリージョンの鍵（`key/*`）。この設置のタグが付いた鍵だけ。`appPermissionsBoundary` は、CloudFront のディストリビューションの許可に付けているのと同じ、資源のタグ（`aws:ResourceTag`）の条件をこの許可にも付ける |
 
-- 鍵の ARN は名前で限れないので、タグで限る。タグはスタックの `applyTags` が鍵にも付ける
+- 鍵の ARN は名前で限れないので、タグで限る。タグは、これまでどおりスタックの `applyTags` がスタックのすべての資源に付けるので、鍵にも付く（`applyTags` は変えない）
 - 操作をワイルドカードで書くのは、実行の方針を管理ポリシーの上限の 6,144 文字に収めるためである。設定の名前とリージョン名が最長の場合、今は 5,972 文字で、上の形なら 6,089 文字になる（2026-12-03 に手元で長さを数えた）
 - 単体テストは `infra/test/app-bootstrap-template.test.ts` に置く。今の照合はテスト用の設定（`login.github` が無い）で合成するので、`login.github.client_id` を書いた設定の合成でも照合する
 
 | 対象 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
-| 実行の方針 | `login.github.client_id` を書いた合成の資源の型がすべて `EXECUTION_ALLOW` にある。この設置のタグの鍵の作成と削除の予定を許す | 最長の入力でも 6,144 文字以内 | 別の設置のタグの鍵とタグの無い鍵への操作、タグを付けない `kms:CreateKey`、`kms:Sign` を許さない |
+| 実行の方針 | `login.github.client_id` を書いた合成の資源の型がすべて `EXECUTION_ALLOW` にある。この設置のタグの鍵の作成と削除の予約を許す | 最長の入力でも 6,144 文字以内 | 別の設置のタグの鍵とタグの無い鍵への操作、タグを付けない `kms:CreateKey`、`kms:Sign` を許さない |
 | 権限の境界 | 同じ合成のアプリのロールの操作がすべて境界に含まれる。この設置のタグの鍵の `kms:Sign`・`kms:GetPublicKey` を許す | 最長の入力でも 6,144 文字以内 | 別の設置のタグの鍵とタグの無い鍵を許さない |
 
 実行の方針と境界を変えるので、反映より先に bootstrap とパイプラインのスタックを更新する。順序は[実装計画](./issue-86-plan.md) の Task 11 にある。
