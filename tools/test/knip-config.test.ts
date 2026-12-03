@@ -69,6 +69,11 @@ function entryPath(entry: string): string {
   return entry.replace(/!$/, "");
 }
 
+/** ワークスペース 1 件の設定を差し替えた設定を返す（元の設定は変えない） */
+function withWorkspace(config: KnipConfig, dir: string, workspace: WorkspaceConfig): KnipConfig {
+  return { ...config, workspaces: { ...config.workspaces, [dir]: workspace } };
+}
+
 /** 設定の入口と除外に合わせた木を組む。入口のファイルを置き、除外する依存と、除外する実行ファイルを打つスクリプトを package.json に載せる */
 function buildTree({ config, manifest = (_d, m) => m, files = {} }: Tree): string {
   const root = mkdtempSync(join(tmpdir(), "knip-config-"));
@@ -189,7 +194,7 @@ describe("受け入れ条件 1・5・12: knip.jsonc の使っていないもの�
     "入口の書き出しを照らさない設定では、exports で公開した使われない呼び出しが当たらない（includeEntryExports が要る）",
     () => {
       const { includeEntryExports: _ie, ...web } = config.workspaces["apps/web"] ?? {};
-      const without = { ...config, workspaces: { ...config.workspaces, "apps/web": web } };
+      const without = withWorkspace(config, "apps/web", web);
       const run = runKnip(buildTree({ config: without, manifest: exposeGenerated, files: unusedCall }));
       expect(exportsOf(run)).toEqual([]);
     },
@@ -289,7 +294,7 @@ describe("受け入れ条件 1・5・12: knip.jsonc の使っていないもの�
       // 設定が除外の行を持たなくても確かめられるよう、使われない行を足した設定で打つ
       const tree = buildTree({ config });
       const infra = { ...config.workspaces.infra, ignoreDependencies: ["nd-unused-dependency"] };
-      write(tree, "knip.jsonc", JSON.stringify({ ...config, workspaces: { ...config.workspaces, infra } }));
+      write(tree, "knip.jsonc", JSON.stringify(withWorkspace(config, "infra", infra)));
       const run = runKnip(tree);
       expect(run.status).toBe(1);
       expect(run.output).toMatch(/Configuration hints/);
@@ -305,7 +310,7 @@ describe("受け入れ条件 1・5・12: knip.jsonc の使っていないもの�
       for (const [dir, ws] of withEntry) {
         const { entry: _entry, ...rest } = ws;
         const tree = buildTree({ config, files: Object.fromEntries((ws.entry ?? []).map((e) => [join(dir, entryPath(e)), "export const entry = 1;\n"])) });
-        write(tree, "knip.jsonc", JSON.stringify({ ...config, workspaces: { ...config.workspaces, [dir]: rest } }));
+        write(tree, "knip.jsonc", JSON.stringify(withWorkspace(config, dir, rest)));
         const run = runKnip(tree);
         expect(run.status, dir).toBe(1);
         expect([...run.files].sort(), dir).toEqual((ws.entry ?? []).map((e) => join(dir, entryPath(e))).sort());
