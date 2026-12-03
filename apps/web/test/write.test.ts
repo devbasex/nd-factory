@@ -213,6 +213,9 @@ function writerOf(client: RouteClient<RouteId>, io: ScreenIo, over: Partial<Writ
 const close = (writer: ReturnType<typeof writerOf>["writer"]) =>
   writer.submit("projects.close", {}, { ids: { project_id: "p-1" }, check: { version: 1 } });
 
+const createSprint = (writer: ReturnType<typeof writerOf>["writer"]) =>
+  writer.submit("sprints.create", { issues: [1] }, { ids: { project_id: "p-1" } });
+
 const APPROVE: { values: unknown; ctx: SubmitContext } = {
   values: { answer: "approved" },
   ctx: { ids: { approval_id: "a-1", project_id: "p-1" }, check: { version: 3, material_digest: "d1g3st00" } },
@@ -566,7 +569,7 @@ describe("Writer.submit の直の送信", () => {
       return NETWORK;
     });
     const { writer } = writerOf(client, io);
-    const started = await writer.submit("sprints.create", { issues: [1] }, { ids: { project_id: "p-1" } });
+    const started = await createSprint(writer);
     expect(started).toMatchObject({ kind: "unconfirmed", row: "unknown" });
     expect(calls.filter((c) => c.name === "sprints.create")).toHaveLength(1);
   });
@@ -577,7 +580,7 @@ describe("Writer.submit の直の送信", () => {
     const { client, calls } = clientOf(() => ({ kind: "aborted", reason: "session" }));
     const store = storeOf({ records: recordsOf(), locks: shared.locks });
     const { writer } = writerOf(client, io, { store });
-    expect(await writer.submit("sprints.create", { issues: [1] }, { ids: { project_id: "p-1" } })).toEqual({ kind: "aborted" });
+    expect(await createSprint(writer)).toEqual({ kind: "aborted" });
     expect(calls).toHaveLength(1);
     await flush();
     expect(shared.held.size).toBe(0);
@@ -616,7 +619,7 @@ describe("Writer.submit の直の送信", () => {
         return false;
       },
     });
-    const outcome = await writer.submit("sprints.create", { issues: [1] }, { ids: { project_id: "p-1" } });
+    const outcome = await createSprint(writer);
     expect(outcome).toMatchObject({ kind: "unconfirmed", row: "unknown" });
     expect(calls).toHaveLength(1);
     expect([...records.rows.values()]).toMatchObject([{ operation: "sprints.create", phase: "stopped", input: { issues: [1] } }]);
@@ -672,7 +675,7 @@ describe("Writer.recheck と startAnew", () => {
     const { client, calls } = clientOf(() => (fail ? NETWORK : itemOk({ id: "s-1" })));
     const store = storeOf({ records });
     const first = writerOf(client, io, { store }).writer;
-    const stopped = await first.submit("sprints.create", { issues: [1] }, { ids: { project_id: "p-1" } });
+    const stopped = await createSprint(first);
     if (stopped.kind !== "unconfirmed") throw new Error("結果が違う");
     const key = stopped.pending.idempotencyKey;
     // 再読み込みの後。このタブのロックは放され、端末のデータベースの記録だけが残る
@@ -709,7 +712,7 @@ describe("Writer.recheck と startAnew", () => {
     let n = 0;
     const { client, calls } = clientOf(() => (n++ === 0 ? NETWORK : itemOk({ id: "s-2" })));
     const { writer } = writerOf(client, io, { store: storeOf({ records }), sleep: async () => false });
-    const stopped = await writer.submit("sprints.create", { issues: [1] }, { ids: { project_id: "p-1" } });
+    const stopped = await createSprint(writer);
     if (stopped.kind !== "unconfirmed") throw new Error("結果が違う");
     expect(await writer.startAnew(stopped.pending)).toMatchObject({ kind: "confirmed" });
     const keys = calls.filter((c) => c.name === "sprints.create").map((c) => c.items[0]!["idempotency_key"]);
