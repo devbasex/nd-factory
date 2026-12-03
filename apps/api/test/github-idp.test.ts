@@ -1,3 +1,4 @@
+import { createHash, createPublicKey, generateKeyPairSync, sign as rsaSign, verify as rsaVerify, type KeyObject } from "node:crypto";
 import { createClock } from "@nd-factory/core/clock";
 import { createLogger } from "@nd-factory/core/log";
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2, Context } from "aws-lambda";
@@ -5,7 +6,9 @@ import { describe, expect, it } from "vitest";
 import { githubPromptOf } from "../src/modules/github-idp/authorize.ts";
 import { readGithubIdpConfig, type GithubIdpConfig } from "../src/modules/github-idp/config.ts";
 import { jsonResponse, readParams, redirectResponse } from "../src/modules/github-idp/http.ts";
+import { signIdToken, type IdTokenClaims } from "../src/modules/github-idp/id-token.ts";
 import { createGithubIdpHandler, discoveryDocument } from "../src/modules/github-idp/index.ts";
+import { publicJwkOf } from "../src/modules/github-idp/keys.ts";
 import type { CodeMarkPort, ExchangeResult, GithubIdpDeps, GithubPort, ReadResult, SignerPort } from "../src/modules/github-idp/ports.ts";
 import { bearerTokenOf } from "../src/modules/github-idp/userinfo.ts";
 
@@ -49,13 +52,13 @@ const github: GithubPort = {
 const signer: SignerPort = { sign: unused, publicKey: unused };
 const marks: CodeMarkPort = { markUsed: unused };
 
-function setup(config: GithubIdpConfig | null = CONFIG, port: Partial<GithubPort> = {}) {
+function setup(config: GithubIdpConfig | null = CONFIG, port: Partial<GithubPort> = {}, signerPort: SignerPort = signer) {
   const lines: string[] = [];
   let time = NOW;
   const deps: GithubIdpDeps = {
     config,
     github: { ...github, ...port },
-    signer,
+    signer: signerPort,
     marks,
     // 読むたびに 7 ミリ秒進む（かかった時間の照合に使う）
     clock: createClock(() => (time += 7)),
@@ -480,5 +483,151 @@ describe("userInfo の端点", () => {
     expect(logged()).toHaveLength(1);
     expect(logged()[0]).toMatchObject({ endpoint: "userinfo", status, outcome });
     for (const value of [...REQUEST_VALUES, EMAIL, String(ID), "acme-login"]) expect(lines.join("\n")).not.toContain(value);
+  });
+});
+
+// テストの中で作った RSA の鍵で、KMS の署名のポートを差し替える
+type TestKey = { readonly privateKey: KeyObject; readonly publicKey: KeyObject; readonly der: Uint8Array };
+
+function testKey(): TestKey {
+  const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  return { privateKey, publicKey, der: new Uint8Array(publicKey.export({ type: "spki", format: "der" })) };
+}
+
+const KEYS: Readonly<Record<string, TestKey>> = { a: testKey(), b: testKey() };
+
+function keyOf(slot: string): TestKey {
+  const key = KEYS[slot];
+  if (key === undefined) throw new Error(`知らない枠 ${slot}`);
+  return key;
+}
+
+// 署名と公開鍵の読みを枠の名前で控える
+function testSigner() {
+  const signed: string[] = [];
+  const read: string[] = [];
+  const port: SignerPort = {
+    sign: async (slot, message) => {
+      signed.push(slot);
+      return new Uint8Array(rsaSign("sha256", message, keyOf(slot).privateKey));
+    },
+    publicKey: async (slot) => {
+      read.push(slot);
+      return keyOf(slot).der;
+    },
+  };
+  return { port, signed, read };
+}
+
+const TWO_SLOTS: GithubIdpConfig = {
+  ...CONFIG,
+  signingKeys: [
+    { slot: "a", keyArn: keyArn("a") },
+    { slot: "b", keyArn: keyArn("b") },
+  ],
+  activeSlot: "b",
+};
+
+const JWKS = "/idp/github/jwks";
+
+const createHashBase64url = (der: Uint8Array): string => createHash("sha256").update(der).digest("base64url");
+
+function decodePart(part: string | undefined): Record<string, unknown> {
+  return JSON.parse(Buffer.from(part ?? "", "base64url").toString("utf8")) as Record<string, unknown>;
+}
+
+describe("publicJwkOf", () => {
+  it("RSA の JWK にし、kid は DER の SHA-256 の base64url", () => {
+    const jwk = publicJwkOf(keyOf("a").der);
+    const expected = keyOf("a").publicKey.export({ format: "jwk" });
+    expect(jwk).toEqual({
+      kty: "RSA",
+      use: "sig",
+      alg: "RS256",
+      n: expected.n,
+      e: expected.e,
+      kid: createHashBase64url(keyOf("a").der),
+    });
+  });
+
+  it("鍵が違えば kid も違う", () => {
+    expect(publicJwkOf(keyOf("a").der).kid).not.toBe(publicJwkOf(keyOf("b").der).kid);
+  });
+
+  it("JWK から作った公開鍵で、元の秘密鍵の署名を検証できる", () => {
+    const message = Buffer.from("acme-message");
+    const signature = rsaSign("sha256", message, keyOf("a").privateKey);
+    const key = createPublicKey({ key: { ...publicJwkOf(keyOf("a").der) }, format: "jwk" });
+    expect(rsaVerify("sha256", message, key, signature)).toBe(true);
+  });
+});
+
+describe("公開鍵の端点", () => {
+  it("枠の数だけ JWK を返し、kid が publicJwkOf と一致する", async () => {
+    const { port, read } = testSigner();
+    const response = await setup(TWO_SLOTS, {}, port).call(eventOf("GET", JWKS));
+    expect(response.statusCode).toBe(200);
+    expect(response.headers?.["cache-control"]).toBe("no-store");
+    expect(JSON.parse(response.body ?? "")).toEqual({ keys: [publicJwkOf(keyOf("a").der), publicJwkOf(keyOf("b").der)] });
+    expect([...read].sort()).toEqual(["a", "b"]);
+  });
+
+  it("枠が 1 つなら JWK を 1 つ返す", async () => {
+    const response = await setup(CONFIG, {}, testSigner().port).call(eventOf("GET", JWKS));
+    expect(JSON.parse(response.body ?? "")).toEqual({ keys: [publicJwkOf(keyOf("a").der)] });
+  });
+
+  it("JWK は鍵の資源の ID を持たない", async () => {
+    const response = await setup(TWO_SLOTS, {}, testSigner().port).call(eventOf("GET", JWKS));
+    expect(response.body).not.toContain("arn:");
+    expect(response.body).not.toContain("<account>");
+  });
+
+  it("署名のポートが投げたら 503 と temporarily_unavailable にし、ログは error の 1 行", async () => {
+    const failing: SignerPort = { sign: unused, publicKey: async () => Promise.reject(new Error("acme-secret-value")) };
+    const { call, lines, logged } = setup(TWO_SLOTS, {}, failing);
+    const response = await call(eventOf("GET", JWKS));
+    expect(response.statusCode).toBe(503);
+    expect(response.headers?.["cache-control"]).toBe("no-store");
+    expect(JSON.parse(response.body ?? "")).toEqual({ error: "temporarily_unavailable" });
+    expect(logged()).toHaveLength(1);
+    expect(logged()[0]).toMatchObject({ level: "error", endpoint: "jwks", outcome: "temporarily_unavailable", status: 503 });
+    for (const value of REQUEST_VALUES) expect(lines.join("\n")).not.toContain(value);
+  });
+});
+
+describe("signIdToken", () => {
+  const iat = Math.floor(NOW / 1000);
+  const CLAIMS: IdTokenClaims = { iss: ISSUER, sub: "1234567", aud: "acme-client", iat, exp: iat + 300 };
+
+  it("ヘッダーは RS256・JWT・署名に使った枠の公開鍵の kid を持つ", async () => {
+    const { port, signed } = testSigner();
+    const [header] = (await signIdToken(CLAIMS, port, "b")).split(".");
+    expect(decodePart(header)).toEqual({ alg: "RS256", typ: "JWT", kid: publicJwkOf(keyOf("b").der).kid });
+    expect(signed).toEqual(["b"]);
+  });
+
+  it("本文は iss・sub・aud・iat・exp の 5 つの値で、exp は iat + 300", async () => {
+    const [, payload] = (await signIdToken(CLAIMS, testSigner().port, "a")).split(".");
+    const body = decodePart(payload);
+    expect(body).toEqual({ iss: ISSUER, sub: "1234567", aud: "acme-client", iat, exp: iat + 300 });
+    expect(body["exp"]).toBe(iat + 300);
+  });
+
+  it("JWS の compact の形で、公開鍵の端点の JWK で検証でき、別の枠の鍵では検証できない", async () => {
+    const token = await signIdToken(CLAIMS, testSigner().port, "a");
+    const parts = token.split(".");
+    expect(parts).toHaveLength(3);
+    const [header, payload, signature] = parts;
+    const input = Buffer.from(`${header}.${payload}`);
+    const verifyWith = (slot: string): boolean =>
+      rsaVerify("sha256", input, createPublicKey({ key: { ...publicJwkOf(keyOf(slot).der) }, format: "jwk" }), Buffer.from(signature ?? "", "base64url"));
+    expect(verifyWith("a")).toBe(true);
+    expect(verifyWith("b")).toBe(false);
+  });
+
+  it("署名のポートが投げたら、そのまま投げる", async () => {
+    const failing: SignerPort = { ...testSigner().port, sign: async () => Promise.reject(new Error("署名できない")) };
+    await expect(signIdToken(CLAIMS, failing, "a")).rejects.toThrow("署名できない");
   });
 });

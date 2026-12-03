@@ -3,6 +3,7 @@ import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2, Context } from "a
 import { authorizeEndpoint } from "./authorize.ts";
 import type { GithubIdpConfig } from "./config.ts";
 import { jsonResponse, readParams } from "./http.ts";
+import { jwksEndpoint } from "./keys.ts";
 import type { EndpointDeps, GithubIdpDeps } from "./ports.ts";
 import { userinfoEndpoint } from "./userinfo.ts";
 
@@ -53,6 +54,7 @@ const ROUTES: ReadonlyMap<string, Route> = new Map([
     "GET /idp/github/userinfo",
     { endpoint: "userinfo", run: (event, deps) => userinfoEndpoint(event.headers["authorization"], deps) },
   ],
+  ["GET /idp/github/jwks", { endpoint: "jwks", run: (_event, deps) => jwksEndpoint(deps) }],
 ]);
 
 function unavailable(): HttpResponse {
