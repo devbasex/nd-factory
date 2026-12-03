@@ -238,9 +238,9 @@ apps/web/src/
 | `seatsListHandler` | `modules/teams/seats.ts` | 新設 | `(deps) => Handler` | チームの席を返す |
 | `seatsUpdateHandler`・`seatsDeleteHandler` | `modules/teams/seats.ts` | 新設 | `(deps) => Handler` | 試行ごとに要求した人が今も持ち主であることを確かめ、持ち主が 0 人にならないときだけ、席の変更と削除を、チームの行の `version`・要求した人の席の版と役割・ほかの持ち主の席の版を条件に確定する |
 | `invitationsListHandler` | `modules/teams/invitations.ts` | 新設 | `(deps) => Handler` | 招待を、`invitationStateOf` が返す状態（`pending`・`accepted`・`withdrawn`・`expired`）つきで返す |
-| `invitationsCreateHandler` | `modules/teams/invitations.ts` | 新設 | `(deps) => Handler` | 招待の行を `INVITATION_TTL_MS` の期限つきで書く |
+| `invitationsCreateHandler` | `modules/teams/invitations.ts` | 新設 | `(deps) => Handler` | 試行ごとに要求した人の席を強い整合で読み、`requesterIsOwner` で今も `owner` であることを確かめる。通れば、招待の行を `INVITATION_TTL_MS` の期限つきで書く書き込みと、要求した人の席が読んだ `version` のままで役割が `owner` であることの確認（`check`。`onConflict: "rebuild"`）を、1 つのトランザクションで書く |
 | `invitationsAcceptHandler` | `modules/teams/invitations.ts` | 新設 | `(deps) => Handler` | 要求したセッションのログインを、利用者プールの今の属性で照合する。先に招待の行の有無と `emailMatches` を判定し、招待が無いか一致しなければ 404 `not_found` を返す。その後に状態を判定し、`pending` のときだけ席と受けた印を、照合に使ったログインの組の行の確認と同じトランザクションで書く。状態の 409 は一致した人にだけ返す |
-| `invitationsDeleteHandler` | `modules/teams/invitations.ts` | 新設 | `(deps) => Handler` | `pending` と `expired` の招待に取り下げの印を書く |
+| `invitationsDeleteHandler` | `modules/teams/invitations.ts` | 新設 | `(deps) => Handler` | `pending` と `expired` の招待に取り下げの印を書く。`invitationsCreateHandler` と同じく、試行ごとに要求した人が今も `owner` であることを確かめ、その席の `version` と役割の確認（`check`）を取り下げの書き込みと同じトランザクションに入れる |
 
 - `createSeatsOf`
   - 事前条件: `db` は `db-teams` の表の本体と席の索引（`user-seats`）を読める
@@ -274,6 +274,7 @@ apps/web/src/
 | `invitationsAcceptHandler` | 照合に使ったログインが外された・付け替わった | 照合の後に別のセッションで `logins.delete` などが確定した | ログインの組の行の `check` の外れ | 呼び出し元へ返す | アイテムの 409 `state_mismatch` | 席も受けた印も書かれない |
 | `invitationsAcceptHandler` | 既に席を持つ | 同じ人が 2 回受けた | 席の `putIfAbsent` の外れ | 呼び出し元へ返す | アイテムの 409 `state_mismatch` | 受け済みの印は変わらない |
 | `invitationsDeleteHandler` | 受け済みか取り下げ済み | 状態 | `invitationStateOf` | 呼び出し元へ返す | アイテムの 409 `invitation_accepted`・`invitation_withdrawn` | 何も変わらない |
+| `invitationsCreateHandler`・`invitationsDeleteHandler` | 要求した人がもう持ち主でない | 最初の認可の後に、別の持ち主がその人の席を外すかメンバーにした | 試行ごとの `requesterIsOwner`。読んだ後に変わったときは、席の確認（`check`）の外れで `dispatch` が呼び直し、読み直しで分かる | 呼び出し元へ返す | アイテムの 403 `role_insufficient`（席が無ければ 404 `not_found`） | 招待は作られず、取り下げも書かれない |
 | `createSeatsOf` | 表に届かない | 障害 | 読みの例外 | 呼び出し元へ返す | リクエスト全体の 503 `unavailable` | 再実行できる |
 
 ### 処理の手順
@@ -303,6 +304,7 @@ apps/web/src/
 | 同時に走りうる処理 | 共有する資源 | 排他の取り方 | 冪等性と中断からの再開 |
 | --- | --- | --- | --- |
 | 2 人の持ち主が互いを外す `seats.delete` が 2 つ | チームの行・要求した人の席・ほかの持ち主の席 | チームの行の `version`、要求した人の席の版と役割、ほかの持ち主の席の版を条件にして 1 つずつにそろえる。後の方は組み直し、読み直すと自分の席が無いので 404 `not_found` になる（相手をメンバーにする変更なら 403 `role_insufficient`、持ち主の人数で止まれば `last_owner`） | 冪等キーの送り直しは保存した結果を返す |
+| `invitations.create`・`invitations.delete` と、要求した人の席を外す・メンバーにする `seats.delete`・`seats.update` | 要求した人の席の行 | 招待の書き込みと同じトランザクションに、要求した人の席の `version` と役割 `owner` の確認を入れる。席の変更が先に確定すれば、招待の側は呼び直しで 403 か 404 になる | 冪等キーの送り直しは保存した結果を返す |
 | `invitations.accept` と `seats.update` | チームの席 | 受ける側は `version` を上げず、席の `putIfAbsent` だけで足す。持ち主の判定は席を足しても壊れない | 受け済みの印を条件にして 1 回だけ受ける |
 | `invitations.accept` と、照合に使ったログインの `logins.delete` | ログインの組の行 | 受ける側の確定のトランザクションに、ログインの組の行の `cognito_sub` と `version` の確認を入れる。外しが先に確定すれば、受ける側は 409 `state_mismatch` | 同上 |
 | 同じ招待を 2 つの端末で受ける | 招待の行 | 招待の行の `version` を条件にする。負けた方は `invitation_accepted` | 同上 |
@@ -334,6 +336,7 @@ apps/web/src/
 | `invitationsAcceptHandler` | 席と受けた印が書かれる | 期限の境。期限の `INVITATION_COMMIT_MARGIN_MS` より前に読んだ招待は受けられ、期限まで残りがそれより短い招待は 409 `invitation_expired` で席が無い。処理の途中で期限をまたぐ場合（期限の 5 秒前に受諾を始め、確定の時点では期限を過ぎうる）も、409 `invitation_expired` で席が無い。書き込みの招待の行の条件に `expires_at` と確定の上限の比べが入っていること（外すと落ちる）と、偽物の表がその条件を評価して外れたときに読み直して `invitation_expired` を返すことを確かめる | 一致しないと 404・3 つの 409・同時の 2 つで 1 つだけ受ける。相手でない人が、受け済み・取り下げ済み・期限切れの招待で 404 になる（409 にならない）。ログインの組の写し（`account_label`）は一致するが利用者プールの今の `email` が違うと 404。利用者プールの偽物が失敗すると 503 で席が無い。照合の後に偽物の表でそのログインを外すと、確定が 409 `state_mismatch` で席が無い |
 | `seatsUpdateHandler`・`seatsDeleteHandler` | 変更・削除 | 持ち主が 2 人から 1 人になる | 最後の持ち主の 409・2 人が互いを外しても 1 人残り、先に外された側の要求は呼び直しの中で認可で止まる（404 か 403。席の行の変更も削除も確定しない）・最初の認可の後に要求した人をメンバーにすると 403・席の無い人は 404 |
 | `teamsCreateHandler` | チームの行と持ち主の席 | 名前 100 字 | 名前が空 |
+| `invitationsCreateHandler`・`invitationsDeleteHandler` | 持ち主が招待を作る・取り下げる | 要求した人の席の確認が、招待の書き込みと同じトランザクションに入る | 最初の認可の後、確定の前に要求した人の席を外すと、招待は作られず取り下げも書かれない（席が無ければ 404、メンバーにすれば 403）。トランザクションから席の確認を外すと落ちる |
 | `createSeatsOf` | 席を、表の本体の行の役割で返す。索引の問い合わせに `ConsistentRead` を付けない | 席が無ければ空。索引に残っているが本体の席の行が消えた直後（席の削除）は返さない。索引は `owner` のままで本体が `member` の直後（降格）は `member` で返す | 表に届かないと投げる |
 
 ## Cognito の管理ポートと `verifyLoginToLink`
