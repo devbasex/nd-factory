@@ -66,7 +66,8 @@ graph LR
 | 仲介の関数の入口（`apps/api/src/entries/github-idp-fn.ts`。新設） | 環境変数から設定（発行者の URL・GitHub の client ID・利用者プールの戻り先・鍵の枠）を読み、ポートの中身（外部の呼び出しの部品 `outbound`・KMS・DynamoDB）を渡して処理を呼ぶ |
 | 使った認可コードの印の行（`packages/contracts/src/rows/users.ts`） | `db-users` の新しい行の形と鍵 |
 | 設定の形（`packages/contracts/src/settings.ts`） | `login.github`（`client_id`・`signing_keys`・`active_signing_key`） |
-| アプリのスタック（`infra/lib/app-stack.ts`） | `login.github` があれば `github-oauth` の秘密の値の入れ物。さらに `login.github.client_id` があれば、署名の鍵の枠ごとの KMS の鍵、仲介の関数と 5 つの経路とその呼び出しの頻度の上限、利用者プールの OIDC の IdP `github`、画面のアプリのクライアントの許す IdP への追加 |
+| アプリのスタック（`infra/lib/app-stack.ts`） | `db-users` の表（`login.github` の有無によらず作る）。画面の設定の値の `login_ready` を、Google か GitHub の `client_id` があれば真にする。`login.github` があれば `github-oauth` の秘密の値の入れ物。さらに `login.github.client_id` があれば、署名の鍵の枠ごとの KMS の鍵、仲介の関数と 5 つの経路とその呼び出しの頻度の上限、利用者プールの OIDC の IdP `github`、画面のアプリのクライアントの許す IdP への追加 |
+| アプリ専用の bootstrap（`infra/lib/app-bootstrap-template.ts`） | 反映の実行の方針に署名の鍵を作る許可、アプリのロールの権限の境界に `kms:Sign`・`kms:GetPublicKey` を足す。どちらも、この設置のタグの鍵に限る |
 | 足りない設定の一覧（`infra/setup/missing-settings.ts`） | `login.github` があり `client_id` が無い設置へ、GitHub の OAuth App を作る手順を示す |
 
 配置は次のとおりである。仲介は API の関数（`api-fn`）と別の関数にし、権限と同時実行の枠を分ける（決定 6）。
@@ -97,7 +98,7 @@ graph TD
 
 ## データ構造
 
-足すのは `db-users` の行 1 種類だけである。認可コードそのものは保存せず、SHA-256 の要約値だけを鍵にする。
+足す行の種類は `db-users` の 1 つだけである。これまでのアプリのスタックは `db-users` の表を持たないので、この課題で表の仕様（`tables.ts`）から作る。TTL は有効にする。後に入る #4 は同じ表を使う。認可コードそのものは保存せず、SHA-256 の要約値だけを鍵にする。
 
 ```mermaid
 erDiagram
@@ -143,11 +144,11 @@ erDiagram
 
 ID token は JWS の compact の形にする。ヘッダーは `alg: "RS256"`・`typ: "JWT"`・`kid`（署名に使う枠の公開鍵の指紋）である。本文は `iss`・`sub`・`aud`（GitHub の client ID）・`iat`・`exp`（`iat` の 5 分後）である。署名は KMS の `Sign`（`RSASSA_PKCS1_V1_5_SHA_256`）で作り、秘密鍵は KMS の外へ出ない。
 
-設定のファイルに足すキーは次のとおりである。合成する資源は、書いたキーで次の 3 通りになる。
+設定のファイルに足すキーは次のとおりである。`db-users` の表はどの設定でも合成する。ほかに合成する資源は、書いたキーで次の 3 通りになる。
 
 | 設定 | この設計で合成するもの |
 | --- | --- |
-| `login.github` が無い | 今と同じ（Google だけ） |
+| `login.github` が無い | ログインの資源は今と同じ（Google だけ） |
 | `login.github` があり、`client_id` が無い | 今の資源と、秘密の値の入れ物 `github-oauth` |
 | `login.github.client_id` がある | 上に加えて、仲介の関数と経路・IdP `github`・署名の KMS の鍵 |
 
@@ -166,7 +167,7 @@ ID token は JWS の compact の形にする。ヘッダーは `alg: "RS256"`・
 - 属性の対応づけは `email` → `email`・`email_verified` → `email_verified` にする
 - `scope` は `openid` だけにする。GitHub へ求める範囲は仲介が決める
 
-互換性: 既存の操作・行の形・画面の設定の値は変えない。設定のファイルは任意のキーを足すだけで、今の設定のファイルはそのまま通る。
+互換性: 既存の操作・行の形・画面の設定の値の形は変えない。画面の設定の値の `login_ready` は、この設計では GitHub の `client_id` だけを書いた設置でも真になる。設定のファイルは任意のキーを足すだけで、今の設定のファイルはそのまま通る。
 
 ## 処理の流れ
 
@@ -318,7 +319,7 @@ E8（画面の `sessions.create`・`logins.create` と、API が `identities` �
 
 ## 影響と危険
 
-- **働く範囲**: このリポジトリの API・インフラ・全体の設計と運用の文書。自分で設置する人には、`login.github.client_id` を書いた設置にだけ、仲介の関数・経路・KMS の鍵・OIDC の IdP が入る。`login.github` を書いて `client_id` を書かない設置に入るのは、秘密の値の入れ物 `github-oauth` だけである。`login.github` を書かない設置の合成の結果は変わらない
+- **働く範囲**: このリポジトリの API・インフラ・全体の設計と運用の文書。自分で設置する人には、`login.github.client_id` を書いた設置にだけ、仲介の関数・経路・KMS の鍵・OIDC の IdP が入る。`login.github` を書いて `client_id` を書かない設置に入るのは、秘密の値の入れ物 `github-oauth` だけである。`login.github` を書かない設置のログインの資源は変わらない。どの設置にも、空の `db-users` の表が増える
 - **プロジェクトごとに違うもの**: GitHub の client ID と鍵の枠の名前は設定のファイルで受ける。client secret は秘密の値の置き場 `<prefix>/<environment>/github-oauth` から受ける。発行者の URL と利用者プールの戻り先は、スタックが API の端点とログインのドメインから作る
 - **当たるモード**: GitHub を選んだサインインと、GitHub のログインをつなぐ流れ
 
@@ -327,6 +328,7 @@ E8（画面の `sessions.create`・`logins.create` と、API が `identities` �
 | #4 の実装（`apps/api/src/modules/users/`・`packages/contracts/src/web-config.ts`・`infra/lib/app-stack.ts`） | `infra/lib/app-stack.ts` を両方が触る。この課題を先に入れ（決定 8）、#4 は `addLogin` に足された GitHub の IdP を前提にして `idps` を作る |
 | 受け入れ条件 10・12・13 の確認の時期 | #4 の `sessions.create` と自分の設定の画面が要るので、#4 の実装を反映した後に、実際の GitHub のアカウント 2 つで手で確認する。条件 11 と 16 は、この課題の反映の後に、今の画面の managed login から GitHub でサインインして確認できる |
 | 自分の設定の画面のつなぐ候補（`apps/web/src/screens/me.tsx`） | これまで GitHub を常に候補に出していた。候補を `idps` から作るのは #4 の設計の決定 7 で、この課題では画面を触らない |
+| 反映の権限 | これまでのアプリ専用の bootstrap は KMS の鍵を扱えない。この変更が `develop` に入る前に、bootstrap とパイプラインのスタックを更新する（[手順書](../docs/operations/pipeline-approval.md#bootstrap-を作る版を上げる)。順序は[実装計画](./issue-86-plan.md) の Task 11） |
 | 利用者プールの IdP の作り直し | 既存の設置へ IdP `github` を足すだけで、Google の IdP とアプリのクライアントの ID は変わらない。アプリのクライアントの許す IdP の一覧が変わるだけである |
 | Lambda の起動の遅れ | 利用者プールが token の端点の応答を待つ時間には上限がある（STD2 の誤りの例。値は未確認）。仲介の関数は依存を少なくし、起動を軽く保つ（「未確認のまま残ること」） |
 
@@ -341,7 +343,7 @@ E8（画面の `sessions.create`・`logins.create` と、API が `identities` �
 
 | 受け入れ条件・不変条件 | どの振る舞いで縛るか | どう壊したら落ちるべきか |
 | --- | --- | --- |
-| 1〜9 | 全体の設計（platform.md・data.md・detail.md・api.md・overview.md）の差分を読み、仲介の受け持ち・主体・メールアドレス・鍵と差し替え・選び直し・未確認の行の置き換え・採らなかった案・費用・未決の行が書かれていることを判定する | どれかの記述を欠くと、設計の Pull Request の差分の判定で落ちる |
+| 1〜9 | 全体の設計（platform.md・data.md・detail.md・api.md・overview.md）の変更だけを載せた Pull Request を実装より先に出し、その差分を読み、仲介の受け持ち・主体・メールアドレス・鍵と差し替え・選び直し・未確認の行の置き換え・採らなかった案・費用・未決の行が書かれていることを判定する | どれかの記述を欠くと、設計の Pull Request の差分の判定で落ちる |
 | 2・11 | token の端点が返す ID token と userInfo の `sub` が、差し替えた GitHub の `/user` の `id` の 10 進の文字列で、`login` を含まない | `sub` を `login` か `node_id` から作るように壊すと落ちる |
 | 3 | 主のアドレスが未検証の GitHub の応答で、userInfo の `email_verified` が偽になる。主のアドレスが無い応答では `email` を返さない | 検証済みの値を常に真にするか、別の検証済みのアドレスを選ぶように壊すと落ちる |
 | 4・16 | 合成のテストで、`signing_keys` の枠の数だけ KMS の鍵ができ、`kms:Sign` が `active_signing_key` の鍵だけに付き、`kms:GetPublicKey` がすべての枠に付く。単体テストで、公開鍵の端点が枠すべての公開鍵を返し、ID token の `kid` がその 1 つに当たる | 署名の権限をすべての枠へ付けるか、公開鍵を署名に使う枠だけにするように壊すと落ちる |
@@ -350,6 +352,9 @@ E8（画面の `sessions.create`・`logins.create` と、API が `identities` �
 | 15 | token の端点が、`client_id` の違い・`client_secret` の欠け・GitHub の client の認証の拒否・GitHub の期限切れの拒否のそれぞれで、ID token を含まない 400 を返す。GitHub が 2 回目の交換に成功を返しても、`GHCODE#` の行が既にあれば ID token を含まない 400 を返す。GitHub が拒むか届かないときは、`GHCODE#` の行を書かない | 印の行の条件付きの書き込みを外すか、GitHub との交換の前に印を書くか、GitHub の応答の `error` を見落とすように壊すと落ちる |
 | 17 | 合成のテストで、テンプレートの IdP `github` の client secret が `{{resolve:secretsmanager:...}}` の動的参照で、仲介の関数の権限に `secretsmanager:GetSecretValue` が無い。単体テストで、ログの出力に token・認可コード・client secret・ID token の値が現れない | secret を文字のまま渡すか、ログに要求の本文を書くように壊すと落ちる |
 | 18 | `login.github` の無い設定で合成すると、今と同じく Google の IdP だけで、`github-oauth`・仲介の関数・経路・KMS の鍵が無い（`infra/test/app-stack-login.test.ts` の今の照合を保つ）。`login.github` があり `client_id` が無い設定で合成すると、`github-oauth` はあるが、IdP `github`・仲介の関数・経路・KMS の鍵が無い | `client_id` の有無によらず仲介を合成するように壊すと落ちる |
+| 15（印の保存先） | 合成のテストで、`db-users` の表があり、TTL が `expire_at` で有効である | 表を作らないか、TTL を外すと落ちる |
+| 10（GitHub だけの設置） | 合成のテストで、GitHub の `client_id` だけを書いた設定の画面の設定の値の `login_ready` が真である | `login_ready` を Google の `client_id` だけで決めると落ちる |
+| 4（反映の権限） | 単体テストで、実行の方針がこの設置のタグの鍵の作成を許し、権限の境界がその鍵の `kms:Sign`・`kms:GetPublicKey` を許す | 方針か境界の KMS の許可を外すと落ちる |
 | 19 | Google の IdP・アプリのクライアント・`packages/core/test/auth.test.ts` の今の照合が通る | Google の IdP の設定を変えると落ちる |
 | 10・12・13 | 検証環境で手で確認する（#4 の実装の反映の後。「影響と危険」） | — |
 | 20・21 | GitHub を外す案を採らない（決定 1）ので当てない | — |
@@ -362,7 +367,9 @@ E8（画面の `sessions.create`・`logins.create` と、API が `identities` �
 
 | 課題 | 扱い | 統合先 | 触るファイル |
 | --- | --- | --- | --- |
-| #86 | 実装する | — | `docs/design/platform.md`、`docs/design/data.md`、`docs/design/detail.md`、`docs/design/api.md`、`docs/design/overview.md`、`docs/operations/idp-and-apps.md`、`docs/operations/settings.md`、`packages/contracts/src/settings.ts`、`packages/contracts/schema/settings.schema.json`、`infra/settings.example.json`、`packages/contracts/src/rows/users.ts`、`packages/contracts/src/tables.ts`、`packages/contracts/test/fixtures/rows.ts`、`packages/contracts/test/settings.test.ts`、`apps/api/src/modules/github-idp/`、`apps/api/src/entries/github-idp-fn.ts`、`apps/api/test/github-idp.test.ts`、`apps/api/package.json`、`package-lock.json`、`infra/lib/app-stack.ts`、`infra/lib/naming.ts`、`infra/setup/missing-settings.ts`、`infra/test/app-stack-login.test.ts`、`infra/test/naming.test.ts`、`infra/test/missing-settings.test.ts` |
+| #86 | 実装する | — | `docs/design/platform.md`、`docs/design/data.md`、`docs/design/detail.md`、`docs/design/api.md`、`docs/design/overview.md`、`docs/operations/idp-and-apps.md`、`docs/operations/settings.md`、`packages/contracts/src/settings.ts`、`packages/contracts/schema/settings.schema.json`、`infra/settings.example.json`、`packages/contracts/src/rows/users.ts`、`packages/contracts/src/tables.ts`、`packages/contracts/test/fixtures/rows.ts`、`packages/contracts/test/settings.test.ts`、`apps/api/src/modules/github-idp/`、`apps/api/src/entries/github-idp-fn.ts`、`apps/api/test/github-idp.test.ts`、`apps/api/package.json`、`package-lock.json`、`infra/lib/app-stack.ts`、`infra/lib/app-bootstrap-template.ts`、`infra/lib/naming.ts`、`infra/setup/missing-settings.ts`、`infra/test/app-stack-login.test.ts`、`infra/test/app-stack.test.ts`、`infra/test/app-bootstrap-template.test.ts`、`docs/specifications/deploy-pipeline.md`、`infra/test/naming.test.ts`、`infra/test/missing-settings.test.ts` |
+
+`docs/design/` の 5 本は承認済みの設計を広げるので、設計の変更だけの Pull Request にし、実装より先に承認を受ける。
 
 詳細設計書は [issue-86-design-detail.md](./issue-86-design-detail.md) にある。新設するコードの関数が 2 つ以上あり、既存のコードの関数のシグネチャも変えるため、別ファイルにする。
 

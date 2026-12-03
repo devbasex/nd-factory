@@ -12,7 +12,7 @@
 | 印 | GitHub との交換に成功した認可コードを記録する `db-users` の行（`GHCODE#` の行）。同じ認可コードの 2 回目の交換を拒むために書く |
 | ポート | 処理が外の資源（GitHub・KMS の署名・印の行）を呼ぶための型。中身の実装は入口が渡し、テストでは差し替える |
 
-全体の設計の文書（`docs/design/` と `docs/operations/` の 7 本）への書き足しは、関数を新設も変更もしないため、この文書では扱わない。中身は設計書の「テスト設計」の受け入れ条件 1〜9 の行にある。
+全体の設計の文書（`docs/design/` と `docs/operations/` の 7 本）への書き足しは、関数を新設も変更もしないため、この文書では扱わない。中身は設計書の「テスト設計」の受け入れ条件 1〜9 の行にある。`docs/design/` の書き足しは設計の変更だけの Pull Request にし、実装より先に承認を受ける（[実装計画](./issue-86-plan.md) の Task 13）。
 
 ## 地図
 
@@ -35,7 +35,7 @@ apps/api/src/
     github-client.ts  kms-signer.ts  code-marks.ts   # ポートの実装
 apps/api/package.json             # @aws-sdk/client-kms を足す
 infra/lib/
-  app-stack.ts  naming.ts
+  app-stack.ts  naming.ts  app-bootstrap-template.ts
 infra/setup/
   missing-settings.ts
 ```
@@ -45,7 +45,7 @@ infra/setup/
 - 入口（`entries/github-idp-fn.ts`）だけが、ポートの実装（`github-client.ts`・`kms-signer.ts`・`code-marks.ts`）を作る。作った中身は、処理（`index.ts` と端点の 3 ファイル）へ渡す
 - 端点の処理は `ports.ts` の型だけを読み、AWS の SDK と外の呼び出しの部品を直に読まない
 - `modules/github-idp/` が依存するのは、`packages/core` と `packages/contracts`（行の形）だけである。`packages/core` から読むのは `outbound`・`log`・`conditional-write`・`db`・`clock`・`dispatch` の `decodeHttpBody` である。`apps/api` のほかのモジュールは読まない
-- `infra` は `packages/contracts` の設定の形だけを読む
+- `infra` が `packages/contracts` から読むのは、設定の形と表の仕様（`ServiceTable` を通す）だけである
 
 | パス | 種類 | 役割 | 依存する先 | モジュール | 新設・変更する関数 |
 | --- | --- | --- | --- | --- | --- |
@@ -68,6 +68,7 @@ infra/setup/
 | `apps/api/package.json`・`package-lock.json` | 変更 | KMS の SDK（`@aws-sdk/client-kms`、ほかの SDK と同じ版）を足す | — | — | 無し |
 | `infra/lib/naming.ts` | 変更 | 仲介の関数と秘密の入れ物の名前、利用者プールの戻り先の URL を出す | — | `naming` | `appResourceNames`（変更。返す名前を足す）・`idpResponseUrl`（新設）・`googleRedirectUri`（中身だけ変更） |
 | `infra/lib/app-stack.ts` | 変更 | 設定に応じて秘密の入れ物・鍵・仲介の関数・経路・IdP を合成する | `naming.ts`・`contracts/settings` | `app-stack` | `AppStack` のコンストラクター（変更）・`addLogin`（シグネチャを変更）・`addGithubIdp`（新設）・`throttleRoutes`（新設） |
+| `infra/lib/app-bootstrap-template.ts` | 変更 | アプリ専用の bootstrap の実行の方針と権限の境界に、署名の KMS の鍵の許可を足す | `naming.ts` | `app-bootstrap-template` | 無し（`EXECUTION_ALLOW`・`APP_BOUNDARY` の値と、資源の形・条件の指定だけ） |
 | `infra/setup/missing-settings.ts` | 変更 | GitHub の client ID が無い設置へ、OAuth App を作る手順を示す | `naming.ts` | `missing-settings` | `checkGithubClientId`（新設）。`MISSING_CHECKS` に 1 行足す |
 
 `googleRedirectUri` は、新設の `idpResponseUrl` を呼ぶ形に中身だけを変える。シグネチャと返す値は変えないため、関数の仕様には書かない。
@@ -386,15 +387,21 @@ github: z.strictObject({
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
-| `AppStack` のコンストラクター | `infra/lib/app-stack.ts` | 変更 | 変えない | `addLogin` に `login` の設定を渡し、API を作った後に `login.github.client_id` があれば `addGithubIdp` を呼ぶ |
+| `AppStack` のコンストラクター | `infra/lib/app-stack.ts` | 変更 | 変えない | `db-users` の表を作り、`addLogin` に `login` の設定を渡す。`login_ready` の条件を変え、API を作った後に `login.github.client_id` があれば `addGithubIdp` を呼ぶ |
 | `addLogin` | 同上 | 変更 | 前: `(names, clientId: string \| undefined, webRoot: string) => { userPool; client }`。後: `(names, login: Settings["login"], webRoot: string) => { userPool; client; githubSecret: Secret \| undefined }` | `login.github` があれば秘密の値の入れ物 `github-oauth` を作り、`client_id` があれば画面のアプリのクライアントの許す IdP に `github` を足す |
 | `addGithubIdp` | 同上 | 新設 | `(props: { names: AppResourceNames; github: { clientId: string; signingKeys: readonly string[]; activeSigningKey: string }; secret: Secret; userPool: UserPool; client: UserPoolClient; api: HttpApi; table: TableV2; redirectUri: string }) => void` | 署名の鍵・仲介の関数・5 つの経路・スロットル・利用者プールの OIDC の IdP `github` を作り、依存を張る |
 | `throttleRoutes` | 同上 | 新設 | `(api: HttpApi, routeKeys: readonly string[], limit: { rate: number; burst: number }) => void` | HTTP API の既定のステージの経路ごとの設定に、渡した経路のスロットルを書く |
 | `appResourceNames` | `infra/lib/naming.ts` | 変更 | 変えない（返す値に `githubSecret`・`githubIdpFunction` を足す） | `githubSecret` は `secretName(s, "github-oauth")`、`githubIdpFunction` は `resourceName(s, "github-idp")` |
 | `idpResponseUrl` | `infra/lib/naming.ts` | 新設 | `(s: Naming, region: string) => string` | 利用者プールが IdP から戻りを受ける URL（`<ログインのドメイン>/oauth2/idpresponse`）を返す |
 
+- `AppStack` のコンストラクター
+  - 事後条件:
+    - `db-users` の表が、`login.github` の有無によらず 1 つある。`new ServiceTable(this, "DbUsers", { purpose: "users", names: s })` で作るので、名前・鍵・索引・TTL（`expire_at`）・残す設定は表の仕様（`tables.ts`）が決める。仲介には `table` として渡し、表の名前を `USERS_TABLE` に入れる
+    - この表を最初に作るのはこの課題である。後に入る #4 は、同じ構成の ID の表を使う。構成の ID を変えると、表の作り直しになる
+    - 今の `accounts` の表（構成の ID `UsersTable`）と、それを使う `UsersFunction` は変えない
+    - `webConfig.login_ready` は、`login.google.client_id` か `login.github.client_id` があれば真にする。偽のままだと、画面（`apps/web/src/app/boot.ts`）はサインインへ送らず、設定の待ちを示す
 - `addLogin`
-  - 事後条件: `supportedIdentityProviders` は、Google の `client_id` があれば `GOOGLE` を持つ。GitHub の `client_id` があれば `custom("github")` を持つ。どちらも無いときだけ、これまでどおり `COGNITO` にする。`login.github` が無い設定の合成の結果は、これまでと同じになる
+  - 事後条件: `supportedIdentityProviders` は、Google の `client_id` があれば `GOOGLE` を持つ。GitHub の `client_id` があれば `custom("github")` を持つ。どちらも無いときだけ、これまでどおり `COGNITO` にする。`login.github` が無い設定のログインの資源は、これまでと同じになる
 - `addGithubIdp`
   - 事後条件:
     - 枠ごとに KMS の鍵（`KeySpec.RSA_2048`・`KeyUsage.SIGN_VERIFY`・`RemovalPolicy.DESTROY`）が 1 本ある。構成の ID は `GithubSigningKey-<枠>` にし、枠の名前が同じ間は同じ鍵を保つ
@@ -431,10 +438,34 @@ github: z.strictObject({
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
+| `AppStack` | `db-users` の表（`acme-test-db-users`）があり、TTL の属性が `expire_at` で有効、削除の方針が `Retain`。仲介の関数の `USERS_TABLE` と `dynamodb:PutItem` がこの表を指す。GitHub の `client_id` だけを書いた設定で、配信する `config.json` の値の `login_ready` が真 | `login.github` が無くても `db-users` がある。Google の `client_id` だけでも `login_ready` が真。どちらも無ければ偽 | — |
 | `addLogin` | `login.github` が無い → `github-oauth` も IdP `github` も無く、これまでの照合が通る（受け入れ条件 18・19） | `login.github` があり `client_id` が無い → `github-oauth` だけがある。Google の `client_id` が無く GitHub だけある → 許す IdP が `github` だけ | — |
 | `addGithubIdp` | 枠の数だけ KMS の鍵がある。`kms:Sign` が `active_signing_key` の鍵だけに付き、`kms:GetPublicKey` がすべての枠に付く。仲介の関数が `api-fn` と別で、`secretsmanager:GetSecretValue` を持たない。IdP の client secret が `{{resolve:secretsmanager:...}}`。Google の IdP の設定が仲介の URL を持たない | 枠が 2 つ | — |
 | `throttleRoutes` | 5 つの経路のそれぞれに毎秒 5・バースト 10 が付く | `.well-known` を含む経路のキー | — |
 | `appResourceNames`・`idpResponseUrl` | 名前が `<prefix>-<environment>-github-idp` と `<prefix>/<environment>/github-oauth`、URL が `googleRedirectUri` と同じ | — | — |
+
+## アプリ専用の bootstrap の権限
+
+満たす決定: 決定 4、受け入れ条件 4・22
+
+反映のパイプラインは、アプリ専用の bootstrap の実行の方針の範囲でだけ資源を作る。アプリのロールの権限は、権限の境界を超えられない（[権限の境界の仕様](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_boundaries.html)、2026-12-03 確認）。これまでの `infra/lib/app-bootstrap-template.ts` は、どちらにも KMS の許可を持たない。この課題で次を足す。
+
+| 足す先 | 許す操作 | 資源と条件 |
+| --- | --- | --- |
+| `EXECUTION_ALLOW` の `AWS::KMS::Key`（作成） | `kms:CreateKey`・`kms:TagResource` | 資源は `*`（`requestTagged`）。この設置のタグを付ける要求だけ |
+| `EXECUTION_ALLOW` の `AWS::KMS::Key`（読み取り・更新・削除の予定） | `kms:*Key*`・`kms:*Resource*` | この設置のリージョンの鍵（`tagged` に `key/*` の ARN を足す）。この設置のタグが付いた鍵だけ |
+| `APP_BOUNDARY` | `kms:Sign`・`kms:GetPublicKey` | この設置のリージョンの鍵（`key/*`）。この設置のタグが付いた鍵だけ。`appPermissionsBoundary` が、ディストリビューションと同じく条件を指定する |
+
+- 鍵の ARN は名前で限れないので、タグで限る。タグはスタックの `applyTags` が鍵にも付ける
+- 操作をワイルドカードで書くのは、実行の方針を管理ポリシーの上限の 6,144 文字に収めるためである。設定の名前とリージョン名が最長の場合、今は 5,972 文字で、上の形なら 6,089 文字になる（2026-12-03 に手元で長さを数えた）
+- 単体テストは `infra/test/app-bootstrap-template.test.ts` に置く。今の照合はテスト用の設定（`login.github` が無い）で合成するので、`login.github.client_id` を書いた設定の合成でも照合する
+
+| 対象 | 正常 | 境界値 | 異常 |
+| --- | --- | --- | --- |
+| 実行の方針 | `login.github.client_id` を書いた合成の資源の型がすべて `EXECUTION_ALLOW` にある。この設置のタグの鍵の作成と削除の予定を許す | 最長の入力でも 6,144 文字以内 | 別の設置のタグの鍵とタグの無い鍵への操作、タグを付けない `kms:CreateKey`、`kms:Sign` を許さない |
+| 権限の境界 | 同じ合成のアプリのロールの操作がすべて境界に含まれる。この設置のタグの鍵の `kms:Sign`・`kms:GetPublicKey` を許す | 最長の入力でも 6,144 文字以内 | 別の設置のタグの鍵とタグの無い鍵を許さない |
+
+実行の方針と境界を変えるので、反映より先に bootstrap とパイプラインのスタックを更新する。順序は[実装計画](./issue-86-plan.md) の Task 11 にある。
 
 ## 足りない設定の一覧
 

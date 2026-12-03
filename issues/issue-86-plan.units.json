@@ -15,7 +15,9 @@
         "86:18",
         "86:19"
       ],
-      "after": []
+      "after": [
+        "T13"
+      ]
     },
     {
       "id": "T2",
@@ -31,7 +33,9 @@
         "86:4",
         "86:18"
       ],
-      "after": []
+      "after": [
+        "T13"
+      ]
     },
     {
       "id": "T3",
@@ -49,7 +53,9 @@
       "criteria": [
         "86:15"
       ],
-      "after": []
+      "after": [
+        "T13"
+      ]
     },
     {
       "id": "T4",
@@ -66,7 +72,9 @@
       "criteria": [
         "86:17"
       ],
-      "after": []
+      "after": [
+        "T13"
+      ]
     },
     {
       "id": "T5",
@@ -180,16 +188,23 @@
     },
     {
       "id": "T11",
-      "title": "アプリのスタックに GitHub の IdP と仲介を合成する",
+      "title": "アプリのスタックに GitHub の IdP と仲介を合成し、アプリ専用の bootstrap の権限を足す",
       "files": [
         "infra/lib/naming.ts::appResourceNames",
         "infra/lib/naming.ts::idpResponseUrl",
         "infra/lib/naming.ts::googleRedirectUri",
         "infra/lib/app-stack.ts::AppStack",
+        "infra/lib/app-bootstrap-template.ts::EXECUTION_ALLOW",
+        "infra/lib/app-bootstrap-template.ts::APP_BOUNDARY",
+        "infra/lib/app-bootstrap-template.ts::arnShapes",
+        "infra/lib/app-bootstrap-template.ts::appPermissionsBoundary",
         "infra/test/app-stack-login.test.ts",
-        "infra/test/naming.test.ts"
+        "infra/test/app-stack.test.ts",
+        "infra/test/app-bootstrap-template.test.ts",
+        "infra/test/naming.test.ts",
+        "docs/specifications/deploy-pipeline.md"
       ],
-      "lines": 300,
+      "lines": 470,
       "criteria": [
         "86:4",
         "86:17",
@@ -218,22 +233,20 @@
       "after": [
         "T2",
         "T11",
-        "T13"
+        "T14"
       ]
     },
     {
       "id": "T13",
-      "title": "全体の設計と運用の文書に GitHub のサインインの仲介を書く",
+      "title": "全体の設計に GitHub のサインインの仲介を書く（設計の変更だけの PR）",
       "files": [
         "docs/design/platform.md",
         "docs/design/data.md",
         "docs/design/detail.md",
         "docs/design/api.md",
-        "docs/design/overview.md",
-        "docs/operations/idp-and-apps.md",
-        "docs/operations/settings.md"
+        "docs/design/overview.md"
       ],
-      "lines": 300,
+      "lines": 220,
       "criteria": [
         "86:1",
         "86:2",
@@ -247,9 +260,33 @@
         "86:22"
       ],
       "after": []
+    },
+    {
+      "id": "T14",
+      "title": "運用の文書に GitHub のサインインの手順を書く",
+      "files": [
+        "docs/operations/idp-and-apps.md",
+        "docs/operations/settings.md"
+      ],
+      "lines": 90,
+      "criteria": [
+        "86:4",
+        "86:18"
+      ],
+      "after": [
+        "T11",
+        "T13"
+      ]
     }
   ],
   "units": [
+    {
+      "name": "全体の設計",
+      "tasks": [
+        "T13"
+      ],
+      "after": []
+    },
     {
       "name": "コントラクトと退行テスト",
       "tasks": [
@@ -257,14 +294,24 @@
         "T2",
         "T3"
       ],
-      "after": []
+      "after": [
+        {
+          "unit": "全体の設計",
+          "reason": "承認した設計に沿って実装する"
+        }
+      ]
     },
     {
       "name": "仲介の処理の土台",
       "tasks": [
         "T4"
       ],
-      "after": []
+      "after": [
+        {
+          "unit": "全体の設計",
+          "reason": "承認した設計に沿って実装する"
+        }
+      ]
     },
     {
       "name": "認可と userInfo の端点",
@@ -337,10 +384,10 @@
       ]
     },
     {
-      "name": "設置の手順と全体の設計",
+      "name": "設置の手順",
       "tasks": [
         "T12",
-        "T13"
+        "T14"
       ],
       "after": [
         {
