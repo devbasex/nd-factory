@@ -286,7 +286,7 @@ apps/web/src/
 | `invitationStateOf` | `accepted_at` がある | `accepted` |
 | `invitationStateOf` | `accepted_at` が無く `withdrawn_at` がある | `withdrawn` |
 | `invitationStateOf` | どちらも無く `expires_at` が `nowMs` 以前 | `expired` |
-| `invitationStateOf` | どれにも当たらない | `open` |
+| `invitationStateOf` | 受けられても取り下げられてもおらず、`expires_at` が `nowMs` より後（期限内） | `pending` |
 
 - 繰り返しの終わる条件: `emailMatches` はログインの配列を先頭から見て、最初に一致したところで終える
 - 計算量の注意: `seats.update`・`seats.delete` は席をすべて読む。席の数は 1 チームで数十までを想定し、ページングは持たない
