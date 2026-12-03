@@ -582,9 +582,12 @@ describe("生の出力を伏せた知らせ", () => {
 
 const base64url = (length: number) => pick("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_", length);
 
+/** token の中の ID（16 進 12 字）。全部が数字になると nd-aws-account-id も当たるので、1 字目を英字にする */
+const idHex = () => `${pick("abcdef", 1)}${hex(11)}`;
+
 /** 架空の委任の token（`ndfd_`）か手元のマシンの登録の token（`ndfm_`） */
 const serviceToken = (head: "ndfd" | "ndfm") =>
-  fake(() => `${head}_usr_${hex(12)}.id_${hex(12)}.${base64url(43)}`, /^ndf[dm]_usr_[0-9a-f]{12}\.id_[0-9a-f]{12}\.[0-9A-Za-z_-]{43}$/);
+  fake(() => `${head}_usr_${idHex()}.id_${idHex()}.${base64url(43)}`, /^ndf[dm]_usr_[0-9a-f]{12}\.id_[0-9a-f]{12}\.[0-9A-Za-z_-]{43}$/);
 
 describe("サービスの token（#98 の 1）", () => {
   it("委任の token と登録の token が、今の木と途中のコミットの両方で当たる", () => {
