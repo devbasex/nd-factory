@@ -313,6 +313,12 @@ function planFilesOutsideRule(files: string[], exportsField: Record<string, unkn
   return [...new Set(candidates)].filter((f) => !pattern.test(f));
 }
 
+/** `baseDir` の `packages/contracts` の package.json の `exports`（無ければ undefined） */
+function contractsExportsOf(baseDir: string): Record<string, unknown> | undefined {
+  const manifest = JSON.parse(readFileSync(join(baseDir, "packages/contracts/package.json"), "utf8")) as { exports?: Record<string, unknown> };
+  return manifest.exports;
+}
+
 /**
  * 料金プランの書き出しの行き先から実際に読み込む値のファイルのうち、規則の外のもの。値のファイルは、行き先そのものと、
  * 行き先から辿れる `packages/contracts` の JSON と、その JSON へ至る途中のモジュール（値を出し直す）。名前によらない。
@@ -324,15 +330,14 @@ async function planValuesOutsideRule(
   pattern: RegExp,
   { key = PLAN_EXPORT_KEY, required = PLAN_EXPORT_REQUIRED }: { key?: string; required?: boolean } = {},
 ): Promise<string[]> {
-  const manifest = JSON.parse(readFileSync(join(baseDir, "packages/contracts/package.json"), "utf8")) as { exports?: Record<string, unknown> };
-  const target = manifest.exports?.[key];
+  const target = contractsExportsOf(baseDir)?.[key];
   if (target === undefined) {
     if (required) throw new Error(`packages/contracts の exports に料金プランの書き出しの鍵 ${key} が無い`);
     return [];
   }
   if (typeof target !== "string") throw new Error(`packages/contracts の exports の ${key} が 1 つのパスでない`);
   const entry = posix.join("packages/contracts", target);
-  const tsConfig = extractTSConfig(join(baseDir, opts.tsConfig?.fileName ?? "tsconfig.base.json"));
+  const tsConfig = tsConfigOf(baseDir, opts);
   const { ruleSet: _rules, ...rest } = opts;
   const { output } = await cruise([entry], { ...rest, baseDir, validate: false }, {}, { tsConfig });
   const deps = new Map((output as ICruiseResult).modules.map((m) => [m.source, m.dependencies.map((d) => d.resolved)]));
