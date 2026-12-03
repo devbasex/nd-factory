@@ -620,6 +620,49 @@ describe("Writer.submit の直の送信", () => {
   });
 });
 
+// projects.close は冪等キーを持たず、REPEATABLE（繰り返しても結果が増えない操作）にも無い
+describe("冪等キーを持たず、2 回実行すると結果が変わり得る操作の直の送信（#92）", () => {
+  const TOO_MANY = whole(429, "too_many_requests", "3");
+  const close = (writer: ReturnType<typeof writerOf>["writer"]) =>
+    writer.submit("projects.close", {}, { ids: { project_id: "p-1" }, check: { version: 1 } });
+
+  function setup(handler: Handler) {
+    const { io } = ioOf({ auth: { ...ioOf().io.auth, refresh: async () => true } });
+    const { client, calls } = clientOf(handler);
+    const records = recordsOf();
+    const { writer, waits } = writerOf(client, io, { store: storeOf({ records }) });
+    return { writer, waits, records, calls };
+  }
+
+  it.each([
+    ["通信の失敗", NETWORK],
+    ["503", whole(503, "unavailable")],
+    ["本文が API の形でない 502", response(502, { ok: false, status: 0, reason: "response_invalid" })],
+    ["本文が API の形でない 200", INVALID],
+    ["HTTP 200 の本文のアイテムの 429", itemFail(429, "too_many_requests")],
+  ])("%s では送り直さず、読み直しの結果を返す（受け入れ条件 11）", async (_name, reply) => {
+    expect(classifyDirect(reply, false)).toMatchObject({ kind: "unknown" });
+    const { writer, waits, records, calls } = setup(() => reply);
+    expect(await close(writer)).toMatchObject({ kind: "unconfirmed", row: "unknown", checkAt: "R8" });
+    expect(calls).toHaveLength(1);
+    expect(waits).toEqual([]);
+    expect([...records.rows.values()]).toMatchObject([{ operation: "projects.close", phase: "stopped" }]);
+  });
+
+  it.each([
+    ["初回", [TOO_MANY]],
+    ["401 の後の送り直し", [whole(401, "unauthorized"), TOO_MANY]],
+  ])("%sで受けた要求全体の 429 は確定していないとして返し、記録を残さず押し直せる（受け入れ条件 12）", async (_name, replies) => {
+    expect(classifyDirect(TOO_MANY, false)).toMatchObject({ kind: "rejected", scope: "request", status: 429 });
+    const { writer, waits, records, calls } = setup((_op, _items, n) => replies[n - 1] ?? itemOk({ id: "x" }));
+    expect(await close(writer)).toEqual({ kind: "rejected", status: 429, reason: "too_many_requests", retryAfter: "3" });
+    expect(calls).toHaveLength(replies.length);
+    expect(waits).toEqual([]);
+    expect(records.rows.size).toBe(0);
+    expect(await close(writer)).toMatchObject({ kind: "confirmed" });
+  });
+});
+
 describe("Writer.recheck と startAnew", () => {
   it("残った件があれば新しく組まずに残った件を返し、確かめ直すは同じキーで 1 回だけ送る", async () => {
     const { io } = ioOf();

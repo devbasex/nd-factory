@@ -34,7 +34,11 @@ const ALLOWED_FILES: Record<string, string> = {
   "packages/contracts/src/plans.ts": 'import data from "../data/plans.json" with { type: "json" };\nexport const plans = data;\nexport type Plan = { name: string };\n',
   "packages/contracts/data/plans.json": '[{ "name": "acme-free" }]\n',
   "packages/contracts/src/client.ts": 'export const createOperationClient = () => null;\nexport type OperationClient = unknown;\n',
-  "apps/web/src/offline/api-transport.ts": 'export const createApiSender = () => null;\nexport type ApiReply = unknown;\n',
+  // 送信の口は、形の正本の送り方を import できる（#92 の受け入れ条件 7）
+  "apps/web/src/offline/api-transport.ts":
+    'import { createOperationClient } from "@nd-factory/contracts/client";\nexport const createApiSender = () => createOperationClient;\nexport type ApiReply = unknown;\n',
+  // 起動の組み立ては、送信の口を import できる（#92 の受け入れ条件 7）
+  "apps/web/src/app/compose.ts": 'import { createApiSender } from "../offline/api-transport.ts";\nexport const compose = createApiSender;\n',
   "apps/web/src/offline/send.ts": 'export const createSender = () => null;\nexport type SendEvent = unknown;\n',
   "apps/web/src/app/operations.ts": 'import { createOperationClient } from "@nd-factory/contracts/client";\nimport { createApiSender } from "../offline/api-transport.ts";\nexport const routeClientOf = [createOperationClient, createApiSender];\n',
   // 画面は、ルートごとのクライアントの値と、送信の口の型だけを読める
@@ -53,6 +57,7 @@ const ALLOWED_FILES: Record<string, string> = {
   "packages/core/src/log.ts": "export const log = () => undefined;\n",
   "packages/core/src/store.ts": 'import { schema } from "@nd-factory/contracts/schema";\nexport const store = schema;\nexport type Store = typeof schema;\n',
   "packages/core/src/usage-limit.ts": 'import { plans } from "@nd-factory/contracts/plans";\nimport type { Plan } from "../../contracts/src/plans.ts";\nexport const limit: unknown = plans;\nexport type P = Plan;\n',
+  "packages/core/src/outbound.ts": "export const outbound = () => null;\n",
   "apps/api/src/handler.ts": 'import { store } from "@nd-factory/core/store";\nexport const handler = store;\nexport type Handler = typeof store;\n',
   "apps/web/src/main.ts": [
     'import { now } from "@nd-factory/core/clock";',
@@ -102,6 +107,7 @@ const VIOLATIONS: Violation[] = [
     { file: "apps/web/src/bad-store-name.ts", code: 'import { store } from "@nd-factory/core/store";\nexport const s = store;\n', note: "名前の import" },
     { file: "apps/web/src/bad-store-relative.ts", code: 'import { store } from "../../../packages/core/src/store.ts";\nexport const s = store;\n', note: "相対のパスの import" },
     { file: "apps/web/src/bad-store-type.ts", code: 'import type { Store } from "@nd-factory/core/store";\nexport type S = Store;\n', note: "型だけの import" },
+    { file: "apps/web/src/bad-outbound.ts", code: 'import { outbound } from "@nd-factory/core/outbound";\nexport const o = outbound;\n', note: "外部の呼び出しの部品（outbound）の import" },
   ].map((v) => ({ ...v, rule: "web-uses-browser-core-only" })),
   ...[
     { file: "infra/lib/bad-api-name.ts", code: 'import { handler } from "@nd-factory/api/handler";\nexport const h = handler;\n', note: "名前の import" },
