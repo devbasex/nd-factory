@@ -122,15 +122,20 @@ type Hooks = {
 
 type SendSetup = Awaited<ReturnType<typeof sendSetup>>;
 
+// 割り込みは 1 回だけ。呼ぶ前に外すので、割り込みの中で次の割り込みを仕掛けられる
+function takeHook<K extends Exclude<keyof Hooks, "conversationReads">>(hooks: Hooks, key: K): Hooks[K] {
+  const hook = hooks[key];
+  delete hooks[key];
+  return hook;
+}
+
 function racingWait(t: SendSetup, hooks: Hooks): SendSetup["wait"] {
   // 応答の時刻を書いた直後（件の反映の前）に、ほかのタブの処理を割り込ませる
   return {
     ...t.wait,
     writeApiTime: async (owner: Round["owner"], ms: number) => {
       const written = await t.wait.writeApiTime(owner, ms);
-      const hook = hooks.afterApiTime;
-      hooks.afterApiTime = undefined;
-      await hook?.();
+      await takeHook(hooks, "afterApiTime")?.();
       return written;
     },
   };
@@ -143,11 +148,8 @@ function racingOutbox(t: SendSetup, hooks: Hooks): Outbox {
       if (prop === "get") {
         return async (...args: Parameters<typeof target.get>) => {
           const row = await target.get(...args);
-          const hook = hooks.afterNoteRead;
-          if (args[0] === "outbox" && hook !== undefined) {
-            hooks.afterNoteRead = undefined;
-            await hook();
-          }
+          const hook = args[0] === "outbox" ? takeHook(hooks, "afterNoteRead") : undefined;
+          if (hook !== undefined) await hook();
           return row;
         };
       }
@@ -160,15 +162,12 @@ function racingOutbox(t: SendSetup, hooks: Hooks): Outbox {
     ...t.outbox,
     find: async (answerTag) => {
       const found = await t.outbox.find(answerTag);
-      const hook = hooks.afterFind;
-      hooks.afterFind = undefined;
-      await hook?.();
+      await takeHook(hooks, "afterFind")?.();
       return found;
     },
     markSendStarted: async (item, sentAt) => {
       const marked = await t.outbox.markSendStarted(item, sentAt);
-      const hook = hooks.afterMark;
-      hooks.afterMark = undefined;
+      const hook = takeHook(hooks, "afterMark");
       if (marked !== null) await hook?.(marked);
       return marked;
     },
@@ -182,9 +181,7 @@ function racingCache(t: SendSetup, hooks: Hooks): SendSetup["cache"] {
     readGuarded: async (guard, kind, targetId) => {
       const read = await t.cache.readGuarded(guard, kind, targetId);
       hooks.conversationReads += 1;
-      const hook = hooks.afterConversationRead;
-      hooks.afterConversationRead = undefined;
-      await hook?.();
+      await takeHook(hooks, "afterConversationRead")?.();
       const changes = hooks.authzChanges ?? 0;
       if (changes > 0) {
         hooks.authzChanges = changes - 1;
