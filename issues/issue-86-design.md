@@ -266,7 +266,7 @@ E8（画面の `sessions.create`・`logins.create` と、API が `identities` �
 - **質問**: GitHub の側の既存のサインインを使わずに、別のアカウントを選ばせるにはどうするか
 - **選んだ案**: 利用者プールは `none` 以外の `prompt` を IdP へ渡す（STD2）。仲介の認可の端点は、受けた `prompt` に `login` か `select_account` があれば GitHub の認可へ `prompt=select_account` を付け、無ければ付けない。GitHub はこの値でアカウントの選びの画面を必ず出す（STD3）。つなぐ流れの `prompt` の設定の値（GitHub は `login`）は変えない。この値で、利用者プールも既存のセッションを使わずに IdP へ送る（STD2）。`already_linked` の後の選び直しも、画面がつなぐ流れを始め直すので同じ `prompt` を通る
 - 採らなかった案: いつも `prompt=select_account` を付ける（通常のサインインでも毎回アカウントの選びの画面が出て、手数が増える。MVV の Value 1）
-- 採らなかった案: GitHub の `login` の引数でアカウントを示す（利用者が選ぶアカウントを前もって知らない）
+- 採らなかった案: GitHub の `login` の引数でアカウントを示す（つなぐアカウントは GitHub の選びの画面で初めて決まり、仲介は認可の要求を作る時点でその名前を持たない）
 - **代償**: GitHub は再認証（`prompt=login`）を持たないので、GitHub の側のセッションの再入力は求めない。選びの画面で今のアカウントを選べば、今のアカウントが返る（#4 の `already_linked` が拒む）
 - 根拠: Value 1・Value 9（MVV バージョン 4）。STD2・STD3・STD6
 
