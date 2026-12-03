@@ -597,6 +597,6 @@ apps/web/src/
 | `updateFlag` | 段と理由が `localStorage` への 1 回で書かれる | 錠を持たないと拒む | 書けなければ段を進めない |
 | `runSignout` | 1.〜7. を通して完了する | 5. で IndexedDB のデータベースを消した直後にタブを閉じて再起動すると、フラグを読めて 6. から続き、完了の告知が出る | フラグを IndexedDB に置くと、この再起動の試験で落ちる |
 | `runUnlinkCurrent` | 外しの成功 | 照合の途中でタブを閉じて再開 | 再開の後の 401 `session_ended` でも `unlink_result` は「外れなかった」のまま理由を告知へ渡す |
-| `link-flow` の 3 つ | 開始・戻り・確定 | `state` の不一致 | 拒否の戻り・`code` の欠け・確定の 409 |
+| `link-flow` の 3 つ | 開始・戻り・確定。Google でサインインした利用者が、別の Google のアカウントをつなげる（同じ IdP を理由に止めない） | `state` の不一致 | 拒否の戻り・`code` の欠け・確定の 409 |
 | `invitationLinkOf`・`safeReturnPath` | 組んだリンクを `safeReturnPath` が受ける | クエリの順や余分な値 | 別のオリジン・`//` で始まる値・`/t/` 以外の経路は `null` |
 | `boot`（招待のリンク） | サインインしていない人が招待のリンクを開くと、サインインと `sessions.create` の後に同じ招待の「招待を受ける」が開く。「招待を受ける」が 409 `reauth_required` を受けると、`prompt=login` を付けた IdP のサインインし直しへ送り、戻った後に同じ招待が開く | — | `state` が `safeReturnPath` を通らなければ既定の画面を開く |
