@@ -233,10 +233,12 @@ GitHub のログインの主体とメールアドレスは、[GitHub のサイ�
 | --- | --- | --- |
 | ID token と userInfo の `sub` | `GET /user` の `id`（数値の利用者 ID）の 10 進の文字列 | 利用者プールの属性 `identities` の IdP の利用者の ID になり、ログインの組の行と IdP の主体の一意の行の主体になる（IdP の名前は `github`） |
 | userInfo の `email` | `GET /user/emails` のうち `primary` が真の要素の `email` | 利用者プールの属性 `email`（アカウントの表示の名前と招待の照合） |
-| userInfo の `email_verified` | 同じ要素の `verified` | 利用者プールの属性 `email_verified`。そのまま渡し、GitHub が検証済みとしないアドレスを検証済みとして渡さない |
+| userInfo の `email_verified` | 同じ要素の `verified`。主のメールアドレスが得られないときは `false` | 利用者プールの属性 `email_verified`。いつも返す。GitHub が検証済みとしないアドレスを、検証済みとして渡さない |
 
 - `login`（ユーザー名）・`node_id`・`GET /user` の公開のメールアドレスは使わない
-- 主のメールアドレスが無いときと、GitHub がメールアドレスの読みを許さないとき（403 か 404）は、`sub` だけを返す。別の検証済みのアドレスに置き換えない
+- 主のメールアドレスが無いときと、GitHub がメールアドレスの読みを許さないとき（403 か 404）は、`sub` と `email_verified: false` を返し、`email` は返さない。別の検証済みのアドレスに置き換えない
+- `email_verified: false` を返すのは、以前のサインインで書いた「検証済み」を打ち消すためである。利用者プールは、IdP が送らなくなった属性を消さない（[属性の対応づけ](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-specifying-attribute-mapping.html)。確認日 2026-12-03）。何も返さないと、以前の `email_verified: true` が残り、今は確認できないアドレス宛ての招待を受けられる
+- 以前のサインインで書いた属性 `email` の値は、未検証のアドレスとして利用者プールに残る。招待の照合には使われないが、ログインをつなぐ流れの確認の画面は、この以前のアドレスをアカウントの表示の名前として出すことがある（アカウントは GitHub の数値の利用者 ID が同じものである）
 - GitHub へ求める範囲は `user:email` だけである
 
 ### 使った認可コードの行

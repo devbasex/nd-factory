@@ -262,7 +262,7 @@ GitHub の応答を、ポートの結果と `tokenErrorOf` の誤りへ対応づ
 | `githubPromptOf` | `login` → `select_account`、`select_account` → `select_account` | `consent login` のような複数の値 | 無い・`consent` だけ → `null` |
 | `tokenEndpoint` | `access_token`・`token_type`・`id_token`・`scope` を返し、`id_token` の `sub` が GitHub の `id` の 10 進で `login` を含まない | 印の行が書かれた後の 2 回目 → `invalid_grant` | 照合の順の表の行ごと。GitHub が拒むか届かないときは印のポートが呼ばれない。どの失敗の本文にも `id_token` が無い |
 | `tokenErrorOf` | 対応づけの表の行ごと | — | — |
-| `userinfoEndpoint` | `sub`・`email`・`email_verified` を返す | 主のアドレスが未検証 → `email_verified: false`。主のアドレスが無い・403 → `sub` だけ | token が無い・GitHub が 401 → 401 と `WWW-Authenticate`。届かない → 503 |
+| `userinfoEndpoint` | `sub`・`email`・`email_verified` を返す | 主のアドレスが未検証 → `email_verified: false`。主のアドレスが無い・403 → `sub` と `email_verified: false` だけ | token が無い・GitHub が 401 → 401 と `WWW-Authenticate`。届かない → 503 |
 | `bearerTokenOf` | `Bearer abc` → `abc` | 小文字の `bearer` | 無い・`Basic` → `null` |
 | `jwksEndpoint` | 枠の数だけ JWK を返し、`kid` が `publicJwkOf` と一致する | 枠が 2 つ | 署名のポートが投げる → 503 |
 | `publicJwkOf` | `kty: RSA`・`use: sig`・`alg: RS256`・`n`・`e`・`kid` を持ち、`node:crypto` の `verify` で使える | — | — |
