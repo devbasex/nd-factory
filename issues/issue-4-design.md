@@ -52,7 +52,7 @@ graph TD
 | Cognito の管理ポート（`core` の `AuthDeps` に型、`apps/api` に中身） | `AdminGetUser`・`AdminUserGlobalSignOut`・`AdminDeleteUser` を 1 つの型にまとめ、テストで差し替える（決定 4）。チームのモジュールも、招待の照合で `AdminGetUser` を使う |
 | `verifyLoginToLink`（`packages/core/src/auth/`） | `logins.create` の交換で、つなぐログインの token を照合し、つなぐ主体を返す（[詳細設計の認証](../docs/design/detail.md#認証)） |
 | 操作の定義（`packages/contracts/`） | 18 操作の入出力・理由のコード・見本。骨組みの `users-api.ts` を削除する |
-| アプリのスタック（`infra/lib/app-stack.ts`） | `db-users`・`db-teams`・`db-audit`・`db-idempotency`・`api-fn`・18 の経路。HTTP API の JWT オーソライザーを外す。Cognito の管理の権限。古い表の定義の保持 |
+| アプリのスタック（`infra/lib/app-stack.ts`） | `db-users`・`db-teams`・`db-audit`・`db-idempotency`・`api-fn`・18 の経路。HTTP API の JWT オーソライザーを外す。Cognito の管理の権限。古い表の定義の保持。Cognito のアプリのクライアントの戻り先（`callbackUrls`）に、これまでのルート URL に加えて、ログインをつなぐ流れの戻り先 `/me/logins/return`（[画面の文書](../docs/design/screens.md)）を足す |
 | 反映の検査（`infra/lib/deploy-guard.ts`。`infra/setup/nd-setup.ts` の `deploy` も同じ関数を呼ぶ） | 既にある `db-users` を作り直す反映（表の論理 ID の変更など）の前に、利用者の行を失わないよう、`db-users` に IdP の主体の一意の行（1 つの IdP のアカウントを 1 人の利用者にだけ結ぶ行）が 0 行であることを確かめる。1 行でもあれば実際の利用者がいるので、作り直しを止める（決定 6） |
 | 画面の利用者の部分（`apps/web/src/`） | 起動の順（サインイン → `sessions.create` → ログインの控え）・R1・R9・R14・サインアウト・外しのフラグ・つなぐ流れ（決定 8・9）。R9 では、持ち主が招待を作った直後と招待の一覧の待ちの行から、招待のリンク（`/t/<チーム>?invitation=<招待>`）をコピーできる。サインインしていない人が招待のリンクを開くと、サインインと `sessions.create` の後に同じ招待へ戻る。招待を受ける操作が 409 `reauth_required` を返したときは、IdP でサインインし直させてから同じ招待へ戻す（決定 2） |
 

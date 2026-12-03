@@ -427,7 +427,7 @@ apps/web/src/
 | `guardUsersTable` | `infra/lib/deploy-guard.ts` | 新設 | `(stackName: string, next: unknown, aws: AwsCli) => Promise<void>` | 反映済みのテンプレートと物理名を AWS から読み、上の 3 つと書き込みの停止の確かめを順に打つ。反映のパイプラインと `nd-setup deploy` が同じこの関数を呼ぶ |
 | `runDeployGuard` | `infra/lib/deploy-guard.ts` | 変更 | `(dir: string, env: Record<string, string \| undefined>, aws: AwsCli) => Promise<void>` | 既存の検査の後に、アプリのスタックについて `guardUsersTable` を打つ |
 | `runDeploy` | `infra/setup/nd-setup.ts` | 変更 | `(a: DeployArgs, deps: SetupDeps) => Promise<number>` | 確認の値を照合した後、`cdk deploy` の前に、保存済みの合成の結果のアプリのスタックのテンプレートで `guardUsersTable` を打つ。投げたら反映せず、新しい終了コード `EXIT.USERS_TABLE_GUARD` で終える |
-| `AppStack` のコンストラクター | `infra/lib/app-stack.ts` | 変更 | `(scope: Construct, id: string, props: AppStackProps)` | 4 つの表（`db-users`・`db-teams`・`db-audit`・`db-idempotency`）・`api-fn`・18 の経路・Cognito の管理の権限を足す。反映で古い `accounts` の表が消えないよう、その定義は残し、関数からの参照だけを外す。18 の経路は、利用者の 7 操作とチームの 11 操作である。HTTP API の JWT オーソライザーは足さない。`db-users` と `api-fn` の `Metadata` に保護の印を付け、設定の値 `usersTableFrozen` が真なら `api-fn` へ `USERS_TABLE_FROZEN=1` を渡す |
+| `AppStack` のコンストラクター | `infra/lib/app-stack.ts` | 変更 | `(scope: Construct, id: string, props: AppStackProps)` | 4 つの表（`db-users`・`db-teams`・`db-audit`・`db-idempotency`）・`api-fn`・18 の経路・Cognito の管理の権限を足す。反映で古い `accounts` の表が消えないよう、その定義は残し、関数からの参照だけを外す。18 の経路は、利用者の 7 操作とチームの 11 操作である。HTTP API の JWT オーソライザーは足さない。Cognito のアプリのクライアントの `callbackUrls` を、通常のサインインの戻り先（画面のルート URL）と、ログインをつなぐ流れの戻り先（`<画面のオリジン>/me/logins/return`）の 2 つにする。後者が無いと、つなぐ流れで Cognito が戻り先を拒む。`db-users` と `api-fn` の `Metadata` に保護の印を付け、設定の値 `usersTableFrozen` が真なら `api-fn` へ `USERS_TABLE_FROZEN=1` を渡す |
 
 - `protectedUsersTableOf`
   - 事前条件: `AppStack` が `db-users` の表と `api-fn` の関数の `Metadata` に印を付けている（鍵と値は `naming.ts` の定数）。印は論理 ID や物理名を変えても付いたまま残る
@@ -492,7 +492,7 @@ apps/web/src/
 | `guardUsersTable` | 作り直さない反映は走査しない・スタックが無ければ通る | 書き込みを止めた反映の後なら走査する | `USERS_TABLE_FROZEN` が無い作り直しは走査の前に止まる |
 | `runDeploy` | 作り直さない反映は `cdk deploy` を呼ぶ | アプリのスタックを選ばない反映は検査しない | 検査が投げると `cdk deploy` を呼ばず `EXIT.USERS_TABLE_GUARD`。切り戻し（前の版の合成の結果を渡す反映）で `db-users` が消える差分も止まる |
 | `defaultApiDeps` | `USERS_TABLE_FROZEN` が無ければ書ける | — | `USERS_TABLE_FROZEN=1` なら `sessions.create` の初回が 503 で、`db-users` に行が増えない |
-| `AppStack` | 合成の差分に古い表を消す行が無い・`db-users` が別の論理 ID・経路が 18・JWT オーソライザーが無い | 古い表の論理 ID。合成した `api-fn` の `Timeout`（秒）の 1,000 倍が `IDEMPOTENCY_LEASE_MS` より小さい | 古い表の論理 ID を変えると落ちる。`api-fn` のタイムアウトを `IDEMPOTENCY_LEASE_MS` 以上にすると落ちる |
+| `AppStack` | 合成の差分に古い表を消す行が無い・`db-users` が別の論理 ID・経路が 18・JWT オーソライザーが無い・アプリのクライアントの `CallbackURLs` が、画面のルート URL と `/me/logins/return` の URL の 2 つちょうど | 古い表の論理 ID。合成した `api-fn` の `Timeout`（秒）の 1,000 倍が `IDEMPOTENCY_LEASE_MS` より小さい | 古い表の論理 ID を変えると落ちる。`api-fn` のタイムアウトを `IDEMPOTENCY_LEASE_MS` 以上にすると落ちる |
 
 ## 画面の利用者の部分
 

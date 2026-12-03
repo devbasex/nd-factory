@@ -107,9 +107,9 @@
 ### Task 11: スタックを api-fn の 18 の経路へ切り替え、骨組みの経路・関数・契約を削除する
 
 - **対象ファイル:** `infra/lib/app-stack.ts`、`naming.ts`、`infra/test/` の 3 ファイル、`packages/contracts/src/users-api.ts`（削除）、`packages/contracts/test/users-api.test.ts`（削除）、`apps/api/src/users-handler.ts`（削除）、`apps/api/src/user-store.ts`（削除）、`apps/api/test/users-handler.test.ts`（削除）、`apps/api/test/user-store.test.ts`（削除）
-- **変更内容:** `AppStack` に 4 つの表・`api-fn`・18 の経路・Cognito の管理の権限・保護の印・`usersTableFrozen` の受け渡しを足し、`users-api` の関数・`PUT /v1/users` の経路・HTTP API の JWT オーソライザーを外す。古い `accounts` の表の定義は残す。骨組みの契約・ハンドラー・保存の部品とそのテストを消す
+- **変更内容:** `AppStack` に 4 つの表・`api-fn`・18 の経路・Cognito の管理の権限・保護の印・`usersTableFrozen` の受け渡しと、Cognito のアプリのクライアントの戻り先 `/me/logins/return`（ログインをつなぐ流れの戻り先。今の `callbackUrls` はルート URL だけで、つなぐ流れの戻りを Cognito が拒む）を足し、`users-api` の関数・`PUT /v1/users` の経路・HTTP API の JWT オーソライザーを外す。古い `accounts` の表の定義は残す。骨組みの契約・ハンドラー・保存の部品とそのテストを消す
 - **満たす受け入れ条件:** 8・42・43・46・50
-- **進め方:** 失敗するテスト（合成した `api-fn` の環境変数の名前が `apiEnvNames` とちょうど一致する。Task 6 のテストが、その名前だけで `sessions.create` の初回が成功することを確かめている・合成の差分に古い表を消す行が無い・経路が 18 で `PUT /v1/users` が無い・`db-users` と `api-fn` に保護の印がある・`api-fn` のタイムアウトが `IDEMPOTENCY_LEASE_MS` より短い）→ 通す最小実装 → 整理
+- **進め方:** 失敗するテスト（合成した `api-fn` の環境変数の名前が `apiEnvNames` とちょうど一致する。Task 6 のテストが、その名前だけで `sessions.create` の初回が成功することを確かめている・合成の差分に古い表を消す行が無い・経路が 18 で `PUT /v1/users` が無い・`db-users` と `api-fn` に保護の印がある・`api-fn` のタイムアウトが `IDEMPOTENCY_LEASE_MS` より短い・アプリのクライアントの戻り先が、通常のサインインのルート URL と連携の `/me/logins/return` の 2 つ）→ 通す最小実装 → 整理
 
 ## レビューの単位
 
