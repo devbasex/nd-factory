@@ -66,7 +66,7 @@
 | 生成と検査のスクリプト | `scripts/` | 見た目の値の生成・ルートと操作の対応の生成・Service Worker のビルド・成果物のモジュールの一覧・ダミーの混入の検査 |
 | e2e の計測 | `e2e/support/` | 手数・ページの数・回線の絞り・押せる要素の大きさ・描き分けの組の URL と端末のデータの消し方 |
 
-依存の向きは `main.tsx` → `app/` → `screens/` → `ui/`・`i18n/` で、`app/` が `routes/`・`offline/`・`sw/register.ts` を組む。`offline/`・`ui/`・`routes/` は `app/` と `screens/` を読まない。`dummy/` は起動の組み立ての動的な import だけが読む。`screens/` は、汎用のクライアント（`packages/contracts/src/client.ts`）と送信（`src/offline/api-transport.ts`・`src/offline/send.ts`）を値として import しない（依存関係の検査の規則 `screens-use-route-client-only`。型だけの import は通す）。大域の `fetch` を直に呼ぶのは `app/compose.ts` と `sw/service-worker.ts` だけである。
+依存の向きは `main.tsx` → `app/` → `screens/` → `ui/`・`i18n/` で、`app/` が `routes/`・`offline/`・`sw/register.ts` を組む。`offline/`・`ui/`・`routes/` は `app/` と `screens/` を読まない。`dummy/` は起動の組み立ての動的な import だけが読む。`screens/` は、汎用のクライアント（`packages/contracts/src/client.ts`）と送信（`src/offline/api-transport.ts`・`src/offline/send.ts`）を値として import しない（依存関係の検査の規則 `screens-use-route-client-only`。型だけの import は通す）。大域の `fetch` を直に呼ぶのは `app/compose.ts` と `sw/service-worker.ts` だけで、`fetch` という名前のプロパティを読めるファイルは ESLint が 4 つに限る（[画面の通信の部品の仕様](./screen-api-transport.md)）。
 
 ## 背景
 
