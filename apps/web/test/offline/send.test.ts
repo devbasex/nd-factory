@@ -103,36 +103,40 @@ describe("冪等キーを持たず、2 回実行すると結果が変わり得�
   });
 });
 
-async function setup() {
-  const t = await sendSetup();
-  const events: SendEvent[] = [];
-  const reverted: string[] = [];
-  const counts = { reconfirm: 0, auth: 0 };
-  const round: Round = {
-    owner: t.owner,
-    mismatchProjectIds: new Set<string>(),
-    apiNow: null,
-    revert: async (item) => void reverted.push(item.targetId),
-    reconfirm: async () => void (counts.reconfirm += 1),
-    onAuth: () => void (counts.auth += 1),
-    report: (event) => void events.push(event),
+// 送る側の読み書きの直後に、ほかの処理（取り下げなど）を割り込ませる
+type Hooks = {
+  afterFind?: () => Promise<void>;
+  afterMark?: (item: OutboxItem) => Promise<void>;
+  afterApiTime?: () => Promise<void>;
+  // 会話の写しの書き込みを用意した直後に、別のタブの読み直しで写しを書き換える回数
+  conversationConflicts?: number;
+  // 会話の写しを読んだ直後に、別のタブの読み直しを割り込ませる
+  afterConversationRead?: () => Promise<void>;
+  // 会話の写しを読んだ直後に、同じセッションのまま見られる対象の記録を書き直す回数
+  authzChanges?: number;
+  // 会話の写しを読んだ回数
+  conversationReads: number;
+  // noteSentItem が送る列の件を読んだ直後（書き込みのトランザクションの前）に、ほかの処理を割り込ませる
+  afterNoteRead?: () => Promise<void>;
+};
+
+type SendSetup = Awaited<ReturnType<typeof sendSetup>>;
+
+function racingWait(t: SendSetup, hooks: Hooks): SendSetup["wait"] {
+  // 応答の時刻を書いた直後（件の反映の前）に、ほかのタブの処理を割り込ませる
+  return {
+    ...t.wait,
+    writeApiTime: async (owner: Round["owner"], ms: number) => {
+      const written = await t.wait.writeApiTime(owner, ms);
+      const hook = hooks.afterApiTime;
+      hooks.afterApiTime = undefined;
+      await hook?.();
+      return written;
+    },
   };
-  // 送る側の読み書きの直後に、ほかの処理（取り下げなど）を割り込ませる
-  const hooks: {
-    afterFind?: () => Promise<void>;
-    afterMark?: (item: OutboxItem) => Promise<void>;
-    afterApiTime?: () => Promise<void>;
-    // 会話の写しの書き込みを用意した直後に、別のタブの読み直しで写しを書き換える回数
-    conversationConflicts?: number;
-    // 会話の写しを読んだ直後に、別のタブの読み直しを割り込ませる
-    afterConversationRead?: () => Promise<void>;
-    // 会話の写しを読んだ直後に、同じセッションのまま見られる対象の記録を書き直す回数
-    authzChanges?: number;
-    // 会話の写しを読んだ回数
-    conversationReads: number;
-    // noteSentItem が送る列の件を読んだ直後（書き込みのトランザクションの前）に、ほかの処理を割り込ませる
-    afterNoteRead?: () => Promise<void>;
-  } = { conversationReads: 0 };
+}
+
+function racingOutbox(t: SendSetup, hooks: Hooks): Outbox {
   // noteSentItem だけは、送る列の行を読んだ直後に割り込めるデータベースで組む
   const watched = new Proxy(t.db, {
     get(target, prop) {
@@ -152,18 +156,7 @@ async function setup() {
     },
   });
   const noting = createOutbox({ db: watched, clock: { ...createClock(), epochMs: () => t.state.wall } });
-  // 応答の時刻を書いた直後（件の反映の前）に、ほかのタブの処理を割り込ませる
-  const wait = {
-    ...t.wait,
-    writeApiTime: async (owner: Round["owner"], ms: number) => {
-      const written = await t.wait.writeApiTime(owner, ms);
-      const hook = hooks.afterApiTime;
-      hooks.afterApiTime = undefined;
-      await hook?.();
-      return written;
-    },
-  };
-  const outbox: Outbox = {
+  return {
     ...t.outbox,
     find: async (answerTag) => {
       const found = await t.outbox.find(answerTag);
@@ -181,7 +174,10 @@ async function setup() {
     },
     noteSentItem: noting.noteSentItem,
   };
-  const cache: typeof t.cache = {
+}
+
+function racingCache(t: SendSetup, hooks: Hooks): SendSetup["cache"] {
+  return {
     ...t.cache,
     readGuarded: async (guard, kind, targetId) => {
       const read = await t.cache.readGuarded(guard, kind, targetId);
@@ -208,11 +204,28 @@ async function setup() {
       return write;
     },
   };
+}
+
+async function setup() {
+  const t = await sendSetup();
+  const events: SendEvent[] = [];
+  const reverted: string[] = [];
+  const counts = { reconfirm: 0, auth: 0 };
+  const round: Round = {
+    owner: t.owner,
+    mismatchProjectIds: new Set<string>(),
+    apiNow: null,
+    revert: async (item) => void reverted.push(item.targetId),
+    reconfirm: async () => void (counts.reconfirm += 1),
+    onAuth: () => void (counts.auth += 1),
+    report: (event) => void events.push(event),
+  };
+  const hooks: Hooks = { conversationReads: 0 };
   const sender = createSender({
     db: t.db,
-    outbox,
-    wait,
-    cache,
+    outbox: racingOutbox(t, hooks),
+    wait: racingWait(t, hooks),
+    cache: racingCache(t, hooks),
     send: t.sender,
     clock: { ...createClock(), epochMs: () => t.state.wall },
     ops: OPS,
