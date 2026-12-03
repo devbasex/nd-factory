@@ -255,8 +255,8 @@ apps/web/src/
   - 事後条件: 判定の順は次のとおりである
     1. 招待の行を強い整合で読む。無ければ 404 `not_found`
     2. 主体の対応の行と、その対応の行が指すログインの組の行を強い整合で読む。対応の行の `cognito_username` で利用者プールを読み（`AdminGetUser`）、`sub` が主体の `sub` と同じときの `email`・`email_verified` を `emailMatches` に渡す。偽なら、招待が無いときと同じ 404 `not_found`。利用者プールに届かなければ、例外を投げてリクエスト全体の 503 `unavailable` にし、席を作らない
-    3. `invitationStateOf` で状態を判定する。受け済み・取り下げ済み・期限切れの 409 は 2 を通った後にだけ返し、招待の相手でない人には状態を知らせない
-    4. `pending` なら、次の 3 つを 1 つのトランザクションで書く。招待の行の受けた印（読んだ `version` を条件）。席の追加（`putIfAbsent`）。照合に使ったログインの組の行が、同じ `user_id` で、読んだ `cognito_sub` と `version` のままであることの確認（`check`）。リクエスト元の対応の行とセッションの取り消しの行は、`dispatch` が足す照合が確かめる
+    3. `invitationStateOf` で状態を判定する。渡す時刻は、時計の今の時刻に `INVITATION_COMMIT_MARGIN_MS` を足した時刻（以下「確定の上限」）にする。席を確定するのはこの処理の中で、関数のタイムアウトより後にはならないため、確定の上限で期限内なら、確定の時点でも期限内である。受け済み・取り下げ済み・期限切れの 409 は 2 を通った後にだけ返し、招待の相手でない人には状態を知らせない
+    4. `pending` なら、次の 3 つを 1 つのトランザクションで書く。招待の行の受けた印（読んだ `version` と、`expires_at` が確定の上限より後であることを条件にする。`expires_at` は末尾 `Z` のミリ秒までの UTC の日時で、確定の上限も同じ形の文字列で渡すので、文字列の大小で比べられる）。席の追加（`putIfAbsent`）。照合に使ったログインの組の行が、同じ `user_id` で、読んだ `cognito_sub` と `version` のままであることの確認（`check`）。リクエスト元の対応の行とセッションの取り消しの行は、`dispatch` が足す照合が確かめる
   - 招待を受けても、チームの行の `version` を上げない。ログインの組の行の `account_label`・`email_verified`（表示のための写し）は照合に使わない
   - 副作用: DynamoDB の強い整合の読みと、利用者プールの `AdminGetUser`
 
@@ -296,6 +296,7 @@ apps/web/src/
 | 名前 | 種類 | 保存先 | 既定値 |
 | --- | --- | --- | --- |
 | `INVITATION_TTL_MS` | 定数 | `modules/teams/rules.ts` | 604,800,000（7 日） |
+| `INVITATION_COMMIT_MARGIN_MS` | 定数 | `modules/teams/rules.ts` | `api-fn` のタイムアウトと同じ 10,000。`packages/core/src/idempotency.ts` の `API_FUNCTION_TIMEOUT_MS` を export して使い、値を写さない。期限までこれより短い招待は、受ける操作では期限切れとして扱う |
 
 ### 並行と排他
 
@@ -305,6 +306,7 @@ apps/web/src/
 | `invitations.accept` と `seats.update` | チームの席 | 受ける側は `version` を上げず、席の `putIfAbsent` だけで足す。持ち主の判定は席を足しても壊れない | 受け済みの印を条件にして 1 回だけ受ける |
 | `invitations.accept` と、照合に使ったログインの `logins.delete` | ログインの組の行 | 受ける側の確定のトランザクションに、ログインの組の行の `cognito_sub` と `version` の確認を入れる。外しが先に確定すれば、受ける側は 409 `state_mismatch` | 同上 |
 | 同じ招待を 2 つの端末で受ける | 招待の行 | 招待の行の `version` を条件にする。負けた方は `invitation_accepted` | 同上 |
+| `invitations.accept` と、期限の到来 | 招待の行の `expires_at` | 時刻が進んでも `version` は変わらないため、招待の行の条件に「`expires_at` が確定の上限より後」を足す。条件が外れたら `onConflict: "rebuild"` で読み直し、`invitation_expired` か `invitation_accepted` を返す | 期限の後に席は確定しない |
 
 ### ログと記録の出力
 
@@ -329,7 +331,7 @@ apps/web/src/
 | `requesterIsOwner` | 持ち主の席を版つきで返す | 要求した人が対象の席と同じ | 席が無い・`member` なら `null` |
 | `invitationStateOf` | 4 つの状態。作ったばかりの招待が `pending` になり、`invitations.list` の結果が公開のスキーマ（`invitationListRow`）の検証を通る | `expires_at` と同じ時刻・1 ミリ秒前と後 | 受け済みで期限切れは `accepted`。契約に無い状態の名前（`open` など）を返すと、スキーマの検証で落ちる |
 | `emailMatches` | 大文字小文字が違っても一致 | `email_verified` が偽 | 一致しない・`current` が `null` |
-| `invitationsAcceptHandler` | 席と受けた印が書かれる | 期限の境 | 一致しないと 404・3 つの 409・同時の 2 つで 1 つだけ受ける。相手でない人が、受け済み・取り下げ済み・期限切れの招待で 404 になる（409 にならない）。ログインの組の写し（`account_label`）は一致するが利用者プールの今の `email` が違うと 404。利用者プールの偽物が失敗すると 503 で席が無い。照合の後に偽物の表でそのログインを外すと、確定が 409 `state_mismatch` で席が無い |
+| `invitationsAcceptHandler` | 席と受けた印が書かれる | 期限の境。期限の `INVITATION_COMMIT_MARGIN_MS` より前に読んだ招待は受けられ、期限まで残りがそれより短い招待は 409 `invitation_expired` で席が無い。処理の途中で期限をまたぐ場合（期限の 5 秒前に受諾を始め、確定の時点では期限を過ぎうる）も、409 `invitation_expired` で席が無い。書き込みの招待の行の条件に `expires_at` と確定の上限の比べが入っていること（外すと落ちる）と、偽物の表がその条件を評価して外れたときに読み直して `invitation_expired` を返すことを確かめる | 一致しないと 404・3 つの 409・同時の 2 つで 1 つだけ受ける。相手でない人が、受け済み・取り下げ済み・期限切れの招待で 404 になる（409 にならない）。ログインの組の写し（`account_label`）は一致するが利用者プールの今の `email` が違うと 404。利用者プールの偽物が失敗すると 503 で席が無い。照合の後に偽物の表でそのログインを外すと、確定が 409 `state_mismatch` で席が無い |
 | `seatsUpdateHandler`・`seatsDeleteHandler` | 変更・削除 | 持ち主が 2 人から 1 人になる | 最後の持ち主の 409・2 人が互いを外しても 1 人残り、先に外された側の要求は呼び直しの中で認可で止まる（404 か 403。席の行の変更も削除も確定しない）・最初の認可の後に要求した人をメンバーにすると 403・席の無い人は 404 |
 | `teamsCreateHandler` | チームの行と持ち主の席 | 名前 100 字 | 名前が空 |
 | `createSeatsOf` | 席を、表の本体の行の役割で返す。索引の問い合わせに `ConsistentRead` を付けない | 席が無ければ空。索引に残っているが本体の席の行が消えた直後（席の削除）は返さない。索引は `owner` のままで本体が `member` の直後（降格）は `member` で返す | 表に届かないと投げる |

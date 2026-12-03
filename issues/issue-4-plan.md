@@ -40,8 +40,8 @@
 
 ### Task 2: Cognito の管理ポートの型と、つなぐログインの照合と、リクエスト元の照合に足す書き込みを入れる
 
-- **対象ファイル:** `packages/core/src/auth/authenticate.ts`、`verify-login-link.ts`、`packages/core/src/dispatch/types.ts`、`dispatch.ts`、`packages/core/test/` の 3 ファイル
-- **変更内容:** `CognitoAdmin` の型と `CognitoLogin` の 2 項目、`loginOf` の変更、`verifyLoginToLink`。書き込みを足して打つリクエスト元の照合 `HandlerContext.checkRequesterWith` を足す（詳細設計書の地図の `checkRequesterWithOf`）。既存の `HandlerContext.checkRequester` は真偽値のまま変えないので、今の呼び出しは移さない
+- **対象ファイル:** `packages/core/src/auth/authenticate.ts`、`verify-login-link.ts`、`packages/core/src/dispatch/types.ts`、`dispatch.ts`、`packages/core/src/idempotency.ts`、`packages/core/test/` の 3 ファイル
+- **変更内容:** `CognitoAdmin` の型と `CognitoLogin` の 2 項目、`loginOf` の変更、`verifyLoginToLink`。書き込みを足して打つリクエスト元の照合 `HandlerContext.checkRequesterWith` を足す（詳細設計書の地図の `checkRequesterWithOf`）。既存の `HandlerContext.checkRequester` は真偽値のまま変えないので、今の呼び出しは移さない。`idempotency.ts` の `API_FUNCTION_TIMEOUT_MS`（`api-fn` のタイムアウト）を export する（招待の確定の上限が使う）
 - **満たす受け入れ条件:** 4・11・12
 - **進め方:** 失敗するテスト（メール無しは `account_unidentifiable`・大文字のメールが小文字で返る・足した書き込みの条件が外れると `extra_conflict`・`checkRequesterWith` が `requester_mismatch` か `extra_conflict` を返したとき、偽物の外部呼び出しが 0 回・既存の `checkRequester` は照合に外れると `false` を返す）→ 通す最小実装 → 整理
 
@@ -64,7 +64,7 @@
 - **対象ファイル:** `apps/api/src/modules/teams/` の 6 ファイル、`apps/api/test/modules/teams.test.ts`
 - **変更内容:** 詳細設計書「チームのモジュール」の 4 つの判定と 11 のハンドラーと席の読み手
 - **満たす受け入れ条件:** 27〜35（番号ごとに 27・28・29・30・31・32・33・34・35）
-- **進め方:** 失敗するテスト（2 人が互いを外しても 1 人残り、先に外された側は認可で止まる・招待のリンクだけでは席が作れない・利用者プールの今のメールが違えば受けられない・席を外した直後の席の読み手が古い席を返さない）→ 通す最小実装 → 整理
+- **進め方:** 失敗するテスト（2 人が互いを外しても 1 人残り、先に外された側は認可で止まる・招待のリンクだけでは席が作れない・利用者プールの今のメールが違えば受けられない・期限の直前に始めて処理の途中で期限をまたぐ受諾は席を作らない・席を外した直後の席の読み手が古い席を返さない）→ 通す最小実装 → 整理
 
 ### Task 6: API の起点へ 18 の処理をつなぐ
 

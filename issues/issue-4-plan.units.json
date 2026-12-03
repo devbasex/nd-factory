@@ -35,7 +35,8 @@
         "packages/core/test/verify-login-link.test.ts",
         "packages/core/src/dispatch/types.ts",
         "packages/core/src/dispatch/dispatch.ts",
-        "packages/core/test/dispatch.test.ts"
+        "packages/core/test/dispatch.test.ts",
+        "packages/core/src/idempotency.ts"
       ],
       "lines": 400,
       "criteria": [
