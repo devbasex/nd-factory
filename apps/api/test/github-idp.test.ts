@@ -1,14 +1,20 @@
 import { createHash, createPublicKey, generateKeyPairSync, sign as rsaSign, verify as rsaVerify, type KeyObject } from "node:crypto";
+import { GetPublicKeyCommand, SignCommand, type KMSClient } from "@aws-sdk/client-kms";
 import { createClock } from "@nd-factory/core/clock";
+import { WriteUnavailableError } from "@nd-factory/core/conditional-write";
 import { createLogger } from "@nd-factory/core/log";
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2, Context } from "aws-lambda";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fakeTable } from "../../../packages/core/test/fakes/table.ts";
 import { githubPromptOf } from "../src/modules/github-idp/authorize.ts";
+import { codeDigestOf, createCodeMarks } from "../src/modules/github-idp/code-marks.ts";
 import { readGithubIdpConfig, type GithubIdpConfig } from "../src/modules/github-idp/config.ts";
+import { createGithubClient } from "../src/modules/github-idp/github-client.ts";
 import { jsonResponse, readParams, redirectResponse } from "../src/modules/github-idp/http.ts";
 import { signIdToken, type IdTokenClaims } from "../src/modules/github-idp/id-token.ts";
 import { createGithubIdpHandler, discoveryDocument } from "../src/modules/github-idp/index.ts";
 import { publicJwkOf } from "../src/modules/github-idp/keys.ts";
+import { createKmsSigner } from "../src/modules/github-idp/kms-signer.ts";
 import type { CodeMarkPort, ExchangeResult, GithubIdpDeps, GithubPort, ReadResult, SignerPort } from "../src/modules/github-idp/ports.ts";
 import { tokenErrorOf } from "../src/modules/github-idp/token.ts";
 import { bearerTokenOf } from "../src/modules/github-idp/userinfo.ts";
@@ -908,5 +914,317 @@ describe("token の端点", () => {
     for (const value of [...REQUEST_VALUES, String(GITHUB_ID), "acme-login", ...(idToken === null ? [] : [idToken, ...idToken.split(".")])]) {
       expect(written).not.toContain(value);
     }
+  });
+});
+
+// ここから下は口の中身。GitHub は fetch の差し替え、KMS はクライアントの差し替え、表は偽の表で確かめる
+
+type GithubCall = { readonly method: string; readonly url: string; readonly headers: Headers; readonly body: string };
+
+// 決まった応答を返す偽の GitHub。status が 0 なら届かない
+function fakeGithub(answer: (url: string) => { readonly status: number; readonly body?: unknown }) {
+  const calls: GithubCall[] = [];
+  const lines: string[] = [];
+  const fetch = async (input: Request): Promise<Response> => {
+    calls.push({ method: input.method, url: input.url, headers: input.headers, body: await input.clone().text() });
+    const { status, body } = answer(input.url);
+    if (status === 0) throw new TypeError("fetch failed");
+    return new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  };
+  const log = createLogger({ request_id: "acme-request-1", fn: "github-idp-fn", endpoint: "token" }, (line) => lines.push(line));
+  return { client: createGithubClient({ log, clock: createClock(), fetch }), calls, lines };
+}
+
+// 冪等な読みの再試行の待ちは偽のタイマーで進める
+async function settle<T>(promise: Promise<T>): Promise<T> {
+  await vi.runAllTimersAsync();
+  return promise;
+}
+
+const EXCHANGE = { code: "acme-code-value", clientId: "acme-client", clientSecret: "acme-secret-value", redirectUri: REDIRECT_URI } as const;
+
+describe("createGithubClient", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("交換は GitHub へフォームの本文を 1 回 POST し、JSON の応答を求める", async () => {
+    const { client, calls } = fakeGithub(() => ({ status: 200, body: { access_token: GITHUB_ACCESS, token_type: "bearer" } }));
+    expect(await settle(client.exchangeCode(EXCHANGE))).toEqual({ kind: "ok", accessToken: GITHUB_ACCESS });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ method: "POST", url: "https://github.com/login/oauth/access_token" });
+    expect(calls[0]?.headers.get("accept")).toBe("application/json");
+    expect(calls[0]?.headers.get("content-type")).toBe("application/x-www-form-urlencoded");
+    expect(Object.fromEntries(new URLSearchParams(calls[0]?.body))).toEqual({
+      client_id: "acme-client",
+      client_secret: "acme-secret-value",
+      code: "acme-code-value",
+      redirect_uri: REDIRECT_URI,
+    });
+  });
+
+  it("code_verifier があれば交換の本文に足す", async () => {
+    const { client, calls } = fakeGithub(() => ({ status: 200, body: { access_token: GITHUB_ACCESS } }));
+    await settle(client.exchangeCode({ ...EXCHANGE, codeVerifier: "acme-verifier-value" }));
+    expect(new URLSearchParams(calls[0]?.body).get("code_verifier")).toBe("acme-verifier-value");
+  });
+
+  it.each<[string, number, unknown, ExchangeResult]>([
+    ["200 で error が incorrect_client_credentials", 200, { error: "incorrect_client_credentials" }, { kind: "client_rejected", error: "incorrect_client_credentials" }],
+    ["401", 401, {}, { kind: "client_rejected" }],
+    ["200 で error が bad_verification_code", 200, { error: "bad_verification_code" }, { kind: "grant_rejected", error: "bad_verification_code" }],
+    ["200 で error が redirect_uri_mismatch", 200, { error: "redirect_uri_mismatch" }, { kind: "grant_rejected", error: "redirect_uri_mismatch" }],
+    ["200 で error と access_token の両方", 200, { error: "bad_verification_code", access_token: "acme-access-value" }, { kind: "grant_rejected", error: "bad_verification_code" }],
+    ["404", 404, {}, { kind: "grant_rejected" }],
+    ["422", 422, { error: "unprocessable" }, { kind: "grant_rejected" }],
+    ["届かない", 0, undefined, { kind: "unavailable" }],
+    ["500", 500, {}, { kind: "unavailable" }],
+    ["503", 503, {}, { kind: "unavailable" }],
+    ["302", 302, {}, { kind: "unavailable" }],
+    ["200 で access_token も error も無い", 200, { token_type: "bearer" }, { kind: "unavailable" }],
+    ["200 で access_token が空", 200, { access_token: "" }, { kind: "unavailable" }],
+    ["200 で access_token が文字列でない", 200, { access_token: 1 }, { kind: "unavailable" }],
+    ["200 で本文が無い", 200, undefined, { kind: "unavailable" }],
+  ])("交換の%sを対応の結果にする", async (_name, status, body, expected) => {
+    const { client } = fakeGithub(() => ({ status, body }));
+    expect(await settle(client.exchangeCode(EXCHANGE))).toEqual(expected);
+  });
+
+  it("交換は冪等でないので、503 を繰り返さない", async () => {
+    const { client, calls } = fakeGithub(() => ({ status: 503, body: {} }));
+    await settle(client.exchangeCode(EXCHANGE));
+    expect(calls).toHaveLength(1);
+  });
+
+  it.each([
+    ["/user", "https://api.github.com/user"],
+    ["/user/emails", "https://api.github.com/user/emails"],
+  ])("%s の読みは Bearer の token と GitHub の REST のヘッダーで GET する", async (path, url) => {
+    const { client, calls } = fakeGithub(() => ({ status: 401, body: {} }));
+    await settle<unknown>(path === "/user" ? client.readUser(GITHUB_ACCESS) : client.readPrimaryEmail(GITHUB_ACCESS));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ method: "GET", url });
+    expect(Object.fromEntries(calls[0]?.headers ?? [])).toMatchObject({
+      authorization: `Bearer ${GITHUB_ACCESS}`,
+      accept: "application/vnd.github+json",
+      "x-github-api-version": "2022-11-28",
+      "user-agent": "nd-factory-github-idp",
+    });
+  });
+
+  it.each<[string, number, unknown, ReadResult<{ readonly id: number }>]>([
+    ["200 で id が正の整数", 200, { id: GITHUB_ID, login: "acme-login" }, { kind: "ok", value: { id: GITHUB_ID } }],
+    ["401", 401, {}, { kind: "token_rejected" }],
+    ["403", 403, {}, { kind: "unavailable" }],
+    ["404", 404, {}, { kind: "unavailable" }],
+    ["500", 500, {}, { kind: "unavailable" }],
+    ["届かない", 0, undefined, { kind: "unavailable" }],
+    ["200 で id が無い", 200, { login: "acme-login" }, { kind: "unavailable" }],
+    ["200 で id が文字列", 200, { id: "123" }, { kind: "unavailable" }],
+    ["200 で id が 0", 200, { id: 0 }, { kind: "unavailable" }],
+    ["200 で id が小数", 200, { id: 1.5 }, { kind: "unavailable" }],
+  ])("/user の%sを対応の結果にする", async (_name, status, body, expected) => {
+    const { client } = fakeGithub(() => ({ status, body }));
+    expect(await settle(client.readUser(GITHUB_ACCESS))).toEqual(expected);
+  });
+
+  const other = { email: "other@example.com", primary: false, verified: true };
+  it.each<[string, number, unknown, ReadResult<{ readonly email: string; readonly verified: boolean } | null>]>([
+    ["主のアドレスが検証済み", 200, [other, { email: "ops@example.com", primary: true, verified: true }], { kind: "ok", value: { email: "ops@example.com", verified: true } }],
+    ["主のアドレスが未検証", 200, [other, { email: "ops@example.com", primary: true, verified: false }], { kind: "ok", value: { email: "ops@example.com", verified: false } }],
+    ["検証の値が真偽値でない", 200, [{ email: "ops@example.com", primary: true, verified: "true" }], { kind: "ok", value: { email: "ops@example.com", verified: false } }],
+    ["主のアドレスが無い", 200, [other], { kind: "ok", value: null }],
+    ["主の要素にアドレスが無い", 200, [{ primary: true, verified: true }], { kind: "ok", value: null }],
+    ["403", 403, {}, { kind: "ok", value: null }],
+    ["404", 404, {}, { kind: "ok", value: null }],
+    ["401", 401, {}, { kind: "token_rejected" }],
+    ["422", 422, {}, { kind: "unavailable" }],
+    ["500", 500, {}, { kind: "unavailable" }],
+    ["届かない", 0, undefined, { kind: "unavailable" }],
+    ["200 で配列でない", 200, { email: "ops@example.com" }, { kind: "unavailable" }],
+  ])("/user/emails の%sを対応の結果にする", async (_name, status, body, expected) => {
+    const { client } = fakeGithub(() => ({ status, body }));
+    expect(await settle(client.readPrimaryEmail(GITHUB_ACCESS))).toEqual(expected);
+  });
+
+  it("成功と失敗のログに code・client secret・token・利用者 ID・メールアドレスが現れない", async () => {
+    const answers: Record<string, unknown> = {
+      "https://github.com/login/oauth/access_token": { access_token: GITHUB_ACCESS },
+      "https://api.github.com/user": { id: GITHUB_ID },
+      "https://api.github.com/user/emails": [{ email: "ops@example.com", primary: true, verified: true }],
+    };
+    for (const status of [200, 401, 500, 0]) {
+      const { client, lines } = fakeGithub((url) => ({ status, body: answers[url] }));
+      await settle(client.exchangeCode({ ...EXCHANGE, codeVerifier: "acme-verifier-value" }));
+      await settle(client.readUser(GITHUB_ACCESS));
+      await settle(client.readPrimaryEmail(GITHUB_ACCESS));
+      expect(lines.length).toBeGreaterThan(0);
+      const written = lines.join("\n");
+      for (const value of [...REQUEST_VALUES, GITHUB_ACCESS, String(GITHUB_ID), "ops@example.com"]) {
+        expect(written).not.toContain(value);
+      }
+    }
+  });
+});
+
+// KMS のクライアントの差し替え。送られたコマンドを控え、fail が正の間は失敗する
+function fakeKms() {
+  const sent: (SignCommand | GetPublicKeyCommand)[] = [];
+  const state = { fail: 0, empty: false };
+  const client = {
+    send: async (command: SignCommand | GetPublicKeyCommand): Promise<unknown> => {
+      sent.push(command);
+      if (state.fail > 0) {
+        state.fail -= 1;
+        throw new Error("KMSInternalException");
+      }
+      if (state.empty) return {};
+      const keyId = command.input.KeyId ?? "";
+      return command instanceof SignCommand ? { Signature: new TextEncoder().encode(`sig:${keyId}`) } : { PublicKey: new TextEncoder().encode(`der:${keyId}`) };
+    },
+  } as unknown as KMSClient;
+  const signerOf = () =>
+    createKmsSigner(client, [
+      { slot: "a", keyArn: keyArn("a") },
+      { slot: "b", keyArn: keyArn("b") },
+    ]);
+  return { sent, state, signer: signerOf() };
+}
+
+const textOf = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
+
+describe("createKmsSigner", () => {
+  it("枠の鍵で、RAW のメッセージを RSASSA_PKCS1_V1_5_SHA_256 で署名する", async () => {
+    const { signer: kms, sent } = fakeKms();
+    const message = new TextEncoder().encode("acme-message");
+    expect(textOf(await kms.sign("b", message))).toBe(`sig:${keyArn("b")}`);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toBeInstanceOf(SignCommand);
+    expect(sent[0]?.input).toEqual({ KeyId: keyArn("b"), Message: message, MessageType: "RAW", SigningAlgorithm: "RSASSA_PKCS1_V1_5_SHA_256" });
+  });
+
+  it("公開鍵を枠の鍵で読み、同じ枠の 2 回目と並んだ読みは KMS を呼ばない", async () => {
+    const { signer: kms, sent } = fakeKms();
+    const [first, second] = await Promise.all([kms.publicKey("a"), kms.publicKey("a")]);
+    expect(textOf(first)).toBe(`der:${keyArn("a")}`);
+    expect(second).toEqual(first);
+    expect(await kms.publicKey("a")).toEqual(first);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toBeInstanceOf(GetPublicKeyCommand);
+    expect(textOf(await kms.publicKey("b"))).toBe(`der:${keyArn("b")}`);
+    expect(sent).toHaveLength(2);
+  });
+
+  it("公開鍵の読みに失敗したら控えず、次の呼び出しは KMS を呼び直す", async () => {
+    const { signer: kms, sent, state } = fakeKms();
+    state.fail = 1;
+    await expect(kms.publicKey("a")).rejects.toThrow("KMSInternalException");
+    expect(textOf(await kms.publicKey("a"))).toBe(`der:${keyArn("a")}`);
+    expect(sent).toHaveLength(2);
+  });
+
+  it("署名の失敗はそのまま投げる", async () => {
+    const { signer: kms, state } = fakeKms();
+    state.fail = 1;
+    await expect(kms.sign("a", new Uint8Array())).rejects.toThrow("KMSInternalException");
+  });
+
+  it("応答に署名や公開鍵が無ければ投げ、公開鍵は控えない", async () => {
+    const { signer: kms, sent, state } = fakeKms();
+    state.empty = true;
+    await expect(kms.sign("a", new Uint8Array())).rejects.toThrow();
+    await expect(kms.publicKey("a")).rejects.toThrow();
+    state.empty = false;
+    expect(textOf(await kms.publicKey("a"))).toBe(`der:${keyArn("a")}`);
+    expect(sent).toHaveLength(3);
+  });
+
+  it("知らない枠は KMS を呼ばずに投げる", async () => {
+    const { signer: kms, sent } = fakeKms();
+    await expect(kms.sign("c", new Uint8Array())).rejects.toThrow();
+    await expect(kms.publicKey("c")).rejects.toThrow();
+    expect(sent).toEqual([]);
+  });
+});
+
+describe("codeDigestOf", () => {
+  it("認可コードの SHA-256 の 16 進", () => {
+    expect(codeDigestOf("acme-code-value")).toBe(createHash("sha256").update("acme-code-value").digest("hex"));
+  });
+});
+
+describe("createCodeMarks", () => {
+  const digest = createHash("sha256").update("acme-code-value").digest("hex");
+  const rowKeyOfCode = { pk: `GHCODE#${digest}`, sk: "GHCODE" };
+
+  it("無ければ印の行を users の表へ書き、expire_at は used_at の 15 分後", async () => {
+    const table = fakeTable();
+    const codeMarks = createCodeMarks(table.db, createClock(() => NOW));
+    expect(await codeMarks.markUsed("acme-code-value")).toBe("marked");
+    expect(table.row("users", rowKeyOfCode)).toEqual({
+      ...rowKeyOfCode,
+      schema_version: 1,
+      incarnation: expect.any(String),
+      code_sha256: digest,
+      used_at: new Date(NOW).toISOString(),
+      expire_at: Math.floor(NOW / 1000) + 15 * 60,
+    });
+    expect(JSON.stringify(table.rows("users"))).not.toContain("acme-code-value");
+  });
+
+  it("行があれば already_used で、行を書き換えない", async () => {
+    const table = fakeTable();
+    let now = NOW;
+    const codeMarks = createCodeMarks(table.db, createClock(() => now));
+    await codeMarks.markUsed("acme-code-value");
+    const first = table.row("users", rowKeyOfCode);
+    now += 60_000;
+    expect(await codeMarks.markUsed("acme-code-value")).toBe("already_used");
+    expect(table.row("users", rowKeyOfCode)).toEqual(first);
+    expect(await codeMarks.markUsed("acme-other-code")).toBe("marked");
+  });
+
+  it("表に届かなければ WriteUnavailableError を投げる", async () => {
+    const table = fakeTable();
+    table.failNext("unavailable");
+    await expect(createCodeMarks(table.db, createClock(() => NOW)).markUsed("acme-code-value")).rejects.toBeInstanceOf(WriteUnavailableError);
+    expect(table.rows("users")).toEqual([]);
+  });
+});
+
+// 端点の処理に、口の中身（GitHub のクライアントと印の書き込み）を組んで通す
+describe("token の端点と口の中身", () => {
+  function wired(exchangeBody: (call: number) => unknown) {
+    let exchanges = 0;
+    const github = fakeGithub((url) =>
+      url === "https://api.github.com/user" ? { status: 200, body: { id: GITHUB_ID } } : { status: 200, body: exchangeBody((exchanges += 1)) },
+    );
+    const table = fakeTable();
+    const signing: SignerPort = {
+      sign: async (_slot, message) => rsaSign("sha256", message, keyOf("a").privateKey),
+      publicKey: async () => keyOf("a").der,
+    };
+    const app = setup(CONFIG, github.client, signing, createCodeMarks(table.db, createClock(() => NOW)));
+    return { ...app, table, respond: () => app.call(tokenEvent()) };
+  }
+
+  it("同じ認可コードの 2 回目は、GitHub が成功を返しても ID token を出さない", async () => {
+    const { respond, table } = wired(() => ({ access_token: GITHUB_ACCESS }));
+    expect(bodyOf(await respond())["id_token"]).toEqual(expect.any(String));
+    expectTokenError(await respond(), 400, "invalid_grant");
+    expect(table.rows("users")).toHaveLength(1);
+  });
+
+  it.each([
+    ["期限を過ぎた認可コード", "bad_verification_code", "invalid_grant"],
+    ["合わないクライアントの認証", "incorrect_client_credentials", "invalid_client"],
+  ])("GitHub が 200 と error で拒む%sには ID token を出さず、印の行を書かない", async (_name, error, expected) => {
+    const { respond, table, lines } = wired(() => ({ error }));
+    expectTokenError(await respond(), 400, expected);
+    expect(table.rows("users")).toEqual([]);
+    expect(lines.join("\n")).not.toContain("acme-secret-value");
   });
 });
