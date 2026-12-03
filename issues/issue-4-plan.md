@@ -41,7 +41,7 @@
 ### Task 2: Cognito の管理ポートの型と、つなぐログインの照合と、リクエスト元の照合に足す書き込みを入れる
 
 - **対象ファイル:** `packages/core/src/auth/authenticate.ts`、`verify-login-link.ts`、`packages/core/src/dispatch/types.ts`、`dispatch.ts`、`packages/core/src/idempotency.ts`、`packages/core/test/` の 3 ファイル
-- **変更内容:** `CognitoAdmin` の型と `CognitoLogin` の 2 項目、`loginOf` の変更、`verifyLoginToLink`。書き込みを足して打つリクエスト元の照合 `HandlerContext.checkRequesterWith` を足す（詳細設計書の地図の `checkRequesterWithOf`）。既存の `HandlerContext.checkRequester` は真偽値のまま変えないので、今の呼び出しは移さない。`idempotency.ts` の `API_FUNCTION_TIMEOUT_MS`（`api-fn` のタイムアウト）を export する（招待の確定の上限が使う）
+- **変更内容:** `CognitoAdmin` の型と `CognitoLogin` の 2 項目、`loginOf` の変更、`verifyLoginToLink`。書き込みを足して打つリクエスト元の照合 `HandlerContext.checkRequesterWith` を足す（詳細設計書の地図の `checkRequesterWithOf`）。既存の `HandlerContext.checkRequester` は真偽値のまま変えないので、今の呼び出しは移さない。`idempotency.ts` の `API_FUNCTION_TIMEOUT_MS`（`api-fn` のタイムアウト。招待の確定の上限が使う）と `isoAfter`（外しの借りの期限を、冪等キーの借りと同じ末尾 `Z` の日時で書くために使う）を export する
 - **満たす受け入れ条件:** 4・11・12
 - **進め方:** 失敗するテスト（メール無しは `account_unidentifiable`・大文字のメールが小文字で返る・足した書き込みの条件が外れると `extra_conflict`・`checkRequesterWith` が `requester_mismatch` か `extra_conflict` を返したとき、偽物の外部呼び出しが 0 回・既存の `checkRequester` は照合に外れると `false` を返す）→ 通す最小実装 → 整理
 
@@ -57,7 +57,7 @@
 - **対象ファイル:** `apps/api/src/modules/users/` の `writes.ts`・`profile.ts`・`link.ts`・`unlink.ts`・`index.ts`、`apps/api/test/modules/users.test.ts`
 - **変更内容:** `buildUnlinkLease`・`buildUnlink`・`usersGetHandler`・`usersUpdateHandler`・`loginLinksCreateHandler`・`loginsCreateHandler`・`loginsDeleteHandler`・`createUserHandlers`
 - **満たす受け入れ条件:** 9・10・13・14・15・16・17・18・22・24
-- **進め方:** 失敗するテスト（並んだ 2 つの外しで 1 つ残り、外せなかった側は Cognito を呼ばず、残したログインの token で認証が通る・対象の照合に外れると Cognito を呼ばない・Cognito の失敗は 503 で行が変わらない）→ 通す最小実装 → 整理
+- **進め方:** 失敗するテスト（外しの借りの行が生成した行の契約を通り、`expires_at` を数値にすると落ちる・並んだ 2 つの外しで 1 つ残り、外せなかった側は Cognito を呼ばず、残したログインの token で認証が通る・対象の照合に外れると Cognito を呼ばない・Cognito の失敗は 503 で行が変わらない）→ 通す最小実装 → 整理
 
 ### Task 5: チーム・席・招待の 11 操作を作る
 

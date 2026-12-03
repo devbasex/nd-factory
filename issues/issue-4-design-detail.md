@@ -97,7 +97,7 @@ apps/web/src/
 | `buildFirstSignin` | `modules/users/writes.ts` | 新設 | `(login: CognitoLogin, userId: Id<"usr">, nowIso: string) => TransactItem[]` | 初回の 4 行（利用者・ログインの組・一意の行・対応の行）を、行が無いときだけ書く条件（`putIfAbsent`）つきで組む |
 | `buildRelink` | `modules/users/writes.ts` | 新設 | `(login: CognitoLogin, read: RelinkRead, nowIso: string) => TransactItem[]` | 付け替え（Cognito の利用者が作り直された後に、同じ IdP のアカウントで入り直したとき、新しい Cognito の `sub` を既存の利用者へ結び直す処理）。次の 3 つを 1 つのトランザクションで行う。(1) 前の対応の行を消す。(2) 新しい対応の行を書く。(3) 読んだ `version` を条件に、ログインの組と一意の行の `cognito_sub`・`bound_auth_time` を書き換える |
 | `buildLink` | `modules/users/writes.ts` | 新設 | `(link: Stored<LoginLinkRow>, user: Stored<UserRow>, nowIso: string) => TransactItem[]` | つなぐ確定。流れの行を `used` へ、3 行を書き、利用者の `login_count` を 1 足す |
-| `buildUnlinkLease` | `modules/users/writes.ts` | 新設 | `(user: Stored<UserRow>, idempotencyKey: string, nowMs: number) => TransactItem` | 外しの借り。利用者の行の `unlink_lease` を `{ idempotency_key, expires_at: nowMs + IDEMPOTENCY_LEASE_MS }` にする置き換えを、読んだ `version` と「借りが無いか、期限を過ぎているか、同じ冪等キー」を条件に組む |
+| `buildUnlinkLease` | `modules/users/writes.ts` | 新設 | `(user: Stored<UserRow>, idempotencyKey: string, clock: Clock) => TransactItem` | 外しの借り。利用者の行の `unlink_lease` を `{ idempotency_key, expires_at }` にする置き換えを、`writeRow`（行の契約の検査）を通して組む。`expires_at` は、冪等キーの借りの期限（`lease_until`）と同じ表現にする。つまり、`packages/core/src/idempotency.ts` の `isoAfter(clock, IDEMPOTENCY_LEASE_MS)` を export して使い、末尾 `Z` の UTC の日時の文字列で書く（数値で書かない）。置き換えは、読んだ `version` と「借りが無いか、期限を過ぎているか、同じ冪等キー」を条件に組む |
 | `buildUnlink` | `modules/users/writes.ts` | 新設 | `(target: Stored<LoginRow>, user: Stored<UserRow>, binding: Stored<CognitoSubjectRow>) => TransactItem[]` | 外す確定。照合済みの 3 行（ログインの組・一意の行・対応の行）を読んだ版を条件に消し、`login_count` を 1 引いて `unlink_lease` を外す。利用者の行は、読んだ `version` と「`unlink_lease` の冪等キーがこのアイテムのもの」を条件にする。対応の行は必須で、無い場合はこの関数を呼ぶ前に 409 `state_mismatch` で止める |
 | `sessionsCreateHandler` | `modules/users/sessions.ts` | 新設 | `(deps: UserModuleDeps) => Handler` | 主体が `human`（利用者の行がある人）なら自分の行を返す。`newcomer`（利用者プールには居るが、利用者の行がまだ無い人）なら、一意の行を読んで初回か付け替えを返す |
 | `sessionsDeleteHandler` | `modules/users/sessions.ts` | 新設 | `(deps: UserModuleDeps) => Handler` | 取り消しの行を、無いときだけ書く。`ctx.sessionRevokedAt` があれば書かずに成功で返す |
@@ -213,7 +213,7 @@ apps/web/src/
 | `buildRelink` | 前の対応の行の削除・新しい対応の行・2 行の書き換えで `login_count` が変わらない | `bound_auth_time` の更新 | 前の対応の行が変わっていたら条件が外れる |
 | `sessionsCreateHandler` | 初回・2 回目・付け替えの 3 つ | 冪等キーの送り直しで行が増えない | `already_linked`・`state_mismatch` |
 | `loginsDeleteHandler` | 3 行が消え `login_count` が減り、借りが外れる | `login_count` が 2 と 1（1 は Cognito を呼ばずに `last_login`）。借りの期限の前と後 | Cognito の失敗は 503 で行が変わらない。利用者が無ければ残る 2 つを呼ばない。ログインの組の行が無いと 404、`bound_auth_time` が違うと `version_mismatch`、対応の行が無いか別の利用者だと `state_mismatch` で、どれも Cognito を呼ばない。並んだ 2 つの外しで 1 つ残り、外せなかった側は Cognito の偽物の呼び出しが 0 回で、残したログインの token が `authenticate` を通る（DynamoDB の行数だけで確かめない） |
-| `buildUnlinkLease`・`buildUnlink` | 借りの置き換えと、3 行の削除・借りの外し | 期限ちょうどの借り・同じ冪等キーの借り | 別の冪等キーの期限の前の借りで条件が外れる。`binding` を渡さない呼び出しは型で通らない |
+| `buildUnlinkLease`・`buildUnlink` | 借りの置き換えと、3 行の削除・借りの外し。組んだ利用者の行が、生成した行の契約（`unlink_lease.expires_at` は末尾 `Z` の日時）を通り、その行だけが保存される | 期限ちょうどの借り・同じ冪等キーの借り | 別の冪等キーの期限の前の借りで条件が外れる。`expires_at` を数値で組むと、行の契約に通らず落ちる。`binding` を渡さない呼び出しは型で通らない |
 | `loginsCreateHandler` | 交換で `verified`、確定で 3 行と `login_count` | `LOGIN_LINK_TTL_MS` の境 | 別のセッションからの送り直しは `link_invalid`。メール無しは `account_unidentifiable` |
 | `usersGetHandler`・`usersUpdateHandler` | 一覧と更新 | 33 字の呼び名・空の時刻帯 | 古い `version` は 409 |
 | `createAuthReaders` | 3 つの読み | 取り消しの行の TTL 後も行があれば返す | 表に届かないと投げる |
