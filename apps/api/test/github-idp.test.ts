@@ -10,6 +10,7 @@ import { signIdToken, type IdTokenClaims } from "../src/modules/github-idp/id-to
 import { createGithubIdpHandler, discoveryDocument } from "../src/modules/github-idp/index.ts";
 import { publicJwkOf } from "../src/modules/github-idp/keys.ts";
 import type { CodeMarkPort, ExchangeResult, GithubIdpDeps, GithubPort, ReadResult, SignerPort } from "../src/modules/github-idp/ports.ts";
+import { tokenErrorOf } from "../src/modules/github-idp/token.ts";
 import { bearerTokenOf } from "../src/modules/github-idp/userinfo.ts";
 
 // GitHub・KMS の署名・印の行には触れない（ポートを差し替える）。値はすべて作り物
@@ -52,14 +53,14 @@ const github: GithubPort = {
 const signer: SignerPort = { sign: unused, publicKey: unused };
 const marks: CodeMarkPort = { markUsed: unused };
 
-function setup(config: GithubIdpConfig | null = CONFIG, port: Partial<GithubPort> = {}, signerPort: SignerPort = signer) {
+function setup(config: GithubIdpConfig | null = CONFIG, port: Partial<GithubPort> = {}, signerPort: SignerPort = signer, markPort: CodeMarkPort = marks) {
   const lines: string[] = [];
   let time = NOW;
   const deps: GithubIdpDeps = {
     config,
     github: { ...github, ...port },
     signer: signerPort,
-    marks,
+    marks: markPort,
     // 読むたびに 7 ミリ秒進む（かかった時間の照合に使う）
     clock: createClock(() => (time += 7)),
     log: (context) => createLogger(context, (line) => lines.push(line)),
@@ -629,5 +630,283 @@ describe("signIdToken", () => {
   it("署名のポートが投げたら、そのまま投げる", async () => {
     const failing: SignerPort = { ...testSigner().port, sign: async () => Promise.reject(new Error("署名できない")) };
     await expect(signIdToken(CLAIMS, failing, "a")).rejects.toThrow("署名できない");
+  });
+});
+
+const TOKEN = "/idp/github/token";
+
+// 利用者プールが送る token の要求の本文
+const TOKEN_FORM = {
+  grant_type: "authorization_code",
+  code: "acme-code-value",
+  redirect_uri: REDIRECT_URI,
+  client_id: "acme-client",
+  client_secret: "acme-secret-value",
+} as const;
+
+// 値が undefined の引数は送らない
+function tokenBody(change: Record<string, string | undefined> = {}): string {
+  const entries = Object.entries<string | undefined>({ ...TOKEN_FORM, ...change }).filter((entry): entry is [string, string] => entry[1] !== undefined);
+  return new URLSearchParams(entries).toString();
+}
+
+function tokenEvent(body: string = tokenBody()): APIGatewayProxyEventV2 {
+  return { ...eventOf("POST", TOKEN), rawQueryString: "", headers: {}, body };
+}
+
+type TokenFakes = {
+  readonly config?: GithubIdpConfig;
+  readonly exchange?: ExchangeResult;
+  readonly user?: ReadResult<{ readonly id: number }>;
+  readonly markFailure?: Error;
+  readonly signer?: Partial<SignerPort>;
+};
+
+const GITHUB_ID = 1234567;
+const GITHUB_ACCESS = "acme-access-value";
+// GitHub の応答に login があっても、主体に使わないことを見る
+const GITHUB_USER = { id: GITHUB_ID, login: "acme-login" };
+
+// GitHub・印・署名の口を控えつきで差し替える。calls は呼んだ順
+function tokenHarness(fakes: TokenFakes = {}) {
+  const calls: string[] = [];
+  const exchanged: Parameters<GithubPort["exchangeCode"]>[0][] = [];
+  const marked: string[] = [];
+  const userTokens: string[] = [];
+  const keys = testSigner();
+  const signerPort: SignerPort = { ...keys.port, ...fakes.signer };
+  const port: Partial<GithubPort> = {
+    exchangeCode: async (request) => {
+      calls.push("exchange");
+      exchanged.push(request);
+      return fakes.exchange ?? { kind: "ok", accessToken: GITHUB_ACCESS };
+    },
+    readUser: async (token) => {
+      calls.push("user");
+      userTokens.push(token);
+      return fakes.user ?? { kind: "ok", value: GITHUB_USER };
+    },
+  };
+  // 無いときだけ書く行の代わり
+  const rows = new Set<string>();
+  const markPort: CodeMarkPort = {
+    markUsed: async (code) => {
+      calls.push("mark");
+      marked.push(code);
+      if (fakes.markFailure !== undefined) throw fakes.markFailure;
+      if (rows.has(code)) return "already_used";
+      rows.add(code);
+      return "marked";
+    },
+  };
+  const recorded: SignerPort = {
+    publicKey: (slot) => signerPort.publicKey(slot),
+    sign: (slot, message) => {
+      calls.push("sign");
+      return signerPort.sign(slot, message);
+    },
+  };
+  const harness = setup(fakes.config ?? CONFIG, port, recorded, markPort);
+  const respond = (body?: string) => harness.call(tokenEvent(body));
+  return { ...harness, respond, calls, exchanged, marked, userTokens, signedSlots: keys.signed };
+}
+
+const bodyOf = (response: APIGatewayProxyStructuredResultV2): Record<string, unknown> => JSON.parse(response.body ?? "") as Record<string, unknown>;
+
+// 失敗の応答は誤りの符号だけの本文で、ID token も access token も持たない
+function expectTokenError(response: APIGatewayProxyStructuredResultV2, status: number, error: string): void {
+  expect(response.statusCode).toBe(status);
+  expect(response.headers?.["cache-control"]).toBe("no-store");
+  expect(bodyOf(response)).toEqual({ error });
+  expect(response.body).not.toContain("id_token");
+  expect(response.body).not.toContain(GITHUB_ACCESS);
+}
+
+describe("tokenErrorOf", () => {
+  it.each<[Exclude<ExchangeResult, { kind: "ok" }>, 400 | 503, string]>([
+    [{ kind: "client_rejected", error: "incorrect_client_credentials" }, 400, "invalid_client"],
+    [{ kind: "client_rejected" }, 400, "invalid_client"],
+    [{ kind: "grant_rejected", error: "bad_verification_code" }, 400, "invalid_grant"],
+    [{ kind: "grant_rejected" }, 400, "invalid_grant"],
+    [{ kind: "unavailable" }, 503, "temporarily_unavailable"],
+  ])("%j は %i %s", (result, status, error) => {
+    expect(tokenErrorOf(result)).toEqual({ status, error });
+  });
+});
+
+describe("token の端点", () => {
+  const iat = Math.floor(NOW / 1000);
+
+  function idTokenOf(response: APIGatewayProxyStructuredResultV2) {
+    const parts = String(bodyOf(response)["id_token"]).split(".");
+    expect(parts).toHaveLength(3);
+    const [header, payload, signature] = parts;
+    return { header: decodePart(header), payload: decodePart(payload), input: Buffer.from(`${header}.${payload}`), signature: Buffer.from(signature ?? "", "base64url") };
+  }
+
+  it("GitHub の access token と ID token を no-store で返す", async () => {
+    const response = await tokenHarness().respond();
+    expect(response.statusCode).toBe(200);
+    expect(response.headers?.["cache-control"]).toBe("no-store");
+    expect(bodyOf(response)).toEqual({ access_token: GITHUB_ACCESS, token_type: "Bearer", id_token: expect.any(String), scope: "openid" });
+  });
+
+  it("ID token の sub は GitHub の数値の利用者 ID の 10 進の文字列で、login を含まない", async () => {
+    const response = await tokenHarness().respond();
+    const { header, payload, input, signature } = idTokenOf(response);
+    // テストの時計は読むたびに 7 ミリ秒進むが、秒は NOW のまま変わらない
+    expect(payload).toEqual({ iss: ISSUER, sub: String(GITHUB_ID), aud: "acme-client", iat, exp: iat + 300 });
+    expect(JSON.stringify([header, payload])).not.toContain("acme-login");
+    expect(rsaVerify("sha256", input, keyOf("a").publicKey, signature)).toBe(true);
+  });
+
+  it("署名に使う枠の鍵で署名し、kid はその枠の公開鍵の指紋", async () => {
+    const { respond, signedSlots } = tokenHarness({ config: TWO_SLOTS });
+    const { header } = idTokenOf(await respond());
+    expect(header["kid"]).toBe(publicJwkOf(keyOf("b").der).kid);
+    expect(signedSlots).toEqual(["b"]);
+  });
+
+  it("交換・印・利用者の読み・署名の順に呼び、要求の値を GitHub へ渡す", async () => {
+    const { respond, calls, exchanged, marked, userTokens } = tokenHarness();
+    await respond(tokenBody({ code_verifier: "acme-verifier-value" }));
+    expect(calls).toEqual(["exchange", "mark", "user", "sign"]);
+    expect(exchanged).toEqual([
+      { code: "acme-code-value", clientId: "acme-client", clientSecret: "acme-secret-value", redirectUri: REDIRECT_URI, codeVerifier: "acme-verifier-value" },
+    ]);
+    expect(marked).toEqual(["acme-code-value"]);
+    expect(userTokens).toEqual([GITHUB_ACCESS]);
+  });
+
+  it("code_verifier の無い要求は、GitHub へも渡さない", async () => {
+    const { respond, exchanged } = tokenHarness();
+    await respond();
+    expect(exchanged[0]).not.toHaveProperty("codeVerifier");
+  });
+
+  it("Base64 の本文も読む", async () => {
+    const { call } = tokenHarness();
+    const response = await call({ ...tokenEvent(Buffer.from(tokenBody()).toString("base64")), isBase64Encoded: true });
+    expect(response.statusCode).toBe(200);
+  });
+
+  // 照合の順の表の行（GitHub へ送る前の 4 つ）
+  it.each<[string, Record<string, string | undefined>, string]>([
+    ["grant_type が違う", { grant_type: "refresh_token" }, "unsupported_grant_type"],
+    ["grant_type が無い", { grant_type: undefined }, "unsupported_grant_type"],
+    ["client_id が違う（クライアントの認証が合わない）", { client_id: "acme-other" }, "invalid_client"],
+    ["client_id が無い", { client_id: undefined }, "invalid_client"],
+    ["client_secret が空", { client_secret: "" }, "invalid_client"],
+    ["client_secret が無い", { client_secret: undefined }, "invalid_client"],
+    ["code が空", { code: "" }, "invalid_request"],
+    ["code が無い", { code: undefined }, "invalid_request"],
+    ["redirect_uri が違う", { redirect_uri: "https://other.example.com/oauth2/idpresponse" }, "invalid_grant"],
+    ["redirect_uri が登録の後ろに続く", { redirect_uri: `${REDIRECT_URI}/` }, "invalid_grant"],
+    ["redirect_uri が無い", { redirect_uri: undefined }, "invalid_grant"],
+    ["grant_type も後ろの値も違う", { grant_type: "password", client_id: "acme-other", code: "", redirect_uri: "x" }, "unsupported_grant_type"],
+    ["client_id も後ろの値も違う", { client_id: "acme-other", code: "", redirect_uri: "x" }, "invalid_client"],
+    ["code も redirect_uri も違う", { code: "", redirect_uri: "x" }, "invalid_request"],
+  ])("%s要求は 400 で、GitHub も印の口も呼ばず ID token を出さない", async (_name, change, error) => {
+    const { respond, calls } = tokenHarness();
+    expectTokenError(await respond(tokenBody(change)), 400, error);
+    expect(calls).toEqual([]);
+  });
+
+  it("同じ名前の引数が 2 回ある本文は 400 invalid_request で、GitHub を呼ばない", async () => {
+    const { respond, calls } = tokenHarness();
+    expectTokenError(await respond(`${tokenBody()}&code=acme-other-code`), 400, "invalid_request");
+    expect(calls).toEqual([]);
+  });
+
+  it.each<[string, ExchangeResult, number, string]>([
+    ["GitHub がクライアントの認証を拒む", { kind: "client_rejected", error: "incorrect_client_credentials" }, 400, "invalid_client"],
+    ["期限を過ぎた認可コードを GitHub が拒む", { kind: "grant_rejected", error: "bad_verification_code" }, 400, "invalid_grant"],
+    ["GitHub に届かない", { kind: "unavailable" }, 503, "temporarily_unavailable"],
+  ])("%sと、印の口を呼ばず ID token を出さない", async (_name, exchange, status, error) => {
+    const { respond, calls } = tokenHarness({ exchange });
+    expectTokenError(await respond(), status, error);
+    expect(calls).toEqual(["exchange"]);
+  });
+
+  it("GitHub との交換が投げたら 503 で、印の口を呼ばない", async () => {
+    const calls: string[] = [];
+    const failing = setup(CONFIG, { exchangeCode: async () => Promise.reject(new Error("acme-secret-value")) }, signer, {
+      markUsed: async () => {
+        calls.push("mark");
+        return "marked";
+      },
+    });
+    expectTokenError(await failing.call(tokenEvent()), 503, "temporarily_unavailable");
+    expect(calls).toEqual([]);
+  });
+
+  // GitHub が両方の交換に成功を返しても、印の行を書けた 1 つだけが ID token を返す
+  it("同じ認可コードの 2 回目の交換は 400 invalid_grant で、利用者を読まず ID token を出さない", async () => {
+    const { respond, calls } = tokenHarness();
+    expect((await respond()).statusCode).toBe(200);
+    calls.length = 0;
+    expectTokenError(await respond(), 400, "invalid_grant");
+    expect(calls).toEqual(["exchange", "mark"]);
+  });
+
+  it("同じ認可コードの要求が並んでも、ID token を返すのは 1 つだけ", async () => {
+    const { respond } = tokenHarness();
+    const responses = await Promise.all([respond(), respond()]);
+    expect(responses.map((response) => response.statusCode).sort()).toEqual([200, 400]);
+    expect(responses.filter((response) => response.body?.includes("id_token"))).toHaveLength(1);
+  });
+
+  it("印を書けなければ 503 で、利用者を読まない", async () => {
+    const { respond, calls } = tokenHarness({ markFailure: new Error("acme-secret-value") });
+    expectTokenError(await respond(), 503, "temporarily_unavailable");
+    expect(calls).toEqual(["exchange", "mark"]);
+  });
+
+  it.each<[string, ReadResult<{ readonly id: number }>, number, string]>([
+    ["GitHub が token を拒む", { kind: "token_rejected" }, 400, "invalid_grant"],
+    ["GitHub に届かない", { kind: "unavailable" }, 503, "temporarily_unavailable"],
+  ])("利用者の読みで%sと、署名せず ID token を出さない", async (_name, user, status, error) => {
+    const { respond, calls } = tokenHarness({ user });
+    expectTokenError(await respond(), status, error);
+    expect(calls).toEqual(["exchange", "mark", "user"]);
+  });
+
+  const failure = async (): Promise<never> => Promise.reject(new Error("acme-secret-value"));
+
+  it.each<[string, Partial<SignerPort>]>([
+    ["署名", { sign: failure }],
+    ["公開鍵の読み", { publicKey: failure }],
+  ])("%sに失敗したら 503 で、ID token を出さない", async (_name, signerPort) => {
+    const { respond } = tokenHarness({ signer: signerPort });
+    expectTokenError(await respond(), 503, "temporarily_unavailable");
+  });
+
+  it.each<[string, ExchangeResult, Record<string, unknown>]>([
+    ["クライアントの拒否", { kind: "client_rejected", error: "incorrect_client_credentials" }, { kind: "client_rejected", github_error: "incorrect_client_credentials" }],
+    ["コードの拒否", { kind: "grant_rejected", error: "bad_verification_code" }, { kind: "grant_rejected", github_error: "bad_verification_code" }],
+    ["届かない", { kind: "unavailable" }, { kind: "unavailable" }],
+  ])("GitHub との交換の%sは、結果の種類と GitHub の誤りの符号を warn で書く", async (_name, exchange, fields) => {
+    const { respond, logged } = tokenHarness({ exchange });
+    await respond();
+    expect(logged()).toHaveLength(2);
+    expect(logged()[0]).toMatchObject({ level: "warn", endpoint: "token", ...fields });
+    expect(logged()[1]).toMatchObject({ endpoint: "token", status: exchange.kind === "unavailable" ? 503 : 400 });
+  });
+
+  it.each<[string, TokenFakes, number]>([
+    ["成功", {}, 1],
+    ["交換の拒否", { exchange: { kind: "grant_rejected", error: "bad_verification_code" } }, 2],
+    ["印の失敗", { markFailure: new Error("acme-secret-value") }, 1],
+    ["利用者の読みの拒否", { user: { kind: "token_rejected" } }, 1],
+    ["署名の失敗", { signer: { sign: failure } }, 1],
+  ])("%sのログに code・client secret・token・利用者 ID が現れない", async (_name, fakes, count) => {
+    const { respond, lines } = tokenHarness(fakes);
+    const response = await respond(tokenBody({ code_verifier: "acme-verifier-value" }));
+    const idToken = response.statusCode === 200 ? String(bodyOf(response)["id_token"]) : null;
+    expect(lines).toHaveLength(count);
+    const written = lines.join("\n");
+    for (const value of [...REQUEST_VALUES, String(GITHUB_ID), "acme-login", ...(idToken === null ? [] : [idToken, ...idToken.split(".")])]) {
+      expect(written).not.toContain(value);
+    }
   });
 });

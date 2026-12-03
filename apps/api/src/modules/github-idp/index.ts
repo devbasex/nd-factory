@@ -1,10 +1,11 @@
-import type { HttpResponse } from "@nd-factory/core/dispatch";
+import { decodeHttpBody, type HttpResponse } from "@nd-factory/core/dispatch";
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2, Context } from "aws-lambda";
 import { authorizeEndpoint } from "./authorize.ts";
 import type { GithubIdpConfig } from "./config.ts";
 import { jsonResponse, readParams } from "./http.ts";
 import { jwksEndpoint } from "./keys.ts";
 import type { EndpointDeps, GithubIdpDeps } from "./ports.ts";
+import { tokenEndpoint } from "./token.ts";
 import { userinfoEndpoint } from "./userinfo.ts";
 
 // GitHub のサインインの仲介の振り分け。利用者プールとブラウザーが呼ぶ端点で、操作の表（/v1/<操作>）の外に置く。
@@ -47,6 +48,16 @@ const ROUTES: ReadonlyMap<string, Route> = new Map([
       run: (event, deps) => {
         const query = readParams(event.rawQueryString);
         return query.ok ? authorizeEndpoint(query.params, deps.config) : jsonResponse(400, { error: "invalid_request" });
+      },
+    },
+  ],
+  [
+    "POST /idp/github/token",
+    {
+      endpoint: "token",
+      run: (event, deps) => {
+        const form = readParams(decodeHttpBody(event));
+        return form.ok ? tokenEndpoint(form.params, deps) : jsonResponse(400, { error: "invalid_request" });
       },
     },
   ],
