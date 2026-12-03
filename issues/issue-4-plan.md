@@ -1,6 +1,6 @@
 # 4: 利用者とチーム: サインインし、チームを作って人を招けるようにする
 
-受け入れ条件のハッシュ値: #4=c893c4e52736
+受け入れ条件のハッシュ値: #4=d6e87e495588
 
 ## 関連リンク
 
@@ -14,104 +14,119 @@
 
 | 層 | ファイル | 変える中身 |
 | --- | --- | --- |
-| 契約 | `packages/contracts/src/operations/users.ts`・`operations/teams.ts`・`rows/users.ts`・`rows/teams.ts`・`web-config.ts` | 18 操作の入出力と理由のコード、メールの正規形 `emailLabel`、ログインの組と招待の行の列、サインインに出す IdP の一覧 `idps`。`users-api.ts` は削除。生成物は `npm run generate` で作り直す |
-| 認証の部品 | `packages/core/src/auth/authenticate.ts`・`verify-login-link.ts` | Cognito の管理ポートの型と結ぶ主体の 2 項目、つなぐログインの照合 `verifyLoginToLink` |
-| 利用者の処理 | `apps/api/src/modules/users/` | 利用者の 7 操作、認証の読み手、Cognito の管理の包み、4 つの書き込みの組み立て |
+| 契約 | `packages/contracts/src/operations/users.ts`・`operations/teams.ts`・`rows/users.ts`・`rows/teams.ts`・`web-config.ts` | 18 操作の入出力と理由のコード、メールの正規形 `emailLabel`、ログインの組・招待・利用者の行の列、サインインに出す IdP の一覧 `idps`。生成物は `npm run generate` で作り直す。`users-api.ts` は切り替えの単位で削除する |
+| 認証の部品と振り分け | `packages/core/src/auth/authenticate.ts`・`verify-login-link.ts`・`packages/core/src/dispatch/types.ts`・`dispatch.ts` | Cognito の管理ポートの型と結ぶ主体の 2 項目、つなぐログインの照合 `verifyLoginToLink`、外へ働きかける直前のリクエスト元の照合に書き込みを足せる形 |
+| 利用者の処理 | `apps/api/src/modules/users/` | 利用者の 7 操作、認証の読み手、Cognito の管理の包み、5 つの書き込みの組み立て（外しの借りを含む） |
 | チームの処理 | `apps/api/src/modules/teams/` | チーム・席・招待の 11 操作と、持ち主・招待の状態・メールの照合の判定 |
-| API の起点 | `apps/api/src/entries/api-fn.ts` | 18 のハンドラーと本物の読み手をつなぐ。`users-handler.ts`・`user-store.ts` は削除 |
-| スタックと反映の検査 | `infra/lib/app-stack.ts`・`naming.ts`・`pipeline-stack.ts`・`deploy-guard.ts`・`assembly-check.ts` | 4 つの表・`api-fn`・18 の経路・Cognito の管理の権限。既にある `db-users` を作り直す反映の前の検査 |
-| 画面 | `apps/web/src/app/`・`offline/`・`screens/`・`auth.ts`・`i18n/` | `sessions.create` の後に控えを置くサインイン、サインアウトと外しの途中のフラグ、ログインをつなぐ流れ、R9・R14 の API 接続。`users-client.ts` は削除 |
+| API の起点 | `apps/api/src/entries/api-fn.ts` | 18 のハンドラーと本物の読み手をつなぐ。`users-handler.ts`・`user-store.ts` は切り替えの単位で削除する |
+| 反映の検査 | `infra/lib/deploy-guard.ts`・`pipeline-stack.ts`・`settings-file.ts`・`naming.ts`・`infra/setup/nd-setup.ts` | 既にある `db-users` を作り直す反映の前の検査を、反映のパイプラインと `nd-setup deploy` の両方に入れる。書き込みを止める設定の値 |
+| スタックの切り替え | `infra/lib/app-stack.ts`・`naming.ts` | 4 つの表・`api-fn`・18 の経路・Cognito の管理の権限・保護の印。`users-api` の関数と `PUT /v1/users` の経路を外す |
+| 画面 | `apps/web/src/app/`・`offline/`・`screens/`・`auth.ts`・`i18n/` | `sessions.create` の後に控えを置くサインイン、サインアウトと外しの途中のフラグ、ログインをつなぐ流れ、招待のリンク、R9・R14 の API 接続。`users-client.ts` は切り替えの単位で削除する |
 
 触るファイルの完全な一覧は設計書の「設計の結果」にある。
 
 ## タスク分解
 
-変更の種類は機能追加なので、Task 1 の始めに、今の契約の単体テストが通ることを確かめて今の振る舞いを縛る。分けは依存の向き（契約 → 認証の部品 → API の処理 → 配線 → 画面）で、どの単位も単独でテストが通る。
+変更の種類は機能追加なので、Task 1 の始めに、今の契約の単体テストが通ることを確かめて今の振る舞いを縛る。分けは依存の向き（契約 → 認証の部品 → API の処理 → 配線 → 切り替え → 画面）で、どの単位も単独でテストが通る。
+
+骨組みの経路・関数・契約・画面の呼び手を消す変更と、スタックを `api-fn` の 18 の経路へ切り替える変更は、Task 8 と Task 11 にまとめ、同じレビューの単位（切り替え）で 1 回の反映にする。`develop` へのマージだけで検証環境へ反映されるため、それより前の単位は、骨組みの `PUT /v1/users`・`users-api`・`users-api.ts` の契約・画面の `fetchSelf` を残したまま、足すだけにする。前の単位で消すと、ビルドが壊れるか、検証環境に古い画面と新しい API の食い違いが反映されてサインインできなくなる。
 
 ### Task 1: 18 操作の入出力・理由のコード・行の定義を契約に足す
 
-- **対象ファイル:** `packages/contracts/src/operations/users.ts`、`operations/teams.ts`、`rows/users.ts`、`rows/teams.ts`、`web-config.ts`、`users-api.ts`（削除）、`packages/contracts/test/` の 4 ファイル
-- **変更内容:** 詳細設計書の「操作の定義と行の定義」のとおり。`emailLabel`、ログインの組の `account_label`・`email_verified`、招待の `email`、5 つの理由のコード、`idps` を足し、`users-api.ts` を削除して `npm run generate` で生成物を作り直す
-- **満たす受け入れ条件:** 8・23・25・26
+- **対象ファイル:** `packages/contracts/src/operations/users.ts`、`operations/teams.ts`、`rows/users.ts`、`rows/teams.ts`、`web-config.ts`、`packages/contracts/test/` の 3 ファイル
+- **変更内容:** 詳細設計書の「操作の定義と行の定義」のとおり。`emailLabel`、ログインの組の `account_label`・`email_verified`、利用者の行の `unlink_lease`、招待の `email`、5 つの理由のコード、`idps` を足し、`npm run generate` で生成物を作り直す。`users-api.ts` はまだ消さない（画面の `users-client.ts` と API の `users-handler.ts` が読んでいるため。Task 11 で消す）
+- **満たす受け入れ条件:** 23・25・26
 - **進め方:** 失敗するテスト（時刻帯の無い日時を拒む・33 字の呼び名を拒む）→ 通す最小実装 → 整理
 
-### Task 2: Cognito の管理ポートの型と、つなぐログインの照合を足す
+### Task 2: Cognito の管理ポートの型と、つなぐログインの照合と、リクエスト元の照合に足す書き込みを入れる
 
-- **対象ファイル:** `packages/core/src/auth/authenticate.ts`、`verify-login-link.ts`、`packages/core/test/` の 2 ファイル
-- **変更内容:** `CognitoAdmin` の型と `CognitoLogin` の 2 項目、`loginOf` の変更、`verifyLoginToLink`。詳細設計書の「Cognito の管理ポートと `verifyLoginToLink`」
+- **対象ファイル:** `packages/core/src/auth/authenticate.ts`、`verify-login-link.ts`、`packages/core/src/dispatch/types.ts`、`dispatch.ts`、`packages/core/test/` の 3 ファイル
+- **変更内容:** `CognitoAdmin` の型と `CognitoLogin` の 2 項目、`loginOf` の変更、`verifyLoginToLink`。`HandlerContext.checkRequester` に足す書き込みを渡せるようにする（詳細設計書の地図の `checkRequesterOf`）
 - **満たす受け入れ条件:** 4・11・12
-- **進め方:** 失敗するテスト（メール無しは `account_unidentifiable`・大文字のメールが小文字で返る）→ 通す最小実装 → 整理
+- **進め方:** 失敗するテスト（メール無しは `account_unidentifiable`・大文字のメールが小文字で返る・足した書き込みの条件が外れると `extra_conflict`）→ 通す最小実装 → 整理
 
 ### Task 3: 認証の読み手・Cognito の管理・書き込みの組み立て・サインインの 2 操作を作る
 
 - **対象ファイル:** `apps/api/src/modules/users/` の `readers.ts`・`cognito-admin.ts`・`writes.ts`・`sessions.ts`、`apps/api/package.json`、`apps/api/test/modules/users.test.ts`
-- **変更内容:** 詳細設計書「利用者のモジュール」の `createAuthReaders`・`createCognitoAdmin`・4 つの `build*`・`sessionsCreateHandler`・`sessionsDeleteHandler`。Cognito の SDK を足す
+- **変更内容:** 詳細設計書「利用者のモジュール」の `createAuthReaders`・`createCognitoAdmin`・`buildFirstSignin`・`buildRelink`・`buildLink`・`sessionsCreateHandler`・`sessionsDeleteHandler`。Cognito の SDK を足す
 - **満たす受け入れ条件:** 1・3・4・5・6・7
 - **進め方:** 失敗するテスト（初回の 4 行・冪等キーの送り直しで行が増えない）→ 通す最小実装 → 整理
 
 ### Task 4: 利用者の設定と、ログインをつなぐ・外す操作を作る
 
-- **対象ファイル:** `apps/api/src/modules/users/` の `profile.ts`・`link.ts`・`unlink.ts`・`index.ts`、`apps/api/test/modules/users.test.ts`
-- **変更内容:** `usersGetHandler`・`usersUpdateHandler`・`loginLinksCreateHandler`・`loginsCreateHandler`・`loginsDeleteHandler`・`createUserHandlers`
+- **対象ファイル:** `apps/api/src/modules/users/` の `writes.ts`・`profile.ts`・`link.ts`・`unlink.ts`・`index.ts`、`apps/api/test/modules/users.test.ts`
+- **変更内容:** `buildUnlinkLease`・`buildUnlink`・`usersGetHandler`・`usersUpdateHandler`・`loginLinksCreateHandler`・`loginsCreateHandler`・`loginsDeleteHandler`・`createUserHandlers`
 - **満たす受け入れ条件:** 9・10・13・14・15・16・17・18・22・24
-- **進め方:** 失敗するテスト（並んだ 2 つの外しで 1 つ残る・Cognito の失敗は 503 で行が変わらない）→ 通す最小実装 → 整理
+- **進め方:** 失敗するテスト（並んだ 2 つの外しで 1 つ残り、外せなかった側は Cognito を呼ばず、残したログインの token で認証が通る・対象の照合に外れると Cognito を呼ばない・Cognito の失敗は 503 で行が変わらない）→ 通す最小実装 → 整理
 
 ### Task 5: チーム・席・招待の 11 操作を作る
 
 - **対象ファイル:** `apps/api/src/modules/teams/` の 6 ファイル、`apps/api/test/modules/teams.test.ts`
-- **変更内容:** 詳細設計書「チームのモジュール」の 3 つの判定と 11 のハンドラー
+- **変更内容:** 詳細設計書「チームのモジュール」の 4 つの判定と 11 のハンドラーと席の読み手
 - **満たす受け入れ条件:** 27〜35（番号ごとに 27・28・29・30・31・32・33・34・35）
-- **進め方:** 失敗するテスト（2 人が互いを外しても 1 人残る・招待のリンクだけでは席が作れない）→ 通す最小実装 → 整理
+- **進め方:** 失敗するテスト（2 人が互いを外しても 1 人残り、先に外された側は認可で止まる・招待のリンクだけでは席が作れない・利用者プールの今のメールが違えば受けられない・席を外した直後の席の読み手が古い席を返さない）→ 通す最小実装 → 整理
 
-### Task 6: API の起点へ 18 の処理をつなぎ、骨組みの経路と関数を削除する
+### Task 6: API の起点へ 18 の処理をつなぐ
 
-- **対象ファイル:** `apps/api/src/entries/api-fn.ts`、`users-handler.ts`（削除）、`user-store.ts`（削除）、`apps/api/test/` の 3 ファイル
-- **変更内容:** `defaultApiDeps` が 18 のハンドラーと本物の読み手をつなぐ。骨組みの関数とそのテストを削除する
-- **満たす受け入れ条件:** 8・36・37・38・49
-- **進め方:** 失敗するテスト（ハンドラーの鍵が操作の表の 18 操作と一致する・委任の token が 11 操作を拒まれる）→ 通す最小実装 → 整理
+- **対象ファイル:** `apps/api/src/entries/api-fn.ts`、`apps/api/test/api-fn.test.ts`
+- **変更内容:** `defaultApiDeps` が 18 のハンドラーと本物の読み手をつなぎ、`USERS_TABLE_FROZEN` を読む。骨組みの関数（`users-handler.ts`・`user-store.ts`）はまだ消さない（スタックがまだ `users-api` を使うため。Task 11 で消す）
+- **満たす受け入れ条件:** 36・37・38・49
+- **進め方:** 失敗するテスト（ハンドラーの鍵が操作の表の 18 操作と一致する・委任の token が 11 操作を拒まれる・`USERS_TABLE_FROZEN=1` で初回のサインインが 503）→ 通す最小実装 → 整理
 
-### Task 7: アプリのスタックに表・関数・経路を足し、反映の前の検査を足す
+### Task 7: 既にある db-users を作り直す反映の前の検査を、両方の反映の経路に入れる
 
-- **対象ファイル:** `infra/lib/` の 5 ファイルと `infra/test/` の 6 ファイル
-- **変更内容:** 詳細設計書「アプリのスタックと反映の検査」のとおり。古い表の定義を残し、`usersTableRecreated`・`checkUsersTableEmpty` を足す
-- **満たす受け入れ条件:** 42・43・45・46・50
-- **進め方:** 失敗するテスト（合成の差分に古い表を消す行が無い・1 行あると反映を止める）→ 通す最小実装 → 整理
+- **対象ファイル:** `infra/lib/deploy-guard.ts`、`pipeline-stack.ts`、`settings-file.ts`、`naming.ts`、`infra/setup/nd-setup.ts`、`infra/test/` の 5 ファイル
+- **変更内容:** 詳細設計書「アプリのスタックと反映の検査」の `protectedUsersTableOf`・`usersTableRecreated`・`checkUsersTableEmpty`・`guardUsersTable`。反映のパイプラインの `runDeployGuard` と、自分で設置する人の `nd-setup deploy`（`runDeploy`）が同じ `guardUsersTable` を打つ。設定の値 `usersTableFrozen`、保護の印の定数、反映のロールの読み取りの権限を足す。スタックの表と関数はまだ変えない（反映済みのテンプレートに印の付いた表が無いので、検査は通る）
+- **満たす受け入れ条件:** 45
+- **進め方:** 失敗するテスト（論理 ID と物理名を両方変えると止まる・表を消すと止まる・保護する表を特定できないと止まる・2 ページ目にだけ行があっても止まる・書き込みを止めていない作り直しは止まる・`nd-setup deploy` も止まって `cdk deploy` を呼ばない）→ 通す最小実装 → 整理
 
 ### Task 8: 画面のサインインを sessions.create の後に控えを置く形にする
 
 - **対象ファイル:** `apps/web/src/app/session-client.ts`、`boot.ts`、`App.tsx`、`compose.ts`、`auth.ts`、`offline/login-store.ts`、`screens/signin.tsx`、`users-client.ts`（削除）、`i18n/` の 2 ファイル、`apps/web/test/` の 4 ファイル
-- **変更内容:** `createSession`、`boot` の順の変更、控えの形の版、IdP の選択肢の表示
+- **変更内容:** `createSession`、`boot` の順の変更、控えの形の版、IdP の選択肢の表示。骨組みの `fetchSelf` と `users-client.ts` を消す
 - **満たす受け入れ条件:** 39・43・44
 - **進め方:** 失敗するテスト（`sessions.create` の後にだけ控えが置かれる・古い控えは読まずに消す）→ 通す最小実装 → 整理
 
 ### Task 9: サインアウトと今のログインの外しを、途中のフラグで再開できる形にする
 
 - **対象ファイル:** `apps/web/src/app/signout.ts`、`offline/signout-flag.ts`、`offline/unlink-outcome.ts`、`i18n/` の 2 ファイル、`apps/web/test/` の 3 ファイル
-- **変更内容:** `unlinkOutcomeOf`・`resumeActionOf`・`readFlag`・`updateFlag`・`runSignout`・`runUnlinkCurrent`
+- **変更内容:** `unlinkOutcomeOf`・`resumeActionOf`・`readFlag`・`updateFlag`・`runSignout`・`runUnlinkCurrent`。フラグは `localStorage` に置く
 - **満たす受け入れ条件:** 19・20・21
-- **進め方:** 失敗するテスト（詳細設計書の「処理の手順」の表の行ごと）→ 通す最小実装 → 整理
+- **進め方:** 失敗するテスト（詳細設計書の「処理の手順」の表の行ごと・5. で IndexedDB を消した直後の再起動）→ 通す最小実装 → 整理
 
-### Task 10: ログインをつなぐ流れと、自分の設定・チームの画面を API につなぐ
+### Task 10: ログインをつなぐ流れと、招待のリンクと、自分の設定・チームの画面を API につなぐ
 
-- **対象ファイル:** `apps/web/src/app/link-flow.ts`、`screens/me.tsx`、`screens/team.tsx`、`i18n/` の 2 ファイル、`apps/web/test/` の 3 ファイル
-- **変更内容:** `startLink`・`handleLinkReturn`・`confirmLink`、R14 と R9 のダミーのデータを API の応答に置き換える
+- **対象ファイル:** `apps/web/src/app/link-flow.ts`、`app/invitation-link.ts`、`app/boot.ts`、`screens/me.tsx`、`screens/team.tsx`、`i18n/` の 2 ファイル、`apps/web/test/` の 5 ファイル、`e2e/` の招待の一巡のテスト
+- **変更内容:** `startLink`・`handleLinkReturn`・`confirmLink`、R14 と R9 のダミーのデータを API の応答に置き換える。招待を相手へ届ける経路は次のとおりにする
+  - 持ち主: R9 で `invitations.create` が成功した直後の告知に、`invitationLinkOf` で組んだ招待のリンク（`/t/<チーム>?invitation=<招待>`）と「リンクをコピー」を出す。招待の一覧の `pending` の行にも「リンクをコピー」を出す。持ち主はこのリンクを、メールやチャットで相手へ送る（nd-factory はメールを送らない）
+  - 招待された人: サインインしていない状態でリンクを開くと、`boot` が経路を `signinRedirect` の `state` に入れてサインインへ送り、`sessions.create` の後に `safeReturnPath` を通した同じ招待の「招待を受ける」を開く
+  - 確認: e2e で、持ち主が R9 から招待を作ってリンクをコピーし、サインインしていない別の利用者がそのリンクを開き、サインインを挟んで同じ招待へ戻り、受けた後に `teams.list` にそのチームが載るまでを、通常の画面の操作だけで一巡する
 - **満たす受け入れ条件:** 9・26・40・41
-- **進め方:** 失敗するテスト（メンバーには変更の操作が出ない・最後の 1 つのログインは外せない）→ 通す最小実装 → 整理
+- **進め方:** 失敗するテスト（メンバーには変更の操作が出ない・最後の 1 つのログインは外せない・招待のリンクからサインインを挟んで同じ招待へ戻る）→ 通す最小実装 → 整理
+
+### Task 11: スタックを api-fn の 18 の経路へ切り替え、骨組みの経路・関数・契約を削除する
+
+- **対象ファイル:** `infra/lib/app-stack.ts`、`naming.ts`、`infra/test/` の 3 ファイル、`packages/contracts/src/users-api.ts`（削除）、`packages/contracts/test/users-api.test.ts`（削除）、`apps/api/src/users-handler.ts`（削除）、`apps/api/src/user-store.ts`（削除）、`apps/api/test/users-handler.test.ts`（削除）、`apps/api/test/user-store.test.ts`（削除）
+- **変更内容:** `AppStack` に 4 つの表・`api-fn`・18 の経路・Cognito の管理の権限・保護の印・`usersTableFrozen` の受け渡しを足し、`users-api` の関数・`PUT /v1/users` の経路・HTTP API の JWT オーソライザーを外す。古い `accounts` の表の定義は残す。骨組みの契約・ハンドラー・保存の部品とそのテストを消す
+- **満たす受け入れ条件:** 8・42・43・46・50
+- **進め方:** 失敗するテスト（合成の差分に古い表を消す行が無い・経路が 18 で `PUT /v1/users` が無い・`db-users` と `api-fn` に保護の印がある）→ 通す最小実装 → 整理
 
 ## レビューの単位
 
+骨組みを消す変更とスタックの切り替えと画面のサインインの切り替えは、「切り替え」の 1 単位（Task 8・Task 11）にまとめる。この単位の前の単位は、どれも骨組みの経路と呼び手を残したまま足すだけで、単独でビルドとテストが通り、検証環境へ反映しても今のサインインは変わらない。
+
 | 単位 | 含むタスク | 満たす受け入れ条件 | 見込みの差分の行数 | 実行順 | 先に要る単位 | マージの順 | 実際の行数 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 契約 | Task 1 | 4:8・4:23・4:25・4:26 | 400 | 1 | 無し | 1 |  |
-| 認証の部品 | Task 2 | 4:4・4:11・4:12 | 350 | 2 | 契約（認証の部品が、契約のログインの組の列と理由のコードを使う） | 2 |  |
-| 利用者のサインインの処理 | Task 3 | 4:1・4:3・4:4・4:5・4:6・4:7 | 750 | 3 | 認証の部品（サインインの処理が、契約の入出力と Cognito の管理ポートの型を使う） | 5 |  |
-| 利用者の設定とログインの処理 | Task 4 | 4:9・4:10・4:13・4:14・4:15・4:16・4:17・4:18・4:22・4:24 | 650 | 4 | 利用者のサインインの処理（書き込みの組み立てと Cognito の管理を共有し、同じテストのファイルへ足す） | 6 |  |
-| チームの処理 | Task 5 | 4:27・4:28・4:29・4:30・4:31・4:32・4:33・4:34・4:35 | 850 | 2 | 契約（チーム・席・招待の入出力と行の定義を契約から読む） | 3 |  |
-| API の配線 | Task 6 | 4:8・4:36・4:37・4:38・4:49 | 350 | 5 | 利用者の設定とログインの処理（利用者の 7 操作のハンドラーを表へ渡す）、チームの処理（チームの 11 操作のハンドラーを表へ渡す） | 7 |  |
-| アプリのスタックと反映の検査 | Task 7 | 4:42・4:43・4:45・4:46・4:50 | 550 | 2 | 契約（18 の経路を操作の表から作る） | 4 |  |
-| 画面のサインイン | Task 8 | 4:39・4:43・4:44 | 500 | 6 | API の配線（画面が呼ぶ sessions.create が API に揃ってから、骨組みの呼び手を消す） | 8 |  |
-| 画面のサインアウトと外し | Task 9 | 4:19・4:20・4:21 | 700 | 7 | 画面のサインイン（サインアウトが、サインインの控えと同じ多言語の文言のファイルを使う） | 9 |  |
-| 画面のつなぐ流れと設定・チーム | Task 10 | 4:9・4:26・4:40・4:41 | 800 | 8 | 画面のサインアウトと外し（自分の設定の画面が今のログインの外しを呼び、同じ文言のファイルへ足す） | 10 |  |
+| 契約 | Task 1 | 4:23・4:25・4:26 | 400 | 1 | 無し | 1 |  |
+| 反映の検査 | Task 7 | 4:45 | 450 | 1 | 無し | 2 |  |
+| 認証の部品 | Task 2 | 4:4・4:11・4:12 | 400 | 2 | 契約（認証の部品が、契約のログインの組の列と理由のコードを使う） | 3 |  |
+| 利用者のサインインの処理 | Task 3 | 4:1・4:3・4:4・4:5・4:6・4:7 | 750 | 3 | 認証の部品（サインインの処理が、契約の入出力と Cognito の管理ポートの型を使う） | 4 |  |
+| チームの処理 | Task 5 | 4:27・4:28・4:29・4:30・4:31・4:32・4:33・4:34・4:35 | 900 | 3 | 認証の部品（招待の照合が Cognito の管理ポートの型を使う。チーム・席・招待の入出力と行の定義は契約から読む） | 5 |  |
+| 利用者の設定とログインの処理 | Task 4 | 4:9・4:10・4:13・4:14・4:15・4:16・4:17・4:18・4:22・4:24 | 700 | 4 | 利用者のサインインの処理（書き込みの組み立てと Cognito の管理を共有し、同じテストのファイルへ足す） | 6 |  |
+| API の配線 | Task 6 | 4:36・4:37・4:38・4:49 | 300 | 5 | 利用者の設定とログインの処理（利用者の 7 操作のハンドラーを表へ渡す）、チームの処理（チームの 11 操作のハンドラーを表へ渡す） | 7 |  |
+| 切り替え | Task 8・11 | 4:8・4:39・4:42・4:43・4:44・4:46・4:50 | 950 | 6 | API の配線（切り替えた経路が呼ぶ 18 の処理が api-fn にそろっている）、反映の検査（保護の印の定数と書き込みを止める設定の値を使い、切り替えの反映を検査が見張る） | 8 |  |
+| 画面のサインアウトと外し | Task 9 | 4:19・4:20・4:21 | 700 | 7 | 切り替え（サインアウトが、サインインの控えと同じ多言語の文言のファイルを使う） | 9 |  |
+| 画面のつなぐ流れと設定・チーム | Task 10 | 4:9・4:26・4:40・4:41 | 850 | 8 | 画面のサインアウトと外し（自分の設定の画面が今のログインの外しを呼び、同じ文言のファイルへ足す） | 10 |  |
 
 単位の外: #4:2（リリース後、リリース後テスト）
 単位の外: #4:47（マージ前、設計）
@@ -126,14 +141,14 @@
 
 | 実行順 | この実行順の単位 | 並列に流れる単位（依存が無く、触るファイルが重ならない） | 直列に残す依存と理由 |
 | --- | --- | --- | --- |
-| 1 | 契約 | 契約: 無し | 無し |
-| 2 | 認証の部品、チームの処理、アプリのスタックと反映の検査 | 認証の部品: チームの処理、アプリのスタックと反映の検査<br>チームの処理: 認証の部品、利用者のサインインの処理、利用者の設定とログインの処理、アプリのスタックと反映の検査<br>アプリのスタックと反映の検査: 認証の部品、利用者のサインインの処理、利用者の設定とログインの処理、チームの処理、API の配線、画面のサインイン、画面のサインアウトと外し、画面のつなぐ流れと設定・チーム | 契約 → 認証の部品: 認証の部品が、契約のログインの組の列と理由のコードを使う<br>契約 → チームの処理: チーム・席・招待の入出力と行の定義を契約から読む<br>契約 → アプリのスタックと反映の検査: 18 の経路を操作の表から作る |
-| 3 | 利用者のサインインの処理 | 利用者のサインインの処理: チームの処理、アプリのスタックと反映の検査 | 認証の部品 → 利用者のサインインの処理: サインインの処理が、契約の入出力と Cognito の管理ポートの型を使う |
-| 4 | 利用者の設定とログインの処理 | 利用者の設定とログインの処理: チームの処理、アプリのスタックと反映の検査 | 利用者のサインインの処理 → 利用者の設定とログインの処理: 書き込みの組み立てと Cognito の管理を共有し、同じテストのファイルへ足す |
-| 5 | API の配線 | API の配線: アプリのスタックと反映の検査 | 利用者の設定とログインの処理 → API の配線: 利用者の 7 操作のハンドラーを表へ渡す<br>チームの処理 → API の配線: チームの 11 操作のハンドラーを表へ渡す |
-| 6 | 画面のサインイン | 画面のサインイン: アプリのスタックと反映の検査 | API の配線 → 画面のサインイン: 画面が呼ぶ sessions.create が API に揃ってから、骨組みの呼び手を消す |
-| 7 | 画面のサインアウトと外し | 画面のサインアウトと外し: アプリのスタックと反映の検査 | 画面のサインイン → 画面のサインアウトと外し: サインアウトが、サインインの控えと同じ多言語の文言のファイルを使う |
-| 8 | 画面のつなぐ流れと設定・チーム | 画面のつなぐ流れと設定・チーム: アプリのスタックと反映の検査 | 画面のサインアウトと外し → 画面のつなぐ流れと設定・チーム: 自分の設定の画面が今のログインの外しを呼び、同じ文言のファイルへ足す |
+| 1 | 契約、反映の検査 | 契約: 反映の検査<br>反映の検査: 契約、認証の部品、利用者のサインインの処理、チームの処理、利用者の設定とログインの処理、API の配線 | 無し |
+| 2 | 認証の部品 | 認証の部品: 反映の検査 | 契約 → 認証の部品: 認証の部品が、契約のログインの組の列と理由のコードを使う |
+| 3 | 利用者のサインインの処理、チームの処理 | 利用者のサインインの処理: 反映の検査、チームの処理<br>チームの処理: 反映の検査、利用者のサインインの処理、利用者の設定とログインの処理 | 認証の部品 → 利用者のサインインの処理: サインインの処理が、契約の入出力と Cognito の管理ポートの型を使う<br>認証の部品 → チームの処理: 招待の照合が Cognito の管理ポートの型を使う。チーム・席・招待の入出力と行の定義は契約から読む |
+| 4 | 利用者の設定とログインの処理 | 利用者の設定とログインの処理: 反映の検査、チームの処理 | 利用者のサインインの処理 → 利用者の設定とログインの処理: 書き込みの組み立てと Cognito の管理を共有し、同じテストのファイルへ足す |
+| 5 | API の配線 | API の配線: 反映の検査 | 利用者の設定とログインの処理 → API の配線: 利用者の 7 操作のハンドラーを表へ渡す<br>チームの処理 → API の配線: チームの 11 操作のハンドラーを表へ渡す |
+| 6 | 切り替え | 切り替え: 無し | API の配線 → 切り替え: 切り替えた経路が呼ぶ 18 の処理が api-fn にそろっている<br>反映の検査 → 切り替え: 保護の印の定数と書き込みを止める設定の値を使い、切り替えの反映を検査が見張る |
+| 7 | 画面のサインアウトと外し | 画面のサインアウトと外し: 無し | 切り替え → 画面のサインアウトと外し: サインアウトが、サインインの控えと同じ多言語の文言のファイルを使う |
+| 8 | 画面のつなぐ流れと設定・チーム | 画面のつなぐ流れと設定・チーム: 無し | 画面のサインアウトと外し → 画面のつなぐ流れと設定・チーム: 自分の設定の画面が今のログインの外しを呼び、同じ文言のファイルへ足す |
 
 ## リファクタリングの時機
 
@@ -147,13 +162,16 @@
 
 | リスク | 対処 |
 | --- | --- |
-| 見込みの行数が外れ、1 つの単位が 1,000 行を超える | Task 5（850 行）と Task 10（800 行）が大きい。実装の中で超えると分かった時点で、承認の前に単位を分け直す |
+| 見込みの行数が外れ、1 つの単位が 1,000 行を超える | 切り替え（950 行）・チームの処理（900 行）・画面のつなぐ流れと設定・チーム（850 行）が大きい。切り替えは、骨組みを消す変更と経路の切り替えを 1 回の反映にするために分けられないので、超えると分かった時点で、Task 8 のうち配線に依らない部品（`createSession`）だけを API の配線の単位へ移す。ほかの単位は、実装の中で超えると分かった時点で、承認の前に単位を分け直す |
 | GitHub の仲介の IdP が決まるまで、条件 2・52・55 の GitHub の部分を確かめられない（設計書の決定 7、[#86](https://github.com/devbasex/nd-factory/issues/86)） | この計画は Google の部分と、IdP を設定の値で足せる形までを実装する。GitHub の部分は下の「単位の外」に置く |
-| 既にある `db-users` を作り直す反映が、実際の利用者の行を失う | Task 7 の反映の前の検査（条件 45）が 1 行でもあれば止める。Pull Request の本文に「利用者の行は次のサインインで作り直す」と書く（条件 46） |
+| 既にある `db-users` を作り直す反映が、実際の利用者の行を失う | Task 7 の反映の前の検査（条件 45）が、反映のパイプラインと `nd-setup deploy` の両方で、書き込みを止めた表を強い整合で全ページ走査し、1 行でもあれば止める。Pull Request の本文に「利用者の行は次のサインインで作り直す」と書く（条件 46） |
+| 先行の単位を取り込んだ検証環境で、骨組みのサインインが壊れる | 切り替えより前の単位は骨組みの経路・関数・契約・画面の呼び手を消さない。消すのは切り替えの単位だけで、スタックの切り替えと画面の切り替えと同じ反映に入れる |
 
 ## 切り戻し手順
 
 - 古い表の定義と `users-api` の名前は残すため、スタックの変更は、この変更の Pull Request を戻して再び反映すれば戻る。`db-users` に書かれた行は戻さず、古い表を消すのは [#15](https://github.com/devbasex/nd-factory/issues/15) で行う
+- 切り戻しの反映も、反映のパイプラインか `nd-setup deploy` の `deploy` を通す。どちらも Task 7 の検査（`guardUsersTable`）を打つため、切り戻しで `db-users` が消えるか置き換わる差分は、`db-users` に利用者の行があれば止まる。止まったときは、`db-users` の表の定義（同じ論理 ID・同じ名前・残す設定）を残し、`api-fn` と経路と画面だけを戻す差分で切り戻す
+- 切り替えの単位より前の単位は、骨組みの経路を変えないため、どれも単独で Pull Request を戻せば戻る
 
 ## 完了の定義
 

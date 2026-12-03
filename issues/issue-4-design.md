@@ -40,7 +40,7 @@ graph TD
 - この設計では、18 の操作を 2 つのモジュール（利用者とログイン、チームと席と招待）のハンドラーにし、`api-fn` のハンドラーの表と認証・認可の読み手へつなぐ。`PUT /v1/users`・`users-api`・`accounts` の読み書き・画面の `fetchSelf` は同じ変更で無くなる
 - この設計では、サインインは、画面が IdP から戻った token で `sessions.create` を送り、成功した後にだけログインの控えを端末へ置く。ログインの控えは、端末の IndexedDB に置く、サインインを続けるための記録である。中身と暗号化は「データ構造」を参照する。サインアウトとログインの外しは、画面が実装する。進め方は、画面の文書が決めたフラグ（サインアウトや外しの途中の状態を端末へ残す記録）の段の順である。「状態遷移」を参照
 - この設計では、個人で使う人のチームは、サインインでは作らない。席を持つチームが 0 件のとき、画面が R9 の作成ダイアログを開き、利用者が 1 回押して `teams.create` を送る（決定 1）
-- この設計では、招待は 7 日で切れ、相手が結んだログインの検証済みメールアドレスと一致する人だけが受けられる。席の役割の変更と席の削除は、チームの行の `version` を条件にして同時の変更を 1 つずつにそろえ、最後の持ち主を残す（決定 2・3）
+- この設計では、招待は 7 日で切れ、受ける時点で利用者プールから読んだ、サインイン中のログインの検証済みメールアドレスが一致する人だけが受けられる。席の役割の変更と席の削除は、チームの行の `version` を条件にして同時の変更を 1 つずつにそろえ、最後の持ち主を残す（決定 2・3）
 - この設計では、反映は、`db-users` などの表と `api-fn` を足し、古い表の定義を残したまま関数からの参照だけを外す。GitHub の IdP と R1 の GitHub の選択肢は設定の値が揃ったときだけ出す（決定 6・7）
 
 ## 構成要素
@@ -49,22 +49,23 @@ graph TD
 | --- | --- |
 | 利用者のモジュール（`apps/api/src/modules/users/`。新設） | `sessions.*`・`users.*`・`login_links.create`・`logins.*` のハンドラー。初回・付け替え（Cognito の利用者が作り直された後に、同じ IdP のアカウントで入り直したとき、新しい Cognito の `sub` を既存の利用者へ結び直す処理）・つなぐ・外すの書き込みの組み立て。認証へ渡す行の読み出し関数（利用者・Cognito の主体の対応の行・セッションの取り消しの行・利用者プールの読み出し） |
 | チームのモジュール（`apps/api/src/modules/teams/`。新設） | `teams.*`・`seats.*`・`invitations.*` のハンドラー。認可へ渡す席の読み出し関数（`seatsOf`） |
-| Cognito の管理ポート（`core` の `AuthDeps` に型、`apps/api` に中身） | `AdminGetUser`・`AdminUserGlobalSignOut`・`AdminDeleteUser` を 1 つの型にまとめ、テストで差し替える（決定 4） |
+| Cognito の管理ポート（`core` の `AuthDeps` に型、`apps/api` に中身） | `AdminGetUser`・`AdminUserGlobalSignOut`・`AdminDeleteUser` を 1 つの型にまとめ、テストで差し替える（決定 4）。チームのモジュールも、招待の照合で `AdminGetUser` を使う |
 | `verifyLoginToLink`（`packages/core/src/auth/`） | `logins.create` の交換で、つなぐログインの token を照合し、つなぐ主体を返す（[詳細設計の認証](../docs/design/detail.md#認証)） |
 | 操作の定義（`packages/contracts/`） | 18 操作の入出力・理由のコード・見本。骨組みの `users-api.ts` を削除する |
 | アプリのスタック（`infra/lib/app-stack.ts`） | `db-users`・`db-teams`・`db-audit`・`db-idempotency`・`api-fn`・18 の経路。HTTP API の JWT オーソライザーを外す。Cognito の管理の権限。古い表の定義の保持 |
-| 反映の検査（`infra/lib/deploy-guard.ts`） | 既にある `db-users` を作り直す反映（表の論理 ID の変更など）の前に、利用者の行を失わないよう、`db-users` に IdP の主体の一意の行（1 つの IdP のアカウントを 1 人の利用者にだけ結ぶ行）が 0 行であることを確かめる。1 行でもあれば実際の利用者がいるので、作り直しを止める（決定 6） |
-| 画面の利用者の部分（`apps/web/src/`） | 起動の順（サインイン → `sessions.create` → ログインの控え）・R1・R9・R14・サインアウト・外しのフラグ・つなぐ流れ（決定 8・9） |
+| 反映の検査（`infra/lib/deploy-guard.ts`。`infra/setup/nd-setup.ts` の `deploy` も同じ関数を呼ぶ） | 既にある `db-users` を作り直す反映（表の論理 ID の変更など）の前に、利用者の行を失わないよう、`db-users` に IdP の主体の一意の行（1 つの IdP のアカウントを 1 人の利用者にだけ結ぶ行）が 0 行であることを確かめる。1 行でもあれば実際の利用者がいるので、作り直しを止める（決定 6） |
+| 画面の利用者の部分（`apps/web/src/`） | 起動の順（サインイン → `sessions.create` → ログインの控え）・R1・R9・R14・サインアウト・外しのフラグ・つなぐ流れ（決定 8・9）。R9 では、持ち主が招待を作った直後と招待の一覧の待ちの行から、招待のリンク（`/t/<チーム>?invitation=<招待>`）をコピーできる。サインインしていない人が招待のリンクを開くと、サインインと `sessions.create` の後に同じ招待へ戻る |
 
 18 の操作の経路は、`routes.json` から作る既存の部品（`infra/lib/api-routes.ts`）でつなぎ、手で書かない。呼べるのは人の利用者（`user`）の token だけである。
 
 ## データ構造
 
-行の形・鍵・書き込みは [データの文書](../docs/design/data.md) が決めており、この設計は表の中身を変えない。足す項目は 4 つである。DynamoDB の列 3 つ（ログインの組に 2 つ、招待に 1 つ）は、操作の定義と同じ `packages/contracts/src/rows/` に置き、端末の IndexedDB の項目 1 つ（`form_version`）は画面が持つ。
+行の形・鍵・書き込みは [データの文書](../docs/design/data.md) が決めており、この設計は表の中身を変えない。足す項目は 5 つである。DynamoDB の列 4 つ（ログインの組に 2 つ、招待に 1 つ、利用者の行に 1 つ）は、操作の定義と同じ `packages/contracts/src/rows/` に置き、端末の IndexedDB の項目 1 つ（`form_version`）は画面が持つ。
 
 | 行 | 足す項目 | 意味 |
 | --- | --- | --- |
-| ログインの組（`USER#<利用者>` / `LOGIN#<IdP>#<主体>`） | `account_label`（文字列、1〜254 字、小文字へそろえたメールアドレス）・`email_verified`（真偽） | 結ぶときに利用者プールの属性 `email`・`email_verified` から写す。`users.get` の `logins[].account_label` と、招待の照合が読む。メールアドレスを返さない IdP では、`account_label` の列を持たない |
+| ログインの組（`USER#<利用者>` / `LOGIN#<IdP>#<主体>`） | `account_label`（文字列、1〜254 字、小文字へそろえたメールアドレス）・`email_verified`（真偽） | 結ぶときに利用者プールの属性 `email`・`email_verified` から写す。`users.get` の `logins[].account_label` の表示だけが読む。招待の照合は、この写しを使わず、受ける時点で利用者プールを読む（決定 2）。メールアドレスを返さない IdP では、`account_label` の列を持たない |
+| 利用者の行（`USER#<利用者>` / `USER`） | `unlink_lease`（任意。`{ idempotency_key, expires_at }`） | ログインを外す途中の借り。Cognito を呼ぶ前に置き、確定で外す（決定 10） |
 | 招待（`TEAM#<チーム>` / `INVITE#<招待>`） | `email`（文字列、小文字へそろえたメールアドレス） | 招く相手。招待の行は受けた後・取り下げた後も残す |
 | 画面のログインの控え（IndexedDB） | `form_version`（整数） | 控えの形の版。前のバージョンの画面が残した控えを読まずに消すために使う |
 
@@ -114,7 +115,7 @@ sequenceDiagram
 
 失敗は 3 つに分かれる。token と利用者プールの突き合わせが外れれば 401 `unauthorized`（理由を明かさない）、同時のサインインに負けて一意の行を書けなかったときは 409（送り直せば結び直しになる）、利用者プールか表に届かなければ 503 `unavailable` である。3 つのどの失敗でも、端末には何も置かない。
 
-`logins.delete` の Cognito の呼び出し 3 回と確定のトランザクションの順は、[データの文書](../docs/design/data.md#cognito-の主体の対応の行) の「ログインを外す」の行のとおりで、この設計は変えない。
+`logins.delete` の Cognito の呼び出し 3 回と確定のトランザクションの順は、[データの文書](../docs/design/data.md#cognito-の主体の対応の行) の「ログインを外す」の行のとおりである。この設計は、Cognito を呼ぶ前に、利用者の行に外しの借り（`unlink_lease`）を置く手順を足す（決定 10）。同じ利用者の別々のログインを同時に外す 2 つのリクエストのうち、Cognito を呼べるのは借りを置けた 1 つだけになる。
 
 ## 状態遷移
 
@@ -142,8 +143,11 @@ sequenceDiagram
 | 422 `idempotency_key_reused` | 「セッションを確かめる」 | 持たない | 確認できず | `logins.delete` を送らず、`users.get` で存続を確かめる |
 | 成功（外しの確定） | サインアウトのフラグ（段は「証の準備」）へ置き換える | 持たない | 外した。同じ行で、`api_revoke`（API の側でセッションを取り消したかの確認。画面の文書が決める）は「確定」 | 照合を送り直さず、サインアウトの手順へ移る |
 | 401 `session_ended` | サインアウトのフラグ（段は「証の準備」）へ置き換える | 持たない | 確認できず（`api_revoke` は「確定」） | 照合を送り直さず、サインアウトの手順へ移る |
+| 409 `last_login` | 外しのフラグ・外しのキャッシュ・サインアウトの証を消す（外しを終える） | 持たない | サインアウトへ移らないため、使わない | 照合を送り直さない。R14 に、最後の 1 つのログインは外せないことを告知する。このログインは外れておらず、セッションは続く |
 | 401 `unauthorized` | 「外しを送った」のまま | 持たない | 確認できず | 次の token の候補（サインアウトの証の順で得る、同じセッションの別の token）で照合を続ける。候補を使い切ったらサインアウトへ移る |
 | 409 `in_progress`・429・503・通信の失敗 | 「外しを送った」のまま | 持たない | 確認できず | 照合から続ける。API の時刻で 23 時間未満と確かめた後にだけ送り直し、確かめられなければ送らず `users.get` で確かめる |
+
+409 `last_login` は、この設計で足した理由のコードで、画面の文書の (2) の分かれ（`state_mismatch`・`version_mismatch`・404）には入らない。外しは確定しておらず、残るログインは今のセッションのログインだけなので、セッションの存続を確かめる必要も、サインアウトへ移る必要も無い。そのため送り直しの対象にせず、フラグを消して理由を告知する。フラグを消す前にタブを閉じたときは、段が「外しを送った」のまま残り、再開の照合で同じ冪等キーの `logins.delete` を送り直して、また 409 `last_login` を受ける（ログインの数は変わっていないため）。
 
 理由のコードと段は、同じ書き込みでフラグへ書く。再開の後に 401 `session_ended` を受けたときの `unlink_result` は、表の列のとおり、理由のコードがあれば「外れなかった」、無ければ「確認できず」である。理由があるときは、フラグの理由を画面の告知へ渡す。理由を決める関数は、最初の応答を受ける 1 か所だけにする（決定 9）。
 
@@ -158,36 +162,45 @@ sequenceDiagram
 - **代償**: 新しい利用者は、チームを作るまで 1 手待たされる。ダイアログを閉じた利用者は、チームの無い画面を見る
 - 根拠: Value 1 / Value 9 / Value 5（MVV バージョン 4）
 
-### 決定 2: 席の追加はチームのデータを見られる人を増やす判断なので、受けられる人を狭めるため、招待は 7 日で切れ、結んだログインの検証済みメールアドレスが招いた相手と一致する人だけが受けられる
+### 決定 2: 席の追加はチームのデータを見られる人を増やす判断なので、受けられる人を狭めるため、招待は 7 日で切れ、受ける時点で検証済みのメールアドレスが招いた相手と一致する人だけが受けられる
 
 - **質問**: 招きの期限の長さと、受ける人が招待の相手に当たるかの照合を、どう決めるか
-- **選んだ案**: 期限は作ってから 7 日（定数 `INVITATION_TTL_MS`）にする。受ける人の利用者が結んでいるログインのうち、`email_verified` が真のものの `account_label` が、招待の `email` と一致すれば受ける（小文字へそろえて比べる）。一致しなければ、招待が無いときと同じ 404 `not_found` を返し、席も作らず、招待も変えない。期限を過ぎた招待は、使わずに取り下げて作り直す
+- **選んだ案**: 期限は作ってから 7 日（定数 `INVITATION_TTL_MS`）にする。受ける人の照合には、要求を送ったセッションのログイン（リクエストの主体の Cognito の利用者）だけを使い、受ける時点で利用者プールから読んだ属性で判定する
+  - 照合の値: 主体の対応の行の `cognito_username` で利用者プールを読み（`AdminGetUser`）、利用者があり、`sub` が主体の `sub` と同じで、`email_verified` が真で、`email` が招待の `email` と一致すれば受ける（小文字へそろえて比べる）。利用者プールは、連携した IdP でサインインするたびに対応づけた属性を書き換えるため、この値はそのログインの最後のサインインで IdP が返した値である（STD5）
+  - 一致しないとき: 招待が無いときと同じ 404 `not_found` を返し、席も作らず、招待も変えない。利用者プールに届かないときは 503 `unavailable` にし、席を作らない
+  - 確定の条件: 招待の行の更新・席の追加と同じトランザクションで、照合に使ったログインの組の行が、同じ利用者に結ばれ、照合のときに読んだ `cognito_sub` と `version` のままであることを確かめる。リクエスト元の対応の行とセッションの取り消しの行は、`dispatch` が足す照合が確かめる。照合の後にそのログインが外されていれば、席を作らない
+  - ログインの組の行の `account_label`・`email_verified` は `users.get` の表示のための写しで、招待の照合には使わない
+  - 期限を過ぎた招待は、使わずに取り下げて作り直す
 - 採らなかった案: 30 日にする（席の追加は見える範囲を広げる判断で、放置された招待の有効な期間を短くしたい。再送は作り直しで足りる）
 - 採らなかった案: 招待のリンクを知る人なら誰でも受ける（Value 9 に反する。要求の条件 30 が禁じている）
-- 採らなかった案: 受ける時に利用者プールからメールアドレスを読む（受ける操作が外の系に依存し、`users.get` と値の出所が 2 つになる）
-- **代償**: ログインを結んだ後に IdP 側でメールアドレスを変えた人は、結んだ時の値で照合される。メールアドレスを返さない IdP のアカウントでは、受けられない
+- 採らなかった案: ログインを結んだ時に写した `account_label`・`email_verified` で照合する（IdP 側でメールアドレスを手放した人が、過去の検証済みの値で招待を受けられる）
+- 採らなかった案: 利用者が結んだすべてのログインを利用者プールで読む（ログインごとに呼び出しが増え、確定の条件に入れる行も増える。招いたメールアドレスのアカウントでサインインし直せば足りる）
+- **代償**: 招待を受ける操作が利用者プールに依存し、届かないときは受けられない。招いたメールアドレスと違うログインでサインインしている人は、そのメールアドレスのアカウントでサインインし直すまで受けられない。メールアドレスを返さない IdP のアカウントでは、受けられない
 - 作り方: 自前で作る
 - 比べた候補: PRD1 / PRD2
-- 根拠: Value 9 / P2（MVV バージョン 4）。PRD1
+- 根拠: Value 9 / P2（MVV バージョン 4）。PRD1・STD5
 
 ### 決定 3: 最後の持ち主を残すため、席の役割の変更と席の削除は、チームの行の `version` が変わっていないことを条件にして 1 件ずつ処理し、対象の席とほかの持ち主の席の `version` も条件に入れる
 
 - **質問**: 同時に 2 人の持ち主が互いをメンバーにしたり外したりしても、持ち主が 0 人にならないようにするには、どうするか
 - **選んだ案**: `seats.update`・`seats.delete` は、次の順で処理する
-  1. チームの行とチームの席を強い整合で読む。席を変えた後に持ち主が 0 人になるなら、409 `last_owner` を返す
-  2. 0 人にならないなら、次の 3 つを 1 つのトランザクションで書く
+  1. チームの行とチームの席を強い整合で読む。読んだ席の中で、要求した人の席が今も `owner` であることを確かめる。席が無いか `member` なら、認可で止めたときと同じ 403 `role_insufficient` を返す（席が無ければ 404 `not_found`）。`dispatch` は呼び直しのときも最初の認可の結果（`h.authz`）を渡すだけで認可を判定し直さないため、この確かめはハンドラーが試行ごとに行う
+  2. 席を変えた後に持ち主が 0 人になるなら、409 `last_owner` を返す
+  3. 0 人にならないなら、次の 4 つを 1 つのトランザクションで書く
      - 席の行の更新（または削除）。対象の席の行は、アイテム（操作の入力の 1 件分）に載った席の `version`（画面が直前に読んだ値）と一致することを条件にする
      - チームの行の `version` を 1 上げる更新
+     - 要求した人の席の行が、読んだ `version` のままで役割が `owner` であることの確認（要求した人が対象の席と同じなら、対象の席の条件に役割の条件を足して 1 件にする）
      - ほかの持ち主の席の行が、読んだ `version` のままであることの確認
-  3. 書き込みが外れたときの扱いは次のとおりである
+  4. 書き込みが外れたときの扱いは次のとおりである
      - 対象の席の `version` が外れたときは、呼び直さず 409 `version_mismatch` を返す
-     - チームの行の `version` か、ほかの持ち主の席の確認が外れたときだけ、`dispatch` がハンドラーを呼び直す（[この課題の詳細設計](issue-4-design-detail.md) の異常系の表と同じ）
-  4. 呼び直したハンドラーは、チームの行と席を強い整合で読み直す。読み直した値で、持ち主の人数を判定し直す。書くときは、読み直したチームの行の `version` を条件にする。アイテムに載った席の `version` は読み直さず、そのまま条件に使う。そのため、呼び直しの間に対象の席が変わっていれば、その席の `version` が外れて 409 `version_mismatch` を返す
-  5. 呼び直しの回数と、使い切ったときの結果は、ほかの操作と同じ `dispatch` の決まりに従う（[全体の詳細設計の処理の手順](../docs/design/detail.md#処理の手順)）。`dispatch` がハンドラーを呼び直して書き込みを組み直すのは、書き込み 1 回分（1 つのトランザクション）につき `DISPATCH_REBUILD_LIMIT` 回（3 回）までである。使い切れば、リクエスト全体が 503 `unavailable` になる。席の変更のためだけに、別の回数や別の応答は設けない
+     - チームの行の `version`、要求した人の席の確認、ほかの持ち主の席の確認のどれかが外れたときだけ、`dispatch` がハンドラーを呼び直す（[この課題の詳細設計](issue-4-design-detail.md) の異常系の表と同じ）
+  5. 呼び直したハンドラーは、チームの行と席を強い整合で読み直す。読み直した値で、要求した人が今も持ち主であることと、持ち主の人数を判定し直す。先に持ち主の席を失った人の要求は、ここで 403 `role_insufficient` になる。書くときは、読み直したチームの行の `version` を条件にする。アイテムに載った席の `version` は読み直さず、そのまま条件に使う。そのため、呼び直しの間に対象の席が変わっていれば、その席の `version` が外れて 409 `version_mismatch` を返す
+  6. 呼び直しの回数と、使い切ったときの結果は、ほかの操作と同じ `dispatch` の決まりに従う（[全体の詳細設計の処理の手順](../docs/design/detail.md#処理の手順)）。`dispatch` がハンドラーを呼び直して書き込みを組み直すのは、書き込み 1 回分（1 つのトランザクション）につき `DISPATCH_REBUILD_LIMIT`（`packages/core/src/dispatch/dispatch.ts` の定数）の回数までである。使い切れば、リクエスト全体が 503 `unavailable` になる。席の変更のためだけに、別の回数や別の応答は設けない
 
   招待を受けて席を足す書き込みは、チームの行の `version` を上げない。席を足しても持ち主は減らず、持ち主が 0 人になるかの判定は壊れないためである
 - 採らなかった案: チームの行に持ち主の数の列を持つ（同じ事実を 2 か所に持つことになる。Value 10）
 - 採らなかった案: 席の行だけを条件にする（2 人が互いを外すと、どちらの確認も通って持ち主が 0 人になる）
+- 採らなかった案: 要求した人の役割を、最初の認可の結果だけで判断する（持ち主どうしが互いを外すと、先に外された人の保留中の要求が、呼び直しの中で持ち主に限られる変更を確定できる）
 - **代償**: チームの名前の変更と席の変更が同時に走ると、後の方が呼び直しになる。席の変更のたびにチームの席をすべて読むので、席の数が多いチームほど 1 回の読みで読む量が増える
 - 根拠: Value 9 / Value 10（MVV バージョン 4）
 
@@ -214,13 +227,15 @@ sequenceDiagram
 
 - **質問**: 骨組みの表・関数・経路を、1 つの Pull Request でどう置き換え、利用者の行の作り直しをどう守るか
 - **選んだ案**: `db-users`・`db-teams`・`db-audit`・`db-idempotency` を、既存の表の部品（`ServiceTable`）で別の論理 ID で足す。古い `accounts` の表の定義（同じ論理 ID・同じ名前・残す設定）は残し、関数の環境変数と権限からだけ外す。関数は `api-fn` へ置き換え、経路は 18 の経路にして HTTP API の JWT オーソライザーを外す。反映の検査（`deploy-guard`）は、次の 4 点で決める
-  - 検査を走らせる条件: 反映が既にある `db-users` を作り直す（置き換える・消す）こと。経路の有無では決めない。`db-users` を作り直さない通常の反映では走らせない
-  - 検査の内容: `db-users` のうち、IdP の主体の一意の行（1 つの IdP のアカウントを 1 人の利用者にだけ結ぶ行）の件数を数え、1 行でもあれば反映を止める。この行は利用者が初めてサインインしたときに、利用者・ログインの組・対応の行と一緒に書かれるので、実際の利用者の行が 1 人でもいれば 1 行以上になる。ほかの種類の行は数えない
+  - 検査を走らせる条件: 反映が既にある `db-users` を作り直す（置き換える・消す）こと。経路の有無では決めない。`db-users` を作り直さない通常の反映では走らせない。作り直すかは、反映済みのスタックのテンプレートで、合成のときに付けた印から保護する表を特定し、その論理 ID の表が次のテンプレートで消えるか変わるかで決める。次のテンプレートの論理 ID や物理名では探さない
+  - 検査の内容: 反映済みのスタックが持つ物理名の `db-users` のうち、IdP の主体の一意の行（1 つの IdP のアカウントを 1 人の利用者にだけ結ぶ行）の件数を、強い整合で全ページ走査して数え、1 行でもあれば反映を止める。この行は利用者が初めてサインインしたときに、利用者・ログインの組・対応の行と一緒に書かれるので、実際の利用者の行が 1 人でもいれば 1 行以上になる。ほかの種類の行は数えない
+  - 書き込みの停止: Scan は走査中の書き込みを含めた一時点の写しにならないため、作り直しの前の反映で `api-fn` の `db-users` への書き込みを止め（設定の値 `usersTableFrozen`）、止まっていることを確かめてから走査する
   - 表が無いとき: 0 行として通す。0 行なら失う行が無いので、作り直してよい
+  - 検査を打つ経路: 反映のパイプラインの検査と、自分で設置する人の `nd-setup deploy` が同じ関数を打つ。切り戻しの反映も、この 2 つの経路を通るので同じ検査を受ける
   - 検査の権限と本文: 検査が読む権限は、パイプラインのスタックの反映のロールに足す。Pull Request の本文に「利用者の行は次のサインインで作り直す」「移行の手順」を書く
 - 採らなかった案: 古い行を新しい表へ移す（今の行は ID と作成時刻だけで、IdP の主体の一意の行を作る材料が無い）
 - 採らなかった案: `accounts` の表を同じ論理 ID のまま改名する（CloudFormation が古い表を管理の外へ外し、後で消すのに反映の経路の外の操作が要る。P1）
-- **代償**: 既にサインインしている利用者は、反映の後に 1 回サインインし直す。利用者の行の作成時刻は作り直した時刻になる。反映の検査の権限を足すため、パイプラインのスタックの反映が先に要る
+- **代償**: 既にサインインしている利用者は、反映の後に 1 回サインインし直す。利用者の行の作成時刻は作り直した時刻になる。反映の検査の権限を足すため、パイプラインのスタックの反映が先に要る。`db-users` を作り直すときは、書き込みを止める反映を先に 1 回行い、その間はサインインと利用者の設定の変更が 503 になる
 - 根拠: Value 7 / P1（MVV バージョン 4）
 
 ### 決定 7: GitHub を直に受けられない前提を受けつつ #4 の残りを進めるため、サインインの手段の IdP を設定の値で足せる形にし、GitHub の合成と R1 の選択肢は仲介が決まるまで出さない
@@ -248,6 +263,22 @@ sequenceDiagram
 - **代償**: フラグの書き込みと段の更新を、必ず 1 回の書き込みにする制約が実装に残る
 - 根拠: Value 14 / Value 11（MVV バージョン 4）
 
+### 決定 10: 同じ利用者の 2 つのログインを同時に外しても、残すログインの Cognito の利用者を消さないため、Cognito を呼ぶ前に利用者の行へ外しの借りを置く
+
+- **質問**: ログインが 2 つの利用者が別々のログインを同時に外すと、どちらも `login_count` を 2 と読んで Cognito の利用者を消してから、確定の `version` 条件で片方だけが負ける。負けた側のログインは行が残るのに Cognito の利用者もセッションも失われる。これをどう防ぐか
+- **選んだ案**: `logins.delete` は、Cognito を呼ぶ前に、利用者の行に外しの借り（`unlink_lease`。アイテムの冪等キーと期限を持つ）を置く。借りを置く書き込みは、利用者の行の読んだ `version` と「借りが無いか期限を過ぎている、または同じ冪等キーの借り」を条件にし、`dispatch` のリクエスト元の照合と同じトランザクションで打つ。借りを置けたリクエストだけが Cognito を呼ぶ。確定のトランザクションは、ログインの 3 行を消し、`login_count` を 1 引き、借りを外す。順は次のとおりである
+  1. 利用者の行・対象のログインの組の行・対象の対応の行を強い整合で読む。対象の照合（行が無い・別の利用者・`bound_auth_time` の違い）と `login_count` の判定（1 なら 409 `last_login`）を行う。どれかに当たれば、借りを置かず Cognito も呼ばない
+  2. 別の冪等キーの借りが期限の前なら、アイテムの 409 `in_progress` を返す（同じ利用者の別のログインの外しが途中）。Cognito は呼ばない
+  3. 借りを置く。外れたら `dispatch` がハンドラーを呼び直し、1 から読み直す（先に確定した外しがあれば、`login_count` が 1 になって 409 `last_login` になる）
+  4. Cognito を 3 回呼び、確定のトランザクションを返す
+  - 借りの期限は、冪等キーの借りと同じ `IDEMPOTENCY_LEASE_MS`（`packages/core/src/idempotency.ts`）にする。リクエストが途中で止まっても、期限の後には別の外しが進める
+  - 同じ冪等キーの送り直しと、確定が外れた後の呼び直しは、自分の借りを持つので 2 で止まらず、Cognito の呼び出しから続ける（`AdminGetUser` が利用者を返さなければ残る 2 つを飛ばす）
+  - `users.update` は利用者の行の `unlink_lease` を書き換えずに残す
+- 採らなかった案: 確定のトランザクションの `version` 条件だけで 1 つずつにそろえる（データの文書の手順のまま。条件を確かめるのが Cognito の呼び出しの後になり、負けた側の Cognito の利用者がすでに消えている）
+- 採らなかった案: 外しを Step Functions などの別の段に分ける（全体の設計の、リクエストの中で 3 回呼んで 1 つのトランザクションで確定する決まりを変える。決定 4）
+- **代償**: 利用者の行に列が 1 つ増える。同じ利用者のログインの外しは、借りの期限の間 1 つずつしか進まず、後の方は 409 `in_progress` を受けて送り直す。実装を終えて確定仕様へ書き直すとき、[データの文書](../docs/design/data.md#cognito-の主体の対応の行) の「ログインを外す」の手順へ、この借りを書き足す
+- 根拠: Value 9 / Value 10（MVV バージョン 4）
+
 ## 影響と危険
 
 - **働く範囲**: このリポジトリの API・画面・インフラ。自分で設置する人には、新しい表・関数・経路と、サインインの控えの作り直しが入る。GitHub 用の設定の値は、#86 の結論まで増やさない
@@ -274,17 +305,17 @@ sequenceDiagram
 | 8・43 | `v1/users` の当たりが操作の表の 2 経路だけ。`users-api` が合成に無い | 経路を 1 つ残すと落ちる |
 | 9・11・12・13 | つなぐ流れの外れは 409 `link_invalid`、メール無しは `account_unidentifiable`、確定の送り直しで 1 件だけ増える | 流れの照合を省く・流れを 1 回で使い切らないと落ちる |
 | 10・I16 | 別の利用者に結ばれたログインのつなぎは 409 `already_linked` で一意の行が 1 件のまま | 一意の行を 2 つ書けるようにすると落ちる |
-| 14〜18 | 外すと 3 行が消え `login_count` が減る。最後の 1 つは 409 `last_login`。並んだ 2 つの外しでも 1 つ残る。Cognito の失敗は 503 で行が変わらない。付け替えで戻る | 確定を組み直さない・Cognito を外した後に失敗を握りつぶすと落ちる |
+| 14〜18 | 外すと 3 行が消え `login_count` が減る。最後の 1 つは Cognito を呼ばずに 409 `last_login`。並んだ 2 つの外しでも 1 つ残り、外せなかった側は Cognito を 1 回も呼ばず、残したログインの token で認証が通る。対象の行が無いか別の利用者なら 409 `state_mismatch`、`bound_auth_time` が違えば 409 `version_mismatch` で、どれも Cognito を呼ばない。Cognito の失敗は 503 で行が変わらない。付け替えで戻る | 借りを置かずに Cognito を呼ぶ・対象の照合を省く・確定を組み直さない・Cognito を外した後に失敗を握りつぶすと落ちる |
 | 19・20・21 | 「状態遷移」の表の行ごとに、フラグの段と `unlink_reason` と再開の動き、告知の文 | 422 で理由を持つ・再開で `logins.delete` を送り直すと落ちる |
 | 22〜24 | `users.update` の値の検証と `version` の増え方。33 字・空の時刻帯・IANA でない値は `item_invalid`。古い `version` は 409 | 検証を緩める・`version` を上げないと落ちる |
 | 25・26・I15 | 時刻帯の無い日時を拒む。保存と応答が末尾 `Z`。R14 で時刻帯を変えると表示が変わる | 通るようにすると落ちる |
 | 27〜29 | チームの作成と持ち主の席、`teams.update`・`invitations.create` の役割の確認 | メンバーに許すと落ちる |
-| 30・31・32・決定 2 | 招待の相手だけが受ける。メールの照合は小文字でそろえ、検証済みのログインだけを見る。7 日の境と、受け済み・取り下げ済み・期限切れの 409 | リンクだけで席が作れる・期限の境が違うと落ちる |
-| 33・34・35・決定 3 | 最後の持ち主の 409 `last_owner`。2 人が同時に互いを外しても 1 人が残る。席を持たない人は 404 | 席の行だけを条件にすると落ちる |
+| 30・31・32・決定 2 | 招待の相手だけが受ける。メールの照合は小文字でそろえ、受ける時点で利用者プールから読んだ検証済みの値だけを見る。結んだ時の写しが一致しても、利用者プールの今の値が違えば 404。照合の後にそのログインを外すと席を作らない。7 日の境と、受け済み・取り下げ済み・期限切れの 409 | リンクだけで席が作れる・写しで照合する・確定の条件からログインの組を外す・期限の境が違うと落ちる |
+| 33・34・35・決定 3 | 最後の持ち主の 409 `last_owner`。2 人が同時に互いを外しても 1 人が残り、先に外された側の要求は呼び直しの中で 403 `role_insufficient` になる。席を持たない人は 404 | 席の行だけを条件にする・要求した人の役割を判定し直さないと落ちる |
 | 36 | 委任の token は 6 つのチーム・席の操作と 5 つのサインインの操作を拒まれる | 人だけの印を外すと落ちる |
 | 37・38・I14 | 18 の操作が正本・経路・MCP のツール・画面にそろう。画面だけの操作を足すと検査が落ちる | 経路か画面の呼び出しを 1 つ抜くと落ちる |
 | 39・40・41・44 | R1 は `sessions.create` の後に進む。R9 と R14 は API の応答を表示し、メンバーには操作を出さない。古い控えは読まずに消す | ダミーのデータを読む・古い控えを使うと落ちる |
-| 42・45・46 | 合成の差分に古い表を消す行が無く、`db-users` が別の論理 ID。既にある `db-users` を作り直す反映の検査が、行があれば止まり、読めなければ止まる | 古い表の論理 ID を変える・検査を通すと落ちる |
+| 42・45・46 | 合成の差分に古い表を消す行が無く、`db-users` が別の論理 ID。既にある `db-users` を作り直す反映の検査が、行があれば止まり、読めなければ止まる。論理 ID と物理名を両方変える・表を消す差分も、パイプラインと `nd-setup deploy` の両方で止まる。2 ページ目にだけ行があっても止まり、書き込みを止めていない作り直しは止まる | 古い表の論理 ID を変える・検査を通す・次のテンプレートの名前で探す・1 ページだけ数えると落ちる |
 | 49・50 | 18 操作が 1 件ずつ記録を残し、token・メールアドレス・`sub` が記録とログに出ない。合成の出力に実在の値が無い | 値を 1 つでも出すと落ちる |
 | 47 | 外部の調査（STD3・STD4）で確かめ済み。結論は決定 7 | — |
 | 2・52・55 | #86 の結論の後に、検証環境で手で確かめる。条件 52〜55 は、実際の Google と GitHub のアカウントで手で確かめる | — |
@@ -296,7 +327,7 @@ sequenceDiagram
 
 | 課題 | 扱い | 統合先 | 触るファイル |
 | --- | --- | --- | --- |
-| #4 | 実装する | — | `packages/contracts/src/operations/users.ts`、`packages/contracts/src/operations/teams.ts`、`packages/contracts/src/rows/users.ts`、`packages/contracts/src/rows/teams.ts`、`packages/contracts/src/web-config.ts`、`packages/contracts/src/users-api.ts`（削除）、`packages/contracts/generated/routes.json`、`packages/contracts/generated/openapi.json`、`packages/contracts/generated/reasons.json`、`packages/contracts/generated/operations.schema.json`、`packages/contracts/generated/mcp-tools.json`、`packages/contracts/generated/pending.json`、`packages/contracts/generated/input-fields.md`、`packages/contracts/test/user-operations.test.ts`、`packages/contracts/test/rows.test.ts`、`packages/contracts/test/web-config.test.ts`、`packages/contracts/test/users-api.test.ts`（削除）、`packages/core/src/auth/authenticate.ts`、`packages/core/src/auth/verify-login-link.ts`（新設）、`packages/core/test/auth.test.ts`、`packages/core/test/verify-login-link.test.ts`（新設）、`apps/api/src/entries/api-fn.ts`、`apps/api/src/modules/users/`（新設）、`apps/api/src/modules/teams/`（新設）、`apps/api/src/users-handler.ts`（削除）、`apps/api/src/user-store.ts`（削除）、`apps/api/package.json`、`apps/api/test/api-fn.test.ts`、`apps/api/test/modules/users.test.ts`（新設）、`apps/api/test/modules/teams.test.ts`（新設）、`apps/api/test/users-handler.test.ts`（削除）、`apps/api/test/user-store.test.ts`（削除）、`infra/lib/app-stack.ts`、`infra/lib/naming.ts`、`infra/lib/deploy-guard.ts`、`infra/lib/assembly-check.ts`、`infra/lib/pipeline-stack.ts`、`infra/test/app-stack.test.ts`、`infra/test/app-stack-login.test.ts`、`infra/test/deploy-guard.test.ts`、`infra/test/assembly-check.test.ts`、`infra/test/naming.test.ts`、`infra/test/pipeline-stack.test.ts`、`apps/web/src/users-client.ts`（削除）、`apps/web/src/app/boot.ts`、`apps/web/src/app/session-client.ts`（新設）、`apps/web/src/app/signout.ts`（新設）、`apps/web/src/app/link-flow.ts`（新設）、`apps/web/src/offline/signout-flag.ts`（新設）、`apps/web/src/offline/unlink-outcome.ts`（新設）、`apps/web/src/app/compose.ts`、`apps/web/src/app/App.tsx`、`apps/web/src/auth.ts`、`apps/web/src/offline/login-store.ts`、`apps/web/src/screens/signin.tsx`、`apps/web/src/screens/me.tsx`、`apps/web/src/screens/team.tsx`、`apps/web/src/i18n/ja.json`、`apps/web/src/i18n/en.json`、`apps/web/test/users-client.test.ts`（削除）、`apps/web/test/boot.test.ts`、`apps/web/test/me-screen.test.tsx`、`apps/web/test/team-screen.test.tsx`、`apps/web/test/offline/login-store.test.ts`、`apps/web/test/session-client.test.ts`（新設）、`apps/web/test/signout.test.ts`（新設）、`apps/web/test/link-flow.test.ts`（新設）、`apps/web/test/offline/signout-flag.test.ts`（新設）、`apps/web/test/offline/unlink-outcome.test.ts`（新設） |
+| #4 | 実装する | — | `packages/contracts/src/operations/users.ts`、`packages/contracts/src/operations/teams.ts`、`packages/contracts/src/rows/users.ts`、`packages/contracts/src/rows/teams.ts`、`packages/contracts/src/web-config.ts`、`packages/contracts/src/users-api.ts`（削除）、`packages/contracts/generated/routes.json`、`packages/contracts/generated/openapi.json`、`packages/contracts/generated/reasons.json`、`packages/contracts/generated/operations.schema.json`、`packages/contracts/generated/mcp-tools.json`、`packages/contracts/generated/pending.json`、`packages/contracts/generated/input-fields.md`、`packages/contracts/test/user-operations.test.ts`、`packages/contracts/test/rows.test.ts`、`packages/contracts/test/web-config.test.ts`、`packages/contracts/test/users-api.test.ts`（削除）、`packages/core/src/auth/authenticate.ts`、`packages/core/src/auth/verify-login-link.ts`（新設）、`packages/core/test/auth.test.ts`、`packages/core/test/verify-login-link.test.ts`（新設）、`apps/api/src/entries/api-fn.ts`、`apps/api/src/modules/users/`（新設）、`apps/api/src/modules/teams/`（新設）、`apps/api/src/users-handler.ts`（削除）、`apps/api/src/user-store.ts`（削除）、`apps/api/package.json`、`apps/api/test/api-fn.test.ts`、`apps/api/test/modules/users.test.ts`（新設）、`apps/api/test/modules/teams.test.ts`（新設）、`apps/api/test/users-handler.test.ts`（削除）、`apps/api/test/user-store.test.ts`（削除）、`infra/lib/app-stack.ts`、`infra/lib/naming.ts`、`infra/lib/deploy-guard.ts`、`infra/lib/pipeline-stack.ts`、`infra/lib/settings-file.ts`、`infra/setup/nd-setup.ts`、`packages/core/src/dispatch/types.ts`、`packages/core/src/dispatch/dispatch.ts`、`packages/core/test/dispatch.test.ts`、`infra/test/app-stack.test.ts`、`infra/test/app-stack-login.test.ts`、`infra/test/deploy-guard.test.ts`、`infra/test/nd-setup.test.ts`、`infra/test/settings-file.test.ts`、`infra/test/naming.test.ts`、`infra/test/pipeline-stack.test.ts`、`apps/web/src/users-client.ts`（削除）、`apps/web/src/app/boot.ts`、`apps/web/src/app/session-client.ts`（新設）、`apps/web/src/app/signout.ts`（新設）、`apps/web/src/app/link-flow.ts`（新設）、`apps/web/src/app/invitation-link.ts`（新設）、`apps/web/src/offline/signout-flag.ts`（新設）、`apps/web/src/offline/unlink-outcome.ts`（新設）、`apps/web/src/app/compose.ts`、`apps/web/src/app/App.tsx`、`apps/web/src/auth.ts`、`apps/web/src/offline/login-store.ts`、`apps/web/src/screens/signin.tsx`、`apps/web/src/screens/me.tsx`、`apps/web/src/screens/team.tsx`、`apps/web/src/i18n/ja.json`、`apps/web/src/i18n/en.json`、`apps/web/test/users-client.test.ts`（削除）、`apps/web/test/boot.test.ts`、`apps/web/test/me-screen.test.tsx`、`apps/web/test/team-screen.test.tsx`、`apps/web/test/offline/login-store.test.ts`、`apps/web/test/session-client.test.ts`（新設）、`apps/web/test/signout.test.ts`（新設）、`apps/web/test/link-flow.test.ts`（新設）、`apps/web/test/invitation-link.test.ts`（新設）、`apps/web/test/offline/signout-flag.test.ts`（新設）、`apps/web/test/offline/unlink-outcome.test.ts`（新設） |
 
 画面のサインアウト・外しのフラグ・つなぐ流れを置く新しいファイルの名前は、詳細設計書が決め、上の「触るファイル」へ足してある。
 
@@ -311,6 +342,7 @@ sequenceDiagram
 | 項目 | 内容 |
 | --- | --- |
 | Google の `email_verified` の写し | 利用者プールの Google の IdP の属性の対応に `email_verified` を足したとき、真が利用者プールの属性に入ること。検証環境へ反映した後に、`AdminGetUser` の結果で確かめる。入らなければ、招待の照合（決定 2）は検証済みのログインを 1 つも見つけられない |
+| 属性の書き換えの時機 | 利用者プールが、Google でサインインし直すたびに `email`・`email_verified` を書き換えること（STD5）。検証環境で、Google 側のメールアドレスを変えてサインインし直し、`AdminGetUser` の結果で確かめる。書き換わらなければ、招待の照合（決定 2）はそのログインを最初に作った時の値で行われる |
 | `identities` 属性の形 | 利用者プールの利用者の `identities` の IdP の名前と利用者の ID が、Google で設計の想定（IdP の名前を `google` へ当てる）と同じこと。検証環境で確かめる |
 | 反映の検査の読み取りの権限 | パイプラインのスタックの反映のロールが `db-users` を数えられること。反映前の検査が通ることを、検証環境で確かめる |
 | GitHub の仲介の IdP | 仲介を置いた後の、`prompt` の効き方・メールアドレスの検証済みの値・主体の写し方。#86 の結論の後に、仲介の候補で確かめる |
@@ -331,6 +363,7 @@ sequenceDiagram
 | STD2 | Cognito の OIDC の認証の流れ | 利用者プールは認可コードを ID token と access token に交換し、`jwks_uri` の鍵で署名を検証し、access token で `userInfo` を呼んで属性を写す | IdP が ID token と `userInfo` を出すことが前提と読む。`identities` 属性の出所 | https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-oidc-flow.html （2026-12-01） |
 | STD3 | GitHub の認証の発見の文書 | 「GitHub は OAuth の流れで OpenID Connect を実装しておらず、利用者にもアプリにも ID token を出さない」。公開の文書は MCP のクライアント向けで、公開プレビュー | 決定 7 の根拠。GitHub を Cognito の IdP として直に受けられない | https://docs.github.com/en/apps/github-authentication-discovery-endpoints （2026-12-01） |
 | STD4 | GitHub の OIDC の発見の文書の中身 | `claims_supported` は `sub`・`aud`・`exp`・`nbf`・`iat`・`iss`・`act` で `email` を含まず、`userinfo_endpoint` が無い。`scopes_supported` は `openid`・`offline_access` | STD3 を実際の応答で照らした。メールアドレスを返せず、`userInfo` も無い | https://github.com/login/oauth/.well-known/openid-configuration （2026-12-01） |
+| STD5 | Cognito の IdP の属性の対応 | 連携した IdP でサインインするたびに、対応づけた利用者プールの属性を IdP の値で書き換える | 決定 2。受ける時点で利用者プールを読めば、そのログインの最後のサインインの値で照合できる | https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-specifying-attribute-mapping.html （2026-12-03） |
 
 ### 主要な製品
 
@@ -354,4 +387,4 @@ sequenceDiagram
 | GitHub の仲介の IdP の候補（自前の OIDC の端点・既存の部品） | 試していない | 仲介の形は #86 の対象で、この設計の範囲に入れていない |
 | `identities` 属性の実際の形 | 試していない | 実際の利用者プールが要り、CI は資格情報を持たない（未確認のまま残ること） |
 
-調べた量: 候補 9 件（標準・仕様 4・製品 2・ライブラリ 3）。
+調べた量: 候補 10 件（標準・仕様 5・製品 2・ライブラリ 3）。
