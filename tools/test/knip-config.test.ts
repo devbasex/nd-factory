@@ -146,6 +146,55 @@ function runKnipScript(root: string, runs = knipScriptRuns()): KnipRun {
 const exportsOf = (run: KnipRun) => run.issues.flatMap((i) => (i.exports ?? []).map((e) => `${i.file}:${e.name}`));
 const depsOf = (run: KnipRun) => run.issues.flatMap((i) => [...(i.dependencies ?? []), ...(i.devDependencies ?? [])].map((d) => `${i.file}:${d.name}`));
 
+describe("buildTree が置くワークスペースの package.json", () => {
+  const config: KnipConfig = {
+    workspaces: {
+      "apps/api": { ignoreDependencies: ["nd-ignored-a", "nd-ignored-b"], ignoreBinaries: ["nd-bin-a", "nd-bin-b"] },
+      infra: { ignoreDependencies: [], ignoreBinaries: [] },
+    },
+  };
+  const readManifest = (root: string, dir: string) => JSON.parse(readFileSync(join(root, dir, "package.json"), "utf8")) as unknown;
+  const apiManifest = {
+    name: "@nd-factory/api",
+    private: true,
+    type: "module",
+    dependencies: { "@nd-factory/contracts": "*" },
+    devDependencies: { "nd-ignored-a": "0.0.0", "nd-ignored-b": "0.0.0" },
+    scripts: { "uses-nd-bin-a": "nd-bin-a --version", "uses-nd-bin-b": "nd-bin-b --version" },
+  };
+
+  it("除外する依存を devDependencies に、除外する実行ファイルを打つスクリプトを scripts に載せる", () => {
+    const root = buildTree({ config });
+    expect(readManifest(root, "apps/api")).toStrictEqual(apiManifest);
+  });
+
+  it("除外が無いか空のワークスペースは、空の devDependencies を持ち、scripts を持たない", () => {
+    const root = buildTree({ config });
+    expect(readManifest(root, "packages/contracts")).toStrictEqual({
+      name: "@nd-factory/contracts",
+      private: true,
+      type: "module",
+      exports: { "./schema": "./src/schema.ts" },
+      devDependencies: {},
+    });
+    expect(readManifest(root, "infra")).toStrictEqual({ name: "@nd-factory/infra", private: true, type: "module", devDependencies: {} });
+  });
+
+  it("差し替えは除外を載せた後の package.json を置き場ごとに受け、戻り値をそのまま書く", () => {
+    const seen: Record<string, unknown> = {};
+    const root = buildTree({
+      config,
+      manifest: (dir, m) => {
+        seen[dir] = m;
+        return { replaced: dir };
+      },
+    });
+    expect(Object.keys(seen)).toEqual(WORKSPACES.map((ws) => ws.dir));
+    expect(seen["apps/api"]).toStrictEqual(apiManifest);
+    for (const { dir } of WORKSPACES) expect(readManifest(root, dir), dir).toStrictEqual({ replaced: dir });
+  });
+});
+
 describe("受け入れ条件 1・5・12: knip.jsonc の使っていないものの検出（決定 4・8）", () => {
   const config = readConfig();
 
