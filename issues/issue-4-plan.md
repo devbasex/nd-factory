@@ -57,7 +57,7 @@
 - **対象ファイル:** `apps/api/src/modules/users/` の `writes.ts`・`profile.ts`・`link.ts`・`unlink.ts`・`index.ts`、`apps/api/test/modules/users.test.ts`
 - **変更内容:** `buildUnlinkLease`・`buildUnlink`・`usersGetHandler`・`usersUpdateHandler`・`loginLinksCreateHandler`・`loginsCreateHandler`・`loginsDeleteHandler`・`createUserHandlers`
 - **満たす受け入れ条件:** 9・10・13・14・15・16・17・18・22・24
-- **進め方:** 失敗するテスト（外しの借りの行が生成した行の契約を通り、`expires_at` を数値にすると落ちる・並んだ 2 つの外しで 1 つ残り、外せなかった側は Cognito を呼ばず、残したログインの token で認証が通る・対象の照合に外れると Cognito を呼ばない・Cognito の失敗は 503 で行が変わらない・借りの残り時間が `COGNITO_CALL_TIMEOUT_MS` 以下なら `AdminDeleteUser` を呼ばずに 503）→ 通す最小実装 → 整理
+- **進め方:** 失敗するテスト（外しの借りの行が生成した行の契約を通り、`expires_at` を数値にすると落ちる・並んだ 2 つの外しで 1 つ残り、外せなかった側は Cognito を呼ばず、残したログインの token で認証が通る・対象の照合に外れると Cognito を呼ばない・Cognito の失敗は 503 で行が変わらない・借りの残り時間が `COGNITO_CALL_TIMEOUT_MS` 以下なら `AdminDeleteUser` を呼ばずに 503・1 つ目の外しが Cognito の利用者を消した後に止まり、借りの期限の後に 2 つ目の外しを送ると、1 つ目を復旧して 409 `last_login` になり、2 つ目の Cognito の利用者を消さない）→ 通す最小実装 → 整理
 
 ### Task 5: チーム・席・招待の 11 操作を作る
 
