@@ -2,10 +2,12 @@ import { createClock } from "@nd-factory/core/clock";
 import { createLogger } from "@nd-factory/core/log";
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2, Context } from "aws-lambda";
 import { describe, expect, it } from "vitest";
+import { githubPromptOf } from "../src/modules/github-idp/authorize.ts";
 import { readGithubIdpConfig, type GithubIdpConfig } from "../src/modules/github-idp/config.ts";
 import { jsonResponse, readParams, redirectResponse } from "../src/modules/github-idp/http.ts";
 import { createGithubIdpHandler, discoveryDocument } from "../src/modules/github-idp/index.ts";
 import type { CodeMarkPort, ExchangeResult, GithubIdpDeps, GithubPort, ReadResult, SignerPort } from "../src/modules/github-idp/ports.ts";
+import { bearerTokenOf } from "../src/modules/github-idp/userinfo.ts";
 
 // GitHub・KMS の署名・印の行には触れない（ポートを差し替える）。値はすべて作り物
 
@@ -47,12 +49,12 @@ const github: GithubPort = {
 const signer: SignerPort = { sign: unused, publicKey: unused };
 const marks: CodeMarkPort = { markUsed: unused };
 
-function setup(config: GithubIdpConfig | null = CONFIG) {
+function setup(config: GithubIdpConfig | null = CONFIG, port: Partial<GithubPort> = {}) {
   const lines: string[] = [];
   let time = NOW;
   const deps: GithubIdpDeps = {
     config,
-    github,
+    github: { ...github, ...port },
     signer,
     marks,
     // 読むたびに 7 ミリ秒進む（かかった時間の照合に使う）
@@ -261,5 +263,222 @@ describe("createGithubIdpHandler", () => {
     await call(eventOf("GET", path));
     expect(lines).toHaveLength(1);
     for (const value of REQUEST_VALUES) expect(lines.join("\n")).not.toContain(value);
+  });
+});
+
+const AUTHORIZE = "/idp/github/authorize";
+const USERINFO = "/idp/github/userinfo";
+const GITHUB_AUTHORIZE = "https://github.com/login/oauth/authorize";
+
+// 利用者プールが送る認可の要求の引数
+const AUTHORIZE_QUERY = {
+  response_type: "code",
+  client_id: "acme-client",
+  redirect_uri: REDIRECT_URI,
+  state: "acme-state-value",
+  scope: "openid",
+} as const;
+
+// 値が undefined の引数は送らない
+function authorizeEvent(change: Record<string, string | undefined> = {}): APIGatewayProxyEventV2 {
+  const entries = Object.entries<string | undefined>({ ...AUTHORIZE_QUERY, ...change }).filter((entry): entry is [string, string] => entry[1] !== undefined);
+  return { ...eventOf("GET", AUTHORIZE), rawQueryString: new URLSearchParams(entries).toString() };
+}
+
+// 302 の送り先を、引数を除いた URL と引数に分ける
+function locationOf(response: APIGatewayProxyStructuredResultV2) {
+  const url = new URL(String(response.headers?.["location"]));
+  return { target: `${url.origin}${url.pathname}`, params: Object.fromEntries(url.searchParams) };
+}
+
+describe("githubPromptOf", () => {
+  it.each(["login", "select_account", "consent login", "select_account consent"])("%j は select_account", (prompt) => {
+    expect(githubPromptOf(prompt)).toBe("select_account");
+  });
+
+  it.each([undefined, "", "consent", "none", "relogin", "login_hint"])("%j は付けない", (prompt) => {
+    expect(githubPromptOf(prompt)).toBeNull();
+  });
+});
+
+describe("認可の端点", () => {
+  const sent = { client_id: "acme-client", redirect_uri: REDIRECT_URI, state: "acme-state-value", scope: "user:email" };
+
+  it("GitHub の認可へ 302 し、client_id・redirect_uri・state をそのまま、scope を user:email にする", async () => {
+    const response = await setup().call(authorizeEvent({ login: "acme-login", allow_signup: "true" }));
+    expect(response.statusCode).toBe(302);
+    expect(response.headers?.["cache-control"]).toBe("no-store");
+    expect(locationOf(response)).toEqual({ target: GITHUB_AUTHORIZE, params: sent });
+  });
+
+  it.each(["login", "select_account"])("prompt=%s の要求は GitHub へ prompt=select_account を付ける", async (prompt) => {
+    const response = await setup().call(authorizeEvent({ prompt }));
+    expect(locationOf(response).params).toEqual({ ...sent, prompt: "select_account" });
+  });
+
+  it("code_challenge と方式はあれば渡す", async () => {
+    const challenge = { code_challenge: "acme-challenge", code_challenge_method: "S256" };
+    const response = await setup().call(authorizeEvent(challenge));
+    expect(locationOf(response).params).toEqual({ ...sent, ...challenge });
+  });
+
+  it("state の無い要求には state を足さない", async () => {
+    const response = await setup().call(authorizeEvent({ state: undefined }));
+    expect(locationOf(response).params).toEqual({ client_id: "acme-client", redirect_uri: REDIRECT_URI, scope: "user:email" });
+  });
+
+  it.each<[string, Record<string, string | undefined>]>([
+    ["戻り先の宿が違う", { redirect_uri: "https://other.example.com/oauth2/idpresponse" }],
+    ["戻り先が登録の後ろに続く（前方一致）", { redirect_uri: `${REDIRECT_URI}/extra` }],
+    ["戻り先に問い合わせが付く", { redirect_uri: `${REDIRECT_URI}?next=x` }],
+    ["戻り先が登録の頭だけ", { redirect_uri: "https://login.example.com/oauth2" }],
+    ["戻り先の末尾に / が付く", { redirect_uri: `${REDIRECT_URI}/` }],
+    ["戻り先の大文字小文字が違う", { redirect_uri: "https://login.example.com/oauth2/IdpResponse" }],
+    ["戻り先が無い", { redirect_uri: undefined }],
+    ["client_id が違う", { client_id: "acme-other" }],
+    ["client_id が無い", { client_id: undefined }],
+    ["戻り先も response_type も違う", { redirect_uri: "https://other.example.com/", response_type: "token" }],
+    ["client_id も response_type も違う", { client_id: "acme-other", response_type: "token" }],
+  ])("%s要求は 400 で、どこへも送らず認可コードを返さない", async (_name, change) => {
+    const response = await setup().call(authorizeEvent(change));
+    expect(response.statusCode).toBe(400);
+    expect(response.headers).not.toHaveProperty("location");
+    expect(response.headers?.["cache-control"]).toBe("no-store");
+    expect(JSON.parse(response.body ?? "")).toEqual({ error: "invalid_request" });
+  });
+
+  it("同じ名前の引数が 2 回ある要求は 400 で、どこへも送らない", async () => {
+    const event = authorizeEvent();
+    const query = `${event.rawQueryString}&redirect_uri=${encodeURIComponent("https://other.example.com/")}`;
+    const response = await setup().call({ ...event, rawQueryString: query });
+    expect(response.statusCode).toBe(400);
+    expect(response.headers).not.toHaveProperty("location");
+  });
+
+  it.each(["token", "code id_token", undefined])("response_type が %j なら、戻り先へ unsupported_response_type と state を返す", async (responseType) => {
+    const response = await setup().call(authorizeEvent({ response_type: responseType }));
+    expect(response.statusCode).toBe(302);
+    expect(response.headers?.["cache-control"]).toBe("no-store");
+    expect(locationOf(response)).toEqual({ target: REDIRECT_URI, params: { error: "unsupported_response_type", state: "acme-state-value" } });
+  });
+
+  it.each([
+    ["成功", {}, "ok", 302],
+    ["response_type の違い", { response_type: "token" }, "unsupported_response_type", 302],
+    ["戻り先の違い", { redirect_uri: "https://other.example.com/acme-path-value" }, "invalid_request", 400],
+  ])("%sのログは端点の名前と結果の種類を持ち、要求の値を持たない", async (_name, change, outcome, status) => {
+    const { call, lines, logged } = setup();
+    await call(authorizeEvent(change));
+    expect(logged()).toHaveLength(1);
+    expect(logged()[0]).toMatchObject({ endpoint: "authorize", outcome, status, level: "info" });
+    for (const value of [...REQUEST_VALUES, "acme-client", "example.com"]) expect(lines.join("\n")).not.toContain(value);
+  });
+});
+
+describe("bearerTokenOf", () => {
+  it.each(["Bearer gho_abc123", "bearer gho_abc123", "BEARER gho_abc123"])("%j から token を取り出す", (header) => {
+    expect(bearerTokenOf(header)).toBe("gho_abc123");
+  });
+
+  it.each([undefined, "", "Basic abc", "Bearer", "Bearer ", "Bearerabc", "Bearer a b", "Bearer a\r\nx: y", "x Bearer abc"])("%j は null", (header) => {
+    expect(bearerTokenOf(header)).toBeNull();
+  });
+});
+
+describe("userInfo の端点", () => {
+  const EMAIL = "ops@example.com";
+  const ID = 1234567;
+  // GitHub の応答に login があっても、主体にも属性にも使わないことを見る
+  const user = { id: ID, login: "acme-login" };
+
+  type Reads = Partial<Pick<GithubPort, "readUser" | "readPrimaryEmail">>;
+
+  // 渡した読みだけを差し替え、GitHub へ送った token を控える
+  function userinfo(reads: Reads = {}) {
+    const tokens: string[] = [];
+    const answers: Required<Reads> = {
+      readUser: async () => ({ kind: "ok", value: user }),
+      readPrimaryEmail: async () => ({ kind: "ok", value: { email: EMAIL, verified: true } }),
+      ...reads,
+    };
+    const harness = setup(CONFIG, {
+      readUser: (token) => {
+        tokens.push(token);
+        return answers.readUser(token);
+      },
+      readPrimaryEmail: (token) => {
+        tokens.push(token);
+        return answers.readPrimaryEmail(token);
+      },
+    });
+    // eventOf は Authorization: Bearer acme-access-value を持つ
+    return { ...harness, tokens, respond: () => harness.call(eventOf("GET", USERINFO)) };
+  }
+
+  it("sub は GitHub の数値の利用者 ID の 10 進の文字列で、主のアドレスと検証済みの値を返す", async () => {
+    const { respond, tokens } = userinfo();
+    const response = await respond();
+    expect(response.statusCode).toBe(200);
+    expect(response.headers?.["cache-control"]).toBe("no-store");
+    expect(JSON.parse(response.body ?? "")).toEqual({ sub: "1234567", email: EMAIL, email_verified: true });
+    expect(tokens).toEqual(["acme-access-value", "acme-access-value"]);
+  });
+
+  it("主のアドレスが未検証なら email_verified は false", async () => {
+    const response = await userinfo({ readPrimaryEmail: async () => ({ kind: "ok", value: { email: EMAIL, verified: false } }) }).respond();
+    expect(JSON.parse(response.body ?? "")).toEqual({ sub: "1234567", email: EMAIL, email_verified: false });
+  });
+
+  // GitHub が 403・404 で読みを許さないときも、ポートは null を返す
+  it("主のアドレスが無いか読めなければ、sub と email_verified: false だけを返す", async () => {
+    const response = await userinfo({ readPrimaryEmail: async () => ({ kind: "ok", value: null }) }).respond();
+    expect(response.statusCode).toBe(200);
+    expect(JSON.parse(response.body ?? "")).toEqual({ sub: "1234567", email_verified: false });
+  });
+
+  const expectInvalidToken = (response: APIGatewayProxyStructuredResultV2): void => {
+    expect(response.statusCode).toBe(401);
+    expect(response.headers?.["www-authenticate"]).toBe('Bearer error="invalid_token"');
+    expect(response.headers?.["cache-control"]).toBe("no-store");
+    expect(JSON.parse(response.body ?? "")).toEqual({ error: "invalid_token" });
+  };
+
+  it.each([undefined, "Basic acme-access-value"])("Authorization が %j なら 401 で、GitHub を呼ばない", async (authorization) => {
+    const { call, tokens } = userinfo();
+    const headers = authorization === undefined ? {} : { authorization };
+    expectInvalidToken(await call({ ...eventOf("GET", USERINFO), headers }));
+    expect(tokens).toEqual([]);
+  });
+
+  const rejected = async (): Promise<ReadResult<never>> => ({ kind: "token_rejected" });
+  const unreachable = async (): Promise<ReadResult<never>> => unavailableRead;
+
+  it.each<[string, Reads]>([
+    ["/user", { readUser: rejected }],
+    ["/user/emails", { readPrimaryEmail: rejected }],
+  ])("GitHub が %s で token を拒んだら 401", async (_name, reads) => {
+    expectInvalidToken(await userinfo(reads).respond());
+  });
+
+  it.each<[string, Reads]>([
+    ["/user", { readUser: unreachable }],
+    ["/user/emails", { readPrimaryEmail: unreachable }],
+  ])("GitHub の %s に届かなければ 503 で、属性を返さない", async (_name, reads) => {
+    const response = await userinfo(reads).respond();
+    expect(response.statusCode).toBe(503);
+    expect(response.headers?.["cache-control"]).toBe("no-store");
+    expect(JSON.parse(response.body ?? "")).toEqual({ error: "temporarily_unavailable" });
+  });
+
+  it.each<[string, Reads, number, string]>([
+    ["成功", {}, 200, "ok"],
+    ["token の拒否", { readUser: rejected }, 401, "invalid_token"],
+    ["届かない", { readUser: unreachable }, 503, "temporarily_unavailable"],
+  ])("%sのログに token・利用者 ID・メールアドレスが現れない", async (_name, reads, status, outcome) => {
+    const { respond, lines, logged } = userinfo(reads);
+    await respond();
+    expect(logged()).toHaveLength(1);
+    expect(logged()[0]).toMatchObject({ endpoint: "userinfo", status, outcome });
+    for (const value of [...REQUEST_VALUES, EMAIL, String(ID), "acme-login"]) expect(lines.join("\n")).not.toContain(value);
   });
 });
