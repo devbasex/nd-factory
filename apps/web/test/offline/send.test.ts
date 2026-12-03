@@ -9,6 +9,7 @@ import { operationClassOf } from "../../src/offline/operation-classes.ts";
 import { buildItem } from "../../src/offline/item-build.ts";
 import { createOutbox, type Outbox, type OutboxBody, type OutboxItem, outboxRowOf } from "../../src/offline/outbox.ts";
 import { classifyResult, createSender, type Round, type SendEvent } from "../../src/offline/send.ts";
+import type { SnapshotKind } from "../../src/offline/snapshot-kinds.ts";
 import { z } from "zod";
 import { ACCESS_LOST, denied, json, NOW, OPS, ok, sendSetup } from "./send-support.ts";
 import { freshIndexedDb } from "./support.ts";
@@ -566,19 +567,18 @@ describe("取り下げ", () => {
     t.db.close();
   });
 
-  // 会話の写しに、送る列の件を先映しした項目を置く
-  async function project(t: Awaited<ReturnType<typeof setup>>, answerTag: string) {
+  // 写しの行を 1 つ置き換えて書き込む
+  async function writeSnapshot(t: Awaited<ReturnType<typeof setup>>, kind: SnapshotKind, targetId: string, value: unknown) {
     const guard = (await prepareGuard(t.db, t.owner))!;
-    const write = (await t.cache.prepareReplace(
-      guard,
-      "organizer-messages",
-      "org-1",
-      [{ answer_tag: answerTag }],
-      await nextSeq(t.db),
-    ))!;
+    const write = (await t.cache.prepareReplace(guard, kind, targetId, value, await nextSeq(t.db)))!;
     const tx = t.db.transaction(["keys", "login", "snapshots", "outbox", "held", "authz"], "readwrite");
     await write(tx);
     await tx.done;
+  }
+
+  // 会話の写しに、送る列の件を先映しした項目を置く
+  async function project(t: Awaited<ReturnType<typeof setup>>, answerTag: string) {
+    await writeSnapshot(t, "organizer-messages", "org-1", [{ answer_tag: answerTag }]);
   }
 
   it("成功の反映が先なら会話の写しの項目 ID で取り下げ、引けなければ確かめられないとする", async () => {
@@ -765,11 +765,7 @@ describe("取り下げ", () => {
 
   // 会話とは別の、復号できる写しを置く
   async function other(t: Awaited<ReturnType<typeof setup>>) {
-    const guard = (await prepareGuard(t.db, t.owner))!;
-    const write = (await t.cache.prepareReplace(guard, "self", "me", {}, await nextSeq(t.db)))!;
-    const tx = t.db.transaction(["keys", "login", "snapshots", "outbox", "held", "authz"], "readwrite");
-    await write(tx);
-    await tx.done;
+    await writeSnapshot(t, "self", "me", {});
   }
 
   it("送信の成功の後に会話の写しを復号できなければ、写しをすべて消し、同じセッションで読み直してから件を消す", async () => {
