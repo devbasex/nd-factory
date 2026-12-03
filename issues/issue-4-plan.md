@@ -41,9 +41,9 @@
 ### Task 2: Cognito の管理ポートの型と、つなぐログインの照合と、リクエスト元の照合に足す書き込みを入れる
 
 - **対象ファイル:** `packages/core/src/auth/authenticate.ts`、`verify-login-link.ts`、`packages/core/src/dispatch/types.ts`、`dispatch.ts`、`packages/core/test/` の 3 ファイル
-- **変更内容:** `CognitoAdmin` の型と `CognitoLogin` の 2 項目、`loginOf` の変更、`verifyLoginToLink`。`HandlerContext.checkRequester` に足す書き込みを渡せるようにする（詳細設計書の地図の `checkRequesterOf`）
+- **変更内容:** `CognitoAdmin` の型と `CognitoLogin` の 2 項目、`loginOf` の変更、`verifyLoginToLink`。書き込みを足して打つリクエスト元の照合 `HandlerContext.checkRequesterWith` を足す（詳細設計書の地図の `checkRequesterWithOf`）。既存の `HandlerContext.checkRequester` は真偽値のまま変えないので、今の呼び出しは移さない
 - **満たす受け入れ条件:** 4・11・12
-- **進め方:** 失敗するテスト（メール無しは `account_unidentifiable`・大文字のメールが小文字で返る・足した書き込みの条件が外れると `extra_conflict`）→ 通す最小実装 → 整理
+- **進め方:** 失敗するテスト（メール無しは `account_unidentifiable`・大文字のメールが小文字で返る・足した書き込みの条件が外れると `extra_conflict`・`checkRequesterWith` が `requester_mismatch` か `extra_conflict` を返したとき、偽物の外部呼び出しが 0 回・既存の `checkRequester` は照合に外れると `false` を返す）→ 通す最小実装 → 整理
 
 ### Task 3: 認証の読み手・Cognito の管理・書き込みの組み立て・サインインの 2 操作を作る
 

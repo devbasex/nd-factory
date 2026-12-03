@@ -8,7 +8,7 @@
 
 - 検証済みのメールアドレスの印 `emailVerified` を、`verifyLoginToLink` の戻り値と `AuthReaders.cognitoIdentity` の戻り値に足す（全体の詳細設計の認証）
 - 表示の名前 `accountLabel` を、小文字へそろえた値にする（同上）
-- ハンドラーが Cognito を呼ぶ直前に打つリクエスト元の照合（`HandlerContext.checkRequester`）に、同じトランザクションへ足す書き込みを渡せるようにする（全体の詳細設計の `dispatch`。設計書の決定 10）
+- ハンドラーが Cognito を呼ぶ直前に打つリクエスト元の照合に、同じトランザクションへ書き込みを足して打つメソッド（`HandlerContext.checkRequesterWith`）を足す。既存の `HandlerContext.checkRequester` の真偽値の戻り値は変えない（全体の詳細設計の `dispatch`。設計書の決定 10）
 - `logins.delete` で、Cognito を呼ぶ前に利用者の行へ外しの借り（`unlink_lease`）を置く（データの文書の「ログインを外す」。設計書の決定 10）
 
 ## 地図
@@ -48,7 +48,7 @@ apps/web/src/
 | パス | 種類 | 役割 | 依存する先 | モジュール | 新設・変更する関数 |
 | --- | --- | --- | --- | --- | --- |
 | `packages/core/src/auth/verify-login-link.ts` | 新設 | つなぐログインの token を照合する | `authenticate.ts` の型・`tokens.ts` | `verify-login-link` | `verifyLoginToLink`（新設） |
-| `packages/core/src/dispatch/types.ts`・`dispatch.ts` | 変更 | ハンドラーが外へ働きかける直前のリクエスト元の照合に、足す書き込みを渡せるようにする | `conditional-write` | `dispatch` | `checkRequesterOf`（変更）。型 `HandlerContext.checkRequester` を `(extra?: readonly TransactItem[]) => Promise<"ok" \| "requester_mismatch" \| "extra_conflict">` にする。`extra` を渡さない呼び出しは今までと同じ 2 件だけを打つ |
+| `packages/core/src/dispatch/types.ts`・`dispatch.ts` | 変更 | ハンドラーが外へ働きかける直前のリクエスト元の照合に、足す書き込みを渡せるようにする | `conditional-write` | `dispatch` | `checkRequesterOf`（変更）・`checkRequesterWithOf`（新設）。既存の `HandlerContext.checkRequester: () => Promise<boolean>` は型も意味も変えない。書き込みを足す照合は、別のメソッド `HandlerContext.checkRequesterWith: (extra: readonly TransactItem[]) => Promise<"ok" \| "requester_mismatch" \| "extra_conflict">` として足す。既存の真偽値の呼び出しを文字列の戻り値へ移す作業を生まないためである |
 | `packages/core/src/auth/authenticate.ts` | 変更 | Cognito の管理ポートの型を足し、`CognitoLogin` に 2 項目を足す | `tokens.ts` | `authenticate` | `loginOf`（変更）。型 `CognitoAdmin`・`CognitoLogin`・`AuthReaders.cognitoIdentity` |
 | `apps/api/src/modules/users/index.ts` | 新設 | 利用者の 7 操作のハンドラーを組む | `sessions.ts` ほか | `users` | `createUserHandlers`（新設） |
 | `apps/api/src/modules/users/readers.ts` | 新設 | 認証が読む 3 つの読み手 | `contracts/rows/users`・`CognitoAdmin` | `users/readers` | `createAuthReaders`（新設） |
@@ -119,7 +119,7 @@ apps/web/src/
 - `loginsDeleteHandler`
   - 事前条件: Cognito を呼ぶ前に、次の 2 つの照合をこの順にすべて通っている。どれかに外れたら、借りを置かず Cognito も呼ばずに返す
     - 対象の照合（ハンドラーが行う）: 利用者の行・対象のログインの組の行（`USER#<利用者>` / `LOGIN#<idp>#<subject>`）・その `cognito_sub` の対応の行を強い整合で読む。ログインの組の行が無ければ 404 `not_found`。アイテムの `bound_auth_time` がログインの組の行と違えば 409 `version_mismatch`。対応の行が無いか、`user_id` が今の利用者でなければ 409 `state_mismatch`。利用者の行の `login_count` が 2 未満なら 409 `last_login`。`unlink_lease` が別の冪等キーで期限の前なら 409 `in_progress`
-    - リクエスト元の照合（`dispatch` が行う）: `ctx.checkRequester([buildUnlinkLease(...)])` が `ok` を返す。`requester_mismatch` なら 409 `state_mismatch`。`extra_conflict`（借りの条件が外れた）なら、対象の照合から読み直してやり直す。やり直しは `DISPATCH_REBUILD_LIMIT` 回までで、使い切ればリクエスト全体の 503 `unavailable`
+    - リクエスト元の照合（`dispatch` が行う）: `ctx.checkRequesterWith([buildUnlinkLease(...)])` の戻り値を `=== "ok"` で比べ、`ok` のときだけ Cognito へ進む。`requester_mismatch` なら 409 `state_mismatch`。`extra_conflict`（借りの条件が外れた）なら、対象の照合から読み直してやり直す。やり直しは `DISPATCH_REBUILD_LIMIT` 回までで、使い切ればリクエスト全体の 503 `unavailable`
   - 事後条件: 3 つの呼び出し（`AdminGetUser`・`AdminUserGlobalSignOut`・`AdminDeleteUser`）をこの順に行い、各呼び出しが成功したときだけ次の呼び出しへ進む。`AdminGetUser` が利用者を返さない、または対応の行の `cognito_sub` と別の `sub` を返したときは、残る 2 つを呼ばずに確定の書き込みへ進む。3 つが終わるか省かれた後にだけ、照合済みの 3 行を渡した `buildUnlink` の書き込みを返す。利用者の行は、借りを置いた書き込みの後の行（`version` が 1 上がり、`unlink_lease` を持つ行）を渡す。`dispatch` が確定の外れでハンドラーを呼び直したときも、Cognito を呼ぶ前に同じ 2 つの照合をやり直す（自分の借りがあれば借りの条件は通る）
   - 副作用: DynamoDB の強い整合の読みと借りの書き込み、利用者プールの `AdminGetUser`・`AdminUserGlobalSignOut`・`AdminDeleteUser`
 
