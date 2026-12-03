@@ -4,7 +4,7 @@ import { idOf } from "../ids.ts";
 import { languageTag, timeZone, utcDateTime } from "../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, uuid, versionlessRow } from "./common.ts";
 
-// db-users の行（利用者・ログインの組・IdP の主体の一意の行・Cognito の主体の対応の行・セッションの取り消しの行・ログインをつなぐ流れの行・委任・委任の使った時刻）
+// db-users の行（利用者・ログインの組・IdP の主体の一意の行・Cognito の主体の対応の行・セッションの取り消しの行・使った認可コードの印の行・ログインをつなぐ流れの行・委任・委任の使った時刻）
 
 export const idp = z.enum(["google", "github"]);
 
@@ -79,6 +79,19 @@ export const sessionRevocationRow = versionlessRow(1, {
 export type SessionRevocationRow = z.infer<typeof sessionRevocationRow>;
 export const sessionRevocationKey = (row: SessionRevocationRow): RowKey => ({ pk: `COGNITO#${row.cognito_sub}`, sk: `REVOKED#${row.session_id}` });
 
+// 使った認可コードの印の行（GHCODE#<認可コードの SHA-256> / GHCODE。docs/design/data.md の「使った認可コードの行」）。
+// GitHub のサインインの仲介が、GitHub との交換に成功した認可コードを無いときだけ書き、同じコードの 2 回目の交換を拒む。
+// TTL で消える（version を持たない）。認可コードの値そのものは持たず、SHA-256 の 16 進を持つ。
+// expire_at は used_at に GITHUB_CODE_KEEP_MS を足した時刻を expireAtSeconds で秒にした値
+export const GITHUB_CODE_KEEP_MS = 15 * 60 * 1000;
+export const githubCodeRow = versionlessRow(1, {
+  code_sha256: sha256Hex,
+  used_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type GithubCodeRow = z.infer<typeof githubCodeRow>;
+export const githubCodeKey = (row: GithubCodeRow): RowKey => ({ pk: `GHCODE#${row.code_sha256}`, sk: "GHCODE" });
+
 // ログインをつなぐ流れの状態。open: 交換の前・verified: 交換して照らし、利用者の確かめを待つ・used: 結んだ
 export const loginLinkState = z.enum(["open", "verified", "used"]);
 
@@ -148,6 +161,7 @@ export const loginCodec = rowCodec({ latest: { version: 1, schema: loginRow }, w
 export const loginSubjectCodec = rowCodec({ latest: { version: 1, schema: loginSubjectRow }, writeVersion: 1, repair: repairIdentity({ version: true }), keyOf: loginSubjectKey });
 export const cognitoSubjectCodec = rowCodec({ latest: { version: 1, schema: cognitoSubjectRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: cognitoSubjectKey });
 export const sessionRevocationCodec = rowCodec({ latest: { version: 1, schema: sessionRevocationRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: sessionRevocationKey });
+export const githubCodeCodec = rowCodec({ latest: { version: 1, schema: githubCodeRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: githubCodeKey });
 export const loginLinkCodec = rowCodec({ latest: { version: 1, schema: loginLinkRow }, writeVersion: 1, repair: repairIdentity({ version: true }), keyOf: loginLinkKey });
 export const delegationCodec = rowCodec({ latest: { version: 1, schema: delegationRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: delegationKey });
 export const delegationUsedCodec = rowCodec({ latest: { version: 1, schema: delegationUsedRow }, writeVersion: 1, repair: repairIdentity({ version: true }), keyOf: delegationUsedKey });

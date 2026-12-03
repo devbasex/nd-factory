@@ -7,7 +7,7 @@ import { destinationKind, noticeKind } from "../src/rows/notices.ts";
 import { segmentResult, sprintState } from "../src/rows/sprints.ts";
 import { seatRole } from "../src/rows/teams.ts";
 import { usageKind } from "../src/rows/usage.ts";
-import { idp, loginLinkState } from "../src/rows/users.ts";
+import { GITHUB_CODE_KEEP_MS, idp, loginLinkState } from "../src/rows/users.ts";
 import { defineTables, type RowSpec, TABLE_PURPOSES, TABLES, type TableSpec, TableSpecError } from "../src/tables.ts";
 import { AT, id, LANE, PRJ, ROW_CASES, USR } from "./fixtures/rows.ts";
 
@@ -34,8 +34,8 @@ const DETAIL_ROWS = [
   "idempotency",
 ];
 const OVERALL_ROWS = ["login_subject", "project", "assignment", "lane", "approval", "audit"];
-// 認証（Cognito の sub から利用者を引く読み手・サインアウトしたセッションを断つ・ログインをつなぐ流れ）のために足した行。19 の行に数えない
-const AUTH_ROWS = ["cognito_subject", "session_revocation", "login_link"];
+// 認証（Cognito の sub から利用者を引く読み手・サインアウトしたセッションを断つ・ログインをつなぐ流れ・GitHub のサインインの仲介が使った認可コードの印）のために足した行。19 の行に数えない
+const AUTH_ROWS = ["cognito_subject", "session_revocation", "login_link", "github_code"];
 // 行の書き手の設計（#109）の決定 10 で足した行（委任の使った時刻）。19 の行に数えない
 const WRITER_ROWS = ["delegation_used"];
 // 作った後に書き換えるため、行の書き手の設計の決定 2 で version を持たせた行の種類
@@ -271,6 +271,24 @@ describe("行の形（受け入れ条件 8）", () => {
     }
   });
 
+  it("使った認可コードの印の行は認可コードの SHA-256 から鍵を組み、使った時刻と TTL を必須にする（#86）", () => {
+    const c = ROW_CASES["github_code"];
+    if (c === undefined) throw new Error("github_code が無い");
+    expect(keyOf("github_code", c.sample)).toEqual({ pk: `GHCODE#${String(c.sample["code_sha256"])}`, sk: "GHCODE" });
+    expect(TABLES.users.rows.find((r) => r.name === "github_code")?.writes).toBe("append");
+    const validate = ajv.compile(z.toJSONSchema(c.schema));
+    const rejected = ["code_sha256", "used_at", "expire_at"].map((column) => without(c.sample, column));
+    // 64 桁の 16 進でない値（認可コードそのもの・桁の違い・大文字）
+    rejected.push(...["code-acme", "a".repeat(63), "a".repeat(65), "A".repeat(64), "g".repeat(64)].map((code_sha256) => ({ ...c.sample, code_sha256 })));
+    rejected.push({ ...c.sample, used_at: "2026-11-17T12:04:05+09:00" });
+    for (const row of rejected) {
+      expect(c.schema.safeParse(row).success).toBe(false);
+      expect(validate(row)).toBe(false);
+    }
+    // 印は 15 分残す
+    expect(GITHUB_CODE_KEEP_MS).toBe(15 * 60 * 1000);
+  });
+
   it("委任の行は最後に使った時刻を持たず（読むと落とす）、委任の使った時刻の行が利用者と委任から鍵を組む", () => {
     const delegation = ROW_CASES["delegation"];
     const used = ROW_CASES["delegation_used"];
@@ -292,7 +310,7 @@ describe("行の形（受け入れ条件 8）", () => {
     expect(TABLES.users.rows.find((r) => r.skPattern?.test(keyOf("delegation", delegation.sample).sk ?? "") === true)?.name).toBe("delegation");
   });
 
-  it.each(["idempotency", "github_token", "audit", "session_revocation", "login_link"])("%s: TTL の列は 10 桁の秒の整数だけを通す", (name) => {
+  it.each(["idempotency", "github_token", "audit", "session_revocation", "login_link", "github_code"])("%s: TTL の列は 10 桁の秒の整数だけを通す", (name) => {
     const c = ROW_CASES[name];
     if (c === undefined) throw new Error(`${name} が無い`);
     const validate = ajv.compile(z.toJSONSchema(c.schema));
@@ -389,7 +407,7 @@ describe("TABLES", () => {
 
   it("TTL の列を持つ表の、TTL の列を持つ行が詳細設計と一致する", () => {
     const holders = Object.values(TABLES).flatMap((t) => t.rows.filter((r) => "expire_at" in (ROW_CASES[r.name]?.schema as z.ZodObject).shape).map((r) => r.name));
-    expect(holders.sort()).toEqual(["audit", "github_token", "idempotency", "login_link", "session_revocation"]);
+    expect(holders.sort()).toEqual(["audit", "github_code", "github_token", "idempotency", "login_link", "session_revocation"]);
   });
 
   const base = Object.values(TABLES);
