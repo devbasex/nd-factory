@@ -8,6 +8,7 @@
 
 | 語 | 意味 |
 | --- | --- |
+| 仲介 | GitHub のサインインの仲介。利用者プールに対して OIDC の IdP として振る舞い、裏で GitHub の OAuth を呼ぶ関数である。利用者プールは GitHub を OIDC の IdP として直に受けられないため、間に置く |
 | 枠 | 署名の鍵の名前。設定のファイルの `login.github.signing_keys` に 1〜2 個並べ、枠ごとに KMS の鍵が 1 本ある。署名に使うのは `active_signing_key` の枠だけである |
 | 印 | GitHub との交換に成功した認可コードを記録する `db-users` の行（`GHCODE#` の行）。同じ認可コードの 2 回目の交換を拒むために書く |
 | ポート | 処理が外の資源（GitHub・KMS の署名・印の行）を呼ぶための型。中身の実装は入口が渡し、テストでは差し替える |
@@ -42,7 +43,7 @@ infra/setup/
 
 依存の向きは次のとおりで、循環は無い。構成要素どうしの関係は設計書の「構成要素」の配置の図が持ち、ここでは描き直さない。
 
-- 入口（`entries/github-idp-fn.ts`）だけが、ポートの実装（`github-client.ts`・`kms-signer.ts`・`code-marks.ts`）を作る。作った中身は、処理（`index.ts` と端点の 3 ファイル）へ渡す
+- 入口（`entries/github-idp-fn.ts`）だけが、ポートの実装（`github-client.ts`・`kms-signer.ts`・`code-marks.ts`）を作る。作った中身は、処理（`index.ts` と、ポートを使う端点の 3 ファイル `token.ts`・`userinfo.ts`・`keys.ts`）へ渡す。`authorize.ts` はポートを使わない
 - 端点の処理は `ports.ts` の型だけを読み、AWS の SDK と外の呼び出しの部品を直に読まない
 - `modules/github-idp/` が依存するのは、`packages/core` と `packages/contracts`（行の形）だけである。`packages/core` から読むのは `outbound`・`log`・`conditional-write`・`db`・`clock`・`dispatch` の `decodeHttpBody` である。`apps/api` のほかのモジュールは読まない
 - `infra` が `packages/contracts` から読むのは、設定の形と表の仕様（`ServiceTable` を通す）だけである
@@ -405,7 +406,7 @@ github: z.strictObject({
 - `addGithubIdp`
   - 事後条件:
     - 枠ごとに KMS の鍵（`KeySpec.RSA_2048`・`KeyUsage.SIGN_VERIFY`・`RemovalPolicy.DESTROY`）が 1 本ある。構成の ID は `GithubSigningKey-<枠>` にし、枠の名前が同じ間は同じ鍵を保つ
-    - 仲介の関数の権限は、`active_signing_key` の鍵の `kms:Sign`、すべての枠の鍵の `kms:GetPublicKey`、`db-users` の `dynamodb:PutItem` だけである。秘密の値の置き場の権限を持たない
+    - 仲介の関数の権限は、`active_signing_key` の鍵の `kms:Sign`、すべての枠の鍵の `kms:GetPublicKey`、`db-users` の `dynamodb:PutItem` だけである。秘密の値の置き場の権限を持たない。GitHub の client secret は、利用者プールが token の要求の本文に載せて送ってくる（利用者プールは秘密の値の置き場の動的参照で値を受ける）。仲介はそれを GitHub との交換にそのまま渡すだけなので、読む権限が要らない
     - 5 つの経路は仲介の関数へつながり、認可を付けない
     - IdP `github` の `clientSecret` は動的参照の文字列で、値を持たない。文字列は `SecretValue.secretsManager(secret.secretArn).unsafeUnwrap()` で作る
     - IdP `github` は `endpoints` に 4 つの URL を明示する。`attributeRequestMethod` は `GET`、`scopes` は `["openid"]` にする。`attributeMapping` は `email` と `emailVerified` の 2 つにする
@@ -457,7 +458,7 @@ github: z.strictObject({
 | `APP_BOUNDARY` | `kms:Sign`・`kms:GetPublicKey` | この設置のリージョンの鍵（`key/*`）。この設置のタグが付いた鍵だけ。`appPermissionsBoundary` は、CloudFront のディストリビューションの許可に付けているのと同じ、資源のタグ（`aws:ResourceTag`）の条件をこの許可にも付ける |
 
 - 鍵の ARN は名前で限れないので、タグで限る。タグは、これまでどおりスタックの `applyTags` がスタックのすべての資源に付けるので、鍵にも付く（`applyTags` は変えない）
-- 操作をワイルドカードで書くのは、実行の方針を管理ポリシーの上限の 6,144 文字に収めるためである。設定の名前とリージョン名が最長の場合、今は 5,972 文字で、上の形なら 6,089 文字になる（2026-12-03 に手元で長さを数えた）
+- 操作をワイルドカードで書くのは、実行の方針を管理ポリシーの上限の 6,144 文字に収めるためである。接頭辞（prefix）・環境の名前（environment）・リージョン名がそれぞれ許される最長の値の場合、今は 5,972 文字で、上の形なら 6,089 文字になる（2026-12-03 に手元で長さを数えた）
 - 単体テストは `infra/test/app-bootstrap-template.test.ts` に置く。今の照合はテスト用の設定（`login.github` が無い）で合成するので、`login.github.client_id` を書いた設定の合成でも照合する
 
 | 対象 | 正常 | 境界値 | 異常 |
