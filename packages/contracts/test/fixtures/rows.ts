@@ -16,6 +16,8 @@ import {
   delegationRow,
   delegationUsedKey,
   delegationUsedRow,
+  githubCodeKey,
+  githubCodeRow,
   loginKey,
   loginLinkKey,
   loginLinkRow,
@@ -73,6 +75,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: sessionRevocationKey,
     overwrite: false,
     sample: { schema_version: 1, incarnation: INC, cognito_sub: UUID, session_id: "session-1", revoked_at: AT, expire_at: 1797595445 },
+  },
+  github_code: {
+    schema: githubCodeRow,
+    keyOf: githubCodeKey,
+    overwrite: false,
+    sample: { schema_version: 1, incarnation: INC, code_sha256: SHA, used_at: AT, expire_at: 1795000000 },
   },
   login_link: {
     schema: loginLinkRow,

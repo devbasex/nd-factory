@@ -153,6 +153,31 @@ describe("AppStack のログインの資源（client_id なし）", () => {
   });
 });
 
+// GitHub の設定（login.github）を入れない設置は Google だけを合成する（#86 の受け入れ条件 18・19）。
+// ログインの資源の一覧は直の子の L2 だけを見るので、ここは合成の結果のすべての資源を照合する
+describe.each([
+  ["client_id なし", BASE_SETTINGS, []],
+  ["client_id あり", withClientId(BASE_SETTINGS), ["Google"]],
+])("AppStack の login.github の無い設定（%s）", (_name, settings, providers) => {
+  let all: CfnResource[];
+  beforeAll(() => {
+    all = Object.values(build(settings).resources);
+  });
+
+  const ofType = (type: string) => all.filter((r) => r.Type === type);
+
+  it("利用者プールの IdP は Google のほかに無い", () => {
+    expect(ofType("AWS::Cognito::UserPoolIdentityProvider").map((r) => r.Properties?.ProviderName)).toEqual(providers);
+  });
+
+  it("GitHub の秘密の値の入れ物・署名の KMS の鍵・仲介の関数・仲介の経路を持たない", () => {
+    expect(ofType("AWS::SecretsManager::Secret").map((r) => r.Properties?.Name)).not.toContain("acme/test/github-oauth");
+    expect(ofType("AWS::KMS::Key")).toEqual([]);
+    expect(ofType("AWS::Lambda::Function").map((r) => r.Properties?.FunctionName)).not.toContain("acme-test-github-idp");
+    expect(ofType("AWS::ApiGatewayV2::Route").filter((r) => String(r.Properties?.RouteKey).includes("/idp/github/"))).toEqual([]);
+  });
+});
+
 describe("AppStack のログインの資源（client_id あり）", () => {
   let b: Built;
   beforeAll(() => {
