@@ -29,7 +29,7 @@ graph TD
 
 ## 文脈と制約
 
-- 利用者プールが外部の OIDC の IdP に求める条件は固定である。token の端点は `client_secret_post` の認証で受け、ID token は RSA などで署名し、`jwks_uri` で `kid` を公開し、端点は HTTPS で応答は 1 MB 以下にする（STD1）。利用者プールは ID token を検証した後に、受けた access token で userInfo を GET で呼ぶ（STD1）
+- 利用者プールが外部の OIDC の IdP に求める条件は固定である。token の端点は `client_secret_post` の認証で受け、ID token は RSA などで署名する。`jwks_uri` で `kid` を公開し、端点は HTTPS で応答は 1 MB 以下にする（STD1）。利用者プールは ID token を検証した後に、受けた access token で userInfo を GET で呼ぶ（STD1）
 - GitHub は利用者向けの OAuth で ID token を出さず、発見の文書は `email` の属性と userInfo の端点を持たない（STD4）
 - 秘密の値（GitHub の client secret・署名の秘密鍵）は、リポジトリ・合成したテンプレート・CI の記録・ログに置かない（[AGENTS.md](../AGENTS.md) の「秘密とインフラの値を置かない」）
 - AWS の資源は反映のパイプラインか設置のコマンドでだけ変える（MVV の P1）。署名の鍵の差し替えもこの経路で行う
@@ -56,7 +56,7 @@ graph LR
 - 仲介は、発見の文書・認可・token・userInfo・公開鍵の 5 つの端点を API の HTTP API の `/idp/github/` の下に持つ別の関数である。認可コードと access token は GitHub のものを通し、仲介は ID token への署名と属性の組み立てだけを足す。使った認可コードは、印を `db-users` に書いて 2 回目を拒む
 - ID token の主体（`sub`）は GitHub の数値の利用者 ID にし、メールアドレスとそれが検証済みかは GitHub の主のメールアドレスの値をそのまま渡す。利用者プールの `identities` には、IdP の名前 `github` と GitHub の数値の利用者 ID が入る
 - 署名の鍵は KMS の非対称の鍵で、設定のファイルの鍵の枠ごとにスタックが作る。差し替えは、枠を足す・署名に使う枠を移す・古い枠を外す、の 3 回の反映で行い、その間は新旧の公開鍵を公開し続ける
-- ログインをつなぐ流れで利用者プールが送る `prompt=login` を、仲介は GitHub の `prompt=select_account` に変えて渡し、GitHub のアカウントの選び直しの画面を出させる
+- ログインをつなぐ流れで利用者プールが送る `prompt=login` を、仲介は GitHub の `prompt=select_account` に変えて渡す。これで GitHub にアカウントの選び直しの画面を出させる
 
 ## 構成要素
 
@@ -139,7 +139,7 @@ erDiagram
 | `GET /idp/github/userinfo` | 利用者プール | `Authorization: Bearer <GitHub の token>` | 200。`sub`（GitHub の数値の利用者 ID の 10 進の文字列）・`email`・`email_verified`。主のメールアドレスが無ければ `sub` だけ | GitHub が token を拒んだ: 401 と `WWW-Authenticate: Bearer error="invalid_token"`。GitHub に届かない: 503 |
 | `GET /idp/github/jwks` | 利用者プール | 無し | 200。設定の鍵の枠すべての公開鍵の JWK（`kty: "RSA"`・`use: "sig"`・`alg: "RS256"`・`kid`）。`kid` は KMS の公開鍵（DER の SubjectPublicKeyInfo）の SHA-256 を base64url にした値で、鍵の資源の ID を公開しない | KMS に届かない: 503 |
 
-ID token は JWS の compact の形で、ヘッダーは `alg: "RS256"`・`typ: "JWT"`・`kid`（署名に使う枠の公開鍵の指紋）、本文は `iss`・`sub`・`aud`（GitHub の client ID）・`iat`・`exp`（`iat` の 5 分後）である。署名は KMS の `Sign`（`RSASSA_PKCS1_V1_5_SHA_256`）で作り、秘密鍵は KMS の外へ出ない。
+ID token は JWS の compact の形にする。ヘッダーは `alg: "RS256"`・`typ: "JWT"`・`kid`（署名に使う枠の公開鍵の指紋）である。本文は `iss`・`sub`・`aud`（GitHub の client ID）・`iat`・`exp`（`iat` の 5 分後）である。署名は KMS の `Sign`（`RSASSA_PKCS1_V1_5_SHA_256`）で作り、秘密鍵は KMS の外へ出ない。
 
 設定のファイルに足すキーは次のとおりである。`login.github` が無い設置は、今と同じく Google だけを合成する。
 
@@ -149,7 +149,12 @@ ID token は JWS の compact の形で、ヘッダーは `alg: "RS256"`・`typ: 
 | `login.github.signing_keys` | 文字列の配列（1〜2 個、各 `^[a-z0-9]{1,16}$`、重ならない） | 必須 | 署名の鍵の枠の名前。枠ごとに KMS の鍵を 1 本作る |
 | `login.github.active_signing_key` | 文字列 | 必須 | 署名に使う枠。`signing_keys` のどれかでなければ設定の検証で止める |
 
-利用者プールの OIDC の IdP `github` は、`client_id` に GitHub の client ID、`client_secret` に `github-oauth` の動的参照、4 つの端点の URL を明示し（発見の文書を読ませない）、属性の対応づけを `email` → `email`・`email_verified` → `email_verified` にする。`scope` は `openid` だけにする（GitHub へ求める範囲は仲介が決める）。
+利用者プールの OIDC の IdP `github` は次のとおりに作る。
+
+- `client_id` は GitHub の client ID、`client_secret` は `github-oauth` の動的参照にする
+- 4 つの端点の URL を明示し、発見の文書を読ませない
+- 属性の対応づけは `email` → `email`・`email_verified` → `email_verified` にする
+- `scope` は `openid` だけにする。GitHub へ求める範囲は仲介が決める
 
 互換性: 既存の操作・行の形・画面の設定の値は変えない。設定のファイルは任意のキーを足すだけで、今の設定のファイルはそのまま通る。
 
@@ -241,7 +246,12 @@ E8（画面の `sessions.create`・`logins.create` と、API が `identities` �
 ### 決定 4: 秘密鍵を誰も取り出せないよう、署名の鍵を KMS の非対称の鍵にし、設定のファイルの枠ごとにスタックが作る
 
 - **質問**: ID token の署名の鍵をどこに置き、どう差し替えるか
-- **選んだ案**: 鍵は KMS の `RSA_2048`・`SIGN_VERIFY` の鍵にし、設定のファイルの `login.github.signing_keys` の枠ごとにアプリのスタックが 1 本作る。仲介の関数には、`active_signing_key` の鍵の `kms:Sign` と、すべての枠の鍵の `kms:GetPublicKey` だけを許す。公開鍵の端点はすべての枠の公開鍵を返す。差し替えは次の 3 回の反映で行う。(1) 新しい枠を `signing_keys` に足して反映する（公開鍵が 2 つになる）。(2) 1 時間以上おいて `active_signing_key` を新しい枠にして反映する。(3) ID token の寿命（5 分）より長くおいて古い枠を外して反映する（古い鍵は KMS の削除の予定に入る）。どの段でも、利用者プールが受ける ID token の `kid` の公開鍵は公開されているので、差し替えの間もサインインは通る
+- **選んだ案**: 鍵は KMS の `RSA_2048`・`SIGN_VERIFY` の鍵にし、設定のファイルの `login.github.signing_keys` の枠ごとにアプリのスタックが 1 本作る。仲介の関数には、`active_signing_key` の鍵の `kms:Sign` と、すべての枠の鍵の `kms:GetPublicKey` だけを許す。公開鍵の端点はすべての枠の公開鍵を返す。差し替えは次の 3 回の反映で行う。
+  1. 新しい枠を `signing_keys` に足して反映する（公開鍵が 2 つになる）
+  2. 1 時間以上おいて `active_signing_key` を新しい枠にして反映する
+  3. ID token の寿命（5 分）より長くおいて古い枠を外して反映する（古い鍵は KMS の削除の予定に入る）
+
+  どの段でも、利用者プールが受ける ID token の `kid` の公開鍵は公開されているので、差し替えの間もサインインは通る
 - 採らなかった案: 秘密鍵を秘密の値の置き場に置く（鍵を作る人と関数のメモリを鍵が通り、取り出せる。鍵 1 本の費用は 0.40 ドルで安いが、手元のマシンの設計の決定 166 と同じ理由で採らない）
 - 採らなかった案: 合成のときに鍵を作って関数に束ねる（鍵が合成の出力に入る。LIB1 の形）
 - 採らなかった案: HMAC で client secret を鍵にして署名する（利用者プールの条件は `jwks_uri` で `kid` を公開することを求め、共有の鍵は公開できない。差し替えが GitHub の client secret の作り直しと結び付く）
@@ -289,7 +299,7 @@ E8（画面の `sessions.create`・`logins.create` と、API が `identities` �
 ## 影響と危険
 
 - **働く範囲**: このリポジトリの API・インフラ・全体の設計と運用の文書。自分で設置する人には、`login.github` を書いた設置にだけ、仲介の関数・経路・KMS の鍵・OIDC の IdP が入る。書かない設置の合成の結果は変わらない
-- **プロジェクトごとに違うもの**: GitHub の client ID と鍵の枠の名前は設定のファイルで受け、client secret は秘密の値の置き場 `<prefix>/<environment>/github-oauth` から受ける。発行者の URL と利用者プールの戻り先は、スタックが API の端点とログインのドメインから作る
+- **プロジェクトごとに違うもの**: GitHub の client ID と鍵の枠の名前は設定のファイルで受ける。client secret は秘密の値の置き場 `<prefix>/<environment>/github-oauth` から受ける。発行者の URL と利用者プールの戻り先は、スタックが API の端点とログインのドメインから作る
 - **当たるモード**: GitHub を選んだサインインと、GitHub のログインをつなぐ流れ
 
 | 壊れうる箇所・重なる変更 | 扱い |
@@ -358,6 +368,7 @@ E8（画面の `sessions.create`・`logins.create` と、API が `identities` �
 | ライブラリとサービス | 調べる | 仲介を自前で作る前に、既存のラッパー・OIDC の提供者・鍵のサービスを使えるかを決める |
 
 ### 標準・仕様
+
 | # | 標準・仕様 | 何を定めているか | 設計への反映 | 出典 |
 | --- | --- | --- | --- | --- |
 | STD1 | 利用者プールの OIDC の IdP の条件と流れ | IdP は `client_secret_post` を受ける（`client_secret_basic` は使わない）。端点は HTTPS で、ポートは 80 か 443。ID token は HMAC・ECDSA・RSA で署名し、`jwks_uri` で `kid` を公開する。応答は 1 MB 以下。端点は発見の文書からか手で指定する。利用者プールは認可コードを交換し、`jwks_uri` の鍵で ID token の署名を検証して `iss`・`aud`・`exp` を照合し、受けた access token で userInfo を呼んで属性へ写す。`sub` は利用者名へ写す。5 分で終わらない認証は取り消す | token の端点の認証の形と access token の通し方（決定 2）、`sub` を主体にする（決定 3）、RS256 と `kid`（決定 4）、端点の明示（決定 6） | https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-oidc-idp.html ・ https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-oidc-flow.html （2026-12-03） |
