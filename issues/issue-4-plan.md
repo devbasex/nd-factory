@@ -16,7 +16,7 @@
 | --- | --- | --- |
 | 契約 | `packages/contracts/src/operations/users.ts`・`operations/teams.ts`・`rows/users.ts`・`rows/teams.ts`・`web-config.ts` | 18 操作の入出力と理由のコード、メールの正規形 `emailLabel`、ログインの組・招待・利用者の行の列、サインインに出す IdP の一覧 `idps`。生成物は `npm run generate` で作り直す。`users-api.ts` は切り替えの単位で削除する |
 | 認証の部品と振り分け | `packages/core/src/auth/authenticate.ts`・`verify-login-link.ts`・`packages/core/src/dispatch/types.ts`・`dispatch.ts` | Cognito の管理ポートの型と結ぶ主体の 2 項目、つなぐログインの照合 `verifyLoginToLink`、外へ働きかける直前のリクエスト元の照合に書き込みを足せる形 |
-| 利用者の処理 | `apps/api/src/modules/users/` | 利用者の 7 操作、認証の読み手、Cognito の管理の包み、5 つの書き込みの組み立て（外しの借りを含む） |
+| 利用者の処理 | `apps/api/src/modules/users/` | 利用者の 7 操作、認証の読み手、Cognito の管理の包み、6 つの書き込みの組み立て（外しの借りと、借りだけの外しを含む） |
 | チームの処理 | `apps/api/src/modules/teams/` | チーム・席・招待の 11 操作と、持ち主・招待の状態・メールの照合の判定 |
 | API の起点 | `apps/api/src/entries/api-fn.ts` | 18 のハンドラーと本物の読み手をつなぐ。`users-handler.ts`・`user-store.ts` は切り替えの単位で削除する |
 | 反映の検査 | `infra/lib/deploy-guard.ts`・`pipeline-stack.ts`・`settings-file.ts`・`naming.ts`・`infra/setup/nd-setup.ts`、`packages/contracts/src/settings.ts`・`exit-codes.ts`・`packages/contracts/data/exit-codes.json` と生成物 | 既にある `db-users` を作り直す反映の前の検査を、反映のパイプラインと `nd-setup deploy` の両方に入れる。書き込みを止める設定の値 |
@@ -34,7 +34,7 @@
 ### Task 1: 18 操作の入出力・理由のコード・行の定義を契約に足す
 
 - **対象ファイル:** `packages/contracts/src/operations/users.ts`、`operations/teams.ts`、`rows/users.ts`、`rows/teams.ts`、`web-config.ts`、`packages/contracts/test/` の 3 ファイル
-- **変更内容:** 詳細設計書の「操作の定義と行の定義」のとおり。`emailLabel`、ログインの組の `account_label`・`email_verified`、利用者の行の `unlink_lease`、招待の `email`、6 つの理由のコード、`idps` を足し、`npm run generate` で生成物を作り直す。`users-api.ts` はまだ消さない（画面の `users-client.ts` と API の `users-handler.ts` が読んでいるため。Task 11 で消す）
+- **変更内容:** 詳細設計書の「操作の定義と行の定義」のとおり。`emailLabel`、ログインの組の `account_label`・`email_verified`、利用者の行の `unlink_lease`、招待の `email`、7 つの理由のコード、`idps` を足し、`npm run generate` で生成物を作り直す。`users-api.ts` はまだ消さない（画面の `users-client.ts` と API の `users-handler.ts` が読んでいるため。Task 11 で消す）
 - **満たす受け入れ条件:** 23・25・26
 - **進め方:** 失敗するテスト（時刻帯の無い日時を拒む・33 字の呼び名を拒む）→ 通す最小実装 → 整理
 
@@ -55,16 +55,16 @@
 ### Task 4: 利用者の設定と、ログインをつなぐ・外す操作を作る
 
 - **対象ファイル:** `apps/api/src/modules/users/` の `writes.ts`・`profile.ts`・`link.ts`・`unlink.ts`・`index.ts`、`apps/api/test/modules/users.test.ts`
-- **変更内容:** `buildUnlinkLease`・`buildUnlink`・`usersGetHandler`・`usersUpdateHandler`・`loginLinksCreateHandler`・`loginsCreateHandler`・`loginsDeleteHandler`・`createUserHandlers`
+- **変更内容:** `buildUnlinkLease`・`buildUnlink`・`buildLeaseRelease`・`usersGetHandler`・`usersUpdateHandler`・`loginLinksCreateHandler`・`loginsCreateHandler`・`loginsDeleteHandler`・`createUserHandlers`
 - **満たす受け入れ条件:** 9・10・13・14・15・16・17・18・22・24
-- **進め方:** 失敗するテスト（外しの借りの行が生成した行の契約を通り、`expires_at` を数値にすると落ちる・並んだ 2 つの外しで 1 つ残り、外せなかった側は Cognito を呼ばず、残したログインの token で認証が通る・対象の照合に外れると Cognito を呼ばない・Cognito の失敗は 503 で行が変わらない・借りの残り時間が `COGNITO_CALL_TIMEOUT_MS` 以下なら `AdminDeleteUser` を呼ばずに 503・1 つ目の外しが Cognito の利用者を消した後に止まり、借りの期限の後に 2 つ目の外しを送ると、1 つ目を復旧して 409 `last_login` になり、2 つ目の Cognito の利用者を消さない）→ 通す最小実装 → 整理
+- **進め方:** 失敗するテスト（外しの借りの行が生成した行の契約を通り、`expires_at` を数値にすると落ちる・並んだ 2 つの外しで 1 つ残り、外せなかった側は Cognito を呼ばず、残したログインの token で認証が通る・対象の照合に外れると Cognito を呼ばない・Cognito の失敗は 503 で行が変わらない・1 つ目の外しが Cognito の利用者を消した後に止まり、借りの期限の後に 2 つ目の外しを送ると、1 つ目を復旧して 409 `last_login` になり、2 つ目の Cognito の利用者を消さない・1 つ目の外しの `AdminDeleteUser` が応答しないまま止まり、Cognito に利用者が残っていても、借りに削除を送った印があれば 2 つ目の Cognito の利用者を消さない・借りを置き換えられた後の 1 つ目の外しは `AdminDeleteUser` を呼ばない・1 つ目の利用者が消えた後に同じ IdP のアカウントで入り直して付け替えが済んでいれば、復旧は付け替えたログインを消さずに借りだけを外す・復旧の書き込みが `requester_mismatch` なら読み直さずに 409 `state_mismatch`、`extra_conflict` が続けば `DISPATCH_REBUILD_LIMIT` 回で 503）→ 通す最小実装 → 整理
 
 ### Task 5: チーム・席・招待の 11 操作を作る
 
 - **対象ファイル:** `apps/api/src/modules/teams/` の 6 ファイル、`apps/api/test/modules/teams.test.ts`
 - **変更内容:** 詳細設計書「チームのモジュール」の 4 つの判定と 11 のハンドラーと席の読み手
 - **満たす受け入れ条件:** 27〜35（番号ごとに 27・28・29・30・31・32・33・34・35）
-- **進め方:** 失敗するテスト（2 人が互いを外しても 1 人残り、先に外された側は認可で止まる・招待のリンクだけでは席が作れない・利用者プールの今のメールが違えば受けられない・サインインから 5 分を過ぎた token は招待を読む前に `reauth_required` で席を作らない・期限の直前に始めて処理の途中で期限をまたぐ受諾は席を作らない・最初の認可の後に持ち主の席を失った人の招待の作成と取り下げは確定しない・席を外した直後の席の読み手が古い席を返さない）→ 通す最小実装 → 整理
+- **進め方:** 失敗するテスト（2 人が互いを外しても 1 人残り、先に外された側は認可で止まる・招待のリンクだけでは席が作れない・利用者プールの今のメールが違えば受けられない・サインインから 5 分を過ぎた token は招待を読む前に `reauth_required` で席を作らない・期限の直前に始めて処理の途中で期限をまたぐ受諾は席を作らず 409 `invitation_expiring` を返す・一覧で `pending` の招待は、期限を過ぎるまで受ける側でも `invitation_expired` にならない・最初の認可の後に持ち主の席を失った人の招待の作成と取り下げは確定しない・席を外した直後の席の読み手が古い席を返さない）→ 通す最小実装 → 整理
 
 ### Task 6: API の起点へ 18 の処理をつなぐ
 
@@ -76,9 +76,9 @@
 ### Task 7: 既にある db-users を作り直す反映の前の検査を、両方の反映の経路に入れる
 
 - **対象ファイル:** `infra/lib/deploy-guard.ts`、`pipeline-stack.ts`、`settings-file.ts`、`naming.ts`、`infra/setup/nd-setup.ts`、`infra/test/` の 5 ファイル、`packages/contracts/src/settings.ts`、`packages/contracts/src/exit-codes.ts`、`packages/contracts/data/exit-codes.json`、`packages/contracts/test/settings.test.ts`・`exit-codes.test.ts`、生成物（`packages/contracts/schema/settings.schema.json`・`infra/settings.example.json`・`docs/operations/setup.md` の終了コードの表）
-- **変更内容:** 詳細設計書「アプリのスタックと反映の検査」の `protectedUsersTableOf`・`usersTableRecreated`・`checkUsersTableEmpty`・`guardUsersTable`。反映のパイプラインの `runDeployGuard` と、自分で設置する人の `nd-setup deploy`（`runDeploy`）が同じ `guardUsersTable` を打つ。どちらの経路も、アプリのスタックの反映を、変更セットを作るだけの `cdk deploy` → その変更セットの削除・置き換えの判定と検査 → 同じ変更セットの実行、の順に変える（置き換えの判定を CloudFormation に任せるため）。設定の値 `usersTableFrozen` は、設定のスキーマの正本（`packages/contracts/src/settings.ts` の `parseSettings`）に足し、`settings-file.ts` は読んだ値を渡すだけにする。`nd-setup deploy` の新しい終了コード `USERS_TABLE_GUARD` は、終了コードの正本（`packages/contracts/data/exit-codes.json`）と `exit-codes.ts` の名前の一覧に足す。どちらも `npm run generate` で生成物を作り直してコミットする（MVV Value 13）。保護の印の定数、反映のロールの読み取りの権限を足す。スタックの表と関数はまだ変えない（反映済みのテンプレートに印の付いた表が無いので、検査は通る）
+- **変更内容:** 詳細設計書「アプリのスタックと反映の検査」の `protectedUsersTableOf`・`usersTableRecreated`・`checkUsersTableEmpty`・`guardUsersTable`・`runUsersTableGuard`。反映のパイプライン（`deployBuildSpec` と `main`）と、自分で設置する人の `nd-setup deploy`（`runDeploy`）が同じ `guardUsersTable` を打つ。どちらの経路も、アプリのスタックの反映を、既存の検査 → 変更セットを作るだけの `cdk deploy` → その変更セットの削除・置き換えの判定と検査 → 同じ変更セットの実行、の順に変える（置き換えの判定を CloudFormation に任せるため）。変更セットの作成でもアセットを公開するので、パイプラインの既存の `runDeployGuard` と `EXPECTED_DIGEST` の照合は、今までどおり変更セットを作る前に打つ。設定の値 `usersTableFrozen` は、設定のスキーマの正本（`packages/contracts/src/settings.ts` の `parseSettings`）に足し、`settings-file.ts` は読んだ値を渡すだけにする。`nd-setup deploy` の新しい終了コード `USERS_TABLE_GUARD` は、終了コードの正本（`packages/contracts/data/exit-codes.json`）と `exit-codes.ts` の名前の一覧に足す。どちらも `npm run generate` で生成物を作り直してコミットする（MVV Value 13）。保護の印の定数、反映のロールの読み取りの権限を足す。スタックの表と関数はまだ変えない（反映済みのテンプレートに印の付いた表が無いので、検査は通る）
 - **満たす受け入れ条件:** 45
-- **進め方:** 失敗するテスト（変更セットで `Replacement` が `True` か `Conditional` の表は、`ImportSourceSpecification` や属性の型の変更でも、書き込みを止めて空と確かめるまで止まる・変更の形を読めない変更セットも止まる・検査が投げると変更セットを実行しない・論理 ID と物理名を両方変えると止まる・表を消すと止まる・保護する表を特定できないと止まる・2 ページ目にだけ行があっても止まる・書き込みを止めていない作り直しは止まる・止める反映から関数のタイムアウトが過ぎていない作り直しは止まる・作り直しの反映で書き込みを再開する差分は止まる・検査の後に古くなった変更セットは実行しない・`nd-setup deploy` も止まって `cdk deploy` を呼ばない）→ 通す最小実装 → 整理
+- **進め方:** 失敗するテスト（変更セットで `Replacement` が `True` か `Conditional` の表は、`ImportSourceSpecification` や属性の型の変更でも、書き込みを止めて空と確かめるまで止まる・変更の形を読めない変更セットも止まる・検査が投げると変更セットを実行しない・論理 ID と物理名を両方変えると止まる・表を消すと止まる・保護する表を特定できないと止まる・2 ページ目にだけ行があっても止まる・書き込みを止めていない作り直しは止まる・止める反映から関数のタイムアウトが過ぎていない作り直しは止まる・作り直しの反映で書き込みを再開する差分は止まる・検査の後に古くなった変更セットは実行しない・印だけを外す反映は止まり、印を外す反映と表を置き換える反映を別々に打っても置き換えまで進まない・反映済みのテンプレートに印が無くても `db-users` の物理名の表があれば止まる・新設（`REVIEW_IN_PROGRESS` で変更がすべて `Add`）は反映済みのテンプレートを読まずに通り、既存のスタックのテンプレートを読めなければ止まる・`runDeployGuard` か要約値の照合に外れると変更セットを作らない・`nd-setup deploy` の検査が拒否した場合、準備済みの変更セットを実行せず `EXIT.USERS_TABLE_GUARD` を返す）→ 通す最小実装 → 整理
 
 ### Task 8: 画面のサインインを sessions.create の後に控えを置く形にする
 
@@ -107,9 +107,9 @@
 ### Task 11: スタックを api-fn の 18 の経路へ切り替え、骨組みの経路・関数・契約を削除する
 
 - **対象ファイル:** `infra/lib/app-stack.ts`、`naming.ts`、`infra/test/` の 3 ファイル、`packages/contracts/src/users-api.ts`（削除）、`packages/contracts/test/users-api.test.ts`（削除）、`apps/api/src/users-handler.ts`（削除）、`apps/api/src/user-store.ts`（削除）、`apps/api/test/users-handler.test.ts`（削除）、`apps/api/test/user-store.test.ts`（削除）
-- **変更内容:** `AppStack` に 4 つの表・`api-fn`・18 の経路・Cognito の管理の権限・保護の印・`usersTableFrozen` の受け渡しと、Cognito のアプリのクライアントの戻り先 `/me/logins/return`（ログインをつなぐ流れの戻り先。今の `callbackUrls` はルート URL だけで、つなぐ流れの戻りを Cognito が拒む）を足し、`users-api` の関数・`PUT /v1/users` の経路・HTTP API の JWT オーソライザーを外す。古い `accounts` の表の定義は残す。骨組みの契約・ハンドラー・保存の部品とそのテストを消す
+- **変更内容:** `AppStack` に 4 つの表・`api-fn`・18 の経路・Cognito の管理の権限・保護の印・`usersTableFrozen` の受け渡しを足す。Cognito は承認済みの[基盤の文書](../docs/design/platform.md)の Cognito の行に合わせる。アプリのクライアントの戻り先（`callbackUrls`）は、ルート URL・`/me/logins/return`（ログインをつなぐ流れの戻り先）・`/signed-out`（サインアウトの確認の戻り先）の 3 つにし、サインアウトの戻り先（`logoutUrls`）は `/signed-out` だけにする。今のスタックは旧 hosted UI のままなので、利用者プールのドメインを managed login（`ManagedLoginVersion` が 2）にし、アプリのクライアントに managed login のブランディング（`AWS::Cognito::ManagedLoginBranding`）を結ぶ。`prompt=login` などは managed login でだけ効く。Google の IdP の属性の対応づけに `email_verified` を足す（Cognito は対応づけていない検証の状態を未検証として扱い、招待の受諾が通らないため）。そのうえで、`users-api` の関数・`PUT /v1/users` の経路・HTTP API の JWT オーソライザーを外す。古い `accounts` の表の定義は残す。骨組みの契約・ハンドラー・保存の部品とそのテストを消す
 - **満たす受け入れ条件:** 8・42・43・46・50
-- **進め方:** 失敗するテスト（合成した `api-fn` の環境変数の名前が `apiEnvNames` とちょうど一致する。Task 6 のテストが、その名前だけで `sessions.create` の初回が成功することを確かめている・合成の差分に古い表を消す行が無い・経路が 18 で `PUT /v1/users` が無い・`db-users` と `api-fn` に保護の印がある・`api-fn` のタイムアウトが `IDEMPOTENCY_LEASE_MS` より短い・アプリのクライアントの戻り先が、通常のサインインのルート URL と連携の `/me/logins/return` の 2 つ）→ 通す最小実装 → 整理
+- **進め方:** 失敗するテスト（合成した `api-fn` の環境変数の名前が `apiEnvNames` とちょうど一致する。Task 6 のテストが、その名前だけで `sessions.create` の初回が成功することを確かめている・合成の差分に古い表を消す行が無い・経路が 18 で `PUT /v1/users` が無い・`db-users` と `api-fn` に保護の印がある・`api-fn` のタイムアウトが `IDEMPOTENCY_LEASE_MS` より短い・アプリのクライアントの戻り先が、ルート URL・`/me/logins/return`・`/signed-out` の 3 つで、サインアウトの戻り先が `/signed-out` の 1 つ・利用者プールのドメインの `ManagedLoginVersion` が 2・同じスタックのアプリのクライアントを参照する managed login のブランディングが 1 件・Google の IdP の属性の対応づけに `email` と `email_verified` がある）→ 通す最小実装 → 整理。反映の後に検証環境で、招待先と同じ検証済みの Google のアカウントでサインインした利用者が、招待を受けて席を作れることを確かめる
 
 ## レビューの単位
 
