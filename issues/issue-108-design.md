@@ -64,7 +64,7 @@ graph TD
 ### 決定 2: 3 つの長さの関係をコードに残すため、寿命を定数にして、行を残す長さを定数の和で作る
 
 - **質問**: 行を残す長さを、数の値で持つか、寿命の定数から作るか
-- **選んだ案**: `REFRESH_TOKEN_LIFETIME_MS`（30 日）・`ACCESS_TOKEN_LIFETIME_MS`（15 分）・`SESSION_REVOKED_KEEP_MARGIN_MS`（1 日）を新設する。既にある `SESSION_DELETE_EXPIRED_GRACE_MS` と合わせた 4 つの和を `SESSION_REVOKED_KEEP_MS` にする。単体テストが、和が 3 つの長さの和以上であることと、取り消しの行の `expire_at` が取り消しの時刻に `SESSION_REVOKED_KEEP_MS` を足した値であることを守る
+- **選んだ案**: `REFRESH_TOKEN_LIFETIME_MS`（30 日）・`ACCESS_TOKEN_LIFETIME_MS`（15 分）・`SESSION_REVOKED_KEEP_MARGIN_MS`（1 日）を新設する。既にある `SESSION_DELETE_EXPIRED_GRACE_MS` と合わせた 4 つの和を `SESSION_REVOKED_KEEP_MS` にする。単体テストが、`SESSION_REVOKED_KEEP_MS` が 2 つの寿命と猶予の和以上であることと、取り消しの行の `expire_at` が取り消しの時刻に `SESSION_REVOKED_KEEP_MS` を足した値であることを守る
 - 採らなかった案: 61 日の数の値を書く（寿命や猶予を変えたとき、行を残す長さだけが古いまま残り、同じ穴が再び入る。同じ値を 2 か所に持つ）
 - **代償**: 定数が 3 つ増える。アプリのクライアントの実際の設定と、定数の一致は、コードだけでは守れない（「未確認のまま残ること」）
 - 根拠: Value 13「重複と冗長を作らない」（MVV バージョン 4）
