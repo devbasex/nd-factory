@@ -1,4 +1,4 @@
-import { callHttp, type OutboundDeps, type OutboundResult } from "@nd-factory/core/outbound";
+import { callHttp, type OutboundDeps, type OutboundRequest, type OutboundResult } from "@nd-factory/core/outbound";
 import type { ExchangeResult, GithubPort, ReadResult } from "./ports.ts";
 
 // GitHub のポートの中身。交換・/user・/user/emails を callHttp で呼び、応答をポートの結果へ対応づける
@@ -43,40 +43,32 @@ function emailResultOf({ status, body }: OutboundResult): ReadResult<{ readonly 
 }
 
 export function createGithubClient(deps: OutboundDeps): GithubPort {
+  // GitHub への要求に共通の相手・方針・User-Agent を付けて callHttp を呼ぶ
+  const callGithub = (request: Omit<OutboundRequest, "peer" | "headers"> & { readonly headers: Record<string, string> }): Promise<OutboundResult> =>
+    callHttp({ ...request, headers: { ...request.headers, "user-agent": USER_AGENT }, peer: "github" }, "http-github", deps);
   const read = (path: string, accessToken: string): Promise<OutboundResult> =>
-    callHttp(
-      {
-        method: "get",
-        url: `${API_URL}${path}`,
-        headers: {
-          authorization: `Bearer ${accessToken}`,
-          accept: "application/vnd.github+json",
-          "x-github-api-version": "2022-11-28",
-          "user-agent": USER_AGENT,
-        },
-        idempotent: true,
-        peer: "github",
+    callGithub({
+      method: "get",
+      url: `${API_URL}${path}`,
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        accept: "application/vnd.github+json",
+        "x-github-api-version": "2022-11-28",
       },
-      "http-github",
-      deps,
-    );
+      idempotent: true,
+    });
   return {
     async exchangeCode({ code, clientId, clientSecret, redirectUri, codeVerifier }) {
       const form = new URLSearchParams({ client_id: clientId, client_secret: clientSecret, code, redirect_uri: redirectUri });
       if (codeVerifier !== undefined) form.set("code_verifier", codeVerifier);
       // 認可コードは 1 回だけ使えるため、冪等でない要求にする
-      const result = await callHttp(
-        {
-          method: "post",
-          url: TOKEN_URL,
-          headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded", "user-agent": USER_AGENT },
-          body: form.toString(),
-          idempotent: false,
-          peer: "github",
-        },
-        "http-github",
-        deps,
-      );
+      const result = await callGithub({
+        method: "post",
+        url: TOKEN_URL,
+        headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded" },
+        body: form.toString(),
+        idempotent: false,
+      });
       return exchangeResultOf(result);
     },
     readUser: async (accessToken) => userResultOf(await read("/user", accessToken)),
