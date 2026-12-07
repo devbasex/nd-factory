@@ -14,7 +14,7 @@
 
 ## 今の姿
 
-API の本文の決まり（[`docs/design/api.md` の「本文は配列」](../docs/design/api.md#本文は配列)）は、1 つの要求で同じ対象を 2 回指したら要求全体を 400 `duplicate_item` で拒否すると約束している。この検査は、HTTP の入口（`readHttpCall`）、MCP の入口（`dispatch` が `arguments.items` を検査する所）、画面のダミーの API（`packages/contracts/src/client.ts`）の 3 か所が、同じ関数 `bodyFaultOf`（`packages/contracts/src/request-body.ts`）を呼んで行う。
+API の本文の決まり（[`docs/design/api.md` の「本文は配列」](../docs/design/api.md#本文は配列)）は、1 つの要求で同じ対象を 2 回指したら要求全体を 400 `duplicate_item` で拒否すると約束している。この検査は、HTTP の入口（`readHttpCall`）、MCP の入口（`dispatch` が `arguments.items` を検査する所）、画面のダミーの API（画面の開発とテストで本物の API の代わりに応答を返す部品。`packages/contracts/src/client.ts`）の 3 か所が、同じ関数 `bodyFaultOf`（`packages/contracts/src/request-body.ts`）を呼んで行う。
 
 根本原因: `bodyFaultOf` は、アイテムから冪等キー（`idempotency_key`）だけを除いた残りの全体を正規化した JSON で比べる。操作の定義（`OperationDef`、`packages/contracts/src/operation.ts`）には、どの項目が対象を指し、どの項目が更新の値や照合の値かを示す項目が無い。そのため、対象を指す項目が同じでも、ほかの項目が 1 つでも違えば別の対象とみなされる。確定仕様（[`docs/specifications/contracts-and-core.md`](../docs/specifications/contracts-and-core.md)）も「冪等キーだけが違うアイテムも同じ内容とみなす」とだけ書き、対象の決まりを持たない。
 
@@ -42,7 +42,7 @@ API の本文の決まり（[`docs/design/api.md` の「本文は配列」](../d
 ## なぜ困るか
 
 - 同じログインを 2 回外す要求のように、同じ対象を 2 回指す要求を本文の検査で拒否できない。その結果、アイテムごとの処理の順と結果に頼ることになる。ログインを外す操作は、戻せない Cognito の操作（利用者のサインアウトと削除）を要求の中で呼ぶため、1 つ目のアイテムで外した後に 2 つ目のアイテムが別の失敗の理由を返すなど、利用者に分かりにくい結果になる
-- 「同じ対象」の決まりが 1 か所に無いと、各操作のハンドラーを書く課題（ログインの外し #4 ほか）がそれぞれ解釈し、操作ごとに振る舞いがばらつく
+- 「同じ対象」の決まりが 1 か所に無いと、各操作のハンドラーを実装する人（ログインを外す操作の課題 #4 ほか）が「同じ対象」をそれぞれに解釈し、操作ごとに振る舞いがばらつく
 
 ## 目的
 
@@ -66,12 +66,12 @@ API の本文の決まり（[`docs/design/api.md` の「本文は配列」](../d
 ## 前提
 
 - 前提 1: 読む操作（一覧・1 件の読み出し）も本文の検査の対象のままにし、同じ対象を 2 回読む要求も今と同じく 400 `duplicate_item` にする
-- 前提 2: 対象を見分ける項目が無い操作（作る前で ID が無い作成など）は、設計で決めた別の決まり（たとえば今と同じく冪等キーを除いた中身の全体）で判定する。どの決まりにするかは「未決」に置く
+- 前提 2: 対象を見分ける項目が無い操作（作る前で ID が無い作成など）は、設計で決める別の決まり（たとえば今と同じく冪等キーを除いた中身の全体）で判定する。どの決まりにするかは「未決」に置く
 
 ## 受け入れ条件
 
 - [ ] 1. スキーマの正本のすべての操作の定義について、同じ対象を見分ける決まりが決まっており、決まりの無い操作があると単体テストが落ちる
-- [ ] 2. `logins.delete` で、`idp` と `subject` が同じで `bound_auth_time` と冪等キーが違う 2 アイテムを HTTP で送ると、要求全体が 400 `duplicate_item` になり、どのアイテムも処理されない（Cognito を呼ばない）
+- [ ] 2. `logins.delete` で、`idp` と `subject` が同じで `bound_auth_time` と冪等キーが違う 2 アイテムを HTTP で送ると、要求全体が 400 `duplicate_item` になる。どのアイテムも、アイテムごとの処理（冪等キーの照合とハンドラー）へ進まない。そのため、ログインを外す操作のハンドラーが入った後も、この要求で Cognito は呼ばれない
 - [ ] 3. 2 と同じ 2 アイテムを MCP の `arguments.items` で送ると、要求全体が 400 `duplicate_item` のエラー（`isError: true`）になる
 - [ ] 4. 2 と同じ 2 アイテムを画面のダミーの API に送ると、HTTP と同じく要求全体が 400 `duplicate_item` になる
 - [ ] 5. ID で行を指す更新の操作で、同じ ID を指し、更新の値か読んだ版だけが違う 2 アイテムを送ると、要求全体が 400 `duplicate_item` になる
