@@ -60,7 +60,7 @@ graph TD
 
 ## データ構造
 
-行の形・鍵・書き込みは [データの文書](../docs/design/data.md) が決めており、この設計は表の中身を変えない。足す項目は 4 つである。DynamoDB の列 3 つ（ログインの組に 2 つ、招待に 1 つ）は、操作の定義と同じ `packages/contracts/src/rows/` に置き、端末の IndexedDB の項目 1 つ（`form_version`）は画面が持つ。
+行の形・鍵・書き込みは [データの文書](../docs/design/data.md) が決めており、この設計はデータの文書が決めた鍵と書き込みを変えない。この設計では、データの文書に無い項目を 4 つ足す。DynamoDB の列 3 つ（ログインの組に 2 つ、招待に 1 つ）は、操作の定義と同じ `packages/contracts/src/rows/` に置き、端末の IndexedDB の項目 1 つ（`form_version`）は画面が持つ。
 
 | 行 | 足す項目 | 意味 |
 | --- | --- | --- |

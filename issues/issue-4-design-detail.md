@@ -121,7 +121,7 @@ apps/web/src/
 | `sessionsCreateHandler` | 付け替えで読んだ行が変わった | 並んだ書き込み | `buildRelink` の条件の外れ | 呼び出し元へ返す | アイテムの 409 `state_mismatch` | 何も書かれない。送り直せる |
 | `createAuthReaders` | 表か利用者プールに届かない | 障害 | 読みの例外 | 呼び出し元へ返す（`authenticate` が `unavailable` にする） | リクエスト全体の 503 `unavailable` | 再実行できる |
 | `usersUpdateHandler` | 読んだ `version` が古い | 並んだ更新 | `replaceIfVersion` の条件の外れ | 呼び出し元へ返す | アイテムの 409 `version_mismatch` | 読み直して送り直す |
-| `loginsDeleteHandler` | 利用者プールの呼び出しの失敗 | 障害・権限 | `CognitoAdmin` の例外（`UserNotFoundException` を除く） | 止める（行を書かず例外を投げる） | リクエスト全体の 503 `unavailable` | 行は変わらない。同じ冪等キーで最初からやり直せる |
+| `loginsDeleteHandler` | 利用者プールの呼び出しの失敗 | 障害・権限 | `CognitoAdmin` の例外。ただし `globalSignOut`・`deleteUser` の `UserNotFoundException` は失敗にせず、済んだとして進む（[データの設計の「ログインを外す」](../docs/design/data.md)の手順 (3)） | 止める（行を書かず例外を投げる） | リクエスト全体の 503 `unavailable` | 行は変わらない。同じ冪等キーで最初からやり直せる |
 | `loginsDeleteHandler` | 最後のログイン | `login_count` が 1 | 利用者の行の読み | 呼び出し元へ返す | アイテムの 409 `last_login` | 何も変わらない |
 | `loginsDeleteHandler` | `AdminGetUser` が利用者を返さない・別の `sub` を返す | 利用者プールの利用者が先に消えた | 呼び出しの結果 | 失敗とせず続ける（残る 2 つを呼ばずに行を消す） | 成功 | 再実行しても同じ結果 |
 | `loginsDeleteHandler` | 確定のトランザクションが外れた | 並んだ書き込み | `onConflict: "rebuild"` | 再試行（`dispatch` が呼び直す。読み直した `login_count` で判定する） | 呼び直しの結果 | 呼び直しは `AdminGetUser` が利用者を返さず、Cognito を再び消さない |
@@ -407,7 +407,7 @@ apps/web/src/
 
 | 関数 | 出すもの | レベルまたは書き先 | 出さないもの |
 | --- | --- | --- | --- |
-| `checkUsersTableEmpty` | 通ったときの「検査を通った: `db-users` が空」・止めた理由の 1 行 | 反映の段の標準出力 | 表の名前・件数以外の行の値 |
+| `checkUsersTableEmpty` | 通ったときの「検査を通った: `db-users` が空」・止めた理由の 1 行 | 反映の段の標準出力 | 行の値（表の名前と件数は出す。それ以外の行の値は出さない） |
 
 ### 既存の部品の再利用
 
