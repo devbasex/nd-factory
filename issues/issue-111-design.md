@@ -53,7 +53,7 @@ graph TD
 
 この設計では、次のようにする。
 
-- 操作の定義に `sameTarget` を足す。値は、対象を指すアイテムの項目の名前の並びか、アイテムの全体で比べることを表す `"item"` のどちらかで、書く操作は省けない
+- 操作の定義に `sameTarget` を足す。値は、対象を指すアイテムの項目の名前の並びか、アイテムの全体で比べることを表す `"item"` のどちらかである。形の決まった書く操作は省けず、読む操作と形の未定の操作は省くと `"item"` になる
 - 既にある行を指す書く操作は、その行を指す項目（ID か、`logins.delete` の `idp` と `subject` のような組）を並べる。既にある行を指す項目を持たない作成と、読む操作と、形の未定の操作は `"item"` にする。名前が create でも既にある行を指す操作（`project_transfers.create`）は、その行を指す項目を並べる
 - 本文の検査は、2 つのアイテムの比べる値が同じなら 400 `duplicate_item` にする。決まりは操作の定義の 1 か所だけにあり、HTTP・MCP・画面のダミーの API はどれも同じ関数で判定する
 - 生成した OpenAPI の各操作に、同じ値を `x-same-target` として載せ、API と MCP を使う人と AI が決まりを読めるようにする
@@ -70,9 +70,11 @@ graph TD
 
 - 形の決まった書く操作が `sameTarget` を持たない
 - 並びが空か、同じ名前が 2 回あるか、名前が英小文字・数字・`_` の形でないか、`idempotency_key` を含む
-- 並びの名前が、アイテムの形に無い。アイテムの形が判別つきの union なら、どれか 1 つの枝にでも無ければ例外にする
+- 並びの名前が、アイテムの形に無い。アイテムの形が union（`z.union` か `z.discriminatedUnion`）なら、どれか 1 つの枝にでも無ければ例外にする
 - 読む操作が並びを持つ（読む操作は `"item"` だけ）
 - アイテムが照合の値 `version` を持つ操作が `"item"` を持つ（既にある行を指す書く操作で、照合の値だけが違う 2 つのアイテムを通さないため）
+
+例外にする場合の全部の一覧は、「どこを変えるか」の違反の表と、その下の段落にある。
 
 ### 比べる値
 
@@ -115,7 +117,7 @@ ID の項目を 1 つだけ並べた操作は、その ID が `<接頭辞>_<UUID
 
 ### 生成物
 
-`generated/openapi.json` の各操作（`paths.<ルート>.post`）に `x-same-target` を足す。値は `sameTarget` と同じ（項目の名前の配列か `"item"`）にする。OpenAPI 3.1 は `x-` で始まる名前を仕様の拡張として許す（STD3）。`mcp-tools.json` には足さない（MCP のツールの注釈は仕様が決めた名前だけを持つため）。
+`generated/openapi.json` の各操作（`paths.<ルート>.post`）に `x-same-target` を足す。値は `sameTarget` と同じ（項目の名前の配列か `"item"`）にする。OpenAPI 3.1 は `x-` で始まる名前を仕様の拡張として許す（STD3）。`mcp-tools.json` には足さない（MCP のツールの注釈は仕様が決めた名前だけを持つため）。MCP を使う AI も、決まりはこの OpenAPI の `x-same-target` で読む。
 
 ## 決定の記録
 
@@ -124,7 +126,9 @@ ID の項目を 1 つだけ並べた操作は、その ID が `<接頭辞>_<UUID
 - 質問: 操作ごとの「同じ対象」をどこで決めるか
 - 選んだ案: 操作の定義に `sameTarget` を足し、形の決まった書く操作では省けないようにする。本文の検査はこの値だけを読む
 - 理由: 本文の検査は HTTP・MCP・画面のダミーの API の 3 か所から呼ばれ、どこもハンドラーより前に動く。操作の定義に置けば、3 か所が同じ値を読み、ハンドラーを書く課題ごとの解釈も生まれない。省けなくすれば、新しい書く操作を形つきで足すときに決め忘れがモジュールの読み込みで落ちる（受け入れ条件 1）
-- 採らなかった案: ID の項目（名前が `_id` で終わる項目）や書いた後の反映先（`after.target`）から自動で導く（`logins.delete` は ID の項目を持たず、`seats.*` は 2 つの ID の組で 1 つの対象を指すため、導いた値が操作の意味と合わない。導く規則を読まないと決まりが分からない）
+- 採らなかった案: ID の項目（名前が `_id` で終わる項目）や書いた後の反映先（`after.target`）から自動で導く。採らなかった理由は次の 2 つである
+  - `logins.delete` は ID の項目を持たず、`seats.*` は 2 つの ID の組で 1 つの対象を指すため、導いた値が操作の意味と合わない
+  - 導く規則を読まないと決まりが分からない
 - 採らなかった案: ハンドラーの中で重なりを判定する（本文の検査の後に動くため、戻せない操作を始める前に要求全体で拒否する目的に合わない。操作ごとに判定が散らばる）
 - 代償: 形の決まった書く操作 33 件と、テストで `defineOperation` を呼ぶ書く操作の定義のすべてに値を書く手間がかかる
 - 作り方: 自前で作る・標準に倣う
@@ -211,7 +215,7 @@ ID の項目を 1 つだけ並べた操作は、その ID が `<接頭辞>_<UUID
 
 ## どこを変えるか
 
-（詳細設計はこのセクションに畳む。新設する関数 1・シグネチャを変える関数 0 のため）
+（新設する関数が 1 つで、シグネチャを変える関数が無いため、詳細設計は別のファイルにせず、このセクションに書く）
 
 この設計では、次の所を変える。「決定」の列は、行が満たす「決定の記録」の番号である。新設する関数は `resolveSameTarget` の 1 つだけである。`defineOperation` は、受け取る型 `OperationInput` に省ける項目 `sameTarget` が増えるだけで、引数と戻り値の型の名前は変わらない。
 
@@ -225,7 +229,7 @@ ID の項目を 1 つだけ並べた操作は、その ID が `<接頭辞>_<UUID
 | `packages/contracts/src/operations/decisions.ts`、`delegations.ts`、`execution.ts`、`machines.ts`、`notices.ts`、`organizers.ts`、`projects.ts`、`sprints.ts`、`teams.ts`、`usage.ts`、`users.ts` | 形の決まった書く操作 33 件の形の引数に `sameTarget` を足す。値は「入出力のコントラクト」の「操作ごとの決まり」の表と同じにする。作成の 9 件も `"item"` を書く（形の決まった書く操作は既定を持たないため）。読む操作と形の未定の行は書かない（既定の `"item"` になる） | 1・2 |
 | `packages/contracts/scripts/artifacts.ts` | `buildOpenApi`（シグネチャは同じ）: これまでは各操作の `post` に `operationId`・`description`・`requestBody`・`responses` を持たせていた。この設計では `"x-same-target": op.sameTarget` を足す。`buildMcpTools` は変えない。`createDocument` の型が `x-` の項目を受けなければ、`npm run check` の型検査で分かり、その場合は組んだ後の代入で足す | 5 |
 | `packages/contracts/generated/openapi.json` | `npm run generate` で作り直す。全操作に `x-same-target` が入る | 5 |
-| `packages/contracts/test/operation.test.ts` | `resolveSameTarget` の既定（読む操作と形の未定の行は `"item"`）と、下の表の違反 9 通りが `defineOperation` で例外になることを足す | 1・4 |
+| `packages/contracts/test/operation.test.ts` | `resolveSameTarget` の既定（読む操作と形の未定の行は `"item"`）と、下の表の違反 9 通りと、その下の段落の枝を読めない形が、`defineOperation` で例外になることを足す | 1・4 |
 | `packages/contracts/test/operations.test.ts` | 操作の表のすべての操作が `sameTarget` を持つこと、33 件の値が「操作ごとの決まり」の表と一致すること、アイテムが `version` を持つ操作が `"item"` でないことを足す | 1・4 |
 | `packages/contracts/test/artifacts.test.ts`、`packages/contracts/test/generate.test.ts` | 生成した OpenAPI の各操作の `x-same-target` が `sameTarget` と同じであること、`npm run generate:check` が差を出さないことを足す | 5 |
 | `packages/contracts/test/client.test.ts` | 本物の `logins.delete` の定義に画面のダミーの API で `idp` と `subject` が同じ 2 アイテムを送ると、HTTP と同じ 400 `duplicate_item` になることを足す | 2・3 |
@@ -252,7 +256,7 @@ ID の項目を 1 つだけ並べた操作は、その ID が `<接頭辞>_<UUID
 | アイテムの形の枝のどれかが `version` を持つのに `"item"` | 照合の値だけが違う 2 アイテムを通してしまう | 4 |
 | 形の未定の操作が並びを持つ | アイテムの形が無く、名前を照らせない。形を渡す課題が値を足す | 1 |
 
-設計書の決定に無い扱いを 1 つ決めた。アイテムの形の枝は、形が `z.object` ならその 1 つ、`z.union` か `z.discriminatedUnion` ならその選択肢である。選択肢に `z.object` でないものがあれば、項目の有無を読めないため例外にする。読み方は `idFieldsOfShape` と同じ（枝を取り出す式は 4 行のため、共通の関数に分けずに `resolveSameTarget` の中に置く）。
+表の 9 通りのほかに、「決定の記録」に無い扱いを 1 つ、この詳細設計で決めた。アイテムの形の枝は、形が `z.object` ならその 1 つ、`z.union` か `z.discriminatedUnion` ならその選択肢である。選択肢に `z.object` でないものがあれば、項目の有無を読めないため例外にする。読み方は `idFieldsOfShape` と同じ（枝を取り出す式は 4 行のため、共通の関数に分けずに `resolveSameTarget` の中に置く）。
 
 ## 設計の結果
 

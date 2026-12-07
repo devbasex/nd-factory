@@ -18,7 +18,9 @@ packages/core/
   src/dispatch/types.ts             変更: checkRequester のコメント
 ```
 
-依存の向きは、`dispatch.ts` → `idempotency.ts` → `packages/contracts`（操作の定義と行の形）の一方向である。この向きは変えない。`idempotency.ts` は操作の定義（`OperationDef`）を読まず、取り直してよいかを真偽の値 `retakeOnChange` で受ける（決定 3）。外へ働きかけるかという操作の意味は、`dispatch.ts` が `OperationDef` の `syncOutbound` から決めて渡す。
+依存の向きは、`dispatch.ts` → `idempotency.ts` → `packages/contracts`（操作の定義と行の形）の一方向である。この向きは変えない。`idempotency.ts` は、これまでどおり操作の定義（`OperationDef`）を読まない。この設計では、取り直してよいかを新しい真偽の値 `retakeOnChange` で受ける（決定 3）。外へ働きかけるかという操作の意味は、`dispatch.ts` が `OperationDef` の `syncOutbound` から決めて渡す。
+
+この設計は、借りごとに外へ働きかけ始めたかを記録しない。`syncOutbound` を持つ操作の借りは、働きかける前に止まったものも含めて、中身の違う送り直しで取り直さない。この扱いの理由と代償は、設計書の決定 1 にある。
 
 分け方の理由: 決定 1（フラグを操作の定義に置く）・決定 3（冪等キーの部品に操作の意味を持たせない）。
 
@@ -38,7 +40,7 @@ packages/core/
 
 満たす決定: 決定 1・2、受け入れ条件 4・7
 
-分け方の理由: 決定 1。フラグは `OperationDef` の項目で、`defineOperation` が既定（偽）を入れて検査する。`marks.ts` の表の列に足さず、列の外から足す印（`ExtraMarks`）に足す。形の未定の行（`notification_targets.test`）にも付けるためである。`OperationInput` では省ける項目、`OperationDef` では必須の項目にし、項目の位置は `secretInput` の次に置く（同じファイルに項目を足す #111 の `sameTarget` と行が重ならないため）。
+分け方の理由: 決定 1。フラグは `OperationDef` の項目で、`defineOperation` が既定（偽）を入れて検査する。`marks.ts` の表の列に足さず、列の外から足す印（`ExtraMarks`）に足す。形の未定の行（`notification_targets.test`）にも付けるためである。`OperationInput` では省ける項目、`OperationDef` では必須の項目にする。項目の位置は `secretInput` の次に置く（同じファイルに項目を足す #111 の `sameTarget` と行が重ならないため）。
 
 ### 関数の仕様
 
@@ -99,7 +101,7 @@ packages/core/
 
 満たす決定: 決定 2・3、受け入れ条件 1・4
 
-分け方の理由: 決定 2・3。`prepare` は `claimIdempotency` へ渡す入力に `retakeOnChange: !op.syncOutbound` を足すだけで、仕様の表に書かない。要求元の照合（`checkRequesterOf`）は、照合の前にフラグを見る検査を 1 つ足す。検査は `requesterGuards`（照合の 2 件を組む）の中でなく `checkRequesterOf` に置く。`requesterGuards` は主体の種類で空を返す関数で、フラグの検査を混ぜると、主体の種類によって検査が抜けるためである。
+分け方の理由: 決定 2・3。`prepare` は `claimIdempotency` へ渡す入力に `retakeOnChange: !op.syncOutbound` を足すだけで、仕様の表に書かない。要求元の照合（`checkRequesterOf`）は、照合の前にフラグを見る検査を 1 つ足す。フラグを付け忘れた操作のハンドラーが外へ働きかけるのを、最初の呼び出しで止めるためである（設計書の決定 2）。検査は `requesterGuards`（照合の 2 件を組む）の中でなく `checkRequesterOf` に置く。`requesterGuards` は主体の種類で空を返す関数で、フラグの検査を混ぜると、主体の種類によって検査が抜けるためである。
 
 ### 関数の仕様
 
@@ -109,8 +111,8 @@ packages/core/
 
 - `checkRequesterOf`
   - 事前条件: `c.op` は `OperationDef` で、`syncOutbound` を持つ（偽なら下の異常系）
-  - 事後条件: 偽の操作では、冪等の表と状態の表のどちらへも書き込みを打たない
-  - 副作用: 照合の 2 件のトランザクション（今と同じ）。偽の操作では `error` のログだけ
+  - 事後条件: `syncOutbound` が偽の操作では、冪等の表と状態の表のどちらへも書き込みを打たない
+  - 副作用: 照合の 2 件のトランザクション（今と同じ）。`syncOutbound` が偽の操作では `error` のログだけ
 
 ### 異常系の処理
 
@@ -130,6 +132,6 @@ packages/core/
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
-| `claimIdempotency` | 借りの行を置いて時計を借りの期限の後へ進め、`retakeOnChange` が真で中身の違う送り直しが `fresh` を返し、行が送り直しの指紋の借りになる（受け入れ条件 1）。中身が同じ送り直しは取り直す（3）。済みの行は `replay`。借りの期限の前の中身が同じ送り直しは `in_progress` | 借りの期限の 1 ミリ秒前は `reused` で行を書き換えず（2）、期限ちょうどは期限の後の扱い。済みの行は借りの期限を過ぎても中身が違えば `reused`（5）。行の期限（24 時間）を過ぎた行は、状態と中身によらず取り直す | `retakeOnChange` が偽で期限の後に中身が違うと `reused`（4。上の異常系の 1 行目）。中身の違う 2 つの送り直しが同じ古い行を読んでから置き換えると、1 つが `fresh`、もう 1 つが `in_progress`。1 つが置き換えた後に読むと、中身が先と違えば `reused`、同じなら `in_progress`（6。2 行目） |
-| `checkRequesterOf`（`dispatch` 経由） | `syncOutbound` を持つ `logins.delete` の本物の定義で、ハンドラーが呼ぶと照合の 2 件を打つ | 照合が外れると要素は 409 `state_mismatch`（今と同じ） | `syncOutbound` を持たない操作のハンドラーが呼ぶと、要求全体の 503 `unavailable` で、照合のトランザクションを打たない。ハンドラーが例外を握っても 503 になる。本物の `logins.delete` に Cognito の呼び出しを数える偽物を組み、1 回目で要求全体の 503 にして借りを残し、期限の後に中身の違う送り直しを送ると 422 で、偽物が 2 回目に呼ばれない（4） |
+| `claimIdempotency` | 借りの行を置いて時計を借りの期限の後へ進め、`retakeOnChange` が真で中身の違う送り直しが `fresh` を返し、行が送り直しの指紋の借りになる（受け入れ条件 1）。中身が同じ送り直しは取り直す（3）。済みの行は `replay`。借りの期限の前の中身が同じ送り直しは `in_progress` | 中身の違う送り直しは、借りの期限の 1 ミリ秒前なら `reused` で行を書き換えず（2）、期限ちょうどは期限の後の扱い。済みの行は借りの期限を過ぎても中身が違えば `reused`（5）。行の期限（24 時間）を過ぎた行は、状態と中身によらず取り直す | `retakeOnChange` が偽で期限の後に中身が違うと `reused`（4。上の異常系の 1 行目）。中身の違う 2 つの送り直しが同じ古い行を読んでから置き換えると、1 つが `fresh`、もう 1 つが `in_progress`。1 つが置き換えた後に読むと、中身が先と違えば `reused`、同じなら `in_progress`（6。2 行目） |
+| `checkRequesterOf`（`dispatch` 経由） | `syncOutbound` を持つ `logins.delete` の本物の定義で、ハンドラーが呼ぶと照合の 2 件を打つ | 照合が外れると要素は 409 `state_mismatch`（今と同じ） | `syncOutbound` を持たない操作のハンドラーが呼ぶと、要求全体の 503 `unavailable` で、照合のトランザクションを打たない。ハンドラーが例外を握っても 503 になる。これとは別の場面として、`syncOutbound` を持つ本物の `logins.delete` に Cognito の呼び出しを数える偽物を組み、1 回目で要求全体の 503 にして借りを残し、期限の後に中身の違う送り直しを送ると 422 で、偽物が 2 回目に呼ばれない（4） |
 | `defineOperation` | `syncOutbound` を省くと偽になる。書く操作と形の未定の操作は真を持てる | — | 読む操作が真を持つ定義は `OperationDefinitionError` |
