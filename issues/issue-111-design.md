@@ -209,6 +209,51 @@ ID の項目を 1 つだけ並べた操作は、その ID が `<接頭辞>_<UUID
 | 8 | 配列でない・空・数の上限を越える本文で、重なりを含んでも先の理由が返る | 重なりの判定を数の上限より前に動かす |
 | 9 | 生成した OpenAPI の各操作の `x-same-target` が操作の定義の `sameTarget` と同じで、`npm run generate:check` が差を出さない。API の設計・詳細設計・確定仕様の「同じ対象」の記述は文書のレビューで見る | 生成のスクリプトが値を写さない、生成物を作り直さない |
 
+## どこを変えるか
+
+（詳細設計はこのセクションに畳む。新設する関数 1・シグネチャを変える関数 0 のため）
+
+この設計では、次の所を変える。「決定」の列は、行が満たす「決定の記録」の番号である。新設する関数は `resolveSameTarget` の 1 つだけである。`defineOperation` は、受け取る型 `OperationInput` に省ける項目 `sameTarget` が増えるだけで、引数と戻り値の型の名前は変わらない。
+
+| ファイル | 変える中身 | 決定 |
+| --- | --- | --- |
+| `packages/contracts/src/operation.ts` | 型 `OperationInput` に省ける項目 `sameTarget?: readonly [string, ...string[]] \| "item"` を、型 `OperationDef` に必須の項目 `readonly sameTarget`（型は `OperationInput` の項目と同じ）を足す。`OperationDef` の項目の並びは生成物の JSON の鍵の順でもあるため、`idempotencyKey` の次に置き、生成物を作り直す | 1 |
+| `packages/contracts/src/operation.ts` | `resolveSameTarget`（新設）。入力: 操作の名前（`name: string`）・`access`・アイテムの形（`item: Shape`）・定義に書かれた値（`given: SameTarget \| undefined`）。返り: 定義に入れる `SameTarget`。異常系: 下の表のどれかに当たれば `OperationDefinitionError`（`fail` を通して投げる）。診断は操作の名前と違反の種類だけを出し、項目の名前を載せない。副作用は無い | 1・2・4 |
+| `packages/contracts/src/operation.ts` | `defineOperation`（シグネチャは同じ）: これまでは `sameTarget` を持たず、書く操作の印の検査だけを通していた。この設計では、`checkRefusals` の前に `resolveSameTarget(def.name, def.access, def.item, def.sameTarget)` を呼び、返りを組んだ定義の `sameTarget` に入れる。例外はモジュールの読み込みで出る（`npm run check` が落ちる） | 1 |
+| `packages/contracts/src/request-body.ts` | `targetOf`（非公開。シグネチャは同じ）: これまでは冪等キーを持つ操作でアイテムから `idempotency_key` だけを除いた値を返していた。この設計では、「入出力のコントラクト」の「比べる値」の表の 4 つの場合に分けて返す。並びの項目の有無は `Object.hasOwn` と値が `undefined` でないことで見る。どの入力にも値を返し、例外は投げない。`bodyFaultOf` は `op` を渡す呼び方のまま変えず、先頭のコメントの「冪等の鍵を持つ操作では除いて比べる」を `sameTarget` の説明に直す | 1・2・3 |
+| `packages/contracts/src/operations/marks.ts` | 型 `OperationShape` の `Pick` に `"sameTarget"` を足す。`read`・`write`・`human`（シグネチャは同じ）は `...shape` で値を `defineOperation` へ渡す。形を渡さない行は値を渡さず、既定の `"item"` になる | 1・2 |
+| `packages/contracts/src/operations/decisions.ts`、`delegations.ts`、`execution.ts`、`machines.ts`、`notices.ts`、`organizers.ts`、`projects.ts`、`sprints.ts`、`teams.ts`、`usage.ts`、`users.ts` | 形の決まった書く操作 33 件の形の引数に `sameTarget` を足す。値は「入出力のコントラクト」の「操作ごとの決まり」の表と同じにする。作成の 9 件も `"item"` を書く（形の決まった書く操作は既定を持たないため）。読む操作と形の未定の行は書かない（既定の `"item"` になる） | 1・2 |
+| `packages/contracts/scripts/artifacts.ts` | `buildOpenApi`（シグネチャは同じ）: これまでは各操作の `post` に `operationId`・`description`・`requestBody`・`responses` を持たせていた。この設計では `"x-same-target": op.sameTarget` を足す。`buildMcpTools` は変えない。`createDocument` の型が `x-` の項目を受けなければ、`npm run check` の型検査で分かり、その場合は組んだ後の代入で足す | 5 |
+| `packages/contracts/generated/openapi.json` | `npm run generate` で作り直す。全操作に `x-same-target` が入る | 5 |
+| `packages/contracts/test/operation.test.ts` | `resolveSameTarget` の既定（読む操作と形の未定の行は `"item"`）と、下の表の違反 9 通りが `defineOperation` で例外になることを足す | 1・4 |
+| `packages/contracts/test/operations.test.ts` | 操作の表のすべての操作が `sameTarget` を持つこと、33 件の値が「操作ごとの決まり」の表と一致すること、アイテムが `version` を持つ操作が `"item"` でないことを足す | 1・4 |
+| `packages/contracts/test/artifacts.test.ts`、`packages/contracts/test/generate.test.ts` | 生成した OpenAPI の各操作の `x-same-target` が `sameTarget` と同じであること、`npm run generate:check` が差を出さないことを足す | 5 |
+| `packages/contracts/test/client.test.ts` | 本物の `logins.delete` の定義に画面のダミーの API で `idp` と `subject` が同じ 2 アイテムを送ると、HTTP と同じ 400 `duplicate_item` になることを足す | 2・3 |
+| `packages/contracts/test/operations-roundtrip.test.ts`、`packages/contracts/test/fixtures/operations.ts`、`packages/contracts/test/fixtures/screen-operations.ts` | 形の決まった書く操作を組む定義に `sameTarget` を足す。足さないとモジュールの読み込みで落ちる | 1 |
+| `packages/core/test/http.test.ts`、`packages/core/test/dispatch.test.ts` | 本物の `logins.delete` の定義に、呼ばれた回数を数えるハンドラーを組む。`idp` と `subject` が同じで `bound_auth_time` と冪等キーが違う 2 アイテムを HTTP と MCP の `arguments.items` で送ると、400 `duplicate_item` でハンドラーが 1 回も呼ばれないことを足す。`subject` だけが違う 2 アイテムは本文の検査を通ること、並びの項目を持たない 2 アイテムは本文の検査を通ることも足す | 2・3 |
+| `packages/core/test/fixtures/operations.ts`、`packages/core/test/fixtures/dispatch.ts` | 形の決まった書く操作を組む定義に `sameTarget` を足す | 1 |
+| `apps/web/test/form.test.ts`、`apps/web/test/write.test.ts`、`apps/web/test/offline/drafts.ts`、`apps/web/test/offline/api-transport.test.ts`、`apps/web/test/offline/item-build.test.ts`、`apps/web/test/offline/send-support.ts`、`apps/web/test/offline/send.test.ts`、`apps/web/test/offline/transport.test.ts` | 形の決まった書く操作を `defineOperation` で組む定義に `sameTarget` を足す。足さないとモジュールの読み込みで落ちる。振る舞いのテストは足さない | 1 |
+| `docs/design/api.md` | 「本文は配列」の「同じ対象の重なり」の行に、決まりの考え方（既にある行を指す書く操作はその行を指す項目、作成と読み出しはアイテムの全体）と、`sameTarget` が正で `x-same-target` で読めることを書く。操作ごとの表は写さない。形の未定の操作を受け持つ課題が値を選ぶ考え方もこの行に書く | 1・2・5 |
+| `docs/design/detail.md` | `dispatch` の異常系の「本文のエラー」の 2 つの行にある「同じ対象の重なり」に、比べる値が操作の定義の `sameTarget` で決まることを足す | 1 |
+| `docs/specifications/contracts-and-core.md` | 操作の表の節に `sameTarget` の項目と `defineOperation` の検査を書き、本文の検査の記述に、比べる値の決まり（「比べる値」の表の 4 つの場合）を足す | 1・2 |
+| `docs/glossary/glossary.json`、`docs/glossary.md` | 用語「同じ対象の決まり」を足し、`ndf records glossary render` で文書を作り直す | 1 |
+
+`resolveSameTarget` が例外にする違反は、次の 9 通りである。
+
+| 場合 | 例外にする理由 | 決定 |
+| --- | --- | --- |
+| 形の決まった書く操作が `given` を持たない | 決め忘れを読み込みで落とす | 1 |
+| 並びが空 | 何も比べない定義になり、どの 2 アイテムも重なりになる | 1 |
+| 並びに同じ名前が 2 回ある | 書き間違いで、比べる項目が 1 つ減る | 1 |
+| 並びの名前が英小文字・数字・`_` の形でない | アイテムの最上位の項目の名前にならない | 1 |
+| 並びが `idempotency_key` を含む | 冪等キーは送り直しを見分ける値で、対象を指さない | 1 |
+| 並びの名前が、アイテムの形の枝のどれか 1 つにでも無い | 項目を持たない枝のアイテムは決定 3 の比べ方になり、決まりが働かない | 1 |
+| 読む操作が並びを持つ | 読む操作は `"item"` だけ（要求仕様の前提 1） | 2 |
+| アイテムの形の枝のどれかが `version` を持つのに `"item"` | 照合の値だけが違う 2 アイテムを通してしまう | 4 |
+| 形の未定の操作が並びを持つ | アイテムの形が無く、名前を照らせない。形を渡す課題が値を足す | 1 |
+
+設計書の決定に無い扱いを 1 つ決めた。アイテムの形の枝は、形が `z.object` ならその 1 つ、`z.union` か `z.discriminatedUnion` ならその選択肢である。選択肢に `z.object` でないものがあれば、項目の有無を読めないため例外にする。読み方は `idFieldsOfShape` と同じ（枝を取り出す式は 4 行のため、共通の関数に分けずに `resolveSameTarget` の中に置く）。
+
 ## 設計の結果
 
 | 課題 | 扱い | 統合先 | 触るファイル |

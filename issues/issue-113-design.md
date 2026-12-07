@@ -186,6 +186,8 @@ B が A の置き換えの後に行を読んだときは、B から見た行は 
 | 7 | 文書（API の設計の冪等キー・詳細設計の `claimIdempotency`・確定仕様の決定 7）とコードのコメント（`releaseTaken`・`claimIdempotency`）が、取り直せる条件（確定していない・借りの期限の後・外へ働きかけない操作）と取り直せない場合を同じ言葉で書く。文書のレビューで見る | — |
 | 決定 2 | `syncOutbound` を持たない操作のハンドラーが `checkRequester` を呼ぶと、要求全体の 503 `unavailable` で、照合のトランザクションを打たない。`defineOperation` は、読む操作が `syncOutbound` を持つ定義に例外を投げる | フラグを見ずに照合を打つ |
 
+詳細設計書: [issue-113-design-detail.md](./issue-113-design-detail.md)（新設する関数 0・シグネチャを変える関数 1 のため別ファイルにした）
+
 ## 設計の結果
 
 | 課題 | 扱い | 統合先 | 触るファイル |
