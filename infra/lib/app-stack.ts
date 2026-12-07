@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { infraValues, type Settings } from "@nd-factory/contracts/settings";
 import { CfnOutput, Duration, Fn, RemovalPolicy, SecretValue, Stack, type StackProps } from "aws-cdk-lib";
-import { type CfnStage, CorsHttpMethod, HttpApi, HttpMethod } from "aws-cdk-lib/aws-apigatewayv2";
+import { type CfnStage, CorsHttpMethod, HttpApi, HttpMethod, type HttpRoute } from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpJwtAuthorizer } from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import { Distribution, PriceClass, S3OriginAccessControl, ViewerProtocolPolicy } from "aws-cdk-lib/aws-cloudfront";
@@ -284,11 +284,28 @@ export class AppStack extends Stack {
     table: TableV2;
     redirectUri: string;
   }): void {
-    const { names, github, api, table } = props;
+    const { github, api } = props;
     const issuer = `${api.apiEndpoint}${GITHUB_IDP_PATH}`;
-    // 署名の鍵は枠ごとに 1 本。枠の名前が同じ間は、構成の ID が同じで同じ鍵が残る。秘密鍵は KMS の外へ出ない。
-    // 公開鍵は利用者プールがその都度読むので、枠を消した鍵は残さない
-    const keys = github.signingKeys.map((slot) => ({
+    const keys = this.addGithubSigningKeys(github.signingKeys);
+    const fn = this.addGithubIdpFunction({
+      names: props.names,
+      github,
+      keys,
+      issuer,
+      redirectUri: props.redirectUri,
+      table: props.table,
+    });
+    const routes = this.addGithubIdpRoutes(api, fn);
+    const idp = this.addGithubOidcIdp({ userPool: props.userPool, clientId: github.clientId, secret: props.secret, issuer });
+    idp.node.addDependency(fn, ...routes);
+    // IdP ができる前にクライアントを作ると、GitHub を受けられない
+    props.client.node.addDependency(idp);
+  }
+
+  // 署名の鍵は枠ごとに 1 本。枠の名前が同じ間は、構成の ID が同じで同じ鍵が残る。秘密鍵は KMS の外へ出ない。
+  // 公開鍵は利用者プールがその都度読むので、枠を消した鍵は残さない
+  private addGithubSigningKeys(slots: readonly string[]): { slot: string; key: Key }[] {
+    return slots.map((slot) => ({
       slot,
       key: new Key(this, `GithubSigningKey-${slot}`, {
         keySpec: KeySpec.RSA_2048,
@@ -296,7 +313,18 @@ export class AppStack extends Stack {
         removalPolicy: RemovalPolicy.DESTROY,
       }),
     }));
+  }
 
+  // 仲介の関数と、その実行のロールの権限を作る
+  private addGithubIdpFunction(props: {
+    names: AppResourceNames;
+    github: { clientId: string; activeSigningKey: string };
+    keys: readonly { slot: string; key: Key }[];
+    issuer: string;
+    redirectUri: string;
+    table: TableV2;
+  }): NodejsFunction {
+    const { names, github, keys, issuer, table } = props;
     const fn = new NodejsFunction(this, "GithubIdpFunction", {
       functionName: names.githubIdpFunction,
       entry: GITHUB_IDP_ENTRY,
@@ -324,7 +352,11 @@ export class AppStack extends Stack {
     allow("kms:Sign", keys.filter(({ slot }) => slot === github.activeSigningKey).map(({ key }) => key.keyArn));
     allow("kms:GetPublicKey", keys.map(({ key }) => key.keyArn));
     allow("dynamodb:PutItem", [table.tableArn]);
+    return fn;
+  }
 
+  // 仲介の 5 つの経路を API に足し、経路ごとのスロットルを書く。足した経路を返す
+  private addGithubIdpRoutes(api: HttpApi, fn: NodejsFunction): HttpRoute[] {
     const integration = new HttpLambdaIntegration("GithubIdpIntegration", fn);
     const routes = GITHUB_IDP_ROUTES.flatMap(([method, path]) =>
       api.addRoutes({ path: `${GITHUB_IDP_PATH}${path}`, methods: [method], integration }),
@@ -333,11 +365,21 @@ export class AppStack extends Stack {
     this.throttleRoutes(api, routeKeys, GITHUB_IDP_THROTTLE);
     // ステージの経路ごとの設定は、経路ができた後でないと API Gateway が拒む
     api.defaultStage?.node.addDependency(...routes);
+    return routes;
+  }
 
-    const idp = new UserPoolIdentityProviderOidc(this, "GithubIdp", {
+  // 利用者プールに、仲介を指す OIDC の IdP を登録する
+  private addGithubOidcIdp(props: {
+    userPool: UserPool;
+    clientId: string;
+    secret: Secret;
+    issuer: string;
+  }): UserPoolIdentityProviderOidc {
+    const { issuer } = props;
+    return new UserPoolIdentityProviderOidc(this, "GithubIdp", {
       userPool: props.userPool,
       name: GITHUB_IDP_NAME,
-      clientId: github.clientId,
+      clientId: props.clientId,
       // 合成の出力に値を持たない動的な参照の文字列で渡す
       clientSecret: SecretValue.secretsManager(props.secret.secretArn).unsafeUnwrap(),
       issuerUrl: issuer,
@@ -351,9 +393,6 @@ export class AppStack extends Stack {
       scopes: ["openid"],
       attributeMapping: { email: ProviderAttribute.other("email"), emailVerified: ProviderAttribute.other("email_verified") },
     });
-    idp.node.addDependency(fn, ...routes);
-    // IdP ができる前にクライアントを作ると、GitHub を受けられない
-    props.client.node.addDependency(idp);
   }
 
   // HTTP API の既定のステージの経路ごとの設定に、経路のスロットルを書く。経路のキーは . を含むので、
