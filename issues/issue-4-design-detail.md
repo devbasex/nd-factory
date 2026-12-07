@@ -241,6 +241,8 @@ apps/web/src/
 
 ### 異常系の処理
 
+表の「アイテム」は、1 回の呼び出しの入力の配列に入る操作の 1 件分である。「アイテムの 409」はその 1 件の失敗として返すエラー、「リクエスト全体の 503」は呼び出し全体のエラーである（[API の設計のエラーの形](../docs/design/api.md#エラーの形)）。
+
 | 関数 | 失敗 | 原因 | 検出する場所 | 扱い | 利用者に見える出力と終了コード | 後始末と再実行の可否 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `seatsUpdateHandler`・`seatsDeleteHandler` | 読んだ対象の席が、アイテムに載った `version` と違う | 古い一覧からの操作 | 強い整合で読んだ席の `version` とアイテムの `version` の照合（`ownersRemainAfter` を呼ぶ前に行う） | 呼び出し元へ返す。持ち主の人数は判定しない | アイテムの 409 `version_mismatch` | 読み直して送り直す |
@@ -249,7 +251,7 @@ apps/web/src/
 | `seatsUpdateHandler`・`seatsDeleteHandler` | 読んだ後、書くまでの間に対象の席が変わった | 並んだ更新 | 席の行の条件の外れ | 呼び出し元へ返す | アイテムの 409 `version_mismatch` | 読み直して送り直す |
 | `invitationsAcceptHandler` | 招待が受け済み・取り下げ済み・期限切れ | 状態 | `invitationStateOf` | 呼び出し元へ返す | アイテムの 409 `invitation_accepted`・`invitation_withdrawn`・`invitation_expired` | 何も変わらない |
 | `invitationsAcceptHandler` | メールが一致しない・招待が無い | 招待の相手でない | `emailMatches` と招待の行の読み | 呼び出し元へ返す | アイテムの 404 `not_found`（どちらも同じ本文） | 何も変わらない |
-| `invitationsAcceptHandler` | 既に席を持つ | 同じ人が 2 回受けた | 席の `putIfAbsent` の外れ | 呼び出し元へ返す | アイテムの 409 `state_mismatch` | 招待の行は書き換えない（受け済みの印は付かず、元のまま） |
+| `invitationsAcceptHandler` | 既に席を持つ | 招待を受けた人が、既にこのチームの席を持つ（例: 同じ招待をほぼ同時に 2 回受け、片方が先に席を作った） | 席の `putIfAbsent` の外れ | 呼び出し元へ返す | アイテムの 409 `state_mismatch` | 招待の行は書き換えない（受け済みの印は付かず、元のまま） |
 | `invitationsDeleteHandler` | 受け済みか取り下げ済み | 状態 | `invitationStateOf` | 呼び出し元へ返す | アイテムの 409 `invitation_accepted`・`invitation_withdrawn` | 何も変わらない |
 | `createSeatsOf` | 表に届かない | 障害 | 読みの例外 | 呼び出し元へ返す | リクエスト全体の 503 `unavailable` | 再実行できる |
 
