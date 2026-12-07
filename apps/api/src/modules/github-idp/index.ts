@@ -35,6 +35,15 @@ export function discoveryDocument(config: GithubIdpConfig): Record<string, unkno
   };
 }
 
+// 問い合わせ・本文の引数を readParams で読み、読めれば run に渡し、読めなければ 400 invalid_request を返す
+function withParams(
+  raw: string | undefined,
+  run: (params: ReadonlyMap<string, string>) => HttpResponse | Promise<HttpResponse>,
+): HttpResponse | Promise<HttpResponse> {
+  const read = readParams(raw);
+  return read.ok ? run(read.params) : errorResponse(400, "invalid_request");
+}
+
 // 鍵は「HTTP メソッド パス」。完全に一致する経路だけを通す
 const ROUTES: ReadonlyMap<string, Route> = new Map([
   [
@@ -45,20 +54,14 @@ const ROUTES: ReadonlyMap<string, Route> = new Map([
     "GET /idp/github/authorize",
     {
       endpoint: "authorize",
-      run: (event, deps) => {
-        const query = readParams(event.rawQueryString);
-        return query.ok ? authorizeEndpoint(query.params, deps.config) : errorResponse(400, "invalid_request");
-      },
+      run: (event, deps) => withParams(event.rawQueryString, (query) => authorizeEndpoint(query, deps.config)),
     },
   ],
   [
     "POST /idp/github/token",
     {
       endpoint: "token",
-      run: (event, deps) => {
-        const form = readParams(decodeHttpBody(event));
-        return form.ok ? tokenEndpoint(form.params, deps) : errorResponse(400, "invalid_request");
-      },
+      run: (event, deps) => withParams(decodeHttpBody(event), (form) => tokenEndpoint(form, deps)),
     },
   ],
   [
