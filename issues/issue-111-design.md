@@ -30,10 +30,10 @@ graph TD
 
 ## 文脈と制約
 
-- 重なりの理由コード `duplicate_item` と HTTP の状態 400、本文の検査の順（JSON でない → 配列でない → 空 → 数の上限 → 同じ対象の重なり）は変えない（要求仕様の「含まない」と受け入れ条件 8）
+- 重なりの理由コード `duplicate_item` と HTTP の状態 400 は変えない。本文の検査の順（JSON でない → 配列でない → 空 → 数の上限 → 同じ対象の重なり）も変えない（どちらも要求仕様の「含まない」と受け入れ条件 8）
 - 読む操作も本文の検査の対象のままにし、同じ対象を 2 回読む要求は今と同じく 400 にする（要求仕様の前提 1）
-- 画面も `packages/contracts` を読むため、`request-body.ts` は zod と操作の定義のほかを import しない（`.dependency-cruiser.cjs` の `contracts-depends-on-zod-only`）
-- 操作の定義の誤りは、`defineOperation` がモジュールの読み込みで例外にし、`npm run check` が落とす（[確定仕様の操作の表](../docs/specifications/contracts-and-core.md#操作の表)）
+- 画面も `packages/contracts` を読む。そのため `request-body.ts` は zod と操作の定義のほかを import しない（`.dependency-cruiser.cjs` の `contracts-depends-on-zod-only`）
+- 操作の定義の誤りは、`defineOperation` がモジュールの読み込みで例外にする。`npm run check` はこの例外で落ちる（[確定仕様の操作の表](../docs/specifications/contracts-and-core.md#操作の表)）
 - 形を変えたら `npm run generate` で生成物を作り直し、同じ変更でコミットする（`AGENTS.md`）
 - 冪等キーの照合の順と結果は変えない（#113・#151 が扱う）
 
@@ -111,11 +111,11 @@ graph TD
 | `sprints.cancel` | `sprint_id` |
 | `delegations.create`・`invitations.create`・`model_keys.create`・`organizer_messages.create`・`organizers.create`・`projects.create`・`repositories.add`・`sprints.create`・`teams.create` | `"item"` |
 
-ID の項目を 1 つだけ並べた操作は、その ID が `<接頭辞>_<UUIDv7>` の形で全体で一意である（`packages/contracts/src/ids.ts`）。`seats.*` の `user_id` は利用者の ID で、シートはチームごとにあるため `team_id` と組にする。`project_transfers.create` はプロジェクトの行の `version` を照合する操作で、同じプロジェクトの移管を 1 つの要求で 2 回指すことを拒否するため `project_id` にする。
+ID の項目を 1 つだけ並べた操作は、その ID が `<接頭辞>_<UUIDv7>` の形で全体で一意である（`packages/contracts/src/ids.ts`）。`seats.*` の `user_id` は利用者の ID で、シートはチームごとにあるため `team_id` と組にする。`project_transfers.create` はプロジェクトの行の `version` を照合する操作である。同じプロジェクトの移管を 1 つの要求で 2 回指すことを拒否するため、`project_id` にする。
 
 ### 生成物
 
-`generated/openapi.json` の各操作（`paths.<ルート>.post`）に `x-same-target` を足し、値は `sameTarget` と同じ（項目の名前の配列か `"item"`）にする。OpenAPI 3.1 は `x-` で始まる名前を仕様の拡張として許す（STD3）。`mcp-tools.json` には足さない（MCP のツールの注釈は仕様が決めた名前だけを持つため）。
+`generated/openapi.json` の各操作（`paths.<ルート>.post`）に `x-same-target` を足す。値は `sameTarget` と同じ（項目の名前の配列か `"item"`）にする。OpenAPI 3.1 は `x-` で始まる名前を仕様の拡張として許す（STD3）。`mcp-tools.json` には足さない（MCP のツールの注釈は仕様が決めた名前だけを持つため）。
 
 ## 決定の記録
 
@@ -153,7 +153,7 @@ ID の項目を 1 つだけ並べた操作は、その ID が `<接頭辞>_<UUID
 
 - 質問: 操作の定義の値が操作の意味に合っているかを、どこまで機械で落とすか
 - 選んだ案: `defineOperation` が、アイテムが `version` を持つ操作の `"item"` と、読む操作の並びを例外にする。`logins.delete` の `bound_auth_time` のように名前の決まっていない照合の値は、操作ごとの単体テストで縛る
-- 理由: `version` は既にある行を書き換えるアイテムだけが持つ照合の値で（[API の設計のバージョンと条件付き更新](../docs/design/api.md#バージョンと条件付き更新)）、`"item"` と組むと受け入れ条件 5 の重なりを通してしまう。今の 33 件の書く操作のうち `version` を持つ 15 件は、どれも行を指す項目を並べている
+- 理由: `version` は既にある行を書き換えるアイテムだけが持つ照合の値である（[API の設計のバージョンと条件付き更新](../docs/design/api.md#バージョンと条件付き更新)）。`"item"` と組むと、受け入れ条件 5 の重なりを通してしまう。今の 33 件の書く操作のうち `version` を持つ 15 件は、どれも行を指す項目を並べている
 - 採らなかった案: 規則を置かずに単体テストだけで縛る（新しい操作を足すたびにテストを足す必要があり、足し忘れを見つけられない）
 - 代償: 将来、`version` を持つ作成の操作ができたら、この規則を見直す
 - 根拠: Value 14（MVV バージョン 4）
@@ -175,10 +175,10 @@ ID の項目を 1 つだけ並べた操作は、その ID が `<接頭辞>_<UUID
 - **プロジェクトごとに違うもの**: 無い（操作の定義はコードで、設定と引数で変えない）
 - **当たるモード**: `standard`
 - **公開の約束**: これまで通っていた「同じ対象で、ほかの値だけが違う」アイテムの組が 400 `duplicate_item` になる（要求仕様の「影響」の `互換なし`）。呼び出し元は対象ごとにアイテムを 1 つにして送り直す。この手順を実装の PR の「移行の手順」に書く。本番の環境はまだ無く、API の外の呼び出し元もいない
-- **テストの操作の定義**: `packages/contracts/test/`・`packages/core/test/`・`apps/web/test/` の、`defineOperation` で書く操作を形つきで組むテストの定義は、`sameTarget` を足さないとモジュールの読み込みで落ちる。同じ変更で足す
+- **テストの操作の定義**: `packages/contracts/test/`・`packages/core/test/`・`apps/web/test/` には、`defineOperation` で書く操作を形つきで組むテストの定義がある。これらは `sameTarget` を足さないとモジュールの読み込みで落ちるため、同じ変更で足す
 - **形の未定の操作を受け持つ課題**: 形を渡すときに `sameTarget` を求められる。値の選び方は API の設計の文書の「同じ対象の重なり」の行に書く
 - **画面の送る列の「同じ対象」**: 画面の確定待ちの送る列（`apps/web/src/offline/outbox.ts`）は、画面のルートの ID から別の決まりで同じ対象を決めている。この設計では変えない（本文の検査とは目的が違い、送り始める前の置き換えの単位である）
-- **同じファイルを触る変更**: #113 は `operation.ts`・`marks.ts`・`users.ts`・`notices.ts` に別の項目（`syncOutbound`）を足し、#151 は `docs/design/api.md` の「本文は配列」の別の行を直す。どちらも同じスプリントの別の設計で、行が重ならないように項目と行を分ける
+- **同じファイルを触る変更**: #113 は `operation.ts`・`marks.ts`・`users.ts`・`notices.ts` に別の項目（`syncOutbound`）を足す。#151 は `docs/design/api.md` の「本文は配列」の別の行を直す。どちらも同じスプリントの別の設計で、行が重ならないように項目と行を分ける
 
 ## 用語
 
