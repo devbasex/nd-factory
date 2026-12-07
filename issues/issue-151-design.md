@@ -22,7 +22,7 @@ graph TD
 
 | 観点 | 今の構造 |
 | --- | --- |
-| 応答の組み立て | `packages/contracts/src/all-or-nothing.ts` の `unappliedOnFailure(results, isOk, replayed, notApplied)` が、再送でないアイテムに失敗が 1 つでもあれば、再送でない成功を 409 `not_applied` に替え、失敗と再送の結果は残す。再送は、冪等キーの照合が済みの行の結果を返したアイテム（`replay`）である |
+| 応答の組み立て | `packages/contracts/src/all-or-nothing.ts` の `unappliedOnFailure(results, isOk, replayed, notApplied)` が、再送でないアイテムに失敗が 1 つでもあれば、再送でない成功を 409 `not_applied` に替え、失敗と再送の結果は残す。再送は、冪等キーの照合が、済みの行（確定した結果を保存した冪等キーの行）にある結果を返したアイテム（`replay`）である |
 | 呼ぶ所 | API の `dispatch`（`packages/core/src/dispatch/dispatch.ts` の `allOrNothingOnce`）と画面のダミーの API（`packages/contracts/src/client.ts`）が、同じ 2 つの関数を呼ぶ |
 | テスト | `packages/core/test/dispatch.test.ts` と `packages/contracts/test/client.test.ts` が、テストの中で組んだ全部か無かの操作（`notes.bulk`・`fixture_comments.create`）で、再送の結果を残すことを縛る。本物の `projects.create`・`repositories.add` の操作の定義では縛っていない。2 つの操作のハンドラーはまだ無い（`apps/api/src` を 2 つの操作の名前で検索して 0 件。2026-12-07） |
 | 全部か無かの操作 | `projects.create`（上限 6 件）と `repositories.add`（上限 24 件）の 2 つ（操作の表を読み込んで数えた。2026-12-07） |
@@ -34,7 +34,7 @@ graph TD
 - 冪等キーは、同じキーの 2 回目に 1 回目の確定した結果を 24 時間返す（[API の設計の決定の記録](../docs/design/api.md#決定の記録) の決定 42）
 - アイテムの成功の封筒は `ok`・`item`（一覧は `ok`・`items`・`next_cursor`）だけを持ち、利用者向けの操作はほかのキーを持てない（`defineOperation` の `checkResult`）
 - 応答の組み立ての規則は、API の実装と画面のダミーの API が共有する `packages/contracts/` の 1 か所に置く（要求仕様の「前提とする取り決め」）
-- 確定しなかった借りの取り直しの条件は #113、外へ働きかけ始めた借りは #94 が扱う
+- 確定しなかった借り（同じキーの 2 回目を「処理中」として待たせるための冪等キーの行）の取り直しの条件は #113、外へ働きかけ始めた借りは #94 が扱う
 
 ## 解き方の全体像
 
@@ -63,7 +63,7 @@ graph TD
 
 | アイテム | 今回のアイテムに失敗がある | 今回のアイテムに失敗が無い |
 | --- | --- | --- |
-| 確定済みのアイテム（同じキー・同じ中身の送り直し） | 確定した結果（`ok: true`。1 回だけ返す値は `null`） | 確定した結果 |
+| 確定済みのアイテム（同じキー・同じ中身の送り直し） | 確定した結果（`ok: true`。委任の token など 1 回目にだけ返す値は `null`） | 確定した結果 |
 | 失敗したアイテム | その理由（例: 409 `state_mismatch`、422 `idempotency_key_reused`） | — |
 | ほかの今回のアイテム | 409 `not_applied` | 今回確定した結果 |
 
