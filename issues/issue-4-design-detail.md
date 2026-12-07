@@ -220,7 +220,7 @@ apps/web/src/
 | `teamsCreateHandler` | `modules/teams/teams.ts` | 新設 | `(deps) => Handler` | チームの行と作った人の持ち主の席を 1 つのトランザクションで書く |
 | `teamsUpdateHandler` | `modules/teams/teams.ts` | 新設 | `(deps) => Handler` | 持ち主だけが名前を、読んだ `version` を条件に変える |
 | `seatsListHandler` | `modules/teams/seats.ts` | 新設 | `(deps) => Handler` | チームの席を返す |
-| `seatsUpdateHandler`・`seatsDeleteHandler` | `modules/teams/seats.ts` | 新設 | `(deps) => Handler` | 持ち主が 0 人にならないときだけ、席の変更と削除を、チームの行の `version` とほかの持ち主の席の版を条件に確定する |
+| `seatsUpdateHandler`・`seatsDeleteHandler` | `modules/teams/seats.ts` | 新設 | `(deps) => Handler` | 持ち主が 0 人にならないときだけ、席の変更と削除を、チームの行の `version` と残る持ち主 1 人の席の版を条件に確定する |
 | `invitationsListHandler` | `modules/teams/invitations.ts` | 新設 | `(deps) => Handler` | 招待を状態つきで返す |
 | `invitationsCreateHandler` | `modules/teams/invitations.ts` | 新設 | `(deps) => Handler` | 招待の行を `INVITATION_TTL_MS` の期限つきで書く |
 | `invitationsAcceptHandler` | `modules/teams/invitations.ts` | 新設 | `(deps) => Handler` | 受ける人のログインを読む。先に招待の行の有無と `emailMatches` を判定し、招待が無いか一致しなければ 404 `not_found` を返す。その後に状態を判定し、`open` のときだけ席と受けた印を書く。状態の 409 は一致した人にだけ返す |
@@ -232,7 +232,7 @@ apps/web/src/
   - 副作用: DynamoDB の強い整合の読み
 - `seatsUpdateHandler`・`seatsDeleteHandler`
   - 事前条件: 主体はチームの持ち主（認可が先に判定する）
-  - 事後条件: 書き込みは、次の 3 つを 1 つのトランザクションにまとめる。(1) 席の行の更新か削除。(2) チームの行の `version` を 1 上げる更新。(3) ほかの持ち主の席が変わっていないことの確認（`check`）。チームの行の条件は `onConflict: "rebuild"`（条件が外れたときは、読み直して組み直す）
+  - 事後条件: 書き込みは、次の 3 つを 1 つのトランザクションにまとめる。(1) 席の行の更新か削除。(2) チームの行の `version` を 1 上げる更新。(3) 残る持ち主の席 1 つが変わっていないことの確認（`check`）。残る持ち主の席は、対象の席を除いた持ち主の席から 1 つだけ選ぶ。リクエストした人の席が対象でなければその席、対象ならほかの持ち主の席のうち利用者の ID が最も小さい席である（[#4 の設計の決定 3](issue-4-design.md)）。トランザクションの件数は、`dispatch` が足す 4 件と合わせて 7 件で、持ち主と席の数によらない。チームの行の条件は `onConflict: "rebuild"`（条件が外れたときは、読み直して組み直す）
   - 副作用: DynamoDB の強い整合の読み
 - `invitationsAcceptHandler`
   - 事前条件: 主体は `human`
@@ -247,7 +247,7 @@ apps/web/src/
 | --- | --- | --- | --- | --- | --- | --- |
 | `seatsUpdateHandler`・`seatsDeleteHandler` | 読んだ対象の席が、アイテムに載った `version` と違う | 古い一覧からの操作 | 強い整合で読んだ席の `version` とアイテムの `version` の照合（`ownersRemainAfter` を呼ぶ前に行う） | 呼び出し元へ返す。持ち主の人数は判定しない | アイテムの 409 `version_mismatch` | 読み直して送り直す |
 | `seatsUpdateHandler`・`seatsDeleteHandler` | 変更の後に持ち主が 0 人になる | 持ち主が 1 人だけのチームで、その持ち主の席をメンバーにするか外す | 上の `version` の照合が通った後の `ownersRemainAfter` が偽 | 呼び出し元へ返す | アイテムの 409 `last_owner` | 何も変わらない |
-| `seatsUpdateHandler`・`seatsDeleteHandler` | チームの行・ほかの持ち主の席が変わっていた | 並んだ席の変更 | トランザクションの条件の外れ | 再試行（`dispatch` が呼び直し、読み直して判定する。呼び直しの回数と使い切ったときの応答は [#4 の設計の決定 3](issue-4-design.md) の手順 5） | 呼び直しの結果 | 呼び直しても二重に書き込まれない |
+| `seatsUpdateHandler`・`seatsDeleteHandler` | チームの行・残る持ち主の席が変わっていた | 並んだ席の変更 | トランザクションの条件の外れ | 再試行（`dispatch` が呼び直し、読み直して判定する。呼び直しの回数と使い切ったときの応答は [#4 の設計の決定 3](issue-4-design.md) の手順 5） | 呼び直しの結果 | 呼び直しても二重に書き込まれない |
 | `seatsUpdateHandler`・`seatsDeleteHandler` | 読んだ後、書くまでの間に対象の席が変わった | 並んだ更新 | 席の行の条件の外れ | 呼び出し元へ返す | アイテムの 409 `version_mismatch` | 読み直して送り直す |
 | `invitationsAcceptHandler` | 招待が受け済み・取り下げ済み・期限切れ | 状態 | `invitationStateOf` | 呼び出し元へ返す | アイテムの 409 `invitation_accepted`・`invitation_withdrawn`・`invitation_expired` | 何も変わらない |
 | `invitationsAcceptHandler` | メールが一致しない・招待が無い | 招待の相手でない | `emailMatches` と招待の行の読み | 呼び出し元へ返す | アイテムの 404 `not_found`（どちらも同じ本文） | 何も変わらない |
@@ -268,7 +268,7 @@ apps/web/src/
 | `invitationStateOf` | どれにも当たらない | `open` |
 
 - 繰り返しの終わる条件: `emailMatches` はログインの配列を先頭から見て、最初に一致したところで終える
-- 計算量の注意: `seats.update`・`seats.delete` は席をすべて読む。席の数は 1 チームで数十までを想定し、ページングは持たない
+- 計算量の注意: `seats.update`・`seats.delete` は席をすべて読む。席の数に上限は無いので、チームの席の読みはページを最後まで読む。書き込みの件数は席の数によらず 7 件である
 
 ### 内部のデータと定数
 
@@ -280,7 +280,7 @@ apps/web/src/
 
 | 同時に走りうる処理 | 共有する資源 | 排他の取り方 | 冪等性と中断からの再開 |
 | --- | --- | --- | --- |
-| 2 人の持ち主が互いを外す `seats.delete` が 2 つ | チームの行・ほかの持ち主の席 | チームの行の `version` とほかの持ち主の席の版を条件にして 1 つずつにそろえる。後の方は組み直し、読み直して `last_owner` になる | 冪等キーの送り直しは保存した結果を返す |
+| 2 人の持ち主が互いを外す `seats.delete` が 2 つ | チームの行・残る持ち主の席 | チームの行の `version` を条件にして 1 つずつにそろえ、残る持ち主の席の版も条件にする。後の方は組み直し、読み直して `last_owner` になる | 冪等キーの送り直しは保存した結果を返す |
 | `invitations.accept` と `seats.update` | チームの席 | 受ける側は `version` を上げず、席の `putIfAbsent` だけで足す。持ち主の判定は席を足しても壊れない | 受け済みの印を条件にして 1 回だけ受ける |
 | 同じ招待を 2 つの端末で受ける | 招待の行 | 招待の行の `version` を条件にする。負けた方は `invitation_accepted` | 同上 |
 
@@ -307,7 +307,7 @@ apps/web/src/
 | `invitationStateOf` | 4 つの状態 | `expires_at` と同じ時刻・1 ミリ秒前と後 | 受け済みで期限切れは `accepted` |
 | `emailMatches` | 大文字小文字が違っても一致 | 検証済みが偽のログインだけの人 | 一致しない・ログインが無い |
 | `invitationsAcceptHandler` | 席と受けた印が書かれる | 期限の境 | 一致しないと 404・3 つの 409・同時の 2 つで 1 つだけ受ける。相手でない人が、受け済み・取り下げ済み・期限切れの招待で 404 になる（409 にならない） |
-| `seatsUpdateHandler`・`seatsDeleteHandler` | 変更・削除 | 持ち主が 2 人から 1 人になる | 最後の持ち主の 409・2 人が互いを外しても 1 人残る・席の無い人は 404 |
+| `seatsUpdateHandler`・`seatsDeleteHandler` | 変更・削除 | 持ち主が 2 人から 1 人になる。持ち主が 100 人のチームでも、持ち主の席の降格と削除が確定し、書き込みが 7 件である（自分の席を外す場合と、別の人の席を外す場合の両方） | 最後の持ち主の 409・2 人が互いを外しても 1 人残る・席の無い人は 404・残る持ち主の席が確定の前に変わると呼び直す |
 | `teamsCreateHandler` | チームの行と持ち主の席 | 名前 100 字は作れる | 名前が空 |
 | `createSeatsOf` | 席を役割つきで返す | 席が無ければ空 | 表に届かないと投げる |
 
