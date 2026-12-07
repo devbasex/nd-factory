@@ -59,9 +59,9 @@ describe("parseSettings", () => {
 
   it("未知のキーを 1 件の誤りにする（入れ子の中も）", () => {
     expect(parseSettings({ ...base(), quota: 1 })).toEqual({ ok: false, issues: [expect.stringMatching(/^quota: 知らないキー/)] });
-    expect(parseSettings({ ...base(), login: { google: {}, github: {} } })).toEqual({
+    expect(parseSettings({ ...base(), login: { google: {}, gitlab: {} } })).toEqual({
       ok: false,
-      issues: [expect.stringMatching(/^login\.github: /)],
+      issues: [expect.stringMatching(/^login\.gitlab: 知らないキー/)],
     });
   });
 
@@ -104,6 +104,80 @@ describe("parseSettings", () => {
 
   it("オブジェクトでない入力を最上位の誤りにする", () => {
     expect(parseSettings([])).toEqual({ ok: false, issues: [expect.stringMatching(/^\(最上位\): /)] });
+  });
+});
+
+describe("parseSettings の login.github", () => {
+  const KEYS = { client_id: "example-github-client-id", signing_keys: ["k1"], active_signing_key: "k1" };
+  const withGithub = (github: unknown) => ({ ...base(), login: { google: {}, github } });
+
+  function issuesOf(github: unknown): string[] {
+    const r = parseSettings(withGithub(github));
+    return r.ok ? [] : r.issues;
+  }
+
+  it("3 つのキーがそろう設定を受け、値をそのまま返す", () => {
+    expect(parseSettings(withGithub(KEYS))).toEqual({ ok: true, value: withGithub(KEYS) });
+  });
+
+  it("client_id をまだ書かない設定を受ける", () => {
+    expect(issuesOf({ signing_keys: ["k1"], active_signing_key: "k1" })).toEqual([]);
+  });
+
+  it.each([
+    ["枠が 2 つ", ["k1", "k2"], "k2"],
+    ["枠の名前が 16 字", ["a".repeat(16)], "a".repeat(16)],
+    ["枠の名前が 1 字", ["1"], "1"],
+  ])("%sは通る", (_name, signing_keys, active_signing_key) => {
+    expect(issuesOf({ ...KEYS, signing_keys, active_signing_key })).toEqual([]);
+  });
+
+  it.each([
+    ["枠が 3 つ", ["k1", "k2", "k3"], "signing_keys"],
+    ["同じ枠の名前", ["k1", "k1"], "signing_keys"],
+    ["枠の名前が大文字", ["k1", "K2"], "signing_keys.1"],
+    ["枠の名前が 17 字", ["k1", "a".repeat(17)], "signing_keys.1"],
+    ["枠の名前が空", ["k1", ""], "signing_keys.1"],
+    ["枠の名前に記号", ["k1", "k-2"], "signing_keys.1"],
+  ])("%sを、そのキーの 1 件の誤りにする", (_name, signing_keys, key) => {
+    const issues = issuesOf({ ...KEYS, signing_keys });
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatch(new RegExp(`^login\\.github\\.${key.replace(".", "\\.")}: `));
+  });
+
+  it("枠が 0 個の設定を拒む", () => {
+    expect(issuesOf({ ...KEYS, signing_keys: [] })).toContainEqual(expect.stringMatching(/^login\.github\.signing_keys: /));
+  });
+
+  it("active_signing_key が枠に無いと、そのキーの 1 件の誤りにする", () => {
+    expect(issuesOf({ ...KEYS, active_signing_key: "k2" })).toEqual([
+      "login.github.active_signing_key: signing_keys のどれかにする",
+    ]);
+  });
+
+  it.each(["signing_keys", "active_signing_key"] as const)("client_id があっても %s が無いと、必須の誤りにする", (key) => {
+    const { [key]: _dropped, ...rest } = KEYS;
+    expect(issuesOf(rest)).toEqual([`login.github.${key}: 必須のキーが無い`]);
+  });
+
+  it("空の client_id と未知のキーを拒む", () => {
+    expect(issuesOf({ ...KEYS, client_id: "" })).toEqual(["login.github.client_id: 空にできない"]);
+    expect(issuesOf({ ...KEYS, client_secret: "x" })).toEqual(["login.github.client_secret: 知らないキー"]);
+  });
+
+  it("生成した JSON Schema は枠の数と名前の形を持つ", () => {
+    const github = (
+      JSON.parse(readFileSync(new URL("../schema/settings.schema.json", import.meta.url), "utf8")) as {
+        properties: { login: { properties: { github: { required: string[]; properties: { signing_keys: unknown } } } } };
+      }
+    ).properties.login.properties.github;
+    expect(github.required).toEqual(["signing_keys", "active_signing_key"]);
+    expect(github.properties.signing_keys).toEqual({
+      type: "array",
+      minItems: 1,
+      maxItems: 2,
+      items: { type: "string", pattern: "^[a-z0-9]{1,16}$" },
+    });
   });
 });
 

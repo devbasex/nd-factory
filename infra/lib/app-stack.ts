@@ -1,19 +1,24 @@
 import { fileURLToPath } from "node:url";
 import { infraValues, type Settings } from "@nd-factory/contracts/settings";
 import { CfnOutput, Duration, Fn, RemovalPolicy, SecretValue, Stack, type StackProps } from "aws-cdk-lib";
-import { CorsHttpMethod, HttpApi, HttpMethod } from "aws-cdk-lib/aws-apigatewayv2";
+import { type CfnStage, CorsHttpMethod, HttpApi, HttpMethod, type HttpRoute } from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpJwtAuthorizer } from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import { Distribution, PriceClass, S3OriginAccessControl, ViewerProtocolPolicy } from "aws-cdk-lib/aws-cloudfront";
 import { S3BucketOrigin } from "aws-cdk-lib/aws-cloudfront-origins";
 import {
   OAuthScope,
+  OidcAttributeRequestMethod,
   ProviderAttribute,
   UserPool,
+  type UserPoolClient,
   UserPoolClientIdentityProvider,
   UserPoolIdentityProviderGoogle,
+  UserPoolIdentityProviderOidc,
 } from "aws-cdk-lib/aws-cognito";
 import { AttributeType, Billing, TableV2 } from "aws-cdk-lib/aws-dynamodb";
+import { PolicyStatement } from "aws-cdk-lib/aws-iam";
+import { Key, KeySpec, KeyUsage } from "aws-cdk-lib/aws-kms";
 import { Architecture, Runtime } from "aws-cdk-lib/aws-lambda";
 import { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
 import { BlockPublicAccess, Bucket, BucketEncryption } from "aws-cdk-lib/aws-s3";
@@ -22,19 +27,35 @@ import { Secret } from "aws-cdk-lib/aws-secretsmanager";
 import type { Construct } from "constructs";
 import { CostWatch } from "./cost-watch.ts";
 import { DbPrepFunction } from "./db-prep-function.ts";
-import { appResourceNames, applyTags, loginDomainUrl, secretName } from "./naming.ts";
+import { type AppResourceNames, appResourceNames, applyTags, idpResponseUrl, loginDomainUrl, secretName } from "./naming.ts";
 import { Network } from "./network.ts";
 import { ProgressDb } from "./progress-db.ts";
+import { ServiceTable } from "./service-table.ts";
 import { TaskPlatform } from "./tasks.ts";
 
-// アプリのスタック: 利用者プール・画面の配信・API・利用者の表・画面の設定の値と、
+// アプリのスタック: 利用者プール・画面の配信・API・利用者の表・画面の設定の値と、GitHub のサインインの仲介と、
 // ネットワーク・進行表の DB・DB の用意の関数・ECS のクラスタ・費用の見張り。
 // 戻り先の URL が配信の名前を要り、画面の設定の値がすべてを要るため、1 つのスタックに置く。
 // 1 つの差分と確認の値で反映する中身を縛れるよう、インフラの資源も同じスタックに置く
 
 const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const API_ENTRY = fileURLToPath(new URL("../../apps/api/src/users-handler.ts", import.meta.url));
+const GITHUB_IDP_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/github-idp-fn.ts", import.meta.url));
 const LOCK_FILE = fileURLToPath(new URL("../../package-lock.json", import.meta.url));
+
+// 利用者プールに登録する GitHub の IdP の名前。ログインの行の idp の値（github）に当たる
+const GITHUB_IDP_NAME = "github";
+// 仲介の経路。パスは仲介の関数（apps/api/src/modules/github-idp）が照らすものと同じ
+const GITHUB_IDP_PATH = "/idp/github";
+const GITHUB_IDP_ROUTES: readonly (readonly [HttpMethod, string])[] = [
+  [HttpMethod.GET, "/.well-known/openid-configuration"],
+  [HttpMethod.GET, "/authorize"],
+  [HttpMethod.POST, "/token"],
+  [HttpMethod.GET, "/userinfo"],
+  [HttpMethod.GET, "/jwks"],
+];
+// 認可の無い経路なので、経路ごとに毎秒の数とバーストを絞る
+const GITHUB_IDP_THROTTLE = { rate: 5, burst: 10 } as const;
 
 export type AppStackProps = StackProps & {
   settings: Settings;
@@ -57,7 +78,7 @@ export class AppStack extends Stack {
     super(scope, id, props);
     const s = props.settings;
     const names = appResourceNames(s);
-    const clientId = s.login.google.client_id;
+    const github = s.login.github;
     const infra = infraValues(s);
 
     // 利用者の表。要求の数の課金にし、時間で費用を掛けない
@@ -69,6 +90,10 @@ export class AppStack extends Stack {
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
       removalPolicy: RemovalPolicy.RETAIN,
     });
+
+    // サービスの利用者の表。GitHub の仲介が使った認可コードの印を書き、#4 の利用者の行もこの表に置く。
+    // 構成の ID を変えると表が作り直されるので、GitHub の設定の有無によらず同じ ID で作る
+    const users = new ServiceTable(this, "DbUsers", { purpose: "users", names: s });
 
     // 経路の Lambda。Docker を使わず手元の esbuild で束ねる
     const fn = new NodejsFunction(this, "UsersFunction", {
@@ -107,7 +132,7 @@ export class AppStack extends Stack {
     const webOrigin = `https://${distribution.distributionDomainName}`;
     const webRoot = `${webOrigin}/`;
 
-    const { userPool, client } = this.addLogin(names, clientId, webRoot);
+    const { userPool, client, githubSecret } = this.addLogin(names, s.login, webRoot);
 
     // API。認証の無い要求は JWT の認可で拒み、Lambda を起こさない
     const authorizer = new HttpJwtAuthorizer("Jwt", `https://cognito-idp.${this.region}.amazonaws.com/${userPool.userPoolId}`, {
@@ -133,13 +158,26 @@ export class AppStack extends Stack {
       integration: new HttpLambdaIntegration("UsersIntegration", fn),
       authorizer,
     });
+    // client_id は、人が秘密の器へ client secret を入れた後に書く。無い間は仲介を作らない
+    if (github?.client_id && githubSecret) {
+      this.addGithubIdp({
+        names,
+        github: { clientId: github.client_id, signingKeys: github.signing_keys, activeSigningKey: github.active_signing_key },
+        secret: githubSecret,
+        userPool,
+        client,
+        api,
+        table: users.table,
+        redirectUri: idpResponseUrl(s, this.region),
+      });
+    }
 
     this.webConfig = {
       api_url: api.apiEndpoint,
       authority: loginDomainUrl(s, this.region),
       client_id: client.userPoolClientId,
-      // Google のクライアントの ID が入るまでは、画面はログインへ送らずに設定の待ちを示す
-      login_ready: clientId !== undefined,
+      // Google か GitHub のクライアントの ID が入るまでは、画面はログインへ送らずに設定の待ちを示す
+      login_ready: s.login.google.client_id !== undefined || github?.client_id !== undefined,
     };
 
     new BucketDeployment(this, "WebDeployment", {
@@ -173,8 +211,10 @@ export class AppStack extends Stack {
     applyTags(this, s);
   }
 
-  // Google の secret の器・利用者プール・Google の IdP・画面のクライアントを作る
-  private addLogin(names: ReturnType<typeof appResourceNames>, clientId: string | undefined, webRoot: string) {
+  // Google と GitHub の secret の器・利用者プール・Google の IdP・画面のクライアントを作る。GitHub の IdP は
+  // 仲介の URL が API を要るため、addGithubIdp が API の後に作る
+  private addLogin(names: AppResourceNames, login: Settings["login"], webRoot: string) {
+    const clientId = login.google.client_id;
     // Google の secret の器。値は自動で作り、人が本物の値で上書きする。生成の設定と名前は設定の値で変えない
     // （変えると器に新しい版ができ、人が入れた値を上書きしたかを版で見分けられなくなる）
     const googleSecret = new Secret(this, "GoogleOAuthSecret", {
@@ -183,7 +223,16 @@ export class AppStack extends Stack {
       generateSecretString: { passwordLength: 32, excludePunctuation: true },
     });
 
-    // 利用者プール。自分の登録を止め、利用者は Google の IdP からだけ入る
+    // GitHub の secret の器。GitHub を使う設置だけが持つ。値の扱いは Google の器と同じ
+    const githubSecret = login.github
+      ? new Secret(this, "GithubOAuthSecret", {
+          secretName: names.githubSecret,
+          description: "GitHub の OAuth App の client secret。人が本物の値を入れる",
+          generateSecretString: { passwordLength: 32, excludePunctuation: true },
+        })
+      : undefined;
+
+    // 利用者プール。自分の登録を止め、利用者は外の IdP（Google と GitHub）からだけ入る
     const userPool = new UserPool(this, "UserPool", {
       userPoolName: names.userPool,
       selfSignUpEnabled: false,
@@ -203,11 +252,15 @@ export class AppStack extends Stack {
       });
     }
 
+    const providers = [
+      ...(google ? [UserPoolClientIdentityProvider.GOOGLE] : []),
+      ...(login.github?.client_id ? [UserPoolClientIdentityProvider.custom(GITHUB_IDP_NAME)] : []),
+    ];
     const client = userPool.addClient("WebClient", {
       userPoolClientName: names.webClient,
       generateSecret: false,
       preventUserExistenceErrors: true,
-      supportedIdentityProviders: [google ? UserPoolClientIdentityProvider.GOOGLE : UserPoolClientIdentityProvider.COGNITO],
+      supportedIdentityProviders: providers.length > 0 ? providers : [UserPoolClientIdentityProvider.COGNITO],
       oAuth: {
         flows: { authorizationCodeGrant: true },
         scopes: [OAuthScope.OPENID, OAuthScope.EMAIL, OAuthScope.PROFILE],
@@ -216,7 +269,140 @@ export class AppStack extends Stack {
       },
     });
     if (google) client.node.addDependency(google);
-    return { userPool, client };
+    return { userPool, client, githubSecret };
+  }
+
+  // GitHub のサインインの仲介（署名の KMS の鍵・仲介の関数・5 つの経路・利用者プールの OIDC の IdP）を作る。
+  // 利用者プールは GitHub を OIDC の IdP として直に受けられないため、仲介を間に置く
+  private addGithubIdp(props: {
+    names: AppResourceNames;
+    github: { clientId: string; signingKeys: readonly string[]; activeSigningKey: string };
+    secret: Secret;
+    userPool: UserPool;
+    client: UserPoolClient;
+    api: HttpApi;
+    table: TableV2;
+    redirectUri: string;
+  }): void {
+    const { github, api } = props;
+    const issuer = `${api.apiEndpoint}${GITHUB_IDP_PATH}`;
+    const keys = this.addGithubSigningKeys(github.signingKeys);
+    const fn = this.addGithubIdpFunction({
+      names: props.names,
+      github,
+      keys,
+      issuer,
+      redirectUri: props.redirectUri,
+      table: props.table,
+    });
+    const routes = this.addGithubIdpRoutes(api, fn);
+    const idp = this.addGithubOidcIdp({ userPool: props.userPool, clientId: github.clientId, secret: props.secret, issuer });
+    idp.node.addDependency(fn, ...routes);
+    // IdP ができる前にクライアントを作ると、GitHub を受けられない
+    props.client.node.addDependency(idp);
+  }
+
+  // 署名の鍵は枠ごとに 1 本。枠の名前が同じ間は、構成の ID が同じで同じ鍵が残る。秘密鍵は KMS の外へ出ない。
+  // 公開鍵は利用者プールがその都度読むので、枠を消した鍵は残さない
+  private addGithubSigningKeys(slots: readonly string[]): { slot: string; key: Key }[] {
+    return slots.map((slot) => ({
+      slot,
+      key: new Key(this, `GithubSigningKey-${slot}`, {
+        keySpec: KeySpec.RSA_2048,
+        keyUsage: KeyUsage.SIGN_VERIFY,
+        removalPolicy: RemovalPolicy.DESTROY,
+      }),
+    }));
+  }
+
+  // 仲介の関数と、その実行のロールの権限を作る
+  private addGithubIdpFunction(props: {
+    names: AppResourceNames;
+    github: { clientId: string; activeSigningKey: string };
+    keys: readonly { slot: string; key: Key }[];
+    issuer: string;
+    redirectUri: string;
+    table: TableV2;
+  }): NodejsFunction {
+    const { names, github, keys, issuer, table } = props;
+    const fn = new NodejsFunction(this, "GithubIdpFunction", {
+      functionName: names.githubIdpFunction,
+      entry: GITHUB_IDP_ENTRY,
+      handler: "handler",
+      projectRoot: REPO_ROOT,
+      depsLockFilePath: LOCK_FILE,
+      runtime: Runtime.NODEJS_24_X,
+      architecture: Architecture.ARM_64,
+      memorySize: 256,
+      // GitHub の呼び出しの全体の期限（方針 http-github の 30 秒）の途中で切られないようにする
+      timeout: Duration.seconds(35),
+      environment: {
+        GITHUB_IDP_ISSUER: issuer,
+        GITHUB_CLIENT_ID: github.clientId,
+        GITHUB_IDP_REDIRECT_URI: props.redirectUri,
+        GITHUB_SIGNING_KEYS: this.toJsonString(keys.map(({ slot, key }) => ({ slot, key_arn: key.keyArn }))),
+        GITHUB_ACTIVE_SIGNING_KEY: github.activeSigningKey,
+        USERS_TABLE: table.tableName,
+      },
+      bundling: { forceDockerBundling: false, target: "node24", sourceMap: false, minify: true, externalModules: [] },
+    });
+    // 仲介が持つ権限は署名・公開鍵の読み・印の行の書き込みだけ。client secret は利用者プールが token の要求に
+    // 載せて送るので、秘密の器を読む権限を持たない
+    const allow = (action: string, resources: string[]) => fn.addToRolePolicy(new PolicyStatement({ actions: [action], resources }));
+    allow("kms:Sign", keys.filter(({ slot }) => slot === github.activeSigningKey).map(({ key }) => key.keyArn));
+    allow("kms:GetPublicKey", keys.map(({ key }) => key.keyArn));
+    allow("dynamodb:PutItem", [table.tableArn]);
+    return fn;
+  }
+
+  // 仲介の 5 つの経路を API に足し、経路ごとのスロットルを書く。足した経路を返す
+  private addGithubIdpRoutes(api: HttpApi, fn: NodejsFunction): HttpRoute[] {
+    const integration = new HttpLambdaIntegration("GithubIdpIntegration", fn);
+    const routes = GITHUB_IDP_ROUTES.flatMap(([method, path]) =>
+      api.addRoutes({ path: `${GITHUB_IDP_PATH}${path}`, methods: [method], integration }),
+    );
+    const routeKeys = GITHUB_IDP_ROUTES.map(([method, path]) => `${method} ${GITHUB_IDP_PATH}${path}`);
+    this.throttleRoutes(api, routeKeys, GITHUB_IDP_THROTTLE);
+    // ステージの経路ごとの設定は、経路ができた後でないと API Gateway が拒む
+    api.defaultStage?.node.addDependency(...routes);
+    return routes;
+  }
+
+  // 利用者プールに、仲介を指す OIDC の IdP を登録する
+  private addGithubOidcIdp(props: {
+    userPool: UserPool;
+    clientId: string;
+    secret: Secret;
+    issuer: string;
+  }): UserPoolIdentityProviderOidc {
+    const { issuer } = props;
+    return new UserPoolIdentityProviderOidc(this, "GithubIdp", {
+      userPool: props.userPool,
+      name: GITHUB_IDP_NAME,
+      clientId: props.clientId,
+      // 合成の出力に値を持たない動的な参照の文字列で渡す
+      clientSecret: SecretValue.secretsManager(props.secret.secretArn).unsafeUnwrap(),
+      issuerUrl: issuer,
+      endpoints: {
+        authorization: `${issuer}/authorize`,
+        token: `${issuer}/token`,
+        userInfo: `${issuer}/userinfo`,
+        jwksUri: `${issuer}/jwks`,
+      },
+      attributeRequestMethod: OidcAttributeRequestMethod.GET,
+      scopes: ["openid"],
+      attributeMapping: { email: ProviderAttribute.other("email"), emailVerified: ProviderAttribute.other("email_verified") },
+    });
+  }
+
+  // HTTP API の既定のステージの経路ごとの設定に、経路のスロットルを書く。経路のキーは . を含むので、
+  // addPropertyOverride の点で区切るパスを使わず、値をまとめて代入する
+  private throttleRoutes(api: HttpApi, routeKeys: readonly string[], limit: { rate: number; burst: number }): void {
+    const stage = api.defaultStage?.node.defaultChild as CfnStage | undefined;
+    if (!stage) throw new Error("API に既定のステージが無い");
+    stage.routeSettings = Object.fromEntries(
+      routeKeys.map((key) => [key, { ThrottlingRateLimit: limit.rate, ThrottlingBurstLimit: limit.burst }]),
+    );
   }
 
   // AZ を反映の時に Fn::GetAZs から 2 つ選ぶ。既定の getter は環境を明示したスタックで lookup を走らせ、

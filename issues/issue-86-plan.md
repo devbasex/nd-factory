@@ -1,6 +1,6 @@
 # 86: GitHub のサインイン: GitHub と利用者プールの間に OIDC の仲介を置き、GitHub でサインインしてログインをつなげるようにする
 
-受け入れ条件のハッシュ値: #86=2d3dc552aa74
+受け入れ条件のハッシュ値: #86=deaec5ce63b6
 
 ## 関連リンク
 
@@ -76,7 +76,7 @@
 - **対象ファイル:** `apps/api/src/modules/github-idp/userinfo.ts`、`apps/api/src/modules/github-idp/index.ts`、`apps/api/test/github-idp.test.ts`
 - **変更内容:** `userinfoEndpoint`・`bearerTokenOf` を作り、振り分けに `GET /idp/github/userinfo` を足す。GitHub の口は差し替えで試す
 - **満たす受け入れ条件:** 3・11
-- **進め方:** 失敗するテスト（`sub` が数値の ID の 10 進、主のアドレスが未検証なら `email_verified: false`、主のアドレスが無いか 403 なら `sub` だけ、token が無いか GitHub が 401 なら 401 と `WWW-Authenticate`）→ 通す最小実装 → 整理
+- **進め方:** 失敗するテスト（`sub` が数値の ID の 10 進、主のアドレスが未検証なら `email_verified: false`、主のアドレスが無いか 403 なら `sub` と `email_verified: false` だけ、token が無いか GitHub が 401 なら 401 と `WWW-Authenticate`）→ 通す最小実装 → 整理
 
 ### Task 7: 公開鍵の端点と ID token の署名を作る
 

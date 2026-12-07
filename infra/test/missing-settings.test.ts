@@ -13,6 +13,7 @@ import {
 
 const TARGET: Target = { profile: "acme-test", account: "123456789012", region: "us-west-2" };
 const MANAGER = "123456789012";
+const LOGIN_DOMAIN = "acme-test-login";
 
 // どの照らしにも当たらない設定
 const COMPLETE: Settings = {
@@ -72,6 +73,27 @@ describe("collectMissingSettings", () => {
     const items = await collect({ settings: { ...COMPLETE, login: { google: {} } } });
     expect(items).toHaveLength(1);
     expect(only(items, "google_client_id")).toContain("Google のクライアントの ID が無い");
+  });
+
+  describe("GitHub の OAuth App の client ID", () => {
+    const github = { signing_keys: ["k1"], active_signing_key: "k1" };
+
+    it("login.github があり client_id が無ければ 1 行で、戻り先の URL と秘密の器の名前と手順の文書を含む", async () => {
+      const items = await collect({ settings: { ...COMPLETE, login: { ...COMPLETE.login, github } } });
+      expect(items).toHaveLength(1);
+      expect(only(items, "github_client_id")).toBe(
+        `GitHub の OAuth App の client ID が無い。GitHub でのサインインはまだ使えない。docs/operations/idp-and-apps.md の「GitHub の OAuth App」の順で App を作り、Authorization callback URL に https://${LOGIN_DOMAIN}.auth.us-west-2.amazoncognito.com/oauth2/idpresponse を登録し、client secret を秘密の器 acme/test/github-oauth に入れる。その後に設定のファイルの login.github.client_id に書いて diff と deploy を打ち直す`,
+      );
+    });
+
+    it("login.github が無ければ 0 行", async () => {
+      expect(await collect()).toEqual([]);
+    });
+
+    it("client_id があれば 0 行", async () => {
+      const settings = { ...COMPLETE, login: { ...COMPLETE.login, github: { ...github, client_id: "example-github-client" } } };
+      expect(await collect({ settings })).toEqual([]);
+    });
   });
 
   it("運用の知らせの宛先が無い・空なら 1 行", async () => {
@@ -203,13 +225,17 @@ describe("collectMissingSettings", () => {
     );
   });
 
-  it("4 種類が当たれば、照らしの順に 1 種類 1 行", async () => {
+  it("5 種類が当たれば、照らしの順に 1 種類 1 行", async () => {
     const items = await collect({
-      settings: { prefix: "acme", environment: "test", login: { google: {} } },
+      settings: {
+        prefix: "acme",
+        environment: "test",
+        login: { google: {}, github: { signing_keys: ["k1"], active_signing_key: "k1" } },
+      },
       tags: INACTIVE,
       azs: 1,
     });
-    expect(items.map((i) => i.key)).toEqual(["google_client_id", "cost_allocation_tags", "ops_notify_emails", "get_azs"]);
+    expect(items.map((i) => i.key)).toEqual(["google_client_id", "github_client_id", "cost_allocation_tags", "ops_notify_emails", "get_azs"]);
   });
 
   it("照らしが投げると、その照らしを確かめられないの 1 行にして続ける", async () => {

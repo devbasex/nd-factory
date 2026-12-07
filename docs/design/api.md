@@ -531,9 +531,25 @@ DB セットアップ関数が関数の中から呼ぶプロジェクトのモ�
 
 GitHub が形を決める本文は配列にできないため、I12 の外に置く（[全体の設計の不変条件](overview.md#不変条件)の I12）。
 
+### GitHub のサインインの仲介の端点
+
+[GitHub のサインインの仲介](platform.md#github-のサインインの仲介) の端点は、操作の表の外に置く。呼ぶのは利用者プールとブラウザーの画面遷移だけで、人や AI が操作として呼ぶものではないためである。発行者の URL（`issuer`）は `<API の端点>/idp/github` である。入出力の形は OIDC と OAuth 2.0 が決めるので配列にせず（I12 の外）、操作の記録を書かずにログだけを残す。ルートには認可を付けず、ルートごとに API Gateway のスロットル（毎秒 5 要求、バースト 10）を掛ける。超えた要求は 429 になる（[プラットフォームの決定 148](platform.md#決定の記録)）。
+
+| 端点 | 呼ぶもの | 入力 | 成功 | 失敗 |
+| --- | --- | --- | --- | --- |
+| `GET /idp/github/.well-known/openid-configuration` | 人が確認するとき（利用者プールは使わない） | 無し | 200。`issuer`・認可と token と userInfo と公開鍵の端点の URL・`response_types_supported: ["code"]`・`subject_types_supported: ["public"]`・`id_token_signing_alg_values_supported: ["RS256"]`・`token_endpoint_auth_methods_supported: ["client_secret_post"]`・`claims_supported: ["sub","email","email_verified"]` | — |
+| `GET /idp/github/authorize` | ブラウザー（利用者プールが送る） | `response_type`・`client_id`・`redirect_uri`・`state`・`scope`・任意の `prompt`・任意の `code_challenge` と `code_challenge_method` | 302 で `https://github.com/login/oauth/authorize` へ。`client_id`・`redirect_uri`・`state` はそのまま渡し、`scope` は `user:email` にする。`prompt` に `login` か `select_account` があれば `prompt=select_account` を付ける。`code_challenge` はあれば渡す | `client_id` が設定と違う、または `redirect_uri` が利用者プールの戻り先（`<ログインのドメイン>/oauth2/idpresponse`）と完全に一致しない: 400 でどこへも送らない（`response_type` より先に照合する）。`response_type` が `code` でない: 戻り先へ `error=unsupported_response_type` と `state` を付けて 302。同じ名前の引数が 2 回ある: 400 |
+| `POST /idp/github/token` | 利用者プール | フォームの本文で `grant_type`・`code`・`redirect_uri`・`client_id`・`client_secret`・任意の `code_verifier` | 200。`access_token`（GitHub の token）・`token_type: "Bearer"`・`id_token`・`scope: "openid"` | RFC 6749 の誤りの本文。`grant_type` が違う: 400 `unsupported_grant_type`。`client_id` が違う・`client_secret` が無い・GitHub がクライアントの認証を拒否した: 400 `invalid_client`。`code` が無い・同じ名前の値が 2 回ある: 400 `invalid_request`。`redirect_uri` が戻り先と違う・GitHub が認可コードを拒否した・[使った認可コードの行](data.md#使った認可コードの行) が既にある: 400 `invalid_grant`。GitHub・KMS・`db-users` に届かない: 503 `temporarily_unavailable` |
+| `GET /idp/github/userinfo` | 利用者プール | `Authorization: Bearer <GitHub の token>` | 200。`sub`・`email`・`email_verified`（[データの文書の対応](data.md#github-の主体と属性の対応)）。主のメールアドレスが得られなければ `sub` と `email_verified: false` だけ | token が無いか GitHub が拒否した: 401 と `WWW-Authenticate: Bearer error="invalid_token"`。GitHub に届かない: 503 |
+| `GET /idp/github/jwks` | 利用者プール | 無し | 200。署名の鍵の枠すべての公開鍵の JWK（`kty: "RSA"`・`use: "sig"`・`alg: "RS256"`・`kid`） | KMS に届かない: 503 |
+
+- ID token は JWS の compact の形で、ヘッダーは `alg: "RS256"`・`typ: "JWT"`・`kid`（署名に使う枠の公開鍵のハッシュ値）、本文は `iss`・`sub`・`aud`（GitHub の client ID）・`iat`・`exp`（`iat` の 5 分後）である。署名は KMS の `Sign`（`RSASSA_PKCS1_V1_5_SHA_256`）で作る
+- token の端点は、GitHub との交換と利用者の読みに成功し、使った認可コードの行を書けたときだけ ID token を返す。どの失敗の応答にも ID token を入れない。GitHub の交換の応答は、状態が 200 でも本文に `error` があれば失敗にする
+- どの応答も `Cache-Control: no-store` を持ち、500 を返さない。仲介の設定の不備は 503、5 つのほかのパスは 404 にする
+
 ## 認証と主体
 
-すべてのリクエストは、API が受けた時点で次のどれか 1 つの主体に決まる。決まらないリクエストは 401 で拒否する。主体の種類ごとに通れる HTTP のルートが決まっていて、ほかの HTTP のルートに出した token は 401 と同じに扱う。
+すべてのリクエストは、API が受けた時点で次のどれか 1 つの主体に決まる。決まらないリクエストは 401 で拒否する。例外は主体を持たない [GitHub のサインインの仲介の端点](#github-のサインインの仲介の端点) だけである。主体の種類ごとに通れる HTTP のルートが決まっていて、ほかの HTTP のルートに出した token は 401 と同じに扱う。
 
 | 主体 | token | 確認すること | 通れる HTTP のルート | 操作の記録の入口 |
 | --- | --- | --- | --- | --- |
@@ -727,7 +743,11 @@ AI エージェントが、画面と同じ操作を MCP のツールとして呼
 
 #### 実行の流れ
 
-段階が `human` の設置では、`human_only` の操作を確定できる入口は、人がその場で IdP の認証を通した Web の画面と CLI（`nd`）の 2 つである。委任（MCP・API の直呼び・オーガナイザー）からは、どの入口でも 403 `human_only` で拒否する。[R3 まで保留](#r3-まで保留する扱い) の間は、段階 `ai` の設置も同じである。保留を解いた後の段階 `ai` の設置では、委任からも同じ操作を直接実行できる（[人の確定の段階](#人の確定の段階)）。
+段階が `human` の設置では、`human_only` の操作を確定できる入口は、人がサインインした Web の画面と、実行のたびに再認証を通す CLI（`nd`）の 2 つである（GitHub のログインでは CLI から確定できない。下の [CLI](#cli)）。委任（MCP・API の直呼び・オーガナイザー）からは、どの入口でも 403 `human_only` で拒否する。[R3 まで保留](#r3-まで保留する扱い) の間は、段階 `ai` の設置も同じである。保留を解いた後の段階 `ai` の設置では、委任からも同じ操作を直接実行できる（[人の確定の段階](#人の確定の段階)）。
+
+画面の確定は、Google と GitHub のどちらのログインでも同じに扱い、IdP で受け方を分けない。CLI にだけ実行のたびの再認証を求めるのは、CLI が保存したセッションを使うと、ブラウザーを操作できないエージェントでもコマンドを打つだけで確定できるからである。
+
+画面の確定で、その場で人が確かめたことをサーバーがどう検証するか（操作ごとの再認証か、承認の操作に結び付けた人の確認か）は、まだ決めていない。利用者のサインイン済みのブラウザーを操作できるエージェントを防ぐ手段として、持ち主が [#348](https://github.com/devbasex/nd-factory/issues/348) で決める（[未確認のまま残ること](overview.md#未確認のまま残ること)）。
 
 ```mermaid
 sequenceDiagram
@@ -749,8 +769,10 @@ sequenceDiagram
 | 点 | 決まり |
 | --- | --- |
 | ログイン | `nd login` で、ブラウザを開いて IdP（Google・GitHub）で認証する。OAuth 2.0 の認可コードフローと PKCE で、ループバックのリダイレクト（`http://127.0.0.1:<空きポート>/callback`）で受ける（RFC 8252）。得たリフレッシュトークンは OS のキーチェーンに保存する |
+| 使うアプリのクライアント | 画面とは別の、[CLI のアプリのクライアント](platform.md#資源ごとの形) を使う。画面のクライアントはループバックの戻り先を許さず、API は 2 つの ID の違いで CLI の要求を見分ける。`nd login <画面の URL>` は、`<画面の URL>/config.json` から `api_url`・`authority`（ログインのドメイン）・`cli_client_id` を読んで保存する。どれも公開してよい値で、CLI の配布物には埋め込まない |
 | ふつうの操作 | 読み出し・スプリントを始める・委任でもできる操作は、保存したセッションで実行する（例: `nd approvals list`・`nd sprints create`） |
-| `human_only` の操作 | `nd approvals answer` などは、実行のたびにブラウザを開いて再認証を通す。CLI は Cognito の認可エンドポイントへ `prompt=login` と `max_age=300` を付けて送り、Google か GitHub での再ログインを求める。API は、Cognito が発行した ID トークンの `auth_time` が 5 分以内のときだけ受ける。保存したトークンだけでは確定できない。同じ端末で動く AI エージェントが CLI を呼んでも、人がブラウザで認証を終えない限り確定しない |
+| `human_only` の操作 | `nd approvals answer` などは、実行のたびにブラウザを開いて再認証を通す。CLI は Cognito の認可エンドポイントへ `prompt=login` と `max_age=300` を付けて送り、Google での再ログインを求める（GitHub のログインは次の行のとおり確定できない）。API は、Cognito が発行した ID トークンの `auth_time` が 5 分以内のときだけ受ける。保存したトークンだけでは確定できない。同じ端末で動く AI エージェントが CLI を呼んでも、人がブラウザで認証を終えない限り確定しない |
+| GitHub のログインと `human_only` | **GitHub のログインの認証では、CLI から `human_only` の操作を確定できない。** GitHub には再ログインを求める手段が無い。アカウントを選ぶだけで `auth_time` が新しくなるので、同じ端末の AI エージェントが利用者のブラウザーを操作すれば、認証情報を入力せずに通せる。API は、要求の access token の `client_id` が [CLI のアプリのクライアント](platform.md#資源ごとの形) の ID なら、CLI からの確定と見分ける。確定に使う token の `sub` の [対応の行](data.md#cognito-の主体の対応の行) の `idp` が `github` なら、`auth_time` が新しくても 403 `human_only` で拒否する。CLI は、画面で確定するよう案内する。Google のログインもつないでいる利用者は、Google で再認証して確定できる。この制限を外すのは、GitHub の利用者の代わりの本人確認を設計した後である |
 | 承認資料 | `nd approvals show <ID>` で承認資料を端末に出す。`answer` は表示した要約値を一緒に送り、API が今の値と照合する |
 | 理由 | 承認する以外の答えには `--reason` を渡せる。差し戻すでは必須（[承認する以外の答えの理由](#承認する以外の答えの理由)） |
 | 配布 | npm のパッケージとして配る。実装の置き場と受け入れ条件は子の課題で決める |
@@ -1085,11 +1107,13 @@ API のアイテムの項目・型・必須か・理由のコードは、スキ�
 
 ### 決定 157: 画面を開かずに承認できるよう CLI を用意し、`human_only` の操作は実行のたびに IdP の再認証を求める
 
-結論: CLI（`nd`）を用意し、ログインは認可コードフローと PKCE のループバックのリダイレクトで行う。`human_only` の操作は、実行のたびにブラウザで IdP の再認証を通した 5 分以内の認証だけで受ける（[CLI](#cli)）。
+結論: CLI（`nd`）を用意し、ログインは認可コードフローと PKCE のループバックのリダイレクトで行う。`human_only` の操作は、実行のたびにブラウザで IdP の再認証を通した 5 分以内の認証だけで受ける。再認証を求める手段が無い GitHub のログインの認証は受けない（[CLI](#cli)）。
 
 理由: 画面のボタンしか入口が無いと、端末で作業する人が承認のたびにブラウザへ移る（利用者の決定、2026-11-24）。CLI のセッションは同じ端末の AI エージェントも使えるため、保存したトークンで `human_only` を確定できると、委任を拒否する意味が無くなる。実行のたびの再認証なら、人がブラウザで認証を終えない限り確定しない。
 
-採らなかった案: デバイスコードフローは Cognito が持たず、自前で作ると認証の層が増える。保存したセッションで確定する形は、上のとおりエージェントから確定できてしまう。
+採らなかった案: デバイスコードフローは Cognito が持たず、自前で作ると認証の層が増える。保存したセッションで確定する形は、上のとおりエージェントから確定できてしまう。GitHub のアカウントの選び（`prompt=select_account`。[プラットフォームの決定 147](platform.md#決定の記録)）を再認証と数える形は、GitHub にサインイン済みのブラウザーを操作するエージェントが認証情報なしで通せる。`human_only` の確定をすべて画面だけにする形は、再認証を求められる Google の利用者からも、端末で承認する手段を奪う。
+
+代償: GitHub のログインだけの利用者は、`human_only` の操作を CLI から確定できず、画面へ移る。代わりの本人確認を設計するまで続く。画面の確定でその場の人の確認をどう検証するかは、[#348](https://github.com/devbasex/nd-factory/issues/348) で決める（[実行の流れ](#実行の流れ)）。
 
 根拠: Value 4（MVV バージョン 3）
 
@@ -1102,7 +1126,8 @@ API のアイテムの項目・型・必須か・理由のコードは、スキ�
 | MCP の仕様の改訂 | 2026-07-28 バージョンで外れたセッションなどが次のバージョンで変わるかを、作る時点のバージョンで確認する |
 | 操作の記録の量と費用 | 画面の読み直し・ハートビートまで 1 件ずつ記録したときの 1 か月の書き込みの数と費用を、動く環境で測る |
 | Cognito の access token を 15 分にしたときの画面の再取得 | 再取得が画面の操作の速さを落とさないかを、実機で確認する |
-| CLI の再認証で外部の IdP までログインし直すか | Cognito に `prompt=login` を送ったとき、Google・GitHub でもログインし直させるか（Cognito のセッションだけで済ませないか）を実機で確認する。済ませてしまうなら、CLI の再認証の決まり（決定 157）を子の課題で決め直す |
+| Cognito がループバックの戻り先で任意のポートを受けるか | CLI は空きポートで認可コードを受ける。Cognito が、登録した `http://127.0.0.1` の戻り先と違うポートを受けるかを実機で確認する。受けないなら、決まったポートの戻り先を数個登録し、CLI は空いているポートを使う |
+| CLI の再認証で外部の IdP までログインし直すか | Cognito に `prompt=login` を送ったとき、Google・GitHub でもログインし直させるか（Cognito のセッションだけで済ませないか）を実機で確認する。済ませてしまうなら、CLI の再認証の決まり（決定 157）を子の課題で決め直す。GitHub は確認を待たず、CLI からの `human_only` の確定を拒否すると決めてある（[CLI](#cli)）。残るのは、GitHub の利用者が CLI から確定できるようにする代わりの本人確認の設計である |
 
 ## 外部の調査
 
