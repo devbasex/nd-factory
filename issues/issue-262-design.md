@@ -1,6 +1,6 @@
 # チームの画面（R9）: 最後の持ち主を外す・メンバーにする失敗の理由を決め、利用者が読めるようにする（#262）
 
-これまで、API の設計は最後の持ち主を外す・メンバーにする失敗の理由コードを決めておらず、画面もサーバーも作れなかった。この設計では、理由コード `last_owner`（409）を `seats.delete` と `seats.update` の両方に 1 つだけ置く。画面は、このコードで理由と次にすることを 1 つの文で出す。規則は `docs/design/api.md` と `docs/design/screens.md` に書き、スキーマの正本と画面の文言は実装の工程で足す。外部の調査を省いた理由は末尾、採らなかった案は「決定の記録」にある。
+これまで、API の設計は最後の持ち主を外す・メンバーにする失敗の理由コードを決めておらず、画面もサーバーも作れなかった。この設計では、理由コード `last_owner`（409）を `seats.delete` と `seats.update` の両方に 1 つだけ置き、画面はこのコードで理由と次にすることを 1 つの文で出す。規則は `docs/design/api.md` と `docs/design/screens.md` に書き、スキーマの正本と画面の文言は実装の工程で足す。外部の調査を省いた理由は末尾、採らなかった案は「決定の記録」にある。
 
 ## 今の姿
 
@@ -139,10 +139,16 @@ graph TD
 - **当たるモード**: `standard`（開発の工程の振り分けのモード）
 - **同じ表を触る別の課題**: [#255](https://github.com/devbasex/nd-factory/issues/255)（R4）と [#259](https://github.com/devbasex/nd-factory/issues/259)（R8・R10）も、行を足す見込みである。足す先は、同じ翻訳の表（`ja.json`・`en.json` の `errors.reason`）と、`screen-foundation.md` の「まだ無いもの」の表である。足す行は別々なので、重なるときは両方の行を残して統合する
 - **#4 の設計との重なり**: #4 の設計（[issue-4-design.md](issue-4-design.md)）は develop に入っており、理由コード・返す操作・HTTP の状態（409）はこの設計と同じである。重なりの扱いは次のとおりである
-  - 判定の順: これまでの #4 の設計は、決定 3 の手順 1 で持ち主の人数を先に判定して `last_owner` を返し、対象の席の `version` は手順 2 の書き込みの条件で照合していた。詳細設計（[issue-4-design-detail.md](issue-4-design-detail.md)）の異常系の表も同じ順だった。この PR で、#4 の設計の決定 3 の手順 1・4 と、詳細設計の異常系の表の `seatsUpdateHandler`・`seatsDeleteHandler` の行を、人数を判定する前に対象の席の `version` を照合して 409 `version_mismatch` を返す順に直した。これで、#4 の手順もこの設計の決定 3 と同じ順になる
+  - 判定の順: これまでの #4 の設計は、決定 3 の手順 1 で持ち主の人数を先に判定して `last_owner` を返し、対象の席の `version` は手順 2 の書き込みの条件で照合していた。詳細設計（[issue-4-design-detail.md](issue-4-design-detail.md)）の異常系の表も同じ順だった。この PR では、#4 の設計の 2 か所を、人数を判定する前に対象の席の `version` を照合して 409 `version_mismatch` を返す順に直した。直したのは、#4 の設計の決定 3 の手順 1・4 と、詳細設計の異常系の表の `seatsUpdateHandler`・`seatsDeleteHandler` の行である。これで、#4 の手順もこの設計の決定 3 と同じ順になる
   - 同時の操作: #4 の設計は、チームの行の `version` とほかの持ち主の席を書き込みの条件にしており、この設計の決定 2 の契約を満たす
-  - 二重に足さない: 後から実装する側は、すでにある定義と文を使う。#4 が先に入ったときは、「どこを変えるか」の表のうち、`packages/contracts/src/operations/teams.ts`・生成物・`apps/web/src/i18n/ja.json`・`en.json` の行は、#4 が足した定義と文があれば要らなくなる。`packages/contracts/test/operations.test.ts`・`apps/web/test/team-screen.test.tsx`・文書の行は残る
-  - 文が足りないとき: #4 が足した `errors.reason.last_owner` の文が、理由と次にすること（先に別の人を持ち主にする）の両方を含まず、[要求仕様書](issue-262-requirements.md)の受け入れ条件 10 を満たさないときは、この課題でその文を書き直す
+  - 二重に足さない: 後から実装する側は、すでにある定義と文を使う。#4 が先に入り、#4 が足した定義と文があるときは、「どこを変えるか」の表の行は次のように扱う
+
+    | 「どこを変えるか」の行 | #4 が先に入ったとき |
+    | --- | --- |
+    | `packages/contracts/src/operations/teams.ts`・生成物・`apps/web/src/i18n/ja.json`・`en.json` | 要らなくなる |
+    | `packages/contracts/test/operations.test.ts`・`apps/web/test/team-screen.test.tsx`・文書 | 残る |
+
+  - 文が足りないとき: #4 が足した `errors.reason.last_owner` の文が、理由と次にすること（先に別の人を持ち主にする）の両方を含まないときは、この課題でその文を書き直す。そのような文は、[要求仕様書](issue-262-requirements.md)の受け入れ条件 10 を満たさない
 - **壊れうる箇所**: 翻訳の表のキーが日本語と英語で食い違うと、既存のテスト「ja と en のキーの集合が一致する」が落ちる。理由コードを足した生成物を作り直さないと、`npm run generate:check` が落ちる
 - **危険の扱い**: サーバー側が #4 まで無いので、この理由コードが実際に返る経路は検証環境では確認できない。ダミーの mode と画面のテストで表示を縛り、サーバー側の判定は #4 のテストが縛る
 
