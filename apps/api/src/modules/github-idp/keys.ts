@@ -1,6 +1,6 @@
 import { createHash, createPublicKey } from "node:crypto";
 import type { HttpResponse } from "@nd-factory/core/dispatch";
-import { jsonResponse } from "./http.ts";
+import { jsonResponse, unavailableResponse } from "./http.ts";
 import type { EndpointDeps } from "./ports.ts";
 
 // 公開鍵の端点。利用者プールが ID token の署名を検証するために読む。
@@ -29,6 +29,6 @@ export async function jwksEndpoint(deps: EndpointDeps): Promise<HttpResponse> {
     return jsonResponse(200, { keys });
   } catch {
     // KMS に届かないか権限が無い。例外の文は出さず、振り分けのログの状態 503 で残す
-    return jsonResponse(503, { error: "temporarily_unavailable" });
+    return unavailableResponse();
   }
 }

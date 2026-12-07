@@ -1,5 +1,5 @@
 import type { HttpResponse } from "@nd-factory/core/dispatch";
-import { jsonResponse } from "./http.ts";
+import { errorResponse, jsonResponse, unavailableResponse } from "./http.ts";
 import type { EndpointDeps } from "./ports.ts";
 
 // userInfo の端点。利用者プールが GitHub の access token で呼ぶ。
@@ -13,8 +13,8 @@ export function bearerTokenOf(header: string | undefined): string | null {
 }
 
 function failureOf(kind: "token_rejected" | "unavailable"): HttpResponse {
-  if (kind === "unavailable") return jsonResponse(503, { error: "temporarily_unavailable" });
-  return jsonResponse(401, { error: "invalid_token" }, { "www-authenticate": 'Bearer error="invalid_token"' });
+  if (kind === "unavailable") return unavailableResponse();
+  return errorResponse(401, "invalid_token", { "www-authenticate": 'Bearer error="invalid_token"' });
 }
 
 export async function userinfoEndpoint(authorization: string | undefined, deps: EndpointDeps): Promise<HttpResponse> {

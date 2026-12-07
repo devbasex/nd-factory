@@ -2,7 +2,7 @@ import { decodeHttpBody, type HttpResponse } from "@nd-factory/core/dispatch";
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2, Context } from "aws-lambda";
 import { authorizeEndpoint } from "./authorize.ts";
 import type { GithubIdpConfig } from "./config.ts";
-import { jsonResponse, readParams } from "./http.ts";
+import { errorResponse, jsonResponse, readParams, unavailableResponse } from "./http.ts";
 import { jwksEndpoint } from "./keys.ts";
 import type { EndpointDeps, GithubIdpDeps } from "./ports.ts";
 import { tokenEndpoint } from "./token.ts";
@@ -47,7 +47,7 @@ const ROUTES: ReadonlyMap<string, Route> = new Map([
       endpoint: "authorize",
       run: (event, deps) => {
         const query = readParams(event.rawQueryString);
-        return query.ok ? authorizeEndpoint(query.params, deps.config) : jsonResponse(400, { error: "invalid_request" });
+        return query.ok ? authorizeEndpoint(query.params, deps.config) : errorResponse(400, "invalid_request");
       },
     },
   ],
@@ -57,7 +57,7 @@ const ROUTES: ReadonlyMap<string, Route> = new Map([
       endpoint: "token",
       run: (event, deps) => {
         const form = readParams(decodeHttpBody(event));
-        return form.ok ? tokenEndpoint(form.params, deps) : jsonResponse(400, { error: "invalid_request" });
+        return form.ok ? tokenEndpoint(form.params, deps) : errorResponse(400, "invalid_request");
       },
     },
   ],
@@ -67,10 +67,6 @@ const ROUTES: ReadonlyMap<string, Route> = new Map([
   ],
   ["GET /idp/github/jwks", { endpoint: "jwks", run: (_event, deps) => jwksEndpoint(deps) }],
 ]);
-
-function unavailable(): HttpResponse {
-  return jsonResponse(503, { error: "temporarily_unavailable" });
-}
 
 // ログに出す結果の種類。失敗は仲介が組んだ本文の error の符号で、戻り先へ誤りを返す 302 は Location の error の符号。
 // ログのための読み取りで応答を変えないよう、読めない応答では投げずに "error" にする
@@ -89,13 +85,13 @@ function outcomeOf(response: HttpResponse): string {
 
 async function answer(route: Route | undefined, event: APIGatewayProxyEventV2, deps: GithubIdpDeps, log: EndpointDeps["log"]): Promise<HttpResponse> {
   const { config } = deps;
-  if (config === null) return unavailable();
-  if (route === undefined) return jsonResponse(404, { error: "not_found" });
+  if (config === null) return unavailableResponse();
+  if (route === undefined) return errorResponse(404, "not_found");
   try {
     return await route.run(event, { ...deps, config, log });
   } catch {
     // 端点が扱わなかった失敗。例外の文は要求の値を含み得るので出さず、要求ごとの行の状態 503 で残す
-    return unavailable();
+    return unavailableResponse();
   }
 }
 
@@ -117,7 +113,7 @@ export function createGithubIdpHandler(deps: GithubIdpDeps): (event: APIGatewayP
       return response;
     } catch {
       // 要求を読めない（形の違うイベント）か、振り分けの外で投げた。ログの書き手を作れないこともあるため、値を出さずに 503 にする
-      return unavailable();
+      return unavailableResponse();
     }
   };
 }

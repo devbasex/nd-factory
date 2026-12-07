@@ -26,3 +26,13 @@ export function jsonResponse(status: number, body: unknown, headers: Record<stri
 export function redirectResponse(location: string): HttpResponse {
   return { statusCode: 302, headers: { ...NO_STORE, location }, body: "" };
 }
+
+// 誤りの応答。本文は { error } の JSON にする
+export function errorResponse(status: number, error: string, headers: Record<string, string> = {}): HttpResponse {
+  return jsonResponse(status, { error }, headers);
+}
+
+// 一時的に答えられないときの応答（503 temporarily_unavailable）
+export function unavailableResponse(): HttpResponse {
+  return errorResponse(503, "temporarily_unavailable");
+}

@@ -1,6 +1,6 @@
 import type { HttpResponse } from "@nd-factory/core/dispatch";
 import type { GithubIdpConfig } from "./config.ts";
-import { jsonResponse, redirectResponse } from "./http.ts";
+import { errorResponse, redirectResponse } from "./http.ts";
 
 // 認可の端点。利用者プールが送ったブラウザーの要求を照合し、GitHub の認可へ送る。
 // 仲介は認可コードを発行せず、GitHub が利用者プールの戻り先へ返すコードがそのまま使われる
@@ -28,7 +28,7 @@ export function authorizeEndpoint(query: ReadonlyMap<string, string>, config: Gi
   const state = query.get("state");
   // 戻り先を確かめる前に要求の中の redirect_uri へ送らないよう、response_type より先に照合する
   if (query.get("client_id") !== config.clientId || query.get("redirect_uri") !== config.redirectUri) {
-    return jsonResponse(400, { error: "invalid_request" });
+    return errorResponse(400, "invalid_request");
   }
   if (query.get("response_type") !== "code") {
     return redirectResponse(urlWith(config.redirectUri, { error: "unsupported_response_type", state }));
