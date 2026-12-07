@@ -1,4 +1,5 @@
 import type { HttpResponse } from "@nd-factory/core/dispatch";
+import type { GithubIdpConfig } from "./config.ts";
 import { errorResponse, jsonResponse, unavailableResponse } from "./http.ts";
 import { signIdToken } from "./id-token.ts";
 import type { EndpointDeps, ExchangeResult } from "./ports.ts";
@@ -22,21 +23,52 @@ export function tokenErrorOf(result: ExchangeFailure): TokenError {
   return EXCHANGE_ERRORS[result.kind];
 }
 
+type ExchangeSuccess = Extract<ExchangeResult, { kind: "ok" }>;
+type TokenRequest = { readonly code: string; readonly clientSecret: string; readonly codeVerifier: string | undefined };
+
+// 要求の検証。外れたら後ろの照合をせず、GitHub へも送らない
+function validateTokenRequest(
+  form: ReadonlyMap<string, string>,
+  config: GithubIdpConfig,
+): { readonly ok: true; readonly request: TokenRequest } | { readonly ok: false; readonly response: HttpResponse } {
+  if (form.get("grant_type") !== "authorization_code") return { ok: false, response: errorResponse(400, "unsupported_grant_type") };
+  const clientSecret = form.get("client_secret");
+  if (form.get("client_id") !== config.clientId || !clientSecret) return { ok: false, response: errorResponse(400, "invalid_client") };
+  const code = form.get("code");
+  if (!code) return { ok: false, response: errorResponse(400, "invalid_request") };
+  if (form.get("redirect_uri") !== config.redirectUri) return { ok: false, response: errorResponse(400, "invalid_grant") };
+  return { ok: true, request: { code, clientSecret, codeVerifier: form.get("code_verifier") } };
+}
+
+// 交換に成功した後の、使ったコードの印の書き込みから ID token の署名まで
+async function issueTokens(exchange: ExchangeSuccess, code: string, deps: EndpointDeps): Promise<HttpResponse> {
+  const { config } = deps;
+  try {
+    // 印は交換に成功した後にだけ書く（偽の要求で行を作らせない）。GitHub が同じコードに 2 回成功を返しても、行を書けた 1 つだけが先へ進む
+    if ((await deps.marks.markUsed(code)) === "already_used") return errorResponse(400, "invalid_grant");
+    const user = await deps.github.readUser(exchange.accessToken);
+    if (user.kind === "token_rejected") return errorResponse(400, "invalid_grant");
+    if (user.kind === "unavailable") return unavailableResponse();
+    const iat = Math.floor(deps.clock.epochMs() / 1000);
+    const claims = { iss: config.issuer, sub: String(user.value.id), aud: config.clientId, iat, exp: iat + ID_TOKEN_TTL_S };
+    const idToken = await signIdToken(claims, deps.signer, config.activeSlot);
+    return jsonResponse(200, { access_token: exchange.accessToken, token_type: "Bearer", id_token: idToken, scope: "openid" });
+  } catch {
+    // 印の行か KMS に届かないなど。例外の文は出さず、振り分けのログの状態 503 で残す
+    return unavailableResponse();
+  }
+}
+
 // 事前条件: form は readParams が読んだ本文
 // 事後条件: id_token を返すのは、GitHub との交換と利用者の読みに成功し、使ったコードの印を書けたときだけ。
 // ログには交換の失敗の種類と GitHub の誤りの符号だけを書き、要求の値・token・利用者 ID を出さない
 export async function tokenEndpoint(form: ReadonlyMap<string, string>, deps: EndpointDeps): Promise<HttpResponse> {
   const { config } = deps;
-  // 外れたら後ろの照合をせず、GitHub へも送らない
-  if (form.get("grant_type") !== "authorization_code") return errorResponse(400, "unsupported_grant_type");
-  const clientSecret = form.get("client_secret");
-  if (form.get("client_id") !== config.clientId || !clientSecret) return errorResponse(400, "invalid_client");
-  const code = form.get("code");
-  if (!code) return errorResponse(400, "invalid_request");
-  if (form.get("redirect_uri") !== config.redirectUri) return errorResponse(400, "invalid_grant");
+  const validated = validateTokenRequest(form, config);
+  if (!validated.ok) return validated.response;
+  const { code, clientSecret, codeVerifier } = validated.request;
 
   // client secret の正しさは仲介が持たず、GitHub の交換の結果で決まる
-  const codeVerifier = form.get("code_verifier");
   const exchange = await deps.github.exchangeCode({
     code,
     clientId: config.clientId,
@@ -52,19 +84,5 @@ export async function tokenEndpoint(form: ReadonlyMap<string, string>, deps: End
     const { status, error } = tokenErrorOf(exchange);
     return errorResponse(status, error);
   }
-
-  try {
-    // 印は交換に成功した後にだけ書く（偽の要求で行を作らせない）。GitHub が同じコードに 2 回成功を返しても、行を書けた 1 つだけが先へ進む
-    if ((await deps.marks.markUsed(code)) === "already_used") return errorResponse(400, "invalid_grant");
-    const user = await deps.github.readUser(exchange.accessToken);
-    if (user.kind === "token_rejected") return errorResponse(400, "invalid_grant");
-    if (user.kind === "unavailable") return unavailableResponse();
-    const iat = Math.floor(deps.clock.epochMs() / 1000);
-    const claims = { iss: config.issuer, sub: String(user.value.id), aud: config.clientId, iat, exp: iat + ID_TOKEN_TTL_S };
-    const idToken = await signIdToken(claims, deps.signer, config.activeSlot);
-    return jsonResponse(200, { access_token: exchange.accessToken, token_type: "Bearer", id_token: idToken, scope: "openid" });
-  } catch {
-    // 印の行か KMS に届かないなど。例外の文は出さず、振り分けのログの状態 503 で残す
-    return unavailableResponse();
-  }
+  return issueTokens(exchange, code, deps);
 }
