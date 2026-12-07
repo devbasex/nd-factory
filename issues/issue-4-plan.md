@@ -73,7 +73,7 @@
 ### Task 7: アプリのスタックに表・関数・経路を足し、反映の前の検査を足す
 
 - **対象ファイル:** `infra/lib/` の 5 ファイルと `infra/test/` の 6 ファイル
-- **変更内容:** 詳細設計書「アプリのスタックと反映の検査」のとおり。古い表の定義を残し、`usersTableRecreated`・`checkUsersTableEmpty` を足す
+- **変更内容:** 詳細設計書「アプリのスタックと反映の検査」のとおり。古い表の定義を残し、`usersTableRecreated`・`checkUsersTableEmpty` を足す。`db-users` の表は、先に反映する [#86](https://github.com/devbasex/nd-factory/issues/86)（GitHub のサインイン）が作っているので、作り足さず、構成の ID `DbUsers` のまま `api-fn` から使う
 - **満たす受け入れ条件:** 42・43・45・46・50
 - **進め方:** 失敗するテスト（合成の差分に古い表を消す行が無い・1 行あると反映を止める）→ 通す最小実装 → 整理
 

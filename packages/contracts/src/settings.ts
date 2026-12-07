@@ -26,8 +26,28 @@ function networkTail(length: number): string {
 }
 const VPC_CIDR_SHAPE = new RegExp(`^${OCTET}\\.${OCTET}\\.(?:${VPC_PREFIX_LENGTHS.map(networkTail).join("|")})$`);
 const MAX_OPS_EMAILS = 10;
+// GitHub のサインインの仲介の署名の鍵の枠の名前。枠ごとに KMS の鍵を 1 本作り、構成の ID に入る
+const SIGNING_KEY_SHAPE = /^[a-z0-9]{1,16}$/;
 
 const email = z.email("メールの形でない");
+
+// 署名の鍵の差し替えは枠を 2 つ並べる間を通るため、枠は 1〜2 個にする。
+// 枠の重なりと active_signing_key の所属は JSON Schema に出ず、parseSettings だけが照らす
+const githubLogin = z
+  .strictObject({
+    // GitHub の OAuth App の client ID。人が秘密の器へ client secret を入れた後にだけ書く
+    client_id: z.string().min(1, "空にできない").optional(),
+    signing_keys: z
+      .array(z.string().regex(SIGNING_KEY_SHAPE, "小文字の英数字で 1〜16 文字にする"))
+      .min(1, "1 個以上にする")
+      .max(2, "2 個までにする")
+      .refine((keys) => new Set(keys).size === keys.length, "枠の名前を重ねない"),
+    active_signing_key: z.string(),
+  })
+  .refine((g) => g.signing_keys.includes(g.active_signing_key), {
+    path: ["active_signing_key"],
+    message: "signing_keys のどれかにする",
+  });
 
 export const settingsSchema = z.strictObject({
   prefix: z
@@ -40,6 +60,8 @@ export const settingsSchema = z.strictObject({
     google: z.strictObject({
       client_id: z.string().min(1, "空にできない").optional(),
     }),
+    // 無ければサインインの手段は Google だけになる
+    github: githubLogin.optional(),
   }),
   pipeline: z
     .strictObject({

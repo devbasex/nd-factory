@@ -4,10 +4,10 @@
 
 関数の数は、新設が 43、シグネチャか責務を変える既存の関数が 7 である。新設が 2 つ以上あるため、別ファイルにしている。
 
-この設計は、全体の詳細設計（[認証](../docs/design/detail.md#認証)・[操作の振り分け](../docs/design/detail.md#操作の振り分け)）が決めた形を変えない。変えるのは次の 2 点だけである。実装を終えた後に確定仕様へ書き直すとき、この 2 点を全体の詳細設計の `verifyLoginToLink` の戻り値と `AuthReaders.cognitoIdentity` の戻り値へ書き足す。
+この設計は、全体の詳細設計（[認証](../docs/design/detail.md#認証)・[操作の振り分け](../docs/design/detail.md#操作の振り分け)）が決めた形を変えない。変えるのは次の 2 点だけである。実装を終えて確定仕様（`docs/specifications/`）へ書き直すときに、あわせて全体の詳細設計（`docs/design/detail.md` の「認証」）の `verifyLoginToLink` と `AuthReaders.cognitoIdentity` の戻り値へ、この 2 点を書き足す。
 
 - 検証済みのメールアドレスの印 `emailVerified` を、`verifyLoginToLink` の戻り値と `AuthReaders.cognitoIdentity` の戻り値に足す
-- 表示の名前 `accountLabel` を、小文字へそろえた値にする
+- ログインの表示に使う名前 `accountLabel`（中身はメールアドレス）を、小文字へそろえた値にする
 
 ## 地図
 
@@ -78,7 +78,7 @@ apps/web/src/
 
 ### 関数の仕様
 
-この節の「ログインの組」は利用者と IdP のアカウントの対応を持つ行、「一意の行」は同じ IdP のアカウントを 2 人の利用者に結ばせない行、「対応の行」は Cognito の `sub` から利用者を引く行、「流れの行」はログインをつなぐ操作の進み具合を持つ行である（[データの文書](../docs/design/data.md)の行の名前）。`dispatch` は、認証・認可・冪等キー・操作の記録・書き込みの確定を行う #2 の振り分けの部品である。
+この節の「ログインの組」は利用者と IdP のアカウントの対応を持つ行、「一意の行」は同じ IdP のアカウントを 2 人の利用者に結ばせない行、「対応の行」は Cognito の `sub` から利用者を引く行、「流れの行」はログインをつなぐ操作の進み具合を持つ行、「取り消しの行」はセッションを取り消したことを持つ行（セッションの取り消しの行）である（[データの文書](../docs/design/data.md)の行の名前）。`dispatch` は、認証・認可・冪等キー・操作の記録・書き込みの確定を行う #2 の振り分けの部品である。
 
 型の定義: `UserModuleDeps = { cognito: CognitoAdmin; clock: Clock; config: UserModuleConfig }`。`UserModuleConfig` は、`api-fn.ts` が環境変数から 1 回組む設定である。持つ項目と、環境変数の名前・値の形は、「内部のデータと定数」の表が決める。
 
@@ -89,8 +89,8 @@ apps/web/src/
 | `createCognitoAdmin` | `modules/users/cognito-admin.ts` | 新設 | `(client: CognitoIdentityProviderClient, userPoolId: string) => CognitoAdmin` | SDK の 3 つの呼び出しを 1 つのポートへ包む |
 | `buildFirstSignin` | `modules/users/writes.ts` | 新設 | `(login: CognitoLogin, userId: Id<"usr">, nowIso: string) => TransactItem[]` | 初回の 4 行（利用者・ログインの組・一意の行・対応の行）を、行が無いときだけ書く条件（`putIfAbsent`）つきで組む |
 | `buildRelink` | `modules/users/writes.ts` | 新設 | `(login: CognitoLogin, read: RelinkRead, nowIso: string) => TransactItem[]` | 付け替え（Cognito の利用者が作り直された後に、同じ IdP のアカウントで入り直したとき、新しい Cognito の `sub` を既存の利用者へ結び直す処理）。次の 3 つを 1 つのトランザクションで行う。(1) 前の対応の行を消す。(2) 新しい対応の行を書く。(3) 読んだ `version` を条件に、ログインの組と一意の行の `cognito_sub`・`bound_auth_time` を書き換える |
-| `buildLink` | `modules/users/writes.ts` | 新設 | `(link: Stored<LoginLinkRow>, user: Stored<UserRow>, nowIso: string) => TransactItem[]` | つなぐ確定。流れの行を `used` へ、3 行を書き、利用者の `login_count` を 1 足す |
-| `buildUnlink` | `modules/users/writes.ts` | 新設 | `(target: Stored<LoginRow>, user: Stored<UserRow>, binding: Stored<CognitoSubjectRow> \| null) => TransactItem[]` | 外す確定。3 行を消し、`login_count` を 1 引く |
+| `buildLink` | `modules/users/writes.ts` | 新設 | `(link: Stored<LoginLinkRow>, user: Stored<UserRow>, nowIso: string) => TransactItem[]` | ログインをつなぐ確定の書き込みを組む。流れの行を `used` に書き換え、ログインの組・一意の行・対応の行の 3 行を書き、利用者の `login_count` を 1 足す |
+| `buildUnlink` | `modules/users/writes.ts` | 新設 | `(target: Stored<LoginRow>, user: Stored<UserRow>, binding: Stored<CognitoSubjectRow> \| null) => TransactItem[]` | ログインを外す確定の書き込みを組む。ログインの組・一意の行・対応の行（`binding` が `null` なら対応の行を除く）を消し、`login_count` を 1 引く |
 | `sessionsCreateHandler` | `modules/users/sessions.ts` | 新設 | `(deps: UserModuleDeps) => Handler` | 主体が `human`（利用者の行がある人）なら自分の行を返す。`newcomer`（利用者プールには居るが、利用者の行がまだ無い人）なら、一意の行を読んで初回か付け替えを返す |
 | `sessionsDeleteHandler` | `modules/users/sessions.ts` | 新設 | `(deps: UserModuleDeps) => Handler` | 取り消しの行を、無いときだけ書く。`ctx.sessionRevokedAt` があれば書かずに成功で返す |
 | `usersGetHandler` | `modules/users/profile.ts` | 新設 | `(deps: UserModuleDeps) => Handler` | 利用者の行とログインの組を 1 回の読みで返す。`is_current` は主体の `cognitoSub` との一致で付ける |
@@ -200,7 +200,7 @@ apps/web/src/
 | `sessionsCreateHandler` | 初回・2 回目・付け替えの 3 つ | 冪等キーの送り直しで行が増えない | `already_linked`・`state_mismatch` |
 | `loginsDeleteHandler` | 3 行が消え `login_count` が減る | `login_count` が 2 と 1 | Cognito の失敗は 503 で行が変わらない。利用者が無ければ残る 2 つを呼ばない。並んだ 2 つの外しで 1 つ残る |
 | `loginsCreateHandler` | 交換で `verified`、確定で 3 行と `login_count` | `LOGIN_LINK_TTL_MS` の境 | 別のセッションからの送り直しは `link_invalid`。メール無しは `account_unidentifiable` |
-| `usersGetHandler`・`usersUpdateHandler` | 一覧と更新 | 33 字の呼び名・空の時刻帯 | 古い `version` は 409 |
+| `usersGetHandler`・`usersUpdateHandler` | 一覧と更新 | 33 字の呼び名と空の時刻帯は `item_invalid` | 古い `version` は 409 |
 | `createAuthReaders` | 3 つの読み | 取り消しの行の TTL 後も行があれば返す | 表に届かないと投げる |
 
 ## チームのモジュール
@@ -305,7 +305,7 @@ apps/web/src/
 | `emailMatches` | 大文字小文字が違っても一致 | 検証済みが偽のログインだけの人 | 一致しない・ログインが無い |
 | `invitationsAcceptHandler` | 席と受けた印が書かれる | 期限の境 | 一致しないと 404・3 つの 409・同時の 2 つで 1 つだけ受ける。相手でない人が、受け済み・取り下げ済み・期限切れの招待で 404 になる（409 にならない） |
 | `seatsUpdateHandler`・`seatsDeleteHandler` | 変更・削除 | 持ち主が 2 人から 1 人になる | 最後の持ち主の 409・2 人が互いを外しても 1 人残る・席の無い人は 404 |
-| `teamsCreateHandler` | チームの行と持ち主の席 | 名前 100 字 | 名前が空 |
+| `teamsCreateHandler` | チームの行と持ち主の席 | 名前 100 字は作れる | 名前が空 |
 | `createSeatsOf` | 席を役割つきで返す | 席が無ければ空 | 表に届かないと投げる |
 
 ## Cognito の管理ポートと `verifyLoginToLink`
@@ -374,7 +374,7 @@ apps/web/src/
 | `usersTableRecreated` | `infra/lib/deploy-guard.ts` | 新設 | `(deployed: unknown, next: unknown, usersTable: { logicalId: string; tableName: string }) => boolean` | 反映済み（今 AWS にある）のテンプレートにある `db-users`（論理 ID か物理名で探す）が、次のテンプレートで置き換えか削除になるかを判定する |
 | `checkUsersTableEmpty` | `infra/lib/deploy-guard.ts` | 新設 | `(config: GuardConfig, aws: AwsCli) => Promise<void>` | `db-users` の IdP の主体の一意の行を数え、1 行でもあれば投げる（表の作り直しで利用者のログインの結び付けが失われるため） |
 | `runDeployGuard` | `infra/lib/deploy-guard.ts` | 変更 | `(dir: string, env: Record<string, string \| undefined>, aws: AwsCli) => Promise<void>` | 既存の検査の後に、`usersTableRecreated` が真のときだけ `checkUsersTableEmpty` を打つ |
-| `AppStack` のコンストラクター | `infra/lib/app-stack.ts` | 変更 | `(scope: Construct, id: string, props: AppStackProps)` | 4 つの表（`db-users`・`db-teams`・`db-audit`・`db-idempotency`）・`api-fn`・18 の経路・Cognito の管理の権限を足す。反映で古い `accounts` の表が消えないよう、その定義は残し、関数からの参照だけを外す。18 の経路は、利用者の 7 操作とチームの 11 操作である。HTTP API の JWT オーソライザーは足さない |
+| `AppStack` のコンストラクター | `infra/lib/app-stack.ts` | 変更 | `(scope: Construct, id: string, props: AppStackProps)` | 3 つの表（`db-teams`・`db-audit`・`db-idempotency`）・`api-fn`・18 の経路・Cognito の管理の権限を足す。`db-users` の表は、この設計より先に反映する #86（GitHub のサインインの仲介の課題）が、構成の ID（CDK のコンストラクト ID）`DbUsers` で作る。この設計はその表をそのまま使い、作り足さず、構成の ID も変えない（2026-12-03 追記）。反映で古い `accounts` の表が消えないよう、その定義は残し、関数からの参照だけを外す。18 の経路は、利用者の 7 操作とチームの 11 操作である。HTTP API の JWT オーソライザーは足さない |
 
 - `usersTableRecreated`
   - 事前条件: `GuardConfig` に `usersTable: { logicalId: string; tableName: string }` を足し、`pipeline-stack.ts` が `naming.ts` から埋める
@@ -389,7 +389,7 @@ apps/web/src/
 
 | 関数 | 失敗 | 原因 | 検出する場所 | 扱い | 利用者に見える出力と終了コード | 後始末と再実行の可否 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `checkUsersTableEmpty` | 1 行以上ある | 実際の利用者がいる | 数えた結果 | 止める（`Error` を投げ、反映しない） | 反映の記録へ「`db-users` に利用者の行がある」と出し、反映の段が失敗する | 何も変えない。移行の手順を済ませるまで再実行しても止まる |
+| `checkUsersTableEmpty` | 1 行以上ある | 実際の利用者がいる | 数えた結果 | 止める（`Error` を投げ、反映しない） | 反映の記録へ「`db-users` に利用者の行がある」と出し、反映の段が失敗する | 何も変えない。Pull Request の本文の「移行の手順」（要求仕様書の非機能の「移行性」が決める反映の順）を済ませるまで、再実行しても止まる |
 | `checkUsersTableEmpty` | 読めない | 権限が無い・通信の失敗 | `aws` の失敗 | 止める | 反映の記録へ AWS CLI のエラーの種類だけを出す | 権限を足した後に再実行できる |
 | `usersTableRecreated` | テンプレートを読めない | 形の違う入力 | JSON の形の検査 | 止める（安全側で真ではなく投げる） | 反映の段が失敗する | 再実行できる |
 
@@ -419,11 +419,13 @@ apps/web/src/
 | --- | --- | --- | --- |
 | `usersTableRecreated` | 同じ定義は偽・論理 ID だけを変えると真・`TableName` だけを変えると真・`KeySchema` が変わると真 | 反映済みのテンプレートに論理 ID の表も `tableName` の表も無ければ偽 | 形が違うと投げる |
 | `checkUsersTableEmpty` | 0 行で通る・表が無くても通る | 1 行で止まる | 読めないと止まる |
-| `AppStack` | 合成の差分に古い表を消す行が無い・`db-users` が別の論理 ID・経路が 18・JWT オーソライザーが無い | 古い表の論理 ID | 古い表の論理 ID を変えると落ちる |
+| `AppStack` | 合成の差分に古い表を消す行が無い・`db-users` の論理 ID が古い `accounts` の表の論理 ID と別・経路が 18・JWT オーソライザーが無い | 古い表の論理 ID | 古い表の論理 ID を変えると落ちる |
 
 ## 画面の利用者の部分
 
 満たす決定: 決定 8・9、受け入れ条件 19〜21・39〜41・44。サインアウトと外しの各段の中身は [画面の文書](../docs/design/screens.md#サインアウトで消す)が持ち、ここは関数の分け方と判定だけを決める。
+
+この節の「控え」は、サインインの後に端末の IndexedDB へ置くログインの控え（利用者の ID とリフレッシュの期限。`readSession` が返す値）である。
 
 ### 関数の仕様
 
@@ -433,7 +435,7 @@ apps/web/src/
 | `boot` | `apps/web/src/app/boot.ts` | 変更 | `(deps: BootDeps) => Promise<BootState>` | token をメモリだけに置き、`createSession` が成功した後に `confirmSignin` で控えを置き、`users.get` へ進む。古い控えは読まずに消す |
 | `confirmSignin` | `apps/web/src/offline/login-store.ts` | 変更 | `(userId: string) => Promise<void>` | 控えに `form_version` を書く |
 | `readSession` | `apps/web/src/offline/login-store.ts` | 変更 | `() => Promise<{ userId: string; refreshExpiresAt: number } \| null>` | `form_version` が今の版と違う控えを、読まずに消して `null` を返す |
-| `unlinkOutcomeOf` | `apps/web/src/offline/unlink-outcome.ts` | 新設 | `(first: UnlinkFirstResponse) => { stage: "check_session" \| "sent"; reason: string \| null }` | 照合（再起動の後に同じ冪等キーで `logins.delete` を送り直す動き）で最初に受けた応答から、段（`check_session` は `logins.delete` を送らず `users.get` で確かめる段、`sent` は `logins.delete` を送った段）とフラグの段と `unlink_reason` を決める |
+| `unlinkOutcomeOf` | `apps/web/src/offline/unlink-outcome.ts` | 新設 | `(first: UnlinkFirstResponse) => { stage: "check_session" \| "sent"; reason: string \| null }` | 照合（再起動の後に同じ冪等キーで `logins.delete` を送り直す動き）で最初に受けた応答から、フラグに書く段（`stage`。`check_session` は `logins.delete` を送らず `users.get` で確かめる段、`sent` は `logins.delete` を送った段）と、フラグの `unlink_reason` に書く理由（`reason`）を決める |
 | `resumeActionOf` | `apps/web/src/offline/unlink-outcome.ts` | 新設 | `(flag: { stage: "check_session" \| "sent" }) => "check_session" \| "resend_unlink"` | 再開の最初の動きを、フラグの段だけで決める |
 | `readFlag` | `apps/web/src/offline/signout-flag.ts` | 新設 | `() => Promise<SignoutFlag \| null>` | 途中のフラグを読む |
 | `updateFlag` | `apps/web/src/offline/signout-flag.ts` | 新設 | `(update: (flag: SignoutFlag) => SignoutFlag) => Promise<SignoutFlag>` | 段・`unlink_reason`・結果を 1 回の書き込みで更新する |
@@ -507,9 +509,9 @@ apps/web/src/
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
 | `createSession` | 200 で利用者の行を返す | 同じ冪等キーの送り直し | 401 は `unauthorized`・409・503 は `error` |
-| `boot` | `sessions.create` の後にだけ控えが置かれる | 控えの `form_version` が違う | 古い控えと `sessionStorage` の控えを読まずに消す。ダミーの応答を読まない |
+| `boot` | `sessions.create` の後にだけ控えが置かれる | 控えの `form_version` が違う | 古い控えと `sessionStorage` の控えを読まずに消す。これまで画面が読んでいたダミーの応答（#28 が置いた仮の応答）を読まない |
 | `readSession` | 今の版の控えを返す | 版の列が無い控え | 古い版は消して `null` |
-| `unlinkOutcomeOf`・`resumeActionOf` | 上の表の 5 行と、409 `in_progress`・429・503・通信の失敗 | 422 は理由を持たない | 理由を持つ条件が 1 か所だけ（応答の種類ごとの分岐を足すと落ちる） |
+| `unlinkOutcomeOf`・`resumeActionOf` | 上の表の 5 行と、409 `in_progress`・429・503・通信の失敗 | 422 は理由を持たない | 理由を持つのが 409 `state_mismatch`・409 `version_mismatch`・404 の 3 つだけで、ほかの応答はすべて理由を持たない（理由を決める所を 1 か所に保つ。応答の種類ごとの分岐を足すと落ちる） |
 | `updateFlag` | 段と理由が 1 回で書かれる | 錠を持たないと拒む | 書けなければ段を進めない |
 | `runUnlinkCurrent` | 外しの成功 | 照合の途中でタブを閉じて再開 | 再開の後の 401 `session_ended` でも `unlink_result` は「外れなかった」のまま理由を告知へ渡す |
 | `link-flow` の 3 つ | 開始・戻り・確定 | `state` の不一致 | 拒否の戻り・`code` の欠け・確定の 409 |

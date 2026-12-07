@@ -4,7 +4,7 @@
 
 | コンテキスト | 意味 | 語の数 | ファイル |
 | --- | --- | ---: | --- |
-| 利用者とチーム（`identity`） | 利用者・ログインの組・チーム・席・委任・利用者の設定 | 5 | `docs/glossary/identity.md` |
+| 利用者とチーム（`identity`） | 利用者・ログインの組・チーム・席・委任・利用者の設定 | 7 | `docs/glossary/identity.md` |
 | プロジェクト（`project`） | プロジェクト・リポジトリ・割り当て | 3 | `docs/glossary/project.md` |
 | 実行（`execution`） | スプリント・レーン・区間・実行の場所・推論の手段・進捗の事象 | 13 | `docs/glossary/execution.md` |
 | 人の判断（`judgment`） | 承認の依頼・問い・答え・承認資料 | 6 | `docs/glossary/judgment.md` |

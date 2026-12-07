@@ -301,6 +301,18 @@
       "source": "docs/design/data.md"
     },
     {
+      "term": "GitHub のサインインの仲介",
+      "context": "identity",
+      "meaning": "GitHub の OAuth を OIDC の IdP の形に包み、利用者プールへ GitHub のサインインを渡す API の側の関数。GitHub の認可コードと access token を通し、ID token への署名と属性の組み立てだけを足す",
+      "source": "docs/design/platform.md"
+    },
+    {
+      "term": "仲介の署名の鍵",
+      "context": "identity",
+      "meaning": "GitHub のサインインの仲介が ID token に署名する KMS の非対称の鍵。設定のファイルの枠ごとにスタックが作り、秘密鍵は KMS の外へ出ない",
+      "source": "docs/design/platform.md"
+    },
+    {
       "term": "GitHub App の導入",
       "context": "project",
       "meaning": "GitHub の組織か個人のアカウントに nd-factory の GitHub App を入れたもの。チームが結ぶと、そのチームのプロジェクトがその導入のリポジトリを登録できる（登録する時に GitHub の権限を照合する）。同じ導入を複数のチームが結べる",
