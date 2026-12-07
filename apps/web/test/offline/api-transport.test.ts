@@ -51,6 +51,12 @@ describe("createGuardedSender", () => {
     expect(new Headers(init?.headers).get("authorization")).toBe("Bearer token-a");
   });
 
+  it("送り先が別のオリジンなら、その /v1/ で始まる絶対の URL へ送る（#92 の受け入れ条件 4）", async () => {
+    const { send, fetch } = setup({ baseUrl: "https://api.example.com" });
+    await send(call);
+    expect(String(fetch.mock.calls[0]![0]).startsWith("https://api.example.com/v1/")).toBe(true);
+  });
+
   it("Retry-After と Date の無い応答では、どちらも null を返す", async () => {
     const { send } = setup();
     expect(await send(call)).toMatchObject({ kind: "response", retryAfter: null, date: null });

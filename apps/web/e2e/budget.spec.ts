@@ -173,6 +173,8 @@ test("終わりの表示が出る前に数を返さず、利用者の操作で�
   const counter = countActions(page, end);
   await counter.tap(queueRow(page, APPROVAL));
   await expect(page).toHaveURL(APPROVAL_URL);
+  // URL が先に変わり、一覧の描画が少しの間残ることがある。残ったまま result を呼ぶとすぐに戻るので、一覧が消えるのを待つ
+  await expect(end).toHaveCount(0);
   // 承認の詳細には承認待ちの節が無いので、一覧へ戻るまで result は戻らない
   let settled = false;
   const result = counter.result().then((count) => {

@@ -307,6 +307,18 @@
       "source": "docs/design/data.md"
     },
     {
+      "term": "GitHub のサインインの仲介",
+      "context": "identity",
+      "meaning": "GitHub の OAuth を OIDC の IdP の形に包み、利用者プールへ GitHub のサインインを渡す API の側の関数。GitHub の認可コードと access token を通し、ID token への署名と属性の組み立てだけを足す",
+      "source": "docs/design/platform.md"
+    },
+    {
+      "term": "仲介の署名の鍵",
+      "context": "identity",
+      "meaning": "GitHub のサインインの仲介が ID token に署名する KMS の非対称の鍵。設定のファイルの枠ごとにスタックが作り、秘密鍵は KMS の外へ出ない",
+      "source": "docs/design/platform.md"
+    },
+    {
       "term": "GitHub App の導入",
       "context": "project",
       "meaning": "GitHub の組織か個人のアカウントに nd-factory の GitHub App を入れたもの。チームが結ぶと、そのチームのプロジェクトがその導入のリポジトリを登録できる（登録する時に GitHub の権限を照合する）。同じ導入を複数のチームが結べる",
@@ -377,6 +389,12 @@
       "context": "judgment",
       "meaning": "NDF が承認を求める前に、文書を書いた担当とは別の AI に質問の文と承認資料を読ませる手順",
       "source": "docs/design/execution.md"
+    },
+    {
+      "term": "画面の通信の部品",
+      "context": "platform",
+      "meaning": "画面が API へ要求を送るときに通る部品。スキーマの正本の送り方と画面の送信の口の 2 つで、どちらも大域の fetch を読まず、起動の組み立てから渡された関数で送る",
+      "source": "docs/design/screens.md"
     }
   ]
 }

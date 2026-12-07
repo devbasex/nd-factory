@@ -1,10 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { afterEach, describe, expect, it } from "vitest";
+import { write } from "./support/temp-tree.ts";
 
 // knip.jsonc が、使われない書き出し・依存・ファイルと、使われない除外を落とすことを確かめる（#1 の決定 4・8）。
 // 一時の木にワークスペースの形を組み、設定のファイルを写して knip を子のプロセスで打つ
@@ -33,32 +34,17 @@ const WORKSPACES: { dir: string; manifest: Record<string, unknown> }[] = [
   { dir: "tools", manifest: {} },
 ];
 
-/** 生成した画面の呼び出しの置き場（K2-2） */
-const GENERATED = "apps/web/src/generated/calls.ts";
-const GENERATED_BASE = "export const usedCall = 1;\n/** @screenPending #4 */\nexport const pendingCall = 2;\n";
-/**
- * 生成した画面の呼び出しを production の入口にする `apps/web` の `entry` の行（K2-2）。画面から参照の無い生成した
- * ファイルを使われないファイルとして落とさず、`includeEntryExports` で書き出しを照らす。生成先が空だと knip が
- * 当たらない入口として誤りにするので、生成を置く #2 の Pull Request が足す
- */
-const GENERATED_ENTRY = "src/generated/**/*.ts!";
-
-/** `apps/web` の `entry` に生成した画面の呼び出しの行を足す（あれば重ねない）・外す */
-function withGeneratedEntry(config: KnipConfig, present: boolean): KnipConfig {
-  const web = config.workspaces["apps/web"] ?? {};
-  const rest = (web.entry ?? []).filter((e) => e !== GENERATED_ENTRY);
-  const entry = present ? [...rest, GENERATED_ENTRY] : rest;
-  const { entry: _e, ...others } = web;
-  return { ...config, workspaces: { ...config.workspaces, "apps/web": entry.length > 0 ? { ...others, entry } : others } };
-}
+/** 生成した操作の一覧で操作を絞る、ルートごとのクライアントの置き場（画面の設計の「API へ送る部品」） */
+const GENERATED = "apps/web/src/app/operations.ts";
+const GENERATED_BASE = "export const usedCall = 1;\n";
 
 /** 設定の手掛かりに依らない木の中身。ルートのスクリプトが打つファイルと exports が入口になる */
 const BASE_FILES: Record<string, string> = {
   // exports の入口から使う書き出し（当たらない）
   "packages/contracts/src/schema.ts": 'import { used } from "./internal.ts";\nexport const schema = used;\n',
   "packages/contracts/src/internal.ts": "export const used = 1;\n",
-  // 画面の起点と、生成した画面の呼び出し（K2-2）。画面が呼ぶものと、画面がまだ無いもの（`@screenPending` で外す）
-  "apps/web/src/main.ts": 'import { usedCall } from "./generated/calls.ts";\nconsole.log(usedCall);\n',
+  // 画面の起点と、起点が使うルートごとのクライアント
+  "apps/web/src/main.ts": 'import { usedCall } from "./app/operations.ts";\nconsole.log(usedCall);\n',
   [GENERATED]: GENERATED_BASE,
   "infra/setup/nd-setup.ts": "export const setup = 1;\n",
   "tools/ref-check/src/ref-check.ts": "export const refCheck = 1;\n",
@@ -78,14 +64,26 @@ afterEach(() => {
   for (const t of trees.splice(0)) rmSync(t, { recursive: true, force: true });
 });
 
-function write(root: string, path: string, content: string): void {
-  mkdirSync(dirname(join(root, path)), { recursive: true });
-  writeFileSync(join(root, path), content);
-}
-
 /** 設定の入口から木に置くファイルのパスを求める。末尾の ! は knip の production の印で、パスの一部ではない */
 function entryPath(entry: string): string {
   return entry.replace(/!$/, "");
+}
+
+/** ワークスペース 1 件の設定を差し替えた設定を返す（元の設定は変えない） */
+function withWorkspace(config: KnipConfig, dir: string, workspace: WorkspaceConfig): KnipConfig {
+  return { ...config, workspaces: { ...config.workspaces, [dir]: workspace } };
+}
+
+/** 作り物のワークスペースの package.json に、除外する依存と、除外する実行ファイルを打つスクリプトを載せたものを返す */
+function workspaceManifest(ws: (typeof WORKSPACES)[number], wsConfig: WorkspaceConfig): Record<string, unknown> {
+  const ignored = Object.fromEntries((wsConfig.ignoreDependencies ?? []).map((d) => [d, "0.0.0"]));
+  const base: Record<string, unknown> = { name: `@nd-factory/${ws.dir.split("/").at(-1)}`, private: true, type: "module", ...ws.manifest };
+  const binaries = Object.fromEntries((wsConfig.ignoreBinaries ?? []).map((b) => [`uses-${b}`, `${b} --version`]));
+  return {
+    ...base,
+    devDependencies: { ...(base.devDependencies as object | undefined), ...ignored },
+    ...(Object.keys(binaries).length > 0 ? { scripts: { ...(base.scripts as object | undefined), ...binaries } } : {}),
+  };
 }
 
 /** 設定の入口と除外に合わせた木を組む。入口のファイルを置き、除外する依存と、除外する実行ファイルを打つスクリプトを package.json に載せる */
@@ -95,18 +93,9 @@ function buildTree({ config, manifest = (_d, m) => m, files = {} }: Tree): strin
   write(root, "package.json", JSON.stringify({ name: "acme-root", private: true, type: "module", workspaces: ["packages/*", "apps/*", "infra", "tools"], scripts: ROOT_SCRIPTS }));
   for (const ws of WORKSPACES) {
     const wsConfig = config.workspaces[ws.dir] ?? {};
-    const ignored = Object.fromEntries((wsConfig.ignoreDependencies ?? []).map((d) => [d, "0.0.0"]));
-    const base: Record<string, unknown> = { name: `@nd-factory/${ws.dir.split("/").at(-1)}`, private: true, type: "module", ...ws.manifest };
-    const binaries = Object.fromEntries((wsConfig.ignoreBinaries ?? []).map((b) => [`uses-${b}`, `${b} --version`]));
-    const withIgnored = {
-      ...base,
-      devDependencies: { ...(base.devDependencies as object | undefined), ...ignored },
-      ...(Object.keys(binaries).length > 0 ? { scripts: { ...(base.scripts as object | undefined), ...binaries } } : {}),
-    };
-    write(root, join(ws.dir, "package.json"), JSON.stringify(manifest(ws.dir, withIgnored)));
+    write(root, join(ws.dir, "package.json"), JSON.stringify(manifest(ws.dir, workspaceManifest(ws, wsConfig))));
     const usesContracts = "@nd-factory/contracts" in ((ws.manifest.dependencies as Record<string, string> | undefined) ?? {});
-    // 生成した画面の呼び出しの入口は、木の生成したファイルが当たる
-    for (const entry of (wsConfig.entry ?? []).filter((e) => !(ws.dir === "apps/web" && e === GENERATED_ENTRY))) {
+    for (const entry of wsConfig.entry ?? []) {
       const path = entryPath(entry);
       if (/[*?{}[\]!]/.test(path)) throw new Error(`入口の glob はこのテストの木に置けない: ${ws.dir} の ${entry}`);
       // 入口は起点で、書き出しを持たない（includeEntryExports で入口の書き出しも照らすため、書き出すと当たる）。
@@ -161,21 +150,70 @@ function runKnipScript(root: string, runs = knipScriptRuns()): KnipRun {
 const exportsOf = (run: KnipRun) => run.issues.flatMap((i) => (i.exports ?? []).map((e) => `${i.file}:${e.name}`));
 const depsOf = (run: KnipRun) => run.issues.flatMap((i) => [...(i.dependencies ?? []), ...(i.devDependencies ?? [])].map((d) => `${i.file}:${d.name}`));
 
+describe("buildTree が置くワークスペースの package.json", () => {
+  const config: KnipConfig = {
+    workspaces: {
+      "apps/api": { ignoreDependencies: ["nd-ignored-a", "nd-ignored-b"], ignoreBinaries: ["nd-bin-a", "nd-bin-b"] },
+      infra: { ignoreDependencies: [], ignoreBinaries: [] },
+    },
+  };
+  const readManifest = (root: string, dir: string) => JSON.parse(readFileSync(join(root, dir, "package.json"), "utf8")) as unknown;
+  const apiManifest = {
+    name: "@nd-factory/api",
+    private: true,
+    type: "module",
+    dependencies: { "@nd-factory/contracts": "*" },
+    devDependencies: { "nd-ignored-a": "0.0.0", "nd-ignored-b": "0.0.0" },
+    scripts: { "uses-nd-bin-a": "nd-bin-a --version", "uses-nd-bin-b": "nd-bin-b --version" },
+  };
+
+  it("除外する依存を devDependencies に、除外する実行ファイルを打つスクリプトを scripts に載せる", () => {
+    const root = buildTree({ config });
+    expect(readManifest(root, "apps/api")).toStrictEqual(apiManifest);
+  });
+
+  it("除外が無いか空のワークスペースは、空の devDependencies を持ち、scripts を持たない", () => {
+    const root = buildTree({ config });
+    expect(readManifest(root, "packages/contracts")).toStrictEqual({
+      name: "@nd-factory/contracts",
+      private: true,
+      type: "module",
+      exports: { "./schema": "./src/schema.ts" },
+      devDependencies: {},
+    });
+    expect(readManifest(root, "infra")).toStrictEqual({ name: "@nd-factory/infra", private: true, type: "module", devDependencies: {} });
+  });
+
+  it("差し替えは除外を載せた後の package.json を置き場ごとに受け、戻り値をそのまま書く", () => {
+    const seen: Record<string, unknown> = {};
+    const root = buildTree({
+      config,
+      manifest: (dir, m) => {
+        seen[dir] = m;
+        return { replaced: dir };
+      },
+    });
+    expect(Object.keys(seen)).toEqual(WORKSPACES.map((ws) => ws.dir));
+    expect(seen["apps/api"]).toStrictEqual(apiManifest);
+    for (const { dir } of WORKSPACES) expect(readManifest(root, dir), dir).toStrictEqual({ replaced: dir });
+  });
+});
+
 describe("受け入れ条件 1・5・12: knip.jsonc の使っていないものの検出（決定 4・8）", () => {
   const config = readConfig();
 
-  it("設定の手掛かりを誤りにし、`@screenPending` を外し、画面のワークスペースは入口の書き出しも照らす", () => {
+  it("設定の手掛かりを誤りにし、タグで除外せず、画面のワークスペースは入口の書き出しも照らす", () => {
     expect(config.treatConfigHintsAsErrors).toBe(true);
-    expect(config.tags).toEqual(["-screenPending"]);
+    expect(config.tags).toBeUndefined();
     expect(config.workspaces["apps/web"]?.includeEntryExports).toBe(true);
   });
 
   const unusedCall = { [GENERATED]: `${GENERATED_BASE}export const unusedCall = 3;\n` };
   const exposeGenerated = (dir: string, m: Record<string, unknown>) =>
-    dir === "apps/web" ? { ...m, exports: { ...(m.exports as object), "./generated": "./src/generated/calls.ts" } } : m;
+    dir === "apps/web" ? { ...m, exports: { ...(m.exports as object), "./operations": "./src/app/operations.ts" } } : m;
 
   it(
-    "生成した画面の呼び出しで `@screenPending` の無い使われないものは当たる",
+    "ルートごとのクライアントの使われない書き出しは当たる",
     () => {
       const run = runKnip(buildTree({ config, files: unusedCall }));
       expect(run.status).toBe(1);
@@ -185,7 +223,7 @@ describe("受け入れ条件 1・5・12: knip.jsonc の使っていないもの�
   );
 
   it(
-    "生成した画面の呼び出しを package.json の exports で公開しても、`@screenPending` の無い使われないものは当たる",
+    "ルートごとのクライアントを package.json の exports で公開しても、使われない書き出しは当たる",
     () => {
       const run = runKnip(buildTree({ config, manifest: exposeGenerated, files: unusedCall }));
       expect(run.status).toBe(1);
@@ -195,18 +233,29 @@ describe("受け入れ条件 1・5・12: knip.jsonc の使っていないもの�
   );
 
   it(
+    "`@screenPending` を付けた使われない書き出しも当たる",
+    () => {
+      const files = { [GENERATED]: `${GENERATED_BASE}/** @screenPending #4 */\nexport const pendingCall = 2;\n` };
+      const run = runKnip(buildTree({ config, files }));
+      expect(run.status).toBe(1);
+      expect(exportsOf(run)).toEqual([`${GENERATED}:pendingCall`]);
+    },
+    KNIP_TIMEOUT,
+  );
+
+  it(
     "入口の書き出しを照らさない設定では、exports で公開した使われない呼び出しが当たらない（includeEntryExports が要る）",
     () => {
       const { includeEntryExports: _ie, ...web } = config.workspaces["apps/web"] ?? {};
-      const without = { ...config, workspaces: { ...config.workspaces, "apps/web": web } };
+      const without = withWorkspace(config, "apps/web", web);
       const run = runKnip(buildTree({ config: without, manifest: exposeGenerated, files: unusedCall }));
       expect(exportsOf(run)).toEqual([]);
     },
     KNIP_TIMEOUT,
   );
 
-  // テストが生成した呼び出しを import していても、画面の入口から呼ばなければ使われない操作として落とす（K2-2）
-  const testOf = (call: string) => `import { expect, it } from "vitest";\nimport { ${call} } from "../src/generated/calls.ts";\nit("calls", () => expect(${call}).toBeDefined());\n`;
+  // テストが呼び出しを import していても、画面の入口から呼ばなければ使われない書き出しとして落とす
+  const testOf = (call: string) => `import { expect, it } from "vitest";\nimport { ${call} } from "../src/app/operations.ts";\nit("calls", () => expect(${call}).toBeDefined());\n`;
   const testOnlyCall = {
     ...unusedCall,
     "apps/web/test/calls.test.ts": testOf("unusedCall"),
@@ -215,7 +264,7 @@ describe("受け入れ条件 1・5・12: knip.jsonc の使っていないもの�
     dir === "apps/web" ? { ...m, devDependencies: { ...(m.devDependencies as object), vitest: "0.0.0" } } : m;
 
   it(
-    "スクリプト knip は、テストだけが呼ぶ生成した呼び出しを、画面の入口から使われないものとして落とす",
+    "スクリプト knip は、テストだけが呼ぶ書き出しを、画面の入口から使われないものとして落とす",
     () => {
       const run = runKnipScript(buildTree({ config, manifest: withVitest, files: testOnlyCall }));
       expect(run.status).toBe(1);
@@ -225,7 +274,7 @@ describe("受け入れ条件 1・5・12: knip.jsonc の使っていないもの�
   );
 
   it(
-    "通常のモードだけでは、テストだけが呼ぶ生成した呼び出しが当たらない（production の実行が要る）",
+    "通常のモードだけでは、テストだけが呼ぶ書き出しが当たらない（production の実行が要る）",
     () => {
       const tree = buildTree({ config, manifest: withVitest, files: testOnlyCall });
       const run = runKnip(tree);
@@ -248,7 +297,7 @@ describe("受け入れ条件 1・5・12: knip.jsonc の使っていないもの�
   );
 
   it(
-    "揃った木では当たりが 0 件で、入口から使う書き出しと `@screenPending` の書き出しは当たらない",
+    "揃った木では当たりが 0 件で、入口から使う書き出しは当たらない",
     () => {
       const run = runKnip(buildTree({ config }));
       expect(run.output).not.toMatch(/Configuration hints/);
@@ -298,7 +347,7 @@ describe("受け入れ条件 1・5・12: knip.jsonc の使っていないもの�
       // 設定が除外の行を持たなくても確かめられるよう、使われない行を足した設定で打つ
       const tree = buildTree({ config });
       const infra = { ...config.workspaces.infra, ignoreDependencies: ["nd-unused-dependency"] };
-      write(tree, "knip.jsonc", JSON.stringify({ ...config, workspaces: { ...config.workspaces, infra } }));
+      write(tree, "knip.jsonc", JSON.stringify(withWorkspace(config, "infra", infra)));
       const run = runKnip(tree);
       expect(run.status).toBe(1);
       expect(run.output).toMatch(/Configuration hints/);
@@ -309,12 +358,12 @@ describe("受け入れ条件 1・5・12: knip.jsonc の使っていないもの�
   it(
     "設定の入口を外すと、その入口のファイルがどこからも読まれないファイルとして当たる",
     () => {
-      const withEntry = Object.entries(withGeneratedEntry(config, false).workspaces).filter(([, ws]) => (ws.entry ?? []).length > 0);
+      const withEntry = Object.entries(config.workspaces).filter(([, ws]) => (ws.entry ?? []).length > 0);
       expect(withEntry.length).toBeGreaterThan(0);
       for (const [dir, ws] of withEntry) {
         const { entry: _entry, ...rest } = ws;
         const tree = buildTree({ config, files: Object.fromEntries((ws.entry ?? []).map((e) => [join(dir, entryPath(e)), "export const entry = 1;\n"])) });
-        write(tree, "knip.jsonc", JSON.stringify({ ...config, workspaces: { ...config.workspaces, [dir]: rest } }));
+        write(tree, "knip.jsonc", JSON.stringify(withWorkspace(config, dir, rest)));
         const run = runKnip(tree);
         expect(run.status, dir).toBe(1);
         expect([...run.files].sort(), dir).toEqual((ws.entry ?? []).map((e) => join(dir, entryPath(e))).sort());
@@ -322,60 +371,4 @@ describe("受け入れ条件 1・5・12: knip.jsonc の使っていないもの�
     },
     KNIP_TIMEOUT,
   );
-
-  // 画面がまだ一つも無い段階や、操作ごとにファイルを生成して画面から参照の無いファイルがある段階（K2-2）
-  describe("生成した画面の呼び出しを production の入口にする行（K2-2）", () => {
-    const allPending = {
-      "apps/web/src/main.ts": 'console.log("no screens");\n',
-      [GENERATED]: "/** @screenPending #4 */\nexport const listUsers = 1;\n",
-      "apps/web/src/generated/put-user.ts": "/** @screenPending #4 */\nexport const putUser = 2;\n",
-    };
-
-    it("リポジトリに生成先があるときだけ、knip.jsonc の apps/web はその行を持つ（空の生成先への行は knip が誤りにする）", () => {
-      const hasGenerated = existsSync(join(ROOT, "apps/web/src/generated"));
-      expect(config.workspaces["apps/web"]?.entry?.includes(GENERATED_ENTRY) ?? false).toBe(hasGenerated);
-    });
-
-    it(
-      "すべての操作が保留中で画面から参照が無くても、スクリプト knip は当たりが 0 件",
-      () => {
-        const run = runKnipScript(buildTree({ config: withGeneratedEntry(config, true), files: allPending }));
-        expect(run.output).not.toMatch(/Configuration hints/);
-        expect({ status: run.status, files: run.files, exports: exportsOf(run), deps: depsOf(run) }).toEqual({ status: 0, files: [], exports: [], deps: [] });
-      },
-      KNIP_TIMEOUT,
-    );
-
-    it(
-      "行の無い設定では、すべて保留中でも画面から参照の無い生成したファイルが使われないファイルとして当たる（行が要る）",
-      () => {
-        const run = runKnip(buildTree({ config: withGeneratedEntry(config, false), files: allPending }));
-        expect(run.status).toBe(1);
-        expect([...run.files].sort()).toEqual([GENERATED, "apps/web/src/generated/put-user.ts"].sort());
-      },
-      KNIP_TIMEOUT,
-    );
-
-    it(
-      "行があっても、画面から参照の無いファイルの保留中でない書き出しは当たる",
-      () => {
-        const run = runKnipScript(
-          buildTree({ config: withGeneratedEntry(config, true), files: { ...allPending, "apps/web/src/generated/delete-user.ts": "export const deleteUser = 3;\n" } }),
-        );
-        expect(run.status).toBe(1);
-        expect(exportsOf(run)).toEqual(["apps/web/src/generated/delete-user.ts:deleteUser"]);
-      },
-      KNIP_TIMEOUT,
-    );
-
-    it(
-      "行があっても、テストだけが呼ぶ生成した呼び出しはスクリプト knip が落とす",
-      () => {
-        const run = runKnipScript(buildTree({ config: withGeneratedEntry(config, true), manifest: withVitest, files: testOnlyCall }));
-        expect(run.status).toBe(1);
-        expect(exportsOf(run)).toEqual([`${GENERATED}:unusedCall`]);
-      },
-      KNIP_TIMEOUT,
-    );
-  });
 });
