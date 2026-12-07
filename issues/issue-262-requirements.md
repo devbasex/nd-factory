@@ -6,9 +6,9 @@
 
 この課題は、nd-factory 自体の開発（このリポジトリのコードと文書を作り続けること）の話で、設計の欠けを直すものである。
 
-チームの画面（R9。チームの席・招待・受け入れ待ちの割り当てを扱う画面）の設計は、「最後の持ち主を外す・メンバーにする: 409 の理由を出す」と書いていた（[画面の設計のチーム（R9）の行](../docs/design/screens.md)）。ところが API の設計（[docs/design/api.md](../docs/design/api.md)）は、席を外す操作（`seats.delete`）と席の役割を変える操作（`seats.update`）がこの失敗で返す理由コード（失敗の種類を表す、API が返す短い英字の名前）を決めていなかった。画面はサーバーが返す理由コードで表示を分けるため、名前が決まらないと、画面もサーバーも作れない。
+チームの画面（R9。チームの席・招待・受け入れ待ちの割り当てを扱う画面）の設計は、「最後の持ち主を外す・メンバーにする: 409 の理由を出す」と書いていた（[画面の設計のチーム（R9）の行](../docs/design/screens.md)）。ところが API の設計（[docs/design/api.md](../docs/design/api.md)）は、席を外す操作（`seats.delete`）と席の役割を変える操作（`seats.update`）がこの失敗で返す理由コード（失敗の種類を表す、API が返す短い英字の名前）を決めていなかった。画面はサーバーが返す理由コードで表示を分ける。これまで、最後の持ち主の理由コードが未定義だったため、この失敗を扱う画面とサーバーの実装方針を確定できなかった。
 
-課題の本文によれば、[機能の画面の課題（#28）](https://github.com/devbasex/nd-factory/issues/28)の実装計画の作業 19（R9 を作る作業）は、この表示を作らずに先へ進めた。#28 はクローズ済みで、その実装計画は消してある。そのため、チームの最後の持ち主を外す・メンバーにしようとした利用者は、失敗の理由を読めない。
+課題の本文によれば、[機能の画面の課題（#28）](https://github.com/devbasex/nd-factory/issues/28)の実装計画の作業 19（R9 を作る作業）は、この表示を作らずに先へ進めた。#28 はクローズ済みで、その実装計画は消してある。これまでのチームの画面（R9）には、この失敗の理由を示す専用の文が無かった。そのため、チームの最後の持ち主を外す・メンバーにしようとした利用者は、失敗の理由を読めなかった。
 
 同じ種類の欠けが、スプリントを始める画面（R4。[#255](https://github.com/devbasex/nd-factory/issues/255)）とプロジェクトの画面（R8・R10。[#259](https://github.com/devbasex/nd-factory/issues/259)）にもある。
 
@@ -25,7 +25,7 @@
 | 画面の設計（[screens.md](../docs/design/screens.md) のチーム（R9）の行） | メンバーには操作を出さず読むだけにし、「最後の持ち主を外す・メンバーにする: 409 の理由を出す」と書いていた。理由コードの名前は書いていなかった |
 | API の設計（[api.md](../docs/design/api.md)） | `seats.update`・`seats.delete` は持ち主だけが呼べる、人に限る操作である。アイテムのエラーの表の 409 は `version_mismatch`・`state_mismatch`・`in_progress` などで、最後の持ち主の失敗の理由コードは無かった |
 | 形の正本（`packages/contracts/`） | 2 操作の失敗の見本（生成した `seats.update.json`・`seats.delete.json` の `failures`）は、400 `item_invalid`・404 `not_found`・403 `role_insufficient`・409 `version_mismatch`・409 `state_mismatch` の 5 つだけだった |
-| 画面（`apps/web/src/screens/team.tsx`） | 持ち主にだけ「メンバーにする」「外す」を出し、失敗は理由コードを翻訳した文で出していた。最後の持ち主の失敗に当たる専用の文は、日本語・英語の文言の表（`apps/web/src/i18n/ja.json`・`en.json`）に無かった。表に無い理由コードは汎用の「不明」の文になる（`reasonKey`） |
+| 画面（`apps/web/src/screens/team.tsx`） | 持ち主にだけ「メンバーにする」「外す」を出し、失敗は理由コードを翻訳した文で出していた。最後の持ち主の失敗に当たる専用の文は、日本語・英語の文言の表（`apps/web/src/i18n/ja.json`・`en.json`）に無かった。表に無い理由コードは汎用の文になる（`reasonKey`。キーは `errors.reason.unknown`、日本語の文は「処理できませんでした」。この文書では以下「不明」の文と呼ぶ） |
 | 確定仕様（[screen-foundation.md](../docs/specifications/screen-foundation.md) の「まだ無いもの」の表） | R9 の「最後の持ち主を外す・メンバーにするときの失敗の理由」が、この課題の担当として載っていた |
 | 開発計画（[development-plan.md](../docs/development-plan.md) の段 1） | #262 は、チームの設計をまとめて進める作業（作業名 `teams-design`）の 1 件で、触る場所は「contracts・api.md」だった。利用者とチームの課題（[#4](https://github.com/devbasex/nd-factory/issues/4)。席の操作のサーバー側を作る）は、この作業が終わった後に始める |
 
