@@ -319,6 +319,18 @@
       "source": "docs/design/platform.md"
     },
     {
+      "term": "外しの予約",
+      "context": "identity",
+      "meaning": "ログインを外す要求が、Cognito を呼ぶ前に利用者ごとに 1 つだけ取る行。外すログインと最後のログインを残す条件を確保し、外しの確定でだけ消える。結果の分からない外しが残る間は、ほかのログインを外せない",
+      "source": "docs/design/data.md"
+    },
+    {
+      "term": "結果の照会",
+      "context": "identity",
+      "meaning": "ログインの外しのアイテムに `result_only` を付けた送り直し。同じ冪等キーの保存済みの結果を読むだけで、外しを実行しない",
+      "source": "docs/design/api.md"
+    },
+    {
       "term": "GitHub App の導入",
       "context": "project",
       "meaning": "GitHub の組織か個人のアカウントに nd-factory の GitHub App を入れたもの。チームが結ぶと、そのチームのプロジェクトがその導入のリポジトリを登録できる（登録する時に GitHub の権限を照合する）。同じ導入を複数のチームが結べる",
