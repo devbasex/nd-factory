@@ -234,17 +234,6 @@ const BOUNDED_ROLE_ACTIONS = [
   "iam:PutRolePermissionsBoundary",
 ];
 
-// CDK の標準の反映のロールが DeployPermissions の文で許す操作。標準の文と順まで照合する
-const STANDARD_DEPLOY_PERMISSIONS = [
-  "CreateChangeSet",
-  "DeleteChangeSet",
-  "ExecuteChangeSet",
-  "CreateStack",
-  "UpdateStack",
-  "RollbackStack",
-  "ContinueUpdateRollback",
-].map((a) => `cloudformation:${a}`);
-
 function iamStatements(shapes: Shapes): Statement[] {
   return [
     {
@@ -410,7 +399,16 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 // 反映のロールの方針の、知っている文。キーは Sid（無い文は iam:PassRole だけ）
 const DEPLOY_ROLE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
-  DeployPermissions: STANDARD_DEPLOY_PERMISSIONS,
+  // 標準の文と順まで照合する
+  DeployPermissions: [
+    "cloudformation:CreateChangeSet",
+    "cloudformation:DeleteChangeSet",
+    "cloudformation:ExecuteChangeSet",
+    "cloudformation:CreateStack",
+    "cloudformation:UpdateStack",
+    "cloudformation:RollbackStack",
+    "cloudformation:ContinueUpdateRollback",
+  ],
   PipelineCrossAccountArtifactsBucket: ["s3:GetObject*", "s3:GetBucket*", "s3:List*", "s3:Abort*", "s3:DeleteObject*", "s3:PutObject*"],
   PipelineCrossAccountArtifactsKey: ["kms:Decrypt", "kms:DescribeKey", "kms:Encrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*"],
   PassRole: ["iam:PassRole"],
