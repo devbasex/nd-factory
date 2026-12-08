@@ -1,0 +1,143 @@
+{
+  "version": 1,
+  "issues": [
+    111
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "操作の定義に同じ対象の決まりを持たせる",
+      "files": [
+        "packages/contracts/src/operation.ts",
+        "packages/contracts/src/operations/marks.ts",
+        "packages/contracts/src/operations/decisions.ts",
+        "packages/contracts/src/operations/delegations.ts",
+        "packages/contracts/src/operations/execution.ts",
+        "packages/contracts/src/operations/machines.ts",
+        "packages/contracts/src/operations/notices.ts",
+        "packages/contracts/src/operations/organizers.ts",
+        "packages/contracts/src/operations/projects.ts",
+        "packages/contracts/src/operations/sprints.ts",
+        "packages/contracts/src/operations/teams.ts",
+        "packages/contracts/src/operations/usage.ts",
+        "packages/contracts/src/operations/users.ts",
+        "packages/contracts/test/operation.test.ts",
+        "packages/contracts/test/operations.test.ts",
+        "packages/contracts/test/operations-roundtrip.test.ts",
+        "packages/contracts/test/fixtures/operations.ts",
+        "packages/contracts/test/fixtures/screen-operations.ts",
+        "packages/core/test/fixtures/operations.ts",
+        "packages/core/test/fixtures/dispatch.ts",
+        "apps/web/test/form.test.ts",
+        "apps/web/test/write.test.ts",
+        "apps/web/test/offline/drafts.ts",
+        "apps/web/test/offline/api-transport.test.ts",
+        "apps/web/test/offline/item-build.test.ts",
+        "apps/web/test/offline/send-support.ts",
+        "apps/web/test/offline/send.test.ts",
+        "apps/web/test/offline/transport.test.ts"
+      ],
+      "lines": 310,
+      "criteria": [
+        "111:1"
+      ],
+      "after": []
+    },
+    {
+      "id": "T2",
+      "title": "再現のテストを置く",
+      "files": [
+        "packages/core/test/http.test.ts",
+        "packages/core/test/dispatch.test.ts",
+        "packages/contracts/test/client.test.ts"
+      ],
+      "lines": 100,
+      "criteria": [],
+      "after": [
+        "T1"
+      ]
+    },
+    {
+      "id": "T3",
+      "title": "本文の検査が同じ対象の決まりで比べる",
+      "files": [
+        "packages/contracts/src/request-body.ts",
+        "packages/core/test/http.test.ts",
+        "packages/core/test/dispatch.test.ts"
+      ],
+      "lines": 95,
+      "criteria": [
+        "111:2",
+        "111:3",
+        "111:4",
+        "111:5",
+        "111:6",
+        "111:7",
+        "111:8"
+      ],
+      "after": [
+        "T2"
+      ]
+    },
+    {
+      "id": "T4",
+      "title": "OpenAPI に同じ対象の決まりを出す",
+      "files": [
+        "packages/contracts/scripts/artifacts.ts",
+        "packages/contracts/generated/openapi.json",
+        "packages/contracts/test/artifacts.test.ts",
+        "packages/contracts/test/generate.test.ts"
+      ],
+      "lines": 30,
+      "criteria": [
+        "111:9"
+      ],
+      "after": [
+        "T1"
+      ]
+    },
+    {
+      "id": "T5",
+      "title": "設計と確定仕様の同じ対象の記述をそろえる",
+      "files": [
+        "docs/design/api.md",
+        "docs/design/detail.md",
+        "docs/specifications/contracts-and-core.md",
+        "docs/glossary/glossary.json",
+        "docs/glossary.md"
+      ],
+      "lines": 60,
+      "criteria": [
+        "111:9"
+      ],
+      "after": [
+        "T3",
+        "T4"
+      ]
+    }
+  ],
+  "units": [
+    {
+      "name": "同じ対象の決まりを操作の定義に持たせる",
+      "tasks": [
+        "T1"
+      ],
+      "after": []
+    },
+    {
+      "name": "本文の検査を同じ対象の決まりで比べる",
+      "tasks": [
+        "T2",
+        "T3",
+        "T4",
+        "T5"
+      ],
+      "after": [
+        {
+          "unit": "同じ対象の決まりを操作の定義に持たせる",
+          "reason": "比べ方と生成物が、操作の定義の sameTarget の値を読む"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,131 @@
+{
+  "version": 1,
+  "issues": [
+    113
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "照合の今の振る舞いを退行テストで縛る",
+      "files": [
+        "packages/core/test/idempotency.test.ts"
+      ],
+      "lines": 60,
+      "criteria": [
+        "113:2",
+        "113:3",
+        "113:5"
+      ],
+      "after": []
+    },
+    {
+      "id": "T2",
+      "title": "外へ働きかける操作の印を操作の定義に足す",
+      "files": [
+        "packages/contracts/src/operation.ts",
+        "packages/contracts/src/operations/marks.ts",
+        "packages/contracts/src/operations/users.ts",
+        "packages/contracts/src/operations/notices.ts",
+        "packages/contracts/test/operation.test.ts",
+        "packages/core/test/fixtures/operations.ts"
+      ],
+      "lines": 70,
+      "criteria": [],
+      "after": []
+    },
+    {
+      "id": "T3",
+      "title": "要求元の照合を外へ働きかける操作に限る",
+      "files": [
+        "packages/core/src/dispatch/dispatch.ts::checkRequesterOf",
+        "packages/core/src/dispatch/types.ts",
+        "packages/core/test/dispatch.test.ts"
+      ],
+      "lines": 90,
+      "criteria": [],
+      "after": [
+        "T2"
+      ]
+    },
+    {
+      "id": "T4",
+      "title": "借りの期限の後に中身の違う送り直しで取り直す",
+      "files": [
+        "packages/core/src/idempotency.ts",
+        "packages/core/src/dispatch/dispatch.ts::prepare",
+        "packages/core/test/idempotency.test.ts",
+        "packages/core/test/dispatch.test.ts"
+      ],
+      "lines": 220,
+      "criteria": [
+        "113:1",
+        "113:4",
+        "113:7"
+      ],
+      "after": [
+        "T1",
+        "T2",
+        "T3"
+      ]
+    },
+    {
+      "id": "T5",
+      "title": "取り直せる条件を文書とコメントにそろえる",
+      "files": [
+        "docs/design/api.md",
+        "docs/design/detail.md",
+        "docs/design/data.md",
+        "docs/specifications/contracts-and-core.md",
+        "docs/glossary/glossary.json",
+        "docs/glossary.md"
+      ],
+      "lines": 70,
+      "criteria": [
+        "113:8"
+      ],
+      "after": [
+        "T4"
+      ]
+    }
+  ],
+  "units": [
+    {
+      "name": "照合の退行テストと外へ働きかける操作の印",
+      "tasks": [
+        "T1",
+        "T2",
+        "T3"
+      ],
+      "after": [
+        {
+          "unit": "同じ対象の決まりを操作の定義に持たせる",
+          "issue": 111,
+          "reason": "同じ operation.ts の defineOperation・marks.ts・users.ts・notices.ts・テストの操作の定義を触り、テストの操作の定義に #111 が必須にする sameTarget が要る"
+        },
+        {
+          "unit": "本文の検査を同じ対象の決まりで比べる",
+          "issue": 111,
+          "reason": "同じ packages/core/test/dispatch.test.ts を触る"
+        }
+      ]
+    },
+    {
+      "name": "借りの期限の後の取り直し",
+      "tasks": [
+        "T4",
+        "T5"
+      ],
+      "after": [
+        {
+          "unit": "照合の退行テストと外へ働きかける操作の印",
+          "reason": "取り直してよいかを操作の定義の syncOutbound から決め、退行テストで変えない振る舞いを縛ってから照合の順を変える"
+        },
+        {
+          "unit": "本文の検査を同じ対象の決まりで比べる",
+          "issue": 111,
+          "reason": "同じ dispatch.test.ts と、api.md・detail.md・contracts-and-core.md・用語集を触る"
+        }
+      ]
+    }
+  ]
+}
