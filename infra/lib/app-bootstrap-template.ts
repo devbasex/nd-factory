@@ -7,6 +7,7 @@ import {
   appResourceNames,
   cdkRoleArn,
   deployRoleName,
+  installationPrefixes,
   launchDeclaredParameterName,
   pipelineResourceNames,
   resourceName,
@@ -46,8 +47,7 @@ const MAX_TEMPLATE_BYTES = 51_200;
 function arnShapes(input: BootstrapInput) {
   const { partition, account, region, settings: s } = input;
   const qualifier = appQualifier(s);
-  const prefix = `${s.prefix}-${s.environment}`;
-  const secretPrefix = `${s.prefix}/${s.environment}`;
+  const { resource: prefix, secret: secretPrefix } = installationPrefixes(s);
   const arn = (service: string, resource: string, r = region, a = account) => `arn:${partition}:${service}:${r}:${a}:${resource}`;
   const iam = (resource: string) => arn("iam", resource, "");
   const bootstrap = appBootstrapArns({ partition, account, region }, s);

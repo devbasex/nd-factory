@@ -22,6 +22,11 @@ function checkUse(use: string): void {
   if (!USE_SHAPE.test(use)) throw new Error(`資源の用途は小文字の英数字とハイフンにする: ${JSON.stringify(use)}`);
 }
 
+// 設置の名前の頭。資源の名前の頭（prefix-environment）と秘密の器の名前の頭（prefix/environment）
+export function installationPrefixes(s: Naming): { resource: string; secret: string } {
+  return { resource: `${s.prefix}-${s.environment}`, secret: `${s.prefix}/${s.environment}` };
+}
+
 export function resourceName(s: Naming, use: string): string {
   checkUse(use);
   return `${s.prefix}-${s.environment}-${use}`;
