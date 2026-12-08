@@ -126,6 +126,9 @@ const tagsOf = (context: "ResourceTag" | "RequestTag", prefix: string, environme
   [`aws:${context}/app-env`]: environment,
 });
 const DISTRIBUTION = `arn:aws:cloudfront::${FAKE_ACCOUNT}:distribution/EXAMPLE`;
+const cfFunction = (name: string) => `arn:aws:cloudfront::${FAKE_ACCOUNT}:function/${name}`;
+const OWN_FUNCTION = cfFunction("acme-test-web-rewrite");
+const OTHER_FUNCTION = cfFunction("other-test-web-rewrite");
 
 describe("appExecutionPolicy", () => {
   const doc = appExecutionPolicy(INPUT) as Doc;
@@ -257,6 +260,44 @@ describe("appExecutionPolicy", () => {
     expect(allowedWithTags("cloudfront:CreateDistribution", "*", tagsOf("RequestTag", "other", "test"))).toBe(false);
     expect(allowedWithTags("cloudfront:CreateDistribution", "*", {})).toBe(false);
   });
+
+  const ownResourceTags = tagsOf("ResourceTag", "acme", "test");
+
+  // CreateFunction は資源の ARN を指定できないので、資源は * で渡る
+  it("関数の作成は、この設置のタグを付ける要求だけに許す", () => {
+    expect(allowedWithTags("cloudfront:CreateFunction", "*", tagsOf("RequestTag", "acme", "test"))).toBe(true);
+    expect(allowedWithTags("cloudfront:CreateFunction", "*", tagsOf("RequestTag", "other", "test"))).toBe(false);
+    expect(allowedWithTags("cloudfront:CreateFunction", "*", tagsOf("RequestTag", "acme", "prod"))).toBe(false);
+    expect(allowedWithTags("cloudfront:CreateFunction", "*", {})).toBe(false);
+  });
+
+  // 作った直後の関数にはまだタグが無いので、要求のタグで許す
+  it("タグの無い作りたての関数に、この設置のタグを付けられる", () => {
+    expect(allowedWithTags("cloudfront:TagResource", OWN_FUNCTION, tagsOf("RequestTag", "acme", "test"))).toBe(true);
+    expect(allowedWithTags("cloudfront:TagResource", OWN_FUNCTION, tagsOf("RequestTag", "other", "test"))).toBe(false);
+  });
+
+  // ディストリビューションの行も TagResource を持つので、全体の評価では関数の行の抜けに気づけない
+  it("許可の表の関数の行は、作成とタグ付けを要求のタグで許す文に置く", () => {
+    const requestTagged = (EXECUTION_ALLOW["AWS::CloudFront::Function"] ?? [])
+      .filter((g) => g.on === "requestTagged")
+      .flatMap((g) => g.actions);
+    expect(requestTagged).toEqual(["cloudfront:CreateFunction", "cloudfront:TagResource"]);
+  });
+
+  it.each(["UpdateFunction", "PublishFunction", "DeleteFunction", "DescribeFunction", "GetFunction", "UntagResource"])(
+    "cloudfront:%s は、この設置の名前とタグの関数にだけ許す",
+    (name) => {
+      const action = `cloudfront:${name}`;
+      expect(allowedWithTags(action, OWN_FUNCTION, ownResourceTags)).toBe(true);
+      expect(allowedWithTags(action, OTHER_FUNCTION, tagsOf("ResourceTag", "other", "test"))).toBe(false);
+      // 名前とタグの片方だけが合う関数も拒む
+      expect(allowedWithTags(action, OTHER_FUNCTION, ownResourceTags)).toBe(false);
+      expect(allowedWithTags(action, OWN_FUNCTION, tagsOf("ResourceTag", "other", "test"))).toBe(false);
+      expect(allowedWithTags(action, OWN_FUNCTION, tagsOf("ResourceTag", "acme", "prod"))).toBe(false);
+      expect(allowedWithTags(action, OWN_FUNCTION, {})).toBe(false);
+    },
+  );
 
   it.each(["sns:Unsubscribe", "sns:GetSubscriptionAttributes", "sns:SetSubscriptionAttributes"])(
     "%s は、この設置の運用トピックだけ",
@@ -443,8 +484,8 @@ describe("restrictBootstrapTemplate", () => {
     });
   });
 
-  it("CloudFormation の TemplateBody の上限の 51,200 バイトに収まる", () => {
-    const size = Buffer.byteLength(restrictBootstrapTemplate(STANDARD, { ...LONGEST, directRoleArns: [DIRECT_ROLE] }));
+  it.each(LONGEST_INPUTS)("$region で CloudFormation の TemplateBody の上限の 51,200 バイトに収まる", (input) => {
+    const size = Buffer.byteLength(restrictBootstrapTemplate(STANDARD, { ...input, directRoleArns: [DIRECT_ROLE] }));
     expect(size).toBeLessThanOrEqual(51_200);
   });
 
