@@ -33,20 +33,23 @@ function build(s: Settings): Built {
   return { stack, template, missing };
 }
 
-function secretNamed(template: Template, name: string): { id: string; props: Record<string, unknown> } {
-  const found = Object.entries(resources(template)).filter(
-    ([, r]) => r.Type === "AWS::SecretsManager::Secret" && r.Properties?.Name === name,
-  );
-  expect(found, name).toHaveLength(1);
+type FoundResource = { id: string; props: Record<string, unknown> };
+type TemplateResource = ReturnType<typeof resources>[string];
+
+// 条件に合う資源がちょうど 1 つあることを確かめ、その論理 ID と Properties を返す
+function soleResource(template: Template, label: string, matches: (r: TemplateResource) => boolean): FoundResource {
+  const found = Object.entries(resources(template)).filter(([, r]) => matches(r));
+  expect(found, label).toHaveLength(1);
   const [id, r] = found[0]!;
   return { id, props: r.Properties ?? {} };
 }
 
-function onlyResource(template: Template, type: string): { id: string; props: Record<string, unknown> } {
-  const found = Object.entries(resources(template)).filter(([, r]) => r.Type === type);
-  expect(found, type).toHaveLength(1);
-  const [id, r] = found[0]!;
-  return { id, props: r.Properties ?? {} };
+function secretNamed(template: Template, name: string): FoundResource {
+  return soleResource(template, name, (r) => r.Type === "AWS::SecretsManager::Secret" && r.Properties?.Name === name);
+}
+
+function onlyResource(template: Template, type: string): FoundResource {
+  return soleResource(template, type, (r) => r.Type === type);
 }
 
 type CacheBehavior = {
