@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { infraValues, type Settings } from "@nd-factory/contracts/settings";
+import type { WebConfig } from "@nd-factory/contracts/web-config";
 import { CfnOutput, Duration, Fn, RemovalPolicy, SecretValue, Stack, type StackProps } from "aws-cdk-lib";
 import { type CfnStage, CorsHttpMethod, HttpApi, HttpMethod, type HttpRoute } from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpJwtAuthorizer } from "aws-cdk-lib/aws-apigatewayv2-authorizers";
@@ -75,7 +76,7 @@ export type AppStackProps = StackProps & {
 
 export class AppStack extends Stack {
   // 配信の置き場の config.json に書く値。反映のときに値が決まる部分はトークンのまま持つ
-  readonly webConfig: { api_url: string; authority: string; client_id: string; login_ready: boolean };
+  readonly webConfig: WebConfig;
   readonly network: Network;
   // #6 のランナーのタスクの定義と RunTask の値が使う
   readonly tasks: TaskPlatform;
