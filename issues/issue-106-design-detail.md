@@ -125,7 +125,7 @@ export type RequesterVerdict =
 
 - `checkRequesterOf`
   - 事前条件: `writes` の件どうしは同じ行を指さない（指すと `writeAtomically` が断る）。要求元の行と同じ行を指す件は 1 件まであってよい
-  - 事後条件: `committed` なら渡した件がすべて確定している。ほかの戻り値と例外では、どの件も書かれていない
+  - 事後条件: `committed` なら渡した件がすべて確定している。`requester_failed` と `write_failed`（条件の不成立でトランザクションが取り消された場合）と `WriteSpecError`（打つ前に断った場合）では、どの件も書かれていない。通信の例外など、確定しなかったと言い切れない失敗（`writeAtomically` が `WriteUnavailableError` に包む失敗）では、成否が分からない。トランザクションが確定した後に応答を失った場合は、予約の件も確定している
   - 副作用: `db-users` などへの `TransactWriteItems` が 1 回
 
 ### 分岐の条件と結果
@@ -143,7 +143,7 @@ export type RequesterVerdict =
 
 | 関数 | 失敗 | 原因 | 検出する場所 | 扱い | 利用者に見える出力と終了コード | 後始末と再実行の可否 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `checkRequesterOf` | DynamoDB の表に届かない（トランザクションの一時の取り消しで、再試行を使い切った場合を含む） | DynamoDB の失敗 | `commit` の例外 | `state.halted` に控えて投げる。ハンドラーが例外を握っても `dispatch` が止める（今のとおり） | 要求全体の 503 `unavailable` | 何も書いていない。冪等キーの借りの期限の後に送り直せる |
+| `checkRequesterOf` | DynamoDB の表に届かない（トランザクションの一時の取り消しで、再試行を使い切った場合を含む） | DynamoDB の失敗 | `commit` の例外 | `state.halted` に控えて投げる。ハンドラーが例外を握っても `dispatch` が止める（今のとおり） | 要求全体の 503 `unavailable` | 成否は分からない。確定した後に応答を失った場合は、予約の件も確定している。予約を消す後始末はしない。冪等キーの借りの期限の後に送り直せ、次の要求は予約の行を強整合で読み直して扱いを決める（設計書の「途中で止まった外しの再開」） |
 | `checkRequesterOf` | 組み方の誤り（渡した件どうしが同じ行を指す） | ハンドラーの実装の誤り | `writeAtomically` の `WriteSpecError` | 止める | 要求全体の 503 `unavailable` | 何も書いていない。直すまで通らない |
 | `mergeByRow` | 失敗は無い（まとめられない重なりは `writeAtomically` が断る） | — | — | — | — | — |
 
@@ -163,7 +163,7 @@ export type RequesterVerdict =
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
-| `checkRequesterOf` | 要求元の 2 件と予約の件を 1 つのトランザクションで打ち、`committed`。引数なしは今のテストのまま通る | 要求元の対応の行と同じ行を指す件は 1 件になる。`lease_until` の前は引き継ぎの件が外れ、後は通る。`attempt_id` が同じ延長の件は期限の前でも通り、違えば冪等キーが同じでも外れる | 予約の行が先にあれば `write_failed` と番号で、何も書かない。要求元が外れれば予約を書かず `requester_failed`。まとめた件の外れも `requester_failed` |
+| `checkRequesterOf` | 要求元の 2 件と予約の件を 1 つのトランザクションで打ち、`committed`。引数なしは今のテストのまま通る | 要求元の対応の行と同じ行を指す件は 1 件になる。`lease_until` の前は引き継ぎの件が外れ、後は通る。`attempt_id` が同じ延長の件は期限の前でも通り、違えば冪等キーが同じでも外れる | 予約の行が先にあれば `write_failed` と番号で、何も書かない。要求元が外れれば予約を書かず `requester_failed`。まとめた件の外れも `requester_failed`。擬似の表がトランザクションを確定した後に通信の例外を投げると、`WriteUnavailableError` で止まり（503）、予約の行は残る |
 | `mergeByRow` | `compose` を通る今のテスト（全部か無かの同じ行の照合）が変わらず通る | 照合と書き込みの順が逆でも、書き込みの側が残る | 書き込みどうしの重なりはまとめない |
 
 ## 実行の ID と、結果を確定しない戻り値
