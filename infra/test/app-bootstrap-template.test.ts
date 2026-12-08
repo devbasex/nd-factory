@@ -29,7 +29,7 @@ const RECORD_PARAM = `arn:aws:ssm:us-west-2:${FAKE_ACCOUNT}:parameter/acme/test/
 
 const INPUT: BootstrapInput = {
   partition: "aws",
-  account: "123456789012",
+  account: FAKE_ACCOUNT,
   region: "us-west-2",
   settings: { prefix: "acme", environment: "test" },
   directRoleArns: [],
@@ -377,7 +377,10 @@ describe("restrictBootstrapTemplate", () => {
   const template = restrict({ ...INPUT, directRoleArns: [DIRECT_ROLE] });
   const r = (id: string) => template.Resources[id]!;
   const trust = (t: BootstrapTemplate, id: string) => (t.Resources[id]!.Properties.AssumeRolePolicyDocument as Doc).Statement;
-  const deploy = (r("DeploymentActionRole").Properties.Policies as Array<{ PolicyDocument: Doc }>)[0]!.PolicyDocument;
+  // 反映のロールのインラインの方針
+  const deployPolicy = (t: BootstrapTemplate) =>
+    (t.Resources.DeploymentActionRole!.Properties.Policies as Array<{ PolicyDocument: Doc }>)[0]!.PolicyDocument;
+  const deploy = deployPolicy(template);
 
   const principalArns = (s: Statement): unknown => {
     const condition = s.Condition as Record<string, unknown>;
@@ -491,7 +494,7 @@ describe("restrictBootstrapTemplate", () => {
 
   it.each([
     ["反映のロールに知らない文がある", (t: BootstrapTemplate) => {
-      (t.Resources.DeploymentActionRole!.Properties.Policies as Array<{ PolicyDocument: Doc }>)[0]!.PolicyDocument.Statement.push({
+      deployPolicy(t).Statement.push({
         Sid: "NewPermissions",
         Effect: "Allow",
         Action: "cloudformation:SetStackPolicy",
@@ -499,8 +502,7 @@ describe("restrictBootstrapTemplate", () => {
       });
     }],
     ["知っている文に操作が足された", (t: BootstrapTemplate) => {
-      const doc = (t.Resources.DeploymentActionRole!.Properties.Policies as Array<{ PolicyDocument: Doc }>)[0]!.PolicyDocument;
-      (doc.Statement[0]!.Action as string[]).push("cloudformation:SetStackPolicy");
+      (deployPolicy(t).Statement[0]!.Action as string[]).push("cloudformation:SetStackPolicy");
     }],
     ["反映のロールに方針がもう 1 つある", (t: BootstrapTemplate) => {
       (t.Resources.DeploymentActionRole!.Properties.Policies as unknown[]).push({ PolicyName: "more" });
