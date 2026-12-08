@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { Settings } from "@nd-factory/contracts/settings";
 import { CfnResource, type Stack, TagManager } from "aws-cdk-lib";
 import type { Template } from "aws-cdk-lib/assertions";
+import { TAG_KEYS } from "../lib/naming.ts";
 import { TASK_ROLE_DESCRIPTION } from "../lib/tasks.ts";
 
 // スタックのテストが共有する作り物の値と、テンプレートを読む小さな道具
@@ -317,11 +318,12 @@ export function nameViolations(template: Template, s: Settings): string[] {
 
 // タグを付けられる資源のうち、2 つのタグのどちらかが欠けたもの。合成の後に呼ぶ（タグは合成のときに付く）
 export function untaggedResources(stack: Stack, s: Settings): string[] {
+  const [prefixKey, envKey] = TAG_KEYS;
   const bad: string[] = [];
   for (const c of stack.node.findAll()) {
     if (!CfnResource.isCfnResource(c) || !TagManager.isTaggable(c)) continue;
     const tags = c.tags.tagValues();
-    if (tags["app-prefix"] !== s.prefix || tags["app-env"] !== s.environment) bad.push(`${c.node.path} ${c.cfnResourceType}`);
+    if (tags[prefixKey] !== s.prefix || tags[envKey] !== s.environment) bad.push(`${c.node.path} ${c.cfnResourceType}`);
   }
   return bad;
 }
