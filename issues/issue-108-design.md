@@ -60,8 +60,8 @@ graph TD
 
 - 質問: 取り消しの行を、いつまで残すか。数え始めと長さを決める
 - 選んだ案: 数え始めは取り消しの時刻のまま、長さは refresh token の寿命・access token の寿命・猶予・余裕（1 日）の和（61 日 15 分）にする
-- 理由: そのセッションの最後の access token の期限は、サインインの時刻（取り消しの時刻以前）から数えて 30 日 15 分後が上限で、猶予はそこから 30 日である。送り直しを受け付けるのはサインインから最大 60 日 15 分までで、取り消しの時刻はサインイン以後である。そのため、取り消しの時刻から 60 日 15 分より長く残せば足りる。余裕は、次の 2 つの差を吸収する。1 つは、token の有効期間の数え始め（Cognito が token を出す時刻）と API が行を書く時刻の差である。もう 1 つは、`exp` の秒への丸めである。余裕の大きさは外部の根拠が無く、設計の選択である
-- 採らなかった案: サインインの時刻（`auth_time`）から数える（行の `expire_at` に取り消しの時刻でない時刻を使い、token を出した時刻との差を別に吸収する必要がある。行の数は変わらない）
+- 理由: そのセッションの最後の access token の期限は、サインインの時刻（取り消しの時刻以前）から数えて 30 日 15 分後が上限で、猶予はそこから 30 日である。送り直しを受け付けるのはサインインから最大 60 日 15 分までで、取り消しの時刻はサインイン以後である。そのため、取り消しの時刻から 60 日 15 分より長く残せば足りる。余裕の 1 日は、行が早く消える向きの差だけを吸収する。1 つ目は、時計のずれである。token の期限は Cognito の時計で数え、取り消しの時刻は API の関数の時計で決める。Cognito の時計が進んでいると、最後の access token の期限と猶予の終わりが、取り消しの時刻から数えた長さより後に来る。2 つ目は、`exp` が秒に丸められる差である。どちらも秒の単位で、1 日はそれより十分に大きい。余裕の大きさは外部の根拠が無く、設計の選択である
+- 採らなかった案: サインインの時刻（`auth_time`）から数え、行を残す長さを 60 日 15 分に余裕を足した長さにする。行が残る時刻は、選んだ案より短くできる（取り消しがサインインより遅いほど早く消える）。採らない理由は 2 つある。1 つ目に、`auth_time` は Cognito が token に書く値で、取り消しの行を書く API の時計で決めた時刻ではないため、2 つの時計のずれを別に吸収する必要がある。2 つ目に、`sessions.delete` のハンドラーが token の `auth_time` を行へ渡す経路が増える。行の数と読む回数はどちらの案でも同じで、採るか採らないかの判断には効かない
 - 採らなかった案: 猶予を 1 日以下に縮めて 31 日のままにする（猶予は、refresh token を取り直せない端末が、期限切れの token でも取り消しの行を書けるようにするための長さである。縮めると 401 になる範囲が広がり、API の観測できる振る舞いが変わる）
 - 代償: 取り消しの行が今の設計の約 2 倍の長さ残る。行の数は変わらず、読むのはセッションごとに 1 行のままである
 - 根拠: Value 10「正しいデータ構造から作る」・Value 17「目先の手間より、長く良い形を選ぶ」（MVV バージョン 5）。STD1・STD2
@@ -102,25 +102,43 @@ graph TD
 | スタックの反映 | 画面のアプリのクライアントの寿命の指定は、利用者プールのクライアントの更新で反映され、作り直しにならない（CloudFormation の `AccessTokenValidity` と `RefreshTokenValidity` の更新は中断を伴わない。STD4）。反映の後に出た token から新しい寿命になる |
 | 退行 | 猶予を過ぎた token のサインアウトは、今のとおり 401 `unauthorized`。取り消しの行があるセッションのサインアウト以外の操作は、今のとおり 401 `session_ended` |
 | 全体の設計の文書 | データの文書の「残す長さ」の行、詳細設計の定数の表の `SESSION_DELETE_EXPIRED_GRACE_MS` と `SESSION_REVOKED_KEEP_MS` の行、プラットフォームの文書の画面と CLI のアプリのクライアントの行（寿命を定数で指定する）を同じ変更で直す |
-| 同じファイルを触る別の変更 | 触るファイルのうち `packages/core/src/auth/authenticate.ts`・`packages/core/test/auth.test.ts`・`infra/` は、同じ時期に設計した 3 つの課題（#106・#107・#158）とは重ならない。`docs/design/data.md`・`docs/design/detail.md` は重なるため、実装は 1 本ずつ順に進む |
+| 同じファイルを触る別の変更 | 触るファイルのうち `packages/core/src/auth/authenticate.ts`・`packages/core/test/auth.test.ts` は、同じ時期に設計した 3 つの課題（#106・#107・#158）とは重ならない。`infra/lib/app-stack.ts`（#106 が API の関数のタイムアウトを定数から読む形に変える）と `docs/design/data.md`・`docs/design/detail.md` は重なるため、実装は 1 本ずつ順に進む |
 
 ## テスト設計
 
-| 受け入れ条件・不変条件 | どの振る舞いで縛るか | どう壊したら落ちるべきか |
-| --- | --- | --- |
-| 条件 1 | サインインの直後に取り消した行が、最後の access token の期限に猶予を足した時刻の 1 秒前に残っている | `SESSION_REVOKED_KEEP_MS` を 31 日へ戻す |
-| 条件 2 | `SESSION_REVOKED_KEEP_MS` が、refresh token の寿命・access token の寿命・猶予の和（60 日 15 分）以上である | 和に猶予を入れない |
-| 条件 3 | 2 つの定数の説明とデータの文書の「残す長さ」の行が、行を残す長さは猶予を含むことを書く（文書のレビュー） | 文書の片方だけを直す |
-| 条件 4 | 詳細設計の単体テストの観点に、猶予の 1 秒前の送り直しが 1 回目と同じ取り消しの時刻を返すことがある | 観点を書かない |
-| 条件 5（退行） | 猶予を過ぎた token のサインアウトが 401 `unauthorized` のまま。取り消しの行があるセッションのサインアウト以外の操作が 401 `session_ended` のまま | 行を残す長さの変更で認証の分岐が変わる |
-| 条件 6 | 合成した結果のすべての `AWS::Cognito::UserPoolClient` の access token と refresh token の寿命が、単位で換算して 2 つの定数と同じである | 画面のクライアントの寿命の指定を外す・寿命を指定しないクライアントを足す・定数と違う値を書く |
-| 決定 2 | 取り消しの行の `expire_at` が、取り消しの時刻に `SESSION_REVOKED_KEEP_MS` を足した値になる。`SESSION_REVOKED_KEEP_MS` が 4 つの定数の和である | `expire_at` を別の長さで作る |
+この課題で実装するのは定数・スタックの指定・文書で、取り消しの行を書く `sessions.delete` のハンドラーは #4 が実装する。そのため、この課題のテストは定数の値と合成の結果を確かめ、行の `expire_at` を確かめるテストは #4 が持つ。「担当」の列は、どの課題の実装の Pull Request がそのテストを書くかを表す。
+
+| 受け入れ条件・不変条件 | どの振る舞いで縛るか | どう壊したら落ちるべきか | 担当 |
+| --- | --- | --- | --- |
+| 条件 1 | サインインの時刻を T とし、取り消しの時刻も T とする（最も早い取り消し）。T に `SESSION_REVOKED_KEEP_MS` を足した時刻が、最後の access token の期限（T に 2 つの寿命を足した時刻）に猶予を足した時刻の 1 秒前より後である。定数だけで計算する | `SESSION_REVOKED_KEEP_MS` を 31 日へ戻す | #108（`packages/core/test/auth.test.ts`） |
+| 条件 1 | 時計を注入し、サインインの直後に取り消したセッションで、猶予の終わりの 1 秒前に送り直すと、1 回目と同じ取り消しの時刻が返る | ハンドラーが別の長さで `expire_at` を書く | #4（`sessions.delete` のハンドラーの単体テスト） |
+| 条件 2 | `SESSION_REVOKED_KEEP_MS` が、refresh token の寿命・access token の寿命・猶予の和（60 日 15 分）以上である | 和に猶予を入れない | #108（`packages/core/test/auth.test.ts`） |
+| 条件 3 | 2 つの定数の説明とデータの文書の「残す長さ」の行が、行を残す長さは猶予を含むことを書く（文書のレビュー） | 文書の片方だけを直す | #108（実装の Pull Request のレビュー） |
+| 条件 4 | 詳細設計の単体テストの観点に、猶予の 1 秒前の送り直しが 1 回目と同じ取り消しの時刻を返すことがある | 観点を書かない | #108（実装の Pull Request のレビュー） |
+| 条件 5（退行） | 猶予を過ぎた token のサインアウトが 401 `unauthorized` のまま。取り消しの行があるセッションのサインアウト以外の操作が 401 `session_ended` のまま | 行を残す長さの変更で認証の分岐が変わる | #108（`packages/core/test/auth.test.ts` の既存のテストが通り続ける） |
+| 条件 6 | 合成した結果のすべての `AWS::Cognito::UserPoolClient` の access token と refresh token の寿命が、単位で換算して 2 つの定数と同じである | 画面のクライアントの寿命の指定を外す・寿命を指定しないクライアントを足す・定数と違う値を書く | #108（`infra/test/app-stack-login.test.ts`） |
+| 決定 2 | `SESSION_REVOKED_KEEP_MS` が、`REFRESH_TOKEN_LIFETIME_MS`・`ACCESS_TOKEN_LIFETIME_MS`・`SESSION_DELETE_EXPIRED_GRACE_MS`・`SESSION_REVOKED_KEEP_MARGIN_MS` の和である | 61 日の数の値を書く | #108（`packages/core/test/auth.test.ts`） |
+| 決定 2 | 取り消しの行の `expire_at` が、取り消しの時刻に `SESSION_REVOKED_KEEP_MS` を足した値になる | `expire_at` を別の長さで作る | #4（`sessions.delete` のハンドラーの単体テスト） |
 
 ## 設計の結果
 
+#108 の実装の Pull Request は、定数とスタックの指定と、そのテストと、全体の設計の文書を実装する。取り消しの行を書く `sessions.delete` のハンドラーは #4 が実装し、行の `expire_at` を取り消しの時刻に `SESSION_REVOKED_KEEP_MS` を足した値で書く。要求仕様書の対象範囲は、この分け方に合わせて 2026-12-08 に直した。
+
+触るファイルごとの目的は次のとおりである。
+
+- `packages/contracts/src/tokens.ts`: `REFRESH_TOKEN_LIFETIME_MS` と `ACCESS_TOKEN_LIFETIME_MS` を置く
+- `packages/core/src/auth/authenticate.ts`・`packages/core/test/auth.test.ts`: `SESSION_REVOKED_KEEP_MARGIN_MS` と `SESSION_REVOKED_KEEP_MS` を、猶予の定数 `SESSION_DELETE_EXPIRED_GRACE_MS` の隣に置き、値と和の関係を単体テストで縛る
+- `packages/contracts/src/rows/users.ts`: 取り消しの行の `expire_at` のコメントは、まだコードに無い `SESSION_REVOKED_KEEP_MS` を名前で指すだけである。定数の置き場所（`packages/core/src/auth/authenticate.ts`）と、長さが猶予を含むことを書き直す。行の形は変えない
+- `infra/lib/app-stack.ts`・`infra/test/app-stack-login.test.ts`: 画面のアプリのクライアントの寿命を 2 つの定数で指定し、合成した全クライアントの寿命を定数と比べる
+- `docs/design/data.md`・`docs/design/detail.md`・`docs/design/platform.md`: 「影響と危険」の全体の設計の文書の行のとおり
+- `issues/issue-4-requirements.md`: 下の #4 の受け入れ条件を足す
+
 | 課題 | 扱い | 統合先 | 触るファイル |
 | --- | --- | --- | --- |
-| #108 | 実装する | — | `docs/design/data.md`、`docs/design/detail.md`、`docs/design/platform.md`、`packages/contracts/src/tokens.ts`、`packages/core/src/auth/authenticate.ts`、`packages/core/test/auth.test.ts`、`packages/contracts/src/rows/users.ts`、`infra/lib/app-stack.ts`、`infra/test/app-stack-login.test.ts` |
+| #108 | 実装する | — | `docs/design/data.md`、`docs/design/detail.md`、`docs/design/platform.md`、`issues/issue-4-requirements.md`、`packages/contracts/src/tokens.ts`、`packages/core/src/auth/authenticate.ts`、`packages/core/test/auth.test.ts`、`packages/contracts/src/rows/users.ts`、`infra/lib/app-stack.ts`、`infra/test/app-stack-login.test.ts` |
+| #4 | 実装する（この設計に沿う部分） | — | `sessions.delete` のハンドラーとそのテスト。取り消しの行の `expire_at` を `SESSION_REVOKED_KEEP_MS` で書く。ファイルは #4 の設計で決める |
+
+#4 の要求仕様書（`issues/issue-4-requirements.md`）には、`sessions.delete` が `expire_at` を `SESSION_REVOKED_KEEP_MS` で書くこと（テスト設計の担当が #4 の 2 行）を、#108 の実装の Pull Request で受け入れ条件として足す。
 
 ## 外部の調査
 
