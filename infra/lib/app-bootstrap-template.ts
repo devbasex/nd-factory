@@ -62,8 +62,9 @@ function arnShapes(input: BootstrapInput) {
     assetsBucket: [`arn:${partition}:s3:::cdk-${qualifier}-assets-${account}-${region}`],
     assets: [`arn:${partition}:s3:::cdk-${qualifier}-assets-${account}-${region}/*`],
     apiGateway: ["apis", "apis/*", "tags/*"].map((path) => `arn:${partition}:apigateway:${region}::/${path}`),
-    // 名前で限れず、タグで限る資源（Cognito のユーザープールと CloudFront のディストリビューション）
-    tagged: [arn("cognito-idp", "userpool/*"), arn("cloudfront", "distribution/*", "")],
+    // タグで限る資源。Cognito のユーザープールと CloudFront のディストリビューションは名前で限れない。
+    // CloudFront の関数は名前でも限る。独立の文にすると管理ポリシーの上限に収まらないので、同じ文に置く
+    tagged: [arn("cognito-idp", "userpool/*"), arn("cloudfront", "distribution/*", ""), arn("cloudfront", `function/${prefix}-*`, "")],
     // タグを持てないので、この設置に限れない
     originAccessControl: [arn("cloudfront", "origin-access-control/*", "")],
     ec2: [arn("ec2", "*")],
@@ -150,6 +151,11 @@ export const EXECUTION_ALLOW: Readonly<Record<string, readonly Grant[]>> = {
   "AWS::CloudFront::Distribution": [
     grant("requestTagged", "cloudfront", "CreateDistribution TagResource"),
     grant("tagged", "cloudfront", "*Distribution* *Resource*"),
+  ],
+  // CreateFunction も資源の ARN を指定できない。タグの操作は、ディストリビューションの行の *Resource* が関数にも当たる
+  "AWS::CloudFront::Function": [
+    grant("requestTagged", "cloudfront", "CreateFunction TagResource"),
+    grant("tagged", "cloudfront", "*Function"),
   ],
   "AWS::CloudFront::OriginAccessControl": [
     grant("any", "cloudfront", "CreateOriginAccessControl"),
