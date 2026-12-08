@@ -2,7 +2,7 @@ import { callHttp, type OutboundDeps, type OutboundRequest, type OutboundResult 
 import type { ExchangeResult, GithubPort, ReadResult } from "./ports.ts";
 
 // GitHub のポートの中身。交換・/user・/user/emails を callHttp で呼び、応答をポートの結果へ対応づける
-// （対応は issues/issue-86-design-detail.md の「処理の手順」の表）。ログは callHttp の要約だけで、URL・ヘッダー・本文を出さない
+// （対応は docs/specifications/github-signin-broker.md の「GitHub の応答の対応」の表）。ログは callHttp の要約だけで、URL・ヘッダー・本文を出さない
 
 const TOKEN_URL = "https://github.com/login/oauth/access_token";
 const API_URL = "https://api.github.com";

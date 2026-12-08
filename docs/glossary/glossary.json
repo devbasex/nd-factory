@@ -61,6 +61,12 @@
       "source": "docs/design/overview.md"
     },
     {
+      "term": "最後の持ち主",
+      "context": "identity",
+      "meaning": "チームの持ち主の席のうち、外す・メンバーにすると持ち主の席が 0 になる席。ほかに持ち主の席が無い持ち主の席である。その操作は 409 `last_owner` で拒む",
+      "source": "docs/design/api.md"
+    },
+    {
       "term": "プロジェクト",
       "context": "project",
       "meaning": "主リポジトリ 1 つとサブリポジトリ 0 以上の集まり。1 つのチームに割り当てる",
@@ -389,6 +395,18 @@
       "context": "platform",
       "meaning": "画面が API へ要求を送るときに通る部品。スキーマの正本の送り方と画面の送信の口の 2 つで、どちらも大域の fetch を読まず、起動の組み立てから渡された関数で送る",
       "source": "docs/design/screens.md"
+    },
+    {
+      "term": "同じ対象の決まり",
+      "context": "platform",
+      "meaning": "1 つの要求の中の 2 つのアイテムが同じ対象を指すかを見分ける、操作ごとの決まり。操作の定義の sameTarget が、対象を指すアイテムの項目の並びか、冪等キーを除いたアイテムの全体（\"item\"）で持つ。同じ対象を指すアイテムが 2 つあれば、要求全体が 400 duplicate_item になる",
+      "source": "docs/design/api.md"
+    },
+    {
+      "term": "リクエストの中で外へ働きかける操作",
+      "context": "platform",
+      "meaning": "確定の前に外のサービスを呼ぶ操作（logins.delete の Cognito の呼び出し・notification_targets.test の送信）。操作の定義の syncOutbound が真で、働きかける直前に要求元の照合を打つ。確定しなかった借りを、中身の違う送り直しで取り直さない",
+      "source": "docs/design/data.md"
     }
   ]
 }

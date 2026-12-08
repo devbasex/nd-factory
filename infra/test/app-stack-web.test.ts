@@ -1,0 +1,251 @@
+import type { Settings } from "@nd-factory/contracts/settings";
+import { App } from "aws-cdk-lib";
+import { Template } from "aws-cdk-lib/assertions";
+import { beforeAll, describe, expect, it } from "vitest";
+import { AppStack } from "../lib/app-stack.ts";
+import { WEB_REWRITE_CODE } from "../lib/web-rewrite.ts";
+import { BASE_SETTINGS, TEST_ENV, tempWebDist, withClientId } from "./support.ts";
+
+// 画面の配信の資源（置き場・その方針・OAC・書き換えの関数・ディストリビューション）の今の形を固定する。
+// 構築の置き場を変えても、論理 ID・プロパティ・資源の間の参照が変わらないことを確かめる
+// （論理 ID が変わると、反映で置き場やディストリビューションが作り直され、画面の URL が変わる）
+
+type CfnResource = {
+  Type: string;
+  Properties?: Record<string, unknown>;
+  DependsOn?: string[];
+  DeletionPolicy?: string;
+  UpdateReplacePolicy?: string;
+};
+type Built = { stack: AppStack; template: Record<string, unknown>; resources: Record<string, CfnResource> };
+
+function build(s: Settings): Built {
+  const stack = new AppStack(new App(), "acme-test-app", { env: TEST_ENV, settings: s, webDistPath: tempWebDist() });
+  const template = Template.fromStack(stack).toJSON() as Record<string, unknown>;
+  return { stack, template, resources: template.Resources as Record<string, CfnResource> };
+}
+
+const WEB_TYPES = [
+  "AWS::S3::Bucket",
+  "AWS::S3::BucketPolicy",
+  "AWS::CloudFront::OriginAccessControl",
+  "AWS::CloudFront::Function",
+  "AWS::CloudFront::Distribution",
+];
+
+// 配信の資源の論理 ID を、テンプレートに並ぶ順のまま型と組にする
+function webIds(b: Built): [string, string][] {
+  return Object.entries(b.resources)
+    .filter(([, r]) => WEB_TYPES.includes(r.Type))
+    .map(([id, r]) => [id, r.Type]);
+}
+
+const TAGS = [
+  { Key: "app-env", Value: "test" },
+  { Key: "app-prefix", Value: "acme" },
+];
+const BUCKET_ARN = { "Fn::GetAtt": ["WebBucket12880F5B", "Arn"] };
+const BUCKET_OBJECTS = { "Fn::Join": ["", [BUCKET_ARN, "/*"]] };
+const ORIGIN_ID = "acmetestappWebDistributionOrigin13759A72B";
+const CACHING_OPTIMIZED = "658327ea-f89d-4fab-a63d-7e88639e58f6";
+const WEB_ROOT = { "Fn::Join": ["", ["https://", { "Fn::GetAtt": ["WebDistribution59C46482", "DomainName"] }, "/"]] };
+const WEB_ORIGIN = { "Fn::Join": ["", ["https://", { "Fn::GetAtt": ["WebDistribution59C46482", "DomainName"] }]] };
+
+const BUCKET = {
+  Type: "AWS::S3::Bucket",
+  Properties: {
+    BucketEncryption: { ServerSideEncryptionConfiguration: [{ ServerSideEncryptionByDefault: { SSEAlgorithm: "AES256" } }] },
+    PublicAccessBlockConfiguration: {
+      BlockPublicAcls: true,
+      BlockPublicPolicy: true,
+      IgnorePublicAcls: true,
+      RestrictPublicBuckets: true,
+    },
+    // 画面の反映（BucketDeployment）が置き場を持つ印のタグが加わる
+    Tags: [...TAGS, { Key: "aws-cdk:cr-owned:1fab9e55", Value: "true" }],
+  },
+  UpdateReplacePolicy: "Retain",
+  DeletionPolicy: "Retain",
+};
+
+const BUCKET_POLICY = {
+  Type: "AWS::S3::BucketPolicy",
+  Properties: {
+    Bucket: { Ref: "WebBucket12880F5B" },
+    PolicyDocument: {
+      Statement: [
+        {
+          Action: "s3:*",
+          Condition: { Bool: { "aws:SecureTransport": "false" } },
+          Effect: "Deny",
+          Principal: { AWS: "*" },
+          Resource: [BUCKET_ARN, BUCKET_OBJECTS],
+        },
+        {
+          Action: "s3:GetObject",
+          Condition: {
+            StringEquals: {
+              "AWS:SourceArn": {
+                "Fn::Join": [
+                  "",
+                  [
+                    "arn:",
+                    { Ref: "AWS::Partition" },
+                    ":cloudfront::",
+                    { Ref: "AWS::AccountId" },
+                    ":distribution/",
+                    { Ref: "WebDistribution59C46482" },
+                  ],
+                ],
+              },
+            },
+          },
+          Effect: "Allow",
+          Principal: { Service: "cloudfront.amazonaws.com" },
+          Resource: BUCKET_OBJECTS,
+        },
+      ],
+      Version: "2012-10-17",
+    },
+  },
+};
+
+const OAC = {
+  Type: "AWS::CloudFront::OriginAccessControl",
+  Properties: {
+    OriginAccessControlConfig: {
+      Name: "acme-test-web",
+      OriginAccessControlOriginType: "s3",
+      SigningBehavior: "always",
+      SigningProtocol: "sigv4",
+    },
+  },
+};
+
+const REWRITE = {
+  Type: "AWS::CloudFront::Function",
+  Properties: {
+    AutoPublish: true,
+    FunctionCode: WEB_REWRITE_CODE,
+    FunctionConfig: { Comment: "acme-test-web-rewrite", Runtime: "cloudfront-js-2.0" },
+    Name: "acme-test-web-rewrite",
+    Tags: TAGS,
+  },
+};
+
+const DISTRIBUTION = {
+  Type: "AWS::CloudFront::Distribution",
+  Properties: {
+    DistributionConfig: {
+      CacheBehaviors: [
+        {
+          CachePolicyId: CACHING_OPTIMIZED,
+          Compress: true,
+          PathPattern: "/assets/*",
+          TargetOriginId: ORIGIN_ID,
+          ViewerProtocolPolicy: "redirect-to-https",
+        },
+      ],
+      Comment: "acme-test-web",
+      DefaultCacheBehavior: {
+        CachePolicyId: CACHING_OPTIMIZED,
+        Compress: true,
+        FunctionAssociations: [
+          { EventType: "viewer-request", FunctionARN: { "Fn::GetAtt": ["WebRewrite6E84AC38", "FunctionARN"] } },
+        ],
+        TargetOriginId: ORIGIN_ID,
+        ViewerProtocolPolicy: "redirect-to-https",
+      },
+      DefaultRootObject: "index.html",
+      Enabled: true,
+      HttpVersion: "http2",
+      IPV6Enabled: true,
+      Origins: [
+        {
+          DomainName: { "Fn::GetAtt": ["WebBucket12880F5B", "RegionalDomainName"] },
+          Id: ORIGIN_ID,
+          OriginAccessControlId: { "Fn::GetAtt": ["WebOriginAccess31B68DDB", "Id"] },
+          S3OriginConfig: { OriginAccessIdentity: "" },
+        },
+      ],
+      PriceClass: "PriceClass_100",
+    },
+    Tags: TAGS,
+  },
+};
+
+function only(b: Built, type: string): CfnResource {
+  const found = Object.values(b.resources).filter((r) => r.Type === type);
+  expect(found).toHaveLength(1);
+  return found[0]!;
+}
+
+function describeWeb(title: string, settings: () => Settings): void {
+  describe(title, () => {
+    let b: Built;
+    beforeAll(() => {
+      b = build(settings());
+    });
+
+    it("配信の資源は置き場・方針・OAC・書き換えの関数・ディストリビューションの 5 つで、論理 ID と並びが決まっている", () => {
+      expect(webIds(b)).toEqual([
+        ["WebBucket12880F5B", "AWS::S3::Bucket"],
+        ["WebBucketPolicy95D08FAA", "AWS::S3::BucketPolicy"],
+        ["WebOriginAccess31B68DDB", "AWS::CloudFront::OriginAccessControl"],
+        ["WebRewrite6E84AC38", "AWS::CloudFront::Function"],
+        ["WebDistribution59C46482", "AWS::CloudFront::Distribution"],
+      ]);
+    });
+
+    it("配信の資源は経路の Lambda の後、ログインの資源の前に並ぶ", () => {
+      const ids = Object.keys(b.resources);
+      const at = (id: string) => ids.indexOf(id);
+      expect(at("UsersFunction1976AE51")).toBeLessThan(at("WebBucket12880F5B"));
+      expect(at("WebDistribution59C46482")).toBeLessThan(at("GoogleOAuthSecret963EF6DE"));
+      expect(at("WebDistribution59C46482")).toBe(at("WebBucket12880F5B") + 4);
+    });
+
+    it("置き場は公開せず S3 の鍵で暗号化し、スタックを消しても残る", () => {
+      expect(b.resources.WebBucket12880F5B).toEqual(BUCKET);
+    });
+
+    it("置き場の方針は HTTPS でない要求を拒み、このディストリビューションにだけ読ませる", () => {
+      expect(b.resources.WebBucketPolicy95D08FAA).toEqual(BUCKET_POLICY);
+    });
+
+    it("OAC は名前を持ち、S3 を常に署名して読む", () => {
+      expect(b.resources.WebOriginAccess31B68DDB).toEqual(OAC);
+    });
+
+    it("書き換えの関数は名前・コード・実行環境を持ち、自動で公開する", () => {
+      expect(b.resources.WebRewrite6E84AC38).toEqual(REWRITE);
+    });
+
+    it("ディストリビューションは OAC で置き場を読み、既定の振る舞いにだけ書き換えの関数を結ぶ", () => {
+      expect(b.resources.WebDistribution59C46482).toEqual(DISTRIBUTION);
+    });
+
+    it("画面の反映は置き場とディストリビューションを指し、旧いファイルを消さず全体を無効にする", () => {
+      const props = only(b, "Custom::CDKBucketDeployment").Properties!;
+      expect(props.DestinationBucketName).toEqual({ Ref: "WebBucket12880F5B" });
+      expect(props.DistributionId).toEqual({ Ref: "WebDistribution59C46482" });
+      expect(props.DistributionPaths).toEqual(["/*"]);
+      expect(props.Prune).toBe(false);
+    });
+
+    it("アプリのクライアントの戻り先とログアウト先、出力の WebUrl は配信の頁の根", () => {
+      const client = b.resources.UserPoolWebClient4C9370B0!.Properties!;
+      expect(client.CallbackURLs).toEqual([WEB_ROOT]);
+      expect(client.LogoutURLs).toEqual([WEB_ROOT]);
+      expect((b.template.Outputs as Record<string, unknown>).WebUrl).toEqual({ Value: WEB_ROOT });
+    });
+
+    it("API の CORS は配信の頁の元だけを許す", () => {
+      const api = b.resources.ApiF70053CD!.Properties!;
+      expect((api.CorsConfiguration as { AllowOrigins: unknown }).AllowOrigins).toEqual([WEB_ORIGIN]);
+    });
+  });
+}
+
+describeWeb("AppStack の画面の配信の資源（client_id なし）", () => BASE_SETTINGS);
+describeWeb("AppStack の画面の配信の資源（client_id あり）", () => withClientId(BASE_SETTINGS));

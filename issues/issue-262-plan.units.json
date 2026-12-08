@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "issues": [262],
+  "tasks": [
+    {"id": "T1", "title": "形の正本に last_owner を足し、生成物を作り直す", "files": ["packages/contracts/src/operations/teams.ts", "packages/contracts/test/operations.test.ts", "packages/contracts/generated/reasons.json", "packages/contracts/generated/openapi.json", "packages/contracts/generated/operations.schema.json", "packages/contracts/generated/dummy/seats.update.json", "packages/contracts/generated/dummy/seats.delete.json"], "lines": 90, "criteria": ["262:1", "262:2", "262:3", "262:5", "262:6", "262:7"], "after": []},
+    {"id": "T2", "title": "画面の翻訳の表に文を足し、専用の文が出ることを縛る", "files": ["apps/web/src/i18n/ja.json", "apps/web/src/i18n/en.json", "apps/web/test/team-screen.test.tsx"], "lines": 80, "criteria": ["262:4", "262:8", "262:9", "262:10", "262:11", "262:12", "262:13", "262:14"], "after": ["T1"]},
+    {"id": "T3", "title": "確定仕様と開発計画を今の姿に合わせる", "files": ["docs/specifications/screen-foundation.md", "docs/development-plan.md"], "lines": 10, "criteria": ["262:15", "262:16", "262:17", "262:18"], "after": ["T2"]}
+  ],
+  "units": [
+    {"name": "最後の持ち主の失敗の理由を画面に出す", "tasks": ["T1", "T2", "T3"], "after": []}
+  ]
+}

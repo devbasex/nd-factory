@@ -72,6 +72,26 @@ const BREAKS: Record<StackRule, (stack: AppStack) => string> = {
     });
     return idOf(stack, table.node.defaultChild as CfnElement);
   },
+  web_rewrite_missing: (stack) => {
+    const dist = cfnOf(stack, "AWS::CloudFront::Distribution");
+    dist.addPropertyDeletionOverride("DistributionConfig.DefaultCacheBehavior.FunctionAssociations");
+    return idOf(stack, dist);
+  },
+  assets_function: (stack) => {
+    const dist = cfnOf(stack, "AWS::CloudFront::Distribution");
+    const fn = cfnOf(stack, "AWS::CloudFront::Function");
+    dist.addPropertyOverride("DistributionConfig.CacheBehaviors.0.FunctionAssociations", [
+      { EventType: "viewer-request", FunctionARN: fn.getAtt("FunctionARN") },
+    ]);
+    return idOf(stack, dist);
+  },
+  error_fallback: (stack) => {
+    const dist = cfnOf(stack, "AWS::CloudFront::Distribution");
+    dist.addPropertyOverride("DistributionConfig.CustomErrorResponses", [
+      { ErrorCode: 404, ResponseCode: 200, ResponsePagePath: "/index.html" },
+    ]);
+    return idOf(stack, dist);
+  },
 };
 
 describe("stackRuleViolations", () => {
