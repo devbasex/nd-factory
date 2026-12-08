@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { SigningKeySlot } from "./ports.ts";
 
-// 仲介の設定。環境変数はアプリのスタックだけが書き、ここだけが読む（issues/issue-86-design-detail.md の「内部のデータと定数」）
+// 仲介の設定。環境変数はアプリのスタックだけが書き、ここだけが読む（docs/specifications/github-signin-broker.md の「仲介の関数の資源」）
 
 export type GithubIdpConfig = {
   readonly issuer: string;
