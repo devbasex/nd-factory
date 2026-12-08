@@ -1,6 +1,6 @@
 # ログインの外し: Cognito を呼ぶ前に外しの予約を取れる部品の詳細設計（#106）
 
-設計書は [issue-106-design.md](./issue-106-design.md)（決定・不変条件・処理の流れ・テスト設計の正）。この文書は、#106 の実装の Pull Request が触るファイルと関数だけを書く。「外しの予約」は、ログインを外す要求が Cognito を呼ぶ前に、利用者ごとに 1 つだけ取る行である（設計書の「用語」）。#4 は、ログインの外しなどのハンドラーと画面を実装する課題である。
+設計書は [issue-106-design.md](./issue-106-design.md)（決定・不変条件・処理の流れ・テスト設計の正）。この文書は、#106 の実装の Pull Request が触るファイルと関数だけを書く。この設計で足す「外しの予約」は、ログインを外す要求が Cognito を呼ぶ前に、利用者ごとに 1 つだけ取る行である。予約の中の「実行の借り」は、今どの実行が Cognito を呼んでよいかと、その期限を表す（どちらも設計書の「用語」）。#4 は、ログインの外しなどのハンドラーと画面を実装する課題である。
 
 ## モジュールマップ
 
@@ -36,7 +36,7 @@ issues/issue-4-requirements.md
 
 | パス | 種類 | 役割 1 文 | 依存する先 | クラスまたはモジュール | メソッドと最上位の関数 |
 | --- | --- | --- | --- | --- | --- |
-| `packages/contracts/src/api-timing.ts` | 新設 | API の関数のタイムアウトと、借りの長さの元になる 3 つの長さを持つ | 無し | `api-timing` | 定数 `API_FUNCTION_TIMING`（新設） |
+| `packages/contracts/src/api-timing.ts` | 新設 | API の関数のタイムアウトと、それに足して実行の借りの長さを作る 3 つの長さ（署名の有効期間・処理の余裕・時計のずれの余裕）を持つ | 無し | `api-timing` | 定数 `API_FUNCTION_TIMING`（新設） |
 | `packages/contracts/package.json` | 変更 | `./api-timing` を公開する | — | — | — |
 | `packages/contracts/src/rows/users.ts` | 変更 | 外しの予約の行の形・キー・読み書きの定義を持つ | `row-codec`・`rows/common` | `rows/users` | `loginDeleteRow`・`loginDeleteKey`・`loginDeleteCodec`（新設） |
 | `packages/contracts/src/tables.ts` | 変更 | `db-users` の行の種類に予約の行を足す | `rows/users` | `tables` | — |
@@ -104,7 +104,7 @@ issues/issue-4-requirements.md
 
 満たす決定: 決定 1・2、受け入れ条件 1・5・6・12
 
-分け方の理由: 予約の件の中身はハンドラー（#4）が組み、`dispatch` は「要求元の 2 件（要求を送ったセッションの対応の行と取り消しの行の照合）と一緒に打ち、どれが外れたかを返す」だけを持つ（決定 1）。同じ行の件を 1 件にまとめる規則は、既存の確定の組み立て（`compose`）が持つため、その部分を `mergeByRow` に取り出して両方が使う。引数なしの呼び出しは戻り値の型も今のまま（`boolean`）にするため、型を 2 つの呼び方の重ね合わせにする。戻り値を 1 つのオブジェクトにそろえると、`if (!(await ctx.checkRequester()))` と書いた呼び出しが型検査を通ったまま、外れを通してしまう。
+分け方の理由: 予約の件の中身はハンドラー（#4）が組む。この変更の後、`dispatch` は「要求元の 2 件（要求を送ったセッションの対応の行と取り消しの行の照合）と一緒に打ち、どれが外れたかを返す」だけを持つ（決定 1）。同じ行の件を 1 件にまとめる規則は、既存の確定の組み立て（`compose`）が持つため、その部分を `mergeByRow` に取り出して両方が使う。引数なしの呼び出しは戻り値の型も今のまま（`boolean`）にするため、型を 2 つの呼び方の重ね合わせにする。戻り値を 1 つのオブジェクトにそろえると、`if (!(await ctx.checkRequester()))` と書いた呼び出しが型検査を通ったまま、外れを通してしまう。
 
 ### 関数の仕様
 
@@ -143,7 +143,7 @@ export type RequesterVerdict =
 
 | 関数 | 失敗 | 原因 | 検出する場所 | 扱い | 利用者に見える出力と終了コード | 後始末と再実行の可否 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `checkRequesterOf` | 表に届かない（一時の取り消しの再試行を使い切った場合を含む） | DynamoDB の失敗 | `commit` の例外 | `state.halted` に控えて投げる。ハンドラーが例外を握っても `dispatch` が止める（今のとおり） | 要求全体の 503 `unavailable` | 何も書いていない。冪等キーの借りの期限の後に送り直せる |
+| `checkRequesterOf` | DynamoDB の表に届かない（トランザクションの一時の取り消しで、再試行を使い切った場合を含む） | DynamoDB の失敗 | `commit` の例外 | `state.halted` に控えて投げる。ハンドラーが例外を握っても `dispatch` が止める（今のとおり） | 要求全体の 503 `unavailable` | 何も書いていない。冪等キーの借りの期限の後に送り直せる |
 | `checkRequesterOf` | 組み方の誤り（渡した件どうしが同じ行を指す） | ハンドラーの実装の誤り | `writeAtomically` の `WriteSpecError` | 止める | 要求全体の 503 `unavailable` | 何も書いていない。直すまで通らない |
 | `mergeByRow` | 失敗は無い（まとめられない重なりは `writeAtomically` が断る） | — | — | — | — | — |
 
