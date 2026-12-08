@@ -1,10 +1,20 @@
 import { fileURLToPath } from "node:url";
 import { infraValues, type Settings } from "@nd-factory/contracts/settings";
+import type { WebConfig } from "@nd-factory/contracts/web-config";
 import { CfnOutput, Duration, Fn, RemovalPolicy, SecretValue, Stack, type StackProps } from "aws-cdk-lib";
 import { type CfnStage, CorsHttpMethod, HttpApi, HttpMethod, type HttpRoute } from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpJwtAuthorizer } from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
-import { Distribution, PriceClass, S3OriginAccessControl, ViewerProtocolPolicy } from "aws-cdk-lib/aws-cloudfront";
+import {
+  Function as CloudFrontFunction,
+  Distribution,
+  FunctionCode,
+  FunctionEventType,
+  FunctionRuntime,
+  PriceClass,
+  S3OriginAccessControl,
+  ViewerProtocolPolicy,
+} from "aws-cdk-lib/aws-cloudfront";
 import { S3BucketOrigin } from "aws-cdk-lib/aws-cloudfront-origins";
 import {
   OAuthScope,
@@ -32,6 +42,7 @@ import { Network } from "./network.ts";
 import { ProgressDb } from "./progress-db.ts";
 import { ServiceTable } from "./service-table.ts";
 import { TaskPlatform } from "./tasks.ts";
+import { WEB_REWRITE_CODE } from "./web-rewrite.ts";
 
 // アプリのスタック: 利用者プール・画面の配信・API・利用者の表・画面の設定の値と、GitHub のサインインの仲介と、
 // ネットワーク・進行表の DB・DB の用意の関数・ECS のクラスタ・費用の見張り。
@@ -65,7 +76,7 @@ export type AppStackProps = StackProps & {
 
 export class AppStack extends Stack {
   // 配信の置き場の config.json に書く値。反映のときに値が決まる部分はトークンのまま持つ
-  readonly webConfig: { api_url: string; authority: string; client_id: string; login_ready: boolean };
+  readonly webConfig: WebConfig;
   readonly network: Network;
   // #6 のランナーのタスクの定義と RunTask の値が使う
   readonly tasks: TaskPlatform;
@@ -112,23 +123,7 @@ export class AppStack extends Stack {
     });
     table.grantReadWriteData(fn);
 
-    // 画面の配信。置き場は公開せず、CloudFront だけが OAC で読む
-    const webBucket = new Bucket(this, "WebBucket", {
-      blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
-      encryption: BucketEncryption.S3_MANAGED,
-      enforceSSL: true,
-      removalPolicy: RemovalPolicy.RETAIN,
-    });
-    const oac = new S3OriginAccessControl(this, "WebOriginAccess", { originAccessControlName: names.webOriginAccess });
-    const distribution = new Distribution(this, "WebDistribution", {
-      comment: names.distributionComment,
-      defaultRootObject: "index.html",
-      priceClass: PriceClass.PRICE_CLASS_100,
-      defaultBehavior: {
-        origin: S3BucketOrigin.withOriginAccessControl(webBucket, { originAccessControl: oac }),
-        viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-      },
-    });
+    const { webBucket, distribution } = this.addWeb(names);
     const webOrigin = `https://${distribution.distributionDomainName}`;
     const webRoot = `${webOrigin}/`;
 
@@ -209,6 +204,43 @@ export class AppStack extends Stack {
     new CfnOutput(this, "ApiUrl", { value: api.apiEndpoint });
 
     applyTags(this, s);
+  }
+
+  // 画面の配信の資源（置き場・OAC・書き換えの関数・ディストリビューション）を作る
+  private addWeb(names: AppResourceNames) {
+    // 画面の配信。置き場は公開せず、CloudFront だけが OAC で読む
+    const webBucket = new Bucket(this, "WebBucket", {
+      blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
+      encryption: BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+    const oac = new S3OriginAccessControl(this, "WebOriginAccess", { originAccessControlName: names.webOriginAccess });
+    const webBucketOrigin = S3BucketOrigin.withOriginAccessControl(webBucket, { originAccessControl: oac });
+    // 画面のルート（path の最後の区切りに . が無い）を /index.html に書き換える関数（決定 141・#177）
+    const webRewrite = new CloudFrontFunction(this, "WebRewrite", {
+      functionName: names.webRewriteFunction,
+      code: FunctionCode.fromInline(WEB_REWRITE_CODE),
+      runtime: FunctionRuntime.JS_2_0,
+      autoPublish: true,
+    });
+    // 403・404 を index.html に差し替えるエラーレスポンスは置かない。無い設定のファイルや成果物まで HTML の 200 で返すと、
+    // 配信の失敗が隠れるため（決定 141）
+    const distribution = new Distribution(this, "WebDistribution", {
+      comment: names.distributionComment,
+      defaultRootObject: "index.html",
+      priceClass: PriceClass.PRICE_CLASS_100,
+      defaultBehavior: {
+        origin: webBucketOrigin,
+        viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+        functionAssociations: [{ function: webRewrite, eventType: FunctionEventType.VIEWER_REQUEST }],
+      },
+      // 画面のビルドの成果物は関数を動かさない。無いファイルは 403 のまま返す
+      additionalBehaviors: {
+        "/assets/*": { origin: webBucketOrigin, viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS },
+      },
+    });
+    return { webBucket, distribution };
   }
 
   // Google と GitHub の secret の器・利用者プール・Google の IdP・画面のクライアントを作る。GitHub の IdP は
