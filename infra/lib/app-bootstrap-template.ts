@@ -289,7 +289,9 @@ function denyStatements(shapes: Shapes): Statement[] {
 // 許可の範囲は変わらず、文ごとの繰り返しの分だけ短くなる
 function mergeWholeService(statements: Statement[]): Statement[] {
   const whole = (s: Statement) => s.Condition === undefined && (s.Action as string[]).every((a) => a.endsWith(":*"));
-  const merged = statements.filter(whole);
+  const merged: Statement[] = [];
+  const kept: Statement[] = [];
+  for (const s of statements) (whole(s) ? merged : kept).push(s);
   if (merged.length === 0) return statements;
   return [
     {
@@ -297,7 +299,7 @@ function mergeWholeService(statements: Statement[]): Statement[] {
       Action: merged.flatMap((s) => s.Action),
       Resource: merged.flatMap((s) => s.Resource as string[]),
     },
-    ...statements.filter((s) => !whole(s)),
+    ...kept,
   ];
 }
 
