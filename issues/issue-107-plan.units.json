@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "issues": [
+    107
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "まだ結んでいない人の初めてのサインインの確定に、取り消しの行の照合を足す",
+      "files": [
+        "packages/core/src/dispatch/dispatch.ts::revocationKeyOf",
+        "packages/core/src/dispatch/dispatch.ts::requesterGuards",
+        "packages/core/test/dispatch.test.ts"
+      ],
+      "lines": 150,
+      "criteria": [
+        "107:1",
+        "107:2",
+        "107:3",
+        "107:7"
+      ],
+      "after": []
+    },
+    {
+      "id": "T2",
+      "title": "保存済みの成功を返す前に、取り消しの行を強整合で読む",
+      "files": [
+        "packages/core/src/dispatch/dispatch.ts::prepare",
+        "packages/core/test/dispatch.test.ts"
+      ],
+      "lines": 120,
+      "criteria": [
+        "107:5",
+        "107:7",
+        "107:10"
+      ],
+      "after": [
+        "T1"
+      ]
+    },
+    {
+      "id": "T3",
+      "title": "全体の設計の文書と #4 の要求仕様書を直す",
+      "files": [
+        "docs/design/data.md",
+        "docs/design/api.md",
+        "docs/design/screens.md",
+        "docs/design/detail.md",
+        "issues/issue-4-requirements.md"
+      ],
+      "lines": 110,
+      "criteria": [
+        "107:4",
+        "107:6",
+        "107:8",
+        "107:9",
+        "107:11"
+      ],
+      "after": [
+        "T1",
+        "T2"
+      ]
+    }
+  ],
+  "units": [
+    {
+      "name": "#107 サインアウトしたセッションの確定と送り直し",
+      "tasks": [
+        "T1",
+        "T2",
+        "T3"
+      ],
+      "after": [
+        {
+          "unit": "#158 照会への答えと全体の設計の文書",
+          "issue": 158,
+          "reason": "同じ dispatch.ts の prepare と dispatch.test.ts・全体の設計の文書・#4 の要求仕様書を触る"
+        }
+      ]
+    }
+  ]
+}

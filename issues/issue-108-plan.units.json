@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "issues": [
+    108
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "行を残す長さを、2 つの寿命と猶予と余裕の和にする",
+      "files": [
+        "packages/contracts/src/tokens.ts",
+        "packages/core/src/auth/authenticate.ts",
+        "packages/contracts/src/rows/users.ts",
+        "packages/core/test/auth.test.ts"
+      ],
+      "lines": 80,
+      "criteria": [
+        "108:1",
+        "108:2",
+        "108:5"
+      ],
+      "after": []
+    },
+    {
+      "id": "T2",
+      "title": "アプリのクライアントの 2 つの寿命をスタックで指定する",
+      "files": [
+        "infra/lib/app-stack.ts",
+        "infra/test/app-stack-login.test.ts"
+      ],
+      "lines": 60,
+      "criteria": [
+        "108:6"
+      ],
+      "after": [
+        "T1"
+      ]
+    },
+    {
+      "id": "T3",
+      "title": "全体の設計の文書と #4 の要求仕様書を直す",
+      "files": [
+        "docs/design/data.md",
+        "docs/design/detail.md",
+        "docs/design/platform.md",
+        "issues/issue-4-requirements.md"
+      ],
+      "lines": 60,
+      "criteria": [
+        "108:3",
+        "108:4"
+      ],
+      "after": [
+        "T1",
+        "T2"
+      ]
+    }
+  ],
+  "units": [
+    {
+      "name": "#108 取り消しの行を残す長さと token の寿命",
+      "tasks": [
+        "T1",
+        "T2",
+        "T3"
+      ],
+      "after": [
+        {
+          "unit": "#106 予約の行と借りの長さ",
+          "issue": 106,
+          "reason": "同じ rows/users.ts と infra/lib/app-stack.ts を触る"
+        },
+        {
+          "unit": "#107 サインアウトしたセッションの確定と送り直し",
+          "issue": 107,
+          "reason": "同じ全体の設計の文書（data.md・detail.md）と #4 の要求仕様書を触る"
+        }
+      ]
+    }
+  ]
+}
