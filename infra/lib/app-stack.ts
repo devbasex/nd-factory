@@ -31,7 +31,7 @@ import { Secret } from "aws-cdk-lib/aws-secretsmanager";
 import type { Construct } from "constructs";
 import { CostWatch } from "./cost-watch.ts";
 import { DbPrepFunction } from "./db-prep-function.ts";
-import { appResourceNames, applyTags, loginDomainUrl, secretName } from "./naming.ts";
+import { appResourceNames, applyTags, loginDomainUrl, secretName, type AppResourceNames } from "./naming.ts";
 import { Network } from "./network.ts";
 import { ProgressDb } from "./progress-db.ts";
 import { TaskPlatform } from "./tasks.ts";
@@ -97,38 +97,7 @@ export class AppStack extends Stack {
     });
     table.grantReadWriteData(fn);
 
-    // 画面の配信。置き場は公開せず、CloudFront だけが OAC で読む
-    const webBucket = new Bucket(this, "WebBucket", {
-      blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
-      encryption: BucketEncryption.S3_MANAGED,
-      enforceSSL: true,
-      removalPolicy: RemovalPolicy.RETAIN,
-    });
-    const oac = new S3OriginAccessControl(this, "WebOriginAccess", { originAccessControlName: names.webOriginAccess });
-    const webBucketOrigin = S3BucketOrigin.withOriginAccessControl(webBucket, { originAccessControl: oac });
-    // 画面のルート（path の最後の区切りに . が無い）を /index.html に書き換える関数（決定 141・#177）
-    const webRewrite = new CloudFrontFunction(this, "WebRewrite", {
-      functionName: names.webRewriteFunction,
-      code: FunctionCode.fromInline(WEB_REWRITE_CODE),
-      runtime: FunctionRuntime.JS_2_0,
-      autoPublish: true,
-    });
-    // 403・404 を index.html に差し替えるエラーレスポンスは置かない。無い設定のファイルや成果物まで HTML の 200 で返すと、
-    // 配信の失敗が隠れるため（決定 141）
-    const distribution = new Distribution(this, "WebDistribution", {
-      comment: names.distributionComment,
-      defaultRootObject: "index.html",
-      priceClass: PriceClass.PRICE_CLASS_100,
-      defaultBehavior: {
-        origin: webBucketOrigin,
-        viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-        functionAssociations: [{ function: webRewrite, eventType: FunctionEventType.VIEWER_REQUEST }],
-      },
-      // 画面のビルドの成果物は関数を動かさない。無いファイルは 403 のまま返す
-      additionalBehaviors: {
-        "/assets/*": { origin: webBucketOrigin, viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS },
-      },
-    });
+    const { webBucket, distribution } = this.addWeb(names);
     const webOrigin = `https://${distribution.distributionDomainName}`;
     const webRoot = `${webOrigin}/`;
 
@@ -198,8 +167,45 @@ export class AppStack extends Stack {
     applyTags(this, s);
   }
 
+  // 画面の配信の資源（置き場・OAC・書き換えの関数・ディストリビューション）を作る
+  private addWeb(names: AppResourceNames) {
+    // 画面の配信。置き場は公開せず、CloudFront だけが OAC で読む
+    const webBucket = new Bucket(this, "WebBucket", {
+      blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
+      encryption: BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+    const oac = new S3OriginAccessControl(this, "WebOriginAccess", { originAccessControlName: names.webOriginAccess });
+    const webBucketOrigin = S3BucketOrigin.withOriginAccessControl(webBucket, { originAccessControl: oac });
+    // 画面のルート（path の最後の区切りに . が無い）を /index.html に書き換える関数（決定 141・#177）
+    const webRewrite = new CloudFrontFunction(this, "WebRewrite", {
+      functionName: names.webRewriteFunction,
+      code: FunctionCode.fromInline(WEB_REWRITE_CODE),
+      runtime: FunctionRuntime.JS_2_0,
+      autoPublish: true,
+    });
+    // 403・404 を index.html に差し替えるエラーレスポンスは置かない。無い設定のファイルや成果物まで HTML の 200 で返すと、
+    // 配信の失敗が隠れるため（決定 141）
+    const distribution = new Distribution(this, "WebDistribution", {
+      comment: names.distributionComment,
+      defaultRootObject: "index.html",
+      priceClass: PriceClass.PRICE_CLASS_100,
+      defaultBehavior: {
+        origin: webBucketOrigin,
+        viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+        functionAssociations: [{ function: webRewrite, eventType: FunctionEventType.VIEWER_REQUEST }],
+      },
+      // 画面のビルドの成果物は関数を動かさない。無いファイルは 403 のまま返す
+      additionalBehaviors: {
+        "/assets/*": { origin: webBucketOrigin, viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS },
+      },
+    });
+    return { webBucket, distribution };
+  }
+
   // Google の secret の器・利用者プール・Google の IdP・画面のクライアントを作る
-  private addLogin(names: ReturnType<typeof appResourceNames>, clientId: string | undefined, webRoot: string) {
+  private addLogin(names: AppResourceNames, clientId: string | undefined, webRoot: string) {
     // Google の secret の器。値は自動で作り、人が本物の値で上書きする。生成の設定と名前は設定の値で変えない
     // （変えると器に新しい版ができ、人が入れた値を上書きしたかを版で見分けられなくなる）
     const googleSecret = new Secret(this, "GoogleOAuthSecret", {
