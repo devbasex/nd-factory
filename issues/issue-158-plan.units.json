@@ -6,7 +6,7 @@
   "tasks": [
     {
       "id": "T1",
-      "title": "外しのアイテムに結果の照会の項目を足し、指紋から除く名前を定義に持たせる",
+      "title": "解除のアイテムに結果の照会の項目を足し、フィンガープリントから除く名前を定義に持たせる",
       "files": [
         "packages/contracts/src/operation.ts::defineOperation",
         "packages/contracts/src/operation.ts::OperationInput",
@@ -25,7 +25,7 @@
     },
     {
       "id": "T2",
-      "title": "借りを取らずに冪等キーの行を読む関数を足す",
+      "title": "リースを取得せずに冪等キーの行を読む関数を足す",
       "files": [
         "packages/core/src/idempotency.ts::readIdempotency",
         "packages/core/test/idempotency.test.ts"
@@ -93,7 +93,7 @@
       ],
       "after": [
         {
-          "unit": "#106 予約の行と借りの長さ",
+          "unit": "#106 予約の行とリースの長さ",
           "issue": 106,
           "reason": "同じ logins.delete の定義（operations/users.ts）と user-operations.test.ts・idempotency.test.ts を触る"
         }

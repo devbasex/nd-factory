@@ -6,7 +6,7 @@
   "tasks": [
     {
       "id": "T1",
-      "title": "外しの予約の件を、要求元の照合と同じトランザクションで打つ",
+      "title": "解除の予約の件を、要求元の照合と同じトランザクションで打つ",
       "files": [
         "packages/core/src/dispatch/types.ts::RequesterVerdict",
         "packages/core/src/dispatch/types.ts::CheckRequester",
@@ -49,7 +49,7 @@
     },
     {
       "id": "T3",
-      "title": "外しの予約の行・理由のコード・止まっている印を形に足す",
+      "title": "解除の予約の行・理由のコード・止まっている印を形に足す",
       "files": [
         "packages/contracts/src/rows/users.ts::loginDeleteRow",
         "packages/contracts/src/rows/users.ts::loginDeleteKey",
@@ -70,7 +70,7 @@
     },
     {
       "id": "T4",
-      "title": "借りの長さを関数のタイムアウトから導き、スタックも同じ定数で指定する",
+      "title": "リースの長さを関数のタイムアウトから導き、スタックも同じ定数で指定する",
       "files": [
         "packages/contracts/src/api-timing.ts",
         "packages/contracts/package.json",
@@ -113,14 +113,14 @@
   ],
   "units": [
     {
-      "name": "#106 外しの予約の照合",
+      "name": "#106 解除の予約の照合",
       "tasks": [
         "T1"
       ],
       "after": []
     },
     {
-      "name": "#106 予約の行と借りの長さ",
+      "name": "#106 予約の行とリースの長さ",
       "tasks": [
         "T3",
         "T4"
@@ -135,12 +135,12 @@
       ],
       "after": [
         {
-          "unit": "#106 外しの予約の照合",
+          "unit": "#106 解除の予約の照合",
           "reason": "同じ dispatch.ts と types.ts の HandlerContext を続けて変え、dispatch.test.ts も同じファイルを触る"
         },
         {
-          "unit": "#106 予約の行と借りの長さ",
-          "reason": "全体の設計の文書が、予約の行・借りの長さの定数・理由のコードの名前を書く"
+          "unit": "#106 予約の行とリースの長さ",
+          "reason": "全体の設計の文書が、予約の行・リースの長さの定数・理由のコードの名前を書く"
         }
       ]
     }
