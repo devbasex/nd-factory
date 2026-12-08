@@ -117,7 +117,7 @@ export function hourlyCostResources(template: Template): string[] {
   return found;
 }
 
-// 全体の設計の「スタックのテストに足す行」の 8 つの決まり
+// 全体の設計の「スタックのテストに足す行」の 11 の決まり
 export type StackRule =
   | "nat"
   | "task_ingress"
@@ -126,7 +126,10 @@ export type StackRule =
   | "task_role_statement"
   | "aurora_min"
   | "deletable"
-  | "pitr";
+  | "pitr"
+  | "web_rewrite_missing"
+  | "assets_function"
+  | "error_fallback";
 export type StackRuleViolation = { rule: StackRule; id: string };
 
 const TABLE_TYPES = ["AWS::DynamoDB::Table", "AWS::DynamoDB::GlobalTable"];
@@ -192,7 +195,7 @@ function taskSecurityGroupIds(all: Resources): Set<string> {
   return ids;
 }
 
-// 合成の出力を 8 つの決まりに照らし、破れた資源を返す
+// 合成の出力を 11 の決まりに照らし、破れた資源を返す
 export function stackRuleViolations(template: Template): StackRuleViolation[] {
   const all = resources(template);
   const taskRoles = taskRoleIds(all);
@@ -225,6 +228,24 @@ export function stackRuleViolations(template: Template): StackRuleViolation[] {
       out.push({ rule: "deletable", id });
     }
     if (TABLE_TYPES.includes(r.Type) && !pitrEnabled(r)) out.push({ rule: "pitr", id });
+    // 画面の配信: 既定の振る舞いは画面のルートを書き換える関数を持ち、/assets/* は関数を持たず、
+    // 403・404 を差し替えるエラーレスポンスを置かない（決定 141・#177）
+    if (r.Type === "AWS::CloudFront::Distribution") {
+      const config = (p.DistributionConfig ?? {}) as {
+        DefaultCacheBehavior?: { FunctionAssociations?: { EventType?: unknown }[] };
+        CacheBehaviors?: { PathPattern?: unknown; FunctionAssociations?: unknown; LambdaFunctionAssociations?: unknown }[];
+        CustomErrorResponses?: { ErrorCode?: unknown }[];
+      };
+      const associations = config.DefaultCacheBehavior?.FunctionAssociations ?? [];
+      if (!associations.some((a) => a.EventType === "viewer-request")) out.push({ rule: "web_rewrite_missing", id });
+      const assets = (config.CacheBehaviors ?? []).filter((b) => b.PathPattern === "/assets/*");
+      if (assets.some((b) => nonEmpty(b.FunctionAssociations) || nonEmpty(b.LambdaFunctionAssociations))) {
+        out.push({ rule: "assets_function", id });
+      }
+      if ((config.CustomErrorResponses ?? []).some((e) => e.ErrorCode === 403 || e.ErrorCode === 404)) {
+        out.push({ rule: "error_fallback", id });
+      }
+    }
   }
   return out;
 }

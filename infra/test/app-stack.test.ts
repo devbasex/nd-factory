@@ -271,7 +271,7 @@ describe("AppStack（client_id なし）", () => {
     expect(built.missing).toEqual([]);
   });
 
-  it("スタックの決まりの 8 つをどれも破らない", () => {
+  it("スタックの決まりの 11 をどれも破らない", () => {
     expect(stackRuleViolations(built.template)).toEqual([]);
   });
 
