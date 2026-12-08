@@ -53,6 +53,7 @@ function arnShapes(input: BootstrapInput) {
   const bootstrap = appBootstrapArns({ partition, account, region }, s);
   const pipeline = pipelineResourceNames(s);
   const pipelineStackName = stackName(s, "pipeline");
+  const distribution = arn("cloudfront", "distribution/*", "");
   return {
     function: [arn("lambda", `function:${prefix}-*`)],
     // Lambda のレイヤーの名前は CloudFormation が論理 ID から付け、接頭辞を持たない
@@ -65,7 +66,7 @@ function arnShapes(input: BootstrapInput) {
     apiGateway: ["apis", "apis/*", "tags/*"].map((path) => `arn:${partition}:apigateway:${region}::/${path}`),
     // タグで限る資源。Cognito のユーザープールと CloudFront のディストリビューションは名前で限れない。
     // CloudFront の関数は名前でも限る。独立の文にすると管理ポリシーの上限に収まらないので、同じ文に置く
-    tagged: [arn("cognito-idp", "userpool/*"), arn("cloudfront", "distribution/*", ""), arn("cloudfront", `function/${prefix}-*`, "")],
+    tagged: [arn("cognito-idp", "userpool/*"), distribution, arn("cloudfront", `function/${prefix}-*`, "")],
     // タグを持てないので、この設置に限れない
     originAccessControl: [arn("cloudfront", "origin-access-control/*", "")],
     ec2: [arn("ec2", "*")],
@@ -80,7 +81,7 @@ function arnShapes(input: BootstrapInput) {
     serviceLinkedRole: ["rds", "ecs", "replication.dynamodb"].map((service) => iam(`role/aws-service-role/${service}.amazonaws.com/*`)),
     ecrRepository: [arn("ecr", `repository/${prefix}-*`)],
     dbCluster: [arn("rds", `cluster:${prefix}-*`)],
-    distribution: [arn("cloudfront", "distribution/*", "")],
+    distribution: [distribution],
     securityGroup: [arn("ec2", "security-group/*")],
     appRole: [iam(`role/${resourceName(s, "app")}-*`)],
     boundary: bootstrap.boundaryPolicy,
