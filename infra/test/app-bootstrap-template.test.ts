@@ -1,3 +1,6 @@
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { App } from "aws-cdk-lib";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -70,10 +73,24 @@ function statements(doc: Doc, effect: "Allow" | "Deny", action: string, resource
   );
 }
 
-function appTemplate(): Record<string, { Type: string; Properties?: Record<string, unknown> }> {
+// テスト用の設定に GitHub の client_id を足した設定のファイル。署名の KMS の鍵と仲介の関数も合成する
+function githubSettingsFile(): string {
+  const settings = JSON.parse(readFileSync(FIXTURE, "utf8")) as { login: Record<string, unknown> };
+  settings.login.github = { client_id: "acme-github-client", signing_keys: ["a", "b"], active_signing_key: "a" };
+  const path = join(mkdtempSync(join(tmpdir(), "nd-settings-")), "settings.json");
+  writeFileSync(path, JSON.stringify(settings));
+  return path;
+}
+
+const APP_SETTINGS_FILES = [
+  ["GitHub の設定なし", () => FIXTURE],
+  ["GitHub の client_id あり", githubSettingsFile],
+] as const;
+
+function appTemplate(settingsFile: string): Record<string, { Type: string; Properties?: Record<string, unknown> }> {
   const app = new App({ context: { "aws:cdk:bundling-stacks": [] } });
   buildApp(app, {
-    ND_SETTINGS: FIXTURE,
+    ND_SETTINGS: settingsFile,
     ND_STACKS: "app",
     CDK_DEFAULT_ACCOUNT: "123456789012",
     CDK_DEFAULT_REGION: "us-west-2",
@@ -101,8 +118,14 @@ describe("アセットのバケットと管理ポリシーの ARN", () => {
     expect(named(docs[1][1], "-assets-")).toEqual([bucket, `${bucket}/*`]);
   });
 
-  it("実行の管理ポリシーが指す管理ポリシーの ARN は、権限の境界と実行の管理ポリシー", () => {
-    expect(named(docs[0][1], ":policy/")).toEqual([policy("acme-test-app-boundary"), policy("acme-test-app-cfn-exec")]);
+  // 上限に収めるため、権限の境界と実行の管理ポリシーはアプリの名前の管理ポリシーでまとめて指す
+  it("実行の管理ポリシーが指す管理ポリシーの ARN は、権限の境界と実行の管理ポリシーの両方に当たる", () => {
+    const [arn] = named(docs[0][1], ":policy/");
+    expect(named(docs[0][1], ":policy/")).toEqual([policy("acme-test-app-*")]);
+    const matches = (name: string) => new RegExp(`^${arn!.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`).test(policy(name));
+    expect(matches("acme-test-app-boundary")).toBe(true);
+    expect(matches("acme-test-app-cfn-exec")).toBe(true);
+    expect(matches("other-test-app-boundary")).toBe(false);
   });
 });
 
@@ -129,12 +152,13 @@ const DISTRIBUTION = `arn:aws:cloudfront::${FAKE_ACCOUNT}:distribution/EXAMPLE`;
 const cfFunction = (name: string) => `arn:aws:cloudfront::${FAKE_ACCOUNT}:function/${name}`;
 const OWN_FUNCTION = cfFunction("acme-test-web-rewrite");
 const OTHER_FUNCTION = cfFunction("other-test-web-rewrite");
+const KEY = `arn:aws:kms:us-west-2:${FAKE_ACCOUNT}:key/EXAMPLE`;
 
 describe("appExecutionPolicy", () => {
   const doc = appExecutionPolicy(INPUT) as Doc;
 
-  it("合成したアプリのスタックの資源の型が、すべて EXECUTION_ALLOW にある", () => {
-    const types = [...new Set(Object.values(appTemplate()).map((r) => r.Type))];
+  it.each(APP_SETTINGS_FILES)("合成したアプリのスタック（%s）の資源の型が、すべて EXECUTION_ALLOW にある", (_name, file) => {
+    const types = [...new Set(Object.values(appTemplate(file())).map((r) => r.Type))];
     expect(types.filter((t) => !(t in EXECUTION_ALLOW))).toEqual([]);
   });
 
@@ -299,6 +323,51 @@ describe("appExecutionPolicy", () => {
     },
   );
 
+  // 署名の KMS の鍵は名前で限れないので、タグで限る
+  it.each([
+    "kms:DescribeKey",
+    "kms:GetKeyPolicy",
+    "kms:PutKeyPolicy",
+    "kms:GetKeyRotationStatus",
+    "kms:ListResourceTags",
+    "kms:TagResource",
+    "kms:UntagResource",
+    "kms:ScheduleKeyDeletion",
+  ])("%s は、この設置のタグの鍵に許し、別の設置のタグの鍵とタグの無い鍵に許さない", (action) => {
+    expect(allowedWithTags(action, KEY, tagsOf("ResourceTag", "acme", "test"))).toBe(true);
+    expect(allowedWithTags(action, KEY, tagsOf("ResourceTag", "other", "test"))).toBe(false);
+    expect(allowedWithTags(action, KEY, tagsOf("ResourceTag", "acme", "prod"))).toBe(false);
+    expect(allowedWithTags(action, KEY, {})).toBe(false);
+  });
+
+  it("鍵を作る kms:CreateKey は、この設置のタグを付ける要求だけに許す", () => {
+    // 作る前の鍵は ARN が無いので、資源は * で渡る
+    expect(allowedWithTags("kms:CreateKey", "*", tagsOf("RequestTag", "acme", "test"))).toBe(true);
+    expect(allowedWithTags("kms:CreateKey", "*", tagsOf("RequestTag", "other", "test"))).toBe(false);
+    expect(allowedWithTags("kms:CreateKey", "*", {})).toBe(false);
+  });
+
+  it("鍵を作るときのタグ付け（kms:TagResource）は、この設置のタグを付ける要求だけを許す文にある", () => {
+    // 作る途中のタグ付けは、タグの無い鍵への拒否に当たらないことを検証用のアカウントで確かめた（2026-12-03）。
+    // この判定は手元の allows で真似られないので、許可の文と条件だけを見る
+    const allowed = statements(doc, "Allow", "kms:TagResource", "*");
+    expect(allowed.map((s) => s.Condition)).toEqual([{ StringEquals: tagsOf("RequestTag", "acme", "test") }]);
+  });
+
+  it("タグの無い既存の鍵には、この設置のタグを付けられない", () => {
+    const tags = { ...tagsOf("RequestTag", "acme", "test") };
+    expect(allowedWithTags("kms:TagResource", KEY, tags)).toBe(false);
+    expect(statements(doc, "Deny", "kms:TagResource", KEY).map((s) => s.Condition)).toContainEqual({
+      Null: { "aws:ResourceTag/app-prefix": "true" },
+    });
+    // この設置のタグを持つ鍵のタグ付けは拒まない
+    expect(allowedWithTags("kms:TagResource", KEY, { ...tags, ...tagsOf("ResourceTag", "acme", "test") })).toBe(true);
+  });
+
+  it.each(["kms:Sign", "kms:Decrypt", "kms:CreateGrant"])("%s を許さない", (action) => {
+    expect(statements(doc, "Allow", action)).toEqual([]);
+  });
+
   it.each(["sns:Unsubscribe", "sns:GetSubscriptionAttributes", "sns:SetSubscriptionAttributes"])(
     "%s は、この設置の運用トピックだけ",
     (action) => {
@@ -322,8 +391,8 @@ describe("appExecutionPolicy", () => {
 describe("appPermissionsBoundary", () => {
   const doc = appPermissionsBoundary(INPUT) as Doc;
 
-  it("合成したアプリのロールの操作が、すべて境界の許可に含まれる", () => {
-    const resources = Object.values(appTemplate());
+  it.each(APP_SETTINGS_FILES)("合成したアプリのロール（%s）の操作が、すべて境界の許可に含まれる", (_name, file) => {
+    const resources = Object.values(appTemplate(file()));
     const documents = resources.flatMap((r) => {
       if (r.Type === "AWS::IAM::Policy") return [r.Properties?.PolicyDocument as Doc];
       if (r.Type !== "AWS::IAM::Role") return [];
@@ -353,6 +422,18 @@ describe("appPermissionsBoundary", () => {
     for (const parameter of [SETTINGS_PARAM, RECORD_PARAM]) {
       expect(statements(doc, "Deny", action, parameter)).not.toEqual([]);
     }
+    expect(statements(doc, "Allow", action)).toEqual([]);
+  });
+
+  it.each(["kms:Sign", "kms:GetPublicKey"])("%s は、この設置のタグの鍵だけに許す", (action) => {
+    expect(allows(doc, action, KEY, tagsOf("ResourceTag", "acme", "test"))).toBe(true);
+    expect(allows(doc, action, KEY, tagsOf("ResourceTag", "other", "test"))).toBe(false);
+    expect(allows(doc, action, KEY, tagsOf("ResourceTag", "acme", "prod"))).toBe(false);
+    expect(allows(doc, action, KEY, {})).toBe(false);
+    expect(statements(doc, "Allow", action).flatMap((s) => list(s.Resource))).toEqual([`arn:aws:kms:us-west-2:${FAKE_ACCOUNT}:key/*`]);
+  });
+
+  it.each(["kms:CreateKey", "kms:PutKeyPolicy", "kms:ScheduleKeyDeletion", "kms:Decrypt"])("鍵の %s を許さない", (action) => {
     expect(statements(doc, "Allow", action)).toEqual([]);
   });
 

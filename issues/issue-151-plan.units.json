@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "issues": [
+    151
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "確定済みのアイテムを含む送り直しの応答をテストで縛る",
+      "files": [
+        "packages/core/test/dispatch.test.ts",
+        "packages/contracts/test/client.test.ts"
+      ],
+      "lines": 170,
+      "criteria": [
+        "151:4",
+        "151:5",
+        "151:6",
+        "151:7",
+        "151:8"
+      ],
+      "after": []
+    },
+    {
+      "id": "T2",
+      "title": "API の仕様・詳細設計・確定仕様とコメントをそろえる",
+      "files": [
+        "packages/contracts/src/all-or-nothing.ts",
+        "docs/design/api.md",
+        "docs/design/detail.md",
+        "docs/specifications/contracts-and-core.md"
+      ],
+      "lines": 50,
+      "criteria": [
+        "151:2",
+        "151:3"
+      ],
+      "after": [
+        "T1"
+      ]
+    }
+  ],
+  "units": [
+    {
+      "name": "確定済みのアイテムを含む送り直しの応答",
+      "tasks": [
+        "T1",
+        "T2"
+      ],
+      "after": [
+        {
+          "unit": "借りの期限の後の取り直し",
+          "issue": 113,
+          "reason": "同じ dispatch.test.ts と、api.md・detail.md・contracts-and-core.md を触り、確定済みのアイテムの呼び方を #113 が直した冪等キーの記述にそろえる"
+        },
+        {
+          "unit": "本文の検査を同じ対象の決まりで比べる",
+          "issue": 111,
+          "reason": "同じ client.test.ts・dispatch.test.ts と、api.md の本文は配列の節を触る"
+        }
+      ]
+    }
+  ]
+}

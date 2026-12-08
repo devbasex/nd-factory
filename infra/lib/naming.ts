@@ -68,6 +68,8 @@ export function appResourceNames(s: Naming) {
     api: resourceName(s, "api"),
     jwtAuthorizer: resourceName(s, "jwt"),
     googleSecret: secretName(s, "google-oauth"),
+    githubSecret: secretName(s, "github-oauth"),
+    githubIdpFunction: resourceName(s, "github-idp"),
     vpc: resourceName(s, "vpc"),
     taskSecurityGroup: resourceName(s, "task-sg"),
     dbSecurityGroup: resourceName(s, "db-sg"),
@@ -142,7 +144,12 @@ export function loginDomainUrl(s: Naming, region: string): string {
   return `https://${appResourceNames(s).loginDomain}.auth.${region}.amazoncognito.com`;
 }
 
+// 利用者プールが IdP から戻りを受ける URL。IdP の側（Google のクライアントと GitHub の OAuth App）に戻り先として登録する
+export function idpResponseUrl(s: Naming, region: string): string {
+  return `${loginDomainUrl(s, region)}/oauth2/idpresponse`;
+}
+
 // Google のクライアントに登録する戻り先の URL
 export function googleRedirectUri(s: Naming, region: string): string {
-  return `${loginDomainUrl(s, region)}/oauth2/idpresponse`;
+  return idpResponseUrl(s, region);
 }

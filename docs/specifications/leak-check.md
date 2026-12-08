@@ -47,7 +47,7 @@ gitleaks の 1 回の探し方（飛ばされるファイルの探し直し、�
 | 今の木と履歴の探しのスクリプト | `leak-scan.sh` | `tools/checks/` |
 | 検査の本体 | `main`・`gitleaks`・`tree`・`history`・`relay`・`copyrepo`・`archive`・`model` の Python のモジュール | `tools/checks/leak_scan/` |
 | CI の定義のテスト | `triggerViolations`・`secretWorkflowViolations`・`callerViolations`・`leakJobViolations`・`actorConditions`・`patternSecretReaders` ほか | `tools/test/ci-definition.test.ts` |
-| 漏れの検査の結合のテスト | `secretScan`・`exportTree`・`mergeRepo` ほか | `tools/test/leak-scan.integration.test.ts` |
+| 漏れの検査の結合のテスト | `secretScan`・`exportTree`・`mergeRepo` ほか | `tools/test/` の 5 つのファイル `leak-scan.integration.test.ts`・`leak-scan-secret.integration.test.ts`・`leak-scan-tree.integration.test.ts`・`leak-scan-binary.integration.test.ts`・`leak-scan-archive.integration.test.ts`（共通の部品は `tools/test/support/leak-scan.ts`） |
 
 ## 構成要素と責務
 

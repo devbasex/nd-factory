@@ -27,7 +27,7 @@ MVV の項目と、それを受ける節は次のとおりである。
 | 6 | 実行時の見方 | [実行](execution.md) のスプリントを始める流れ・承認と問いの流れ |
 | 7 | 配置の見方 | 下の [配置の図](#配置の図)・[インフラ](#インフラ) |
 | 8 | 横断の概念 | [データと状態の保存先](data.md)・[横断の部品と定数の保存先](#横断の部品と定数の保存先)・[認可](api.md#認可) |
-| 9 | 設計の決定 | 下の [決定の記録](#決定の記録)（決定 80〜99・140）と [決定の保存先](decisions.md#決定の保存先) |
+| 9 | 設計の決定 | 下の [決定の記録](#決定の記録)（決定 80〜99・140〜149・158）と [決定の保存先](decisions.md#決定の保存先) |
 | 10 | 品質の要求 | 下の [非機能の実現方式](#非機能の実現方式) |
 | 11 | リスクと技術的負債 | 下の [未確認のまま残ること](#未確認のまま残ること)・全体の設計の [未確認のまま残ること](overview.md#未確認のまま残ること) |
 | 12 | 用語集 | 全体の設計の [用語](overview.md#用語)・`docs/glossary/glossary.json` |
@@ -102,6 +102,8 @@ graph TD
         RUN["ランナー<br/>ECS のタスク"]
         PG[("進行テーブルの DB<br/>Aurora")]
         KMS["配布の鍵・応答の鍵<br/>KMS"]
+        GHF["GitHub のサインインの仲介の関数"]
+        GHK["仲介の署名の鍵<br/>KMS"]
         DL[("配布物と配布の目録<br/>CloudFront の /downloads/ と S3")]
     end
     subgraph LOCAL[手元のマシン]
@@ -131,6 +133,10 @@ graph TD
     NDR -->|配布の目録と配布物を取得| DL
     API -->|短命の鍵の証明書に署名・配布の鍵の公開鍵を読む| KMS
     API -->|配布の目録と roots/ を読む| DL
+    IDP -->|GitHub の IdP の token・userInfo| HAPI
+    HAPI -->|/idp/github/| GHF
+    GHF -->|ID token の署名・公開鍵| GHK
+    GHF -->|使った認可コードの記録| DDB
 ```
 
 スキーマの正本・設置のコマンド・反映のパイプライン・検査は、ビルド時と反映時に働く要素で、この図に描かない（下の [構成要素](#構成要素)）。配布物を置いて配布の目録に配布の鍵で署名するのも、反映の段と設置のコマンドである（[手元のマシンの守りの決定 167](machine.md#決定の記録)）。
@@ -142,6 +148,7 @@ graph TD
 | 画面 | 画面マップ・部品・オフラインのキャッシュ・国際化。操作はすべて API を通す | 端末（CloudFront から配る） |
 | API | 認証・認可の判定（I2）・使える量の判定（I8）・各コンテキストのモジュール・操作の記録（I9）。操作の表から HTTP のルートを作る。手元のマシンの経路では、DPoP の proof を照合し、応答に短命の鍵で署名する。応答の鍵の証明書・ランナーのイメージのダイジェスト・求める nd ランタイムのバージョンは配布の目録から読む（[手元のマシンの守り](machine.md#鍵と証明書の連鎖)） | Lambda（VPC の外） |
 | MCP | 操作の表から作ったツールの一覧と呼び出し。API と同じ関数・同じ認可を通る（I14） | API と同じ Lambda |
+| GitHub のサインインの仲介 | 利用者プールに対して OIDC の IdP として振る舞い、裏で GitHub の OAuth を呼ぶ。GitHub の認可コードと access token を通し、ID token への署名と属性の組み立てだけを足す（[GitHub のサインインの仲介](#github-のサインインの仲介)） | Lambda（VPC の外。API の関数と別の関数） |
 | ランナー | レーンの中で NDF を区間ごとに起動し、NDF の結果の行・承認ゲート・問いを進捗の事象・承認の依頼・問いへ翻訳する（腐敗防止層）。AWS の権限を持たない（I11） | ECS のタスクか手元のマシン |
 | nd ランタイム | 手元のマシンの登録・ハートビート・レーンの受け取り・コンテナでのランナーの起動。専用の OS ユーザーと rootless の Podman でレーンを切り離し、要求に DPoP の proof を付け、応答の署名と配布の目録を検証し、推論の中継を持つ（[手元のマシンの守り](machine.md)） | 手元のマシン |
 | 配布の鍵・応答の鍵 | KMS の非対称の鍵 2 本。配布の鍵は配布の目録・応答の鍵の証明書・起点の切り替えの宣言に、応答の鍵は短命の鍵の証明書に署名する（[資源ごとの形](#資源ごとの形)） | KMS（アプリのスタック） |
@@ -227,14 +234,17 @@ graph TD
 | タスクの SG | 受け入れを空にする。行きは 443（任意の送信先）と 5432（Aurora の SG だけ） | 公開のサブネットに置くため、外から入る道筋を持たない |
 | Aurora Serverless v2 | PostgreSQL（自動の一時停止を持つバージョン、LIB80）。出口の無いサブネット。ライター 1 台・リーダーなし。最小 0 ACU。最大 ACU は設定のファイルで受ける。Data API を有効にする（CDK の `enableDataApi: true`。使うのは DB セットアップ関数だけ。決定 83） | Value 6（使わない間は計算の費用が 0） |
 | Aurora の SG | タスクの SG からの 5432 だけを受ける | DB へ接続するのはタスクだけ。DB セットアップ関数は Data API で触れ、SG を通らない |
-| Cognito | 利用者プール。自分の登録を止め、Google（と GitHub）の IdP からだけ入る。画面のアプリのクライアントは秘密を持たず（PKCE）、token の取り消しを有効にし、refresh token の回し（rotation）を使わない（寿命 30 日をサインインから数える）。managed login を使える状態にするため、次の 2 つをそれぞれ定義する（どちらか一方では managed login にならない。[Cognito の managed login](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-managed-login.html)）。(a) 利用者プールのドメイン（`AWS::Cognito::UserPoolDomain`）のブランディングのバージョンを managed login にする（`ManagedLoginVersion` を 2。CDK の `managedLoginVersion: ManagedLoginVersion.NEWER_MANAGED_LOGIN`。1 は古い hosted UI）。(b) スタックで作る画面のアプリのクライアントに managed login のスタイルを割り当てる（`AWS::Cognito::ManagedLoginBranding` を、その利用者プールの ID とアプリのクライアントの ID に結んで 1 件作る。見た目は Cognito の既定の値 `UseCognitoProvidedValues: true`）。スタックのテストは、(a) のドメインのバージョンが 2 であることと、(b) のスタイルが同じスタックのアプリのクライアントの ID を参照して 1 件あることを、それぞれ照合する（`prompt`（連携の `select_account`・`login`、サインアウトの確認の `none`）は managed login でだけ効く。連携の `prompt` は IdP ごとの設定の値で、Google は `select_account`、GitHub は `login`。[詳細設計の `verifyLoginToLink`](detail.md#認証)）。アプリのクライアントは認可コードの付与・PKCE・scope `openid` を許し、許可済みのコールバック（`CallbackURLs`）に `<画面のオリジン>/`（通常のサインインの戻り）・`<画面のオリジン>/me/logins/return`（サインインの手段をつなぐ戻り。[詳細設計の `verifyLoginToLink`](detail.md#認証)）・`<画面のオリジン>/signed-out`（サインアウトの確認の戻りだけ）の 3 つを登録する。サインアウトの戻り先（`LogoutURLs`）には専用の `/signed-out` だけを登録し、サインインの戻り先（`/`）と分ける（[画面の文書のサインアウトで消す](screens.md#サインアウトで消す)）。IdP の属性の対応づけで、IdP の `email` を利用者プールの属性 `email` へ写す（連携の確認に出す表示の名前）| Value 9（だれが入れるかをサーバーの側で決める） |
+| Cognito | 利用者プール。自分の登録を止め、Google の IdP と、GitHub のサインインの仲介（OIDC の IdP `github`。[GitHub のサインインの仲介](#github-のサインインの仲介)）からだけ入る。画面のアプリのクライアントは秘密を持たず（PKCE）、token の取り消しを有効にし、refresh token の回し（rotation）を使わない（寿命 30 日をサインインから数える）。managed login を使える状態にするため、次の 2 つをそれぞれ定義する（どちらか一方では managed login にならない。[Cognito の managed login](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-managed-login.html)）。(a) 利用者プールのドメイン（`AWS::Cognito::UserPoolDomain`）のブランディングのバージョンを managed login にする（`ManagedLoginVersion` を 2。CDK の `managedLoginVersion: ManagedLoginVersion.NEWER_MANAGED_LOGIN`。1 は古い hosted UI）。(b) スタックで作る画面のアプリのクライアントに managed login のスタイルを割り当てる（`AWS::Cognito::ManagedLoginBranding` を、その利用者プールの ID とアプリのクライアントの ID に結んで 1 件作る。見た目は Cognito の既定の値 `UseCognitoProvidedValues: true`）。スタックのテストは、(a) のドメインのバージョンが 2 であることと、(b) のスタイルが同じスタックのアプリのクライアントの ID を参照して 1 件あることを、それぞれ照合する（`prompt`（連携の `select_account`・`login`、サインアウトの確認の `none`）は managed login でだけ効く。連携の `prompt` は IdP ごとの設定の値で、Google は `select_account`、GitHub は `login`（仲介が GitHub の `select_account` に変える。決定 147）。[詳細設計の `verifyLoginToLink`](detail.md#認証)）。アプリのクライアントは認可コードの付与・PKCE・scope `openid` を許し、許可済みのコールバック（`CallbackURLs`）に `<画面のオリジン>/`（通常のサインインの戻り）・`<画面のオリジン>/me/logins/return`（サインインの手段をつなぐ戻り。[詳細設計の `verifyLoginToLink`](detail.md#認証)）・`<画面のオリジン>/signed-out`（サインアウトの確認の戻りだけ）の 3 つを登録する。サインアウトの戻り先（`LogoutURLs`）には専用の `/signed-out` だけを登録し、サインインの戻り先（`/`）と分ける（[画面の文書のサインアウトで消す](screens.md#サインアウトで消す)）。IdP の属性の対応づけで、IdP の `email` を利用者プールの属性 `email` へ写す（連携の確認に出す表示の名前）。IdP `github` では `email_verified` も同じ名前の属性へ写す（[データの文書の GitHub の主体と属性の対応](data.md#github-の主体と属性の対応)） | Value 9（だれが入れるかをサーバーの側で決める） |
+| GitHub のサインインの仲介 | Lambda（VPC の外。API の関数と別）と、HTTP API の `/idp/github/` の下の 5 つのルート。`login.github.client_id` を書いた設置にだけ合成する（[GitHub のサインインの仲介](#github-のサインインの仲介)） | Value 15（作り直さない標準の形に倣う）・Value 6（呼ばれた分だけ掛かる） |
+| 仲介の署名の鍵（KMS の非対称の鍵） | `RSA_2048`・署名用。設定のファイルの枠ごとに 1 本（差し替えの間は 2 本）。枠から外した鍵は削除の予約に入る（[署名の鍵と差し替え](#署名の鍵と差し替え)） | Value 7（秘密鍵を持ち出せない置き場を選ぶ） |
+| CLI のアプリのクライアント | CLI（[API の文書の CLI](api.md#cli)）を実装する子の課題が、画面のアプリのクライアントと同じ利用者プールに足す。秘密を持たず（PKCE）、認可コードの付与と scope `openid` を許す。token の取り消しを有効にし、refresh token の回しを使わず、寿命も画面と同じにする。許す IdP は画面のクライアントと同じである。許可済みのコールバックはループバックの `http://127.0.0.1` の `/callback` だけにし、画面のクライアントにはループバックを登録しない。managed login のスタイル（`AWS::Cognito::ManagedLoginBranding`）もこのクライアントに 1 件割り当てる。ID は設定のファイルに書かず、スタックの中の参照で 2 か所へ渡す。API の関数の環境変数 `COGNITO_CLI_CLIENT_ID` と、画面の設定の値の `cli_client_id` である。API は人の access token の `client_id` として、画面と CLI の 2 つの ID だけを受ける | Value 4（画面の無い端末からも同じ API を使い、API がクライアントを確かめる） |
 | CloudFront と画面の S3 | 保存先は公開せず、配信は OAC で読む（LIB83）。料金は従量の課金（定額のプランに入らない）で、価格の区分は 100。画面の HTTP のルートを直に開いても画面が出るよう、既定の振る舞いに viewer request の CloudFront Function を結び、path の最後の区切りに `.` を含まないリクエストを `/index.html` に書き換える（`/`・`/signin`・`/me`・`/p/*`・`/t/*`。サインインの手段をつなぐ戻り先 `/me/logins/return` と、サインアウトの専用の戻り先 `/signed-out` も含む。画面マップに無いルートも画面が受けて `/` へ移す）。検索の値（`code`・`state`）は書き換えず画面へ渡す。`.` を含むリクエスト（`/config.json`・`/sw.js`・束のファイル）は書き換えず、S3 に無ければ 403 をそのまま返す。束のファイルは `/assets/*` の振る舞いに分け、関数を結ばない。403・404 を `index.html` に差し替えるエラーレスポンスの設定は置かない（決定 141・LIB94）。検証は、`/me/logins/return?code=…&state=…`・`/signed-out?error=login_required&state=…`・画面マップのルートの 1 つを直に開いて `index.html` が返ることを配信の試しに入れる | Value 3（HTTPS の配信で Service Worker が動く）・Value 6・Value 1（通知から画面を直に開く） |
 | 配布物の配信（CloudFront の `/downloads/` と配布物の保存先の S3） | 画面と同じ配信に `/downloads/` の振る舞いを足し、配布物の保存先の S3 を OAC で読む。中身は `blobs/<SHA-256>`（nd ランタイムの配布物とランナーのイメージのアーカイブ）・配布の目録の最新のキー・バージョンごとの写し `manifests/<バージョン>.json`・起点の切り替えの宣言 `roots/<世代>.json` で、どれも秘密を含まず認証なしで公開する。キャッシュは書き分ける。目録の最新のキーと `roots/` はキャッシュしない（管理されたキャッシュポリシー `CachingDisabled`）。`blobs/` と `manifests/` は名前で中身が決まるので長くキャッシュする。無効化は打たない。書くのは反映の段と設置のコマンドだけで、`roots/` へ書くのは設置のコマンドだけである。API の関数の役割には、目録のキーと `roots/*` の読み取り（`GetObject`）だけを許す（[手元のマシンの守りの決定 167](machine.md#決定の記録)・[API の関数が配布の目録を読む](machine.md#api-の関数が配布の目録を読む)） | Value 7（秘密を含まないものだけを公開で配る。真正性は目録の署名で守る）・Value 6（キャッシュしないキーは 1 台あたり 1 時間に 1 回ほどの取得で、費用はほぼ増えない） |
 | KMS の非対称の鍵 2 本（配布の鍵・応答の鍵） | `ECC_NIST_P256`・署名用。スタックから外しても、スタックを消しても残し（`RemovalPolicy.RETAIN`）、論理 ID を固定する。別の鍵へ替えるときは新しい鍵を別の論理 ID で足す。削除の予約は設置のコマンドの明示の操作だけで行う。配布の鍵は、配布の目録・応答の鍵の証明書・起点の切り替えの宣言に署名し、署名できるのは設置する主体と反映の段だけである。反映の段には公開鍵の読み取り（`kms:GetPublicKey`）も許す。最新の目録の署名を確かめ、起点の切り替えの宣言の公開鍵を KMS の値と比べるためである。API の関数には公開鍵の読み取りだけを許す。応答の鍵は短命の鍵の証明書に署名し、署名できるのは API の関数だけで、反映の段には公開鍵の読み取りだけを許す。応答の鍵を入れ替える反映の間は、関数に新旧 2 本での署名を許す（[手元のマシンの守りの決定 166](machine.md#決定の記録)） | Vision・Value 6（設置した人ごとに信頼の起点を持ち、誰の設置でも同じ形で成り立つ。2 本で月 2 ドル。下の [見込み](#見込み)）・Value 17（秘密鍵を持ち出せない置き場を選ぶ） |
 | 状態用 S3 バケット | 公開を止め、暗号化し、TLS だけ。NDF のファイルは 14 日で消す規則 | Value 7・Value 6 |
 | ECR | nd-factory 専用のリポジトリ（イメージごとに 1 つ）。ランナーのイメージは、設置のコマンドと反映のパイプラインが作ってここへ push する。ライフサイクルルールで、push した新しいバージョンを戻せる数より多めに残し、古いバージョンを消す（決定 87・LIB85） | Value 6（保管の費用を抑える）。ダイジェストで引き、確認の値で縛る（決定 87） |
 | Secrets Manager | シークレットは CDK が作り、値は人か API が入れる。名前は `<prefix>/<environment>/<用途>`（決定 90） | Value 7 |
-| HTTP API | 利用者の JWT（利用者プール）と、委任・レーン・マシンの token を受ける。token は API の関数の中の 1 か所で確認、HTTP API の JWT の前段を利用者向けの HTTP のルートに置かない（[API と MCP](api.md#認証と主体)）。CORS は配信の元だけ。画面が API の時刻を読めるよう、`Access-Control-Expose-Headers` に `Date` を入れる（[画面の今のログインを外した後](screens.md#サインアウトで消す)） | Value 4・Value 9 |
+| HTTP API | 利用者の JWT（利用者プール）と、委任・レーン・マシンの token を受ける。token は API の関数の中の 1 か所で確認、HTTP API の JWT の前段を利用者向けの HTTP のルートに置かない（[API と MCP](api.md#認証と主体)）。CORS は配信の元だけ。画面が API の時刻を読めるよう、`Access-Control-Expose-Headers` に `Date` を入れる（[画面の今のログインを外した後](screens.md#サインアウトで消す)）。GitHub のサインインの仲介の 5 つのルートは認可を付けず、仲介の関数へつなぐ（[API の文書の仲介の端点](api.md#github-のサインインの仲介の端点)） | Value 4・Value 9 |
 | 予算 | AWS Budgets の月の予算と通知（[費用](#費用)） | Value 6 |
 
 ### ECS.2 と公開 IP
@@ -277,12 +287,83 @@ Security Hub の ECS.2 は、ECS のサービス（`AWS::ECS::Service`）で公�
 | 利用者プール・ドメイン・クライアント | `acme-test-users`・`acme-test-login`・`acme-test-web` |
 | HTTP API・JWT の認可 | `acme-test-api`・`acme-test-jwt`。JWT の認可は利用者向けの HTTP のルートに置かず、token は API の関数の中で確認する（[API の決定 48](api.md#決定の記録)） |
 | サービスのテーブル | `acme-test-db-users`・`acme-test-db-projects` など（[テーブルとキー](data.md#テーブルとキー)）。利用者のテーブルを `db-users` と呼ぶのは、「アカウント」を AWS のアカウントの意味だけで使うためである |
-| Lambda | `acme-test-api-fn`・`acme-test-patrol`・`acme-test-notifier`・`acme-test-migrate`・`acme-test-db-prep` |
+| Lambda | `acme-test-api-fn`・`acme-test-patrol`・`acme-test-notifier`・`acme-test-migrate`・`acme-test-db-prep`・`acme-test-github-idp` |
 | VPC・SG | `acme-test-vpc`・`acme-test-task-sg`・`acme-test-db-sg` |
 | ECS のクラスタ・タスクの定義 | `acme-test-runner`・`acme-test-runner`（族） |
 | Aurora のクラスタ | `acme-test-progress-db` |
 | 予算 | `acme-test-budget` |
 | シークレット | `acme/test/google-oauth`・`acme/test/github-oauth`・`acme/test/github-app`・`acme/test/web-push`・`acme/test/progress-db-admin`・`acme/test/progress-db/<無作為>`・`acme/test/notify/<通知先>` |
+
+## GitHub のサインインの仲介
+
+利用者プール（Cognito）は、GitHub を OIDC の IdP として直に受けられない。GitHub は利用者向けの OAuth の流れで ID token を出さないためである（[確認できなかったこと](#確認できなかったこと) の GitHub の行）。そこで、GitHub の OAuth を OIDC の形に包む小さな仲介（GitHub のサインインの仲介。この節では「仲介」）を自前で作り、API の側の別の関数として置く（決定 143）。利用者プールは仲介を、名前 `github` の OIDC の IdP として登録する。Google は、これまでどおり利用者プールが直に受ける。
+
+```mermaid
+graph LR
+    B["ブラウザー"] -->|"1 GitHub を選ぶ"| C["利用者プール（Cognito）"]
+    C -->|"2 認可へ送る"| P["仲介の関数<br/>github-idp-fn"]
+    P -->|"3 GitHub の認可へ送る"| GH["GitHub"]
+    GH -->|"4 GitHub の認可コード"| C
+    C -->|"5 token・userInfo"| P
+    P -->|"6 認可コードの交換・利用者の読み"| GH
+    P -->|"7 ID token に署名"| K["仲介の署名の鍵<br/>KMS"]
+    P -->|"使った認可コードを記録"| DB[("db-users")]
+```
+
+| 受け持つこと | 受け持つ部品 |
+| --- | --- |
+| 5 つの端点の要求の検証・GitHub への呼び出し・ID token の組み立て | 仲介の処理（`apps/api/src/modules/github-idp/`。端点の形は [API の文書の仲介の端点](api.md#github-のサインインの仲介の端点)） |
+| 実行の単位 | 仲介の関数 `github-idp-fn`。API の関数 `api-fn` と別にする（決定 148） |
+| ID token の署名 | 仲介の署名の鍵（KMS。下の [署名の鍵と差し替え](#署名の鍵と差し替え)） |
+| 認可コードを 2 回使わせない | `db-users` の [使った認可コードの行](data.md#使った認可コードの行)（決定 144） |
+| 主体とメールアドレスの対応 | [データの文書の GitHub の主体と属性の対応](data.md#github-の主体と属性の対応)（決定 145） |
+| アカウントの選び直し | 仲介が `prompt` を変える（決定 147）。GitHub のログインのつなぎを有効にする条件は [詳細設計の `verifyLoginToLink`](detail.md#認証) |
+
+仲介は、認可コードと access token を GitHub のもののまま通し、状態は使った認可コードの行だけを持つ。GitHub の client secret は、利用者プールが token の要求の本文に載せて仲介へ送る。仲介はそれを GitHub との交換の要求に載せるだけで、保存しない。仲介の関数はシークレットを読む権限を持たない。
+
+### 設定と合成するもの
+
+仲介・利用者プールの IdP `github`・署名の鍵は、設定のファイルに `login.github.client_id` を書いた設置にだけ合成する。
+
+| 設定のファイル | 合成するもの |
+| --- | --- |
+| `login.github` が無い | ログインの資源は Google だけ |
+| `login.github` があり、`client_id` が無い | 上に加えて、client secret を入れるシークレット `github-oauth` |
+| `login.github.client_id` がある | 上に加えて、仲介の関数と 5 つのルート・利用者プールの IdP `github`・画面のアプリのクライアントが許す IdP の `github`（[CLI のアプリのクライアント](#資源ごとの形) を足した後は、そちらにも）・署名の鍵 |
+
+`db-users` のテーブルは、どの設定でも合成する。画面の設定の値の `login_ready` は、Google か GitHub の `client_id` があれば真にする。足すキーは次のとおりで、読む構成要素と同じ変更でスキーマの正本に書く（[環境の値の受け方](#環境の値の受け方)）。
+
+| キー | 型 | 必須 | 意味 |
+| --- | --- | --- | --- |
+| `login.github.client_id` | 文字列（1 字以上） | 任意 | GitHub の OAuth App の client ID。シークレットへ client secret を入れた後に書く |
+| `login.github.signing_keys` | 文字列の配列（1〜2 個、各 `^[a-z0-9]{1,16}$`、重複は不可） | `login.github` を書くときは必須 | 署名の鍵の枠の名前。枠ごとに KMS の鍵を 1 本作る |
+| `login.github.active_signing_key` | 文字列 | `login.github` を書くときは必須 | 署名に使う枠。`signing_keys` のどれでもなければ、設定の検証で拒否する |
+
+GitHub の OAuth App の戻り先は、利用者プールの戻り先（`<ログインのドメイン>/oauth2/idpresponse`）にする。利用者プールの IdP `github` には、GitHub の client ID と、`github-oauth` の動的参照の client secret を渡す。4 つの端点の URL を明示し、発見の文書は読ませない。`scope` は `openid` だけにする（GitHub へ求める範囲は仲介が決める）。
+
+### 署名の鍵と差し替え
+
+署名の鍵は KMS の非対称の鍵（`RSA_2048`・`SIGN_VERIFY`。署名は RS256）で、アプリのスタックが `signing_keys` の枠ごとに 1 本作る（決定 146）。秘密鍵は KMS の外へ出ないので、リポジトリ・合成の出力・CI の記録・ログに現れない。仲介の関数に許すのは、`active_signing_key` の鍵の `kms:Sign`、すべての枠の鍵の `kms:GetPublicKey`、`db-users` への `dynamodb:PutItem` だけである。公開鍵の端点はすべての枠の公開鍵を返す。`kid` は公開鍵（DER の SubjectPublicKeyInfo）の SHA-256 を base64url にした値で、鍵の資源の ID を公開しない。
+
+差し替えは、設定のファイルを直して反映する 3 回で行い、KMS を手で操作しない（P1）。
+
+| 順 | 設定のファイルの変更 | 反映の前に待つこと | 公開する公開鍵 | 署名に使う鍵 |
+| --- | --- | --- | --- | --- |
+| 1 | `signing_keys` に新しい枠を足す | — | 旧と新 | 旧 |
+| 2 | `active_signing_key` を新しい枠にする | 1 の反映から 1 時間以上（利用者プールが新しい公開鍵を読み直すのを待つ。この長さは未確認） | 旧と新 | 新 |
+| 3 | 古い枠を `signing_keys` から外す（古い鍵は KMS の削除の予約に入る） | 2 の反映から、ID token の寿命（5 分）より長く | 新 | 新 |
+
+差し替えの間もサインインが通り続ける条件は、利用者プールが受ける ID token の `kid` の公開鍵が、公開鍵の端点にあることである。そのため、新しい鍵は署名に使う前から公開し（1 と 2 の間）、古い鍵は、その鍵で署名した ID token の寿命が切れてから外す（2 と 3 の間）。途中で止めたときは、`active_signing_key` の鍵で署名を続ける。枠は 2 個までなので、次の差し替えは 3 を終えてから始める。
+
+### 反映の権限
+
+アプリ専用の bootstrap の実行の方針に署名の鍵の作成・更新・削除の予約の許可を足し、権限の境界に `kms:Sign`・`kms:GetPublicKey` を足す。どちらも、この設置のタグが付いた鍵に限る。反映のパイプラインを使う設置では、この変更を反映する前に bootstrap とパイプラインのスタックを更新する（[手順書の「bootstrap を作る・版を上げる」](../operations/pipeline-approval.md#bootstrap-を作る版を上げる)。`cdk bootstrap` は人の承認が要る。P1）。
+
+### 可用性と記録
+
+- 仲介は `api-fn` と別の関数で、同時実行の枠と権限を分ける。利用者プールが仲介を呼ぶのは GitHub を選んだサインインのときだけで、Google のサインインと、API が Cognito の token を検証する経路は仲介を通らない
+- 5 つのルートは認可を付けない。ルートごとに API Gateway のスロットル（毎秒 5 要求、バースト 10）を掛ける（決定 148）
+- 仲介がログに書くのは、端点の名前・結果の種類・応答の状態・かかった時間と、GitHub との交換に失敗したときの結果の種類と GitHub の誤りの符号である。これに、外への呼び出しと表への書き込みの共有の部品が書く 1 行の概要が加わる。GitHub の token・認可コードとそのハッシュ値・ID token・client secret・PKCE の値・GitHub の利用者 ID・メールアドレス・URL の問い合わせの値は書かない
 
 ## 費用
 
@@ -303,9 +384,9 @@ Security Hub の ECS.2 は、ECS のサービス（`AWS::ECS::Service`）で公�
 | Fargate のタスクと公開 IP | 0 | レーンが動く間だけ。承認の待ちが猶予（既定 5 分）を超えたらタスクを止める（[実行](execution.md)） |
 | Aurora の計算 | 0 | 接続 0 本で 300 秒の後に一時停止（LIB80）。保守のために起きることがある（起きた後 20 分以上は止まらない） |
 | DynamoDB | 保存の量だけ | リクエストの数の課金（LIB81） |
-| Cognito | 0 | 月の利用者 10,000 までは無料（下の単価の出典） |
+| Cognito | 0 | 月の利用者 10,000 までは無料（下の単価の出典）。OIDC の IdP から入る GitHub の利用者は月 50 人まで無料（下の [GitHub のサインインを使う設置の足し分](#github-のサインインを使う設置の足し分)） |
 | CloudFront | 0 | 従量の課金。アカウントごとに毎月 1 TB・1,000 万回のリクエストまでは無料（LIB83）。画面ルートを書き換える関数は毎月 200 万回の呼び出しまで無料（LIB94） |
-| 掛かり続けるもの | シークレットの数・Aurora のストレージ・ECR の保管（残すバージョンの数で上限がある）・ログの保管・S3 の保管（配布物を含む。新しい 5 バージョンと 24 時間の猶予の分を残す）・KMS の鍵 2 本（スタックを消しても残り、削除を予約するまで掛かる） | 量に比例する。シークレット（1 つ月 0.40 ドル）と KMS の鍵（1 本月 1 ドル）が大きい |
+| 掛かり続けるもの | シークレットの数・Aurora のストレージ・ECR の保管（残すバージョンの数で上限がある）・ログの保管・S3 の保管（配布物を含む。新しい 5 バージョンと 24 時間の猶予の分を残す）・KMS の鍵 2 本（スタックを消しても残り、削除を予約するまで掛かる）・GitHub のサインインを使う設置の仲介の署名の鍵 | 量に比例する。シークレット（1 つ月 0.40 ドル）と KMS の鍵（1 本月 1 ドル）が大きい |
 
 ### 見込み
 
@@ -337,6 +418,17 @@ Security Hub の ECS.2 は、ECS のサービス（`AWS::ECS::Service`）で公�
 合計は、配布物の保管（S3。イメージのアーカイブを 1.5 GB と置き、新しい 5 バージョンを残すと 7.5 GB）を含まない。S3 の保管の単価を確かめられず、イメージの大きさも #6 で測るためである。配布物の正規の取得（マシン 5 台・月 4 回の更新で 30 GB）は CloudFront の無料の枠に入る。配布物は認証なしで公開するので、第三者が繰り返し取ると、無料の枠を超えた転送の費用が上限なく掛かる（1.5 TB で 43 ドルほど）。止めた鍵の行と DPoP の `jti` の記録は DynamoDB の回数をほぼ増やさない。行ごとの前提と代わりの案（鍵を Secrets Manager に置く・署名つき URL・WAF のレート制限・定額のプラン）は [手元のマシンの守りの足す資源と費用](machine.md#足す資源と費用) が正本である。
 
 読み方: 使わない月はシークレットと KMS の鍵が大半で、使う月は Aurora の起きている時間が最も効く。Aurora の起きている時間はタスクの動く時間に比例し、承認の待ちの間はタスクも接続も持たないため増えない。ACU の平均・保守で起きる時間・ログの量は実測で確認する（[未確認のまま残ること](#未確認のまま残ること)）。
+
+#### GitHub のサインインを使う設置の足し分
+
+設定のファイルに `login.github.client_id` を書いた設置には、次の費用が足される（決定 149）。上の表と合計には含まない。client secret のシークレット `github-oauth` は、上の表のサービスのシークレットに数えている。
+
+| 費用の項目 | 単価 | 月の額の見込み |
+| --- | --- | --- |
+| 仲介の署名の鍵（KMS の非対称の鍵 1 本。差し替えの間は 2 本） | 1.00 ドル/本月 | 1.00 ドル（差し替えの間は 2.00 ドル） |
+| ID token の署名（GitHub のサインイン 1 回に 1 回。無料の枠に入らない） | 0.15 ドル/1 万回（手元のマシンの見込みと同じ値） | 1,000 回で 0.02 ドル以下 |
+| 利用者プール（OIDC の IdP から入る利用者。Google の利用者の無料の枠とは別に数える） | 月 50 人まで無料、超えた 1 人に 0.015 ドル（[LIB101](#ライブラリとサービス)） | 50 人以下は 0 ドル、150 人で 1.50 ドル |
+| 仲介の関数・HTTP API・`db-users` の書き込み | 呼ばれた分 | サインインの回数の分は、無料の枠か 0.01 ドル未満。認証の無い呼び出しを受けると増え、上限は決定 148 のスロットルで決まる |
 
 単価の出典（取得日 2026-11-17）は次のページである。多くのページは取得結果に単価表が出なかったため、計算例の中の単価を読んだ（[確認できなかったこと](#確認できなかったこと)）。
 
@@ -439,7 +531,7 @@ Value 6 のとおり、運用の費用が増える構成や依存を足す PR �
 | 使っていないコード | どこからも読まれないファイル・使われない書き出し・使われない依存（knip）。検査の CI は #1 が足す | Value 13 |
 | ワークフローの点検 | ワークフローの広すぎる権限・資格情報の持ち出し・固定していない動作の参照など（zizmor）。検査の CI は #1 が足す | Value 14 |
 | 依存の向き | `packages/contracts` → `packages/core` → `apps/*` の一方向に反する import・`apps/*` どうしの import・`infra` から `apps/*` への import（[詳細設計の依存の表](detail.md#地図)）。検査の CI は #1 が足す | Value 1・Value 7 |
-| スタックのテストに足す行 | NAT が 1 件以上・タスクの SG に受け入れの規則・Lambda が VPC の中・`AWS::ECS::Service` か `TaskSet` が 1 件以上・タスクの役割に許可の文・Aurora の最小が 0 でない・テーブルとバケットが消せる設定・PITR が無い・画面配信の既定の振る舞いに経路を書き換える関数が無い・`/assets/*` の振る舞いに関数がある・403 か 404 を差し替えるエラーレスポンスの設定がある・利用者プールのドメインの `ManagedLoginVersion` が 2 でない・画面のアプリのクライアントの ID を参照する `AWS::Cognito::ManagedLoginBranding` が無い | Value 6・I11・Value 1 |
+| スタックのテストに足す行 | NAT が 1 件以上・タスクの SG に受け入れの規則・Lambda が VPC の中・`AWS::ECS::Service` か `TaskSet` が 1 件以上・タスクの役割に許可の文・Aurora の最小が 0 でない・テーブルとバケットが消せる設定・PITR が無い・画面配信の既定の振る舞いに経路を書き換える関数が無い・`/assets/*` の振る舞いに関数がある・403 か 404 を差し替えるエラーレスポンスの設定がある・利用者プールのドメインの `ManagedLoginVersion` が 2 でない・画面のアプリのクライアントの ID を参照する `AWS::Cognito::ManagedLoginBranding` が無い。CLI のアプリのクライアントを足した後は次も照合する: CLI のクライアントが秘密を持つ・token の取り消しが無効・戻り先にループバックでない URL がある・画面のクライアントの戻り先にループバックがある・CLI のクライアントの ID を参照する `AWS::Cognito::ManagedLoginBranding` が無い・API の関数の `COGNITO_CLI_CLIENT_ID` か画面の設定の値の `cli_client_id` がそのクライアントの ID を参照しない | Value 6・I11・Value 1・Value 4 |
 | 画面ルートの書き換えの単体テスト | 書き換え関数のコードが、`/p/prj_x/approvals/apr_y`・`/t/team_x/usage`・`/me`・`/signin`・`/`・画面マップに無い `/foo` を `/index.html` に変えない、または `/config.json`・`/sw.js`・`/assets/app.js` を書き換える（関数のコードを vitest で直に呼ぶ。決定 141） | Value 1・Value 3 |
 
 NDF のバージョンの数字の比べ（参照の検査）と CI の資格情報（CI の定義のテスト）は基本の検査が受け持つ。設計の決まりを縛る検査は CI の必須のチェック（`.ndf/project.json` の `required_checks`）に載せ、CI の定義のテストが食い違いを落とす。
@@ -461,7 +553,7 @@ NDF のバージョンの数字の比べ（参照の検査）と CI の資格情
 | 時計 | 今の時刻（UTC）と、テストでの差し替え | `Date.now`・引数なしの `new Date()` |
 | ID と冪等キー | ID の生成（無作為）・冪等キーの記録と照合 | 乱数からの直の生成 |
 | ログと伏せ字 | 構造化したログ。秘密の形の値（登録の token・委任の token・レーンの token・交換用トークン・DB の URL・推論の一時の資格情報・OAuth と App の秘密）をどのキーの下でも伏せる。秘密の形（キーの名前と値の形）はデータで `packages/contracts/data/` に持つ | `console.log` |
-| 外部の呼び出し | HTTP と AWS SDK の呼び出し・タイムアウト・失敗の分類 | `fetch`・AWS SDK のクライアントの直の生成 |
+| 外部の呼び出し | HTTP と AWS SDK の呼び出し・タイムアウト・失敗の分類。画面（`apps/web`）はこの部品（`outbound`）を使わず、[画面の通信の部品](screens.md#api-へ送る部品) を通して送る | `fetch`・AWS SDK のクライアントの直の生成 |
 | 再試行 | 回数と待ちの方針（データで `packages/contracts/data/` に持つ） | 自前の再試行のループ |
 | 条件付き書き込み | DynamoDB の条件式と競合の扱い（409 か前の 1 件を返す） | 条件式を直に組む書き込み |
 | 認可の判定 | 主体とプロジェクトの見える範囲（I2）・`human_only` の操作（I4） | 入口ごとの独自の判定 |
@@ -514,6 +606,9 @@ NDF のバージョンの数字の比べ（参照の検査）と CI の資格情
 | セキュリティ | 秘密を置かない・渡し先を絞る（Value 7・C1） | 秘密はシークレットだけ。合成の出力には動的な参照だけ。タスクの役割は権限なし。通信は TLS、保存は既定の暗号化 | スタックのテストと漏れの検査 |
 | セキュリティ | 設計文書を含む差分が漏れの検査に当たらない（#24） | 漏れの検査（[設計の決まりを縛る検査](#設計の決まりを縛る検査)）を `docs/` にも掛ける。検査の CI は #1 | 作り物でない 12 桁を `docs/` に置いた PR が落ちる |
 | システム環境 | 誰でも自分の AWS へ設置できる（Value 6・Vision） | Node 24・AWS CDK（TypeScript）・Docker（ランナーのイメージ）。Aurora の自動一時停止と、Bedrock を使えるリージョンに依る機能は、合成か足りない設定の一覧で示す | 作り物の値での合成（CI）と、別のリージョンでの設置の予行 |
+| 可用性 | GitHub のサインインの仲介が応答しなくても、Google のサインインとサインイン済みの利用者の操作は止まらない（#86） | 仲介を `api-fn` と別の関数にし、利用者プールが仲介を呼ぶのは GitHub を選んだサインインだけにする（決定 148） | スタックのテストで、仲介が `api-fn` と別の関数で、Google の IdP の設定が仲介の URL を持たないことを照合する |
+| 運用・保守性 | 仲介の署名の鍵を、反映の経路の外で AWS の資源を変えずに差し替えられる（P1・#86） | 設定のファイルを直す 3 回の反映（[署名の鍵と差し替え](#署名の鍵と差し替え)） | スタックのテストで枠ごとの鍵と署名の権限を照合し、検証環境で差し替えた後の GitHub のサインインを確認する |
+| セキュリティ | 仲介を通る秘密と token が漏れない（Value 7・C1・#86） | 署名の秘密鍵は KMS の中、client secret はシークレットの動的参照。ログに token・認可コード・ID token・client secret を書かない | 仲介の単体テスト・スタックのテスト・漏れの検査 |
 
 ## 決定の記録
 
@@ -650,7 +745,7 @@ NDF のバージョンの数字の比べ（参照の検査）と CI の資格情
 | `google-oauth`・`github-oauth`（client secret） | どの関数も読まない。利用者プールの IdP へは CloudFormation が動的参照で渡す | 無し |
 | API の関数が実行の時に使うほかのシークレット（レーンの JWT の署名のキー・Webhook の署名の秘密・持ち込みのキー） | API の関数だけ | シークレットの名前と許しは、読み手を作る子の課題が同じ変更で足す（読み手の無いシークレットを許さない） |
 
-定期ジョブの関数・テーブルの移行の関数・タスクの役割は、どのシークレットも読めない。定期ジョブが行う GitHub の token 失効のやり直しは、失効を呼ぶモジュール操作がシークレットを読まずに済むかを #33 が決める（[GitHub の token の失効](data.md#github-の-token-の失効)）。読むシークレットが要るなら、#33 がそのシークレットの名前を定期ジョブの許しに足し、この表へレコードを足す。`github-oauth` も、GitHub のログインを利用者プールの IdP として直に受けられないとき（[未確認のまま残ること](#未確認のまま残ること)）は、ログインを足す変更が読み手の関数と許しを同じ形で足す。
+定期ジョブの関数・テーブルの移行の関数・タスクの役割は、どのシークレットも読めない。定期ジョブが行う GitHub の token 失効のやり直しは、失効を呼ぶモジュール操作がシークレットを読まずに済むかを #33 が決める（[GitHub の token の失効](data.md#github-の-token-の失効)）。読むシークレットが要るなら、#33 がそのシークレットの名前を定期ジョブの許しに足し、この表へレコードを足す。改訂（#86、決定 144）: GitHub は [GitHub のサインインの仲介](#github-のサインインの仲介) を通して受ける。仲介は利用者プールが送る client secret を GitHub へ渡すだけなので、`github-oauth` を読む関数は無い。
 
 値はログ・合成の出力・CI の記録に出さない。API のレスポンスに秘密の値を載せるのは、次の表の場面だけである。表に無いレスポンス（一覧・詳細などの通常の読み出し）は秘密の値を返さない。持ち込みのキーと通知先の送信先も、受け取った後は値を返さない。
 
@@ -882,6 +977,102 @@ NDF 11.0.43 の `ndf ci merge` は、秘密の世代を照合せず、[秘密を
 
 根拠: Value 13 / Value 14 / Value 15（MVV バージョン 4）
 
+### 決定 143: GitHub の利用者を引き続き受けるため、GitHub の OAuth を OIDC に包む仲介を自前で作り、API の側に置く
+
+- **質問**: GitHub のサインインを利用者プールへ渡す受け持ちを、どの形で得るか
+- **選んだ案**: 標準（OIDC Core と利用者プールの IdP の条件）に倣い、5 つの端点だけを持つ小さな仲介を自前で作り、アプリのスタックの API の側の関数として置く（[GitHub のサインインの仲介](#github-のサインインの仲介)）
+- 採らなかった案: GitHub を外す（全体の要求 F1 と段 1 の受け入れ S8-1 を変え、GitHub だけを使う利用者が入れなくなる。仲介の費用は決定 149 のとおり小さく、外す理由にならない）
+- 採らなかった案: 既存の部品の github-cognito-openid-wrapper を使う（LIB96。署名の秘密鍵をファイルとして作り、配るパッケージに含めるので、鍵が合成の出力に入る。鍵の差し替えを持たない。ID token に `sub` を入れない。SAM の別のスタックで設置する形で、設置のコマンドの経路に乗らない。最後のリリースは 2024-11-17）
+- 採らなかった案: 既存の部品の Dex を置く（LIB97。常駐のサーバーと、署名の鍵と状態を置く保存先（etcd・Kubernetes・SQL）が要り、費用と運用が増える。Value 6）
+- 採らなかった案: 既存の部品の oidc-provider で組む（LIB98。本番では状態を外の保存先に置くアダプタが要り、認可コードと token を自分で発行して持つ形になる。この用途では GitHub の認可コードを通せばよく、部品が用途より大きい）
+- 採らなかった案: 外部のサービス（Auth0 など）を間に置く（PRD80。設置する人ごとにサービスの契約と別の秘密が要り、自分の AWS だけで立つ形にならない）
+- **代償**: 認証の部品を自前で保守する。OIDC の端点の振る舞いは、単体テストと検証環境の手の確認で守る
+- 作り方: 自前で作る・標準に倣う
+- 比べた候補: STD86 / STD91 / LIB96 / LIB97 / LIB98 / PRD80
+- 根拠: Value 15・Value 6・Value 17（MVV バージョン 4）
+
+### 決定 144: 仲介の持つ状態と秘密を減らすため、GitHub の認可コードと access token をそのまま通し、使った認可コードの記録だけを持つ
+
+- **質問**: 仲介が自分の認可コードと access token を発行して保存するか、GitHub のものを通すか
+- **選んだ案**: GitHub の OAuth App の戻り先を利用者プールの戻り先にし、GitHub の認可コードを利用者プールへ直に返させる。仲介の token の端点は、利用者プールから受けた client ID と client secret で GitHub の認可コードを交換し、GitHub の access token を返す。認可コードの期限とクライアントの認証は GitHub が照合する。認可コードの 2 回目の交換は、仲介も [使った認可コードの行](data.md#使った認可コードの行) で拒否する。行は GitHub との交換に成功した後に条件付きで書く。GitHub はそれまでにクライアントの認証と認可コードを照合しているので、偽の `client_secret` を付けた呼び出しは行を書けない
+- 採らなかった案: GitHub との交換の前に行を書く（`client_id` は公開の値なので、認可コードを知った第三者が偽の `client_secret` で呼ぶと、正規の交換が `invalid_grant` になる。認証の無い呼び出しの数だけ行が増え、GitHub の一時的な 503 でも行が残る）
+- 採らなかった案: 仲介が自分の認可コード・access token・client secret を持つ（仲介の関数が GitHub の client secret をシークレットから読むことになる。認可の途中の状態の行と、利用者プールに渡す別の秘密も増える）
+- 採らなかった案: 認可コードの 1 回だけの使用を GitHub の照合だけに任せる（GitHub の文書で、認可コードが 1 回だけ使えることを確認できなかった）
+- **代償**: 期限切れとクライアントの認証の拒否は GitHub の応答に依る。仲介は認可の要求の `nonce` を token の応答へ運べない（[未確認のまま残ること](#未確認のまま残ること)）
+- 作り方: 自前で作る・標準に倣う
+- 比べた候補: STD86 / STD88 / LIB96 / LIB98
+- 根拠: Value 10・Value 7（MVV バージョン 4）
+
+### 決定 145: login を変えても同じ利用者として入れるよう、主体を GitHub の数値の利用者 ID にし、メールアドレスは主のアドレスと GitHub の検証済みの値をそのまま渡す
+
+- **質問**: ID token の `sub` と、利用者プールへ渡すメールアドレスを、GitHub の何から取るか
+- **選んだ案**: `sub` は GitHub の数値の利用者 ID にし、メールアドレスと検証済みかの値は GitHub の主のメールアドレスのものをそのまま渡す。主のメールアドレスが得られないときは `email_verified: false` を返し、以前の「検証済み」を利用者プールに残さない。GitHub へ求める範囲は `user:email` だけにする（[データの文書の GitHub の主体と属性の対応](data.md#github-の主体と属性の対応)）
+- 採らなかった案: 主のメールアドレスが得られないとき `sub` だけを返す（利用者プールは送られない属性を消さないので、以前の検証済みのアドレスが招待の照合に使われ続ける）
+- 採らなかった案: 主のメールアドレスが得られないときサインインを失敗させる（GitHub の利用者の識別は数値の利用者 ID で済み、招待の照合は `email_verified` を偽にすれば止まる）
+- 採らなかった案: `login`（ユーザー名）を主体にする（利用者が変えられ、変えた後に別の利用者になる）
+- 採らなかった案: `node_id` を主体にする（GitHub のグローバル ID の形式は移行の途中にあり、同じ利用者の値が変わりうる）
+- 採らなかった案: `GET /user` の公開のメールアドレスを使う（利用者が非公開にすると空になり、検証済みかの値を持たない）
+- 採らなかった案: 主のアドレスが未検証なら、別の検証済みのアドレスを渡す（ログインをつなぐ流れの確認の画面はメールアドレスをアカウントの表示の名前として出すので、本人が GitHub で主にしたアドレスを出す）
+- **代償**: 主のアドレスを未検証のままにしている利用者は、招待を受けられない。招待の照合は、`email_verified` が真のログインだけを見る（[#4](https://github.com/devbasex/nd-factory/issues/4)）
+- 作り方: 標準に倣う
+- 比べた候補: STD90 / STD91
+- 根拠: Value 9（MVV バージョン 4）
+
+### 決定 146: 秘密鍵を誰も取り出せないよう、仲介の署名の鍵を KMS の非対称の鍵にし、設定のファイルの枠ごとにスタックが作る
+
+- **質問**: ID token の署名の鍵をどこに置き、どう差し替えるか
+- **選んだ案**: 鍵は KMS の `RSA_2048`・`SIGN_VERIFY` の鍵にし、`login.github.signing_keys` の枠ごとにアプリのスタックが 1 本作る。差し替えは、枠を足す・署名に使う枠を移す・古い枠を外すの 3 回の反映で行う（[署名の鍵と差し替え](#署名の鍵と差し替え)）
+- 採らなかった案: 秘密鍵をシークレットに置く（鍵を作る人と関数のメモリを鍵が通り、取り出せる。1 本月 0.40 ドルと安いが、[手元のマシンの守りの決定 166](machine.md#決定の記録) と同じ理由で採らない）
+- 採らなかった案: 合成のときに鍵を作って関数に含める（鍵が合成の出力に入る）
+- 採らなかった案: client secret を鍵にして HMAC で署名する（利用者プールの条件は `jwks_uri` で `kid` を公開することを求め、共有の鍵は公開できない。差し替えが GitHub の client secret の作り直しと結び付く）
+- 採らなかった案: KMS の鍵の自動ローテーションを使う（非対称の鍵は対応しない。LIB99）
+- **代償**: 鍵 1 本に月 1 ドル（差し替えの間は 2 本）と、署名の要求ごとの費用が掛かる。差し替えに 3 回の反映が要る
+- 作り方: ライブラリやサービスを使う
+- 比べた候補: LIB99 / LIB96 / STD91
+- 根拠: Value 7・P1（MVV バージョン 4）
+
+### 決定 147: ログインをつなぐ流れで別の GitHub のアカウントを選べるよう、仲介は利用者プールが送る `prompt` の `login` と `select_account` を GitHub の `prompt=select_account` に変える
+
+- **質問**: GitHub の側の既存のサインインを使わずに、別のアカウントを選ばせるにはどうするか
+- **選んだ案**: 利用者プールは `none` 以外の `prompt` を IdP へ渡す（STD87）。仲介の認可の端点は、受けた `prompt` に `login` か `select_account` があれば GitHub の認可へ `prompt=select_account` を付け、無ければ付けない。GitHub はこの値でアカウントの選びの画面を必ず出す（STD88）。つなぐ流れの `prompt` の設定の値（GitHub は `login`）は変えない。`already_linked` の後の選び直しも、画面がつなぐ流れを始め直すので同じ `prompt` を通る
+- 採らなかった案: いつも `prompt=select_account` を付ける（ふつうのサインインでも毎回アカウントの選びの画面が出て、手数が増える。Value 1）
+- 採らなかった案: GitHub の `login` の引数でアカウントを指す（つなぐアカウントは GitHub の選びの画面で初めて決まり、仲介は認可の要求を作る時点でその名前を持たない）
+- **代償**: GitHub は認証し直しを求める `prompt=login` を持たないので、GitHub にサインイン済みの利用者にサインインのやり直しは求めない。選びの画面で今のアカウントを選べば今のアカウントが返り、`already_linked` が拒否する。CLI の再認証（[API の決定 157](api.md#決定の記録)）でもサインインのやり直しを求められないので、代わりの本人確認を設計するまで、GitHub のログインの認証では CLI から `human_only` の操作を確定できない（[API の文書の CLI](api.md#cli)）
+- 作り方: 標準に倣う
+- 比べた候補: STD87 / STD88 / STD91
+- 根拠: Value 1・Value 9（MVV バージョン 4）
+
+### 決定 148: Google のサインインと API を仲介の障害から切り離すため、仲介を HTTP API の下の別の関数にし、利用者プールへ端点を明示して渡す
+
+- **質問**: 仲介をどの実行の単位に置き、利用者プールへどう端点を教えるか
+- **選んだ案**: 仲介は `api-fn` と別の関数（`github-idp-fn`）にし、同じ HTTP API の `/idp/github/` の下の 5 つのルートにつなぐ。5 つのルートは利用者の token を確認する認可を付けない。認証の無い呼び出しで費用と GitHub への呼び出しが増え続けないよう、ルートのそれぞれに API Gateway のスロットル（毎秒 5 要求、バースト 10）を掛ける。超えた要求には API Gateway が 429 を返し、仲介の関数を起こさない。利用者プールの IdP には 4 つの端点の URL を明示し（LIB100）、作るときに発見の文書を読ませない。仲介の関数とルートの後に IdP を作るよう、スタックで依存を張る
+- 採らなかった案: `api-fn` の中に置く（KMS の署名の権限が API の関数に付き、同時実行の枠を API の操作と取り合う）
+- 採らなかった案: 関数の URL か別の HTTP API に置く（発行者の URL が API の端点と別になり、設定の値と画面の配信の許す送り先が増える）
+- 採らなかった案: 利用者プールに発見の文書を読ませる（IdP を作る時点でルートが反映済みである必要があり、反映の順に依る）
+- **代償**: 関数が 1 本増える。発見の文書は利用者プールが使わず、人の確認と標準への準拠のためだけに置く。スロットルの枠はすべての呼び出し元で共有するので、大量の呼び出しを受けている間は GitHub のサインインが 429 で失敗しうる（Google のサインインは影響を受けない）
+- 作り方: ライブラリやサービスを使う
+- 比べた候補: STD86 / LIB100
+- 根拠: Value 6・Value 11（MVV バージョン 4）
+
+### 決定 149: 費用の増え方を設置する人が読めるよう、仲介で増える運用の費用と依存するサービスを見込みに足す
+
+- **質問**: 仲介を置くと、月の費用と依存がどれだけ増えるか
+- **選んだ案**: [GitHub のサインインを使う設置の足し分](#github-のサインインを使う設置の足し分) を費用の見込みに足す。依存するサービスは、GitHub（OAuth と REST の API）・KMS・Lambda・API Gateway・DynamoDB・Secrets Manager・利用者プールの OIDC の連携である。[費用が増える構成を足すとき](#費用が増える構成を足すとき) の形では次のとおりである
+
+| 欄 | この決定で足すもの |
+| --- | --- |
+| 足すもの | 仲介の関数と 5 つのルート、署名の KMS の鍵、利用者プールの OIDC の IdP `github`（`login.github.client_id` を書いた設置だけ） |
+| 増える額 | 鍵 1 本で月 1 ドル（差し替えの間は 2 ドル）。署名は 1 万回 0.15 ドル。GitHub から入る利用者は月 50 人まで 0 ドル、超えた 1 人に 0.015 ドル |
+| 理由 | 全体の要求 F1（Google か GitHub でサインインできる）を満たすには、ID token を出す仲介が要る |
+| 代案 | GitHub を外せば費用は増えないが、F1 を変える（決定 143） |
+| 使わない間 | 関数と HTTP API は止まる。署名の鍵の月 1 ドルは掛かり続ける |
+
+- 採らなかった案: 費用の見込みに載せない（GitHub の利用者が 50 人を超えると利用者プールの費用が Google と違う単価で増え、設置する人が予想できない）
+- **代償**: 月の費用は GitHub から入る利用者の数に比例して増える
+- 作り方: ライブラリやサービスを使う
+- 比べた候補: LIB99 / LIB101
+- 根拠: Value 6（MVV バージョン 4）
+
 ### 決定 158: 検証と本番のリリースを分けるため、`develop` を検証環境のソースブランチにし、`main` へのマージを本番のリリースにする
 
 結論: `develop` を `main` の手前に置き、デフォルトブランチにする。`develop` へのマージが検証環境への反映になり、`develop` から `main` への Pull Request のマージが本番のリリースになる（持ち主の決定、2026-11-27、[#164](https://github.com/devbasex/nd-factory/issues/164)）。
@@ -943,7 +1134,15 @@ CI の定義は、`main` への push だけを起動の条件にしている所�
 | ACU の平均 | 見込みは起きている間の平均を 1 ACU と置いた | 接続する実測（#44）と、反映した後の請求 |
 | 1 か月の費用 | [見込み](#見込み) の額 | 反映した後の請求（タグ `app-prefix`・`app-env` で分けて読む） |
 | ルートのファイルシステムを読むだけにできるか（ECS.5） | NDF の作業場所の書き込みをボリュームへ寄せられるか | ランナーのイメージで確認する |
-| GitHub の IdP | GitHub のログインを Cognito の IdP として直に受けられるか（外部の調査で試していない） | GitHub と Cognito の文書で確認する |
+| GitHub の IdP | 確認した。GitHub は Cognito の OIDC の IdP として直に受けられない。GitHub は利用者向けの OAuth の流れで ID token を出さず（https://docs.github.com/en/apps/github-authentication-discovery-endpoints ）、発見の文書は `email` の属性と userInfo の端点を持たない（https://github.com/login/oauth/.well-known/openid-configuration ）。Cognito は署名つきの ID token を出す IdP を求める（https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-oidc-idp.html ） | 確認済み（2026-12-03）。仲介を置く（決定 143）。残る未確認は下の「仲介」の行 |
+| 仲介と `nonce` | 利用者プールが仲介へ `nonce` を送って ID token の値と照合するか。利用者プールの文書は ID token の `iss`・`aud`・`exp` の照合だけを挙げる | 検証環境で GitHub のサインインが通ること（#86） |
+| 仲介を待つ時間 | 利用者プールが仲介の token と userInfo の端点を待つ時間。超えると誤りを返すが、値は文書に無い | 検証環境で、関数の起動の直後のサインインが通るかを測る（#86） |
+| 仲介のアカウントの選びの画面 | GitHub にサインインしているアカウントが 1 つのときに、`prompt=select_account` の画面に別のアカウントを足す操作が出るか | 検証環境で、ログインをつなぐ流れの選び直しを確認する（#86） |
+| 仲介と使った認可コード | GitHub が使った認可コードを拒否するか。仲介は使った認可コードの行で拒否するので、結果は変わらない | GitHub の文書か、検証環境の 2 回目の交換 |
+| 仲介とクライアントの認証の失敗 | GitHub がクライアントの認証を拒否したときに認可コードを使用済みにするか。使用済みにするなら、認可コードを知った第三者が偽の `client_secret` で呼ぶと、正規の交換が失敗する | 検証環境で、偽の `client_secret` の呼び出しの後に、同じ認可コードの交換が通るかを試す（#86） |
+| 仲介の公開鍵の読み直し | 利用者プールが公開鍵を読み直すまでの時間と、知らない `kid` の ID token で読み直すか。鍵の差し替えの 2 回目の前の「1 時間以上」を裏付ける値が無い | 検証環境で、手順どおりに鍵を差し替えた後のサインイン（#86） |
+| 仲介とメールアドレスの無いサインイン | `email` を返さず `email_verified: false` だけを返したとき、利用者プールがサインインを通し、以前の `email_verified: true` を偽に書き換えるか。書き換えないなら、メールアドレスが得られないサインインを失敗させる形に改める | 検証環境で、メールアドレスを返す GitHub のサインインの後に、返さない形のサインインを行い、利用者プールの属性を読む（#86） |
+| 仲介と refresh token の更新 | 利用者プールの refresh token の更新が IdP を呼ぶか。呼ばなければ、仲介の障害の間も GitHub でサインインした利用者のセッションは続く | 仲介の障害の記録と、その間にセッションが切れたか。仲介の関数を手で止める確認は行わない（P1） |
 | `us-west-2` などの単価 | 見込みは `us-east-1` の単価で出した | 設置する人がリージョンの単価のページで読む |
 | パスワードを含む文の DB の側のログ | スタックがクラスタのパラメータで置く `log_parameter_max_length`・`log_parameter_max_length_on_error` の 0 が、Data API の接続の `current_setting` で 0 と読めること（`log_parameter_max_length` は SUSET で、Aurora の管理の役割（superuser でない）はセッションで変えられないため、関数は置かずに読んで照合する。0 でなければ、また pgAudit が引数の値か役割の文を書く設定なら、関数は検証子を送らずに止まり、用意と差し替えが通らない）。役割のパスワードの文が成功したときと失敗したときの両方で、`log_statement` を `all` にしても Aurora の PostgreSQL のログに平文も検証子も残らないこと（関数は平文を文にも引数にも載せず、検証子を文の本文に載せない。#13 の設計の決定 17） | 作り物のパスワードで文を成功させ、また失敗させ、ログのファイルを読む実測（#44） |
 | タイムアウトの後の DB への働き | 関数が Data API のトランザクションの中で排他の鎖を持ったままタイムアウトした後、3 分のうちにトランザクションが巻き戻って鎖が外れること・送っていた文が 45 秒のうちに取り消されること（決定 96） | 予行の環境で関数のタイムアウトを短くして鎖を持たせ、`pg_locks` を読む実測（#44） |
@@ -959,7 +1158,7 @@ CI の定義は、`main` への push だけを起動の条件にしている所�
 | 種類 | 調べるか | 理由 |
 | --- | --- | --- |
 | 標準・仕様 | 調べる | 画面の性能の目標と、Security Hub のコントロールに一次の定めがある。DB の側の排他は PostgreSQL の機能で、書き方の細則は Node の型の剥がしが打てる構文で決まる。arc42 と C4 は全体の設計の STD1・STD2 を引く |
-| 主要な製品 | 調べない | 保存先とインフラの選び方は MVV の Value 6（自前・NAT なし・Lambda は VPC の外・Fargate は公開のサブネット）と AWS サービスの性質で決まり、他の製品の構成で変わらない |
+| 主要な製品 | GitHub のサインインの仲介だけ調べる | 保存先とインフラの選び方は MVV の Value 6（自前・NAT なし・Lambda は VPC の外・Fargate は公開のサブネット）と AWS サービスの性質で決まり、他の製品の構成で変わらない。GitHub のサインインの仲介は、GitHub を OIDC のサインインに使う製品の包み方を比べる |
 | ライブラリとサービス | 調べる | 進行テーブルの DB・サービスのテーブル・タスクのネットワークと停止・配信・予算と運用の通知・イメージの保存先に AWS のサービスを使い、その性質と費用が設計を決める。画面の組み方は UI のフレームワークの候補と比べて決める |
 
 ### 標準・仕様
@@ -972,6 +1171,18 @@ CI の定義は、`main` への push だけを起動の条件にしている所�
 | STD83 | PostgreSQL 16 の advisory lock | `pg_advisory_xact_lock` はトランザクション単位の排他ロックを取り、要れば待つ。トランザクションの終わりで外れる | 差し替えの番号を照合して書く間、同じ役割の差し替えを DB の側で 1 つにする（決定 95） | https://www.postgresql.org/docs/16/functions-admin.html （2026-11-18） |
 | STD84 | Node の型の剥がし（type stripping）と TypeScript の `erasableSyntaxOnly` | Node は型の注釈を消すだけで `.ts` を打つ。enum・引数のプロパティ・namespace のような JavaScript へ消すだけでは戻らない構文と、`.tsx` の JSX は打てない。`erasableSyntaxOnly` はそれらの構文を型検査で落とす | 書き方の細則を「消すだけで打てる構文だけを使う」にそろえ、型検査で縛る（決定 140） | https://nodejs.org/api/typescript.html ・ https://www.typescriptlang.org/tsconfig/#erasableSyntaxOnly （2026-11-18） |
 | STD85 | Lighthouse の通信の絞り | スマートフォンの既定の絞りは Slow 4G を模した RTT 150 ミリ秒・下り 1,638.4 Kbps と、CPU の 4 倍の遅さ | 配る束の転送の時間を LCP の目標と比べる目安に使う（決定 140） | https://github.com/GoogleChrome/lighthouse/blob/main/docs/throttling.md （2026-11-21） |
+| STD86 | 利用者プールの OIDC の IdP の条件と流れ | IdP は `client_secret_post` を受ける。端点は HTTPS で、ポートは 80 か 443。ID token は HMAC・ECDSA・RSA で署名し、`jwks_uri` で `kid` を公開する。応答は 1 MB 以下。端点は発見の文書からか手で指定する。利用者プールは認可コードを交換し、`jwks_uri` の鍵で ID token の署名を検証して `iss`・`aud`・`exp` を照合し、受けた access token で userInfo を呼んで属性へ写す。`sub` は利用者名へ写す。5 分で終わらない認証は取り消す | 仲介の端点の形（決定 143・144・145・148） | https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-oidc-idp.html ・ https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-oidc-flow.html （2026-12-03） |
+| STD87 | 利用者プールの認可の端点 | `prompt` は managed login でだけ効き、`none` 以外の値を IdP へ渡す。`login` は利用者プールの既存のセッションを使わずに認証させる。IdP の token の端点か `jwks_uri` の呼び出しが時間を超えると誤りを返す | `prompt` の変え方（決定 147） | https://docs.aws.amazon.com/cognito/latest/developerguide/authorization-endpoint.html （2026-12-03） |
+| STD88 | GitHub の OAuth App の認可 | 認可の要求は `client_id`・`redirect_uri`・`login`・`scope`・`state`・`code_challenge`（S256）・`allow_signup`・`prompt` を持つ。`prompt=select_account` はアカウントの選びの画面を必ず出す。認可コードは 10 分で切れる。戻り先は登録した URL か、その下のパスに限る | 認可の端点（決定 147）、使った認可コードの行の期限、戻り先を利用者プールにする（決定 144） | https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps （2026-12-03） |
+| STD89 | GitHub の OIDC の発見の文書 | `claims_supported` は `sub`・`aud`・`exp`・`nbf`・`iat`・`iss`・`act` で `email` を含まず、`userinfo_endpoint` が無い。`scopes_supported` は `openid`・`offline_access` | GitHub を直に受けられないことの根拠（決定 143） | https://github.com/login/oauth/.well-known/openid-configuration ・ https://docs.github.com/en/apps/github-authentication-discovery-endpoints （2026-12-03） |
+| STD90 | GitHub の REST の利用者のメールアドレス | `GET /user/emails` は各アドレスの `primary` と `verified` を返し、OAuth App の token には `user:email` の範囲が要る | メールアドレスと検証済みの値の出所（決定 145） | https://docs.github.com/en/rest/users/emails （2026-12-03） |
+| STD91 | OpenID Connect Core 1.0 | `sub` は発行者の中で一意で、別の利用者へ割り当て直さず、255 文字以下。`prompt=select_account` はアカウントを選ばせる。署名の鍵は `jwks_uri` に新しい鍵を足して回し、`kid` で切り替えを示し、外した鍵もしばらく残す | 主体（決定 145）、差し替えの 3 回の反映（決定 146） | https://openid.net/specs/openid-connect-core-1_0.html （2026-12-03） |
+
+### 主要な製品
+
+| # | 製品 | どう解いているか | 設計への反映 | 出典 |
+| --- | --- | --- | --- | --- |
+| PRD80 | Auth0 の GitHub の接続 | GitHub に OAuth App を登録し、その client ID と secret を Auth0 に入れる。Auth0 が自分の OIDC の層で GitHub のサインインをアプリへ渡す | GitHub の OAuth の前に OIDC の層を置く形が一般的であることの根拠。外部のサービスに置く案は採らない（決定 143） | https://auth0.com/docs/authenticate/identity-providers/social-identity-providers/github （2026-12-03） |
 
 ### ライブラリとサービス
 
@@ -992,6 +1203,12 @@ CI の定義は、`main` への push だけを起動の条件にしている所�
 | LIB92 | Lambda の非同期の呼び出し（キュー・再試行・最大の年齢） | — | AWS のサービス | — | 無し | 満たす。既定では関数がエラーを返すと 2 回まで再試行し、キューに最大 6 時間置く。スロットリングとシステムのエラーでは、既定で 6 時間までキューへ戻してリトライする。`MaximumRetryAttempts`（0〜2）と `MaximumEventAgeInSeconds`（60〜21,600 秒）で狭められる。キューは結果整合で、同じ呼び出しを関数へ 2 回以上届けうるため、関数は重複を扱う必要がある | https://docs.aws.amazon.com/lambda/latest/dg/invocation-async-error-handling.html ・ https://docs.aws.amazon.com/lambda/latest/api/API_PutFunctionEventInvokeConfig.html （2026-11-21） |
 | LIB93 | Secrets Manager のバージョンとラベル（`CreateSecret`・`PutSecretValue`・`UpdateSecretVersionStage`） | — | AWS のサービス | — | 無し | 満たす。値を持つ `CreateSecret` は最初のバージョンを作り `AWSCURRENT` を付ける。`PutSecretValue` は `VersionStages` を渡さないと `AWSCURRENT` を新しいバージョンへ移し、渡せばそのラベルだけを付ける（別のバージョンに付いていたラベルは外れる）。`ClientRequestToken` がバージョンの ID になり、同じ ID と同じ値の送り直しは何もしない（値が違えば失敗）。`UpdateSecretVersionStage` は `MoveToVersionId` と `RemoveFromVersionId` でラベルを移し、`AWSCURRENT` を移すと `AWSPREVIOUS` が自動で移る。ラベルを失ったバージョンは片付けの対象になるが、作って 24 時間のバージョンは残る。Secrets Manager は結果整合で、ラベルを移した直後の `GetSecretValue` と `DescribeSecret` は前のバージョンを返しうる（バージョンの ID を指した読みはラベルの付き外しに依らない） | https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_CreateSecret.html ・ https://docs.aws.amazon.com/secretsmanager/latest/userguide/troubleshoot.html ・ https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_PutSecretValue.html ・ https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_UpdateSecretVersionStage.html （2026-11-21） |
 | LIB94 | CloudFront Functions（viewer request） | — | AWS のサービス | — | 無し | 満たす。ビューワーからリクエストを受けた時（viewer request）に軽い JavaScript を拠点で打ち、リクエストの URI を書き換えられる。常に無料の枠は毎月 200 万回の呼び出しで、超えた分は 100 万回 0.10 ドル | https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-functions.html ・ https://aws.amazon.com/cloudfront/pricing/pay-as-you-go/ （2026-11-24） |
+| LIB96 | github-cognito-openid-wrapper | v2.0.0 | BSD-3-Clause | 2024-11-17 | 無し（アーカイブされていない） | 満たさない。利用者プール向けに GitHub の認可コードと access token を通す形で、userInfo は `/user` と `/user/emails` をつなぐ。署名の秘密鍵はファイルで作って配る物に含め、鍵の回しを持たない。ID token の本文に `sub` を入れない | `gh api repos/TimothyJones/github-cognito-openid-wrapper`・同じリポジトリの README と `src/openid.js`・`src/crypto.js`（2026-12-03） |
+| LIB97 | Dex | v2.46.1 | Apache-2.0 | 2026-10-21 | 無し | 満たさない。GitHub の接続を持つ OIDC の提供者だが、常駐のサーバーと、署名の鍵と状態を置く保存先（etcd・Kubernetes・SQL）が要る | https://dexidp.io/docs/connectors/github/ ・ https://dexidp.io/docs/configuration/storage/ ・`gh api repos/dexidp/dex/releases/latest`（2026-12-03） |
+| LIB98 | `oidc-provider` | 9.16.0 | MIT | 2026-12-01 | 無し | 満たさない。OpenID の認定を受けた汎用の提供者だが、本番では状態を外の保存先へ置くアダプタが要り、認可コードと token を自分で持つ形になる | `npm view oidc-provider`・`gh api repos/panva/node-oidc-provider/readme`（2026-12-03） |
+| LIB99 | AWS KMS の非対称の鍵（RSA） | —（サービス） | —（AWS のサービス） | — | 無し | 満たす。`RSA_2048` の `SIGN_VERIFY` の鍵で RS256 の署名ができ、秘密鍵は KMS の外へ出ない。非対称の鍵は自動ローテーションに対応せず、新しい鍵へ使い替える。鍵は 1 本で月 1 ドルで、非対称の鍵の `Sign`・`GetPublicKey` の要求は無料の枠に入らない | https://docs.aws.amazon.com/kms/latest/developerguide/asymm-create-key.html ・ https://docs.aws.amazon.com/kms/latest/developerguide/rotate-keys.html ・ https://aws.amazon.com/kms/pricing/ （2026-12-03） |
+| LIB100 | CDK の `UserPoolIdentityProviderOidc` | 2.277.0（リポジトリで使っているバージョン） | Apache-2.0 | 確認していない | 無し | 満たす。`clientId`・`clientSecret`（文字列）・`issuerUrl`・`endpoints`（無ければ発見の文書）・`attributeRequestMethod`（既定は GET）・`scopes`（既定は `openid`）を受ける。client secret は動的参照の文字列で渡す | https://docs.aws.amazon.com/cdk/api/v2/docs/aws-cdk-lib.aws_cognito.UserPoolIdentityProviderOidcProps.html （2026-12-03） |
+| LIB101 | 利用者プールの OIDC の連携の料金 | —（サービス） | —（AWS のサービス） | — | 無し | 満たす。SAML か OIDC の連携で入る利用者は、月 50 人まで無料で、それを超えると 1 人 0.015 ドル。ソーシャルの IdP から入る利用者の無料の枠（Lite・Essentials で月 1 万人）とは別に数える | https://aws.amazon.com/cognito/pricing/ （2026-12-03） |
 
 ### 束の大きさの測り方
 
@@ -1016,9 +1233,12 @@ CI の定義は、`main` への push だけを起動の条件にしている所�
 | Fargate・Aurora の `us-west-2` の単価 | https://aws.amazon.com/fargate/pricing/ ・ https://aws.amazon.com/rds/aurora/pricing/ | 取得の結果に `us-east-1` の例の単価しか出なかった。単価の表が取得の結果に出ない |
 | CloudWatch Logs の単価の表 | https://aws.amazon.com/cloudwatch/pricing/ | 取得結果に単価表が出ず、計算例の単価（取り込み 0.50 ドル/GB）だけを読んだ |
 | Lambda の ARM64 の GB 秒の単価 | https://aws.amazon.com/lambda/pricing/ | ページの取得の結果に無かった。見込みは無料の枠の中と置いた |
-| GitHub を Cognito の OIDC の IdP として直に受けられるか | 試していない | GitHub の文書と Cognito の文書で確認する |
+| GitHub を Cognito の OIDC の IdP として直に受けられるか | GitHub の認証の文書・GitHub の OIDC の発見の文書・Cognito の OIDC の IdP の文書を読んだ（2026-12-03） | 確認できた。直には受けられない。GitHub は利用者向けの OAuth の流れで ID token を出さず、発見の文書は `email` の属性と userInfo の端点を持たない。出所: https://docs.github.com/en/apps/github-authentication-discovery-endpoints ・ https://github.com/login/oauth/.well-known/openid-configuration ・ https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-oidc-idp.html |
+| KMS の RSA 2048 の要求の単価 | https://aws.amazon.com/kms/pricing/ （2026-12-03） | 単価の表の値がページの取得の結果に出なかった。手元のマシンの設計の見込みの 1 万回 0.15 ドルを使った |
+| GitHub が使った認可コードを拒否すること | GitHub の OAuth App の認可のページの本文を `only be used once`・`bad_verification_code` で検索した | 当たる記述が無かった。誤りの一覧のページは取得していない |
+| 利用者プールが IdP の端点を待つ時間 | STD87 のページの本文を読んだ | 時間を超えたときの誤りの例だけで、値は無かった |
 | EventBridge スケジュール・DynamoDB の PITR・ストリームの単価 | 試していない | 上限の前に、見込み額への影響が小さいと見て取得しなかった。単価のページで確認する |
 | `ALTER ROLE … PASSWORD` を advisory lock と同じトランザクションの中で打てること | 試していない | PostgreSQL の `ALTER ROLE` のページを取得していない。[未確認のまま残ること](#未確認のまま残ること)へ移した |
 | AWS のクォータ（Lambda の同時実行・Fargate の vCPU）の既定の値 | 試していない | 値はアカウントとリージョンで違い、設置する人が Service Quotas で読む |
 
-調べた量: 候補 9 件・取得の試み 24 回（2026-11-17）。#32 で候補 8 件・取得の試み 13 回を足し、同じサービスの行（LIB81・LIB82・LIB84）は 1 行に畳んだ（2026-11-18）。CloudFront の料金のページ 2 つの取得と、束の大きさの測りを 2 回足した（2026-11-21）。#13 の DB セットアップの Data API の関数への移行で、候補 3 件（LIB91〜LIB93）・取得の試み 13 回（LIB91 のページ 8・LIB92 のページ 2・LIB93 のページ 3）を足した（2026-11-21）。決定 83・95・96 の Data API・非同期の呼び出し・シークレットのバージョンの事実は、この 3 行を出典にする。画面のルートの書き換えで、候補 1 件（LIB94）・取得の試み 3 回を足した（2026-11-24）。
+調べた量: 候補 9 件・取得の試み 24 回（2026-11-17）。#32 で候補 8 件・取得の試み 13 回を足し、同じサービスの行（LIB81・LIB82・LIB84）は 1 行に畳んだ（2026-11-18）。CloudFront の料金のページ 2 つの取得と、束の大きさの測りを 2 回足した（2026-11-21）。#13 の DB セットアップの Data API の関数への移行で、候補 3 件（LIB91〜LIB93）・取得の試み 13 回（LIB91 のページ 8・LIB92 のページ 2・LIB93 のページ 3）を足した（2026-11-21）。決定 83・95・96 の Data API・非同期の呼び出し・シークレットのバージョンの事実は、この 3 行を出典にする。画面のルートの書き換えで、候補 1 件（LIB94）・取得の試み 3 回を足した（2026-11-24）。#86 の GitHub のサインインの仲介で、候補 13 件（STD86〜STD91・PRD80・LIB96〜LIB101）・取得の試み 29 回を足した（2026-12-03）。

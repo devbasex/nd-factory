@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -23,7 +24,7 @@ export type Step = {
 export type Job = {
   name?: unknown;
   permissions?: unknown;
-  strategy?: { matrix?: unknown } | null;
+  strategy?: { matrix?: unknown; "fail-fast"?: unknown } | null;
   if?: unknown;
   environment?: unknown;
   needs?: unknown;
@@ -39,6 +40,7 @@ export type Job = {
 export type Workflow = {
   on?: unknown;
   permissions?: unknown;
+  concurrency?: unknown;
   jobs?: Record<string, Job | null>;
 };
 
@@ -168,16 +170,156 @@ function isReadOnly(value: unknown): boolean {
  */
 const NOT_REQUIRED_JOBS = ["leak-check-push"];
 
-/** Pull Request で起動するワークフローのジョブが報告するチェックの名前の和集合（`NOT_REQUIRED_JOBS` の鍵のジョブを除く） */
+/** `needs` の 2 つの書き方（文字列・配列）を、ジョブの鍵の並びにそろえる */
+export function needsOf(job: Job | null | undefined): string[] {
+  const needs = job?.needs;
+  if (typeof needs === "string") return [needs];
+  if (Array.isArray(needs)) return needs.filter((name): name is string => typeof name === "string");
+  return [];
+}
+
+/** まとめのジョブ（matrix のジョブを `needs` に挙げる、matrix でないジョブ）と、matrix のジョブの組 */
+export type ShardGroup = { shard: string; gate: string };
+
+/** 1 つのまとめのジョブにつながる matrix のジョブを、まとめのジョブと組にして返す。つながるジョブが 0 か 2 以上の matrix のジョブは返さない */
+export function shardGroups(doc: Workflow): ShardGroup[] {
+  const jobs = Object.entries(doc.jobs ?? {});
+  return jobs.flatMap(([shard, job]) => {
+    if (job?.strategy?.matrix === undefined) return [];
+    const gates = jobs.filter(([, other]) => other?.strategy?.matrix === undefined && needsOf(other).includes(shard));
+    const [only] = gates;
+    return gates.length === 1 && only ? [{ shard, gate: only[0] }] : [];
+  });
+}
+
+/** シャードの結果を判定する手順の名前 */
+const SHARD_JUDGE_STEP = "シャードの結果を判定する";
+
+const hasConditions = (item: Job | Step | null | undefined) => item?.if !== undefined || item?.["continue-on-error"] !== undefined;
+
+/** どの組も、失敗・取り消し・スキップを成功にしない形かを確認し、外れた所を `jobs.<鍵>#<印>` で返す */
+export function shardGroupViolations(workflow: LoadedWorkflow): string[] {
+  return shardGroups(workflow.doc).flatMap(({ shard, gate }) => {
+    const gateJob = workflow.doc.jobs?.[gate];
+    const shardJob = workflow.doc.jobs?.[shard];
+    const steps = gateJob?.steps ?? [];
+    const found: string[] = [];
+    if (JSON.stringify(needsOf(gateJob)) !== JSON.stringify([shard])) found.push(`jobs.${gate}#needs`);
+    if (gateJob?.if !== "${{ always() }}") found.push(`jobs.${gate}#if`);
+    const first = steps[0];
+    if (
+      first?.name !== SHARD_JUDGE_STEP ||
+      typeof first.run !== "string" ||
+      first.env?.SHARD_RESULT !== `\${{ needs.${shard}.result }}` ||
+      steps.filter((step) => step.name === SHARD_JUDGE_STEP).length !== 1
+    ) {
+      found.push(`jobs.${gate}#judge`);
+    }
+    if (gateJob?.["continue-on-error"] !== undefined || steps.some((step) => hasConditions(step))) found.push(`jobs.${gate}#conditions`);
+    if (shardJob?.strategy?.["fail-fast"] !== false) found.push(`jobs.${shard}#fail-fast`);
+    if (shardJob?.["continue-on-error"] !== undefined || (shardJob?.steps ?? []).some((step) => step["continue-on-error"] !== undefined)) {
+      found.push(`jobs.${shard}#continue-on-error`);
+    }
+    return found;
+  });
+}
+
+/**
+ * `ci.yml` の `e2e` の組に固有の形（シャードの総数を `strategy.job-total` から読むこと・件数の突き合わせ・手数の記録を `--all` で集めること）を
+ * 確認し、外れた所を返す。`e2e` をまとめのジョブとする組が無ければ `jobs.e2e#needs` だけを返す
+ */
+export function e2eGateViolations(ci: LoadedWorkflow): string[] {
+  const group = shardGroups(ci.doc).find(({ gate }) => gate === "e2e");
+  if (!group) return ["jobs.e2e#needs"];
+  const found: string[] = [];
+  const shardSteps = ci.doc.jobs?.[group.shard]?.steps ?? [];
+  const shardRun = shardSteps.find((step) => typeof step.run === "string" && step.run.includes("--shard="));
+  if (
+    shardRun?.env?.SHARD_TOTAL !== "${{ strategy.job-total }}" ||
+    shardRun.env.SHARD_INDEX !== "${{ matrix.shard }}" ||
+    !(shardRun.run as string).includes('--shard="$SHARD_INDEX/$SHARD_TOTAL"') ||
+    // ルートの e2e は内側の npm run を呼ぶので、`npm run e2e -- --shard=…` は Playwright へ届かず全件を打つ。ワークスペースを直に指す
+    !/^npm run e2e -w apps\/web -- --shard=/.test((shardRun.run as string).trim())
+  ) {
+    found.push(`jobs.${group.shard}#total`);
+  }
+  const lines = runsOf(ci.doc.jobs?.e2e).flatMap((run) => run.split("\n"));
+  if (!lines.some((line) => line.includes("executed-tests-cli.ts --list ") && line.includes("--report "))) found.push("jobs.e2e#executed");
+  if (!lines.some((line) => line.includes("merge-timings-cli.ts --all --ci-run "))) found.push("jobs.e2e#timings");
+  return found;
+}
+
+/** 判定の手順の `run` を、シャードの結果の値を渡して実行し、終了コードを返す（`bash` を起動できなければ null） */
+export function judgeStatus(run: string, result: string): number | null {
+  return spawnSync("bash", ["-e", "-c", run], { env: { PATH: process.env.PATH ?? "", SHARD_RESULT: result }, encoding: "utf8" }).status;
+}
+
+/** 新しい push で古い実行を取り消す形かを確認し、外れた所を `concurrency#<印>` で返す */
+export function concurrencyViolations(workflow: LoadedWorkflow): string[] {
+  const concurrency = workflow.doc.concurrency;
+  const { group, "cancel-in-progress": cancel } =
+    concurrency !== null && typeof concurrency === "object" ? (concurrency as Record<string, unknown>) : {};
+  const found: string[] = [];
+  if (group !== "ci-${{ github.ref }}") found.push("concurrency#group");
+  if (cancel !== true) found.push("concurrency#cancel");
+  return found;
+}
+
+/** Pull Request で起動するワークフローのジョブが報告するチェックの名前の和集合（`NOT_REQUIRED_JOBS` の鍵のジョブと、まとめのジョブにつながる matrix のジョブを除く） */
 function pullRequestChecks(workflows: LoadedWorkflow[]): string[] {
   return workflows
     .filter((workflow) => triggersPullRequest(workflow.doc))
     .flatMap((workflow) => {
+      const shards = shardGroups(workflow.doc).map((group) => group.shard);
       const jobs = Object.fromEntries(
-        Object.entries(workflow.doc.jobs ?? {}).filter(([id]) => !NOT_REQUIRED_JOBS.includes(id)),
+        Object.entries(workflow.doc.jobs ?? {}).filter(([id]) => !NOT_REQUIRED_JOBS.includes(id) && !shards.includes(id)),
       );
       return checkNames({ ...workflow.doc, jobs });
     });
+}
+
+/** 結合のテストを実行する npm のスクリプト（`vitest.integration.config.ts` を使う） */
+const INTEGRATION_COMMAND = "npm run test:integration";
+
+/** 木の根からの相対の `tools/test/` の `*.integration.test.ts` を、並べ替えて返す */
+export function integrationFiles(root: string): string[] {
+  return readdirSync(join(root, "tools", "test"))
+    .filter((name) => name.endsWith(".integration.test.ts"))
+    .sort()
+    .map((name) => `tools/test/${name}`);
+}
+
+/**
+ * 前後の空白を除いた 1 行 `line` が、結合のテストのコマンドとして `file`（木の根からの相対）を実行するか。
+ * 絞り込みはファイルの相対パスの部分文字列で当て（Vitest の既定）、絞り込みが無いと、すべてのファイルに当たる
+ */
+function integrationLineRuns(line: string, file: string): boolean {
+  if (line !== INTEGRATION_COMMAND && !line.startsWith(`${INTEGRATION_COMMAND} `)) return false;
+  const filters = line.slice(INTEGRATION_COMMAND.length).replace(/^\s*--\s*/, "").split(/\s+/).filter(Boolean);
+  return filters.length === 0 || filters.some((filter) => file.includes(filter));
+}
+
+/**
+ * `file`（木の根からの相対）を実行するジョブの鍵を返す。
+ * 結合のテストは `npm run test:integration [-- <絞り込み>…]` で実行し、絞り込みはファイルの相対パスの部分文字列で当てる（Vitest の既定）。
+ * 絞り込みが無いと、すべてのファイルに当たる
+ */
+export function integrationJobs(ci: LoadedWorkflow, file: string): string[] {
+  return Object.entries(ci.doc.jobs ?? {})
+    .filter(([, job]) =>
+      runsOf(job)
+        .flatMap((run) => run.split("\n"))
+        .some((line) => integrationLineRuns(line.trim(), file)),
+    )
+    .map(([id]) => id);
+}
+
+/** どのジョブでも実行されないか、2 つ以上のジョブで実行される結合のテストのファイルを、`<ファイル>: <ジョブの鍵の並び>` で返す */
+function integrationJobViolations(ci: LoadedWorkflow, files: string[]): string[] {
+  return files.flatMap((file) => {
+    const jobs = integrationJobs(ci, file);
+    return jobs.length === 1 ? [] : [`${file}: [${jobs.join(", ")}]`];
+  });
 }
 
 /** gitleaks を置く手順の名前と、許す `run:`（版と要約値を持つ install-gitleaks.sh を 1 行で呼ぶだけ） */
@@ -295,7 +437,7 @@ export function secretWorkflowViolations(workflow: LoadedWorkflow, _ci: LoadedWo
   const jobs = Object.entries(doc.jobs ?? {});
   const steps = jobs.flatMap(([, job]) => job?.steps ?? []);
   const runs = steps.filter((step) => step.name !== GITLEAKS_STEP).flatMap((step) => (typeof step.run === "string" ? [step.run] : []));
-  const allRuns = steps.flatMap((step) => (typeof step.run === "string" ? [step.run] : []));
+  const allRuns = jobs.flatMap(([, job]) => runsOf(job));
   const runText = runs.join("\n");
 
   if (JSON.stringify(triggerNames(doc)) !== JSON.stringify(ALLOWED_TRIGGERS.secret)) marks.add("on");
@@ -340,8 +482,7 @@ export function secretWorkflowViolations(workflow: LoadedWorkflow, _ci: LoadedWo
   if (allRuns.some((run) => /GITHUB_ENV|GITHUB_OUTPUT|GITHUB_PATH/.test(run))) marks.add("github-files");
   if (allRuns.some((run) => run.includes("${{ inputs."))) marks.add("run-inputs");
 
-  const conditional = (item: Job | Step | null | undefined) => item?.if !== undefined || item?.["continue-on-error"] !== undefined;
-  if (jobs.some(([, job]) => conditional(job)) || steps.some((step) => conditional(step))) marks.add("conditions");
+  if (jobs.some(([, job]) => hasConditions(job)) || steps.some((step) => hasConditions(step))) marks.add("conditions");
 
   if (!isReadOnly(doc.permissions) || jobs.some(([, job]) => job?.permissions !== undefined)) marks.add("permissions");
 
@@ -393,8 +534,7 @@ export function callerViolations(caller: LoadedWorkflow): string[] {
   else if (JSON.stringify(scan?.secrets) !== JSON.stringify({ LEAK_CHECK_PATTERN: "${{ secrets.LEAK_CHECK_PATTERN }}" })) {
     marks.push("secrets");
   }
-  const needs = scan?.needs;
-  if (!(needs === "generation" || (Array.isArray(needs) && needs.includes("generation")))) marks.push("needs");
+  if (!needsOf(scan).includes("generation")) marks.push("needs");
   const generationText = JSON.stringify(generation ?? {});
   if (!generationText.includes("vars.LEAK_CHECK_GENERATION") || !generationText.includes("inputs.generation")) {
     marks.push("generation");
@@ -618,15 +758,21 @@ describe("permissionBlocks", () => {
 
 const CI_PATH = join(".github", "workflows", "ci.yml");
 
-/** 実際の `ci.yml` の文字列を置き換えた作り物を読む。置き換える元が無ければ失敗する */
-function ciWith(...replacements: [string | RegExp, string][]): LoadedWorkflow {
-  let text = readFileSync(join(ROOT, CI_PATH), "utf8");
+/** `base` の文字列を順に置き換えて読み直した作り物を返す。置き換える元が無ければ失敗する */
+function replacedWorkflow(base: LoadedWorkflow, ...replacements: [string | RegExp, string][]): LoadedWorkflow {
+  let text = base.text;
   for (const [from, to] of replacements) {
     const next = text.replace(from, to);
-    if (next === text) throw new Error(`置き換える元が ci.yml に無い: ${String(from)}`);
+    if (next === text) throw new Error(`置き換える元が ${base.path} に無い: ${String(from)}`);
     text = next;
   }
-  return { path: CI_PATH, text, doc: docOf(text) };
+  return { ...base, text, doc: docOf(text) };
+}
+
+/** 実際の `ci.yml` の文字列を置き換えた作り物を読む。置き換える元が無ければ失敗する */
+function ciWith(...replacements: [string | RegExp, string][]): LoadedWorkflow {
+  const text = readFileSync(join(ROOT, CI_PATH), "utf8");
+  return replacedWorkflow({ path: CI_PATH, text, doc: {} as Workflow }, ...replacements);
 }
 
 describe("triggerNames・triggerViolations", () => {
@@ -640,11 +786,6 @@ describe("triggerNames・triggerViolations", () => {
   });
 
   const real = () => ({ workflows: loadWorkflows(ROOT), caller: loadWorkflowFile(ROOT, CALLER_PATH) });
-  const replaced = (workflow: LoadedWorkflow, from: string, to: string): LoadedWorkflow => {
-    const text = workflow.text.replace(from, to);
-    if (text === workflow.text) throw new Error(`置き換える元が無い: ${from}`);
-    return { ...workflow, text, doc: docOf(text) };
-  };
 
   it.each([
     ["leak-check-secret.yml に pull_request_target を足す", SECRET_WORKFLOW_PATH, "pull_request_target"],
@@ -653,14 +794,14 @@ describe("triggerNames・triggerViolations", () => {
   ])("%s と当たる", (_label, path, trigger) => {
     const { workflows, caller } = real();
     const changed = workflows.map((workflow) =>
-      workflow.path === path ? replaced(workflow, "\non:\n", `\non:\n  ${trigger}:\n`) : workflow,
+      workflow.path === path ? replacedWorkflow(workflow, ["\non:\n", `\non:\n  ${trigger}:\n`]) : workflow,
     );
     expect(triggerViolations(changed, caller)).toEqual([`${path}#on.${trigger}`]);
   });
 
   it("見本に push を足すと当たる", () => {
     const { workflows, caller } = real();
-    expect(triggerViolations(workflows, replaced(caller, "\non:\n", "\non:\n  push:\n"))).toEqual([`${CALLER_PATH}#on.push`]);
+    expect(triggerViolations(workflows, replacedWorkflow(caller, ["\non:\n", "\non:\n  push:\n"]))).toEqual([`${CALLER_PATH}#on.push`]);
   });
 });
 
@@ -679,11 +820,6 @@ describe("runCommandWords", () => {
 describe("secretWorkflowViolations・callerViolations", () => {
   const secret = () => loadWorkflowFile(ROOT, SECRET_WORKFLOW_PATH);
   const ci = () => loadWorkflowFile(ROOT, CI_PATH);
-  const broken = (base: LoadedWorkflow, from: string | RegExp, to: string): LoadedWorkflow => {
-    const text = base.text.replace(from, to);
-    if (text === base.text) throw new Error(`置き換える元が無い: ${String(from)}`);
-    return { ...base, text, doc: docOf(text) };
-  };
   const SCAN_STEP = "      - name: 秘密の規則を重ねて探す\n";
 
   it.each<[string, string | RegExp, string, string]>([
@@ -708,7 +844,7 @@ describe("secretWorkflowViolations・callerViolations", () => {
     ["pull_request_target を足す", "\non:\n", "\non:\n  pull_request_target:\n", "on"],
     ["必須の指定を変数にする", 'LEAK_CHECK_REQUIRE_PATTERN: "1"', "LEAK_CHECK_REQUIRE_PATTERN: ${{ vars.LEAK_CHECK_REQUIRE_PATTERN }}", "require"],
   ])("%s と、その印だけが出る", (_label, from, to, mark) => {
-    expect(secretWorkflowViolations(broken(secret(), from, to), ci())).toEqual([`${SECRET_WORKFLOW_PATH}#${mark}`]);
+    expect(secretWorkflowViolations(replacedWorkflow(secret(), [from, to]), ci())).toEqual([`${SECRET_WORKFLOW_PATH}#${mark}`]);
   });
 
   const caller = () => loadWorkflowFile(ROOT, CALLER_PATH);
@@ -718,7 +854,7 @@ describe("secretWorkflowViolations・callerViolations", () => {
     ["世代の確かめを外す", "    needs: generation\n", "", "needs"],
     ["世代の変数を読まない", "${{ vars.LEAK_CHECK_GENERATION }}", "1", "generation"],
   ])("見本で %s と当たる", (_label, from, to, mark) => {
-    expect(callerViolations(broken(caller(), from, to))).toContain(`${CALLER_PATH}#${mark}`);
+    expect(callerViolations(replacedWorkflow(caller(), [from, to]))).toContain(`${CALLER_PATH}#${mark}`);
   });
 });
 
@@ -815,6 +951,224 @@ describe("leakJobViolations・patternSecretReaders・actorConditions", () => {
   });
 });
 
+describe("e2e のシャードとまとめのジョブ・concurrency", () => {
+  const ci = () => loadWorkflowFile(ROOT, CI_PATH);
+  const MATRIX = "      matrix:\n        shard: [1, 2, 3]\n";
+  const SHARD_MATRIX_WORKFLOW = [
+    "on: pull_request",
+    "jobs:",
+    "  shard:",
+    "    runs-on: ubuntu-24.04",
+    "    strategy:",
+    "      matrix:",
+    "        n: [1, 2]",
+    "    steps:",
+    "      - run: x",
+    "",
+  ];
+
+  it("needsOf は文字列・配列を並びにそろえ、無ければ空", () => {
+    expect(needsOf({ needs: "a" })).toEqual(["a"]);
+    expect(needsOf({ needs: ["a", "b"] })).toEqual(["a", "b"]);
+    expect(needsOf({})).toEqual([]);
+    expect(needsOf(null)).toEqual([]);
+    expect(needsOf(undefined)).toEqual([]);
+  });
+
+  it("shardGroups は ci.yml の e2e-shard と e2e の 1 組を返し、matrix の無いワークフローは空", () => {
+    expect(shardGroups(ci().doc)).toEqual([{ shard: "e2e-shard", gate: "e2e" }]);
+    expect(shardGroups(docOf(CHECK_WORKFLOW))).toEqual([]);
+  });
+
+  it("shardGroups は、つなぐジョブが 0 か 2 つの matrix のジョブを返さない", () => {
+    const alone = docOf(SHARD_MATRIX_WORKFLOW.join("\n"));
+    expect(shardGroups(alone)).toEqual([]);
+    const two = docOf(
+      [...SHARD_MATRIX_WORKFLOW, "  a:", "    needs: shard", "    runs-on: ubuntu-24.04", "    steps:", "      - run: x", "  b:", "    needs: [shard]", "    runs-on: ubuntu-24.04", "    steps:", "      - run: x", ""].join("\n"),
+    );
+    expect(shardGroups(two)).toEqual([]);
+  });
+
+  it.each([
+    ["今のまま", []],
+    ["shard を 2 つにする", [[MATRIX, "      matrix:\n        shard: [1, 2]\n"]]],
+    ["shard を 4 つにする", [[MATRIX, "      matrix:\n        shard: [1, 2, 3, 4]\n"]]],
+  ] as [string, [string, string][]][])("%s でも、まとめのジョブの組の違反も e2e の組の違反も無い", (_label, replacements) => {
+    const changed = replacements.length === 0 ? ci() : ciWith(...replacements);
+    expect(shardGroupViolations(changed)).toEqual([]);
+    expect(e2eGateViolations(changed)).toEqual([]);
+    expect(shardGroupViolations({ path: "x.yml", text: CHECK_WORKFLOW, doc: docOf(CHECK_WORKFLOW) })).toEqual([]);
+  });
+
+  it.each<[string, [string | RegExp, string][], string[]]>([
+    ["まとめのジョブの if を消す", [["    if: ${{ always() }}\n", ""]], ["jobs.e2e#if"]],
+    ["まとめのジョブの if を !cancelled() にする", [["    if: ${{ always() }}\n", "    if: ${{ !cancelled() }}\n"]], ["jobs.e2e#if"]],
+    [
+      "判定を 2 番目の手順にする",
+      [["      - name: シャードの結果を判定する\n", "      - run: echo\n      - name: シャードの結果を判定する\n"]],
+      ["jobs.e2e#judge"],
+    ],
+    ["SHARD_RESULT を別のジョブの結果にする", [["SHARD_RESULT: ${{ needs.e2e-shard.result }}", "SHARD_RESULT: ${{ needs.e2e.result }}"]], ["jobs.e2e#judge"]],
+    [
+      "取り込みの手順に if を付ける",
+      [["      - name: シャードの成果物を取り込む\n", "      - name: シャードの成果物を取り込む\n        if: success()\n"]],
+      ["jobs.e2e#conditions"],
+    ],
+    [
+      "突き合わせの手順に continue-on-error を付ける",
+      [["      - name: 実行した件数を突き合わせる\n", "      - name: 実行した件数を突き合わせる\n        continue-on-error: true\n"]],
+      ["jobs.e2e#conditions"],
+    ],
+    ["まとめのジョブに continue-on-error を付ける", [["    needs: [e2e-shard]\n", "    needs: [e2e-shard]\n    continue-on-error: true\n"]], ["jobs.e2e#conditions"]],
+    ["fail-fast を消す", [["      fail-fast: false\n", ""]], ["jobs.e2e-shard#fail-fast"]],
+    ["fail-fast を true にする", [["      fail-fast: false\n", "      fail-fast: true\n"]], ["jobs.e2e-shard#fail-fast"]],
+    ["シャードに continue-on-error を付ける", [[/( {2}e2e-shard:\n)/, "$1    continue-on-error: true\n"]], ["jobs.e2e-shard#continue-on-error"]],
+    ["まとめのジョブの needs にほかのジョブを足す", [["    needs: [e2e-shard]\n", "    needs: [e2e-shard, synth]\n"]], ["jobs.e2e#needs"]],
+  ])("%s と、その印だけが出る（まとめのジョブの組）", (_label, replacements, expected) => {
+    expect(shardGroupViolations(ciWith(...replacements))).toEqual(expected);
+  });
+
+  it.each<[string, [string | RegExp, string][], string[]]>([
+    ["総数を 3 と書く", [["SHARD_TOTAL: ${{ strategy.job-total }}", "SHARD_TOTAL: 3"]], ["jobs.e2e-shard#total"]],
+    ["突き合わせの手順を外す", [["executed-tests-cli.ts", "other-cli.ts"]], ["jobs.e2e#executed"]],
+    ["集める手順の --all を外す", [["merge-timings-cli.ts --all --ci-run", "merge-timings-cli.ts --ci-run"]], ["jobs.e2e#timings"]],
+    ["集める手順を外す", [["merge-timings-cli.ts", "other-timings-cli.ts"]], ["jobs.e2e#timings"]],
+    ["まとめのジョブの needs を外す", [["    needs: [e2e-shard]\n", ""]], ["jobs.e2e#needs"]],
+  ])("%s と、その印だけが出る（e2e の組）", (_label, replacements, expected) => {
+    expect(e2eGateViolations(ciWith(...replacements))).toEqual(expected);
+  });
+
+  it("まとめのジョブの手順は、判定・取り込み・全体の一覧・件数の突き合わせ・33 組の確認の順に並ぶ", () => {
+    const steps = ci().doc.jobs?.e2e?.steps ?? [];
+    expect(steps[0]?.name).toBe(SHARD_JUDGE_STEP);
+    const runs = steps.map((step) => (typeof step.run === "string" ? step.run : ""));
+    const at = (word: string) => runs.findIndex((run) => run.includes(word));
+    expect(steps.findIndex((step) => typeof step.uses === "string" && step.uses.startsWith("actions/download-artifact@"))).toBeLessThan(at("--list --reporter=json"));
+    expect(at("--list --reporter=json")).toBeLessThan(at("executed-tests-cli.ts"));
+    expect(at("executed-tests-cli.ts")).toBeLessThan(at("merge-timings-cli.ts"));
+    expect(ci().doc.jobs?.e2e?.steps?.some((step) => step.run === "npx playwright install --with-deps chromium")).toBe(false);
+  });
+
+  it("シャードは成果物 e2e-shard-<番号> を上げ、まとめのジョブは e2e-shard-* を取り込む", () => {
+    const upload = (ci().doc.jobs?.["e2e-shard"]?.steps ?? []).find((step) => typeof step.uses === "string" && step.uses.startsWith("actions/upload-artifact@"));
+    expect(upload?.with?.name).toBe("e2e-shard-${{ matrix.shard }}");
+    expect(upload?.if).toBe("${{ !cancelled() }}");
+    const download = (ci().doc.jobs?.e2e?.steps ?? []).find((step) => typeof step.uses === "string" && step.uses.startsWith("actions/download-artifact@"));
+    expect(download?.with?.pattern).toBe("e2e-shard-*");
+  });
+
+  it.each([
+    ["failure", 1],
+    ["cancelled", 1],
+    ["skipped", 1],
+    ["", 1],
+  ])("判定の手順の run は、シャードの結果が %j のとき終了コード %i", (result, code) => {
+    const run = ci().doc.jobs?.e2e?.steps?.[0]?.run;
+    expect(typeof run).toBe("string");
+    expect(judgeStatus(run as string, result)).toBe(code);
+  });
+
+  it("判定の手順の run は、シャードの結果が success のときだけ終了コード 0", () => {
+    expect(judgeStatus(ci().doc.jobs?.e2e?.steps?.[0]?.run as string, "success")).toBe(0);
+  });
+
+  it("判定を != failure に変えた作り物は skipped を通してしまい、テストの値で違いが見える", () => {
+    expect(judgeStatus('[[ "$SHARD_RESULT" != "failure" ]]', "skipped")).toBe(0);
+  });
+
+  it("matrix のジョブを needs から外すと、行列の値つきの名前が必須のチェックに加わる", () => {
+    const changed = ciWith(["    needs: [e2e-shard]\n", ""]);
+    expect(pullRequestChecks([changed])).toContain("e2e-shard (行列の値つき)");
+    expect(pullRequestChecks([ci()])).not.toContain("e2e-shard (行列の値つき)");
+    expect(pullRequestChecks([ci()])).toContain("e2e");
+  });
+
+  it("concurrency は、今の ci.yml で違反が無い", () => {
+    expect(concurrencyViolations(ci())).toEqual([]);
+  });
+
+  it.each<[string, [string | RegExp, string][], string[]]>([
+    ["cancel-in-progress を消す", [["  cancel-in-progress: true\n", ""]], ["concurrency#cancel"]],
+    ["グループに github.run_id を足す", [["group: ci-${{ github.ref }}", "group: ci-${{ github.ref }}-${{ github.run_id }}"]], ["concurrency#group"]],
+    ["concurrency を消す", [[/concurrency:\n {2}group: .*\n {2}cancel-in-progress: true\n\n/, ""]], ["concurrency#group", "concurrency#cancel"]],
+  ])("%s と当たる", (_label, replacements, expected) => {
+    expect(concurrencyViolations(ciWith(...replacements))).toEqual(expected);
+  });
+});
+
+describe("integrationFiles・integrationJobs", () => {
+  const ci = (): LoadedWorkflow => loadWorkflowFile(ROOT, CI_PATH);
+
+  it("tools/test/ の結合のテストを、相対パスで並べ替えて返す", () => {
+    const files = integrationFiles(ROOT);
+    expect(files).toEqual([...files].sort());
+    expect(files).toContain("tools/test/leak-scan.integration.test.ts");
+    expect(files).toContain("tools/test/workflow-audit.integration.test.ts");
+    expect(files.every((file) => /^tools\/test\/[^/]+\.integration\.test\.ts$/.test(file))).toBe(true);
+  });
+
+  it("絞り込みの語を含むファイルだけを、その手順のジョブで実行する", () => {
+    expect(integrationJobs(ci(), "tools/test/leak-scan.integration.test.ts")).toEqual(["leak-check"]);
+    expect(integrationJobs(ci(), "tools/test/workflow-audit.integration.test.ts")).toEqual(["workflow-audit"]);
+  });
+
+  it("どの絞り込みにも当たらない名前のファイルは、どのジョブでも実行されない", () => {
+    expect(integrationJobs(ci(), "tools/test/other.integration.test.ts")).toEqual([]);
+    expect(integrationJobViolations(ci(), ["tools/test/other.integration.test.ts"])).toEqual([
+      "tools/test/other.integration.test.ts: []",
+    ]);
+  });
+
+  it("絞り込みの無い手順は、すべてのファイルを実行する", () => {
+    const all = ciWith(["npm run test:integration -- workflow-audit", "npm run test:integration"]);
+    expect(integrationJobs(all, "tools/test/other.integration.test.ts")).toEqual(["workflow-audit"]);
+  });
+
+  it("2 つのジョブが同じファイルを実行すると当たる", () => {
+    const twice = ciWith(["npm run test:integration -- workflow-audit", "npm run test:integration -- workflow-audit leak-scan"]);
+    expect(integrationJobs(twice, "tools/test/leak-scan.integration.test.ts")).toEqual(["leak-check", "workflow-audit"]);
+    expect(integrationJobViolations(twice, ["tools/test/leak-scan.integration.test.ts"])).toEqual([
+      "tools/test/leak-scan.integration.test.ts: [leak-check, workflow-audit]",
+    ]);
+  });
+
+  /** ジョブ `a` の 1 つの手順の `run:` を `run` にした作り物 */
+  const runWorkflow = (run: string): LoadedWorkflow => {
+    const text = `on: push\njobs:\n  a:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: ${JSON.stringify(run)}\n`;
+    return { path: "w.yml", text, doc: docOf(text) };
+  };
+  const FILE = "tools/test/leak-scan.integration.test.ts";
+
+  it.each([
+    ["絞り込みの無いコマンド", "npm run test:integration", true],
+    ["前後の空白を除いて比べる", "   npm run test:integration   ", true],
+    ["-- の後の絞り込みに当たる", "npm run test:integration -- leak-scan", true],
+    ["-- の後の絞り込みに当たらない", "npm run test:integration -- workflow-audit", false],
+    ["-- の無い絞り込みにも当たる", "npm run test:integration leak-scan", true],
+    ["-- の無い絞り込みに当たらない", "npm run test:integration workflow-audit", false],
+    ["-- だけは絞り込みが無い", "npm run test:integration --", true],
+    ["-- と空白だけは絞り込みが無い", "npm run test:integration --   ", true],
+    ["複数の絞り込みのどれかに当たる", "npm run test:integration -- other  leak-scan", true],
+    ["複数の絞り込みのどれにも当たらない", "npm run test:integration -- other workflow", false],
+    ["絞り込みはパスの部分文字列で当てる", "npm run test:integration -- tools/test/leak", true],
+    ["絞り込みは大文字と小文字を区別する", "npm run test:integration -- Leak-Scan", false],
+    ["コマンドの直後に空白が無い行は当たらない", "npm run test:integrationx", false],
+    ["別のコマンドの行は当たらない", "npm run test -- leak-scan", false],
+    ["行の途中のコマンドは当たらない", "cd x && npm run test:integration", false],
+    ["複数行の run のどれかの行で当たる", "echo a\n  npm run test:integration -- leak-scan\necho b", true],
+    ["複数行の run のどの行にも無ければ当たらない", "echo a\necho npm run test:integration", false],
+    ["-- の後の 2 つ目の -- は絞り込みの語になる", "npm run test:integration -- -- leak-scan", true],
+  ])("1 行の判定: %s", (_label, run, expected) => {
+    expect(integrationJobs(runWorkflow(run), FILE)).toEqual(expected ? ["a"] : []);
+  });
+
+  it("手順もジョブも無ければ、どのジョブも返さない", () => {
+    const text = "on: push\njobs:\n  a:\n    runs-on: ubuntu-24.04\n";
+    expect(integrationJobs({ path: "w.yml", text, doc: docOf(text) }, FILE)).toEqual([]);
+    expect(integrationJobs({ path: "w.yml", text: "", doc: {} as Workflow }, FILE)).toEqual([]);
+  });
+});
+
 describe("CI の定義", () => {
   const workflows = loadWorkflows(ROOT);
   const ci = workflows.find((workflow) => workflow.path === CI_PATH);
@@ -828,6 +1182,20 @@ describe("CI の定義", () => {
     const checks = pullRequestChecks(workflows);
     expect(new Set(checks)).toEqual(new Set(declared.ci.required_checks));
     expect(checks).toHaveLength(declared.ci.required_checks.length);
+  });
+
+  it("まとめのジョブの組と e2e の組が、失敗・取り消し・スキップを成功にしない形で、concurrency は新しい push で古い実行を取り消す", () => {
+    if (!ci) throw new Error("ci.yml を読めない");
+    expect(workflows.flatMap((workflow) => shardGroupViolations(workflow).map((mark) => `${workflow.path}#${mark}`))).toEqual([]);
+    expect(e2eGateViolations(ci)).toEqual([]);
+    expect(concurrencyViolations(ci)).toEqual([]);
+  });
+
+  it("結合のテストのファイルは、それぞれちょうど 1 つのジョブで実行される", () => {
+    if (!ci) throw new Error("ci.yml を読めない");
+    const files = integrationFiles(ROOT);
+    expect(files.length).toBeGreaterThan(0);
+    expect(integrationJobViolations(ci, files)).toEqual([]);
   });
 
   it("ジョブの名前がワークフローの間で重ならない", () => {
