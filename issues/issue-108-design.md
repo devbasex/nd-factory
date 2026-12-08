@@ -27,7 +27,7 @@ graph TD
 
 ## 文脈と制約
 
-- アプリのクライアントは、refresh token の回し（rotation）を使わず、refresh token の寿命をサインインから数える（要求仕様書の前提 1）
+- アプリのクライアントは refresh token のローテーション（rotation）を使わず、refresh token の寿命をサインインから数える（要求仕様書の前提 1）
 - Cognito の refresh token の寿命は 60 分から 10 年、access token の寿命は 5 分から 1 日の範囲で、access token は refresh token より長くできない（STD1・STD3）。この設計の値（30 日・15 分）はこの範囲に入る
 - DynamoDB の TTL は、期限より後、数日以内に行を削除する（STD2）。TTL は行を期限より早く消さないため、行を残す長さの下限だけを設計し、削除の遅れは上限として使わない。認証は行があれば `expire_at` によらず断つ（今のとおり）
 - スタック（`infra/`）はスキーマの正本（`@nd-factory/contracts`）に依存し、横断の部品（`@nd-factory/core`）には依存しない。core もスキーマの正本に依存する
