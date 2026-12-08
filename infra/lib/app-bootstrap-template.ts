@@ -487,10 +487,9 @@ export function restrictBootstrapTemplate(templateYaml: string, input: Bootstrap
   // 違う名前にすると、CLI は標準のテンプレートでの上書きを拒む
   variant.Default = "nd-factory app";
 
-  const principals = [
-    `arn:${input.partition}:iam::${input.account}:role/${deployRoleName(s, input.region)}`,
-    ...input.directRoleArns,
-  ];
+  // pipelineRoles の先頭が反映のプロジェクトのロール
+  const [deployProjectRole] = shapes.pipelineRoles;
+  const principals = [deployProjectRole!, ...input.directRoleArns];
   for (const id of ["DeploymentActionRole", "FilePublishingRole", "ImagePublishingRole"]) {
     restrictTrust(resource(template, id), id, principals);
   }
