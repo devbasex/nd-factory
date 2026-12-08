@@ -48,6 +48,23 @@ function onlyResource(template: Template, type: string): { id: string; props: Re
   return { id, props: r.Properties ?? {} };
 }
 
+type CacheBehavior = {
+  PathPattern?: string;
+  TargetOriginId: string;
+  ViewerProtocolPolicy: string;
+  FunctionAssociations?: { EventType: string; FunctionARN: unknown }[];
+};
+type DistributionConfig = {
+  DefaultCacheBehavior: CacheBehavior;
+  CacheBehaviors?: CacheBehavior[];
+  CustomErrorResponses?: unknown[];
+  Origins: { Id: string; OriginAccessControlId?: unknown }[];
+};
+
+function distributionConfig(template: Template): DistributionConfig {
+  return onlyResource(template, "AWS::CloudFront::Distribution").props.DistributionConfig as DistributionConfig;
+}
+
 describe("AppStack（client_id なし）", () => {
   let built: Built;
   beforeAll(() => {
@@ -173,6 +190,11 @@ describe("AppStack（client_id なし）", () => {
     built.template.hasResourceProperties("AWS::CloudFront::Distribution", {
       DistributionConfig: Match.objectLike({ DefaultRootObject: "index.html" }),
     });
+  });
+
+  it("配信の既定の振る舞いは HTTP を HTTPS へ転送する（#177 の受け入れ条件 14）", () => {
+    const config = distributionConfig(built.template);
+    expect(config.DefaultCacheBehavior.ViewerProtocolPolicy).toBe("redirect-to-https");
   });
 
   it("合成の出力に秘密の値が無い（器は自動で作る値の設定だけを持つ）", () => {
