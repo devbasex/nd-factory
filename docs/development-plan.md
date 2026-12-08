@@ -1,6 +1,6 @@
 # 全体の開発計画: 段 1 から順に、実際の運用に使える場面を届ける
 
-nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（段）の順に並べた計画である。読み手は、次に流す課題と、同時に流せる課題を決める人と AI である。段 1・2 は同時に 2 つまで、段 3〜5 は 1 つずつ流れる見込みである。2026-12-08 に持ち主の決定で、手元のマシンでの実行を段 4 から段 2 へ移し、ホステッドの実行と月間上限額を 5 段の後へ回した（[全体の設計の決定 189](design/decisions.md#決定-189-nd-factory-自身の開発に早く使うため手元のマシンでの実行を段-2-へ移しホステッドの実行と月間上限額を後の段階へ回す)）。
+nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（段）の順に並べた計画である。読み手は、次に流す課題と、同時に流せる課題を決める人と AI である。段 1・2 は同時に 2 つまで、段 3〜5 は 1 つずつ流れる見込みである。**最優先の目標は、nd-factory を使って nd-factory と devbasex/ai-plugins を、手元のマシン（macOS（Apple Silicon）・Windows の上の WSL2・EC2 などに設置した Linux）で開発できるようにすること（段 2 まで）である**（[全体の設計の決定 190](design/decisions.md#決定-190-nd-factory-と-ai-plugins-を手元のマシンで開発できるようにすることを最優先にし課金と費用の管理とホステッドを後に回す)）。2026-12-08 に持ち主の決定で、手元のマシンでの実行を段 4 から段 2 へ移し、ホステッドの実行と月間上限額を 5 段の後へ回した（[全体の設計の決定 189](design/decisions.md#決定-189-nd-factory-自身の開発に早く使うため手元のマシンでの実行を段-2-へ移しホステッドの実行と月間上限額を後の段階へ回す)）。
 
 この文書は「どの順で流すか」だけを持つ。段の名前と「実運用で使える」の条件は[全体の要求仕様書の提供の段階](requirements.md#提供の段階)が、どう作るかは[全体の設計](design/overview.md)と[全体の詳細設計](design/detail.md)が持つ。下の「段ごとの課題」の表は、nd-factory 全体の実装計画を兼ねる。この文書は [全体: 要求仕様書・設計書・詳細設計書・開発計画を現在の NDF の規則で作り直し、実運用で使える機能をできたものから提供する段を決める（#261）](https://github.com/devbasex/nd-factory/issues/261) で書いた。
 
@@ -64,6 +64,7 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 | 2 | `machine-design` | [#171](https://github.com/devbasex/nd-factory/issues/171) | 実行の文書: 手元のマシンの受け取りで返すもの（レーンの token か交換用トークンか）が、段の表と図で食い違う | 無し | infra<br>execution.md・machine.md | — |
 | 2 | `machine-design` | [#240](https://github.com/devbasex/nd-factory/issues/240) | 手元のマシンの守り: develop への push だけで署名つきの nd ランタイムが全マシンへ配られる経路を塞ぐ（#147 の残り） | 同じ作業 | 同じ作業 | — |
 | 2 | `machine-design` | [#250](https://github.com/devbasex/nd-factory/issues/250) | 手元のマシンの設計: 外部の調査の LIB164・LIB165 の出典に URL が無い（#147 の受け入れ条件 4） | 同じ作業 | 同じ作業 | — |
+| 2 | `machine-design` | [#374](https://github.com/devbasex/nd-factory/issues/374) | 手元のマシン: macOS（Apple Silicon）・Windows の WSL2・EC2 などの Linux（x86_64 と arm64）でレーンを回せる（決定 162・87 の見直し） | 同じ作業 | 同じ作業 | 2026-12-08 に足した（決定 190） |
 | 2 | `machine` | [#7](https://github.com/devbasex/nd-factory/issues/7) | 手元のマシン: 利用者のマシンを登録し、nd ランタイムがレーンを受けて動かせる | `execution`、`machine-design` | contracts・api・web・nd-runtime・infra | 2026-12-08 に段 4 から移した（[決定 189](design/decisions.md#決定-189-nd-factory-自身の開発に早く使うため手元のマシンでの実行を段-2-へ移しホステッドの実行と月間上限額を後の段階へ回す)） |
 | 2 | `answer-bar` | [#273](https://github.com/devbasex/nd-factory/issues/273) | 画面: スマートフォンの幅で、固定した答えの帯がフォーカスした要素を隠す恐れがある（WCAG 2.4.11） | 無し | web | — |
 | 2 | `material-url` | [#175](https://github.com/devbasex/nd-factory/issues/175) | 承認資料: コードの中の設定値（KEY=https://…）に書いた署名つき URL が、URL の検査を通らずに承認資料に残る | `execution` | runner<br>execution.md | — |
