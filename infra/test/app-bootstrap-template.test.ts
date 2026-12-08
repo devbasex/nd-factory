@@ -606,3 +606,118 @@ describe("restrictBootstrapTemplate", () => {
     expect(() => restrictBootstrapTemplate(JSON.stringify(standard), INPUT)).toThrow(/51200/);
   });
 });
+
+// lookup のロールと反映のロールのインラインの方針の取り出し。方針がちょうど 1 つかの確かめと、文の書き換えの結果を固定する
+describe("restrictBootstrapTemplate のインラインの方針", () => {
+  type InlinePolicy = { PolicyName?: string; PolicyDocument: Doc };
+  const standard = () => parse(STANDARD) as BootstrapTemplate;
+  const policiesOf = (t: BootstrapTemplate, id: string) => t.Resources[id]!.Properties.Policies as InlinePolicy[] | undefined;
+  const restrictWith = (mutate: (t: BootstrapTemplate) => void) => {
+    const t = standard();
+    mutate(t);
+    return () => restrictBootstrapTemplate(JSON.stringify(t), INPUT);
+  };
+  const VERSION_PARAM = `arn:aws:ssm:us-west-2:${FAKE_ACCOUNT}:parameter/cdk-bootstrap/${QUALIFIER}/version`;
+
+  it("lookup のロールは、標準の拒否の文を先に残し、読み取りの 2 つの文を後ろに足す", () => {
+    const original = policiesOf(standard(), "LookupRole")!;
+    const restricted = JSON.parse(restrictBootstrapTemplate(STANDARD, INPUT)) as BootstrapTemplate;
+    const policies = policiesOf(restricted, "LookupRole")!;
+    expect(policies).toHaveLength(1);
+    expect(policies[0]!.PolicyName).toBe(original[0]!.PolicyName);
+    expect(policies[0]!.PolicyDocument.Version).toBe(original[0]!.PolicyDocument.Version);
+    expect(policies[0]!.PolicyDocument.Statement).toEqual([
+      ...original[0]!.PolicyDocument.Statement,
+      { Sid: "NdReadAppStack", Effect: "Allow", Action: ["cloudformation:DescribeStacks", "cloudformation:GetTemplate"], Resource: APP_STACK },
+      { Sid: "NdReadBootstrapVersion", Effect: "Allow", Action: "ssm:GetParameter", Resource: [VERSION_PARAM] },
+    ]);
+    expect(restricted.Resources.LookupRole!.Properties).not.toHaveProperty("ManagedPolicyArns");
+  });
+
+  it("lookup のロールの拒否の文が無くても、読み取りの 2 つの文だけを持つ方針にする", () => {
+    const t = standard();
+    policiesOf(t, "LookupRole")![0]!.PolicyDocument.Statement = [];
+    const restricted = JSON.parse(restrictBootstrapTemplate(JSON.stringify(t), INPUT)) as BootstrapTemplate;
+    expect(policiesOf(restricted, "LookupRole")![0]!.PolicyDocument.Statement.map((s) => s.Sid)).toEqual([
+      "NdReadAppStack",
+      "NdReadBootstrapVersion",
+    ]);
+  });
+
+  it("lookup のロールの拒否の文が複数でも、すべて残す", () => {
+    const t = standard();
+    const extra: Statement = { Sid: "MoreDeny", Effect: "Deny", Action: "s3:GetObject", Resource: "*" };
+    policiesOf(t, "LookupRole")![0]!.PolicyDocument.Statement.push(extra);
+    const restricted = JSON.parse(restrictBootstrapTemplate(JSON.stringify(t), INPUT)) as BootstrapTemplate;
+    expect(policiesOf(restricted, "LookupRole")![0]!.PolicyDocument.Statement.map((s) => s.Sid)).toEqual([
+      "DontReadSecrets",
+      "MoreDeny",
+      "NdReadAppStack",
+      "NdReadBootstrapVersion",
+    ]);
+  });
+
+  it("反映のロールの方針は 1 つのまま、名前と版を保つ", () => {
+    const original = policiesOf(standard(), "DeploymentActionRole")!;
+    const restricted = JSON.parse(restrictBootstrapTemplate(STANDARD, INPUT)) as BootstrapTemplate;
+    const policies = policiesOf(restricted, "DeploymentActionRole")!;
+    expect(policies).toHaveLength(1);
+    expect(policies[0]!.PolicyName).toBe(original[0]!.PolicyName);
+    expect(policies[0]!.PolicyDocument.Version).toBe(original[0]!.PolicyDocument.Version);
+  });
+
+  it.each([
+    ["方針が無い", (t: BootstrapTemplate) => {
+      delete t.Resources.LookupRole!.Properties.Policies;
+    }],
+    ["方針が空", (t: BootstrapTemplate) => {
+      t.Resources.LookupRole!.Properties.Policies = [];
+    }],
+    ["方針が 2 つ", (t: BootstrapTemplate) => {
+      const policies = policiesOf(t, "LookupRole")!;
+      policies.push(structuredClone(policies[0]!));
+    }],
+    ["方針に文の並びが無い", (t: BootstrapTemplate) => {
+      delete (policiesOf(t, "LookupRole")![0]!.PolicyDocument as Partial<Doc>).Statement;
+    }],
+    ["許可の文がある", (t: BootstrapTemplate) => {
+      policiesOf(t, "LookupRole")![0]!.PolicyDocument.Statement.push({ Effect: "Allow", Action: "s3:GetObject", Resource: "*" });
+    }],
+  ])("lookup のロールの%sテンプレートは、インラインの方針の例外にする", (_name, mutate) => {
+    expect(restrictWith(mutate)).toThrow(/lookup のロールのインラインの方針/);
+  });
+
+  it.each([
+    ["が無い", (t: BootstrapTemplate) => {
+      delete t.Resources.LookupRole!.Properties.ManagedPolicyArns;
+    }],
+    ["に別の方針が足された", (t: BootstrapTemplate) => {
+      (t.Resources.LookupRole!.Properties.ManagedPolicyArns as unknown[]).push("arn:aws:iam::aws:policy/AdministratorAccess");
+    }],
+  ])("lookup のロールの管理ポリシー%sテンプレートは例外にする", (_name, mutate) => {
+    expect(restrictWith(mutate)).toThrow(/lookup のロールの管理ポリシー/);
+  });
+
+  it.each([
+    ["方針が無い", (t: BootstrapTemplate) => {
+      delete t.Resources.DeploymentActionRole!.Properties.Policies;
+    }],
+    ["方針が空", (t: BootstrapTemplate) => {
+      t.Resources.DeploymentActionRole!.Properties.Policies = [];
+    }],
+    ["方針が 2 つ", (t: BootstrapTemplate) => {
+      const policies = policiesOf(t, "DeploymentActionRole")!;
+      policies.push(structuredClone(policies[0]!));
+    }],
+  ])("反映のロールの%sテンプレートは、方針が 1 つでない例外にする", (_name, mutate) => {
+    expect(restrictWith(mutate)).toThrow(/反映のロールのインラインの方針が 1 つでない/);
+  });
+
+  it("反映のロールの方針の確かめより先に、lookup のロールの方針を確かめる", () => {
+    const run = restrictWith((t) => {
+      delete t.Resources.LookupRole!.Properties.Policies;
+      delete t.Resources.DeploymentActionRole!.Properties.Policies;
+    });
+    expect(run).toThrow(/lookup のロールのインラインの方針/);
+  });
+});
