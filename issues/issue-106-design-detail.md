@@ -1,6 +1,6 @@
 # ログインの外し: Cognito を呼ぶ前に外しの予約を取れる部品の詳細設計（#106）
 
-設計書は [issue-106-design.md](./issue-106-design.md)（決定・不変条件・処理の流れ・テスト設計の正）。この文書は、#106 の実装の Pull Request が触るファイルと関数だけを書く。
+設計書は [issue-106-design.md](./issue-106-design.md)（決定・不変条件・処理の流れ・テスト設計の正）。この文書は、#106 の実装の Pull Request が触るファイルと関数だけを書く。「外しの予約」は、ログインを外す要求が Cognito を呼ぶ前に、利用者ごとに 1 つだけ取る行である（設計書の「用語」）。#4 は、ログインの外しなどのハンドラーと画面を実装する課題である。
 
 ## モジュールマップ
 
@@ -30,7 +30,7 @@ docs/glossary.md、docs/glossary/{glossary.json,identity.md}
 issues/issue-4-requirements.md
 ```
 
-依存の向き: `infra` と `packages/core` が `packages/contracts` を読む。`packages/contracts` はどちらも読まず、`infra` は `packages/core` を読まない。`core` の中は `dispatch` が `idempotency` を読む向きだけで、循環は無い。
+この変更の後の依存の向き: `infra` と `packages/core` が `packages/contracts` を読む。`packages/contracts` はどちらも読まず、`infra` は `packages/core` を読まない。`core` の中は `dispatch` が `idempotency` を読む向きだけで、循環は無い。
 
 分け方の理由: 関数のタイムアウトはスタックと core の両方が読むため、スキーマの正本の独立したファイルに置く（決定 5）。借りの長さの定数は、同じタイムアウトから導く `IDEMPOTENCY_LEASE_MS` と並べて `idempotency.ts` に置く。テストが 2 つの定数を同じ場所で確かめられ、#4 のハンドラーは公開済みのパス `@nd-factory/core/idempotency` から読める。
 
@@ -57,7 +57,7 @@ issues/issue-4-requirements.md
 
 満たす決定: 決定 1・2・3、受け入れ条件 2・10・11
 
-分け方の理由: 行の形は決定 1 のとおり利用者の行と分ける。この行は引き継ぎと延長で書き換える。そのため、行の書き手の決まり（[contracts-and-core.md](../docs/specifications/contracts-and-core.md) の決定 2）に従って、上書きの行（`overwriteRow`。`version` と `incarnation` を持つ）にする。
+分け方の理由: 行の形は決定 1 のとおり利用者の行と分ける。この行は、引き継ぎ（実行の借りの期限の後に、別の実行が借りを取ること）と、延長（同じ実行の ID の確定の組み直しが `lease_until` を延ばすこと）で書き換える。そのため、行の書き手の決まり（[contracts-and-core.md](../docs/specifications/contracts-and-core.md) の決定 2）に従って、上書きの行（`overwriteRow`。`version` と `incarnation` を持つ）にする。
 
 ### 関数の仕様
 
@@ -67,7 +67,7 @@ issues/issue-4-requirements.md
 
 形と定義は次のとおりである。
 
-- `loginDeleteRow`: `overwriteRow(1, …)`。列は `user_id`・`idp`・`subject`・`cognito_sub`・`reserved_at`・`attempt_id`・`lease_key`・`lease_until`。時刻の 2 列は `utcDateTime`、`attempt_id` と `lease_key` は `uuid`。`expire_at` は持たない（L5）
+- `loginDeleteRow`: `overwriteRow(1, …)`。列は `user_id`・`idp`・`subject`・`cognito_sub`・`reserved_at`・`attempt_id`・`lease_key`・`lease_until`。時刻の 2 列は `utcDateTime`、`attempt_id` と `lease_key` は `uuid`。`expire_at` は持たない（設計書の不変条件 L5。予約の行は外しの確定のトランザクションでだけ消える）
 - `loginDeleteCodec`: `rowCodec` で作る。前の版の行が無いため `repair` を指定しない
 - `tables.ts`: `{ name: "login_delete", skPattern: /^LOGIN_DELETE$/, codec: loginDeleteCodec, writes: "overwrite" }`
 - `operations/users.ts`: `logins.delete` の `reasons` に `{ code: "login_delete_in_progress", status: 409, when: "always" }` を足す。`users.get` の結果のログインに `delete_pending: z.boolean()`（必須）を足し、今の見本には `false` を書く。`npm run generate` で生成物を作り直す
@@ -104,7 +104,7 @@ issues/issue-4-requirements.md
 
 満たす決定: 決定 1・2、受け入れ条件 1・5・6・12
 
-分け方の理由: 予約の件の中身はハンドラー（#4）が組み、`dispatch` は「要求元の 2 件と一緒に打ち、どれが外れたかを返す」だけを持つ（決定 1）。同じ行の件を 1 件にまとめる規則は、既存の確定の組み立て（`compose`）が持つため、その部分を `mergeByRow` に取り出して両方が使う。引数なしの呼び出しは戻り値の型も今のまま（`boolean`）にするため、型を 2 つの呼び方の重ね合わせにする。戻り値を 1 つのオブジェクトにそろえると、`if (!(await ctx.checkRequester()))` と書いた呼び出しが型検査を通ったまま、外れを通してしまう。
+分け方の理由: 予約の件の中身はハンドラー（#4）が組み、`dispatch` は「要求元の 2 件（要求を送ったセッションの対応の行と取り消しの行の照合）と一緒に打ち、どれが外れたかを返す」だけを持つ（決定 1）。同じ行の件を 1 件にまとめる規則は、既存の確定の組み立て（`compose`）が持つため、その部分を `mergeByRow` に取り出して両方が使う。引数なしの呼び出しは戻り値の型も今のまま（`boolean`）にするため、型を 2 つの呼び方の重ね合わせにする。戻り値を 1 つのオブジェクトにそろえると、`if (!(await ctx.checkRequester()))` と書いた呼び出しが型検査を通ったまま、外れを通してしまう。
 
 ### 関数の仕様
 
@@ -170,7 +170,7 @@ export type RequesterVerdict =
 
 満たす決定: 決定 4、受け入れ条件 3・4
 
-分け方の理由: 実行の ID は、同じアイテムの組み直しで同じ値にする（決定 4）。そのため `prepare` が 1 回作り、`Handled` に持たせて、呼び直しは `handle` の引数で受ける。`handle` の中で作ると呼び直しのたびに値が変わる。確定しない戻り値は、要求元の照合の外れと同じ「アイテムの失敗を返し、何も書かない」経路なので、`handle` の同じ場所で扱う。
+分け方の理由: 実行の ID は、同じアイテムの確定の組み直し（確定のトランザクションが利用者の行の `version` の外れで失敗したとき、`dispatch` が同じ実行の中でハンドラーを呼び直すこと）で同じ値にする（決定 4）。そのため `prepare` が 1 回作り、`Handled` に持たせて、呼び直しは `handle` の引数で受ける。`handle` の中で作ると呼び直しのたびに値が変わる。確定しない戻り値は、要求元の照合の外れと同じ「アイテムの失敗を返し、何も書かない」経路なので、`handle` の同じ場所で扱う。
 
 ### 関数の仕様
 
@@ -194,7 +194,7 @@ export type RequesterVerdict =
 | 戻り値の `unsettled` が `true` | 409 `in_progress`。`result`・`writes`・`conflicts` は読まず、形も照らさない |
 | ほか | 今のとおり `checkOutput` を通して `Handled` |
 
-`unsettled` の戻り値は `Handled` にならないため、状態の書き込み・アイテムの記録の行・冪等キーの済みの行を書かず、冪等キーの借りも手放さない。全部か無かの操作では、ほかのアイテムの失敗と同じく扱われ、借りは今の決まりで手放される。`unsettled` を返すのは全部か無かでない `logins.delete` だけである。
+この変更の後、`unsettled` の戻り値は `Handled` にならない。そのため、状態の書き込み・アイテムの記録の行・冪等キーの済みの行を書かず、冪等キーの借りも手放さない。全部か無かの操作では、今の決まりのとおり、ほかのアイテムの失敗と同じく扱われ、借りは手放される。この設計で `unsettled` を返すのは、全部か無かでない `logins.delete`（#4 が実装する）だけである。
 
 ### 異常系の処理
 

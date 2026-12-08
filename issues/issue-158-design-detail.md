@@ -31,7 +31,7 @@ issues/issue-4-requirements.md
 | パス | 種類 | 役割 1 文 | 依存する先 | クラスまたはモジュール | メソッドと最上位の関数 |
 | --- | --- | --- | --- | --- | --- |
 | `packages/contracts/src/operation.ts` | 変更 | 操作の定義が、結果の照会を表す項目の名前を持つ | `reasons` | `operation` | `defineOperation`（変更）、型 `OperationInput`・`OperationDef`（変更） |
-| `packages/contracts/src/operations/marks.ts` | 変更 | 表の行の形からその名前を渡せるようにする | `operation` | `marks` | 型 `OperationShape`（変更） |
+| `packages/contracts/src/operations/marks.ts` | 変更 | 操作の一覧の表（`operations/*.ts` の定義）の行が、アイテムの形と一緒にその名前を渡せるようにする | `operation` | `marks` | 型 `OperationShape`（変更） |
 | `packages/contracts/src/operations/users.ts` | 変更 | `logins.delete` に項目 `result_only`・理由のコード・項目の名前を足す | `marks` | `operations/users` | — |
 | `packages/core/src/idempotency.ts` | 変更 | 借りを取らずに冪等キーの行を読む | `db`・`contracts` の行の定義 | `idempotency` | `readIdempotency`（新設） |
 | `packages/core/src/dispatch/dispatch.ts` | 変更 | 結果の照会のアイテムを、ハンドラーを呼ばずに答える | `idempotency` | `dispatch` | `lookUpResult`（新設）、`prepare`（変更） |
@@ -66,8 +66,8 @@ issues/issue-4-requirements.md
 
 | 関数 | 失敗 | 原因 | 検出する場所 | 扱い | 利用者に見える出力と終了コード | 後始末と再実行の可否 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `defineOperation` | 冪等キーを持たない操作が項目の名前を宣言した | 表の行の誤り | `defineOperation` | `fail` で投げる（モジュールの読み込みで落ちる） | 利用者には届かない。テストと生成が落ちる | 定義を直す |
-| `defineOperation` | 宣言した名前の項目がアイテムの形に無い | 表の行の誤り | `defineOperation`（`schemasAt`。形が未定なら照らさない） | 同上 | 同上 | 同上 |
+| `defineOperation` | 冪等キーを持たない操作が項目の名前を宣言した | 操作の一覧の表の行の誤り | `defineOperation` | `fail` で投げる（モジュールの読み込みで落ちる） | 利用者には届かない。テストと生成が落ちる | 定義を直す |
+| `defineOperation` | 宣言した名前の項目がアイテムの形に無い | 操作の一覧の表の行の誤り | `defineOperation`（`schemasAt`。形が未定なら照らさない） | 同上 | 同上 | 同上 |
 
 ### 単体テストの観点
 
@@ -162,7 +162,7 @@ export type IdempotencyLookup =
 3. その項目が `true` なら `lookUpResult` の戻り値を返す。借りを取らず、`c.taken` に足さず、`handle` を呼ばない（K1）
 4. ほかは今のとおり `claimIdempotency` へ進む
 
-本文の「同じ対象の重なり」の検査（`bodyFaultOf`）は変えない。同じ要求に照会と照会でないアイテムが並んでも、照会は外しを起こさない。
+要求の本文で同じ対象のアイテムの重なりを見る検査（`bodyFaultOf`）は変えない。同じ要求に照会と照会でないアイテムが並んでも、照会は外しを起こさないため、この検査を変える必要は無い。
 
 ### 分岐の条件と結果
 
@@ -192,7 +192,7 @@ export type IdempotencyLookup =
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
-| `prepare`・`lookUpResult` | 1 回目の後の照会が同じ結果を返し、ハンドラーを呼ばない。保存した 409 の失敗もそのまま返す | 行が無い・借りの期限の後・保持期限の後は 409 `result_unknown` で、冪等キーの行と状態の行を書かず、要約の行だけを書く。借りの期限の前は 409 `in_progress` | 対象の違う照会は 422。表の失敗は 503。`result_only` の無い要求は今のテストのまま実行される |
+| `prepare`・`lookUpResult` | 1 回目の後の照会が同じ結果を返し、ハンドラーを呼ばない。保存した 409 の失敗もそのまま返す | 行が無い・借りの期限の後・保持期限の後は 409 `result_unknown` で、冪等キーの行と状態の行（利用者・ログイン・対応の行）を書かず、要求の要約の行だけを書く。借りの期限の前は 409 `in_progress` | 対象の違う照会は 422。表の失敗は 503。`result_only` の無い要求は今のテストのまま実行される |
 
 ## 画面の外しの手順と、API の文書
 

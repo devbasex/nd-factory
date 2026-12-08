@@ -114,7 +114,7 @@ graph TD
 | 条件 1 | 時計を注入し、サインインの直後に取り消したセッションで、猶予の終わりの 1 秒前に送り直すと、1 回目と同じ取り消しの時刻が返る | ハンドラーが別の長さで `expire_at` を書く | #4（`sessions.delete` のハンドラーの単体テスト） |
 | 条件 2 | `SESSION_REVOKED_KEEP_MS` が、refresh token の寿命・access token の寿命・猶予の和（60 日 15 分）以上である | 和に猶予を入れない | #108（`packages/core/test/auth.test.ts`） |
 | 条件 3 | 2 つの定数の説明とデータの文書の「残す長さ」の行が、行を残す長さは猶予を含むことを書く（文書のレビュー） | 文書の片方だけを直す | #108（実装の Pull Request のレビュー） |
-| 条件 4 | 詳細設計の単体テストの観点に、猶予の 1 秒前の送り直しが 1 回目と同じ取り消しの時刻を返すことがある | 観点を書かない | #108（実装の Pull Request のレビュー） |
+| 条件 4 | 詳細設計の単体テストの観点に、「猶予の終わり（最後の access token の期限に猶予を足した時刻）の 1 秒前の送り直しが、1 回目と同じ取り消しの時刻を返す」が載っている | 観点を書かない | #108（実装の Pull Request のレビュー） |
 | 条件 5（退行） | 猶予を過ぎた token のサインアウトが 401 `unauthorized` のまま。取り消しの行があるセッションのサインアウト以外の操作が 401 `session_ended` のまま | 行を残す長さの変更で認証の分岐が変わる | #108（`packages/core/test/auth.test.ts` の既存のテストが通り続ける） |
 | 条件 6 | 合成した結果のすべての `AWS::Cognito::UserPoolClient` の access token と refresh token の寿命が、単位で換算して 2 つの定数と同じである | 画面のクライアントの寿命の指定を外す・寿命を指定しないクライアントを足す・定数と違う値を書く | #108（`infra/test/app-stack-login.test.ts`） |
 | 決定 2 | `SESSION_REVOKED_KEEP_MS` が、`REFRESH_TOKEN_LIFETIME_MS`・`ACCESS_TOKEN_LIFETIME_MS`・`SESSION_DELETE_EXPIRED_GRACE_MS`・`SESSION_REVOKED_KEEP_MARGIN_MS` の和である | 61 日の数の値を書く | #108（`packages/core/test/auth.test.ts`） |
@@ -130,10 +130,10 @@ graph TD
 | `packages/core/src/auth/authenticate.ts` | 猶予の定数 `SESSION_DELETE_EXPIRED_GRACE_MS` の隣に、`SESSION_REVOKED_KEEP_MARGIN_MS`（86,400,000）と `SESSION_REVOKED_KEEP_MS`（2 つの寿命・猶予・余裕の和。5,271,300,000）を公開の定数で置く。猶予の定数の値と認証の分岐は変えない | 1・2 |
 | `packages/contracts/src/rows/users.ts` | 取り消しの行の `expire_at` のコメントに、定数の置き場所（`packages/core/src/auth/authenticate.ts`）と、長さが猶予を含むことを書く。これまでのコメントは、まだコードに無い定数を名前で指すだけだった。行の形は変えない | 1 |
 | `infra/lib/app-stack.ts` | `userPool.addClient("WebClient", …)` に `accessTokenValidity: Duration.millis(ACCESS_TOKEN_LIFETIME_MS)` と `refreshTokenValidity: Duration.millis(REFRESH_TOKEN_LIFETIME_MS)` を足す。定数は `@nd-factory/contracts/tokens` から読む | 3 |
-| `packages/core/test/auth.test.ts` | 「テスト設計」の担当が #108 の行のうち、定数の値と和の関係を確かめる | 1・2 |
+| `packages/core/test/auth.test.ts` | 「テスト設計」の表で担当の列が #108 の行のうち、定数の値と和の関係を確かめる | 1・2 |
 | `infra/test/app-stack-login.test.ts` | 合成したすべての `AWS::Cognito::UserPoolClient` の 2 つの寿命を、`TokenValidityUnits` の単位で換算して定数と比べる。今のテストはクライアントのプロパティの全体を比べるため、期待値（`clientProps`）にも寿命と単位を足す | 3 |
-| `docs/design/data.md`・`docs/design/detail.md`・`docs/design/platform.md` | 「影響と危険」の全体の設計の文書の行のとおり。詳細設計の単体テストの観点に、猶予の 1 秒前の送り直しが 1 回目と同じ取り消しの時刻を返すことを足す | 1〜3 |
-| `issues/issue-4-requirements.md` | 「設計の結果」の下の #4 の受け入れ条件を足す | 1・2 |
+| `docs/design/data.md`・`docs/design/detail.md`・`docs/design/platform.md` | 「影響と危険」の全体の設計の文書の行のとおり。詳細設計の単体テストの観点に、猶予の終わりの 1 秒前の送り直しが 1 回目と同じ取り消しの時刻を返すことを足す | 1〜3 |
+| `issues/issue-4-requirements.md` | この文書の「設計の結果」の表の後に書いた #4 の受け入れ条件を、#4 の要求仕様書に足す | 1・2 |
 
 ## 設計の結果
 
@@ -146,7 +146,7 @@ graph TD
 | #108 | 実装する | — | `docs/design/data.md`、`docs/design/detail.md`、`docs/design/platform.md`、`issues/issue-4-requirements.md`、`packages/contracts/src/tokens.ts`、`packages/core/src/auth/authenticate.ts`、`packages/core/test/auth.test.ts`、`packages/contracts/src/rows/users.ts`、`infra/lib/app-stack.ts`、`infra/test/app-stack-login.test.ts` |
 | #4 | 実装する（この設計に沿う部分） | — | `sessions.delete` のハンドラーとそのテスト。取り消しの行の `expire_at` を `SESSION_REVOKED_KEEP_MS` で書く。ファイルは #4 の設計で決める |
 
-#4 の要求仕様書（`issues/issue-4-requirements.md`）には、`sessions.delete` が `expire_at` を `SESSION_REVOKED_KEEP_MS` で書くこと（テスト設計の担当が #4 の 2 行）を、#108 の実装の Pull Request で受け入れ条件として足す。
+#4 の要求仕様書（`issues/issue-4-requirements.md`）には、`sessions.delete` が `expire_at` を `SESSION_REVOKED_KEEP_MS` で書くこと（「テスト設計」の表で担当の列が #4 の 2 行）を、#108 の実装の Pull Request で受け入れ条件として足す。
 
 ## 外部の調査
 
