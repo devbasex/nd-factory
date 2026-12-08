@@ -104,6 +104,14 @@ describe("appResourceNames", () => {
       budget: "acme-test-budget",
     });
   });
+
+  it("書き換えの関数の名前は <prefix>-<environment>- で始まり、最長でも 64 文字に収まる（#177 の受け入れ条件 13）", () => {
+    expect(appResourceNames(BASE_SETTINGS).webRewriteFunction).toBe("acme-test-web-rewrite");
+    const longest = { prefix: "a".repeat(20), environment: "b".repeat(10) };
+    const name = appResourceNames(longest).webRewriteFunction;
+    expect(name.startsWith(`${longest.prefix}-${longest.environment}-`)).toBe(true);
+    expect(name.length).toBeLessThanOrEqual(64);
+  });
 });
 
 describe("applyTags", () => {

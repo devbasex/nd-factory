@@ -62,6 +62,7 @@ export function appResourceNames(s: Naming) {
     webClient: resourceName(s, "web"),
     webOriginAccess: resourceName(s, "web"),
     distributionComment: resourceName(s, "web"),
+    webRewriteFunction: resourceName(s, "web-rewrite"),
     usersTable: resourceName(s, "accounts"),
     usersFunction: resourceName(s, "users-api"),
     api: resourceName(s, "api"),

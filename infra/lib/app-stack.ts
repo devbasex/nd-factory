@@ -4,7 +4,16 @@ import { CfnOutput, Duration, Fn, RemovalPolicy, SecretValue, Stack, type StackP
 import { CorsHttpMethod, HttpApi, HttpMethod } from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpJwtAuthorizer } from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
-import { Distribution, PriceClass, S3OriginAccessControl, ViewerProtocolPolicy } from "aws-cdk-lib/aws-cloudfront";
+import {
+  Function as CloudFrontFunction,
+  Distribution,
+  FunctionCode,
+  FunctionEventType,
+  FunctionRuntime,
+  PriceClass,
+  S3OriginAccessControl,
+  ViewerProtocolPolicy,
+} from "aws-cdk-lib/aws-cloudfront";
 import { S3BucketOrigin } from "aws-cdk-lib/aws-cloudfront-origins";
 import {
   OAuthScope,
@@ -26,6 +35,7 @@ import { appResourceNames, applyTags, loginDomainUrl, secretName } from "./namin
 import { Network } from "./network.ts";
 import { ProgressDb } from "./progress-db.ts";
 import { TaskPlatform } from "./tasks.ts";
+import { WEB_REWRITE_CODE } from "./web-rewrite.ts";
 
 // アプリのスタック: 利用者プール・画面の配信・API・利用者の表・画面の設定の値と、
 // ネットワーク・進行表の DB・DB の用意の関数・ECS のクラスタ・費用の見張り。
@@ -95,13 +105,28 @@ export class AppStack extends Stack {
       removalPolicy: RemovalPolicy.RETAIN,
     });
     const oac = new S3OriginAccessControl(this, "WebOriginAccess", { originAccessControlName: names.webOriginAccess });
+    const webBucketOrigin = S3BucketOrigin.withOriginAccessControl(webBucket, { originAccessControl: oac });
+    // 画面のルート（path の最後の区切りに . が無い）を /index.html に書き換える関数（決定 141・#177）
+    const webRewrite = new CloudFrontFunction(this, "WebRewrite", {
+      functionName: names.webRewriteFunction,
+      code: FunctionCode.fromInline(WEB_REWRITE_CODE),
+      runtime: FunctionRuntime.JS_2_0,
+      autoPublish: true,
+    });
+    // 403・404 を index.html に差し替えるエラーレスポンスは置かない。無い設定のファイルや成果物まで HTML の 200 で返すと、
+    // 配信の失敗が隠れるため（決定 141）
     const distribution = new Distribution(this, "WebDistribution", {
       comment: names.distributionComment,
       defaultRootObject: "index.html",
       priceClass: PriceClass.PRICE_CLASS_100,
       defaultBehavior: {
-        origin: S3BucketOrigin.withOriginAccessControl(webBucket, { originAccessControl: oac }),
+        origin: webBucketOrigin,
         viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+        functionAssociations: [{ function: webRewrite, eventType: FunctionEventType.VIEWER_REQUEST }],
+      },
+      // 画面のビルドの成果物は関数を動かさない。無いファイルは 403 のまま返す
+      additionalBehaviors: {
+        "/assets/*": { origin: webBucketOrigin, viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS },
       },
     });
     const webOrigin = `https://${distribution.distributionDomainName}`;

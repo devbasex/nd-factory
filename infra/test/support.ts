@@ -240,6 +240,7 @@ const NAME_KEYS: Record<string, string> = {
   "AWS::ApiGatewayV2::Api": "Name",
   "AWS::ApiGatewayV2::Authorizer": "Name",
   "AWS::CloudFront::OriginAccessControl": "OriginAccessControlConfig.Name",
+  "AWS::CloudFront::Function": "Name",
   "AWS::S3::Bucket": "BucketName",
   "AWS::CodePipeline::Pipeline": "Name",
   "AWS::CodeBuild::Project": "Name",

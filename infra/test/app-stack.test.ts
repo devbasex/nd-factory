@@ -3,6 +3,7 @@ import { App, type CfnElement } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
 import { AppStack } from "../lib/app-stack.ts";
+import { WEB_REWRITE_CODE } from "../lib/web-rewrite.ts";
 import {
   BASE_SETTINGS,
   GOOGLE_CLIENT_ID,
@@ -195,6 +196,33 @@ describe("AppStack（client_id なし）", () => {
   it("配信の既定の振る舞いは HTTP を HTTPS へ転送する（#177 の受け入れ条件 14）", () => {
     const config = distributionConfig(built.template);
     expect(config.DefaultCacheBehavior.ViewerProtocolPolicy).toBe("redirect-to-https");
+  });
+
+  it("既定の振る舞いに、書き換えの関数が viewer request でちょうど 1 つ結ばれる（#177 の受け入れ条件 8）", () => {
+    const fn = onlyResource(built.template, "AWS::CloudFront::Function");
+    expect(fn.props.Name).toBe("acme-test-web-rewrite");
+    expect(fn.props.AutoPublish).toBe(true);
+    expect(fn.props.FunctionCode).toBe(WEB_REWRITE_CODE);
+    expect((fn.props.FunctionConfig as { Runtime: string }).Runtime).toBe("cloudfront-js-2.0");
+    const associations = distributionConfig(built.template).DefaultCacheBehavior.FunctionAssociations ?? [];
+    expect(associations).toHaveLength(1);
+    expect(associations[0]!.EventType).toBe("viewer-request");
+    expect(associations[0]!.FunctionARN).toEqual({ "Fn::GetAtt": [fn.id, "FunctionARN"] });
+  });
+
+  it("/assets/* の振る舞いがあり、関数を結ばず、既定と同じ保存先を読み HTTPS へ転送する（#177 の受け入れ条件 9・10）", () => {
+    const config = distributionConfig(built.template);
+    const assets = (config.CacheBehaviors ?? []).filter((b) => b.PathPattern === "/assets/*");
+    expect(assets).toHaveLength(1);
+    expect(assets[0]!.FunctionAssociations ?? []).toEqual([]);
+    expect(assets[0]!.TargetOriginId).toBe(config.DefaultCacheBehavior.TargetOriginId);
+    expect(assets[0]!.ViewerProtocolPolicy).toBe("redirect-to-https");
+    expect(config.Origins).toHaveLength(1);
+    expect(config.Origins[0]!.OriginAccessControlId).toBeDefined();
+  });
+
+  it("403 か 404 を差し替えるエラーレスポンスの設定が無い（#177 の受け入れ条件 11）", () => {
+    expect(distributionConfig(built.template).CustomErrorResponses).toBeUndefined();
   });
 
   it("合成の出力に秘密の値が無い（器は自動で作る値の設定だけを持つ）", () => {
