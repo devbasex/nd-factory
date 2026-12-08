@@ -241,11 +241,13 @@ graph TD
 | 条件 10・K3 | `result_only` の有無だけが違う照会が 1 回目の結果を返す。外す対象が違う照会は 422 | 指紋に項目を入れる・指紋から外す対象を除く |
 | 条件 11 | 照会が利用者・ログイン・対応の行と冪等キーの行を書かず、要求の要約の行を操作の記録に書く | 照会で要約の行を書かない・照会で冪等キーの行を書く |
 
+ファイルと関数の粒度の設計は、詳細設計書 [issue-158-design-detail.md](./issue-158-design-detail.md) にある（新設する関数が 2 つ以上あるため）。
+
 ## 設計の結果
 
 | 課題 | 扱い | 統合先 | 触るファイル |
 | --- | --- | --- | --- |
-| #158 | 実装する | — | `docs/design/api.md`、`docs/design/screens.md`、`docs/design/detail.md`、`docs/design/data.md`、`packages/contracts/src/operations/users.ts`、`packages/contracts/src/operation.ts`、`packages/core/src/idempotency.ts`、`packages/core/src/dispatch/dispatch.ts`、`packages/core/test/idempotency.test.ts`、`packages/core/test/dispatch.test.ts`、`packages/contracts/test/user-operations.test.ts`、`docs/glossary/glossary.json`、`docs/glossary/identity.md`、`docs/glossary.md` |
+| #158 | 実装する | — | `docs/design/api.md`、`docs/design/screens.md`、`docs/design/detail.md`、`docs/design/data.md`、`packages/contracts/src/operations/users.ts`、`packages/contracts/src/operation.ts`、`packages/contracts/src/operations/marks.ts`、`packages/core/src/idempotency.ts`、`packages/core/src/dispatch/dispatch.ts`、`packages/core/test/idempotency.test.ts`、`packages/core/test/dispatch.test.ts`、`packages/contracts/test/user-operations.test.ts`、`packages/contracts/test/operation.test.ts`、`packages/core/test/fixtures/dispatch.ts`、`issues/issue-4-requirements.md`、`docs/glossary/glossary.json`、`docs/glossary/identity.md`、`docs/glossary.md` |
 
 ## 外部の調査
 

@@ -420,13 +420,15 @@ sequenceDiagram
 | 条件 12 | `checkRequester` へ、要求元の対応の行と同じ行を指す予約の件を渡すと、1 件にまとめてトランザクションが通り、まとめた件が外れたときは要求元の外れとして返す | 同じ行の 2 件をまとめずに渡す | #106（`packages/core/test/dispatch.test.ts`） |
 | 条件 12 | 予約に外れた後の同じ冪等キーの送り直しが、相手の予約が消えた後でも保存済みの 409 を返す（場面 (e)） | 予約の外れを保存しない | #4（ハンドラーの単体テスト） |
 
+ファイルと関数の粒度の設計は、詳細設計書 [issue-106-design-detail.md](./issue-106-design-detail.md) にある（新設する関数が 2 つ以上あり、既存の関数のシグネチャを変えるため）。
+
 ## 設計の結果
 
 #106 の実装の Pull Request は、下の表のファイルを触る。#4 の要求仕様書（`issues/issue-4-requirements.md`）の直し（「影響と危険」の #4 の行）も、この Pull Request に入れる。外しのハンドラー・`sessions.create` と `users.get` のハンドラー・画面の自分の設定（`delete_pending` の表示と文言）とそのテストは #4 が実装する。
 
 | 課題 | 扱い | 統合先 | 触るファイル |
 | --- | --- | --- | --- |
-| #106 | 実装する | — | `docs/design/data.md`、`docs/design/api.md`、`docs/design/detail.md`、`docs/design/screens.md`、`issues/issue-4-requirements.md`、`packages/contracts/src/api-timing.ts`（新設。`API_FUNCTION_TIMING`）、`packages/contracts/src/rows/users.ts`、`packages/contracts/src/operations/users.ts`、`packages/core/src/dispatch/types.ts`、`packages/core/src/dispatch/dispatch.ts`、`packages/core/src/idempotency.ts`、`packages/core/test/dispatch.test.ts`、`packages/core/test/idempotency.test.ts`、`packages/contracts/test/rows.test.ts`、`packages/contracts/test/user-operations.test.ts`、`infra/lib/app-stack.ts`、`infra/test/app-stack.test.ts`、`docs/glossary/glossary.json`、`docs/glossary/identity.md`、`docs/glossary.md` |
+| #106 | 実装する | — | `docs/design/data.md`、`docs/design/api.md`、`docs/design/detail.md`、`docs/design/screens.md`、`issues/issue-4-requirements.md`、`packages/contracts/src/api-timing.ts`（新設。`API_FUNCTION_TIMING`）、`packages/contracts/src/rows/users.ts`、`packages/contracts/src/operations/users.ts`、`packages/contracts/src/tables.ts`、`packages/contracts/package.json`、`packages/core/src/dispatch/types.ts`、`packages/core/src/dispatch/dispatch.ts`、`packages/core/src/idempotency.ts`、`packages/core/test/dispatch.test.ts`、`packages/core/test/idempotency.test.ts`、`packages/contracts/test/rows.test.ts`、`packages/contracts/test/fixtures/rows.ts`、`packages/contracts/test/user-operations.test.ts`、`infra/lib/app-stack.ts`、`infra/test/app-stack.test.ts`、`docs/glossary/glossary.json`、`docs/glossary/identity.md`、`docs/glossary.md` |
 | #4 | 実装する（この設計に沿う部分） | — | 外しのハンドラー・`sessions.create` と `users.get` のハンドラー・画面の自分の設定（R14）と、それぞれのテスト・結合テスト。ファイルは #4 の設計で決める |
 
 ## 未確認のまま残ること

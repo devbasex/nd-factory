@@ -225,6 +225,22 @@ graph TD
 | 条件 11 | まだ結んでいない人の要求が、別の要求が結んだ同じ `sub` を読むと、取り消しの行が無ければ既にある利用者の成功を返し、あれば 409 `state_mismatch` になる。返す件は対応の行の `ConditionCheck` で、対応の行を書き換えない | この場合に照合の件を足さない・新しい利用者を作る・対応の行を更新する | #4（ハンドラーの単体テスト） |
 | 条件 11 | 同じ `sub` の 2 つの要求で次の 2 つを確かめる。(1) 同じセッション（同じ `auth_time`）から並んで送った 2 つの要求は、後の要求も既にある利用者の成功を返す。(2) 古いセッションの要求 A がまだ結んでいない人として認証を通った後、同じ `sub` の新しいセッション B（A より後の `auth_time`）が先に結び付けると、A は 409 `state_mismatch` になり、何も書かない | `auth_time` と `bound_auth_time` の比べを省く・比べを「後」にして同じセッションを拒む | #4（ハンドラーの単体テスト） |
 
+## どこを変えるか
+
+詳細設計は別ファイルにせず、このセクションに畳んだ（新設する関数は 1 つ、シグネチャを変える既存の関数は 0）。
+
+| ファイル | 変える中身 | 決定 |
+| --- | --- | --- |
+| `packages/core/src/dispatch/dispatch.ts` | **新設** `revocationKeyOf(principal: Principal): RowKey \| null`。入力は認証した主体。返りは取り消しの行のキーで、人は `cognitoSub` と `sessionId`、まだ結んでいない人は `login.cognitoSub` と `login.sessionId` から `sessionRevocationKey` で組む。ほかの主体は `null`。異常系は無い（例外を投げず、読み書きしない） | 1・2 |
+| 同上 | `requesterGuards`（シグネチャは変えない）。これまで、主体が人でなければ件を足さなかった。この変更の後は、まだ結んでいない人の `sessions.create` に、`revocationKeyOf` の行が無いことの照合 1 件（`onConflict: "state_mismatch"`）を返す。人の 2 件は変えず、取り消しの行のキーは `revocationKeyOf` で組む。ほかの主体と操作は今のとおり。外れは既存の `verdictOf` が 409 `state_mismatch` にする | 1・5 |
+| 同上 | `prepare`（シグネチャは変えない）。これまで、保存済みの結果はそのまま返した。この変更の後は、操作が `sessions.create` で保存済みの結果が成功（`ok` が真）のときだけ、返す前に `revocationKeyOf` の行を `db.get` で強整合で読む。行があれば（`expire_at` によらず）409 `state_mismatch` を返し、`c.replayed` に足さない。行が無ければ今のとおり返す。読みが失敗したら `halt(503, "unavailable")` にする。保存済みの失敗と、ほかの操作は読まない | 2・5 |
+| `packages/core/test/dispatch.test.ts` | 「テスト設計」の担当が #107 の行を足す。今のテスト「まだ結んでいない人の `sessions.create` には足さない」は、取り消しの行の 1 件を足すことを確かめる形へ直す | 1・2 |
+| `docs/design/data.md`・`docs/design/api.md`・`docs/design/screens.md` | 「構成要素」の表の 3 つの文書の行のとおり | 1〜5 |
+| `docs/design/detail.md` | `dispatch` の要求元の照合と、保存済みの結果を返す手順の記述を、上の 3 行に合わせる | 1・2 |
+| `issues/issue-4-requirements.md` | 「影響と危険」の #4 の行のとおり | 1〜4 |
+
+保存済みの成功を返す前の読みが失敗したときに 503 にする扱いは、ここで決めた。取り消されていないことを確かめられないまま成功を返さないためである。この経路は借りを取らず何も書いていないため、同じ冪等キーで送り直せる。
+
 ## 設計の結果
 
 #107 の実装の Pull Request は、`dispatch` と全体の設計の文書と、そのテストを実装する。#4 の要求仕様書（`issues/issue-4-requirements.md`）の直し（「影響と危険」の #4 の行）も、この Pull Request に入れる。`sessions.create` のハンドラーと、画面のサインインの戻りの照合（「保存済みの成功を返すかの判定の時点」の表）・409 の扱いと、そのテスト・結合テストは #4 が実装する。

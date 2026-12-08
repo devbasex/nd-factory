@@ -120,18 +120,26 @@ graph TD
 | 決定 2 | `SESSION_REVOKED_KEEP_MS` が、`REFRESH_TOKEN_LIFETIME_MS`・`ACCESS_TOKEN_LIFETIME_MS`・`SESSION_DELETE_EXPIRED_GRACE_MS`・`SESSION_REVOKED_KEEP_MARGIN_MS` の和である | 61 日の数の値を書く | #108（`packages/core/test/auth.test.ts`） |
 | 決定 2 | 取り消しの行の `expire_at` が、取り消しの時刻に `SESSION_REVOKED_KEEP_MS` を足した値になる | `expire_at` を別の長さで作る | #4（`sessions.delete` のハンドラーの単体テスト） |
 
+## どこを変えるか
+
+詳細設計は別ファイルにせず、このセクションに畳んだ（新設する関数は 0、シグネチャを変える既存の関数は 0）。
+
+| ファイル | 変える中身 | 決定 |
+| --- | --- | --- |
+| `packages/contracts/src/tokens.ts` | 定数 `REFRESH_TOKEN_LIFETIME_MS`（2,592,000,000）と `ACCESS_TOKEN_LIFETIME_MS`（900,000）を置く。パッケージの公開パス `./tokens` は既にある | 2 |
+| `packages/core/src/auth/authenticate.ts` | 猶予の定数 `SESSION_DELETE_EXPIRED_GRACE_MS` の隣に、`SESSION_REVOKED_KEEP_MARGIN_MS`（86,400,000）と `SESSION_REVOKED_KEEP_MS`（2 つの寿命・猶予・余裕の和。5,271,300,000）を公開の定数で置く。猶予の定数の値と認証の分岐は変えない | 1・2 |
+| `packages/contracts/src/rows/users.ts` | 取り消しの行の `expire_at` のコメントに、定数の置き場所（`packages/core/src/auth/authenticate.ts`）と、長さが猶予を含むことを書く。これまでのコメントは、まだコードに無い定数を名前で指すだけだった。行の形は変えない | 1 |
+| `infra/lib/app-stack.ts` | `userPool.addClient("WebClient", …)` に `accessTokenValidity: Duration.millis(ACCESS_TOKEN_LIFETIME_MS)` と `refreshTokenValidity: Duration.millis(REFRESH_TOKEN_LIFETIME_MS)` を足す。定数は `@nd-factory/contracts/tokens` から読む | 3 |
+| `packages/core/test/auth.test.ts` | 「テスト設計」の担当が #108 の行のうち、定数の値と和の関係を確かめる | 1・2 |
+| `infra/test/app-stack-login.test.ts` | 合成したすべての `AWS::Cognito::UserPoolClient` の 2 つの寿命を、`TokenValidityUnits` の単位で換算して定数と比べる。今のテストはクライアントのプロパティの全体を比べるため、期待値（`clientProps`）にも寿命と単位を足す | 3 |
+| `docs/design/data.md`・`docs/design/detail.md`・`docs/design/platform.md` | 「影響と危険」の全体の設計の文書の行のとおり。詳細設計の単体テストの観点に、猶予の 1 秒前の送り直しが 1 回目と同じ取り消しの時刻を返すことを足す | 1〜3 |
+| `issues/issue-4-requirements.md` | 「設計の結果」の下の #4 の受け入れ条件を足す | 1・2 |
+
 ## 設計の結果
 
 #108 の実装の Pull Request は、定数とスタックの指定と、そのテストと、全体の設計の文書を実装する。取り消しの行を書く `sessions.delete` のハンドラーは #4 が実装し、行の `expire_at` を取り消しの時刻に `SESSION_REVOKED_KEEP_MS` を足した値で書く。要求仕様書の対象範囲は、この分け方に合わせて 2026-12-08 に直した。
 
-触るファイルごとの目的は次のとおりである。
-
-- `packages/contracts/src/tokens.ts`: `REFRESH_TOKEN_LIFETIME_MS` と `ACCESS_TOKEN_LIFETIME_MS` を置く
-- `packages/core/src/auth/authenticate.ts`・`packages/core/test/auth.test.ts`: `SESSION_REVOKED_KEEP_MARGIN_MS` と `SESSION_REVOKED_KEEP_MS` を、猶予の定数 `SESSION_DELETE_EXPIRED_GRACE_MS` の隣に置き、値と和の関係を単体テストで縛る
-- `packages/contracts/src/rows/users.ts`: 取り消しの行の `expire_at` のコメントは、まだコードに無い `SESSION_REVOKED_KEEP_MS` を名前で指すだけである。定数の置き場所（`packages/core/src/auth/authenticate.ts`）と、長さが猶予を含むことを書き直す。行の形は変えない
-- `infra/lib/app-stack.ts`・`infra/test/app-stack-login.test.ts`: 画面のアプリのクライアントの寿命を 2 つの定数で指定し、合成した全クライアントの寿命を定数と比べる
-- `docs/design/data.md`・`docs/design/detail.md`・`docs/design/platform.md`: 「影響と危険」の全体の設計の文書の行のとおり
-- `issues/issue-4-requirements.md`: 下の #4 の受け入れ条件を足す
+触るファイルごとの中身は「どこを変えるか」にある。
 
 | 課題 | 扱い | 統合先 | 触るファイル |
 | --- | --- | --- | --- |
