@@ -215,7 +215,7 @@ I10（プロジェクトごとに別のデータベースと役割）は [DB の
 
 ### スタックの決まりの検査
 
-`stackRuleViolations` は合成の出力を次の 8 つの決まりに照らし、破れた資源を返す。
+`stackRuleViolations` は合成の出力を 11 の決まりに照らし、破れた資源を返す。次の 8 つのほかに、画面の配信の 3 つの決まり（`web_rewrite_missing`・`assets_function`・`error_fallback`）がある。その 3 つは [画面の配信の書き換えの仕様](./web-route-rewrite.md#スタックの決まりの検査) にある。
 
 | 決まり | 破れとして返すもの |
 | --- | --- |
