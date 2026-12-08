@@ -61,6 +61,12 @@
       "source": "docs/design/overview.md"
     },
     {
+      "term": "最後の持ち主",
+      "context": "identity",
+      "meaning": "チームの持ち主の席のうち、外す・メンバーにすると持ち主の席が 0 になる席。ほかに持ち主の席が無い持ち主の席である。その操作は 409 `last_owner` で拒む",
+      "source": "docs/design/api.md"
+    },
+    {
       "term": "プロジェクト",
       "context": "project",
       "meaning": "主リポジトリ 1 つとサブリポジトリ 0 以上の集まり。1 つのチームに割り当てる",
