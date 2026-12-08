@@ -139,7 +139,7 @@ export function cdkRoleArn(
 
 // 利用者プールのドメインの URL。画面の設定の値の authority と、Google に登録する戻り先の元になる
 export function loginDomainUrl(s: Naming, region: string): string {
-  return `https://${resourceName(s, "login")}.auth.${region}.amazoncognito.com`;
+  return `https://${appResourceNames(s).loginDomain}.auth.${region}.amazoncognito.com`;
 }
 
 // Google のクライアントに登録する戻り先の URL
