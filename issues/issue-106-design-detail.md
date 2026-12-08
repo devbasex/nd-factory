@@ -57,7 +57,7 @@ issues/issue-4-requirements.md
 
 満たす決定: 決定 1・2・3、受け入れ条件 2・10・11
 
-分け方の理由: 行の形は決定 1 のとおり利用者の行と分ける。この行は引き継ぎと延長で書き換えるため、行の書き手の決まり（[contracts-and-core.md](../docs/specifications/contracts-and-core.md) の決定 2）に従って、上書きの行（`overwriteRow`。`version` と `incarnation` を持つ）にする。
+分け方の理由: 行の形は決定 1 のとおり利用者の行と分ける。この行は引き継ぎと延長で書き換える。そのため、行の書き手の決まり（[contracts-and-core.md](../docs/specifications/contracts-and-core.md) の決定 2）に従って、上書きの行（`overwriteRow`。`version` と `incarnation` を持つ）にする。
 
 ### 関数の仕様
 
