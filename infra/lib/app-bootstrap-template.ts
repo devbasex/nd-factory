@@ -1,6 +1,7 @@
 import type { Settings } from "@nd-factory/contracts/settings";
 import { parse } from "yaml";
 import {
+  appBootstrapArns,
   appBootstrapNames,
   appQualifier,
   appResourceNames,
@@ -49,7 +50,7 @@ function arnShapes(input: BootstrapInput) {
   const secretPrefix = `${s.prefix}/${s.environment}`;
   const arn = (service: string, resource: string, r = region, a = account) => `arn:${partition}:${service}:${r}:${a}:${resource}`;
   const iam = (resource: string) => arn("iam", resource, "");
-  const names = appBootstrapNames(s);
+  const bootstrap = appBootstrapArns({ partition, account, region }, s);
   const pipeline = pipelineResourceNames(s);
   const pipelineStackName = stackName(s, "pipeline");
   return {
@@ -59,8 +60,8 @@ function arnShapes(input: BootstrapInput) {
     logGroup: [arn("logs", `log-group:/aws/lambda/${prefix}-*`), arn("logs", `log-group:${prefix}-*`)],
     table: [arn("dynamodb", `table/${prefix}-*`)],
     bucket: [`arn:${partition}:s3:::${resourceName(s, "app")}-*`],
-    assetsBucket: [`arn:${partition}:s3:::cdk-${qualifier}-assets-${account}-${region}`],
-    assets: [`arn:${partition}:s3:::cdk-${qualifier}-assets-${account}-${region}/*`],
+    assetsBucket: [bootstrap.assetsBucket],
+    assets: [`${bootstrap.assetsBucket}/*`],
     apiGateway: ["apis", "apis/*", "tags/*"].map((path) => `arn:${partition}:apigateway:${region}::/${path}`),
     // タグで限る資源。Cognito のユーザープールと CloudFront のディストリビューションは名前で限れない。
     // CloudFront の関数は名前でも限る。独立の文にすると管理ポリシーの上限に収まらないので、同じ文に置く
@@ -82,8 +83,8 @@ function arnShapes(input: BootstrapInput) {
     distribution: [arn("cloudfront", "distribution/*", "")],
     securityGroup: [arn("ec2", "security-group/*")],
     appRole: [iam(`role/${resourceName(s, "app")}-*`)],
-    boundary: iam(`policy/${names.boundaryPolicy}`),
-    executionPolicy: iam(`policy/${names.executionPolicy}`),
+    boundary: bootstrap.boundaryPolicy,
+    executionPolicy: bootstrap.executionPolicy,
     appStack: arn("cloudformation", `stack/${stackName(s, "app")}/*`),
     pipelineStack: arn("cloudformation", `stack/${pipelineStackName}/*`),
     pipelineRoles: [iam(`role/${deployRoleName(s, region)}`), iam(`role/${pipelineStackName}-*`)],
