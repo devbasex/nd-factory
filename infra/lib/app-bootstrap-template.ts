@@ -459,13 +459,21 @@ function restrictDeployStatements(statements: Statement[], appStack: string, exe
   return result;
 }
 
+type InlinePolicies = Array<{ PolicyDocument: { Statement: Statement[] } }>;
+
+// ロールのインラインの方針がちょうど 1 つであることを確かめ、その方針の文書を返す。違えば what で止める
+function onlyInlinePolicy(role: Resource, what: string): { Statement: Statement[] } {
+  const policies = role.Properties.Policies as InlinePolicies | undefined;
+  if (policies?.length !== 1) unexpected(what);
+  return policies[0]!.PolicyDocument;
+}
+
 // 準備のビルドは起点のブランチのコードを実行し、lookup のロールを引き受ける。標準の ReadOnlyAccess は
 // DynamoDB の項目などの利用者のデータも読めるので外し、cdk diff --method=template の読み取りだけを許す
 function restrictLookupRole(role: Resource, shapes: Shapes): void {
   const standard = [{ "Fn::Sub": "arn:${AWS::Partition}:iam::aws:policy/ReadOnlyAccess" }];
   if (!same(role.Properties.ManagedPolicyArns, standard)) unexpected("lookup のロールの管理ポリシー");
-  const policies = role.Properties.Policies as Array<{ PolicyDocument: { Statement: Statement[] } }> | undefined;
-  const statements = policies?.length === 1 ? policies[0]!.PolicyDocument.Statement : undefined;
+  const statements = onlyInlinePolicy(role, "lookup のロールのインラインの方針").Statement;
   if (!statements || statements.some((s) => s.Effect !== "Deny")) unexpected("lookup のロールのインラインの方針");
   delete role.Properties.ManagedPolicyArns;
   statements.push(
@@ -519,9 +527,7 @@ export function restrictBootstrapTemplate(templateYaml: string, input: Bootstrap
 
   restrictLookupRole(resource(template, "LookupRole"), shapes);
 
-  const policies = resource(template, "DeploymentActionRole").Properties.Policies as Array<{ PolicyDocument: { Statement: Statement[] } }>;
-  if (policies?.length !== 1) unexpected("反映のロールのインラインの方針が 1 つでない");
-  const deploy = policies[0]!.PolicyDocument;
+  const deploy = onlyInlinePolicy(resource(template, "DeploymentActionRole"), "反映のロールのインラインの方針が 1 つでない");
   deploy.Statement = restrictDeployStatements(deploy.Statement, shapes.appStack, cdkRoleArn(input, qualifier, "cfn-exec"));
 
   const bucketPolicy = resource(template, "StagingBucketPolicy").Properties.PolicyDocument as { Statement: Statement[] };
