@@ -23,7 +23,7 @@ nd-factory の画面は、承認の詳細（`/p/:projectId/approvals/:approvalId
 - その端末で nd-factory を初めて開いた、または Service Worker の保存が消えた
 - サインアウトの戻り先（`/signed-out`）を開いた。この path は、保存したものを返さずに必ず配信へ取りに行く
 
-2026-12-01 に `develop`（`2d385b7`）で調べた結果は次のとおりだった。
+2026-12-01 に `develop`（`2d385b7`）で調べた結果は次のとおりだった。2026-12-03 に `develop`（`5656c34`）で同じコマンドを打ち直し、結果が変わっていないことと、上の行番号が今も同じ箇所を指すことを見た。
 
 | 調べたこと | コマンドと結果 |
 | --- | --- |
@@ -121,7 +121,7 @@ nd-factory の画面は、承認の詳細（`/p/:projectId/approvals/:approvalId
 - [ ] 12. スタックの決まりの検査（合成したテンプレートを受け取り、決まりに反する箇所の一覧を返す既存のテストの部品）に、次の 3 つのどれか 1 つだけを入れたテンプレートを渡すと、入れた違反だけを返す。既定の振る舞いから関数を外す・`/assets/*` に関数を結ぶ・403 か 404 のエラーレスポンスを足す
 - [ ] 13. 関数の名前は `<prefix>-<environment>-` で始まり、`prefix` と `environment` が最長でも CloudFront の関数の名前の上限（64 文字）に収まる
 - [ ] 14. 配信の今の設定が変わっていない。`/` で返すファイルは `index.html`、既定の振る舞いは HTTP を HTTPS へ転送する、保存先は公開せず配信だけが OAC で読む、反映で旧いファイルを消さない、の 4 つを保つ
-      前提の確認: `npx vitest run infra/test/app-stack.test.ts infra/test/app-bootstrap-template.test.ts infra/test/stack-rules.test.ts` → 140 件すべて成功（2026-12-01、`2d385b7`）。HTTPS への転送は検査するテストが無く、`infra/lib/app-stack.ts` の 104 行で読んだ
+      前提の確認: `npx vitest run infra/test/app-stack.test.ts infra/test/app-bootstrap-template.test.ts infra/test/stack-rules.test.ts` → 140 件すべて成功（2026-12-01、`2d385b7`。2026-12-03、`5656c34` でも 140 件すべて成功）。HTTPS への転送は検査するテストが無く、`infra/lib/app-stack.ts` の 104 行で読んだ
 - [ ] 15. 合成の出力に、実在のアカウント・資源の ID・秘密の値が入らない（今あるテストが通る）
 
 反映のパイプラインが使う実行のロールのテスト:
