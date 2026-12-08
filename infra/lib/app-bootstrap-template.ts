@@ -509,6 +509,10 @@ function restrictTrust(role: Resource, id: string, principalArns: string[]): voi
   document.Statement = kept;
 }
 
+function managedPolicy(name: string, document: PolicyDocument): Resource {
+  return { Type: "AWS::IAM::ManagedPolicy", Properties: { ManagedPolicyName: name, PolicyDocument: document } };
+}
+
 export function restrictBootstrapTemplate(templateYaml: string, input: BootstrapInput): string {
   const template = parse(templateYaml) as Template;
   const s = input.settings;
@@ -542,10 +546,6 @@ export function restrictBootstrapTemplate(templateYaml: string, input: Bootstrap
     Condition: { ArnNotEquals: { "aws:PrincipalArn": cdkRoleArn(input, qualifier, "file-publishing") } },
   });
 
-  const managedPolicy = (name: string, document: PolicyDocument): Resource => ({
-    Type: "AWS::IAM::ManagedPolicy",
-    Properties: { ManagedPolicyName: name, PolicyDocument: document },
-  });
   template.Resources.NdExecutionPolicy = managedPolicy(names.executionPolicy, appExecutionPolicy(input));
   template.Resources.NdAppBoundary = managedPolicy(names.boundaryPolicy, appPermissionsBoundary(input));
   resource(template, "CloudFormationExecutionRole").DependsOn = "NdExecutionPolicy";
