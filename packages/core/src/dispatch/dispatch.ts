@@ -377,7 +377,7 @@ async function prepare(c: Ctx, index: number, parsed: ParsedItem, authz: ItemAut
   if (op.idempotencyKey) {
     const key = record(parsed.value)["idempotency_key"];
     if (typeof key !== "string" || key.length === 0) return failure(400, "item_invalid", [`/${index}/idempotency_key`]);
-    const claim: IdempotencyClaimInput = { principalKey: idempotencyPrincipalKey(principal, op.name), operation: op.name, key, fingerprint: await itemFingerprintOf(parsed.value), requestId: req.call.requestId };
+    const claim: IdempotencyClaimInput = { principalKey: idempotencyPrincipalKey(principal, op.name), operation: op.name, key, fingerprint: await itemFingerprintOf(parsed.value), requestId: req.call.requestId, retakeOnChange: !op.syncOutbound };
     let claimed;
     try {
       claimed = await claimIdempotency(req.deps.db, claim, req.deps.clock, req.log);

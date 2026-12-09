@@ -25,6 +25,9 @@ export type IdempotencyClaimInput = {
   // 要素の正規化した JSON の SHA-256
   readonly fingerprint: string;
   readonly requestId: string;
+  // 確定しなかった借りを、借りの期限の後なら中身の違う送り直しでも取り直してよいか。呼び手が決める（dispatch は !op.syncOutbound）。
+  // 外へ働きかける操作（Cognito を呼ぶ logins.delete など）の借りは、働きかけ始めたかもしれないため偽にして、中身の違う送り直しを reused にする（#94 が扱いを決めるまで）
+  readonly retakeOnChange: boolean;
 };
 
 // 要素の結果（成功か失敗の 1 件）
@@ -117,11 +120,14 @@ export async function claimIdempotency(db: Db, claim: IdempotencyClaimInput, clo
 
   // 24 時間を過ぎて表の期限の消しを待つ行は、無い行と同じに取り直す
   if (row.expire_at * 1000 <= clock.epochMs()) return decided(await takeOver());
-  // 指紋の照らしは借りの期限の照らしより先に行う。中身の違う送り直しは借りの状態と期限によらず reused
-  if (row.fingerprint !== claim.fingerprint) return decided({ kind: "reused" });
-  if (row.state === "settled") return decided({ kind: "replay", result: (row.result ?? { ok: false }) as ItemResult });
-  if (!isPast(row.lease_until, clock)) return decided({ kind: "in_progress" });
-  return decided(await takeOver());
+  const same = row.fingerprint === claim.fingerprint;
+  // 済みの行は借りの期限によらず、行の期限の 24 時間の間、中身が同じなら replay、違えば reused
+  if (row.state === "settled") return decided(same ? { kind: "replay", result: (row.result ?? { ok: false }) as ItemResult } : { kind: "reused" });
+  // 確定しなかった借り。借りの期限の前は、1 回目が処理中かもしれないため、中身が同じなら in_progress、違えば reused
+  if (!isPast(row.lease_until, clock)) return decided(same ? { kind: "in_progress" } : { kind: "reused" });
+  // 借りの期限の後は、中身が同じなら取り直す。違うときは retakeOnChange が真（外へ働きかけない操作）のときだけ取り直し、偽なら reused
+  if (same || claim.retakeOnChange) return decided(await takeOver());
+  return decided({ kind: "reused" });
 }
 
 // 借りの行（claimIdempotency が fresh で返した行）を済みにし、要素の結果を足した行全体を、借りの行の version と incarnation を条件に置き換える。
