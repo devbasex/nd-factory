@@ -48,6 +48,27 @@ export type DispatchResult = { readonly kind: "items"; readonly items: readonly 
 
 export type AllowedAuthz = Extract<ItemAuthz, { decision: "allow" }>;
 
+// 件を渡した要求元の照合の結果。committed なら渡した件がすべて確定している。ほかの 2 つではどの件も書かれていない。
+// failed は渡した件の中の番号（0 始まり、小さい順）。要求元の照合の失敗は、渡した件の失敗より先に当てる
+export type RequesterVerdict =
+  | { readonly kind: "committed" }
+  | { readonly kind: "requester_failed" }
+  | { readonly kind: "write_failed"; readonly failed: readonly number[] };
+
+// 要求の中で同期に外へ働きかける操作（logins.delete の Cognito の呼び出し・notification_targets.test の送信）が、働きかける直前に呼ぶ要求元の照合
+// （docs/design/data.md の「人の書き込みの要求元の照らし」の「要求の中で同期に外へ働きかける操作」）。
+// 引数なし: 要求元の 2 件だけのトランザクションを打ち、条件を満たさなければ false を返す。照合の要らない主体と操作では打たずに true。
+// 件を渡す: 渡した件を要求元の 2 件と同じトランザクションで打つ。logins.delete は、最後のログインを残す条件と解除の対象を押さえる
+// 解除の予約の件を渡し、committed を受けた実行だけが Cognito を呼ぶ。予約はこの照合と同じトランザクションで確定するため、2 つは食い違わない。
+// 渡す件どうしは同じ行を指さない（指すと要求全体の 503）。要求元の対応の行と同じ行を指す件は、要求元の条件と 1 件にまとめる。
+// 要求元の照合に失敗したとき（false・requester_failed）ハンドラーは外へ働きかけずに返し、dispatch は戻り値によらず要素を 409 state_mismatch にして何も確定しない。
+// write_failed の要素の結果はハンドラーが決める。
+// 表に届かなければ要求全体の 503 unavailable。このとき件が確定したかどうかは分からない（確定していることがある）
+export type CheckRequester = {
+  (): Promise<boolean>;
+  (writes: readonly TransactItem[]): Promise<RequesterVerdict>;
+};
+
 export type HandlerContext = {
   readonly principal: Principal;
   readonly authz: AllowedAuthz;
@@ -55,11 +76,8 @@ export type HandlerContext = {
   readonly db: Db;
   // authenticate の sessionRevokedAt（sessions.delete で取り消しの行があったときだけその revoked_at、ほかは null）
   readonly sessionRevokedAt: string | null;
-  // 要求の中で同期に外へ働きかける操作（logins.delete の Cognito の呼び出し・notification_targets.test の送信）が、働きかける直前に呼ぶ要求元の照らし
-  // （docs/design/data.md の「人の書き込みの要求元の照らし」の「要求の中で同期に外へ働きかける操作」）。照らしの 2 件だけのトランザクションを打ち、
-  // 外れたら false を返す。false のときハンドラーは外へ働きかけずに返し、dispatch はハンドラーの戻り値によらず要素を 409 state_mismatch にして何も確定しない。
-  // 照らしの要らない主体と操作では打たずに true。表に届かなければ要求全体の 503 unavailable
-  readonly checkRequester: () => Promise<boolean>;
+  // 外へ働きかける直前の要求元の照合（CheckRequester）
+  readonly checkRequester: CheckRequester;
 };
 
 // 書き込みの件が外れたときの要素の結果。result は操作の契約にある失敗の結果（logins.delete の最後のログイン・logins.create の already_linked など）。
