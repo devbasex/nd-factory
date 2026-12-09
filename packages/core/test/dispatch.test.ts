@@ -129,6 +129,15 @@ function setup(opts: { handlers?: Record<string, Handler>; delegation?: Delegati
   return { table, deps, lines, readerCalls, authzItems };
 }
 
+// 本物の操作の定義 name だけを載せ、そのハンドラーを handler にした setup
+function realOperationSetup(name: string, handler: Handler): Setup {
+  const s = setup();
+  const op = operationByName(name);
+  if (op === undefined) throw new Error(`${name} が操作の表に無い`);
+  const deps: DispatchDeps = { ...s.deps, operations: [op], handlers: { [name]: handler } };
+  return { ...s, deps };
+}
+
 const call = (operation: string, items: readonly unknown[], over: Partial<OperationCall> = {}): OperationCall => ({
   endpoint: "user",
   channel: "screen",
@@ -386,8 +395,6 @@ describe("dispatch: 本文は配列（I12・受け入れ条件 5）", () => {
 
 describe("dispatch: 同じ対象の決まりで重なりを拒否する（#111 の受け入れ条件 2・3）", () => {
   // 本物の logins.delete の操作の定義（sameTarget は idp・subject）に、呼ばれた回数を数えるハンドラーを組む
-  const loginsDelete = operationByName("logins.delete");
-  if (loginsDelete === undefined) throw new Error("logins.delete が操作の表に無い");
   const LOGIN = { idp: "google", subject: "acme-subject-1" } as const;
   const sameLoginTwice = [
     { ...LOGIN, bound_auth_time: "2026-11-21T03:00:00.000Z", idempotency_key: IDEM_1 },
@@ -395,14 +402,12 @@ describe("dispatch: 同じ対象の決まりで重なりを拒否する（#111 �
   ];
 
   function countingSetup() {
-    const s = setup();
     let calls = 0;
     const counting: Handler = async () => {
       calls += 1;
       return { result: { ok: true, item: LOGIN }, writes: [] };
     };
-    const deps: DispatchDeps = { ...s.deps, operations: [loginsDelete!], handlers: { "logins.delete": counting } };
-    return { ...s, deps, calls: () => calls };
+    return { ...realOperationSetup("logins.delete", counting), calls: () => calls };
   }
 
   it("HTTP で idp と subject が同じ 2 アイテムを送ると、照合の値と冪等キーが違っても 400 duplicate_item で、ハンドラーを呼ばない", async () => {
@@ -661,9 +666,6 @@ describe("dispatch: 全部か無かで確定済みのアイテムを含む送り
   const rejected = { ok: false, status: 409, reason: "state_mismatch" };
 
   function realSetup(c: Case) {
-    const s = setup();
-    const op = operationByName(c.name);
-    if (op === undefined) throw new Error(`${c.name} が操作の表に無い`);
     const labels: string[] = [];
     const handler: Handler = async (item) => {
       const fields = item as Record<string, unknown>;
@@ -673,8 +675,7 @@ describe("dispatch: 全部か無かで確定済みのアイテムを含む送り
       const n = labels.indexOf(label) + 1;
       return { result: { ok: true, item: c.ok(n) }, writes: [putIfAbsent({ table: "projects", item: { pk: `MADE#${label}`, sk: "MADE", schema_version: 1, version: 1 }, onConflict: "state_mismatch" })] };
     };
-    const deps: DispatchDeps = { ...s.deps, operations: [op], handlers: { [c.name]: handler } };
-    return { ...s, deps };
+    return realOperationSetup(c.name, handler);
   }
 
   // 偽のハンドラーの書き込みは projects の表へ MADE# の pk で置く（setup が置く行と分けて数える）
