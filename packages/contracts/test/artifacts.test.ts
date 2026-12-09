@@ -600,6 +600,17 @@ describe("buildOpenApi", () => {
     expect(doc.components?.schemas?.["issue_requests.create.item"]).toEqual({ not: {} });
     expect(doc.components?.securitySchemes?.bearer).toEqual({ type: "http", scheme: "bearer" });
   });
+
+  it("各操作の POST に、操作の定義の同じ対象の決まりを x-same-target で載せる（#111）", () => {
+    const users = ALL.filter((op) => op.endpoint === "user");
+    for (const op of users) {
+      const post = (doc.paths?.[op.route]?.post ?? {}) as Record<string, unknown>;
+      expect(post["x-same-target"], op.name).toEqual(op.sameTarget);
+    }
+    const sameTargetOf = (route: string) => (doc.paths?.[route]?.post as Record<string, unknown> | undefined)?.["x-same-target"];
+    expect(sameTargetOf("/v1/logins/delete")).toEqual(["idp", "subject"]);
+    expect(sameTargetOf("/v1/projects/create")).toBe("item");
+  });
 });
 
 describe("buildDummy", () => {
