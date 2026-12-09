@@ -11,7 +11,7 @@ import { claimIdempotency, releaseIdempotency, settleIdempotency, type Idempoten
 import { newId, type Id } from "../ids.ts";
 import type { Logger } from "../log.ts";
 import { bodyFaultOf, itemFingerprintOf, problem } from "./http.ts";
-import type { AllowedAuthz, DispatchDeps, DispatchResult, Handler, HandlerOutput, OperationCall, Problem, WriteConflict } from "./types.ts";
+import type { AllowedAuthz, CheckRequester, DispatchDeps, DispatchResult, Handler, HandlerOutput, OperationCall, Problem, RequesterVerdict, WriteConflict } from "./types.ts";
 
 export { decodeHttpBody, readHttpCall, writeHttpResponse } from "./http.ts";
 export type * from "./types.ts";
@@ -183,6 +183,8 @@ type Part = { readonly element: number; readonly writes: readonly TransactItem[]
 // guarded は要求元の照らしの持ち手
 type Owner = { readonly element: number | null; readonly role: "write" | "audit" | "settle" | "guard"; readonly writeIndex: number; readonly guarded: boolean; readonly onConflict: ConflictRule };
 
+type Entry = { readonly item: TransactItem; readonly owner: Owner };
+
 const sameRow = (a: TransactItem, b: TransactItem): boolean => a.table === b.table && a.key.pk === b.key.pk && a.key.sk === b.key.sk;
 
 function partOf(req: Request, principal: Principal, op: OperationDef, element: number, h: Handled, result: ItemResult, writes: readonly TransactItem[]): Part {
@@ -193,28 +195,36 @@ function partOf(req: Request, principal: Principal, op: OperationDef, element: n
 // 同じ行を指す件は 2 回指せないため 1 件にまとめる。書かない照らし（check）は、同じ行の照らしか書き込みの条件へ AND で足す
 // （要求元の照らしと同じ行を指す logins.delete の書き込み・全部か無かで要素ごとに同じプロジェクトの行を照らす repositories.add）。
 // まとめた件が外れたら、その件のすべての持ち手が外れたとする。書き込みどうしが同じ行を指すのは組み方の誤りで、writeAtomically が断つ
-function compose(parts: readonly Part[], guards: readonly TransactItem[]): { items: TransactItem[]; slots: Owner[][] } {
+function mergeByRow(entries: readonly Entry[]): { items: TransactItem[]; slots: Owner[][] } {
   const items: TransactItem[] = [];
   const slots: Owner[][] = [];
-  const add = (item: TransactItem, owner: Owner): void => {
+  for (const { item, owner } of entries) {
     const at = items.findIndex((existing) => sameRow(existing, item) && (existing.op === "check" || item.op === "check"));
     const existing = at < 0 ? undefined : items[at];
     if (existing === undefined) {
       items.push(item);
-      slots.push([{ ...owner, onConflict: item.onConflict }]);
-      return;
+      slots.push([owner]);
+      continue;
     }
     const base = existing.op === "check" ? item : existing;
     items[at] = { ...base, condition: cond.and(base.condition, base === item ? existing.condition : item.condition) };
-    slots[at]?.push({ ...owner, onConflict: item.onConflict });
-  };
-  for (const part of parts) {
-    part.writes.forEach((write, writeIndex) => add(write, { element: part.element, role: "write", writeIndex, guarded: false, onConflict: write.onConflict }));
-    add(part.audit, { element: part.element, role: "audit", writeIndex: -1, guarded: false, onConflict: part.audit.onConflict });
-    if (part.settle !== null) add(part.settle, { element: part.element, role: "settle", writeIndex: -1, guarded: false, onConflict: part.settle.onConflict });
+    slots[at]?.push(owner);
   }
-  for (const guard of guards) add(guard, { element: null, role: "guard", writeIndex: -1, guarded: true, onConflict: guard.onConflict });
   return { items, slots };
+}
+
+const writeEntry = (item: TransactItem, element: number | null, writeIndex: number): Entry => ({ item, owner: { element, role: "write", writeIndex, guarded: false, onConflict: item.onConflict } });
+
+const guardEntry = (item: TransactItem): Entry => ({ item, owner: { element: null, role: "guard", writeIndex: -1, guarded: true, onConflict: item.onConflict } });
+
+function compose(parts: readonly Part[], guards: readonly TransactItem[]): { items: TransactItem[]; slots: Owner[][] } {
+  const own = (item: TransactItem, element: number, role: "audit" | "settle"): Entry => ({ item, owner: { element, role, writeIndex: -1, guarded: false, onConflict: item.onConflict } });
+  const entries = parts.flatMap((part) => [
+    ...part.writes.map((write, writeIndex) => writeEntry(write, part.element, writeIndex)),
+    own(part.audit, part.element, "audit"),
+    ...(part.settle === null ? [] : [own(part.settle, part.element, "settle")]),
+  ]);
+  return mergeByRow([...entries, ...guards.map(guardEntry)]);
 }
 
 // 確定。届かないときは記録の行を含むため 503 audit_unavailable。組み方の誤り（記録の表の書き換え・件の数の越え・同じ行の書き込みの重なり）と表が断った失敗は 503 unavailable
@@ -342,22 +352,31 @@ function checkOutput(c: Ctx, output: HandlerOutput | undefined): HandlerOutput &
   return { ...output, result: resultOf(c, output.result), conflicts: checked };
 }
 
-// 要求の中で同期に外へ働きかける直前の要求元の照らし。照らしの 2 件だけを打ち、外れたら false（docs/design/data.md の「要求の中で同期に外へ働きかける操作」）
+// 要求の中で同期に外へ働きかける直前の要求元の照合（docs/design/data.md の「要求の中で同期に外へ働きかける操作」。契約は types.ts の CheckRequester）。
+// 要求元の 2 件と、渡された件があればその件を、1 つのトランザクションで打つ。
 // 表に届かないときの 503 は控えておき、ハンドラーが例外を握っても dispatch が要求全体の 503 にする
 type RequesterCheck = { failed: boolean; halted: Halt | null };
 
-async function checkRequesterOf(c: Ctx, state: RequesterCheck): Promise<boolean> {
-  const guards = requesterGuards(c.op, c.principal);
-  if (guards.length === 0) return true;
+async function checkRequesterOf(c: Ctx, state: RequesterCheck, writes?: readonly TransactItem[]): Promise<boolean | RequesterVerdict> {
+  const passed = writes === undefined ? true : ({ kind: "committed" } as const);
+  const entries = [...(writes ?? []).map((write, writeIndex) => writeEntry(write, null, writeIndex)), ...requesterGuards(c.op, c.principal).map(guardEntry)];
+  if (entries.length === 0) return passed;
+  const { items, slots } = mergeByRow(entries);
   let outcome: WriteOutcome;
   try {
-    outcome = await commit(c.req, guards);
+    outcome = await commit(c.req, items);
   } catch (error) {
     if (error instanceof Halt) state.halted = error;
     throw error;
   }
-  if (!outcome.ok) state.failed = true;
-  return outcome.ok;
+  if (outcome.ok) return passed;
+  const failed = failedOf(outcome, slots);
+  // 要求元の件とまとめた件が外れたら、どちらの条件が外れたかによらず要求元の失敗とする
+  const requesterFailed = failed.some((f) => f.guarded);
+  if (requesterFailed) state.failed = true;
+  if (writes === undefined) return false;
+  if (requesterFailed) return { kind: "requester_failed" };
+  return { kind: "write_failed", failed: failed.map((f) => f.writeIndex).sort((a, b) => a - b) };
 }
 
 // 1 つの要素の、形 → 見えない・人だけの要素・役割（authorize が決めた）→ 冪等の鍵 → ハンドラー
@@ -402,7 +421,7 @@ async function handle(c: Ctx, value: unknown, authz: AllowedAuthz, leased: Idemp
       clock: req.deps.clock,
       db: req.deps.db,
       sessionRevokedAt: c.sessionRevokedAt,
-      checkRequester: () => checkRequesterOf(c, requester),
+      checkRequester: ((writes?: readonly TransactItem[]) => checkRequesterOf(c, requester, writes)) as CheckRequester,
     });
   } catch (error) {
     if (error instanceof Halt) throw error;

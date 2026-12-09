@@ -5,7 +5,7 @@ import type { ScopeReader } from "../src/authorize.ts";
 import { createClock } from "../src/clock.ts";
 import { cond, putIfAbsent, replaceIfVersion, type TransactItem } from "../src/conditional-write.ts";
 import type { StoredRow } from "../src/db.ts";
-import { DISPATCH_REBUILD_LIMIT, DISPATCH_RESERVE_MS, DISPATCH_SUMMARY_MS, dispatch, readHttpCall, type DispatchDeps, type DispatchResult, type Handler, type HttpEvent, type OperationCall } from "../src/dispatch/dispatch.ts";
+import { DISPATCH_REBUILD_LIMIT, DISPATCH_RESERVE_MS, DISPATCH_SUMMARY_MS, dispatch, readHttpCall, type DispatchDeps, type DispatchResult, type Handler, type HttpEvent, type OperationCall, type RequesterVerdict } from "../src/dispatch/dispatch.ts";
 import { createLogger } from "../src/log.ts";
 import { DISPATCH_OPERATIONS, NOTE_INCARNATION, NOTE_KEY, noteHandlers } from "./fixtures/dispatch.ts";
 import { projectsGet } from "./fixtures/operations.ts";
@@ -818,6 +818,177 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
 
 // 組み直しの作り物: 数の行を強い整合で読み、1 足した行全体を読んだ version と incarnation を条件に rebuild で置き換えるハンドラー。
 // raceOn(n) が真の呼び出し（1 から数える）では、読んだ後に並んだ書き手が同じ行へ 1 足して確定したことにする
+describe("dispatch: 要求元の照合と一緒に打つ件（解除の予約、#106）", () => {
+  const RESERVATION_KEY = { pk: `USER#${OWNER}`, sk: "LOGIN_DELETE" };
+  const MINE = "00000000-0000-7000-8000-000000000001";
+  const OTHER = "00000000-0000-7000-8000-000000000002";
+  const LEASE_KEY = IDEM_1;
+  const BEFORE_NOW = "2026-11-21T03:04:04.000Z";
+  const AFTER_NOW = "2026-11-21T03:04:06.000Z";
+  const NOW_ISO = new Date(NOW).toISOString();
+
+  const reservationRow = (attemptId: string, leaseUntil: string) => ({ ...RESERVATION_KEY, schema_version: 1, version: 1, attempt_id: attemptId, lease_key: LEASE_KEY, lease_until: leaseUntil });
+  // 予約を取る件（行が無いときだけ）
+  const reserve: TransactItem = { table: "users", op: "put", key: RESERVATION_KEY, item: reservationRow(MINE, AFTER_NOW), condition: cond.notExists("pk"), onConflict: "state_mismatch" };
+  // 別の実行がリースを引き継ぐ件（期限の後だけ）
+  const takeOver: TransactItem = { table: "users", op: "update", key: RESERVATION_KEY, update: [{ kind: "set", path: "attempt_id", value: MINE }], condition: cond.lt("lease_until", NOW_ISO), onConflict: "state_mismatch" };
+  // 同じ実行がリースを延長する件（attempt_id が同じときだけ）
+  const extend: TransactItem = { table: "users", op: "update", key: RESERVATION_KEY, update: [{ kind: "set", path: "lease_until", value: "2026-11-21T03:11:15.000Z" }], condition: cond.eq("attempt_id", MINE), onConflict: "state_mismatch" };
+
+  // logins.delete のハンドラーの代わりに、渡した件で照合して結果を控える
+  async function reserving(s: Setup, writes: readonly TransactItem[], over: Partial<OperationCall> = {}) {
+    const verdicts: RequesterVerdict[] = [];
+    const handler: Handler = async (item, ctx) => {
+      verdicts.push(await ctx.checkRequester(writes));
+      return { result: { ok: true, item: { cognito_sub: (item as { cognito_sub: string }).cognito_sub } }, writes: [] };
+    };
+    const result = await dispatch(call("logins.delete", [{ cognito_sub: OTHER_SUB, idempotency_key: IDEM_1 }], over), { ...s.deps, handlers: { ...noteHandlers, "logins.delete": handler } });
+    return { result, verdicts };
+  }
+
+  const ok = [{ ok: true, item: { cognito_sub: OTHER_SUB } }];
+  const isReservation = (i: TransactItem) => i.key.pk === RESERVATION_KEY.pk && i.key.sk === RESERVATION_KEY.sk;
+  const reservationTransaction = (table: FakeTable) => table.transactions.find((t) => t.some(isReservation)) ?? [];
+
+  it("要求元の 2 件と予約の件を 1 つのトランザクションで打ち、committed を返す", async () => {
+    const s = setup();
+    const { result, verdicts } = await reserving(s, [reserve]);
+    expect(verdicts).toEqual([{ kind: "committed" }]);
+    expect(itemsOf(result)).toEqual(ok);
+    expect(shapeOf(reservationTransaction(s.table))).toEqual(["users:put", "users:check", "users:check"]);
+    expect(s.table.row("users", RESERVATION_KEY)).toMatchObject({ attempt_id: MINE });
+  });
+
+  it("予約の行が先にあれば、write_failed と件の番号を返して何も書かず、要素を state_mismatch にしない", async () => {
+    const s = setup();
+    s.table.seed("users", reservationRow(OTHER, AFTER_NOW));
+    const spare: TransactItem = { table: "users", op: "put", key: { pk: `USER#${OWNER}`, sk: "SPARE" }, item: { pk: `USER#${OWNER}`, sk: "SPARE", schema_version: 1 }, condition: cond.notExists("pk"), onConflict: "state_mismatch" };
+    const { result, verdicts } = await reserving(s, [spare, reserve]);
+    expect(verdicts).toEqual([{ kind: "write_failed", failed: [1] }]);
+    expect(itemsOf(result)).toEqual(ok);
+    expect(s.table.row("users", spare.key)).toBeUndefined();
+    expect(s.table.row("users", RESERVATION_KEY)).toEqual(reservationRow(OTHER, AFTER_NOW));
+  });
+
+  it("条件を満たさなかった件の番号は小さい順に返す", async () => {
+    const s = setup();
+    s.table.seed("users", reservationRow(OTHER, AFTER_NOW));
+    const missing: TransactItem = { table: "users", op: "check", key: { pk: `USER#${OWNER}`, sk: "NONE" }, condition: cond.exists("pk"), onConflict: "state_mismatch" };
+    const { verdicts } = await reserving(s, [reserve, missing]);
+    expect(verdicts).toEqual([{ kind: "write_failed", failed: [0, 1] }]);
+  });
+
+  it("要求元の照合に失敗したら、予約を書かずに requester_failed を返し、要素は 409 state_mismatch", async () => {
+    const s = setup();
+    revoke(s.table);
+    const { result, verdicts } = await reserving(s, [reserve]);
+    expect(verdicts).toEqual([{ kind: "requester_failed" }]);
+    expect(itemsOf(result)).toEqual([{ ok: false, status: 409, reason: "state_mismatch" }]);
+    expect(s.table.row("users", RESERVATION_KEY)).toBeUndefined();
+  });
+
+  it("要求元と予約の両方の条件を満たさないときは requester_failed", async () => {
+    const s = setup();
+    revoke(s.table);
+    s.table.seed("users", reservationRow(OTHER, AFTER_NOW));
+    const { verdicts } = await reserving(s, [reserve]);
+    expect(verdicts).toEqual([{ kind: "requester_failed" }]);
+  });
+
+  it("要求元の対応の行と同じ行を指す件は 1 件にまとめ、まとめた件が失敗したら requester_failed", async () => {
+    const unbind: TransactItem = { table: "users", op: "delete", key: BINDING_KEY, condition: cond.exists("pk"), onConflict: "state_mismatch" };
+    const s = setup();
+    const { verdicts } = await reserving(s, [reserve, unbind]);
+    expect(verdicts).toEqual([{ kind: "committed" }]);
+    expect(shapeOf(reservationTransaction(s.table))).toEqual(["users:put", "users:delete", "users:check"]);
+    expect(s.table.row("users", BINDING_KEY)).toBeUndefined();
+
+    // 渡した件の側の条件だけが外れても、まとめた件は要求元の条件を含むため requester_failed
+    const t = setup();
+    const never: TransactItem = { table: "users", op: "check", key: BINDING_KEY, condition: cond.eq("user_id", CREATED), onConflict: "state_mismatch" };
+    const merged = await reserving(t, [never, reserve]);
+    expect(merged.verdicts).toEqual([{ kind: "requester_failed" }]);
+    expect(t.table.row("users", RESERVATION_KEY)).toBeUndefined();
+
+    // 要求元の条件の側が外れても、渡した書き込みは打たれない
+    const u = setup();
+    u.table.seed("users", bindingRow(SUB, CREATED));
+    const stale = await reserving(u, [unbind]);
+    expect(stale.verdicts).toEqual([{ kind: "requester_failed" }]);
+    expect(u.table.row("users", BINDING_KEY)).toBeDefined();
+  });
+
+  it("別の実行がリースを引き継ぐ件は、lease_until の前なら条件を満たさず、後なら通る", async () => {
+    const early = setup();
+    early.table.seed("users", reservationRow(OTHER, AFTER_NOW));
+    expect((await reserving(early, [takeOver])).verdicts).toEqual([{ kind: "write_failed", failed: [0] }]);
+    expect(early.table.row("users", RESERVATION_KEY)).toMatchObject({ attempt_id: OTHER });
+
+    const late = setup();
+    late.table.seed("users", reservationRow(OTHER, BEFORE_NOW));
+    expect((await reserving(late, [takeOver])).verdicts).toEqual([{ kind: "committed" }]);
+    expect(late.table.row("users", RESERVATION_KEY)).toMatchObject({ attempt_id: MINE });
+  });
+
+  it("同じ実行がリースを延長する件は期限の前でも通り、attempt_id が違えば冪等キーが同じでも条件を満たさない", async () => {
+    const same = setup();
+    same.table.seed("users", reservationRow(MINE, AFTER_NOW));
+    expect((await reserving(same, [extend])).verdicts).toEqual([{ kind: "committed" }]);
+
+    const different = setup();
+    different.table.seed("users", reservationRow(OTHER, AFTER_NOW));
+    expect((await reserving(different, [extend])).verdicts).toEqual([{ kind: "write_failed", failed: [0] }]);
+    expect(different.table.row("users", RESERVATION_KEY)).toMatchObject({ lease_key: IDEM_1, lease_until: AFTER_NOW });
+  });
+
+  it("トランザクションが確定した後に応答を失うと、ハンドラーが例外を握っても 503 で止まり、予約の行は残る", async () => {
+    const s = setup();
+    const { transactWrite } = s.table.db;
+    const db = {
+      ...s.table.db,
+      async transactWrite(items: readonly TransactItem[]) {
+        await transactWrite(items);
+        if (items.some(isReservation)) throw Object.assign(new Error("socket hang up"), { name: "TimeoutError" });
+      },
+    };
+    const swallowing: Handler = async (item, ctx) => {
+      await ctx.checkRequester([reserve]).catch(() => undefined);
+      return noteHandlers["logins.delete"]!(item, ctx);
+    };
+    const result = await dispatch(call("logins.delete", [{ cognito_sub: OTHER_SUB, idempotency_key: IDEM_1 }]), { ...s.deps, db, handlers: { ...noteHandlers, "logins.delete": swallowing } });
+    expect(result).toEqual(problem(503, "unavailable"));
+    expect(s.table.row("users", RESERVATION_KEY)).toMatchObject({ attempt_id: MINE });
+    expect(s.table.row("users", { pk: `COGNITO#${OTHER_SUB}`, sk: "COGNITO" })).toBeDefined();
+  });
+
+  it("渡した件どうしが同じ行を指す組み方の誤りは、何も書かず 503 unavailable", async () => {
+    const s = setup();
+    const swallowing: Handler = async (item, ctx) => {
+      await ctx.checkRequester([reserve, reserve]).catch(() => undefined);
+      return noteHandlers["logins.delete"]!(item, ctx);
+    };
+    const result = await dispatch(call("logins.delete", [{ cognito_sub: OTHER_SUB, idempotency_key: IDEM_1 }]), { ...s.deps, handlers: { ...noteHandlers, "logins.delete": swallowing } });
+    expect(result).toEqual(problem(503, "unavailable"));
+    expect(s.table.row("users", RESERVATION_KEY)).toBeUndefined();
+  });
+
+  it("要求元の件が無い主体では渡した件だけを打ち、渡す件も無ければ打たずに committed", async () => {
+    const seen: RequesterVerdict[] = [];
+    const note: Handler = async (item, ctx) => {
+      const writes = (item as { title: string }).title === "empty" ? [] : [reserve];
+      seen.push(await ctx.checkRequester(writes));
+      return { result: { ok: false, status: 409, reason: "state_mismatch" }, writes: [] };
+    };
+    const s = setup({ handlers: { ...noteHandlers, "notes.create": note } });
+    const items = (title: string, key: string) => [{ project_id: P_A, title, idempotency_key: key }];
+    await dispatch(call("notes.create", items("empty", IDEM_1), { principal: delegate("manage"), channel: "api" }), s.deps);
+    expect(s.table.transactions.filter((t) => t.some((i) => i.table === "users"))).toEqual([]);
+    await dispatch(call("notes.create", items("full", IDEM_2), { principal: delegate("manage"), channel: "api" }), s.deps);
+    expect(seen).toEqual([{ kind: "committed" }, { kind: "committed" }]);
+    expect(s.table.transactions.filter((t) => t.some((i) => i.table === "users")).map(shapeOf)).toEqual([["users:put"]]);
+  });
+});
+
 const counterKey = (name: string) => ({ pk: `PROJECT#${P_A}`, sk: `COUNTER#${name}` });
 const counterRow = (name: string, count: number, version: number) => ({ ...counterKey(name), schema_version: 1, version, incarnation: NOTE_INCARNATION, count });
 
