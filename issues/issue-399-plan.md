@@ -97,7 +97,7 @@
 - **対象ファイル:** `apps/api/src/modules/local/index.ts`、`apps/api/src/modules/local/visibility.ts`、`apps/api/src/modules/local/machines.ts`、`apps/api/src/modules/local/rows.ts`、`apps/api/src/entries/api-fn.ts`、`apps/api/test/modules/local.test.ts`
 - **変更内容:** `createLocalHandlers`・`localTargetOf`・`localReadAllowed`・`localMachinesListHandler`・`localMachinesCreateHandler`・`localMachinesDeleteHandler`・`bridgeStateOf`・`buildRegister`・`buildRetire` を足し、`defaultApiDeps` にハンドラーの表と認可の読み手をつなぐ。上限の数の行（`USER#<利用者>` / `BRIDGE_COUNT`）も同じトランザクションで増減する
 - **満たす受け入れ条件:** 399:1、399:5
-- **進め方:** 先に、本人の登録で登録待ちの行と登録の行ができ token が `bridgeToken` に合うこと・10 件目は通り 11 件目は 409・委任からの `create` が 403・ほかの人と同じチームの人と印の無い委任とオーガナイザー専用の委任は一覧が空・外した後は 404 のテストを、`apps/api/test/fake-store.ts` の偽の表の上で書いて落とす → 実装して通す → 整理
+- **進め方:** 先に、本人の登録で登録待ちの行と登録の行ができ token が `bridgeToken` に合うこと・10 件目は通り 11 件目は 409・委任からの `create` が 403・ほかの人と同じチームの人と印の無い委任とオーガナイザー専用の委任は一覧が空・外した後は 404・ほかの人のブリッジの ID で外すと 404 で行が変わらず印も立たない・期限を過ぎた登録待ちが 10 件あっても 11 件目を作れ、期限を過ぎた行を外せるのテストを、`apps/api/test/fake-store.ts` の偽の表の上で書いて落とす → 実装して通す → 整理
 
 ### Task 8: 本人が手元の会話と会話の項目を読む
 

@@ -146,7 +146,7 @@ infra/lib/
 
 | 操作 | 行の作り手 | 結果の形 |
 | --- | --- | --- |
-| `local_machines.list` | `read(…, ["F26"])` | `ok`・`items`（マシンの行）・`next_cursor`・`download`（`url`・`sha256`）の strict な包み。`okList` は余分なキーを拒むので、包みを `local.ts` に書く |
+| `local_machines.list` | `read(…, ["F26"])` | `ok`・`items`（マシンの行）・`next_cursor`・`download`（`url`・`sha256`）の strict な包み。`okList` は余分なキーを拒むので、包みを `local.ts` に書く。マシンの行は、token の期限を過ぎて `deleted` と導いたときだけ `delete_reason: "expired"` を持つ |
 | `local_machines.create` | `human(…, ["F26"], "local_machines.list", IDEMPOTENT)` | `okItem`（`bridge_id`・`token`・`register_command`）。`token` は `onceOnly` にして、冪等の鍵の 2 回目は `null` を返す（委任の発行と同じ） |
 | `local_machines.delete` | `human(…, ["F26"], "local_machines.list")` | `okItem`（`bridge_id`・`state: "deleted"`）。理由 `retired`・`compromised` |
 | `local_sessions.list` | `read(…, ["F27"])` | `okList`（`bridge_id`・`session_name`・`role`・`cwd_tail`・`wrapper_state`・`last_item_at`） |
@@ -316,9 +316,9 @@ infra/lib/
 | `localTargetOf` | 同上 | 新設 | `(op: OperationDef) => Target \| null` | 5 操作の対象を `{ kind: "none" }` にする（認可の読み手の `projectOfTarget` が呼ぶ） |
 | `localReadAllowed` | `visibility.ts` | 新設 | `(principal: Principal, ownerUserId: Id<"usr">) => boolean` | 主体がそのブリッジを読めるかを、主体の種類ごとに決める（I30） |
 | `localMachinesListHandler` | `machines.ts` | 新設 | `Handler` | 本人のブリッジを `USER#` の行から引き、状態を導いて返し、配布物の URL と SHA-256 を包みに入れる |
-| `localMachinesCreateHandler` | 同上 | 新設 | `Handler` | 上限を数え、ブリッジの行と利用者の登録の行を 1 つのトランザクションで作り、token と登録のコマンドを返す |
-| `localMachinesDeleteHandler` | 同上 | 新設 | `Handler` | ブリッジを「外した」にし、消し終えていない印を立て、利用者の登録の行を消す（1 つのトランザクション） |
-| `bridgeStateOf` | 同上 | 新設 | `(row: BridgeRow, nowMs: number) => "pending" \| "online" \| "offline" \| "suspended" \| "deleted"` | 最後に受けた時刻から 180 秒を過ぎた `online` を `offline` として返す（決定 7） |
+| `localMachinesCreateHandler` | 同上 | 新設 | `Handler` | token の期限を過ぎた本人のブリッジを外し、上限を数え、ブリッジの行と利用者の登録の行を 1 つのトランザクションで作り、token と登録のコマンドを返す |
+| `localMachinesDeleteHandler` | 同上 | 新設 | `Handler` | 呼んだ本人の登録の行（`USER#<利用者>` / `BRIDGE#<ブリッジ>`）を引けたブリッジだけを対象に、「外した」にし、消し終えていない印を立て、利用者の登録の行を消す（1 つのトランザクション） |
+| `bridgeStateOf` | 同上 | 新設 | `(row: BridgeRow, nowMs: number) => "pending" \| "online" \| "offline" \| "suspended" \| "deleted"` | 最後に受けた時刻から 180 秒を過ぎた `online` を `offline` として返す（決定 7）。token の期限を過ぎた行は `deleted` として返す |
 | `localSessionsListHandler` | `reads.ts` | 新設 | `Handler` | 読めるブリッジの手元の会話を返し、本人の人のログインなら画面で読んだ時刻を書く |
 | `localMessagesListHandler` | 同上 | 新設 | `Handler` | カーソルの次から新しい方へ最大 100 件の項目を返し、同じく画面で読んだ時刻を書く |
 | `touchReadMark` | 同上 | 新設 | `(db: Db, userId: Id<"usr">, nowMs: number, log: Logger) => Promise<void>` | 保存した時刻が 10 秒より古いか行が無いときだけ、今の時刻で上書きし、失敗を外へ出さない |
@@ -332,7 +332,7 @@ infra/lib/
 | `readBridge` | `rows.ts` | 新設 | `(db: Db, bridgeId: Id<"brg">) => Promise<BridgeRow \| null>` | ブリッジの行を強い整合で 1 回読む |
 | `commitBridgeRequest` | 同上 | 新設 | `(db: Db, row: BridgeRow, accept: DpopAccept, extra: BridgeRowPatch) => Promise<"ok" \| "conflict">` | 版と token の組を条件に、`jti`・サーバーの nonce・token の組の移り・経路ごとの列をブリッジの行へ 1 回で書く |
 | `buildRegister` | 同上 | 新設 | `(input: RegisterInput) => readonly TransactItem[]` | ブリッジの行（登録待ち）と利用者の登録の行を「無いときだけ作る」書き込みにする |
-| `buildRetire` | 同上 | 新設 | `(row: BridgeRow, reason: "retired" \| "compromised", nowMs: number) => readonly TransactItem[]` | 状態を「外した」にし、印を立て、利用者の登録の行を消す書き込みにする |
+| `buildRetire` | 同上 | 新設 | `(row: BridgeRow, reason: "retired" \| "compromised" \| "expired", nowMs: number) => readonly TransactItem[]` | 状態を「外した」にし、印を立て、利用者の登録の行を消す書き込みにする。理由 `expired` は `localMachinesCreateHandler` だけが使う |
 | `createApiHandler` | `apps/api/src/entries/api-fn.ts` | 変更 | 変えない | 責務を足す: `rawPath` の頭が `/v1/bridge/` なら `readHttpCall` を通さずに `deps.bridge` へ渡す。ほかの経路は今のとおり |
 | `defaultApiDeps` | 同上 | 変更 | 変えない | 責務を足す: `createLocalHandlers` をハンドラーの表へ、`localTargetOf` を認可の読み手へ、`createBridgeHandler` を `bridge` へ入れる |
 | `requestReject` | `packages/core/src/authorize.ts` | 変更 | 変えない | 責務を足す: 委任の範囲の並びが空なら、操作が `LOCAL_READ_OPERATIONS` に無いときに `scope_insufficient`（403）を返す |
@@ -342,7 +342,9 @@ infra/lib/
   - 事後条件: ブリッジの行が登録待ちで、token の要約値が使用中の値に入り、token の期限は作ってから 1 時間。利用者の登録の行がある
   - 副作用: 無し（書き込みは `HandlerOutput.writes` で返し、`dispatch` が書く）
 - `localMachinesDeleteHandler`
+  - 事前条件: 主体は本人の人のログイン。対象は、呼んだ本人の `USER#<利用者>` / `BRIDGE#<ブリッジ>` の登録の行を強い整合で引けたブリッジだけである。引けなければ、ブリッジの行を読まずに 404 `not_found` を返す。ブリッジの ID だけでブリッジの行を引いて外す実装にしない（remote.md の「ほかの人は 404」）
   - 事後条件: ブリッジの行の状態が `deleted`、`purge_pending` の列が立つ、利用者の登録の行が無い
+  - token の期限を過ぎた行も外せる。「すでに外した」は、`bridgeStateOf` の導いた状態ではなく、行に保存した `state` が `deleted` かで判定する。期限を過ぎた行は画面に `deleted` と出るが、保存した状態は `deleted` でないので外せる
 - `touchReadMark`
   - 副作用: `db-local` の `USER#<利用者>` / `READ` の行を条件付きで書く。読み出しの応答は変えない
 - `authenticateBridge`
@@ -352,6 +354,7 @@ infra/lib/
 
 決めたことと理由:
 
+- `localMachinesCreateHandler` は、上限を数える前に、本人の登録の行が指すブリッジのうち token の期限を過ぎ、保存した状態が `deleted` でないものを、同じトランザクションで `buildRetire(row, "expired", now)` で外す。数えるのは、外した後に残る行である。登録のコマンドの打ち間違いやフィンガープリントの違いで登録し直すたびに、期限の切れた登録待ちが上限の枠を使い続けないようにするためである。定期ジョブで外す案は採らない。10 分の間は枠が戻らず、上限に達した利用者がすぐに登録し直せないためである。一覧に出る `deleted` は期限を過ぎた行だけである（外したブリッジは登録の行が消えるので一覧に出ない）。画面は `delete_reason: "expired"` でこの行を見分ける。外す行は最大 10 件で、1 件につき 2 項目（ブリッジの行と登録の行）なので、数の行と作る 2 行を足しても、トランザクションの上限の 100 項目に収まる
 - 登録の token の期限を 1 時間にする。設計書の決定 5 が倣う GitHub のセルフホストのランナーの登録の token と同じ長さである（PRD1）。登録の後の token の期限は、machine.md の 2 の行のとおり最後のハートビートから 90 日にする
 - ブリッジの検証の失敗の通知先を「登録した本人の操作の記録」にする。本人へ届く通知の仕組み（`notices`）は、それを受け持つ子の課題がまだ作っていない。操作の記録なら本人だけが読める（I30）。通知の仕組みができた後に、そちらへ足す
 - 画面で読んだ時刻を `HandlerOutput.writes` に入れず `touchReadMark` で直に書く。`writes` の条件に外れると、`dispatch` が読み出しの結果を失敗にするからである（remote.md の「条件に外れた書き込みは失敗として扱わず、読み出しの応答も変えない」）
@@ -364,7 +367,8 @@ infra/lib/
 | `localMachinesListHandler`・`localSessionsListHandler`・`localMessagesListHandler` | 読めない主体・外したブリッジ・無いブリッジ | I30 | `localReadAllowed` と行の状態 | 呼び出し元へ返す（一覧は空、1 件を指す要素は 404 `not_found`） | 画面は「見つかりません」 | 無し |
 | `localMachinesCreateHandler` | 上限を超える | 利用者の登録の行が 10 件 | ハンドラーの中で `USER#` の行を強い整合で数える | 呼び出し元へ返す | 409 `local_machine_limit`。画面は上限の文言 | マシンを外せば再実行できる |
 | `localMachinesCreateHandler` | 同時の作成で数え漏れる | 2 つの要求が同時に 10 件目を作る | `dispatch` の書き込みの条件（利用者の登録の数の行の版） | 呼び出し元へ返す（`dispatch` が呼び直し、2 回目で 409） | 409 `local_machine_limit` | 同上 |
-| `localMachinesDeleteHandler` | すでに外した | 2 回目の要求 | 行の状態 | 呼び出し元へ返す | 404 `not_found` | 無し |
+| `localMachinesDeleteHandler` | ほかの人のブリッジ・無いブリッジ | 他人のブリッジの ID を指定した・ID の誤り | 呼んだ本人の `USER#<利用者>` / `BRIDGE#<ブリッジ>` の登録の行が無い | 呼び出し元へ返す（ブリッジの行を読まず、書かない） | 404 `not_found`（ほかの人のブリッジと無いブリッジを区別しない。I30） | 無し |
+| `localMachinesDeleteHandler` | すでに外した | 2 回目の要求 | 行に保存した `state` が `deleted`（導いた状態は見ない） | 呼び出し元へ返す | 404 `not_found` | 無し |
 | `touchReadMark` | 条件に外れる・書き込みの障害 | 10 秒以内に書いた・DynamoDB の障害 | `db.update` | 既定値で続ける（障害だけログに警告） | 無し | 次の読み出しで書く |
 | `authenticateBridge` | 判定の表の 1〜12 の行 | token・proof の誤り | `verifyDpopRequest` | 呼び出し元へ返す | 401 と理由。10 の行は `DPoP-Nonce` のヘッダに今のサーバーの nonce | 10 の行は送り直せる |
 | `createBridgeHandler` | 本文が JSON でない・形が違う・100 件か 256 KB を超える | 不正な送信 | `messagesRequest` の検査（照合の後） | 呼び出し元へ返す | 400 | ブリッジが 1 件ずつに分けて送り直す |
@@ -391,7 +395,7 @@ infra/lib/
 | `requestReject`（足す分） | 委任で、範囲の並びが空で、操作が `LOCAL_READ_OPERATIONS` にある | 今の判定へ進む（委任の種類 `read` の照合） |
 | `requestReject`（足す分） | 委任で、範囲の並びが空で、操作が `LOCAL_READ_OPERATIONS` に無い | 403 `scope_insufficient` |
 | `bridgeStateOf` | 行の状態が `online` で、最後に受けた時刻から 180 秒を過ぎた | `offline` |
-| `bridgeStateOf` | 行の状態が `deleted` か、token の期限を過ぎた | `deleted` |
+| `bridgeStateOf` | 行の状態が `deleted` か、token の期限を過ぎた | `deleted`。`local_machines.list` の行には、期限を過ぎて導いた `deleted` のときだけ `delete_reason: "expired"` を載せる |
 | `requestIntervalOf` | 画面で読んだ時刻の行があり、今から 30 秒以内 | 2 |
 | `requestIntervalOf` | 行が無いか、30 秒より前 | 15 |
 
@@ -434,10 +438,16 @@ infra/lib/
 | 関数 | 出すもの | レベルまたは書き先 | 出さないもの |
 | --- | --- | --- | --- |
 | `createBridgeHandler` | 経路・ブリッジの ID・判定の行の番号・結果の状態・項目の件数（受けた・重複・拒んだ） | ログの info。401 は warn | token・proof・本文・ラッパーの名前の中身 |
-| `createBridgeHandler` | 入口 `bridge`・操作の名前・件数 | 操作の記録（`db-audit` の `USER#<登録した人>`） | 本文・token・ブリッジの名前 |
+| `createBridgeHandler` | 入口 `bridge`・操作の名前・件数（要求 1 回に 1 件） | 操作の記録（`db-audit` の `USER#<登録した人>`。保存期間は api.md の「保存期間と見られる人」の既定 1 年） | 本文・token・ブリッジの名前 |
 | `authenticateBridge` | 止めたこと・理由 `token_reused` | ログの warn と操作の記録 | 同上 |
 | `touchReadMark` | 書き込みの障害 | ログの warn | 利用者の ID 以外の値 |
 | `acceptMessageItem` | 拒んだ種類と理由の種類 | 呼ぶ側の件数に入る | 本文 |
+
+ブリッジの要求は、変化が無くても 1 回ごとに操作の記録へ 1 件を書く。読み取りを含むすべての要求を記録に残すと決めている（MVV の Value 4、overview.md の I9、api.md の「操作の記録」）ので、件数をまとめる案と、変化があったときだけ書く案は採らない。
+
+- 件数: 画面を読んでいる間は 2 秒ごとなので、1 台のブリッジで 1 日に最大約 43,000 件になる。画面を読んでいない間は 15 秒ごとで、約 5,800 件になる。2 秒ごとの件数は、画面が 2 秒ごとに読み出すときの記録と同じ割合で、remote.md の決定 205 が代償として受けている
+- 保存期間: ほかの操作の記録と同じく、api.md の「保存期間と見られる人」の既定 1 年で TTL で消える。データ構造の表の「操作の記録と同じ期間残す」はブリッジの行の保存期間で、この記録の行には当てない
+- 人の操作との区別: どの行にも入口 `bridge` を載せるので、人の操作（入口「画面」など）の行と入口で見分けられる
 
 ### 既存の部品の再利用
 
@@ -466,8 +476,8 @@ infra/lib/
 | --- | --- | --- | --- |
 | `localReadAllowed` | 本人の人のログイン・印 `localMachines` の立つふつうの委任（設計書の「範囲を選んだ委任」）が読める | — | ほかの人・同じチームの人・印の無い委任・オーガナイザー専用の委任が読めない |
 | `requestReject`（`packages/core/test/authorize.test.ts`） | 範囲が空で印の立つ委任が 3 つの読み出しを呼べる | 範囲が空でない委任は今のとおり | 操作の表のほかの全操作を表から並べて呼ぶと、どれも 403 か 404 |
-| `localMachinesCreateHandler` | 登録待ちの行と登録の行ができ、token が `bridgeToken` に合う | 10 件目は通り、11 件目は 409 | 委任からは 403 `human_only` |
-| `localMachinesDeleteHandler` | 外した後の 3 つの読み出しが 404 か空、印が立つ | — | 2 回目は 404 |
+| `localMachinesCreateHandler` | 登録待ちの行と登録の行ができ、token が `bridgeToken` に合う | 10 件目は通り、11 件目は 409。期限を過ぎた登録待ちが 10 件あっても 11 件目を作れ、期限を過ぎた 10 件は理由 `expired` で外され、数の行が 1 になる | 委任からは 403 `human_only` |
+| `localMachinesDeleteHandler` | 外した後の 3 つの読み出しが 404 か空、印が立つ | token の期限を過ぎた登録待ち（一覧で `deleted`）を外せ、数の行が 1 減る | 2 回目は 404。ほかの人のブリッジの ID で呼ぶと 404 で、そのブリッジの行・登録の行・数の行が変わらず、印も立たない |
 | `localMessagesListHandler` | 書いた順に出る | 100 件ちょうどで `next_cursor` が入り、101 件目が次の読み出しで出る | 外したブリッジは 404 |
 | `touchReadMark` | 行が無ければ書く | 9 秒前なら書かず、11 秒前なら書く | 書き込みの障害でも読み出しの結果が変わらない |
 | `authenticateBridge` | 正しい proof で通る | — | 退いた token と正しい proof で「止めた」になり、次の要求が 401 `machine_suspended`。401 の前に項目を書かない |
@@ -475,7 +485,7 @@ infra/lib/
 | `messagesCreate` | 項目が保存され、応答の手元の入力が空の配列 | 同じ元の行の ID の 2 回目が `duplicate`。100 件 | 送らない種類の項目だけが `rejected` で、ほかは保存される。途中の障害で 503 |
 | `acceptMessageItem` | 伏せ字が掛かる | 16,000 字ちょうど。伏せ字で 16,000 字を超えたら切って `truncated` | 送らない種類・16,001 字は `rejected` |
 | `requestIntervalOf` | 10 秒前で 2 | 30 秒ちょうどで 2、31 秒で 15 | 行が無ければ 15 |
-| `bridgeStateOf` | 60 秒前で `online` | 180 秒ちょうどで `online`、181 秒で `offline` | 期限の後は `deleted` |
+| `bridgeStateOf` | 60 秒前で `online` | 180 秒ちょうどで `online`、181 秒で `offline` | 期限の後は `deleted`（保存した状態が `pending` でも同じ） |
 
 ## 定期ジョブ
 
@@ -594,10 +604,16 @@ infra/lib/
 | `followLog` | 知らない名前（終了コード 2）・子が落ちる | ラッパーが消えた | 子の終了 | 既定値で続ける（そのラッパーの読み取りをやめ、次の `ls` で決め直す） | 無し | 自動 |
 | `sendSigned` | つながらない・5xx | API の障害 | `fetch` | 再試行（送った位置を進めず、間隔を倍にして 60 秒まで延ばす） | 端末に 1 分に 1 回まで「送れません。送り直します」 | 自動 |
 | `sendSigned` | 401 `use_dpop_nonce` | サーバーの nonce が古い | 応答 | 再試行（`DPoP-Nonce` の値で作り直し、間隔の後に送る） | 無し | 自動 |
-| `sendSigned` | 401 `machine_suspended`・`machine_deleted` | 止めた・外した | 応答 | 止める | 「このマシンは止められたか外されました。画面で登録し直してください」。終了コード 3 | 設定のディレクトリを消して登録し直す |
+| `sendSigned` | 401 `machine_suspended`・`machine_deleted` | 止めた・外した・token の期限（最後のハートビートから 90 日）を過ぎた（判定の表の 2・11・12 の行） | 応答 | 止める | 「このマシンは止められたか外されました。画面で登録し直してください」。終了コード 3 | 設定のディレクトリを消して登録し直す |
+| `sendSigned` | 401 `unauthorized` | 状態のファイルの token がどの要約値とも合わない・ブリッジの行が無い（1 の行） | 応答 | 止める | 「このマシンの token が受け付けられません。画面で登録し直してください」と理由。終了コード 3 | 同上 |
+| `sendSigned` | 401 `dpop_invalid`（本文の理由 `clock_skew`） | 手元の時計が API の時刻と 300 秒を超えてずれている（8 の行） | 応答 | 止める（送り直しても同じ結果になる） | 「手元の時計が API の時刻とずれています。時計を合わせて起動し直してください」。終了コード 1 | 時計を合わせて起動し直す |
+| `sendSigned` | 401 `dpop_invalid`（理由 `clock_skew` でない）・`dpop_replayed` | proof の形・署名・`ath`・`htm`・`htu`・`bdh`・`rqn` の不一致、proof の鍵が登録した鍵と違う、`jti` の重なり（3〜7・9 の行） | 応答 | 再試行（送った位置を進めず、新しい `jti` で proof を作り直し、間隔の後に送る）。転送の壊れと区別できないためである（machine.md の 5 の行）。同じ 401 が 3 回続いたら止める | 止めるときだけ「要求の署名が受け付けられません（<理由>）。設定のディレクトリを消して登録し直してください」。終了コード 3 | 設定のディレクトリを消して登録し直す |
+| `sendSigned` | 上に無い理由の 401 | API の版の違い | 応答 | 止める | 「API が要求を受け付けません（<理由>）」。終了コード 1 | ブリッジを上げて起動し直す |
 | `sendSigned` | 409 `token_conflict`・応答を受けられない | 並行の要求・応答の喪失 | 応答 | 再試行（machine.md の決定 163 の待ちの時間の後、同じ token で） | 無し | 自動 |
 | `sendSigned` | 400 | 送信の形の誤り | 応答 | 1 件ずつに分けて送り直し、なお 400 の項目は捨てて位置を進める | ログに種類だけ | 自動 |
 | `toMessageItem` | 知らない種類の行 | NDF の版の違い | 種類の照合 | 既定値で続ける（`null` を返し送らない） | ログに種類だけ | 無し |
+
+401 を受けたら、`use_dpop_nonce` を除き、応答の理由を端末へそのまま出す。2 秒ごとに同じ 401 を送り続けないように、再試行するのは `use_dpop_nonce` と、3 回までの `dpop_invalid`・`dpop_replayed` だけにする。登録の最初のハートビートの 401（フィンガープリントの違いなど）は `registerCommand` の行のとおりで、この表の再試行を当てない。
 
 終了コードは、0 が正常、1 が手元で直せる失敗、2 が入力の形の誤り、3 が登録し直しの要る状態とする。利用者が常駐の設定（決定 9）で再起動の要否を分けられるようにするためである。
 
@@ -644,7 +660,7 @@ infra/lib/
 | `registerCommand` | 最初のハートビートで `online` になり状態を書く | — | 形の違う token は 2、401 は 1 |
 | `nextSend` | 60 秒でハートビート、項目があれば `messages` | 間隔ちょうど・59 秒と 60 秒 | 間隔が過ぎる前は `wait` |
 | `intervalFrom` | 2 と 15 | 値の無い応答で最後の値 | 1・`"2"`・負の値で 2 |
-| `sendSigned` | 応答の nonce と token を状態へ書く | 401 `use_dpop_nonce` の後の送り直しも間隔を空ける | つながらない・5xx で位置が進まない。終了コード 3 の応答で止まる |
+| `sendSigned` | 応答の nonce と token を状態へ書く | 401 `use_dpop_nonce` の後の送り直しも間隔を空ける。`dpop_invalid` が 2 回続いた後に通れば送り直しを続け、3 回続けば終了コード 3 で止まる | つながらない・5xx で位置が進まない。`machine_suspended`・`machine_deleted`・`unauthorized` で終了コード 3、`clock_skew` と知らない理由で終了コード 1 で止まり、どれも端末に理由が出る |
 | `toMessageItem` | 7 種類を直し、伏せ字が掛かる | 16,000 字ちょうどと超え | ツールの入力・結果・考えの過程・知らない種類は `null` |
 | `runCommand` | 役割が `organizer` のラッパーだけを読む。`ndf relay` の `ls`・`log` だけを呼ぶ | — | ラッパーが無いとき起動の仕方を出す |
 
@@ -663,7 +679,7 @@ infra/lib/
 | `LocalSession` | `apps/web/src/screens/local-session.tsx` | 新設 | `(props: { client: RouteClient<"R17">; io: ScreenIo; machineId: string; sessionName: string }) => JSX.Element` | R17。端末のキャッシュの写しを先に出し、2 秒ごとに `local_messages.list` を読んで足す |
 | `useForegroundPolling` | 同上 | 新設 | `(read: () => Promise<void>, intervalMs: number) => { lastReadAt: number \| null; online: boolean }` | ページが前面にある間だけ間隔ごとに読み、背面に回ったら止める |
 | `LocalMachinesSection` | `apps/web/src/screens/organizers.tsx` | 新設 | `(props: { client: RouteClient<"R2">; io: ScreenIo }) => JSX.Element` | R2 の「手元のマシン」の区画。マシンごとの見出しと、オーガナイザーの行を出す |
-| `LocalMachinesSettings` | `apps/web/src/screens/me.tsx` | 新設 | `(props: { client: RouteClient<"R14">; io: ScreenIo }) => JSX.Element` | R14 の「手元のマシン」の節。名前・状態・外すボタン |
+| `LocalMachinesSettings` | `apps/web/src/screens/me.tsx` | 新設 | `(props: { client: RouteClient<"R14">; io: ScreenIo }) => JSX.Element` | R14 の「手元のマシン」の節。名前・状態・外すボタン。`delete_reason` が `expired` の行は「外した」と出さず「登録の期限切れ」と出し、外すボタンを残す |
 | `RegisterBridgeDialog` | 同上 | 新設 | `(props: { client: RouteClient<"R14">; download: Download \| null; onClose: () => void }) => JSX.Element` | 登録の 4 つの手順（中身は設計書の「入出力のコントラクト」の画面の表の R14 の行）を順に出し、token を 1 度だけ出す |
 
 - `RegisterBridgeDialog`
