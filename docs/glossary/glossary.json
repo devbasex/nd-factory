@@ -45,6 +45,11 @@
       "id": "organizer",
       "name": "オーガナイザー",
       "meaning": "AI のオーガナイザー・オーガナイザーのレーン・会話の項目・付属の画面"
+    },
+    {
+      "id": "local",
+      "name": "手元の会話",
+      "meaning": "ブリッジ・手元のオーガナイザー・手元の会話・手元の入力"
     }
   ],
   "terms": [
@@ -171,7 +176,7 @@
     {
       "term": "入口",
       "context": "audit",
-      "meaning": "リクエストが入ってきた所の種類（画面・API・MCP・ランナー・手元のマシン・GitHub・見回り・DB セットアップ）。操作の記録の項目。URL の道筋は「HTTP のルート」と書いて分ける",
+      "meaning": "リクエストが入ってきた所の種類（画面・API・MCP・ランナー・手元のマシン・ブリッジ・GitHub・見回り・DB セットアップ）。操作の記録の項目。URL の道筋は「HTTP のルート」と書いて分ける",
       "source": "docs/design/overview.md"
     },
     {
@@ -427,6 +432,30 @@
       "context": "platform",
       "meaning": "確定の前に外のサービスを呼ぶ操作（logins.delete の Cognito の呼び出し・notification_targets.test の送信）。操作の定義の syncOutbound が真で、働きかける直前に要求元の照合を打つ。確定しなかった冪等キーのリースを、中身の違う送り直しで取り直さない",
       "source": "docs/design/data.md"
+    },
+    {
+      "term": "手元のオーガナイザー",
+      "context": "local",
+      "meaning": "人が手元のマシンで自分の OS ユーザーとして起動した、NDF の並列開発のオーガナイザー（Claude Code）。サービスが立てる AI のオーガナイザーとは別である",
+      "source": "issues/issue-398-design.md"
+    },
+    {
+      "term": "ブリッジ",
+      "context": "local",
+      "meaning": "手元のマシンで利用者の OS ユーザーとして動き、手元のオーガナイザーとレーンの conductor の会話をサービスへ送り、画面からの答えと会話を NDF の中継へ渡すプログラム。人ごとに登録する",
+      "source": "issues/issue-398-design.md"
+    },
+    {
+      "term": "手元の会話",
+      "context": "local",
+      "meaning": "1 つのブリッジの、1 本の名前つきのラッパーの会話。役割はオーガナイザーか conductor",
+      "source": "issues/issue-398-design.md"
+    },
+    {
+      "term": "手元の入力",
+      "context": "local",
+      "meaning": "画面から手元の会話へ渡す答えか会話。渡す先は役割がオーガナイザーの手元の会話だけ",
+      "source": "issues/issue-398-design.md"
     }
   ]
 }
