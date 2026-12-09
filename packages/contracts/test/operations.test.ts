@@ -291,7 +291,7 @@ describe("OPERATIONS", () => {
   });
 });
 
-// 形の決まった書く操作の同じ対象の決まり（issues/issue-111-design.md の「操作ごとの決まり」）
+// 形の決まった書く操作の同じ対象の決まり（決まりの考え方は docs/specifications/contracts-and-core.md の操作の表の sameTarget の行）
 const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "approvals.answer": ["approval_id"],
   "delegations.revoke": ["delegation_id"],
