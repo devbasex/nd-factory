@@ -1,6 +1,6 @@
 # 全体の開発計画: 段 1 から順に、実際の運用に使える場面を届ける
 
-nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（段）の順に並べた計画である。読み手は、次に流す課題と、同時に流せる課題を決める人と AI である。段 1・2 は同時に 2 つまで、段 3〜5 は 1 つずつ流れる見込みである。
+nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（段）の順に並べた計画である。読み手は、次に流す課題と、同時に流せる課題を決める人と AI である。段 1・2 は同時に 2 つまで、段 3〜5 は 1 つずつ流れる見込みである。**次に届けるのは、手元のマシンで動くオーガナイザーを画面から使えるようにする 5 つの目標（段の表の「目標」の行。[全体の設計の決定 191](design/decisions.md#決定-191-手元のマシンで動くオーガナイザーを画面から使えるようにする-5-つの目標を段-2-より先に届ける)）で、段 2 より先に流す。** その上で、**最優先の目標は、nd-factory を使って nd-factory と devbasex/ai-plugins を、手元のマシン（macOS（Apple Silicon）・Windows の上の WSL2・EC2 などに設置した Linux）で開発できるようにすること（段 2 まで）である**（[全体の設計の決定 190](design/decisions.md#決定-190-nd-factory-と-ai-plugins-を手元のマシンで開発できるようにすることを最優先にし課金と費用の管理とホステッドを後に回す)）。2026-12-08 に持ち主の決定で、手元のマシンでの実行を段 4 から段 2 へ移し、ホステッドの実行と月間上限額を 5 段の後へ回した（[全体の設計の決定 189](design/decisions.md#決定-189-nd-factory-自身の開発に早く使うため手元のマシンでの実行を段-2-へ移しホステッドの実行と月間上限額を後の段階へ回す)）。
 
 この文書は「どの順で流すか」だけを持つ。段の名前と「実運用で使える」の条件は[全体の要求仕様書の提供の段階](requirements.md#提供の段階)が、どう作るかは[全体の設計](design/overview.md)と[全体の詳細設計](design/detail.md)が持つ。下の「段ごとの課題」の表は、nd-factory 全体の実装計画を兼ねる。この文書は [全体: 要求仕様書・設計書・詳細設計書・開発計画を現在の NDF の規則で作り直し、実運用で使える機能をできたものから提供する段を決める（#261）](https://github.com/devbasex/nd-factory/issues/261) で書いた。
 
@@ -23,6 +23,7 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 | api | `apps/api/` |
 | web | `apps/web/` |
 | runner | `apps/runner/`（まだ無い） |
+| bridge | 手元のマシンでオーガナイザーとレーンの会話をサービスへ渡す部品（置き場は #398 が決める。まだ無い） |
 | nd-runtime | `apps/nd-runtime/`（まだ無い） |
 | infra | `infra/` |
 | tools | `tools/` |
@@ -44,28 +45,32 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 | 1 | `items-design` | [#113](https://github.com/devbasex/nd-factory/issues/113) | 冪等の鍵: 確定しなかった全部か無かの借りを手放せないと、直した中身の送り直しが借りの期限の後も 24 時間 idempotency_key_reused になる | 同じ作業 | 同じ作業 | — |
 | 1 | `items-design` | [#151](https://github.com/devbasex/nd-factory/issues/151) | 全部か無かの操作で、確定済みの要素と失敗する要素を一緒に送り直したときの応答を設計で決め、API の仕様と詳細設計・実装を揃える | 同じ作業 | 同じ作業 | — |
 | 1 | `teams-design` | [#262](https://github.com/devbasex/nd-factory/issues/262) | チームの画面: 最後の持ち主を外す・メンバーにするの失敗に要る理由のコードが設計に無い | 無し | contracts<br>api.md | — |
-| 1 | `projects-design` | [#144](https://github.com/devbasex/nd-factory/issues/144) | プロジェクトの設定: リポジトリを外す操作で主リポジトリを外す要求を拒む規定が、API とデータの設計に無い | 無し | contracts<br>api.md・data.md・screens.md | — |
-| 1 | `projects-design` | [#259](https://github.com/devbasex/nd-factory/issues/259) | プロジェクトの画面: GitHub App を入れる流れと「スプリントが止まりきっていない」の表示に要る形と理由のコードが設計に無い | 同じ作業 | 同じ作業 | — |
 | 1 | `cdn-rewrite` | [#177](https://github.com/devbasex/nd-factory/issues/177) | 画面の配信: 画面のルートを直に開いても画面が出るよう、CloudFront Function で index.html に書き換える（決定 141） | 無し | infra | — |
 | 1 | `users-teams` | [#4](https://github.com/devbasex/nd-factory/issues/4) | 利用者とチーム: Google か GitHub でサインインし、チームを作って人を招ける | `github-idp`、`sessions-design`、`items-design`、`teams-design` | contracts・core・api・web・infra | 段 1〜4 の間、ログインの後に最初に開く画面をどう見せるかを、この課題の設計で決める。[全体の設計の決定 4](design/decisions.md#決定-4-手元の-claude-code-と同じく会話しながら開発を進められるようログインの後に最初に開く画面を-ai-のオーガナイザーの一覧と最後に開いた会話にする) の画面は、段 5 まで実際のデータで出せない |
-| 1 | `screen-session` | [#196](https://github.com/devbasex/nd-factory/issues/196) | 画面の基盤の続き: ログインの切り替え・Retry-After の公開・枠の細部を、#4 と設計の後に仕上げる | `users-teams` | contracts・web・infra | 端末に残すログインのキャッシュを暗号化した保存先へ移す。#4 の呼び出しと同じリリースで切り替える |
-| 1 | `projects` | [#5](https://github.com/devbasex/nd-factory/issues/5) | プロジェクトとリポジトリ: プロジェクトを作ってチームへ割り当て、リポジトリを登録できる | `users-teams`、`projects-design`、`items-design` | contracts・core・api・web・infra | F6（割り当てを移す・閉じる）は #285 が受ける |
+| 目標 | `remote-design` | [#398](https://github.com/devbasex/nd-factory/issues/398) | 設計: 手元のマシンのオーガナイザーとレーンの会話を、画面から読み・答え・送る（第一〜第五の目標。決定 151 の見直し） | 無し | 無し<br>organizer.md・machine.md・execution.md・api.md・data.md・screens.md・detail.md | 2026-12-09 に足した（決定 191）。実装を含まない設計の Pull Request にする |
+| 目標 | `organizer-log` | [#399](https://github.com/devbasex/nd-factory/issues/399) | 手元のオーガナイザー: マシンを登録し、オーガナイザーの会話のログを画面でリアルタイムに読める（第一目標） | `remote-design`、`users-teams`、`items-design` | contracts・core・api・web・bridge・infra | 触る場所は #398 の設計の後に直す |
+| 目標 | `organizer-answer` | [#400](https://github.com/devbasex/nd-factory/issues/400) | 手元のオーガナイザー: オーガナイザーの問い（AskUserQuestion）に画面から答えられる（第二目標） | `organizer-log` | contracts・api・web・bridge | 同上 |
+| 目標 | `organizer-chat` | [#401](https://github.com/devbasex/nd-factory/issues/401) | 手元のオーガナイザー: オーガナイザーへ画面から会話を送れる（第三目標） | `organizer-answer` | contracts・api・web・bridge | 同上 |
+| 目標 | `conductor-log` | [#402](https://github.com/devbasex/nd-factory/issues/402) | 手元のオーガナイザー: レーンの conductor の会話のログを画面で読める（第四目標） | `organizer-chat` | contracts・api・web・bridge | 同上 |
+| 目標 | `multi-machine` | [#403](https://github.com/devbasex/nd-factory/issues/403) | 手元のオーガナイザー: 手元のマシンを複数登録し、マシンごとのオーガナイザーとやり取りできる（第五目標） | `conductor-log` | contracts・core・api・web・bridge | 同上 |
 | 2 | `exec-design` | [#33](https://github.com/devbasex/nd-factory/issues/33) | 全体の設計: GitHub の token の失効に要る token の値をサービスが持つかが決まっていない | 無し | tools<br>execution.md・api.md・data.md・platform.md | — |
 | 2 | `exec-design` | [#47](https://github.com/devbasex/nd-factory/issues/47) | NDF との契約: block-next の口の source が固定の点に無い置き場（forms/ndf-next-block.json）を指す | 同じ作業 | 同じ作業 | — |
 | 2 | `exec-design` | [#59](https://github.com/devbasex/nd-factory/issues/59) | 全体の設計: 同時に動くレーンの枠の取り方と、答えの後の続きの起動の図を直す | 同じ作業 | 同じ作業 | — |
 | 2 | `exec-design` | [#87](https://github.com/devbasex/nd-factory/issues/87) | 実行の文書: スプリントの終端・休止と答えの確定・送達の再送・上限の待ちの欠けを直す | 同じ作業 | 同じ作業 | — |
-| 2 | `progress-db` | [#82](https://github.com/devbasex/nd-factory/issues/82) | 進行表の DB: 共有のクラスタでは A の役割から B の存在と数が見え、I2 を満たす分け方へ戻す | 無し | api・infra<br>data.md | — |
 | 2 | `dispatch-design` | [#112](https://github.com/devbasex/nd-factory/issues/112) | 設計（dispatch の return_existing の再送）: 省ける条件と照らし直す条件が決まっておらず、世代の替わったレーンへの再送にも既にある事象を返し得る | 無し | core<br>api.md・detail.md | — |
 | 2 | `dispatch-design` | [#119](https://github.com/devbasex/nd-factory/issues/119) | dispatch: 確定時の条件の外れを要求全体の 401 unauthorized にできず、使用済みの 1 回だけの token の引き換えが要素の失敗か 503 になる | 同じ作業 | 同じ作業 | — |
 | 2 | `row-version` | [#109](https://github.com/devbasex/nd-factory/issues/109) | 設計（行の版の書き手）: 通常の書き換え・冪等の鍵・月の使った量の加算・移しの直しが、移しと並ぶときの版の条件を決めていない | 無し | core<br>data.md・detail.md | — |
 | 2 | `sprint-screens-design` | [#255](https://github.com/devbasex/nd-factory/issues/255) | スプリントを始める画面: 課題の番号で足す欄と「リポジトリを読めません」の表示に要る理由のコードが設計に無い | 無し | contracts・web<br>api.md・screens.md | — |
 | 2 | `sprint-screens-design` | [#266](https://github.com/devbasex/nd-factory/issues/266) | 実行の場所と費用の画面: マシンの登録の残りの段・消去の確認・料金プランの名前・machine_key_retired の案内に要る形が設計に無い | 同じ作業 | 同じ作業 | — |
 | 2 | `sprint-screens-design` | [#275](https://github.com/devbasex/nd-factory/issues/275) | 設計: スプリントを始める画面のオフラインの文言が「つながると使えます」と「つながると読めます」の 2 通りある | 同じ作業 | 同じ作業 | — |
-| 2 | `execution` | [#6](https://github.com/devbasex/nd-factory/issues/6) | 実行: 課題を指してスプリントを始め、リポジトリごとのレーンが NDF の工程を回す | `projects`、`exec-design`、`progress-db`、`dispatch-design`、`row-version`、`sprint-screens-design` | contracts・core・api・web・runner・infra | 手元のマシンの実行は #7 が受ける |
+| 2 | `execution` | [#6](https://github.com/devbasex/nd-factory/issues/6) | 実行: 課題を指してスプリントを始め、リポジトリごとのレーンが NDF の工程を回す | `projects`、`exec-design`、`dispatch-design`、`row-version`、`sprint-screens-design` | contracts・core・api・web・runner・infra | 手元のマシンとホステッドに共通の部分だけを受ける。ホステッドにだけ要る部分は #372 へ分け、後の段階へ回した（決定 189）。手元のマシンの実行は #7 が受ける |
+| 2 | `machine-design` | [#171](https://github.com/devbasex/nd-factory/issues/171) | 実行の文書: 手元のマシンの受け取りで返すもの（レーンの token か交換用トークンか）が、段の表と図で食い違う | 無し | infra<br>execution.md・machine.md | — |
+| 2 | `machine-design` | [#240](https://github.com/devbasex/nd-factory/issues/240) | 手元のマシンの守り: develop への push だけで署名つきの nd ランタイムが全マシンへ配られる経路を塞ぐ（#147 の残り） | 同じ作業 | 同じ作業 | — |
+| 2 | `machine-design` | [#250](https://github.com/devbasex/nd-factory/issues/250) | 手元のマシンの設計: 外部の調査の LIB164・LIB165 の出典に URL が無い（#147 の受け入れ条件 4） | 同じ作業 | 同じ作業 | — |
+| 2 | `machine-design` | [#374](https://github.com/devbasex/nd-factory/issues/374) | 手元のマシン: macOS（Apple Silicon）・Windows の WSL2・EC2 などの Linux（x86_64 と arm64）でレーンを回せる（決定 162・87 の見直し） | 同じ作業 | 同じ作業 | 2026-12-08 に足した（決定 190） |
+| 2 | `machine` | [#7](https://github.com/devbasex/nd-factory/issues/7) | 手元のマシン: 利用者のマシンを登録し、nd ランタイムがレーンを受けて動かせる | `execution`、`machine-design` | contracts・api・web・nd-runtime・infra | 2026-12-08 に段 4 から移した（[決定 189](design/decisions.md#決定-189-nd-factory-自身の開発に早く使うため手元のマシンでの実行を段-2-へ移しホステッドの実行と月間上限額を後の段階へ回す)） |
 | 2 | `answer-bar` | [#273](https://github.com/devbasex/nd-factory/issues/273) | 画面: スマートフォンの幅で、固定した答えの帯がフォーカスした要素を隠す恐れがある（WCAG 2.4.11） | 無し | web | — |
 | 2 | `material-url` | [#175](https://github.com/devbasex/nd-factory/issues/175) | 承認資料: コードの中の設定値（KEY=https://…）に書いた署名つき URL が、URL の検査を通らずに承認資料に残る | `execution` | runner<br>execution.md | — |
-| 2 | `usage` | [#29](https://github.com/devbasex/nd-factory/issues/29) | 使える量と費用: 月の上限額でスプリントを止め、使った額を通貨で読める | `execution` | contracts・core・api・web | — |
-| 2 | `usage` | [#126](https://github.com/devbasex/nd-factory/issues/126) | usageAddItem: 月の替わり目に旧月の行が無いと、新月の行へ費用を足し、旧月の上限の判定から漏れる | 同じ作業 | 同じ作業 | — |
 | 2 | `approvals` | [#8](https://github.com/devbasex/nd-factory/issues/8) | 人の判断と知らせ: 承認と問いに画面で答え、Web Push と Slack で知らせを受けられる | `execution` | contracts・core・api・web | 通知（F14・F15）は #286、起票の依頼の答えを委任から受ける認可は #283 が受ける。委任の確定は拒むところまで |
 | 3 | `notify-design` | [#94](https://github.com/devbasex/nd-factory/issues/94) | 同期に外へ働きかける操作: 確定の順と冪等の再送の応答が決まっておらず、記録の無い送信と二重の送信が起きうる | 無し | core・api<br>api.md・data.md・detail.md・execution.md | — |
 | 3 | `notify-design` | [#170](https://github.com/devbasex/nd-factory/issues/170) | 通知: 外部の通知先の着信で、チームの外の人にプロジェクトの動きが伝わる | 同じ作業 | 同じ作業 | — |
@@ -79,17 +84,13 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 | 4 | `transfer-design` | [#125](https://github.com/devbasex/nd-factory/issues/125) | 認可: I2 の移す途中の例外が、移す先の持ち主の委任にもプロジェクトの名前を読ませる | 無し | core<br>data.md・overview.md | — |
 | 4 | `transfer-design` | [#145](https://github.com/devbasex/nd-factory/issues/145) | 状態の S3: 署名つき URL の期限だけを待って割り当てを移すため、期限の前に始めたダウンロードが移した後も続く | 同じ作業 | 同じ作業 | — |
 | 4 | `transfer` | [#285](https://github.com/devbasex/nd-factory/issues/285) | プロジェクトの割り当てを移す: 別のチームへ移し、受け入れ・取り下げ・閉じるを確定できる（#5 から分離。F6） | `projects`、`execution`、`transfer-design` | contracts・core・api・web・infra | #5 から分けた |
-| 4 | `machine-design` | [#171](https://github.com/devbasex/nd-factory/issues/171) | 実行の文書: 手元のマシンの受け取りで返すもの（レーンの token か交換用トークンか）が、段の表と図で食い違う | 無し | infra<br>execution.md・machine.md | — |
-| 4 | `machine-design` | [#240](https://github.com/devbasex/nd-factory/issues/240) | 手元のマシンの守り: develop への push だけで署名つきの nd ランタイムが全マシンへ配られる経路を塞ぐ（#147 の残り） | 同じ作業 | 同じ作業 | — |
-| 4 | `machine-design` | [#250](https://github.com/devbasex/nd-factory/issues/250) | 手元のマシンの設計: 外部の調査の LIB164・LIB165 の出典に URL が無い（#147 の受け入れ条件 4） | 同じ作業 | 同じ作業 | — |
-| 4 | `machine` | [#7](https://github.com/devbasex/nd-factory/issues/7) | 手元のマシン: 利用者のマシンを登録し、nd ランタイムがレーンを受けて動かせる | `execution`、`machine-design` | contracts・api・web・nd-runtime・infra | — |
 | 5 | `organizer` | [#10](https://github.com/devbasex/nd-factory/issues/10) | AI のオーガナイザー: プロジェクトに 1 つ動く AI と会話で指示できる | `execution`、`approvals`、`delegation-mcp` | contracts・core・api・web・runner・infra | #10 からは委任の確定の課題を分けない。オーガナイザー専用の委任は、どの段階でも確定できないためである |
 
 段の受け入れ条件は、段の最後の作業を `develop` へマージして運用する環境へ反映した後に、[全体の要求仕様書の検証手段](requirements.md#検証手段)で判定する。判定のための課題は置かない。
 
 ## 保留の作業
 
-次の表の 6 つの作業は、流せる条件がそろうまで「段ごとの課題」の表に置かず、並列開発計画にも載せない。`ndf lanes` の計画の設定には作業を開始させない指定が無く、載せると、先の作業が終わった時点で流れるためである。条件は作業ごとに次のとおりである。
+次の表の 9 つの作業は、流せる条件がそろうまで「段ごとの課題」の表に置かず、並列開発計画にも載せない。`ndf lanes` の計画の設定には作業を開始させない指定が無く、載せると、先の作業が終わった時点で流れるためである。条件は作業ごとに次のとおりである。
 
 | 作業 | 流せる条件 |
 | --- | --- |
@@ -99,6 +100,7 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 | `hold-design` | 先に要る `r3-design` と同じ |
 | `confirm-issue-request` | `confirm-delegation` の条件に加えて、R3 で選択肢 (A) が選ばれ、委任が C5（他のリポジトリへの公開）の承認を確定できるようにする NDF の共通原則の改訂が出る。この改訂は「外部の依存」の改訂（C1〜C4 が対象）とは別である |
 | `confirm-child` | `confirm-delegation` の条件に加えて、R3 で選択肢 (A) が選ばれ、委任の発行と取り消し（C2。認証・認可を変える）を委任に開く NDF の共通原則の改訂が出る。「外部の依存」の改訂だけでは足りない。2026-12-01 時点のその改訂の案では、一般公開した本番の環境と実在の利用者のデータに、C2 が当たったままになる |
+| `projects-design`・`screen-session`・`projects` | 目標 1〜5 の作業（`remote-design`〜`multi-machine`）を `develop` へマージした（決定 191）。条件がそろったら段 1 の行へ戻す |
 
 **外部の依存:** `r3-design`・`redline-judge`・`confirm-delegation`・`confirm-issue-request`・`confirm-child` は、このリポジトリの外の課題 [devbasex/ai-plugins#5037](https://github.com/devbasex/ai-plugins/issues/5037)（NDF の共通原則 C1〜C4 の当たる範囲を、本番・実在のデータ・開発環境の外に影響が残るものに限る改訂）が NDF の版として出た後に置く（持ち主の指示、2026-12-01）。`hold-design` は `r3-design` の結果が無いと始められないため、同じく後になる。委任に開く確定の範囲と、操作が当たるかの判定の方法が、この改訂で変わるためである。プロジェクト MVV の改訂の案（版 5）も、この限定を前提にして持ち主が改めて決める。それまで委任の確定は拒むままにする。拒むところまでの作業（`confirm-stage`・`delegation-mcp`）は、この依存を待たない。
 
@@ -120,6 +122,10 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 | 4 | `confirm-delegation` | [#282](https://github.com/devbasex/nd-factory/issues/282) | 委任の確定の認可: 段階 ai の設置で、確定の範囲を持つ委任の承認・問い・人に限る操作の確定を受ける（#181 から分離） | `r3-design`、`redline-judge`、`confirm-stage`、`delegation-mcp`、`hold-design` | contracts・core・api | #181 から分けた |
 | 4 | `confirm-issue-request` | [#283](https://github.com/devbasex/nd-factory/issues/283) | 委任の確定の認可: 起票の依頼の答えを人が発行した委任から受ける判定を作る（#8 から分離） | `r3-design`、`redline-judge`、`approvals`、`confirm-delegation` | contracts・core・api | #8 から分けた。R3 の選択肢 (B) では作らず、課題を取り下げる。(A) でも、起票の依頼は共通原則の C5（他のリポジトリへ公開する）に当たるため、上の条件の表の C5 の改訂が出るまで着手せず、委任の答えは 403 のままにする |
 | 4 | `confirm-child` | [#284](https://github.com/devbasex/nd-factory/issues/284) | 委任の確定の認可: 委任から作る委任と取り消せる委任を親の内側に絞り、祖先の取り消しを照らす（#11 から分離） | `r3-design`、`redline-judge`、`delegation-mcp`、`confirm-delegation` | contracts・core・api | #11 から分けた。R3 の選択肢 (B) では作らず、課題を取り下げる。(A) でも、委任の発行と取り消しは共通原則の C2（認証・認可を変える）に当たるため、上の条件の表の C2 の改訂が出るまで着手せず、委任からの呼び出しは 403 のままにする |
+| 1 | `projects-design` | [#144](https://github.com/devbasex/nd-factory/issues/144) | プロジェクトの設定: リポジトリを外す操作で主リポジトリを外す要求を拒む規定が、API とデータの設計に無い | 無し | contracts<br>api.md・data.md・screens.md | 2026-12-09 に目標 1〜5 の後へ回した（決定 191） |
+| 1 | `projects-design` | [#259](https://github.com/devbasex/nd-factory/issues/259) | プロジェクトの画面: GitHub App を入れる流れと「スプリントが止まりきっていない」の表示に要る形と理由のコードが設計に無い | 同じ作業 | 同じ作業 | 2026-12-09 に目標 1〜5 の後へ回した（決定 191） |
+| 1 | `screen-session` | [#196](https://github.com/devbasex/nd-factory/issues/196) | 画面の基盤の続き: ログインの切り替え・Retry-After の公開・枠の細部を、#4 と設計の後に仕上げる | `users-teams` | contracts・web・infra | 端末に残すログインのキャッシュを暗号化した保存先へ移す。#4 の呼び出しと同じリリースで切り替える。2026-12-09 に目標 1〜5 の後へ回した（決定 191） |
+| 1 | `projects` | [#5](https://github.com/devbasex/nd-factory/issues/5) | プロジェクトとリポジトリ: プロジェクトを作ってチームへ割り当て、リポジトリを登録できる | `users-teams`、`projects-design`、`items-design` | contracts・core・api・web・infra | F6（割り当てを移す・閉じる）は #285 が受ける。2026-12-09 に目標 1〜5 の後へ回した（決定 191） |
 
 ## 見込みの並列度
 
@@ -128,7 +134,7 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 | 段 | 見込みの並列度 | 同時に流せる作業の例 |
 | --- | --- | --- |
 | 1 | 2 | `teams-design`、`cdn-rewrite` |
-| 2 | 2 | `progress-db`、`dispatch-design` |
+| 2 | 2 | `dispatch-design`、`machine-design` |
 | 3 | 1 | 無し（1 つずつ） |
 | 4 | 1 | 無し（1 つずつ） |
 | 5 | 1 | 無し（1 つずつ） |
@@ -186,6 +192,10 @@ MCP の OAuth 2.1 による認可は後に回す（課題は無い）。画面�
 | [#15](https://github.com/devbasex/nd-factory/issues/15) | 運用する環境の切り替え: 運用する環境の利用者を新しい側へ案内し、戻せる | 運用する環境の切り替え |
 | [#16](https://github.com/devbasex/nd-factory/issues/16) | サービスの公開: 社内のテストを経て、運用する環境のサービスを公開できる | サービスの公開 |
 | [#205](https://github.com/devbasex/nd-factory/issues/205) | 本番の環境: main へのマージで本番へ反映されるようにし、商用利用の開始の前に権限の分離を決め直す | 本番の環境 |
+| [#372](https://github.com/devbasex/nd-factory/issues/372) | ホステッドの実行: サービスが起動するコンテナでレーンを回し、承認の待ちで休止する（#6 から分離。F17 のホステッド） | ホステッドの実行（2026-12-08 に段 2 から回した。決定 189）。先に要る作業は `execution` と下の #82 |
+| [#82](https://github.com/devbasex/nd-factory/issues/82) | 進行表の DB: 共有のクラスタでは A の役割から B の存在と数が見え、I2 を満たす分け方へ戻す | ホステッドの実行の前提（2026-12-08 に段 2 の `progress-db` から回した。手元のマシンは進行テーブルの DB を使わない） |
+| [#29](https://github.com/devbasex/nd-factory/issues/29) | 使える量と費用: 月の上限額でスプリントを止め、使った額を通貨で読める | 月間上限額（2026-12-08 に段 2 の `usage` から回した。手元のマシンの推論は `byok` だけで、サービスの費用が生じない） |
+| [#126](https://github.com/devbasex/nd-factory/issues/126) | usageAddItem: 月の替わり目に旧月の行が無いと、新月の行へ費用を足し、旧月の上限の判定から漏れる | 月間上限額（#29 と同じ作業） |
 
 ## 段の作業にしないもの
 
@@ -194,12 +204,12 @@ MCP の OAuth 2.1 による認可は後に回す（課題は無い）。画面�
 | 課題 | 題 | 中身と、前提にする作業 |
 | --- | --- | --- |
 | [#2](https://github.com/devbasex/nd-factory/issues/2) | 形の正本と横断の部品: 1 つの操作の表から型・API・MCP の道具・ダミーデータを作れる | スキーマの正本と横断の部品。段 1 の作業の前提 |
-| [#13](https://github.com/devbasex/nd-factory/issues/13) | インフラ: 常駐する計算と NAT なしで、自前の VPC・Aurora・ECS を安く立てられる | インフラ。段 2 の `execution` の前提 |
+| [#13](https://github.com/devbasex/nd-factory/issues/13) | インフラ: 常駐する計算と NAT なしで、自前の VPC・Aurora・ECS を安く立てられる | インフラ。後の段階のホステッドの実行（#372）の前提（2026-12-08 までは段 2 の `execution` の前提） |
 | [#133](https://github.com/devbasex/nd-factory/issues/133) | データの置き場: 招待・GitHub App の導入・持ち込みのキー・実行の設定・月の上限額の行が、表と鍵と集約に無い | データの行の設計。段 1・2 の作業の前提 |
 | [#134](https://github.com/devbasex/nd-factory/issues/134) | 実行: NDF の進め方 auto・fast で承認ゲートが自動で越えられるとき、照らす守りがレーンを落とす | 承認が自動で通る進め方の守り。段 2 の `execution` の前提 |
 | [#135](https://github.com/devbasex/nd-factory/issues/135) | 実行: NDF 11.0.32 の契約への追い付き（子へ渡す環境変数・引継ぎ文書の保持・承認資料の材料・古い名前） | NDF の入出力の取り決めへの追随。段 2 の `execution` の前提 |
 | [#136](https://github.com/devbasex/nd-factory/issues/136) | NDF との契約: 固定の点を 11.0.32 へ上げ、受ける組（決定 104）と照合を新しい契約で効かせる | NDF の固定の値と照合。段 2 の `execution` の前提 |
-| [#147](https://github.com/devbasex/nd-factory/issues/147) | 手元のマシンと nd ランタイムのセキュリティを設計する（隔離・資格情報・API と配布物の真正性） | 手元のマシンの守りの設計。段 4 の `machine` の前提 |
+| [#147](https://github.com/devbasex/nd-factory/issues/147) | 手元のマシンと nd ランタイムのセキュリティを設計する（隔離・資格情報・API と配布物の真正性） | 手元のマシンの守りの設計。段 2 の `machine` の前提 |
 | [#164](https://github.com/devbasex/nd-factory/issues/164) | 反映のパイプライン: 起点のブランチへの push から承認を待たずに反映まで進める | 反映のパイプライン。どの段の提供にも使う |
 
 この文書に番号の無い開いた課題（検査とテストの直し、運用の手順、開発の進め方など）は、段の受け入れ条件に含めない。段の場面に要ると分かったら、この文書を直してから足す。

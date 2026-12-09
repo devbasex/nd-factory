@@ -1,5 +1,5 @@
 import { type Settings, infraValues } from "@nd-factory/contracts/settings";
-import { TAG_KEYS } from "../lib/naming.ts";
+import { TAG_KEYS, appResourceNames, idpResponseUrl } from "../lib/naming.ts";
 import type { CostAllocationTagStatus, OrganizationManager, Target } from "./aws-reader.ts";
 
 // diff の出力の最後に出す、足りない設定の一覧。足りない設定があっても反映はでき、終了コードは変えない。
@@ -27,6 +27,20 @@ async function checkGoogleClientId(ctx: MissingContext): Promise<MissingItem[]> 
     {
       key: "google_client_id",
       text: `Google のクライアントの ID が無い。画面はログインの設定を待つ。${IDP_DOC} の順でクライアントを作り、設定のファイルの login.google.client_id に書いて diff と deploy を打ち直す`,
+    },
+  ];
+}
+
+// login.github があっても client_id が無い間は、スタックは秘密の器だけを作り、GitHub の IdP を作らない
+async function checkGithubClientId(ctx: MissingContext): Promise<MissingItem[]> {
+  const github = ctx.settings.login.github;
+  if (!github || github.client_id) return [];
+  const callback = idpResponseUrl(ctx.settings, ctx.target.region);
+  const secret = appResourceNames(ctx.settings).githubSecret;
+  return [
+    {
+      key: "github_client_id",
+      text: `GitHub の OAuth App の client ID が無い。GitHub でのサインインはまだ使えない。${IDP_DOC} の「GitHub の OAuth App」の順で App を作り、Authorization callback URL に ${callback} を登録し、client secret を秘密の器 ${secret} に入れる。その後に設定のファイルの login.github.client_id に書いて diff と deploy を打ち直す`,
     },
   ];
 }
@@ -133,6 +147,7 @@ async function checkGetAzs(ctx: MissingContext): Promise<MissingItem[]> {
 
 export const MISSING_CHECKS: readonly MissingCheck[] = [
   { label: "Google のクライアントの ID", run: checkGoogleClientId },
+  { label: "GitHub の OAuth App の client ID", run: checkGithubClientId },
   { label: "コスト配分タグ", run: checkCostAllocationTags },
   { label: "運用の知らせの宛先", run: checkOpsNotifyEmails },
   { label: "Fn::GetAZs が返す AZ の数", run: checkGetAzs },

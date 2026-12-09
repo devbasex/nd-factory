@@ -431,7 +431,7 @@ MCP のツールの入力の形は、`{"items": {"type": "array", "minItems": 1,
 
 | 関数 | 振る舞い |
 | --- | --- |
-| `claimIdempotency`・`settleIdempotency` | 冪等キーの行は `version` を持つ。`claimIdempotency` は新しく借りたときに借りの行を返し、借り直しは読んだ `version` を条件に `replaceIfVersion` で行全体を書く。`settleIdempotency` は借りの行から済みの行全体を組み、借りの行の `version` と行の世代を条件にする。行の状態と借りの期限の照合を指紋の照合より先に行う。済みの行と借りの期限の前の借りは、中身の違う送り直しを `reused` にする。借りの期限の後の借りは、中身が同じなら借り直し、違えば `retakeOnChange` が真（`dispatch` が `!op.syncOutbound` で渡す。外へ働きかけない操作）のときだけ借り直し、偽なら `reused` にする。取り直せるのは、確定していない借りで、借りの期限（`lease_until`）の後で、外へ働きかけない操作（`syncOutbound` が偽）のときだけである。取り直せないのは、済みの行・借りの期限の前の借り・外へ働きかける操作の借りで、どれも中身が違えば 422 `idempotency_key_reused`（外へ働きかける操作の借りは、中身が同じ送り直しだけが期限の後に取り直す。#94 が扱いを決めるまでこのまま）。24 時間を過ぎてテーブルの期限による削除を待つ行は、状態と中身によらず無い行と同じに借り直す |
+| `claimIdempotency`・`settleIdempotency` | 冪等キーの行は `version` を持つ。`claimIdempotency` は新しく借りたときに借りの行を返し、借り直しは読んだ `version` を条件に `replaceIfVersion` で行全体を書く。`settleIdempotency` は借りの行から済みの行全体を組み、借りの行の `version` と行の世代を条件にする。行の状態と借りの期限の照合を指紋の照合より先に行う。済みの行と借りの期限の前の借りは、中身の違う送り直しを `reused` にする。借りの期限の後の借りは、中身が同じなら借り直し、違えば `retakeOnChange` が真（`dispatch` が `!op.syncOutbound` で渡す。外へ働きかけない操作）のときだけ借り直し、偽なら `reused` にする。取り直せるのは、確定していない借りで、借りの期限（`lease_until`）の後で、外へ働きかけない操作（`syncOutbound` が偽）のときだけである。取り直せないのは、済みの行・借りの期限の前の借り・外へ働きかける操作の借りで、どれも中身が違えば 422 `idempotency_key_reused`（外へ働きかける操作の借りは、中身が同じ送り直しだけが期限の後に取り直す。#94 が扱いを決めるまでこのまま）。24 時間を過ぎてテーブルの期限による削除を待つ行は、状態と中身によらず無い行と同じに借り直す。借りずに読むだけの `readIdempotency`（結果の照会）は [ログインの連携の解除とサインインを守る横断の部品](./login-unlink-and-session-guards.md#結果の照会) にある |
 | `usageAddItem` | 強整合で読んだ月間利用量の行に費用を足した行全体を組む。行が無ければ `putIfAbsent`、あれば読んだ `version` で `replaceIfVersion` で、どちらも `onConflict: "rebuild"`。通貨が違えば書き込みを組まずに `state_mismatch` |
 | `ConflictRule` | `version_mismatch`・`state_mismatch`・`return_existing`・`rebuild`・`fail`。`rebuild` は、サーバーが読んだ行から作る書き換え（月間利用量の加算と、利用者の行の `login_count` の足し引き）が外れたときに組み直す扱いで、`writeAtomically` は訳さずに外れた件と一緒に返す |
 | `dispatch` の組み直し | 確定が `{ ok: false }` で、外れた件がどれも `rebuild` のハンドラーの書き込み（要求元の照合・記録の行・冪等キーの済みの行は外れていない）なら、その件を返したアイテムのハンドラーを、借りた冪等キーのまま呼び直して組み直す。1 つのトランザクションの組み直しは `DISPATCH_REBUILD_LIMIT`（3）回までで、各回の前に残り時間を `DISPATCH_RESERVE_MS`（1500 ミリ秒）と比べる。使い切ったら `warn`（操作の名前と回数だけ）と要求全体の 503 `unavailable`。テーブルが拒んだ理由があれば、組み直さずに今のとおり投げる |
@@ -465,7 +465,7 @@ MCP のツールの入力の形は、`{"items": {"type": "array", "minItems": 1,
 | `AuditEntry` | `audit.ts` | `auditId`・`requestId`・`at`・`actor`・`channel`・`operation`・`targetIds`・`projectId`・`result`・`itemIndex`。`actor` は主体の種類と当たる ID だけを持つ。`newcomer` は `{kind: "newcomer"}` にし、`sessions.create` の初回で利用者を作ったアイテムと要約は `{kind: "human", userId: <作った利用者の ID>}` に入れ替える |
 | `OperationCall` | `dispatch/types.ts` | `endpoint`・`channel`・`operation`・`token`・`principal?`・`items`・`requestId`・`mcpClientName?`・`remainingMs` |
 | `DispatchDeps` | `dispatch/types.ts` | `operations`・`handlers`・`scope`・`auth`・`db`・`clock`・`log` |
-| `Handler` | `dispatch/types.ts` | `(item, ctx: { principal; authz; clock; db }) => Promise<{ result; writes: TransactItem[] }>` |
+| `Handler` | `dispatch/types.ts` | `(item, ctx: HandlerContext) => Promise<HandlerOutput>`。`HandlerContext` は `principal`・`authz`・`clock`・`db`・`sessionRevokedAt`・`checkRequester`・`attemptId`、`HandlerOutput` は `result`・`writes`・`conflicts?`・`createdUserId?`・`unsettled?`。`checkRequester`・`attemptId`・`unsettled` の振る舞いは [ログインの連携の解除とサインインを守る横断の部品](./login-unlink-and-session-guards.md) にある |
 
 人の認証は、Cognito の `sub` で Cognito の主体の対応の行を強整合で読み、行があって token の `auth_time` が行の `bound_auth_time` 以後なら人として通す。ログインのつなぎ方と外し方の流れは、全体の設計の [データの文書の Cognito の主体の対応の行](../design/data.md#cognito-の主体の対応の行) と [詳細設計の認証](../design/detail.md#認証) にある。
 
@@ -615,7 +615,7 @@ sequenceDiagram
 | 5 | 月間利用量の加算は、読んで足した行全体を置き換える | 版の違う行でも加算を誤らない |
 | 6 | 組み直しは `writeAtomically` に置かず、`dispatch` が `rebuild` の件だけを 3 回まで行う | 組み直しの終わりと誤りの優先を 1 か所で決める |
 | 7 | 冪等キーの借り直しと確定は、読んだ・書いた `version` を条件に行全体を置き換え、中身の違う送り直しは借りの状態によらず 422 のままにする | 移行と並んでも誤らない |
-| 8 | 書き換える行は行の世代を持ち、書き換え・削除・移行の条件にする | `version` は作り直すと 1 に戻り、`version` を持たない行も期限で消えた後に同じ鍵で作り直されうる（セッションの取り消しの行は、取り消しから 31 日で消えた後も、`exp` から 30 日まで受ける後発の token で作り直されうる） |
+| 8 | 書き換える行は行の世代を持ち、書き換え・削除・移行の条件にする | `version` は作り直すと 1 に戻り、`version` を持たない行も期限で消えた後に同じ鍵で作り直されうる |
 | 9 | テーブルの移行は記録のテーブルの行を書き直さない | 操作の記録の追記だけの約束（I9）を崩さない |
 | 10 | 委任の最後に使った時刻を、委任の行と別の行に置く | 使うたびに委任の行の `version` が上がり、取り消しの書き換えが外れ続けるのを防ぐ |
 
@@ -644,7 +644,7 @@ sequenceDiagram
 | 2 つの移行の起動 | 排他を取らない。後の側は外れて読み直し、同じ形のため書かない。起動ごとの `migrate_id` で完了のログを見分ける |
 | 直す前のコードの移行と、`repair`・`narrow` を足した後の移行 | 条件では見分けられないため、直しの反映の前に移行を止めて終わりを待つ |
 | 数えと、書き手・移行 | 排他を取らない（数えは書かない）。版 N を書く書き手を先に無くすため、走査の間に版 N の行は増えない |
-| 移行と、消して同じ鍵で作り直す書き手（冪等キーの手放しと借り直し・ログインの外しと結び直し・セッションの取り消しの行の作り直し） | 移行の条件に保存してあった行の世代を入れ、作り直した行で外れて読み直す |
+| 移行と、消して同じ鍵で作り直す書き手（冪等キーの手放しと借り直し・ログインの外しと結び直し） | 移行の条件に保存してあった行の世代を入れ、作り直した行で外れて読み直す |
 
 ## データ・設定
 

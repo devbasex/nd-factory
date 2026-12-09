@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { Settings } from "@nd-factory/contracts/settings";
 import { CfnResource, type Stack, TagManager } from "aws-cdk-lib";
 import type { Template } from "aws-cdk-lib/assertions";
+import { TAG_KEYS } from "../lib/naming.ts";
 import { TASK_ROLE_DESCRIPTION } from "../lib/tasks.ts";
 
 // スタックのテストが共有する作り物の値と、テンプレートを読む小さな道具
@@ -117,7 +118,7 @@ export function hourlyCostResources(template: Template): string[] {
   return found;
 }
 
-// 全体の設計の「スタックのテストに足す行」の 8 つの決まり
+// 全体の設計の「スタックのテストに足す行」の 11 の決まり
 export type StackRule =
   | "nat"
   | "task_ingress"
@@ -126,7 +127,10 @@ export type StackRule =
   | "task_role_statement"
   | "aurora_min"
   | "deletable"
-  | "pitr";
+  | "pitr"
+  | "web_rewrite_missing"
+  | "assets_function"
+  | "error_fallback";
 export type StackRuleViolation = { rule: StackRule; id: string };
 
 const TABLE_TYPES = ["AWS::DynamoDB::Table", "AWS::DynamoDB::GlobalTable"];
@@ -192,7 +196,28 @@ function taskSecurityGroupIds(all: Resources): Set<string> {
   return ids;
 }
 
-// 合成の出力を 8 つの決まりに照らし、破れた資源を返す
+// 画面の配信: 既定の振る舞いは画面のルートを書き換える関数を持ち、/assets/* は関数を持たず、
+// 403・404 を差し替えるエラーレスポンスを置かない（決定 141・#177）
+function distributionViolations(id: string, p: Record<string, unknown>): StackRuleViolation[] {
+  const out: StackRuleViolation[] = [];
+  const config = (p.DistributionConfig ?? {}) as {
+    DefaultCacheBehavior?: { FunctionAssociations?: { EventType?: unknown }[] };
+    CacheBehaviors?: { PathPattern?: unknown; FunctionAssociations?: unknown; LambdaFunctionAssociations?: unknown }[];
+    CustomErrorResponses?: { ErrorCode?: unknown }[];
+  };
+  const associations = config.DefaultCacheBehavior?.FunctionAssociations ?? [];
+  if (!associations.some((a) => a.EventType === "viewer-request")) out.push({ rule: "web_rewrite_missing", id });
+  const assets = (config.CacheBehaviors ?? []).filter((b) => b.PathPattern === "/assets/*");
+  if (assets.some((b) => nonEmpty(b.FunctionAssociations) || nonEmpty(b.LambdaFunctionAssociations))) {
+    out.push({ rule: "assets_function", id });
+  }
+  if ((config.CustomErrorResponses ?? []).some((e) => e.ErrorCode === 403 || e.ErrorCode === 404)) {
+    out.push({ rule: "error_fallback", id });
+  }
+  return out;
+}
+
+// 合成の出力を 11 の決まりに照らし、破れた資源を返す
 export function stackRuleViolations(template: Template): StackRuleViolation[] {
   const all = resources(template);
   const taskRoles = taskRoleIds(all);
@@ -225,6 +250,7 @@ export function stackRuleViolations(template: Template): StackRuleViolation[] {
       out.push({ rule: "deletable", id });
     }
     if (TABLE_TYPES.includes(r.Type) && !pitrEnabled(r)) out.push({ rule: "pitr", id });
+    if (r.Type === "AWS::CloudFront::Distribution") out.push(...distributionViolations(id, p));
   }
   return out;
 }
@@ -240,6 +266,7 @@ const NAME_KEYS: Record<string, string> = {
   "AWS::ApiGatewayV2::Api": "Name",
   "AWS::ApiGatewayV2::Authorizer": "Name",
   "AWS::CloudFront::OriginAccessControl": "OriginAccessControlConfig.Name",
+  "AWS::CloudFront::Function": "Name",
   "AWS::S3::Bucket": "BucketName",
   "AWS::CodePipeline::Pipeline": "Name",
   "AWS::CodeBuild::Project": "Name",
@@ -291,11 +318,12 @@ export function nameViolations(template: Template, s: Settings): string[] {
 
 // タグを付けられる資源のうち、2 つのタグのどちらかが欠けたもの。合成の後に呼ぶ（タグは合成のときに付く）
 export function untaggedResources(stack: Stack, s: Settings): string[] {
+  const [prefixKey, envKey] = TAG_KEYS;
   const bad: string[] = [];
   for (const c of stack.node.findAll()) {
     if (!CfnResource.isCfnResource(c) || !TagManager.isTaggable(c)) continue;
     const tags = c.tags.tagValues();
-    if (tags["app-prefix"] !== s.prefix || tags["app-env"] !== s.environment) bad.push(`${c.node.path} ${c.cfnResourceType}`);
+    if (tags[prefixKey] !== s.prefix || tags[envKey] !== s.environment) bad.push(`${c.node.path} ${c.cfnResourceType}`);
   }
   return bad;
 }

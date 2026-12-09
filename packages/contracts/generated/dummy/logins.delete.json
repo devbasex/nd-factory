@@ -46,6 +46,16 @@
       "ok": false,
       "status": 409,
       "reason": "in_progress"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "login_delete_in_progress"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "result_unknown"
     }
   ],
   "byRole": null,

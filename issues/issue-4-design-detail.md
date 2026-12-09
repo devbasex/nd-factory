@@ -121,7 +121,7 @@ apps/web/src/
 | `sessionsCreateHandler` | 付け替えで読んだ行が変わった | 並んだ書き込み | `buildRelink` の条件の外れ | 呼び出し元へ返す | アイテムの 409 `state_mismatch` | 何も書かれない。送り直せる |
 | `createAuthReaders` | 表か利用者プールに届かない | 障害 | 読みの例外 | 呼び出し元へ返す（`authenticate` が `unavailable` にする） | リクエスト全体の 503 `unavailable` | 再実行できる |
 | `usersUpdateHandler` | 読んだ `version` が古い | 並んだ更新 | `replaceIfVersion` の条件の外れ | 呼び出し元へ返す | アイテムの 409 `version_mismatch` | 読み直して送り直す |
-| `loginsDeleteHandler` | 利用者プールの呼び出しの失敗 | 障害・権限 | `CognitoAdmin` の例外（`UserNotFoundException` を除く） | 止める（行を書かず例外を投げる） | リクエスト全体の 503 `unavailable` | 行は変わらない。同じ冪等キーで最初からやり直せる |
+| `loginsDeleteHandler` | 利用者プールの呼び出しの失敗 | 障害・権限 | `CognitoAdmin` の例外。ただし `globalSignOut`・`deleteUser` の `UserNotFoundException` は失敗にせず、済んだとして進む（[データの設計の「ログインを外す」](../docs/design/data.md)の手順 (3)） | 止める（行を書かず例外を投げる） | リクエスト全体の 503 `unavailable` | 行は変わらない。同じ冪等キーで最初からやり直せる |
 | `loginsDeleteHandler` | 最後のログイン | `login_count` が 1 | 利用者の行の読み | 呼び出し元へ返す | アイテムの 409 `last_login` | 何も変わらない |
 | `loginsDeleteHandler` | `AdminGetUser` が利用者を返さない・別の `sub` を返す | 利用者プールの利用者が先に消えた | 呼び出しの結果 | 失敗とせず続ける（残る 2 つを呼ばずに行を消す） | 成功 | 再実行しても同じ結果 |
 | `loginsDeleteHandler` | 確定のトランザクションが外れた | 並んだ書き込み | `onConflict: "rebuild"` | 再試行（`dispatch` が呼び直す。読み直した `login_count` で判定する） | 呼び直しの結果 | 呼び直しは `AdminGetUser` が利用者を返さず、Cognito を再び消さない |
@@ -220,7 +220,7 @@ apps/web/src/
 | `teamsCreateHandler` | `modules/teams/teams.ts` | 新設 | `(deps) => Handler` | チームの行と作った人の持ち主の席を 1 つのトランザクションで書く |
 | `teamsUpdateHandler` | `modules/teams/teams.ts` | 新設 | `(deps) => Handler` | 持ち主だけが名前を、読んだ `version` を条件に変える |
 | `seatsListHandler` | `modules/teams/seats.ts` | 新設 | `(deps) => Handler` | チームの席を返す |
-| `seatsUpdateHandler`・`seatsDeleteHandler` | `modules/teams/seats.ts` | 新設 | `(deps) => Handler` | 持ち主が 0 人にならないときだけ、席の変更と削除を、チームの行の `version` とほかの持ち主の席の版を条件に確定する |
+| `seatsUpdateHandler`・`seatsDeleteHandler` | `modules/teams/seats.ts` | 新設 | `(deps) => Handler` | 持ち主が 0 人にならないときだけ、席の変更と削除を、チームの行の `version` と残る持ち主 1 人の席の版を条件に確定する |
 | `invitationsListHandler` | `modules/teams/invitations.ts` | 新設 | `(deps) => Handler` | 招待を状態つきで返す |
 | `invitationsCreateHandler` | `modules/teams/invitations.ts` | 新設 | `(deps) => Handler` | 招待の行を `INVITATION_TTL_MS` の期限つきで書く |
 | `invitationsAcceptHandler` | `modules/teams/invitations.ts` | 新設 | `(deps) => Handler` | 受ける人のログインを読む。先に招待の行の有無と `emailMatches` を判定し、招待が無いか一致しなければ 404 `not_found` を返す。その後に状態を判定し、`open` のときだけ席と受けた印を書く。状態の 409 は一致した人にだけ返す |
@@ -232,7 +232,7 @@ apps/web/src/
   - 副作用: DynamoDB の強い整合の読み
 - `seatsUpdateHandler`・`seatsDeleteHandler`
   - 事前条件: 主体はチームの持ち主（認可が先に判定する）
-  - 事後条件: 書き込みは、次の 3 つを 1 つのトランザクションにまとめる。(1) 席の行の更新か削除。(2) チームの行の `version` を 1 上げる更新。(3) ほかの持ち主の席が変わっていないことの確認（`check`）。チームの行の条件は `onConflict: "rebuild"`（条件が外れたときは、読み直して組み直す）
+  - 事後条件: 書き込みは、次の 3 つを 1 つのトランザクションにまとめる。(1) 席の行の更新か削除。(2) チームの行の `version` を 1 上げる更新。(3) 残る持ち主の席 1 つが変わっていないことの確認（`check`）。残る持ち主の席は、対象の席を除いた持ち主の席から 1 つだけ選ぶ。リクエストした人の席が対象でなければその席、対象ならほかの持ち主の席のうち利用者の ID が最も小さい席である（[#4 の設計の決定 3](issue-4-design.md)）。新しい役割を持ち主にする `seats.update` では (3) を入れない。対象の席そのものが確定した後の持ち主になるので、対象を除いた持ち主の席が無くても確定する。トランザクションの件数は、`dispatch` が足す 4 件と合わせて 7 件（(3) を入れない場合は 6 件）で、持ち主と席の数によらない。チームの行の条件は `onConflict: "rebuild"`（条件が外れたときは、読み直して組み直す）
   - 副作用: DynamoDB の強い整合の読み
 - `invitationsAcceptHandler`
   - 事前条件: 主体は `human`
@@ -241,14 +241,17 @@ apps/web/src/
 
 ### 異常系の処理
 
+表の「アイテム」は、1 回の呼び出しの入力の配列に入る操作の 1 件分である。「アイテムの 409」はその 1 件の失敗として返すエラー、「リクエスト全体の 503」は呼び出し全体のエラーである（[API の設計のエラーの形](../docs/design/api.md#エラーの形)）。
+
 | 関数 | 失敗 | 原因 | 検出する場所 | 扱い | 利用者に見える出力と終了コード | 後始末と再実行の可否 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `seatsUpdateHandler`・`seatsDeleteHandler` | 最後の持ち主になる | 持ち主が 1 人だけの席の変更 | `ownersRemainAfter` が偽 | 呼び出し元へ返す | アイテムの 409 `last_owner` | 何も変わらない |
-| `seatsUpdateHandler`・`seatsDeleteHandler` | チームの行・ほかの持ち主の席が変わっていた | 並んだ席の変更 | トランザクションの条件の外れ | 再試行（`dispatch` が呼び直し、読み直して判定する） | 呼び直しの結果 | 呼び直しても二重に書き込まれない |
-| `seatsUpdateHandler`・`seatsDeleteHandler` | 対象の席が読んだ `version` と違う | 並んだ更新 | 席の行の条件の外れ | 呼び出し元へ返す | アイテムの 409 `version_mismatch` | 読み直して送り直す |
+| `seatsUpdateHandler`・`seatsDeleteHandler` | 読んだ対象の席が、アイテムに載った `version` と違う | 古い一覧からの操作 | 強い整合で読んだ席の `version` とアイテムの `version` の照合（`ownersRemainAfter` を呼ぶ前に行う） | 呼び出し元へ返す。持ち主の人数は判定しない | アイテムの 409 `version_mismatch` | 読み直して送り直す |
+| `seatsUpdateHandler`・`seatsDeleteHandler` | 変更の後に持ち主が 0 人になる | 持ち主が 1 人だけのチームで、その持ち主の席をメンバーにするか外す | 上の `version` の照合が通った後の `ownersRemainAfter` が偽 | 呼び出し元へ返す | アイテムの 409 `last_owner` | 何も変わらない |
+| `seatsUpdateHandler`・`seatsDeleteHandler` | チームの行・残る持ち主の席が変わっていた | 並んだ席の変更 | トランザクションの条件の外れ | 再試行（`dispatch` が呼び直し、読み直して判定する。呼び直しの回数と使い切ったときの応答は [#4 の設計の決定 3](issue-4-design.md) の手順 5） | 呼び直しの結果 | 呼び直しても二重に書き込まれない |
+| `seatsUpdateHandler`・`seatsDeleteHandler` | 読んだ後、書くまでの間に対象の席が変わった | 並んだ更新 | 席の行の条件の外れ | 呼び出し元へ返す | アイテムの 409 `version_mismatch` | 読み直して送り直す |
 | `invitationsAcceptHandler` | 招待が受け済み・取り下げ済み・期限切れ | 状態 | `invitationStateOf` | 呼び出し元へ返す | アイテムの 409 `invitation_accepted`・`invitation_withdrawn`・`invitation_expired` | 何も変わらない |
 | `invitationsAcceptHandler` | メールが一致しない・招待が無い | 招待の相手でない | `emailMatches` と招待の行の読み | 呼び出し元へ返す | アイテムの 404 `not_found`（どちらも同じ本文） | 何も変わらない |
-| `invitationsAcceptHandler` | 既に席を持つ | 同じ人が 2 回受けた | 席の `putIfAbsent` の外れ | 呼び出し元へ返す | アイテムの 409 `state_mismatch` | 受け済みの印は変わらない |
+| `invitationsAcceptHandler` | 既に席を持つ | 招待を受けた人が、既にこのチームの席を持つ（例: 同じ招待をほぼ同時に 2 回受け、片方が先に席を作った） | 席の `putIfAbsent` の外れ | 呼び出し元へ返す | アイテムの 409 `state_mismatch` | 招待の行は書き換えない（受け済みの印は付かず、元のまま） |
 | `invitationsDeleteHandler` | 受け済みか取り下げ済み | 状態 | `invitationStateOf` | 呼び出し元へ返す | アイテムの 409 `invitation_accepted`・`invitation_withdrawn` | 何も変わらない |
 | `createSeatsOf` | 表に届かない | 障害 | 読みの例外 | 呼び出し元へ返す | リクエスト全体の 503 `unavailable` | 再実行できる |
 
@@ -265,7 +268,7 @@ apps/web/src/
 | `invitationStateOf` | どれにも当たらない | `open` |
 
 - 繰り返しの終わる条件: `emailMatches` はログインの配列を先頭から見て、最初に一致したところで終える
-- 計算量の注意: `seats.update`・`seats.delete` は席をすべて読む。席の数は 1 チームで数十までを想定し、ページングは持たない
+- 計算量の注意: `seats.update`・`seats.delete` は席をすべて読む。席の数に上限は無いので、チームの席の読みはページを最後まで読む。書き込みの件数は席の数によらず 7 件（新しい役割を持ち主にする `seats.update` は 6 件）である
 
 ### 内部のデータと定数
 
@@ -277,7 +280,7 @@ apps/web/src/
 
 | 同時に走りうる処理 | 共有する資源 | 排他の取り方 | 冪等性と中断からの再開 |
 | --- | --- | --- | --- |
-| 2 人の持ち主が互いを外す `seats.delete` が 2 つ | チームの行・ほかの持ち主の席 | チームの行の `version` とほかの持ち主の席の版を条件にして 1 つずつにそろえる。後の方は組み直し、読み直して `last_owner` になる | 冪等キーの送り直しは保存した結果を返す |
+| 2 人の持ち主が互いを外す `seats.delete` が 2 つ | チームの行・残る持ち主の席 | チームの行の `version` を条件にして 1 つずつにそろえ、残る持ち主の席の版も条件にする。後の方は組み直し、読み直して `last_owner` になる | 冪等キーの送り直しは保存した結果を返す |
 | `invitations.accept` と `seats.update` | チームの席 | 受ける側は `version` を上げず、席の `putIfAbsent` だけで足す。持ち主の判定は席を足しても壊れない | 受け済みの印を条件にして 1 回だけ受ける |
 | 同じ招待を 2 つの端末で受ける | 招待の行 | 招待の行の `version` を条件にする。負けた方は `invitation_accepted` | 同上 |
 
@@ -304,7 +307,7 @@ apps/web/src/
 | `invitationStateOf` | 4 つの状態 | `expires_at` と同じ時刻・1 ミリ秒前と後 | 受け済みで期限切れは `accepted` |
 | `emailMatches` | 大文字小文字が違っても一致 | 検証済みが偽のログインだけの人 | 一致しない・ログインが無い |
 | `invitationsAcceptHandler` | 席と受けた印が書かれる | 期限の境 | 一致しないと 404・3 つの 409・同時の 2 つで 1 つだけ受ける。相手でない人が、受け済み・取り下げ済み・期限切れの招待で 404 になる（409 にならない） |
-| `seatsUpdateHandler`・`seatsDeleteHandler` | 変更・削除 | 持ち主が 2 人から 1 人になる | 最後の持ち主の 409・2 人が互いを外しても 1 人残る・席の無い人は 404 |
+| `seatsUpdateHandler`・`seatsDeleteHandler` | 変更・削除 | 持ち主が 2 人から 1 人になる。持ち主が 100 人のチームでも、持ち主の席の降格と削除が確定し、書き込みが 7 件である（自分の席を外す場合と、別の人の席を外す場合の両方）。持ち主が 1 人だけのチームで、その人が自分の席へ役割 `owner` を送る変更が確定し、書き込みが 6 件である | 最後の持ち主の 409・2 人が互いを外しても 1 人残る・席の無い人は 404・残る持ち主の席が確定の前に変わると呼び直す |
 | `teamsCreateHandler` | チームの行と持ち主の席 | 名前 100 字は作れる | 名前が空 |
 | `createSeatsOf` | 席を役割つきで返す | 席が無ければ空 | 表に届かないと投げる |
 
@@ -404,7 +407,7 @@ apps/web/src/
 
 | 関数 | 出すもの | レベルまたは書き先 | 出さないもの |
 | --- | --- | --- | --- |
-| `checkUsersTableEmpty` | 通ったときの「検査を通った: `db-users` が空」・止めた理由の 1 行 | 反映の段の標準出力 | 表の名前・件数以外の行の値 |
+| `checkUsersTableEmpty` | 通ったときの「検査を通った: `db-users` が空」・止めた理由の 1 行 | 反映の段の標準出力 | 行の値（表の名前と件数は出す。それ以外の行の値は出さない） |
 
 ### 既存の部品の再利用
 
@@ -435,17 +438,17 @@ apps/web/src/
 | `boot` | `apps/web/src/app/boot.ts` | 変更 | `(deps: BootDeps) => Promise<BootState>` | token をメモリだけに置き、`createSession` が成功した後に `confirmSignin` で控えを置き、`users.get` へ進む。古い控えは読まずに消す |
 | `confirmSignin` | `apps/web/src/offline/login-store.ts` | 変更 | `(userId: string) => Promise<void>` | 控えに `form_version` を書く |
 | `readSession` | `apps/web/src/offline/login-store.ts` | 変更 | `() => Promise<{ userId: string; refreshExpiresAt: number } \| null>` | `form_version` が今の版と違う控えを、読まずに消して `null` を返す |
-| `unlinkOutcomeOf` | `apps/web/src/offline/unlink-outcome.ts` | 新設 | `(first: UnlinkFirstResponse) => { stage: "check_session" \| "sent"; reason: string \| null }` | 照合（再起動の後に同じ冪等キーで `logins.delete` を送り直す動き）で最初に受けた応答から、フラグに書く段（`stage`。`check_session` は `logins.delete` を送らず `users.get` で確かめる段、`sent` は `logins.delete` を送った段）と、フラグの `unlink_reason` に書く理由（`reason`）を決める |
+| `unlinkOutcomeOf` | `apps/web/src/offline/unlink-outcome.ts` | 新設 | `(first: UnlinkFirstResponse) => { stage: "check_session" \| "sent"; reason: string \| null }` | 段が `sent` の間に受けた `logins.delete` の応答から、フラグに書く段（`stage`。`check_session` は `logins.delete` を送らず `users.get` で確かめる段、`sent` は `logins.delete` を送った段）と、フラグの `unlink_reason` に書く理由（`reason`）を決める |
 | `resumeActionOf` | `apps/web/src/offline/unlink-outcome.ts` | 新設 | `(flag: { stage: "check_session" \| "sent" }) => "check_session" \| "resend_unlink"` | 再開の最初の動きを、フラグの段だけで決める |
 | `readFlag` | `apps/web/src/offline/signout-flag.ts` | 新設 | `() => Promise<SignoutFlag \| null>` | 途中のフラグを読む |
 | `updateFlag` | `apps/web/src/offline/signout-flag.ts` | 新設 | `(update: (flag: SignoutFlag) => SignoutFlag) => Promise<SignoutFlag>` | 段・`unlink_reason`・結果を 1 回の書き込みで更新する |
 | `runSignout` | `apps/web/src/app/signout.ts` | 新設 | `(deps: SignoutDeps) => Promise<void>` | 画面の文書の 1.〜7. の順にサインアウトを進める |
-| `runUnlinkCurrent` | `apps/web/src/app/signout.ts` | 新設 | `(deps: SignoutDeps, item: UnlinkItem) => Promise<UnlinkResult>` | 今のログインを外し、最初の応答をフラグに書き、再開の動きに従って続ける |
+| `runUnlinkCurrent` | `apps/web/src/app/signout.ts` | 新設 | `(deps: SignoutDeps, item: UnlinkItem) => Promise<UnlinkResult>` | 今のログインを外し、段が `sent` の間に受けた `logins.delete` の応答（最初の送信、再起動の後の照合、送り直しのどれの応答も）を `unlinkOutcomeOf` で判定してフラグに書き、再開の動きに従って続ける |
 | `startLink`・`handleLinkReturn`・`confirmLink` | `apps/web/src/app/link-flow.ts` | 新設 | `startLink(idp) => Promise<void>`・`handleLinkReturn(search: string) => Promise<LinkState>`・`confirmLink() => Promise<LinkState>` | ログインをつなぐ 3 つの画面の動き（流れの開始・戻りの受け取り・確定） |
 
 - `unlinkOutcomeOf`
-  - 事前条件: `first` は照合で最初に受けた `logins.delete` の応答。それ以前の `users.get` や再送の応答は渡さない
-  - 事後条件: 理由を持つのは、`UnlinkFirstResponse` が 409 `state_mismatch`・409 `version_mismatch`・404 のときだけで、その理由のコードを `reason` に入れる。422 `idempotency_key_reused` は理由を持たず `check_session`。それ以外の応答は `sent` で理由を持たない
+  - 事前条件: `first` は、段が `sent` の間に受けた `logins.delete` の応答である。渡す応答は、利用者が解除を押したときの最初の送信（`result_only` なし）の応答、再起動の後の照合の応答、401 `unauthorized`・409 `in_progress`・429・503・通信の失敗の後の送り直しの応答のすべてである。このため、最初の送信・照合・送り直しを通して最初に受けたアイテムの結果（アイテムのエラー）がここで判定される。段が `check_session` になった後は `logins.delete` を送らないので、渡す応答は無い。`users.get` の応答は渡さない。成功（外しの確定）と 401 `session_ended` は渡さず、`runUnlinkCurrent` がフラグをサインアウトのフラグへ置き換える
+  - 事後条件: 理由を持つのは、`UnlinkFirstResponse` が 409 `state_mismatch`・409 `version_mismatch`・409 `login_delete_in_progress`・最後のログインの 409・404 のときだけで、`check_session` とその理由のコードを `reason` に入れる。409 `result_unknown` と 422 `idempotency_key_reused` は `check_session` で理由を持たない。それ以外の応答は `sent` で理由を持たない
   - 副作用: 無し（純粋な関数）
 - `updateFlag`
   - 事前条件: `navigator.locks` の錠を持つ
@@ -460,7 +463,9 @@ apps/web/src/
 | `createSession` | 409・503・通信の失敗 | 競合・障害 | 応答の状態 | 呼び出し元へ返す（`error`） | 同じ告知か、つながっていないときの案内 | 控えを置かない。同じ冪等キーで送り直せる |
 | `readSession` | 古い形の控え | 前のバージョンの画面が置いた | `form_version` の比べ | 失敗とせず続ける（消して `null`） | サインインの画面 | 控えを消すだけで再実行しても同じ |
 | `updateFlag` | IndexedDB に書けない | 容量・拒否 | 書き込みの失敗 | 止める（次の段へ進まない） | 「サインアウトを続けられません。もう一度試してください」 | フラグは前の段のまま。再実行できる |
-| `runUnlinkCurrent` | 外しの照合の応答が 401・429・503・通信の失敗 | 一時の失敗 | 応答の状態 | 再試行（`sent` のまま、同じ冪等キーで送り直す） | 「確認中」 | 再実行できる |
+| `runUnlinkCurrent` | 外しの `logins.delete` の応答（最初の送信・照合・送り直し）が 409 `in_progress`・429・503・通信の失敗 | 一時の失敗 | 応答の状態 | 再試行（`sent` のまま、間を空けて、同じ冪等キーとアイテムに `result_only: true` を付けて送り直す。時刻で送るかを判定しない） | 「確認中」 | 再実行できる |
+| `runUnlinkCurrent` | 外しの `logins.delete` の応答（最初の送信・照合・送り直し）が 401 `session_ended` | 外しの確定などで、セッションがすでに終わっている | 応答の状態と理由のコード | 送り直さない。`unlinkOutcomeOf` を呼ばず、フラグをサインアウトのフラグ（段は「証の準備」）へ置き換えて、サインアウトの手順へ移る | サインアウトの進み。`unlink_result` は設計書の「状態遷移」の表のとおり | フラグの置き換えの後は、再開してもサインアウトの手順から続く |
+| `runUnlinkCurrent` | 外しの `logins.delete` の応答（最初の送信・照合・送り直し）が 401 `unauthorized` | 照合に使った token が使えない（期限など） | 応答の状態と理由のコード | `sent` のまま、次の token の候補（画面の文書の「サインアウトの証」と同じ順で得る、同じセッションの別の token）で、同じ冪等キーとアイテムに `result_only: true` を付けて照合を送り直す。候補を使い切ったらサインアウトの手順へ移る | 「確認中」。候補を使い切った後はサインアウトの進み | 候補が残っていれば再実行できる |
 | `handleLinkReturn` | `error` つきの戻りか `code` が無い | 利用者の拒否・IdP のエラー | 検索の値 | 呼び出し元へ返す | 画面の文書のとおりの 2 つの告知 | キャッシュを消す。始め直せる |
 
 ### 処理の手順
@@ -469,11 +474,13 @@ apps/web/src/
 
 | 関数 | 条件の組み合わせ | 結果 |
 | --- | --- | --- |
-| `unlinkOutcomeOf` | 409 `state_mismatch`・409 `version_mismatch`・404 | `check_session`・理由は応答の理由のコード |
+| `unlinkOutcomeOf` | 409 `state_mismatch`・409 `version_mismatch`・409 `login_delete_in_progress`・最後のログインの 409・404 | `check_session`・理由は応答の理由のコード |
+| `unlinkOutcomeOf` | 409 `result_unknown` | `check_session`・理由なし |
 | `unlinkOutcomeOf` | 422 `idempotency_key_reused` | `check_session`・理由なし |
-| `unlinkOutcomeOf` | 成功・401・409 `in_progress`・429・503・通信の失敗 | `sent`・理由なし |
+| `unlinkOutcomeOf` | 401 `unauthorized`・409 `in_progress`・429・503・通信の失敗 | `sent`・理由なし |
+| `runUnlinkCurrent`（`unlinkOutcomeOf` の外で扱う） | 成功（外しの確定）・401 `session_ended` | `unlinkOutcomeOf` を呼ばない。フラグをサインアウトのフラグ（段は「証の準備」）へ置き換え、照合を送り直さずにサインアウトの手順へ移る |
 | `resumeActionOf` | 段が `check_session` | `check_session`（`logins.delete` を送らず `users.get` から続ける） |
-| `resumeActionOf` | 段が `sent` | `resend_unlink`（同じ冪等キーで照合から続ける） |
+| `resumeActionOf` | 段が `sent` | `resend_unlink`（同じ冪等キーとアイテムに `result_only: true` を付けて照合から続ける。`result_only` なしで送るのは最初の送信の 1 回だけで、時刻で送るかを判定しない） |
 
 ### 内部のデータと定数
 
@@ -511,7 +518,7 @@ apps/web/src/
 | `createSession` | 200 で利用者の行を返す | 同じ冪等キーの送り直し | 401 は `unauthorized`・409・503 は `error` |
 | `boot` | `sessions.create` の後にだけ控えが置かれる | 控えの `form_version` が違う | 古い控えと `sessionStorage` の控えを読まずに消す。これまで画面が読んでいたダミーの応答（#28 が置いた仮の応答）を読まない |
 | `readSession` | 今の版の控えを返す | 版の列が無い控え | 古い版は消して `null` |
-| `unlinkOutcomeOf`・`resumeActionOf` | 上の表の 5 行と、409 `in_progress`・429・503・通信の失敗 | 422 は理由を持たない | 理由を持つのが 409 `state_mismatch`・409 `version_mismatch`・404 の 3 つだけで、ほかの応答はすべて理由を持たない（理由を決める所を 1 か所に保つ。応答の種類ごとの分岐を足すと落ちる） |
+| `unlinkOutcomeOf`・`resumeActionOf` | 上の表の 6 行と、409 `in_progress`・429・503・通信の失敗 | 409 `result_unknown` と 422 は `check_session` で理由を持たない | 理由を持つのが 409 `state_mismatch`・409 `version_mismatch`・409 `login_delete_in_progress`・最後のログインの 409・404 だけで、ほかの応答はすべて理由を持たない（理由を決める所を 1 か所に保つ。応答の種類ごとの分岐を足すと落ちる） |
 | `updateFlag` | 段と理由が 1 回で書かれる | 錠を持たないと拒む | 書けなければ段を進めない |
-| `runUnlinkCurrent` | 外しの成功 | 照合の途中でタブを閉じて再開 | 再開の後の 401 `session_ended` でも `unlink_result` は「外れなかった」のまま理由を告知へ渡す |
+| `runUnlinkCurrent` | 外しの成功。最初の送信だけが `result_only` を持たず、再開・試し直しの送り直しはすべて `result_only: true` を持つ | 照合の途中でタブを閉じて再開 | 再開の後の 401 `session_ended` でも `unlink_result` は「外れなかった」のまま理由を告知へ渡す。409 `result_unknown` の後に閉じて再開すると `logins.delete` を送らず、`unlink_result` は「確認できず」で理由を持たない |
 | `link-flow` の 3 つ | 開始・戻り・確定 | `state` の不一致 | 拒否の戻り・`code` の欠け・確定の 409 |

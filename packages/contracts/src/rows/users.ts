@@ -4,7 +4,7 @@ import { idOf } from "../ids.ts";
 import { languageTag, timeZone, utcDateTime } from "../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, uuid, versionlessRow } from "./common.ts";
 
-// db-users の行（利用者・ログインの組・IdP の主体の一意の行・Cognito の主体の対応の行・セッションの取り消しの行・ログインをつなぐ流れの行・委任・委任の使った時刻）
+// db-users の行（利用者・ログインの組・解除の予約・IdP の主体の一意の行・Cognito の主体の対応の行・セッションの取り消しの行・使った認可コードの印の行・ログインをつなぐ流れの行・委任・委任の使った時刻）
 
 export const idp = z.enum(["google", "github"]);
 
@@ -50,6 +50,24 @@ export const loginSubjectRow = overwriteRow(1, {
 export type LoginSubjectRow = z.infer<typeof loginSubjectRow>;
 export const loginSubjectKey = (row: LoginSubjectRow): RowKey => ({ pk: `LOGIN#${row.idp}#${row.subject}`, sk: "LOGIN" });
 
+// 解除の予約（USER#<利用者> / LOGIN_DELETE。docs/specifications/login-unlink-and-session-guards.md の「データ・設定」）。ログインの連携を解除する要求が、
+// Cognito を呼ぶ前に利用者ごとに 1 つだけ取る行。上書き（実行のリースの引き継ぎと延長で書き換えるため、行の書き手の決定 2 で version を持つ）。
+// idp・subject・cognito_sub は解除するログインと、予約を取った時に照合した Cognito の利用者の sub。
+// attempt_id は実行のリースを持つ実行の ID、lease_key はリースを取得した要求の冪等キー、lease_until はリースの期限。
+// expire_at は持たない（不変条件 L5。予約は期限では消えず、解除の確定のトランザクションでだけ消える）
+export const loginDeleteRow = overwriteRow(1, {
+  user_id: idOf("usr"),
+  idp,
+  subject: z.string().min(1),
+  cognito_sub: z.string().min(1),
+  reserved_at: utcDateTime,
+  attempt_id: uuid,
+  lease_key: uuid,
+  lease_until: utcDateTime,
+});
+export type LoginDeleteRow = z.infer<typeof loginDeleteRow>;
+export const loginDeleteKey = (row: LoginDeleteRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: "LOGIN_DELETE" });
+
 // Cognito の主体の対応の行（COGNITO#<Cognito の sub> / COGNITO。docs/design/data.md の「Cognito の主体の対応の行」）。
 // Cognito の access token は IdP の主体でなく Cognito の利用者の sub を持つため、認証（userOfSubject）はこの行を強い整合で読んで利用者を引く。
 // Cognito は IdP のアカウントごとに別の利用者（別の sub）を作るため、ログインの組と 1 対 1 に当たる。
@@ -69,7 +87,8 @@ export const cognitoSubjectKey = (row: CognitoSubjectRow): RowKey => ({ pk: `COG
 
 // セッションの取り消しの行（COGNITO#<Cognito の sub> / REVOKED#<origin_jti>。docs/design/data.md の「セッションの取り消しの行」）。
 // sessions.delete が無いときだけ書き、TTL で消える（version を持たない）。session_id は取り消したセッションの origin_jti。
-// expire_at は revoked_at に SESSION_REVOKED_KEEP_MS を足した時刻を expireAtSeconds で秒にした値。認証は行があれば expire_at によらず断つ
+// expire_at は revoked_at に SESSION_REVOKED_KEEP_MS を足した時刻を expireAtSeconds で秒にした値。認証は行があれば expire_at によらず断つ。
+// SESSION_REVOKED_KEEP_MS は packages/core/src/auth/authenticate.ts にあり、期限を過ぎた token の sessions.delete を受ける猶予を含む長さ
 export const sessionRevocationRow = versionlessRow(1, {
   cognito_sub: z.string().min(1),
   session_id: z.string().min(1),
@@ -78,6 +97,19 @@ export const sessionRevocationRow = versionlessRow(1, {
 });
 export type SessionRevocationRow = z.infer<typeof sessionRevocationRow>;
 export const sessionRevocationKey = (row: SessionRevocationRow): RowKey => ({ pk: `COGNITO#${row.cognito_sub}`, sk: `REVOKED#${row.session_id}` });
+
+// 使った認可コードの印の行（GHCODE#<認可コードの SHA-256> / GHCODE。docs/design/data.md の「使った認可コードの行」）。
+// GitHub のサインインの仲介が、GitHub との交換に成功した認可コードを無いときだけ書き、同じコードの 2 回目の交換を拒む。
+// TTL で消える（version を持たない）。認可コードの値そのものは持たず、SHA-256 の 16 進を持つ。
+// expire_at は used_at に GITHUB_CODE_KEEP_MS を足した時刻を expireAtSeconds で秒にした値
+export const GITHUB_CODE_KEEP_MS = 15 * 60 * 1000;
+export const githubCodeRow = versionlessRow(1, {
+  code_sha256: sha256Hex,
+  used_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type GithubCodeRow = z.infer<typeof githubCodeRow>;
+export const githubCodeKey = (row: GithubCodeRow): RowKey => ({ pk: `GHCODE#${row.code_sha256}`, sk: "GHCODE" });
 
 // ログインをつなぐ流れの状態。open: 交換の前・verified: 交換して照らし、利用者の確かめを待つ・used: 結んだ
 export const loginLinkState = z.enum(["open", "verified", "used"]);
@@ -146,8 +178,11 @@ export const delegationUsedKey = (row: DelegationUsedRow): RowKey => ({ pk: `USE
 export const userCodec = rowCodec({ latest: { version: 1, schema: userRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: userKey });
 export const loginCodec = rowCodec({ latest: { version: 1, schema: loginRow }, writeVersion: 1, repair: repairIdentity({ version: true }), keyOf: loginKey });
 export const loginSubjectCodec = rowCodec({ latest: { version: 1, schema: loginSubjectRow }, writeVersion: 1, repair: repairIdentity({ version: true }), keyOf: loginSubjectKey });
+// 解除の予約は #106 で足した行で、前の版の行が無いため旧形式の補いを持たない
+export const loginDeleteCodec = rowCodec({ latest: { version: 1, schema: loginDeleteRow }, writeVersion: 1, keyOf: loginDeleteKey });
 export const cognitoSubjectCodec = rowCodec({ latest: { version: 1, schema: cognitoSubjectRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: cognitoSubjectKey });
 export const sessionRevocationCodec = rowCodec({ latest: { version: 1, schema: sessionRevocationRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: sessionRevocationKey });
+export const githubCodeCodec = rowCodec({ latest: { version: 1, schema: githubCodeRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: githubCodeKey });
 export const loginLinkCodec = rowCodec({ latest: { version: 1, schema: loginLinkRow }, writeVersion: 1, repair: repairIdentity({ version: true }), keyOf: loginLinkKey });
 export const delegationCodec = rowCodec({ latest: { version: 1, schema: delegationRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: delegationKey });
 export const delegationUsedCodec = rowCodec({ latest: { version: 1, schema: delegationUsedRow }, writeVersion: 1, repair: repairIdentity({ version: true }), keyOf: delegationUsedKey });

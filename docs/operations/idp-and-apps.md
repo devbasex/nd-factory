@@ -5,7 +5,7 @@
 | 作るもの | 何に使うか | いつ要るか |
 | --- | --- | --- |
 | Google の OAuth クライアント | アプリのスタックのログイン（利用者プールの外部の IdP） | アプリのスタックを初めて反映した後 |
-| GitHub の OAuth App | GitHub でのログイン | GitHub のログインを足す変更が入ったとき |
+| GitHub の OAuth App | アプリのスタックのログイン（GitHub でのサインイン。仲介の OIDC の IdP を通す） | GitHub でのサインインを使う設置で、`login.github` を書いて反映した後 |
 | GitHub App | リポジトリの読み書き | GitHub の連携を足す変更が入ったとき |
 | GitHub との接続（AWS CodeConnections） | 反映のパイプラインがリポジトリを取る | 反映のパイプラインのスタックを設置した後 |
 
@@ -65,9 +65,96 @@ aws cloudformation describe-stack-events --profile <profile> \
 
 ## GitHub の OAuth App
 
-1. GitHub の組織の設定の「Developer settings > OAuth Apps」で新しい App を作る。作るのは組織の持ち主である
-2. Homepage URL は画面の配信の URL、Authorization callback URL は GitHub のログインを足す変更の文書が示す URL にする
-3. client secret を作り、その変更の文書が示す秘密の器へ入れる。secret を設定のファイルとリポジトリに書かない
+GitHub でのサインインは任意である。設定のファイルに `login.github` を書かなければ、ログインの資源は Google だけになる。GitHub は利用者向けの OAuth で ID token を出さないため、アプリのスタックが GitHub と利用者プールの間に仲介の OIDC の IdP（関数と 5 つの経路）と、ID token の署名の鍵（KMS の非対称の鍵）を作る。設計は [プラットフォームの設計の「GitHub のサインインの仲介」](../design/platform.md#github-のサインインの仲介) にある。
+
+秘密の器はアプリのスタックが作る。器ができる前に client ID を設定のファイルへ書かない。値の無い器で client ID を設定すると、GitHub でのサインインは失敗する。
+
+| 設定のファイル | アプリのスタックが作るもの |
+| --- | --- |
+| `login.github` が無い | ログインの資源は Google だけ |
+| `login.github` があり、`client_id` が無い | 上に加えて、client secret を入れる器 `<prefix>/<environment>/github-oauth` |
+| `login.github.client_id` がある | 上に加えて、仲介の関数と 5 つの経路・利用者プールの IdP `github`・署名の鍵（`signing_keys` の枠ごとに 1 本） |
+
+### 反映のパイプラインを併設した設置で先に行うこと
+
+署名の鍵を作る許可と、鍵で署名する許可は、アプリ専用の bootstrap の実行の方針と権限の境界にある。この許可を持たない版の bootstrap のまま `login.github.client_id` を書いて反映すると、反映は署名の鍵を作れずに失敗する。反映のパイプラインを併設した設置では、`client_id` を書く前に次を行う。自分で設置するだけで、パイプラインを併設しない人には要らない。
+
+1. [反映のパイプラインの手順書の「bootstrap を作る・版を上げる」](pipeline-approval.md#bootstrap-を作る版を上げる) の順で、アプリ専用の bootstrap を更新する。`cdk bootstrap` は人の承認を受けてから打つ
+2. 同じコミットから、設置のコマンドでパイプラインのスタックを反映する（`--stack pipeline`）。実行の方針か権限の境界を変える版では両方を更新しないと、反映の直前の検査が止める（同じ手順書の同じ節）
+
+### 順序
+
+下の 1 と 6 でアプリのスタックを反映する経路は、使い方で違う。
+
+| 使い方 | アプリのスタックの反映 |
+| --- | --- |
+| 反映のパイプラインを使う運用する環境 | [settings.md の「運用する環境で設定を変える」](settings.md#運用する環境で設定を変える) に従い、反映のパイプラインで反映する。設置のコマンドでアプリのスタックを直に反映しない |
+| 自分で設置する人 | 設置のコマンドの `diff` と `deploy` で反映する |
+
+1. 設定のファイルの `login` に、`client_id` を書かずに `github` を置き、アプリのスタックを反映する。器 `<prefix>/<environment>/github-oauth` が自動で作った値で作られる。`signing_keys` と `active_signing_key` は `login.github` を書くときに必須で、枠の名前は小文字の英数字で 1〜16 文字にする
+
+   ```json
+   "login": {
+     "google": {},
+     "github": { "signing_keys": ["k1"], "active_signing_key": "k1" }
+   }
+   ```
+
+2. 設置のコマンドの `diff` の「足りない設定」の欄に出る GitHub の OAuth App の行から、Authorization callback URL と器の名前を控える。戻り先は利用者プールの戻り先で、Google と同じ `https://<prefix>-<environment>-login.auth.<リージョン>.amazoncognito.com/oauth2/idpresponse` である（GitHub の認可コードは、仲介を通らずに利用者プールへ直に返る）
+3. GitHub の組織の設定の「Developer settings > OAuth Apps」で新しい App を作る。作るのは組織の持ち主である
+   - Homepage URL: 画面の配信の URL
+   - Authorization callback URL: 2 で控えた URL
+4. client secret を作り、器へ入れる。secret は作った時の 1 回だけ表示されるため、画面を閉じる前に入れる。secret を設定のファイルとリポジトリに書かない。コマンドの引数に secret を直に書くと、シェルの履歴とプロセスの引数に残る。次のまとまりをそのまま貼り、`client secret:` と出てから secret を貼って Enter を押す（入力は画面に出ない）。secret は自分だけが読める一時のファイルを通して器へ渡り、ファイルはコマンドの終わりに消える
+
+   ```bash
+   (
+     umask 077
+     file=$(mktemp) || exit 1
+     trap 'rm -f "$file"' EXIT
+     printf 'client secret: '
+     IFS= read -rs secret
+     echo
+     [ -n "$secret" ] || { echo '入力が空のため中止した' >&2; exit 1; }
+     printf '%s' "$secret" > "$file"
+     aws secretsmanager put-secret-value --profile <profile> \
+       --secret-id <prefix>/<environment>/github-oauth \
+       --secret-string "file://$file"
+   )
+   ```
+
+5. 下の「器の値を確かめる」を通す
+6. 確かめが通ったときだけ、設定のファイルの `login.github` に `"client_id": "<OAuth App の client ID>"` を足し、上の表の経路でアプリのスタックを反映し直す。仲介・IdP `github`・署名の鍵が作られる
+
+### 器の値を確かめる
+
+[Google の「器の値を確かめる」](#器の値を確かめる) と同じ 2 つを確かめる。器の ID を `<prefix>/<environment>/github-oauth` にし、(b) はこの器の資源の出来事だけを読む。合格の条件、確かめの記録の残し方、値を入れた後の反映で器が更新されたときに入れ直すことも同じである。
+
+```bash
+# (a) 器の版の段と作られた日時
+aws secretsmanager list-secret-version-ids --profile <profile> \
+  --secret-id <prefix>/<environment>/github-oauth \
+  --query 'Versions[].{stages:VersionStages,created:CreatedDate}'
+
+# (b) スタックがこの器を最後に作った・更新した時刻
+aws cloudformation describe-stack-events --profile <profile> \
+  --stack-name <prefix>-<environment>-app \
+  --query "StackEvents[?ResourceType=='AWS::SecretsManager::Secret' && contains(PhysicalResourceId, 'github-oauth') && (ResourceStatus=='CREATE_COMPLETE' || ResourceStatus=='UPDATE_COMPLETE')] | [0].Timestamp"
+```
+
+### 署名の鍵を差し替える
+
+署名の鍵は、設定のファイルを直して反映する 3 回で差し替える。KMS の鍵を手で作らず、消さない（反映のパイプラインか設置のコマンドの外で AWS の資源を変えない）。反映は、運用する環境では反映のパイプライン（[settings.md の「運用する環境で設定を変える」](settings.md#運用する環境で設定を変える)）、自分で設置する人は設置のコマンドの `diff` と `deploy` で行う。例は今の枠を `k1`、新しい枠を `k2` とする。
+
+| 順 | 設定のファイルの変更 | 反映の前に待つこと | 公開する公開鍵 | 署名に使う鍵 |
+| --- | --- | --- | --- | --- |
+| 1 | `signing_keys` に新しい枠を足す（`["k1", "k2"]`） | — | 旧と新 | 旧 |
+| 2 | `active_signing_key` を新しい枠にする（`"k2"`） | 1 の反映が終わってから 1 時間以上（利用者プールが新しい公開鍵を読み直すのを待つ。この長さで足りるかは未確認） | 旧と新 | 新 |
+| 3 | 古い枠を `signing_keys` から外す（`["k2"]`）。古い鍵は KMS の削除の予約に入る | 2 の反映が終わってから、ID token の寿命（5 分）より長く | 新 | 新 |
+
+- 差し替えの間もサインインが通り続けるのは、利用者プールが受ける ID token の `kid` の公開鍵が、どの段でも公開されているためである。新しい鍵は署名に使う前から公開し（1 と 2 の間）、古い鍵は、その鍵で署名した ID token の寿命が切れてから外す（2 と 3 の間）。待ち時間を縮めない
+- 各段の反映の後に、GitHub でサインインできることを確かめてから次の段へ進む
+- 途中で止めたときは、`active_signing_key` の鍵で署名を続ける。止めた段の設定のファイルのまま置いてよい
+- 枠は 2 個までなので、次の差し替えは 3 を終えてから始める
 
 ## GitHub App
 

@@ -22,6 +22,11 @@ function checkUse(use: string): void {
   if (!USE_SHAPE.test(use)) throw new Error(`資源の用途は小文字の英数字とハイフンにする: ${JSON.stringify(use)}`);
 }
 
+// 設置の名前の頭。資源の名前の頭（prefix-environment）と秘密の器の名前の頭（prefix/environment）
+export function installationPrefixes(s: Naming): { resource: string; secret: string } {
+  return { resource: `${s.prefix}-${s.environment}`, secret: `${s.prefix}/${s.environment}` };
+}
+
 export function resourceName(s: Naming, use: string): string {
   checkUse(use);
   return `${s.prefix}-${s.environment}-${use}`;
@@ -62,11 +67,14 @@ export function appResourceNames(s: Naming) {
     webClient: resourceName(s, "web"),
     webOriginAccess: resourceName(s, "web"),
     distributionComment: resourceName(s, "web"),
+    webRewriteFunction: resourceName(s, "web-rewrite"),
     usersTable: resourceName(s, "accounts"),
     usersFunction: resourceName(s, "users-api"),
     api: resourceName(s, "api"),
     jwtAuthorizer: resourceName(s, "jwt"),
     googleSecret: secretName(s, "google-oauth"),
+    githubSecret: secretName(s, "github-oauth"),
+    githubIdpFunction: resourceName(s, "github-idp"),
     vpc: resourceName(s, "vpc"),
     taskSecurityGroup: resourceName(s, "task-sg"),
     dbSecurityGroup: resourceName(s, "db-sg"),
@@ -138,10 +146,15 @@ export function cdkRoleArn(
 
 // 利用者プールのドメインの URL。画面の設定の値の authority と、Google に登録する戻り先の元になる
 export function loginDomainUrl(s: Naming, region: string): string {
-  return `https://${resourceName(s, "login")}.auth.${region}.amazoncognito.com`;
+  return `https://${appResourceNames(s).loginDomain}.auth.${region}.amazoncognito.com`;
+}
+
+// 利用者プールが IdP から戻りを受ける URL。IdP の側（Google のクライアントと GitHub の OAuth App）に戻り先として登録する
+export function idpResponseUrl(s: Naming, region: string): string {
+  return `${loginDomainUrl(s, region)}/oauth2/idpresponse`;
 }
 
 // Google のクライアントに登録する戻り先の URL
 export function googleRedirectUri(s: Naming, region: string): string {
-  return `${loginDomainUrl(s, region)}/oauth2/idpresponse`;
+  return idpResponseUrl(s, region);
 }

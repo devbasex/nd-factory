@@ -1,3 +1,6 @@
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { App } from "aws-cdk-lib";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -29,7 +32,7 @@ const RECORD_PARAM = `arn:aws:ssm:us-west-2:${FAKE_ACCOUNT}:parameter/acme/test/
 
 const INPUT: BootstrapInput = {
   partition: "aws",
-  account: "123456789012",
+  account: FAKE_ACCOUNT,
   region: "us-west-2",
   settings: { prefix: "acme", environment: "test" },
   directRoleArns: [],
@@ -70,10 +73,24 @@ function statements(doc: Doc, effect: "Allow" | "Deny", action: string, resource
   );
 }
 
-function appTemplate(): Record<string, { Type: string; Properties?: Record<string, unknown> }> {
+// テスト用の設定に GitHub の client_id を足した設定のファイル。署名の KMS の鍵と仲介の関数も合成する
+function githubSettingsFile(): string {
+  const settings = JSON.parse(readFileSync(FIXTURE, "utf8")) as { login: Record<string, unknown> };
+  settings.login.github = { client_id: "acme-github-client", signing_keys: ["a", "b"], active_signing_key: "a" };
+  const path = join(mkdtempSync(join(tmpdir(), "nd-settings-")), "settings.json");
+  writeFileSync(path, JSON.stringify(settings));
+  return path;
+}
+
+const APP_SETTINGS_FILES = [
+  ["GitHub の設定なし", () => FIXTURE],
+  ["GitHub の client_id あり", githubSettingsFile],
+] as const;
+
+function appTemplate(settingsFile: string): Record<string, { Type: string; Properties?: Record<string, unknown> }> {
   const app = new App({ context: { "aws:cdk:bundling-stacks": [] } });
   buildApp(app, {
-    ND_SETTINGS: FIXTURE,
+    ND_SETTINGS: settingsFile,
     ND_STACKS: "app",
     CDK_DEFAULT_ACCOUNT: "123456789012",
     CDK_DEFAULT_REGION: "us-west-2",
@@ -101,8 +118,14 @@ describe("アセットのバケットと管理ポリシーの ARN", () => {
     expect(named(docs[1][1], "-assets-")).toEqual([bucket, `${bucket}/*`]);
   });
 
-  it("実行の管理ポリシーが指す管理ポリシーの ARN は、権限の境界と実行の管理ポリシー", () => {
-    expect(named(docs[0][1], ":policy/")).toEqual([policy("acme-test-app-boundary"), policy("acme-test-app-cfn-exec")]);
+  // 上限に収めるため、権限の境界と実行の管理ポリシーはアプリの名前の管理ポリシーでまとめて指す
+  it("実行の管理ポリシーが指す管理ポリシーの ARN は、権限の境界と実行の管理ポリシーの両方に当たる", () => {
+    const [arn] = named(docs[0][1], ":policy/");
+    expect(named(docs[0][1], ":policy/")).toEqual([policy("acme-test-app-*")]);
+    const matches = (name: string) => new RegExp(`^${arn!.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`).test(policy(name));
+    expect(matches("acme-test-app-boundary")).toBe(true);
+    expect(matches("acme-test-app-cfn-exec")).toBe(true);
+    expect(matches("other-test-app-boundary")).toBe(false);
   });
 });
 
@@ -126,12 +149,16 @@ const tagsOf = (context: "ResourceTag" | "RequestTag", prefix: string, environme
   [`aws:${context}/app-env`]: environment,
 });
 const DISTRIBUTION = `arn:aws:cloudfront::${FAKE_ACCOUNT}:distribution/EXAMPLE`;
+const cfFunction = (name: string) => `arn:aws:cloudfront::${FAKE_ACCOUNT}:function/${name}`;
+const OWN_FUNCTION = cfFunction("acme-test-web-rewrite");
+const OTHER_FUNCTION = cfFunction("other-test-web-rewrite");
+const KEY = `arn:aws:kms:us-west-2:${FAKE_ACCOUNT}:key/EXAMPLE`;
 
 describe("appExecutionPolicy", () => {
   const doc = appExecutionPolicy(INPUT) as Doc;
 
-  it("合成したアプリのスタックの資源の型が、すべて EXECUTION_ALLOW にある", () => {
-    const types = [...new Set(Object.values(appTemplate()).map((r) => r.Type))];
+  it.each(APP_SETTINGS_FILES)("合成したアプリのスタック（%s）の資源の型が、すべて EXECUTION_ALLOW にある", (_name, file) => {
+    const types = [...new Set(Object.values(appTemplate(file())).map((r) => r.Type))];
     expect(types.filter((t) => !(t in EXECUTION_ALLOW))).toEqual([]);
   });
 
@@ -258,6 +285,89 @@ describe("appExecutionPolicy", () => {
     expect(allowedWithTags("cloudfront:CreateDistribution", "*", {})).toBe(false);
   });
 
+  const ownResourceTags = tagsOf("ResourceTag", "acme", "test");
+
+  // CreateFunction は資源の ARN を指定できないので、資源は * で渡る
+  it("関数の作成は、この設置のタグを付ける要求だけに許す", () => {
+    expect(allowedWithTags("cloudfront:CreateFunction", "*", tagsOf("RequestTag", "acme", "test"))).toBe(true);
+    expect(allowedWithTags("cloudfront:CreateFunction", "*", tagsOf("RequestTag", "other", "test"))).toBe(false);
+    expect(allowedWithTags("cloudfront:CreateFunction", "*", tagsOf("RequestTag", "acme", "prod"))).toBe(false);
+    expect(allowedWithTags("cloudfront:CreateFunction", "*", {})).toBe(false);
+  });
+
+  // 作った直後の関数にはまだタグが無いので、要求のタグで許す
+  it("タグの無い作りたての関数に、この設置のタグを付けられる", () => {
+    expect(allowedWithTags("cloudfront:TagResource", OWN_FUNCTION, tagsOf("RequestTag", "acme", "test"))).toBe(true);
+    expect(allowedWithTags("cloudfront:TagResource", OWN_FUNCTION, tagsOf("RequestTag", "other", "test"))).toBe(false);
+  });
+
+  // ディストリビューションの行も TagResource を持つので、全体の評価では関数の行の抜けに気づけない
+  it("許可の表の関数の行は、作成とタグ付けを要求のタグで許す文に置く", () => {
+    const requestTagged = (EXECUTION_ALLOW["AWS::CloudFront::Function"] ?? [])
+      .filter((g) => g.on === "requestTagged")
+      .flatMap((g) => g.actions);
+    expect(requestTagged).toEqual(["cloudfront:CreateFunction", "cloudfront:TagResource"]);
+  });
+
+  it.each(["UpdateFunction", "PublishFunction", "DeleteFunction", "DescribeFunction", "GetFunction", "UntagResource"])(
+    "cloudfront:%s は、この設置の名前とタグの関数にだけ許す",
+    (name) => {
+      const action = `cloudfront:${name}`;
+      expect(allowedWithTags(action, OWN_FUNCTION, ownResourceTags)).toBe(true);
+      expect(allowedWithTags(action, OTHER_FUNCTION, tagsOf("ResourceTag", "other", "test"))).toBe(false);
+      // 名前とタグの片方だけが合う関数も拒む
+      expect(allowedWithTags(action, OTHER_FUNCTION, ownResourceTags)).toBe(false);
+      expect(allowedWithTags(action, OWN_FUNCTION, tagsOf("ResourceTag", "other", "test"))).toBe(false);
+      expect(allowedWithTags(action, OWN_FUNCTION, tagsOf("ResourceTag", "acme", "prod"))).toBe(false);
+      expect(allowedWithTags(action, OWN_FUNCTION, {})).toBe(false);
+    },
+  );
+
+  // 署名の KMS の鍵は名前で限れないので、タグで限る
+  it.each([
+    "kms:DescribeKey",
+    "kms:GetKeyPolicy",
+    "kms:PutKeyPolicy",
+    "kms:GetKeyRotationStatus",
+    "kms:ListResourceTags",
+    "kms:TagResource",
+    "kms:UntagResource",
+    "kms:ScheduleKeyDeletion",
+  ])("%s は、この設置のタグの鍵に許し、別の設置のタグの鍵とタグの無い鍵に許さない", (action) => {
+    expect(allowedWithTags(action, KEY, tagsOf("ResourceTag", "acme", "test"))).toBe(true);
+    expect(allowedWithTags(action, KEY, tagsOf("ResourceTag", "other", "test"))).toBe(false);
+    expect(allowedWithTags(action, KEY, tagsOf("ResourceTag", "acme", "prod"))).toBe(false);
+    expect(allowedWithTags(action, KEY, {})).toBe(false);
+  });
+
+  it("鍵を作る kms:CreateKey は、この設置のタグを付ける要求だけに許す", () => {
+    // 作る前の鍵は ARN が無いので、資源は * で渡る
+    expect(allowedWithTags("kms:CreateKey", "*", tagsOf("RequestTag", "acme", "test"))).toBe(true);
+    expect(allowedWithTags("kms:CreateKey", "*", tagsOf("RequestTag", "other", "test"))).toBe(false);
+    expect(allowedWithTags("kms:CreateKey", "*", {})).toBe(false);
+  });
+
+  it("鍵を作るときのタグ付け（kms:TagResource）は、この設置のタグを付ける要求だけを許す文にある", () => {
+    // 作る途中のタグ付けは、タグの無い鍵への拒否に当たらないことを検証用のアカウントで確かめた（2026-12-03）。
+    // この判定は手元の allows で真似られないので、許可の文と条件だけを見る
+    const allowed = statements(doc, "Allow", "kms:TagResource", "*");
+    expect(allowed.map((s) => s.Condition)).toEqual([{ StringEquals: tagsOf("RequestTag", "acme", "test") }]);
+  });
+
+  it("タグの無い既存の鍵には、この設置のタグを付けられない", () => {
+    const tags = { ...tagsOf("RequestTag", "acme", "test") };
+    expect(allowedWithTags("kms:TagResource", KEY, tags)).toBe(false);
+    expect(statements(doc, "Deny", "kms:TagResource", KEY).map((s) => s.Condition)).toContainEqual({
+      Null: { "aws:ResourceTag/app-prefix": "true" },
+    });
+    // この設置のタグを持つ鍵のタグ付けは拒まない
+    expect(allowedWithTags("kms:TagResource", KEY, { ...tags, ...tagsOf("ResourceTag", "acme", "test") })).toBe(true);
+  });
+
+  it.each(["kms:Sign", "kms:Decrypt", "kms:CreateGrant"])("%s を許さない", (action) => {
+    expect(statements(doc, "Allow", action)).toEqual([]);
+  });
+
   it.each(["sns:Unsubscribe", "sns:GetSubscriptionAttributes", "sns:SetSubscriptionAttributes"])(
     "%s は、この設置の運用トピックだけ",
     (action) => {
@@ -281,8 +391,8 @@ describe("appExecutionPolicy", () => {
 describe("appPermissionsBoundary", () => {
   const doc = appPermissionsBoundary(INPUT) as Doc;
 
-  it("合成したアプリのロールの操作が、すべて境界の許可に含まれる", () => {
-    const resources = Object.values(appTemplate());
+  it.each(APP_SETTINGS_FILES)("合成したアプリのロール（%s）の操作が、すべて境界の許可に含まれる", (_name, file) => {
+    const resources = Object.values(appTemplate(file()));
     const documents = resources.flatMap((r) => {
       if (r.Type === "AWS::IAM::Policy") return [r.Properties?.PolicyDocument as Doc];
       if (r.Type !== "AWS::IAM::Role") return [];
@@ -315,6 +425,18 @@ describe("appPermissionsBoundary", () => {
     expect(statements(doc, "Allow", action)).toEqual([]);
   });
 
+  it.each(["kms:Sign", "kms:GetPublicKey"])("%s は、この設置のタグの鍵だけに許す", (action) => {
+    expect(allows(doc, action, KEY, tagsOf("ResourceTag", "acme", "test"))).toBe(true);
+    expect(allows(doc, action, KEY, tagsOf("ResourceTag", "other", "test"))).toBe(false);
+    expect(allows(doc, action, KEY, tagsOf("ResourceTag", "acme", "prod"))).toBe(false);
+    expect(allows(doc, action, KEY, {})).toBe(false);
+    expect(statements(doc, "Allow", action).flatMap((s) => list(s.Resource))).toEqual([`arn:aws:kms:us-west-2:${FAKE_ACCOUNT}:key/*`]);
+  });
+
+  it.each(["kms:CreateKey", "kms:PutKeyPolicy", "kms:ScheduleKeyDeletion", "kms:Decrypt"])("鍵の %s を許さない", (action) => {
+    expect(statements(doc, "Allow", action)).toEqual([]);
+  });
+
   it.each(["cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"])(
     "%s は、この設置のタグのディストリビューションだけに許す",
     (action) => {
@@ -336,7 +458,10 @@ describe("restrictBootstrapTemplate", () => {
   const template = restrict({ ...INPUT, directRoleArns: [DIRECT_ROLE] });
   const r = (id: string) => template.Resources[id]!;
   const trust = (t: BootstrapTemplate, id: string) => (t.Resources[id]!.Properties.AssumeRolePolicyDocument as Doc).Statement;
-  const deploy = (r("DeploymentActionRole").Properties.Policies as Array<{ PolicyDocument: Doc }>)[0]!.PolicyDocument;
+  // 反映のロールのインラインの方針
+  const deployPolicy = (t: BootstrapTemplate) =>
+    (t.Resources.DeploymentActionRole!.Properties.Policies as Array<{ PolicyDocument: Doc }>)[0]!.PolicyDocument;
+  const deploy = deployPolicy(template);
 
   const principalArns = (s: Statement): unknown => {
     const condition = s.Condition as Record<string, unknown>;
@@ -443,14 +568,14 @@ describe("restrictBootstrapTemplate", () => {
     });
   });
 
-  it("CloudFormation の TemplateBody の上限の 51,200 バイトに収まる", () => {
-    const size = Buffer.byteLength(restrictBootstrapTemplate(STANDARD, { ...LONGEST, directRoleArns: [DIRECT_ROLE] }));
+  it.each(LONGEST_INPUTS)("$region で CloudFormation の TemplateBody の上限の 51,200 バイトに収まる", (input) => {
+    const size = Buffer.byteLength(restrictBootstrapTemplate(STANDARD, { ...input, directRoleArns: [DIRECT_ROLE] }));
     expect(size).toBeLessThanOrEqual(51_200);
   });
 
   it.each([
     ["反映のロールに知らない文がある", (t: BootstrapTemplate) => {
-      (t.Resources.DeploymentActionRole!.Properties.Policies as Array<{ PolicyDocument: Doc }>)[0]!.PolicyDocument.Statement.push({
+      deployPolicy(t).Statement.push({
         Sid: "NewPermissions",
         Effect: "Allow",
         Action: "cloudformation:SetStackPolicy",
@@ -458,8 +583,7 @@ describe("restrictBootstrapTemplate", () => {
       });
     }],
     ["知っている文に操作が足された", (t: BootstrapTemplate) => {
-      const doc = (t.Resources.DeploymentActionRole!.Properties.Policies as Array<{ PolicyDocument: Doc }>)[0]!.PolicyDocument;
-      (doc.Statement[0]!.Action as string[]).push("cloudformation:SetStackPolicy");
+      (deployPolicy(t).Statement[0]!.Action as string[]).push("cloudformation:SetStackPolicy");
     }],
     ["反映のロールに方針がもう 1 つある", (t: BootstrapTemplate) => {
       (t.Resources.DeploymentActionRole!.Properties.Policies as unknown[]).push({ PolicyName: "more" });
@@ -480,5 +604,120 @@ describe("restrictBootstrapTemplate", () => {
     const standard = parse(STANDARD) as BootstrapTemplate & { Description: string };
     standard.Description = "x".repeat(51_200);
     expect(() => restrictBootstrapTemplate(JSON.stringify(standard), INPUT)).toThrow(/51200/);
+  });
+});
+
+// lookup のロールと反映のロールのインラインの方針の取り出し。方針がちょうど 1 つかの確かめと、文の書き換えの結果を固定する
+describe("restrictBootstrapTemplate のインラインの方針", () => {
+  type InlinePolicy = { PolicyName?: string; PolicyDocument: Doc };
+  const standard = () => parse(STANDARD) as BootstrapTemplate;
+  const policiesOf = (t: BootstrapTemplate, id: string) => t.Resources[id]!.Properties.Policies as InlinePolicy[] | undefined;
+  const restrictWith = (mutate: (t: BootstrapTemplate) => void) => {
+    const t = standard();
+    mutate(t);
+    return () => restrictBootstrapTemplate(JSON.stringify(t), INPUT);
+  };
+  const VERSION_PARAM = `arn:aws:ssm:us-west-2:${FAKE_ACCOUNT}:parameter/cdk-bootstrap/${QUALIFIER}/version`;
+
+  it("lookup のロールは、標準の拒否の文を先に残し、読み取りの 2 つの文を後ろに足す", () => {
+    const original = policiesOf(standard(), "LookupRole")!;
+    const restricted = JSON.parse(restrictBootstrapTemplate(STANDARD, INPUT)) as BootstrapTemplate;
+    const policies = policiesOf(restricted, "LookupRole")!;
+    expect(policies).toHaveLength(1);
+    expect(policies[0]!.PolicyName).toBe(original[0]!.PolicyName);
+    expect(policies[0]!.PolicyDocument.Version).toBe(original[0]!.PolicyDocument.Version);
+    expect(policies[0]!.PolicyDocument.Statement).toEqual([
+      ...original[0]!.PolicyDocument.Statement,
+      { Sid: "NdReadAppStack", Effect: "Allow", Action: ["cloudformation:DescribeStacks", "cloudformation:GetTemplate"], Resource: APP_STACK },
+      { Sid: "NdReadBootstrapVersion", Effect: "Allow", Action: "ssm:GetParameter", Resource: [VERSION_PARAM] },
+    ]);
+    expect(restricted.Resources.LookupRole!.Properties).not.toHaveProperty("ManagedPolicyArns");
+  });
+
+  it("lookup のロールの拒否の文が無くても、読み取りの 2 つの文だけを持つ方針にする", () => {
+    const t = standard();
+    policiesOf(t, "LookupRole")![0]!.PolicyDocument.Statement = [];
+    const restricted = JSON.parse(restrictBootstrapTemplate(JSON.stringify(t), INPUT)) as BootstrapTemplate;
+    expect(policiesOf(restricted, "LookupRole")![0]!.PolicyDocument.Statement.map((s) => s.Sid)).toEqual([
+      "NdReadAppStack",
+      "NdReadBootstrapVersion",
+    ]);
+  });
+
+  it("lookup のロールの拒否の文が複数でも、すべて残す", () => {
+    const t = standard();
+    const extra: Statement = { Sid: "MoreDeny", Effect: "Deny", Action: "s3:GetObject", Resource: "*" };
+    policiesOf(t, "LookupRole")![0]!.PolicyDocument.Statement.push(extra);
+    const restricted = JSON.parse(restrictBootstrapTemplate(JSON.stringify(t), INPUT)) as BootstrapTemplate;
+    expect(policiesOf(restricted, "LookupRole")![0]!.PolicyDocument.Statement.map((s) => s.Sid)).toEqual([
+      "DontReadSecrets",
+      "MoreDeny",
+      "NdReadAppStack",
+      "NdReadBootstrapVersion",
+    ]);
+  });
+
+  it("反映のロールの方針は 1 つのまま、名前と版を保つ", () => {
+    const original = policiesOf(standard(), "DeploymentActionRole")!;
+    const restricted = JSON.parse(restrictBootstrapTemplate(STANDARD, INPUT)) as BootstrapTemplate;
+    const policies = policiesOf(restricted, "DeploymentActionRole")!;
+    expect(policies).toHaveLength(1);
+    expect(policies[0]!.PolicyName).toBe(original[0]!.PolicyName);
+    expect(policies[0]!.PolicyDocument.Version).toBe(original[0]!.PolicyDocument.Version);
+  });
+
+  it.each([
+    ["方針が無い", (t: BootstrapTemplate) => {
+      delete t.Resources.LookupRole!.Properties.Policies;
+    }],
+    ["方針が空", (t: BootstrapTemplate) => {
+      t.Resources.LookupRole!.Properties.Policies = [];
+    }],
+    ["方針が 2 つ", (t: BootstrapTemplate) => {
+      const policies = policiesOf(t, "LookupRole")!;
+      policies.push(structuredClone(policies[0]!));
+    }],
+    ["方針に文の並びが無い", (t: BootstrapTemplate) => {
+      delete (policiesOf(t, "LookupRole")![0]!.PolicyDocument as Partial<Doc>).Statement;
+    }],
+    ["許可の文がある", (t: BootstrapTemplate) => {
+      policiesOf(t, "LookupRole")![0]!.PolicyDocument.Statement.push({ Effect: "Allow", Action: "s3:GetObject", Resource: "*" });
+    }],
+  ])("lookup のロールの%sテンプレートは、インラインの方針の例外にする", (_name, mutate) => {
+    expect(restrictWith(mutate)).toThrow(/lookup のロールのインラインの方針/);
+  });
+
+  it.each([
+    ["が無い", (t: BootstrapTemplate) => {
+      delete t.Resources.LookupRole!.Properties.ManagedPolicyArns;
+    }],
+    ["に別の方針が足された", (t: BootstrapTemplate) => {
+      (t.Resources.LookupRole!.Properties.ManagedPolicyArns as unknown[]).push("arn:aws:iam::aws:policy/AdministratorAccess");
+    }],
+  ])("lookup のロールの管理ポリシー%sテンプレートは例外にする", (_name, mutate) => {
+    expect(restrictWith(mutate)).toThrow(/lookup のロールの管理ポリシー/);
+  });
+
+  it.each([
+    ["方針が無い", (t: BootstrapTemplate) => {
+      delete t.Resources.DeploymentActionRole!.Properties.Policies;
+    }],
+    ["方針が空", (t: BootstrapTemplate) => {
+      t.Resources.DeploymentActionRole!.Properties.Policies = [];
+    }],
+    ["方針が 2 つ", (t: BootstrapTemplate) => {
+      const policies = policiesOf(t, "DeploymentActionRole")!;
+      policies.push(structuredClone(policies[0]!));
+    }],
+  ])("反映のロールの%sテンプレートは、方針が 1 つでない例外にする", (_name, mutate) => {
+    expect(restrictWith(mutate)).toThrow(/反映のロールのインラインの方針が 1 つでない/);
+  });
+
+  it("反映のロールの方針の確かめより先に、lookup のロールの方針を確かめる", () => {
+    const run = restrictWith((t) => {
+      delete t.Resources.LookupRole!.Properties.Policies;
+      delete t.Resources.DeploymentActionRole!.Properties.Policies;
+    });
+    expect(run).toThrow(/lookup のロールのインラインの方針/);
   });
 });

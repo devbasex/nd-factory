@@ -1,16 +1,22 @@
+import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import { IDEMPOTENCY_TTL_SECONDS } from "@nd-factory/contracts/operation";
 import { describe, expect, it } from "vitest";
-import { createClock } from "../src/clock.ts";
+import { createClock, type Clock } from "../src/clock.ts";
 import { expressionsOf, WriteUnavailableError, writeAtomically } from "../src/conditional-write.ts";
 import {
   claimIdempotency,
   IDEMPOTENCY_LEASE_MS,
   idempotencyKeyOf,
+  LOGIN_DELETE_LEASE_MS,
+  readIdempotency,
   releaseIdempotency,
   settleIdempotency,
   type IdempotencyClaim,
   type IdempotencyClaimInput,
+  IdempotencyRowError,
+  type ItemResult,
 } from "../src/idempotency.ts";
+import type { Logger } from "../src/log.ts";
 import { SECRET_SAMPLES } from "./fixtures/secrets.ts";
 import { fakeTable } from "./fakes/table.ts";
 
@@ -39,6 +45,23 @@ const claim = (over: Partial<IdempotencyClaimInput> = {}): IdempotencyClaimInput
   requestId: "req-1",
   retakeOnChange: true,
   ...over,
+});
+
+describe("リースの長さ（#106 の受け入れ条件 5・不変条件 L4）", () => {
+  it("API の関数のタイムアウトは 10 秒、署名の有効期間は 300 秒、処理の余裕と時計のずれの余裕はどちらも 60 秒", () => {
+    expect(API_FUNCTION_TIMING).toEqual({ functionTimeoutSeconds: 10, signedRequestMaxAgeSeconds: 300, processingMarginSeconds: 60, clockSkewMarginSeconds: 60 });
+  });
+
+  it("実行のリースの長さは 4 つの長さの和をミリ秒にした値（430,000）", () => {
+    const { functionTimeoutSeconds, signedRequestMaxAgeSeconds, processingMarginSeconds, clockSkewMarginSeconds } = API_FUNCTION_TIMING;
+    expect(LOGIN_DELETE_LEASE_MS).toBe((functionTimeoutSeconds + signedRequestMaxAgeSeconds + processingMarginSeconds + clockSkewMarginSeconds) * 1000);
+    expect(LOGIN_DELETE_LEASE_MS).toBe(430_000);
+  });
+
+  it("冪等キーのリースの長さは API の関数のタイムアウトの 2 倍をミリ秒にした値で、今の 20 秒から変わらない", () => {
+    expect(IDEMPOTENCY_LEASE_MS).toBe(2 * API_FUNCTION_TIMING.functionTimeoutSeconds * 1000);
+    expect(IDEMPOTENCY_LEASE_MS).toBe(20_000);
+  });
 });
 
 describe("claimIdempotency", () => {
@@ -261,6 +284,111 @@ describe("claimIdempotency", () => {
     await claimIdempotency(table.db, claim(), clock);
     await claimIdempotency(table.db, claim({ requestId: "req-2" }), clock);
     expect(table.reads.every((r) => r.consistent)).toBe(true);
+  });
+});
+
+// 結果の照会（#158）が使う、行を読むだけの関数。claim の fingerprint は呼び手が照会の項目を除いて作る
+describe("readIdempotency", () => {
+  const TTL_MS = IDEMPOTENCY_TTL_SECONDS * 1000;
+  const SUCCESS = { ok: true, item: { idp: "github", subject: "acme-github" } };
+  const FAILURE = { ok: false, status: 409, reason: "login_delete_in_progress" };
+
+  // 1 回目の要求が書いた行（リースか済み）を持つ表を作る
+  async function tableWith(result?: ItemResult) {
+    const table = fakeTable();
+    const { clock, set } = clockAt(T0);
+    const leased = leasedOf(await claimIdempotency(table.db, claim(), clock));
+    if (result !== undefined) await writeAtomically(table.db, [settleIdempotency(leased, result, NO_ONCE_ONLY, clock)]);
+    return { table, clock, set };
+  }
+
+  // 読むだけの関数を呼び、戻り値を返す。どの戻り値でも書き込みは 0 件で、行は変わらない
+  async function lookUp(table: ReturnType<typeof fakeTable>, clock: Clock, over: Partial<IdempotencyClaimInput> = {}) {
+    const input = claim({ requestId: "req-2", ...over });
+    const writes = table.transactions.length;
+    const before = structuredClone(table.row("idempotency", idempotencyKeyOf(input)));
+    const reads = table.reads.length;
+    const found = await readIdempotency(table.db, input, clock);
+    expect(table.transactions.length).toBe(writes);
+    expect(table.row("idempotency", idempotencyKeyOf(input))).toEqual(before);
+    expect(table.reads.slice(reads)).toEqual([expect.objectContaining({ table: "idempotency", consistent: true })]);
+    return found;
+  }
+
+  it("行が無ければ unknown で、行を作らない", async () => {
+    const table = fakeTable();
+    const { clock } = clockAt(T0);
+    expect(await lookUp(table, clock)).toEqual({ kind: "unknown" });
+    expect(table.row("idempotency", idempotencyKeyOf(claim()))).toBeUndefined();
+  });
+
+  it("リースの行は、期限ちょうどの前は in_progress、ちょうどからは unknown", async () => {
+    const { table, clock, set } = await tableWith();
+    set(T0 + IDEMPOTENCY_LEASE_MS - 1);
+    expect(await lookUp(table, clock)).toEqual({ kind: "in_progress" });
+    set(T0 + IDEMPOTENCY_LEASE_MS);
+    expect(await lookUp(table, clock)).toEqual({ kind: "unknown" });
+  });
+
+  it.each([
+    ["成功", SUCCESS],
+    ["アイテムの失敗", FAILURE],
+  ])("済みの行の%sはそのまま replay になり、保持期限ちょうどからは unknown", async (_name, result) => {
+    const { table, clock, set } = await tableWith(result);
+    expect(await lookUp(table, clock)).toEqual({ kind: "replay", result });
+    set(T0 + TTL_MS - 1);
+    expect(await lookUp(table, clock)).toEqual({ kind: "replay", result });
+    set(T0 + TTL_MS);
+    expect(await lookUp(table, clock)).toEqual({ kind: "unknown" });
+  });
+
+  it("保持期限を過ぎた行は、中身が違っても unknown", async () => {
+    const { table, clock, set } = await tableWith(SUCCESS);
+    set(T0 + TTL_MS);
+    expect(await lookUp(table, clock, { fingerprint: "b".repeat(64) })).toEqual({ kind: "unknown" });
+  });
+
+  it("中身の違う読みは、済みの行でもリースの行（期限の前と後）でも reused", async () => {
+    const other = { fingerprint: "b".repeat(64) };
+    const settled = await tableWith(SUCCESS);
+    expect(await lookUp(settled.table, settled.clock, other)).toEqual({ kind: "reused" });
+    const leased = await tableWith();
+    expect(await lookUp(leased.table, leased.clock, other)).toEqual({ kind: "reused" });
+    leased.set(T0 + IDEMPOTENCY_LEASE_MS);
+    expect(await lookUp(leased.table, leased.clock, other)).toEqual({ kind: "reused" });
+  });
+
+  it("読めない行は投げる（結果が残っていないとは答えない）", async () => {
+    const table = fakeTable();
+    const { clock } = clockAt(T0);
+    table.seed("idempotency", { pk: idempotencyKeyOf(claim()).pk, schema_version: 1, state: "unknown" });
+    await expect(readIdempotency(table.db, claim(), clock)).rejects.toBeInstanceOf(IdempotencyRowError);
+    expect(table.transactions).toHaveLength(0);
+  });
+
+  it("表の失敗は投げる", async () => {
+    const table = fakeTable();
+    const { clock } = clockAt(T0);
+    table.failReads(Object.assign(new Error("down"), { name: "InternalServerError" }));
+    await expect(readIdempotency(table.db, claim(), clock)).rejects.toThrow("down");
+    expect(table.transactions).toHaveLength(0);
+  });
+
+  it("ログは操作の名前と結果の種類だけを info で出し、読めない行は warn にする。鍵の値・fingerprint・保存した結果は出さない", async () => {
+    const lines: { level: string; message: string; fields: unknown }[] = [];
+    const record = (level: string) => (message: string, fields?: unknown) => void lines.push({ level, message, fields });
+    const log: Logger = { info: record("info"), warn: record("warn"), error: record("error"), child: () => log };
+    const { table, clock } = await tableWith(SUCCESS);
+    await readIdempotency(table.db, claim(), clock, log);
+    expect(lines).toEqual([{ level: "info", message: "冪等キーの行を読んだ", fields: { operation: "sprints.create", result: "replay" } }]);
+
+    lines.length = 0;
+    const broken = fakeTable();
+    broken.seed("idempotency", { pk: idempotencyKeyOf(claim()).pk, schema_version: 1, state: "unknown" });
+    await expect(readIdempotency(broken.db, claim(), clock, log)).rejects.toThrow();
+    expect(lines.map((l) => l.level)).toEqual(["warn"]);
+    const text = JSON.stringify(lines);
+    for (const secret of [claim().key, claim().fingerprint, SUCCESS.item.subject]) expect(text).not.toContain(secret);
   });
 });
 

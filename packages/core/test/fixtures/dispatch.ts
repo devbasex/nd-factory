@@ -112,11 +112,16 @@ const loginsDelete = defineOperation({
   idempotencyKey: true,
   // 本物の logins.delete と同じく、要求の中で外へ働きかける（ハンドラーが要求元の照らしを呼べる）
   syncOutbound: true,
-  item: z.strictObject({ cognito_sub: z.string().min(1), idempotency_key: idempotencyKey }),
+  item: z.strictObject({ cognito_sub: z.string().min(1), idempotency_key: idempotencyKey, result_only: z.literal(true).optional() }),
   sameTarget: "item",
+  resultOnlyField: "result_only",
   result: okItem(z.strictObject({ cognito_sub: z.string() })),
-  // 最後のログインは外せない（操作の契約にある失敗の結果）
-  reasons: [{ code: "last_login", status: 409, when: "always" }],
+  // 最後のログインは外せない・別の解除の予約がある（操作の契約にある失敗の結果）
+  reasons: [
+    { code: "last_login", status: 409, when: "always" },
+    { code: "login_delete_in_progress", status: 409, when: "always" },
+    { code: "result_unknown", status: 409, when: "always" },
+  ],
   owner: "#2",
 });
 
@@ -128,6 +133,21 @@ const notesBulk = defineOperation({
   delegationKind: "run",
   allOrNothing: { maxItems: 3 },
   idempotencyKey: true,
+  auditKeys: ["project_id"],
+  item: z.strictObject({ project_id: project, title: z.string().min(1), idempotency_key: idempotencyKey }),
+  sameTarget: "item",
+  result: okItem(z.strictObject({ title: z.string() })),
+  owner: "#2",
+});
+
+// 委任から呼べる、要求の中で外へ働きかける書く操作（本物の notification_targets.test にあたる）。要求元の件を持たない主体の照合を照らす
+const notesSend = defineOperation({
+  name: "notes.send",
+  features: ["F3"],
+  access: "write",
+  delegationKind: "run",
+  idempotencyKey: true,
+  syncOutbound: true,
   auditKeys: ["project_id"],
   item: z.strictObject({ project_id: project, title: z.string().min(1), idempotency_key: idempotencyKey }),
   sameTarget: "item",
@@ -147,7 +167,7 @@ const notesPeek = defineOperation({
   owner: "#2",
 });
 
-export const DISPATCH_OPERATIONS = [notesGet, notesCreate, notesRename, notesImport, notesPurge, sessionsCreate, sessionsDelete, loginsDelete, notesBulk, notesPeek];
+export const DISPATCH_OPERATIONS = [notesGet, notesCreate, notesRename, notesImport, notesPurge, sessionsCreate, sessionsDelete, loginsDelete, notesBulk, notesSend, notesPeek];
 
 type Note = { project_id: string; title: string; version?: number };
 

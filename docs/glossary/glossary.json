@@ -61,6 +61,12 @@
       "source": "docs/design/overview.md"
     },
     {
+      "term": "最後の持ち主",
+      "context": "identity",
+      "meaning": "チームの持ち主の席のうち、外す・メンバーにすると持ち主の席が 0 になる席。ほかに持ち主の席が無い持ち主の席である。その操作は 409 `last_owner` で拒む",
+      "source": "docs/design/api.md"
+    },
+    {
       "term": "プロジェクト",
       "context": "project",
       "meaning": "主リポジトリ 1 つとサブリポジトリ 0 以上の集まり。1 つのチームに割り当てる",
@@ -313,6 +319,26 @@
       "source": "docs/design/platform.md"
     },
     {
+      "term": "ログインの連携の解除",
+      "context": "identity",
+      "meaning": "利用者が、IdP のアカウント（ログイン）と nd-factory の利用者との連携を解除し、そのログインの Cognito の利用者を消す操作（unlink。`logins.delete`）。動詞では「連携を解除する」と書く。最後の 1 つのログインの連携は解除できない",
+      "deprecated": ["ログインの外し"],
+      "source": "docs/design/data.md"
+    },
+    {
+      "term": "解除の予約",
+      "context": "identity",
+      "meaning": "ログインの連携を解除する要求が、Cognito を呼ぶ前に利用者ごとに 1 つだけ取る行。解除するログインと、最後のログインを残す条件を確保し、解除が確定したときにだけ消える。結果の分からない解除が残る間は、ほかのログインの連携を解除できない。予約の中の実行のリース（lease）は、Cognito を呼んでよい実行を 1 つに限る期限付きの権利で、期限が過ぎると同じログインの連携を解除する別の要求が引き継ぐ",
+      "deprecated": ["外しの予約"],
+      "source": "docs/design/data.md"
+    },
+    {
+      "term": "結果の照会",
+      "context": "identity",
+      "meaning": "ログインの連携の解除のアイテムに `result_only` を付けた送り直し。同じ冪等キーの保存済みの結果を読むだけで、連携の解除を実行しない",
+      "source": "docs/design/api.md"
+    },
+    {
       "term": "GitHub App の導入",
       "context": "project",
       "meaning": "GitHub の組織か個人のアカウントに nd-factory の GitHub App を入れたもの。チームが結ぶと、そのチームのプロジェクトがその導入のリポジトリを登録できる（登録する時に GitHub の権限を照合する）。同じ導入を複数のチームが結べる",
@@ -333,7 +359,7 @@
     {
       "term": "端末の鍵",
       "context": "execution",
-      "meaning": "nd ランタイムが初期化（`nd-runtime init`）のときに作り、手元のマシンの要求に DPoP の proof として署名する鍵の組。持ち主は登録の token を発行するときにその指紋を入れる。秘密鍵は TPM かマシンのファイルに置き、マシンの外へ出さない",
+      "meaning": "nd ランタイムが初期化（`nd-runtime init`）のときに作り、手元のマシンの要求に DPoP の proof として署名する鍵の組。持ち主は登録の token を発行するときに、その鍵のフィンガープリント（fingerprint）を入れる。秘密鍵は TPM かマシンのファイルに置き、マシンの外へ出さない",
       "source": "docs/design/machine.md"
     },
     {
@@ -399,7 +425,7 @@
     {
       "term": "リクエストの中で外へ働きかける操作",
       "context": "platform",
-      "meaning": "確定の前に外のサービスを呼ぶ操作（logins.delete の Cognito の呼び出し・notification_targets.test の送信）。操作の定義の syncOutbound が真で、働きかける直前に要求元の照合を打つ。確定しなかった借りを、借りの期限の後でも中身の違う送り直しで取り直さない（取り直せるのは外へ働きかけない操作の借りだけ。中身が同じ送り直しは取り直す）",
+      "meaning": "確定の前に外のサービスを呼ぶ操作（logins.delete の Cognito の呼び出し・notification_targets.test の送信）。操作の定義の syncOutbound が真で、働きかける直前に要求元の照合を打つ。確定しなかった冪等キーのリースを、リースの期限の後でも中身の違う送り直しで取り直さない（取り直せるのは外へ働きかけない操作のリースだけ。中身が同じ送り直しは取り直す）",
       "source": "docs/design/data.md"
     }
   ]

@@ -25,7 +25,8 @@
     "./tables": "./src/tables.ts",
     "./generated/routes.json": "./generated/routes.json",
     "./generated/dummy/*": "./generated/dummy/*",
-    "./db-prep": "./src/db-prep.ts"
+    "./db-prep": "./src/db-prep.ts",
+    "./api-timing": "./src/api-timing.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p ."

@@ -68,6 +68,7 @@ describe("defineOperation", () => {
     expect(op.ownerOnly).toBe(false);
     expect(op.allOrNothing).toBeNull();
     expect(op.idempotencyKey).toBe(false);
+    expect(op.resultOnlyField).toBeNull();
     expect(op.onceOnly).toEqual([]);
     expect(op.reasons).toEqual([]);
     expect(op.auditKeys).toEqual([]);
@@ -99,6 +100,7 @@ describe("defineOperation", () => {
       "allOrNothing",
       "idempotencyKey",
       "sameTarget",
+      "resultOnlyField",
       "onceOnly",
       "item",
       "result",
@@ -172,6 +174,32 @@ describe("defineOperation", () => {
   it("1 回だけ返す値の場所の途中の配列は要素の形へ下りる", () => {
     const listed = okItem(z.strictObject({ keys: z.array(z.strictObject({ token: z.string().nullable() })) }));
     expect(defineOperation(base({ ...ONCE_WRITE, result: listed, onceOnly: ["item.keys.token"] })).onceOnly).toEqual(["item.keys.token"]);
+  });
+
+  // 結果の照会を表す項目の名前（#158）。冪等キーを持つ操作だけが、アイテムにある項目を宣言できる
+  const LOOKUP_ITEM = z.strictObject({ sprint_id: idOf("spr"), result_only: z.literal(true).optional() });
+
+  it("結果の照会の項目の名前を宣言すると定義に載る", () => {
+    const op = defineOperation(base({ ...ONCE_WRITE, item: LOOKUP_ITEM, resultOnlyField: "result_only" }));
+    expect(op.resultOnlyField).toBe("result_only");
+  });
+
+  it("アイテムの形が未定の行は、項目の名前がアイテムにあるかを照らさない", () => {
+    const op = defineOperation(base({ ...ONCE_WRITE, item: pendingShape("#6"), resultOnlyField: "result_only" }));
+    expect(op.resultOnlyField).toBe("result_only");
+  });
+
+  it("冪等キーの無い操作が結果の照会の項目を宣言すると投げる", () => {
+    expect(() => defineOperation(base({ ...ONCE_WRITE, idempotencyKey: false, item: LOOKUP_ITEM, resultOnlyField: "result_only" }))).toThrow(
+      /結果の照会の項目は冪等キーを持つ操作だけが持つ/,
+    );
+  });
+
+  it("結果の照会の項目がアイテムの形に無いと投げ、診断に宣言の値を載せない", () => {
+    const declare = () => defineOperation(base({ ...ONCE_WRITE, item: LOOKUP_ITEM, resultOnlyField: "lookup_only" }));
+    expect(declare).toThrow(OperationDefinitionError);
+    expect(declare).toThrow(/結果の照会の項目がアイテムに無い/);
+    expect(declare).not.toThrow(/lookup_only/);
   });
 
   const ONCE_RESULT = okItem(z.strictObject({ delegation_id: idOf("dlg"), token: z.string().nullable(), token_expires_at: z.string() }));
