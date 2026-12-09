@@ -6,7 +6,7 @@ import { seatRole } from "../rows/teams.ts";
 import { at, REASON_FIELDS, version } from "./fields.ts";
 import { IDEMPOTENT, OWNER_ONLY, OWNER_ONLY_IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem } from "./paging.ts";
-import { list, uuid } from "./samples.ts";
+import { list, one, uuid } from "./samples.ts";
 
 // F3: チーム・席・招待（受け持つ子 #4）。
 // 画面 R9 が読み書きする操作の最初の形は #28 が書く（docs/design/api.md の分担の表）
@@ -60,8 +60,6 @@ type InvitationListRow = z.infer<typeof invitationListRow>;
 
 const TEAM_A = `team_${uuid(0xa001)}`;
 const TEAM_B = `team_${uuid(0xa002)}`;
-
-const one = <T>(item: T) => ({ ok: true, item });
 
 // 役割ごとの見本は、チームの数と並びを同じにして、役割だけを替える
 const teamsOf = (role: TeamListRow["my_role"]) => [
