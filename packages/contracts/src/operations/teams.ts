@@ -71,24 +71,19 @@ const teamsOf = (role: TeamListRow["my_role"]) => [
   ]),
 ];
 
-const TEAM: TeamDetail = { team_id: TEAM_A, name: "acme", version: 1, created_at: "2026-01-01T00:00:00.000Z" };
-const TEAM_OTHER: TeamDetail = { team_id: TEAM_B, name: "acme-lab", version: 1, created_at: "2026-01-01T00:00:00.000Z" };
+// チーム 1 件の見本。作られたばかりのチームの版は 1
+const teamDetailOf = (team_id: string, name: string, created_at = "2026-01-01T00:00:00.000Z"): TeamDetail => ({ team_id, name, version: 1, created_at });
+
+const TEAM = teamDetailOf(TEAM_A, "acme");
+const TEAM_OTHER = teamDetailOf(TEAM_B, "acme-lab");
 
 // 作ったチーム。成功の結果の k 件目と、teams.list・teams.get の書いた後の見本の k 件目が同じ ID を持つ。作った人は持ち主になる
-const CREATED_TEAMS: TeamDetail[] = Array.from({ length: AFTER_ROWS }, (_, k) => ({
-  team_id: `team_${uuid(0xa030 + k)}`,
-  name: `acme-new-${k + 1}`,
-  version: 1,
-  created_at: "2026-01-02T03:00:00.000Z",
-}));
+const CREATED_TEAMS: TeamDetail[] = Array.from({ length: AFTER_ROWS }, (_, k) =>
+  teamDetailOf(`team_${uuid(0xa030 + k)}`, `acme-new-${k + 1}`, "2026-01-02T03:00:00.000Z"),
+);
 
 // 招待を受けて加わったチーム。招待のリンクの見本のチームで、受ける前の teams.list には無い。加わった人はメンバーになる
-const INVITED_TEAMS: TeamDetail[] = Array.from({ length: AFTER_ROWS }, (_, k) => ({
-  team_id: `team_${uuid(0xa020 + k)}`,
-  name: `acme-guest-${k + 1}`,
-  version: 1,
-  created_at: "2026-01-01T00:00:00.000Z",
-}));
+const INVITED_TEAMS: TeamDetail[] = Array.from({ length: AFTER_ROWS }, (_, k) => teamDetailOf(`team_${uuid(0xa020 + k)}`, `acme-guest-${k + 1}`));
 
 const listRowOf = (t: TeamDetail, role: TeamListRow["my_role"]): TeamListRow => ({ team_id: t.team_id, name: t.name, my_role: role });
 
