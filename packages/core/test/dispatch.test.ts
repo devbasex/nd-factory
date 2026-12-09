@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { AuthSetup, DelegationRecord, Principal } from "../src/auth/authenticate.ts";
 import type { ScopeReader } from "../src/authorize.ts";
 import { createClock } from "../src/clock.ts";
+import { IDEMPOTENCY_LEASE_MS } from "../src/idempotency.ts";
 import { cond, putIfAbsent, replaceIfVersion, type TransactItem } from "../src/conditional-write.ts";
 import type { StoredRow } from "../src/db.ts";
 import { DISPATCH_REBUILD_LIMIT, DISPATCH_RESERVE_MS, DISPATCH_SUMMARY_MS, dispatch, readHttpCall, type DispatchDeps, type DispatchResult, type Handler, type HttpEvent, type OperationCall } from "../src/dispatch/dispatch.ts";
@@ -767,6 +768,50 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
       { ok: true, item: { title: "one" } },
       { ok: true, item: { title: "three" } },
     ]);
+  });
+
+  it("全部か無かで借りを手放せなくても、借りの期限の後なら直した中身の送り直しは取り直して確定し、済みの行に直した指紋が残る（#113 の受け入れ条件 1）", async () => {
+    const { table, deps } = setup();
+    const items = [
+      { project_id: P_A, title: "one", idempotency_key: IDEM_1 },
+      { project_id: P_A, title: "two", idempotency_key: IDEM_2 },
+    ];
+    table.seed("sprints", { pk: `PROJECT#${P_A}`, sk: "NOTE#two", schema_version: 1, version: 1, title: "two" });
+    // 残り時間が足りず、借りを手放せない
+    await dispatch(call("notes.bulk", items, { remainingMs: () => DISPATCH_SUMMARY_MS + (table.rows("idempotency").length < 2 ? DISPATCH_RESERVE_MS : 0) }), deps);
+    expect(table.rows("idempotency").map((r) => r["state"])).toEqual(["leased", "leased"]);
+    const fixed = [items[0], { ...items[1], title: "three" }];
+    const later = { ...deps, clock: createClock(() => NOW + IDEMPOTENCY_LEASE_MS) };
+    // 借りの期限の前は、中身の違う要素は 422
+    expect(itemsOf(await dispatch(call("notes.bulk", fixed, { requestId: "req-2" }), deps)).map((r) => ("reason" in r ? r.reason : null))).toContain("idempotency_key_reused");
+    const second = await dispatch(call("notes.bulk", fixed, { requestId: "req-3" }), later);
+    expect(itemsOf(second)).toEqual([
+      { ok: true, item: { title: "one" } },
+      { ok: true, item: { title: "three" } },
+    ]);
+    expect(table.rows("idempotency").map((r) => r["state"])).toEqual(["settled", "settled"]);
+  });
+
+  it("外へ働きかける logins.delete は、借りを残したまま、借りの期限の後に中身の違う送り直しが来ても取り直さず 422 で、外への呼び出しは 2 回目に起きない（#113 の受け入れ条件 4）", async () => {
+    const { table, deps } = setup();
+    const called: string[] = [];
+    const external: Handler = async (item, ctx) => {
+      if (!(await ctx.checkRequester())) return { result: { ok: false, status: 409, reason: "state_mismatch" }, writes: [] };
+      called.push("cognito");
+      // Cognito の呼び出しが失敗したつもりで、要求全体を 503 にする
+      throw new TypeError("cognito down");
+    };
+    const handlers = { ...noteHandlers, "logins.delete": external };
+    const item = { cognito_sub: OTHER_SUB, idempotency_key: IDEM_1 };
+    expect(await dispatch(call("logins.delete", [item]), { ...deps, handlers })).toEqual(problem(503, "unavailable"));
+    expect(called).toEqual(["cognito"]);
+    expect(table.rows("idempotency").map((r) => r["state"])).toEqual(["leased"]);
+
+    const later = { ...deps, handlers, clock: createClock(() => NOW + IDEMPOTENCY_LEASE_MS * 10) };
+    const second = await dispatch(call("logins.delete", [{ ...item, cognito_sub: SUB }], { requestId: "req-2" }), later);
+    expect(itemsOf(second)).toEqual([{ ok: false, status: 422, reason: "idempotency_key_reused" }]);
+    expect(called).toEqual(["cognito"]);
+    expect(table.rows("idempotency").map((r) => r["state"])).toEqual(["leased"]);
   });
 
   it("全部か無かで前の要求で確定した要素の送り直しは、ほかの要素が失敗しても確定した結果のまま返す", async () => {

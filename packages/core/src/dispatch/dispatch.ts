@@ -377,7 +377,7 @@ async function prepare(c: Ctx, index: number, parsed: ParsedItem, authz: ItemAut
   if (op.idempotencyKey) {
     const key = record(parsed.value)["idempotency_key"];
     if (typeof key !== "string" || key.length === 0) return failure(400, "item_invalid", [`/${index}/idempotency_key`]);
-    const claim: IdempotencyClaimInput = { principalKey: idempotencyPrincipalKey(principal, op.name), operation: op.name, key, fingerprint: await itemFingerprintOf(parsed.value), requestId: req.call.requestId };
+    const claim: IdempotencyClaimInput = { principalKey: idempotencyPrincipalKey(principal, op.name), operation: op.name, key, fingerprint: await itemFingerprintOf(parsed.value), requestId: req.call.requestId, retakeOnChange: !op.syncOutbound };
     let claimed;
     try {
       claimed = await claimIdempotency(req.deps.db, claim, req.deps.clock, req.log);
@@ -492,7 +492,7 @@ async function eachItem(c: Ctx, parsed: readonly ParsedItem[], authz: readonly (
 
 // 全部か無かで確定しなかったとき、この要求が借りた冪等の鍵を手放す。借りの行の version と incarnation を条件に消す（releaseIdempotency）ため、
 // 取り直された行・済みの行と、手放しや表の期限の後に同じ鍵で借り直した行は残す。
-// 手放せなかった鍵は借りの期限の後に取り直せるため、要求の結果は変えない。
+// 手放せなかった鍵は、外へ働きかけない操作なら借りの期限の後に中身の違う送り直しでも取り直せる。外へ働きかける操作の借りは、中身が同じ送り直しだけが取り直す（中身が違えば 422）。どちらも要求の結果は変えない。
 // 後始末は要約の記録と応答の時間（DISPATCH_SUMMARY_MS）を食わない。残り時間がそれを超える分だけを使い、鍵ごとの手放しを並べて打ち、
 // その時間で終わらなければ待たずに返す（終わらなかった手放しは借りの行の条件つきのため、後で届いても他の要求の行を消さない）
 async function releaseTaken(c: Ctx): Promise<void> {
