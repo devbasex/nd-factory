@@ -1,3 +1,4 @@
+import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import { IDEMPOTENCY_TTL_SECONDS } from "@nd-factory/contracts/operation";
 import { describe, expect, it } from "vitest";
 import { createClock } from "../src/clock.ts";
@@ -6,6 +7,7 @@ import {
   claimIdempotency,
   IDEMPOTENCY_LEASE_MS,
   idempotencyKeyOf,
+  LOGIN_DELETE_LEASE_MS,
   releaseIdempotency,
   settleIdempotency,
   type IdempotencyClaim,
@@ -38,6 +40,23 @@ const claim = (over: Partial<IdempotencyClaimInput> = {}): IdempotencyClaimInput
   fingerprint: "a".repeat(64),
   requestId: "req-1",
   ...over,
+});
+
+describe("リースの長さ（#106 の受け入れ条件 5・不変条件 L4）", () => {
+  it("API の関数のタイムアウトは 10 秒、署名の有効期間は 300 秒、処理の余裕と時計のずれの余裕はどちらも 60 秒", () => {
+    expect(API_FUNCTION_TIMING).toEqual({ functionTimeoutSeconds: 10, signedRequestMaxAgeSeconds: 300, processingMarginSeconds: 60, clockSkewMarginSeconds: 60 });
+  });
+
+  it("実行のリースの長さは 4 つの長さの和をミリ秒にした値（430,000）", () => {
+    const { functionTimeoutSeconds, signedRequestMaxAgeSeconds, processingMarginSeconds, clockSkewMarginSeconds } = API_FUNCTION_TIMING;
+    expect(LOGIN_DELETE_LEASE_MS).toBe((functionTimeoutSeconds + signedRequestMaxAgeSeconds + processingMarginSeconds + clockSkewMarginSeconds) * 1000);
+    expect(LOGIN_DELETE_LEASE_MS).toBe(430_000);
+  });
+
+  it("冪等キーのリースの長さは API の関数のタイムアウトの 2 倍をミリ秒にした値で、今の 20 秒から変わらない", () => {
+    expect(IDEMPOTENCY_LEASE_MS).toBe(2 * API_FUNCTION_TIMING.functionTimeoutSeconds * 1000);
+    expect(IDEMPOTENCY_LEASE_MS).toBe(20_000);
+  });
 });
 
 describe("claimIdempotency", () => {

@@ -1,3 +1,4 @@
+import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import type { Settings } from "@nd-factory/contracts/settings";
 import { App, type CfnElement } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
@@ -120,6 +121,12 @@ describe("AppStack（client_id なし）", () => {
       FunctionName: "acme-test-users-api",
       Environment: { Variables: { USERS_TABLE: { Ref: tableNamed(built.template, "acme-test-accounts").id } } },
     });
+  });
+
+  it("経路の Lambda のタイムアウトは API_FUNCTION_TIMING.functionTimeoutSeconds（10 秒。#106 の受け入れ条件 5・不変条件 L4）", () => {
+    const fn = soleResource(built.template, "acme-test-users-api", (r) => r.Type === "AWS::Lambda::Function" && r.Properties?.FunctionName === "acme-test-users-api");
+    expect(API_FUNCTION_TIMING.functionTimeoutSeconds).toBe(10);
+    expect(fn.props["Timeout"]).toBe(API_FUNCTION_TIMING.functionTimeoutSeconds);
   });
 
   it("db-users の表は GitHub の設定が無くても 1 つあり、構成の ID は DbUsers で、expire_at の TTL を持ち、残る", () => {
