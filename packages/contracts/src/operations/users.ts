@@ -60,6 +60,8 @@ const LOGIN_DELETE_ITEM = z.strictObject({
   subject: z.string().min(1).max(255),
   bound_auth_time: at,
   idempotency_key: uuidValue,
+  // 結果の照会（#158 の決定 1）。真なら保存済みの結果を知るためだけの要求で、連携を解除しない。偽は受けない
+  result_only: z.literal(true).optional(),
 });
 
 export const USER_OPERATIONS = [
@@ -82,9 +84,14 @@ export const USER_OPERATIONS = [
   human("logins.create", ["F1"], "users.get", { ...IDEMPOTENT, secretInput: true }),
   human("logins.delete", ["F1"], "users.get", IDEMPOTENT, {
     item: LOGIN_DELETE_ITEM,
+    resultOnlyField: "result_only",
     // 別のログインの連携の解除の予約がある（結果の分からない解除を含む）か、同じログインの連携を別の要求が解除している最中のため、
     // Cognito を呼ばずに終わった。解除は確定していない（#106 の受け入れ条件 2）
-    reasons: [{ code: "login_delete_in_progress", status: 409, when: "always" }],
+    // result_unknown は結果の照会だけが返す。保存済みの結果が無いため、解除したかを答えられない（#158 の受け入れ条件 3）
+    reasons: [
+      { code: "login_delete_in_progress", status: 409, when: "always" },
+      { code: "result_unknown", status: 409, when: "always" },
+    ],
     result: okItem(z.strictObject({ idp, subject: z.string().min(1).max(255) })),
     examples: { normal: [{ ok: true, item: { idp: GITHUB.idp, subject: GITHUB.subject } }], edge: [] },
   }),

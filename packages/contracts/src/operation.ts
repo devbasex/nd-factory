@@ -70,6 +70,7 @@ export type OperationInput<N extends string, I extends Shape, R extends ResultSh
   ownerOnly?: boolean;
   allOrNothing?: { maxItems: number } | null;
   idempotencyKey?: boolean;
+  resultOnlyField?: string | null;
   onceOnly?: readonly string[];
   item: I;
   result: R;
@@ -101,6 +102,9 @@ export type OperationDef<N extends string = string, I extends Shape = Shape, R e
   readonly ownerOnly: boolean;
   readonly allOrNothing: { readonly maxItems: number } | null;
   readonly idempotencyKey: boolean;
+  // 結果の照会（保存済みの結果を知るためだけの送り直し）を表すアイテムの項目の名前。持たない操作は null。
+  // この項目はアイテムのフィンガープリントに入れないため、1 回目の要求と照会は同じ冪等キーの行に当たる
+  readonly resultOnlyField: string | null;
   // 1 回だけ返す値（委任の token など）の、成功の結果の中の場所（"item.token" の形）。冪等の鍵の 2 回目はこの場所だけを null にする
   readonly onceOnly: readonly string[];
   readonly item: I;
@@ -592,6 +596,13 @@ export function refusalOf(op: Pick<OperationDef, "after">, refusals: Readonly<Re
   return null;
 }
 
+// 結果の照会の項目は冪等キーを持つ操作だけが持ち、アイテムの形にある。診断には項目の名前の値を載せない
+function checkResultOnlyField(name: string, idempotencyKey: boolean, item: Shape, field: string | null): void {
+  if (field === null) return;
+  if (!idempotencyKey) fail(name, "結果の照会の項目は冪等キーを持つ操作だけが持つ");
+  if (!isPending(item) && schemasAt(item, [field]).length === 0) fail(name, "結果の照会の項目がアイテムに無い");
+}
+
 // 印を照らし、HTTP の経路と既定の値を足した定義を返す。印が食い違えば投げる（モジュールの読み込みで落ちる）
 export function defineOperation<N extends string, I extends Shape, R extends ResultShape>(def: OperationInput<N, I, R>): OperationDef<N, I, R> {
   const endpoint = def.endpoint ?? "user";
@@ -602,6 +613,7 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
   const delegationKind = def.delegationKind ?? null;
   const allOrNothing = def.allOrNothing ?? null;
   const idempotencyKey = def.idempotencyKey ?? false;
+  const resultOnlyField = def.resultOnlyField ?? null;
   const order = def.order ?? null;
   const reasons = def.reasons ?? [];
   const onceOnly = def.onceOnly ?? [];
@@ -628,6 +640,7 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
   checkReasons(def.name, reasons);
   checkResult(def.name, verb, endpoint, def.result);
   checkOnceOnly(def.name, idempotencyKey, def.result, onceOnly);
+  checkResultOnlyField(def.name, idempotencyKey, def.item, resultOnlyField);
   checkFields(def.name, fields);
   checkAfter(def.name, def.access, def.item, def.result, fields, after);
   checkTargetId(def.name, def.access, verb, def.item, def.result, targetId);
@@ -647,6 +660,7 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
     ownerOnly: def.ownerOnly ?? false,
     allOrNothing,
     idempotencyKey,
+    resultOnlyField,
     onceOnly,
     item: def.item,
     result: def.result,
