@@ -287,14 +287,12 @@ describe("OPERATIONS", () => {
 
   // 最後の持ち主を拒む 409 last_owner は、席の役割を変える・席を外す 2 操作だけが返す（docs/design/api.md の「持ち主を 0 人にしない」）
   it("last_owner（409）は seats.update と seats.delete だけが持ち、既存の失敗も残る", () => {
-    const failuresOf = (name: string) => {
-      const op = operationByName(name);
-      return itemReasonsOf(op as OperationDef).map((r) => [r.code, r.status]);
-    };
-    const hasLastOwner = OPERATIONS.filter((op) => failuresOf(op.name).some(([code]) => code === "last_owner")).map((op) => op.name);
-    expect(hasLastOwner).toEqual(["seats.update", "seats.delete"]);
-    for (const name of ["seats.update", "seats.delete"]) {
-      const failures = failuresOf(name);
+    const LAST_OWNER_OPS = ["seats.update", "seats.delete"];
+    const failuresOf = (op: OperationDef) => itemReasonsOf(op).map((r) => [r.code, r.status]);
+    const hasLastOwner = OPERATIONS.filter((op) => failuresOf(op).some(([code]) => code === "last_owner")).map((op) => op.name);
+    expect(hasLastOwner).toEqual(LAST_OWNER_OPS);
+    for (const name of LAST_OWNER_OPS) {
+      const failures = failuresOf(operationByName(name) as OperationDef);
       expect(failures).toContainEqual(["last_owner", 409]);
       for (const kept of [
         ["item_invalid", 400],
