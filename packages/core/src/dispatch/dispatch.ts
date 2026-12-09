@@ -383,6 +383,9 @@ async function checkRequesterOf(c: Ctx, state: RequesterCheck, writes?: readonly
 async function prepare(c: Ctx, index: number, parsed: ParsedItem, authz: ItemAuthz | undefined): Promise<ItemResult | Handled> {
   const { req, principal, op } = c;
   if (!parsed.ok) return failure(400, "item_invalid", parsed.fields);
+  // 結果の照会（#158 の決定 1）にハンドラーを呼ばずに答える処理（#158 の Task 3）が入るまで、照会の要素は形の外として 400 で止める。
+  // 止めないと、照会のつもりの要求が冪等の鍵の借りからハンドラーへ進み、連携を本当に解除する
+  if (op.resultOnlyField !== null && record(parsed.value)[op.resultOnlyField] === true) return failure(400, "item_invalid", [`/${index}/${op.resultOnlyField}`]);
   if (authz === undefined || authz.decision === "deny") return failure(authz?.status ?? 404, authz?.reason ?? "not_found");
 
   let leased: IdempotencyRow | null = null;

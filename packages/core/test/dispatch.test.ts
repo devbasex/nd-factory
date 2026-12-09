@@ -501,6 +501,14 @@ describe("dispatch: 要素ごとの判定", () => {
     expect(itemsOf(await dispatch(call("logins.delete", [{ ...item, idempotency_key: IDEM_2 }]), deps))).toEqual([{ ok: false, status: 404, reason: "not_found" }]);
   });
 
+  it("結果の照会の要素（result_only: true）は、照会に答える処理が入るまで 400 で止め、ハンドラーを呼ばず冪等の鍵の行も書かない（#158）", async () => {
+    const { table, deps } = setup();
+    const result = await dispatch(call("logins.delete", [{ cognito_sub: OTHER_SUB, idempotency_key: IDEM_1, result_only: true }]), deps);
+    expect(itemsOf(result)).toEqual([{ ok: false, status: 400, reason: "item_invalid", fields: ["/0/result_only"] }]);
+    expect(table.row("users", { pk: `COGNITO#${OTHER_SUB}`, sk: "COGNITO" })).toBeDefined();
+    expect(table.rows("idempotency")).toHaveLength(0);
+  });
+
   it("ハンドラーの想定しない例外は 503 unavailable で、前の要素は確定済み", async () => {
     const failing: Handler = async (item, ctx) => {
       if ((item as { title: string }).title === "boom") throw new TypeError("bug");
