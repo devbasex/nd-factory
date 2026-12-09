@@ -1,3 +1,4 @@
+import { ACCESS_TOKEN_LIFETIME_MS, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import { FetchError } from "aws-jwt-verify/error";
 import type { Fetcher } from "aws-jwt-verify/https";
 import { createHash, createHmac, generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
@@ -9,6 +10,8 @@ import {
   idempotencyPrincipalKey,
   LOGIN_BIND_FRESH_MS,
   SESSION_DELETE_EXPIRED_GRACE_MS,
+  SESSION_REVOKED_KEEP_MARGIN_MS,
+  SESSION_REVOKED_KEEP_MS,
   type AuthDeps,
   type AuthReaders,
   type CognitoBinding,
@@ -27,6 +30,24 @@ import { fakeTable } from "./fakes/table.ts";
 const NOW = Date.parse("2026-11-21T03:04:05.000Z");
 const clock = createClock(() => NOW);
 const NOW_SEC = NOW / 1000;
+
+describe("セッションの取り消しの行を残す長さ（#108）", () => {
+  it("サインインの直後に取り消しても、行は最後の access token の期限に猶予を足した時刻の 1 秒前より後まで残る", () => {
+    // 取り消しがサインインと同じ時刻のとき、取り消しの時刻から数える行の期限は最も早い
+    const signedInAt = NOW;
+    const revokedAt = signedInAt;
+    const lastExp = signedInAt + REFRESH_TOKEN_LIFETIME_MS + ACCESS_TOKEN_LIFETIME_MS;
+    expect(revokedAt + SESSION_REVOKED_KEEP_MS).toBeGreaterThan(lastExp + SESSION_DELETE_EXPIRED_GRACE_MS - 1000);
+  });
+
+  it("行を残す長さは 2 つの寿命と猶予と余裕の和（61 日 15 分）", () => {
+    expect(REFRESH_TOKEN_LIFETIME_MS).toBe(30 * 86_400_000);
+    expect(ACCESS_TOKEN_LIFETIME_MS).toBe(15 * 60_000);
+    expect(SESSION_REVOKED_KEEP_MARGIN_MS).toBe(86_400_000);
+    expect(SESSION_REVOKED_KEEP_MS).toBe(REFRESH_TOKEN_LIFETIME_MS + ACCESS_TOKEN_LIFETIME_MS + SESSION_DELETE_EXPIRED_GRACE_MS + SESSION_REVOKED_KEEP_MARGIN_MS);
+    expect(SESSION_REVOKED_KEEP_MS).toBe(5_271_300_000);
+  });
+});
 
 beforeAll(() => {
   vi.useFakeTimers({ toFake: ["Date"] });

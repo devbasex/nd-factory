@@ -87,7 +87,8 @@ export const cognitoSubjectKey = (row: CognitoSubjectRow): RowKey => ({ pk: `COG
 
 // セッションの取り消しの行（COGNITO#<Cognito の sub> / REVOKED#<origin_jti>。docs/design/data.md の「セッションの取り消しの行」）。
 // sessions.delete が無いときだけ書き、TTL で消える（version を持たない）。session_id は取り消したセッションの origin_jti。
-// expire_at は revoked_at に SESSION_REVOKED_KEEP_MS を足した時刻を expireAtSeconds で秒にした値。認証は行があれば expire_at によらず断つ
+// expire_at は revoked_at に SESSION_REVOKED_KEEP_MS を足した時刻を expireAtSeconds で秒にした値。認証は行があれば expire_at によらず断つ。
+// SESSION_REVOKED_KEEP_MS は packages/core/src/auth/authenticate.ts にあり、期限を過ぎた token の sessions.delete を受ける猶予を含む長さ
 export const sessionRevocationRow = versionlessRow(1, {
   cognito_sub: z.string().min(1),
   session_id: z.string().min(1),
