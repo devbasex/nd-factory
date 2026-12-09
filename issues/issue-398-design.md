@@ -268,7 +268,7 @@ devbasex/ai-plugins に足す。ai-plugins の課題は、#399（`log` と `ls -
 | --- | --- | --- | --- | --- |
 | `ndf relay log <名前> [--after <カーソル>] [--follow]` | ラッパーの名前・前回のカーソル | 1 行 1 項目の JSON（カーソル・時刻・種類・本文・問いの ID と選択肢・Claude Code の会話の ID）。種類は人の発言・AI の応答の文・ツールの名前・問い・問いを閉じた・区切り（セグメントの切り替え）・欠落（読めない範囲）。出すのは決定 207 の「送る」の種類だけで、ほかの行の種類（名前を知らない新しい種類を含む）は出さない。人の発言として出すのは、`origin.kind` が `human` で、`isMeta` と `isCompactSummary` が真でない `user` の行の `text` の部分だけである（決定 207 の「人の発言とみなす `user` の行」）。`origin` が無い行と、印の値を知らない行は出さない | 知らない名前は終了コード 2。会話の記録を読めない範囲は「欠落」の項目を出して続ける | 足すだけ |
 | `ndf relay ls --questions` | — | 今の出力に、開いている問い（`question.json` の問いの ID・本文・選択肢）を足す | 今と同じ | 足すだけ |
-| `ndf relay say <名前> --id <ID> --text-file <パス か -> --expires-at <UTC の時刻>`・`ndf relay said <名前> --id <ID>`・`ndf relay unsay <名前> --id <ID>` | 呼び出し側が決める ID（ブリッジは手元の入力の ID を渡す）・文（8,000 字まで。改行を含んでよい）・渡す期限 | `say` は `queued` を返す。同じ ID の `say` をもう一度受けたら、文を二度待たせず、その ID の今の状態を返す。`said` は `queued`・`entered`・`failed`（理由）・`unknown`（その ID の `say` を受けていない）を返す。`unsay` は待ちを消せたら `withdrawn`、もう渡していたら `entered`、受けていない ID なら `unknown` を返す | ラッパーが動いていない・役割がオーガナイザーでない・文が `-` で始まるは `failed`。子の作業が続く間は `queued` のまま。期限を過ぎた待ちは渡さずに消し、`said` は `failed`（理由 `expired`）を返す。期限を過ぎた ID の `say` は受けず、`failed`（理由 `expired`）を返す。ID ごとの状態はラッパーの保存先に期限から 30 日残し、ラッパーが止まった後も `said`・`unsay` が答える | 足すだけ |
+| `ndf relay say <名前> --id <ID> --text-file <パス か -> --expires-at <UTC の時刻>`・`ndf relay said <名前> --id <ID>`・`ndf relay unsay <名前> --id <ID>` | 呼び出し側が決める ID（ブリッジは手元の入力の ID を渡す）・文（8,000 字まで。改行を含んでよい）・渡す期限 | `say` は `queued` を返す。同じ ID の `say` をもう一度受けたら、文を二度待たせず、その ID の今の状態を返す。`said` は `queued`・`entered`・`failed`（理由）・`unknown`（その ID の `say` を受けていない）を返す。`unsay` は待ちを消せたら `withdrawn`、もう渡していたら `entered`、その ID がすでに渡せなかった（期限を過ぎて消したなど）なら `said` と同じ `failed`（理由。期限なら `expired`）、受けていない ID なら `unknown` を返す | ラッパーが動いていない・役割がオーガナイザーでない・文が `-` で始まるは `failed`。子の作業が続く間は `queued` のまま。期限を過ぎた待ちは渡さずに消し、`said` は `failed`（理由 `expired`）を返す。期限を過ぎた ID の `say` は受けず、`failed`（理由 `expired`）を返す。ID ごとの状態はラッパーの保存先に期限から 30 日残し、ラッパーが止まった後も `said`・`unsay` が答える | 足すだけ |
 | `ndf relay run --role organizer` | 役割 | 登録簿に役割 `organizer` を載せる | 今と同じ | 指定しなければ今と同じ |
 
 `say` は、子の応答が終わり、バックグラウンドの作業が 0 件になった時点で、`answer` と同じ経路（子を止め、同じ会話をその文で続ける）で渡す（決定 208）。この経路は、渡す文を `claude --resume <会話の ID> <文>` の起動の引数の最後に付ける。そのため、NDF は `-` で始まる文を受けない。`-` で始まる文は、claude がオプション（`--dangerously-skip-permissions` など）として読むからである（NDF 11.3.4 の `signals.dashed_line`）。この条件は、NDF へ渡す文の全体（出所の 1 行を付けた後の文）に掛かる。ブリッジは文の頭に必ず出所の 1 行（「（」で始まる）を付けるので、利用者が `-` で始まる文（箇条書きなど）を書いても拒まれない。API も、利用者の文が `-` で始まることを理由に拒まない。
@@ -392,7 +392,7 @@ stateDiagram-v2
 | 一覧で受けた入力 | ブリッジがすること | 報告する結果 |
 | --- | --- | --- |
 | 待ちの会話 | `ndf relay said <名前> --id <入力の ID>` を呼ぶ | `queued` なら次の読み出しで照合し直す。`entered`・`failed` はそのまま報告する。`unknown` なら、`claimed` の後で `say` の前に落ちたので、同じ ID と同じ期限で `say` を呼び直す（同じ ID の `say` は二度待たせない） |
-| 取り下げ中の会話 | `ndf relay unsay <名前> --id <入力の ID>` を呼ぶ | `withdrawn`・`entered` はそのまま報告する。`unknown` なら NDF へ渡っていないので `withdrawn` を報告する |
+| 取り下げ中の会話 | `ndf relay unsay <名前> --id <入力の ID>` を呼ぶ | `withdrawn`・`entered` はそのまま報告する。`failed` は理由を付けてそのまま報告し、入力は「渡せなかった」になる（待ちの文が期限で消えた後に取り下げた入力など）。`unknown` なら NDF へ渡っていないので `withdrawn` を報告する |
 | 待ちの答え | `ndf relay ls --questions` で、宛先の問いの ID が今も開いているかを見る | 開いていれば、まだ渡っていないので `answer` を呼び、結果を報告する。閉じていれば、落ちる前に渡したのか手元で答えたのかを見分けられないので、`failed`（理由 `unconfirmed`）を報告する |
 | 取り下げ中の答え | 待ちの答えと同じ | 開いていれば渡さずに `withdrawn` を報告する。閉じていれば `failed`（理由 `unconfirmed`） |
 
