@@ -142,7 +142,7 @@ infra/lib/
 | `sourceMarkKey` | 同上 | 新設 | `(row: SourceMarkRow) => RowKey` | `BRIDGE#<ブリッジ>` / `SESSION#<ラッパーの名前>#SRC#<元の行の ID>` を返す |
 | `readMarkKey` | 同上 | 新設 | `(row: ReadMarkRow) => RowKey` | `USER#<利用者>` / `READ` を返す |
 
-操作の表の 7 行は次のとおりにする。印の意味は `marks.ts` のとおりである。
+操作の表の 7 行は次のとおりにする。「行の作り手」の列の関数（`read`・`human`・`self`）と、その引数の意味は `marks.ts` のとおりである。
 
 | 操作 | 行の作り手 | 結果の形 |
 | --- | --- | --- |
@@ -244,7 +244,7 @@ infra/lib/
 
 満たす決定: 決定 1・2、受け入れ条件 6
 
-分け方の理由: 決定 2 のとおり、照合は [machine.md の「要求の検証の判定」](../docs/design/machine.md#要求の検証の判定) の 1〜12 の行を上から順に当てる 1 つの関数にする。行の読み込み・止める書き込み・通知は窓口（`DpopPort`）として受け、`jti` の上限は呼ぶ側が渡す。照合を通った要求で書く値（新しいサーバーの nonce・記す `jti`・token の組の移り）は、関数が書かずに結果として返す。呼ぶ側が、その要求の書き込みと同じ条件付きの書き込みで書くためである（決定 3 の代償の「同じトランザクション」と、machine.md の決定 163 の「`jti` を記す書き込み」）。
+分け方の理由: 決定 2 のとおり、照合は [machine.md の「要求の検証の判定」](../docs/design/machine.md#要求の検証の判定) の 1〜12 の行を上から順に当てる 1 つの関数にする。行の読み込み・止める書き込み・通知は窓口（`DpopPort`）として受け、`jti` の上限は呼ぶ側が渡す。照合を通った要求で書く値（新しいサーバーの nonce・記す `jti`・token の差し替え（使用中の token と退いた token の組の入れ替え））は、関数が書かずに結果として返す。呼ぶ側が、その要求の書き込みと同じ条件付きの書き込みで書くためである（決定 3 の代償の「同じトランザクション」と、machine.md の決定 163 の「`jti` を記す書き込み」）。
 
 ### 関数の仕様
 
@@ -330,7 +330,7 @@ infra/lib/
 | `requestIntervalOf` | 同上 | 新設 | `(readAt: string \| null, nowMs: number) => 2 \| 15` | 画面で読んだ時刻が 30 秒以内なら 2、そうでなければ 15 |
 | `acceptMessageItem` | `accept.ts` | 新設 | `(item: unknown) => AcceptOutcome` | 送らない種類と上限を超えた本文を `rejected` にし、本文に伏せ字をもう一度掛け、16,000 字を超えたら切る |
 | `readBridge` | `rows.ts` | 新設 | `(db: Db, bridgeId: Id<"brg">) => Promise<BridgeRow \| null>` | ブリッジの行を強い整合で 1 回読む |
-| `commitBridgeRequest` | 同上 | 新設 | `(db: Db, row: BridgeRow, accept: DpopAccept, extra: BridgeRowPatch) => Promise<"ok" \| "conflict">` | 版と token の組を条件に、`jti`・サーバーの nonce・token の組の移り・経路ごとの列をブリッジの行へ 1 回で書く |
+| `commitBridgeRequest` | 同上 | 新設 | `(db: Db, row: BridgeRow, accept: DpopAccept, extra: BridgeRowPatch) => Promise<"ok" \| "conflict">` | 版と token の組を条件に、`jti`・サーバーの nonce・token の差し替え（使用中の token と退いた token の組の入れ替え）・経路ごとの列をブリッジの行へ 1 回で書く |
 | `buildRegister` | 同上 | 新設 | `(input: RegisterInput) => readonly TransactItem[]` | ブリッジの行（登録待ち）と利用者の登録の行を「無いときだけ作る」書き込みにする |
 | `buildRetire` | 同上 | 新設 | `(row: BridgeRow, reason: "retired" \| "compromised" \| "expired", nowMs: number) => readonly TransactItem[]` | 状態を「外した」にし、印を立て、利用者の登録の行を消す書き込みにする。理由 `expired` は `localMachinesCreateHandler` だけが使う |
 | `createApiHandler` | `apps/api/src/entries/api-fn.ts` | 変更 | 変えない | 責務を足す: `rawPath` の頭が `/v1/bridge/` なら `readHttpCall` を通さずに `deps.bridge` へ渡す。ほかの経路は今のとおり |
