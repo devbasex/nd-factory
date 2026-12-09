@@ -384,6 +384,10 @@
       {
         "code": "state_mismatch",
         "status": 409
+      },
+      {
+        "code": "last_owner",
+        "status": 409
       }
     ],
     "seats.delete": [
@@ -405,6 +409,10 @@
       },
       {
         "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "last_owner",
         "status": 409
       }
     ],
