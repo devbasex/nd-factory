@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import { infraValues, type Settings } from "@nd-factory/contracts/settings";
+import { ACCESS_TOKEN_LIFETIME_MS, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import type { WebConfig } from "@nd-factory/contracts/web-config";
 import { CfnOutput, Duration, Fn, RemovalPolicy, SecretValue, Stack, type StackProps } from "aws-cdk-lib";
 import { type CfnStage, CorsHttpMethod, HttpApi, HttpMethod, type HttpRoute } from "aws-cdk-lib/aws-apigatewayv2";
@@ -294,6 +295,9 @@ export class AppStack extends Stack {
       userPoolClientName: names.webClient,
       generateSecret: false,
       preventUserExistenceErrors: true,
+      // セッションの取り消しの行を残す長さをこの 2 つの寿命から作るため、CDK の既定（access token は 60 分）に任せない
+      accessTokenValidity: Duration.millis(ACCESS_TOKEN_LIFETIME_MS),
+      refreshTokenValidity: Duration.millis(REFRESH_TOKEN_LIFETIME_MS),
       supportedIdentityProviders: providers.length > 0 ? providers : [UserPoolClientIdentityProvider.COGNITO],
       oAuth: {
         flows: { authorizationCodeGrant: true },

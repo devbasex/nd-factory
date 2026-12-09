@@ -4,6 +4,11 @@ import { type IdKind, idOf, UUID_V7_PATTERN } from "./ids.ts";
 // 委任と登録の token の形と、署名した JWT の主張の形。委任と登録の token は頭の後に行を区切りの鍵で強い整合で読むための 2 つの ID を置き、
 // 最後に秘密の部分（32 バイトの base64url、43 字）を置く（docs/design/detail.md の「内部のデータと定数」）
 
+// Cognito のアプリのクライアントの token の寿命（ミリ秒）。refresh token はサインインから数え、ローテーションで延ばさない。
+// スタックはすべてのアプリのクライアントの寿命をこの値で指定し、core はセッションの取り消しの行を残す長さをこの値から作る
+export const REFRESH_TOKEN_LIFETIME_MS = 2_592_000_000; // 30 日
+export const ACCESS_TOKEN_LIFETIME_MS = 900_000; // 15 分
+
 const SECRET_PART = "[A-Za-z0-9_-]{43}";
 
 function tokenPattern(head: string, first: IdKind, second: IdKind): RegExp {
