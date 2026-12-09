@@ -132,6 +132,7 @@
       "role_insufficient": "Your role does not allow this",
       "version_mismatch": "This was changed elsewhere",
       "state_mismatch": "The state has changed",
+      "last_owner": "This would leave the team with no Owner, so it cannot be done. Make someone else an Owner first",
       "delegation_ended": "Stopped because its delegation ended",
       "creator_lost_access": "Stopped because the person who started it can no longer view the project",
       "project_transferred": "Stopped because the project was transferred",
