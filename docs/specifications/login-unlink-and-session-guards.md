@@ -96,7 +96,7 @@ AWS の文書で裏付けられない 2 つの前提を置いている。前提 
 
 ### 外へ働きかける直前の照合（`checkRequester`）
 
-ハンドラーは `HandlerContext.checkRequester` を 2 つの呼び方で使う（型 `CheckRequester`）。
+ハンドラーは `HandlerContext.checkRequester` を 2 つの呼び方で使う（型 `CheckRequester`）。呼べるのは、操作の定義がリクエストの中で外へ働きかける操作の印（`syncOutbound`。[スキーマの正本と横断の部品の操作の表](./contracts-and-core.md#操作の表)）を持つ操作のハンドラーだけである。印を持たない操作のハンドラーが呼ぶと、`dispatch` は照合を打たず、操作の名前を `error` のログに出し、要求全体の 503 `unavailable` にする。例外は控えてから投げるため、ハンドラーが例外を握っても 503 になる。印の付け忘れを最初の呼び出しで止めるためである（印を持たない操作の確定しなかった借りは、借りの期限の後に中身の違う送り直しで取り直されるため、外へ働きかけると働きかけが 2 回起こりうる）。
 
 | 呼び方 | 動作 | 戻り値 |
 | --- | --- | --- |
@@ -165,7 +165,7 @@ export type RequesterVerdict =
 1. 冪等キーが無ければアイテムの 400 `item_invalid`
 2. `op.resultOnlyField` の項目を、値の有無によらず除いたアイテムでフィンガープリントを作る（K3）
 3. その項目が `true` なら `lookUpResult` の結果を返す。リースを取得せず、ハンドラーを呼ばない（K1）
-4. ほかは `claimIdempotency` でリースを取りに行く
+4. ほかは `claimIdempotency` でリースを取りに行く（リースの期限の後に中身の違う送り直しを取り直してよいかを `retakeOnChange: !op.syncOutbound` で渡す。`logins.delete` は外へ働きかける操作のため偽で、中身の違う送り直しは 422 `idempotency_key_reused`）
 
 `readIdempotency` は冪等キーの行を強整合で 1 回読み、上から順に当てて状態を返す。`lookUpResult` がアイテムの結果に変える。
 

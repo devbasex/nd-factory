@@ -14,6 +14,7 @@
       "post": {
         "operationId": "sessions.create",
         "description": "create sessions",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -60,6 +61,7 @@
       "post": {
         "operationId": "sessions.delete",
         "description": "delete sessions",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -106,6 +108,7 @@
       "post": {
         "operationId": "users.get",
         "description": "get users",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -152,6 +155,7 @@
       "post": {
         "operationId": "users.update",
         "description": "update users",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -198,6 +202,7 @@
       "post": {
         "operationId": "login_links.create",
         "description": "create login_links",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -244,6 +249,7 @@
       "post": {
         "operationId": "logins.create",
         "description": "create logins",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -290,6 +296,10 @@
       "post": {
         "operationId": "logins.delete",
         "description": "delete logins",
+        "x-same-target": [
+          "idp",
+          "subject"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -336,6 +346,7 @@
       "post": {
         "operationId": "teams.list",
         "description": "list teams",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -382,6 +393,7 @@
       "post": {
         "operationId": "teams.get",
         "description": "get teams",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -428,6 +440,7 @@
       "post": {
         "operationId": "teams.create",
         "description": "create teams",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -474,6 +487,9 @@
       "post": {
         "operationId": "teams.update",
         "description": "update teams",
+        "x-same-target": [
+          "team_id"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -520,6 +536,7 @@
       "post": {
         "operationId": "seats.list",
         "description": "list seats",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -566,6 +583,10 @@
       "post": {
         "operationId": "seats.update",
         "description": "update seats",
+        "x-same-target": [
+          "team_id",
+          "user_id"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -612,6 +633,10 @@
       "post": {
         "operationId": "seats.delete",
         "description": "delete seats",
+        "x-same-target": [
+          "team_id",
+          "user_id"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -658,6 +683,7 @@
       "post": {
         "operationId": "invitations.list",
         "description": "list invitations",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -704,6 +730,7 @@
       "post": {
         "operationId": "invitations.create",
         "description": "create invitations",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -750,6 +777,9 @@
       "post": {
         "operationId": "invitations.accept",
         "description": "accept invitations",
+        "x-same-target": [
+          "invitation_id"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -796,6 +826,9 @@
       "post": {
         "operationId": "invitations.delete",
         "description": "delete invitations",
+        "x-same-target": [
+          "invitation_id"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -842,6 +875,7 @@
       "post": {
         "operationId": "projects.list",
         "description": "list projects",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -888,6 +922,7 @@
       "post": {
         "operationId": "projects.get",
         "description": "get projects",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -934,6 +969,7 @@
       "post": {
         "operationId": "projects.create",
         "description": "create projects",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -980,6 +1016,9 @@
       "post": {
         "operationId": "projects.update",
         "description": "update projects",
+        "x-same-target": [
+          "project_id"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -1026,6 +1065,7 @@
       "post": {
         "operationId": "github_installations.list",
         "description": "list github_installations",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -1072,6 +1112,7 @@
       "post": {
         "operationId": "github_installations.link",
         "description": "link github_installations",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -1118,6 +1159,7 @@
       "post": {
         "operationId": "repositories.list",
         "description": "list repositories",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -1164,6 +1206,7 @@
       "post": {
         "operationId": "repositories.add",
         "description": "add repositories",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -1210,6 +1253,9 @@
       "post": {
         "operationId": "repositories.remove",
         "description": "remove repositories",
+        "x-same-target": [
+          "repo_id"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -1256,6 +1302,7 @@
       "post": {
         "operationId": "project_transfers.list",
         "description": "list project_transfers",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -1302,6 +1349,9 @@
       "post": {
         "operationId": "project_transfers.create",
         "description": "create project_transfers",
+        "x-same-target": [
+          "project_id"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -1348,6 +1398,9 @@
       "post": {
         "operationId": "project_transfers.accept",
         "description": "accept project_transfers",
+        "x-same-target": [
+          "transfer_id"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -1394,6 +1447,9 @@
       "post": {
         "operationId": "project_transfers.delete",
         "description": "delete project_transfers",
+        "x-same-target": [
+          "transfer_id"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -1440,6 +1496,9 @@
       "post": {
         "operationId": "projects.close",
         "description": "close projects",
+        "x-same-target": [
+          "project_id"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -1486,6 +1545,7 @@
       "post": {
         "operationId": "waiting_counts.get",
         "description": "get waiting_counts",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -1532,6 +1592,7 @@
       "post": {
         "operationId": "issue_candidates.list",
         "description": "list issue_candidates",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -1578,6 +1639,7 @@
       "post": {
         "operationId": "sprints.create",
         "description": "create sprints",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -1624,6 +1686,7 @@
       "post": {
         "operationId": "sprints.list",
         "description": "list sprints",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -1670,6 +1733,7 @@
       "post": {
         "operationId": "sprints.get",
         "description": "get sprints",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -1716,6 +1780,7 @@
       "post": {
         "operationId": "lanes.list",
         "description": "list lanes",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -1762,6 +1827,7 @@
       "post": {
         "operationId": "progress_events.list",
         "description": "list progress_events",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -1808,6 +1874,9 @@
       "post": {
         "operationId": "sprints.cancel",
         "description": "cancel sprints",
+        "x-same-target": [
+          "sprint_id"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -1854,6 +1923,7 @@
       "post": {
         "operationId": "approvals.list",
         "description": "list approvals",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -1900,6 +1970,7 @@
       "post": {
         "operationId": "approvals.get",
         "description": "get approvals",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -1946,6 +2017,9 @@
       "post": {
         "operationId": "approvals.answer",
         "description": "answer approvals",
+        "x-same-target": [
+          "approval_id"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -1992,6 +2066,7 @@
       "post": {
         "operationId": "questions.list",
         "description": "list questions",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -2038,6 +2113,7 @@
       "post": {
         "operationId": "questions.get",
         "description": "get questions",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -2084,6 +2160,9 @@
       "post": {
         "operationId": "questions.answer",
         "description": "answer questions",
+        "x-same-target": [
+          "question_id"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -2130,6 +2209,7 @@
       "post": {
         "operationId": "notices.list",
         "description": "list notices",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -2176,6 +2256,9 @@
       "post": {
         "operationId": "notices.mark_read",
         "description": "mark_read notices",
+        "x-same-target": [
+          "notice_id"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -2222,6 +2305,7 @@
       "post": {
         "operationId": "notification_targets.list",
         "description": "list notification_targets",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -2268,6 +2352,7 @@
       "post": {
         "operationId": "notification_targets.authorize",
         "description": "authorize notification_targets",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -2314,6 +2399,7 @@
       "post": {
         "operationId": "notification_targets.create",
         "description": "create notification_targets",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -2360,6 +2446,7 @@
       "post": {
         "operationId": "notification_targets.test",
         "description": "test notification_targets",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -2406,6 +2493,7 @@
       "post": {
         "operationId": "notification_targets.delete",
         "description": "delete notification_targets",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -2452,6 +2540,7 @@
       "post": {
         "operationId": "delegations.list",
         "description": "list delegations",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -2498,6 +2587,7 @@
       "post": {
         "operationId": "delegations.create",
         "description": "create delegations",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -2544,6 +2634,9 @@
       "post": {
         "operationId": "delegations.revoke",
         "description": "revoke delegations",
+        "x-same-target": [
+          "delegation_id"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -2590,6 +2683,7 @@
       "post": {
         "operationId": "execution_settings.get",
         "description": "get execution_settings",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -2636,6 +2730,9 @@
       "post": {
         "operationId": "execution_settings.update",
         "description": "update execution_settings",
+        "x-same-target": [
+          "team_id"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -2682,6 +2779,7 @@
       "post": {
         "operationId": "model_keys.list",
         "description": "list model_keys",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -2728,6 +2826,7 @@
       "post": {
         "operationId": "model_keys.create",
         "description": "create model_keys",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -2774,6 +2873,9 @@
       "post": {
         "operationId": "model_keys.delete",
         "description": "delete model_keys",
+        "x-same-target": [
+          "model_key_id"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -2820,6 +2922,7 @@
       "post": {
         "operationId": "machines.list",
         "description": "list machines",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -2866,6 +2969,7 @@
       "post": {
         "operationId": "machines.create",
         "description": "create machines",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -2912,6 +3016,9 @@
       "post": {
         "operationId": "machines.delete",
         "description": "delete machines",
+        "x-same-target": [
+          "machine_id"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -2958,6 +3065,7 @@
       "post": {
         "operationId": "usage.get",
         "description": "get usage",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -3004,6 +3112,7 @@
       "post": {
         "operationId": "usage_records.list",
         "description": "list usage_records",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -3050,6 +3159,9 @@
       "post": {
         "operationId": "spend_caps.update",
         "description": "update spend_caps",
+        "x-same-target": [
+          "team_id"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -3096,6 +3208,7 @@
       "post": {
         "operationId": "audit_records.list",
         "description": "list audit_records",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -3142,6 +3255,7 @@
       "post": {
         "operationId": "organizers.list",
         "description": "list organizers",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -3188,6 +3302,7 @@
       "post": {
         "operationId": "organizers.get",
         "description": "get organizers",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -3234,6 +3349,7 @@
       "post": {
         "operationId": "organizers.create",
         "description": "create organizers",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -3280,6 +3396,9 @@
       "post": {
         "operationId": "organizers.close",
         "description": "close organizers",
+        "x-same-target": [
+          "organizer_id"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -3326,6 +3445,9 @@
       "post": {
         "operationId": "organizers.resume",
         "description": "resume organizers",
+        "x-same-target": [
+          "organizer_id"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -3372,6 +3494,7 @@
       "post": {
         "operationId": "organizer_messages.list",
         "description": "list organizer_messages",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -3418,6 +3541,7 @@
       "post": {
         "operationId": "organizer_messages.create",
         "description": "create organizer_messages",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -3464,6 +3588,9 @@
       "post": {
         "operationId": "organizer_messages.withdraw",
         "description": "withdraw organizer_messages",
+        "x-same-target": [
+          "message_id"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -3510,6 +3637,7 @@
       "post": {
         "operationId": "issue_requests.create",
         "description": "create issue_requests",
+        "x-same-target": "item",
         "requestBody": {
           "required": true,
           "content": {
@@ -6973,6 +7101,35 @@
                   "reason"
                 ],
                 "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "last_owner"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
               }
             ]
           }
@@ -7139,6 +7296,35 @@
                   "reason": {
                     "type": "string",
                     "const": "state_mismatch"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "last_owner"
                   },
                   "fields": {
                     "type": "array",

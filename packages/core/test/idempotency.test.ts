@@ -43,6 +43,7 @@ const claim = (over: Partial<IdempotencyClaimInput> = {}): IdempotencyClaimInput
   key: "4a6f1f0e-1f8b-4c7e-9a52-6b8f0f0e1f8b",
   fingerprint: "a".repeat(64),
   requestId: "req-1",
+  retakeOnChange: true,
   ...over,
 });
 
@@ -124,16 +125,48 @@ describe("claimIdempotency", () => {
     expect(taken).toEqual(stored);
   });
 
-  it("中身の違う送り直しは、借りの期限を過ぎた借りでも reused で、行を書き換えない", async () => {
+  it("retakeOnChange が偽なら、借りの期限の後の中身の違う送り直しは reused で、行を書き換えない（#113 の受け入れ条件 4）", async () => {
     const table = fakeTable();
     const { clock, set } = clockAt(T0);
     await claimIdempotency(table.db, claim(), clock);
     set(T0 + IDEMPOTENCY_LEASE_MS * 10);
     const before = table.transactions.length;
-    expect(await claimIdempotency(table.db, claim({ requestId: "req-2", fingerprint: "b".repeat(64) }), clock)).toEqual({ kind: "reused" });
+    expect(await claimIdempotency(table.db, claim({ requestId: "req-2", fingerprint: "b".repeat(64), retakeOnChange: false }), clock)).toEqual({ kind: "reused" });
     // 借りの行の putIfAbsent の 1 回だけで、取り直しを書かない
     expect(table.transactions.length).toBe(before + 1);
     expect(table.row("idempotency", idempotencyKeyOf(claim()))).toMatchObject({ owner_request_id: "req-1", fingerprint: "a".repeat(64), version: 1 });
+  });
+
+  it("retakeOnChange が真なら、借りの期限の後の中身の違う送り直しは借りを取り直し、行が送り直しの指紋の借りになる（#113 の受け入れ条件 1）", async () => {
+    const table = fakeTable();
+    const { clock, set } = clockAt(T0);
+    await claimIdempotency(table.db, claim(), clock);
+    set(T0 + IDEMPOTENCY_LEASE_MS);
+    const taken = leasedOf(await claimIdempotency(table.db, claim({ requestId: "req-2", fingerprint: "b".repeat(64) }), clock));
+    expect(taken).toMatchObject({ state: "leased", owner_request_id: "req-2", fingerprint: "b".repeat(64), version: 2 });
+    expect(table.row("idempotency", idempotencyKeyOf(claim()))).toMatchObject({ owner_request_id: "req-2", fingerprint: "b".repeat(64), version: 2 });
+  });
+
+  it("中身の違う 2 つの送り直しが同じ古い借りを読んでから取り直すと、1 つが fresh、もう 1 つが in_progress（#113 の受け入れ条件 6）", async () => {
+    const table = fakeTable();
+    const { clock, set } = clockAt(T0);
+    await claimIdempotency(table.db, claim(), clock);
+    set(T0 + IDEMPOTENCY_LEASE_MS);
+    const results = await Promise.all([
+      claimIdempotency(table.db, claim({ requestId: "req-2", fingerprint: "b".repeat(64) }), clock),
+      claimIdempotency(table.db, claim({ requestId: "req-3", fingerprint: "c".repeat(64) }), clock),
+    ]);
+    expect(results.map((r) => r.kind).sort()).toEqual(["fresh", "in_progress"]);
+  });
+
+  it("取り直しの後に読んだ送り直しは、借りの期限の前の送り直しと同じ扱い（中身が違えば reused、同じなら in_progress）（#113 の受け入れ条件 6）", async () => {
+    const table = fakeTable();
+    const { clock, set } = clockAt(T0);
+    await claimIdempotency(table.db, claim(), clock);
+    set(T0 + IDEMPOTENCY_LEASE_MS);
+    leasedOf(await claimIdempotency(table.db, claim({ requestId: "req-2", fingerprint: "b".repeat(64) }), clock));
+    expect(await claimIdempotency(table.db, claim({ requestId: "req-3", fingerprint: "c".repeat(64) }), clock)).toEqual({ kind: "reused" });
+    expect(await claimIdempotency(table.db, claim({ requestId: "req-3", fingerprint: "b".repeat(64) }), clock)).toEqual({ kind: "in_progress" });
   });
 
   it("U3b より前の書き手が保存した行（version と incarnation の無い行）を読み、取り直しで incarnation を保存する", async () => {
@@ -204,6 +237,45 @@ describe("claimIdempotency", () => {
     await claimIdempotency(table.db, claim(), clock);
     table.failReads(Object.assign(new Error("down"), { name: "InternalServerError" }));
     await expect(claimIdempotency(table.db, claim({ requestId: "req-2" }), clock)).rejects.toThrow("down");
+  });
+
+  // 照合の順を変えても変わらない振る舞いの退行テスト（#113 の受け入れ条件 2・3・5）
+  it("借りの期限の 1 ミリ秒前の中身の違う送り直しは reused で、行を書き換えない（#113 の受け入れ条件 2）", async () => {
+    const table = fakeTable();
+    const { clock, set } = clockAt(T0);
+    await claimIdempotency(table.db, claim(), clock);
+    set(T0 + IDEMPOTENCY_LEASE_MS - 1);
+    const before = table.transactions.length;
+    expect(await claimIdempotency(table.db, claim({ requestId: "req-2", fingerprint: "b".repeat(64) }), clock)).toEqual({ kind: "reused" });
+    // 借りの行の putIfAbsent の 1 回だけで、取り直しを書かない
+    expect(table.transactions.length).toBe(before + 1);
+    expect(table.row("idempotency", idempotencyKeyOf(claim()))).toMatchObject({ state: "leased", owner_request_id: "req-1", fingerprint: "a".repeat(64), version: 1 });
+  });
+
+  it("借りの期限の後の中身が同じ送り直しは、借りを取り直す（#113 の受け入れ条件 3）", async () => {
+    const table = fakeTable();
+    const { clock, set } = clockAt(T0);
+    const first = leasedOf(await claimIdempotency(table.db, claim(), clock));
+    set(T0 + IDEMPOTENCY_LEASE_MS + 1);
+    const taken = leasedOf(await claimIdempotency(table.db, claim({ requestId: "req-2" }), clock));
+    expect(taken).toMatchObject({ version: 2, incarnation: first.incarnation, owner_request_id: "req-2", fingerprint: "a".repeat(64), state: "leased" });
+    expect(table.row("idempotency", idempotencyKeyOf(claim()))).toMatchObject({ owner_request_id: "req-2", version: 2 });
+  });
+
+  it("済みの行は、借りの期限を過ぎても行の期限の 24 時間の間は、中身の違う送り直しを reused にする（#113 の受け入れ条件 5）", async () => {
+    const table = fakeTable();
+    const { clock, set } = clockAt(T0);
+    const leased = leasedOf(await claimIdempotency(table.db, claim(), clock));
+    const result = { ok: true, item: {} };
+    await writeAtomically(table.db, [settleIdempotency(leased, result, NO_ONCE_ONLY, clock)]);
+    const other = claim({ requestId: "req-2", fingerprint: "b".repeat(64) });
+    for (const at of [T0 + IDEMPOTENCY_LEASE_MS, T0 + IDEMPOTENCY_TTL_SECONDS * 1000 - 1]) {
+      set(at);
+      const before = table.transactions.length;
+      expect(await claimIdempotency(table.db, other, clock)).toEqual({ kind: "reused" });
+      expect(table.transactions.length).toBe(before + 1);
+    }
+    expect(table.row("idempotency", idempotencyKeyOf(claim()))).toMatchObject({ state: "settled", owner_request_id: "req-1", fingerprint: "a".repeat(64), result });
   });
 
   it("2 回目の読みは強い整合", async () => {

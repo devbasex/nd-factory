@@ -366,10 +366,17 @@ function checkOutput(c: Ctx, output: HandlerOutput | undefined): HandlerOutput &
 
 // 要求の中で同期に外へ働きかける直前の要求元の照合（docs/design/data.md の「要求の中で同期に外へ働きかける操作」。契約は types.ts の CheckRequester）。
 // 要求元の件と、渡された件があればその件を、1 つのトランザクションで打つ。
-// 表に届かないときの 503 は控えておき、ハンドラーが例外を握っても dispatch が要求全体の 503 にする
+// 表に届かないときの 503 は控えておき、ハンドラーが例外を握っても dispatch が要求全体の 503 にする。
+// 外へ働きかける印（syncOutbound）を持たない操作から呼ばれたら、照合を打たずに要求全体の 503 にする（印の付け忘れを最初の呼び出しで止める。印を持たない操作の
+// 確定しなかった借りは、借りの期限の後に中身の違う送り直しで取り直されるため、外へ働きかけると二重の働きかけになり得る）
 type RequesterCheck = { failed: boolean; halted: Halt | null };
 
 async function checkRequesterOf(c: Ctx, state: RequesterCheck, writes?: readonly TransactItem[]): Promise<boolean | RequesterVerdict> {
+  if (!c.op.syncOutbound) {
+    c.req.log.error("外へ働きかける印を持たない操作のハンドラーが要求元の照らしを呼んだ", { operation: c.op.name });
+    state.halted = halt(503, "unavailable");
+    throw state.halted;
+  }
   const passed = writes === undefined ? true : ({ kind: "committed" } as const);
   const entries = [...(writes ?? []).map((write, writeIndex) => writeEntry(write, null, writeIndex)), ...requesterGuards(c.op, c.principal).map(guardEntry)];
   if (entries.length === 0) return passed;
@@ -452,7 +459,7 @@ async function claimItem(c: Ctx, index: number, value: unknown): Promise<ItemCla
   if (typeof key !== "string" || key.length === 0) return done(failure(400, "item_invalid", [`/${index}/idempotency_key`]));
   // 結果の照会の項目は値の有無によらず指紋から除く（1 回目と照会の指紋を同じにする。#158 の決定 5）。項目を持たない操作は何も除かない
   const { [op.resultOnlyField ?? ""]: lookup, ...content } = record(value);
-  const claim: IdempotencyClaimInput = { principalKey: idempotencyPrincipalKey(principal, op.name), operation: op.name, key, fingerprint: await itemFingerprintOf(content), requestId: req.call.requestId };
+  const claim: IdempotencyClaimInput = { principalKey: idempotencyPrincipalKey(principal, op.name), operation: op.name, key, fingerprint: await itemFingerprintOf(content), requestId: req.call.requestId, retakeOnChange: !op.syncOutbound };
   if (lookup === true) return done(await lookUpResult(c, index, claim));
   const claimed = await reachIdempotency(c, () => claimIdempotency(req.deps.db, claim, req.deps.clock, req.log));
   switch (claimed.kind) {
@@ -577,7 +584,7 @@ async function eachItem(c: Ctx, parsed: readonly ParsedItem[], authz: readonly (
 
 // 全部か無かで確定しなかったとき、この要求が借りた冪等の鍵を手放す。借りの行の version と incarnation を条件に消す（releaseIdempotency）ため、
 // 取り直された行・済みの行と、手放しや表の期限の後に同じ鍵で借り直した行は残す。
-// 手放せなかった鍵は借りの期限の後に取り直せるため、要求の結果は変えない。
+// 手放せなかった鍵は、外へ働きかけない操作なら借りの期限の後に中身の違う送り直しでも取り直せる。外へ働きかける操作の借りは、中身が同じ送り直しだけが取り直す（中身が違えば 422）。どちらも要求の結果は変えない。
 // 後始末は要約の記録と応答の時間（DISPATCH_SUMMARY_MS）を食わない。残り時間がそれを超える分だけを使い、鍵ごとの手放しを並べて打ち、
 // その時間で終わらなければ待たずに返す（終わらなかった手放しは借りの行の条件つきのため、後で届いても他の要求の行を消さない）
 async function releaseTaken(c: Ctx): Promise<void> {

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { isPending, okItem, type OperationDef } from "../src/operation.ts";
+import { isPending, itemReasonsOf, okItem, type OperationDef } from "../src/operation.ts";
 import { indexOperations, OPERATIONS, operationByName, operationByRoute } from "../src/operations/index.ts";
 import { IDEMPOTENT, ownedBy } from "../src/operations/marks.ts";
 
@@ -236,8 +236,13 @@ describe("OPERATIONS", () => {
     const result = okItem(z.strictObject({ id: z.string() }));
     const shaped = read("fixture_notes.get", ["F1"], { item, result });
     expect([shaped.item, shaped.result, shaped.owner, shaped.delegationKind]).toEqual([item, result, "#9", "read"]);
-    const written = write("fixture_notes.create", ["F1"], "run", IDEMPOTENT, { item, result, examples: { normal: [{ ok: true, item: { id: "a" } }] } });
-    expect([written.idempotencyKey, written.examples?.normal]).toEqual([true, [{ ok: true, item: { id: "a" } }]]);
+    const written = write("fixture_notes.create", ["F1"], "run", IDEMPOTENT, {
+      item,
+      result,
+      sameTarget: "item",
+      examples: { normal: [{ ok: true, item: { id: "a" } }] },
+    });
+    expect([written.idempotencyKey, written.examples?.normal, written.sameTarget]).toEqual([true, [{ ok: true, item: { id: "a" } }], "item"]);
     const pending = read("fixture_notes.list", ["F1"]);
     expect([isPending(pending.item), isPending(pending.result)]).toEqual([true, true]);
   });
@@ -283,6 +288,98 @@ describe("OPERATIONS", () => {
       "spend_caps.update",
     ]);
     expect(OPERATIONS.filter((op) => op.ownerOnly).every((op) => op.access === "write")).toBe(true);
+  });
+
+  // 最後の持ち主を拒む 409 last_owner は、席の役割を変える・席を外す 2 操作だけが返す（docs/design/api.md の「持ち主を 0 人にしない」）
+  it("last_owner（409）は seats.update と seats.delete だけが持ち、既存の失敗も残る", () => {
+    const LAST_OWNER_OPS = ["seats.update", "seats.delete"];
+    const failuresOf = (op: OperationDef) => itemReasonsOf(op).map((r) => [r.code, r.status]);
+    const hasLastOwner = OPERATIONS.filter((op) => failuresOf(op).some(([code]) => code === "last_owner")).map((op) => op.name);
+    expect(hasLastOwner).toEqual(LAST_OWNER_OPS);
+    for (const name of LAST_OWNER_OPS) {
+      const failures = failuresOf(operationByName(name) as OperationDef);
+      expect(failures).toContainEqual(["last_owner", 409]);
+      for (const kept of [
+        ["item_invalid", 400],
+        ["not_found", 404],
+        ["role_insufficient", 403],
+        ["version_mismatch", 409],
+        ["state_mismatch", 409],
+      ])
+        expect(failures).toContainEqual(kept);
+    }
+  });
+});
+
+// 形の決まった書く操作の同じ対象の決まり（決まりの考え方は docs/specifications/contracts-and-core.md の操作の表の sameTarget の行）
+const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
+  "approvals.answer": ["approval_id"],
+  "delegations.revoke": ["delegation_id"],
+  "execution_settings.update": ["team_id"],
+  "spend_caps.update": ["team_id"],
+  "teams.update": ["team_id"],
+  "invitations.accept": ["invitation_id"],
+  "invitations.delete": ["invitation_id"],
+  "logins.delete": ["idp", "subject"],
+  "machines.delete": ["machine_id"],
+  "model_keys.delete": ["model_key_id"],
+  "notices.mark_read": ["notice_id"],
+  "organizer_messages.withdraw": ["message_id"],
+  "organizers.close": ["organizer_id"],
+  "organizers.resume": ["organizer_id"],
+  "projects.close": ["project_id"],
+  "projects.update": ["project_id"],
+  "project_transfers.create": ["project_id"],
+  "project_transfers.accept": ["transfer_id"],
+  "project_transfers.delete": ["transfer_id"],
+  "questions.answer": ["question_id"],
+  "repositories.remove": ["repo_id"],
+  "seats.delete": ["team_id", "user_id"],
+  "seats.update": ["team_id", "user_id"],
+  "sprints.cancel": ["sprint_id"],
+  "delegations.create": "item",
+  "invitations.create": "item",
+  "model_keys.create": "item",
+  "organizer_messages.create": "item",
+  "organizers.create": "item",
+  "projects.create": "item",
+  "repositories.add": "item",
+  "sprints.create": "item",
+  "teams.create": "item",
+};
+
+// アイテムの形の枝（オブジェクトか、オブジェクトの和の選択肢）
+function itemBranches(op: OperationDef): z.ZodObject[] {
+  if (isPending(op.item)) return [];
+  const item: unknown = op.item;
+  if (item instanceof z.ZodObject) return [item];
+  if (item instanceof z.ZodUnion || item instanceof z.ZodDiscriminatedUnion) return (item.options as unknown[]).filter((o): o is z.ZodObject => o instanceof z.ZodObject);
+  return [];
+}
+
+describe("同じ対象の決まり", () => {
+  it("すべての操作が決まりを持ち、値は項目の名前の並びか \"item\"", () => {
+    for (const op of OPERATIONS) {
+      const ok = op.sameTarget === "item" || (Array.isArray(op.sameTarget) && op.sameTarget.length > 0);
+      expect([op.name, ok]).toEqual([op.name, true]);
+    }
+  });
+
+  it("形の決まった書く操作は 33 件で、決まりが表と一致する", () => {
+    const shapedWrites = OPERATIONS.filter((op) => op.access === "write" && !isPending(op.item));
+    expect(shapedWrites).toHaveLength(33);
+    const actual = Object.fromEntries(shapedWrites.map((op) => [op.name, op.sameTarget]));
+    expect(actual).toEqual(SAME_TARGETS);
+  });
+
+  it("読む操作と形の未定の操作は \"item\"", () => {
+    for (const op of OPERATIONS.filter((o) => o.access === "read" || isPending(o.item))) expect([op.name, op.sameTarget]).toEqual([op.name, "item"]);
+  });
+
+  it("アイテムが version を持つ操作は \"item\" でない", () => {
+    const versioned = OPERATIONS.filter((op) => itemBranches(op).some((b) => Object.hasOwn(b.shape, "version")));
+    expect(versioned.length).toBeGreaterThan(0);
+    for (const op of versioned) expect([op.name, op.sameTarget === "item"]).toEqual([op.name, false]);
   });
 });
 

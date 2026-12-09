@@ -1,7 +1,9 @@
 import invitationsDoc from "@nd-factory/contracts/generated/dummy/invitations.list.json";
 import projectsDoc from "@nd-factory/contracts/generated/dummy/projects.list.json";
 import transfersDoc from "@nd-factory/contracts/generated/dummy/project_transfers.list.json";
+import seatsDeleteDoc from "@nd-factory/contracts/generated/dummy/seats.delete.json";
 import seatsDoc from "@nd-factory/contracts/generated/dummy/seats.list.json";
+import seatsUpdateDoc from "@nd-factory/contracts/generated/dummy/seats.update.json";
 import teamDoc from "@nd-factory/contracts/generated/dummy/teams.get.json";
 import { act } from "react";
 import { useLocation } from "react-router";
@@ -15,13 +17,23 @@ import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.ts
 // R9 チーム（#28 の Task 19）。読み出しの値は生成した見本
 
 type Row = Record<string, unknown>;
-const TEAM = (teamDoc as { normal: { item: Row }[] }).normal[0]!.item;
+// 生成した見本の最初の正常例から、1 件（item）または一覧（items）を取り出す
+const normalItem = (doc: unknown): Row => (doc as { normal: { item: Row }[] }).normal[0]!.item;
+const normalItems = (doc: unknown): Row[] => (doc as { normal: { items: Row[] }[] }).normal[0]!.items;
+const TEAM = normalItem(teamDoc);
 const TEAM_ID = TEAM["team_id"] as string;
-const SEATS = (seatsDoc as { normal: { items: Row[] }[] }).normal[0]!.items;
-const INVITATIONS = (invitationsDoc as { normal: { items: Row[] }[] }).normal[0]!.items;
-const PROJECTS = (projectsDoc as { normal: { items: Row[] }[] }).normal[0]!.items;
-const TRANSFERS = (transfersDoc as { normal: { items: Row[] }[] }).normal[0]!.items;
+const SEATS = normalItems(seatsDoc);
+// 見本の席のうち、指定した役割の最初の席
+const seatWithRole = (role: string): Row => SEATS.find((s) => s["role"] === role)!;
+const INVITATIONS = normalItems(invitationsDoc);
+const PROJECTS = normalItems(projectsDoc);
+const TRANSFERS = normalItems(transfersDoc);
 const WAITING = TRANSFERS.find((t) => t["state"] === "waiting")!;
+// ダミーの失敗の見本（生成物）のうち、最後の持ち主の失敗。画面は、サーバーが返す形のとおりこの失敗を受ける
+type Failure = { ok: false; status: number; reason: string };
+const failureOf = (doc: unknown, reason: string): Failure => (doc as { failures: Failure[] }).failures.find((f) => f.reason === reason)!;
+const LAST_OWNER_DELETE = failureOf(seatsDeleteDoc, "last_owner");
+const LAST_OWNER_UPDATE = failureOf(seatsUpdateDoc, "last_owner");
 const INVITATION = "inv_01935b4e-7c2a-7d10-8f3e-00000000b201";
 const CREATED_TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a030";
 
@@ -87,29 +99,27 @@ const frameOf = (role: Role, reloadPlaces: () => void): FrameState => ({
 type Handler = (name: string, item: Row) => unknown;
 const list = (items: Row[]) => ({ ok: true, items, next_cursor: null });
 
+type Replies = Partial<Record<string, (item: Row) => unknown>>;
+
+// 呼ぶたびに新しい応答を作る（呼び出しの間で同じオブジェクトを使い回さない）
+const DEFAULT_REPLIES: Replies = {
+  "teams.get": () => ({ ok: true, item: TEAM }),
+  "seats.list": () => list(SEATS),
+  "invitations.list": () => list(INVITATIONS),
+  "projects.list": () => list(PROJECTS),
+  "project_transfers.list": () => list(TRANSFERS),
+  "teams.create": () => ({ ok: true, item: { team_id: CREATED_TEAM } }),
+  "invitations.accept": () => ({ ok: true, item: { team_id: TEAM_ID, invitation_id: INVITATION } }),
+};
+const FALLBACK_REPLY = () => ({ ok: true, item: {} });
+
 const handlerOf =
-  (over: Partial<Record<string, (item: Row) => unknown>> = {}): Handler =>
+  (over: Replies = {}): Handler =>
   (name, item) => {
     const own = over[name];
     if (own !== undefined) return own(item);
-    switch (name) {
-      case "teams.get":
-        return { ok: true, item: TEAM };
-      case "seats.list":
-        return list(SEATS);
-      case "invitations.list":
-        return list(INVITATIONS);
-      case "projects.list":
-        return list(PROJECTS);
-      case "project_transfers.list":
-        return list(TRANSFERS);
-      case "teams.create":
-        return { ok: true, item: { team_id: CREATED_TEAM } };
-      case "invitations.accept":
-        return { ok: true, item: { team_id: TEAM_ID, invitation_id: INVITATION } };
-      default:
-        return { ok: true, item: {} };
-    }
+    const byDefault = Object.hasOwn(DEFAULT_REPLIES, name) ? DEFAULT_REPLIES[name] : undefined;
+    return (byDefault ?? FALLBACK_REPLY)(item);
   };
 
 function Where() {
@@ -288,7 +298,7 @@ describe("チーム（R9）", () => {
   it("持ち主が役割を変えると、席の利用者・版・新しい役割を送る", async () => {
     const { host, named } = screen(handlerOf());
     await rowsReady(host);
-    const member = SEATS.find((s) => s["role"] === "member")!;
+    const member = seatWithRole("member");
     click(buttonNamed(seatRow(host, member["user_id"]), "持ち主にする"));
     await until(() => expect(named("seats.update")).toHaveLength(1));
     expect(named("seats.update")[0]!.item).toEqual({ team_id: TEAM_ID, user_id: member["user_id"], version: member["version"], role: "owner" });
@@ -298,7 +308,7 @@ describe("チーム（R9）", () => {
   it("外すは確認のダイアログを通し、理由の欄の値を送る。409 を受けると理由を出す", async () => {
     const { host, named } = screen(handlerOf({ "seats.delete": () => ({ ok: false, status: 409, reason: "state_mismatch" }) }));
     await rowsReady(host);
-    const member = SEATS.find((s) => s["role"] === "member")!;
+    const member = seatWithRole("member");
     click(buttonNamed(seatRow(host, member["user_id"]), "外す"));
     expect(dialog(host)?.textContent).toContain("席を外しますか");
     type(dialog(host)?.querySelector("textarea"), "退職のため");
@@ -306,6 +316,51 @@ describe("チーム（R9）", () => {
     await until(() => expect(named("seats.delete")).toHaveLength(1));
     expect(named("seats.delete")[0]!.item).toEqual({ team_id: TEAM_ID, user_id: member["user_id"], version: member["version"], reason: "退職のため" });
     await until(() => expect(host.querySelector('[data-part="note"][role="alert"]')).not.toBeNull());
+  });
+
+  // 最後の持ち主の失敗（409 last_owner）は、理由と次にすることを 1 つの文で出す。外すでもメンバーにするでも同じ文で、
+  // 状態の食い違い（409 state_mismatch）の文にも、表に無い理由の汎用の文にもならない
+  describe("最後の持ち主の失敗", () => {
+    const LAST_OWNER_NOTE = "チームの持ち主が 0 人になるため、操作できません。先に別の人を持ち主にしてください";
+    const noteOf = (host: HTMLElement) => host.querySelector('[data-part="note"][role="alert"]')?.textContent;
+
+    it("見本は、2 操作とも 409 last_owner である", () => {
+      expect(LAST_OWNER_DELETE).toEqual({ ok: false, status: 409, reason: "last_owner" });
+      expect(LAST_OWNER_UPDATE).toEqual({ ok: false, status: 409, reason: "last_owner" });
+    });
+
+    it("外すを確認の後に送ると、専用の文を出す", async () => {
+      const { host, named } = screen(handlerOf({ "seats.delete": () => LAST_OWNER_DELETE }));
+      await rowsReady(host);
+      const owner = seatWithRole("owner");
+      click(buttonNamed(seatRow(host, owner["user_id"]), "外す"));
+      type(dialog(host)?.querySelector("textarea"), "退職のため");
+      click(dialogButton(host, "外す"));
+      await until(() => expect(named("seats.delete")).toHaveLength(1));
+      await until(() => expect(noteOf(host)).toBe(LAST_OWNER_NOTE));
+    });
+
+    it("メンバーにするを押すと、外すと同じ専用の文を出す", async () => {
+      const { host, named } = screen(handlerOf({ "seats.update": () => LAST_OWNER_UPDATE }));
+      await rowsReady(host);
+      const owner = seatWithRole("owner");
+      click(buttonNamed(seatRow(host, owner["user_id"]), "メンバーにする"));
+      await until(() => expect(named("seats.update")).toHaveLength(1));
+      expect(named("seats.update")[0]!.item).toMatchObject({ user_id: owner["user_id"], role: "member" });
+      await until(() => expect(noteOf(host)).toBe(LAST_OWNER_NOTE));
+    });
+
+    it("文は、理由（持ち主が 0 人になる）と次にすること（先に別の人を持ち主にする）の両方を含み、状態の食い違いの文と汎用の文ではない", async () => {
+      const { host } = screen(handlerOf({ "seats.update": () => LAST_OWNER_UPDATE }));
+      await rowsReady(host);
+      const owner = seatWithRole("owner");
+      click(buttonNamed(seatRow(host, owner["user_id"]), "メンバーにする"));
+      await until(() => expect(noteOf(host)).toBeDefined());
+      expect(noteOf(host)).toContain("持ち主が 0 人になる");
+      expect(noteOf(host)).toContain("先に別の人を持ち主にして");
+      expect(noteOf(host)).not.toBe("状態が変わりました");
+      expect(noteOf(host)).not.toBe("処理できませんでした");
+    });
   });
 
   it("人を招くダイアログで、メールの形でない値は入力欄の文言を出し、送らない。直すと送る", async () => {
@@ -391,7 +446,7 @@ describe("チーム（R9）", () => {
     const { host, named } = screen(handlerOf());
     await rowsReady(host);
     net.online = false;
-    const member = SEATS.find((s) => s["role"] === "member")!;
+    const member = seatWithRole("member");
     click(buttonNamed(seatRow(host, member["user_id"]), "持ち主にする"));
     await until(() => expect(host.textContent).toContain("つながると使えます"));
     expect(named("seats.update")).toHaveLength(0);

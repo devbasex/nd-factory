@@ -3,7 +3,7 @@ import { idOf } from "../ids.ts";
 import { okItem } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { at, version } from "./fields.ts";
-import { IDEMPOTENT, ownedBy } from "./marks.ts";
+import { IDEMPOTENT, ownedBy, SYNC_OUTBOUND } from "./marks.ts";
 import { SAMPLE_SELF_ID } from "./organizers.ts";
 
 // F1・F2: サインイン・利用者・IdP のログインの組（受け持つ子 #4）。
@@ -82,8 +82,10 @@ export const USER_OPERATIONS = [
   human("login_links.create", ["F1"], "users.get", IDEMPOTENT),
   // 交換のアイテムが認可コードを含む
   human("logins.create", ["F1"], "users.get", { ...IDEMPOTENT, secretInput: true }),
-  human("logins.delete", ["F1"], "users.get", IDEMPOTENT, {
+  // ログインを外す処理の中で Cognito を呼ぶ（要求の中で外へ働きかける）
+  human("logins.delete", ["F1"], "users.get", { ...IDEMPOTENT, ...SYNC_OUTBOUND }, {
     item: LOGIN_DELETE_ITEM,
+    sameTarget: ["idp", "subject"],
     resultOnlyField: "result_only",
     // 別のログインの連携の解除の予約がある（結果の分からない解除を含む）か、同じログインの連携を別の要求が解除している最中のため、
     // Cognito を呼ばずに終わった。解除は確定していない（#106 の受け入れ条件 2）

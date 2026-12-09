@@ -58,6 +58,9 @@ export type OperationExamples = {
   refusals?: Record<string, string>;
 };
 
+// 同じ対象の決まり。同じ対象を見分ける、アイテムの最上位の項目の名前の並びか、冪等キーを除いたアイテムの全体で比べる "item"
+export type SameTarget = readonly [string, ...string[]] | "item";
+
 // defineOperation へ渡す値。既定を持つ項目は省ける
 export type OperationInput<N extends string, I extends Shape, R extends ResultShape> = {
   name: N;
@@ -70,6 +73,8 @@ export type OperationInput<N extends string, I extends Shape, R extends ResultSh
   ownerOnly?: boolean;
   allOrNothing?: { maxItems: number } | null;
   idempotencyKey?: boolean;
+  // 読む操作と形の未定の操作は省くと "item"。形の決まった書く操作は省けない（resolveSameTarget）
+  sameTarget?: SameTarget;
   resultOnlyField?: string | null;
   onceOnly?: readonly string[];
   item: I;
@@ -79,6 +84,7 @@ export type OperationInput<N extends string, I extends Shape, R extends ResultSh
   targetId?: string | null;
   rowId?: string | null;
   secretInput?: boolean;
+  syncOutbound?: boolean;
   reasons?: readonly ReasonDef[];
   auditKeys?: readonly string[];
   order?: string | null;
@@ -102,6 +108,8 @@ export type OperationDef<N extends string = string, I extends Shape = Shape, R e
   readonly ownerOnly: boolean;
   readonly allOrNothing: { readonly maxItems: number } | null;
   readonly idempotencyKey: boolean;
+  // 同じ対象の決まり。1 つの要求の中の 2 つのアイテムが同じ対象を指すかを、この値で見分ける
+  readonly sameTarget: SameTarget;
   // 結果の照会（保存済みの結果を知るためだけの送り直し）を表すアイテムの項目の名前。持たない操作は null。
   // この項目はアイテムのフィンガープリントに入れないため、1 回目の要求と照会は同じ冪等キーの行に当たる
   readonly resultOnlyField: string | null;
@@ -122,6 +130,10 @@ export type OperationDef<N extends string = string, I extends Shape = Shape, R e
   // アイテムに秘密の値か認可の情報（持ち込みのキー・送信先の値・認可コードなど）を含む操作か。
   // ダミーの再送の記録（dummyReplayOf）は、この印によらず、どの操作の記録も呼び手が端末の暗号化（apps/web の offline/crypto.ts の seal）を通してだけ残す
   readonly secretInput: boolean;
+  // 要求の処理の中で、このサービスの表の外にあるサービス（Cognito など）を呼び、取り消せない変化を起こす操作か（logins.delete・notification_targets.test）。
+  // 真の操作だけがハンドラーから要求元の照らし（HandlerContext.checkRequester）を呼べる。真の操作の確定しなかった借りは、
+  // 借りの期限の後でも中身の違う送り直しで取り直さない（docs/design/api.md の「冪等キー」）。読む操作は持たない
+  readonly syncOutbound: boolean;
   readonly reasons: readonly ReasonDef[];
   readonly auditKeys: readonly string[];
   readonly order: string | null;
@@ -150,7 +162,7 @@ function fail(name: string, why: string): never {
   throw new OperationDefinitionError(`${name}: ${why}`);
 }
 
-function checkReasons(name: string, reasons: readonly ReasonDef[]): void {
+function checkReasons({ name, reasons }: Pick<OperationDef, "name" | "reasons">): void {
   const common = new Set<string>(ITEM_REASONS.map((r) => r.code));
   const seen = new Set<string>();
   for (const r of reasons) {
@@ -179,7 +191,7 @@ const FAILURE_KEYS = ["status", "reason", "fields"] as const;
 // 封筒のキーは docs/design/api.md の「本文は配列」に合わせる。list の操作は ok・items・next_cursor、ほかは ok・item。
 // 受け口 user は封筒をこのキーだけにする。受け口 user でない経路は応答に足す値を文書が持つ（runner の answers.list の delivered_seqs など）ため、
 // 決まったキーを必ず持ち、失敗の要素のキーを持たないことだけを照らす
-function checkResult(name: string, verb: string, endpoint: Endpoint, result: ResultShape): void {
+function checkResult({ name, verb, endpoint, result }: Pick<OperationDef, "name" | "verb" | "endpoint" | "result">): void {
   if (isPending(result)) return;
   if (!(result instanceof z.ZodObject)) fail(name, "成功の結果は okItem・okList の封筒で書く");
   const shape: Record<string, unknown> = result.shape;
@@ -255,7 +267,7 @@ export function isStringIdAt(schema: z.ZodType, segments: readonly string[]): bo
 }
 
 // 1 回だけ返す値の場所は冪等の鍵を持つ操作だけが持ち、2 回目に null へ替えても結果の形に合うよう、場所の形が null を受ける
-function checkOnceOnly(name: string, idempotencyKey: boolean, result: ResultShape, paths: readonly string[]): void {
+function checkOnceOnly({ name, idempotencyKey, result, onceOnly: paths }: Pick<OperationDef, "name" | "idempotencyKey" | "result" | "onceOnly">): void {
   if (paths.length === 0) return;
   if (!idempotencyKey) fail(name, "1 回だけ返す値の場所は冪等の鍵を持つ操作だけが持つ");
   if (new Set(paths).size !== paths.length) fail(name, "1 回だけ返す値の場所が重なる");
@@ -438,14 +450,19 @@ export function afterPathOf(target: string): AfterPath | null {
   return { side: m[1] === "item" ? "item" : "result", field: m[2] ?? "" };
 }
 
+// 配列でないオブジェクトならそれを、そうでなければ null を返す
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
 function stringAt(value: unknown, field: string): string | null {
-  const v = value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>)[field] : undefined;
+  const v = asRecord(value)?.[field];
   return typeof v === "string" ? v : null;
 }
 
 // 成功の結果（か 1 件の読み出しの結果）の item の、その項目の文字列の値
 export function resultItemFieldOf(result: unknown, field: string): string | null {
-  const item = result !== null && typeof result === "object" && !Array.isArray(result) ? (result as Record<string, unknown>)["item"] : undefined;
+  const item = asRecord(result)?.["item"];
   return stringAt(item, field);
 }
 
@@ -481,7 +498,7 @@ export function createdIdsOf(
   return { made: byField, seen: byField };
 }
 
-function checkFields(name: string, fields: FieldsShape | null): void {
+function checkFields({ name, fields }: Pick<OperationDef, "name" | "fields">): void {
   if (fields === null) return;
   if (!isFieldsShape(fields)) fail(name, "入力欄の形は strictObject か、strictObject だけの判別つきの union で書く");
   if (hasRefinement(fields)) fail(name, "入力欄の形に refinement（refine・superRefine）を使わない。入力欄どうしの条件は判別つきの union の枝で書く");
@@ -502,7 +519,7 @@ function checkFields(name: string, fields: FieldsShape | null): void {
 
 // 反映先の項目が、item.<項目> なら入力アイテムに、result.item.<項目> なら成功結果の item にあり、判別値の項目が入力欄の判別の鍵であるかを照らす。
 // 反映先の欄に誤って貼った秘密の値や実際の端点を生成のログに出さないため、診断には欄の値を載せず、反映先の位置と違反の種類だけを書く
-function checkAfter(name: string, access: Access, item: Shape, result: ResultShape, fields: FieldsShape | null, after: readonly AfterTarget[]): void {
+function checkAfter({ name, access, item, result, fields, after }: Pick<OperationDef, "name" | "access" | "item" | "result" | "fields" | "after">): void {
   if (after.length === 0) return;
   if (access === "read") fail(name, "読む操作は書いた後の反映先を持たない");
   after.forEach((a, index) => {
@@ -533,7 +550,7 @@ const TARGET_ID = new RegExp(`^${SEGMENT}$`);
 
 // 対象自身の ID の項目は、一覧でない読む操作だけが持ち、アイテムと結果の item の両方にある。
 // 誤って貼った秘密の値を生成のログに出さないため、診断には targetId の値を載せず、操作の名前と理由だけを書く
-function checkTargetId(name: string, access: Access, verb: string, item: Shape, result: ResultShape, targetId: string | null): void {
+function checkTargetId({ name, access, verb, item, result, targetId }: Pick<OperationDef, "name" | "access" | "verb" | "item" | "result" | "targetId">): void {
   if (targetId === null) return;
   if (access !== "read" || verb === "list") fail(name, "対象自身の ID の項目は、一覧でない読む操作だけが持つ");
   if (!TARGET_ID.test(targetId)) fail(name, "対象自身の ID の項目の名前の形が違う");
@@ -553,7 +570,7 @@ function checkRowId(op: OperationDef): void {
 }
 
 // 見本の種類を照らす。役割別は持ち主とメンバーの両方、プロジェクト別は一覧だけ、書いた後は読む操作だけが持つ
-function checkExampleKinds(name: string, access: Access, verb: string, examples: OperationExamples | null): void {
+function checkExampleKinds({ name, access, verb, examples }: Pick<OperationDef, "name" | "access" | "verb" | "examples">): void {
   if (examples === null) return;
   if (examples.byRole !== undefined && !(Array.isArray(examples.byRole.owner) && Array.isArray(examples.byRole.member))) {
     fail(name, "役割別の見本は owner と member の両方を配列で持つ");
@@ -596,86 +613,126 @@ export function refusalOf(op: Pick<OperationDef, "after">, refusals: Readonly<Re
   return null;
 }
 
+const FIELD_NAME = /^[a-z0-9_]+$/;
+
+// アイテムの形の枝。z.object ならその 1 つ、z.union か z.discriminatedUnion ならその選択肢。
+// 選択肢に z.object でないものがあれば、項目の有無を読めないため null
+function itemBranchesOf(item: z.ZodType): z.ZodObject[] | null {
+  const options: unknown[] = item instanceof z.ZodObject ? [item] : item instanceof z.ZodUnion || item instanceof z.ZodDiscriminatedUnion ? [...item.options] : [];
+  if (options.length === 0 || !options.every((o) => o instanceof z.ZodObject)) return null;
+  return options as z.ZodObject[];
+}
+
+// 定義に入れる同じ対象の決まり。違反は操作の名前と違反の種類だけを診断に出し、項目の名前を載せない
+// （誤って貼った値を CI のログに残さない）
+export function resolveSameTarget(name: string, access: Access, item: Shape, given: SameTarget | undefined): SameTarget {
+  if (isPending(item)) {
+    if (given !== undefined && given !== "item") fail(name, "形の未定の操作は同じ対象の決まりに項目の並びを持たない");
+    return "item";
+  }
+  if (access === "read") {
+    if (given !== undefined && given !== "item") fail(name, "読む操作は同じ対象の決まりに項目の並びを持たない（\"item\" だけ）");
+    return "item";
+  }
+  if (given === undefined) fail(name, "形の決まった書く操作が同じ対象の決まりを持たない");
+  const branches = itemBranchesOf(item);
+  if (given === "item") {
+    if (branches?.some((b) => Object.hasOwn(b.shape, "version")) === true) fail(name, "アイテムが照合の値 version を持つ操作は同じ対象の決まりを \"item\" にしない");
+    return given;
+  }
+  if (given.length === 0) fail(name, "同じ対象の決まりの並びが空");
+  if (new Set(given).size !== given.length) fail(name, "同じ対象の決まりの並びに同じ名前が 2 回ある");
+  if (!given.every((f) => FIELD_NAME.test(f))) fail(name, "同じ対象の決まりの並びの名前の形が違う");
+  if (given.includes("idempotency_key")) fail(name, "同じ対象の決まりの並びに冪等キーを置かない");
+  if (branches === null) fail(name, "同じ対象の決まりの並びを照らせない。アイテムの形の枝はオブジェクトだけにする");
+  if (!branches.every((b) => given.every((f) => Object.hasOwn(b.shape, f)))) fail(name, "同じ対象の決まりの並びの名前が、アイテムの形に無い枝がある");
+  return given;
+}
+
+// 定義の印どうしを照らす。受け口と機能・読む操作が持てない印・全部か無かの上限・人だけの操作・委任・並び
+type MarkFields = "name" | "verb" | "endpoint" | "features" | "access" | "humanOnly" | "mcpRead" | "delegationKind" | "allOrNothing" | "idempotencyKey" | "syncOutbound" | "order";
+function checkMarks(op: Pick<OperationDef, MarkFields>): void {
+  if (op.endpoint === "user" && op.features.length === 0) fail(op.name, "受け口 user の操作は機能を 1 つ以上持つ");
+  if (op.endpoint !== "user" && op.features.length > 0) fail(op.name, "受け口 user でない操作は機能を持たない");
+  if (op.access === "read" && op.idempotencyKey) fail(op.name, "読む操作は冪等の鍵を持たない");
+  if (op.access === "read" && op.allOrNothing !== null) fail(op.name, "読む操作は全部か無かを持たない");
+  if (op.access === "read" && op.syncOutbound) fail(op.name, "読む操作は外へ働きかける印を持たない");
+  if (op.allOrNothing !== null) {
+    const max = op.allOrNothing.maxItems;
+    if (!Number.isInteger(max) || max < 1 || max > MAX_ITEMS) fail(op.name, `全部か無かの上限は 1〜${MAX_ITEMS} の整数: ${max}`);
+  }
+  if (op.humanOnly === "always" && op.mcpRead === null) fail(op.name, "人だけの操作は読み出しの道具を持つ");
+  if (op.humanOnly === "never" && op.mcpRead !== null) fail(op.name, "人だけでない操作は読み出しの道具を持たない");
+  const needsDelegation = op.endpoint === "user" && op.humanOnly !== "always";
+  if (needsDelegation && op.delegationKind === null) fail(op.name, "委任から呼べる操作は委任の種類を持つ");
+  if (!needsDelegation && op.delegationKind !== null) fail(op.name, "委任から呼べない操作は委任の種類を持たない");
+  if (op.verb !== "list" && op.order !== null) fail(op.name, "並びは list の操作だけが持つ");
+}
+
 // 結果の照会の項目は冪等キーを持つ操作だけが持ち、アイテムの形にある。診断には項目の名前の値を載せない
-function checkResultOnlyField(name: string, idempotencyKey: boolean, item: Shape, field: string | null): void {
+function checkResultOnlyField({ name, idempotencyKey, item, resultOnlyField: field }: Pick<OperationDef, "name" | "idempotencyKey" | "item" | "resultOnlyField">): void {
   if (field === null) return;
   if (!idempotencyKey) fail(name, "結果の照会の項目は冪等キーを持つ操作だけが持つ");
   if (!isPending(item) && schemasAt(item, [field]).length === 0) fail(name, "結果の照会の項目がアイテムに無い");
 }
 
+// 定義の項目のうち、sameTarget より前に並ぶものと後に並ぶもの。sameTarget は検査の後に resolveSameTarget で決めるため、
+// 既定の値を埋めた中間の値は sameTarget を除いて組み、定義はこの 2 つの間へ sameTarget を挟んで鍵の順を保つ
+type HeadFields = "name" | "entity" | "verb" | "endpoint" | "route" | "features" | "access" | "humanOnly" | "mcpRead" | "delegationKind" | "ownerOnly" | "allOrNothing" | "idempotencyKey";
+type TailFields = Exclude<keyof OperationDef, HeadFields | "sameTarget">;
+
 // 印を照らし、HTTP の経路と既定の値を足した定義を返す。印が食い違えば投げる（モジュールの読み込みで落ちる）
 export function defineOperation<N extends string, I extends Shape, R extends ResultShape>(def: OperationInput<N, I, R>): OperationDef<N, I, R> {
   const endpoint = def.endpoint ?? "user";
   const { entity, verb, route } = splitName(def.name, endpoint);
-  const features = def.features ?? [];
-  const humanOnly = def.humanOnly ?? "never";
-  const mcpRead = def.mcpRead ?? null;
-  const delegationKind = def.delegationKind ?? null;
-  const allOrNothing = def.allOrNothing ?? null;
-  const idempotencyKey = def.idempotencyKey ?? false;
-  const resultOnlyField = def.resultOnlyField ?? null;
-  const order = def.order ?? null;
-  const reasons = def.reasons ?? [];
-  const onceOnly = def.onceOnly ?? [];
-  const fields = def.fields ?? null;
-  const after = def.after ?? [];
-  const targetId = def.targetId ?? null;
-  const rowId = def.rowId ?? null;
-  const examples = def.examples ?? null;
-
-  if (endpoint === "user" && features.length === 0) fail(def.name, "受け口 user の操作は機能を 1 つ以上持つ");
-  if (endpoint !== "user" && features.length > 0) fail(def.name, "受け口 user でない操作は機能を持たない");
-  if (def.access === "read" && idempotencyKey) fail(def.name, "読む操作は冪等の鍵を持たない");
-  if (def.access === "read" && allOrNothing !== null) fail(def.name, "読む操作は全部か無かを持たない");
-  if (allOrNothing !== null) {
-    const max = allOrNothing.maxItems;
-    if (!Number.isInteger(max) || max < 1 || max > MAX_ITEMS) fail(def.name, `全部か無かの上限は 1〜${MAX_ITEMS} の整数: ${max}`);
-  }
-  if (humanOnly === "always" && mcpRead === null) fail(def.name, "人だけの操作は読み出しの道具を持つ");
-  if (humanOnly === "never" && mcpRead !== null) fail(def.name, "人だけでない操作は読み出しの道具を持たない");
-  const needsDelegation = endpoint === "user" && humanOnly !== "always";
-  if (needsDelegation && delegationKind === null) fail(def.name, "委任から呼べる操作は委任の種類を持つ");
-  if (!needsDelegation && delegationKind !== null) fail(def.name, "委任から呼べない操作は委任の種類を持たない");
-  if (verb !== "list" && order !== null) fail(def.name, "並びは list の操作だけが持つ");
-  checkReasons(def.name, reasons);
-  checkResult(def.name, verb, endpoint, def.result);
-  checkOnceOnly(def.name, idempotencyKey, def.result, onceOnly);
-  checkResultOnlyField(def.name, idempotencyKey, def.item, resultOnlyField);
-  checkFields(def.name, fields);
-  checkAfter(def.name, def.access, def.item, def.result, fields, after);
-  checkTargetId(def.name, def.access, verb, def.item, def.result, targetId);
-  checkExampleKinds(def.name, def.access, verb, examples);
-
-  const built: OperationDef<N, I, R> = {
+  const head: Pick<OperationDef<N, I, R>, HeadFields> = {
     name: def.name,
     entity,
     verb,
     endpoint,
     route,
-    features,
+    features: def.features ?? [],
     access: def.access,
-    humanOnly,
-    mcpRead,
-    delegationKind,
+    humanOnly: def.humanOnly ?? "never",
+    mcpRead: def.mcpRead ?? null,
+    delegationKind: def.delegationKind ?? null,
     ownerOnly: def.ownerOnly ?? false,
-    allOrNothing,
-    idempotencyKey,
-    resultOnlyField,
-    onceOnly,
+    allOrNothing: def.allOrNothing ?? null,
+    idempotencyKey: def.idempotencyKey ?? false,
+  };
+  const tail: Pick<OperationDef<N, I, R>, TailFields> = {
+    resultOnlyField: def.resultOnlyField ?? null,
+    onceOnly: def.onceOnly ?? [],
     item: def.item,
     result: def.result,
-    fields,
-    after,
-    targetId,
-    rowId,
+    fields: def.fields ?? null,
+    after: def.after ?? [],
+    targetId: def.targetId ?? null,
+    rowId: def.rowId ?? null,
     secretInput: def.secretInput ?? false,
-    reasons,
+    syncOutbound: def.syncOutbound ?? false,
+    reasons: def.reasons ?? [],
     auditKeys: def.auditKeys ?? [],
-    order,
-    examples,
+    order: def.order ?? null,
+    examples: def.examples ?? null,
     description_en: def.description_en ?? `${verb} ${entity}`,
     owner: def.owner,
   };
+  // 既定の値を埋めた中間の値。各検査はここから必要な項目だけを読む
+  const filled = { ...head, ...tail };
+
+  checkMarks(filled);
+  checkReasons(filled);
+  checkResult(filled);
+  checkOnceOnly(filled);
+  checkResultOnlyField(filled);
+  checkFields(filled);
+  checkAfter(filled);
+  checkTargetId(filled);
+  checkExampleKinds(filled);
+  const sameTarget = resolveSameTarget(filled.name, filled.access, filled.item, def.sameTarget);
+
+  const built: OperationDef<N, I, R> = { ...head, sameTarget, ...tail };
   checkRowId(built);
   checkRefusals(built);
   return built;
