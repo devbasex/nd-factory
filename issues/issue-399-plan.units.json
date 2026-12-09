@@ -1,0 +1,564 @@
+{
+  "version": 1,
+  "issues": [
+    399
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "今の委任の判定と伏せ字の振る舞いを退行テストで縛る",
+      "files": [
+        "packages/core/test/authorize.test.ts",
+        "packages/core/test/redact.test.ts"
+      ],
+      "lines": 80,
+      "criteria": [
+        "399:9"
+      ],
+      "after": []
+    },
+    {
+      "id": "T2",
+      "title": "remote.md の API・データ・画面・不変条件を全体の設計の文書へ移す",
+      "files": [
+        "docs/design/overview.md",
+        "docs/design/api.md",
+        "docs/design/data.md",
+        "docs/design/screens.md",
+        "docs/design/detail.md",
+        "docs/design/remote.md"
+      ],
+      "lines": 520,
+      "criteria": [],
+      "after": []
+    },
+    {
+      "id": "T3",
+      "title": "手元の会話の操作・ブリッジのルート・db-local の行の形を形の正本に足す",
+      "files": [
+        "packages/contracts/src/operation.ts",
+        "packages/contracts/src/ids.ts",
+        "packages/contracts/src/tokens.ts",
+        "packages/contracts/src/tables.ts",
+        "packages/contracts/src/rows/local.ts",
+        "packages/contracts/src/operations/local.ts",
+        "packages/contracts/src/operations/bridge-endpoint.ts",
+        "packages/contracts/src/operations/index.ts",
+        "packages/contracts/test/local-operations.test.ts",
+        "packages/core/src/db.ts",
+        "packages/core/src/audit.ts",
+        "packages/contracts/generated/openapi.json",
+        "packages/contracts/generated/operations.schema.json",
+        "packages/contracts/generated/mcp-tools.json",
+        "packages/contracts/generated/reasons.json",
+        "packages/contracts/generated/routes.json",
+        "packages/contracts/generated/input-fields.md",
+        "packages/contracts/generated/dummy/local_machines.list.json",
+        "packages/contracts/generated/dummy/local_machines.create.json",
+        "packages/contracts/generated/dummy/local_machines.delete.json",
+        "packages/contracts/generated/dummy/local_sessions.list.json",
+        "packages/contracts/generated/dummy/local_messages.list.json"
+      ],
+      "lines": 480,
+      "criteria": [],
+      "after": []
+    },
+    {
+      "id": "T4",
+      "title": "文の中の秘密の形だけを伏せ字にする",
+      "files": [
+        "packages/contracts/data/secret-shapes.json",
+        "packages/core/src/redact.ts",
+        "packages/core/test/redact.test.ts"
+      ],
+      "lines": 180,
+      "criteria": [
+        "399:7"
+      ],
+      "after": [
+        "T1"
+      ]
+    },
+    {
+      "id": "T5",
+      "title": "DPoP の proof を作り、要求を判定の表の順に照合する",
+      "files": [
+        "packages/core/package.json",
+        "packages/core/src/auth/dpop.ts",
+        "packages/core/test/dpop.test.ts",
+        "package-lock.json"
+      ],
+      "lines": 520,
+      "criteria": [
+        "399:6"
+      ],
+      "after": []
+    },
+    {
+      "id": "T6",
+      "title": "範囲が空の委任を手元の会話の 3 つの読み出しの外で拒む",
+      "files": [
+        "packages/contracts/src/rows/users.ts",
+        "packages/contracts/src/operations/delegations.ts",
+        "packages/core/src/auth/authenticate.ts",
+        "packages/core/src/authorize.ts",
+        "packages/core/test/authorize.test.ts",
+        "packages/contracts/generated/openapi.json",
+        "packages/contracts/generated/operations.schema.json",
+        "packages/contracts/generated/input-fields.md",
+        "packages/contracts/generated/dummy/delegations.create.json",
+        "packages/contracts/generated/dummy/delegations.list.json"
+      ],
+      "lines": 200,
+      "criteria": [
+        "399:5"
+      ],
+      "after": [
+        "T1",
+        "T3"
+      ]
+    },
+    {
+      "id": "T7",
+      "title": "本人がマシンを登録し、一覧を読み、外す",
+      "files": [
+        "apps/api/src/modules/local/index.ts",
+        "apps/api/src/modules/local/visibility.ts",
+        "apps/api/src/modules/local/machines.ts",
+        "apps/api/src/modules/local/rows.ts",
+        "apps/api/src/entries/api-fn.ts",
+        "apps/api/test/modules/local.test.ts"
+      ],
+      "lines": 520,
+      "criteria": [
+        "399:1",
+        "399:5"
+      ],
+      "after": [
+        "T3",
+        "T6"
+      ]
+    },
+    {
+      "id": "T8",
+      "title": "本人が手元の会話と会話の項目を読む",
+      "files": [
+        "apps/api/src/modules/local/reads.ts",
+        "apps/api/src/modules/local/index.ts",
+        "apps/api/test/modules/local.test.ts"
+      ],
+      "lines": 330,
+      "criteria": [
+        "399:4",
+        "399:5"
+      ],
+      "after": [
+        "T7"
+      ]
+    },
+    {
+      "id": "T9",
+      "title": "ブリッジの要求を照合し、ハートビートを受ける",
+      "files": [
+        "apps/api/src/modules/local/bridge-auth.ts",
+        "apps/api/src/modules/local/bridge-routes.ts",
+        "apps/api/src/modules/local/rows.ts",
+        "apps/api/src/modules/local/index.ts",
+        "apps/api/src/entries/api-fn.ts",
+        "apps/api/test/modules/local.test.ts"
+      ],
+      "lines": 450,
+      "criteria": [
+        "399:1",
+        "399:6"
+      ],
+      "after": [
+        "T5",
+        "T8"
+      ]
+    },
+    {
+      "id": "T10",
+      "title": "ブリッジが送った会話の項目を受け取って保存する",
+      "files": [
+        "apps/api/src/modules/local/accept.ts",
+        "apps/api/src/modules/local/bridge-routes.ts",
+        "apps/api/test/modules/local.test.ts"
+      ],
+      "lines": 300,
+      "criteria": [
+        "399:2",
+        "399:7"
+      ],
+      "after": [
+        "T4",
+        "T9"
+      ]
+    },
+    {
+      "id": "T11",
+      "title": "外したブリッジの分を定期ジョブで消す",
+      "files": [
+        "apps/api/src/entries/scheduled-fn.ts",
+        "apps/api/test/scheduled-fn.test.ts"
+      ],
+      "lines": 260,
+      "criteria": [],
+      "after": [
+        "T3"
+      ]
+    },
+    {
+      "id": "T12",
+      "title": "ブリッジの鍵を作り、登録して最初のハートビートを送る",
+      "files": [
+        "apps/bridge/package.json",
+        "apps/bridge/tsconfig.json",
+        "apps/bridge/src/main.ts",
+        "apps/bridge/src/config.ts",
+        "apps/bridge/src/keys.ts",
+        "apps/bridge/src/register.ts",
+        "apps/bridge/src/client.ts",
+        "apps/bridge/scripts/bundle.ts",
+        "apps/bridge/test/config.test.ts",
+        "apps/bridge/test/register.test.ts",
+        "apps/bridge/test/client.test.ts",
+        "package-lock.json"
+      ],
+      "lines": 600,
+      "criteria": [
+        "399:1"
+      ],
+      "after": [
+        "T3",
+        "T5"
+      ]
+    },
+    {
+      "id": "T13",
+      "title": "ブリッジがオーガナイザーの会話を読み、伏せ字にして 1 本ずつ送る",
+      "files": [
+        "apps/bridge/src/run.ts",
+        "apps/bridge/src/ndf.ts",
+        "apps/bridge/src/convert.ts",
+        "apps/bridge/src/main.ts",
+        "apps/bridge/test/run.test.ts",
+        "apps/bridge/test/convert.test.ts",
+        "apps/bridge/test/fake-ndf.mjs"
+      ],
+      "lines": 600,
+      "criteria": [
+        "399:2",
+        "399:7",
+        "399:8"
+      ],
+      "after": [
+        "T4",
+        "T12"
+      ]
+    },
+    {
+      "id": "T14",
+      "title": "表 local・受け口 bridge の経路・定期ジョブ・配布物をスタックに足す",
+      "files": [
+        "infra/lib/api-routes.ts",
+        "infra/lib/app-stack.ts",
+        "infra/lib/naming.ts",
+        "infra/test/api-routes.test.ts",
+        "infra/test/app-stack.test.ts",
+        "infra/test/scheduled.test.ts",
+        "package.json"
+      ],
+      "lines": 350,
+      "criteria": [],
+      "after": [
+        "T3",
+        "T11",
+        "T12"
+      ]
+    },
+    {
+      "id": "T15",
+      "title": "R17 で手元の会話を開き、2 秒ごとに読んで末尾に足す",
+      "files": [
+        "apps/web/scripts/build-route-operations.ts",
+        "apps/web/src/routes/route-table.ts",
+        "apps/web/src/routes/route-operations.generated.ts",
+        "apps/web/src/routes/router.tsx",
+        "apps/web/src/app/compose.ts",
+        "apps/web/src/screens/conversation.tsx",
+        "apps/web/src/screens/local-session.tsx",
+        "apps/web/src/offline/snapshot-kinds.ts",
+        "apps/web/src/i18n/ja.json",
+        "apps/web/src/i18n/en.json",
+        "apps/web/test/route-table.test.ts",
+        "apps/web/e2e/routes.spec.ts",
+        "apps/web/e2e/local-machines.spec.ts"
+      ],
+      "lines": 650,
+      "criteria": [
+        "399:3",
+        "399:4",
+        "399:9"
+      ],
+      "after": [
+        "T3"
+      ]
+    },
+    {
+      "id": "T16",
+      "title": "R14 でマシンを登録して外し、R2 にマシンとオーガナイザーの行を出す",
+      "files": [
+        "apps/web/src/screens/organizers.tsx",
+        "apps/web/src/screens/me.tsx",
+        "apps/web/src/app/compose.ts",
+        "apps/web/src/i18n/ja.json",
+        "apps/web/src/i18n/en.json",
+        "apps/web/test/me-screen.test.tsx",
+        "apps/web/e2e/local-machines.spec.ts"
+      ],
+      "lines": 600,
+      "criteria": [
+        "399:1",
+        "399:5"
+      ],
+      "after": [
+        "T15"
+      ]
+    },
+    {
+      "id": "T17",
+      "title": "NDF の版を上げ、ブリッジの使う NDF のコマンドを契約の照合に足す",
+      "files": [
+        "ndf-pin.json",
+        "packages/contracts/data/ndf-contract-use.json",
+        "apps/bridge/test/fake-ndf.mjs"
+      ],
+      "lines": 60,
+      "criteria": [
+        "399:8"
+      ],
+      "after": [
+        "T13"
+      ]
+    }
+  ],
+  "units": [
+    {
+      "name": "今の振る舞いの退行テスト",
+      "tasks": [
+        "T1"
+      ],
+      "after": []
+    },
+    {
+      "name": "全体の設計の文書へ移す",
+      "tasks": [
+        "T2"
+      ],
+      "after": []
+    },
+    {
+      "name": "形の正本",
+      "tasks": [
+        "T3"
+      ],
+      "after": []
+    },
+    {
+      "name": "文の伏せ字",
+      "tasks": [
+        "T4"
+      ],
+      "after": [
+        {
+          "unit": "今の振る舞いの退行テスト",
+          "reason": "同じ redact.test.ts に、退行テストの後ろへ文の伏せ字のテストを足す"
+        }
+      ]
+    },
+    {
+      "name": "DPoP の部品",
+      "tasks": [
+        "T5"
+      ],
+      "after": []
+    },
+    {
+      "name": "範囲が空の委任",
+      "tasks": [
+        "T6"
+      ],
+      "after": [
+        {
+          "unit": "今の振る舞いの退行テスト",
+          "reason": "同じ authorize.test.ts を触り、範囲が空でない委任の今の判定を退行テストで縛った後に判定を足す"
+        },
+        {
+          "unit": "形の正本",
+          "reason": "判定が operations/local.ts の LOCAL_READ_OPERATIONS を読み、同じ生成物を作り直す"
+        }
+      ]
+    },
+    {
+      "name": "マシンの登録と外す",
+      "tasks": [
+        "T7"
+      ],
+      "after": [
+        {
+          "unit": "形の正本",
+          "reason": "db-local の行の形と手元の会話の操作の行を使う"
+        },
+        {
+          "unit": "範囲が空の委任",
+          "reason": "I30 の判定が、認証が主体に写す委任の印を読む"
+        }
+      ]
+    },
+    {
+      "name": "会話の読み出し",
+      "tasks": [
+        "T8"
+      ],
+      "after": [
+        {
+          "unit": "マシンの登録と外す",
+          "reason": "同じ index.ts と local.test.ts を触り、I30 の判定と行の読み書きを使う"
+        }
+      ]
+    },
+    {
+      "name": "ブリッジの照合",
+      "tasks": [
+        "T9"
+      ],
+      "after": [
+        {
+          "unit": "DPoP の部品",
+          "reason": "要求の照合に verifyDpopRequest を使う"
+        },
+        {
+          "unit": "会話の読み出し",
+          "reason": "同じ index.ts と local.test.ts を触り、ハートビートの間隔が画面で読んだ時刻の行を読む"
+        }
+      ]
+    },
+    {
+      "name": "会話の項目の受け取り",
+      "tasks": [
+        "T10"
+      ],
+      "after": [
+        {
+          "unit": "文の伏せ字",
+          "reason": "受け取りで redactText をもう一度掛ける"
+        },
+        {
+          "unit": "ブリッジの照合",
+          "reason": "同じ bridge-routes.ts を触り、照合の書き込みの後に項目を書く"
+        }
+      ]
+    },
+    {
+      "name": "定期ジョブ",
+      "tasks": [
+        "T11"
+      ],
+      "after": [
+        {
+          "unit": "形の正本",
+          "reason": "表 local の索引 purge-pending と行のキーを使う"
+        }
+      ]
+    },
+    {
+      "name": "ブリッジの登録",
+      "tasks": [
+        "T12"
+      ],
+      "after": [
+        {
+          "unit": "形の正本",
+          "reason": "bridgeToken とハートビートの要求と応答の形を使う"
+        },
+        {
+          "unit": "DPoP の部品",
+          "reason": "proof を createDpopProof で作り、同じ package-lock.json を触る"
+        }
+      ]
+    },
+    {
+      "name": "ブリッジの送り出し",
+      "tasks": [
+        "T13"
+      ],
+      "after": [
+        {
+          "unit": "文の伏せ字",
+          "reason": "送る前に redactText を掛ける"
+        },
+        {
+          "unit": "ブリッジの登録",
+          "reason": "要求を sendSigned で送り、同じ main.ts を触る"
+        }
+      ]
+    },
+    {
+      "name": "スタック",
+      "tasks": [
+        "T14"
+      ],
+      "after": [
+        {
+          "unit": "形の正本",
+          "reason": "表 local の定義と受け口 bridge の経路の生成物を読む"
+        },
+        {
+          "unit": "定期ジョブ",
+          "reason": "定期ジョブの関数の起点を束ねる"
+        },
+        {
+          "unit": "ブリッジの登録",
+          "reason": "build:web の前段で apps/bridge の束ねのスクリプトを呼ぶ"
+        }
+      ]
+    },
+    {
+      "name": "画面の R17",
+      "tasks": [
+        "T15"
+      ],
+      "after": [
+        {
+          "unit": "形の正本",
+          "reason": "ルートごとの操作の生成物が手元の会話の操作の行を読む"
+        }
+      ]
+    },
+    {
+      "name": "画面の R2 と R14",
+      "tasks": [
+        "T16"
+      ],
+      "after": [
+        {
+          "unit": "画面の R17",
+          "reason": "同じ compose.ts・ja.json・en.json・local-machines.spec.ts を触り、R2 の行から R17 を開く"
+        }
+      ]
+    },
+    {
+      "name": "NDF の版と契約",
+      "tasks": [
+        "T17"
+      ],
+      "after": [
+        {
+          "unit": "ブリッジの送り出し",
+          "reason": "偽の ndf をリリースの出力に合わせて直し、ブリッジが呼ぶコマンドを契約の照合に足す"
+        }
+      ]
+    }
+  ]
+}
