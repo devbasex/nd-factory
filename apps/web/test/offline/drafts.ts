@@ -14,7 +14,7 @@ export type DraftBase = Omit<Draft, "item" | "localId" | "idempotencyKey">;
 const any = z.looseObject({});
 const clock = createClock();
 
-/** テスト用の書く操作。省いた項目は、どの項目も受ける形・冪等キー無し・同じ対象は "item"・結果は id を返す形にする */
+/** テスト用の書く操作。省いた項目は、どの項目も受ける形・冪等キー無し・同じ対象は "item"・結果は id を返す形・1 回だけ返す値も秘密の入力も無しにする */
 type TestWriteInput = {
   idempotencyKey?: boolean;
   item?: Shape;
@@ -22,6 +22,8 @@ type TestWriteInput = {
   targetId?: string | null;
   reasons?: readonly ReasonDef[];
   result?: ResultShape;
+  onceOnly?: readonly string[];
+  secretInput?: boolean;
 };
 
 export const testWrite = (name: string, def: TestWriteInput = {}): OperationDef =>
@@ -36,6 +38,8 @@ export const testWrite = (name: string, def: TestWriteInput = {}): OperationDef 
     result: def.result ?? okItem(z.object({ id: z.string() })),
     targetId: def.targetId ?? null,
     reasons: def.reasons ?? [],
+    onceOnly: def.onceOnly ?? [],
+    secretInput: def.secretInput ?? false,
     owner: "#1",
   });
 
