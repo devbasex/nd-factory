@@ -413,8 +413,8 @@ classDiagram
 | `settleIdempotency` | `packages/core`（`idempotency`） | 既存 | `(leased: IdempotencyRow, result: ItemResult, op: Pick<OperationDef, "onceOnly">, clock: Clock) => TransactItem` | 借りの行を「済み」とアイテムの結果へ書き換える書き込みを組む |
 
 - `claimIdempotency`
-  - 事前条件: `claim.fingerprint` はアイテムの正規化した JSON の SHA-256
-  - 事後条件: 戻り値は `fresh`（押さえた。書いた借りの行を持つ）・`replay`（前のアイテムの結果）・`in_progress`（他が処理中）・`reused`（中身が違う）のどれか。`fresh` のとき冪等の表に借りの行がある。行の照合は指紋を借りの期限より先に行い、中身が違えば借りの状態と期限によらず `reused`（24 時間を過ぎて表の期限の消しを待つ行だけは、無い行と同じに取り直す）。取り直しは読んだ `version` を条件にした借りの行全体の置き換え（[行の書き手の決まり](../specifications/contracts-and-core.md#行の書き手の決まり) の決定 7）
+  - 事前条件: `claim.fingerprint` はアイテムの正規化した JSON の SHA-256。`claim.retakeOnChange` は呼び手が決めた真偽の値で、`dispatch` は操作の定義の `syncOutbound` の否定を渡す
+  - 事後条件: 戻り値は `fresh`（押さえた。書いた借りの行を持つ）・`replay`（前のアイテムの結果）・`in_progress`（他が処理中）・`reused`（中身が違う）のどれか。`fresh` のとき冪等の表に借りの行がある。行の照合は、行の状態と借りの期限を中身の比べより先に行う。済みの行は中身が同じなら `replay`、違えば `reused`。確定していない借りは、借りの期限の前なら中身が同じなら `in_progress`、違えば `reused`。借りの期限の後は、中身が同じなら取り直し、違えば `claim.retakeOnChange`（呼び手 `dispatch` が `!op.syncOutbound` で渡す）が真のときだけ取り直し、偽なら `reused`。取り直せるのは、確定していない借りで、借りの期限（`lease_until`）の後で、外へ働きかけない操作（`syncOutbound` が偽）のときだけである。取り直せないのは、済みの行・借りの期限の前の借り・外へ働きかける操作の借りで、どれも中身が違えば 422 `idempotency_key_reused`（外へ働きかける操作の借りは、中身が同じ送り直しだけが期限の後に取り直す。#94 が扱いを決めるまでこのまま）。24 時間を過ぎて表の期限の消しを待つ行は、状態と中身によらず、無い行と同じに取り直す。取り直しは読んだ `version` を条件にした借りの行全体の置き換え（[行の書き手の決まり](../specifications/contracts-and-core.md#行の書き手の決まり) の決定 7）
   - 副作用: DynamoDB の `db-idempotency` への条件付き書き込みと強整合読み込み
 - `settleIdempotency`
   - 事前条件: `leased` は `claimIdempotency` が `fresh` で返した借りの行
