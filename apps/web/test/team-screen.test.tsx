@@ -17,12 +17,15 @@ import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.ts
 // R9 チーム（#28 の Task 19）。読み出しの値は生成した見本
 
 type Row = Record<string, unknown>;
-const TEAM = (teamDoc as { normal: { item: Row }[] }).normal[0]!.item;
+// 生成した見本の最初の正常例から、1 件（item）または一覧（items）を取り出す
+const normalItem = (doc: unknown): Row => (doc as { normal: { item: Row }[] }).normal[0]!.item;
+const normalItems = (doc: unknown): Row[] => (doc as { normal: { items: Row[] }[] }).normal[0]!.items;
+const TEAM = normalItem(teamDoc);
 const TEAM_ID = TEAM["team_id"] as string;
-const SEATS = (seatsDoc as { normal: { items: Row[] }[] }).normal[0]!.items;
-const INVITATIONS = (invitationsDoc as { normal: { items: Row[] }[] }).normal[0]!.items;
-const PROJECTS = (projectsDoc as { normal: { items: Row[] }[] }).normal[0]!.items;
-const TRANSFERS = (transfersDoc as { normal: { items: Row[] }[] }).normal[0]!.items;
+const SEATS = normalItems(seatsDoc);
+const INVITATIONS = normalItems(invitationsDoc);
+const PROJECTS = normalItems(projectsDoc);
+const TRANSFERS = normalItems(transfersDoc);
 const WAITING = TRANSFERS.find((t) => t["state"] === "waiting")!;
 // ダミーの失敗の見本（生成物）のうち、最後の持ち主の失敗。画面は、サーバーが返す形のとおりこの失敗を受ける
 type Failure = { ok: false; status: number; reason: string };
