@@ -332,7 +332,7 @@ infra/lib/
 | `readBridge` | `apps/api/src/modules/local/rows.ts` | 新設 | `(db: Db, bridgeId: Id<"brg">) => Promise<BridgeRow \| null>` | ブリッジの行を強い整合で 1 回読む |
 | `commitBridgeRequest` | 同上 | 新設 | `(db: Db, row: BridgeRow, accept: DpopAccept, extra: BridgeRowPatch) => Promise<"ok" \| "conflict">` | 版と token の組を条件に、`jti`・サーバーの nonce・token の差し替え（使用中の token と退いた token の組の入れ替え）・経路ごとの列をブリッジの行へ 1 回で書く |
 | `buildRegister` | 同上 | 新設 | `(input: RegisterInput) => readonly TransactItem[]` | ブリッジの行（登録待ち）と利用者の登録の行を「無いときだけ作る」書き込みにする |
-| `buildRetire` | 同上 | 新設 | `(row: BridgeRow, reason: "retired" \| "compromised" \| "expired", nowMs: number) => readonly TransactItem[]` | 状態を「外した」にし、印を立て、利用者の登録の行を消す書き込みにする。理由 `expired` は `localMachinesCreateHandler` だけが使う |
+| `buildRetire` | 同上 | 新設 | `(row: BridgeRow, reason: "retired" \| "compromised" \| "expired", nowMs: number) => readonly TransactItem[]` | 状態を「外した」にし、消し終えていない印（`purge_pending`）を立て、利用者の登録の行を消す書き込みにする。理由 `expired` は `localMachinesCreateHandler` だけが使う |
 | `createApiHandler` | `apps/api/src/entries/api-fn.ts` | 変更 | 変えない | 責務を足す: `rawPath` の頭が `/v1/bridge/` なら `readHttpCall` を通さずに `deps.bridge` へ渡す。ほかの経路は今のとおり |
 | `defaultApiDeps` | 同上 | 変更 | 変えない | 責務を足す: `createLocalHandlers` をハンドラーの表へ、`localTargetOf` を `ScopeReader`（`scope`）の `projectOfTarget` へ、`createBridgeHandler` を `bridge` へ入れる |
 | `requestReject` | `packages/core/src/authorize.ts` | 変更 | 変えない | 責務を足す: 委任の範囲の並びが空なら、操作が `LOCAL_READ_OPERATIONS` に無いときに `scope_insufficient`（403）を返す |
@@ -378,7 +378,7 @@ infra/lib/
 | `heartbeatsCreate` | 手元の会話の行の書き込みの障害 | DynamoDB の障害 | 書き込み | 止める（照合の書き込みは確定済み） | 503 | ブリッジが次のハートビートを送る。手元の会話の行は上書きなので重ならない |
 | `messagesCreate` | 項目の書き込みが条件に外れる | 同じ元の行の ID を受け済み | 元の行の ID の印の「無いときだけ作る」 | 既定値で続ける（項目の結果を `duplicate`） | 200 と項目ごとの結果 | 無し |
 | `messagesCreate` | 項目の書き込みの障害 | DynamoDB の障害 | 書き込み | 止める（それより後の項目を書かない） | 503 | ブリッジが同じ送信を送り直す。書き終えた項目は `duplicate` になる |
-| `acceptMessageItem` | 送らない種類・本文が 16,000 字を超える | 決定 207 の外の項目 | 関数の中 | 既定値で続ける（その項目だけ `rejected`。理由 `kind_not_sent`・`body_too_long`） | 200 と項目ごとの結果 | 無し |
+| `acceptMessageItem` | 送らない種類・本文が 16,000 字を超える | 送る種類と本文の上限（remote.md の決定 207）に合わない項目 | 関数の中 | 既定値で続ける（その項目だけ `rejected`。理由 `kind_not_sent`・`body_too_long`） | 200 と項目ごとの結果 | 無し |
 | `createApiHandler` | `deps.bridge` が投げる | 想定の外の障害 | `try` | 止める | 503（今の `unavailable()`） | ブリッジが送り直す |
 
 `commitBridgeRequest` を項目の書き込みより先に行うのは、照合の書き込み（`jti` を記す）を確定させてから項目を書くためである。項目の書き込みが途中で失敗しても、元の行の ID の印で 2 回目を除くので、送り直しで重ならない。
@@ -676,14 +676,14 @@ infra/lib/
 | --- | --- | --- | --- | --- |
 | `ConversationFlow` | `apps/web/src/screens/conversation.tsx` | 新設 | `(props: { rows: readonly FlowRow[]; now: number }) => JSX.Element` | 会話の項目を書いた順に並べ、伏せ字と「続きは手元の端末で」を出す |
 | `Conversation` | 同上 | 変更 | 変えない | 責務を移す: 会話の流れの描画を `ConversationFlow` に任せ、送る操作・取り下げる操作と入力欄だけを持つ |
-| `LocalSession` | `apps/web/src/screens/local-session.tsx` | 新設 | `(props: { client: RouteClient<"R17">; io: ScreenIo; machineId: string; sessionName: string }) => JSX.Element` | R17。端末のキャッシュの写しを先に出し、2 秒ごとに `local_messages.list` を読んで足す |
+| `LocalSession` | `apps/web/src/screens/local-session.tsx` | 新設 | `(props: { client: RouteClient<"R17">; io: ScreenIo; machineId: string; sessionName: string }) => JSX.Element` | R17。端末のキャッシュ（画面がブラウザの IndexedDB に置く会話の写し）を先に出し、2 秒ごとに `local_messages.list` を読んで足す |
 | `useForegroundPolling` | 同上 | 新設 | `(read: () => Promise<void>, intervalMs: number) => { lastReadAt: number \| null; online: boolean }` | ページが前面にある間だけ間隔ごとに読み、背面に回ったら止める |
 | `LocalMachinesSection` | `apps/web/src/screens/organizers.tsx` | 新設 | `(props: { client: RouteClient<"R2">; io: ScreenIo }) => JSX.Element` | R2 の「手元のマシン」の区画。マシンごとの見出しと、オーガナイザーの行を出す |
 | `LocalMachinesSettings` | `apps/web/src/screens/me.tsx` | 新設 | `(props: { client: RouteClient<"R14">; io: ScreenIo }) => JSX.Element` | R14 の「手元のマシン」の節。名前・状態・外すボタン。`delete_reason` が `expired` の行は「外した」と出さず「登録の期限切れ」と出し、外すボタンを残す |
 | `RegisterBridgeDialog` | 同上 | 新設 | `(props: { client: RouteClient<"R14">; download: Download \| null; onClose: () => void }) => JSX.Element` | 登録の 4 つの手順（中身は設計書の「入出力のコントラクト」の画面の表の R14 の行）を順に出し、token を 1 度だけ出す |
 
 - `RegisterBridgeDialog`
-  - 事後条件: ダイアログを閉じたら、token を画面の状態から消している。token を端末のキャッシュと localStorage に書かない
+  - 事後条件: ダイアログを閉じたら、token を画面の状態から消している。token を端末のキャッシュ（ブラウザの IndexedDB）と localStorage に書かない
 
 ### 異常系の処理
 
