@@ -2,7 +2,9 @@
 
 元の設計書は [issue-399-design.md](./issue-399-design.md)、要求は [issue-399-requirements.md](./issue-399-requirements.md) にある。受け入れ条件の番号は要求仕様書のもの、決定 1〜9 は設計書のもの、決定 200〜214 と不変条件 I30〜I35 は [remote.md](../docs/design/remote.md) のものである。読み手は実装する人とコードレビュー担当で、要る構成要素の節だけを引いて読む。
 
-新設する関数は 61 個、シグネチャか責務を変える既存の関数は 5 個ある。新設する関数が 2 つ以上あるため、別ファイルにした。
+新設する関数は 61 個、シグネチャか責務を変える既存の関数は 5 個ある。新設する関数が 2 つ以上あるときは詳細設計を設計書と別のファイルにする決まりなので、この文書を設計書から分けた。
+
+R2・R14・R17 の画面の番号と、ラッパー・手元の会話などの言葉の意味は、設計書の「今の姿」の用語の表と「入出力のコントラクト」の画面の表にある。
 
 この詳細設計では、設計書の構成要素を関数まで下ろすために、設計書の「設計の結果」に次の 11 個のファイルを足した。決定は変えていない。
 
@@ -115,13 +117,19 @@ infra/lib/
 | `infra/lib/naming.ts` | 変更 | 配布物のファイルの名前を作る | — | `naming` | `bridgeDownloadName`（新設） |
 | `infra/lib/app-stack.ts` | 変更 | 表・定期ジョブ・経路・配布物を足す | `naming.ts`・`service-table.ts` | `AppStack` | コンストラクター（変更）、`addLocalPurgeSchedule`・`addBridgeDownload`（新設） |
 
-`router.tsx`・`compose.ts`・`ja.json`・`en.json`・`ndf-pin.json`・`package-lock.json`・`package.json`・全体の設計の文書（`docs/design/` の 6 本）は、上の関数を呼ぶ配線・文言・版・文書だけを変える。新設する関数もシグネチャを変える関数も無いため、表に名前を置かない。全体の設計の文書へ移す中身と順は remote.md の「全体の文書へのまとめ直し」にある。
+次のファイルは、上の関数を呼ぶ配線・文言・版・文書だけを変える。新設する関数もシグネチャを変える関数も無いため、表に名前を置かない。
+
+- `router.tsx`・`compose.ts`・`ja.json`・`en.json`
+- `ndf-pin.json`・`package-lock.json`・`package.json`
+- 全体の設計の文書（`docs/design/` の 6 本）
+
+全体の設計の文書へ移す中身と順は remote.md の「全体の文書へのまとめ直し」にある。
 
 ## 形の正本
 
 満たす決定: 決定 1・3・4・6・8、受け入れ条件 1〜9
 
-分け方の理由: ブリッジの 2 ルートは操作の表に行として置き、経路の生成物（`routes.json`）とスタックの経路はそこから作る（今の `machine-endpoint.ts` と同じ）。ただし `self` の行は形の未定のままにして、要求と応答の形は同じファイルの zod の値として別に持つ。ブリッジの要求は `dispatch` を通らず、操作の表の「要素の配列」の決まり（I12）に当てはまらないためである。`LOCAL_READ_OPERATIONS` を `local.ts` に置くのは、`core` の認可（範囲が空の委任の判定）とモジュールの両方が同じ並びを読むためである。
+分け方の理由: ブリッジの 2 ルートは操作の表に行として置き、経路の生成物（`routes.json`）とスタックの経路はそこから作る（今の `machine-endpoint.ts` と同じ）。ただし、ブリッジの 2 行（行の作り手 `self`）は操作の表の入力と結果の形を決めないでおき、要求と応答の形は同じファイルの zod の値として別に持つ。ブリッジの要求は `dispatch` を通らず、操作の表の「要素の配列」の決まり（I12）に当てはまらないためである。`LOCAL_READ_OPERATIONS` を `local.ts` に置くのは、`core` の認可（範囲が空の委任の判定）とモジュールの両方が同じ並びを読むためである。
 
 ### 関数の仕様
 
@@ -152,7 +160,7 @@ infra/lib/
 
 | 関数 | 失敗 | 原因 | 検出する場所 | 扱い | 利用者に見える出力と終了コード | 後始末と再実行の可否 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `localSessionKey` ほか 5 つ | ラッパーの名前に `#` が入る | 形の外の値 | `rows/local.ts` の行の形（`session_name` の正規表現） | 呼び出し元へ返す（行の形の検査で投げる） | 無し（受け取りの前に `accept.ts` が `rejected` にする） | 無し |
+| ラッパーの名前を持つキーの関数（`localSessionKey`・`localMessageKey`・`sourceMarkKey`） | ラッパーの名前に `#` が入る | 形の外の値 | `rows/local.ts` の行の形（`session_name` の正規表現） | 呼び出し元へ返す（行の形の検査で投げる） | 無し（受け取りの前に `accept.ts` が `rejected` にする） | 無し |
 | 操作の表の読み込み | 経路の重なり・受け口の形の違い | 定義の誤り | `indexOperations`・`splitName` | 止める（モジュールの読み込みで投げる） | `npm run check` が落ちる | 定義を直す |
 
 ラッパーの名前は `^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$` に限る。ソートキーの区切りの `#` と重ならないようにするためである。NDF のラッパーの名前の決まりはこの形より広いかもしれない（未確認: NDF 11.3.4 の名前の検査を読んでいない）。形に外れたラッパーは、ブリッジが送らずに端末へ名前を変えるよう出す。
@@ -236,7 +244,7 @@ infra/lib/
 
 満たす決定: 決定 1・2、受け入れ条件 6
 
-分け方の理由: 決定 2 のとおり、照合は machine.md の「要求の検証の判定」の 1〜12 の行を上から順に当てる 1 つの関数にする。行の読み込み・止める書き込み・通知は窓口（`DpopPort`）として受け、`jti` の上限は呼ぶ側が渡す。照合を通った要求で書く値（新しいサーバーの nonce・記す `jti`・token の組の移り）は、関数が書かずに結果として返す。呼ぶ側が、その要求の書き込みと同じ条件付きの書き込みで書くためである（決定 3 の代償の「同じトランザクション」と、machine.md の決定 163 の「`jti` を記す書き込み」）。
+分け方の理由: 決定 2 のとおり、照合は [machine.md の「要求の検証の判定」](../docs/design/machine.md#要求の検証の判定) の 1〜12 の行を上から順に当てる 1 つの関数にする。行の読み込み・止める書き込み・通知は窓口（`DpopPort`）として受け、`jti` の上限は呼ぶ側が渡す。照合を通った要求で書く値（新しいサーバーの nonce・記す `jti`・token の組の移り）は、関数が書かずに結果として返す。呼ぶ側が、その要求の書き込みと同じ条件付きの書き込みで書くためである（決定 3 の代償の「同じトランザクション」と、machine.md の決定 163 の「`jti` を記す書き込み」）。
 
 ### 関数の仕様
 
@@ -345,7 +353,7 @@ infra/lib/
 決めたことと理由:
 
 - 登録の token の期限を 1 時間にする。設計書の決定 5 が倣う GitHub のセルフホストのランナーの登録の token と同じ長さである（PRD1）。登録の後の token の期限は、machine.md の 2 の行のとおり最後のハートビートから 90 日にする
-- ブリッジの検証の失敗の通知先を「登録した本人の操作の記録」にする。本人へ届く通知の仕組み（`notices`）はまだ持ち主の子が作っておらず、操作の記録なら本人だけが読める（I30）。通知の仕組みができた後に、そちらへ足す
+- ブリッジの検証の失敗の通知先を「登録した本人の操作の記録」にする。本人へ届く通知の仕組み（`notices`）は、それを受け持つ子の課題がまだ作っていない。操作の記録なら本人だけが読める（I30）。通知の仕組みができた後に、そちらへ足す
 - 画面で読んだ時刻を `HandlerOutput.writes` に入れず `touchReadMark` で直に書く。`writes` の条件に外れると、`dispatch` が読み出しの結果を失敗にするからである（remote.md の「条件に外れた書き込みは失敗として扱わず、読み出しの応答も変えない」）
 - `local_messages.list` の `next_cursor` は、100 件を返したときだけ最後の項目の ID を入れ、ほかは `null` にする。画面は、受けた最後の項目の ID を次の読み出しのカーソルに使う
 
@@ -376,7 +384,7 @@ infra/lib/
 | 関数 | 条件の組み合わせ | 結果 |
 | --- | --- | --- |
 | `localReadAllowed` | 人のログインで、利用者の ID が登録した人 | 読める |
-| `localReadAllowed` | ふつうの委任で、委任した人が登録した人で、印 `localMachines` が立つ | 読める |
+| `localReadAllowed` | ふつうの委任で、委任した人が登録した人で、印 `localMachines`（委任の行の列 `scope_local_machines` を主体へ写した値）が立つ | 読める |
 | `localReadAllowed` | ふつうの委任で、印が立たない | 読めない |
 | `localReadAllowed` | オーガナイザー専用の委任 | 読めない |
 | `localReadAllowed` | ほかの人・ほかの人の委任・ランナー・マシン・ほかの主体 | 読めない |
@@ -389,7 +397,7 @@ infra/lib/
 
 オーガナイザー専用の委任は、`Principal` の型にまだ無い（#10 が足す）。`localReadAllowed` は、委任の主体に #10 が足す印が立てば読めないとする分岐を先に持ち、それまでは印の無い委任として扱う。単体テストでは、印を立てた主体を作って 4 つの主体を通す（決定 6）。
 
-範囲が空の委任を `requestReject` で拒むのは、`authorize` の対象の判定（`visibility`）が、利用者を対象にする操作（`users.get` など）と対象の無い操作を、範囲の並びによらず通すためである。テスト設計の「5・I30（範囲が空の委任）」の行のとおり、操作の表のほかの全操作を 403 か 404 にするには、要求の全体の判定で止める必要がある。
+範囲が空の委任を `requestReject` で拒むのは、今の `authorize` の対象の判定（`visibility`）が、利用者を対象にする操作（`users.get` など）と対象の無い操作を、範囲の並びによらず通すためである。テスト設計の「5・I30（範囲が空の委任）」の行のとおり、操作の表のほかの全操作を 403 か 404 にするには、要求の全体の判定で止める必要がある。
 
 ### 内部のデータと定数
 
@@ -398,7 +406,7 @@ infra/lib/
 | 名前 | 種類 | 保存先 | 既定値 |
 | --- | --- | --- | --- |
 | ブリッジの行の列 | 型 | `rows/local.ts` の `bridgeRow` | `bridge_id`・`owner_user_id`・`name`・`fingerprint`・`token_sha256`（使用中・送った未使用・退いた値 5 つの組。移り方は machine.md の決定 163）・`token_expires_at`・`server_nonce`・`recent_jtis`（`jti` と受けた時刻の組。450 個まで）・`state`（`pending`・`online`・`suspended`・`deleted`）・`suspended_at`・`suspend_reason`・`deleted_at`・`delete_reason`・`last_seen_at`・`bridge_version`・`ndf_version`・`purge_pending`・`version` |
-| `purge_pending` | 型 | 同上 | 外したときに `"pending"`、消し終えたら列ごと消す。表 `local` の疎な索引 `purge-pending` の区切りの鍵 |
+| `purge_pending` | 型 | 同上 | 外したときに `"pending"`、消し終えたら列ごと消す。表 `local` の疎な索引 `purge-pending` のパーティションキー |
 | 手元の会話の行の列 | 型 | `localSessionRow` | `bridge_id`・`session_name`・`role`（`organizer`・`conductor`）・`cwd_tail`・`claude_session_id`・`wrapper_state`・`last_item_at`・TTL の列（最後の項目かハートビートの遅い方から 30 日） |
 | 会話の項目の行の列 | 型 | `localMessageRow` | `bridge_id`・`session_name`・`message_id`・`source_id`・`kind`・`body`・`truncated`・`written_at`・TTL の列（`written_at` から 30 日） |
 | 会話の項目の種類 | 定数 | `operations/bridge-endpoint.ts` | `human`・`assistant_text`・`tool_name`・`question`・`question_closed`・`segment`・`gap`（remote.md の「会話の項目」の 7 種類）。要求の形は `kind` を文字列で受け、この 7 つの外を `rejected` にする |
@@ -456,7 +464,7 @@ infra/lib/
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
-| `localReadAllowed` | 本人の人のログイン・範囲を選んだふつうの委任が読める | — | ほかの人・同じチームの人・印の無い委任・オーガナイザー専用の委任が読めない |
+| `localReadAllowed` | 本人の人のログイン・印 `localMachines` の立つふつうの委任（設計書の「範囲を選んだ委任」）が読める | — | ほかの人・同じチームの人・印の無い委任・オーガナイザー専用の委任が読めない |
 | `requestReject`（`packages/core/test/authorize.test.ts`） | 範囲が空で印の立つ委任が 3 つの読み出しを呼べる | 範囲が空でない委任は今のとおり | 操作の表のほかの全操作を表から並べて呼ぶと、どれも 403 か 404 |
 | `localMachinesCreateHandler` | 登録待ちの行と登録の行ができ、token が `bridgeToken` に合う | 10 件目は通り、11 件目は 409 | 委任からは 403 `human_only` |
 | `localMachinesDeleteHandler` | 外した後の 3 つの読み出しが 404 か空、印が立つ | — | 2 回目は 404 |
@@ -481,10 +489,10 @@ infra/lib/
 | --- | --- | --- | --- | --- |
 | `createScheduledHandler` | `apps/api/src/entries/scheduled-fn.ts` | 新設 | `(deps: ScheduledDeps) => (event: unknown, context: Context) => Promise<void>` | 仕事の並びを順に呼び、1 つの仕事の失敗でほかの仕事を止めない |
 | `purgeRetiredBridges` | 同上 | 新設 | `(deps: ScheduledDeps) => Promise<PurgeReport>` | 索引 `purge-pending` で印の立つブリッジを引き、1 つずつ `purgeBridge` を呼び、24 時間を超えて残る件数を数える |
-| `purgeBridge` | 同上 | 新設 | `(db: Db, bridgeId: Id<"brg">, remainingMs: () => number) => Promise<"done" \| "partial">` | ブリッジの ID の区切りの行を 25 件ずつ消し、残りが無ければ印を消す |
+| `purgeBridge` | 同上 | 新設 | `(db: Db, bridgeId: Id<"brg">, remainingMs: () => number) => Promise<"done" \| "partial">` | パーティション `BRIDGE#<ブリッジ>` の、ブリッジの行を除く行を 25 件ずつ消し、残りが無ければ印を消す |
 
 - `purgeBridge`
-  - 事後条件: `"done"` のとき、`BRIDGE#<ブリッジ>` の区切りにはブリッジの行だけが残り、その行に `purge_pending` が無い
+  - 事後条件: `"done"` のとき、パーティション `BRIDGE#<ブリッジ>` にはブリッジの行だけが残り、その行に `purge_pending` が無い
   - 副作用: `db-local` の行を消す
 
 ブリッジの行そのものは消さない。操作の記録と同じ期間残す（設計書の「データ構造」の表）。
@@ -570,7 +578,7 @@ infra/lib/
 
 - 状態のファイルは `state.json`（宛先・ブリッジの ID・token・鍵・サーバーの nonce・ラッパーごとの送った位置・最後に受けた間隔）、`send-at`（次に送る要求の時刻）、`lock` の 3 つにする。`send-at` を別のファイルにするのは、送るたびに書くので、鍵を含む `state.json` を書き直す回数を減らすためである
 - `acquireLock` は `lock` を排他で作り（`open` の `wx`）、プロセスの ID を書く。そのプロセスが無ければ古いロックとして消して取り直す。remote.md の「同じ鍵で 2 つ動かさない」を満たす
-- ラッパーごとの `followLog` は並べて読むが、API への要求は `sendSigned` を通る 1 本だけにする。読んだ項目はメモリの待ち行列に入れ、送った位置は API の応答の後にだけ進める
+- ラッパーごとの `followLog` は並べて読むが、API への要求は `sendSigned` を通る 1 本だけにする。読んだ項目はメモリのキューに入れ、送った位置は API の応答の後にだけ進める
 
 ### 異常系の処理
 
@@ -656,7 +664,7 @@ infra/lib/
 | `useForegroundPolling` | 同上 | 新設 | `(read: () => Promise<void>, intervalMs: number) => { lastReadAt: number \| null; online: boolean }` | ページが前面にある間だけ間隔ごとに読み、背面に回ったら止める |
 | `LocalMachinesSection` | `apps/web/src/screens/organizers.tsx` | 新設 | `(props: { client: RouteClient<"R2">; io: ScreenIo }) => JSX.Element` | R2 の「手元のマシン」の区画。マシンごとの見出しと、オーガナイザーの行を出す |
 | `LocalMachinesSettings` | `apps/web/src/screens/me.tsx` | 新設 | `(props: { client: RouteClient<"R14">; io: ScreenIo }) => JSX.Element` | R14 の「手元のマシン」の節。名前・状態・外すボタン |
-| `RegisterBridgeDialog` | 同上 | 新設 | `(props: { client: RouteClient<"R14">; download: Download \| null; onClose: () => void }) => JSX.Element` | 登録の 4 つの手順を順に出し、token を 1 度だけ出す |
+| `RegisterBridgeDialog` | 同上 | 新設 | `(props: { client: RouteClient<"R14">; download: Download \| null; onClose: () => void }) => JSX.Element` | 登録の 4 つの手順（中身は設計書の「入出力のコントラクト」の画面の表の R14 の行）を順に出し、token を 1 度だけ出す |
 
 - `RegisterBridgeDialog`
   - 事後条件: ダイアログを閉じたら、token を画面の状態から消している。token を端末のキャッシュと localStorage に書かない
@@ -713,7 +721,7 @@ infra/lib/
 | `addBridgeDownload` | 同上 | 新設 | `(props: { bucket: IBucket; distribution: IDistribution; bundlePath: string }) => { url: string; sha256: string }` | 束ねたファイルの SHA-256 を合成のときに求め、`/downloads/` へ置き、URL と値を返す |
 
 - `addBridgeDownload`
-  - 事前条件: `npm run build:web` の前段で `apps/bridge/dist/nd-bridge.mjs` ができている（`package.json` の `build:web` に `npm run build -w apps/bridge` を前置きする）
+  - 事前条件: `npm run build:web` の前段で `apps/bridge/dist/nd-bridge.mjs` ができている。そのために、`package.json` の `build:web` に `npm run build -w apps/bridge` を前置きする
   - 副作用: 合成のときにファイルを読む。置き場は画面の配信のバケットで、`prune: false` のまま古いファイルを残す
 
 ### 異常系の処理
@@ -721,6 +729,7 @@ infra/lib/
 | 関数 | 失敗 | 原因 | 検出する場所 | 扱い | 利用者に見える出力と終了コード | 後始末と再実行の可否 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `addBridgeDownload` | 束ねたファイルが無い | ブリッジを束ねていない | 合成 | 止める（合成で投げる） | `npm run nd-setup -- diff` と準備の段が失敗する | `npm run build:web` を打ってやり直す |
+
 `addLocalPurgeSchedule` は、合成の時に失敗する入力を持たない。
 
 ### 既存の部品の再利用
