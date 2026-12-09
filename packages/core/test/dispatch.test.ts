@@ -173,6 +173,28 @@ function httpEvent(path: string, body: string | undefined, token: string | null 
   };
 }
 
+// ハンドラーを包み、呼ばれるたびに note の返す値を控えてから中身を呼ぶ
+function recordingHandler<T>(inner: Handler, note: (...args: Parameters<Handler>) => T): { log: T[]; handler: Handler } {
+  const log: T[] = [];
+  const handler: Handler = async (item, ctx) => {
+    log.push(note(item, ctx));
+    return inner(item, ctx);
+  };
+  return { log, handler };
+}
+
+// 表の get を包み、読む前に before を挟む（before が投げれば、その読みは失敗する）
+type DbGet = DispatchDeps["db"]["get"];
+function tappedGet(db: DispatchDeps["db"], before: (...args: Parameters<DbGet>) => void): DispatchDeps["db"] {
+  return {
+    ...db,
+    get: async (table, key, consistent) => {
+      before(table, key, consistent);
+      return db.get(table, key, consistent);
+    },
+  };
+}
+
 describe("dispatch: 書く要素と記録（I9・受け入れ条件 4）", () => {
   it("書く要素ごとに、状態・要素の記録の行・冪等の鍵の済みの行・要求元の照らしを 1 つのトランザクションで確定する", async () => {
     const { table, deps } = setup();
@@ -405,11 +427,7 @@ describe("dispatch: サインアウトしたセッションの初めてのサイ
 
   // sessions.create を 1 回目まで通し、同じ冪等キーで送り直せる形にする
   async function sentOnce(principal: Principal, handler: Handler = noteHandlers["sessions.create"]!) {
-    const calls: unknown[] = [];
-    const counted: Handler = async (item, ctx) => {
-      calls.push(item);
-      return handler(item, ctx);
-    };
+    const { log: calls, handler: counted } = recordingHandler(handler, (item) => item);
     const s = setup({ handlers: { ...noteHandlers, "sessions.create": counted } });
     const send = (deps: DispatchDeps = s.deps) => dispatch(call("sessions.create", [ITEM], { principal }), deps);
     const first = await send();
@@ -432,13 +450,9 @@ describe("dispatch: サインアウトしたセッションの初めてのサイ
     const s = await sentOnce(principal);
     signOut(s.table);
     const reads: unknown[] = [];
-    const db: DispatchDeps["db"] = {
-      ...s.deps.db,
-      get: async (table, key, consistent) => {
-        if (table === "users") reads.push([key, consistent]);
-        return s.deps.db.get(table, key, consistent);
-      },
-    };
+    const db = tappedGet(s.deps.db, (table, key, consistent) => {
+      if (table === "users") reads.push([key, consistent]);
+    });
     expect(itemsOf(await s.send({ ...s.deps, db }))).toEqual([REVOKED_ITEM]);
     expect(reads).toContainEqual([revokedKey, true]);
     expect(s.calls).toHaveLength(1);
@@ -446,13 +460,9 @@ describe("dispatch: サインアウトしたセッションの初めてのサイ
 
   it("取り消しの行を読めない送り直しは、保存済みの成功を返さず要求全体の 503 unavailable", async () => {
     const s = await sentOnce(newcomer);
-    const db: DispatchDeps["db"] = {
-      ...s.deps.db,
-      get: async (table, key, consistent) => {
-        if (key.sk === NEW_REVOKED_KEY.sk) throw new Error("unavailable");
-        return s.deps.db.get(table, key, consistent);
-      },
-    };
+    const db = tappedGet(s.deps.db, (_table, key) => {
+      if (key.sk === NEW_REVOKED_KEY.sk) throw new Error("unavailable");
+    });
     await expect(s.send({ ...s.deps, db })).resolves.toEqual(problem(503, "unavailable"));
     expect(s.lines.map((l) => JSON.parse(l))).toContainEqual(expect.objectContaining({ level: "error", msg: "取り消しの行を読めない", error: "Error" }));
     // 何も書いていないため、同じ冪等キーで送り直せる
@@ -1389,11 +1399,7 @@ describe("dispatch: 実行の ID と、結果を確定しない戻り値（#106�
 
   // ハンドラーの受けた実行の ID を控える（中身は counting か渡したハンドラー）
   function recording(inner: Handler) {
-    const ids: string[] = [];
-    const handler: Handler = async (item, ctx) => {
-      ids.push(ctx.attemptId);
-      return inner(item, ctx);
-    };
+    const { log: ids, handler } = recordingHandler(inner, (_item, ctx) => ctx.attemptId);
     return { ids, handler };
   }
 
@@ -1426,11 +1432,7 @@ describe("dispatch: 実行の ID と、結果を確定しない戻り値（#106�
     s.table.seed("sprints", counterRow("a", 5, 1));
     s.table.seed("sprints", counterRow("b", 5, 1));
     const counter = counting(s.table, (n, name) => n === 1 && name === "a");
-    const seen: [string, string][] = [];
-    const handler: Handler = async (item, ctx) => {
-      seen.push([(item as { title: string }).title, ctx.attemptId]);
-      return counter.handler(item, ctx);
-    };
+    const { log: seen, handler } = recordingHandler(counter.handler, (item, ctx): [string, string] => [(item as { title: string }).title, ctx.attemptId]);
     const result = await dispatch(call("notes.import", [{ project_id: P_A, title: "a" }, { project_id: P_A, title: "b" }]), { ...s.deps, handlers: { ...noteHandlers, "notes.import": handler } });
     expect(itemsOf(result)).toEqual([{ ok: true, item: { title: "a" } }, { ok: true, item: { title: "b" } }]);
     const of = (name: string) => seen.filter(([n]) => n === name).map(([, id]) => id);
@@ -1489,11 +1491,7 @@ describe("dispatch: 結果の照会（result_only、#158）", () => {
   function lookupSetup(inner: Handler = noteHandlers["logins.delete"]!) {
     const s = setup();
     const time = { now: NOW };
-    const calls: unknown[] = [];
-    const handler: Handler = async (item, ctx) => {
-      calls.push(item);
-      return inner(item, ctx);
-    };
+    const { log: calls, handler } = recordingHandler(inner, (item) => item);
     const deps: DispatchDeps = { ...s.deps, clock: createClock(() => time.now), handlers: { ...noteHandlers, "logins.delete": handler } };
     const send = async (item: unknown) => itemsOf(await dispatch(call("logins.delete", [item]), deps));
     return { ...s, deps, time, calls, send };
@@ -1591,13 +1589,9 @@ describe("dispatch: 結果の照会（result_only、#158）", () => {
 
   it("冪等キーの行を読めない照会は要求全体の 503 unavailable で、解除を実行しない", async () => {
     const s = lookupSetup();
-    const db: DispatchDeps["db"] = {
-      ...s.deps.db,
-      get: async (table, key, consistent) => {
-        if (table === "idempotency") throw new Error("unavailable");
-        return s.deps.db.get(table, key, consistent);
-      },
-    };
+    const db = tappedGet(s.deps.db, (table) => {
+      if (table === "idempotency") throw new Error("unavailable");
+    });
     await expect(dispatch(call("logins.delete", [LOOKUP]), { ...s.deps, db })).resolves.toEqual(problem(503, "unavailable"));
     expect(s.calls).toEqual([]);
     expect(s.table.rows("idempotency")).toEqual([]);
