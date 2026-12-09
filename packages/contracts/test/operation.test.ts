@@ -29,6 +29,7 @@ import {
 import { OPERATIONS } from "../src/operations/index.ts";
 import type { ReasonDef } from "../src/reasons.ts";
 import { utcDateTime } from "../src/values.ts";
+import { sprintsGetInput } from "./fixtures/sprint-input.ts";
 
 const UUID_V7 = "01935b4e-7c2a-7d10-8f3e-2b6f0c9a1d42";
 const SPRINT_ID = `spr_${UUID_V7}`;
@@ -37,28 +38,13 @@ const sprint = z.strictObject({ sprint_id: idOf("spr"), created_at: utcDateTime 
 
 const SPRINT = { sprint_id: SPRINT_ID, created_at: "2026-11-17T03:04:05.123Z" };
 
-function base(over: Partial<OperationInput<string, Shape, ResultShape>> = {}): OperationInput<string, Shape, ResultShape> {
-  return {
-    name: "sprints.get",
-    features: ["F8"],
-    access: "read",
-    delegationKind: "read",
-    item: z.strictObject({ sprint_id: idOf("spr") }),
-    result: okItem(sprint),
-    // 書く操作へ変えるテストも同じ対象の決まりを省けないため、既定で "item" を置く（決まりそのもののテストは describe("同じ対象の決まり") にある）
-    sameTarget: "item",
-    owner: "#6",
-    ...over,
-  };
-}
-
 function passes(schema: z.ZodType, value: unknown): boolean {
   return schema.safeParse(value).success;
 }
 
 describe("defineOperation", () => {
   it("経路と既定の値を名前から作る", () => {
-    const op = defineOperation(base());
+    const op = defineOperation(sprintsGetInput(sprint));
     expect(op.entity).toBe("sprints");
     expect(op.verb).toBe("get");
     expect(op.endpoint).toBe("user");
@@ -85,7 +71,7 @@ describe("defineOperation", () => {
   });
 
   it("項目の並びは決まった順", () => {
-    expect(Object.keys(defineOperation(base()))).toEqual([
+    expect(Object.keys(defineOperation(sprintsGetInput(sprint)))).toEqual([
       "name",
       "entity",
       "verb",
@@ -120,19 +106,19 @@ describe("defineOperation", () => {
   });
 
   it("受け口 runner の経路は /v1/runner/…", () => {
-    const op = defineOperation(base({ name: "runner.events.create", endpoint: "runner", features: [], access: "write", delegationKind: null }));
+    const op = defineOperation(sprintsGetInput(sprint, { name: "runner.events.create", endpoint: "runner", features: [], access: "write", delegationKind: null }));
     expect(op.route).toBe("/v1/runner/events/create");
     expect(op.entity).toBe("events");
     expect(op.verb).toBe("create");
   });
 
   it("全部か無かの上限は 1 から置ける", () => {
-    const op = defineOperation(base({ name: "projects.create", access: "write", delegationKind: "manage", allOrNothing: { maxItems: 1 } }));
+    const op = defineOperation(sprintsGetInput(sprint, { name: "projects.create", access: "write", delegationKind: "manage", allOrNothing: { maxItems: 1 } }));
     expect(op.allOrNothing).toEqual({ maxItems: 1 });
   });
 
   it("人だけの操作は読み出しの道具を持ち、委任の種類を持たない", () => {
-    const op = defineOperation(base({ name: "machines.create", access: "write", humanOnly: "always", mcpRead: "machines.list", delegationKind: null }));
+    const op = defineOperation(sprintsGetInput(sprint, { name: "machines.create", access: "write", humanOnly: "always", mcpRead: "machines.list", delegationKind: null }));
     expect(op.mcpRead).toBe("machines.list");
     expect(op.delegationKind).toBeNull();
   });
@@ -141,7 +127,7 @@ describe("defineOperation", () => {
 
   it("1 回だけ返す値の場所は冪等の鍵を持つ操作が、null を受ける形の場所に置ける", () => {
     const issued = okItem(z.strictObject({ delegation_id: idOf("dlg"), token: z.string().nullable(), token_expires_at: z.string() }));
-    const op = defineOperation(base({ name: "delegations.create", access: "write", delegationKind: "manage", idempotencyKey: true, result: issued, onceOnly: ["item.token"] }));
+    const op = defineOperation(sprintsGetInput(sprint, { name: "delegations.create", access: "write", delegationKind: "manage", idempotencyKey: true, result: issued, onceOnly: ["item.token"] }));
     expect(op.onceOnly).toEqual(["item.token"]);
   });
 
@@ -159,44 +145,44 @@ describe("defineOperation", () => {
     ];
     for (const issued of wrapped) {
       const result = okItem(z.strictObject({ delegation_id: idOf("dlg"), issued }));
-      const op = defineOperation(base({ ...ONCE_WRITE, result, onceOnly: ["item.issued.token"] }));
+      const op = defineOperation(sprintsGetInput(sprint, { ...ONCE_WRITE, result, onceOnly: ["item.issued.token"] }));
       expect(op.onceOnly).toEqual(["item.issued.token"]);
     }
   });
 
   it("1 回だけ返す値の場所が配列なら、配列そのものの形が null を受ける", () => {
     const nullableTokens = okItem(z.strictObject({ tokens: z.array(z.string()).nullable() }));
-    expect(defineOperation(base({ ...ONCE_WRITE, result: nullableTokens, onceOnly: ["item.tokens"] })).onceOnly).toEqual(["item.tokens"]);
+    expect(defineOperation(sprintsGetInput(sprint, { ...ONCE_WRITE, result: nullableTokens, onceOnly: ["item.tokens"] })).onceOnly).toEqual(["item.tokens"]);
     const elementsOnly = okItem(z.strictObject({ tokens: z.array(z.string().nullable()) }));
-    expect(() => defineOperation(base({ ...ONCE_WRITE, result: elementsOnly, onceOnly: ["item.tokens"] }))).toThrow(/null を受ける/);
+    expect(() => defineOperation(sprintsGetInput(sprint, { ...ONCE_WRITE, result: elementsOnly, onceOnly: ["item.tokens"] }))).toThrow(/null を受ける/);
   });
 
   it("1 回だけ返す値の場所の途中の配列は要素の形へ下りる", () => {
     const listed = okItem(z.strictObject({ keys: z.array(z.strictObject({ token: z.string().nullable() })) }));
-    expect(defineOperation(base({ ...ONCE_WRITE, result: listed, onceOnly: ["item.keys.token"] })).onceOnly).toEqual(["item.keys.token"]);
+    expect(defineOperation(sprintsGetInput(sprint, { ...ONCE_WRITE, result: listed, onceOnly: ["item.keys.token"] })).onceOnly).toEqual(["item.keys.token"]);
   });
 
   // 結果の照会を表す項目の名前（#158）。冪等キーを持つ操作だけが、アイテムにある項目を宣言できる
   const LOOKUP_ITEM = z.strictObject({ sprint_id: idOf("spr"), result_only: z.literal(true).optional() });
 
   it("結果の照会の項目の名前を宣言すると定義に載る", () => {
-    const op = defineOperation(base({ ...ONCE_WRITE, item: LOOKUP_ITEM, resultOnlyField: "result_only" }));
+    const op = defineOperation(sprintsGetInput(sprint, { ...ONCE_WRITE, item: LOOKUP_ITEM, resultOnlyField: "result_only" }));
     expect(op.resultOnlyField).toBe("result_only");
   });
 
   it("アイテムの形が未定の行は、項目の名前がアイテムにあるかを照らさない", () => {
-    const op = defineOperation(base({ ...ONCE_WRITE, item: pendingShape("#6"), resultOnlyField: "result_only" }));
+    const op = defineOperation(sprintsGetInput(sprint, { ...ONCE_WRITE, item: pendingShape("#6"), resultOnlyField: "result_only" }));
     expect(op.resultOnlyField).toBe("result_only");
   });
 
   it("冪等キーの無い操作が結果の照会の項目を宣言すると投げる", () => {
-    expect(() => defineOperation(base({ ...ONCE_WRITE, idempotencyKey: false, item: LOOKUP_ITEM, resultOnlyField: "result_only" }))).toThrow(
+    expect(() => defineOperation(sprintsGetInput(sprint, { ...ONCE_WRITE, idempotencyKey: false, item: LOOKUP_ITEM, resultOnlyField: "result_only" }))).toThrow(
       /結果の照会の項目は冪等キーを持つ操作だけが持つ/,
     );
   });
 
   it("結果の照会の項目がアイテムの形に無いと投げ、診断に宣言の値を載せない", () => {
-    const declare = () => defineOperation(base({ ...ONCE_WRITE, item: LOOKUP_ITEM, resultOnlyField: "lookup_only" }));
+    const declare = () => defineOperation(sprintsGetInput(sprint, { ...ONCE_WRITE, item: LOOKUP_ITEM, resultOnlyField: "lookup_only" }));
     expect(declare).toThrow(OperationDefinitionError);
     expect(declare).toThrow(/結果の照会の項目がアイテムに無い/);
     expect(declare).not.toThrow(/lookup_only/);
@@ -239,14 +225,14 @@ describe("defineOperation", () => {
       },
     ],
   ])("%s で投げる", (_why, over) => {
-    expect(() => defineOperation(base(over))).toThrow(OperationDefinitionError);
+    expect(() => defineOperation(sprintsGetInput(sprint, over))).toThrow(OperationDefinitionError);
   });
 
   it("成功の結果に ok: true の封筒でない形を型で拒む", () => {
     // @ts-expect-error ok を持たない形は成功の結果にならない
-    base({ result: z.string() });
+    sprintsGetInput(sprint, { result: z.string() });
     // @ts-expect-error ok: false の封筒は成功の結果にならない
-    base({ result: z.strictObject({ ok: z.literal(false), item: sprint }) });
+    sprintsGetInput(sprint, { result: z.strictObject({ ok: z.literal(false), item: sprint }) });
     // z.object と z.strictObject は型の上で見分けられないため、strict かは defineOperation が実行の時に照らす（下のテスト）
   });
 
@@ -260,7 +246,7 @@ describe("defineOperation", () => {
   it("item がオブジェクトだけの和なら通す", () => {
     const other = z.strictObject({ kind: z.literal("other") });
     for (const item of [z.union([sprint, other]), z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("a") }), other])]) {
-      expect(defineOperation(base({ result: okItem(item) })).name).toBe("sprints.get");
+      expect(defineOperation(sprintsGetInput(sprint, { result: okItem(item) })).name).toBe("sprints.get");
     }
   });
 
@@ -271,7 +257,7 @@ describe("defineOperation", () => {
     ["ok が真偽値", z.strictObject({ ok: z.boolean(), item: sprint })],
     ["余分なキーを落とす z.object", z.object({ ok: z.literal(true), item: sprint })],
   ])("型を外して渡した成功の結果が %s なら投げる", (_why, result) => {
-    expect(() => defineOperation(base({ result: result as unknown as ResultShape }))).toThrow(OperationDefinitionError);
+    expect(() => defineOperation(sprintsGetInput(sprint, { result: result as unknown as ResultShape }))).toThrow(OperationDefinitionError);
   });
 
   it.each<[string, string, z.ZodType]>([
@@ -294,17 +280,17 @@ describe("defineOperation", () => {
       z.strictObject({ ok: z.literal(true), items: z.array(sprint), next_cursor: z.string().nullable(), status: z.number() }),
     ],
   ])("成功の結果の封筒が %s なら投げる", (_why, name, result) => {
-    expect(() => defineOperation(base({ name, result: result as unknown as ResultShape }))).toThrow(OperationDefinitionError);
+    expect(() => defineOperation(sprintsGetInput(sprint, { name, result: result as unknown as ResultShape }))).toThrow(OperationDefinitionError);
   });
 
   it("受け口 user でない経路は決まったキーに値を足せ、失敗の要素のキーは置けない", () => {
     const runner = { name: "runner.answers.list", endpoint: "runner", features: [], delegationKind: null } as const;
     const added = z.strictObject({ ok: z.literal(true), items: z.array(sprint), next_cursor: z.string().nullable(), delivered_seqs: z.array(z.number()) });
-    expect(defineOperation(base({ ...runner, result: added as unknown as ResultShape })).route).toBe("/v1/runner/answers/list");
+    expect(defineOperation(sprintsGetInput(sprint, { ...runner, result: added as unknown as ResultShape })).route).toBe("/v1/runner/answers/list");
     const withReason = z.strictObject({ ok: z.literal(true), items: z.array(sprint), next_cursor: z.string().nullable(), reason: z.string() });
-    expect(() => defineOperation(base({ ...runner, result: withReason as unknown as ResultShape }))).toThrow(OperationDefinitionError);
+    expect(() => defineOperation(sprintsGetInput(sprint, { ...runner, result: withReason as unknown as ResultShape }))).toThrow(OperationDefinitionError);
     const noItems = z.strictObject({ ok: z.literal(true), delivered_seqs: z.array(z.number()) });
-    expect(() => defineOperation(base({ ...runner, result: noItems as unknown as ResultShape }))).toThrow(OperationDefinitionError);
+    expect(() => defineOperation(sprintsGetInput(sprint, { ...runner, result: noItems as unknown as ResultShape }))).toThrow(OperationDefinitionError);
   });
 });
 
@@ -314,9 +300,9 @@ describe("同じ対象の決まり（sameTarget）", () => {
   const versioned = z.strictObject({ sprint_id: idOf("spr"), version: z.number().int(), idempotency_key: z.string() });
   const pending = { item: pendingShape("#6"), result: pendingShape("#6") };
 
-  // 決まりを省いた定義（base は既定で "item" を置くため、ここで外す）
+  // 決まりを省いた定義（sprintsGetInput は既定で "item" を置くため、ここで外す）
   function without(over: Partial<OperationInput<string, Shape, ResultShape>> = {}): OperationInput<string, Shape, ResultShape> {
-    const { sameTarget: _omit, ...rest } = base(over);
+    const { sameTarget: _omit, ...rest } = sprintsGetInput(sprint, over);
     return rest;
   }
 
@@ -330,20 +316,20 @@ describe("同じ対象の決まり（sameTarget）", () => {
   });
 
   it("書く操作は書いた並びか \"item\" をそのまま持つ", () => {
-    expect(defineOperation(base({ ...CANCEL, item: versioned, sameTarget: ["sprint_id"] })).sameTarget).toEqual(["sprint_id"]);
-    expect(defineOperation(base({ ...CANCEL, item: cancelItem, sameTarget: "item" })).sameTarget).toBe("item");
+    expect(defineOperation(sprintsGetInput(sprint, { ...CANCEL, item: versioned, sameTarget: ["sprint_id"] })).sameTarget).toEqual(["sprint_id"]);
+    expect(defineOperation(sprintsGetInput(sprint, { ...CANCEL, item: cancelItem, sameTarget: "item" })).sameTarget).toBe("item");
   });
 
   it("アイテムの形が union なら、どの枝にもある項目を並べられる", () => {
     const a = z.strictObject({ kind: z.literal("a"), sprint_id: idOf("spr") });
     const b = z.strictObject({ kind: z.literal("b"), sprint_id: idOf("spr"), note: z.string() });
     for (const item of [z.union([a, b]), z.discriminatedUnion("kind", [a, b])]) {
-      expect(defineOperation(base({ ...CANCEL, item, sameTarget: ["sprint_id"] })).sameTarget).toEqual(["sprint_id"]);
+      expect(defineOperation(sprintsGetInput(sprint, { ...CANCEL, item, sameTarget: ["sprint_id"] })).sameTarget).toEqual(["sprint_id"]);
     }
   });
 
   it("定義の項目の並びで idempotencyKey の次に置く", () => {
-    const keys = Object.keys(defineOperation(base()));
+    const keys = Object.keys(defineOperation(sprintsGetInput(sprint)));
     expect(keys[keys.indexOf("idempotencyKey") + 1]).toBe("sameTarget");
   });
 
@@ -351,19 +337,19 @@ describe("同じ対象の決まり（sameTarget）", () => {
 
   it.each<[string, OperationInput<string, Shape, ResultShape>, RegExp]>([
     ["形の決まった書く操作が決まりを持たない", without({ ...CANCEL, item: cancelItem }), /同じ対象の決まりを持たない/],
-    ["並びが空", base({ ...CANCEL, item: cancelItem, sameTarget: [] as unknown as SameTarget }), /並びが空/],
-    ["並びに同じ名前が 2 回ある", base({ ...CANCEL, item: cancelItem, sameTarget: ["sprint_id", "sprint_id"] }), /同じ名前/],
-    ["並びの名前の形が違う", base({ ...CANCEL, item: cancelItem, sameTarget: ["Sprint-Id"] }), /名前の形/],
-    ["並びが冪等キーを含む", base({ ...CANCEL, item: cancelItem, sameTarget: ["sprint_id", "idempotency_key"] }), /冪等キー/],
-    ["並びの名前がアイテムの形に無い", base({ ...CANCEL, item: cancelItem, sameTarget: ["team_id"] }), /アイテムの形に無い/],
-    ["並びの名前が union のどれかの枝に無い", base({ ...CANCEL, item: onlyA, sameTarget: ["sprint_id"] }), /アイテムの形に無い/],
-    ["読む操作が並びを持つ", base({ sameTarget: ["sprint_id"] }), /読む操作/],
-    ["アイテムが version を持つのに \"item\"", base({ ...CANCEL, item: versioned, sameTarget: "item" }), /version/],
-    ["union のどれかの枝が version を持つのに \"item\"", base({ ...CANCEL, item: z.union([cancelItem, versioned]), sameTarget: "item" }), /version/],
-    ["形の未定の操作が並びを持つ", base({ ...CANCEL, ...pending, sameTarget: ["sprint_id"] }), /形の未定/],
+    ["並びが空", sprintsGetInput(sprint, { ...CANCEL, item: cancelItem, sameTarget: [] as unknown as SameTarget }), /並びが空/],
+    ["並びに同じ名前が 2 回ある", sprintsGetInput(sprint, { ...CANCEL, item: cancelItem, sameTarget: ["sprint_id", "sprint_id"] }), /同じ名前/],
+    ["並びの名前の形が違う", sprintsGetInput(sprint, { ...CANCEL, item: cancelItem, sameTarget: ["Sprint-Id"] }), /名前の形/],
+    ["並びが冪等キーを含む", sprintsGetInput(sprint, { ...CANCEL, item: cancelItem, sameTarget: ["sprint_id", "idempotency_key"] }), /冪等キー/],
+    ["並びの名前がアイテムの形に無い", sprintsGetInput(sprint, { ...CANCEL, item: cancelItem, sameTarget: ["team_id"] }), /アイテムの形に無い/],
+    ["並びの名前が union のどれかの枝に無い", sprintsGetInput(sprint, { ...CANCEL, item: onlyA, sameTarget: ["sprint_id"] }), /アイテムの形に無い/],
+    ["読む操作が並びを持つ", sprintsGetInput(sprint, { sameTarget: ["sprint_id"] }), /読む操作/],
+    ["アイテムが version を持つのに \"item\"", sprintsGetInput(sprint, { ...CANCEL, item: versioned, sameTarget: "item" }), /version/],
+    ["union のどれかの枝が version を持つのに \"item\"", sprintsGetInput(sprint, { ...CANCEL, item: z.union([cancelItem, versioned]), sameTarget: "item" }), /version/],
+    ["形の未定の操作が並びを持つ", sprintsGetInput(sprint, { ...CANCEL, ...pending, sameTarget: ["sprint_id"] }), /形の未定/],
     [
       "アイテムの形の枝にオブジェクトでないものがある",
-      base({ ...CANCEL, item: z.union([cancelItem, z.string()]), sameTarget: ["sprint_id"] }),
+      sprintsGetInput(sprint, { ...CANCEL, item: z.union([cancelItem, z.string()]), sameTarget: ["sprint_id"] }),
       /オブジェクト/,
     ],
   ])("%s なら投げる", (_why, def, message) => {
@@ -375,7 +361,7 @@ describe("同じ対象の決まり（sameTarget）", () => {
     const secretish = "pasted_value_x9";
     for (const sameTarget of [[secretish, secretish], [secretish]] as const) {
       try {
-        defineOperation(base({ ...CANCEL, item: cancelItem, sameTarget }));
+        defineOperation(sprintsGetInput(sprint, { ...CANCEL, item: cancelItem, sameTarget }));
         expect.unreachable();
       } catch (e) {
         expect(e).toBeInstanceOf(OperationDefinitionError);
@@ -390,19 +376,19 @@ describe("外へ働きかける操作の印（syncOutbound）", () => {
   const pending = { item: pendingShape("#6"), result: pendingShape("#6") };
 
   it("省くと偽", () => {
-    expect(defineOperation(base()).syncOutbound).toBe(false);
-    expect(defineOperation(base(WRITE)).syncOutbound).toBe(false);
+    expect(defineOperation(sprintsGetInput(sprint)).syncOutbound).toBe(false);
+    expect(defineOperation(sprintsGetInput(sprint, WRITE)).syncOutbound).toBe(false);
   });
 
   it("書く操作と、アイテムの形がまだ決まっていない書く操作は真を持てる", () => {
-    expect(defineOperation(base({ ...WRITE, syncOutbound: true })).syncOutbound).toBe(true);
-    expect(defineOperation(base({ ...WRITE, ...pending, syncOutbound: true })).syncOutbound).toBe(true);
+    expect(defineOperation(sprintsGetInput(sprint, { ...WRITE, syncOutbound: true })).syncOutbound).toBe(true);
+    expect(defineOperation(sprintsGetInput(sprint, { ...WRITE, ...pending, syncOutbound: true })).syncOutbound).toBe(true);
   });
 
   it("読む操作が真を持つ定義は投げ、診断は操作の名前と理由だけ", () => {
-    expect(() => defineOperation(base({ syncOutbound: true }))).toThrow(OperationDefinitionError);
-    expect(() => defineOperation(base({ syncOutbound: true }))).toThrow("sprints.get: 読む操作は外へ働きかける印を持たない");
-    expect(() => defineOperation(base({ ...pending, syncOutbound: true }))).toThrow(OperationDefinitionError);
+    expect(() => defineOperation(sprintsGetInput(sprint, { syncOutbound: true }))).toThrow(OperationDefinitionError);
+    expect(() => defineOperation(sprintsGetInput(sprint, { syncOutbound: true }))).toThrow("sprints.get: 読む操作は外へ働きかける印を持たない");
+    expect(() => defineOperation(sprintsGetInput(sprint, { ...pending, syncOutbound: true }))).toThrow(OperationDefinitionError);
   });
 
   it("操作の表で印を持つのは、要求の中で外へ働きかける logins.delete と notification_targets.test だけ", () => {
@@ -410,7 +396,7 @@ describe("外へ働きかける操作の印（syncOutbound）", () => {
   });
 
   it("定義の項目の並びで secretInput の次に置く", () => {
-    const keys = Object.keys(defineOperation(base()));
+    const keys = Object.keys(defineOperation(sprintsGetInput(sprint)));
     expect(keys[keys.indexOf("secretInput") + 1]).toBe("syncOutbound");
   });
 });
@@ -479,13 +465,13 @@ describe("itemFailure", () => {
 
 describe("itemReasonsOf", () => {
   it("読む操作は always の 3 つと操作ごとの理由", () => {
-    const op = defineOperation(base({ reasons: [{ code: "sprint_closed", status: 409, when: "always" }] }));
+    const op = defineOperation(sprintsGetInput(sprint, { reasons: [{ code: "sprint_closed", status: 409, when: "always" }] }));
     expect(itemReasonsOf(op).map((r) => r.code)).toEqual(["item_invalid", "not_found", "role_insufficient", "sprint_closed"]);
   });
 
   it("操作の印に当たる共通の理由を合わせる", () => {
     const op = defineOperation(
-      base({
+      sprintsGetInput(sprint, {
         name: "projects.create",
         access: "write",
         humanOnly: "per_item",
@@ -540,13 +526,13 @@ describe("resultSchemaOf", () => {
   });
 
   it("一覧の封筒でも ok: true に理由を持つ値を拒む", () => {
-    const list = resultSchemaOf(defineOperation(base({ name: "sprints.list", result: okList(sprint) })));
+    const list = resultSchemaOf(defineOperation(sprintsGetInput(sprint, { name: "sprints.list", result: okList(sprint) })));
     expect(passes(list, { ok: true, items: [SPRINT], next_cursor: null })).toBe(true);
     expect(passes(list, { ok: true, items: [SPRINT], next_cursor: null, reason: "not_found" })).toBe(false);
   });
 
   it("結果の形が未定なら投げる", () => {
-    const pending = defineOperation(base({ result: pendingShape("#6") }));
+    const pending = defineOperation(sprintsGetInput(sprint, { result: pendingShape("#6") }));
     expect(() => resultSchemaOf(pending)).toThrow(OperationDefinitionError);
   });
 
@@ -647,8 +633,8 @@ describe("defineOperation の入力欄と書いた後の反映先", () => {
     const dottedOp = defineOperation(answerOp({ fields: dotted, item: itemWith(dotted, answerExtra) }));
     const keys = discriminatorValuesOf(dottedOp.fields).map((v) => afterSampleKey(dottedOp.name, v));
     expect(keys).toEqual(["approvals.answer.manual%2Ereview", "approvals.answer.ops%40corp%2Etest"]);
-    expect(() => defineOperation(base({ examples: { after: Object.fromEntries(keys.map((k) => [k, []])) } }))).not.toThrow();
-    expect(() => defineOperation(base({ examples: { after: { "approvals.answer.~n1": [], "approvals.answer.~n0%2E5": [] } } }))).not.toThrow();
+    expect(() => defineOperation(sprintsGetInput(sprint, { examples: { after: Object.fromEntries(keys.map((k) => [k, []])) } }))).not.toThrow();
+    expect(() => defineOperation(sprintsGetInput(sprint, { examples: { after: { "approvals.answer.~n1": [], "approvals.answer.~n0%2E5": [] } } }))).not.toThrow();
   });
 
   it("ダミーは数の 1 と文字列の \"1\" の書き込みに、それぞれの判別値の見本を選ぶ", () => {
@@ -714,10 +700,10 @@ describe("defineOperation の入力欄と書いた後の反映先", () => {
       item: z.strictObject({ project_id: idOf("prj"), sprint_id: idOf("spr") }),
       result: okItem(z.strictObject({ project_id: idOf("prj"), ...sprint.shape })),
     };
-    expect(defineOperation(base({ ...withProject, targetId: "sprint_id" })).targetId).toBe("sprint_id");
-    expect(() => defineOperation(base({ targetId: "no_such_id" }))).toThrow(/対象自身の ID の項目がアイテムに無い/);
-    expect(() => defineOperation(base({ item: withProject.item, targetId: "project_id" }))).toThrow(/対象自身の ID の項目が結果の item に無い/);
-    expect(() => defineOperation(base({ name: "sprints.list", result: okList(sprint), targetId: "sprint_id" }))).toThrow(/一覧でない読む操作/);
+    expect(defineOperation(sprintsGetInput(sprint, { ...withProject, targetId: "sprint_id" })).targetId).toBe("sprint_id");
+    expect(() => defineOperation(sprintsGetInput(sprint, { targetId: "no_such_id" }))).toThrow(/対象自身の ID の項目がアイテムに無い/);
+    expect(() => defineOperation(sprintsGetInput(sprint, { item: withProject.item, targetId: "project_id" }))).toThrow(/対象自身の ID の項目が結果の item に無い/);
+    expect(() => defineOperation(sprintsGetInput(sprint, { name: "sprints.list", result: okList(sprint), targetId: "sprint_id" }))).toThrow(/一覧でない読む操作/);
     expect(() => defineOperation(answerOp({ targetId: "approval_id" }))).toThrow(/一覧でない読む操作/);
   });
 
@@ -743,41 +729,41 @@ describe("defineOperation の入力欄と書いた後の反映先", () => {
   });
 
   it("一覧の行自身の ID の項目は、一覧の操作が行の形にある項目だけを示せる", () => {
-    const listOf = (over: Record<string, unknown>) => base({ name: "sprints.list", result: okList(sprint), ...over });
+    const listOf = (over: Record<string, unknown>) => sprintsGetInput(sprint, { name: "sprints.list", result: okList(sprint), ...over });
     expect(defineOperation(listOf({ rowId: "sprint_id" })).rowId).toBe("sprint_id");
     expect(() => defineOperation(listOf({ rowId: "no_such_id" }))).toThrow(/rowId）が行の形に無い/);
-    expect(() => defineOperation(base({ rowId: "sprint_id" }))).toThrow(/一覧の操作だけ/);
+    expect(() => defineOperation(sprintsGetInput(sprint, { rowId: "sprint_id" }))).toThrow(/一覧の操作だけ/);
   });
 
   it("読む操作は反映先を持たない", () => {
-    expect(() => defineOperation(base({ after: [{ read: "sprints.list", target: "item.sprint_id" }] }))).toThrow(/読む操作は書いた後の反映先/);
+    expect(() => defineOperation(sprintsGetInput(sprint, { after: [{ read: "sprints.list", target: "item.sprint_id" }] }))).toThrow(/読む操作は書いた後の反映先/);
   });
 
   it("拒む見本は、対象の ID をアイテムから取る反映先を持つ書き込みだけが、その操作のアイテムの失敗の理由で持つ", () => {
     const refusals = { [APPROVAL_ID]: "version_mismatch" };
     expect(() => defineOperation(answerOp({ examples: { refusals } }))).not.toThrow();
-    expect(() => defineOperation(base({ examples: { refusals } }))).toThrow(/拒む見本は書き込みの操作だけ/);
+    expect(() => defineOperation(sprintsGetInput(sprint, { examples: { refusals } }))).toThrow(/拒む見本は書き込みの操作だけ/);
     expect(() => defineOperation(answerOp({ after: [], examples: { refusals } }))).toThrow(/対象の ID をアイテムから取る反映先/);
     expect(() => defineOperation(answerOp({ examples: { refusals: { [APPROVAL_ID]: "no_such_reason" } } }))).toThrow(/拒む見本の理由.*1 個目/);
   });
 
   it("役割別の見本は持ち主とメンバーの両方を持ち、プロジェクト別の見本は一覧だけ、書いた後の見本は読む操作だけが持つ", () => {
-    expect(() => defineOperation(base({ examples: { byRole: { owner: [], member: [] } } }))).not.toThrow();
-    expect(() => defineOperation(base({ examples: { byRole: { owner: [] } as never } }))).toThrow(/役割別の見本/);
-    expect(() => defineOperation(base({ examples: { byProject: {} } }))).toThrow(/プロジェクト別の見本/);
+    expect(() => defineOperation(sprintsGetInput(sprint, { examples: { byRole: { owner: [], member: [] } } }))).not.toThrow();
+    expect(() => defineOperation(sprintsGetInput(sprint, { examples: { byRole: { owner: [] } as never } }))).toThrow(/役割別の見本/);
+    expect(() => defineOperation(sprintsGetInput(sprint, { examples: { byProject: {} } }))).toThrow(/プロジェクト別の見本/);
     expect(() => defineOperation(answerOp({ examples: { after: {} } }))).toThrow(/書いた後の見本/);
-    expect(() => defineOperation(base({ examples: { after: { "approvals.answer.approved": [] } } }))).not.toThrow();
-    expect(() => defineOperation(base({ examples: { after: { "Approvals answer": [] } } }))).toThrow(/書いた後の見本の名前/);
+    expect(() => defineOperation(sprintsGetInput(sprint, { examples: { after: { "approvals.answer.approved": [] } } }))).not.toThrow();
+    expect(() => defineOperation(sprintsGetInput(sprint, { examples: { after: { "Approvals answer": [] } } }))).toThrow(/書いた後の見本の名前/);
     // 数や真偽値の判別値（z.literal(1)・z.literal(true)）は afterDiscriminatorToken の形（~n1・~btrue）で名前に使う。文字列の判別値は数字で始まってもよい
-    expect(() => defineOperation(base({ examples: { after: { "fixture_boards.flag.~n1": [], "fixture_boards.flag.~btrue": [], "fixture_boards.flag.1": [] } } }))).not.toThrow();
-    expect(() => defineOperation(base({ examples: { after: { "fixture_boards.flag.%2e": [] } } }))).toThrow(/書いた後の見本の名前/);
-    expect(() => defineOperation(base({ examples: { after: { "fixture_boards.1.flag": [] } } }))).toThrow(/書いた後の見本の名前/);
+    expect(() => defineOperation(sprintsGetInput(sprint, { examples: { after: { "fixture_boards.flag.~n1": [], "fixture_boards.flag.~btrue": [], "fixture_boards.flag.1": [] } } }))).not.toThrow();
+    expect(() => defineOperation(sprintsGetInput(sprint, { examples: { after: { "fixture_boards.flag.%2e": [] } } }))).toThrow(/書いた後の見本の名前/);
+    expect(() => defineOperation(sprintsGetInput(sprint, { examples: { after: { "fixture_boards.1.flag": [] } } }))).toThrow(/書いた後の見本の名前/);
     // 診断には見本の名前の値でなく位置を載せる
     const secret = "ops@corp.test";
-    expect(() => defineOperation(base({ examples: { after: { "approvals.answer.approved": [], [secret]: [] } } }))).toThrow(/2 個目/);
+    expect(() => defineOperation(sprintsGetInput(sprint, { examples: { after: { "approvals.answer.approved": [], [secret]: [] } } }))).toThrow(/2 個目/);
     let message = "";
     try {
-      defineOperation(base({ examples: { after: { [secret]: [] } } }));
+      defineOperation(sprintsGetInput(sprint, { examples: { after: { [secret]: [] } } }));
     } catch (e) {
       message = String(e);
     }

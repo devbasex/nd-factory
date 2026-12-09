@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { idOf } from "../src/ids.ts";
-import { defineOperation, MAX_ITEMS, okItem, okList, OperationDefinitionError, type OperationInput, type ResultShape, type Shape } from "../src/operation.ts";
+import { defineOperation, MAX_ITEMS, okList, OperationDefinitionError, type OperationInput, type ResultShape, type Shape } from "../src/operation.ts";
+import { sprintsGetInput } from "./fixtures/sprint-input.ts";
 
 // defineOperation が直接照らす印（受け口と機能・読む操作が持てない印・全部か無かの上限・人だけの操作・委任・並び）の今の振る舞いを固定する。
 // 診断の文と、違反が重なったときにどの診断が先に出るかを、印の検査を関数へ出す前後で変えないためのテスト
@@ -10,22 +11,8 @@ type Input = OperationInput<string, Shape, ResultShape>;
 
 const sprint = z.strictObject({ sprint_id: idOf("spr") });
 
-function read(over: Partial<Input> = {}): Input {
-  return {
-    name: "sprints.get",
-    features: ["F8"],
-    access: "read",
-    delegationKind: "read",
-    item: z.strictObject({ sprint_id: idOf("spr") }),
-    result: okItem(sprint),
-    sameTarget: "item",
-    owner: "#6",
-    ...over,
-  };
-}
-
 function write(over: Partial<Input> = {}): Input {
-  return read({ name: "sprints.create", access: "write", delegationKind: "manage", ...over });
+  return sprintsGetInput(sprint, { name: "sprints.create", access: "write", delegationKind: "manage", ...over });
 }
 
 function runner(over: Partial<Input> = {}): Input {
@@ -49,13 +36,13 @@ function diagnosis(def: Input): string | null {
 
 describe("defineOperation の印の検査の診断", () => {
   it.each<[string, Input, string]>([
-    ["受け口 user で機能が無い", read({ features: [] }), "sprints.get: 受け口 user の操作は機能を 1 つ以上持つ"],
-    ["受け口 user で機能を省く", read({ features: undefined }), "sprints.get: 受け口 user の操作は機能を 1 つ以上持つ"],
+    ["受け口 user で機能が無い", sprintsGetInput(sprint, { features: [] }), "sprints.get: 受け口 user の操作は機能を 1 つ以上持つ"],
+    ["受け口 user で機能を省く", sprintsGetInput(sprint, { features: undefined }), "sprints.get: 受け口 user の操作は機能を 1 つ以上持つ"],
     ["受け口 runner に機能", runner({ features: ["F8"] }), "runner.events.create: 受け口 user でない操作は機能を持たない"],
     ["受け口 machine に機能", machine({ features: ["F8"] }), "machine.events.create: 受け口 user でない操作は機能を持たない"],
-    ["読む操作に冪等の鍵", read({ idempotencyKey: true }), "sprints.get: 読む操作は冪等の鍵を持たない"],
-    ["読む操作に全部か無か", read({ allOrNothing: { maxItems: 10 } }), "sprints.get: 読む操作は全部か無かを持たない"],
-    ["読む操作に外へ働きかける印", read({ syncOutbound: true }), "sprints.get: 読む操作は外へ働きかける印を持たない"],
+    ["読む操作に冪等の鍵", sprintsGetInput(sprint, { idempotencyKey: true }), "sprints.get: 読む操作は冪等の鍵を持たない"],
+    ["読む操作に全部か無か", sprintsGetInput(sprint, { allOrNothing: { maxItems: 10 } }), "sprints.get: 読む操作は全部か無かを持たない"],
+    ["読む操作に外へ働きかける印", sprintsGetInput(sprint, { syncOutbound: true }), "sprints.get: 読む操作は外へ働きかける印を持たない"],
     ["全部か無かの上限が 0", write({ allOrNothing: { maxItems: 0 } }), "sprints.create: 全部か無かの上限は 1〜100 の整数: 0"],
     ["全部か無かの上限が負", write({ allOrNothing: { maxItems: -1 } }), "sprints.create: 全部か無かの上限は 1〜100 の整数: -1"],
     ["全部か無かの上限が上限を超える", write({ allOrNothing: { maxItems: MAX_ITEMS + 1 } }), "sprints.create: 全部か無かの上限は 1〜100 の整数: 101"],
@@ -72,7 +59,7 @@ describe("defineOperation の印の検査の診断", () => {
     ["人だけの操作に委任の種類", write({ humanOnly: "always", mcpRead: "sprints.list", delegationKind: "manage" }), "sprints.create: 委任から呼べない操作は委任の種類を持たない"],
     ["受け口 runner に委任の種類", runner({ delegationKind: "run" }), "runner.events.create: 委任から呼べない操作は委任の種類を持たない"],
     ["受け口 machine に委任の種類", machine({ delegationKind: "run" }), "machine.events.create: 委任から呼べない操作は委任の種類を持たない"],
-    ["list でない読む操作に並び", read({ order: "created_at の古い順" }), "sprints.get: 並びは list の操作だけが持つ"],
+    ["list でない読む操作に並び", sprintsGetInput(sprint, { order: "created_at の古い順" }), "sprints.get: 並びは list の操作だけが持つ"],
     ["list でない書く操作に並び", write({ order: "created_at の古い順" }), "sprints.create: 並びは list の操作だけが持つ"],
     ["受け口 runner の list でない操作に並び", runner({ order: "seq の順" }), "runner.events.create: 並びは list の操作だけが持つ"],
   ])("%s", (_why, def, message) => {
@@ -87,11 +74,11 @@ describe("defineOperation の印の検査が通す定義", () => {
   });
 
   it("全部か無かを null にした読む操作は通る", () => {
-    expect(defineOperation(read({ allOrNothing: null })).allOrNothing).toBeNull();
+    expect(defineOperation(sprintsGetInput(sprint, { allOrNothing: null })).allOrNothing).toBeNull();
   });
 
   it("冪等の鍵の偽と外へ働きかける印の偽は読む操作でも通る", () => {
-    const op = defineOperation(read({ idempotencyKey: false, syncOutbound: false }));
+    const op = defineOperation(sprintsGetInput(sprint, { idempotencyKey: false, syncOutbound: false }));
     expect(op.idempotencyKey).toBe(false);
     expect(op.syncOutbound).toBe(false);
   });
@@ -144,10 +131,10 @@ describe("defineOperation の印の検査が通す定義", () => {
 
   it("list の操作は並びを持ち、並びを null にした list でない操作は通る", () => {
     const list = defineOperation(
-      read({ name: "sprints.list", item: z.strictObject({}), result: okList(sprint), order: "created_at の古い順" }),
+      sprintsGetInput(sprint, { name: "sprints.list", item: z.strictObject({}), result: okList(sprint), order: "created_at の古い順" }),
     );
     expect(list.order).toBe("created_at の古い順");
-    expect(defineOperation(read({ order: null })).order).toBeNull();
+    expect(defineOperation(sprintsGetInput(sprint, { order: null })).order).toBeNull();
   });
 });
 
@@ -157,12 +144,12 @@ describe("defineOperation の印の検査が通す定義", () => {
 // 理由 → 成功の結果 → …
 describe("defineOperation の印の検査の順", () => {
   it.each<[string, Input, string]>([
-    ["名前の形が機能より先", read({ name: "Sprints.get", features: [] }), "操作の名前の形が受け口 user に合わない: Sprints.get"],
-    ["機能が無いのが読む操作の冪等の鍵より先", read({ features: [], idempotencyKey: true }), "sprints.get: 受け口 user の操作は機能を 1 つ以上持つ"],
+    ["名前の形が機能より先", sprintsGetInput(sprint, { name: "Sprints.get", features: [] }), "操作の名前の形が受け口 user に合わない: Sprints.get"],
+    ["機能が無いのが読む操作の冪等の鍵より先", sprintsGetInput(sprint, { features: [], idempotencyKey: true }), "sprints.get: 受け口 user の操作は機能を 1 つ以上持つ"],
     ["受け口 user でない機能が読む操作の冪等の鍵より先", runner({ access: "read", features: ["F8"], idempotencyKey: true }), "runner.events.create: 受け口 user でない操作は機能を持たない"],
-    ["読む操作の冪等の鍵が全部か無かより先", read({ idempotencyKey: true, allOrNothing: { maxItems: 0 } }), "sprints.get: 読む操作は冪等の鍵を持たない"],
-    ["読む操作の全部か無かが外へ働きかける印より先", read({ allOrNothing: { maxItems: 0 }, syncOutbound: true }), "sprints.get: 読む操作は全部か無かを持たない"],
-    ["読む操作の外へ働きかける印が人だけの操作より先", read({ syncOutbound: true, humanOnly: "always" }), "sprints.get: 読む操作は外へ働きかける印を持たない"],
+    ["読む操作の冪等の鍵が全部か無かより先", sprintsGetInput(sprint, { idempotencyKey: true, allOrNothing: { maxItems: 0 } }), "sprints.get: 読む操作は冪等の鍵を持たない"],
+    ["読む操作の全部か無かが外へ働きかける印より先", sprintsGetInput(sprint, { allOrNothing: { maxItems: 0 }, syncOutbound: true }), "sprints.get: 読む操作は全部か無かを持たない"],
+    ["読む操作の外へ働きかける印が人だけの操作より先", sprintsGetInput(sprint, { syncOutbound: true, humanOnly: "always" }), "sprints.get: 読む操作は外へ働きかける印を持たない"],
     ["全部か無かの上限が人だけの操作より先", write({ allOrNothing: { maxItems: 0 }, humanOnly: "always" }), "sprints.create: 全部か無かの上限は 1〜100 の整数: 0"],
     ["人だけの操作の読み出しの道具が委任の種類より先", write({ humanOnly: "always" }), "sprints.create: 人だけの操作は読み出しの道具を持つ"],
     ["人だけでない操作の読み出しの道具が委任の種類より先", write({ mcpRead: "sprints.list", delegationKind: null }), "sprints.create: 人だけでない操作は読み出しの道具を持たない"],
