@@ -1,5 +1,5 @@
 import { idOf } from "@nd-factory/contracts/ids";
-import { defineOperation, okItem } from "@nd-factory/contracts/operation";
+import { defineOperation, okItem, type OperationInput } from "@nd-factory/contracts/operation";
 import { z } from "zod";
 import { cond, putIfAbsent, replaceIfVersion } from "../../src/conditional-write.ts";
 import type { Handler } from "../../src/dispatch/types.ts";
@@ -21,19 +21,31 @@ const notesGet = defineOperation({
   owner: "#2",
 });
 
+// 冪等の鍵を持つ notes の書く操作の共通の骨組み（F3・write・run・#2・project_id の item・同じ形の result・idempotency_key）。
+// 操作ごとに違う項目だけを over で渡す（auditKeys は省くと ["project_id"]）
+const notesWriteItem = z.strictObject({ project_id: project, title: z.string().min(1), idempotency_key: idempotencyKey });
+const notesWriteResult = okItem(z.strictObject({ title: z.string() }));
+function notesWrite<N extends string>(
+  name: N,
+  over: Pick<OperationInput<N, typeof notesWriteItem, typeof notesWriteResult>, "auditKeys" | "allOrNothing" | "syncOutbound"> = {},
+) {
+  return defineOperation({
+    name,
+    features: ["F3"],
+    access: "write",
+    delegationKind: "run",
+    idempotencyKey: true,
+    auditKeys: ["project_id"],
+    item: notesWriteItem,
+    sameTarget: "item",
+    result: notesWriteResult,
+    owner: "#2",
+    ...over,
+  });
+}
+
 // 冪等の鍵を持つ書く操作。title も記録の許した鍵に入れ、秘密の形の値が記録の行へ写らないこと（redact）を照らす
-export const notesCreate = defineOperation({
-  name: "notes.create",
-  features: ["F3"],
-  access: "write",
-  delegationKind: "run",
-  idempotencyKey: true,
-  auditKeys: ["project_id", "title"],
-  item: z.strictObject({ project_id: project, title: z.string().min(1), idempotency_key: idempotencyKey }),
-  sameTarget: "item",
-  result: okItem(z.strictObject({ title: z.string() })),
-  owner: "#2",
-});
+export const notesCreate = notesWrite("notes.create", { auditKeys: ["project_id", "title"] });
 
 // 版で照らす書く操作（冪等の鍵なし）
 const notesRename = defineOperation({
@@ -126,34 +138,10 @@ const loginsDelete = defineOperation({
 });
 
 // 全部か無かで冪等の鍵を持つ（要素は 3 つまで）
-const notesBulk = defineOperation({
-  name: "notes.bulk",
-  features: ["F3"],
-  access: "write",
-  delegationKind: "run",
-  allOrNothing: { maxItems: 3 },
-  idempotencyKey: true,
-  auditKeys: ["project_id"],
-  item: z.strictObject({ project_id: project, title: z.string().min(1), idempotency_key: idempotencyKey }),
-  sameTarget: "item",
-  result: okItem(z.strictObject({ title: z.string() })),
-  owner: "#2",
-});
+const notesBulk = notesWrite("notes.bulk", { allOrNothing: { maxItems: 3 } });
 
 // 委任から呼べる、要求の中で外へ働きかける書く操作（本物の notification_targets.test にあたる）。要求元の件を持たない主体の照合を照らす
-const notesSend = defineOperation({
-  name: "notes.send",
-  features: ["F3"],
-  access: "write",
-  delegationKind: "run",
-  idempotencyKey: true,
-  syncOutbound: true,
-  auditKeys: ["project_id"],
-  item: z.strictObject({ project_id: project, title: z.string().min(1), idempotency_key: idempotencyKey }),
-  sameTarget: "item",
-  result: okItem(z.strictObject({ title: z.string() })),
-  owner: "#2",
-});
+const notesSend = notesWrite("notes.send", { syncOutbound: true });
 
 // 成功の item が形に無い鍵を除く（z.object）読む操作
 const notesPeek = defineOperation({
