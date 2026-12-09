@@ -406,13 +406,18 @@ function idempotencyRefusal(kind: "in_progress" | "reused"): ItemResult {
   return kind === "in_progress" ? failure(409, "in_progress") : failure(422, "idempotency_key_reused");
 }
 
+// 冪等の鍵の済みの行の、前の要求で確定した結果を返す。返した要素の番号を控え、全部か無かで今回の要素が確定しなくてもこの結果を置き換えない
+function replayedResult(c: Ctx, index: number, result: ItemResult): ItemResult {
+  c.replayed.add(index);
+  return result;
+}
+
 // 結果の照会（#158 の決定 1・2）。冪等キーの行を読むだけで答える。リースを取得せず、ハンドラーを呼ばず、アイテムの記録の行も書かない
 async function lookUpResult(c: Ctx, index: number, claim: IdempotencyClaimInput): Promise<ItemResult> {
   const found = await reachIdempotency(c, () => readIdempotency(c.req.deps.db, claim, c.req.deps.clock, c.req.log));
   switch (found.kind) {
     case "replay":
-      c.replayed.add(index);
-      return found.result;
+      return replayedResult(c, index, found.result);
     case "in_progress":
     case "reused":
       return idempotencyRefusal(found.kind);
@@ -454,8 +459,7 @@ async function claimItem(c: Ctx, index: number, value: unknown): Promise<ItemCla
     case "replay":
       // サインインの成功は画面がセッションの開始として扱うため、サインアウトしたセッションへは返さない
       if (op.name === SESSIONS_CREATE && claimed.result.ok && (await signedOut(c))) return done(failure(409, "state_mismatch"));
-      c.replayed.add(index);
-      return done(claimed.result);
+      return done(replayedResult(c, index, claimed.result));
     case "in_progress":
     case "reused":
       return done(idempotencyRefusal(claimed.kind));
