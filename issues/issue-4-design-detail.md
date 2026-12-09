@@ -4,7 +4,7 @@
 
 関数の数は、新設が 51、シグネチャか責務を変える既存の関数が 14 である。新設が 2 つ以上あるため、別ファイルにしている。
 
-この設計は、全体の詳細設計（[認証](../docs/design/detail.md#認証)・[操作の振り分け](../docs/design/detail.md#操作の振り分け)）が決めた形を変えない。変えるのは次の 2 点だけである。実装を終えて確定仕様（`docs/specifications/`）へ書き直すときに、あわせて全体の詳細設計（`docs/design/detail.md` の「認証」）の `verifyLoginToLink` と `AuthReaders.cognitoIdentity` の戻り値へ、この 2 点を書き足す。
+この設計は、全体の詳細設計（[認証](../docs/design/detail.md#認証)・[操作の振り分け](../docs/design/detail.md#操作の振り分け)）が決めた形を変えない。変えるのは次の 2 点だけである。この 2 点は、実装を終えて確定仕様（`docs/specifications/`）へ書き直すときに、全体の詳細設計にも書き足す。書き足す先は、`docs/design/detail.md` の「認証」にある `verifyLoginToLink` と `AuthReaders.cognitoIdentity` の戻り値である。
 
 - 検証済みのメールアドレスの印 `emailVerified` を、`verifyLoginToLink` の戻り値と `AuthReaders.cognitoIdentity` の戻り値に足す
 - ログインの表示に使う名前 `accountLabel`（中身はメールアドレス）を、小文字へそろえた値にする
@@ -61,14 +61,14 @@ apps/web/src/
 | `apps/api/src/modules/teams/seats.ts` | 新設 | `seats.list`・`update`・`delete` | `rules.ts` | `teams/seats` | `seatsListHandler`・`seatsUpdateHandler`・`seatsDeleteHandler`（新設） |
 | `apps/api/src/modules/teams/invitations.ts` | 新設 | `invitations.list`・`create`・`accept`・`delete` | `rules.ts` | `teams/invitations` | `invitationsListHandler`・`invitationsCreateHandler`・`invitationsAcceptHandler`・`invitationsDeleteHandler`（新設） |
 | `apps/api/src/entries/api-fn.ts` | 変更 | 18 のハンドラーと本物の読み手を渡す | 両モジュール | `entries/api-fn` | `defaultApiDeps`（変更。「API の起点の配線」の節） |
-| `packages/contracts/src/client.ts` | 変更 | ダミーの再送の照合が、結果の照会の項目を指紋から除き、記録が無ければ `result_unknown` を返す | `operation.ts` | `client` | `replayFingerprintOf`（新設）、`dummyReplayOf`・`replayCheckOf`（変更） |
+| `packages/contracts/src/client.ts` | 変更 | ダミーの再送の照合が、結果の照会の項目をフィンガープリントから除き、記録が無ければ `result_unknown` を返す | `operation.ts` | `client` | `replayFingerprintOf`（新設）、`dummyReplayOf`・`replayCheckOf`（変更） |
 | `infra/lib/deploy-guard.ts` | 変更 | `db-users` を作り直す反映の前の検査 | `assembly-check.ts` | `deploy-guard` | `usersTableRecreated`・`checkUsersTableEmpty`（新設）、`runDeployGuard`（変更） |
 | `infra/lib/app-stack.ts` | 変更 | 表・関数・経路・権限を足す | `naming.ts` | `app-stack` | `AppStack` のコンストラクター（変更） |
 | `apps/web/src/app/session-client.ts` | 新設 | `sessions.create` を送り、成功を受け入れるかを照合する | `contracts` | `session-client` | `createSession`・`acceptSignin`（新設） |
 | `apps/web/src/offline/login-store.ts` | 変更 | ログインのキャッシュに形のバージョンを持たせ、古い形を消す | `crypto.ts`・`db.ts` | `login-store` | `confirmSignin`・`readSession`（変更） |
-| `apps/web/src/offline/unlink-outcome.ts` | 新設 | 外しの理由とフラグの段の判定 | なし | `unlink-outcome` | `unlinkOutcomeOf`・`resumeActionOf`（新設） |
+| `apps/web/src/offline/unlink-outcome.ts` | 新設 | 連携の解除の理由とフラグの段の判定 | なし | `unlink-outcome` | `unlinkOutcomeOf`・`resumeActionOf`（新設） |
 | `apps/web/src/offline/signout-flag.ts` | 新設 | 途中のフラグの読み書き | `crypto.ts` | `signout-flag` | `readFlag`・`updateFlag`（新設） |
-| `apps/web/src/app/signout.ts` | 新設 | サインアウトと今のログインの外しの手順 | `signout-flag.ts`・`unlink-outcome.ts` | `signout` | `runSignout`・`runUnlinkCurrent`（新設） |
+| `apps/web/src/app/signout.ts` | 新設 | サインアウトと今のログインの連携の解除の手順 | `signout-flag.ts`・`unlink-outcome.ts` | `signout` | `runSignout`・`runUnlinkCurrent`（新設） |
 | `apps/web/src/app/link-flow.ts` | 新設 | ログインをつなぐ画面の流れ | `session-client.ts` | `link-flow` | `startLink`・`handleLinkReturn`・`confirmLink`（新設） |
 | `apps/web/src/app/boot.ts` | 変更 | 起動の順を `sessions.create` の後にログインのキャッシュを置く形にし、IdP の選択を受ける | `session-client.ts`・`login-store.ts` | `boot` | `boot`（変更） |
 | `apps/web/src/app/compose.ts` | 変更 | 本番の `userStore` を暗号化した IndexedDB のログインのキャッシュにする | `login-store.ts`・`auth.ts` | `compose` | `realDeps`（変更） |
@@ -85,7 +85,17 @@ apps/web/src/
 
 ### 関数の仕様
 
-この節の「ログインの組」は利用者と IdP のアカウントの対応を持つ行、「一意の行」は同じ IdP のアカウントを 2 人の利用者に結ばせない行、「対応の行」は Cognito の `sub` から利用者を引く行、「流れの行」はログインをつなぐ操作の進み具合を持つ行、「取り消しの行」はセッションを取り消したことを持つ行（セッションの取り消しの行）である（[データの文書](../docs/design/data.md)の行の名前）。`dispatch` は、認証・認可・冪等キー・操作の記録・書き込みの確定を行う #2 の振り分けの部品である。
+この節では、[データの文書](../docs/design/data.md)の行の名前を次の意味で使う。
+
+| 行の名前 | 何を持つ行か |
+| --- | --- |
+| ログインの組 | 利用者と IdP のアカウントの対応 |
+| 一意の行 | 同じ IdP のアカウントを 2 人の利用者に結ばせないための行 |
+| 対応の行 | Cognito の `sub` から利用者を引くための行 |
+| 流れの行 | ログインをつなぐ操作の進み具合 |
+| 取り消しの行 | セッションを取り消したこと（セッションの取り消しの行） |
+
+`dispatch` は、認証・認可・冪等キー・操作の記録・書き込みの確定を行う #2 の振り分けの部品である。
 
 型の定義: `UserModuleDeps = { cognito: CognitoAdmin; clock: Clock; config: UserModuleConfig }`。`UserModuleConfig` は、`api-fn.ts` が環境変数から 1 回組む設定である。持つ項目と、環境変数の名前・値の形は、「内部のデータと定数」の表が決める。
 
@@ -101,7 +111,7 @@ apps/web/src/
 | `buildRelink` | `modules/users/writes.ts` | 新設 | `(login: CognitoLogin, read: RelinkRead, nowIso: string) => TransactItem[]` | 付け替え（Cognito の利用者が作り直された後に、同じ IdP のアカウントで入り直したとき、新しい Cognito の `sub` を既存の利用者へ結び直す処理）。次の 4 つを 1 つのトランザクションで行う。(1) 前の対応の行を消す。(2) 新しい対応の行を書く。(3) 読んだ `version` を条件に、ログインの組と一意の行の `cognito_sub`・`bound_auth_time` を書き換える。(4) 一意の行の利用者の解除の予約の行について、読んだ時に無ければ「行が無いこと」、別のログインのものなら「読んだ `version` のままであること」を照合する（確定仕様の L3。予約がこのログインのものなら、ハンドラーが書き込みを組まずに 409 `state_mismatch` を返す） |
 | `buildLink` | `modules/users/writes.ts` | 新設 | `(link: Stored<LoginLinkRow>, user: Stored<UserRow>, nowIso: string) => TransactItem[]` | ログインをつなぐ確定の書き込みを組む。流れの行を `used` に書き換え、ログインの組・一意の行・対応の行の 3 行を書き、利用者の `login_count` を 1 足す |
 | `buildReservation` | `modules/users/writes.ts` | 新設 | `(kind: "take" \| "takeover" \| "extend", read: UnlinkRead, run: { attemptId: string; leaseKey: string; nowMs: number }) => TransactItem[]` | `ctx.checkRequester(writes)` へ渡す 4 件を、この順に組む。[0] 解除の予約の行の書き込み。`take` は行が無いときだけ書く、`takeover` は `lease_until` が今より前のときだけ書き換える、`extend` は `attempt_id` が自分の実行の ID のときだけ `lease_until` を延ばす（確定仕様の「解除の予約とリースの長さ」の表。新しく取るとき以外は、`idp`・`subject`・`cognito_sub` が自分の値と同じことも条件に入れる）。リースの期限は `nowMs` に `LOGIN_DELETE_LEASE_MS` を足した時刻にする。[1] 利用者の行の `login_count` が 2 以上であることの照合（L2）。[2] ログインの組の行の `cognito_sub` と `bound_auth_time` が読んだ値であることの照合。[3] 対応の行の `user_id` と `bound_auth_time` が読んだ値であることの照合 |
-| `buildUnlink` | `modules/users/writes.ts` | 新設 | `(read: UnlinkRead, attemptId: string) => TransactItem[]` | ログインを外す確定の書き込みを組む。ログインの組の行（`bound_auth_time` がアイテムの値であることも条件）・一意の行・対応の行を、読んだ値を条件に消す。解除の予約の行を、`attempt_id` が `attemptId` であることを条件に消す。利用者の行は `login_count` を 1 引いた行全体を、読んだ `version` を条件に置き換える（`onConflict: "rebuild"`） |
+| `buildUnlink` | `modules/users/writes.ts` | 新設 | `(read: UnlinkRead, attemptId: string) => TransactItem[]` | ログインの連携の解除を確定する書き込みを組む。ログインの組の行（`bound_auth_time` がアイテムの値であることも条件）・一意の行・対応の行を、読んだ値を条件に消す。解除の予約の行を、`attempt_id` が `attemptId` であることを条件に消す。利用者の行は `login_count` を 1 引いた行全体を、読んだ `version` を条件に置き換える（`onConflict: "rebuild"`） |
 | `sessionsCreateHandler` | `modules/users/sessions.ts` | 新設 | `(deps: UserModuleDeps) => Handler` | 主体が `human`（利用者の行がある人）なら自分の行を返す。`newcomer`（利用者プールには居るが、利用者の行がまだ無い人）なら、一意の行を読んで初回・付け替え・別の要求が先に結んだ場合のどれかを返す。取り消しの行は照合しない（`dispatch` が足す） |
 | `sessionsDeleteHandler` | `modules/users/sessions.ts` | 新設 | `(deps: UserModuleDeps) => Handler` | 取り消しの行を、無いときだけ書く。`revoked_at` は今の時刻、`expire_at` は `revoked_at` に `SESSION_REVOKED_KEEP_MS` を足した時刻を秒にした値にする。`ctx.sessionRevokedAt` があれば書かずに、その時刻を `revoked_at` として成功で返す（猶予の終わりの 1 秒前の送り直しも同じ時刻を返す） |
 | `usersGetHandler` | `modules/users/profile.ts` | 新設 | `(deps: UserModuleDeps) => Handler` | 利用者の行・ログインの組・解除の予約の行（同じパーティションの `LOGIN_DELETE`）を 1 回の読みで返す。`is_current` は主体の `cognitoSub` との一致で付け、`delete_pending` は予約の行の `idp`・`subject` と一致するログインだけ真にする |
@@ -114,8 +124,8 @@ apps/web/src/
 | `loginOf` | `packages/core/src/auth/authenticate.ts` | 変更 | `(claims: CognitoClaims, deps: AuthDeps) => Promise<CheckResult<CognitoLogin>>` | `CognitoLogin` に `accountLabel`・`emailVerified` を載せる。シグネチャは変えない |
 
 - `buildRelink` の `RelinkRead`
-  - 事前条件: ハンドラーが一意の行・その利用者のログインの組・前の対応の行・利用者の行を強い整合で読み、各行を読んだ時点の版（`stored`）を持っている
-  - 事後条件: `login_count` は変わらない。前の対応の行は、読んだ時点の版のままのときだけ消す
+  - 事前条件: ハンドラーが一意の行・その利用者のログインの組・前の対応の行・利用者の行を強い整合で読み、各行を読んだ時点のバージョン（`stored`）を持っている
+  - 事後条件: `login_count` は変わらない。前の対応の行は、読んだ時点のバージョンのままのときだけ消す
   - 副作用: 無し（書き込みは返すだけで、`dispatch` が確定する）
 - `sessionsCreateHandler`
   - 事前条件: 主体は `human` か `newcomer`。`newcomer` の `login` は `authenticate` が利用者プールから得た値で、本文から採らない
@@ -200,9 +210,9 @@ apps/web/src/
 | 同時に走りうる処理 | 共有する資源 | 排他の取り方 | 冪等性と中断からの再開 |
 | --- | --- | --- | --- |
 | 同じ IdP のアカウントでの初回の `sessions.create` が 2 つ | IdP の主体の一意の行 | `putIfAbsent`。後の方は条件が外れて 409 `state_mismatch` になる。送り直すと、書く前の読みで一意の行が見つかり、既存の利用者の経路に入る | 冪等キーは、検証した `sub` と `auth_time` の組ごとに区別する。送り直しは初回の結果を返す |
-| 別々のログインを外す `logins.delete` が 2 つ | 解除の予約の行・利用者の行の `login_count` | 予約を取る件が `login_count` の 2 以上を同じトランザクションで照合する。予約は利用者に 1 つだけなので、後の方は予約の行の条件が外れて 409 `login_delete_in_progress` になり、Cognito を呼ばない | 同じ冪等キーの送り直しは、リースの期限の前は 409 `in_progress`（`unsettled`）、後は引き継いで再開する |
+| 別々のログインの連携を解除する `logins.delete` が 2 つ | 解除の予約の行・利用者の行の `login_count` | 予約を取る件が `login_count` の 2 以上を同じトランザクションで照合する。予約は利用者に 1 つだけなので、後の方は予約の行の条件が外れて 409 `login_delete_in_progress` になり、Cognito を呼ばない | 同じ冪等キーの送り直しは、リースの期限の前は 409 `in_progress`（`unsettled`）、後は引き継いで再開する |
 | 同じログインの連携を解除する `logins.delete` が、別の冪等キーで 2 つ | 解除の予約の行 | 先の要求のリースの期限の前は、後の方が 409 `login_delete_in_progress`。期限の後は後の方が `takeover` で引き継ぎ、`AdminGetUser` から読み直す | 引き継いだ要求は、利用者が作り直されていれば削除を送らない（確定仕様の L1・L6・L7） |
-| `logins.delete` と `users.update` | 利用者の行 | 同じ `version` 条件。外しの確定の方が外れたら組み直す | 同上 |
+| `logins.delete` と `users.update` | 利用者の行 | 同じ `version` 条件。連携の解除の確定の方が外れたら組み直す | 同上 |
 
 ### ログと記録の出力
 
@@ -234,7 +244,7 @@ apps/web/src/
 | `sessionsDeleteHandler` | 行を `expire_at = revoked_at + SESSION_REVOKED_KEEP_MS` で書く | 猶予の終わりの 1 秒前の送り直しが同じ `revoked_at` を返す | 取り消しの行が既にあれば、`expire_at` を過ぎていても書き直さず、1 回目の `revoked_at` を返す |
 | `planUnlink` | 上の表の 9 行 | `lease_until` が今と同じ時刻 | `bound_auth_time` の違い・対応の行が無い・`login_count` が 1 の順で最初に当たる理由を返す |
 | `deleteCognitoUser` | 3 つをこの順に 1 回ずつ送る | `getUser` が `null`・別の `sub` | `globalSignOut`・`deleteUser` の `UserNotFoundException` は済みとして進む。ほかの失敗は投げる |
-| `loginsDeleteHandler` | 3 行が消え `login_count` が減り、予約の行も消える | `login_count` が 2 と 1 | Cognito の失敗は 503 で、ログインの行は変わらず予約が残る。利用者が無ければ残る 2 つを呼ばない。並んだ 2 つの外しで、予約を取った方だけが Cognito を呼ぶ。止めた要求の後に時計を進めても別のログインは 409 `login_delete_in_progress`。同じ冪等キーの期限の前の送り直しは `unsettled`。期限の後は引き継ぐ。確定が外れて呼び直されても、同じ `attemptId` で予約を延ばし、Cognito の変更を送らない（条件 15〜18・56〜68） |
+| `loginsDeleteHandler` | 3 行が消え `login_count` が減り、予約の行も消える | `login_count` が 2 と 1 | Cognito の失敗は 503 で、ログインの行は変わらず予約が残る。利用者が無ければ残る 2 つを呼ばない。並んだ 2 つの連携の解除で、予約を取った方だけが Cognito を呼ぶ。止めた要求の後に時計を進めても別のログインは 409 `login_delete_in_progress`。同じ冪等キーの期限の前の送り直しは `unsettled`。期限の後は引き継ぐ。確定が外れて呼び直されても、同じ `attemptId` で予約を延ばし、Cognito の変更を送らない（条件 15〜18・56〜68） |
 | `createCognitoClient`・`createCognitoAdmin` | 擬似の網に、署名の時刻（`X-Amz-Date`）が `Date.now()` と同じ要求が届く | 時計を +360 秒へ決め直させる応答の後でも同じ | サインアウトと削除に一時の失敗を返しても、擬似の網に届く要求が 1 回ずつだけ（条件 59・60） |
 | `loginsCreateHandler` | 交換で `verified`、確定で 3 行と `login_count` | `LOGIN_LINK_TTL_MS` の境 | 別のセッションからの送り直しは `link_invalid`。メール無しは `account_unidentifiable` |
 | `usersGetHandler`・`usersUpdateHandler` | 一覧と更新 | 33 字の呼び名と空の時刻帯は `item_invalid` | 古い `version` は 409 |
@@ -257,7 +267,7 @@ apps/web/src/
 | `teamsCreateHandler` | `modules/teams/teams.ts` | 新設 | `(deps) => Handler` | チームの行と作った人の持ち主の席を 1 つのトランザクションで書く |
 | `teamsUpdateHandler` | `modules/teams/teams.ts` | 新設 | `(deps) => Handler` | 持ち主だけが名前を、読んだ `version` を条件に変える |
 | `seatsListHandler` | `modules/teams/seats.ts` | 新設 | `(deps) => Handler` | チームの席を返す |
-| `seatsUpdateHandler`・`seatsDeleteHandler` | `modules/teams/seats.ts` | 新設 | `(deps) => Handler` | 持ち主が 0 人にならないときだけ、席の変更と削除を、チームの行の `version` と残る持ち主 1 人の席の版を条件に確定する |
+| `seatsUpdateHandler`・`seatsDeleteHandler` | `modules/teams/seats.ts` | 新設 | `(deps) => Handler` | 持ち主が 0 人にならないときだけ、席の変更と削除を、チームの行の `version` と残る持ち主 1 人の席の `version` を条件に確定する |
 | `invitationsListHandler` | `modules/teams/invitations.ts` | 新設 | `(deps) => Handler` | 招待を状態つきで返す |
 | `invitationsCreateHandler` | `modules/teams/invitations.ts` | 新設 | `(deps) => Handler` | 招待の行を `INVITATION_TTL_MS` の期限つきで書く |
 | `invitationsAcceptHandler` | `modules/teams/invitations.ts` | 新設 | `(deps) => Handler` | 受ける人のログインを読む。先に招待の行の有無と `emailMatches` を判定し、招待が無いか一致しなければ 404 `not_found` を返す。その後に状態を判定し、`open` のときだけ席と受けた印を書く。状態の 409 は一致した人にだけ返す |
@@ -317,7 +327,7 @@ apps/web/src/
 
 | 同時に走りうる処理 | 共有する資源 | 排他の取り方 | 冪等性と中断からの再開 |
 | --- | --- | --- | --- |
-| 2 人の持ち主が互いを外す `seats.delete` が 2 つ | チームの行・残る持ち主の席 | チームの行の `version` を条件にして 1 つずつにそろえ、残る持ち主の席の版も条件にする。後の方は組み直し、読み直して `last_owner` になる | 冪等キーの送り直しは保存した結果を返す |
+| 2 人の持ち主が互いを外す `seats.delete` が 2 つ | チームの行・残る持ち主の席 | チームの行の `version` を条件にして 1 つずつにそろえ、残る持ち主の席の `version` も条件にする。後の方は組み直し、読み直して `last_owner` になる | 冪等キーの送り直しは保存した結果を返す |
 | `invitations.accept` と `seats.update` | チームの席 | 受ける側は `version` を上げず、席の `putIfAbsent` だけで足す。持ち主の判定は席を足しても壊れない | 受け済みの印を条件にして 1 回だけ受ける |
 | 同じ招待を 2 つの端末で受ける | 招待の行 | 招待の行の `version` を条件にする。負けた方は `invitation_accepted` | 同上 |
 
@@ -391,9 +401,9 @@ apps/web/src/
 | `PUT /v1/users` と `users-api.ts` | `packages/contracts/src/users-api.ts` | 削除する |
 | `replayFingerprintOf`・`dummyReplayOf`・`replayCheckOf` | `packages/contracts/src/client.ts` | 下の箇条のとおり |
 
-- `replayFingerprintOf(op, item)`: アイテムから `op.resultOnlyField` の項目を、値の有無によらず除いて、`itemFingerprintOf` で指紋を作る。呼び手（再送の記録を作る `dummyReplayOf` と、照合する側の 2 か所の呼び出し）は、`itemFingerprintOf` を直に呼ばずにこの関数を使う（確定仕様の K3）
-- `dummyReplayOf(op, item, result)`: 責務を変える。記録の指紋を `replayFingerprintOf` で作る。シグネチャは変えない
-- `replayCheckOf(pick, op, key, fingerprint, resultOnly)`: シグネチャを変える。`resultOnly` はアイテムの `resultOnlyField` の項目が真か。記録があり指紋が同じなら `replay`、指紋が違えば `reused`。記録が無く `resultOnly` が真なら、連携の解除を実行せずに `{ kind: "unknown" }` を返し、呼び手が 409 `result_unknown` のアイテムにする。記録が無く `resultOnly` が偽なら `null`
+- `replayFingerprintOf(op, item)`: アイテムから `op.resultOnlyField` の項目を、値の有無によらず除いて、`itemFingerprintOf` でフィンガープリントを作る。呼び手（再送の記録を作る `dummyReplayOf` と、照合する側の 2 か所の呼び出し）は、`itemFingerprintOf` を直に呼ばずにこの関数を使う（確定仕様の K3）
+- `dummyReplayOf(op, item, result)`: 責務を変える。記録のフィンガープリントを `replayFingerprintOf` で作る。シグネチャは変えない
+- `replayCheckOf(pick, op, key, fingerprint, resultOnly)`: シグネチャを変える。`resultOnly` はアイテムの `resultOnlyField` の項目が真か。記録がありフィンガープリントが同じなら `replay`、フィンガープリントが違えば `reused`。記録が無く `resultOnly` が真なら、連携の解除を実行せずに `{ kind: "unknown" }` を返し、呼び手が 409 `result_unknown` のアイテムにする。記録が無く `resultOnly` が偽なら `null`
 
 ## API の起点の配線
 
@@ -470,7 +480,7 @@ apps/web/src/
 
 ## 画面の利用者の部分
 
-満たす決定: 決定 7・8・9・10・11、受け入れ条件 2・19〜21・39〜41・44・69〜76・80・81。サインアウトと外しの各段の中身は [画面の文書](../docs/design/screens.md#サインアウトで消す)が持ち、ここは関数の分け方と判定だけを決める。
+満たす決定: 決定 7・8・9・10・11、受け入れ条件 2・19〜21・39〜41・44・69〜76・80・81。サインアウトと連携の解除の各段の中身は [画面の文書](../docs/design/screens.md#サインアウトで消す)が持ち、ここは関数の分け方と判定だけを決める。
 
 この節の「ログインのキャッシュ」は、サインインの後に端末の IndexedDB へ置く、利用者の ID とリフレッシュの期限（`readSession` が返す値）である。設計書の「ログインのキャッシュ」と同じものを指す。
 
@@ -495,11 +505,11 @@ apps/web/src/
 | `readFlag` | `apps/web/src/offline/signout-flag.ts` | 新設 | `() => Promise<SignoutFlag \| null>` | 途中のフラグを読む |
 | `updateFlag` | `apps/web/src/offline/signout-flag.ts` | 新設 | `(update: (flag: SignoutFlag) => SignoutFlag) => Promise<SignoutFlag>` | 段・`unlink_reason`・結果を 1 回の書き込みで更新する |
 | `runSignout` | `apps/web/src/app/signout.ts` | 新設 | `(deps: SignoutDeps) => Promise<void>` | 画面の文書の 1.〜7. の順にサインアウトを進める |
-| `runUnlinkCurrent` | `apps/web/src/app/signout.ts` | 新設 | `(deps: SignoutDeps, item: UnlinkItem) => Promise<UnlinkResult>` | 今のログインを外し、段が `sent` の間に受けた `logins.delete` の応答（最初の送信、再起動の後の照合、送り直しのどれの応答も）を `unlinkOutcomeOf` で判定してフラグに書き、再開の動きに従って続ける |
+| `runUnlinkCurrent` | `apps/web/src/app/signout.ts` | 新設 | `(deps: SignoutDeps, item: UnlinkItem) => Promise<UnlinkResult>` | 今のログインの連携を解除し、段が `sent` の間に受けた `logins.delete` の応答（最初の送信、再起動の後の照合、送り直しのどれの応答も）を `unlinkOutcomeOf` で判定してフラグに書き、再開の動きに従って続ける |
 | `startLink`・`handleLinkReturn`・`confirmLink` | `apps/web/src/app/link-flow.ts` | 新設 | `startLink(idp) => Promise<void>`・`handleLinkReturn(search: string) => Promise<LinkState>`・`confirmLink() => Promise<LinkState>` | ログインをつなぐ 3 つの画面の動き（流れの開始・戻りの受け取り・確定） |
 
 - `unlinkOutcomeOf`
-  - 事前条件: `first` は、段が `sent` の間に受けた `logins.delete` の応答である。渡す応答は、利用者が解除を押したときの最初の送信（`result_only` なし）の応答、再起動の後の照合の応答、401 `unauthorized`・409 `in_progress`・429・503・通信の失敗の後の送り直しの応答のすべてである。このため、最初の送信・照合・送り直しを通して最初に受けたアイテムの結果（アイテムのエラー）がここで判定される。段が `check_session` になった後は `logins.delete` を送らないので、渡す応答は無い。`users.get` の応答は渡さない。成功（外しの確定）と 401 `session_ended` は渡さず、`runUnlinkCurrent` がフラグをサインアウトのフラグへ置き換える
+  - 事前条件: `first` は、段が `sent` の間に受けた `logins.delete` の応答である。渡す応答は、利用者が解除を押したときの最初の送信（`result_only` なし）の応答、再起動の後の照合の応答、401 `unauthorized`・409 `in_progress`・429・503・通信の失敗の後の送り直しの応答のすべてである。このため、最初の送信・照合・送り直しを通して最初に受けたアイテムの結果（アイテムのエラー）がここで判定される。段が `check_session` になった後は `logins.delete` を送らないので、渡す応答は無い。`users.get` の応答は渡さない。成功（解除の確定）と 401 `session_ended` は渡さず、`runUnlinkCurrent` がフラグをサインアウトのフラグへ置き換える
   - 事後条件: 理由を持つのは、`UnlinkFirstResponse` が 409 `state_mismatch`・409 `version_mismatch`・409 `login_delete_in_progress`・最後のログインの 409・404 のときだけで、`check_session` とその理由のコードを `reason` に入れる。409 `result_unknown` と 422 `idempotency_key_reused` は `check_session` で理由を持たない。それ以外の応答は `sent` で理由を持たない
   - 副作用: 無し（純粋な関数）
 - `acceptSignin`
@@ -523,9 +533,9 @@ apps/web/src/
 | `boot` | `sessions.create` のアイテムの 409 `state_mismatch` | サインアウトしたセッションのサインイン・解除の予約があるログインの付け替え・同時のサインインに負けた | 応答の状態 | 得た token をメモリから捨てる。token の取り直しもサインアウトもしない（条件 74） | サインインの画面に「サインインを終えられませんでした。もう一度サインインしてください」 | 端末には何も置かない。サインインし直せる |
 | `boot` | `acceptSignin` が `accept: false` | サインアウトの途中・戻りの記録が無い・別のセッションのキャッシュ（条件 75） | `acceptSignin` の結果 | 成功を捨て、ログインのキャッシュを置かず、サインイン済みに戻らない。端末の今の状態に従う | フラグもキャッシュも無ければサインインの画面のまま | 端末の状態を書き換えない。サインインし直せる |
 | `updateFlag` | IndexedDB に書けない | 容量・拒否 | 書き込みの失敗 | 止める（次の段へ進まない） | 「サインアウトを続けられません。もう一度試してください」 | フラグは前の段のまま。再実行できる |
-| `runUnlinkCurrent` | 外しの `logins.delete` の応答（最初の送信・照合・送り直し）が 409 `in_progress`・429・503・通信の失敗 | 一時の失敗 | 応答の状態 | 再試行（`sent` のまま、間を空けて、同じ冪等キーとアイテムに `result_only: true` を付けて送り直す。時刻で送るかを判定しない） | 「確認中」 | 再実行できる |
-| `runUnlinkCurrent` | 外しの `logins.delete` の応答（最初の送信・照合・送り直し）が 401 `session_ended` | 外しの確定などで、セッションがすでに終わっている | 応答の状態と理由のコード | 送り直さない。`unlinkOutcomeOf` を呼ばず、フラグをサインアウトのフラグ（段は「証の準備」）へ置き換えて、サインアウトの手順へ移る | サインアウトの進み。`unlink_result` は設計書の「状態遷移」の表のとおり | フラグの置き換えの後は、再開してもサインアウトの手順から続く |
-| `runUnlinkCurrent` | 外しの `logins.delete` の応答（最初の送信・照合・送り直し）が 401 `unauthorized` | 照合に使った token が使えない（期限など） | 応答の状態と理由のコード | `sent` のまま、次の token の候補（画面の文書の「サインアウトの証」と同じ順で得る、同じセッションの別の token）で、同じ冪等キーとアイテムに `result_only: true` を付けて照合を送り直す。候補を使い切ったらサインアウトの手順へ移る | 「確認中」。候補を使い切った後はサインアウトの進み | 候補が残っていれば再実行できる |
+| `runUnlinkCurrent` | 連携の解除の `logins.delete` の応答（最初の送信・照合・送り直し）が 409 `in_progress`・429・503・通信の失敗 | 一時の失敗 | 応答の状態 | 再試行（`sent` のまま、間を空けて、同じ冪等キーとアイテムに `result_only: true` を付けて送り直す。時刻で送るかを判定しない） | 「確認中」 | 再実行できる |
+| `runUnlinkCurrent` | 連携の解除の `logins.delete` の応答（最初の送信・照合・送り直し）が 401 `session_ended` | 解除の確定などで、セッションがすでに終わっている | 応答の状態と理由のコード | 送り直さない。`unlinkOutcomeOf` を呼ばず、フラグをサインアウトのフラグ（段は「証の準備」）へ置き換えて、サインアウトの手順へ移る | サインアウトの進み。`unlink_result` は設計書の「状態遷移」の表のとおり | フラグの置き換えの後は、再開してもサインアウトの手順から続く |
+| `runUnlinkCurrent` | 連携の解除の `logins.delete` の応答（最初の送信・照合・送り直し）が 401 `unauthorized` | 照合に使った token が使えない（期限など） | 応答の状態と理由のコード | `sent` のまま、次の token の候補（画面の文書の「サインアウトの証」と同じ順で得る、同じセッションの別の token）で、同じ冪等キーとアイテムに `result_only: true` を付けて照合を送り直す。候補を使い切ったらサインアウトの手順へ移る | 「確認中」。候補を使い切った後はサインアウトの進み | 候補が残っていれば再実行できる |
 | `handleLinkReturn` | `error` つきの戻りか `code` が無い | 利用者の拒否・IdP のエラー | 検索の値 | 呼び出し元へ返す | 画面の文書のとおりの 2 つの告知 | キャッシュを消す。始め直せる |
 
 ### 処理の手順
@@ -538,7 +548,7 @@ apps/web/src/
 | `unlinkOutcomeOf` | 409 `result_unknown` | `check_session`・理由なし |
 | `unlinkOutcomeOf` | 422 `idempotency_key_reused` | `check_session`・理由なし |
 | `unlinkOutcomeOf` | 401 `unauthorized`・409 `in_progress`・429・503・通信の失敗 | `sent`・理由なし |
-| `runUnlinkCurrent`（`unlinkOutcomeOf` の外で扱う） | 成功（外しの確定）・401 `session_ended` | `unlinkOutcomeOf` を呼ばない。フラグをサインアウトのフラグ（段は「証の準備」）へ置き換え、照合を送り直さずにサインアウトの手順へ移る |
+| `runUnlinkCurrent`（`unlinkOutcomeOf` の外で扱う） | 成功（解除の確定）・401 `session_ended` | `unlinkOutcomeOf` を呼ばない。フラグをサインアウトのフラグ（段は「証の準備」）へ置き換え、照合を送り直さずにサインアウトの手順へ移る |
 | `resumeActionOf` | 段が `check_session` | `check_session`（`logins.delete` を送らず `users.get` から続ける） |
 | `resumeActionOf` | 段が `sent` | `resend_unlink`（同じ冪等キーとアイテムに `result_only: true` を付けて照合から続ける。`result_only` なしで送るのは最初の送信の 1 回だけで、時刻で送るかを判定しない） |
 | `acceptSignin` | フラグがある | `accept: false`（`flagged`） |
@@ -563,14 +573,14 @@ apps/web/src/
 
 | 同時に走りうる処理 | 共有する資源 | 排他の取り方 | 冪等性と中断からの再開 |
 | --- | --- | --- | --- |
-| サインアウト・外し・起動の再開を打つ複数のタブ | フラグ・ログインのキャッシュ・IndexedDB | Web Locks の 1 つの錠。各段の前にフラグを読み直す（[画面の文書の実行の排他と照合](../docs/design/screens.md#サインアウトで消す)） | どの段も 2 回打っても結果が同じ。再開はフラグの段だけで決める |
+| サインアウト・連携の解除・起動の再開を打つ複数のタブ | フラグ・ログインのキャッシュ・IndexedDB | Web Locks の 1 つの錠。各段の前にフラグを読み直す（[画面の文書の実行の排他と照合](../docs/design/screens.md#サインアウトで消す)） | どの段も 2 回打っても結果が同じ。再開はフラグの段だけで決める |
 
 ### ログと記録の出力
 
 | 関数 | 出すもの | レベルまたは書き先 | 出さないもの |
 | --- | --- | --- | --- |
 | `createSession` | 結果の種類 | 画面のログ（warn は失敗のときだけ） | token・`sub`・メールアドレス |
-| `unlinkOutcomeOf` | `stage` と `reason` の値 | 画面のログ（info） | 冪等キー・指紋 |
+| `unlinkOutcomeOf` | `stage` と `reason` の値 | 画面のログ（info） | 冪等キー・フィンガープリント |
 
 ### 既存の部品の再利用
 
@@ -599,5 +609,5 @@ apps/web/src/
 | `CreateTeam` | `defaultName` が名前の初期値に入る。R9 は空の初期値 | 日本語と英語の初期値 | `defaultName` を無視すると落ちる |
 | `unlinkOutcomeOf`・`resumeActionOf` | 上の表の 6 行と、409 `in_progress`・429・503・通信の失敗 | 409 `result_unknown` と 422 は `check_session` で理由を持たない | 理由を持つのが 409 `state_mismatch`・409 `version_mismatch`・409 `login_delete_in_progress`・最後のログインの 409・404 だけで、ほかの応答はすべて理由を持たない（理由を決める所を 1 か所に保つ。応答の種類ごとの分岐を足すと落ちる） |
 | `updateFlag` | 段と理由が 1 回で書かれる | 錠を持たないと拒む | 書けなければ段を進めない |
-| `runUnlinkCurrent` | 外しの成功。最初の送信だけが `result_only` を持たず、再開・試し直しの送り直しはすべて `result_only: true` を持つ | 照合の途中でタブを閉じて再開 | 再開の後の 401 `session_ended` でも `unlink_result` は「外れなかった」のまま理由を告知へ渡す。409 `result_unknown` の後に閉じて再開すると `logins.delete` を送らず、`unlink_result` は「確認できず」で理由を持たない |
+| `runUnlinkCurrent` | 連携の解除の成功。最初の送信だけが `result_only` を持たず、再開・試し直しの送り直しはすべて `result_only: true` を持つ | 照合の途中でタブを閉じて再開 | 再開の後の 401 `session_ended` でも `unlink_result` は「解除できなかった」のまま理由を告知へ渡す。409 `result_unknown` の後に閉じて再開すると `logins.delete` を送らず、`unlink_result` は「確認できず」で理由を持たない |
 | `link-flow` の 3 つ | 開始・戻り・確定 | `state` の不一致 | 拒否の戻り・`code` の欠け・確定の 409 |
