@@ -79,7 +79,7 @@ export type HandlerContext = {
   // 外へ働きかける直前の要求元の照合（CheckRequester）
   readonly checkRequester: CheckRequester;
   // 実行の ID（UUID）。dispatch がアイテムごとに 1 つ作る。同じアイテムの確定の組み直しの呼び直しでは同じ値、
-  // 同じ冪等キーの送り直しと次のアイテムでは別の値になる（issues/issue-106-design.md の決定 4）
+  // 同じ冪等キーの送り直しと次のアイテムでは別の値になる（docs/specifications/login-unlink-and-session-guards.md の「実行の ID と、結果を確定しない戻り値」）
   readonly attemptId: string;
 };
 

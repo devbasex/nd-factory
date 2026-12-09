@@ -15,7 +15,7 @@ import type { Logger } from "./log.ts";
 // 借りの期限。API の関数の時間切れ（形の正本の API_FUNCTION_TIMING。スタックも同じ値で指定する）の 2 倍（借りた要求が落ちても、この後に取り直せる）
 export const IDEMPOTENCY_LEASE_MS = 2 * API_FUNCTION_TIMING.functionTimeoutSeconds * 1000;
 
-// ログインの連携の解除の実行のリースの長さ（issues/issue-106-design.md の決定 5・不変条件 L4）。
+// ログインの連携の解除の実行のリースの長さ（docs/specifications/login-unlink-and-session-guards.md の不変条件 L4）。
 // API の関数のタイムアウト・署名の有効期間・処理の余裕・時計のずれの余裕の和（7 分 10 秒）。前のリースの保持者の Cognito の要求が、
 // 引き継いだ実行がリースの期限の後と判定する前に、AWS に届いて処理を終えるか拒まれるための長さ
 export const LOGIN_DELETE_LEASE_MS =
