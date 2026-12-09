@@ -26,6 +26,7 @@ import {
   type SameTarget,
   type Shape,
 } from "../src/operation.ts";
+import { OPERATIONS } from "../src/operations/index.ts";
 import type { ReasonDef } from "../src/reasons.ts";
 import { utcDateTime } from "../src/values.ts";
 
@@ -77,6 +78,7 @@ describe("defineOperation", () => {
     expect(op.targetId).toBeNull();
     expect(op.rowId).toBeNull();
     expect(op.secretInput).toBe(false);
+    expect(op.syncOutbound).toBe(false);
     expect(op.description_en).toBe("get sprints");
     expect(op.owner).toBe("#6");
   });
@@ -105,6 +107,7 @@ describe("defineOperation", () => {
       "targetId",
       "rowId",
       "secretInput",
+      "syncOutbound",
       "reasons",
       "auditKeys",
       "order",
@@ -351,6 +354,36 @@ describe("同じ対象の決まり（sameTarget）", () => {
         expect((e as Error).message).not.toContain(secretish);
       }
     }
+  });
+});
+
+describe("外へ働きかける操作の印（syncOutbound）", () => {
+  const WRITE = { name: "sprints.cancel", access: "write", delegationKind: "run", idempotencyKey: true, item: z.strictObject({ sprint_id: idOf("spr"), idempotency_key: z.string() }) } as const;
+  const pending = { item: pendingShape("#6"), result: pendingShape("#6") };
+
+  it("省くと偽", () => {
+    expect(defineOperation(base()).syncOutbound).toBe(false);
+    expect(defineOperation(base(WRITE)).syncOutbound).toBe(false);
+  });
+
+  it("書く操作と、アイテムの形がまだ決まっていない書く操作は真を持てる", () => {
+    expect(defineOperation(base({ ...WRITE, syncOutbound: true })).syncOutbound).toBe(true);
+    expect(defineOperation(base({ ...WRITE, ...pending, syncOutbound: true })).syncOutbound).toBe(true);
+  });
+
+  it("読む操作が真を持つ定義は投げ、診断は操作の名前と理由だけ", () => {
+    expect(() => defineOperation(base({ syncOutbound: true }))).toThrow(OperationDefinitionError);
+    expect(() => defineOperation(base({ syncOutbound: true }))).toThrow("sprints.get: 読む操作は外へ働きかける印を持たない");
+    expect(() => defineOperation(base({ ...pending, syncOutbound: true }))).toThrow(OperationDefinitionError);
+  });
+
+  it("操作の表で印を持つのは、要求の中で外へ働きかける logins.delete と notification_targets.test だけ", () => {
+    expect(OPERATIONS.filter((op) => op.syncOutbound).map((op) => op.name).sort()).toEqual(["logins.delete", "notification_targets.test"]);
+  });
+
+  it("定義の項目の並びで secretInput の次に置く", () => {
+    const keys = Object.keys(defineOperation(base()));
+    expect(keys[keys.indexOf("secretInput") + 1]).toBe("syncOutbound");
   });
 });
 

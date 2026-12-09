@@ -3,7 +3,7 @@ import { idOf } from "../ids.ts";
 import { okItem } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { at, version } from "./fields.ts";
-import { IDEMPOTENT, ownedBy } from "./marks.ts";
+import { IDEMPOTENT, ownedBy, SYNC_OUTBOUND } from "./marks.ts";
 import { SAMPLE_SELF_ID } from "./organizers.ts";
 
 // F1・F2: サインイン・利用者・IdP のログインの組（受け持つ子 #4）。
@@ -78,7 +78,8 @@ export const USER_OPERATIONS = [
   human("login_links.create", ["F1"], "users.get", IDEMPOTENT),
   // 交換のアイテムが認可コードを含む
   human("logins.create", ["F1"], "users.get", { ...IDEMPOTENT, secretInput: true }),
-  human("logins.delete", ["F1"], "users.get", IDEMPOTENT, {
+  // ログインを外す処理の中で Cognito を呼ぶ（要求の中で外へ働きかける）
+  human("logins.delete", ["F1"], "users.get", { ...IDEMPOTENT, ...SYNC_OUTBOUND }, {
     item: LOGIN_DELETE_ITEM,
     sameTarget: ["idp", "subject"],
     result: okItem(z.strictObject({ idp, subject: z.string().min(1).max(255) })),

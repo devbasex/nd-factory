@@ -58,7 +58,8 @@ export type HandlerContext = {
   // 要求の中で同期に外へ働きかける操作（logins.delete の Cognito の呼び出し・notification_targets.test の送信）が、働きかける直前に呼ぶ要求元の照らし
   // （docs/design/data.md の「人の書き込みの要求元の照らし」の「要求の中で同期に外へ働きかける操作」）。照らしの 2 件だけのトランザクションを打ち、
   // 外れたら false を返す。false のときハンドラーは外へ働きかけずに返し、dispatch はハンドラーの戻り値によらず要素を 409 state_mismatch にして何も確定しない。
-  // 照らしの要らない主体と操作では打たずに true。表に届かなければ要求全体の 503 unavailable
+  // 照らしの要らない主体と操作では打たずに true。表に届かなければ要求全体の 503 unavailable。
+  // 呼べるのは操作の定義が外へ働きかける印（syncOutbound）を持つ操作のハンドラーだけで、印を持たない操作から呼ぶと照らしを打たずに要求全体の 503 unavailable
   readonly checkRequester: () => Promise<boolean>;
 };
 

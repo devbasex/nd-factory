@@ -183,6 +183,45 @@ describe("claimIdempotency", () => {
     await expect(claimIdempotency(table.db, claim({ requestId: "req-2" }), clock)).rejects.toThrow("down");
   });
 
+  // 照合の順を変えても変わらない振る舞いの退行テスト（#113 の受け入れ条件 2・3・5）
+  it("借りの期限の 1 ミリ秒前の中身の違う送り直しは reused で、行を書き換えない（#113 の受け入れ条件 2）", async () => {
+    const table = fakeTable();
+    const { clock, set } = clockAt(T0);
+    await claimIdempotency(table.db, claim(), clock);
+    set(T0 + IDEMPOTENCY_LEASE_MS - 1);
+    const before = table.transactions.length;
+    expect(await claimIdempotency(table.db, claim({ requestId: "req-2", fingerprint: "b".repeat(64) }), clock)).toEqual({ kind: "reused" });
+    // 借りの行の putIfAbsent の 1 回だけで、取り直しを書かない
+    expect(table.transactions.length).toBe(before + 1);
+    expect(table.row("idempotency", idempotencyKeyOf(claim()))).toMatchObject({ state: "leased", owner_request_id: "req-1", fingerprint: "a".repeat(64), version: 1 });
+  });
+
+  it("借りの期限の後の中身が同じ送り直しは、借りを取り直す（#113 の受け入れ条件 3）", async () => {
+    const table = fakeTable();
+    const { clock, set } = clockAt(T0);
+    const first = leasedOf(await claimIdempotency(table.db, claim(), clock));
+    set(T0 + IDEMPOTENCY_LEASE_MS + 1);
+    const taken = leasedOf(await claimIdempotency(table.db, claim({ requestId: "req-2" }), clock));
+    expect(taken).toMatchObject({ version: 2, incarnation: first.incarnation, owner_request_id: "req-2", fingerprint: "a".repeat(64), state: "leased" });
+    expect(table.row("idempotency", idempotencyKeyOf(claim()))).toMatchObject({ owner_request_id: "req-2", version: 2 });
+  });
+
+  it("済みの行は、借りの期限を過ぎても行の期限の 24 時間の間は、中身の違う送り直しを reused にする（#113 の受け入れ条件 5）", async () => {
+    const table = fakeTable();
+    const { clock, set } = clockAt(T0);
+    const leased = leasedOf(await claimIdempotency(table.db, claim(), clock));
+    const result = { ok: true, item: {} };
+    await writeAtomically(table.db, [settleIdempotency(leased, result, NO_ONCE_ONLY, clock)]);
+    const other = claim({ requestId: "req-2", fingerprint: "b".repeat(64) });
+    for (const at of [T0 + IDEMPOTENCY_LEASE_MS, T0 + IDEMPOTENCY_TTL_SECONDS * 1000 - 1]) {
+      set(at);
+      const before = table.transactions.length;
+      expect(await claimIdempotency(table.db, other, clock)).toEqual({ kind: "reused" });
+      expect(table.transactions.length).toBe(before + 1);
+    }
+    expect(table.row("idempotency", idempotencyKeyOf(claim()))).toMatchObject({ state: "settled", owner_request_id: "req-1", fingerprint: "a".repeat(64), result });
+  });
+
   it("2 回目の読みは強い整合", async () => {
     const table = fakeTable();
     const { clock } = clockAt(T0);

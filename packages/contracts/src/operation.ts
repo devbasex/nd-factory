@@ -83,6 +83,7 @@ export type OperationInput<N extends string, I extends Shape, R extends ResultSh
   targetId?: string | null;
   rowId?: string | null;
   secretInput?: boolean;
+  syncOutbound?: boolean;
   reasons?: readonly ReasonDef[];
   auditKeys?: readonly string[];
   order?: string | null;
@@ -125,6 +126,10 @@ export type OperationDef<N extends string = string, I extends Shape = Shape, R e
   // アイテムに秘密の値か認可の情報（持ち込みのキー・送信先の値・認可コードなど）を含む操作か。
   // ダミーの再送の記録（dummyReplayOf）は、この印によらず、どの操作の記録も呼び手が端末の暗号化（apps/web の offline/crypto.ts の seal）を通してだけ残す
   readonly secretInput: boolean;
+  // 要求の処理の中で、このサービスの表の外にあるサービス（Cognito など）を呼び、取り消せない変化を起こす操作か（logins.delete・notification_targets.test）。
+  // 真の操作だけがハンドラーから要求元の照らし（HandlerContext.checkRequester）を呼べる。真の操作の確定しなかった借りは、
+  // 借りの期限の後でも中身の違う送り直しで取り直さない（docs/design/api.md の「冪等キー」）。読む操作は持たない
+  readonly syncOutbound: boolean;
   readonly reasons: readonly ReasonDef[];
   readonly auditKeys: readonly string[];
   readonly order: string | null;
@@ -653,11 +658,13 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
   const targetId = def.targetId ?? null;
   const rowId = def.rowId ?? null;
   const examples = def.examples ?? null;
+  const syncOutbound = def.syncOutbound ?? false;
 
   if (endpoint === "user" && features.length === 0) fail(def.name, "受け口 user の操作は機能を 1 つ以上持つ");
   if (endpoint !== "user" && features.length > 0) fail(def.name, "受け口 user でない操作は機能を持たない");
   if (def.access === "read" && idempotencyKey) fail(def.name, "読む操作は冪等の鍵を持たない");
   if (def.access === "read" && allOrNothing !== null) fail(def.name, "読む操作は全部か無かを持たない");
+  if (def.access === "read" && syncOutbound) fail(def.name, "読む操作は外へ働きかける印を持たない");
   if (allOrNothing !== null) {
     const max = allOrNothing.maxItems;
     if (!Number.isInteger(max) || max < 1 || max > MAX_ITEMS) fail(def.name, `全部か無かの上限は 1〜${MAX_ITEMS} の整数: ${max}`);
@@ -700,6 +707,7 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
     targetId,
     rowId,
     secretInput: def.secretInput ?? false,
+    syncOutbound,
     reasons,
     auditKeys: def.auditKeys ?? [],
     order,
