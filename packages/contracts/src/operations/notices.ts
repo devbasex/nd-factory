@@ -3,7 +3,7 @@ import { idOf } from "../ids.ts";
 import { okItem, okList } from "../operation.ts";
 import { noticeKind } from "../rows/notices.ts";
 import { at } from "./fields.ts";
-import { IDEMPOTENT, ownedBy } from "./marks.ts";
+import { IDEMPOTENT, ownedBy, SYNC_OUTBOUND } from "./marks.ts";
 import { pageItem } from "./paging.ts";
 import { APPROVAL_A, list, PROJECT_A, PROJECT_B, QUESTION_A, SPRINT_A, uuid } from "./samples.ts";
 
@@ -60,8 +60,8 @@ export const NOTICE_OPERATIONS = [
   human("notification_targets.authorize", ["F15"], "notification_targets.list"),
   // 送信先の値は秘密の値（docs/design/api.md の人だけの操作の理由）
   human("notification_targets.create", ["F15"], "notification_targets.list", { ...IDEMPOTENT, secretInput: true }),
-  // 試しの知らせを外へ送る
-  write("notification_targets.test", ["F15"], "manage", IDEMPOTENT),
+  // 試しの知らせを外へ送る（要求の中で外へ働きかける）
+  write("notification_targets.test", ["F15"], "manage", { ...IDEMPOTENT, ...SYNC_OUTBOUND }),
   // 外すと bot token の秘密も消すため human_only（C1）
   human("notification_targets.delete", ["F15"], "notification_targets.list"),
 ] as const;
