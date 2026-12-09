@@ -58,6 +58,9 @@ export type OperationExamples = {
   refusals?: Record<string, string>;
 };
 
+// 同じ対象の決まり。同じ対象を見分ける、アイテムの最上位の項目の名前の並びか、冪等キーを除いたアイテムの全体で比べる "item"
+export type SameTarget = readonly [string, ...string[]] | "item";
+
 // defineOperation へ渡す値。既定を持つ項目は省ける
 export type OperationInput<N extends string, I extends Shape, R extends ResultShape> = {
   name: N;
@@ -70,6 +73,8 @@ export type OperationInput<N extends string, I extends Shape, R extends ResultSh
   ownerOnly?: boolean;
   allOrNothing?: { maxItems: number } | null;
   idempotencyKey?: boolean;
+  // 読む操作と形の未定の操作は省くと "item"。形の決まった書く操作は省けない（resolveSameTarget）
+  sameTarget?: SameTarget;
   onceOnly?: readonly string[];
   item: I;
   result: R;
@@ -101,6 +106,8 @@ export type OperationDef<N extends string = string, I extends Shape = Shape, R e
   readonly ownerOnly: boolean;
   readonly allOrNothing: { readonly maxItems: number } | null;
   readonly idempotencyKey: boolean;
+  // 同じ対象の決まり。1 つの要求の中の 2 つのアイテムが同じ対象を指すかを、この値で見分ける
+  readonly sameTarget: SameTarget;
   // 1 回だけ返す値（委任の token など）の、成功の結果の中の場所（"item.token" の形）。冪等の鍵の 2 回目はこの場所だけを null にする
   readonly onceOnly: readonly string[];
   readonly item: I;
@@ -592,6 +599,42 @@ export function refusalOf(op: Pick<OperationDef, "after">, refusals: Readonly<Re
   return null;
 }
 
+const FIELD_NAME = /^[a-z0-9_]+$/;
+
+// アイテムの形の枝。z.object ならその 1 つ、z.union か z.discriminatedUnion ならその選択肢。
+// 選択肢に z.object でないものがあれば、項目の有無を読めないため null
+function itemBranchesOf(item: z.ZodType): z.ZodObject[] | null {
+  const options: unknown[] = item instanceof z.ZodObject ? [item] : item instanceof z.ZodUnion || item instanceof z.ZodDiscriminatedUnion ? [...item.options] : [];
+  if (options.length === 0 || !options.every((o) => o instanceof z.ZodObject)) return null;
+  return options as z.ZodObject[];
+}
+
+// 定義に入れる同じ対象の決まり。違反は操作の名前と違反の種類だけを診断に出し、項目の名前を載せない
+// （誤って貼った値を CI のログに残さない）
+export function resolveSameTarget(name: string, access: Access, item: Shape, given: SameTarget | undefined): SameTarget {
+  if (isPending(item)) {
+    if (given !== undefined && given !== "item") fail(name, "形の未定の操作は同じ対象の決まりに項目の並びを持たない");
+    return "item";
+  }
+  if (access === "read") {
+    if (given !== undefined && given !== "item") fail(name, "読む操作は同じ対象の決まりに項目の並びを持たない（\"item\" だけ）");
+    return "item";
+  }
+  if (given === undefined) fail(name, "形の決まった書く操作が同じ対象の決まりを持たない");
+  const branches = itemBranchesOf(item);
+  if (given === "item") {
+    if (branches?.some((b) => Object.hasOwn(b.shape, "version")) === true) fail(name, "アイテムが照合の値 version を持つ操作は同じ対象の決まりを \"item\" にしない");
+    return given;
+  }
+  if (given.length === 0) fail(name, "同じ対象の決まりの並びが空");
+  if (new Set(given).size !== given.length) fail(name, "同じ対象の決まりの並びに同じ名前が 2 回ある");
+  if (!given.every((f) => FIELD_NAME.test(f))) fail(name, "同じ対象の決まりの並びの名前の形が違う");
+  if (given.includes("idempotency_key")) fail(name, "同じ対象の決まりの並びに冪等キーを置かない");
+  if (branches === null) fail(name, "同じ対象の決まりの並びを照らせない。アイテムの形の枝はオブジェクトだけにする");
+  if (!branches.every((b) => given.every((f) => Object.hasOwn(b.shape, f)))) fail(name, "同じ対象の決まりの並びの名前が、アイテムの形に無い枝がある");
+  return given;
+}
+
 // 印を照らし、HTTP の経路と既定の値を足した定義を返す。印が食い違えば投げる（モジュールの読み込みで落ちる）
 export function defineOperation<N extends string, I extends Shape, R extends ResultShape>(def: OperationInput<N, I, R>): OperationDef<N, I, R> {
   const endpoint = def.endpoint ?? "user";
@@ -632,6 +675,7 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
   checkAfter(def.name, def.access, def.item, def.result, fields, after);
   checkTargetId(def.name, def.access, verb, def.item, def.result, targetId);
   checkExampleKinds(def.name, def.access, verb, examples);
+  const sameTarget = resolveSameTarget(def.name, def.access, def.item, def.sameTarget);
 
   const built: OperationDef<N, I, R> = {
     name: def.name,
@@ -647,6 +691,7 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
     ownerOnly: def.ownerOnly ?? false,
     allOrNothing,
     idempotencyKey,
+    sameTarget,
     onceOnly,
     item: def.item,
     result: def.result,

@@ -65,6 +65,7 @@ export const MACHINE_OPERATIONS = [
   human("machines.delete", ["F18"], "machines.list", OWNER_ONLY, {
     fields: DELETE_FIELDS,
     item: itemWith(DELETE_FIELDS, { team_id: idOf("team"), machine_id: idOf("mch") }),
+    sameTarget: ["machine_id"],
     result: okItem(z.strictObject({ machine_id: idOf("mch") })),
     examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id } }], edge: [] },
   }),

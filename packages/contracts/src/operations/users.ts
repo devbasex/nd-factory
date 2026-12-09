@@ -80,6 +80,7 @@ export const USER_OPERATIONS = [
   human("logins.create", ["F1"], "users.get", { ...IDEMPOTENT, secretInput: true }),
   human("logins.delete", ["F1"], "users.get", IDEMPOTENT, {
     item: LOGIN_DELETE_ITEM,
+    sameTarget: ["idp", "subject"],
     result: okItem(z.strictObject({ idp, subject: z.string().min(1).max(255) })),
     examples: { normal: [{ ok: true, item: { idp: GITHUB.idp, subject: GITHUB.subject } }], edge: [] },
   }),

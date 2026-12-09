@@ -25,6 +25,7 @@ const write = (name: string, idempotencyKey: boolean, reasons: readonly ReasonDe
     delegationKind: "run",
     idempotencyKey,
     item: any,
+    sameTarget: "item",
     result: okItem(z.object({ id: z.string(), message_id: z.string().optional() })),
     reasons,
     owner: "#1",

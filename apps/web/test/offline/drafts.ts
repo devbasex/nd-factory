@@ -22,6 +22,7 @@ const anyWrite = (name: string, idempotencyKey = OPERATIONS.some((op) => op.name
     delegationKind: "run",
     idempotencyKey,
     item: any,
+    sameTarget: "item",
     result: okItem(z.object({ id: z.string() })),
     owner: "#1",
   });

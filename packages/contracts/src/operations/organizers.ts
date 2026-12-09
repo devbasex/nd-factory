@@ -264,6 +264,7 @@ export const ORGANIZER_OPERATIONS = [
   human("organizers.create", ["F24"], "organizers.list", IDEMPOTENT, {
     fields: CREATE_FIELDS,
     item: itemWith(CREATE_FIELDS, { idempotency_key: uuidValue }),
+    sameTarget: "item",
     result: okItem(z.strictObject({ organizer_id: idOf("org"), project_id: idOf("prj") })),
     after: [
       { read: "organizers.list", target: "result.item.organizer_id" },
@@ -285,6 +286,7 @@ export const ORGANIZER_OPERATIONS = [
   human("organizers.close", ["F24"], "organizers.get", IDEMPOTENT, {
     fields: CLOSE_FIELDS,
     item: itemWith(CLOSE_FIELDS, STATE_ITEM),
+    sameTarget: ["organizer_id"],
     result: STATE_RESULT,
     after: [
       { read: "organizers.list", target: "item.organizer_id" },
@@ -297,6 +299,7 @@ export const ORGANIZER_OPERATIONS = [
   // （docs/design/organizer.md の「単位と状態」の照合の表）
   human("organizers.resume", ["F24"], "organizers.get", IDEMPOTENT, {
     item: z.strictObject(STATE_ITEM),
+    sameTarget: ["organizer_id"],
     result: STATE_RESULT,
     after: [
       { read: "organizers.list", target: "item.organizer_id" },
@@ -325,6 +328,7 @@ export const ORGANIZER_OPERATIONS = [
   write("organizer_messages.create", ["F25"], "run", IDEMPOTENT, {
     fields: MESSAGE_FIELDS,
     item: itemWith(MESSAGE_FIELDS, { organizer_id: idOf("org"), idempotency_key: uuidValue }),
+    sameTarget: "item",
     result: okItem(z.strictObject({ message_id: idOf("msg"), organizer_id: idOf("org") })),
     after: [{ read: "organizer_messages.list", target: "item.organizer_id" }],
     reasons: [OWNER_ONLY],
@@ -336,6 +340,7 @@ export const ORGANIZER_OPERATIONS = [
   write("organizer_messages.withdraw", ["F25"], "run", {}, {
     fields: WITHDRAW_FIELDS,
     item: itemWith(WITHDRAW_FIELDS, { message_id: idOf("msg"), organizer_id: idOf("org") }),
+    sameTarget: ["message_id"],
     result: okItem(z.strictObject({ message_id: idOf("msg"), organizer_id: idOf("org"), withdrawn_at: at })),
     after: [{ read: "organizer_messages.list", target: "item.organizer_id", appendedRef: "withdraws" }],
     // 渡した後の項目は取り下げられない（docs/design/organizer.md の「渡し方と取り下げ」）
