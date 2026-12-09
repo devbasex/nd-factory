@@ -1,0 +1,148 @@
+{
+  "version": 1,
+  "issues": [
+    106
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "解除の予約の件を、要求元の照合と同じトランザクションで打つ",
+      "files": [
+        "packages/core/src/dispatch/types.ts::RequesterVerdict",
+        "packages/core/src/dispatch/types.ts::CheckRequester",
+        "packages/core/src/dispatch/types.ts::HandlerContext",
+        "packages/core/src/dispatch/dispatch.ts::checkRequesterOf",
+        "packages/core/src/dispatch/dispatch.ts::mergeByRow",
+        "packages/core/src/dispatch/dispatch.ts::compose",
+        "packages/core/test/dispatch.test.ts"
+      ],
+      "lines": 300,
+      "criteria": [
+        "106:1",
+        "106:5",
+        "106:6",
+        "106:8",
+        "106:12"
+      ],
+      "after": []
+    },
+    {
+      "id": "T2",
+      "title": "実行の ID と、結果を確定しない戻り値を扱う",
+      "files": [
+        "packages/core/src/dispatch/types.ts::HandlerContext",
+        "packages/core/src/dispatch/types.ts::HandlerOutput",
+        "packages/core/src/dispatch/dispatch.ts::prepare",
+        "packages/core/src/dispatch/dispatch.ts::handle",
+        "packages/core/src/dispatch/dispatch.ts::settleElement",
+        "packages/core/src/dispatch/dispatch.ts::allOrNothingOnce",
+        "packages/core/test/dispatch.test.ts"
+      ],
+      "lines": 180,
+      "criteria": [
+        "106:3",
+        "106:4"
+      ],
+      "after": [
+        "T1"
+      ]
+    },
+    {
+      "id": "T3",
+      "title": "解除の予約の行・理由のコード・止まっている印を形に足す",
+      "files": [
+        "packages/contracts/src/rows/users.ts::loginDeleteRow",
+        "packages/contracts/src/rows/users.ts::loginDeleteKey",
+        "packages/contracts/src/rows/users.ts::loginDeleteCodec",
+        "packages/contracts/src/tables.ts",
+        "packages/contracts/src/operations/users.ts",
+        "packages/contracts/test/rows.test.ts",
+        "packages/contracts/test/fixtures/rows.ts",
+        "packages/contracts/test/user-operations.test.ts"
+      ],
+      "lines": 180,
+      "criteria": [
+        "106:2",
+        "106:10",
+        "106:11"
+      ],
+      "after": []
+    },
+    {
+      "id": "T4",
+      "title": "リースの長さを関数のタイムアウトから導き、スタックも同じ定数で指定する",
+      "files": [
+        "packages/contracts/src/api-timing.ts",
+        "packages/contracts/package.json",
+        "packages/core/src/idempotency.ts::LOGIN_DELETE_LEASE_MS",
+        "packages/core/src/idempotency.ts::IDEMPOTENCY_LEASE_MS",
+        "infra/lib/app-stack.ts",
+        "packages/core/test/idempotency.test.ts",
+        "infra/test/app-stack.test.ts"
+      ],
+      "lines": 150,
+      "criteria": [
+        "106:5"
+      ],
+      "after": []
+    },
+    {
+      "id": "T5",
+      "title": "全体の設計の文書と用語集と #4 の要求仕様書を直す",
+      "files": [
+        "docs/design/data.md",
+        "docs/design/api.md",
+        "docs/design/detail.md",
+        "docs/design/screens.md",
+        "docs/glossary/glossary.json",
+        "docs/glossary/identity.md",
+        "issues/issue-4-requirements.md"
+      ],
+      "lines": 200,
+      "criteria": [
+        "106:7",
+        "106:9"
+      ],
+      "after": [
+        "T1",
+        "T2",
+        "T3",
+        "T4"
+      ]
+    }
+  ],
+  "units": [
+    {
+      "name": "#106 解除の予約の照合",
+      "tasks": [
+        "T1"
+      ],
+      "after": []
+    },
+    {
+      "name": "#106 予約の行とリースの長さ",
+      "tasks": [
+        "T3",
+        "T4"
+      ],
+      "after": []
+    },
+    {
+      "name": "#106 実行の ID と全体の設計の文書",
+      "tasks": [
+        "T2",
+        "T5"
+      ],
+      "after": [
+        {
+          "unit": "#106 解除の予約の照合",
+          "reason": "同じ dispatch.ts と types.ts の HandlerContext を続けて変え、dispatch.test.ts も同じファイルを触る"
+        },
+        {
+          "unit": "#106 予約の行とリースの長さ",
+          "reason": "全体の設計の文書が、予約の行・リースの長さの定数・理由のコードの名前を書く"
+        }
+      ]
+    }
+  ]
+}
