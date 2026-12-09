@@ -99,29 +99,27 @@ const frameOf = (role: Role, reloadPlaces: () => void): FrameState => ({
 type Handler = (name: string, item: Row) => unknown;
 const list = (items: Row[]) => ({ ok: true, items, next_cursor: null });
 
+type Replies = Partial<Record<string, (item: Row) => unknown>>;
+
+// 呼ぶたびに新しい応答を作る（呼び出しの間で同じオブジェクトを使い回さない）
+const DEFAULT_REPLIES: Replies = {
+  "teams.get": () => ({ ok: true, item: TEAM }),
+  "seats.list": () => list(SEATS),
+  "invitations.list": () => list(INVITATIONS),
+  "projects.list": () => list(PROJECTS),
+  "project_transfers.list": () => list(TRANSFERS),
+  "teams.create": () => ({ ok: true, item: { team_id: CREATED_TEAM } }),
+  "invitations.accept": () => ({ ok: true, item: { team_id: TEAM_ID, invitation_id: INVITATION } }),
+};
+const FALLBACK_REPLY = () => ({ ok: true, item: {} });
+
 const handlerOf =
-  (over: Partial<Record<string, (item: Row) => unknown>> = {}): Handler =>
+  (over: Replies = {}): Handler =>
   (name, item) => {
     const own = over[name];
     if (own !== undefined) return own(item);
-    switch (name) {
-      case "teams.get":
-        return { ok: true, item: TEAM };
-      case "seats.list":
-        return list(SEATS);
-      case "invitations.list":
-        return list(INVITATIONS);
-      case "projects.list":
-        return list(PROJECTS);
-      case "project_transfers.list":
-        return list(TRANSFERS);
-      case "teams.create":
-        return { ok: true, item: { team_id: CREATED_TEAM } };
-      case "invitations.accept":
-        return { ok: true, item: { team_id: TEAM_ID, invitation_id: INVITATION } };
-      default:
-        return { ok: true, item: {} };
-    }
+    const byDefault = Object.hasOwn(DEFAULT_REPLIES, name) ? DEFAULT_REPLIES[name] : undefined;
+    return (byDefault ?? FALLBACK_REPLY)(item);
   };
 
 function Where() {
