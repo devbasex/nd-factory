@@ -7,7 +7,7 @@ import { createCacheStore } from "../../src/offline/cache-store.ts";
 import { operationClassOf } from "../../src/offline/operation-classes.ts";
 import { createOutbox, type Draft } from "../../src/offline/outbox.ts";
 import { createSendWait } from "../../src/offline/send-wait.ts";
-import { type DraftBase, drafted } from "./drafts.ts";
+import { type DraftBase, drafted, testWrite } from "./drafts.ts";
 import { openDb, signedIn, USER } from "./support.ts";
 
 // そろえ方のテストの準備。操作の形は未定なので、作り物の操作の表を使う
@@ -18,18 +18,7 @@ export const ACCESS_LOST = "access_lost_example";
 const LOST: ReasonDef = { code: ACCESS_LOST, status: 403, when: "always" };
 
 const write = (name: string, idempotencyKey: boolean, reasons: readonly ReasonDef[] = []): OperationDef =>
-  defineOperation({
-    name,
-    features: ["F1"],
-    access: "write",
-    delegationKind: "run",
-    idempotencyKey,
-    item: any,
-    sameTarget: "item",
-    result: okItem(z.object({ id: z.string(), message_id: z.string().optional() })),
-    reasons,
-    owner: "#1",
-  });
+  testWrite(name, { idempotencyKey, reasons, result: okItem(z.object({ id: z.string(), message_id: z.string().optional() })) });
 const list = (name: string): OperationDef =>
   defineOperation({
     name,

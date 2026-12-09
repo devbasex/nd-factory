@@ -1,25 +1,15 @@
 // @vitest-environment node
-import { defineOperation, okItem, type OperationDef, pendingShape, type SameTarget } from "@nd-factory/contracts/operation";
+import { type OperationDef, pendingShape, type SameTarget } from "@nd-factory/contracts/operation";
 import { createClock } from "@nd-factory/core/clock";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { buildItem, rebuildLegacy } from "../../src/offline/item-build.ts";
+import { testWrite } from "./drafts.ts";
 
 // アイテムの共通の組み立て（#28 の詳細設計の「書き込み」の buildItem・rebuildLegacy）
 
 const write = (name: string, idempotencyKey: boolean, item: z.ZodType, targetId: string | null = null, sameTarget: SameTarget = "item"): OperationDef =>
-  defineOperation({
-    name,
-    features: ["F1"],
-    access: "write",
-    delegationKind: "run",
-    idempotencyKey,
-    item,
-    sameTarget,
-    result: okItem(z.object({ id: z.string() })),
-    targetId,
-    owner: "#1",
-  });
+  testWrite(name, { idempotencyKey, item, sameTarget, targetId });
 
 const OPS: OperationDef[] = [
   write(
@@ -32,15 +22,7 @@ const OPS: OperationDef[] = [
   write("projects.close", false, z.strictObject({ project_id: z.string(), reason: z.string().optional(), version: z.number() }), null, ["project_id"]),
   write("projects.transfer_accept", false, z.strictObject({ project_id: z.string(), transfer_id: z.string() })),
   write("teams.update", false, z.strictObject({ team_id: z.string(), owner_id: z.string(), name: z.string() })),
-  defineOperation({
-    name: "notices.mark_read",
-    features: ["F1"],
-    access: "write",
-    delegationKind: "run",
-    item: pendingShape("#1"),
-    result: okItem(z.object({ id: z.string() })),
-    owner: "#1",
-  }),
+  testWrite("notices.mark_read", { item: pendingShape("#1") }),
 ];
 const clock = createClock();
 const d = { clock, ops: OPS };

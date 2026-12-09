@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { defineOperation, okItem, type OperationDef, pendingShape, type SameTarget } from "@nd-factory/contracts/operation";
+import { type OperationDef, pendingShape, type SameTarget } from "@nd-factory/contracts/operation";
 import { createClock } from "@nd-factory/core/clock";
 import { beforeEach, describe, expect, it } from "vitest";
 import { seal, unseal } from "../../src/offline/crypto.ts";
@@ -11,6 +11,7 @@ import { createOutbox, type Outbox, type OutboxBody, type OutboxItem, outboxRowO
 import { classifyResult, createSender, type Round, type SendEvent } from "../../src/offline/send.ts";
 import type { SnapshotKind } from "../../src/offline/snapshot-kinds.ts";
 import { z } from "zod";
+import { testWrite } from "./drafts.ts";
 import { ACCESS_LOST, denied, json, NOW, OPS, ok, sendSetup } from "./send-support.ts";
 import { freshIndexedDb } from "./support.ts";
 
@@ -847,17 +848,7 @@ describe("取り下げ", () => {
 // 件のアイテム（#28 の設計書の決定 4 の「冪等キーの発行元」）。アイテムの形を厳しくした操作の表で送る
 describe("件のアイテム", () => {
   const strictWrite = (name: string, idempotencyKey: boolean, item: z.ZodType, sameTarget: SameTarget = "item"): OperationDef =>
-    defineOperation({
-      name,
-      features: ["F1"],
-      access: "write",
-      delegationKind: "run",
-      idempotencyKey,
-      item,
-      sameTarget,
-      result: okItem(z.object({ id: z.string() })),
-      owner: "#1",
-    });
+    testWrite(name, { idempotencyKey, item, sameTarget });
   const ANSWER = strictWrite(
     "questions.answer",
     true,
@@ -869,15 +860,7 @@ describe("件のアイテム", () => {
     false,
     z.strictObject({ message_id: z.string(), organizer_id: z.string(), reason: z.string().optional() }),
   );
-  const PENDING_WITHDRAW = defineOperation({
-    name: "organizer_messages.withdraw",
-    features: ["F1"],
-    access: "write",
-    delegationKind: "run",
-    item: pendingShape("#1"),
-    result: okItem(z.object({ id: z.string() })),
-    owner: "#1",
-  });
+  const PENDING_WITHDRAW = testWrite("organizer_messages.withdraw", { item: pendingShape("#1") });
 
   async function strict(replace: OperationDef[] = [ANSWER, WITHDRAW]) {
     const t = await sendSetup();

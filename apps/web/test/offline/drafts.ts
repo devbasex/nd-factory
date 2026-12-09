@@ -1,4 +1,5 @@
-import { defineOperation, okItem, type OperationDef } from "@nd-factory/contracts/operation";
+import { defineOperation, okItem, type OperationDef, type ResultShape, type SameTarget, type Shape } from "@nd-factory/contracts/operation";
+import type { ReasonDef } from "@nd-factory/contracts/reasons";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { createClock } from "@nd-factory/core/clock";
 import { z } from "zod";
@@ -13,19 +14,34 @@ export type DraftBase = Omit<Draft, "item" | "localId" | "idempotencyKey">;
 const any = z.looseObject({});
 const clock = createClock();
 
-/** 作り物の形の書き込み。冪等キーの有無は、渡さなければ本物の操作の定義に従う */
-const anyWrite = (name: string, idempotencyKey = OPERATIONS.some((op) => op.name === name && op.idempotencyKey)): OperationDef =>
+/** テスト用の書く操作。省いた項目は、どの項目も受ける形・冪等キー無し・同じ対象は "item"・結果は id を返す形にする */
+type TestWriteInput = {
+  idempotencyKey?: boolean;
+  item?: Shape;
+  sameTarget?: SameTarget;
+  targetId?: string | null;
+  reasons?: readonly ReasonDef[];
+  result?: ResultShape;
+};
+
+export const testWrite = (name: string, def: TestWriteInput = {}): OperationDef =>
   defineOperation({
     name,
     features: ["F1"],
     access: "write",
     delegationKind: "run",
-    idempotencyKey,
-    item: any,
-    sameTarget: "item",
-    result: okItem(z.object({ id: z.string() })),
+    idempotencyKey: def.idempotencyKey ?? false,
+    item: def.item ?? any,
+    sameTarget: def.sameTarget ?? "item",
+    result: def.result ?? okItem(z.object({ id: z.string() })),
+    targetId: def.targetId ?? null,
+    reasons: def.reasons ?? [],
     owner: "#1",
   });
+
+/** 作り物の形の書き込み。冪等キーの有無は、渡さなければ本物の操作の定義に従う */
+const anyWrite = (name: string, idempotencyKey = OPERATIONS.some((op) => op.name === name && op.idempotencyKey)): OperationDef =>
+  testWrite(name, { idempotencyKey });
 
 export function drafted(base: DraftBase, ops?: readonly OperationDef[]): Draft {
   const op = ops?.find((o) => o.name === base.operation) ?? anyWrite(base.operation);
