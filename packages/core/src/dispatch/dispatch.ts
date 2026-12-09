@@ -7,7 +7,7 @@ import { authenticate, idempotencyPrincipalKey, SESSIONS_DELETE, type Principal 
 import { authorize, type ItemAuthz, type ProjectId } from "../authorize.ts";
 import { AuditAppendOnlyError, cond, TRANSACT_MAX_ITEMS, WriteSpecError, WriteUnavailableError, writeAtomically, type ConflictRule, type TransactItem, type WriteOutcome } from "../conditional-write.ts";
 import type { StoredRow } from "../db.ts";
-import { claimIdempotency, releaseIdempotency, settleIdempotency, type IdempotencyClaimInput, type ItemResult } from "../idempotency.ts";
+import { claimIdempotency, readIdempotency, releaseIdempotency, settleIdempotency, type IdempotencyClaimInput, type ItemResult } from "../idempotency.ts";
 import { v4 } from "uuid";
 import { newId, type Id } from "../ids.ts";
 import type { Logger } from "../log.ts";
@@ -382,27 +382,47 @@ async function checkRequesterOf(c: Ctx, state: RequesterCheck, writes?: readonly
   return { kind: "write_failed", failed: failed.map((f) => f.writeIndex).sort((a, b) => a - b) };
 }
 
-// 1 つの要素の、形 → 見えない・人だけの要素・役割（authorize が決めた）→ 冪等の鍵 → ハンドラー
+// 冪等の鍵の表の読み書き。失敗（表に届かない・行を読めない）は要求全体の 503 unavailable
+async function reachIdempotency<T>(c: Ctx, access: () => Promise<T>): Promise<T> {
+  try {
+    return await access();
+  } catch (error) {
+    c.req.log.error("冪等の鍵の表に届かない", { error: errorName(error) });
+    throw halt(503, "unavailable");
+  }
+}
+
+// 結果の照会（#158 の決定 1・2）。冪等キーの行を読むだけで答える。リースを取得せず、ハンドラーを呼ばず、アイテムの記録の行も書かない
+async function lookUpResult(c: Ctx, index: number, claim: IdempotencyClaimInput): Promise<ItemResult> {
+  const found = await reachIdempotency(c, () => readIdempotency(c.req.deps.db, claim, c.req.deps.clock, c.req.log));
+  switch (found.kind) {
+    case "replay":
+      c.replayed.add(index);
+      return found.result;
+    case "in_progress":
+      return failure(409, "in_progress");
+    case "reused":
+      return failure(422, "idempotency_key_reused");
+    case "unknown":
+      return failure(409, "result_unknown");
+  }
+}
+
+// 1 つの要素の、形 → 見えない・人だけの要素・役割（authorize が決めた）→ 冪等の鍵（結果の照会はここで終わる）→ ハンドラー
 async function prepare(c: Ctx, index: number, parsed: ParsedItem, authz: ItemAuthz | undefined): Promise<ItemResult | Handled> {
   const { req, principal, op } = c;
   if (!parsed.ok) return failure(400, "item_invalid", parsed.fields);
-  // 結果の照会（#158 の決定 1）にハンドラーを呼ばずに答える処理（#158 の Task 3）が入るまで、照会の要素は形の外として 400 で止める。
-  // 止めないと、照会のつもりの要求が冪等の鍵の借りからハンドラーへ進み、連携を本当に解除する
-  if (op.resultOnlyField !== null && record(parsed.value)[op.resultOnlyField] === true) return failure(400, "item_invalid", [`/${index}/${op.resultOnlyField}`]);
   if (authz === undefined || authz.decision === "deny") return failure(authz?.status ?? 404, authz?.reason ?? "not_found");
 
   let leased: IdempotencyRow | null = null;
   if (op.idempotencyKey) {
     const key = record(parsed.value)["idempotency_key"];
     if (typeof key !== "string" || key.length === 0) return failure(400, "item_invalid", [`/${index}/idempotency_key`]);
-    const claim: IdempotencyClaimInput = { principalKey: idempotencyPrincipalKey(principal, op.name), operation: op.name, key, fingerprint: await itemFingerprintOf(parsed.value), requestId: req.call.requestId };
-    let claimed;
-    try {
-      claimed = await claimIdempotency(req.deps.db, claim, req.deps.clock, req.log);
-    } catch (error) {
-      req.log.error("冪等の鍵の表に届かない", { error: errorName(error) });
-      throw halt(503, "unavailable");
-    }
+    // 結果の照会の項目は値の有無によらず指紋から除く（1 回目と照会の指紋を同じにする。#158 の決定 5）。項目を持たない操作は何も除かない
+    const { [op.resultOnlyField ?? ""]: lookup, ...content } = record(parsed.value);
+    const claim: IdempotencyClaimInput = { principalKey: idempotencyPrincipalKey(principal, op.name), operation: op.name, key, fingerprint: await itemFingerprintOf(content), requestId: req.call.requestId };
+    if (lookup === true) return lookUpResult(c, index, claim);
+    const claimed = await reachIdempotency(c, () => claimIdempotency(req.deps.db, claim, req.deps.clock, req.log));
     if (claimed.kind === "replay") {
       c.replayed.add(index);
       return claimed.result;

@@ -1,3 +1,4 @@
+import { IDEMPOTENCY_TTL_SECONDS } from "@nd-factory/contracts/operation";
 import { createHash, randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import type { AuthSetup, DelegationRecord, Principal } from "../src/auth/authenticate.ts";
@@ -500,14 +501,6 @@ describe("dispatch: 要素ごとの判定", () => {
     await expect(dispatch(call("logins.delete", [item]), deps)).resolves.toEqual(first);
     // 鍵の違う要求は、ハンドラーが行の無いことを照らして 404
     expect(itemsOf(await dispatch(call("logins.delete", [{ ...item, idempotency_key: IDEM_2 }]), deps))).toEqual([{ ok: false, status: 404, reason: "not_found" }]);
-  });
-
-  it("結果の照会の要素（result_only: true）は、照会に答える処理が入るまで 400 で止め、ハンドラーを呼ばず冪等の鍵の行も書かない（#158）", async () => {
-    const { table, deps } = setup();
-    const result = await dispatch(call("logins.delete", [{ cognito_sub: OTHER_SUB, idempotency_key: IDEM_1, result_only: true }]), deps);
-    expect(itemsOf(result)).toEqual([{ ok: false, status: 400, reason: "item_invalid", fields: ["/0/result_only"] }]);
-    expect(table.row("users", { pk: `COGNITO#${OTHER_SUB}`, sk: "COGNITO" })).toBeDefined();
-    expect(table.rows("idempotency")).toHaveLength(0);
   });
 
   it("ハンドラーの想定しない例外は 503 unavailable で、前の要素は確定済み", async () => {
@@ -1351,5 +1344,132 @@ describe("dispatch: 実行の ID と、結果を確定しない戻り値（#106�
     expect(ids[1]).not.toBe(ids[0]);
     expect(stateWrites(s.table)).toHaveLength(1);
     expect(s.table.rows("idempotency")).toEqual([expect.objectContaining({ state: "settled" })]);
+  });
+});
+
+describe("dispatch: 結果の照会（result_only、#158）", () => {
+  const ITEM = { cognito_sub: OTHER_SUB, idempotency_key: IDEM_1 };
+  const LOOKUP = { ...ITEM, result_only: true };
+  const SUCCESS = { ok: true, item: { cognito_sub: OTHER_SUB } };
+  const UNKNOWN = { ok: false, status: 409, reason: "result_unknown" };
+  const IN_PROGRESS = { ok: false, status: 409, reason: "in_progress" };
+  const TTL_MS = IDEMPOTENCY_TTL_SECONDS * 1000;
+
+  // 時計を進められる setup。calls はハンドラー（外へ働きかける側）を呼んだ回数を持つ
+  function lookupSetup(inner: Handler = noteHandlers["logins.delete"]!) {
+    const s = setup();
+    const time = { now: NOW };
+    const calls: unknown[] = [];
+    const handler: Handler = async (item, ctx) => {
+      calls.push(item);
+      return inner(item, ctx);
+    };
+    const deps: DispatchDeps = { ...s.deps, clock: createClock(() => time.now), handlers: { ...noteHandlers, "logins.delete": handler } };
+    const send = async (item: unknown) => itemsOf(await dispatch(call("logins.delete", [item]), deps));
+    return { ...s, deps, time, calls, send };
+  }
+
+  // 照会を打ち、状態の行と冪等キーの行を書かず、ハンドラーを呼ばず、要求の要約の行だけを書くことを照らして、アイテムの結果を返す
+  async function lookUp(s: ReturnType<typeof lookupSetup>, item: unknown = LOOKUP) {
+    const state = () => ({ users: s.table.rows("users"), idempotency: s.table.rows("idempotency") });
+    const before = structuredClone(state());
+    const transactions = s.table.transactions.length;
+    const called = s.calls.length;
+    const summaries = summaryRows(s.table).length;
+    const elements = elementRows(s.table).length;
+    const result = await s.send(item);
+    expect(state()).toEqual(before);
+    expect(s.table.transactions.slice(transactions).flat().filter((i) => i.table !== "audit")).toEqual([]);
+    expect(s.calls).toHaveLength(called);
+    expect(summaryRows(s.table)).toHaveLength(summaries + 1);
+    expect(elementRows(s.table)).toHaveLength(elements);
+    return result;
+  }
+
+  it("1 回目の送信はハンドラーを呼んで解除し、項目の有無だけが違う照会は 1 回目の成功を返す", async () => {
+    const s = lookupSetup();
+    expect(await s.send(ITEM)).toEqual([SUCCESS]);
+    expect(s.calls).toHaveLength(1);
+    expect(s.table.row("users", { pk: `COGNITO#${OTHER_SUB}`, sk: "COGNITO" })).toBeUndefined();
+    expect(await lookUp(s)).toEqual([SUCCESS]);
+  });
+
+  it("保存済みのアイテムの失敗は、照会にもその失敗を返す", async () => {
+    const failed = { ok: false, status: 409, reason: "login_delete_in_progress" };
+    const s = lookupSetup(async () => ({ result: failed, writes: [] }));
+    expect(await s.send(ITEM)).toEqual([failed]);
+    expect(await lookUp(s)).toEqual([failed]);
+  });
+
+  it("冪等キーの行が無い照会は 409 result_unknown で、解除を実行せず、要約の行に理由を残す", async () => {
+    const s = lookupSetup();
+    expect(await lookUp(s)).toEqual([UNKNOWN]);
+    expect(s.calls).toEqual([]);
+    expect(s.table.rows("idempotency")).toEqual([]);
+    expect(summaryRows(s.table)[0]).toMatchObject({ operation: "logins.delete", result: { outcome: "partial", status: 200, reasons: ["result_unknown"] } });
+  });
+
+  // 1 回目が結果を保存せずに終わる 2 つの形（結果を確定しない戻り値と、外へ働きかけた後の失敗）
+  it.each<[string, Handler]>([
+    ["結果を確定しない戻り値", async () => ({ result: SUCCESS, writes: [], unsettled: true })],
+    [
+      "503 で終わる例外",
+      async () => {
+        throw new TypeError("cognito");
+      },
+    ],
+  ])("1 回目が%sの照会は、リースの期限の前は 409 in_progress、後は 409 result_unknown で、リースを取り直さない", async (_, inner) => {
+    const s = lookupSetup(inner);
+    await s.send(ITEM);
+    s.time.now = NOW + IDEMPOTENCY_LEASE_MS - 1;
+    expect(await lookUp(s)).toEqual([IN_PROGRESS]);
+    s.time.now = NOW + IDEMPOTENCY_LEASE_MS;
+    expect(await lookUp(s)).toEqual([UNKNOWN]);
+    expect(s.calls).toHaveLength(1);
+  });
+
+  it("保持期限の前の照会は保存済みの結果を返し、後の照会は 409 result_unknown。1 回目の送信は期限の後も解除を実行する", async () => {
+    const s = lookupSetup();
+    await s.send(ITEM);
+    s.time.now = NOW + TTL_MS - 1;
+    expect(await lookUp(s)).toEqual([SUCCESS]);
+    expect(await s.send(ITEM)).toEqual([SUCCESS]);
+    expect(s.calls).toHaveLength(1);
+
+    s.time.now = NOW + TTL_MS;
+    s.table.seed("users", bindingRow(OTHER_SUB));
+    expect(await lookUp(s)).toEqual([UNKNOWN]);
+    // result_only の無い要求は照会にならず、期限を過ぎた行を取り直してハンドラーを呼ぶ
+    expect(await s.send(ITEM)).toEqual([SUCCESS]);
+    expect(s.calls).toHaveLength(2);
+    expect(s.table.row("users", { pk: `COGNITO#${OTHER_SUB}`, sk: "COGNITO" })).toBeUndefined();
+  });
+
+  it("保存済みの結果が無い行は、保持期限の後の照会も 409 result_unknown で解除を実行しない", async () => {
+    const s = lookupSetup(async () => ({ result: SUCCESS, writes: [], unsettled: true }));
+    await s.send(ITEM);
+    s.time.now = NOW + TTL_MS;
+    expect(await lookUp(s)).toEqual([UNKNOWN]);
+    expect(s.calls).toHaveLength(1);
+  });
+
+  it("解除する対象の違う照会は 422 idempotency_key_reused", async () => {
+    const s = lookupSetup();
+    await s.send(ITEM);
+    expect(await lookUp(s, { ...LOOKUP, cognito_sub: SUB })).toEqual([{ ok: false, status: 422, reason: "idempotency_key_reused" }]);
+  });
+
+  it("冪等キーの行を読めない照会は要求全体の 503 unavailable で、解除を実行しない", async () => {
+    const s = lookupSetup();
+    const db: DispatchDeps["db"] = {
+      ...s.deps.db,
+      get: async (table, key, consistent) => {
+        if (table === "idempotency") throw new Error("unavailable");
+        return s.deps.db.get(table, key, consistent);
+      },
+    };
+    await expect(dispatch(call("logins.delete", [LOOKUP]), { ...s.deps, db })).resolves.toEqual(problem(503, "unavailable"));
+    expect(s.calls).toEqual([]);
+    expect(s.table.rows("idempotency")).toEqual([]);
   });
 });
