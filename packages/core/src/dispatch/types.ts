@@ -63,7 +63,8 @@ export type RequesterVerdict =
 // 渡す件どうしは同じ行を指さない（指すと要求全体の 503）。要求元の対応の行と同じ行を指す件は、要求元の条件と 1 件にまとめる。
 // 要求元の照合に失敗したとき（false・requester_failed）ハンドラーは外へ働きかけずに返し、dispatch は戻り値によらず要素を 409 state_mismatch にして何も確定しない。
 // write_failed の要素の結果はハンドラーが決める。
-// 表に届かなければ要求全体の 503 unavailable。このとき件が確定したかどうかは分からない（確定していることがある）
+// 表に届かなければ要求全体の 503 unavailable。このとき件が確定したかどうかは分からない（確定していることがある）。
+// 呼べるのは操作の定義が外へ働きかける印（syncOutbound）を持つ操作のハンドラーだけで、印を持たない操作から呼ぶと照合を打たずに要求全体の 503 unavailable
 export type CheckRequester = {
   (): Promise<boolean>;
   (writes: readonly TransactItem[]): Promise<RequesterVerdict>;

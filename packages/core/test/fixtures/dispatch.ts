@@ -1,5 +1,6 @@
 import { idOf } from "@nd-factory/contracts/ids";
-import { defineOperation, okItem } from "@nd-factory/contracts/operation";
+import { defineOperation, okItem, type OperationInput } from "@nd-factory/contracts/operation";
+import { operationByName } from "@nd-factory/contracts/operations";
 import { z } from "zod";
 import { cond, putIfAbsent, replaceIfVersion } from "../../src/conditional-write.ts";
 import type { Handler } from "../../src/dispatch/types.ts";
@@ -21,18 +22,31 @@ const notesGet = defineOperation({
   owner: "#2",
 });
 
+// 冪等の鍵を持つ notes の書く操作の共通の骨組み（F3・write・run・#2・project_id の item・同じ形の result・idempotency_key）。
+// 操作ごとに違う項目だけを over で渡す（auditKeys は省くと ["project_id"]）
+const notesWriteItem = z.strictObject({ project_id: project, title: z.string().min(1), idempotency_key: idempotencyKey });
+const notesWriteResult = okItem(z.strictObject({ title: z.string() }));
+function notesWrite<N extends string>(
+  name: N,
+  over: Pick<OperationInput<N, typeof notesWriteItem, typeof notesWriteResult>, "auditKeys" | "allOrNothing" | "syncOutbound"> = {},
+) {
+  return defineOperation({
+    name,
+    features: ["F3"],
+    access: "write",
+    delegationKind: "run",
+    idempotencyKey: true,
+    auditKeys: ["project_id"],
+    item: notesWriteItem,
+    sameTarget: "item",
+    result: notesWriteResult,
+    owner: "#2",
+    ...over,
+  });
+}
+
 // 冪等の鍵を持つ書く操作。title も記録の許した鍵に入れ、秘密の形の値が記録の行へ写らないこと（redact）を照らす
-export const notesCreate = defineOperation({
-  name: "notes.create",
-  features: ["F3"],
-  access: "write",
-  delegationKind: "run",
-  idempotencyKey: true,
-  auditKeys: ["project_id", "title"],
-  item: z.strictObject({ project_id: project, title: z.string().min(1), idempotency_key: idempotencyKey }),
-  result: okItem(z.strictObject({ title: z.string() })),
-  owner: "#2",
-});
+export const notesCreate = notesWrite("notes.create", { auditKeys: ["project_id", "title"] });
 
 // 版で照らす書く操作（冪等の鍵なし）
 const notesRename = defineOperation({
@@ -42,6 +56,7 @@ const notesRename = defineOperation({
   delegationKind: "run",
   auditKeys: ["project_id"],
   item: z.strictObject({ project_id: project, title: z.string().min(1), version: z.number().int().min(1) }),
+  sameTarget: ["project_id"],
   result: okItem(z.strictObject({ title: z.string() })),
   owner: "#2",
 });
@@ -55,6 +70,7 @@ const notesImport = defineOperation({
   allOrNothing: { maxItems: 3 },
   auditKeys: ["project_id"],
   item: z.strictObject({ project_id: project, title: z.string().min(1) }),
+  sameTarget: "item",
   result: okItem(z.strictObject({ title: z.string() })),
   owner: "#2",
 });
@@ -67,6 +83,7 @@ const notesPurge = defineOperation({
   humanOnly: "always",
   mcpRead: "notes.get",
   item: z.strictObject({ project_id: project }),
+  sameTarget: "item",
   result: okItem(z.strictObject({ project_id: project })),
   owner: "#2",
 });
@@ -80,6 +97,7 @@ const sessionsCreate = defineOperation({
   mcpRead: "notes.get",
   idempotencyKey: true,
   item: z.strictObject({ idempotency_key: idempotencyKey }),
+  sameTarget: "item",
   result: okItem(z.strictObject({ user_id: idOf("usr") })),
   owner: "#2",
 });
@@ -92,6 +110,7 @@ const sessionsDelete = defineOperation({
   humanOnly: "always",
   mcpRead: "notes.get",
   item: z.strictObject({}),
+  sameTarget: "item",
   result: okItem(z.strictObject({ revoked_at: z.string() })),
   owner: "#2",
 });
@@ -104,7 +123,10 @@ const loginsDelete = defineOperation({
   humanOnly: "always",
   mcpRead: "notes.get",
   idempotencyKey: true,
+  // 本物の logins.delete と同じく、要求の中で外へ働きかける（ハンドラーが要求元の照らしを呼べる）
+  syncOutbound: true,
   item: z.strictObject({ cognito_sub: z.string().min(1), idempotency_key: idempotencyKey, result_only: z.literal(true).optional() }),
+  sameTarget: "item",
   resultOnlyField: "result_only",
   result: okItem(z.strictObject({ cognito_sub: z.string() })),
   // 最後のログインは外せない・別の解除の予約がある（操作の契約にある失敗の結果）
@@ -117,18 +139,10 @@ const loginsDelete = defineOperation({
 });
 
 // 全部か無かで冪等の鍵を持つ（要素は 3 つまで）
-const notesBulk = defineOperation({
-  name: "notes.bulk",
-  features: ["F3"],
-  access: "write",
-  delegationKind: "run",
-  allOrNothing: { maxItems: 3 },
-  idempotencyKey: true,
-  auditKeys: ["project_id"],
-  item: z.strictObject({ project_id: project, title: z.string().min(1), idempotency_key: idempotencyKey }),
-  result: okItem(z.strictObject({ title: z.string() })),
-  owner: "#2",
-});
+const notesBulk = notesWrite("notes.bulk", { allOrNothing: { maxItems: 3 } });
+
+// 委任から呼べる、要求の中で外へ働きかける書く操作（本物の notification_targets.test にあたる）。要求元の件を持たない主体の照合を照らす
+const notesSend = notesWrite("notes.send", { syncOutbound: true });
 
 // 成功の item が形に無い鍵を除く（z.object）読む操作
 const notesPeek = defineOperation({
@@ -142,7 +156,14 @@ const notesPeek = defineOperation({
   owner: "#2",
 });
 
-export const DISPATCH_OPERATIONS = [notesGet, notesCreate, notesRename, notesImport, notesPurge, sessionsCreate, sessionsDelete, loginsDelete, notesBulk, notesPeek];
+// 本物の操作の定義を名前で引く。操作の表に無ければ落とす
+export function realOperation(name: string) {
+  const op = operationByName(name);
+  if (op === undefined) throw new Error(`${name} が操作の表に無い`);
+  return op;
+}
+
+export const DISPATCH_OPERATIONS = [notesGet, notesCreate, notesRename, notesImport, notesPurge, sessionsCreate, sessionsDelete, loginsDelete, notesBulk, notesSend, notesPeek];
 
 type Note = { project_id: string; title: string; version?: number };
 

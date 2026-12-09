@@ -155,6 +155,12 @@ describe("generateArtifacts", () => {
     expect(await generateArtifacts(root, "check")).toEqual([]);
   });
 
+  it("リポジトリに置いた openapi.json の各操作の x-same-target は、操作の定義の sameTarget と同じ（#111）", () => {
+    const repo = new URL("../../../", import.meta.url).pathname;
+    const doc = JSON.parse(readFileSync(join(repo, GENERATED_DIR, "openapi.json"), "utf8")) as { paths: Record<string, { post: Record<string, unknown> }> };
+    for (const op of OPERATIONS.filter((o) => o.endpoint === "user")) expect(doc.paths[op.route]?.post["x-same-target"], op.name).toEqual(op.sameTarget);
+  });
+
   it("操作の定義を変えて generate を打たずに check を打つと、差のある生成物を返す", async () => {
     await generateArtifacts(root, "write");
     const differ = await generateArtifactsFor(root, "check", [...OPERATIONS, ...FIXTURE_OPERATIONS]);
@@ -195,6 +201,7 @@ describe("generateArtifacts", () => {
       access: "write",
       delegationKind: "manage",
       item: z.strictObject({ bill_id: idOf("prj") }),
+      sameTarget: "item",
       result: okItem(z.strictObject({ budget: money })),
       examples: { normal: [{ ok: true, item: { budget: { amount_minor: 1 } } }] },
       owner: "#2",
@@ -212,6 +219,7 @@ describe("generateArtifacts", () => {
       access: "write",
       delegationKind: "manage",
       item: z.strictObject({ bill_id: idOf("prj"), note: z.string().meta({ id }), count: z.int().meta({ id }) }),
+      sameTarget: "item",
       result: okItem(z.strictObject({ note: z.string() })),
       owner: "#2",
     });

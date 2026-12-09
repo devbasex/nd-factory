@@ -95,6 +95,7 @@ export const USAGE_OPERATIONS = [
   human("spend_caps.update", ["F19"], "usage.get", OWNER_ONLY, {
     fields: CAP_FIELDS,
     item: itemWith(CAP_FIELDS, { team_id: idOf("team"), version }),
+    sameTarget: ["team_id"],
     result: okItem(z.strictObject({ team_id: idOf("team"), version })),
     after: [{ read: "usage.get", target: "item.team_id" }],
     examples: { normal: [{ ok: true, item: { team_id: TEAM_A, version: 2 } }], edge: [] },

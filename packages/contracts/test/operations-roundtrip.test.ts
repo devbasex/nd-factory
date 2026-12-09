@@ -141,6 +141,7 @@ describe("形の往復", () => {
       access: "write",
       delegationKind: "run",
       item: z.strictObject({ n: even }),
+      sameTarget: "item",
       result: okItem(z.strictObject({ n: even })),
       examples: { normal: [{ ok: true, item: { n: 3 } }], edge: [] },
       owner: "#2",

@@ -414,8 +414,8 @@ classDiagram
 | `settleIdempotency` | `packages/core`（`idempotency`） | 既存 | `(leased: IdempotencyRow, result: ItemResult, op: Pick<OperationDef, "onceOnly">, clock: Clock) => TransactItem` | リースの行を「済み」とアイテムの結果へ書き換える書き込みを組む |
 
 - `claimIdempotency`
-  - 事前条件: `claim.fingerprint` はアイテムの正規化した JSON の SHA-256
-  - 事後条件: 戻り値は `fresh`（押さえた。書いたリースの行を持つ）・`replay`（前のアイテムの結果）・`in_progress`（他が処理中）・`reused`（中身が違う）のどれか。`fresh` のとき冪等の表にリースの行がある。行の照合はフィンガープリントをリースの期限より先に行い、中身が違えばリースの状態と期限によらず `reused`（24 時間を過ぎて表の期限の消しを待つ行だけは、無い行と同じに取り直す）。取り直しは読んだ `version` を条件にしたリースの行全体の置き換え（[行の書き手の決まり](../specifications/contracts-and-core.md#行の書き手の決まり) の決定 7）
+  - 事前条件: `claim.fingerprint` はアイテムの正規化した JSON の SHA-256。`claim.retakeOnChange` は呼び手が決めた真偽の値で、`dispatch` は操作の定義の `syncOutbound` の否定を渡す
+  - 事後条件: 戻り値は `fresh`（押さえた。書いたリースの行を持つ）・`replay`（前のアイテムの結果）・`in_progress`（他が処理中）・`reused`（中身が違う）のどれか。`fresh` のとき冪等の表にリースの行がある。行の照合は、行の状態とリースの期限を中身の比べより先に行う。済みの行は中身が同じなら `replay`、違えば `reused`。確定していないリースは、リースの期限の前なら中身が同じなら `in_progress`、違えば `reused`。リースの期限の後は、中身が同じなら取り直し、違えば `claim.retakeOnChange`（呼び手 `dispatch` が `!op.syncOutbound` で渡す）が真のときだけ取り直し、偽なら `reused`。取り直せるのは、確定していないリースで、リースの期限（`lease_until`）の後で、外へ働きかけない操作（`syncOutbound` が偽）のときだけである。取り直せないのは、済みの行・リースの期限の前のリース・外へ働きかける操作のリースで、どれも中身が違えば 422 `idempotency_key_reused`（外へ働きかける操作のリースは、中身が同じ送り直しだけが期限の後に取り直す。#94 が扱いを決めるまでこのまま）。24 時間を過ぎて表の期限の消しを待つ行は、状態と中身によらず、無い行と同じに取り直す。取り直しは読んだ `version` を条件にしたリースの行全体の置き換え（[行の書き手の決まり](../specifications/contracts-and-core.md#行の書き手の決まり) の決定 7）
   - 副作用: DynamoDB の `db-idempotency` への条件付き書き込みと強整合読み込み
 - `readIdempotency`
   - 事前条件: `claim.fingerprint` は、結果の照会の項目（操作の定義の `resultOnlyField`）を除いたアイテムのフィンガープリント
@@ -875,9 +875,9 @@ GitHub のサインインでは、利用者プールの IdP が [GitHub のサ�
 | `serveMcp` | token が無い・委任の token でない（オーガナイザーのレーンの token を除く。この token の照合は「認証」の節の残る作業）・照合に外れる | 呼び出し元のエラーか古い token（Cognito の token を `/mcp` へ送るなど） | SDK へ渡す前の `authenticate` | 呼び出し元へ返す（SDK へ渡さない） | リクエスト全体の 401 `unauthorized`。主体の無い記録のレコードを 1 件 | 後始末なし。委任の token で再実行できる |
 | `serveMcp` | 認証の依存先に届かない | ネットワーク・依存先の障害 | `authenticate` の `unavailable` | 呼び出し元へ返す（SDK へ渡さない） | リクエスト全体の 503 `unavailable`。記録のレコードを試み、書けなくても 503 のまま | 再実行できる |
 | `serveMcp` | `dispatch` を通らなかったレスポンスの要約のレコードを書けない | テーブルに届かない | `appendAudit` の失敗 | SDK のレスポンスを捨てて呼び出し元へ返す | リクエスト全体の 503 `audit_unavailable`（ツールの一覧などの値を返さない） | 何も書いていない。再実行できる |
-| `dispatch` | リクエスト全体の形のエラー | 本文のエラー | `readHttpCall` の戻り値。MCP の入口では `arguments.items` の空と同じ対象の重なりを `dispatch` が `readHttpCall` と同じ順で照合する | 呼び出し元へ返す | リクエスト全体の 400 と理由のコード（MCP では `writeMcpResponse` が `isError: true` にする）。記録のレコードを 1 件書く | 後始末なし |
+| `dispatch` | リクエスト全体の形のエラー | 本文のエラー | `readHttpCall` の戻り値。MCP の入口では `arguments.items` の空と同じ対象の重なりを `dispatch` が `readHttpCall` と同じ順で照合する。同じ対象の重なりの比べる値は、操作の定義の同じ対象の決まり（`sameTarget`）で決まる（[確定仕様の「同じ対象の重なり」](../specifications/contracts-and-core.md#同じ対象の重なり)） | 呼び出し元へ返す | リクエスト全体の 400 と理由のコード（MCP では `writeMcpResponse` が `isError: true` にする）。記録のレコードを 1 件書く | 後始末なし |
 | `dispatch` | アイテムの形のエラー | アイテムが操作の形に合わない | スキーマの正本の zod の検証 | 呼び出し元へ返す（アイテムごと） | アイテムの 400 `item_invalid` と `fields` | 後始末なし |
-| `dispatch` | 全部か無かの操作で 1 つのアイテムが失敗 | どれかのアイテムの拒みか条件の外れ | アイテムの結果の集め | 呼び出し元へ返す | 失敗したアイテムはそのエラー、ほかのアイテムは 409 `not_applied`。ただし、前のリクエストで確定済みのアイテム（同じ冪等キーの送り直しで、済みの行の結果を返すアイテム）は、確定した結果をそのまま返す | 今回のアイテムは何も書かない。直して全体を送り直す |
+| `dispatch` | 全部か無かの操作で 1 つのアイテムが失敗 | 今回のどれかのアイテムの拒みか条件の外れか、同じキーで中身の違うアイテム（422 `idempotency_key_reused`） | アイテムの結果の集め | 呼び出し元へ返す | 失敗したアイテムはそのエラー、ほかの今回のアイテムは 409 `not_applied`。ただし、確定済みのアイテム（前のリクエストで確定したアイテムの、同じキー・同じ中身の送り直しで、済みの行の結果を返すアイテム）は、確定した結果をそのまま返す（[API の設計の「アイテムごとか、全部か無か」](api.md#本文は配列)） | 今回のアイテムは何も書かない。直して全体を送り直す |
 | `dispatch` | ハンドラーの想定しない例外 | 実装の誤り・依存先の障害 | ハンドラーの呼び出しの外側 | 呼び出し元へ返す | リクエスト全体の 503 `unavailable`。リクエストの ID とともにログの error | そのアイテムの書き込みは確定していない。前のアイテムは確定済みで、冪等キーの送り直しで同じ結果が返る |
 | `dispatch` | アイテムの確定の途中で記録を書けない | テーブルに届かない | `writeAtomically` の失敗 | 呼び出し元へ返す（残りのアイテムを処理しない） | リクエスト全体の 503 `audit_unavailable` | そのアイテムは書かれていない。前のアイテムは確定済みで、冪等キーで再実行できる |
 | `dispatch` | 要約の記録のレコードを書けない | テーブルに届かない | `appendAudit` の失敗 | 呼び出し元へ返す | リクエスト全体の 503 `audit_unavailable`。読む操作は値を返さない | 書くアイテムはアイテムの記録のレコードとともに確定済み。冪等キーで再実行すると同じ結果が返る |
@@ -892,7 +892,7 @@ GitHub のサインインでは、利用者プールの IdP が [GitHub のサ�
 | `dispatch` | `call.principal` が無く、`authenticate` が `unavailable` | リクエスト全体の 503 `unavailable`。記録のレコードを試み、書けなくても 503 のまま |
 | `dispatch` | `call.principal` がある（MCP の `tools/call`） | `authenticate` を呼ばず、その主体で続ける。主体は同じリクエストの中で `serveMcp` が決めたもので、リクエストをまたいで保存しない |
 | `dispatch` | 主体の種類がエンドポイントに合わない（例: 人の token で `/mcp`、委任の token で `/v1/runner/…`） | リクエスト全体の 401（`authenticate` が返す） |
-| `dispatch` | 本文のエラー（`readHttpCall` の順: JSON でない → 配列でない → 空 → 101 個以上 → 同じ対象の重なり） | 最初に当たった理由でリクエスト全体の 400 |
+| `dispatch` | 本文のエラー（`readHttpCall` の順: JSON でない → 配列でない → 空 → 101 個以上 → 同じ対象の重なり。同じ対象の重なりは、操作の定義の `sameTarget` が決める比べる値が同じアイテムが 2 つあること） | 最初に当たった理由でリクエスト全体の 400。どのアイテムもハンドラーを呼ばない |
 | `dispatch` | 操作が `human_only`（`always`）で主体が委任 | リクエスト全体の 403 `human_only`。ハンドラーを呼ばない |
 | `dispatch` | 委任の種類（`read`・`run`・`manage`）が操作のフラグより弱い | リクエスト全体の 403 `scope_insufficient` |
 | `dispatch` | 上を通ったアイテムごと: 形のエラー → 見えない → `human_only` のアイテム → 役割 → 冪等キー → ハンドラー | 先に当たったものをアイテムの結果にする。見えない要素は役割を照合しない（403 で存在を明かさない） |

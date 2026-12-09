@@ -53,6 +53,7 @@ export const FIXTURE_REVIEW_ANSWER = defineOperation({
   idempotencyKey: true,
   fields: REVIEW_FIELDS,
   item: itemWith(REVIEW_FIELDS, { review_id: idOf("apr"), version: z.int().min(1), idempotency_key: z.uuid() }),
+  sameTarget: ["review_id"],
   result: okItem(z.strictObject({ review_id: idOf("apr"), version: z.int().min(1) })),
   after: [{ read: "fixture_reviews.get", target: "item.review_id", discriminator: "answer" }],
   reasons: [
@@ -112,6 +113,7 @@ export const FIXTURE_COMMENT_CREATE = defineOperation({
   idempotencyKey: true,
   fields: COMMENT_FIELDS,
   item: itemWith(COMMENT_FIELDS, { thread_id: idOf("spr"), idempotency_key: z.uuid() }),
+  sameTarget: "item",
   result: okItem(z.strictObject({ comment_id: idOf("ntc"), thread_id: idOf("spr") })),
   after: [{ read: "fixture_comments.list", target: "item.thread_id" }],
   examples: {
@@ -130,6 +132,7 @@ const FIXTURE_COMMENT_WITHDRAW = defineOperation({
   delegationKind: "run",
   fields: WITHDRAW_FIELDS,
   item: itemWith(WITHDRAW_FIELDS, { comment_id: idOf("ntc"), thread_id: idOf("spr") }),
+  sameTarget: "item",
   result: okItem(z.strictObject({ comment_id: idOf("ntc"), withdrawn_at: z.string() })),
   after: [{ read: "fixture_comments.list", target: "item.thread_id", appendedRef: "withdraws" }],
   owner: "#28",
