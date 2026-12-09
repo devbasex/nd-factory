@@ -16,6 +16,7 @@
 | 140〜159 | プラットフォームの続き | [platform.md](platform.md#決定の記録) |
 | 160〜179 | 手元のマシンの守り | [machine.md](machine.md#決定の記録) |
 | 180〜199 | 全体の文書の見直し（[#261](https://github.com/devbasex/nd-factory/issues/261)） | [decisions.md](decisions.md#決定の記録)。委任の確定の扱いの決定 189・190 は、持ち主が [R3](../requirements.md#r3-の内容) と MVV の改訂の案を決めた後に書く（[元の文](../../issues/issue-261-mvv-revision.md#保留している決定-189190-の元の文)） |
+| 200〜219 | 手元のオーガナイザー（[#398](https://github.com/devbasex/nd-factory/issues/398)） | [remote.md](remote.md#決定の記録) |
 
 ## 決定の記録
 
