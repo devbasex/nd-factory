@@ -154,6 +154,15 @@ const stateWrites = (table: FakeTable, name = "sprints") => table.transactions.f
 const shapeOf = (t: readonly TransactItem[]) => t.map((i) => `${i.table}:${i.op}`);
 const guardsOf = (t: readonly TransactItem[]) => t.filter((i) => i.table === "users" && i.op === "check");
 
+// 全部か無かの notes.bulk で、2 つ目の要素（title "two"）が先置きの行に当たって外れる場面
+const BULK_ITEMS = [
+  { project_id: P_A, title: "one", idempotency_key: IDEM_1 },
+  { project_id: P_A, title: "two", idempotency_key: IDEM_2 },
+];
+const seedNoteTwo = (table: FakeTable) => table.seed("sprints", { pk: `PROJECT#${P_A}`, sk: "NOTE#two", schema_version: 1, version: 1, title: "two" });
+// 2 つの借りを取るまでは足り、その後は要約の分（と slack）しか残らない残り時間。借りを手放せない
+const leaseOnlyRemaining = (table: FakeTable, slack = 0) => () => DISPATCH_SUMMARY_MS + (table.rows("idempotency").length < 2 ? DISPATCH_RESERVE_MS : slack);
+
 const revoke = (table: FakeTable) => table.seed("users", { ...REVOKED_KEY, schema_version: 1, cognito_sub: SUB, session_id: SESSION, revoked_at: "2026-11-21T03:04:00.000Z", expire_at: 1 });
 
 function httpEvent(path: string, body: string | undefined, token: string | null = null, method = "POST"): HttpEvent {
@@ -853,11 +862,8 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
 
   it("全部か無かで確定しなければ、借りた冪等の鍵を手放し、直した送り直しの要素は in_progress にも 422 にもならない", async () => {
     const { table, deps } = setup();
-    const items = [
-      { project_id: P_A, title: "one", idempotency_key: IDEM_1 },
-      { project_id: P_A, title: "two", idempotency_key: IDEM_2 },
-    ];
-    table.seed("sprints", { pk: `PROJECT#${P_A}`, sk: "NOTE#two", schema_version: 1, version: 1, title: "two" });
+    const items = BULK_ITEMS;
+    seedNoteTwo(table);
     const first = await dispatch(call("notes.bulk", items), deps);
     expect(itemsOf(first)).toEqual([
       { ok: false, status: 409, reason: "not_applied" },
@@ -874,13 +880,10 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
 
   it("全部か無かで借りを手放せなくても、借りの期限の後なら直した中身の送り直しは取り直して確定し、済みの行に直した指紋が残る（#113 の受け入れ条件 1）", async () => {
     const { table, deps } = setup();
-    const items = [
-      { project_id: P_A, title: "one", idempotency_key: IDEM_1 },
-      { project_id: P_A, title: "two", idempotency_key: IDEM_2 },
-    ];
-    table.seed("sprints", { pk: `PROJECT#${P_A}`, sk: "NOTE#two", schema_version: 1, version: 1, title: "two" });
+    const items = BULK_ITEMS;
+    seedNoteTwo(table);
     // 残り時間が足りず、借りを手放せない
-    await dispatch(call("notes.bulk", items, { remainingMs: () => DISPATCH_SUMMARY_MS + (table.rows("idempotency").length < 2 ? DISPATCH_RESERVE_MS : 0) }), deps);
+    await dispatch(call("notes.bulk", items, { remainingMs: leaseOnlyRemaining(table) }), deps);
     expect(table.rows("idempotency").map((r) => r["state"])).toEqual(["leased", "leased"]);
     const fixed = [items[0], { ...items[1], title: "three" }];
     const later = { ...deps, clock: createClock(() => NOW + IDEMPOTENCY_LEASE_MS) };
@@ -921,7 +924,7 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
     const done = { project_id: P_A, title: "one", idempotency_key: IDEM_1 };
     const first = await dispatch(call("notes.bulk", [done]), deps);
     expect(itemsOf(first)).toEqual([{ ok: true, item: { title: "one" } }]);
-    table.seed("sprints", { pk: `PROJECT#${P_A}`, sk: "NOTE#two", schema_version: 1, version: 1, title: "two" });
+    seedNoteTwo(table);
     const second = await dispatch(call("notes.bulk", [done, { project_id: P_A, title: "two", idempotency_key: IDEM_2 }], { requestId: "req-2" }), deps);
     expect(itemsOf(second)).toEqual([
       { ok: true, item: { title: "one" } },
@@ -1003,12 +1006,9 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
 
   it("全部か無かの後始末は要約の記録と応答の時間を食わず、残り時間が足りなければ借りを手放さずに要約を書いて返す", async () => {
     const { table, deps } = setup();
-    const items = [
-      { project_id: P_A, title: "one", idempotency_key: IDEM_1 },
-      { project_id: P_A, title: "two", idempotency_key: IDEM_2 },
-    ];
-    table.seed("sprints", { pk: `PROJECT#${P_A}`, sk: "NOTE#two", schema_version: 1, version: 1, title: "two" });
-    const result = await dispatch(call("notes.bulk", items, { remainingMs: () => DISPATCH_SUMMARY_MS + (table.rows("idempotency").length < 2 ? DISPATCH_RESERVE_MS : 0) }), deps);
+    const items = BULK_ITEMS;
+    seedNoteTwo(table);
+    const result = await dispatch(call("notes.bulk", items, { remainingMs: leaseOnlyRemaining(table) }), deps);
     expect(itemsOf(result)).toHaveLength(2);
     expect(table.rows("idempotency").map((r) => r["state"])).toEqual(["leased", "leased"]);
     expect(table.transactions.filter((t) => t.some((i) => i.table === "idempotency" && i.op === "delete"))).toHaveLength(0);
@@ -1017,11 +1017,8 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
 
   it("全部か無かの後始末が残り時間の内に終わらなければ、待たずに要約を書いて返す", async () => {
     const { table, deps } = setup();
-    const items = [
-      { project_id: P_A, title: "one", idempotency_key: IDEM_1 },
-      { project_id: P_A, title: "two", idempotency_key: IDEM_2 },
-    ];
-    table.seed("sprints", { pk: `PROJECT#${P_A}`, sk: "NOTE#two", schema_version: 1, version: 1, title: "two" });
+    const items = BULK_ITEMS;
+    seedNoteTwo(table);
     const hanging: DispatchDeps = {
       ...deps,
       db: {
@@ -1030,7 +1027,7 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
       },
     };
     const started = Date.now();
-    const result = await dispatch(call("notes.bulk", items, { remainingMs: () => DISPATCH_SUMMARY_MS + (table.rows("idempotency").length < 2 ? DISPATCH_RESERVE_MS : 50) }), hanging);
+    const result = await dispatch(call("notes.bulk", items, { remainingMs: leaseOnlyRemaining(table, 50) }), hanging);
     expect(Date.now() - started).toBeLessThan(1000);
     expect(itemsOf(result)).toHaveLength(2);
     expect(summaryRows(table)).toHaveLength(1);
@@ -1209,12 +1206,9 @@ describe("dispatch: 冪等の鍵の借りの行", () => {
     });
 
     const ng = setup();
-    ng.table.seed("sprints", { pk: `PROJECT#${P_A}`, sk: "NOTE#two", schema_version: 1, version: 1, title: "two" });
+    seedNoteTwo(ng.table);
     await dispatch(
-      call("notes.bulk", [
-        { project_id: P_A, title: "one", idempotency_key: IDEM_1 },
-        { project_id: P_A, title: "two", idempotency_key: IDEM_2 },
-      ]),
+      call("notes.bulk", BULK_ITEMS),
       ng.deps,
     );
     // 借りの行の鍵ごとの incarnation
@@ -1230,7 +1224,7 @@ describe("dispatch: 冪等の鍵の借りの行", () => {
 
   it("手放しは同じ鍵で借り直した行（incarnation の違う行）を消さない", async () => {
     const { table, deps } = setup();
-    table.seed("sprints", { pk: `PROJECT#${P_A}`, sk: "NOTE#two", schema_version: 1, version: 1, title: "two" });
+    seedNoteTwo(table);
     // 手放しの前に、借りが表の期限で消えて別の要求が同じ鍵で version 1 から借り直した
     const racing: Handler = async (item, ctx) => {
       const out = await noteHandlers["notes.bulk"]!(item, ctx);
@@ -1240,10 +1234,7 @@ describe("dispatch: 冪等の鍵の借りの行", () => {
       return out;
     };
     await dispatch(
-      call("notes.bulk", [
-        { project_id: P_A, title: "one", idempotency_key: IDEM_1 },
-        { project_id: P_A, title: "two", idempotency_key: IDEM_2 },
-      ]),
+      call("notes.bulk", BULK_ITEMS),
       { ...deps, handlers: { ...noteHandlers, "notes.bulk": racing } },
     );
     expect(table.rows("idempotency").map((r) => r["owner_request_id"])).toEqual(["req-other", "req-other"]);
