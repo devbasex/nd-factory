@@ -13,7 +13,12 @@ import {
   type Handler,
   type OperationCall,
 } from "../src/dispatch/dispatch.ts";
-import { claimIdempotency, IDEMPOTENCY_LEASE_MS } from "../src/idempotency.ts";
+import {
+  claimIdempotency,
+  IDEMPOTENCY_LEASE_MS,
+  settleIdempotency,
+  type ItemResult,
+} from "../src/idempotency.ts";
 import { createLogger } from "../src/log.ts";
 import { DISPATCH_OPERATIONS, noteHandlers } from "./fixtures/dispatch.ts";
 import { fakeScope, seedWorld } from "./fakes/scope.ts";
@@ -67,6 +72,27 @@ const notesLoose = defineOperation({
     idempotency_key: z.string().optional(),
   }),
   result: okItem(z.strictObject({ title: z.string() })),
+  owner: "#2",
+});
+
+// 全部か無かで冪等の鍵と結果の照会の項目を持つ作り物の操作（照会が保存済みの結果を返した要素を、全部か無かがどう扱うかを照らす）
+const notesGather = defineOperation({
+  name: "notes.gather",
+  features: ["F3"],
+  access: "write",
+  delegationKind: "run",
+  allOrNothing: { maxItems: 3 },
+  idempotencyKey: true,
+  resultOnlyField: "result_only",
+  auditKeys: ["project_id"],
+  item: z.strictObject({
+    project_id: idOf("prj"),
+    title: z.string().min(1),
+    idempotency_key: z.string().min(1),
+    result_only: z.literal(true).optional(),
+  }),
+  result: okItem(z.strictObject({ title: z.string() })),
+  reasons: [{ code: "result_unknown", status: 409, when: "always" }],
   owner: "#2",
 });
 
@@ -125,7 +151,12 @@ function setup(opts: { handlers?: Record<string, Handler> } = {}) {
   const calls: { op: string; item: unknown }[] = [];
   const time = { now: NOW };
   const clock = createClock(() => time.now);
-  const base = { ...noteHandlers, "notes.loose": putNote, ...opts.handlers };
+  const base = {
+    ...noteHandlers,
+    "notes.loose": putNote,
+    "notes.gather": putNote,
+    ...opts.handlers,
+  };
   const handlers: Record<string, Handler> = Object.fromEntries(
     Object.entries(base).map(([name, handler]) => [
       name,
@@ -136,7 +167,7 @@ function setup(opts: { handlers?: Record<string, Handler> } = {}) {
     ]),
   );
   const deps: DispatchDeps = {
-    operations: [...DISPATCH_OPERATIONS, notesLoose],
+    operations: [...DISPATCH_OPERATIONS, notesLoose, notesGather],
     handlers,
     scope: fakeScope(table),
     // 主体は呼び出しが渡すため、認証は打たない
@@ -619,5 +650,151 @@ describe("dispatch の冪等の鍵の段: 全部か無かの借り", () => {
         .filter((i) => i.table === "idempotency")
         .map((i) => i.key.pk),
     ).toEqual([`${OWNER}#notes.bulk#${IDEM_2}`]);
+  });
+});
+
+// 前の要求で確定した結果を、冪等の鍵の行へ直に置く（全部か無かの操作は失敗を確定しないため、保存済みの失敗はこれで作る）
+async function settledBefore(
+  s: ReturnType<typeof setup>,
+  operation: string,
+  item: Record<string, unknown>,
+  result: ItemResult,
+) {
+  const { result_only: _omit, ...content } = item;
+  const claimed = await claimIdempotency(
+    s.table.db,
+    {
+      principalKey: OWNER,
+      operation,
+      key: String(item["idempotency_key"]),
+      fingerprint: await itemFingerprintOf(content),
+      requestId: "req-before",
+    },
+    s.clock,
+  );
+  if (claimed.kind !== "fresh") throw new Error("借りられない");
+  await s.table.db.transactWrite([
+    settleIdempotency(claimed.leased, result, { onceOnly: [] }, s.clock),
+  ]);
+}
+
+describe("dispatch の冪等の鍵の段: 全部か無かでの保存済みの結果", () => {
+  const ONE = { project_id: P_A, title: "one", idempotency_key: IDEM_1 };
+  const TWO = { project_id: P_A, title: "two", idempotency_key: IDEM_2 };
+  const IDEM_3 = "0193a1b2-0000-7000-8000-000000000003";
+  const THREE = { project_id: P_A, title: "three", idempotency_key: IDEM_3 };
+  const SAVED_FAILURE = { ok: false, status: 409, reason: "state_mismatch" };
+  const RESULT_UNKNOWN = { ok: false, status: 409, reason: "result_unknown" };
+  const titles = (s: ReturnType<typeof setup>) =>
+    s.calls.map((c) => (c.item as { title: string }).title);
+
+  it("照会が保存済みの成功を返した要素は、ほかの要素が失敗しても保存済みの結果のままで、今回の成功だけを 409 not_applied にする", async () => {
+    const s = setup();
+    await dispatch(call("notes.gather", [ONE]), s.deps);
+    expect(titles(s)).toEqual(["one"]);
+    s.table.seed("sprints", {
+      pk: `PROJECT#${P_A}`,
+      sk: "NOTE#two",
+      schema_version: 1,
+      version: 1,
+      title: "two",
+    });
+    const rows = s.table.rows("idempotency");
+    const result = await dispatch(
+      call("notes.gather", [{ ...ONE, result_only: true }, TWO, THREE], {
+        requestId: "req-2",
+      }),
+      s.deps,
+    );
+    expect(itemsOf(result)).toEqual([
+      { ok: true, item: { title: "one" } },
+      { ok: false, status: 409, reason: "state_mismatch" },
+      NOT_APPLIED,
+    ]);
+    // 照会した要素のハンドラーは呼ばない
+    expect(titles(s)).toEqual(["one", "two", "three"]);
+    // 今回借りた鍵は手放し、保存済みの行は残る
+    expect(s.table.rows("idempotency")).toEqual(rows);
+  });
+
+  it.each([
+    ["送り直し", {}],
+    ["照会", { result_only: true }],
+  ] as const)(
+    "%sが保存済みの失敗を返した要素は、ほかの要素を 409 not_applied にせず、新しい要素を確定する",
+    async (_, extra) => {
+      const s = setup();
+      await settledBefore(s, "notes.gather", ONE, SAVED_FAILURE);
+      const result = await dispatch(
+        call("notes.gather", [{ ...ONE, ...extra }, TWO], {
+          requestId: "req-2",
+        }),
+        s.deps,
+      );
+      expect(itemsOf(result)).toEqual([
+        SAVED_FAILURE,
+        { ok: true, item: { title: "two" } },
+      ]);
+      expect(titles(s)).toEqual(["two"]);
+      expect(notesOf(s).map((r) => r["title"])).toEqual(["two"]);
+      // 要素の記録の行は、ハンドラーを呼んで確定した要素だけ
+      expect(elementRows(s).map((r) => r["item_index"])).toEqual([1]);
+      expect(
+        s.table
+          .rows("idempotency")
+          .map((r) => [r["key"], r["state"]])
+          .sort(),
+      ).toEqual([
+        [IDEM_1, "settled"],
+        [IDEM_2, "settled"],
+      ]);
+    },
+  );
+
+  it.each([
+    ["ほかの要求の借りの中（同じ中身）", "one", IN_PROGRESS],
+    ["ほかの要求の借りの中（違う中身）", "other", REUSED],
+    ["行が無い", null, RESULT_UNKNOWN],
+  ] as const)(
+    "照会が保存済みの結果を返さない要素（%s）は失敗として数え、ほかの要素は 409 not_applied で、この要求が借りた鍵だけを手放す",
+    async (_, leasedTitle, reason) => {
+      const s = setup();
+      if (leasedTitle !== null)
+        await leasedByOther(s, "notes.gather", { ...ONE, title: leasedTitle });
+      const rows = s.table.rows("idempotency");
+      const result = await dispatch(
+        call("notes.gather", [{ ...ONE, result_only: true }, TWO]),
+        s.deps,
+      );
+      expect(itemsOf(result)).toEqual([reason, NOT_APPLIED]);
+      expect(titles(s)).toEqual(["two"]);
+      expect(notesOf(s)).toEqual([]);
+      expect(elementRows(s)).toEqual([]);
+      expect(s.table.rows("idempotency")).toEqual(rows);
+    },
+  );
+
+  it("送り直しが保存済みの成功を返した要素と、照会が保存済みの成功を返した要素は、同じ要求の中でどちらも保存済みの結果のまま返す", async () => {
+    const s = setup();
+    await dispatch(call("notes.gather", [ONE, TWO]), s.deps);
+    s.table.seed("sprints", {
+      pk: `PROJECT#${P_A}`,
+      sk: "NOTE#three",
+      schema_version: 1,
+      version: 1,
+      title: "three",
+    });
+    const result = await dispatch(
+      call("notes.gather", [ONE, { ...TWO, result_only: true }, THREE], {
+        requestId: "req-2",
+      }),
+      s.deps,
+    );
+    expect(itemsOf(result)).toEqual([
+      { ok: true, item: { title: "one" } },
+      { ok: true, item: { title: "two" } },
+      { ok: false, status: 409, reason: "state_mismatch" },
+    ]);
+    expect(titles(s)).toEqual(["one", "two", "three"]);
   });
 });
