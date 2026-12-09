@@ -26,6 +26,7 @@ const reviewAnswer = defineOperation({
   idempotencyKey: true,
   fields: REVIEW_FIELDS,
   item: itemWith(REVIEW_FIELDS, { review_id: idOf("apr"), idempotency_key: z.uuid() }),
+  sameTarget: "item",
   result: okItem(z.strictObject({ review_id: idOf("apr") })),
   owner: "#28",
 });
@@ -36,6 +37,7 @@ const profileUpdate = defineOperation({
   delegationKind: "run",
   fields: PROFILE_FIELDS,
   item: itemWith(PROFILE_FIELDS, { profile_id: idOf("usr") }),
+  sameTarget: "item",
   result: okItem(z.strictObject({ profile_id: idOf("usr") })),
   owner: "#28",
 });

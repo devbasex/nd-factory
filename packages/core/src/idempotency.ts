@@ -30,6 +30,9 @@ export type IdempotencyClaimInput = {
   // 要素の正規化した JSON の SHA-256
   readonly fingerprint: string;
   readonly requestId: string;
+  // 確定しなかった借りを、借りの期限の後なら中身の違う送り直しでも取り直してよいか。呼び手が決める（dispatch は !op.syncOutbound）。
+  // 外へ働きかける操作（Cognito を呼ぶ logins.delete など）の借りは、働きかけ始めたかもしれないため偽にして、中身の違う送り直しを reused にする（#94 が扱いを決めるまで）
+  readonly retakeOnChange: boolean;
 };
 
 // 要素の結果（成功か失敗の 1 件）
@@ -137,11 +140,14 @@ export async function claimIdempotency(db: Db, claim: IdempotencyClaimInput, clo
 
   // 24 時間を過ぎて表の期限の消しを待つ行は、無い行と同じに取り直す
   if (isExpired(row, clock)) return decided(await takeOver());
-  // 指紋の照らしは借りの期限の照らしより先に行う。中身の違う送り直しは借りの状態と期限によらず reused
-  if (row.fingerprint !== claim.fingerprint) return decided({ kind: "reused" });
-  if (row.state === "settled") return decided({ kind: "replay", result: savedResultOf(row) });
-  if (!isPast(row.lease_until, clock)) return decided({ kind: "in_progress" });
-  return decided(await takeOver());
+  const same = row.fingerprint === claim.fingerprint;
+  // 済みの行は借りの期限によらず、行の期限の 24 時間の間、中身が同じなら replay、違えば reused
+  if (row.state === "settled") return decided(same ? { kind: "replay", result: savedResultOf(row) } : { kind: "reused" });
+  // 確定しなかった借り。借りの期限の前は、1 回目が処理中かもしれないため、中身が同じなら in_progress、違えば reused
+  if (!isPast(row.lease_until, clock)) return decided(same ? { kind: "in_progress" } : { kind: "reused" });
+  // 借りの期限の後は、中身が同じなら取り直す。違うときは retakeOnChange が真（外へ働きかけない操作）のときだけ取り直し、偽なら reused
+  if (same || claim.retakeOnChange) return decided(await takeOver());
+  return decided({ kind: "reused" });
 }
 
 // 結果の照会が読む、冪等キーの行の状態。unknown は保存済みの結果が無い（解除したかを答えられない）
@@ -163,7 +169,8 @@ export async function readIdempotency(db: Db, claim: IdempotencyClaimInput, cloc
   if (raw === null) return decided({ kind: "unknown" });
   const { row } = readStored(raw, claim.operation, log);
 
-  // 判定の順は claimIdempotency と同じ（期限、フィンガープリント、状態、リースの期限）
+  // 判定は claimIdempotency と同じ結果になる（期限、フィンガープリント、状態、リースの期限）。照会は取り直さないため、
+  // 中身の違う行は借りの期限によらず reused、確定しなかった借りの期限の後は unknown（retakeOnChange は見ない）
   if (isExpired(row, clock)) return decided({ kind: "unknown" });
   if (row.fingerprint !== claim.fingerprint) return decided({ kind: "reused" });
   if (row.state === "settled") return decided({ kind: "replay", result: savedResultOf(row) });

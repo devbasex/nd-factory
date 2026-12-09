@@ -9,7 +9,7 @@ import type { StoredRow } from "../src/db.ts";
 import { DISPATCH_REBUILD_LIMIT, DISPATCH_RESERVE_MS, DISPATCH_SUMMARY_MS, dispatch, readHttpCall, type DispatchDeps, type DispatchResult, type Handler, type HttpEvent, type OperationCall, type RequesterVerdict } from "../src/dispatch/dispatch.ts";
 import { IDEMPOTENCY_LEASE_MS, type ItemResult } from "../src/idempotency.ts";
 import { createLogger } from "../src/log.ts";
-import { DISPATCH_OPERATIONS, NOTE_INCARNATION, NOTE_KEY, noteHandlers } from "./fixtures/dispatch.ts";
+import { DISPATCH_OPERATIONS, NOTE_INCARNATION, NOTE_KEY, noteHandlers, realOperation } from "./fixtures/dispatch.ts";
 import { projectsGet } from "./fixtures/operations.ts";
 import { leakedSecrets, SECRET_SAMPLES } from "./fixtures/secrets.ts";
 import { fakeScope, seedWorld } from "./fakes/scope.ts";
@@ -134,6 +134,13 @@ function setup(opts: { handlers?: Record<string, Handler>; delegation?: Delegati
   return { table, deps, lines, readerCalls, authzItems };
 }
 
+// 本物の操作の定義 name だけを載せ、そのハンドラーを handler にした setup
+function realOperationSetup(name: string, handler: Handler): Setup {
+  const s = setup();
+  const deps: DispatchDeps = { ...s.deps, operations: [realOperation(name)], handlers: { [name]: handler } };
+  return { ...s, deps };
+}
+
 const call = (operation: string, items: readonly unknown[], over: Partial<OperationCall> = {}): OperationCall => ({
   endpoint: "user",
   channel: "screen",
@@ -158,6 +165,15 @@ const elementRows = (table: FakeTable) => auditRows(table).filter((row) => row["
 const stateWrites = (table: FakeTable, name = "sprints") => table.transactions.filter((t) => t.some((i) => i.table === name));
 const shapeOf = (t: readonly TransactItem[]) => t.map((i) => `${i.table}:${i.op}`);
 const guardsOf = (t: readonly TransactItem[]) => t.filter((i) => i.table === "users" && i.op === "check");
+
+// 全部か無かの notes.bulk で、2 つ目の要素（title "two"）が先置きの行に当たって外れる場面
+const BULK_ITEMS = [
+  { project_id: P_A, title: "one", idempotency_key: IDEM_1 },
+  { project_id: P_A, title: "two", idempotency_key: IDEM_2 },
+];
+const seedNoteTwo = (table: FakeTable) => table.seed("sprints", { pk: `PROJECT#${P_A}`, sk: "NOTE#two", schema_version: 1, version: 1, title: "two" });
+// 2 つの借りを取るまでは足り、その後は要約の分（と slack）しか残らない残り時間。借りを手放せない
+const leaseOnlyRemaining = (table: FakeTable, slack = 0) => () => DISPATCH_SUMMARY_MS + (table.rows("idempotency").length < 2 ? DISPATCH_RESERVE_MS : slack);
 
 const revoke = (table: FakeTable) => table.seed("users", { ...REVOKED_KEY, schema_version: 1, cognito_sub: SUB, session_id: SESSION, revoked_at: "2026-11-21T03:04:00.000Z", expire_at: 1 });
 
@@ -225,10 +241,11 @@ describe("dispatch: 書く要素と記録（I9・受け入れ条件 4）", () =>
     const { table, deps } = setup();
     table.seed("sprints", { ...NOTE_KEY(P_A), schema_version: 1, version: 1, title: "before" });
     table.failNext("unavailable");
+    // notes.rename の同じ対象の決まりは project_id のため、2 つ目は別の対象を指す（同じ対象なら本文の検査の 400 になる）
     const result = await dispatch(
       call("notes.rename", [
         { project_id: P_A, title: "after", version: 1 },
-        { project_id: P_A, title: "later", version: 1 },
+        { project_id: P_B, title: "later", version: 1 },
       ]),
       deps,
     );
@@ -518,6 +535,43 @@ describe("dispatch: 本文は配列（I12・受け入れ条件 5）", () => {
   });
 });
 
+describe("dispatch: 同じ対象の決まりで重なりを拒否する（#111 の受け入れ条件 2・3）", () => {
+  // 本物の logins.delete の操作の定義（sameTarget は idp・subject）に、呼ばれた回数を数えるハンドラーを組む
+  const LOGIN = { idp: "google", subject: "acme-subject-1" } as const;
+  const sameLoginTwice = [
+    { ...LOGIN, bound_auth_time: "2026-11-21T03:00:00.000Z", idempotency_key: IDEM_1 },
+    { ...LOGIN, bound_auth_time: "2026-11-21T03:01:00.000Z", idempotency_key: IDEM_2 },
+  ];
+
+  function countingSetup() {
+    let calls = 0;
+    const counting: Handler = async () => {
+      calls += 1;
+      return { result: { ok: true, item: LOGIN }, writes: [] };
+    };
+    return { ...realOperationSetup("logins.delete", counting), calls: () => calls };
+  }
+
+  it("HTTP で idp と subject が同じ 2 アイテムを送ると、照合の値と冪等キーが違っても 400 duplicate_item で、ハンドラーを呼ばない", async () => {
+    const { deps, table, calls } = countingSetup();
+    const read = readHttpCall(httpEvent("/v1/logins/delete", JSON.stringify(sameLoginTwice), HUMAN_TOKEN), () => 10_000);
+    if ("kind" in read) throw new Error("呼び出しに読めない");
+    expect(read).toMatchObject({ operation: "logins.delete", fault: { status: 400, reason: "duplicate_item" } });
+    await expect(dispatch(read, deps)).resolves.toEqual(problem(400, "duplicate_item"));
+    expect(calls()).toBe(0);
+    // アイテムごとの処理（冪等キーの照合）へ進まないため、冪等キーの行も要素の記録の行も書かない
+    expect(table.rows("idempotency")).toHaveLength(0);
+    expect(elementRows(table)).toHaveLength(0);
+  });
+
+  it("MCP の arguments.items で同じ 2 アイテムを送っても 400 duplicate_item で、ハンドラーを呼ばない", async () => {
+    const { deps, calls } = countingSetup();
+    const mcp = { endpoint: "mcp", channel: "mcp", principal: human } as const;
+    await expect(dispatch(call("logins.delete", sameLoginTwice, mcp), deps)).resolves.toEqual(problem(400, "duplicate_item"));
+    expect(calls()).toBe(0);
+  });
+});
+
 describe("dispatch: 認証と要求全体の拒み", () => {
   it("POST でない要求は認証の前に 405 で、主体の無い記録の行を 1 件書く", async () => {
     const { table, deps, readerCalls } = setup();
@@ -731,6 +785,104 @@ describe("dispatch: 全部か無か", () => {
   });
 });
 
+describe("dispatch: 全部か無かで確定済みのアイテムを含む送り直し（#151 の受け入れ条件 4・6・7・8）", () => {
+  // 本物の projects.create・repositories.add の操作の定義に、名前（リポジトリ）が REJECTED のアイテムを 409 state_mismatch で拒む偽のハンドラーを組む。
+  // 成功したアイテムは作った行を表 made に書き、結果の ID は送った名前の連番から作る
+  const REJECTED = "acme/rejected";
+  const IDEM_3 = "0193a1b2-0000-7000-8000-000000000003";
+  type Case = { name: "projects.create" | "repositories.add"; item: (label: string, key: string) => Record<string, unknown>; ok: (n: number) => Record<string, unknown> };
+  const cases: Case[] = [
+    {
+      name: "projects.create",
+      item: (label, key) => ({ team_id: TEAM_A, name: label, primary_repository: label, idempotency_key: key }),
+      ok: (n) => ({ project_id: id("prj", 0x100 + n), team_id: TEAM_A }),
+    },
+    {
+      name: "repositories.add",
+      item: (label, key) => ({ project_id: P_A, github_repo: label, idempotency_key: key }),
+      ok: (n) => ({ repo_id: id("repo", 0x100 + n), project_id: P_A }),
+    },
+  ];
+  const notApplied = { ok: false, status: 409, reason: "not_applied" };
+  const rejected = { ok: false, status: 409, reason: "state_mismatch" };
+
+  function realSetup(c: Case) {
+    const labels: string[] = [];
+    const handler: Handler = async (item) => {
+      const fields = item as Record<string, unknown>;
+      const label = String(fields["primary_repository"] ?? fields["github_repo"]);
+      if (label === REJECTED) return { result: rejected, writes: [] };
+      if (!labels.includes(label)) labels.push(label);
+      const n = labels.indexOf(label) + 1;
+      return { result: { ok: true, item: c.ok(n) }, writes: [putIfAbsent({ table: "projects", item: { pk: `MADE#${label}`, sk: "MADE", schema_version: 1, version: 1 }, onConflict: "state_mismatch" })] };
+    };
+    return realOperationSetup(c.name, handler);
+  }
+
+  // 偽のハンドラーの書き込みは projects の表へ MADE# の pk で置く（setup が置く行と分けて数える）
+  const madeRows = (table: FakeTable) => table.rows("projects").filter((r) => String(r["pk"]).startsWith("MADE#"));
+  const keysOf = (table: FakeTable) => table.rows("idempotency").map((r) => [r["key"], r["state"]]);
+
+  for (const c of cases) {
+    it(`${c.name}: 確定済みの A・拒まれる B・新しい C を送り直すと、A は確定した結果・B はその理由・C は 409 not_applied で、今回のアイテムは何も書かない`, async () => {
+      const { table, deps } = realSetup(c);
+      const a = c.item("acme/a", IDEM_1);
+      const first = await dispatch(call(c.name, [a]), deps);
+      expect(itemsOf(first)).toEqual([{ ok: true, item: c.ok(1) }]);
+      const elementsBefore = elementRows(table).length;
+      const summariesBefore = summaryRows(table).length;
+
+      const second = await dispatch(call(c.name, [a, c.item(REJECTED, IDEM_2), c.item("acme/c", IDEM_3)], { requestId: "req-2" }), deps);
+      expect(itemsOf(second)).toEqual([{ ok: true, item: c.ok(1) }, rejected, notApplied]);
+      // (1) 偽のハンドラーが書く表には A の行だけがあり、B と C の行は無い
+      expect(madeRows(table).map((r) => r["pk"])).toEqual(["MADE#acme/a"]);
+      // (2) 2 回目の要求の ID を持つアイテム別の記録は無い。要約の記録だけが 1 行増える
+      expect(elementRows(table).filter((r) => r["request_id"] === "req-2")).toHaveLength(0);
+      expect(elementRows(table)).toHaveLength(elementsBefore);
+      expect(summaryRows(table)).toHaveLength(summariesBefore + 1);
+      expect(summaryRows(table).filter((r) => r["request_id"] === "req-2")).toHaveLength(1);
+      // (3) 冪等キーの行は A の済みの行だけで、B と C のキーの行は無い
+      expect(keysOf(table)).toEqual([[IDEM_1, "settled"]]);
+    });
+
+    it(`${c.name}: 確定済みのアイテムが無い要求で 1 つのアイテムが失敗すると、失敗したアイテムはその理由、ほかは 409 not_applied（退行しない）`, async () => {
+      const { table, deps } = realSetup(c);
+      const result = await dispatch(call(c.name, [c.item("acme/a", IDEM_1), c.item(REJECTED, IDEM_2)]), deps);
+      expect(itemsOf(result)).toEqual([notApplied, rejected]);
+      expect(madeRows(table)).toHaveLength(0);
+      expect(table.rows("idempotency")).toHaveLength(0);
+    });
+
+    it(`${c.name}: 全部が確定済みのアイテムの送り直しは、各アイテムに確定した結果を返す（退行しない）`, async () => {
+      const { table, deps } = realSetup(c);
+      const items = [c.item("acme/a", IDEM_1), c.item("acme/b", IDEM_2)];
+      const first = await dispatch(call(c.name, items), deps);
+      expect(itemsOf(first)).toEqual([
+        { ok: true, item: c.ok(1) },
+        { ok: true, item: c.ok(2) },
+      ]);
+      const second = await dispatch(call(c.name, items, { requestId: "req-2" }), deps);
+      expect(itemsOf(second)).toEqual(itemsOf(first));
+      expect(madeRows(table)).toHaveLength(2);
+      expect(elementRows(table).filter((r) => r["request_id"] === "req-2")).toHaveLength(0);
+    });
+  }
+
+  it("projects.create: 確定済みの A・同じキーで中身の違う B・新しい C を送り直すと、A は確定した結果・B は 422 idempotency_key_reused・C は 409 not_applied（画面のダミーの API と同じ並び）", async () => {
+    const c = cases[0]!;
+    const { table, deps } = realSetup(c);
+    const a = c.item("acme/a", IDEM_1);
+    await dispatch(call(c.name, [a, c.item("acme/b", IDEM_2)]), deps);
+    const second = await dispatch(call(c.name, [a, c.item("acme/b-fixed", IDEM_2), c.item("acme/c", IDEM_3)], { requestId: "req-2" }), deps);
+    expect(itemsOf(second)).toEqual([{ ok: true, item: c.ok(1) }, { ok: false, status: 422, reason: "idempotency_key_reused" }, notApplied]);
+    expect(madeRows(table).map((r) => r["pk"])).toEqual(["MADE#acme/a", "MADE#acme/b"]);
+    expect(keysOf(table)).toEqual([
+      [IDEM_1, "settled"],
+      [IDEM_2, "settled"],
+    ]);
+  });
+});
+
 describe("dispatch: ハンドラーの外へ働きかける前の照らし・外れたときの結果・既にある行", () => {
   it("外へ働きかける直前の要求元の照らしが外れたら、働きかけずに 409 state_mismatch で何も確定しない", async () => {
     const { table, deps } = setup();
@@ -758,6 +910,42 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
     expect(itemsOf(ng)).toEqual([{ ok: false, status: 409, reason: "state_mismatch" }]);
     expect(table.row("users", { pk: `COGNITO#${OTHER_SUB}`, sk: "COGNITO" })).toBeDefined();
     expect(table.transactions.slice(before).filter((t) => t.some((i) => i.table === "users" && i.op !== "check"))).toEqual([]);
+  });
+
+  it("外へ働きかける印（syncOutbound）を持たない操作のハンドラーが要求元の照らしを呼ぶと、照らしを打たずに要求全体の 503 unavailable で、ログの error は操作の名前だけ", async () => {
+    const { table, deps, lines } = setup();
+    const outbound: string[] = [];
+    const calling: Handler = async (item, ctx) => {
+      if (await ctx.checkRequester()) outbound.push("external");
+      return noteHandlers["notes.purge"]!(item, ctx);
+    };
+    const before = table.transactions.length;
+    const result = await dispatch(call("notes.purge", [{ project_id: P_A }]), { ...deps, handlers: { ...noteHandlers, "notes.purge": calling } });
+    expect(result).toEqual(problem(503, "unavailable"));
+    expect(outbound).toEqual([]);
+    // 照らしの 2 件だけのトランザクションも、状態の書き込みも打たない（記録の要約の行だけ）
+    expect(table.transactions.slice(before).filter((t) => t.some((i) => i.table !== "audit"))).toEqual([]);
+    const logged = lines.map((l) => JSON.parse(l) as Record<string, unknown>);
+    expect(logged).toContainEqual(expect.objectContaining({ level: "error", msg: "外へ働きかける印を持たない操作のハンドラーが要求元の照らしを呼んだ", operation: "notes.purge" }));
+    const text = lines.join("\n");
+    for (const value of [OWNER, SUB, SESSION]) expect(text).not.toContain(value);
+  });
+
+  it("外へ働きかける印を持たない操作のハンドラーが照らしの例外を握っても、要求全体の 503 unavailable", async () => {
+    const { table, deps } = setup();
+    const swallowing: Handler = async (item, ctx) => {
+      try {
+        await ctx.checkRequester();
+      } catch {
+        // 握って先へ進む誤ったハンドラー
+      }
+      return noteHandlers["notes.create"]!(item, ctx);
+    };
+    const before = table.transactions.length;
+    const result = await dispatch(call("notes.create", [{ project_id: P_A, title: "one", idempotency_key: IDEM_1 }]), { ...deps, handlers: { ...noteHandlers, "notes.create": swallowing } });
+    expect(result).toEqual(problem(503, "unavailable"));
+    expect(stateWrites(table)).toEqual([]);
+    expect(table.transactions.slice(before).filter((t) => guardsOf(t).length > 0 && t.every((i) => i.op === "check"))).toEqual([]);
   });
 
   it("書き込みが外れたら、ハンドラーが置いた操作の契約の失敗の結果を返し、要求元の照らしの外れを先に当てる", async () => {
@@ -816,11 +1004,8 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
 
   it("全部か無かで確定しなければ、借りた冪等の鍵を手放し、直した送り直しの要素は in_progress にも 422 にもならない", async () => {
     const { table, deps } = setup();
-    const items = [
-      { project_id: P_A, title: "one", idempotency_key: IDEM_1 },
-      { project_id: P_A, title: "two", idempotency_key: IDEM_2 },
-    ];
-    table.seed("sprints", { pk: `PROJECT#${P_A}`, sk: "NOTE#two", schema_version: 1, version: 1, title: "two" });
+    const items = BULK_ITEMS;
+    seedNoteTwo(table);
     const first = await dispatch(call("notes.bulk", items), deps);
     expect(itemsOf(first)).toEqual([
       { ok: false, status: 409, reason: "not_applied" },
@@ -835,12 +1020,53 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
     ]);
   });
 
+  it("全部か無かで借りを手放せなくても、借りの期限の後なら直した中身の送り直しは取り直して確定し、済みの行に直した指紋が残る（#113 の受け入れ条件 1）", async () => {
+    const { table, deps } = setup();
+    const items = BULK_ITEMS;
+    seedNoteTwo(table);
+    // 残り時間が足りず、借りを手放せない
+    await dispatch(call("notes.bulk", items, { remainingMs: leaseOnlyRemaining(table) }), deps);
+    expect(table.rows("idempotency").map((r) => r["state"])).toEqual(["leased", "leased"]);
+    const fixed = [items[0], { ...items[1], title: "three" }];
+    const later = { ...deps, clock: createClock(() => NOW + IDEMPOTENCY_LEASE_MS) };
+    // 借りの期限の前は、中身の違う要素は 422
+    expect(itemsOf(await dispatch(call("notes.bulk", fixed, { requestId: "req-2" }), deps)).map((r) => ("reason" in r ? r.reason : null))).toContain("idempotency_key_reused");
+    const second = await dispatch(call("notes.bulk", fixed, { requestId: "req-3" }), later);
+    expect(itemsOf(second)).toEqual([
+      { ok: true, item: { title: "one" } },
+      { ok: true, item: { title: "three" } },
+    ]);
+    expect(table.rows("idempotency").map((r) => r["state"])).toEqual(["settled", "settled"]);
+  });
+
+  it("外へ働きかける logins.delete は、借りを残したまま、借りの期限の後に中身の違う送り直しが来ても取り直さず 422 で、外への呼び出しは 2 回目に起きない（#113 の受け入れ条件 4）", async () => {
+    const { table, deps } = setup();
+    const called: string[] = [];
+    const external: Handler = async (item, ctx) => {
+      if (!(await ctx.checkRequester())) return { result: { ok: false, status: 409, reason: "state_mismatch" }, writes: [] };
+      called.push("cognito");
+      // Cognito の呼び出しが失敗したつもりで、要求全体を 503 にする
+      throw new TypeError("cognito down");
+    };
+    const handlers = { ...noteHandlers, "logins.delete": external };
+    const item = { cognito_sub: OTHER_SUB, idempotency_key: IDEM_1 };
+    expect(await dispatch(call("logins.delete", [item]), { ...deps, handlers })).toEqual(problem(503, "unavailable"));
+    expect(called).toEqual(["cognito"]);
+    expect(table.rows("idempotency").map((r) => r["state"])).toEqual(["leased"]);
+
+    const later = { ...deps, handlers, clock: createClock(() => NOW + IDEMPOTENCY_LEASE_MS * 10) };
+    const second = await dispatch(call("logins.delete", [{ ...item, cognito_sub: SUB }], { requestId: "req-2" }), later);
+    expect(itemsOf(second)).toEqual([{ ok: false, status: 422, reason: "idempotency_key_reused" }]);
+    expect(called).toEqual(["cognito"]);
+    expect(table.rows("idempotency").map((r) => r["state"])).toEqual(["leased"]);
+  });
+
   it("全部か無かで前の要求で確定した要素の送り直しは、ほかの要素が失敗しても確定した結果のまま返す", async () => {
     const { table, deps } = setup();
     const done = { project_id: P_A, title: "one", idempotency_key: IDEM_1 };
     const first = await dispatch(call("notes.bulk", [done]), deps);
     expect(itemsOf(first)).toEqual([{ ok: true, item: { title: "one" } }]);
-    table.seed("sprints", { pk: `PROJECT#${P_A}`, sk: "NOTE#two", schema_version: 1, version: 1, title: "two" });
+    seedNoteTwo(table);
     const second = await dispatch(call("notes.bulk", [done, { project_id: P_A, title: "two", idempotency_key: IDEM_2 }], { requestId: "req-2" }), deps);
     expect(itemsOf(second)).toEqual([
       { ok: true, item: { title: "one" } },
@@ -922,12 +1148,9 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
 
   it("全部か無かの後始末は要約の記録と応答の時間を食わず、残り時間が足りなければ借りを手放さずに要約を書いて返す", async () => {
     const { table, deps } = setup();
-    const items = [
-      { project_id: P_A, title: "one", idempotency_key: IDEM_1 },
-      { project_id: P_A, title: "two", idempotency_key: IDEM_2 },
-    ];
-    table.seed("sprints", { pk: `PROJECT#${P_A}`, sk: "NOTE#two", schema_version: 1, version: 1, title: "two" });
-    const result = await dispatch(call("notes.bulk", items, { remainingMs: () => DISPATCH_SUMMARY_MS + (table.rows("idempotency").length < 2 ? DISPATCH_RESERVE_MS : 0) }), deps);
+    const items = BULK_ITEMS;
+    seedNoteTwo(table);
+    const result = await dispatch(call("notes.bulk", items, { remainingMs: leaseOnlyRemaining(table) }), deps);
     expect(itemsOf(result)).toHaveLength(2);
     expect(table.rows("idempotency").map((r) => r["state"])).toEqual(["leased", "leased"]);
     expect(table.transactions.filter((t) => t.some((i) => i.table === "idempotency" && i.op === "delete"))).toHaveLength(0);
@@ -936,11 +1159,8 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
 
   it("全部か無かの後始末が残り時間の内に終わらなければ、待たずに要約を書いて返す", async () => {
     const { table, deps } = setup();
-    const items = [
-      { project_id: P_A, title: "one", idempotency_key: IDEM_1 },
-      { project_id: P_A, title: "two", idempotency_key: IDEM_2 },
-    ];
-    table.seed("sprints", { pk: `PROJECT#${P_A}`, sk: "NOTE#two", schema_version: 1, version: 1, title: "two" });
+    const items = BULK_ITEMS;
+    seedNoteTwo(table);
     const hanging: DispatchDeps = {
       ...deps,
       db: {
@@ -949,7 +1169,7 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
       },
     };
     const started = Date.now();
-    const result = await dispatch(call("notes.bulk", items, { remainingMs: () => DISPATCH_SUMMARY_MS + (table.rows("idempotency").length < 2 ? DISPATCH_RESERVE_MS : 50) }), hanging);
+    const result = await dispatch(call("notes.bulk", items, { remainingMs: leaseOnlyRemaining(table, 50) }), hanging);
     expect(Date.now() - started).toBeLessThan(1000);
     expect(itemsOf(result)).toHaveLength(2);
     expect(summaryRows(table)).toHaveLength(1);
@@ -1122,11 +1342,11 @@ describe("dispatch: 要求元の照合と一緒に打つ件（解除の予約、
       seen.push(await ctx.checkRequester(writes));
       return { result: { ok: false, status: 409, reason: "state_mismatch" }, writes: [] };
     };
-    const s = setup({ handlers: withHandler("notes.create", note) });
+    const s = setup({ handlers: withHandler("notes.send", note) });
     const items = (title: string, key: string) => [{ project_id: P_A, title, idempotency_key: key }];
-    await dispatch(call("notes.create", items("empty", IDEM_1), { principal: delegate("manage"), channel: "api" }), s.deps);
+    await dispatch(call("notes.send", items("empty", IDEM_1), { principal: delegate("manage"), channel: "api" }), s.deps);
     expect(s.table.transactions.filter((t) => t.some((i) => i.table === "users"))).toEqual([]);
-    await dispatch(call("notes.create", items("full", IDEM_2), { principal: delegate("manage"), channel: "api" }), s.deps);
+    await dispatch(call("notes.send", items("full", IDEM_2), { principal: delegate("manage"), channel: "api" }), s.deps);
     expect(seen).toEqual([{ kind: "committed" }, { kind: "committed" }]);
     expect(s.table.transactions.filter((t) => t.some((i) => i.table === "users")).map(shapeOf)).toEqual([["users:put"]]);
   });
@@ -1299,12 +1519,9 @@ describe("dispatch: 冪等の鍵の借りの行", () => {
     });
 
     const ng = setup();
-    ng.table.seed("sprints", { pk: `PROJECT#${P_A}`, sk: "NOTE#two", schema_version: 1, version: 1, title: "two" });
+    seedNoteTwo(ng.table);
     await dispatch(
-      call("notes.bulk", [
-        { project_id: P_A, title: "one", idempotency_key: IDEM_1 },
-        { project_id: P_A, title: "two", idempotency_key: IDEM_2 },
-      ]),
+      call("notes.bulk", BULK_ITEMS),
       ng.deps,
     );
     // 借りの行の鍵ごとの incarnation
@@ -1320,7 +1537,7 @@ describe("dispatch: 冪等の鍵の借りの行", () => {
 
   it("手放しは同じ鍵で借り直した行（incarnation の違う行）を消さない", async () => {
     const { table, deps } = setup();
-    table.seed("sprints", { pk: `PROJECT#${P_A}`, sk: "NOTE#two", schema_version: 1, version: 1, title: "two" });
+    seedNoteTwo(table);
     // 手放しの前に、借りが表の期限で消えて別の要求が同じ鍵で version 1 から借り直した
     const racing: Handler = async (item, ctx) => {
       const out = await noteHandlers["notes.bulk"]!(item, ctx);
@@ -1330,10 +1547,7 @@ describe("dispatch: 冪等の鍵の借りの行", () => {
       return out;
     };
     await dispatch(
-      call("notes.bulk", [
-        { project_id: P_A, title: "one", idempotency_key: IDEM_1 },
-        { project_id: P_A, title: "two", idempotency_key: IDEM_2 },
-      ]),
+      call("notes.bulk", BULK_ITEMS),
       { ...deps, handlers: withHandler("notes.bulk", racing) },
     );
     expect(table.rows("idempotency").map((r) => r["owner_request_id"])).toEqual(["req-other", "req-other"]);

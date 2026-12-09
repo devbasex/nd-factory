@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { defineOperation, okItem, type OperationDef } from "@nd-factory/contracts/operation";
+import { okItem, type OperationDef } from "@nd-factory/contracts/operation";
 import { createClock } from "@nd-factory/core/clock";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -27,27 +27,21 @@ import {
   type WriteOutcome,
   type WriterOptions,
 } from "../src/screens/shared/write.ts";
+import { testWrite } from "./offline/drafts.ts";
 
 // 画面の書き込み（#28 の詳細設計の「書き込み」）。操作の 3 つの区分で送り分け、直の送信の結果を 3 つに分け、
 // 結果の分からない送信を同じキーで送り直し、画面を離れても引き継ぐ
 
 const OWNER: SessionOwner = { userId: "usr_example-a", fingerprint: "fp-a" };
 
-// 形の決まった書き込みの操作はまだ無いので、テストの中で同じ defineOperation で組む
-const op = (name: string, def: Partial<Parameters<typeof defineOperation>[0]> & { item: z.ZodType }): OperationDef =>
-  defineOperation({
-    name,
-    features: ["F1"],
-    access: "write",
-    delegationKind: "run",
-    result: okItem(z.object({ id: z.string() }).loose()),
-    owner: "#28",
-    ...def,
-  } as Parameters<typeof defineOperation>[0]);
+// 形の決まった書き込みの操作はまだ無いので、テストの中で testWrite で組む。結果の既定は id のほかの項目も受ける形にする
+const op = (name: string, def: Parameters<typeof testWrite>[1] & { item: z.ZodType }): OperationDef =>
+  testWrite(name, { result: okItem(z.object({ id: z.string() }).loose()), ...def });
 
 const OPS: OperationDef[] = [
   op("approvals.answer", {
     idempotencyKey: true,
+    sameTarget: ["approval_id"],
     item: z.strictObject({
       approval_id: z.string(),
       project_id: z.string(),
@@ -65,7 +59,7 @@ const OPS: OperationDef[] = [
     idempotencyKey: true,
     item: z.strictObject({ project_id: z.string(), issues: z.array(z.number()), idempotency_key: z.string() }),
   }),
-  op("projects.close", { item: z.strictObject({ project_id: z.string(), version: z.number() }) }),
+  op("projects.close", { item: z.strictObject({ project_id: z.string(), version: z.number() }), sameTarget: ["project_id"] }),
   op("notices.mark_read", { item: z.strictObject({ notice_id: z.string() }) }),
   op("delegations.create", {
     idempotencyKey: true,

@@ -71,6 +71,7 @@ const notesLoose = defineOperation({
     title: z.string().min(1),
     idempotency_key: z.string().optional(),
   }),
+  sameTarget: "item",
   result: okItem(z.strictObject({ title: z.string() })),
   owner: "#2",
 });
@@ -91,6 +92,7 @@ const notesGather = defineOperation({
     idempotency_key: z.string().min(1),
     result_only: z.literal(true).optional(),
   }),
+  sameTarget: "item",
   result: okItem(z.strictObject({ title: z.string() })),
   reasons: [{ code: "result_unknown", status: 409, when: "always" }],
   owner: "#2",
@@ -229,6 +231,8 @@ async function leasedByOther(
       key: String(item["idempotency_key"]),
       fingerprint: await itemFingerprintOf(content),
       requestId: "req-other",
+      // 行の無い鍵を借りるため、取り直しの可否は結果を変えない
+      retakeOnChange: true,
     },
     s.clock,
   );
@@ -669,6 +673,8 @@ async function settledBefore(
       key: String(item["idempotency_key"]),
       fingerprint: await itemFingerprintOf(content),
       requestId: "req-before",
+      // 行の無い鍵を借りるため、取り直しの可否は結果を変えない
+      retakeOnChange: true,
     },
     s.clock,
   );

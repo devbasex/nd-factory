@@ -3,7 +3,7 @@ import { idOf } from "../ids.ts";
 import { okItem, okList } from "../operation.ts";
 import { noticeKind } from "../rows/notices.ts";
 import { at } from "./fields.ts";
-import { IDEMPOTENT, ownedBy } from "./marks.ts";
+import { IDEMPOTENT, ownedBy, SYNC_OUTBOUND } from "./marks.ts";
 import { pageItem } from "./paging.ts";
 import { APPROVAL_A, list, PROJECT_A, PROJECT_B, QUESTION_A, SPRINT_A, uuid } from "./samples.ts";
 
@@ -51,6 +51,7 @@ export const NOTICE_OPERATIONS = [
   // 読み出しの notices.list は対象の ID を持たない一覧なので、書いた後の反映先（after）は置けない
   write("notices.mark_read", ["F14"], "run", {}, {
     item: z.strictObject({ notice_id: idOf("ntc") }),
+    sameTarget: ["notice_id"],
     result: okItem(z.strictObject({ notice_id: idOf("ntc"), read_at: at })),
     examples: { normal: [{ ok: true, item: { notice_id: `ntc_${uuid(0xf001)}`, read_at: "2026-01-02T03:04:05.000Z" } }], edge: [] },
   }),
@@ -59,8 +60,8 @@ export const NOTICE_OPERATIONS = [
   human("notification_targets.authorize", ["F15"], "notification_targets.list"),
   // 送信先の値は秘密の値（docs/design/api.md の人だけの操作の理由）
   human("notification_targets.create", ["F15"], "notification_targets.list", { ...IDEMPOTENT, secretInput: true }),
-  // 試しの知らせを外へ送る
-  write("notification_targets.test", ["F15"], "manage", IDEMPOTENT),
+  // 試しの知らせを外へ送る（要求の中で外へ働きかける）
+  write("notification_targets.test", ["F15"], "manage", { ...IDEMPOTENT, ...SYNC_OUTBOUND }),
   // 外すと bot token の秘密も消すため human_only（C1）
   human("notification_targets.delete", ["F15"], "notification_targets.list"),
 ] as const;

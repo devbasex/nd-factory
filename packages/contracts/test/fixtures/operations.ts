@@ -22,6 +22,7 @@ export const FIXTURE_CREATE = defineOperation({
     time_zone: timeZone,
     repo: githubRepo,
   }),
+  sameTarget: "item",
   result: okItem(z.strictObject({ note_id: idOf("ntc"), version: z.int().min(1), created_at: utcDateTime })),
   reasons: [{ code: "fixture_limit", status: 409, when: "always" }],
   owner: "#2",

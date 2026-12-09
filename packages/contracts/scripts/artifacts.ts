@@ -150,7 +150,8 @@ function sameAsJsonSchema(ctx: { zodSchema: z.core.$ZodType; jsonSchema: Record<
   delete ctx.jsonSchema.discriminator;
 }
 
-// 受け口 user の操作の OpenAPI 3.1.1。要素と結果の形は .meta({ id }) の名前で components.schemas に出る
+// 受け口 user の操作の OpenAPI 3.1.1。要素と結果の形は .meta({ id }) の名前で components.schemas に出る。
+// 各操作の POST は、同じ対象の決まり（操作の定義の sameTarget）を仕様の拡張 x-same-target で持つ（API と MCP を使う人と AI が読む）
 export function buildOpenApi(ops: readonly OperationDef[]): OpenApiDoc {
   const problem = problemBody.meta({ id: "problem" });
   const paths: Record<string, unknown> = {};
@@ -162,6 +163,7 @@ export function buildOpenApi(ops: readonly OperationDef[]): OpenApiDoc {
       post: {
         operationId: op.name,
         description: op.description_en,
+        "x-same-target": op.sameTarget,
         requestBody: { required: true, content: { "application/json": { schema: itemsArray(item, maxItemsOf(op)) } } },
         responses: {
           200: { description: "results per item", content: { "application/json": { schema: z.array(result) } } },

@@ -151,6 +151,7 @@ function withExamples(value: Record<string, unknown>): OperationDef {
     access: "write",
     delegationKind: "manage",
     item: z.strictObject({ bill_id: idOf("prj") }),
+    sameTarget: "item",
     result: okItem(z.strictObject({ bill_id: idOf("prj"), note: z.string(), budget: money })),
     examples: { normal: [{ ok: true, item: { bill_id: `prj_${UUID_V7}`, note: "ops@example.com 123456789012", budget: { amount_minor: 1, currency: "USD" }, ...value } }], edge: [] },
     owner: "#2",
@@ -599,6 +600,17 @@ describe("buildOpenApi", () => {
     expect(doc.components?.schemas?.["issue_requests.create.item"]).toEqual({ not: {} });
     expect(doc.components?.securitySchemes?.bearer).toEqual({ type: "http", scheme: "bearer" });
   });
+
+  it("各操作の POST に、操作の定義の同じ対象の決まりを x-same-target で載せる（#111）", () => {
+    const users = ALL.filter((op) => op.endpoint === "user");
+    for (const op of users) {
+      const post = (doc.paths?.[op.route]?.post ?? {}) as Record<string, unknown>;
+      expect(post["x-same-target"], op.name).toEqual(op.sameTarget);
+    }
+    const sameTargetOf = (route: string) => (doc.paths?.[route]?.post as Record<string, unknown> | undefined)?.["x-same-target"];
+    expect(sameTargetOf("/v1/logins/delete")).toEqual(["idp", "subject"]);
+    expect(sameTargetOf("/v1/projects/create")).toBe("item");
+  });
 });
 
 describe("buildDummy", () => {
@@ -631,6 +643,7 @@ describe("buildDummy", () => {
       endpoint: "runner",
       access: "write",
       item: z.strictObject({ lane_id: z.string() }),
+      sameTarget: "item",
       result: okList(z.strictObject({ answer_id: z.string() })).extend({ total: z.int().min(0), delivered_seqs: z.array(z.int().min(0)) }),
       owner: "#2",
     });
@@ -649,6 +662,7 @@ describe("buildDummy", () => {
       endpoint: "runner",
       access: "write",
       item: z.strictObject({ lane_id: z.string() }),
+      sameTarget: "item",
       result: okList(z.strictObject({ contact_id: z.string() })).extend({ "ops@corp.test": z.int().min(0) }),
       owner: "#2",
     });
@@ -663,6 +677,7 @@ describe("buildDummy", () => {
       endpoint: "runner",
       access: "write",
       item: z.strictObject({ lane_id: z.string() }),
+      sameTarget: "item",
       result: okList(z.strictObject({ page_id: z.string() })).extend({ total: z.int().min(0).optional() }),
       owner: "#2",
     });
@@ -929,6 +944,7 @@ describe("checkAfter", () => {
       access: "write",
       delegationKind: "run",
       item: z.strictObject({ title: z.string() }),
+      sameTarget: "item",
       result: okItem(z.strictObject({ review_id: idOf("apr"), state: z.enum(["waiting"]) })),
       after: [{ read: "fixture_reviews.get", target: "result.item.review_id" }],
       examples: { normal: results, edge: [] },
@@ -966,6 +982,7 @@ describe("checkAfter", () => {
         access: "write",
         delegationKind: "run",
         item: z.strictObject({ project_id: idOf("prj") }),
+        sameTarget: "item",
         result: shape,
         after: [{ read: "fixture_reviews.get", target: "result.item.review_id" }],
         examples: { normal: results, edge: [] },
@@ -991,6 +1008,7 @@ describe("checkAfter", () => {
       access: "write",
       delegationKind: "run",
       item: z.strictObject({ review_id: idOf("apr"), title: z.string() }),
+      sameTarget: "item",
       result: okItem(z.strictObject({ review_id: idOf("apr"), state: z.enum(["waiting"]) })),
       after: [{ read: "fixture_reviews.get", target: "item.review_id" }],
       owner: "#28",
@@ -1016,6 +1034,7 @@ describe("checkAfter", () => {
       access: "write",
       delegationKind: "run",
       item: z.strictObject({ project_id: idOf("prj") }),
+      sameTarget: "item",
       result: okItem(z.strictObject({ review_id: idOf("apr"), state: z.enum(["waiting"]) })),
       after: [{ read: "fixture_reviews.get", target: "result.item.review_id" }],
       examples: { normal: [resultOf(REVIEW_ID)], edge: [] },
@@ -1037,6 +1056,7 @@ describe("checkAfter", () => {
       access: "write",
       delegationKind: "run",
       item: z.strictObject({ target_review_id: idOf("apr") }),
+      sameTarget: "item",
       result: okItem(z.strictObject({ target_review_id: idOf("apr") })),
       after: [{ read: "fixture_reviews.get", target: "item.target_review_id" }],
       examples: { normal: [{ ok: true, item: { target_review_id: REVIEW_ID } }], edge: [] },
@@ -1069,6 +1089,7 @@ describe("checkAfter", () => {
       access: "write",
       delegationKind: "run",
       item: z.strictObject({ target_review_id: idOf("apr") }),
+      sameTarget: "item",
       result: okItem(z.strictObject({ target_review_id: idOf("apr") })),
       after: [{ read: "fixture_reviews.get", target: "item.target_review_id" }],
       examples: { normal: [{ ok: true, item: { target_review_id: REVIEW_ID } }], edge: [] },
@@ -1105,6 +1126,7 @@ describe("checkAfter", () => {
       access: "write",
       delegationKind: "run",
       item: z.strictObject({ project_id: idOf("prj"), target_review_id: idOf("apr") }),
+      sameTarget: "item",
       result: okItem(z.strictObject({ target_review_id: idOf("apr") })),
       after: [{ read: "fixture_reviews.get", target: "item.target_review_id" }],
       examples: { normal: [{ ok: true, item: { target_review_id: REVIEW_ID } }], edge: [] },
@@ -1233,6 +1255,7 @@ describe("checkAfter", () => {
         delegationKind: "run",
         fields,
         item: itemWith(fields, { project_id: idOf("prj") }),
+        sameTarget: "item",
         result: okItem(z.strictObject({ board_id: idOf("spr"), project_id: idOf("prj") })),
         after: [{ read: "fixture_boards.list", target: "item.project_id" }],
         examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => ({ ok: true, item: { board_id: boardOf(100 + k, projectAt(k)).board_id, project_id: resultProject(k) } })), edge: [] },

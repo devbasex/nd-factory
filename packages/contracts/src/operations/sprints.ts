@@ -212,6 +212,7 @@ export const SPRINT_OPERATIONS = [
   write("sprints.create", ["F8"], "run", IDEMPOTENT, {
     fields: START_FIELDS,
     item: itemWith(START_FIELDS, { project_id: idOf("prj"), idempotency_key: uuidValue }),
+    sameTarget: "item",
     result: okItem(z.strictObject({ sprint_id: idOf("spr"), project_id: idOf("prj") })),
     after: [
       { read: "sprints.list", target: "result.item.sprint_id" },
@@ -297,6 +298,7 @@ export const SPRINT_OPERATIONS = [
   write("sprints.cancel", ["F10"], "run", IDEMPOTENT, {
     fields: CANCEL_FIELDS,
     item: itemWith(CANCEL_FIELDS, { sprint_id: idOf("spr"), version, idempotency_key: uuidValue }),
+    sameTarget: ["sprint_id"],
     result: okItem(z.strictObject({ sprint_id: idOf("spr"), state: sprintState, version })),
     after: [{ read: "sprints.get", target: "item.sprint_id" }],
     examples: { normal: [one({ sprint_id: SPRINT_A, state: "canceled", version: 2 })], edge: [] },

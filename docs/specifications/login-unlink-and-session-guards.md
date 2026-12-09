@@ -165,7 +165,7 @@ export type RequesterVerdict =
 1. 冪等キーが無ければアイテムの 400 `item_invalid`
 2. `op.resultOnlyField` の項目を、値の有無によらず除いたアイテムでフィンガープリントを作る（K3）
 3. その項目が `true` なら `lookUpResult` の結果を返す。リースを取得せず、ハンドラーを呼ばない（K1）
-4. ほかは `claimIdempotency` でリースを取りに行く
+4. ほかは `claimIdempotency` でリースを取りに行く（リースの期限の後に中身の違う送り直しを取り直してよいかを `retakeOnChange: !op.syncOutbound` で渡す。`logins.delete` は外へ働きかける操作のため偽で、中身の違う送り直しは 422 `idempotency_key_reused`）
 
 `readIdempotency` は冪等キーの行を強整合で 1 回読み、上から順に当てて状態を返す。`lookUpResult` がアイテムの結果に変える。
 

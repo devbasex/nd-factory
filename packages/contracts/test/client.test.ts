@@ -345,6 +345,7 @@ describe("pickDummy", () => {
     delegationKind: "run",
     fields: boardFields,
     item: itemWith(boardFields, { project_id: z.string() }),
+    sameTarget: "item",
     result: okItem(z.strictObject({ board_id: z.string(), project_id: z.string() })),
     after: [{ read: "fixture_boards.list", target: "item.project_id" }],
     examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => ({ ok: true, item: { board_id: boardIdOf(k), project_id: boardProjectOf(k) } })), edge: [] },
@@ -442,6 +443,7 @@ describe("pickDummy", () => {
         delegationKind: "run",
         fields: boardFields,
         item: itemWith(boardFields, { board_id: z.string(), project_id: z.string() }),
+        sameTarget: "item",
         result: okItem(z.strictObject({ board_id: z.string(), project_id: z.string() })),
         after: [{ read: "fixture_boards.list", target }],
         examples: { normal: normal.map((item) => ({ ok: true, item })), edge: [] },
@@ -512,6 +514,7 @@ describe("pickDummy", () => {
       delegationKind: "run",
       fields: boardFields,
       item: itemWith(boardFields, { board_id: z.string(), project_id: z.string() }),
+      sameTarget: "item",
       result: okItem(z.strictObject({ board_id: z.string(), project_id: z.string(), publish_id: z.string() })),
       after: [
         { read: "fixture_boards.list", target: "item.project_id" },
@@ -584,6 +587,7 @@ describe("pickDummy", () => {
       delegationKind: "run",
       fields: boardFields,
       item: itemWith(boardFields, { board_id: z.string(), project_id: z.string() }),
+      sameTarget: "item",
       result: okItem(withProject ? z.strictObject({ board_id: z.string(), project_id: z.string(), copy_id: z.string() }) : z.strictObject({ board_id: z.string(), copy_id: z.string() })),
       after: [
         { read: "fixture_boards.list", target: "item.project_id" },
@@ -700,6 +704,7 @@ describe("pickDummy", () => {
         delegationKind: "run",
         fields: boardFields,
         item: itemWith(boardFields, { board_id: z.string(), tag_id: z.string(), project_id: z.string() }),
+        sameTarget: "item",
         result: okItem(z.strictObject({ board_id: z.string(), tag_id: z.string(), project_id: z.string() })),
         after: [
           { read: "fixture_boards.list", target: "item.project_id" },
@@ -740,6 +745,7 @@ describe("pickDummy", () => {
         delegationKind: "run",
         fields: boardFields,
         item: itemWith(boardFields, extra),
+        sameTarget: "item",
         result: okItem(z.strictObject({ board_id: z.string(), project_id: z.string() })),
         after: [{ read: "fixture_boards.list", target: "item.project_id" }],
         examples: { normal: [copyA1, copyA2, copyB].map((r) => ({ ok: true, item: { board_id: r.board_id, project_id: r.project_id } })), edge: [] },
@@ -771,6 +777,7 @@ describe("pickDummy", () => {
       delegationKind: "run",
       fields: saveFields,
       item: itemWith(saveFields, { board_id: z.string(), project_id: z.string() }),
+      sameTarget: "item",
       result: okItem(z.strictObject({ board_id: z.string(), project_id: z.string() })),
       after: [{ read: "fixture_boards.list", target: "item.project_id", discriminator: "mode" }],
       examples: { normal: results.map((item) => ({ ok: true, item })), edge: [] },
@@ -803,6 +810,7 @@ describe("pickDummy", () => {
         delegationKind: "run",
         fields: boardFields,
         item: itemWith(boardFields, { board_id: z.string() }),
+        sameTarget: "item",
         result: okItem(z.strictObject({ board_id: z.string(), project_id: z.string() })),
         after: [{ read: "fixture_boards.list", target: "result.item.project_id" }],
         examples: { normal: rows.map((r) => ({ ok: true, item: resultOf(r) })), edge: [] },
@@ -834,6 +842,7 @@ describe("pickDummy", () => {
         delegationKind: "run",
         fields: flagFields,
         item: itemWith(flagFields, { board_id: z.string(), project_id: z.string() }),
+        sameTarget: "item",
         result: okItem(z.strictObject({ board_id: z.string(), project_id: z.string() })),
         after: [{ read: "fixture_boards.list", target: "item.project_id", discriminator: "notify" }],
         examples: { normal: rows.map((r) => ({ ok: true, item: { board_id: String(r["board_id"]), project_id: String(r["project_id"]) } })), edge: [] },
@@ -925,6 +934,7 @@ describe("pickDummy", () => {
       access: "write",
       delegationKind: "run",
       item: z.strictObject({ title: z.string() }),
+      sameTarget: "item",
       result: okItem(z.strictObject({ review_id: z.string(), state: z.enum(["waiting"]) })),
       after: [{ read: "fixture_reviews.get", target: "result.item.review_id" }],
       examples: { normal: ids.map(resultOf), edge: [] },
@@ -960,6 +970,7 @@ describe("pickDummy", () => {
       access: "write",
       delegationKind: "run",
       item: z.strictObject({ title: z.string() }),
+      sameTarget: "item",
       result: shape,
       after: [{ read: "fixture_reviews.get", target: "result.item.review_id" }],
       examples: { normal: samples, edge: [] },
@@ -1037,6 +1048,21 @@ describe("pickDummy", () => {
     });
   });
 
+  it("本物の logins.delete で idp と subject が同じ 2 アイテムは、bound_auth_time と冪等キーが違っても HTTP と同じ 400 duplicate_item（#111 の受け入れ条件 4）", async () => {
+    const logins = OPERATIONS.find((o) => o.name === "logins.delete");
+    if (logins === undefined) throw new Error("logins.delete が操作の表に無い");
+    const transport = createDummyTransport({ "logins.delete": buildDummy(logins) }, () => pickOf(), [logins]);
+    const login = { idp: "google", subject: "acme-subject-1" };
+    const items = [
+      { ...login, bound_auth_time: "2026-11-21T03:00:00.000Z", idempotency_key: "01935b4e-7c2a-7d10-8f3e-0000000000a1" },
+      { ...login, bound_auth_time: "2026-11-21T03:01:00.000Z", idempotency_key: "01935b4e-7c2a-7d10-8f3e-0000000000a2" },
+    ];
+    expect(await transport(logins, items)).toEqual({ status: 400, body: { type: "about:blank", status: 400, reason: "duplicate_item" } });
+    // subject が違えば本文の検査を通り、アイテムごとの応答へ進む
+    const passed = await transport(logins, [items[0], { ...items[1], subject: "acme-subject-2" }]);
+    expect(passed.status).toBe(200);
+  });
+
   it("全部か無かの操作は、同じ鍵で中身の違うアイテムがあれば今回の書き込みをすべて確定せず、前の要求で確定した再送の結果は残す", async () => {
     const create = doc("fixture_comments.create");
     const KEY_2 = "01935b4e-7c2a-7d10-8f3e-0000000000bb";
@@ -1086,6 +1112,7 @@ describe("pickDummy", () => {
       access: "write",
       delegationKind: "run",
       item: z.strictObject({ review_id: z.string(), title: z.string() }),
+      sameTarget: "item",
       result: okItem(z.strictObject({ review_id: z.string(), state: z.enum(["waiting"]) })),
       after: [{ read: "fixture_reviews.get", target: "item.review_id" }],
       owner: "#28",
@@ -1122,6 +1149,7 @@ describe("pickDummy", () => {
         access: "write",
         delegationKind: "run",
         item: z.strictObject({ title: z.string() }),
+        sameTarget: "item",
         result: okItem(z.strictObject({ review_id: z.string() })),
         after: [{ read: "fixture_reviews.get", target: "result.item.review_id" }],
         examples: { normal: [{ ok: true, item: { review_id: id } }], edge: [] },
@@ -1239,5 +1267,48 @@ describe("pickDummy", () => {
     // 同じアイテムの重なりは要求全体の 400 のため、2 件目は別の対象を指す
     const normal = doc("fixture_reviews.get").normal;
     expect(await ok(FIXTURE_REVIEW_GET, [getItem, { review_id: `apr_${UUID_V7}` }])).toEqual({ status: 200, body: [0, 1].map((i) => normal[i % normal.length]) });
+  });
+});
+
+describe("createDummyTransport: 全部か無かで確定済みのアイテムを含む送り直し（#151 の受け入れ条件 5）", () => {
+  // 本物の projects.create の操作の定義と生成したダミーに、前の要求で確定したアイテムの再送の記録を持たせる。
+  // ダミーはアイテム 1 つだけをハンドラーの拒否で落とせないため、今回失敗するアイテムは同じキーで中身の違うアイテム（422）にし、
+  // API の側も同じ要求で同じ並びになることを packages/core/test/dispatch.test.ts の #151 のテストで縛る
+  const create = OPERATIONS.find((o) => o.name === "projects.create");
+  if (create === undefined) throw new Error("projects.create が操作の表に無い");
+  const docs = Object.fromEntries(OPERATIONS.map((op) => [op.name, buildDummy(op)])) as Record<string, DummyDoc | null>;
+  const normal = docs["projects.create"]?.normal ?? [];
+  const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
+  const KEY_A = "01935b4e-7c2a-7d10-8f3e-0000000000c1";
+  const KEY_B = "01935b4e-7c2a-7d10-8f3e-0000000000c2";
+  const KEY_C = "01935b4e-7c2a-7d10-8f3e-0000000000c3";
+  const item = (label: string, key: string) => ({ team_id: TEAM, name: label, primary_repository: label, idempotency_key: key });
+  const a = item("acme/a", KEY_A);
+  const b = item("acme/b", KEY_B);
+  const notApplied = { ok: false, status: 409, reason: "not_applied" };
+  const reused = { ok: false, status: 422, reason: "idempotency_key_reused" };
+
+  // A と B（直す前の中身）が前の要求で確定している
+  async function replayingTransport() {
+    const saved = new Map([
+      [KEY_A, { fingerprint: await itemFingerprintOf(a), result: normal[0] }],
+      [KEY_B, { fingerprint: await itemFingerprintOf(b), result: normal[1] }],
+    ]);
+    return createDummyTransport(docs, () => pickOf({ replay: (op, key) => (op === "projects.create" ? (saved.get(key) ?? null) : null) }));
+  }
+
+  it("確定済みの A・同じキーで中身の違う B・新しい C を送り直すと、A は確定した結果・B は 422 idempotency_key_reused・C は 409 not_applied（API と同じ並び）", async () => {
+    const transport = await replayingTransport();
+    expect(await transport(create, [a, item("acme/b-fixed", KEY_B), item("acme/c", KEY_C)])).toEqual({ status: 200, body: [normal[0], reused, notApplied] });
+  });
+
+  it("確定済みのアイテムが無い要求で 1 つのアイテムが失敗すると、失敗したアイテムはその理由、ほかは 409 not_applied（退行しない）", async () => {
+    const transport = await replayingTransport();
+    expect(await transport(create, [item("acme/c", KEY_C), item("acme/b-fixed", KEY_B)])).toEqual({ status: 200, body: [notApplied, reused] });
+  });
+
+  it("全部が確定済みのアイテムの送り直しは、各アイテムに確定した結果を返す（退行しない）", async () => {
+    const transport = await replayingTransport();
+    expect(await transport(create, [a, b])).toEqual({ status: 200, body: [normal[0], normal[1]] });
   });
 });
