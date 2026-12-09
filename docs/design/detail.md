@@ -445,7 +445,9 @@ classDiagram
 | `IdempotencyClaimInput` | 型 | `packages/core`（`idempotency`） | `{ principalKey, operation, key, fingerprint, requestId }` |
 | `IdempotencyClaim` | 型 | `packages/core`（`idempotency`） | `fresh`・`replay`・`in_progress`・`reused` の 4 つの形 |
 | `IDEMPOTENCY_TTL_SECONDS` | 定数 | `packages/contracts`（操作の規約の値） | 86400（24 時間） |
-| `IDEMPOTENCY_LEASE_MS` | 定数 | `packages/core`（`idempotency`） | API の関数のタイムアウトの 2 倍。タイムアウト値はスキーマの正本にある設定から読み、ここで数を重ねて持たない |
+| `API_FUNCTION_TIMING` | 定数（`as const`） | `packages/contracts`（`api-timing`） | `functionTimeoutSeconds: 10`（API の関数のタイムアウト。スタックも同じ値で指定する）・`signedRequestMaxAgeSeconds: 300`（署名の有効期間）・`processingMarginSeconds: 60`（処理の余裕）・`clockSkewMarginSeconds: 60`（時計のずれの余裕） |
+| `IDEMPOTENCY_LEASE_MS` | 定数 | `packages/core`（`idempotency`） | `API_FUNCTION_TIMING.functionTimeoutSeconds` の 2 倍をミリ秒にした値（20,000）。タイムアウト値はスキーマの正本の `API_FUNCTION_TIMING` から読み、ここで数を重ねて持たない |
+| `LOGIN_DELETE_LEASE_MS` | 定数 | `packages/core`（`idempotency`） | `API_FUNCTION_TIMING` の 4 つの長さの和をミリ秒にした値（430,000。7 分 10 秒）。ログインの連携の [解除の予約の行](data.md#解除の予約の行) の実行のリースの長さ |
 
 ### 並行と排他
 
