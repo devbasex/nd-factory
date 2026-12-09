@@ -401,6 +401,11 @@ async function reachIdempotency<T>(c: Ctx, access: () => Promise<T>): Promise<T>
   }
 }
 
+// 冪等の鍵の行がほかの要求の借りの中か、同じ鍵を別の中身で使ったときの要素の結果（借りるときも結果の照会でも同じ）
+function idempotencyRefusal(kind: "in_progress" | "reused"): ItemResult {
+  return kind === "in_progress" ? failure(409, "in_progress") : failure(422, "idempotency_key_reused");
+}
+
 // 結果の照会（#158 の決定 1・2）。冪等キーの行を読むだけで答える。リースを取得せず、ハンドラーを呼ばず、アイテムの記録の行も書かない
 async function lookUpResult(c: Ctx, index: number, claim: IdempotencyClaimInput): Promise<ItemResult> {
   const found = await reachIdempotency(c, () => readIdempotency(c.req.deps.db, claim, c.req.deps.clock, c.req.log));
@@ -409,9 +414,8 @@ async function lookUpResult(c: Ctx, index: number, claim: IdempotencyClaimInput)
       c.replayed.add(index);
       return found.result;
     case "in_progress":
-      return failure(409, "in_progress");
     case "reused":
-      return failure(422, "idempotency_key_reused");
+      return idempotencyRefusal(found.kind);
     case "unknown":
       return failure(409, "result_unknown");
   }
@@ -431,34 +435,44 @@ async function signedOut(c: Ctx): Promise<boolean> {
   }
 }
 
+// 冪等の鍵の段の結び。要素の結果がここで決まった（done）か、ハンドラーへ進む（go。借りの行は冪等の鍵を持たない操作で null）
+type ItemClaim = { readonly kind: "done"; readonly result: ItemResult } | { readonly kind: "go"; readonly leased: IdempotencyRow | null };
+
+// 1 つの要素の冪等の鍵の段。鍵の検査 → 指紋 → 結果の照会か借りるか → 保存済みの成功を返すか、借りを記録してハンドラーへ進む
+async function claimItem(c: Ctx, index: number, value: unknown): Promise<ItemClaim> {
+  const { req, principal, op } = c;
+  const done = (result: ItemResult): ItemClaim => ({ kind: "done", result });
+  if (!op.idempotencyKey) return { kind: "go", leased: null };
+  const key = record(value)["idempotency_key"];
+  if (typeof key !== "string" || key.length === 0) return done(failure(400, "item_invalid", [`/${index}/idempotency_key`]));
+  // 結果の照会の項目は値の有無によらず指紋から除く（1 回目と照会の指紋を同じにする。#158 の決定 5）。項目を持たない操作は何も除かない
+  const { [op.resultOnlyField ?? ""]: lookup, ...content } = record(value);
+  const claim: IdempotencyClaimInput = { principalKey: idempotencyPrincipalKey(principal, op.name), operation: op.name, key, fingerprint: await itemFingerprintOf(content), requestId: req.call.requestId };
+  if (lookup === true) return done(await lookUpResult(c, index, claim));
+  const claimed = await reachIdempotency(c, () => claimIdempotency(req.deps.db, claim, req.deps.clock, req.log));
+  switch (claimed.kind) {
+    case "replay":
+      // サインインの成功は画面がセッションの開始として扱うため、サインアウトしたセッションへは返さない
+      if (op.name === SESSIONS_CREATE && claimed.result.ok && (await signedOut(c))) return done(failure(409, "state_mismatch"));
+      c.replayed.add(index);
+      return done(claimed.result);
+    case "in_progress":
+    case "reused":
+      return done(idempotencyRefusal(claimed.kind));
+    case "fresh":
+      c.taken.push(claimed.leased);
+      return { kind: "go", leased: claimed.leased };
+  }
+}
+
 // 1 つの要素の、形 → 見えない・人だけの要素・役割（authorize が決めた）→ 冪等の鍵（結果の照会はここで終わる）→ ハンドラー
 async function prepare(c: Ctx, index: number, parsed: ParsedItem, authz: ItemAuthz | undefined): Promise<ItemResult | Handled> {
-  const { req, principal, op } = c;
   if (!parsed.ok) return failure(400, "item_invalid", parsed.fields);
   if (authz === undefined || authz.decision === "deny") return failure(authz?.status ?? 404, authz?.reason ?? "not_found");
-
-  let leased: IdempotencyRow | null = null;
-  if (op.idempotencyKey) {
-    const key = record(parsed.value)["idempotency_key"];
-    if (typeof key !== "string" || key.length === 0) return failure(400, "item_invalid", [`/${index}/idempotency_key`]);
-    // 結果の照会の項目は値の有無によらず指紋から除く（1 回目と照会の指紋を同じにする。#158 の決定 5）。項目を持たない操作は何も除かない
-    const { [op.resultOnlyField ?? ""]: lookup, ...content } = record(parsed.value);
-    const claim: IdempotencyClaimInput = { principalKey: idempotencyPrincipalKey(principal, op.name), operation: op.name, key, fingerprint: await itemFingerprintOf(content), requestId: req.call.requestId };
-    if (lookup === true) return lookUpResult(c, index, claim);
-    const claimed = await reachIdempotency(c, () => claimIdempotency(req.deps.db, claim, req.deps.clock, req.log));
-    if (claimed.kind === "replay") {
-      // サインインの成功は画面がセッションの開始として扱うため、サインアウトしたセッションへは返さない
-      if (op.name === SESSIONS_CREATE && claimed.result.ok && (await signedOut(c))) return failure(409, "state_mismatch");
-      c.replayed.add(index);
-      return claimed.result;
-    }
-    if (claimed.kind === "in_progress") return failure(409, "in_progress");
-    if (claimed.kind === "reused") return failure(422, "idempotency_key_reused");
-    leased = claimed.leased;
-    c.taken.push(leased);
-  }
+  const claimed = await claimItem(c, index, parsed.value);
+  if (claimed.kind === "done") return claimed.result;
   // 実行の ID はアイテムごとにここで 1 つ作り、組み直しの呼び直しは Handled に持たせた同じ値で呼ぶ
-  return handle(c, parsed.value, authz, leased, v4());
+  return handle(c, parsed.value, authz, claimed.leased, v4());
 }
 
 // ハンドラーを呼び、戻り値を照らす。組み直しでは同じ要素・借りの行・実行の ID のまま呼び直す（ハンドラーは行を読み直す）
