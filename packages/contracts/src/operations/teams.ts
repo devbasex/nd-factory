@@ -181,6 +181,7 @@ export const TEAM_OPERATIONS = [
   human("teams.create", ["F3"], "teams.list", IDEMPOTENT, {
     fields: NAME_FIELDS,
     item: itemWith(NAME_FIELDS, { idempotency_key: uuidValue }),
+    sameTarget: "item",
     result: okItem(z.strictObject({ team_id: idOf("team") })),
     after: [
       { read: "teams.list", target: "result.item.team_id" },
@@ -191,6 +192,7 @@ export const TEAM_OPERATIONS = [
   write("teams.update", ["F3"], "manage", OWNER_ONLY, {
     fields: NAME_FIELDS,
     item: itemWith(NAME_FIELDS, { team_id: idOf("team"), version }),
+    sameTarget: ["team_id"],
     result: okItem(z.strictObject({ team_id: idOf("team"), version })),
     after: [{ read: "teams.get", target: "item.team_id" }],
     examples: { normal: [one({ team_id: TEAM_A, version: 2 })], edge: [] },
@@ -208,6 +210,7 @@ export const TEAM_OPERATIONS = [
   human("seats.update", ["F3"], "seats.list", OWNER_ONLY, {
     fields: ROLE_FIELDS,
     item: itemWith(ROLE_FIELDS, SEAT_KEY),
+    sameTarget: ["team_id", "user_id"],
     result: okItem(z.strictObject({ user_id: idOf("usr"), version })),
     after: [{ read: "seats.list", target: "item.team_id" }],
     reasons: LAST_OWNER,
@@ -217,6 +220,7 @@ export const TEAM_OPERATIONS = [
   human("seats.delete", ["F3"], "seats.list", OWNER_ONLY, {
     fields: REASON_FIELDS,
     item: itemWith(REASON_FIELDS, SEAT_KEY),
+    sameTarget: ["team_id", "user_id"],
     result: okItem(z.strictObject({ user_id: idOf("usr") })),
     reasons: LAST_OWNER,
     examples: { normal: [one({ user_id: SEATS[1]!.user_id })], edge: [] },
@@ -234,6 +238,7 @@ export const TEAM_OPERATIONS = [
   human("invitations.create", ["F3"], "invitations.list", OWNER_ONLY_IDEMPOTENT, {
     fields: INVITE_FIELDS,
     item: itemWith(INVITE_FIELDS, { team_id: idOf("team"), idempotency_key: uuidValue }),
+    sameTarget: "item",
     result: okItem(z.strictObject({ invitation_id: idOf("inv"), team_id: idOf("team") })),
     after: [{ read: "invitations.list", target: "item.team_id" }],
     examples: { normal: CREATED_INVITATIONS.map((i) => one({ invitation_id: i.invitation_id, team_id: TEAM_A })), edge: [] },
@@ -241,6 +246,7 @@ export const TEAM_OPERATIONS = [
   // 招待のリンク（R9 の invitation）から受ける。受けた人はまだ席を持たないので、反映先は本人の所属を返す teams.list と、加わったチームの teams.get
   human("invitations.accept", ["F3"], "invitations.list", IDEMPOTENT, {
     item: z.strictObject({ invitation_id: idOf("inv"), team_id: idOf("team"), idempotency_key: uuidValue }),
+    sameTarget: ["invitation_id"],
     result: okItem(z.strictObject({ team_id: idOf("team"), invitation_id: idOf("inv") })),
     after: [
       { read: "teams.list", target: "result.item.team_id" },
@@ -251,6 +257,7 @@ export const TEAM_OPERATIONS = [
   human("invitations.delete", ["F3"], "invitations.list", OWNER_ONLY, {
     fields: REASON_FIELDS,
     item: itemWith(REASON_FIELDS, { team_id: idOf("team"), invitation_id: idOf("inv") }),
+    sameTarget: ["invitation_id"],
     result: okItem(z.strictObject({ invitation_id: idOf("inv") })),
     after: [{ read: "invitations.list", target: "item.team_id" }],
     examples: { normal: [one({ invitation_id: INVITATIONS[0]!.invitation_id })], edge: [] },

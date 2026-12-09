@@ -86,6 +86,9 @@
                         "type": "string",
                         "format": "date-time",
                         "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      "delete_pending": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -93,7 +96,8 @@
                       "subject",
                       "account_label",
                       "is_current",
-                      "bound_auth_time"
+                      "bound_auth_time",
+                      "delete_pending"
                     ],
                     "additionalProperties": false
                   }
@@ -256,6 +260,10 @@
         "idempotency_key": {
           "type": "string",
           "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "result_only": {
+          "type": "boolean",
+          "const": true
         }
       },
       "required": [
@@ -494,6 +502,64 @@
                 "reason": {
                   "type": "string",
                   "const": "in_progress"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 409
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "login_delete_in_progress"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 409
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "result_unknown"
                 },
                 "fields": {
                   "type": "array",

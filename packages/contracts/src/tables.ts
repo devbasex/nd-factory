@@ -3,7 +3,7 @@ import { answerCodec, approvalCodec, questionCodec } from "./rows/decisions.ts";
 import { assignmentCodec, githubTokenCodec, projectCodec, repositoryCodec } from "./rows/projects.ts";
 import { auditCodec } from "./rows/audit.ts";
 import { costRecordCodec } from "./rows/usage.ts";
-import { cognitoSubjectCodec, delegationCodec, delegationUsedCodec, loginCodec, loginLinkCodec, loginSubjectCodec, sessionRevocationCodec, userCodec } from "./rows/users.ts";
+import { cognitoSubjectCodec, delegationCodec, delegationUsedCodec, githubCodeCodec, loginCodec, loginDeleteCodec, loginLinkCodec, loginSubjectCodec, sessionRevocationCodec, userCodec } from "./rows/users.ts";
 import { destinationCodec, noticeCodec } from "./rows/notices.ts";
 import { idempotencyCodec } from "./rows/idempotency.ts";
 import { invitationCodec, machineCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
@@ -96,13 +96,16 @@ function table(purpose: TablePurpose, opts: { sortKey?: boolean; ttl?: boolean; 
 
 export const TABLES = defineTables([
   table("users", {
-    // ログインをつなぐ流れの行とセッションの取り消しの行が TTL で消える
+    // ログインをつなぐ流れの行・セッションの取り消しの行・使った認可コードの印の行が TTL で消える
     ttl: true,
     rows: [
       { name: "user", skPattern: /^USER$/, codec: userCodec, writes: "overwrite" },
       { name: "login_subject", skPattern: /^LOGIN$/, codec: loginSubjectCodec, writes: "overwrite" },
+      // 解除の予約（#106）。TTL を持たず、解除の確定でだけ消える
+      { name: "login_delete", skPattern: /^LOGIN_DELETE$/, codec: loginDeleteCodec, writes: "overwrite" },
       { name: "cognito_subject", skPattern: /^COGNITO$/, codec: cognitoSubjectCodec, writes: "overwrite" },
       { name: "session_revocation", skPattern: new RegExp(`^REVOKED#${ID}$`), codec: sessionRevocationCodec, writes: "append" },
+      { name: "github_code", skPattern: /^GHCODE$/, codec: githubCodeCodec, writes: "append" },
       { name: "login_link", skPattern: new RegExp(`^LINK#${ID}$`), codec: loginLinkCodec, writes: "overwrite" },
       { name: "login", skPattern: new RegExp(`^LOGIN#${ID}#.+$`), codec: loginCodec, writes: "overwrite" },
       { name: "delegation", skPattern: new RegExp(`^DELEGATION#${ID}$`), codec: delegationCodec, writes: "overwrite" },

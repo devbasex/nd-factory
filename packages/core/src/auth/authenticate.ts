@@ -1,6 +1,7 @@
 import type { DelegationKind } from "@nd-factory/contracts/operation";
 import { readRow, rowReplaceOf, type Stored } from "@nd-factory/contracts/row-codec";
 import { delegationKey, delegationUsedCodec, delegationUsedKey, type DelegationRow, type DelegationUsedRow } from "@nd-factory/contracts/rows/users";
+import { ACCESS_TOKEN_LIFETIME_MS, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import type { KeyObject } from "node:crypto";
 import type { Clock } from "../clock.ts";
 import { cond, putIfAbsent, replaceIfVersion, rowToCreate, writeAtomically, type Condition, type StoredVersion, type TransactItem } from "../conditional-write.ts";
@@ -184,6 +185,13 @@ const LOGINS_CREATE = "logins.create";
 
 // sessions.delete だけが、exp を過ぎた Cognito の access token を受ける長さ（exp から数える）。refresh token の寿命（30 日）と同じ
 export const SESSION_DELETE_EXPIRED_GRACE_MS = 2_592_000_000;
+
+// 取り消しの行を残す長さに足す余裕。token の期限を数える Cognito の時計と取り消しの時刻を決める API の時計のずれと、exp の秒への丸めを吸収する
+export const SESSION_REVOKED_KEEP_MARGIN_MS = 86_400_000;
+
+// セッションの取り消しの行を残す長さ（取り消しの時刻から数える。61 日 15 分）。上の猶予を含む。
+// そのセッションから出た最後の access token の期限に猶予を足した時刻より前に行が消えず、sessions.delete の送り直しが 1 回目の revoked_at を返せる
+export const SESSION_REVOKED_KEEP_MS = REFRESH_TOKEN_LIFETIME_MS + ACCESS_TOKEN_LIFETIME_MS + SESSION_DELETE_EXPIRED_GRACE_MS + SESSION_REVOKED_KEEP_MARGIN_MS;
 
 // ログインを結ぶ（sessions.create の初回と logins.create）token は、この時間の内に IdP でサインインしたものだけを受ける。
 // 結ぶ要求をその場のサインインの流れに限り、前に漏れた token や外す前のセッションの token で結べないようにする

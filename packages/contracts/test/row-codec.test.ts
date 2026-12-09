@@ -687,7 +687,13 @@ describe("表の行の種類の RowCodec", () => {
 
   // U3b で version を新しく足した行の種類（行の書き手の設計の決定 2。委任の使った時刻の行は U3b で足した種類）
   const NEW_VERSION = ["login", "login_subject", "login_link", "idempotency", "answer", "delegation_used"];
-  const identityCases = Object.entries(ROW_CASES).filter(([name]) => name !== "audit");
+  // U3b より後に足した行の種類。U3b より前の書き手が保存した行が無いため、旧形式の補いを持たない（解除の予約は #106 の詳細設計）
+  const AFTER_U3B = ["login_delete"];
+  const identityCases = Object.entries(ROW_CASES).filter(([name]) => name !== "audit" && !AFTER_U3B.includes(name));
+
+  it.each(AFTER_U3B)("%s: U3b より後に足した行の種類は旧形式の補いを持たない", (name) => {
+    expect(ROW_CODECS[name]?.repair).toBeNull();
+  });
 
   it.each(identityCases)("%s: U3b より前の書き手が保存した行（incarnation と新しく足した version の無い行）を repairIdentity の補いで読める", (name, c) => {
     const codec = ROW_CODECS[name];

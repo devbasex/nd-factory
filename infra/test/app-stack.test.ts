@@ -1,8 +1,10 @@
+import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import type { Settings } from "@nd-factory/contracts/settings";
 import { App, type CfnElement } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
 import { AppStack } from "../lib/app-stack.ts";
+import { WEB_REWRITE_CODE } from "../lib/web-rewrite.ts";
 import {
   BASE_SETTINGS,
   GOOGLE_CLIENT_ID,
@@ -32,20 +34,49 @@ function build(s: Settings): Built {
   return { stack, template, missing };
 }
 
-function secretNamed(template: Template, name: string): { id: string; props: Record<string, unknown> } {
-  const found = Object.entries(resources(template)).filter(
-    ([, r]) => r.Type === "AWS::SecretsManager::Secret" && r.Properties?.Name === name,
-  );
-  expect(found, name).toHaveLength(1);
+type FoundResource = { id: string; props: Record<string, unknown> };
+type TemplateResource = ReturnType<typeof resources>[string];
+
+// 条件に合う資源がちょうど 1 つあることを確かめ、その論理 ID と Properties を返す
+function soleResource(template: Template, label: string, matches: (r: TemplateResource) => boolean): FoundResource {
+  const found = Object.entries(resources(template)).filter(([, r]) => matches(r));
+  expect(found, label).toHaveLength(1);
   const [id, r] = found[0]!;
   return { id, props: r.Properties ?? {} };
 }
 
-function onlyResource(template: Template, type: string): { id: string; props: Record<string, unknown> } {
-  const found = Object.entries(resources(template)).filter(([, r]) => r.Type === type);
-  expect(found, type).toHaveLength(1);
-  const [id, r] = found[0]!;
-  return { id, props: r.Properties ?? {} };
+function secretNamed(template: Template, name: string): FoundResource {
+  return soleResource(template, name, (r) => r.Type === "AWS::SecretsManager::Secret" && r.Properties?.Name === name);
+}
+
+function onlyResource(template: Template, type: string): FoundResource {
+  return soleResource(template, type, (r) => r.Type === type);
+}
+
+type CacheBehavior = {
+  PathPattern?: string;
+  TargetOriginId: string;
+  ViewerProtocolPolicy: string;
+  FunctionAssociations?: { EventType: string; FunctionARN: unknown }[];
+};
+type DistributionConfig = {
+  DefaultCacheBehavior: CacheBehavior;
+  CacheBehaviors?: CacheBehavior[];
+  CustomErrorResponses?: unknown[];
+  Origins: { Id: string; OriginAccessControlId?: unknown }[];
+};
+
+function tableNamed(template: Template, name: string) {
+  const found = Object.entries(resources(template)).filter(
+    ([, r]) => r.Type === "AWS::DynamoDB::GlobalTable" && r.Properties?.TableName === name,
+  );
+  expect(found, name).toHaveLength(1);
+  const [id, resource] = found[0]!;
+  return { id, resource };
+}
+
+function distributionConfig(template: Template): DistributionConfig {
+  return onlyResource(template, "AWS::CloudFront::Distribution").props.DistributionConfig as DistributionConfig;
 }
 
 describe("AppStack（client_id なし）", () => {
@@ -58,6 +89,7 @@ describe("AppStack（client_id なし）", () => {
     expect(built.stack.stackName).toBe("acme-test-app");
     expect(nameViolations(built.template, BASE_SETTINGS)).toEqual([]);
     built.template.hasResourceProperties("AWS::DynamoDB::GlobalTable", { TableName: "acme-test-accounts" });
+    built.template.hasResourceProperties("AWS::DynamoDB::GlobalTable", { TableName: "acme-test-db-users" });
     built.template.hasResourceProperties("AWS::Cognito::UserPoolDomain", { Domain: LOGIN_DOMAIN });
     built.template.hasResourceProperties("AWS::SecretsManager::Secret", { Name: "acme/test/google-oauth" });
   });
@@ -84,11 +116,31 @@ describe("AppStack（client_id なし）", () => {
     });
   });
 
-  it("経路の Lambda は表の名前を USERS_TABLE で受ける", () => {
+  it("経路の Lambda は accounts の表の名前を USERS_TABLE で受ける", () => {
     built.template.hasResourceProperties("AWS::Lambda::Function", {
       FunctionName: "acme-test-users-api",
-      Environment: { Variables: { USERS_TABLE: Match.anyValue() } },
+      Environment: { Variables: { USERS_TABLE: { Ref: tableNamed(built.template, "acme-test-accounts").id } } },
     });
+  });
+
+  it("経路の Lambda のタイムアウトは API_FUNCTION_TIMING.functionTimeoutSeconds（10 秒。#106 の受け入れ条件 5・不変条件 L4）", () => {
+    const fn = soleResource(built.template, "acme-test-users-api", (r) => r.Type === "AWS::Lambda::Function" && r.Properties?.FunctionName === "acme-test-users-api");
+    expect(API_FUNCTION_TIMING.functionTimeoutSeconds).toBe(10);
+    expect(fn.props["Timeout"]).toBe(API_FUNCTION_TIMING.functionTimeoutSeconds);
+  });
+
+  it("db-users の表は GitHub の設定が無くても 1 つあり、構成の ID は DbUsers で、expire_at の TTL を持ち、残る", () => {
+    const { id, resource } = tableNamed(built.template, "acme-test-db-users");
+    expect(id.startsWith("DbUsers")).toBe(true);
+    expect(resource.Properties?.TimeToLiveSpecification).toEqual({ AttributeName: "expire_at", Enabled: true });
+    expect(resource.DeletionPolicy).toBe("Retain");
+    expect(resource.UpdateReplacePolicy).toBe("Retain");
+  });
+
+  it("DynamoDB の表は accounts と db-users の 2 つで、accounts の構成の ID は UsersTable のまま", () => {
+    const tables = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::DynamoDB::GlobalTable");
+    expect(tables.map((r) => r.Properties?.TableName).sort()).toEqual(["acme-test-accounts", "acme-test-db-users"]);
+    expect(tableNamed(built.template, "acme-test-accounts").id.startsWith("UsersTable")).toBe(true);
   });
 
   it("Node の Lambda はどれも nodejs24.x で動く（束ねる依存の engines の下限を満たす。p-retry 9 は node>=22）", () => {
@@ -175,6 +227,38 @@ describe("AppStack（client_id なし）", () => {
     });
   });
 
+  it("配信の既定の振る舞いは HTTP を HTTPS へ転送する（#177 の受け入れ条件 14）", () => {
+    const config = distributionConfig(built.template);
+    expect(config.DefaultCacheBehavior.ViewerProtocolPolicy).toBe("redirect-to-https");
+  });
+
+  it("既定の振る舞いに、書き換えの関数が viewer request でちょうど 1 つ結ばれる（#177 の受け入れ条件 8）", () => {
+    const fn = onlyResource(built.template, "AWS::CloudFront::Function");
+    expect(fn.props.Name).toBe("acme-test-web-rewrite");
+    expect(fn.props.AutoPublish).toBe(true);
+    expect(fn.props.FunctionCode).toBe(WEB_REWRITE_CODE);
+    expect((fn.props.FunctionConfig as { Runtime: string }).Runtime).toBe("cloudfront-js-2.0");
+    const associations = distributionConfig(built.template).DefaultCacheBehavior.FunctionAssociations ?? [];
+    expect(associations).toHaveLength(1);
+    expect(associations[0]!.EventType).toBe("viewer-request");
+    expect(associations[0]!.FunctionARN).toEqual({ "Fn::GetAtt": [fn.id, "FunctionARN"] });
+  });
+
+  it("/assets/* の振る舞いがあり、関数を結ばず、既定と同じ保存先を読み HTTPS へ転送する（#177 の受け入れ条件 9・10）", () => {
+    const config = distributionConfig(built.template);
+    const assets = (config.CacheBehaviors ?? []).filter((b) => b.PathPattern === "/assets/*");
+    expect(assets).toHaveLength(1);
+    expect(assets[0]!.FunctionAssociations ?? []).toEqual([]);
+    expect(assets[0]!.TargetOriginId).toBe(config.DefaultCacheBehavior.TargetOriginId);
+    expect(assets[0]!.ViewerProtocolPolicy).toBe("redirect-to-https");
+    expect(config.Origins).toHaveLength(1);
+    expect(config.Origins[0]!.OriginAccessControlId).toBeDefined();
+  });
+
+  it("403 か 404 を差し替えるエラーレスポンスの設定が無い（#177 の受け入れ条件 11）", () => {
+    expect(distributionConfig(built.template).CustomErrorResponses).toBeUndefined();
+  });
+
   it("合成の出力に秘密の値が無い（器は自動で作る値の設定だけを持つ）", () => {
     const secrets = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::SecretsManager::Secret");
     expect(secrets.map((r) => r.Properties?.Name).sort()).toEqual(["acme/test/google-oauth", "acme/test/progress-db-admin"]);
@@ -221,7 +305,7 @@ describe("AppStack（client_id なし）", () => {
     expect(built.missing).toEqual([]);
   });
 
-  it("スタックの決まりの 8 つをどれも破らない", () => {
+  it("スタックの決まりの 11 をどれも破らない", () => {
     expect(stackRuleViolations(built.template)).toEqual([]);
   });
 
@@ -237,11 +321,14 @@ describe("AppStack（client_id なし）", () => {
   });
 
   it("利用者の表は PITR を持ち、表と画面の置き場はスタックを消しても残る", () => {
-    const table = onlyResource(built.template, "AWS::DynamoDB::GlobalTable");
-    expect(table.props.Replicas).toEqual([
-      expect.objectContaining({ PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true } }),
-    ]);
-    built.template.hasResource("AWS::DynamoDB::GlobalTable", { DeletionPolicy: "Retain", UpdateReplacePolicy: "Retain" });
+    for (const name of ["acme-test-accounts", "acme-test-db-users"]) {
+      const { resource } = tableNamed(built.template, name);
+      expect(resource.Properties?.Replicas).toEqual([
+        expect.objectContaining({ PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true } }),
+      ]);
+      expect(resource.DeletionPolicy).toBe("Retain");
+      expect(resource.UpdateReplacePolicy).toBe("Retain");
+    }
     built.template.hasResource("AWS::S3::Bucket", { DeletionPolicy: "Retain", UpdateReplacePolicy: "Retain" });
   });
 });

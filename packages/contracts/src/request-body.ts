@@ -58,11 +58,23 @@ export async function itemFingerprintOf(item: unknown): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-// 同じ対象かを比べる値。冪等の鍵は要素の送り直しを見分ける値で対象を指さないため、冪等の鍵を持つ操作では除いて比べる
-// （同じリポジトリの追加・同じログインの外しを別の鍵で 2 回指す要求を、ハンドラーを呼ぶ前に断つ）
+// 同じ対象かを比べる値。操作の定義の同じ対象の決まり（sameTarget）に従う（docs/specifications/contracts-and-core.md の「比べる値」）:
+// - アイテムがオブジェクトでないか操作が無い: アイテムそのもの
+// - "item": 冪等の鍵を持つ操作ではアイテムから idempotency_key を除いたもの、持たない操作ではアイテムそのもの
+//   （冪等の鍵は送り直しを見分ける値で対象を指さない）
+// - 項目の並びで、アイテムが並びの項目をすべて持つ: 並びの項目だけを取り出したオブジェクト
+//   （同じログイン・同じ行を、照合の値や更新の値だけを変えて 2 回指す要求を、ハンドラーを呼ぶ前に断つ）
+// - 項目の並びで、並びの項目のどれかを持たないか値が undefined: "item" と同じ値
+//   （並びのどれかの項目を欠くため、並びの項目だけを取り出した値と同じになることは無い）
 function targetOf(item: unknown, op: OperationDef | null): unknown {
-  if (op?.idempotencyKey !== true || item === null || typeof item !== "object" || Array.isArray(item)) return item;
-  const { idempotency_key: _key, ...rest } = item as Record<string, unknown>;
+  if (op === null || item === null || typeof item !== "object" || Array.isArray(item)) return item;
+  const record = item as Record<string, unknown>;
+  const sameTarget = op.sameTarget;
+  if (sameTarget !== "item" && sameTarget.every((name) => Object.hasOwn(record, name) && record[name] !== undefined)) {
+    return Object.fromEntries(sameTarget.map((name) => [name, record[name]]));
+  }
+  if (!op.idempotencyKey) return item;
+  const { idempotency_key: _key, ...rest } = record;
   return rest;
 }
 

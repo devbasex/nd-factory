@@ -70,6 +70,7 @@ export const EXECUTION_OPERATIONS = [
   human("execution_settings.update", ["F17"], "execution_settings.get", OWNER_ONLY, {
     fields: SETTINGS_FIELDS,
     item: itemWith(SETTINGS_FIELDS, { team_id: idOf("team"), version }),
+    sameTarget: ["team_id"],
     result: okItem(z.strictObject({ team_id: idOf("team"), version })),
     after: [{ read: "execution_settings.get", target: "item.team_id" }],
     examples: { normal: [one({ team_id: TEAM_A, version: 2 })], edge: [] },
@@ -89,6 +90,7 @@ export const EXECUTION_OPERATIONS = [
     {
       fields: KEY_FIELDS,
       item: itemWith(KEY_FIELDS, { team_id: idOf("team"), idempotency_key: uuidValue }),
+      sameTarget: "item",
       result: okItem(z.strictObject({ model_key_id: idOf("key"), team_id: idOf("team") })),
       after: [{ read: "model_keys.list", target: "item.team_id" }],
       examples: { normal: CREATED_KEYS.map((k) => one({ model_key_id: k.model_key_id, team_id: TEAM_A })), edge: [] },
@@ -98,6 +100,7 @@ export const EXECUTION_OPERATIONS = [
   human("model_keys.delete", ["F17"], "model_keys.list", OWNER_ONLY, {
     fields: REASON_FIELDS,
     item: itemWith(REASON_FIELDS, { team_id: idOf("team"), model_key_id: idOf("key") }),
+    sameTarget: ["model_key_id"],
     result: okItem(z.strictObject({ model_key_id: idOf("key") })),
     examples: { normal: [one({ model_key_id: MODEL_KEYS[0]!.model_key_id })], edge: [] },
   }),

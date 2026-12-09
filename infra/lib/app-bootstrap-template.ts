@@ -1,11 +1,13 @@
 import type { Settings } from "@nd-factory/contracts/settings";
 import { parse } from "yaml";
 import {
+  appBootstrapArns,
   appBootstrapNames,
   appQualifier,
   appResourceNames,
   cdkRoleArn,
   deployRoleName,
+  installationPrefixes,
   launchDeclaredParameterName,
   pipelineResourceNames,
   resourceName,
@@ -45,13 +47,13 @@ const MAX_TEMPLATE_BYTES = 51_200;
 function arnShapes(input: BootstrapInput) {
   const { partition, account, region, settings: s } = input;
   const qualifier = appQualifier(s);
-  const prefix = `${s.prefix}-${s.environment}`;
-  const secretPrefix = `${s.prefix}/${s.environment}`;
+  const { resource: prefix, secret: secretPrefix } = installationPrefixes(s);
   const arn = (service: string, resource: string, r = region, a = account) => `arn:${partition}:${service}:${r}:${a}:${resource}`;
   const iam = (resource: string) => arn("iam", resource, "");
-  const names = appBootstrapNames(s);
+  const bootstrap = appBootstrapArns({ partition, account, region }, s);
   const pipeline = pipelineResourceNames(s);
   const pipelineStackName = stackName(s, "pipeline");
+  const distribution = arn("cloudfront", "distribution/*", "");
   return {
     function: [arn("lambda", `function:${prefix}-*`)],
     // Lambda のレイヤーの名前は CloudFormation が論理 ID から付け、接頭辞を持たない
@@ -59,11 +61,14 @@ function arnShapes(input: BootstrapInput) {
     logGroup: [arn("logs", `log-group:/aws/lambda/${prefix}-*`), arn("logs", `log-group:${prefix}-*`)],
     table: [arn("dynamodb", `table/${prefix}-*`)],
     bucket: [`arn:${partition}:s3:::${resourceName(s, "app")}-*`],
-    assetsBucket: [`arn:${partition}:s3:::cdk-${qualifier}-assets-${account}-${region}`],
-    assets: [`arn:${partition}:s3:::cdk-${qualifier}-assets-${account}-${region}/*`],
+    assetsBucket: [bootstrap.assetsBucket],
+    assets: [`${bootstrap.assetsBucket}/*`],
     apiGateway: ["apis", "apis/*", "tags/*"].map((path) => `arn:${partition}:apigateway:${region}::/${path}`),
-    // 名前で限れず、タグで限る資源（Cognito のユーザープールと CloudFront のディストリビューション）
-    tagged: [arn("cognito-idp", "userpool/*"), arn("cloudfront", "distribution/*", "")],
+    // タグで限る資源。Cognito のユーザープール・CloudFront のディストリビューション・KMS の鍵は名前で限れない。
+    // CloudFront の関数は名前でも限る。独立の文にすると管理ポリシーの上限に収まらないので、同じ文に置く
+    tagged: [arn("cognito-idp", "userpool/*"), distribution, arn("cloudfront", `function/${prefix}-*`, ""), arn("kms", "key/*")],
+    // アプリのロールが署名に使う KMS の鍵。権限の境界がタグで限る
+    key: [arn("kms", "key/*")],
     // タグを持てないので、この設置に限れない
     originAccessControl: [arn("cloudfront", "origin-access-control/*", "")],
     ec2: [arn("ec2", "*")],
@@ -78,11 +83,13 @@ function arnShapes(input: BootstrapInput) {
     serviceLinkedRole: ["rds", "ecs", "replication.dynamodb"].map((service) => iam(`role/aws-service-role/${service}.amazonaws.com/*`)),
     ecrRepository: [arn("ecr", `repository/${prefix}-*`)],
     dbCluster: [arn("rds", `cluster:${prefix}-*`)],
-    distribution: [arn("cloudfront", "distribution/*", "")],
+    distribution: [distribution],
     securityGroup: [arn("ec2", "security-group/*")],
     appRole: [iam(`role/${resourceName(s, "app")}-*`)],
-    boundary: iam(`policy/${names.boundaryPolicy}`),
-    executionPolicy: iam(`policy/${names.executionPolicy}`),
+    boundary: bootstrap.boundaryPolicy,
+    executionPolicy: bootstrap.executionPolicy,
+    // 権限の境界と実行の管理ポリシー（<prefix>-<environment>-app-boundary・-app-cfn-exec）
+    appPolicies: iam(`policy/${resourceName(s, "app")}-*`),
     appStack: arn("cloudformation", `stack/${stackName(s, "app")}/*`),
     pipelineStack: arn("cloudformation", `stack/${pipelineStackName}/*`),
     pipelineRoles: [iam(`role/${deployRoleName(s, region)}`), iam(`role/${pipelineStackName}-*`)],
@@ -112,6 +119,14 @@ function otherInstallationDenies(s: BootstrapInput["settings"]): Statement[] {
     const tag = `aws:ResourceTag/${key}`;
     return { Effect: "Deny", Action: "*", Resource: "*", Condition: { Null: { [tag]: "false" }, StringNotEquals: { [tag]: value } } };
   });
+}
+
+// タグの無い既存の KMS の鍵に、この設置のタグを付けるのを拒む。鍵のタグ付けの許可は要求のタグしか見ないので、
+// これが無いと、実行のロールは既存の鍵にこの設置のタグを付けて、この設置の鍵として操作できる。
+// タグを付けて鍵を作る CreateKey はこの拒否に当たらない（検証用のアカウントで 2026-12-03 に確かめた）
+function untaggedKeyTagDeny(): Statement {
+  const [prefixKey] = TAG_KEYS;
+  return { Effect: "Deny", Action: "kms:TagResource", Resource: "*", Condition: { Null: { [`aws:ResourceTag/${prefixKey}`]: "true" } } };
 }
 
 type Shapes = ReturnType<typeof arnShapes>;
@@ -151,6 +166,11 @@ export const EXECUTION_ALLOW: Readonly<Record<string, readonly Grant[]>> = {
     grant("requestTagged", "cloudfront", "CreateDistribution TagResource"),
     grant("tagged", "cloudfront", "*Distribution* *Resource*"),
   ],
+  // CreateFunction も資源の ARN を指定できない。タグの操作は、ディストリビューションの行の *Resource* が関数にも当たる
+  "AWS::CloudFront::Function": [
+    grant("requestTagged", "cloudfront", "CreateFunction TagResource"),
+    grant("tagged", "cloudfront", "*Function"),
+  ],
   "AWS::CloudFront::OriginAccessControl": [
     grant("any", "cloudfront", "CreateOriginAccessControl"),
     grant("originAccessControl", "cloudfront", "*OriginAccessControl*"),
@@ -179,6 +199,8 @@ export const EXECUTION_ALLOW: Readonly<Record<string, readonly Grant[]>> = {
   "AWS::ECS::Cluster": [grant("any", "ecs", "CreateCluster"), own("ecsCluster", "ecs")],
   "AWS::IAM::Policy": [],
   "AWS::IAM::Role": [],
+  // 署名の鍵。操作は管理ポリシーの上限に収めるためワイルドカードで書き、署名（kms:Sign）はどちらにも当たらない
+  "AWS::KMS::Key": [grant("requestTagged", "kms", "CreateKey TagResource"), grant("tagged", "kms", "*Key* *Resource*")],
   "AWS::Lambda::EventInvokeConfig": [own("function", "lambda")],
   "AWS::Lambda::Function": [own("function", "lambda"), grant("layer", "lambda", "GetLayerVersion"), ASSET_READ],
   "AWS::Lambda::LayerVersion": [grant("layer", "lambda", "*LayerVersion"), ASSET_READ],
@@ -212,17 +234,6 @@ const BOUNDED_ROLE_ACTIONS = [
   "iam:PutRolePermissionsBoundary",
 ];
 
-// CDK の標準の反映のロールが DeployPermissions の文で許す操作。標準の文と順まで照合する
-const STANDARD_DEPLOY_PERMISSIONS = [
-  "CreateChangeSet",
-  "DeleteChangeSet",
-  "ExecuteChangeSet",
-  "CreateStack",
-  "UpdateStack",
-  "RollbackStack",
-  "ContinueUpdateRollback",
-].map((a) => `cloudformation:${a}`);
-
 function iamStatements(shapes: Shapes): Statement[] {
   return [
     {
@@ -233,7 +244,8 @@ function iamStatements(shapes: Shapes): Statement[] {
     },
     {
       Effect: "Allow",
-      Action: ["iam:UpdateAssumeRolePolicy", "iam:UpdateRole*", "iam:DeleteRole", "iam:*TagRole", "iam:Get*", "iam:List*"],
+      // iam:Update*Role* は UpdateAssumeRolePolicy と UpdateRole* に当たる。資源はアプリのロールだけ
+      Action: ["iam:Update*Role*", "iam:DeleteRole", "iam:*TagRole", "iam:Get*", "iam:List*"],
       Resource: shapes.appRole,
     },
     {
@@ -249,17 +261,13 @@ function iamStatements(shapes: Shapes): Statement[] {
 // 対象の資源はアプリの反映が触らないので、サービスの操作をまとめて拒む
 function denyStatements(shapes: Shapes): Statement[] {
   return [
+    // 拒否の文は管理ポリシーの上限に収めるために縮める。拒む向きにしか広がらない。操作はすべてを拒み（これらの資源に
+    // 当たるのは CloudFormation・CodePipeline・CodeBuild・IAM の操作だけ）、2 つの管理ポリシー（権限の境界と実行の
+    // 管理ポリシー）はアプリの名前の管理ポリシーでまとめて拒む（実行のロールに管理ポリシーを作る許可は無い）
     {
       Effect: "Deny",
-      Action: ["cloudformation:*", "codepipeline:*", "codebuild:*", "iam:*"],
-      Resource: [
-        shapes.pipelineStack,
-        shapes.pipeline,
-        shapes.deployProject,
-        ...shapes.pipelineRoles,
-        shapes.boundary,
-        shapes.executionPolicy,
-      ],
+      Action: "*",
+      Resource: [shapes.pipelineStack, shapes.pipeline, shapes.deployProject, ...shapes.pipelineRoles, shapes.appPolicies],
     },
     { Effect: "Deny", Action: "iam:DeleteRolePermissionsBoundary", Resource: "*" },
     { Effect: "Deny", Action: ["ssm:PutParameter", "ssm:DeleteParameter*"], Resource: shapes.parameters },
@@ -270,7 +278,9 @@ function denyStatements(shapes: Shapes): Statement[] {
 // 許可の範囲は変わらず、文ごとの繰り返しの分だけ短くなる
 function mergeWholeService(statements: Statement[]): Statement[] {
   const whole = (s: Statement) => s.Condition === undefined && (s.Action as string[]).every((a) => a.endsWith(":*"));
-  const merged = statements.filter(whole);
+  const merged: Statement[] = [];
+  const kept: Statement[] = [];
+  for (const s of statements) (whole(s) ? merged : kept).push(s);
   if (merged.length === 0) return statements;
   return [
     {
@@ -278,8 +288,15 @@ function mergeWholeService(statements: Statement[]): Statement[] {
       Action: merged.flatMap((s) => s.Action),
       Resource: merged.flatMap((s) => s.Resource as string[]),
     },
-    ...statements.filter((s) => !whole(s)),
+    ...kept,
   ];
+}
+
+// 同じ文の別のワイルドカードの操作に含まれる操作を落とす（例: lambda:*LayerVersion があれば lambda:GetLayerVersion）。
+// 許可の範囲は変わらず、管理ポリシーの上限に収めるために短くする
+function withoutCovered(actions: string[]): string[] {
+  const glob = (a: string) => new RegExp(`^${a.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`);
+  return actions.filter((a) => !actions.some((other) => other !== a && other.includes("*") && glob(other).test(a)));
 }
 
 // 同じ資源の形の操作を 1 つの文にまとめる。管理ポリシーの上限（6,144 文字）に収める
@@ -297,7 +314,7 @@ function allowStatements(
   return mergeWholeService(
     [...byShape].map(([on, actions]) => ({
       Effect: "Allow",
-      Action: [...actions].sort(),
+      Action: withoutCovered([...actions]).sort(),
       Resource: shapes[on],
       ...(conditions[on] ? { Condition: conditions[on] } : {}),
     })),
@@ -307,7 +324,7 @@ function allowStatements(
 export function appExecutionPolicy(input: BootstrapInput): PolicyDocument {
   const shapes = arnShapes(input);
   // BootstrapVersion のパラメーターの解決は、資源の型によらず要る
-  const base = grant("bootstrapVersion", "ssm", "GetParameter GetParameters");
+  const base = grant("bootstrapVersion", "ssm", "GetParameter*");
   return {
     Version: "2012-10-17",
     Statement: [
@@ -318,6 +335,7 @@ export function appExecutionPolicy(input: BootstrapInput): PolicyDocument {
       ...iamStatements(shapes),
       ...denyStatements(shapes),
       ...otherInstallationDenies(input.settings),
+      untaggedKeyTagDeny(),
     ],
   };
 }
@@ -344,6 +362,8 @@ const APP_BOUNDARY: readonly Grant[] = [
   // ランナーのタスクの実行のロール
   grant("any", "ecr", "GetAuthorizationToken"),
   grant("ecrRepository", "ecr", "BatchCheckLayerAvailability GetDownloadUrlForLayer BatchGetImage"),
+  // GitHub のサインインの仲介の関数: ID token の署名と公開鍵の読み
+  grant("key", "kms", "Sign GetPublicKey"),
   // DB の用意の関数
   grant("dbCluster", "rds-data", "ExecuteStatement BeginTransaction CommitTransaction RollbackTransaction"),
   grant("secret", "secretsmanager", "GetSecretValue DescribeSecret UpdateSecretVersionStage"),
@@ -351,11 +371,12 @@ const APP_BOUNDARY: readonly Grant[] = [
 
 export function appPermissionsBoundary(input: BootstrapInput): PolicyDocument {
   const shapes = arnShapes(input);
+  const tagged = ownTags(input.settings, "aws:ResourceTag");
   return {
     Version: "2012-10-17",
     Statement: [
-      // ディストリビューションは名前で限れないので、この設置のタグが付いたものの無効化だけを許す
-      ...allowStatements(APP_BOUNDARY, shapes, { distribution: ownTags(input.settings, "aws:ResourceTag") }),
+      // ディストリビューションと鍵は名前で限れないので、この設置のタグが付いたものだけを許す
+      ...allowStatements(APP_BOUNDARY, shapes, { distribution: tagged, key: tagged }),
       { Effect: "Deny", Action: ["ssm:PutParameter", "ssm:DeleteParameter", "ssm:DeleteParameters"], Resource: shapes.parameters },
       // SG の規則は名前で限れないので、別の設置の分をタグで拒む
       ...otherInstallationDenies(input.settings),
@@ -378,7 +399,16 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 // 反映のロールの方針の、知っている文。キーは Sid（無い文は iam:PassRole だけ）
 const DEPLOY_ROLE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
-  DeployPermissions: STANDARD_DEPLOY_PERMISSIONS,
+  // 標準の文と順まで照合する
+  DeployPermissions: [
+    "cloudformation:CreateChangeSet",
+    "cloudformation:DeleteChangeSet",
+    "cloudformation:ExecuteChangeSet",
+    "cloudformation:CreateStack",
+    "cloudformation:UpdateStack",
+    "cloudformation:RollbackStack",
+    "cloudformation:ContinueUpdateRollback",
+  ],
   PipelineCrossAccountArtifactsBucket: ["s3:GetObject*", "s3:GetBucket*", "s3:List*", "s3:Abort*", "s3:DeleteObject*", "s3:PutObject*"],
   PipelineCrossAccountArtifactsKey: ["kms:Decrypt", "kms:DescribeKey", "kms:Encrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*"],
   PassRole: ["iam:PassRole"],
@@ -429,13 +459,21 @@ function restrictDeployStatements(statements: Statement[], appStack: string, exe
   return result;
 }
 
+type InlinePolicies = Array<{ PolicyDocument: { Statement: Statement[] } }>;
+
+// ロールのインラインの方針がちょうど 1 つであることを確かめ、その方針の文書を返す。違えば what で止める
+function onlyInlinePolicy(role: Resource, what: string): { Statement: Statement[] } {
+  const policies = role.Properties.Policies as InlinePolicies | undefined;
+  if (policies?.length !== 1) unexpected(what);
+  return policies[0]!.PolicyDocument;
+}
+
 // 準備のビルドは起点のブランチのコードを実行し、lookup のロールを引き受ける。標準の ReadOnlyAccess は
 // DynamoDB の項目などの利用者のデータも読めるので外し、cdk diff --method=template の読み取りだけを許す
 function restrictLookupRole(role: Resource, shapes: Shapes): void {
   const standard = [{ "Fn::Sub": "arn:${AWS::Partition}:iam::aws:policy/ReadOnlyAccess" }];
   if (!same(role.Properties.ManagedPolicyArns, standard)) unexpected("lookup のロールの管理ポリシー");
-  const policies = role.Properties.Policies as Array<{ PolicyDocument: { Statement: Statement[] } }> | undefined;
-  const statements = policies?.length === 1 ? policies[0]!.PolicyDocument.Statement : undefined;
+  const statements = onlyInlinePolicy(role, "lookup のロールのインラインの方針").Statement;
   if (!statements || statements.some((s) => s.Effect !== "Deny")) unexpected("lookup のロールのインラインの方針");
   delete role.Properties.ManagedPolicyArns;
   statements.push(
@@ -469,6 +507,10 @@ function restrictTrust(role: Resource, id: string, principalArns: string[]): voi
   document.Statement = kept;
 }
 
+function managedPolicy(name: string, document: PolicyDocument): Resource {
+  return { Type: "AWS::IAM::ManagedPolicy", Properties: { ManagedPolicyName: name, PolicyDocument: document } };
+}
+
 export function restrictBootstrapTemplate(templateYaml: string, input: BootstrapInput): string {
   const template = parse(templateYaml) as Template;
   const s = input.settings;
@@ -480,19 +522,16 @@ export function restrictBootstrapTemplate(templateYaml: string, input: Bootstrap
   // 違う名前にすると、CLI は標準のテンプレートでの上書きを拒む
   variant.Default = "nd-factory app";
 
-  const principals = [
-    `arn:${input.partition}:iam::${input.account}:role/${deployRoleName(s, input.region)}`,
-    ...input.directRoleArns,
-  ];
+  // pipelineRoles の先頭が反映のプロジェクトのロール
+  const [deployProjectRole] = shapes.pipelineRoles;
+  const principals = [deployProjectRole!, ...input.directRoleArns];
   for (const id of ["DeploymentActionRole", "FilePublishingRole", "ImagePublishingRole"]) {
     restrictTrust(resource(template, id), id, principals);
   }
 
   restrictLookupRole(resource(template, "LookupRole"), shapes);
 
-  const policies = resource(template, "DeploymentActionRole").Properties.Policies as Array<{ PolicyDocument: { Statement: Statement[] } }>;
-  if (policies?.length !== 1) unexpected("反映のロールのインラインの方針が 1 つでない");
-  const deploy = policies[0]!.PolicyDocument;
+  const deploy = onlyInlinePolicy(resource(template, "DeploymentActionRole"), "反映のロールのインラインの方針が 1 つでない");
   deploy.Statement = restrictDeployStatements(deploy.Statement, shapes.appStack, cdkRoleArn(input, qualifier, "cfn-exec"));
 
   const bucketPolicy = resource(template, "StagingBucketPolicy").Properties.PolicyDocument as { Statement: Statement[] };
@@ -505,10 +544,6 @@ export function restrictBootstrapTemplate(templateYaml: string, input: Bootstrap
     Condition: { ArnNotEquals: { "aws:PrincipalArn": cdkRoleArn(input, qualifier, "file-publishing") } },
   });
 
-  const managedPolicy = (name: string, document: PolicyDocument): Resource => ({
-    Type: "AWS::IAM::ManagedPolicy",
-    Properties: { ManagedPolicyName: name, PolicyDocument: document },
-  });
   template.Resources.NdExecutionPolicy = managedPolicy(names.executionPolicy, appExecutionPolicy(input));
   template.Resources.NdAppBoundary = managedPolicy(names.boundaryPolicy, appPermissionsBoundary(input));
   resource(template, "CloudFormationExecutionRole").DependsOn = "NdExecutionPolicy";
