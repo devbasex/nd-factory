@@ -640,6 +640,26 @@ export function resolveSameTarget(name: string, access: Access, item: Shape, giv
   return given;
 }
 
+// 定義の印どうしを照らす。受け口と機能・読む操作が持てない印・全部か無かの上限・人だけの操作・委任・並び
+type MarkFields = "name" | "verb" | "endpoint" | "features" | "access" | "humanOnly" | "mcpRead" | "delegationKind" | "allOrNothing" | "idempotencyKey" | "syncOutbound" | "order";
+function checkMarks(op: Pick<OperationDef, MarkFields>): void {
+  if (op.endpoint === "user" && op.features.length === 0) fail(op.name, "受け口 user の操作は機能を 1 つ以上持つ");
+  if (op.endpoint !== "user" && op.features.length > 0) fail(op.name, "受け口 user でない操作は機能を持たない");
+  if (op.access === "read" && op.idempotencyKey) fail(op.name, "読む操作は冪等の鍵を持たない");
+  if (op.access === "read" && op.allOrNothing !== null) fail(op.name, "読む操作は全部か無かを持たない");
+  if (op.access === "read" && op.syncOutbound) fail(op.name, "読む操作は外へ働きかける印を持たない");
+  if (op.allOrNothing !== null) {
+    const max = op.allOrNothing.maxItems;
+    if (!Number.isInteger(max) || max < 1 || max > MAX_ITEMS) fail(op.name, `全部か無かの上限は 1〜${MAX_ITEMS} の整数: ${max}`);
+  }
+  if (op.humanOnly === "always" && op.mcpRead === null) fail(op.name, "人だけの操作は読み出しの道具を持つ");
+  if (op.humanOnly === "never" && op.mcpRead !== null) fail(op.name, "人だけでない操作は読み出しの道具を持たない");
+  const needsDelegation = op.endpoint === "user" && op.humanOnly !== "always";
+  if (needsDelegation && op.delegationKind === null) fail(op.name, "委任から呼べる操作は委任の種類を持つ");
+  if (!needsDelegation && op.delegationKind !== null) fail(op.name, "委任から呼べない操作は委任の種類を持たない");
+  if (op.verb !== "list" && op.order !== null) fail(op.name, "並びは list の操作だけが持つ");
+}
+
 // 印を照らし、HTTP の経路と既定の値を足した定義を返す。印が食い違えば投げる（モジュールの読み込みで落ちる）
 export function defineOperation<N extends string, I extends Shape, R extends ResultShape>(def: OperationInput<N, I, R>): OperationDef<N, I, R> {
   const endpoint = def.endpoint ?? "user";
@@ -660,21 +680,7 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
   const examples = def.examples ?? null;
   const syncOutbound = def.syncOutbound ?? false;
 
-  if (endpoint === "user" && features.length === 0) fail(def.name, "受け口 user の操作は機能を 1 つ以上持つ");
-  if (endpoint !== "user" && features.length > 0) fail(def.name, "受け口 user でない操作は機能を持たない");
-  if (def.access === "read" && idempotencyKey) fail(def.name, "読む操作は冪等の鍵を持たない");
-  if (def.access === "read" && allOrNothing !== null) fail(def.name, "読む操作は全部か無かを持たない");
-  if (def.access === "read" && syncOutbound) fail(def.name, "読む操作は外へ働きかける印を持たない");
-  if (allOrNothing !== null) {
-    const max = allOrNothing.maxItems;
-    if (!Number.isInteger(max) || max < 1 || max > MAX_ITEMS) fail(def.name, `全部か無かの上限は 1〜${MAX_ITEMS} の整数: ${max}`);
-  }
-  if (humanOnly === "always" && mcpRead === null) fail(def.name, "人だけの操作は読み出しの道具を持つ");
-  if (humanOnly === "never" && mcpRead !== null) fail(def.name, "人だけでない操作は読み出しの道具を持たない");
-  const needsDelegation = endpoint === "user" && humanOnly !== "always";
-  if (needsDelegation && delegationKind === null) fail(def.name, "委任から呼べる操作は委任の種類を持つ");
-  if (!needsDelegation && delegationKind !== null) fail(def.name, "委任から呼べない操作は委任の種類を持たない");
-  if (verb !== "list" && order !== null) fail(def.name, "並びは list の操作だけが持つ");
+  checkMarks({ name: def.name, verb, endpoint, features, access: def.access, humanOnly, mcpRead, delegationKind, allOrNothing, idempotencyKey, syncOutbound, order });
   checkReasons(def.name, reasons);
   checkResult(def.name, verb, endpoint, def.result);
   checkOnceOnly(def.name, idempotencyKey, def.result, onceOnly);
