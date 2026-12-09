@@ -662,12 +662,14 @@ describe("dispatch: 全部か無かで確定済みのアイテムを含む送り
       if (label === REJECTED) return { result: rejected, writes: [] };
       if (!labels.includes(label)) labels.push(label);
       const n = labels.indexOf(label) + 1;
-      return { result: { ok: true, item: c.ok(n) }, writes: [putIfAbsent({ table: "made", item: { pk: `MADE#${label}`, sk: "MADE", schema_version: 1, version: 1 }, onConflict: "state_mismatch" })] };
+      return { result: { ok: true, item: c.ok(n) }, writes: [putIfAbsent({ table: "projects", item: { pk: `MADE#${label}`, sk: "MADE", schema_version: 1, version: 1 }, onConflict: "state_mismatch" })] };
     };
     const deps: DispatchDeps = { ...s.deps, operations: [op], handlers: { [c.name]: handler } };
     return { ...s, deps };
   }
 
+  // 偽のハンドラーの書き込みは projects の表へ MADE# の pk で置く（setup が置く行と分けて数える）
+  const madeRows = (table: FakeTable) => table.rows("projects").filter((r) => String(r["pk"]).startsWith("MADE#"));
   const keysOf = (table: FakeTable) => table.rows("idempotency").map((r) => [r["key"], r["state"]]);
 
   for (const c of cases) {
@@ -682,7 +684,7 @@ describe("dispatch: 全部か無かで確定済みのアイテムを含む送り
       const second = await dispatch(call(c.name, [a, c.item(REJECTED, IDEM_2), c.item("acme/c", IDEM_3)], { requestId: "req-2" }), deps);
       expect(itemsOf(second)).toEqual([{ ok: true, item: c.ok(1) }, rejected, notApplied]);
       // (1) 偽のハンドラーが書く表には A の行だけがあり、B と C の行は無い
-      expect(table.rows("made").map((r) => r["pk"])).toEqual(["MADE#acme/a"]);
+      expect(madeRows(table).map((r) => r["pk"])).toEqual(["MADE#acme/a"]);
       // (2) 2 回目の要求の ID を持つアイテム別の記録は無い。要約の記録だけが 1 行増える
       expect(elementRows(table).filter((r) => r["request_id"] === "req-2")).toHaveLength(0);
       expect(elementRows(table)).toHaveLength(elementsBefore);
@@ -696,7 +698,7 @@ describe("dispatch: 全部か無かで確定済みのアイテムを含む送り
       const { table, deps } = realSetup(c);
       const result = await dispatch(call(c.name, [c.item("acme/a", IDEM_1), c.item(REJECTED, IDEM_2)]), deps);
       expect(itemsOf(result)).toEqual([notApplied, rejected]);
-      expect(table.rows("made")).toHaveLength(0);
+      expect(madeRows(table)).toHaveLength(0);
       expect(table.rows("idempotency")).toHaveLength(0);
     });
 
@@ -710,7 +712,7 @@ describe("dispatch: 全部か無かで確定済みのアイテムを含む送り
       ]);
       const second = await dispatch(call(c.name, items, { requestId: "req-2" }), deps);
       expect(itemsOf(second)).toEqual(itemsOf(first));
-      expect(table.rows("made")).toHaveLength(2);
+      expect(madeRows(table)).toHaveLength(2);
       expect(elementRows(table).filter((r) => r["request_id"] === "req-2")).toHaveLength(0);
     });
   }
@@ -722,7 +724,7 @@ describe("dispatch: 全部か無かで確定済みのアイテムを含む送り
     await dispatch(call(c.name, [a, c.item("acme/b", IDEM_2)]), deps);
     const second = await dispatch(call(c.name, [a, c.item("acme/b-fixed", IDEM_2), c.item("acme/c", IDEM_3)], { requestId: "req-2" }), deps);
     expect(itemsOf(second)).toEqual([{ ok: true, item: c.ok(1) }, { ok: false, status: 422, reason: "idempotency_key_reused" }, notApplied]);
-    expect(table.rows("made").map((r) => r["pk"])).toEqual(["MADE#acme/a", "MADE#acme/b"]);
+    expect(madeRows(table).map((r) => r["pk"])).toEqual(["MADE#acme/a", "MADE#acme/b"]);
     expect(keysOf(table)).toEqual([
       [IDEM_1, "settled"],
       [IDEM_2, "settled"],
