@@ -1,9 +1,10 @@
+import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import { IDEMPOTENCY_TTL_SECONDS, type OperationDef, withoutOnceOnly } from "@nd-factory/contracts/operation";
 import { readRow, rowReplaceOf, writeRow } from "@nd-factory/contracts/row-codec";
 import { idempotencyCodec, idempotencyKey, type IdempotencyRow } from "@nd-factory/contracts/rows/idempotency";
 import type { Clock } from "./clock.ts";
 import { deleteIfVersion, putIfAbsent, replaceIfVersion, rowToCreate, writeAtomically, type TransactItem } from "./conditional-write.ts";
-import type { Db, Row, RowKey } from "./db.ts";
+import type { Db, Row, RowKey, StoredRow } from "./db.ts";
 import type { Logger } from "./log.ts";
 
 // 冪等の鍵（docs/design/api.md の「冪等の鍵」）。主体・操作・鍵の組の 1 回目を借りの行で押さえ、
@@ -11,11 +12,15 @@ import type { Logger } from "./log.ts";
 // 冪等の鍵の行は version と incarnation を持ち、取り直し・確定・手放しは読んだ（書いた）行の version と incarnation を条件にした
 // 行全体の置き換えと消しで書く（docs/specifications/contracts-and-core.md の行の書き手の決定 7・8）
 
-// API の関数の時間切れ（infra/lib/app-stack.ts の 10 秒）。形の正本の設定にこの値がまだ無いため、置かれるまでここに置く
-const API_FUNCTION_TIMEOUT_MS = 10_000;
+// 借りの期限。API の関数の時間切れ（形の正本の API_FUNCTION_TIMING。スタックも同じ値で指定する）の 2 倍（借りた要求が落ちても、この後に取り直せる）
+export const IDEMPOTENCY_LEASE_MS = 2 * API_FUNCTION_TIMING.functionTimeoutSeconds * 1000;
 
-// 借りの期限。API の関数の時間切れの 2 倍（借りた要求が落ちても、この後に取り直せる）
-export const IDEMPOTENCY_LEASE_MS = 2 * API_FUNCTION_TIMEOUT_MS;
+// ログインの連携の解除の実行のリースの長さ（docs/specifications/login-unlink-and-session-guards.md の不変条件 L4）。
+// API の関数のタイムアウト・署名の有効期間・処理の余裕・時計のずれの余裕の和（7 分 10 秒）。前のリースの保持者の Cognito の要求が、
+// 引き継いだ実行がリースの期限の後と判定する前に、AWS に届いて処理を終えるか拒まれるための長さ
+export const LOGIN_DELETE_LEASE_MS =
+  (API_FUNCTION_TIMING.functionTimeoutSeconds + API_FUNCTION_TIMING.signedRequestMaxAgeSeconds + API_FUNCTION_TIMING.processingMarginSeconds + API_FUNCTION_TIMING.clockSkewMarginSeconds) *
+  1000;
 
 export type IdempotencyClaimInput = {
   // 主体の利用者など、主体を見分ける値
@@ -79,6 +84,25 @@ function isPast(iso: string, clock: Clock): boolean {
   return Date.parse(iso) <= clock.epochMs();
 }
 
+// 保持期限（24 時間）を過ぎた行。表の期限の消しを待つ間も、無い行と同じに扱う
+function isExpired(row: IdempotencyRow, clock: Clock): boolean {
+  return row.expire_at * 1000 <= clock.epochMs();
+}
+
+function savedResultOf(row: IdempotencyRow): ItemResult {
+  return (row.result ?? { ok: false }) as ItemResult;
+}
+
+// 表から読んだ行を行の版の読み手に通す。読めなければ投げる
+function readStored(raw: StoredRow, operation: string, log: Logger | undefined) {
+  const read = readRow(idempotencyCodec, raw);
+  if (!read.ok) {
+    log?.warn("冪等の鍵の行を読めない", { operation, reason: read.reason });
+    throw new IdempotencyRowError(`冪等の鍵の行を読めない（${read.reason}）`);
+  }
+  return read;
+}
+
 export async function claimIdempotency(db: Db, claim: IdempotencyClaimInput, clock: Clock, log?: Logger): Promise<IdempotencyClaim> {
   const decided = (result: IdempotencyClaim): IdempotencyClaim => {
     // 鍵の値と fingerprint は出さない
@@ -93,11 +117,7 @@ export async function claimIdempotency(db: Db, claim: IdempotencyClaimInput, clo
   const raw = await db.get("idempotency", key, true);
   // 条件が外れた後に行が消えた（期限で消えた）。取り直しは 1 回だけのため、呼び手に待たせる
   if (raw === null) return decided({ kind: "in_progress" });
-  const read = readRow(idempotencyCodec, raw);
-  if (!read.ok) {
-    log?.warn("冪等の鍵の行を読めない", { operation: claim.operation, reason: read.reason });
-    throw new IdempotencyRowError(`冪等の鍵の行を読めない（${read.reason}）`);
-  }
+  const read = readStored(raw, claim.operation, log);
   const row = read.row;
 
   // 新しい借りの行全体を、読んだ行に保存してあった version と incarnation を条件に置き換える。同時に取り直す 2 つのうち 1 つだけが勝つ
@@ -116,12 +136,38 @@ export async function claimIdempotency(db: Db, claim: IdempotencyClaimInput, clo
   };
 
   // 24 時間を過ぎて表の期限の消しを待つ行は、無い行と同じに取り直す
-  if (row.expire_at * 1000 <= clock.epochMs()) return decided(await takeOver());
+  if (isExpired(row, clock)) return decided(await takeOver());
   // 指紋の照らしは借りの期限の照らしより先に行う。中身の違う送り直しは借りの状態と期限によらず reused
   if (row.fingerprint !== claim.fingerprint) return decided({ kind: "reused" });
-  if (row.state === "settled") return decided({ kind: "replay", result: (row.result ?? { ok: false }) as ItemResult });
+  if (row.state === "settled") return decided({ kind: "replay", result: savedResultOf(row) });
   if (!isPast(row.lease_until, clock)) return decided({ kind: "in_progress" });
   return decided(await takeOver());
+}
+
+// 結果の照会が読む、冪等キーの行の状態。unknown は保存済みの結果が無い（解除したかを答えられない）
+export type IdempotencyLookup =
+  | { readonly kind: "replay"; readonly result: ItemResult }
+  | { readonly kind: "in_progress" }
+  | { readonly kind: "reused" }
+  | { readonly kind: "unknown" };
+
+// 冪等キーの行を強整合で 1 回読むだけの関数（#158 の決定 2）。リースを取得せず、どの戻り値でも例外でも行を書かない。
+// claim.fingerprint は、結果の照会の項目（操作の定義の resultOnlyField）を除いたアイテムのもの。
+// 読めない行と表の失敗は投げる（unknown と答えると、結果が残っているのに送り手が送り直しをやめる）
+export async function readIdempotency(db: Db, claim: IdempotencyClaimInput, clock: Clock, log?: Logger): Promise<IdempotencyLookup> {
+  const decided = (result: IdempotencyLookup): IdempotencyLookup => {
+    log?.info("冪等キーの行を読んだ", { operation: claim.operation, result: result.kind });
+    return result;
+  };
+  const raw = await db.get("idempotency", idempotencyKeyOf(claim), true);
+  if (raw === null) return decided({ kind: "unknown" });
+  const { row } = readStored(raw, claim.operation, log);
+
+  // 判定の順は claimIdempotency と同じ（期限、フィンガープリント、状態、リースの期限）
+  if (isExpired(row, clock)) return decided({ kind: "unknown" });
+  if (row.fingerprint !== claim.fingerprint) return decided({ kind: "reused" });
+  if (row.state === "settled") return decided({ kind: "replay", result: savedResultOf(row) });
+  return decided({ kind: isPast(row.lease_until, clock) ? "unknown" : "in_progress" });
 }
 
 // 借りの行（claimIdempotency が fresh で返した行）を済みにし、要素の結果を足した行全体を、借りの行の version と incarnation を条件に置き換える。

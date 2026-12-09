@@ -1,4 +1,5 @@
 import type { Settings } from "@nd-factory/contracts/settings";
+import { ACCESS_TOKEN_LIFETIME_MS, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import { App, CfnElement, Resource } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -98,6 +99,9 @@ function clientProps(provider: string): Record<string, unknown> {
     PreventUserExistenceErrors: "ENABLED",
     SupportedIdentityProviders: [provider],
     UserPoolId: { Ref: "UserPool6BA7E5F2" },
+    AccessTokenValidity: 15,
+    RefreshTokenValidity: 43_200,
+    TokenValidityUnits: { AccessToken: "minutes", RefreshToken: "minutes" },
   };
 }
 
@@ -461,5 +465,26 @@ describe("AppStack の login.github があり client_id が無い設定", () => 
     expect(ofType(b, "AWS::Cognito::UserPoolIdentityProvider")).toEqual([]);
     expect(webClient(b)[1].Properties?.SupportedIdentityProviders).toEqual(["COGNITO"]);
     expect(b.stack.webConfig.login_ready).toBe(false);
+  });
+});
+
+// セッションの取り消しの行を残す長さは寿命の定数から作る（#108）。実際の寿命が計算より長くならないよう、
+// クライアントを名前で選ばずにすべてを照らし、後から足すクライアントの指定の漏れも落とす
+const UNIT_MS: Record<string, number> = { seconds: 1000, minutes: 60_000, hours: 3_600_000, days: 86_400_000 };
+
+describe.each([
+  ["client_id なし", BASE_SETTINGS],
+  ["Google の client_id あり", withClientId(BASE_SETTINGS)],
+  ["GitHub の client_id あり", withGithub(withClientId(BASE_SETTINGS), ONE_SLOT)],
+])("AppStack のアプリのクライアントの token の寿命（%s）", (_, s) => {
+  it("すべてのアプリのクライアントの access token と refresh token の寿命が、単位で換算して定数と同じ", () => {
+    const clients = ofType(build(s), "AWS::Cognito::UserPoolClient");
+    expect(clients.length).toBeGreaterThan(0);
+    for (const [id, r] of clients) {
+      const p = (r.Properties ?? {}) as { AccessTokenValidity?: number; RefreshTokenValidity?: number; TokenValidityUnits?: { AccessToken?: string; RefreshToken?: string } };
+      const ms = (value: number | undefined, unit: string | undefined) => (value ?? NaN) * (UNIT_MS[unit ?? ""] ?? NaN);
+      expect(ms(p.AccessTokenValidity, p.TokenValidityUnits?.AccessToken), `${id} の access token`).toBe(ACCESS_TOKEN_LIFETIME_MS);
+      expect(ms(p.RefreshTokenValidity, p.TokenValidityUnits?.RefreshToken), `${id} の refresh token`).toBe(REFRESH_TOKEN_LIFETIME_MS);
+    }
   });
 });

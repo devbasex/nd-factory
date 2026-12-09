@@ -1,3 +1,4 @@
+import { IDEMPOTENCY_TTL_SECONDS } from "@nd-factory/contracts/operation";
 import { createHash, randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import type { AuthSetup, DelegationRecord, Principal } from "../src/auth/authenticate.ts";
@@ -5,7 +6,8 @@ import type { ScopeReader } from "../src/authorize.ts";
 import { createClock } from "../src/clock.ts";
 import { cond, putIfAbsent, replaceIfVersion, type TransactItem } from "../src/conditional-write.ts";
 import type { StoredRow } from "../src/db.ts";
-import { DISPATCH_REBUILD_LIMIT, DISPATCH_RESERVE_MS, DISPATCH_SUMMARY_MS, dispatch, readHttpCall, type DispatchDeps, type DispatchResult, type Handler, type HttpEvent, type OperationCall } from "../src/dispatch/dispatch.ts";
+import { DISPATCH_REBUILD_LIMIT, DISPATCH_RESERVE_MS, DISPATCH_SUMMARY_MS, dispatch, readHttpCall, type DispatchDeps, type DispatchResult, type Handler, type HttpEvent, type OperationCall, type RequesterVerdict } from "../src/dispatch/dispatch.ts";
+import { IDEMPOTENCY_LEASE_MS, type ItemResult } from "../src/idempotency.ts";
 import { createLogger } from "../src/log.ts";
 import { DISPATCH_OPERATIONS, NOTE_INCARNATION, NOTE_KEY, noteHandlers } from "./fixtures/dispatch.ts";
 import { projectsGet } from "./fixtures/operations.ts";
@@ -40,6 +42,11 @@ const BINDING_KEY = { pk: `COGNITO#${SUB}`, sk: "COGNITO" };
 const REVOKED_KEY = { pk: `COGNITO#${SUB}`, sk: `REVOKED#${SESSION}` };
 
 const human: Principal = { kind: "human", userId: OWNER, cognitoSub: SUB, sessionId: SESSION, boundAuthTime: BOUND_AT, authTime: AUTH_TIME };
+// まだ結んでいない人（対応の行を持たない）と、そのセッションの取り消しの行の鍵
+const NEW_SUB = "acme-new";
+const NEW_SESSION = "jti-new";
+const newcomer: Principal = { kind: "newcomer", login: { cognitoSub: NEW_SUB, username: NEW_SUB, sessionId: NEW_SESSION, idp: "google", subject: "s", authTime: AUTH_TIME } };
+const NEW_REVOKED_KEY = { pk: `COGNITO#${NEW_SUB}`, sk: `REVOKED#${NEW_SESSION}` };
 const delegate = (operations: "read" | "run" | "manage", projectIds = [P_A]): Principal => ({ kind: "delegation", userId: OWNER, delegationId: DELEGATION, scope: { projectIds, operations }, clientName: "acme-agent" });
 
 const SECRET = randomBytes(32).toString("base64url");
@@ -154,6 +161,8 @@ const guardsOf = (t: readonly TransactItem[]) => t.filter((i) => i.table === "us
 
 const revoke = (table: FakeTable) => table.seed("users", { ...REVOKED_KEY, schema_version: 1, cognito_sub: SUB, session_id: SESSION, revoked_at: "2026-11-21T03:04:00.000Z", expire_at: 1 });
 
+const revokeNewcomer = (table: FakeTable) => table.seed("users", { ...NEW_REVOKED_KEY, schema_version: 1, cognito_sub: NEW_SUB, session_id: NEW_SESSION, revoked_at: "2026-11-21T03:04:00.000Z", expire_at: 1 });
+
 function httpEvent(path: string, body: string | undefined, token: string | null = null, method = "POST"): HttpEvent {
   return {
     rawPath: path,
@@ -161,6 +170,31 @@ function httpEvent(path: string, body: string | undefined, token: string | null 
     body,
     isBase64Encoded: false,
     requestContext: { requestId: "req-1", http: { method } },
+  };
+}
+
+// noteHandlers のうち 1 つの操作のハンドラーだけを差し替えた表
+const withHandler = (operation: string, handler: Handler): Record<string, Handler> => ({ ...noteHandlers, [operation]: handler });
+
+// ハンドラーを包み、呼ばれるたびに note の返す値を控えてから中身を呼ぶ
+function recordingHandler<T>(inner: Handler, note: (...args: Parameters<Handler>) => T): { log: T[]; handler: Handler } {
+  const log: T[] = [];
+  const handler: Handler = async (item, ctx) => {
+    log.push(note(item, ctx));
+    return inner(item, ctx);
+  };
+  return { log, handler };
+}
+
+// 表の get を包み、読む前に before を挟む（before が投げれば、その読みは失敗する）
+type DbGet = DispatchDeps["db"]["get"];
+function tappedGet(db: DispatchDeps["db"], before: (...args: Parameters<DbGet>) => void): DispatchDeps["db"] {
+  return {
+    ...db,
+    get: async (table, key, consistent) => {
+      before(table, key, consistent);
+      return db.get(table, key, consistent);
+    },
   };
 }
 
@@ -211,7 +245,7 @@ describe("dispatch: 書く要素と記録（I9・受け入れ条件 4）", () =>
       // 既にある記録の行の上書き（replaceIfVersion は組む時点で記録の表を拒むため、件を手で組む）
       writes: [{ table: "audit", op: "put", key: { pk: `PROJECT#${P_A}`, sk: "x" }, item: { pk: `PROJECT#${P_A}`, sk: "x", schema_version: 1, result: "ok" }, condition: cond.exists("pk"), onConflict: "fail" }],
     });
-    const { table, deps } = setup({ handlers: { ...noteHandlers, "notes.rename": tamper } });
+    const { table, deps } = setup({ handlers: withHandler("notes.rename", tamper) });
     const result = await dispatch(call("notes.rename", [{ project_id: P_A, title: "x", version: 1 }]), deps);
     expect(result).toEqual(problem(503, "unavailable"));
     expect(table.transactions.every((t) => t.every((i) => i.table === "audit" && i.op === "put"))).toBe(true);
@@ -237,7 +271,7 @@ describe("dispatch: 書く要素と記録（I9・受け入れ条件 4）", () =>
 
   it("ハンドラーの結果が操作の結果の形に合わなければ 503 unavailable で確定しない", async () => {
     const wrong: Handler = async () => ({ result: { ok: true, item: { title: 1 } }, writes: [] });
-    const { table, deps } = setup({ handlers: { ...noteHandlers, "notes.create": wrong } });
+    const { table, deps } = setup({ handlers: withHandler("notes.create", wrong) });
     await expect(dispatch(call("notes.create", [{ project_id: P_A, title: "x", idempotency_key: IDEM_1 }]), deps)).resolves.toEqual(problem(503, "unavailable"));
     expect(elementRows(table)).toHaveLength(0);
   });
@@ -252,13 +286,18 @@ describe("dispatch: 人の書き込みの要求元の照らし", () => {
     expect(revoked).toMatchObject({ key: REVOKED_KEY, onConflict: "state_mismatch", condition: { kind: "not_exists", path: "pk" } });
   });
 
-  it("委任の書き込み・読む操作・sessions.delete・まだ結んでいない人の sessions.create には足さない", async () => {
+  it("委任の書き込み・読む操作・sessions.delete には足さない", async () => {
     const { table, deps } = setup();
     await dispatch(call("notes.create", [{ project_id: P_A, title: "d", idempotency_key: IDEM_1 }], { principal: delegate("run") }), deps);
     await dispatch(call("sessions.delete", [{}]), deps);
-    await dispatch(call("sessions.create", [{ idempotency_key: IDEM_2 }], { principal: { kind: "newcomer", login: { cognitoSub: "acme-new", username: "acme-new", sessionId: "jti-new", idp: "google", subject: "s", authTime: AUTH_TIME } } }), deps);
     await dispatch(call("notes.get", [{ project_id: P_A }]), deps);
     expect(table.transactions.flatMap(guardsOf)).toEqual([]);
+  });
+
+  it("まだ結んでいない人の sessions.create には、取り消しの行が無いことの 1 件だけを足す", async () => {
+    const { table, deps } = setup();
+    await dispatch(call("sessions.create", [{ idempotency_key: IDEM_1 }], { principal: newcomer }), deps);
+    expect(table.transactions.flatMap(guardsOf)).toEqual([{ table: "users", op: "check", key: NEW_REVOKED_KEY, condition: { kind: "not_exists", path: "pk" }, onConflict: "state_mismatch" }]);
   });
 
   it("既にある利用者の sessions.create は、記録と冪等の鍵の済みの行だけの書き込みにも足す", async () => {
@@ -274,7 +313,7 @@ describe("dispatch: 人の書き込みの要求元の照らし", () => {
       revoke(table);
       return noteHandlers["notes.rename"]!(item, ctx);
     };
-    const result = await dispatch(call("notes.rename", [{ project_id: P_A, title: "after", version: 1 }], viaToken(HUMAN_TOKEN)), { ...deps, handlers: { ...noteHandlers, "notes.rename": racing } });
+    const result = await dispatch(call("notes.rename", [{ project_id: P_A, title: "after", version: 1 }], viaToken(HUMAN_TOKEN)), { ...deps, handlers: withHandler("notes.rename", racing) });
     expect(itemsOf(result)).toEqual([{ ok: false, status: 409, reason: "state_mismatch" }]);
     expect(table.row("sprints", NOTE_KEY(P_A))).toMatchObject({ title: "before" });
   });
@@ -300,7 +339,7 @@ describe("dispatch: 人の書き込みの要求元の照らし", () => {
         { project_id: P_A, title: "one", idempotency_key: IDEM_1 },
         { project_id: P_A, title: "two", idempotency_key: IDEM_2 },
       ]),
-      { ...deps, handlers: { ...noteHandlers, "notes.create": second } },
+      { ...deps, handlers: withHandler("notes.create", second) },
     );
     expect(itemsOf(result)).toEqual([
       { ok: true, item: { title: "one" } },
@@ -339,6 +378,113 @@ describe("dispatch: 人の書き込みの要求元の照らし", () => {
       { ok: false, status: 409, reason: "state_mismatch" },
     ]);
     expect(ng.table.rows("sprints")).toHaveLength(0);
+  });
+});
+
+describe("dispatch: サインアウトしたセッションの初めてのサインイン（#107）", () => {
+  const ITEM = { idempotency_key: IDEM_1 };
+  const NEW_BINDING_KEY = { pk: `COGNITO#${NEW_SUB}`, sk: "COGNITO" };
+  const UNIQUE_KEY = { pk: "LOGIN#google#s", sk: "LOGIN" };
+  const row = (key: { pk: string; sk: string }, extra: Record<string, unknown>) => ({ ...key, schema_version: 1, version: 1, ...extra });
+  const put = (key: { pk: string; sk: string }, extra: Record<string, unknown>): TransactItem => ({ table: "users", op: "put", key, item: row(key, extra), condition: cond.notExists("pk"), onConflict: "state_mismatch" });
+  const signedIn: ItemResult = { ok: true, item: { user_id: CREATED } };
+
+  // 認証を通った後、ハンドラーが書き込みを組んでいる間にサインアウトが確定する形
+  const signingOut =
+    (table: () => FakeTable, writes: readonly TransactItem[]): Handler =>
+    async () => {
+      revokeNewcomer(table());
+      return { result: signedIn, writes, createdUserId: CREATED };
+    };
+
+  it("初めてのサインインは、認証の後にセッションが取り消されたら何も書かず 409 state_mismatch", async () => {
+    const writes = [put(UNIQUE_KEY, { user_id: CREATED, cognito_sub: NEW_SUB }), put(NEW_BINDING_KEY, { user_id: CREATED, cognito_sub: NEW_SUB })];
+    const s: Setup = setup({ handlers: withHandler("sessions.create", signingOut(() => s.table, writes)) });
+    const result = await dispatch(call("sessions.create", [ITEM], { principal: newcomer }), s.deps);
+    expect(itemsOf(result)).toEqual([{ ok: false, status: 409, reason: "state_mismatch" }]);
+    expect(s.table.row("users", UNIQUE_KEY)).toBeUndefined();
+    expect(s.table.row("users", NEW_BINDING_KEY)).toBeUndefined();
+    expect(elementRows(s.table)).toEqual([]);
+  });
+
+  it("ログインの付け替えは、認証の後にセッションが取り消されたら結び付きを書き換えず 409 state_mismatch", async () => {
+    const before = row(UNIQUE_KEY, { user_id: CREATED, cognito_sub: "acme-old" });
+    const relink: TransactItem = { table: "users", op: "put", key: UNIQUE_KEY, item: { ...before, version: 2, cognito_sub: NEW_SUB }, condition: cond.eq("cognito_sub", "acme-old"), onConflict: "state_mismatch" };
+    const s: Setup = setup({ handlers: withHandler("sessions.create", signingOut(() => s.table, [relink, put(NEW_BINDING_KEY, { user_id: CREATED, cognito_sub: NEW_SUB })])) });
+    s.table.seed("users", before);
+    const result = await dispatch(call("sessions.create", [ITEM], { principal: newcomer }), s.deps);
+    expect(itemsOf(result)).toEqual([{ ok: false, status: 409, reason: "state_mismatch" }]);
+    expect(s.table.row("users", UNIQUE_KEY)).toMatchObject({ cognito_sub: "acme-old", version: 1 });
+    expect(s.table.row("users", NEW_BINDING_KEY)).toBeUndefined();
+  });
+
+  it("取り消しの行が無ければ、対応の行を持たないまだ結んでいない人の確定は通る", async () => {
+    const create: Handler = async () => ({ result: signedIn, writes: [put(NEW_BINDING_KEY, { user_id: CREATED, cognito_sub: NEW_SUB })], createdUserId: CREATED });
+    const { table, deps } = setup({ handlers: withHandler("sessions.create", create) });
+    const result = await dispatch(call("sessions.create", [ITEM], { principal: newcomer }), deps);
+    expect(itemsOf(result)).toEqual([signedIn]);
+    expect(table.row("users", NEW_BINDING_KEY)).toMatchObject({ user_id: CREATED });
+  });
+
+  const REVOKED_ITEM: ItemResult = { ok: false, status: 409, reason: "state_mismatch" };
+
+  // sessions.create を 1 回目まで通し、同じ冪等キーで送り直せる形にする
+  async function sentOnce(principal: Principal, handler: Handler = noteHandlers["sessions.create"]!) {
+    const { log: calls, handler: counted } = recordingHandler(handler, (item) => item);
+    const s = setup({ handlers: withHandler("sessions.create", counted) });
+    const send = (deps: DispatchDeps = s.deps) => dispatch(call("sessions.create", [ITEM], { principal }), deps);
+    const first = await send();
+    return { ...s, calls, send, first };
+  }
+
+  const subjects = [
+    ["まだ結んでいない人", newcomer, revokeNewcomer, NEW_REVOKED_KEY],
+    ["人", human, revoke, REVOKED_KEY],
+  ] as const;
+
+  it.each(subjects)("%sの送り直しは、取り消しの行が無ければハンドラーを呼ばずに 1 回目の結果を返す", async (_, principal) => {
+    const s = await sentOnce(principal);
+    expect(itemsOf(s.first)).toMatchObject([{ ok: true }]);
+    await expect(s.send()).resolves.toEqual(s.first);
+    expect(s.calls).toHaveLength(1);
+  });
+
+  it.each(subjects)("%sの送り直しは、サインアウトの後は保存済みの成功を返さず 409 state_mismatch（取り消しの行を強整合で読む）", async (_, principal, signOut, revokedKey) => {
+    const s = await sentOnce(principal);
+    signOut(s.table);
+    const reads: unknown[] = [];
+    const db = tappedGet(s.deps.db, (table, key, consistent) => {
+      if (table === "users") reads.push([key, consistent]);
+    });
+    expect(itemsOf(await s.send({ ...s.deps, db }))).toEqual([REVOKED_ITEM]);
+    expect(reads).toContainEqual([revokedKey, true]);
+    expect(s.calls).toHaveLength(1);
+  });
+
+  it("取り消しの行を読めない送り直しは、保存済みの成功を返さず要求全体の 503 unavailable", async () => {
+    const s = await sentOnce(newcomer);
+    const db = tappedGet(s.deps.db, (_table, key) => {
+      if (key.sk === NEW_REVOKED_KEY.sk) throw new Error("unavailable");
+    });
+    await expect(s.send({ ...s.deps, db })).resolves.toEqual(problem(503, "unavailable"));
+    expect(s.lines.map((l) => JSON.parse(l))).toContainEqual(expect.objectContaining({ level: "error", msg: "取り消しの行を読めない", error: "Error" }));
+    // 何も書いていないため、同じ冪等キーで送り直せる
+    await expect(s.send()).resolves.toEqual(s.first);
+  });
+
+  it("保存済みの失敗は、取り消しの行を読まずに 1 回目の結果のまま返す", async () => {
+    const conflicting: Handler = async () => ({ result: { ok: false, status: 409, reason: "state_mismatch", fields: ["/0"] }, writes: [] });
+    const s = await sentOnce(newcomer, conflicting);
+    revokeNewcomer(s.table);
+    await expect(s.send()).resolves.toEqual(s.first);
+  });
+
+  it("sessions.create のほかの操作の送り直しは、サインアウトの後も保存済みの成功を返す", async () => {
+    const { table, deps } = setup();
+    const item = { project_id: P_A, title: "one", idempotency_key: IDEM_1 };
+    const first = await dispatch(call("notes.create", [item]), deps);
+    revoke(table);
+    await expect(dispatch(call("notes.create", [item]), deps)).resolves.toEqual(first);
   });
 });
 
@@ -440,7 +586,7 @@ describe("dispatch: 認証と要求全体の拒み", () => {
       called = true;
       return { result: { ok: true, item: {} }, writes: [] };
     };
-    const { deps } = setup({ handlers: { ...noteHandlers, "notes.purge": purge } });
+    const { deps } = setup({ handlers: withHandler("notes.purge", purge) });
     const result = await dispatch(call("notes.purge", [{ project_id: P_A }], viaToken(DELEGATION_TOKEN, "api")), deps);
     expect(result).toEqual(problem(403, "human_only"));
     expect(called).toBe(false);
@@ -506,7 +652,7 @@ describe("dispatch: 要素ごとの判定", () => {
       if ((item as { title: string }).title === "boom") throw new TypeError("bug");
       return noteHandlers["notes.create"]!(item, ctx);
     };
-    const { table, deps, lines } = setup({ handlers: { ...noteHandlers, "notes.create": failing } });
+    const { table, deps, lines } = setup({ handlers: withHandler("notes.create", failing) });
     const result = await dispatch(
       call("notes.create", [
         { project_id: P_A, title: "ok", idempotency_key: IDEM_1 },
@@ -540,8 +686,7 @@ describe("dispatch: 要素ごとの判定", () => {
 
   it("まだ結んでいない人が利用者を作った要素と要約は、作った利用者の人の主体で記録する", async () => {
     const create: Handler = async () => ({ result: { ok: true, item: { user_id: CREATED } }, writes: [], createdUserId: CREATED });
-    const { table, deps } = setup({ handlers: { ...noteHandlers, "sessions.create": create } });
-    const newcomer: Principal = { kind: "newcomer", login: { cognitoSub: "acme-new", username: "acme-new", sessionId: "jti-new", idp: "google", subject: "s", authTime: AUTH_TIME } };
+    const { table, deps } = setup({ handlers: withHandler("sessions.create", create) });
     await dispatch(call("sessions.create", [{ idempotency_key: IDEM_1 }], { principal: newcomer }), deps);
     expect(auditRows(table).map((r) => [r["pk"], (r["actor"] as Record<string, unknown>)["kind"]])).toEqual([
       [`USER#${CREATED}`, "human"],
@@ -595,7 +740,7 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
       called.push("cognito");
       return noteHandlers["logins.delete"]!(item, ctx);
     };
-    const handlers = { ...noteHandlers, "logins.delete": external };
+    const handlers = withHandler("logins.delete", external);
     const ok = await dispatch(call("logins.delete", [{ cognito_sub: OTHER_SUB, idempotency_key: IDEM_1 }]), { ...deps, handlers });
     expect(itemsOf(ok)).toEqual([{ ok: true, item: { cognito_sub: OTHER_SUB } }]);
     expect(called).toEqual(["cognito"]);
@@ -609,7 +754,7 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
     };
     table.seed("users", bindingRow(OTHER_SUB));
     const before = table.transactions.length;
-    const ng = await dispatch(call("logins.delete", [{ cognito_sub: OTHER_SUB, idempotency_key: IDEM_2 }]), { ...deps, handlers: { ...noteHandlers, "logins.delete": ignoring } });
+    const ng = await dispatch(call("logins.delete", [{ cognito_sub: OTHER_SUB, idempotency_key: IDEM_2 }]), { ...deps, handlers: withHandler("logins.delete", ignoring) });
     expect(itemsOf(ng)).toEqual([{ ok: false, status: 409, reason: "state_mismatch" }]);
     expect(table.row("users", { pk: `COGNITO#${OTHER_SUB}`, sk: "COGNITO" })).toBeDefined();
     expect(table.transactions.slice(before).filter((t) => t.some((i) => i.table === "users" && i.op !== "check"))).toEqual([]);
@@ -624,7 +769,7 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
     });
     const a = setup();
     a.table.seed("users", { ...userKey, schema_version: 1, version: 1, login_count: 1 });
-    const handlers = { ...noteHandlers, "logins.delete": lastLogin };
+    const handlers = withHandler("logins.delete", lastLogin);
     const one = await dispatch(call("logins.delete", [{ cognito_sub: OTHER_SUB, idempotency_key: IDEM_1 }]), { ...a.deps, handlers });
     expect(one).toEqual({ kind: "items", items: [{ ok: false, status: 409, reason: "last_login" }] });
 
@@ -637,7 +782,7 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
 
   it("操作の契約に無い外れたときの結果は 503 unavailable", async () => {
     const wrong: Handler = async (item, ctx) => ({ ...(await noteHandlers["notes.create"]!(item, ctx)), conflicts: [{ result: { ok: false, status: 409, reason: "last_login" } }] });
-    const { deps } = setup({ handlers: { ...noteHandlers, "notes.create": wrong } });
+    const { deps } = setup({ handlers: withHandler("notes.create", wrong) });
     await expect(dispatch(call("notes.create", [{ project_id: P_A, title: "x", idempotency_key: IDEM_1 }]), deps)).resolves.toEqual(problem(503, "unavailable"));
   });
 
@@ -647,7 +792,7 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
       const out = await noteHandlers["notes.import"]!(item, ctx);
       return { ...out, writes: [{ table: "projects", op: "check", key: projectRow, condition: cond.eq("state", "active"), onConflict: "state_mismatch" }, ...out.writes] };
     };
-    const handlers = { ...noteHandlers, "notes.import": withProject };
+    const handlers = withHandler("notes.import", withProject);
     const items = [
       { project_id: P_A, title: "one" },
       { project_id: P_A, title: "two" },
@@ -723,7 +868,7 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
         conflicts: [{ existing: (row) => ({ ok: true, item: { title: String(row?.["title"]) } }) }],
       };
     };
-    const { table, deps } = setup({ handlers: { ...noteHandlers, "notes.create": event } });
+    const { table, deps } = setup({ handlers: withHandler("notes.create", event) });
     table.seed("sprints", { ...eventKey, schema_version: 1, version: 1, title: "stored" });
     table.seed("sprints", { ...NOTE_KEY(P_A), schema_version: 1, version: 1, title: "before" });
     const result = await dispatch(call("notes.create", [{ project_id: P_A, title: "again", idempotency_key: IDEM_1 }]), deps);
@@ -752,7 +897,7 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
         conflicts: [{ existing: (row) => ({ ok: true, item: { title: String(row?.["title"]) } }) }],
       };
     };
-    const { table, deps } = setup({ handlers: { ...noteHandlers, "notes.create": event } });
+    const { table, deps } = setup({ handlers: withHandler("notes.create", event) });
     // 先に確定した要求が事象を足し、付随する行の版も進めた
     table.seed("sprints", { ...eventKey, schema_version: 1, version: 1, title: "stored" });
     table.seed("sprints", { ...NOTE_KEY(P_A), schema_version: 1, version: 2, title: "stored" });
@@ -768,7 +913,7 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
       writes: [putIfAbsent({ table: "sprints", item: { ...eventKey, schema_version: 1, version: 1, title: "x" }, onConflict: "return_existing" })],
       conflicts: [{ existing: (row) => ({ ok: true, item: { title: String(row?.["title"]) } }) }],
     });
-    const { table, deps } = setup({ handlers: { ...noteHandlers, "notes.create": event } });
+    const { table, deps } = setup({ handlers: withHandler("notes.create", event) });
     table.seed("sprints", { ...eventKey, schema_version: 1, version: 1, title: "stored" });
     revoke(table);
     const result = await dispatch(call("notes.create", [{ project_id: P_A, title: "again", idempotency_key: IDEM_1 }]), deps);
@@ -816,6 +961,177 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
   });
 });
 
+describe("dispatch: 要求元の照合と一緒に打つ件（解除の予約、#106）", () => {
+  const RESERVATION_KEY = { pk: `USER#${OWNER}`, sk: "LOGIN_DELETE" };
+  const MINE = "00000000-0000-7000-8000-000000000001";
+  const OTHER = "00000000-0000-7000-8000-000000000002";
+  const LEASE_KEY = IDEM_1;
+  const BEFORE_NOW = "2026-11-21T03:04:04.000Z";
+  const AFTER_NOW = "2026-11-21T03:04:06.000Z";
+  const NOW_ISO = new Date(NOW).toISOString();
+
+  const reservationRow = (attemptId: string, leaseUntil: string) => ({ ...RESERVATION_KEY, schema_version: 1, version: 1, attempt_id: attemptId, lease_key: LEASE_KEY, lease_until: leaseUntil });
+  // 予約を取る件（行が無いときだけ）
+  const reserve: TransactItem = { table: "users", op: "put", key: RESERVATION_KEY, item: reservationRow(MINE, AFTER_NOW), condition: cond.notExists("pk"), onConflict: "state_mismatch" };
+  // 別の実行がリースを引き継ぐ件（期限の後だけ）
+  const takeOver: TransactItem = { table: "users", op: "update", key: RESERVATION_KEY, update: [{ kind: "set", path: "attempt_id", value: MINE }], condition: cond.lt("lease_until", NOW_ISO), onConflict: "state_mismatch" };
+  // 同じ実行がリースを延長する件（attempt_id が同じときだけ）
+  const extend: TransactItem = { table: "users", op: "update", key: RESERVATION_KEY, update: [{ kind: "set", path: "lease_until", value: "2026-11-21T03:11:15.000Z" }], condition: cond.eq("attempt_id", MINE), onConflict: "state_mismatch" };
+
+  // logins.delete のハンドラーの代わりに、渡した件で照合して結果を控える
+  async function reserving(s: Setup, writes: readonly TransactItem[], over: Partial<OperationCall> = {}) {
+    const verdicts: RequesterVerdict[] = [];
+    const handler: Handler = async (item, ctx) => {
+      verdicts.push(await ctx.checkRequester(writes));
+      return { result: { ok: true, item: { cognito_sub: (item as { cognito_sub: string }).cognito_sub } }, writes: [] };
+    };
+    const result = await dispatch(call("logins.delete", [{ cognito_sub: OTHER_SUB, idempotency_key: IDEM_1 }], over), { ...s.deps, handlers: withHandler("logins.delete", handler) });
+    return { result, verdicts };
+  }
+
+  const ok = [{ ok: true, item: { cognito_sub: OTHER_SUB } }];
+  const isReservation = (i: TransactItem) => i.key.pk === RESERVATION_KEY.pk && i.key.sk === RESERVATION_KEY.sk;
+  const reservationTransaction = (table: FakeTable) => table.transactions.find((t) => t.some(isReservation)) ?? [];
+
+  it("要求元の 2 件と予約の件を 1 つのトランザクションで打ち、committed を返す", async () => {
+    const s = setup();
+    const { result, verdicts } = await reserving(s, [reserve]);
+    expect(verdicts).toEqual([{ kind: "committed" }]);
+    expect(itemsOf(result)).toEqual(ok);
+    expect(shapeOf(reservationTransaction(s.table))).toEqual(["users:put", "users:check", "users:check"]);
+    expect(s.table.row("users", RESERVATION_KEY)).toMatchObject({ attempt_id: MINE });
+  });
+
+  it("予約の行が先にあれば、write_failed と件の番号を返して何も書かず、要素を state_mismatch にしない", async () => {
+    const s = setup();
+    s.table.seed("users", reservationRow(OTHER, AFTER_NOW));
+    const spare: TransactItem = { table: "users", op: "put", key: { pk: `USER#${OWNER}`, sk: "SPARE" }, item: { pk: `USER#${OWNER}`, sk: "SPARE", schema_version: 1 }, condition: cond.notExists("pk"), onConflict: "state_mismatch" };
+    const { result, verdicts } = await reserving(s, [spare, reserve]);
+    expect(verdicts).toEqual([{ kind: "write_failed", failed: [1] }]);
+    expect(itemsOf(result)).toEqual(ok);
+    expect(s.table.row("users", spare.key)).toBeUndefined();
+    expect(s.table.row("users", RESERVATION_KEY)).toEqual(reservationRow(OTHER, AFTER_NOW));
+  });
+
+  it("条件を満たさなかった件の番号は小さい順に返す", async () => {
+    const s = setup();
+    s.table.seed("users", reservationRow(OTHER, AFTER_NOW));
+    const missing: TransactItem = { table: "users", op: "check", key: { pk: `USER#${OWNER}`, sk: "NONE" }, condition: cond.exists("pk"), onConflict: "state_mismatch" };
+    const { verdicts } = await reserving(s, [reserve, missing]);
+    expect(verdicts).toEqual([{ kind: "write_failed", failed: [0, 1] }]);
+  });
+
+  it("要求元の照合に失敗したら、予約を書かずに requester_failed を返し、要素は 409 state_mismatch", async () => {
+    const s = setup();
+    revoke(s.table);
+    const { result, verdicts } = await reserving(s, [reserve]);
+    expect(verdicts).toEqual([{ kind: "requester_failed" }]);
+    expect(itemsOf(result)).toEqual([{ ok: false, status: 409, reason: "state_mismatch" }]);
+    expect(s.table.row("users", RESERVATION_KEY)).toBeUndefined();
+  });
+
+  it("要求元と予約の両方の条件を満たさないときは requester_failed", async () => {
+    const s = setup();
+    revoke(s.table);
+    s.table.seed("users", reservationRow(OTHER, AFTER_NOW));
+    const { verdicts } = await reserving(s, [reserve]);
+    expect(verdicts).toEqual([{ kind: "requester_failed" }]);
+  });
+
+  it("要求元の対応の行と同じ行を指す件は 1 件にまとめ、まとめた件が失敗したら requester_failed", async () => {
+    const unbind: TransactItem = { table: "users", op: "delete", key: BINDING_KEY, condition: cond.exists("pk"), onConflict: "state_mismatch" };
+    const s = setup();
+    const { verdicts } = await reserving(s, [reserve, unbind]);
+    expect(verdicts).toEqual([{ kind: "committed" }]);
+    expect(shapeOf(reservationTransaction(s.table))).toEqual(["users:put", "users:delete", "users:check"]);
+    expect(s.table.row("users", BINDING_KEY)).toBeUndefined();
+
+    // 渡した件の側の条件だけが外れても、まとめた件は要求元の条件を含むため requester_failed
+    const t = setup();
+    const never: TransactItem = { table: "users", op: "check", key: BINDING_KEY, condition: cond.eq("user_id", CREATED), onConflict: "state_mismatch" };
+    const merged = await reserving(t, [never, reserve]);
+    expect(merged.verdicts).toEqual([{ kind: "requester_failed" }]);
+    expect(t.table.row("users", RESERVATION_KEY)).toBeUndefined();
+
+    // 要求元の条件の側が外れても、渡した書き込みは打たれない
+    const u = setup();
+    u.table.seed("users", bindingRow(SUB, CREATED));
+    const stale = await reserving(u, [unbind]);
+    expect(stale.verdicts).toEqual([{ kind: "requester_failed" }]);
+    expect(u.table.row("users", BINDING_KEY)).toBeDefined();
+  });
+
+  it("別の実行がリースを引き継ぐ件は、lease_until の前なら条件を満たさず、後なら通る", async () => {
+    const early = setup();
+    early.table.seed("users", reservationRow(OTHER, AFTER_NOW));
+    expect((await reserving(early, [takeOver])).verdicts).toEqual([{ kind: "write_failed", failed: [0] }]);
+    expect(early.table.row("users", RESERVATION_KEY)).toMatchObject({ attempt_id: OTHER });
+
+    const late = setup();
+    late.table.seed("users", reservationRow(OTHER, BEFORE_NOW));
+    expect((await reserving(late, [takeOver])).verdicts).toEqual([{ kind: "committed" }]);
+    expect(late.table.row("users", RESERVATION_KEY)).toMatchObject({ attempt_id: MINE });
+  });
+
+  it("同じ実行がリースを延長する件は期限の前でも通り、attempt_id が違えば冪等キーが同じでも条件を満たさない", async () => {
+    const same = setup();
+    same.table.seed("users", reservationRow(MINE, AFTER_NOW));
+    expect((await reserving(same, [extend])).verdicts).toEqual([{ kind: "committed" }]);
+
+    const different = setup();
+    different.table.seed("users", reservationRow(OTHER, AFTER_NOW));
+    expect((await reserving(different, [extend])).verdicts).toEqual([{ kind: "write_failed", failed: [0] }]);
+    expect(different.table.row("users", RESERVATION_KEY)).toMatchObject({ lease_key: IDEM_1, lease_until: AFTER_NOW });
+  });
+
+  it("トランザクションが確定した後に応答を失うと、ハンドラーが例外を握っても 503 で止まり、予約の行は残る", async () => {
+    const s = setup();
+    const { transactWrite } = s.table.db;
+    const db = {
+      ...s.table.db,
+      async transactWrite(items: readonly TransactItem[]) {
+        await transactWrite(items);
+        if (items.some(isReservation)) throw Object.assign(new Error("socket hang up"), { name: "TimeoutError" });
+      },
+    };
+    const swallowing: Handler = async (item, ctx) => {
+      await ctx.checkRequester([reserve]).catch(() => undefined);
+      return noteHandlers["logins.delete"]!(item, ctx);
+    };
+    const result = await dispatch(call("logins.delete", [{ cognito_sub: OTHER_SUB, idempotency_key: IDEM_1 }]), { ...s.deps, db, handlers: withHandler("logins.delete", swallowing) });
+    expect(result).toEqual(problem(503, "unavailable"));
+    expect(s.table.row("users", RESERVATION_KEY)).toMatchObject({ attempt_id: MINE });
+    expect(s.table.row("users", { pk: `COGNITO#${OTHER_SUB}`, sk: "COGNITO" })).toBeDefined();
+  });
+
+  it("渡した件どうしが同じ行を指す組み方の誤りは、何も書かず 503 unavailable", async () => {
+    const s = setup();
+    const swallowing: Handler = async (item, ctx) => {
+      await ctx.checkRequester([reserve, reserve]).catch(() => undefined);
+      return noteHandlers["logins.delete"]!(item, ctx);
+    };
+    const result = await dispatch(call("logins.delete", [{ cognito_sub: OTHER_SUB, idempotency_key: IDEM_1 }]), { ...s.deps, handlers: withHandler("logins.delete", swallowing) });
+    expect(result).toEqual(problem(503, "unavailable"));
+    expect(s.table.row("users", RESERVATION_KEY)).toBeUndefined();
+  });
+
+  it("要求元の件が無い主体では渡した件だけを打ち、渡す件も無ければ打たずに committed", async () => {
+    const seen: RequesterVerdict[] = [];
+    const note: Handler = async (item, ctx) => {
+      const writes = (item as { title: string }).title === "empty" ? [] : [reserve];
+      seen.push(await ctx.checkRequester(writes));
+      return { result: { ok: false, status: 409, reason: "state_mismatch" }, writes: [] };
+    };
+    const s = setup({ handlers: withHandler("notes.create", note) });
+    const items = (title: string, key: string) => [{ project_id: P_A, title, idempotency_key: key }];
+    await dispatch(call("notes.create", items("empty", IDEM_1), { principal: delegate("manage"), channel: "api" }), s.deps);
+    expect(s.table.transactions.filter((t) => t.some((i) => i.table === "users"))).toEqual([]);
+    await dispatch(call("notes.create", items("full", IDEM_2), { principal: delegate("manage"), channel: "api" }), s.deps);
+    expect(seen).toEqual([{ kind: "committed" }, { kind: "committed" }]);
+    expect(s.table.transactions.filter((t) => t.some((i) => i.table === "users")).map(shapeOf)).toEqual([["users:put"]]);
+  });
+});
+
 // 組み直しの作り物: 数の行を強い整合で読み、1 足した行全体を読んだ version と incarnation を条件に rebuild で置き換えるハンドラー。
 // raceOn(n) が真の呼び出し（1 から数える）では、読んだ後に並んだ書き手が同じ行へ 1 足して確定したことにする
 const counterKey = (name: string) => ({ pk: `PROJECT#${P_A}`, sk: `COUNTER#${name}` });
@@ -853,7 +1169,7 @@ describe("dispatch: 組み直し（rebuild）", () => {
     const { table, deps } = setup();
     table.seed("sprints", counterRow("a", 5, 1));
     const { calls, handler } = counting(table, (n) => n === 1);
-    const result = await dispatch(call("notes.create", [{ project_id: P_A, title: "a", idempotency_key: IDEM_1 }]), { ...deps, handlers: { ...noteHandlers, "notes.create": handler } });
+    const result = await dispatch(call("notes.create", [{ project_id: P_A, title: "a", idempotency_key: IDEM_1 }]), { ...deps, handlers: withHandler("notes.create", handler) });
     expect(itemsOf(result)).toEqual([{ ok: true, item: { title: "a" } }]);
     expect(calls).toEqual(["a", "a"]);
     // 並んだ書き手の 1 と、読み直した行に足した 1
@@ -869,14 +1185,14 @@ describe("dispatch: 組み直し（rebuild）", () => {
     const ok = setup();
     ok.table.seed("sprints", counterRow("a", 0, 1));
     const last = counting(ok.table, (n) => n <= DISPATCH_REBUILD_LIMIT);
-    const done = await dispatch(call("notes.create", [{ project_id: P_A, title: "a", idempotency_key: IDEM_1 }]), { ...ok.deps, handlers: { ...noteHandlers, "notes.create": last.handler } });
+    const done = await dispatch(call("notes.create", [{ project_id: P_A, title: "a", idempotency_key: IDEM_1 }]), { ...ok.deps, handlers: withHandler("notes.create", last.handler) });
     expect(itemsOf(done)).toEqual([{ ok: true, item: { title: "a" } }]);
     expect(last.calls).toHaveLength(DISPATCH_REBUILD_LIMIT + 1);
 
     const ng = setup();
     ng.table.seed("sprints", counterRow("a", 0, 1));
     const always = counting(ng.table, () => true);
-    const result = await dispatch(call("notes.create", [{ project_id: P_A, title: "a", idempotency_key: IDEM_1 }]), { ...ng.deps, handlers: { ...noteHandlers, "notes.create": always.handler } });
+    const result = await dispatch(call("notes.create", [{ project_id: P_A, title: "a", idempotency_key: IDEM_1 }]), { ...ng.deps, handlers: withHandler("notes.create", always.handler) });
     expect(result).toEqual(problem(503, "unavailable"));
     expect(always.calls).toHaveLength(DISPATCH_REBUILD_LIMIT + 1);
     expect(elementRows(ng.table)).toHaveLength(0);
@@ -889,7 +1205,7 @@ describe("dispatch: 組み直し（rebuild）", () => {
     const { calls, handler } = counting(table, () => true);
     const result = await dispatch(call("notes.create", [{ project_id: P_A, title: "a", idempotency_key: IDEM_1 }], { remainingMs: () => (calls.length === 0 ? DISPATCH_RESERVE_MS : DISPATCH_RESERVE_MS - 1) }), {
       ...deps,
-      handlers: { ...noteHandlers, "notes.create": handler },
+      handlers: withHandler("notes.create", handler),
     });
     expect(result).toEqual(problem(503, "unavailable"));
     expect(calls).toEqual(["a"]);
@@ -910,7 +1226,7 @@ describe("dispatch: 組み直し（rebuild）", () => {
       }),
     ];
     const { calls, handler } = counting(table, () => true, stale);
-    const result = await dispatch(call("notes.create", [{ project_id: P_A, title: "a", idempotency_key: IDEM_1 }]), { ...deps, handlers: { ...noteHandlers, "notes.create": handler } });
+    const result = await dispatch(call("notes.create", [{ project_id: P_A, title: "a", idempotency_key: IDEM_1 }]), { ...deps, handlers: withHandler("notes.create", handler) });
     expect(itemsOf(result)).toEqual([{ ok: false, status: 409, reason: "version_mismatch" }]);
     expect(calls).toEqual(["a"]);
   });
@@ -922,7 +1238,7 @@ describe("dispatch: 組み直し（rebuild）", () => {
       revoke(table);
       return true;
     });
-    const result = await dispatch(call("notes.create", [{ project_id: P_A, title: "a", idempotency_key: IDEM_1 }]), { ...deps, handlers: { ...noteHandlers, "notes.create": handler } });
+    const result = await dispatch(call("notes.create", [{ project_id: P_A, title: "a", idempotency_key: IDEM_1 }]), { ...deps, handlers: withHandler("notes.create", handler) });
     expect(itemsOf(result)).toEqual([{ ok: false, status: 409, reason: "state_mismatch" }]);
     expect(calls).toEqual(["a"]);
   });
@@ -936,7 +1252,7 @@ describe("dispatch: 組み直し（rebuild）", () => {
       if (leased !== undefined) table.seed("idempotency", { ...leased, version: Number(leased["version"]) + 1, owner_request_id: "req-other" });
       return true;
     });
-    const result = await dispatch(call("notes.create", [{ project_id: P_A, title: "a", idempotency_key: IDEM_1 }]), { ...deps, handlers: { ...noteHandlers, "notes.create": handler } });
+    const result = await dispatch(call("notes.create", [{ project_id: P_A, title: "a", idempotency_key: IDEM_1 }]), { ...deps, handlers: withHandler("notes.create", handler) });
     expect(itemsOf(result)).toEqual([{ ok: false, status: 409, reason: "in_progress" }]);
     expect(calls).toEqual(["a"]);
   });
@@ -948,7 +1264,7 @@ describe("dispatch: 組み直し（rebuild）", () => {
       table.failNext("invalid_with_conflict");
       return true;
     });
-    const result = await dispatch(call("notes.create", [{ project_id: P_A, title: "a", idempotency_key: IDEM_1 }]), { ...deps, handlers: { ...noteHandlers, "notes.create": handler } });
+    const result = await dispatch(call("notes.create", [{ project_id: P_A, title: "a", idempotency_key: IDEM_1 }]), { ...deps, handlers: withHandler("notes.create", handler) });
     expect(result).toEqual(problem(503, "unavailable"));
     expect(calls).toEqual(["a"]);
     expect(table.row("sprints", counterKey("a"))).toMatchObject({ count: 1, version: 2 });
@@ -959,7 +1275,7 @@ describe("dispatch: 組み直し（rebuild）", () => {
     table.seed("sprints", counterRow("a", 0, 1));
     table.seed("sprints", counterRow("b", 0, 1));
     const { calls, handler } = counting(table, (n, name) => name === "b" && n === 1);
-    const result = await dispatch(call("notes.import", [{ project_id: P_A, title: "a" }, { project_id: P_A, title: "b" }]), { ...deps, handlers: { ...noteHandlers, "notes.import": handler } });
+    const result = await dispatch(call("notes.import", [{ project_id: P_A, title: "a" }, { project_id: P_A, title: "b" }]), { ...deps, handlers: withHandler("notes.import", handler) });
     expect(itemsOf(result)).toEqual([
       { ok: true, item: { title: "a" } },
       { ok: true, item: { title: "b" } },
@@ -1018,7 +1334,7 @@ describe("dispatch: 冪等の鍵の借りの行", () => {
         { project_id: P_A, title: "one", idempotency_key: IDEM_1 },
         { project_id: P_A, title: "two", idempotency_key: IDEM_2 },
       ]),
-      { ...deps, handlers: { ...noteHandlers, "notes.bulk": racing } },
+      { ...deps, handlers: withHandler("notes.bulk", racing) },
     );
     expect(table.rows("idempotency").map((r) => r["owner_request_id"])).toEqual(["req-other", "req-other"]);
   });
@@ -1042,7 +1358,7 @@ describe("dispatch: 要約の行", () => {
       writes: [putIfAbsent({ table: "users", item: { ...userKey, schema_version: 1, version: 1 }, onConflict: "state_mismatch" })],
       createdUserId: CREATED,
     });
-    const { table, deps } = setup({ handlers: { ...noteHandlers, "sessions.create": create } });
+    const { table, deps } = setup({ handlers: withHandler("sessions.create", create) });
     table.seed("users", { ...userKey, schema_version: 1, version: 1 });
     const newcomer: Principal = { kind: "newcomer", login: { cognitoSub: "acme-new", username: "acme-new", sessionId: "jti-new", idp: "google", subject: "s", authTime: AUTH_TIME } };
     const result = await dispatch(call("sessions.create", [{ idempotency_key: IDEM_1 }], { principal: newcomer }), deps);
@@ -1075,8 +1391,212 @@ describe("dispatch: ログ", () => {
     const boom: Handler = async () => {
       throw new RangeError("bug");
     };
-    const { deps, lines } = setup({ handlers: { ...noteHandlers, "notes.get": boom } });
+    const { deps, lines } = setup({ handlers: withHandler("notes.get", boom) });
     await dispatch(call("notes.get", [{ project_id: P_A }]), deps);
     expect(JSON.parse(lines.at(-1) ?? "{}")).toMatchObject({ level: "error", msg: "要求を終えた", status: 503, request_id: "req-1" });
+  });
+});
+
+describe("dispatch: 実行の ID と、結果を確定しない戻り値（#106）", () => {
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+  // ハンドラーの受けた実行の ID を控える（中身は counting か渡したハンドラー）
+  function recording(inner: Handler) {
+    const { log: ids, handler } = recordingHandler(inner, (_item, ctx) => ctx.attemptId);
+    return { ids, handler };
+  }
+
+  it("ハンドラーは UUID の形の attemptId を受け、同じ要求の次のアイテムでは別の値になる", async () => {
+    const s = setup();
+    const { ids, handler } = recording(noteHandlers["notes.create"]!);
+    const items = [
+      { project_id: P_A, title: "a", idempotency_key: IDEM_1 },
+      { project_id: P_A, title: "b", idempotency_key: IDEM_2 },
+    ];
+    await dispatch(call("notes.create", items), { ...s.deps, handlers: withHandler("notes.create", handler) });
+    expect(ids).toHaveLength(2);
+    for (const id of ids) expect(id).toMatch(UUID);
+    expect(ids[0]).not.toBe(ids[1]);
+  });
+
+  it("組み直しの呼び直しでは同じ attemptId を渡す（アイテムごとの操作）", async () => {
+    const s = setup();
+    s.table.seed("sprints", counterRow("a", 5, 1));
+    const counter = counting(s.table, (n) => n === 1);
+    const { ids, handler } = recording(counter.handler);
+    const result = await dispatch(call("notes.create", [{ project_id: P_A, title: "a", idempotency_key: IDEM_1 }]), { ...s.deps, handlers: withHandler("notes.create", handler) });
+    expect(itemsOf(result)).toEqual([{ ok: true, item: { title: "a" } }]);
+    expect(ids).toHaveLength(2);
+    expect(ids[1]).toBe(ids[0]);
+  });
+
+  it("組み直しの呼び直しでは同じ attemptId を渡す（全部か無かの操作）", async () => {
+    const s = setup();
+    s.table.seed("sprints", counterRow("a", 5, 1));
+    s.table.seed("sprints", counterRow("b", 5, 1));
+    const counter = counting(s.table, (n, name) => n === 1 && name === "a");
+    const { log: seen, handler } = recordingHandler(counter.handler, (item, ctx): [string, string] => [(item as { title: string }).title, ctx.attemptId]);
+    const result = await dispatch(call("notes.import", [{ project_id: P_A, title: "a" }, { project_id: P_A, title: "b" }]), { ...s.deps, handlers: withHandler("notes.import", handler) });
+    expect(itemsOf(result)).toEqual([{ ok: true, item: { title: "a" } }, { ok: true, item: { title: "b" } }]);
+    const of = (name: string) => seen.filter(([n]) => n === name).map(([, id]) => id);
+    expect(of("a")).toHaveLength(2);
+    expect(of("a")[1]).toBe(of("a")[0]);
+    expect(of("b")[0]).not.toBe(of("a")[0]);
+  });
+
+  it("unsettled の戻り値は 409 in_progress で、ハンドラーの書き込みも冪等キーの済みの行も書かず、リースの期限の後の送り直しでハンドラーがもう一度呼ばれる", async () => {
+    const s = setup();
+    let now = NOW;
+    const deps = { ...s.deps, clock: createClock(() => now) };
+    let unsettled = true;
+    const ids: string[] = [];
+    const handler: Handler = async (item, ctx) => {
+      ids.push(ctx.attemptId);
+      const title = (item as { title: string }).title;
+      const writes = [putIfAbsent({ table: "sprints", item: { ...NOTE_KEY(P_A), schema_version: 1, title }, onConflict: "state_mismatch" })];
+      // 結果の形に合わない値を置いても、unsettled なら形を照らさない
+      return unsettled ? { result: { ok: true, item: { nope: 1 } }, writes, unsettled: true } : { result: { ok: true, item: { title } }, writes };
+    };
+    const item = { project_id: P_A, title: "a", idempotency_key: IDEM_1 };
+    const first = await dispatch(call("notes.create", [item]), { ...deps, handlers: withHandler("notes.create", handler) });
+    expect(itemsOf(first)).toEqual([{ ok: false, status: 409, reason: "in_progress" }]);
+    expect(stateWrites(s.table)).toEqual([]);
+    expect(elementRows(s.table)).toEqual([]);
+    // 冪等キーのリースは解放せず、済みの行にもしない
+    expect(s.table.rows("idempotency")).toEqual([expect.objectContaining({ state: "leased" })]);
+
+    // リースの期限の前の送り直しは、ハンドラーを呼ばずに 409 in_progress
+    const early = await dispatch(call("notes.create", [item]), { ...deps, handlers: withHandler("notes.create", handler) });
+    expect(itemsOf(early)).toEqual([{ ok: false, status: 409, reason: "in_progress" }]);
+    expect(ids).toHaveLength(1);
+
+    // リースの期限の後の送り直しはハンドラーがもう一度呼ばれ、別の attemptId を受ける
+    now = NOW + IDEMPOTENCY_LEASE_MS + 1;
+    unsettled = false;
+    const late = await dispatch(call("notes.create", [item]), { ...deps, handlers: withHandler("notes.create", handler) });
+    expect(itemsOf(late)).toEqual([{ ok: true, item: { title: "a" } }]);
+    expect(ids).toHaveLength(2);
+    expect(ids[1]).not.toBe(ids[0]);
+    expect(stateWrites(s.table)).toHaveLength(1);
+    expect(s.table.rows("idempotency")).toEqual([expect.objectContaining({ state: "settled" })]);
+  });
+});
+
+describe("dispatch: 結果の照会（result_only、#158）", () => {
+  const ITEM = { cognito_sub: OTHER_SUB, idempotency_key: IDEM_1 };
+  const LOOKUP = { ...ITEM, result_only: true };
+  const SUCCESS = { ok: true, item: { cognito_sub: OTHER_SUB } };
+  const UNKNOWN = { ok: false, status: 409, reason: "result_unknown" };
+  const IN_PROGRESS = { ok: false, status: 409, reason: "in_progress" };
+  const TTL_MS = IDEMPOTENCY_TTL_SECONDS * 1000;
+
+  // 時計を進められる setup。calls はハンドラー（外へ働きかける側）を呼んだ回数を持つ
+  function lookupSetup(inner: Handler = noteHandlers["logins.delete"]!) {
+    const s = setup();
+    const time = { now: NOW };
+    const { log: calls, handler } = recordingHandler(inner, (item) => item);
+    const deps: DispatchDeps = { ...s.deps, clock: createClock(() => time.now), handlers: withHandler("logins.delete", handler) };
+    const send = async (item: unknown) => itemsOf(await dispatch(call("logins.delete", [item]), deps));
+    return { ...s, deps, time, calls, send };
+  }
+
+  // 照会を打ち、状態の行と冪等キーの行を書かず、ハンドラーを呼ばず、要求の要約の行だけを書くことを照らして、アイテムの結果を返す
+  async function lookUp(s: ReturnType<typeof lookupSetup>, item: unknown = LOOKUP) {
+    const state = () => ({ users: s.table.rows("users"), idempotency: s.table.rows("idempotency") });
+    const before = structuredClone(state());
+    const transactions = s.table.transactions.length;
+    const called = s.calls.length;
+    const summaries = summaryRows(s.table).length;
+    const elements = elementRows(s.table).length;
+    const result = await s.send(item);
+    expect(state()).toEqual(before);
+    expect(s.table.transactions.slice(transactions).flat().filter((i) => i.table !== "audit")).toEqual([]);
+    expect(s.calls).toHaveLength(called);
+    expect(summaryRows(s.table)).toHaveLength(summaries + 1);
+    expect(elementRows(s.table)).toHaveLength(elements);
+    return result;
+  }
+
+  it("1 回目の送信はハンドラーを呼んで解除し、項目の有無だけが違う照会は 1 回目の成功を返す", async () => {
+    const s = lookupSetup();
+    expect(await s.send(ITEM)).toEqual([SUCCESS]);
+    expect(s.calls).toHaveLength(1);
+    expect(s.table.row("users", { pk: `COGNITO#${OTHER_SUB}`, sk: "COGNITO" })).toBeUndefined();
+    expect(await lookUp(s)).toEqual([SUCCESS]);
+  });
+
+  it("保存済みのアイテムの失敗は、照会にもその失敗を返す", async () => {
+    const failed = { ok: false, status: 409, reason: "login_delete_in_progress" };
+    const s = lookupSetup(async () => ({ result: failed, writes: [] }));
+    expect(await s.send(ITEM)).toEqual([failed]);
+    expect(await lookUp(s)).toEqual([failed]);
+  });
+
+  it("冪等キーの行が無い照会は 409 result_unknown で、解除を実行せず、要約の行に理由を残す", async () => {
+    const s = lookupSetup();
+    expect(await lookUp(s)).toEqual([UNKNOWN]);
+    expect(s.calls).toEqual([]);
+    expect(s.table.rows("idempotency")).toEqual([]);
+    expect(summaryRows(s.table)[0]).toMatchObject({ operation: "logins.delete", result: { outcome: "partial", status: 200, reasons: ["result_unknown"] } });
+  });
+
+  // 1 回目が結果を保存せずに終わる 2 つの形（結果を確定しない戻り値と、外へ働きかけた後の失敗）
+  it.each<[string, Handler]>([
+    ["結果を確定しない戻り値", async () => ({ result: SUCCESS, writes: [], unsettled: true })],
+    [
+      "503 で終わる例外",
+      async () => {
+        throw new TypeError("cognito");
+      },
+    ],
+  ])("1 回目が%sの照会は、リースの期限の前は 409 in_progress、後は 409 result_unknown で、リースを取り直さない", async (_, inner) => {
+    const s = lookupSetup(inner);
+    await s.send(ITEM);
+    s.time.now = NOW + IDEMPOTENCY_LEASE_MS - 1;
+    expect(await lookUp(s)).toEqual([IN_PROGRESS]);
+    s.time.now = NOW + IDEMPOTENCY_LEASE_MS;
+    expect(await lookUp(s)).toEqual([UNKNOWN]);
+    expect(s.calls).toHaveLength(1);
+  });
+
+  it("保持期限の前の照会は保存済みの結果を返し、後の照会は 409 result_unknown。1 回目の送信は期限の後も解除を実行する", async () => {
+    const s = lookupSetup();
+    await s.send(ITEM);
+    s.time.now = NOW + TTL_MS - 1;
+    expect(await lookUp(s)).toEqual([SUCCESS]);
+    expect(await s.send(ITEM)).toEqual([SUCCESS]);
+    expect(s.calls).toHaveLength(1);
+
+    s.time.now = NOW + TTL_MS;
+    s.table.seed("users", bindingRow(OTHER_SUB));
+    expect(await lookUp(s)).toEqual([UNKNOWN]);
+    // result_only の無い要求は照会にならず、期限を過ぎた行を取り直してハンドラーを呼ぶ
+    expect(await s.send(ITEM)).toEqual([SUCCESS]);
+    expect(s.calls).toHaveLength(2);
+    expect(s.table.row("users", { pk: `COGNITO#${OTHER_SUB}`, sk: "COGNITO" })).toBeUndefined();
+  });
+
+  it("保存済みの結果が無い行は、保持期限の後の照会も 409 result_unknown で解除を実行しない", async () => {
+    const s = lookupSetup(async () => ({ result: SUCCESS, writes: [], unsettled: true }));
+    await s.send(ITEM);
+    s.time.now = NOW + TTL_MS;
+    expect(await lookUp(s)).toEqual([UNKNOWN]);
+    expect(s.calls).toHaveLength(1);
+  });
+
+  it("解除する対象の違う照会は 422 idempotency_key_reused", async () => {
+    const s = lookupSetup();
+    await s.send(ITEM);
+    expect(await lookUp(s, { ...LOOKUP, cognito_sub: SUB })).toEqual([{ ok: false, status: 422, reason: "idempotency_key_reused" }]);
+  });
+
+  it("冪等キーの行を読めない照会は要求全体の 503 unavailable で、解除を実行しない", async () => {
+    const s = lookupSetup();
+    const db = tappedGet(s.deps.db, (table) => {
+      if (table === "idempotency") throw new Error("unavailable");
+    });
+    await expect(dispatch(call("logins.delete", [LOOKUP]), { ...s.deps, db })).resolves.toEqual(problem(503, "unavailable"));
+    expect(s.calls).toEqual([]);
+    expect(s.table.rows("idempotency")).toEqual([]);
   });
 });
