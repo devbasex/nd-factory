@@ -3,10 +3,10 @@ import { isPending, resultSchemaOf, type OperationDef } from "@nd-factory/contra
 import type { IdempotencyRow } from "@nd-factory/contracts/rows/idempotency";
 import { cognitoSubjectKey, sessionRevocationKey, type CognitoSubjectRow, type SessionRevocationRow } from "@nd-factory/contracts/rows/users";
 import { actorOfCreatedUser, appendAudit, auditItem, type AuditActor, type AuditEntry, type AuditResult } from "../audit.ts";
-import { authenticate, idempotencyPrincipalKey, SESSIONS_DELETE, type Principal } from "../auth/authenticate.ts";
+import { authenticate, idempotencyPrincipalKey, SESSIONS_CREATE, SESSIONS_DELETE, type Principal } from "../auth/authenticate.ts";
 import { authorize, type ItemAuthz, type ProjectId } from "../authorize.ts";
 import { AuditAppendOnlyError, cond, TRANSACT_MAX_ITEMS, WriteSpecError, WriteUnavailableError, writeAtomically, type ConflictRule, type TransactItem, type WriteOutcome } from "../conditional-write.ts";
-import type { StoredRow } from "../db.ts";
+import type { RowKey, StoredRow } from "../db.ts";
 import { claimIdempotency, readIdempotency, releaseIdempotency, settleIdempotency, type IdempotencyClaimInput, type ItemResult } from "../idempotency.ts";
 import { v4 } from "uuid";
 import { newId, type Id } from "../ids.ts";
@@ -19,7 +19,7 @@ export type * from "./types.ts";
 
 // 操作の振り分け（docs/design/detail.md の「処理の手順」の dispatch）。受けた方法 → 認証 → 本文の形 → 人だけ・委任の種類 →
 // 要素ごとの 形 → 見えない → 人だけの要素 → 役割 → 冪等の鍵 → ハンドラー → 確定 を、どの受け口でも同じ順で通す。
-// 書く要素ごとに、状態の書き込み・要素の記録の行・冪等の鍵の済みの行（と、主体が人なら要求元の照らし）を 1 つの writeAtomically で確定し（I9）、
+// 書く要素ごとに、状態の書き込み・要素の記録の行・冪等の鍵の済みの行（と、主体が人かまだ結んでいない人なら要求元の照らし）を 1 つの writeAtomically で確定し（I9）、
 // 要求ごとに要約の記録の行を appendAudit で書く。記録を書けなければ 503 で値を返さない
 
 // 要約の記録と応答に残す時間（ミリ秒）。要素の前の残り時間がこれを下回れば、残りの要素を処理しない
@@ -147,12 +147,21 @@ async function finish(req: Request, result: DispatchResult): Promise<DispatchRes
   }
 }
 
+// 要求のセッションの取り消しの行の鍵。人とまだ結んでいない人のほかはセッションを持たないため null
+function revocationKeyOf(principal: Principal): RowKey | null {
+  const session = principal.kind === "human" ? principal : principal.kind === "newcomer" ? principal.login : null;
+  return session === null ? null : sessionRevocationKey({ cognito_sub: session.cognitoSub, session_id: session.sessionId } as SessionRevocationRow);
+}
+
 // 人の書き込みの要求元の照らし（docs/design/data.md の「人の書き込みの要求元の照らし」）。主体が人の書く操作で、sessions.delete を除く。
-// 要求元の対応の行が今も主体の利用者と結んだ時刻のままであることと、要求元のセッションの取り消しの行が無いことを、書かない条件で照らす
+// 要求元の対応の行が今も主体の利用者と結んだ時刻のままであることと、要求元のセッションの取り消しの行が無いことを、書かない条件で照らす。
+// まだ結んでいない人は対応の行を持たないため、sessions.create の取り消しの行の 1 件だけを照らす
 function requesterGuards(op: OperationDef, principal: Principal): TransactItem[] {
-  if (op.access !== "write" || principal.kind !== "human" || op.name === SESSIONS_DELETE) return [];
+  const revocation = revocationKeyOf(principal);
+  if (op.access !== "write" || revocation === null || op.name === SESSIONS_DELETE) return [];
+  const notRevoked: TransactItem = { table: "users", op: "check", key: revocation, condition: cond.notExists("pk"), onConflict: "state_mismatch" };
+  if (principal.kind !== "human") return op.name === SESSIONS_CREATE ? [notRevoked] : [];
   const binding = cognitoSubjectKey({ cognito_sub: principal.cognitoSub } as CognitoSubjectRow);
-  const revocation = sessionRevocationKey({ cognito_sub: principal.cognitoSub, session_id: principal.sessionId } as SessionRevocationRow);
   return [
     {
       table: "users",
@@ -161,7 +170,7 @@ function requesterGuards(op: OperationDef, principal: Principal): TransactItem[]
       condition: cond.and(cond.exists("pk"), cond.eq("user_id", principal.userId), cond.eq("bound_auth_time", principal.boundAuthTime)),
       onConflict: "state_mismatch",
     },
-    { table: "users", op: "check", key: revocation, condition: cond.notExists("pk"), onConflict: "state_mismatch" },
+    notRevoked,
   ];
 }
 
@@ -356,7 +365,7 @@ function checkOutput(c: Ctx, output: HandlerOutput | undefined): HandlerOutput &
 }
 
 // 要求の中で同期に外へ働きかける直前の要求元の照合（docs/design/data.md の「要求の中で同期に外へ働きかける操作」。契約は types.ts の CheckRequester）。
-// 要求元の 2 件と、渡された件があればその件を、1 つのトランザクションで打つ。
+// 要求元の件と、渡された件があればその件を、1 つのトランザクションで打つ。
 // 表に届かないときの 503 は控えておき、ハンドラーが例外を握っても dispatch が要求全体の 503 にする
 type RequesterCheck = { failed: boolean; halted: Halt | null };
 

@@ -7,7 +7,7 @@ import { createClock } from "../src/clock.ts";
 import { cond, putIfAbsent, replaceIfVersion, type TransactItem } from "../src/conditional-write.ts";
 import type { StoredRow } from "../src/db.ts";
 import { DISPATCH_REBUILD_LIMIT, DISPATCH_RESERVE_MS, DISPATCH_SUMMARY_MS, dispatch, readHttpCall, type DispatchDeps, type DispatchResult, type Handler, type HttpEvent, type OperationCall, type RequesterVerdict } from "../src/dispatch/dispatch.ts";
-import { IDEMPOTENCY_LEASE_MS } from "../src/idempotency.ts";
+import { IDEMPOTENCY_LEASE_MS, type ItemResult } from "../src/idempotency.ts";
 import { createLogger } from "../src/log.ts";
 import { DISPATCH_OPERATIONS, NOTE_INCARNATION, NOTE_KEY, noteHandlers } from "./fixtures/dispatch.ts";
 import { projectsGet } from "./fixtures/operations.ts";
@@ -42,6 +42,11 @@ const BINDING_KEY = { pk: `COGNITO#${SUB}`, sk: "COGNITO" };
 const REVOKED_KEY = { pk: `COGNITO#${SUB}`, sk: `REVOKED#${SESSION}` };
 
 const human: Principal = { kind: "human", userId: OWNER, cognitoSub: SUB, sessionId: SESSION, boundAuthTime: BOUND_AT, authTime: AUTH_TIME };
+// まだ結んでいない人（対応の行を持たない）と、そのセッションの取り消しの行の鍵
+const NEW_SUB = "acme-new";
+const NEW_SESSION = "jti-new";
+const newcomer: Principal = { kind: "newcomer", login: { cognitoSub: NEW_SUB, username: NEW_SUB, sessionId: NEW_SESSION, idp: "google", subject: "s", authTime: AUTH_TIME } };
+const NEW_REVOKED_KEY = { pk: `COGNITO#${NEW_SUB}`, sk: `REVOKED#${NEW_SESSION}` };
 const delegate = (operations: "read" | "run" | "manage", projectIds = [P_A]): Principal => ({ kind: "delegation", userId: OWNER, delegationId: DELEGATION, scope: { projectIds, operations }, clientName: "acme-agent" });
 
 const SECRET = randomBytes(32).toString("base64url");
@@ -156,6 +161,8 @@ const guardsOf = (t: readonly TransactItem[]) => t.filter((i) => i.table === "us
 
 const revoke = (table: FakeTable) => table.seed("users", { ...REVOKED_KEY, schema_version: 1, cognito_sub: SUB, session_id: SESSION, revoked_at: "2026-11-21T03:04:00.000Z", expire_at: 1 });
 
+const revokeNewcomer = (table: FakeTable) => table.seed("users", { ...NEW_REVOKED_KEY, schema_version: 1, cognito_sub: NEW_SUB, session_id: NEW_SESSION, revoked_at: "2026-11-21T03:04:00.000Z", expire_at: 1 });
+
 function httpEvent(path: string, body: string | undefined, token: string | null = null, method = "POST"): HttpEvent {
   return {
     rawPath: path,
@@ -254,13 +261,18 @@ describe("dispatch: 人の書き込みの要求元の照らし", () => {
     expect(revoked).toMatchObject({ key: REVOKED_KEY, onConflict: "state_mismatch", condition: { kind: "not_exists", path: "pk" } });
   });
 
-  it("委任の書き込み・読む操作・sessions.delete・まだ結んでいない人の sessions.create には足さない", async () => {
+  it("委任の書き込み・読む操作・sessions.delete には足さない", async () => {
     const { table, deps } = setup();
     await dispatch(call("notes.create", [{ project_id: P_A, title: "d", idempotency_key: IDEM_1 }], { principal: delegate("run") }), deps);
     await dispatch(call("sessions.delete", [{}]), deps);
-    await dispatch(call("sessions.create", [{ idempotency_key: IDEM_2 }], { principal: { kind: "newcomer", login: { cognitoSub: "acme-new", username: "acme-new", sessionId: "jti-new", idp: "google", subject: "s", authTime: AUTH_TIME } } }), deps);
     await dispatch(call("notes.get", [{ project_id: P_A }]), deps);
     expect(table.transactions.flatMap(guardsOf)).toEqual([]);
+  });
+
+  it("まだ結んでいない人の sessions.create には、取り消しの行が無いことの 1 件だけを足す", async () => {
+    const { table, deps } = setup();
+    await dispatch(call("sessions.create", [{ idempotency_key: IDEM_1 }], { principal: newcomer }), deps);
+    expect(table.transactions.flatMap(guardsOf)).toEqual([{ table: "users", op: "check", key: NEW_REVOKED_KEY, condition: { kind: "not_exists", path: "pk" }, onConflict: "state_mismatch" }]);
   });
 
   it("既にある利用者の sessions.create は、記録と冪等の鍵の済みの行だけの書き込みにも足す", async () => {
@@ -341,6 +353,52 @@ describe("dispatch: 人の書き込みの要求元の照らし", () => {
       { ok: false, status: 409, reason: "state_mismatch" },
     ]);
     expect(ng.table.rows("sprints")).toHaveLength(0);
+  });
+});
+
+describe("dispatch: サインアウトしたセッションの初めてのサインイン（#107）", () => {
+  const ITEM = { idempotency_key: IDEM_1 };
+  const NEW_BINDING_KEY = { pk: `COGNITO#${NEW_SUB}`, sk: "COGNITO" };
+  const UNIQUE_KEY = { pk: "LOGIN#google#s", sk: "LOGIN" };
+  const row = (key: { pk: string; sk: string }, extra: Record<string, unknown>) => ({ ...key, schema_version: 1, version: 1, ...extra });
+  const put = (key: { pk: string; sk: string }, extra: Record<string, unknown>): TransactItem => ({ table: "users", op: "put", key, item: row(key, extra), condition: cond.notExists("pk"), onConflict: "state_mismatch" });
+  const signedIn: ItemResult = { ok: true, item: { user_id: CREATED } };
+
+  // 認証を通った後、ハンドラーが書き込みを組んでいる間にサインアウトが確定する形
+  const signingOut =
+    (table: () => FakeTable, writes: readonly TransactItem[]): Handler =>
+    async () => {
+      revokeNewcomer(table());
+      return { result: signedIn, writes, createdUserId: CREATED };
+    };
+
+  it("初めてのサインインは、認証の後にセッションが取り消されたら何も書かず 409 state_mismatch", async () => {
+    const writes = [put(UNIQUE_KEY, { user_id: CREATED, cognito_sub: NEW_SUB }), put(NEW_BINDING_KEY, { user_id: CREATED, cognito_sub: NEW_SUB })];
+    const s: Setup = setup({ handlers: { ...noteHandlers, "sessions.create": signingOut(() => s.table, writes) } });
+    const result = await dispatch(call("sessions.create", [ITEM], { principal: newcomer }), s.deps);
+    expect(itemsOf(result)).toEqual([{ ok: false, status: 409, reason: "state_mismatch" }]);
+    expect(s.table.row("users", UNIQUE_KEY)).toBeUndefined();
+    expect(s.table.row("users", NEW_BINDING_KEY)).toBeUndefined();
+    expect(elementRows(s.table)).toEqual([]);
+  });
+
+  it("ログインの付け替えは、認証の後にセッションが取り消されたら結び付きを書き換えず 409 state_mismatch", async () => {
+    const before = row(UNIQUE_KEY, { user_id: CREATED, cognito_sub: "acme-old" });
+    const relink: TransactItem = { table: "users", op: "put", key: UNIQUE_KEY, item: { ...before, version: 2, cognito_sub: NEW_SUB }, condition: cond.eq("cognito_sub", "acme-old"), onConflict: "state_mismatch" };
+    const s: Setup = setup({ handlers: { ...noteHandlers, "sessions.create": signingOut(() => s.table, [relink, put(NEW_BINDING_KEY, { user_id: CREATED, cognito_sub: NEW_SUB })]) } });
+    s.table.seed("users", before);
+    const result = await dispatch(call("sessions.create", [ITEM], { principal: newcomer }), s.deps);
+    expect(itemsOf(result)).toEqual([{ ok: false, status: 409, reason: "state_mismatch" }]);
+    expect(s.table.row("users", UNIQUE_KEY)).toMatchObject({ cognito_sub: "acme-old", version: 1 });
+    expect(s.table.row("users", NEW_BINDING_KEY)).toBeUndefined();
+  });
+
+  it("取り消しの行が無ければ、対応の行を持たないまだ結んでいない人の確定は通る", async () => {
+    const create: Handler = async () => ({ result: signedIn, writes: [put(NEW_BINDING_KEY, { user_id: CREATED, cognito_sub: NEW_SUB })], createdUserId: CREATED });
+    const { table, deps } = setup({ handlers: { ...noteHandlers, "sessions.create": create } });
+    const result = await dispatch(call("sessions.create", [ITEM], { principal: newcomer }), deps);
+    expect(itemsOf(result)).toEqual([signedIn]);
+    expect(table.row("users", NEW_BINDING_KEY)).toMatchObject({ user_id: CREATED });
   });
 });
 
@@ -543,7 +601,6 @@ describe("dispatch: 要素ごとの判定", () => {
   it("まだ結んでいない人が利用者を作った要素と要約は、作った利用者の人の主体で記録する", async () => {
     const create: Handler = async () => ({ result: { ok: true, item: { user_id: CREATED } }, writes: [], createdUserId: CREATED });
     const { table, deps } = setup({ handlers: { ...noteHandlers, "sessions.create": create } });
-    const newcomer: Principal = { kind: "newcomer", login: { cognitoSub: "acme-new", username: "acme-new", sessionId: "jti-new", idp: "google", subject: "s", authTime: AUTH_TIME } };
     await dispatch(call("sessions.create", [{ idempotency_key: IDEM_1 }], { principal: newcomer }), deps);
     expect(auditRows(table).map((r) => [r["pk"], (r["actor"] as Record<string, unknown>)["kind"]])).toEqual([
       [`USER#${CREATED}`, "human"],
