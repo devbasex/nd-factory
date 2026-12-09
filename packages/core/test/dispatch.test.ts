@@ -630,6 +630,106 @@ describe("dispatch: 全部か無か", () => {
   });
 });
 
+describe("dispatch: 全部か無かで確定済みのアイテムを含む送り直し（#151 の受け入れ条件 4・6・7・8）", () => {
+  // 本物の projects.create・repositories.add の操作の定義に、名前（リポジトリ）が REJECTED のアイテムを 409 state_mismatch で拒む偽のハンドラーを組む。
+  // 成功したアイテムは作った行を表 made に書き、結果の ID は送った名前の連番から作る
+  const REJECTED = "acme/rejected";
+  const IDEM_3 = "0193a1b2-0000-7000-8000-000000000003";
+  type Case = { name: "projects.create" | "repositories.add"; item: (label: string, key: string) => Record<string, unknown>; ok: (n: number) => Record<string, unknown> };
+  const cases: Case[] = [
+    {
+      name: "projects.create",
+      item: (label, key) => ({ team_id: TEAM_A, name: label, primary_repository: label, idempotency_key: key }),
+      ok: (n) => ({ project_id: id("prj", 0x100 + n), team_id: TEAM_A }),
+    },
+    {
+      name: "repositories.add",
+      item: (label, key) => ({ project_id: P_A, github_repo: label, idempotency_key: key }),
+      ok: (n) => ({ repo_id: id("repo", 0x100 + n), project_id: P_A }),
+    },
+  ];
+  const notApplied = { ok: false, status: 409, reason: "not_applied" };
+  const rejected = { ok: false, status: 409, reason: "state_mismatch" };
+
+  function realSetup(c: Case) {
+    const s = setup();
+    const op = operationByName(c.name);
+    if (op === undefined) throw new Error(`${c.name} が操作の表に無い`);
+    const labels: string[] = [];
+    const handler: Handler = async (item) => {
+      const fields = item as Record<string, unknown>;
+      const label = String(fields["primary_repository"] ?? fields["github_repo"]);
+      if (label === REJECTED) return { result: rejected, writes: [] };
+      if (!labels.includes(label)) labels.push(label);
+      const n = labels.indexOf(label) + 1;
+      return { result: { ok: true, item: c.ok(n) }, writes: [putIfAbsent({ table: "made", item: { pk: `MADE#${label}`, sk: "MADE", schema_version: 1, version: 1 }, onConflict: "state_mismatch" })] };
+    };
+    const deps: DispatchDeps = { ...s.deps, operations: [op], handlers: { [c.name]: handler } };
+    return { ...s, deps };
+  }
+
+  const keysOf = (table: FakeTable) => table.rows("idempotency").map((r) => [r["key"], r["state"]]);
+
+  for (const c of cases) {
+    it(`${c.name}: 確定済みの A・拒まれる B・新しい C を送り直すと、A は確定した結果・B はその理由・C は 409 not_applied で、今回のアイテムは何も書かない`, async () => {
+      const { table, deps } = realSetup(c);
+      const a = c.item("acme/a", IDEM_1);
+      const first = await dispatch(call(c.name, [a]), deps);
+      expect(itemsOf(first)).toEqual([{ ok: true, item: c.ok(1) }]);
+      const elementsBefore = elementRows(table).length;
+      const summariesBefore = summaryRows(table).length;
+
+      const second = await dispatch(call(c.name, [a, c.item(REJECTED, IDEM_2), c.item("acme/c", IDEM_3)], { requestId: "req-2" }), deps);
+      expect(itemsOf(second)).toEqual([{ ok: true, item: c.ok(1) }, rejected, notApplied]);
+      // (1) 偽のハンドラーが書く表には A の行だけがあり、B と C の行は無い
+      expect(table.rows("made").map((r) => r["pk"])).toEqual(["MADE#acme/a"]);
+      // (2) 2 回目の要求の ID を持つアイテム別の記録は無い。要約の記録だけが 1 行増える
+      expect(elementRows(table).filter((r) => r["request_id"] === "req-2")).toHaveLength(0);
+      expect(elementRows(table)).toHaveLength(elementsBefore);
+      expect(summaryRows(table)).toHaveLength(summariesBefore + 1);
+      expect(summaryRows(table).filter((r) => r["request_id"] === "req-2")).toHaveLength(1);
+      // (3) 冪等キーの行は A の済みの行だけで、B と C のキーの行は無い
+      expect(keysOf(table)).toEqual([[IDEM_1, "settled"]]);
+    });
+
+    it(`${c.name}: 確定済みのアイテムが無い要求で 1 つのアイテムが失敗すると、失敗したアイテムはその理由、ほかは 409 not_applied（退行しない）`, async () => {
+      const { table, deps } = realSetup(c);
+      const result = await dispatch(call(c.name, [c.item("acme/a", IDEM_1), c.item(REJECTED, IDEM_2)]), deps);
+      expect(itemsOf(result)).toEqual([notApplied, rejected]);
+      expect(table.rows("made")).toHaveLength(0);
+      expect(table.rows("idempotency")).toHaveLength(0);
+    });
+
+    it(`${c.name}: 全部が確定済みのアイテムの送り直しは、各アイテムに確定した結果を返す（退行しない）`, async () => {
+      const { table, deps } = realSetup(c);
+      const items = [c.item("acme/a", IDEM_1), c.item("acme/b", IDEM_2)];
+      const first = await dispatch(call(c.name, items), deps);
+      expect(itemsOf(first)).toEqual([
+        { ok: true, item: c.ok(1) },
+        { ok: true, item: c.ok(2) },
+      ]);
+      const second = await dispatch(call(c.name, items, { requestId: "req-2" }), deps);
+      expect(itemsOf(second)).toEqual(itemsOf(first));
+      expect(table.rows("made")).toHaveLength(2);
+      expect(elementRows(table).filter((r) => r["request_id"] === "req-2")).toHaveLength(0);
+    });
+  }
+
+  it("projects.create: 確定済みの A・同じキーで中身の違う B・新しい C を送り直すと、A は確定した結果・B は 422 idempotency_key_reused・C は 409 not_applied（画面のダミーの API と同じ並び）", async () => {
+    const c = cases[0]!;
+    const { table, deps } = realSetup(c);
+    const a = c.item("acme/a", IDEM_1);
+    await dispatch(call(c.name, [a, c.item("acme/b", IDEM_2)]), deps);
+    const second = await dispatch(call(c.name, [a, c.item("acme/b-fixed", IDEM_2), c.item("acme/c", IDEM_3)], { requestId: "req-2" }), deps);
+    expect(itemsOf(second)).toEqual([{ ok: true, item: c.ok(1) }, { ok: false, status: 422, reason: "idempotency_key_reused" }, notApplied]);
+    expect(table.rows("made").map((r) => r["pk"])).toEqual(["MADE#acme/a", "MADE#acme/b"]);
+    expect(keysOf(table)).toEqual([
+      [IDEM_1, "settled"],
+      [IDEM_2, "settled"],
+    ]);
+  });
+});
+
 describe("dispatch: ハンドラーの外へ働きかける前の照らし・外れたときの結果・既にある行", () => {
   it("外へ働きかける直前の要求元の照らしが外れたら、働きかけずに 409 state_mismatch で何も確定しない", async () => {
     const { table, deps } = setup();
