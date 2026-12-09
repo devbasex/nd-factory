@@ -171,6 +171,21 @@ graph TD
 | 並列開発の前提 1 | 設計 Pull Request の `docs/design/` の差分が、`remote.md`・`organizer.md`・`machine.md`・`execution.md`・`decisions.md` だけにある | `api.md`・`data.md`・`screens.md`・`detail.md`・`overview.md` に差分が出る |
 | 並列開発の前提 2 | 全体の開発計画の `remote-design` の行と #399〜#403 の行の触る場所が、「目標ごとに届けるもの」と決定 213 に合う | 触る場所が設計と食い違う |
 
+## どこを変えるか
+
+詳細設計を別ファイルにせず、この節に畳んだ。この設計 Pull Request が直すのは文書だけで、新設する関数は 0、シグネチャを変える既存の関数は 0 である。ブリッジ・API・画面・NDF の関数の粒度は、実装の課題（#399〜#403）の詳細設計が決める。
+
+この設計 Pull Request では、次のファイルを変える。ファイルは「設計の結果」に挙げた文書と同じである。
+
+| ファイル | 変える中身 | 決定 |
+| --- | --- | --- |
+| `docs/design/remote.md`（新設） | 手元のオーガナイザーの設計の置き場にする。ドメインモデル・機能一覧・構成要素・目標ごとに届けるもの・データ構造・API の操作・ブリッジの HTTP のルート・NDF に足す契約・画面・処理の流れ・非機能の実現方式・不変条件のテスト・全体の文書へのまとめ直し・決定 200〜214 の本文・未確認のまま残ること・外部の調査・実装の課題との対応を置く | 200〜214 |
+| `docs/design/organizer.md` | 決定 151 の本文は変えず、「この決定はサービスが起こすオーガナイザーのレーンに当てる」の段落を足す。F24・F25 の範囲は変えない | 211 |
+| `docs/design/machine.md` | 冒頭の段落に、ブリッジは手元のマシンとは別の登録で、その守りと理由は `remote.md` の決定 202・203 が持つ、の 1 文を足す。決定 160〜170 の本文は変えない | 202・203 |
+| `docs/design/decisions.md` | 「決定の保存先」の表に、決定 200〜219（主題は手元のオーガナイザー、保存先は `remote.md` の「決定の記録」）の行を足す | 213 |
+| `docs/development-plan.md` | `remote-design` の行の触る文書を `remote.md`・`organizer.md`・`machine.md`・`decisions.md` に直す。#399〜#403 の行の触る場所と備考を、`remote.md` の「目標ごとに届けるもの」のとおりに直す。#399 の行には、全体の文書（`overview.md`・`api.md`・`data.md`・`screens.md`・`detail.md`）へ移す作業と、待つ NDF の契約を書く | 213・214 |
+| `docs/glossary/glossary.json`・`docs/glossary/local.md`・`docs/glossary/audit.md`・`docs/glossary.md` | 「手元のオーガナイザー」「ブリッジ」「手元の会話」「手元の入力」を `local` に足し、「入口」の意味に「ブリッジ」を足す。`local.md`・`audit.md`・`glossary.md` は `ndf records glossary render` で作り直す | 200・203・204 |
+
 ## 設計の結果
 
 | 課題 | 扱い | 統合先 | 触るファイル |
@@ -181,7 +196,7 @@ graph TD
 
 - 設計の文書: `docs/design/` の `remote.md`・`organizer.md`・`machine.md`・`decisions.md`
 - 全体の開発計画: `docs/development-plan.md`
-- 用語集: `docs/glossary.md`
+- 用語集: `docs/glossary/glossary.json`・`docs/glossary/local.md`・`docs/glossary/audit.md`・`docs/glossary.md`
 
 ## 人へ残す判断
 
