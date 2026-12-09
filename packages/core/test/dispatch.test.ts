@@ -6,6 +6,7 @@ import { createClock } from "../src/clock.ts";
 import { cond, putIfAbsent, replaceIfVersion, type TransactItem } from "../src/conditional-write.ts";
 import type { StoredRow } from "../src/db.ts";
 import { DISPATCH_REBUILD_LIMIT, DISPATCH_RESERVE_MS, DISPATCH_SUMMARY_MS, dispatch, readHttpCall, type DispatchDeps, type DispatchResult, type Handler, type HttpEvent, type OperationCall, type RequesterVerdict } from "../src/dispatch/dispatch.ts";
+import { IDEMPOTENCY_LEASE_MS } from "../src/idempotency.ts";
 import { createLogger } from "../src/log.ts";
 import { DISPATCH_OPERATIONS, NOTE_INCARNATION, NOTE_KEY, noteHandlers } from "./fixtures/dispatch.ts";
 import { projectsGet } from "./fixtures/operations.ts";
@@ -1257,5 +1258,98 @@ describe("dispatch: ログ", () => {
     const { deps, lines } = setup({ handlers: { ...noteHandlers, "notes.get": boom } });
     await dispatch(call("notes.get", [{ project_id: P_A }]), deps);
     expect(JSON.parse(lines.at(-1) ?? "{}")).toMatchObject({ level: "error", msg: "要求を終えた", status: 503, request_id: "req-1" });
+  });
+});
+
+describe("dispatch: 実行の ID と、結果を確定しない戻り値（#106）", () => {
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+  // ハンドラーの受けた実行の ID を控える（中身は counting か渡したハンドラー）
+  function recording(inner: Handler) {
+    const ids: string[] = [];
+    const handler: Handler = async (item, ctx) => {
+      ids.push(ctx.attemptId);
+      return inner(item, ctx);
+    };
+    return { ids, handler };
+  }
+
+  it("ハンドラーは UUID の形の attemptId を受け、同じ要求の次のアイテムでは別の値になる", async () => {
+    const s = setup();
+    const { ids, handler } = recording(noteHandlers["notes.create"]!);
+    const items = [
+      { project_id: P_A, title: "a", idempotency_key: IDEM_1 },
+      { project_id: P_A, title: "b", idempotency_key: IDEM_2 },
+    ];
+    await dispatch(call("notes.create", items), { ...s.deps, handlers: { ...noteHandlers, "notes.create": handler } });
+    expect(ids).toHaveLength(2);
+    for (const id of ids) expect(id).toMatch(UUID);
+    expect(ids[0]).not.toBe(ids[1]);
+  });
+
+  it("組み直しの呼び直しでは同じ attemptId を渡す（アイテムごとの操作）", async () => {
+    const s = setup();
+    s.table.seed("sprints", counterRow("a", 5, 1));
+    const counter = counting(s.table, (n) => n === 1);
+    const { ids, handler } = recording(counter.handler);
+    const result = await dispatch(call("notes.create", [{ project_id: P_A, title: "a", idempotency_key: IDEM_1 }]), { ...s.deps, handlers: { ...noteHandlers, "notes.create": handler } });
+    expect(itemsOf(result)).toEqual([{ ok: true, item: { title: "a" } }]);
+    expect(ids).toHaveLength(2);
+    expect(ids[1]).toBe(ids[0]);
+  });
+
+  it("組み直しの呼び直しでは同じ attemptId を渡す（全部か無かの操作）", async () => {
+    const s = setup();
+    s.table.seed("sprints", counterRow("a", 5, 1));
+    s.table.seed("sprints", counterRow("b", 5, 1));
+    const counter = counting(s.table, (n, name) => n === 1 && name === "a");
+    const seen: [string, string][] = [];
+    const handler: Handler = async (item, ctx) => {
+      seen.push([(item as { title: string }).title, ctx.attemptId]);
+      return counter.handler(item, ctx);
+    };
+    const result = await dispatch(call("notes.import", [{ project_id: P_A, title: "a" }, { project_id: P_A, title: "b" }]), { ...s.deps, handlers: { ...noteHandlers, "notes.import": handler } });
+    expect(itemsOf(result)).toEqual([{ ok: true, item: { title: "a" } }, { ok: true, item: { title: "b" } }]);
+    const of = (name: string) => seen.filter(([n]) => n === name).map(([, id]) => id);
+    expect(of("a")).toHaveLength(2);
+    expect(of("a")[1]).toBe(of("a")[0]);
+    expect(of("b")[0]).not.toBe(of("a")[0]);
+  });
+
+  it("unsettled の戻り値は 409 in_progress で、ハンドラーの書き込みも冪等キーの済みの行も書かず、リースの期限の後の送り直しでハンドラーがもう一度呼ばれる", async () => {
+    const s = setup();
+    let now = NOW;
+    const deps = { ...s.deps, clock: createClock(() => now) };
+    let unsettled = true;
+    const ids: string[] = [];
+    const handler: Handler = async (item, ctx) => {
+      ids.push(ctx.attemptId);
+      const title = (item as { title: string }).title;
+      const writes = [putIfAbsent({ table: "sprints", item: { ...NOTE_KEY(P_A), schema_version: 1, title }, onConflict: "state_mismatch" })];
+      // 結果の形に合わない値を置いても、unsettled なら形を照らさない
+      return unsettled ? { result: { ok: true, item: { nope: 1 } }, writes, unsettled: true } : { result: { ok: true, item: { title } }, writes };
+    };
+    const item = { project_id: P_A, title: "a", idempotency_key: IDEM_1 };
+    const first = await dispatch(call("notes.create", [item]), { ...deps, handlers: { ...noteHandlers, "notes.create": handler } });
+    expect(itemsOf(first)).toEqual([{ ok: false, status: 409, reason: "in_progress" }]);
+    expect(stateWrites(s.table)).toEqual([]);
+    expect(elementRows(s.table)).toEqual([]);
+    // 冪等キーのリースは解放せず、済みの行にもしない
+    expect(s.table.rows("idempotency")).toEqual([expect.objectContaining({ state: "leased" })]);
+
+    // リースの期限の前の送り直しは、ハンドラーを呼ばずに 409 in_progress
+    const early = await dispatch(call("notes.create", [item]), { ...deps, handlers: { ...noteHandlers, "notes.create": handler } });
+    expect(itemsOf(early)).toEqual([{ ok: false, status: 409, reason: "in_progress" }]);
+    expect(ids).toHaveLength(1);
+
+    // リースの期限の後の送り直しはハンドラーがもう一度呼ばれ、別の attemptId を受ける
+    now = NOW + IDEMPOTENCY_LEASE_MS + 1;
+    unsettled = false;
+    const late = await dispatch(call("notes.create", [item]), { ...deps, handlers: { ...noteHandlers, "notes.create": handler } });
+    expect(itemsOf(late)).toEqual([{ ok: true, item: { title: "a" } }]);
+    expect(ids).toHaveLength(2);
+    expect(ids[1]).not.toBe(ids[0]);
+    expect(stateWrites(s.table)).toHaveLength(1);
+    expect(s.table.rows("idempotency")).toEqual([expect.objectContaining({ state: "settled" })]);
   });
 });
