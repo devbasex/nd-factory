@@ -29,6 +29,27 @@ describe("users.get", () => {
   });
 });
 
+describe("ログインの連携の解除の予約（#106）", () => {
+  it("logins.delete の理由のコードに 409 login_delete_in_progress がある（受け入れ条件 2）", () => {
+    expect(op("logins.delete").reasons).toContainEqual({ code: "login_delete_in_progress", status: 409, when: "always" });
+  });
+
+  it("users.get のログインは delete_pending（真偽値・必須）を持ち、見本はどれも false（受け入れ条件 11）", () => {
+    const examples = op("users.get").examples!;
+    const docs = [...examples.normal!, ...examples.edge!, examples.empty];
+    for (const doc of docs) {
+      for (const login of selfOf(doc).logins as unknown as Row[]) expect(login["delete_pending"]).toBe(false);
+    }
+    const result = op("users.get").result as z.ZodType;
+    const normal = selfOf(examples.normal![0]);
+    const withPending = (value: unknown) => ({ ok: true, item: { ...normal, logins: normal.logins.map((l) => ({ ...l, delete_pending: value })) } });
+    expect(result.safeParse(withPending(true)).success).toBe(true);
+    expect(result.safeParse(withPending("true")).success).toBe(false);
+    const dropped = { ok: true, item: { ...normal, logins: normal.logins.map(({ delete_pending: _d, ...rest }: Row) => rest) } };
+    expect(result.safeParse(dropped).success).toBe(false);
+  });
+});
+
 describe("logins.delete のアイテム", () => {
   const base = { idp: "github", subject: "acme-github", bound_auth_time: "2026-01-02T03:04:05.000Z", idempotency_key: UUID };
 
