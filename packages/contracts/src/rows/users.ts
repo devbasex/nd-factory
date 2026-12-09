@@ -50,7 +50,7 @@ export const loginSubjectRow = overwriteRow(1, {
 export type LoginSubjectRow = z.infer<typeof loginSubjectRow>;
 export const loginSubjectKey = (row: LoginSubjectRow): RowKey => ({ pk: `LOGIN#${row.idp}#${row.subject}`, sk: "LOGIN" });
 
-// 解除の予約（USER#<利用者> / LOGIN_DELETE。issues/issue-106-design.md の決定 1・2・3）。ログインの連携を解除する要求が、
+// 解除の予約（USER#<利用者> / LOGIN_DELETE。docs/specifications/login-unlink-and-session-guards.md の「データ・設定」）。ログインの連携を解除する要求が、
 // Cognito を呼ぶ前に利用者ごとに 1 つだけ取る行。上書き（実行のリースの引き継ぎと延長で書き換えるため、行の書き手の決定 2 で version を持つ）。
 // idp・subject・cognito_sub は解除するログインと、予約を取った時に照合した Cognito の利用者の sub。
 // attempt_id は実行のリースを持つ実行の ID、lease_key はリースを取得した要求の冪等キー、lease_until はリースの期限。
