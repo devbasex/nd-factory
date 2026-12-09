@@ -450,14 +450,19 @@ export function afterPathOf(target: string): AfterPath | null {
   return { side: m[1] === "item" ? "item" : "result", field: m[2] ?? "" };
 }
 
+// 配列でないオブジェクトならそれを、そうでなければ null を返す
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
 function stringAt(value: unknown, field: string): string | null {
-  const v = value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>)[field] : undefined;
+  const v = asRecord(value)?.[field];
   return typeof v === "string" ? v : null;
 }
 
 // 成功の結果（か 1 件の読み出しの結果）の item の、その項目の文字列の値
 export function resultItemFieldOf(result: unknown, field: string): string | null {
-  const item = result !== null && typeof result === "object" && !Array.isArray(result) ? (result as Record<string, unknown>)["item"] : undefined;
+  const item = asRecord(result)?.["item"];
   return stringAt(item, field);
 }
 
