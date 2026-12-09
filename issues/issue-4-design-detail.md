@@ -438,17 +438,17 @@ apps/web/src/
 | `boot` | `apps/web/src/app/boot.ts` | 変更 | `(deps: BootDeps) => Promise<BootState>` | token をメモリだけに置き、`createSession` が成功した後に `confirmSignin` で控えを置き、`users.get` へ進む。古い控えは読まずに消す |
 | `confirmSignin` | `apps/web/src/offline/login-store.ts` | 変更 | `(userId: string) => Promise<void>` | 控えに `form_version` を書く |
 | `readSession` | `apps/web/src/offline/login-store.ts` | 変更 | `() => Promise<{ userId: string; refreshExpiresAt: number } \| null>` | `form_version` が今の版と違う控えを、読まずに消して `null` を返す |
-| `unlinkOutcomeOf` | `apps/web/src/offline/unlink-outcome.ts` | 新設 | `(first: UnlinkFirstResponse) => { stage: "check_session" \| "sent"; reason: string \| null }` | 照合（再起動の後に同じ冪等キーで `logins.delete` を送り直す動き）で最初に受けた応答から、フラグに書く段（`stage`。`check_session` は `logins.delete` を送らず `users.get` で確かめる段、`sent` は `logins.delete` を送った段）と、フラグの `unlink_reason` に書く理由（`reason`）を決める |
+| `unlinkOutcomeOf` | `apps/web/src/offline/unlink-outcome.ts` | 新設 | `(first: UnlinkFirstResponse) => { stage: "check_session" \| "sent"; reason: string \| null }` | 段が `sent` の間に受けた `logins.delete` の応答から、フラグに書く段（`stage`。`check_session` は `logins.delete` を送らず `users.get` で確かめる段、`sent` は `logins.delete` を送った段）と、フラグの `unlink_reason` に書く理由（`reason`）を決める |
 | `resumeActionOf` | `apps/web/src/offline/unlink-outcome.ts` | 新設 | `(flag: { stage: "check_session" \| "sent" }) => "check_session" \| "resend_unlink"` | 再開の最初の動きを、フラグの段だけで決める |
 | `readFlag` | `apps/web/src/offline/signout-flag.ts` | 新設 | `() => Promise<SignoutFlag \| null>` | 途中のフラグを読む |
 | `updateFlag` | `apps/web/src/offline/signout-flag.ts` | 新設 | `(update: (flag: SignoutFlag) => SignoutFlag) => Promise<SignoutFlag>` | 段・`unlink_reason`・結果を 1 回の書き込みで更新する |
 | `runSignout` | `apps/web/src/app/signout.ts` | 新設 | `(deps: SignoutDeps) => Promise<void>` | 画面の文書の 1.〜7. の順にサインアウトを進める |
-| `runUnlinkCurrent` | `apps/web/src/app/signout.ts` | 新設 | `(deps: SignoutDeps, item: UnlinkItem) => Promise<UnlinkResult>` | 今のログインを外し、最初の応答をフラグに書き、再開の動きに従って続ける |
+| `runUnlinkCurrent` | `apps/web/src/app/signout.ts` | 新設 | `(deps: SignoutDeps, item: UnlinkItem) => Promise<UnlinkResult>` | 今のログインを外し、段が `sent` の間に受けた `logins.delete` の応答（最初の送信、再起動の後の照合、送り直しのどれの応答も）を `unlinkOutcomeOf` で判定してフラグに書き、再開の動きに従って続ける |
 | `startLink`・`handleLinkReturn`・`confirmLink` | `apps/web/src/app/link-flow.ts` | 新設 | `startLink(idp) => Promise<void>`・`handleLinkReturn(search: string) => Promise<LinkState>`・`confirmLink() => Promise<LinkState>` | ログインをつなぐ 3 つの画面の動き（流れの開始・戻りの受け取り・確定） |
 
 - `unlinkOutcomeOf`
-  - 事前条件: `first` は照合で最初に受けた `logins.delete` の応答。それ以前の `users.get` や再送の応答は渡さない
-  - 事後条件: 理由を持つのは、`UnlinkFirstResponse` が 409 `state_mismatch`・409 `version_mismatch`・404 のときだけで、その理由のコードを `reason` に入れる。422 `idempotency_key_reused` は理由を持たず `check_session`。それ以外の応答は `sent` で理由を持たない
+  - 事前条件: `first` は、段が `sent` の間に受けた `logins.delete` の応答である。渡す応答は、利用者が解除を押したときの最初の送信（`result_only` なし）の応答、再起動の後の照合の応答、401 `unauthorized`・409 `in_progress`・429・503・通信の失敗の後の送り直しの応答のすべてである。このため、最初の送信・照合・送り直しを通して最初に受けたアイテムの結果（アイテムのエラー）がここで判定される。段が `check_session` になった後は `logins.delete` を送らないので、渡す応答は無い。`users.get` の応答は渡さない。成功（外しの確定）と 401 `session_ended` は渡さず、`runUnlinkCurrent` がフラグをサインアウトのフラグへ置き換える
+  - 事後条件: 理由を持つのは、`UnlinkFirstResponse` が 409 `state_mismatch`・409 `version_mismatch`・409 `login_delete_in_progress`・最後のログインの 409・404 のときだけで、`check_session` とその理由のコードを `reason` に入れる。409 `result_unknown` と 422 `idempotency_key_reused` は `check_session` で理由を持たない。それ以外の応答は `sent` で理由を持たない
   - 副作用: 無し（純粋な関数）
 - `updateFlag`
   - 事前条件: `navigator.locks` の錠を持つ
@@ -463,7 +463,9 @@ apps/web/src/
 | `createSession` | 409・503・通信の失敗 | 競合・障害 | 応答の状態 | 呼び出し元へ返す（`error`） | 同じ告知か、つながっていないときの案内 | 控えを置かない。同じ冪等キーで送り直せる |
 | `readSession` | 古い形の控え | 前のバージョンの画面が置いた | `form_version` の比べ | 失敗とせず続ける（消して `null`） | サインインの画面 | 控えを消すだけで再実行しても同じ |
 | `updateFlag` | IndexedDB に書けない | 容量・拒否 | 書き込みの失敗 | 止める（次の段へ進まない） | 「サインアウトを続けられません。もう一度試してください」 | フラグは前の段のまま。再実行できる |
-| `runUnlinkCurrent` | 外しの照合の応答が 401・429・503・通信の失敗 | 一時の失敗 | 応答の状態 | 再試行（`sent` のまま、同じ冪等キーで送り直す） | 「確認中」 | 再実行できる |
+| `runUnlinkCurrent` | 外しの `logins.delete` の応答（最初の送信・照合・送り直し）が 409 `in_progress`・429・503・通信の失敗 | 一時の失敗 | 応答の状態 | 再試行（`sent` のまま、間を空けて、同じ冪等キーとアイテムに `result_only: true` を付けて送り直す。時刻で送るかを判定しない） | 「確認中」 | 再実行できる |
+| `runUnlinkCurrent` | 外しの `logins.delete` の応答（最初の送信・照合・送り直し）が 401 `session_ended` | 外しの確定などで、セッションがすでに終わっている | 応答の状態と理由のコード | 送り直さない。`unlinkOutcomeOf` を呼ばず、フラグをサインアウトのフラグ（段は「証の準備」）へ置き換えて、サインアウトの手順へ移る | サインアウトの進み。`unlink_result` は設計書の「状態遷移」の表のとおり | フラグの置き換えの後は、再開してもサインアウトの手順から続く |
+| `runUnlinkCurrent` | 外しの `logins.delete` の応答（最初の送信・照合・送り直し）が 401 `unauthorized` | 照合に使った token が使えない（期限など） | 応答の状態と理由のコード | `sent` のまま、次の token の候補（画面の文書の「サインアウトの証」と同じ順で得る、同じセッションの別の token）で、同じ冪等キーとアイテムに `result_only: true` を付けて照合を送り直す。候補を使い切ったらサインアウトの手順へ移る | 「確認中」。候補を使い切った後はサインアウトの進み | 候補が残っていれば再実行できる |
 | `handleLinkReturn` | `error` つきの戻りか `code` が無い | 利用者の拒否・IdP のエラー | 検索の値 | 呼び出し元へ返す | 画面の文書のとおりの 2 つの告知 | キャッシュを消す。始め直せる |
 
 ### 処理の手順
@@ -472,11 +474,13 @@ apps/web/src/
 
 | 関数 | 条件の組み合わせ | 結果 |
 | --- | --- | --- |
-| `unlinkOutcomeOf` | 409 `state_mismatch`・409 `version_mismatch`・404 | `check_session`・理由は応答の理由のコード |
+| `unlinkOutcomeOf` | 409 `state_mismatch`・409 `version_mismatch`・409 `login_delete_in_progress`・最後のログインの 409・404 | `check_session`・理由は応答の理由のコード |
+| `unlinkOutcomeOf` | 409 `result_unknown` | `check_session`・理由なし |
 | `unlinkOutcomeOf` | 422 `idempotency_key_reused` | `check_session`・理由なし |
-| `unlinkOutcomeOf` | 成功・401・409 `in_progress`・429・503・通信の失敗 | `sent`・理由なし |
+| `unlinkOutcomeOf` | 401 `unauthorized`・409 `in_progress`・429・503・通信の失敗 | `sent`・理由なし |
+| `runUnlinkCurrent`（`unlinkOutcomeOf` の外で扱う） | 成功（外しの確定）・401 `session_ended` | `unlinkOutcomeOf` を呼ばない。フラグをサインアウトのフラグ（段は「証の準備」）へ置き換え、照合を送り直さずにサインアウトの手順へ移る |
 | `resumeActionOf` | 段が `check_session` | `check_session`（`logins.delete` を送らず `users.get` から続ける） |
-| `resumeActionOf` | 段が `sent` | `resend_unlink`（同じ冪等キーで照合から続ける） |
+| `resumeActionOf` | 段が `sent` | `resend_unlink`（同じ冪等キーとアイテムに `result_only: true` を付けて照合から続ける。`result_only` なしで送るのは最初の送信の 1 回だけで、時刻で送るかを判定しない） |
 
 ### 内部のデータと定数
 
@@ -514,7 +518,7 @@ apps/web/src/
 | `createSession` | 200 で利用者の行を返す | 同じ冪等キーの送り直し | 401 は `unauthorized`・409・503 は `error` |
 | `boot` | `sessions.create` の後にだけ控えが置かれる | 控えの `form_version` が違う | 古い控えと `sessionStorage` の控えを読まずに消す。これまで画面が読んでいたダミーの応答（#28 が置いた仮の応答）を読まない |
 | `readSession` | 今の版の控えを返す | 版の列が無い控え | 古い版は消して `null` |
-| `unlinkOutcomeOf`・`resumeActionOf` | 上の表の 5 行と、409 `in_progress`・429・503・通信の失敗 | 422 は理由を持たない | 理由を持つのが 409 `state_mismatch`・409 `version_mismatch`・404 の 3 つだけで、ほかの応答はすべて理由を持たない（理由を決める所を 1 か所に保つ。応答の種類ごとの分岐を足すと落ちる） |
+| `unlinkOutcomeOf`・`resumeActionOf` | 上の表の 6 行と、409 `in_progress`・429・503・通信の失敗 | 409 `result_unknown` と 422 は `check_session` で理由を持たない | 理由を持つのが 409 `state_mismatch`・409 `version_mismatch`・409 `login_delete_in_progress`・最後のログインの 409・404 だけで、ほかの応答はすべて理由を持たない（理由を決める所を 1 か所に保つ。応答の種類ごとの分岐を足すと落ちる） |
 | `updateFlag` | 段と理由が 1 回で書かれる | 錠を持たないと拒む | 書けなければ段を進めない |
-| `runUnlinkCurrent` | 外しの成功 | 照合の途中でタブを閉じて再開 | 再開の後の 401 `session_ended` でも `unlink_result` は「外れなかった」のまま理由を告知へ渡す |
+| `runUnlinkCurrent` | 外しの成功。最初の送信だけが `result_only` を持たず、再開・試し直しの送り直しはすべて `result_only: true` を持つ | 照合の途中でタブを閉じて再開 | 再開の後の 401 `session_ended` でも `unlink_result` は「外れなかった」のまま理由を告知へ渡す。409 `result_unknown` の後に閉じて再開すると `logins.delete` を送らず、`unlink_result` は「確認できず」で理由を持たない |
 | `link-flow` の 3 つ | 開始・戻り・確定 | `state` の不一致 | 拒否の戻り・`code` の欠け・確定の 409 |

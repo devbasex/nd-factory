@@ -1,5 +1,7 @@
 import { fileURLToPath } from "node:url";
+import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import { infraValues, type Settings } from "@nd-factory/contracts/settings";
+import { ACCESS_TOKEN_LIFETIME_MS, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import type { WebConfig } from "@nd-factory/contracts/web-config";
 import { CfnOutput, Duration, Fn, RemovalPolicy, SecretValue, Stack, type StackProps } from "aws-cdk-lib";
 import { type CfnStage, CorsHttpMethod, HttpApi, HttpMethod, type HttpRoute } from "aws-cdk-lib/aws-apigatewayv2";
@@ -116,7 +118,8 @@ export class AppStack extends Stack {
       runtime: Runtime.NODEJS_24_X,
       architecture: Architecture.ARM_64,
       memorySize: 256,
-      timeout: Duration.seconds(10),
+      // 形の正本の定数で指定する。core のリースの長さ（IDEMPOTENCY_LEASE_MS・LOGIN_DELETE_LEASE_MS）が同じ値から導かれる（#106 の決定 5）
+      timeout: Duration.seconds(API_FUNCTION_TIMING.functionTimeoutSeconds),
       environment: { USERS_TABLE: table.tableName },
       // SDK も束ねる。実行環境に入っている SDK の版に頼らず、package-lock.json の版で動かす
       bundling: { forceDockerBundling: false, target: "node24", sourceMap: false, minify: true, externalModules: [] },
@@ -292,6 +295,9 @@ export class AppStack extends Stack {
       userPoolClientName: names.webClient,
       generateSecret: false,
       preventUserExistenceErrors: true,
+      // セッションの取り消しの行を残す長さをこの 2 つの寿命から作るため、CDK の既定（access token は 60 分）に任せない
+      accessTokenValidity: Duration.millis(ACCESS_TOKEN_LIFETIME_MS),
+      refreshTokenValidity: Duration.millis(REFRESH_TOKEN_LIFETIME_MS),
       supportedIdentityProviders: providers.length > 0 ? providers : [UserPoolClientIdentityProvider.COGNITO],
       oAuth: {
         flows: { authorizationCodeGrant: true },

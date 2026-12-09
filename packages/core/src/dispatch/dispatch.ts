@@ -3,22 +3,23 @@ import { isPending, resultSchemaOf, type OperationDef } from "@nd-factory/contra
 import type { IdempotencyRow } from "@nd-factory/contracts/rows/idempotency";
 import { cognitoSubjectKey, sessionRevocationKey, type CognitoSubjectRow, type SessionRevocationRow } from "@nd-factory/contracts/rows/users";
 import { actorOfCreatedUser, appendAudit, auditItem, type AuditActor, type AuditEntry, type AuditResult } from "../audit.ts";
-import { authenticate, idempotencyPrincipalKey, SESSIONS_DELETE, type Principal } from "../auth/authenticate.ts";
+import { authenticate, idempotencyPrincipalKey, SESSIONS_CREATE, SESSIONS_DELETE, type Principal } from "../auth/authenticate.ts";
 import { authorize, type ItemAuthz, type ProjectId } from "../authorize.ts";
 import { AuditAppendOnlyError, cond, TRANSACT_MAX_ITEMS, WriteSpecError, WriteUnavailableError, writeAtomically, type ConflictRule, type TransactItem, type WriteOutcome } from "../conditional-write.ts";
-import type { StoredRow } from "../db.ts";
-import { claimIdempotency, releaseIdempotency, settleIdempotency, type IdempotencyClaimInput, type ItemResult } from "../idempotency.ts";
+import type { RowKey, StoredRow } from "../db.ts";
+import { claimIdempotency, readIdempotency, releaseIdempotency, settleIdempotency, type IdempotencyClaimInput, type ItemResult } from "../idempotency.ts";
+import { v4 } from "uuid";
 import { newId, type Id } from "../ids.ts";
 import type { Logger } from "../log.ts";
 import { bodyFaultOf, itemFingerprintOf, problem } from "./http.ts";
-import type { AllowedAuthz, DispatchDeps, DispatchResult, Handler, HandlerOutput, OperationCall, Problem, WriteConflict } from "./types.ts";
+import type { AllowedAuthz, CheckRequester, DispatchDeps, DispatchResult, Handler, HandlerOutput, OperationCall, Problem, RequesterVerdict, WriteConflict } from "./types.ts";
 
 export { decodeHttpBody, readHttpCall, writeHttpResponse } from "./http.ts";
 export type * from "./types.ts";
 
 // 操作の振り分け（docs/design/detail.md の「処理の手順」の dispatch）。受けた方法 → 認証 → 本文の形 → 人だけ・委任の種類 →
 // 要素ごとの 形 → 見えない → 人だけの要素 → 役割 → 冪等の鍵 → ハンドラー → 確定 を、どの受け口でも同じ順で通す。
-// 書く要素ごとに、状態の書き込み・要素の記録の行・冪等の鍵の済みの行（と、主体が人なら要求元の照らし）を 1 つの writeAtomically で確定し（I9）、
+// 書く要素ごとに、状態の書き込み・要素の記録の行・冪等の鍵の済みの行（と、主体が人かまだ結んでいない人なら要求元の照らし）を 1 つの writeAtomically で確定し（I9）、
 // 要求ごとに要約の記録の行を appendAudit で書く。記録を書けなければ 503 で値を返さない
 
 // 要約の記録と応答に残す時間（ミリ秒）。要素の前の残り時間がこれを下回れば、残りの要素を処理しない
@@ -146,12 +147,21 @@ async function finish(req: Request, result: DispatchResult): Promise<DispatchRes
   }
 }
 
+// 要求のセッションの取り消しの行の鍵。人とまだ結んでいない人のほかはセッションを持たないため null
+function revocationKeyOf(principal: Principal): RowKey | null {
+  const session = principal.kind === "human" ? principal : principal.kind === "newcomer" ? principal.login : null;
+  return session === null ? null : sessionRevocationKey({ cognito_sub: session.cognitoSub, session_id: session.sessionId } as SessionRevocationRow);
+}
+
 // 人の書き込みの要求元の照らし（docs/design/data.md の「人の書き込みの要求元の照らし」）。主体が人の書く操作で、sessions.delete を除く。
-// 要求元の対応の行が今も主体の利用者と結んだ時刻のままであることと、要求元のセッションの取り消しの行が無いことを、書かない条件で照らす
+// 要求元の対応の行が今も主体の利用者と結んだ時刻のままであることと、要求元のセッションの取り消しの行が無いことを、書かない条件で照らす。
+// まだ結んでいない人は対応の行を持たないため、sessions.create の取り消しの行の 1 件だけを照らす
 function requesterGuards(op: OperationDef, principal: Principal): TransactItem[] {
-  if (op.access !== "write" || principal.kind !== "human" || op.name === SESSIONS_DELETE) return [];
+  const revocation = revocationKeyOf(principal);
+  if (op.access !== "write" || revocation === null || op.name === SESSIONS_DELETE) return [];
+  const notRevoked: TransactItem = { table: "users", op: "check", key: revocation, condition: cond.notExists("pk"), onConflict: "state_mismatch" };
+  if (principal.kind !== "human") return op.name === SESSIONS_CREATE ? [notRevoked] : [];
   const binding = cognitoSubjectKey({ cognito_sub: principal.cognitoSub } as CognitoSubjectRow);
-  const revocation = sessionRevocationKey({ cognito_sub: principal.cognitoSub, session_id: principal.sessionId } as SessionRevocationRow);
   return [
     {
       table: "users",
@@ -160,7 +170,7 @@ function requesterGuards(op: OperationDef, principal: Principal): TransactItem[]
       condition: cond.and(cond.exists("pk"), cond.eq("user_id", principal.userId), cond.eq("bound_auth_time", principal.boundAuthTime)),
       onConflict: "state_mismatch",
     },
-    { table: "users", op: "check", key: revocation, condition: cond.notExists("pk"), onConflict: "state_mismatch" },
+    notRevoked,
   ];
 }
 
@@ -176,12 +186,16 @@ type Handled = {
   readonly authz: AllowedAuthz;
   readonly item: unknown;
   readonly createdUserId: Id<"usr"> | null;
+  // 実行の ID。組み直しの呼び直しでも同じ値を渡す
+  readonly attemptId: string;
 };
 
 type Part = { readonly element: number; readonly writes: readonly TransactItem[]; readonly audit: TransactItem; readonly settle: TransactItem | null };
 
 // guarded は要求元の照らしの持ち手
 type Owner = { readonly element: number | null; readonly role: "write" | "audit" | "settle" | "guard"; readonly writeIndex: number; readonly guarded: boolean; readonly onConflict: ConflictRule };
+
+type Entry = { readonly item: TransactItem; readonly owner: Owner };
 
 const sameRow = (a: TransactItem, b: TransactItem): boolean => a.table === b.table && a.key.pk === b.key.pk && a.key.sk === b.key.sk;
 
@@ -193,28 +207,36 @@ function partOf(req: Request, principal: Principal, op: OperationDef, element: n
 // 同じ行を指す件は 2 回指せないため 1 件にまとめる。書かない照らし（check）は、同じ行の照らしか書き込みの条件へ AND で足す
 // （要求元の照らしと同じ行を指す logins.delete の書き込み・全部か無かで要素ごとに同じプロジェクトの行を照らす repositories.add）。
 // まとめた件が外れたら、その件のすべての持ち手が外れたとする。書き込みどうしが同じ行を指すのは組み方の誤りで、writeAtomically が断つ
-function compose(parts: readonly Part[], guards: readonly TransactItem[]): { items: TransactItem[]; slots: Owner[][] } {
+function mergeByRow(entries: readonly Entry[]): { items: TransactItem[]; slots: Owner[][] } {
   const items: TransactItem[] = [];
   const slots: Owner[][] = [];
-  const add = (item: TransactItem, owner: Owner): void => {
+  for (const { item, owner } of entries) {
     const at = items.findIndex((existing) => sameRow(existing, item) && (existing.op === "check" || item.op === "check"));
     const existing = at < 0 ? undefined : items[at];
     if (existing === undefined) {
       items.push(item);
-      slots.push([{ ...owner, onConflict: item.onConflict }]);
-      return;
+      slots.push([owner]);
+      continue;
     }
     const base = existing.op === "check" ? item : existing;
     items[at] = { ...base, condition: cond.and(base.condition, base === item ? existing.condition : item.condition) };
-    slots[at]?.push({ ...owner, onConflict: item.onConflict });
-  };
-  for (const part of parts) {
-    part.writes.forEach((write, writeIndex) => add(write, { element: part.element, role: "write", writeIndex, guarded: false, onConflict: write.onConflict }));
-    add(part.audit, { element: part.element, role: "audit", writeIndex: -1, guarded: false, onConflict: part.audit.onConflict });
-    if (part.settle !== null) add(part.settle, { element: part.element, role: "settle", writeIndex: -1, guarded: false, onConflict: part.settle.onConflict });
+    slots[at]?.push(owner);
   }
-  for (const guard of guards) add(guard, { element: null, role: "guard", writeIndex: -1, guarded: true, onConflict: guard.onConflict });
   return { items, slots };
+}
+
+const writeEntry = (item: TransactItem, element: number | null, writeIndex: number): Entry => ({ item, owner: { element, role: "write", writeIndex, guarded: false, onConflict: item.onConflict } });
+
+const guardEntry = (item: TransactItem): Entry => ({ item, owner: { element: null, role: "guard", writeIndex: -1, guarded: true, onConflict: item.onConflict } });
+
+function compose(parts: readonly Part[], guards: readonly TransactItem[]): { items: TransactItem[]; slots: Owner[][] } {
+  const own = (item: TransactItem, element: number, role: "audit" | "settle"): Entry => ({ item, owner: { element, role, writeIndex: -1, guarded: false, onConflict: item.onConflict } });
+  const entries = parts.flatMap((part) => [
+    ...part.writes.map((write, writeIndex) => writeEntry(write, part.element, writeIndex)),
+    own(part.audit, part.element, "audit"),
+    ...(part.settle === null ? [] : [own(part.settle, part.element, "settle")]),
+  ]);
+  return mergeByRow([...entries, ...guards.map(guardEntry)]);
 }
 
 // 確定。届かないときは記録の行を含むため 503 audit_unavailable。組み方の誤り（記録の表の書き換え・件の数の越え・同じ行の書き込みの重なり）と表が断った失敗は 503 unavailable
@@ -342,56 +364,123 @@ function checkOutput(c: Ctx, output: HandlerOutput | undefined): HandlerOutput &
   return { ...output, result: resultOf(c, output.result), conflicts: checked };
 }
 
-// 要求の中で同期に外へ働きかける直前の要求元の照らし。照らしの 2 件だけを打ち、外れたら false（docs/design/data.md の「要求の中で同期に外へ働きかける操作」）
+// 要求の中で同期に外へ働きかける直前の要求元の照合（docs/design/data.md の「要求の中で同期に外へ働きかける操作」。契約は types.ts の CheckRequester）。
+// 要求元の件と、渡された件があればその件を、1 つのトランザクションで打つ。
 // 表に届かないときの 503 は控えておき、ハンドラーが例外を握っても dispatch が要求全体の 503 にする
 type RequesterCheck = { failed: boolean; halted: Halt | null };
 
-async function checkRequesterOf(c: Ctx, state: RequesterCheck): Promise<boolean> {
-  const guards = requesterGuards(c.op, c.principal);
-  if (guards.length === 0) return true;
+async function checkRequesterOf(c: Ctx, state: RequesterCheck, writes?: readonly TransactItem[]): Promise<boolean | RequesterVerdict> {
+  const passed = writes === undefined ? true : ({ kind: "committed" } as const);
+  const entries = [...(writes ?? []).map((write, writeIndex) => writeEntry(write, null, writeIndex)), ...requesterGuards(c.op, c.principal).map(guardEntry)];
+  if (entries.length === 0) return passed;
+  const { items, slots } = mergeByRow(entries);
   let outcome: WriteOutcome;
   try {
-    outcome = await commit(c.req, guards);
+    outcome = await commit(c.req, items);
   } catch (error) {
     if (error instanceof Halt) state.halted = error;
     throw error;
   }
-  if (!outcome.ok) state.failed = true;
-  return outcome.ok;
+  if (outcome.ok) return passed;
+  const failed = failedOf(outcome, slots);
+  // 要求元の件とまとめた件が外れたら、どちらの条件が外れたかによらず要求元の失敗とする
+  const requesterFailed = failed.some((f) => f.guarded);
+  if (requesterFailed) state.failed = true;
+  if (writes === undefined) return false;
+  if (requesterFailed) return { kind: "requester_failed" };
+  return { kind: "write_failed", failed: failed.map((f) => f.writeIndex).sort((a, b) => a - b) };
 }
 
-// 1 つの要素の、形 → 見えない・人だけの要素・役割（authorize が決めた）→ 冪等の鍵 → ハンドラー
-async function prepare(c: Ctx, index: number, parsed: ParsedItem, authz: ItemAuthz | undefined): Promise<ItemResult | Handled> {
+// 冪等の鍵の表の読み書き。失敗（表に届かない・行を読めない）は要求全体の 503 unavailable
+async function reachIdempotency<T>(c: Ctx, access: () => Promise<T>): Promise<T> {
+  try {
+    return await access();
+  } catch (error) {
+    c.req.log.error("冪等の鍵の表に届かない", { error: errorName(error) });
+    throw halt(503, "unavailable");
+  }
+}
+
+// 冪等の鍵の行がほかの要求の借りの中か、同じ鍵を別の中身で使ったときの要素の結果（借りるときも結果の照会でも同じ）
+function idempotencyRefusal(kind: "in_progress" | "reused"): ItemResult {
+  return kind === "in_progress" ? failure(409, "in_progress") : failure(422, "idempotency_key_reused");
+}
+
+// 冪等の鍵の済みの行の、前の要求で確定した結果を返す。返した要素の番号を控え、全部か無かで今回の要素が確定しなくてもこの結果を置き換えない
+function replayedResult(c: Ctx, index: number, result: ItemResult): ItemResult {
+  c.replayed.add(index);
+  return result;
+}
+
+// 結果の照会（#158 の決定 1・2）。冪等キーの行を読むだけで答える。リースを取得せず、ハンドラーを呼ばず、アイテムの記録の行も書かない
+async function lookUpResult(c: Ctx, index: number, claim: IdempotencyClaimInput): Promise<ItemResult> {
+  const found = await reachIdempotency(c, () => readIdempotency(c.req.deps.db, claim, c.req.deps.clock, c.req.log));
+  switch (found.kind) {
+    case "replay":
+      return replayedResult(c, index, found.result);
+    case "in_progress":
+    case "reused":
+      return idempotencyRefusal(found.kind);
+    case "unknown":
+      return failure(409, "result_unknown");
+  }
+}
+
+// sessions.create の保存済みの成功を返す前の、要求のセッションの取り消しの照合（#107。主体が人でもまだ結んでいない人でも打つ）。
+// 判定の時点はこの強整合の読みで、行があれば expire_at によらず取り消しとする。読めなければ取り消されていないと確かめられないため、
+// 要求全体の 503 unavailable
+async function signedOut(c: Ctx): Promise<boolean> {
+  const key = revocationKeyOf(c.principal);
+  if (key === null) return false;
+  try {
+    return (await c.req.deps.db.get("users", key, true)) !== null;
+  } catch (error) {
+    c.req.log.error("取り消しの行を読めない", { error: errorName(error) });
+    throw halt(503, "unavailable");
+  }
+}
+
+// 冪等の鍵の段の結び。要素の結果がここで決まった（done）か、ハンドラーへ進む（go。借りの行は冪等の鍵を持たない操作で null）
+type ItemClaim = { readonly kind: "done"; readonly result: ItemResult } | { readonly kind: "go"; readonly leased: IdempotencyRow | null };
+
+// 1 つの要素の冪等の鍵の段。鍵の検査 → 指紋 → 結果の照会か借りるか → 保存済みの成功を返すか、借りを記録してハンドラーへ進む
+async function claimItem(c: Ctx, index: number, value: unknown): Promise<ItemClaim> {
   const { req, principal, op } = c;
+  const done = (result: ItemResult): ItemClaim => ({ kind: "done", result });
+  if (!op.idempotencyKey) return { kind: "go", leased: null };
+  const key = record(value)["idempotency_key"];
+  if (typeof key !== "string" || key.length === 0) return done(failure(400, "item_invalid", [`/${index}/idempotency_key`]));
+  // 結果の照会の項目は値の有無によらず指紋から除く（1 回目と照会の指紋を同じにする。#158 の決定 5）。項目を持たない操作は何も除かない
+  const { [op.resultOnlyField ?? ""]: lookup, ...content } = record(value);
+  const claim: IdempotencyClaimInput = { principalKey: idempotencyPrincipalKey(principal, op.name), operation: op.name, key, fingerprint: await itemFingerprintOf(content), requestId: req.call.requestId };
+  if (lookup === true) return done(await lookUpResult(c, index, claim));
+  const claimed = await reachIdempotency(c, () => claimIdempotency(req.deps.db, claim, req.deps.clock, req.log));
+  switch (claimed.kind) {
+    case "replay":
+      // サインインの成功は画面がセッションの開始として扱うため、サインアウトしたセッションへは返さない
+      if (op.name === SESSIONS_CREATE && claimed.result.ok && (await signedOut(c))) return done(failure(409, "state_mismatch"));
+      return done(replayedResult(c, index, claimed.result));
+    case "in_progress":
+    case "reused":
+      return done(idempotencyRefusal(claimed.kind));
+    case "fresh":
+      c.taken.push(claimed.leased);
+      return { kind: "go", leased: claimed.leased };
+  }
+}
+
+// 1 つの要素の、形 → 見えない・人だけの要素・役割（authorize が決めた）→ 冪等の鍵（結果の照会はここで終わる）→ ハンドラー
+async function prepare(c: Ctx, index: number, parsed: ParsedItem, authz: ItemAuthz | undefined): Promise<ItemResult | Handled> {
   if (!parsed.ok) return failure(400, "item_invalid", parsed.fields);
   if (authz === undefined || authz.decision === "deny") return failure(authz?.status ?? 404, authz?.reason ?? "not_found");
-
-  let leased: IdempotencyRow | null = null;
-  if (op.idempotencyKey) {
-    const key = record(parsed.value)["idempotency_key"];
-    if (typeof key !== "string" || key.length === 0) return failure(400, "item_invalid", [`/${index}/idempotency_key`]);
-    const claim: IdempotencyClaimInput = { principalKey: idempotencyPrincipalKey(principal, op.name), operation: op.name, key, fingerprint: await itemFingerprintOf(parsed.value), requestId: req.call.requestId };
-    let claimed;
-    try {
-      claimed = await claimIdempotency(req.deps.db, claim, req.deps.clock, req.log);
-    } catch (error) {
-      req.log.error("冪等の鍵の表に届かない", { error: errorName(error) });
-      throw halt(503, "unavailable");
-    }
-    if (claimed.kind === "replay") {
-      c.replayed.add(index);
-      return claimed.result;
-    }
-    if (claimed.kind === "in_progress") return failure(409, "in_progress");
-    if (claimed.kind === "reused") return failure(422, "idempotency_key_reused");
-    leased = claimed.leased;
-    c.taken.push(leased);
-  }
-  return handle(c, parsed.value, authz, leased);
+  const claimed = await claimItem(c, index, parsed.value);
+  if (claimed.kind === "done") return claimed.result;
+  // 実行の ID はアイテムごとにここで 1 つ作り、組み直しの呼び直しは Handled に持たせた同じ値で呼ぶ
+  return handle(c, parsed.value, authz, claimed.leased, v4());
 }
 
-// ハンドラーを呼び、戻り値を照らす。組み直しでは同じ要素と借りの行のまま呼び直す（ハンドラーは行を読み直す）
-async function handle(c: Ctx, value: unknown, authz: AllowedAuthz, leased: IdempotencyRow | null): Promise<ItemResult | Handled> {
+// ハンドラーを呼び、戻り値を照らす。組み直しでは同じ要素・借りの行・実行の ID のまま呼び直す（ハンドラーは行を読み直す）
+async function handle(c: Ctx, value: unknown, authz: AllowedAuthz, leased: IdempotencyRow | null, attemptId: string): Promise<ItemResult | Handled> {
   const { req, principal } = c;
   const requester: RequesterCheck = { failed: false, halted: null };
   let output: HandlerOutput | undefined;
@@ -402,7 +491,8 @@ async function handle(c: Ctx, value: unknown, authz: AllowedAuthz, leased: Idemp
       clock: req.deps.clock,
       db: req.deps.db,
       sessionRevokedAt: c.sessionRevokedAt,
-      checkRequester: () => checkRequesterOf(c, requester),
+      checkRequester: ((writes?: readonly TransactItem[]) => checkRequesterOf(c, requester, writes)) as CheckRequester,
+      attemptId,
     });
   } catch (error) {
     if (error instanceof Halt) throw error;
@@ -412,9 +502,11 @@ async function handle(c: Ctx, value: unknown, authz: AllowedAuthz, leased: Idemp
   if (requester.halted !== null) throw requester.halted;
   // 外へ働きかける前の照らしが外れた要素は、ハンドラーの戻り値によらず何も確定しない
   if (requester.failed) return failure(409, "state_mismatch");
+  // 結果を確定しない戻り値は、result・writes・conflicts を読まずに 409 in_progress。何も書かず、冪等キーのリースも解放しない
+  if (output !== null && typeof output === "object" && output.unsettled === true) return failure(409, "in_progress");
   const checked = checkOutput(c, output);
   const createdUserId = principal.kind === "newcomer" ? (checked.createdUserId ?? null) : null;
-  return { result: checked.result, writes: checked.writes, conflicts: checked.conflicts, leased, authz, item: value, createdUserId };
+  return { result: checked.result, writes: checked.writes, conflicts: checked.conflicts, leased, authz, item: value, createdUserId, attemptId };
 }
 
 const isHandled = (p: ItemResult | Handled): p is Handled => "writes" in p && "leased" in p;
@@ -454,7 +546,7 @@ async function settleElement(c: Ctx, index: number, handled: Handled): Promise<I
     }
     if (!rebuildOnly(failedOf(outcome, slots))) break;
     checkRebuild(req, rebuilds);
-    const again = await handle(c, h.item, h.authz, h.leased);
+    const again = await handle(c, h.item, h.authz, h.leased, h.attemptId);
     if (!isHandled(again)) return again;
     h = again;
   }
@@ -566,7 +658,7 @@ async function allOrNothingOnce(c: Ctx, parsed: readonly ParsedItem[], authz: re
       for (const element of new Set(failed.map((f) => f.element))) {
         const p = element === null ? undefined : prepared[element];
         if (element === null || p === undefined || !isHandled(p)) continue;
-        prepared[element] = await handle(c, p.item, p.authz, p.leased);
+        prepared[element] = await handle(c, p.item, p.authz, p.leased, p.attemptId);
       }
       continue;
     }

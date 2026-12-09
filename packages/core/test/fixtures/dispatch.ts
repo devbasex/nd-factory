@@ -104,10 +104,15 @@ const loginsDelete = defineOperation({
   humanOnly: "always",
   mcpRead: "notes.get",
   idempotencyKey: true,
-  item: z.strictObject({ cognito_sub: z.string().min(1), idempotency_key: idempotencyKey }),
+  item: z.strictObject({ cognito_sub: z.string().min(1), idempotency_key: idempotencyKey, result_only: z.literal(true).optional() }),
+  resultOnlyField: "result_only",
   result: okItem(z.strictObject({ cognito_sub: z.string() })),
-  // 最後のログインは外せない（操作の契約にある失敗の結果）
-  reasons: [{ code: "last_login", status: 409, when: "always" }],
+  // 最後のログインは外せない・別の解除の予約がある（操作の契約にある失敗の結果）
+  reasons: [
+    { code: "last_login", status: 409, when: "always" },
+    { code: "login_delete_in_progress", status: 409, when: "always" },
+    { code: "result_unknown", status: 409, when: "always" },
+  ],
   owner: "#2",
 });
 

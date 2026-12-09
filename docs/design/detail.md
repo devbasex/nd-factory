@@ -67,7 +67,7 @@ nd-factory/
 | `packages/contracts/` | 操作の表・値の形・ID のプレフィックス・理由のコード・設定の形 | 生成スクリプトの関数。操作定義の型 `OperationDef` を `core` へ出す |
 | `packages/core/` | `clock` | `createClock` |
 | `packages/core/` | `ids` | `newId`・`parseId` |
-| `packages/core/` | `idempotency` | `claimIdempotency`・`settleIdempotency` |
+| `packages/core/` | `idempotency` | `claimIdempotency`・`readIdempotency`・`settleIdempotency` |
 | `packages/core/` | `redact` | `redact` |
 | `packages/core/` | `log` | `createLogger` |
 | `packages/core/` | `retry` | `classifyFailure`・`isRetryableCancellation` |
@@ -410,12 +410,17 @@ classDiagram
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 1 文 |
 | --- | --- | --- | --- | --- |
 | `claimIdempotency` | `packages/core`（`idempotency`） | 既存 | `(db: Db, claim: IdempotencyClaimInput, clock: Clock, log?: Logger) => Promise<IdempotencyClaim>` | 主体・操作・鍵の組の 1 回目を押さえ、2 回目以降に前の結果か状態を返す |
+| `readIdempotency` | `packages/core`（`idempotency`） | 既存 | `(db: Db, claim: IdempotencyClaimInput, clock: Clock, log?: Logger) => Promise<IdempotencyLookup>` | 結果の照会のために、行を書かずに保存済みの結果か状態を返す（[API の文書の冪等キー](api.md#冪等キー)） |
 | `settleIdempotency` | `packages/core`（`idempotency`） | 既存 | `(leased: IdempotencyRow, result: ItemResult, op: Pick<OperationDef, "onceOnly">, clock: Clock) => TransactItem` | リースの行を「済み」とアイテムの結果へ書き換える書き込みを組む |
 
 - `claimIdempotency`
   - 事前条件: `claim.fingerprint` はアイテムの正規化した JSON の SHA-256
   - 事後条件: 戻り値は `fresh`（押さえた。書いたリースの行を持つ）・`replay`（前のアイテムの結果）・`in_progress`（他が処理中）・`reused`（中身が違う）のどれか。`fresh` のとき冪等の表にリースの行がある。行の照合はフィンガープリントをリースの期限より先に行い、中身が違えばリースの状態と期限によらず `reused`（24 時間を過ぎて表の期限の消しを待つ行だけは、無い行と同じに取り直す）。取り直しは読んだ `version` を条件にしたリースの行全体の置き換え（[行の書き手の決まり](../specifications/contracts-and-core.md#行の書き手の決まり) の決定 7）
   - 副作用: DynamoDB の `db-idempotency` への条件付き書き込みと強整合読み込み
+- `readIdempotency`
+  - 事前条件: `claim.fingerprint` は、結果の照会の項目（操作の定義の `resultOnlyField`）を除いたアイテムのフィンガープリント
+  - 事後条件: 戻り値は `replay`・`in_progress`・`reused`・`unknown`（保存済みの結果が無い）のどれか。どの戻り値でも例外でも、冪等キーの行は変わらない
+  - 副作用: `db-idempotency` の強整合の読みが 1 回
 - `settleIdempotency`
   - 事前条件: `leased` は `claimIdempotency` が `fresh` で返したリースの行
   - 事後条件: 戻り値は済みの行全体を、リースの行の `version` と `incarnation` を条件に置き換える `replaceIfVersion` の 1 件（取り直されれば `version` が、手放しや表の期限の後に同じ鍵でリースを取得し直されれば `incarnation` が変わるため、持ち主の条件を含む）。1 回だけ返す値は、操作の定義の `onceOnly` が指す場所（`item.token` など）だけを結果から `null` に替えて保存し、ほかの値は名前によらず値のまま保存する
@@ -427,6 +432,7 @@ classDiagram
 | `claimIdempotency` | 同じ組が処理中 | 並んだ 2 つのリクエストか、前のリクエストの途中 | 仮押さえレコードの条件不一致で、かつ仮押さえの期限前 | 呼び出し元へ返す | アイテムの 409 `in_progress` | 後始末なし。呼び出し元は待って同じアイテムを送り直せる |
 | `claimIdempotency` | 中身が違う | 同じキーを別のアイテムに使い回した | リースのレコードの `fingerprint` と比べた所 | 呼び出し元へ返す | アイテムの 422 `idempotency_key_reused` | 再実行しても同じ。呼び出し元が新しいキーを作る |
 | `claimIdempotency` | 表に届かない | DynamoDB の失敗・タイムアウト | `writeAtomically` と読みの例外 | AWS SDK の再試行（方針 `dynamodb`）の後に呼び出し元へ返す | リクエスト全体の 503 `unavailable` | リースの行は書けていないか、書けても期限で取り直せる。再実行できる |
+| `readIdempotency` | 表に届かない・行を読めない | DynamoDB の失敗・行の版の読み手の拒み | `db.get` と行の読みの例外（`unknown` にしない。結果が残っているのに送り手が送り直しをやめるため） | 呼び出し元へ返す | リクエスト全体の 503 `unavailable` | 何も書いていない。送り直せる |
 
 ### 処理の手順
 
@@ -437,6 +443,11 @@ classDiagram
 | `claimIdempotency` | 行があり `fingerprint` が違う | `reused` |
 | `claimIdempotency` | リースのレコードで期限の前 | `in_progress` |
 | `claimIdempotency` | リースの行で期限を過ぎた（`fingerprint` が同じ） | 読んだ `version` を条件に新しいリースの行全体を置き換える書き込みに勝てば `fresh`、負ければ `in_progress` |
+| `readIdempotency` | 行が無いか、保持期限（24 時間）を過ぎた（フィンガープリントの違いを問わない） | `unknown` |
+| `readIdempotency` | 行があり `fingerprint` が違う | `reused` |
+| `readIdempotency` | 済みのレコードで `fingerprint` が同じ | `replay`（保存したアイテムの結果。成功でも失敗でも） |
+| `readIdempotency` | リースのレコードで期限の前 | `in_progress` |
+| `readIdempotency` | リースのレコードで期限を過ぎた | `unknown`（取り直さない） |
 
 ### 内部のデータと定数
 
@@ -444,8 +455,11 @@ classDiagram
 | --- | --- | --- | --- |
 | `IdempotencyClaimInput` | 型 | `packages/core`（`idempotency`） | `{ principalKey, operation, key, fingerprint, requestId }` |
 | `IdempotencyClaim` | 型 | `packages/core`（`idempotency`） | `fresh`・`replay`・`in_progress`・`reused` の 4 つの形 |
+| `IdempotencyLookup` | 型 | `packages/core`（`idempotency`） | `replay`・`in_progress`・`reused`・`unknown` の 4 つの形 |
 | `IDEMPOTENCY_TTL_SECONDS` | 定数 | `packages/contracts`（操作の規約の値） | 86400（24 時間） |
-| `IDEMPOTENCY_LEASE_MS` | 定数 | `packages/core`（`idempotency`） | API の関数のタイムアウトの 2 倍。タイムアウト値はスキーマの正本にある設定から読み、ここで数を重ねて持たない |
+| `API_FUNCTION_TIMING` | 定数（`as const`） | `packages/contracts`（`api-timing`） | `functionTimeoutSeconds: 10`（API の関数のタイムアウト。スタックも同じ値で指定する）・`signedRequestMaxAgeSeconds: 300`（署名の有効期間）・`processingMarginSeconds: 60`（処理の余裕）・`clockSkewMarginSeconds: 60`（時計のずれの余裕） |
+| `IDEMPOTENCY_LEASE_MS` | 定数 | `packages/core`（`idempotency`） | `API_FUNCTION_TIMING.functionTimeoutSeconds` の 2 倍をミリ秒にした値（20,000）。タイムアウト値はスキーマの正本の `API_FUNCTION_TIMING` から読み、ここで数を重ねて持たない |
+| `LOGIN_DELETE_LEASE_MS` | 定数 | `packages/core`（`idempotency`） | `API_FUNCTION_TIMING` の 4 つの長さの和をミリ秒にした値（430,000。7 分 10 秒）。ログインの連携の [解除の予約の行](data.md#解除の予約の行) の実行のリースの長さ |
 
 ### 並行と排他
 
@@ -458,6 +472,7 @@ classDiagram
 | 関数 | 出すもの | レベルまたは書き先 | 出さないもの |
 | --- | --- | --- | --- |
 | `claimIdempotency` | 結果の種類（`fresh`・`replay`・`in_progress`・`reused`）と操作の名前 | info | 冪等キーの値と `fingerprint` |
+| `readIdempotency` | 結果の種類（`replay`・`in_progress`・`reused`・`unknown`）と操作の名前。行を読めないときは理由 | info（読めないときは warn） | 冪等キーの値・`fingerprint`・保存した結果 |
 
 ### 既存の部品の再利用
 
@@ -471,6 +486,7 @@ classDiagram
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
 | `claimIdempotency` | 1 回目は `fresh` でリースのレコードがある | リースの期限ちょうどの前後で `in_progress` と `fresh` が分かれる | 処理中は `in_progress`、中身の違いは `reused`、テーブルの失敗は再試行の後に 503 |
+| `readIdempotency` | 済みの行の成功と失敗がそのまま `replay` | リースの期限と保持期限の、ちょうど前後。どの場合も書き込みが 0 回 | 行が無ければ `unknown`、中身の違いは `reused`、読めない行とテーブルの失敗は投げる |
 | `settleIdempotency` | 済みの行とアイテムの結果を書く 1 件を返す | `onceOnly` の場所だけが `null` に替わり、名前に token を含む別の値（`token_expires_at` など）は値のまま | 取り直された後（`version` が変わった後）は条件で外れる |
 
 ## 認証
@@ -548,8 +564,8 @@ GitHub のサインインでは、利用者プールの IdP が [GitHub のサ�
 | `CognitoLogin` | 型 | `packages/core`（`auth`） | `{ cognitoSub, username, idp, subject, authTime }`。検証した Cognito の主体と、その token の `username`（結ぶハンドラーが対応の行の `cognito_username` に書く。ログインの連携を解除するときの `AdminGetUser`・`AdminUserGlobalSignOut`・`AdminDeleteUser` の対象）と、利用者プールから得た IdP の主体と、token の `auth_time`（結ぶハンドラーが `bound_auth_time` に書く）。結ぶハンドラーは対応の行を無いときだけ書く |
 | `LOGIN_BIND_FRESH_MS` | 定数 | `packages/core`（`auth`） | 300,000（5 分）。ログインを結ぶ token の `auth_time` の新しさ |
 | `LOGIN_LINK_TTL_MS` | 定数 | `packages/core`（`auth`） | 600,000（10 分）。ログインをつなぐ流れの行の期限 |
-| `SESSION_DELETE_EXPIRED_GRACE_MS` | 定数 | `packages/core`（`auth`） | 2,592,000,000（30 日）。`sessions.delete` だけが、`exp` を過ぎた Cognito の access token を受ける長さ（`exp` から数える）。refresh token の寿命（30 日。サインインから数える）と同じにし、そのセッションから出た token を、どれも期限を過ぎた後でも 1 つ持っていれば取り消しの行を確定できる。`SESSION_REVOKED_KEEP_MS` は取り消しの時刻から数えるため、この長さで受けた取り消しの行も、そのセッションの token がすべて期限を過ぎるまで残る |
-| `SESSION_REVOKED_KEEP_MS` | 定数 | `packages/core`（`auth`） | 2,678,400,000（31 日）。[セッションの取り消しの行](data.md#セッションの取り消しの行) を残す長さ。Cognito の refresh token の寿命（30 日。回しを使わず、サインインから数える）と access token の寿命（15 分）の和より長く、Cognito の取り消しが成功しなくても、そのセッションから出る token がすべて期限を過ぎるまで API が断つ |
+| `SESSION_DELETE_EXPIRED_GRACE_MS` | 定数 | `packages/core`（`auth`） | 2,592,000,000（30 日）。`sessions.delete` だけが、`exp` を過ぎた Cognito の access token を受ける長さ（`exp` から数える）。refresh token の寿命（30 日。サインインから数える）と同じにし、そのセッションから出た token を、どれも期限を過ぎた後でも 1 つ持っていれば取り消しの行を確定できる。[セッションの取り消しの行](data.md#セッションの取り消しの行) を残す長さ（`SESSION_REVOKED_KEEP_MS`）はこの猶予を含むため、猶予の内の送り直しの間は行が消えず、1 回目の取り消しの時刻を返す |
+| `SESSION_REVOKED_KEEP_MS` | 定数 | `packages/core`（`auth`） | 5,271,300,000（61 日 15 分）。[セッションの取り消しの行](data.md#セッションの取り消しの行) を残す長さ（取り消しの時刻から数える）。`sessions.delete` が期限切れの token を受け付ける猶予（`SESSION_DELETE_EXPIRED_GRACE_MS`）を含む長さにする。`REFRESH_TOKEN_LIFETIME_MS`（30 日。ローテーションを使わず、サインインから数える）・`ACCESS_TOKEN_LIFETIME_MS`（15 分）・`SESSION_DELETE_EXPIRED_GRACE_MS`（30 日）・`SESSION_REVOKED_KEEP_MARGIN_MS`（1 日。Cognito の時計と API の時計のずれと、`exp` の秒への丸めを吸収する余裕）の和。2 つの寿命の定数は `packages/contracts`（`tokens`）に置き、スタックのアプリのクライアントの寿命の指定と同じ値を読む。Cognito の取り消しが成功しなくても、そのセッションから出る token がすべて期限と猶予を過ぎるまで行が残る |
 | `AuthDeps` | 型 | `packages/core`（`auth`） | IdP の発行元とクライアント ID（設定）・レーンの検証の鍵（シークレットから起動のときに 1 回読む）・Webhook の秘密・委任とマシンとレーンと Cognito の主体の対応の行とセッションの取り消しの行の読み手（対応の行は、あれば利用者の ID と `bound_auth_time` を返す）・利用者プールの利用者の読み手（`AdminGetUser`。IdP の名前を `google`・`github` に当てる設定を持つ）・時計 |
 | 委任の token の形 | 定数（形） | `packages/contracts`（token の形） | `ndfd_<利用者の ID>.<委任の ID>.<秘密の部分 32 バイトの base64url>`（行をパーティションキーで強整合で読むため） |
 | 登録の token の形 | 定数（形） | `packages/contracts`（token の形） | `ndfm_<チームの ID>.<マシンの ID>.<秘密の部分 32 バイトの base64url>`（委任の token と同じ理由） |
@@ -581,7 +597,8 @@ GitHub のサインインでは、利用者プールの IdP が [GitHub のサ�
 | --- | --- | --- | --- |
 | `authenticate` | 人・委任・ランナー・手元のマシン・GitHub の 5 つが決まる（定期ジョブと DB セットアップ関数は HTTP のルートを持たず、認証を通らない）。結んでいない主体は `sessions.create` だけで、利用者プールから引いた IdP の主体を持つ | 期限の 1 秒前と 1 秒後（`sessions.delete` は `exp` に `SESSION_DELETE_EXPIRED_GRACE_MS` を足した時刻の 1 秒前と 1 秒後も）。`auth_time` が `bound_auth_time` の前と同じ時刻 | 形・署名・claim・期限（`sessions.delete` は猶予を越えた）・エンドポイントの違い・`sessions.create` の照合の外れ（新しさの境を越えた古いサインイン・利用者プールに利用者が無い・別の `sub` が返る）はすべて同じ `unauthorized`、鍵と表に届かないは `unavailable`、最後に使った時刻を書けなくても続く。Cognito の token の `origin_jti` が無い・空・文字列でないは `unauthorized`、通った人の主体の `sessionId` が token の `origin_jti` と同じ。ただし `sessions.delete` は取り消しの行があっても通り、主体が取り消し済みとその `revoked_at` を持つ。期限切れの token はほかの操作では `unauthorized`、`sessions.delete` では `exp` から `SESSION_DELETE_EXPIRED_GRACE_MS` の内なら通り（その 1 秒前と 1 秒後を縛る）、越えれば `unauthorized`。取り消しの行がある（`sessions.delete` 以外）・`auth_time` が `bound_auth_time` より前・対応の行が無いときの `sessions.create` 以外の操作は `session_ended`、対応の行が無いときの `sessions.create` は照合を通れば `newcomer`、同じ行の状態でも署名が違う・claim が欠ける・期限（猶予）を越えるは `unauthorized` |
 | `verifyLoginToLink`・`idempotencyPrincipalKey` | 対応の行の無い主体だけが通る。`sessions.create` の鍵が結ぶ前後で同じ。人・委任・ランナー・手元のマシン・DB セットアップ関数・GitHub・定期ジョブの鍵がそれぞれの決まりの値で、互いに重ならない | `auth_time` が新しさの境と流れの `created_at` の前後 | 選んだ IdP で結んだ主体は `already_linked`、選んだ IdP と違う結んだ主体は `link_invalid`、古いサインイン・流れの `created_at` より前のサインイン（新しさの境の内でも）・期限切れ・IdP の主体を引けない・流れで選んだ IdP と違うは `link_invalid`、交換のアイテムは結ばずに流れの行を `verified` にするだけで、確定のアイテムだけが結ぶ、確定のアイテムで `AdminGetUser` が候補の利用者を返さないか流れの行の `candidate_sub` と違う `sub` を返すと書かずにアイテムの 409 `link_invalid`、届かないは `unavailable`、サインインし直すと `sessions.create` の鍵が変わる（同じ `sub` でも `auth_time` が違えば別の鍵）、`logins.create` の鍵は同じ利用者でもセッション（`sessionId`）か `boundAuthTime` が違えば変わり、交換か確定を済ませたアイテムを同じ利用者の別のセッションから同じ `idempotency_key` で送ると保存した結果を返さずにアイテムの 409 `link_invalid`、ランナーの世代が違えば鍵が変わる、`sessions.create` の外の `newcomer` は投げる |
-| `sessions.create`・`logins.delete` のハンドラー（受け持ちは #4） | `sessions.create` は一意の行が無ければ利用者・ログインの組・一意の行・対応の行を 1 つのトランザクションで書き、一意の行が別の `cognito_sub` を持てば、前の対応の行を消して新しい対応の行を書き、2 つのログインの行の `cognito_sub` と `bound_auth_time` を書き換えて同じ利用者に戻す（`login_count` は変わらない）。`logins.delete` は `AdminGetUser`・`AdminUserGlobalSignOut`・`AdminDeleteUser` をこの順に呼んでから、ログインの組の行・一意の行・対応の行を消し、読んだ利用者の行の `login_count` から 1 引いた行全体を読んだ `version` を条件に置き換える（`onConflict: "rebuild"`） | `AdminGetUser` が利用者を返さないか別の `sub` を返すときは、後の 2 つを呼ばずに行を消す。後の 2 つの `UserNotFoundException` は済んだとして進む。`login_count` が 2 と 1。呼び名の変更で利用者の行のバージョンが進んだ後の連携の解除は、利用者の行の件だけが外れて組み直し、呼び直しは `AdminGetUser` が利用者を返さず後の 2 つを呼ばずに確定する。別々のログインの連携を解除する並んだ 2 つのリクエストの後の方は、組み直しで読み直した `login_count` が 1 のため最後のログインの 409 になる | 付け替えで一意の行の `cognito_sub` が読んだ後に変わったか対応の行が既にあれば 409。`logins.delete` の Cognito の呼び出しの失敗では行が変わらずアイテムを確定せず、同じ冪等キーの送り直しが最初からやり直して成功する。確定のトランザクションが外れたときは Cognito の利用者だけが消え、そのログインでサインインし直すと付け替えで戻る。リクエスト元の照合の外れでは Cognito を呼ばない |
+| `sessions.create`・`logins.delete` のハンドラー（受け持ちは #4） | `sessions.create` は一意の行が無ければ利用者・ログインの組・一意の行・対応の行を 1 つのトランザクションで書き、まだ結んでいない人の要求で一意の行が token と同じ `cognito_sub` を持てば（別の要求が先に結んだ）、`auth_time` と対応の行を照合して既にある利用者の成功を返し（[データの文書の Cognito の主体の対応の行](data.md#cognito-の主体の対応の行) の「別の要求が先に結んだ」）、一意の行が別の `cognito_sub` を持てば、前の対応の行を消して新しい対応の行を書き、2 つのログインの行の `cognito_sub` と `bound_auth_time` を書き換えて同じ利用者に戻す（`login_count` は変わらない。同じ利用者の解除の予約の行が無いか、別のログインのものであることを同じトランザクションで照合する）。`logins.delete` は [データの文書の「ログインの連携を解除する」](data.md#cognito-の主体の対応の行) の (1)〜(5) の順に進む。(1) で予約の行を読み、(2) で解除の予約を取ってから、(3) で `AdminGetUser`・`AdminUserGlobalSignOut`・`AdminDeleteUser` をこの順に呼び、(4) でログインの組の行・一意の行・対応の行・予約の行を消し、読んだ利用者の行の `login_count` から 1 引いた行全体を読んだ `version` を条件に置き換える（`onConflict: "rebuild"`）。予約の行の書き方と、(2) で条件を満たさなかったときの結果は [解除の予約の行](data.md#解除の予約の行) のとおりである | `AdminGetUser` が利用者を返さないか、予約の行の `cognito_sub` と違う `sub` を返すときは、後の 2 つを呼ばずに (4) へ進む。後の 2 つの `UserNotFoundException` は済んだとして進む。`login_count` が 2 と 1（1 なら予約を取らずに最後のログインの 409 で、Cognito を呼ばない）。呼び名の変更で利用者の行のバージョンが進んだ後の連携の解除は、利用者の行の件だけが外れて同じ `attemptId` で呼び直し、リースの期限の前でもリースを延長し、`AdminGetUser` が利用者を返さないため後の 2 つを呼ばずに確定して予約の行を消す（409 `in_progress` にならない）。予約の行の `lease_until` の期限の直前と直後（`LOGIN_DELETE_LEASE_MS`） | 別々のログインの連携を解除する並んだ 2 つのリクエストでは、予約を取った片方だけが Cognito を呼んで確定し、もう片方は Cognito を呼ばずにアイテムの 409 `login_delete_in_progress` になる。`logins.delete` の Cognito の呼び出しの失敗では予約が残り、行が変わらずアイテムを確定せず、リクエスト全体の 503 `unavailable` になる。リースの期限の前は、同じ冪等キーの送り直しは保存されない 409 `in_progress`（`unsettled: true`）、新しい冪等キーは 409 `login_delete_in_progress` で、どちらも Cognito を呼ばない。期限の後の送り直し（`result_only` の無いもの。結果の照会はハンドラーを呼ばない）はリースを引き継ぎ、`AdminGetUser` で読み直してから続けて確定する。確定のトランザクションが外れて組み直しを使い切ったときは、Cognito の利用者だけが消え、予約が残る。予約がある間にそのログインでサインインし直すと、`sessions.create` は付け替えを確定せず 409 `state_mismatch` になり、改めて連携を解除するとリースの期限の後に確定する。別のログインの予約が残る間は、リースの期限の後でもほかのログインの連携の解除が 409 `login_delete_in_progress` になる。付け替えで一意の行の `cognito_sub` が読んだ後に変わったか対応の行が既にあれば 409。リクエスト元の照合の外れでは Cognito を呼ばない |
+| `sessions.delete` のハンドラー（受け持ちは #4） | 取り消しの行が無ければ、`expire_at` を取り消しの時刻に `SESSION_REVOKED_KEEP_MS` を足した時刻にして書き、既にあれば書かずに、どちらもその行の取り消しの時刻（`revoked_at`）を返す | サインインの直後に取り消したセッションで、猶予の終わり（そのセッションの最後の access token の期限に `SESSION_DELETE_EXPIRED_GRACE_MS` を足した時刻）の 1 秒前に送り直すと、1 回目と同じ取り消しの時刻が返る（時計を注入し、擬似の表は `expire_at` を過ぎた行を消す） | 猶予を越えた token の送り直しは、認証が `unauthorized` で断つ（上の `authenticate` の行） |
 
 ## 認可
 
@@ -879,8 +896,11 @@ GitHub のサインインでは、利用者プールの IdP が [GitHub のサ�
 | `dispatch` | 操作が `human_only`（`always`）で主体が委任 | リクエスト全体の 403 `human_only`。ハンドラーを呼ばない |
 | `dispatch` | 委任の種類（`read`・`run`・`manage`）が操作のフラグより弱い | リクエスト全体の 403 `scope_insufficient` |
 | `dispatch` | 上を通ったアイテムごと: 形のエラー → 見えない → `human_only` のアイテム → 役割 → 冪等キー → ハンドラー | 先に当たったものをアイテムの結果にする。見えない要素は役割を照合しない（403 で存在を明かさない） |
+| `dispatch` | 冪等キーを持つ操作のアイテムのフィンガープリント | 操作の定義が `resultOnlyField` を持てば、その項目を値の有無によらず除いて作る（1 回目と結果の照会のフィンガープリントが同じになる） |
+| `dispatch` | `resultOnlyField` の項目が `true` のアイテム（結果の照会） | 形と認可の判定の後に `readIdempotency` で行を読むだけで答え、`claimIdempotency` もハンドラーも呼ばない。`replay` は保存した結果、`in_progress` は 409 `in_progress`、`reused` は 422 `idempotency_key_reused`、`unknown` は 409 `result_unknown`。アイテムの記録の行は書かず、要約の行は書く。行を読めなければリクエスト全体の 503 `unavailable` |
+| `dispatch` | `sessions.create` のアイテムで、`claimIdempotency` が保存済みの成功を返した | 返す前に、主体（`human` と `newcomer`）の Cognito の `sub` とセッションの識別子の取り消しの行を強整合で読む。行があれば（`expire_at` によらず）保存済みの成功を返さず、アイテムの 409 `state_mismatch`。行が無ければ保存済みの成功を返す。読めなければリクエスト全体の 503 `unavailable`。保存済みの失敗とほかの操作は読まない（[データの文書の初めてのサインインと送り直しの取り消しの照合](data.md#初めてのサインインと送り直しの取り消しの照合)） |
 | `dispatch` | `logins.delete` のアイテムの「見えない」と役割 | 認可の対象はアイテムが指すログインの組の行でなく、認証した主体の利用者自身とする（利用者は自分の利用者の行を常に見られ、役割の照合は無い。`authorize` に渡す読み手は連携を解除するログインの行を引かない）。連携を解除するログインの組の行の有無は、冪等キーの照合（`claimIdempotency`）の後にハンドラーが強整合で読んで照合し、無ければアイテムの 404 `not_found`。連携の解除の確定の後は行が消えるため、行の有無を冪等キーより前に照合すると、別のログインから連携を解除してレスポンスを失った送り直しに、保存した 1 回目の成功でなく 404 を返す |
-| `dispatch` | 書く操作のアイテムで、ハンドラーが書き込みを返した | 書き込み・`auditItem` のアイテムの行・`settleIdempotency` を 1 つの `writeAtomically` で確定する。主体が人（`human`）で、操作が `sessions.delete` でなければ、同じ `writeAtomically` にリクエスト元の照合の 2 件（リクエスト元の対応の行を「行があり、`user_id` が主体の利用者・`bound_auth_time` が主体の `boundAuthTime`」で照合する件と、リクエスト元のセッションの取り消しの行が無いことを照合する件。[データの文書の人の書き込みのリクエスト元の照合し](data.md#人の書き込みの要求元の照らし)）を足す。全部か無かの操作は 1 回、アイテムごとの操作はアイテムごとのトランザクションのそれぞれに足す。`sessions.create` は主体がまだ結んでいない人（`newcomer`）のときは主体が人でないため足さず、既にある利用者（`human`）のときは、ハンドラーが返すのが操作の記録と冪等キーの済みの行だけの書き込みでも足す（[データの文書の人の書き込みのリクエスト元の照合し](data.md#人の書き込みの要求元の照らし)） |
+| `dispatch` | 書く操作のアイテムで、ハンドラーが書き込みを返した | 書き込み・`auditItem` のアイテムの行・`settleIdempotency` を 1 つの `writeAtomically` で確定する。主体が人（`human`）で、操作が `sessions.delete` でなければ、同じ `writeAtomically` にリクエスト元の照合の 2 件（リクエスト元の対応の行を「行があり、`user_id` が主体の利用者・`bound_auth_time` が主体の `boundAuthTime`」で照合する件と、リクエスト元のセッションの取り消しの行が無いことを照合する件。[データの文書の人の書き込みのリクエスト元の照合し](data.md#人の書き込みの要求元の照らし)）を足す。全部か無かの操作は 1 回、アイテムごとの操作はアイテムごとのトランザクションのそれぞれに足す。`sessions.create` は主体がまだ結んでいない人（`newcomer`）のときは、対応の行が無いため、取り消しの行が無いことを照合する 1 件だけを足し、既にある利用者（`human`）のときは、ハンドラーが返すのが操作の記録と冪等キーの済みの行だけの書き込みでも足す（[データの文書の人の書き込みのリクエスト元の照合し](data.md#人の書き込みの要求元の照らし)） |
 | `dispatch` | リクエスト元の照合の件と同じ行をハンドラーの書き込みが指す（`logins.delete` がリクエスト元のログインそのものの連携を解除する） | 照合の件を足さず、その書き込みの条件にリクエスト元の条件を AND で足して 1 件にする（ハンドラーは自分の条件だけを書く）。取り消しの行を書くのは除いた `sessions.delete` だけのため、足すのは対応の行の条件だけ |
 | `dispatch` | リクエスト元の照合の件か、リクエスト元の条件を足した件が外れた | そのアイテムを書かず、操作によらずアイテムの 409 `state_mismatch`（ハンドラーの `onConflict` の理由より先に当てる）。ほかの件の外れはその件の `onConflict` の理由。外れた件が複数あれば、リクエスト元の照合の件（リクエスト元の条件を足した件を含む）を先に当て、残りはハンドラーが書き込みに並べた件の順の最初の理由にする（`logins.delete` はログインの組の行・IdP の主体の一意の行・対応の行・利用者の行の順に並べる。[データの文書の Cognito の主体の対応の行](data.md#cognito-の主体の対応の行) の「ログインの連携を解除する」） |
 | `dispatch` | 読む操作 | ハンドラーの値を集め、`appendAudit` が成功してから返す |

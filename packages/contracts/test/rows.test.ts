@@ -38,6 +38,8 @@ const OVERALL_ROWS = ["login_subject", "project", "assignment", "lane", "approva
 const AUTH_ROWS = ["cognito_subject", "session_revocation", "login_link", "github_code"];
 // 行の書き手の設計（#109）の決定 10 で足した行（委任の使った時刻）。19 の行に数えない
 const WRITER_ROWS = ["delegation_used"];
+// ログインの連携の解除（#106）で足した行（解除の予約）。19 の行に数えない
+const UNLINK_ROWS = ["login_delete"];
 // 作った後に書き換えるため、行の書き手の設計の決定 2 で version を持たせた行の種類
 const REWRITTEN_ROWS = ["login", "login_subject", "login_link", "idempotency", "answer"];
 
@@ -63,9 +65,9 @@ function tableOfRow(name: string): TableSpec {
 const cases = Object.entries(ROW_CASES);
 
 describe("行の形（受け入れ条件 8）", () => {
-  it("19 の行と全体の設計の 6 つの行と認証の行と委任の使った時刻の行がそろい、どの表の行の種類とも 1 対 1 に当たる", () => {
+  it("19 の行と全体の設計の 6 つの行と認証の行と委任の使った時刻の行と解除の予約の行がそろい、どの表の行の種類とも 1 対 1 に当たる", () => {
     expect(DETAIL_ROWS).toHaveLength(19);
-    expect(Object.keys(ROW_CASES).sort()).toEqual([...DETAIL_ROWS, ...OVERALL_ROWS, ...AUTH_ROWS, ...WRITER_ROWS].sort());
+    expect(Object.keys(ROW_CASES).sort()).toEqual([...DETAIL_ROWS, ...OVERALL_ROWS, ...AUTH_ROWS, ...WRITER_ROWS, ...UNLINK_ROWS].sort());
     const specRows = Object.values(TABLES).flatMap((t) => t.rows.map((r) => r.name));
     expect(specRows.sort()).toEqual(Object.keys(ROW_CASES).sort());
   });
@@ -308,6 +310,39 @@ describe("行の形（受け入れ条件 8）", () => {
     const usedKey = keyOf("delegation_used", used.sample);
     expect(TABLES.users.rows.find((r) => r.skPattern?.test(usedKey.sk ?? "") === true)?.name).toBe("delegation_used");
     expect(TABLES.users.rows.find((r) => r.skPattern?.test(keyOf("delegation", delegation.sample).sk ?? "") === true)?.name).toBe("delegation");
+  });
+
+  it("解除の予約の行は利用者とソートキー LOGIN_DELETE から鍵を組み、上書きの行で、TTL の列を持たない（#106 の受け入れ条件 10・不変条件 L5）", () => {
+    const c = ROW_CASES["login_delete"];
+    if (c === undefined) throw new Error("login_delete が無い");
+    const key = keyOf("login_delete", c.sample);
+    expect(key).toEqual({ pk: `USER#${USR}`, sk: "LOGIN_DELETE" });
+    // db-users の行の種類のうち、最初に当たるのは login_delete で、login・login_subject のパターンには当たらない
+    expect(TABLES.users.rows.find((r) => r.skPattern?.test(key.sk ?? "") === true)?.name).toBe("login_delete");
+    for (const name of ["login", "login_subject"]) {
+      expect(TABLES.users.rows.find((r) => r.name === name)?.skPattern?.test(key.sk ?? "")).toBe(false);
+    }
+    expect(TABLES.users.rows.find((r) => r.name === "login_delete")?.writes).toBe("overwrite");
+    expect(c.overwrite).toBe(true);
+    const columns = Object.keys((c.schema as z.ZodObject).shape).sort();
+    expect(columns).toEqual(
+      ["attempt_id", "cognito_sub", "idp", "incarnation", "lease_key", "lease_until", "reserved_at", "schema_version", "subject", "user_id", "version"].sort(),
+    );
+    expect(columns).not.toContain("expire_at");
+    const validate = ajv.compile(z.toJSONSchema(c.schema));
+    const required = ["user_id", "idp", "subject", "cognito_sub", "reserved_at", "attempt_id", "lease_key", "lease_until"];
+    const rejected = required.map((column) => without(c.sample, column));
+    rejected.push(
+      { ...c.sample, attempt_id: "not-a-uuid" },
+      { ...c.sample, lease_key: "not-a-uuid" },
+      { ...c.sample, lease_until: "2026-11-17T12:04:05+09:00" },
+      { ...c.sample, reserved_at: "2026-11-17T12:04:05+09:00" },
+      { ...c.sample, idp: "gitlab" },
+    );
+    for (const row of rejected) {
+      expect(c.schema.safeParse(row).success).toBe(false);
+      expect(validate(row)).toBe(false);
+    }
   });
 
   it.each(["idempotency", "github_token", "audit", "session_revocation", "login_link", "github_code"])("%s: TTL の列は 10 桁の秒の整数だけを通す", (name) => {
