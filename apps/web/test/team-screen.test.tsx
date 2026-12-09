@@ -23,6 +23,8 @@ const normalItems = (doc: unknown): Row[] => (doc as { normal: { items: Row[] }[
 const TEAM = normalItem(teamDoc);
 const TEAM_ID = TEAM["team_id"] as string;
 const SEATS = normalItems(seatsDoc);
+// 見本の席のうち、指定した役割の最初の席
+const seatWithRole = (role: string): Row => SEATS.find((s) => s["role"] === role)!;
 const INVITATIONS = normalItems(invitationsDoc);
 const PROJECTS = normalItems(projectsDoc);
 const TRANSFERS = normalItems(transfersDoc);
@@ -298,7 +300,7 @@ describe("チーム（R9）", () => {
   it("持ち主が役割を変えると、席の利用者・版・新しい役割を送る", async () => {
     const { host, named } = screen(handlerOf());
     await rowsReady(host);
-    const member = SEATS.find((s) => s["role"] === "member")!;
+    const member = seatWithRole("member");
     click(buttonNamed(seatRow(host, member["user_id"]), "持ち主にする"));
     await until(() => expect(named("seats.update")).toHaveLength(1));
     expect(named("seats.update")[0]!.item).toEqual({ team_id: TEAM_ID, user_id: member["user_id"], version: member["version"], role: "owner" });
@@ -308,7 +310,7 @@ describe("チーム（R9）", () => {
   it("外すは確認のダイアログを通し、理由の欄の値を送る。409 を受けると理由を出す", async () => {
     const { host, named } = screen(handlerOf({ "seats.delete": () => ({ ok: false, status: 409, reason: "state_mismatch" }) }));
     await rowsReady(host);
-    const member = SEATS.find((s) => s["role"] === "member")!;
+    const member = seatWithRole("member");
     click(buttonNamed(seatRow(host, member["user_id"]), "外す"));
     expect(dialog(host)?.textContent).toContain("席を外しますか");
     type(dialog(host)?.querySelector("textarea"), "退職のため");
@@ -332,7 +334,7 @@ describe("チーム（R9）", () => {
     it("外すを確認の後に送ると、専用の文を出す", async () => {
       const { host, named } = screen(handlerOf({ "seats.delete": () => LAST_OWNER_DELETE }));
       await rowsReady(host);
-      const owner = SEATS.find((s) => s["role"] === "owner")!;
+      const owner = seatWithRole("owner");
       click(buttonNamed(seatRow(host, owner["user_id"]), "外す"));
       type(dialog(host)?.querySelector("textarea"), "退職のため");
       click(dialogButton(host, "外す"));
@@ -343,7 +345,7 @@ describe("チーム（R9）", () => {
     it("メンバーにするを押すと、外すと同じ専用の文を出す", async () => {
       const { host, named } = screen(handlerOf({ "seats.update": () => LAST_OWNER_UPDATE }));
       await rowsReady(host);
-      const owner = SEATS.find((s) => s["role"] === "owner")!;
+      const owner = seatWithRole("owner");
       click(buttonNamed(seatRow(host, owner["user_id"]), "メンバーにする"));
       await until(() => expect(named("seats.update")).toHaveLength(1));
       expect(named("seats.update")[0]!.item).toMatchObject({ user_id: owner["user_id"], role: "member" });
@@ -353,7 +355,7 @@ describe("チーム（R9）", () => {
     it("文は、理由（持ち主が 0 人になる）と次にすること（先に別の人を持ち主にする）の両方を含み、状態の食い違いの文と汎用の文ではない", async () => {
       const { host } = screen(handlerOf({ "seats.update": () => LAST_OWNER_UPDATE }));
       await rowsReady(host);
-      const owner = SEATS.find((s) => s["role"] === "owner")!;
+      const owner = seatWithRole("owner");
       click(buttonNamed(seatRow(host, owner["user_id"]), "メンバーにする"));
       await until(() => expect(noteOf(host)).toBeDefined());
       expect(noteOf(host)).toContain("持ち主が 0 人になる");
@@ -446,7 +448,7 @@ describe("チーム（R9）", () => {
     const { host, named } = screen(handlerOf());
     await rowsReady(host);
     net.online = false;
-    const member = SEATS.find((s) => s["role"] === "member")!;
+    const member = seatWithRole("member");
     click(buttonNamed(seatRow(host, member["user_id"]), "持ち主にする"));
     await until(() => expect(host.textContent).toContain("つながると使えます"));
     expect(named("seats.update")).toHaveLength(0);
