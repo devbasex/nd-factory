@@ -78,6 +78,9 @@ export type HandlerContext = {
   readonly sessionRevokedAt: string | null;
   // 外へ働きかける直前の要求元の照合（CheckRequester）
   readonly checkRequester: CheckRequester;
+  // 実行の ID（UUID）。dispatch がアイテムごとに 1 つ作る。同じアイテムの確定の組み直しの呼び直しでは同じ値、
+  // 同じ冪等キーの送り直しと次のアイテムでは別の値になる（issues/issue-106-design.md の決定 4）
+  readonly attemptId: string;
 };
 
 // 書き込みの件が外れたときの要素の結果。result は操作の契約にある失敗の結果（logins.delete の最後のログイン・logins.create の already_linked など）。
@@ -88,12 +91,15 @@ export type WriteConflict = { readonly result: ItemResult } | { readonly existin
 // onConflict が rebuild の件だけが外れたら、dispatch が同じ要素と借りた冪等の鍵のままハンドラーを呼び直す（ハンドラーは行を読み直して組む）。
 // 要求元の照らし（人の書き込み）は dispatch が足すため、ハンドラーは要求元の行を照らさない。
 // conflicts は writes と同じ番号の件が外れたときの結果（無い件は onConflict の version_mismatch・state_mismatch を要素の 409 にする）。
-// createdUserId は sessions.create の初回で利用者を作った要素だけが返し、記録の主体をその利用者の人にする（audit の actorOfCreatedUser）
+// createdUserId は sessions.create の初回で利用者を作った要素だけが返し、記録の主体をその利用者の人にする（audit の actorOfCreatedUser）。
+// unsettled はハンドラーが結果を確定できないとき（同じ冪等キーの前の実行がリースを持つ logins.delete）に立てる。dispatch は要素を 409 in_progress にし、
+// result・writes・conflicts を読まず、状態の書き込み・要素の記録の行・冪等キーの済みの行を書かず、冪等キーのリースも解放しない
 export type HandlerOutput = {
   readonly result: ItemResult;
   readonly writes: readonly TransactItem[];
   readonly conflicts?: readonly (WriteConflict | undefined)[];
   readonly createdUserId?: Id<"usr">;
+  readonly unsettled?: true;
 };
 
 // 要素は操作の形の正本で検証した後の値

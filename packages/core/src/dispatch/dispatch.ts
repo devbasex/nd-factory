@@ -8,6 +8,7 @@ import { authorize, type ItemAuthz, type ProjectId } from "../authorize.ts";
 import { AuditAppendOnlyError, cond, TRANSACT_MAX_ITEMS, WriteSpecError, WriteUnavailableError, writeAtomically, type ConflictRule, type TransactItem, type WriteOutcome } from "../conditional-write.ts";
 import type { StoredRow } from "../db.ts";
 import { claimIdempotency, releaseIdempotency, settleIdempotency, type IdempotencyClaimInput, type ItemResult } from "../idempotency.ts";
+import { v4 } from "uuid";
 import { newId, type Id } from "../ids.ts";
 import type { Logger } from "../log.ts";
 import { bodyFaultOf, itemFingerprintOf, problem } from "./http.ts";
@@ -176,6 +177,8 @@ type Handled = {
   readonly authz: AllowedAuthz;
   readonly item: unknown;
   readonly createdUserId: Id<"usr"> | null;
+  // 実行の ID。組み直しの呼び直しでも同じ値を渡す
+  readonly attemptId: string;
 };
 
 type Part = { readonly element: number; readonly writes: readonly TransactItem[]; readonly audit: TransactItem; readonly settle: TransactItem | null };
@@ -406,11 +409,12 @@ async function prepare(c: Ctx, index: number, parsed: ParsedItem, authz: ItemAut
     leased = claimed.leased;
     c.taken.push(leased);
   }
-  return handle(c, parsed.value, authz, leased);
+  // 実行の ID はアイテムごとにここで 1 つ作り、組み直しの呼び直しは Handled に持たせた同じ値で呼ぶ
+  return handle(c, parsed.value, authz, leased, v4());
 }
 
-// ハンドラーを呼び、戻り値を照らす。組み直しでは同じ要素と借りの行のまま呼び直す（ハンドラーは行を読み直す）
-async function handle(c: Ctx, value: unknown, authz: AllowedAuthz, leased: IdempotencyRow | null): Promise<ItemResult | Handled> {
+// ハンドラーを呼び、戻り値を照らす。組み直しでは同じ要素・借りの行・実行の ID のまま呼び直す（ハンドラーは行を読み直す）
+async function handle(c: Ctx, value: unknown, authz: AllowedAuthz, leased: IdempotencyRow | null, attemptId: string): Promise<ItemResult | Handled> {
   const { req, principal } = c;
   const requester: RequesterCheck = { failed: false, halted: null };
   let output: HandlerOutput | undefined;
@@ -422,6 +426,7 @@ async function handle(c: Ctx, value: unknown, authz: AllowedAuthz, leased: Idemp
       db: req.deps.db,
       sessionRevokedAt: c.sessionRevokedAt,
       checkRequester: ((writes?: readonly TransactItem[]) => checkRequesterOf(c, requester, writes)) as CheckRequester,
+      attemptId,
     });
   } catch (error) {
     if (error instanceof Halt) throw error;
@@ -431,9 +436,11 @@ async function handle(c: Ctx, value: unknown, authz: AllowedAuthz, leased: Idemp
   if (requester.halted !== null) throw requester.halted;
   // 外へ働きかける前の照らしが外れた要素は、ハンドラーの戻り値によらず何も確定しない
   if (requester.failed) return failure(409, "state_mismatch");
+  // 結果を確定しない戻り値は、result・writes・conflicts を読まずに 409 in_progress。何も書かず、冪等キーのリースも解放しない
+  if (output !== null && typeof output === "object" && output.unsettled === true) return failure(409, "in_progress");
   const checked = checkOutput(c, output);
   const createdUserId = principal.kind === "newcomer" ? (checked.createdUserId ?? null) : null;
-  return { result: checked.result, writes: checked.writes, conflicts: checked.conflicts, leased, authz, item: value, createdUserId };
+  return { result: checked.result, writes: checked.writes, conflicts: checked.conflicts, leased, authz, item: value, createdUserId, attemptId };
 }
 
 const isHandled = (p: ItemResult | Handled): p is Handled => "writes" in p && "leased" in p;
@@ -473,7 +480,7 @@ async function settleElement(c: Ctx, index: number, handled: Handled): Promise<I
     }
     if (!rebuildOnly(failedOf(outcome, slots))) break;
     checkRebuild(req, rebuilds);
-    const again = await handle(c, h.item, h.authz, h.leased);
+    const again = await handle(c, h.item, h.authz, h.leased, h.attemptId);
     if (!isHandled(again)) return again;
     h = again;
   }
@@ -585,7 +592,7 @@ async function allOrNothingOnce(c: Ctx, parsed: readonly ParsedItem[], authz: re
       for (const element of new Set(failed.map((f) => f.element))) {
         const p = element === null ? undefined : prepared[element];
         if (element === null || p === undefined || !isHandled(p)) continue;
-        prepared[element] = await handle(c, p.item, p.authz, p.leased);
+        prepared[element] = await handle(c, p.item, p.authz, p.leased, p.attemptId);
       }
       continue;
     }
