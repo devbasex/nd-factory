@@ -305,7 +305,7 @@ infra/lib/
 
 満たす決定: 決定 1・3・4・6・7、受け入れ条件 1・2・4・5・6・7、I30・I34
 
-分け方の理由: 上の「モジュールマップ」の分け方の理由のとおり。I30 の判定は `localReadAllowed` の 1 か所に置き、5 操作のハンドラーがどれもこれを呼ぶ（設計書の非機能のセキュリティの行）。範囲が空の委任を手元の会話の外で拒む判定は、`core` の `requestReject` の 1 か所に置く（決定 6）。この 2 つは向きが違う。`localReadAllowed` は「手元の会話を読めるのは誰か」を、`requestReject` は「範囲が空の委任がほかの操作を呼べないこと」を受け持つ。
+分け方の理由: 上の「モジュールマップ」の分け方の理由のとおり。I30 の判定は `localReadAllowed` の 1 か所に置き、5 操作のハンドラーがどれもこれを呼ぶ（設計書の非機能のセキュリティの行）。この文書の「範囲が空の委任」は、プロジェクトの並び（委任が使えるプロジェクトの一覧）が空で、印 `localMachines`（自分の手元のマシン）だけを持つ委任を指す。範囲が空の委任を手元の会話の外で拒む判定は、`core` の `requestReject` の 1 か所に置く（決定 6）。この 2 つは向きが違う。`localReadAllowed` は「手元の会話を読めるのは誰か」を、`requestReject` は「範囲が空の委任がほかの操作を呼べないこと」を受け持つ。
 
 ### 関数の仕様
 
@@ -313,28 +313,28 @@ infra/lib/
 | --- | --- | --- | --- | --- |
 | `createLocalHandlers` | `apps/api/src/modules/local/index.ts` | 新設 | `(deps: LocalDeps) => Readonly<Record<string, Handler>>` | 5 操作のハンドラーの表を組む |
 | `createBridgeHandler` | 同上 | 新設 | `(deps: LocalDeps) => (event: HttpEvent) => Promise<HttpResponse>` | ブリッジの要求を照合し、経路ごとの処理へ渡し、応答と操作の記録を書く |
-| `localTargetOf` | 同上 | 新設 | `(op: OperationDef) => Target \| null` | 5 操作の対象を `{ kind: "none" }` にする（認可の読み手の `projectOfTarget` が呼ぶ） |
-| `localReadAllowed` | `visibility.ts` | 新設 | `(principal: Principal, ownerUserId: Id<"usr">) => boolean` | 主体がそのブリッジを読めるかを、主体の種類ごとに決める（I30） |
-| `localMachinesListHandler` | `machines.ts` | 新設 | `Handler` | 本人のブリッジを `USER#` の行から引き、状態を導いて返し、配布物の URL と SHA-256 を包みに入れる |
+| `localTargetOf` | 同上 | 新設 | `(op: OperationDef) => Target \| null` | 5 操作の対象を `{ kind: "none" }` にする（認可が操作の対象の範囲を引く部品 `ScopeReader`（`defaultApiDeps` の `scope`）の `projectOfTarget` が呼ぶ） |
+| `localReadAllowed` | `apps/api/src/modules/local/visibility.ts` | 新設 | `(principal: Principal, ownerUserId: Id<"usr">) => boolean` | 主体がそのブリッジを読めるかを、主体の種類ごとに決める（I30） |
+| `localMachinesListHandler` | `apps/api/src/modules/local/machines.ts` | 新設 | `Handler` | 本人のブリッジを `USER#` の行から引き、状態を導いて返し、配布物の URL と SHA-256 を包みに入れる |
 | `localMachinesCreateHandler` | 同上 | 新設 | `Handler` | token の期限を過ぎた本人のブリッジを外し、上限を数え、ブリッジの行と利用者の登録の行を 1 つのトランザクションで作り、token と登録のコマンドを返す |
 | `localMachinesDeleteHandler` | 同上 | 新設 | `Handler` | 呼んだ本人の登録の行（`USER#<利用者>` / `BRIDGE#<ブリッジ>`）を引けたブリッジだけを対象に、「外した」にし、消し終えていない印を立て、利用者の登録の行を消す（1 つのトランザクション） |
 | `bridgeStateOf` | 同上 | 新設 | `(row: BridgeRow, nowMs: number) => "pending" \| "online" \| "offline" \| "suspended" \| "deleted"` | 最後に受けた時刻から 180 秒を過ぎた `online` を `offline` として返す（決定 7）。token の期限を過ぎた行は `deleted` として返す |
-| `localSessionsListHandler` | `reads.ts` | 新設 | `Handler` | 読めるブリッジの手元の会話を返し、本人の人のログインなら画面で読んだ時刻を書く |
+| `localSessionsListHandler` | `apps/api/src/modules/local/reads.ts` | 新設 | `Handler` | 読めるブリッジの手元の会話を返し、本人の人のログインなら画面で読んだ時刻を書く |
 | `localMessagesListHandler` | 同上 | 新設 | `Handler` | カーソルの次から新しい方へ最大 100 件の項目を返し、同じく画面で読んだ時刻を書く |
 | `touchReadMark` | 同上 | 新設 | `(db: Db, userId: Id<"usr">, nowMs: number, log: Logger) => Promise<void>` | 保存した時刻が 10 秒より古いか行が無いときだけ、今の時刻で上書きし、失敗を外へ出さない |
-| `parseBridgeToken` | `bridge-auth.ts` | 新設 | `(token: string \| null) => { bridgeId: Id<"brg">; secret: string } \| null` | `bridgeToken` の形で読み、ブリッジの ID と秘密の部分に分ける |
+| `parseBridgeToken` | `apps/api/src/modules/local/bridge-auth.ts` | 新設 | `(token: string \| null) => { bridgeId: Id<"brg">; secret: string } \| null` | `bridgeToken` の形で読み、ブリッジの ID と秘密の部分に分ける |
 | `authenticateBridge` | 同上 | 新設 | `(event: HttpEvent, deps: LocalDeps) => Promise<BridgeAuth>` | token と proof を `verifyDpopRequest` で照合し、`DpopPort` を `db-local` と通知で満たす |
 | `suspendBridge` | 同上 | 新設 | `(db: Db, bridgeId: Id<"brg">, expectedVersion: number, nowMs: number) => Promise<boolean>` | 状態を「止めた」（理由 `token_reused`）にする条件付きの書き込み。条件に外れたら `false` |
-| `heartbeatsCreate` | `bridge-routes.ts` | 新設 | `(auth: BridgeAuthOk, body: unknown, deps: LocalDeps) => Promise<BridgeReply>` | 照合の書き込みに、状態・版・最後に受けた時刻・token の差し替えを重ね、ラッパーごとの手元の会話の行を書く |
+| `heartbeatsCreate` | `apps/api/src/modules/local/bridge-routes.ts` | 新設 | `(auth: BridgeAuthOk, body: unknown, deps: LocalDeps) => Promise<BridgeReply>` | 照合の書き込みに、状態・版・最後に受けた時刻・token の差し替えを重ね、ラッパーごとの手元の会話の行を書く |
 | `messagesCreate` | 同上 | 新設 | `(auth: BridgeAuthOk, body: unknown, deps: LocalDeps) => Promise<BridgeReply>` | 照合の書き込みの後、項目ごとに `acceptMessageItem` で判定して書き、項目ごとの結果と、手元の入力の空の配列を返す（手元の入力は画面から手元のオーガナイザーへ渡す答えと会話で、#400・#401 が作る。この課題では形だけを持つ） |
 | `requestIntervalOf` | 同上 | 新設 | `(readAt: string \| null, nowMs: number) => 2 \| 15` | 画面で読んだ時刻が 30 秒以内なら 2、そうでなければ 15 |
-| `acceptMessageItem` | `accept.ts` | 新設 | `(item: unknown) => AcceptOutcome` | 送らない種類と上限を超えた本文を `rejected` にし、本文に伏せ字をもう一度掛け、16,000 字を超えたら切る |
-| `readBridge` | `rows.ts` | 新設 | `(db: Db, bridgeId: Id<"brg">) => Promise<BridgeRow \| null>` | ブリッジの行を強い整合で 1 回読む |
+| `acceptMessageItem` | `apps/api/src/modules/local/accept.ts` | 新設 | `(item: unknown) => AcceptOutcome` | 送らない種類と上限を超えた本文を `rejected` にし、本文に伏せ字をもう一度掛け、16,000 字を超えたら切る |
+| `readBridge` | `apps/api/src/modules/local/rows.ts` | 新設 | `(db: Db, bridgeId: Id<"brg">) => Promise<BridgeRow \| null>` | ブリッジの行を強い整合で 1 回読む |
 | `commitBridgeRequest` | 同上 | 新設 | `(db: Db, row: BridgeRow, accept: DpopAccept, extra: BridgeRowPatch) => Promise<"ok" \| "conflict">` | 版と token の組を条件に、`jti`・サーバーの nonce・token の差し替え（使用中の token と退いた token の組の入れ替え）・経路ごとの列をブリッジの行へ 1 回で書く |
 | `buildRegister` | 同上 | 新設 | `(input: RegisterInput) => readonly TransactItem[]` | ブリッジの行（登録待ち）と利用者の登録の行を「無いときだけ作る」書き込みにする |
 | `buildRetire` | 同上 | 新設 | `(row: BridgeRow, reason: "retired" \| "compromised" \| "expired", nowMs: number) => readonly TransactItem[]` | 状態を「外した」にし、印を立て、利用者の登録の行を消す書き込みにする。理由 `expired` は `localMachinesCreateHandler` だけが使う |
 | `createApiHandler` | `apps/api/src/entries/api-fn.ts` | 変更 | 変えない | 責務を足す: `rawPath` の頭が `/v1/bridge/` なら `readHttpCall` を通さずに `deps.bridge` へ渡す。ほかの経路は今のとおり |
-| `defaultApiDeps` | 同上 | 変更 | 変えない | 責務を足す: `createLocalHandlers` をハンドラーの表へ、`localTargetOf` を認可の読み手へ、`createBridgeHandler` を `bridge` へ入れる |
+| `defaultApiDeps` | 同上 | 変更 | 変えない | 責務を足す: `createLocalHandlers` をハンドラーの表へ、`localTargetOf` を `ScopeReader`（`scope`）の `projectOfTarget` へ、`createBridgeHandler` を `bridge` へ入れる |
 | `requestReject` | `packages/core/src/authorize.ts` | 変更 | 変えない | 責務を足す: 委任の範囲の並びが空なら、操作が `LOCAL_READ_OPERATIONS` に無いときに `scope_insufficient`（403）を返す |
 
 - `localMachinesCreateHandler`
@@ -399,7 +399,7 @@ infra/lib/
 | `requestIntervalOf` | 画面で読んだ時刻の行があり、今から 30 秒以内 | 2 |
 | `requestIntervalOf` | 行が無いか、30 秒より前 | 15 |
 
-オーガナイザー専用の委任は、`Principal` の型にまだ無い（#10 が「オーガナイザー専用」の印として足す）。`localReadAllowed` には、この印が立つ委任を読めないとする分岐を今のうちに入れる。#10 が入るまでは、どの委任にもこの印が立たないので、委任はすべてふつうの委任として判定する。単体テストでは、この印を立てた主体をテストの中で作り、4 つの主体（本人の人のログイン・範囲を選んだふつうの委任・範囲を選ばないふつうの委任・オーガナイザー専用の委任）を通す（決定 6）。
+オーガナイザー専用の委任は、`Principal` の型にまだ無い（#10 が「オーガナイザー専用」の印として足す）。`localReadAllowed` には、この印が立つ委任を読めないとする分岐を今のうちに入れる。#10 が入るまでは、どの委任にもこの印が立たないので、委任はすべてふつうの委任として判定する。単体テストでは、この印を立てた主体をテストの中で作り、4 つの主体（本人の人のログイン・印 `localMachines` の立つふつうの委任・印の無いふつうの委任・オーガナイザー専用の委任）を通す（決定 6）。
 
 範囲が空の委任を `requestReject` で拒むのは、今の `authorize` の対象の判定（`visibility`）が、利用者を対象にする操作（`users.get` など）と対象の無い操作を、範囲の並びによらず通すためである。テスト設計の「5・I30（範囲が空の委任）」の行のとおり、操作の表のほかの全操作を 403 か 404 にするには、要求の全体の判定で止める必要がある。
 
@@ -474,8 +474,8 @@ infra/lib/
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
-| `localReadAllowed` | 本人の人のログイン・印 `localMachines` の立つふつうの委任（設計書の「範囲を選んだ委任」）が読める | — | ほかの人・同じチームの人・印の無い委任・オーガナイザー専用の委任が読めない |
-| `requestReject`（`packages/core/test/authorize.test.ts`） | 範囲が空で印の立つ委任が 3 つの読み出しを呼べる | 範囲が空でない委任は今のとおり | 操作の表のほかの全操作を表から並べて呼ぶと、どれも 403 か 404 |
+| `localReadAllowed` | 本人の人のログイン・印 `localMachines` の立つふつうの委任（設計書が「範囲を選んだ委任」と呼ぶもの。この「範囲」は手元のマシンを選んだかで、プロジェクトの並びとは別）が読める | — | ほかの人・同じチームの人・印の無い委任・オーガナイザー専用の委任が読めない |
+| `requestReject`（`packages/core/test/authorize.test.ts`） | プロジェクトの並びが空で印 `localMachines` の立つ委任が 3 つの読み出しを呼べる | プロジェクトの並びが 1 件以上ある委任は今のとおり | 操作の表のほかの全操作を表から並べて呼ぶと、どれも 403 か 404 |
 | `localMachinesCreateHandler` | 登録待ちの行と登録の行ができ、token が `bridgeToken` に合う | 10 件目は通り、11 件目は 409。期限を過ぎた登録待ちが 10 件あっても 11 件目を作れ、期限を過ぎた 10 件は理由 `expired` で外され、数の行が 1 になる | 委任からは 403 `human_only` |
 | `localMachinesDeleteHandler` | 外した後の 3 つの読み出しが 404 か空、印が立つ | token の期限を過ぎた登録待ち（一覧で `deleted`）を外せ、数の行が 1 減る | 2 回目は 404。ほかの人のブリッジの ID で呼ぶと 404 で、そのブリッジの行・登録の行・数の行が変わらず、印も立たない |
 | `localMessagesListHandler` | 書いた順に出る | 100 件ちょうどで `next_cursor` が入り、101 件目が次の読み出しで出る | 外したブリッジは 404 |
@@ -661,7 +661,7 @@ infra/lib/
 | `nextSend` | 60 秒でハートビート、項目があれば `messages` | 間隔ちょうど・59 秒と 60 秒 | 間隔が過ぎる前は `wait` |
 | `intervalFrom` | 2 と 15 | 値の無い応答で最後の値 | 1・`"2"`・負の値で 2 |
 | `sendSigned` | 応答の nonce と token を状態へ書く | 401 `use_dpop_nonce` の後の送り直しも間隔を空ける。`dpop_invalid` が 2 回続いた後に通れば送り直しを続け、3 回続けば終了コード 3 で止まる | つながらない・5xx で位置が進まない。`machine_suspended`・`machine_deleted`・`unauthorized` で終了コード 3、`clock_skew` と知らない理由で終了コード 1 で止まり、どれも端末に理由が出る |
-| `toMessageItem` | 7 種類を直し、伏せ字が掛かる | 16,000 字ちょうどと超え | ツールの入力・結果・考えの過程・知らない種類は `null` |
+| `toMessageItem` | NDF の 7 種類の行を会話の項目の形へ変換し、伏せ字が掛かる | 16,000 字ちょうどと超え | ツールの入力・結果・考えの過程・知らない種類は `null` |
 | `runCommand` | 役割が `organizer` のラッパーだけを読む。`ndf relay` の `ls`・`log` だけを呼ぶ | — | ラッパーが無いとき起動の仕方を出す |
 
 ## 画面
@@ -675,7 +675,7 @@ infra/lib/
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
 | `ConversationFlow` | `apps/web/src/screens/conversation.tsx` | 新設 | `(props: { rows: readonly FlowRow[]; now: number }) => JSX.Element` | 会話の項目を書いた順に並べ、伏せ字と「続きは手元の端末で」を出す |
-| `Conversation` | 同上 | 変更 | 変えない | 責務を移す: 会話の流れの描画を `ConversationFlow` に任せ、送る・取り下げると入力欄だけを持つ |
+| `Conversation` | 同上 | 変更 | 変えない | 責務を移す: 会話の流れの描画を `ConversationFlow` に任せ、送る操作・取り下げる操作と入力欄だけを持つ |
 | `LocalSession` | `apps/web/src/screens/local-session.tsx` | 新設 | `(props: { client: RouteClient<"R17">; io: ScreenIo; machineId: string; sessionName: string }) => JSX.Element` | R17。端末のキャッシュの写しを先に出し、2 秒ごとに `local_messages.list` を読んで足す |
 | `useForegroundPolling` | 同上 | 新設 | `(read: () => Promise<void>, intervalMs: number) => { lastReadAt: number \| null; online: boolean }` | ページが前面にある間だけ間隔ごとに読み、背面に回ったら止める |
 | `LocalMachinesSection` | `apps/web/src/screens/organizers.tsx` | 新設 | `(props: { client: RouteClient<"R2">; io: ScreenIo }) => JSX.Element` | R2 の「手元のマシン」の区画。マシンごとの見出しと、オーガナイザーの行を出す |
