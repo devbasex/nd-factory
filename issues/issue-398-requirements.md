@@ -86,7 +86,7 @@ NDF の側には、`ndf relay` のコマンド（`run`・`spawn`・`ls`・`pendi
 含まない:
 
 - 手元のオーガナイザーの会話を画面へ出す実装・質問への答えと会話の送信の実装・複数マシンの実装（[#399](https://github.com/devbasex/nd-factory/issues/399)〜[#403](https://github.com/devbasex/nd-factory/issues/403)。この課題は設計だけを決め、承認の後に実装の課題が作る）
-- NDF（devbasex/ai-plugins）の変更の実装（契約が要ると決めたときは、ai-plugins 側の課題として起票する。この課題で決めるのは契約まで）
+- NDF（devbasex/ai-plugins）の変更の実装（契約が要ると決めたときは、設計に契約として書く。ai-plugins への起票は持ち主の承認が要るので、この課題では起票しない）
 - macOS・WSL2・EC2 の Linux でレーンを動かす方法（[#374](https://github.com/devbasex/nd-factory/issues/374) が決める）
 - ホステッドでの実行（[#372](https://github.com/devbasex/nd-factory/issues/372)）と、課金・費用の管理（決定 190 で後に回した）
 - 画面からレーンの conductor へ書き込む操作（第四の目標が、指示はオーガナイザーから出すとして、要らないとしている）
@@ -96,6 +96,17 @@ NDF の側には、`ndf relay` のコマンド（`run`・`spawn`・`ls`・`pendi
 - 前提 1: 「リアルタイム」は、#399 の受け入れ条件と同じく、会話の項目がサービスへ送られてから数秒のうちに、再読み込みなしで画面に出ることを指す。秒数の上限は設計が決める
 - 前提 2: 手元のマシンは、macOS（Apple Silicon）・Windows の WSL2・EC2 などの Linux のいずれかである（決定 190）。設計の部品は、この 3 種類のどれでも動く形にする
 - 前提 3: 対象は、持ち主が NDF の並列開発のオーガナイザーとして手元で起動したセッションである。サービスが立てる AI のオーガナイザー（オーガナイザーのレーンで動く）は対象にしない
+
+### 並列開発のオーガナイザーからの設計の前提（2026-12-09）
+
+この課題は並列開発計画 stage1 のレーン lane8 で進める。ほかのレーンと同じ文書を触らないため、オーガナイザーが次の前提を決めた。設計はこれに従う。
+
+| 番号 | 前提 |
+| --- | --- |
+| 1 | 設計は新しい文書 `docs/design/remote.md` にまとめる。このレーンが触る設計の文書は `remote.md`・`organizer.md`・`machine.md`・`execution.md`・`decisions.md` だけである。`api.md`・`data.md`・`screens.md`・`detail.md` は lane6・lane7 が触るため触らない。API の操作・データ・画面・詳細設計も `remote.md` の中に書く（後でまとめ直す）。`issues/issue-398-design.md` に書いた設計の中身は `remote.md` へ移す |
+| 2 | 設計 Pull Request で、全体の開発計画（`docs/development-plan.md`）の remote-design の行の触る場所をこれに合わせて直す。#399〜#403 の触る場所と範囲も設計に合わせて直す |
+| 3 | 目標は第一から順に届ける。第一の目標（会話のログをリアルタイムで読む）を、最小の形で早く使えるようにすることを優先する |
+| 4 | 手元のオーガナイザーは NDF の並列開発のオーガナイザー（Claude Code）で、conductor は `ndf relay` のラッパーの中の Claude Code である。devbasex/ai-plugins の変更が要るなら、設計に契約として書く。ai-plugins への起票は持ち主の承認が要るので、起票しない |
 
 ## 受け入れ条件
 
