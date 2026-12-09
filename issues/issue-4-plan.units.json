@@ -277,6 +277,7 @@
         "apps/web/src/app/App.tsx",
         "apps/web/src/auth.ts",
         "apps/web/src/offline/login-store.ts",
+        "apps/web/src/offline/signout-flag.ts",
         "apps/web/src/screens/signin.tsx",
         "apps/web/src/screens/me.tsx",
         "apps/web/src/users-client.ts",
@@ -286,12 +287,13 @@
         "apps/web/test/session-client.test.ts",
         "apps/web/test/compose.test.ts",
         "apps/web/test/offline/login-store.test.ts",
+        "apps/web/test/offline/signout-flag.test.ts",
         "apps/web/test/users-client.test.ts",
         "packages/contracts/src/users-api.ts",
         "packages/contracts/test/users-api.test.ts",
         "packages/contracts/package.json"
       ],
-      "lines": 800,
+      "lines": 950,
       "criteria": [
         "4:2",
         "4:8",
@@ -331,15 +333,13 @@
       "title": "サインアウトと今のログインの連携の解除を、途中のフラグで再開できる形にする",
       "files": [
         "apps/web/src/app/signout.ts",
-        "apps/web/src/offline/signout-flag.ts",
         "apps/web/src/offline/unlink-outcome.ts",
         "apps/web/src/i18n/ja.json",
         "apps/web/src/i18n/en.json",
         "apps/web/test/signout.test.ts",
-        "apps/web/test/offline/signout-flag.test.ts",
         "apps/web/test/offline/unlink-outcome.test.ts"
       ],
-      "lines": 700,
+      "lines": 550,
       "criteria": [
         "4:19",
         "4:20",
@@ -347,7 +347,8 @@
         "4:36"
       ],
       "after": [
-        "T13"
+        "T13",
+        "T12"
       ]
     },
     {
@@ -399,7 +400,13 @@
       "tasks": [
         "T1"
       ],
-      "after": []
+      "after": [
+        {
+          "unit": "最後の持ち主の失敗の理由を画面に出す",
+          "issue": 262,
+          "reason": "契約の teams.ts を #262 の実装も変えるため、#262 の実装が develop に入った後の teams.ts へ足す。2026-12-09 に PR #417 で develop へ入った"
+        }
+      ]
     },
     {
       "name": "認証の部品",
@@ -486,6 +493,11 @@
         {
           "unit": "契約",
           "reason": "チーム・席・招待の入出力と行の定義を契約から読む"
+        },
+        {
+          "unit": "最後の持ち主の失敗の理由を画面に出す",
+          "issue": 262,
+          "reason": "席のハンドラーが返す last_owner の定義と翻訳の文を #262 の実装が足す。2026-12-09 に PR #417 で develop へ入った"
         }
       ]
     },
@@ -570,6 +582,10 @@
         {
           "unit": "最初の画面",
           "reason": "同じ多言語の文言のファイルへ足す"
+        },
+        {
+          "unit": "画面のサインイン",
+          "reason": "サインアウトと解除の手順が、画面のサインインの単位で作る途中のフラグの読み書きを使う"
         }
       ]
     },
