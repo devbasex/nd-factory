@@ -143,7 +143,7 @@ nd-factory の開発チームは、これまで、nd-factory 自身と devbasex/
 | 5. 別の利用者からはマシンも会話も見えない | 配ったバージョン | このリリースの後 |
 | 8. ブリッジを止めてもオーガナイザーが動き続ける | 配ったバージョン | このリリースの後 |
 
-ここでのリリースは、develop へのマージで検証環境へ反映することを指す（[AGENTS.md の反映の経路](https://github.com/devbasex/nd-factory/blob/develop/AGENTS.md)）。
+表の「経路を動かすバージョン」は、確かめるときにサービス・画面・ブリッジを動かす版である。「配ったバージョン」は、このリリースで検証環境へ反映したサービスと画面の版と、その画面から取ったブリッジの版を指す。ここでのリリースは、develop へのマージで検証環境へ反映することを指す（[AGENTS.md の反映の経路](https://github.com/devbasex/nd-factory/blob/develop/AGENTS.md)）。
 
 ## 前提とする取り決め
 

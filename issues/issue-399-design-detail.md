@@ -326,7 +326,7 @@ infra/lib/
 | `authenticateBridge` | 同上 | 新設 | `(event: HttpEvent, deps: LocalDeps) => Promise<BridgeAuth>` | token と proof を `verifyDpopRequest` で照合し、`DpopPort` を `db-local` と通知で満たす |
 | `suspendBridge` | 同上 | 新設 | `(db: Db, bridgeId: Id<"brg">, expectedVersion: number, nowMs: number) => Promise<boolean>` | 状態を「止めた」（理由 `token_reused`）にする条件付きの書き込み。条件に外れたら `false` |
 | `heartbeatsCreate` | `bridge-routes.ts` | 新設 | `(auth: BridgeAuthOk, body: unknown, deps: LocalDeps) => Promise<BridgeReply>` | 照合の書き込みに、状態・版・最後に受けた時刻・token の差し替えを重ね、ラッパーごとの手元の会話の行を書く |
-| `messagesCreate` | 同上 | 新設 | `(auth: BridgeAuthOk, body: unknown, deps: LocalDeps) => Promise<BridgeReply>` | 照合の書き込みの後、項目ごとに `acceptMessageItem` で判定して書き、項目ごとの結果と空の手元の入力を返す |
+| `messagesCreate` | 同上 | 新設 | `(auth: BridgeAuthOk, body: unknown, deps: LocalDeps) => Promise<BridgeReply>` | 照合の書き込みの後、項目ごとに `acceptMessageItem` で判定して書き、項目ごとの結果と、手元の入力の空の配列を返す（手元の入力は画面から手元のオーガナイザーへ渡す答えと会話で、#400・#401 が作る。この課題では形だけを持つ） |
 | `requestIntervalOf` | 同上 | 新設 | `(readAt: string \| null, nowMs: number) => 2 \| 15` | 画面で読んだ時刻が 30 秒以内なら 2、そうでなければ 15 |
 | `acceptMessageItem` | `accept.ts` | 新設 | `(item: unknown) => AcceptOutcome` | 送らない種類と上限を超えた本文を `rejected` にし、本文に伏せ字をもう一度掛け、16,000 字を超えたら切る |
 | `readBridge` | `rows.ts` | 新設 | `(db: Db, bridgeId: Id<"brg">) => Promise<BridgeRow \| null>` | ブリッジの行を強い整合で 1 回読む |
@@ -365,7 +365,7 @@ infra/lib/
 | 関数 | 失敗 | 原因 | 検出する場所 | 扱い | 利用者に見える出力と終了コード | 後始末と再実行の可否 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `localMachinesListHandler`・`localSessionsListHandler`・`localMessagesListHandler` | 読めない主体・外したブリッジ・無いブリッジ | I30 | `localReadAllowed` と行の状態 | 呼び出し元へ返す（一覧は空、1 件を指す要素は 404 `not_found`） | 画面は「見つかりません」 | 無し |
-| `localMachinesCreateHandler` | 上限を超える | 利用者の登録の行が 10 件 | ハンドラーの中で `USER#` の行を強い整合で数える | 呼び出し元へ返す | 409 `local_machine_limit`。画面は上限の文言 | マシンを外せば再実行できる |
+| `localMachinesCreateHandler` | 上限を超える | 利用者の登録の行が 10 件 | ハンドラーの中で、利用者の登録の数を持つ行（`USER#<利用者>` / `BRIDGE_COUNT`。「並行と排他」の表）を強い整合で読む | 呼び出し元へ返す | 409 `local_machine_limit`。画面は上限の文言 | マシンを外せば再実行できる |
 | `localMachinesCreateHandler` | 同時の作成で数え漏れる | 2 つの要求が同時に 10 件目を作る | `dispatch` の書き込みの条件（利用者の登録の数の行の版） | 呼び出し元へ返す（`dispatch` が呼び直し、2 回目で 409） | 409 `local_machine_limit` | 同上 |
 | `localMachinesDeleteHandler` | ほかの人のブリッジ・無いブリッジ | 他人のブリッジの ID を指定した・ID の誤り | 呼んだ本人の `USER#<利用者>` / `BRIDGE#<ブリッジ>` の登録の行が無い | 呼び出し元へ返す（ブリッジの行を読まず、書かない） | 404 `not_found`（ほかの人のブリッジと無いブリッジを区別しない。I30） | 無し |
 | `localMachinesDeleteHandler` | すでに外した | 2 回目の要求 | 行に保存した `state` が `deleted`（導いた状態は見ない） | 呼び出し元へ返す | 404 `not_found` | 無し |
@@ -399,7 +399,7 @@ infra/lib/
 | `requestIntervalOf` | 画面で読んだ時刻の行があり、今から 30 秒以内 | 2 |
 | `requestIntervalOf` | 行が無いか、30 秒より前 | 15 |
 
-オーガナイザー専用の委任は、`Principal` の型にまだ無い（#10 が足す）。`localReadAllowed` は、委任の主体に #10 が足す印が立てば読めないとする分岐を先に持ち、それまでは印の無い委任として扱う。単体テストでは、印を立てた主体を作って 4 つの主体を通す（決定 6）。
+オーガナイザー専用の委任は、`Principal` の型にまだ無い（#10 が「オーガナイザー専用」の印として足す）。`localReadAllowed` には、この印が立つ委任を読めないとする分岐を今のうちに入れる。#10 が入るまでは、どの委任にもこの印が立たないので、委任はすべてふつうの委任として判定する。単体テストでは、この印を立てた主体をテストの中で作り、4 つの主体（本人の人のログイン・範囲を選んだふつうの委任・範囲を選ばないふつうの委任・オーガナイザー専用の委任）を通す（決定 6）。
 
 範囲が空の委任を `requestReject` で拒むのは、今の `authorize` の対象の判定（`visibility`）が、利用者を対象にする操作（`users.get` など）と対象の無い操作を、範囲の並びによらず通すためである。テスト設計の「5・I30（範囲が空の委任）」の行のとおり、操作の表のほかの全操作を 403 か 404 にするには、要求の全体の判定で止める必要がある。
 
