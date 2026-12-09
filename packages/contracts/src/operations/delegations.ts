@@ -77,6 +77,7 @@ export const DELEGATION_OPERATIONS = [
     fields: CREATE_FIELDS,
     item: itemWith(CREATE_FIELDS, { idempotency_key: uuidValue }),
     // token は 1 度だけ返す。冪等の鍵の 2 回目（送り直し）は null を返す
+    sameTarget: "item",
     result: okItem(z.strictObject({ delegation_id: idOf("dlg"), token: z.string().min(1).nullable() })),
     onceOnly: ["item.token"],
     after: [{ read: "delegations.list", target: "result.item.delegation_id" }],
@@ -88,6 +89,7 @@ export const DELEGATION_OPERATIONS = [
   human("delegations.revoke", ["F16"], "delegations.list", {}, {
     fields: REVOKE_FIELDS,
     item: itemWith(REVOKE_FIELDS, { delegation_id: idOf("dlg") }),
+    sameTarget: ["delegation_id"],
     result: okItem(z.strictObject({ delegation_id: idOf("dlg"), state: z.literal("revoked") })),
     after: [{ read: "delegations.list", target: "item.delegation_id" }],
     examples: {

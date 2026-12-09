@@ -15,14 +15,16 @@
             "subject": "acme-google",
             "account_label": "ops@example.com",
             "is_current": true,
-            "bound_auth_time": "2026-01-02T03:04:05.000Z"
+            "bound_auth_time": "2026-01-02T03:04:05.000Z",
+            "delete_pending": false
           },
           {
             "idp": "github",
             "subject": "acme-github",
             "account_label": "ops@example.com",
             "is_current": false,
-            "bound_auth_time": "2026-01-02T03:04:05.000Z"
+            "bound_auth_time": "2026-01-02T03:04:05.000Z",
+            "delete_pending": false
           }
         ],
         "version": 1
@@ -43,7 +45,8 @@
           "subject": "acme-google",
           "account_label": "ops@example.com",
           "is_current": true,
-          "bound_auth_time": "2026-01-02T03:04:05.000Z"
+          "bound_auth_time": "2026-01-02T03:04:05.000Z",
+          "delete_pending": false
         }
       ],
       "version": 1
@@ -64,7 +67,8 @@
             "subject": "acme-google",
             "account_label": "ops@example.com",
             "is_current": true,
-            "bound_auth_time": "2026-01-02T03:04:05.000Z"
+            "bound_auth_time": "2026-01-02T03:04:05.000Z",
+            "delete_pending": false
           }
         ],
         "version": 1

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { defineOperation, okItem, type OperationDef, pendingShape } from "@nd-factory/contracts/operation";
+import { type OperationDef, pendingShape, type SameTarget } from "@nd-factory/contracts/operation";
 import { createClock } from "@nd-factory/core/clock";
 import { beforeEach, describe, expect, it } from "vitest";
 import { seal, unseal } from "../../src/offline/crypto.ts";
@@ -9,7 +9,9 @@ import { operationClassOf } from "../../src/offline/operation-classes.ts";
 import { buildItem } from "../../src/offline/item-build.ts";
 import { createOutbox, type Outbox, type OutboxBody, type OutboxItem, outboxRowOf } from "../../src/offline/outbox.ts";
 import { classifyResult, createSender, type Round, type SendEvent } from "../../src/offline/send.ts";
+import type { SnapshotKind } from "../../src/offline/snapshot-kinds.ts";
 import { z } from "zod";
+import { testWrite } from "./drafts.ts";
 import { ACCESS_LOST, denied, json, NOW, OPS, ok, sendSetup } from "./send-support.ts";
 import { freshIndexedDb } from "./support.ts";
 
@@ -84,47 +86,72 @@ describe("段 2 の結果の判定", () => {
   });
 });
 
-async function setup() {
-  const t = await sendSetup();
-  const events: SendEvent[] = [];
-  const reverted: string[] = [];
-  const counts = { reconfirm: 0, auth: 0 };
-  const round: Round = {
-    owner: t.owner,
-    mismatchProjectIds: new Set<string>(),
-    apiNow: null,
-    revert: async (item) => void reverted.push(item.targetId),
-    reconfirm: async () => void (counts.reconfirm += 1),
-    onAuth: () => void (counts.auth += 1),
-    report: (event) => void events.push(event),
+describe("冪等キーを持たず、2 回実行すると結果が変わり得る操作の送り直し（#92）", () => {
+  const decide = (answer: Parameters<typeof classifyResult>[0]["reply"], resent = false) =>
+    classifyResult({ cls: operationClassOf("projects.close"), resent, idempotent: false, hasInput: true, reply: answer });
+
+  it.each([
+    ["通信の失敗", { kind: "network" as const, owner: { userId: "u", fingerprint: "f" } }],
+    ["503", reply(503)],
+    ["本文が API の形でない 502", reply(502)],
+    ["本文が API の形でない 200", { ...reply(200), result: { ok: false as const, status: 0, reason: "response_invalid" } }],
+    ["HTTP 200 の本文のアイテムの 429", reply(200, { status: 429, reason: "too_many_requests" })],
+  ])("%s では送り直さず、結果未確認で止める（受け入れ条件 11）", (_name, answer) => {
+    expect(decide(answer)).toEqual({ kind: "unknown", deny: false, stop: true });
+  });
+
+  it.each([false, true])("要求全体の 429 は、実行されていないとして送り直しを待つ（resent=%s。受け入れ条件 12）", (resent) => {
+    expect(decide(reply(429), resent)).toEqual({ kind: "retry", rateLimited: true, unsent: true });
+  });
+});
+
+// 送る側の読み書きの直後に、ほかの処理（取り下げなど）を割り込ませる
+type Hooks = {
+  afterFind?: () => Promise<void>;
+  afterMark?: (item: OutboxItem) => Promise<void>;
+  afterApiTime?: () => Promise<void>;
+  // 会話の写しの書き込みを用意した直後に、別のタブの読み直しで写しを書き換える回数
+  conversationConflicts?: number;
+  // 会話の写しを読んだ直後に、別のタブの読み直しを割り込ませる
+  afterConversationRead?: () => Promise<void>;
+  // 会話の写しを読んだ直後に、同じセッションのまま見られる対象の記録を書き直す回数
+  authzChanges?: number;
+  // 会話の写しを読んだ回数
+  conversationReads: number;
+  // noteSentItem が送る列の件を読んだ直後（書き込みのトランザクションの前）に、ほかの処理を割り込ませる
+  afterNoteRead?: () => Promise<void>;
+};
+
+type SendSetup = Awaited<ReturnType<typeof sendSetup>>;
+
+// 割り込みは 1 回だけ。呼ぶ前に外すので、割り込みの中で次の割り込みを仕掛けられる
+function takeHook<K extends Exclude<keyof Hooks, "conversationReads">>(hooks: Hooks, key: K): Hooks[K] {
+  const hook = hooks[key];
+  delete hooks[key];
+  return hook;
+}
+
+function racingWait(t: SendSetup, hooks: Hooks): SendSetup["wait"] {
+  // 応答の時刻を書いた直後（件の反映の前）に、ほかのタブの処理を割り込ませる
+  return {
+    ...t.wait,
+    writeApiTime: async (owner: Round["owner"], ms: number) => {
+      const written = await t.wait.writeApiTime(owner, ms);
+      await takeHook(hooks, "afterApiTime")?.();
+      return written;
+    },
   };
-  // 送る側の読み書きの直後に、ほかの処理（取り下げなど）を割り込ませる
-  const hooks: {
-    afterFind?: () => Promise<void>;
-    afterMark?: (item: OutboxItem) => Promise<void>;
-    afterApiTime?: () => Promise<void>;
-    // 会話の写しの書き込みを用意した直後に、別のタブの読み直しで写しを書き換える回数
-    conversationConflicts?: number;
-    // 会話の写しを読んだ直後に、別のタブの読み直しを割り込ませる
-    afterConversationRead?: () => Promise<void>;
-    // 会話の写しを読んだ直後に、同じセッションのまま見られる対象の記録を書き直す回数
-    authzChanges?: number;
-    // 会話の写しを読んだ回数
-    conversationReads: number;
-    // noteSentItem が送る列の件を読んだ直後（書き込みのトランザクションの前）に、ほかの処理を割り込ませる
-    afterNoteRead?: () => Promise<void>;
-  } = { conversationReads: 0 };
+}
+
+function racingOutbox(t: SendSetup, hooks: Hooks): Outbox {
   // noteSentItem だけは、送る列の行を読んだ直後に割り込めるデータベースで組む
   const watched = new Proxy(t.db, {
     get(target, prop) {
       if (prop === "get") {
         return async (...args: Parameters<typeof target.get>) => {
           const row = await target.get(...args);
-          const hook = hooks.afterNoteRead;
-          if (args[0] === "outbox" && hook !== undefined) {
-            hooks.afterNoteRead = undefined;
-            await hook();
-          }
+          const hook = args[0] === "outbox" ? takeHook(hooks, "afterNoteRead") : undefined;
+          if (hook !== undefined) await hook();
           return row;
         };
       }
@@ -133,43 +160,30 @@ async function setup() {
     },
   });
   const noting = createOutbox({ db: watched, clock: { ...createClock(), epochMs: () => t.state.wall } });
-  // 応答の時刻を書いた直後（件の反映の前）に、ほかのタブの処理を割り込ませる
-  const wait = {
-    ...t.wait,
-    writeApiTime: async (owner: Round["owner"], ms: number) => {
-      const written = await t.wait.writeApiTime(owner, ms);
-      const hook = hooks.afterApiTime;
-      hooks.afterApiTime = undefined;
-      await hook?.();
-      return written;
-    },
-  };
-  const outbox: Outbox = {
+  return {
     ...t.outbox,
     find: async (answerTag) => {
       const found = await t.outbox.find(answerTag);
-      const hook = hooks.afterFind;
-      hooks.afterFind = undefined;
-      await hook?.();
+      await takeHook(hooks, "afterFind")?.();
       return found;
     },
     markSendStarted: async (item, sentAt) => {
       const marked = await t.outbox.markSendStarted(item, sentAt);
-      const hook = hooks.afterMark;
-      hooks.afterMark = undefined;
+      const hook = takeHook(hooks, "afterMark");
       if (marked !== null) await hook?.(marked);
       return marked;
     },
     noteSentItem: noting.noteSentItem,
   };
-  const cache: typeof t.cache = {
+}
+
+function racingCache(t: SendSetup, hooks: Hooks): SendSetup["cache"] {
+  return {
     ...t.cache,
     readGuarded: async (guard, kind, targetId) => {
       const read = await t.cache.readGuarded(guard, kind, targetId);
       hooks.conversationReads += 1;
-      const hook = hooks.afterConversationRead;
-      hooks.afterConversationRead = undefined;
-      await hook?.();
+      await takeHook(hooks, "afterConversationRead")?.();
       const changes = hooks.authzChanges ?? 0;
       if (changes > 0) {
         hooks.authzChanges = changes - 1;
@@ -189,11 +203,29 @@ async function setup() {
       return write;
     },
   };
+}
+
+// 送る側と、送る列を 1 回送る run、保留の理由を読む held を組む。渡さない依存と Round の呼び出し先は、素通しか何もしないもの
+function assembleSender(
+  t: SendSetup,
+  deps: Partial<Parameters<typeof createSender>[0]> = {},
+  callbacks: Partial<Pick<Round, "revert" | "reconfirm" | "onAuth" | "report">> = {},
+) {
+  const round: Round = {
+    owner: t.owner,
+    mismatchProjectIds: new Set<string>(),
+    apiNow: null,
+    revert: async () => {},
+    reconfirm: async () => {},
+    onAuth: () => {},
+    report: () => {},
+    ...callbacks,
+  };
   const sender = createSender({
     db: t.db,
-    outbox,
-    wait,
-    cache,
+    outbox: t.outbox,
+    wait: t.wait,
+    cache: t.cache,
     send: t.sender,
     clock: { ...createClock(), epochMs: () => t.state.wall },
     ops: OPS,
@@ -201,9 +233,29 @@ async function setup() {
     wallNow: () => t.state.wall,
     log: { info: () => {}, warn: () => {} },
     notify: () => {},
+    ...deps,
   });
   const run = async () => sender.sendQueue(round, (await t.outbox.readBatch()).items);
   const held = async () => (await t.db.getAll("held")).map((r) => r.holdReason);
+  return { round, sender, run, held };
+}
+
+async function setup() {
+  const t = await sendSetup();
+  const events: SendEvent[] = [];
+  const reverted: string[] = [];
+  const counts = { reconfirm: 0, auth: 0 };
+  const hooks: Hooks = { conversationReads: 0 };
+  const { round, sender, run, held } = assembleSender(
+    t,
+    { outbox: racingOutbox(t, hooks), wait: racingWait(t, hooks), cache: racingCache(t, hooks) },
+    {
+      revert: async (item) => void reverted.push(item.targetId),
+      reconfirm: async () => void (counts.reconfirm += 1),
+      onAuth: () => void (counts.auth += 1),
+      report: (event) => void events.push(event),
+    },
+  );
   const sent = () => t.writes().map((r) => (r.items[0] as { text: string }).text);
   return { ...t, round, sender, events, reverted, counts, run, held, sent, hooks };
 }
@@ -271,6 +323,23 @@ describe("送る列を送る", () => {
     expect(await t.run()).toBe("stopped");
     expect(await t.wait.read()).toEqual({ retryUntil: NOW + 30_000, backoffMs: 0 });
     expect((await t.outbox.readBatch()).items[0]).toMatchObject({ sendStarted: false });
+    t.db.close();
+  });
+
+  it("冪等キーを持たない確定待ちは、要求全体の 429 を重ねて受けても結果未確認にせず、待機の期限を書いて次の回で送り直す（#92 の受け入れ条件 12）", async () => {
+    const t = await setup();
+    await t.enqueue("projects.close");
+    const limited = () => json({}, { status: 429, headers: { "retry-after": "30" } });
+    t.replies.push(limited, limited);
+    for (let round = 0; round < 2; round += 1) {
+      expect(await t.run()).toBe("stopped");
+      expect(await t.wait.read()).toEqual({ retryUntil: NOW + 30_000, backoffMs: 0 });
+      expect((await t.outbox.readBatch()).items[0]).toMatchObject({ sendStarted: false });
+      expect(await t.held()).toEqual([]);
+    }
+    expect(await t.run()).toBe("done");
+    expect(t.writes()).toHaveLength(3);
+    expect(await t.db.count("outbox")).toBe(0);
     t.db.close();
   });
 
@@ -499,19 +568,18 @@ describe("取り下げ", () => {
     t.db.close();
   });
 
-  // 会話の写しに、送る列の件を先映しした項目を置く
-  async function project(t: Awaited<ReturnType<typeof setup>>, answerTag: string) {
+  // 写しの行を 1 つ置き換えて書き込む
+  async function writeSnapshot(t: Awaited<ReturnType<typeof setup>>, kind: SnapshotKind, targetId: string, value: unknown) {
     const guard = (await prepareGuard(t.db, t.owner))!;
-    const write = (await t.cache.prepareReplace(
-      guard,
-      "organizer-messages",
-      "org-1",
-      [{ answer_tag: answerTag }],
-      await nextSeq(t.db),
-    ))!;
+    const write = (await t.cache.prepareReplace(guard, kind, targetId, value, await nextSeq(t.db)))!;
     const tx = t.db.transaction(["keys", "login", "snapshots", "outbox", "held", "authz"], "readwrite");
     await write(tx);
     await tx.done;
+  }
+
+  // 会話の写しに、送る列の件を先映しした項目を置く
+  async function project(t: Awaited<ReturnType<typeof setup>>, answerTag: string) {
+    await writeSnapshot(t, "organizer-messages", "org-1", [{ answer_tag: answerTag }]);
   }
 
   it("成功の反映が先なら会話の写しの項目 ID で取り下げ、引けなければ確かめられないとする", async () => {
@@ -698,11 +766,7 @@ describe("取り下げ", () => {
 
   // 会話とは別の、復号できる写しを置く
   async function other(t: Awaited<ReturnType<typeof setup>>) {
-    const guard = (await prepareGuard(t.db, t.owner))!;
-    const write = (await t.cache.prepareReplace(guard, "self", "me", {}, await nextSeq(t.db)))!;
-    const tx = t.db.transaction(["keys", "login", "snapshots", "outbox", "held", "authz"], "readwrite");
-    await write(tx);
-    await tx.done;
+    await writeSnapshot(t, "self", "me", {});
   }
 
   it("送信の成功の後に会話の写しを復号できなければ、写しをすべて消し、同じセッションで読み直してから件を消す", async () => {
@@ -783,65 +847,29 @@ describe("取り下げ", () => {
 
 // 件のアイテム（#28 の設計書の決定 4 の「冪等キーの発行元」）。アイテムの形を厳しくした操作の表で送る
 describe("件のアイテム", () => {
-  const strictWrite = (name: string, idempotencyKey: boolean, item: z.ZodType): OperationDef =>
-    defineOperation({
-      name,
-      features: ["F1"],
-      access: "write",
-      delegationKind: "run",
-      idempotencyKey,
-      item,
-      result: okItem(z.object({ id: z.string() })),
-      owner: "#1",
-    });
+  const strictWrite = (name: string, idempotencyKey: boolean, item: z.ZodType, sameTarget: SameTarget = "item"): OperationDef =>
+    testWrite(name, { idempotencyKey, item, sameTarget });
   const ANSWER = strictWrite(
     "questions.answer",
     true,
     z.strictObject({ question_id: z.string(), text: z.string(), version: z.number(), idempotency_key: z.string() }),
+    ["question_id"],
   );
   const WITHDRAW = strictWrite(
     "organizer_messages.withdraw",
     false,
     z.strictObject({ message_id: z.string(), organizer_id: z.string(), reason: z.string().optional() }),
   );
-  const PENDING_WITHDRAW = defineOperation({
-    name: "organizer_messages.withdraw",
-    features: ["F1"],
-    access: "write",
-    delegationKind: "run",
-    item: pendingShape("#1"),
-    result: okItem(z.object({ id: z.string() })),
-    owner: "#1",
-  });
+  const PENDING_WITHDRAW = testWrite("organizer_messages.withdraw", { item: pendingShape("#1") });
 
   async function strict(replace: OperationDef[] = [ANSWER, WITHDRAW]) {
     const t = await sendSetup();
     const ops = [...OPS.filter((o) => !replace.some((r) => r.name === o.name)), ...replace];
     const logs: string[] = [];
-    const round: Round = {
-      owner: t.owner,
-      mismatchProjectIds: new Set<string>(),
-      apiNow: null,
-      revert: async () => {},
-      reconfirm: async () => {},
-      onAuth: () => {},
-      report: () => {},
-    };
-    const queue = createSender({
-      db: t.db,
-      outbox: t.outbox,
-      wait: t.wait,
-      cache: t.cache,
-      send: t.sender,
-      clock: { ...createClock(), epochMs: () => t.state.wall },
+    const { sender: queue, run, held } = assembleSender(t, {
       ops,
-      perfNow: () => t.state.perf,
-      wallNow: () => t.state.wall,
       log: { info: (message) => void logs.push(message), warn: (message) => void logs.push(message) },
-      notify: () => {},
     });
-    const run = async () => queue.sendQueue(round, (await t.outbox.readBatch()).items);
-    const held = async () => (await t.db.getAll("held")).map((r) => r.holdReason);
     // #28 より前に置いた、item と localId を持たない件
     const legacy = async (over: Partial<OutboxBody> = {}) => {
       const body: OutboxBody = {

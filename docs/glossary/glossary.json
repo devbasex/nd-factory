@@ -45,6 +45,11 @@
       "id": "organizer",
       "name": "オーガナイザー",
       "meaning": "AI のオーガナイザー・オーガナイザーのレーン・会話の項目・付属の画面"
+    },
+    {
+      "id": "local",
+      "name": "手元の会話",
+      "meaning": "ブリッジ・手元のオーガナイザー・手元の会話・手元の入力"
     }
   ],
   "terms": [
@@ -59,6 +64,12 @@
       "context": "identity",
       "meaning": "利用者がチームに属すること。役割（持ち主・メンバー）を持つ",
       "source": "docs/design/overview.md"
+    },
+    {
+      "term": "最後の持ち主",
+      "context": "identity",
+      "meaning": "チームの持ち主の席のうち、外す・メンバーにすると持ち主の席が 0 になる席。ほかに持ち主の席が無い持ち主の席である。その操作は 409 `last_owner` で拒む",
+      "source": "docs/design/api.md"
     },
     {
       "term": "プロジェクト",
@@ -165,7 +176,7 @@
     {
       "term": "入口",
       "context": "audit",
-      "meaning": "リクエストが入ってきた所の種類（画面・API・MCP・ランナー・手元のマシン・GitHub・見回り・DB セットアップ）。操作の記録の項目。URL の道筋は「HTTP のルート」と書いて分ける",
+      "meaning": "リクエストが入ってきた所の種類（画面・API・MCP・ランナー・手元のマシン・ブリッジ・GitHub・見回り・DB セットアップ）。操作の記録の項目。URL の道筋は「HTTP のルート」と書いて分ける",
       "source": "docs/design/overview.md"
     },
     {
@@ -301,6 +312,38 @@
       "source": "docs/design/data.md"
     },
     {
+      "term": "GitHub のサインインの仲介",
+      "context": "identity",
+      "meaning": "GitHub の OAuth を OIDC の IdP の形に包み、利用者プールへ GitHub のサインインを渡す API の側の関数。GitHub の認可コードと access token を通し、ID token への署名と属性の組み立てだけを足す",
+      "source": "docs/design/platform.md"
+    },
+    {
+      "term": "仲介の署名の鍵",
+      "context": "identity",
+      "meaning": "GitHub のサインインの仲介が ID token に署名する KMS の非対称の鍵。設定のファイルの枠ごとにスタックが作り、秘密鍵は KMS の外へ出ない",
+      "source": "docs/design/platform.md"
+    },
+    {
+      "term": "ログインの連携の解除",
+      "context": "identity",
+      "meaning": "利用者が、IdP のアカウント（ログイン）と nd-factory の利用者との連携を解除し、そのログインの Cognito の利用者を消す操作（unlink。`logins.delete`）。動詞では「連携を解除する」と書く。最後の 1 つのログインの連携は解除できない",
+      "deprecated": ["ログインの外し"],
+      "source": "docs/design/data.md"
+    },
+    {
+      "term": "解除の予約",
+      "context": "identity",
+      "meaning": "ログインの連携を解除する要求が、Cognito を呼ぶ前に利用者ごとに 1 つだけ取る行。解除するログインと、最後のログインを残す条件を確保し、解除が確定したときにだけ消える。結果の分からない解除が残る間は、ほかのログインの連携を解除できない。予約の中の実行のリース（lease）は、Cognito を呼んでよい実行を 1 つに限る期限付きの権利で、期限が過ぎると同じログインの連携を解除する別の要求が引き継ぐ",
+      "deprecated": ["外しの予約"],
+      "source": "docs/design/data.md"
+    },
+    {
+      "term": "結果の照会",
+      "context": "identity",
+      "meaning": "ログインの連携の解除のアイテムに `result_only` を付けた送り直し。同じ冪等キーの保存済みの結果を読むだけで、連携の解除を実行しない",
+      "source": "docs/design/api.md"
+    },
+    {
       "term": "GitHub App の導入",
       "context": "project",
       "meaning": "GitHub の組織か個人のアカウントに nd-factory の GitHub App を入れたもの。チームが結ぶと、そのチームのプロジェクトがその導入のリポジトリを登録できる（登録する時に GitHub の権限を照合する）。同じ導入を複数のチームが結べる",
@@ -321,7 +364,7 @@
     {
       "term": "端末の鍵",
       "context": "execution",
-      "meaning": "nd ランタイムが初期化（`nd-runtime init`）のときに作り、手元のマシンの要求に DPoP の proof として署名する鍵の組。持ち主は登録の token を発行するときにその指紋を入れる。秘密鍵は TPM かマシンのファイルに置き、マシンの外へ出さない",
+      "meaning": "nd ランタイムが初期化（`nd-runtime init`）のときに作り、手元のマシンの要求に DPoP の proof として署名する鍵の組。持ち主は登録の token を発行するときに、その鍵のフィンガープリント（fingerprint）を入れる。秘密鍵は TPM かマシンのファイルに置き、マシンの外へ出さない",
       "source": "docs/design/machine.md"
     },
     {
@@ -371,6 +414,48 @@
       "context": "judgment",
       "meaning": "NDF が承認を求める前に、文書を書いた担当とは別の AI に質問の文と承認資料を読ませる手順",
       "source": "docs/design/execution.md"
+    },
+    {
+      "term": "画面の通信の部品",
+      "context": "platform",
+      "meaning": "画面が API へ要求を送るときに通る部品。スキーマの正本の送り方と画面の送信の口の 2 つで、どちらも大域の fetch を読まず、起動の組み立てから渡された関数で送る",
+      "source": "docs/design/screens.md"
+    },
+    {
+      "term": "同じ対象の決まり",
+      "context": "platform",
+      "meaning": "1 つの要求の中の 2 つのアイテムが同じ対象を指すかを見分ける、操作ごとの決まり。操作の定義の sameTarget が、対象を指すアイテムの項目の並びか、冪等キーを除いたアイテムの全体（\"item\"）で持つ。同じ対象を指すアイテムが 2 つあれば、要求全体が 400 duplicate_item になる",
+      "source": "docs/design/api.md"
+    },
+    {
+      "term": "リクエストの中で外へ働きかける操作",
+      "context": "platform",
+      "meaning": "確定の前に外のサービスを呼ぶ操作（logins.delete の Cognito の呼び出し・notification_targets.test の送信）。操作の定義の syncOutbound が真で、働きかける直前に要求元の照合を打つ。確定しなかった冪等キーのリースを、リースの期限の後でも中身の違う送り直しで取り直さない（取り直せるのは外へ働きかけない操作のリースだけ。中身が同じ送り直しは取り直す）",
+      "source": "docs/design/data.md"
+    },
+    {
+      "term": "手元のオーガナイザー",
+      "context": "local",
+      "meaning": "人が手元のマシンで自分の OS ユーザーとして起動した、NDF の並列開発のオーガナイザー（Claude Code）。サービスが立てる AI のオーガナイザーとは別である",
+      "source": "docs/design/remote.md"
+    },
+    {
+      "term": "ブリッジ",
+      "context": "local",
+      "meaning": "手元のマシンで利用者の OS ユーザーとして動き、手元のオーガナイザーとレーンの conductor の会話をサービスへ送り、画面からの答えと会話を NDF の中継へ渡すプログラム。人ごとに登録する",
+      "source": "docs/design/remote.md"
+    },
+    {
+      "term": "手元の会話",
+      "context": "local",
+      "meaning": "1 つのブリッジの、1 本の名前つきのラッパーの会話。役割はオーガナイザーか conductor",
+      "source": "docs/design/remote.md"
+    },
+    {
+      "term": "手元の入力",
+      "context": "local",
+      "meaning": "画面から手元の会話へ渡す答えか会話。渡す先は役割がオーガナイザーの手元の会話だけ",
+      "source": "docs/design/remote.md"
     }
   ]
 }

@@ -12,6 +12,8 @@ import {
   applyTags,
   cdkRoleArn,
   deployRoleName,
+  googleRedirectUri,
+  idpResponseUrl,
   launchDeclaredParameterName,
   pipelineResourceNames,
   resourceName,
@@ -103,6 +105,30 @@ describe("appResourceNames", () => {
       opsTopic: "acme-test-ops",
       budget: "acme-test-budget",
     });
+  });
+
+  it("書き換えの関数の名前は <prefix>-<environment>- で始まり、最長でも 64 文字に収まる（#177 の受け入れ条件 13）", () => {
+    expect(appResourceNames(BASE_SETTINGS).webRewriteFunction).toBe("acme-test-web-rewrite");
+    const longest = { prefix: "a".repeat(20), environment: "b".repeat(10) };
+    const name = appResourceNames(longest).webRewriteFunction;
+    expect(name.startsWith(`${longest.prefix}-${longest.environment}-`)).toBe(true);
+    expect(name.length).toBeLessThanOrEqual(64);
+  });
+
+  it("GitHub の仲介の関数と秘密の入れ物の名前", () => {
+    expect(appResourceNames(BASE_SETTINGS)).toMatchObject({
+      githubIdpFunction: "acme-test-github-idp",
+      githubSecret: "acme/test/github-oauth",
+    });
+  });
+});
+
+describe("idpResponseUrl", () => {
+  it("利用者プールのドメインの /oauth2/idpresponse で、Google に登録する戻り先と同じ", () => {
+    // 端点の文字列は名前から組み立てる（ソースに書くと漏れの検査に当たる。#98）
+    const domain = "acme-test-login";
+    expect(idpResponseUrl(BASE_SETTINGS, "us-west-2")).toBe(`https://${domain}.auth.us-west-2.amazoncognito.com/oauth2/idpresponse`);
+    expect(googleRedirectUri(BASE_SETTINGS, "us-west-2")).toBe(idpResponseUrl(BASE_SETTINGS, "us-west-2"));
   });
 });
 

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -6,6 +6,7 @@ import { type ICruiseOptions, type ICruiseResult, cruise } from "dependency-crui
 import extractDepcruiseOptions from "dependency-cruiser/config-utl/extract-depcruise-options";
 import extractTSConfig from "dependency-cruiser/config-utl/extract-ts-config";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { write } from "./support/temp-tree.ts";
 
 // .dependency-cruiser.cjs の規則が、置き場の間の依存の向きに反する import を落とすことを確かめる（#1 の決定 2）。
 // 一時の木に作り物のワークスペースを組み、設定のファイルのまま dependency-cruiser の API で照らす
@@ -34,7 +35,11 @@ const ALLOWED_FILES: Record<string, string> = {
   "packages/contracts/src/plans.ts": 'import data from "../data/plans.json" with { type: "json" };\nexport const plans = data;\nexport type Plan = { name: string };\n',
   "packages/contracts/data/plans.json": '[{ "name": "acme-free" }]\n',
   "packages/contracts/src/client.ts": 'export const createOperationClient = () => null;\nexport type OperationClient = unknown;\n',
-  "apps/web/src/offline/api-transport.ts": 'export const createApiSender = () => null;\nexport type ApiReply = unknown;\n',
+  // 送信の口は、形の正本の送り方を import できる（#92 の受け入れ条件 7）
+  "apps/web/src/offline/api-transport.ts":
+    'import { createOperationClient } from "@nd-factory/contracts/client";\nexport const createApiSender = () => createOperationClient;\nexport type ApiReply = unknown;\n',
+  // 起動の組み立ては、送信の口を import できる（#92 の受け入れ条件 7）
+  "apps/web/src/app/compose.ts": 'import { createApiSender } from "../offline/api-transport.ts";\nexport const compose = createApiSender;\n',
   "apps/web/src/offline/send.ts": 'export const createSender = () => null;\nexport type SendEvent = unknown;\n',
   "apps/web/src/app/operations.ts": 'import { createOperationClient } from "@nd-factory/contracts/client";\nimport { createApiSender } from "../offline/api-transport.ts";\nexport const routeClientOf = [createOperationClient, createApiSender];\n',
   // 画面は、ルートごとのクライアントの値と、送信の口の型だけを読める
@@ -53,6 +58,7 @@ const ALLOWED_FILES: Record<string, string> = {
   "packages/core/src/log.ts": "export const log = () => undefined;\n",
   "packages/core/src/store.ts": 'import { schema } from "@nd-factory/contracts/schema";\nexport const store = schema;\nexport type Store = typeof schema;\n',
   "packages/core/src/usage-limit.ts": 'import { plans } from "@nd-factory/contracts/plans";\nimport type { Plan } from "../../contracts/src/plans.ts";\nexport const limit: unknown = plans;\nexport type P = Plan;\n',
+  "packages/core/src/outbound.ts": "export const outbound = () => null;\n",
   "apps/api/src/handler.ts": 'import { store } from "@nd-factory/core/store";\nexport const handler = store;\nexport type Handler = typeof store;\n',
   "apps/web/src/main.ts": [
     'import { now } from "@nd-factory/core/clock";',
@@ -72,38 +78,44 @@ const ALLOWED_FILES: Record<string, string> = {
 
 type Violation = { rule: string; file: string; code: string; note: string };
 
+/** 違反の並びに、当たる規則の名前を付ける */
+function forRule(rule: string, cases: Omit<Violation, "rule">[]): Violation[] {
+  return cases.map((v) => ({ ...v, rule }));
+}
+
 /** 規則ごとの違反。どのファイルも、その規則だけに 1 件当たる import を 1 つ持つ */
 const VIOLATIONS: Violation[] = [
-  ...[
+  ...forRule("contracts-depends-on-zod-only", [
     { file: "packages/contracts/src/bad-core-name.ts", code: 'import { now } from "@nd-factory/core/clock";\nexport const n = now;\n', note: "名前の import" },
     { file: "packages/contracts/src/bad-core-relative.ts", code: 'import { now } from "../../core/src/clock.ts";\nexport const n = now;\n', note: "相対のパスの import" },
     { file: "packages/contracts/src/bad-core-type.ts", code: 'import type { Now } from "@nd-factory/core/clock";\nexport type N = Now;\n', note: "型だけの import" },
     { file: "packages/contracts/src/bad-package.ts", code: 'import pad from "left-pad";\nexport const p = pad;\n', note: "zod の外のパッケージ" },
-  ].map((v) => ({ ...v, rule: "contracts-depends-on-zod-only" })),
-  ...[
+  ]),
+  ...forRule("contracts-ndf-contract-use-depends-on-parser-only", [
     { file: "packages/contracts/src/ndf-contract-use.ts", code: 'import pad from "left-pad";\nexport const p = pad;\n', note: "解析器の外のパッケージ" },
-  ].map((v) => ({ ...v, rule: "contracts-ndf-contract-use-depends-on-parser-only" })),
-  ...[
+  ]),
+  ...forRule("core-depends-on-contracts-only", [
     { file: "packages/core/src/bad-app-name.ts", code: 'import { handler } from "@nd-factory/api/handler";\nexport const h = handler;\n', note: "名前の import" },
     { file: "packages/core/src/bad-app-relative.ts", code: 'import { handler } from "../../../apps/api/src/handler.ts";\nexport const h = handler;\n', note: "相対のパスの import" },
     { file: "packages/core/src/bad-infra-type.ts", code: 'import type { Stack } from "@nd-factory/infra/stack";\nexport type S = Stack;\n', note: "型だけの import" },
-  ].map((v) => ({ ...v, rule: "core-depends-on-contracts-only" })),
-  ...[
+  ]),
+  ...forRule("apps-do-not-import-each-other", [
     { file: "apps/web/src/bad-api-name.ts", code: 'import { handler } from "@nd-factory/api/handler";\nexport const h = handler;\n', note: "名前の import" },
     { file: "apps/web/src/bad-api-relative.ts", code: 'import { handler } from "../../api/src/handler.ts";\nexport const h = handler;\n', note: "相対のパスの import" },
     { file: "apps/web/src/bad-api-type.ts", code: 'import type { Handler } from "@nd-factory/api/handler";\nexport type H = Handler;\n', note: "型だけの import" },
-  ].map((v) => ({ ...v, rule: "apps-do-not-import-each-other" })),
-  ...[
+  ]),
+  ...forRule("apps-do-not-import-infra-or-tools", [
     { file: "apps/api/src/bad-infra-name.ts", code: 'import { stack } from "@nd-factory/infra/stack";\nexport const s = stack;\n', note: "名前の import（infra）" },
     { file: "apps/api/src/bad-tools-relative.ts", code: 'import { check } from "../../../tools/checks/src/check.ts";\nexport const c = check;\n', note: "相対のパスの import（tools）" },
     { file: "apps/api/src/bad-infra-type.ts", code: 'import type { Stack } from "../../../infra/lib/stack.ts";\nexport type S = Stack;\n', note: "型だけの import" },
-  ].map((v) => ({ ...v, rule: "apps-do-not-import-infra-or-tools" })),
-  ...[
+  ]),
+  ...forRule("web-uses-browser-core-only", [
     { file: "apps/web/src/bad-store-name.ts", code: 'import { store } from "@nd-factory/core/store";\nexport const s = store;\n', note: "名前の import" },
     { file: "apps/web/src/bad-store-relative.ts", code: 'import { store } from "../../../packages/core/src/store.ts";\nexport const s = store;\n', note: "相対のパスの import" },
     { file: "apps/web/src/bad-store-type.ts", code: 'import type { Store } from "@nd-factory/core/store";\nexport type S = Store;\n', note: "型だけの import" },
-  ].map((v) => ({ ...v, rule: "web-uses-browser-core-only" })),
-  ...[
+    { file: "apps/web/src/bad-outbound.ts", code: 'import { outbound } from "@nd-factory/core/outbound";\nexport const o = outbound;\n', note: "外部の呼び出しの部品（outbound）の import" },
+  ]),
+  ...forRule("infra-depends-on-contracts-only", [
     { file: "infra/lib/bad-api-name.ts", code: 'import { handler } from "@nd-factory/api/handler";\nexport const h = handler;\n', note: "名前の import" },
     { file: "infra/lib/bad-api-relative.ts", code: 'import { handler } from "../../apps/api/src/handler.ts";\nexport const h = handler;\n', note: "相対のパスの import" },
     { file: "infra/lib/bad-api-type.ts", code: 'import type { Handler } from "@nd-factory/api/handler";\nexport type H = Handler;\n', note: "型だけの import" },
@@ -111,25 +123,25 @@ const VIOLATIONS: Violation[] = [
     { file: "infra/lib/bad-core-type.ts", code: 'import type { Now } from "@nd-factory/core/clock";\nexport type N = Now;\n', note: "型だけの import（packages/core）" },
     { file: "infra/lib/bad-core-relative.ts", code: 'import { now } from "../../packages/core/src/clock.ts";\nexport const n = now;\n', note: "相対のパスの import（packages/core）" },
     { file: "infra/lib/bad-tools-relative.ts", code: 'import { check } from "../../tools/checks/src/check.ts";\nexport const c = check;\n', note: "相対のパスの import（tools）" },
-  ].map((v) => ({ ...v, rule: "infra-depends-on-contracts-only" })),
-  ...[
+  ]),
+  ...forRule("tools-depends-on-contracts-only", [
     { file: "tools/checks/src/bad-core-name.ts", code: 'import { store } from "@nd-factory/core/store";\nexport const s = store;\n', note: "名前の import（packages/core）" },
     { file: "tools/checks/src/bad-api-relative.ts", code: 'import { handler } from "../../../apps/api/src/handler.ts";\nexport const h = handler;\n', note: "相対のパスの import（apps）" },
     { file: "tools/checks/src/bad-infra-type.ts", code: 'import type { Stack } from "@nd-factory/infra/stack";\nexport type S = Stack;\n', note: "型だけの import（infra）" },
-  ].map((v) => ({ ...v, rule: "tools-depends-on-contracts-only" })),
-  ...[
+  ]),
+  ...forRule("react-only-in-web", [
     { file: "apps/api/src/bad-react.ts", code: 'import { useState } from "react";\nexport const u = useState;\n', note: "react" },
     { file: "infra/lib/bad-react-type.ts", code: 'import type { FC } from "react";\nexport type F = FC;\n', note: "型だけの import" },
     { file: "packages/core/src/bad-react-dom.ts", code: 'import { createRoot } from "react-dom";\nexport const c = createRoot;\n', note: "react-dom" },
     { file: "tools/checks/src/bad-plugin-react.ts", code: 'import react from "@vitejs/plugin-react";\nexport const r = react;\n', note: "@vitejs/plugin-react" },
-  ].map((v) => ({ ...v, rule: "react-only-in-web" })),
-  ...[
+  ]),
+  ...forRule("screens-use-route-client-only", [
     { file: "apps/web/src/screens/bad-client-name.ts", code: 'import { createOperationClient } from "@nd-factory/contracts/client";\nexport const c = createOperationClient;\n', note: "汎用のクライアントの名前の import" },
     { file: "apps/web/src/screens/shared/bad-client-relative.ts", code: 'import { createOperationClient } from "../../../../../packages/contracts/src/client.ts";\nexport const c = createOperationClient;\n', note: "汎用のクライアントの相対のパスの import（画面の下の置き場）" },
     { file: "apps/web/src/screens/bad-api-sender.ts", code: 'import { createApiSender } from "../offline/api-transport.ts";\nexport const s = createApiSender;\n', note: "API の送信の口" },
     { file: "apps/web/src/screens/bad-send.ts", code: 'import { createSender } from "../offline/send.ts";\nexport const s = createSender;\n', note: "送る列の送信" },
-  ].map((v) => ({ ...v, rule: "screens-use-route-client-only" })),
-  ...[
+  ]),
+  ...forRule("plan-values-only-in-usage-limit", [
     { file: "apps/api/src/bad-plans-name.ts", code: 'import { plans } from "@nd-factory/contracts/plans";\nexport const p = plans;\n', note: "名前の import（書き出し）" },
     { file: "packages/core/src/bad-plans-relative.ts", code: 'import { plans } from "../../contracts/src/plans.ts";\nexport const p = plans;\n', note: "相対のパスの import（判定のモジュールの外の core）" },
     { file: "apps/web/src/bad-plans-type.ts", code: 'import type { Plan } from "@nd-factory/contracts/plans";\nexport type P = Plan;\n', note: "型だけの import" },
@@ -138,13 +150,8 @@ const VIOLATIONS: Violation[] = [
       code: 'import data from "../../packages/contracts/data/plans.json" with { type: "json" };\nexport const d = data;\n',
       note: "値のデータの import",
     },
-  ].map((v) => ({ ...v, rule: "plan-values-only-in-usage-limit" })),
+  ]),
 ];
-
-function write(root: string, path: string, content: string): void {
-  mkdirSync(dirname(join(root, path)), { recursive: true });
-  writeFileSync(join(root, path), content);
-}
 
 /** 一時の木の tsconfig.base.json の中身 */
 const TSCONFIG_BASE = { compilerOptions: { module: "NodeNext", moduleResolution: "NodeNext", allowImportingTsExtensions: true, resolveJsonModule: true, noEmit: true } };
@@ -311,6 +318,12 @@ function planFilesOutsideRule(files: string[], exportsField: Record<string, unkn
   return [...new Set(candidates)].filter((f) => !pattern.test(f));
 }
 
+/** `baseDir` の `packages/contracts` の package.json の `exports`（無ければ undefined） */
+function contractsExportsOf(baseDir: string): Record<string, unknown> | undefined {
+  const manifest = JSON.parse(readFileSync(join(baseDir, "packages/contracts/package.json"), "utf8")) as { exports?: Record<string, unknown> };
+  return manifest.exports;
+}
+
 /**
  * 料金プランの書き出しの行き先から実際に読み込む値のファイルのうち、規則の外のもの。値のファイルは、行き先そのものと、
  * 行き先から辿れる `packages/contracts` の JSON と、その JSON へ至る途中のモジュール（値を出し直す）。名前によらない。
@@ -322,15 +335,14 @@ async function planValuesOutsideRule(
   pattern: RegExp,
   { key = PLAN_EXPORT_KEY, required = PLAN_EXPORT_REQUIRED }: { key?: string; required?: boolean } = {},
 ): Promise<string[]> {
-  const manifest = JSON.parse(readFileSync(join(baseDir, "packages/contracts/package.json"), "utf8")) as { exports?: Record<string, unknown> };
-  const target = manifest.exports?.[key];
+  const target = contractsExportsOf(baseDir)?.[key];
   if (target === undefined) {
     if (required) throw new Error(`packages/contracts の exports に料金プランの書き出しの鍵 ${key} が無い`);
     return [];
   }
   if (typeof target !== "string") throw new Error(`packages/contracts の exports の ${key} が 1 つのパスでない`);
   const entry = posix.join("packages/contracts", target);
-  const tsConfig = extractTSConfig(join(baseDir, opts.tsConfig?.fileName ?? "tsconfig.base.json"));
+  const tsConfig = tsConfigOf(baseDir, opts);
   const { ruleSet: _rules, ...rest } = opts;
   const { output } = await cruise([entry], { ...rest, baseDir, validate: false }, {}, { tsConfig });
   const deps = new Map((output as ICruiseResult).modules.map((m) => [m.source, m.dependencies.map((d) => d.resolved)]));

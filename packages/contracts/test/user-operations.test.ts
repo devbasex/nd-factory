@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { z } from "zod";
+import { z } from "zod";
 import { type OperationDef, withoutOnceOnly } from "../src/operation.ts";
 import { operationByName } from "../src/operations/index.ts";
 
@@ -29,6 +29,27 @@ describe("users.get", () => {
   });
 });
 
+describe("ログインの連携の解除の予約（#106）", () => {
+  it("logins.delete の理由のコードに 409 login_delete_in_progress がある（受け入れ条件 2）", () => {
+    expect(op("logins.delete").reasons).toContainEqual({ code: "login_delete_in_progress", status: 409, when: "always" });
+  });
+
+  it("users.get のログインは delete_pending（真偽値・必須）を持ち、見本はどれも false（受け入れ条件 11）", () => {
+    const examples = op("users.get").examples!;
+    const docs = [...examples.normal!, ...examples.edge!, examples.empty];
+    for (const doc of docs) {
+      for (const login of selfOf(doc).logins as unknown as Row[]) expect(login["delete_pending"]).toBe(false);
+    }
+    const result = op("users.get").result as z.ZodType;
+    const normal = selfOf(examples.normal![0]);
+    const withPending = (value: unknown) => ({ ok: true, item: { ...normal, logins: normal.logins.map((l) => ({ ...l, delete_pending: value })) } });
+    expect(result.safeParse(withPending(true)).success).toBe(true);
+    expect(result.safeParse(withPending("true")).success).toBe(false);
+    const dropped = { ok: true, item: { ...normal, logins: normal.logins.map(({ delete_pending: _d, ...rest }: Row) => rest) } };
+    expect(result.safeParse(dropped).success).toBe(false);
+  });
+});
+
 describe("logins.delete のアイテム", () => {
   const base = { idp: "github", subject: "acme-github", bound_auth_time: "2026-01-02T03:04:05.000Z", idempotency_key: UUID };
 
@@ -38,6 +59,24 @@ describe("logins.delete のアイテム", () => {
     expect(accepts("logins.delete", noBound)).toBe(false);
     const { idempotency_key: _k, ...noKey } = base;
     expect(accepts("logins.delete", noKey)).toBe(false);
+  });
+
+  it("結果の照会の項目 result_only は省くか true だけを受け、false は形に通らない（#158 の受け入れ条件 1）", () => {
+    expect(accepts("logins.delete", { ...base, result_only: true })).toBe(true);
+    expect(accepts("logins.delete", base)).toBe(true);
+    expect(accepts("logins.delete", { ...base, result_only: false })).toBe(false);
+    expect(accepts("logins.delete", { ...base, result_only: "true" })).toBe(false);
+  });
+
+  it("生成する形に result_only があり、必須ではない（#158 の受け入れ条件 1）", () => {
+    const schema = z.toJSONSchema(op("logins.delete").item as z.ZodType) as { properties: Row; required: string[] };
+    expect(schema.properties["result_only"]).toMatchObject({ type: "boolean", const: true });
+    expect(schema.required).not.toContain("result_only");
+  });
+
+  it("定義が項目の名前を持ち、理由のコードに 409 result_unknown がある（#158 の受け入れ条件 1）", () => {
+    expect(op("logins.delete").resultOnlyField).toBe("result_only");
+    expect(op("logins.delete").reasons).toContainEqual({ code: "result_unknown", status: 409, when: "always" });
   });
 });
 

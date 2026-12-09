@@ -1,9 +1,20 @@
 import type { Settings } from "@nd-factory/contracts/settings";
+import { ACCESS_TOKEN_LIFETIME_MS, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import { App, CfnElement, Resource } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
 import { AppStack } from "../lib/app-stack.ts";
-import { BASE_SETTINGS, GOOGLE_CLIENT_ID, TEST_ENV, tempWebDist, withClientId } from "./support.ts";
+import {
+  BASE_SETTINGS,
+  GOOGLE_CLIENT_ID,
+  TEST_ENV,
+  hourlyCostResources,
+  nameViolations,
+  stackRuleViolations,
+  tempWebDist,
+  untaggedResources,
+  withClientId,
+} from "./support.ts";
 
 // Google と Cognito のログインの資源の今の形を固定する。
 // 構築の置き場を変えても、論理 ID・プロパティ・資源の間の参照が変わらないことを確かめる
@@ -88,6 +99,9 @@ function clientProps(provider: string): Record<string, unknown> {
     PreventUserExistenceErrors: "ENABLED",
     SupportedIdentityProviders: [provider],
     UserPoolId: { Ref: "UserPool6BA7E5F2" },
+    AccessTokenValidity: 15,
+    RefreshTokenValidity: 43_200,
+    TokenValidityUnits: { AccessToken: "minutes", RefreshToken: "minutes" },
   };
 }
 
@@ -153,6 +167,31 @@ describe("AppStack のログインの資源（client_id なし）", () => {
   });
 });
 
+// GitHub の設定（login.github）を入れない設置は Google だけを合成する（#86 の受け入れ条件 18・19）。
+// ログインの資源の一覧は直の子の L2 だけを見るので、ここは合成の結果のすべての資源を照合する
+describe.each([
+  ["client_id なし", BASE_SETTINGS, []],
+  ["client_id あり", withClientId(BASE_SETTINGS), ["Google"]],
+])("AppStack の login.github の無い設定（%s）", (_name, settings, providers) => {
+  let all: CfnResource[];
+  beforeAll(() => {
+    all = Object.values(build(settings).resources);
+  });
+
+  const ofType = (type: string) => all.filter((r) => r.Type === type);
+
+  it("利用者プールの IdP は Google のほかに無い", () => {
+    expect(ofType("AWS::Cognito::UserPoolIdentityProvider").map((r) => r.Properties?.ProviderName)).toEqual(providers);
+  });
+
+  it("GitHub の秘密の値の入れ物・署名の KMS の鍵・仲介の関数・仲介の経路を持たない", () => {
+    expect(ofType("AWS::SecretsManager::Secret").map((r) => r.Properties?.Name)).not.toContain("acme/test/github-oauth");
+    expect(ofType("AWS::KMS::Key")).toEqual([]);
+    expect(ofType("AWS::Lambda::Function").map((r) => r.Properties?.FunctionName)).not.toContain("acme-test-github-idp");
+    expect(ofType("AWS::ApiGatewayV2::Route").filter((r) => String(r.Properties?.RouteKey).includes("/idp/github/"))).toEqual([]);
+  });
+});
+
 describe("AppStack のログインの資源（client_id あり）", () => {
   let b: Built;
   beforeAll(() => {
@@ -210,5 +249,242 @@ describe("AppStack のログインの資源（client_id あり）", () => {
       client_id: { Ref: "UserPoolWebClient4C9370B0" },
       login_ready: true,
     });
+  });
+});
+
+const GITHUB_CLIENT_ID = "acme-github-client";
+const GITHUB_ROUTES = [
+  "GET /idp/github/.well-known/openid-configuration",
+  "GET /idp/github/authorize",
+  "POST /idp/github/token",
+  "GET /idp/github/userinfo",
+  "GET /idp/github/jwks",
+];
+
+type GithubLogin = NonNullable<Settings["login"]["github"]>;
+const ONE_SLOT: GithubLogin = { client_id: GITHUB_CLIENT_ID, signing_keys: ["a"], active_signing_key: "a" };
+const TWO_SLOTS: GithubLogin = { client_id: GITHUB_CLIENT_ID, signing_keys: ["a", "b"], active_signing_key: "b" };
+
+const withGithub = (s: Settings, github: GithubLogin): Settings => ({ ...s, login: { ...s.login, github } });
+
+type Statement = { Action: string | string[]; Resource: unknown };
+
+// 組み込み関数を含む値の中の、論理 ID の参照を照合するための文字列
+const json = (value: unknown): string => JSON.stringify(value);
+
+function ofType(b: Built, type: string): [string, CfnResource][] {
+  return Object.entries(b.resources).filter(([, r]) => r.Type === type);
+}
+
+function one(b: Built, type: string, name: (props: Record<string, unknown>) => boolean): [string, CfnResource] {
+  const found = ofType(b, type).filter(([, r]) => name(r.Properties ?? {}));
+  expect(found, type).toHaveLength(1);
+  return found[0]!;
+}
+
+const idpFunction = (b: Built) => one(b, "AWS::Lambda::Function", (p) => p.FunctionName === "acme-test-github-idp");
+const githubIdp = (b: Built) => one(b, "AWS::Cognito::UserPoolIdentityProvider", (p) => p.ProviderName === "github");
+const githubSecret = (b: Built) => one(b, "AWS::SecretsManager::Secret", (p) => p.Name === "acme/test/github-oauth");
+const webClient = (b: Built) => one(b, "AWS::Cognito::UserPoolClient", () => true);
+const githubRoutes = (b: Built) => ofType(b, "AWS::ApiGatewayV2::Route").filter(([, r]) => String(r.Properties?.RouteKey).includes("/idp/github/"));
+
+function signingKey(b: Built, slot: string): [string, CfnResource] {
+  const found = ofType(b, "AWS::KMS::Key").filter(([id]) => id.startsWith(`GithubSigningKey${slot}`));
+  expect(found, slot).toHaveLength(1);
+  return found[0]!;
+}
+
+// 仲介の関数の役割のインラインの方針の文
+function idpStatements(b: Built): Statement[] {
+  const role = (idpFunction(b)[1].Properties?.Role as { "Fn::GetAtt": [string, string] })["Fn::GetAtt"][0];
+  return ofType(b, "AWS::IAM::Policy")
+    .filter(([, r]) => json(r.Properties?.Roles).includes(`"${role}"`))
+    .flatMap(([, r]) => (r.Properties?.PolicyDocument as { Statement: Statement[] }).Statement);
+}
+
+const actionsOf = (s: Statement): string[] => [s.Action].flat();
+const resourcesOfAction = (b: Built, action: string): string =>
+  json(idpStatements(b).filter((s) => actionsOf(s).includes(action)).map((s) => s.Resource));
+
+const keyArnOf = (id: string) => ({ "Fn::GetAtt": [id, "Arn"] });
+
+describe("AppStack の GitHub の IdP と仲介（client_id あり）", () => {
+  let b: Built;
+  beforeAll(() => {
+    b = build(withGithub(withClientId(BASE_SETTINGS), ONE_SLOT));
+  });
+
+  it("枠の数だけ RSA 2048 の署名の KMS の鍵があり、スタックと一緒に消える", () => {
+    expect(ofType(b, "AWS::KMS::Key")).toHaveLength(1);
+    const [, key] = signingKey(b, "a");
+    expect(key.Properties).toMatchObject({ KeySpec: "RSA_2048", KeyUsage: "SIGN_VERIFY" });
+    expect(key.DeletionPolicy).toBe("Delete");
+  });
+
+  it("仲介の関数は api の関数と別で、256 MB・35 秒、設定の環境変数を持つ", () => {
+    const [, fn] = idpFunction(b);
+    expect(fn.Properties).toMatchObject({ MemorySize: 256, Timeout: 35, Runtime: "nodejs24.x", Architectures: ["arm64"] });
+    const vars = (fn.Properties?.Environment as { Variables: Record<string, unknown> }).Variables;
+    expect(Object.keys(vars).sort()).toEqual([
+      "GITHUB_ACTIVE_SIGNING_KEY",
+      "GITHUB_CLIENT_ID",
+      "GITHUB_IDP_ISSUER",
+      "GITHUB_IDP_REDIRECT_URI",
+      "GITHUB_SIGNING_KEYS",
+      "USERS_TABLE",
+    ]);
+    expect(vars.GITHUB_CLIENT_ID).toBe(GITHUB_CLIENT_ID);
+    expect(vars.GITHUB_ACTIVE_SIGNING_KEY).toBe("a");
+    expect(vars.GITHUB_IDP_REDIRECT_URI).toBe(`${LOGIN_URL}/oauth2/idpresponse`);
+    expect(vars.GITHUB_IDP_ISSUER).toEqual({ "Fn::Join": ["", [{ "Fn::GetAtt": ["ApiF70053CD", "ApiEndpoint"] }, "/idp/github"]] });
+    expect(json(vars.GITHUB_SIGNING_KEYS)).toContain(json(keyArnOf(signingKey(b, "a")[0])));
+    expect(json(vars.GITHUB_SIGNING_KEYS)).toContain("key_arn");
+  });
+
+  it("仲介の関数の権限は、鍵の署名と公開鍵の読みと、db-users の PutItem だけで、秘密の値を読まない", () => {
+    expect(idpStatements(b).flatMap(actionsOf).sort()).toEqual(["dynamodb:PutItem", "kms:GetPublicKey", "kms:Sign"]);
+    const [keyId] = signingKey(b, "a");
+    expect(resourcesOfAction(b, "kms:Sign")).toContain(keyId);
+    const [tableId] = one(b, "AWS::DynamoDB::GlobalTable", (p) => p.TableName === "acme-test-db-users");
+    expect(resourcesOfAction(b, "dynamodb:PutItem")).toContain(tableId);
+    const vars = (idpFunction(b)[1].Properties?.Environment as { Variables: Record<string, unknown> }).Variables;
+    expect(vars.USERS_TABLE).toEqual({ Ref: tableId });
+  });
+
+  it("5 つの経路が仲介の関数へつながり、認可が付かない", () => {
+    const routes = githubRoutes(b);
+    expect(routes.map(([, r]) => r.Properties?.RouteKey).sort()).toEqual([...GITHUB_ROUTES].sort());
+    const [fnId] = idpFunction(b);
+    for (const [, route] of routes) {
+      expect(route.Properties?.AuthorizationType).toBe("NONE");
+      expect(route.Properties?.AuthorizerId).toBeUndefined();
+      const integrationId = json(route.Properties?.Target).match(/"Ref":"([^"]+)"/)?.[1] ?? "";
+      expect(json(b.resources[integrationId]?.Properties?.IntegrationUri)).toContain(fnId);
+    }
+    // 経路ごとに API Gateway が仲介の関数を呼べる
+    const permissions = ofType(b, "AWS::Lambda::Permission").filter(([, r]) => json(r.Properties?.FunctionName).includes(fnId));
+    expect(permissions).toHaveLength(GITHUB_ROUTES.length);
+  });
+
+  it("5 つの経路のそれぞれに毎秒 5・バースト 10 のスロットルが付き、ステージは経路の後に更新する", () => {
+    const [, stage] = one(b, "AWS::ApiGatewayV2::Stage", () => true);
+    expect(stage.Properties?.RouteSettings).toEqual(
+      Object.fromEntries(GITHUB_ROUTES.map((key) => [key, { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 }])),
+    );
+    expect(stage.DependsOn).toEqual(expect.arrayContaining(githubRoutes(b).map(([id]) => id)));
+  });
+
+  it("利用者プールの OIDC の IdP github は、4 つの URL と秘密の入れ物への動的な参照を持つ", () => {
+    const [, idp] = githubIdp(b);
+    const [secretId] = githubSecret(b);
+    const issuer = (path: string) => ({ "Fn::Join": ["", [{ "Fn::GetAtt": ["ApiF70053CD", "ApiEndpoint"] }, `/idp/github${path}`]] });
+    expect(idp.Properties).toEqual({
+      AttributeMapping: { email: "email", email_verified: "email_verified" },
+      ProviderDetails: {
+        client_id: GITHUB_CLIENT_ID,
+        client_secret: { "Fn::Join": ["", ["{{resolve:secretsmanager:", { Ref: secretId }, ":SecretString:::}}"]] },
+        authorize_scopes: "openid",
+        attributes_request_method: "GET",
+        oidc_issuer: issuer(""),
+        authorize_url: issuer("/authorize"),
+        token_url: issuer("/token"),
+        attributes_url: issuer("/userinfo"),
+        jwks_uri: issuer("/jwks"),
+      },
+      ProviderName: "github",
+      ProviderType: "OIDC",
+      UserPoolId: { Ref: "UserPool6BA7E5F2" },
+    });
+  });
+
+  it("IdP は仲介の関数と 5 つの経路の後に、アプリのクライアントは IdP の後に作る", () => {
+    const [idpId, idp] = githubIdp(b);
+    expect(idp.DependsOn).toEqual(expect.arrayContaining([idpFunction(b)[0], ...githubRoutes(b).map(([id]) => id)]));
+    const [, client] = webClient(b);
+    expect(client.Properties?.SupportedIdentityProviders).toEqual(["Google", "github"]);
+    expect(client.DependsOn).toEqual(expect.arrayContaining(["GoogleIdp206FECA7", idpId]));
+  });
+
+  it("Google の IdP の設定は仲介の URL を持たず、client_id だけの設定と同じ", () => {
+    expect(b.resources.GoogleIdp206FECA7).toEqual(build(withClientId(BASE_SETTINGS)).resources.GoogleIdp206FECA7);
+  });
+
+  it("client secret の値と秘密鍵は合成の出力に無い（受け入れ条件 17）", () => {
+    const [, secret] = githubSecret(b);
+    expect(secret.Properties?.SecretString).toBeUndefined();
+    expect(secret.Properties?.GenerateSecretString).toEqual({ ExcludePunctuation: true, PasswordLength: 32 });
+    expect(json(b.resources)).not.toContain('"SecretString"');
+    expect(json(b.resources)).not.toContain("PRIVATE KEY");
+  });
+
+  it("名前・タグ・費用・スタックの決まりを守る", () => {
+    expect(nameViolations(Template.fromStack(b.stack), BASE_SETTINGS)).toEqual([]);
+    expect(untaggedResources(b.stack, BASE_SETTINGS)).toEqual([]);
+    expect(hourlyCostResources(Template.fromStack(b.stack))).toEqual([]);
+    expect(stackRuleViolations(Template.fromStack(b.stack))).toEqual([]);
+  });
+});
+
+describe("AppStack の GitHub の署名の鍵が 2 つの枠", () => {
+  let b: Built;
+  beforeAll(() => {
+    b = build(withGithub(BASE_SETTINGS, TWO_SLOTS));
+  });
+
+  it("鍵は枠ごとに 1 本で、kms:Sign は active の枠だけ、kms:GetPublicKey はすべての枠に付く", () => {
+    expect(ofType(b, "AWS::KMS::Key")).toHaveLength(2);
+    const [a] = signingKey(b, "a");
+    const [bb] = signingKey(b, "b");
+    expect(resourcesOfAction(b, "kms:Sign")).toContain(bb);
+    expect(resourcesOfAction(b, "kms:Sign")).not.toContain(a);
+    expect(resourcesOfAction(b, "kms:GetPublicKey")).toContain(a);
+    expect(resourcesOfAction(b, "kms:GetPublicKey")).toContain(bb);
+  });
+
+  it("同じ名前の枠は、枠の数と active が変わっても同じ鍵（論理 ID）", () => {
+    expect(signingKey(build(withGithub(BASE_SETTINGS, ONE_SLOT)), "a")[0]).toBe(signingKey(b, "a")[0]);
+  });
+
+  it("Google の client_id が無ければ、アプリのクライアントが許すのは github だけで、画面はログインの準備ができている", () => {
+    expect(webClient(b)[1].Properties?.SupportedIdentityProviders).toEqual(["github"]);
+    expect(b.stack.webConfig.login_ready).toBe(true);
+  });
+});
+
+describe("AppStack の login.github があり client_id が無い設定", () => {
+  let b: Built;
+  beforeAll(() => {
+    b = build(withGithub(BASE_SETTINGS, { signing_keys: ["a"], active_signing_key: "a" }));
+  });
+
+  it("秘密の値の入れ物だけを作り、鍵・仲介の関数・経路・IdP を作らない", () => {
+    githubSecret(b);
+    expect(ofType(b, "AWS::KMS::Key")).toEqual([]);
+    expect(ofType(b, "AWS::Lambda::Function").map(([, r]) => r.Properties?.FunctionName)).not.toContain("acme-test-github-idp");
+    expect(githubRoutes(b)).toEqual([]);
+    expect(ofType(b, "AWS::Cognito::UserPoolIdentityProvider")).toEqual([]);
+    expect(webClient(b)[1].Properties?.SupportedIdentityProviders).toEqual(["COGNITO"]);
+    expect(b.stack.webConfig.login_ready).toBe(false);
+  });
+});
+
+// セッションの取り消しの行を残す長さは寿命の定数から作る（#108）。実際の寿命が計算より長くならないよう、
+// クライアントを名前で選ばずにすべてを照らし、後から足すクライアントの指定の漏れも落とす
+const UNIT_MS: Record<string, number> = { seconds: 1000, minutes: 60_000, hours: 3_600_000, days: 86_400_000 };
+
+describe.each([
+  ["client_id なし", BASE_SETTINGS],
+  ["Google の client_id あり", withClientId(BASE_SETTINGS)],
+  ["GitHub の client_id あり", withGithub(withClientId(BASE_SETTINGS), ONE_SLOT)],
+])("AppStack のアプリのクライアントの token の寿命（%s）", (_, s) => {
+  it("すべてのアプリのクライアントの access token と refresh token の寿命が、単位で換算して定数と同じ", () => {
+    const clients = ofType(build(s), "AWS::Cognito::UserPoolClient");
+    expect(clients.length).toBeGreaterThan(0);
+    for (const [id, r] of clients) {
+      const p = (r.Properties ?? {}) as { AccessTokenValidity?: number; RefreshTokenValidity?: number; TokenValidityUnits?: { AccessToken?: string; RefreshToken?: string } };
+      const ms = (value: number | undefined, unit: string | undefined) => (value ?? NaN) * (UNIT_MS[unit ?? ""] ?? NaN);
+      expect(ms(p.AccessTokenValidity, p.TokenValidityUnits?.AccessToken), `${id} の access token`).toBe(ACCESS_TOKEN_LIFETIME_MS);
+      expect(ms(p.RefreshTokenValidity, p.TokenValidityUnits?.RefreshToken), `${id} の refresh token`).toBe(REFRESH_TOKEN_LIFETIME_MS);
+    }
   });
 });

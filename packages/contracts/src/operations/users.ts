@@ -3,7 +3,7 @@ import { idOf } from "../ids.ts";
 import { okItem } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { at, version } from "./fields.ts";
-import { IDEMPOTENT, ownedBy } from "./marks.ts";
+import { IDEMPOTENT, ownedBy, SYNC_OUTBOUND } from "./marks.ts";
 import { SAMPLE_SELF_ID } from "./organizers.ts";
 
 // F1・F2: サインイン・利用者・IdP のログインの組（受け持つ子 #4）。
@@ -21,6 +21,8 @@ const loginRow = z.strictObject({
   // 今のセッションのサインインに使ったログイン。外すのは起動の組み立ての入口（unlinkCurrent）が持つ
   is_current: z.boolean(),
   bound_auth_time: at,
+  // このログインの連携の解除が途中で止まっている（解除の予約がある）か。真なら画面は改めて解除する操作へ導く（#106 の決定 3）
+  delete_pending: z.boolean(),
 });
 
 // 自分の利用者の行。呼び名は 0〜32 字（screens.md の R14 の行）で、空は未設定
@@ -35,8 +37,8 @@ const selfRow = z.strictObject({
 });
 type SelfRow = z.infer<typeof selfRow>;
 
-const GOOGLE = { idp: "google", subject: "acme-google", account_label: "ops@example.com", is_current: true, bound_auth_time: "2026-01-02T03:04:05.000Z" } as const;
-const GITHUB = { idp: "github", subject: "acme-github", account_label: "ops@example.com", is_current: false, bound_auth_time: "2026-01-02T03:04:05.000Z" } as const;
+const GOOGLE = { idp: "google", subject: "acme-google", account_label: "ops@example.com", is_current: true, bound_auth_time: "2026-01-02T03:04:05.000Z", delete_pending: false } as const;
+const GITHUB = { idp: "github", subject: "acme-github", account_label: "ops@example.com", is_current: false, bound_auth_time: "2026-01-02T03:04:05.000Z", delete_pending: false } as const;
 
 const self = (over: Partial<SelfRow>): { ok: true; item: SelfRow } => ({
   ok: true,
@@ -58,6 +60,8 @@ const LOGIN_DELETE_ITEM = z.strictObject({
   subject: z.string().min(1).max(255),
   bound_auth_time: at,
   idempotency_key: uuidValue,
+  // 結果の照会（#158 の決定 1）。真なら保存済みの結果を知るためだけの要求で、連携を解除しない。偽は受けない
+  result_only: z.literal(true).optional(),
 });
 
 export const USER_OPERATIONS = [
@@ -78,8 +82,18 @@ export const USER_OPERATIONS = [
   human("login_links.create", ["F1"], "users.get", IDEMPOTENT),
   // 交換のアイテムが認可コードを含む
   human("logins.create", ["F1"], "users.get", { ...IDEMPOTENT, secretInput: true }),
-  human("logins.delete", ["F1"], "users.get", IDEMPOTENT, {
+  // ログインを外す処理の中で Cognito を呼ぶ（要求の中で外へ働きかける）
+  human("logins.delete", ["F1"], "users.get", { ...IDEMPOTENT, ...SYNC_OUTBOUND }, {
     item: LOGIN_DELETE_ITEM,
+    sameTarget: ["idp", "subject"],
+    resultOnlyField: "result_only",
+    // 別のログインの連携の解除の予約がある（結果の分からない解除を含む）か、同じログインの連携を別の要求が解除している最中のため、
+    // Cognito を呼ばずに終わった。解除は確定していない（#106 の受け入れ条件 2）
+    // result_unknown は結果の照会だけが返す。保存済みの結果が無いため、解除したかを答えられない（#158 の受け入れ条件 3）
+    reasons: [
+      { code: "login_delete_in_progress", status: 409, when: "always" },
+      { code: "result_unknown", status: 409, when: "always" },
+    ],
     result: okItem(z.strictObject({ idp, subject: z.string().min(1).max(255) })),
     examples: { normal: [{ ok: true, item: { idp: GITHUB.idp, subject: GITHUB.subject } }], edge: [] },
   }),

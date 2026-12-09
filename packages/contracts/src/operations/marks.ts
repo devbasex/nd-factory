@@ -21,22 +21,24 @@ export type PendingOperation<N extends string> = OperationDef<N, PendingShape, P
 type Marks = Omit<OperationInput<string, PendingShape, PendingShape>, "name" | "item" | "result" | "owner">;
 
 // 行に渡す形。要素と結果の形と、形に結びつく理由・見本・1 回だけ返す値の場所・1 件の読み出しの対象自身の ID の項目・
-// 入力欄の形・書いた後の反映先・一覧の行自身の ID の項目
+// 入力欄の形・書いた後の反映先・一覧の行自身の ID の項目・同じ対象の決まり・結果の照会の項目の名前
 export type OperationShape<I extends z.ZodType = z.ZodType, R extends SuccessEnvelope = SuccessEnvelope> = Pick<
   OperationInput<string, I, R>,
-  "item" | "result" | "reasons" | "examples" | "onceOnly" | "targetId" | "fields" | "after" | "rowId"
+  "item" | "result" | "reasons" | "examples" | "onceOnly" | "targetId" | "fields" | "after" | "rowId" | "sameTarget" | "resultOnlyField"
 >;
 
 // 形を渡した行は形の決まった定義に、渡さない行は形の未定の定義になる
 export type OperationRow<N extends string, S extends OperationShape | undefined> =
   S extends OperationShape<infer I, infer R> ? OperationDef<N, I, R> : PendingOperation<N>;
 
-// 表の列の外から足す印（席の役割ごとの操作・冪等の鍵・全部か無か・要素ごとの人だけ・アイテムに秘密の値を含むか）
-export type ExtraMarks = Pick<Marks, "ownerOnly" | "idempotencyKey" | "allOrNothing" | "humanOnly" | "secretInput">;
+// 表の列の外から足す印（席の役割ごとの操作・冪等の鍵・全部か無か・要素ごとの人だけ・アイテムに秘密の値を含むか・要求の中で外へ働きかけるか）
+export type ExtraMarks = Pick<Marks, "ownerOnly" | "idempotencyKey" | "allOrNothing" | "humanOnly" | "secretInput" | "syncOutbound">;
 
 export const IDEMPOTENT = { idempotencyKey: true } as const satisfies ExtraMarks;
 export const OWNER_ONLY = { ownerOnly: true } as const satisfies ExtraMarks;
 export const OWNER_ONLY_IDEMPOTENT = { ...OWNER_ONLY, ...IDEMPOTENT } as const satisfies ExtraMarks;
+// 要求の処理の中で外のサービスを呼び、取り消せない変化を起こす操作（docs/design/data.md の「要求の中で同期に外へ働きかける操作」）
+export const SYNC_OUTBOUND = { syncOutbound: true } as const satisfies ExtraMarks;
 
 // 受け持つ子ごとの行の作り手。read・write・human は最後の引数に形を受け、無ければ形の未定の行を作る
 export function ownedBy(owner: IssueNumber) {

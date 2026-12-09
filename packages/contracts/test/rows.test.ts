@@ -7,7 +7,7 @@ import { destinationKind, noticeKind } from "../src/rows/notices.ts";
 import { segmentResult, sprintState } from "../src/rows/sprints.ts";
 import { seatRole } from "../src/rows/teams.ts";
 import { usageKind } from "../src/rows/usage.ts";
-import { idp, loginLinkState } from "../src/rows/users.ts";
+import { GITHUB_CODE_KEEP_MS, idp, loginLinkState } from "../src/rows/users.ts";
 import { defineTables, type RowSpec, TABLE_PURPOSES, TABLES, type TableSpec, TableSpecError } from "../src/tables.ts";
 import { AT, id, LANE, PRJ, ROW_CASES, USR } from "./fixtures/rows.ts";
 
@@ -34,10 +34,12 @@ const DETAIL_ROWS = [
   "idempotency",
 ];
 const OVERALL_ROWS = ["login_subject", "project", "assignment", "lane", "approval", "audit"];
-// 認証（Cognito の sub から利用者を引く読み手・サインアウトしたセッションを断つ・ログインをつなぐ流れ）のために足した行。19 の行に数えない
-const AUTH_ROWS = ["cognito_subject", "session_revocation", "login_link"];
+// 認証（Cognito の sub から利用者を引く読み手・サインアウトしたセッションを断つ・ログインをつなぐ流れ・GitHub のサインインの仲介が使った認可コードの印）のために足した行。19 の行に数えない
+const AUTH_ROWS = ["cognito_subject", "session_revocation", "login_link", "github_code"];
 // 行の書き手の設計（#109）の決定 10 で足した行（委任の使った時刻）。19 の行に数えない
 const WRITER_ROWS = ["delegation_used"];
+// ログインの連携の解除（#106）で足した行（解除の予約）。19 の行に数えない
+const UNLINK_ROWS = ["login_delete"];
 // 作った後に書き換えるため、行の書き手の設計の決定 2 で version を持たせた行の種類
 const REWRITTEN_ROWS = ["login", "login_subject", "login_link", "idempotency", "answer"];
 
@@ -63,9 +65,9 @@ function tableOfRow(name: string): TableSpec {
 const cases = Object.entries(ROW_CASES);
 
 describe("行の形（受け入れ条件 8）", () => {
-  it("19 の行と全体の設計の 6 つの行と認証の行と委任の使った時刻の行がそろい、どの表の行の種類とも 1 対 1 に当たる", () => {
+  it("19 の行と全体の設計の 6 つの行と認証の行と委任の使った時刻の行と解除の予約の行がそろい、どの表の行の種類とも 1 対 1 に当たる", () => {
     expect(DETAIL_ROWS).toHaveLength(19);
-    expect(Object.keys(ROW_CASES).sort()).toEqual([...DETAIL_ROWS, ...OVERALL_ROWS, ...AUTH_ROWS, ...WRITER_ROWS].sort());
+    expect(Object.keys(ROW_CASES).sort()).toEqual([...DETAIL_ROWS, ...OVERALL_ROWS, ...AUTH_ROWS, ...WRITER_ROWS, ...UNLINK_ROWS].sort());
     const specRows = Object.values(TABLES).flatMap((t) => t.rows.map((r) => r.name));
     expect(specRows.sort()).toEqual(Object.keys(ROW_CASES).sort());
   });
@@ -271,6 +273,24 @@ describe("行の形（受け入れ条件 8）", () => {
     }
   });
 
+  it("使った認可コードの印の行は認可コードの SHA-256 から鍵を組み、使った時刻と TTL を必須にする（#86）", () => {
+    const c = ROW_CASES["github_code"];
+    if (c === undefined) throw new Error("github_code が無い");
+    expect(keyOf("github_code", c.sample)).toEqual({ pk: `GHCODE#${String(c.sample["code_sha256"])}`, sk: "GHCODE" });
+    expect(TABLES.users.rows.find((r) => r.name === "github_code")?.writes).toBe("append");
+    const validate = ajv.compile(z.toJSONSchema(c.schema));
+    const rejected = ["code_sha256", "used_at", "expire_at"].map((column) => without(c.sample, column));
+    // 64 桁の 16 進でない値（認可コードそのもの・桁の違い・大文字）
+    rejected.push(...["code-acme", "a".repeat(63), "a".repeat(65), "A".repeat(64), "g".repeat(64)].map((code_sha256) => ({ ...c.sample, code_sha256 })));
+    rejected.push({ ...c.sample, used_at: "2026-11-17T12:04:05+09:00" });
+    for (const row of rejected) {
+      expect(c.schema.safeParse(row).success).toBe(false);
+      expect(validate(row)).toBe(false);
+    }
+    // 印は 15 分残す
+    expect(GITHUB_CODE_KEEP_MS).toBe(15 * 60 * 1000);
+  });
+
   it("委任の行は最後に使った時刻を持たず（読むと落とす）、委任の使った時刻の行が利用者と委任から鍵を組む", () => {
     const delegation = ROW_CASES["delegation"];
     const used = ROW_CASES["delegation_used"];
@@ -292,7 +312,40 @@ describe("行の形（受け入れ条件 8）", () => {
     expect(TABLES.users.rows.find((r) => r.skPattern?.test(keyOf("delegation", delegation.sample).sk ?? "") === true)?.name).toBe("delegation");
   });
 
-  it.each(["idempotency", "github_token", "audit", "session_revocation", "login_link"])("%s: TTL の列は 10 桁の秒の整数だけを通す", (name) => {
+  it("解除の予約の行は利用者とソートキー LOGIN_DELETE から鍵を組み、上書きの行で、TTL の列を持たない（#106 の受け入れ条件 10・不変条件 L5）", () => {
+    const c = ROW_CASES["login_delete"];
+    if (c === undefined) throw new Error("login_delete が無い");
+    const key = keyOf("login_delete", c.sample);
+    expect(key).toEqual({ pk: `USER#${USR}`, sk: "LOGIN_DELETE" });
+    // db-users の行の種類のうち、最初に当たるのは login_delete で、login・login_subject のパターンには当たらない
+    expect(TABLES.users.rows.find((r) => r.skPattern?.test(key.sk ?? "") === true)?.name).toBe("login_delete");
+    for (const name of ["login", "login_subject"]) {
+      expect(TABLES.users.rows.find((r) => r.name === name)?.skPattern?.test(key.sk ?? "")).toBe(false);
+    }
+    expect(TABLES.users.rows.find((r) => r.name === "login_delete")?.writes).toBe("overwrite");
+    expect(c.overwrite).toBe(true);
+    const columns = Object.keys((c.schema as z.ZodObject).shape).sort();
+    expect(columns).toEqual(
+      ["attempt_id", "cognito_sub", "idp", "incarnation", "lease_key", "lease_until", "reserved_at", "schema_version", "subject", "user_id", "version"].sort(),
+    );
+    expect(columns).not.toContain("expire_at");
+    const validate = ajv.compile(z.toJSONSchema(c.schema));
+    const required = ["user_id", "idp", "subject", "cognito_sub", "reserved_at", "attempt_id", "lease_key", "lease_until"];
+    const rejected = required.map((column) => without(c.sample, column));
+    rejected.push(
+      { ...c.sample, attempt_id: "not-a-uuid" },
+      { ...c.sample, lease_key: "not-a-uuid" },
+      { ...c.sample, lease_until: "2026-11-17T12:04:05+09:00" },
+      { ...c.sample, reserved_at: "2026-11-17T12:04:05+09:00" },
+      { ...c.sample, idp: "gitlab" },
+    );
+    for (const row of rejected) {
+      expect(c.schema.safeParse(row).success).toBe(false);
+      expect(validate(row)).toBe(false);
+    }
+  });
+
+  it.each(["idempotency", "github_token", "audit", "session_revocation", "login_link", "github_code"])("%s: TTL の列は 10 桁の秒の整数だけを通す", (name) => {
     const c = ROW_CASES[name];
     if (c === undefined) throw new Error(`${name} が無い`);
     const validate = ajv.compile(z.toJSONSchema(c.schema));
@@ -389,7 +442,7 @@ describe("TABLES", () => {
 
   it("TTL の列を持つ表の、TTL の列を持つ行が詳細設計と一致する", () => {
     const holders = Object.values(TABLES).flatMap((t) => t.rows.filter((r) => "expire_at" in (ROW_CASES[r.name]?.schema as z.ZodObject).shape).map((r) => r.name));
-    expect(holders.sort()).toEqual(["audit", "github_token", "idempotency", "login_link", "session_revocation"]);
+    expect(holders.sort()).toEqual(["audit", "github_code", "github_token", "idempotency", "login_link", "session_revocation"]);
   });
 
   const base = Object.values(TABLES);

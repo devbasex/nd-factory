@@ -29,6 +29,32 @@
             }
           },
           "additionalProperties": false
+        },
+        "github": {
+          "type": "object",
+          "properties": {
+            "client_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "signing_keys": {
+              "minItems": 1,
+              "maxItems": 2,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9]{1,16}$"
+              }
+            },
+            "active_signing_key": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "signing_keys",
+            "active_signing_key"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
