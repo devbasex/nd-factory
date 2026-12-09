@@ -38,7 +38,6 @@
 | --- | --- | --- |
 | R4 | 課題の番号で足す欄と「リポジトリを読めません」の表示 | [#255](https://github.com/devbasex/nd-factory/issues/255) |
 | R8・R10 | GitHub App を入れる流れ（`github_installations.link`）と「スプリントが止まりきっていない」の表示 | [#259](https://github.com/devbasex/nd-factory/issues/259) |
-| R9 | 最後の持ち主を外す・メンバーにするときの失敗の理由 | [#262](https://github.com/devbasex/nd-factory/issues/262) |
 | R11・R12 | 手元のマシンの登録（`machines.create`）の残りの段・消去の確認・料金プランの名前・`machine_key_retired` の案内 | [#266](https://github.com/devbasex/nd-factory/issues/266) |
 | R14 | 呼び名・言語・時刻帯の変更（`users.update`）・通知先（`notification_targets.*`）・サインアウト（`sessions.delete`） | 未起票 |
 

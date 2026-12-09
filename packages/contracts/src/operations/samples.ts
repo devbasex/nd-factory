@@ -13,6 +13,9 @@ export const QUESTION_A = `qst_${uuid(0xd003)}`;
 
 export const list = <T>(items: T[]) => ({ ok: true, items, next_cursor: null });
 
+// 1 件の成功の見本の形
+export const one = <T>(item: T) => ({ ok: true, item });
+
 // プロジェクト別の一覧の見本（byProject）。projects.list の見本のプロジェクトごとに、行の project_id がそのプロジェクトの一覧
 export const byProject = <T extends { project_id: string }>(rows: readonly T[]) =>
   Object.fromEntries([PROJECT_A, PROJECT_B].map((p) => [p, [list(rows.filter((r) => r.project_id === p))]]));
