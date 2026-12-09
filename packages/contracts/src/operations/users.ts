@@ -21,6 +21,8 @@ const loginRow = z.strictObject({
   // 今のセッションのサインインに使ったログイン。外すのは起動の組み立ての入口（unlinkCurrent）が持つ
   is_current: z.boolean(),
   bound_auth_time: at,
+  // このログインの連携の解除が途中で止まっている（解除の予約がある）か。真なら画面は改めて解除する操作へ導く（#106 の決定 3）
+  delete_pending: z.boolean(),
 });
 
 // 自分の利用者の行。呼び名は 0〜32 字（screens.md の R14 の行）で、空は未設定
@@ -35,8 +37,8 @@ const selfRow = z.strictObject({
 });
 type SelfRow = z.infer<typeof selfRow>;
 
-const GOOGLE = { idp: "google", subject: "acme-google", account_label: "ops@example.com", is_current: true, bound_auth_time: "2026-01-02T03:04:05.000Z" } as const;
-const GITHUB = { idp: "github", subject: "acme-github", account_label: "ops@example.com", is_current: false, bound_auth_time: "2026-01-02T03:04:05.000Z" } as const;
+const GOOGLE = { idp: "google", subject: "acme-google", account_label: "ops@example.com", is_current: true, bound_auth_time: "2026-01-02T03:04:05.000Z", delete_pending: false } as const;
+const GITHUB = { idp: "github", subject: "acme-github", account_label: "ops@example.com", is_current: false, bound_auth_time: "2026-01-02T03:04:05.000Z", delete_pending: false } as const;
 
 const self = (over: Partial<SelfRow>): { ok: true; item: SelfRow } => ({
   ok: true,
@@ -80,6 +82,9 @@ export const USER_OPERATIONS = [
   human("logins.create", ["F1"], "users.get", { ...IDEMPOTENT, secretInput: true }),
   human("logins.delete", ["F1"], "users.get", IDEMPOTENT, {
     item: LOGIN_DELETE_ITEM,
+    // 別のログインの連携の解除の予約がある（結果の分からない解除を含む）か、同じログインの連携を別の要求が解除している最中のため、
+    // Cognito を呼ばずに終わった。解除は確定していない（#106 の受け入れ条件 2）
+    reasons: [{ code: "login_delete_in_progress", status: 409, when: "always" }],
     result: okItem(z.strictObject({ idp, subject: z.string().min(1).max(255) })),
     examples: { normal: [{ ok: true, item: { idp: GITHUB.idp, subject: GITHUB.subject } }], edge: [] },
   }),

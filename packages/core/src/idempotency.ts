@@ -1,3 +1,4 @@
+import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import { IDEMPOTENCY_TTL_SECONDS, type OperationDef, withoutOnceOnly } from "@nd-factory/contracts/operation";
 import { readRow, rowReplaceOf, writeRow } from "@nd-factory/contracts/row-codec";
 import { idempotencyCodec, idempotencyKey, type IdempotencyRow } from "@nd-factory/contracts/rows/idempotency";
@@ -11,11 +12,15 @@ import type { Logger } from "./log.ts";
 // 冪等の鍵の行は version と incarnation を持ち、取り直し・確定・手放しは読んだ（書いた）行の version と incarnation を条件にした
 // 行全体の置き換えと消しで書く（docs/specifications/contracts-and-core.md の行の書き手の決定 7・8）
 
-// API の関数の時間切れ（infra/lib/app-stack.ts の 10 秒）。形の正本の設定にこの値がまだ無いため、置かれるまでここに置く
-const API_FUNCTION_TIMEOUT_MS = 10_000;
+// 借りの期限。API の関数の時間切れ（形の正本の API_FUNCTION_TIMING。スタックも同じ値で指定する）の 2 倍（借りた要求が落ちても、この後に取り直せる）
+export const IDEMPOTENCY_LEASE_MS = 2 * API_FUNCTION_TIMING.functionTimeoutSeconds * 1000;
 
-// 借りの期限。API の関数の時間切れの 2 倍（借りた要求が落ちても、この後に取り直せる）
-export const IDEMPOTENCY_LEASE_MS = 2 * API_FUNCTION_TIMEOUT_MS;
+// ログインの連携の解除の実行のリースの長さ（issues/issue-106-design.md の決定 5・不変条件 L4）。
+// API の関数のタイムアウト・署名の有効期間・処理の余裕・時計のずれの余裕の和（7 分 10 秒）。前のリースの保持者の Cognito の要求が、
+// 引き継いだ実行がリースの期限の後と判定する前に、AWS に届いて処理を終えるか拒まれるための長さ
+export const LOGIN_DELETE_LEASE_MS =
+  (API_FUNCTION_TIMING.functionTimeoutSeconds + API_FUNCTION_TIMING.signedRequestMaxAgeSeconds + API_FUNCTION_TIMING.processingMarginSeconds + API_FUNCTION_TIMING.clockSkewMarginSeconds) *
+  1000;
 
 export type IdempotencyClaimInput = {
   // 主体の利用者など、主体を見分ける値
