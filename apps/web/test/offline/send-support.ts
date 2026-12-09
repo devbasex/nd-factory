@@ -52,6 +52,15 @@ export function json(body: unknown, init: ResponseInit = {}): Response {
   return new Response(JSON.stringify(body), { ...init, headers: { date: new Date(NOW).toUTCString(), ...init.headers } });
 }
 
+// 確定待ちには、読んだときの照合の値を付ける
+function checkOf(operation: string): Pick<Draft, "check"> {
+  const cls = operationClassOf(operation);
+  if (cls.class !== "confirm") return {};
+  const check: Record<string, string | number> = { version: 1 };
+  if (cls.check.includes("material_digest")) check["material_digest"] = "sha256:example";
+  return { check };
+}
+
 export async function sendSetup() {
   const db = await openDb();
   const { keys, owner } = await signedIn(db);
@@ -85,14 +94,6 @@ export async function sendSetup() {
   const outbox = createOutbox({ db, clock });
   const wait = createSendWait({ db });
   const cache = createCacheStore({ db, wallNow: () => state.wall, log: { warn: () => {} }, notify: () => {} });
-  // 確定待ちには、読んだときの照合の値を付ける
-  const checkOf = (operation: string): Pick<Draft, "check"> => {
-    const cls = operationClassOf(operation);
-    if (cls.class !== "confirm") return {};
-    const check: Record<string, string | number> = { version: 1 };
-    if (cls.check.includes("material_digest")) check["material_digest"] = "sha256:example";
-    return { check };
-  };
   const enqueue = (operation: string, targetId = "target-example", over: Partial<DraftBase> = {}) =>
     outbox.enqueue(
       { ...owner, flagged },
