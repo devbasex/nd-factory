@@ -658,6 +658,42 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
     expect(table.transactions.slice(before).filter((t) => t.some((i) => i.table === "users" && i.op !== "check"))).toEqual([]);
   });
 
+  it("外へ働きかける印（syncOutbound）を持たない操作のハンドラーが要求元の照らしを呼ぶと、照らしを打たずに要求全体の 503 unavailable で、ログの error は操作の名前だけ", async () => {
+    const { table, deps, lines } = setup();
+    const outbound: string[] = [];
+    const calling: Handler = async (item, ctx) => {
+      if (await ctx.checkRequester()) outbound.push("external");
+      return noteHandlers["notes.purge"]!(item, ctx);
+    };
+    const before = table.transactions.length;
+    const result = await dispatch(call("notes.purge", [{ project_id: P_A }]), { ...deps, handlers: { ...noteHandlers, "notes.purge": calling } });
+    expect(result).toEqual(problem(503, "unavailable"));
+    expect(outbound).toEqual([]);
+    // 照らしの 2 件だけのトランザクションも、状態の書き込みも打たない（記録の要約の行だけ）
+    expect(table.transactions.slice(before).filter((t) => t.some((i) => i.table !== "audit"))).toEqual([]);
+    const logged = lines.map((l) => JSON.parse(l) as Record<string, unknown>);
+    expect(logged).toContainEqual(expect.objectContaining({ level: "error", msg: "外へ働きかける印を持たない操作のハンドラーが要求元の照らしを呼んだ", operation: "notes.purge" }));
+    const text = lines.join("\n");
+    for (const value of [OWNER, SUB, SESSION]) expect(text).not.toContain(value);
+  });
+
+  it("外へ働きかける印を持たない操作のハンドラーが照らしの例外を握っても、要求全体の 503 unavailable", async () => {
+    const { table, deps } = setup();
+    const swallowing: Handler = async (item, ctx) => {
+      try {
+        await ctx.checkRequester();
+      } catch {
+        // 握って先へ進む誤ったハンドラー
+      }
+      return noteHandlers["notes.create"]!(item, ctx);
+    };
+    const before = table.transactions.length;
+    const result = await dispatch(call("notes.create", [{ project_id: P_A, title: "one", idempotency_key: IDEM_1 }]), { ...deps, handlers: { ...noteHandlers, "notes.create": swallowing } });
+    expect(result).toEqual(problem(503, "unavailable"));
+    expect(stateWrites(table)).toEqual([]);
+    expect(table.transactions.slice(before).filter((t) => guardsOf(t).length > 0 && t.every((i) => i.op === "check"))).toEqual([]);
+  });
+
   it("書き込みが外れたら、ハンドラーが置いた操作の契約の失敗の結果を返し、要求元の照らしの外れを先に当てる", async () => {
     const userKey = { pk: `USER#${OWNER}`, sk: "USER" };
     const lastLogin: Handler = async (item) => ({

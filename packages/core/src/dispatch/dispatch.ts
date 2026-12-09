@@ -343,10 +343,17 @@ function checkOutput(c: Ctx, output: HandlerOutput | undefined): HandlerOutput &
 }
 
 // 要求の中で同期に外へ働きかける直前の要求元の照らし。照らしの 2 件だけを打ち、外れたら false（docs/design/data.md の「要求の中で同期に外へ働きかける操作」）
-// 表に届かないときの 503 は控えておき、ハンドラーが例外を握っても dispatch が要求全体の 503 にする
+// 表に届かないときの 503 は控えておき、ハンドラーが例外を握っても dispatch が要求全体の 503 にする。
+// 外へ働きかける印（syncOutbound）を持たない操作から呼ばれたら、照らしを打たずに要求全体の 503 にする（印の付け忘れを最初の呼び出しで止める。印を持たない操作の
+// 確定しなかった借りは、借りの期限の後に中身の違う送り直しで取り直されるため、外へ働きかけると二重の働きかけになり得る）
 type RequesterCheck = { failed: boolean; halted: Halt | null };
 
 async function checkRequesterOf(c: Ctx, state: RequesterCheck): Promise<boolean> {
+  if (!c.op.syncOutbound) {
+    c.req.log.error("外へ働きかける印を持たない操作のハンドラーが要求元の照らしを呼んだ", { operation: c.op.name });
+    state.halted = halt(503, "unavailable");
+    throw state.halted;
+  }
   const guards = requesterGuards(c.op, c.principal);
   if (guards.length === 0) return true;
   let outcome: WriteOutcome;

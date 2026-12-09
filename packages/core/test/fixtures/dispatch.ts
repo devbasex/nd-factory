@@ -110,6 +110,8 @@ const loginsDelete = defineOperation({
   humanOnly: "always",
   mcpRead: "notes.get",
   idempotencyKey: true,
+  // 本物の logins.delete と同じく、要求の中で外へ働きかける（ハンドラーが要求元の照らしを呼べる）
+  syncOutbound: true,
   item: z.strictObject({ cognito_sub: z.string().min(1), idempotency_key: idempotencyKey }),
   sameTarget: "item",
   result: okItem(z.strictObject({ cognito_sub: z.string() })),
