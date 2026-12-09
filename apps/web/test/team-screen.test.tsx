@@ -1,7 +1,9 @@
 import invitationsDoc from "@nd-factory/contracts/generated/dummy/invitations.list.json";
 import projectsDoc from "@nd-factory/contracts/generated/dummy/projects.list.json";
 import transfersDoc from "@nd-factory/contracts/generated/dummy/project_transfers.list.json";
+import seatsDeleteDoc from "@nd-factory/contracts/generated/dummy/seats.delete.json";
 import seatsDoc from "@nd-factory/contracts/generated/dummy/seats.list.json";
+import seatsUpdateDoc from "@nd-factory/contracts/generated/dummy/seats.update.json";
 import teamDoc from "@nd-factory/contracts/generated/dummy/teams.get.json";
 import { act } from "react";
 import { useLocation } from "react-router";
@@ -22,6 +24,11 @@ const INVITATIONS = (invitationsDoc as { normal: { items: Row[] }[] }).normal[0]
 const PROJECTS = (projectsDoc as { normal: { items: Row[] }[] }).normal[0]!.items;
 const TRANSFERS = (transfersDoc as { normal: { items: Row[] }[] }).normal[0]!.items;
 const WAITING = TRANSFERS.find((t) => t["state"] === "waiting")!;
+// ダミーの失敗の見本（生成物）のうち、最後の持ち主の失敗。画面は、サーバーが返す形のとおりこの失敗を受ける
+type Failure = { ok: false; status: number; reason: string };
+const failureOf = (doc: unknown, reason: string): Failure => (doc as { failures: Failure[] }).failures.find((f) => f.reason === reason)!;
+const LAST_OWNER_DELETE = failureOf(seatsDeleteDoc, "last_owner");
+const LAST_OWNER_UPDATE = failureOf(seatsUpdateDoc, "last_owner");
 const INVITATION = "inv_01935b4e-7c2a-7d10-8f3e-00000000b201";
 const CREATED_TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a030";
 
@@ -306,6 +313,51 @@ describe("チーム（R9）", () => {
     await until(() => expect(named("seats.delete")).toHaveLength(1));
     expect(named("seats.delete")[0]!.item).toEqual({ team_id: TEAM_ID, user_id: member["user_id"], version: member["version"], reason: "退職のため" });
     await until(() => expect(host.querySelector('[data-part="note"][role="alert"]')).not.toBeNull());
+  });
+
+  // 最後の持ち主の失敗（409 last_owner）は、理由と次にすることを 1 つの文で出す。外すでもメンバーにするでも同じ文で、
+  // 状態の食い違い（409 state_mismatch）の文にも、表に無い理由の汎用の文にもならない
+  describe("最後の持ち主の失敗", () => {
+    const LAST_OWNER_NOTE = "チームの持ち主が 0 人になるため、操作できません。先に別の人を持ち主にしてください";
+    const noteOf = (host: HTMLElement) => host.querySelector('[data-part="note"][role="alert"]')?.textContent;
+
+    it("見本は、2 操作とも 409 last_owner である", () => {
+      expect(LAST_OWNER_DELETE).toEqual({ ok: false, status: 409, reason: "last_owner" });
+      expect(LAST_OWNER_UPDATE).toEqual({ ok: false, status: 409, reason: "last_owner" });
+    });
+
+    it("外すを確認の後に送ると、専用の文を出す", async () => {
+      const { host, named } = screen(handlerOf({ "seats.delete": () => LAST_OWNER_DELETE }));
+      await rowsReady(host);
+      const owner = SEATS.find((s) => s["role"] === "owner")!;
+      click(buttonNamed(seatRow(host, owner["user_id"]), "外す"));
+      type(dialog(host)?.querySelector("textarea"), "退職のため");
+      click(dialogButton(host, "外す"));
+      await until(() => expect(named("seats.delete")).toHaveLength(1));
+      await until(() => expect(noteOf(host)).toBe(LAST_OWNER_NOTE));
+    });
+
+    it("メンバーにするを押すと、外すと同じ専用の文を出す", async () => {
+      const { host, named } = screen(handlerOf({ "seats.update": () => LAST_OWNER_UPDATE }));
+      await rowsReady(host);
+      const owner = SEATS.find((s) => s["role"] === "owner")!;
+      click(buttonNamed(seatRow(host, owner["user_id"]), "メンバーにする"));
+      await until(() => expect(named("seats.update")).toHaveLength(1));
+      expect(named("seats.update")[0]!.item).toMatchObject({ user_id: owner["user_id"], role: "member" });
+      await until(() => expect(noteOf(host)).toBe(LAST_OWNER_NOTE));
+    });
+
+    it("文は、理由（持ち主が 0 人になる）と次にすること（先に別の人を持ち主にする）の両方を含み、状態の食い違いの文と汎用の文ではない", async () => {
+      const { host } = screen(handlerOf({ "seats.update": () => LAST_OWNER_UPDATE }));
+      await rowsReady(host);
+      const owner = SEATS.find((s) => s["role"] === "owner")!;
+      click(buttonNamed(seatRow(host, owner["user_id"]), "メンバーにする"));
+      await until(() => expect(noteOf(host)).toBeDefined());
+      expect(noteOf(host)).toContain("持ち主が 0 人になる");
+      expect(noteOf(host)).toContain("先に別の人を持ち主にして");
+      expect(noteOf(host)).not.toBe("状態が変わりました");
+      expect(noteOf(host)).not.toBe("処理できませんでした");
+    });
   });
 
   it("人を招くダイアログで、メールの形でない値は入力欄の文言を出し、送らない。直すと送る", async () => {

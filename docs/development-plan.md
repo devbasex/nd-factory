@@ -43,7 +43,7 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 | 1 | `items-design` | [#111](https://github.com/devbasex/nd-factory/issues/111) | 形の正本: 操作ごとの「同じ対象」の鍵が決まっておらず、照合の時刻だけが違う要素を duplicate_item で断てない | 無し | contracts・core<br>api.md・detail.md | — |
 | 1 | `items-design` | [#113](https://github.com/devbasex/nd-factory/issues/113) | 冪等の鍵: 確定しなかった全部か無かの借りを手放せないと、直した中身の送り直しが借りの期限の後も 24 時間 idempotency_key_reused になる | 同じ作業 | 同じ作業 | — |
 | 1 | `items-design` | [#151](https://github.com/devbasex/nd-factory/issues/151) | 全部か無かの操作で、確定済みの要素と失敗する要素を一緒に送り直したときの応答を設計で決め、API の仕様と詳細設計・実装を揃える | 同じ作業 | 同じ作業 | — |
-| 1 | `teams-design` | [#262](https://github.com/devbasex/nd-factory/issues/262) | チームの画面: 最後の持ち主を外す・メンバーにするの失敗に要る理由のコードが設計に無い | 無し | contracts<br>api.md | — |
+| 1 | `teams-design` | [#262](https://github.com/devbasex/nd-factory/issues/262) | チームの画面: 最後の持ち主を外す・メンバーにするの失敗に要る理由のコードが設計に無い | 無し | contracts・web<br>api.md・screens.md | — |
 | 1 | `projects-design` | [#144](https://github.com/devbasex/nd-factory/issues/144) | プロジェクトの設定: リポジトリを外す操作で主リポジトリを外す要求を拒む規定が、API とデータの設計に無い | 無し | contracts<br>api.md・data.md・screens.md | — |
 | 1 | `projects-design` | [#259](https://github.com/devbasex/nd-factory/issues/259) | プロジェクトの画面: GitHub App を入れる流れと「スプリントが止まりきっていない」の表示に要る形と理由のコードが設計に無い | 同じ作業 | 同じ作業 | — |
 | 1 | `cdn-rewrite` | [#177](https://github.com/devbasex/nd-factory/issues/177) | 画面の配信: 画面のルートを直に開いても画面が出るよう、CloudFront Function で index.html に書き換える（決定 141） | 無し | infra | — |

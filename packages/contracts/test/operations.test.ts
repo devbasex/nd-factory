@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { isPending, okItem, type OperationDef } from "../src/operation.ts";
+import { isPending, itemReasonsOf, okItem, type OperationDef } from "../src/operation.ts";
 import { indexOperations, OPERATIONS, operationByName, operationByRoute } from "../src/operations/index.ts";
 import { IDEMPOTENT, ownedBy } from "../src/operations/marks.ts";
 
@@ -283,6 +283,28 @@ describe("OPERATIONS", () => {
       "spend_caps.update",
     ]);
     expect(OPERATIONS.filter((op) => op.ownerOnly).every((op) => op.access === "write")).toBe(true);
+  });
+
+  // 最後の持ち主を拒む 409 last_owner は、席の役割を変える・席を外す 2 操作だけが返す（docs/design/api.md の「持ち主を 0 人にしない」）
+  it("last_owner（409）は seats.update と seats.delete だけが持ち、既存の失敗も残る", () => {
+    const failuresOf = (name: string) => {
+      const op = operationByName(name);
+      return itemReasonsOf(op as OperationDef).map((r) => [r.code, r.status]);
+    };
+    const hasLastOwner = OPERATIONS.filter((op) => failuresOf(op.name).some(([code]) => code === "last_owner")).map((op) => op.name);
+    expect(hasLastOwner).toEqual(["seats.update", "seats.delete"]);
+    for (const name of ["seats.update", "seats.delete"]) {
+      const failures = failuresOf(name);
+      expect(failures).toContainEqual(["last_owner", 409]);
+      for (const kept of [
+        ["item_invalid", 400],
+        ["not_found", 404],
+        ["role_insufficient", 403],
+        ["version_mismatch", 409],
+        ["state_mismatch", 409],
+      ])
+        expect(failures).toContainEqual(kept);
+    }
   });
 });
 

@@ -145,6 +145,10 @@ const INVITE_FIELDS = z.strictObject({ email: z.email().max(254), role: seatRole
 // 役割を変える入力欄
 const ROLE_FIELDS = z.strictObject({ role: seatRole });
 
+// 通るとチームの持ち主の席が 0 になる要求の拒み。席の役割を変える・席を外す 2 操作が同じ理由で返す
+// （docs/design/api.md の「持ち主を 0 人にしない」）。判定は版・状態の食い違いの後に掛かる
+const LAST_OWNER = [{ code: "last_owner", status: 409, when: "always" }] as const;
+
 // 席と招待の一覧への反映先は、読み出しの対象（一覧のアイテムのチームの ID）を指す。ダミーは一覧を読むアイテムの ID で書いた後の記録を引くため、
 // 行の ID（利用者・招待）を指すと記録が読み出しに当たらない（#28 の設計の「書いた後の反映先」）
 export const TEAM_OPERATIONS = [
@@ -207,6 +211,7 @@ export const TEAM_OPERATIONS = [
     item: itemWith(ROLE_FIELDS, { team_id: idOf("team"), user_id: idOf("usr"), version }),
     result: okItem(z.strictObject({ user_id: idOf("usr"), version })),
     after: [{ read: "seats.list", target: "item.team_id" }],
+    reasons: LAST_OWNER,
     examples: { normal: [one({ user_id: SEATS[1]!.user_id, version: 2 })], edge: [] },
   }),
   // 外した席は一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（画面は確定の後に読み直す）
@@ -214,6 +219,7 @@ export const TEAM_OPERATIONS = [
     fields: REASON_FIELDS,
     item: itemWith(REASON_FIELDS, { team_id: idOf("team"), user_id: idOf("usr"), version }),
     result: okItem(z.strictObject({ user_id: idOf("usr") })),
+    reasons: LAST_OWNER,
     examples: { normal: [one({ user_id: SEATS[1]!.user_id })], edge: [] },
   }),
   read("invitations.list", ["F3"], {
