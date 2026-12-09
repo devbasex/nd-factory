@@ -227,6 +227,7 @@ export const PROJECT_OPERATIONS = [
   human("projects.create", ["F4"], "teams.list", { ...OWNER_ONLY_IDEMPOTENT, allOrNothing: { maxItems: PROJECTS_CREATE_MAX_ITEMS } }, {
     fields: CREATE_FIELDS,
     item: itemWith(CREATE_FIELDS, { team_id: idOf("team"), idempotency_key: uuidValue }),
+    sameTarget: "item",
     result: okItem(z.strictObject({ project_id: idOf("prj"), team_id: idOf("team") })),
     after: [
       { read: "projects.list", target: "result.item.project_id" },
@@ -239,6 +240,7 @@ export const PROJECT_OPERATIONS = [
   write("projects.update", ["F4"], "manage", { ...OWNER_ONLY, humanOnly: "per_item" }, {
     fields: UPDATE_FIELDS,
     item: itemWith(UPDATE_FIELDS, { project_id: idOf("prj"), version }),
+    sameTarget: ["project_id"],
     result: okItem(z.strictObject({ project_id: idOf("prj"), version })),
     after: [{ read: "projects.get", target: "item.project_id" }],
     examples: { normal: [one({ project_id: PROJECT_A, version: 2 })], edge: [] },
@@ -267,6 +269,7 @@ export const PROJECT_OPERATIONS = [
   write("repositories.add", ["F5"], "manage", { ...OWNER_ONLY_IDEMPOTENT, allOrNothing: { maxItems: REPOSITORIES_ADD_MAX_ITEMS } }, {
     fields: ADD_FIELDS,
     item: itemWith(ADD_FIELDS, { project_id: idOf("prj"), idempotency_key: uuidValue }),
+    sameTarget: "item",
     result: okItem(z.strictObject({ repo_id: idOf("repo"), project_id: idOf("prj") })),
     after: [{ read: "repositories.list", target: "result.item.repo_id" }],
     examples: { normal: ADDED_REPOSITORIES.map((r) => one({ repo_id: r.repo_id, project_id: r.project_id })), edge: [] },
@@ -275,6 +278,7 @@ export const PROJECT_OPERATIONS = [
   write("repositories.remove", ["F5"], "manage", OWNER_ONLY, {
     fields: REASON_FIELDS,
     item: itemWith(REASON_FIELDS, { repo_id: idOf("repo"), project_id: idOf("prj") }),
+    sameTarget: ["repo_id"],
     result: okItem(z.strictObject({ repo_id: idOf("repo") })),
     examples: { normal: [one({ repo_id: REPOSITORIES[1]!.repo_id })], edge: [] },
   }),
@@ -293,6 +297,7 @@ export const PROJECT_OPERATIONS = [
   human("project_transfers.create", ["F6"], "project_transfers.list", OWNER_ONLY_IDEMPOTENT, {
     fields: TRANSFER_FIELDS,
     item: itemWith(TRANSFER_FIELDS, { project_id: idOf("prj"), version, idempotency_key: uuidValue }),
+    sameTarget: ["project_id"],
     result: okItem(z.strictObject({ transfer_id: idOf("trf"), project_id: idOf("prj") })),
     after: [{ read: "projects.get", target: "item.project_id" }],
     reasons: TRANSFER_BLOCKED,
@@ -302,6 +307,7 @@ export const PROJECT_OPERATIONS = [
   // 受け入れ先のチームはまだこのプロジェクトを見られないので、アイテムにプロジェクトの ID を持たせない
   human("project_transfers.accept", ["F6"], "project_transfers.list", OWNER_ONLY, {
     item: z.strictObject({ transfer_id: idOf("trf"), team_id: idOf("team"), version }),
+    sameTarget: ["transfer_id"],
     result: okItem(z.strictObject({ transfer_id: idOf("trf"), project_id: idOf("prj") })),
     examples: { normal: [one({ transfer_id: INCOMING.transfer_id, project_id: INCOMING.project_id })], edge: [] },
   }),
@@ -309,6 +315,7 @@ export const PROJECT_OPERATIONS = [
   human("project_transfers.delete", ["F6"], "project_transfers.list", OWNER_ONLY, {
     fields: REASON_FIELDS,
     item: itemWith(REASON_FIELDS, { transfer_id: idOf("trf"), project_id: idOf("prj"), version }),
+    sameTarget: ["transfer_id"],
     result: okItem(z.strictObject({ transfer_id: idOf("trf"), project_id: idOf("prj") })),
     after: [{ read: "projects.get", target: "item.project_id" }],
     examples: { normal: [one({ transfer_id: TRANSFER_A, project_id: PROJECT_A })], edge: [] },
@@ -317,6 +324,7 @@ export const PROJECT_OPERATIONS = [
   human("projects.close", ["F6"], "projects.get", OWNER_ONLY, {
     fields: REASON_FIELDS,
     item: itemWith(REASON_FIELDS, { project_id: idOf("prj"), version }),
+    sameTarget: ["project_id"],
     result: okItem(z.strictObject({ project_id: idOf("prj") })),
     examples: { normal: [one({ project_id: PROJECT_A })], edge: [] },
   }),

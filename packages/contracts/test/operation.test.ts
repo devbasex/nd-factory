@@ -23,6 +23,7 @@ import {
   type ResultOf,
   type ResultShape,
   resultSchemaOf,
+  type SameTarget,
   type Shape,
 } from "../src/operation.ts";
 import type { ReasonDef } from "../src/reasons.ts";
@@ -43,6 +44,8 @@ function base(over: Partial<OperationInput<string, Shape, ResultShape>> = {}): O
     delegationKind: "read",
     item: z.strictObject({ sprint_id: idOf("spr") }),
     result: okItem(sprint),
+    // 書く操作へ変えるテストも同じ対象の決まりを省けないため、既定で "item" を置く（決まりそのもののテストは describe("同じ対象の決まり") にある）
+    sameTarget: "item",
     owner: "#6",
     ...over,
   };
@@ -93,6 +96,7 @@ describe("defineOperation", () => {
       "ownerOnly",
       "allOrNothing",
       "idempotencyKey",
+      "sameTarget",
       "onceOnly",
       "item",
       "result",
@@ -273,6 +277,83 @@ describe("defineOperation", () => {
   });
 });
 
+describe("同じ対象の決まり（sameTarget）", () => {
+  const CANCEL = { name: "sprints.cancel", access: "write", delegationKind: "run", idempotencyKey: true } as const;
+  const cancelItem = z.strictObject({ sprint_id: idOf("spr"), idempotency_key: z.string() });
+  const versioned = z.strictObject({ sprint_id: idOf("spr"), version: z.number().int(), idempotency_key: z.string() });
+  const pending = { item: pendingShape("#6"), result: pendingShape("#6") };
+
+  // 決まりを省いた定義（base は既定で "item" を置くため、ここで外す）
+  function without(over: Partial<OperationInput<string, Shape, ResultShape>> = {}): OperationInput<string, Shape, ResultShape> {
+    const { sameTarget: _omit, ...rest } = base(over);
+    return rest;
+  }
+
+  it("読む操作は省くと \"item\"", () => {
+    expect(defineOperation(without()).sameTarget).toBe("item");
+  });
+
+  it("形の未定の操作は、読む操作でも書く操作でも省くと \"item\"", () => {
+    expect(defineOperation(without({ ...pending })).sameTarget).toBe("item");
+    expect(defineOperation(without({ ...CANCEL, ...pending })).sameTarget).toBe("item");
+  });
+
+  it("書く操作は書いた並びか \"item\" をそのまま持つ", () => {
+    expect(defineOperation(base({ ...CANCEL, item: versioned, sameTarget: ["sprint_id"] })).sameTarget).toEqual(["sprint_id"]);
+    expect(defineOperation(base({ ...CANCEL, item: cancelItem, sameTarget: "item" })).sameTarget).toBe("item");
+  });
+
+  it("アイテムの形が union なら、どの枝にもある項目を並べられる", () => {
+    const a = z.strictObject({ kind: z.literal("a"), sprint_id: idOf("spr") });
+    const b = z.strictObject({ kind: z.literal("b"), sprint_id: idOf("spr"), note: z.string() });
+    for (const item of [z.union([a, b]), z.discriminatedUnion("kind", [a, b])]) {
+      expect(defineOperation(base({ ...CANCEL, item, sameTarget: ["sprint_id"] })).sameTarget).toEqual(["sprint_id"]);
+    }
+  });
+
+  it("定義の項目の並びで idempotencyKey の次に置く", () => {
+    const keys = Object.keys(defineOperation(base()));
+    expect(keys[keys.indexOf("idempotencyKey") + 1]).toBe("sameTarget");
+  });
+
+  const onlyA = z.union([z.strictObject({ kind: z.literal("a"), sprint_id: idOf("spr") }), z.strictObject({ kind: z.literal("b") })]);
+
+  it.each<[string, OperationInput<string, Shape, ResultShape>, RegExp]>([
+    ["形の決まった書く操作が決まりを持たない", without({ ...CANCEL, item: cancelItem }), /同じ対象の決まりを持たない/],
+    ["並びが空", base({ ...CANCEL, item: cancelItem, sameTarget: [] as unknown as SameTarget }), /並びが空/],
+    ["並びに同じ名前が 2 回ある", base({ ...CANCEL, item: cancelItem, sameTarget: ["sprint_id", "sprint_id"] }), /同じ名前/],
+    ["並びの名前の形が違う", base({ ...CANCEL, item: cancelItem, sameTarget: ["Sprint-Id"] }), /名前の形/],
+    ["並びが冪等キーを含む", base({ ...CANCEL, item: cancelItem, sameTarget: ["sprint_id", "idempotency_key"] }), /冪等キー/],
+    ["並びの名前がアイテムの形に無い", base({ ...CANCEL, item: cancelItem, sameTarget: ["team_id"] }), /アイテムの形に無い/],
+    ["並びの名前が union のどれかの枝に無い", base({ ...CANCEL, item: onlyA, sameTarget: ["sprint_id"] }), /アイテムの形に無い/],
+    ["読む操作が並びを持つ", base({ sameTarget: ["sprint_id"] }), /読む操作/],
+    ["アイテムが version を持つのに \"item\"", base({ ...CANCEL, item: versioned, sameTarget: "item" }), /version/],
+    ["union のどれかの枝が version を持つのに \"item\"", base({ ...CANCEL, item: z.union([cancelItem, versioned]), sameTarget: "item" }), /version/],
+    ["形の未定の操作が並びを持つ", base({ ...CANCEL, ...pending, sameTarget: ["sprint_id"] }), /形の未定/],
+    [
+      "アイテムの形の枝にオブジェクトでないものがある",
+      base({ ...CANCEL, item: z.union([cancelItem, z.string()]), sameTarget: ["sprint_id"] }),
+      /オブジェクト/,
+    ],
+  ])("%s なら投げる", (_why, def, message) => {
+    expect(() => defineOperation(def)).toThrow(OperationDefinitionError);
+    expect(() => defineOperation(def)).toThrow(message);
+  });
+
+  it("違反の診断に並びの項目の名前を載せない", () => {
+    const secretish = "pasted_value_x9";
+    for (const sameTarget of [[secretish, secretish], [secretish]] as const) {
+      try {
+        defineOperation(base({ ...CANCEL, item: cancelItem, sameTarget }));
+        expect.unreachable();
+      } catch (e) {
+        expect(e).toBeInstanceOf(OperationDefinitionError);
+        expect((e as Error).message).not.toContain(secretish);
+      }
+    }
+  });
+});
+
 describe("pendingShape", () => {
   it("形の未定と受け持つ子を持ち、どの値も通さない", () => {
     const shape = pendingShape("#4");
@@ -375,6 +456,7 @@ describe("resultSchemaOf", () => {
     delegationKind: "run",
     item: z.strictObject({ sprint_id: idOf("spr") }),
     result: okItem(sprint),
+    sameTarget: ["sprint_id"],
     reasons: [{ code: "sprint_closed", status: 409, when: "always" }],
     owner: "#6",
   });
@@ -441,6 +523,7 @@ function answerOp(over: Partial<OperationInput<string, Shape, ResultShape>> = {}
     item: itemWith(ANSWER_FIELDS, answerExtra),
     result: okItem(z.strictObject({ approval_id: idOf("apr"), version: z.int().min(1) })),
     after: [{ read: "approvals.get", target: "item.approval_id", discriminator: "answer" }],
+    sameTarget: ["approval_id"],
     owner: "#28",
     ...over,
   };

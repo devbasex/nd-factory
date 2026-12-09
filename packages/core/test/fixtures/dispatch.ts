@@ -30,6 +30,7 @@ export const notesCreate = defineOperation({
   idempotencyKey: true,
   auditKeys: ["project_id", "title"],
   item: z.strictObject({ project_id: project, title: z.string().min(1), idempotency_key: idempotencyKey }),
+  sameTarget: "item",
   result: okItem(z.strictObject({ title: z.string() })),
   owner: "#2",
 });
@@ -42,6 +43,7 @@ const notesRename = defineOperation({
   delegationKind: "run",
   auditKeys: ["project_id"],
   item: z.strictObject({ project_id: project, title: z.string().min(1), version: z.number().int().min(1) }),
+  sameTarget: ["project_id"],
   result: okItem(z.strictObject({ title: z.string() })),
   owner: "#2",
 });
@@ -55,6 +57,7 @@ const notesImport = defineOperation({
   allOrNothing: { maxItems: 3 },
   auditKeys: ["project_id"],
   item: z.strictObject({ project_id: project, title: z.string().min(1) }),
+  sameTarget: "item",
   result: okItem(z.strictObject({ title: z.string() })),
   owner: "#2",
 });
@@ -67,6 +70,7 @@ const notesPurge = defineOperation({
   humanOnly: "always",
   mcpRead: "notes.get",
   item: z.strictObject({ project_id: project }),
+  sameTarget: "item",
   result: okItem(z.strictObject({ project_id: project })),
   owner: "#2",
 });
@@ -80,6 +84,7 @@ const sessionsCreate = defineOperation({
   mcpRead: "notes.get",
   idempotencyKey: true,
   item: z.strictObject({ idempotency_key: idempotencyKey }),
+  sameTarget: "item",
   result: okItem(z.strictObject({ user_id: idOf("usr") })),
   owner: "#2",
 });
@@ -92,6 +97,7 @@ const sessionsDelete = defineOperation({
   humanOnly: "always",
   mcpRead: "notes.get",
   item: z.strictObject({}),
+  sameTarget: "item",
   result: okItem(z.strictObject({ revoked_at: z.string() })),
   owner: "#2",
 });
@@ -105,6 +111,7 @@ const loginsDelete = defineOperation({
   mcpRead: "notes.get",
   idempotencyKey: true,
   item: z.strictObject({ cognito_sub: z.string().min(1), idempotency_key: idempotencyKey }),
+  sameTarget: "item",
   result: okItem(z.strictObject({ cognito_sub: z.string() })),
   // 最後のログインは外せない（操作の契約にある失敗の結果）
   reasons: [{ code: "last_login", status: 409, when: "always" }],
@@ -121,6 +128,7 @@ const notesBulk = defineOperation({
   idempotencyKey: true,
   auditKeys: ["project_id"],
   item: z.strictObject({ project_id: project, title: z.string().min(1), idempotency_key: idempotencyKey }),
+  sameTarget: "item",
   result: okItem(z.strictObject({ title: z.string() })),
   owner: "#2",
 });

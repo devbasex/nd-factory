@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { defineOperation, okItem, type OperationDef, pendingShape } from "@nd-factory/contracts/operation";
+import { defineOperation, okItem, type OperationDef, pendingShape, type SameTarget } from "@nd-factory/contracts/operation";
 import { createClock } from "@nd-factory/core/clock";
 import { beforeEach, describe, expect, it } from "vitest";
 import { seal, unseal } from "../../src/offline/crypto.ts";
@@ -846,7 +846,7 @@ describe("取り下げ", () => {
 
 // 件のアイテム（#28 の設計書の決定 4 の「冪等キーの発行元」）。アイテムの形を厳しくした操作の表で送る
 describe("件のアイテム", () => {
-  const strictWrite = (name: string, idempotencyKey: boolean, item: z.ZodType): OperationDef =>
+  const strictWrite = (name: string, idempotencyKey: boolean, item: z.ZodType, sameTarget: SameTarget = "item"): OperationDef =>
     defineOperation({
       name,
       features: ["F1"],
@@ -854,6 +854,7 @@ describe("件のアイテム", () => {
       delegationKind: "run",
       idempotencyKey,
       item,
+      sameTarget,
       result: okItem(z.object({ id: z.string() })),
       owner: "#1",
     });
@@ -861,6 +862,7 @@ describe("件のアイテム", () => {
     "questions.answer",
     true,
     z.strictObject({ question_id: z.string(), text: z.string(), version: z.number(), idempotency_key: z.string() }),
+    ["question_id"],
   );
   const WITHDRAW = strictWrite(
     "organizer_messages.withdraw",

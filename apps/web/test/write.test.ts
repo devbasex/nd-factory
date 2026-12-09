@@ -40,6 +40,7 @@ const op = (name: string, def: Partial<Parameters<typeof defineOperation>[0]> & 
     features: ["F1"],
     access: "write",
     delegationKind: "run",
+    sameTarget: "item",
     result: okItem(z.object({ id: z.string() }).loose()),
     owner: "#28",
     ...def,
@@ -48,6 +49,7 @@ const op = (name: string, def: Partial<Parameters<typeof defineOperation>[0]> & 
 const OPS: OperationDef[] = [
   op("approvals.answer", {
     idempotencyKey: true,
+    sameTarget: ["approval_id"],
     item: z.strictObject({
       approval_id: z.string(),
       project_id: z.string(),
@@ -65,7 +67,7 @@ const OPS: OperationDef[] = [
     idempotencyKey: true,
     item: z.strictObject({ project_id: z.string(), issues: z.array(z.number()), idempotency_key: z.string() }),
   }),
-  op("projects.close", { item: z.strictObject({ project_id: z.string(), version: z.number() }) }),
+  op("projects.close", { item: z.strictObject({ project_id: z.string(), version: z.number() }), sameTarget: ["project_id"] }),
   op("notices.mark_read", { item: z.strictObject({ notice_id: z.string() }) }),
   op("delegations.create", {
     idempotencyKey: true,

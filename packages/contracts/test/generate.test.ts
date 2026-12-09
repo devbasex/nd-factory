@@ -195,6 +195,7 @@ describe("generateArtifacts", () => {
       access: "write",
       delegationKind: "manage",
       item: z.strictObject({ bill_id: idOf("prj") }),
+      sameTarget: "item",
       result: okItem(z.strictObject({ budget: money })),
       examples: { normal: [{ ok: true, item: { budget: { amount_minor: 1 } } }] },
       owner: "#2",
@@ -212,6 +213,7 @@ describe("generateArtifacts", () => {
       access: "write",
       delegationKind: "manage",
       item: z.strictObject({ bill_id: idOf("prj"), note: z.string().meta({ id }), count: z.int().meta({ id }) }),
+      sameTarget: "item",
       result: okItem(z.strictObject({ note: z.string() })),
       owner: "#2",
     });
