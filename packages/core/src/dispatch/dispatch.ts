@@ -417,6 +417,20 @@ async function lookUpResult(c: Ctx, index: number, claim: IdempotencyClaimInput)
   }
 }
 
+// sessions.create の保存済みの成功を返す前の、要求のセッションの取り消しの照合（#107。主体が人でもまだ結んでいない人でも打つ）。
+// 判定の時点はこの強整合の読みで、行があれば expire_at によらず取り消しとする。読めなければ取り消されていないと確かめられないため、
+// 要求全体の 503 unavailable
+async function signedOut(c: Ctx): Promise<boolean> {
+  const key = revocationKeyOf(c.principal);
+  if (key === null) return false;
+  try {
+    return (await c.req.deps.db.get("users", key, true)) !== null;
+  } catch (error) {
+    c.req.log.error("取り消しの行を読めない", { error: errorName(error) });
+    throw halt(503, "unavailable");
+  }
+}
+
 // 1 つの要素の、形 → 見えない・人だけの要素・役割（authorize が決めた）→ 冪等の鍵（結果の照会はここで終わる）→ ハンドラー
 async function prepare(c: Ctx, index: number, parsed: ParsedItem, authz: ItemAuthz | undefined): Promise<ItemResult | Handled> {
   const { req, principal, op } = c;
@@ -433,6 +447,8 @@ async function prepare(c: Ctx, index: number, parsed: ParsedItem, authz: ItemAut
     if (lookup === true) return lookUpResult(c, index, claim);
     const claimed = await reachIdempotency(c, () => claimIdempotency(req.deps.db, claim, req.deps.clock, req.log));
     if (claimed.kind === "replay") {
+      // サインインの成功は画面がセッションの開始として扱うため、サインアウトしたセッションへは返さない
+      if (op.name === SESSIONS_CREATE && claimed.result.ok && (await signedOut(c))) return failure(409, "state_mismatch");
       c.replayed.add(index);
       return claimed.result;
     }

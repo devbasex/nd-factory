@@ -400,6 +400,79 @@ describe("dispatch: サインアウトしたセッションの初めてのサイ
     expect(itemsOf(result)).toEqual([signedIn]);
     expect(table.row("users", NEW_BINDING_KEY)).toMatchObject({ user_id: CREATED });
   });
+
+  const REVOKED_ITEM: ItemResult = { ok: false, status: 409, reason: "state_mismatch" };
+
+  // sessions.create を 1 回目まで通し、同じ冪等キーで送り直せる形にする
+  async function sentOnce(principal: Principal, handler: Handler = noteHandlers["sessions.create"]!) {
+    const calls: unknown[] = [];
+    const counted: Handler = async (item, ctx) => {
+      calls.push(item);
+      return handler(item, ctx);
+    };
+    const s = setup({ handlers: { ...noteHandlers, "sessions.create": counted } });
+    const send = (deps: DispatchDeps = s.deps) => dispatch(call("sessions.create", [ITEM], { principal }), deps);
+    const first = await send();
+    return { ...s, calls, send, first };
+  }
+
+  const subjects = [
+    ["まだ結んでいない人", newcomer, revokeNewcomer, NEW_REVOKED_KEY],
+    ["人", human, revoke, REVOKED_KEY],
+  ] as const;
+
+  it.each(subjects)("%sの送り直しは、取り消しの行が無ければハンドラーを呼ばずに 1 回目の結果を返す", async (_, principal) => {
+    const s = await sentOnce(principal);
+    expect(itemsOf(s.first)).toMatchObject([{ ok: true }]);
+    await expect(s.send()).resolves.toEqual(s.first);
+    expect(s.calls).toHaveLength(1);
+  });
+
+  it.each(subjects)("%sの送り直しは、サインアウトの後は保存済みの成功を返さず 409 state_mismatch（取り消しの行を強整合で読む）", async (_, principal, signOut, revokedKey) => {
+    const s = await sentOnce(principal);
+    signOut(s.table);
+    const reads: unknown[] = [];
+    const db: DispatchDeps["db"] = {
+      ...s.deps.db,
+      get: async (table, key, consistent) => {
+        if (table === "users") reads.push([key, consistent]);
+        return s.deps.db.get(table, key, consistent);
+      },
+    };
+    expect(itemsOf(await s.send({ ...s.deps, db }))).toEqual([REVOKED_ITEM]);
+    expect(reads).toContainEqual([revokedKey, true]);
+    expect(s.calls).toHaveLength(1);
+  });
+
+  it("取り消しの行を読めない送り直しは、保存済みの成功を返さず要求全体の 503 unavailable", async () => {
+    const s = await sentOnce(newcomer);
+    const db: DispatchDeps["db"] = {
+      ...s.deps.db,
+      get: async (table, key, consistent) => {
+        if (key.sk === NEW_REVOKED_KEY.sk) throw new Error("unavailable");
+        return s.deps.db.get(table, key, consistent);
+      },
+    };
+    await expect(s.send({ ...s.deps, db })).resolves.toEqual(problem(503, "unavailable"));
+    expect(s.lines.map((l) => JSON.parse(l))).toContainEqual(expect.objectContaining({ level: "error", msg: "取り消しの行を読めない", error: "Error" }));
+    // 何も書いていないため、同じ冪等キーで送り直せる
+    await expect(s.send()).resolves.toEqual(s.first);
+  });
+
+  it("保存済みの失敗は、取り消しの行を読まずに 1 回目の結果のまま返す", async () => {
+    const conflicting: Handler = async () => ({ result: { ok: false, status: 409, reason: "state_mismatch", fields: ["/0"] }, writes: [] });
+    const s = await sentOnce(newcomer, conflicting);
+    revokeNewcomer(s.table);
+    await expect(s.send()).resolves.toEqual(s.first);
+  });
+
+  it("sessions.create のほかの操作の送り直しは、サインアウトの後も保存済みの成功を返す", async () => {
+    const { table, deps } = setup();
+    const item = { project_id: P_A, title: "one", idempotency_key: IDEM_1 };
+    const first = await dispatch(call("notes.create", [item]), deps);
+    revoke(table);
+    await expect(dispatch(call("notes.create", [item]), deps)).resolves.toEqual(first);
+  });
 });
 
 describe("dispatch: 本文は配列（I12・受け入れ条件 5）", () => {
