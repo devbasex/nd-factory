@@ -1048,6 +1048,21 @@ describe("pickDummy", () => {
     });
   });
 
+  it("本物の logins.delete で idp と subject が同じ 2 アイテムは、bound_auth_time と冪等キーが違っても HTTP と同じ 400 duplicate_item（#111 の受け入れ条件 4）", async () => {
+    const logins = OPERATIONS.find((o) => o.name === "logins.delete");
+    if (logins === undefined) throw new Error("logins.delete が操作の表に無い");
+    const transport = createDummyTransport({ "logins.delete": buildDummy(logins) }, () => pickOf(), [logins]);
+    const login = { idp: "google", subject: "acme-subject-1" };
+    const items = [
+      { ...login, bound_auth_time: "2026-11-21T03:00:00.000Z", idempotency_key: "01935b4e-7c2a-7d10-8f3e-0000000000a1" },
+      { ...login, bound_auth_time: "2026-11-21T03:01:00.000Z", idempotency_key: "01935b4e-7c2a-7d10-8f3e-0000000000a2" },
+    ];
+    expect(await transport(logins, items)).toEqual({ status: 400, body: { type: "about:blank", status: 400, reason: "duplicate_item" } });
+    // subject が違えば本文の検査を通り、アイテムごとの応答へ進む
+    const passed = await transport(logins, [items[0], { ...items[1], subject: "acme-subject-2" }]);
+    expect(passed.status).toBe(200);
+  });
+
   it("全部か無かの操作は、同じ鍵で中身の違うアイテムがあれば今回の書き込みをすべて確定せず、前の要求で確定した再送の結果は残す", async () => {
     const create = doc("fixture_comments.create");
     const KEY_2 = "01935b4e-7c2a-7d10-8f3e-0000000000bb";

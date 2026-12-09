@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { operationByName } from "@nd-factory/contracts/operations";
 import { describe, expect, it } from "vitest";
 import type { AuthSetup, DelegationRecord, Principal } from "../src/auth/authenticate.ts";
 import type { ScopeReader } from "../src/authorize.ts";
@@ -191,10 +192,11 @@ describe("dispatch: 書く要素と記録（I9・受け入れ条件 4）", () =>
     const { table, deps } = setup();
     table.seed("sprints", { ...NOTE_KEY(P_A), schema_version: 1, version: 1, title: "before" });
     table.failNext("unavailable");
+    // notes.rename の同じ対象の決まりは project_id のため、2 つ目は別の対象を指す（同じ対象なら本文の検査の 400 になる）
     const result = await dispatch(
       call("notes.rename", [
         { project_id: P_A, title: "after", version: 1 },
-        { project_id: P_A, title: "later", version: 1 },
+        { project_id: P_B, title: "later", version: 1 },
       ]),
       deps,
     );
@@ -369,6 +371,47 @@ describe("dispatch: 本文は配列（I12・受け入れ条件 5）", () => {
     await expect(dispatch(call("notes.get", [{ project_id: P_A }, { project_id: P_A }], mcp), deps)).resolves.toEqual(problem(400, "duplicate_item"));
     const four = [1, 2, 3, 4].map((n) => ({ project_id: P_A, title: `t${n}` }));
     await expect(dispatch(call("notes.import", four, mcp), deps)).resolves.toEqual(problem(400, "too_many_items"));
+  });
+});
+
+describe("dispatch: 同じ対象の決まりで重なりを拒否する（#111 の受け入れ条件 2・3）", () => {
+  // 本物の logins.delete の操作の定義（sameTarget は idp・subject）に、呼ばれた回数を数えるハンドラーを組む
+  const loginsDelete = operationByName("logins.delete");
+  if (loginsDelete === undefined) throw new Error("logins.delete が操作の表に無い");
+  const LOGIN = { idp: "google", subject: "acme-subject-1" } as const;
+  const sameLoginTwice = [
+    { ...LOGIN, bound_auth_time: "2026-11-21T03:00:00.000Z", idempotency_key: IDEM_1 },
+    { ...LOGIN, bound_auth_time: "2026-11-21T03:01:00.000Z", idempotency_key: IDEM_2 },
+  ];
+
+  function countingSetup() {
+    const s = setup();
+    let calls = 0;
+    const counting: Handler = async () => {
+      calls += 1;
+      return { result: { ok: true, item: LOGIN }, writes: [] };
+    };
+    const deps: DispatchDeps = { ...s.deps, operations: [loginsDelete!], handlers: { "logins.delete": counting } };
+    return { ...s, deps, calls: () => calls };
+  }
+
+  it("HTTP で idp と subject が同じ 2 アイテムを送ると、照合の値と冪等キーが違っても 400 duplicate_item で、ハンドラーを呼ばない", async () => {
+    const { deps, table, calls } = countingSetup();
+    const read = readHttpCall(httpEvent("/v1/logins/delete", JSON.stringify(sameLoginTwice), HUMAN_TOKEN), () => 10_000);
+    if ("kind" in read) throw new Error("呼び出しに読めない");
+    expect(read).toMatchObject({ operation: "logins.delete", fault: { status: 400, reason: "duplicate_item" } });
+    await expect(dispatch(read, deps)).resolves.toEqual(problem(400, "duplicate_item"));
+    expect(calls()).toBe(0);
+    // アイテムごとの処理（冪等キーの照合）へ進まないため、冪等キーの行も要素の記録の行も書かない
+    expect(table.rows("idempotency")).toHaveLength(0);
+    expect(elementRows(table)).toHaveLength(0);
+  });
+
+  it("MCP の arguments.items で同じ 2 アイテムを送っても 400 duplicate_item で、ハンドラーを呼ばない", async () => {
+    const { deps, calls } = countingSetup();
+    const mcp = { endpoint: "mcp", channel: "mcp", principal: human } as const;
+    await expect(dispatch(call("logins.delete", sameLoginTwice, mcp), deps)).resolves.toEqual(problem(400, "duplicate_item"));
+    expect(calls()).toBe(0);
   });
 });
 

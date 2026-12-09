@@ -856,7 +856,7 @@ classDiagram
 | `serveMcp` | token が無い・委任の token でない（オーガナイザーのレーンの token を除く。この token の照合は「認証」の節の残る作業）・照合に外れる | 呼び出し元のエラーか古い token（Cognito の token を `/mcp` へ送るなど） | SDK へ渡す前の `authenticate` | 呼び出し元へ返す（SDK へ渡さない） | リクエスト全体の 401 `unauthorized`。主体の無い記録のレコードを 1 件 | 後始末なし。委任の token で再実行できる |
 | `serveMcp` | 認証の依存先に届かない | ネットワーク・依存先の障害 | `authenticate` の `unavailable` | 呼び出し元へ返す（SDK へ渡さない） | リクエスト全体の 503 `unavailable`。記録のレコードを試み、書けなくても 503 のまま | 再実行できる |
 | `serveMcp` | `dispatch` を通らなかったレスポンスの要約のレコードを書けない | テーブルに届かない | `appendAudit` の失敗 | SDK のレスポンスを捨てて呼び出し元へ返す | リクエスト全体の 503 `audit_unavailable`（ツールの一覧などの値を返さない） | 何も書いていない。再実行できる |
-| `dispatch` | リクエスト全体の形のエラー | 本文のエラー | `readHttpCall` の戻り値。MCP の入口では `arguments.items` の空と同じ対象の重なりを `dispatch` が `readHttpCall` と同じ順で照合する | 呼び出し元へ返す | リクエスト全体の 400 と理由のコード（MCP では `writeMcpResponse` が `isError: true` にする）。記録のレコードを 1 件書く | 後始末なし |
+| `dispatch` | リクエスト全体の形のエラー | 本文のエラー | `readHttpCall` の戻り値。MCP の入口では `arguments.items` の空と同じ対象の重なりを `dispatch` が `readHttpCall` と同じ順で照合する。同じ対象の重なりの比べる値は、操作の定義の同じ対象の決まり（`sameTarget`）で決まる（[確定仕様の「同じ対象の重なり」](../specifications/contracts-and-core.md#同じ対象の重なり)） | 呼び出し元へ返す | リクエスト全体の 400 と理由のコード（MCP では `writeMcpResponse` が `isError: true` にする）。記録のレコードを 1 件書く | 後始末なし |
 | `dispatch` | アイテムの形のエラー | アイテムが操作の形に合わない | スキーマの正本の zod の検証 | 呼び出し元へ返す（アイテムごと） | アイテムの 400 `item_invalid` と `fields` | 後始末なし |
 | `dispatch` | 全部か無かの操作で 1 つのアイテムが失敗 | どれかのアイテムの拒みか条件の外れ | アイテムの結果の集め | 呼び出し元へ返す | 失敗したアイテムはそのエラー、ほかのアイテムは 409 `not_applied`。ただし、前のリクエストで確定済みのアイテム（同じ冪等キーの送り直しで、済みの行の結果を返すアイテム）は、確定した結果をそのまま返す | 今回のアイテムは何も書かない。直して全体を送り直す |
 | `dispatch` | ハンドラーの想定しない例外 | 実装の誤り・依存先の障害 | ハンドラーの呼び出しの外側 | 呼び出し元へ返す | リクエスト全体の 503 `unavailable`。リクエストの ID とともにログの error | そのアイテムの書き込みは確定していない。前のアイテムは確定済みで、冪等キーの送り直しで同じ結果が返る |
@@ -873,7 +873,7 @@ classDiagram
 | `dispatch` | `call.principal` が無く、`authenticate` が `unavailable` | リクエスト全体の 503 `unavailable`。記録のレコードを試み、書けなくても 503 のまま |
 | `dispatch` | `call.principal` がある（MCP の `tools/call`） | `authenticate` を呼ばず、その主体で続ける。主体は同じリクエストの中で `serveMcp` が決めたもので、リクエストをまたいで保存しない |
 | `dispatch` | 主体の種類がエンドポイントに合わない（例: 人の token で `/mcp`、委任の token で `/v1/runner/…`） | リクエスト全体の 401（`authenticate` が返す） |
-| `dispatch` | 本文のエラー（`readHttpCall` の順: JSON でない → 配列でない → 空 → 101 個以上 → 同じ対象の重なり） | 最初に当たった理由でリクエスト全体の 400 |
+| `dispatch` | 本文のエラー（`readHttpCall` の順: JSON でない → 配列でない → 空 → 101 個以上 → 同じ対象の重なり。同じ対象の重なりは、操作の定義の `sameTarget` が決める比べる値が同じアイテムが 2 つあること） | 最初に当たった理由でリクエスト全体の 400。どのアイテムもハンドラーを呼ばない |
 | `dispatch` | 操作が `human_only`（`always`）で主体が委任 | リクエスト全体の 403 `human_only`。ハンドラーを呼ばない |
 | `dispatch` | 委任の種類（`read`・`run`・`manage`）が操作のフラグより弱い | リクエスト全体の 403 `scope_insufficient` |
 | `dispatch` | 上を通ったアイテムごと: 形のエラー → 見えない → `human_only` のアイテム → 役割 → 冪等キー → ハンドラー | 先に当たったものをアイテムの結果にする。見えない要素は役割を照合しない（403 で存在を明かさない） |
