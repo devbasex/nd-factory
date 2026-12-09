@@ -14,6 +14,9 @@ const { read, write, human } = ownedBy("#4");
 
 const teamName = z.string().min(1).max(100);
 
+// 招待のメールアドレスの形。招待の行と招く入力欄の両方が使う
+const email = z.email().max(254);
+
 // 自分が席を持つチームの一覧。枠の場所の一覧と、画面へ渡す自分の席の役割（my_role）の出所（#28 の設計の「席の役割」）。
 // 自分の役割はこの結果だけが持ち、ほかの操作の結果には持たせない
 const teamListRow = z.strictObject({
@@ -47,7 +50,7 @@ type SeatListRow = z.infer<typeof seatListRow>;
 // 招く相手の指定の仕方（メールアドレス）は #4 が列を足す（data.md の招待の行）
 const invitationListRow = z.strictObject({
   invitation_id: idOf("inv"),
-  email: z.email().max(254),
+  email,
   role: seatRole,
   state: z.enum(["pending", "accepted", "withdrawn", "expired"]),
   created_at: at,
@@ -141,7 +144,7 @@ const INVITATION_LINK = `inv_${uuid(0xb201)}`;
 // 名前の入力欄（作る・変える）
 const NAME_FIELDS = z.strictObject({ name: teamName });
 // 人を招く入力欄
-const INVITE_FIELDS = z.strictObject({ email: z.email().max(254), role: seatRole });
+const INVITE_FIELDS = z.strictObject({ email, role: seatRole });
 // 役割を変える入力欄
 const ROLE_FIELDS = z.strictObject({ role: seatRole });
 
