@@ -162,7 +162,7 @@ function fail(name: string, why: string): never {
   throw new OperationDefinitionError(`${name}: ${why}`);
 }
 
-function checkReasons(name: string, reasons: readonly ReasonDef[]): void {
+function checkReasons({ name, reasons }: Pick<OperationDef, "name" | "reasons">): void {
   const common = new Set<string>(ITEM_REASONS.map((r) => r.code));
   const seen = new Set<string>();
   for (const r of reasons) {
@@ -191,7 +191,7 @@ const FAILURE_KEYS = ["status", "reason", "fields"] as const;
 // 封筒のキーは docs/design/api.md の「本文は配列」に合わせる。list の操作は ok・items・next_cursor、ほかは ok・item。
 // 受け口 user は封筒をこのキーだけにする。受け口 user でない経路は応答に足す値を文書が持つ（runner の answers.list の delivered_seqs など）ため、
 // 決まったキーを必ず持ち、失敗の要素のキーを持たないことだけを照らす
-function checkResult(name: string, verb: string, endpoint: Endpoint, result: ResultShape): void {
+function checkResult({ name, verb, endpoint, result }: Pick<OperationDef, "name" | "verb" | "endpoint" | "result">): void {
   if (isPending(result)) return;
   if (!(result instanceof z.ZodObject)) fail(name, "成功の結果は okItem・okList の封筒で書く");
   const shape: Record<string, unknown> = result.shape;
@@ -267,7 +267,7 @@ export function isStringIdAt(schema: z.ZodType, segments: readonly string[]): bo
 }
 
 // 1 回だけ返す値の場所は冪等の鍵を持つ操作だけが持ち、2 回目に null へ替えても結果の形に合うよう、場所の形が null を受ける
-function checkOnceOnly(name: string, idempotencyKey: boolean, result: ResultShape, paths: readonly string[]): void {
+function checkOnceOnly({ name, idempotencyKey, result, onceOnly: paths }: Pick<OperationDef, "name" | "idempotencyKey" | "result" | "onceOnly">): void {
   if (paths.length === 0) return;
   if (!idempotencyKey) fail(name, "1 回だけ返す値の場所は冪等の鍵を持つ操作だけが持つ");
   if (new Set(paths).size !== paths.length) fail(name, "1 回だけ返す値の場所が重なる");
@@ -493,7 +493,7 @@ export function createdIdsOf(
   return { made: byField, seen: byField };
 }
 
-function checkFields(name: string, fields: FieldsShape | null): void {
+function checkFields({ name, fields }: Pick<OperationDef, "name" | "fields">): void {
   if (fields === null) return;
   if (!isFieldsShape(fields)) fail(name, "入力欄の形は strictObject か、strictObject だけの判別つきの union で書く");
   if (hasRefinement(fields)) fail(name, "入力欄の形に refinement（refine・superRefine）を使わない。入力欄どうしの条件は判別つきの union の枝で書く");
@@ -514,7 +514,7 @@ function checkFields(name: string, fields: FieldsShape | null): void {
 
 // 反映先の項目が、item.<項目> なら入力アイテムに、result.item.<項目> なら成功結果の item にあり、判別値の項目が入力欄の判別の鍵であるかを照らす。
 // 反映先の欄に誤って貼った秘密の値や実際の端点を生成のログに出さないため、診断には欄の値を載せず、反映先の位置と違反の種類だけを書く
-function checkAfter(name: string, access: Access, item: Shape, result: ResultShape, fields: FieldsShape | null, after: readonly AfterTarget[]): void {
+function checkAfter({ name, access, item, result, fields, after }: Pick<OperationDef, "name" | "access" | "item" | "result" | "fields" | "after">): void {
   if (after.length === 0) return;
   if (access === "read") fail(name, "読む操作は書いた後の反映先を持たない");
   after.forEach((a, index) => {
@@ -545,7 +545,7 @@ const TARGET_ID = new RegExp(`^${SEGMENT}$`);
 
 // 対象自身の ID の項目は、一覧でない読む操作だけが持ち、アイテムと結果の item の両方にある。
 // 誤って貼った秘密の値を生成のログに出さないため、診断には targetId の値を載せず、操作の名前と理由だけを書く
-function checkTargetId(name: string, access: Access, verb: string, item: Shape, result: ResultShape, targetId: string | null): void {
+function checkTargetId({ name, access, verb, item, result, targetId }: Pick<OperationDef, "name" | "access" | "verb" | "item" | "result" | "targetId">): void {
   if (targetId === null) return;
   if (access !== "read" || verb === "list") fail(name, "対象自身の ID の項目は、一覧でない読む操作だけが持つ");
   if (!TARGET_ID.test(targetId)) fail(name, "対象自身の ID の項目の名前の形が違う");
@@ -565,7 +565,7 @@ function checkRowId(op: OperationDef): void {
 }
 
 // 見本の種類を照らす。役割別は持ち主とメンバーの両方、プロジェクト別は一覧だけ、書いた後は読む操作だけが持つ
-function checkExampleKinds(name: string, access: Access, verb: string, examples: OperationExamples | null): void {
+function checkExampleKinds({ name, access, verb, examples }: Pick<OperationDef, "name" | "access" | "verb" | "examples">): void {
   if (examples === null) return;
   if (examples.byRole !== undefined && !(Array.isArray(examples.byRole.owner) && Array.isArray(examples.byRole.member))) {
     fail(name, "役割別の見本は owner と member の両方を配列で持つ");
@@ -665,76 +665,69 @@ function checkMarks(op: Pick<OperationDef, MarkFields>): void {
 }
 
 // 結果の照会の項目は冪等キーを持つ操作だけが持ち、アイテムの形にある。診断には項目の名前の値を載せない
-function checkResultOnlyField(name: string, idempotencyKey: boolean, item: Shape, field: string | null): void {
+function checkResultOnlyField({ name, idempotencyKey, item, resultOnlyField: field }: Pick<OperationDef, "name" | "idempotencyKey" | "item" | "resultOnlyField">): void {
   if (field === null) return;
   if (!idempotencyKey) fail(name, "結果の照会の項目は冪等キーを持つ操作だけが持つ");
   if (!isPending(item) && schemasAt(item, [field]).length === 0) fail(name, "結果の照会の項目がアイテムに無い");
 }
 
+// 定義の項目のうち、sameTarget より前に並ぶものと後に並ぶもの。sameTarget は検査の後に resolveSameTarget で決めるため、
+// 既定の値を埋めた中間の値は sameTarget を除いて組み、定義はこの 2 つの間へ sameTarget を挟んで鍵の順を保つ
+type HeadFields = "name" | "entity" | "verb" | "endpoint" | "route" | "features" | "access" | "humanOnly" | "mcpRead" | "delegationKind" | "ownerOnly" | "allOrNothing" | "idempotencyKey";
+type TailFields = Exclude<keyof OperationDef, HeadFields | "sameTarget">;
+
 // 印を照らし、HTTP の経路と既定の値を足した定義を返す。印が食い違えば投げる（モジュールの読み込みで落ちる）
 export function defineOperation<N extends string, I extends Shape, R extends ResultShape>(def: OperationInput<N, I, R>): OperationDef<N, I, R> {
   const endpoint = def.endpoint ?? "user";
   const { entity, verb, route } = splitName(def.name, endpoint);
-  const features = def.features ?? [];
-  const humanOnly = def.humanOnly ?? "never";
-  const mcpRead = def.mcpRead ?? null;
-  const delegationKind = def.delegationKind ?? null;
-  const allOrNothing = def.allOrNothing ?? null;
-  const idempotencyKey = def.idempotencyKey ?? false;
-  const resultOnlyField = def.resultOnlyField ?? null;
-  const order = def.order ?? null;
-  const reasons = def.reasons ?? [];
-  const onceOnly = def.onceOnly ?? [];
-  const fields = def.fields ?? null;
-  const after = def.after ?? [];
-  const targetId = def.targetId ?? null;
-  const rowId = def.rowId ?? null;
-  const examples = def.examples ?? null;
-  const syncOutbound = def.syncOutbound ?? false;
-
-  checkMarks({ name: def.name, verb, endpoint, features, access: def.access, humanOnly, mcpRead, delegationKind, allOrNothing, idempotencyKey, syncOutbound, order });
-  checkReasons(def.name, reasons);
-  checkResult(def.name, verb, endpoint, def.result);
-  checkOnceOnly(def.name, idempotencyKey, def.result, onceOnly);
-  checkResultOnlyField(def.name, idempotencyKey, def.item, resultOnlyField);
-  checkFields(def.name, fields);
-  checkAfter(def.name, def.access, def.item, def.result, fields, after);
-  checkTargetId(def.name, def.access, verb, def.item, def.result, targetId);
-  checkExampleKinds(def.name, def.access, verb, examples);
-  const sameTarget = resolveSameTarget(def.name, def.access, def.item, def.sameTarget);
-
-  const built: OperationDef<N, I, R> = {
+  const head: Pick<OperationDef<N, I, R>, HeadFields> = {
     name: def.name,
     entity,
     verb,
     endpoint,
     route,
-    features,
+    features: def.features ?? [],
     access: def.access,
-    humanOnly,
-    mcpRead,
-    delegationKind,
+    humanOnly: def.humanOnly ?? "never",
+    mcpRead: def.mcpRead ?? null,
+    delegationKind: def.delegationKind ?? null,
     ownerOnly: def.ownerOnly ?? false,
-    allOrNothing,
-    idempotencyKey,
-    sameTarget,
-    resultOnlyField,
-    onceOnly,
+    allOrNothing: def.allOrNothing ?? null,
+    idempotencyKey: def.idempotencyKey ?? false,
+  };
+  const tail: Pick<OperationDef<N, I, R>, TailFields> = {
+    resultOnlyField: def.resultOnlyField ?? null,
+    onceOnly: def.onceOnly ?? [],
     item: def.item,
     result: def.result,
-    fields,
-    after,
-    targetId,
-    rowId,
+    fields: def.fields ?? null,
+    after: def.after ?? [],
+    targetId: def.targetId ?? null,
+    rowId: def.rowId ?? null,
     secretInput: def.secretInput ?? false,
-    syncOutbound,
-    reasons,
+    syncOutbound: def.syncOutbound ?? false,
+    reasons: def.reasons ?? [],
     auditKeys: def.auditKeys ?? [],
-    order,
-    examples,
+    order: def.order ?? null,
+    examples: def.examples ?? null,
     description_en: def.description_en ?? `${verb} ${entity}`,
     owner: def.owner,
   };
+  // 既定の値を埋めた中間の値。各検査はここから必要な項目だけを読む
+  const filled = { ...head, ...tail };
+
+  checkMarks(filled);
+  checkReasons(filled);
+  checkResult(filled);
+  checkOnceOnly(filled);
+  checkResultOnlyField(filled);
+  checkFields(filled);
+  checkAfter(filled);
+  checkTargetId(filled);
+  checkExampleKinds(filled);
+  const sameTarget = resolveSameTarget(filled.name, filled.access, filled.item, def.sameTarget);
+
+  const built: OperationDef<N, I, R> = { ...head, sameTarget, ...tail };
   checkRowId(built);
   checkRefusals(built);
   return built;
