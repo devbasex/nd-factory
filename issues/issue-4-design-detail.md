@@ -2,7 +2,7 @@
 
 設計書 [issue-4-design.md](./issue-4-design.md) の構成要素を、ファイルと関数の粒度へ下ろした文書である。読み手は実装する人とコードレビュー担当で、要る構成要素の節だけを引いて読む。要求は [issue-4-requirements.md](./issue-4-requirements.md) にある。受け入れ条件の番号はこの要求仕様書のものである。
 
-関数の数は、新設が 51、シグネチャか責務を変える既存の関数が 14 である。新設が 2 つ以上あるため、別ファイルにしている。
+関数の数は、新設が 51、シグネチャか責務を変える既存の関数が 14 である。新設が 2 つ以上あるため、詳細設計を設計書と別のファイルにしている。
 
 この設計は、全体の詳細設計（[認証](../docs/design/detail.md#認証)・[操作の振り分け](../docs/design/detail.md#操作の振り分け)）が決めた形を変えない。変えるのは次の 2 点だけである。この 2 点は、実装を終えて確定仕様（`docs/specifications/`）へ書き直すときに、全体の詳細設計にも書き足す。書き足す先は、`docs/design/detail.md` の「認証」にある `verifyLoginToLink` と `AuthReaders.cognitoIdentity` の戻り値である。
 
@@ -75,9 +75,11 @@ apps/web/src/
 | `apps/web/src/screens/signin.tsx` | 変更 | R1 の選択肢を `idps` から出す | `contracts/web-config` | `signin` | `SigninScreen`（変更） |
 | `apps/web/src/screens/me.tsx` | 変更 | R14 のつなぐ候補を `idps` から出す | `contracts/web-config` | `me` | `MeScreen`（変更） |
 | `apps/web/src/screens/team.tsx` | 変更 | チームの作成フォームを R2 からも使えるようにする | なし | `team` | `CreateTeam`（変更） |
-| `apps/web/src/screens/organizers.tsx` | 変更 | R2 を、区画ごとに読むかの印で出し分ける | `team.tsx` | `organizers` | `readsOfSections`・`firstTeamDialogOpen`（新設）、`OrganizersScreen`（変更） |
+| `apps/web/src/screens/organizers.tsx` | 変更 | R2（サインインの後に開くオーガナイザーの一覧の画面）を、区画（手元の会話の区画とサービスのオーガナイザーの区画）ごとに読むかの印で出し分ける | `team.tsx` | `organizers` | `readsOfSections`・`firstTeamDialogOpen`（新設）、`OrganizersScreen`（変更） |
 
 画面の `App.tsx` と `auth.ts` は、上の関数を呼ぶ配線だけを変える。新設する関数も、シグネチャを変える関数も無いため、地図に名前を置かない。
+
+この文書の表の「アイテム」は、1 回の呼び出しの入力の配列に入る操作の 1 件分である。「アイテムの 409」はその 1 件の失敗として返すエラー、「リクエスト全体の 503」は呼び出し全体のエラーである（[API の設計のエラーの形](../docs/design/api.md#エラーの形)）。「確定仕様」は [ログインの連携の解除とセッションを守る部品の確定仕様](../docs/specifications/login-unlink-and-session-guards.md) を指し、L1〜L7・K1〜K3 はその常に成り立つ条件の番号である。
 
 ## 利用者のモジュール
 
@@ -99,7 +101,7 @@ apps/web/src/
 
 型の定義: `UserModuleDeps = { cognito: CognitoAdmin; clock: Clock; config: UserModuleConfig }`。`UserModuleConfig` は、`api-fn.ts` が環境変数から 1 回組む設定である。持つ項目と、環境変数の名前・値の形は、「内部のデータと定数」の表が決める。
 
-読んだ行の組の型は 2 つある。どちらも、ハンドラーが強い整合で読んだ行を、読んだ時点のバージョン（`Stored`）つきで持つ。`RelinkRead` は、一意の行・その利用者のログインの組・前の対応の行・利用者の行・解除の予約の行（無ければ `null`）。`UnlinkRead` は、利用者の行・解除するログインの組・対応の行（Cognito を呼ぶときの `username` として `cognito_username` を持つ。行が無ければ `null`）・解除の予約の行（無ければ `null`）である。
+読んだ行の組の型は 2 つある。どちらも、ハンドラーが強い整合で読んだ行を、読んだ時点のバージョン（`Stored`）つきで持つ。`RelinkRead` は、一意の行・その利用者のログインの組・前の対応の行・利用者の行・解除の予約の行（無ければ `null`）を持つ。`UnlinkRead` は、利用者の行・解除するログインの組・対応の行（Cognito を呼ぶときの `username` として `cognito_username` を持つ。行が無ければ `null`）・解除の予約の行（無ければ `null`）である。
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
@@ -150,7 +152,7 @@ apps/web/src/
 | `loginsDeleteHandler` | 利用者プールの呼び出しの失敗 | 障害・権限 | `CognitoAdmin` の例外。ただし `globalSignOut`・`deleteUser` の `UserNotFoundException` は失敗にせず、済んだとして進む（[データの文書の「ログインの連携を解除する」](../docs/design/data.md#cognito-の主体の対応の行)の (3)） | 止める（行を書かず例外を投げる。解除の予約は残る） | リクエスト全体の 503 `unavailable` | ログインの行は変わらない。実行のリースの期限（`LOGIN_DELETE_LEASE_MS`）の後に、同じログインの連携を改めて解除すると、リースを引き継いで続きから再開する |
 | `loginsDeleteHandler` | 最後のログイン | `login_count` が 1 | `planUnlink` | 予約を取らず、Cognito を呼ばずに呼び出し元へ返す | アイテムの 409 `last_login` | 何も変わらない |
 | `loginsDeleteHandler` | 別のログインの予約がある。または同じログインの予約のリースが別の実行のもので、冪等キーも違う | 同時の連携の解除・止まった連携の解除 | `planUnlink` | Cognito を呼ばずに呼び出し元へ返す | アイテムの 409 `login_delete_in_progress` | 何も変わらない。止まった連携の解除は、その連携を改めて解除して確定するまで残る |
-| `loginsDeleteHandler` | 同じログインの予約のリースを、同じ冪等キーの前の実行が期限の前に持っている | `result_only` を付けない同じ冪等キーの送り直し | `planUnlink` | Cognito を呼ばずに `unsettled: true` を返す | アイテムの 409 `in_progress`（冪等キーの済みの行には保存されない） | 冪等キーのリースの後に、同じ冪等キーで送り直せる |
+| `loginsDeleteHandler` | 同じログインの予約のリースを、同じ冪等キーの前の実行が期限の前に持っている | `result_only` を付けない同じ冪等キーの送り直し | `planUnlink` | Cognito を呼ばずに `unsettled: true` を返す | アイテムの 409 `in_progress`（冪等キーの済みの行には保存されない） | 実行のリース（`LOGIN_DELETE_LEASE_MS`）の期限の後に同じ冪等キーで送り直すと、リースを引き継いで再開する。期限の前の送り直しは、再び 409 `in_progress` になる |
 | `loginsDeleteHandler` | 予約を取る件の照合が外れた | 読んだ後に別の要求が予約・利用者の行・ログインの行・対応の行を変えた | `checkRequester` の `write_failed` と `requester_failed` | 上の事後条件の対応表で返す。Cognito は呼ばない | `login_delete_in_progress`・`last_login`・`version_mismatch`・`state_mismatch`（リクエスト元の件が外れたときは `dispatch` が `state_mismatch`） | 何も変わらない。読み直して送り直せる |
 | `loginsDeleteHandler` | `AdminGetUser` が利用者を返さない・別の `sub` を返す | 利用者プールの利用者が先に消えた | `deleteCognitoUser` の結果 | 失敗とせず続ける（残る 2 つを呼ばずに確定する） | 成功 | 再実行しても同じ結果 |
 | `loginsDeleteHandler` | 確定のトランザクションが外れた | 並んだ書き込み | `onConflict: "rebuild"` | 再試行（`dispatch` が同じ `attemptId` で呼び直す。読み直した行で `planUnlink` が `extend` を返し、リースの期限の前でも予約を延ばす） | 呼び直しの結果 | 呼び直しは `AdminGetUser` が利用者を返さず、Cognito を再び消さない。呼び直しを使い切ると要求全体が 503 `unavailable` で、予約は残る |
@@ -212,7 +214,7 @@ apps/web/src/
 | 同じ IdP のアカウントでの初回の `sessions.create` が 2 つ | IdP の主体の一意の行 | `putIfAbsent`。後の方は条件が外れて 409 `state_mismatch` になる。送り直すと、書く前の読みで一意の行が見つかり、既存の利用者の経路に入る | 冪等キーは、検証した `sub` と `auth_time` の組ごとに区別する。送り直しは初回の結果を返す |
 | 別々のログインの連携を解除する `logins.delete` が 2 つ | 解除の予約の行・利用者の行の `login_count` | 予約を取る件が `login_count` の 2 以上を同じトランザクションで照合する。予約は利用者に 1 つだけなので、後の方は予約の行の条件が外れて 409 `login_delete_in_progress` になり、Cognito を呼ばない | 同じ冪等キーの送り直しは、リースの期限の前は 409 `in_progress`（`unsettled`）、後は引き継いで再開する |
 | 同じログインの連携を解除する `logins.delete` が、別の冪等キーで 2 つ | 解除の予約の行 | 先の要求のリースの期限の前は、後の方が 409 `login_delete_in_progress`。期限の後は後の方が `takeover` で引き継ぎ、`AdminGetUser` から読み直す | 引き継いだ要求は、利用者が作り直されていれば削除を送らない（確定仕様の L1・L6・L7） |
-| `logins.delete` と `users.update` | 利用者の行 | 同じ `version` 条件。連携の解除の確定の方が外れたら組み直す | 同上 |
+| `logins.delete` と `users.update` | 利用者の行 | 同じ `version` 条件。連携の解除の確定の方が外れたら組み直す | `users.update` の方が外れたら 409 `version_mismatch` を返し、読み直して送り直す。`logins.delete` は確定を組み直す |
 
 ### ログと記録の出力
 
@@ -287,8 +289,6 @@ apps/web/src/
   - 副作用: 受ける人のログインの組を読む
 
 ### 異常系の処理
-
-表の「アイテム」は、1 回の呼び出しの入力の配列に入る操作の 1 件分である。「アイテムの 409」はその 1 件の失敗として返すエラー、「リクエスト全体の 503」は呼び出し全体のエラーである（[API の設計のエラーの形](../docs/design/api.md#エラーの形)）。
 
 | 関数 | 失敗 | 原因 | 検出する場所 | 扱い | 利用者に見える出力と終了コード | 後始末と再実行の可否 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -446,7 +446,7 @@ apps/web/src/
 
 | 関数 | 失敗 | 原因 | 検出する場所 | 扱い | 利用者に見える出力と終了コード | 後始末と再実行の可否 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `checkUsersTableEmpty` | 1 行以上ある | 実際の利用者がいる | 数えた結果 | 止める（`Error` を投げ、反映しない） | 反映の記録へ「`db-users` に利用者の行がある」と出し、反映の段が失敗する | 何も変えない。Pull Request の本文の「移行の手順」（要求仕様書の非機能の「移行性」が決める反映の順）を済ませるまで、再実行しても止まる |
+| `checkUsersTableEmpty` | 1 行以上ある | 実際の利用者がいる | 数えた結果 | 止める（`Error` を投げ、反映しない） | 反映の記録へ「`db-users` に利用者の行がある」と出し、反映の段が失敗する | 何も変えない。一意の行が 1 行でもある間は、再実行しても止まる。先へ進める手順は、Pull Request の本文の「移行の手順」（要求仕様書の非機能の「移行性」が決める反映の順）に書く |
 | `checkUsersTableEmpty` | 読めない | 権限が無い・通信の失敗 | `aws` の失敗 | 止める | 反映の記録へ AWS CLI のエラーの種類だけを出す | 権限を足した後に再実行できる |
 | `usersTableRecreated` | テンプレートを読めない | 形の違う入力 | JSON の形の検査 | 止める（安全側で真ではなく投げる） | 反映の段が失敗する | 再実行できる |
 
@@ -481,6 +481,8 @@ apps/web/src/
 ## 画面の利用者の部分
 
 満たす決定: 決定 7・8・9・10・11、受け入れ条件 2・19〜21・39〜41・44・69〜76・80・81。サインアウトと連携の解除の各段の中身は [画面の文書](../docs/design/screens.md#サインアウトで消す)が持ち、ここは関数の分け方と判定だけを決める。
+
+この節の「R2」は、サインインの後に開くオーガナイザーの一覧の画面である。R2 には、利用者が手元のマシンで起動したオーガナイザーとの会話を並べる「手元の会話の区画」と、サービスが立てるオーガナイザーを並べる「サービスのオーガナイザーの区画」がある。「証の準備」は、サインアウトの証（`sessions.delete` に送る access token を、再読み込みをまたいで失わないよう IndexedDB へ置いたもの）を用意する段である。
 
 この節の「ログインのキャッシュ」は、サインインの後に端末の IndexedDB へ置く、利用者の ID とリフレッシュの期限（`readSession` が返す値）である。設計書の「ログインのキャッシュ」と同じものを指す。
 
