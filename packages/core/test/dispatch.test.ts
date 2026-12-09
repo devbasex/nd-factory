@@ -1,6 +1,5 @@
 import { IDEMPOTENCY_TTL_SECONDS } from "@nd-factory/contracts/operation";
 import { createHash, randomBytes } from "node:crypto";
-import { operationByName } from "@nd-factory/contracts/operations";
 import { describe, expect, it } from "vitest";
 import type { AuthSetup, DelegationRecord, Principal } from "../src/auth/authenticate.ts";
 import type { ScopeReader } from "../src/authorize.ts";
@@ -10,7 +9,7 @@ import type { StoredRow } from "../src/db.ts";
 import { DISPATCH_REBUILD_LIMIT, DISPATCH_RESERVE_MS, DISPATCH_SUMMARY_MS, dispatch, readHttpCall, type DispatchDeps, type DispatchResult, type Handler, type HttpEvent, type OperationCall, type RequesterVerdict } from "../src/dispatch/dispatch.ts";
 import { IDEMPOTENCY_LEASE_MS, type ItemResult } from "../src/idempotency.ts";
 import { createLogger } from "../src/log.ts";
-import { DISPATCH_OPERATIONS, NOTE_INCARNATION, NOTE_KEY, noteHandlers } from "./fixtures/dispatch.ts";
+import { DISPATCH_OPERATIONS, NOTE_INCARNATION, NOTE_KEY, noteHandlers, realOperation } from "./fixtures/dispatch.ts";
 import { projectsGet } from "./fixtures/operations.ts";
 import { leakedSecrets, SECRET_SAMPLES } from "./fixtures/secrets.ts";
 import { fakeScope, seedWorld } from "./fakes/scope.ts";
@@ -138,9 +137,7 @@ function setup(opts: { handlers?: Record<string, Handler>; delegation?: Delegati
 // 本物の操作の定義 name だけを載せ、そのハンドラーを handler にした setup
 function realOperationSetup(name: string, handler: Handler): Setup {
   const s = setup();
-  const op = operationByName(name);
-  if (op === undefined) throw new Error(`${name} が操作の表に無い`);
-  const deps: DispatchDeps = { ...s.deps, operations: [op], handlers: { [name]: handler } };
+  const deps: DispatchDeps = { ...s.deps, operations: [realOperation(name)], handlers: { [name]: handler } };
   return { ...s, deps };
 }
 

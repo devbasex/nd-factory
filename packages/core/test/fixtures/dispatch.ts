@@ -1,5 +1,6 @@
 import { idOf } from "@nd-factory/contracts/ids";
 import { defineOperation, okItem, type OperationInput } from "@nd-factory/contracts/operation";
+import { operationByName } from "@nd-factory/contracts/operations";
 import { z } from "zod";
 import { cond, putIfAbsent, replaceIfVersion } from "../../src/conditional-write.ts";
 import type { Handler } from "../../src/dispatch/types.ts";
@@ -154,6 +155,13 @@ const notesPeek = defineOperation({
   result: okItem(z.object({ title: z.string() })),
   owner: "#2",
 });
+
+// 本物の操作の定義を名前で引く。操作の表に無ければ落とす
+export function realOperation(name: string) {
+  const op = operationByName(name);
+  if (op === undefined) throw new Error(`${name} が操作の表に無い`);
+  return op;
+}
 
 export const DISPATCH_OPERATIONS = [notesGet, notesCreate, notesRename, notesImport, notesPurge, sessionsCreate, sessionsDelete, loginsDelete, notesBulk, notesSend, notesPeek];
 
