@@ -816,8 +816,6 @@ describe("dispatch: ハンドラーの外へ働きかける前の照らし・外
   });
 });
 
-// 組み直しの作り物: 数の行を強い整合で読み、1 足した行全体を読んだ version と incarnation を条件に rebuild で置き換えるハンドラー。
-// raceOn(n) が真の呼び出し（1 から数える）では、読んだ後に並んだ書き手が同じ行へ 1 足して確定したことにする
 describe("dispatch: 要求元の照合と一緒に打つ件（解除の予約、#106）", () => {
   const RESERVATION_KEY = { pk: `USER#${OWNER}`, sk: "LOGIN_DELETE" };
   const MINE = "00000000-0000-7000-8000-000000000001";
@@ -989,6 +987,8 @@ describe("dispatch: 要求元の照合と一緒に打つ件（解除の予約、
   });
 });
 
+// 組み直しの作り物: 数の行を強い整合で読み、1 足した行全体を読んだ version と incarnation を条件に rebuild で置き換えるハンドラー。
+// raceOn(n) が真の呼び出し（1 から数える）では、読んだ後に並んだ書き手が同じ行へ 1 足して確定したことにする
 const counterKey = (name: string) => ({ pk: `PROJECT#${P_A}`, sk: `COUNTER#${name}` });
 const counterRow = (name: string, count: number, version: number) => ({ ...counterKey(name), schema_version: 1, version, incarnation: NOTE_INCARNATION, count });
 
