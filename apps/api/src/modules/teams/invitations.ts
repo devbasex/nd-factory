@@ -2,7 +2,7 @@ import { readRow } from "@nd-factory/contracts/row-codec";
 import { invitationCodec, seatCodec, type InvitationRow } from "@nd-factory/contracts/rows/teams";
 import { loginCodec } from "@nd-factory/contracts/rows/users";
 import { putIfAbsent, replaceRead, rowToCreate } from "@nd-factory/core/conditional-write";
-import type { Db } from "@nd-factory/core/db";
+import type { Db, KeyCondition, StoredRow, TableName } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
 import { emailMatches, failed, INVITATION_TTL_MS, invitationStateOf, pageOf } from "./rules.ts";
@@ -24,18 +24,25 @@ async function readInvitation(db: Db, teamId: Id<"team">, invitationId: Id<"inv"
   return { row: read.row, raw, stored: read.stored };
 }
 
+// 鍵の条件に合う行を、続きの鍵（startKey）を回してページを最後まで強い整合で読む
+async function queryAllConsistent(db: Db, table: TableName, keyCond: KeyCondition): Promise<StoredRow[]> {
+  const items: StoredRow[] = [];
+  let startKey: StoredRow | null = null;
+  do {
+    const page = await db.query(table, keyCond, { consistent: true, startKey });
+    items.push(...page.items);
+    startKey = page.lastKey;
+  } while (startKey !== null);
+  return items;
+}
+
 // 受ける人のログインの組を、ページを最後まで強い整合で読む。形の合わない行は数えない（一致の根拠にしない）
 async function loginsOf(db: Db, userId: Id<"usr">): Promise<{ accountLabel?: string; emailVerified: boolean }[]> {
   const out: { accountLabel?: string; emailVerified: boolean }[] = [];
-  let startKey = null as Awaited<ReturnType<Db["query"]>>["lastKey"];
-  do {
-    const page = await db.query("users", { partition: { column: "pk", value: `USER#${userId}` }, sort: { column: "sk", op: "begins_with", value: "LOGIN#" } }, { consistent: true, startKey });
-    for (const raw of page.items) {
-      const read = readRow(loginCodec, raw);
-      if (read.ok) out.push({ ...(read.row.account_label === undefined ? {} : { accountLabel: read.row.account_label }), emailVerified: read.row.email_verified });
-    }
-    startKey = page.lastKey;
-  } while (startKey !== null);
+  for (const raw of await queryAllConsistent(db, "users", { partition: { column: "pk", value: `USER#${userId}` }, sort: { column: "sk", op: "begins_with", value: "LOGIN#" } })) {
+    const read = readRow(loginCodec, raw);
+    if (read.ok) out.push({ ...(read.row.account_label === undefined ? {} : { accountLabel: read.row.account_label }), emailVerified: read.row.email_verified });
+  }
   return out;
 }
 
