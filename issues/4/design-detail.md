@@ -203,7 +203,7 @@ apps/web/src/
 | `IDP_NAMES` | JSON。`{"google": "<Cognito での IdP の名前>", "github": "<同左>"}`。`app-stack.ts` が `IDP_PROVIDER_NAMES`（`packages/contracts/src/web-config.ts`）から作る。画面の `identity_provider` と同じ値の出所である | `UserModuleConfig` |
 | `ENABLED_IDPS` | 連携を有効にする IdP をコンマで区切った文字列（例 `google,github`）。1 つ以上。`app-stack.ts` が、画面の設定の値 `idps` と同じ値から作る | `UserModuleConfig` |
 | `AWS_REGION` | Lambda が渡すリージョン | `createCognitoClient` |
-| `LOGIN_PROMPT` | 認可の URL の `prompt` パラメーターの値。空なら付けない | `UserModuleConfig` |
+| `LOGIN_PROMPTS` | JSON。`{"google": "<prompt の値か null>", "github": "<同左>"}`。認可の URL の `prompt` パラメーターの値を IdP ごとに持つ（[詳細設計の `verifyLoginToLink`](../../docs/design/detail.md#認証) の (1)。Google は `select_account`、GitHub は `login`）。null の IdP には付けない | `UserModuleConfig` |
 
 必須の値が無いか形が違うときは、`defaultApiDeps` が、要求をすべて拒む構成（失敗側に倒す構成）で組む。拒む応答の状態コード（503 か 401）は、この設計では決めず、振り分け（`dispatch`）が既存の決まりで返す。
 

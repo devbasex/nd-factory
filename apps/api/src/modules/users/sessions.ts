@@ -1,13 +1,12 @@
-import { readRow, type AnyRowCodec, type RowCodec } from "@nd-factory/contracts/row-codec";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
 import { cognitoSubjectCodec, loginCodec, loginDeleteCodec, loginSubjectCodec, sessionRevocationCodec, userCodec } from "@nd-factory/contracts/rows/users";
 import { SESSION_REVOKED_KEEP_MS } from "@nd-factory/core/auth";
 import { putIfAbsent, rowToCreate, cond, type TransactItem } from "@nd-factory/core/conditional-write";
-import type { Db, RowKey } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { newId, type Id } from "@nd-factory/core/ids";
 import type { UserModuleDeps } from "./index.ts";
-import { buildFirstSignin, buildRelink, type Loaded } from "./writes.ts";
+import { load } from "./load.ts";
+import { buildFirstSignin, buildRelink } from "./writes.ts";
 
 // sessions.create・sessions.delete（詳細設計「利用者のモジュール」）。
 // どちらも取り消しの行を照合しない（照合は dispatch が足す）。理由のコードはどの 409 も state_mismatch にそろえる（画面の分岐を 1 つにする）
@@ -15,15 +14,6 @@ import { buildFirstSignin, buildRelink, type Loaded } from "./writes.ts";
 const rejected = { ok: false, status: 409, reason: "state_mismatch" } as const;
 
 const reject = (): HandlerOutput => ({ result: rejected, writes: [] });
-
-// 強い整合で行を読む。無ければ null。形が合わない行は投げる（要求全体の 503）
-async function load<L>(db: Db, codec: RowCodec<L>, key: RowKey): Promise<Loaded<L> | null> {
-  const raw = await db.get("users", key, true);
-  if (raw === null) return null;
-  const read = readRow(codec as unknown as AnyRowCodec, raw) as ReturnType<typeof readRow<L>>;
-  if (!read.ok) throw new Error(`行の形が合わない: ${read.reason}`);
-  return { row: read.row, raw, stored: read.stored };
-}
 
 const succeeded = (userId: string): HandlerOutput["result"] => ({ ok: true, item: { user_id: userId } });
 
