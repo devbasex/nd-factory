@@ -2,7 +2,7 @@
 
 元の設計書は [issue-399-design.md](design.md)、要求は [issue-399-requirements.md](requirements.md) にある。受け入れ条件の番号は要求仕様書のもの、決定 1〜12 は設計書のもの、決定 200〜221 と不変条件 I30〜I35 は [remote.md](../../docs/design/remote.md) のものである。読み手は実装する人とコードレビュー担当で、要る構成要素の節だけを引いて読む。
 
-この詳細設計の前の版は、会話を送る専用の部品（仮の名前「ブリッジ」）を nd ランタイムとは別に作る案だった。2026-12-10 の持ち主の指摘で、この案をやめた（設計書の「前の版からの直し」）。前の版にあったブリッジの置き場所（`apps/bridge/`）・文の伏せ字の関数（`redactText`）・ブリッジのエンドポイントと token（`bridge`・`ndfb_`）は設計の中にだけあり、コードには無い。そのため、消すコードは無い。代わりに作るものは、nd ランタイムの最小の範囲・手元のマシンのモジュール・メタデータとバイトの位置による受け取り・画面の側の会話ログのパーサーである（下のモジュールマップ）。
+この詳細設計の前の版は、会話を送る専用の部品（仮の名前「ブリッジ」）を nd ランタイムとは別に作る案だった。2026-12-10 の持ち主の指摘で、この案をやめた（設計書の「前の版からの直し」）。前の版にあったブリッジの置き場所（`apps/bridge/`）・文の伏せ字の関数（`redactText`）・ブリッジのエンドポイントと token（`bridge`・`ndfb_`）は設計の中にだけあり、コードには無い。そのため、消すコードは無い。代わりに作るものは、nd ランタイムの最小構成・手元のマシンのモジュール・メタデータとバイトオフセットによる受け取り・画面の側の会話ログのパーサーである（下のモジュールマップ）。
 
 新設する関数は 71 個、シグネチャか責務を変える既存の関数は 5 個ある。新設する関数が 2 つ以上あるときは詳細設計を設計書と別のファイルにする決まりなので、この文書を設計書から分けた。
 
@@ -15,7 +15,7 @@ R2・R11・R17 の画面の番号と、ラッパー・メタデータなどの�
 ```text
 packages/contracts/
   src/operation.ts                 # エンドポイント machine の行の作り手を使う（型は今のまま）
-  src/tables.ts                    # 表 local と、その行の種類・スパースインデックス purge-pending
+  src/tables.ts                    # テーブル `local` と、その行の種類・スパースインデックス purge-pending
   src/rows/local.ts *              # db-local の 3 種類の行の形とキー
   src/rows/teams.ts                # マシンの行に registered_by ほかの列
   src/rows/users.ts                # 委任の行のフラグ scope_local_machines
@@ -47,12 +47,12 @@ infra/lib/
 docs/operations/nd-runtime-setup.md *
 ```
 
-依存の向き: `packages/core` は `packages/contracts` だけに依存し、jose を足す（決定 2）。`apps/api`・`apps/nd-runtime`・`apps/web` は `core` と `contracts` に依存し、互いには依存しない。nd ランタイムは API のコードを読まず、HTTP の形だけを `contracts` の `machine-endpoint.ts` から読む。`apps/api/src/modules/local/` は、マシンの照合の結果（`MachineAuthOk`）を `modules/machines/` の入口から引数で受け、`modules/machines/` のファイルを import しない。会話ログの形式を読むのは `apps/web/src/transcript/` だけで、`apps/api` と `apps/nd-runtime` は読まない（決定 4）。`infra` は `contracts` の表と経路の生成物を読み、`apps/nd-runtime` のバンドルした結果のファイルを合成のときに読む。循環は無い。
+依存の向き: `packages/core` は `packages/contracts` だけに依存し、jose を足す（決定 2）。`apps/api`・`apps/nd-runtime`・`apps/web` は `core` と `contracts` に依存し、互いには依存しない。nd ランタイムは API のコードを読まず、HTTP の形だけを `contracts` の `machine-endpoint.ts` から読む。`apps/api/src/modules/local/` は、マシンの照合の結果（`MachineAuthOk`）を `modules/machines/` の入口から引数で受け、`modules/machines/` のファイルを import しない。会話ログの形式を読むのは `apps/web/src/transcript/` だけで、`apps/api` と `apps/nd-runtime` は読まない（決定 4）。`infra` は `contracts` の表とルートの生成物を読み、`apps/nd-runtime` のバンドルした結果のファイルを合成のときに読む。循環は無い。
 
 分け方の理由:
 
 - DPoP の照合を `core` に置くのは決定 2 による。nd ランタイム（proof を作る）と API（照合する）と、後の #7 が同じ関数を使う
-- エンドポイント `machine` の要求は、利用者向けの振り分け（`dispatch`）を通さない。`api-fn.ts` で経路の頭が `/v1/machine/` の要求を、手元のマシンのモジュールの `createMachineHandler` へ渡す。`dispatch` を通さない理由は次の 3 つである。(1) 今の `dispatch` の認証の入力（`InboundRequest`）は、本文のバイト列・メソッド・URL・要求の nonce のヘッダを持たない。(2) エンドポイント `machine` の応答には `DPoP-Nonce` のヘッダが要る。(3) エンドポイント `machine` の応答の本文は要素の配列ではない。照合の後、経路が `local_messages`・`local_message_uploads` なら手元の会話のモジュールの入口へ渡す
+- エンドポイント `machine` の要求は、利用者向けの振り分け（`dispatch`）を通さない。`api-fn.ts` でパスのプレフィックスが `/v1/machine/` の要求を、手元のマシンのモジュールの `createMachineHandler` へ渡す。`dispatch` を通さない理由は次の 3 つである。(1) 今の `dispatch` の認証の入力（`InboundRequest`）は、本文のバイト列・メソッド・URL・要求の nonce のヘッダを持たない。(2) エンドポイント `machine` の応答には `DPoP-Nonce` のヘッダが要る。(3) エンドポイント `machine` の応答の本文は要素の配列ではない。照合の後、経路が `local_messages`・`local_message_uploads` なら手元の会話のモジュールの入口へ渡す
 - 手元のマシンのモジュール（`modules/machines/`）は、#7 がレーンの受け取りを足す場所である。この課題は、登録・一覧・登録解除・配布物・照合・ハートビートだけを置く
 - 手元の会話のモジュール（`modules/local/`）は、利用者向けの読み出し（`reads.ts`）と、nd ランタイムからの受け取り（`accept.ts`・`uploads.ts`）をファイルで分ける。I30 の判定（`visibility.ts`）と行の読み書き（`rows.ts`）は両方から使う
 - nd ランタイムは、管理者の権限で打つ `setup`・利用者が打つ `grant`・`nd-runtime` で打つ `init`・`register`・`run` をファイルで分ける。会話ログのバイト列を読む部分（`tail.ts`）は中身を読まず、改行の位置だけを見る
@@ -69,7 +69,7 @@ docs/operations/nd-runtime-setup.md *
 | `packages/contracts/src/operations/delegations.ts` | 変更 | 委任の一覧の行と発行の入力欄にフラグを足す | — | `operations/delegations` | 値 `delegationRow`・`CREATE_FIELDS`（変更） |
 | `packages/contracts/src/operations/index.ts` | 変更 | 操作の表に 5 行を足す | `local.ts`・`machine-endpoint.ts` | `operations` | 定数 `OPERATIONS`（変更） |
 | `packages/contracts/data/ndf-contract-use.json` | 変更 | nd ランタイムが頼る NDF の契約を足す | — | — | — |
-| `packages/core/src/auth/dpop.ts` | 新設 | proof を作り、要求を判定の表の順に照合する | jose・`clock.ts` | `auth/dpop` | `createDpopProof`・`verifyDpopRequest`・`bodyDigest`（新設） |
+| `packages/core/src/auth/dpop.ts` | 新設 | proof を作り、要求を判定テーブルの順に照合する | jose・`clock.ts` | `auth/dpop` | `createDpopProof`・`verifyDpopRequest`・`bodyDigest`（新設） |
 | `packages/core/src/auth/authenticate.ts` | 変更 | 委任の主体の範囲にフラグを写す | — | `auth/authenticate` | 型 `DelegationRecord`・`Principal`（変更） |
 | `packages/core/src/authorize.ts` | 変更 | 範囲が空の委任を 2 つの読み出しの外で拒む | `contracts/operations` | `authorize` | `requestReject`（変更） |
 | `packages/core/src/audit.ts` | 変更 | 入口に `machine` があることを確かめ、無ければ足す | — | `audit` | 型 `AuditChannel`（変更） |
@@ -81,30 +81,30 @@ docs/operations/nd-runtime-setup.md *
 | `apps/api/src/modules/machines/rows.ts` | 新設 | マシンの行の読み書きの組み立て | `contracts/rows/teams` | `machines/rows` | `readMachine`・`commitMachineRequest`・`buildRegister`・`buildRetire`（新設） |
 | `apps/api/src/modules/local/index.ts` | 新設 | 2 操作のハンドラーと、エンドポイント `machine` から渡る 2 経路の入口を組む | 同じ階層の各ファイル | `local` | `createLocalHandlers`・`createLocalMachineRoutes`・`localTargetOf`（新設） |
 | `apps/api/src/modules/local/visibility.ts` | 新設 | I30 の判定 | `core/auth` | `local/visibility` | `localReadAllowed`（新設） |
-| `apps/api/src/modules/local/reads.ts` | 新設 | 会話の一覧・チャンクの読み出しと、画面で読んだ時刻の書き込み | `rows.ts`・`visibility.ts` | `local/reads` | `localSessionsListHandler`・`localMessagesListHandler`・`bodyOf`・`touchReadMark`（新設） |
+| `apps/api/src/modules/local/reads.ts` | 新設 | 会話の一覧・チャンクの読み出しと、最終閲覧時刻の書き込み | `rows.ts`・`visibility.ts` | `local/reads` | `localSessionsListHandler`・`localMessagesListHandler`・`bodyOf`・`touchReadMark`（新設） |
 | `apps/api/src/modules/local/accept.ts` | 新設 | メタデータの照合とチャンクの受け取り | `rows.ts` | `local/accept` | `messagesCreate`・`placeChunk`（新設） |
 | `apps/api/src/modules/local/uploads.ts` | 新設 | 大きいチャンクのアップロード先の署名つき URL | S3 の署名の部品 | `local/uploads` | `uploadsCreate`（新設） |
 | `apps/api/src/modules/local/rows.ts` | 新設 | `db-local` と本文の S3 の読み書きの組み立て | `contracts/rows/local` | `local/rows` | `readSession`・`buildAccept`・`bodyKey`・`writeSessions`・`requestIntervalOf`（新設） |
 | `apps/api/src/entries/api-fn.ts` | 変更 | `/v1/machine/` の経路を手元のマシンのモジュールへ渡し、ハンドラーと読み手をつなぐ | `modules/machines`・`modules/local` | `entries/api-fn` | `createApiHandler`・`defaultApiDeps`（変更） |
 | `apps/api/src/entries/scheduled-fn.ts` | 新設 | 定期ジョブの起点と、登録を解除したマシンの分を削除処理 | `core/db`・`contracts/rows/local` | `entries/scheduled-fn` | `createScheduledHandler`・`purgeRetiredMachines`・`purgeMachine`（新設） |
 | `apps/nd-runtime/src/main.ts` | 新設 | サブコマンドの振り分けと終了コード | 同じ階層の各ファイル | `main` | `main`（新設） |
-| `apps/nd-runtime/src/setup.ts` | 新設 | `setup`（管理者の権限で OS ユーザー・グループ・共有ディレクトリ・常駐の設定を作る） | `node:child_process`・`node:fs` | `setup` | `setupCommand`・`setupPlan`（新設） |
+| `apps/nd-runtime/src/setup.ts` | 新設 | `setup`（管理者の権限で OS ユーザー・グループ・共有ディレクトリ・常駐サービスの設定を作る） | `node:child_process`・`node:fs` | `setup` | `setupCommand`・`setupPlan`（新設） |
 | `apps/nd-runtime/src/grant.ts` | 新設 | `grant`（利用者が自分で ACL を与える・登録解除） | `node:child_process` | `grant` | `grantCommand`・`aclCommands`（新設） |
-| `apps/nd-runtime/src/state.ts` | 新設 | 状態のディレクトリ・状態のファイル・ロック | `node:fs` | `state` | `stateDir`・`readState`・`writeState`・`acquireLock`（新設） |
+| `apps/nd-runtime/src/state.ts` | 新設 | 状態ディレクトリ・状態ファイル・ロック | `node:fs` | `state` | `stateDir`・`readState`・`writeState`・`acquireLock`（新設） |
 | `apps/nd-runtime/src/keys.ts` | 新設 | `init`（端末キーを作り、フィンガープリントを出す） | jose・`state.ts` | `keys` | `initCommand`（新設） |
 | `apps/nd-runtime/src/register.ts` | 新設 | `register`（token を受け、接続先を確かめさせ、最初のハートビートを送る） | `client.ts` | `register` | `registerCommand`・`readSecretLine`（新設） |
 | `apps/nd-runtime/src/run.ts` | 新設 | `run`（常駐し、送るものを選んで 1 本ずつ送る） | `client.ts`・`sessions.ts`・`tail.ts` | `run` | `runCommand`・`nextSend`（新設） |
 | `apps/nd-runtime/src/client.ts` | 新設 | proof を付けた要求を 1 本送り、token と nonce を進める。署名つき URL へ PUT する | `core/auth/dpop`・`state.ts` | `client` | `sendSigned`・`putUpload`（新設） |
 | `apps/nd-runtime/src/sessions.ts` | 新設 | 共有ディレクトリの `sessions/` を読み、会話ログのパスを確かめる | `node:fs` | `sessions` | `listOrganizerSessions`・`checkTranscriptPath`（新設） |
-| `apps/nd-runtime/src/tail.ts` | 新設 | 会話ログを、送った位置から最後の改行まで読む | `node:fs` | `tail` | `readChunk`・`watchFiles`（新設） |
+| `apps/nd-runtime/src/tail.ts` | 新設 | 会話ログを、送信済みのオフセットから最後の改行まで読む | `node:fs` | `tail` | `readChunk`・`watchFiles`（新設） |
 | `apps/nd-runtime/scripts/bundle.ts` | 新設 | esbuild で `dist/nd-runtime.mjs` にバンドルする | esbuild | — | `bundle`（新設） |
 | `apps/web/scripts/build-route-operations.ts` | 変更 | ルートの本数を 17 にする | — | — | 定数 `ROUTE_IDS`（変更） |
 | `apps/web/src/routes/route-table.ts` | 変更 | R17 の行を足す | — | `route-table` | 定数 `ROWS`（変更） |
-| `apps/web/src/transcript/read-chunk.ts` | 新設 | チャンクを行に分け、会話ログの形式を表示単位へ写す | — | `transcript/read-chunk` | `splitLines`・`toDisplayUnits`（新設） |
+| `apps/web/src/transcript/read-chunk.ts` | 新設 | チャンクを行に分け、会話ログの形式を表示単位へ変換する | — | `transcript/read-chunk` | `splitLines`・`toDisplayUnits`（新設） |
 | `apps/web/src/screens/conversation.tsx` | 変更 | 会話の流れを入力欄から切り離す | — | `conversation` | `ConversationFlow`（新設）、`Conversation`（変更。責務の一部を `ConversationFlow` へ移す） |
 | `apps/web/src/screens/local-session.tsx` | 新設 | R17 | `conversation.tsx`・`transcript/read-chunk.ts` | `local-session` | `LocalSession`・`useForegroundPolling`（新設） |
 | `apps/web/src/screens/organizers.tsx` | 変更 | R2 に「手元のマシン」のセクションを足す | — | `organizers` | `LocalMachinesSection`（新設） |
-| `apps/web/src/screens/execution.tsx` | 変更 | R11 の手元のマシンの一覧を本物の操作へつなぎ、登録のダイアログを足す | — | `execution` | `RegisterMachineDialog`（新設）、手元のマシンの一覧の部品（変更） |
+| `apps/web/src/screens/execution.tsx` | 変更 | R11 の手元のマシンの一覧を実際の APIへつなぎ、登録のダイアログを足す | — | `execution` | `RegisterMachineDialog`（新設）、手元のマシンの一覧の部品（変更） |
 | `apps/web/src/offline/snapshot-kinds.ts` | 変更 | 写しにする種類を 2 つ足す | — | `snapshot-kinds` | 定数 `SNAPSHOT_KINDS`（変更） |
 | `infra/lib/api-routes.ts` | 変更 | エンドポイント `machine` の経路を JWT の認可なしで作る | — | `api-routes` | 定数 `API_ENDPOINTS`（変更があれば） |
 | `infra/lib/naming.ts` | 変更 | 配布物のファイルの名前を作る | — | `naming` | `ndRuntimeDownloadName`（新設） |
@@ -122,7 +122,7 @@ docs/operations/nd-runtime-setup.md *
 
 満たす決定: 決定 1・3・5・6・8・10・12、受け入れ条件 1〜9
 
-分け方の理由: エンドポイント `machine` の 3 ルートは操作の表に行として置き、経路の生成物（`routes.json`）とスタックの経路はそこから作る（今の `machine-endpoint.ts` と同じ）。3 行（行の作り手 `self`）は操作の表の入力と結果の形を決めないでおき、要求と応答とメタデータの形は同じファイルの zod の値として別に持つ。nd ランタイムの要求は `dispatch` を通らず、操作の表の「要素の配列」の決まり（I12）に当てはまらないためである。`LOCAL_READ_OPERATIONS` を `local.ts` に置くのは、`core` の認可（範囲が空の委任の判定）とモジュールの両方が同じ並びを読むためである。
+分け方の理由: エンドポイント `machine` の 3 ルートは操作の表に行として置き、ルートの生成物（`routes.json`）とスタックの経路はそこから作る（今の `machine-endpoint.ts` と同じ）。3 行（行の作り手 `self`）は操作の表の入力と結果の形を決めないでおき、要求と応答とメタデータの形は同じファイルの zod の値として別に持つ。nd ランタイムのリクエストは `dispatch` を通らず、操作の表の「要素の配列」の決まり（I12）に当てはまらないためである。`LOCAL_READ_OPERATIONS` を `local.ts` に置くのは、`core` の認可（範囲が空の委任の判定）とモジュールの両方が同じ並びを読むためである。
 
 ### 関数の仕様
 
@@ -131,7 +131,7 @@ docs/operations/nd-runtime-setup.md *
 | `localSessionKey` | `packages/contracts/src/rows/local.ts` | 新設 | `(row: LocalSessionRow) => RowKey` | `MACHINE#<マシン>` / `SESSION#<ラッパーの ID>` を返す |
 | `chunkKey` | 同上 | 新設 | `(row: ChunkRow) => RowKey` | `MACHINE#<マシン>` / `SESSION#<ラッパーの ID>#CHUNK#<連番 12 桁>` を返す |
 | `purgeMarkKey` | 同上 | 新設 | `(row: PurgeMarkRow) => RowKey` | `MACHINE#<マシン>` / `PURGE` を返す |
-| `readMarkKey` | 同上 | 新設 | `(row: ReadMarkRow) => RowKey` | `USER#<利用者>` / `LOCAL_READ` を返す（画面で読んだ時刻。設計書の決定 11） |
+| `readMarkKey` | 同上 | 新設 | `(row: ReadMarkRow) => RowKey` | `USER#<利用者>` / `LOCAL_READ` を返す（最終閲覧時刻。設計書の決定 11） |
 
 操作の表に足す・直す行は次のとおりにする。「行の作り手」の列の関数（`read`・`human`・`self`）と、その引数の意味は `marks.ts` のとおりである。
 
@@ -161,13 +161,13 @@ docs/operations/nd-runtime-setup.md *
 
 | 名前 | 種類 | 保存先 | 既定値 |
 | --- | --- | --- | --- |
-| `chunkEnvelope` | 型 | `operations/machine-endpoint.ts` | `session_id`・`role`（`organizer`・`conductor`）・`file_id`（会話ログの絶対パスの SHA-256 の先頭 16 字の 16 進と、世代の番号を `-` でつないだ文字列。世代は 0 から始め、そのパスのファイルが短くなるか消えるか置き換わるたびに 1 進める。nd ランタイムが世代をパスごとに状態のファイルに持つ）・`offset`（0 以上の整数）・`length`（1 以上）・`read_at`・`sha256`（本文の SHA-256） |
+| `chunkEnvelope` | 型 | `operations/machine-endpoint.ts` | `session_id`・`role`（`organizer`・`conductor`）・`file_id`（会話ログの絶対パスの SHA-256 の先頭 16 字の 16 進と、世代の番号を `-` でつないだ文字列。世代は 0 から始め、そのパスのファイルが短くなるか消えるか置き換わるたびに 1 進める。nd ランタイムが世代をパスごとに状態ファイルに持つ）・`offset`（0 以上の整数）・`length`（1 以上）・`read_at`・`sha256`（本文の SHA-256） |
 | `chunkRequest` | 型 | 同上 | `envelope` と、`body`（本文を base64 で。1 MB まで）・`upload_id`（`local_message_uploads.create` が返した ID）・`gap: true`（「欠落範囲」のマーカー。本文を持たず、メタデータの位置と長さが読めない範囲を指す）のどれか 1 つ |
 | `chunkResponse` | 型 | 同上 | `result`（`stored`・`duplicate`・`trimmed`）・`next_offset`・`inputs`（空の配列。#400 が中身を入れる）・`request_interval_seconds` |
 | `request_interval_seconds` | 型 | 同上 | 秒の整数。`heartbeatResponse`・`chunkResponse`・`uploadResponse` のどれにも入れる。値は 2 か 15（設計書の決定 11） |
 | `heartbeatRequest` に足す項目 | 型 | 同上 | `sessions`（セッションファイルの `session_id`・`role`・`started_at`・`ndf_version` の並び。最大 50）・`no_organizer`（役割 `organizer` のセッションファイルが無いか） |
 | `LOCAL_READ_OPERATIONS` | 定数 | `packages/contracts/src/operations/local.ts` | `local_sessions.list`・`local_messages.list` |
-| マシンの行に足す列 | 型 | `rows/teams.ts` の `machineRow` | `registered_by`（利用者の ID）・`fingerprint`・`token_sha256`（使用中の値 1 つ・送った未使用の値 1 つ・退いた値を新しい順に最大 5 つ、の組。machine.md の決定 163）・`server_nonce`・`recent_jtis`（450 個まで）・`state`（`pending`・`online`・`suspended`・`deleted`）・`suspended_at`・`suspend_reason`・`deleted_at`・`removal_kind`・`runtime_version`・`version`。名前と型は machine.md の「データ構造」の表の列を #7 と同じ名前で置く |
+| マシンの行に足す列 | 型 | `rows/teams.ts` の `machineRow` | `registered_by`（利用者の ID）・`fingerprint`・`token_sha256`（使用中の値 1 つ・送った未使用の値 1 つ・ローテーション済みの値を新しい順に最大 5 つ、の組。machine.md の決定 163）・`server_nonce`・`recent_jtis`（450 個まで）・`state`（`pending`・`online`・`suspended`・`deleted`）・`suspended_at`・`suspend_reason`・`deleted_at`・`removal_kind`・`runtime_version`・`version`。名前と型は machine.md の「データ構造」の表の列を #7 と同じ名前で置く |
 | nd ランタイムの使う NDF の契約 | 設定値 | `packages/contracts/data/ndf-contract-use.json` | `entrypoints` に `relay` の 2 つのインタフェース（役割のフラグとセッションファイル）、`env` に `site: "local"` の行。インタフェースの ID は NDF が契約の一覧に載せる名前に合わせる（未確認: NDF のリリースで決まる） |
 
 ### 既存の部品の再利用
@@ -189,14 +189,14 @@ docs/operations/nd-runtime-setup.md *
 
 満たす決定: 決定 1・2、受け入れ条件 6
 
-分け方の理由: 決定 2 のとおり、照合は [machine.md の「要求の検証の判定」](../../docs/design/machine.md#要求の検証の判定) の行を上から順に当てる 1 つの関数にする。行の読み込み・止める書き込み・通知は窓口（`DpopPort`）として受ける。照合を通った要求で書く値（新しいサーバーの nonce・記す `jti`・token の差し替え）は、関数が書かずに結果として返す。呼ぶ側が、その要求の書き込みと同じ条件付きの書き込みで書くためである（machine.md の決定 163）。
+分け方の理由: 決定 2 のとおり、照合は [machine.md の「要求の検証の判定」](../../docs/design/machine.md#要求の検証の判定) の行を上から順に当てる 1 つの関数にする。行の読み込み・止める書き込み・通知はポート（`DpopPort`）として受ける。照合を通った要求で書く値（新しいサーバーの nonce・記す `jti`・token の差し替え）は、関数が書かずに結果として返す。呼ぶ側が、その要求の書き込みと同じ条件付きの書き込みで書くためである（machine.md の決定 163）。
 
 ### 関数の仕様
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
 | `createDpopProof` | `packages/core/src/auth/dpop.ts` | 新設 | `(input: ProofInput) => Promise<string>` | 端末キー（P-256。machine.md の決定 163）で、`htm`・`htu`・`iat`・`jti`・`ath`・`bdh`・`rqn`・`nonce` を持つ proof の JWS を作る |
-| `verifyDpopRequest` | 同上 | 新設 | `(req: DpopRequest, port: DpopPort, options: DpopOptions) => Promise<DpopVerdict>` | 判定の表の行を順に当て、最初に当たった行の扱いを返し、通る行なら書く値を返す |
+| `verifyDpopRequest` | 同上 | 新設 | `(req: DpopRequest, port: DpopPort, options: DpopOptions) => Promise<DpopVerdict>` | 判定テーブルの行を順に当て、最初に当たった行の扱いを返し、通る行なら書く値を返す |
 | `bodyDigest` | 同上 | 新設 | `(body: Uint8Array) => Promise<string>` | 本文のバイト列の SHA-256 を base64url で返す（`bdh` と `ath` の計算） |
 
 - `verifyDpopRequest`
@@ -210,17 +210,17 @@ docs/operations/nd-runtime-setup.md *
 
 | 関数 | 失敗 | 原因 | 検出する場所 | 扱い | 利用者に見える出力と終了コード | 後始末と再実行の可否 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `verifyDpopRequest` | 判定の表の拒む行 | token・proof・nonce・`jti` の誤り | 関数の中 | 呼び出し元へ返す（401 と理由） | nd ランタイムは 401 の理由ごとに扱う（「nd ランタイム」の節） | 10 の行は同じ token で proof を作り直して送り直せる。11・12 の行は登録し直すまで再実行できない |
+| `verifyDpopRequest` | 判定テーブルの拒む行 | token・proof・nonce・`jti` の誤り | 関数の中 | 呼び出し元へ返す（401 と理由） | nd ランタイムは 401 の理由ごとに扱う（「nd ランタイム」の節） | 10 の行は同じ token で proof を作り直して送り直せる。11・12 の行は登録し直すまで再実行できない |
 | `verifyDpopRequest` | `port.load` が投げる | DynamoDB の障害 | 関数の中 | 呼び出し元へ投げる | 呼ぶ側が 503 にする | nd ランタイムが送り直す |
 | `verifyDpopRequest` | `port.suspend` が条件に外れる | 同じ行を別の要求が先に書いた | `port.suspend` | 行を読み直して 2 の行から判定し直す（machine.md の「2 の行の状態の読み方」） | 401 | 再実行の可否は判定し直した結果による |
 | `verifyDpopRequest` | `port.notify` が投げる | 通知の書き込みの障害 | 関数の中 | 既定値で続ける（通知を落としても 401 は返す。ログに警告） | 401 | 通知は落ちる |
-| `createDpopProof` | キーが P-256 の秘密鍵でない | 状態のファイルの壊れ | jose の署名 | 呼び出し元へ投げる | nd ランタイムの `run` が「キーが読めません。`init --new-key` からやり直してください」をログに出し、終了コード 1 | キーを作り直して登録し直す |
+| `createDpopProof` | キーが P-256 の秘密鍵でない | 状態ファイルの壊れ | jose の署名 | 呼び出し元へ投げる | nd ランタイムの `run` が「キーが読めません。`init --new-key` からやり直してください」をログに出し、終了コード 1 | キーを作り直して登録し直す |
 
 通知を落としても 401 を返すのは、通知の障害で正規でない要求を通さないためである。
 
 ### 分岐の条件と結果
 
-判定の表の行の中身は machine.md にあり、ここには写さない。この課題で読み替える点だけを並べる。
+判定テーブルの行の中身は machine.md にあり、ここには写さない。この課題で読み替える点だけを並べる。
 
 | 条件 | 結果 |
 | --- | --- |
@@ -286,7 +286,7 @@ docs/operations/nd-runtime-setup.md *
 | --- | --- | --- | --- | --- | --- | --- |
 | `machinesCreateHandler` | フィンガープリントの形が違う | 写し間違い | 入力の形の検査 | 呼び出し元へ返す | 400 と入力欄の誤り | 入れ直す |
 | `machinesDeleteHandler` | 無いマシン・すでに登録解除した | 2 回目の要求 | 行に保存した `state` | 呼び出し元へ返す | 404 `not_found` | 無し |
-| `authenticateMachine` | 判定の表の拒む行 | token・proof の誤り | `verifyDpopRequest` | 呼び出し元へ返す | 401 と理由。10 の行は `DPoP-Nonce` のヘッダに今のサーバーの nonce | 10 の行は送り直せる |
+| `authenticateMachine` | 判定テーブルの拒む行 | token・proof の誤り | `verifyDpopRequest` | 呼び出し元へ返す | 401 と理由。10 の行は `DPoP-Nonce` のヘッダに今のサーバーの nonce | 10 の行は送り直せる |
 | `createMachineHandler` | 本文が JSON でない・形が違う | 不正な送信 | 形の検査（照合の後） | 呼び出し元へ返す | 400 | nd ランタイムは送り直さず、ログに種類だけを書く |
 | `createMachineHandler` | 知らない経路・POST でない | 誤った要求 | 経路の表 | 呼び出し元へ返す | 404・405 | 無し |
 | `commitMachineRequest` | 条件に外れる | 同じマシンの別の要求が先に書いた | DynamoDB の条件 | 呼び出し元へ返す | 409 `token_conflict`（machine.md の決定 163） | nd ランタイムは待ってから同じ token で送り直す |
@@ -298,7 +298,7 @@ docs/operations/nd-runtime-setup.md *
 | 同時に走りうる処理 | 共有する資源 | 排他の取り方 | 冪等性と中断からの再開 |
 | --- | --- | --- | --- |
 | 同じマシンの 2 つの要求 | マシンの行 | `commitMachineRequest` の版と token の組の条件 | 負けた側は 409 `token_conflict`。nd ランタイムは 1 本ずつ送るので、正規の動きでは起きない |
-| nd ランタイムの要求と `machines.delete` | マシンの行 | 登録解除の書き込みも版を条件にする | 登録を解除した後の要求は 2 の行で 401 |
+| nd ランタイムのリクエストと `machines.delete` | マシンの行 | 登録解除の書き込みも版を条件にする | 登録を解除した後の要求は 2 の行で 401 |
 
 ### ログと記録の出力
 
@@ -308,7 +308,7 @@ docs/operations/nd-runtime-setup.md *
 | `createMachineHandler` | 入口「手元のマシン」・操作の名前・件数（要求 1 回に 1 件） | 操作の記録（`db-audit` のチームの記録と、会話の経路では `USER#<登録した人>`。保存期間は api.md の既定 1 年） | 本文・token |
 | `authenticateMachine` | 止めたこと・理由 `token_reused` | ログの warn と操作の記録 | 同上 |
 
-nd ランタイムの要求は、変化が無くても 1 回ごとに操作の記録へ 1 件を書く。読み取りを含むすべての要求を記録に残すと決めている（MVV の Value 4、overview.md の I9）ためである。会話が続いている間の件数は設計書の決定 11 の代償のとおりである。
+nd ランタイムのリクエストは、変化が無くても 1 回ごとに操作の記録へ 1 件を書く。読み取りを含むすべての要求を記録に残すと決めている（MVV の Value 4、overview.md の I9）ためである。会話が続いている間の件数は設計書の決定 11 の代償のとおりである。
 
 ### 既存の部品の再利用
 
@@ -321,14 +321,14 @@ nd ランタイムの要求は、変化が無くても 1 回ごとに操作の�
 
 ### 単体テストの観点
 
-`apps/api/test/modules/machines.test.ts` に置く。表は `apps/api/test/fake-store.ts` の偽の表で持つ。
+`apps/api/test/modules/machines.test.ts` に置く。表は `apps/api/test/fake-store.ts` のフェイクのテーブルで持つ。
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
 | `machinesCreateHandler` | 登録待ちの行ができ、`registered_by` が呼んだ人で、token が `machineToken` に合う | 冪等のキーの 2 回目は token が `null` | 委任からは 403 `human_only` |
 | `machinesListHandler` | `registered_by_me` が登録した人だけで真 | 最後のハートビートから 180 秒ちょうどは `online`、181 秒で `offline` | 登録した人の利用者の ID を返さない |
 | `machinesDeleteHandler` | 登録を解除した後に削除待ちのフラグが立つ | — | 2 回目は 404 |
-| `authenticateMachine` | 正しい proof で通る | — | 退いた token と正しい proof で「止めた」になり、次の要求が 401 `machine_suspended` |
+| `authenticateMachine` | 正しい proof で通る | — | ローテーション済みの token と正しい proof で「止めた」になり、次のリクエストが 401 `machine_suspended` |
 | `heartbeatsCreate` | 登録待ちから `online` へ移り、サーバーの nonce と差し替えた token を返し、手元の会話の行ができる | 最初のハートビートで本文の公開鍵とフィンガープリントが合う | フィンガープリントが違えば 401 `dpop_invalid` |
 
 ## 手元の会話のモジュール
@@ -347,21 +347,21 @@ nd ランタイムの要求は、変化が無くても 1 回ごとに操作の�
 | `localReadAllowed` | `visibility.ts` | 新設 | `(principal: Principal, registeredBy: Id<"usr">) => boolean` | 主体がそのマシンの会話を読めるかを、主体の種類ごとに決める（I30） |
 | `localSessionsListHandler` | `reads.ts` | 新設 | `Handler` | 読めるマシンの手元の会話を返す。主体が人のログインなら `touchReadMark` を呼ぶ |
 | `localMessagesListHandler` | 同上 | 新設 | `Handler` | カーソルの次から新しい方へ最大 50 チャンクを返す。主体が人のログインなら `touchReadMark` を呼ぶ |
-| `touchReadMark` | 同上 | 新設 | `(db: Db, userId: Id<"usr">, nowMs: number) => Promise<void>` | 画面で読んだ時刻の行を、保存した時刻が 10 秒より古いか行が無いときだけ今の時刻で上書きする（条件付き書き込み、TTL は 1 日）。条件に外れた書き込みと書き込みの障害は投げずにログの debug・warn に残す |
+| `touchReadMark` | 同上 | 新設 | `(db: Db, userId: Id<"usr">, nowMs: number) => Promise<void>` | 最終閲覧時刻の行を、保存した時刻が 10 秒より古いか行が無いときだけ今の時刻で上書きする（条件付き書き込み、TTL は 1 日）。条件に外れた書き込みと書き込みの障害は投げずにログの debug・warn に残す |
 | `bodyOf` | 同上 | 新設 | `(chunk: ChunkRow, s3: BodyStore) => Promise<{ body: string } \| { body_url: string }>` | 256 KB までなら本文を UTF-8 の文で、それより大きければ 5 分の署名つき GET の URL を返す |
-| `messagesCreate` | `accept.ts` | 新設 | `(auth: MachineAuthOk, body: unknown, deps: LocalDeps) => Promise<MachineReply>` | メタデータを確かめ、次に受ける位置と照合し、`placeChunk` で本文を置き、インデックスと位置を 1 回で書く |
+| `messagesCreate` | `accept.ts` | 新設 | `(auth: MachineAuthOk, body: unknown, deps: LocalDeps) => Promise<MachineReply>` | メタデータを確かめ、次のオフセットと照合し、`placeChunk` で本文を置き、インデックスと位置を 1 回で書く |
 | `placeChunk` | 同上 | 新設 | `(input: PlaceInput, s3: BodyStore) => Promise<PlacedBody>` | 本文なら S3 へそのまま置き、`upload_id` なら置かれたオブジェクトの大きさと SHA-256 をメタデータと照合する。重なりを除くときは、バイトの切り出しで残りを置く |
 | `uploadsCreate` | `uploads.ts` | 新設 | `(auth: MachineAuthOk, body: unknown, deps: LocalDeps) => Promise<MachineReply>` | 5 分の署名つき PUT の URL を、大きさと SHA-256 を条件にして返す |
 | `readSession` | `rows.ts` | 新設 | `(db: Db, machineId: Id<"mch">, sessionId: string) => Promise<LocalSessionRow \| null>` | 手元の会話の行を強い整合で読む |
-| `buildAccept` | 同上 | 新設 | `(session: LocalSessionRow, envelope: ChunkEnvelope, placed: PlacedBody, nowMs: number) => readonly TransactItem[]` | 次に受ける位置と連番を条件付きで進め、インデックスを作る書き込みにする |
-| `bodyKey` | 同上 | 新設 | `(machineId: Id<"mch">, envelope: ChunkEnvelope) => string` | `<マシン>/<ラッパーの ID>/<ファイルの ID>/<始めの位置>-<長さ>` を返す |
+| `buildAccept` | 同上 | 新設 | `(session: LocalSessionRow, envelope: ChunkEnvelope, placed: PlacedBody, nowMs: number) => readonly TransactItem[]` | 次のオフセットと連番を条件付きで進め、インデックスを作る書き込みにする |
+| `bodyKey` | 同上 | 新設 | `(machineId: Id<"mch">, envelope: ChunkEnvelope) => string` | `<マシン>/<ラッパーの ID>/<ファイルの ID>/<開始オフセット>-<長さ>` を返す |
 | `writeSessions` | 同上 | 新設 | `(db: Db, machineId: Id<"mch">, sessions: readonly HeartbeatSession[], nowMs: number) => Promise<void>` | ハートビートのセッションファイルごとに手元の会話の行を上書きする（受ける位置の列は変えない） |
-| `requestIntervalOf` | 同上 | 新設 | `(db: Db, registeredBy: Id<"usr">, nowMs: number) => Promise<2 \| 15>` | 画面で読んだ時刻の行を読み、30 秒以内なら 2、そうでなければ 15 を返す。読み取りの障害では 15 を返す |
+| `requestIntervalOf` | 同上 | 新設 | `(db: Db, registeredBy: Id<"usr">, nowMs: number) => Promise<2 \| 15>` | 最終閲覧時刻の行を読み、30 秒以内なら 2、そうでなければ 15 を返す。読み取りの障害では 15 を返す |
 | `requestReject` | `packages/core/src/authorize.ts` | 変更 | 変えない | 責務を足す: 委任の範囲の並びが空なら、操作が `LOCAL_READ_OPERATIONS` に無いときに `scope_insufficient`（403）を返す |
 
 - `messagesCreate`
   - 事前条件: `auth` は照合を通ったマシン。マシンの状態は `online` か `offline`
-  - 事後条件: `stored`・`trimmed` のとき、インデックスが 1 行でき、そのファイルの次に受ける位置が `offset + length` に進み、連番が 1 進んでいる。`duplicate` のとき、何も書いていない
+  - 事後条件: `stored`・`trimmed` のとき、インデックスが 1 行でき、そのファイルの次のオフセットが `offset + length` に進み、連番が 1 進んでいる。`duplicate` のとき、何も書いていない
   - 副作用: S3 の保存先へ置く。`db-local` へ書く。操作の記録を `db-audit` へ書く（入口・操作の名前・長さだけ）
 
 決めたことと理由:
@@ -375,7 +375,7 @@ nd ランタイムの要求は、変化が無くても 1 回ごとに操作の�
 | 関数 | 失敗 | 原因 | 検出する場所 | 扱い | 利用者に見える出力と終了コード | 後始末と再実行の可否 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `localSessionsListHandler`・`localMessagesListHandler` | 読めない主体・登録を解除したマシン・無いマシン | I30 | `localReadAllowed` と行の状態 | 呼び出し元へ返す（一覧は空、1 件を指す要素は 404 `not_found`） | 画面は「見つかりません」 | 無し |
-| `messagesCreate` | 始めの位置が次に受ける位置より後 | 抜け（nd ランタイムの位置の誤り） | 位置の照合 | 呼び出し元へ返す | 409 `offset_gap` と `next_offset` | nd ランタイムがその位置から読み直す |
+| `messagesCreate` | 開始オフセットが次のオフセットより後 | 抜け（nd ランタイムの位置の誤り） | 位置の照合 | 呼び出し元へ返す | 409 `offset_gap` と `next_offset` | nd ランタイムがその位置から読み直す |
 | `messagesCreate` | 終わりまで受け済み | 応答を失った送り直し | 位置の照合 | 既定値で続ける（`duplicate`） | 200 | 無し |
 | `messagesCreate` | 本文の長さか SHA-256 がメタデータと合わない | 転送の壊れ・誤り | `placeChunk` | 呼び出し元へ返す | 400 | nd ランタイムが同じ位置から送り直す |
 | `messagesCreate` | 役割が `organizer` でない | この課題の範囲の外 | メタデータの検査 | 呼び出し元へ返す | 400 | 無し |
@@ -384,7 +384,7 @@ nd ランタイムの要求は、変化が無くても 1 回ごとに操作の�
 | `placeChunk` | `upload_id` のオブジェクトが無い | PUT の前に送った・期限 | S3 の読み取り | 呼び出し元へ返す | 400 | nd ランタイムがアップロード先を取り直す |
 | `bodyOf` | S3 の障害 | S3 の障害 | 読み取り | 止める | 503 | 画面が次の間隔で読み直す |
 | `touchReadMark` | 条件に外れる・書き込みの障害 | 10 秒以内の 2 回目・DynamoDB の障害 | 書き込み | 既定値で続ける（読み出しの応答を変えない） | 無し | 次の読み出しで書く |
-| `requestIntervalOf` | 読み取りの障害 | DynamoDB の障害 | 読み取り | 既定値で続ける（15 を返す） | 無し | 次の要求で読み直す |
+| `requestIntervalOf` | 読み取りの障害 | DynamoDB の障害 | 読み取り | 既定値で続ける（15 を返す） | 無し | 次のリクエストで読み直す |
 
 ### 分岐の条件と結果
 
@@ -397,14 +397,14 @@ nd ランタイムの要求は、変化が無くても 1 回ごとに操作の�
 | `localReadAllowed` | 同じチームのほかの人・ほかの人の委任・ランナー・マシン・ほかの主体 | 読めない |
 | `requestReject`（足す分） | 委任で、範囲の並びが空で、操作が `LOCAL_READ_OPERATIONS` にある | 今の判定へ進む（委任の種類 `read` の照合） |
 | `requestReject`（足す分） | 委任で、範囲の並びが空で、操作が `LOCAL_READ_OPERATIONS` に無い | 403 `scope_insufficient` |
-| `messagesCreate`（位置） | `offset` = 次に受ける位置 | `stored` |
-| `messagesCreate`（位置） | `offset` < 次に受ける位置 < `offset + length` | 次に受ける位置より前の分を除いて置き、`trimmed` |
-| `messagesCreate`（位置） | `offset + length` ≤ 次に受ける位置 | `duplicate` |
-| `messagesCreate`（位置） | `offset` > 次に受ける位置 | 409 `offset_gap` |
+| `messagesCreate`（位置） | `offset` = 次のオフセット | `stored` |
+| `messagesCreate`（位置） | `offset` < 次のオフセット < `offset + length` | 次のオフセットより前の分を除いて置き、`trimmed` |
+| `messagesCreate`（位置） | `offset + length` ≤ 次のオフセット | `duplicate` |
+| `messagesCreate`（位置） | `offset` > 次のオフセット | 409 `offset_gap` |
 | `messagesCreate`（位置） | その `file_id` が手元の会話の行に無く、`offset` = 0 | 新しい ID として受け、`stored`。行の ID が 32 個あれば、最後に受けた時刻が最も古い ID を同じ書き込みで落とす |
 | `messagesCreate`（位置） | その `file_id` が手元の会話の行に無く、`offset` > 0 | 行から落とした ID とみなし、409 を返さずに `offset` から受けて `stored`。ID が 32 個あれば同じく最も古い ID を落とす |
-| `messagesCreate`（欠落範囲） | `gap: true` で、`offset` = 次に受ける位置 | 本文の保存先が空のインデックスを書き、位置を `offset + length` に進め、`stored` |
-| `messagesCreate`（欠落範囲） | `gap: true` で、`offset` が次に受ける位置と違う | 本文のあるチャンクと同じ位置の照合（`trimmed`・`duplicate`・409） |
+| `messagesCreate`（欠落範囲） | `gap: true` で、`offset` = 次のオフセット | 本文の保存先が空のインデックスを書き、位置を `offset + length` に進め、`stored` |
+| `messagesCreate`（欠落範囲） | `gap: true` で、`offset` が次のオフセットと違う | 本文のあるチャンクと同じ位置の照合（`trimmed`・`duplicate`・409） |
 | `requestIntervalOf` | 保存した時刻が今から 30 秒以内 | 2 |
 | `requestIntervalOf` | 30 秒より前・行が無い | 15 |
 | `touchReadMark` の呼び出し | 主体が人のログイン（本人） | 呼ぶ |
@@ -420,9 +420,9 @@ nd ランタイムの要求は、変化が無くても 1 回ごとに操作の�
 
 | 名前 | 種類 | 保存先 | 既定値 |
 | --- | --- | --- | --- |
-| 手元の会話の行の列 | 型 | `rows/local.ts` の `localSessionRow` | `machine_id`・`session_id`・`role`・`started_at`・`ndf_version`・`next_offsets`（`file_id` から、次に受ける位置と最後にチャンクを受けた時刻への写像。最大 32 個。33 個目を受けたら最後に受けた時刻が最も古い `file_id` を落とす。設計書の決定 12）・`next_seq`・`last_chunk_at`・`version`・TTL の列（最後のチャンクかハートビートの遅い方から 30 日） |
+| 手元の会話の行の列 | 型 | `rows/local.ts` の `localSessionRow` | `machine_id`・`session_id`・`role`・`started_at`・`ndf_version`・`next_offsets`（`file_id` から、次のオフセットと最後にチャンクを受けた時刻への写像。最大 32 個。33 個目を受けたら最後に受けた時刻が最も古い `file_id` を落とす。設計書の決定 12）・`next_seq`・`last_chunk_at`・`version`・TTL の列（最後のチャンクかハートビートの遅い方から 30 日） |
 | チャンクのインデックスの行の列 | 型 | `chunkRow` | `machine_id`・`session_id`・`seq`・`file_id`・`offset`・`length`・`read_at`・`received_at`・`body_key`・TTL の列（`received_at` から 30 日）。本文から作った値を持たない |
-| 画面で読んだ時刻の列 | 型 | `readMarkRow` | `user_id`・`read_at`・TTL の列（`read_at` から 1 日）。マシンの行とは別の行にし、マシンの行の条件付き書き込みと競合させない |
+| 最終閲覧時刻の列 | 型 | `readMarkRow` | `user_id`・`read_at`・TTL の列（`read_at` から 1 日）。マシンの行とは別の行にし、マシンの行の条件付き書き込みと競合させない |
 | 削除待ちのフラグの列 | 型 | `purgeMarkRow` | `machine_id`・`deleted_at`・`purge_pending`（スパースインデックス `purge-pending` のパーティションキー） |
 | `INLINE_BODY_LIMIT` | 定数 | `accept.ts` | 1 MB（要求の本文。base64 にして Lambda の 6 MB に余裕を残す） |
 | `INLINE_READ_LIMIT` | 定数 | `reads.ts` | 256 KB |
@@ -435,7 +435,7 @@ nd ランタイムの要求は、変化が無くても 1 回ごとに操作の�
 | 同時に走りうる処理 | 共有する資源 | 排他の取り方 | 冪等性と中断からの再開 |
 | --- | --- | --- | --- |
 | 同じ会話の 2 つのチャンク | 手元の会話の行の `next_offsets`・`next_seq` | 版を条件にした 1 回の書き込み（`buildAccept`） | 負けた側は送り直しで `duplicate` か `trimmed` になる |
-| 画面の読み出しとエンドポイント `machine` の要求 | 画面で読んだ時刻の行 | 書くのは `touchReadMark` の条件付き書き込みだけで、エンドポイント `machine` は読むだけ | 書き込みの負けは失敗にしない |
+| 画面の読み出しとエンドポイント `machine` の要求 | 最終閲覧時刻の行 | 書くのは `touchReadMark` の条件付き書き込みだけで、エンドポイント `machine` は読むだけ | 書き込みの負けは失敗にしない |
 | チャンクの受け取りとハートビートの `writeSessions` | 手元の会話の行 | `writeSessions` は `next_offsets`・`next_seq` を書かず、ほかの列だけを更新式で書く | 重ならない |
 | チャンクの受け取りと `machines.delete` | マシンの行 | 照合の書き込みが状態を条件にする | 登録を解除した後は 401 |
 
@@ -458,15 +458,15 @@ nd ランタイムの要求は、変化が無くても 1 回ごとに操作の�
 
 ### 単体テストの観点
 
-`apps/api/test/modules/local.test.ts` に置く。表は偽の表、S3 は偽の保存先で持つ。
+`apps/api/test/modules/local.test.ts` に置く。表はフェイクのテーブル、S3 はフェイクの保存先で持つ。
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
-| `localReadAllowed` | 登録した人の人のログイン・フラグ `localMachines` の立つふつうの委任が読める | — | 同じチームのほかの人・フラグの無い委任・オーガナイザー専用の委任が読めない |
+| `localReadAllowed` | 登録した人本人のログイン・フラグ `localMachines` の立つふつうの委任が読める | — | 同じチームのほかの人・フラグの無い委任・オーガナイザー専用の委任が読めない |
 | `requestReject`（`packages/core/test/authorize.test.ts`） | プロジェクトの並びが空でフラグの立つ委任が 2 つの読み出しを呼べる | プロジェクトの並びが 1 件以上ある委任は今のとおり | 操作の表のほかの全操作を表から並べて呼ぶと、どれも 403 か 404 |
-| `touchReadMark`・`requestIntervalOf` | 本人の人のログインの読み出しの後、`requestIntervalOf` が 2 を返す | 読んでから 30 秒ちょうどは 2、31 秒で 15。10 秒以内の 2 回目は書かない | 委任の読み出しでは書かない。書き込みの障害で読み出しの応答が変わらない。読み取りの障害で 15 |
+| `touchReadMark`・`requestIntervalOf` | 本人のログイン（委任でない）の読み出しの後、`requestIntervalOf` が 2 を返す | 読んでから 30 秒ちょうどは 2、31 秒で 15。10 秒以内の 2 回目は書かない | 委任の読み出しでは書かない。書き込みの障害で読み出しの応答が変わらない。読み取りの障害で 15 |
 | `localMessagesListHandler` | 連番の順に出る。本文が受けたバイト列と同じ | 50 チャンクちょうどで `next_cursor` が入る。256 KB ちょうどは `body`、超えると `body_url`。4 MB で切る | 登録を解除したマシンは 404 |
-| `messagesCreate` | チャンクが保存され、次に受ける位置が進む。保存した本文が送ったバイト列と同じ（秘密の形の文字列・ツールの結果を含む見本で） | 同じチャンクの 2 回目が `duplicate`。重なったチャンクが `trimmed` で、重なりの無い残りだけが置かれる。会話ログが変わると 0 から受ける。33 個目の ID で最も古い ID が落ち、新しい ID が受けられる。落とした ID の続き（`offset` > 0）が 409 にならずに受けられる | 「欠落範囲」のマーカーで本文の無いインデックスができ位置が進む。位置が後なら 409 `offset_gap`。長さか SHA-256 の違いで 400。conductor のメタデータで 400。インデックスに本文から作った値が無い |
+| `messagesCreate` | チャンクが保存され、次のオフセットが進む。保存した本文が送ったバイト列と同じ（秘密の形の文字列・ツールの結果を含む見本で） | 同じチャンクの 2 回目が `duplicate`。重なったチャンクが `trimmed` で、重なりの無い残りだけが置かれる。会話ログが変わると 0 から受ける。33 個目の ID で最も古い ID が落ち、新しい ID が受けられる。落とした ID の続き（`offset` > 0）が 409 にならずに受けられる | 「欠落範囲」のマーカーで本文の無いインデックスができ位置が進む。位置が後なら 409 `offset_gap`。長さか SHA-256 の違いで 400。conductor のメタデータで 400。インデックスに本文から作った値が無い |
 | `uploadsCreate` | 署名つき URL が大きさと SHA-256 を条件に持つ | — | 1 MB 以下のチャンクでは拒む |
 
 ## 定期ジョブ
@@ -503,7 +503,7 @@ nd ランタイムの要求は、変化が無くても 1 回ごとに操作の�
 | 同時に走りうる処理 | 共有する資源 | 排他の取り方 | 冪等性と中断からの再開 |
 | --- | --- | --- | --- |
 | 前の回が終わる前の次の回 | 同じマシンの行とオブジェクト | 取らない。消す処理は何度行っても同じ結果になる | フラグは残りが無いときだけ消すので、消し残らない |
-| 削除処理と nd ランタイムの要求 | 登録を解除したマシンの行 | 登録を解除したマシンの要求は 2 の行で 401 になり、何も書かない | 無し |
+| 削除処理と nd ランタイムのリクエスト | 登録を解除したマシンの行 | 登録を解除したマシンの要求は 2 の行で 401 になり、何も書かない | 無し |
 
 ### ログと記録の出力
 
@@ -540,13 +540,13 @@ nd ランタイムの要求は、変化が無くても 1 回ごとに操作の�
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
 | `main` | `apps/nd-runtime/src/main.ts` | 新設 | `(argv: readonly string[], env: NodeJS.ProcessEnv) => Promise<number>` | `setup`・`grant`・`init`・`register`・`run`・`--version` を振り分け、終了コードを返す |
-| `setupPlan` | `src/setup.ts` | 新設 | `(platform: NodeJS.Platform, user: string, paths: SetupPaths) => readonly SetupStep[]` | OS ごとに作るもの（OS ユーザー・グループ・ディレクトリと権限・常駐の設定）を並べる。副作用を持たない |
-| `setupCommand` | 同上 | 新設 | `(opts: { user: string; yes: boolean }, io: Io) => Promise<number>` | root で動いていることを確かめ、`setupPlan` を表示し、確かめを受けてから順に行う。済んだ手順は飛ばす |
+| `setupPlan` | `src/setup.ts` | 新設 | `(platform: NodeJS.Platform, user: string, paths: SetupPaths) => readonly SetupStep[]` | OS ごとに作るもの（OS ユーザー・グループ・ディレクトリと権限・常駐サービスの設定）を並べる。副作用を持たない |
+| `setupCommand` | 同上 | 新設 | `(opts: { user: string; yes: boolean }, io: Io) => Promise<number>` | root で動いていることを確かめ、`setupPlan` を表示し、確認を受けてから順に行う。完了済みのステップは飛ばす |
 | `aclCommands` | `src/grant.ts` | 新設 | `(platform: NodeJS.Platform, home: string, revoke: boolean) => readonly string[][]` | ホームと `~/.claude` に通るだけ、`~/.claude/projects/` に読むだけと継ぐ既定の ACL を与える（取り除く）コマンドを並べる。副作用を持たない |
-| `grantCommand` | 同上 | 新設 | `(opts: { revoke: boolean; yes: boolean }, io: Io) => Promise<number>` | root でないことを確かめ、`aclCommands` を表示し、確かめを受けてから打つ |
+| `grantCommand` | 同上 | 新設 | `(opts: { revoke: boolean; yes: boolean }, io: Io) => Promise<number>` | root でないことを確かめ、`aclCommands` を表示し、確認を受けてから打つ |
 | `stateDir` | `src/state.ts` | 新設 | `(platform: NodeJS.Platform) => string` | Linux は `/var/lib/nd-runtime/`、macOS は `/Library/Application Support/nd-runtime/` |
 | `readState` | 同上 | 新設 | `(dir: string) => Promise<RuntimeState \| null>` | `state.json` を読み、形が違えば `null` |
-| `writeState` | 同上 | 新設 | `(dir: string, state: RuntimeState) => Promise<void>` | 一時のファイルへ 0600 で書いて名前を替える |
+| `writeState` | 同上 | 新設 | `(dir: string, state: RuntimeState) => Promise<void>` | 一時ファイルへ 0600 で書いてリネームする |
 | `acquireLock` | 同上 | 新設 | `(dir: string) => Promise<() => Promise<void>>` | `lock` を排他で作り、解く関数を返す。取れなければ投げる |
 | `initCommand` | `src/keys.ts` | 新設 | `(dir: string, opts: { newKey: boolean }, out: Writable) => Promise<number>` | P-256 のキーペアを作って `state.json` に置き、フィンガープリントを出す |
 | `registerCommand` | `src/register.ts` | 新設 | `(dir: string, opts: { api: string }, io: Io) => Promise<number>` | 接続先を表示して確かめを受け、標準入力の token を受け、最初のハートビートを送る |
@@ -556,42 +556,42 @@ nd ランタイムの要求は、変化が無くても 1 回ごとに操作の�
 | `sendSigned` | `src/client.ts` | 新設 | `(route: MachineRoute, body: unknown, ctx: ClientContext) => Promise<SendResult>` | 送る時刻をファイルへ書いてから proof を付けて送り、応答の nonce と token と `request_interval_seconds` を状態へ書く |
 | `putUpload` | 同上 | 新設 | `(url: string, bytes: Uint8Array, sha256: string) => Promise<void>` | 署名つき URL へバイト列をそのまま PUT する。リダイレクトを追わない |
 | `listOrganizerSessions` | `src/sessions.ts` | 新設 | `(relayDir: string) => Promise<readonly SessionNotice[]>` | `sessions/*.json` を読み、形式の合うセッションファイルを返す（役割が `organizer` のものに絞るのは呼ぶ側） |
-| `checkTranscriptPath` | 同上 | 新設 | `(path: string, home: string) => Promise<{ ok: true; fileId: string } \| { ok: false; reason: string }>` | 実のパスが `<home>/.claude/projects/` の下の `.jsonl` で、リンクでない通常のファイルかを確かめ、ファイルの ID の前半（パスの SHA-256 の先頭 16 字）を返す。世代の番号をつなぐのは呼ぶ側 |
+| `checkTranscriptPath` | 同上 | 新設 | `(path: string, home: string) => Promise<{ ok: true; fileId: string } \| { ok: false; reason: string }>` | 実パス（realpath）が `<home>/.claude/projects/` の下の `.jsonl` で、リンクでない通常のファイルかを確かめ、ファイルの ID の前半（パスの SHA-256 の先頭 16 字）を返す。世代の番号をつなぐのは呼ぶ側 |
 | `readChunk` | `src/tail.ts` | 新設 | `(path: string, offset: number, maxBytes: number) => Promise<{ bytes: Uint8Array; truncatedFile: boolean } \| null>` | `O_NOFOLLOW` で開き、`offset` から読み、最後の改行までのバイト列を返す。改行が無ければ `null`。ファイルが `offset` より短ければ `truncatedFile` |
 | `watchFiles` | 同上 | 新設 | `(paths: readonly string[], onChange: () => void) => () => void` | `fs.watch` の通知と、1 秒ごとの大きさの確かめで変化を通知する |
 | `bundle` | `scripts/bundle.ts` | 新設 | `() => Promise<void>` | esbuild で `src/main.ts` を `dist/nd-runtime.mjs` にバンドルする（Node.js 24 の ESM） |
 
 - `runCommand`
-  - 副作用: 共有ディレクトリの `sessions/` と、そこに載った会話ログを読む。どこにも書かない（状態のディレクトリを除く）。API と、API が返した署名つき URL へだけ HTTPS で送る
+  - 副作用: 共有ディレクトリの `sessions/` と、そこに載った会話ログを読む。どこにも書かない（状態ディレクトリを除く）。API と、API が返した署名つき URL へだけ HTTPS で送る
 - `sendSigned`
-  - 事後条件: 応答の 2xx の後は、状態のサーバーの nonce と token（差し替えたら新しい値）と送った位置とリクエストの間隔が、応答の値になっている。ほかの応答では送った位置を進めず、リクエストの間隔は最後に受けた値のままにする
+  - 事後条件: 応答の 2xx の後は、状態のサーバーの nonce と token（差し替えたら新しい値）と送信済みのオフセットとリクエストの間隔が、応答の値になっている。ほかの応答では送信済みのオフセットを進めず、リクエストの間隔は最後に受けた値のままにする
 
 決めたことと理由:
 
-- 状態のファイルは `state.json`（接続先・マシンの ID・token・キー・サーバーの nonce・会話ログの ID ごとの送った位置）、`send-at`（次に送る要求の時刻）、`lock` の 3 つにする。`send-at` を別のファイルにするのは、送るたびに書くので、キーを含む `state.json` を書き直す回数を減らすためである
+- 状態ファイルは `state.json`（接続先・マシンの ID・token・キー・サーバーの nonce・会話ログの ID ごとの送信済みのオフセット）、`send-at`（次に送る要求の時刻）、`lock` の 3 つにする。`send-at` を別のファイルにするのは、送るたびに書くので、キーを含む `state.json` を書き直す回数を減らすためである
 - リクエストの間隔は、サーバーの応答の `request_interval_seconds` に従う（設計書の決定 11）。起動の後にまだ受けていなければ 2 秒、2 秒より短い値と読めない値も 2 秒として扱う。間隔はメモリに持ち、起動のたびに 2 秒から始める
-- 送った位置は、サーバーの応答の `next_offset` で進める。nd ランタイム自身の数えより、サーバーの値を正とする（決定 12）
+- 送信済みのオフセットは、サーバーの応答の `next_offset` で進める。nd ランタイム自身の数えより、サーバーの値を正とする（決定 12）
 - 1 回に読むチャンクの上限は 1 MB にし、それを超えるチャンク（1 行が 1 MB を超えるときを含む）は `local_message_uploads.create` と `putUpload` を通す。そのときのチャンクの上限は 64 MB にし、それより大きい 1 行は、その行の終わりまでを 1 つのチャンクにする（中身を切らない）
-- 共有ディレクトリ（`sessions/` と `in/` を含む親のディレクトリ。NDF の `NDF_RELAY_EXPORT_DIR` が指す場所と同じ。remote.md の「NDF に足す契約」）は、`setup` が状態のファイルに書いた値から読む
+- 共有ディレクトリ（`sessions/` と `in/` を含む親のディレクトリ。NDF の `NDF_RELAY_EXPORT_DIR` が指す場所と同じ。remote.md の「NDF に足す契約」）は、`setup` が状態ファイルに書いた値から読む
 
 ### 異常系の処理
 
 | 関数 | 失敗 | 原因 | 検出する場所 | 扱い | 利用者に見える出力と終了コード | 後始末と再実行の可否 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `setupCommand` | root でない | `sudo` を付けていない | 起動の時 | 止める | 「管理者の権限で打ってください」。終了コード 2 | `sudo` を付けて打つ |
-| `setupCommand` | 手順の途中で失敗 | OS のコマンドの失敗 | 子のプロセスの終了コード | 止める（済んだ手順は残し、何を済ませたかを出す） | 失敗した手順とコマンドの出力。終了コード 1 | 直して打ち直す（済んだ手順は飛ばす） |
+| `setupCommand` | 手順の途中で失敗 | OS のコマンドの失敗 | 子プロセスの終了コード | 止める（完了済みのステップは残し、何を済ませたかを出す） | 失敗した手順とコマンドの出力。終了コード 1 | 直して打ち直す（完了済みのステップは飛ばす） |
 | `grantCommand` | root で動いている | `sudo` を付けた | 起動の時 | 止める | 「自分の OS ユーザーで打ってください」。終了コード 2 | 付けずに打つ |
-| `grantCommand` | ACL を使えないファイルシステム | `setfacl` の失敗 | 子のプロセスの終了コード | 止める | コマンドの出力。終了コード 1 | 設置の文書の対処を見る |
+| `grantCommand` | ACL を使えないファイルシステム | `setfacl` の失敗 | 子プロセスの終了コード | 止める | コマンドの出力。終了コード 1 | 設置の文書の対処を見る |
 | `initCommand` | すでにキーがある | 2 回目の `init` | `readState` | 止める（`--new-key` なら作り直す） | 「すでにキーがあります」と今のフィンガープリント。終了コード 1 | `--new-key` で作り直す |
 | `registerCommand` | token の形が違う | 写し間違い | `machineToken` の検査 | 止める | 「登録の token の形が違います」。終了コード 2 | 画面で登録し直す |
 | `registerCommand` | 401 | フィンガープリントの違い・登録解除 | `sendSigned` | 止める | 401 の理由と、画面で登録し直す案内。終了コード 1 | 同上 |
 | `runCommand` | ロックを取れない | 別の `run` が動いている | `acquireLock` | 止める | ログに「別の nd ランタイムが動いています」。終了コード 1 | 片方を止める |
 | `runCommand` | 役割が `organizer` のセッションファイルが無い | `ndf relay run` の外で起動している | `listOrganizerSessions` | 既定値で続ける（ハートビートだけ送り、`no_organizer` を真にする） | R2 のセクションに起動の仕方が出る | セッションファイルが現れたら読み始める |
-| `checkTranscriptPath` | 範囲の外・リンク・`.jsonl` でない | セッションファイルの誤りか、細工 | 実のパスの照合 | 既定値で続ける（そのラッパーを読まない） | ログに理由の種類だけ。ハートビートで件数を送り、チームの操作の記録に残る | 無し |
+| `checkTranscriptPath` | 範囲の外・リンク・`.jsonl` でない | セッションファイルの誤りか、細工 | 実パス（realpath）の照合 | 既定値で続ける（そのラッパーを読まない） | ログに理由の種類だけ。ハートビートで件数を送り、チームの操作の記録に残る | 無し |
 | `readChunk` | 読めない（権限） | `grant` をしていない | `open` の `EACCES` | 既定値で続ける（そのラッパーを読まない） | ハートビートで伝え、R2 のセクションに `grant` の案内が出る | `grant` を打つ |
-| `readChunk` | ファイルが送った位置より短い・消えた・置き換わった | Claude Code が古い会話ログを消した・書き直した | `truncatedFile`・`open` の `ENOENT`・inode の変化 | 既定値で続ける（読めない範囲の「欠落範囲」のマーカーを送り、残りがあれば世代を進めた新しいファイルの ID として 0 から読む） | R17 に「この間の会話は手元に残っていません」 | 自動 |
+| `readChunk` | ファイルが送信済みのオフセットより短い・消えた・置き換わった | Claude Code が古い会話ログを消した・書き直した | `truncatedFile`・`open` の `ENOENT`・inode の変化 | 既定値で続ける（読めない範囲の「欠落範囲」のマーカーを送り、残りがあれば世代を進めた新しいファイルの ID として 0 から読む） | R17 に「この間の会話は手元に残っていません」 | 自動 |
 | `sendSigned` | 409 `offset_gap` の位置がもう読めない | 会話ログが消えた後の送り直し | `readChunk` の結果 | 既定値で続ける（応答の位置から読める位置までの「欠落範囲」のマーカーを送る） | 同上 | 自動 |
-| `sendSigned` | つながらない・5xx | API の障害 | `fetch` | 再試行（送った位置を進めず、最後に受けたリクエストの間隔を倍にして 60 秒まで延ばす） | ログに 1 分に 1 回まで | 自動 |
+| `sendSigned` | つながらない・5xx | API の障害 | `fetch` | 再試行（送信済みのオフセットを進めず、最後に受けたリクエストの間隔を倍にして 60 秒まで延ばす） | ログに 1 分に 1 回まで | 自動 |
 | `sendSigned` | 409 `offset_gap` | 位置の食い違い | 応答 | 既定値で続ける（応答の `next_offset` から読み直す） | 無し | 自動 |
 | `sendSigned` | 401 `use_dpop_nonce` | サーバーの nonce が古い | 応答 | 再試行（`DPoP-Nonce` の値で作り直し、間隔の後に送る） | 無し | 自動 |
 | `sendSigned` | 401 `machine_suspended`・`machine_deleted`・`unauthorized` | 止めた・登録解除・token の誤り | 応答 | 止める | ログに理由と「画面で登録し直してください」。終了コード 3 | キーを作り直して登録し直す |
@@ -600,9 +600,9 @@ nd ランタイムの要求は、変化が無くても 1 回ごとに操作の�
 | `sendSigned` | 409 `token_conflict`・応答を受けられない | 並行の要求・応答の喪失 | 応答 | 再試行（machine.md の決定 163 の待ちの時間の後、同じ token で） | 無し | 自動 |
 | `putUpload` | PUT の失敗・期限 | S3 の障害・5 分を過ぎた | 応答 | 再試行（アップロード先を取り直す） | 無し | 自動 |
 
-終了コードは、0 が正常、1 が手元で直せる失敗、2 が入力の形の誤り、3 が登録し直しの要る状態とする。常駐のサービスの設定は、終了コード 3 のときに再起動しないようにする。Linux の systemd では `RestartPreventExitStatus=3` を書く。macOS の launchd は終了コードで再起動を分けられないので、次のように組み合わせる。
+終了コードは、0 が正常、1 が手元で直せる失敗、2 が入力の形の誤り、3 が登録し直しの要る状態とする。常駐サービスの設定は、終了コード 3 のときに再起動しないようにする。Linux の systemd では `RestartPreventExitStatus=3` を書く。macOS の launchd は終了コードで再起動を分けられないので、次のように組み合わせる。
 
-- nd ランタイムは、終了コード 3 で終わる前に、状態のディレクトリに「登録し直しが要る」ことを示すフラグファイルを書く
+- nd ランタイムは、終了コード 3 で終わる前に、状態ディレクトリに「登録し直しが要る」ことを示すフラグファイルを書く
 - launchd の設定は `KeepAlive` の `SuccessfulExit` を `false` にする（0 以外で終わったときだけ起こし直す）
 - `run` は起動したときにフラグファイルがあれば、何も送らずに終了コード 0 で終わる。launchd はそれ以上起こし直さない
 - フラグファイルは、`register` が登録を終えたときに消す
@@ -611,11 +611,11 @@ nd ランタイムの要求は、変化が無くても 1 回ごとに操作の�
 
 | 関数 | 条件の組み合わせ | 結果 |
 | --- | --- | --- |
-| `nextSend` | 前の要求からリクエストの間隔（2 秒か 15 秒）が過ぎていない | `wait`（`atMs` は前の要求の時刻 + リクエストの間隔） |
+| `nextSend` | 前のリクエストからリクエストの間隔（2 秒か 15 秒）が過ぎていない | `wait`（`atMs` は前のリクエストの時刻 + リクエストの間隔） |
 | `nextSend` | 前のハートビートから 60 秒を過ぎた | `heartbeat` |
 | `nextSend` | 60 秒を過ぎておらず、送っていないバイト列がある | `chunk` |
 | `nextSend` | どちらも無い | `wait`（#400 が入力の読み取りを足す） |
-| `checkTranscriptPath` | 実のパスが `<home>/.claude/projects/` の下・拡張子 `.jsonl`・通常のファイル・`lstat` でリンクでない | 通す |
+| `checkTranscriptPath` | 実パス（realpath）が `<home>/.claude/projects/` の下・拡張子 `.jsonl`・通常のファイル・`lstat` でリンクでない | 通す |
 | `checkTranscriptPath` | 上のどれかに外れる | 通さない（理由の種類を返す） |
 | `readChunk` | 読んだ範囲に改行が無い | `null`（行の途中なので次の変化を待つ） |
 
@@ -640,7 +640,7 @@ nd ランタイムの要求は、変化が無くても 1 回ごとに操作の�
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
-| `setupPlan` | Linux と macOS で、OS ユーザー・グループ・2770 のディレクトリ・0700 の状態のディレクトリ・常駐の設定が並ぶ | 済んだ手順を飛ばす | 対応しない OS で投げる |
+| `setupPlan` | Linux と macOS で、OS ユーザー・グループ・2770 のディレクトリ・0700 の状態ディレクトリ・常駐サービスの設定が並ぶ | 完了済みのステップを飛ばす | 対応しない OS で投げる |
 | `aclCommands` | Linux は `setfacl`、macOS は `chmod +a` で、ホームと `~/.claude` に通るだけ、`~/.claude/projects/` に読むだけと継ぐ ACL | `revoke` で登録を解除するコマンド | `~/.claude` の全体や書く権限を与えるコマンドを並べない |
 | `writeState` | 書いたファイルが 0600 | — | 書けない場所で投げる |
 | `acquireLock` | 取れて解ける | プロセスの無い古いロックを取り直す | 動いているプロセスのロックで投げる |

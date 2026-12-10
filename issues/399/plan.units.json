@@ -6,7 +6,7 @@
   "tasks": [
     {
       "id": "T1",
-      "title": "今の委任の判定を退行テストで縛る",
+      "title": "今の委任の判定をリグレッションテストで縛る",
       "files": [
         "packages/core/test/authorize.test.ts"
       ],
@@ -65,7 +65,7 @@
     },
     {
       "id": "T4",
-      "title": "DPoP の proof を作り、要求を判定の表の順に照合する",
+      "title": "DPoP の proof を作り、要求を判定テーブルの順に照合する",
       "files": [
         "packages/core/package.json",
         "packages/core/src/auth/dpop.ts",
@@ -271,7 +271,7 @@
     },
     {
       "id": "T14",
-      "title": "画面の会話ログのパーサーでチャンクを表示単位へ写す",
+      "title": "画面の会話ログのパーサーでチャンクを表示単位へ変換する",
       "files": [
         "apps/web/src/transcript/read-chunk.ts",
         "apps/web/test/transcript.test.ts"
@@ -284,7 +284,7 @@
     },
     {
       "id": "T15",
-      "title": "表 local・本文の S3・エンドポイント machine の経路・定期ジョブ・配布物をスタックに足す",
+      "title": "テーブル `local`・本文の S3・エンドポイント machine の経路・定期ジョブ・配布物をスタックに足す",
       "files": [
         "infra/lib/api-routes.ts",
         "infra/lib/app-stack.ts",
@@ -371,7 +371,7 @@
   ],
   "units": [
     {
-      "name": "今の振る舞いの退行テスト",
+      "name": "今の振る舞いのリグレッションテスト",
       "tasks": [
         "T1"
       ],
@@ -405,8 +405,8 @@
       ],
       "after": [
         {
-          "unit": "今の振る舞いの退行テスト",
-          "reason": "同じ authorize.test.ts を触り、範囲が空でない委任の今の判定を退行テストで縛った後に判定を足す"
+          "unit": "今の振る舞いのリグレッションテスト",
+          "reason": "同じ authorize.test.ts を触り、範囲が空でない委任の今の判定をリグレッションテストで縛った後に判定を足す"
         },
         {
           "unit": "形の正本",
@@ -482,7 +482,7 @@
       "after": [
         {
           "unit": "形の正本",
-          "reason": "表 local のインデックス purge-pending と行のキーを使う"
+          "reason": "テーブル `local` のインデックス purge-pending と行のキーを使う"
         }
       ]
     },
@@ -514,7 +514,7 @@
         },
         {
           "unit": "nd ランタイムの設置",
-          "reason": "同じ main.ts と状態のファイルを使う"
+          "reason": "同じ main.ts と状態ファイルを使う"
         }
       ]
     },
@@ -545,7 +545,7 @@
       "after": [
         {
           "unit": "形の正本",
-          "reason": "表 local の定義とエンドポイント machine の経路の生成物を読む"
+          "reason": "テーブル `local` の定義とエンドポイント machine のルートの生成物を読む"
         },
         {
           "unit": "定期ジョブ",
