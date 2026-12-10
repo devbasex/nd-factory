@@ -816,7 +816,7 @@ Swift のヘルパー（`helpers/se-helper.swift`）は、標準入出力だけ�
 | `ConversationFlow` | `apps/web/src/screens/conversation.tsx` | 新設 | `(props: { rows: readonly FlowRow[]; now: number }) => JSX.Element` | 会話の項目を書いた順に並べる。畳める項目を畳んで出す |
 | `Conversation` | 同上 | 変更 | 変えない | 責務を移す: 会話の流れの描画を `ConversationFlow` に任せ、送る操作・取り下げる操作と入力欄だけを持つ |
 | `LocalSession` | `apps/web/src/screens/local-session.tsx` | 新設 | `(props: { client: RouteClient<"R17">; io: ScreenIo; machineId: string; sessionId: string }) => JSX.Element` | R17。端末のキャッシュを先に出し、2 秒ごとに `local_messages.list` を読み、チャンクを `appendChunk`・`toDisplayUnits` で写して足す。「欠落範囲」のマーカーは「この間の会話は手元に残っていません」の 1 行として出す。「最後に受けた時刻」と、マシンのハートビートが途絶えたときの「つながっていません」と、その表示が手元の Claude Code が止まったことを示さない旨を出す |
-| `useForegroundPolling` | 同上 | 新設 | `(read: () => Promise<void>, intervalMs: number) => { lastReadAt: number \| null; online: boolean }` | ページがフォアグラウンドにある間だけ間隔ごとに読み、バックグラウンドに回ったら止める |
+| `useForegroundPolling` | 同上 | 新設 | `(read: () => Promise<void>, intervalMs: number) => { lastReadAt: number \| null; online: boolean }` | `document.visibilityState` が `visible` の間だけ間隔ごとに読む。`visibilitychange` で `hidden` になったらタイマーを止め、`visible` に戻ったらすぐ 1 回読んでから間隔の読み出しを再開する。マウントのときに `visible` ならすぐ 1 回読む。ウィンドウのフォーカス（`focus`・`blur`）は見ない（設計書の決定 11） |
 | `LocalMachinesSection` | `apps/web/src/screens/organizers.tsx` | 新設 | `(props: { client: RouteClient<"R2">; io: ScreenIo }) => JSX.Element` | R2 の「手元のマシン」のセクション。自分のマシンごとの見出し（オンラインかを示す点）と、オーガナイザーの行を出す。行の名前はラッパーの名前、無ければ端末のキャッシュのチャンクから `lastHumanUtterance` で出した文、それも無ければ起動の時刻 |
 | `LocalMachinesSettings` | `apps/web/src/screens/me.tsx` | 新設 | `(props: { client: RouteClient<"R14">; io: ScreenIo }) => JSX.Element` | R14 の「手元のマシン」のセクション。自分のマシンの一覧（名前・点・最後のハートビート・キーの保存先）・登録のダイアログを開くボタン・登録解除の確認を出す。キーの保存先が `file` なら理由の候補を添える |
 | `RegisterMachineDialog` | 同上 | 新設 | `(props: { client: RouteClient<"R14">; downloads: readonly Download[]; onClose: () => void }) => JSX.Element` | 登録の 3 ステップ（中身は設計書の「入出力のコントラクト」の画面の表の R14 の行）を順に出し、token を 1 度だけ出す |
@@ -847,7 +847,7 @@ Swift のヘルパー（`helpers/se-helper.swift`）は、標準入出力だけ�
 | 新設する関数 | 確かめた既存の部品 | 確かめた手段 | 結果 |
 | --- | --- | --- | --- |
 | `ConversationFlow` | `Conversation`（`apps/web/src/screens/conversation.tsx`） | ファイルを読んだ | 流れの描画を切り出して使う |
-| `useForegroundPolling` | `visible-reload.ts`・`read.ts`（`apps/web/src/screens/shared/`） | `ls apps/web/src/screens/shared` | フォアグラウンドに戻ったときの読み直しは `visible-reload.ts` を使い、間隔の読み出しだけを足す（未確認: `visible-reload.ts` の中身を読んでいない。実装で合わなければ自分で書く） |
+| `useForegroundPolling` | `useVisibleReload`（`apps/web/src/screens/shared/visible-reload.ts`） | ファイルを読んだ | 使わない。`useVisibleReload` はそろえ方の間隔のタイマーの中で `visibilityState` を見るだけで、`visible` に戻ったときにすぐ読まず、隠れている間もタイマーが動く。`useForegroundPolling` は `visibilitychange` を受けて止め・再開する |
 | `LocalSession`・`LocalMachinesSection` | 端末のキャッシュ（`apps/web/src/offline/cache-store.ts`）と `read-state.tsx` | `ls apps/web/src/offline`・`ls apps/web/src/screens/shared` | 使う（写しの種類を足すだけ） |
 | `LocalMachinesSettings`・`RegisterMachineDialog` | `execution.tsx` の今の手元のマシンの一覧の状態の表示（`MACHINE_STATES`）・`settings-parts.tsx`・`form.ts` | `ls apps/web/src/screens`・`ls apps/web/src/screens/shared`・`execution.tsx` を読んだ | 状態の表示は `execution.tsx` から `me.tsx` へ移して使う。ほかは使う |
 
@@ -856,7 +856,7 @@ Swift のヘルパー（`helpers/se-helper.swift`）は、標準入出力だけ�
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
 | `ConversationFlow` | 書いた順に並ぶ。畳んだ項目を開くと会話ログのとおりに出る | — | — |
-| `useForegroundPolling` | フォアグラウンドで 2 秒ごとに読む | バックグラウンドに回ると止まり、戻ると読み直す | 読み出しの失敗で止まらない |
+| `useForegroundPolling` | `visible` の間は 2 秒ごとに読む。マウントのときに `visible` ならすぐ 1 回読む | `visibilitychange` で `hidden` にすると、その後の間隔で読まない（フェイクのタイマーで 10 秒進めても 0 回）。`visible` に戻すと、間隔を待たずにすぐ 1 回読み、その後 2 秒ごとに戻る。マウントのときに `hidden` なら読まない。`blur` だけでは止まらない | 読み出しの失敗で止まらない。アンマウントでタイマーとリスナーを外す |
 | `LocalSession`（e2e `apps/web/e2e/local-machines.spec.ts`） | 開いている間に足したチャンクが、再読み込みなしで末尾に出る | 50 チャンクを超える分がカーソルで続けて出る。複数のチャンクに分かれた 1 行が 1 行で出る | 登録を解除した後は「見つかりません」。ハートビートが途絶えたマシンで「つながっていません」と添え書きが出る |
 | `LocalMachinesSettings`・`RegisterMachineDialog`（`apps/web/test/me-screen.test.tsx`） | 3 つの手順が順に出る。閉じると token が消える。一覧にキーの保存先が出る | キーの保存先が `file` で理由の候補が出る | 配布物の値が無いと手順 (1) を出さない |
 | `LocalMachinesSection` | 自分のマシンとオーガナイザーの行が出て、行から R17 を開く。名前がラッパーの名前、無ければ最後の人の発言 | 自分のマシンが無ければセクションを出さない | — |

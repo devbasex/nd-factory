@@ -161,10 +161,10 @@
 
 ### Task 16: R17 で手元の会話を開き、2 秒ごとに読んで末尾に足す
 
-- **対象ファイル:** `apps/web/scripts/build-route-operations.ts`、`apps/web/src/routes/route-table.ts`、`apps/web/src/routes/route-operations.generated.ts`、`apps/web/src/routes/router.tsx`、`apps/web/src/app/compose.ts`、`apps/web/src/screens/conversation.tsx`、`apps/web/src/screens/local-session.tsx`、`apps/web/src/offline/snapshot-kinds.ts`、`apps/web/src/i18n/ja.json`、`apps/web/src/i18n/en.json`、`apps/web/test/route-table.test.ts`、`apps/web/e2e/routes.spec.ts`、`apps/web/e2e/local-machines.spec.ts`
+- **対象ファイル:** `apps/web/scripts/build-route-operations.ts`、`apps/web/src/routes/route-table.ts`、`apps/web/src/routes/route-operations.generated.ts`、`apps/web/src/routes/router.tsx`、`apps/web/src/app/compose.ts`、`apps/web/src/screens/conversation.tsx`、`apps/web/src/screens/local-session.tsx`、`apps/web/src/offline/snapshot-kinds.ts`、`apps/web/src/i18n/ja.json`、`apps/web/src/i18n/en.json`、`apps/web/test/route-table.test.ts`、`apps/web/test/foreground-polling.test.tsx`、`apps/web/e2e/routes.spec.ts`、`apps/web/e2e/local-machines.spec.ts`
 - **変更内容:** 最初の手順で、今のテストを通したまま `Conversation` から `ConversationFlow` を切り出す。その後に R17 の行・`LocalSession`・`useForegroundPolling`・写しの種類 2 つ・文言を足し、ルートの本数を 17 にする
 - **満たす受け入れ条件:** 399:3、399:4、399:9
-- **進め方:** 先に、開いている間に足したチャンクが再読み込みなしで末尾に出ること・50 チャンクを超える分が続けて出ること・複数のチャンクに分かれた 1 行が 1 行で出ること・「欠落範囲」のマーカーが「この間の会話は手元に残っていません」と出ること・ハートビートが途絶えたマシンで「つながっていません」と添え書きが出ること・バックグラウンドで読み出しが止まること・登録を解除した後は「見つかりません」、の e2e と、ルートの表が 17 本で生成物と一致することの失敗するテストを書く → 実装して通す → `npm run check` と `npm run e2e` を通す → 整理
+- **進め方:** 先に、開いている間に足したチャンクが再読み込みなしで末尾に出ること・50 チャンクを超える分が続けて出ること・複数のチャンクに分かれた 1 行が 1 行で出ること・「欠落範囲」のマーカーが「この間の会話は手元に残っていません」と出ること・ハートビートが途絶えたマシンで「つながっていません」と添え書きが出ること・登録を解除した後は「見つかりません」、の e2e と、`useForegroundPolling` が `visibilityState` の `hidden` で読み出しを止め、`visible` に戻るとすぐ 1 回読んで 2 秒ごとに戻り、`blur` だけでは止まらないことの単体テスト（フェイクのタイマー）と、ルートの表が 17 本で生成物と一致することの失敗するテストを書く → 実装して通す → `npm run check` と `npm run e2e` を通す → 整理
 
 ### Task 17: R14 でマシンを登録して登録解除し、R2 に自分のマシンとオーガナイザーの行を出し、R11 のダミーの一覧を外す
 

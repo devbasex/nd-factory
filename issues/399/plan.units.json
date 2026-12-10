@@ -338,6 +338,7 @@
         "apps/web/src/i18n/ja.json",
         "apps/web/src/i18n/en.json",
         "apps/web/test/route-table.test.ts",
+        "apps/web/test/foreground-polling.test.tsx",
         "apps/web/e2e/routes.spec.ts",
         "apps/web/e2e/local-machines.spec.ts"
       ],
