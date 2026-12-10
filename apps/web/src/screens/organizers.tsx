@@ -40,7 +40,7 @@ type ProjectRow = ListRow<"projects.list">;
 type TeamRow = ListRow<"teams.list">;
 
 // 区画ごとに実際のデータを読むかの印。local は手元の会話の区画、service はサービスのオーガナイザーの区画
-export type SectionReads = { local: boolean; service: boolean };
+type SectionReads = { local: boolean; service: boolean };
 
 // 画面のコードが持つ区画の印。手元の会話の区画は #399 が、サービスの区画は #10 が「読む」に替える（#4 の決定 10）
 const SECTION_READS: SectionReads = { local: false, service: false };
@@ -61,7 +61,7 @@ export function firstTeamDialogOpen(teams: readonly { team_id: string }[] | null
   return teams !== null && teams.length === 0;
 }
 
-export type OrganizerSections = { stopped: OrganizerRow[]; running: OrganizerRow[]; ended: OrganizerRow[] };
+type OrganizerSections = { stopped: OrganizerRow[]; running: OrganizerRow[]; ended: OrganizerRow[] };
 
 const lastAt = (o: OrganizerRow) => (o.last_message === null ? 0 : Date.parse(o.last_message.at));
 const byLastDesc = (a: OrganizerRow, b: OrganizerRow) => lastAt(b) - lastAt(a);
