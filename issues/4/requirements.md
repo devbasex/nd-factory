@@ -33,7 +33,7 @@
 | 骨組みの HTTP エンドポイントと呼び手が残っている | `PUT /v1/users` が [users-handler.ts](../../apps/api/src/users-handler.ts)・[users-api.ts](../../packages/contracts/src/users-api.ts)・[app-stack.ts](../../infra/lib/app-stack.ts) の 154 行のルート・[users-client.ts](../../apps/web/src/users-client.ts) にある |
 | ログインをつなぐ照合が未実装 | [詳細設計](../../docs/design/detail.md) の 77 行の `verifyLoginToLink` が「未実装。#4」 |
 | 画面 R14 のつなぐ候補は、GitHub を常に出す | [me.tsx](../../apps/web/src/screens/me.tsx) の 284 行が、決まった一覧（Google と GitHub）から、まだ結んでいない IdP を候補に出す。画面の設定の値に、サインインに出す IdP の一覧は無い（`git grep -n "idps" -- packages/contracts/src apps/web/src infra/lib` の当たりは、翻訳のファイルと R14 の部品だけ） |
-| GitHub を利用者プールの IdP として直に受けられない | この課題の設計の外部の調査（2026-12-01）で、GitHub の文書（ https://docs.github.com/en/apps/github-authentication-discovery-endpoints ）と、GitHub の OIDC の発見の文書の実際の応答を読んだ。GitHub は OAuth の流れで ID token を出さず、発見の文書はメールアドレスの属性と userInfo の端点を持たなかった（[設計書](./issue-4-design.md) の決定 7） |
+| GitHub を利用者プールの IdP として直に受けられない | この課題の設計の外部の調査（2026-12-01）で、GitHub の文書（ https://docs.github.com/en/apps/github-authentication-discovery-endpoints ）と、GitHub の OIDC の発見の文書の実際の応答を読んだ。GitHub は OAuth の流れで ID token を出さず、発見の文書はメールアドレスの属性と userInfo の端点を持たなかった（[設計書](design.md) の決定 7） |
 | ログインの連携の解除とサインアウトの横断の部品は入り、ハンドラーと画面は無い | [ログインの連携の解除とサインインを守る横断の部品の確定仕様](../../docs/specifications/login-unlink-and-session-guards.md) の「対象範囲」が、`logins.delete`・`sessions.create`・`sessions.delete`・`users.get` のハンドラー、連携の解除で使う Cognito を呼ぶアダプター、画面 R1・R14 の扱いを #4 の実装に残している。同じ文書の不変条件 L2・L3・L6・L7 は、縛るテストを「#4 のハンドラーのテスト」「#4 の Cognito を呼ぶアダプターのテスト」としている |
 | チームの最後の持ち主の理由のコードは、設計にだけある | `git grep -n "last_owner" -- packages/contracts/src` の当たりが 0 件。理由のコード `last_owner` は [API の文書](../../docs/design/api.md) と、この課題の設計書の決定 5 にある。#262 は開いている |
 | 課題の本文にある `binding_epoch` と `signing_out`・`unlinked` が、今の設計に無い | `git grep -nE "binding_epoch\|signing_out" -- docs packages` の当たりが 0 件。ログインの連携の解除の今の設計は、[データの文書の解除の予約の行](../../docs/design/data.md#解除の予約の行) と「ログインの連携を解除する（`logins.delete`）」の行にある。解除の予約を取ってから Cognito を 3 回呼び、1 つのトランザクションで確定して予約を消す |
@@ -47,7 +47,7 @@
 - 個人で使う人を 1 人のチームとして扱う決定: [決定 2](../../docs/design/decisions.md)
 - 骨組みから置き換えるものと、前に要る課題: [開発の計画](../../docs/design-process/issue-24/plan.md#骨組みから置き換えるもの)
 - 設計 PR #84 が決めた、ログインをつなぐ流れと、連携を解除したログインの失効: マージ済み（[#84](https://github.com/devbasex/nd-factory/pull/84)）。認証の部品 `authenticate` は #78 でマージ済み（[#78](https://github.com/devbasex/nd-factory/pull/78)）
-- この課題の設計: [設計書](./issue-4-design.md) と [詳細設計書](./issue-4-design-detail.md)（2026-12-02 に [PR #320](https://github.com/devbasex/nd-factory/pull/320) でマージ。#86 の設計（PR #346）と #262 の設計（PR #321）が追記した）
+- この課題の設計: [設計書](design.md) と [詳細設計書](design-detail.md)（2026-12-02 に [PR #320](https://github.com/devbasex/nd-factory/pull/320) でマージ。#86 の設計（PR #346）と #262 の設計（PR #321）が追記した）
 - GitHub のサインインの仲介と、`db-users` の表: [GitHub のサインインの仲介の確定仕様](../../docs/specifications/github-signin-broker.md)（#86 の設計書は [PR #346](https://github.com/devbasex/nd-factory/pull/346) で入り、確定仕様化で [PR #371](https://github.com/devbasex/nd-factory/pull/371) が消した）
 - ログインの連携の解除・サインアウト・取り消しの行の直し: [ログインの連携の解除とサインインを守る横断の部品の確定仕様](../../docs/specifications/login-unlink-and-session-guards.md) と、全体の設計の文書（#106・#107・#108・#158 の設計書は [PR #377](https://github.com/devbasex/nd-factory/pull/377) で入り、確定仕様化で [PR #391](https://github.com/devbasex/nd-factory/pull/391) が消した）
 - この課題の前に入る課題: [開発計画](../../docs/development-plan.md) の作業 `users-teams` の行。先に要る作業は `github-idp`（#86）・`sessions-design`（#106・#107・#108・#158）・`items-design`（#111・#113・#151）・`teams-design`（#262）
@@ -155,7 +155,7 @@
 
 条件の中の `403`・`404`・`409` などの状態コードと理由のコードは、[API の文書](../../docs/design/api.md)の決まりに従う。I14・I15・I16 は、全体の設計の[不変条件](../../docs/design/overview.md#不変条件)の番号である。I14 は、画面で行える操作が API と MCP のツールにもあること、I15 は、日時を UTC で保存すること、I16 は、1 つの IdP のアカウントをちょうど 1 人の利用者に結ぶことを指す。「理由のコードを操作の定義に書く」と書いた 409 は、理由のコードの名前を設計で決め、スキーマの正本に書く（名前はこの課題の設計の決定 5 が決めた）。
 
-ただし、最後の持ち主の 409 の理由のコード `last_owner`（条件 33・34）だけは、スキーマの正本と翻訳のファイルへ足すのが #262 の実装で、この課題ではない（「含まない」の最後の行）。この課題の席のハンドラーは `last_owner` を返す。実装計画は、席のハンドラーを作る作業を、#262 の実装がマージされた後に置く（[設計書](./issue-4-design.md) の「影響と危険」）。
+ただし、最後の持ち主の 409 の理由のコード `last_owner`（条件 33・34）だけは、スキーマの正本と翻訳のファイルへ足すのが #262 の実装で、この課題ではない（「含まない」の最後の行）。この課題の席のハンドラーは `last_owner` を返す。実装計画は、席のハンドラーを作る作業を、#262 の実装がマージされた後に置く（[設計書](design.md) の「影響と危険」）。
 
 サインインとサインアウト（F1）:
 
@@ -372,7 +372,7 @@ API・MCP・画面の対応:
 - 個人で使う人の 1 人のチームを作る時点、招待の期限と照合の仕方、条件 15・31・33・34 の 409 の理由のコードの名前: この課題の設計（[PR #320](https://github.com/devbasex/nd-factory/pull/320) で 2026-12-02 に `develop` へマージ）の決定 1・2・5 が決めた。条件 33・34 の `last_owner` の判定の順は、#262 の設計（PR #321）の決定 3 が決めた
 - GitHub のログインを利用者プールで直に受けられないときの進め方: #86 の設計の決定 8（[PR #346](https://github.com/devbasex/nd-factory/pull/346) で `develop` へマージ）が、#86 を先に反映してこの課題を Google と GitHub の両方で閉じると決めた
 
-2026-12-09 に残っていた次の 3 件も、この課題の設計書（[issue-4-design.md](./issue-4-design.md)）が決めた。設計書は、設計承認ゲートで人の承認を受ける。
+2026-12-09 に残っていた次の 3 件も、この課題の設計書（[issue-4-design.md](design.md)）が決めた。設計書は、設計承認ゲートで人の承認を受ける。
 
 | 2026-12-09 に未決だったこと | 決めた所 | 決めたこと |
 | --- | --- | --- |

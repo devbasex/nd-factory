@@ -4,7 +4,7 @@
 
 ## 今の姿
 
-何が起きたか・目的・受け入れ条件は要求仕様書（[issue-4-requirements.md](./issue-4-requirements.md)。要求の正）にある。この文書は「どう作るか」と「なぜその作り方か」だけを書く。
+何が起きたか・目的・受け入れ条件は要求仕様書（[issue-4-requirements.md](requirements.md)。要求の正）にある。この文書は「どう作るか」と「なぜその作り方か」だけを書く。
 
 2026-12-09 の `develop`（`8200da5`）では、次のとおりだった。
 
@@ -23,7 +23,7 @@ graph TD
     G["GitHub の仲介・db-users<br/>#86 が作った"] -.-> A
 ```
 
-設計の側で決まっていることは、要求仕様書の「今の姿」が挙げる文書（[API](../../docs/design/api.md)・[データ](../../docs/design/data.md)・[画面](../../docs/design/screens.md)・[詳細設計](../../docs/design/detail.md)・[全体の設計の決定 2](../../docs/design/decisions.md)）にある。全体の設計の決定 2 は、この設計書の決定 2 とは別のものである。この設計はそれらを決め直さず、実装の形と、要求仕様書の「未決」の表がこの課題の設計へ渡した項目を決める。ファイルと関数の粒度は、この課題の詳細設計書（[issue-4-design-detail.md](./issue-4-design-detail.md)）にある。
+設計の側で決まっていることは、要求仕様書の「今の姿」が挙げる文書（[API](../../docs/design/api.md)・[データ](../../docs/design/data.md)・[画面](../../docs/design/screens.md)・[詳細設計](../../docs/design/detail.md)・[全体の設計の決定 2](../../docs/design/decisions.md)）にある。全体の設計の決定 2 は、この設計書の決定 2 とは別のものである。この設計はそれらを決め直さず、実装の形と、要求仕様書の「未決」の表がこの課題の設計へ渡した項目を決める。ファイルと関数の粒度は、この課題の詳細設計書（[issue-4-design-detail.md](design-detail.md)）にある。
 
 ## 文脈と制約
 
@@ -80,7 +80,7 @@ graph TD
 | 受け入れ条件 36 の 11 操作（`teams.create`・`seats.update`・`seats.delete`・`invitations.create`・`invitations.accept`・`invitations.delete` と、`sessions.create`・`sessions.delete`・`login_links.create`・`logins.create`・`logins.delete`） | 認証で通らない（下の段落） | [API の文書](../../docs/design/api.md#human_only-の操作の扱い)のとおり `human_only` の操作として扱う。段階 `human` の設置では、委任の token を 403 `human_only` で拒む |
 | 残りの 7 操作（`users.get`・`users.update`・`teams.list`・`teams.get`・`teams.update`・`seats.list`・`invitations.list`） | 認証で通らない（下の段落） | API の文書の[委任](../../docs/design/api.md#委任)の範囲と[席の役割ごとの操作](../../docs/design/api.md#席の役割ごとの操作)のとおりに許す |
 
-この課題では委任を実装しないので、委任・手元のマシン・レーンの token を読む関数は、これまでどおり常に「無い」を返す（[詳細設計の API の起点の配線](./issue-4-design-detail.md#api-の起点の配線)）。そのため、この課題の間は、18 の経路は結果として人の利用者（`user`）の token でしか通らない。11 操作の `human_only` の印は、この課題でも操作の定義に持たせ、受け入れ条件 36 のテストで確かめる。
+この課題では委任を実装しないので、委任・手元のマシン・レーンの token を読む関数は、これまでどおり常に「無い」を返す（[詳細設計の API の起点の配線](design-detail.md#api-の起点の配線)）。そのため、この課題の間は、18 の経路は結果として人の利用者（`user`）の token でしか通らない。11 操作の `human_only` の印は、この課題でも操作の定義に持たせ、受け入れ条件 36 のテストで確かめる。
 
 ## データ構造
 
@@ -416,7 +416,7 @@ sequenceDiagram
 
 ## 設計の結果
 
-詳細設計書は [issue-4-design-detail.md](./issue-4-design-detail.md)（新設する関数が 2 つ以上あるため、別ファイルにする）。
+詳細設計書は [issue-4-design-detail.md](design-detail.md)（新設する関数が 2 つ以上あるため、別ファイルにする）。
 
 | 課題 | 扱い | 統合先 | 触るファイル |
 | --- | --- | --- | --- |
