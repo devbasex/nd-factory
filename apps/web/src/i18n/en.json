@@ -233,6 +233,11 @@
         "responding": "Responding",
         "createFailed": "Could not start the organizer",
         "createUnconfirmed": "Could not confirm whether the organizer was started. The list was reloaded; if it is not there, start it again"
+      },
+      "unavailable": {
+        "title": "AI organizers are not available yet",
+        "next": "For now, you can use your teams and your settings",
+        "me": "Open your settings"
       }
     },
     "organizerChat": {
@@ -763,6 +768,9 @@
         "created": "Created the team",
         "joined": "Joined the team",
         "failed": "Could not process"
+      },
+      "defaults": {
+        "name": "My team"
       }
     },
     "execution": {

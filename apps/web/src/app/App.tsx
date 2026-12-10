@@ -268,6 +268,15 @@ function ApprovalsRoute({ deps, state, frame, io, params }: ScreenProps) {
   return <ApprovalsScreen client={client} io={io} role={frame.role(null)} frame={frame} self={self} params={params} projects={projects} />;
 }
 
+// オーガナイザーの一覧（R2）。席を持つチームが 0 件のときに開くチームの作成（teams.create）は R2 の操作の表に無いので、
+// R9 の操作の表のクライアントも渡す（#4 の決定 10）
+function OrganizersRoute({ deps, state, frame, io, params }: ScreenProps) {
+  const [client] = useState(() => routeClientOf("R2", deps.sender(state.api)));
+  const [teamClient] = useState(() => routeClientOf("R9", deps.sender(state.api)));
+  const self = state.self.kind === "ok" ? state.self.user.id : null;
+  return <OrganizersScreen client={client} teamClient={teamClient} io={io} role={frame.role(null)} frame={frame} self={self} params={params} />;
+}
+
 // チーム。招待の受け入れの確定を、本人の所属だけを返す枠の操作（teams.list）で確かめる口も渡す
 function TeamRoute({ deps, state, frame, io, params }: ScreenProps) {
   const [client] = useState(() => routeClientOf("R9", deps.sender(state.api)));
@@ -296,7 +305,7 @@ function MeRoute({ deps, state, frame, io, params }: ScreenProps) {
 
 /** ルートごとの機能の画面。R1 のほかの 15 本のルートをすべて持つ（R1 は枠の外のサインインの画面） @internal */
 export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) => ReactNode>> = {
-  R2: routed("R2", OrganizersScreen),
+  R2: (p) => <OrganizersRoute {...p} />,
   R3: routed("R3", SprintsScreen),
   R4: routed("R4", SprintStartScreen),
   R5: routed("R5", SprintDetailScreen),
