@@ -38,7 +38,7 @@ type GetItem = { readonly team_id: Id<"team"> };
 type CreateItem = { readonly name: string };
 type UpdateItem = { readonly team_id: Id<"team">; readonly name: string; readonly version: number };
 
-function humanId(ctx: Parameters<Handler>[1]): Id<"usr"> {
+export function humanId(ctx: Parameters<Handler>[1]): Id<"usr"> {
   if (ctx.principal.kind !== "human") throw new Error("人の主体だけが呼べる操作");
   return ctx.principal.userId;
 }

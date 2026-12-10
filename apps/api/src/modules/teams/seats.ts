@@ -6,7 +6,7 @@ import type { Db, Row } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { failed, ownersRemainAfter, pageOf, type SeatChange } from "./rules.ts";
-import { readTeam } from "./teams.ts";
+import { humanId, readTeam } from "./teams.ts";
 import { readTeamSeats, type SeatRead } from "./seats-of.ts";
 import type { TeamModuleDeps } from "./index.ts";
 
@@ -93,17 +93,12 @@ async function changeSeat(item: ChangeItem, requester: Id<"usr">, db: Db, kind: 
   return { result, writes };
 }
 
-const requesterOf = (ctx: Parameters<Handler>[1]): Id<"usr"> => {
-  if (ctx.principal.kind !== "human") throw new Error("人の主体だけが呼べる操作");
-  return ctx.principal.userId;
-};
-
 export const seatsUpdateHandler =
   (_deps: TeamModuleDeps): Handler =>
   (raw, ctx) =>
-    changeSeat(raw as ChangeItem, requesterOf(ctx), ctx.db, "role");
+    changeSeat(raw as ChangeItem, humanId(ctx), ctx.db, "role");
 
 export const seatsDeleteHandler =
   (_deps: TeamModuleDeps): Handler =>
   (raw, ctx) =>
-    changeSeat(raw as ChangeItem, requesterOf(ctx), ctx.db, "delete");
+    changeSeat(raw as ChangeItem, humanId(ctx), ctx.db, "delete");

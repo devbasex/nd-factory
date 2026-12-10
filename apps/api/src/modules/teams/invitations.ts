@@ -6,6 +6,7 @@ import type { Db, Row } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
 import { emailMatches, failed, INVITATION_TTL_MS, invitationStateOf, pageOf } from "./rules.ts";
+import { humanId } from "./teams.ts";
 import type { TeamModuleDeps } from "./index.ts";
 
 // 招待の 4 操作: invitations.list・invitations.create・invitations.accept・invitations.delete
@@ -39,11 +40,6 @@ async function loginsOf(db: Db, userId: Id<"usr">): Promise<{ accountLabel?: str
 }
 
 const listState = (state: ReturnType<typeof invitationStateOf>): "pending" | "accepted" | "withdrawn" | "expired" => (state === "open" ? "pending" : state);
-
-const principalId = (ctx: Parameters<Handler>[1]): Id<"usr"> => {
-  if (ctx.principal.kind !== "human") throw new Error("人の主体だけが呼べる操作");
-  return ctx.principal.userId;
-};
 
 const rowOf = (row: InvitationRow, nowMs: number) => ({
   invitation_id: row.invitation_id,
@@ -87,7 +83,7 @@ export const invitationsCreateHandler =
         team_id: item.team_id,
         email: item.email,
         role: item.role,
-        created_by: principalId(ctx),
+        created_by: humanId(ctx),
         created_at: new Date(nowMs).toISOString(),
         expires_at: new Date(nowMs + INVITATION_TTL_MS).toISOString(),
         version: 1,
@@ -102,7 +98,7 @@ export const invitationsAcceptHandler =
   (deps: TeamModuleDeps): Handler =>
   async (raw, ctx) => {
     const item = raw as AcceptItem;
-    const userId = principalId(ctx);
+    const userId = humanId(ctx);
     const invitation = await readInvitation(ctx.db, item.team_id, item.invitation_id);
     const matched = invitation !== null && emailMatches(invitation.row.email, await loginsOf(ctx.db, userId));
     if (invitation === null || !matched) {
