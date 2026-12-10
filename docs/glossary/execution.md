@@ -15,7 +15,7 @@
 | 進行テーブルの DB | — | NDF の進行テーブルと耐久の記録を置く PostgreSQL。プロジェクトごとに分ける | — | — | `docs/design/overview.md` |
 | 持ち込みのキー | — | チームが登録した推論の API キー（`byok`）。値はシークレットにだけ置き、nd-factory の画面と記録には名前だけを出す | — | — | `docs/design/data.md` |
 | 実行の設定 | — | チームが決める、既定の実行の場所・推論の手段・使う持ち込みのキーの組。チームの行に置く。スプリントとオーガナイザーは、始める時に実行の場所と推論の手段だけを写す。使う持ち込みのキーは写さず、ホステッドの `byok` のレーンについて、ランナーがそのときのチームの行から読む | — | — | `docs/design/data.md` |
-| 端末キー | — | nd ランタイムが初期化（`nd-runtime init`）のときに作り、手元のマシンの要求に DPoP の proof として署名する鍵の組。持ち主は登録の token を発行するときに、その鍵のフィンガープリント（fingerprint）を入れる。秘密鍵は TPM かマシンのファイルに置き、マシンの外へ出さない | 端末の鍵 | — | `docs/design/machine.md` |
+| 端末キー | — | nd ランタイムが初期化（`nd-runtime init`）のときに作り、手元のマシンの要求に DPoP の proof として署名する P-256 のキーペア。マシンの持ち主は登録の token を発行するときに、そのキーのフィンガープリント（fingerprint）を入れる。秘密鍵は OS の鍵の保管庫（macOS は Secure Enclave、Linux は TPM）に取り出せない形で置き、使えないときは状態ディレクトリの 0600 のファイルに置く。マシンの外へ出さない | — | — | `docs/design/machine.md` |
 | 推論の中継 | — | レーンの中の claude からの推論の要求に、claude に見せない資格情報を付けて推論の提供元へ送る部品。オーガナイザーのレーンではランナーが、手元のマシンでは nd ランタイムが持つ | — | — | `docs/design/machine.md` |
 | 進め方 | — | NDF のスプリントが、承認ゲートを人に尋ねるかを決める値（normal・auto・fast）。レーンで許すのは normal だけ | — | — | `docs/design/execution.md` |
 | 引継ぎ文書 | — | NDF が会話を切り替えるときに、続きに要る内容を作業のリポジトリの .ndf/handoff/ に書くファイル | — | — | `docs/design/execution.md` |

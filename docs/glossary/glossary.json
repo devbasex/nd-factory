@@ -327,18 +327,14 @@
       "term": "ログインの連携の解除",
       "context": "identity",
       "meaning": "利用者が、IdP のアカウント（ログイン）と nd-factory の利用者との連携を解除し、そのログインの Cognito の利用者を消す操作（unlink。`logins.delete`）。動詞では「連携を解除する」と書く。最後の 1 つのログインの連携は解除できない",
-      "deprecated": [
-        "ログインの外し"
-      ],
+      "deprecated": ["ログインの外し"],
       "source": "docs/design/data.md"
     },
     {
       "term": "解除の予約",
       "context": "identity",
       "meaning": "ログインの連携を解除する要求が、Cognito を呼ぶ前に利用者ごとに 1 つだけ取る行。解除するログインと、最後のログインを残す条件を確保し、解除が確定したときにだけ消える。結果の分からない解除が残る間は、ほかのログインの連携を解除できない。予約の中の実行のリース（lease）は、Cognito を呼んでよい実行を 1 つに限る期限付きの権利で、期限が過ぎると同じログインの連携を解除する別の要求が引き継ぐ",
-      "deprecated": [
-        "外しの予約"
-      ],
+      "deprecated": ["外しの予約"],
       "source": "docs/design/data.md"
     },
     {
@@ -368,11 +364,8 @@
     {
       "term": "端末キー",
       "context": "execution",
-      "meaning": "nd ランタイムが初期化（`nd-runtime init`）のときに作り、手元のマシンの要求に DPoP の proof として署名する鍵の組。持ち主は登録の token を発行するときに、その鍵のフィンガープリント（fingerprint）を入れる。秘密鍵は TPM かマシンのファイルに置き、マシンの外へ出さない",
-      "source": "docs/design/machine.md",
-      "deprecated": [
-        "端末の鍵"
-      ]
+      "meaning": "nd ランタイムが初期化（`nd-runtime init`）のときに作り、手元のマシンの要求に DPoP の proof として署名する P-256 のキーペア。マシンの持ち主は登録の token を発行するときに、そのキーのフィンガープリント（fingerprint）を入れる。秘密鍵は OS の鍵の保管庫（macOS は Secure Enclave、Linux は TPM）に取り出せない形で置き、使えないときは状態ディレクトリの 0600 のファイルに置く。マシンの外へ出さない",
+      "source": "docs/design/machine.md"
     },
     {
       "term": "推論の中継",
@@ -383,29 +376,20 @@
     {
       "term": "配布キー",
       "context": "platform",
-      "meaning": "設置した人の AWS の KMS に置き、配布のマニフェストと応答キーの証明に署名する鍵。nd ランタイムが登録で固定する信頼の起点",
-      "source": "docs/design/machine.md",
-      "deprecated": [
-        "配布の鍵"
-      ]
+      "meaning": "設置した人の AWS の KMS に置き、配布のマニフェストと応答キーの証明に署名するキー。nd ランタイムが登録で固定する信頼の起点",
+      "source": "docs/design/machine.md"
     },
     {
       "term": "応答キー",
       "context": "platform",
-      "meaning": "設置した人の AWS の KMS に置き、API の関数が応答の署名に使う短命キーを証明する鍵",
-      "source": "docs/design/machine.md",
-      "deprecated": [
-        "応答の鍵"
-      ]
+      "meaning": "設置した人の AWS の KMS に置き、API の関数が応答の署名に使う短命キーを証明するキー",
+      "source": "docs/design/machine.md"
     },
     {
       "term": "配布のマニフェスト",
       "context": "platform",
       "meaning": "nd ランタイムの配布物とランナーのイメージの SHA-256・ダイジェストを並べ、配布キーで署名したファイル",
-      "source": "docs/design/machine.md",
-      "deprecated": [
-        "配布の目録"
-      ]
+      "source": "docs/design/machine.md"
     },
     {
       "term": "進め方",
@@ -458,17 +442,13 @@
     {
       "term": "nd ランタイムの会話の機能",
       "context": "local",
-      "meaning": "手元のマシンの nd ランタイムが持つ役目のうち、Claude Code の会話ログを読んでそのままサービスへ送り、画面からの答えと会話を共有ディレクトリへ置くもの。専用の OS ユーザー `nd-runtime` で動き、コンテナを起こさない。マシンの登録は nd ランタイムの登録をそのまま使う",
-      "deprecated": [
-        "ブリッジ",
-        "会話の役目"
-      ],
+      "meaning": "手元のマシンの nd ランタイムが持つ役目のうち、Claude Code の会話ログを読んでそのままサービスへ送り、画面からの答えと会話を共有ディレクトリへ置くもの。インストールした利用者の OS ユーザーとして常駐し（systemd の `--user`・launchd の LaunchAgent）、コンテナを起こさない。レーン実行の機能とは別のプロセスで動く",
       "source": "docs/design/remote.md"
     },
     {
       "term": "手元の会話",
       "context": "local",
-      "meaning": "1 台のマシンの、1 本の名前つきのラッパーの会話。役割はオーガナイザーか conductor。読めるのはマシンを登録した人だけ",
+      "meaning": "1 台のマシンの、1 本の名前つきのラッパーの会話。役割はオーガナイザーか conductor。読めるのはマシンの持ち主本人と、本人が範囲を選んだ委任だけ",
       "source": "docs/design/remote.md"
     },
     {
@@ -480,46 +460,31 @@
     {
       "term": "共有ディレクトリ",
       "context": "local",
-      "meaning": "nd ランタイムを入れる設置が作るディレクトリで、グループ `nd-relay` だけが読み書きする。NDF の中継のラッパーがセッションファイルを書き（`sessions/`）、nd ランタイムが画面からの入力を置く（`in/`）",
-      "source": "docs/design/remote.md",
-      "deprecated": [
-        "受け渡しの場所"
-      ]
+      "meaning": "利用者の状態ディレクトリの下（Linux・WSL2 は `$XDG_STATE_HOME/nd-runtime/relay/`、macOS は `~/Library/Application Support/nd-runtime/relay/`）に nd ランタイムの設置が作るディレクトリ。利用者の OS ユーザーだけが読み書きする（0700）。NDF の中継のラッパーがセッションファイルを書き（`sessions/`）、nd ランタイムが画面からの入力を置く（`in/`）。NDF は環境変数 `NDF_RELAY_EXPORT_DIR` でこの場所を受ける",
+      "source": "docs/design/remote.md"
     },
     {
       "term": "セッションファイル",
       "context": "local",
       "meaning": "NDF の中継のラッパーが共有ディレクトリの `sessions/<ラッパーの ID>.json` に書くファイル。ラッパーの ID・役割・起動の時刻・NDF のバージョン・包んだ Claude Code の会話ログの絶対パスだけを持つ",
-      "deprecated": [
-        "場所の知らせ"
-      ],
       "source": "docs/design/remote.md"
     },
     {
       "term": "会話ログ",
       "context": "local",
-      "meaning": "Claude Code が `~/.claude/projects/` の下に書く会話の記録（JSONL）。nd ランタイムは、設置で利用者が与えた ACL で読むだけにする",
-      "deprecated": [
-        "記録のファイル"
-      ],
+      "meaning": "Claude Code が `~/.claude/projects/` の下に書く会話の記録（JSONL）。nd ランタイムは利用者の権限で読むだけで、書かない",
       "source": "docs/design/remote.md"
     },
     {
       "term": "チャンク",
       "context": "local",
-      "meaning": "nd ランタイムが 1 回に送る、会話ログの続いたバイト列。前に送った位置から最後の改行までを取る。中身は読まない",
-      "deprecated_standalone": [
-        "束"
-      ],
+      "meaning": "nd ランタイムが 1 回に送る、会話ログの続いたバイト列。256 KB まで。送っていないバイト列のうち最後の改行までを 256 KB ごとに切り、1 行が 256 KB を超えるときはその行をバイトで切って複数のチャンクにする。中身は読まない。本文はテーブル `local` の項目に置く",
       "source": "docs/design/remote.md"
     },
     {
       "term": "チャンクのメタデータ",
       "context": "local",
-      "meaning": "nd ランタイムがチャンクに付ける外側の情報。マシン・ラッパーの ID・役割・会話ログの ID・始めのバイトの位置・長さ・読んだ時刻。サーバが見るのはメタデータと認可だけである",
-      "deprecated": [
-        "封筒"
-      ],
+      "meaning": "nd ランタイムがチャンクに付ける外側の情報。ラッパーの ID・役割・会話ログの ID と世代・開始オフセット・長さ・読んだ時刻・SHA-256・直前の 4 KB の SHA-256（`prev_tail_sha256`）。サーバーが見るのはメタデータと認可だけである",
       "source": "docs/design/remote.md"
     }
   ]
