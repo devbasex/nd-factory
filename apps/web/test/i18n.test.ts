@@ -1,8 +1,11 @@
+import { itemReasonsOf } from "@nd-factory/contracts/operation";
+import { OPERATIONS } from "@nd-factory/contracts/operations";
+import { REQUEST_REASONS } from "@nd-factory/contracts/reasons";
 import { describe, expect, it } from "vitest";
 import en from "../src/i18n/en.json";
 import { formatDateTime, formatMoney, formatNumber, formatRelative, formatElapsed } from "../src/i18n/format.ts";
 import ja from "../src/i18n/ja.json";
-import { pickLocale } from "../src/i18n/locales.ts";
+import { LOCALE_KEY, pickLocale, saveLocale, savedLocale } from "../src/i18n/locales.ts";
 import { createTranslator, reasonKey } from "../src/i18n/translate.ts";
 
 function keys(value: unknown, prefix = ""): string[] {
@@ -46,6 +49,26 @@ describe("createTranslator", () => {
   });
 });
 
+// 画面 R1・R9・R14 のエラーの案内は、理由のコードごとの文を引く。#4 の 18 操作が返しうるコード（要求全体の失敗を含む）の
+// 文が片方の翻訳ファイルに無いと、その言語では汎用の文になる（#4 の受け入れ条件 81）
+describe("#4 の 18 操作の理由のコードの文", () => {
+  const operations = OPERATIONS.filter((op) => op.owner === "#4");
+  const codes = [...new Set([...REQUEST_REASONS, ...operations.flatMap((op) => itemReasonsOf(op))].map((r) => r.code))];
+
+  it("対象は 18 操作で、操作に固有の理由のコードを含む", () => {
+    expect(operations).toHaveLength(18);
+    expect(codes).toEqual(expect.arrayContaining(["last_owner", "last_login", "invitation_expired", "link_invalid", "session_ended"]));
+  });
+
+  it.each([
+    ["ja", ja],
+    ["en", en],
+  ])("%s の翻訳ファイルに、どのコードの文もある", (_locale, messages) => {
+    const texts: Record<string, string> = messages.errors.reason;
+    expect(codes.filter((code) => !Object.hasOwn(texts, code) || texts[code]!.trim() === "")).toEqual([]);
+  });
+});
+
 describe("日時・数・金額", () => {
   const iso = "2026-01-02T23:30:00.000Z";
 
@@ -85,5 +108,33 @@ describe("待っている時間", () => {
   it("1 分に満たないときと、始まりが先の時刻のときは 0 分にする", () => {
     expect(formatElapsed("2026-01-02T23:59:30.000Z", now, ja)).toBe("0 分");
     expect(formatElapsed("2026-01-03T00:05:00.000Z", now, ja)).toBe("0 分");
+  });
+});
+
+describe("端末に残す言語（条件 81）", () => {
+  const memory = () => {
+    const values = new Map<string, string>();
+    return { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => void values.set(k, v), values };
+  };
+
+  it("残した言語を読み戻し、起動の pickLocale はブラウザーの言語より先に使う", () => {
+    const storage = memory();
+    expect(savedLocale(storage)).toBeNull();
+    saveLocale(storage, "en");
+    expect(storage.values.get(LOCALE_KEY)).toBe("en");
+    expect(pickLocale(savedLocale(storage), ["ja-JP"])).toBe("en");
+  });
+
+  it("知らない値は null で、ブラウザーの言語へ進む", () => {
+    const storage = memory();
+    storage.setItem(LOCALE_KEY, "de");
+    expect(savedLocale(storage)).toBeNull();
+    expect(pickLocale(savedLocale(storage), ["ja-JP"])).toBe("ja");
+  });
+
+  it("読めない・書けない端末では投げずに続ける", () => {
+    const broken = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } };
+    expect(savedLocale(broken)).toBeNull();
+    expect(() => saveLocale(broken, "en")).not.toThrow();
   });
 });

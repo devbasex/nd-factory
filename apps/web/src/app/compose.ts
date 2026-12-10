@@ -4,7 +4,7 @@ import type { WebConfig } from "@nd-factory/contracts/web-config";
 import { ErrorResponse, type UserManager, WebStorageStateStore } from "oidc-client-ts";
 import { createAuth } from "../auth.ts";
 import { createI18n } from "../i18n/context.ts";
-import { pickLocale } from "../i18n/locales.ts";
+import { type Locale, pickLocale, saveLocale, savedLocale } from "../i18n/locales.ts";
 import {
   type ApiSender,
   type ApiSession,
@@ -34,7 +34,7 @@ export type BrowserEnv = { window: Window & typeof globalThis };
 
 export async function composeApp({ window: win }: BrowserEnv): Promise<AppDeps & BootDeps> {
   const i18n = createI18n(
-    pickLocale(null, win.navigator.languages),
+    pickLocale(savedLocale(win.localStorage), win.navigator.languages),
     new Intl.DateTimeFormat().resolvedOptions().timeZone,
     // 戻った時刻を丸めないよう、読むたびに新しい時計を作る
     () => createClock().epochMs(),
@@ -47,6 +47,7 @@ export async function composeApp({ window: win }: BrowserEnv): Promise<AppDeps &
     history: win.history,
     sessionStorage: win.sessionStorage,
     reload: () => win.location.reload(),
+    saveLocale: (locale: Locale) => saveLocale(win.localStorage, locale),
   };
 
   // 本番のビルドでは分岐が偽と決まり、ダミーのモジュールは成果物に入らない

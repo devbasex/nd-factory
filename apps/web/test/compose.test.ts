@@ -3,6 +3,7 @@ import { ErrorResponse, type UserManager, WebStorageStateStore } from "oidc-clie
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import waitingCounts from "@nd-factory/contracts/generated/dummy/waiting_counts.get.json";
 import { composeApp, SIGNOUT_CHANNEL, senderFor, signoutPortOf, type SignoutPortDeps, watchSignedOut } from "../src/app/compose.ts";
+import { LOCALE_KEY } from "../src/i18n/locales.ts";
 import { SIGNOUT_FLAG_KEY, UNLINK_FLAG_KEY } from "../src/offline/signout-flag.ts";
 import type { ApiSession } from "../src/offline/api-transport.ts";
 import { createConnectivity } from "../src/offline/connectivity.ts";
@@ -43,6 +44,20 @@ describe("createConnectivity", () => {
 });
 
 describe("composeApp", () => {
+  it("端末に残した言語を、ブラウザーの言語より先に起動の言語にし、残す口は同じ場所へ書く（条件 81）", async () => {
+    try {
+      window.localStorage.setItem(LOCALE_KEY, "en");
+      const languages = vi.spyOn(window.navigator, "languages", "get").mockReturnValue(["ja-JP"]);
+      const deps = await composeApp({ window });
+      expect(deps.i18n.locale).toBe("en");
+      deps.saveLocale?.("ja");
+      expect(window.localStorage.getItem(LOCALE_KEY)).toBe("ja");
+      languages.mockRestore();
+    } finally {
+      window.localStorage.removeItem(LOCALE_KEY);
+    }
+  });
+
   it("本番の mode ではダミーを読まず、端末のデータを開く入口を渡さない", async () => {
     const deps = await composeApp({ window });
     expect(deps.offlineData).toBeUndefined();

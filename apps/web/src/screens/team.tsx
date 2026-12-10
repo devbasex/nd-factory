@@ -63,6 +63,15 @@ function ListState({ rows, emptyKey, children }: { rows: unknown[] | "loading" |
 
 // ---- 招待のリンク ----
 
+// 招待の状態の理由は、受けられない理由と次にすることが違うので、理由のコードの文で出す（#4 の設計の決定 5）
+const INVITATION_STATE_REASONS: ReadonlySet<string> = new Set(["invitation_accepted", "invitation_withdrawn", "invitation_expired"]);
+
+// 招待を受けるが拒まれたときの文。別の利用者宛て・無い招待（404）とほかの 409 は、理由を分けずに「使えない」にする
+function acceptRejectedKey(status: number, reason: string): MessageKey {
+  const unusable = status === 404 || (status === 409 && !INVITATION_STATE_REASONS.has(reason));
+  return unusable ? "screens.team.invitation.unusable" : reasonKey(reason);
+}
+
 type InvitationProps = { client: RouteClient<"R9">; io: ScreenIo; frame: FrameState; frameClient: RouteClient<"frame"> | undefined; teamId: string; invitationId: string };
 
 // 招待を受ける操作だけを出す。招かれた人はまだ席を持たないので、役割を見ず、チームの中身と管理の操作を読まず出さない。
@@ -76,8 +85,7 @@ function InvitationAccept({ client, io, frame, frameClient, teamId, invitationId
     failed: "screens.team.states.failed",
     reload: () => {},
     ...(frameClient === undefined ? {} : { frame: frameClient }),
-    // 期限切れ・取り下げ・別の利用者宛ての招待は、アイテムの 404・409
-    rejectedKey: (status, reason) => (status === 404 || status === 409 ? "screens.team.invitation.unusable" : reasonKey(reason)),
+    rejectedKey: acceptRejectedKey,
     changedIsDone: true,
   });
   const online = io.online();

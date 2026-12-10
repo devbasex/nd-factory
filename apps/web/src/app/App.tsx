@@ -11,6 +11,7 @@ import { type RouteDef, type RouteId, routePath } from "../routes/route-table.ts
 import { createAppRouter } from "../routes/router.tsx";
 import { ApprovalDetailScreen } from "../screens/approval-detail.tsx";
 import { ApprovalsScreen } from "../screens/approvals.tsx";
+import type { Locale } from "../i18n/locales.ts";
 import { type DisplaySettings, type LinkLogin, MeScreen, type SelfSource, type UnlinkCurrent } from "../screens/me.tsx";
 import { OrganizerChatScreen } from "../screens/organizer-chat.tsx";
 import { OrganizersScreen } from "../screens/organizers.tsx";
@@ -79,6 +80,8 @@ export type AppDeps = {
   linkLoginOf?: (api: ApiSource, returned?: string) => LinkLogin;
   // ほかのタブがサインアウトを始めたら呼ぶ。返す関数で止める。無ければ（ダミー）見ない
   signedOut?: { watch: (onSignedOut: () => void) => () => void };
+  // 自分の設定の言語を端末に残す口（条件 81）。無ければ（ダミー）残さない
+  saveLocale?: (locale: Locale) => void;
 };
 
 type ReadyState = Extract<BootState, { kind: "ready" }>;
@@ -615,7 +618,19 @@ export function App({ deps, state }: { deps: AppDeps; state: BootState }) {
     if (deps.selfFrom === "read" || state.kind !== "ready" || state.self.kind !== "ok") return deps.i18n;
     return withSettings(deps.i18n, state.self.user.locale, state.self.user.time_zone);
   });
-  const apply = useCallback(({ locale, timeZone }: DisplaySettings) => setI18n((now) => withSettings(now, locale, timeZone)), []);
+  // 自分の設定の言語が決まったら端末に残す（起動で読んだ設定と、R14 で保存した設定）。ブラウザーの言語は残さない
+  const ownLocale = deps.selfFrom === "read" || state.kind !== "ready" || state.self.kind !== "ok" ? undefined : state.self.user.locale;
+  const { saveLocale } = deps;
+  useEffect(() => {
+    if (ownLocale !== undefined) saveLocale?.(ownLocale);
+  }, [ownLocale, saveLocale]);
+  const apply = useCallback(
+    ({ locale, timeZone }: DisplaySettings) => {
+      saveLocale?.(locale);
+      setI18n((now) => withSettings(now, locale, timeZone));
+    },
+    [saveLocale],
+  );
   useEffect(() => {
     document.documentElement.lang = i18n.locale;
   }, [i18n.locale]);
