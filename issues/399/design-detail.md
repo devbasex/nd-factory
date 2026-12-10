@@ -164,7 +164,7 @@ docs/operations/nd-runtime-setup.md *
 | 名前 | 種類 | 保存先 | 既定値 |
 | --- | --- | --- | --- |
 | `chunkEnvelope` | 型 | `operations/machine-endpoint.ts` | `session_id`・`role`（`organizer`・`conductor`）・`file_id`（会話ログの絶対パスの SHA-256 の先頭 16 字の 16 進と、世代の番号を `-` でつないだ文字列。世代は 0 から始め、そのパスのファイルが短くなるか消えるか置き換わるたびに 1 進める。nd ランタイムが世代をパスごとに状態ファイルに持つ）・`offset`（0 以上の整数）・`length`（1 以上）・`read_at`（nd ランタイムが会話ログからそのチャンクを読んだ時刻。最終閲覧時刻の行の `read_at` とは別のもの）・`sha256`（本文の SHA-256） |
-| `chunkRequest` | 型 | 同上 | `envelope` と、`body`（本文を base64 で。1 MB まで）・`upload_id`（`local_message_uploads.create` が返した ID）・`gap: true`（「欠落範囲」のマーカー。本文を持たず、メタデータの位置と長さが読めない範囲を指す）のどれか 1 つ |
+| `chunkRequest` | 型 | 同上 | `envelope` と、`body`（本文を base64 で。1 MB まで）・`upload_id`（`local_message_uploads.create` が返した ID）・`gap: true`（「欠落範囲」のマーカー。本文を持たない。会話ログから読めなくなった範囲を、メタデータの `offset` と `length` で指す）のどれか 1 つ |
 | `chunkResponse` | 型 | 同上 | `result`（`stored`・`duplicate`・`trimmed`）・`next_offset`・`inputs`（空の配列。#400 が中身を入れる）・`request_interval_seconds` |
 | `request_interval_seconds` | 型 | 同上 | 秒の整数。`heartbeatResponse`・`chunkResponse`・`uploadResponse` のどれにも入れる。値は 2 か 15（設計書の決定 11） |
 | `heartbeatResponse` に足す項目 | 型 | 同上 | `registered_by_name`（登録した人の呼び名）。登録待ちからの最初のハートビートの応答にだけ載せる。`register` が表示して確かめさせる（remote.md の決定 218） |
@@ -201,6 +201,15 @@ docs/operations/nd-runtime-setup.md *
 | `createDpopProof` | `packages/core/src/auth/dpop.ts` | 新設 | `(input: ProofInput) => Promise<string>` | 端末キー（P-256。machine.md の決定 163）で、`htm`・`htu`・`iat`・`jti`・`ath`・`bdh`・`rqn`・`nonce` を持つ proof の JWS を作る |
 | `verifyDpopRequest` | 同上 | 新設 | `(req: DpopRequest, port: DpopPort, options: DpopOptions) => Promise<DpopVerdict>` | 判定テーブルの行を順に当て、最初に当たった行の扱いを返し、通る行なら書く値を返す |
 | `bodyDigest` | 同上 | 新設 | `(body: Uint8Array) => Promise<string>` | 本文のバイト列の SHA-256 を base64url で返す（`bdh` と `ath` の計算） |
+
+この文書で「<数> の行」と書くのは、machine.md の「要求の検証の判定」の表の「順」の番号である。API はこの表を上の行から順に照合し、最初に当たった行で扱いを決める。この文書が番号で引く行は次のとおりである。
+
+| 行 | 当たる要求 | 扱い |
+| --- | --- | --- |
+| 2 の行 | 登録を解除したマシン・止めたマシン・登録の token の期限を過ぎたマシンからの要求 | 401 `machine_deleted` か `machine_suspended`。マシンの状態は変えない |
+| 10 の行 | proof の `nonce` が、マシンの行の今のサーバーの nonce と合わない要求 | 401 `use_dpop_nonce`。応答のヘッダで今の nonce を返す。マシンは止めない |
+| 11 の行 | 600 秒以内に受けた `jti` の数が上限（450 個）に達した後に来た、登録したキーの正しい proof つきの要求 | 401 `machine_suspended`。マシンを止める（`token_reused`） |
+| 12 の行 | 使い終えた（退いた）token か、組に無い token を、登録したキーの正しい proof つきで出した要求 | 401 `machine_suspended`。マシンを止める（`token_reused`） |
 
 - `verifyDpopRequest`
   - 事前条件: `req.token` は Bearer の値、`req.body` は受けたままのバイト列（JSON に読む前）
@@ -346,7 +355,7 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
 | `createLocalHandlers` | `apps/api/src/modules/local/index.ts` | 新設 | `(deps: LocalDeps) => Readonly<Record<string, Handler>>` | 2 操作のハンドラーの表を組む |
-| `createLocalMachineRoutes` | 同上 | 新設 | `(deps: LocalDeps) => LocalMachineRoutes` | 手元のマシンのモジュールが照合の後に呼ぶ `messagesCreate`・`uploadsCreate`・`writeSessions`・`intervalFor`（`requestIntervalOf` に登録した人の ID と今の時刻を渡す）をバンドルする。手元のマシンのモジュールは、どのルートの 2xx の応答にもこの値を入れる |
+| `createLocalMachineRoutes` | 同上 | 新設 | `(deps: LocalDeps) => LocalMachineRoutes` | 手元のマシンのモジュールが照合の後に呼ぶ `messagesCreate`・`uploadsCreate`・`writeSessions`・`intervalFor`（`requestIntervalOf` に登録した人の ID と今の時刻を渡す）をまとめて返す。手元のマシンのモジュールは、どのルートの 2xx の応答にも、`intervalFor` が返した `request_interval_seconds` を入れる |
 | `localTargetOf` | 同上 | 新設 | `(op: OperationDef) => Target \| null` | 2 操作の対象を `{ kind: "none" }` にする |
 | `localReadAllowed` | `visibility.ts` | 新設 | `(principal: Principal, registeredBy: Id<"usr">) => boolean` | 主体がそのマシンの会話を読めるかを、主体の種類ごとに決める（I30） |
 | `localSessionsListHandler` | `reads.ts` | 新設 | `Handler` | 読めるマシンの手元の会話を返す。主体が人のログインなら `touchReadMark` を呼ぶ |
@@ -546,7 +555,7 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | `main` | `apps/nd-runtime/src/main.ts` | 新設 | `(argv: readonly string[], env: NodeJS.ProcessEnv) => Promise<number>` | `setup`・`grant`・`init`・`register`・`run`・`--version` を振り分け、終了コードを返す |
 | `setupPlan` | `src/setup.ts` | 新設 | `(platform: NodeJS.Platform, user: string, paths: SetupPaths) => readonly SetupStep[]` | OS ごとに作るもの（OS ユーザー・グループ・ディレクトリと権限・常駐サービスの設定）を並べる。副作用を持たない |
 | `setupCommand` | 同上 | 新設 | `(opts: { user: string; yes: boolean }, io: Io) => Promise<number>` | root で動いていることを確かめ、`setupPlan` を表示し、確認を受けてから順に行う。完了済みのステップは飛ばす |
-| `aclCommands` | `src/grant.ts` | 新設 | `(platform: NodeJS.Platform, home: string, revoke: boolean) => readonly string[][]` | ホームと `~/.claude` に通るだけ、`~/.claude/projects/` に読むだけと継ぐ既定の ACL を与える（取り除く）コマンドを並べる。副作用を持たない |
+| `aclCommands` | `src/grant.ts` | 新設 | `(platform: NodeJS.Platform, home: string, revoke: boolean) => readonly string[][]` | 次の権限を与えるコマンドを並べる（`revoke` が真なら、取り除くコマンドを並べる）。ホームと `~/.claude` には、グループ `nd-relay` がディレクトリを通るだけの権限（x）。`~/.claude/projects/` の下には、読む権限（r・x）と、後から作られるファイルにも同じ権限を継ぐ既定の ACL（default ACL）。副作用を持たない |
 | `grantCommand` | 同上 | 新設 | `(opts: { revoke: boolean; yes: boolean }, io: Io) => Promise<number>` | root でないことを確かめ、`aclCommands` を表示し、確認を受けてから打つ |
 | `stateDir` | `src/state.ts` | 新設 | `(platform: NodeJS.Platform) => string` | Linux は `/var/lib/nd-runtime/`、macOS は `/Library/Application Support/nd-runtime/` |
 | `readState` | 同上 | 新設 | `(dir: string) => Promise<RuntimeState \| null>` | `state.json` を読み、形が違えば `null` |
@@ -619,8 +628,8 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | 関数 | 条件の組み合わせ | 結果 |
 | --- | --- | --- |
 | `nextSend` | 前のリクエストからリクエストの間隔（2 秒か 15 秒）が過ぎていない | `wait`（`atMs` は前のリクエストの時刻 + リクエストの間隔） |
-| `nextSend` | 前のハートビートから 60 秒を過ぎた | `heartbeat` |
-| `nextSend` | 60 秒を過ぎておらず、送っていないバイト列がある | `chunk` |
+| `nextSend` | 前のハートビートから 60 秒以上たった | `heartbeat` |
+| `nextSend` | 前のハートビートから 60 秒たっておらず、送っていないバイト列がある | `chunk` |
 | `nextSend` | どちらも無い | `wait`（#400 が入力の読み取りを足す） |
 | `checkTranscriptPath` | 実パス（realpath）が `<home>/.claude/projects/` の下・拡張子 `.jsonl`・通常のファイル・`lstat` でリンクでない | 通す |
 | `checkTranscriptPath` | 上のどれかに外れる | 通さない（理由の種類を返す） |
@@ -648,7 +657,7 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
 | `setupPlan` | Linux と macOS で、OS ユーザー・グループ・2770 のディレクトリ・0700 の状態ディレクトリ・常駐サービスの設定が並ぶ | 完了済みのステップを飛ばす | 対応しない OS で投げる |
-| `aclCommands` | Linux は `setfacl`、macOS は `chmod +a` で、ホームと `~/.claude` に通るだけ、`~/.claude/projects/` に読むだけと継ぐ ACL | `revoke` で登録を解除するコマンド | `~/.claude` の全体や書く権限を与えるコマンドを並べない |
+| `aclCommands` | Linux は `setfacl`、macOS は `chmod +a` で、ホームと `~/.claude` には通るだけの権限（x）、`~/.claude/projects/` の下には読む権限（r・x）と後から作られるファイルに継ぐ既定の ACL | `revoke` で登録を解除するコマンド | `~/.claude` の全体や書く権限を与えるコマンドを並べない |
 | `writeState` | 書いたファイルが 0600 | — | 書けない場所で投げる |
 | `acquireLock` | 取れて解ける | プロセスの無い古いロックを取り直す | 動いているプロセスのロックで投げる |
 | `initCommand` | フィンガープリントを出す | `--new-key` で作り直す | 2 回目は終了コード 1 |
@@ -703,7 +712,7 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | --- | --- | --- | --- | --- |
 | `ConversationFlow` | `apps/web/src/screens/conversation.tsx` | 新設 | `(props: { rows: readonly FlowRow[]; now: number }) => JSX.Element` | 会話の項目を書いた順に並べる。畳める項目を畳んで出す |
 | `Conversation` | 同上 | 変更 | 変えない | 責務を移す: 会話の流れの描画を `ConversationFlow` に任せ、送る操作・取り下げる操作と入力欄だけを持つ |
-| `LocalSession` | `apps/web/src/screens/local-session.tsx` | 新設 | `(props: { client: RouteClient<"R17">; io: ScreenIo; machineId: string; sessionId: string }) => JSX.Element` | R17。端末のキャッシュを先に出し、2 秒ごとに `local_messages.list` を読み、チャンクを `splitLines`・`toDisplayUnits` で写して足す。「欠落範囲」のマーカーは「この間の会話は手元に残っていません」の 1 行として出す。`body_url` のチャンクは開いたときに取る |
+| `LocalSession` | `apps/web/src/screens/local-session.tsx` | 新設 | `(props: { client: RouteClient<"R17">; io: ScreenIo; machineId: string; sessionId: string }) => JSX.Element` | R17。端末のキャッシュを先に出し、2 秒ごとに `local_messages.list` を読み、チャンクを `splitLines`・`toDisplayUnits` で写して足す。「欠落範囲」のマーカーは「この間の会話は手元に残っていません」の 1 行として出す。`body_url` のチャンクは、開くまで本文を取らない。利用者がそのチャンクを開いた（展開した）ときに、URL から本文を取る |
 | `useForegroundPolling` | 同上 | 新設 | `(read: () => Promise<void>, intervalMs: number) => { lastReadAt: number \| null; online: boolean }` | ページがフォアグラウンドにある間だけ間隔ごとに読み、バックグラウンドに回ったら止める |
 | `LocalMachinesSection` | `apps/web/src/screens/organizers.tsx` | 新設 | `(props: { client: RouteClient<"R2">; io: ScreenIo }) => JSX.Element` | R2 の「手元のマシン」のセクション。本人が登録したマシンごとの見出しと、オーガナイザーの行を出す |
 | `RegisterMachineDialog` | `apps/web/src/screens/execution.tsx` | 新設 | `(props: { client: RouteClient<"R11">; downloads: readonly Download[]; onClose: () => void }) => JSX.Element` | 登録の 3 ステップ（中身は設計書の「入出力のコントラクト」の画面の表の R11 の行）を順に出し、token を 1 度だけ出す |
