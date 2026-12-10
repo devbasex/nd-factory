@@ -50,19 +50,10 @@ export function createApiHandler(deps: ApiDeps): (event: APIGatewayProxyEventV2,
 // 表の用途ごとの環境変数の名前（USERS_TABLE・…・IDEMPOTENCY_TABLE）
 const tableEnvOf = (purpose: string): string => `${purpose.toUpperCase()}_TABLE`;
 
-// 表の名前を環境変数から組む。1 つでも無いか空なら null
-export function tableNamesOf(env: Readonly<Record<string, string | undefined>>): TableNames | null {
-  const entries = TABLE_PURPOSES.map((purpose) => [purpose, env[tableEnvOf(purpose)]] as const);
-  if (entries.some(([, name]) => name === undefined || name.length === 0)) return null;
-  return Object.fromEntries(entries) as TableNames;
-}
-
-// 表の名前が足りない環境の Db。表へ送らずに投げ、振り分けが 503 にする
-function missingTablesDb(): Db {
-  const fail = async (): Promise<never> => {
-    throw Object.assign(new Error("表の名前の環境変数が足りない"), { name: "TableNamesMissing" });
-  };
-  return { get: fail, query: fail, queryIndex: fail, scan: fail, transactWrite: fail, update: fail };
+// 表の名前を環境変数から組む。無いか空の表は空の名前にし、その表へ触れる操作だけを createDb が断る
+// （表は課題ごとにアプリのスタックへ足し、スタックはある表だけを渡す。1 つでも欠けたら全体を断つと、全操作が 503 になる）
+export function tableNamesOf(env: Readonly<Record<string, string | undefined>>): TableNames {
+  return Object.fromEntries(TABLE_PURPOSES.map((purpose) => [purpose, env[tableEnvOf(purpose)] ?? ""])) as TableNames;
 }
 
 // 認証の行の読み手のうち、委任・マシン・レーンは、行の持ち主の子（#6・#7・#11・#13）が書くまで「無い」を返す（その token を通さない）。
@@ -301,8 +292,7 @@ export type ApiClients = {
 // 署名の鍵・Webhook の秘密は持たず（ランナー・DB の用意の token を断つ）、委任・マシン・レーンの読み手は「無い」を返す
 export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>, client?: DynamoDBDocumentClient, clients: ApiClients = {}): ApiDeps {
   const clock: Clock = createClock();
-  const names = tableNamesOf(env);
-  const db = names === null ? missingTablesDb() : createDb(client ?? dynamoDocumentClient(), names);
+  const db = createDb(client ?? dynamoDocumentClient(), tableNamesOf(env));
   // 要求の外で組む部品のログ（要求ごとの行は振り分けが書く）
   const log: Logger = createLogger({
     request_id: "-",
