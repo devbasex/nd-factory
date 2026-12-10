@@ -8,7 +8,7 @@
 
 新設する関数は 4 つのファイルの合計で 152 個（スキーマの正本と DPoP の部品 11・サーバー 53・nd ランタイム 45・フロントエンド 43）、シグネチャか責務を変える既存の関数は 10 個（サーバー 5・フロントエンド 5）ある。新設する関数が 2 つ以上あるときは詳細設計を設計書と別のファイルにする決まりなので、設計書から分けた。
 
-R2・R14・R17 の画面の番号と、ラッパー・メタデータ・置き場・status などの言葉の意味は、設計書の「[今の姿](design.md#今の姿)」の用語の表と「[入出力のコントラクト](design.md#入出力のコントラクト)」の画面の表にある。
+R2・R14・R17 の画面の番号と、オーガナイザー・レーン・ラッパー・メタデータ・置き場・status などの言葉の意味は、設計書の「[今の姿](design.md#今の姿)」の用語の表と「[入出力のコントラクト](design.md#入出力のコントラクト)」の画面の表にある。
 
 ## 詳細設計のファイル
 
@@ -21,38 +21,46 @@ R2・R14・R17 の画面の番号と、ラッパー・メタデータ・置き�
 
 ### スキーマの正本と DPoP の部品（design-detail-shared.md）
 
-- `packages/contracts` に、操作の表の行（`machines.*`・`local_sessions.list`・`local_messages.list`・`machine_downloads.list`）・`db-local` の行のキー・エンドポイント `machine` の要求と応答とメタデータ（チャンク・`statuses`・欠落範囲の理由 `missing`・`paused`・ハートビートの一時停止と置き場）・426 と 429 の本文 `machineProblem`・版のヘッダの名前・量の上限の既定を置く
+この設計では、共通の部品を次のようにする。
+
+- `packages/contracts` に、操作の表の行（`machines.*`・`local_sessions.list`・`local_messages.list`・`machine_downloads.list`）・`db-local` の行のキー・エンドポイント `machine` の要求と応答とメタデータ（チャンク・`statuses`・欠落範囲の理由 `gap_reason`（値は `missing` と `paused`）・ハートビートの一時停止 `paused` と置き場 `places`）・426 と 429 の本文 `machineProblem`・版のヘッダの名前・量の上限の既定を置く
 - セッションの状態の形 `LocalSessionStatus` を `local-session-status.ts` の 1 か所に置く。NDF の statusline・nd ランタイム・サーバー・フロントエンドの 4 者が読み、知らない項目と形の外の項目を落とす（設計書の決定 21）
-- `packages/core` に DPoP の proof の組み立て（署名は引数の署名器に任せる）と、machine.md の判定テーブルの順の照合を置き、nd ランタイムとサーバーが同じ関数を使う（設計書の決定 2）
+- `packages/core` に DPoP の proof の組み立て（署名は引数の署名器に任せる）と、全体の設計の machine.md（手元のマシンの守りの設計）の「要求の検証の判定」の表の順に token・proof・nonce・`jti` を照合する関数を置き、nd ランタイムとサーバーが同じ関数を使う（設計書の決定 2）
 - 主な節: [関数の仕様](design-detail-shared.md#関数の仕様)・[内部のデータと定数](design-detail-shared.md#内部のデータと定数)・[DPoP の部品](design-detail-shared.md#dpop-の部品)
 
 ### サーバー（design-detail-server.md）
 
+この設計では、サーバーの部品を次のようにする。
+
 - 手元のマシンのモジュールは、登録（利用者ごとのマシンの数の上限つき）・一覧・登録解除と、エンドポイント `machine` と WebSocket の `$connect` の照合を「経路 → 版（426）→ token と proof（401）→ 要求の数（429）→ 本文の形」の順に行い、ハートビートで一時停止と置き場の一覧を受ける（設計書の決定 1・24・26・28・30）
 - 手元の会話のモジュールは、チャンクとセッションの状態を受け、保存の量の上限（429）を判定し、会話の一覧に置き場と status を付けて返し（本体を指定したときはそのサブエージェントの会話も返し）、チャンクを新しい方からも古い方へも読ませる（`direction`）（設計書の決定 12・17・20・21・28）
-- 定期ジョブは、登録を解除したマシンの会話と、消した利用者（削除待ちの行）のマシン・会話・マシンの行を消す（設計書の決定 7・29）
+- 定期ジョブは、登録を解除したマシンの会話の行を消す。#131（退会と削除）が削除待ちの行を書いた利用者については、その人のマシンを登録解除と同じ扱いにして会話の行を消し、マシンの行など持ち主のパーティションの行も消す（設計書の決定 7・29）
 - スタックは、設置の設定の量の上限と最小の版を関数の環境変数へ入れる
 - 主な節: [手元のマシンのモジュール](design-detail-server.md#手元のマシンのモジュール)・[手元の会話のモジュール](design-detail-server.md#手元の会話のモジュール)・[定期ジョブ](design-detail-server.md#定期ジョブ)・[スタック](design-detail-server.md#スタック)
 
 ### nd ランタイム（design-detail-nd-runtime.md）
 
+この設計では、nd ランタイムを次のようにする。
+
 - 設置（`install`・`uninstall`）・端末キー（`init`）・登録（`register`）・常駐（`run`）。`run` は変化があったときだけ、複数の手元の会話のチャンクと status を 1 本の要求にまとめて送り、426 で止まり、429 で `Retry-After` だけ待ち、一時停止の間はハートビートだけを送る（設計書の決定 11・14・26・28・30）
-- 会話ログの置き場を、セッションファイルの設定のディレクトリ（`CLAUDE_CONFIG_DIR`）の下の `projects/` に限って確認し、relay のアカウントを替えて会話を写して続けても 1 本の会話として送る。本体の会話ログの隣のサブエージェントの会話ログも、本体に従う別の手元の会話として、meta.json の呼び出しの ID を付けて送る（設計書の決定 20・23）
+- 会話ログの置き場を、セッションファイルの設定のディレクトリ（`CLAUDE_CONFIG_DIR`）の下の `projects/` に限って確認し、NDF の relay（`ndf relay run`）が Claude のアカウントを替えて会話を続け、会話ログのパスが別の設定のディレクトリへ変わっても、1 本の会話として送る。本体の会話ログの隣のサブエージェントの会話ログも、本体に従う別の手元の会話として、meta.json の呼び出しの ID を付けて送る（設計書の決定 20・23）
 - 開発コンテナの会話は、収集コンテナへの `docker exec` を回ごとに 1 回打って集め、置き場（ホストと各コンテナ）の名前と状態をハートビートで送る（設計書の決定 13・24）
 - `nd-runtime status`・`pause`・`resume` と、状態ディレクトリの 7 日・10 MB で回すログ。NDF のラッパーと statusline との契約（セッションファイルの `config_dir`・`relay`、status のファイル、`--no-relay`）（設計書の決定 8・26・27）
 - 主な節: [nd ランタイム](design-detail-nd-runtime.md#nd-ランタイム)・[収集コンテナ](design-detail-nd-runtime.md#収集コンテナ)・[状態の確認と送るのを止める操作](design-detail-nd-runtime.md#状態の確認と送るのを止める操作)・[ai-plugins 側との契約](design-detail-nd-runtime.md#ai-plugins-側との契約)・[端末キーの保管庫](design-detail-nd-runtime.md#端末キーの保管庫)
 
 ### フロントエンド（design-detail-frontend.md）
 
-- 会話ログのパーサー（`apps/web/src/transcript/`）は、1 行を写しの表で行の項目に分ける `classifyLine` と、同じ `message.id`・ツールの呼び出しと結果・要約の境目をまとめる `foldEntries` を持ち、知らない形は見える形で出す（設計書の決定 15）
+この設計では、フロントエンドを次のようにする。
+
+- 会話ログのパーサー（`apps/web/src/transcript/`）は、1 行を写しの表（行の種類ごとに、行の項目への分け方を決めた対応表）で行の項目に分ける `classifyLine` と、同じ `message.id`・ツールの呼び出しと結果・要約の境目をまとめる `foldEntries` を持ち、知らない形は見える形で出す（設計書の決定 15）
 - 描き方は会話を信頼しない入力として扱い、HTML の文字列を作らず今の `DocumentBody` の構文木から描き、外へのリンクは確認してから開き、画像は押したときだけ描く（設計書の決定 16・18）
 - 性能は、末尾のページから読み「古い分を読む」で前へ足し、解析を Web Worker で行い、持つ量を 24 MB で切り、仮想化をしない（設計書の決定 17・19）
-- 画面は、R2 の「手元のマシン」をマシン → 置き場 → オーガナイザーとレーンの 3 段にし、R17 の見出しに置き場と status を statusline の並びで出し、サブエージェントの会話を本体の `Agent` の呼び出しのカードの中に畳んで開いたときだけ読み、#400・#401 の問いのカードと入力欄の置き場所だけを作る（設計書の決定 20・22・25・31）
+- 画面は、R2 の「手元のマシン」をマシン → 置き場 → オーガナイザーとレーンの 3 段にし、R17 の見出しに置き場と status を statusline の並びで出し、サブエージェントの会話を本体の `Agent` の呼び出しのカードの中に畳んで開いたときだけ読み、問いのカード（問いに答える #400 が中身を作る）は答えられない読むだけの形で描き、入力欄（会話を送る #401 が作る）は置く場所だけを作る（設計書の決定 20・22・25・31）
 - 主な節: [会話ログのパーサー](design-detail-frontend.md#会話ログのパーサー)・[描き方と守り](design-detail-frontend.md#描き方と守り)・[状態と性能](design-detail-frontend.md#状態と性能)・[画面](design-detail-frontend.md#画面)・[会話以外の情報の見せ方](design-detail-frontend.md#会話以外の情報の見せ方)
 
 ## 部品の間の受け渡し
 
-データは nd ランタイム → API → フロントエンドの順に流れ、逆向きは WebSocket の `wake` と、HTTP の応答の間隔・426・429 だけである。会話ログのバイト列は、どの部品も中身を変えずに運び、形式を読むのはフロントエンドのパーサーだけである（設計書の決定 4）。
+この設計では、データは nd ランタイム → API → フロントエンドの順に流れる。逆向きに流れるのは、WebSocket の `wake` と、HTTP の応答に載せる送信の間隔（`request_interval_seconds`）・426・429 だけにする。会話ログのバイト列は、どの部品も中身を変えずに運び、形式を読むのはフロントエンドのパーサーだけである（設計書の決定 4）。
 
 ```mermaid
 flowchart LR
@@ -90,18 +98,20 @@ flowchart LR
     WK -->|表示単位| R17
 ```
 
+この設計で部品の間に受け渡すものを次に示す。
+
 | 受け渡すもの | nd ランタイム（出す所） | API（受けて持つ所） | フロントエンド（見せる所） | 詳しい所 |
 | --- | --- | --- | --- | --- |
-| 会話のチャンク | セッションファイルが指す会話ログを、送信済みのオフセットから 256 KB までに切り、メタデータを付けて、発言の増えた手元の会話ごとに 1 つずつ 1 本の要求にまとめる（16 個・1 MB まで） | 開始オフセットと直前の 4 KB の要約値で照合し、チャンクの行と手元の会話の行を 1 回のトランザクションで書く。結果はチャンクごと | `local_messages.list` を末尾のページから読み（`direction: "older"`）、2 秒ごとに新しい方へ読む。Worker でつないで行にし、表示単位にまとめる | [nd ランタイム](design-detail-nd-runtime.md#nd-ランタイム)・[手元の会話のモジュール](design-detail-server.md#手元の会話のモジュール)・[会話ログのパーサー](design-detail-frontend.md#会話ログのパーサー)・[状態と性能](design-detail-frontend.md#状態と性能) |
+| 会話のチャンク | セッションファイルが指す会話ログを、送信済みのオフセットから 256 KB までに切り、メタデータを付けて、発言の増えた手元の会話ごとに 1 つずつ 1 本の要求にまとめる（16 個・1 MB まで） | 開始オフセットと直前の 4 KB の SHA-256（`prev_tail_sha256`）で照合し、チャンクの行と手元の会話の行を 1 回のトランザクションで書く。結果はチャンクごと | `local_messages.list` を末尾のページから読み（`direction: "older"`）、2 秒ごとに新しい方へ読む。Worker でつないで行にし、表示単位にまとめる | [nd ランタイム](design-detail-nd-runtime.md#nd-ランタイム)・[手元の会話のモジュール](design-detail-server.md#手元の会話のモジュール)・[会話ログのパーサー](design-detail-frontend.md#会話ログのパーサー)・[状態と性能](design-detail-frontend.md#状態と性能) |
 | サブエージェントの会話 | 本体の会話ログの隣の `<会話の ID>/subagents/agent-*.jsonl`（64 本まで）を、本体と同じラッパーの ID と `agent_id`・`parent_file_id`・`tool_use_id`（meta.json の `toolUseId`）を持つ別の手元の会話として、本体と同じ規則で送る。ハートビートの `sessions` には載せない | 行のソートキーを `SESSION#<コンテナの ID>#<ラッパーの ID>#SUB#<エージェントの ID>` にする。`local_sessions.list` はふだん本体だけを返し、本体を指定したときだけそのサブエージェントの会話を返す | R2 には出さない。R17 では本体の `Agent`（前の版は `Task`）の呼び出しのカードの中に畳み、開いたときだけ `agent_id` で読み、Worker の別の流れ（同時に 3 つまで）で同じ描き方で出す | [nd ランタイム](design-detail-nd-runtime.md#nd-ランタイム)・[手元の会話のモジュール](design-detail-server.md#手元の会話のモジュール)・[単位へのまとめ方](design-detail-frontend.md#単位へのまとめ方) |
-| status（セッションの状態） | NDF の statusline が書いた `sessions/<ラッパーの ID>.status.json` を中身を読まずに、変わったときだけ `statuses` に載せる（見ていない間は 60 秒の回に乗る） | `LocalSessionStatus` で読んで知らない項目を落とし、セッションごとの状態の行に最新の 1 つだけ上書きする（30 日で消す） | `local_sessions.list` の `status` を、R17 の見出しに statusline の並びで、R2 の行には 80% を超えた注意だけを出す。5 分より古い値は弱めて出す | [セッションの状態の形](design-detail-shared.md#セッションの状態の形localsessionstatus)・[手元の会話のモジュール](design-detail-server.md#手元の会話のモジュール)・[会話以外の情報の見せ方](design-detail-frontend.md#会話以外の情報の見せ方) |
+| status（セッションの状態） | NDF の statusline が書いた `sessions/<ラッパーの ID>.status.json` を中身を読まずに、変わったときだけ `statuses` に載せる（画面で誰も会話を見ていない間は、60 秒ごとの送信の回に乗る） | `LocalSessionStatus` で読んで知らない項目を落とし、セッションごとの状態の行に最新の 1 つだけ上書きする（30 日で消す） | `local_sessions.list` の `status` を、R17 の見出しに statusline の並びで、R2 の行には、コンテキストの使用率（80% 以上で注意の色）と、80% 以上になったときだけ利用上限の使用率（5 時間と 7 日の高い方）を出す。5 分より古い値は弱めて出す | [セッションの状態の形](design-detail-shared.md#セッションの状態の形localsessionstatus)・[手元の会話のモジュール](design-detail-server.md#手元の会話のモジュール)・[会話以外の情報の見せ方](design-detail-frontend.md#会話以外の情報の見せ方) |
 | 置き場（ホストとコンテナ） | ホストのセッションは `host`、開発コンテナのセッションはディレクトリのコンテナの ID と、`container.json` の名前を付ける。コンテナの状態（`running`・`stopped`・`removed`）はハートビートの `places` で送る | マシンの行の `places` と手元の会話の行のコンテナの名前に持つ。表示のための情報で、認可に使わない | R2 をマシン → 置き場 → オーガナイザーとレーンの 3 段にし、R17 の見出しに置き場を出す | [収集コンテナ](design-detail-nd-runtime.md#収集コンテナ)・[手元のマシンのモジュール](design-detail-server.md#手元のマシンのモジュール)・[画面](design-detail-frontend.md#画面) |
 | 一時停止と送らない指定 | `--no-relay` のセッションは開かず、ハートビートにも載せない。`pause` の間はハートビートだけを `paused: true` で送り（`places` は載せない）、再開で止めていた間を `gap_reason: "paused"` の欠落範囲にする | マシンの行の `paused` だけを書き、手元の会話の行も状態の行も書かない | R2・R14・R17 のマシンに「一時停止中」を出し、欠落範囲を「この間は送るのを止めていました」と出す | [状態の確認と送るのを止める操作](design-detail-nd-runtime.md#状態の確認と送るのを止める操作)・[手元のマシンのモジュール](design-detail-server.md#手元のマシンのモジュール)・[画面](design-detail-frontend.md#画面) |
 | 量の上限 | 429 の `Retry-After` だけ待つ。`storage_limit` の間もハートビートは送る。送信済みのオフセットを進めない | マシンごとの保存の量と要求の数をマシンの行に数え、超えたら 429 を返して何も書かない。利用者ごとのマシンの数は 409 | `machines.list` の `quota_state` から「送る量の上限に達しています」を出す | [nd ランタイム](design-detail-nd-runtime.md#nd-ランタイム)・[手元のマシンのモジュール](design-detail-server.md#手元のマシンのモジュール)・[手元の会話のモジュール](design-detail-server.md#手元の会話のモジュール) |
 | 版の食い違い | どの要求にもヘッダ `ND-Runtime-Version` を載せ、426 で送るのを止め、終了コード 4 で終わる | 照合の前に最小の版と比べ、下回れば 426 を返して何も書かない。`machines.list` は最後のハートビートの版から `runtime_outdated` を導く | R14・R2 のマシンに「nd ランタイムを更新してください」を出す | [nd ランタイム](design-detail-nd-runtime.md#nd-ランタイム)・[手元のマシンのモジュール](design-detail-server.md#手元のマシンのモジュール)・[画面](design-detail-frontend.md#画面) |
 | 起こす通知と間隔 | WebSocket を 1 本張り、`wake` を受けたら間隔を待たずに送る。応答の `request_interval_seconds` に従う | 持ち主の読み出しが最終閲覧時刻を書いたとき、前の時刻が 30 秒より古ければ `wake` を送る | タブが見えている間だけ 2 秒ごとに読む | [nd ランタイム](design-detail-nd-runtime.md#nd-ランタイム)・[手元の会話のモジュール](design-detail-server.md#手元の会話のモジュール)・[状態と性能](design-detail-frontend.md#状態と性能) |
 
-手元で原因を調べるための情報（読めないセッションとその理由・会話ログのパス）はサービスへ送らず、`nd-runtime status` と状態ディレクトリのログにだけ出す（[状態の確認と送るのを止める操作](design-detail-nd-runtime.md#状態の確認と送るのを止める操作)）。
+この設計では、手元で原因を調べるための情報（読めないセッションとその理由・会話ログのパス）をサービスへ送らず、`nd-runtime status` と状態ディレクトリのログにだけ出す（[状態の確認と送るのを止める操作](design-detail-nd-runtime.md#状態の確認と送るのを止める操作)）。
 
 ## モジュールマップ
 
@@ -116,7 +126,7 @@ packages/contracts/
   src/local-session-status.ts *    # セッションの状態の形 LocalSessionStatus と読み方
   src/rows/local.ts *              # db-local の行の形とキー（状態・マシンの数・利用者の削除待ちを含む）
   src/rows/teams.ts                # マシンの行の形を外す
-  src/rows/users.ts                # 委任の行のフラグ scope_local_machines
+  src/rows/users.ts                # 委任の行のフラグ scope_local_machines（範囲に「自分の手元のマシン」を選んだ委任）
   src/operations/local.ts *        # 手元の会話の 2 操作と machine_downloads.list
   src/operations/machines.ts       # machines.* を自分のマシンに対する操作にする（create・delete は human_only）
   src/operations/machine-endpoint.ts  # HTTP の 2 ルート・メタデータ（statuses・gap_reason・paused・places）・WebSocket の通知・426 と 429 の形・版のヘッダ
@@ -164,7 +174,7 @@ docs/operations/nd-runtime-setup.md *
 | `packages/contracts/src/local-session-status.ts` | 新設 | セッションの状態の形を持ち、知らない項目と形の外の項目を落として読む | zod | `local-session-status` | `parseLocalSessionStatus`（新設）、型 `LocalSessionStatus`・定数 `LOCAL_STATUS_MAX_BYTES`・`LOCAL_STATUS_STALE_SECONDS`（新設） | [shared](design-detail-shared.md#セッションの状態の形localsessionstatus) |
 | `packages/contracts/src/rows/local.ts` | 新設 | `db-local` の行の形とキー（手元の会話・チャンク・末尾・状態のキーはコンテナの ID とラッパーの ID を持つ） | `row-codec.ts`・`ids.ts` | `rows/local` | `machineKey`・`connectionKey`・`localSessionKey`・`chunkKey`・`tailKey`・`purgeMarkKey`・`readMarkKey`（新設）、値 `statusRow`・`machineCountRow`・`userPurgeMarkRow`（新設） | [shared](design-detail-shared.md#関数の仕様) |
 | `packages/contracts/src/rows/teams.ts` | 変更 | マシンの行の形とキーを外す | — | `rows/teams` | 値 `machineRow`・`machineKey`・`machineCodec`（外す） | [shared](design-detail-shared.md#スキーマの正本) |
-| `packages/contracts/src/rows/users.ts` | 変更 | 委任の行にフラグを足し、範囲の並びの `.min(1)` をフラグのあるときだけ外す | — | `rows/users` | 値 `delegationRow`（変更） | [shared](design-detail-shared.md#スキーマの正本) |
+| `packages/contracts/src/rows/users.ts` | 変更 | 委任の行に、範囲に「自分の手元のマシン」を選んだことを示すフラグを足す。フラグのある委任はプロジェクトを 1 つも選ばずに作れるよう、プロジェクトの並びの `.min(1)` をフラグのあるときだけ外す | — | `rows/users` | 値 `delegationRow`（変更） | [shared](design-detail-shared.md#スキーマの正本) |
 | `packages/contracts/src/operations/local.ts` | 新設 | 手元の会話の 2 操作（一覧に置き場と status、読み出しに `direction`）と配布物の読み取りの行と、範囲が空の委任が呼べる操作の並び | `marks.ts`・`paging.ts`・`local-session-status.ts` | `operations/local` | 定数 `LOCAL_OPERATIONS`・`LOCAL_READ_OPERATIONS`（新設） | [shared](design-detail-shared.md#関数の仕様) |
 | `packages/contracts/src/operations/machines.ts` | 変更 | `machines.*` を自分のマシンに対する操作にし（`create`・`delete` は `human_only`）、`create` の入力と結果と、`list` の一時停止・量の上限・版・置き場の項目を決める | `marks.ts` | `operations/machines` | 定数 `MACHINE_OPERATIONS`（変更） | [shared](design-detail-shared.md#関数の仕様) |
 | `packages/contracts/src/operations/machine-endpoint.ts` | 変更 | エンドポイント `machine` のルートを 2 つにし、要求と応答とメタデータ（`statuses`・`gap_reason`・`paused`・`places`）と WebSocket の通知と 426・429 の形を持つ | `marks.ts`・`local-session-status.ts` | `operations/machine-endpoint` | 定数 `MACHINE_ENDPOINT_OPERATIONS`（変更）、値 `heartbeatRequest`・`heartbeatResponse`・`chunkEnvelope`・`chunkItem`・`chunkRequest`・`chunkResponse`・`statusItem`・`socketMessage`・`collectRequest`・`collectResponse`・`machineProblem`、定数 `RUNTIME_VERSION_HEADER`・`ND_RUNTIME_MIN_VERSION`・`STATUS_BATCH_MAX`（新設） | [shared](design-detail-shared.md#内部のデータと定数) |
@@ -174,7 +184,7 @@ docs/operations/nd-runtime-setup.md *
 | `packages/contracts/data/nd-relay-container-setup.sh` | 新設 | 開発コンテナの中で 1 回だけ打つ設置の手順（コンテナの ID・`/nd-relay/<コンテナの ID>/`・`container.json` の ID と名前・`~/.claude/projects` と relay のアカウントだけの `projects` のリンク・NDF の環境変数） | — | — | — | [nd-runtime](design-detail-nd-runtime.md#収集コンテナ) |
 | `packages/core/src/auth/dpop.ts` | 新設 | proof を組み立て、要求を判定テーブルの順に照合する | jose・`clock.ts` | `auth/dpop` | `createDpopProof`・`verifyDpopRequest`・`bodyDigest`（新設） | [shared](design-detail-shared.md#dpop-の部品) |
 | `packages/core/src/auth/authenticate.ts` | 変更 | 委任の主体の範囲にフラグを写す | — | `auth/authenticate` | 型 `DelegationRecord`・`Principal`（変更） | [shared](design-detail-shared.md#スキーマの正本) |
-| `packages/core/src/authorize.ts` | 変更 | 範囲が空の委任を `LOCAL_READ_OPERATIONS` の外で拒む | `contracts/operations` | `authorize` | `requestReject`（変更） | [server](design-detail-server.md#手元の会話のモジュール) |
+| `packages/core/src/authorize.ts` | 変更 | プロジェクトの並びが空でフラグだけを持つ委任は、手元の会話を読む操作（`LOCAL_READ_OPERATIONS`）だけを呼べるようにし、ほかの操作では拒む | `contracts/operations` | `authorize` | `requestReject`（変更） | [server](design-detail-server.md#手元の会話のモジュール) |
 | `packages/core/src/audit.ts` | 変更 | 入口に `machine` があることを確認し、無ければ足す | — | `audit` | 型 `AuditChannel`（変更） | [server](design-detail-server.md#手元のマシンのモジュール) |
 | `packages/core/src/db.ts` | 変更 | 表の用途に `local` を足す | — | `db` | 定数 `TABLE_PURPOSES`（変更） | [shared](design-detail-shared.md#スキーマの正本) |
 | `apps/api/src/modules/machines/index.ts` | 新設 | 4 操作のハンドラーとエンドポイント `machine` の入口を組み、版・照合・要求の数の順に照合する | 同じ階層の各ファイル・`modules/local` の入口の型 | `machines` | `createMachineHandlers`・`createMachineHandler`（新設） | [server](design-detail-server.md#手元のマシンのモジュール) |
@@ -186,7 +196,7 @@ docs/operations/nd-runtime-setup.md *
 | `apps/api/src/modules/machines/version.ts` | 新設 | 要求のヘッダの nd ランタイムの版を最小の版と比べる | `contracts/operations/machine-endpoint` | `machines/version` | `checkRuntimeVersion`（新設） | [server](design-detail-server.md#手元のマシンのモジュール) |
 | `apps/api/src/modules/machines/limits.ts` | 新設 | 要求の数の判定・`machines.list` の行の導出・上限の値の読み込み | `contracts/rows/local`・`modules/local/quota.ts` | `machines/limits` | `judgeRequestRate`・`machineView`・`localLimitsOf`（新設） | [server](design-detail-server.md#手元のマシンのモジュール) |
 | `apps/api/src/modules/local/index.ts` | 新設 | 2 操作のハンドラーと、エンドポイント `machine` から渡る入口を組む | 同じ階層の各ファイル | `local` | `createLocalHandlers`・`createLocalMachineRoutes`・`localTargetOf`（新設） | [server](design-detail-server.md#手元の会話のモジュール) |
-| `apps/api/src/modules/local/visibility.ts` | 新設 | I30 の判定 | `core/auth` | `local/visibility` | `localReadAllowed`（新設） | [server](design-detail-server.md#手元の会話のモジュール) |
+| `apps/api/src/modules/local/visibility.ts` | 新設 | I30 の判定（手元の会話を読めるのは、マシンの持ち主本人と、範囲に「自分の手元のマシン」を選んだ委任だけ） | `core/auth` | `local/visibility` | `localReadAllowed`（新設） | [server](design-detail-server.md#手元の会話のモジュール) |
 | `apps/api/src/modules/local/reads.ts` | 新設 | 会話の一覧（置き場・status・サブエージェントの親つき）・チャンクの読み出し（`direction`）と、最終閲覧時刻の書き込み | `rows.ts`・`visibility.ts`・`wake.ts` | `local/reads` | `localSessionsListHandler`・`localMessagesListHandler`・`touchReadMark`（新設） | [server](design-detail-server.md#手元の会話のモジュール) |
 | `apps/api/src/modules/local/accept.ts` | 新設 | メタデータの照合とチャンクの受け取りと保存の量の判定 | `rows.ts`・`quota.ts` | `local/accept` | `messagesCreate`・`judgeOffset`（新設） | [server](design-detail-server.md#手元の会話のモジュール) |
 | `apps/api/src/modules/local/wake.ts` | 新設 | 持ち主のマシンの接続へ `wake` を送る | `rows.ts`・API Gateway の管理 API の部品 | `local/wake` | `wakeMachines`（新設） | [server](design-detail-server.md#手元の会話のモジュール) |
@@ -217,7 +227,7 @@ docs/operations/nd-runtime-setup.md *
 | `apps/web/src/transcript/types.ts` | 新設 | チャンク・行・行の項目・表示単位の型 | — | `transcript/types` | 型 `ChunkIn`・`SourceLine`・`LineEntry`・`DisplayUnit`・`AssistantBlock`・`ToolResult`・`ImageRef`・`SourceRef`（新設） | [frontend](design-detail-frontend.md#会話ログのパーサー) |
 | `apps/web/src/transcript/read-chunk.ts` | 新設 | 会話ログの ID ごとにチャンクをつなぎ、改行までの行を UTF-8 で読む | `types.ts` | `transcript/read-chunk` | `appendChunk`（新設） | [frontend](design-detail-frontend.md#会話ログのパーサー) |
 | `apps/web/src/transcript/line-store.ts` | 新設 | 新しい方と古い方のチャンクを行にして持ち、上限で古い行を落とす | `read-chunk.ts` | `transcript/line-store` | `createLineStore`・`LineStore.append`・`LineStore.prepend`・`LineStore.trim`（新設） | [frontend](design-detail-frontend.md#状態と性能) |
-| `apps/web/src/transcript/classify.ts` | 新設 | 1 行を写しの表で行の項目に分ける | `types.ts` | `transcript/classify` | `classifyLine`（新設）、定数 `INTERNAL_TYPES`・`COMMAND_TAGS` | [frontend](design-detail-frontend.md#行の種類ごとの写しの表) |
+| `apps/web/src/transcript/classify.ts` | 新設 | 1 行を写しの表（行の種類ごとの対応表）で行の項目に分ける | `types.ts` | `transcript/classify` | `classifyLine`（新設）、定数 `INTERNAL_TYPES`・`COMMAND_TAGS` | [frontend](design-detail-frontend.md#行の種類ごとの写しの表) |
 | `apps/web/src/transcript/fold.ts` | 新設 | 行の項目の並びを表示単位にまとめる | `types.ts` | `transcript/fold` | `foldEntries`・`lastHumanUtterance`（新設） | [frontend](design-detail-frontend.md#単位へのまとめ方) |
 | `apps/web/src/transcript/subagent.ts` | 新設 | 本体の `Agent` の呼び出しとサブエージェントの手元の会話を `tool_use_id`（無ければ `toolUseResult.agentId`）で結ぶ | `types.ts` | `transcript/subagent` | `findSubagent`（新設） | [frontend](design-detail-frontend.md#会話ログのパーサー) |
 | `apps/web/src/transcript/engine.ts` | 新設 | 行の入れ物と解析の結果を持ち、追加・前への追加・画像の要求に答える | `line-store.ts`・`classify.ts`・`fold.ts` | `transcript/engine` | `createTranscriptEngine`（新設） | [frontend](design-detail-frontend.md#web-worker) |
@@ -241,7 +251,7 @@ docs/operations/nd-runtime-setup.md *
 | `apps/web/src/screens/execution.tsx` | 変更 | R11 から手元のマシンの一覧（ダミー）を外す | — | `execution` | 手元のマシンの一覧の部品（変更。外す） | [frontend](design-detail-frontend.md#画面) |
 | `apps/web/src/ui/document-body.tsx` | 変更 | リンクの決まりに `app-or-https-confirm` を足す | `external-link-dialog.tsx` | `document-body` | `resolveLink`・`DocumentBody`（変更） | [frontend](design-detail-frontend.md#リンクの扱い) |
 | `apps/web/src/ui/external-link-dialog.tsx` | 新設 | 外へのリンクを確認してから開く | `confirm-dialog.tsx` | `external-link-dialog` | `ExternalLinkDialog`（新設） | [frontend](design-detail-frontend.md#リンクの扱い) |
-| `apps/web/src/offline/snapshot-kinds.ts` | 変更 | 写しにする種類を 2 つ足し、`maxBytes` を持てるようにする | — | `snapshot-kinds` | 定数 `SNAPSHOT_KINDS`（変更） | [frontend](design-detail-frontend.md#持つ量の上限) |
+| `apps/web/src/offline/snapshot-kinds.ts` | 変更 | 端末のキャッシュに置く写し（オフラインで出すスナップショット）の種類を 2 つ足し、`maxBytes` を持てるようにする | — | `snapshot-kinds` | 定数 `SNAPSHOT_KINDS`（変更） | [frontend](design-detail-frontend.md#持つ量の上限) |
 | `apps/web/src/offline/cache-store.ts` | 変更 | 写しの大きさの上限 | — | `cache-store` | `limited`（変更） | [frontend](design-detail-frontend.md#持つ量の上限) |
 | `infra/lib/api-routes.ts` | 変更 | エンドポイント `machine` の経路を JWT の認可なしで作る | — | `api-routes` | 定数 `API_ENDPOINTS`（変更があれば） | [server](design-detail-server.md#スタック) |
 | `infra/lib/service-table.ts` | 変更 | 表に任意の暗号化のキーを受ける | — | `ServiceTable` | コンストラクター（変更。`ServiceTableProps` に任意の `encryptionKey` を足す） | [server](design-detail-server.md#スタック) |
@@ -253,7 +263,7 @@ docs/operations/nd-runtime-setup.md *
 - `packages/core/src/auth/tokens.ts`（`parseMachineToken` の注記を利用者とマシンの ID に直す。読み方は今の `splitOpaque` のまま）
 - `router.tsx`・`compose.ts`・`ui.css`・`ja.json`・`en.json`
 - `ndf-pin.json`・`package-lock.json`・`package.json`・`apps/api/package.json`
-- 全体の設計の文書（`docs/design/` の 6 本）と運用の文書（`docs/operations/nd-runtime-setup.md`。ホストの nd ランタイムの設置・収集コンテナの起こし方・開発コンテナの定義に足す数行の例・状態の確認・送るのを止める操作・更新の手順・#131 の前に利用者の削除待ちの行を書く手順。設計の承認の時点の版をこの PR に置き、実装で直す）
+- 全体の設計の文書（`docs/design/` の 6 本）と運用の文書（`docs/operations/nd-runtime-setup.md`。ホストの nd ランタイムの設置・収集コンテナの起こし方・開発コンテナの定義に足す数行の例・状態の確認・送るのを止める操作・更新の手順・利用者を消す機能（#131）ができるまでの間、運用の人が利用者の削除待ちの行を書く手順。設計の承認の時点の版をこの PR に置き、実装で直す）
 
 全体の設計の文書へ移す中身と順は remote.md の「全体の文書へのまとめ直し」にある。
 
@@ -274,4 +284,4 @@ docs/operations/nd-runtime-setup.md *
 - 手元のマシンのモジュール（`modules/machines/`）は、#7 がレーンの受け取りとチームへの結び付けを足す場所である。この課題は、登録・一覧・登録解除・配布物・照合・ハートビート・WebSocket の接続・版の照合・要求の数の上限を置く。版の照合（`version.ts`）と量の上限の判定（`limits.ts`）は、行を読み書きしない関数として別のファイルに置き、境界の値を単体テストで確認する
 - 手元の会話のモジュール（`modules/local/`）は、利用者向けの読み出し（`reads.ts`）と、nd ランタイムからの受け取り（`accept.ts`）と、起こす通知（`wake.ts`）と、保存の量（`quota.ts`）をファイルで分ける。I30 の判定（`visibility.ts`）と行の読み書き（`rows.ts`）は両方から使う
 - nd ランタイムは、常駐サービスを入れる `install`・`uninstall`、端末キーを作る `init`、`register`・`run`、状態の確認と一時停止の `status`・`pause`・`resume` をファイルで分け、鍵の保管庫（`keystore.ts`）と WebSocket（`socket.ts`）とログ（`logs.ts`）を別のファイルにする。会話ログのバイト列を読む部分（`tail.ts`）は中身を読まず、改行の位置だけを見る。収集コンテナとのやり取り（`collect.ts`）は、ホストの側で `docker exec` を打つ関数と、収集コンテナの中で動く `collect` の関数を同じファイルに置き、両方が `sessions.ts` と `tail.ts` の同じ関数を使う（設計書の決定 13）
-- フロントエンドは、会話ログの形式を読む部分（`transcript/`）と描く部分（`screens/local/`）を分ける。形式が変わったときに直すのは `classify.ts` の写しの表だけにし、描き方を変えても形式の読み方に触れないようにする（設計書の決定 15・16）。解析は Web Worker（`transcript.worker.ts`）に置き、画面の側は表示単位を受けて描くだけにする（設計書の決定 17）
+- フロントエンドは、会話ログの形式を読む部分（`transcript/`）と描く部分（`screens/local/`）を分ける。形式が変わったときに直すのは `classify.ts` の写しの表（行の種類ごとの対応表）だけにし、描き方を変えても形式の読み方に触れないようにする（設計書の決定 15・16）。解析は Web Worker（`transcript.worker.ts`）に置き、画面の側は表示単位を受けて描くだけにする（設計書の決定 17）
