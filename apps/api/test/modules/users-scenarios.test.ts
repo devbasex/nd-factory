@@ -10,6 +10,7 @@ import { fakeTable, type FakeTable } from "../../../../packages/core/test/fakes/
 import { createApiHandlers, createApiScope } from "../../src/entries/api-fn.ts";
 import type { UserModuleConfig, UserModuleDeps } from "../../src/modules/users/index.ts";
 import { createAuthReaders } from "../../src/modules/users/readers.ts";
+import { INVITATION_TTL_MS } from "../../src/modules/teams/rules.ts";
 
 // 場面ごとの結合テスト。dispatch（認証・認可・冪等キー・要求元の照合）と、api-fn がつなぐ本物の 18 のハンドラー・利用者の認証の読み手と、
 // 擬似の表・擬似の利用者プールを組み合わせ、データの文書（docs/design/data.md）の場面の表と同じ結果になることを確かめる。
@@ -565,5 +566,52 @@ describe("18 の操作の記録とログ（条件 49）", () => {
     const secrets = [...[X, Y, Z].flatMap((l) => [tokenOf(l), l.sub, l.username, l.email, `code-${l.username}`])];
     const outputs = [...w.lines, JSON.stringify(w.table.rows("audit")), JSON.stringify(failures)];
     expect(secrets.filter((secret) => outputs.some((text) => text.includes(secret)))).toEqual([]);
+  });
+});
+
+describe("invitations.accept の認可は対象を指さず、ハンドラーが宛先を照らす（request-65 の条件）", () => {
+  // Z は招待の宛先と違うメールのログイン
+  const Z: LoginSpec = { idp: "github", subject: "acme-github-2", sub: "acme-sub-z", username: "github_acme-sub-z", email: "lab@example.com", authTime: T0_SEC };
+
+  // X がチームを作り、Y のメールへ招待する。Y と Z はサインイン済みで、どちらも席を持たない
+  async function invitedWorld() {
+    const w = world([X, Y, Z]);
+    for (const [l, n] of [[X, 1], [Y, 2], [Z, 3]] as const) expect(await w.first(l, "sessions.create", { idempotency_key: key(n) })).toMatchObject({ ok: true });
+    const team = (await w.first(X, "teams.create", { name: "acme", idempotency_key: key(4) })) as { item: { team_id: string } };
+    const teamId = team.item.team_id;
+    w.table.setIndex("teams", "user-seats", w.table.rows("teams").filter((row) => String(row["sk"]).startsWith("SEAT#")));
+    const invite = async (n: number): Promise<string> => {
+      const invited = (await w.first(X, "invitations.create", { team_id: teamId, email: Y.email, role: "member", idempotency_key: key(n) })) as { item: { invitation_id: string } };
+      return invited.item.invitation_id;
+    };
+    const accept = (l: LoginSpec, invitationId: string, n: number) => w.first(l, "invitations.accept", { invitation_id: invitationId, team_id: teamId, idempotency_key: key(n) });
+    const seats = () => w.table.rows("teams").filter((row) => String(row["sk"]).startsWith("SEAT#")).length;
+    return { w, teamId, invite, accept, seats };
+  }
+
+  it("宛先のメールが一致しない利用者は 404 not_found で、席は増えない", async () => {
+    const { invite, accept, seats } = await invitedWorld();
+    const invitationId = await invite(5);
+    const before = seats();
+    expect(await accept(Z, invitationId, 6)).toEqual(refused(404, "not_found"));
+    expect(seats()).toBe(before);
+  });
+
+  it("取り下げた招待は、宛先の利用者にも 409 invitation_withdrawn で、席は増えない", async () => {
+    const { w, teamId, invite, accept, seats } = await invitedWorld();
+    const invitationId = await invite(5);
+    expect(await w.first(X, "invitations.delete", { team_id: teamId, invitation_id: invitationId })).toMatchObject({ ok: true });
+    const before = seats();
+    expect(await accept(Y, invitationId, 6)).toEqual(refused(409, "invitation_withdrawn"));
+    expect(seats()).toBe(before);
+  });
+
+  it("期限を過ぎた招待は、宛先の利用者にも 409 invitation_expired で、席は増えない", async () => {
+    const { w, invite, accept, seats } = await invitedWorld();
+    const invitationId = await invite(5);
+    const before = seats();
+    w.run.ms = T0 + INVITATION_TTL_MS + 1;
+    expect(await accept(Y, invitationId, 6)).toEqual(refused(409, "invitation_expired"));
+    expect(seats()).toBe(before);
   });
 });
