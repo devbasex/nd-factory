@@ -197,10 +197,11 @@ function describeWeb(title: string, settings: () => Settings): void {
       ]);
     });
 
-    it("配信の資源は経路の Lambda の後、ログインの資源の前に並ぶ", () => {
+    it("配信の資源は古い利用者の表の後、ログインの資源の前に並ぶ", () => {
       const ids = Object.keys(b.resources);
       const at = (id: string) => ids.indexOf(id);
-      expect(at("UsersFunction1976AE51")).toBeLessThan(at("WebBucket12880F5B"));
+      expect(at("UsersTable9725E9C8")).toBeGreaterThanOrEqual(0);
+      expect(at("UsersTable9725E9C8")).toBeLessThan(at("WebBucket12880F5B"));
       expect(at("WebDistribution59C46482")).toBeLessThan(at("GoogleOAuthSecret963EF6DE"));
       expect(at("WebDistribution59C46482")).toBe(at("WebBucket12880F5B") + 4);
     });
