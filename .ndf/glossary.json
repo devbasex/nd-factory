@@ -5,10 +5,10 @@
   "document": "docs/glossary.md",
   "check": {
     "paths": [
-      "issues/*-requirements.md",
-      "issues/*-design.md",
-      "issues/*-design-decisions.md",
-      "issues/*-design-detail.md",
+      "issues/*/requirements.md",
+      "issues/*/design.md",
+      "issues/*/design-decisions.md",
+      "issues/*/design-detail.md",
       "docs/design/overview.md",
       "docs/design/decisions.md",
       "docs/design/detail.md"
