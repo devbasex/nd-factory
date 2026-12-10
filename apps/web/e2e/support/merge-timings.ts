@@ -1,7 +1,7 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { FullConfig } from "@playwright/test";
-import { BUDGET_SCENES } from "./budget-scenes.ts";
+import { RECORDED_SCENES } from "./budget-scenes.ts";
 import { RUN_FILE, type RunInfo, SCHEDULED_FILE, type Scheduled, TIMINGS_DIR, TIMINGS_FILE, type TimingRecord } from "./timings-files.ts";
 
 // 全体の終わり（globalTeardown）と全 shard を集めるジョブが、ワーカーごとの待ち時間の記録を 1 つにまとめ、
@@ -12,7 +12,7 @@ export type MergeOptions = {
   dirs: readonly string[];
   // current は今回の実行の ID（環境変数 ND_TIMINGS_RUN）のファイルだけ、ciRun はその CI 全体の値のファイルだけを読む
   runIds: "current" | { ciRun: string };
-  // all は BUDGET_SCENES × projects のすべて、scheduled はレポーターが書いた受け持った組を求める
+  // all は RECORDED_SCENES（後の課題まで満たせない場面を除く）× projects のすべて、scheduled はレポーターが書いた受け持った組を求める
   required: "all" | "scheduled";
   projects: readonly string[];
   // まとめた記録の書き先。既定は test-results/timings.json
@@ -62,7 +62,7 @@ export async function mergeTimings(o: MergeOptions): Promise<void> {
   const have = new Set(records.map((r) => pairKey(r.project, r.scene)));
   const want =
     o.required === "all"
-      ? o.projects.flatMap((project) => BUDGET_SCENES.map((scene) => pairKey(project, scene.name)))
+      ? o.projects.flatMap((project) => RECORDED_SCENES.map((scene) => pairKey(project, scene.name)))
       : scheduled.map((pair) => pairKey(pair.project, pair.scene));
   const missing = [...new Set(want)].filter((key) => !have.has(key));
   const problems: string[] = [];

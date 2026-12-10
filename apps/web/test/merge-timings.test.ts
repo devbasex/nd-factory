@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { FullConfig, Suite, TestCase } from "@playwright/test/reporter";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import config from "../playwright.config.ts";
-import { BUDGET_SCENES, SCENE_ANNOTATION } from "../e2e/support/budget-scenes.ts";
+import { BUDGET_SCENES, deferredOf, RECORDED_SCENES, SCENE_ANNOTATION } from "../e2e/support/budget-scenes.ts";
 import { assertBudget, NETWORK_4G, recordTiming } from "../e2e/support/measure.ts";
 import { main } from "../e2e/support/merge-timings-cli.ts";
 import teardown, { mergeTimings, teardownIn } from "../e2e/support/merge-timings.ts";
@@ -300,5 +300,20 @@ describe("recordTiming と assertBudget", () => {
     expect(() => assertBudget("場面", count, { actions: 2, pages: 2 })).not.toThrow();
     expect(() => assertBudget("場面", count, { actions: 1, pages: 2 })).toThrow("手数 2/1");
     expect(() => assertBudget("場面", count, { actions: 2, pages: 1 })).toThrow("ページ 2/1");
+  });
+});
+
+describe("後の課題まで満たせない場面", () => {
+  const DEFERRED = BUDGET_SCENES.filter((scene) => deferredOf(scene) !== null).map((scene) => scene.name);
+
+  it("S2 いま だけを、予算を表のまま持って記録の確かめから外す", () => {
+    expect(DEFERRED).toEqual(["S2 いま"]);
+    expect(RECORDED_SCENES.map((scene) => scene.name)).toEqual(SCENES.filter((name) => !DEFERRED.includes(name)));
+    expect(BUDGET_SCENES.find((scene) => scene.name === "S2 いま")?.budget).toEqual({ actions: 0, pages: 1 });
+  });
+
+  it("full では、外した場面の記録が無くても、残りの場面がどの幅にもあれば通る", async () => {
+    await putWorkers(dir, SCENES.filter((name) => !DEFERRED.includes(name)));
+    await expect(merge()).resolves.toBeUndefined();
   });
 });

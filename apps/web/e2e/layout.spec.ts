@@ -32,7 +32,8 @@ for (const [width, shape] of [
 test("場所の一覧を開いても、押せる要素は 44 px 以上", async ({ page }) => {
   await page.goto(`${DUMMY}/`);
   await page.getByRole("button", { name: "チームとプロジェクトの切り替え" }).click();
-  await expect(page.getByRole("link", { name: "acme", exact: true })).toBeVisible();
+  // R2 もチームの入口に同じ名前のリンクを出すので、場所の一覧（.nd-place）の中に絞る
+  await expect(page.locator(".nd-place").getByRole("link", { name: "acme", exact: true })).toBeVisible();
   expect(await smallTargets(page)).toEqual([]);
 });
 

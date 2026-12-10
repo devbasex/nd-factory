@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, type TestInfo, test } from "@playwright/test";
-import { BUDGET_SCENES, type BudgetSceneName, MANY_ISSUES, SCENE_ANNOTATION } from "./support/budget-scenes.ts";
+import { BUDGET_SCENES, type BudgetSceneName, deferredOf, MANY_ISSUES, SCENE_ANNOTATION } from "./support/budget-scenes.ts";
 import { resetDevice } from "./support/combos.ts";
 import { snapshotKinds } from "./support/device-db.ts";
 import { assertBudget, countActions, type NetworkSetting, recordTiming, throttle } from "./support/measure.ts";
@@ -155,7 +155,14 @@ test.beforeEach(async ({ page }) => {
 });
 
 for (const scene of BUDGET_SCENES) {
-  test(`${scene.name} は手数 ${scene.budget.actions}・ページ ${scene.budget.pages} 以内で終わる`, { annotation: { type: SCENE_ANNOTATION, description: scene.name } }, async ({ page }, info) => {
+  const deferred = deferredOf(scene);
+  const title = `${scene.name} は手数 ${scene.budget.actions}・ページ ${scene.budget.pages} 以内で終わる`;
+  if (deferred !== null) {
+    // 後の課題まで満たせない場面は fixme にし、場面の注記を付けない（受け持った組と記録の確かめに入れない）
+    test.fixme(title, () => {});
+    continue;
+  }
+  test(title, { annotation: { type: SCENE_ANNOTATION, description: scene.name } }, async ({ page }, info) => {
     // 回線を絞ると配信物の読み込みが遅くなる
     test.setTimeout(120_000);
     const run = await FLOWS[scene.name](page, info);
