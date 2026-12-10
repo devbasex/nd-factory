@@ -179,7 +179,7 @@ docs/operations/nd-runtime-setup.md *
 | --- | --- | --- | --- |
 | `chunkEnvelope` | 型 | `operations/machine-endpoint.ts` | `session_id`・`role`（`organizer`・`conductor`）・`file_id`（会話ログの絶対パスの SHA-256 の先頭 16 字の 16 進と、世代の番号を `-` でつないだ文字列。世代は 0 から始め、書き換え・縮み・置き換えのたびに 1 進める。nd ランタイムが世代をパスごとに状態ファイルに持つ）・`offset`（0 以上の整数）・`length`（1 以上 262,144 以下）・`sha256`（本文の SHA-256 の 16 進）・`prev_tail_sha256`（`offset` の直前の 4,096 バイト（`offset` が 4,096 より小さければ 0 からの全部）の SHA-256。`offset` が 0 なら空の文字列）・`read_at`（nd ランタイムが会話ログからそのチャンクを読んだ時刻。最終閲覧時刻の行の `read_at` とは別のもの） |
 | `chunkRequest` | 型 | 同上 | `envelope` と、`body`（本文を base64 で。復号した長さが `length` と等しく 256 KB まで）・`gap: true`（「欠落範囲」のマーカー。本文を持たない。会話ログから読めなくなった範囲を、メタデータの `offset` と `length` で指す。`sha256` は空の文字列）のどちらか 1 つ |
-| `chunkResponse` | 型 | 同上 | `result`（`stored`・`duplicate`）・`next_offset`・`inputs`（空の配列。#400 が中身を入れる）・`request_interval_seconds` |
+| `chunkResponse` | 型 | 同上 | `result`（`stored`・`duplicate`）・`next_offset`・`inputs`（画面から手元のオーガナイザーへ送る入力。後の課題 #400 が中身を入れる。この課題では常に空の配列）・`request_interval_seconds` |
 | `request_interval_seconds` | 型 | 同上 | 秒の整数。`heartbeatResponse`・`chunkResponse` のどちらにも入れる。値は 2 か 60（設計書の決定 11） |
 | `heartbeatRequest` に足す項目 | 型 | 同上 | `sessions`（セッションファイルの `session_id`・`name`・`role`・`started_at`・`ndf_version` の並び。最大 50）・`no_organizer`（役割 `organizer` のセッションファイルが無いか）・`rejected_sessions`（`checkTranscriptPath` で読まなかったセッションファイルの件数。0 以上の整数）・`key_storage`（`secure_enclave`・`tpm`・`file`）・`registration_jwk`（登録待ちの最初のハートビートだけ。端末キーの公開鍵）。#400 が、セッションファイルの「答えを待つ問いの ID」を `sessions` の要素に足す |
 | `heartbeatResponse` に足す項目 | 型 | 同上 | `owner_name`（持ち主の呼び名。登録待ちからの最初のハートビートの応答にだけ載せ、`register` が表示して確かめさせる。remote.md の決定 218）・`socket_url`（WebSocket API の URL） |
@@ -225,6 +225,7 @@ docs/operations/nd-runtime-setup.md *
 | 行 | 当たる要求 | 扱い |
 | --- | --- | --- |
 | 2 の行 | 登録を解除したマシン・止めたマシン・登録の token の期限を過ぎたマシンからの要求 | 401 `machine_deleted` か `machine_suspended`。マシンの状態は変えない |
+| 4 の行 | token は受ける値か退いた値で、proof のキー（ヘッダの JWK のフィンガープリント）が登録したキーと違う要求（署名の正否を問わない） | 401 `dpop_invalid`。マシンは止めない |
 | 10 の行 | proof の `nonce` が、マシンの行の今のサーバーの nonce と合わない要求 | 401 `use_dpop_nonce`。応答のヘッダで今の nonce を返す。マシンは止めない |
 | 11 の行 | 600 秒以内に受けた `jti` の数が上限（450 個）に達した後に来た、登録したキーの正しい proof つきの要求 | 401 `machine_suspended`。マシンを止める（`token_reused`） |
 | 12 の行 | 使い終えた（退いた）token か、組に無い token を、登録したキーの正しい proof つきで出した要求 | 401 `machine_suspended`。マシンを止める（`token_reused`） |
@@ -313,7 +314,7 @@ docs/operations/nd-runtime-setup.md *
 - 止めたキーの全マシンの行（machine.md の `MACHINEKEY#`）と 409 `machine_key_retired` は #7 に残す。この課題で止まったマシンは、登録を解除し、キーを作り直して登録し直す（`init --new-key`）。同じキーで登録し直せる隙は、#7 が入るまで残る（設計書の「影響と危険」）
 - 検証の失敗と止めたことの通知は、通知の仕組み（`notices`）がまだ無いので、持ち主の操作の記録へ残す。通知の仕組みができた後に、持ち主の通知先へ足す
 - `machines.delete` は `removal_kind` を受ける。`compromised` の扱いのうち止めたキーの行は #7 が足す
-- `$connect` は応答で新しい token とサーバーの nonce を返せないので、token の差し替えとサーバーの nonce の前進をしない。`jti` は記し、600 秒に 301 本の数に入る
+- `$connect` は応答で新しい token とサーバーの nonce を返せないので、token の差し替えとサーバーの nonce の前進をしない。`jti` は記す。nd ランタイムは直近 600 秒に送る要求を 301 本までに抑えており（下の「nd ランタイム」の節の「起動のとき」）、`$connect` もこの 301 本に数える
 - 接続の行は `$connect` のたびに上書きする。nd ランタイムは 1 台で 1 本しかつながないので、前の接続の行は新しい接続で置き換わる
 - チームの席と役割は見ない。マシンをチームへ結ぶ形と、結んだマシンの席の条件は #7 が決める（remote.md の決定 218）
 
@@ -421,7 +422,7 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 - 連番の決め方: 行が TTL で消えた後に作り直しても、R17 が持つ前のカーソルより大きい連番を振るため、連番は「受けた時刻のミリ秒の値」を下限にする。チャンクを受けるたびに `max(next_seq, nowMs)` をそのチャンクの連番にし、`next_seq` をその値に 1 を足した値にする。行を新しく作るときは `next_seq` を `nowMs` から始める。行は、最後にチャンクを受けた後でしか TTL で消えないので、作り直した時刻のミリ秒の値は、前の行で振った連番より大きい。そのため、カーソルの形も R17 の読み直しの手順も変えずに、作り直した後のチャンクを前のカーソルの続きとして読める。値は 13 桁なので、キーの 0 詰めは 16 桁にする
 - 新しいセッションの最初のチャンクが、そのセッションのハートビートより先に届くことがある。nd ランタイムは新しいセッションファイルを見つけると次の要求でハートビートを送るが、送っていないバイト列が先にあればチャンクを先に送るためである（「nd ランタイム」の節の `nextSend`）。そのため、手元の会話の行が無くても `messagesCreate` は 409 にせず、`buildAccept` がメタデータのラッパーの ID と役割で行を作る。名前・起動の時刻・NDF のバージョンは次のハートビートで入り、それまでは画面の行の名前の決め方（設計書の R2 の行）で、パーサーが出した最後の人の発言を出す
 - 重複の照合は、その会話ログの ID で最後に受けたチャンクの開始オフセット・長さ・SHA-256 とだけ比べる。nd ランタイムは要求を 1 本ずつ送る（窓 1）ので、重複しうるのは最後のチャンクだけである（設計書の決定 12）
-- `role` が `organizer` でないメタデータは、この課題では 400 にする（conductor の会話は #402）
+- `role` が `organizer` でないメタデータは、この課題では 400 にする（conductor の会話を受けるのは後の課題 #402）
 - `local_messages.list` の `next_cursor` は、50 チャンクを返したときか、本文の合計で切ったときだけ最後の連番を入れ、ほかは `null` にする。本文の合計は復号したバイト数で数え、base64 で増えた応答が Lambda の応答の上限 6 MB に収まるようにする
 - 読み出しの認可はマシンの行の `user_id`（持ち主）と主体だけで決め、チームの席を読まない（remote.md の決定 218）
 
@@ -683,7 +684,7 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | `nextSend` | WebSocket がつながっておらず、つなぎ直しの待ちが過ぎた | `connect` |
 | `nextSend` | 前のハートビートから 60 秒以上たった | `heartbeat` |
 | `nextSend` | 前の要求がチャンクで、その回にたまったバイト列がまだ残る | `chunk`（たまった分を 256 KB ごとに 2 秒ずつ空けて続けて送る） |
-| `nextSend` | `wake` を受けた後 | 送っていないバイト列があれば `chunk`、無ければ `heartbeat`（応答で 2 秒の間隔を受けるため） |
+| `nextSend` | `wake` を受けてから、まだ要求を送っていない | 送っていないバイト列があれば `chunk`、無ければ `heartbeat`（応答で 2 秒の間隔を受けるため） |
 | `nextSend` | 役割が `organizer` のセッションファイルのうち、2xx の応答を受けたハートビートでまだ送っていないものがある | `heartbeat`（名前・起動の時刻・NDF のバージョンを手元の会話の行へ早く書くため。この行より上の行で先にチャンクを送ったときは、そのチャンクが手元の会話の行を作っている） |
 | `nextSend` | 前の回からリクエストの間隔（2 秒か 60 秒。WebSocket がつながっていなければその値と 15 秒の小さい方）が過ぎ、送っていないバイト列がある | `chunk`（新しい回を始める） |
 | `nextSend` | どれにも当たらない | `wait`（`atMs` は次の回と次のハートビートの早い方。#400 が入力の読み取りを足す） |
