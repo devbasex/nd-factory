@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { App, type CfnElement, Stack } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { Bucket } from "aws-cdk-lib/aws-s3";
@@ -6,7 +5,6 @@ import { Topic } from "aws-cdk-lib/aws-sns";
 import { Tags } from "aws-cdk-lib";
 import { describe, expect, it } from "vitest";
 import {
-  API_ENV_NAMES,
   TAG_KEYS,
   USERS_TABLE_CONSTRUCT_ID,
   appBootstrapNames,
@@ -145,32 +143,6 @@ describe("usersTableIdentity", () => {
     expect(USERS_TABLE_CONSTRUCT_ID).toBe("DbUsers");
     expect(usersTableIdentity(BASE_SETTINGS)).toEqual({ logicalId: id, tableName: "acme-test-db-users" });
     expect(Template.fromStack(stack).toJSON().Resources[id].Properties.TableName).toBe("acme-test-db-users");
-  });
-});
-
-describe("API_ENV_NAMES", () => {
-  it("api-fn の環境変数の名前を 1 か所に持つ", () => {
-    expect(API_ENV_NAMES).toEqual({
-      userPoolId: "COGNITO_USER_POOL_ID",
-      appClientId: "COGNITO_APP_CLIENT_ID",
-      authorizeUrl: "COGNITO_AUTHORIZE_URL",
-      tokenUrl: "COGNITO_TOKEN_URL",
-      webOrigin: "WEB_ORIGIN",
-      idpNames: "IDP_NAMES",
-      enabledIdps: "ENABLED_IDPS",
-    });
-  });
-
-  // infra は apps/* を import しない（依存の向きの規則）ので、API の起点のファイルを文字として読んで写しと比べる
-  it("API の起点が写した環境変数の名前（API_ENV）は、API_ENV_NAMES と同じ（region と loginPrompts は Lambda と任意の設定の分）", () => {
-    const source = readFileSync(new URL("../../apps/api/src/entries/api-fn.ts", import.meta.url), "utf8");
-    const block = /export const API_ENV = \{([^}]*)\} as const;/.exec(source)?.[1] ?? "";
-    const copied = Object.fromEntries([...block.matchAll(/(\w+):\s*"([^"]+)"/g)].map((m) => [m[1], m[2]]));
-    expect(copied).toEqual({
-      ...API_ENV_NAMES,
-      region: "AWS_REGION",
-      loginPrompts: "LOGIN_PROMPTS",
-    });
   });
 });
 

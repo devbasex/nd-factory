@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import routesData from "@nd-factory/contracts/generated/routes.json" with { type: "json" };
+import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
 import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import { infraValues, type Settings } from "@nd-factory/contracts/settings";
 import { ACCESS_TOKEN_LIFETIME_MS, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
@@ -41,7 +42,6 @@ import { loadRoutes } from "./api-routes.ts";
 import { CostWatch } from "./cost-watch.ts";
 import { DbPrepFunction } from "./db-prep-function.ts";
 import {
-  API_ENV_NAMES,
   type AppResourceNames,
   USERS_TABLE_CONSTRUCT_ID,
   appResourceNames,

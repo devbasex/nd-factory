@@ -94,18 +94,6 @@ export function appResourceNames(s: Naming) {
   };
 }
 
-// api-fn の環境変数の名前。アプリのスタックと API の起点は文字列を直に書かず、ここを読む。
-// 表の名前の環境変数は、サービスの表の部品（TABLE_ENV_NAMES）が持つ
-export const API_ENV_NAMES = {
-  userPoolId: "COGNITO_USER_POOL_ID",
-  appClientId: "COGNITO_APP_CLIENT_ID",
-  authorizeUrl: "COGNITO_AUTHORIZE_URL",
-  tokenUrl: "COGNITO_TOKEN_URL",
-  webOrigin: "WEB_ORIGIN",
-  idpNames: "IDP_NAMES",
-  enabledIdps: "ENABLED_IDPS",
-} as const;
-
 // db-users の表の構成の ID。#86 が作った。変えると表が作り直され、利用者のログインの結び付けを失う
 export const USERS_TABLE_CONSTRUCT_ID = "DbUsers";
 
