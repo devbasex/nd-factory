@@ -286,7 +286,7 @@ export type RequesterVerdict =
 | `logins.delete` の理由のコードに `login_delete_in_progress` と `result_unknown` があり、`result_only` は省略か `true` だけを受ける。`users.get` のログインが `delete_pending` を持つ | `packages/contracts/test/user-operations.test.ts` |
 | 結果の照会の項目の宣言が定義に載り、冪等キーの無い操作の宣言とアイテムに無い項目の宣言は投げる | `packages/contracts/test/operation.test.ts` |
 
-ハンドラーを通す振る舞い（同時の解除で Cognito を呼ぶのが 1 回だけ・作り直された利用者を遅れた削除が消さない順序・場面ごとの結果の結合テスト・画面の照合）は、#4 の受け入れ条件として [#4 の要求仕様書](../../issues/issue-4-requirements.md) にある。
+ハンドラーを通す振る舞い（同時の解除で Cognito を呼ぶのが 1 回だけ・作り直された利用者を遅れた削除が消さない順序・場面ごとの結果の結合テスト・画面の照合）は、#4 の受け入れ条件として [#4 の要求仕様書](../../issues/4/requirements.md) にある。
 
 ## 関連リンク
 
