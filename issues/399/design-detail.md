@@ -551,7 +551,7 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | `writeState` | 同上 | 新設 | `(dir: string, state: RuntimeState) => Promise<void>` | 一時ファイルへ 0600 で書いてリネームする |
 | `acquireLock` | 同上 | 新設 | `(dir: string) => Promise<() => Promise<void>>` | `lock` を排他で作り、解く関数を返す。取れなければ投げる |
 | `initCommand` | `src/keys.ts` | 新設 | `(dir: string, opts: { newKey: boolean }, out: Writable) => Promise<number>` | P-256 のキーペアを作って `state.json` に置き、フィンガープリントを出す |
-| `registerCommand` | `src/register.ts` | 新設 | `(dir: string, opts: { api: string }, io: Io) => Promise<number>` | 接続先を表示して確かめを受け、標準入力の token を受け、最初のハートビートを送る。応答の `registered_by_name` を「この PC の Claude Code の会話ログを画面で読めるのはこの人だけ」と表示して確かめを受け、断られたら状態に「送らない」と書いて終わる（`run` は会話ログを送らない） |
+| `registerCommand` | `src/register.ts` | 新設 | `(dir: string, opts: { api: string }, io: Io) => Promise<number>` | 接続先を表示して確かめを受け、標準入力の token を受け、最初のハートビートを送る。応答の `registered_by_name` を「この PC の Claude Code の会話ログを画面で読めるのはこの人だけ」と表示して続けるかを問い、「続けない」を選ばれたら状態に「送らない」と書いて終わる（`run` は会話ログを送らない） |
 | `readSecretLine` | 同上 | 新設 | `(input: Readable) => Promise<string>` | 標準入力から 1 行を読み、端末なら入力を表示しない |
 | `runCommand` | `src/run.ts` | 新設 | `(dir: string, io: Io) => Promise<number>` | ロックを取り、セッションファイルと会話ログを監視、`nextSend` が選んだ要求を 1 本ずつ送り、シグナルで止まる |
 | `nextSend` | 同上 | 新設 | `(s: SendView, nowMs: number) => { kind: "heartbeat" \| "chunk" \| "wait"; atMs: number }` | 次に送るものと送ってよい時刻を決める |
