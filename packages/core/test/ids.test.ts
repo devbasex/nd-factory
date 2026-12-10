@@ -1,7 +1,7 @@
 import { ID_KINDS } from "@nd-factory/contracts/ids";
 import { describe, expect, it } from "vitest";
 import { createClock } from "../src/clock.ts";
-import { newId, newIdempotencyKey, parseId } from "../src/ids.ts";
+import { newCodeVerifier, newId, newIdempotencyKey, parseId } from "../src/ids.ts";
 
 // 単調性の状態はモジュールに 1 つあるため、このファイルの時計は前のテストより先の時刻から始める
 const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -88,5 +88,13 @@ describe("冪等キー", () => {
     const keys = Array.from({ length: 100 }, () => newIdempotencyKey(clock));
     expect(keys[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(new Set(keys).size).toBe(100);
+  });
+});
+
+describe("PKCE の code_verifier", () => {
+  it("base64url の 43 字（RFC 7636 の 43〜128 字の下限）で、呼ぶたびに違う", () => {
+    const verifiers = Array.from({ length: 100 }, () => newCodeVerifier());
+    for (const v of verifiers) expect(v).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(new Set(verifiers).size).toBe(100);
   });
 });

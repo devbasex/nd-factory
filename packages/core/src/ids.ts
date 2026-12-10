@@ -43,6 +43,12 @@ export function newIdempotencyKey(clock: Clock): string {
   return v7({ msecs: clock.epochMs() });
 }
 
+// PKCE の code_verifier（RFC 7636）。32 バイトの乱数を base64url（43 字）にする。乱数は ID と同じく uuid の v4 だけから取る
+export function newCodeVerifier(): string {
+  const bytes = [...parse(v4()), ...parse(v4())];
+  return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+}
+
 const schemas = new Map<IdKind, ReturnType<typeof idOf>>();
 
 // 形が合わなければ null（呼び手は 404 と同じに扱う）
