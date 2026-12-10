@@ -3,6 +3,7 @@ import { idOf } from "../ids.ts";
 import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { seatRole } from "../rows/teams.ts";
+import { emailLabel } from "../rows/users.ts";
 import { at, REASON_FIELDS, version } from "./fields.ts";
 import { IDEMPOTENT, OWNER_ONLY, OWNER_ONLY_IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem } from "./paging.ts";
@@ -14,8 +15,9 @@ const { read, write, human } = ownedBy("#4");
 
 const teamName = z.string().min(1).max(100);
 
-// 招待のメールアドレスの形。招待の行と招く入力欄の両方が使う
-const email = z.email().max(254);
+// 招待のメールアドレスの形（正規形。前後の空白を除き小文字へそろえる）。招待の行と招く入力欄の両方が使う。
+// 入力欄は正規形に加えて、メールアドレスの形（空白を含まず @ の両側と . がある）を照らす
+const email = emailLabel.regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/);
 
 // 自分が席を持つチームの一覧。枠の場所の一覧と、画面へ渡す自分の席の役割（my_role）の出所（#28 の設計の「席の役割」）。
 // 自分の役割はこの結果だけが持ち、ほかの操作の結果には持たせない
@@ -130,6 +132,11 @@ const CREATED_INVITATIONS: InvitationListRow[] = Array.from({ length: AFTER_ROWS
 const WITHDRAWN = Object.fromEntries(
   [...INVITATIONS, ...CREATED_INVITATIONS].map((row): [string, AfterChange] => [row.invitation_id, { row: { ...row, state: "withdrawn" } }]),
 );
+
+// 招待の状態の理由（招待の行の accepted_at・withdrawn_at・expires_at から導く状態の 409）。招待の相手でない人には返さない（404 not_found）
+const INVITATION_ACCEPTED = { code: "invitation_accepted", status: 409, when: "always" } as const;
+const INVITATION_WITHDRAWN = { code: "invitation_withdrawn", status: 409, when: "always" } as const;
+const INVITATION_EXPIRED = { code: "invitation_expired", status: 409, when: "always" } as const;
 
 // 招待のリンクの見本の招待。受け先のチームは INVITED_TEAMS の先頭
 const INVITATION_LINK = `inv_${uuid(0xb201)}`;
@@ -247,6 +254,7 @@ export const TEAM_OPERATIONS = [
   human("invitations.accept", ["F3"], "invitations.list", IDEMPOTENT, {
     item: z.strictObject({ invitation_id: idOf("inv"), team_id: idOf("team"), idempotency_key: uuidValue }),
     sameTarget: ["invitation_id"],
+    reasons: [INVITATION_ACCEPTED, INVITATION_WITHDRAWN, INVITATION_EXPIRED],
     result: okItem(z.strictObject({ team_id: idOf("team"), invitation_id: idOf("inv") })),
     after: [
       { read: "teams.list", target: "result.item.team_id" },
@@ -258,6 +266,7 @@ export const TEAM_OPERATIONS = [
     fields: REASON_FIELDS,
     item: itemWith(REASON_FIELDS, { team_id: idOf("team"), invitation_id: idOf("inv") }),
     sameTarget: ["invitation_id"],
+    reasons: [INVITATION_ACCEPTED, INVITATION_WITHDRAWN],
     result: okItem(z.strictObject({ invitation_id: idOf("inv") })),
     after: [{ read: "invitations.list", target: "item.team_id" }],
     examples: { normal: [one({ invitation_id: INVITATIONS[0]!.invitation_id })], edge: [] },

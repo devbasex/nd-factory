@@ -1,0 +1,44 @@
+{
+  "operation": "sessions.delete",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "revoked_at": "2026-01-02T03:04:05.000Z"
+      }
+    }
+  ],
+  "empty": null,
+  "edge": [],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "version_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "state_mismatch"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

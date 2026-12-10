@@ -559,6 +559,7 @@ const CONFIG = {
   authority: "https://acme-test.auth.example.com",
   client_id: "example-app-client",
   login_ready: true,
+  idps: ["google", "github"],
 };
 
 // サインインした利用者。見本のオーガナイザーを立てた人と同じ ID にする

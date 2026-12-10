@@ -7,6 +7,7 @@ const CONFIG = {
   authority: "https://acme-test.auth.example.com",
   client_id: "example-app-client",
   login_ready: true,
+  idps: ["google", "github"] as ("google" | "github")[],
 };
 
 const store = new WebStorageStateStore({ store: window.sessionStorage });

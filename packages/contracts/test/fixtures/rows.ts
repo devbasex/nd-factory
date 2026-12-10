@@ -63,7 +63,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     schema: loginRow,
     keyOf: loginKey,
     overwrite: true,
-    sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, idp: "google", subject: "1234567890", cognito_sub: UUID, bound_auth_time: AT, linked_at: AT },
+    sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, idp: "google", subject: "1234567890", cognito_sub: UUID, bound_auth_time: AT, linked_at: AT, account_label: "ops@example.com", email_verified: true },
   },
   login_subject: { schema: loginSubjectRow, keyOf: loginSubjectKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, idp: "github", subject: "42", cognito_sub: UUID, bound_auth_time: AT } },
   cognito_subject: {
@@ -158,7 +158,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     schema: invitationRow,
     keyOf: invitationKey,
     overwrite: true,
-    sample: { schema_version: 1, version: 1, incarnation: INC, invitation_id: id("inv", 8), team_id: TEAM, role: "member", created_by: USR, created_at: AT, expires_at: AT },
+    sample: { schema_version: 1, version: 1, incarnation: INC, invitation_id: id("inv", 8), team_id: TEAM, email: "ops@example.com", role: "member", created_by: USR, created_at: AT, expires_at: AT },
   },
   machine: {
     schema: machineRow,

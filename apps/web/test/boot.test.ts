@@ -8,6 +8,7 @@ const CONFIG = {
   authority: "https://acme-test.auth.example.com",
   client_id: "example-app-client",
   login_ready: true,
+  idps: ["google", "github"],
 };
 const ROW = { id: "sub-1", created_at: "2026-01-02T03:04:05.000Z" };
 

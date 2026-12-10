@@ -163,6 +163,7 @@ describe("AppStack のログインの資源（client_id なし）", () => {
       authority: LOGIN_URL,
       client_id: { Ref: "UserPoolWebClient4C9370B0" },
       login_ready: false,
+      idps: ["google"],
     });
   });
 });
@@ -248,6 +249,7 @@ describe("AppStack のログインの資源（client_id あり）", () => {
       authority: LOGIN_URL,
       client_id: { Ref: "UserPoolWebClient4C9370B0" },
       login_ready: true,
+      idps: ["google"],
     });
   });
 });
@@ -312,6 +314,10 @@ describe("AppStack の GitHub の IdP と仲介（client_id あり）", () => {
   let b: Built;
   beforeAll(() => {
     b = build(withGithub(withClientId(BASE_SETTINGS), ONE_SLOT));
+  });
+
+  it("画面の設定の idps は google と github を含む（login.github.client_id がある設置）", () => {
+    expect(b.stack.resolve(b.stack.webConfig)).toMatchObject({ idps: ["google", "github"] });
   });
 
   it("枠の数だけ RSA 2048 の署名の KMS の鍵があり、スタックと一緒に消える", () => {

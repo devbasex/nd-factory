@@ -8,6 +8,10 @@ import { expireAt, overwriteRow, type RowKey, sha256Hex, uuid, versionlessRow } 
 
 export const idp = z.enum(["google", "github"]);
 
+// メールアドレスの正規形。前後の空白を除き小文字へそろえ、1〜254 字。
+// ログインの組の account_label・招待の email・invitations.create の入力が同じこの定義を使い、照合（招待を受ける人のメールとの一致）が大文字小文字に左右されない
+export const emailLabel = z.string().trim().toLowerCase().min(1).max(254);
+
 // 利用者（USER#<利用者> / USER）。上書き。
 // login_count は結んだログインの数（1 以上）。初めてのサインインの sessions.create が 1 で書き、logins.create が 1 足し、
 // logins.delete が「2 以上」を条件に 1 引く（docs/design/data.md の「Cognito の主体の対応の行」の書き方の表）
@@ -33,6 +37,10 @@ export const loginRow = overwriteRow(1, {
   cognito_sub: z.string().min(1),
   bound_auth_time: utcDateTime,
   linked_at: utcDateTime,
+  // IdP が返したメールアドレス（利用者が見分ける表示の名前）。IdP が返さなかったアカウントは持たない
+  account_label: emailLabel.optional(),
+  // IdP がそのメールアドレスを確かめ済みとして返したか。招待を受けるときのメールの照合は、真のログインだけを数える
+  email_verified: z.boolean(),
 });
 export type LoginRow = z.infer<typeof loginRow>;
 export const loginKey = (row: LoginRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: `LOGIN#${row.idp}#${row.subject}` });
