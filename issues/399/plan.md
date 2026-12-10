@@ -92,7 +92,7 @@
 - **対象ファイル:** `apps/api/src/modules/machines/index.ts`、`apps/api/src/modules/machines/registry.ts`、`apps/api/src/modules/machines/rows.ts`、`apps/api/src/entries/api-fn.ts`、`apps/api/test/modules/machines.test.ts`
 - **変更内容:** `createMachineHandlers`・`machinesCreateHandler`・`machinesListHandler`・`machinesDeleteHandler`・`machineDownloadsListHandler`・`readMachine`・`buildRegister`・`buildRetire` を足し、`defaultApiDeps` にハンドラーの表をつなぐ。登録を解除するときは `db-local` の削除待ちのフラグを同じトランザクションで作る
 - **満たす受け入れ条件:** 399:1
-- **進め方:** 先に、人の登録で登録待ちの行ができ `registered_by` が呼んだ人で token が `machineToken` に合うこと・冪等のキーの 2 回目は token が `null`・委任からの `create` が 403・`registered_by_me` が登録した人だけで真・状態の 180 秒の境・登録を解除した後にフラグが立ち 2 回目は 404・配布物の値が無ければ空の一覧、のテストを `apps/api/test/fake-store.ts` のフェイクのテーブルの上で書いて落とす → 実装して通す → 整理
+- **進め方:** 先に、人の登録で登録待ちの行ができ `registered_by` が呼んだ人で token が `machineToken` に合うこと・冪等のキーの 2 回目は token が `null`・委任からの `create` が 403・`registered_by_me` が登録した人だけで真・状態の 600 秒の境・登録を解除した後にフラグが立ち 2 回目は 404・配布物の値が無ければ空の一覧、のテストを `apps/api/test/fake-store.ts` のフェイクのテーブルの上で書いて落とす → 実装して通す → 整理
 
 ### Task 7: 登録した人が手元の会話とチャンクを読む
 

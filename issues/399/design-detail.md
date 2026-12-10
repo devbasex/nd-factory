@@ -328,7 +328,7 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
 | `machinesCreateHandler` | 登録待ちの行ができ、`registered_by` が呼んだ人で、token が `machineToken` に合う。メンバーが呼んでも同じ | 冪等のキーの 2 回目は token が `null` | 委任からは 403 `human_only` |
-| `machinesListHandler` | `registered_by_me` が登録した人だけで真 | 最後のハートビートから 180 秒ちょうどは `online`、181 秒で `offline` | 登録した人の利用者の ID を返さない |
+| `machinesListHandler` | `registered_by_me` が登録した人だけで真 | 要求の検証を通った最後のハートビートから 600 秒ちょうどは `online`、601 秒で `offline`（remote.md の「マシンの状態」） | 登録した人の利用者の ID を返さない |
 | `machinesDeleteHandler` | 登録を解除した後に削除待ちのフラグが立つ。メンバーは自分が登録したマシンを解除できる | — | 2 回目は 404。メンバーがほかの人のマシンを解除すると 403 `role_insufficient` |
 | `authenticateMachine` | 正しい proof で通る | — | ローテーション済みの token と正しい proof で「止めた」になり、次のリクエストが 401 `machine_suspended` |
 | `heartbeatsCreate` | 登録待ちから `online` へ移り、サーバーの nonce と差し替えた token を返し、手元の会話の行ができる | 最初のハートビートで本文の公開鍵とフィンガープリントが合う | フィンガープリントが違えば 401 `dpop_invalid` |
