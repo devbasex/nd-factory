@@ -16,8 +16,8 @@ export type UserModuleConfig = {
   readonly idpNames: IdpNames;
   // 連携を有効にする IdP（ENABLED_IDPS）。1 つ以上
   readonly enabledIdps: readonly ("google" | "github")[];
-  // 認可の URL の prompt の値。付けないときは null
-  readonly loginPrompt: string | null;
+  // 認可の URL の prompt の値を IdP ごとに持つ（詳細設計の verifyLoginToLink (1)。Google は select_account、GitHub は login）。付けないときは null
+  readonly loginPrompts: Readonly<Record<"google" | "github", string | null>>;
 };
 
 // ログインをつなぐ流れが外へ働きかける 2 つの口（api-fn.ts の配線が本物を渡し、単体テストは差し替える）。

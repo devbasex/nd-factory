@@ -47,8 +47,9 @@ const CONFIG: UserModuleConfig = {
   webOrigin: "https://app.example.com",
   idpNames: IDPS,
   enabledIdps: ["google", "github"],
-  loginPrompt: null,
+  loginPrompts: { google: null, github: null },
 };
+const PROMPTS = { google: "select_account", github: "login" } as const;
 const noCognito: CognitoAdmin = {
   getUser: async () => {
     throw new Error("呼ばれない");
@@ -656,7 +657,7 @@ describe("loginLinksCreateHandler", () => {
 
   it("open の流れの行を書き、PKCE と選んだ IdP を持つ認可の URL と流れの ID を返す（条件 9）", async () => {
     const { table, userId } = await signedIn();
-    const out = await loginLinksCreateHandler({ ...deps, config: { ...CONFIG, loginPrompt: "login" } })({ idp: "github", idempotency_key: UUID_X }, humanCtx(table, userId));
+    const out = await loginLinksCreateHandler({ ...deps, config: { ...CONFIG, loginPrompts: PROMPTS } })({ idp: "github", idempotency_key: UUID_X }, humanCtx(table, userId));
     const item = outcomeResult(out) as { link_id: string; authorization_url: string };
     expect((await commit(table, out.writes)).ok).toBe(true);
     const row = rowOf(table, `USER#${userId}`, `LINK#${item.link_id}`);
@@ -688,6 +689,17 @@ describe("loginLinksCreateHandler", () => {
       prompt: "login",
     });
     expect(JSON.stringify(out.result)).not.toContain(verifier);
+  });
+
+  it("prompt は選んだ IdP の設定の値を付ける（Google は select_account、GitHub は login）", async () => {
+    const { table, userId } = await signedIn();
+    const withPrompts = { ...deps, config: { ...CONFIG, loginPrompts: PROMPTS } };
+    const promptOf = async (idp: "google" | "github", key: string) => {
+      const out = await loginLinksCreateHandler(withPrompts)({ idp, idempotency_key: key }, humanCtx(table, userId));
+      return new URL((outcomeResult(out) as { authorization_url: string }).authorization_url).searchParams.get("prompt");
+    };
+    expect(await promptOf("google", UUID_X)).toBe("select_account");
+    expect(await promptOf("github", UUID_X)).toBe("login");
   });
 
   it("prompt の設定が無ければ URL に prompt を付けない", async () => {

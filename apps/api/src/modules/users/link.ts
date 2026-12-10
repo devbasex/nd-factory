@@ -73,7 +73,8 @@ export const loginLinksCreateHandler =
       code_challenge_method: "S256",
       identity_provider: deps.config.idpNames[idp],
     });
-    if (deps.config.loginPrompt !== null) params.set("prompt", deps.config.loginPrompt);
+    const prompt = deps.config.loginPrompts[idp];
+    if (prompt !== null) params.set("prompt", prompt);
     deps.log?.info("連携の流れを始めた", { result: "started", idp });
     return {
       result: { ok: true, item: { link_id: linkId, authorization_url: `${deps.config.authorizeUrl}?${params.toString()}` } },
