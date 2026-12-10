@@ -19,7 +19,7 @@ import { snapshotKindOf } from "../offline/snapshot-kinds.ts";
 import { createSync, type SyncReaders } from "../offline/sync.ts";
 import { frameClientOf, readAllPages } from "./operations.ts";
 
-// 端末のデータの部品。ログインの切り替え（#4 の「サインインを確定する」呼び出し）までは、本番の起動で呼ばない
+// 端末のデータの部品。本番の起動が呼ぶのはログインのキャッシュだけで、写し・送る列・そろえ方は #196 の切り替えまで呼ばない
 
 // 操作の形が未定の読み出しは一時の失敗にする。何も消さない
 const temporary = async () => ({ kind: "temporary" as const });

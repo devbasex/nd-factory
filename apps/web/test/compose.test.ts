@@ -1,9 +1,11 @@
+import "fake-indexeddb/auto";
+import { type UserManager, WebStorageStateStore } from "oidc-client-ts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import waitingCounts from "@nd-factory/contracts/generated/dummy/waiting_counts.get.json";
 import { composeApp, senderFor } from "../src/app/compose.ts";
 import type { ApiSession } from "../src/offline/api-transport.ts";
 import { createConnectivity } from "../src/offline/connectivity.ts";
-import type { DeviceDb } from "../src/offline/db.ts";
+import { type DeviceDb, openDeviceDb } from "../src/offline/db.ts";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -64,6 +66,30 @@ describe("composeApp", () => {
     expect(await send({ name: "waiting_counts.get", items: [{}] })).toEqual({ kind: "aborted", reason: "session" });
     expect(fetch).not.toHaveBeenCalled();
     fetch.mockRestore();
+  });
+
+  // ログインのキャッシュは暗号化した IndexedDB に置き、sessionStorage へ token を置かない（#4 の受け入れ条件 43・44）
+  it("本番の mode の認証は、利用者の値を暗号化したログインのキャッシュに置き、確定の前は端末に何も書かない", async () => {
+    window.sessionStorage.clear();
+    const deps = await composeApp({ window });
+    const { settings } = deps.createAuth({
+      api_url: "https://api.example.com",
+      authority: "https://acme-test.auth.example.com",
+      client_id: "example-app-client",
+      login_ready: true,
+      idps: ["google"],
+    }) as unknown as UserManager;
+    expect(settings.userStore).toBe(deps.loginStore);
+    expect(settings.userStore).not.toBeInstanceOf(WebStorageStateStore);
+    // 認可の途中の state は、今のまま sessionStorage に置く
+    expect(settings.stateStore).toBeInstanceOf(WebStorageStateStore);
+
+    await settings.userStore.set("user:example", JSON.stringify({ access_token: "token-example", refresh_token: "refresh-example" }));
+    expect(window.sessionStorage.length).toBe(0);
+    const db = await openDeviceDb({ onClosed: () => {} });
+    expect(await db.count("login")).toBe(0);
+    db.close();
+    await settings.userStore.remove("user:example");
   });
 
   it("dummy の mode の枠の送信の口は、waiting_counts.get に生成したサンプルを返す", async () => {

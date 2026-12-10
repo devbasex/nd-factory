@@ -15,6 +15,7 @@ import {
   sameSession,
 } from "../offline/api-transport.ts";
 import { createConnectivity } from "../offline/connectivity.ts";
+import { flagPresent, watchFlag } from "../offline/signout-flag.ts";
 import { registerServiceWorker } from "../sw/register.ts";
 import { CATALOG } from "../ui/catalog.ts";
 import type { AppDeps } from "./App.tsx";
@@ -50,6 +51,8 @@ export async function composeApp({ window: win }: BrowserEnv): Promise<AppDeps &
       ...base,
       fetch: dummy.fetch,
       createAuth: dummy.createAuth,
+      loginStore: dummy.loginStore,
+      signoutFlag: dummy.signoutFlag,
       connectivity: dummy.connectivity,
       // 生成したサンプルを返すダミーの fetch ができるまで、ダミーの送信の口は API の出所を読まない
       sender: () => dummy.frameSend,
@@ -67,7 +70,7 @@ export async function composeApp({ window: win }: BrowserEnv): Promise<AppDeps &
 
 type RealDeps = Pick<
   AppDeps & BootDeps,
-  "serviceWorker" | "fetch" | "createAuth" | "connectivity" | "sender"
+  "serviceWorker" | "fetch" | "createAuth" | "loginStore" | "signoutFlag" | "connectivity" | "sender"
 >;
 
 /** 送信の口の場面。ログインの切り替え（設計文書の「用語」の表）の前と、切り替えの後で端末のデータを使えるか @internal */
@@ -128,6 +131,12 @@ export function senderFor<S extends SenderScene>(scene: S, d: SenderSceneDeps[S]
 function realDeps(win: BrowserEnv["window"]): RealDeps {
   const log = createLogger({ request_id: "-", fn: "web", endpoint: "web" });
   const apiFetch: typeof fetch = (input, init) => win.fetch(input, init);
+  // token は暗号化した IndexedDB のログインのキャッシュにだけ置く。sessions.create の成功の前は、メモリに留める
+  const loginStore = DEVICE_PARTS.createLoginStore({
+    openDb: () => DEVICE_PARTS.openDeviceDb({ onClosed: DEVICE_PARTS.forgetDeviceMemory }),
+    flagged: flagPresent,
+    log,
+  });
   return {
     // 開発のサーバーには sw.js が無い
     serviceWorker: import.meta.env.PROD
@@ -139,13 +148,12 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
       : undefined,
     // 大域の fetch を呼ぶのは起動の組み立ての 1 か所だけ
     fetch: apiFetch,
-    // #4 の「サインインを確定する」呼び出しを有効にするまで、token はタブを閉じれば消える session storage にだけ置く
-    createAuth: (config) => {
-      const store = new WebStorageStateStore({ store: win.sessionStorage });
-      return createAuth(config, { userStore: store, stateStore: store });
-    },
+    // 認可の途中の state は、頁の移動をまたいで要るのでタブの sessionStorage に置く
+    createAuth: (config) => createAuth(config, { userStore: loginStore, stateStore: new WebStorageStateStore({ store: win.sessionStorage }) }),
+    loginStore,
+    signoutFlag: { present: flagPresent, watch: (onFlag) => watchFlag(onFlag, win) },
     connectivity: createConnectivity(win),
-    // ログインの切り替え（#196）までは、タブごとの認証のクライアントのセッションで照合する
+    // 端末のデータを画面で使う切り替え（#196）までは、タブごとの認証のクライアントのセッションで照合する
     sender: (api: ApiSource) =>
       senderFor("before-switch", { baseUrl: api.baseUrl, fetch: apiFetch, session: api.session, opened: api.opened }),
   };

@@ -66,12 +66,23 @@ describe("機能の画面の表", () => {
 });
 
 describe("サインインの画面と自分の設定", () => {
-  it("サインインのボタンは、オフラインでは押せず理由を出す", () => {
+  // 選択肢は設定の値の idps だけから出す（#4 の受け入れ条件 2・39）
+  it("サインインの選択肢は idps の IdP だけで、押した IdP を渡す", () => {
     const onSignin = vi.fn();
-    click(buttonNamed(render(<SigninScreen onSignin={onSignin} offline={false} />).host, "サインインする"));
-    expect(onSignin).toHaveBeenCalledTimes(1);
-    const { host } = render(<SigninScreen onSignin={onSignin} offline />);
-    expect(buttonNamed(host, "サインインする")?.disabled).toBe(true);
+    const both = render(<SigninScreen idps={["google", "github"]} onSignin={onSignin} offline={false} />).host;
+    expect([...both.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Google でサインイン", "GitHub でサインイン"]);
+    click(buttonNamed(both, "GitHub でサインイン"));
+    click(buttonNamed(both, "Google でサインイン"));
+    expect(onSignin.mock.calls).toEqual([["github"], ["google"]]);
+
+    const googleOnly = render(<SigninScreen idps={["google"]} onSignin={onSignin} offline={false} />).host;
+    expect([...googleOnly.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Google でサインイン"]);
+    expect(googleOnly.textContent).not.toContain("GitHub");
+  });
+
+  it("サインインのボタンは、オフラインでは押せず理由を出す", () => {
+    const { host } = render(<SigninScreen idps={["google"]} onSignin={() => {}} offline />);
+    expect(buttonNamed(host, "Google でサインイン")?.disabled).toBe(true);
     expect(host.textContent).toContain("つながると使えます");
   });
 
@@ -147,9 +158,22 @@ describe("App", () => {
     expect(waiting.host.textContent).toContain("ログインの設定を待っています");
     waiting.done();
 
-    const signin = await draw({ kind: "signin", signin: noop });
-    expect(buttonNamed(signin.host, "サインインする")).toBeDefined();
+    const signinWith = vi.fn(noop);
+    const signin = await draw({ kind: "signin", idps: ["google"], signin: signinWith });
+    expect(signin.host.querySelector('[role="alert"]')).toBeNull();
+    click(buttonNamed(signin.host, "Google でサインイン"));
+    expect(signinWith).toHaveBeenCalledWith("google");
     signin.done();
+
+    // サインインを確定できなかったとき（#4 の受け入れ条件 74）
+    const rejected = await draw({ kind: "signin", idps: ["google"], signin: noop, failed: true });
+    expect(rejected.host.querySelector('[role="alert"]')?.textContent).toBe("サインインを終えられませんでした。もう一度サインインしてください");
+    rejected.done();
+
+    const unrestored = await draw({ kind: "restore_unavailable" }, { reload });
+    click(buttonNamed(unrestored.host, "もう一度"));
+    expect(reload).toHaveBeenCalledTimes(2);
+    unrestored.done();
 
     const returning = await draw({ kind: "returning", target: "return:link" });
     expect(returning.host.textContent).toContain("戻り先を処理しています");
@@ -160,24 +184,26 @@ describe("App", () => {
     failed.done();
   });
 
-  it("ready は枠の中に画面を出し、2 回目の 401 はエラーと「もう一度」", async () => {
+  it("ready は枠の中に画面を出し、R1 を開くと idps の選択肢でサインインし直せる", async () => {
     window.history.replaceState(null, "", "/me");
-    const ready = await draw({ kind: "ready", self: { kind: "ok", user: ROW }, relogin: noop, api: API });
+    const ready = await draw({ kind: "ready", self: { kind: "ok", user: ROW }, idps: ["google"], relogin: noop, api: API });
     expect(ready.host.querySelector("nav [aria-current]")?.getAttribute("data-nav")).toBe("settings");
     await vi.waitFor(() => expect(ready.host.textContent).toContain("sub-1"));
     ready.done();
     window.history.replaceState(null, "", "/");
 
+    window.history.replaceState(null, "", "/signin");
     const relogin = vi.fn(noop);
-    const denied = await draw({ kind: "ready", self: { kind: "unauthorized" }, relogin, api: API });
-    click(buttonNamed(denied.host, "もう一度"));
-    expect(relogin).toHaveBeenCalledTimes(1);
-    denied.done();
+    const again = await draw({ kind: "ready", self: { kind: "ok", user: ROW }, idps: ["google"], relogin, api: API });
+    click(buttonNamed(again.host, "Google でサインイン"));
+    expect(relogin).toHaveBeenCalledWith("google");
+    again.done();
+    window.history.replaceState(null, "", "/");
   });
 
   it("枠のバッジは waiting_counts.get の結果から出し、読めなければ出さない", async () => {
     window.history.replaceState(null, "", "/me");
-    const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, relogin: noop, api: API };
+    const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: noop, api: API };
     const counts: ApiSender = async () => ({
       kind: "response",
       status: 200,
@@ -204,7 +230,7 @@ describe("App", () => {
 
   it("枠のバッジは、つながっていないあいだは読まず、つながりが戻ったら読み直す", async () => {
     window.history.replaceState(null, "", "/me");
-    const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, relogin: noop, api: API };
+    const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: noop, api: API };
     let online = false;
     const listeners = new Set<() => void>();
     const connectivity = {
@@ -354,7 +380,7 @@ describe("useFrameData", () => {
     document.body.append(host);
     const { createRoot } = await import("react-dom/client");
     const root = createRoot(host);
-    const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, relogin: async () => {}, api: API };
+    const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: async () => {}, api: API };
     await act(async () => root.render(<App deps={deps({ connectivity, sender: () => send })} state={ready} />));
     const menu = () => host.querySelector<HTMLButtonElement>(".nd-place button[aria-expanded]");
     const placeLink = (name: string) => [...host.querySelectorAll(".nd-place a")].find((a) => a.textContent === name);

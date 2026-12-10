@@ -25,14 +25,17 @@
   "boot": {
     "configUnavailable": "画面の設定を読み込めませんでした",
     "loginWaiting": "ログインの設定を待っています",
-    "redirecting": "ログインの頁へ移ります",
     "returning": "戻り先を処理しています",
     "failed": "画面を始められませんでした"
   },
   "signin": {
     "title": "サインイン",
-    "action": "サインインする",
-    "description": "サインインすると、オーガナイザーと承認待ちを開けます"
+    "description": "サインインすると、オーガナイザーと承認待ちを開けます",
+    "failed": "サインインを終えられませんでした。もう一度サインインしてください",
+    "idps": {
+      "google": "Google でサインイン",
+      "github": "GitHub でサインイン"
+    }
   },
   "me": {
     "userId": "利用者の ID",

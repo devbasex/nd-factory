@@ -66,7 +66,7 @@ export type AppDeps = {
   screenAuth?: (state: ReadyState) => ScreenAuth;
   // 画面の時計。無ければ端末の時計
   clock?: Clock;
-  // R14 の利用者の表示の出所。read はルートごとのクライアントで users.get を読む（ダミー）。無ければ起動が読んだ fetchSelf の結果（本番。#4 まで）
+  // R14 の利用者の表示の出所。read はルートごとのクライアントで users.get を読む（ダミー）。無ければ起動が読んだ users.get の結果（本番）
   selfFrom?: "read";
   // R14 のサインインの手段をつなぐ流れと、今のログインの外しの入口。無ければ画面は出さない（本番は #4 が入れる）
   linkLogin?: LinkLogin;
@@ -337,7 +337,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const params = useParams();
   const frame = frameStateOf(useContext(FrameSourceContext), route.id, params);
   const io = useScreenIo(deps, state);
-  if (route.id === "R1") return <SigninScreen offline={!online} onSignin={() => void state.relogin()} />;
+  if (route.id === "R1") return <SigninScreen idps={state.idps} offline={!online} onSignin={(idp) => void state.relogin(idp)} />;
   const Body = SCREENS[route.id];
   return (
     <AppFrame current={route.nav} places={frame.places} counts={frame.counts} sprintsPath={frame.sprintsPath} banner={<Banner online={online} />}>
@@ -397,20 +397,18 @@ function Content({ deps, state }: { deps: AppDeps; state: BootState }) {
     case "signin":
       return (
         <>
-          <p role="status">{t("boot.redirecting")}</p>
-          <SigninScreen offline={!online} onSignin={() => void state.signin()} />
+          {state.failed ? <p role="alert">{t("signin.failed")}</p> : null}
+          <SigninScreen idps={state.idps} offline={!online} onSignin={(idp) => void state.signin(idp)} />
         </>
       );
+    case "restore_unavailable":
+      return <ErrorNotice code="unavailable" onRetry={deps.reload} />;
     case "returning": {
       const { retry } = state;
       if (state.error === undefined) return <p data-state="returning">{t("boot.returning")}</p>;
       return <ErrorNotice code={state.error} onRetry={retry && (() => void retry())} />;
     }
     case "ready":
-      // 送り直した後の 401 は、画面を出さずにサインインのやり直しを待つ
-      if (state.self.kind === "unauthorized") {
-        return <ErrorNotice code="unauthorized" onRetry={() => void state.relogin()} />;
-      }
       return <Ready deps={deps} state={state} />;
   }
 }

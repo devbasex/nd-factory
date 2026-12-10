@@ -317,7 +317,7 @@ describe("AppStack（client_id なし）", () => {
     expect(deploy.props.Prune).toBe(false);
   });
 
-  it("経路は利用者とチームの 18 の操作の POST で、どれも api-fn へつながり、JWT の認可も PUT /v1/users も無い", () => {
+  it("経路は利用者とチームの 18 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
     const routes = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::ApiGatewayV2::Route");
     const expected = routesData.filter((r) => SIGNIN_TEAM_OPERATIONS.includes(r.operation)).map((r) => `POST ${r.path}`);
     expect(expected).toHaveLength(18);
