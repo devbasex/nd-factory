@@ -165,6 +165,7 @@ docs/operations/nd-runtime-setup.md *
 | `chunkRequest` | 型 | 同上 | `envelope` と、`body`（本文を base64 で。1 MB まで）・`upload_id`（`local_message_uploads.create` が返した ID）・`gap: true`（「欠落範囲」のマーカー。本文を持たず、メタデータの位置と長さが読めない範囲を指す）のどれか 1 つ |
 | `chunkResponse` | 型 | 同上 | `result`（`stored`・`duplicate`・`trimmed`）・`next_offset`・`inputs`（空の配列。#400 が中身を入れる）・`request_interval_seconds` |
 | `request_interval_seconds` | 型 | 同上 | 秒の整数。`heartbeatResponse`・`chunkResponse`・`uploadResponse` のどれにも入れる。値は 2 か 15（設計書の決定 11） |
+| `heartbeatResponse` に足す項目 | 型 | 同上 | `registered_by_name`（登録した人の呼び名）。登録待ちからの最初のハートビートの応答にだけ載せる。`register` が表示して確かめさせる（remote.md の決定 218） |
 | `heartbeatRequest` に足す項目 | 型 | 同上 | `sessions`（セッションファイルの `session_id`・`role`・`started_at`・`ndf_version` の並び。最大 50）・`no_organizer`（役割 `organizer` のセッションファイルが無いか） |
 | `LOCAL_READ_OPERATIONS` | 定数 | `packages/contracts/src/operations/local.ts` | `local_sessions.list`・`local_messages.list` |
 | マシンの行に足す列 | 型 | `rows/teams.ts` の `machineRow` | `registered_by`（利用者の ID）・`fingerprint`・`token_sha256`（使用中の値 1 つ・送った未使用の値 1 つ・ローテーション済みの値を新しい順に最大 5 つ、の組。machine.md の決定 163）・`server_nonce`・`recent_jtis`（450 個まで）・`state`（`pending`・`online`・`suspended`・`deleted`）・`suspended_at`・`suspend_reason`・`deleted_at`・`removal_kind`・`runtime_version`・`version`。名前と型は machine.md の「データ構造」の表の列を #7 と同じ名前で置く |
@@ -258,9 +259,9 @@ docs/operations/nd-runtime-setup.md *
 | --- | --- | --- | --- | --- |
 | `createMachineHandlers` | `apps/api/src/modules/machines/index.ts` | 新設 | `(deps: MachineDeps) => Readonly<Record<string, Handler>>` | `machines.create`・`list`・`delete`・`machine_downloads.list` のハンドラーの表を組む |
 | `createMachineHandler` | 同上 | 新設 | `(deps: MachineDeps, local: LocalMachineRoutes) => (event: HttpEvent) => Promise<HttpResponse>` | エンドポイント `machine` の要求を照合し、経路ごとの処理へ渡し、応答と操作の記録を書く |
-| `machinesCreateHandler` | `registry.ts` | 新設 | `Handler` | マシンの行（登録待ち）を作り、`registered_by` に呼んだ人を書き、token と登録のコマンドを返す |
+| `machinesCreateHandler` | `registry.ts` | 新設 | `Handler` | マシンの行（登録待ち）を作り、`registered_by` に呼んだ人を書き、token と登録のコマンドを返す。チームの持ち主とメンバーのどちらからも受ける（remote.md の決定 218） |
 | `machinesListHandler` | 同上 | 新設 | `Handler` | チームのマシンを返し、状態を導き、`registered_by_me` を入れる |
-| `machinesDeleteHandler` | 同上 | 新設 | `Handler` | マシンの行を「登録解除」にし、`db-local` の削除待ちのフラグを同じトランザクションで作る |
+| `machinesDeleteHandler` | 同上 | 新設 | `Handler` | 呼んだ人がチームの持ち主か、そのマシンを登録した本人のときだけ、マシンの行を「登録解除」にし、`db-local` の削除待ちのフラグを同じトランザクションで作る |
 | `machineDownloadsListHandler` | 同上 | 新設 | `Handler` | 環境変数の配布物の URL・SHA-256・API の URLを返す |
 | `authenticateMachine` | `machine-auth.ts` | 新設 | `(event: HttpEvent, deps: MachineDeps) => Promise<MachineAuth>` | token と proof を `verifyDpopRequest` で照合し、`DpopPort` をマシンの行と操作の記録で満たす |
 | `suspendMachine` | 同上 | 新設 | `(db: Db, key: RowKey, expectedVersion: number, nowMs: number) => Promise<boolean>` | 状態を「止めた」（理由 `token_reused`）にする条件付きの書き込み。条件に外れたら `false` |
@@ -286,6 +287,7 @@ docs/operations/nd-runtime-setup.md *
 | --- | --- | --- | --- | --- | --- | --- |
 | `machinesCreateHandler` | フィンガープリントの形が違う | 写し間違い | 入力の形の検査 | 呼び出し元へ返す | 400 と入力欄の誤り | 入れ直す |
 | `machinesDeleteHandler` | 無いマシン・すでに登録解除した | 2 回目の要求 | 行に保存した `state` | 呼び出し元へ返す | 404 `not_found` | 無し |
+| `machinesDeleteHandler` | メンバーが、ほかの人が登録したマシンを解除しようとした | 権限の外 | 席の役割と `registered_by` | 呼び出し元へ返す | 403 `role_insufficient` | 無し |
 | `authenticateMachine` | 判定テーブルの拒む行 | token・proof の誤り | `verifyDpopRequest` | 呼び出し元へ返す | 401 と理由。10 の行は `DPoP-Nonce` のヘッダに今のサーバーの nonce | 10 の行は送り直せる |
 | `createMachineHandler` | 本文が JSON でない・形が違う | 不正な送信 | 形の検査（照合の後） | 呼び出し元へ返す | 400 | nd ランタイムは送り直さず、ログに種類だけを書く |
 | `createMachineHandler` | 知らない経路・POST でない | 誤った要求 | 経路の表 | 呼び出し元へ返す | 404・405 | 無し |
@@ -325,9 +327,9 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
-| `machinesCreateHandler` | 登録待ちの行ができ、`registered_by` が呼んだ人で、token が `machineToken` に合う | 冪等のキーの 2 回目は token が `null` | 委任からは 403 `human_only` |
+| `machinesCreateHandler` | 登録待ちの行ができ、`registered_by` が呼んだ人で、token が `machineToken` に合う。メンバーが呼んでも同じ | 冪等のキーの 2 回目は token が `null` | 委任からは 403 `human_only` |
 | `machinesListHandler` | `registered_by_me` が登録した人だけで真 | 最後のハートビートから 180 秒ちょうどは `online`、181 秒で `offline` | 登録した人の利用者の ID を返さない |
-| `machinesDeleteHandler` | 登録を解除した後に削除待ちのフラグが立つ | — | 2 回目は 404 |
+| `machinesDeleteHandler` | 登録を解除した後に削除待ちのフラグが立つ。メンバーは自分が登録したマシンを解除できる | — | 2 回目は 404。メンバーがほかの人のマシンを解除すると 403 `role_insufficient` |
 | `authenticateMachine` | 正しい proof で通る | — | ローテーション済みの token と正しい proof で「止めた」になり、次のリクエストが 401 `machine_suspended` |
 | `heartbeatsCreate` | 登録待ちから `online` へ移り、サーバーの nonce と差し替えた token を返し、手元の会話の行ができる | 最初のハートビートで本文の公開鍵とフィンガープリントが合う | フィンガープリントが違えば 401 `dpop_invalid` |
 
@@ -549,7 +551,7 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | `writeState` | 同上 | 新設 | `(dir: string, state: RuntimeState) => Promise<void>` | 一時ファイルへ 0600 で書いてリネームする |
 | `acquireLock` | 同上 | 新設 | `(dir: string) => Promise<() => Promise<void>>` | `lock` を排他で作り、解く関数を返す。取れなければ投げる |
 | `initCommand` | `src/keys.ts` | 新設 | `(dir: string, opts: { newKey: boolean }, out: Writable) => Promise<number>` | P-256 のキーペアを作って `state.json` に置き、フィンガープリントを出す |
-| `registerCommand` | `src/register.ts` | 新設 | `(dir: string, opts: { api: string }, io: Io) => Promise<number>` | 接続先を表示して確かめを受け、標準入力の token を受け、最初のハートビートを送る |
+| `registerCommand` | `src/register.ts` | 新設 | `(dir: string, opts: { api: string }, io: Io) => Promise<number>` | 接続先を表示して確かめを受け、標準入力の token を受け、最初のハートビートを送る。応答の `registered_by_name` を「この PC の Claude Code の会話ログを画面で読めるのはこの人だけ」と表示して確かめを受け、断られたら状態に「送らない」と書いて終わる（`run` は会話ログを送らない） |
 | `readSecretLine` | 同上 | 新設 | `(input: Readable) => Promise<string>` | 標準入力から 1 行を読み、端末なら入力を表示しない |
 | `runCommand` | `src/run.ts` | 新設 | `(dir: string, io: Io) => Promise<number>` | ロックを取り、セッションファイルと会話ログを監視、`nextSend` が選んだ要求を 1 本ずつ送り、シグナルで止まる |
 | `nextSend` | 同上 | 新設 | `(s: SendView, nowMs: number) => { kind: "heartbeat" \| "chunk" \| "wait"; atMs: number }` | 次に送るものと送ってよい時刻を決める |

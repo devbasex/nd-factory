@@ -259,12 +259,12 @@ nd ランタイムと手元のランナーは、応答を次の順で検証す�
 
 ### 登録とハートビート
 
-登録とハートビートの流れである。
+登録とハートビートの流れである。登録の token を発行する人（下の図の「持ち主」）は、チームの持ち主か、自分の PC を自分で登録するメンバーである（[remote.md の決定 218](remote.md#決定の記録)）。この節と決定の記録で、発行と登録の解除をする「持ち主」は、この発行した人を含む。
 
 ```mermaid
 sequenceDiagram
     participant U as 利用者（PC）
-    participant O as チームの持ち主（画面）
+    participant O as 登録する人（画面。持ち主か自分の PC を登録するメンバー）
     participant API as API
     participant M as nd ランタイム
     participant D as CloudFront の /downloads/
