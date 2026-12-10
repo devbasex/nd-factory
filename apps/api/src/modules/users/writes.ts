@@ -17,7 +17,7 @@ import {
   type UserRow,
 } from "@nd-factory/contracts/rows/users";
 import type { CognitoLogin } from "@nd-factory/core/auth";
-import { cond, deleteIfVersion, putIfAbsent, replaceIfVersion, replaceRead, rowToCreate, type Condition, type TransactItem } from "@nd-factory/core/conditional-write";
+import { checkIfVersion, cond, deleteIfVersion, putIfAbsent, replaceIfVersion, replaceRead, rowToCreate, type Condition, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Row } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import { LOGIN_DELETE_LEASE_MS } from "@nd-factory/core/idempotency";
@@ -85,13 +85,6 @@ const bindingOf = (login: CognitoLogin, userId: string): Row =>
     version: 1,
   });
 
-// 保存してあった version を、書く前の条件にする（列が無い行は無いことを条件にする）
-function sameVersion(stored: StoredIdentity): Condition {
-  const version = stored.version.kind === "absent" ? cond.notExists("version") : cond.eq("version", stored.version.value);
-  const incarnation = stored.incarnation.kind === "absent" ? cond.notExists("incarnation") : cond.eq("incarnation", stored.incarnation.value);
-  return cond.and(cond.exists("pk"), version, incarnation);
-}
-
 // ログインの付け替え（Cognito の利用者が作り直された後に、同じ IdP のアカウントで入り直したとき、新しい sub を既存の利用者へ結び直す）。
 // 4 つを 1 つのトランザクションで行う（login_count は変えない）。
 // (1) 前の対応の行を消す（無ければ組まない）。(2) 新しい対応の行を無いときだけ書く。
@@ -136,13 +129,17 @@ export function buildRelink(login: CognitoLogin, read: RelinkRead, _nowIso: stri
       onConflict: "state_mismatch",
     }),
   );
-  writes.push({
-    table: "users",
-    op: "check",
-    key: { pk: `USER#${userId}`, sk: "LOGIN_DELETE" },
-    condition: read.reservation === null ? cond.notExists("pk") : sameVersion(read.reservation.stored),
-    onConflict: "state_mismatch",
-  });
+  const reservationKey = { pk: `USER#${userId}`, sk: "LOGIN_DELETE" };
+  writes.push(
+    read.reservation === null
+      ? { table: "users", op: "check", key: reservationKey, condition: cond.notExists("pk"), onConflict: "state_mismatch" }
+      : checkIfVersion({
+          table: "users",
+          key: reservationKey,
+          expect: { version: read.reservation.stored.version, incarnation: read.reservation.stored.incarnation },
+          onConflict: "state_mismatch",
+        }),
+  );
   return writes;
 }
 

@@ -207,6 +207,13 @@ export function deleteIfVersion(spec: { table: TableName; key: RowKey; expect: S
   return out;
 }
 
+// 書かない照らし（check）。行があり、保存してあった version と incarnation（readRow の stored）のままであること（と extra）。
+// 条件は replaceIfVersion・deleteIfVersion と同じ。消えていた行では外れる
+export function checkIfVersion(spec: { table: TableName; key: RowKey; expect: StoredVersion; extra?: Condition; onConflict: ConflictRule }): TransactItem {
+  checkExpect("checkIfVersion", spec.expect);
+  return { table: spec.table, op: "check", key: spec.key, condition: versionCondition(spec.expect, spec.extra), onConflict: spec.onConflict };
+}
+
 // 表の移しの置き換え（docs/specifications/contracts-and-core.md の「テーブルの移行と版の数え」）。item は書く行全体（rowReplaceOf の戻り値に、行の種類が持てば
 // 読み手の見る形の version と incarnation を足したもの）。expect は読んだ行に保存してあった schema_version・version・incarnation の値そのもの
 // （列が無ければ absent、形を外れた値もそのまま）。保存の値から行が変わっていないときだけ置き換え、version を上げない

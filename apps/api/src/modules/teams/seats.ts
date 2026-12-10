@@ -1,7 +1,7 @@
 import { readRow } from "@nd-factory/contracts/row-codec";
 import { teamCodec, seatCodec } from "@nd-factory/contracts/rows/teams";
 import { userCodec } from "@nd-factory/contracts/rows/users";
-import { cond, deleteIfVersion, replaceRead, type TransactItem } from "@nd-factory/core/conditional-write";
+import { checkIfVersion, cond, deleteIfVersion, replaceRead, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
@@ -37,14 +37,13 @@ export const seatsListHandler =
 
 // 席の行の identity（version と incarnation）が読んだときのままであること。書かない照らし（check）に使う
 function seatUnchanged(seat: SeatRead): TransactItem {
-  const column = (name: "version" | "incarnation", stored: SeatRead["stored"]["version"]) => (stored.kind === "absent" ? cond.notExists(name) : cond.eq(name, stored.value));
-  return {
+  return checkIfVersion({
     table: "teams",
-    op: "check",
     key: { pk: seat.raw["pk"] as string, sk: seat.raw["sk"] as string },
-    condition: cond.and(cond.exists("pk"), column("version", seat.stored.version), column("incarnation", seat.stored.incarnation), cond.eq("role", "owner")),
+    expect: { version: seat.stored.version, incarnation: seat.stored.incarnation },
+    extra: cond.eq("role", "owner"),
     onConflict: "rebuild",
-  };
+  });
 }
 
 // 席の変更・削除の共通の手順。読む → 版の照合 → 持ち主の判定 → 3 件（席・チームの行・残る持ち主の席の照らし）

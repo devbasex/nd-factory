@@ -1,10 +1,10 @@
 import type { DelegationKind } from "@nd-factory/contracts/operation";
-import { readRow, rowReplaceOf, type Stored } from "@nd-factory/contracts/row-codec";
+import { readRow, rowReplaceOf } from "@nd-factory/contracts/row-codec";
 import { delegationKey, delegationUsedCodec, delegationUsedKey, type DelegationRow, type DelegationUsedRow } from "@nd-factory/contracts/rows/users";
 import { ACCESS_TOKEN_LIFETIME_MS, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import type { KeyObject } from "node:crypto";
 import type { Clock } from "../clock.ts";
-import { cond, putIfAbsent, replaceIfVersion, rowToCreate, writeAtomically, type Condition, type StoredVersion, type TransactItem } from "../conditional-write.ts";
+import { checkIfVersion, putIfAbsent, replaceIfVersion, rowToCreate, writeAtomically, type StoredVersion, type TransactItem } from "../conditional-write.ts";
 import type { Db, Row, StoredRow } from "../db.ts";
 import { parseId, type Id } from "../ids.ts";
 import type { Logger } from "../log.ts";
@@ -349,20 +349,15 @@ function usedKeyOf(userId: Id<"usr">, delegationId: Id<"dlg">) {
   return delegationUsedKey({ user_id: userId, delegation_id: delegationId } as DelegationUsedRow);
 }
 
-function storedCondition(column: "version" | "incarnation", stored: Stored): Condition {
-  return stored.kind === "absent" ? cond.notExists(column) : cond.eq(column, stored.value);
-}
-
 // 読んだ委任の行が今もある・保存してあった version と incarnation のままであることの照らし（書かない）。
 // 認証の読みの後に delegations.revoke が確定すると version が上がって外れ、取り消しの後に使った時刻の行を作り直さず書き換えない
 function delegationUnchanged(userId: Id<"usr">, delegationId: Id<"dlg">, stored: StoredVersion): TransactItem {
-  return {
+  return checkIfVersion({
     table: "users",
-    op: "check",
     key: delegationKey({ user_id: userId, delegation_id: delegationId } as DelegationRow),
-    condition: cond.and(cond.exists("pk"), storedCondition("version", stored.version), storedCondition("incarnation", stored.incarnation)),
+    expect: { version: stored.version, incarnation: stored.incarnation },
     onConflict: "fail",
-  };
+  });
 }
 
 // 使った時刻の行の書き込み。行が無ければ作り、last_used_at が DELEGATION_TOUCH_MS より前なら読んだ行の version と incarnation を条件に置き換える。
