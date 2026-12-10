@@ -65,7 +65,7 @@ flowchart LR
 | ほか（知らない `type`・`user` と `assistant` で `message` の形が違う） | `raw`（理由 `unknown_shape`） | そのまま 1 単位 | 「知らない形の行（type: <値>）」の見出しで、元の文を等幅で出す（20 行を超えたら畳む） |
 
 - 内部の行の表は `classify.ts` の定数 `INTERNAL_TYPES` に置く。表に無い新しい `type` は `raw` で見える形で出るので、形が増えたことに画面で気づける。表に足すのは見えたことを確認してからにする
-- `classifyLine` は、どの行の項目にも元の行の文（`source`）を持たせる。どの単位も「元の行を出す」の操作で、元の行のとおりの文を開ける（決定 4 の「欠かさずに出す」）
+- 表示単位は元の行の文を持たず、元の行の参照（`SourceRef`。Worker が持つ行の番号の並び）だけを持つ。どの単位も「元の行を出す」の操作で、押したときに Worker へ問い合わせて元の行のとおりの文を受けて開く（決定 4 の「欠かさずに出す」）。元の行には画像の base64 が含まれるので、文を単位に入れると、更新のたびに画像の量に比例した構造化複製がメインスレッドへ起きる。参照だけにすれば、画像と同じく、開いたときにだけ受け渡す
 
 ### 単位へのまとめ方
 
@@ -86,9 +86,9 @@ flowchart LR
 | `createLineStore` | `apps/web/src/transcript/line-store.ts` | 新設 | `(limits: { maxBytes: number }) => LineStore` | 会話ログの ID と世代ごとの残りのバイト列と、読み終えた行の並びを持つ入れ物を作る |
 | `LineStore.append` | 同上 | 新設 | `(chunks: readonly ChunkIn[]) => { added: readonly SourceLine[] }` | 新しい方のチャンクを連番の順に足し、改行までそろった行を UTF-8 で読んで返す。欠落範囲のマーカーは `gap` の行として返す |
 | `LineStore.prepend` | 同上 | 新設 | `(chunks: readonly ChunkIn[]) => { added: readonly SourceLine[] }` | 古い方のページのチャンクを前に足す。前に持っていた「頭の切れ端」（最初のチャンクの、最初の改行より前のバイト列）をつないで行にする |
-| `LineStore.trim` | 同上 | 新設 | `() => { droppedBefore: number \| null }` | 持つ行のバイト数の合計が上限を超えたら、古い行から落とし、落とした境目の連番を返す |
+| `LineStore.trim` | 同上 | 新設 | `(keep: "newer" \| "older") => { droppedBefore: number \| null; droppedAfter: number \| null }` | 持つ行のバイト数の合計が上限を超えたら、読み込んだ向きと反対の端から落とし、落とした境目の連番を返す。`append` の後は `newer` を渡して古い行から落とし（`droppedBefore`）、`prepend` の後は `older` を渡して新しい行から落とす（`droppedAfter`）。今読み込んだ範囲を落とさない |
 | `appendChunk` | `apps/web/src/transcript/read-chunk.ts` | 新設 | `(buffer: LineBuffer, chunk: { fileId: string; body: Uint8Array }) => { buffer: LineBuffer; lines: readonly string[] }` | 会話ログの ID ごとの残りのバイト列にチャンクを足し、改行までそろった行を UTF-8 で読んで返し、残りを次へ持ち越す（`LineStore` の中で使う） |
-| `classifyLine` | `apps/web/src/transcript/classify.ts` | 新設 | `(line: SourceLine) => LineEntry` | 1 行を写しの表のとおりに行の項目へ分ける。元の行の文を `source` に持たせる |
+| `classifyLine` | `apps/web/src/transcript/classify.ts` | 新設 | `(line: SourceLine) => LineEntry` | 1 行を写しの表のとおりに行の項目へ分ける。元の行の参照を `source`（`SourceRef`）に持たせる。元の行の文は Worker の `LineStore` だけが持つ |
 | `foldEntries` | `apps/web/src/transcript/fold.ts` | 新設 | `(entries: readonly LineEntry[]) => readonly DisplayUnit[]` | 行の項目の並びを、まとめ方の表のとおりに表示単位の並びにする。同じ入力からは同じ並びを返す（毎回、持っている行の全体から作り直す） |
 | `findSubagent` | `apps/web/src/transcript/subagent.ts` | 新設 | `(call: { id: string; resultAgentId: string \| null }, rows: readonly LocalSessionRow[]) => LocalSessionRow \| null` | 本体の `Agent` の呼び出しに当たるサブエージェントの会話の行を返す。`tool_use_id` が呼び出しの `id` と等しい行を先に、無ければ `agent_id` が結果の行の `toolUseResult.agentId` と等しい行を返す。どちらも無ければ `null` |
 | `lastHumanUtterance` | 同上 | 新設 | `(units: readonly DisplayUnit[]) => string \| null` | 最後の人の発言の文（`human` の単位。コマンドと内部の行を除く）を返す（R2 の行の名前に使う） |
@@ -104,17 +104,17 @@ flowchart LR
 型は `apps/web/src/transcript/types.ts` に置く。
 
 ```ts
-type ChunkIn = { seq: number; fileId: string; generation: number; startOffset: number; body: Uint8Array | null /* null は欠落範囲 */; gapReason: "missing" | "paused" | null };
+type ChunkIn = { seq: number; fileId: string; generation: number; startOffset: number; length: number /* 本文のバイト数。欠落範囲ならその範囲の長さ */; body: Uint8Array | null /* null は欠落範囲 */; gapReason: "missing" | "paused" | null };
 type SourceLine = { seq: number; fileId: string; generation: number; text: string } | { seq: number; fileId: string; gap: true; reason: "missing" | "paused" };
 type DisplayUnit =
-  | { kind: "human"; key: string; at: string | null; text: string; images: readonly ImageRef[]; source: readonly string[] }
-  | { kind: "command"; key: string; at: string | null; name: string; args: string; output: string | null; source: readonly string[] }
-  | { kind: "assistant"; key: string; at: string | null; model: string | null; blocks: readonly AssistantBlock[]; source: readonly string[] }
-  | { kind: "tool_result"; key: string; at: string | null; result: ToolResult; source: readonly string[] }
-  | { kind: "compact"; key: string; at: string | null; summary: string | null; source: readonly string[] }
-  | { kind: "system"; key: string; at: string | null; level: "error" | "warning"; text: string; source: readonly string[] }
-  | { kind: "internal"; key: string; count: number; types: readonly string[]; source: readonly string[] }
-  | { kind: "sidechain"; key: string; agentId: string; units: readonly DisplayUnit[]; source: readonly string[] }
+  | { kind: "human"; key: string; at: string | null; text: string; images: readonly ImageRef[]; source: SourceRef }
+  | { kind: "command"; key: string; at: string | null; name: string; args: string; output: string | null; source: SourceRef }
+  | { kind: "assistant"; key: string; at: string | null; model: string | null; blocks: readonly AssistantBlock[]; source: SourceRef }
+  | { kind: "tool_result"; key: string; at: string | null; result: ToolResult; source: SourceRef }
+  | { kind: "compact"; key: string; at: string | null; summary: string | null; source: SourceRef }
+  | { kind: "system"; key: string; at: string | null; level: "error" | "warning"; text: string; source: SourceRef }
+  | { kind: "internal"; key: string; count: number; types: readonly string[]; source: SourceRef }
+  | { kind: "sidechain"; key: string; agentId: string; units: readonly DisplayUnit[]; source: SourceRef }
   | { kind: "raw"; key: string; reason: "bad_json" | "unknown_shape"; type: string | null; text: string }
   | { kind: "file_switch"; key: string; rewritten: boolean }
   | { kind: "gap"; key: string; reason: "missing" | "paused" };
@@ -125,9 +125,12 @@ type AssistantBlock =
   | { type: "raw_block"; json: string };
 type ToolResult = { isError: boolean; parts: readonly ({ type: "text"; text: string } | { type: "image"; ref: ImageRef } | { type: "raw_block"; json: string })[] };
 type ImageRef = { line: number; path: readonly number[]; mediaType: string; bytes: number };
+type SourceRef = { lines: readonly number[] /* Worker の LineStore が持つ行の番号 */ };
 ```
 
-単位の `key` は、最初の行の連番と行の中の位置から作る（同じ行から同じ値。React の `key` に使う）。画像は単位に中身を持たず、`ImageRef`（行の位置とブロックの位置）だけを持つ。中身は開いたときに Worker から受ける（下の「状態と性能」）。
+連番は並び順と読み出しのカーソルにだけ使い、バイト列が続いているかの判定には使わない。サーバーは連番を受けた時刻のミリ秒の値を下限に振るので（[design-detail-server.md の「手元の会話のモジュール」](design-detail-server.md#手元の会話のモジュール)の連番の決め方）、正常に届くチャンクでも番号は飛ぶ。続いているかは、同じ会話ログの ID と世代のチャンクの開始オフセットと長さで判定し、欠落範囲のマーカーも同じオフセットと長さで範囲を埋める。
+
+単位の `key` は、最初の行の連番と行の中の位置から作る（同じ行から同じ値。React の `key` に使う）。画像は単位に中身を持たず、`ImageRef`（行の位置とブロックの位置）だけを持つ。元の行の文も同じく単位に持たず、`SourceRef`（行の位置）だけを持つ。どちらの中身も開いたときに Worker から受ける（下の「状態と性能」）。
 
 ### 異常系の処理
 
@@ -137,8 +140,8 @@ type ImageRef = { line: number; path: readonly number[]; mediaType: string; byte
 | `classifyLine` | 知らない形 | Claude Code の形の変化 | 写しの表の照合 | 既定値で続ける（`raw`） | 「知らない形の行（type: <値>）」と元の文 | `classify.ts` の表を直す |
 | `classifyLine` | 知っている `type` の中に知らないブロック | 新しいブロックの種類 | ブロックの種類の照合 | 既定値で続ける（`raw_block`） | 単位の中に、そのブロックの JSON を等幅で出す | 同上 |
 | `appendChunk` | 改行がまだ来ない | 長い行の途中のチャンク | 残りのバイト列 | 既定値で続ける（持ち越す） | 次のチャンクが来るまで、その行は出ない | 無し |
-| `LineStore.append` | 連番が飛ぶ | 読み出しの取りこぼし | 持っている最後の連番との比較 | 止める（その会話ログの ID の残りのバイト列を捨て、画面に読み直しを頼む） | 自動の読み直し（利用者には出さない） | 自動 |
-| `LineStore.prepend` | 頭の切れ端がつながらない | 古い方のページが連続していない | 最後のチャンクの連番と、持っている最初の連番の比較 | 止める（切れ端を `raw`（`bad_json`）として出す） | 「読めない行」 | 無し |
+| `LineStore.append` | バイト列が続かない（同じ会話ログの ID と世代で、新しいチャンクの開始オフセットが、持っている最後のチャンクの「開始オフセット + 長さ」と違う） | 読み出しの取りこぼし | 会話ログの ID と世代ごとの、持っている終わりのオフセットとの比較 | 止める（その会話ログの ID の残りのバイト列を捨て、画面に読み直しを頼む） | 自動の読み直し（利用者には出さない） | 自動 |
+| `LineStore.prepend` | 頭の切れ端がつながらない | 古い方のページが連続していない | 同じ会話ログの ID と世代で、ページの最後のチャンクの「開始オフセット + 長さ」と、持っている最初のチャンクの開始オフセットの比較 | 止める（切れ端を `raw`（`bad_json`）として出す） | 「読めない行」 | 無し |
 | `foldEntries` | 結果の `tool_use_id` に当たる呼び出しが無い | 呼び出しが読んでいない古い範囲にある | 呼び出しの表 | 既定値で続ける（単独の「ツールの結果」） | 「ツールの結果（呼び出しはこれより前にあります）」 | 古い分を読むと、まとめ直す |
 
 ### 分岐の条件と結果
@@ -179,7 +182,7 @@ type ImageRef = { line: number; path: readonly number[]; mediaType: string; byte
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
 | `appendChunk` | 3 行のチャンクから 3 行が出る | 1 行が 3 つのチャンクに分かれ、UTF-8 の文字の途中で切れても、つないだ 1 行が元の行と同じ。会話ログの ID が違うチャンクは別々につなぐ | — |
-| `LineStore` | `append` で新しい行、`prepend` で古い行が前に足される | 開始オフセットが 0 でないページの最初の切れ端は、`prepend` で古いページが来るまで出ない。上限を 1 バイト超えると古い行から落ち、境目の連番を返す。欠落範囲のマーカーが `gap` の行になる | 連番が飛ぶと読み直しを頼む |
+| `LineStore` | `append` で新しい行、`prepend` で古い行が前に足される | 開始オフセットが 0 でないページの最初の切れ端は、`prepend` で古いページが来るまで出ない。`trim("newer")` で上限を 1 バイト超えると古い行から落ち、境目の連番を返す。`trim("older")` では新しい行から落ち、今 `prepend` したページの行は残る。欠落範囲のマーカーが `gap` の行になる。連番が約 2,000 ずつ飛んでも、同じ会話ログの ID と世代でオフセットと長さが続いていれば、チャンクをまたぐ行を 1 行に読む | 同じ会話ログの ID と世代で、開始オフセットが持っている終わりと違うと読み直しを頼む |
 | `classifyLine` | 写しの表の各行の見本が、表のとおりの行の項目になり、文が元の値と同じ | 秘密の形の文字列を含む行がそのまま出る。`thinking` の本文が空の見本。`content` が文字列と並びの両方の見本 | 知らない `type` と壊れた JSON が `raw` で元の行のまま出る。知らないブロックが `raw_block` になる |
 | `foldEntries` | 同じ `message.id` の 3 行（`thinking`・`text`・`tool_use`）が 1 単位になる。結果が呼び出しのカードへ付く。`compact_boundary` と要約が 1 単位になる。会話ログの ID が変わると区切りが入る | 呼び出しと結果の間に別の応答の行が挟まる。同じ `uuid` の行が 2 回来ると 1 回だけ出る。呼び出しの無い結果が単独の単位になり、古い行を前に足して作り直すとカードへ付く。内部の行が続くと 1 単位、間に発言があると 2 単位 | `isSidechain` の行が本体に混ざると `agentId` ごとに畳まれる |
 | `lastHumanUtterance` | 最後の人の発言を返す | コマンドと `isMeta` の行は数えない。人の発言が無ければ `null` | — |
@@ -208,7 +211,7 @@ type ImageRef = { line: number; path: readonly number[]; mediaType: string; byte
 | `internal` | 「内部の行 N 件」。開くと各行の元の文を等幅で出す | 既定で畳む |
 | `raw`・`raw_block` | 見出し（「読めない行」か「知らない形の行（type: <値>）」）と、元の文を等幅で出す | 20 行を超えたら畳む |
 | `file_switch`・`gap` | 中央の 1 行の区切り（`gap` の文は理由ごと。上の「単位へのまとめ方」） | 畳まない |
-| どの単位にも | 単位のメニューに「元の行を出す」（`source` の文を等幅で出す） | 既定で閉じる |
+| どの単位にも | 単位のメニューに「元の行を出す」（押したときに `SourceLoader` で `source` の行の文を Worker から受け、等幅で出す。行が上限で落ちていれば「この行は持っていません。古い分を読むと出せます」） | 既定で閉じる |
 
 - コードの枠に色付け（シンタックスハイライト）はしない。ライブラリを足さずに等幅で出す
 - 時刻は単位の頭に `TimeText`（24 時間以内は相対の時刻）で出す。時刻の無い単位は出さない
@@ -255,6 +258,7 @@ type ImageRef = { line: number; path: readonly number[]; mediaType: string; byte
 | `ExternalLinkDialog` | `apps/web/src/ui/external-link-dialog.tsx` | 新設 | `(props: { href: string; onClose: () => void }) => JSX.Element` | 今の `ConfirmDialog` で、URL の全体を文字で出し、「開く」で新しいタブを `noopener,noreferrer` で開く |
 
 - `ImageLoader` は `{ load(ref: ImageRef): Promise<Blob> }`。下の `useTranscript` が Worker への問い合わせとして作る
+- `SourceLoader` は `{ load(ref: SourceRef): Promise<readonly string[] | null> }`（行が落ちていれば `null`）。`ImageLoader` と同じく `useTranscript` が Worker への問い合わせとして作る
 - `SubagentSource` は `{ find(call): LocalSessionRow | null; open(row): SubagentStream }`。`LocalSession` が、`local_sessions.list` の行（本体を指定して読んだサブエージェントの会話の行）と `useTranscript` の流れ（`stream`）から作る
 
 ### 異常系の処理
@@ -297,7 +301,7 @@ type ImageRef = { line: number; path: readonly number[]; mediaType: string; byte
 
 満たす決定: 決定 10・11、決定 17・19、受け入れ条件 3・4
 
-分け方の理由: 会話ログは数十 MB になる（確認した最大は約 29 MB）。頭から全部を読むと、スマートフォンで最初の表示まで数十秒かかり、JSON の解析で画面が固まる。そこで、(1) 開いたときは末尾のページから読み、古い分は「古い分を読む」で前へ足す。(2) 行の解析と単位へのまとめを Web Worker で行い、画面の側は単位の並びを受けて描くだけにする。(3) 持つ量に上限を置き、超えたら古い方から落とす。行の仮想化（画面に見える分だけ DOM を作る）はしない。畳んだ中身を開くまで描かないことと、CSS の `content-visibility: auto` で、画面の外の単位の描画を省く（決定 19）。
+分け方の理由: 会話ログは数十 MB になる（確認した最大は約 29 MB）。頭から全部を読むと、スマートフォンで最初の表示まで数十秒かかり、JSON の解析で画面が固まる。そこで、(1) 開いたときは末尾のページから読み、古い分は「古い分を読む」で前へ足す。(2) 行の解析と単位へのまとめを Web Worker で行い、画面の側は単位の並びを受けて描くだけにする。(3) 持つ量に上限を置き、超えたら読み込んだ向きと反対の端から落とす（新しい分を足したら古い方から、古い分を足したら新しい方から）。行の仮想化（画面に見える分だけ DOM を作る）はしない。畳んだ中身を開くまで描かないことと、CSS の `content-visibility: auto` で、画面の外の単位の描画を省く（決定 19）。
 
 ### 読み込みの向きと範囲
 
@@ -306,7 +310,8 @@ type ImageRef = { line: number; path: readonly number[]; mediaType: string; byte
 | 開いた直後（端末のキャッシュがある） | 端末のキャッシュの末尾の分（下の上限）を先に Worker へ渡して描き、続けて `local_messages.list` をキャッシュの最後の連番から読む |
 | 開いた直後（キャッシュが無い） | `local_messages.list` を「新しい方の端から 1 ページ」（`direction: "older"`・カーソル無し。50 チャンクか 4 MB の早い方）で読み、描く。続けて 2 秒ごとに、持っている最後の連番から新しい方へ読む |
 | 「古い分を読む」 | 持っている最も古い連番より前を、`direction: "older"` で 1 ページ読み、`LineStore.prepend` で前に足す。押した位置のスクロールを保つ |
-| 開いている間 | `useForegroundPolling` で 2 秒ごとに新しい方へ読む（見えている間だけ。決定 11） |
+| 開いている間 | `useForegroundPolling` で 2 秒ごとに新しい方へ読む（見えている間だけ。決定 11）。新しい方の行を落としている間（`trimmedAfter` がある間）は、新しい方へ読まない |
+| 新しい方の行を落とした（古い分を読んで上限を超えた） | 流れの下端に「新しい分を読む」と「最新へ戻る」を出す。「新しい分を読む」は、持っている最後の連番より後を `direction: "newer"` で 1 ページ読み、`append` で足す（上限を超えれば古い方から落とす）。持っている範囲が最新の端に届いたら 2 秒ごとの読み出しに戻る。「最新へ戻る」は、その流れを `reset` し、開いた直後と同じく最新の 1 ページから読み直す |
 | サブエージェントの会話を開いた | 本体と同じく、`agent_id` を付けた `local_messages.list` を `direction: "older"`・カーソル無しで 1 ページ読み、開いている間は 2 秒ごとに新しい方へ読む。閉じたら読み出しを止める（決定 20） |
 
 `direction`（`newer` 既定・`older`）と `agent_id` は `local_messages.list` の入力にある（形は [design-detail-shared.md の「スキーマの正本」](design-detail-shared.md#スキーマの正本)、読み方は [design-detail-server.md の「手元の会話のモジュール」](design-detail-server.md#手元の会話のモジュール)）。
@@ -317,9 +322,9 @@ type ImageRef = { line: number; path: readonly number[]; mediaType: string; byte
 | --- | --- |
 | 置き場 | `apps/web/src/transcript/transcript.worker.ts`。Vite の `new Worker(new URL("./transcript.worker.ts", import.meta.url), { type: "module" })` で束ねる。Service Worker の事前の保存の一覧に、束ねた Worker のファイルを入れる（`scripts/build-sw.ts` が拾うことを、オフラインの e2e で確認する） |
 | 数 | 開いている R17 ごとに 1 つ。R17 を離れたら `terminate` する。開いたサブエージェントの会話は、同じ Worker の中の別の流れ（`stream` に `agent_id`）として持ち、同時に開ける流れは `OPEN_SUBAGENTS_MAX`（3）までにする（4 つ目を開くと、最も前に開いた流れを閉じて畳む）。R2 の行の名前（最後の人の発言）は Worker を使わず、端末のキャッシュの末尾の数チャンクだけを画面の側で `LineStore`・`classifyLine` に通す（量が小さいため） |
-| 送る要求 | `{ type: "append", stream, chunks }`・`{ type: "prepend", stream, chunks }`・`{ type: "image", stream, ref, id }`・`{ type: "close", stream }`・`{ type: "reset" }`（`stream` は本体なら `main`、サブエージェントの会話なら `agent_id`） |
-| 返す値 | `{ type: "units", stream, units, oldestSeq, hasOlder, trimmedBefore }`（単位の並びの全体。`foldEntries` は毎回全体から作り直す）・`{ type: "image", id, blob }`・`{ type: "error", code }` |
-| 単位の受け渡し | 構造化複製で送る。画像の中身は単位に入れないので、送る量は文の量に比例する。同じ単位は同じ `key` を持ち、React は `key` で差分だけを描き直す |
+| 送る要求 | `{ type: "append", stream, chunks }`・`{ type: "prepend", stream, chunks }`・`{ type: "image", stream, ref, id }`・`{ type: "source", stream, ref, id }`・`{ type: "close", stream }`・`{ type: "reset" }`（`stream` は本体なら `main`、サブエージェントの会話なら `agent_id`） |
+| 返す値 | `{ type: "units", stream, units, oldestSeq, hasOlder, trimmedBefore, trimmedAfter }`（単位の並びの全体。`foldEntries` は毎回全体から作り直す）・`{ type: "image", id, blob }`・`{ type: "source", id, lines }`（`lines` は元の行の文の並び。行が落ちていれば `null`）・`{ type: "error", code }` |
+| 単位の受け渡し | 構造化複製で送る。画像の中身と元の行の文は単位に入れない（`ImageRef`・`SourceRef` だけ）ので、送る量は画面に出す文の量に比例する。同じ単位は同じ `key` を持ち、React は `key` で差分だけを描き直す |
 | 落ちたとき | `error` の事象で Worker を作り直し、端末のキャッシュと `local_messages.list` から読み直す。2 回続けて落ちたら、画面の側で同じ関数を動かす（下の `createInlineTranscript`） |
 | Worker を作れない環境 | `typeof Worker === "undefined"`（単体テストの jsdom を含む）では、同じ関数を画面の側で動かす `createInlineTranscript` を使う |
 
@@ -327,7 +332,7 @@ type ImageRef = { line: number; path: readonly number[]; mediaType: string; byte
 
 | 置き場 | 上限 | 超えたとき |
 | --- | --- | --- |
-| Worker の行（`LineStore`） | 元の行のバイト数の合計 24 MB（本体とサブエージェントの会話の流れの合計。超えたら、開いているサブエージェントの会話の流れの古い行から先に落とす） | 古い行から落とし、`trimmedBefore` を返す。画面の流れの頭に「古い分を読む」を出し直す（落とした分はサーバーから読み直せる） |
+| Worker の行（`LineStore`） | 元の行のバイト数の合計 24 MB（本体とサブエージェントの会話の流れの合計。超えたら、開いているサブエージェントの会話の流れの古い行から先に落とす） | `append` で超えたら古い行から落として `trimmedBefore` を返し、画面の流れの頭に「古い分を読む」を出し直す。`prepend` で超えたら新しい行から落として `trimmedAfter` を返し、流れの下端に「新しい分を読む」と「最新へ戻る」を出す（上の「読み込みの向きと範囲」）。どちらも、今読み込んだページは落とさない。落とした分はサーバーから読み直せる |
 | 画面の側の単位の並び | Worker が返した並び（上の上限から決まる） | — |
 | 開いた画像 | 同時に 20 枚 | 最も前に開いた画像の URL を外し、「画像を表示」に戻す |
 | 端末のキャッシュ（写しの種類 `local-messages`） | 1 つの手元の会話につき、新しい方の 200 チャンクかつ本文の合計 4 MB | 古い方から落とす。キャッシュの分より前は、つながっていれば「古い分を読む」で読め、つながっていなければ「これより前は、つながると読めます」を出す |
@@ -349,7 +354,7 @@ type ImageRef = { line: number; path: readonly number[]; mediaType: string; byte
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
-| `useTranscript` | `apps/web/src/transcript/use-transcript.ts` | 新設 | `(sessionKey: string) => { units: readonly DisplayUnit[]; hasOlder: boolean; append(chunks: readonly ChunkIn[]): void; prepend(chunks: readonly ChunkIn[]): void; images: ImageLoader; openStream(agentId: string): SubagentStream; failed: boolean }` | 会話ごとに Worker を作って渡し、単位の並びを受けて状態にする。`openStream` はサブエージェントの会話の流れ（同じ形の `units`・`append`・`prepend`・`close`）を同じ Worker の中に開く。`sessionKey` が変わったら作り直し、アンマウントで `terminate` する |
+| `useTranscript` | `apps/web/src/transcript/use-transcript.ts` | 新設 | `(sessionKey: string) => { units: readonly DisplayUnit[]; hasOlder: boolean; append(chunks: readonly ChunkIn[]): void; prepend(chunks: readonly ChunkIn[]): void; images: ImageLoader; sources: SourceLoader; openStream(agentId: string): SubagentStream; failed: boolean }` | 会話ごとに Worker を作って渡し、単位の並びを受けて状態にする。`openStream` はサブエージェントの会話の流れ（同じ形の `units`・`append`・`prepend`・`close`）を同じ Worker の中に開く。`sessionKey` が変わったら作り直し、アンマウントで `terminate` する |
 | `createInlineTranscript` | 同上 | 新設 | `() => TranscriptEngine` | Worker と同じ要求と返す値を、画面の側の関数呼び出しで行う |
 | `handleWorkerMessage` | `apps/web/src/transcript/transcript.worker.ts` | 新設 | `(engine: TranscriptEngine, message: WorkerRequest) => WorkerReply` | Worker の中の振り分け。`LineStore`・`classifyLine`・`foldEntries` を呼ぶ |
 | `createTranscriptEngine` | `apps/web/src/transcript/engine.ts` | 新設 | `(limits: { maxBytes: number }) => TranscriptEngine` | `LineStore` と行の項目の並び（解析した結果を行ごとに持ち、作り直しで解析し直さない）を持ち、要求に答える |
@@ -403,7 +408,7 @@ Worker の失敗は、`code`（`worker_crashed`・`worker_unavailable`）と会�
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
-| `createTranscriptEngine`・`handleWorkerMessage`（`apps/web/test/transcript/engine.test.ts`） | `append`・`prepend` の後に返す単位の並びが、同じ行を 1 度に渡したときと同じ。`stream` の違う要求が混ざらず、`close` でその流れの行が消える | 上限を超えると古い行が落ち `trimmedBefore` が返る。4 つ目のサブエージェントの会話の流れを開くと、最も前に開いた流れが閉じる。画像の要求に `Blob` が返り、種類が `media_type` と同じ | 壊れた base64 の画像の要求に `error` |
+| `createTranscriptEngine`・`handleWorkerMessage`（`apps/web/test/transcript/engine.test.ts`） | `append`・`prepend` の後に返す単位の並びが、同じ行を 1 度に渡したときと同じ。`stream` の違う要求が混ざらず、`close` でその流れの行が消える | `append` で上限を超えると古い行が落ち `trimmedBefore` が返る。30 MB の会話で末尾の 24 MB を持った後に `prepend` で古いページを足すと、足したページが残り、新しい行が落ちて `trimmedAfter` が返る。続けて `prepend` すると、さらに前のページが読める。`trimmedAfter` の後に `reset` して最新のページを読むと、`trimmedAfter` が消える。4 つ目のサブエージェントの会話の流れを開くと、最も前に開いた流れが閉じる。画像の要求に `Blob` が返り、種類が `media_type` と同じ。画像の base64 を含む行を足しても、`units` のどの単位にも base64 の文字列が入らない。`source` の要求に元の行の文がそのまま返り、上限で落ちた行には `null` が返る | 壊れた base64 の画像の要求に `error` |
 | `useTranscript`（`apps/web/test/local-session.test.tsx`） | jsdom（Worker が無い）で画面の側で動き、単位が出る | `sessionKey` が変わると前の単位が消える | 偽の Worker が `error` を出すと作り直し、2 回目で画面の側へ移る |
 | `ConversationFlow`・`useFollowTail` | 末尾に付いているときに足すと末尾へ送る | 下端から 48 px 離れているときに足すと送らず「新しい発言 1 件」が出て、押すと末尾へ送る。前に足すと見えていた単位の位置が変わらない | — |
 | `limited` | `maxBytes` の無い種類は今のまま | 合計がちょうど上限で落とさない。1 バイト超えると最も古い 1 件を落とす | — |

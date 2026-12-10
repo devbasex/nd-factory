@@ -214,7 +214,7 @@ docs/operations/nd-runtime-setup.md *
 | `apps/web/scripts/build-route-operations.ts` | 変更 | ルートの本数を 17 にする | — | — | 定数 `ROUTE_IDS`（変更） | [frontend](design-detail-frontend.md#画面) |
 | `apps/web/scripts/build-sw.ts` | 変更（要るときだけ） | 束ねた Worker のファイルを事前の保存の一覧に入れる | — | — | 一覧を作る処理（変更があれば） | [frontend](design-detail-frontend.md#状態と性能) |
 | `apps/web/src/routes/route-table.ts` | 変更 | R17 の行（コンテナの ID を経路に持つ）を足す | — | `route-table` | 定数 `ROWS`（変更） | [frontend](design-detail-frontend.md#画面) |
-| `apps/web/src/transcript/types.ts` | 新設 | チャンク・行・行の項目・表示単位の型 | — | `transcript/types` | 型 `ChunkIn`・`SourceLine`・`LineEntry`・`DisplayUnit`・`AssistantBlock`・`ToolResult`・`ImageRef`（新設） | [frontend](design-detail-frontend.md#会話ログのパーサー) |
+| `apps/web/src/transcript/types.ts` | 新設 | チャンク・行・行の項目・表示単位の型 | — | `transcript/types` | 型 `ChunkIn`・`SourceLine`・`LineEntry`・`DisplayUnit`・`AssistantBlock`・`ToolResult`・`ImageRef`・`SourceRef`（新設） | [frontend](design-detail-frontend.md#会話ログのパーサー) |
 | `apps/web/src/transcript/read-chunk.ts` | 新設 | 会話ログの ID ごとにチャンクをつなぎ、改行までの行を UTF-8 で読む | `types.ts` | `transcript/read-chunk` | `appendChunk`（新設） | [frontend](design-detail-frontend.md#会話ログのパーサー) |
 | `apps/web/src/transcript/line-store.ts` | 新設 | 新しい方と古い方のチャンクを行にして持ち、上限で古い行を落とす | `read-chunk.ts` | `transcript/line-store` | `createLineStore`・`LineStore.append`・`LineStore.prepend`・`LineStore.trim`（新設） | [frontend](design-detail-frontend.md#状態と性能) |
 | `apps/web/src/transcript/classify.ts` | 新設 | 1 行を写しの表で行の項目に分ける | `types.ts` | `transcript/classify` | `classifyLine`（新設）、定数 `INTERNAL_TYPES`・`COMMAND_TAGS` | [frontend](design-detail-frontend.md#行の種類ごとの写しの表) |
