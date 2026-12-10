@@ -209,3 +209,65 @@
 .fd .signin{flex:1;display:flex;align-items:center;justify-content:center;padding:16px}
 .fd .signin .box{width:100%;max-width:400px;display:flex;flex-direction:column;gap:24px}
 .fd .signin .btn{width:100%;justify-content:center}
+
+/* 手元のマシン（#399。設計の正本は docs/design/remote.md の「画面」）: R2・R14 のセクション、R14 の登録のダイアログ、R17 の会話 */
+.fd .lm{gap:12px}
+.fd .lm-mach{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--border);border-radius:6px;background:var(--surface)}
+.fd .lm-mh{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.fd .lm-mh h3{font-size:1rem}
+.fd .lm-dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--approval)}
+.fd .lm-dot.off{background:var(--neutral)}
+.fd .lm-place{display:flex;flex-direction:column;gap:4px;padding-left:12px;border-left:2px solid var(--border)}
+.fd .lm-ph{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:24px;font-size:.875rem;font-weight:600}
+.fd .lm-id{font-size:.75rem;font-weight:400}
+.fd .lm-stopnote{margin:0}
+.fd .lm-row{padding:8px 12px}
+.fd .lm-row .t{font-size:.9375rem}
+.fd .lm-note{display:flex;align-items:flex-start;gap:8px;padding:8px 12px;border-radius:6px;font-size:.875rem;font-weight:400;white-space:normal}
+.fd .lm-note svg.i{margin-top:2px}
+.fd .lm-foot{margin:0}
+.fd .lm-svc{margin-top:8px}
+.fd .use{display:inline-flex;align-items:center;gap:4px}
+.fd .use.warn{color:var(--warning);font-weight:600}
+.fd .lm code,.fd .lm-dlg code,.fd .conv code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.8125rem;padding:0 4px;border-radius:4px;background:var(--neutral-bg)}
+.fd .lm-mcard{background:var(--base)}
+.fd .lm-mcard .btn{min-height:36px;padding:0 12px;font-size:.875rem}
+.fd.phone .lm-mcard .lm-mh .ml-auto{margin-left:0;width:100%}
+.fd .lm-pls{display:flex;flex-direction:column;gap:4px}
+.fd .lm-pl{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.fd .lm-pl .t{font-weight:600}
+/* 登録のダイアログ */
+.fd .lm-scrim{position:absolute;inset:0;z-index:5;background:rgba(15,18,22,.45);display:flex;align-items:center;justify-content:center;padding:24px}
+.fd .lm-dlg{display:flex;flex-direction:column;width:100%;max-width:720px;max-height:100%;background:var(--base);border-radius:8px;box-shadow:0 8px 32px rgba(0,0,0,.25)}
+.fd.phone .lm-scrim{padding:0}
+.fd.phone .lm-dlg{max-width:none;height:100%;border-radius:0}
+.fd .lm-dh{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--border)}
+.fd .lm-steps{display:flex;gap:16px;flex-wrap:wrap;padding:12px 16px;font-size:.875rem;color:var(--muted)}
+.fd .lm-steps li{display:flex;align-items:center;gap:4px}
+.fd .lm-steps li.done{color:var(--approval)}
+.fd .lm-steps li.now{color:var(--text);font-weight:600}
+.fd .lm-steps .n{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:var(--primary);color:var(--on-primary);font-size:.75rem}
+.fd .lm-db{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:16px;padding:0 16px 16px}
+.fd .lm-df{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;border-top:1px solid var(--border)}
+.fd .lm-done>summary{color:var(--muted);font-weight:400}
+.fd .lm-wrap{word-break:break-all}
+.fd .lm-dlg .doc pre{white-space:pre-wrap;word-break:break-all}
+/* R17 の見出しの status と会話の畳み */
+.fd .st{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:.875rem}
+.fd .st .sep{color:var(--muted)}
+.fd .st.stale>span:not(.muted):not(.sep){color:var(--muted)}
+.fd .st-more{font-size:.875rem}
+.fd .st-more>summary{cursor:pointer;color:var(--primary);list-style:none}
+.fd .st-more>summary::-webkit-details-marker{display:none}
+.fd .lm-where{display:inline-flex;align-items:center;gap:4px;color:var(--text);font-weight:600}
+.fd .cv-fold{border:1px solid var(--border);border-radius:6px;font-size:.875rem;max-width:85%}
+.fd .cv-fold>summary{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;cursor:pointer;list-style:none;flex-wrap:wrap}
+.fd .cv-fold>summary::-webkit-details-marker{display:none}
+.fd .cv-k{font-weight:600;color:var(--muted)}
+.fd .cv-t{font-family:ui-monospace,Menlo,Consolas,monospace}
+.fd .cv-b{padding:0 12px 12px}
+.fd .cv-pre{margin:0;padding:8px;background:var(--surface);border-radius:4px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.8125rem;white-space:pre-wrap}
+.fd .bub.md p{margin:0}
+.fd .bub.md ul{list-style:disc;padding-left:20px;margin:4px 0}
+.fd .cv-img{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:200px;height:112px;margin-bottom:8px;border:1px solid var(--border);border-radius:4px;background:var(--surface);color:var(--muted);font-size:.75rem}
+.fd .lm-q{max-width:85%}
