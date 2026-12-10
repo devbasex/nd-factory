@@ -609,7 +609,7 @@ async function toSignout(
 type Sent = { kind: "unlinked" | "ended" } | { kind: "rejected"; token: string; status: number; reason: string };
 
 // 段が「解除を送った」の間。成功かアイテムの結果が出れば、段を進めるかサインアウトへ移る。
-// first が真なのは、利用者が解除を押したときの送信だけ。届いた可能性のある応答の後と再開の送信は、すべて結果の照会（result_only）にする
+// first が真なのは、利用者が解除を押したときの送信だけ。最初の送信の後（401 の後を含む）と再開の送信は、すべて結果の照会（result_only）にする
 async function sendUnlink(deps: SignoutDeps, flag: Unlink, first: boolean): Promise<UnlinkResult> {
   const unknown = { unlink_result: "unknown", unlink_reason: null, api_revoke: null } as const;
   const item = (await readPending(deps, "unlink-item", flag.fingerprint)) as UnlinkItem | null;
@@ -622,10 +622,9 @@ async function sendUnlink(deps: SignoutDeps, flag: Unlink, first: boolean): Prom
     attempt: async (token) => {
       const body = resultOnly ? { ...item, result_only: true } : item;
       const reply = await call(deps, "logins.delete", body, token);
-      // 認証で拒まれた送信は解除に届いていない。次の token でも、まだ届いていなければ解除そのものを送る
-      if (!reply.ok && reply.status === 401 && reply.reason !== "session_ended") return { kind: "next" };
-      // 届いた可能性のある応答（通信の失敗・5xx・429 など）の後の送り直しは、すべて結果の照会にする
+      // 最初の送信の後の送り直しは、401 で次の token へ進む場合を含めて、すべて結果の照会にする（設計の異常系の表）
       resultOnly = true;
+      if (!reply.ok && reply.status === 401 && reply.reason !== "session_ended") return { kind: "next" };
       if (reply.ok) return { kind: "done", value: { kind: "unlinked" } };
       if (reply.status === 401) return { kind: "done", value: { kind: "ended" } };
       if (unlinkOutcomeOf(reply).stage === "sent") return { kind: "retry", retryAfterMs: reply.retryAfterMs };

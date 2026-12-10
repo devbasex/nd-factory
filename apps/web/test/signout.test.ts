@@ -313,10 +313,10 @@ describe("runUnlinkCurrent", () => {
     expect(rest).toEqual(Array.from({ length: 5 }, () => ({ ...ITEM, result_only: true })));
   });
 
-  it("最初の送信が 401 unauthorized で拒まれたら、解除に届いていないので次の token でも解除そのものを送る", async () => {
+  it("最初の送信が 401 unauthorized で拒まれても、次の token の送り直しは result_only: true を付ける", async () => {
     const env = await setup({ replies: { "logins.delete": [requestError("unauthorized"), requestError("unavailable"), UNLINKED] } });
     await runUnlinkCurrent(env.deps, ITEM);
-    expect(env.sent("logins.delete").map((c) => c.item)).toEqual([ITEM, ITEM, { ...ITEM, result_only: true }]);
+    expect(env.sent("logins.delete").map((c) => c.item)).toEqual([ITEM, { ...ITEM, result_only: true }, { ...ITEM, result_only: true }]);
   });
 
   it("サインインを続けるときは、解除のフラグを外した後に取り直した token を引き継ぐ", async () => {
