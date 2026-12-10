@@ -185,6 +185,18 @@ describe("sessionsCreateHandler", () => {
     expect(table.row("users", bindingKey("acme-sub-a"))).toMatchObject({ user_id: userId });
   });
 
+  it("GitHub の初めてのサインインも同じ 4 行を書き、ログインの組と一意の行の IdP の名前は github になる（条件 1）", async () => {
+    const table = fakeTable();
+    const gh = login({ cognitoSub: "acme-sub-g", username: "github_acme-sub-g", idp: "github", subject: "acme-github-1" });
+    const out = await create(table, { kind: "newcomer", login: gh });
+    const userId = userIdOf(out);
+    expect((await commit(table, out.writes)).ok).toBe(true);
+    expect(usersRows(table)).toHaveLength(4);
+    expect(table.row("users", { pk: `USER#${userId}`, sk: "LOGIN#github#acme-github-1" })).toMatchObject({ idp: "github", subject: "acme-github-1" });
+    expect(table.row("users", { pk: "LOGIN#github#acme-github-1", sk: "LOGIN" })).toMatchObject({ user_id: userId });
+    expect(table.row("users", bindingKey("acme-sub-g"))).toMatchObject({ user_id: userId, idp: "github" });
+  });
+
   it("2 回目のサインイン（既に結んだ人）: 書き込みを持たず、同じ利用者を返す。行は増えない（条件 3）", async () => {
     const { table, userId } = await signedIn();
     const before = usersRows(table);
