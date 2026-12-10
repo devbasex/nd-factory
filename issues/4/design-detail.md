@@ -1,10 +1,10 @@
 # #4 の詳細設計: 利用者とチームの 18 操作を、ファイルと関数の粒度へ下ろす
 
-設計書 [issue-4-design.md](./issue-4-design.md) の構成要素を、ファイルと関数の粒度へ下ろした文書である。読み手は実装する人とコードレビュー担当で、要る構成要素の節だけを引いて読む。要求は [issue-4-requirements.md](./issue-4-requirements.md) にある。受け入れ条件の番号はこの要求仕様書のものである。
+設計書 [issue-4-design.md](design.md) の構成要素を、ファイルと関数の粒度へ下ろした文書である。読み手は実装する人とコードレビュー担当で、要る構成要素の節だけを引いて読む。要求は [issue-4-requirements.md](requirements.md) にある。受け入れ条件の番号はこの要求仕様書のものである。
 
 関数の数は、新設が 43、シグネチャか責務を変える既存の関数が 7 である。新設が 2 つ以上あるため、別ファイルにしている。
 
-この設計は、全体の詳細設計（[認証](../docs/design/detail.md#認証)・[操作の振り分け](../docs/design/detail.md#操作の振り分け)）が決めた形を変えない。変えるのは次の 2 点だけである。実装を終えて確定仕様（`docs/specifications/`）へ書き直すときに、あわせて全体の詳細設計（`docs/design/detail.md` の「認証」）の `verifyLoginToLink` と `AuthReaders.cognitoIdentity` の戻り値へ、この 2 点を書き足す。
+この設計は、全体の詳細設計（[認証](../../docs/design/detail.md#認証)・[操作の振り分け](../../docs/design/detail.md#操作の振り分け)）が決めた形を変えない。変えるのは次の 2 点だけである。実装を終えて確定仕様（`docs/specifications/`）へ書き直すときに、あわせて全体の詳細設計（`docs/design/detail.md` の「認証」）の `verifyLoginToLink` と `AuthReaders.cognitoIdentity` の戻り値へ、この 2 点を書き足す。
 
 - 検証済みのメールアドレスの印 `emailVerified` を、`verifyLoginToLink` の戻り値と `AuthReaders.cognitoIdentity` の戻り値に足す
 - ログインの表示に使う名前 `accountLabel`（中身はメールアドレス）を、小文字へそろえた値にする
@@ -78,7 +78,7 @@ apps/web/src/
 
 ### 関数の仕様
 
-この節の「ログインの組」は利用者と IdP のアカウントの対応を持つ行、「一意の行」は同じ IdP のアカウントを 2 人の利用者に結ばせない行、「対応の行」は Cognito の `sub` から利用者を引く行、「流れの行」はログインをつなぐ操作の進み具合を持つ行、「取り消しの行」はセッションを取り消したことを持つ行（セッションの取り消しの行）である（[データの文書](../docs/design/data.md)の行の名前）。`dispatch` は、認証・認可・冪等キー・操作の記録・書き込みの確定を行う #2 の振り分けの部品である。
+この節の「ログインの組」は利用者と IdP のアカウントの対応を持つ行、「一意の行」は同じ IdP のアカウントを 2 人の利用者に結ばせない行、「対応の行」は Cognito の `sub` から利用者を引く行、「流れの行」はログインをつなぐ操作の進み具合を持つ行、「取り消しの行」はセッションを取り消したことを持つ行（セッションの取り消しの行）である（[データの文書](../../docs/design/data.md)の行の名前）。`dispatch` は、認証・認可・冪等キー・操作の記録・書き込みの確定を行う #2 の振り分けの部品である。
 
 型の定義: `UserModuleDeps = { cognito: CognitoAdmin; clock: Clock; config: UserModuleConfig }`。`UserModuleConfig` は、`api-fn.ts` が環境変数から 1 回組む設定である。持つ項目と、環境変数の名前・値の形は、「内部のデータと定数」の表が決める。
 
@@ -121,7 +121,7 @@ apps/web/src/
 | `sessionsCreateHandler` | 付け替えで読んだ行が変わった | 並んだ書き込み | `buildRelink` の条件の外れ | 呼び出し元へ返す | アイテムの 409 `state_mismatch` | 何も書かれない。送り直せる |
 | `createAuthReaders` | 表か利用者プールに届かない | 障害 | 読みの例外 | 呼び出し元へ返す（`authenticate` が `unavailable` にする） | リクエスト全体の 503 `unavailable` | 再実行できる |
 | `usersUpdateHandler` | 読んだ `version` が古い | 並んだ更新 | `replaceIfVersion` の条件の外れ | 呼び出し元へ返す | アイテムの 409 `version_mismatch` | 読み直して送り直す |
-| `loginsDeleteHandler` | 利用者プールの呼び出しの失敗 | 障害・権限 | `CognitoAdmin` の例外。ただし `globalSignOut`・`deleteUser` の `UserNotFoundException` は失敗にせず、済んだとして進む（[データの設計の「ログインを外す」](../docs/design/data.md)の手順 (3)） | 止める（行を書かず例外を投げる） | リクエスト全体の 503 `unavailable` | 行は変わらない。同じ冪等キーで最初からやり直せる |
+| `loginsDeleteHandler` | 利用者プールの呼び出しの失敗 | 障害・権限 | `CognitoAdmin` の例外。ただし `globalSignOut`・`deleteUser` の `UserNotFoundException` は失敗にせず、済んだとして進む（[データの設計の「ログインを外す」](../../docs/design/data.md)の手順 (3)） | 止める（行を書かず例外を投げる） | リクエスト全体の 503 `unavailable` | 行は変わらない。同じ冪等キーで最初からやり直せる |
 | `loginsDeleteHandler` | 最後のログイン | `login_count` が 1 | 利用者の行の読み | 呼び出し元へ返す | アイテムの 409 `last_login` | 何も変わらない |
 | `loginsDeleteHandler` | `AdminGetUser` が利用者を返さない・別の `sub` を返す | 利用者プールの利用者が先に消えた | 呼び出しの結果 | 失敗とせず続ける（残る 2 つを呼ばずに行を消す） | 成功 | 再実行しても同じ結果 |
 | `loginsDeleteHandler` | 確定のトランザクションが外れた | 並んだ書き込み | `onConflict: "rebuild"` | 再試行（`dispatch` が呼び直す。読み直した `login_count` で判定する） | 呼び直しの結果 | 呼び直しは `AdminGetUser` が利用者を返さず、Cognito を再び消さない |
@@ -232,7 +232,7 @@ apps/web/src/
   - 副作用: DynamoDB の強い整合の読み
 - `seatsUpdateHandler`・`seatsDeleteHandler`
   - 事前条件: 主体はチームの持ち主（認可が先に判定する）
-  - 事後条件: 書き込みは、次の 3 つを 1 つのトランザクションにまとめる。(1) 席の行の更新か削除。(2) チームの行の `version` を 1 上げる更新。(3) 残る持ち主の席 1 つが変わっていないことの確認（`check`）。残る持ち主の席は、対象の席を除いた持ち主の席から 1 つだけ選ぶ。リクエストした人の席が対象でなければその席、対象ならほかの持ち主の席のうち利用者の ID が最も小さい席である（[#4 の設計の決定 3](issue-4-design.md)）。新しい役割を持ち主にする `seats.update` では (3) を入れない。対象の席そのものが確定した後の持ち主になるので、対象を除いた持ち主の席が無くても確定する。トランザクションの件数は、`dispatch` が足す 4 件と合わせて 7 件（(3) を入れない場合は 6 件）で、持ち主と席の数によらない。チームの行の条件は `onConflict: "rebuild"`（条件が外れたときは、読み直して組み直す）
+  - 事後条件: 書き込みは、次の 3 つを 1 つのトランザクションにまとめる。(1) 席の行の更新か削除。(2) チームの行の `version` を 1 上げる更新。(3) 残る持ち主の席 1 つが変わっていないことの確認（`check`）。残る持ち主の席は、対象の席を除いた持ち主の席から 1 つだけ選ぶ。リクエストした人の席が対象でなければその席、対象ならほかの持ち主の席のうち利用者の ID が最も小さい席である（[#4 の設計の決定 3](design.md)）。新しい役割を持ち主にする `seats.update` では (3) を入れない。対象の席そのものが確定した後の持ち主になるので、対象を除いた持ち主の席が無くても確定する。トランザクションの件数は、`dispatch` が足す 4 件と合わせて 7 件（(3) を入れない場合は 6 件）で、持ち主と席の数によらない。チームの行の条件は `onConflict: "rebuild"`（条件が外れたときは、読み直して組み直す）
   - 副作用: DynamoDB の強い整合の読み
 - `invitationsAcceptHandler`
   - 事前条件: 主体は `human`
@@ -241,13 +241,13 @@ apps/web/src/
 
 ### 異常系の処理
 
-表の「アイテム」は、1 回の呼び出しの入力の配列に入る操作の 1 件分である。「アイテムの 409」はその 1 件の失敗として返すエラー、「リクエスト全体の 503」は呼び出し全体のエラーである（[API の設計のエラーの形](../docs/design/api.md#エラーの形)）。
+表の「アイテム」は、1 回の呼び出しの入力の配列に入る操作の 1 件分である。「アイテムの 409」はその 1 件の失敗として返すエラー、「リクエスト全体の 503」は呼び出し全体のエラーである（[API の設計のエラーの形](../../docs/design/api.md#エラーの形)）。
 
 | 関数 | 失敗 | 原因 | 検出する場所 | 扱い | 利用者に見える出力と終了コード | 後始末と再実行の可否 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `seatsUpdateHandler`・`seatsDeleteHandler` | 読んだ対象の席が、アイテムに載った `version` と違う | 古い一覧からの操作 | 強い整合で読んだ席の `version` とアイテムの `version` の照合（`ownersRemainAfter` を呼ぶ前に行う） | 呼び出し元へ返す。持ち主の人数は判定しない | アイテムの 409 `version_mismatch` | 読み直して送り直す |
 | `seatsUpdateHandler`・`seatsDeleteHandler` | 変更の後に持ち主が 0 人になる | 持ち主が 1 人だけのチームで、その持ち主の席をメンバーにするか外す | 上の `version` の照合が通った後の `ownersRemainAfter` が偽 | 呼び出し元へ返す | アイテムの 409 `last_owner` | 何も変わらない |
-| `seatsUpdateHandler`・`seatsDeleteHandler` | チームの行・残る持ち主の席が変わっていた | 並んだ席の変更 | トランザクションの条件の外れ | 再試行（`dispatch` が呼び直し、読み直して判定する。呼び直しの回数と使い切ったときの応答は [#4 の設計の決定 3](issue-4-design.md) の手順 5） | 呼び直しの結果 | 呼び直しても二重に書き込まれない |
+| `seatsUpdateHandler`・`seatsDeleteHandler` | チームの行・残る持ち主の席が変わっていた | 並んだ席の変更 | トランザクションの条件の外れ | 再試行（`dispatch` が呼び直し、読み直して判定する。呼び直しの回数と使い切ったときの応答は [#4 の設計の決定 3](design.md) の手順 5） | 呼び直しの結果 | 呼び直しても二重に書き込まれない |
 | `seatsUpdateHandler`・`seatsDeleteHandler` | 読んだ後、書くまでの間に対象の席が変わった | 並んだ更新 | 席の行の条件の外れ | 呼び出し元へ返す | アイテムの 409 `version_mismatch` | 読み直して送り直す |
 | `invitationsAcceptHandler` | 招待が受け済み・取り下げ済み・期限切れ | 状態 | `invitationStateOf` | 呼び出し元へ返す | アイテムの 409 `invitation_accepted`・`invitation_withdrawn`・`invitation_expired` | 何も変わらない |
 | `invitationsAcceptHandler` | メールが一致しない・招待が無い | 招待の相手でない | `emailMatches` と招待の行の読み | 呼び出し元へ返す | アイテムの 404 `not_found`（どちらも同じ本文） | 何も変わらない |
@@ -322,10 +322,10 @@ apps/web/src/
 | `verifyLoginToLink` | `packages/core/src/auth/verify-login-link.ts` | 新設 | `(loginToken: string, expected: { idp: "google" \| "github"; startedAt: number }, deps: AuthDeps) => Promise<{ ok: true; login: CognitoLogin; accountLabel: string; emailVerified: boolean } \| { ok: false; reason: "link_invalid" \| "already_linked" \| "account_unidentifiable" \| "unavailable" }>` | つなぐログインの access token を人の token と同じ検証で照合し、つなぐ主体を返す |
 
 - `verifyLoginToLink`
-  - 事前条件・事後条件・副作用: [全体の詳細設計の認証](../docs/design/detail.md#認証)のとおり。この設計は、成功の戻り値へ `emailVerified` を足し、`accountLabel` を小文字へそろえた値にする
+  - 事前条件・事後条件・副作用: [全体の詳細設計の認証](../../docs/design/detail.md#認証)のとおり。この設計は、成功の戻り値へ `emailVerified` を足し、`accountLabel` を小文字へそろえた値にする
   - 副作用: IdP の公開鍵の取得・DynamoDB の強い整合の読み・利用者プールの `AdminGetUser`
 
-異常系の処理・単体テストの観点は、[全体の詳細設計](../docs/design/detail.md#認証)の表が持つ（失敗は 4 つで、増やさない）。この設計が足す観点は、次の表のとおりである。
+異常系の処理・単体テストの観点は、[全体の詳細設計](../../docs/design/detail.md#認証)の表が持つ（失敗は 4 つで、増やさない）。この設計が足す観点は、次の表のとおりである。
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
@@ -426,7 +426,7 @@ apps/web/src/
 
 ## 画面の利用者の部分
 
-満たす決定: 決定 8・9、受け入れ条件 19〜21・39〜41・44。サインアウトと外しの各段の中身は [画面の文書](../docs/design/screens.md#サインアウトで消す)が持ち、ここは関数の分け方と判定だけを決める。
+満たす決定: 決定 8・9、受け入れ条件 19〜21・39〜41・44。サインアウトと外しの各段の中身は [画面の文書](../../docs/design/screens.md#サインアウトで消す)が持ち、ここは関数の分け方と判定だけを決める。
 
 この節の「控え」は、サインインの後に端末の IndexedDB へ置くログインの控え（利用者の ID とリフレッシュの期限。`readSession` が返す値）である。
 
@@ -493,7 +493,7 @@ apps/web/src/
 
 | 同時に走りうる処理 | 共有する資源 | 排他の取り方 | 冪等性と中断からの再開 |
 | --- | --- | --- | --- |
-| サインアウト・外し・起動の再開を打つ複数のタブ | フラグ・ログインの控え・IndexedDB | Web Locks の 1 つの錠。各段の前にフラグを読み直す（[画面の文書の実行の排他と照合](../docs/design/screens.md#サインアウトで消す)） | どの段も 2 回打っても結果が同じ。再開はフラグの段だけで決める |
+| サインアウト・外し・起動の再開を打つ複数のタブ | フラグ・ログインの控え・IndexedDB | Web Locks の 1 つの錠。各段の前にフラグを読み直す（[画面の文書の実行の排他と照合](../../docs/design/screens.md#サインアウトで消す)） | どの段も 2 回打っても結果が同じ。再開はフラグの段だけで決める |
 
 ### ログと記録の出力
 

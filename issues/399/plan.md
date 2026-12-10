@@ -4,8 +4,8 @@
 
 ## 関連リンク
 
-- 要求仕様: [issue-399-requirements.md](./issue-399-requirements.md)（元の Issue は [#399](https://github.com/devbasex/nd-factory/issues/399)）。受け入れ条件は `399:<番号>` で指す
-- 設計書: [issue-399-design.md](./issue-399-design.md)。詳細設計書は [issue-399-design-detail.md](./issue-399-design-detail.md)
+- 要求仕様: [issue-399-requirements.md](requirements.md)（元の Issue は [#399](https://github.com/devbasex/nd-factory/issues/399)）。受け入れ条件は `399:<番号>` で指す
+- 設計書: [issue-399-design.md](design.md)。詳細設計書は [issue-399-design-detail.md](design-detail.md)
 - モード: `standard`（工程の入力）。種類が機能追加で、公開インタフェースが変わり（要求仕様の「影響」の表）、触るファイルが 4 を超えるので、実装計画を省ける条件に当たらず、実装計画を書く
 
 ## 修正対象

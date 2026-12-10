@@ -4,8 +4,8 @@
 
 ## 関連リンク
 
-- 要求仕様: [issue-4-requirements.md](./issue-4-requirements.md)（正は [#4](https://github.com/devbasex/nd-factory/issues/4) の本文）。受け入れ条件は番号で指す
-- 設計書: [issue-4-design.md](./issue-4-design.md)。詳細設計書: [issue-4-design-detail.md](./issue-4-design-detail.md)（新設する関数が 2 つ以上あるため別ファイル）
+- 要求仕様: [issue-4-requirements.md](requirements.md)（正は [#4](https://github.com/devbasex/nd-factory/issues/4) の本文）。受け入れ条件は番号で指す
+- 設計書: [issue-4-design.md](design.md)。詳細設計書: [issue-4-design-detail.md](design-detail.md)（新設する関数が 2 つ以上あるため別ファイル）
 - モード: `standard`（工程の入力）
 
 ## 修正対象

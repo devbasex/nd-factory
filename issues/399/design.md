@@ -1,6 +1,6 @@
 # 手元のオーガナイザー: 自分のマシンを登録し、そのマシンで動くオーガナイザーの会話を画面で 5 秒以内に読める（#399）
 
-これまで、手元のマシンで人が起動した NDF のオーガナイザーの会話は、起動した端末の前でしか読めなかった。この設計では、[remote.md](../docs/design/remote.md)（#398）の第一の目標の分を実装の形に下ろす。手元のマシンには nd ランタイム（`apps/nd-runtime/`）の最小の範囲を入れ、チームのマシンとして登録させる。NDF の中継のラッパーは、包んだ Claude Code の会話の記録のファイルの場所だけを知らせる。nd ランタイムはそのファイルのバイト列を読み、中身を読まずに外側の情報（封筒）を付けてサービスへ送る。サービスは封筒の索引だけを持ち、本文をそのまま保存する。中身を解釈するのは画面だけで、マシンを登録した本人だけが、画面の R2（オーガナイザーの一覧）と新しい R17（手元の会話）で読めるようにする。登録は R11（実行の場所）のダイアログで行う。比べた製品と部品は末尾の「外部の調査」に、採らなかった案は各決定にある。
+これまで、手元のマシンで人が起動した NDF のオーガナイザーの会話は、起動した端末の前でしか読めなかった。この設計では、[remote.md](../../docs/design/remote.md)（#398）の第一の目標の分を実装の形に下ろす。手元のマシンには nd ランタイム（`apps/nd-runtime/`）の最小の範囲を入れ、チームのマシンとして登録させる。NDF の中継のラッパーは、包んだ Claude Code の会話の記録のファイルの場所だけを知らせる。nd ランタイムはそのファイルのバイト列を読み、中身を読まずに外側の情報（封筒）を付けてサービスへ送る。サービスは封筒の索引だけを持ち、本文をそのまま保存する。中身を解釈するのは画面だけで、マシンを登録した本人だけが、画面の R2（オーガナイザーの一覧）と新しい R17（手元の会話）で読めるようにする。登録は R11（実行の場所）のダイアログで行う。比べた製品と部品は末尾の「外部の調査」に、採らなかった案は各決定にある。
 
 省いた文書: スプリント実行計画（課題のまとまり 1）
 
@@ -31,7 +31,7 @@ remote.md は、この指摘を受けて決定 215〜221 を足した（決定 2
 
 ## 今の姿
 
-何が起きたか・目的・受け入れ条件は要求仕様書（[issue-399-requirements.md](./issue-399-requirements.md) 。要求の正）にある。次のものは [remote.md](../docs/design/remote.md) にあり、この文書は写さない。
+何が起きたか・目的・受け入れ条件は要求仕様書（[issue-399-requirements.md](requirements.md) 。要求の正）にある。次のものは [remote.md](../../docs/design/remote.md) にあり、この文書は写さない。
 
 - nd ランタイム・NDF の中継・手元の会話のモジュール・画面の分担と、受け渡しの場所・記録のファイルを読む ACL の形（決定 215〜217）
 - 登録と見え方（決定 218）、加工・解釈しないこと（決定 219）、#7 から切り出す範囲（決定 220）、サーバ経由を選んだこと（決定 221）
@@ -39,7 +39,7 @@ remote.md は、この指摘を受けて決定 215〜221 を足した（決定 2
 
 この文書は、remote.md が #399 に任せた実装の形を決める。受け口・テーブルと保存先・記録の読み手・配布・消す仕事・NDF の契約の照合・nd ランタイムの最小の範囲の作りがそれに当たる。
 
-この文書は、この機能の経緯を知らないエンジニアが読むことを想定している。次の言葉は、この文書で次の意味に使う。表には、まだ無いものを指す言葉も含む。手元の会話の言葉の全体は用語集の [docs/glossary/local.md](../docs/glossary/local.md) にある。
+この文書は、この機能の経緯を知らないエンジニアが読むことを想定している。次の言葉は、この文書で次の意味に使う。表には、まだ無いものを指す言葉も含む。手元の会話の言葉の全体は用語集の [docs/glossary/local.md](../../docs/glossary/local.md) にある。
 
 | 言葉 | 意味 |
 | --- | --- |
@@ -55,9 +55,9 @@ remote.md は、この指摘を受けて決定 215〜221 を足した（決定 2
 | 登録した人 | `machines.create` を呼んだ人。マシンの行の列 `registered_by` に残す。手元の会話を読めるのはこの人（と、この人が範囲を選んだ委任）だけ |
 | 手元の入力 | 画面から手元のオーガナイザーへ渡す答えと会話。作るのは #400 と #401 で、この課題では作らない |
 | レーン | NDF の工程で 1 つのリポジトリの課題を回す単位。レーンを動かす Claude Code が conductor である |
-| 段 | 全体の開発計画（[docs/development-plan.md](../docs/development-plan.md)）の 5 つの提供の段階 |
+| 段 | 全体の開発計画（[docs/development-plan.md](../../docs/development-plan.md)）の 5 つの提供の段階 |
 | 持ち主 | このリポジトリの持ち主。設計を承認し、「人へ残す判断」を決める |
-| Value・P・C の番号 | Value と P はプロジェクト MVV（[.ndf/mvv.md](../.ndf/mvv.md)。この文書はバージョン 5 を引く）の項目の番号、C は NDF の共通原則の「必ず人の承認が要る操作」の番号 |
+| Value・P・C の番号 | Value と P はプロジェクト MVV（[.ndf/mvv.md](../../.ndf/mvv.md)。この文書はバージョン 5 を引く）の項目の番号、C は NDF の共通原則の「必ず人の承認が要る操作」の番号 |
 | 当たるモード | NDF の工程の振り分けの区分。`standard` は、設計と詳細設計を書き、設計承認ゲートで人が承認してから実装へ進む区分である |
 
 図の点線が、この課題で足す位置である。
@@ -97,10 +97,10 @@ graph TD
 | NDF の契約の一覧 | NDF の契約の `contracts/domains/entrypoints.json` には、中継（`relay`）のインタフェースが 1 つも無い。このリポジトリの NDF の契約の照合（CI の `ndf-contract`）は、この一覧に無いインタフェースを使うと、照合で食い違いとして落とす | NDF 11.3.4 の `contracts/domains/entrypoints.json` の `id` を数えた |
 | API の受け口 `machine` | 形の正本に受け口 `machine` と 2 つのルート（`machine.heartbeats.create`・`machine.lane_claims.create`。受け持つ子は #7）がある。DPoP の proof を照合する部品はまだ無い | `packages/contracts/src/operations/machine-endpoint.ts`・`packages/core/src/auth/` |
 | 手元のマシンの行と token | `db-teams` の `TEAM#<チーム>` / `MACHINE#<マシン>` の行の形（`machineRow`）と、登録の token の形（`ndfm_`。チームとマシンの 2 つの ID を持つ）と、その読み取り（`parseMachineToken`）がある。`machines.list`・`machines.delete` はダミーデータでだけ動き、`machines.create` の形は決まっていない | `packages/contracts/src/rows/teams.ts`・`packages/core/src/auth/tokens.ts`・`packages/contracts/src/operations/machines.ts` |
-| ログインと利用者 | サインイン・セッション・利用者とチームの行は [#4](https://github.com/devbasex/nd-factory/issues/4)（利用者とチーム）が作る。全体の開発計画で、この課題は #4 の作業 `users-teams` の後に始まる | [docs/development-plan.md](../docs/development-plan.md) の `organizer-log` の行 |
+| ログインと利用者 | サインイン・セッション・利用者とチームの行は [#4](https://github.com/devbasex/nd-factory/issues/4)（利用者とチーム）が作る。全体の開発計画で、この課題は #4 の作業 `users-teams` の後に始まる | [docs/development-plan.md](../../docs/development-plan.md) の `organizer-log` の行 |
 | 委任 | 委任の発行と認証は [#11](https://github.com/devbasex/nd-factory/issues/11)（委任と MCP。段 4）が作る。委任の形（`delegations.ts`）は範囲を種類（`read`・`run`・`manage`）とプロジェクトの並びだけで持つ | `packages/contracts/src/operations/delegations.ts` |
 | 定期ジョブ | プラットフォームの設計にある定期ジョブの関数は、まだスタックに無い | `infra/lib/app-stack.ts` に `Schedule`・`events.Rule` が無い |
-| 画面のルート | ルートは R1〜R16 の 16 本で、ルートごとの操作の生成のスクリプトが 16 本を前提にしている。R11（`/t/:teamId/execution`）は手元のマシンの一覧をダミーデータで出し、登録のダイアログ（3 段）は設計だけがある | `apps/web/src/routes/route-table.ts`・`apps/web/scripts/build-route-operations.ts`・[screens.md の R11 の行](../docs/design/screens.md) |
+| 画面のルート | ルートは R1〜R16 の 16 本で、ルートごとの操作の生成のスクリプトが 16 本を前提にしている。R11（`/t/:teamId/execution`）は手元のマシンの一覧をダミーデータで出し、登録のダイアログ（3 段）は設計だけがある | `apps/web/src/routes/route-table.ts`・`apps/web/scripts/build-route-operations.ts`・[screens.md の R11 の行](../../docs/design/screens.md) |
 | 画面の配信 | 画面は S3 と CloudFront で配り、反映のたびに古いファイルを消さずに置く（`prune: false`） | `infra/lib/app-stack.ts` の `WebDeployment` |
 
 要求仕様書の「未決」の 9 件は、#398 の設計承認と、2026-12-10 の持ち主の指摘で次のとおり決まった。
@@ -216,7 +216,7 @@ DPoP の部品と記録の読み手は、nd ランタイム・API・画面の中
 
 ## 入出力のコントラクト
 
-操作の入力・出力・失敗の形は remote.md の「API の操作」と、手元のマシンの HTTP のルートは [api.md](../docs/design/api.md) と [machine.md の「要求の検証の判定」](../docs/design/machine.md#要求の検証の判定) にある。この課題で足すものと、それらに無い取り決めは次のとおりである。
+操作の入力・出力・失敗の形は remote.md の「API の操作」と、手元のマシンの HTTP のルートは [api.md](../../docs/design/api.md) と [machine.md の「要求の検証の判定」](../../docs/design/machine.md#要求の検証の判定) にある。この課題で足すものと、それらに無い取り決めは次のとおりである。
 
 | 操作・ルート | 受け口 | 呼べる主体 | この課題での取り決め |
 | --- | --- | --- | --- |
@@ -513,7 +513,7 @@ sequenceDiagram
 | 非機能のセキュリティ（操作の記録） | 操作と受け口 `machine` の 3 つのルートの呼び出しが、`db-audit` に入口と操作の名前つきで残り、会話の本文が記録に無い | 記録を書かない。本文を記録に書く |
 | 非機能の運用・保守性 | 外した直後の読み出しが 404 になり、定期ジョブの後に索引と S3 のオブジェクトが残らない。途中で失敗したら印が残り、次の回が残りを消す | 印を先に消す。外す操作で印を立てない |
 
-詳細設計書は [issue-399-design-detail.md](./issue-399-design-detail.md)（新設する関数が 2 つ以上あるため、別ファイルにする）。
+詳細設計書は [issue-399-design-detail.md](design-detail.md)（新設する関数が 2 つ以上あるため、別ファイルにする）。
 
 ## 設計の結果
 

@@ -2,8 +2,8 @@
 
 ## 関連リンク
 
-- 要求仕様: [issue-13-requirements.md](./issue-13-requirements.md)（正は [#13](https://github.com/devbasex/nd-factory/issues/13) の本文）。今回の完了の判定の対象は受け入れ条件 6 と 7 だけである（設計書の「今の姿」の「終わったことと残っていること」）
-- 設計書: [issue-13-design.md](./issue-13-design.md)（詳細設計は「どこを変えるか」に畳んである）
+- 要求仕様: [issue-13-requirements.md](requirements.md)（正は [#13](https://github.com/devbasex/nd-factory/issues/13) の本文）。今回の完了の判定の対象は受け入れ条件 6 と 7 だけである（設計書の「今の姿」の「終わったことと残っていること」）
+- 設計書: [issue-13-design.md](design.md)（詳細設計は「どこを変えるか」に畳んである）
 - モード: `standard`（#13 の本文の「進行」の欄の「モード」による）
 
 ## 修正対象

@@ -20,23 +20,23 @@
 
 | 調べたこと | コマンドと結果 |
 | --- | --- |
-| API の関数に、サインイン・利用者の設定・チームと招待の処理が無い | `git grep -n "handlers: {}" -- apps/api` が [apps/api/src/entries/api-fn.ts](../apps/api/src/entries/api-fn.ts) の 86 行の 1 件。操作ごとの処理の表が空で、人の token で呼んだ操作は対応する処理の行が見つからないものとして扱われ、どれも通らない |
-| 操作の表の 18 操作のうち 5 つが、入出力の形が未定のまま | [users.ts](../packages/contracts/src/operations/users.ts) の 64〜80 行を読んだ。形を持たないのは `sessions.create`・`sessions.delete`・`users.update`・`login_links.create`・`logins.create`。`teams.*`・`seats.*`・`invitations.*` と `users.get`・`logins.delete` は形を持つ |
-| 利用者プールの IdP が Google だけ | `git grep -n "UserPoolIdentityProvider" -- infra/lib` の当たりは Google の 1 種類（[app-stack.ts](../infra/lib/app-stack.ts) の 14・196 行）。GitHub は反映パイプラインの接続の名前にだけ出る |
-| 骨組みの HTTP エンドポイントと呼び手が残っている | `PUT /v1/users` が [users-handler.ts](../apps/api/src/users-handler.ts)・[users-api.ts](../packages/contracts/src/users-api.ts)・[app-stack.ts](../infra/lib/app-stack.ts) の経路・[users-client.ts](../apps/web/src/users-client.ts) にある |
-| ログインをつなぐ照合が未実装 | [詳細設計](../docs/design/detail.md) の 77 行の `verifyLoginToLink` が「未実装。#4」 |
-| 課題の本文にある `binding_epoch` と `signing_out`・`unlinked` が、今の設計に無い | `git grep -nE "binding_epoch\|signing_out" -- docs packages` の当たりが 0 件。ログインを外す流れの今の設計は、[データの設計](../docs/design/data.md) の「ログインを外す（`logins.delete`）」の行にあり、リクエストの中で Cognito を 3 回呼んでから 1 つのトランザクションで確定する |
+| API の関数に、サインイン・利用者の設定・チームと招待の処理が無い | `git grep -n "handlers: {}" -- apps/api` が [apps/api/src/entries/api-fn.ts](../../apps/api/src/entries/api-fn.ts) の 86 行の 1 件。操作ごとの処理の表が空で、人の token で呼んだ操作は対応する処理の行が見つからないものとして扱われ、どれも通らない |
+| 操作の表の 18 操作のうち 5 つが、入出力の形が未定のまま | [users.ts](../../packages/contracts/src/operations/users.ts) の 64〜80 行を読んだ。形を持たないのは `sessions.create`・`sessions.delete`・`users.update`・`login_links.create`・`logins.create`。`teams.*`・`seats.*`・`invitations.*` と `users.get`・`logins.delete` は形を持つ |
+| 利用者プールの IdP が Google だけ | `git grep -n "UserPoolIdentityProvider" -- infra/lib` の当たりは Google の 1 種類（[app-stack.ts](../../infra/lib/app-stack.ts) の 14・196 行）。GitHub は反映パイプラインの接続の名前にだけ出る |
+| 骨組みの HTTP エンドポイントと呼び手が残っている | `PUT /v1/users` が [users-handler.ts](../../apps/api/src/users-handler.ts)・[users-api.ts](../../packages/contracts/src/users-api.ts)・[app-stack.ts](../../infra/lib/app-stack.ts) の経路・[users-client.ts](../../apps/web/src/users-client.ts) にある |
+| ログインをつなぐ照合が未実装 | [詳細設計](../../docs/design/detail.md) の 77 行の `verifyLoginToLink` が「未実装。#4」 |
+| 課題の本文にある `binding_epoch` と `signing_out`・`unlinked` が、今の設計に無い | `git grep -nE "binding_epoch\|signing_out" -- docs packages` の当たりが 0 件。ログインを外す流れの今の設計は、[データの設計](../../docs/design/data.md) の「ログインを外す（`logins.delete`）」の行にあり、リクエストの中で Cognito を 3 回呼んでから 1 つのトランザクションで確定する |
 
 設計の側で決まっていることは、次の場所にある。この課題は、これらを決め直さない。
 
-- 操作の一覧と認可: [API の文書の操作の一覧](../docs/design/api.md#操作の一覧)・[認証と主体](../docs/design/api.md#認証と主体)・[席の役割ごとの操作](../docs/design/api.md#席の役割ごとの操作)
-- 行の形と書き込み: [データの文書](../docs/design/data.md)（利用者・ログインの組・IdP の主体の一意の行・Cognito の主体の対応の行・チーム・席・招待）
-- 画面の振る舞い: [画面の文書](../docs/design/screens.md)（R1・R9・R14。サインアウトと、今のログインを外した後の流れを含む）
-- 個人で使う人を 1 人のチームとして扱う決定: [決定 2](../docs/design/decisions.md)
-- 骨組みから置き換えるものと、前に要る課題: [開発の計画](../docs/design-process/issue-24/plan.md#骨組みから置き換えるもの)
+- 操作の一覧と認可: [API の文書の操作の一覧](../../docs/design/api.md#操作の一覧)・[認証と主体](../../docs/design/api.md#認証と主体)・[席の役割ごとの操作](../../docs/design/api.md#席の役割ごとの操作)
+- 行の形と書き込み: [データの文書](../../docs/design/data.md)（利用者・ログインの組・IdP の主体の一意の行・Cognito の主体の対応の行・チーム・席・招待）
+- 画面の振る舞い: [画面の文書](../../docs/design/screens.md)（R1・R9・R14。サインアウトと、今のログインを外した後の流れを含む）
+- 個人で使う人を 1 人のチームとして扱う決定: [決定 2](../../docs/design/decisions.md)
+- 骨組みから置き換えるものと、前に要る課題: [開発の計画](../../docs/design-process/issue-24/plan.md#骨組みから置き換えるもの)
 - 設計 PR #84 が決めた、ログインをつなぐ流れと外したログインの失効: マージ済み（[#84](https://github.com/devbasex/nd-factory/pull/84)）。認証の部品 `authenticate` は #78 でマージ済み（[#78](https://github.com/devbasex/nd-factory/pull/78)）
 
-外しのフラグ（ログインを外す途中の状態を端末に残す記録）の設計は、課題の本文が指す 2 つの指摘（`unlink_reason` を持つ条件と、タブを閉じた後の再開）に対して、今の画面の文書で次のように決まっている（[画面の文書の「今のログインを外した後」](../docs/design/screens.md)、2026-12-01 に読んだ）。
+外しのフラグ（ログインを外す途中の状態を端末に残す記録）の設計は、課題の本文が指す 2 つの指摘（`unlink_reason` を持つ条件と、タブを閉じた後の再開）に対して、今の画面の文書で次のように決まっている（[画面の文書の「今のログインを外した後」](../../docs/design/screens.md)、2026-12-01 に読んだ）。
 
 - `unlink_reason` は、照合で最初に受けた `logins.delete` が 409 `state_mismatch`・409 `version_mismatch`・404 のときだけ、その応答の理由のコードを持つ。422 `idempotency_key_reused` では持たない
 - 理由のコードと、存続の確認の途中を表すステップ（画面の文書では「段」）は、同じ書き込みでフラグへ書く。再起動の後は、理由のコードがあれば `logins.delete` を送り直さず、`users.get` による存続の確認から続ける
@@ -61,11 +61,11 @@
 
 ### エンジニア向けの補足
 
-- 18 の操作は、`sessions.create`・`sessions.delete`・`users.get`・`users.update`・`login_links.create`・`logins.create`・`logins.delete`・`teams.list`・`teams.get`・`teams.create`・`teams.update`・`seats.list`・`seats.update`・`seats.delete`・`invitations.list`・`invitations.create`・`invitations.accept`・`invitations.delete`（[操作の一覧](../docs/design/api.md#操作の一覧)）
+- 18 の操作は、`sessions.create`・`sessions.delete`・`users.get`・`users.update`・`login_links.create`・`logins.create`・`logins.delete`・`teams.list`・`teams.get`・`teams.create`・`teams.update`・`seats.list`・`seats.update`・`seats.delete`・`invitations.list`・`invitations.create`・`invitations.accept`・`invitations.delete`（[操作の一覧](../../docs/design/api.md#操作の一覧)）
 - 「ログインの組」は利用者と IdP のアカウントの対応を持つ行、「IdP の主体の一意の行」は同じ IdP のアカウントを 2 人の利用者に結ばせない行、「Cognito の主体の対応の行」は Cognito の `sub` から利用者を引く行である。C3 は利用者のデータを変える操作、C4 はデータを消す操作の区分である
 - この設計では、席は `invitations.accept` が作る。`seats.create` は作らない
 - この設計では、席・招待を変える操作と、サインインに関する操作を `human_only` にし、MCP にはツールを持たず、対になる読み出しのツールで満たす（I14）
-- 古い表を置き換える手順は、[開発の計画の「骨組みから置き換えるもの」](../docs/design-process/issue-24/plan.md#骨組みから置き換えるもの)のとおり。`db-users` を別の論理 ID で足し、古い表の定義（同じ論理 ID・同じ名前・残す設定）はスタックに残して、関数からの参照と権限だけを外す。古い表を消すのは #15 で、既存の反映の経路だけで 2 回に分けて行う
+- 古い表を置き換える手順は、[開発の計画の「骨組みから置き換えるもの」](../../docs/design-process/issue-24/plan.md#骨組みから置き換えるもの)のとおり。`db-users` を別の論理 ID で足し、古い表の定義（同じ論理 ID・同じ名前・残す設定）はスタックに残して、関数からの参照と権限だけを外す。古い表を消すのは #15 で、既存の反映の経路だけで 2 回に分けて行う
 
 ## 今の利用者への影響と互換
 
@@ -115,12 +115,12 @@
 
 - 前提 1: GitHub のログインを、仲介の仕組みを挟まずに、Cognito の利用者プールの OIDC の IdP として直に受けられる。受けられない場合は、受け入れ条件 2・47 を満たせないため、この課題は止まり、持ち主に戻す（未決の表の 4 行目）
 - 前提 2: 1 つの子は 1 つのスプリントで閉じる大きさにする。超えると分かったら、詳細設計で子を分けて、この要求仕様書を直す
-- 前提 3: 個人で使う人も、本人 1 人だけのチームを作り、そのチームの持ち主（席の役割）として扱う（[決定 2](../docs/design/decisions.md)）。そのチームを作る時点は、全体の設計に書かれておらず、詳細設計で決める（未決の表の 1 行目）
-- 前提 4: CI は AWS の資格情報を持たない（[AGENTS.md](../AGENTS.md)）。Cognito の実際の呼び出しと、IdP との往復は、検証環境へ反映した後に手で確認する。CI では、Cognito と DynamoDB の呼び出しを差し替えた単体テストと、合成したテンプレートのテストで確認する
+- 前提 3: 個人で使う人も、本人 1 人だけのチームを作り、そのチームの持ち主（席の役割）として扱う（[決定 2](../../docs/design/decisions.md)）。そのチームを作る時点は、全体の設計に書かれておらず、詳細設計で決める（未決の表の 1 行目）
+- 前提 4: CI は AWS の資格情報を持たない（[AGENTS.md](../../AGENTS.md)）。Cognito の実際の呼び出しと、IdP との往復は、検証環境へ反映した後に手で確認する。CI では、Cognito と DynamoDB の呼び出しを差し替えた単体テストと、合成したテンプレートのテストで確認する
 
 ## 受け入れ条件
 
-条件の中の `403`・`404`・`409` などの状態コードと理由のコードは、[API の文書](../docs/design/api.md)の決まりに従う。I14・I15・I16 は、全体の設計の[不変条件](../docs/design/overview.md#不変条件)の番号である。I14 は、画面で行える操作が API と MCP のツールにもあること、I15 は、日時を UTC で保存すること、I16 は、1 つの IdP のアカウントをちょうど 1 人の利用者に結ぶことを指す。「理由のコードを操作の定義に書く」と書いた 409 は、理由のコードの名前を詳細設計で決め、スキーマの正本に書く。
+条件の中の `403`・`404`・`409` などの状態コードと理由のコードは、[API の文書](../../docs/design/api.md)の決まりに従う。I14・I15・I16 は、全体の設計の[不変条件](../../docs/design/overview.md#不変条件)の番号である。I14 は、画面で行える操作が API と MCP のツールにもあること、I15 は、日時を UTC で保存すること、I16 は、1 つの IdP のアカウントをちょうど 1 人の利用者に結ぶことを指す。「理由のコードを操作の定義に書く」と書いた 409 は、理由のコードの名前を詳細設計で決め、スキーマの正本に書く。
 
 サインインとサインアウト（F1）:
 
@@ -142,7 +142,7 @@
 - [ ] 12. `logins.create` は、1 回の呼び出しに「交換」（つなぐ前の確認）と「確定」の 2 種類のアイテム（まとめて送る処理の 1 件分）を含む。表示の名前（メールアドレス）を返さない IdP のアカウントは、交換のアイテムが 409 `account_unidentifiable` で失敗し、確定へ進めない
 - [ ] 13. 同じ確定のアイテムを同じ冪等キーで送り直すと、初回の結果が返り、ログインは 1 件しか増えない。つなぐ流れは 1 回しか使えない
 - [ ] 14. `logins.delete` が成功すると、そのログインの組・IdP の主体の一意の行・Cognito の主体の対応の行が消え、`login_count` が 1 減り、Cognito の利用者がサインアウトされて消える。外したログインの古い token は 401 `session_ended` になる
-- [ ] 15. 最後の 1 つのログインの連携を解除すると、409 になり（理由のコードを操作の定義に書く）、何も解除されない。同時に別々のログインの連携を解除する 2 つのリクエストでは、解除の予約を取った片方だけが Cognito を呼んで確定し、もう片方は Cognito を呼ばずにアイテムの 409 `login_delete_in_progress` になる（擬似の Cognito を呼ぶ回数が 1 つのリクエスト分だけになる）。どちらの場合も、最後の 1 つは解除されず、その Cognito の利用者も残る（[データの文書の解除の予約の行](../docs/design/data.md#解除の予約の行)。#106 の設計）
+- [ ] 15. 最後の 1 つのログインの連携を解除すると、409 になり（理由のコードを操作の定義に書く）、何も解除されない。同時に別々のログインの連携を解除する 2 つのリクエストでは、解除の予約を取った片方だけが Cognito を呼んで確定し、もう片方は Cognito を呼ばずにアイテムの 409 `login_delete_in_progress` になる（擬似の Cognito を呼ぶ回数が 1 つのリクエスト分だけになる）。どちらの場合も、最後の 1 つは解除されず、その Cognito の利用者も残る（[データの文書の解除の予約の行](../../docs/design/data.md#解除の予約の行)。#106 の設計）
 - [ ] 16. 読んだ後に別のタブで外して結び直したログインを外そうとすると 409 `version_mismatch`、対応の行が無いか別の利用者のものだと 409 `state_mismatch` になる
 - [ ] 17. 連携の解除の途中で Cognito の呼び出しが（利用者が無い場合を除いて）失敗すると、ログインの行は変わらずアイテムは確定せず、解除の予約が残り、リクエスト全体が 503 `unavailable` になる。実行のリースの期限（`LOGIN_DELETE_LEASE_MS`）の前に同じログインの連携を改めて解除すると、新しい冪等キーなら 409 `login_delete_in_progress`、同じ冪等キー（`result_only` を付けずに送る呼び出し元に限る。画面の送り直しは結果の照会で、条件 70）なら保存されない 409 `in_progress` になり、どちらも Cognito を呼ばない。期限の後に改めて解除すると、リースを引き継ぎ、`AdminGetUser` で読み直してから続きから（サインアウトの後に止まっていれば、もう一度サインアウトさせてから消して）再開し、確定して予約を消す
 - [ ] 18. Cognito の利用者を消した後に、確定のトランザクションが失敗してログインの行が残ることがある。その場合は解除の予約が残り、予約がある間にそのログインでサインインし直しても、`sessions.create` は付け替えを確定せず 409 `state_mismatch` になる（新しい利用者も作らない）。利用者がそのログインの連携を改めて解除すると、リースの期限の後に解除を再開して確定する。運用で Cognito の利用者を消したログイン（予約が無い）でサインインし直したときは、今のとおり `sessions.create` が付け替えとして既存の利用者へ結び直し、新しい利用者は作られない
@@ -154,7 +154,7 @@
 - [ ] 20. 理由のコードを外しのフラグへ書いた後、`users.get` による存続の確認が終わる前にタブを閉じて再開すると、`logins.delete` を送り直さず、`users.get` による存続の確認から続ける。再開後に 401 `session_ended` を受けても、`unlink_result` は「確認できず」にならず、「外れなかった」のまま最初の理由を持つ。409 `result_unknown` を受けた後の存続の確認の途中で閉じて再開したときも `logins.delete` を送らず、このときの `unlink_result` は「確認できず」で理由を持たない
 - [ ] 21. 条件 20 の再開の後にサインアウトへ移ると、サインインの画面の告知に、フラグに書いた最初の理由のコードの文が出る
 
-ログインの連携の解除の予約（#106 の設計。[データの文書の解除の予約の行](../docs/design/data.md#解除の予約の行)。番号は既にある条件の番号を変えないため 56 から続ける）:
+ログインの連携の解除の予約（#106 の設計。[データの文書の解除の予約の行](../../docs/design/data.md#解除の予約の行)。番号は既にある条件の番号を変えないため 56 から続ける）:
 
 - [ ] 56. ハンドラーの単体テストで、連携の解除の予約のトランザクションが確定した後に擬似の DynamoDB が通信の例外を投げると、リクエストは 503 `unavailable` で終わり、Cognito を呼ばず、予約の行は残る。実行のリースの期限の前に同じ冪等キーで送り直すと 409 `in_progress` で冪等キーの済みの行に保存されず、期限の後に送り直すとリースを引き継いで確定する
 - [ ] 57. ハンドラーの単体テストで、同じ冪等キー K1 の別の実行が重なる順を再現する。要求 1 がリースを取得して削除を送り、擬似の網がその削除を止めておく。冪等キーのリース（20 秒）の後、実行のリースの期限の前に K1 を送り直すと、Cognito を呼ばずに 409 `in_progress` になり、K1 の済みの行は書かれない。期限の後の K1 の送り直しはリースを引き継いで削除と確定を済ませ、擬似の Cognito が同じ名前の利用者を別の `sub` で作り直した後に、止めておいた要求 1 の削除を署名の時刻から 5 分を過ぎた時刻に届けると拒まれ、作り直した利用者が残る
@@ -170,12 +170,12 @@
 - [ ] 67. 結合テストで、データの文書の「場面ごとの結果」の表の場面 (a)〜(c) と、場面 (b) の要求 2 の表の行ごとに、表と同じ結果（どの連携の解除が成功し、どれが何を返し、Cognito の利用者がいくつ残るか）になる
 - [ ] 68. 退行しない: ログインが 1 つだけの利用者の連携の解除は、解除の予約を取らずに最後のログインの 409 になり、Cognito を呼ばない。自分のログインの連携を解除した後の次の要求は 401 `session_ended` になる（ハンドラーの単体テストと結合テスト）
 
-結果の照会（#158 の設計。[API の文書の冪等キー](../docs/design/api.md#冪等キー)・[画面の文書のサインアウトで消す](../docs/design/screens.md#サインアウトで消す)）:
+結果の照会（#158 の設計。[API の文書の冪等キー](../../docs/design/api.md#冪等キー)・[画面の文書のサインアウトで消す](../../docs/design/screens.md#サインアウトで消す)）:
 
 - [ ] 69. ダミーの送り手の再送の照合（`packages/contracts/src/client.ts` の `dummyReplayOf` と `replayCheckOf`）は、操作の定義の `resultOnlyField` の項目をフィンガープリントから除く。`result_only: true` を付けた要求は、記録があれば 1 回目の結果を返し、記録が無ければ連携の解除を実行せずに 409 `result_unknown` を返す。項目の有無だけが違う要求が 422 にならないことを単体テストで確認する
 - [ ] 70. 画面の `logins.delete` は、最初の送信だけを `result_only` なしで送り、再開・試し直し・503 や通信の失敗の後の送り直しはすべて `result_only: true` を付ける。始めてからの経過を見る 23 時間の判定と 1 分の判定を持たない。409 `result_unknown` を受けると、`users.get` で存続を確かめ、「ログインの連携を解除できたかを確認できませんでした。一覧で今のサインインの手段を見てください」を出し、そのログインの `delete_pending` が真なら「連携の解除が途中で止まっています。もう一度解除すると、続きから再開します」も出す。画面のテストで確認する
 
-サインアウトしたセッションのサインイン（#107 の設計。[データの文書の初めてのサインインと送り直しの取り消しの照合](../docs/design/data.md#初めてのサインインと送り直しの取り消しの照合)・[画面の文書のサインインの成功を受け入れる照合](../docs/design/screens.md#サインインの成功を受け入れる照合)。番号は既にある条件の番号を変えないため 71 から続ける）:
+サインアウトしたセッションのサインイン（#107 の設計。[データの文書の初めてのサインインと送り直しの取り消しの照合](../../docs/design/data.md#初めてのサインインと送り直しの取り消しの照合)・[画面の文書のサインインの成功を受け入れる照合](../../docs/design/screens.md#サインインの成功を受け入れる照合)。番号は既にある条件の番号を変えないため 71 から続ける）:
 
 - [ ] 71. サインアウトしたセッションの初めてのサインインと保存済みの成功の返しが、主体（まだ結んでいない人・人）によらず 409 `state_mismatch` になる。利用者とログインの結び付きは作らず、付け替えの書き換えもしない。`sessions.create` のハンドラーは取り消しの行を自分で照合しない（照合は `dispatch` が足す）
 - [ ] 72. 同じセッション（同じ `auth_time`）の並んだ初めてのサインインは、両方が同じ利用者の成功を返す。後の要求（まだ結んでいない人が、同じ `sub` を持つ一意の行を読む）は、対応の行の `ConditionCheck` を返し、対応の行を書き換えず、新しい利用者を作らない。取り消しの行があれば 409 `state_mismatch` になる。読んだ後に結び付きが変わった（`ConditionCheck` が外れる）ときも 409 `state_mismatch` になる（ハンドラーの単体テスト）
@@ -185,7 +185,7 @@
 - [ ] 76. 退行しない: ログインのキャッシュが無い状態から初めてサインインすると、画面は `sessions.create` の成功を受け入れ、キャッシュを置いてサインイン済みになる（画面のテスト）
 - [ ] 77. 結合テストで、データの文書の「初めてのサインインと送り直しの取り消しの照合」の場面の表の 4（同じ冪等キー）と 4′（別の冪等キー）の結果が、表と同じになる（どちらも 409 `state_mismatch` で、4′ は何も書かない）
 
-取り消しの行を残す長さ（#108 の設計。[データの文書のセッションの取り消しの行](../docs/design/data.md#セッションの取り消しの行)・[詳細設計の認証](../docs/design/detail.md#認証)。番号は既にある条件の番号を変えないため 78 から続ける）:
+取り消しの行を残す長さ（#108 の設計。[データの文書のセッションの取り消しの行](../../docs/design/data.md#セッションの取り消しの行)・[詳細設計の認証](../../docs/design/detail.md#認証)。番号は既にある条件の番号を変えないため 78 から続ける）:
 
 - [ ] 78. `sessions.delete` のハンドラーは、取り消しの行の `expire_at` を、取り消しの時刻に `SESSION_REVOKED_KEEP_MS` を足した値で書く（ハンドラーの単体テスト）
 - [ ] 79. サインインの直後に取り消したセッションで、猶予の終わり（最後の access token の期限に `SESSION_DELETE_EXPIRED_GRACE_MS` を足した時刻）の 1 秒前に `sessions.delete` を送り直すと、1 回目と同じ取り消しの時刻が返る（時計を注入し、擬似の表が `expire_at` を過ぎた行を消すハンドラーの単体テスト）
@@ -209,7 +209,7 @@
 - [ ] 33. `seats.update` で持ち主が役割を変えると、`seats.list` に反映される。メンバーが送ると 403 `role_insufficient` になる。最後の持ち主をメンバーにすると 409 になる（理由のコードを操作の定義に書く）
 - [ ] 34. `seats.delete` で持ち主が席を外すと、席は一覧から消え、外された人は、そのチームの `teams.get` で 404 `not_found` を受ける。最後の持ち主を外すと 409 になる
 - [ ] 35. 席を持たない利用者が、そのチームの `teams.get`・`seats.list`・`invitations.list` を呼ぶと、チームが無いときと同じ 404 `not_found` になる
-- [ ] 36. `teams.create`・`seats.update`・`seats.delete`・`invitations.create`・`invitations.accept`・`invitations.delete` と、サインインに関する 5 つの操作（`sessions.create`・`sessions.delete`・`login_links.create`・`logins.create`・`logins.delete`）は、委任の token（他の人の権限を預かって動く token）では実行されず、[API の文書](../docs/design/api.md)の定めどおりに拒まれる
+- [ ] 36. `teams.create`・`seats.update`・`seats.delete`・`invitations.create`・`invitations.accept`・`invitations.delete` と、サインインに関する 5 つの操作（`sessions.create`・`sessions.delete`・`login_links.create`・`logins.create`・`logins.delete`）は、委任の token（他の人の権限を預かって動く token）では実行されず、[API の文書](../../docs/design/api.md)の定めどおりに拒まれる
 
 API・MCP・画面の対応:
 
@@ -301,8 +301,8 @@ API・MCP・画面の対応:
 
 | 項目 | 参照先 / 決めたこと |
 | --- | --- |
-| プロジェクト構造 | 形は `packages/contracts/` を直して `npm run generate` で生成物を作り直す。API の処理は `apps/api/`、画面は `apps/web/`、スタックは `infra/` に置く（[AGENTS.md](../AGENTS.md)） |
-| コーディング規約 | [プラットフォームの文書の言語と書き方の決まり](../docs/design/platform.md#言語と書き方の決まり)。`npm run check` で検査する |
+| プロジェクト構造 | 形は `packages/contracts/` を直して `npm run generate` で生成物を作り直す。API の処理は `apps/api/`、画面は `apps/web/`、スタックは `infra/` に置く（[AGENTS.md](../../AGENTS.md)） |
+| コーディング規約 | [プラットフォームの文書の言語と書き方の決まり](../../docs/design/platform.md#言語と書き方の決まり)。`npm run check` で検査する |
 | テスト戦略 | 処理の規則は Cognito と DynamoDB を差し替えた単体テスト、スタックは合成したテンプレートのテスト、IdP との往復と実際の Cognito は検証環境での手動の確認で担保する |
 
 ## 境界
@@ -335,7 +335,7 @@ API・MCP・画面の対応:
 | S5 | 利用者の表の置き換えは利用者のデータを変える操作（C3）として、Pull Request の本文に書き、人が承認と確定で見る | 開発の計画の「骨組みから置き換えるもの」 | 受け入れ条件 46・手動確認（マージ前） |
 | S6 | 残した古い表はこの子で消さず、#15 で消す（C4） | 開発の計画の「骨組みから置き換えるもの」 | 含まない・受け入れ条件 42 |
 | S7 | GitHub を Cognito の OIDC の IdP として受けられるかを、この子が確認する | 開発の計画の、確認を受け持つ子を決める節 | 前提 1・受け入れ条件 47 |
-| S8 | 課題の本文の「#2 から渡された実装」にある `binding_epoch` の足し上げと、`signing_out` から `unlinked` への状態は採らない。ログインを外す流れは、今の設計の `logins.delete` の行（解除の予約を取ってから Cognito を 3 回呼び、1 つのトランザクションで確定して予約を消す。[データの文書の解除の予約の行](../docs/design/data.md#解除の予約の行)）で書く | `git grep` の当たりが 0 件（「今の姿」の表）。課題の本文は #84 の前の下書きの語を使っていると読んだ | 受け入れ条件 14〜18 |
+| S8 | 課題の本文の「#2 から渡された実装」にある `binding_epoch` の足し上げと、`signing_out` から `unlinked` への状態は採らない。ログインを外す流れは、今の設計の `logins.delete` の行（解除の予約を取ってから Cognito を 3 回呼び、1 つのトランザクションで確定して予約を消す。[データの文書の解除の予約の行](../../docs/design/data.md#解除の予約の行)）で書く | `git grep` の当たりが 0 件（「今の姿」の表）。課題の本文は #84 の前の下書きの語を使っていると読んだ | 受け入れ条件 14〜18 |
 | S9 | 時刻帯は IANA の時刻帯の名前だけを受ける | 全体の設計は時刻帯を 1〜64 字の文字列とだけ書く。国や地域をまたぐ表示（Value 5）のために、要求を書いた AI が足した | 受け入れ条件 23 |
 | S10 | 同じ冪等キーの送り直しと、レスポンスを失った後の結果の扱いを、サインイン・ログインをつなぐ・外す・招待に当てる | 全体の設計の API の文書の冪等キーの決まりを、この課題の操作に当てはめた | 受け入れ条件 5・13・17 |
 | S11 | リリース後の確認は、検証環境へ反映した後に、実際の Google と GitHub のアカウントで手で行う | CI が AWS の資格情報を持たないこと（前提 4）と、IdP の往復は CI で再現できないこと | 受け入れ条件 52〜55 |
