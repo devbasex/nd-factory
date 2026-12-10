@@ -46,6 +46,13 @@ function seatUnchanged(seat: SeatRead): TransactItem {
   });
 }
 
+// 残す持ち主の席を選ぶ。対象の席を除いた持ち主のうち、リクエストした人の席があればその席、
+// なければ利用者の ID が最も小さい席。持ち主が残らなければ undefined
+function pickKeeperSeat(seats: readonly SeatRead[], targetUserId: Id<"usr">, requester: Id<"usr">): SeatRead | undefined {
+  const others = seats.filter((s) => s.row.user_id !== targetUserId && s.row.role === "owner");
+  return others.find((s) => s.row.user_id === requester) ?? [...others].sort((a, b) => (a.row.user_id < b.row.user_id ? -1 : 1))[0];
+}
+
 // 席の変更・削除の共通の手順。読む → 版の照合 → 持ち主の判定 → 3 件（席・チームの行・残る持ち主の席の照らし）
 async function changeSeat(item: ChangeItem, requester: Id<"usr">, db: Db, kind: "role" | "delete"): ReturnType<Handler> {
   const team = await readTeam(db, item.team_id);
@@ -68,9 +75,7 @@ async function changeSeat(item: ChangeItem, requester: Id<"usr">, db: Db, kind: 
 
   // 新しい役割を持ち主にする変更は、対象の席そのものが持ち主として残るので、残る持ち主の照らしを入れない
   if (!(kind === "role" && change.role === "owner")) {
-    const others = seats.filter((s) => s.row.user_id !== item.user_id && s.row.role === "owner");
-    // リクエストした人の席が対象でなければその席、対象ならほかの持ち主のうち利用者の ID が最も小さい席
-    const keeper = others.find((s) => s.row.user_id === requester) ?? [...others].sort((a, b) => (a.row.user_id < b.row.user_id ? -1 : 1))[0];
+    const keeper = pickKeeperSeat(seats, item.user_id, requester);
     if (keeper === undefined) return { result: failed(409, "last_owner"), writes: [] };
     writes.push(seatUnchanged(keeper));
   }
