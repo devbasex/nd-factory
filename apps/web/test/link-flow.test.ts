@@ -1,6 +1,15 @@
 import { createClock } from "@nd-factory/core/clock";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { confirmLink, createLinkLogin, forgetLinkCache, handleLinkReturn, LINK_CACHE_KEY, type LinkDeps, startLink } from "../src/app/link-flow.ts";
+import {
+  confirmLink,
+  createLinkLogin,
+  forgetLinkCache,
+  handleLinkReturn,
+  keepLinkReturn,
+  LINK_CACHE_KEY,
+  type LinkDeps,
+  startLink,
+} from "../src/app/link-flow.ts";
 import type { ApiReply, SessionOwner } from "../src/offline/api-transport.ts";
 
 // ログインをつなぐ流れ（#4 の受け入れ条件 9。手順は docs/design/detail.md の verifyLoginToLink）
@@ -25,22 +34,25 @@ type Call = { name: string; item: Record<string, unknown>; stage: string | undef
 
 function setup(replies: Partial<Record<"login_links.create" | "logins.create", (ApiReply | (() => ApiReply))[]>> = {}) {
   const calls: Call[] = [];
-  const state = { session: SESSION as SessionOwner | null, now: NOW, online: true };
+  const state = { session: SESSION as SessionOwner | null, now: NOW, online: true, flagged: false };
   const cache = () => {
     const raw = window.sessionStorage.getItem(LINK_CACHE_KEY);
     return raw === null ? null : (JSON.parse(raw) as Record<string, unknown>);
   };
   const assign = vi.fn();
+  const call = async (name: "login_links.create" | "logins.create", items: readonly [unknown]): Promise<ApiReply> => {
+    // 送る時点の段を控える
+    calls.push({ name, item: items[0] as Record<string, unknown>, stage: cache()?.["stage"] as string | undefined });
+    const queue = replies[name] ?? [];
+    const next = queue.length > 1 ? queue.shift()! : queue[0];
+    if (next === undefined) throw new Error(`応答の無い呼び出し: ${name}`);
+    return typeof next === "function" ? next() : next;
+  };
   const deps: LinkDeps = {
-    call: async (name, items) => {
-      // 送る時点の段を控える
-      calls.push({ name, item: items[0] as Record<string, unknown>, stage: cache()?.["stage"] as string | undefined });
-      const queue = replies[name] ?? [];
-      const next = queue.length > 1 ? queue.shift()! : queue[0];
-      if (next === undefined) throw new Error(`応答の無い呼び出し: ${name}`);
-      return typeof next === "function" ? next() : next;
-    },
+    // 模擬の応答は作り物の値なので、ルートのクライアントの型へ広げて渡す
+    call: call as unknown as LinkDeps["call"],
     session: async () => state.session,
+    flagged: () => state.flagged,
     storage: window.sessionStorage,
     assign,
     online: () => state.online,
@@ -85,6 +97,25 @@ describe("流れを始める", () => {
     expect(s.assign).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["サインアウトが始まった", (s: Setup): void => void (s.state.flagged = true)],
+    ["セッションが無くなった", (s: Setup): void => void (s.state.session = null)],
+    ["別のセッションに替わった", (s: Setup): void => void (s.state.session = { userId: "sub-1", fingerprint: "fp-b" })],
+  ] as const)("応答を待つ間に%sら、届いた応答で保存も遷移もしない", async (_name, arrange) => {
+    const s = setup({
+      "login_links.create": [
+        () => {
+          arrange(s);
+          forgetLinkCache(window.sessionStorage);
+          return created();
+        },
+      ],
+    });
+    expect(await startLink(s.deps, "github")).toBe("unavailable");
+    expect(s.cache()).toBeNull();
+    expect(s.assign).not.toHaveBeenCalled();
+  });
+
   it("サーバーが断れば、何も保存せず移らない", async () => {
     const s = setup({ "login_links.create": [itemError(409, "link_invalid")] });
     expect(await startLink(s.deps, "github")).toBe("unavailable");
@@ -94,6 +125,22 @@ describe("流れを始める", () => {
 });
 
 describe("戻りを受ける", () => {
+  it("起動が保存した認可コードは、戻りの検索の値が無くても再開で交換を送る", async () => {
+    const s = await started({ "logins.create": [candidate()] });
+    keepLinkReturn(window.sessionStorage, RETURN);
+    expect(s.cache()).toMatchObject({ code: "example-code", stage: "exchanging" });
+    expect(await createLinkLogin(s.deps).resume()).toMatchObject({ stage: "confirm_ready" });
+    expect(s.calls.at(-1)).toMatchObject({ name: "logins.create", item: { state: LINK_ID, code: "example-code" } });
+  });
+
+  it("起動の保存は、流れの合わない戻りでは何も書かない", async () => {
+    const s = await started();
+    const before = s.cache();
+    keepLinkReturn(window.sessionStorage, "?code=example-code&state=other");
+    keepLinkReturn(window.sessionStorage, `?error=access_denied&state=${LINK_ID}`);
+    expect(s.cache()).toEqual(before);
+  });
+
   it("交換のアイテムだけを送り、確認待ちのアカウントを返す。利用者が確かめるまで確定を送らない", async () => {
     const s = await started({ "logins.create": [candidate()] });
     const flow = await handleLinkReturn(s.deps, RETURN);
@@ -222,6 +269,19 @@ describe("確定する", () => {
 });
 
 describe("画面へ渡す入口", () => {
+  it("確定を送った後の「やめる」は、結果を受けるまでキャッシュを消さない", async () => {
+    const replies = { "logins.create": [candidate()] };
+    const s = await started(replies);
+    const link = createLinkLogin(s.deps, RETURN);
+    await link.resume();
+    replies["logins.create"].splice(0, 1, unavailable());
+    expect(await link.confirm(LINK_ID)).toEqual({ id: LINK_ID, stage: "confirming" });
+    await link.cancel(LINK_ID);
+    expect(s.cache()).toMatchObject({ stage: "confirming" });
+    replies["logins.create"].splice(0, 1, linked());
+    expect(await link.resume()).toEqual({ id: LINK_ID, stage: "linked" });
+  });
+
   it("起動が受けた戻りは最初の再開だけで使い、重なった再開は 1 回の送信にまとめる", async () => {
     const s = await started({ "logins.create": [candidate()] });
     const link = createLinkLogin(s.deps, RETURN);

@@ -9,6 +9,7 @@ import { type LoginStore, sessionFingerprint } from "../offline/login-store.ts";
 import { withSigninLock } from "../offline/quarantine.ts";
 import { isMapPath, matchReturn, type ReturnKind, routePath } from "../routes/route-table.ts";
 import { loadRuntimeConfig } from "../runtime-config.ts";
+import { keepLinkReturn } from "./link-flow.ts";
 import { acceptSignin, createSession, readSelf, type SelfResult } from "./session-client.ts";
 import type { SignoutPort } from "./signout.ts";
 
@@ -24,8 +25,8 @@ export type BootDeps = {
   fetch: typeof fetch;
   location: Pick<Location, "href" | "reload">;
   history: Pick<History, "replaceState">;
-  // 前の版の画面が置いた token を消すためだけに触る
-  sessionStorage: Pick<Storage, "removeItem">;
+  // 前の版の画面が置いた token を消すのと、ログインをつなぐ戻りの認可コードをつなぐ流れのキャッシュへ保存するのに触る
+  sessionStorage: Pick<Storage, "getItem" | "setItem" | "removeItem">;
   createAuth: (config: WebConfig) => AuthClient;
   // 認証のクライアントの userStore と同じ、暗号化したログインのキャッシュ
   loginStore: Pick<
@@ -252,6 +253,9 @@ export async function boot(deps: BootDeps): Promise<BootState> {
   // ログインをつなぐ戻り。通常のサインインの戻りより先に見て、認可コードと state は signinRedirectCallback へ渡さない
   // （連携の state はサーバーが作り、通常のサインインの状態のキャッシュに無い）
   if (target === "return:link") {
+    // 認可コードを先にキャッシュへ保存し、URL を置き換えた後や読み込みの途中の再読み込みでも交換を送れるようにする
+    // （detail.md の verifyLoginToLink の (3) の保存→履歴の置き換え→交換の順）
+    keepLinkReturn(deps.sessionStorage, url.search);
     const state = await fromCache();
     // token を取り直せない間は、読み直して続けられるように URL を保つ
     if (state.kind === "restore_unavailable") return state;

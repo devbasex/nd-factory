@@ -123,6 +123,7 @@ function setup(
   const session = new Map<string, string>();
   const sessionStorage = {
     getItem: vi.fn((k: string) => session.get(k) ?? null),
+    setItem: vi.fn((k: string, v: string) => void session.set(k, v)),
     removeItem: vi.fn((k: string) => void session.delete(k)),
   };
   const deps: BootDeps = {
@@ -248,6 +249,16 @@ describe("ログインをつなぐ戻り", () => {
     expect(s.deps.history.replaceState).toHaveBeenCalledWith(null, "", "/me");
     expect(s.auth.signinRedirectCallback).not.toHaveBeenCalled();
     expect(opsOf(s.apiCalls)).toEqual(["users.get"]);
+  });
+
+  it("履歴を置き換える前に、認可コードをつなぐ流れのキャッシュへ保存する", async () => {
+    await cachedSignin();
+    const s = setup({ href: LINK_RETURN });
+    s.session.set("nd.link", JSON.stringify({ link_id: "b", exchange_key: "k1", confirm_key: "k2", user_id: "u", fingerprint: "f", expires_at: Number.MAX_SAFE_INTEGER }));
+    let saved: unknown = null;
+    vi.mocked(s.deps.history.replaceState).mockImplementation(() => void (saved = JSON.parse(s.session.get("nd.link")!)));
+    as(await boot(s.deps), "ready");
+    expect(saved).toMatchObject({ link_id: "b", code: "a", stage: "exchanging" });
   });
 
   it("サインインしていなければ、認可コードを履歴から消してサインインの画面を出す", async () => {

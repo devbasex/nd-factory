@@ -282,6 +282,18 @@ describe("サインインの手段をつなぐ", () => {
     expect(calls.some((c) => c.name === "logins.create" || c.name === "login_links.create")).toBe(false);
   });
 
+  it("「つなぐ」を押したら確認のダイアログを閉じ、結果を受けるまで「やめる」を出さない", async () => {
+    const link = linkOf(READY);
+    let finish: (flow: LinkFlow) => void = () => {};
+    link.confirm.mockImplementation(() => new Promise<LinkFlow>((resolve) => (finish = resolve)));
+    meScreen({ handler: handlerOf(EDGE), linkLogin: link });
+    await until(() => expect(dialog()).not.toBeNull());
+    click(dialogButton("つなぐ"));
+    await until(() => expect(dialog()).toBeNull());
+    expect(link.cancel).not.toHaveBeenCalled();
+    finish({ id: "flow-1", stage: "linked" });
+  });
+
   it("「やめる」なら結ばず、流れを取り下げる", async () => {
     const link = linkOf(READY);
     meScreen({ handler: handlerOf(EDGE), linkLogin: link });

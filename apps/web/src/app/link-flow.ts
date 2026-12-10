@@ -1,9 +1,11 @@
-import { IDEMPOTENCY_TTL_SECONDS } from "@nd-factory/contracts/operation";
+import type { RequestFailure } from "@nd-factory/contracts/client";
+import { IDEMPOTENCY_TTL_SECONDS, type ItemOf, type ResultOf } from "@nd-factory/contracts/operation";
 import type { Clock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { createLogger } from "@nd-factory/core/log";
-import type { ApiReply, SessionOwner } from "../offline/api-transport.ts";
+import { type SessionOwner, sameSession } from "../offline/api-transport.ts";
 import type { LinkFlow, LinkLogin } from "../screens/me.tsx";
+import type { OpNamed, RouteClient, RouteReply } from "./operations.ts";
 
 // ログインをつなぐ 3 つの画面の動き（流れの開始・戻りの受け取り・確定。docs/design/detail.md の verifyLoginToLink）。
 // 流れの ID・2 つの冪等キー・認可コード・段は、このタブの sessionStorage にだけ置き、流れの終わりの結果を受けるまで消さない。
@@ -40,10 +42,12 @@ const TERMINAL: Readonly<Record<string, FailedReason>> = {
 };
 
 export type LinkDeps = {
-  // R14 のルートのクライアントの送信
-  call: (name: "login_links.create" | "logins.create", items: readonly [Record<string, unknown>]) => Promise<ApiReply>;
+  // R14 のルートのクライアントの送信。入力と結果の型は契約の操作の定義から決まる
+  call: RouteClient<"R14">["call"];
   // この端末の今のセッション。読めなければ null
   session: () => Promise<SessionOwner | null>;
+  // サインアウトか連携の解除の途中のフラグがある。あれば、届いた応答で保存も遷移もしない
+  flagged: () => boolean;
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem">;
   assign: (url: string) => void;
   online: () => boolean;
@@ -73,10 +77,12 @@ function readCache(storage: LinkDeps["storage"]): LinkCache | null {
 
 const writeCache = (storage: LinkDeps["storage"], cache: LinkCache) => storage.setItem(LINK_CACHE_KEY, JSON.stringify(cache));
 
-type Item = { ok: true; item: unknown } | { ok: false; status: number; reason: string };
+type LinkOp = "login_links.create" | "logins.create";
+// 操作のアイテムの結果（契約の定義から作る）か、要求の拒否
+type Item<N extends LinkOp> = ResultOf<OpNamed<N>> | RequestFailure;
 
 // 応答を、アイテムの結果か、送り直すか、送っていないかに分ける
-function itemOf(reply: ApiReply): Item | "retry" | "aborted" {
+function itemOf<N extends LinkOp>(reply: RouteReply<N>): Item<N> | "retry" | "aborted" {
   if (reply.kind === "network") return "retry";
   if (reply.kind === "aborted") return "aborted";
   const { result } = reply;
@@ -84,9 +90,11 @@ function itemOf(reply: ApiReply): Item | "retry" | "aborted" {
     if (reply.status === 429 || reply.status >= 500 || result.status === 0) return "retry";
     return { ok: false, status: reply.status, reason: result.reason };
   }
-  const first = result.results[0] as Item | undefined;
+  const first: Item<N> | undefined = result.results[0];
   if (first === undefined) return "retry";
-  if (!first.ok && (first.reason === "in_progress" || first.status === 429 || first.status >= 500)) return "retry";
+  // 断りの理由と状態だけを読む。結果の型は呼んだ操作の定義のまま返す
+  const refused = first as Item<LinkOp>;
+  if (!refused.ok && (refused.reason === "in_progress" || refused.status === 429 || refused.status >= 500)) return "retry";
   return first;
 }
 
@@ -95,7 +103,7 @@ const warn = (operation: string, status: number, reason: string) => log.warn("�
 
 /** つなぐ IdP を選んだ。流れを作り、キャッシュを保存してから IdP の認可の URL へ移る @internal */
 export async function startLink(deps: LinkDeps, idp: Idp): Promise<"redirected" | "unavailable"> {
-  const session = deps.online() ? await deps.session() : null;
+  const session = deps.online() && !deps.flagged() ? await deps.session() : null;
   if (session === null) return "unavailable";
   const reply = itemOf(await deps.call("login_links.create", [{ idp, idempotency_key: newIdempotencyKey(deps.clock) }]));
   if (typeof reply === "string") return "unavailable";
@@ -103,7 +111,10 @@ export async function startLink(deps: LinkDeps, idp: Idp): Promise<"redirected" 
     warn("login_links.create", reply.status, reply.reason);
     return "unavailable";
   }
-  const { link_id, authorization_url } = reply.item as { link_id: string; authorization_url: string };
+  // 応答を待つ間にサインアウトが始まったか、セッションが替わったら、流れを捨てて保存も遷移もしない
+  const now = deps.flagged() ? null : await deps.session();
+  if (now === null || deps.flagged() || !sameSession(now, session)) return "unavailable";
+  const { link_id, authorization_url } = reply.item;
   writeCache(deps.storage, {
     link_id,
     exchange_key: newIdempotencyKey(deps.clock),
@@ -116,11 +127,12 @@ export async function startLink(deps: LinkDeps, idp: Idp): Promise<"redirected" 
   return "redirected";
 }
 
-type Sent = { kind: "ok"; item: unknown } | { kind: "failed"; reason: FailedReason } | { kind: "pending" } | { kind: "gone" };
+type LoginResult = Extract<ResultOf<OpNamed<"logins.create">>, { ok: true }>["item"];
+type Sent = { kind: "ok"; item: LoginResult } | { kind: "failed"; reason: FailedReason } | { kind: "pending" } | { kind: "gone" };
 
 // 同じアイテムと同じ冪等キーで、結果が出るまで間を空けて送り直す。送るたびに、キャッシュが今のセッションのもので
 // 期限の前であることを照合し、外れたキャッシュは送らずに消す
-async function send(deps: LinkDeps, linkId: string, item: Record<string, unknown>): Promise<Sent> {
+async function send(deps: LinkDeps, linkId: string, item: ItemOf<OpNamed<"logins.create">>): Promise<Sent> {
   for (let tried = 0; tried < SEND_LIMIT; tried += 1) {
     if (tried > 0) await deps.wait(WAIT_BASE_MS * 2 ** (tried - 1));
     const session = await deps.session();
@@ -131,8 +143,8 @@ async function send(deps: LinkDeps, linkId: string, item: Record<string, unknown
       forgetLinkCache(deps.storage);
       return { kind: "gone" };
     }
-    // セッションを読めない間は照合できないので送らず、キャッシュは残す
-    if (session === null) return { kind: "pending" };
+    // セッションを読めない間とサインアウトの途中は照合できないので送らず、キャッシュは残す
+    if (session === null || deps.flagged()) return { kind: "pending" };
     const reply = itemOf(await deps.call("logins.create", [item]));
     if (reply === "retry") continue;
     if (reply === "aborted") return { kind: "pending" };
@@ -150,12 +162,16 @@ async function send(deps: LinkDeps, linkId: string, item: Record<string, unknown
 async function resumeLink(deps: LinkDeps): Promise<LinkFlow | null> {
   const cache = readCache(deps.storage);
   if (cache?.stage === undefined) return null;
-  const { link_id: id, stage } = cache;
+  const { link_id: id, stage, code } = cache;
+  if (stage === "exchanging" && (code === undefined || code === "")) {
+    forgetLinkCache(deps.storage);
+    return null;
+  }
   const sent = await send(
     deps,
     id,
     stage === "exchanging"
-      ? { state: id, code: cache.code, idempotency_key: cache.exchange_key }
+      ? { state: id, code: code ?? "", idempotency_key: cache.exchange_key }
       : { state: id, confirm: true, idempotency_key: cache.confirm_key },
   );
   switch (sent.kind) {
@@ -166,13 +182,26 @@ async function resumeLink(deps: LinkDeps): Promise<LinkFlow | null> {
     case "failed":
       return { id, stage: "failed", reason: sent.reason };
     case "ok": {
-      const result = sent.item as { idp: Idp; account_label: string; linked: boolean };
+      const result = sent.item;
       // 交換の成功は確認待ちで、まだ結んでいない
       if (stage === "exchanging" && !result.linked) return { id, stage: "confirm_ready", idp: result.idp, accountLabel: result.account_label };
       forgetLinkCache(deps.storage);
       return { id, stage: "linked" };
     }
   }
+}
+
+/**
+ * 連携の戻り先の検索の値の認可コードを、交換を送る段としてキャッシュへ保存する。起動が URL を置き換える前に呼び、
+ * 読み込みの途中で再読み込みしても再開で交換を送れるようにする。流れの合わない戻りは何も書かず、画面の受け取りで案内する
+ */
+export function keepLinkReturn(storage: LinkDeps["storage"], search: string): void {
+  const params = new URLSearchParams(search);
+  const code = params.get("code");
+  if (params.get("error") !== null || code === null || code === "") return;
+  const cache = readCache(storage);
+  if (cache === null || cache.stage !== undefined || params.get("state") !== cache.link_id) return;
+  writeCache(storage, { ...cache, code, stage: "exchanging" });
 }
 
 /** 連携の戻り先で受けた検索の値。流れが合えば交換を送り、確認待ちのアカウントを返す @internal */
@@ -188,7 +217,8 @@ export async function handleLinkReturn(deps: LinkDeps, search: string): Promise<
   // 利用者の拒否か IdP のエラー。error_description は画面にもログにも出さない
   if (error !== null || code === null || code === "") return failed(error === "access_denied" ? "cancelled" : "refused");
   if (cache === null || params.get("state") !== cache.link_id) return failed("link_invalid");
-  writeCache(deps.storage, { ...cache, code, stage: "exchanging" });
+  // 起動が保存済みなら、その段のまま送る
+  if (cache.stage === undefined) writeCache(deps.storage, { ...cache, code, stage: "exchanging" });
   return resumeLink(deps);
 }
 
@@ -215,6 +245,9 @@ export function createLinkLogin(deps: LinkDeps, returned?: string): LinkLogin {
         return received === null ? resumeLink(deps) : handleLinkReturn(deps, received);
       }),
     confirm: () => once(() => confirmLink(deps)),
-    cancel: async () => forgetLinkCache(deps.storage),
+    // 確定を送った後は、結果を受けるまでキャッシュを残す（連携が成功して応答だけを失ったとき、再開で結果を確かめる）
+    cancel: async () => {
+      if (readCache(deps.storage)?.stage !== "confirming") forgetLinkCache(deps.storage);
+    },
   };
 }

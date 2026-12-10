@@ -495,7 +495,13 @@ function LinkSection({ idps, linkLogin, online, stored, onLinked }: LinkProps) {
         title={t("screens.me.link.title")}
         body={ready === null ? "" : t("screens.me.link.body", { idp: t(IDP_KEYS[ready.idp]), account: ready.accountLabel })}
         confirmLabel={t("screens.me.link.confirm")}
-        onConfirm={() => ready !== null && void run(async () => settle(await linkLogin.confirm(ready.id)))}
+        onConfirm={() => {
+          if (ready === null) return;
+          // 確定を送り始めたら確認のダイアログを閉じ、確かめている案内へ移す。結果を受けるまで「やめる」を出さない
+          setFlow(null);
+          setNote("screens.me.link.checking");
+          void run(async () => settle(await linkLogin.confirm(ready.id)));
+        }}
         onClose={() => {
           if (ready === null) return;
           setFlow(null);

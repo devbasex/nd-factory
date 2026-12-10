@@ -314,8 +314,9 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
       const client = routeClientOf("R14", sender(api));
       return createLinkLogin(
         {
-          call: (name, items) => client.call(name, items as never),
+          call: (name, items, options) => client.call(name, items, options),
           session: api.session,
+          flagged: flagPresent,
           storage: win.sessionStorage,
           assign: (url) => win.location.assign(url),
           online: () => connectivity.online(),
