@@ -15,6 +15,7 @@ import { type RecordState, confirmationStage, refusalReason } from "./confirmati
 
 // 反映の段で cdk deploy の直前に打つ検査。パイプラインのスタックの合成のときに束ねて反映の手順へ埋め込むので、
 // 起点のブランチの変更からは変えられない。1 つでも満たさないか確かめられなければ反映しない。
+// 既にある db-users を作り直す反映は、利用者の行が無いときだけ通す（#4 の決定 6）。
 // 反映の段に node_modules が無いため、node: の組み込みと AWS CLI だけを使う
 
 export type AwsCli = (args: string[], env?: Record<string, string>) => Promise<{ status: number; stdout: string; stderr: string }>;
@@ -318,6 +319,110 @@ export async function checkTemplateObject(config: GuardConfig, template: { file:
   }
 }
 
+type Json = Record<string, unknown>;
+
+const isJson = (value: unknown): value is Json => value !== null && typeof value === "object" && !Array.isArray(value);
+
+const TABLE_TYPES = ["AWS::DynamoDB::GlobalTable", "AWS::DynamoDB::Table"];
+
+// テンプレートの DynamoDB の表。形が違えば、安全側で「作り直さない」にせず投げる
+function tablesOf(template: unknown, what: string): Map<string, { type: string; props: Json }> {
+  const resources = isJson(template) ? template.Resources : undefined;
+  if (!isJson(resources)) throw new Error(`${what}のテンプレートの形が違う`);
+  const tables = new Map<string, { type: string; props: Json }>();
+  for (const [id, resource] of Object.entries(resources)) {
+    if (!isJson(resource) || !TABLE_TYPES.includes(resource.Type as string)) continue;
+    if (!isJson(resource.Properties)) throw new Error(`${what}のテンプレートの表 ${id} の形が違う`);
+    tables.set(id, { type: resource.Type as string, props: resource.Properties });
+  }
+  return tables;
+}
+
+// 置き換えになる定義を比べる。キーの順の違いは同じとする
+const sameValue = (a: unknown, b: unknown) => policyDigest(a ?? null) === policyDigest(b ?? null);
+
+// 反映済み（今 AWS にある）のテンプレートの db-users が、次のテンプレートで置き換えか削除になるか。
+// 論理 ID か名前を変える反映では、usersTable の値は次のテンプレートの側の新しい値なので、どちらか一方で見つかれば db-users とする
+export function usersTableRecreated(deployed: unknown, next: unknown, usersTable: { logicalId: string; tableName: string }): boolean {
+  const before = tablesOf(deployed, "反映済み");
+  const after = tablesOf(next, "次の反映");
+  const found = [...before].filter(([id, t]) => id === usersTable.logicalId || t.props.TableName === usersTable.tableName);
+  return found.some(([id, t]) => {
+    const kept = after.get(id);
+    return (
+      kept === undefined ||
+      kept.type !== t.type ||
+      !sameValue(kept.props.TableName, t.props.TableName) ||
+      !sameValue(kept.props.KeySchema, t.props.KeySchema) ||
+      !sameValue(kept.props.LocalSecondaryIndexes, t.props.LocalSecondaryIndexes)
+    );
+  });
+}
+
+// IdP の主体の一意の行（1 つの IdP のアカウントを 1 人の利用者にだけ結ぶ行）。利用者が初めてサインインしたときに書かれる
+const LOGIN_SUBJECT_FILTER = "sk = :sk AND begins_with(pk, :pk)";
+const LOGIN_SUBJECT_VALUES = JSON.stringify({ ":sk": { S: "LOGIN" }, ":pk": { S: "LOGIN#" } });
+
+// db-users の IdP の主体の一意の行を数え、1 行でもあれば止める（表を作り直すと、利用者のログインの結び付けを失う）。
+// 表が無ければ 0 行として通す。記録へは表の名前と件数だけを出し、行の値は出さない
+export async function checkUsersTableEmpty(config: GuardConfig, aws: AwsCli): Promise<void> {
+  const { tableName } = config.usersTable;
+  const args = [
+    "dynamodb",
+    "scan",
+    "--table-name",
+    tableName,
+    "--select",
+    "COUNT",
+    "--filter-expression",
+    LOGIN_SUBJECT_FILTER,
+    "--expression-attribute-values",
+    LOGIN_SUBJECT_VALUES,
+    "--region",
+    config.region,
+  ];
+  const result = await aws([...args, "--output", "json"]);
+  let count = 0;
+  if (result.status !== 0) {
+    if (errorCode(result.stderr) !== "ResourceNotFoundException") {
+      throw new Error(`aws dynamodb scan に失敗した（${errorCode(result.stderr)}）`);
+    }
+  } else {
+    // AWS CLI は頁を送り切り、頁ごとの Count を足して返す
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(result.stdout);
+    } catch {
+      throw new Error("aws dynamodb scan の応答を読めない");
+    }
+    const value = isJson(parsed) ? parsed.Count : undefined;
+    if (typeof value !== "number" || !Number.isInteger(value) || value < 0) throw new Error("aws dynamodb scan の応答に件数が無い");
+    count = value;
+  }
+  if (count > 0) {
+    throw new Error(
+      `db-users（${tableName}）に利用者の行がある（${count} 行）。表を作り直す反映は利用者のログインの結び付けを失うため反映しない。Pull Request の本文の「移行の手順」に従う`,
+    );
+  }
+  console.log(`検査を通った: db-users が空（${tableName}、0 行）`);
+}
+
+// 反映済みのアプリのスタックのテンプレート。スタックがまだ無い（最初の反映）なら null
+async function deployedTemplate(config: GuardConfig, aws: AwsCli): Promise<unknown> {
+  const args = ["cloudformation", "get-template", "--stack-name", config.appStack, "--template-stage", "Original", "--region", config.region];
+  const result = await aws([...args, "--output", "json"]);
+  if (result.status !== 0 && errorCode(result.stderr) === "ValidationError" && /does not exist/.test(result.stderr)) return null;
+  if (result.status !== 0) throw new Error(`aws cloudformation get-template に失敗した（${errorCode(result.stderr)}）`);
+  let body: unknown;
+  try {
+    body = (JSON.parse(result.stdout) as { TemplateBody?: unknown }).TemplateBody;
+    // JSON のテンプレートは JSON の値で、YAML のテンプレートは文字列で返る。アプリのスタックは JSON で反映する
+    return typeof body === "string" ? JSON.parse(body) : body;
+  } catch {
+    throw new Error("aws cloudformation get-template の応答を読めない");
+  }
+}
+
 function required(env: Record<string, string | undefined>, name: string): string {
   const value = env[name];
   if (!value) throw new Error(`環境変数 ${name} が無い`);
@@ -367,6 +472,14 @@ export async function runDeployGuard(dir: string, env: Record<string, string | u
   passed("アプリ専用の bootstrap の版");
   await checkTemplateObject(config, { file: templateFile, key: assembly.templateKey }, aws);
   passed("S3 のテンプレートの中身");
+
+  // db-users を作り直す反映だけを、利用者の行で止める。作り直さない通常の反映は止めない
+  const deployed = await deployedTemplate(config, aws);
+  if (deployed !== null && usersTableRecreated(deployed, template, config.usersTable)) {
+    await checkUsersTableEmpty(config, aws);
+  } else {
+    passed("db-users を作り直さない");
+  }
 }
 
 // シェルを通さずに打つ

@@ -1,11 +1,11 @@
 import { fileURLToPath } from "node:url";
+import routesData from "@nd-factory/contracts/generated/routes.json" with { type: "json" };
 import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import { infraValues, type Settings } from "@nd-factory/contracts/settings";
 import { ACCESS_TOKEN_LIFETIME_MS, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import { IDP_PROVIDER_NAMES, type WebConfig } from "@nd-factory/contracts/web-config";
 import { CfnOutput, Duration, Fn, RemovalPolicy, SecretValue, Stack, type StackProps } from "aws-cdk-lib";
 import { type CfnStage, CorsHttpMethod, HttpApi, HttpMethod, type HttpRoute } from "aws-cdk-lib/aws-apigatewayv2";
-import { HttpJwtAuthorizer } from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import {
   Function as CloudFrontFunction,
@@ -37,22 +37,32 @@ import { BlockPublicAccess, Bucket, BucketEncryption } from "aws-cdk-lib/aws-s3"
 import { BucketDeployment, Source } from "aws-cdk-lib/aws-s3-deployment";
 import { Secret } from "aws-cdk-lib/aws-secretsmanager";
 import type { Construct } from "constructs";
+import { loadRoutes } from "./api-routes.ts";
 import { CostWatch } from "./cost-watch.ts";
 import { DbPrepFunction } from "./db-prep-function.ts";
-import { type AppResourceNames, appResourceNames, applyTags, idpResponseUrl, loginDomainUrl, secretName } from "./naming.ts";
+import {
+  API_ENV_NAMES,
+  type AppResourceNames,
+  USERS_TABLE_CONSTRUCT_ID,
+  appResourceNames,
+  applyTags,
+  idpResponseUrl,
+  loginDomainUrl,
+  secretName,
+} from "./naming.ts";
 import { Network } from "./network.ts";
 import { ProgressDb } from "./progress-db.ts";
 import { ServiceTable } from "./service-table.ts";
 import { TaskPlatform } from "./tasks.ts";
 import { WEB_REWRITE_CODE } from "./web-rewrite.ts";
 
-// アプリのスタック: 利用者プール・画面の配信・API・利用者の表・画面の設定の値と、GitHub のサインインの仲介と、
+// アプリのスタック: 利用者プール・画面の配信・API・サービスの表・画面の設定の値と、GitHub のサインインの仲介と、
 // ネットワーク・進行表の DB・DB の用意の関数・ECS のクラスタ・費用の見張り。
 // 戻り先の URL が配信の名前を要り、画面の設定の値がすべてを要るため、1 つのスタックに置く。
 // 1 つの差分と確認の値で反映する中身を縛れるよう、インフラの資源も同じスタックに置く
 
 const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
-const API_ENTRY = fileURLToPath(new URL("../../apps/api/src/users-handler.ts", import.meta.url));
+const API_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/api-fn.ts", import.meta.url));
 const GITHUB_IDP_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/github-idp-fn.ts", import.meta.url));
 const LOCK_FILE = fileURLToPath(new URL("../../package-lock.json", import.meta.url));
 
@@ -69,6 +79,32 @@ const GITHUB_IDP_ROUTES: readonly (readonly [HttpMethod, string])[] = [
 ];
 // 認可の無い経路なので、経路ごとに毎秒の数とバーストを絞る
 const GITHUB_IDP_THROTTLE = { rate: 5, burst: 10 } as const;
+
+// api-fn へ経路をつなぐ操作。利用者とログインの 7 つと、チーム・席・招待の 11 の、#4 が処理を持つ 18 の操作。
+// 経路は形の正本の生成物 routes.json から作り、手で書かない
+export const SIGNIN_TEAM_OPERATIONS: readonly string[] = [
+  "sessions.create",
+  "sessions.delete",
+  "users.get",
+  "users.update",
+  "login_links.create",
+  "logins.create",
+  "logins.delete",
+  "teams.list",
+  "teams.get",
+  "teams.create",
+  "teams.update",
+  "seats.list",
+  "seats.update",
+  "seats.delete",
+  "invitations.list",
+  "invitations.create",
+  "invitations.accept",
+  "invitations.delete",
+];
+
+// api-fn が Cognito の利用者プールへ送る管理の操作（core の CognitoAdmin の 3 つ）
+const COGNITO_ADMIN_ACTIONS = ["cognito-idp:AdminGetUser", "cognito-idp:AdminUserGlobalSignOut", "cognito-idp:AdminDeleteUser"];
 
 export type AppStackProps = StackProps & {
   settings: Settings;
@@ -94,9 +130,10 @@ export class AppStack extends Stack {
     const github = s.login.github;
     const infra = infraValues(s);
 
-    // 利用者の表。要求の数の課金にし、時間で費用を掛けない
-    const table = new TableV2(this, "UsersTable", {
-      tableName: names.usersTable,
+    // 骨組みの古い利用者の表（accounts）。反映で消えないよう、論理 ID・名前・残す設定を変えずに定義だけを残す。
+    // 関数の環境変数と権限からは外した。消すのは #15（既存の反映の経路だけで 2 回に分けて行う）
+    new TableV2(this, "UsersTable", {
+      tableName: names.accountsTable,
       partitionKey: { name: "pk", type: AttributeType.STRING },
       sortKey: { name: "sk", type: AttributeType.STRING },
       billing: Billing.onDemand(),
@@ -105,26 +142,12 @@ export class AppStack extends Stack {
     });
 
     // サービスの利用者の表。GitHub の仲介が使った認可コードの印を書き、#4 の利用者の行もこの表に置く。
-    // 構成の ID を変えると表が作り直されるので、GitHub の設定の有無によらず同じ ID で作る
-    const users = new ServiceTable(this, "DbUsers", { purpose: "users", names: s });
-
-    // 経路の Lambda。Docker を使わず手元の esbuild で束ねる
-    const fn = new NodejsFunction(this, "UsersFunction", {
-      functionName: names.usersFunction,
-      entry: API_ENTRY,
-      handler: "handler",
-      projectRoot: REPO_ROOT,
-      depsLockFilePath: LOCK_FILE,
-      runtime: Runtime.NODEJS_24_X,
-      architecture: Architecture.ARM_64,
-      memorySize: 256,
-      // 形の正本の定数で指定する。core のリースの長さ（IDEMPOTENCY_LEASE_MS・LOGIN_DELETE_LEASE_MS）が同じ値から導かれる（#106 の決定 5）
-      timeout: Duration.seconds(API_FUNCTION_TIMING.functionTimeoutSeconds),
-      environment: { USERS_TABLE: table.tableName },
-      // SDK も束ねる。実行環境に入っている SDK の版に頼らず、package-lock.json の版で動かす
-      bundling: { forceDockerBundling: false, target: "node24", sourceMap: false, minify: true, externalModules: [] },
-    });
-    table.grantReadWriteData(fn);
+    // 構成の ID を変えると表が作り直されるので、GitHub の設定の有無によらず同じ ID で作る（#86 が作った定義のまま）
+    const users = new ServiceTable(this, USERS_TABLE_CONSTRUCT_ID, { purpose: "users", names: s });
+    // チーム・席・招待、操作の記録、冪等の記録の表（#4）
+    const teams = new ServiceTable(this, "DbTeams", { purpose: "teams", names: s });
+    const audit = new ServiceTable(this, "DbAudit", { purpose: "audit", names: s });
+    const idempotency = new ServiceTable(this, "DbIdempotency", { purpose: "idempotency", names: s });
 
     const { webBucket, distribution } = this.addWeb(names);
     const webOrigin = `https://${distribution.distributionDomainName}`;
@@ -132,16 +155,25 @@ export class AppStack extends Stack {
 
     const { userPool, client, githubSecret } = this.addLogin(names, s.login, webRoot);
 
-    // API。認証の無い要求は JWT の認可で拒み、Lambda を起こさない
-    const authorizer = new HttpJwtAuthorizer("Jwt", `https://cognito-idp.${this.region}.amazonaws.com/${userPool.userPoolId}`, {
-      authorizerName: names.jwtAuthorizer,
-      jwtAudience: [client.userPoolClientId],
+    // サインインに出す IdP。GitHub は login.github.client_id がある設置でだけ含める。画面の設定の値と api-fn の環境変数を同じ値から作る
+    const idps: WebConfig["idps"] = github?.client_id ? ["google", "github"] : ["google"];
+
+    const fn = this.addApiFunction({
+      names,
+      tables: [users, teams, audit, idempotency],
+      userPool,
+      client,
+      loginDomain: loginDomainUrl(s, this.region),
+      webOrigin,
+      idps,
     });
+
+    // API。認証は api-fn の中の 1 か所で行い、HTTP API の JWT の認可を持たない（API の決定 48）
     const api = new HttpApi(this, "Api", {
       apiName: names.api,
       corsPreflight: {
         allowOrigins: [webOrigin],
-        allowMethods: [CorsHttpMethod.PUT],
+        allowMethods: [CorsHttpMethod.POST],
         allowHeaders: ["authorization", "content-type"],
         // 画面が API の時刻を読めるよう Date を公開する（プラットフォームの文書の HTTP API の行）。
         // Retry-After の公開は設計の変更を待つ（#196）
@@ -149,13 +181,7 @@ export class AppStack extends Stack {
         maxAge: Duration.hours(1),
       },
     });
-    api.addRoutes({
-      // eslint-disable-next-line no-restricted-syntax -- #4 が置き換える
-      path: "/v1/users",
-      methods: [HttpMethod.PUT],
-      integration: new HttpLambdaIntegration("UsersIntegration", fn),
-      authorizer,
-    });
+    this.addApiRoutes(api, fn);
     // client_id は、人が秘密の器へ client secret を入れた後に書く。無い間は仲介を作らない
     if (github?.client_id && githubSecret) {
       this.addGithubIdp({
@@ -176,8 +202,7 @@ export class AppStack extends Stack {
       client_id: client.userPoolClientId,
       // Google か GitHub のクライアントの ID が入るまでは、画面はログインへ送らずに設定の待ちを示す
       login_ready: s.login.google.client_id !== undefined || github?.client_id !== undefined,
-      // サインインに出す IdP。GitHub は login.github.client_id がある設置でだけ含める
-      idps: github?.client_id ? ["google", "github"] : ["google"],
+      idps,
     };
 
     new BucketDeployment(this, "WebDeployment", {
@@ -209,6 +234,59 @@ export class AppStack extends Stack {
     new CfnOutput(this, "ApiUrl", { value: api.apiEndpoint });
 
     applyTags(this, s);
+  }
+
+  // API の起点の関数（api-fn）と、その実行のロールの権限を作る。Docker を使わず手元の esbuild で束ねる
+  private addApiFunction(props: {
+    names: AppResourceNames;
+    tables: readonly ServiceTable[];
+    userPool: UserPool;
+    client: UserPoolClient;
+    loginDomain: string;
+    webOrigin: string;
+    idps: WebConfig["idps"];
+  }): NodejsFunction {
+    const { names, tables, userPool } = props;
+    const env = API_ENV_NAMES;
+    const fn = new NodejsFunction(this, "ApiFunction", {
+      functionName: names.apiFunction,
+      entry: API_ENTRY,
+      handler: "handler",
+      projectRoot: REPO_ROOT,
+      depsLockFilePath: LOCK_FILE,
+      runtime: Runtime.NODEJS_24_X,
+      architecture: Architecture.ARM_64,
+      memorySize: 256,
+      // 形の正本の定数で指定する。core のリースの長さ（IDEMPOTENCY_LEASE_MS・LOGIN_DELETE_LEASE_MS）が同じ値から導かれる（#106 の決定 5）
+      timeout: Duration.seconds(API_FUNCTION_TIMING.functionTimeoutSeconds),
+      environment: {
+        ...Object.fromEntries(tables.map((t) => [t.envName, t.table.tableName])),
+        [env.userPoolId]: userPool.userPoolId,
+        [env.appClientId]: props.client.userPoolClientId,
+        [env.authorizeUrl]: `${props.loginDomain}/oauth2/authorize`,
+        [env.tokenUrl]: `${props.loginDomain}/oauth2/token`,
+        [env.webOrigin]: props.webOrigin,
+        // 画面が渡す identity_provider と同じ値の出所
+        [env.idpNames]: JSON.stringify(IDP_PROVIDER_NAMES),
+        [env.enabledIdps]: props.idps.join(","),
+      },
+      // SDK も束ねる。実行環境に入っている SDK の版に頼らず、package-lock.json の版で動かす
+      bundling: { forceDockerBundling: false, target: "node24", sourceMap: false, minify: true, externalModules: [] },
+    });
+    for (const t of tables) t.table.grantReadWriteData(fn);
+    fn.addToRolePolicy(new PolicyStatement({ actions: COGNITO_ADMIN_ACTIONS, resources: [userPool.userPoolArn] }));
+    return fn;
+  }
+
+  // 利用者とチームの 18 の操作の POST の経路を api-fn へつなぐ。呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する
+  // （経路ごとの許可は、経路が増えると関数のリソースベースポリシーの上限を超える）
+  private addApiRoutes(api: HttpApi, fn: NodejsFunction): void {
+    const routes = loadRoutes(routesData).filter((route) => SIGNIN_TEAM_OPERATIONS.includes(route.operation));
+    if (routes.length !== SIGNIN_TEAM_OPERATIONS.length) {
+      throw new Error(`routes.json に経路の無い操作がある（${routes.length} / ${SIGNIN_TEAM_OPERATIONS.length}）`);
+    }
+    const integration = new HttpLambdaIntegration("ApiIntegration", fn, { scopePermissionToRoute: false });
+    for (const route of routes) api.addRoutes({ path: route.path, methods: [HttpMethod.POST], integration });
   }
 
   // 画面の配信の資源（置き場・OAC・書き換えの関数・ディストリビューション）を作る
