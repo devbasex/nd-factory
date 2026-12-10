@@ -472,3 +472,106 @@ describe("runUnlinkCurrent", () => {
     expect(local.size).toBe(0);
   });
 });
+
+// 解除とサインアウトの送信の口（signout.ts の call）。状態コードと retry-after を控え、ログと間の空け方へ渡す振る舞いを固定する
+describe("サインアウトの送信の口", () => {
+  type Raw = { status: number; body?: unknown; headers?: Record<string, string> } | "network";
+
+  // 応答を順に返す fetch。送った宛先と Authorization を控える
+  function scripted(replies: Raw[]) {
+    const sent: { url: string; method: string | undefined; authorization: string | null; body: unknown }[] = [];
+    const fetchFn = vi.fn<typeof fetch>(async (input, init) => {
+      sent.push({ url: String(input), method: init?.method, authorization: new Headers(init?.headers).get("authorization"), body: JSON.parse(String(init?.body)) });
+      const reply = replies.shift();
+      if (reply === undefined) throw new Error("想定の外の送信");
+      if (reply === "network") throw new TypeError("network");
+      return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), { status: reply.status, headers: reply.headers });
+    });
+    return { fetchFn, sent };
+  }
+
+  async function signoutWith(replies: Raw[], apiUrl = "https://api.example.com") {
+    const { fetchFn, sent } = scripted(replies);
+    const wait = vi.fn(async (_ms: number) => {});
+    const warn = vi.fn();
+    const env = await setup({ over: { apiUrl, fetchFn, wait, log: { info: () => {}, warn } } });
+    await runSignout(env.deps);
+    return { sent, wait, warn };
+  }
+
+  const revoked = { status: 200, body: [{ ok: true, item: { revoked_at: "2026-01-02T03:04:05.000Z" } }] };
+  const unavailable = (headers?: Record<string, string>): Raw => ({ ...requestProblem("unavailable"), headers });
+
+  it("末尾の / を落とした宛先へ、渡した token の Bearer で 1 回 POST する", async () => {
+    const { sent } = await signoutWith([revoked], "https://api.example.com//");
+    expect(sent).toHaveLength(1);
+    expect(new URL(sent[0]!.url).href).toBe("https://api.example.com/v1/sessions/delete");
+    expect(sent[0]!.method).toBe("POST");
+    expect(sent[0]!.authorization).toBe(`Bearer ${MEMORY}`);
+    expect(sent[0]!.body).toEqual([{}]);
+  });
+
+  it("retry-after の秒をミリ秒にして、試し直しの前の間に使う", async () => {
+    const { wait, sent } = await signoutWith([unavailable({ "retry-after": "7" }), revoked]);
+    expect(sent).toHaveLength(2);
+    expect(wait.mock.calls.map(([ms]) => ms)).toEqual([7000]);
+    await expect(flag()).resolves.toMatchObject({ api_revoke: "confirmed" });
+  });
+
+  it("retry-after: 0 は 0 ミリ秒の間として使う", async () => {
+    const { wait } = await signoutWith([unavailable({ "retry-after": "0" }), revoked]);
+    expect(wait.mock.calls.map(([ms]) => ms)).toEqual([0]);
+  });
+
+  it("retry-after が無いか数でなければ、試した回数の指数の間（1 秒から）に戻る", async () => {
+    const { wait } = await signoutWith([unavailable(), unavailable({ "retry-after": "Wed, 21 Oct 2026 07:28:00 GMT" }), unavailable(), revoked]);
+    expect(wait.mock.calls.map(([ms]) => ms)).toEqual([1000, 2000, 4000]);
+  });
+
+  it("retry-after は送信ごとに読み、前の応答の値を持ち越さない", async () => {
+    const { wait } = await signoutWith([unavailable({ "retry-after": "5" }), unavailable(), revoked]);
+    expect(wait.mock.calls.map(([ms]) => ms)).toEqual([5000, 2000]);
+  });
+
+  it("アイテムの失敗の応答の retry-after も控える", async () => {
+    const { wait, warn } = await signoutWith([{ status: 200, body: [itemFailureOf("not_found")], headers: { "retry-after": "3" } }, revoked]);
+    expect(wait.mock.calls.map(([ms]) => ms)).toEqual([3000]);
+    expect(warn).toHaveBeenCalledWith("サインアウトの呼び出しが失敗した", { operation: "sessions.delete", status: 404, reason: "not_found" });
+  });
+
+  it("要求全体の失敗は、受けた状態コードと理由をログに出す", async () => {
+    const { warn } = await signoutWith([unavailable({ "retry-after": "1" }), revoked]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith("サインアウトの呼び出しが失敗した", { operation: "sessions.delete", status: 503, reason: "unavailable" });
+  });
+
+  it("本文の無い 401 は状態 401 の response_invalid として次の候補の token へ進む", async () => {
+    const { warn, sent, wait } = await signoutWith([{ status: 401 }, revoked]);
+    expect(warn).toHaveBeenCalledWith("サインアウトの呼び出しが失敗した", { operation: "sessions.delete", status: 401, reason: "response_invalid" });
+    // 401 は同じ token で試し直さず、間も空けない
+    expect(wait).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(2);
+  });
+
+  it("中継の 502（problem でない本文）は状態 502 の response_invalid", async () => {
+    const { warn } = await signoutWith([{ status: 502, body: "bad gateway" }, revoked]);
+    expect(warn).toHaveBeenCalledWith("サインアウトの呼び出しが失敗した", { operation: "sessions.delete", status: 502, reason: "response_invalid" });
+  });
+
+  it("200 で形の違う本文は、状態を 0 として response_invalid をログに出す", async () => {
+    const { warn, wait } = await signoutWith([{ status: 200, body: { unexpected: true } }, revoked]);
+    expect(warn).toHaveBeenCalledWith("サインアウトの呼び出しが失敗した", { operation: "sessions.delete", status: 0, reason: "response_invalid" });
+    expect(wait.mock.calls.map(([ms]) => ms)).toEqual([1000]);
+  });
+
+  it("通信の失敗は状態 0 の network_error で、retry-after は無い", async () => {
+    const { warn, wait } = await signoutWith(["network", revoked]);
+    expect(warn).toHaveBeenCalledWith("サインアウトの呼び出しが失敗した", { operation: "sessions.delete", status: 0, reason: "network_error" });
+    expect(wait.mock.calls.map(([ms]) => ms)).toEqual([1000]);
+  });
+
+  it("ログに token を出さない", async () => {
+    const { warn } = await signoutWith([unavailable({ "retry-after": "1" }), revoked]);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(MEMORY);
+  });
+});
