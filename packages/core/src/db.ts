@@ -10,7 +10,22 @@ export const TABLE_PURPOSES = ["users", "teams", "projects", "sprints", "events"
 
 export type TableName = (typeof TABLE_PURPOSES)[number];
 
+// 表の名前。表は課題ごとにスタックへ足すので、まだ無い表は空の名前で渡る（createDb がその表へ触れる操作だけを断る）
 export type TableNames = Readonly<Record<TableName, string>>;
+
+// 名前の無い（まだスタックに無い）表へ触れた。表へは送らず、振り分けが 503 にする
+export class TableNamesMissing extends Error {
+  override name = "TableNamesMissing";
+  constructor(table: TableName) {
+    super(`表 ${table} の名前が無い`);
+  }
+}
+
+function tableNameOf(names: TableNames, table: TableName): string {
+  const name = names[table];
+  if (name === "") throw new TableNamesMissing(table);
+  return name;
+}
 
 // 行の鍵。区切りの鍵だけの表（冪等の鍵）は sk が null
 export type RowKey = { readonly pk: string; readonly sk: string | null };
@@ -103,7 +118,7 @@ type TransactWriteItem = NonNullable<TransactWriteCommandInput["TransactItems"]>
 
 // 条件が外れた件は行を返させない（行の値をログや例外に運ばない）
 function transactItemOf(item: TransactItem, names: TableNames): TransactWriteItem {
-  const TableName = names[item.table];
+  const TableName = tableNameOf(names, item.table);
   const Key = keyOf(item.key);
   switch (item.op) {
     case "put": {
@@ -124,13 +139,13 @@ function transactItemOf(item: TransactItem, names: TableNames): TransactWriteIte
 export function createDb(client: DynamoDBDocumentClient, names: TableNames): Db {
   return {
     async get(table, key, consistent) {
-      const out = await client.send(new GetCommand({ TableName: names[table], Key: keyOf(key), ConsistentRead: consistent }));
+      const out = await client.send(new GetCommand({ TableName: tableNameOf(names, table), Key: keyOf(key), ConsistentRead: consistent }));
       return out.Item ?? null;
     },
     async query(table, keyCond, opts) {
       const out = await client.send(
         new QueryCommand({
-          TableName: names[table],
+          TableName: tableNameOf(names, table),
           ...keyConditionOf(keyCond),
           ConsistentRead: opts.consistent,
           ...pageOptionsOf(opts),
@@ -141,7 +156,7 @@ export function createDb(client: DynamoDBDocumentClient, names: TableNames): Db 
     async queryIndex(table, index, keyCond, opts) {
       const out = await client.send(
         new QueryCommand({
-          TableName: names[table],
+          TableName: tableNameOf(names, table),
           IndexName: index,
           ...keyConditionOf(keyCond),
           ...pageOptionsOf(opts),
@@ -152,7 +167,7 @@ export function createDb(client: DynamoDBDocumentClient, names: TableNames): Db 
     async scan(table, opts) {
       const out = await client.send(
         new ScanCommand({
-          TableName: names[table],
+          TableName: tableNameOf(names, table),
           Limit: opts.limit,
           ConsistentRead: opts.consistent,
           ...(opts.startKey === null ? {} : { ExclusiveStartKey: keyOf(opts.startKey) }),
@@ -163,14 +178,16 @@ export function createDb(client: DynamoDBDocumentClient, names: TableNames): Db 
     async transactWrite(items) {
       // writeAtomically を通らずに呼ばれても、記録の表の書き換え・消し・上書きを送らない（I9）
       checkAuditAppendOnly(items);
-      await client.send(new TransactWriteCommand({ TransactItems: items.map((item) => transactItemOf(item, names)) }));
+      // 件を組み終えてから送る。名前の無い表を 1 件でも含めば、何も送らずに投げる
+      const TransactItems = items.map((item) => transactItemOf(item, names));
+      await client.send(new TransactWriteCommand({ TransactItems }));
     },
     async update(table, key, update, condition) {
       // 記録の表は追記だけ（I9）
       if (table === "audit") throw new AuditAppendOnlyError("記録の表の行を書き換えない（追記だけ）");
       const expressions = expressionsOf(condition, update) as ReturnType<typeof expressionsOf> & { UpdateExpression: string };
       try {
-        await client.send(new UpdateCommand({ TableName: names[table], Key: keyOf(key), ...expressions }));
+        await client.send(new UpdateCommand({ TableName: tableNameOf(names, table), Key: keyOf(key), ...expressions }));
         return true;
       } catch (error) {
         if (error instanceof Error && error.name === "ConditionalCheckFailedException") return false;

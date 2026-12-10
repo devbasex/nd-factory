@@ -134,6 +134,40 @@ describe("createDb", () => {
   });
 });
 
+// 表は課題ごとにスタックへ足すので、まだ無い表の名前は空で渡る。触れた操作だけが失敗し、ほかの表は使える
+describe("createDb の名前の無い表", () => {
+  const PARTIAL = { ...NAMES, projects: "", notices: "" } as TableNames;
+
+  it("名前の無い表の get・query・queryIndex・scan・update は TableNamesMissing を投げ、クライアントへ送らない", async () => {
+    const { sent, client } = fakeClient();
+    const db = createDb(client, PARTIAL);
+    const calls = [
+      () => db.get("projects", { pk: "p", sk: "s" }, true),
+      () => db.query("projects", { partition: { column: "pk", value: "p" } }, { consistent: true }),
+      () => db.queryIndex("notices", "by-user", { partition: { column: "user_id", value: "u" } }, {}),
+      () => db.scan("projects", { limit: 1, consistent: false, startKey: null }),
+      () => db.update("projects", { pk: "p", sk: "s" }, [{ kind: "set", path: "name", value: "x" }], cond.exists("pk")),
+    ];
+    for (const call of calls) await expect(call()).rejects.toMatchObject({ name: "TableNamesMissing" });
+    expect(sent).toEqual([]);
+  });
+
+  it("transactWrite は名前の無い表を 1 件でも含めば TableNamesMissing を投げ、何も送らない", async () => {
+    const { sent, client } = fakeClient();
+    const db = createDb(client, PARTIAL);
+    const put = (table: "users" | "projects") => putIfAbsent({ table, item: { pk: "p", sk: "s", schema_version: 1 }, onConflict: "return_existing" });
+    await expect(db.transactWrite([put("users"), put("projects")])).rejects.toMatchObject({ name: "TableNamesMissing" });
+    expect(sent).toEqual([]);
+  });
+
+  it("名前のある表はそのまま使える", async () => {
+    const { sent, client } = fakeClient(() => ({}));
+    const db = createDb(client, PARTIAL);
+    expect(await db.get("users", { pk: "u", sk: "USER" }, true)).toBeNull();
+    expect(inputOf(sent[0], GetCommand)).toMatchObject({ TableName: "acme-dev-db-users" });
+  });
+});
+
 describe("dynamoDocumentClient", () => {
   it("実行環境ごとに 1 つのクライアントを返す", () => {
     expect(dynamoDocumentClient()).toBe(dynamoDocumentClient());

@@ -6,6 +6,7 @@ import routesData from "@nd-factory/contracts/generated/routes.json" with { type
 import type { AuthSetup, Principal } from "@nd-factory/core/auth";
 import type { ScopeReader } from "@nd-factory/core/authorize";
 import { createClock } from "@nd-factory/core/clock";
+import { putIfAbsent } from "@nd-factory/core/conditional-write";
 import { TABLE_PURPOSES } from "@nd-factory/core/db";
 import { dispatch, type DispatchDeps, type Handler } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
@@ -172,6 +173,9 @@ describe("createApiHandler", () => {
   });
 });
 
+// アプリのスタックが今 api-fn へ渡す表（infra/lib/app-stack.ts の ServiceTable）。ほかの表は、行を最初に書く課題がスタックへ足す
+const STACK_TABLES: readonly string[] = ["users", "teams", "audit", "idempotency"];
+
 describe("tableNamesOf", () => {
   const env = Object.fromEntries(TABLE_PURPOSES.map((purpose) => [`${purpose.toUpperCase()}_TABLE`, `acme-test-${purpose}`]));
 
@@ -179,9 +183,14 @@ describe("tableNamesOf", () => {
     expect(tableNamesOf(env)).toEqual(Object.fromEntries(TABLE_PURPOSES.map((purpose) => [purpose, `acme-test-${purpose}`])));
   });
 
-  it.each([["AUDIT_TABLE"], ["IDEMPOTENCY_TABLE"]])("%s が無いか空なら null", (name) => {
-    expect(tableNamesOf({ ...env, [name]: undefined })).toBeNull();
-    expect(tableNamesOf({ ...env, [name]: "" })).toBeNull();
+  // 表は課題ごとにスタックへ足す。アプリのスタックがまだ渡さない表は空の名前にし、触れた操作だけを createDb が断る
+  it("アプリのスタックが渡す表（users・teams・audit・idempotency）だけでも組み、ほかの表は空の名前にする", () => {
+    const stackEnv = Object.fromEntries(STACK_TABLES.map((purpose) => [`${purpose.toUpperCase()}_TABLE`, `acme-test-${purpose}`]));
+    expect(tableNamesOf(stackEnv)).toEqual(Object.fromEntries(TABLE_PURPOSES.map((purpose) => [purpose, STACK_TABLES.includes(purpose) ? `acme-test-${purpose}` : ""])));
+  });
+
+  it("空の値は無いのと同じに空の名前にする", () => {
+    expect(tableNamesOf({ ...env, AUDIT_TABLE: "" }).audit).toBe("");
   });
 });
 
@@ -273,6 +282,17 @@ describe("defaultApiDeps", () => {
     expect(store.calls).toHaveLength(0);
     const res = structured(await createApiHandler(deps)(event("/v1/users/get", "[{}]"), context()));
     expect(res.statusCode).toBe(401);
+  });
+
+  // 検証環境の API が全操作で 503 audit_unavailable を返した不具合（#4 のリリース後テスト）の再現。テストが 10 の表をそろえて渡していたため見えなかった
+  it("アプリのスタックが渡す表だけの環境でも、記録の表へ書け、利用者の読み手は利用者の表を読む", async () => {
+    const stackTables = Object.fromEntries(STACK_TABLES.map((purpose) => [`${purpose.toUpperCase()}_TABLE`, `acme-test-${purpose}`]));
+    const store = new FakeStore();
+    const deps = defaultApiDeps({ ...env, ...Object.fromEntries(TABLE_PURPOSES.map((p) => [`${p.toUpperCase()}_TABLE`, undefined])), ...stackTables }, store.asClient());
+    expect(await deps.auth.readers.userOfSubject("acme-sub-1")).toBeNull();
+    expect(store.calls[0]?.input).toMatchObject({ TableName: "acme-test-users" });
+    await deps.db.transactWrite([putIfAbsent({ table: "audit", item: { pk: "AUDIT#x", sk: "2026-11-21T03:04:05.000Z", schema_version: 1 }, onConflict: "return_existing" })]);
+    expect(store.calls).toHaveLength(2);
   });
 
   it("環境変数がそろえば、Cognito の照らしと利用者の読み手（利用者の表を強い整合で読む）を持つ", async () => {
