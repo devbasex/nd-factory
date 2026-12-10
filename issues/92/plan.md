@@ -4,8 +4,8 @@
 
 ## 関連リンク
 
-- 要求仕様: [issue-92-requirements.md](./issue-92-requirements.md)（元の課題は [#92](https://github.com/devbasex/nd-factory/issues/92)）。受け入れ条件は番号で指す
-- 設計書: [issue-92-design.md](./issue-92-design.md)。詳細設計は設計書の「どこを変えるか」に畳んである（新設する関数 0・シグネチャを変える関数 0）
+- 要求仕様: [issue-92-requirements.md](requirements.md)（元の課題は [#92](https://github.com/devbasex/nd-factory/issues/92)）。受け入れ条件は番号で指す
+- 設計書: [issue-92-design.md](design.md)。詳細設計は設計書の「どこを変えるか」に畳んである（新設する関数 0・シグネチャを変える関数 0）
 - モード: `standard`（工程の入力）。触るファイルが 10 あり、実装計画を省く条件（触るファイル 4 以下）を外れるので書く
 
 ## 修正対象

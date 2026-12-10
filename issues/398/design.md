@@ -1,12 +1,12 @@
 # 手元のオーガナイザー: 手元のマシンのオーガナイザーとレーンの会話を、画面から読み・答え・送れる（#398）
 
-これまで、手元のマシンで人が起動した NDF のオーガナイザーと、レーンの conductor の会話は、その端末の前でしか読めず、質問にも答えられなかった。この設計では、利用者の OS ユーザーで動く「ブリッジ」が NDF の公開のコマンド（今あるものと、NDF に足すもの）で会話を読んでサービスへ送り、画面は 2 秒ごとの読み出しで 5 秒以内に会話を出すようにする。画面からの答えと会話は、ブリッジを登録した本人が人としてログインしたときだけ受け、第一の目標（会話を読む）は登録と読み出しだけで先に届ける。設計の中身と決定 200〜214、比べた製品と部品、採らなかった案は [docs/design/remote.md](../docs/design/remote.md) にある。
+これまで、手元のマシンで人が起動した NDF のオーガナイザーと、レーンの conductor の会話は、その端末の前でしか読めず、質問にも答えられなかった。この設計では、利用者の OS ユーザーで動く「ブリッジ」が NDF の公開のコマンド（今あるものと、NDF に足すもの）で会話を読んでサービスへ送り、画面は 2 秒ごとの読み出しで 5 秒以内に会話を出すようにする。画面からの答えと会話は、ブリッジを登録した本人が人としてログインしたときだけ受け、第一の目標（会話を読む）は登録と読み出しだけで先に届ける。設計の中身と決定 200〜214、比べた製品と部品、採らなかった案は [docs/design/remote.md](../../docs/design/remote.md) にある。
 
 省いた文書: スプリント実行計画（課題のまとまり 1）
 
 ## 今の姿
 
-何が起きたか・目的・受け入れ条件は要求仕様書（[issue-398-requirements.md](./issue-398-requirements.md) 。要求の正本）にある。設計の中身は、要求仕様書の前提（並列開発のオーガナイザーからの設計の前提 1）に従い [docs/design/remote.md](../docs/design/remote.md) に置く。この文書は、承認に要る欄と、#398 の受け入れ条件のテスト設計と設計の結果を持つ。
+何が起きたか・目的・受け入れ条件は要求仕様書（[issue-398-requirements.md](requirements.md) 。要求の正本）にある。設計の中身は、要求仕様書の前提（並列開発のオーガナイザーからの設計の前提 1）に従い [docs/design/remote.md](../../docs/design/remote.md) に置く。この文書は、承認に要る欄と、#398 の受け入れ条件のテスト設計と設計の結果を持つ。
 
 `remote.md` に置く設計の中身は次のとおりである。
 
@@ -38,18 +38,18 @@ graph TD
 
 | 項目 | 今の設計・今の NDF | 出所 |
 | --- | --- | --- |
-| サービスのオーガナイザー | 利用者がプロジェクトの中で立て、サービスがオーガナイザーのレーンで動かす AI のエージェント。NDF の並列のオーガナイザーをレーンの中で動かさない（決定 151） | [docs/design/organizer.md](../docs/design/organizer.md) |
-| 手元のマシン | チームが登録し、nd ランタイムが専用の OS ユーザーで動いてレーンを受ける。要求に端末の鍵の DPoP の proof を付け、登録の token をハートビートで差し替える。対応は Linux の x86_64 だけ（決定 162。#374 が見直す） | [docs/design/machine.md](../docs/design/machine.md) |
-| 見える範囲 | プロジェクトの中身は、割り当てたチームの席を持つ人とその委任だけが読める（I2）。委任の範囲はプロジェクトの並びと操作の種類（決定 49） | [docs/design/overview.md](../docs/design/overview.md)・[docs/design/api.md](../docs/design/api.md) |
+| サービスのオーガナイザー | 利用者がプロジェクトの中で立て、サービスがオーガナイザーのレーンで動かす AI のエージェント。NDF の並列のオーガナイザーをレーンの中で動かさない（決定 151） | [docs/design/organizer.md](../../docs/design/organizer.md) |
+| 手元のマシン | チームが登録し、nd ランタイムが専用の OS ユーザーで動いてレーンを受ける。要求に端末の鍵の DPoP の proof を付け、登録の token をハートビートで差し替える。対応は Linux の x86_64 だけ（決定 162。#374 が見直す） | [docs/design/machine.md](../../docs/design/machine.md) |
+| 見える範囲 | プロジェクトの中身は、割り当てたチームの席を持つ人とその委任だけが読める（I2）。委任の範囲はプロジェクトの並びと操作の種類（決定 49） | [docs/design/overview.md](../../docs/design/overview.md)・[docs/design/api.md](../../docs/design/api.md) |
 | NDF の登録簿 | `ndf relay ls` が、名前つきのラッパーごとに名前・役割・状態・Claude Code の会話の ID・作業ディレクトリを JSON で返す（2026-12-09 に実機で確認した）。役割は `ndf relay spawn --role` で付き、`ndf relay run` には役割の指定が無い | `ndf relay ls`・NDF 11.3.4 の `src/ndf/domains/relay/cli.py` |
 | NDF の質問の経路 | AskUserQuestion を PreToolUse の hook がラッパーの保存先の `question.json` に書く。`ndf relay answer --tool-use-id <ID> --line <1 行> <名前>` が回答を渡すと、ラッパーが子を止め、同じ会話をその 1 行で続ける | NDF 11.3.4 の `src/ndf/domains/relay/signals.py`・`wrapper_answer.py` |
 | NDF の会話の入力 | 開いている質問への回答のほかに、名前つきのラッパーへ任意の文を渡すコマンドは無い（`ndf relay --help` のサブコマンドの一覧で確認した） | `ndf relay --help` |
 | 会話の記録 | Claude Code は会話を JSONL のファイルに書く。行の種類は `user`・`assistant`・`attachment`・`system` など 20 種あり、形は公開の仕様ではない（2026-12-09 に実機の 1 ファイルで数えた）。`user` の行には、利用者が打った文のほかに、スキルの展開・コマンドの出力・作業の通知・会話の要約も入り、`origin.kind`・`isMeta`・`isCompactSummary` の印で分かれる（2026-12-09 に実機の 8 ファイルで確認した） | 実機の会話の記録 |
-| 提供の順 | 段（全体の開発計画の、機能を届ける順の段階。段 1 から順に届ける）1 のうち、プロジェクトとリポジトリの登録（[#5](https://github.com/devbasex/nd-factory/issues/5)）は後に回す。手元のオーガナイザーを画面から使う 5 つの目標（[#399](https://github.com/devbasex/nd-factory/issues/399)〜[#403](https://github.com/devbasex/nd-factory/issues/403)）を、#5 より先に届ける（決定 191） | [docs/design/decisions.md の決定 191](../docs/design/decisions.md#決定-191-手元のマシンで動くオーガナイザーを画面から使えるようにする-5-つの目標を段-2-より先に届ける)・[docs/development-plan.md](../docs/development-plan.md) |
+| 提供の順 | 段（全体の開発計画の、機能を届ける順の段階。段 1 から順に届ける）1 のうち、プロジェクトとリポジトリの登録（[#5](https://github.com/devbasex/nd-factory/issues/5)）は後に回す。手元のオーガナイザーを画面から使う 5 つの目標（[#399](https://github.com/devbasex/nd-factory/issues/399)〜[#403](https://github.com/devbasex/nd-factory/issues/403)）を、#5 より先に届ける（決定 191） | [docs/design/decisions.md の決定 191](../../docs/design/decisions.md#決定-191-手元のマシンで動くオーガナイザーを画面から使えるようにする-5-つの目標を段-2-より先に届ける)・[docs/development-plan.md](../../docs/development-plan.md) |
 
 ## 文脈と制約
 
-製品と仕組みの制約の全部は [remote.md の「位置づけと制約」](../docs/design/remote.md#位置づけと制約) にある。承認で特に見る制約は次のとおりである。
+製品と仕組みの制約の全部は [remote.md の「位置づけと制約」](../../docs/design/remote.md#位置づけと制約) にある。承認で特に見る制約は次のとおりである。
 
 - 手元のオーガナイザーは、人が自分の PC で自分の OS ユーザーとして起動した Claude Code である。サービスはその起動・停止・権限の設定を持たない
 - 5 つの目標は、プロジェクトとリポジトリの登録（#5）より先に届く（決定 191）。届く時点で、プロジェクトとそのチームへの割り当ては無い
@@ -96,7 +96,7 @@ graph TD
 
 ## 決定の記録
 
-決定の本文（質問・選んだ案・理由・採らなかった案・代償・根拠）は [remote.md の「決定の記録」](../docs/design/remote.md#決定の記録) にある。
+決定の本文（質問・選んだ案・理由・採らなかった案・代償・根拠）は [remote.md の「決定の記録」](../../docs/design/remote.md#決定の記録) にある。
 
 | 決定 | 見出し |
 | --- | --- |
@@ -149,7 +149,7 @@ graph TD
 
 ## テスト設計
 
-この課題の受け入れ条件は、設計の文書を読んで判定する。不変条件 I30〜I35 のテストは、実装の課題（#399〜#403）のテストになるので、[remote.md の「不変条件のテスト」](../docs/design/remote.md#不変条件のテスト) に置く。表の「決定」「節」は `remote.md` のものである。
+この課題の受け入れ条件は、設計の文書を読んで判定する。不変条件 I30〜I35 のテストは、実装の課題（#399〜#403）のテストになるので、[remote.md の「不変条件のテスト」](../../docs/design/remote.md#不変条件のテスト) に置く。表の「決定」「節」は `remote.md` のものである。
 
 | 受け入れ条件 | どの振る舞いで縛るか | どう壊したら落ちるべきか |
 | --- | --- | --- |
@@ -210,7 +210,7 @@ graph TD
 
 ## 外部の調査
 
-調べた結果の表（標準・仕様 3 件・主要な製品 4 件・ライブラリとサービス 5 件と、確認できなかったこと 3 件）は [remote.md の「外部の調査」](../docs/design/remote.md#外部の調査) にある。
+調べた結果の表（標準・仕様 3 件・主要な製品 4 件・ライブラリとサービス 5 件と、確認できなかったこと 3 件）は [remote.md の「外部の調査」](../../docs/design/remote.md#外部の調査) にある。
 
 | 種類 | 調べるか | 理由 |
 | --- | --- | --- |

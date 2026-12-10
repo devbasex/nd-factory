@@ -18,12 +18,12 @@
 
 | 観点 | 今の姿 | 根拠 |
 | --- | --- | --- |
-| 生成した呼び出しの置く場所 | #1 の設計の決定 K2-2 は、生成した呼び出しを `apps/web/src/generated/` に置くと決めた。このディレクトリは無い。操作ごとの呼び出しを生成する仕組みも今は無く、生成しているのはルートごとに呼べる操作の一覧（`apps/web/src/routes/route-operations.generated.ts`）だけである。画面はスキーマの正本（`packages/contracts`）の操作を呼ぶ部品（`createOperationClient` と `httpTransport`）と、ルートごとのクライアント（`apps/web/src/app/operations.ts`）を通して操作を呼ぶ。knip の設定（`knip.jsonc`）の注記と、ESLint の設定のテスト（`tools/test/lint-config.test.ts`）は、まだ `apps/web/src/generated/` を前提にしている | [#1 の設計の経緯の K2-2](../docs/design-process/issue-1/design.md)・[スキーマの正本と横断の部品の確定仕様](../docs/specifications/contracts-and-core.md) |
-| HTTP の要求を送る部品 | `httpTransport` が `POST <送り先>/v1/...` の要求を組み、`fetch` は呼び出し元から受け取る。大域の `fetch` を渡すのは起動の組み立て（`apps/web/src/app/compose.ts`）である。Service Worker（`apps/web/src/sw/service-worker.ts`）も、画面の設定の値と画面の殻を読むために大域の `fetch` を呼ぶ | [画面の基盤の確定仕様](../docs/specifications/screen-foundation.md) |
-| 送り先 | 画面の設定の値（`/config.json`）の `api_url`。API Gateway の、画面とは別のオリジンを指す | [画面の基盤の確定仕様](../docs/specifications/screen-foundation.md) |
-| 設計書の決まり | プラットフォームの設計の横断の部品の表は、`fetch` を外部の呼び出しの部品（`packages/core` の `outbound`）の外で直に使わないと決めている。一方で依存の検査（`.dependency-cruiser.cjs` の規則 `web-uses-browser-core-only`）は、画面が `packages/core` のうち時計・ID・伏せ字・ログの 4 つだけを使えるとしており、画面は `outbound` を使えない。画面が何を通して送るかは、設計書に書かれていない | [プラットフォームの設計の横断の部品の表](../docs/design/platform.md#横断の部品の保存先の基準) |
+| 生成した呼び出しの置く場所 | #1 の設計の決定 K2-2 は、生成した呼び出しを `apps/web/src/generated/` に置くと決めた。このディレクトリは無い。操作ごとの呼び出しを生成する仕組みも今は無く、生成しているのはルートごとに呼べる操作の一覧（`apps/web/src/routes/route-operations.generated.ts`）だけである。画面はスキーマの正本（`packages/contracts`）の操作を呼ぶ部品（`createOperationClient` と `httpTransport`）と、ルートごとのクライアント（`apps/web/src/app/operations.ts`）を通して操作を呼ぶ。knip の設定（`knip.jsonc`）の注記と、ESLint の設定のテスト（`tools/test/lint-config.test.ts`）は、まだ `apps/web/src/generated/` を前提にしている | [#1 の設計の経緯の K2-2](../../docs/design-process/issue-1/design.md)・[スキーマの正本と横断の部品の確定仕様](../../docs/specifications/contracts-and-core.md) |
+| HTTP の要求を送る部品 | `httpTransport` が `POST <送り先>/v1/...` の要求を組み、`fetch` は呼び出し元から受け取る。大域の `fetch` を渡すのは起動の組み立て（`apps/web/src/app/compose.ts`）である。Service Worker（`apps/web/src/sw/service-worker.ts`）も、画面の設定の値と画面の殻を読むために大域の `fetch` を呼ぶ | [画面の基盤の確定仕様](../../docs/specifications/screen-foundation.md) |
+| 送り先 | 画面の設定の値（`/config.json`）の `api_url`。API Gateway の、画面とは別のオリジンを指す | [画面の基盤の確定仕様](../../docs/specifications/screen-foundation.md) |
+| 設計書の決まり | プラットフォームの設計の横断の部品の表は、`fetch` を外部の呼び出しの部品（`packages/core` の `outbound`）の外で直に使わないと決めている。一方で依存の検査（`.dependency-cruiser.cjs` の規則 `web-uses-browser-core-only`）は、画面が `packages/core` のうち時計・ID・伏せ字・ログの 4 つだけを使えるとしており、画面は `outbound` を使えない。画面が何を通して送るかは、設計書に書かれていない | [プラットフォームの設計の横断の部品の表](../../docs/design/platform.md#横断の部品の保存先の基準) |
 | ESLint の検査 | 画面のソースで、直の `fetch`・`window.fetch`・`self.fetch`・`globalThis.fetch`・大域のオブジェクトからの分割代入を落とす。大域のオブジェクトを別の名前の変数か引数で受けてから `fetch` を読む書き方（起動の組み立ての `win.fetch`、Service Worker の `sw.fetch`）は落とさない。確定仕様の「大域の `fetch` を直に呼ぶのは起動の組み立てと Service Worker だけ」という決まりは、検査ではなく書き方の約束で守られている | `npx vitest run tools/test/lint-config.test.ts` が通り、`npx eslint apps/web/src/app/compose.ts apps/web/src/sw/service-worker.ts` も終了コード 0（2026-12-02） |
-| 送り直しの決まり | 画面の設計は、次のように決めている。対象は、確定待ちの操作（オフラインのときに押され、つながってから確定する操作。画面の設計の決定 32）のうち、冪等キー（同じ操作を送り直しても重複して実行されないようにする識別子）を使えないものである。送った結果が分からなければ、送り直さずに結果未確認の保留にする。結果が分からないまま送り直すと、同じ操作が重複して実行されることがあるためである。サーバーが処理の前に拒んだと分かる場合（401・429）は送り直す。この文書の「要求全体の 429・401」は、HTTP の応答のステータスそのものが 429・401 の場合を指し、HTTP 200 の本文の中でアイテムごとに返る 429 は含まない。実装は、送る列の結果の判定（`apps/web/src/offline/send.ts`）と直の送信（`apps/web/src/screens/shared/write.ts`）にある。冪等キーを持たなくても 2 回実行して結果が変わらない操作（例: 自分の設定を変える `users.update`）は、503 でも送り直す | [画面の設計の確定待ち](../docs/design/screens.md)・[端末のデータの確定仕様](../docs/specifications/screen-offline-data.md)・`apps/web/test/offline/send.test.ts` |
+| 送り直しの決まり | 画面の設計は、次のように決めている。対象は、確定待ちの操作（オフラインのときに押され、つながってから確定する操作。画面の設計の決定 32）のうち、冪等キー（同じ操作を送り直しても重複して実行されないようにする識別子）を使えないものである。送った結果が分からなければ、送り直さずに結果未確認の保留にする。結果が分からないまま送り直すと、同じ操作が重複して実行されることがあるためである。サーバーが処理の前に拒んだと分かる場合（401・429）は送り直す。この文書の「要求全体の 429・401」は、HTTP の応答のステータスそのものが 429・401 の場合を指し、HTTP 200 の本文の中でアイテムごとに返る 429 は含まない。実装は、送る列の結果の判定（`apps/web/src/offline/send.ts`）と直の送信（`apps/web/src/screens/shared/write.ts`）にある。冪等キーを持たなくても 2 回実行して結果が変わらない操作（例: 自分の設定を変える `users.update`）は、503 でも送り直す | [画面の設計の確定待ち](../../docs/design/screens.md)・[端末のデータの確定仕様](../../docs/specifications/screen-offline-data.md)・`apps/web/test/offline/send.test.ts` |
 
 ## 何を足すか・変えるか
 
@@ -126,7 +126,7 @@
 
 | 項目 | 参照先 / 決めたこと |
 | --- | --- |
-| プロジェクト構造 | [AGENTS.md](../AGENTS.md) の「リポジトリの形」と、[プラットフォームの設計の言語と書き方の決まり](../docs/design/platform.md#言語と書き方の決まり) |
+| プロジェクト構造 | [AGENTS.md](../../AGENTS.md) の「リポジトリの形」と、[プラットフォームの設計の言語と書き方の決まり](../../docs/design/platform.md#言語と書き方の決まり) |
 | コーディング規約 | 同上。スキーマの正本を変えたら `npm run generate` で生成物を作り直す |
 | テスト戦略 | 検査の規則は `tools/test/` の設定のテストで、送り先と送り直しの判定は `apps/web/test/` と `packages/contracts` の単体テストで示す |
 

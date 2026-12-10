@@ -4,8 +4,8 @@
 
 ## 関連リンク
 
-- 要求仕様: [issue-4-requirements.md](./issue-4-requirements.md)（正は [#4](https://github.com/devbasex/nd-factory/issues/4) の本文）。受け入れ条件は番号で指す
-- 設計書: [issue-4-design.md](./issue-4-design.md)。詳細設計書: [issue-4-design-detail.md](./issue-4-design-detail.md)（新設する関数が 2 つ以上あるため別ファイル）
+- 要求仕様: [issue-4-requirements.md](requirements.md)（正は [#4](https://github.com/devbasex/nd-factory/issues/4) の本文）。受け入れ条件は番号で指す
+- 設計書: [issue-4-design.md](design.md)。詳細設計書: [issue-4-design-detail.md](design-detail.md)（新設する関数が 2 つ以上あるため別ファイル）
 - モード: `standard`（工程の入力）
 
 この計画の受け入れ条件の番号は、要求仕様書の受け入れ条件を上から数えた順である（単位のファイルと実装の工程の検査がこの数え方で照らすため）。要求仕様書は、後から足した条件に続きの番号（56〜82）を付けて関係の深い条件の近くへ置いたので、22 番より後は、要求仕様書に書かれた番号とずれる。タスクの欄には、ずれる番号に要求仕様書の番号を添えた。対応は次のとおり。

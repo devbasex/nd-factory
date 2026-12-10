@@ -2,8 +2,8 @@
 
 ## 関連リンク
 
-- 要求仕様: [issue-134-requirements.md](./issue-134-requirements.md)（正は [#134](https://github.com/devbasex/nd-factory/issues/134) の本文）。受け入れ条件は番号で指す
-- 設計書: [issue-134-design.md](./issue-134-design.md)（詳細設計は「どこを変えるか」に畳んである）
+- 要求仕様: [issue-134-requirements.md](requirements.md)（正は [#134](https://github.com/devbasex/nd-factory/issues/134) の本文）。受け入れ条件は番号で指す
+- 設計書: [issue-134-design.md](design.md)（詳細設計は「どこを変えるか」に畳んである）
 - モード: `standard`（工程の入力）
 
 ## 修正対象

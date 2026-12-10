@@ -20,10 +20,10 @@ nd-factory のプロジェクトには主リポジトリがちょうど 1 つあ
 
 | 場所 | 書かれていること |
 | --- | --- |
-| [全体の設計の不変条件 I1](../docs/design/overview.md) | 「リポジトリのうち主リポジトリはちょうど 1 つ」。破れたときの扱いは「主の無い登録・2 つ目の主の登録を 409 で拒む」。テスト設計の I1 の行の対象は「プロジェクトのリポジトリの登録の API」 |
-| [API の設計の「全部か無か」](../docs/design/api.md) | 主リポジトリがちょうど 1 つ（I1）を照合する操作は `projects.create` と `repositories.add` の 2 つだけ |
-| [データの設計の「一緒に確定する書き込み」と条件付き書き込み](../docs/design/data.md) | この表で I1 を挙げる行は、プロジェクトの作成（`projects.create`）だけ。「条件付き書き込み」の行（133 行）は「主リポジトリの数（I1）」を挙げるが、外す操作は挙げていない |
-| [画面の設計（R8）](../docs/design/screens.md) | 「外す（`repositories.remove`。主は外せない）」 |
+| [全体の設計の不変条件 I1](../../docs/design/overview.md) | 「リポジトリのうち主リポジトリはちょうど 1 つ」。破れたときの扱いは「主の無い登録・2 つ目の主の登録を 409 で拒む」。テスト設計の I1 の行の対象は「プロジェクトのリポジトリの登録の API」 |
+| [API の設計の「全部か無か」](../../docs/design/api.md) | 主リポジトリがちょうど 1 つ（I1）を照合する操作は `projects.create` と `repositories.add` の 2 つだけ |
+| [データの設計の「一緒に確定する書き込み」と条件付き書き込み](../../docs/design/data.md) | この表で I1 を挙げる行は、プロジェクトの作成（`projects.create`）だけ。「条件付き書き込み」の行（133 行）は「主リポジトリの数（I1）」を挙げるが、外す操作は挙げていない |
+| [画面の設計（R8）](../../docs/design/screens.md) | 「外す（`repositories.remove`。主は外せない）」 |
 | 契約（`packages/contracts/src/operations/projects.ts`） | `repositories.remove` の入力は `repo_id` と `project_id` と理由（任意）。コードの注記に「主は外せない」とあるが、理由の一覧（`reasons.json`）は共通の `item_invalid`・`not_found`・`role_insufficient`・`version_mismatch`・`state_mismatch` だけで、主リポジトリを外す要求のための項目は無い |
 | 画面の実装（`apps/web/src/screens/project-settings.tsx`） | 主リポジトリの行には「外す」ボタンを出さない |
 
@@ -131,8 +131,8 @@ nd-factory のプロジェクトには主リポジトリがちょうど 1 つあ
 
 | 項目 | 参照先 / 決めたこと |
 | --- | --- |
-| プロジェクト構造 | 設計の文書は `docs/design/`、形の定義は `packages/contracts/`。形を変えたら `npm run generate` で生成物を作り直してコミットする（[AGENTS.md](../AGENTS.md)） |
-| コーディング規約 | 契約の注記は日本語。API の設計と画面の設計は、[プラットフォームの文書の言語と書き方の決まり](../docs/design/platform.md#言語と書き方の決まり)に従う |
+| プロジェクト構造 | 設計の文書は `docs/design/`、形の定義は `packages/contracts/`。形を変えたら `npm run generate` で生成物を作り直してコミットする（[AGENTS.md](../../AGENTS.md)） |
+| コーディング規約 | 契約の注記は日本語。API の設計と画面の設計は、[プラットフォームの文書の言語と書き方の決まり](../../docs/design/platform.md#言語と書き方の決まり)に従う |
 
 ## 境界
 

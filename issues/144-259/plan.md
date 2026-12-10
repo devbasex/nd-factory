@@ -5,8 +5,8 @@
 
 ## 関連リンク
 
-- 要求仕様: [issue-144-requirements.md](./issue-144-requirements.md)（正は [#144](https://github.com/devbasex/nd-factory/issues/144)）、[issue-259-requirements.md](./issue-259-requirements.md)（正は [#259](https://github.com/devbasex/nd-factory/issues/259)）。受け入れ条件は `<課題>:<番号>` で指す
-- 設計書: [issue-144-design.md](./issue-144-design.md)（詳細設計は「どこを変えるか」に畳んである）、[issue-259-design.md](./issue-259-design.md)（詳細設計は [issue-259-design-detail.md](./issue-259-design-detail.md)）
+- 要求仕様: [issue-144-requirements.md](../144/requirements.md)（正は [#144](https://github.com/devbasex/nd-factory/issues/144)）、[issue-259-requirements.md](../259/requirements.md)（正は [#259](https://github.com/devbasex/nd-factory/issues/259)）。受け入れ条件は `<課題>:<番号>` で指す
+- 設計書: [issue-144-design.md](../144/design.md)（詳細設計は「どこを変えるか」に畳んである）、[issue-259-design.md](../259/design.md)（詳細設計は [issue-259-design-detail.md](../259/design-detail.md)）
 - モード: `standard`（工程の入力）。課題が 2 つなので、実装計画を書く（省ける条件は課題 1 のとき）
 
 ## 修正対象

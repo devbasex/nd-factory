@@ -4,7 +4,7 @@
 
 ## 今の姿
 
-何が起きたか・目的・受け入れ条件は要求仕様（[issue-259-requirements.md](./issue-259-requirements.md)、元の課題は [#259](https://github.com/devbasex/nd-factory/issues/259)）にある。この文書は「どう解くか」と「なぜその解き方か」だけを書く。
+何が起きたか・目的・受け入れ条件は要求仕様（[issue-259-requirements.md](requirements.md)、元の課題は [#259](https://github.com/devbasex/nd-factory/issues/259)）にある。この文書は「どう解くか」と「なぜその解き方か」だけを書く。
 
 呼び名の意味（以後はこの呼び方で書く）: R8・R10 は画面の設計の画面の番号で、R8 がプロジェクトの設定、R10 がプロジェクトを作る画面である。割り当ては、プロジェクトを 1 つのチームに結ぶ記録で、チームの席（チームの一員であることと役割の記録）を持つ人だけがプロジェクトを見られる。`human_only` は、人のブラウザーの操作からだけ呼べ、AI のエージェントの委任からは呼べない操作の印である。Value 4・9・10・11・15 は、プロジェクト MVV（バージョン 4。このプロジェクトの使命と価値観の文書）の価値観の番号である。MVV の Value 9 は、プロジェクトの中身と存在を割り当てたチームの外に見せないことを定める。C2 は NDF の共通原則の表にある「認証・認可を変える操作」で、必ず人の承認が要る。
 
@@ -332,7 +332,7 @@ R8 の確認ダイアログは、`unfinished_sprints` が 1 以上のとき、�
 
 | 課題 | 扱い | 統合先 | 触るファイル |
 | --- | --- | --- | --- |
-| #259 | 実装する | — | `docs/design/api.md`、`docs/design/data.md`、`docs/design/screens.md`、`docs/design/platform.md`、`docs/operations/idp-and-apps.md`、`docs/operations/settings.md`、`packages/contracts/src/operations/projects.ts`、`packages/contracts/src/settings.ts`、`packages/contracts/test/operations.test.ts`、`packages/contracts/test/settings.test.ts`、`packages/contracts/generated/reasons.json`、`packages/contracts/generated/openapi.json`、`packages/contracts/generated/operations.schema.json`、`packages/contracts/generated/routes.json`、`packages/contracts/generated/mcp-tools.json`、`packages/contracts/generated/input-fields.md`、`apps/web/src/screens/project-new.tsx`、`apps/web/src/screens/project-settings.tsx`、`apps/web/src/routes/route-table.ts`、`apps/web/test/route-table.test.ts`、`apps/web/src/i18n/ja.json`、`apps/web/src/i18n/en.json`、`apps/web/src/dummy/dummy-client.ts`、`apps/web/test/project-settings.test.tsx`、`apps/web/test/screens.test.tsx`、`apps/web/e2e/settings.spec.ts`、`apps/web/src/github/return.ts`、`apps/web/src/github/install-flow.ts`、`apps/web/src/app/App.tsx`、`apps/web/test/github-return.test.ts`（詳細設計は [issue-259-design-detail.md](./issue-259-design-detail.md)） |
+| #259 | 実装する | — | `docs/design/api.md`、`docs/design/data.md`、`docs/design/screens.md`、`docs/design/platform.md`、`docs/operations/idp-and-apps.md`、`docs/operations/settings.md`、`packages/contracts/src/operations/projects.ts`、`packages/contracts/src/settings.ts`、`packages/contracts/test/operations.test.ts`、`packages/contracts/test/settings.test.ts`、`packages/contracts/generated/reasons.json`、`packages/contracts/generated/openapi.json`、`packages/contracts/generated/operations.schema.json`、`packages/contracts/generated/routes.json`、`packages/contracts/generated/mcp-tools.json`、`packages/contracts/generated/input-fields.md`、`apps/web/src/screens/project-new.tsx`、`apps/web/src/screens/project-settings.tsx`、`apps/web/src/routes/route-table.ts`、`apps/web/test/route-table.test.ts`、`apps/web/src/i18n/ja.json`、`apps/web/src/i18n/en.json`、`apps/web/src/dummy/dummy-client.ts`、`apps/web/test/project-settings.test.tsx`、`apps/web/test/screens.test.tsx`、`apps/web/e2e/settings.spec.ts`、`apps/web/src/github/return.ts`、`apps/web/src/github/install-flow.ts`、`apps/web/src/app/App.tsx`、`apps/web/test/github-return.test.ts`（詳細設計は [issue-259-design-detail.md](design-detail.md)） |
 
 ## 未確認のまま残ること
 
