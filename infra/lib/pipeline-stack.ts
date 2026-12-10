@@ -39,6 +39,7 @@ import {
   pipelineResourceNames,
   settingsParameterName,
   stackName,
+  usersTableIdentity,
 } from "./naming.ts";
 
 // 反映のパイプラインのスタック。取る → 準備 → 反映 を CodePipeline で直に組む。人の承認の段は持たない（持ち主の決定、2026-11-25、#164）。
@@ -215,6 +216,7 @@ export function guardConfig(stack: Stack, s: Settings, appStack: string): GuardC
       execution: policyDigest(appExecutionPolicy(input)),
       boundary: policyDigest(appPermissionsBoundary(input)),
     },
+    usersTable: usersTableIdentity(s),
   };
 }
 
@@ -387,6 +389,13 @@ export class PipelineStack extends Stack {
         actions: ["iam:GetPolicy", "iam:GetPolicyVersion"],
         resources: [guard.appArns.executionPolicy, guard.appArns.boundaryPolicy],
       }),
+    );
+    // db-users を作り直す反映の前の検査（#4 の決定 6）。反映済みのアプリのスタックのテンプレートと、db-users の行の数だけを読む
+    deployProject.addToRolePolicy(
+      new PolicyStatement({ actions: ["cloudformation:GetTemplate"], resources: [arn("cloudformation", `stack/${appStack}/*`)] }),
+    );
+    deployProject.addToRolePolicy(
+      new PolicyStatement({ actions: ["dynamodb:Scan"], resources: [arn("dynamodb", `table/${guard.usersTable.tableName}`)] }),
     );
     return deployProject;
   }

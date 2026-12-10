@@ -433,6 +433,22 @@ describe("appPermissionsBoundary", () => {
     expect(statements(doc, "Allow", action).flatMap((s) => list(s.Resource))).toEqual([`arn:aws:kms:us-west-2:${FAKE_ACCOUNT}:key/*`]);
   });
 
+  // api-fn の Cognito の管理の操作（#4）。利用者プールは名前で限れないので、この設置のタグのものだけに許す
+  it.each(["cognito-idp:AdminGetUser", "cognito-idp:AdminUserGlobalSignOut", "cognito-idp:AdminDeleteUser"])(
+    "%s は、この設置のタグの利用者プールだけに許す",
+    (action) => {
+      const pool = `arn:aws:cognito-idp:us-west-2:${FAKE_ACCOUNT}:userpool/us-west-2_EXAMPLE`;
+      expect(allows(doc, action, pool, tagsOf("ResourceTag", "acme", "test"))).toBe(true);
+      expect(allows(doc, action, pool, tagsOf("ResourceTag", "other", "test"))).toBe(false);
+      expect(allows(doc, action, pool, tagsOf("ResourceTag", "acme", "prod"))).toBe(false);
+      expect(allows(doc, action, pool, {})).toBe(false);
+    },
+  );
+
+  it.each(["cognito-idp:AdminCreateUser", "cognito-idp:AdminSetUserPassword", "cognito-idp:DeleteUserPool"])("利用者プールの %s を許さない", (action) => {
+    expect(statements(doc, "Allow", action)).toEqual([]);
+  });
+
   it.each(["kms:CreateKey", "kms:PutKeyPolicy", "kms:ScheduleKeyDeletion", "kms:Decrypt"])("鍵の %s を許さない", (action) => {
     expect(statements(doc, "Allow", action)).toEqual([]);
   });

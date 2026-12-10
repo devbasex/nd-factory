@@ -34,6 +34,12 @@ describe("checkAssembly", () => {
     expect(checked.requiredBootstrapVersion).toBeGreaterThanOrEqual(6);
   });
 
+  it("検査の設定の usersTable は、実際のアプリのスタックの合成の db-users の表の論理 ID と名前を指す", () => {
+    const table = appTemplate().Resources[GUARD.usersTable.logicalId];
+    expect(table?.Type).toBe("AWS::DynamoDB::GlobalTable");
+    expect(table?.Properties?.TableName).toBe(GUARD.usersTable.tableName);
+  });
+
   const manifest = (mutate: (m: Manifest) => void) => () => mutated<Manifest>("manifest.json", mutate);
   const assets = (mutate: (a: Assets, dir: string) => void) => () => mutated<Assets>("acme-test-app.assets.json", mutate);
 
