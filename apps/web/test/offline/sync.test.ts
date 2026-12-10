@@ -426,6 +426,42 @@ describe("画面の読み出しの入口", () => {
     t.db.close();
   });
 
+  // #449。token の取り直しがログインの行を暗号化し直すと、写しの書き込みは別の書き込みと重なって確定できない。
+  // 古い応答と同じに退けると、写しも表示も無いまま画面が読み込み中で残る
+  it("写しの書き込みがログインの行の暗号化し直しと重なっても、書き直して写しを置き、表示する", async () => {
+    const t = await setup();
+    await t.sync.runOnce();
+    const ticket = (await t.sync.begin())!;
+    const prepare = t.cache.prepareReplace.bind(t.cache);
+    let resealed = 0;
+    t.cache.prepareReplace = async (...args: Parameters<typeof prepare>) => {
+      const write = await prepare(...args);
+      if (resealed++ === 0) await t.reseal();
+      return write;
+    };
+    let shown = 0;
+    expect(await t.sync.apply(ticket, sprint("s1", { name: "new" }), onProject, () => void shown++)).toBe("shown");
+    expect(resealed).toBe(2);
+    expect(shown).toBe(1);
+    expect((await t.cache.read("sprint", "s1"))?.value).toMatchObject({ name: "new" });
+    t.db.close();
+  });
+
+  it("写しの書き込みが重なり続けたら、上限で退けて写しを置かない", async () => {
+    const t = await setup();
+    await t.sync.runOnce();
+    const ticket = (await t.sync.begin())!;
+    const prepare = t.cache.prepareReplace.bind(t.cache);
+    t.cache.prepareReplace = async (...args: Parameters<typeof prepare>) => {
+      const write = await prepare(...args);
+      await t.reseal();
+      return write;
+    };
+    expect(await t.sync.apply(ticket, sprint("s1"), onProject, () => {})).toBe("dropped");
+    expect(await t.cache.read("sprint", "s1")).toBeNull();
+    t.db.close();
+  });
+
   it("後に送った読み出しが先に反映されていれば、古い応答で写しも表示も戻さない", async () => {
     const t = await setup();
     await t.sync.runOnce();

@@ -107,6 +107,10 @@ test("つながっていないとき、つながってから押す操作は押�
   await page.goto(`${DUMMY}/p/${PROJECT_A}/organizers/${ORGANIZER_ACTIVE}`);
   const end = button(page, "終える");
   await expect(end).toBeEnabled();
+  // 画面は端末のデータへ置く前に読んだ値を先に出す。写しが置かれる前に移ると、外れた画面の応答は写しに残らず、
+  // つながっていない間に戻った会話が「つながると読めます」になる。会話と見出しの写しが置かれてから移る
+  await expect.poll(() => snapshotCount(page, "organizers")).toBe(1);
+  await expect.poll(() => snapshotCount(page, "organizer-messages")).toBe(1);
   await nav("承認待ち").click();
   await expect(unread(QUESTION_A)).toBeVisible();
   await expect.poll(() => snapshotCount(page, "notices")).toBe(1);

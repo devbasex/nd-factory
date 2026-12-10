@@ -1118,6 +1118,14 @@ async function runPerProject<R extends RouteId, T>(
     });
     if (!alive()) return;
     if (result === "held") set({ ...LOADING, state: { kind: "held" } });
+    // 後に読んだ写し（そろえ方の回など）がこの応答を退けた。run の showStored と同じく、置かれた写しを出す。
+    // 写しをつなげなければ読み直す（新しい番号で送るので、同じ理由では退けられない）（#449）
+    if (result === "dropped") {
+      const stored = await storedPerProject(spec, io.device);
+      if (!alive()) return;
+      if (stored !== null) set(stored);
+      else again();
+    }
     return;
   }
   // 前のセッションの応答だけを捨てる。世代が進んでいれば run と同じく保留の表示にして確かめ直し、読み直す
