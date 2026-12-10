@@ -141,7 +141,7 @@ graph TD
 | `ANTHROPIC_API_KEY` | ホステッドの `byok` だけ | 交換で受けたチームの API キー | はい | `ndf` |
 | `CLAUDE_CODE_USE_BEDROCK` | ホステッドの `managed` だけ | 固定の値 `1`（提供元に Bedrock を選ぶ） | いいえ | `user` |
 | `AWS_REGION` | ホステッドの `managed` だけ | 推論に使うリージョン。アプリのスタックがタスクの定義に入れた値をランナーが写す | いいえ | `env.json` に無い |
-| `ANTHROPIC_BASE_URL` | 手元のマシンだけ | コンテナの中でランナーが開くエンドポイント（推論の中継への入口） | いいえ | `env.json` に無い。claude が読む名前で、NDF は読まない |
+| `ANTHROPIC_BASE_URL` | 手元のマシンだけ | コンテナの中でランナーが開く受け口（推論の中継への入口） | いいえ | `env.json` に無い。claude が読む名前で、NDF は読まない |
 | `ANTHROPIC_AUTH_TOKEN` | 手元のマシンだけ | nd ランタイムがレーンごとに作る中継の秘密の値 | はい | `user` |
 
 - `AWS_REGION` は claude が読む AWS の名前で、タスクに AWS の profile が無いため要る
