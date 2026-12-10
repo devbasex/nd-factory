@@ -171,6 +171,7 @@ docs/operations/nd-runtime-setup.md *
 | `heartbeatRequest` に足す項目 | 型 | 同上 | `sessions`（セッションファイルの `session_id`・`role`・`started_at`・`ndf_version` の並び。最大 50）・`no_organizer`（役割 `organizer` のセッションファイルが無いか）・`rejected_sessions`（`checkTranscriptPath` で読まなかったセッションファイルの件数。0 以上の整数） |
 | `LOCAL_READ_OPERATIONS` | 定数 | `packages/contracts/src/operations/local.ts` | `local_sessions.list`・`local_messages.list` |
 | マシンの行に足す列 | 型 | `rows/teams.ts` の `machineRow` | `registered_by`（利用者の ID）・`fingerprint`・`token_sha256`（使用中の値 1 つ・送った未使用の値 1 つ・ローテーション済みの値を新しい順に最大 5 つ、の組。machine.md の決定 163）・`server_nonce`・`recent_jtis`（450 個まで）・`state`（`pending`・`online`・`suspended`・`deleted`）・`suspended_at`・`suspend_reason`・`deleted_at`・`removal_kind`・`runtime_version`・`version`。名前と型は machine.md の「データ構造」の表の列を #7 と同じ名前で置く |
+| 失効処理のジョブの行 | 型 | `rows/teams.ts` の `registrantRevokeRow` と `registrantRevokeKey` | キーは `TEAM#<チーム>` / `REGISTRANT_REVOKE#<利用者>`（execution.md の「登録した人が持ち主でなくなったとき」）。列は `user_id`・`changed_at`（席を変えた時刻）・`change`（`role_changed`・`seat_deleted`）・`revoke_pending`（スパースインデックス `registrant-revoke-pending` のパーティションキー。値は定数）・終えたマシンの ID の並び。`db-teams` にスパースインデックス `registrant-revoke-pending` を足す（定期ジョブが残っている行を引くため） |
 | nd ランタイムの使う NDF の契約 | 設定値 | `packages/contracts/data/ndf-contract-use.json` | `entrypoints` に `relay` の 2 つのインタフェース（役割のフラグとセッションファイル）、`env` に `site: "local"` の行。インタフェースの ID は NDF が契約の一覧に載せる名前に合わせる（未確認: NDF のリリースで決まる） |
 
 ### 既存の部品の再利用
@@ -274,7 +275,10 @@ docs/operations/nd-runtime-setup.md *
 | `machinesListHandler` | 同上 | 新設 | `Handler` | チームのマシンを返し、状態を導き、`registered_by_me` を入れる |
 | `machinesDeleteHandler` | 同上 | 新設 | `Handler` | 呼んだ人がチームの持ち主か、そのマシンを登録した本人のときだけ、マシンの行を「登録解除」にし、`db-local` の削除待ちのフラグを同じトランザクションで作る |
 | `machineDownloadsListHandler` | 同上 | 新設 | `Handler` | 環境変数の配布物の URL・SHA-256・API の URLを返す |
-| `authenticateMachine` | `machine-auth.ts` | 新設 | `(event: HttpEvent, deps: MachineDeps) => Promise<MachineAuth>` | token と proof を `verifyDpopRequest` で照合し、`DpopPort` をマシンの行と操作の記録で満たす |
+| `authenticateMachine` | `machine-auth.ts` | 新設 | `(event: HttpEvent, deps: MachineDeps) => Promise<MachineAuth>` | token と proof を `verifyDpopRequest` で照合し、`DpopPort` をマシンの行と操作の記録で満たす。照合を通ったら、マシンの行の `registered_by` の席の行を `readRegistrantSeat` で強整合で読み、席が無ければ何も書かずに 401 `machine_deleted` を返す |
+| `readRegistrantSeat` | `rows.ts` | 新設 | `(db: Db, teamId: Id<"tem">, userId: Id<"usr">) => Promise<SeatRow \| null>` | 登録した人の席の行（`TEAM#<チーム>` / `SEAT#<利用者>`）を強整合で 1 回読む。手元の会話のモジュールの読み出しも使う |
+| `buildRegistrantRevoke` | 同上 | 新設 | `(teamId: Id<"tem">, userId: Id<"usr">, change: "role_changed" \| "seat_deleted", nowMs: number) => TransactItem` | 失効処理のジョブの行を、条件を付けずに上書きする書き込みにする（同じ鍵の行が残っていれば、未完了に戻して上書きする） |
+| `seatsUpdateHandler`・`seatsDeleteHandler` | `apps/api/src/modules/teams/seats.ts`（#4 が作る） | 変更 | 変えない | 責務を足す: 役割を持ち主からメンバーへ変える `seats.update` と、すべての `seats.delete` は、席を書き換えるトランザクションに `buildRegistrantRevoke` の 1 件を足す。新しい役割を持ち主にする `seats.update` には足さない |
 | `suspendMachine` | 同上 | 新設 | `(db: Db, key: RowKey, expectedVersion: number, nowMs: number) => Promise<boolean>` | 状態を「止めた」（理由 `token_reused`）にする条件付きの書き込み。条件に外れたら `false` |
 | `heartbeatsCreate` | `heartbeats.ts` | 新設 | `(auth: MachineAuthOk, body: unknown, deps: MachineDeps, local: LocalMachineRoutes) => Promise<MachineReply>` | 応答に `local.intervalFor` の値を入れる。照合の書き込みに、状態・版・最後のハートビートの時刻・token の差し替えを重ね、`local.writeSessions` で手元の会話の行を書く |
 | `readMachine` | `rows.ts` | 新設 | `(db: Db, teamId: Id<"tem">, machineId: Id<"mch">) => Promise<MachineRow \| null>` | マシンの行を強い整合で 1 回読む |
@@ -291,6 +295,9 @@ docs/operations/nd-runtime-setup.md *
 - 止めたキーの全チームの行（machine.md の `MACHINEKEY#`）と 409 `machine_key_retired` は #7 に残す。この課題で止まったマシンは、登録を解除し、キーを作り直して登録し直す（`init --new-key`）。同じキーで別のチームに登録し直せる隙は、#7 が入るまで残る（「未確認のまま残ること」は設計書）
 - 検証の失敗の通知は、通知の仕組み（`notices`）がまだ無いので、チームの操作の記録へ残す。通知の仕組みができた後に、そちらへ足す
 - `machines.delete` は今の api.md の `removal_kind` を受ける。`compromised` の扱いのうち止めたキーの行は #7 が足す
+- 席を外された人のマシンを、登録を解除する前から拒むため、`authenticateMachine` が登録した人の席を照合する（execution.md の「登録した人が持ち主でなくなったとき」の「席を外した後のマシンの要求」）。席の行を読むのは照合を通った要求だけで、照合で拒む要求には読みを足さない。役割だけを見て拒むことはしない。メンバーに変わった人のマシンは、手元の会話の中継を続ける（remote.md の決定 218）
+- 失効処理のジョブの行を足すのはこの課題である。#4 は、マシンの行が無いので席の操作のトランザクションを 7 件（新しい役割を持ち主にする `seats.update` は 6 件）で作り、この課題がマシンの行を作るときに 1 件を足して 8 件にする（execution.md の同じ節）。この課題は #4 が `develop` へ入った後に始めるので、`seats.ts` は既にある
+- ジョブのうち、この課題が入れるのは `seats.delete` のときの登録の解除（execution.md の表の 4 の順）だけである。レーンを失敗にする・GitHub の token を失効させる・交換用トークンを無効にする（1〜3 の順）は、レーンと一緒に #7 が足す（remote.md の決定 220）。この課題の間はレーンが無いので、1〜3 の順で扱うものは無い
 
 ### 異常系の処理
 
@@ -300,6 +307,8 @@ docs/operations/nd-runtime-setup.md *
 | `machinesDeleteHandler` | 無いマシン・すでに登録解除した | 2 回目の要求 | 行に保存した `state` | 呼び出し元へ返す | 404 `not_found` | 無し |
 | `machinesDeleteHandler` | メンバーが、ほかの人が登録したマシンを解除しようとした | 権限の外 | 席の役割と `registered_by` | 呼び出し元へ返す | 403 `role_insufficient` | 無し |
 | `authenticateMachine` | 判定テーブルの拒む行 | token・proof の誤り | `verifyDpopRequest` | 呼び出し元へ返す | 401 と理由。10 の行は `DPoP-Nonce` のヘッダに今のサーバーの nonce | 10 の行は送り直せる |
+| `authenticateMachine` | 登録した人の席が無い | 登録した人がチームの席を外された | `readRegistrantSeat` | 呼び出し元へ返す（マシンの行に何も書かない） | 401 `machine_deleted` | 登録し直すまで再実行できない。失効処理のジョブが後で登録を解除する |
+| `seatsUpdateHandler`・`seatsDeleteHandler`（足す分） | 失効処理のジョブの行を足したトランザクションが条件に外れる | 並んだ席の変更 | #4 の条件の外れ | #4 の扱いのまま（呼び直すか 409） | #4 のとおり | 行は席の変更と一緒にしか書かれないので、席だけが変わって行が無い状態は起きない |
 | `createMachineHandler` | 本文が JSON でない・形が違う | 不正な送信 | 形の検査（照合の後） | 呼び出し元へ返す | 400 | nd ランタイムは送り直さず、ログに種類だけを書く |
 | `createMachineHandler` | 知らない経路・POST でない | 誤った要求 | 経路の表 | 呼び出し元へ返す | 404・405 | 無し |
 | `commitMachineRequest` | 条件に外れる | 同じマシンの別の要求が先に書いた | DynamoDB の条件 | 呼び出し元へ返す | 409 `token_conflict`（machine.md の決定 163） | nd ランタイムは待ってから同じ token で送り直す |
@@ -312,6 +321,7 @@ docs/operations/nd-runtime-setup.md *
 | --- | --- | --- | --- |
 | 同じマシンの 2 つの要求 | マシンの行 | `commitMachineRequest` の版と token の組の条件 | 負けた側は 409 `token_conflict`。nd ランタイムは 1 本ずつ送るので、正規の動きでは起きない |
 | nd ランタイムのリクエストと `machines.delete` | マシンの行 | 登録解除の書き込みも版を条件にする | 登録を解除した後の要求は 2 の行で 401 |
+| nd ランタイムのリクエストと `seats.delete` | 登録した人の席の行 | 取らない。席を読んでから書く形なので、席の削除と並んだ 1 件は通りうる（execution.md の同じ節が許す幅） | 席の削除が確定した後の要求は 401 `machine_deleted` |
 
 ### ログと記録の出力
 
@@ -341,7 +351,8 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | `machinesCreateHandler` | 登録待ちの行ができ、`registered_by` が呼んだ人で、token が `machineToken` に合う。メンバーが呼んでも同じ | 冪等のキーの 2 回目は token が `null` | 委任からは 403 `human_only` |
 | `machinesListHandler` | `registered_by_me` が登録した人だけで真 | 要求の検証を通った最後のハートビートから 600 秒ちょうどは `online`、601 秒で `offline`（remote.md の「マシンの状態」） | 登録した人の利用者の ID を返さない |
 | `machinesDeleteHandler` | 登録を解除した後に削除待ちのフラグが立つ。メンバーは自分が登録したマシンを解除できる | — | 2 回目は 404。メンバーがほかの人のマシンを解除すると 403 `role_insufficient` |
-| `authenticateMachine` | 正しい proof で通る | — | ローテーション済みの token と正しい proof で「止めた」になり、次のリクエストが 401 `machine_suspended` |
+| `authenticateMachine` | 正しい proof で通る。登録した人をメンバーへ変えた後も通る | — | ローテーション済みの token と正しい proof で「止めた」になり、次のリクエストが 401 `machine_suspended`。登録した人の席を消した後は、正しい token と proof でも 401 `machine_deleted` で、マシンの行も手元の会話の行も変わらない |
+| `seatsUpdateHandler`・`seatsDeleteHandler`（足す分。#4 の `apps/api/test/modules/teams.test.ts`） | 持ち主からメンバーへの変更と席の削除で、失効処理のジョブの行が席の変更と同じトランザクションで書かれ、件数が 8 件 | 新しい役割を持ち主にする変更は行を書かず 6 件。行が残っているときの 2 回目の変更は、行を未完了に戻して上書きする | トランザクションが条件に外れたら、席も行も変わらない |
 | `heartbeatsCreate` | 登録待ちから `online` へ移り、サーバーの nonce と差し替えた token を返し、手元の会話の行ができる | 最初のハートビートで本文の公開鍵とフィンガープリントが合う | フィンガープリントが違えば 401 `dpop_invalid` |
 
 ## 手元の会話のモジュール
@@ -357,9 +368,9 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | `createLocalHandlers` | `apps/api/src/modules/local/index.ts` | 新設 | `(deps: LocalDeps) => Readonly<Record<string, Handler>>` | 2 操作のハンドラーの表を組む |
 | `createLocalMachineRoutes` | 同上 | 新設 | `(deps: LocalDeps) => LocalMachineRoutes` | 手元のマシンのモジュールが照合の後に呼ぶ `messagesCreate`・`uploadsCreate`・`writeSessions`・`intervalFor`（`requestIntervalOf` に登録した人の ID と今の時刻を渡す）をまとめて返す。手元のマシンのモジュールは、どのルートの 2xx の応答にも、`intervalFor` が返した `request_interval_seconds` を入れる |
 | `localTargetOf` | 同上 | 新設 | `(op: OperationDef) => Target \| null` | 2 操作の対象を `{ kind: "none" }` にする |
-| `localReadAllowed` | `visibility.ts` | 新設 | `(principal: Principal, registeredBy: Id<"usr">) => boolean` | 主体がそのマシンの会話を読めるかを、主体の種類ごとに決める（I30） |
-| `localSessionsListHandler` | `reads.ts` | 新設 | `Handler` | 読めるマシンの手元の会話を返す。主体が人のログインなら `touchReadMark` を呼ぶ |
-| `localMessagesListHandler` | 同上 | 新設 | `Handler` | カーソルの次から新しい方へ最大 50 チャンクを返す。主体が人のログインなら `touchReadMark` を呼ぶ |
+| `localReadAllowed` | `visibility.ts` | 新設 | `(principal: Principal, registeredBy: Id<"usr">, registrantSeated: boolean) => boolean` | 主体がそのマシンの会話を読めるかを、主体の種類ごとに決める（I30）。登録した人がそのチームの席を持たなければ、どの主体も読めない |
+| `localSessionsListHandler` | `reads.ts` | 新設 | `Handler` | 読めるマシンの手元の会話を返す。マシンごとに、登録した人の席の行を `readRegistrantSeat` で強整合で読み、`localReadAllowed` へ渡す。主体が人のログインなら `touchReadMark` を呼ぶ |
+| `localMessagesListHandler` | 同上 | 新設 | `Handler` | 登録した人の席の行を `readRegistrantSeat` で強整合で読んで `localReadAllowed` へ渡し、読めればカーソルの次から新しい方へ最大 50 チャンクを返す。主体が人のログインなら `touchReadMark` を呼ぶ |
 | `touchReadMark` | 同上 | 新設 | `(db: Db, userId: Id<"usr">, nowMs: number) => Promise<void>` | 最終閲覧時刻の行を、保存した時刻が 10 秒より古いか行が無いときだけ今の時刻で上書きする（条件付き書き込み、TTL は 1 日）。条件に外れた書き込みと書き込みの障害は投げずにログの debug・warn に残す |
 | `bodyOf` | 同上 | 新設 | `(chunk: ChunkRow, s3: BodyStore) => Promise<{ body: string } \| { body_url: string }>` | 256 KB までなら本文を UTF-8 の文で、それより大きければ 5 分の署名つき GET の URL を返す |
 | `messagesCreate` | `accept.ts` | 新設 | `(auth: MachineAuthOk, body: unknown, deps: LocalDeps) => Promise<MachineReply>` | メタデータを確かめ、次のオフセットと照合し、`placeChunk` で本文を置き、インデックスと位置を 1 回で書く |
@@ -381,6 +392,7 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 
 - 本文を S3 に置いてからインデックスを書く。インデックスの書き込みが条件に外れたとき（別の要求が先に進めた）、置いた本文は使われず、30 日のライフサイクルで消える
 - `role` が `organizer` でないメタデータは、この課題では 400 にする（conductor の会話は #402）
+- 読み出しでも登録した人の席を照合する。2 つの読み出しの対象は `{ kind: "none" }` なので、今の認可はチームの席を照合しない。照合しないと、チームから外された人が、自分で登録したマシンの会話を、登録が解除されるまで読み続けられる（execution.md の「登録した人が持ち主でなくなったとき」）。マシンの行の `registered_by` と主体を比べるだけでは、この場合を拒めない
 - `local_messages.list` の `next_cursor` は、50 チャンクを返したときか、応答の大きさで切ったときだけ最後の連番を入れ、ほかは `null` にする
 
 ### 異常系の処理
@@ -403,6 +415,7 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 
 | 関数 | 条件の組み合わせ | 結果 |
 | --- | --- | --- |
+| `localReadAllowed` | 登録した人がそのチームの席を持たない（`registrantSeated` が偽） | どの主体も読めない |
 | `localReadAllowed` | 人のログインで、利用者の ID が登録した人 | 読める |
 | `localReadAllowed` | ふつうの委任で、委任した人が登録した人で、フラグ `localMachines`（委任の行の列 `scope_local_machines` を、認証が主体へ写したもの）が立つ | 読める |
 | `localReadAllowed` | ふつうの委任で、フラグが立たない | 読めない |
@@ -475,10 +488,10 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
-| `localReadAllowed` | 登録した人本人のログイン・フラグ `localMachines` の立つふつうの委任が読める | — | 同じチームのほかの人・フラグの無い委任・オーガナイザー専用の委任が読めない |
+| `localReadAllowed` | 登録した人本人のログイン・フラグ `localMachines` の立つふつうの委任が読める。登録した人をメンバーへ変えた後も読める | — | 同じチームのほかの人・フラグの無い委任・オーガナイザー専用の委任が読めない。登録した人の席が無ければ、本人のログインとその人の委任も読めない |
 | `requestReject`（`packages/core/test/authorize.test.ts`） | プロジェクトの並びが空でフラグの立つ委任が 2 つの読み出しを呼べる | プロジェクトの並びが 1 件以上ある委任は今のとおり | 操作の表のほかの全操作を表から並べて呼ぶと、どれも 403 か 404 |
 | `touchReadMark`・`requestIntervalOf` | 本人のログイン（委任でない）の読み出しの後、`requestIntervalOf` が 2 を返す | 読んでから 30 秒ちょうどは 2、31 秒で 15。10 秒以内の 2 回目は書かない | 委任の読み出しでは書かない。書き込みの障害で読み出しの応答が変わらない。読み取りの障害で 15 |
-| `localMessagesListHandler` | 連番の順に出る。本文が受けたバイト列と同じ | 50 チャンクちょうどで `next_cursor` が入る。256 KB ちょうどは `body`、超えると `body_url`。4 MB で切る | 登録を解除したマシンは 404 |
+| `localMessagesListHandler` | 連番の順に出る。本文が受けたバイト列と同じ | 50 チャンクちょうどで `next_cursor` が入る。256 KB ちょうどは `body`、超えると `body_url`。4 MB で切る | 登録を解除したマシンは 404。登録した人の席を消した後は、登録を解除する前でも 404 |
 | `messagesCreate` | チャンクが保存され、次のオフセットが進む。保存した本文が送ったバイト列と同じ（秘密の形の文字列・ツールの結果を含む見本で） | 同じチャンクの 2 回目が `duplicate`。重なったチャンクが `trimmed` で、重なりの無い残りだけが置かれる。会話ログが変わると 0 から受ける。33 個目の ID で最も古い ID が落ち、新しい ID が受けられる。落とした ID の続き（`offset` > 0）が 409 にならずに受けられる | 「欠落範囲」のマーカーで本文の無いインデックスができ位置が進む。位置が後なら 409 `offset_gap`。長さか SHA-256 の違いで 400。conductor のメタデータで 400。インデックスに本文から作った値が無い |
 | `uploadsCreate` | 署名つき URL が大きさと SHA-256 を条件に持つ | — | 1 MB 以下のチャンクでは拒む |
 
@@ -486,7 +499,7 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 
 満たす決定: 決定 7、設計書の非機能の運用・保守性の行
 
-分け方の理由: 起点（`createScheduledHandler`）と仕事（`purgeRetiredMachines`）を分け、後の課題が同じ関数へ仕事を足すときは起点の仕事の並びに 1 行を足すだけにする。1 つのマシンの分を消す処理（`purgeMachine`）を分けるのは、途中で失敗したマシンだけを次の回へ残すためである。
+分け方の理由: 起点（`createScheduledHandler`）と仕事（`purgeRetiredMachines`・`revokeRegistrants`）を分け、後の課題が同じ関数へ仕事を足すときは起点の仕事の並びに 1 行を足すだけにする。1 つのマシンの分を消す処理（`purgeMachine`）を分けるのは、途中で失敗したマシンだけを次の回へ残すためである。
 
 ### 関数の仕様
 
@@ -494,6 +507,8 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | --- | --- | --- | --- | --- |
 | `createScheduledHandler` | `apps/api/src/entries/scheduled-fn.ts` | 新設 | `(deps: ScheduledDeps) => (event: unknown, context: Context) => Promise<void>` | 仕事の並びを順に呼び、1 つの仕事の失敗でほかの仕事を止めない |
 | `purgeRetiredMachines` | 同上 | 新設 | `(deps: ScheduledDeps) => Promise<PurgeReport>` | インデックス `purge-pending` でフラグの立つマシンを引き、1 つずつ `purgeMachine` を呼び、24 時間を超えて残る件数を数える |
+| `revokeRegistrants` | 同上 | 新設 | `(deps: ScheduledDeps) => Promise<RevokeReport>` | インデックス `registrant-revoke-pending` で失効処理のジョブの行を引き、1 行ずつ `revokeRegistrant` を呼ぶ。仕事の並びで `purgeRetiredMachines` より前に置き、同じ回で解除したマシンの分を消し始める |
+| `revokeRegistrant` | 同上 | 新設 | `(deps: ScheduledDeps, row: RegistrantRevokeRow) => Promise<"done" \| "partial" \| "superseded">` | `change` が `seat_deleted` なら、チームのマシンの行のうち `registered_by` がその人で、`changed_at` より前に登録したものを、`buildRetire`（理由 `no_longer_used`）で 1 台ずつ登録解除にし、終えたマシンの ID を行に書く。`role_changed` なら、この課題ではすることが無い。すべて終えたら行を消す。行への書き込みと削除は、読んだ `changed_at` が行に残っていることを条件にする |
 | `purgeMachine` | 同上 | 新設 | `(deps: ScheduledDeps, machineId: Id<"mch">, remainingMs: () => number) => Promise<"done" \| "partial">` | S3 の接頭辞 `<マシン>/` のオブジェクトを 1,000 件ずつ消し、パーティション `MACHINE#<マシン>` のフラグを除く行を 25 件ずつ消し、残りが無ければフラグを消す |
 
 - `purgeMachine`
@@ -501,6 +516,8 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
   - 副作用: S3 のオブジェクトと `db-local` の行を消す
 
 マシンの行（`db-teams`）は消さない。machine.md のとおり登録を解除した後も残す。
+
+失効処理のジョブは、execution.md では実行の制御が席の変更の直後に打つ。この課題の間は実行の制御が無いので、定期ジョブ（10 分ごと）が打つ。登録を解除するまで最大 10 分と処理の時間が掛かるが、その間も、席を外された人のマシンの要求は `authenticateMachine` が 401 で拒み、会話の読み出しは `localReadAllowed` が拒む。#7 は、レーンを失敗にする・GitHub の token を失効させる・交換用トークンを無効にする順（execution.md の表の 1〜3）を `revokeRegistrant` に足し、席の変更の直後に打つ起点を足す。
 
 ### 異常系の処理
 
@@ -515,6 +532,7 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 
 | 同時に走りうる処理 | 共有する資源 | 排他の取り方 | 冪等性と中断からの再開 |
 | --- | --- | --- | --- |
+| 失効処理のジョブと、次の席の変更 | 失効処理のジョブの行 | 書き込みと削除に、読んだ `changed_at` が残っていることの条件を掛ける | 外れたら `"superseded"` を返して何も書かない。上書きされた行は次の回に最初から打ち直す。すでに登録解除にしたマシンは `buildRetire` の版の条件で 2 回目を書かない |
 | 前の回が終わる前の次の回 | 同じマシンの行とオブジェクト | 取らない。消す処理は何度行っても同じ結果になる | フラグは残りが無いときだけ消すので、消し残らない |
 | 削除処理と nd ランタイムのリクエスト | 登録を解除したマシンの行 | 登録を解除したマシンの要求は 2 の行で 401 になり、何も書かない | 無し |
 
@@ -523,6 +541,7 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | 関数 | 出すもの | レベルまたは書き先 | 出さないもの |
 | --- | --- | --- | --- |
 | `purgeRetiredMachines` | 引いたマシンの数・消し終えた数・残した数・24 時間を超えた数 | ログの info。24 時間を超えた数が 1 以上なら error | マシンの名前・利用者の ID・本文 |
+| `revokeRegistrant` | 引いた行の数・登録を解除したマシンの ID・上書きされて止めた数 | ログの info | 利用者の ID・マシンの名前 |
 
 ### 既存の部品の再利用
 
@@ -538,6 +557,7 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
+| `revokeRegistrant` | `seat_deleted` の行で、その人が登録したマシンだけが登録解除になり、削除待ちのフラグが立ち、行が消える。`role_changed` の行は何もせずに消える | 席を変えた時刻ちょうどに登録したマシンは対象にしない | 途中の障害で終えたマシンだけが行に残り、次の回は残りから続ける。途中で行が上書きされたら何も書かずに `"superseded"` |
 | `purgeMachine` | 会話・インデックス・S3 のオブジェクトが消え、フラグが消える | 行が 0 件。25 件ちょうど。オブジェクトが 1,000 件ちょうど | 途中の障害でフラグが残り、次の呼び出しで残りが消える |
 | `purgeRetiredMachines` | フラグの立つマシンだけを消す | 登録を解除してから 24 時間ちょうどは error を出さない | 24 時間を超えた件数が error に出る |
 | `createScheduledHandler` | 仕事を順に呼ぶ | — | 仕事が投げても関数は正常に終わる |
@@ -657,7 +677,7 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
 | `setupPlan` | Linux と macOS で、OS ユーザー・グループ・2770 のディレクトリ・0700 の状態ディレクトリ・常駐サービスの設定が並ぶ | 完了済みのステップを飛ばす | 対応しない OS で投げる |
-| `aclCommands` | Linux は `setfacl`、macOS は `chmod +a` で、ホームと `~/.claude` には通るだけの権限（x）、`~/.claude/projects/` の下には読む権限（r・x）と後から作られるファイルに継ぐ既定の ACL | `revoke` で登録を解除するコマンド | `~/.claude` の全体や書く権限を与えるコマンドを並べない |
+| `aclCommands` | Linux は `setfacl`、macOS は `chmod +a` で、ホームと `~/.claude` には通るだけの権限（x）、`~/.claude/projects/` の下には読む権限（r・x）と後から作られるファイルに継ぐ既定の ACL | `revoke` で ACL を外すコマンド | `~/.claude` の全体や書く権限を与えるコマンドを並べない |
 | `writeState` | 書いたファイルが 0600 | — | 書けない場所で投げる |
 | `acquireLock` | 取れて解ける | プロセスの無い古いロックを取り直す | 動いているプロセスのロックで投げる |
 | `initCommand` | フィンガープリントを出す | `--new-key` で作り直す | 2 回目は終了コード 1 |

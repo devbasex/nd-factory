@@ -59,7 +59,7 @@
         "packages/contracts/generated/dummy/local_sessions.list.json",
         "packages/contracts/generated/dummy/local_messages.list.json"
       ],
-      "lines": 480,
+      "lines": 510,
       "criteria": [],
       "after": []
     },
@@ -109,10 +109,12 @@
         "apps/api/src/modules/machines/index.ts",
         "apps/api/src/modules/machines/registry.ts",
         "apps/api/src/modules/machines/rows.ts",
+        "apps/api/src/modules/teams/seats.ts",
         "apps/api/src/entries/api-fn.ts",
-        "apps/api/test/modules/machines.test.ts"
+        "apps/api/test/modules/machines.test.ts",
+        "apps/api/test/modules/teams.test.ts"
       ],
-      "lines": 450,
+      "lines": 510,
       "criteria": [
         "399:1"
       ],
@@ -133,7 +135,7 @@
         "apps/api/package.json",
         "package-lock.json"
       ],
-      "lines": 420,
+      "lines": 440,
       "criteria": [
         "399:4",
         "399:5"
@@ -157,7 +159,7 @@
         "apps/api/src/entries/api-fn.ts",
         "apps/api/test/modules/machines.test.ts"
       ],
-      "lines": 480,
+      "lines": 510,
       "criteria": [
         "399:1",
         "399:6"
@@ -193,10 +195,11 @@
         "apps/api/src/entries/scheduled-fn.ts",
         "apps/api/test/scheduled-fn.test.ts"
       ],
-      "lines": 280,
+      "lines": 400,
       "criteria": [],
       "after": [
-        "T3"
+        "T3",
+        "T6"
       ]
     },
     {
@@ -483,6 +486,10 @@
         {
           "unit": "形の正本",
           "reason": "テーブル `local` のインデックス purge-pending と行のキーを使う"
+        },
+        {
+          "unit": "マシンの登録と登録解除",
+          "reason": "失効処理のジョブがマシンの行を buildRetire で登録解除にし、同じ machines/rows.ts の部品を使う"
         }
       ]
     },
