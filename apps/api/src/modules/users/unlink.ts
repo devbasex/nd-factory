@@ -4,7 +4,7 @@ import type { LeaseKind, UnlinkRead } from "./writes.ts";
 // ログインの連携の解除（logins.delete。データの文書の「ログインの連携を解除する」の (1)〜(5)）。
 // ここは (1) 書く前の照合（planUnlink）と (3) Cognito の 3 回の呼び出し（deleteCognitoUser）。予約と確定の書き込みは writes.ts が組む
 
-export type UnlinkRejectReason = "version_mismatch" | "state_mismatch" | "last_login" | "login_delete_in_progress";
+type UnlinkRejectReason = "version_mismatch" | "state_mismatch" | "last_login" | "login_delete_in_progress";
 
 export type UnlinkPlan =
   | { readonly kind: "reject"; readonly reason: UnlinkRejectReason }
