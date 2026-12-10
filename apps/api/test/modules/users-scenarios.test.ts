@@ -142,13 +142,16 @@ function fakePool(logins: readonly LoginSpec[]) {
 // 認証は JWT の形の token だけを Cognito の照らしへ回すため、3 つの区切りの形にする
 const tokenOf = (l: LoginSpec): string => `eyJhbGciOiJSUzI1NiJ9.${Buffer.from(l.username).toString("base64url")}.c2ln`;
 
-function world() {
+function world(logins: readonly LoginSpec[] = [X, Y]) {
   const table = fakeTable();
-  const pool = fakePool([X, Y]);
+  const pool = fakePool(logins);
+  // 振り分け・ハンドラー・照合が書いたログの行
+  const lines: string[] = [];
+  const log = createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, (line) => lines.push(line));
   const run = { ms: T0 };
   const clock = createClock(() => run.ms);
   const claims = new Map<string, CognitoClaims>(
-    [X, Y].map((l) => [
+    logins.map((l) => [
       tokenOf(l),
       {
         sub: l.sub,
@@ -189,7 +192,7 @@ function world() {
   // つなぐ流れの交換は、認可コード「code-<username>」をそのログインの token に替える
   const link: UserModuleDeps["link"] = {
     exchange: async ({ code }) => {
-      const login = [X, Y].find((l) => code === `code-${l.username}`);
+      const login = logins.find((l) => code === `code-${l.username}`);
       return login === undefined ? { ok: false } : { ok: true, accessToken: tokenOf(login) };
     },
     verify: (accessToken, expected) =>
@@ -197,6 +200,7 @@ function world() {
         ...auth,
         db: table.db,
         seatsOf: scope.seatsOf,
+        log,
       }),
   };
   const deps: DispatchDeps = {
@@ -206,12 +210,13 @@ function world() {
       clock,
       config: CONFIG,
       link,
+      log,
     }),
     scope,
     auth,
     db: table.db,
     clock,
-    log: createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, (line) => process.env["SCENARIO_LOG"] && process.stderr.write(line + "\n")),
+    log,
   };
   const call = (session: LoginSpec, operation: string, item: unknown): Promise<DispatchResult> =>
     dispatch(
@@ -235,6 +240,7 @@ function world() {
     table,
     pool,
     run,
+    lines,
     first,
     setAfterAuthRead: (hook: () => Promise<void>) => (afterAuthRead = hook),
   };
@@ -488,5 +494,76 @@ describe("チームの操作の認可の配線", () => {
       item: { team_id: teamId, name: "acme" },
     });
     expect(await w.first(Y, "teams.get", { team_id: teamId })).toEqual(refused(404, "not_found"));
+  });
+});
+
+describe("18 の操作の記録とログ（条件 49）", () => {
+  // Z は GitHub の 3 つ目のログイン。X の利用者がつなぐ
+  const Z: LoginSpec = { idp: "github", subject: "acme-github-2", sub: "acme-sub-z", username: "github_acme-sub-z", email: "lab@example.com", authTime: T0_SEC };
+
+  it("どの操作を呼んでも、だれが・いつ・どの経路で・何をしたかの記録が 1 行残り、token・認可コード・Cognito の sub と username・メールアドレスは記録にもログにも誤りの本文にも出ない", async () => {
+    const w = world([X, Y, Z]);
+    const called: string[] = [];
+    const failures: unknown[] = [];
+    // 1 つの要求を送り、記録の行が 1 行だけ増えたことを確かめて結果を返す
+    // 1 つの要求を送り、その要求の記録（要約の行がちょうど 1 行。書いたアイテムの行は同じ記録の ID を持つ）が残ることを確かめて結果を返す
+    const send = async (session: LoginSpec, operation: string, item: unknown): Promise<{ ok: true; item: Record<string, unknown> }> => {
+      const seen = new Set(w.table.rows("audit").map((row) => JSON.stringify(row)));
+      const result = await w.first(session, operation, item);
+      const added = w.table.rows("audit").filter((row) => !seen.has(JSON.stringify(row)));
+      const summaries = added.filter((row) => row["item_index"] === undefined);
+      expect([operation, summaries.length, new Set(added.map((row) => row["audit_id"])).size]).toEqual([operation, 1, 1]);
+      // だれが・いつ・どの経路で・何をしたか
+      expect(summaries[0]).toMatchObject({ operation, channel: "screen", actor: { kind: "human" } });
+      expect(summaries[0]?.["at"]).toMatch(/Z$/);
+      called.push(operation);
+      if ((result as { ok?: unknown }).ok !== true) failures.push(result);
+      return result as { ok: true; item: Record<string, unknown> };
+    };
+    const seatIndex = () =>
+      w.table.setIndex(
+        "teams",
+        "user-seats",
+        w.table.rows("teams").filter((row) => String(row["sk"]).startsWith("SEAT#")),
+      );
+
+    await send(X, "sessions.create", { idempotency_key: key(1) });
+    const y = await send(Y, "sessions.create", { idempotency_key: key(2) });
+    const self = await send(X, "users.get", {});
+    await send(X, "users.update", { display_name: "acme", locale: "ja", time_zone: "Asia/Tokyo", version: self.item["version"] });
+    const started = await send(X, "login_links.create", { idp: "github", idempotency_key: key(3) });
+    const state = started.item["link_id"];
+    await send(X, "logins.create", { state, code: `code-${Z.username}`, idempotency_key: key(4) });
+    await send(X, "logins.create", { state, confirm: true, idempotency_key: key(5) });
+    const team = await send(X, "teams.create", { name: "acme", idempotency_key: key(6) });
+    const teamId = team.item["team_id"];
+    seatIndex();
+    await send(X, "teams.list", {});
+    const got = await send(X, "teams.get", { team_id: teamId });
+    await send(X, "teams.update", { team_id: teamId, name: "acme-lab", version: got.item["version"] });
+    const invited = await send(X, "invitations.create", { team_id: teamId, email: Y.email, role: "member", idempotency_key: key(7) });
+    await send(X, "invitations.list", { team_id: teamId });
+    await send(Y, "invitations.accept", { invitation_id: invited.item["invitation_id"], team_id: teamId, idempotency_key: key(8) });
+    seatIndex();
+    const seats = await send(X, "seats.list", { team_id: teamId });
+    const seatOf = () => (seats as unknown as { items: { user_id: string; version: number }[] }).items.find((s) => s.user_id === y.item["user_id"]);
+    await send(X, "seats.update", { team_id: teamId, user_id: y.item["user_id"], version: seatOf()?.version, role: "owner" });
+    await send(X, "seats.delete", { team_id: teamId, user_id: y.item["user_id"], version: (seatOf()?.version ?? 0) + 1 });
+    // 受け済みの招待の取り下げは 409 invitation_accepted（誤りの本文に値を出さないことを確かめる）
+    expect(await send(X, "invitations.delete", { team_id: teamId, invitation_id: invited.item["invitation_id"] })).toEqual(refused(409, "invitation_accepted"));
+    const logins = (await w.first(X, "users.get", {})) as { item: { logins: { idp: string; subject: string; bound_auth_time: string }[] } };
+    const zLogin = logins.item.logins.find((l) => l.subject === Z.subject);
+    await send(X, "logins.delete", { idp: "github", subject: Z.subject, bound_auth_time: zLogin?.bound_auth_time, idempotency_key: key(9) });
+    await send(X, "sessions.delete", {});
+
+    expect([...new Set(called)].sort()).toEqual(
+      OPERATIONS.filter((op) => op.owner === "#4")
+        .map((op) => op.name)
+        .sort(),
+    );
+    expect(failures).toEqual([refused(409, "invitation_accepted")]);
+    const secrets = [...[X, Y, Z].flatMap((l) => [tokenOf(l), l.sub, l.username, l.email, `code-${l.username}`])];
+    const outputs = [...w.lines, JSON.stringify(w.table.rows("audit")), JSON.stringify(failures)];
+    expect(secrets.filter((secret) => outputs.some((text) => text.includes(secret)))).toEqual([]);
   });
 });

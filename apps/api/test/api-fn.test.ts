@@ -1,5 +1,7 @@
-import { defineOperation, okItem } from "@nd-factory/contracts/operation";
+import { readFileSync } from "node:fs";
+import { defineOperation, isPending, okItem } from "@nd-factory/contracts/operation";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
+import mcpToolsData from "../../../packages/contracts/generated/mcp-tools.json" with { type: "json" };
 import routesData from "@nd-factory/contracts/generated/routes.json" with { type: "json" };
 import type { AuthSetup, Principal } from "@nd-factory/core/auth";
 import type { ScopeReader } from "@nd-factory/core/authorize";
@@ -212,6 +214,22 @@ describe("defaultApiDeps", () => {
     const deps = defaultApiDeps(env, new FakeStore().asClient());
     expect(Object.keys(deps.handlers).sort()).toEqual([...SIGNIN_TEAM_OPERATIONS].sort());
     expect(deps.operations).toBe(OPERATIONS);
+  });
+
+  it("18 の操作は、形が決まり、経路・MCP のツール（人だけの操作は対になる読み出しのツール）・画面の表にそろう（条件 37・I14）", () => {
+    const tools = new Set((mcpToolsData as readonly { name: string }[]).map((t) => t.name));
+    const screens = readFileSync(new URL("../../../docs/design/screens.md", import.meta.url), "utf8");
+    const screenOps = new Set([...screens.matchAll(/^\| R\d+ `[^`]+` \|.*$/gm)].flatMap((m) => [...m[0].matchAll(/`([a-z_]+\.[a-z_]+)`/g)].map((o) => o[1])));
+    const gaps = OPERATIONS.filter((op) => op.owner === "#4").flatMap((op) => {
+      const out: string[] = [];
+      if (isPending(op.item) || isPending(op.result)) out.push(`${op.name}: 形が未定`);
+      if (!ROUTES.some((r) => r.operation === op.name)) out.push(`${op.name}: 経路が無い`);
+      const tool = op.humanOnly === "always" ? op.mcpRead : op.name;
+      if (tool === null || !tools.has(tool)) out.push(`${op.name}: MCP のツールが無い`);
+      if (!screenOps.has(op.name)) out.push(`${op.name}: 画面の表に無い`);
+      return out;
+    });
+    expect(gaps).toEqual([]);
   });
 
   it("環境変数が足りなくても、ハンドラーの表の鍵は 18 の操作のまま", () => {
