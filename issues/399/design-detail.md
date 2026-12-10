@@ -165,7 +165,7 @@ docs/operations/nd-runtime-setup.md *
 
 表の `F18`・`F27` は remote.md の機能の番号である（F18: 手元のマシンを登録し、登録解除する。F27: 手元の会話をマシンごとに読む）。`machines.*` の 3 つは、どれも呼んだ人（`machines.list` を委任から呼んだときは委任した人）のマシンだけを対象にし（対象の種類は `{ kind: "none" }`）、ほかの人のマシンは 404 `not_found` にする。チームの持ち主だけに許す指定（`OWNER_ONLY`）は外す。
 
-エラー応答の理由のコードとして、`machine.local_messages.create` に 409 `offset_gap`（本文に `expected_offset`）と 409 `log_changed`（本文に `expected_offset`）を足す。404 `not_found` と 403 `human_only` は、ほかの操作と共通の理由のコードを使う。`machines.create` の 409 `machine_key_retired` は machine.md のとおり #7 が全マシンの止めたキーの行と共に足す（この課題は止めたキーの行を作らない。下の「手元のマシンのモジュール」）。
+`machine.local_messages.create` の応答のチャンクごとの結果として、`offset_gap`（`expected_offset` を添える）と `log_changed`（`expected_offset` を添える）を足す。この 2 つは要求の全体を 409 にせず、200 の応答の中のそのチャンクの結果として返す。404 `not_found` と 403 `human_only` は、ほかの操作と共通の理由のコードを使う。`machines.create` の 409 `machine_key_retired` は machine.md のとおり #7 が全マシンの止めたキーの行と共に足す（この課題は止めたキーの行を作らない。下の「手元のマシンのモジュール」）。
 
 ### 異常系の処理
 
@@ -407,7 +407,7 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | `wakeMachines` | `wake.ts` | 新設 | `(deps: LocalDeps, ownerId: Id<"usr">) => Promise<number>` | 持ち主のパーティションの `CONNECTION#` の行を問い合わせ、接続ごとに `{"type":"wake"}` を送る。410（接続が無い）が返った接続の行は、接続 ID を条件に消す。送った数を返し、障害は投げずにログに残す |
 | `readSession` | `rows.ts` | 新設 | `(db: Db, machineId: Id<"mch">, containerId: string, sessionId: string) => Promise<LocalSessionRow \| null>` | 手元の会話の行を強整合で読む |
 | `readTail` | 同上 | 新設 | `(db: Db, machineId: Id<"mch">, containerId: string, sessionId: string, fileId: string, nowMs: number) => Promise<TailRow \| null>` | その会話ログの ID の末尾の行を強整合で読む。TTL を過ぎてまだ消えていない行は `null` として返す |
-| `buildAccept` | 同上 | 新設 | `(machineId: Id<"mch">, session: LocalSessionRow \| null, tail: TailRow \| null, envelope: ChunkEnvelope, body: Uint8Array \| null, nowMs: number) => readonly TransactItem[]` | 手元の会話の行の版を条件に、その会話ログの ID の次のオフセット・最後のチャンク・最後に受けた時刻（`last_at`）と連番を進め、本文つきのチャンクの行を作り、末尾の行を新しい末尾の 4 KB と、末尾の 4 KB の最も古いバイトを受けた時刻（`tail_since`）で上書きする書き込みにする。行とチャンクの行と末尾の行のキーは、引数の `machineId` とメタデータのコンテナの ID とラッパーの ID と会話ログの ID で組む。`machineId` は、`messagesCreate` が照合の結果の `auth`（token から読んだマシンの ID）から渡す。メタデータはマシンの ID を持たないためである。行が無い（`null`）ときは、メタデータのコンテナの ID とラッパーの ID と役割で行を「無いときだけ作る」書き込みにし、連番の初めの値を `nowMs` にする。`tail` は `readTail` の結果で、`null` なら空の末尾の 4 KB として扱う。`last_at` が 30 日より前の ID と、ID が 32 個あるときの最も古い ID を、手元の会話の行から落とし、その ID の末尾の行を消す書き込みを同じ並びに入れる。手元の会話の行の TTL は今から 30 日（このチャンクの行と同じ期限）、末尾の行の TTL は `tail_since` から 30 日にする |
+| `buildAccept` | 同上 | 新設 | `(machineId: Id<"mch">, session: LocalSessionRow \| null, tail: TailRow \| null, envelope: ChunkEnvelope, body: Uint8Array \| null, nowMs: number) => readonly TransactItem[]` | 手元の会話の行の版を条件に、その会話ログの ID の次のオフセット・最後のチャンク・最後に受けた時刻（`last_at`）と連番を進め、本文つきのチャンクの行を作り、末尾の行を新しい末尾の 4 KB と、末尾の 4 KB の最も古いバイトを受けた時刻（`tail_since`）で上書きする書き込みにする。行とチャンクの行と末尾の行のキーは、引数の `machineId` とメタデータのコンテナの ID とラッパーの ID と会話ログの ID で組む。`machineId` は、`messagesCreate` が照合の結果の `auth`（token から読んだマシンの ID）から渡す。メタデータはマシンの ID を持たないためである。行が無い（`null`）ときは、メタデータのコンテナの ID とラッパーの ID と役割で行を「無いときだけ作る」書き込みにし、連番の初めの値を `nowMs` にする。`tail` は `readTail` の結果で、`null` なら空の末尾の 4 KB として扱う。`last_at` が 30 日より前の ID と、新しい ID を受けて ID が 33 個になるときの最も古い ID（ID は 32 個まで持つ） を、手元の会話の行から落とし、その ID の末尾の行を消す書き込みを同じ並びに入れる。手元の会話の行の TTL は今から 30 日（このチャンクの行と同じ期限）、末尾の行の TTL は `tail_since` から 30 日にする |
 | `buildSessionWrites` | 同上 | 新設 | `(db: Db, machineId: Id<"mch">, sessions: readonly HeartbeatSession[], nowMs: number) => Promise<readonly TransactItem[]>` | ハートビートのセッションファイル（コンテナの ID とラッパーの ID の組）ごとに手元の会話の行をまとめて強整合で読み、行ごとの書き込みを返す。自分では書かない。行があり TTL を過ぎていなければ、読んだ版を条件に名前・役割・起動の時刻・NDF のバージョンだけを書き、会話ログの ID ごとの位置の列（`files`）・連番・TTL は変えない。行が無いか TTL を過ぎていれば、`files` を空にして行を作り直し、版を 1 進め、TTL を今から 30 日にする。TTL を過ぎてまだ消えていない行では連番の次の値を残し、行が無いときは今の時刻のミリ秒の値から始める（下の「連番の決め方」） |
 | `requestIntervalOf` | 同上 | 新設 | `(db: Db, ownerId: Id<"usr">, nowMs: number) => Promise<2 \| 60>` | 最終閲覧時刻の行を読み、30 秒以内なら 2、そうでなければ 60 を返す。読み取りの障害では 60 を返す |
 | `requestReject` | `packages/core/src/authorize.ts` | 変更 | 変えない | 責務を足す: 委任の範囲の並びが空なら、操作が `LOCAL_READ_OPERATIONS` に無いときに `scope_insufficient`（403）を返す |
@@ -428,7 +428,7 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 - `tail` は会話ログの本文の一部なので、チャンクの本文と同じく、受けてから 30 日を超えて残さない（設計書の決定 12 の「末尾の 4 KB の保存期間」）。一方、手元の会話の行の会話ログの ID ごとの次のオフセット・最後のチャンク・`last_at` は本文ではなく、会話の一覧（`local_sessions.list`）と送り直しの照合（`duplicate`）に、保存期間の中のチャンクがある限り要る。この 2 つを 1 つの行の TTL で消すと、`tail` の期限で会話の一覧と照合の情報まで消える。例えば同じラッパーで 1 日目に会話ログ A、29 日目に会話ログ B を送り、その後 PC を止めると、A の `tail` の期限（31 日目）で行が消え、59 日目まで残る B のチャンクを会話の一覧から開けなくなる。そこで `tail` を末尾の行に分け、TTL を次のように分ける
   - `last_at` だけで `tail` の期限を決めると、古い本文が残る。例えば 4 KB を受け、20 日後と 40 日後に同じ ID へ各 100 バイトを足すと、`last_at` は進むが、最初の 4 KB の大部分は `tail` に残り続ける。そこで、`tail` に残るバイトのうち最も古いものを受けた時刻を `tail_since` として末尾の行に持ち、末尾の行の TTL を `tail_since` から 30 日にする。上の例では、20 日後の書き込みで末尾の行の TTL が「最初の受信から 30 日」になり、40 日後のチャンクが来る前に末尾の行が TTL で消える。手元の会話の行は残る
   - チャンクを受けて `tail` を進めるとき、新しい `tail` がこのチャンクの本文だけでできていれば（本文が 4,096 バイト以上か、前の `tail` が空）、`tail_since` を今の時刻にする。前の `tail` のバイトが 1 バイトでも残るなら、`tail_since` は前の値のままにする。押し出された古いバイトの時刻は持たないので、実際より古い時刻を残すことになり、早めに捨てる側へ倒れる
-  - DynamoDB が TTL を過ぎた行を実際に消すまでには遅れがある。`readTail` は TTL を過ぎた末尾の行を `null` として返し、`buildAccept` はそれを空の `tail` として扱う。`tail` が `min(次のオフセット, 4096)` に足りなくなるので、上の行のとおり照合せずに受け、4,096 バイトにそろった後のチャンクから照合を再開する。次のオフセットと最後のチャンクは手元の会話の行に残るので、重複と抜けの照合（`duplicate`・409 `offset_gap`）は続けられる
+  - DynamoDB が TTL を過ぎた行を実際に消すまでには遅れがある。`readTail` は TTL を過ぎた末尾の行を `null` として返し、`buildAccept` はそれを空の `tail` として扱う。`tail` が `min(次のオフセット, 4096)` に足りなくなるので、上の行のとおり照合せずに受け、4,096 バイトにそろった後のチャンクから照合を再開する。次のオフセットと最後のチャンクは手元の会話の行に残るので、重複と抜けの照合（`duplicate`・チャンクの結果 `offset_gap`）は続けられる
   - 手元の会話の行の TTL は、チャンクを受けるたびに今から 30 日にする。これは最後に受けたチャンクの行の TTL と同じなので、保存期間の中のチャンクがある間は行が残り、会話の一覧に出る。上の A と B の例では、行は B を受けた 29 日目から 30 日（59 日目）まで残る
   - ハートビートは TTL を延ばさず、`files` を書かない。`last_at` が 30 日より前の ID は、次のチャンクを受ける書き込み（`buildAccept`）で行から落とし、その ID の末尾の行も消す。その ID のチャンクの行もすべて TTL を過ぎているので、照合の情報を落としても重複を見分ける相手は無い。行が TTL を過ぎたら（最後のチャンクから 30 日）、その後のハートビート（`buildSessionWrites`）が `files` を空にして行を作り直す。TTL を過ぎてまだ消えていない行を `messagesCreate` が読んだときも、`files` が空の行として扱う。どちらの場合も、`tail_since` は最後のチャンクを受けた時刻より後にならないので、末尾の行もすべて TTL を過ぎている。落とした ID の続きは、行に無い ID として `offset` > 0 で受け、`tail` が 4,096 バイトにそろった後のチャンクから照合する（上の行と分岐の表）
 - 連番の決め方: 行が TTL で消えた後に作り直しても、R17 が持つ前のカーソルより大きい連番を振るため、連番は「受けた時刻のミリ秒の値」を下限にする。チャンクを受けるたびに `max(next_seq, nowMs)` をそのチャンクの連番にし、`next_seq` をその値に 1 を足した値にする。行を新しく作るときは `next_seq` を `nowMs` から始める。行は、最後にチャンクを受けた後でしか TTL で消えないので、作り直した時刻のミリ秒の値は、前の行で振った連番より大きい。そのため、カーソルの形も R17 の読み直しの手順も変えずに、作り直した後のチャンクを前のカーソルの続きとして読める。値は 13 桁なので、キーの 0 詰めは 16 桁にする
@@ -470,12 +470,12 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | `judgeOffset` | その `file_id` が行に無く、`offset` > 0 | `accept`（行から落とした ID とみなし、要約値を照合しない） |
 | `judgeOffset` | `offset` = 次のオフセットで、`tail` の長さが `min(次のオフセット, 4096)` に足りない | `accept`（照合しない） |
 | `judgeOffset` | `offset` = 次のオフセットで、`prev_tail_sha256` = `SHA-256(tail)` | `accept` |
-| `judgeOffset` | `offset` = 次のオフセットで、`prev_tail_sha256` ≠ `SHA-256(tail)` | `changed`（409 `log_changed`） |
+| `judgeOffset` | `offset` = 次のオフセットで、`prev_tail_sha256` ≠ `SHA-256(tail)` | `changed`（チャンクの結果 `log_changed`） |
 | `judgeOffset` | `offset` < 次のオフセットで、最後のチャンクと `offset`・`length`・`sha256` が同じ | `duplicate` |
-| `judgeOffset` | `offset` < 次のオフセットで、最後のチャンクと違う | `gap`（409 `offset_gap`、`expected_offset` は次のオフセット） |
-| `judgeOffset` | `offset` > 次のオフセット | `gap`（409 `offset_gap`） |
+| `judgeOffset` | `offset` < 次のオフセットで、最後のチャンクと違う | `gap`（チャンクの結果 `offset_gap`、`expected_offset` は次のオフセット） |
+| `judgeOffset` | `offset` > 次のオフセット | `gap`（チャンクの結果 `offset_gap`） |
 | `judgeOffset`（欠落範囲） | `gap: true` で、`offset` = 次のオフセット | `accept`（照合しない。`tail` を空にする） |
-| `judgeOffset`（欠落範囲） | `gap: true` で、`offset` が次のオフセットと違う | 本文のあるチャンクと同じ位置の照合（`duplicate`・409 `offset_gap`） |
+| `judgeOffset`（欠落範囲） | `gap: true` で、`offset` が次のオフセットと違う | 本文のあるチャンクと同じ位置の照合（`duplicate`・チャンクの結果 `offset_gap`） |
 | `requestIntervalOf` | 保存した時刻が今から 30 秒以内 | 2 |
 | `requestIntervalOf` | 30 秒より前・行が無い | 60 |
 | `touchReadMark` の呼び出し | 主体が人のログイン（本人） | 呼ぶ |
@@ -507,7 +507,7 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 
 | 同時に走りうる処理 | 共有する資源 | 排他の取り方 | 冪等性と中断からの再開 |
 | --- | --- | --- | --- |
-| 同じ会話の 2 つのチャンク（別々の要求） | 手元の会話の行の `files`・`next_seq` と末尾の行 | 手元の会話の行の版を条件にした 1 回のトランザクション（`buildAccept`）。末尾の行は、このトランザクションの中でだけ書くので、手元の会話の行の版の条件で一緒に守られる | 負けた側は送り直しで `duplicate` か 409 `offset_gap` になる |
+| 同じ会話の 2 つのチャンク（別々の要求） | 手元の会話の行の `files`・`next_seq` と末尾の行 | 手元の会話の行の版を条件にした 1 回のトランザクション（`buildAccept`）。末尾の行は、このトランザクションの中でだけ書くので、手元の会話の行の版の条件で一緒に守られる | 負けた側は送り直しで `duplicate` かチャンクの結果 `offset_gap` になる |
 | フロントエンドの読み出しとエンドポイント `machine` の要求 | 最終閲覧時刻の行 | 書くのは `touchReadMark` の条件付き書き込みだけで、エンドポイント `machine` は読むだけ | 書き込みの負けは失敗にしない。並んだ 2 つの読み出しのうち勝った方だけが起こす |
 | `wakeMachines` と `$connect` | 接続の行 | 410 の後の削除は、読んだ接続 ID を条件にする | 新しい接続で置き換わった行は消さない |
 | チャンクの受け取りとハートビートの `buildSessionWrites` | 手元の会話の行 | `buildSessionWrites` は、ふだんは `files`・`next_seq`・TTL を書かず、ほかの列だけを読んだ版を条件に更新式で書く。行を作り直すときは版を 1 進める | 作り直しとチャンクが重なれば、版の条件で負けた側が 409 `token_conflict` になり、送り直しで `duplicate` か `offset_gap` になる |
@@ -684,8 +684,8 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | `collectCommand` | セッションファイルのパスが同じコンテナの `projects/` の外・リンク・`.jsonl` でない・コンテナの ID の不一致 | ほかのコンテナの細工か誤り | `checkTranscriptPath`・`listSessions` | 既定値で続ける（そのセッションファイルを読まない側に回し、理由の種類だけを返す） | 次のハートビートの `rejected_sessions` に数える | 無し |
 | `checkTranscriptPath` | 範囲の外・リンク・`.jsonl` でない | セッションファイルの誤りか、細工 | 実パス（realpath）の照合 | 既定値で続ける（そのラッパーを読まない） | ログに理由の種類だけ。次のハートビートの `rejected_sessions` で送り、持ち主の操作の記録に件数を残す | 無し |
 | `readChunk` | ファイルが送信済みのオフセットより短い・消えた・置き換わった | Claude Code が古い会話ログを消した・書き直した | `shrunk`・`open` の `ENOENT`・同一性の変化 | 既定値で続ける（読めない範囲の「欠落範囲」のマーカーを送り、残りがあれば世代を進めた新しいファイルの ID として 0 から読む） | R17 に「この間の会話は手元に残っていません」 | 自動 |
-| `sendSigned` | 409 `log_changed` | 送信済みの範囲が書き換わった | 応答 | 既定値で続ける（世代を進めて 0 から送る） | 無し | 自動 |
-| `sendSigned` | 409 `offset_gap` | 位置の食い違い | 応答 | 既定値で続ける（応答の `expected_offset` から切り直して読む。その位置がもう読めなければ「欠落範囲」のマーカーを送る） | 無し | 自動 |
+| `sendSigned` | チャンクの結果 `log_changed` | 送信済みの範囲が書き換わった | 応答 | 既定値で続ける（世代を進めて 0 から送る） | 無し | 自動 |
+| `sendSigned` | チャンクの結果 `offset_gap` | 位置の食い違い | 応答 | 既定値で続ける（応答の `expected_offset` から切り直して読む。その位置がもう読めなければ「欠落範囲」のマーカーを送る） | 無し | 自動 |
 | `sendSigned` | つながらない・5xx | API の障害 | `fetch` | 再試行（送信済みのオフセットを進めず、最後に受けたリクエストの間隔を倍にして 60 秒まで延ばす） | ログに 1 分に 1 回まで | 自動 |
 | `sendSigned` | 401 `use_dpop_nonce` | サーバーの nonce が古い | 応答 | 再試行（`DPoP-Nonce` の値で作り直し、間隔の後に送る） | 無し | 自動 |
 | `sendSigned` | 401 `machine_suspended`・`machine_deleted`・`unauthorized` | 止めた・登録解除・token の誤り | 応答 | 止める | ログに理由と「画面で登録し直してください」。終了コード 3 | キーを作り直して登録し直す |
