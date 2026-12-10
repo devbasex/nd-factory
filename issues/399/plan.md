@@ -194,10 +194,10 @@
 ### Task 20: nd ランタイムの状態を `nd-runtime status` で出し、`pause`・`resume` で送るのを止め、ログを状態ディレクトリに回して残す
 
 - **対象ファイル:** `apps/nd-runtime/src/status.ts`、`apps/nd-runtime/src/logs.ts`、`apps/nd-runtime/src/main.ts`、`apps/nd-runtime/src/run.ts`、`apps/nd-runtime/test/status.test.ts`、`apps/nd-runtime/test/logs.test.ts`、`apps/nd-runtime/test/run.test.ts`、`docs/operations/nd-runtime-setup.md`
-- **変更内容:** `statusCommand`・`pauseCommand`・`resumeCommand`・`writeRuntimeStatus`・`openLog`・`rotateLogs` を足し、`main` に `status`・`pause`・`resume` を足す。運用の文書に、`status`・`pause`・`resume`・更新の手順と、#131 の前に運用の人が利用者の削除待ちの行を書く手順（Task 10 の入口）を足す。一時停止の間はハートビートだけを `paused: true` で送り、再開の後に止めていた範囲を `gap_reason: "paused"` の欠落範囲として送る（設計書の決定 26・27。[状態の確認と送るのを止める操作](design-detail-nd-runtime.md#状態の確認と送るのを止める操作)）
+- **変更内容:** `statusCommand`・`pauseCommand`・`resumeCommand`・`updatePauseLog`・`writeRuntimeStatus`・`openLog`・`rotateLogs` を足し、`main` に `status`・`pause`・`resume` を足す。運用の文書に、`status`・`pause`・`resume`・更新の手順と、#131 の前に運用の人が利用者の削除待ちの行を書く手順（Task 10 の入口）を足す。一時停止の間はハートビートだけを `paused: true` で送り、再開の後に止めていた範囲を `gap_reason: "paused"` の欠落範囲として送る（設計書の決定 26・27。[状態の確認と送るのを止める操作](design-detail-nd-runtime.md#状態の確認と送るのを止める操作)）
 - **満たす受け入れ条件:** 399:13
 - **依存:** Task 13（`run` が状態の写しを書く）・Task 19（同じ `main.ts`・`run.ts`・運用の文書を触る）
-- **進め方:** nd ランタイムの詳細設計の「状態の確認と送るのを止める操作」の単体テストの観点（読めないセッションの理由・会話の中身と token を出さないこと・7 日と 10 MB のログの回し方・一時停止の間に `docker exec` を打たないこと・再開の `paused` のマーカー）を先に書いて落とす → 実装して通す → 整理
+- **進め方:** nd ランタイムの詳細設計の「状態の確認と送るのを止める操作」の単体テストの観点（読めないセッションの理由・会話の中身と token を出さないこと・7 日と 10 MB のログの回し方・一時停止の間に `docker exec` を打たないこと・再開の `paused` のマーカー・`run` の変換と並行した `pause`・`resume` で一時停止の記録が欠けないこと）を先に書いて落とす → 実装して通す → 整理
 
 ### Task 21: 表示単位を信頼しない入力として描き、ツールの出力・思考・サブエージェント・画像を畳み、外へのリンクを確認してから開く
 

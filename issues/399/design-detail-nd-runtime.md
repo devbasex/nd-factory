@@ -21,7 +21,7 @@
 | `stateDir` | `src/state.ts` | 新設 | `(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string) => string` | Linux・WSL2 は `$XDG_STATE_HOME/nd-runtime/`（既定 `~/.local/state/nd-runtime/`）、macOS は `~/Library/Application Support/nd-runtime/` |
 | `readState` | 同上 | 新設 | `(dir: string) => Promise<RuntimeState \| null>` | `state.json` を読み、形が違えば `null` |
 | `writeState` | 同上 | 新設 | `(dir: string, state: RuntimeState) => Promise<void>` | 一時ファイルへ 0600 で書いてリネームする。ディレクトリが無ければ 0700 で作る |
-| `acquireLock` | 同上 | 新設 | `(dir: string) => Promise<() => Promise<void>>` | `lock` を排他で作り（中身はプロセスの ID）、解く関数を返す。取れなければ投げる |
+| `acquireLock` | 同上 | 新設 | `(dir: string, opts?: { name?: string; waitMs?: number }) => Promise<() => Promise<void>>` | ロックのファイル（既定は `lock`。`name` で変える）を排他で作り（中身はプロセスの ID）、解く関数を返す。ファイルを持つプロセスが無ければ古いロックとして消して取り直す。取れなければ、`waitMs`（既定 0）の間 20 ミリ秒ごとに作り直しを試み、それでも取れなければ投げる |
 | `initCommand` | `src/keys.ts` | 新設 | `(dir: string, opts: { newKey: boolean; force: boolean }, io: Io) => Promise<number>` | `detectKeyStore` で保管庫を選び、`createDeviceKey` で端末キーを作り、公開鍵とキーの保存先を `state.json` に置き、フィンガープリントと保存先を出す。キーがすでにあるときは、machine.md の決定 163 の「キーを作り直す」の条件を満たすときだけ作り直す（「決めたことと理由」と異常系の表） |
 | `registerCommand` | `src/register.ts` | 新設 | `(dir: string, opts: { api: string }, io: Io) => Promise<number>` | 接続先を表示して確認を受け、標準入力の token を受け、最初のハートビートを送る。応答の `owner_name` を「この PC の Claude Code の会話ログを画面で読めるのはこの人だけ」と表示して続けるかを問い、「続けない」を選ばれたら状態に「送らない」と書いて終わる（`run` は会話ログを送らない）。続けるなら `install` を打つよう案内する |
 | `readSecretLine` | 同上 | 新設 | `(input: Readable) => Promise<string>` | 標準入力から 1 行を読み、端末なら入力を表示しない |
@@ -132,7 +132,7 @@
 | `run`（会話ログが変わった） | セッションファイルの `transcript_path` の実パスが前と違い、前の会話ログに送信済みの範囲があり、`continuesFrom` が真 | 前の会話ログの ID と世代と送信済みのオフセットを新しい実パスへ引き継ぐ |
 | `run`（会話ログが変わった） | 上の条件に外れる | 新しい実パスの会話ログの ID（世代 0）で 0 から送る |
 | `run`（再開の後） | `pause-log.json` に再開の時刻を持つ記録が残り、会話ログのセッションの起動の時刻がその再開の時刻より前（サブエージェントの会話ログは本体のセッションに従う）。`run` が止まっている間に `pause` と `resume` を打った場合も同じ | 送信済みのオフセットから、記録を読んだ後に初めて見た大きさまでを送らない範囲にし、その終わりを `state.json` の `pause_skip_until` に書く。範囲は「欠落範囲」のマーカー（`gap_reason: "paused"`。256 KB ごとに分ける）にして送り、その後ろから会話を送る。`run` が止まっていた間に、再開の後に書かれた分もこの範囲に入る（手元では止めていた間の終わりの位置を決められないため、送らない側に倒す） |
-| `run`（一時停止の記録の変換） | 再開の時刻を持つ記録が `pause-log.json` に残る | 記録の置き場（ホストと、`collectOnce` で読めた開発コンテナ）ごとに、上の行の `pause_skip_until` を `state.json` に書き終えるまで、その置き場のチャンクと status を送らない。書き終えた置き場を記録の `converted` に足し、ホストと `/nd-relay` の下のすべてのコンテナを終えたら記録を消す。収集コンテナを使えない回は、開発コンテナの分の記録を残す |
+| `run`（一時停止の記録の変換） | 再開の時刻を持つ記録が `pause-log.json` に残る | 記録の置き場（ホストと、`collectOnce` で読めた開発コンテナ）ごとに、上の行の `pause_skip_until` を `state.json` に書き終えるまで、その置き場のチャンクと status を送らない。書き終えた置き場を記録の `converted` に足し、ホストと `/nd-relay` の下のすべてのコンテナを終えたら記録を消す。`converted` の追加と記録の削除は `updatePauseLog` で行い、ロックの中で読み直した並びのうち、変換を終えたその記録だけを変える（ほかの記録は読み直した値のまま残す）。収集コンテナを使えない回は、開発コンテナの分の記録を残す |
 | `readChunk` | 読んだ範囲に改行がある | 最後の改行までを返す |
 | `readChunk` | 改行が無く、256 KB を読めた | 256 KB をそのまま返す（長い行をバイトで切る） |
 | `readChunk` | 改行が無く、256 KB に満たない | `null`（行の途中なので次の変化を待つ） |
@@ -148,7 +148,8 @@
 | 会話ログの記録 | 型 | `state.json` の中 | 実パスごとに `container_id`・`session_id`・`agent_id`（サブエージェントの会話ログだけ）・`parent_file_id`・`tool_use_id`・`file_id`（実パスの SHA-256 の先頭 16 字と世代。`continuesFrom` で引き継いだときは前の値）・`generation`・`dev`・`ino`・`sent_offset`・`tail_sha256`（送信済みのオフセットの直前の 4 KB の要約値）・`last_sent_at` |
 | status の記録 | 型 | `state.json` の中 | 手元の会話（コンテナの ID とラッパーの ID の組）ごとの、最後に送った status のファイルの SHA-256 |
 | `paused` | 印のファイル | 状態ディレクトリ（0600） | 中身は止めた時刻。在る間は一時停止（決定 26） |
-| `pause-log.json` | 一時停止の記録 | 状態ディレクトリ（0600） | 止めた時刻（`paused_at`）・再開の時刻（`resumed_at`）・変換を終えた置き場（`converted`）の組の並び。`pause` が足し、`resume` が再開の時刻を書き、`run` が送らない範囲へ変換し終えたら消す（決定 26）。`run` が動いていなくても残る |
+| `pause-log.json` | 一時停止の記録 | 状態ディレクトリ（0600） | 止めた時刻（`paused_at`）・再開の時刻（`resumed_at`）・変換を終えた置き場（`converted`）の組の並び。`pause` が足し、`resume` が再開の時刻を書き、`run` が送らない範囲へ変換し終えたら消す（決定 26）。どの書き換えも `updatePauseLog` でロックを取って行う。`run` が動いていなくても残る |
+| `pause-log.lock` | ロックのファイル | 状態ディレクトリ（0600） | 中身は持ち主のプロセスの ID。`updatePauseLog` が `pause-log.json` を読み直して書くまでの間だけ在る |
 | `outdated.json` | 印のファイル | 状態ディレクトリ（0600） | `min_version`・受けた時刻・自分の版（決定 30） |
 | `runtime-status.json` | 状態の写し | 状態ディレクトリ（0600） | 下の「状態の確認と送るのを止める操作」の `writeRuntimeStatus` |
 | `SUBAGENTS_MAX_PER_SESSION` | 定数 | `src/sessions.ts` | 64（1 つの本体の会話ログの隣から読むサブエージェントの会話ログの数。変更の時刻の新しい方から） |
@@ -162,7 +163,7 @@
 | 同時に走りうる処理 | 共有する資源 | 排他の取り方 | 冪等性と中断からの再開 |
 | --- | --- | --- | --- |
 | 2 つの `run` | 状態ディレクトリ・token・`send-at` | `lock`（`acquireLock`） | 2 つ目はすぐ止まる |
-| `run` と `status`・`pause`・`resume` | `runtime-status.json`・`paused`・`pause-log.json` | 取らない。どのファイルも一時ファイルからの名前の変更で書く。`status` は読むだけ。`pause` は `pause-log.json` に記録を足してから `paused` を作る。`resume` は `pause-log.json` に再開の時刻を書いてから `paused` を消す。`run` は記録を消すときだけ、読み直して `converted` を確かめてから書く | `run` は 1 秒ごとの確認か `fs.watch` の通知で `paused` と `pause-log.json` を読み直す。`resume` が `paused` を消す前に止まっても、`paused` が残るので送らない側に倒れる。`run` が変換の途中で止まっても、記録が残るので次の起動で続きを変換する。何度打っても同じ |
+| `run` と `status`・`pause`・`resume` | `runtime-status.json`・`paused`・`pause-log.json` | `runtime-status.json` と `paused` は取らず、一時ファイルからの名前の変更で書く。`status` は読むだけ。`pause-log.json` の書き換え（`pause` の記録の追加・`resume` の再開の時刻・`run` の `converted` の追加と記録の削除）は、どれも `updatePauseLog` が短時間のロック `pause-log.lock` を取り、ロックの中で読み直してから書く。読むだけなら取らない。`pause` は記録を足してから `paused` を作る。`resume` は再開の時刻を書いてから `paused` を消す | `run` は 1 秒ごとの確認か `fs.watch` の通知で `paused` と `pause-log.json` を読み直す。`resume` が `paused` を消す前に止まっても、`paused` が残るので送らない側に倒れる。`run` が変換の途中で止まっても、記録が残るので次の起動で続きを変換する。何度打っても同じ |
 | `run` と `install`（更新） | `nd-runtime.mjs` の写し・`outdated.json` | `install` は写しを一時ファイルからの名前の変更で置き換え、その後に常駐サービスを起こし直す。動いている `run` は古いファイルを開いたまま止まる | 置き換えの途中で止まっても、次の `install` が SHA-256 の違いを見て置き換え直す |
 | `run` とラッパー（セッションファイルの書き直し） | セッションファイル | ラッパーは一時ファイルからの名前の変更で書く。`run` は読むだけ | 書き直しの途中のファイルは読まない（名前の変更で入れ替わるため）。読んだ後に変わっても、次の回に読み直す |
 | `run` と statusline | status のファイル | 同上 | 同上 |
@@ -187,7 +188,7 @@
 | `bundle` | esbuild（LIB2。`infra` が依存している） | 設計書の LIB2 | 使う。Swift のソースは esbuild の `text` のローダーで文字列にする |
 | `installPlan` | 既存の設置の部品 | `infra/` の設置のコマンドを読んだ | 使えない（AWS へ反映する設置で、手元の OS の設定を扱わない）。自分で書く |
 | `main`・`registerCommand`・`readSecretLine` | Node.js の `node:util` の `parseArgs`・`node:readline` | Node.js 24 の標準の部品 | 使う |
-| `readState`・`writeState`・`acquireLock`・`readChunk`・`readStatusFile`・`hostProjectsRoot` | `node:fs/promises` の `open`（`wx`・`O_NOFOLLOW`）・`rename`・`realpath`・`lstat` | 同上 | 使う |
+| `readState`・`writeState`・`acquireLock`・`updatePauseLog`・`readChunk`・`readStatusFile`・`hostProjectsRoot` | `node:fs/promises` の `open`（`wx`・`O_NOFOLLOW`）・`rename`・`realpath`・`lstat` | 同上 | 使う |
 | `continuesFrom` | `tailDigest`（この節） | この詳細設計 | 使う（サーバーの `prev_tail_sha256` の照合と同じ 4 KB の要約値で判定する） |
 | `watchFiles` | `node:fs` の `watch` | 同上 | 使う。通知の来ない OS とファイルシステムのため、1 秒ごとの大きさの確認を重ねる |
 
@@ -301,15 +302,16 @@
 
 満たす決定: 決定 26・27・28・30
 
-分け方の理由: 画面に会話が出ないときに、利用者が手元で原因を確認できるよう、`run` が回ごとに手元の状態の写し（`runtime-status.json`）を書き、`status` はそれを読んで出すだけにする。`status`・`pause`・`resume` はロックを取らず、`run` と別のプロセスで打てる。一時停止はファイルの印（`paused`）で伝え、`run` が `watchFiles` で気づく。ログは `packages/core` の `createLogger` に、ファイルへ書く書き手を渡して使う。
+分け方の理由: 画面に会話が出ないときに、利用者が手元で原因を確認できるよう、`run` が回ごとに手元の状態の写し（`runtime-status.json`）を書き、`status` はそれを読んで出すだけにする。`status`・`pause`・`resume` は `run` のロック（`lock`）を取らず、`run` と別のプロセスで打てる。一時停止の記録（`pause-log.json`）は `pause`・`resume`・`run` の 3 つが書き換えるので、書き換えだけを短時間のロック（`pause-log.lock`）で 1 つずつにする（`updatePauseLog`）。一時停止はファイルの印（`paused`）で伝え、`run` が `watchFiles` で気づく。ログは `packages/core` の `createLogger` に、ファイルへ書く書き手を渡して使う。
 
 ### 関数の仕様
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
 | `statusCommand` | `apps/nd-runtime/src/status.ts` | 新設 | `(dir: string, opts: { json: boolean }, io: Io) => Promise<number>` | `state.json`・`runtime-status.json`・`send-at`・`paused`・`outdated.json`・`lock` を読み、次を出す。登録の状態（マシンの ID・接続先・最後に受けたマシンの状態・キーの保存先）・常駐の状態（`run` が動いているか・版）・一時停止・版の食い違い・量の上限の待ち・最後に送った時刻と最後に 2xx を受けた時刻・置き場ごとのセッション（ラッパーの ID・名前・役割・「送っている」「送らない（--no-relay）」「読めない（理由）」・status の有無）・収集コンテナの状態と集めているコンテナ（ID・名前・状態（動いている・止まっている・消えた）・最後に変わった時刻）・ログの置き場。`--json` なら同じ中身を JSON で出す |
-| `pauseCommand` | 同上 | 新設 | `(dir: string, io: Io) => Promise<number>` | `pause-log.json` に止めた時刻の記録を足してから、状態ディレクトリに `paused`（止めた時刻）を 0600 で書く。`paused` がすでにあれば何もしない |
-| `resumeCommand` | 同上 | 新設 | `(dir: string, io: Io) => Promise<number>` | `pause-log.json` の再開の時刻の無い記録に今の時刻を書いてから、`paused` を消す。`paused` が無ければ何もしない。`run` が動いているかによらず同じで、記録は `run` が変換し終えるまで残る |
+| `updatePauseLog` | 同上 | 新設 | `(dir: string, change: (records: readonly PauseRecord[]) => readonly PauseRecord[]) => Promise<readonly PauseRecord[]>` | `pause-log.json` を書き換えるただ 1 つの入口。`acquireLock(dir, { name: "pause-log.lock", waitMs: 5000 })` で短時間のロックを取り、ロックの中で `pause-log.json` を読み直し、`change` に渡した結果を一時ファイルからの名前の変更で 0600 で書き、ロックを解く。結果が空の並びならファイルを消す。記録の追加（`pause`）・再開の時刻の設定（`resume`）・`converted` の更新と記録の削除（`run`）は、どれもこの関数を通す |
+| `pauseCommand` | 同上 | 新設 | `(dir: string, io: Io) => Promise<number>` | `updatePauseLog` で `pause-log.json` に止めた時刻の記録を足してから、状態ディレクトリに `paused`（止めた時刻）を 0600 で書く。`paused` がすでにあれば何もしない |
+| `resumeCommand` | 同上 | 新設 | `(dir: string, io: Io) => Promise<number>` | `updatePauseLog` で `pause-log.json` の再開の時刻の無い記録に今の時刻を書いてから、`paused` を消す。`paused` が無ければ何もしない。`run` が動いているかによらず同じで、記録は `run` が変換し終えるまで残る |
 | `writeRuntimeStatus` | 同上 | 新設 | `(dir: string, snapshot: RuntimeSnapshot) => Promise<void>` | 手元の状態の写しを `runtime-status.json` に一時ファイルからの名前の変更で 0600 で書く。前と同じ中身なら書かない |
 | `openLog` | `apps/nd-runtime/src/logs.ts` | 新設 | `(dir: string, now: () => number) => Logger` | `rotateLogs` を呼んでから、`logs/nd-runtime-<YYYY-MM-DD>.log` に 1 行の JSON を足す書き手を `createLogger` に渡して返す。日付が変わったとき・ファイルが 5 MB を超えたときに次のファイル（`nd-runtime-<日付>.<番号>.log`）へ移り、`rotateLogs` を呼ぶ |
 | `rotateLogs` | 同上 | 新設 | `(dir: string, nowMs: number) => Promise<void>` | `logs/` の下の、変更の時刻が 7 日より前のファイルを消し、残りの合計が 10 MB を超えていれば古いファイルから消す |
@@ -318,6 +320,7 @@
 
 - 手元の状態の写し（`runtime-status.json`）は、会話の中身・token・proof・サーバーの nonce を持たない。会話ログのパスは手元の確認に要るので持つ（手元にだけ置き、サーバーへ送らない）
 - 一時停止（決定 26）は、マシンの全体に掛かる。止めている間、`run` はチャンクと status を送らず、収集コンテナへ `docker exec` を打たず、WebSocket を閉じ、60 秒ごとのハートビートだけを `paused: true` と空の `sessions`・`statuses` で送り、`places` を載せない（違えばサーバーが 400 にする。サーバーは前の `places` を保つ）。画面はマシンに「一時停止中」を出す。それまでに受けた会話は一覧に出し続け、止めている間に始まったセッションは出さない（送らない以上、在ることも送らない）。再開したとき、止めている間に書かれた分（再開の時点で送っていなかった分）は送らず、`gap_reason: "paused"` の「欠落範囲」のマーカーにする。止める前に書かれて、まだ送っていなかった分（多くて 1 回の間隔の分）も、このマーカーに入る
+- 一時停止の記録の書き換えは、`updatePauseLog` がロック `pause-log.lock` を取ってから、読み直し・書き換え・名前の変更までを行う。名前の変更だけでは、読んでから書くまでの間に別のプロセスが書いた記録を、後から書いた側が古い並びで上書きして消してしまう。たとえば `run` が記録を読み直した直後に `pause` が新しい記録を足すと、`run` の書き戻しでその記録が消え、続く `resume` が `paused` を消した後は、その停止の期間を欠落範囲にできず、止めていた間の会話を送ってしまう。ロックを持つのは 1 回の読み書きの間だけ（ミリ秒の単位）なので、待つのは 5 秒までとし、取れなければ書かずに失敗にする。ロックは `run` の `lock` と同じ `acquireLock` で作り、プロセスが落ちて残ったロックは、持ち主のプロセスが無いことを確かめて取り直す。ファイルのロックのライブラリ（proper-lockfile など）は、同じことを `acquireLock` が `open` の `wx` だけでできるので足さない
 - 一時停止と再開の時刻は、`run` が動いていない間にも失われないよう、`pause` と `resume` が `pause-log.json` に書き、`run` が送らない範囲へ変換し終えるまで消さない。印のファイル（`paused`）の有無だけで伝えると、`run` が止まっている間に止めて再開したとき、次に起きた `run` は止めていた期間を知らず、その間の会話を通常の続きとして送ってしまう。`run` が止まっていた間に再開の後に書かれた分も送らない範囲に入るが、秘密を含みうる範囲を送るより、会話が欠ける方を選ぶ
 - ログ（決定 27）は、利用者の状態ディレクトリの `logs/` に、7 日・合計 10 MB で回す。会話の中身・token・proof・会話ログのパスは書かない（読まなかった理由は種類だけ）。`createLogger` の伏せ字の規則をそのまま使う。起動の直後でログを開く前の失敗だけを標準エラーに出す（systemd の journal と launchd の出力先へ）
 
@@ -328,6 +331,7 @@
 | `statusCommand` | `state.json` が無い | `register` の前 | `readState` | 止める | 「まだ登録していません」。終了コード 1 | `init` と `register` を打つ |
 | `statusCommand` | `runtime-status.json` が無いか古い（`lock` のプロセスが無い） | `run` が動いていない | `lock` のプロセスの ID の確認 | 既定値で続ける（登録の状態だけを出す） | 「nd ランタイムが動いていません」と、常駐サービスの確認の仕方（`systemctl --user status nd-runtime` か `launchctl print`）。終了コード 0 | サービスを起こす |
 | `pauseCommand`・`resumeCommand` | 状態ディレクトリに書けない | 権限 | `writeFile`・`unlink` の例外 | 止める | 理由。終了コード 1 | 権限を直す |
+| `updatePauseLog` | 5 秒待っても `pause-log.lock` を取れない | 持ち主のプロセスが動いたまま止まっている | `acquireLock` の例外 | 止める（`pause-log.json` も `paused` も変えない） | `pause`・`resume` は「一時停止の記録を書けません」。終了コード 1。`run` はログに種類だけを書き、変換を次の回に回す（記録が残るので、その置き場のチャンクと status は送らないまま） | 打ち直す。`run` は次の回に続きを変換する |
 | `openLog`・`rotateLogs` | ログに書けない・消せない | ディスクが一杯・権限 | 書き手の例外 | 既定値で続ける（ログを落として送り続ける。`createLogger` の書き手の失敗は呼び手へ投げない） | `nd-runtime status` に「ログを書けません」 | 直れば次の行から書く |
 
 ### 単体テストの観点
@@ -337,7 +341,8 @@
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
 | `statusCommand` | 偽の `runtime-status.json` から、置き場ごとに「送っている」「送らない（--no-relay）」「読めない（config_dir_not_allowed）」のセッションと、収集コンテナの状態と、最後に送った時刻を出す。`--json` が同じ中身を出す。出力に会話の中身と token が無い | 一時停止の間は「一時停止中」と止めた時刻。`outdated.json` があれば更新の案内と最小の版。429 の待ちの間は上限の種類と再開の時刻 | 登録の前は終了コード 1。`run` が動いていなければ「動いていません」 |
-| `pauseCommand`・`resumeCommand` | `paused` ができて消え、`pause-log.json` に止めた時刻と再開の時刻の組が 1 つ残る。ファイルが 0600 | 2 回続けて打っても記録は 1 つ | 書けない場所で終了コード 1。`pause-log.json` に書けなければ `paused` を消さない |
+| `pauseCommand`・`resumeCommand` | `paused` ができて消え、`pause-log.json` に止めた時刻と再開の時刻の組が 1 つ残る。ファイルが 0600 | 2 回続けて打っても記録は 1 つ | 書けない場所で終了コード 1。`pause-log.json` に書けなければ `paused` を消さない。`pause-log.lock` を別のプロセスが持ったままなら、5 秒の後に終了コード 1 で、`paused` を変えない |
+| `updatePauseLog`（書き換えの順序） | `run` の変換が `pause-log.json` を読み直した直後（`change` の中）に、別のプロセスの `pause` が新しい記録を足そうとすると、`pause` は `run` の書き戻しの後まで待ち、両方の結果が残る（変換を終えた記録は消え、新しい記録は残る）。続けて `resume` を打つと、残った新しい記録に再開の時刻が付き、次の `run` がその期間を `gap_reason: "paused"` のマーカーにする | `pause` と `resume` と `run` の変換を 20 回ずつ交互に並行して走らせても、記録が欠けず、同じ記録が 2 つにならない。持ち主のプロセスの無い `pause-log.lock` を取り直す | 持ち主のプロセスが動いているロックで、5 秒待った後に投げ、`pause-log.json` を変えない |
 | `runCommand`（止まっている間の一時停止） | `run` を止めた状態で `pause`、会話ログへの追記、`resume` を行い、その後に `run` を起こすと、追記した範囲がチャンクとして送られず、`gap_reason: "paused"` のマーカーになる。変換を終えると `pause-log.json` の記録が消える | 変換の途中で `run` を止めて起こし直すと、記録が残っていて続きを変換し、追記した範囲を送らない | 偽の収集コンテナが使えない回は、ホストの分だけ変換して開発コンテナの会話ログのチャンクを送らず、記録を残す |
 | `rotateLogs` | 8 日前のファイルが消え、6 日前のファイルが残る | 合計 10 MB ちょうどは消さない。10 MB を 1 バイト超えると最も古いファイルが消える | ファイルの無い `logs/` で何もしない |
 | `openLog` | 1 行の JSON が今日のファイルに足される。秘密の形の値が伏せられる | 日付が変わると次のファイルへ移る。5 MB を超えると番号の付いたファイルへ移る | 書けないときに投げない |
