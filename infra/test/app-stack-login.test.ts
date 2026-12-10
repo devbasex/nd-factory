@@ -86,13 +86,16 @@ const DOMAIN = {
 };
 
 const WEB_ROOT = { "Fn::Join": ["", ["https://", { "Fn::GetAtt": ["WebDistribution59C46482", "DomainName"] }, "/"]] };
+const WEB_LINK_RETURN = {
+  "Fn::Join": ["", ["https://", { "Fn::GetAtt": ["WebDistribution59C46482", "DomainName"] }, "/me/logins/return"]],
+};
 
 function clientProps(provider: string): Record<string, unknown> {
   return {
     AllowedOAuthFlows: ["code"],
     AllowedOAuthFlowsUserPoolClient: true,
     AllowedOAuthScopes: ["openid", "email", "profile"],
-    CallbackURLs: [WEB_ROOT],
+    CallbackURLs: [WEB_ROOT, WEB_LINK_RETURN],
     ClientName: "acme-test-web",
     GenerateSecret: false,
     LogoutURLs: [WEB_ROOT],

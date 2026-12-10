@@ -5,7 +5,6 @@ import { Topic } from "aws-cdk-lib/aws-sns";
 import { Tags } from "aws-cdk-lib";
 import { describe, expect, it } from "vitest";
 import {
-  API_ENV_NAMES,
   TAG_KEYS,
   USERS_TABLE_CONSTRUCT_ID,
   appBootstrapNames,
@@ -144,20 +143,6 @@ describe("usersTableIdentity", () => {
     expect(USERS_TABLE_CONSTRUCT_ID).toBe("DbUsers");
     expect(usersTableIdentity(BASE_SETTINGS)).toEqual({ logicalId: id, tableName: "acme-test-db-users" });
     expect(Template.fromStack(stack).toJSON().Resources[id].Properties.TableName).toBe("acme-test-db-users");
-  });
-});
-
-describe("API_ENV_NAMES", () => {
-  it("api-fn の環境変数の名前を 1 か所に持つ", () => {
-    expect(API_ENV_NAMES).toEqual({
-      userPoolId: "COGNITO_USER_POOL_ID",
-      appClientId: "COGNITO_APP_CLIENT_ID",
-      authorizeUrl: "COGNITO_AUTHORIZE_URL",
-      tokenUrl: "COGNITO_TOKEN_URL",
-      webOrigin: "WEB_ORIGIN",
-      idpNames: "IDP_NAMES",
-      enabledIdps: "ENABLED_IDPS",
-    });
   });
 });
 

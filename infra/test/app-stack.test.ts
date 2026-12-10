@@ -292,13 +292,17 @@ describe("AppStack（client_id なし）", () => {
     expect(built.stack.webConfig.login_ready).toBe(false);
   });
 
-  it("戻り先とログアウト先は配信の頁の根", () => {
+  it("戻り先は配信の頁の根とログインをつなぐ戻り先、ログアウト先は配信の頁の根", () => {
     const { props } = onlyResource(built.template, "AWS::Cognito::UserPoolClient");
-    const callback = JSON.stringify(props.CallbackURLs);
-    expect(callback).toContain("https://");
-    expect(callback).toContain("DomainName");
-    expect(callback).toMatch(/"\/"\]/);
-    expect(props.LogoutURLs).toEqual(props.CallbackURLs);
+    const callbacks = (props.CallbackURLs as unknown[]).map((url) => JSON.stringify(url));
+    expect(callbacks).toHaveLength(2);
+    for (const callback of callbacks) {
+      expect(callback).toContain("https://");
+      expect(callback).toContain("DomainName");
+    }
+    expect(callbacks[0]).toMatch(/"\/"\]/);
+    expect(callbacks[1]).toMatch(/"\/me\/logins\/return"\]/);
+    expect(props.LogoutURLs).toEqual([(props.CallbackURLs as unknown[])[0]]);
   });
 
   it("画面の設定の値は利用者プールのドメインの URL・API の URL・クライアントの ID を持つ", () => {

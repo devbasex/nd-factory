@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import routesData from "@nd-factory/contracts/generated/routes.json" with { type: "json" };
+import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
 import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import { infraValues, type Settings } from "@nd-factory/contracts/settings";
 import { ACCESS_TOKEN_LIFETIME_MS, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
@@ -41,7 +42,6 @@ import { loadRoutes } from "./api-routes.ts";
 import { CostWatch } from "./cost-watch.ts";
 import { DbPrepFunction } from "./db-prep-function.ts";
 import {
-  API_ENV_NAMES,
   type AppResourceNames,
   USERS_TABLE_CONSTRUCT_ID,
   appResourceNames,
@@ -153,7 +153,7 @@ export class AppStack extends Stack {
     const webOrigin = `https://${distribution.distributionDomainName}`;
     const webRoot = `${webOrigin}/`;
 
-    const { userPool, client, githubSecret } = this.addLogin(names, s.login, webRoot);
+    const { userPool, client, githubSecret } = this.addLogin(names, s.login, webOrigin);
 
     // サインインに出す IdP。GitHub は login.github.client_id がある設置でだけ含める。画面の設定の値と api-fn の環境変数を同じ値から作る
     const idps: WebConfig["idps"] = github?.client_id ? ["google", "github"] : ["google"];
@@ -328,7 +328,8 @@ export class AppStack extends Stack {
 
   // Google と GitHub の secret の器・利用者プール・Google の IdP・画面のクライアントを作る。GitHub の IdP は
   // 仲介の URL が API を要るため、addGithubIdp が API の後に作る
-  private addLogin(names: AppResourceNames, login: Settings["login"], webRoot: string) {
+  private addLogin(names: AppResourceNames, login: Settings["login"], webOrigin: string) {
+    const webRoot = `${webOrigin}/`;
     const clientId = login.google.client_id;
     // Google の secret の器。値は自動で作り、人が本物の値で上書きする。生成の設定と名前は設定の値で変えない
     // （変えると器に新しい版ができ、人が入れた値を上書きしたかを版で見分けられなくなる）
@@ -382,7 +383,9 @@ export class AppStack extends Stack {
       oAuth: {
         flows: { authorizationCodeGrant: true },
         scopes: [OAuthScope.OPENID, OAuthScope.EMAIL, OAuthScope.PROFILE],
-        callbackUrls: [webRoot],
+        // 通常のサインインの戻り（画面の根）と、サインインの手段をつなぐ戻り（login_links.create の redirect_uri。
+        // apps/api の users/link.ts の RETURN_PATH と同じ path）
+        callbackUrls: [webRoot, `${webOrigin}/me/logins/return`],
         logoutUrls: [webRoot],
       },
     });
