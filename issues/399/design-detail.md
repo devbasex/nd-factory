@@ -89,7 +89,7 @@ docs/operations/nd-runtime-setup.md *
 | `apps/api/src/modules/local/reads.ts` | 新設 | 会話の一覧・チャンクの読み出しと、最終閲覧時刻の書き込み | `rows.ts`・`visibility.ts`・`wake.ts` | `local/reads` | `localSessionsListHandler`・`localMessagesListHandler`・`touchReadMark`（新設） |
 | `apps/api/src/modules/local/accept.ts` | 新設 | メタデータの照合とチャンクの受け取り | `rows.ts` | `local/accept` | `messagesCreate`・`judgeOffset`（新設） |
 | `apps/api/src/modules/local/wake.ts` | 新設 | 持ち主のマシンの接続へ `wake` を送る | `rows.ts`・API Gateway の管理 API の部品 | `local/wake` | `wakeMachines`（新設） |
-| `apps/api/src/modules/local/rows.ts` | 新設 | 手元の会話・チャンク・最終閲覧時刻の行の読み書きの組み立て | `contracts/rows/local` | `local/rows` | `readSession`・`buildAccept`・`writeSessions`・`requestIntervalOf`（新設） |
+| `apps/api/src/modules/local/rows.ts` | 新設 | 手元の会話・チャンク・最終閲覧時刻の行の読み書きの組み立て | `contracts/rows/local` | `local/rows` | `readSession`・`buildAccept`・`buildSessionWrites`・`requestIntervalOf`（新設） |
 | `apps/api/src/entries/api-fn.ts` | 変更 | `/v1/machine/` の経路を手元のマシンのモジュールへ渡し、ハンドラーと読み手をつなぐ | `modules/machines`・`modules/local` | `entries/api-fn` | `createApiHandler`・`defaultApiDeps`（変更） |
 | `apps/api/src/entries/machine-socket-fn.ts` | 新設 | WebSocket API の起点 | `modules/machines` | `entries/machine-socket-fn` | `createSocketHandler`（新設） |
 | `apps/api/src/entries/scheduled-fn.ts` | 新設 | 定期ジョブの起点と、登録を解除したマシンの分の削除処理 | `core/db`・`contracts/rows/local` | `entries/scheduled-fn` | `createScheduledHandler`・`purgeRetiredMachines`・`purgeMachine`（新設） |
@@ -288,14 +288,14 @@ docs/operations/nd-runtime-setup.md *
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
 | `createMachineHandlers` | `apps/api/src/modules/machines/index.ts` | 新設 | `(deps: MachineDeps) => Readonly<Record<string, Handler>>` | `machines.create`・`list`・`delete`・`machine_downloads.list` のハンドラーの表を組む |
-| `createMachineHandler` | 同上 | 新設 | `(deps: MachineDeps, local: LocalMachineRoutes) => (event: HttpEvent) => Promise<HttpResponse>` | エンドポイント `machine` の要求を照合し、経路ごとの処理へ渡し、応答と操作の記録を書く |
+| `createMachineHandler` | 同上 | 新設 | `(deps: MachineDeps, local: LocalMachineRoutes) => (event: HttpEvent) => Promise<HttpResponse>` | エンドポイント `machine` の要求を照合し、経路ごとの処理へ渡し、応答と操作の記録を書く。経路 `local_messages/create` では、`local.messagesCreate` が返した書き込みを `commitMachineRequest` の `also` に渡し、マシンの行の照合の書き込みと 1 回のトランザクションで確定させる |
 | `machinesCreateHandler` | `registry.ts` | 新設 | `Handler` | 呼んだ人を持ち主にしてマシンの行（登録待ち）を作り、token と登録のコマンドを返す。チームの席も役割も見ない（remote.md の決定 218） |
 | `machinesListHandler` | 同上 | 新設 | `Handler` | 主体が人のログインなら本人、委任なら委任した人を持ち主とし、`localReadAllowed` が偽なら空の一覧を返す（I30）。持ち主のパーティションの `MACHINE#` の行を問い合わせ、登録を解除していないマシンを返し、状態を導く |
 | `machinesDeleteHandler` | 同上 | 新設 | `Handler` | 呼んだ人のマシンのときだけ、`buildRetire` の書き込みを 1 回で行い、その後に WebSocket の接続を切る（`DeleteConnection`。失敗はログに残して続ける） |
 | `machineDownloadsListHandler` | 同上 | 新設 | `Handler` | 環境変数の配布物の URL・SHA-256・API の URL を返す |
 | `authenticateMachine` | `machine-auth.ts` | 新設 | `(input: MachineRequestInput, deps: MachineDeps) => Promise<MachineAuth>` | token から持ち主とマシンの ID を読み、マシンの行を `readMachine` で読み、`verifyDpopRequest` で照合し、`DpopPort` をマシンの行と持ち主の操作の記録で満たす。HTTP の要求と WebSocket の `$connect` の両方から呼ぶ |
 | `suspendMachine` | 同上 | 新設 | `(db: Db, key: RowKey, expectedVersion: number, nowMs: number) => Promise<boolean>` | 状態を「止めた」（理由 `token_reused`）にする条件付きの書き込み。条件に外れたら `false` |
-| `heartbeatsCreate` | `heartbeats.ts` | 新設 | `(auth: MachineAuthOk, body: unknown, deps: MachineDeps, local: LocalMachineRoutes) => Promise<MachineReply>` | 照合の書き込みに、状態・版・最後のハートビートの時刻・キーの保存先・token の差し替えを重ね、`local.writeSessions` で手元の会話の行を書く。応答に `local.intervalFor` の値と `socket_url` を入れ、登録待ちからの最初の応答には `owner_name` を入れる |
+| `heartbeatsCreate` | `heartbeats.ts` | 新設 | `(auth: MachineAuthOk, body: unknown, deps: MachineDeps, local: LocalMachineRoutes) => Promise<MachineReply>` | 照合の書き込みに、状態・版・最後のハートビートの時刻・キーの保存先・token の差し替えを重ねる。`local.buildSessionWrites` が返した手元の会話の行の書き込みを `commitMachineRequest` の `also` に渡し、同じトランザクションで書く。応答に `local.intervalFor` の値と `socket_url` を入れ、登録待ちからの最初の応答には `owner_name` を入れる |
 | `socketConnect` | `socket.ts` | 新設 | `(input: SocketConnectInput, deps: MachineDeps) => Promise<{ status: 200 \| 401 \| 409 \| 503 }>` | `authenticateMachine` で照合し、`jti` だけを記す照合の書き込み（token の差し替えとサーバーの nonce の前進をしない）と、接続の行の上書きを 1 回で行う |
 | `readMachine` | `rows.ts` | 新設 | `(db: Db, userId: Id<"usr">, machineId: Id<"mch">) => Promise<MachineRow \| null>` | マシンの行を強整合で 1 回読む |
 | `commitMachineRequest` | 同上 | 新設 | `(db: Db, row: MachineRow, accept: DpopAccept, extra: MachineRowPatch, also?: readonly TransactItem[]) => Promise<"ok" \| "conflict">` | 版と token の組と状態を条件に、`jti`・サーバーの nonce・token の差し替え・経路ごとの列を 1 回で書く（machine.md の書き込みの状態の条件の表）。`also` があれば同じトランザクションに足す |
@@ -329,7 +329,8 @@ docs/operations/nd-runtime-setup.md *
 | `createMachineHandler` | 本文が JSON でない・形が違う | 不正な送信 | 形の検査（照合の後） | 呼び出し元へ返す | 400 | nd ランタイムは送り直さず、ログに種類だけを書く |
 | `createMachineHandler` | 知らない経路・POST でない | 誤った要求 | 経路の表 | 呼び出し元へ返す | 404・405 | 無し |
 | `commitMachineRequest` | 条件に外れる | 同じマシンの別の要求が先に書いた | DynamoDB の条件 | 呼び出し元へ返す | 409 `token_conflict`（machine.md の決定 163） | nd ランタイムは待ってから同じ token で送り直す |
-| `heartbeatsCreate` | 手元の会話の行の書き込みの障害 | DynamoDB の障害 | 書き込み | 止める（照合の書き込みは確定済み） | 503 | nd ランタイムが次のハートビートを送る。手元の会話の行は上書きなので重ならない |
+| `heartbeatsCreate` | 手元の会話の行の書き込みの障害 | DynamoDB の障害 | 書き込み | 止める（照合の書き込みと同じトランザクションなので、どちらも書かれない） | 503 | nd ランタイムが同じ token で次のハートビートを送る |
+| `commitMachineRequest`（`also` つき） | トランザクションが取り消される | マシンの行の条件（状態・版・token の組）か、手元の会話の行の条件（版・行が無いこと）に外れた | DynamoDB の取り消しの理由（項目ごと） | 呼び出し元へ返す。マシンの行の条件で外れたときは行を読み直し、登録解除か止めた状態なら判定テーブルの 2 の行の 401、そうでなければ 409 `token_conflict`。手元の会話の行の条件で外れたときは 409 `token_conflict` | 401 か 409 | 401 は止める。409 は nd ランタイムが送り直す（チャンクの 2 回目は `duplicate` か `offset_gap`） |
 | `createApiHandler`・`createSocketHandler` | 中の処理が投げる | 想定の外の障害 | `try` | 止める | 503（今の `unavailable()`） | nd ランタイムが送り直す・つなぎ直す |
 
 ### 並行と排他
@@ -337,7 +338,7 @@ docs/operations/nd-runtime-setup.md *
 | 同時に走りうる処理 | 共有する資源 | 排他の取り方 | 冪等性と中断からの再開 |
 | --- | --- | --- | --- |
 | 同じマシンの 2 つの要求（HTTP と `$connect` を含む） | マシンの行 | `commitMachineRequest` の版と token の組の条件 | 負けた側は 409。nd ランタイムは要求を 1 本ずつ送り、`$connect` も同じ順番に並べるので、正規の動きでは起きない |
-| nd ランタイムのリクエストと `machines.delete` | マシンの行 | 登録解除の書き込みも版を条件にする | 登録を解除した後の要求は 2 の行で 401 |
+| nd ランタイムのリクエストと `machines.delete` | マシンの行 | 登録解除の書き込みも版を条件にする。チャンクとハートビートの手元の会話の行の書き込みは、マシンの行の状態・版を条件にした照合の書き込みと同じトランザクションで行う | 登録を解除した後の要求は 2 の行で 401。照合を通った後に登録を解除された要求は、トランザクションが取り消され、手元の会話の行もチャンクの行も書かない。そのため、削除待ちのフラグを消した後に会話の行が作り直されることは無い |
 | `$connect` と `machines.delete` | 接続の行 | 接続の行の上書きは、マシンの行の照合の書き込みと同じトランザクションで行い、マシンの行の状態を条件にする | 登録を解除した後の `$connect` は 2 の行で拒まれ、接続の行を作らない |
 
 ### ログと記録の出力
@@ -370,7 +371,7 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | `machinesListHandler` | 呼んだ人のマシンだけが出る。フラグの立つ委任では委任した人のマシンが出る | 要求の検証を通った最後のハートビートから 600 秒ちょうどは `online`、601 秒で `offline`（remote.md の「マシンの状態」） | ほかの人のマシンが出ない。フラグの無い委任とオーガナイザー専用の委任では空の一覧 |
 | `machinesDeleteHandler` | 登録を解除した後に削除待ちのフラグが立ち、接続の行が消え、接続を切る要求が出る | 接続の行が無いマシン | 2 回目は 404。ほかの人のマシンは 404 |
 | `authenticateMachine` | 正しい proof で通る | — | ローテーション済みの token と正しい proof で「止めた」になり、次のリクエストが 401 `machine_suspended`。止めたことが持ち主の操作の記録に残る |
-| `heartbeatsCreate` | 登録待ちから `online` へ移り、サーバーの nonce と差し替えた token と `owner_name` と `socket_url` を返し、手元の会話の行ができ、キーの保存先が行に残る | 最初のハートビートで本文の公開鍵とフィンガープリントが合う | フィンガープリントが違えば 401 `dpop_invalid` |
+| `heartbeatsCreate` | 登録待ちから `online` へ移り、サーバーの nonce と差し替えた token と `owner_name` と `socket_url` を返し、手元の会話の行ができ、キーの保存先が行に残る | 最初のハートビートで本文の公開鍵とフィンガープリントが合う | フィンガープリントが違えば 401 `dpop_invalid`。照合の後、書き込みの前に `machines.delete` を挟むと 401 `machine_deleted` になり、手元の会話の行が書かれない（チャンクの経路も同じく、チャンクの行と手元の会話の行が書かれない） |
 | `socketConnect` | 正しい proof で接続の行ができ、`jti` が記され、サーバーの nonce と token は変わらない | 2 回目の `$connect` で接続の行が新しい接続 ID に置き換わる | 登録を解除したマシン・古い nonce・偽の token で 401 になり、接続の行を作らない |
 
 ## 手元の会話のモジュール
@@ -384,31 +385,33 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
 | `createLocalHandlers` | `apps/api/src/modules/local/index.ts` | 新設 | `(deps: LocalDeps) => Readonly<Record<string, Handler>>` | 2 操作のハンドラーの表を組む |
-| `createLocalMachineRoutes` | 同上 | 新設 | `(deps: LocalDeps) => LocalMachineRoutes` | 手元のマシンのモジュールが照合の後に呼ぶ `messagesCreate`・`writeSessions`・`intervalFor`（`requestIntervalOf` に持ち主の ID と今の時刻を渡す）をまとめて返す。手元のマシンのモジュールは、どのルートの 2xx の応答にも、`intervalFor` が返した `request_interval_seconds` を入れる |
+| `createLocalMachineRoutes` | 同上 | 新設 | `(deps: LocalDeps) => LocalMachineRoutes` | 手元のマシンのモジュールが照合の後に呼ぶ `messagesCreate`・`buildSessionWrites`・`intervalFor`（`requestIntervalOf` に持ち主の ID と今の時刻を渡す）をまとめて返す。手元のマシンのモジュールは、どのルートの 2xx の応答にも、`intervalFor` が返した `request_interval_seconds` を入れる |
 | `localTargetOf` | 同上 | 新設 | `(op: OperationDef) => Target \| null` | 2 操作の対象を `{ kind: "none" }` にする |
 | `localReadAllowed` | `visibility.ts` | 新設 | `(principal: Principal, ownerId: Id<"usr">) => boolean` | 主体がそのマシンの会話を読めるかを、主体の種類ごとに決める（I30） |
 | `localSessionsListHandler` | `reads.ts` | 新設 | `Handler` | 読めるマシンの手元の会話を返す。主体が人のログインなら `touchReadMark` を呼ぶ |
 | `localMessagesListHandler` | 同上 | 新設 | `Handler` | マシンの行を読んで `localReadAllowed` へ渡し、読めればカーソルの次から新しい方へ、50 チャンクか本文の合計 4 MB の早い方までを返す。主体が人のログインなら `touchReadMark` を呼ぶ |
 | `touchReadMark` | 同上 | 新設 | `(deps: LocalDeps, userId: Id<"usr">, nowMs: number) => Promise<void>` | 最終閲覧時刻の行を読み、保存した時刻が 10 秒より古いか行が無いときだけ、読んだ値を条件に今の時刻で上書きする（TTL は 1 日）。上書きの前の時刻が 30 秒より古いか行が無かったときは `wakeMachines` を呼ぶ。条件に外れた書き込みと障害は投げずにログの debug・warn に残す |
-| `messagesCreate` | `accept.ts` | 新設 | `(auth: MachineAuthOk, body: unknown, deps: LocalDeps) => Promise<MachineReply>` | メタデータと本文の長さ・SHA-256 を確かめ、手元の会話の行を読み、`judgeOffset` で決め、受けるときは `buildAccept` で 1 回で書く |
+| `messagesCreate` | `accept.ts` | 新設 | `(auth: MachineAuthOk, body: unknown, deps: LocalDeps) => Promise<{ reply: MachineReply; writes: readonly TransactItem[] }>` | メタデータと本文の長さ・SHA-256 を確かめ、手元の会話の行を読み、`judgeOffset` で決め、受けるときは `buildAccept` の書き込みを返す。自分では書かない。手元のマシンのモジュールが、返した書き込みをマシンの行の照合の書き込みと 1 回のトランザクションで書く |
 | `judgeOffset` | 同上 | 新設 | `(file: FileCursor \| undefined, env: ChunkEnvelope, gap: boolean) => OffsetVerdict` | 位置と要約値から `accept`・`duplicate`・`gap`（`expected_offset`）・`changed`（`expected_offset`）のどれかを返す。行を読み書きしない |
 | `wakeMachines` | `wake.ts` | 新設 | `(deps: LocalDeps, ownerId: Id<"usr">) => Promise<number>` | 持ち主のパーティションの `CONNECTION#` の行を問い合わせ、接続ごとに `{"type":"wake"}` を送る。410（接続が無い）が返った接続の行は、接続 ID を条件に消す。送った数を返し、障害は投げずにログに残す |
 | `readSession` | `rows.ts` | 新設 | `(db: Db, machineId: Id<"mch">, sessionId: string) => Promise<LocalSessionRow \| null>` | 手元の会話の行を強整合で読む |
-| `buildAccept` | 同上 | 新設 | `(session: LocalSessionRow, envelope: ChunkEnvelope, body: Uint8Array \| null, nowMs: number) => readonly TransactItem[]` | 手元の会話の行の版を条件に、その会話ログの ID の次のオフセット・末尾の 4 KB・最後のチャンクと連番を進め、本文つきのチャンクの行を作る書き込みにする。ID が 32 個あれば、最後に受けた時刻が最も古い ID を同じ書き込みで落とす |
-| `writeSessions` | 同上 | 新設 | `(db: Db, machineId: Id<"mch">, sessions: readonly HeartbeatSession[], nowMs: number) => Promise<void>` | ハートビートのセッションファイルごとに手元の会話の行を上書きする（会話ログの ID ごとの位置の列と連番は変えない） |
+| `buildAccept` | 同上 | 新設 | `(session: LocalSessionRow \| null, envelope: ChunkEnvelope, body: Uint8Array \| null, nowMs: number) => readonly TransactItem[]` | 手元の会話の行の版を条件に、その会話ログの ID の次のオフセット・末尾の 4 KB・最後のチャンクと連番を進め、本文つきのチャンクの行を作る書き込みにする。行が無い（`null`）ときは、メタデータのラッパーの ID と役割で行を「無いときだけ作る」書き込みにする。最後に受けた時刻（`last_at`）が 30 日より前の ID と、ID が 32 個あるときの最も古い ID を、同じ書き込みで落とす。行の TTL を今から 30 日にする |
+| `buildSessionWrites` | 同上 | 新設 | `(db: Db, machineId: Id<"mch">, sessions: readonly HeartbeatSession[], nowMs: number) => Promise<readonly TransactItem[]>` | ハートビートのセッションファイルごとに手元の会話の行をまとめて強整合で読み、行ごとの書き込みを返す。自分では書かない。行があり TTL を過ぎていなければ、読んだ版を条件に名前・役割・起動の時刻・NDF のバージョンだけを書き、会話ログの ID ごとの位置の列（`files`）・連番・TTL は変えない。行が無いか TTL を過ぎていれば、`files` を空にして行を作り直し、版を 1 進め、TTL を今から 30 日にする（連番は残す） |
 | `requestIntervalOf` | 同上 | 新設 | `(db: Db, ownerId: Id<"usr">, nowMs: number) => Promise<2 \| 60>` | 最終閲覧時刻の行を読み、30 秒以内なら 2、そうでなければ 60 を返す。読み取りの障害では 60 を返す |
 | `requestReject` | `packages/core/src/authorize.ts` | 変更 | 変えない | 責務を足す: 委任の範囲の並びが空なら、操作が `LOCAL_READ_OPERATIONS` に無いときに `scope_insufficient`（403）を返す |
 
 - `messagesCreate`
   - 事前条件: `auth` は照合を通ったマシンで、行の列 `state` が `online`。`suspended`・`deleted` のマシンと最初のハートビートの前の `pending` のマシンは、照合（`auth`）で拒まれてここへ来ない。画面に出る「offline」は列の値ではなく、最後のハートビートの時刻から導く表示なので、この条件に関わらない
-  - 事後条件: `stored` のとき、チャンクの行が 1 行でき、その会話ログの ID の次のオフセットが `offset + length` に、末尾の 4 KB が「持っていた末尾の 4 KB と本文をつないだものの最後の 4,096 バイト」に進み、連番が 1 進んでいる。`duplicate` と 409 のとき、何も書いていない
-  - 副作用: テーブル `local` へ書く。操作の記録を `db-audit` へ書く（入口・操作の名前・長さだけ）
+  - 事後条件: `stored` のとき、返した書き込みがマシンの行の照合の書き込みと一緒に確定すれば、チャンクの行が 1 行でき、その会話ログの ID の次のオフセットが `offset + length` に、末尾の 4 KB が「持っていた末尾の 4 KB と本文をつないだものの最後の 4,096 バイト」に進み、連番が 1 進んでいる。手元の会話の行が無かったときは、このチャンクで行ができている。`duplicate` と 409 のとき、書き込みを返さない
+  - 副作用: 無し（テーブル `local` へは、手元のマシンのモジュールが書く）。操作の記録は手元のマシンのモジュールが `db-audit` へ書く（入口・操作の名前・長さだけ）
 
 決めたことと理由:
 
 - 本文の長さと SHA-256 は、受けたバイト列から求めてメタデータと照合する
 - 末尾の要約値は、サーバーが受けたバイト列から求める（remote.md の「会話ログの照合」）。手元の会話の行の会話ログの ID ごとに、次のオフセットの直前の最大 4,096 バイトのバイト列（`tail`）を持つ。照合では `SHA-256(tail)` を `prev_tail_sha256` と比べ、受けたら `tail` と本文をつないだものの最後の 4,096 バイトを新しい `tail` にする。要約値でなくバイト列を持つのは、4,096 バイトより短いチャンクを受けたときに、前のバイト列が無いと次の要約値を求められないためである。1 つの ID で 4 KB、32 個で約 128 KB になり、項目の上限 400 KB に収まる。代償として、ID の多い会話ほど 1 回の書き込みの量が増える
 - `tail` の長さが `min(次のオフセット, 4096)` に足りないとき（欠落範囲のマーカーの後と、行から落とした ID を `offset` > 0 で受け直した後）は、直前のバイト列がそろっていないので照合しない。受けた本文を `tail` に足していき、4,096 バイトにそろった後のチャンクから照合する
+- `tail` は会話ログの本文の一部なので、チャンクの本文と同じく受けてから 30 日を超えて残さない（設計書の決定 12 の「末尾の 4 KB の保存期間」）。ハートビートは手元の会話の行の TTL を延ばさず、`files` を書かない。`last_at` が 30 日より前の ID は、次のチャンクを受ける書き込み（`buildAccept`）で落とす。チャンクが 30 日来なければ行の TTL が過ぎ、その後のハートビート（`buildSessionWrites`）が `files` を空にして行を作り直す。TTL を過ぎてまだ消えていない行を `messagesCreate` が読んだときも、`files` が空の行として扱う。落とした ID の続きは、行に無い ID として `offset` > 0 で受け、`tail` が 4,096 バイトにそろった後のチャンクから照合する（上の行と分岐の表）
+- 新しいセッションの最初のチャンクが、そのセッションのハートビートより先に届くことがある。nd ランタイムは新しいセッションファイルを見つけると次の要求でハートビートを送るが、送っていないバイト列が先にあればチャンクを先に送るためである（「nd ランタイム」の節の `nextSend`）。そのため、手元の会話の行が無くても `messagesCreate` は 409 にせず、`buildAccept` がメタデータのラッパーの ID と役割で行を作る。名前・起動の時刻・NDF のバージョンは次のハートビートで入り、それまでは画面の行の名前の決め方（設計書の R2 の行）で、パーサーが出した最後の人の発言を出す
 - 重複の照合は、その会話ログの ID で最後に受けたチャンクの開始オフセット・長さ・SHA-256 とだけ比べる。nd ランタイムは要求を 1 本ずつ送る（窓 1）ので、重複しうるのは最後のチャンクだけである（設計書の決定 12）
 - `role` が `organizer` でないメタデータは、この課題では 400 にする（conductor の会話は #402）
 - `local_messages.list` の `next_cursor` は、50 チャンクを返したときか、本文の合計で切ったときだけ最後の連番を入れ、ほかは `null` にする。本文の合計は復号したバイト数で数え、base64 で増えた応答が Lambda の応答の上限 6 MB に収まるようにする
@@ -466,7 +469,7 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 
 | 名前 | 種類 | 保存先 | 既定値 |
 | --- | --- | --- | --- |
-| 手元の会話の行の列 | 型 | `rows/local.ts` の `localSessionRow` | `machine_id`・`session_id`・`name`・`role`・`started_at`・`ndf_version`・`files`（`file_id` から、`next_offset`・`tail`（Binary。次のオフセットの直前の最大 4,096 バイト）・`last`（最後に受けたチャンクの `offset`・`length`・`sha256`）・`last_at` への写像。最大 32 個。設計書の決定 12）・`next_seq`・`last_chunk_at`・`version`・TTL の列（最後のチャンクかハートビートの遅い方から 30 日） |
+| 手元の会話の行の列 | 型 | `rows/local.ts` の `localSessionRow` | `machine_id`・`session_id`・`name`・`role`・`started_at`・`ndf_version`・`files`（`file_id` から、`next_offset`・`tail`（Binary。次のオフセットの直前の最大 4,096 バイト）・`last`（最後に受けたチャンクの `offset`・`length`・`sha256`）・`last_at` への写像。最大 32 個。設計書の決定 12）・`next_seq`・`last_chunk_at`・`version`・TTL の列（最後にチャンクを受けてから 30 日。ハートビートでは延ばさない。行を作り直したときは作り直した時刻から 30 日） |
 | チャンクの行の列 | 型 | `chunkRow` | `machine_id`・`session_id`・`seq`・`file_id`・`offset`・`length`・`sha256`・`read_at`・`received_at`・`gap`・`body`（Binary。欠落範囲のマーカーでは持たない）・TTL の列（`received_at` から 30 日）。本文から作った値を持たない |
 | 最終閲覧時刻の列 | 型 | `readMarkRow` | `user_id`・`read_at`・TTL の列（`read_at` から 1 日）。マシンの行とは別の行にし、マシンの行の条件付き書き込みと競合させない |
 | 削除待ちのフラグの列 | 型 | `purgeMarkRow` | `machine_id`・`user_id`・`deleted_at`・`purge_pending`（スパースインデックス `purge-pending` のパーティションキー） |
@@ -484,8 +487,8 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | 同じ会話の 2 つのチャンク | 手元の会話の行の `files`・`next_seq` | 版を条件にした 1 回の書き込み（`buildAccept`） | 負けた側は送り直しで `duplicate` か 409 `offset_gap` になる |
 | フロントエンドの読み出しとエンドポイント `machine` の要求 | 最終閲覧時刻の行 | 書くのは `touchReadMark` の条件付き書き込みだけで、エンドポイント `machine` は読むだけ | 書き込みの負けは失敗にしない。並んだ 2 つの読み出しのうち勝った方だけが起こす |
 | `wakeMachines` と `$connect` | 接続の行 | 410 の後の削除は、読んだ接続 ID を条件にする | 新しい接続で置き換わった行は消さない |
-| チャンクの受け取りとハートビートの `writeSessions` | 手元の会話の行 | `writeSessions` は `files`・`next_seq` を書かず、ほかの列だけを更新式で書く | 重ならない |
-| チャンクの受け取りと `machines.delete` | マシンの行 | 照合の書き込みが状態を条件にする | 登録を解除した後は 401 |
+| チャンクの受け取りとハートビートの `buildSessionWrites` | 手元の会話の行 | `buildSessionWrites` は、ふだんは `files`・`next_seq`・TTL を書かず、ほかの列だけを読んだ版を条件に更新式で書く。行を作り直すときは版を 1 進める | 作り直しとチャンクが重なれば、版の条件で負けた側が 409 `token_conflict` になり、送り直しで `duplicate` か `offset_gap` になる |
+| チャンクの受け取り・ハートビートと `machines.delete` | マシンの行 | チャンクの行と手元の会話の行の書き込みを、マシンの行の状態と版を条件にした照合の書き込みと 1 回のトランザクションで行う（手元のマシンのモジュールの `commitMachineRequest` の `also`） | 登録を解除した後は 401。照合を通った後に登録を解除されたときは、トランザクションが取り消されて何も書かない。定期ジョブが消し終えた後に会話の行が作り直されない |
 
 ### ログと記録の出力
 
@@ -514,9 +517,10 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | `localReadAllowed` | 持ち主本人のログイン・フラグ `localMachines` の立つふつうの委任が読める | — | 同じチームの人を含むほかの人・フラグの無い委任・オーガナイザー専用の委任が読めない |
 | `requestReject`（`packages/core/test/authorize.test.ts`） | プロジェクトの並びが空でフラグの立つ委任が `LOCAL_READ_OPERATIONS` の 3 つを呼べる | プロジェクトの並びが 1 件以上ある委任は今のとおり | 操作の表のほかの全操作を表から並べて呼ぶと、どれも 403 か 404 |
 | `touchReadMark`・`requestIntervalOf`・`wakeMachines` | 本人のログイン（委任でない）の読み出しの後、`requestIntervalOf` が 2 を返し、持ち主の接続へ `wake` が 1 回ずつ送られる | 読んでから 30 秒ちょうどは 2、31 秒で 60。10 秒以内の 2 回目は書かず、起こさない。前の時刻が 30 秒以内なら書いても起こさない | 委任の読み出しでは書かず、起こさない。410 の接続の行が消える。書き込みと送信の障害で読み出しの応答が変わらない。読み取りの障害で 60 |
+| `buildSessionWrites` | 行があれば名前などだけが変わり、`files`・連番・TTL が変わらない | TTL を過ぎてまだ消えていない行と無い行で、`files` が空の行ができ TTL が今から 30 日になる。その後に落とした ID の続きを `offset` > 0 で送ると、照合せずに受け、`tail` が 4 KB にそろった後は照合する | 読んだ後に版が変わっていれば、トランザクションが取り消される |
 | `localMessagesListHandler` | 連番の順に出る。本文が受けたバイト列と同じ | 50 チャンクちょうどで `next_cursor` が入る。本文の合計が 4 MB を超える手前で切る | 登録を解除したマシンは 404。ほかの人のマシンは 404 |
 | `judgeOffset` | 位置と要約値が合えば `accept` | `offset` が 0 で空の要約値。行に無い ID で `offset` > 0 | 表の組み合わせごとに `duplicate`・`gap`・`changed` を返す |
-| `messagesCreate` | チャンクが保存され、次のオフセットと `tail` が進む。保存した本文が送ったバイト列と同じ（秘密の形の文字列・ツールの結果・UTF-8 の文字の途中で切れたバイト列を含む見本で） | 同じチャンクの 2 回目が `duplicate`。4,096 バイトより短いチャンクが続いても `tail` が元のファイルの直前の 4 KB と同じになる。欠落範囲のマーカーの後は `tail` が 4 KB にそろうまで照合しない。256 KB ちょうどのチャンク。33 個目の ID で最も古い ID が落ち、新しい ID が受けられる | 「欠落範囲」のマーカーで本文の無い行ができ位置が進む。位置が後・前で違うチャンクなら 409 `offset_gap`。要約値が違えば 409 `log_changed`。長さ・SHA-256 の違いで 400。conductor のメタデータで 400。インデックスに本文から作った値が無い |
+| `messagesCreate` | チャンクが保存され、次のオフセットと `tail` が進む。保存した本文が送ったバイト列と同じ（秘密の形の文字列・ツールの結果・UTF-8 の文字の途中で切れたバイト列を含む見本で） | 同じチャンクの 2 回目が `duplicate`。4,096 バイトより短いチャンクが続いても `tail` が元のファイルの直前の 4 KB と同じになる。欠落範囲のマーカーの後は `tail` が 4 KB にそろうまで照合しない。256 KB ちょうどのチャンク。33 個目の ID で最も古い ID が落ち、新しい ID が受けられる。`last_at` から 30 日ちょうどの ID は残り、30 日を過ぎた ID は次のチャンクの書き込みで落ちる。手元の会話の行が無いときの最初のチャンクで行ができて `stored` になる | 「欠落範囲」のマーカーで本文の無い行ができ位置が進む。位置が後・前で違うチャンクなら 409 `offset_gap`。要約値が違えば 409 `log_changed`。長さ・SHA-256 の違いで 400。conductor のメタデータで 400。インデックスに本文から作った値が無い |
 
 ## 定期ジョブ
 
@@ -596,7 +600,7 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | `readState` | 同上 | 新設 | `(dir: string) => Promise<RuntimeState \| null>` | `state.json` を読み、形が違えば `null` |
 | `writeState` | 同上 | 新設 | `(dir: string, state: RuntimeState) => Promise<void>` | 一時ファイルへ 0600 で書いてリネームする。ディレクトリが無ければ 0700 で作る |
 | `acquireLock` | 同上 | 新設 | `(dir: string) => Promise<() => Promise<void>>` | `lock` を排他で作り、解く関数を返す。取れなければ投げる |
-| `initCommand` | `src/keys.ts` | 新設 | `(dir: string, opts: { newKey: boolean }, out: Writable) => Promise<number>` | `detectKeyStore` で保管庫を選び、`createDeviceKey` で端末キーを作り、公開鍵とキーの保存先を `state.json` に置き、フィンガープリントと保存先を出す |
+| `initCommand` | `src/keys.ts` | 新設 | `(dir: string, opts: { newKey: boolean; force: boolean }, io: Io) => Promise<number>` | `detectKeyStore` で保管庫を選び、`createDeviceKey` で端末キーを作り、公開鍵とキーの保存先を `state.json` に置き、フィンガープリントと保存先を出す。キーがすでにあるときは、machine.md の決定 163 の「キーを作り直す」の条件を満たすときだけ作り直す（「決めたことと理由」と異常系の表） |
 | `registerCommand` | `src/register.ts` | 新設 | `(dir: string, opts: { api: string }, io: Io) => Promise<number>` | 接続先を表示して確かめを受け、標準入力の token を受け、最初のハートビートを送る。応答の `owner_name` を「この PC の Claude Code の会話ログを画面で読めるのはこの人だけ」と表示して続けるかを問い、「続けない」を選ばれたら状態に「送らない」と書いて終わる（`run` は会話ログを送らない）。続けるなら `install` を打つよう案内する |
 | `readSecretLine` | 同上 | 新設 | `(input: Readable) => Promise<string>` | 標準入力から 1 行を読み、端末なら入力を表示しない |
 | `runCommand` | `src/run.ts` | 新設 | `(dir: string, io: Io) => Promise<number>` | ロックを取り、`connectWake` を始め、セッションファイルと会話ログを監視し、`nextSend` が選んだ要求を 1 本ずつ送り、シグナルで止まる |
@@ -617,7 +621,9 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 
 決めたことと理由:
 
-- 状態ファイルは `state.json`（接続先・マシンの ID・token・端末キーの公開鍵とキーの保存先・サーバーの nonce・WebSocket の URL・会話ログのパスごとの世代・同一性・送信済みのオフセット）、`send-at`（直近 600 秒に送った要求の時刻の並び。最後の要素が直前に送った時刻）、`lock` の 3 つにする。`send-at` を別のファイルにするのは、送るたびに書くので、`state.json` を書き直す回数を減らすためである。端末キーのファイルは保管庫ごとに `keystore.ts` が持つ
+- 状態ファイルは `state.json`（接続先・マシンの ID・token・最後に受けたマシンの状態・端末キーの公開鍵とキーの保存先・サーバーの nonce・WebSocket の URL・会話ログのパスごとの世代・同一性・送信済みのオフセット）、`send-at`（直近 600 秒に送った要求の時刻の並び。最後の要素が直前に送った時刻）、`lock` の 3 つにする。`send-at` を別のファイルにするのは、送るたびに書くので、`state.json` を書き直す回数を減らすためである。端末キーのファイルは保管庫ごとに `keystore.ts` が持つ
+- 最後に受けたマシンの状態は、`sendSigned` が応答ごとに書く。2xx なら `online`、401 `machine_deleted` なら `deleted`、401 `machine_suspended` なら `suspended` にする。`register` が token を受けた直後は `pending` にする。この課題では応答に署名が無い（#7 が足す）ので、TLS で受けた応答をそのまま使う
+- `init --new-key` は、machine.md の決定 163 の「キーを作り直す」に従う。最後に受けた状態が `deleted` か `suspended` のとき（登録の token を持たないときを含む）だけ作り直す。それ以外では理由を出して止まり、キーを消さない。作り直すと、以後の要求が登録と違うキーの proof になり、判定テーブルの 4 の行で拒まれ続けるためである。`--new-key --force` は、マシンの ID を表示し、利用者が標準入力に同じ ID を打ち込んだときだけ作り直し、作り直した時刻とマシンの ID を状態ディレクトリの `rekey.log` に残す。決定 163 のもう 1 つの条件（消去の通知が残っている間は作り直さない）は、消去の通知の経路が無いので、この課題では当てない（#7 が足す）
 - リクエストの間隔は、サーバーの応答の `request_interval_seconds` に従う（設計書の決定 11）。WebSocket がつながっていない間は、その値と 15 秒の小さい方を使う。起動の後にまだ受けていなければ 2 秒、2 秒より短い値と読めない値も 2 秒として扱う。間隔はメモリに持ち、起動のたびに 2 秒から始める
 - 送信済みのオフセットは、サーバーの応答の `next_offset` で進める。nd ランタイム自身の数えより、サーバーの値を正とする（決定 12）
 - チャンクを送るときは、`readChunk` の結果から `sha256`・`prev_tail_sha256`（`tailDigest(path, offset)`）を求めて付ける。`prev_tail_sha256` は送る時点のファイルから求めるので、送信済みの範囲が書き換わっていればサーバーの値と合わない
@@ -632,7 +638,9 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | `main` | root で動いている | `sudo` を付けた | 起動の時 | 止める | 「自分の OS ユーザーで打ってください」。終了コード 2 | 付けずに打つ |
 | `installCommand` | 登録を終えていない | `register` の前に打った | `readState` | 止める | 「先に register を打ってください」。終了コード 1 | `register` を打つ |
 | `installCommand` | 手順の途中で失敗 | `systemctl --user`・`launchctl` の失敗 | 子プロセスの終了コード | 止める（完了済みのステップは残し、何を済ませたかを出す） | 失敗した手順とコマンドの出力。終了コード 1 | 直して打ち直す（完了済みのステップは飛ばす）。運用の文書の対処（linger など）を見る |
-| `initCommand` | すでにキーがある | 2 回目の `init` | `readState` | 止める（`--new-key` なら作り直す） | 「すでにキーがあります」と今のフィンガープリント。終了コード 1 | `--new-key` で作り直す |
+| `initCommand` | すでにキーがある | 2 回目の `init` | `readState` | 止める | 「すでにキーがあります」と今のフィンガープリント。終了コード 1 | 作り直すなら `--new-key`（下の 2 行の条件に従う） |
+| `initCommand` | `--new-key` で、マシンが登録解除か止めた状態だと分かっていない | 持ち主がまだ画面で登録を解除していない | `state.json` の最後に受けた状態 | 止める（キーを消さない） | 「このマシン（マシンの ID）は登録待ちか使用中です。先に画面で登録を解除してください。それでも作り直すときは `--new-key --force` を打ってください」。終了コード 1 | 画面で登録を解除した後、nd ランタイムが 401 `machine_deleted` を受けてから打ち直す |
+| `initCommand` | `--new-key --force` で、打ち込んだマシンの ID が表示した ID と違う・入力が無い | 打ち間違い・確認を取りやめた | 標準入力の 1 行 | 止める（キーを消さない） | 「マシンの ID が一致しないので、キーを作り直しません」。終了コード 1 | 打ち直す |
 | `registerCommand` | token の形が違う | 写し間違い | `machineToken` の検査 | 止める | 「登録の token の形が違います」。終了コード 2 | 画面で登録し直す |
 | `registerCommand` | 401 | フィンガープリントの違い・登録解除 | `sendSigned` | 止める | 401 の理由と、画面で登録し直す案内。終了コード 1 | 同上 |
 | `runCommand` | ロックを取れない | 別の `run` が動いている | `acquireLock` | 止める | ログに「別の nd ランタイムが動いています」。終了コード 1 | 片方を止める |
@@ -667,6 +675,7 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | `nextSend` | 前のハートビートから 60 秒以上たった | `heartbeat` |
 | `nextSend` | 前の要求がチャンクで、その回にたまったバイト列がまだ残る | `chunk`（たまった分を 256 KB ごとに 2 秒ずつ空けて続けて送る） |
 | `nextSend` | `wake` を受けた後 | 送っていないバイト列があれば `chunk`、無ければ `heartbeat`（応答で 2 秒の間隔を受けるため） |
+| `nextSend` | 役割が `organizer` のセッションファイルのうち、2xx の応答を受けたハートビートでまだ送っていないものがある | `heartbeat`（名前・起動の時刻・NDF のバージョンを手元の会話の行へ早く書くため。この行より上の行で先にチャンクを送ったときは、そのチャンクが手元の会話の行を作っている） |
 | `nextSend` | 前の回からリクエストの間隔（2 秒か 60 秒。WebSocket がつながっていなければその値と 15 秒の小さい方）が過ぎ、送っていないバイト列がある | `chunk`（新しい回を始める） |
 | `nextSend` | どれにも当たらない | `wait`（`atMs` は次の回と次のハートビートの早い方。#400 が入力の読み取りを足す） |
 | `checkTranscriptPath` | 実パス（realpath）が `<home>/.claude/projects/` の下・拡張子 `.jsonl`・通常のファイル・`lstat` でリンクでない | 通す |
@@ -702,11 +711,11 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | `stateDir` | Linux は `XDG_STATE_HOME` を使い、無ければ `~/.local/state/nd-runtime/`。macOS は `~/Library/Application Support/nd-runtime/` | — | — |
 | `writeState` | 書いたファイルが 0600、ディレクトリが 0700 | — | 書けない場所で投げる |
 | `acquireLock` | 取れて解ける | プロセスの無い古いロックを取り直す | 動いているプロセスのロックで投げる |
-| `initCommand` | フィンガープリントとキーの保存先を出す | `--new-key` で作り直す | 2 回目は終了コード 1 |
+| `initCommand` | フィンガープリントとキーの保存先を出す。登録の token を持たない状態で `--new-key` を打つと作り直す | 最後に受けた状態が `deleted`（401 `machine_deleted`）か `suspended`（401 `machine_suspended`）なら `--new-key` で作り直し、前と違うフィンガープリントを出す。`--new-key --force` で表示したマシンの ID を打ち込むと作り直し、作り直したことを状態ディレクトリの記録に残す | `--new-key` を付けない 2 回目は終了コード 1。最後に受けた状態が登録待ち・`online` のときの `--new-key` は終了コード 1 で、キーのファイルと `state.json` が変わらない。`--force` でマシンの ID が違うか空なら終了コード 1 で、キーが変わらない |
 | `registerCommand` | 接続先を表示し、最初のハートビートで `online` になり状態を書き、`owner_name` を表示する | 「続けない」を選ぶと「送らない」を書く | 形の違う token は 2、401 は 1 |
 | `checkTranscriptPath` | `~/.claude/projects/` の下の `.jsonl` を通す | — | 範囲の外・`..` を含むパス・シンボリックリンク・`.jsonl` でないファイルを通さない |
 | `readChunk`・`tailDigest` | 最後の改行までを返し、返したバイト列が元のファイルの同じ範囲と同じ。`tailDigest` が元のファイルの直前の 4 KB の値と合う | 改行がちょうど末尾。256 KB ちょうど。256 KB を超える 1 行が 256 KB ずつに切れ、つなぐと元の行と同じ。UTF-8 の文字の途中で切れる。`offset` が 4,096 より小さい | 改行が無く 256 KB に満たなければ `null`。ファイルが短くなれば `shrunk`。消えたか置き換わったファイルで、`run` が「欠落範囲」のマーカーを送り世代を進める |
-| `nextSend` | 60 秒でハートビート、新しいバイト列があれば `chunk`。`wake` の後は 2 秒で送る | 間隔が 2 秒・15 秒・60 秒のそれぞれでちょうどの時刻・59 秒と 60 秒。たまった分を 2 秒ずつ続けて送る。`wake` の直後でも前の要求から 2 秒は待つ。`connect` も 2 秒の間を空ける | 間隔が過ぎる前は `wait` |
+| `nextSend` | 60 秒でハートビート、新しいバイト列があれば `chunk`。`wake` の後は 2 秒で送る。前のハートビートから 60 秒たっていなくても、新しいセッションファイルを見つけたら次の要求が `heartbeat` になる | 間隔が 2 秒・15 秒・60 秒のそれぞれでちょうどの時刻・59 秒と 60 秒。たまった分を 2 秒ずつ続けて送る。`wake` の直後でも前の要求から 2 秒は待つ。`connect` も 2 秒の間を空ける | 間隔が過ぎる前は `wait` |
 | `sendSigned` | 応答の nonce と token と `next_offset` と `request_interval_seconds` と `socket_url` を状態へ書く。2 秒より短い値と読めない値は 2 秒 | `offset_gap` の後に `expected_offset` から読み直す。`log_changed` の後に世代を進めて 0 から送る | つながらない・5xx で位置が進まない。`machine_suspended` などで終了コード 3 |
 | `connectWake` | 偽の WebSocket API につながり、`wake` で `onWake` が呼ばれる。つなぐ要求が送る時刻のファイルに入る | 9 分ごとに ping を送る | 切れると待ってつなぎ直す。401 の後は次の HTTP の応答を待つ |
 | `runCommand` | 役割が `organizer` のセッションファイルが指す会話ログだけを読み、送ったバイト列が会話ログと同じ | セッションファイルが無いとき `no_organizer` を送る。WebSocket がつながらない間は 15 秒を上限にする | セッションファイルのパスが範囲の外なら開かない。共有ディレクトリと会話ログに書かない |
@@ -724,8 +733,10 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | `detectKeyStore` | `apps/nd-runtime/src/keystore.ts` | 新設 | `(platform: NodeJS.Platform, probe: KeyStoreProbe) => Promise<"secure_enclave" \| "tpm" \| "file">` | macOS で Apple Silicon かつヘルパーをビルドできれば `secure_enclave`、Linux で WSL2 でなく `/dev/tpmrm0` を読み書きでき `openssl` の `tpm2` のプロバイダが読み込めれば `tpm`、ほかは `file` を返す |
 | `buildHelper` | 同上 | 新設 | `(dir: string, source: string) => Promise<string \| null>` | Swift のソースを状態ディレクトリへ書き、`swiftc` でビルドし、実行ファイルのパスを返す。`swiftc` が無いかビルドに失敗すれば `null` |
 | `createDeviceKey` | 同上 | 新設 | `(store: KeyStoreKind, dir: string) => Promise<JWK>` | 保管庫ごとに P-256 のキーを作り、公開鍵の JWK を返す。`secure_enclave` はヘルパーの `create`（包まれたキーを 0600 のファイルへ）、`tpm` は `openssl genpkey -provider tpm2`（TPM のキーのファイルを 0600 で）、`file` は WebCrypto で作った秘密鍵を JWK で 0600 のファイルへ |
-| `loadSigner` | 同上 | 新設 | `(store: KeyStoreKind, dir: string) => (data: Uint8Array) => Promise<Uint8Array>` | 保管庫ごとの署名器を返す。`secure_enclave` はヘルパーの `sign`（r と s の 64 バイトを返す）、`tpm` は `openssl pkeyutl -provider tpm2 -sign` の DER を `derToRaw` で直す、`file` は WebCrypto の ECDSA |
+| `loadSigner` | 同上 | 新設 | `(store: KeyStoreKind, dir: string) => (data: Uint8Array) => Promise<Uint8Array>` | 保管庫ごとの署名器を返す。どの署名器も、受けたバイト列（JWS の署名入力）の SHA-256 に P-256 の ECDSA で署名する（ES256）。`secure_enclave` はヘルパーの `sign`（`signature(for:)` が SHA-256 を掛け、r と s の 64 バイトを返す）。`tpm` は、nd ランタイムが受けたバイト列の SHA-256（32 バイト）を求め、それを `openssl pkeyutl -provider tpm2 -provider default -sign -pkeyopt digest:sha256` の入力に渡し、返った DER を `derToRaw` で直す。`file` は WebCrypto の ECDSA（`{ name: "ECDSA", hash: "SHA-256" }`） |
 | `derToRaw` | 同上 | 新設 | `(der: Uint8Array) => Uint8Array` | ECDSA の DER の署名を r と s を 32 バイトずつ並べた 64 バイトに直す |
+
+`openssl pkeyutl -sign` は、ECDSA の入力を要約値として扱い、自分では SHA-256 を掛けない。JWS の署名入力をそのまま渡すと、ES256 の署名にならない（OpenSSL の版によって、先頭を切り詰めて署名するか、入力の長さで失敗する）。そのため `tpm` の署名器は、SHA-256 を nd ランタイムが求めてから渡す。偽の実行ファイルを使う単体テストではこの誤りを見つけられないので、TPM を使える Linux の実機で作った proof を `verifyDpopRequest` が通すことを、完了判定の手動の確認で見る（実装計画の完了の定義）
 
 Swift のヘルパー（`helpers/se-helper.swift`）は、標準入出力だけで話す 3 つのサブコマンドを持つ。`create` は `SecureEnclave.P256.Signing.PrivateKey` を `AfterFirstUnlockThisDeviceOnly` のアクセス制御で作り、包まれたキー（`dataRepresentation`）を指定のファイルへ 0600 で書き、公開鍵を出す。`public` は包まれたキーから公開鍵を出す。`sign` は標準入力のバイト列に署名し、`rawRepresentation`（64 バイト）を出す。
 
@@ -744,7 +755,7 @@ Swift のヘルパー（`helpers/se-helper.swift`）は、標準入出力だけ�
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
 | `detectKeyStore` | macOS の Apple Silicon でヘルパーがあれば `secure_enclave`、Linux で `/dev/tpmrm0` と `tpm2` のプロバイダがあれば `tpm` | WSL2 は TPM の有無を見ずに `file` | Intel の Mac・`swiftc` が無い・TPM の権限が無いと `file` |
-| `createDeviceKey`・`loadSigner` | `file` の署名器で作った proof を `verifyDpopRequest` が通す。キーのファイルが 0600 | — | 偽のヘルパーが失敗すると投げる |
+| `createDeviceKey`・`loadSigner` | `file` の署名器で作った proof を `verifyDpopRequest` が通す。キーのファイルが 0600。`tpm` の署名器が偽の `openssl` に渡す入力が、署名入力の SHA-256 の 32 バイトで、引数に `-pkeyopt digest:sha256` がある（偽の `openssl` は渡された 32 バイトにテスト用の鍵で署名した DER を返し、その proof を `verifyDpopRequest` が通す） | — | 偽のヘルパーが失敗すると投げる |
 | `derToRaw` | 既知の DER の署名が r と s の 64 バイトになる | r か s の先頭が 0 で 31 バイト・符号の 0 で 33 バイト | 形の違う DER で投げる |
 
 ## 会話ログのパーサー
