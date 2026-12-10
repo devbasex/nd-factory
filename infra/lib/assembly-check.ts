@@ -30,6 +30,8 @@ export type GuardConfig = {
   };
   // 承認した管理ポリシーの本文の要約値（policyDigest）
   policyDigests: { execution: string; boundary: string };
+  // db-users の表の論理 ID と名前（naming.ts の usersTableIdentity）。作り直す反映の前の検査が、反映済みのテンプレートから探す
+  usersTable: { logicalId: string; tableName: string };
 };
 
 // 方針の本文の要約値。キーの順の違いは同じ本文とする

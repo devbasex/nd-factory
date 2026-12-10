@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Settings } from "@nd-factory/contracts/settings";
-import { Tags } from "aws-cdk-lib";
-import type { IConstruct } from "constructs";
+import { App, CfnResource, Stack, Tags } from "aws-cdk-lib";
+import { Construct, type IConstruct } from "constructs";
 
 // 資源の名前・秘密の器の名前・タグの作り方。名前とタグを設定の接頭辞と環境から作り、
 // ほかのサービスや旧い側の資源と費用を分けて読めるようにする
@@ -68,10 +68,13 @@ export function appResourceNames(s: Naming) {
     webOriginAccess: resourceName(s, "web"),
     distributionComment: resourceName(s, "web"),
     webRewriteFunction: resourceName(s, "web-rewrite"),
-    usersTable: resourceName(s, "accounts"),
-    usersFunction: resourceName(s, "users-api"),
+    // 骨組みの古い利用者の表。#4 は定義を残し、関数から参照を外した。消すのは #15
+    accountsTable: resourceName(s, "accounts"),
+    // 骨組みの関数の名前。関数は #4 が api-fn へ置き換えた。名前は #15 が古い表を消すまで残す
+    usersApiFunction: resourceName(s, "users-api"),
+    // API の起点の関数（apps/api/src/entries/api-fn.ts）
+    apiFunction: resourceName(s, "api-fn"),
     api: resourceName(s, "api"),
-    jwtAuthorizer: resourceName(s, "jwt"),
     googleSecret: secretName(s, "google-oauth"),
     githubSecret: secretName(s, "github-oauth"),
     githubIdpFunction: resourceName(s, "github-idp"),
@@ -89,6 +92,19 @@ export function appResourceNames(s: Naming) {
     opsTopic: resourceName(s, "ops"),
     budget: resourceName(s, "budget"),
   };
+}
+
+// db-users の表の構成の ID。#86 が作った。変えると表が作り直され、利用者のログインの結び付けを失う
+export const USERS_TABLE_CONSTRUCT_ID = "DbUsers";
+
+// db-users の表の論理 ID と名前。反映の前の検査（deploy-guard.ts の usersTableRecreated）が、反映済みのテンプレートの
+// db-users を探すのに使う。論理 ID は、アプリのスタックの直下の DbUsers（サービスの表の部品）の中の Table/Resource の
+// 位置から、CDK と同じ作り方で作る。部品と食い違えば naming.test.ts が落とす
+export function usersTableIdentity(s: Naming): { logicalId: string; tableName: string } {
+  const stack = new Stack(new App(), "naming");
+  const part = new Construct(new Construct(stack, USERS_TABLE_CONSTRUCT_ID), "Table");
+  const table = new CfnResource(part, "Resource", { type: "AWS::DynamoDB::GlobalTable" });
+  return { logicalId: stack.resolve(table.logicalId) as string, tableName: resourceName(s, "db-users") };
 }
 
 // 反映のパイプラインのスタックが名前を付ける資源

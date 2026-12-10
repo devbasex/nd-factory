@@ -90,7 +90,7 @@ import { OPERATIONS, SAMPLE_SELF_ID } from "@nd-factory/contracts/operations";
 import { requestProblem } from "@nd-factory/contracts/reasons";
 import type { Clock } from "@nd-factory/core/clock";
 import type { AppDeps } from "../app/App.tsx";
-import type { AuthClient } from "../app/boot.ts";
+import type { AuthClient, BootDeps } from "../app/boot.ts";
 import type { ApiSender } from "../offline/api-transport.ts";
 import { type Connectivity, createConnectivity } from "../offline/connectivity.ts";
 import { type Sealed, seal, unseal } from "../offline/crypto.ts";
@@ -501,6 +501,8 @@ export type DummyApp = {
   screenAuth: NonNullable<AppDeps["screenAuth"]>;
   fetch: typeof fetch;
   createAuth: () => AuthClient;
+  loginStore: BootDeps["loginStore"];
+  signoutFlag: BootDeps["signoutFlag"];
   linkLogin: LinkLogin;
   unlinkCurrent: UnlinkCurrent;
 };
@@ -546,11 +548,11 @@ function createDummyLink(win: Pick<Window, "sessionStorage"> & Partial<Pick<Wind
 // 片づけてサインインの画面へ移る。つながっていなければ使えないと返す（#28 の設計文書の「今のログインの外し」）
 function createDummyUnlink(win: Pick<Window, "sessionStorage"> & Partial<Pick<Window, "location">>, connectivity: Connectivity): UnlinkCurrent {
   return async () => {
-    if (!connectivity.online()) return "unavailable";
+    if (!connectivity.online()) return { kind: "unavailable" };
     win.sessionStorage.removeItem(LINK_KEY);
     win.sessionStorage.removeItem(AFTER_KEY);
     win.location?.assign("/signin");
-    return "done";
+    return { kind: "signed_out" };
   };
 }
 
@@ -559,16 +561,28 @@ const CONFIG = {
   authority: "https://acme-test.auth.example.com",
   client_id: "example-app-client",
   login_ready: true,
+  idps: ["google", "github"],
 };
 
 // サインインした利用者。見本のオーガナイザーを立てた人と同じ ID にする
-const USER = { id: SAMPLE_SELF_ID, created_at: "2026-01-02T03:04:05.000Z" };
+const SELF = { ...(usersGet as { normal: { item: object }[] }).normal[0]!.item, user_id: SAMPLE_SELF_ID, created_at: DUMMY_EPOCH };
+
+// 起動が読むログインのキャッシュのダミー。いつもサインイン済みで、端末には何も置かない
+const DUMMY_LOGIN: BootDeps["loginStore"] = {
+  readSession: async () => ({ userId: SAMPLE_SELF_ID, refreshExpiresAt: Number.MAX_SAFE_INTEGER }),
+  readFingerprintTag: async () => "dummy",
+  writeRefreshed: async () => "written",
+  purgeExpiredLogin: async () => false,
+  compareSession: async () => "none",
+  confirmSignin: async () => {},
+  deleteLoginRow: async () => "deleted",
+};
 
 export function createDummyApp(url: URL, win: Pick<Window, "sessionStorage" | "document"> & Partial<Pick<Window, "location">>): DummyApp {
   win.document.documentElement.dataset["nd"] = DUMMY_MARK;
   const params = readDummyParams(url);
   const seedPending = params.connection === "pending";
-  const user = { access_token: "dummy", expired: false };
+  const user = { access_token: "dummy", refresh_token: "dummy", expired: false };
   // connection=offline のほかは、ブラウザーのつながりに従う
   const connectivity: Connectivity =
     params.connection === "offline" ? { online: () => false, subscribe: () => () => {} } : createConnectivity(window);
@@ -597,8 +611,9 @@ export function createDummyApp(url: URL, win: Pick<Window, "sessionStorage" | "d
       sessionEnded: async () => {},
     }),
     // 設定の値と利用者の読み出しだけに答え、外へは何も送らない
-    fetch: async (input) =>
-      Response.json(String(input) === "/config.json" ? CONFIG : [{ status: "ok", item: USER }]),
+    fetch: async (input) => Response.json(String(input) === "/config.json" ? CONFIG : [{ ok: true, item: SELF }]),
+    loginStore: DUMMY_LOGIN,
+    signoutFlag: { present: () => false, watch: () => () => {} },
     linkLogin: createDummyLink(win, connectivity),
     unlinkCurrent: createDummyUnlink(win, connectivity),
     createAuth: () =>
@@ -606,6 +621,7 @@ export function createDummyApp(url: URL, win: Pick<Window, "sessionStorage" | "d
         getUser: async () => user,
         signinRedirect: async () => {},
         signinRedirectCallback: async () => user,
+        signinSilent: async () => user,
         removeUser: async () => {},
       }) as unknown as AuthClient,
   };

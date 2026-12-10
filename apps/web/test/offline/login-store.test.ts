@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { unseal } from "../../src/offline/crypto.ts";
 import { readOwner } from "../../src/offline/db.ts";
 import { forgetDeviceMemory } from "../../src/offline/erase.ts";
-import { createLoginStore, REFRESH_TTL_MS, sessionFingerprint } from "../../src/offline/login-store.ts";
+import { createLoginStore, LOGIN_FORM_VERSION, REFRESH_TTL_MS, sessionFingerprint } from "../../src/offline/login-store.ts";
 import { createOutbox } from "../../src/offline/outbox.ts";
 import { freshIndexedDb, openDb, OTHER_USER, USER } from "./support.ts";
 import { drafted } from "./drafts.ts";
@@ -174,6 +174,47 @@ describe("ログインのキャッシュ", () => {
     await expect(store.readSession()).resolves.toBeNull();
     expect((await row()).body).toMatchObject({ refresh_token: "refresh-example", userId: USER });
     expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it("確定したキャッシュは、形の版を持つ", async () => {
+    const { store } = setup();
+    await store.set(KEY, exchange());
+    await store.confirmSignin(USER);
+    expect((await row()).login).toMatchObject({ form_version: LOGIN_FORM_VERSION });
+  });
+
+  // 前の版の画面が残したキャッシュは、読まずに消す（条件 44）
+  it.each([
+    ["版の列が無い", undefined],
+    ["版が古い", LOGIN_FORM_VERSION - 1],
+  ])("%s キャッシュは、復号せずに消して null", async (_label, formVersion) => {
+    const { store } = setup();
+    await store.set(KEY, exchange());
+    await store.confirmSignin(USER);
+    forgetDeviceMemory();
+    const { login } = await row();
+    const db = await openDb();
+    const { form_version: _current, ...old } = login!;
+    await db.put("login", formVersion === undefined ? old : { ...old, form_version: formVersion });
+    const decrypt = vi.spyOn(crypto.subtle, "decrypt");
+
+    await expect(store.readSession()).resolves.toBeNull();
+    await expect(db.count("login")).resolves.toBe(0);
+    await expect(store.get(KEY)).resolves.toBeNull();
+    await expect(store.readFingerprintTag()).resolves.toBeNull();
+    expect(decrypt).not.toHaveBeenCalled();
+    decrypt.mockRestore();
+    db.close();
+  });
+
+  it("compareSession は、キャッシュが無い・同じセッション・別のセッションを分ける", async () => {
+    const { store } = setup();
+    const mine = await sessionFingerprint("sub-example", "jti-1");
+    await expect(store.compareSession(mine)).resolves.toBe("none");
+    await store.set(KEY, exchange());
+    await store.confirmSignin(USER);
+    await expect(store.compareSession(mine)).resolves.toBe("same");
+    await expect(store.compareSession(await sessionFingerprint("sub-example", "jti-2"))).resolves.toBe("other");
   });
 
   it("別の利用者の確定は、前の利用者の件を隔離してから作り直し、戻ると件が返る", async () => {

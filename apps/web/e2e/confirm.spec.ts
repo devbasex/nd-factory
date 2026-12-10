@@ -15,6 +15,8 @@ const OPEN = `apr_${uuid(0xd002)}`;
 const CLOSED = `apr_${uuid(0xd042)}`;
 const CHANGED = `apr_${uuid(0xd052)}`;
 const QUESTION_A = `qst_${uuid(0xd003)}`;
+// 見本の動いているオーガナイザー（packages/contracts/src/operations/organizers.ts の見本と同じ）
+const ORGANIZER_ACTIVE = `org_${uuid(0xc001)}`;
 // 承認待ちの一覧で、押すと既読にする通知（承認の依頼 OPEN と問い QUESTION_A の未読の通知）
 const NOTICE_OPEN = `ntc_${uuid(0xf001)}`;
 const NOTICE_QUESTION = `ntc_${uuid(0xf002)}`;
@@ -100,20 +102,22 @@ test("確定待ちは、つながっていない間は確定せず、つなが�
 test("つながっていないとき、つながってから押す操作は押せず、キャッシュして送る操作は溜めた順に送る", async ({ page, context }) => {
   const nav = (name: string) => page.getByRole("navigation").getByRole("link", { name, exact: true }).first();
   const unread = (id: string) => waitingRow(page, id).locator("[data-unread]");
-  await page.goto(`${DUMMY}/approvals`);
+  // つながってから押す操作は、R15 の会話の見出しの「終える」で確かめる（R2 は #4 から区画の印でオーガナイザーを読まず、
+  // 「オーガナイザーを立てる」を出さない。#10・#399 が区画を読むに替えるまで）
+  await page.goto(`${DUMMY}/p/${PROJECT_A}/organizers/${ORGANIZER_ACTIVE}`);
+  const end = button(page, "終える");
+  await expect(end).toBeEnabled();
+  await nav("承認待ち").click();
   await expect(unread(QUESTION_A)).toBeVisible();
   await expect.poll(() => snapshotCount(page, "notices")).toBe(1);
-  await nav("オーガナイザー").click();
-  const create = button(page, "オーガナイザーを立てる");
-  await expect(create).toBeEnabled();
-  await expect.poll(() => snapshotCount(page, "organizers")).toBeGreaterThan(0);
 
   await context.setOffline(true);
-  await expect(create).toBeDisabled();
-  // 押せない理由は「オーガナイザーを立てる」の注記で確かめる（会話の見出しの終える・再開するも同じ注記を持つ）。
-  // has の中の locator は箱の中から探すので、main から始めない
-  await expect(main(page).locator(".nd-button-box", { has: page.getByRole("button", { name: "オーガナイザーを立てる", exact: true }) }).getByText("つながると使えます")).toBeVisible();
-  await expect(create).toHaveAccessibleDescription("つながると使えます");
+  // 画面を読み直さずに（履歴で）会話へ戻る
+  await page.goBack();
+  await expect(end).toBeDisabled();
+  // 押せない理由は注記で確かめる。has の中の locator は箱の中から探すので、main から始めない
+  await expect(main(page).locator(".nd-button-box", { has: page.getByRole("button", { name: "終える", exact: true }) }).getByText("つながると使えます")).toBeVisible();
+  await expect(end).toHaveAccessibleDescription("つながると使えます");
   // 承認待ちの一覧で、問いの行と依頼の行をこの順に押すと、それぞれの通知の既読が送る列に溜まる。
   // 押す前に、写しから未読の印が出るのを待つ（未読と分かる前に押した行は既読を送らない）
   await nav("承認待ち").click();
@@ -128,8 +132,6 @@ test("つながっていないとき、つながってから押す操作は押�
 
   await context.setOffline(false);
   await expect.poll(() => sentWith(page, "ntc_")).toEqual([NOTICE_QUESTION, NOTICE_OPEN]);
-  await nav("オーガナイザー").click();
-  await expect(create).toBeEnabled();
 });
 
 test("connection=pending は確定待ちが 1 件ある状態で、取り下げると消える", async ({ page }) => {

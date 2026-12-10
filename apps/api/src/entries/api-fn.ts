@@ -1,15 +1,25 @@
 import type { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
+import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
-import type { AuthReaders } from "@nd-factory/core/auth";
-import type { ScopeReader } from "@nd-factory/core/authorize";
-import { createClock } from "@nd-factory/core/clock";
+import { createCognitoCheck, type AuthReaders, type AuthSetup, type CognitoAdmin } from "@nd-factory/core/auth";
+import { verifyLoginToLink } from "@nd-factory/core/auth/verify-login-link";
+import type { OperationDef } from "@nd-factory/contracts/operation";
+import type { ScopeReader, Target } from "@nd-factory/core/authorize";
+import { createClock, type Clock } from "@nd-factory/core/clock";
 import { createDb, dynamoDocumentClient, TABLE_PURPOSES, type Db, type TableNames } from "@nd-factory/core/db";
-import { dispatch, readHttpCall, writeHttpResponse, type DispatchDeps, type HttpResponse } from "@nd-factory/core/dispatch";
+import { dispatch, readHttpCall, writeHttpResponse, type DispatchDeps, type Handler, type HttpResponse } from "@nd-factory/core/dispatch";
+import { parseId } from "@nd-factory/core/ids";
 import { createLogger, type LogContext, type Logger } from "@nd-factory/core/log";
+import { callHttp, type OutboundDeps } from "@nd-factory/core/outbound";
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2, Context } from "aws-lambda";
+import { createSeatsOf } from "../modules/teams/seats-of.ts";
+import { createTeamHandlers } from "../modules/teams/index.ts";
+import { createCognitoAdmin, createCognitoClient } from "../modules/users/cognito-admin.ts";
+import { createUserHandlers, type UserModuleConfig, type UserModuleDeps } from "../modules/users/index.ts";
+import { createAuthReaders } from "../modules/users/readers.ts";
 
 // HTTP の振り分けの起点（docs/specifications/contracts-and-core.md の「API の起点と骨組みの関数」）。readHttpCall → dispatch → writeHttpResponse を通す。
-// アプリのスタックへ入れて PUT /v1/users を置き換えるのは #4（決定 11）で、この課題は反映しない
+// ハンドラーの表は、#4 の利用者とログインの 7 操作と、チーム・席・招待の 11 操作（#4 の詳細設計「API の起点の配線」）
 
 // 関数の名前（ログの文脈の fn）
 const FN = "api-fn";
@@ -55,7 +65,8 @@ function missingTablesDb(): Db {
   return { get: fail, query: fail, queryIndex: fail, scan: fail, transactWrite: fail, update: fail };
 }
 
-// 認証の行の読み手は、行の持ち主の子（#4・#6・#7・#11・#13）が apps/api/src/modules/ に書くまで「無い」を返す（どの token も通さない）
+// 認証の行の読み手のうち、委任・マシン・レーンは、行の持ち主の子（#6・#7・#11・#13）が書くまで「無い」を返す（その token を通さない）。
+// 利用者の 3 つ（userOfSubject・sessionRevocation・cognitoIdentity）は、設定がそろえば利用者のモジュールの読み手で置き換える
 const closedReaders: AuthReaders = {
   userOfSubject: async () => null,
   sessionRevocation: async () => null,
@@ -66,27 +77,292 @@ const closedReaders: AuthReaders = {
   lane: async () => null,
 };
 
-// 認可の読み手も同じく、持ち主の子が書くまで何も見せない（ハンドラーの表が空のため、今は呼ばれない）
-const closedScope: ScopeReader = {
-  seatsOf: async () => [],
-  projectsOfTeams: async () => [],
-  projectOfTarget: async () => null,
-  laneOf: async () => [],
-  transferTargetOf: async () => null,
-  isHumanOnlyItem: async () => true,
+const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
+
+// 要素の対象。プロジェクトを指す要素は、プロジェクトの読み手の持ち主の子（#5）が書くまで「無い」（404）にする。
+// チームを指す要素は、そのチームの席で見えるかと役割を認可が照らす（持ち主だけの操作の判定を含む）。
+// 招待を受ける要素は、受ける人がまだ席を持たないため既にある対象を指さない要素とし、招待の宛先のメールとの照合はハンドラーが行う。
+// ほか（作る操作・自分の利用者・一覧）は既にある対象を指さない
+async function targetOf(op: OperationDef, item: unknown): Promise<Target | null> {
+  const fields = isRecord(item) ? item : {};
+  if ("project_id" in fields) return null;
+  if (op.name === "invitations.accept") return { kind: "none" };
+  if ("team_id" in fields) {
+    const teamId = typeof fields["team_id"] === "string" ? parseId("team", fields["team_id"]) : null;
+    return teamId === null ? null : { kind: "team", teamId };
+  }
+  return { kind: "none" };
+}
+
+// 認可の読み手。席（seatsOf）と要素の対象のほかは、持ち主の子が書くまで何も見せない
+export function createApiScope(db: Db): ScopeReader {
+  return {
+    seatsOf: createSeatsOf(db),
+    projectsOfTeams: async () => [],
+    projectOfTarget: targetOf,
+    laneOf: async () => [],
+    transferTargetOf: async () => null,
+    isHumanOnlyItem: async () => true,
+  };
+}
+
+// api-fn の環境変数の名前。アプリのスタックが設定する名前は packages/contracts の API_ENV_NAMES を読み、文字列を写さない。
+// region は Lambda が渡し、loginPrompts は任意（アプリのスタックは設定しない）
+export const API_ENV = {
+  ...API_ENV_NAMES,
+  region: "AWS_REGION",
+  loginPrompts: "LOGIN_PROMPTS",
+} as const;
+
+const IDPS = ["google", "github"] as const;
+type Idp = (typeof IDPS)[number];
+
+// LOGIN_PROMPTS が無いときの値（全体の詳細設計の verifyLoginToLink の (1)。Google は select_account、GitHub は login）
+const DEFAULT_LOGIN_PROMPTS: Readonly<Record<Idp, string | null>> = {
+  google: "select_account",
+  github: "login",
 };
 
-// 既定の依存。時計・awsClient の文書のクライアント・createDb・ログ・ハンドラーの表（今は空）を組む。
-// 認証は閉じる: Cognito の照らし・署名の鍵・Webhook の秘密を持たず（人・ランナー・DB の用意の token を断つ）、行の読み手は「無い」を返す
-export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>, client?: DynamoDBDocumentClient): ApiDeps {
-  const clock = createClock();
+// 環境変数から組む Cognito と利用者のモジュールの設定
+type ApiSettings = {
+  readonly userPoolId: string;
+  readonly region: string;
+  readonly config: UserModuleConfig;
+};
+
+function httpsUrl(raw: string | undefined, originOnly = false): string | null {
+  if (raw === undefined || raw.length === 0) return null;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:") return null;
+  if (originOnly && raw !== url.origin) return null;
+  return raw;
+}
+
+function parseJson(raw: string): unknown {
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+// IdP ごとの値の JSON（{"google": …, "github": …}）を読む。鍵が 2 つちょうどで、値が accept を通るときだけ返す
+function perIdp<T>(raw: string, accept: (value: unknown) => value is T): Readonly<Record<Idp, T>> | null {
+  const parsed = parseJson(raw);
+  if (!isRecord(parsed) || Object.keys(parsed).length !== IDPS.length) return null;
+  const out: Partial<Record<Idp, T>> = {};
+  for (const idp of IDPS) {
+    const value = parsed[idp];
+    if (!accept(value)) return null;
+    out[idp] = value;
+  }
+  return out as Record<Idp, T>;
+}
+
+const nonEmptyString = (value: unknown): value is string => typeof value === "string" && value.length > 0;
+const promptValue = (value: unknown): value is string | null => value === null || nonEmptyString(value);
+
+function enabledIdpsOf(raw: string | undefined): readonly Idp[] | null {
+  if (raw === undefined || raw.length === 0) return null;
+  const names = raw.split(",");
+  if (new Set(names).size !== names.length) return null;
+  if (!names.every((name): name is Idp => (IDPS as readonly string[]).includes(name))) return null;
+  return names as Idp[];
+}
+
+// 必須の値が無いか形が違えば null（要求をすべて拒む構成で組む）
+export function apiSettingsOf(env: Readonly<Record<string, string | undefined>>): ApiSettings | null {
+  const text = (name: string): string | null => {
+    const value = env[name];
+    return value === undefined || value.length === 0 ? null : value;
+  };
+  const userPoolId = text(API_ENV.userPoolId);
+  const appClientId = text(API_ENV.appClientId);
+  const region = text(API_ENV.region);
+  const authorizeUrl = httpsUrl(env[API_ENV.authorizeUrl]);
+  const tokenUrl = httpsUrl(env[API_ENV.tokenUrl]);
+  const webOrigin = httpsUrl(env[API_ENV.webOrigin], true);
+  const idpNamesRaw = text(API_ENV.idpNames);
+  const idpNames = idpNamesRaw === null ? null : perIdp(idpNamesRaw, nonEmptyString);
+  const enabledIdps = enabledIdpsOf(env[API_ENV.enabledIdps]);
+  const promptsRaw = env[API_ENV.loginPrompts];
+  const loginPrompts = promptsRaw === undefined ? DEFAULT_LOGIN_PROMPTS : perIdp(promptsRaw, promptValue);
+  if (
+    userPoolId === null ||
+    appClientId === null ||
+    region === null ||
+    authorizeUrl === null ||
+    tokenUrl === null ||
+    webOrigin === null ||
+    idpNames === null ||
+    enabledIdps === null ||
+    loginPrompts === null
+  ) {
+    return null;
+  }
+  return {
+    userPoolId,
+    region,
+    config: {
+      appClientId,
+      authorizeUrl,
+      tokenUrl,
+      webOrigin,
+      idpNames,
+      enabledIdps,
+      loginPrompts,
+    },
+  };
+}
+
+// 設定が無い環境の利用者プールの管理ポート。認証が閉じているため呼ばれないが、呼ばれたら投げる（要求全体の 503）
+const missingCognitoAdmin: CognitoAdmin = {
+  getUser: async () => {
+    throw new Error("Cognito の設定が無い");
+  },
+  globalSignOut: async () => {
+    throw new Error("Cognito の設定が無い");
+  },
+  deleteUser: async () => {
+    throw new Error("Cognito の設定が無い");
+  },
+};
+
+// 設定が無い環境の利用者のモジュールの設定。認証が閉じているため、ハンドラーは呼ばれない
+const CLOSED_CONFIG: UserModuleConfig = {
+  appClientId: "",
+  authorizeUrl: "",
+  tokenUrl: "",
+  webOrigin: "",
+  idpNames: { google: "", github: "" },
+  enabledIdps: [],
+  loginPrompts: { google: null, github: null },
+};
+
+// Cognito のトークンの端点で認可コードを access token に交換する（ログインをつなぐ流れの交換のアイテム）。
+// 認可コードは 1 回だけ使えるため冪等でない要求にする。端点が 4xx で拒めば ok: false、届かない・5xx・形の違う応答は投げる（要求全体の 503）。
+// ログは callHttp の要約だけで、URL・本文・token を出さない
+export function cognitoTokenExchange(tokenUrl: string, clientId: string, deps: OutboundDeps): UserModuleDeps["link"]["exchange"] {
+  return async ({ code, codeVerifier, redirectUri }) => {
+    const form = new URLSearchParams({
+      grant_type: "authorization_code",
+      client_id: clientId,
+      code,
+      code_verifier: codeVerifier,
+      redirect_uri: redirectUri,
+    });
+    const result = await callHttp(
+      {
+        method: "post",
+        url: tokenUrl,
+        headers: {
+          accept: "application/json",
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: form.toString(),
+        idempotent: false,
+        peer: "idp",
+      },
+      "http-notify",
+      deps,
+    );
+    if (result.status >= 400 && result.status < 500) return { ok: false };
+    const accessToken = isRecord(result.body) ? result.body["access_token"] : undefined;
+    if (result.status !== 200 || !nonEmptyString(accessToken)) throw new Error(`トークンの端点の応答を読めない（状態 ${result.status}）`);
+    return { ok: true, accessToken };
+  };
+}
+
+// 利用者の 7 操作とチームの 11 操作のハンドラーの表。鍵は操作の表の名前
+export function createApiHandlers(deps: UserModuleDeps): Readonly<Record<string, Handler>> {
+  return {
+    ...createUserHandlers(deps),
+    ...createTeamHandlers({
+      clock: deps.clock,
+      ...(deps.log === undefined ? {} : { log: deps.log }),
+    }),
+  };
+}
+
+// 依存の組み立てに外から差し替えるもの（単体テストだけが渡す）
+export type ApiClients = {
+  readonly cognitoAdmin?: CognitoAdmin;
+  readonly fetch?: OutboundDeps["fetch"];
+};
+
+// 既定の依存。時計・文書のクライアント・createDb・ログ・18 の操作のハンドラーの表を組む。
+// 環境変数がそろえば、Cognito の照らし（createCognitoCheck）・管理ポート・利用者の 3 つの認証の読み手・席の読み手を本物にする。
+// そろわなければ Cognito の照らしを持たずに組み（人の token を 401 で断つ）、ハンドラーは呼ばれない。
+// 署名の鍵・Webhook の秘密は持たず（ランナー・DB の用意の token を断つ）、委任・マシン・レーンの読み手は「無い」を返す
+export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>, client?: DynamoDBDocumentClient, clients: ApiClients = {}): ApiDeps {
+  const clock: Clock = createClock();
   const names = tableNamesOf(env);
+  const db = names === null ? missingTablesDb() : createDb(client ?? dynamoDocumentClient(), names);
+  // 要求の外で組む部品のログ（要求ごとの行は振り分けが書く）
+  const log: Logger = createLogger({
+    request_id: "-",
+    fn: FN,
+    endpoint: "user",
+  });
+  const settings = apiSettingsOf(env);
+  const cognitoAdmin = settings === null ? missingCognitoAdmin : (clients.cognitoAdmin ?? createCognitoAdmin(createCognitoClient({ region: settings.region }), settings.userPoolId, log));
+  const scope = createApiScope(db);
+  const auth: AuthSetup = {
+    cognito:
+      settings === null
+        ? null
+        : createCognitoCheck({
+            userPoolId: settings.userPoolId,
+            clientId: settings.config.appClientId,
+          }),
+    signingKey: null,
+    webhookSecret: null,
+    readers:
+      settings === null
+        ? closedReaders
+        : {
+            ...closedReaders,
+            ...createAuthReaders(db, cognitoAdmin, settings.config.idpNames),
+          },
+    clock,
+  };
+  const outbound: OutboundDeps = {
+    log,
+    clock,
+    ...(clients.fetch === undefined ? {} : { fetch: clients.fetch }),
+  };
+  const link: UserModuleDeps["link"] = {
+    exchange:
+      settings === null
+        ? async () => {
+            throw new Error("Cognito の設定が無い");
+          }
+        : cognitoTokenExchange(settings.config.tokenUrl, settings.config.appClientId, outbound),
+    verify: (accessToken, expected) =>
+      verifyLoginToLink(accessToken, expected, {
+        ...auth,
+        db,
+        seatsOf: scope.seatsOf,
+        log,
+      }),
+  };
   return {
     operations: OPERATIONS,
-    handlers: {},
-    scope: closedScope,
-    auth: { cognito: null, signingKey: null, webhookSecret: null, readers: closedReaders, clock },
-    db: names === null ? missingTablesDb() : createDb(client ?? dynamoDocumentClient(), names),
+    handlers: createApiHandlers({
+      cognito: cognitoAdmin,
+      clock,
+      config: settings?.config ?? CLOSED_CONFIG,
+      link,
+      log,
+    }),
+    scope,
+    auth,
+    db,
     clock,
     log: (context) => createLogger(context),
   };

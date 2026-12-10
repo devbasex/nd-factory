@@ -1,4 +1,4 @@
-import { App, Stack } from "aws-cdk-lib";
+import { App, type CfnElement, Stack } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { Bucket } from "aws-cdk-lib/aws-s3";
 import { Topic } from "aws-cdk-lib/aws-sns";
@@ -6,6 +6,7 @@ import { Tags } from "aws-cdk-lib";
 import { describe, expect, it } from "vitest";
 import {
   TAG_KEYS,
+  USERS_TABLE_CONSTRUCT_ID,
   appBootstrapNames,
   appQualifier,
   appResourceNames,
@@ -20,7 +21,9 @@ import {
   secretName,
   settingsParameterName,
   stackName,
+  usersTableIdentity,
 } from "../lib/naming.ts";
+import { ServiceTable } from "../lib/service-table.ts";
 import { BASE_SETTINGS, TEST_ENV, untaggedResources } from "./support.ts";
 
 // 漏れの検査が ARN の直書きを当てるので、作り物のアカウントは定数から組み立てる
@@ -115,11 +118,31 @@ describe("appResourceNames", () => {
     expect(name.length).toBeLessThanOrEqual(64);
   });
 
+  it("API の関数は api-fn。古い表 accounts と骨組みの関数 users-api の名前は #15 が消すまで残す", () => {
+    expect(appResourceNames(BASE_SETTINGS)).toMatchObject({
+      apiFunction: "acme-test-api-fn",
+      accountsTable: "acme-test-accounts",
+      usersApiFunction: "acme-test-users-api",
+    });
+    expect(appResourceNames(BASE_SETTINGS)).not.toHaveProperty("jwtAuthorizer");
+  });
+
   it("GitHub の仲介の関数と秘密の入れ物の名前", () => {
     expect(appResourceNames(BASE_SETTINGS)).toMatchObject({
       githubIdpFunction: "acme-test-github-idp",
       githubSecret: "acme/test/github-oauth",
     });
+  });
+});
+
+describe("usersTableIdentity", () => {
+  it("db-users の表の名前と論理 ID は、構成の ID DbUsers で作ったサービスの表の部品と同じ", () => {
+    const stack = new Stack(new App(), "acme-test-app", { env: TEST_ENV });
+    const users = new ServiceTable(stack, USERS_TABLE_CONSTRUCT_ID, { purpose: "users", names: BASE_SETTINGS });
+    const id = stack.getLogicalId(users.table.node.defaultChild as CfnElement);
+    expect(USERS_TABLE_CONSTRUCT_ID).toBe("DbUsers");
+    expect(usersTableIdentity(BASE_SETTINGS)).toEqual({ logicalId: id, tableName: "acme-test-db-users" });
+    expect(Template.fromStack(stack).toJSON().Resources[id].Properties.TableName).toBe("acme-test-db-users");
   });
 });
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { idp } from "./rows/users.ts";
 
 // 画面の設定の値（配信の置き場の /config.json）の形。反映のときにスタックが書き、画面が起動時に読む。
 // authority は利用者プールのドメインの URL（例 https://<prefix>-<environment>-login.auth.<region>.amazoncognito.com）で、
@@ -9,6 +10,16 @@ export const webConfigSchema = z.strictObject({
   client_id: z.string().min(1),
   // Google のクライアントの ID が設定に入るまで偽。偽の間は画面がログインへ送らない
   login_ready: z.boolean(),
+  // サインインに出す IdP の一覧（R1 の選択肢と R14 のつなぐ候補）。1 つ以上で重複しない。
+  // スタックは、`login.github.client_id` がある設置でだけ github を含める
+  idps: z
+    .array(idp)
+    .min(1)
+    .refine((names) => new Set(names).size === names.length, { message: "idps は重複しない" }),
 });
 
 export type WebConfig = z.infer<typeof webConfigSchema>;
+
+// IdP の名前の、Cognito での名前（認可の URL の identity_provider の値）。
+// 画面が R1 で渡す値と、スタックが作る IdP の名前の 1 か所の出所にする
+export const IDP_PROVIDER_NAMES = { google: "Google", github: "github" } as const satisfies Record<z.infer<typeof idp>, string>;

@@ -7,6 +7,11 @@ import { IDEMPOTENT, ownedBy } from "../src/operations/marks.ts";
 
 // 形を書いた操作。ほかは受け持つ子が形を書くまで形の未定
 const SHAPED: readonly string[] = [
+  "sessions.create",
+  "sessions.delete",
+  "users.update",
+  "login_links.create",
+  "logins.create",
   "teams.list",
   "projects.list",
   "waiting_counts.get",
@@ -338,6 +343,11 @@ const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "seats.update": ["team_id", "user_id"],
   "sprints.cancel": ["sprint_id"],
   "delegations.create": "item",
+  "sessions.create": "item",
+  "sessions.delete": "item",
+  "users.update": ["version"],
+  "login_links.create": "item",
+  "logins.create": "item",
   "invitations.create": "item",
   "model_keys.create": "item",
   "organizer_messages.create": "item",
@@ -365,9 +375,9 @@ describe("同じ対象の決まり", () => {
     }
   });
 
-  it("形の決まった書く操作は 33 件で、決まりが表と一致する", () => {
+  it("形の決まった書く操作は 38 件で、決まりが表と一致する", () => {
     const shapedWrites = OPERATIONS.filter((op) => op.access === "write" && !isPending(op.item));
-    expect(shapedWrites).toHaveLength(33);
+    expect(shapedWrites).toHaveLength(38);
     const actual = Object.fromEntries(shapedWrites.map((op) => [op.name, op.sameTarget]));
     expect(actual).toEqual(SAME_TARGETS);
   });
@@ -394,7 +404,7 @@ describe("operationByName・operationByRoute", () => {
 
   it("表に無い名前と経路は undefined", () => {
     expect(operationByName("sprints.delete")).toBeUndefined();
-    expect(operationByRoute("/v1/users")).toBeUndefined();
+    expect(operationByRoute("/v1/sessions")).toBeUndefined();
     expect(operationByRoute("/v1/sprints/get/")).toBeUndefined();
   });
 });

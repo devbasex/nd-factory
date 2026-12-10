@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { ROUTES } from "../src/routes/route-table.ts";
 import { smallTargets } from "./support/measure.ts";
-import { stubNetwork } from "./support/network.ts";
+import { signIn, stubNetwork } from "./support/network.ts";
 
 // 画面マップの 16 本のルートと戻り先
 
@@ -40,11 +40,13 @@ for (const route of ROUTES) {
 // サインインの後に戻す先から R1 を除く（screens.md の画面マップのサインインの戻り）。R1 から入るとオーガナイザー（R2）の / が開く
 test("本番の mode でも、サインインを挟んで 16 本の path がそれぞれの画面を出す", async ({ page }) => {
   await stubNetwork(page, { loginReady: true, finishLogin: true });
-  for (const route of ROUTES) {
-    const opened = route.id === "R1" ? ROUTES.find((r) => r.id === "R2")! : route;
+  await signIn(page, "/signin");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(TITLES["R2"]!);
+  expect(new URL(page.url()).pathname).toBe("/");
+  for (const route of ROUTES.filter((r) => r.id !== "R1")) {
     await page.goto(concrete(route.path));
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(TITLES[opened.id]!);
-    expect(new URL(page.url()).pathname).toBe(concrete(opened.path));
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(TITLES[route.id]!);
+    expect(new URL(page.url()).pathname).toBe(concrete(route.path));
   }
 });
 
@@ -58,13 +60,33 @@ test("画面マップに無い path は、履歴を置き換えて / へ移る",
   expect(new URL(page.url()).pathname).toBe("/me");
 });
 
-for (const path of ["/me/logins/return?code=a&state=b", "/signed-out?code=a&state=b"]) {
-  test(`戻り先 ${path} は URL を保ったまま専用の処理へ渡す`, async ({ page, baseURL }) => {
-    const rec = await stubNetwork(page, { loginReady: true, finishLogin: false });
-    await page.goto(path);
-    await expect(page.getByText("戻り先を処理しています")).toBeVisible();
-    expect(page.url()).toBe(`${baseURL}${path}`);
-    expect(rec.token).toHaveLength(0);
-    expect(rec.authorize).toHaveLength(0);
-  });
-}
+// ログインをつなぐ戻り先（#4）。サインインしていなければ、認可コードを交換せずに履歴から消してサインインを出す
+test("サインインしていない端末で /me/logins/return を開くと、認可コードを交換せずにサインインの画面を出す", async ({ page, baseURL }) => {
+  const rec = await stubNetwork(page, { loginReady: true, finishLogin: false });
+  await page.goto("/me/logins/return?code=a&state=b");
+  await expect(page.getByRole("button", { name: "Google でサインイン" })).toBeVisible();
+  expect(page.url()).toBe(`${baseURL}/me`);
+  expect(rec.token).toHaveLength(0);
+  expect(rec.authorize).toHaveLength(0);
+});
+
+test("サインインした端末で、保存した流れの無い /me/logins/return を開くと、自分の設定で始め直す案内を出す", async ({ page, baseURL }) => {
+  const rec = await stubNetwork(page, { loginReady: true, finishLogin: true });
+  await signIn(page, "/signin");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(TITLES["R2"]!);
+  await page.goto("/me/logins/return?code=a&state=b");
+  await expect(page.locator('[data-part="link-note"]')).toHaveText("つなぐ操作が無効になりました。つなぐ操作を始め直してください");
+  expect(page.url()).toBe(`${baseURL}/me`);
+  expect(rec.api.filter((r) => r.url().includes("/logins/"))).toHaveLength(0);
+});
+
+// サインアウトの専用の戻り先（#4）。途中のフラグが無ければ、認可コードを交換せずに捨て、検索の値を履歴から消してサインインを出す
+test("サインアウトの途中のフラグが無い端末で /signed-out を開くと、認可コードを交換せずにサインインの画面を出す", async ({ page, baseURL }) => {
+  const rec = await stubNetwork(page, { loginReady: true, finishLogin: false });
+  await page.goto("/signed-out?code=a&state=b");
+  await expect(page.getByRole("button", { name: "Google でサインイン" })).toBeVisible();
+  await expect(page.getByText("共有の端末では、Google や GitHub の側でもサインアウトしてください")).toBeVisible();
+  expect(page.url()).toBe(`${baseURL}/signed-out`);
+  expect(rec.token).toHaveLength(0);
+  expect(rec.authorize).toHaveLength(0);
+});

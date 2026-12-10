@@ -19,12 +19,12 @@ const CLIENT_OPERATIONS = { ...ROUTE_OPERATIONS, frame: FRAME_OPERATIONS } as co
 
 type ClientKey = keyof typeof CLIENT_OPERATIONS;
 
-type OpNamed<N> = Extract<(typeof OPERATIONS)[number], { name: N }>;
+export type OpNamed<N> = Extract<(typeof OPERATIONS)[number], { name: N }>;
 
 type Response = Extract<ApiReply, { kind: "response" }>;
 
 // 送信の口の応答の結果を、呼んだ操作の結果の型に絞ったもの
-type RouteReply<N> = Exclude<ApiReply, Response> | (Omit<Response, "result"> & { result: CallResult<OpNamed<N>> });
+export type RouteReply<N> = Exclude<ApiReply, Response> | (Omit<Response, "result"> & { result: CallResult<OpNamed<N>> });
 
 // 呼び出しごとに送信の口へ渡す値。timed は送り直しの直前に API の時刻を読み始めた時点（ScreenIo.readTime の since）で、
 // 端末のデータを使える場面の送信の口は、そこから長く経っていれば送らずに stale-time を返す（#12 の「時刻の新しさ」）

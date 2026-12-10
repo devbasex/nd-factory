@@ -1,14 +1,19 @@
-import { defineOperation, okItem } from "@nd-factory/contracts/operation";
-import type { AuthSetup } from "@nd-factory/core/auth";
+import { readFileSync } from "node:fs";
+import { defineOperation, isPending, okItem } from "@nd-factory/contracts/operation";
+import { OPERATIONS } from "@nd-factory/contracts/operations";
+import mcpToolsData from "../../../packages/contracts/generated/mcp-tools.json" with { type: "json" };
+import routesData from "@nd-factory/contracts/generated/routes.json" with { type: "json" };
+import type { AuthSetup, Principal } from "@nd-factory/core/auth";
 import type { ScopeReader } from "@nd-factory/core/authorize";
 import { createClock } from "@nd-factory/core/clock";
 import { TABLE_PURPOSES } from "@nd-factory/core/db";
-import type { Handler } from "@nd-factory/core/dispatch";
+import { dispatch, type DispatchDeps, type Handler } from "@nd-factory/core/dispatch";
+import type { Id } from "@nd-factory/core/ids";
 import { createLogger } from "@nd-factory/core/log";
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2, Context } from "aws-lambda";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { createApiHandler, defaultApiDeps, tableNamesOf, type ApiDeps } from "../src/entries/api-fn.ts";
+import { apiSettingsOf, cognitoTokenExchange, createApiHandler, createApiScope, defaultApiDeps, tableNamesOf, type ApiDeps } from "../src/entries/api-fn.ts";
 import { FakeStore } from "./fake-store.ts";
 
 // DynamoDB と IdP には触れない。表は偽の文書のクライアントの上の createDb、人は偽の Cognito の照らしと偽の対応の行の読み手で決める
@@ -180,24 +185,120 @@ describe("tableNamesOf", () => {
   });
 });
 
-describe("defaultApiDeps", () => {
-  const env = Object.fromEntries(TABLE_PURPOSES.map((purpose) => [`${purpose.toUpperCase()}_TABLE`, `acme-test-${purpose}`]));
+const ROUTES = routesData as readonly { path: string; operation: string }[];
 
-  it("ハンドラーの表は空", () => {
+// #4 が処理を持つ 18 の操作（利用者とログインの 7 つと、チーム・席・招待の 11）
+const SIGNIN_TEAM_OPERATIONS = OPERATIONS.filter((op) => op.owner === "#4").map((op) => op.name);
+
+describe("defaultApiDeps", () => {
+  const tables = Object.fromEntries(TABLE_PURPOSES.map((purpose) => [`${purpose.toUpperCase()}_TABLE`, `acme-test-${purpose}`]));
+  // アプリのスタックが api-fn に渡す環境変数（値は作り物）
+  const env = {
+    ...tables,
+    COGNITO_USER_POOL_ID: "us-west-2_EXAMPLE",
+    COGNITO_APP_CLIENT_ID: "acme-client",
+    COGNITO_AUTHORIZE_URL: "https://login.example.com/oauth2/authorize",
+    COGNITO_TOKEN_URL: "https://login.example.com/oauth2/token",
+    WEB_ORIGIN: "https://app.example.com",
+    IDP_NAMES: JSON.stringify({ google: "Google", github: "github" }),
+    ENABLED_IDPS: "google,github",
+    AWS_REGION: "us-west-2",
+  };
+
+  it("操作の表で #4 が持つ操作は 18 ある", () => {
+    expect(SIGNIN_TEAM_OPERATIONS).toHaveLength(18);
+  });
+
+  it("ハンドラーの表の鍵が、操作の表の 18 の操作と一致する（条件 37）", () => {
     const deps = defaultApiDeps(env, new FakeStore().asClient());
-    expect(deps.handlers).toEqual({});
+    expect(Object.keys(deps.handlers).sort()).toEqual([...SIGNIN_TEAM_OPERATIONS].sort());
+    expect(deps.operations).toBe(OPERATIONS);
+  });
+
+  it("18 の操作は、形が決まり、経路・MCP のツール（人だけの操作は対になる読み出しのツール）・画面の表にそろう（条件 37・I14）", () => {
+    const tools = new Set((mcpToolsData as readonly { name: string }[]).map((t) => t.name));
+    const screens = readFileSync(new URL("../../../docs/design/screens.md", import.meta.url), "utf8");
+    const screenOps = new Set([...screens.matchAll(/^\| R\d+ `[^`]+` \|.*$/gm)].flatMap((m) => [...m[0].matchAll(/`([a-z_]+\.[a-z_]+)`/g)].map((o) => o[1])));
+    const gaps = OPERATIONS.filter((op) => op.owner === "#4").flatMap((op) => {
+      const out: string[] = [];
+      if (isPending(op.item) || isPending(op.result)) out.push(`${op.name}: 形が未定`);
+      if (!ROUTES.some((r) => r.operation === op.name)) out.push(`${op.name}: 経路が無い`);
+      const tool = op.humanOnly === "always" ? op.mcpRead : op.name;
+      if (tool === null || !tools.has(tool)) out.push(`${op.name}: MCP のツールが無い`);
+      if (!screenOps.has(op.name)) out.push(`${op.name}: 画面の表に無い`);
+      return out;
+    });
+    expect(gaps).toEqual([]);
+  });
+
+  it("環境変数が足りなくても、ハンドラーの表の鍵は 18 の操作のまま", () => {
+    const deps = defaultApiDeps(tables, new FakeStore().asClient());
+    expect(Object.keys(deps.handlers).sort()).toEqual([...SIGNIN_TEAM_OPERATIONS].sort());
+  });
+
+  it.each(SIGNIN_TEAM_OPERATIONS.map((name) => [name]))("%s の経路は、token の無い要求を 401 で断つ", async (name) => {
+    const route = ROUTES.find((r) => r.operation === name);
+    expect(route).toBeDefined();
+    const store = new FakeStore();
+    const handle = createApiHandler(defaultApiDeps(env, store.asClient()));
+    const res = structured(await handle(event(route?.path ?? "", "[{}]", { token: null }), context()));
+    expect(res.statusCode).toBe(401);
+    expect(res.headers?.["cache-control"]).toBe("no-store");
   });
 
   it.each([
-    ["人の token", HUMAN_TOKEN],
-    ["委任の token", `ndfd_${USER}.dlg_01890a5d-ac96-774b-bcce-000000000030.c2VjcmV0`],
+    ["委任の token（委任の読み手は閉じている）", `ndfd_${USER}.dlg_01890a5d-ac96-774b-bcce-000000000030.c2VjcmV0`],
     ["token 無し", null],
-  ])("認証の依存は閉じていて、%s を 401 で断つ", async (_label, token) => {
+  ])("%s を 401 で断つ", async (_label, token) => {
     const store = new FakeStore();
     const handle = createApiHandler(defaultApiDeps(env, store.asClient()));
-    const res = structured(await handle(event("/v1/teams/get", '[{"label":"one"}]', { token }), context()));
+    const res = structured(await handle(event("/v1/teams/get", '[{"team_id":"team_01890a5d-ac96-774b-bcce-000000000002"}]', { token }), context()));
     expect(res.statusCode).toBe(401);
     expect(res.headers?.["cache-control"]).toBe("no-store");
+  });
+
+  it.each([
+    ["COGNITO_USER_POOL_ID が無い", { COGNITO_USER_POOL_ID: undefined }],
+    ["COGNITO_APP_CLIENT_ID が空", { COGNITO_APP_CLIENT_ID: "" }],
+    ["IDP_NAMES が JSON でない", { IDP_NAMES: "google" }],
+    ["ENABLED_IDPS に知らない IdP がある", { ENABLED_IDPS: "google,acme" }],
+    ["COGNITO_TOKEN_URL が https でない", { COGNITO_TOKEN_URL: "http://login.example.com/oauth2/token" }],
+    ["LOGIN_PROMPTS の形が違う", { LOGIN_PROMPTS: '{"google":1}' }],
+    ["AWS_REGION が無い", { AWS_REGION: undefined }],
+  ])("%s と、Cognito の照らしも利用者の読み手も持たずに組み、人の token を 401 で断つ", async (_label, over) => {
+    const store = new FakeStore();
+    const deps = defaultApiDeps({ ...env, ...over }, store.asClient());
+    expect(deps.auth.cognito).toBeNull();
+    expect(await deps.auth.readers.userOfSubject("acme-sub-1")).toBeNull();
+    expect(store.calls).toHaveLength(0);
+    const res = structured(await createApiHandler(deps)(event("/v1/users/get", "[{}]"), context()));
+    expect(res.statusCode).toBe(401);
+  });
+
+  it("環境変数がそろえば、Cognito の照らしと利用者の読み手（利用者の表を強い整合で読む）を持つ", async () => {
+    const store = new FakeStore();
+    const deps = defaultApiDeps(env, store.asClient());
+    expect(deps.auth.cognito).not.toBeNull();
+    expect(await deps.auth.readers.userOfSubject("acme-sub-1")).toBeNull();
+    expect(store.calls).toHaveLength(1);
+    expect(store.calls[0]?.input).toMatchObject({
+      TableName: "acme-test-users",
+      Key: { pk: "COGNITO#acme-sub-1", sk: "COGNITO" },
+      ConsistentRead: true,
+    });
+  });
+
+  it("LOGIN_PROMPTS が無ければ、Google は select_account、GitHub は login を付ける", () => {
+    expect(apiSettingsOf(env)?.config.loginPrompts).toEqual({
+      google: "select_account",
+      github: "login",
+    });
+    expect(
+      apiSettingsOf({
+        ...env,
+        LOGIN_PROMPTS: '{"google":null,"github":"login"}',
+      })?.config.loginPrompts,
+    ).toEqual({ google: null, github: "login" });
   });
 
   it("表の名前が足りないと、表へ送らずに 503 にする", async () => {
@@ -206,5 +307,192 @@ describe("defaultApiDeps", () => {
     const res = structured(await handle(event("/v1/teams/get", '[{"label":"one"}]'), context()));
     expect(res.statusCode).toBe(503);
     expect(store.calls).toHaveLength(0);
+  });
+});
+
+describe("委任の token と 18 の操作（条件 36）", () => {
+  // 委任の token で人だけの 11 の操作を呼ぶと、要求全体の 403 human_only で断ち、ハンドラーを呼ばない
+  const HUMAN_ONLY = [
+    "teams.create",
+    "seats.update",
+    "seats.delete",
+    "invitations.create",
+    "invitations.accept",
+    "invitations.delete",
+    "sessions.create",
+    "sessions.delete",
+    "login_links.create",
+    "logins.create",
+    "logins.delete",
+  ];
+  const delegation: Principal = {
+    kind: "delegation",
+    userId: USER as Id<"usr">,
+    delegationId: "dlg_01890a5d-ac96-774b-bcce-000000000030" as Id<"dlg">,
+    scope: { projectIds: [], operations: "manage" },
+    clientName: "acme-agent",
+  };
+
+  function wired() {
+    const store = new FakeStore();
+    const env = Object.fromEntries(TABLE_PURPOSES.map((purpose) => [`${purpose.toUpperCase()}_TABLE`, `acme-test-${purpose}`]));
+    const base = defaultApiDeps(env, store.asClient());
+    const called: string[] = [];
+    const handlers = Object.fromEntries(
+      Object.entries(base.handlers).map(([name, inner]) => [
+        name,
+        (async (item, ctx) => {
+          called.push(name);
+          return inner(item, ctx);
+        }) satisfies Handler,
+      ]),
+    );
+    const deps: DispatchDeps = {
+      ...base,
+      handlers,
+      log: createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, () => undefined),
+    };
+    const call = (operation: string) =>
+      dispatch(
+        {
+          endpoint: "mcp",
+          channel: "mcp",
+          operation,
+          token: null,
+          principal: delegation,
+          items: [{}],
+          requestId: "req-1",
+          remainingMs: () => 10_000,
+        },
+        deps,
+      );
+    return { called, call };
+  }
+
+  it("人だけの操作は 11 で、操作の表の delegationKind が無い操作と一致する", () => {
+    const humanOnly = OPERATIONS.filter((op) => op.owner === "#4" && op.delegationKind === null).map((op) => op.name);
+    expect([...humanOnly].sort()).toEqual([...HUMAN_ONLY].sort());
+  });
+
+  it.each(HUMAN_ONLY.map((name) => [name]))("%s は委任の token で 403 human_only になり、ハンドラーを呼ばない", async (name) => {
+    const { called, call } = wired();
+    expect(await call(name)).toEqual({
+      kind: "problem",
+      status: 403,
+      reason: "human_only",
+    });
+    expect(called).toEqual([]);
+  });
+});
+
+describe("cognitoTokenExchange", () => {
+  const TOKEN_URL = "https://login.example.com/oauth2/token";
+  function exchangeWith(status: number, body: unknown) {
+    const sent: { url: string; body: string }[] = [];
+    const fetch = async (input: Request): Promise<Response> => {
+      sent.push({ url: input.url, body: await input.text() });
+      return new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const lines: string[] = [];
+    const exchange = cognitoTokenExchange(TOKEN_URL, "acme-client", {
+      log: createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, (line) => lines.push(line)),
+      clock: createClock(() => NOW),
+      fetch,
+    });
+    return {
+      sent,
+      lines,
+      run: () =>
+        exchange({
+          code: "acme-code",
+          codeVerifier: "acme-verifier",
+          redirectUri: "https://app.example.com/me/logins/return",
+        }),
+    };
+  }
+
+  it("認可コードと code_verifier をフォームで 1 回送り、access token を返す。ログに token とコードを出さない", async () => {
+    const { sent, lines, run } = exchangeWith(200, {
+      access_token: "acme-access-token",
+      token_type: "Bearer",
+    });
+    expect(await run()).toEqual({ ok: true, accessToken: "acme-access-token" });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.url).toBe(TOKEN_URL);
+    expect(Object.fromEntries(new URLSearchParams(sent[0]?.body))).toEqual({
+      grant_type: "authorization_code",
+      client_id: "acme-client",
+      code: "acme-code",
+      code_verifier: "acme-verifier",
+      redirect_uri: "https://app.example.com/me/logins/return",
+    });
+    for (const line of lines) {
+      expect(line).not.toContain("acme-access-token");
+      expect(line).not.toContain("acme-code");
+      expect(line).not.toContain("acme-verifier");
+    }
+  });
+
+  it("端点が 4xx で拒めば ok: false", async () => {
+    expect(await exchangeWith(400, { error: "invalid_grant" }).run()).toEqual({
+      ok: false,
+    });
+  });
+
+  it.each([
+    ["5xx", 500, { error: "server_error" }],
+    ["access_token の無い 200", 200, { token_type: "Bearer" }],
+  ])("%s は投げる（要求全体の 503）", async (_label, status, body) => {
+    await expect(exchangeWith(status, body).run()).rejects.toThrow();
+  });
+});
+
+describe("createApiScope の要素の対象", () => {
+  const TEAM = "team_01890a5d-ac96-774b-bcce-000000000002";
+  const INVITATION = "inv_01890a5d-ac96-774b-bcce-000000000003";
+  const scope = createApiScope(new FakeStore().asDb("acme-test-service"));
+  const opOf = (name: string) => {
+    const op = OPERATIONS.find((o) => o.name === name);
+    if (op === undefined) throw new Error(`${name} が操作の表に無い`);
+    return op;
+  };
+
+  it.each([
+    ["teams.get", { team_id: TEAM }],
+    ["seats.update", { team_id: TEAM, user_id: USER, role: "member", version: 1 }],
+    ["invitations.delete", { team_id: TEAM, invitation_id: INVITATION, version: 1 }],
+  ])("%s はチームを対象にし、席と役割を認可が照らす", async (name, item) => {
+    expect(await scope.projectOfTarget(opOf(name), item)).toEqual({
+      kind: "team",
+      teamId: TEAM,
+    });
+  });
+
+  it("invitations.accept は、受ける人がまだ席を持たないため既にある対象を指さない", async () => {
+    expect(
+      await scope.projectOfTarget(opOf("invitations.accept"), {
+        invitation_id: INVITATION,
+        team_id: TEAM,
+        idempotency_key: "0193a1b2-0000-7000-8000-000000000001",
+      }),
+    ).toEqual({ kind: "none" });
+  });
+
+  it.each([["teams.create"], ["teams.list"], ["users.get"], ["logins.delete"]])("%s は既にある対象を指さない", async (name) => {
+    expect(await scope.projectOfTarget(opOf(name), {})).toEqual({
+      kind: "none",
+    });
+  });
+
+  it("形の違うチームの ID と、プロジェクトを指す要素は「無い」", async () => {
+    expect(await scope.projectOfTarget(opOf("teams.get"), { team_id: "team_x" })).toBeNull();
+    expect(
+      await scope.projectOfTarget(opOf("teams.get"), {
+        project_id: "prj_01890a5d-ac96-774b-bcce-000000000004",
+      }),
+    ).toBeNull();
   });
 });

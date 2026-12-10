@@ -112,3 +112,94 @@ describe("delegations.revoke・delegations.list", () => {
     expect(page.items.every((row) => !("token" in row))).toBe(true);
   });
 });
+
+describe("users.update の入力（#4 の受け入れ条件 23）", () => {
+  const base = { display_name: "acme", locale: "ja", time_zone: "Asia/Tokyo", version: 1 };
+
+  it("32 字の呼び名は受け、33 字は拒む。0 字は未設定として受ける", () => {
+    expect(accepts("users.update", base)).toBe(true);
+    expect(accepts("users.update", { ...base, display_name: "a".repeat(32) })).toBe(true);
+    expect(accepts("users.update", { ...base, display_name: "a".repeat(33) })).toBe(false);
+    expect(accepts("users.update", { ...base, display_name: "" })).toBe(true);
+  });
+
+  it("空の時刻帯・対応しない言語・IANA の名前の形でない値を拒む", () => {
+    expect(accepts("users.update", { ...base, time_zone: "" })).toBe(false);
+    expect(accepts("users.update", { ...base, time_zone: "JST" })).toBe(false);
+    expect(accepts("users.update", { ...base, time_zone: "+09:00" })).toBe(false);
+    expect(accepts("users.update", { ...base, locale: "fr" })).toBe(false);
+    expect(accepts("users.update", { ...base, version: 0 })).toBe(false);
+    expect(accepts("users.update", { ...base, extra: 1 })).toBe(false);
+  });
+});
+
+describe("時刻帯の無い日時（#4 の受け入れ条件 25。I15）", () => {
+  it("時刻帯の無い日時はスキーマの正本の検証で拒まれる。通るようにするとこのテストが落ちる", () => {
+    const item = { idp: "github", subject: "acme-github", idempotency_key: UUID };
+    expect(accepts("logins.delete", { ...item, bound_auth_time: "2026-01-02T03:04:05.000Z" })).toBe(true);
+    expect(accepts("logins.delete", { ...item, bound_auth_time: "2026-01-02T03:04:05" })).toBe(false);
+    expect(accepts("logins.delete", { ...item, bound_auth_time: "2026-01-02T03:04:05+09:00" })).toBe(false);
+  });
+});
+
+describe("サインインの操作の形（#4）", () => {
+  it("5 つの操作は形が決まり、sessions.create・login_links.create・logins.create は冪等キーのないアイテムを受けない", () => {
+    for (const name of ["sessions.create", "sessions.delete", "users.update", "login_links.create", "logins.create"]) {
+      expect(op(name).owner).toBe("#4");
+      expect(op(name).examples?.normal?.length ?? 0).toBeGreaterThan(0);
+    }
+    expect(accepts("sessions.create", { idempotency_key: UUID })).toBe(true);
+    expect(accepts("sessions.create", {})).toBe(false);
+    expect(accepts("sessions.delete", {})).toBe(true);
+    expect(accepts("login_links.create", { idp: "github", idempotency_key: UUID })).toBe(true);
+    expect(accepts("login_links.create", { idp: "gitlab", idempotency_key: UUID })).toBe(false);
+    expect(accepts("login_links.create", { idp: "github" })).toBe(false);
+  });
+
+  it("logins.create は交換のアイテム（state・code）と確定のアイテム（state・confirm: true）を受ける", () => {
+    const state = "01935b4e-7c2a-7d10-8f3e-00000000f0b1";
+    expect(accepts("logins.create", { state, code: "acme-code", idempotency_key: UUID })).toBe(true);
+    expect(accepts("logins.create", { state, confirm: true, idempotency_key: UUID })).toBe(true);
+    expect(accepts("logins.create", { state, confirm: false, idempotency_key: UUID })).toBe(false);
+    expect(accepts("logins.create", { state, code: "acme-code", confirm: true, idempotency_key: UUID })).toBe(false);
+    expect(accepts("logins.create", { state, idempotency_key: UUID })).toBe(false);
+    expect(op("logins.create").secretInput).toBe(true);
+  });
+});
+
+describe("理由のコード（#4）", () => {
+  const codes = (name: string) => op(name).reasons.map((r) => r.code);
+
+  it("logins.delete は last_login を持つ", () => {
+    expect(op("logins.delete").reasons).toContainEqual({ code: "last_login", status: 409, when: "always" });
+  });
+
+  it("invitations.accept は 3 つ、invitations.delete は 2 つの招待の状態の理由を持つ", () => {
+    expect(codes("invitations.accept")).toEqual(expect.arrayContaining(["invitation_accepted", "invitation_withdrawn", "invitation_expired"]));
+    expect(codes("invitations.delete")).toEqual(expect.arrayContaining(["invitation_accepted", "invitation_withdrawn"]));
+    expect(codes("invitations.delete")).not.toContain("invitation_expired");
+    for (const r of [...op("invitations.accept").reasons, ...op("invitations.delete").reasons]) expect(r.status).toBe(409);
+  });
+
+  it("logins.create はつなぐ流れの理由 link_invalid・already_linked・account_unidentifiable を持つ", () => {
+    expect(codes("logins.create")).toEqual(expect.arrayContaining(["link_invalid", "already_linked", "account_unidentifiable"]));
+    expect(codes("login_links.create")).toContain("link_invalid");
+  });
+
+  it("last_owner はこの課題で足さず、席の 2 操作の既存の定義を使う", () => {
+    expect(codes("seats.update")).toContain("last_owner");
+    expect(codes("seats.delete")).toContain("last_owner");
+    expect(codes("invitations.create")).not.toContain("last_owner");
+  });
+});
+
+describe("招待のメールアドレス（#4）", () => {
+  const item = { team_id: `team_${UUID}`, role: "member", idempotency_key: UUID };
+
+  it("invitations.create の入力は前後の空白を除いて小文字へそろえ、空と 255 字以上を拒む", () => {
+    const schema = op("invitations.create").item as z.ZodType;
+    expect(schema.parse({ ...item, email: " Guest@Example.com " })).toMatchObject({ email: "guest@example.com" });
+    expect(accepts("invitations.create", { ...item, email: "" })).toBe(false);
+    expect(accepts("invitations.create", { ...item, email: `${"a".repeat(243)}@example.com` })).toBe(false);
+  });
+});

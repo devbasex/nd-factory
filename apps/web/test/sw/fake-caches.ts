@@ -26,4 +26,5 @@ export const CONFIG = (clientId: string) => ({
   authority: "https://auth.example.invalid",
   client_id: clientId,
   login_ready: true,
+  idps: ["google", "github"] as ("google" | "github")[],
 });

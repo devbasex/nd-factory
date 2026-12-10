@@ -1,0 +1,118 @@
+import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
+import { cognitoSubjectCodec, loginCodec, loginDeleteCodec, loginSubjectCodec, sessionRevocationCodec, userCodec } from "@nd-factory/contracts/rows/users";
+import { SESSION_REVOKED_KEEP_MS } from "@nd-factory/core/auth";
+import { putIfAbsent, rowToCreate, cond, type TransactItem } from "@nd-factory/core/conditional-write";
+import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
+import { newId, type Id } from "@nd-factory/core/ids";
+import type { UserModuleDeps } from "./index.ts";
+import { load } from "./load.ts";
+import { buildFirstSignin, buildRelink } from "./writes.ts";
+
+// sessions.create・sessions.delete（詳細設計「利用者のモジュール」）。
+// どちらも取り消しの行を照合しない（照合は dispatch が足す）。理由のコードはどの 409 も state_mismatch にそろえる（画面の分岐を 1 つにする）
+
+const rejected = { ok: false, status: 409, reason: "state_mismatch" } as const;
+
+const reject = (): HandlerOutput => ({ result: rejected, writes: [] });
+
+const succeeded = (userId: string): HandlerOutput["result"] => ({ ok: true, item: { user_id: userId } });
+
+// 主体が human（利用者の行がある人）なら自分の行を返す。newcomer（利用者プールには居るが、利用者の行がまだ無い人）なら、
+// IdP の主体の一意の行を読んで、初回・付け替え・別の要求が先に結んだ場合のどれかにする
+export const sessionsCreateHandler =
+  (deps: UserModuleDeps): Handler =>
+  async (_item, ctx) => {
+    const { principal } = ctx;
+    if (principal.kind === "human") return signedIn(deps, ctx, principal.userId);
+    if (principal.kind !== "newcomer") throw new Error("人の主体だけが呼べる操作");
+    const login = principal.login;
+    const subject = await load(ctx.db, loginSubjectCodec, { pk: `LOGIN#${login.idp}#${login.subject}`, sk: "LOGIN" });
+
+    // 初めてのサインイン
+    if (subject === null) {
+      const userId = newId("usr", deps.clock);
+      deps.log?.info("サインインを処理した", { result: "first" });
+      return { result: succeeded(userId), writes: buildFirstSignin(login, userId, deps.clock.iso()), createdUserId: userId };
+    }
+
+    const owner = subject.row.user_id as Id<"usr">;
+    // 別の要求が先に結んだ（同じ sub）。結んだ時より前にサインインした古いセッションは何も書かずに断り、そうでなければ対応の行の照合だけを返す
+    if (subject.row.cognito_sub === login.cognitoSub) {
+      if (login.authTime * 1000 < Date.parse(subject.row.bound_auth_time)) {
+        deps.log?.info("サインインを断った", { result: "rejected", reason: "stale_auth_time" });
+        return reject();
+      }
+      const stillBound: TransactItem = {
+        table: "users",
+        op: "check",
+        key: { pk: `COGNITO#${login.cognitoSub}`, sk: "COGNITO" },
+        condition: cond.and(cond.exists("pk"), cond.eq("user_id", owner), cond.eq("bound_auth_time", subject.row.bound_auth_time)),
+        onConflict: "state_mismatch",
+      };
+      deps.log?.info("サインインを処理した", { result: "existing" });
+      return { result: succeeded(owner), writes: [stillBound] };
+    }
+
+    // 付け替え。連携の解除が途中のログインは付け替えない（作り直された Cognito の利用者を、解除の途中のログインへ結ばない）
+    const reservation = await load(ctx.db, loginDeleteCodec, { pk: `USER#${owner}`, sk: "LOGIN_DELETE" });
+    if (reservation !== null && reservation.row.idp === login.idp && reservation.row.subject === login.subject) {
+      deps.log?.info("サインインを断った", { result: "rejected", reason: "unlink_reserved" });
+      return reject();
+    }
+    const [loginRow, previousBinding, user] = await Promise.all([
+      load(ctx.db, loginCodec, { pk: `USER#${owner}`, sk: `LOGIN#${login.idp}#${login.subject}` }),
+      load(ctx.db, cognitoSubjectCodec, { pk: `COGNITO#${subject.row.cognito_sub}`, sk: "COGNITO" }),
+      load(ctx.db, userCodec, { pk: `USER#${owner}`, sk: "USER" }),
+    ]);
+    if (loginRow === null || user === null) {
+      deps.log?.warn("サインインを断った", { result: "rejected", reason: "rows_missing" });
+      return reject();
+    }
+    deps.log?.info("サインインを処理した", { result: "relink" });
+    return { result: succeeded(owner), writes: buildRelink(login, { subject, login: loginRow, previousBinding, user, reservation }, deps.clock.iso()) };
+  };
+
+async function signedIn(deps: UserModuleDeps, ctx: HandlerContext, userId: Id<"usr">): Promise<HandlerOutput> {
+  const user = await load(ctx.db, userCodec, { pk: `USER#${userId}`, sk: "USER" });
+  if (user === null) {
+    deps.log?.warn("サインインを断った", { result: "rejected", reason: "user_missing" });
+    return reject();
+  }
+  deps.log?.info("サインインを処理した", { result: "existing" });
+  return { result: succeeded(userId), writes: [] };
+}
+
+// 取り消しの行を、無いときだけ書く。revoked_at は今の時刻、expire_at は revoked_at に SESSION_REVOKED_KEEP_MS を足した時刻の秒。
+// ctx.sessionRevokedAt があれば書かずに、その時刻を成功で返す（猶予の終わりの 1 秒前の送り直しも同じ時刻を返す）
+export const sessionsDeleteHandler =
+  (deps: UserModuleDeps): Handler =>
+  async (_item, ctx) => {
+    if (ctx.sessionRevokedAt !== null) return { result: { ok: true, item: { revoked_at: ctx.sessionRevokedAt } }, writes: [] };
+    const { principal } = ctx;
+    if (principal.kind !== "human") throw new Error("人の主体だけが呼べる操作");
+    const revokedAt = deps.clock.iso();
+    const write = putIfAbsent({
+      table: "users",
+      item: rowToCreate(sessionRevocationCodec, {
+        cognito_sub: principal.cognitoSub,
+        session_id: principal.sessionId,
+        revoked_at: revokedAt,
+        expire_at: expireAtSeconds(Date.parse(revokedAt) + SESSION_REVOKED_KEEP_MS),
+      }),
+      // 並んだ取り消しに負けたときは、先に書かれた行の revoked_at を返す
+      onConflict: "return_existing",
+    });
+    return {
+      result: { ok: true, item: { revoked_at: revokedAt } },
+      writes: [write],
+      conflicts: [
+        {
+          existing: (row) => {
+            const at = row === null ? undefined : row["revoked_at"];
+            return typeof at === "string" ? { ok: true, item: { revoked_at: at } } : rejected;
+          },
+        },
+      ],
+    };
+  };
+

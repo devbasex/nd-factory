@@ -56,6 +56,11 @@
       "ok": false,
       "status": 409,
       "reason": "result_unknown"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "last_login"
     }
   ],
   "byRole": null,

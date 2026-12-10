@@ -208,6 +208,10 @@
       {
         "code": "in_progress",
         "status": 409
+      },
+      {
+        "code": "link_invalid",
+        "status": 409
       }
     ],
     "logins.create": [
@@ -237,6 +241,18 @@
       },
       {
         "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "link_invalid",
+        "status": 409
+      },
+      {
+        "code": "already_linked",
+        "status": 409
+      },
+      {
+        "code": "account_unidentifiable",
         "status": 409
       }
     ],
@@ -275,6 +291,10 @@
       },
       {
         "code": "result_unknown",
+        "status": 409
+      },
+      {
+        "code": "last_login",
         "status": 409
       }
     ],
@@ -496,6 +516,18 @@
       {
         "code": "in_progress",
         "status": 409
+      },
+      {
+        "code": "invitation_accepted",
+        "status": 409
+      },
+      {
+        "code": "invitation_withdrawn",
+        "status": 409
+      },
+      {
+        "code": "invitation_expired",
+        "status": 409
       }
     ],
     "invitations.delete": [
@@ -517,6 +549,14 @@
       },
       {
         "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "invitation_accepted",
+        "status": 409
+      },
+      {
+        "code": "invitation_withdrawn",
         "status": 409
       }
     ],

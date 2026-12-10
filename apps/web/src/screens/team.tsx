@@ -63,6 +63,15 @@ function ListState({ rows, emptyKey, children }: { rows: unknown[] | "loading" |
 
 // ---- 招待のリンク ----
 
+// 招待の状態の理由は、受けられない理由と次にすることが違うので、理由のコードの文で出す（#4 の設計の決定 5）
+const INVITATION_STATE_REASONS: ReadonlySet<string> = new Set(["invitation_accepted", "invitation_withdrawn", "invitation_expired"]);
+
+// 招待を受けるが拒まれたときの文。別の利用者宛て・無い招待（404）とほかの 409 は、理由を分けずに「使えない」にする
+function acceptRejectedKey(status: number, reason: string): MessageKey {
+  const unusable = status === 404 || (status === 409 && !INVITATION_STATE_REASONS.has(reason));
+  return unusable ? "screens.team.invitation.unusable" : reasonKey(reason);
+}
+
 type InvitationProps = { client: RouteClient<"R9">; io: ScreenIo; frame: FrameState; frameClient: RouteClient<"frame"> | undefined; teamId: string; invitationId: string };
 
 // 招待を受ける操作だけを出す。招かれた人はまだ席を持たないので、役割を見ず、チームの中身と管理の操作を読まず出さない。
@@ -76,8 +85,7 @@ function InvitationAccept({ client, io, frame, frameClient, teamId, invitationId
     failed: "screens.team.states.failed",
     reload: () => {},
     ...(frameClient === undefined ? {} : { frame: frameClient }),
-    // 期限切れ・取り下げ・別の利用者宛ての招待は、アイテムの 404・409
-    rejectedKey: (status, reason) => (status === 404 || status === 409 ? "screens.team.invitation.unusable" : reasonKey(reason)),
+    rejectedKey: acceptRejectedKey,
     changedIsDone: true,
   });
   const online = io.online();
@@ -372,12 +380,23 @@ function TransferRow({ teamId, transfer, owner, io, action, reload }: TransferRo
   );
 }
 
-// チームを作るダイアログ。作った人は持ち主になる。作ったら枠の一覧を読み直し、作ったチームの R9 へ移る
-function CreateTeam({ frame, action, online }: { frame: FrameState; action: SettingsAction; online: boolean }) {
+export type CreateTeamProps = {
+  frame: FrameState;
+  action: SettingsAction;
+  online: boolean;
+  // 名前の初期値。R9 は空、R2 は利用者の言語の初期値（翻訳のキー screens.team.defaults.name）を渡す
+  defaultName: string;
+  // 描いた時点でダイアログを開くか。R2 が、席を持つチームが 0 件のときに渡す（#4 の決定 10）
+  openAtFirst?: boolean;
+};
+
+// チームを作るダイアログ。作った人は持ち主になる。作ったら枠の一覧を読み直し、作ったチームの R9 へ移る。
+// R9 と、席を持つチームが 0 件のときの R2 が使う
+export function CreateTeam({ frame, action, online, defaultName, openAtFirst = false }: CreateTeamProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
-  const [name, setName] = useState("");
+  const [open, setOpen] = useState(openAtFirst);
+  const [name, setName] = useState(defaultName);
   const [errors, setErrors] = useState<FieldErrors>({});
   const create = () => {
     const checked = errorsOf("teams.create", { name });
@@ -385,7 +404,7 @@ function CreateTeam({ frame, action, online }: { frame: FrameState; action: Sett
     if (checked.errors !== null) return;
     setOpen(false);
     action.run("teams.create", checked.values, { ids: {} }, "screens.team.states.created", (item) => {
-      setName("");
+      setName(defaultName);
       frame.reloadPlaces?.();
       if (typeof item["team_id"] === "string") void navigate(teamPath(item["team_id"]));
     });
@@ -500,7 +519,7 @@ function TeamBody({ client, io, frame, self, teamId }: TeamBodyProps) {
               transfers.map((r) => <TransferRow key={r.transfer_id} teamId={teamId} transfer={r} owner={owner} io={io} action={action} reload={reload} />)}
           </ListState>
         </section>
-        <CreateTeam frame={frame} action={action} online={online} />
+        <CreateTeam frame={frame} action={action} online={online} defaultName="" />
       </div>
     );
   }

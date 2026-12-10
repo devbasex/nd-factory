@@ -86,13 +86,16 @@ const DOMAIN = {
 };
 
 const WEB_ROOT = { "Fn::Join": ["", ["https://", { "Fn::GetAtt": ["WebDistribution59C46482", "DomainName"] }, "/"]] };
+const WEB_LINK_RETURN = {
+  "Fn::Join": ["", ["https://", { "Fn::GetAtt": ["WebDistribution59C46482", "DomainName"] }, "/me/logins/return"]],
+};
 
 function clientProps(provider: string): Record<string, unknown> {
   return {
     AllowedOAuthFlows: ["code"],
     AllowedOAuthFlowsUserPoolClient: true,
     AllowedOAuthScopes: ["openid", "email", "profile"],
-    CallbackURLs: [WEB_ROOT],
+    CallbackURLs: [WEB_ROOT, WEB_LINK_RETURN],
     ClientName: "acme-test-web",
     GenerateSecret: false,
     LogoutURLs: [WEB_ROOT],
@@ -119,13 +122,18 @@ function expectUserPool(b: Built): void {
   });
 }
 
+function apiFunctionVars(b: Built): Record<string, unknown> {
+  const fns = Object.values(b.resources).filter((r) => r.Type === "AWS::Lambda::Function" && r.Properties?.FunctionName === "acme-test-api-fn");
+  expect(fns).toHaveLength(1);
+  return (fns[0]!.Properties?.Environment as { Variables: Record<string, unknown> }).Variables;
+}
+
 function expectApiRefs(b: Built): void {
-  // JWT の認可は利用者プールを発行元に、アプリのクライアントを受け手に持つ
-  const auth = Object.values(b.resources).find((r) => r.Type === "AWS::ApiGatewayV2::Authorizer");
-  expect(auth?.Properties?.JwtConfiguration).toEqual({
-    Audience: [{ Ref: "UserPoolWebClient4C9370B0" }],
-    Issuer: { "Fn::Join": ["", ["https://cognito-idp.us-west-2.amazonaws.com/", { Ref: "UserPool6BA7E5F2" }]] },
-  });
+  // 認証は api-fn の中の 1 か所で行う。HTTP API の JWT の認可は持たず、api-fn が利用者プールとアプリのクライアントを指す
+  expect(Object.values(b.resources).filter((r) => r.Type === "AWS::ApiGatewayV2::Authorizer")).toEqual([]);
+  const vars = apiFunctionVars(b);
+  expect(vars.COGNITO_USER_POOL_ID).toEqual({ Ref: "UserPool6BA7E5F2" });
+  expect(vars.COGNITO_APP_CLIENT_ID).toEqual({ Ref: "UserPoolWebClient4C9370B0" });
 }
 
 describe("AppStack のログインの資源（client_id なし）", () => {
@@ -163,6 +171,7 @@ describe("AppStack のログインの資源（client_id なし）", () => {
       authority: LOGIN_URL,
       client_id: { Ref: "UserPoolWebClient4C9370B0" },
       login_ready: false,
+      idps: ["google"],
     });
   });
 });
@@ -248,6 +257,7 @@ describe("AppStack のログインの資源（client_id あり）", () => {
       authority: LOGIN_URL,
       client_id: { Ref: "UserPoolWebClient4C9370B0" },
       login_ready: true,
+      idps: ["google"],
     });
   });
 });
@@ -312,6 +322,11 @@ describe("AppStack の GitHub の IdP と仲介（client_id あり）", () => {
   let b: Built;
   beforeAll(() => {
     b = build(withGithub(withClientId(BASE_SETTINGS), ONE_SLOT));
+  });
+
+  it("画面の設定の idps と api-fn の ENABLED_IDPS は google と github を含む（login.github.client_id がある設置。#4 の受け入れ条件 2）", () => {
+    expect(b.stack.resolve(b.stack.webConfig)).toMatchObject({ idps: ["google", "github"] });
+    expect(apiFunctionVars(b).ENABLED_IDPS).toBe("google,github");
   });
 
   it("枠の数だけ RSA 2048 の署名の KMS の鍵があり、スタックと一緒に消える", () => {
@@ -465,6 +480,11 @@ describe("AppStack の login.github があり client_id が無い設定", () => 
     expect(ofType(b, "AWS::Cognito::UserPoolIdentityProvider")).toEqual([]);
     expect(webClient(b)[1].Properties?.SupportedIdentityProviders).toEqual(["COGNITO"]);
     expect(b.stack.webConfig.login_ready).toBe(false);
+  });
+
+  it("client ID の無い設置では、画面の設定の idps と api-fn の ENABLED_IDPS に github を含めない（#4 の受け入れ条件 2）", () => {
+    expect(b.stack.webConfig.idps).toEqual(["google"]);
+    expect(apiFunctionVars(b).ENABLED_IDPS).toBe("google");
   });
 });
 

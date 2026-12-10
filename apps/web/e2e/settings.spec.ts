@@ -72,7 +72,7 @@ test("R14 で今サインインしている手段を外すと、確認の後に�
   await google.getByRole("button", { name: "外す", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "外す", exact: true }).click();
   await expect(page).toHaveURL(`${DUMMY}/signin`);
-  await expect(page.getByRole("button", { name: "サインインする", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Google でサインイン", exact: true })).toBeVisible();
 });
 
 // R8 プロジェクトの設定・R10 プロジェクトを作る（#28 の受け入れ条件 20）。見本のプロジェクトとチーム

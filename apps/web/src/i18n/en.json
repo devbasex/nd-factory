@@ -25,14 +25,43 @@
   "boot": {
     "configUnavailable": "Could not load the app configuration",
     "loginWaiting": "Waiting for sign-in to be configured",
-    "redirecting": "Taking you to the sign-in page",
     "returning": "Completing the redirect",
     "failed": "Could not start the app"
   },
   "signin": {
     "title": "Sign in",
-    "action": "Sign in",
-    "description": "Sign in to open organizers and approvals"
+    "description": "Sign in to open organizers and approvals",
+    "failed": "Could not finish signing in. Please sign in again",
+    "idps": {
+      "google": "Sign in with Google",
+      "github": "Sign in with GitHub"
+    }
+  },
+  "signout": {
+    "action": "Sign out",
+    "confirmTitle": "Sign out?",
+    "confirmBody_one": "You will sign out of this device. {{count}} unsent action will be discarded",
+    "confirmBody_other": "You will sign out of this device. {{count}} unsent actions will be discarded",
+    "ended": "This device has been signed out",
+    "idpHint": "On a shared device, also sign out of Google or GitHub",
+    "continue": "Continue",
+    "running": "Signing out",
+    "unlinking": "Unlinking the login",
+    "offline": "Sign-out will continue when you are back online",
+    "blocked": "Close the other tabs",
+    "failed": "Could not continue signing out. Try again",
+    "stuck": "Could not finish signing out. Close the browser",
+    "notice": {
+      "apiUnconfirmed": "We could not confirm that this device's session was ended by the API. The token used on this device will stop working within 15 minutes",
+      "unconfirmed": "We could not confirm that this device's session was ended by either the API or Cognito. If the token was copied off this device, that session may remain usable until it expires",
+      "notUnlinked": "The login was not unlinked ({{reason}}). Sign in again and check your settings",
+      "notUnlinkedNoReason": "The login was not unlinked. Sign in again and check your settings",
+      "unlinkUnknown": "We could not confirm whether the login was unlinked. Sign in again and check your settings"
+    },
+    "unlink": {
+      "unconfirmed": "We could not confirm whether the login was unlinked. Check your current sign-in methods in the list",
+      "deletePending": "Unlinking stopped partway. Unlink again to resume where it left off"
+    }
   },
   "me": {
     "userId": "User ID",
@@ -128,11 +157,33 @@
       "store_unavailable": "Storage is unavailable",
       "unavailable": "Temporarily unavailable",
       "too_many_requests": "Please wait a moment and try again",
+      "body_not_json": "The server could not read what was sent. Reload the page",
+      "body_not_array": "What was sent has an unexpected format. Reload the page",
+      "body_empty": "There was nothing to send. Reload the page",
+      "too_many_items": "Too many items were sent at once. Send fewer and try again",
+      "duplicate_item": "The same target was included twice. Reload the page",
+      "cursor_invalid": "Could not read the rest of the list. Reload the page",
+      "session_ended": "Your session has ended. Sign in again",
+      "human_only": "You must do this yourself, from the app",
+      "scope_insufficient": "You do not have the permission this needs",
+      "audit_unavailable": "This cannot be done now because it cannot be recorded. Please wait a moment and try again",
       "not_found": "Not found, or you do not have access",
       "role_insufficient": "Your role does not allow this",
       "version_mismatch": "This was changed elsewhere",
       "state_mismatch": "The state has changed",
+      "item_invalid": "Some of the input is not valid. Correct it and try again",
+      "idempotency_key_reused": "This differs from what was sent before. Reload the page and try again",
+      "in_progress": "The same operation is still in progress. Check again in a moment",
       "last_owner": "This would leave the team with no Owner, so it cannot be done. Make someone else an Owner first",
+      "last_login": "This is your last sign-in method, so it cannot be removed. Link another one first",
+      "login_delete_in_progress": "Another login is being unlinked. Try again after it finishes",
+      "link_invalid": "The connection is no longer valid. Start connecting again",
+      "already_linked": "This account is already connected to another user. Choose another account at the IdP",
+      "account_unidentifiable": "This account does not share an email address, so it cannot be connected. Share the email address at the IdP or choose another account",
+      "result_unknown": "Could not confirm whether the login was unlinked. Check My settings",
+      "invitation_accepted": "This invitation has already been accepted",
+      "invitation_withdrawn": "This invitation has been withdrawn",
+      "invitation_expired": "This invitation has expired",
       "delegation_ended": "Stopped because its delegation ended",
       "creator_lost_access": "Stopped because the person who started it can no longer view the project",
       "project_transferred": "Stopped because the project was transferred",
@@ -226,6 +277,11 @@
         "responding": "Responding",
         "createFailed": "Could not start the organizer",
         "createUnconfirmed": "Could not confirm whether the organizer was started. The list was reloaded; if it is not there, start it again"
+      },
+      "unavailable": {
+        "title": "AI organizers are not available yet",
+        "next": "For now, you can use your teams and your settings",
+        "me": "Open your settings"
       }
     },
     "organizerChat": {
@@ -520,10 +576,6 @@
       }
     },
     "me": {
-      "unset": "Not set",
-      "displayName": "Display name",
-      "locale": "Language",
-      "timeZone": "Time zone",
       "failed": "The operation failed. Try again",
       "idps": {
         "google": "Google",
@@ -537,7 +589,10 @@
         "removeBody": "You will no longer be able to sign in with {{idp}}. Remove it?",
         "removeCurrentBody": "Removing {{idp}}, which you are signed in with now, signs you out of this device. Remove it?",
         "removed": "The sign-in method was removed",
-        "unavailable": "This method cannot be removed now"
+        "unavailable": "This method cannot be removed now",
+        "blockedByOther": "Removing the {{idp}} sign-in method stopped partway. Remove that sign-in method again first",
+        "blockedBySame": "Another operation is removing this sign-in method. Wait a few minutes, check the list, and remove it again if it is still there",
+        "blockedDone": "Another operation finished removing a sign-in method. Check your current sign-in methods in the list"
       },
       "link": {
         "action": "Connect {{idp}}",
@@ -549,7 +604,9 @@
         "unavailable": "Sign-in methods cannot be connected now",
         "alreadyLinked": "This account is already connected to another user. Choose another account at the IdP",
         "accountUnidentifiable": "This account does not share an email address, so it cannot be connected. Share the email address at the IdP or choose another account",
-        "linkInvalid": "The connection is no longer valid. Start connecting again"
+        "linkInvalid": "The connection is no longer valid. Start connecting again",
+        "cancelled": "You stopped connecting the account",
+        "refused": "Could not connect the account. Start connecting again"
       },
       "delegations": {
         "title": "Delegations",
@@ -587,6 +644,14 @@
           "7d": "7 days",
           "30d": "30 days"
         }
+      },
+      "profile": {
+        "save": "Save settings",
+        "saved": "Settings saved"
+      },
+      "locales": {
+        "ja": "Japanese",
+        "en": "English"
       }
     },
     "projectSettings": {
@@ -756,6 +821,9 @@
         "created": "Created the team",
         "joined": "Joined the team",
         "failed": "Could not process"
+      },
+      "defaults": {
+        "name": "My team"
       }
     },
     "execution": {
@@ -1245,6 +1313,24 @@
       "to": {
         "label": "To",
         "invalid": "Choose the end again"
+      }
+    },
+    "users_update": {
+      "display_name": {
+        "label": "Display name",
+        "tooLong": "The display name is too long",
+        "invalid": "Rewrite the display name"
+      },
+      "locale": {
+        "label": "Language",
+        "required": "Choose a language",
+        "invalid": "Choose the language again"
+      },
+      "time_zone": {
+        "label": "Time zone",
+        "required": "Choose a time zone",
+        "tooLong": "The time zone name is too long",
+        "invalid": "Choose the time zone again"
       }
     }
   },

@@ -40,7 +40,7 @@ function channelOf(endpoint: CallEndpoint, token: string | null): AuditChannel {
 
 type BodyRead = { readonly ok: true; readonly value: unknown } | { readonly ok: false };
 
-// 本文の文字列を得る。本文が無いときは undefined、Base64 と示されたときだけ UTF-8 へ戻す（PUT /v1/users の入口も使う）
+// 本文の文字列を得る。本文が無いときは undefined、Base64 と示されたときだけ UTF-8 へ戻す
 export function decodeHttpBody(event: Pick<HttpEvent, "body" | "isBase64Encoded">): string | undefined {
   if (event.body === undefined) return undefined;
   return event.isBase64Encoded ? Buffer.from(event.body, "base64").toString("utf8") : event.body;
