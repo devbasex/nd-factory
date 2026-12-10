@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { generatePath, Link, useLocation, useNavigate } from "react-router";
 import { STATE_TARGET } from "../app/device-view.ts";
 import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
@@ -17,16 +17,21 @@ import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { Conversation, type OrganizerRow } from "./conversation.tsx";
+import { CreateTeam } from "./team.tsx";
 import { ReasonField } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { useScreenRead } from "./shared/read.ts";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
 import { PLACE_KEYS } from "./shared/sprint-keys.ts";
+import { ActionNotes, BlindDialog } from "./shared/settings-parts.tsx";
+import { useSettingsAction } from "./shared/settings-action.ts";
 import { useWriter } from "./shared/use-writer.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 import type { UnconfirmedWrite, WriteOutcome } from "./shared/write.ts";
 
-// R2 オーガナイザーの一覧と、PC とタブレットの幅の右の段の会話（screens.md の「オーガナイザー（一覧と会話）」）
+// R2 オーガナイザーの一覧と、PC とタブレットの幅の右の段の会話（screens.md の「オーガナイザー（一覧と会話）」）。
+// 提供の段階 1〜4 の間は、区画ごとに実際のデータを読むかの印（区画の印）を両方とも「読まない」にし、
+// オーガナイザーの操作を呼ばずに、まだ使えないこととチーム・自分の設定への入口を出す（#4 の決定 10）
 
 // 終わったものを畳んで出す期間（screens.md の「一覧: 終わったもの」）
 const ENDED_WITHIN_MS = 7 * 24 * 60 * 60 * 1000;
@@ -34,7 +39,29 @@ const ENDED_WITHIN_MS = 7 * 24 * 60 * 60 * 1000;
 type ProjectRow = ListRow<"projects.list">;
 type TeamRow = ListRow<"teams.list">;
 
-export type OrganizerSections = { stopped: OrganizerRow[]; running: OrganizerRow[]; ended: OrganizerRow[] };
+// 区画ごとに実際のデータを読むかの印。local は手元の会話の区画、service はサービスのオーガナイザーの区画
+type SectionReads = { local: boolean; service: boolean };
+
+// 画面のコードが持つ区画の印。手元の会話の区画は #399 が、サービスの区画は #10 が「読む」に替える（#4 の決定 10）
+const SECTION_READS: SectionReads = { local: false, service: false };
+
+type R2ReadOp = "organizers.list" | "projects.list" | "teams.list";
+type R2Read = { op: R2ReadOp; item: Record<string, never>; pages: "all" };
+const allPagesOf = (op: R2ReadOp): R2Read => ({ op, item: {}, pages: "all" });
+
+/** R2 が読む操作を区画の印から決める。teams.list は常に読み、service が真のときだけ organizers.list・projects.list を読む。
+ * local が真のときの読み出しは #399 が足す @internal */
+export function readsOfSections(flags: SectionReads): readonly [R2Read, ...R2Read[]] {
+  const teams = allPagesOf("teams.list");
+  return flags.service ? [allPagesOf("organizers.list"), allPagesOf("projects.list"), teams] : [teams];
+}
+
+/** 席を持つチームが 0 件と分かったときだけ、チームの作成ダイアログを開く。読めていない（null）・1 件以上は開かない @internal */
+export function firstTeamDialogOpen(teams: readonly { team_id: string }[] | null): boolean {
+  return teams !== null && teams.length === 0;
+}
+
+type OrganizerSections = { stopped: OrganizerRow[]; running: OrganizerRow[]; ended: OrganizerRow[] };
 
 const lastAt = (o: OrganizerRow) => (o.last_message === null ? 0 : Date.parse(o.last_message.at));
 const byLastDesc = (a: OrganizerRow, b: OrganizerRow) => lastAt(b) - lastAt(a);
@@ -350,31 +377,59 @@ function useLastConversation(device: RouteScreenProps<"R2">["io"]["device"]): st
   return id;
 }
 
-export function OrganizersScreen({ client, io, self, frame }: RouteScreenProps<"R2">) {
+// まだ使えない区画の空の状態。何が無いかと、次にすること（席を持つチームの R9 と、自分の設定の R14）を出す
+function Unavailable({ teams, children }: { teams: readonly { team_id: string; name: string }[] | null; children: ReactNode }) {
+  const { t } = useI18n();
+  return (
+    <section className="nd-empty" data-state="unavailable">
+      <p>{t("screens.organizers.unavailable.title")}</p>
+      <p>{t("screens.organizers.unavailable.next")}</p>
+      {(teams ?? []).map((team) => (
+        <Link key={team.team_id} className="nd-link-block" to={generatePath(routePath("R9"), { teamId: team.team_id })}>
+          {team.name}
+        </Link>
+      ))}
+      <Link className="nd-link-block" to={routePath("R14")}>
+        {t("screens.organizers.unavailable.me")}
+      </Link>
+      {children}
+    </section>
+  );
+}
+
+// R2 の画面。チームの作成（teams.create）は R2 の操作の表に無いので、R9 のクライアントで送る
+export type OrganizersScreenProps = RouteScreenProps<"R2"> & { teamClient: RouteClient<"R9"> };
+
+export function OrganizersScreen(props: OrganizersScreenProps) {
+  return <OrganizersView {...props} sections={SECTION_READS} />;
+}
+
+/** 区画の印を受ける R2 の本体。画面は SECTION_READS を渡し、テストは「読む」にした合成で使う @internal */
+export function OrganizersView({ client, io, self, frame, teamClient, sections }: OrganizersScreenProps & { sections: SectionReads }) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
+  const { local, service } = sections;
   const spec = useMemo(
     () => ({
-      reads: [
-        { op: "organizers.list" as const, item: {}, pages: "all" as const },
-        { op: "projects.list" as const, item: {}, pages: "all" as const },
-        { op: "teams.list" as const, item: {}, pages: "all" as const },
-      ] as const,
-      snapshot: { kind: "organizers" as const, targetId: "list" },
+      reads: readsOfSections({ local, service }),
+      // オーガナイザーの写しは、サービスの区画を読むときだけ置く
+      ...(service ? { snapshot: { kind: "organizers" as const, targetId: "list" } } : {}),
       offline: "readable" as const,
       returnTo: "/",
       select: (parts: Readonly<Record<string, unknown>>) => ({
         organizers: (parts["organizers.list"] ?? []) as OrganizerRow[],
         // 読めていないときは null。0 件の案内と取り違えない
         projects: (parts["projects.list"] ?? null) as ProjectRow[] | null,
-        teams: (parts["teams.list"] ?? []) as TeamRow[],
+        teams: (parts["teams.list"] ?? null) as TeamRow[] | null,
       }),
     }),
-    [],
+    [local, service],
   );
   const read = useScreenRead(spec, client, io);
   useVisibleReload(read.reload, io);
+  // チームの作成の書き込み。作ったら作成ダイアログが枠の一覧を読み直して作ったチームの R9 へ移る
+  const teamAction = useSettingsAction(teamClient, io, { returnTo: "/", failed: "screens.team.states.failed", reload: read.reload });
   // 右の段に出した会話。読み直しで並びが替わっても、入力中の会話を入れ替えない
   const pinned = useRef<string | undefined>(undefined);
   const writer = useWriter(client, io, { returnTo: "/" });
@@ -455,9 +510,18 @@ export function OrganizersScreen({ client, io, self, frame }: RouteScreenProps<"
     </Button>
   );
 
+  // 席を持つチームが 0 件と分かったら、R2 の上にチームの作成ダイアログを開く（#4 の決定 1・10）
+  const teams = value?.teams ?? null;
+  const createTeam = (openAtFirst: boolean) => (
+    <CreateTeam frame={frame} action={teamAction} online={online} defaultName={t("screens.team.defaults.name")} openAtFirst={openAtFirst} />
+  );
+
   let body;
   if (read.kind === "loading") body = <Loading />;
-  else if (read.kind === "error") body = <ErrorNotice code="unavailable" onRetry={read.reload} />;
+  else if (!service) {
+    // 区画を読まない間は、読み出しの成否にかかわらず空の状態を出す。チームの一覧が読めなければ枠の一覧で入口を出す
+    body = <Unavailable teams={teams ?? frame.teams}>{value === null ? null : createTeam(firstTeamDialogOpen(teams))}</Unavailable>;
+  } else if (read.kind === "error") body = <ErrorNotice code="unavailable" onRetry={read.reload} />;
   else if (read.kind === "notFound" || read.kind === "held") body = <EmptyState kind="notFound" nextTo="/" />;
   else if (value === null) body = <EmptyState kind="offlineNotCached" nextTo="/" />;
   else if (value.organizers.length === 0) {
@@ -470,7 +534,7 @@ export function OrganizersScreen({ client, io, self, frame }: RouteScreenProps<"
             <Button variant="primary" disabled>
               {t("screens.organizers.actions.create")}
             </Button>
-            <NoProject teams={value.teams} />
+            <NoProject teams={value.teams ?? []} />
           </>
         ) : (
           createButton
@@ -561,7 +625,10 @@ export function OrganizersScreen({ client, io, self, frame }: RouteScreenProps<"
         </p>
       )}
       {read.kind === "rows" && read.failedAt !== null ? <ReloadFailedNotice at={read.failedAt} /> : null}
+      <ActionNotes action={teamAction} online={online} />
       {body}
+      {service && firstTeamDialogOpen(teams) ? createTeam(true) : null}
+      <BlindDialog action={teamAction} />
       <ConfirmDialog
         open={blind !== null}
         title={t("write.blind.title")}

@@ -22,7 +22,7 @@ const human: Principal = { kind: "human", userId: USER, cognitoSub: "cognito-sub
 // まだ利用者へ結んでいない人（sessions.create の初回）
 const newcomer: Principal = {
   kind: "newcomer",
-  login: { cognitoSub: "cognito-sub-new", username: "google_cognito-sub-new", sessionId: "session-new", idp: "google", subject: "g-subject-new", authTime: 0 },
+  login: { cognitoSub: "cognito-sub-new", username: "google_cognito-sub-new", sessionId: "session-new", idp: "google", subject: "g-subject-new", authTime: 0, accountLabel: null, emailVerified: false },
 };
 const newcomerEntry = (over: Partial<AuditEntry> = {}): AuditEntry =>
   entry({ actor: { principal: newcomer, mcpClientName: null }, operation: "sessions.create", targetIds: {}, projectId: null, ...over });

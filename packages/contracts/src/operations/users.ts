@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
-import { okItem } from "../operation.ts";
+import { itemWith, okItem } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
+import { timeZone } from "../values.ts";
 import { at, version } from "./fields.ts";
 import { IDEMPOTENT, ownedBy, SYNC_OUTBOUND } from "./marks.ts";
 import { SAMPLE_SELF_ID } from "./organizers.ts";
@@ -37,6 +38,27 @@ const selfRow = z.strictObject({
 });
 type SelfRow = z.infer<typeof selfRow>;
 
+// ログインをつなぐ流れの ID（認可の URL の state。data.md の LINK#<流れの ID>）
+const LINK_ID = "01935b4e-7c2a-7d10-8f3e-00000000f0b1";
+
+// 自分の設定の入力欄。呼び名は 0〜32 字（空は未設定）、言語は ja か en、時刻帯は IANA の名前の形（名前の実在はハンドラーが照らす）
+const UPDATE_FIELDS = z.strictObject({
+  display_name: z.string().max(32),
+  locale: z.enum(["ja", "en"]),
+  time_zone: timeZone,
+});
+
+// 外すログインを持たない流れの理由。流れの行が無い・期限切れ・別のセッションの流れ・IdP の主体を引けないなど、始め直すしかない外れ
+const LINK_INVALID = { code: "link_invalid", status: 409, when: "always" } as const;
+
+// logins.create のアイテム。1 回の呼び出しに 2 種類を入れられる。
+// 交換: 認可コード（code）を token に交換し、流れの行を verified へ進める（まだ結ばない）。確定: confirm: true で、利用者が確かめたアカウントを結ぶ。
+// どちらも state は login_links.create が返した流れの ID
+const LOGIN_EXCHANGE_ITEM = z.strictObject({ state: uuidValue, code: z.string().min(1).max(2048), idempotency_key: uuidValue });
+const LOGIN_CONFIRM_ITEM = z.strictObject({ state: uuidValue, confirm: z.literal(true), idempotency_key: uuidValue });
+// つなぐ候補のアカウントと、結んだかどうか。交換は候補（linked: false）を、確定は結んだログイン（linked: true）を返す。表示の名前は IdP が返したメールアドレス
+const loginsCreateResult = z.strictObject({ idp, account_label: z.string().max(254), linked: z.boolean() });
+
 const GOOGLE = { idp: "google", subject: "acme-google", account_label: "ops@example.com", is_current: true, bound_auth_time: "2026-01-02T03:04:05.000Z", delete_pending: false } as const;
 const GITHUB = { idp: "github", subject: "acme-github", account_label: "ops@example.com", is_current: false, bound_auth_time: "2026-01-02T03:04:05.000Z", delete_pending: false } as const;
 
@@ -65,8 +87,20 @@ const LOGIN_DELETE_ITEM = z.strictObject({
 });
 
 export const USER_OPERATIONS = [
-  human("sessions.create", ["F1"], "users.get", IDEMPOTENT),
-  human("sessions.delete", ["F1"], "users.get"),
+  // IdP から戻った token（Authorization）で、初回・既存・付け替えを同じ操作で受け、サインインした本人の利用者の ID を返す
+  human("sessions.create", ["F1"], "users.get", IDEMPOTENT, {
+    item: z.strictObject({ idempotency_key: uuidValue }),
+    sameTarget: "item",
+    result: okItem(z.strictObject({ user_id: idOf("usr") })),
+    examples: { normal: [{ ok: true, item: { user_id: SAMPLE_SELF_ID } }], edge: [] },
+  }),
+  // サインアウト。取り消しの行を書き、取り消した時刻を返す（期限を過ぎた token の送り直しも同じ時刻）
+  human("sessions.delete", ["F1"], "users.get", {}, {
+    item: z.strictObject({}),
+    sameTarget: "item",
+    result: okItem(z.strictObject({ revoked_at: at })),
+    examples: { normal: [{ ok: true, item: { revoked_at: "2026-01-02T03:04:05.000Z" } }], edge: [] },
+  }),
   read("users.get", ["F1", "F2"], {
     item: z.strictObject({}),
     result: okItem(selfRow),
@@ -78,10 +112,41 @@ export const USER_OPERATIONS = [
       empty: self({ display_name: "", logins: [GOOGLE] }),
     },
   }),
-  write("users.update", ["F2"], "manage"),
-  human("login_links.create", ["F1"], "users.get", IDEMPOTENT),
+  // 呼び名・言語・時刻帯を、読んだ版を条件に置き換える。古い版は 409 version_mismatch
+  write("users.update", ["F2"], "manage", {}, {
+    fields: UPDATE_FIELDS,
+    item: itemWith(UPDATE_FIELDS, { version }),
+    // 対象は自分の行だけで ID を持たないため、同じ版の行を 2 回指す要求を断つ
+    sameTarget: ["version"],
+    result: okItem(z.strictObject({ version })),
+    examples: { normal: [{ ok: true, item: { version: 2 } }], edge: [] },
+  }),
+  // つなぐ IdP を選び、Cognito の認可の URL と流れの ID を返す。設定で連携を有効にするまでは 409 link_invalid
+  human("login_links.create", ["F1"], "users.get", IDEMPOTENT, {
+    item: z.strictObject({ idp, idempotency_key: uuidValue }),
+    sameTarget: "item",
+    reasons: [LINK_INVALID],
+    result: okItem(z.strictObject({ link_id: uuidValue, authorization_url: z.url() })),
+    examples: {
+      normal: [{ ok: true, item: { link_id: LINK_ID, authorization_url: "https://login.example.com/oauth2/authorize?response_type=code&state=01935b4e-7c2a-7d10-8f3e-00000000f0b1" } }],
+      edge: [],
+    },
+  }),
   // 交換のアイテムが認可コードを含む
-  human("logins.create", ["F1"], "users.get", { ...IDEMPOTENT, secretInput: true }),
+  human("logins.create", ["F1"], "users.get", { ...IDEMPOTENT, secretInput: true }, {
+    item: z.union([LOGIN_EXCHANGE_ITEM, LOGIN_CONFIRM_ITEM]),
+    sameTarget: "item",
+    // account_unidentifiable: IdP がメールアドレスを返さず、利用者がどのアカウントかを確かめられない。already_linked: 選んだ IdP で既につないだアカウントが返った
+    reasons: [LINK_INVALID, { code: "already_linked", status: 409, when: "always" }, { code: "account_unidentifiable", status: 409, when: "always" }],
+    result: okItem(loginsCreateResult),
+    examples: {
+      normal: [
+        { ok: true, item: { idp: "github", account_label: "ops@example.com", linked: false } },
+        { ok: true, item: { idp: "github", account_label: "ops@example.com", linked: true } },
+      ],
+      edge: [],
+    },
+  }),
   // ログインを外す処理の中で Cognito を呼ぶ（要求の中で外へ働きかける）
   human("logins.delete", ["F1"], "users.get", { ...IDEMPOTENT, ...SYNC_OUTBOUND }, {
     item: LOGIN_DELETE_ITEM,
@@ -93,6 +158,8 @@ export const USER_OPERATIONS = [
     reasons: [
       { code: "login_delete_in_progress", status: 409, when: "always" },
       { code: "result_unknown", status: 409, when: "always" },
+      // 最後の 1 つのログインの連携は解除できない（サインインの手段が 0 になる）
+      { code: "last_login", status: 409, when: "always" },
     ],
     result: okItem(z.strictObject({ idp, subject: z.string().min(1).max(255) })),
     examples: { normal: [{ ok: true, item: { idp: GITHUB.idp, subject: GITHUB.subject } }], edge: [] },

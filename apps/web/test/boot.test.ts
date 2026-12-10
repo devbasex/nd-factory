@@ -1,67 +1,163 @@
-import { User } from "oidc-client-ts";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { apiSessionOf, type AuthClient, boot, type BootDeps, REAUTH_KEY } from "../src/app/boot.ts";
-import { sessionFingerprint } from "../src/offline/login-store.ts";
+// @vitest-environment node
+import { SAMPLE_SELF_ID } from "@nd-factory/contracts/operations";
+import usersGetDoc from "@nd-factory/contracts/generated/dummy/users.get.json";
+import { requestProblem } from "@nd-factory/contracts/reasons";
+import { ErrorResponse, User } from "oidc-client-ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { apiSessionOf, type AuthClient, boot, type BootDeps, type BootState } from "../src/app/boot.ts";
+import type { SignoutPort } from "../src/app/signout.ts";
+import { forgetDeviceMemory } from "../src/offline/erase.ts";
+import { createLoginStore, LOGIN_FORM_VERSION, sessionFingerprint } from "../src/offline/login-store.ts";
+import { freshIndexedDb, openDb } from "./offline/support.ts";
 
 const CONFIG = {
   api_url: "https://api.example.com",
   authority: "https://acme-test.auth.example.com",
   client_id: "example-app-client",
   login_ready: true,
+  idps: ["google", "github"],
 };
-const ROW = { id: "sub-1", created_at: "2026-01-02T03:04:05.000Z" };
+const STORE_KEY = `user:${CONFIG.authority}:${CONFIG.client_id}`;
+// 前の版の画面が sessionStorage に token を置いた鍵
+const OLD_KEY = `oidc.${STORE_KEY}`;
+const SELF: Record<string, unknown> = { ...(usersGetDoc as unknown as { normal: { item: Record<string, unknown> }[] }).normal[0]!.item, user_id: SAMPLE_SELF_ID };
+const RETURN = "https://app.example.com/?code=abc&state=xyz";
 
-type ApiReply = { status: number; body?: unknown };
+beforeEach(freshIndexedDb);
 
-function memoryStorage() {
-  const m = new Map<string, string>();
-  return {
-    getItem: (k: string) => m.get(k) ?? null,
-    setItem: (k: string, v: string) => void m.set(k, v),
-    removeItem: (k: string) => void m.delete(k),
-  };
+// 署名の無い作り物の access token。画面は claim を読むだけで署名を検証しない
+function jwt(claims: Record<string, unknown>): string {
+  const part = (v: unknown) => btoa(JSON.stringify(v)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+  return `${part({ alg: "none" })}.${part(claims)}.sig`;
 }
 
-function setup(opts: {
-  config?: unknown;
-  configStatus?: number;
-  href?: string;
-  user?: { access_token: string; expired?: boolean } | null;
-  callback?: "ok" | "fail";
-  returnTo?: unknown;
-  api?: ApiReply[];
-  storage?: ReturnType<typeof memoryStorage>;
-}) {
-  const apiReplies = [...(opts.api ?? [{ status: 200, body: [{ status: "ok", item: ROW }] }])];
-  const apiCalls: string[] = [];
-  const fetchFn = vi.fn(async (input: string | URL | Request) => {
+const tokenOf = (session: string, serial = 1) =>
+  jwt({ sub: "sub-1", origin_jti: session, auth_time: Math.floor(Date.now() / 1000), serial });
+const fingerprintOf = (session: string) => sessionFingerprint("sub-1", session);
+
+// oidc-client-ts が userStore へ渡す、利用者の値の直列化
+const stored = (accessToken: string) =>
+  JSON.stringify({
+    access_token: accessToken,
+    refresh_token: "refresh-example",
+    token_type: "Bearer",
+    scope: "openid",
+    profile: { sub: "sub-1" },
+    expires_at: Math.floor(Date.now() / 1000) + 900,
+  });
+
+type ApiReply = { status: number; body?: unknown } | "network";
+const created: ApiReply = { status: 200, body: [{ ok: true, item: { user_id: SAMPLE_SELF_ID } }] };
+const self: ApiReply = { status: 200, body: [{ ok: true, item: SELF }] };
+const failure = (reason: "unauthorized" | "unavailable"): ApiReply => requestProblem(reason);
+
+type ApiCall = { op: string; authorization: string | null; body: unknown; cached: number };
+
+async function loginRows(): Promise<number> {
+  const db = await openDb();
+  try {
+    return await db.count("login");
+  } finally {
+    db.close();
+  }
+}
+
+function setup(
+  opts: {
+    config?: unknown;
+    configStatus?: number;
+    href?: string;
+    callback?: "fail";
+    returnTo?: unknown;
+    // サインインの戻りで受ける token
+    token?: string;
+    refresh?: "invalid_grant" | "network";
+    sessions?: ApiReply;
+    users?: ApiReply;
+    // sessions.create の応答を返す前に起きること
+    inFlight?: () => Promise<void> | void;
+  } = {},
+) {
+  const flag = { on: false, watchers: new Set<() => void>() };
+  const log = { info: vi.fn(), warn: vi.fn() };
+  const loginStore = createLoginStore({ openDb: () => openDb(), flagged: () => flag.on, log });
+  const apiCalls: ApiCall[] = [];
+  const fetchFn = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
     if (url === "/config.json") {
       return new Response(JSON.stringify(opts.config ?? CONFIG), { status: opts.configStatus ?? 200 });
     }
-    apiCalls.push(url);
-    const r = apiReplies.shift() ?? { status: 500 };
-    return new Response(r.body === undefined ? null : JSON.stringify(r.body), { status: r.status });
+    const op = new URL(url).pathname.split("/").slice(-2).join(".");
+    apiCalls.push({
+      op,
+      authorization: new Headers(init?.headers).get("authorization"),
+      body: JSON.parse(String(init?.body)),
+      cached: await loginRows(),
+    });
+    if (op === "sessions.create") await opts.inFlight?.();
+    const reply = op === "sessions.create" ? (opts.sessions ?? created) : (opts.users ?? self);
+    if (reply === "network") throw new TypeError("offline");
+    return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), { status: reply.status });
   });
+  const token = opts.token ?? tokenOf("jti-new");
   const auth = {
-    getUser: vi.fn(async () => (opts.user === undefined ? null : opts.user)),
+    getUser: vi.fn(async () => {
+      const value = await loginStore.get(STORE_KEY);
+      return value === null ? null : User.fromStorageString(value);
+    }),
     signinRedirect: vi.fn(async (_args?: unknown) => {}),
     signinRedirectCallback: vi.fn(async () => {
       if (opts.callback === "fail") throw new Error("state mismatch");
-      return { access_token: "tok-from-callback", expired: false, state: { returnTo: opts.returnTo } };
+      await loginStore.set(STORE_KEY, stored(token));
+      return { access_token: token, expired: false, state: { returnTo: opts.returnTo } };
     }),
-    removeUser: vi.fn(async () => {}),
+    // refresh token での取り直し。キャッシュの token のセッションを引き継ぐ
+    signinSilent: vi.fn(async () => {
+      if (opts.refresh === "invalid_grant") throw new ErrorResponse({ error: "invalid_grant" });
+      if (opts.refresh === "network") throw new TypeError("offline");
+      await loginStore.set(STORE_KEY, stored(tokenOf("jti-cached", 2)));
+      return null;
+    }),
+    removeUser: vi.fn(async () => void (await loginStore.remove(STORE_KEY))),
   };
-  const storage = opts.storage ?? memoryStorage();
+  const session = new Map<string, string>();
+  const sessionStorage = {
+    getItem: vi.fn((k: string) => session.get(k) ?? null),
+    setItem: vi.fn((k: string, v: string) => void session.set(k, v)),
+    removeItem: vi.fn((k: string) => void session.delete(k)),
+  };
   const deps: BootDeps = {
     fetch: fetchFn as unknown as typeof fetch,
     location: { href: opts.href ?? "https://app.example.com/", reload: vi.fn() },
     history: { replaceState: vi.fn() },
-    sessionStorage: storage,
+    sessionStorage,
     createAuth: vi.fn(() => auth as unknown as AuthClient),
+    loginStore,
+    signoutFlag: {
+      present: () => flag.on,
+      watch: (onFlag) => {
+        flag.watchers.add(onFlag);
+        return () => void flag.watchers.delete(onFlag);
+      },
+    },
   };
-  return { deps, auth, apiCalls, storage };
+  return { deps, auth, apiCalls, loginStore, flag, session, sessionStorage };
 }
+
+/** 前に確定したサインインのキャッシュを置き、再読み込みの後のようにメモリを捨てる */
+async function cachedSignin(session = "jti-cached"): Promise<void> {
+  const store = createLoginStore({ openDb: () => openDb(), flagged: () => false, log: { info: () => {}, warn: () => {} } });
+  await store.set(STORE_KEY, stored(tokenOf(session)));
+  await store.confirmSignin(SAMPLE_SELF_ID);
+  forgetDeviceMemory();
+}
+
+function as<K extends BootState["kind"]>(state: BootState, kind: K): Extract<BootState, { kind: K }> {
+  if (state.kind !== kind) throw new Error(`${kind} でなく ${state.kind}`);
+  return state as Extract<BootState, { kind: K }>;
+}
+
+const opsOf = (calls: ApiCall[]) => calls.map((c) => c.op);
 
 describe("Service Worker の登録", () => {
   it("設定を読めた後に登録し、失敗しても起動を続ける", async () => {
@@ -83,15 +179,7 @@ describe("Service Worker の登録", () => {
   });
 });
 
-describe("boot", () => {
-  it("token があれば利用者を 1 回読んで ready", async () => {
-    const s = setup({ user: { access_token: "tok", expired: false } });
-    const state = await boot(s.deps);
-    expect(state).toMatchObject({ kind: "ready", self: { kind: "ok", user: ROW } });
-    expect(s.apiCalls).toEqual(["https://api.example.com/v1/users"]);
-    expect(s.auth.signinRedirect).not.toHaveBeenCalled();
-  });
-
+describe("サインインの前", () => {
   it("設定が読めなければ config_unavailable", async () => {
     expect(await boot(setup({ configStatus: 404 }).deps)).toEqual({ kind: "config_unavailable" });
   });
@@ -103,96 +191,336 @@ describe("boot", () => {
     expect(s.apiCalls).toHaveLength(0);
   });
 
-  it.each([[null], [{ access_token: "old", expired: true }]])("token が無いか期限切れ（%o）なら認可の頁へ送る", async (user) => {
-    const s = setup({ user, href: "https://app.example.com/p/prj_1?x=1" });
-    expect(await boot(s.deps)).toMatchObject({ kind: "signin" });
-    expect(s.auth.signinRedirect).toHaveBeenCalledWith({ state: { returnTo: "/p/prj_1?x=1" } });
+  it("キャッシュが無ければ IdP を選ぶ画面を返し、自分では認可の頁へ移らず、API も呼ばない", async () => {
+    const s = setup();
+    const state = as(await boot(s.deps), "signin");
+    expect(state.idps).toEqual(["google", "github"]);
+    expect(state.failed).toBeUndefined();
+    expect(s.auth.signinRedirect).not.toHaveBeenCalled();
     expect(s.apiCalls).toHaveLength(0);
   });
 
-  it("サインインの戻りを処理して、前に開いていた画面の path へ履歴を置き換える", async () => {
-    const href = "https://app.example.com/?code=abc&state=xyz";
-    const s = setup({ href, returnTo: "/me" });
-    expect(await boot(s.deps)).toMatchObject({ kind: "ready" });
-    expect(s.auth.signinRedirectCallback).toHaveBeenCalledWith(href);
+  it.each([
+    ["google", "Google"],
+    ["github", "github"],
+  ] as const)("%s を選ぶと、identity_provider に %s を渡して認可の頁へ移る（条件 39）", async (idp, provider) => {
+    const s = setup({ href: "https://app.example.com/p/prj_1?x=1" });
+    await as(await boot(s.deps), "signin").signin(idp);
+    expect(s.auth.signinRedirect).toHaveBeenCalledWith({
+      state: { returnTo: "/p/prj_1?x=1" },
+      extraQueryParams: { identity_provider: provider },
+    });
+  });
+
+  it("idps は設定の値のまま渡す（GitHub の無い設置。条件 2）", async () => {
+    const state = as(await boot(setup({ config: { ...CONFIG, idps: ["google"] } }).deps), "signin");
+    expect(state.idps).toEqual(["google"]);
+  });
+
+  it("サインアウトか解除の途中のフラグがあれば、キャッシュを使わず、サインインの流れも始めない", async () => {
+    await cachedSignin();
+    const s = setup();
+    s.flag.on = true;
+    const state = as(await boot(s.deps), "signin");
+    await state.signin("google");
+    expect(s.auth.signinRedirect).not.toHaveBeenCalled();
+    expect(s.auth.signinSilent).not.toHaveBeenCalled();
+    expect(s.apiCalls).toHaveLength(0);
+  });
+
+  it("サインアウトの部品の無い /signed-out は、URL を保ったまま専用の処理へ渡す", async () => {
+    const s = setup({ href: "https://app.example.com/signed-out?code=a&state=b" });
+    expect(await boot(s.deps)).toEqual({ kind: "returning", target: "return:signout" });
+    expect(s.auth.signinRedirectCallback).not.toHaveBeenCalled();
+    expect(s.auth.signinRedirect).not.toHaveBeenCalled();
+    expect(s.deps.history.replaceState).not.toHaveBeenCalled();
+  });
+});
+
+// #4 の受け入れ条件 9。連携の戻りは通常のサインインの戻りより先に見て、認可コードを signinRedirectCallback へ渡さない
+describe("ログインをつなぐ戻り", () => {
+  const LINK_RETURN = "https://app.example.com/me/logins/return?code=a&state=b";
+
+  it("キャッシュのサインインで始め、履歴を /me へ置き換えて、検索の値を R14 へ渡す", async () => {
+    await cachedSignin();
+    const s = setup({ href: LINK_RETURN });
+    const state = as(await boot(s.deps), "ready");
+    expect(state.linkReturn).toBe("?code=a&state=b");
     expect(s.deps.history.replaceState).toHaveBeenCalledWith(null, "", "/me");
-    expect(s.auth.getUser).not.toHaveBeenCalled();
-    expect(s.apiCalls).toHaveLength(1);
+    expect(s.auth.signinRedirectCallback).not.toHaveBeenCalled();
+    expect(opsOf(s.apiCalls)).toEqual(["users.get"]);
+  });
+
+  it("履歴を置き換える前に、認可コードをつなぐ流れのキャッシュへ保存する", async () => {
+    await cachedSignin();
+    const s = setup({ href: LINK_RETURN });
+    s.session.set("nd.link", JSON.stringify({ link_id: "b", exchange_key: "k1", confirm_key: "k2", user_id: "u", fingerprint: "f", expires_at: Number.MAX_SAFE_INTEGER }));
+    let saved: unknown = null;
+    vi.mocked(s.deps.history.replaceState).mockImplementation(() => void (saved = JSON.parse(s.session.get("nd.link")!)));
+    as(await boot(s.deps), "ready");
+    expect(saved).toMatchObject({ link_id: "b", code: "a", stage: "exchanging" });
+  });
+
+  it("サインインしていなければ、認可コードを履歴から消してサインインの画面を出す", async () => {
+    const s = setup({ href: LINK_RETURN });
+    as(await boot(s.deps), "signin");
+    expect(s.deps.history.replaceState).toHaveBeenCalledWith(null, "", "/me");
+    expect(s.auth.signinRedirectCallback).not.toHaveBeenCalled();
+  });
+
+  it("token を取り直せない間は、読み直して続けられるように URL を保つ", async () => {
+    await cachedSignin();
+    const s = setup({ href: LINK_RETURN, refresh: "network" });
+    as(await boot(s.deps), "restore_unavailable");
+    expect(s.deps.history.replaceState).not.toHaveBeenCalled();
+  });
+
+  it("ほかの起動は、連携の戻りの値を持たない", async () => {
+    await cachedSignin();
+    expect(as(await boot(setup().deps), "ready").linkReturn).toBeUndefined();
+  });
+});
+
+describe("サインインの戻り", () => {
+  it("キャッシュの無い初めてのサインインは、sessions.create の後にだけキャッシュを置き、users.get を読んで ready（条件 76）", async () => {
+    const token = tokenOf("jti-new");
+    const s = setup({ href: RETURN, returnTo: "/me", token });
+    const state = as(await boot(s.deps), "ready");
+
+    expect(s.auth.signinRedirectCallback).toHaveBeenCalledWith(RETURN);
+    expect(s.deps.history.replaceState).toHaveBeenCalledWith(null, "", "/me");
+    expect(opsOf(s.apiCalls)).toEqual(["sessions.create", "users.get"]);
+    // sessions.create を送る時点では端末に何も無く、users.get の時点ではキャッシュがある
+    expect(s.apiCalls.map((c) => c.cached)).toEqual([0, 1]);
+    expect(s.apiCalls.map((c) => c.authorization)).toEqual([`Bearer ${token}`, `Bearer ${token}`]);
+    expect(s.apiCalls[0]!.body).toEqual([{ idempotency_key: expect.stringMatching(/^[0-9a-f-]{36}$/) }]);
+    await expect(s.loginStore.readSession()).resolves.toMatchObject({ userId: SAMPLE_SELF_ID });
+    expect(state.self).toEqual({
+      kind: "ok",
+      user: { id: SAMPLE_SELF_ID, created_at: SELF["created_at"], locale: SELF["locale"], time_zone: SELF["time_zone"] },
+    });
+    expect(state.idps).toEqual(["google", "github"]);
+    expect(await state.api.session()).toMatchObject({ accessToken: token });
+    expect(state.api.opened).toEqual({ userId: "sub-1", fingerprint: await fingerprintOf("jti-new") });
   });
 
   // サインインの画面（R1）からサインインし直したときは、サインインの画面へ戻さずオーガナイザー（R2）を開く（screens.md の手数の目標の「サインインから」）
   it.each([[undefined], ["https://evil.example.com/"], ["//evil.example.com"], ["/nowhere"], ["/signin"], ["/signin?x=1"]])(
     "戻す先が画面マップの path でないかサインインの画面なら（%s）/ にする",
     async (returnTo) => {
-      const s = setup({ href: "https://app.example.com/?code=abc&state=xyz", returnTo });
+      const s = setup({ href: RETURN, returnTo });
       await boot(s.deps);
       expect(s.deps.history.replaceState).toHaveBeenCalledWith(null, "", "/");
     },
   );
 
-  it("戻りの失敗は login_failed で、やり直すとログインへ送り直す", async () => {
+  it("戻りの失敗は login_failed で、やり直すと読み直して IdP を選ぶ画面へ戻る", async () => {
     const s = setup({ href: "https://app.example.com/?code=abc&state=bad", callback: "fail" });
-    const state = await boot(s.deps);
-    expect(state).toMatchObject({ kind: "returning", target: "return:signin", error: "login_failed" });
+    const state = as(await boot(s.deps), "returning");
+    expect(state).toMatchObject({ target: "return:signin", error: "login_failed" });
     expect(s.deps.history.replaceState).toHaveBeenCalledWith(null, "", "/");
     expect(s.apiCalls).toHaveLength(0);
-    if (state.kind !== "returning") throw new Error("returning でない");
     await state.retry?.();
-    expect(s.auth.signinRedirect).toHaveBeenCalledTimes(1);
+    expect(s.deps.location.reload).toHaveBeenCalledOnce();
   });
 
   it.each([
-    ["/me/logins/return?code=a&state=b", "return:link"],
-    ["/signed-out?code=a&state=b", "return:signout"],
-  ])("%s は URL を保ったまま専用の処理へ渡す", async (path, target) => {
-    const s = setup({ href: `https://app.example.com${path}` });
-    expect(await boot(s.deps)).toEqual({ kind: "returning", target });
-    expect(s.auth.signinRedirectCallback).not.toHaveBeenCalled();
+    ["アイテムの 409 state_mismatch（条件 74）", { status: 200, body: [{ ok: false, status: 409, reason: "state_mismatch" }] }],
+    ["401", failure("unauthorized")],
+    ["503", failure("unavailable")],
+    ["通信の失敗", "network" as const],
+  ])("sessions.create の %s は、token を捨てて失敗を知らせ、取り直しもサインアウトもしない", async (_label, sessions) => {
+    const s = setup({ href: RETURN, sessions });
+    const state = as(await boot(s.deps), "signin");
+    expect(state.failed).toBe(true);
+    expect(opsOf(s.apiCalls)).toEqual(["sessions.create"]);
+    expect(s.auth.signinSilent).not.toHaveBeenCalled();
     expect(s.auth.signinRedirect).not.toHaveBeenCalled();
-    expect(s.deps.history.replaceState).not.toHaveBeenCalled();
+    expect(s.auth.removeUser).toHaveBeenCalledOnce();
+    await expect(s.loginStore.get(STORE_KEY)).resolves.toBeNull();
+    expect(await loginRows()).toBe(0);
+    // 捨てた token では、後から確定できない
+    await expect(s.loginStore.confirmSignin(SAMPLE_SELF_ID)).rejects.toThrow();
   });
 
-  it("401 なら token を捨てて 1 回だけログインへ送り直す", async () => {
-    const s = setup({ user: { access_token: "tok" }, api: [{ status: 401 }] });
-    expect(await boot(s.deps)).toMatchObject({ kind: "signin" });
-    expect(s.auth.removeUser).toHaveBeenCalledTimes(1);
-    expect(s.auth.signinRedirect).toHaveBeenCalledTimes(1);
-    expect(s.storage.getItem(REAUTH_KEY)).not.toBeNull();
-  });
-
-  it("送り直した後にまた 401 なら送り直しを繰り返さず、やり直しで送り直せる", async () => {
-    const storage = memoryStorage();
-    storage.setItem(REAUTH_KEY, "1");
-    const s = setup({ user: { access_token: "tok" }, api: [{ status: 401 }], storage });
-    const state = await boot(s.deps);
-    expect(state).toMatchObject({ kind: "ready", self: { kind: "unauthorized" } });
-    expect(s.auth.signinRedirect).not.toHaveBeenCalled();
-    if (state.kind !== "ready") throw new Error("ready でない");
-    await state.relogin();
-    expect(storage.getItem(REAUTH_KEY)).toBeNull();
-    expect(s.auth.removeUser).toHaveBeenCalledTimes(1);
-    expect(s.auth.signinRedirect).toHaveBeenCalledTimes(1);
-  });
-
-  it("読めたら送り直しの印を消す", async () => {
-    const storage = memoryStorage();
-    storage.setItem(REAUTH_KEY, "1");
-    await boot(setup({ user: { access_token: "tok" }, storage }).deps);
-    expect(storage.getItem(REAUTH_KEY)).toBeNull();
-  });
-
-  it("ほかの失敗は理由のコードを持つ ready で、呼び出しは 1 回だけ", async () => {
-    const s = setup({ user: { access_token: "tok" }, api: [{ status: 503, body: { reason: "store_unavailable" } }] });
-    expect(await boot(s.deps)).toMatchObject({ kind: "ready", self: { kind: "error", reason: "store_unavailable" } });
-    expect(s.apiCalls).toHaveLength(1);
+  it("claim を読めない token は、送らずに失敗を知らせる", async () => {
+    const s = setup({ href: RETURN, token: "not-a-jwt" });
+    expect(as(await boot(s.deps), "signin").failed).toBe(true);
+    expect(s.apiCalls).toHaveLength(0);
   });
 });
 
-// 署名の無い作り物の access token。apiSessionOf は claim を読むだけで署名を検証しない
-function jwt(claims: Record<string, unknown>): string {
-  const part = (v: unknown) => btoa(JSON.stringify(v)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-  return `${part({ alg: "none" })}.${part(claims)}.sig`;
-}
+describe("サインインの成功を受け入れる照合（条件 75）", () => {
+  it("フラグがあれば sessions.create を送らず、サインイン済みにしない", async () => {
+    const s = setup({ href: RETURN });
+    s.flag.on = true;
+    const state = as(await boot(s.deps), "signin");
+    expect(state.failed).toBeUndefined();
+    expect(s.apiCalls).toHaveLength(0);
+    expect(await loginRows()).toBe(0);
+  });
+
+  it("送っている間にフラグが置かれたら、成功を捨ててキャッシュを置かない", async () => {
+    const s = setup({ href: RETURN, inFlight: () => void (s.flag.on = true) });
+    as(await boot(s.deps), "signin");
+    expect(opsOf(s.apiCalls)).toEqual(["sessions.create"]);
+    expect(await loginRows()).toBe(0);
+    expect(s.auth.removeUser).toHaveBeenCalledOnce();
+  });
+
+  it("送っている間にサインアウトが始まって終わったら（戻りの記録を捨てた後）、成功を捨てる", async () => {
+    const s = setup({
+      href: RETURN,
+      // ほかのタブがフラグを置いたことを知らせた後、サインアウトを終えてフラグを消した
+      inFlight: () => {
+        for (const onFlag of s.flag.watchers) onFlag();
+      },
+    });
+    as(await boot(s.deps), "signin");
+    expect(await loginRows()).toBe(0);
+    expect(s.flag.watchers.size).toBe(0);
+  });
+
+  it("別のセッションのキャッシュがあれば送らず、そのキャッシュのセッションのままにする", async () => {
+    await cachedSignin();
+    const s = setup({ href: RETURN });
+    const state = as(await boot(s.deps), "ready");
+    expect(opsOf(s.apiCalls)).toEqual(["users.get"]);
+    expect(state.api.opened.fingerprint).toBe(await fingerprintOf("jti-cached"));
+    await expect(s.loginStore.compareSession(await fingerprintOf("jti-cached"))).resolves.toBe("same");
+  });
+
+  it("送っている間に別のセッションのキャッシュが置かれたら、成功を捨ててそのキャッシュに従う", async () => {
+    const s = setup({ href: RETURN, inFlight: () => cachedSignin() });
+    const state = as(await boot(s.deps), "ready");
+    expect(opsOf(s.apiCalls)).toEqual(["sessions.create", "users.get"]);
+    expect(state.api.opened.fingerprint).toBe(await fingerprintOf("jti-cached"));
+    await expect(s.loginStore.compareSession(await fingerprintOf("jti-cached"))).resolves.toBe("same");
+  });
+
+  it("同じセッションのキャッシュがあれば、同じサインインの送り直しとして受け入れる", async () => {
+    await cachedSignin("jti-new");
+    const s = setup({ href: RETURN });
+    as(await boot(s.deps), "ready");
+    expect(opsOf(s.apiCalls)).toEqual(["sessions.create", "users.get"]);
+  });
+});
+
+describe("前の版の画面のキャッシュ（条件 44）", () => {
+  it("sessionStorage のキャッシュは読まずに消し、IdP を選ぶ画面を返す", async () => {
+    const s = setup();
+    s.session.set(OLD_KEY, stored(tokenOf("jti-old")));
+    as(await boot(s.deps), "signin");
+    expect(s.session.has(OLD_KEY)).toBe(false);
+    expect(s.sessionStorage.getItem).not.toHaveBeenCalled();
+    expect(s.apiCalls).toHaveLength(0);
+  });
+
+  it("形の版が古い IndexedDB のキャッシュは読まずに消し、IdP を選ぶ画面を返す", async () => {
+    await cachedSignin();
+    const db = await openDb();
+    const row = (await db.get("login", "login"))!;
+    await db.put("login", { ...row, form_version: LOGIN_FORM_VERSION - 1 });
+    db.close();
+    const s = setup();
+    as(await boot(s.deps), "signin");
+    expect(s.auth.signinSilent).not.toHaveBeenCalled();
+    expect(s.apiCalls).toHaveLength(0);
+    expect(await loginRows()).toBe(0);
+  });
+});
+
+describe("キャッシュからの起動", () => {
+  beforeEach(() => cachedSignin());
+
+  it("refresh token で token を取り直し、sessions.create を送らずに users.get を読む", async () => {
+    const s = setup({ href: "https://app.example.com/me" });
+    const state = as(await boot(s.deps), "ready");
+    expect(s.auth.signinSilent).toHaveBeenCalledOnce();
+    expect(opsOf(s.apiCalls)).toEqual(["users.get"]);
+    expect(await state.api.session()).toMatchObject({ userId: "sub-1", fingerprint: await fingerprintOf("jti-cached") });
+    expect(s.auth.signinRedirect).not.toHaveBeenCalled();
+  });
+
+  it("Cognito が invalid_grant で拒んだら、キャッシュを消して IdP を選ぶ画面を返す", async () => {
+    const s = setup({ refresh: "invalid_grant" });
+    as(await boot(s.deps), "signin");
+    expect(await loginRows()).toBe(0);
+    expect(s.apiCalls).toHaveLength(0);
+  });
+
+  it("取り直しの一時の失敗では、キャッシュを残して「もう一度」を出す", async () => {
+    const s = setup({ refresh: "network" });
+    expect(await boot(s.deps)).toEqual({ kind: "restore_unavailable" });
+    expect(await loginRows()).toBe(1);
+  });
+
+  it("取り直しの間にフラグが置かれたら、結果を捨てて IdP を選ぶ画面を返す", async () => {
+    const s = setup();
+    s.auth.signinSilent.mockImplementation(async () => {
+      await s.loginStore.set(STORE_KEY, stored(tokenOf("jti-cached", 2)));
+      s.flag.on = true;
+      return null;
+    });
+    as(await boot(s.deps), "signin");
+    expect(s.apiCalls).toHaveLength(0);
+  });
+
+  it("users.get が 401 なら、キャッシュを消して IdP を選ぶ画面を返し、送り直しを繰り返さない", async () => {
+    const s = setup({ users: failure("unauthorized") });
+    expect(as(await boot(s.deps), "signin").failed).toBe(true);
+    expect(await loginRows()).toBe(0);
+    expect(s.apiCalls).toHaveLength(1);
+    expect(s.auth.signinRedirect).not.toHaveBeenCalled();
+  });
+
+  it("users.get のほかの失敗は理由のコードを持つ ready で、キャッシュは残す", async () => {
+    const s = setup({ users: failure("unavailable") });
+    expect(as(await boot(s.deps), "ready").self).toEqual({ kind: "error", reason: "unavailable" });
+    expect(await loginRows()).toBe(1);
+  });
+});
+
+describe("サインインのやり直し（relogin）", () => {
+  it("このタブのセッションのキャッシュを消してから、認可の頁へ移る", async () => {
+    await cachedSignin();
+    const s = setup({ href: "https://app.example.com/me" });
+    await as(await boot(s.deps), "ready").relogin();
+    expect(await loginRows()).toBe(0);
+    expect(s.auth.signinRedirect).toHaveBeenCalledWith({ state: { returnTo: "/me" } });
+  });
+
+  it("R1 で IdP を選んだときは、identity_provider を渡す", async () => {
+    await cachedSignin();
+    const s = setup();
+    await as(await boot(s.deps), "ready").relogin("google");
+    expect(s.auth.signinRedirect).toHaveBeenCalledWith({ state: { returnTo: "/" }, extraQueryParams: { identity_provider: "Google" } });
+  });
+
+  it("別のタブが別のセッションでサインインし直していれば、そのキャッシュに触れず読み直す", async () => {
+    await cachedSignin();
+    const s = setup();
+    const state = as(await boot(s.deps), "ready");
+    const db = await openDb();
+    await db.delete("login", "login");
+    db.close();
+    await cachedSignin("jti-other");
+    await state.relogin();
+    expect(await loginRows()).toBe(1);
+    expect(s.deps.location.reload).toHaveBeenCalledOnce();
+    expect(s.auth.signinRedirect).not.toHaveBeenCalled();
+  });
+
+  it("フラグがあれば、キャッシュに触れず、認可の頁へも移らない", async () => {
+    await cachedSignin();
+    const s = setup();
+    const state = as(await boot(s.deps), "ready");
+    s.flag.on = true;
+    await state.relogin();
+    expect(await loginRows()).toBe(1);
+    expect(s.auth.signinRedirect).not.toHaveBeenCalled();
+  });
+});
 
 const authOf = (getUser: () => Promise<unknown>) => ({ getUser }) as unknown as AuthClient;
 
@@ -233,42 +561,51 @@ describe("apiSessionOf", () => {
     ["期限切れ", { access_token: jwt({ sub: "sub-1", origin_jti: "jti-1" }), expired: true }],
     ["claim を読めない", { access_token: "not-a-jwt", expired: false }],
     ["origin_jti が無い", { access_token: jwt({ sub: "sub-1" }), expired: false }],
+    ["access token の無いキャッシュの値", { refresh_token: "refresh-example" }],
   ])("%s なら null を返す", async (_label, user) => {
     expect(await apiSessionOf(authOf(async () => user))()).toBeNull();
   });
 });
 
-describe("ready の API の出所", () => {
-  it("設定の api_url と、画面を開いたセッションと、呼ぶたびに読み直すセッションを返す", async () => {
-    const token = jwt({ sub: "sub-1", origin_jti: "jti-1" });
-    const s = setup({ user: { access_token: token, expired: false } });
-    const state = await boot(s.deps);
-    if (state.kind !== "ready") throw new Error("ready でない");
-    const opened = { userId: "sub-1", fingerprint: await sessionFingerprint("sub-1", "jti-1") };
-    expect(state.api.baseUrl).toBe(CONFIG.api_url);
-    expect(state.api.opened).toEqual(opened);
-    expect(await state.api.session()).toEqual({ accessToken: token, ...opened });
+// #4 の画面のサインアウト。途中のフラグは、どの経路で開いても、サインインと利用者のデータを出す前に読む
+describe("サインアウトの途中のフラグと専用の戻り先", () => {
+  const PORT = { apiUrl: CONFIG.api_url } as unknown as SignoutPort;
+  const withPort = (s: ReturnType<typeof setup>) => {
+    const signout = vi.fn((_config: unknown) => PORT);
+    s.deps.signout = signout;
+    return signout;
+  };
 
-    // 画面を開いた後に別の利用者へ替わっても、画面を開いたセッションは替わらない
-    const other = jwt({ sub: "sub-2", origin_jti: "jti-2" });
-    s.auth.getUser.mockResolvedValue({ access_token: other, expired: false });
-    expect(await state.api.session()).toMatchObject({ accessToken: other, userId: "sub-2" });
-    expect(state.api.opened).toEqual(opened);
+  it.each(["https://app.example.com/", RETURN, "https://app.example.com/me"])("フラグがあれば %s でも、利用者のデータを読まずに手順へ渡す", async (href) => {
+    const s = setup({ href });
+    const signout = withPort(s);
+    await cachedSignin();
+    s.flag.on = true;
+    const state = as(await boot(s.deps), "signing_out");
+    expect(state.port).toBe(PORT);
+    expect(state.idps).toEqual(CONFIG.idps);
+    expect(signout).toHaveBeenCalledWith(CONFIG);
+    expect(s.apiCalls).toHaveLength(0);
+    expect(s.auth.signinSilent).not.toHaveBeenCalled();
+    expect(s.auth.signinRedirectCallback).not.toHaveBeenCalled();
+    // 手順が終わるまで、サインインの流れは始めない
+    await state.signin("google");
+    expect(s.auth.signinRedirect).not.toHaveBeenCalled();
   });
 
-  it("サインインの戻りでは、戻りで受けた token のセッションを画面を開いたセッションにする", async () => {
-    const s = setup({ href: "https://app.example.com/?code=abc&state=xyz", returnTo: "/me" });
-    const token = jwt({ sub: "sub-3", origin_jti: "jti-3" });
-    s.auth.signinRedirectCallback.mockResolvedValue({ access_token: token, expired: false, state: { returnTo: "/me" } });
-    const state = await boot(s.deps);
-    if (state.kind !== "ready") throw new Error("ready でない");
-    expect(state.api.opened).toEqual({ userId: "sub-3", fingerprint: await sessionFingerprint("sub-3", "jti-3") });
+  it("/signed-out は、フラグが無くても手順へ渡す（完了の照合とサインインの画面）", async () => {
+    const s = setup({ href: "https://app.example.com/signed-out?error=login_required&state=b" });
+    withPort(s);
+    const state = as(await boot(s.deps), "signing_out");
+    expect(s.deps.history.replaceState).not.toHaveBeenCalled();
+    s.flag.on = false;
+    await state.signin("github");
+    expect(s.auth.signinRedirect).toHaveBeenCalledWith(expect.objectContaining({ extraQueryParams: { identity_provider: "github" } }));
   });
 
-  it("claim を読めない token では、画面を開いたセッションをどのセッションとも一致しない値にする", async () => {
-    const state = await boot(setup({ user: { access_token: "tok", expired: false } }).deps);
-    if (state.kind !== "ready") throw new Error("ready でない");
-    expect(state.api.opened).toEqual({ userId: "", fingerprint: "" });
-    expect(await state.api.session()).toBeNull();
+  it("サインインの後の ready は、R14 のサインアウトと今のログインの外しに使う部品を持つ", async () => {
+    const s = setup({ href: RETURN });
+    withPort(s);
+    expect(as(await boot(s.deps), "ready").signout).toBe(PORT);
   });
 });

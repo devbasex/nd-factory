@@ -79,7 +79,17 @@ export type DummyReplay = { fingerprint: string; result: unknown };
 
 // 確定した書き込みの、端末に残す再送の記録。どの操作も記録を返し、同じ冪等の鍵の送り直しに確定した結果を返せるようにする
 export async function dummyReplayOf(op: OperationDef, item: unknown, result: unknown): Promise<DummyReplay> {
-  return { fingerprint: await itemFingerprintOf(item), result: withoutOnceOnly(result, op.onceOnly) };
+  return { fingerprint: await replayFingerprintOf(op, item), result: withoutOnceOnly(result, op.onceOnly) };
+}
+
+// 再送の照合に使うアイテムの指紋。操作の定義の resultOnlyField の項目（結果の照会の印）を、値の有無によらず除いてから itemFingerprintOf で作る。
+// 結果の照会は同じ鍵・同じ中身の送り直しで、印の有無だけが違うため、除かないと idempotency_key_reused になる。
+// 再送の記録を作る側（dummyReplayOf）と照合する側は、itemFingerprintOf を直に呼ばずにこの関数を使う
+export async function replayFingerprintOf(op: OperationDef, item: unknown): Promise<string> {
+  const field = op.resultOnlyField;
+  if (field === null || item === null || typeof item !== "object" || Array.isArray(item)) return itemFingerprintOf(item);
+  const { [field]: _removed, ...rest } = item as Record<string, unknown>;
+  return itemFingerprintOf(rest);
 }
 
 export type RequestFailure = { ok: false; status: number; reason: string };
@@ -146,6 +156,8 @@ const UNAVAILABLE = requestProblem("unavailable");
 const NOT_FOUND = itemFailureOf("not_found");
 const KEY_REUSED = itemFailureOf("idempotency_key_reused");
 const NOT_APPLIED = itemFailureOf("not_applied");
+// 結果の照会（resultOnlyField）だけが返す理由。保存済みの結果が無く、実行したかを答えられない（操作の定義の reasons が正本）
+const RESULT_UNKNOWN = { ok: false, status: 409, reason: "result_unknown" } as const;
 
 type Reply = { status: number; body: unknown };
 type Row = Record<string, unknown>;
@@ -153,6 +165,11 @@ type DummyTable = Readonly<Record<string, DummyDoc | null | undefined>>;
 
 function isRow(value: unknown): value is Row {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isResultOnly(op: OperationDef, item: unknown): boolean {
+  const field = op.resultOnlyField;
+  return field !== null && isRow(item) && item[field] === true;
 }
 
 function keyOf(item: unknown): string | null {
@@ -165,13 +182,14 @@ function isOk(body: unknown): boolean {
 
 // 冪等の鍵の照らし。API と同じく、同じ操作の同じ鍵で前の要求が確定したアイテムと、キーの順によらず同じ中身（指紋が同じ）のときだけ再送（replay）とし、
 // 中身が違えば idempotency_key_reused（reused）にする。その操作で確定した結果が無ければ null（別の操作の同じ鍵は新しい要求として扱う）
-// fingerprint は今のアイテムの指紋（itemFingerprintOf）で、Web Crypto の digest が非同期のため呼び手が先に求めて渡す
-type ReplayCheck = { kind: "replay"; result: unknown } | { kind: "reused" } | null;
+// fingerprint は今のアイテムの指紋（replayFingerprintOf）で、Web Crypto の digest が非同期のため呼び手が先に求めて渡す
+// resultOnly はアイテムの resultOnlyField の項目が真か。記録が無く真なら、実行せずに unknown（結果を答えられない）を返す
+type ReplayCheck = { kind: "replay"; result: unknown } | { kind: "reused" } | { kind: "unknown" } | null;
 
-function replayCheckOf(pick: DummyPick, op: OperationDef, key: string | null, fingerprint: string | undefined): ReplayCheck {
+function replayCheckOf(pick: DummyPick, op: OperationDef, key: string | null, fingerprint: string | undefined, resultOnly: boolean): ReplayCheck {
   if (key === null) return null;
   const saved = pick.replay(op.name, key);
-  if (saved === null) return null;
+  if (saved === null) return resultOnly ? { kind: "unknown" } : null;
   if (fingerprint === undefined) throw new TypeError("再送の記録を照らすには、アイテムの指紋（itemFingerprintOf）を渡す");
   return saved.fingerprint === fingerprint ? { kind: "replay", result: saved.result } : { kind: "reused" };
 }
@@ -405,9 +423,10 @@ function pickRead(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPic
 function pickWrite(doc: DummyDoc, op: OperationDef, item: unknown, pick: DummyPick, at: WriteAt, ctx: DummyContext): Reply {
   const { index, created, fingerprint } = at;
   const key = keyOf(item);
-  const check = replayCheckOf(pick, op, key, fingerprint);
+  const check = replayCheckOf(pick, op, key, fingerprint, isResultOnly(op, item));
   if (check?.kind === "replay") return { status: 200, body: withoutOnceOnly(check.result, op.onceOnly) };
   if (check?.kind === "reused") return { status: 200, body: KEY_REUSED };
+  if (check?.kind === "unknown") return { status: 200, body: RESULT_UNKNOWN };
   if (pick.failure !== null) {
     const code = pick.failure === "in_progress_stuck" ? "in_progress" : pick.failure;
     const failure = doc.failures.find((f) => f.reason === code);
@@ -478,13 +497,13 @@ export function createDummyTransport<N extends string>(
     const settled = new Set<string>();
     // 前の要求で確定した結果（冪等の鍵の再送）を返したアイテムの位置。同じ鍵で中身の違うアイテムは再送に数えず、422 の失敗として全部か無かに効く
     const replayedAt = new Set<number>();
-    // 冪等の鍵の再送を照らす指紋。API と同じ規則（itemFingerprintOf）で、digest が非同期のため選ぶ前にまとめて求める
-    const fingerprints = op.access === "write" ? await Promise.all(items.map(itemFingerprintOf)) : [];
+    // 冪等の鍵の再送を照らす指紋。API と同じ規則（replayFingerprintOf）で、digest が非同期のため選ぶ前にまとめて求める
+    const fingerprints = op.access === "write" ? await Promise.all(items.map((item) => replayFingerprintOf(op, item))) : [];
     const replies = items.map((item, i): Reply => {
       const key = op.idempotencyKey ? keyOf(item) : null;
       if (key !== null && settled.has(key)) return { status: 200, body: KEY_REUSED };
       const fingerprint = fingerprints[i];
-      const replayed = replayCheckOf(now, op, key, fingerprint)?.kind === "replay";
+      const replayed = replayCheckOf(now, op, key, fingerprint, isResultOnly(op, item))?.kind === "replay";
       if (replayed) replayedAt.add(i);
       const reply = pickDummy(doc, op, item, now, { index: i, created, ops, docs: table, fingerprint });
       // 成功を返す書き込みが、変えた後の見本の無い行を指すなら、成功を返さずに要求全体の 503 にする（再読み込みで反映されない成功を返さない）

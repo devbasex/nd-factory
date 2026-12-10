@@ -69,6 +69,8 @@ function arnShapes(input: BootstrapInput) {
     tagged: [arn("cognito-idp", "userpool/*"), distribution, arn("cloudfront", `function/${prefix}-*`, ""), arn("kms", "key/*")],
     // アプリのロールが署名に使う KMS の鍵。権限の境界がタグで限る
     key: [arn("kms", "key/*")],
+    // api-fn が管理の操作を送る利用者プール。権限の境界がタグで限る
+    userPool: [arn("cognito-idp", "userpool/*")],
     // タグを持てないので、この設置に限れない
     originAccessControl: [arn("cloudfront", "origin-access-control/*", "")],
     ec2: [arn("ec2", "*")],
@@ -364,6 +366,8 @@ const APP_BOUNDARY: readonly Grant[] = [
   grant("ecrRepository", "ecr", "BatchCheckLayerAvailability GetDownloadUrlForLayer BatchGetImage"),
   // GitHub のサインインの仲介の関数: ID token の署名と公開鍵の読み
   grant("key", "kms", "Sign GetPublicKey"),
+  // API の起点の関数（api-fn）: 利用者の照合・サインアウト・連携の解除で消す Cognito の利用者（#4）
+  grant("userPool", "cognito-idp", "AdminGetUser AdminUserGlobalSignOut AdminDeleteUser"),
   // DB の用意の関数
   grant("dbCluster", "rds-data", "ExecuteStatement BeginTransaction CommitTransaction RollbackTransaction"),
   grant("secret", "secretsmanager", "GetSecretValue DescribeSecret UpdateSecretVersionStage"),
@@ -375,8 +379,8 @@ export function appPermissionsBoundary(input: BootstrapInput): PolicyDocument {
   return {
     Version: "2012-10-17",
     Statement: [
-      // ディストリビューションと鍵は名前で限れないので、この設置のタグが付いたものだけを許す
-      ...allowStatements(APP_BOUNDARY, shapes, { distribution: tagged, key: tagged }),
+      // ディストリビューション・鍵・利用者プールは名前で限れないので、この設置のタグが付いたものだけを許す
+      ...allowStatements(APP_BOUNDARY, shapes, { distribution: tagged, key: tagged, userPool: tagged }),
       { Effect: "Deny", Action: ["ssm:PutParameter", "ssm:DeleteParameter", "ssm:DeleteParameters"], Resource: shapes.parameters },
       // SG の規則は名前で限れないので、別の設置の分をタグで拒む
       ...otherInstallationDenies(input.settings),

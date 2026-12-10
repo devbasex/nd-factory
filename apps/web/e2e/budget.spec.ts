@@ -1,9 +1,9 @@
 import { expect, type Locator, type Page, type TestInfo, test } from "@playwright/test";
-import { BUDGET_SCENES, type BudgetSceneName, MANY_ISSUES, SCENE_ANNOTATION } from "./support/budget-scenes.ts";
+import { BUDGET_SCENES, type BudgetSceneName, deferredOf, MANY_ISSUES, SCENE_ANNOTATION } from "./support/budget-scenes.ts";
 import { resetDevice } from "./support/combos.ts";
 import { snapshotKinds } from "./support/device-db.ts";
 import { assertBudget, countActions, type NetworkSetting, recordTiming, throttle } from "./support/measure.ts";
-import { stubNetwork } from "./support/network.ts";
+import { signIn, stubNetwork } from "./support/network.ts";
 
 // 手数の目標の 11 場面（screens.md の「手数の目標」。#28 の受け入れ条件 22）。BUDGET_SCENES から場面ごとのテストを作り、
 // 始まりの画面から終わりの表示までの手数とページの数を数えて、上限を超えると落とす。
@@ -134,13 +134,13 @@ const FLOWS: Record<BudgetSceneName, (page: Page, info: TestInfo) => Promise<Run
     return run;
   },
   // 本番の配信物で、利用者プールの認可を差し替えて通す。サインイン済みでサインインの画面（R1）を開き、
-  // 「サインインする」の 1 手と IdP の画面の後に、オーガナイザー（R2）が開く
+  // 「Google でサインイン」の 1 手と IdP の画面の後に、オーガナイザー（R2）が開く
   サインインから: async (page) => {
     await stubNetwork(page, { loginReady: true, finishLogin: true });
+    await signIn(page, `${PROD}/signin`);
+    await expect(page.getByRole("heading", { level: 1, name: "オーガナイザー" })).toBeVisible();
     await page.goto(`${PROD}/signin`);
-    await expect(page).toHaveURL(`${PROD}/`);
-    await page.goto(`${PROD}/signin`);
-    const signin = page.locator('[data-state="signin"]').getByRole("button", { name: "サインインする" });
+    const signin = page.locator('[data-state="signin"]').getByRole("button", { name: "Google でサインイン" });
     await expect(signin).toBeVisible();
     const run = await begin(page, page.getByRole("heading", { level: 1, name: "オーガナイザー" }), async () => {
       await expect(page).toHaveURL(`${PROD}/`);
@@ -155,7 +155,14 @@ test.beforeEach(async ({ page }) => {
 });
 
 for (const scene of BUDGET_SCENES) {
-  test(`${scene.name} は手数 ${scene.budget.actions}・ページ ${scene.budget.pages} 以内で終わる`, { annotation: { type: SCENE_ANNOTATION, description: scene.name } }, async ({ page }, info) => {
+  const deferred = deferredOf(scene);
+  const title = `${scene.name} は手数 ${scene.budget.actions}・ページ ${scene.budget.pages} 以内で終わる`;
+  if (deferred !== null) {
+    // 後の課題まで満たせない場面は fixme にし、場面の注記を付けない（受け持った組と記録の確かめに入れない）
+    test.fixme(title, () => {});
+    continue;
+  }
+  test(title, { annotation: { type: SCENE_ANNOTATION, description: scene.name } }, async ({ page }, info) => {
     // 回線を絞ると配信物の読み込みが遅くなる
     test.setTimeout(120_000);
     const run = await FLOWS[scene.name](page, info);

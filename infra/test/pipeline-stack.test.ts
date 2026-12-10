@@ -193,6 +193,9 @@ describe("PipelineStack", () => {
         "iam:SimulatePrincipalPolicy",
         "iam:GetPolicy",
         "iam:GetPolicyVersion",
+        // db-users を作り直す反映の前の検査（#4 の決定 6）
+        "cloudformation:GetTemplate",
+        "dynamodb:Scan",
       ].sort(),
     );
     const resourcesOf = (action: string) =>
@@ -505,6 +508,9 @@ describe("PipelineStack の準備と反映のプロジェクトとその権限",
         ["iam:GetPolicy", "iam:GetPolicyVersion"],
         [iam("policy/acme-test-app-cfn-exec"), iam("policy/acme-test-app-boundary")],
       ),
+      // db-users を作り直す反映の前の検査（#4 の決定 6）。反映済みのテンプレートと、db-users の行の数を読む
+      allow("cloudformation:GetTemplate", arn("cloudformation:us-west-2:123456789012:stack/acme-test-app/*")),
+      allow("dynamodb:Scan", arn("dynamodb:us-west-2:123456789012:table/acme-test-db-users")),
     ]);
   });
 });

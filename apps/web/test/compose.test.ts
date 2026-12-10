@@ -1,9 +1,13 @@
+import "fake-indexeddb/auto";
+import { ErrorResponse, type UserManager, WebStorageStateStore } from "oidc-client-ts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import waitingCounts from "@nd-factory/contracts/generated/dummy/waiting_counts.get.json";
-import { composeApp, senderFor } from "../src/app/compose.ts";
+import { composeApp, SIGNOUT_CHANNEL, senderFor, signoutPortOf, type SignoutPortDeps, watchSignedOut } from "../src/app/compose.ts";
+import { LOCALE_KEY } from "../src/i18n/locales.ts";
+import { SIGNOUT_FLAG_KEY, UNLINK_FLAG_KEY } from "../src/offline/signout-flag.ts";
 import type { ApiSession } from "../src/offline/api-transport.ts";
 import { createConnectivity } from "../src/offline/connectivity.ts";
-import type { DeviceDb } from "../src/offline/db.ts";
+import { type DeviceDb, openDeviceDb } from "../src/offline/db.ts";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -40,10 +44,37 @@ describe("createConnectivity", () => {
 });
 
 describe("composeApp", () => {
+  it("端末に残した言語を、ブラウザーの言語より先に起動の言語にし、残す口は同じ場所へ書く（条件 81）", async () => {
+    try {
+      window.localStorage.setItem(LOCALE_KEY, "en");
+      const languages = vi.spyOn(window.navigator, "languages", "get").mockReturnValue(["ja-JP"]);
+      const deps = await composeApp({ window });
+      expect(deps.i18n.locale).toBe("en");
+      deps.saveLocale?.("ja");
+      expect(window.localStorage.getItem(LOCALE_KEY)).toBe("ja");
+      languages.mockRestore();
+    } finally {
+      window.localStorage.removeItem(LOCALE_KEY);
+    }
+  });
+
   it("本番の mode ではダミーを読まず、端末のデータを開く入口を渡さない", async () => {
     const deps = await composeApp({ window });
     expect(deps.offlineData).toBeUndefined();
     expect(document.documentElement.dataset["nd"]).toBeUndefined();
+  });
+
+  it("本番の mode のつなぐ入口は、画面を開いたセッションの token で login_links.create を送る", async () => {
+    const deps = await composeApp({ window });
+    const fetch = vi
+      .spyOn(window, "fetch")
+      .mockResolvedValue(Response.json([{ ok: false, status: 409, reason: "link_invalid" }]));
+    const link = deps.linkLoginOf!({ baseUrl: "https://api.example.com", session: async () => OPENED_SESSION, opened: OPENED });
+    expect(await link.start("github")).toBe("unavailable");
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(String(url)).toBe("https://api.example.com/v1/login_links/create");
+    expect(new Headers(init?.headers).get("authorization")).toBe("Bearer token-opened");
+    fetch.mockRestore();
   });
 
   it("本番の mode の送信の口は、画面を開いたセッションの token で大域の fetch へ送る", async () => {
@@ -64,6 +95,30 @@ describe("composeApp", () => {
     expect(await send({ name: "waiting_counts.get", items: [{}] })).toEqual({ kind: "aborted", reason: "session" });
     expect(fetch).not.toHaveBeenCalled();
     fetch.mockRestore();
+  });
+
+  // ログインのキャッシュは暗号化した IndexedDB に置き、sessionStorage へ token を置かない（#4 の受け入れ条件 43・44）
+  it("本番の mode の認証は、利用者の値を暗号化したログインのキャッシュに置き、確定の前は端末に何も書かない", async () => {
+    window.sessionStorage.clear();
+    const deps = await composeApp({ window });
+    const { settings } = deps.createAuth({
+      api_url: "https://api.example.com",
+      authority: "https://acme-test.auth.example.com",
+      client_id: "example-app-client",
+      login_ready: true,
+      idps: ["google"],
+    }) as unknown as UserManager;
+    expect(settings.userStore).toBe(deps.loginStore);
+    expect(settings.userStore).not.toBeInstanceOf(WebStorageStateStore);
+    // 認可の途中の state は、今のまま sessionStorage に置く
+    expect(settings.stateStore).toBeInstanceOf(WebStorageStateStore);
+
+    await settings.userStore.set("user:example", JSON.stringify({ access_token: "token-example", refresh_token: "refresh-example" }));
+    expect(window.sessionStorage.length).toBe(0);
+    const db = await openDeviceDb({ onClosed: () => {} });
+    expect(await db.count("login")).toBe(0);
+    db.close();
+    await settings.userStore.remove("user:example");
   });
 
   it("dummy の mode の枠の送信の口は、waiting_counts.get に生成したサンプルを返す", async () => {
@@ -178,3 +233,156 @@ describe("senderFor", () => {
 });
 
 const OTHER = { userId: OTHER_SESSION.userId, fingerprint: OTHER_SESSION.fingerprint };
+
+// #4 の画面のサインアウトの部品。Cognito と Web Push は作り物
+describe("signoutPortOf", () => {
+  const CONFIG = { api_url: "https://api.example.com", authority: "https://acme-test.auth.example.com", client_id: "example-app-client", login_ready: true, idps: ["google" as const] };
+  type Auth = SignoutPortDeps["auth"];
+
+  async function portWith(auth: Partial<Record<keyof Auth, unknown>>, o: { db?: boolean; push?: { unsubscribe: () => Promise<boolean> } | null; loginStore?: SignoutPortDeps["loginStore"] } = {}) {
+    globalThis.indexedDB = new IDBFactory();
+    if (o.db !== false) (await openDeviceDb({ onClosed: () => {} })).close();
+    const posted: unknown[] = [];
+    const registration = { pushManager: { getSubscription: async () => o.push ?? null } };
+    const win = {
+      indexedDB: globalThis.indexedDB,
+      setTimeout: window.setTimeout.bind(window),
+      navigator: { serviceWorker: { getRegistration: async () => registration } },
+      location: window.location,
+      history: window.history,
+      sessionStorage: window.sessionStorage,
+    } as unknown as SignoutPortDeps["win"];
+    const port = signoutPortOf({
+      win,
+      config: CONFIG,
+      auth: { getUser: async () => null, signinSilent: async () => null, revokeTokens: async () => {}, ...auth } as unknown as Auth,
+      apiFetch: vi.fn(),
+      loginStore: o.loginStore ?? ({} as SignoutPortDeps["loginStore"]),
+      connectivity: { online: () => true, subscribe: () => () => {} },
+      channel: { postMessage: (message: unknown) => void posted.push(message) },
+      log: { info: () => {}, warn: () => {} } as unknown as SignoutPortDeps["log"],
+    });
+    return { port, posted };
+  }
+  const cached = { getUser: async () => ({ access_token: "token-memory", refresh_token: "refresh-example" }) };
+
+  it("メモリを捨てるときは、このタブのログインをつなぐ流れのキャッシュも消す", async () => {
+    window.sessionStorage.setItem("nd.link", JSON.stringify({ link_id: "link-example", expires_at: 1 }));
+    const { port } = await portWith(cached);
+    port.forgetMemory();
+    expect(window.sessionStorage.getItem("nd.link")).toBeNull();
+  });
+
+  it("画面の設定の値の API と Cognito の宛先を使い、メモリの access token を返す", async () => {
+    const { port } = await portWith(cached);
+    expect([port.apiUrl, port.authority, port.clientId]).toEqual([CONFIG.api_url, CONFIG.authority, CONFIG.client_id]);
+    expect(await port.memoryToken()).toBe("token-memory");
+  });
+
+  it("端末のデータベースが無ければ、開かずに token も refresh token も無いとする（空のデータベースを作らない）", async () => {
+    const getUser = vi.fn(cached.getUser);
+    const { port } = await portWith({ getUser }, { db: false });
+    expect(await port.memoryToken()).toBeNull();
+    expect(await port.refreshToken()).toEqual({ kind: "gone", invalidGrant: false });
+    expect(await port.revokeRefreshToken()).toBe("unavailable");
+    expect(await port.discardable()).toEqual([]);
+    expect(getUser).not.toHaveBeenCalled();
+    expect((await indexedDB.databases()).length).toBe(0);
+  });
+
+  it("取り直しは、invalid_grant を恒久の拒否、ほかの Cognito の拒否も恒久、通信の失敗を一時の失敗にする", async () => {
+    const silent = (fail: unknown) => portWith({ ...cached, signinSilent: async () => Promise.reject(fail) });
+    expect(await (await silent(new ErrorResponse({ error: "invalid_grant" }))).port.refreshToken()).toEqual({ kind: "gone", invalidGrant: true });
+    expect(await (await silent(new ErrorResponse({ error: "invalid_client" }))).port.refreshToken()).toEqual({ kind: "gone", invalidGrant: false });
+    expect(await (await silent(new TypeError("network"))).port.refreshToken()).toEqual({ kind: "temporary" });
+    // 本文に error を持つ 5xx と呼びすぎも ErrorResponse になるが、一時の失敗として試し直す
+    expect(await (await silent(new ErrorResponse({ error: "server_error" }))).port.refreshToken()).toEqual({ kind: "temporary" });
+    expect(await (await silent(new ErrorResponse({ error: "temporarily_unavailable" }))).port.refreshToken()).toEqual({ kind: "temporary" });
+    const { port } = await portWith({ ...cached, signinSilent: async () => ({ access_token: "token-refreshed" }) });
+    expect(await port.refreshToken()).toEqual({ kind: "token", token: "token-refreshed" });
+  });
+
+  it("取り直した token だけを、解除のフラグを外した後にログインのキャッシュへ確定する", async () => {
+    const writeRefreshed = vi.fn(async () => "written" as const);
+    const loginStore = { readFingerprintTag: async () => "tag-example", writeRefreshed } as unknown as SignoutPortDeps["loginStore"];
+    const unused = await portWith(cached, { loginStore });
+    await unused.port.keepRefreshed();
+    expect(writeRefreshed).not.toHaveBeenCalled();
+    const { port } = await portWith({ ...cached, signinSilent: async () => ({ access_token: "token-refreshed" }) }, { loginStore });
+    await port.refreshToken();
+    await port.keepRefreshed();
+    expect(writeRefreshed).toHaveBeenCalledOnce();
+    expect(writeRefreshed).toHaveBeenCalledWith("tag-example");
+    await port.keepRefreshed();
+    expect(writeRefreshed).toHaveBeenCalledOnce();
+  });
+
+  it("refresh token を Cognito で取り消す。失敗は一時の失敗で、refresh token が無ければ使えない", async () => {
+    const revokeTokens = vi.fn(async () => {});
+    expect(await (await portWith({ ...cached, revokeTokens })).port.revokeRefreshToken()).toBe("revoked");
+    expect(revokeTokens).toHaveBeenCalledWith(["refresh_token"]);
+    expect(await (await portWith({ ...cached, revokeTokens: async () => Promise.reject(new TypeError("network")) })).port.revokeRefreshToken()).toBe("temporary");
+    expect(await (await portWith({ getUser: async () => ({ access_token: "a" }) })).port.revokeRefreshToken()).toBe("unavailable");
+  });
+
+  it("この端末の Web Push の購読を外し、ほかのタブへサインアウトを知らせる", async () => {
+    const unsubscribe = vi.fn(async () => true);
+    const { port, posted } = await portWith(cached, { push: { unsubscribe } });
+    await port.removePush(null);
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    port.broadcast();
+    expect(posted).toEqual(["signout"]);
+  });
+
+  it("確認のダイアログに出す捨てる操作は、送る列と保留の件の印", async () => {
+    const { port } = await portWith(cached);
+    const db = await openDeviceDb({ onClosed: () => {} });
+    await db.put("outbox", { answerTag: "tag-outbox", targetTag: "t", projectTag: "p" } as never);
+    await db.put("held", { answerTag: "tag-held", projectTag: "p" } as never);
+    db.close();
+    expect(await port.discardable()).toEqual(["tag-outbox", "tag-held"]);
+  });
+});
+
+describe("watchSignedOut", () => {
+  function env() {
+    const target = new EventTarget();
+    const doc = new EventTarget();
+    const values = new Map<string, string>();
+    const win = Object.assign(target, {
+      localStorage: { getItem: (k: string) => values.get(k) ?? null },
+      document: doc,
+    }) as unknown as Parameters<typeof watchSignedOut>[0];
+    const channel = new EventTarget() as unknown as Parameters<typeof watchSignedOut>[1] & EventTarget;
+    const seen = vi.fn();
+    const stop = watchSignedOut(win, channel, seen);
+    return { target, doc, values, channel, seen, stop };
+  }
+  const storage = (key: string, newValue: string | null) => Object.assign(new Event("storage"), { key, newValue });
+
+  it("通知・サインアウトのフラグの storage の事象・表示へ戻ったときのフラグで呼ぶ", () => {
+    const e = env();
+    e.channel.dispatchEvent(Object.assign(new Event("message"), { data: "signout" }));
+    e.target.dispatchEvent(storage(SIGNOUT_FLAG_KEY, "{}"));
+    e.doc.dispatchEvent(new Event("visibilitychange"));
+    expect(e.seen).toHaveBeenCalledTimes(2);
+    e.values.set(SIGNOUT_FLAG_KEY, "{}");
+    e.target.dispatchEvent(new Event("pageshow"));
+    expect(e.seen).toHaveBeenCalledTimes(3);
+    e.stop();
+    e.channel.dispatchEvent(Object.assign(new Event("message"), { data: "signout" }));
+    expect(e.seen).toHaveBeenCalledTimes(3);
+  });
+
+  it("連携の解除のフラグでは呼ばない（ほかのタブはこのフラグで写しを捨てない）", () => {
+    const e = env();
+    e.target.dispatchEvent(storage(UNLINK_FLAG_KEY, "{}"));
+    e.values.set(UNLINK_FLAG_KEY, "{}");
+    e.doc.dispatchEvent(new Event("visibilitychange"));
+    expect(e.seen).not.toHaveBeenCalled();
+  });
+
+  it("通り道は 1 本の名前を使う", () => {
+    expect(SIGNOUT_CHANNEL).toBe("nd-signout");
+  });
+});

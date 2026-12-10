@@ -1,0 +1,110 @@
+import { readRow, rowReplaceOf } from "@nd-factory/contracts/row-codec";
+import { type SeatRow, type TeamRow, seatCodec, teamCodec } from "@nd-factory/contracts/rows/teams";
+import { putIfAbsent, replaceIfVersion, rowToCreate } from "@nd-factory/core/conditional-write";
+import type { Db, Row } from "@nd-factory/core/db";
+import type { Handler } from "@nd-factory/core/dispatch";
+import { type Id, newId } from "@nd-factory/core/ids";
+import { failed, pageOf } from "./rules.ts";
+import { createSeatsOf } from "./seats-of.ts";
+import type { TeamModuleDeps } from "./index.ts";
+
+// チームの 4 操作: teams.list・teams.get・teams.create・teams.update
+
+// 新しいチームの初期値。料金プランは上限なしの 1 行、置き場と推論の手段は data.md の既定（ホステッドとサービスの鍵）
+const NEW_TEAM_DEFAULTS = { plan: "unlimited", currency: "JPY", default_place: "hosted", default_inference: "managed" } as const;
+
+const teamKeyOf = (teamId: string) => ({ pk: `TEAM#${teamId}`, sk: "TEAM" });
+
+// チームの行を強い整合で読む。無ければ null。形が合わない行は投げる（要求全体の 503）
+export async function readTeam(db: Db, teamId: Id<"team">) {
+  const raw = await db.get("teams", teamKeyOf(teamId), true);
+  if (raw === null) return null;
+  const read = readRow(teamCodec, raw);
+  if (!read.ok) throw new Error(`チームの行の形が合わない: ${read.reason}`);
+  return { row: read.row, raw, stored: read.stored };
+}
+
+async function seatOf(db: Db, teamId: Id<"team">, userId: Id<"usr">): Promise<SeatRow | null> {
+  const raw = await db.get("teams", { pk: `TEAM#${teamId}`, sk: `SEAT#${userId}` }, true);
+  if (raw === null) return null;
+  const read = readRow(seatCodec, raw);
+  return read.ok ? read.row : null;
+}
+
+const detailOf = (row: TeamRow) => ({ team_id: row.team_id, name: row.name, version: row.version, created_at: row.created_at });
+
+type ListItem = { readonly limit?: number; readonly cursor?: string };
+type GetItem = { readonly team_id: Id<"team"> };
+type CreateItem = { readonly name: string };
+type UpdateItem = { readonly team_id: Id<"team">; readonly name: string; readonly version: number };
+
+export function humanId(ctx: Parameters<Handler>[1]): Id<"usr"> {
+  if (ctx.principal.kind !== "human") throw new Error("人の主体だけが呼べる操作");
+  return ctx.principal.userId;
+}
+
+// 席を持つチームだけを返す。席の無いチームは載せない
+export const teamsListHandler =
+  (_deps: TeamModuleDeps): Handler =>
+  async (raw, ctx) => {
+    const item = raw as ListItem;
+    const seats = await createSeatsOf(ctx.db)(humanId(ctx));
+    const rows: { team_id: Id<"team">; name: string; my_role: SeatRow["role"] }[] = [];
+    for (const seat of seats) {
+      const team = await readTeam(ctx.db, seat.teamId);
+      if (team !== null) rows.push({ team_id: team.row.team_id as Id<"team">, name: team.row.name, my_role: seat.role });
+    }
+    const page = pageOf(rows, (r) => r.team_id, item);
+    return { result: { ok: true, items: page.items, next_cursor: page.next_cursor }, writes: [] };
+  };
+
+// 席が無い、またはチームが無いときは 404 not_found（見えないものと無いものは同じ応答）
+export const teamsGetHandler =
+  (_deps: TeamModuleDeps): Handler =>
+  async (raw, ctx) => {
+    const { team_id } = raw as GetItem;
+    if ((await seatOf(ctx.db, team_id, humanId(ctx))) === null) return { result: failed(404, "not_found"), writes: [] };
+    const team = await readTeam(ctx.db, team_id);
+    if (team === null) return { result: failed(404, "not_found"), writes: [] };
+    return { result: { ok: true, item: detailOf(team.row) }, writes: [] };
+  };
+
+// チームの行と、作った人の持ち主の席を 1 つのトランザクションで書く
+export const teamsCreateHandler =
+  (deps: TeamModuleDeps): Handler =>
+  async (raw, ctx) => {
+    const { name } = raw as CreateItem;
+    const userId = humanId(ctx);
+    const teamId = newId("team", deps.clock);
+    const now = deps.clock.iso();
+    const team = putIfAbsent({
+      table: "teams",
+      item: rowToCreate(teamCodec, { team_id: teamId, name, ...NEW_TEAM_DEFAULTS, created_at: now, version: 1 }),
+      onConflict: "state_mismatch",
+    });
+    const seat = putIfAbsent({
+      table: "teams",
+      item: rowToCreate(seatCodec, { team_id: teamId, user_id: userId, role: "owner", added_at: now, version: 1 }),
+      onConflict: "state_mismatch",
+    });
+    return { result: { ok: true, item: { team_id: teamId } }, writes: [team, seat] };
+  };
+
+// 持ち主だけが（認可が判定する）名前を、読んだ version を条件に変える
+export const teamsUpdateHandler =
+  (_deps: TeamModuleDeps): Handler =>
+  async (raw, ctx) => {
+    const item = raw as UpdateItem;
+    const team = await readTeam(ctx.db, item.team_id);
+    if (team === null) return { result: failed(404, "not_found"), writes: [] };
+    if (team.row.version !== item.version) return { result: failed(409, "version_mismatch"), writes: [] };
+    const write = replaceIfVersion({
+      table: "teams",
+      item: rowReplaceOf(teamCodec, team.raw, { ...team.row, name: item.name }) as Row,
+      version: team.row.version,
+      incarnation: team.row.incarnation,
+      expect: { version: team.stored.version, incarnation: team.stored.incarnation },
+      onConflict: "version_mismatch",
+    });
+    return { result: { ok: true, item: { team_id: item.team_id, version: team.row.version + 1 } }, writes: [write] };
+  };

@@ -1,5 +1,5 @@
 import { RETRY_POLICIES } from "@nd-factory/contracts/data";
-import { writeRow, type RowCodec, type Stored, type StoredIdentity } from "@nd-factory/contracts/row-codec";
+import { rowReplaceOf, writeRow, type RowCodec, type Stored, type StoredIdentity } from "@nd-factory/contracts/row-codec";
 import pRetry from "p-retry";
 import { v4 } from "uuid";
 import type { Db, Row, RowKey, TableName } from "./db.ts";
@@ -173,6 +173,31 @@ export function replaceIfVersion(spec: {
   return out;
 }
 
+// 強い整合で読んだ行（readRow の結果）。row は読み手の見る形、raw は保存してあった行、stored は保存してあった version と incarnation
+export type ReadForReplace<L> = { readonly row: L; readonly raw: Readonly<Record<string, unknown>>; readonly stored: StoredVersion };
+
+// 読んだ行を next で置き換える（replaceIfVersion の組み立ての共有）。書く行は rowReplaceOf(codec, read.raw, next)、
+// version と incarnation は読み手の見る形（read.row）の値、条件は保存してあった値（read.stored）と extra
+export function replaceRead<L extends { readonly version: number; readonly incarnation: string }>(spec: {
+  table: TableName;
+  codec: RowCodec<L>;
+  read: ReadForReplace<L>;
+  next: L;
+  extra?: Condition;
+  onConflict: ConflictRule;
+}): TransactItem {
+  const { read } = spec;
+  return replaceIfVersion({
+    table: spec.table,
+    item: rowReplaceOf(spec.codec, read.raw, spec.next) as Row,
+    version: read.row.version,
+    incarnation: read.row.incarnation,
+    expect: { version: read.stored.version, incarnation: read.stored.incarnation },
+    ...(spec.extra === undefined ? {} : { extra: spec.extra }),
+    onConflict: spec.onConflict,
+  });
+}
+
 // 保存してあった version と incarnation（readRow の stored）のときだけ行を消す。条件は replaceIfVersion と同じ（と extra）。
 // 消えていた行では外れる（書き手は既に無い行を自分が消したと取り違えない）。記録の表は拒む
 export function deleteIfVersion(spec: { table: TableName; key: RowKey; expect: StoredVersion; extra?: Condition; onConflict: ConflictRule }): TransactItem {
@@ -180,6 +205,13 @@ export function deleteIfVersion(spec: { table: TableName; key: RowKey; expect: S
   const out: TransactItem = { table: spec.table, op: "delete", key: spec.key, condition: versionCondition(spec.expect, spec.extra), onConflict: spec.onConflict };
   checkAuditAppendOnly([out]);
   return out;
+}
+
+// 書かない照らし（check）。行があり、保存してあった version と incarnation（readRow の stored）のままであること（と extra）。
+// 条件は replaceIfVersion・deleteIfVersion と同じ。消えていた行では外れる
+export function checkIfVersion(spec: { table: TableName; key: RowKey; expect: StoredVersion; extra?: Condition; onConflict: ConflictRule }): TransactItem {
+  checkExpect("checkIfVersion", spec.expect);
+  return { table: spec.table, op: "check", key: spec.key, condition: versionCondition(spec.expect, spec.extra), onConflict: spec.onConflict };
 }
 
 // 表の移しの置き換え（docs/specifications/contracts-and-core.md の「テーブルの移行と版の数え」）。item は書く行全体（rowReplaceOf の戻り値に、行の種類が持てば

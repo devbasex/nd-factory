@@ -2,8 +2,9 @@ import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import type { Settings } from "@nd-factory/contracts/settings";
 import { App, type CfnElement } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
+import routesData from "@nd-factory/contracts/generated/routes.json" with { type: "json" };
 import { beforeAll, describe, expect, it } from "vitest";
-import { AppStack } from "../lib/app-stack.ts";
+import { AppStack, SIGNIN_TEAM_OPERATIONS } from "../lib/app-stack.ts";
 import { WEB_REWRITE_CODE } from "../lib/web-rewrite.ts";
 import {
   BASE_SETTINGS,
@@ -75,6 +76,51 @@ function tableNamed(template: Template, name: string) {
   return { id, resource };
 }
 
+// 古い利用者の表（骨組みの accounts）。#15 が消すまで、前の反映と同じ定義のまま残す。
+// 論理 ID か定義が変わると、反映で表が置き換わるか管理から外れる
+const OLD_TABLE_ID = "UsersTable9725E9C8";
+const OLD_TABLE = {
+  Type: "AWS::DynamoDB::GlobalTable",
+  Properties: {
+    AttributeDefinitions: [
+      { AttributeName: "pk", AttributeType: "S" },
+      { AttributeName: "sk", AttributeType: "S" },
+    ],
+    BillingMode: "PAY_PER_REQUEST",
+    KeySchema: [
+      { AttributeName: "pk", KeyType: "HASH" },
+      { AttributeName: "sk", KeyType: "RANGE" },
+    ],
+    Replicas: [
+      {
+        PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true },
+        Region: "us-west-2",
+        Tags: [
+          { Key: "app-env", Value: "test" },
+          { Key: "app-prefix", Value: "acme" },
+        ],
+      },
+    ],
+    TableName: "acme-test-accounts",
+  },
+  UpdateReplacePolicy: "Retain",
+  DeletionPolicy: "Retain",
+};
+
+function apiFunction(template: Template): FoundResource {
+  return soleResource(template, "acme-test-api-fn", (r) => r.Type === "AWS::Lambda::Function" && r.Properties?.FunctionName === "acme-test-api-fn");
+}
+
+type PolicyStatementJson = { Action: string | string[]; Resource: unknown };
+
+// api-fn の実行のロールに付いた方針の文
+function apiStatements(template: Template): PolicyStatementJson[] {
+  const role = (apiFunction(template).props.Role as { "Fn::GetAtt": [string, string] })["Fn::GetAtt"][0];
+  return Object.values(resources(template))
+    .filter((r) => r.Type === "AWS::IAM::Policy" && JSON.stringify(r.Properties?.Roles).includes(`"${role}"`))
+    .flatMap((r) => (r.Properties?.PolicyDocument as { Statement: PolicyStatementJson[] }).Statement);
+}
+
 function distributionConfig(template: Template): DistributionConfig {
   return onlyResource(template, "AWS::CloudFront::Distribution").props.DistributionConfig as DistributionConfig;
 }
@@ -116,31 +162,111 @@ describe("AppStack（client_id なし）", () => {
     });
   });
 
-  it("経路の Lambda は accounts の表の名前を USERS_TABLE で受ける", () => {
-    built.template.hasResourceProperties("AWS::Lambda::Function", {
-      FunctionName: "acme-test-users-api",
-      Environment: { Variables: { USERS_TABLE: { Ref: tableNamed(built.template, "acme-test-accounts").id } } },
-    });
+  it("API の関数は api-fn の 1 つで、骨組みの users-api が無い（#4 の受け入れ条件 43）", () => {
+    const names = Object.values(resources(built.template))
+      .filter((r) => r.Type === "AWS::Lambda::Function")
+      .map((r) => r.Properties?.FunctionName)
+      .filter((name) => typeof name === "string");
+    expect(names).toContain("acme-test-api-fn");
+    expect(names).not.toContain("acme-test-users-api");
+    expect(JSON.stringify(built.template.toJSON())).not.toContain("UsersFunction");
   });
 
-  it("経路の Lambda のタイムアウトは API_FUNCTION_TIMING.functionTimeoutSeconds（10 秒。#106 の受け入れ条件 5・不変条件 L4）", () => {
-    const fn = soleResource(built.template, "acme-test-users-api", (r) => r.Type === "AWS::Lambda::Function" && r.Properties?.FunctionName === "acme-test-users-api");
+  it("api-fn は 4 つの表の名前と Cognito・画面の値を環境変数で受け、古い表を受けない（#4 の受け入れ条件 42）", () => {
+    const fn = apiFunction(built.template);
+    const vars = (fn.props.Environment as { Variables: Record<string, unknown> }).Variables;
+    expect(Object.keys(vars).sort()).toEqual(
+      [
+        "AUDIT_TABLE",
+        "COGNITO_APP_CLIENT_ID",
+        "COGNITO_AUTHORIZE_URL",
+        "COGNITO_TOKEN_URL",
+        "COGNITO_USER_POOL_ID",
+        "ENABLED_IDPS",
+        "IDEMPOTENCY_TABLE",
+        "IDP_NAMES",
+        "TEAMS_TABLE",
+        "USERS_TABLE",
+        "WEB_ORIGIN",
+      ].sort(),
+    );
+    for (const [env, name] of [
+      ["USERS_TABLE", "acme-test-db-users"],
+      ["TEAMS_TABLE", "acme-test-db-teams"],
+      ["AUDIT_TABLE", "acme-test-db-audit"],
+      ["IDEMPOTENCY_TABLE", "acme-test-db-idempotency"],
+    ] as const) {
+      expect(vars[env], env).toEqual({ Ref: tableNamed(built.template, name).id });
+    }
+    expect(vars.COGNITO_USER_POOL_ID).toEqual({ Ref: onlyResource(built.template, "AWS::Cognito::UserPool").id });
+    expect(vars.COGNITO_APP_CLIENT_ID).toEqual({ Ref: onlyResource(built.template, "AWS::Cognito::UserPoolClient").id });
+    expect(vars.COGNITO_AUTHORIZE_URL).toBe(`https://${LOGIN_DOMAIN}.auth.us-west-2.amazoncognito.com/oauth2/authorize`);
+    expect(vars.COGNITO_TOKEN_URL).toBe(`https://${LOGIN_DOMAIN}.auth.us-west-2.amazoncognito.com/oauth2/token`);
+    expect(vars.WEB_ORIGIN).toEqual({ "Fn::Join": ["", ["https://", { "Fn::GetAtt": [onlyResource(built.template, "AWS::CloudFront::Distribution").id, "DomainName"] }]] });
+    expect(JSON.parse(String(vars.IDP_NAMES))).toEqual({ google: "Google", github: "github" });
+    // GitHub の client ID の無い設置は Google だけ。画面の設定の idps と同じ値から作る
+    expect(vars.ENABLED_IDPS).toBe("google");
+    expect(built.stack.webConfig.idps).toEqual(["google"]);
+  });
+
+  it("api-fn のタイムアウトは API_FUNCTION_TIMING.functionTimeoutSeconds（10 秒。#106 の受け入れ条件 5・不変条件 L4）", () => {
+    const fn = apiFunction(built.template);
     expect(API_FUNCTION_TIMING.functionTimeoutSeconds).toBe(10);
     expect(fn.props["Timeout"]).toBe(API_FUNCTION_TIMING.functionTimeoutSeconds);
   });
 
+  it("api-fn の権限は 4 つの表の読み書きと、利用者プールの 3 つの管理の操作で、古い表に権限を持たない", () => {
+    const statements = apiStatements(built.template);
+    const tableIds = ["acme-test-db-users", "acme-test-db-teams", "acme-test-db-audit", "acme-test-db-idempotency"].map(
+      (name) => tableNamed(built.template, name).id,
+    );
+    const dynamo = JSON.stringify(statements.filter((s) => [s.Action].flat().some((a) => String(a).startsWith("dynamodb:"))));
+    for (const id of tableIds) expect(dynamo, id).toContain(`"${id}"`);
+    const cognito = statements.filter((s) => [s.Action].flat().some((a) => String(a).startsWith("cognito-idp:")));
+    expect(cognito).toHaveLength(1);
+    expect([cognito[0]!.Action].flat().sort()).toEqual(["cognito-idp:AdminDeleteUser", "cognito-idp:AdminGetUser", "cognito-idp:AdminUserGlobalSignOut"]);
+    expect(cognito[0]!.Resource).toEqual({ "Fn::GetAtt": [onlyResource(built.template, "AWS::Cognito::UserPool").id, "Arn"] });
+  });
+
   it("db-users の表は GitHub の設定が無くても 1 つあり、構成の ID は DbUsers で、expire_at の TTL を持ち、残る", () => {
     const { id, resource } = tableNamed(built.template, "acme-test-db-users");
-    expect(id.startsWith("DbUsers")).toBe(true);
+    expect(id).toBe("DbUsersTableA852859C");
+    expect(id).not.toBe(OLD_TABLE_ID);
     expect(resource.Properties?.TimeToLiveSpecification).toEqual({ AttributeName: "expire_at", Enabled: true });
     expect(resource.DeletionPolicy).toBe("Retain");
     expect(resource.UpdateReplacePolicy).toBe("Retain");
   });
 
-  it("DynamoDB の表は accounts と db-users の 2 つで、accounts の構成の ID は UsersTable のまま", () => {
+  it("DynamoDB の表は古い accounts と db-users・db-teams・db-audit・db-idempotency の 5 つで、db-teams などは残る", () => {
     const tables = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::DynamoDB::GlobalTable");
-    expect(tables.map((r) => r.Properties?.TableName).sort()).toEqual(["acme-test-accounts", "acme-test-db-users"]);
-    expect(tableNamed(built.template, "acme-test-accounts").id.startsWith("UsersTable")).toBe(true);
+    expect(tables.map((r) => r.Properties?.TableName).sort()).toEqual([
+      "acme-test-accounts",
+      "acme-test-db-audit",
+      "acme-test-db-idempotency",
+      "acme-test-db-teams",
+      "acme-test-db-users",
+    ]);
+    for (const [name, construct] of [
+      ["acme-test-db-teams", "DbTeams"],
+      ["acme-test-db-audit", "DbAudit"],
+      ["acme-test-db-idempotency", "DbIdempotency"],
+    ] as const) {
+      const { id, resource } = tableNamed(built.template, name);
+      expect(id.startsWith(`${construct}Table`), name).toBe(true);
+      expect(resource.DeletionPolicy).toBe("Retain");
+    }
+  });
+
+  it("古い accounts の表は、論理 ID・名前・鍵・残す設定が前の反映と同じで、合成の差分に消す行が無い（#4 の受け入れ条件 42）", () => {
+    expect(resources(built.template)[OLD_TABLE_ID]).toEqual(OLD_TABLE);
+  });
+
+  it("古い表を指すのは表の定義だけで、関数の環境変数と権限のどこからも参照しない（#4 の受け入れ条件 42）", () => {
+    const referring = Object.entries(resources(built.template))
+      .filter(([id]) => id !== OLD_TABLE_ID)
+      .filter(([, r]) => JSON.stringify(r).includes(OLD_TABLE_ID))
+      .map(([id]) => id);
+    expect(referring).toEqual([]);
   });
 
   it("Node の Lambda はどれも nodejs24.x で動く（束ねる依存の engines の下限を満たす。p-retry 9 は node>=22）", () => {
@@ -166,13 +292,17 @@ describe("AppStack（client_id なし）", () => {
     expect(built.stack.webConfig.login_ready).toBe(false);
   });
 
-  it("戻り先とログアウト先は配信の頁の根", () => {
+  it("戻り先は配信の頁の根とログインをつなぐ戻り先、ログアウト先は配信の頁の根", () => {
     const { props } = onlyResource(built.template, "AWS::Cognito::UserPoolClient");
-    const callback = JSON.stringify(props.CallbackURLs);
-    expect(callback).toContain("https://");
-    expect(callback).toContain("DomainName");
-    expect(callback).toMatch(/"\/"\]/);
-    expect(props.LogoutURLs).toEqual(props.CallbackURLs);
+    const callbacks = (props.CallbackURLs as unknown[]).map((url) => JSON.stringify(url));
+    expect(callbacks).toHaveLength(2);
+    for (const callback of callbacks) {
+      expect(callback).toContain("https://");
+      expect(callback).toContain("DomainName");
+    }
+    expect(callbacks[0]).toMatch(/"\/"\]/);
+    expect(callbacks[1]).toMatch(/"\/me\/logins\/return"\]/);
+    expect(props.LogoutURLs).toEqual([(props.CallbackURLs as unknown[])[0]]);
   });
 
   it("画面の設定の値は利用者プールのドメインの URL・API の URL・クライアントの ID を持つ", () => {
@@ -187,25 +317,32 @@ describe("AppStack（client_id なし）", () => {
     expect(deploy.props.Prune).toBe(false);
   });
 
-  it("経路は PUT /v1/users の 1 本で、JWT の認可が付く", () => {
-    const route = onlyResource(built.template, "AWS::ApiGatewayV2::Route");
-    expect(route.props.RouteKey).toBe("PUT /v1/users");
-    expect(route.props.AuthorizationType).toBe("JWT");
-    const auth = onlyResource(built.template, "AWS::ApiGatewayV2::Authorizer");
-    expect(auth.props.AuthorizerType).toBe("JWT");
-    expect(auth.props.Name).toBe("acme-test-jwt");
-    const jwt = auth.props.JwtConfiguration as { Issuer: unknown; Audience: unknown[] };
-    expect(JSON.stringify(jwt.Issuer)).toContain("https://cognito-idp.us-west-2.amazonaws.com/");
-    expect(jwt.Audience).toHaveLength(1);
-    expect(JSON.stringify(jwt.Audience)).toContain("Ref");
+  it("経路は利用者とチームの 18 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
+    const routes = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::ApiGatewayV2::Route");
+    const expected = routesData.filter((r) => SIGNIN_TEAM_OPERATIONS.includes(r.operation)).map((r) => `POST ${r.path}`);
+    expect(expected).toHaveLength(18);
+    expect(routes.map((r) => r.Properties?.RouteKey).sort()).toEqual([...expected].sort());
+    const fnId = apiFunction(built.template).id;
+    for (const route of routes) {
+      expect(route.Properties?.AuthorizationType).toBe("NONE");
+      expect(route.Properties?.AuthorizerId).toBeUndefined();
+      const integrationId = JSON.stringify(route.Properties?.Target).match(/"Ref":"([^"]+)"/)?.[1] ?? "";
+      expect(JSON.stringify(resources(built.template)[integrationId]?.Properties?.IntegrationUri)).toContain(fnId);
+    }
+    built.template.resourceCountIs("AWS::ApiGatewayV2::Authorizer", 0);
+    // 呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する（関数のリソースベースポリシーの上限）
+    const permissions = Object.values(resources(built.template)).filter(
+      (r) => r.Type === "AWS::Lambda::Permission" && JSON.stringify(r.Properties?.FunctionName).includes(fnId),
+    );
+    expect(permissions).toHaveLength(1);
   });
 
-  it("CORS は配信の頁の元だけ", () => {
+  it("CORS は配信の頁の元だけで、POST を許す", () => {
     const api = onlyResource(built.template, "AWS::ApiGatewayV2::Api");
     const cors = api.props.CorsConfiguration as { AllowOrigins: unknown[]; AllowMethods: string[]; ExposeHeaders: string[] };
     expect(cors.AllowOrigins).toHaveLength(1);
     expect(JSON.stringify(cors.AllowOrigins)).toContain("DomainName");
-    expect(cors.AllowMethods).toEqual(["PUT"]);
+    expect(cors.AllowMethods).toEqual(["POST"]);
     // 画面が API の時刻を読めるよう Date を公開する。Retry-After は #196 で足す
     expect(cors.ExposeHeaders).toEqual(["date"]);
   });
@@ -320,8 +457,8 @@ describe("AppStack（client_id なし）", () => {
     expect(attached).toEqual([]);
   });
 
-  it("利用者の表は PITR を持ち、表と画面の置き場はスタックを消しても残る", () => {
-    for (const name of ["acme-test-accounts", "acme-test-db-users"]) {
+  it("サービスの表は PITR を持ち、表と画面の置き場はスタックを消しても残る", () => {
+    for (const name of ["acme-test-accounts", "acme-test-db-users", "acme-test-db-teams", "acme-test-db-audit", "acme-test-db-idempotency"]) {
       const { resource } = tableNamed(built.template, name);
       expect(resource.Properties?.Replicas).toEqual([
         expect.objectContaining({ PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true } }),
@@ -400,12 +537,14 @@ describe("AppStack の秘密の器", () => {
       { ...PIPELINE_SETTINGS, pipeline: { repository: "example-org/other-app", branch: "release" } },
       INFRA_SETTINGS,
     ];
+    // 合成は api-fn の束ねを含み 1 回が重いため、設定ごとに 1 回だけ作る
+    const templates = variants.map((s) => build(s).template);
     for (const name of ["acme/test/google-oauth", "acme/test/progress-db-admin"]) {
-      const seen = variants.map((s) => {
-        const secret = secretNamed(build(s).template, name);
+      const seen = templates.map((template) => {
+        const secret = secretNamed(template, name);
         return JSON.stringify({ id: secret.id, props: secret.props });
       });
       expect(new Set(seen).size, name).toBe(1);
     }
-  });
+  }, 30_000);
 });

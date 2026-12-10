@@ -73,7 +73,7 @@ describe("枠と端末のデータ", () => {
       device: DEVICE_PARTS,
       offlineData: { open: async () => fake.view },
     };
-    const state = { kind: "ready" as const, self: { kind: "error" as const, reason: "unavailable" }, relogin: async () => {}, api: API };
+    const state = { kind: "ready" as const, self: { kind: "error" as const, reason: "unavailable" }, idps: ["google" as const], relogin: async () => {}, api: API };
     const outer = document.createElement("div");
     document.body.append(outer);
     const root = createRoot(outer);

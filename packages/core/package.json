@@ -13,6 +13,7 @@
     "./db": "./src/db.ts",
     "./conditional-write": "./src/conditional-write.ts",
     "./auth": "./src/auth/authenticate.ts",
+    "./auth/verify-login-link": "./src/auth/verify-login-link.ts",
     "./audit": "./src/audit.ts",
     "./authorize": "./src/authorize.ts",
     "./usage-limit": "./src/usage-limit.ts",

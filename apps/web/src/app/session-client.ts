@@ -1,0 +1,106 @@
+import { createOperationClient, httpTransport, type Transport } from "@nd-factory/contracts/client";
+import { createLogger } from "@nd-factory/core/log";
+
+// サインインの確定（sessions.create）と、起動が読む自分の利用者（users.get）を送り、成功を受け入れるかを照合する。
+// どちらも起動が持つ token でそのまま 1 回だけ送り、画面の送信の口（401 の共通の扱い）を通さない
+
+export type SessionResult = { kind: "ok"; userId: string } | { kind: "unauthorized" } | { kind: "error"; reason: string };
+
+/** 起動が読んだ自分の利用者。locale と time_zone は、画面の言語と時刻帯を決める自分の設定 */
+export type SelfResult =
+  | { kind: "ok"; user: { id: string; created_at: string; locale?: "ja" | "en"; time_zone?: string } }
+  | { kind: "unauthorized" }
+  | { kind: "error"; reason: string };
+
+type Failure = { kind: "unauthorized" } | { kind: "error"; reason: string };
+
+const log = createLogger({ request_id: "-", fn: "web", endpoint: "web" });
+
+// 状態コードを持つ呼び出しの口。401 は本文の形によらず unauthorized にするため、状態を呼び出しの口の外で控える
+// サインアウトの送信の口（signout.ts の call）も使う
+export function clientOf(apiUrl: string, token: string, fetchFn: typeof fetch) {
+  const seen = { status: 0 };
+  const http = httpTransport({ baseUrl: apiUrl.replace(/\/+$/, ""), fetch: fetchFn, token: async () => token });
+  const transport: Transport = async (op, items) => {
+    const response = await http(op, items);
+    seen.status = response.status;
+    return response;
+  };
+  return { client: createOperationClient(transport), seen };
+}
+
+// token・sub・メールアドレスは出さず、結果の種類と理由のコードだけを出す
+function failed(operation: string, status: number, reason: string): Failure {
+  log.warn("サインインの呼び出しが失敗した", { operation, status, reason });
+  return status === 401 ? { kind: "unauthorized" } : { kind: "error", reason };
+}
+
+type OneResult<Item> = { ok: true; item: Item } | { ok: false; status: number; reason: string };
+type OneCall<Item> = { ok: true; results: OneResult<Item>[] } | { ok: false; status: number; reason: string };
+
+// 1 回だけ送り、要求全体の失敗・最初の結果の失敗・送れなかったことを Failure へ変換し、成功は ok で結果の形へ移す
+async function callOnce<Item, R>(
+  apiUrl: string,
+  token: string,
+  fetchFn: typeof fetch,
+  operation: string,
+  send: (client: ReturnType<typeof clientOf>["client"]) => Promise<OneCall<Item>>,
+  ok: (item: Item) => R,
+): Promise<R | Failure> {
+  const { client, seen } = clientOf(apiUrl, token, fetchFn);
+  try {
+    const result = await send(client);
+    if (!result.ok) return failed(operation, seen.status, result.reason);
+    const first = result.results[0]!;
+    return first.ok ? ok(first.item) : failed(operation, first.status, first.reason);
+  } catch {
+    return failed(operation, 0, "network_error");
+  }
+}
+
+/** sessions.create を 1 回送る。同じ冪等キーで送り直せる */
+export async function createSession(apiUrl: string, token: string, idempotencyKey: string, fetchFn: typeof fetch): Promise<SessionResult> {
+  return callOnce(
+    apiUrl,
+    token,
+    fetchFn,
+    "sessions.create",
+    (client) => client.call("sessions.create", [{ idempotency_key: idempotencyKey }]),
+    (item): SessionResult => ({ kind: "ok", userId: item.user_id }),
+  );
+}
+
+export async function readSelf(apiUrl: string, token: string, fetchFn: typeof fetch): Promise<SelfResult> {
+  return callOnce(
+    apiUrl,
+    token,
+    fetchFn,
+    "users.get",
+    (client) => client.call("users.get", [{}]),
+    ({ user_id: id, created_at, locale, time_zone }): SelfResult => ({ kind: "ok", user: { id, created_at, locale, time_zone } }),
+  );
+}
+
+export type SigninCheck = {
+  // サインアウトか連携の解除の途中のフラグがあるか
+  flagged: boolean;
+  // このタブのメモリにある、サインインの戻りの記録のフィンガープリント
+  returnRecord: string | null;
+  // 送る（送った）token のフィンガープリント
+  sent: string;
+  // ログインのキャッシュのセッションのフィンガープリント。キャッシュが無ければ null
+  cache: string | null;
+};
+
+export type SigninAcceptance = { accept: true } | { accept: false; reason: "flagged" | "no_record" | "cache_mismatch" };
+
+/**
+ * サインインの成功を受け入れる照合（画面の文書の同じ名前の節）。サインインの錠を持って集めた値で、
+ * sessions.create を送る前と、成功を受けた後の 2 回当てる。キャッシュが無いことは失敗に数えない
+ */
+export function acceptSignin({ flagged, returnRecord, sent, cache }: SigninCheck): SigninAcceptance {
+  if (flagged) return { accept: false, reason: "flagged" };
+  if (returnRecord === null || returnRecord !== sent) return { accept: false, reason: "no_record" };
+  if (cache !== null && cache !== sent) return { accept: false, reason: "cache_mismatch" };
+  return { accept: true };
+}

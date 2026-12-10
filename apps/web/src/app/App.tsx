@@ -1,8 +1,9 @@
-import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { generatePath, RouterProvider, useParams } from "react-router";
-import { type I18n, I18nContext, useI18n } from "../i18n/context.ts";
-import { operationKey, reasonKey } from "../i18n/translate.ts";
+import { createI18n, type I18n, I18nContext, useI18n } from "../i18n/context.ts";
+import { type MessageKey, operationKey, reasonKey } from "../i18n/translate.ts";
 import { createClock, type Clock } from "@nd-factory/core/clock";
+import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { type ApiSender, sameSession } from "../offline/api-transport.ts";
 import { WITHDRAW } from "../offline/conversation.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
@@ -10,7 +11,8 @@ import { type RouteDef, type RouteId, routePath } from "../routes/route-table.ts
 import { createAppRouter } from "../routes/router.tsx";
 import { ApprovalDetailScreen } from "../screens/approval-detail.tsx";
 import { ApprovalsScreen } from "../screens/approvals.tsx";
-import { type LinkLogin, MeScreen, type SelfSource, type UnlinkCurrent } from "../screens/me.tsx";
+import type { Locale } from "../i18n/locales.ts";
+import { type DisplaySettings, type LinkLogin, MeScreen, type SelfSource, type UnlinkCurrent } from "../screens/me.tsx";
 import { OrganizerChatScreen } from "../screens/organizer-chat.tsx";
 import { OrganizersScreen } from "../screens/organizers.tsx";
 import { QuestionScreen } from "../screens/question.tsx";
@@ -21,12 +23,15 @@ import { SprintStartScreen } from "../screens/sprint-start.tsx";
 import { SprintsScreen } from "../screens/sprints.tsx";
 import type { CATALOG } from "../ui/catalog.ts";
 import { AppFrame, type FrameCounts } from "../ui/app-frame.tsx";
+import { Button } from "../ui/button.tsx";
+import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { OfflineBanner } from "../ui/offline-banner.tsx";
 import type { ApiSource, BootState } from "./boot.ts";
 import type { DEVICE_PARTS } from "./device.ts";
 import { type DeviceView, EMPTY_DEVICE } from "./device-view.ts";
+import { runSignout, runUnlinkCurrent, type SignoutNotice, type SignoutPort, type SignoutUi } from "./signout.ts";
 import {
   createScreenIo,
   type FrameState,
@@ -66,11 +71,17 @@ export type AppDeps = {
   screenAuth?: (state: ReadyState) => ScreenAuth;
   // 画面の時計。無ければ端末の時計
   clock?: Clock;
-  // R14 の利用者の表示の出所。read はルートごとのクライアントで users.get を読む（ダミー）。無ければ起動が読んだ fetchSelf の結果（本番。#4 まで）
+  // R14 の利用者の表示の出所。read はルートごとのクライアントで users.get を読む（ダミー）。無ければ起動が読んだ users.get の結果（本番）
   selfFrom?: "read";
-  // R14 のサインインの手段をつなぐ流れと、今のログインの外しの入口。無ければ画面は出さない（本番は #4 が入れる）
+  // R14 のサインインの手段をつなぐ流れと、今のログインの外しの入口（ダミー）。無ければ画面は出さない
   linkLogin?: LinkLogin;
   unlinkCurrent?: UnlinkCurrent;
+  // 本番のつなぐ入口を、起動が返した API の出所から作る。returned は起動が受けた連携の戻りの検索の値
+  linkLoginOf?: (api: ApiSource, returned?: string) => LinkLogin;
+  // ほかのタブがサインアウトを始めたら呼ぶ。返す関数で止める。無ければ（ダミー）見ない
+  signedOut?: { watch: (onSignedOut: () => void) => () => void };
+  // 自分の設定の言語を端末に残す口（条件 81）。無ければ（ダミー）残さない
+  saveLocale?: (locale: Locale) => void;
 };
 
 type ReadyState = Extract<BootState, { kind: "ready" }>;
@@ -84,6 +95,10 @@ function useOnline(connectivity: Connectivity): boolean {
 
 // ルーターは 1 度だけ作るので、後から開く端末のデータは文脈で渡す
 const DeviceContext = createContext<DeviceView | undefined>(undefined);
+// R14 が保存した言語と時刻帯を、画面全体へ反映する口
+const SettingsContext = createContext<((settings: DisplaySettings) => void) | undefined>(undefined);
+// R14 のつなぐ入口。起動が受けた連携の戻りは 1 度だけ使うので、ログインの間に 1 つだけ作る
+const LinkContext = createContext<LinkLogin | undefined>(undefined);
 
 const noSubscribe = () => () => {};
 const noSnapshot = () => EMPTY_DEVICE;
@@ -268,6 +283,15 @@ function ApprovalsRoute({ deps, state, frame, io, params }: ScreenProps) {
   return <ApprovalsScreen client={client} io={io} role={frame.role(null)} frame={frame} self={self} params={params} projects={projects} />;
 }
 
+// オーガナイザーの一覧（R2）。席を持つチームが 0 件のときに開くチームの作成（teams.create）は R2 の操作の表に無いので、
+// R9 の操作の表のクライアントも渡す（#4 の決定 10）
+function OrganizersRoute({ deps, state, frame, io, params }: ScreenProps) {
+  const [client] = useState(() => routeClientOf("R2", deps.sender(state.api)));
+  const [teamClient] = useState(() => routeClientOf("R9", deps.sender(state.api)));
+  const self = state.self.kind === "ok" ? state.self.user.id : null;
+  return <OrganizersScreen client={client} teamClient={teamClient} io={io} role={frame.role(null)} frame={frame} self={self} params={params} />;
+}
+
 // チーム。招待の受け入れの確定を、本人の所属だけを返す枠の操作（teams.list）で確かめる口も渡す
 function TeamRoute({ deps, state, frame, io, params }: ScreenProps) {
   const [client] = useState(() => routeClientOf("R9", deps.sender(state.api)));
@@ -276,27 +300,38 @@ function TeamRoute({ deps, state, frame, io, params }: ScreenProps) {
   return <TeamScreen client={client} io={io} role={frame.role(null)} frame={frame} self={self} params={params} frameClient={frameClient} />;
 }
 
-// 自分の設定。利用者の表示の出所と、つなぐ流れ・今のログインの外しの入口を起動の組み立てから渡す
-function MeRoute({ deps, state, frame, io, params }: ScreenProps) {
+// 自分の設定。利用者の表示の出所と、つなぐ流れ・今のログインの外しの入口を起動の組み立てから渡す。
+// 本番は、今のログインの外しとサインアウトを、起動が渡したサインアウトの部品で行う
+function MeRoute({ deps, state, frame, io, params, online }: ScreenProps) {
   const [client] = useState(() => routeClientOf("R14", deps.sender(state.api)));
+  const entry = useContext(SignoutContext);
+  const linkLogin = useContext(LinkContext);
+  const onSettings = useContext(SettingsContext);
   const self: SelfSource = deps.selfFrom === "read" ? { kind: "read" } : { kind: "boot", self: state.self };
   return (
-    <MeScreen
-      client={client}
-      io={io}
-      role={frame.role(null)}
-      frame={frame}
-      self={self}
-      params={params}
-      linkLogin={deps.linkLogin}
-      unlinkCurrent={deps.unlinkCurrent}
-    />
+    <>
+      <MeScreen
+        client={client}
+        io={io}
+        role={frame.role(null)}
+        frame={frame}
+        self={self}
+        params={params}
+        idps={state.idps}
+        linkLogin={linkLogin}
+        unlinkCurrent={entry?.unlinkCurrent ?? deps.unlinkCurrent}
+        onSettings={onSettings}
+        // 本番の 2 つの入口は、途中の状態の保存先を自分で持つ
+        ownStorage={entry !== null}
+      />
+      {entry === null ? null : <SignoutAction entry={entry} online={online} />}
+    </>
   );
 }
 
 /** ルートごとの機能の画面。R1 のほかの 15 本のルートをすべて持つ（R1 は枠の外のサインインの画面） @internal */
 export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) => ReactNode>> = {
-  R2: routed("R2", OrganizersScreen),
+  R2: (p) => <OrganizersRoute {...p} />,
   R3: routed("R3", SprintsScreen),
   R4: routed("R4", SprintStartScreen),
   R5: routed("R5", SprintDetailScreen),
@@ -337,7 +372,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const params = useParams();
   const frame = frameStateOf(useContext(FrameSourceContext), route.id, params);
   const io = useScreenIo(deps, state);
-  if (route.id === "R1") return <SigninScreen offline={!online} onSignin={() => void state.relogin()} />;
+  if (route.id === "R1") return <SigninScreen idps={state.idps} offline={!online} onSignin={(idp) => void state.relogin(idp)} />;
   const Body = SCREENS[route.id];
   return (
     <AppFrame current={route.nav} places={frame.places} counts={frame.counts} sprintsPath={frame.sprintsPath} banner={<Banner online={online} />}>
@@ -358,6 +393,7 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   );
   const frameSource = useFrameData(frameClient, routeId === "R1", online);
   const [device, setDevice] = useState<DeviceView>();
+  const [linkLogin] = useState(() => deps.linkLogin ?? deps.linkLoginOf?.(state.api, state.linkReturn));
   const offlineData = deps.offlineData;
   useEffect(() => {
     if (offlineData === undefined) return;
@@ -380,15 +416,155 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   return (
     <DeviceContext value={device}>
       <FrameSourceContext value={frameSource}>
-        <RouterProvider router={router} />
+        <LinkContext value={linkLogin}>
+          <RouterProvider router={router} />
+        </LinkContext>
       </FrameSourceContext>
     </DeviceContext>
   );
 }
 
+// ---- サインアウトと、今のログインの連携の解除 ----
+
+// 手順の進みの表示。leaving はサインアウトの段を打ち始めた（利用者のデータを画面から外す）
+type SignoutView = {
+  message: MessageKey | null;
+  retry: (() => Promise<void>) | null;
+  leaving: boolean;
+  notices: readonly SignoutNotice[] | null;
+  kept: readonly MessageKey[] | null;
+};
+
+const IDLE: SignoutView = { message: null, retry: null, leaving: false, notices: null, kept: null };
+
+// 手順の進みと完了を、画面の表示へつなぐ
+function signoutUiOf(set: (update: (view: SignoutView) => SignoutView) => void, reload: () => void): SignoutUi {
+  return {
+    show: (message) => set((v) => ({ ...v, message, retry: null, leaving: v.leaving || message === "signout.running" })),
+    stuck: (retry) => set((v) => ({ ...v, retry })),
+    completed: (notices) => set(() => ({ ...IDLE, notices })),
+    // ほかのタブが先に進めた。読み直して端末の今の状態（フラグ・キャッシュ）に従う
+    superseded: reload,
+  };
+}
+
+/** R14 の今のログインの外しの入口。サインインのまま止まったら、手順の途中に出した文を消す @internal */
+export function unlinkCurrentOf(port: SignoutPort, ui: SignoutUi, clear: () => void, clock: Clock): UnlinkCurrent {
+  return async (login) => {
+    const item = { idp: login.idp, subject: login.subject, bound_auth_time: login.bound_auth_time, idempotency_key: newIdempotencyKey(clock) };
+    const result = await runUnlinkCurrent({ ...port, confirmedDiscards: [], ...ui }, item);
+    if (result.kind === "kept" || result.kind === "unavailable") clear();
+    return result;
+  };
+}
+
+type SignoutEntry = { begin: (discards: string[]) => void; discardable: () => Promise<string[]>; unlinkCurrent: UnlinkCurrent };
+
+const SignoutContext = createContext<SignoutEntry | null>(null);
+
+// R14 のサインアウト。確認のダイアログに、捨てる送っていない操作の数を出す
+function SignoutAction({ entry, online }: { entry: SignoutEntry; online: boolean }) {
+  const { t } = useI18n();
+  const [discards, setDiscards] = useState<string[] | null>(null);
+  const open = () => void entry.discardable().then(setDiscards, () => setDiscards([]));
+  return (
+    <section data-part="signout">
+      <Button needsConnection={!online} onClick={open}>
+        {t("signout.action")}
+      </Button>
+      <ConfirmDialog
+        open={discards !== null}
+        title={t("signout.confirmTitle")}
+        body={t("signout.confirmBody", { count: discards?.length ?? 0 })}
+        confirmLabel={t("signout.action")}
+        onConfirm={() => {
+          if (discards !== null) entry.begin(discards);
+          setDiscards(null);
+        }}
+        onClose={() => setDiscards(null)}
+      />
+    </section>
+  );
+}
+
+function SignoutStatus({ view, reload }: { view: SignoutView; reload: () => void }) {
+  const { t } = useI18n();
+  const { retry } = view;
+  return (
+    <section data-state="signing_out" role="status">
+      <p>{t(view.message ?? "signout.running")}</p>
+      {retry !== null ? <Button onClick={() => void retry()}>{t("common.retry")}</Button> : null}
+      {retry === null && view.message === "signout.failed" ? <Button onClick={reload}>{t("common.retry")}</Button> : null}
+    </section>
+  );
+}
+
+// サインアウトを終えた後のサインインの画面。完了の告知と、IdP の側のサインアウトの案内を出す
+function SignedOut({ notices, idps, onSignin, online }: { notices: readonly SignoutNotice[]; idps: ReadyState["idps"]; onSignin: (idp: ReadyState["idps"][number]) => void; online: boolean }) {
+  const { t } = useI18n();
+  return (
+    <>
+      {notices.map((n) => (
+        <p key={n.key} role="alert" data-part="signout-notice">
+          {t(n.key, n.reason === undefined ? {} : { reason: t(n.reason) })}
+        </p>
+      ))}
+      <p className="nd-note">{t("signout.idpHint")}</p>
+      <SigninScreen idps={idps} offline={!online} onSignin={onSignin} />
+    </>
+  );
+}
+
 function Content({ deps, state }: { deps: AppDeps; state: BootState }) {
   const online = useOnline(deps.connectivity);
-  const { t } = deps.i18n;
+  const { t } = useI18n();
+  const [view, setView] = useState<SignoutView>(IDLE);
+  const [ended, setEnded] = useState(false);
+  const started = useRef(false);
+  const ui = useMemo(() => signoutUiOf(setView, deps.reload), [deps.reload]);
+  const port = state.kind === "signing_out" ? state.port : state.kind === "ready" ? state.signout : undefined;
+  const begin = useCallback(
+    (discards: string[]) => {
+      if (port === undefined || started.current) return;
+      started.current = true;
+      void runSignout({ ...port, confirmedDiscards: discards, ...ui }).then((result) => {
+        if (result?.kind === "kept") setView({ ...IDLE, kept: result.messages });
+      });
+    },
+    [port, ui],
+  );
+  // 起動のときの再開と、専用の戻り先（/signed-out）
+  useEffect(() => {
+    if (state.kind === "signing_out") begin([]);
+  }, [state.kind, begin]);
+  useEffect(() => deps.signedOut?.watch(() => setEnded(true)), [deps.signedOut]);
+  const entry = useMemo(
+    (): SignoutEntry | null =>
+      port === undefined
+        ? null
+        : { begin, discardable: port.discardable, unlinkCurrent: unlinkCurrentOf(port, ui, () => setView((v) => (v.leaving ? v : IDLE)), deps.clock ?? createClock()) },
+    [port, begin, ui, deps.clock],
+  );
+
+  if (view.notices !== null && (state.kind === "signing_out" || state.kind === "ready")) {
+    const onSignin = state.kind === "signing_out" ? state.signin : state.relogin;
+    return <SignedOut notices={view.notices} idps={state.idps} onSignin={(idp) => void onSignin(idp)} online={online} />;
+  }
+  if (view.kept !== null) {
+    return (
+      <section data-state="unlink_kept">
+        {view.kept.map((key) => (
+          <p key={key} role="status">
+            {t(key)}
+          </p>
+        ))}
+        <Button onClick={deps.reload}>{t("signout.continue")}</Button>
+      </section>
+    );
+  }
+  if (view.leaving || state.kind === "signing_out") return <SignoutStatus view={view} reload={deps.reload} />;
+  // ほかのタブがサインアウトを始めた。利用者のデータを画面から外す
+  if (ended && state.kind === "ready") return <p data-state="signed_out_elsewhere">{t("signout.ended")}</p>;
   switch (state.kind) {
     case "config_unavailable":
       return <ErrorNotice code="config_unavailable" onRetry={deps.reload} />;
@@ -397,31 +573,72 @@ function Content({ deps, state }: { deps: AppDeps; state: BootState }) {
     case "signin":
       return (
         <>
-          <p role="status">{t("boot.redirecting")}</p>
-          <SigninScreen offline={!online} onSignin={() => void state.signin()} />
+          {state.failed ? <p role="alert">{t("signin.failed")}</p> : null}
+          <SigninScreen idps={state.idps} offline={!online} onSignin={(idp) => void state.signin(idp)} />
         </>
       );
+    case "restore_unavailable":
+      return <ErrorNotice code="unavailable" onRetry={deps.reload} />;
     case "returning": {
       const { retry } = state;
       if (state.error === undefined) return <p data-state="returning">{t("boot.returning")}</p>;
       return <ErrorNotice code={state.error} onRetry={retry && (() => void retry())} />;
     }
     case "ready":
-      // 送り直した後の 401 は、画面を出さずにサインインのやり直しを待つ
-      if (state.self.kind === "unauthorized") {
-        return <ErrorNotice code="unauthorized" onRetry={() => void state.relogin()} />;
-      }
-      return <Ready deps={deps} state={state} />;
+      return (
+        <SignoutContext value={entry}>
+          {view.message === null ? null : (
+            <p className="nd-note" role="status">
+              {t(view.message)}
+            </p>
+          )}
+          <Ready deps={deps} state={state} />
+        </SignoutContext>
+      );
   }
 }
 
+// 画面の言語と時刻帯は、自分の設定を先にし、無ければブラウザーの値にする（画面の文書の「言語の決め方」）。
+// ブラウザーが知らない時刻帯の名前は使わない
+function withSettings(base: I18n, locale: DisplaySettings["locale"] | undefined, timeZone: string | undefined): I18n {
+  const known = (zone: string) => {
+    try {
+      new Intl.DateTimeFormat("en", { timeZone: zone });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  return createI18n(locale ?? base.locale, timeZone !== undefined && known(timeZone) ? timeZone : base.timeZone, base.now);
+}
+
 export function App({ deps, state }: { deps: AppDeps; state: BootState }) {
+  const [i18n, setI18n] = useState(() => {
+    // ダミーの利用者は見本の値なので、起動の時点ではブラウザーの言語と時刻帯のままにする
+    if (deps.selfFrom === "read" || state.kind !== "ready" || state.self.kind !== "ok") return deps.i18n;
+    return withSettings(deps.i18n, state.self.user.locale, state.self.user.time_zone);
+  });
+  // 自分の設定の言語が決まったら端末に残す（起動で読んだ設定と、R14 で保存した設定）。ブラウザーの言語は残さない
+  const ownLocale = deps.selfFrom === "read" || state.kind !== "ready" || state.self.kind !== "ok" ? undefined : state.self.user.locale;
+  const { saveLocale } = deps;
   useEffect(() => {
-    document.documentElement.lang = deps.i18n.locale;
-  }, [deps.i18n.locale]);
+    if (ownLocale !== undefined) saveLocale?.(ownLocale);
+  }, [ownLocale, saveLocale]);
+  const apply = useCallback(
+    ({ locale, timeZone }: DisplaySettings) => {
+      saveLocale?.(locale);
+      setI18n((now) => withSettings(now, locale, timeZone));
+    },
+    [saveLocale],
+  );
+  useEffect(() => {
+    document.documentElement.lang = i18n.locale;
+  }, [i18n.locale]);
   return (
-    <I18nContext value={deps.i18n}>
-      <Content deps={deps} state={state} />
+    <I18nContext value={i18n}>
+      <SettingsContext value={apply}>
+        <Content deps={deps} state={state} />
+      </SettingsContext>
     </I18nContext>
   );
 }

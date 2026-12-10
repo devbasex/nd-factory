@@ -33,7 +33,7 @@ describe("保存から返すかの判定", () => {
   it("サインアウトの戻り・API・一覧に無い URL・書き込みはネットワークへ渡す", () => {
     expect(classify("/signed-out", { mode: "navigate" })).toBe("network");
     expect(classify("/v1/projects/list", { origin: "https://api.example.invalid" })).toBe("network");
-    expect(classify("/v1/users", { origin: "https://api.example.invalid", mode: "navigate" })).toBe("network");
+    expect(classify("/v1/users/get", { origin: "https://api.example.invalid", mode: "navigate" })).toBe("network");
     expect(classify("/assets/other.js")).toBe("network");
     expect(classify("/assets/index-abc.js", { method: "PUT" })).toBe("network");
   });

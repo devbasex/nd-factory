@@ -697,7 +697,7 @@ describe("buildDummy", () => {
   });
 
   it("形の未定は null", () => {
-    expect(buildDummy(OPERATIONS[0])).toBeNull();
+    expect(buildDummy(OPERATIONS.find((op) => isPending(op.item) || isPending(op.result))!)).toBeNull();
   });
 
   it("要素だけが未定でも null（buildPending と同じく形の未定に数える）", () => {

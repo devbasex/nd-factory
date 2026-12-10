@@ -49,6 +49,9 @@ const BUCKET_OBJECTS = { "Fn::Join": ["", [BUCKET_ARN, "/*"]] };
 const ORIGIN_ID = "acmetestappWebDistributionOrigin13759A72B";
 const CACHING_OPTIMIZED = "658327ea-f89d-4fab-a63d-7e88639e58f6";
 const WEB_ROOT = { "Fn::Join": ["", ["https://", { "Fn::GetAtt": ["WebDistribution59C46482", "DomainName"] }, "/"]] };
+const WEB_LINK_RETURN = {
+  "Fn::Join": ["", ["https://", { "Fn::GetAtt": ["WebDistribution59C46482", "DomainName"] }, "/me/logins/return"]],
+};
 const WEB_ORIGIN = { "Fn::Join": ["", ["https://", { "Fn::GetAtt": ["WebDistribution59C46482", "DomainName"] }]] };
 
 const BUCKET = {
@@ -197,10 +200,11 @@ function describeWeb(title: string, settings: () => Settings): void {
       ]);
     });
 
-    it("配信の資源は経路の Lambda の後、ログインの資源の前に並ぶ", () => {
+    it("配信の資源は古い利用者の表の後、ログインの資源の前に並ぶ", () => {
       const ids = Object.keys(b.resources);
       const at = (id: string) => ids.indexOf(id);
-      expect(at("UsersFunction1976AE51")).toBeLessThan(at("WebBucket12880F5B"));
+      expect(at("UsersTable9725E9C8")).toBeGreaterThanOrEqual(0);
+      expect(at("UsersTable9725E9C8")).toBeLessThan(at("WebBucket12880F5B"));
       expect(at("WebDistribution59C46482")).toBeLessThan(at("GoogleOAuthSecret963EF6DE"));
       expect(at("WebDistribution59C46482")).toBe(at("WebBucket12880F5B") + 4);
     });
@@ -233,9 +237,9 @@ function describeWeb(title: string, settings: () => Settings): void {
       expect(props.Prune).toBe(false);
     });
 
-    it("アプリのクライアントの戻り先とログアウト先、出力の WebUrl は配信の頁の根", () => {
+    it("アプリのクライアントの戻り先は配信の頁の根とログインをつなぐ戻り先、ログアウト先と出力の WebUrl は配信の頁の根", () => {
       const client = b.resources.UserPoolWebClient4C9370B0!.Properties!;
-      expect(client.CallbackURLs).toEqual([WEB_ROOT]);
+      expect(client.CallbackURLs).toEqual([WEB_ROOT, WEB_LINK_RETURN]);
       expect(client.LogoutURLs).toEqual([WEB_ROOT]);
       expect((b.template.Outputs as Record<string, unknown>).WebUrl).toEqual({ Value: WEB_ROOT });
     });
