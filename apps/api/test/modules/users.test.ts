@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
+import { operationByName } from "@nd-factory/contracts/operations";
 import { readRow, writeRow } from "@nd-factory/contracts/row-codec";
 import { itemFingerprintOf } from "@nd-factory/contracts/request-body";
 import { cognitoSubjectCodec, loginCodec, loginDeleteCodec, loginLinkCodec, sessionRevocationCodec, userCodec, type LoginDeleteRow } from "@nd-factory/contracts/rows/users";
@@ -8,6 +10,7 @@ import {
   SESSION_DELETE_EXPIRED_GRACE_MS,
   SESSION_REVOKED_KEEP_MS,
   type AuthDeps,
+  type AuthSetup,
   type CognitoAdmin,
   type CognitoAdminUser,
   type CognitoLogin,
@@ -16,18 +19,21 @@ import {
 import type { LinkExpectation, LinkVerdict } from "@nd-factory/core/auth/verify-login-link";
 import { createClock } from "@nd-factory/core/clock";
 import { writeAtomically, type TransactItem } from "@nd-factory/core/conditional-write";
-import type { HandlerContext } from "@nd-factory/core/dispatch";
+import type { Db } from "@nd-factory/core/db";
+import { dispatch, type DispatchDeps, type DispatchResult, type Handler, type HandlerContext, type RequesterVerdict } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
-import { LOGIN_DELETE_LEASE_MS } from "@nd-factory/core/idempotency";
+import { IDEMPOTENCY_LEASE_MS, LOGIN_DELETE_LEASE_MS } from "@nd-factory/core/idempotency";
+import { createLogger } from "@nd-factory/core/log";
 import { describe, expect, it, vi } from "vitest";
+import { fakeScope } from "../../../../packages/core/test/fakes/scope.ts";
 import { fakeTable, type FakeTable } from "../../../../packages/core/test/fakes/table.ts";
-import type { UserModuleConfig, UserModuleDeps } from "../../src/modules/users/index.ts";
+import { createUserHandlers, type UserModuleConfig, type UserModuleDeps } from "../../src/modules/users/index.ts";
 import { createAuthReaders } from "../../src/modules/users/readers.ts";
 import { loginLinksCreateHandler, loginsCreateHandler, LOGIN_LINK_TTL_MS } from "../../src/modules/users/link.ts";
 import { usersGetHandler, usersUpdateHandler } from "../../src/modules/users/profile.ts";
 import { sessionsCreateHandler, sessionsDeleteHandler } from "../../src/modules/users/sessions.ts";
 import { load } from "../../src/modules/users/load.ts";
-import { deleteCognitoUser, planUnlink } from "../../src/modules/users/unlink.ts";
+import { deleteCognitoUser, loginsDeleteHandler, planUnlink } from "../../src/modules/users/unlink.ts";
 import { buildFirstSignin, buildLink, buildRelink, buildReservation, buildUnlink, type Loaded, type RelinkRead, type UnlinkRead } from "../../src/modules/users/writes.ts";
 
 // DynamoDB と Cognito には触れない。表は偽の表（トランザクションは全件の条件を照らしてから書く）、Cognito は差し替えた偽物
@@ -1389,6 +1395,541 @@ describe("連携の解除の組み立てと判定", () => {
         },
       });
       await expect(deleteCognitoUser(admin, GH.username, GH.cognitoSub)).rejects.toThrow("internal");
+    });
+  });
+  describe("loginsDeleteHandler（dispatch を通す。条件 14〜18・56〜66・68）", () => {
+    const T0 = NOW;
+    const K1 = "0193a1b2-0000-7000-8000-0000000000a1";
+    const K2 = "0193a1b2-0000-7000-8000-0000000000a2";
+    const K3 = "0193a1b2-0000-7000-8000-0000000000a3";
+    const GOOGLE = { idp: "google", subject: "acme-google-1", username: "google_acme-sub-a", sub: "acme-sub-a" } as const;
+    const SIGNED_MAX_MS = API_FUNCTION_TIMING.signedRequestMaxAgeSeconds * 1000;
+    const PROCESSING_MS = API_FUNCTION_TIMING.processingMarginSeconds * 1000;
+    const SKEW_MS = API_FUNCTION_TIMING.clockSkewMarginSeconds * 1000;
+    const FUNCTION_MS = API_FUNCTION_TIMING.functionTimeoutSeconds * 1000;
+    const ghItem = (key: string, over: Record<string, unknown> = {}) => ({ idp: "github", subject: GH.subject, bound_auth_time: GH_ISO, idempotency_key: key, ...over });
+    const googleItem = (key: string) => ({ idp: "google", subject: GOOGLE.subject, bound_auth_time: AUTH_ISO, idempotency_key: key });
+    const success = { ok: true, item: { idp: "github", subject: GH.subject } };
+    const refused = (status: number, reason: string) => ({ ok: false, status, reason });
+    const unavailable = { kind: "problem", status: 503, reason: "unavailable" };
+    const notFound = () => Object.assign(new Error("not found"), { name: "UserNotFoundException" });
+
+    // 実行ごとの擬似の時計の針（実行の時計はこの値だけを読む）
+    type Run = { ms: number };
+    type Name = "globalSignOut" | "deleteUser";
+
+    // 擬似の利用者プールと網。署名した時刻から 5 分を過ぎて届いた要求は拒む。止めた要求は、テストが届ける時刻を決めて放す
+    function fakePool(users: Record<string, string>) {
+      const subs = new Map(Object.entries(users));
+      const signedOut = new Set<string>();
+      const calls: string[] = [];
+      const holds: { name: Name; signedAt: number | null }[] = [];
+      const failures: { name: Name; error: Error }[] = [];
+      const afterApply = new Map<Name, () => void>();
+      const stuck: { name: Name; username: string; signedAt: number; deliver: (at: number) => "applied" | "rejected"; timeout: () => void }[] = [];
+
+      function apply(name: Name, username: string): void {
+        calls.push(`${name}:${username}`);
+        const sub = subs.get(username);
+        if (sub === undefined) throw notFound();
+        if (name === "globalSignOut") signedOut.add(sub);
+        else subs.delete(username);
+        afterApply.get(name)?.();
+      }
+
+      function admin(run: Run): CognitoAdmin {
+        async function send(name: Name, username: string): Promise<void> {
+          const failure = failures.findIndex((f) => f.name === name);
+          if (failure >= 0) {
+            calls.push(`${name}:${username}`);
+            throw failures.splice(failure, 1)[0]?.error;
+          }
+          const hold = holds.findIndex((h) => h.name === name);
+          if (hold < 0) return apply(name, username);
+          const signedAt = holds.splice(hold, 1)[0]?.signedAt ?? run.ms;
+          await new Promise<void>((resolve, reject) => {
+            let pending = true;
+            const settle = (error?: unknown): void => {
+              if (!pending) return;
+              pending = false;
+              if (error === undefined) resolve();
+              else reject(error);
+            };
+            stuck.push({
+              name,
+              username,
+              signedAt,
+              deliver(at) {
+                if (at - signedAt > SIGNED_MAX_MS) {
+                  settle(Object.assign(new Error("signature expired"), { name: "InvalidSignatureException" }));
+                  return "rejected";
+                }
+                try {
+                  apply(name, username);
+                  settle();
+                } catch (e) {
+                  settle(e);
+                }
+                return "applied";
+              },
+              timeout: () => settle(Object.assign(new Error("timeout"), { name: "TimeoutError" })),
+            });
+          });
+        }
+        return {
+          async getUser(username) {
+            calls.push(`getUser:${username}`);
+            const sub = subs.get(username);
+            return sub === undefined ? null : { sub, identities: [], email: null, emailVerified: false };
+          },
+          globalSignOut: (username) => send("globalSignOut", username),
+          deleteUser: (username) => send("deleteUser", username),
+        };
+      }
+
+      return {
+        admin,
+        subs,
+        signedOut,
+        calls,
+        stuck,
+        hold: (name: Name, signedAt: number | null = null) => holds.push({ name, signedAt }),
+        failOnce: (name: Name, error: Error) => failures.push({ name, error }),
+        onApply: (name: Name, run: () => void) => afterApply.set(name, run),
+        recreate: (username: string, sub: string) => subs.set(username, sub),
+      };
+    }
+
+    async function world() {
+      const { table, userId } = await twoLogins();
+      const pool = fakePool({ [GH.username]: GH.cognitoSub, [GOOGLE.username]: GOOGLE.sub });
+      return { table, userId, pool };
+    }
+    type World = Awaited<ReturnType<typeof world>>;
+
+    const authSetup: AuthSetup = {
+      cognito: async () => {
+        throw new Error("呼ばれない");
+      },
+      signingKey: null,
+      webhookSecret: null,
+      clock,
+      readers: {
+        userOfSubject: async () => null,
+        sessionRevocation: async () => null,
+        cognitoIdentity: async () => null,
+        delegation: async () => null,
+        machine: async () => null,
+        lane: async () => null,
+      },
+    };
+
+    // 実行ごとの時計・Cognito の網を持つ dispatch への入口（人の主体はサインインしている Google のセッション）
+    function harness(w: World, run: Run, over: { db?: Db; wrap?: (inner: Handler) => Handler } = {}) {
+      const runClock = createClock(() => run.ms);
+      const moduleDeps: UserModuleDeps = { cognito: w.pool.admin(run), clock: runClock, config: CONFIG, link: noLink };
+      const inner = createUserHandlers(moduleDeps)["logins.delete"];
+      const op = operationByName("logins.delete");
+      if (op === undefined) throw new Error("logins.delete が操作の表に無い");
+      const dispatchDeps: DispatchDeps = {
+        operations: [op],
+        handlers: { "logins.delete": over.wrap?.(inner) ?? inner },
+        scope: fakeScope(w.table),
+        auth: authSetup,
+        db: over.db ?? w.table.db,
+        clock: runClock,
+        log: createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, () => undefined),
+      };
+      return (item: unknown): Promise<DispatchResult> =>
+        dispatch({ endpoint: "user", channel: "screen", operation: "logins.delete", token: null, principal: humanOf(w.userId), items: [item], requestId: "req-1", remainingMs: () => 10_000 }, dispatchDeps);
+    }
+    const first = async (promise: Promise<DispatchResult>) => {
+      const result = await promise;
+      return result.kind === "items" ? result.items[0] : result;
+    };
+
+    // フィンガープリントの計算が非同期の暗号を使うため、待つ回数ではなく条件を待つ
+    const until = (done: () => boolean): Promise<void> => vi.waitFor(() => expect(done()).toBe(true), { timeout: 5_000, interval: 1 });
+
+    // 要求 1 が予約を取り、Cognito の呼び出し name を網に止められた状態から始める
+    async function stuckAt(name: Name, over: { key?: string; signedAt?: number; run?: Run } = {}) {
+      const w = await world();
+      w.pool.hold(name, over.signedAt ?? null);
+      const done = harness(w, over.run ?? { ms: T0 })(ghItem(over.key ?? K1));
+      await until(() => w.pool.stuck.length === 1);
+      const held = w.pool.stuck[0];
+      if (held === undefined) throw new Error("止めた呼び出しが無い");
+      return { w, done, held };
+    }
+
+    const reservationOf = (w: World) => w.table.row("users", deleteKey(w.userId));
+    const ghLoginOf = (w: World) => w.table.row("users", ghLoginKey(w.userId));
+    const idempotencyStateOf = (w: World, key: string) => w.table.rows("idempotency").find((r) => r["key"] === key)?.["state"];
+    const cognitoCalls = (w: World) => [...w.pool.calls];
+
+    it("成功: 3 行と予約の行が消え login_count が 1 減り、Cognito を読み・サインアウトさせ・消す順に 1 回ずつ呼ぶ（条件 14）", async () => {
+      const w = await world();
+      expect(await first(harness(w, { ms: T0 })(ghItem(K1)))).toEqual(success);
+      expect(ghLoginOf(w)).toBeUndefined();
+      expect(w.table.row("users", ghSubjectKey)).toBeUndefined();
+      expect(w.table.row("users", bindingKey(GH.cognitoSub))).toBeUndefined();
+      expect(reservationOf(w)).toBeUndefined();
+      expect(w.table.row("users", userKeyOf(w.userId))).toMatchObject({ login_count: 1 });
+      expect(w.pool.calls).toEqual([`getUser:${GH.username}`, `globalSignOut:${GH.username}`, `deleteUser:${GH.username}`]);
+      expect(w.pool.signedOut.has(GH.cognitoSub)).toBe(true);
+      expect(w.pool.subs.has(GH.username)).toBe(false);
+    });
+
+    it("要求を送ったセッション自身のログインの連携を解除すると確定し、次の要求は 401 session_ended になる（条件 14・68）", async () => {
+      const w = await world();
+      expect(await first(harness(w, { ms: T0 })(googleItem(K1)))).toEqual({ ok: true, item: { idp: "google", subject: GOOGLE.subject } });
+      expect(w.table.row("users", bindingKey(GOOGLE.sub))).toBeUndefined();
+      const authDeps: AuthDeps = {
+        ...authSetup,
+        cognito: async () => ({ ok: true, value: { sub: GOOGLE.sub, username: GOOGLE.username, authTime: AUTH_SEC, originJti: "acme-jti-a" } }),
+        readers: { ...createAuthReaders(w.table.db, { ...noCognito, getUser: async () => null }, IDPS), delegation: async () => null, machine: async () => null, lane: async () => null },
+        db: w.table.db,
+        seatsOf: async () => [],
+      };
+      expect(await authenticate({ endpoint: "user", operation: "users.get", token: "aaa.bbb.ccc" }, authDeps)).toEqual({ ok: false, reason: "session_ended" });
+    });
+
+    it("最後の 1 つのログイン（login_count が 1）は 409 last_login で、予約を取らず Cognito を呼ばず何も変えない（条件 15・68）", async () => {
+      const w = await world();
+      patch(w.table, userKeyOf(w.userId), { login_count: 1 });
+      const before = w.table.rows("users");
+      expect(await first(harness(w, { ms: T0 })(ghItem(K1)))).toEqual(refused(409, "last_login"));
+      expect(cognitoCalls(w)).toEqual([]);
+      expect(reservationOf(w)).toBeUndefined();
+      expect(w.table.rows("users")).toEqual(before);
+    });
+
+    it("並んだ別々のログインの連携の解除は、予約を取った片方だけが Cognito を呼んで確定し、もう片方は予約の読みが古くても Cognito を呼ばず 409 login_delete_in_progress（条件 15）", async () => {
+      const w = await world();
+      w.pool.hold("globalSignOut");
+      const a = harness(w, { ms: T0 })(ghItem(K1));
+      await until(() => w.pool.stuck.length === 1);
+      // 後の要求は、予約を取る前の読み（予約の行が無い）で進み、予約の件が外れる
+      const real = w.table.db.get;
+      const stale: Db = { ...w.table.db, get: async (table, key, consistent) => (key.sk === "LOGIN_DELETE" ? null : real(table, key, consistent)) };
+      expect(await first(harness(w, { ms: T0 }, { db: stale })(googleItem(K2)))).toEqual(refused(409, "login_delete_in_progress"));
+      // 止めたサインアウトは網に届くまで数えない。後の要求は何も呼んでいない
+      expect(cognitoCalls(w)).toEqual([`getUser:${GH.username}`]);
+
+      w.pool.stuck[0]?.deliver(T0);
+      expect(await first(a)).toEqual(success);
+      expect(w.pool.calls.filter((c) => c.startsWith("getUser"))).toHaveLength(1);
+      expect(w.pool.calls.filter((c) => c.startsWith("deleteUser"))).toHaveLength(1);
+      expect(w.table.row("users", userKeyOf(w.userId))).toMatchObject({ login_count: 1 });
+      // 最後に残る 1 つの Cognito の利用者は残る
+      expect(w.pool.subs.size).toBe(1);
+      expect(w.pool.subs.get(GOOGLE.username)).toBe(GOOGLE.sub);
+    });
+
+    describe("書く前の照合（条件 16）", () => {
+      it("画面が読んだ後に結び直されたログイン（bound_auth_time が違う）は 409 version_mismatch", async () => {
+        const w = await world();
+        expect(await first(harness(w, { ms: T0 })(ghItem(K1, { bound_auth_time: AUTH_ISO })))).toEqual(refused(409, "version_mismatch"));
+        expect(cognitoCalls(w)).toEqual([]);
+        expect(reservationOf(w)).toBeUndefined();
+      });
+
+      it.each([
+        ["対応の行が無い", (w: World) => w.table.remove("users", bindingKey(GH.cognitoSub))],
+        ["対応の行が別の利用者のもの", (w: World) => patch(w.table, bindingKey(GH.cognitoSub), { user_id: "usr_01890a5d-ac96-774b-bcce-000000000099" })],
+      ])("%s → 409 state_mismatch", async (_name, tamper) => {
+        const w = await world();
+        tamper(w);
+        expect(await first(harness(w, { ms: T0 })(ghItem(K1)))).toEqual(refused(409, "state_mismatch"));
+        expect(cognitoCalls(w)).toEqual([]);
+        expect(reservationOf(w)).toBeUndefined();
+      });
+
+      it("ログインの組の行が無ければ 404 not_found（解除の確定の後に届いた遅れた要求。Cognito を呼ばない）", async () => {
+        const w = await world();
+        w.table.remove("users", ghLoginKey(w.userId));
+        expect(await first(harness(w, { ms: T0 })(ghItem(K1)))).toEqual(refused(404, "not_found"));
+        expect(cognitoCalls(w)).toEqual([]);
+      });
+    });
+
+    describe("予約を取る件の外れの理由（checkRequester の結果の対応表）", () => {
+      async function withVerdict(verdict: RequesterVerdict) {
+        const w = await world();
+        const handler = loginsDeleteHandler({ cognito: w.pool.admin({ ms: T0 }), clock, config: CONFIG, link: noLink });
+        const checked: (readonly TransactItem[])[] = [];
+        const checkRequester = (async (writes: readonly TransactItem[]) => {
+          checked.push(writes);
+          return verdict;
+        }) as unknown as HandlerContext["checkRequester"];
+        const out = await handler(ghItem(K1), ctxOf(w.table, humanOf(w.userId), { checkRequester, attemptId: ATTEMPT }));
+        return { w, out, checked };
+      }
+
+      it.each([
+        [[0], "login_delete_in_progress"],
+        [[1], "last_login"],
+        [[2], "version_mismatch"],
+        [[3], "state_mismatch"],
+        [[1, 3], "last_login"],
+      ])("write_failed %j → 409 %s。書き込みを返さず Cognito を呼ばない", async (failed, reason) => {
+        const { w, out, checked } = await withVerdict({ kind: "write_failed", failed });
+        expect(out.result).toEqual(refused(409, reason));
+        expect(out.writes).toEqual([]);
+        expect(checked).toHaveLength(1);
+        expect(checked[0]).toHaveLength(4);
+        expect(cognitoCalls(w)).toEqual([]);
+      });
+
+      it("requester_failed は書き込みを返さず Cognito を呼ばない（dispatch が 409 state_mismatch にする）", async () => {
+        const { w, out } = await withVerdict({ kind: "requester_failed" });
+        expect(out.writes).toEqual([]);
+        expect(cognitoCalls(w)).toEqual([]);
+      });
+
+      it("committed のときだけ Cognito を呼び、続けて確定の 5 件を返す", async () => {
+        const { w, out } = await withVerdict({ kind: "committed" });
+        expect(out.result).toEqual(success);
+        expect(out.writes).toHaveLength(5);
+        expect(cognitoCalls(w)).toEqual([`getUser:${GH.username}`, `globalSignOut:${GH.username}`, `deleteUser:${GH.username}`]);
+      });
+
+      it("同じ冪等キーの前の実行がリースを持つときは、予約を取らず Cognito を呼ばず unsettled を返す", async () => {
+        const w = await world();
+        seedLease(w.table, w.userId, { attempt_id: OTHER_ATTEMPT, lease_key: K1, lease_until: new Date(NOW + 60_000).toISOString(), cognito_sub: GH.cognitoSub });
+        const handler = loginsDeleteHandler({ cognito: w.pool.admin({ ms: T0 }), clock, config: CONFIG, link: noLink });
+        const checkRequester = vi.fn();
+        const out = await handler(ghItem(K1), ctxOf(w.table, humanOf(w.userId), { checkRequester: checkRequester as unknown as HandlerContext["checkRequester"], attemptId: ATTEMPT }));
+        expect(out).toMatchObject({ unsettled: true, writes: [] });
+        expect(checkRequester).not.toHaveBeenCalled();
+        expect(cognitoCalls(w)).toEqual([]);
+      });
+    });
+
+    it("Cognito の呼び出しが失敗すると 503 で、ログインの行は変わらず予約が残る。期限の前の再実行は Cognito を呼ばず、期限の後は引き継いでサインアウトからやり直して確定する（条件 17）", async () => {
+      const w = await world();
+      w.pool.failOnce("globalSignOut", Object.assign(new Error("throttled"), { name: "TooManyRequestsException" }));
+      expect(await harness(w, { ms: T0 })(ghItem(K1))).toEqual(unavailable);
+      expect(ghLoginOf(w)).toBeDefined();
+      expect(reservationOf(w)).toMatchObject({ lease_key: K1 });
+      expect(cognitoCalls(w)).toEqual([`getUser:${GH.username}`, `globalSignOut:${GH.username}`]);
+
+      // 実行のリースの期限の前: 新しい冪等キーは login_delete_in_progress、同じ冪等キー（冪等キーのリースの後）は保存されない in_progress
+      const within = T0 + IDEMPOTENCY_LEASE_MS + 10_000;
+      expect(await first(harness(w, { ms: within })(ghItem(K2)))).toEqual(refused(409, "login_delete_in_progress"));
+      expect(await first(harness(w, { ms: within })(ghItem(K1)))).toEqual(refused(409, "in_progress"));
+      expect(idempotencyStateOf(w, K1)).toBe("leased");
+      expect(cognitoCalls(w)).toHaveLength(2);
+
+      // 期限の後: リースを引き継ぎ、AdminGetUser から読み直して続きから再開する
+      expect(await first(harness(w, { ms: T0 + LOGIN_DELETE_LEASE_MS + 1 })(ghItem(K1)))).toEqual(success);
+      expect(cognitoCalls(w).slice(2)).toEqual([`getUser:${GH.username}`, `globalSignOut:${GH.username}`, `deleteUser:${GH.username}`]);
+      expect(reservationOf(w)).toBeUndefined();
+      expect(ghLoginOf(w)).toBeUndefined();
+    });
+
+    it("Cognito の利用者を消した後に確定が届かなくても、ログインの行と予約が残り、期限の後に改めて解除すると確定する（条件 18）", async () => {
+      const w = await world();
+      w.pool.onApply("deleteUser", () => w.table.failNext("unavailable"));
+      // 確定のトランザクションは記録の行を含むため、届かないと audit_unavailable
+      expect(await harness(w, { ms: T0 })(ghItem(K1))).toMatchObject({ kind: "problem", status: 503 });
+      expect(w.pool.subs.has(GH.username)).toBe(false);
+      expect(ghLoginOf(w)).toBeDefined();
+      expect(reservationOf(w)).toBeDefined();
+      expect(w.table.row("users", userKeyOf(w.userId))).toMatchObject({ login_count: 2 });
+
+      expect(await first(harness(w, { ms: T0 + 30_000 })(ghItem(K2)))).toEqual(refused(409, "login_delete_in_progress"));
+      const before = cognitoCalls(w).length;
+      expect(await first(harness(w, { ms: T0 + LOGIN_DELETE_LEASE_MS + 1 })(ghItem(K3)))).toEqual(success);
+      // 引き継いだ実行は読み直すだけで、消す呼び出しを送らない
+      expect(cognitoCalls(w).slice(before)).toEqual([`getUser:${GH.username}`]);
+      expect(reservationOf(w)).toBeUndefined();
+      expect(ghLoginOf(w)).toBeUndefined();
+      expect(w.table.row("users", userKeyOf(w.userId))).toMatchObject({ login_count: 1 });
+    });
+
+    it("予約のトランザクションが確定した後に表が通信の例外を投げると 503 で、Cognito を呼ばず予約が残る。期限の前の同じ冪等キーは保存されない in_progress、期限の後は引き継いで確定する（条件 56）", async () => {
+      const w = await world();
+      const { transactWrite } = w.table.db;
+      let armed = true;
+      const db: Db = {
+        ...w.table.db,
+        async transactWrite(items) {
+          await transactWrite(items);
+          if (armed && items.some((i) => i.key.sk === "LOGIN_DELETE")) {
+            armed = false;
+            throw Object.assign(new Error("socket hang up"), { name: "TimeoutError" });
+          }
+        },
+      };
+      expect(await harness(w, { ms: T0 }, { db })(ghItem(K1))).toEqual(unavailable);
+      expect(cognitoCalls(w)).toEqual([]);
+      expect(reservationOf(w)).toMatchObject({ lease_key: K1 });
+
+      expect(await first(harness(w, { ms: T0 + IDEMPOTENCY_LEASE_MS + 10_000 }, { db })(ghItem(K1)))).toEqual(refused(409, "in_progress"));
+      expect(idempotencyStateOf(w, K1)).toBe("leased");
+      expect(cognitoCalls(w)).toEqual([]);
+
+      expect(await first(harness(w, { ms: T0 + LOGIN_DELETE_LEASE_MS + 1 }, { db })(ghItem(K1)))).toEqual(success);
+      expect(idempotencyStateOf(w, K1)).toBe("settled");
+      expect(reservationOf(w)).toBeUndefined();
+    });
+
+    it("同じ冪等キーの別の実行が重なる: 期限の前の送り直しは Cognito を呼ばず in_progress、期限の後は引き継いで済ませ、止めておいた古い削除は作り直した利用者を消さない（条件 57）", async () => {
+      const { w, done, held } = await stuckAt("deleteUser");
+      expect(cognitoCalls(w)).toEqual([`getUser:${GH.username}`, `globalSignOut:${GH.username}`]);
+
+      expect(await first(harness(w, { ms: T0 + IDEMPOTENCY_LEASE_MS + 1_000 })(ghItem(K1)))).toEqual(refused(409, "in_progress"));
+      expect(cognitoCalls(w)).toHaveLength(2);
+      expect(idempotencyStateOf(w, K1)).toBe("leased");
+
+      const takeoverAt = T0 + LOGIN_DELETE_LEASE_MS + 1;
+      expect(await first(harness(w, { ms: takeoverAt })(ghItem(K1)))).toEqual(success);
+      expect(idempotencyStateOf(w, K1)).toBe("settled");
+      expect(w.pool.subs.has(GH.username)).toBe(false);
+
+      w.pool.recreate(GH.username, "acme-sub-g2");
+      expect(held.deliver(takeoverAt + 1_000)).toBe("rejected");
+      expect(w.pool.subs.get(GH.username)).toBe("acme-sub-g2");
+      expect(await done).toEqual(unavailable);
+    });
+
+    it("別の冪等キーの要求は、期限の前（ちょうどの時刻を含む）は引き継げず、期限の後に引き継ぐ。古い削除は拒まれ、確定の後に届いた遅れた要求は Cognito を呼ばない（条件 58）", async () => {
+      const { w, done, held } = await stuckAt("deleteUser");
+      const calls = cognitoCalls(w);
+      expect(await first(harness(w, { ms: T0 + LOGIN_DELETE_LEASE_MS - 1 })(ghItem(K2)))).toEqual(refused(409, "login_delete_in_progress"));
+      // リースの期限と同じ時刻は引き継げない（引き継ぐ件の条件は lease_until が今より前）
+      expect(await first(harness(w, { ms: T0 + LOGIN_DELETE_LEASE_MS })(ghItem(K2)))).toEqual(refused(409, "login_delete_in_progress"));
+      expect(cognitoCalls(w)).toEqual(calls);
+
+      const takeoverAt = T0 + LOGIN_DELETE_LEASE_MS + 1;
+      expect(await first(harness(w, { ms: takeoverAt })(ghItem(K3)))).toEqual(success);
+      w.pool.recreate(GH.username, "acme-sub-g2");
+      const after = cognitoCalls(w).length;
+      expect(await first(harness(w, { ms: takeoverAt + 5_000 })(ghItem(K1)))).toEqual(refused(404, "not_found"));
+      expect(cognitoCalls(w)).toHaveLength(after);
+
+      expect(held.deliver(takeoverAt + 5_000)).toBe("rejected");
+      expect(w.pool.subs.get(GH.username)).toBe("acme-sub-g2");
+      expect(await done).toEqual(unavailable);
+    });
+
+    it("要求 1 のサインアウトが網で止まると、予約を残して 503 になり削除を送らない。引き継いで確定し利用者を作り直した後に届いた古いサインアウトは拒まれ、作り直した利用者のセッションが残る（条件 59）", async () => {
+      const { w, done, held } = await stuckAt("globalSignOut");
+      held.timeout();
+      expect(await done).toEqual(unavailable);
+      expect(w.pool.calls.some((c) => c.startsWith("deleteUser"))).toBe(false);
+      expect(reservationOf(w)).toBeDefined();
+
+      const takeoverAt = T0 + LOGIN_DELETE_LEASE_MS + 1;
+      expect(await first(harness(w, { ms: takeoverAt })(ghItem(K2)))).toEqual(success);
+      expect(w.pool.calls.filter((c) => c.startsWith("deleteUser"))).toHaveLength(1);
+
+      w.pool.recreate(GH.username, "acme-sub-g2");
+      expect(held.deliver(takeoverAt + 1_000)).toBe("rejected");
+      expect(w.pool.signedOut.has("acme-sub-g2")).toBe(false);
+      expect(w.pool.subs.get(GH.username)).toBe("acme-sub-g2");
+    });
+
+    it("要求 1 の時計が 360 秒遅れていても、止めた削除は署名の時刻から 5 分を過ぎているため拒まれ、作り直した利用者が残る（条件 60）", async () => {
+      const slow: Run = { ms: T0 - 360_000 };
+      const { w, held } = await stuckAt("deleteUser", { run: slow });
+      held.timeout();
+      // 予約の期限は要求 1 の時計で数える
+      expect(Date.parse(String(reservationOf(w)?.["lease_until"]))).toBe(T0 - 360_000 + LOGIN_DELETE_LEASE_MS);
+      const takeoverAt = T0 - 360_000 + LOGIN_DELETE_LEASE_MS + 1;
+      expect(await first(harness(w, { ms: takeoverAt })(ghItem(K2)))).toEqual(success);
+      w.pool.recreate(GH.username, "acme-sub-g2");
+      expect(held.deliver(takeoverAt + 1_000)).toBe("rejected");
+      expect(w.pool.subs.get(GH.username)).toBe("acme-sub-g2");
+    });
+
+    it("擬似の Cognito が削除を署名から 5 分の内に受け付け、処理の余裕の最後まで遅らせても、期限の後に引き継いだ要求 2 は削除を送らずに確定し、作り直した利用者は残る（条件 61）", async () => {
+      const signedAt = T0 + FUNCTION_MS;
+      const { w, held } = await stuckAt("deleteUser", { signedAt });
+      held.timeout();
+      // 受け付けは署名から 5 分の最後、処理の終わりはそこから処理の余裕の最後
+      expect(held.deliver(signedAt + SIGNED_MAX_MS)).toBe("applied");
+      const processed = signedAt + SIGNED_MAX_MS + PROCESSING_MS;
+      expect(w.pool.subs.has(GH.username)).toBe(false);
+      const takeoverAt = T0 + LOGIN_DELETE_LEASE_MS + 1;
+      expect(takeoverAt).toBeGreaterThan(processed);
+
+      const before = cognitoCalls(w).length;
+      expect(await first(harness(w, { ms: takeoverAt })(ghItem(K2)))).toEqual(success);
+      expect(cognitoCalls(w).slice(before)).toEqual([`getUser:${GH.username}`]);
+      w.pool.recreate(GH.username, "acme-sub-g2");
+      expect(w.pool.subs.get(GH.username)).toBe("acme-sub-g2");
+    });
+
+    it("要求 2 の時計が余裕（60 秒）だけ進んでいても、引き継げるのは要求 1 の削除の処理が終わった後で、61 秒進むと終わる前に引き継げてしまう（条件 62）", async () => {
+      const signedAt = T0 + FUNCTION_MS;
+      const processed = signedAt + SIGNED_MAX_MS + PROCESSING_MS;
+      // リースの長さは、関数のタイムアウト・5 分・処理の余裕・時計のずれの余裕の和
+      expect(T0 + LOGIN_DELETE_LEASE_MS).toBe(processed + SKEW_MS);
+
+      const ok = await stuckAt("deleteUser", { signedAt });
+      ok.held.timeout();
+      ok.held.deliver(signedAt + SIGNED_MAX_MS);
+      // 処理の終わる 1 ミリ秒前（実時間）は、時計が 60 秒進んでいても引き継げない
+      expect(await first(harness(ok.w, { ms: processed - 1 + SKEW_MS })(ghItem(K2)))).toEqual(refused(409, "login_delete_in_progress"));
+      expect(await first(harness(ok.w, { ms: processed + 1 + SKEW_MS })(ghItem(K3)))).toEqual(success);
+
+      // 61 秒進んだ時計は、処理の終わる前に引き継いでしまう（余裕が 60 秒でなければならない根拠）
+      const early = await stuckAt("deleteUser", { signedAt });
+      early.held.timeout();
+      expect(await first(harness(early.w, { ms: processed - 500 + SKEW_MS + 1_000 })(ghItem(K2)))).toEqual(success);
+    });
+
+    it("確定のトランザクションが利用者の行の version の不一致で外れると、dispatch が同じ attemptId で呼び直し、期限の前でもリースを延ばし、Cognito を再び呼ばずに確定して予約を消す（条件 63）", async () => {
+      const w = await world();
+      w.pool.onApply("deleteUser", () => patch(w.table, userKeyOf(w.userId), { version: 2 }));
+      const seen: string[] = [];
+      const wrap = (inner: Handler): Handler => async (item, ctx) => {
+        seen.push(ctx.attemptId);
+        return inner(item, ctx);
+      };
+      expect(await first(harness(w, { ms: T0 }, { wrap })(ghItem(K1)))).toEqual(success);
+      expect(seen).toHaveLength(2);
+      expect(seen[1]).toBe(seen[0]);
+      expect(w.pool.calls).toEqual([`getUser:${GH.username}`, `globalSignOut:${GH.username}`, `deleteUser:${GH.username}`, `getUser:${GH.username}`]);
+      const reserving = w.table.transactions.filter((t) => t.some((i) => i.key.sk === "LOGIN_DELETE" && i.op === "put"));
+      expect(reserving).toHaveLength(2);
+      expect(JSON.stringify(reserving[1]?.[0]?.condition)).toContain("attempt_id");
+      expect(reservationOf(w)).toBeUndefined();
+      expect(ghLoginOf(w)).toBeUndefined();
+      expect(w.table.row("users", userKeyOf(w.userId))).toMatchObject({ login_count: 1 });
+    });
+
+    it("要求 1 を Cognito の呼び出しの途中で止め、時計をリースの期限より先へ進めても、別のログインの連携の解除は 409 login_delete_in_progress で、その利用者は消えない（条件 64）", async () => {
+      const { w, held } = await stuckAt("globalSignOut");
+      held.timeout();
+      const calls = cognitoCalls(w);
+      expect(await first(harness(w, { ms: T0 + LOGIN_DELETE_LEASE_MS + 600_000 })(googleItem(K2)))).toEqual(refused(409, "login_delete_in_progress"));
+      expect(cognitoCalls(w)).toEqual(calls);
+      expect(w.pool.subs.get(GOOGLE.username)).toBe(GOOGLE.sub);
+    });
+
+    it("結果の照会（result_only）は予約を引き継がず、連携の解除を再開しない（条件 65 の API の側）", async () => {
+      const { w, held } = await stuckAt("globalSignOut");
+      held.timeout();
+      const before = { reservation: reservationOf(w), calls: cognitoCalls(w) };
+      const result = await first(harness(w, { ms: T0 + LOGIN_DELETE_LEASE_MS + 1 })(ghItem(K1, { result_only: true })));
+      expect(result).toEqual(refused(409, "result_unknown"));
+      expect(reservationOf(w)).toEqual(before.reservation);
+      expect(cognitoCalls(w)).toEqual(before.calls);
+    });
+
+    it("自分のログインの連携を解除する要求が予約を取れずに 409 login_delete_in_progress を受けた後は、相手の予約が消えても同じ冪等キーで保存済みの 409 が返る（条件 66）", async () => {
+      const w = await world();
+      seedLease(w.table, w.userId, { attempt_id: OTHER_ATTEMPT, lease_key: K3, lease_until: new Date(NOW + 60_000).toISOString() });
+      expect(await first(harness(w, { ms: T0 })(googleItem(K1)))).toEqual(refused(409, "login_delete_in_progress"));
+      expect(cognitoCalls(w)).toEqual([]);
+
+      w.table.remove("users", deleteKey(w.userId));
+      expect(await first(harness(w, { ms: T0 + 60_000 })(googleItem(K1)))).toEqual(refused(409, "login_delete_in_progress"));
+      expect(cognitoCalls(w)).toEqual([]);
+      expect(w.table.row("users", bindingKey(GOOGLE.sub))).toBeDefined();
     });
   });
 });
