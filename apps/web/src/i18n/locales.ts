@@ -20,6 +20,8 @@ export function pickLocale(setting: string | null, preferred: readonly string[])
 
 // 自分の設定の言語を、端末に残すキー（条件 81）。サインアウトの後やサインインの戻りで読み直した R1 も、選んだ言語で出す。
 // 残すのは ja か en の 2 択だけで、秘密を含まない。サインアウトでも消さない
+
+/** @internal */
 export const LOCALE_KEY = "nd-locale";
 
 type LocaleStorage = Pick<Storage, "getItem" | "setItem">;
