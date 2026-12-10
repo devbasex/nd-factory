@@ -1,8 +1,8 @@
-import { readRow, rowReplaceOf } from "@nd-factory/contracts/row-codec";
+import { readRow } from "@nd-factory/contracts/row-codec";
 import { teamCodec, seatCodec } from "@nd-factory/contracts/rows/teams";
 import { userCodec } from "@nd-factory/contracts/rows/users";
-import { cond, deleteIfVersion, replaceIfVersion, type TransactItem } from "@nd-factory/core/conditional-write";
-import type { Db, Row } from "@nd-factory/core/db";
+import { cond, deleteIfVersion, replaceRead, type TransactItem } from "@nd-factory/core/conditional-write";
+import type { Db } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { failed, ownersRemainAfter, pageOf, type SeatChange } from "./rules.ts";
@@ -61,24 +61,10 @@ async function changeSeat(item: ChangeItem, requester: Id<"usr">, db: Db, kind: 
 
   const seatWrite =
     kind === "role"
-      ? replaceIfVersion({
-          table: "teams",
-          item: rowReplaceOf(seatCodec, target.raw, { ...target.row, role: change.role as "owner" | "member" }) as Row,
-          version: target.row.version,
-          incarnation: target.row.incarnation,
-          expect: { version: target.stored.version, incarnation: target.stored.incarnation },
-          onConflict: "version_mismatch",
-        })
+      ? replaceRead({ table: "teams", codec: seatCodec, read: target, next: { ...target.row, role: change.role as "owner" | "member" }, onConflict: "version_mismatch" })
       : deleteIfVersion({ table: "teams", key: { pk: target.raw["pk"] as string, sk: target.raw["sk"] as string }, expect: { version: target.stored.version, incarnation: target.stored.incarnation }, onConflict: "version_mismatch" });
   // チームの行の version を 1 上げる。並んだ席の変更はここで取り合い、負けた方は組み直す
-  const teamWrite = replaceIfVersion({
-    table: "teams",
-    item: rowReplaceOf(teamCodec, team.raw, team.row) as Row,
-    version: team.row.version,
-    incarnation: team.row.incarnation,
-    expect: { version: team.stored.version, incarnation: team.stored.incarnation },
-    onConflict: "rebuild",
-  });
+  const teamWrite = replaceRead({ table: "teams", codec: teamCodec, read: team, next: team.row, onConflict: "rebuild" });
   const writes: TransactItem[] = [seatWrite, teamWrite];
 
   // 新しい役割を持ち主にする変更は、対象の席そのものが持ち主として残るので、残る持ち主の照らしを入れない

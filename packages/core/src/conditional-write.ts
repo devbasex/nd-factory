@@ -1,5 +1,5 @@
 import { RETRY_POLICIES } from "@nd-factory/contracts/data";
-import { writeRow, type RowCodec, type Stored, type StoredIdentity } from "@nd-factory/contracts/row-codec";
+import { rowReplaceOf, writeRow, type RowCodec, type Stored, type StoredIdentity } from "@nd-factory/contracts/row-codec";
 import pRetry from "p-retry";
 import { v4 } from "uuid";
 import type { Db, Row, RowKey, TableName } from "./db.ts";
@@ -171,6 +171,31 @@ export function replaceIfVersion(spec: {
   const out: TransactItem = { table: spec.table, op: "put", key: keyOfItem(item), item, condition: versionCondition(spec.expect, spec.extra), onConflict: spec.onConflict };
   checkAuditAppendOnly([out]);
   return out;
+}
+
+// 強い整合で読んだ行（readRow の結果）。row は読み手の見る形、raw は保存してあった行、stored は保存してあった version と incarnation
+export type ReadForReplace<L> = { readonly row: L; readonly raw: Readonly<Record<string, unknown>>; readonly stored: StoredVersion };
+
+// 読んだ行を next で置き換える（replaceIfVersion の組み立ての共有）。書く行は rowReplaceOf(codec, read.raw, next)、
+// version と incarnation は読み手の見る形（read.row）の値、条件は保存してあった値（read.stored）と extra
+export function replaceRead<L extends { readonly version: number; readonly incarnation: string }>(spec: {
+  table: TableName;
+  codec: RowCodec<L>;
+  read: ReadForReplace<L>;
+  next: L;
+  extra?: Condition;
+  onConflict: ConflictRule;
+}): TransactItem {
+  const { read } = spec;
+  return replaceIfVersion({
+    table: spec.table,
+    item: rowReplaceOf(spec.codec, read.raw, spec.next) as Row,
+    version: read.row.version,
+    incarnation: read.row.incarnation,
+    expect: { version: read.stored.version, incarnation: read.stored.incarnation },
+    ...(spec.extra === undefined ? {} : { extra: spec.extra }),
+    onConflict: spec.onConflict,
+  });
 }
 
 // 保存してあった version と incarnation（readRow の stored）のときだけ行を消す。条件は replaceIfVersion と同じ（と extra）。

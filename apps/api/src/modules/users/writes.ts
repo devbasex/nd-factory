@@ -17,7 +17,7 @@ import {
   type UserRow,
 } from "@nd-factory/contracts/rows/users";
 import type { CognitoLogin } from "@nd-factory/core/auth";
-import { cond, deleteIfVersion, putIfAbsent, replaceIfVersion, rowToCreate, type Condition, type TransactItem } from "@nd-factory/core/conditional-write";
+import { cond, deleteIfVersion, putIfAbsent, replaceIfVersion, replaceRead, rowToCreate, type Condition, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Row } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import { LOGIN_DELETE_LEASE_MS } from "@nd-factory/core/idempotency";
@@ -169,12 +169,11 @@ export function buildLink(link: Loaded<LoginLinkRow>, user: Loaded<UserRow>, now
   const userId = row.user_id;
   const create = (item: Row): TransactItem => putIfAbsent({ table: "users", item, onConflict: "state_mismatch" });
   return [
-    replaceIfVersion({
+    replaceRead({
       table: "users",
-      item: rowReplaceOf(loginLinkCodec, link.raw, used) as Row,
-      version: row.version,
-      incarnation: row.incarnation,
-      expect: { version: link.stored.version, incarnation: link.stored.incarnation },
+      codec: loginLinkCodec,
+      read: link,
+      next: used,
       extra: cond.and(cond.eq("state", "verified"), cond.gt("expires_at", nowIso)),
       onConflict: "state_mismatch",
     }),
@@ -203,14 +202,7 @@ export function buildLink(link: Loaded<LoginLinkRow>, user: Loaded<UserRow>, now
         version: 1,
       }),
     ),
-    replaceIfVersion({
-      table: "users",
-      item: rowReplaceOf(userCodec, user.raw, { ...user.row, login_count: user.row.login_count + 1 }) as Row,
-      version: user.row.version,
-      incarnation: user.row.incarnation,
-      expect: { version: user.stored.version, incarnation: user.stored.incarnation },
-      onConflict: "rebuild",
-    }),
+    replaceRead({ table: "users", codec: userCodec, read: user, next: { ...user.row, login_count: user.row.login_count + 1 }, onConflict: "rebuild" }),
   ];
 }
 

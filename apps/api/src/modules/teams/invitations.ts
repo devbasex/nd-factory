@@ -1,8 +1,8 @@
-import { readRow, rowReplaceOf } from "@nd-factory/contracts/row-codec";
+import { readRow } from "@nd-factory/contracts/row-codec";
 import { invitationCodec, seatCodec, type InvitationRow } from "@nd-factory/contracts/rows/teams";
 import { loginCodec } from "@nd-factory/contracts/rows/users";
-import { putIfAbsent, replaceIfVersion, rowToCreate } from "@nd-factory/core/conditional-write";
-import type { Db, Row } from "@nd-factory/core/db";
+import { putIfAbsent, replaceRead, rowToCreate } from "@nd-factory/core/conditional-write";
+import type { Db } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
 import { emailMatches, failed, INVITATION_TTL_MS, invitationStateOf, pageOf } from "./rules.ts";
@@ -113,12 +113,11 @@ export const invitationsAcceptHandler =
     const now = deps.clock.iso();
     // 席を先に並べる: 同じ人が同時に 2 回受けたときは席の外れ（state_mismatch）を先に当てる。チームの行の version は上げない
     const seat = putIfAbsent({ table: "teams", item: rowToCreate(seatCodec, { team_id: item.team_id, user_id: userId, role: invitation.row.role, added_at: now, version: 1 }), onConflict: "state_mismatch" });
-    const accepted = replaceIfVersion({
+    const accepted = replaceRead({
       table: "teams",
-      item: rowReplaceOf(invitationCodec, invitation.raw, { ...invitation.row, accepted_by: userId, accepted_at: now }) as Row,
-      version: invitation.row.version,
-      incarnation: invitation.row.incarnation,
-      expect: { version: invitation.stored.version, incarnation: invitation.stored.incarnation },
+      codec: invitationCodec,
+      read: invitation,
+      next: { ...invitation.row, accepted_by: userId, accepted_at: now },
       onConflict: "version_mismatch",
     });
     deps.log?.info("招待を受けた", { outcome: "accepted" });
@@ -139,12 +138,11 @@ export const invitationsDeleteHandler =
     if (invitation === null) return { result: failed(404, "not_found"), writes: [] };
     const state = invitationStateOf(invitation.row, deps.clock.epochMs());
     if (state === "accepted" || state === "withdrawn") return { result: failed(409, `invitation_${state}`), writes: [] };
-    const write = replaceIfVersion({
+    const write = replaceRead({
       table: "teams",
-      item: rowReplaceOf(invitationCodec, invitation.raw, { ...invitation.row, withdrawn_at: deps.clock.iso() }) as Row,
-      version: invitation.row.version,
-      incarnation: invitation.row.incarnation,
-      expect: { version: invitation.stored.version, incarnation: invitation.stored.incarnation },
+      codec: invitationCodec,
+      read: invitation,
+      next: { ...invitation.row, withdrawn_at: deps.clock.iso() },
       onConflict: "version_mismatch",
     });
     return { result: { ok: true, item: { invitation_id: item.invitation_id } }, writes: [write] };
