@@ -65,7 +65,7 @@ docs/operations/nd-runtime-setup.md *
 | --- | --- | --- | --- | --- | --- |
 | `packages/contracts/src/tables.ts` | 変更 | 表 `local` とスパースインデックス `purge-pending` を足し、`teams` からマシンの行を外す | `rows/local.ts` | `tables` | 定数 `TABLE_PURPOSES`・`TABLES`（変更） |
 | `packages/contracts/src/tokens.ts` | 変更 | 登録の token の形を利用者とマシンの ID にする | — | `tokens` | 値 `machineToken`（変更） |
-| `packages/contracts/src/rows/local.ts` | 新設 | `db-local` の行の形とキー（手元の会話・チャンク・末尾のキーはコンテナの ID とラッパーの ID を持つ） | `row-codec.ts`・`ids.ts` | `rows/local` | `machineKey`・`connectionKey`・`localSessionKey`・`chunkKey`・`purgeMarkKey`・`readMarkKey`（新設） |
+| `packages/contracts/src/rows/local.ts` | 新設 | `db-local` の行の形とキー（手元の会話・チャンク・末尾のキーはコンテナの ID とラッパーの ID を持つ） | `row-codec.ts`・`ids.ts` | `rows/local` | `machineKey`・`connectionKey`・`localSessionKey`・`chunkKey`・`tailKey`・`purgeMarkKey`・`readMarkKey`（新設） |
 | `packages/contracts/src/rows/teams.ts` | 変更 | マシンの行の形とキーを外す | — | `rows/teams` | 値 `machineRow`・`machineKey`・`machineCodec`（外す） |
 | `packages/contracts/src/rows/users.ts` | 変更 | 委任の行にフラグを足し、範囲の並びの `.min(1)` をフラグのあるときだけ外す | — | `rows/users` | 値 `delegationRow`（変更） |
 | `packages/contracts/src/operations/local.ts` | 新設 | 手元の会話の 2 操作と配布物の読み取りの行と、範囲が空の委任が呼べる操作の並び | `marks.ts`・`paging.ts` | `operations/local` | 定数 `LOCAL_OPERATIONS`・`LOCAL_READ_OPERATIONS`（新設） |
@@ -91,7 +91,7 @@ docs/operations/nd-runtime-setup.md *
 | `apps/api/src/modules/local/reads.ts` | 新設 | 会話の一覧・チャンクの読み出しと、最終閲覧時刻の書き込み | `rows.ts`・`visibility.ts`・`wake.ts` | `local/reads` | `localSessionsListHandler`・`localMessagesListHandler`・`touchReadMark`（新設） |
 | `apps/api/src/modules/local/accept.ts` | 新設 | メタデータの照合とチャンクの受け取り | `rows.ts` | `local/accept` | `messagesCreate`・`judgeOffset`（新設） |
 | `apps/api/src/modules/local/wake.ts` | 新設 | 持ち主のマシンの接続へ `wake` を送る | `rows.ts`・API Gateway の管理 API の部品 | `local/wake` | `wakeMachines`（新設） |
-| `apps/api/src/modules/local/rows.ts` | 新設 | 手元の会話・チャンク・最終閲覧時刻の行の読み書きの組み立て | `contracts/rows/local` | `local/rows` | `readSession`・`buildAccept`・`buildSessionWrites`・`requestIntervalOf`（新設） |
+| `apps/api/src/modules/local/rows.ts` | 新設 | 手元の会話・チャンク・最終閲覧時刻の行の読み書きの組み立て | `contracts/rows/local` | `local/rows` | `readSession`・`readTail`・`buildAccept`・`buildSessionWrites`・`requestIntervalOf`（新設） |
 | `apps/api/src/entries/api-fn.ts` | 変更 | `/v1/machine/` の経路を手元のマシンのモジュールへ渡し、ハンドラーと読み手をつなぐ | `modules/machines`・`modules/local` | `entries/api-fn` | `createApiHandler`・`defaultApiDeps`（変更） |
 | `apps/api/src/entries/machine-socket-fn.ts` | 新設 | WebSocket API の起点 | `modules/machines` | `entries/machine-socket-fn` | `createSocketHandler`（新設） |
 | `apps/api/src/entries/scheduled-fn.ts` | 新設 | 定期ジョブの起点と、登録を解除したマシンの分の削除処理 | `core/db`・`contracts/rows/local` | `entries/scheduled-fn` | `createScheduledHandler`・`purgeRetiredMachines`・`purgeMachine`（新設） |
@@ -174,7 +174,7 @@ docs/operations/nd-runtime-setup.md *
 | ラッパーの ID とコンテナの ID を持つキーの関数（`localSessionKey`・`chunkKey`・`tailKey`） | ラッパーの ID かコンテナの ID に `#` が入る | 形の外の値 | `rows/local.ts` の行の形（`session_id`・`container_id` の正規表現） | 呼び出し元へ返す（行の形の検査で投げる） | 無し（受け取りの前にメタデータの形の検査で 400 にする） | 無し |
 | 操作の表の読み込み | 経路の重なり・エンドポイントの形の違い | 定義の誤り | `indexOperations`・`splitName` | 止める（モジュールの読み込みで投げる） | `npm run check` が落ちる | 定義を直す |
 
-ラッパーの ID は `^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$` に限る。コンテナの ID は `host` か `^[a-z0-9][a-z0-9_.-]{0,63}$` に限る（`host` は開発コンテナの ID には使わない）。どちらも、ソートキーの区切りの `#` と重ならないようにするためである。NDF のラッパーの ID の決まりはこの形より広いかもしれない（未確認: ai-plugins のレーンで決まる）。形に外れたセッションファイルは、nd ランタイムが送らずに操作の記録へ残す。
+ラッパーの ID は `^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$` に限る。コンテナの ID は `host` か `^[a-z0-9][a-z0-9_.-]{0,63}$` に限る（`host` は開発コンテナの ID には使わない）。どちらも、ソートキーの区切りの `#` と重ならないようにするためである。NDF のラッパーの ID の決まりはこの形より広いかもしれない（未確認: NDF のリポジトリ devbasex/ai-plugins の変更を受け持つ並列開発のレーン（ai-plugins のレーン）で、この課題の実装と同時に決まる）。形に外れたセッションファイルは、nd ランタイムが送らずに操作の記録へ残す。
 
 ### 内部のデータと定数
 
@@ -203,14 +203,14 @@ docs/operations/nd-runtime-setup.md *
 
 | 新設する関数 | 確かめた既存の部品 | 確かめた手段 | 結果 |
 | --- | --- | --- | --- |
-| `machineKey` ほか 5 つ | `rowCodec`・`overwriteRow` と、行ごとのキーの関数（`packages/contracts/src/rows/teams.ts` の今の `machineKey` など） | ファイルを読んだ | 同じ形で書く。行の形の検査と版の扱いは `rowCodec` を使う。今の `teams` のマシンの行はダミーデータでしか使っていないので、移行を書かずに外す |
+| `machineKey` ほか 6 つ（`rows/local.ts` のキーの関数） | `rowCodec`・`overwriteRow` と、行ごとのキーの関数（`packages/contracts/src/rows/teams.ts` の今の `machineKey` など） | ファイルを読んだ | 同じ形で書く。行の形の検査と版の扱いは `rowCodec` を使う。今の `teams` のマシンの行はダミーデータでしか使っていないので、移行を書かずに外す |
 | `machineToken` | `tokenPattern`（`packages/contracts/src/tokens.ts`）・委任の token の形 | ファイルを読んだ | 同じ関数でプレフィックスと 2 つの ID の種類を変える |
 
 ### 単体テストの観点
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
-| `machineKey` ほか 5 つ | 見本の行からキーを作り、表の行の種類の `skPattern` に当たる。コンテナの ID だけが違う 2 つの手元の会話のキーが違う | ラッパーの ID とコンテナの ID が 64 字。コンテナの ID が `host`。連番が 16 桁（受けた時刻のミリ秒の値） | ID に `#` を含む行は形の検査で落ちる |
+| `machineKey` ほか 6 つ（`rows/local.ts` のキーの関数） | 見本の行からキーを作り、表の行の種類の `skPattern` に当たる。コンテナの ID だけが違う 2 つの手元の会話のキーが違う | ラッパーの ID とコンテナの ID が 64 字。コンテナの ID が `host`。連番が 16 桁（受けた時刻のミリ秒の値） | ID に `#` を含む行は形の検査で落ちる |
 | 操作の表（`packages/contracts/test/local-operations.test.ts`） | 足した行の経路が `/v1/local_messages/list`・`/v1/machine/local_messages/create` などになる。見本が形に合う | `local_messages.list` の `limit` が 50 | `machines.create`・`machines.delete` を委任で引くと `human_only` になり、`machines.list` はならない。`machines.*` の入力にチームの ID が無い |
 | `chunkRequest` | 本文か `gap` の片方を持つチャンクの並びの見本が通る。`role` が `conductor` のチャンクも通る | チャンクが 16 個ちょうど。本文の合計が 1 MB ちょうど。本文が 256 KB ちょうど。`offset` が 0 で `prev_tail_sha256` が空 | 両方を持つ・どちらも無い・256 KB を超える本文・復号した長さと `length` の違い・17 個・合計が 1 MB を超える・同じ `container_id` と `session_id` の組が 2 つ・`container_id` が無いか形の外は落ちる |
 | `machineToken` | `ndfm_usr_….mch_….<秘密>` が通る | — | チームの ID を持つ token が通らない |
