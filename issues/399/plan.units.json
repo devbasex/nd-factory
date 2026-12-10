@@ -33,7 +33,7 @@
     },
     {
       "id": "T3",
-      "title": "手元のマシンと手元の会話の操作・エンドポイント machine のルートとメタデータ・db-local の行の形・登録の token の形を形の正本に足す",
+      "title": "手元のマシンと手元の会話の操作・エンドポイント machine のルートとメタデータ・db-local の行の形・登録の token の形・セッションの状態の形・量の上限と最小の版の設定をスキーマの正本に足す",
       "files": [
         "packages/contracts/src/operation.ts",
         "packages/contracts/src/tables.ts",
@@ -60,9 +60,12 @@
         "packages/contracts/generated/dummy/machines.delete.json",
         "packages/contracts/generated/dummy/local_sessions.list.json",
         "packages/contracts/generated/dummy/local_messages.list.json",
-        "packages/contracts/data/nd-relay-container-setup.sh"
+        "packages/contracts/data/nd-relay-container-setup.sh",
+        "packages/contracts/src/settings.ts",
+        "packages/contracts/src/local-session-status.ts",
+        "packages/contracts/test/local-session-status.test.ts"
       ],
-      "lines": 600,
+      "lines": 800,
       "criteria": [],
       "after": []
     },
@@ -115,9 +118,10 @@
         "apps/api/src/modules/local/visibility.ts",
         "apps/api/src/entries/api-fn.ts",
         "apps/api/test/modules/machines.test.ts",
-        "apps/api/test/modules/local.test.ts"
+        "apps/api/test/modules/local.test.ts",
+        "apps/api/src/modules/machines/limits.ts"
       ],
-      "lines": 520,
+      "lines": 600,
       "criteria": [
         "399:1",
         "399:5"
@@ -137,10 +141,12 @@
         "apps/api/src/entries/api-fn.ts",
         "apps/api/test/modules/local.test.ts"
       ],
-      "lines": 420,
+      "lines": 560,
       "criteria": [
         "399:4",
-        "399:5"
+        "399:5",
+        "399:11",
+        "399:12"
       ],
       "after": [
         "T6"
@@ -168,11 +174,13 @@
         "apps/api/test/modules/machine-socket.test.ts",
         "apps/api/test/modules/local.test.ts"
       ],
-      "lines": 760,
+      "lines": 820,
       "criteria": [
         "399:1",
         "399:3",
-        "399:6"
+        "399:6",
+        "399:11",
+        "399:13"
       ],
       "after": [
         "T4",
@@ -187,13 +195,15 @@
         "apps/api/src/modules/local/accept.ts",
         "apps/api/src/modules/local/index.ts",
         "apps/api/src/modules/local/rows.ts",
-        "apps/api/test/modules/local.test.ts"
+        "apps/api/test/modules/local.test.ts",
+        "apps/api/src/modules/local/quota.ts"
       ],
-      "lines": 560,
+      "lines": 700,
       "criteria": [
         "399:2",
         "399:7",
-        "399:10"
+        "399:10",
+        "399:12"
       ],
       "after": [
         "T8"
@@ -201,12 +211,12 @@
     },
     {
       "id": "T10",
-      "title": "登録を解除したマシンの会話を定期ジョブで消す",
+      "title": "登録を解除したマシンと、消した利用者のマシンの会話を定期ジョブで消す",
       "files": [
         "apps/api/src/entries/scheduled-fn.ts",
         "apps/api/test/scheduled-fn.test.ts"
       ],
-      "lines": 250,
+      "lines": 380,
       "criteria": [],
       "after": [
         "T3"
@@ -227,7 +237,7 @@
         "docs/operations/nd-runtime-setup.md",
         "package-lock.json"
       ],
-      "lines": 480,
+      "lines": 560,
       "criteria": [
         "399:1",
         "399:8"
@@ -251,7 +261,7 @@
         "apps/nd-runtime/test/register.test.ts",
         "apps/nd-runtime/test/client.test.ts"
       ],
-      "lines": 650,
+      "lines": 680,
       "criteria": [
         "399:1",
         "399:6",
@@ -279,13 +289,15 @@
         "apps/nd-runtime/test/tail.test.ts",
         "apps/nd-runtime/test/fixtures/sessions.ts"
       ],
-      "lines": 780,
+      "lines": 920,
       "criteria": [
         "399:2",
         "399:3",
         "399:7",
         "399:8",
-        "399:10"
+        "399:10",
+        "399:12",
+        "399:13"
       ],
       "after": [
         "T12"
@@ -293,12 +305,22 @@
     },
     {
       "id": "T14",
-      "title": "フロントエンドの会話ログのパーサーでチャンクをつなぎ、表示単位へ変換する",
+      "title": "フロントエンドの会話ログのパーサーで、チャンクを行にし、1 行を写しの表で分け、表示単位にまとめる",
       "files": [
         "apps/web/src/transcript/read-chunk.ts",
-        "apps/web/test/transcript.test.ts"
+        "apps/web/src/transcript/types.ts",
+        "apps/web/src/transcript/line-store.ts",
+        "apps/web/src/transcript/classify.ts",
+        "apps/web/src/transcript/fold.ts",
+        "apps/web/src/transcript/subagent.ts",
+        "apps/web/test/transcript/read-chunk.test.ts",
+        "apps/web/test/transcript/line-store.test.ts",
+        "apps/web/test/transcript/classify.test.ts",
+        "apps/web/test/transcript/fold.test.ts",
+        "apps/web/test/transcript/subagent.test.ts",
+        "apps/web/test/fixtures/transcript/claude-code-2.1.jsonl"
       ],
-      "lines": 240,
+      "lines": 600,
       "criteria": [
         "399:7"
       ],
@@ -317,18 +339,19 @@
         "infra/test/scheduled.test.ts",
         "package.json"
       ],
-      "lines": 450,
+      "lines": 520,
       "criteria": [],
       "after": [
         "T3",
         "T8",
         "T10",
-        "T11"
+        "T11",
+        "T23"
       ]
     },
     {
       "id": "T16",
-      "title": "R17 で手元の会話を開き、2 秒ごとに読んで末尾に足す",
+      "title": "R17 で手元の会話を末尾から開き、Web Worker で解析し、2 秒ごとに読んで末尾に足す",
       "files": [
         "apps/web/scripts/build-route-operations.ts",
         "apps/web/src/routes/route-table.ts",
@@ -336,16 +359,25 @@
         "apps/web/src/routes/router.tsx",
         "apps/web/src/app/compose.ts",
         "apps/web/src/screens/conversation.tsx",
-        "apps/web/src/screens/local-session.tsx",
         "apps/web/src/offline/snapshot-kinds.ts",
         "apps/web/src/i18n/ja.json",
         "apps/web/src/i18n/en.json",
         "apps/web/test/route-table.test.ts",
         "apps/web/test/foreground-polling.test.tsx",
         "apps/web/e2e/routes.spec.ts",
-        "apps/web/e2e/local-machines.spec.ts"
+        "apps/web/e2e/local-machines.spec.ts",
+        "apps/web/src/transcript/engine.ts",
+        "apps/web/src/transcript/transcript.worker.ts",
+        "apps/web/src/transcript/use-transcript.ts",
+        "apps/web/src/screens/local/local-session.tsx",
+        "apps/web/src/screens/shared/foreground-polling.ts",
+        "apps/web/src/offline/cache-store.ts",
+        "apps/web/scripts/build-sw.ts",
+        "apps/web/test/transcript/engine.test.ts",
+        "apps/web/test/local-session.test.tsx",
+        "apps/web/e2e/local-session-large.spec.ts"
       ],
-      "lines": 650,
+      "lines": 950,
       "criteria": [
         "399:3",
         "399:4",
@@ -353,12 +385,13 @@
       ],
       "after": [
         "T3",
-        "T14"
+        "T14",
+        "T21"
       ]
     },
     {
       "id": "T17",
-      "title": "R14 でマシンを登録して登録解除し、R2 に自分のマシン・ホストとコンテナ・オーガナイザーとレーンの行を出し、R11 のダミーの一覧を外す",
+      "title": "R14 でマシンを登録して登録解除し、R2 にマシン → 置き場 → オーガナイザーとレーンの 3 段とマシンの状態の文言を出し、R11 のダミーの一覧を外す",
       "files": [
         "apps/web/src/screens/me.tsx",
         "apps/web/src/screens/organizers.tsx",
@@ -368,13 +401,20 @@
         "apps/web/src/i18n/ja.json",
         "apps/web/src/i18n/en.json",
         "apps/web/test/me-screen.test.tsx",
-        "apps/web/e2e/local-machines.spec.ts"
+        "apps/web/e2e/local-machines.spec.ts",
+        "apps/web/src/screens/local/local-machines.tsx",
+        "apps/web/src/screens/local/group-sessions.ts",
+        "apps/web/src/screens/local/machine-notices.ts",
+        "apps/web/test/local-machines.test.ts",
+        "apps/web/test/local-machines.test.tsx"
       ],
-      "lines": 700,
+      "lines": 900,
       "criteria": [
         "399:1",
         "399:5",
-        "399:10"
+        "399:10",
+        "399:11",
+        "399:13"
       ],
       "after": [
         "T16"
@@ -388,9 +428,11 @@
         "packages/contracts/data/ndf-contract-use.json",
         "apps/nd-runtime/test/fixtures/sessions.ts"
       ],
-      "lines": 60,
+      "lines": 100,
       "criteria": [
-        "399:8"
+        "399:8",
+        "399:12",
+        "399:13"
       ],
       "after": [
         "T13"
@@ -408,15 +450,121 @@
         "apps/nd-runtime/test/container-setup.test.ts",
         "docs/operations/nd-runtime-setup.md"
       ],
-      "lines": 620,
+      "lines": 800,
       "criteria": [
         "399:2",
         "399:3",
         "399:8",
-        "399:10"
+        "399:10",
+        "399:11"
       ],
       "after": [
         "T13"
+      ]
+    },
+    {
+      "id": "T20",
+      "title": "nd ランタイムの状態を `nd-runtime status` で出し、`pause`・`resume` で送るのを止め、ログを状態ディレクトリに回して残す",
+      "files": [
+        "apps/nd-runtime/src/status.ts",
+        "apps/nd-runtime/src/logs.ts",
+        "apps/nd-runtime/src/main.ts",
+        "apps/nd-runtime/src/run.ts",
+        "apps/nd-runtime/test/status.test.ts",
+        "apps/nd-runtime/test/logs.test.ts",
+        "apps/nd-runtime/test/run.test.ts",
+        "docs/operations/nd-runtime-setup.md"
+      ],
+      "lines": 450,
+      "criteria": [
+        "399:13"
+      ],
+      "after": [
+        "T13",
+        "T19"
+      ]
+    },
+    {
+      "id": "T21",
+      "title": "表示単位を信頼しない入力として描き、ツールの出力・思考・サブエージェント・画像を畳み、外へのリンクを確認してから開く",
+      "files": [
+        "apps/web/src/screens/local/unit-view.tsx",
+        "apps/web/src/screens/local/tool-view.tsx",
+        "apps/web/src/screens/local/text-fold.ts",
+        "apps/web/src/screens/local/image-view.tsx",
+        "apps/web/src/screens/local/question-card.tsx",
+        "apps/web/src/ui/document-body.tsx",
+        "apps/web/src/ui/external-link-dialog.tsx",
+        "apps/web/src/ui/ui.css",
+        "apps/web/src/i18n/ja.json",
+        "apps/web/src/i18n/en.json",
+        "apps/web/test/local-render.test.tsx",
+        "apps/web/e2e/local-session-xss.spec.ts"
+      ],
+      "lines": 700,
+      "criteria": [
+        "399:7"
+      ],
+      "after": [
+        "T14"
+      ]
+    },
+    {
+      "id": "T22",
+      "title": "R17 の見出しと R2 の行に status を statusline の並びで出し、古い値と注意を見せる",
+      "files": [
+        "apps/web/src/screens/local/session-status.ts",
+        "apps/web/src/screens/local/session-status-view.tsx",
+        "apps/web/src/i18n/ja.json",
+        "apps/web/src/i18n/en.json",
+        "apps/web/test/session-status.test.ts",
+        "apps/web/e2e/local-status.spec.ts"
+      ],
+      "lines": 350,
+      "criteria": [
+        "399:12"
+      ],
+      "after": [
+        "T3",
+        "T13",
+        "T16",
+        "T17"
+      ]
+    },
+    {
+      "id": "T23",
+      "title": "エンドポイント machine と `$connect` で、nd ランタイムの版と要求の数の上限を照合の前後に見る",
+      "files": [
+        "apps/api/src/modules/machines/version.ts",
+        "apps/api/src/modules/machines/limits.ts",
+        "apps/api/src/modules/machines/machine-auth.ts",
+        "apps/api/src/modules/machines/socket.ts",
+        "apps/api/test/modules/machines.test.ts"
+      ],
+      "lines": 300,
+      "criteria": [],
+      "after": [
+        "T8"
+      ]
+    },
+    {
+      "id": "T24",
+      "title": "本体の会話ログの隣のサブエージェントの会話ログを、本体に従う別の手元の会話として送る",
+      "files": [
+        "apps/nd-runtime/src/sessions.ts",
+        "apps/nd-runtime/src/run.ts",
+        "apps/nd-runtime/src/collect.ts",
+        "apps/nd-runtime/test/sessions.test.ts",
+        "apps/nd-runtime/test/run.test.ts",
+        "apps/nd-runtime/test/collect.test.ts"
+      ],
+      "lines": 350,
+      "criteria": [
+        "399:2",
+        "399:7"
+      ],
+      "after": [
+        "T20"
       ]
     }
   ],
@@ -436,7 +584,7 @@
       "after": []
     },
     {
-      "name": "形の正本",
+      "name": "スキーマの正本",
       "tasks": [
         "T3"
       ],
@@ -460,7 +608,7 @@
           "reason": "同じ authorize.test.ts を触り、範囲が空でない委任の今の判定をリグレッションテストで縛った後に判定を足す"
         },
         {
-          "unit": "形の正本",
+          "unit": "スキーマの正本",
           "reason": "判定が operations/local.ts の LOCAL_READ_OPERATIONS を読み、同じ生成物を作り直す"
         }
       ]
@@ -472,7 +620,7 @@
       ],
       "after": [
         {
-          "unit": "形の正本",
+          "unit": "スキーマの正本",
           "reason": "machines.* の形と db-local のマシンの行のキーを使う"
         },
         {
@@ -532,7 +680,7 @@
       ],
       "after": [
         {
-          "unit": "形の正本",
+          "unit": "スキーマの正本",
           "reason": "テーブル `local` のインデックス purge-pending と行のキーを使う"
         }
       ]
@@ -556,7 +704,7 @@
       ],
       "after": [
         {
-          "unit": "形の正本",
+          "unit": "スキーマの正本",
           "reason": "ハートビートの要求と応答の形と登録の token の形を使う"
         },
         {
@@ -595,7 +743,7 @@
       ],
       "after": [
         {
-          "unit": "形の正本",
+          "unit": "スキーマの正本",
           "reason": "テーブル `local` の定義とエンドポイント machine のルートの生成物を読む"
         },
         {
@@ -609,6 +757,10 @@
         {
           "unit": "nd ランタイムの常駐サービス",
           "reason": "build:web の前段で apps/nd-runtime のバンドルのスクリプトを呼ぶ"
+        },
+        {
+          "unit": "エンドポイント machine の版と上限",
+          "reason": "版と上限の値を API の関数と WebSocket の関数の環境変数に入れる"
         }
       ]
     },
@@ -619,12 +771,16 @@
       ],
       "after": [
         {
-          "unit": "形の正本",
+          "unit": "スキーマの正本",
           "reason": "ルートごとの操作の生成物が手元の会話の操作の行を読む"
         },
         {
           "unit": "会話ログのパーサー",
           "reason": "R17 がチャンクを appendChunk と toDisplayUnits で写す"
+        },
+        {
+          "unit": "会話の描き方と守り",
+          "reason": "R17 が表示単位を UnitView で描き、同じ ja.json・en.json を触る"
         }
       ]
     },
@@ -663,8 +819,84 @@
           "reason": "同じ main.ts と run.ts を触り、runCommand の送っていないバイト列に開発コンテナの分を足す"
         },
         {
-          "unit": "形の正本",
+          "unit": "スキーマの正本",
           "reason": "collectRequest・collectResponse の形と、開発コンテナの設置の手順のファイルを使う"
+        }
+      ]
+    },
+    {
+      "name": "nd ランタイムの状態と一時停止",
+      "tasks": [
+        "T20"
+      ],
+      "after": [
+        {
+          "unit": "nd ランタイムの送り出し",
+          "reason": "同じ run.ts と main.ts を触り、runCommand が状態の写しを書き一時停止を見る"
+        },
+        {
+          "unit": "開発コンテナの会話の収集",
+          "reason": "同じ main.ts・run.ts・run.test.ts・運用の文書を触る"
+        }
+      ]
+    },
+    {
+      "name": "会話の描き方と守り",
+      "tasks": [
+        "T21"
+      ],
+      "after": [
+        {
+          "unit": "会話ログのパーサー",
+          "reason": "foldEntries が作る表示単位の型を描く"
+        }
+      ]
+    },
+    {
+      "name": "status の見せ方",
+      "tasks": [
+        "T22"
+      ],
+      "after": [
+        {
+          "unit": "画面の R14 と R2",
+          "reason": "PlacementGroup の行と同じ ja.json・en.json を触る"
+        },
+        {
+          "unit": "画面の R17",
+          "reason": "LocalSessionHeader の 3 行目に置く"
+        },
+        {
+          "unit": "nd ランタイムの送り出し",
+          "reason": "e2e が statusline のファイルから nd ランタイムを経て送る"
+        },
+        {
+          "unit": "スキーマの正本",
+          "reason": "LocalSessionStatus の形を使う"
+        }
+      ]
+    },
+    {
+      "name": "エンドポイント machine の版と上限",
+      "tasks": [
+        "T23"
+      ],
+      "after": [
+        {
+          "unit": "マシンの照合と起こす通知",
+          "reason": "同じ machine-auth.ts と socket.ts の照合の順に版と要求の数を差し込む"
+        }
+      ]
+    },
+    {
+      "name": "サブエージェントの会話の送り出し",
+      "tasks": [
+        "T24"
+      ],
+      "after": [
+        {
+          "unit": "nd ランタイムの状態と一時停止",
+          "reason": "同じ run.ts を触り、一時停止と送らない指定に本体と同じく従う（収集コンテナの返す形はその前の開発コンテナの会話の収集で入る）"
         }
       ]
     }

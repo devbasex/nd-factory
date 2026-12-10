@@ -1,12 +1,12 @@
 # nd ランタイムの詳細設計（#399）
 
-入口は [design-detail.md](design-detail.md)、設計は [design.md](design.md) にある。決定 1〜14・N1〜N7 は設計書のもの、決定 200〜221 は [remote.md](../../docs/design/remote.md) のものである。
+入口は [design-detail.md](design-detail.md)、設計は [design.md](design.md) にある。決定 1〜14・20・21・23・24・26・27・28・30 は設計書のもの、決定 200〜221 は [remote.md](../../docs/design/remote.md) のものである。
 
 この文書は、利用者の PC で動く nd ランタイム（`apps/nd-runtime/`）の部品を持つ。設置・登録・ハートビート・送信、端末キーの保管庫、開発コンテナの会話を集める収集コンテナ、状態の確認（`nd-runtime status`）と送るのを止める操作、NDF（ai-plugins）のラッパーと statusline との契約である。スキーマの正本と DPoP の部品は [design-detail-shared.md](design-detail-shared.md) にあり、ここには写さずリンクする。
 
 ## nd ランタイム
 
-満たす決定: 決定 2・4・5・8・9・10・11・12・13・14・N1・N2・N3・N5・N6・N7、受け入れ条件 2・3・6・7・8
+満たす決定: 決定 2・4・5・8・9・10・11・12・13・14・20・21・23・24・26・28・30、受け入れ条件 2・3・6・7・8
 
 分け方の理由: 打つ場面ごとにファイルを分ける（`install`・`uninstall` は常駐サービス、`init` は端末キー、`register` は登録、`run` は常駐、`status`・`pause`・`resume` は状態の確認と一時停止）。どのコマンドも利用者の OS ユーザーで打ち、`main` が root で動いていることを見つけたら止める。セッションファイルとパスの確認（`sessions.ts`）と、会話ログのバイト列を読む部分（`tail.ts`）を分け、`tail.ts` は改行の位置だけを見て中身を読まない（決定 4）。要求を 1 本送る部分（`client.ts`）を 1 つにして、送る時刻・token の差し替え・サーバーの nonce・間隔・版と量の上限の応答（426・429）を 1 か所で扱う。WebSocket（`socket.ts`）は `wake` を受けて `run` に伝えるだけにする。何を送るかの選び方（`nextSend`）と、1 本の要求に載せるチャンクの選び方（`pickBatch`）は、時計と状態だけを受ける関数にして、単体テストで規則を確認する。開発コンテナの会話を集める部分は下の「[収集コンテナ](#収集コンテナ)」の節に、状態の確認と一時停止とログは「[状態の確認と送るのを止める操作](#状態の確認と送るのを止める操作)」の節に分ける。
 
@@ -16,7 +16,7 @@
 | --- | --- | --- | --- | --- |
 | `main` | `apps/nd-runtime/src/main.ts` | 新設 | `(argv: readonly string[], env: NodeJS.ProcessEnv) => Promise<number>` | `collect` のほかは root で動いていれば止め、`init`・`register`・`install`・`uninstall`・`run`・`status`・`pause`・`resume`・`collect`・`--version` を振り分け、終了コードを返す。`collect` は収集コンテナの中で `docker exec` から root で呼ばれる。状態ディレクトリ・端末キー・token に触れず、`/nd-relay` が無ければ終了コード 2 で止まる |
 | `installPlan` | `src/install.ts` | 新設 | `(platform: NodeJS.Platform, paths: InstallPaths) => readonly InstallStep[]` | OS ごとに作るもの（状態ディレクトリと共有ディレクトリと権限・`nd-runtime.mjs` の写し・常駐サービスの設定のファイル・サービスを起こすコマンド）を並べる。副作用を持たない。`nd-runtime.mjs` の写しは、打った配布物と写しの SHA-256 が違えば置き換えるステップにし、置き換えたらサービスを起こし直すステップを足す |
-| `installCommand` | 同上 | 新設 | `(opts: { yes: boolean; configDirs: readonly string[] }, io: Io) => Promise<number>` | 登録を終えていることを確認し、`installPlan` を表示し、確認を受けてから順に行う。完了済みのステップは飛ばす。`--config-dir`（`configDirs`）を受けたら、`state.json` の `extra_config_dirs` に足す（下の `hostProjectsRoot`）。写しを置き換えたら、状態ディレクトリの `outdated.json` を消す（決定 N5 の更新の手順）。最後に `NDF_RELAY_EXPORT_DIR` の行を表示する |
+| `installCommand` | 同上 | 新設 | `(opts: { yes: boolean; configDirs: readonly string[] }, io: Io) => Promise<number>` | 登録を終えていることを確認し、`installPlan` を表示し、確認を受けてから順に行う。完了済みのステップは飛ばす。`--config-dir`（`configDirs`）を受けたら、`state.json` の `extra_config_dirs` に足す（下の `hostProjectsRoot`）。写しを置き換えたら、状態ディレクトリの `outdated.json` を消す（決定 30 の更新の手順）。最後に `NDF_RELAY_EXPORT_DIR` の行を表示する |
 | `uninstallCommand` | 同上 | 新設 | `(opts: { yes: boolean; purge: boolean }, io: Io) => Promise<number>` | サービスを止めて設定を消す。`purge` なら状態ディレクトリ（端末キーのファイルと状態とログ）も消す |
 | `stateDir` | `src/state.ts` | 新設 | `(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string) => string` | Linux・WSL2 は `$XDG_STATE_HOME/nd-runtime/`（既定 `~/.local/state/nd-runtime/`）、macOS は `~/Library/Application Support/nd-runtime/` |
 | `readState` | 同上 | 新設 | `(dir: string) => Promise<RuntimeState \| null>` | `state.json` を読み、形が違えば `null` |
@@ -25,18 +25,20 @@
 | `initCommand` | `src/keys.ts` | 新設 | `(dir: string, opts: { newKey: boolean; force: boolean }, io: Io) => Promise<number>` | `detectKeyStore` で保管庫を選び、`createDeviceKey` で端末キーを作り、公開鍵とキーの保存先を `state.json` に置き、フィンガープリントと保存先を出す。キーがすでにあるときは、machine.md の決定 163 の「キーを作り直す」の条件を満たすときだけ作り直す（「決めたことと理由」と異常系の表） |
 | `registerCommand` | `src/register.ts` | 新設 | `(dir: string, opts: { api: string }, io: Io) => Promise<number>` | 接続先を表示して確認を受け、標準入力の token を受け、最初のハートビートを送る。応答の `owner_name` を「この PC の Claude Code の会話ログを画面で読めるのはこの人だけ」と表示して続けるかを問い、「続けない」を選ばれたら状態に「送らない」と書いて終わる（`run` は会話ログを送らない）。続けるなら `install` を打つよう案内する |
 | `readSecretLine` | 同上 | 新設 | `(input: Readable) => Promise<string>` | 標準入力から 1 行を読み、端末なら入力を表示しない |
-| `runCommand` | `src/run.ts` | 新設 | `(dir: string, io: Io) => Promise<number>` | ロックを取り、起動のときに `outdated.json` を確認（下の「決めたことと理由」）、`openLog` でログを開き、`connectWake` を始め、ホストのセッションファイル・status のファイル・会話ログを監視し、`nextSend` が選んだ要求を 1 本ずつ送り、シグナルで止まる。チャンクの回の頭で `collectOnce` を 1 回呼び、開発コンテナの分を送っていないバイト列と status に足してから `pickBatch` で載せるチャンクを選ぶ。1 日に 1 回 `sweepOnce` を呼ぶ。回ごとに `writeRuntimeStatus` で手元の状態を書く。一時停止の印（`paused`）があれば、ハートビートのほかは送らない（決定 N3） |
+| `runCommand` | `src/run.ts` | 新設 | `(dir: string, io: Io) => Promise<number>` | ロックを取り、起動のときに `outdated.json` を確認（下の「決めたことと理由」）、`openLog` でログを開き、`connectWake` を始め、ホストのセッションファイル・status のファイル・会話ログ（本体と `listSubagentLogs` のサブエージェントの会話ログ）を監視し、`nextSend` が選んだ要求を 1 本ずつ送り、シグナルで止まる。チャンクの回の頭で `collectOnce` を 1 回呼び、開発コンテナの分を送っていないバイト列と status に足してから `pickBatch` で載せるチャンクを選ぶ。1 日に 1 回 `sweepOnce` を呼ぶ。回ごとに `writeRuntimeStatus` で手元の状態を書く。一時停止の印（`paused`）があれば、ハートビートのほかは送らない（決定 26） |
 | `nextSend` | 同上 | 新設 | `(s: SendView, nowMs: number) => { kind: "connect" \| "heartbeat" \| "chunk" \| "wait"; atMs: number }` | 次に送るもの（WebSocket の `$connect` を含む）と送ってよい時刻を決める。HTTP の要求と `$connect` を 1 本の列に並べる。429 の待ち（`SendView.blockedUntilMs`・`chunksBlockedUntilMs`）と一時停止（`SendView.paused`）を条件に含める |
-| `pickBatch` | 同上 | 新設 | `(pending: readonly PendingChunk[], statuses: readonly PendingStatus[], limits: { maxChunks: number; maxBytes: number; maxStatuses: number }) => { chunks: readonly PendingChunk[]; statuses: readonly PendingStatus[] }` | 送っていないバイト列のある手元の会話（コンテナの ID とラッパーの ID の組）ごとに次のチャンクを 1 つずつ、最後に送った時刻の古い順に、`BATCH_MAX_CHUNKS` 個・本文の合計 `BATCH_BODY_LIMIT` まで選ぶ。前の要求で `deferred` になったチャンクを先にする（設計書の決定 14）。変わった status を `STATUS_BATCH_MAX`（16）個まで選ぶ（決定 N1） |
-| `sendSigned` | `src/client.ts` | 新設 | `(route: MachineRoute, body: unknown, ctx: ClientContext) => Promise<SendResult>` | 送る時刻をファイルへ書いてから、proof とヘッダ `ND-Runtime-Version`（自分の版）を付けて送り、応答の nonce と token と `request_interval_seconds` と `socket_url` を状態へ書く。426 は `{ outdated: min_version }`（本文の `min_version`、無ければヘッダ `ND-Runtime-Min-Version`）、429 は `{ limited: "request_limit" \| "storage_limit"; retryAfterSeconds }` として返す（決定 N5・N7） |
+| `pickBatch` | 同上 | 新設 | `(pending: readonly PendingChunk[], statuses: readonly PendingStatus[], limits: { maxChunks: number; maxBytes: number; maxStatuses: number }) => { chunks: readonly PendingChunk[]; statuses: readonly PendingStatus[] }` | 送っていないバイト列のある手元の会話（コンテナの ID とラッパーの ID の組）ごとに次のチャンクを 1 つずつ、最後に送った時刻の古い順に、`BATCH_MAX_CHUNKS` 個・本文の合計 `BATCH_BODY_LIMIT` まで選ぶ。前の要求で `deferred` になったチャンクを先にする（設計書の決定 14）。変わった status を `STATUS_BATCH_MAX`（16）個まで選ぶ（決定 21） |
+| `sendSigned` | `src/client.ts` | 新設 | `(route: MachineRoute, body: unknown, ctx: ClientContext) => Promise<SendResult>` | 送る時刻をファイルへ書いてから、proof とヘッダ `ND-Runtime-Version`（自分の版）を付けて送り、応答の nonce と token と `request_interval_seconds` と `socket_url` を状態へ書く。426 は `{ outdated: min_version }`（本文の `min_version`、無ければヘッダ `ND-Runtime-Min-Version`）、429 は `{ limited: "request_limit" \| "storage_limit"; retryAfterSeconds }` として返す（決定 28・30） |
 | `connectWake` | `src/socket.ts` | 新設 | `(ctx: ClientContext, onWake: () => void) => { close: () => void; connected: () => boolean }` | `nextSend` が `connect` を選んだときに、`socket_url` へ token と proof（`htm` は `GET`）とヘッダ `ND-Runtime-Version` を付けて 1 本つなぐ。つなぐ要求もほかの要求と同じく送る時刻のファイルに書いてから送り、600 秒に 301 本の数に入れる。`wake` を受けたら `onWake` を呼ぶ。9 分ごとに ping を送る。切れたら、次につなぐまでの待ち（1 秒から 5 分までの指数）を `nextSend` に渡す。一時停止の間はつながない |
 | `listSessions` | `src/sessions.ts` | 新設 | `(relayDir: string, containerId: string) => Promise<readonly SessionNotice[]>` | `sessions/*.json` のうち `*.status.json` を除くファイルを読み、形式の合うセッションファイルを、引数のコンテナの ID を付けて返す。役割は `organizer` と `conductor` のどちらも返す。`relay` が `false` のものは `noRelay: true` を付けて返す（送る側から外すのは `run`）。ファイルに書かれたコンテナの ID が引数と違うものは、理由 `container_mismatch` を付けて読まない側に回す。ホストでは `containerId` に `host` を、収集コンテナの中ではディレクトリ `/nd-relay/<コンテナの ID>/` の名前を渡す |
-| `readStatusFile` | 同上 | 新設 | `(path: string) => Promise<{ ok: true; value: unknown; sha256: string } \| { ok: false; reason: "missing" \| "status_too_large" \| "status_invalid" \| "symlink" }>` | `sessions/<ラッパーの ID>.status.json` を `O_NOFOLLOW` で開き、`LOCAL_STATUS_MAX_BYTES` までを読み、JSON の物なら値と、読んだバイト列の SHA-256 を返す。値は加工しない（形の検査はサーバーの `parseLocalSessionStatus`。決定 N1） |
-| `hostProjectsRoot` | 同上 | 新設 | `(configDir: string \| undefined, home: string, extra: readonly string[]) => Promise<{ ok: true; root: string } \| { ok: false; reason: "config_dir_not_allowed" \| "config_dir_missing" }>` | セッションファイルの `config_dir`（無ければ `<home>/.claude`）の実パスが、許す設定のディレクトリ（`<home>/.claude`・`<home>/.claude/ndf/accounts/<アカウント>` のすぐ下の 1 段・`extra`）のどれかと等しいかを確認し、`<config_dir>/projects` の実パスを返す（決定 N2） |
+| `listSubagentLogs` | 同上 | 新設 | `(transcriptPath: string, projectsRoots: readonly string[]) => Promise<readonly SubagentLog[]>` | 本体の会話ログ `<ディレクトリ>/<会話の ID>.jsonl` の隣の `<ディレクトリ>/<会話の ID>/subagents/` から、名前が `agent-<エージェントの ID>.jsonl`（ID は `AGENT_ID_PATTERN`）のファイルを、変更の時刻の新しい順に `SUBAGENTS_MAX_PER_SESSION` 個まで返す。どのファイルも `checkTranscriptPath` で本体と同じ置き場の下か確認し、`subagents` のディレクトリと途中のディレクトリがリンクなら読まない。要素は実パス・エージェントの ID・`readAgentMeta` の `toolUseId`（無ければ `null`）。ディレクトリが無ければ空（決定 20） |
+| `readAgentMeta` | 同上 | 新設 | `(path: string) => Promise<{ toolUseId: string \| null }>` | `agent-<エージェントの ID>.meta.json` を `O_NOFOLLOW` で 4,096 バイトまで読み、JSON の物の `toolUseId` が `^[A-Za-z0-9_-]{1,128}$` の文字列ならそれを返す。ほかの項目（説明・エージェントの種類・モデル）は読まず、送らない。読めなければ `null` |
+| `readStatusFile` | 同上 | 新設 | `(path: string) => Promise<{ ok: true; value: unknown; sha256: string } \| { ok: false; reason: "missing" \| "status_too_large" \| "status_invalid" \| "symlink" }>` | `sessions/<ラッパーの ID>.status.json` を `O_NOFOLLOW` で開き、`LOCAL_STATUS_MAX_BYTES` までを読み、JSON の物なら値と、読んだバイト列の SHA-256 を返す。値は加工しない（形の検査はサーバーの `parseLocalSessionStatus`。決定 21） |
+| `hostProjectsRoot` | 同上 | 新設 | `(configDir: string \| undefined, home: string, extra: readonly string[]) => Promise<{ ok: true; root: string } \| { ok: false; reason: "config_dir_not_allowed" \| "config_dir_missing" }>` | セッションファイルの `config_dir`（無ければ `<home>/.claude`）の実パスが、許す設定のディレクトリ（`<home>/.claude`・`<home>/.claude/ndf/accounts/<アカウント>` のすぐ下の 1 段・`extra`）のどれかと等しいかを確認し、`<config_dir>/projects` の実パスを返す（決定 23） |
 | `checkTranscriptPath` | 同上 | 新設 | `(path: string, projectsRoots: readonly string[]) => Promise<{ ok: true; fileId: string; dev: number; ino: number } \| { ok: false; reason: string }>` | 実パス（realpath）が `projectsRoots` のどれかの下の `.jsonl` で、リンクでない通常のファイルかを確認し、ファイルの ID の前半（実パスの SHA-256 の先頭 16 字）と同一性（device と inode）を返す。世代の番号をつなぐのは呼ぶ側 |
 | `readChunk` | `src/tail.ts` | 新設 | `(path: string, offset: number) => Promise<{ bytes: Uint8Array; size: number } \| { shrunk: true; size: number } \| null>` | `O_NOFOLLOW` で開き、`offset` から最大 256 KB を読む。改行があれば最後の改行までを返し、改行が無く 256 KB を読めたらその 256 KB を返す（長い行をバイトで切る）。改行が無く 256 KB に満たなければ `null`（行の途中なので次の変化を待つ）。ファイルが `offset` より短ければ `shrunk` |
 | `tailDigest` | 同上 | 新設 | `(path: string, end: number) => Promise<string>` | `end` の直前の 4,096 バイト（`end` が 4,096 より小さければ 0 からの全部）の SHA-256 を返す。`end` が 0 なら空の文字列 |
-| `continuesFrom` | 同上 | 新設 | `(path: string, prev: { offset: number; tailSha256: string }) => Promise<boolean>` | 新しい会話ログが、前の会話ログの送信済みの範囲をそのまま頭に持つか（大きさが `prev.offset` 以上で、`tailDigest(path, prev.offset)` が `prev.tailSha256` と等しいか）を返す。アカウントを替えて会話を写して続けたときに、同じ会話ログの ID のまま続けるかの判定に使う（決定 N2） |
+| `continuesFrom` | 同上 | 新設 | `(path: string, prev: { offset: number; tailSha256: string }) => Promise<boolean>` | 新しい会話ログが、前の会話ログの送信済みの範囲をそのまま頭に持つか（大きさが `prev.offset` 以上で、`tailDigest(path, prev.offset)` が `prev.tailSha256` と等しいか）を返す。アカウントを替えて会話を写して続けたときに、同じ会話ログの ID のまま続けるかの判定に使う（決定 23） |
 | `watchFiles` | 同上 | 新設 | `(paths: readonly string[], onChange: () => void) => () => void` | `fs.watch` の通知と、1 秒ごとの大きさの確認で変化を通知する（ホストの会話ログ・セッションファイル・status のファイルと、状態ディレクトリの `paused`。開発コンテナの会話ログは送る回ごとの `collectOnce` で知る） |
 | `bundle` | `scripts/bundle.ts` | 新設 | `() => Promise<void>` | esbuild で `src/main.ts` を `dist/nd-runtime.mjs` にバンドルする（Node.js 24 の ESM）。`helpers/se-helper.swift` を文字列として入れる。`package.json` の版を定数として入れる（ヘッダ `ND-Runtime-Version` の値） |
 
@@ -54,13 +56,14 @@
 - 送信済みのオフセットは、サーバーの応答の `next_offset` で進める。nd ランタイム自身の数えより、サーバーの値を正とする（決定 12）
 - チャンクを送るときは、`readChunk` の結果から `sha256`・`prev_tail_sha256`（`tailDigest(path, offset)`）を求めて付ける。`prev_tail_sha256` は送る時点のファイルから求めるので、送信済みの範囲が書き換わっていればサーバーの値と合わない
 - 会話ログの世代は、`log_changed` を受けたとき・同一性（device と inode）が変わったとき・大きさが送信済みのオフセットより小さくなったときに 1 進め、新しい ID で 0 から送る。進める前の ID の読めなくなった範囲は、「欠落範囲」のマーカー（`gap_reason: "missing"`）で伝える
-- 会話ログの置き場（決定 N2）: 読む範囲は「Claude Code の設定のディレクトリ（ラッパーが包んだ Claude Code の `CLAUDE_CONFIG_DIR`、無ければ `~/.claude`）の下の `projects/`」である。NDF の relay はアカウントごとに `CLAUDE_CONFIG_DIR` を `~/.claude/ndf/accounts/<アカウント>` に替えるので、会話ログはその下の `projects/` に書かれる。アカウントの `projects` は `~/.claude/projects` へのリンクのこともあれば、アカウントだけの実のディレクトリのこともある（この環境で両方を確認した）。ホストのセッションファイルは `config_dir` を持ち、`run` は `hostProjectsRoot` で許す設定のディレクトリかを確認してから、その `projects` の実パスの下に会話ログがあることを `checkTranscriptPath` で確認する。許す設定のディレクトリを `~/.claude`・`~/.claude/ndf/accounts/<アカウント>`・`install --config-dir` で足したものに限るのは、セッションファイルの `config_dir` を書き換えられても、ホームのほかの場所の `.jsonl` を送らないためである
-- アカウントを替えたときの会話の続き方（決定 N2・remote.md の決定 219）: 手元の会話はラッパーの ID で区別するので、ラッパーがセッションファイルの `transcript_path` と `config_dir` を書き直しても、同じ手元の会話のチャンクとして並ぶ。会話ログの ID は実パスから作るので、アカウントの `projects` が `~/.claude/projects` へのリンクなら、パスの見かけが変わっても実パスは同じで、同じ会話ログの ID のまま続く。アカウントだけの `projects` へ会話を写して続けたときは実パスが変わる。このとき `run` は、前の会話ログの送信済みの範囲を `continuesFrom` で新しいファイルと照合し、頭が同じなら前の会話ログの ID と世代と送信済みのオフセットを新しい実パスへ引き継ぐ（サーバーから見ると同じ会話ログの続き。`prev_tail_sha256` の照合がそのまま効く）。頭が違えば、新しい会話ログの ID で 0 から送る
+- 会話ログの置き場（決定 23）: 読む範囲は「Claude Code の設定のディレクトリ（ラッパーが包んだ Claude Code の `CLAUDE_CONFIG_DIR`、無ければ `~/.claude`）の下の `projects/`」である。NDF の relay はアカウントごとに `CLAUDE_CONFIG_DIR` を `~/.claude/ndf/accounts/<アカウント>` に替えるので、会話ログはその下の `projects/` に書かれる。アカウントの `projects` は `~/.claude/projects` へのリンクのこともあれば、アカウントだけの実のディレクトリのこともある（この環境で両方を確認した）。ホストのセッションファイルは `config_dir` を持ち、`run` は `hostProjectsRoot` で許す設定のディレクトリかを確認してから、その `projects` の実パスの下に会話ログがあることを `checkTranscriptPath` で確認する。許す設定のディレクトリを `~/.claude`・`~/.claude/ndf/accounts/<アカウント>`・`install --config-dir` で足したものに限るのは、セッションファイルの `config_dir` を書き換えられても、ホームのほかの場所の `.jsonl` を送らないためである
+- アカウントを替えたときの会話の続き方（決定 23・remote.md の決定 219）: 手元の会話はラッパーの ID で区別するので、ラッパーがセッションファイルの `transcript_path` と `config_dir` を書き直しても、同じ手元の会話のチャンクとして並ぶ。会話ログの ID は実パスから作るので、アカウントの `projects` が `~/.claude/projects` へのリンクなら、パスの見かけが変わっても実パスは同じで、同じ会話ログの ID のまま続く。アカウントだけの `projects` へ会話を写して続けたときは実パスが変わる。このとき `run` は、前の会話ログの送信済みの範囲を `continuesFrom` で新しいファイルと照合し、頭が同じなら前の会話ログの ID と世代と送信済みのオフセットを新しい実パスへ引き継ぐ（サーバーから見ると同じ会話ログの続き。`prev_tail_sha256` の照合がそのまま効く）。頭が違えば、新しい会話ログの ID で 0 から送る
 - ホストの共有ディレクトリ（`sessions/` と `in/` を含む親のディレクトリ。NDF の `NDF_RELAY_EXPORT_DIR` が指す場所と同じ。remote.md の「NDF に足す契約」）は、状態ディレクトリの下の `relay/` である。開発コンテナの共有ディレクトリは `/nd-relay/<コンテナの ID>/` で、nd ランタイムは収集コンテナを通してだけ読む（下の「[収集コンテナ](#収集コンテナ)」）
-- status の運び方（決定 N1）: `run` は手元の会話ごとに status のファイルを `readStatusFile` で読み、読んだバイト列の SHA-256 が最後に送った値と違うときだけ、`chunkRequest` の `statuses` に載せる。会話ログのバイト列が無くても、status だけが変わった回は `statuses` だけの要求を送る。見ていない間（間隔 60 秒）は、その回のまとめに乗る。status は会話ログのオフセットと関わらないので、送れなかった回は次の回にその時点のファイルを読み直して送る（古い値を貯めない）。`relay: false` のセッションと一時停止の間は読まない
-- `relay: false` のセッション（ラッパーの `--no-relay`。決定 N3）: `run` はその会話ログと status のファイルを開かず、ハートビートの `sessions` にも載せない。`nd-runtime status` には「送らない（--no-relay）」として出す
-- 版の食い違い（決定 N5）: `sendSigned` が 426 を受けたら、`run` は状態ディレクトリに `outdated.json`（`min_version`・受けた時刻・自分の版）を書き、ログに「nd ランタイムを更新してください」を出し、終了コード 4 で止まる。常駐サービスは終了コード 4 で起こし直さない（下の終了コード）。`run` は起動したときに `outdated.json` があれば、自分の版が `min_version` 以上ならそのファイルを消して続け、下回れば何も送らずに終了コード 0 で終わる（launchd に起こし直させないため）。更新は、画面から新しい `nd-runtime.mjs` を取り、`install` をもう一度打つ（写しを置き換え、`outdated.json` を消し、サービスを起こし直す）
-- 量の上限（決定 N7）: `sendSigned` が 429 を受けたら、`Retry-After` の秒（読めなければ 60 秒、86,400 秒を上限にする）だけ待つ。理由が `request_limit` なら、ハートビートと `$connect` を含むすべての要求をその間止める。`storage_limit`（`Retry-After` は次の UTC の 0 時まで）なら、チャンクの要求だけを止め、ハートビートは続け、変わった status はハートビートの `statuses` に載せる。どちらも送信済みのオフセットを進めないので、会話は手元の会話ログに残り、待ちの後に続きから送る。待っている間は `nd-runtime status` に上限の種類と再開の時刻を出す
+- status の運び方（決定 21）: `run` は手元の会話ごとに status のファイルを `readStatusFile` で読み、読んだバイト列の SHA-256 が最後に送った値と違うときだけ、`chunkRequest` の `statuses` に載せる。会話ログのバイト列が無くても、status だけが変わった回は `statuses` だけの要求を送る。見ていない間（間隔 60 秒）は、その回のまとめに乗る。status は会話ログのオフセットと関わらないので、送れなかった回は次の回にその時点のファイルを読み直して送る（古い値を貯めない）。`relay: false` のセッションと一時停止の間は読まない
+- サブエージェントの会話（決定 20）: Claude Code は、サブエージェントの会話を本体の会話ログの隣の `<会話の ID>/subagents/agent-<エージェントの ID>.jsonl` に書く（この環境の Claude Code 2.1 系で確認した。本体の `Agent` の呼び出しの結果の行は `toolUseResult.agentId` を持ち、隣の `agent-<エージェントの ID>.meta.json` は呼び出しの `toolUseId` を持つ）。`run` は、セッションファイルの `transcript_path` が指す本体の会話ログごとに `listSubagentLogs` を呼び、見つけたファイルを、本体と同じ `container_id`・`session_id`・`role` に `agent_id`・`parent_file_id`（本体の会話ログの `file_id`）・`tool_use_id` を添えた別の手元の会話として、本体と同じ規則（オフセット・世代・欠落範囲のマーカー・`pickBatch` の 1 会話 1 チャンク）で送る。読む範囲は本体と同じ置き場（ホストは `hostProjectsRoot` の返した `projects`、開発コンテナは `containerProjectsRoots`）の下だけで、シンボリックリンクはたどらない。ハートビートの `sessions` には載せない。`relay: false` のセッションと一時停止の間は、本体と同じく読まない。本体の会話ログが替わったら、新しい本体の隣のディレクトリを読む（前の本体のサブエージェントの会話ログは、送り終えていればそれ以上読まない）
+- `relay: false` のセッション（ラッパーの `--no-relay`。決定 26）: `run` はその会話ログ（サブエージェントの会話ログを含む）と status のファイルを開かず、ハートビートの `sessions` にも載せない。`nd-runtime status` には「送らない（--no-relay）」として出す
+- 版の食い違い（決定 30）: `sendSigned` が 426 を受けたら、`run` は状態ディレクトリに `outdated.json`（`min_version`・受けた時刻・自分の版）を書き、ログに「nd ランタイムを更新してください」を出し、終了コード 4 で止まる。常駐サービスは終了コード 4 で起こし直さない（下の終了コード）。`run` は起動したときに `outdated.json` があれば、自分の版が `min_version` 以上ならそのファイルを消して続け、下回れば何も送らずに終了コード 0 で終わる（launchd に起こし直させないため）。更新は、画面から新しい `nd-runtime.mjs` を取り、`install` をもう一度打つ（写しを置き換え、`outdated.json` を消し、サービスを起こし直す）
+- 量の上限（決定 28）: `sendSigned` が 429 を受けたら、`Retry-After` の秒（読めなければ 60 秒、86,400 秒を上限にする）だけ待つ。理由が `request_limit` なら、ハートビートと `$connect` を含むすべての要求をその間止める。`storage_limit`（`Retry-After` は次の UTC の 0 時まで）なら、チャンクの要求だけを止め、ハートビートは続け、変わった status はハートビートの `statuses` に載せる。どちらも送信済みのオフセットを進めないので、会話は手元の会話ログに残り、待ちの後に続きから送る。待っている間は `nd-runtime status` に上限の種類と再開の時刻を出す
 - 常駐サービスの設定は、Linux・WSL2 は `~/.config/systemd/user/nd-runtime.service`（`ExecStart` に `install` を打った Node.js の絶対パスと、状態ディレクトリに写した `nd-runtime.mjs` の `run`）を書いて `systemctl --user enable --now` を打つ。macOS は `~/Library/LaunchAgents/` の plist を書いて `launchctl bootstrap gui/<uid>` を打つ
 
 ### 異常系の処理
@@ -111,7 +114,7 @@
 | --- | --- | --- |
 | `nextSend` | 前の要求（`$connect` を含む）から 2 秒たっていない | `wait`（`atMs` は前の要求の時刻 + 2 秒。要求と要求の間は常に 2 秒以上空ける） |
 | `nextSend` | 429 `request_limit` の待ち（`blockedUntilMs`）が過ぎていない | `wait`（`atMs` は `blockedUntilMs`） |
-| `nextSend` | 一時停止の間（`paused`） | 前のハートビートから 60 秒以上たっていれば `heartbeat`（`paused: true`、`sessions`・`statuses`・`places` は空）、そうでなければ `wait`。`connect` と `chunk` を選ばない |
+| `nextSend` | 一時停止の間（`paused`） | 前のハートビートから 60 秒以上たっていれば `heartbeat`（`paused: true`、`sessions`・`statuses` は空、`places` は載せない）、そうでなければ `wait`。`connect` と `chunk` を選ばない |
 | `nextSend` | WebSocket がつながっておらず、つなぎ直しの待ちが過ぎた | `connect` |
 | `nextSend` | 前のハートビートから 70 秒以上たった | `heartbeat`（送っていないバイト列があっても送る） |
 | `nextSend` | 前のハートビートから 60 秒以上たち、送っていないバイト列と変わった status が無いか、429 `storage_limit` の待ちの間 | `heartbeat`（変わった status があれば `statuses` に載せる） |
@@ -128,7 +131,7 @@
 | `checkTranscriptPath` | 上のどれかに外れる | 通さない（理由の種類を返す） |
 | `run`（会話ログが変わった） | セッションファイルの `transcript_path` の実パスが前と違い、前の会話ログに送信済みの範囲があり、`continuesFrom` が真 | 前の会話ログの ID と世代と送信済みのオフセットを新しい実パスへ引き継ぐ |
 | `run`（会話ログが変わった） | 上の条件に外れる | 新しい実パスの会話ログの ID（世代 0）で 0 から送る |
-| `run`（再開の後） | 一時停止から再開した後に初めて読む会話ログで、そのセッションの起動の時刻が再開の時刻より前 | 送信済みのオフセットから、再開の後に初めて見た大きさまでを「欠落範囲」のマーカー（`gap_reason: "paused"`。256 KB ごとに分ける）にし、その後ろから送る |
+| `run`（再開の後） | 一時停止から再開した後に初めて読む会話ログ（サブエージェントの会話ログは本体のセッションに従う）で、そのセッションの起動の時刻が再開の時刻より前 | 送信済みのオフセットから、再開の後に初めて見た大きさまでを「欠落範囲」のマーカー（`gap_reason: "paused"`。256 KB ごとに分ける）にし、その後ろから送る |
 | `readChunk` | 読んだ範囲に改行がある | 最後の改行までを返す |
 | `readChunk` | 改行が無く、256 KB を読めた | 256 KB をそのまま返す（長い行をバイトで切る） |
 | `readChunk` | 改行が無く、256 KB に満たない | `null`（行の途中なので次の変化を待つ） |
@@ -141,11 +144,12 @@
 | 名前 | 種類 | 保存先 | 既定値 |
 | --- | --- | --- | --- |
 | `state.json` | 状態ファイル | 状態ディレクトリ（0600） | 上の「決めたことと理由」の 1 つ目の項目。`extra_config_dirs` は `install --config-dir` が足す設定のディレクトリの実パスの並び（既定は空） |
-| 会話ログの記録 | 型 | `state.json` の中 | 実パスごとに `container_id`・`session_id`・`file_id`（実パスの SHA-256 の先頭 16 字と世代。`continuesFrom` で引き継いだときは前の値）・`generation`・`dev`・`ino`・`sent_offset`・`tail_sha256`（送信済みのオフセットの直前の 4 KB の要約値）・`last_sent_at` |
+| 会話ログの記録 | 型 | `state.json` の中 | 実パスごとに `container_id`・`session_id`・`agent_id`（サブエージェントの会話ログだけ）・`parent_file_id`・`tool_use_id`・`file_id`（実パスの SHA-256 の先頭 16 字と世代。`continuesFrom` で引き継いだときは前の値）・`generation`・`dev`・`ino`・`sent_offset`・`tail_sha256`（送信済みのオフセットの直前の 4 KB の要約値）・`last_sent_at` |
 | status の記録 | 型 | `state.json` の中 | 手元の会話（コンテナの ID とラッパーの ID の組）ごとの、最後に送った status のファイルの SHA-256 |
-| `paused` | 印のファイル | 状態ディレクトリ（0600） | 中身は止めた時刻。在る間は一時停止（決定 N3） |
-| `outdated.json` | 印のファイル | 状態ディレクトリ（0600） | `min_version`・受けた時刻・自分の版（決定 N5） |
+| `paused` | 印のファイル | 状態ディレクトリ（0600） | 中身は止めた時刻。在る間は一時停止（決定 26） |
+| `outdated.json` | 印のファイル | 状態ディレクトリ（0600） | `min_version`・受けた時刻・自分の版（決定 30） |
 | `runtime-status.json` | 状態の写し | 状態ディレクトリ（0600） | 下の「状態の確認と送るのを止める操作」の `writeRuntimeStatus` |
+| `SUBAGENTS_MAX_PER_SESSION` | 定数 | `src/sessions.ts` | 64（1 つの本体の会話ログの隣から読むサブエージェントの会話ログの数。変更の時刻の新しい方から） |
 | `RETRY_AFTER_DEFAULT_SECONDS` | 定数 | `src/client.ts` | 60（429 に `Retry-After` が無いか読めないとき） |
 | `RETRY_AFTER_MAX_SECONDS` | 定数 | 同上 | 86,400（`storage_limit` の待ちは次の UTC の 0 時までなので、1 日を上限にする） |
 | `ND_RUNTIME_VERSION` | 定数 | `scripts/bundle.ts` が入れる | `apps/nd-runtime/package.json` の版 |
@@ -203,6 +207,7 @@
 | `checkTranscriptPath` | `hostProjectsRoot` の返した置き場の下の `.jsonl` と、`/nd-relay/<コンテナの ID>/projects/` と `/nd-relay/<コンテナの ID>/accounts/<名前>/projects/` の下の `.jsonl`（一時のディレクトリで作る）を通す。ファイルの ID が実パスから作られ、リンクを経た見かけのパスでも同じ ID になる | — | 範囲の外・`..` を含むパス・シンボリックリンク・`.jsonl` でないファイル・ほかのコンテナの `projects/` の下のパスを通さない |
 | `listSessions` | 役割が `organizer` と `conductor` のセッションファイルを、引数のコンテナの ID を付けて返す。`*.status.json` を読まない。`relay: false` に `noRelay` が付く | コンテナの ID が書かれていないホストのセッションファイルは `host`。1 つの置き場に 3 つのセッションファイルがあれば 3 つ返す | 書かれたコンテナの ID がディレクトリと違うものを読まない側に回す |
 | `readStatusFile` | statusline の見本のファイルの値と SHA-256 を返す | 4,096 バイトちょうどを読む | 4,097 バイトで `status_too_large`。JSON の配列・壊れた JSON で `status_invalid`。リンクで `symlink`。無ければ `missing` |
+| `listSubagentLogs`・`readAgentMeta` | 一時のホームの本体の会話ログ `s1.jsonl` の隣の `s1/subagents/` に `agent-a1.jsonl` と `agent-a1.meta.json`（`toolUseId` つき）と `agent-a2.jsonl`（meta 無し）を置くと、2 つを返し、a1 に `toolUseId`、a2 に `null` が付く。meta の説明の文を返さない | 65 個のファイルで新しい 64 個。meta が 4,096 バイトちょうど | `subagents` がリンク・ファイルがリンク・`agent-` で始まらない名前・`.jsonl` でない・置き場の外を指すものを返さない。`subagents` が無ければ空。壊れた meta で `null` |
 | `continuesFrom` | 前の会話ログをそのまま写して行を足したファイルで真 | 送信済みの範囲が 4,096 バイトより短い。大きさが送信済みのオフセットとちょうど同じ | 頭が違うファイル・送信済みのオフセットより短いファイルで偽 |
 | `pickBatch` | 4 本の会話に送っていないバイト列があれば、4 つのチャンクを 1 つずつ選ぶ。`deferred` のチャンクを先にする。変わった status を選ぶ | 16 個ちょうど・本文の合計 1 MB ちょうど。17 本目の会話は次の要求に回る。同じ会話の 2 つ目のチャンクは選ばない。status が 16 個ちょうど | 送っていないバイト列も変わった status も無ければ空 |
 | `readChunk`・`tailDigest` | 最後の改行までを返し、返したバイト列が元のファイルの同じ範囲と同じ。`tailDigest` が元のファイルの直前の 4 KB の値と合う | 改行がちょうど末尾。256 KB ちょうど。256 KB を超える 1 行が 256 KB ずつに切れ、つなぐと元の行と同じ。UTF-8 の文字の途中で切れる。`offset` が 4,096 より小さい | 改行が無く 256 KB に満たなければ `null`。ファイルが短くなれば `shrunk`。消えたか置き換わったファイルで、`run` が「欠落範囲」のマーカー（`missing`）を送り世代を進める |
@@ -212,15 +217,16 @@
 | `runCommand` | 役割が `organizer` と `conductor` のセッションファイルが指す会話ログを読み、送ったバイト列が会話ログと同じ。偽の収集コンテナの開発コンテナの分も、同じ回の要求に `container_id` を付けて載る。status のファイルを書き換えると、次の回の要求の `statuses` にその値がそのまま載り、変えなければ載らない | セッションファイルが無いとき `no_organizer` を送る。WebSocket がつながらない間は 15 秒を上限にする。偽の収集コンテナが失敗した回の後も、ホストの分は送られ、次の回に開発コンテナの分が同じ位置から送られる。会話ログのバイト列が無く status だけが変わった回は、`chunks` が空の要求になる | セッションファイルのパスが範囲の外なら開かない。`relay: false` のセッションの会話ログと status のファイルを開かず、ハートビートにも載せない。共有ディレクトリと会話ログに書かない |
 | `runCommand`（アカウントの切り替え） | 一時のホームで、ラッパーの ID が同じセッションファイルの `config_dir` と `transcript_path` を、アカウント a1 から a2 の置き場へ書き直す。a1 の `projects` が `<home>/.claude/projects` へのリンクで実パスが同じなら、同じ会話ログの ID のまま続きから送る。a2 の実のディレクトリへ会話を写して行を足したときも、前の会話ログの ID と送信済みのオフセットを引き継いで続きだけを送る。偽のサーバーで受けたバイト列をつなぐと、1 本の会話として元の行が重ならず欠けずに並ぶ | 写した直後で行がまだ足されていない（大きさが送信済みのオフセットと同じ） | 頭の違うファイルへ切り替えたときは、新しい会話ログの ID で 0 から送る |
 | `runCommand`（版と上限） | 偽のサーバーが 426 を返すと、それ以上送らずに終了コード 4 で止まり、`outdated.json` に最小の版が入る。新しい版で起動すると `outdated.json` を消して送る | 偽のサーバーが 429 `storage_limit` と `Retry-After: 30` を返すと、30 秒の間チャンクを送らず、ハートビートは送る。30 秒の後に同じ位置から送る | 古い版のままで起動し直すと、何も送らずに終了コード 0 で終わる |
-| `runCommand`（一時停止） | `paused` を置くと、次の回からチャンクと status を送らず、60 秒ごとのハートビートが `paused: true` で `sessions`・`statuses`・`places` が空になり、WebSocket を閉じる。消すと、止めている間に書かれた範囲が `gap_reason: "paused"` のマーカーになり、その後ろから送る | 再開の後に初めて見たセッションで、起動の時刻が再開より後のものはマーカーを作らず 0 から送る。マーカーが 256 KB ごとに分かれる | 止めている間に収集コンテナへ `docker exec` を打たない |
+| `runCommand`（サブエージェント） | 本体の会話ログの隣に 2 つのサブエージェントの会話ログがあると、本体と同じ要求に、同じ `session_id` で `agent_id` の違う 3 つのチャンクが載り、サブエージェントの 2 つに `parent_file_id`（本体の `file_id`）が付く。ハートビートの `sessions` にサブエージェントは載らない | 本体の送っていないバイト列が無く、サブエージェントだけが増えた回も送る | `relay: false` のセッションのサブエージェントの会話ログを開かない |
+| `runCommand`（一時停止） | `paused` を置くと、次の回からチャンクと status を送らず、60 秒ごとのハートビートが `paused: true` で `sessions`・`statuses` が空になり `places` を持たず、WebSocket を閉じる。消すと、止めている間に書かれた範囲が `gap_reason: "paused"` のマーカーになり、その後ろから送る | 再開の後に初めて見たセッションで、起動の時刻が再開より後のものはマーカーを作らず 0 から送る。マーカーが 256 KB ごとに分かれる | 止めている間に収集コンテナへ `docker exec` を打たない |
 
 ## 収集コンテナ
 
-満たす決定: 決定 13・N2・N6、受け入れ条件 2・3・8
+満たす決定: 決定 13・23・24、受け入れ条件 2・3・8
 
 分け方の理由: 開発コンテナの会話ログは、ホストの nd ランタイムから直に開けない。名前つきボリューム `nd-relay` をマウントした収集コンテナの中で、nd ランタイムと同じ配布物を `collect` として動かし、ホストの `run` から `docker exec` で 1 回ずつ呼ぶ（設計書の決定 13）。収集コンテナとのやり取り（`collect.ts`）は、`docker` のコマンドを子プロセスで呼ぶ部分を引数の実行器に任せ、テストで偽の実行器に差し替える。収集コンテナの中で動く `collectCommand` は、ホストの `run` と同じ `listSessions`・`readStatusFile`・`checkTranscriptPath`・`readChunk`・`tailDigest` を使うので、パスの確認と切り方は 1 か所にある。
 
-置き場（決定 N6）: 1 台のマシンの下に、ホスト（`host`）と `/nd-relay` の下のコンテナ（コンテナの ID と名前）を置き場として並べる。置き場はハートビートの `places` と、チャンクのメタデータの `container_id` で伝える表示のための情報で、認可の単位ではない。1 つの置き場に、セッションファイルの数だけオーガナイザーとレーンが並ぶ。どのコードも、1 つの置き場のセッションを 1 つと決め打ちしない。
+置き場（決定 24）: 1 台のマシンの下に、ホスト（`host`）と `/nd-relay` の下のコンテナ（コンテナの ID と名前）を置き場として並べる。置き場はハートビートの `places` と、チャンクのメタデータの `container_id` で伝える表示のための情報で、認可の単位ではない。1 つの置き場に、セッションファイルの数だけオーガナイザーとレーンが並ぶ。どのコードも、1 つの置き場のセッションを 1 つと決め打ちしない。
 
 ### 関数の仕様
 
@@ -230,8 +236,8 @@
 | `ensureCollectorBundle` | 同上 | 新設 | `(ctx: CollectorContext) => Promise<void>` | 収集コンテナに `/opt/nd-runtime/nd-runtime-<SHA-256 の先頭 12 字>.mjs` が無ければ、`docker exec <収集コンテナ> mkdir -p /opt/nd-runtime` で置き先を作ってから、状態ディレクトリの `nd-runtime.mjs` を `docker cp` で入れる（`docker cp` は置き先の親ディレクトリを作らない）。名前に要約値を入れるので、ホストの nd ランタイムを入れ直すと別の名前になり、古い版を使わない |
 | `dockerContainerStates` | 同上 | 新設 | `(ctx: CollectorContext) => Promise<ReadonlyMap<string, "running" \| "stopped"> \| null>` | `docker ps -a --no-trunc --format '{{.ID}} {{.State}}'` を 1 回打ち、Docker のコンテナの ID ごとの状態（`running` か、それ以外をまとめた `stopped`）を返す。`docker` を呼べなければ `null`。ハートビートの回（60 秒ごと）と `sweepOnce` だけが呼ぶ |
 | `sweepOnce` | 同上 | 新設 | `(ctx: CollectorContext, nowMs: number) => Promise<readonly string[]>` | `dockerContainerStates` で Docker のコンテナの ID の並びを得て、`op: "sweep"` の `docker exec` を 1 回打ち、消したコンテナの ID の並びを返す。前の成功から 24 時間たっていなければ何もしない |
-| `collectCommand` | 同上 | 新設 | `(root: string, stdin: Readable, stdout: Writable) => Promise<number>` | 収集コンテナの中でだけ動く。`op: "collect"` では、`root`（`/nd-relay`）の下のコンテナごとに、`container.json` の名前を読み、`listSessions` と `readStatusFile` を呼び、各セッションファイルのパスを `checkTranscriptPath(path, containerProjectsRoots(root, id))` で確認し、`cursors` の会話ログごとに `readChunk` と `tailDigest` を呼んで、合計 `max_bytes` までの結果を `collectResponse` で書く。1 つのコンテナのディレクトリを読めなくても（権限・壊れたファイル）、そのコンテナのセッションに理由 `read_error` を付けて、ほかのコンテナは続ける。`op: "sweep"` では `sweepContainers` を呼ぶ。会話ログと共有ディレクトリに書かない |
-| `containerProjectsRoots` | 同上 | 新設 | `(root: string, containerId: string) => Promise<readonly string[]>` | `<root>/<コンテナの ID>/projects` と、`<root>/<コンテナの ID>/accounts/<名前>/projects`（名前は `^[a-z0-9][a-z0-9_.-]{0,63}$`。リンクでない実のディレクトリだけ）の実パスの並びを返す（決定 N2） |
+| `collectCommand` | 同上 | 新設 | `(root: string, stdin: Readable, stdout: Writable) => Promise<number>` | 収集コンテナの中でだけ動く。`op: "collect"` では、`root`（`/nd-relay`）の下のコンテナごとに、`container.json` の名前を読み、`listSessions` と `readStatusFile` を呼び、各セッションファイルのパスを `checkTranscriptPath(path, containerProjectsRoots(root, id))` で確認し、本体の会話ログごとに `listSubagentLogs` を呼んでサブエージェントの会話ログを並べ、`cursors` の会話ログごとに `readChunk` と `tailDigest` を呼んで、合計 `max_bytes` までの結果を `collectResponse` で書く。1 つのコンテナのディレクトリを読めなくても（権限・壊れたファイル）、そのコンテナのセッションに理由 `read_error` を付けて、ほかのコンテナは続ける。`op: "sweep"` では `sweepContainers` を呼ぶ。会話ログと共有ディレクトリに書かない |
+| `containerProjectsRoots` | 同上 | 新設 | `(root: string, containerId: string) => Promise<readonly string[]>` | `<root>/<コンテナの ID>/projects` と、`<root>/<コンテナの ID>/accounts/<名前>/projects`（名前は `^[a-z0-9][a-z0-9_.-]{0,63}$`。リンクでない実のディレクトリだけ）の実パスの並びを返す（決定 23） |
 | `sweepContainers` | 同上 | 新設 | `(root: string, dockerIds: ReadonlySet<string>, nowMs: number) => Promise<readonly string[]>` | `root` の下のコンテナのディレクトリごとに、`container.json` の Docker のコンテナの ID が `dockerIds` に無く、ディレクトリの下のどのファイルとディレクトリの変更の時刻（`lstat` の `mtime`）も `nowMs` から `SWEEP_AFTER_DAYS` 日より前のときだけ、そのディレクトリを消す（`rm` の再帰。シンボリックリンクはたどらず、リンクそのものを消す）。`container.json` が無いか読めないディレクトリは消さない。消したコンテナの ID を返す |
 
 - `collectCommand`
@@ -243,7 +249,7 @@
 - `cursors` を最後に送った時刻の古い順に並べ、`collectCommand` はその順に `max_bytes` まで読む。1 つのコンテナの大きな増え分が、ほかのコンテナの会話を毎回押し出さないためである
 - 収集コンテナが無い・止まっている・Docker を使えない間も、ホストの会話ログは送り続け、ハートビートの `collector` で状態を伝える。exec が失敗した回は、開発コンテナの分の位置を進めない
 - 開発コンテナを 1 つ止めても、そのコンテナのディレクトリはボリュームに残り、セッションファイルの会話ログが増えないだけである。ほかのコンテナとホストの会話は、同じ回の exec と要求で届き続ける。止めたコンテナの置き場は、ハートビートの `places` の `last_seen_at` が進まなくなるだけで、消したコンテナの後片付け（30 日）までは R2 に残る
-- 開発コンテナの会話ログの置き場（決定 N2）: 開発コンテナの設置の手順は、`~/.claude/projects` を `/nd-relay/<コンテナの ID>/projects/` へのリンクにし、アカウントだけの実の `projects` を持つ relay のアカウント（`~/.claude/ndf/accounts/<アカウント>/projects`）を `/nd-relay/<コンテナの ID>/accounts/<アカウント>/projects/` へのリンクにする。`~/.claude/projects` へのリンクを持つアカウントは、リンクをたどると前者に着くので何もしない。セッションファイルの `transcript_path` は実パスなので、収集コンテナから同じパスで開ける。実パスが `/nd-relay/<コンテナの ID>/` の外なら、理由 `outside_volume`（設置の手順をもう一度打つ案内）で読まない側に回す。コンテナの中の `config_dir` は収集コンテナから開けないので、照合に使わず、`nd-runtime status` の表示にだけ使う
+- 開発コンテナの会話ログの置き場（決定 23）: 開発コンテナの設置の手順は、`~/.claude/projects` を `/nd-relay/<コンテナの ID>/projects/` へのリンクにし、アカウントだけの実の `projects` を持つ relay のアカウント（`~/.claude/ndf/accounts/<アカウント>/projects`）を `/nd-relay/<コンテナの ID>/accounts/<アカウント>/projects/` へのリンクにする。`~/.claude/projects` へのリンクを持つアカウントは、リンクをたどると前者に着くので何もしない。セッションファイルの `transcript_path` は実パスなので、収集コンテナから同じパスで開ける。実パスが `/nd-relay/<コンテナの ID>/` の外なら、理由 `outside_volume`（設置の手順をもう一度打つ案内）で読まない側に回す。コンテナの中の `config_dir` は収集コンテナから開けないので、照合に使わず、`nd-runtime status` の表示にだけ使う
 - 置き場の名前と状態: `container.json` は `docker_container_id` と `name`（設置の手順の `ND_RELAY_CONTAINER_NAME`、無ければコンテナのホスト名）を持つ。`collectResponse` の `containers` に名前を載せ、`run` がハートビートの `places` の `container_name` と、セッションの `container_name` にする。置き場の状態（`running`・`stopped`・`removed`）は、ハートビートの回に `dockerContainerStates` で得た Docker のコンテナの状態と `docker_container_id` を照合して決める（並びに無ければ `removed`、`container.json` が無ければ `running` として扱う）。名前と状態は表示にだけ使い、名前が無ければ画面はコンテナの ID を出す。ホストの置き場は `places` に載せない（サーバーと画面はホストの置き場を常に持つ）
 
 ### 異常系の処理
@@ -262,7 +268,8 @@
 | --- | --- | --- |
 | `collectOnce` | `docker inspect <収集コンテナ>` が「無い」 | `not_used` |
 | `run`（`places` の状態） | `container.json` の Docker のコンテナの ID が `dockerContainerStates` の並びにあり動いている・止まっている・並びに無い | `running`・`stopped`・`removed` |
-| `run`（`places` の状態） | `container.json` が無い・`dockerContainerStates` が `null` | `running`（前のハートビートの値があればそれ） |
+| `run`（`places` の状態） | `container.json` が無い | `running`（前のハートビートの値があればそれ） |
+| `run`（`places` の状態） | `dockerContainerStates` が `null`・`collectOnce` が `unavailable` を返した | その回のハートビートに `places` を載せない（サーバーは前の値を保つ） |
 | `collectOnce` | 収集コンテナが止まっている | `not_running` |
 | `collectOnce` | `docker` のコマンドが無いか、デーモンにつながらない | `docker_unavailable` |
 | `collectCommand` | `max_bytes` に達した | 残りの `cursors` を読まずに返す（次の回はその会話ログが前に来る） |
@@ -273,7 +280,7 @@
 | 新設する関数 | 確認した既存の部品 | 確認した手段 | 結果 |
 | --- | --- | --- | --- |
 | `collectOnce`・`ensureCollectorBundle`・`sweepOnce` | dockerode（Docker Engine API の Node.js のクライアント）と `docker` のコマンド | 設計書の決定 13 | dockerode は使わない（1 ファイルの配布物に依存が増え、Docker Desktop のソケットの場所と利用者の Docker の設定（context）を自分で扱うことになる）。`node:child_process` の `execFile` で `docker` のコマンドを呼び、利用者の設定をそのまま使う |
-| `collectCommand` | `listSessions`・`readStatusFile`・`checkTranscriptPath`・`readChunk`・`tailDigest`（上の「nd ランタイム」の節） | この詳細設計 | そのまま使う |
+| `collectCommand` | `listSessions`・`readStatusFile`・`checkTranscriptPath`・`listSubagentLogs`・`readChunk`・`tailDigest`（上の「nd ランタイム」の節） | この詳細設計 | そのまま使う |
 
 ### 単体テストの観点
 
@@ -290,7 +297,7 @@
 
 ## 状態の確認と送るのを止める操作
 
-満たす決定: 決定 N3・N4・N5・N7
+満たす決定: 決定 26・27・28・30
 
 分け方の理由: 画面に会話が出ないときに、利用者が手元で原因を確認できるよう、`run` が回ごとに手元の状態の写し（`runtime-status.json`）を書き、`status` はそれを読んで出すだけにする。`status`・`pause`・`resume` はロックを取らず、`run` と別のプロセスで打てる。一時停止はファイルの印（`paused`）で伝え、`run` が `watchFiles` で気づく。ログは `packages/core` の `createLogger` に、ファイルへ書く書き手を渡して使う。
 
@@ -298,7 +305,7 @@
 
 | 関数 | 保存先 | 種類 | シグネチャ | 責務 |
 | --- | --- | --- | --- | --- |
-| `statusCommand` | `apps/nd-runtime/src/status.ts` | 新設 | `(dir: string, opts: { json: boolean }, io: Io) => Promise<number>` | `state.json`・`runtime-status.json`・`send-at`・`paused`・`outdated.json`・`lock` を読み、次を出す。登録の状態（マシンの ID・接続先・最後に受けたマシンの状態・キーの保存先）・常駐の状態（`run` が動いているか・版）・一時停止・版の食い違い・量の上限の待ち・最後に送った時刻と最後に 2xx を受けた時刻・置き場ごとのセッション（ラッパーの ID・名前・役割・「送っている」「送らない（--no-relay）」「読めない（理由）」・status の有無）・収集コンテナの状態と集めているコンテナ（ID・名前・最後に変わった時刻）・ログの置き場。`--json` なら同じ中身を JSON で出す |
+| `statusCommand` | `apps/nd-runtime/src/status.ts` | 新設 | `(dir: string, opts: { json: boolean }, io: Io) => Promise<number>` | `state.json`・`runtime-status.json`・`send-at`・`paused`・`outdated.json`・`lock` を読み、次を出す。登録の状態（マシンの ID・接続先・最後に受けたマシンの状態・キーの保存先）・常駐の状態（`run` が動いているか・版）・一時停止・版の食い違い・量の上限の待ち・最後に送った時刻と最後に 2xx を受けた時刻・置き場ごとのセッション（ラッパーの ID・名前・役割・「送っている」「送らない（--no-relay）」「読めない（理由）」・status の有無）・収集コンテナの状態と集めているコンテナ（ID・名前・状態（動いている・止まっている・消えた）・最後に変わった時刻）・ログの置き場。`--json` なら同じ中身を JSON で出す |
 | `pauseCommand` | 同上 | 新設 | `(dir: string, io: Io) => Promise<number>` | 状態ディレクトリに `paused`（止めた時刻）を 0600 で書く。すでにあれば何もしない |
 | `resumeCommand` | 同上 | 新設 | `(dir: string, io: Io) => Promise<number>` | `paused` を消す。無ければ何もしない |
 | `writeRuntimeStatus` | 同上 | 新設 | `(dir: string, snapshot: RuntimeSnapshot) => Promise<void>` | 手元の状態の写しを `runtime-status.json` に一時ファイルからの名前の変更で 0600 で書く。前と同じ中身なら書かない |
@@ -308,8 +315,8 @@
 決めたことと理由:
 
 - 手元の状態の写し（`runtime-status.json`）は、会話の中身・token・proof・サーバーの nonce を持たない。会話ログのパスは手元の確認に要るので持つ（手元にだけ置き、サーバーへ送らない）
-- 一時停止（決定 N3）は、マシンの全体に掛かる。止めている間、`run` はチャンクと status を送らず、収集コンテナへ `docker exec` を打たず、WebSocket を閉じ、60 秒ごとのハートビートだけを `paused: true` と空の `sessions`・`statuses`・`places` で送る（空でなければサーバーが 400 にする）。画面はマシンに「一時停止中」を出し、そのマシンの手元の会話を並べない（送らない以上、在ることも送らない）。再開したとき、止めている間に書かれた分（再開の時点で送っていなかった分）は送らず、`gap_reason: "paused"` の「欠落範囲」のマーカーにする。止める前に書かれて、まだ送っていなかった分（多くて 1 回の間隔の分）も、このマーカーに入る
-- ログ（決定 N4）は、利用者の状態ディレクトリの `logs/` に、7 日・合計 10 MB で回す。会話の中身・token・proof・会話ログのパスは書かない（読まなかった理由は種類だけ）。`createLogger` の伏せ字の規則をそのまま使う。起動の直後でログを開く前の失敗だけを標準エラーに出す（systemd の journal と launchd の出力先へ）
+- 一時停止（決定 26）は、マシンの全体に掛かる。止めている間、`run` はチャンクと status を送らず、収集コンテナへ `docker exec` を打たず、WebSocket を閉じ、60 秒ごとのハートビートだけを `paused: true` と空の `sessions`・`statuses` で送り、`places` を載せない（違えばサーバーが 400 にする。サーバーは前の `places` を保つ）。画面はマシンに「一時停止中」を出す。それまでに受けた会話は一覧に出し続け、止めている間に始まったセッションは出さない（送らない以上、在ることも送らない）。再開したとき、止めている間に書かれた分（再開の時点で送っていなかった分）は送らず、`gap_reason: "paused"` の「欠落範囲」のマーカーにする。止める前に書かれて、まだ送っていなかった分（多くて 1 回の間隔の分）も、このマーカーに入る
+- ログ（決定 27）は、利用者の状態ディレクトリの `logs/` に、7 日・合計 10 MB で回す。会話の中身・token・proof・会話ログのパスは書かない（読まなかった理由は種類だけ）。`createLogger` の伏せ字の規則をそのまま使う。起動の直後でログを開く前の失敗だけを標準エラーに出す（systemd の journal と launchd の出力先へ）
 
 ### 異常系の処理
 
@@ -333,7 +340,7 @@
 
 ## ai-plugins 側との契約
 
-満たす決定: 決定 8・N1・N2・N3、受け入れ条件 8
+満たす決定: 決定 8・21・23・26、受け入れ条件 8
 
 nd ランタイムが読む NDF のファイルと、そのファイルを書く NDF の部品の約束である。NDF の側は並列開発計画の ai-plugins のレーンで作り（remote.md の決定 207）、このリポジトリの単体テストは偽の共有ディレクトリでこの形を使う。どれも共有ディレクトリ（`NDF_RELAY_EXPORT_DIR`）の下に置き、置き換えは一時ファイルからの名前の変更で行う。
 

@@ -22,7 +22,7 @@
 | `machineDownloadsListHandler` | 同上 | 新設 | `Handler` | 環境変数の配布物の URL・SHA-256・API の URL を返す |
 | `authenticateMachine` | `machine-auth.ts` | 新設 | `(input: MachineRequestInput, deps: MachineDeps) => Promise<MachineAuth>` | token から持ち主とマシンの ID を読み、マシンの行を `readMachine` で読み、`verifyDpopRequest` で照合し、`DpopPort` をマシンの行と持ち主の操作の記録で満たす。HTTP の要求と WebSocket の `$connect` の両方から呼ぶ |
 | `suspendMachine` | 同上 | 新設 | `(db: Db, key: RowKey, expectedVersion: number, nowMs: number) => Promise<boolean>` | 状態を「止めた」（理由 `token_reused`）にする条件付きの書き込み。条件に外れたら `false` |
-| `heartbeatsCreate` | `heartbeats.ts` | 新設 | `(auth: MachineAuthOk, body: unknown, deps: MachineDeps, local: LocalMachineRoutes) => Promise<MachineReply>` | 照合の書き込みに、状態・版・最後のハートビートの時刻・キーの保存先・収集コンテナの状態（`collector_state`）・一時停止（`paused`）・置き場の一覧（`places`。`mergePlaces` で前の値と合わせる）・token の差し替えを重ねる。`local.buildSessionWrites` が返した手元の会話の行の書き込みと、`local.buildStatusWrites` が返したセッションの状態の行の書き込みを `commitMachineRequest` の `also` に渡し、同じトランザクションで書く。`paused` が真のハートビートは `sessions` と `statuses` を持たない（持っていれば 400）。応答に `local.intervalFor` の値と `socket_url` を入れ、登録待ちからの最初の応答には `owner_name` を入れる |
+| `heartbeatsCreate` | `heartbeats.ts` | 新設 | `(auth: MachineAuthOk, body: unknown, deps: MachineDeps, local: LocalMachineRoutes) => Promise<MachineReply>` | 照合の書き込みに、状態・版・最後のハートビートの時刻・キーの保存先・収集コンテナの状態（`collector_state`）・一時停止（`paused`）・置き場の一覧（`places`。`mergePlaces` で前の値と合わせる）・token の差し替えを重ねる。`local.buildSessionWrites` が返した手元の会話の行の書き込みと、`local.buildStatusWrites` が返したセッションの状態の行の書き込みを `commitMachineRequest` の `also` に渡し、同じトランザクションで書く。`paused` が真のハートビートは `sessions` と `statuses` が空で `places` を持たない（違えば 400）。`places` が無いハートビート（一時停止の間と、収集コンテナを使えなかった回）では、`mergePlaces` が前の値を保つ。応答に `local.intervalFor` の値と `socket_url` を入れ、登録待ちからの最初の応答には `owner_name` を入れる |
 | `socketConnect` | `socket.ts` | 新設 | `(input: SocketConnectInput, deps: MachineDeps) => Promise<{ status: 200 \| 401 \| 409 \| 426 \| 429 \| 503 }>` | ヘッダ `ND-Runtime-Version` を `checkRuntimeVersion` で照合し、`authenticateMachine` で照合し、`judgeRequestRate` で要求の数を照合し、`jti` だけを記す照合の書き込み（token の差し替えとサーバーの nonce の前進をしない）と、接続の行の上書きを 1 回で行う |
 | `readMachine` | `rows.ts` | 新設 | `(db: Db, userId: Id<"usr">, machineId: Id<"mch">) => Promise<MachineRow \| null>` | マシンの行を強整合で 1 回読む |
 | `commitMachineRequest` | 同上 | 新設 | `(db: Db, row: MachineRow, accept: DpopAccept, extra: MachineRowPatch, also?: readonly TransactItem[]) => Promise<"ok" \| "conflict">` | 版と token の組と状態を条件に、`jti`・サーバーの nonce・token の差し替え・経路ごとの列を 1 回で書く（machine.md の書き込みの状態の条件の表）。`also` があれば同じトランザクションに足す |
@@ -30,7 +30,7 @@
 | `buildRetire` | 同上 | 新設 | `(row: MachineRow, kind: "no_longer_used" \| "compromised" \| "owner_deleted", nowMs: number) => readonly TransactItem[]` | 状態を「登録解除」にし、削除待ちのフラグを作り、接続の行を消し、持ち主のマシンの数の行の `active` を 1 引く書き込みにする（マシンの行の版を条件にする）。`owner_deleted` は定期ジョブが利用者を消したときに使う |
 | `checkRuntimeVersion` | `version.ts` | 新設 | `(header: string \| undefined, minVersion: SemVer) => { ok: true; version: SemVer } \| { ok: false; minVersion: SemVer }` | ヘッダ `ND-Runtime-Version` の値を semver（`MAJOR.MINOR.PATCH`。前リリースの印を含んでよい）として読み、最小の版以上なら通す。無い・読めない・下回るときは最小の版を返す。行を読み書きしない |
 | `judgeRequestRate` | `limits.ts` | 新設 | `(row: MachineRow, nowMs: number, limitPerMinute: number) => { ok: true; patch: RatePatch } \| { ok: false; retryAfterSeconds: number }` | マシンの行の要求の数の窓（UTC の分の頭のミリ秒 `rate_window_start` と、その分に受けた要求の数 `rate_window_count`）を読み、同じ分で数が上限に達していれば拒み、次の分の頭までの秒（1〜60）を返す。通すときは、同じ分なら数に 1 を足し、分が替わっていれば窓を今の分にして数を 1 にする列を返す。行を読み書きしない |
-| `machineView` | `limits.ts` | 新設 | `(row: MachineRow, limits: LocalLimits, nowMs: number) => MachineListRow` | `machines.list` の 1 行を作る。状態（600 秒の判定）・`paused`・`quota_state`（`storage_full`・`requests_limited`・`none`）・30 日の保存した量と上限・`runtime_outdated`（`runtime_version` が最小の版より古いか）と最小の版・置き場の一覧を返す。`quota_state` は、30 日の保存した量が上限以上なら `storage_full`、今の分の要求の数が上限に達していれば `requests_limited` |
+| `machineView` | `limits.ts` | 新設 | `(row: MachineRow, limits: LocalLimits, nowMs: number) => MachineListRow` | `machines.list` の 1 行を作る。状態（600 秒の判定）・`paused`・`quota_state`（`storage_full`・`requests_limited`・`none`）・`stored_bytes_30d`・`max_stored_bytes`・`runtime_outdated`（`runtime_version` が最小の版より古いか）と `min_runtime_version`・`places` を返す（名前は [design-detail-shared.md](design-detail-shared.md#関数の仕様) の `machines.list` の行）。`quota_state` は、30 日の保存した量が上限以上なら `storage_full`、今の分の要求の数が上限に達していれば `requests_limited` |
 | `mergePlaces` | `heartbeats.ts` | 新設 | `(prev: readonly PlaceRecord[], reported: readonly ReportedPlace[] \| undefined, nowMs: number) => readonly PlaceRecord[]` | ハートビートの置き場の一覧（コンテナの ID・名前・状態 `running`・`stopped`・`removed`）を前の値に重ねる。報告にあれば状態と名前と `last_seen_at` を書き、報告に無い前の置き場は `removed` にする（`removed_at` を残す）。`removed` から 30 日を過ぎた置き場と、33 個目からの古い置き場を落とす。`reported` が無い（収集コンテナが動いていない・Docker が使えない）ときは前の値をそのまま返す。ホスト（`host`）は持たない |
 | `localLimitsOf` | `limits.ts` | 新設 | `(env: Readonly<Record<string, string \| undefined>>) => LocalLimits` | 環境変数 `LOCAL_MAX_STORED_BYTES`・`LOCAL_MAX_REQUESTS_PER_MINUTE`・`LOCAL_MAX_MACHINES_PER_USER`・`ND_RUNTIME_MIN_VERSION` を読み、無ければスキーマの正本の既定を使う。読めない値は起動で投げる |
 | `createApiHandler` | `apps/api/src/entries/api-fn.ts` | 変更 | 変えない | 責務を足す: `rawPath` の頭が `/v1/machine/` なら `readHttpCall` を通さずに `deps.machine` へ渡す。ほかの経路は今のとおり |
@@ -52,7 +52,7 @@
 - 要求の数の上限: マシンごとに UTC の 1 分ごとの固定の窓で、受けた要求（`$connect` を含む）を数える。数はマシンの行の列に持ち、照合の書き込み（`commitMachineRequest`。`$connect` は `jti` だけを記す書き込み）に重ねるので、要求ごとの書き込みは増えない。nd ランタイムは要求の間を 2 秒以上空けるので、正規の動きでは 1 分に 30 本までで、上限の 120 本には届かない。超えた要求は 429 と `Retry-After`（次の分の頭までの秒）で返し、何も書かない（`jti` も記さない。サーバーの nonce を進めていないので、待った後の要求は同じ nonce で通る。拒んだ要求を後から送り直されても、次に受けた要求でサーバーの nonce が進んだ後は 10 の行で拒まれる）。拒んだ要求は数に入れないので、拒むたびの書き込みは無い
 - machine.md の 11 の行（600 秒に `jti` 450 個）は、要求の数の上限より先に当たる。1 分に 120 本を 4 分続けると 11 の行でマシンが止まる。要求の数の上限は、11 の行に当たる手前の短い山（1 分に 60〜120 本）を止める役で、止めるかどうかの判定は 11 の行のまま変えない
 - マシンの数の上限: 持ち主ごとに、登録を解除していないマシン（登録待ちを含む）を 10 台までにする。数は持ち主のパーティションの数の行 `MACHINE_COUNT` の `active` に持ち、`buildRegister` が条件つきで足し、`buildRetire` が引く。超えたら要素の 409 `machine_limit_reached`（時間がたっても解けないので 429 にしない。`keepsAccess` の理由）。登録待ちのまま使わないマシンも数に入るので、R14 の一覧から登録を解除して枠を空ける
-- 一時停止: `paused` が真のハートビートでは、マシンの行の `paused` を真にし、手元の会話の行とセッションの状態の行を書かない（すでに受けた会話は消さず、読める）。偽のハートビートで戻す。一時停止の間も、ハートビートで `online` を保つ
+- 一時停止: `paused` が真のハートビートでは、マシンの行の `paused` を真にし、手元の会話の行とセッションの状態の行を書かず、`places` を前の値のまま保つ（それまでに受けた会話は消さず、一覧に出し続ける）。偽のハートビートで戻す。一時停止の間も、ハートビートで `online` を保つ
 - 置き場: 置き場の一覧はマシンの行の `places` に持つ（収集コンテナが見たコンテナの ID・名前・状態・最後に見た時刻・消えた時刻）。手元の会話の行の置き場は、その会話のセッションファイルのコンテナの ID と名前（`buildSessionWrites`）で、表示のための情報であり認可に使わない（設計書の決定 13）。1 つの置き場の下の手元の会話の数を決め打ちしない
 
 ### 異常系の処理
@@ -73,7 +73,7 @@
 | `machinesCreateHandler` | マシンの数が上限に達している | 登録を解除していないマシンが 10 台ある | `buildRegister` の数の行の条件 | 呼び出し元へ返す | 要素の 409 `machine_limit_reached`。R14 は「登録できるマシンは 10 台までです。使わないマシンの登録を解除してください」 | 登録を解除してから登録し直す |
 | `createMachineHandler`・`socketConnect` | 版が古い・ヘッダが無い・読めない | 古い nd ランタイム | `checkRuntimeVersion`（照合の前） | 呼び出し元へ返す（何も書かない） | 426 `runtime_outdated` と `min_version`。`$connect` は 426 で接続を拒む | nd ランタイムは送るのを止め、`nd-runtime status` と画面に更新を促す。更新した後に送り直す |
 | `createMachineHandler`・`socketConnect` | 要求の数が上限に達している | 暴走した nd ランタイム・乗っ取られたマシン | `judgeRequestRate`（照合の後） | 呼び出し元へ返す（何も書かない） | 429 `request_limit` と `Retry-After` | nd ランタイムは `Retry-After` の秒だけ待って送る。会話は手元の会話ログにあるので欠けない |
-| `heartbeatsCreate` | `paused` が真で `sessions` か `statuses` を持つ | nd ランタイムの誤り | 本文の形の検査 | 呼び出し元へ返す | 400 | nd ランタイムは送り直さず、ログに種類だけを書く |
+| `heartbeatsCreate` | `paused` が真で `sessions` か `statuses` が空でないか、`places` を持つ | nd ランタイムの誤り | 本文の形の検査 | 呼び出し元へ返す | 400 | nd ランタイムは送り直さず、ログに種類だけを書く |
 | `localLimitsOf` | 環境変数が数でない・版が semver でない・最小の版が既定より低い | スタックの誤り | 関数の起動のとき | 止める（投げる） | 503（関数が起きない） | 設置の設定を直して反映し直す（設置の設定の形の検査で先に止まるので、ふつうは起きない） |
 | `createApiHandler`・`createSocketHandler` | 中の処理が投げる | 想定の外の障害 | `try` | 止める | 503（今の `unavailable()`） | nd ランタイムが送り直す・つなぎ直す |
 
@@ -146,13 +146,13 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | `judgeRequestRate` | 同じ分の 1 本目から 120 本目まで通り、数が進む | 120 本目は通り、121 本目は拒む。分の頭ちょうどで窓が替わり 1 本目になる。分の頭の 1 ミリ秒前の `Retry-After` は 1 | 拒んだ要求で返す列が無い |
 | `createMachineHandler`（照合の順） | — | — | 版の古い要求は、偽の token でも 426（401 にならない）。上限に達したマシンの要求は 429 で、マシンの行も操作の記録も書かれず、`jti` も記されない。待った後の同じ nonce の要求が通る |
 | `machinesCreateHandler`（数） | 9 台のときに登録でき、数の行が 10 になる | 10 台のときは 409 `machine_limit_reached`。登録解除の後は登録できる。数の行が無い人の最初の登録で 1 になる | 上限の手前で並んだ 2 つの登録の片方だけが通る |
-| `heartbeatsCreate`（一時停止・置き場） | `paused` が真でマシンの行の `paused` が真になり、手元の会話の行が書かれない。偽で戻る | — | `paused` が真で `sessions` を持つと 400 |
+| `heartbeatsCreate`（一時停止・置き場） | `paused` が真でマシンの行の `paused` が真になり、手元の会話の行が書かれず、`places` が前の値のまま。偽で戻る | — | `paused` が真で `sessions` を持つか `places` を持つと 400 |
 | `mergePlaces` | 報告のコンテナが `running`・`stopped` で残り、名前が変われば新しい名前になる | 報告から消えたコンテナが `removed` になり `removed_at` が付く。30 日ちょうどは残り、過ぎると落ちる。33 個目で最も古い `removed` から落ちる | 報告が無いときに前の値が変わらない |
 | `machineView` | 状態・`paused`・版の古さが行の値から導かれる | 30 日の保存した量が上限ちょうどで `storage_full`。要求の数が上限ちょうどの分で `requests_limited`、次の分で `none` | 最小の版を上げると、前のハートビートの版のマシンが `runtime_outdated` になる |
 
 ## 手元の会話のモジュール
 
-満たす決定: 決定 3・4・6・10・11・12・13・14 と、量の上限・セッションの状態・置き場の決定（設計書の決定の記録）、受け入れ条件 2・3・4・5・7、I30
+満たす決定: 決定 3・4・6・10・11・12・13・14・20 と、量の上限・セッションの状態・置き場の決定（設計書の決定の記録）、受け入れ条件 2・3・4・5・7、I30
 
 分け方の理由: I30 の判定は `localReadAllowed` の 1 か所に置き、2 操作のハンドラーがどれもこれを呼ぶ。範囲が空の委任を手元の会話の外で拒む判定は、`core` の `requestReject` の 1 か所に置く（決定 6）。位置の判定は、行を読み書きしない `judgeOffset` に分け、組み合わせを単体テストで確認する。保存の量の数え方（`quota.ts`）も、行を読み書きしない関数に分ける。セッションの状態（`LocalSessionStatus`）は会話ログの外の小さなメタデータで、手元の会話の行と別の行に置く。手元の会話の行は、チャンクの受け取りが版を条件に書く行なので、状態の上書きをそこへ重ねると、状態だけが変わった要求でも版の競合が起きるためである。このモジュールは本文の中身を読まない。読むのはメタデータと、本文の長さと SHA-256 だけである（決定 4）。
 
@@ -164,21 +164,22 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | `createLocalMachineRoutes` | 同上 | 新設 | `(deps: LocalDeps) => LocalMachineRoutes` | 手元のマシンのモジュールが照合の後に呼ぶ `messagesCreate`・`buildSessionWrites`・`buildStatusWrites`・`intervalFor`（`requestIntervalOf` に持ち主の ID と今の時刻を渡す）をまとめて返す。手元のマシンのモジュールは、どのルートの 2xx の応答にも、`intervalFor` が返した `request_interval_seconds` を入れる |
 | `localTargetOf` | 同上 | 新設 | `(op: OperationDef) => Target \| null` | 2 操作の対象を `{ kind: "none" }` にする |
 | `localReadAllowed` | `visibility.ts` | 新設 | `(principal: Principal, ownerId: Id<"usr">) => boolean` | 主体がそのマシンの会話を読めるかを、主体の種類ごとに決める（I30） |
-| `localSessionsListHandler` | `reads.ts` | 新設 | `Handler` | 読めるマシンの手元の会話を返す。入力の `machine_id` があればそのマシンだけを読む。マシンごとに、手元の会話の行（`SESSION#` で始まり `#CHUNK#` を含まない行。`readSessions`）とセッションの状態の行（`readStatuses`）を読み、行ごとに置き場（`place`。コンテナの ID・名前と、マシンの行の `places` から導く置き場の状態 `place_state`）とセッションの状態（`status`・`status_received_at`。無ければ `null`）を付けて返す。主体が人のログインなら `touchReadMark` を呼ぶ |
-| `localMessagesListHandler` | 同上 | 新設 | `Handler` | マシンの行を読んで `localReadAllowed` へ渡し、読めればカーソルの次から新しい方へ、50 チャンクか本文の合計 4 MB の早い方までを返す。主体が人のログインなら `touchReadMark` を呼ぶ |
+| `localSessionsListHandler` | `reads.ts` | 新設 | `Handler` | 読めるマシンの手元の会話を返す。入力の `machine_id` があればそのマシンだけを読む。`container_id` と `session_id` が無ければ、マシンごとに本体の手元の会話の行（`readSessions`）とセッションの状態の行（`readStatuses`）を読む。両方があれば、その本体の行と、その下のサブエージェントの会話の行（`readSubagentSessions`）と、その状態の行だけを読む（決定 20）。行ごとに置き場（`place`。`{ kind, name }` で、`name` は行の `container_name`）と、マシンの行の `places` から導く置き場の状態 `place_state` と、セッションの状態（`status`・`status_received_at`。無ければ `null`）と、サブエージェントの印（`agent_id`・`parent_file_id`・`tool_use_id`。本体は `null`）を付けて返す。主体が人のログインなら `touchReadMark` を呼ぶ |
+| `localMessagesListHandler` | 同上 | 新設 | `Handler` | マシンの行を読んで `localReadAllowed` へ渡し、読めれば、入力の `agent_id` があればそのサブエージェントの会話の、無ければ本体のチャンクの行を、`direction` の向きに 50 チャンクか本文の合計 4 MB の早い方まで読む。`newer` はカーソルの次から昇順に問い合わせ、`older` はカーソルの前から降順に問い合わせて、どちらも古い順に並べて返す。欠落範囲のマーカーには `gap_reason` を付ける。主体が人のログインなら `touchReadMark` を呼ぶ |
 | `touchReadMark` | 同上 | 新設 | `(deps: LocalDeps, userId: Id<"usr">, nowMs: number) => Promise<void>` | 最終閲覧時刻の行を読み、保存した時刻が 10 秒より古いか行が無いときだけ、読んだ値を条件に今の時刻で上書きする（TTL は 1 日）。上書きの前の時刻が 30 秒より古いか行が無かったときは `wakeMachines` を呼ぶ。条件に外れた書き込みと障害は投げずにログの debug・warn に残す |
 | `messagesCreate` | `accept.ts` | 新設 | `(auth: MachineAuthOk, body: unknown, deps: LocalDeps) => Promise<{ reply: MachineReply; writes: readonly TransactItem[]; machinePatch: StoredBytesPatch } \| { limited: { retryAfterSeconds: number } }>` | チャンクの並び（`chunkRequest`）の形を確認する。`judgeStorage` でマシンの 30 日の保存した量が上限に達していれば、何も書かずに `limited` を返す（手元のマシンのモジュールが 429 `storage_limit` と `Retry-After` にする）。並びに `statuses` があれば `buildStatusWrites` の書き込みを先に並びに入れる。チャンクごとに、メタデータと本文の長さ・SHA-256 を確認し、手元の会話の行と、その会話ログの ID の末尾の行（`readTail`）を読み、`judgeOffset` で決め、受けるチャンクは `buildAccept` の書き込みを並びに足す。足すとトランザクションの項目が 100 個か 4 MB を超えるチャンクからは足さず、`deferred` にする。チャンクごとの結果を並べた応答と、受けるチャンクの書き込みをまとめた並びと、`stored` にしたチャンクの本文のバイト数を今日の日付の箱に足したマシンの行の列（`addStoredBytes`）を返す。自分では書かない。手元のマシンのモジュールが、返した書き込みをマシンの行の照合の書き込みと 1 回のトランザクションで書く |
 | `judgeOffset` | 同上 | 新設 | `(file: FileCursor \| undefined, tail: Uint8Array, env: ChunkEnvelope, gap: boolean) => OffsetVerdict` | 位置と、末尾の 4 KB（`tail`。末尾の行が無いか TTL を過ぎていれば空）の要約値から `accept`・`duplicate`・`gap`（`expected_offset`）・`changed`（`expected_offset`）のどれかを返す。行を読み書きしない |
 | `judgeStorage` | `quota.ts` | 新設 | `(days: StoredBytesByDay, nowMs: number, limitBytes: number) => { ok: true } \| { ok: false; retryAfterSeconds: number }` | 今日を含む直近 30 日の箱の合計が上限以上なら拒み、次の UTC の 0 時までの秒を返す。上限より小さければ、この要求で上限を超える分（最大で 1 本の要求の 1 MB）も受ける |
 | `addStoredBytes` | 同上 | 新設 | `(days: StoredBytesByDay, bytes: number, nowMs: number) => StoredBytesByDay` | 今日の日付の箱に `bytes` を足し、30 日より前の箱を落とした写像を返す |
 | `storedBytesIn30Days` | 同上 | 新設 | `(days: StoredBytesByDay, nowMs: number) => number` | 今日を含む直近 30 日の箱の合計を返す（`judgeStorage` と `machineView` が使う） |
-| `buildStatusWrites` | `rows.ts` | 新設 | `(machineId: Id<"mch">, statuses: readonly StatusItem[], nowMs: number) => readonly TransactItem[]` | 要素（`container_id`・`session_id`・`status`）ごとに、セッションの状態の行（`MACHINE#<マシン>` / `STATUS#<コンテナの ID>#<ラッパーの ID>`）を条件なしで上書きする書き込みを返す。`status` はスキーマの正本の `localSessionStatus` で読み、知らない項目を落とした値を書く。TTL は今から 30 日 |
-| `readSessions` | 同上 | 新設 | `(db: Db, machineId: Id<"mch">) => Promise<readonly LocalSessionRow[]>` | パーティション `MACHINE#<マシン>` の `SESSION#` で始まる行を読み、チャンクの行を除いて手元の会話の行だけを返す（下の決めたことの「手元の会話の一覧の読み方」） |
+| `buildStatusWrites` | `rows.ts` | 新設 | `(machineId: Id<"mch">, statuses: readonly StatusItem[], nowMs: number) => readonly TransactItem[]` | 要素（`container_id`・`session_id`・`status`）ごとに、セッションの状態の行（`MACHINE#<マシン>` / `STATUS#<コンテナの ID>#<ラッパーの ID>`）を条件なしで上書きする書き込みを返す。`status` はスキーマの正本の `parseLocalSessionStatus` で読み、知らない項目を落とした値を書く。TTL は今から 30 日 |
+| `readSessions` | 同上 | 新設 | `(db: Db, machineId: Id<"mch">) => Promise<readonly LocalSessionRow[]>` | パーティション `MACHINE#<マシン>` の `SESSION#` で始まる行を読み、チャンクの行とサブエージェントの会話の行を除いて、本体の手元の会話の行だけを返す（下の決めたことの「手元の会話の一覧の読み方」） |
+| `readSubagentSessions` | 同上 | 新設 | `(db: Db, machineId: Id<"mch">, containerId: string, sessionId: string) => Promise<readonly LocalSessionRow[]>` | `SESSION#<コンテナの ID>#<ラッパーの ID>#SUB#` で始まる行を、`readSessions` と同じ読み飛ばしで読み、サブエージェントの会話の行だけを返す。`SUBAGENT_LIST_MAX`（200）件で切り、最後にチャンクを受けた時刻の新しい順に返す |
 | `readStatuses` | 同上 | 新設 | `(db: Db, machineId: Id<"mch">, nowMs: number) => Promise<ReadonlyMap<string, StatusRow>>` | パーティション `MACHINE#<マシン>` の `STATUS#` で始まる行を読み、`<コンテナの ID>#<ラッパーの ID>` から行への写像を返す。TTL を過ぎてまだ消えていない行は除く |
 | `wakeMachines` | `wake.ts` | 新設 | `(deps: LocalDeps, ownerId: Id<"usr">) => Promise<number>` | 持ち主のパーティションの `CONNECTION#` の行を問い合わせ、接続ごとに `{"type":"wake"}` を送る。410（接続が無い）が返った接続の行は、接続 ID を条件に消す。送った数を返し、障害は投げずにログに残す |
-| `readSession` | `rows.ts` | 新設 | `(db: Db, machineId: Id<"mch">, containerId: string, sessionId: string) => Promise<LocalSessionRow \| null>` | 手元の会話の行を強整合で読む |
+| `readSession` | `rows.ts` | 新設 | `(db: Db, machineId: Id<"mch">, containerId: string, sessionId: string, agentId: string \| null) => Promise<LocalSessionRow \| null>` | 手元の会話の行（`agentId` があればそのサブエージェントの会話の行）を強整合で読む |
 | `readTail` | 同上 | 新設 | `(db: Db, machineId: Id<"mch">, containerId: string, sessionId: string, fileId: string, nowMs: number) => Promise<TailRow \| null>` | その会話ログの ID の末尾の行を強整合で読む。TTL を過ぎてまだ消えていない行は `null` として返す |
-| `buildAccept` | 同上 | 新設 | `(machineId: Id<"mch">, session: LocalSessionRow \| null, tail: TailRow \| null, envelope: ChunkEnvelope, body: Uint8Array \| null, nowMs: number) => readonly TransactItem[]` | 手元の会話の行の版を条件に、その会話ログの ID の次のオフセット・最後のチャンク・最後に受けた時刻（`last_at`）と連番を進め、本文つきのチャンクの行を作り、末尾の行を新しい末尾の 4 KB と、末尾の 4 KB の最も古いバイトを受けた時刻（`tail_since`）で上書きする書き込みにする。行とチャンクの行と末尾の行のキーは、引数の `machineId` とメタデータのコンテナの ID とラッパーの ID と会話ログの ID で組む。`machineId` は、`messagesCreate` が照合の結果の `auth`（token から読んだマシンの ID）から渡す。メタデータはマシンの ID を持たないためである。行が無い（`null`）ときは、メタデータのコンテナの ID とラッパーの ID と役割で行を「無いときだけ作る」書き込みにし、連番の初めの値を `nowMs` にする。`tail` は `readTail` の結果で、`null` なら空の末尾の 4 KB として扱う。`last_at` が 30 日より前の ID と、新しい ID を受けて ID が 33 個になるときの最も古い ID（ID は 32 個まで持つ） を、手元の会話の行から落とし、その ID の末尾の行を消す書き込みを同じ並びに入れる。手元の会話の行の TTL は今から 30 日（このチャンクの行と同じ期限）、末尾の行の TTL は `tail_since` から 30 日にする |
+| `buildAccept` | 同上 | 新設 | `(machineId: Id<"mch">, session: LocalSessionRow \| null, tail: TailRow \| null, envelope: ChunkEnvelope, body: Uint8Array \| null, nowMs: number) => readonly TransactItem[]` | 手元の会話の行の版を条件に、その会話ログの ID の次のオフセット・最後のチャンク・最後に受けた時刻（`last_at`）と連番を進め、本文つきのチャンクの行を作り、末尾の行を新しい末尾の 4 KB と、末尾の 4 KB の最も古いバイトを受けた時刻（`tail_since`）で上書きする書き込みにする。行とチャンクの行と末尾の行のキーは、引数の `machineId` とメタデータのコンテナの ID とラッパーの ID と会話ログの ID で組む。`machineId` は、`messagesCreate` が照合の結果の `auth`（token から読んだマシンの ID）から渡す。メタデータはマシンの ID を持たないためである。行が無い（`null`）ときは、メタデータのコンテナの ID とラッパーの ID と役割（サブエージェントの会話は、加えて `agent_id`・`parent_file_id`・`tool_use_id`）で行を「無いときだけ作る」書き込みにし、連番の初めの値を `nowMs` にする。サブエージェントの会話の行は `tool_use_id` が後から届いたときだけ、その列を書き足す。`tail` は `readTail` の結果で、`null` なら空の末尾の 4 KB として扱う。`last_at` が 30 日より前の ID と、新しい ID を受けて ID が 33 個になるときの最も古い ID（ID は 32 個まで持つ） を、手元の会話の行から落とし、その ID の末尾の行を消す書き込みを同じ並びに入れる。手元の会話の行の TTL は今から 30 日（このチャンクの行と同じ期限）、末尾の行の TTL は `tail_since` から 30 日にする |
 | `buildSessionWrites` | 同上 | 新設 | `(db: Db, machineId: Id<"mch">, sessions: readonly HeartbeatSession[], nowMs: number) => Promise<readonly TransactItem[]>` | ハートビートのセッションファイル（コンテナの ID とラッパーの ID の組）ごとに手元の会話の行をまとめて強整合で読み、行ごとの書き込みを返す。自分では書かない。行があり TTL を過ぎていなければ、読んだ版を条件に名前・役割・起動の時刻・NDF のバージョン・コンテナの名前（`container_name`。ホストは無し）だけを書き、会話ログの ID ごとの位置の列（`files`）・連番・TTL は変えない。行が無いか TTL を過ぎていれば、`files` を空にして行を作り直し、版を 1 進め、TTL を今から 30 日にする。TTL を過ぎてまだ消えていない行では連番の次の値を残し、行が無いときは今の時刻のミリ秒の値から始める（下の「連番の決め方」） |
 | `requestIntervalOf` | 同上 | 新設 | `(db: Db, ownerId: Id<"usr">, nowMs: number) => Promise<2 \| 60>` | 最終閲覧時刻の行を読み、30 秒以内なら 2、そうでなければ 60 を返す。読み取りの障害では 60 を返す |
 | `requestReject` | `packages/core/src/authorize.ts` | 変更 | 変えない | 責務を足す: 委任の範囲の並びが空なら、操作が `LOCAL_READ_OPERATIONS` に無いときに `scope_insufficient`（403）を返す |
@@ -191,7 +192,7 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 決めたことと理由:
 
 - 本文の長さと SHA-256 は、受けたバイト列から求めてメタデータと照合する。合わないチャンクがあれば、要求の全体を 400 にする（転送の壊れは要求の全体に及びうるため）
-- チャンクの並びは、同じ手元の会話（`container_id` と `session_id` の組）を 1 つまでにする。1 つのトランザクションで同じ手元の会話の行を 2 回書けないためである。違反は要求の全体を 400 にする
+- チャンクの並びは、同じ手元の会話（`container_id`・`session_id`・`agent_id` の組）を 1 つまでにする。1 つのトランザクションで同じ手元の会話の行を 2 回書けないためである。違反は要求の全体を 400 にする
 - 位置と要約値の照合は、チャンクごとに独立に行う。`offset_gap` と `log_changed` は、そのチャンクの結果として返し、要求の全体を 409 にしない（設計書の決定 14）
 - トランザクションの項目の数と大きさは、チャンクを並びの順に足しながら数える。マシンの行の照合の書き込みの 1 項目を先に数え、次のチャンクを足すと 100 個か 4 MB を超えるときは、そのチャンクと後ろのチャンクを `deferred` にする
 - 末尾の要約値は、サーバーが受けたバイト列から求める（remote.md の「会話ログの照合」）。会話ログの ID ごとに、次のオフセットの直前の最大 4,096 バイトのバイト列（`tail`）を末尾の行に持つ。照合では `SHA-256(tail)` を `prev_tail_sha256` と比べ、受けたら `tail` と本文をつないだものの最後の 4,096 バイトを新しい `tail` にする。要約値でなくバイト列を持つのは、4,096 バイトより短いチャンクを受けたときに、前のバイト列が無いと次の要約値を求められないためである。チャンクを受けるたびに読み書きする末尾の行は、受ける ID の 1 行（4 KB まで）だけなので、ID の数が増えても 1 回の書き込みの量は増えない
@@ -206,15 +207,16 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 - 新しいセッションの最初のチャンクが、そのセッションのハートビートより先に届くことがある。nd ランタイムは新しいセッションファイルを見つけると次の要求でハートビートを送るが、送っていないバイト列が先にあればチャンクを先に送るためである（[design-detail-nd-runtime.md の「nd ランタイム」](design-detail-nd-runtime.md#nd-ランタイム) の `nextSend`）。そのため、手元の会話の行が無くても `messagesCreate` は 409 にせず、`buildAccept` がメタデータのラッパーの ID と役割で行を作る。名前・起動の時刻・NDF のバージョンは次のハートビートで入り、それまでは画面の行の名前の決め方（設計書の R2 の行）で、パーサーが出した最後の人の発言を出す
 - 重複の照合は、その会話ログの ID で最後に受けたチャンクの開始オフセット・長さ・SHA-256 とだけ比べる。nd ランタイムは要求を 1 本ずつ送る（窓 1）ので、重複しうるのは最後のチャンクだけである（設計書の決定 12）
 - `role` は `organizer` と `conductor` のどちらも受ける。役割とコンテナの ID は画面に並べるための値で、読み出しの認可（`localReadAllowed`）には使わない（設計書の決定 13）
-- `local_messages.list` の `next_cursor` は、50 チャンクを返したときか、本文の合計で切ったときだけ最後の連番を入れ、ほかは `null` にする。本文の合計は復号したバイト数で数え、base64 で増えた応答が Lambda の応答の上限 6 MB に収まるようにする
+- `local_messages.list` の `next_cursor` は、50 チャンクを返したときか、本文の合計で切ったときだけ、`newer` なら返した最も新しい連番、`older` なら返した最も古い連番を入れ、ほかは `null` にする。`older` はフロントエンドが末尾のページから開き、「古い分を読む」で前へ足すための向きである（[フロントエンドの詳細設計の「読み込みの向きと範囲」](design-detail-frontend.md#読み込みの向きと範囲)）。本文の合計は復号したバイト数で数え、base64 で増えた応答が Lambda の応答の上限 6 MB に収まるようにする
 - 読み出しの認可はマシンの行の `user_id`（持ち主）と主体だけで決め、チームの席を読まない（remote.md の決定 218）
-- 手元の会話の一覧の読み方: チャンクの行のソートキーは、その手元の会話の行のソートキーの後ろに `#CHUNK#` を付けた形で、ラッパーの ID に使える文字（英数字と `_`・`.`・`-`）はどれも `#` より後に並ぶ。そのため、パーティションの中では「手元の会話の行、その会話のチャンクの行、次の手元の会話の行」の順に並ぶ。`readSessions` は、`SESSION#` で始まる最初の行を 1 件読み、次は「その行のソートキー + `#CHUNK#~`」より後ろから 1 件読む、を繰り返して、チャンクの行を読み飛ばす（1 つの手元の会話につき 1 回の問い合わせ。1 台 50 本まで）。`begins_with("SESSION#")` で全部を読むと、30 日分のチャンク（マシンあたり最大 1 GB）を読むことになるためである
+- 手元の会話の一覧の読み方: チャンクの行のソートキーは、その手元の会話の行のソートキーの後ろに `#CHUNK#` を付けた形で、サブエージェントの会話の行は本体の行のソートキーの後ろに `#SUB#<エージェントの ID>` を付けた形である。ラッパーの ID に使える文字（英数字と `_`・`.`・`-`）はどれも `#` より後に並ぶ。そのため、パーティションの中では「本体の行、そのチャンクの行、そのサブエージェントの会話の行とチャンクの行、次の本体の行」の順に並ぶ。`readSessions` は、`SESSION#` で始まる最初の行を 1 件読み、次は「その行のソートキー + `#~`」より後ろから 1 件読む、を繰り返して、チャンクの行とサブエージェントの会話を読み飛ばす（1 つの本体の手元の会話につき 1 回の問い合わせ。1 台 50 本まで）。`readSubagentSessions` は `…#SUB#` より後ろから同じ読み飛ばしで読む。`begins_with("SESSION#")` で全部を読むと、30 日分のチャンク（マシンあたり最大 1 GB）を読むことになるためである
 - 保存の量の数え方: 「30 日の窓の中のチャンクの合計」は、マシンの行の `stored_bytes_by_day`（UTC の日付ごとに `stored` にしたチャンクの本文のバイト数）の直近 30 日の箱の合計で数える。チャンクの行の TTL（受けてから 30 日）と同じ窓になる。数はチャンクを受ける書き込みと同じトランザクションのマシンの行の照合の書き込みに重ねるので、チャンクの行ごとに数える書き込みも、集計の読み取りも要らない。マシンの行の版を条件にした書き込みなので、数は受けたチャンクと必ず一致する。欠落範囲のマーカー・`duplicate`・`deferred`・セッションの状態の行は数えない。登録を解除したマシンの分は数えない（マシンの行ごと使われなくなる）
 - 保存の量の上限に達したら、チャンクの経路の要求の全体を 429 `storage_limit` と `Retry-After`（次の UTC の 0 時までの秒）で返し、何も書かない。0 時を過ぎて 30 日より前の箱が窓から外れれば、次の要求が通る。上限より下なら、この要求で上限を超える分（最大 1 MB）も受ける（チャンクの途中で切らないため）。ハートビートは上限の間も受け、セッションの状態も書く（会話の本文ではなく、量が増えないため）
 - セッションの状態（`LocalSessionStatus`）: nd ランタイムは、状態のファイルが変わった手元の会話の分だけ、チャンクの経路かハートビートの本文の `statuses`（16 個まで、1 つ 4 KB まで）に載せる。サーバーはセッションごとに最新の 1 つだけを行に上書きし、履歴を持たない。行の TTL は受けてから 30 日（会話の行と同じ期限）で、登録を解除したら定期ジョブがマシンの ID で消す。サーバーはスキーマの正本で読んで知らない項目を落とした値を書き、中身（モデルや料金の値）を判定に使わない。`statuses` の書き込みはチャンクより先にトランザクションへ入れ（最大 16 項目と 64 KB）、残りの枠でチャンクを数える（`deferred` の数え方）。手元の会話の行が無い会話の状態も書き、一覧には手元の会話の行がある会話の分だけを出す
 - 古い状態の判定（`updated_at` から 5 分）はフロントエンドが行う。サーバーは受けた時刻を `status_received_at` として添える
 - 置き場の状態 `place_state`: ホスト（`host`）の会話は、マシンの状態（`online`・`offline`）をそのまま使う。コンテナの会話は、マシンの行の `places` のそのコンテナの `state`（`running`・`stopped`・`removed`）で、`places` に無ければ `unknown` にする。`removed` のコンテナの会話は、会話の行が TTL で消えるまで（最後のチャンクから 30 日）一覧に出し、R2 が消えたコンテナとして出す
-- 一時停止の間（マシンの行の `paused` が真）も、すでに受けた会話の行は一覧に出す。新しい会話は、nd ランタイムが送らないので出ない
+- 一時停止の間（マシンの行の `paused` が真）も、それまでに受けた会話の行は一覧に出し続ける。一時停止の間に始まったセッションは、nd ランタイムがハートビートにもチャンクにも載せないので行ができず、出ない
+- サブエージェントの会話（決定 20）: nd ランタイムは、本体の会話ログの隣の `<会話の ID>/subagents/agent-<エージェントの ID>.jsonl` を、本体と同じラッパーの ID と `agent_id` を持つ別の手元の会話として送る。サーバーは本体と同じ照合（`judgeOffset`）と保存の量の数え方で受け、行に `agent_id`・`parent_file_id`・`tool_use_id` を持つ。ハートビートの `sessions` には載らず、最初のチャンクで行ができる。TTL・削除・読み出しの認可は本体と同じで、`local_sessions.list` は本体を指定したときだけ返す（R2 の一覧には出さない）。名前・起動の時刻は持たず、`role` は本体のチャンクのメタデータの値をそのまま持つ
 
 ### 異常系の処理
 
@@ -259,11 +261,17 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | `judgeOffset`（欠落範囲） | `gap: true` で、`offset` が次のオフセットと違う | 本文のあるチャンクと同じ位置の照合（`duplicate`・チャンクの結果 `offset_gap`） |
 | `judgeStorage` | 直近 30 日の箱の合計 < 上限 | 受ける（この要求で超える分も受ける） |
 | `judgeStorage` | 直近 30 日の箱の合計 ≥ 上限 | 拒む（429 `storage_limit`、`Retry-After` は次の UTC の 0 時まで） |
+| `place` | 会話のコンテナの ID が `host` | `{ kind: "host", name: null }` |
+| `place` | ほか | `{ kind: "container", name: <行の container_name か null> }` |
 | `place_state` | 会話のコンテナの ID が `host` | マシンの状態（`online`・`offline`） |
 | `place_state` | コンテナの ID がマシンの行の `places` にある | その `state`（`running`・`stopped`・`removed`） |
 | `place_state` | `places` に無い | `unknown` |
 | 一覧の `status` | 状態の行がある | 行の `status` と `received_at` |
-| 一覧の `status` | 状態の行が無いか TTL を過ぎている | `null` |
+| 一覧の `status` | 状態の行が無いか TTL を過ぎている・サブエージェントの会話の行 | `null` |
+| `local_sessions.list` の範囲 | `container_id` と `session_id` が無い | 本体の行だけ（`readSessions`） |
+| `local_sessions.list` の範囲 | `container_id` と `session_id` がある | その本体の行と、その下のサブエージェントの会話の行（`readSubagentSessions`） |
+| `local_messages.list` の向き | `direction` が `newer`（既定） | カーソルの次から昇順。カーソルが無ければ最も古いチャンクから |
+| `local_messages.list` の向き | `direction` が `older` | カーソルの前から降順に読み、古い順に並べ替えて返す。カーソルが無ければ最も新しいチャンクから |
 | `requestIntervalOf` | 保存した時刻が今から 30 秒以内 | 2 |
 | `requestIntervalOf` | 30 秒より前・行が無い | 60 |
 | `touchReadMark` の呼び出し | 主体が人のログイン（本人） | 呼ぶ |
@@ -290,9 +298,11 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | `READ_MARK_MIN_GAP` | 定数 | `reads.ts` | 10 秒 |
 | `WATCHING_WINDOW` | 定数 | `rows.ts`・`reads.ts` | 30 秒 |
 | セッションの状態の行の列 | 型 | `rows/local.ts` の `statusRow`（キー `MACHINE#<マシン>` / `STATUS#<コンテナの ID>#<ラッパーの ID>`） | `machine_id`・`container_id`・`session_id`・`status`（`LocalSessionStatus` の知らない項目を落とした値。4 KB まで）・`received_at`・TTL の列（`received_at` から 30 日） |
-| 手元の会話の行に足す列 | 型 | `localSessionRow` | `container_id`（ホストは `host`）・`container_name`（ハートビートのセッションの値。ホストとまだハートビートの無い行は無し） |
-| `STATUS_MAX_PER_REQUEST` | 定数 | `machine-endpoint.ts` | 16 |
-| `STATUS_BYTES_LIMIT` | 定数 | 同上 | 4,096 バイト（JSON にしたときの UTF-8 の長さ） |
+| 手元の会話の行に足す列 | 型 | `localSessionRow` | `container_id`（ホストは `host`）・`container_name`（ハートビートのセッションの値。ホストとまだハートビートの無い行は無し）・`agent_id`・`parent_file_id`・`tool_use_id`（サブエージェントの会話の行だけ。本体の行は持たない。決定 20） |
+| チャンクの行に足す列 | 型 | `chunkRow` | `gap_reason`（欠落範囲のマーカーの行だけ。`missing`・`paused`） |
+| `STATUS_BATCH_MAX` | 定数 | `machine-endpoint.ts`（[design-detail-shared.md](design-detail-shared.md#内部のデータと定数)） | 16 |
+| `LOCAL_STATUS_MAX_BYTES` | 定数 | `local-session-status.ts`（同上） | 4,096 バイト（JSON にしたときの UTF-8 の長さ） |
+| `SUBAGENT_LIST_MAX` | 定数 | `reads.ts` | 200（1 つの本体の下に返すサブエージェントの会話の数） |
 | `STORAGE_WINDOW_DAYS` | 定数 | `quota.ts` | 30 |
 | `MACHINE_SOCKET_ENDPOINT` | 設定値 | API の関数の環境変数（スタックが合成で入れる） | 無し。WebSocket API の管理 API の URL |
 
@@ -339,14 +349,14 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | `requestReject`（`packages/core/test/authorize.test.ts`） | プロジェクトの並びが空でフラグの立つ委任が `LOCAL_READ_OPERATIONS` の 3 つを呼べる | プロジェクトの並びが 1 件以上ある委任は今のとおり | 操作の表のほかの全操作を表から並べて呼ぶと、どれも 403 か 404 |
 | `touchReadMark`・`requestIntervalOf`・`wakeMachines` | 本人のログイン（委任でない）の読み出しの後、`requestIntervalOf` が 2 を返し、持ち主の接続へ `wake` が 1 回ずつ送られる | 読んでから 30 秒ちょうどは 2、31 秒で 60。10 秒以内の 2 回目は書かず、起こさない。前の時刻が 30 秒以内なら書いても起こさない | 委任の読み出しでは書かず、起こさない。410 の接続の行が消える。書き込みと送信の障害で読み出しの応答が変わらない。読み取りの障害で 60 |
 | `buildSessionWrites` | 行があれば名前などだけが変わり、`files`・連番・TTL が変わらない | TTL を過ぎてまだ消えていない行と無い行で、`files` が空の行ができ TTL が今から 30 日になる。その後に落とした ID の続きを `offset` > 0 で送ると、照合せずに受け、`tail` が 4 KB にそろった後は照合する | 読んだ後に版が変わっていれば、トランザクションが取り消される |
-| `localMessagesListHandler` | 連番の順に出る。本文が受けたバイト列と同じ。コンテナの ID が違う同じ名前のラッパーの会話が混ざらない | 50 チャンクちょうどで `next_cursor` が入る。本文の合計が 4 MB を超える手前で切る。行が TTL で消えて作り直された後のチャンクが、前の行のカーソルの続きとして出る | 登録を解除したマシンは 404。ほかの人のマシンは 404 |
+| `localMessagesListHandler` | 連番の順に出る。本文が受けたバイト列と同じ。コンテナの ID が違う同じ名前のラッパーの会話が混ざらない。`agent_id` を渡すとそのサブエージェントの会話のチャンクだけが出て、本体のチャンクが混ざらない。`direction: "older"` とカーソル無しで最も新しい 50 チャンクが古い順に出て、`next_cursor` が最も古い連番になる。欠落範囲のマーカーに `gap_reason` が付く | 50 チャンクちょうどで `next_cursor` が入る。本文の合計が 4 MB を超える手前で切る。行が TTL で消えて作り直された後のチャンクが、前の行のカーソルの続きとして出る | 登録を解除したマシンは 404。ほかの人のマシンは 404 |
 | `judgeStorage`・`addStoredBytes`・`storedBytesIn30Days` | 上限より下で受け、今日の箱が進む | 合計が上限ちょうどで拒む。上限の 1 バイト手前で 1 MB の要求を受ける。30 日前の箱は数え、31 日前の箱は落ちる。UTC の 0 時の 1 秒前の `Retry-After` が 1 | 空の写像で 0 |
 | `messagesCreate`（量の上限） | `stored` のチャンクの本文のバイト数だけが今日の箱に足される | — | 上限に達したマシンのチャンクの要求で、チャンクの行もマシンの行も書かれず 429。同じマシンのハートビートは通る。`duplicate` と欠落範囲のマーカーで箱が増えない |
 | `buildStatusWrites`（`messagesCreate`・`heartbeatsCreate` から） | 状態の行ができ、2 回目で上書きされ、行が 1 つのまま。知らない項目が落ちる | 4 KB ちょうど。16 個ちょうど。状態と 16 個のチャンクを載せた要求で、状態がすべて書かれる | 4 KB を超える・17 個・オブジェクトでない状態で 400 |
-| `readSessions` | ホストと 2 つのコンテナの 4 本の会話が、チャンクがあっても 4 件だけ返り、問い合わせが 5 回 | ラッパーの ID が `a` と `a-b` と `a.b` の会話が混ざらない。チャンクが 0 件の会話 | — |
-| `localSessionsListHandler`（置き場と状態） | 行ごとに置き場とセッションの状態が付く。`machine_id` で 1 台に絞れる | 状態の行が TTL を過ぎていれば `null`。`removed` のコンテナの会話が `place_state` `removed` で出る。一時停止のマシンの会話も出る | ほかの人のマシンの状態が出ない（I30） |
+| `readSessions`・`readSubagentSessions` | ホストと 2 つのコンテナの 4 本の会話が、チャンクとサブエージェントの会話があっても 4 件だけ返り、問い合わせが 5 回。`readSubagentSessions` はその本体のサブエージェントの会話だけを返す | ラッパーの ID が `a` と `a-b` と `a.b` の会話が混ざらない（`a` のサブエージェントの会話が `a-b` に入らない）。チャンクが 0 件の会話。サブエージェントの会話が 201 本で 200 本だけ返る | — |
+| `localSessionsListHandler`（置き場と状態） | 行ごとに `place`・`place_state` とセッションの状態が付く。`machine_id` で 1 台に絞れる。`container_id` と `session_id` を渡すと本体とサブエージェントの会話が返り、サブエージェントの会話に `agent_id`・`parent_file_id`・`tool_use_id` が付き、`status` が `null` | 状態の行が TTL を過ぎていれば `null`。`removed` のコンテナの会話が `place_state` `removed` で出る。一時停止のマシンの会話も出る | ほかの人のマシンの状態が出ない（I30） |
 | `judgeOffset` | 位置と要約値が合えば `accept` | `offset` が 0 で空の要約値。行に無い ID で `offset` > 0 | 表の組み合わせごとに `duplicate`・`gap`・`changed` を返す |
-| `messagesCreate` | チャンクが保存され、次のオフセットと `tail` が進む。ホストと 2 つのコンテナの 4 本の会話のチャンクをまとめた要求で、4 つとも `stored` になり、それぞれのコンテナの ID のパーティションのキーに行ができる。`conductor` のチャンクも `stored` になる。保存した本文が送ったバイト列と同じ（秘密の形の文字列・ツールの結果・UTF-8 の文字の途中で切れたバイト列を含む見本で） | 同じチャンクの 2 回目が `duplicate`。4,096 バイトより短いチャンクが続いても `tail` が元のファイルの直前の 4 KB と同じになる。欠落範囲のマーカーの後は `tail` が 4 KB にそろうまで照合しない。256 KB ちょうどのチャンク。33 個目の ID で最も古い ID が落ち、新しい ID が受けられる。`last_at` から 30 日ちょうどの ID は残り、30 日を過ぎた ID は次のチャンクの書き込みで落ちる。手元の会話の行が無いときの最初のチャンクで、引数の `machineId` のパーティションに行ができて `stored` になり、連番が `nowMs` になる。4 KB を受けた 20 日後と 40 日後に同じ ID へ 100 バイトずつ足すと、20 日後の書き込みで `tail_since` が最初の受信の時刻のまま残り、末尾の行の TTL が最初の受信から 30 日、手元の会話の行の TTL が 20 日後から 30 日になる。TTL を過ぎてまだ消えていない末尾の行は、`last_at` が新しくても空の `tail` として扱い、照合せずに受ける。1 日目に会話ログ A、29 日目に会話ログ B を受けると、手元の会話の行の TTL は 29 日目から 30 日になり、A の末尾の行だけが 31 日目に期限を迎える。その後に B の最後のチャンクを送り直すと `duplicate` になる。落とす ID の末尾の行が、同じ書き込みで消える | 「欠落範囲」のマーカーで本文の無い行ができ位置が進む。位置が後・前で違うチャンクなら、そのチャンクの結果が `offset_gap` で、同じ要求のほかのチャンクは `stored`。要約値が違えば、そのチャンクの結果が `log_changed`。落とす ID の末尾の行が多く項目が 100 個を超える要求で、超えるチャンクから後ろが `deferred` になり、`deferred` のチャンクの行は書かれない（それより前のチャンクは `stored` として書かれる）。長さ・SHA-256 の違い・同じ手元の会話のチャンクが 2 つ・17 個で 400。インデックスに本文から作った値が無い |
+| `messagesCreate` | チャンクが保存され、次のオフセットと `tail` が進む。ホストと 2 つのコンテナの 4 本の会話のチャンクをまとめた要求で、4 つとも `stored` になり、それぞれのコンテナの ID のパーティションのキーに行ができる。`conductor` のチャンクも `stored` になる。保存した本文が送ったバイト列と同じ（秘密の形の文字列・ツールの結果・UTF-8 の文字の途中で切れたバイト列を含む見本で） | 同じチャンクの 2 回目が `duplicate`。4,096 バイトより短いチャンクが続いても `tail` が元のファイルの直前の 4 KB と同じになる。欠落範囲のマーカーの後は `tail` が 4 KB にそろうまで照合しない。256 KB ちょうどのチャンク。33 個目の ID で最も古い ID が落ち、新しい ID が受けられる。`last_at` から 30 日ちょうどの ID は残り、30 日を過ぎた ID は次のチャンクの書き込みで落ちる。手元の会話の行が無いときの最初のチャンクで、引数の `machineId` のパーティションに行ができて `stored` になり、連番が `nowMs` になる。4 KB を受けた 20 日後と 40 日後に同じ ID へ 100 バイトずつ足すと、20 日後の書き込みで `tail_since` が最初の受信の時刻のまま残り、末尾の行の TTL が最初の受信から 30 日、手元の会話の行の TTL が 20 日後から 30 日になる。TTL を過ぎてまだ消えていない末尾の行は、`last_at` が新しくても空の `tail` として扱い、照合せずに受ける。1 日目に会話ログ A、29 日目に会話ログ B を受けると、手元の会話の行の TTL は 29 日目から 30 日になり、A の末尾の行だけが 31 日目に期限を迎える。その後に B の最後のチャンクを送り直すと `duplicate` になる。落とす ID の末尾の行が、同じ書き込みで消える | 「欠落範囲」のマーカーで本文の無い行ができ位置が進み、`gap_reason` が残る。サブエージェントの会話の最初のチャンクで `agent_id` を持つ行が本体の行と別にでき、本体の行の `files` が変わらない。位置が後・前で違うチャンクなら、そのチャンクの結果が `offset_gap` で、同じ要求のほかのチャンクは `stored`。要約値が違えば、そのチャンクの結果が `log_changed`。落とす ID の末尾の行が多く項目が 100 個を超える要求で、超えるチャンクから後ろが `deferred` になり、`deferred` のチャンクの行は書かれない（それより前のチャンクは `stored` として書かれる）。長さ・SHA-256 の違い・同じ手元の会話のチャンクが 2 つ・17 個で 400。インデックスに本文から作った値が無い |
 
 ## 定期ジョブ
 
