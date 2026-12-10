@@ -605,6 +605,50 @@ describe("authenticate: 委任", () => {
     }
   });
 
+  // 委任の行の照らし（authenticate.ts の delegationUnchanged と storedCondition）の今の振る舞い。
+  // 条件は attribute_exists(pk) と、version・incarnation のそれぞれを「保存の値があれば =、無ければ attribute_not_exists」にした and。onConflict は fail
+  it.each([
+    ["両方に値", { version: { kind: "value", value: 1 }, incarnation: { kind: "value", value: DELEGATION_INCARNATION } }, [{ kind: "cmp", path: "version", op: "=", value: 1 }, { kind: "cmp", path: "incarnation", op: "=", value: DELEGATION_INCARNATION }]],
+    ["incarnation が無い", { version: { kind: "value", value: 1 }, incarnation: { kind: "absent" } }, [{ kind: "cmp", path: "version", op: "=", value: 1 }, { kind: "not_exists", path: "incarnation" }]],
+    ["version が無い", { version: { kind: "absent" }, incarnation: { kind: "value", value: DELEGATION_INCARNATION } }, [{ kind: "not_exists", path: "version" }, { kind: "cmp", path: "incarnation", op: "=", value: DELEGATION_INCARNATION }]],
+    ["両方とも無い", { version: { kind: "absent" }, incarnation: { kind: "absent" } }, [{ kind: "not_exists", path: "version" }, { kind: "not_exists", path: "incarnation" }]],
+    ["形の違う保存の値（文字列の version）もそのまま", { version: { kind: "value", value: "1" }, incarnation: { kind: "value", value: DELEGATION_INCARNATION } }, [{ kind: "cmp", path: "version", op: "=", value: "1" }, { kind: "cmp", path: "incarnation", op: "=", value: DELEGATION_INCARNATION }]],
+  ] as const)("委任の行の照らしは、読んだ委任の行に保存してあった値で組む: %s", async (_name, stored, columns) => {
+    const f = delegationFixture({ stored: stored as DelegationRecord["stored"] });
+    const { deps, table } = setup({ delegation: f.record });
+    await expect(authenticate(req("user", f.token), deps)).resolves.toMatchObject({ ok: true, principal: { kind: "delegation" } });
+    expect(table.transactions).toHaveLength(1);
+    expect(table.transactions[0]?.[0]).toEqual({
+      table: "users",
+      op: "check",
+      key: DELEGATION_KEY,
+      condition: { kind: "and", of: [{ kind: "exists", path: "pk" }, ...columns] },
+      onConflict: "fail",
+    });
+  });
+
+  it("委任の行の照らしは表の上で、保存してあった値のままなら通り、incarnation が変わったか行が消えていれば外れて時刻の行を作らない", async () => {
+    const { incarnation: _i, ...withoutIncarnation } = delegationRowOf(1);
+    const cases: [DelegationRecord["stored"], Record<string, unknown> | null, boolean][] = [
+      // incarnation を持たない旧形式の行を、無いこととして照らす
+      [{ version: { kind: "value", value: 1 }, incarnation: { kind: "absent" } }, withoutIncarnation, true],
+      // 保存の値は incarnation が無いのに、表の行には incarnation がある（作り直された）
+      [{ version: { kind: "value", value: 1 }, incarnation: { kind: "absent" } }, delegationRowOf(1), false],
+      [{ version: { kind: "value", value: 1 }, incarnation: { kind: "value", value: DELEGATION_INCARNATION } }, { ...delegationRowOf(1), incarnation: USED_INCARNATION }, false],
+      [{ version: { kind: "value", value: 1 }, incarnation: { kind: "value", value: DELEGATION_INCARNATION } }, null, false],
+    ];
+    for (const [stored, row, passes] of cases) {
+      const f = delegationFixture({ stored });
+      const { deps, table, lines } = setup({ delegation: f.record });
+      if (row === null) table.remove("users", DELEGATION_KEY);
+      else table.seed("users", row);
+      await expect(authenticate(req("user", f.token), deps)).resolves.toMatchObject({ ok: true, principal: { kind: "delegation" } });
+      expect(table.transactions).toHaveLength(1);
+      expect(table.row("users", USED_KEY) !== undefined).toBe(passes);
+      if (!passes) expect(lines.map((l) => JSON.parse(l))).toContainEqual(expect.objectContaining({ level: "warn", principal: "delegation", result: "conflict" }));
+    }
+  });
+
   it("最後に使った時刻を書けなくても主体は決まり、warn を残し、行の値と委任の ID を出さない", async () => {
     const f = delegationFixture();
     const { deps, lines, table } = setup({ delegation: f.record });
