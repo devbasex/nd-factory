@@ -132,13 +132,13 @@ export function buildRelink(login: CognitoLogin, read: RelinkRead, _nowIso: stri
       onConflict: "state_mismatch",
     }),
   );
-  const reservationKey = { pk: `USER#${userId}`, sk: "LOGIN_DELETE" };
+  const reservationRowKey = reservationKey(userId);
   writes.push(
     read.reservation === null
-      ? { table: "users", op: "check", key: reservationKey, condition: cond.notExists("pk"), onConflict: "state_mismatch" }
+      ? { table: "users", op: "check", key: reservationRowKey, condition: cond.notExists("pk"), onConflict: "state_mismatch" }
       : checkIfVersion({
           table: "users",
-          key: reservationKey,
+          key: reservationRowKey,
           expect: { version: read.reservation.stored.version, incarnation: read.reservation.stored.incarnation },
           onConflict: "state_mismatch",
         }),
