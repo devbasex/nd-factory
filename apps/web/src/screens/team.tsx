@@ -372,12 +372,23 @@ function TransferRow({ teamId, transfer, owner, io, action, reload }: TransferRo
   );
 }
 
-// チームを作るダイアログ。作った人は持ち主になる。作ったら枠の一覧を読み直し、作ったチームの R9 へ移る
-function CreateTeam({ frame, action, online }: { frame: FrameState; action: SettingsAction; online: boolean }) {
+export type CreateTeamProps = {
+  frame: FrameState;
+  action: SettingsAction;
+  online: boolean;
+  // 名前の初期値。R9 は空、R2 は利用者の言語の初期値（翻訳のキー screens.team.defaults.name）を渡す
+  defaultName: string;
+  // 描いた時点でダイアログを開くか。R2 が、席を持つチームが 0 件のときに渡す（#4 の決定 10）
+  openAtFirst?: boolean;
+};
+
+// チームを作るダイアログ。作った人は持ち主になる。作ったら枠の一覧を読み直し、作ったチームの R9 へ移る。
+// R9 と、席を持つチームが 0 件のときの R2 が使う
+export function CreateTeam({ frame, action, online, defaultName, openAtFirst = false }: CreateTeamProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
-  const [name, setName] = useState("");
+  const [open, setOpen] = useState(openAtFirst);
+  const [name, setName] = useState(defaultName);
   const [errors, setErrors] = useState<FieldErrors>({});
   const create = () => {
     const checked = errorsOf("teams.create", { name });
@@ -385,7 +396,7 @@ function CreateTeam({ frame, action, online }: { frame: FrameState; action: Sett
     if (checked.errors !== null) return;
     setOpen(false);
     action.run("teams.create", checked.values, { ids: {} }, "screens.team.states.created", (item) => {
-      setName("");
+      setName(defaultName);
       frame.reloadPlaces?.();
       if (typeof item["team_id"] === "string") void navigate(teamPath(item["team_id"]));
     });
@@ -500,7 +511,7 @@ function TeamBody({ client, io, frame, self, teamId }: TeamBodyProps) {
               transfers.map((r) => <TransferRow key={r.transfer_id} teamId={teamId} transfer={r} owner={owner} io={io} action={action} reload={reload} />)}
           </ListState>
         </section>
-        <CreateTeam frame={frame} action={action} online={online} />
+        <CreateTeam frame={frame} action={action} online={online} defaultName="" />
       </div>
     );
   }

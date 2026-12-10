@@ -395,6 +395,8 @@ describe("チーム（R9）", () => {
     const { host, named, reloadPlaces } = screen(handlerOf());
     await rowsReady(host);
     click(buttonNamed(host, "チームを作る"));
+    // R9 の作成フォームは、名前の初期値を空にする（#4 の詳細設計の CreateTeam）
+    expect(dialog(host)?.querySelector("input")?.value).toBe("");
     click(dialogButton(host, "作る"));
     expect(dialog(host)?.textContent).toContain("名前を書いてください");
     type(dialog(host)?.querySelector("input"), "acme-new");

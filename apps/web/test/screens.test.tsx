@@ -16,7 +16,7 @@ import type { ScreenDevice } from "../src/app/device-view.ts";
 import { ApprovalsScreen } from "../src/screens/approvals.tsx";
 import { Conversation, type OrganizerRow } from "../src/screens/conversation.tsx";
 import { OrganizerChatScreen } from "../src/screens/organizer-chat.tsx";
-import { badgeOf, OrganizerHead, OrganizersScreen, sectionsOf } from "../src/screens/organizers.tsx";
+import { badgeOf, firstTeamDialogOpen, OrganizerHead, OrganizersScreen, OrganizersView, readsOfSections, sectionsOf } from "../src/screens/organizers.tsx";
 import type { RouteId } from "../src/routes/route-table.ts";
 import type { BootState } from "../src/app/boot.ts";
 import { createI18n } from "../src/i18n/context.ts";
@@ -486,6 +486,85 @@ async function until(check: () => void): Promise<void> {
   check();
 }
 
+// サービスのオーガナイザーの区画を「読む」にした合成。#10 が区画の印を替えた後の R2 の一覧を確かめる（#4 の決定 10）
+const SERVICE_READS = { local: false, service: true } as const;
+// チームの作成を送らないテストで渡す、R9 のクライアントの作り物
+const NO_TEAM_CLIENT = chatClientOf<"R9">(() => listReply([])).client;
+
+describe("サインインの後の最初の画面（R2。#4 の受け入れ条件 80・決定 10）", () => {
+  beforeEach(installLocks);
+
+  const TEAM = { team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme", my_role: "owner" };
+  const firstScreen = (teams: unknown[]) => {
+    const r2 = chatClientOf<"R2">((name) => (name === "teams.list" ? listReply(teams) : listReply(ORGANIZERS)));
+    const r9 = chatClientOf<"R9">((name) =>
+      name === "teams.create" ? [{ ok: true, item: { team_id: TEAM.team_id, name: "マイチーム", version: 1 } }] : listReply([]),
+    );
+    const { host } = render(<OrganizersScreen client={r2.client} teamClient={r9.client} io={chatIo()} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />);
+    return { host, r2Calls: r2.calls, r9Calls: r9.calls };
+  };
+  const dialogOf = (host: HTMLElement) => host.querySelector<HTMLElement>('[role="dialog"]');
+
+  it("区画の印が両方とも「読まない」なら、teams.list だけを読み、organizers.*・projects.list を呼ばない", () => {
+    expect(readsOfSections({ local: false, service: false }).map((r) => r.op)).toEqual(["teams.list"]);
+  });
+
+  it("サービスの区画の印が「読む」なら、organizers.list・projects.list・teams.list を読む", () => {
+    expect(new Set(readsOfSections({ local: false, service: true }).map((r) => r.op))).toEqual(new Set(["organizers.list", "projects.list", "teams.list"]));
+  });
+
+  it.each([
+    ["読めていない（null）", null, false],
+    ["0 件", [], true],
+    ["1 件以上", [{ team_id: "team_x" }], false],
+  ])("席を持つチームが%sなら、作成ダイアログを開くかを決める", (_name, teams, open) => {
+    expect(firstTeamDialogOpen(teams)).toBe(open);
+  });
+
+  it("サインインの後の R2 は、オーガナイザーの操作を呼ばず、ダミーを出さずに、まだ使えないことと、チームと自分の設定への入口を出す", async () => {
+    const { host, r2Calls } = firstScreen([TEAM]);
+    await settle();
+    expect(r2Calls.map((c) => c.name)).toEqual(["teams.list"]);
+    for (const o of ORGANIZERS) expect(host.textContent).not.toContain(o.title);
+    const empty = host.querySelector<HTMLElement>('[data-state="unavailable"]');
+    expect(empty?.textContent).toContain("AI のオーガナイザーは、まだ使えません");
+    expect(empty?.querySelector(`a[href="/t/${TEAM.team_id}"]`)?.textContent).toContain("acme");
+    expect(empty?.querySelector('a[href="/me"]')).not.toBeNull();
+    // 席を持つチームがあれば、作成ダイアログは開かない
+    expect(dialogOf(host)).toBeNull();
+  });
+
+  it("席を持つチームが 0 件なら、利用者の言語の名前の初期値を入れた作成ダイアログを開き、R9 のクライアントで teams.create を送る", async () => {
+    const { host, r2Calls, r9Calls } = firstScreen([]);
+    await until(() => expect(dialogOf(host)).not.toBeNull());
+    expect(dialogOf(host)?.querySelector("input")?.value).toBe("マイチーム");
+    click([...dialogOf(host)!.querySelectorAll("button")].find((b) => b.textContent === "作る"));
+    // 端末の記録が無い作り物では、照合できない間の確認を通して送る
+    await until(() => expect(buttonNamed(host, "新しく送る")).toBeDefined());
+    click(buttonNamed(host, "新しく送る"));
+    await until(() => expect(r9Calls.some((c) => c.name === "teams.create")).toBe(true));
+    expect(r9Calls.find((c) => c.name === "teams.create")!.items[0]).toMatchObject({ name: "マイチーム" });
+    expect(r2Calls.some((c) => c.name.startsWith("organizers."))).toBe(false);
+  });
+
+  it("英語の利用者には、英語の名前の初期値を入れる", async () => {
+    const r2 = chatClientOf<"R2">((name) => (name === "teams.list" ? listReply([]) : listReply([])));
+    const { host } = render(
+      <OrganizersScreen client={r2.client} teamClient={NO_TEAM_CLIENT} io={chatIo()} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />,
+      createI18n("en", "UTC", () => NOW),
+    );
+    await until(() => expect(dialogOf(host)).not.toBeNull());
+    expect(dialogOf(host)?.querySelector("input")?.value).toBe("My team");
+  });
+
+  it("サービスの区画の印を「読む」にした合成では organizers.list を呼ぶ", async () => {
+    const { client, calls } = chatClientOf<"R2">((name) => (name === "teams.list" ? listReply([TEAM]) : name === "projects.list" ? listReply(PROJECTS) : listReply(ORGANIZERS)));
+    render(<OrganizersView sections={SERVICE_READS} teamClient={NO_TEAM_CLIENT} client={client} io={chatIo()} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />);
+    await settle();
+    expect(calls.some((c) => c.name === "organizers.list")).toBe(true);
+  });
+});
+
 describe("オーガナイザーの一覧（R2）", () => {
   afterEach(() => vi.useRealTimers());
 
@@ -512,7 +591,7 @@ describe("オーガナイザーの一覧（R2）", () => {
     const { client } = chatClientOf<"R2">((name) =>
       name === "organizers.list" ? listReply(ORGANIZERS) : name === "projects.list" ? listReply(PROJECTS) : listReply(MESSAGES),
     );
-    const { host } = render(<OrganizersScreen client={client} io={chatIo()} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />);
+    const { host } = render(<OrganizersView sections={SERVICE_READS} teamClient={NO_TEAM_CLIENT} client={client} io={chatIo()} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />);
     await settle();
     const sections = [...host.querySelectorAll("[data-section]")].map((e) => e.getAttribute("data-section"));
     expect(sections).toEqual(["stopped", "running", "ended"]);
@@ -531,7 +610,7 @@ describe("オーガナイザーの一覧（R2）", () => {
     );
     // 翻訳の文脈の時刻（端末の時刻）は NOW のままで、画面の口の時計だけを 7 日進める
     const io = chatIo(null, NOW + 7 * 86_400_000);
-    const { host } = render(<OrganizersScreen client={client} io={io} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />);
+    const { host } = render(<OrganizersView sections={SERVICE_READS} teamClient={NO_TEAM_CLIENT} client={client} io={io} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />);
     await settle();
     const sections = [...host.querySelectorAll("[data-section]")].map((e) => e.getAttribute("data-section"));
     expect(sections).toEqual(["stopped", "running"]);
@@ -561,7 +640,7 @@ describe("オーガナイザーの一覧（R2）", () => {
       records: { claim: async () => ({ kind: "session" }), update: async () => {}, remove: async () => {} },
       subscribe: () => () => {},
     } as unknown as ScreenDevice;
-    const { host } = render(<OrganizersScreen client={client} io={chatIo(device)} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />);
+    const { host } = render(<OrganizersView sections={SERVICE_READS} teamClient={NO_TEAM_CLIENT} client={client} io={chatIo(device)} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />);
     await until(() => expect(host.querySelector("[data-chat]")?.getAttribute("data-chat")).toBe(last.organizer_id));
     // スマートフォンの幅では一覧の代わりに会話を出し、一覧へ戻る手を出す
     expect(host.querySelector(".nd-organizers")?.hasAttribute("data-opened")).toBe(true);
@@ -573,7 +652,7 @@ describe("オーガナイザーの一覧（R2）", () => {
     const { client } = chatClientOf<"R2">((name) =>
       name === "organizers.list" ? listReply(ORGANIZERS) : name === "projects.list" ? listReply(PROJECTS) : listReply(MESSAGES),
     );
-    const { host } = render(<OrganizersScreen client={client} io={chatIo()} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />);
+    const { host } = render(<OrganizersView sections={SERVICE_READS} teamClient={NO_TEAM_CLIENT} client={client} io={chatIo()} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />);
     await settle();
     const first = sectionsOf(ORGANIZERS, NOW).stopped[0]!;
     expect(host.querySelector("[data-chat]")?.getAttribute("data-chat")).toBe(first.organizer_id);
@@ -582,7 +661,7 @@ describe("オーガナイザーの一覧（R2）", () => {
 
   it("オーガナイザーが 0 件のとき、空の状態と「オーガナイザーを立てる」を出す", async () => {
     const { client } = chatClientOf<"R2">((name) => (name === "projects.list" ? listReply(PROJECTS) : listReply([])));
-    const { host } = render(<OrganizersScreen client={client} io={chatIo()} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />);
+    const { host } = render(<OrganizersView sections={SERVICE_READS} teamClient={NO_TEAM_CLIENT} client={client} io={chatIo()} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />);
     await settle();
     const empty = host.querySelector('main [data-state="empty"], [data-state="empty"]');
     expect(empty?.textContent).toContain("オーガナイザーがありません");
@@ -591,7 +670,7 @@ describe("オーガナイザーの一覧（R2）", () => {
 
   it("題を書かずに立てると、欄に文言を出して送らない", async () => {
     const { client, calls } = chatClientOf<"R2">((name) => (name === "projects.list" ? listReply(PROJECTS) : listReply([])));
-    const { host } = render(<OrganizersScreen client={client} io={chatIo()} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />);
+    const { host } = render(<OrganizersView sections={SERVICE_READS} teamClient={NO_TEAM_CLIENT} client={client} io={chatIo()} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />);
     await settle();
     click(buttonNamed(host, "オーガナイザーを立てる"));
     click(host.querySelector('form.nd-form button[type="submit"]'));
@@ -627,7 +706,7 @@ describe("読み直しの失敗の知らせ（R2・R15）", () => {
     const props = { client: flaky, io: chatIo(), role: "unknown" as const, frame: FRAME, self: SAMPLE_SELF_ID };
     const { host } = render(
       failing === "organizers.list" ? (
-        <OrganizersScreen {...props} params={{}} />
+        <OrganizersView sections={SERVICE_READS} teamClient={NO_TEAM_CLIENT} {...props} params={{}} />
       ) : (
         <OrganizerChatScreen {...props} params={{ projectId: ACTIVE.project_id, organizerId: ACTIVE.organizer_id }} />
       ),
@@ -648,7 +727,7 @@ describe("プロジェクトが無いときの案内（R2）", () => {
   ])("役割が %s なら、立てるボタンを押せなくして案内を出す", async (role, note) => {
     const teams = [{ team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme", my_role: role }];
     const { client } = chatClientOf<"R2">((name) => (name === "teams.list" ? listReply(teams) : listReply([])));
-    const { host } = render(<OrganizersScreen client={client} io={chatIo()} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />);
+    const { host } = render(<OrganizersView sections={SERVICE_READS} teamClient={NO_TEAM_CLIENT} client={client} io={chatIo()} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />);
     await settle();
     expect(host.textContent).toContain(note);
     expect(buttonNamed(host, "オーガナイザーを立てる")?.disabled).toBe(true);
@@ -1382,7 +1461,7 @@ describe("一覧の右の段の会話の見出し（R2）", () => {
       if (name === "projects.list") return listReply(PROJECTS);
       return listReply(name === "teams.list" ? [] : MESSAGES);
     });
-    const { host } = render(<OrganizersScreen client={client} io={chatIo()} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />);
+    const { host } = render(<OrganizersView sections={SERVICE_READS} teamClient={NO_TEAM_CLIENT} client={client} io={chatIo()} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />);
     const pane = () => host.querySelector<HTMLElement>(".nd-organizers-chat [data-organizer-head]");
     await until(() => expect(pane()?.textContent).toContain("実行の場所"));
     expect(host.querySelector(".nd-organizers-chat")?.getAttribute("data-chat")).toBe(stopped.organizer_id);
