@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { App, type CfnElement, Stack } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { Bucket } from "aws-cdk-lib/aws-s3";
@@ -157,6 +158,18 @@ describe("API_ENV_NAMES", () => {
       webOrigin: "WEB_ORIGIN",
       idpNames: "IDP_NAMES",
       enabledIdps: "ENABLED_IDPS",
+    });
+  });
+
+  // infra は apps/* を import しない（依存の向きの規則）ので、API の起点のファイルを文字として読んで写しと比べる
+  it("API の起点が写した環境変数の名前（API_ENV）は、API_ENV_NAMES と同じ（region と loginPrompts は Lambda と任意の設定の分）", () => {
+    const source = readFileSync(new URL("../../apps/api/src/entries/api-fn.ts", import.meta.url), "utf8");
+    const block = /export const API_ENV = \{([^}]*)\} as const;/.exec(source)?.[1] ?? "";
+    const copied = Object.fromEntries([...block.matchAll(/(\w+):\s*"([^"]+)"/g)].map((m) => [m[1], m[2]]));
+    expect(copied).toEqual({
+      ...API_ENV_NAMES,
+      region: "AWS_REGION",
+      loginPrompts: "LOGIN_PROMPTS",
     });
   });
 });

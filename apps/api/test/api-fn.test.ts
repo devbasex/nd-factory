@@ -13,8 +13,7 @@ import { createLogger } from "@nd-factory/core/log";
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2, Context } from "aws-lambda";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { API_ENV_NAMES } from "../../../infra/lib/naming.ts";
-import { API_ENV, apiSettingsOf, cognitoTokenExchange, createApiHandler, createApiScope, defaultApiDeps, tableNamesOf, type ApiDeps } from "../src/entries/api-fn.ts";
+import { apiSettingsOf, cognitoTokenExchange, createApiHandler, createApiScope, defaultApiDeps, tableNamesOf, type ApiDeps } from "../src/entries/api-fn.ts";
 import { FakeStore } from "./fake-store.ts";
 
 // DynamoDB と IdP には触れない。表は偽の文書のクライアントの上の createDb、人は偽の Cognito の照らしと偽の対応の行の読み手で決める
@@ -235,14 +234,6 @@ describe("defaultApiDeps", () => {
   it("環境変数が足りなくても、ハンドラーの表の鍵は 18 の操作のまま", () => {
     const deps = defaultApiDeps(tables, new FakeStore().asClient());
     expect(Object.keys(deps.handlers).sort()).toEqual([...SIGNIN_TEAM_OPERATIONS].sort());
-  });
-
-  it("環境変数の名前は、アプリのスタックが設定する名前（infra の API_ENV_NAMES）と同じ", () => {
-    expect(API_ENV).toEqual({
-      ...API_ENV_NAMES,
-      region: "AWS_REGION",
-      loginPrompts: "LOGIN_PROMPTS",
-    });
   });
 
   it.each(SIGNIN_TEAM_OPERATIONS.map((name) => [name]))("%s の経路は、token の無い要求を 401 で断つ", async (name) => {

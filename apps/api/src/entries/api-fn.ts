@@ -106,7 +106,7 @@ export function createApiScope(db: Db): ScopeReader {
 }
 
 // api-fn の環境変数の名前。アプリのスタックが設定する名前は infra/lib/naming.ts の API_ENV_NAMES が持ち、ここは関数の束に
-// CDK を入れないために同じ名前を写す（食い違えば api-fn.test.ts が落とす）。region は Lambda が渡し、loginPrompts は任意
+// CDK を入れないために同じ名前を写す（食い違えば infra/test/naming.test.ts が、このファイルを文字として読んで落とす）。region は Lambda が渡し、loginPrompts は任意
 export const API_ENV = {
   userPoolId: "COGNITO_USER_POOL_ID",
   appClientId: "COGNITO_APP_CLIENT_ID",
