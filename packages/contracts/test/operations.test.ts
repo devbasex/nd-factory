@@ -404,7 +404,7 @@ describe("operationByName・operationByRoute", () => {
 
   it("表に無い名前と経路は undefined", () => {
     expect(operationByName("sprints.delete")).toBeUndefined();
-    expect(operationByRoute("/v1/users")).toBeUndefined();
+    expect(operationByRoute("/v1/sessions")).toBeUndefined();
     expect(operationByRoute("/v1/sprints/get/")).toBeUndefined();
   });
 });

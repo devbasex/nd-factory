@@ -25,14 +25,17 @@
   "boot": {
     "configUnavailable": "Could not load the app configuration",
     "loginWaiting": "Waiting for sign-in to be configured",
-    "redirecting": "Taking you to the sign-in page",
     "returning": "Completing the redirect",
     "failed": "Could not start the app"
   },
   "signin": {
     "title": "Sign in",
-    "action": "Sign in",
-    "description": "Sign in to open organizers and approvals"
+    "description": "Sign in to open organizers and approvals",
+    "failed": "Could not finish signing in. Please sign in again",
+    "idps": {
+      "google": "Sign in with Google",
+      "github": "Sign in with GitHub"
+    }
   },
   "me": {
     "userId": "User ID",

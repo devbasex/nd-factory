@@ -12,6 +12,9 @@ import { quarantinePending, restoreQuarantined } from "./quarantine.ts";
 /** refresh token の期限は、サインインした時刻から 30 日 @internal */
 export const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
+/** キャッシュの形の版。版の違う行は、前の版の画面が置いたものとして、復号せずに消す @internal */
+export const LOGIN_FORM_VERSION = 2;
+
 type LoginBody = {
   refresh_token: string;
   userId: string;
@@ -40,6 +43,8 @@ export type LoginStore = StateStore & {
   deleteLoginRow(fingerprintTag: string): Promise<"deleted" | "kept">;
   purgeExpiredLogin(nowMs: number): Promise<boolean>;
   readSession(): Promise<{ userId: string; refreshExpiresAt: number } | null>;
+  // fingerprint のセッションと、キャッシュのセッションを比べる
+  compareSession(fingerprint: string): Promise<"none" | "same" | "other">;
   forget(): void;
 };
 
@@ -87,27 +92,39 @@ export function createLoginStore({ openDb, flagged, log }: LoginDeps): LoginStor
     }
   }
 
+  // 読んだ行を消す。別のタブが行を書き直していれば、その新しい行は消さない
+  async function deleteStale(db: DeviceDb, iv: Uint8Array): Promise<boolean> {
+    const tx = db.transaction("login", "readwrite");
+    const current = await tx.store.get("login");
+    const same = sameRow(current, iv);
+    if (same) await tx.store.delete("login");
+    await tx.done;
+    return same;
+  }
+
+  // 形の版が今の行だけを返す
+  async function currentRow(db: DeviceDb) {
+    const row = await db.get("login", "login");
+    if (row === undefined || row.form_version === LOGIN_FORM_VERSION) return row;
+    if (await deleteStale(db, row.iv)) log.info("前の形のログインのキャッシュを消した");
+    return undefined;
+  }
+
   // 行を復号する。読めないか持ち主の ID と合わなければ行を消す
   async function readRow(db: DeviceDb) {
-    const row = await db.get("login", "login");
+    const row = await currentRow(db);
     const keys = await readOwner(db);
     if (row === undefined || keys === null) return null;
     const body = await unseal<LoginBody>(keys.key, row).catch(() => null);
     if (body === null || (await tagOf(keys.tagKey, body.userId)) !== row.userTag) {
-      // 別のタブが行を書き直していれば、その新しい行は消さない
-      const tx = db.transaction("login", "readwrite");
-      const current = await tx.store.get("login");
-      const same = sameRow(current, row.iv);
-      if (same) await tx.store.delete("login");
-      await tx.done;
-      if (same) log.warn("ログインのキャッシュを読めないため消した");
+      if (await deleteStale(db, row.iv)) log.warn("ログインのキャッシュを読めないため消した");
       return null;
     }
     return { row, keys, body };
   }
 
   async function loginRow(keys: KeyRow, userTag: string, fingerprintTag: string, body: LoginBody) {
-    return { id: "login" as const, userTag, fingerprintTag, ...(await seal(keys.key, body)) };
+    return { id: "login" as const, userTag, fingerprintTag, form_version: LOGIN_FORM_VERSION, ...(await seal(keys.key, body)) };
   }
 
   // 前の持ち主の件を隔離してから、データベースを作り直す
@@ -191,7 +208,7 @@ export function createLoginStore({ openDb, flagged, log }: LoginDeps): LoginStor
       pending = null;
     },
 
-    readFingerprintTag: () => withDb(async (db) => (await db.get("login", "login"))?.fingerprintTag ?? null),
+    readFingerprintTag: () => withDb(async (db) => (await currentRow(db))?.fingerprintTag ?? null),
 
     async writeRefreshed(fingerprintTag) {
       const exchange = pending;
@@ -246,12 +263,7 @@ export function createLoginStore({ openDb, flagged, log }: LoginDeps): LoginStor
       withDb(async (db) => {
         const found = await readRow(db);
         if (found === null || nowMs <= found.body.refreshExpiresAt) return false;
-        const tx = db.transaction("login", "readwrite");
-        const current = await tx.store.get("login");
-        const same = sameRow(current, found.row.iv);
-        if (same) await tx.store.delete("login");
-        await tx.done;
-        return same;
+        return deleteStale(db, found.row.iv);
       }),
 
     readSession: () =>
@@ -259,6 +271,13 @@ export function createLoginStore({ openDb, flagged, log }: LoginDeps): LoginStor
         const found = await readRow(db);
         if (found === null || found.row.userTag !== found.keys.ownerTag) return null;
         return { userId: found.body.userId, refreshExpiresAt: found.body.refreshExpiresAt };
+      }),
+
+    compareSession: (fingerprint) =>
+      withDb(async (db) => {
+        const found = await readRow(db);
+        if (found === null) return "none";
+        return (await tagOf(found.keys.tagKey, fingerprint)) === found.row.fingerprintTag ? "same" : "other";
       }),
 
     forget,

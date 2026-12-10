@@ -37,7 +37,8 @@ type SnapshotRow = Sealed & { id: string; kind: string; receivedAt: number; proj
 export type OutboxRow = Sealed & { answerTag: string; targetTag: string; kind: "queued" | "confirm"; projectTag?: string };
 // 保留の件の行。direct は画面から直に送った書き込みの「送信中」の記録（#28 の direct-records.ts）で、送る列には戻さない
 export type HeldRow = Omit<OutboxRow, "kind"> & { kind: OutboxRow["kind"] | "direct"; holdReason: HoldReason };
-type LoginRow = Sealed & { id: "login"; userTag: string; fingerprintTag: string };
+// form_version はキャッシュの形の版（login-store.ts）。前の版の画面の行は持たない
+type LoginRow = Sealed & { id: "login"; userTag: string; fingerprintTag: string; form_version?: number };
 type PendingRow = Sealed & { id: "signout-proof" | "unlink-item"; fingerprintTag: string };
 type WaitRow = Sealed & { id: "retry" | "api-time" };
 type AuthzRow = Sealed & { id: "authz" };

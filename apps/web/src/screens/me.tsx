@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import type { ListRow, RouteScreenProps } from "../app/operations.ts";
+import type { SelfResult } from "../app/session-client.ts";
 import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
@@ -14,7 +15,6 @@ import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
-import type { SelfResult } from "../users-client.ts";
 import { projectNameOf } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
@@ -25,7 +25,7 @@ import type { WriteOutcome } from "./shared/write.ts";
 // サインインの手段をつなぐ流れ（linkLogin）と今のログインの外し（unlinkCurrent）は起動の組み立ての入口へ渡し、
 // 書き込みの部品（write.ts）を通さない（#28 の設計文書の「R14 の利用者の表示の移行」）
 
-/** 利用者の表示の出所。本番は起動が fetchSelf で読んだ結果（#4 が users.get のハンドラーを入れるまで）、ダミーは users.get の見本 */
+/** 利用者の表示の出所。本番は起動が users.get で読んだ結果、ダミーは users.get の見本 */
 export type SelfSource = { kind: "boot"; self: SelfResult } | { kind: "read" };
 
 /** 今のセッションのログインを外す入口。外した後のサインアウトの手順まで入口が持つ */

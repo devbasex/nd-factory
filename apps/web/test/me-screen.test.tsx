@@ -152,7 +152,7 @@ beforeEach(() => {
 afterEach(unmountAll);
 
 describe("R14 の利用者の表示の出所", () => {
-  it("本番の mode（boot）では、起動が fetchSelf で読んだ利用者を出す", async () => {
+  it("本番の mode（boot）では、起動が users.get で読んだ利用者を出す", async () => {
     const boot: SelfSource = { kind: "boot", self: { kind: "ok", user: { id: "sub-boot", created_at: "2026-01-02T23:30:00.000Z" } } };
     const { host } = meScreen({ source: boot, handler: handlerOf(NORMAL, { "users.get": () => ({ ok: false, status: 503, reason: "unavailable" }) }) });
     await until(() => expect(host.querySelector('[data-part="identity"]')?.textContent).toContain("sub-boot"));

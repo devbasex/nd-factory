@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { ROUTES } from "../src/routes/route-table.ts";
 import { smallTargets } from "./support/measure.ts";
-import { stubNetwork } from "./support/network.ts";
+import { signIn, stubNetwork } from "./support/network.ts";
 
 // 画面マップの 16 本のルートと戻り先
 
@@ -40,11 +40,13 @@ for (const route of ROUTES) {
 // サインインの後に戻す先から R1 を除く（screens.md の画面マップのサインインの戻り）。R1 から入るとオーガナイザー（R2）の / が開く
 test("本番の mode でも、サインインを挟んで 16 本の path がそれぞれの画面を出す", async ({ page }) => {
   await stubNetwork(page, { loginReady: true, finishLogin: true });
-  for (const route of ROUTES) {
-    const opened = route.id === "R1" ? ROUTES.find((r) => r.id === "R2")! : route;
+  await signIn(page, "/signin");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(TITLES["R2"]!);
+  expect(new URL(page.url()).pathname).toBe("/");
+  for (const route of ROUTES.filter((r) => r.id !== "R1")) {
     await page.goto(concrete(route.path));
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(TITLES[opened.id]!);
-    expect(new URL(page.url()).pathname).toBe(concrete(opened.path));
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(TITLES[route.id]!);
+    expect(new URL(page.url()).pathname).toBe(concrete(route.path));
   }
 });
 

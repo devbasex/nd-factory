@@ -6,8 +6,34 @@ import type { Page, Request, Route } from "@playwright/test";
 const AUTH = "https://acme-test.auth.example.com";
 const API = "https://api.example.com";
 export const CLIENT_ID = "example-app-client";
-export const SUB = "example-user-sub";
+const SUB = "example-user-sub";
+export const USER_ID = "usr_01935b4e-7c2a-7d10-8f3e-00000000b001";
 export const CREATED_AT = "2026-01-02T03:04:05.000Z";
+
+const SELF = {
+  user_id: USER_ID,
+  display_name: "acme",
+  locale: "ja",
+  time_zone: "Asia/Tokyo",
+  created_at: CREATED_AT,
+  logins: [
+    {
+      idp: "google",
+      subject: "acme-google",
+      account_label: "ops@example.com",
+      is_current: true,
+      bound_auth_time: CREATED_AT,
+      delete_pending: false,
+    },
+  ],
+  version: 1,
+};
+
+/** サインインの画面を開き、Google を選ぶ。戻りの完了は呼んだ側が画面の表示で待つ */
+export async function signIn(page: Page, path: string): Promise<void> {
+  await page.goto(path);
+  await page.locator('[data-state="signin"]').getByRole("button", { name: "Google でサインイン" }).click();
+}
 
 function config(loginReady: boolean) {
   return { api_url: API, authority: AUTH, client_id: CLIENT_ID, login_ready: loginReady, idps: ["google", "github"] };
@@ -76,16 +102,18 @@ export async function stubNetwork(page: Page, opts: StubOptions): Promise<Record
       if (opts.tokenStatus !== undefined) {
         return route.fulfill({ status: opts.tokenStatus, headers: cors(origin), json: { error: "invalid_grant" } });
       }
-      const authorizeUrl = rec.authorize.at(-1);
-      const nonce = authorizeUrl?.searchParams.get("nonce");
+      // refresh token での取り直しには nonce が無く、ID token を返さない
+      const refresh = new URLSearchParams(req.postData() ?? "").get("grant_type") === "refresh_token";
+      const nonce = rec.authorize.at(-1)?.searchParams.get("nonce");
       const now = Math.floor(Date.now() / 1000);
       const claims = { sub: SUB, iss: AUTH, aud: CLIENT_ID, iat: now, exp: now + 3600, ...(nonce ? { nonce } : {}) };
+      const session = { sub: SUB, origin_jti: "example-origin-jti", auth_time: now };
       return route.fulfill({
         status: 200,
         headers: cors(origin),
         json: {
-          access_token: fakeJwt({ sub: SUB, client_id: CLIENT_ID, iat: now, exp: now + 3600 }),
-          id_token: fakeJwt(claims),
+          access_token: fakeJwt({ ...session, client_id: CLIENT_ID, iat: now, exp: now + 3600 }),
+          ...(refresh ? {} : { id_token: fakeJwt(claims), refresh_token: "example-refresh" }),
           token_type: "Bearer",
           expires_in: 3600,
         },
@@ -103,11 +131,10 @@ export async function stubNetwork(page: Page, opts: StubOptions): Promise<Record
     rec.api.push(req);
     const status = apiStatus.shift() ?? 200;
     if (status !== 200) return route.fulfill({ status, headers: cors(origin) });
-    return route.fulfill({
-      status: 200,
-      headers: cors(origin),
-      json: [{ status: "ok", item: { id: SUB, created_at: CREATED_AT } }],
-    });
+    const path = new URL(req.url()).pathname;
+    const item = path === "/v1/sessions/create" ? { user_id: USER_ID } : path === "/v1/users/get" ? SELF : null;
+    if (item === null) return route.fulfill({ status: 404, headers: cors(origin) });
+    return route.fulfill({ status: 200, headers: cors(origin), json: [{ ok: true, item }] });
   });
 
   return rec;

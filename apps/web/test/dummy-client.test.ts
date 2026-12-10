@@ -119,9 +119,11 @@ describe("createDummyApp", () => {
     const state = await boot({
       fetch: dummy.fetch,
       createAuth: dummy.createAuth,
+      loginStore: dummy.loginStore,
+      signoutFlag: dummy.signoutFlag,
       location: { href: "https://app.example.com/", reload: () => {} },
       history: { replaceState: () => {} },
-      sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+      sessionStorage: { removeItem: () => {} },
     });
     expect(state).toMatchObject({ kind: "ready", self: { kind: "ok" } });
   });

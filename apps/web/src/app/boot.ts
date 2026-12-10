@@ -1,21 +1,38 @@
-import type { WebConfig } from "@nd-factory/contracts/web-config";
-import type { UserManager } from "oidc-client-ts";
+import { IDP_PROVIDER_NAMES, type WebConfig } from "@nd-factory/contracts/web-config";
+import { createClock } from "@nd-factory/core/clock";
+import { newIdempotencyKey } from "@nd-factory/core/ids";
+import { createLogger } from "@nd-factory/core/log";
+import { ErrorResponse, type UserManager } from "oidc-client-ts";
+import { legacyUserKey } from "../auth.ts";
 import type { ApiSession, SessionOwner } from "../offline/api-transport.ts";
-import { sessionFingerprint } from "../offline/login-store.ts";
+import { type LoginStore, sessionFingerprint } from "../offline/login-store.ts";
+import { withSigninLock } from "../offline/quarantine.ts";
 import { isMapPath, matchReturn, type ReturnKind, routePath } from "../routes/route-table.ts";
 import { loadRuntimeConfig } from "../runtime-config.ts";
-import { fetchSelf, type SelfResult } from "../users-client.ts";
+import { acceptSignin, createSession, readSelf, type SelfResult } from "./session-client.ts";
 
-// 起動の順序を 1 周回して、最初の画面の状態を返す。ブラウザーの部品は deps から受ける
+// 起動の順序を 1 周回して、最初の画面の状態を返す。ブラウザーの部品は deps から受ける。
+// サインインの戻りの token はメモリにだけ置き、sessions.create が成功した後にログインのキャッシュを置く。
+// 再読み込みの後は、キャッシュの refresh token で token を取り直す
 
-export type AuthClient = Pick<UserManager, "getUser" | "signinRedirect" | "signinRedirectCallback" | "removeUser">;
+type Idp = WebConfig["idps"][number];
+
+export type AuthClient = Pick<UserManager, "getUser" | "signinRedirect" | "signinRedirectCallback" | "signinSilent" | "removeUser">;
 
 export type BootDeps = {
   fetch: typeof fetch;
   location: Pick<Location, "href" | "reload">;
   history: Pick<History, "replaceState">;
-  sessionStorage: Pick<Storage, "getItem" | "setItem" | "removeItem">;
+  // 前の版の画面が置いた token を消すためだけに触る
+  sessionStorage: Pick<Storage, "removeItem">;
   createAuth: (config: WebConfig) => AuthClient;
+  // 認証のクライアントの userStore と同じ、暗号化したログインのキャッシュ
+  loginStore: Pick<
+    LoginStore,
+    "confirmSignin" | "compareSession" | "readSession" | "readFingerprintTag" | "writeRefreshed" | "deleteLoginRow" | "purgeExpiredLogin"
+  >;
+  // サインアウトか連携の解除の途中のフラグ。watch は、ほかのタブがフラグを置いたら呼ぶ
+  signoutFlag: { present: () => boolean; watch: (onFlag: () => void) => () => void };
   // 本番の配信でだけ渡す。登録の失敗は起動を止めない
   serviceWorker?: { register: (config: WebConfig) => Promise<void>; failed: (error: unknown) => void };
 };
@@ -23,10 +40,14 @@ export type BootDeps = {
 export type BootState =
   | { kind: "config_unavailable" }
   | { kind: "login_waiting" }
-  | { kind: "signin"; signin: () => Promise<void> }
+  // IdP を選ぶサインインの画面。failed は、直前のサインインを終えられなかった
+  | { kind: "signin"; idps: readonly Idp[]; signin: (idp: Idp) => Promise<void>; failed?: boolean }
   // 戻り先の処理。return:link と return:signout の処理は #4 が持つため、URL を保ったまま渡す
   | { kind: "returning"; target: ReturnKind; error?: string; retry?: () => Promise<void> }
-  | { kind: "ready"; self: SelfResult; relogin: () => Promise<void>; api: ApiSource };
+  // ログインのキャッシュはあるが、token を取り直せなかった（一時の失敗）。読み直してやり直す
+  | { kind: "restore_unavailable" }
+  // relogin は、このタブのキャッシュを消してサインインし直す
+  | { kind: "ready"; self: SelfResult; idps: readonly Idp[]; relogin: (idp?: Idp) => Promise<void>; api: ApiSource };
 
 /** API の出所。画面の送信の口はここから API の URL と、送るセッションと、画面を開いたセッションを受ける */
 export type ApiSource = {
@@ -36,9 +57,6 @@ export type ApiSource = {
   // ready を返したときのセッション。token の claim を読めなければ、どのセッションとも一致しない空の値
   opened: SessionOwner;
 };
-
-/** 401 でログインへ送り直したことの印。送り直しは頁の移動をまたぐので、タブの保管に置いて繰り返しを止める @internal */
-export const REAUTH_KEY = "nd.reauth";
 
 const BASE = "https://base.invalid";
 
@@ -77,6 +95,46 @@ export function apiSessionOf(auth: Pick<AuthClient, "getUser">): () => Promise<A
   };
 }
 
+const log = createLogger({ request_id: "-", fn: "web", endpoint: "web" });
+const errorName = (error: unknown) => (error instanceof Error ? error.name : "unknown");
+
+// サインインの戻りの token で sessions.create を送り、受け入れた成功だけをログインのキャッシュへ確定する。
+// dropped は照合が外れた（送らないか、成功を捨てた）。端末のフラグとキャッシュは書き換えない
+async function confirmSession(deps: BootDeps, apiUrl: string, token: string): Promise<"accepted" | "dropped" | "failed"> {
+  const session = await sessionOfToken(token);
+  if (session === null) return "failed";
+  const sent = session.fingerprint;
+  // サインインの戻りの記録。このタブのメモリにだけ持ち、サインアウトが始まったら捨てて戻さない
+  let returnRecord: string | null = sent;
+  const stop = deps.signoutFlag.watch(() => {
+    returnRecord = null;
+  });
+  const accepts = async () => {
+    const relation = await deps.loginStore.compareSession(sent);
+    const cache = relation === "none" ? null : relation === "same" ? sent : "other";
+    return acceptSignin({ flagged: deps.signoutFlag.present(), returnRecord, sent, cache }).accept;
+  };
+  try {
+    // 照合と送信の開始は錠の中で行い、応答は錠を放してから待つ
+    const sending = await withSigninLock(async () =>
+      (await accepts()) ? { reply: createSession(apiUrl, token, newIdempotencyKey(createClock()), deps.fetch) } : null,
+    );
+    if (sending === null) return "dropped";
+    const reply = await sending.reply;
+    if (reply.kind !== "ok") return "failed";
+    return await withSigninLock(async () => {
+      if (!(await accepts())) return "dropped";
+      await deps.loginStore.confirmSignin(reply.userId);
+      return "accepted";
+    });
+  } catch (error) {
+    log.warn("サインインを確定できない", { error: errorName(error) });
+    return "failed";
+  } finally {
+    stop();
+  }
+}
+
 export async function boot(deps: BootDeps): Promise<BootState> {
   let config: WebConfig;
   try {
@@ -87,6 +145,8 @@ export async function boot(deps: BootDeps): Promise<BootState> {
   const worker = deps.serviceWorker;
   // 保存の完了を待つと最初の画面が遅れるので、待たない
   if (worker !== undefined) void worker.register(config).catch(worker.failed);
+  // 前の版の画面のキャッシュは、読まずに消す
+  deps.sessionStorage.removeItem(legacyUserKey(config));
   if (!config.login_ready) return { kind: "login_waiting" };
 
   const url = new URL(deps.location.href);
@@ -95,48 +155,101 @@ export async function boot(deps: BootDeps): Promise<BootState> {
 
   const auth = deps.createAuth(config);
   let here = returnPath({ returnTo: `${url.pathname}${url.search}` });
-  const signin = () => auth.signinRedirect({ state: { returnTo: here } });
-  const toLogin = async (): Promise<BootState> => {
-    await signin();
-    return { kind: "signin", signin };
+  const redirect = (idp?: Idp) =>
+    auth.signinRedirect({
+      state: { returnTo: here },
+      ...(idp === undefined ? {} : { extraQueryParams: { identity_provider: IDP_PROVIDER_NAMES[idp] } }),
+    });
+  // サインインの流れは、錠を取ってフラグが無いことを確かめてから始める
+  const signin = async (idp: Idp) => {
+    if (await withSigninLock(async () => !deps.signoutFlag.present())) await redirect(idp);
   };
+  const toSignin = (failed = false): BootState => ({ kind: "signin", idps: config.idps, signin, ...(failed ? { failed } : {}) });
 
-  let token: string | undefined;
+  async function ready(token: string): Promise<BootState> {
+    const self = await readSelf(config.api_url, token, deps.fetch);
+    const session = await sessionOfToken(token);
+    const opened: SessionOwner = session === null ? NO_SESSION : { userId: session.userId, fingerprint: session.fingerprint };
+    if (self.kind === "unauthorized") {
+      // このセッションでは API を使えない。キャッシュを残すと次の起動も同じになるので消す
+      await withSigninLock(() => dropCache(opened.fingerprint));
+      await auth.removeUser();
+      return toSignin(true);
+    }
+    const relogin = async (idp?: Idp) => {
+      const next = await withSigninLock(async () => {
+        if (deps.signoutFlag.present()) return "stay";
+        return (await dropCache(opened.fingerprint)) === "other" ? "reload" : "redirect";
+      });
+      // 別のタブがサインインし直した後は、そのキャッシュに触れず、読み直して従う
+      if (next === "reload") deps.location.reload();
+      if (next !== "redirect") return;
+      await auth.removeUser();
+      await redirect(idp);
+    };
+    const api: ApiSource = { baseUrl: config.api_url, session: apiSessionOf(auth), opened };
+    return { kind: "ready", self, idps: config.idps, relogin, api };
+  }
+
+  // このセッションのログインのキャッシュだけを消す。別のセッションのキャッシュは残す
+  async function dropCache(fingerprint: string): Promise<"none" | "same" | "other"> {
+    const relation = await deps.loginStore.compareSession(fingerprint);
+    if (relation === "same") {
+      const tag = await deps.loginStore.readFingerprintTag();
+      if (tag !== null) await deps.loginStore.deleteLoginRow(tag);
+    }
+    return relation;
+  }
+
+  // 端末のログインのキャッシュから、refresh token で token を取り直して始める
+  async function fromCache(): Promise<BootState> {
+    if (deps.signoutFlag.present()) return toSignin();
+    await deps.loginStore.purgeExpiredLogin(createClock().epochMs());
+    if ((await deps.loginStore.readSession()) === null) return toSignin();
+    const tag = await deps.loginStore.readFingerprintTag();
+    if (tag === null) return toSignin();
+    // この設定で読めないキャッシュは、取り直しに使えない
+    if (!(await auth.getUser())?.refresh_token) {
+      await deps.loginStore.deleteLoginRow(tag);
+      return toSignin();
+    }
+    try {
+      await auth.signinSilent();
+    } catch (error) {
+      if (error instanceof ErrorResponse && error.error === "invalid_grant") {
+        await deps.loginStore.deleteLoginRow(tag);
+        return toSignin();
+      }
+      log.warn("token を取り直せない", { error: errorName(error) });
+      return { kind: "restore_unavailable" };
+    }
+    // 取り直しの間にフラグが置かれたかキャッシュが替わったら、結果は捨てられる
+    if ((await deps.loginStore.writeRefreshed(tag)) !== "written") {
+      return deps.signoutFlag.present() ? toSignin() : { kind: "restore_unavailable" };
+    }
+    const user = await auth.getUser();
+    return user ? ready(user.access_token) : toSignin();
+  }
+
   if (target === "return:signin") {
     here = "/";
+    let token: string;
     try {
       const user = await auth.signinRedirectCallback(url.href);
       token = user.access_token;
       here = returnPath(user.state);
     } catch {
-      return { kind: "returning", target, error: "login_failed", retry: signin };
+      return { kind: "returning", target, error: "login_failed", retry: async () => deps.location.reload() };
     } finally {
       // 認可コードを履歴と再読み込みに残さない
       deps.history.replaceState(null, "", here);
     }
-  } else {
-    const user = await auth.getUser();
-    if (user && !user.expired) token = user.access_token;
-  }
-  if (!token) return toLogin();
-
-  const relogin = async () => {
-    deps.sessionStorage.removeItem(REAUTH_KEY);
+    const confirmed = await confirmSession(deps, config.api_url, token);
+    if (confirmed === "accepted") return ready(token);
+    // 確定しなかった token はメモリから捨てる
     await auth.removeUser();
-    await signin();
-  };
-  const self = await fetchSelf(config.api_url, token, deps.fetch);
-  if (self.kind === "ok") deps.sessionStorage.removeItem(REAUTH_KEY);
-  if (self.kind === "unauthorized" && deps.sessionStorage.getItem(REAUTH_KEY) === null) {
-    deps.sessionStorage.setItem(REAUTH_KEY, "1");
-    await auth.removeUser();
-    return toLogin();
+    if (confirmed === "failed") return toSignin(true);
+    // 照合が外れたときは、端末の今の状態（フラグ・キャッシュ）に従う
   }
-  const opened = await sessionOfToken(token);
-  const api: ApiSource = {
-    baseUrl: config.api_url,
-    session: apiSessionOf(auth),
-    opened: opened === null ? NO_SESSION : { userId: opened.userId, fingerprint: opened.fingerprint },
-  };
-  return { kind: "ready", self, relogin, api };
+  return fromCache();
 }

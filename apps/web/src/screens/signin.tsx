@@ -1,17 +1,26 @@
+import type { WebConfig } from "@nd-factory/contracts/web-config";
 import { useI18n } from "../i18n/context.ts";
+import type { MessageKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 
-export type SigninProps = { onSignin: () => void; offline: boolean };
+type Idp = WebConfig["idps"][number];
 
-export function SigninScreen({ onSignin, offline }: SigninProps) {
+const ACTION_KEYS: Record<Idp, MessageKey> = { google: "signin.idps.google", github: "signin.idps.github" };
+
+// R1。選択肢は画面の設定の値の idps だけから出す。設定していない IdP は選べない
+export type SigninProps = { idps: readonly Idp[]; onSignin: (idp: Idp) => void; offline: boolean };
+
+export function SigninScreen({ idps, onSignin, offline }: SigninProps) {
   const { t } = useI18n();
   return (
     <section data-state="signin">
       <TopBar title={t("signin.title")} description={t("signin.description")} />
-      <Button variant="primary" needsConnection={offline} onClick={onSignin}>
-        {t("signin.action")}
-      </Button>
+      {idps.map((idp) => (
+        <Button key={idp} variant="primary" needsConnection={offline} onClick={() => onSignin(idp)}>
+          {t(ACTION_KEYS[idp])}
+        </Button>
+      ))}
     </section>
   );
 }
