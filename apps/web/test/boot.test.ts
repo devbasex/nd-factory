@@ -5,6 +5,7 @@ import { requestProblem } from "@nd-factory/contracts/reasons";
 import { ErrorResponse, User } from "oidc-client-ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiSessionOf, type AuthClient, boot, type BootDeps, type BootState } from "../src/app/boot.ts";
+import type { SignoutPort } from "../src/app/signout.ts";
 import { forgetDeviceMemory } from "../src/offline/erase.ts";
 import { createLoginStore, LOGIN_FORM_VERSION, sessionFingerprint } from "../src/offline/login-store.ts";
 import { freshIndexedDb, openDb } from "./offline/support.ts";
@@ -518,5 +519,48 @@ describe("apiSessionOf", () => {
     ["access token の無いキャッシュの値", { refresh_token: "refresh-example" }],
   ])("%s なら null を返す", async (_label, user) => {
     expect(await apiSessionOf(authOf(async () => user))()).toBeNull();
+  });
+});
+
+// #4 の画面のサインアウト。途中のフラグは、どの経路で開いても、サインインと利用者のデータを出す前に読む
+describe("サインアウトの途中のフラグと専用の戻り先", () => {
+  const PORT = { apiUrl: CONFIG.api_url } as unknown as SignoutPort;
+  const withPort = (s: ReturnType<typeof setup>) => {
+    const signout = vi.fn((_config: unknown) => PORT);
+    s.deps.signout = signout;
+    return signout;
+  };
+
+  it.each(["https://app.example.com/", RETURN, "https://app.example.com/me"])("フラグがあれば %s でも、利用者のデータを読まずに手順へ渡す", async (href) => {
+    const s = setup({ href });
+    const signout = withPort(s);
+    await cachedSignin();
+    s.flag.on = true;
+    const state = as(await boot(s.deps), "signing_out");
+    expect(state.port).toBe(PORT);
+    expect(state.idps).toEqual(CONFIG.idps);
+    expect(signout).toHaveBeenCalledWith(CONFIG);
+    expect(s.apiCalls).toHaveLength(0);
+    expect(s.auth.signinSilent).not.toHaveBeenCalled();
+    expect(s.auth.signinRedirectCallback).not.toHaveBeenCalled();
+    // 手順が終わるまで、サインインの流れは始めない
+    await state.signin("google");
+    expect(s.auth.signinRedirect).not.toHaveBeenCalled();
+  });
+
+  it("/signed-out は、フラグが無くても手順へ渡す（完了の照合とサインインの画面）", async () => {
+    const s = setup({ href: "https://app.example.com/signed-out?error=login_required&state=b" });
+    withPort(s);
+    const state = as(await boot(s.deps), "signing_out");
+    expect(s.deps.history.replaceState).not.toHaveBeenCalled();
+    s.flag.on = false;
+    await state.signin("github");
+    expect(s.auth.signinRedirect).toHaveBeenCalledWith(expect.objectContaining({ extraQueryParams: { identity_provider: "github" } }));
+  });
+
+  it("サインインの後の ready は、R14 のサインアウトと今のログインの外しに使う部品を持つ", async () => {
+    const s = setup({ href: RETURN });
+    withPort(s);
+    expect(as(await boot(s.deps), "ready").signout).toBe(PORT);
   });
 });

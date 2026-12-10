@@ -548,11 +548,11 @@ function createDummyLink(win: Pick<Window, "sessionStorage"> & Partial<Pick<Wind
 // 片づけてサインインの画面へ移る。つながっていなければ使えないと返す（#28 の設計文書の「今のログインの外し」）
 function createDummyUnlink(win: Pick<Window, "sessionStorage"> & Partial<Pick<Window, "location">>, connectivity: Connectivity): UnlinkCurrent {
   return async () => {
-    if (!connectivity.online()) return "unavailable";
+    if (!connectivity.online()) return { kind: "unavailable" };
     win.sessionStorage.removeItem(LINK_KEY);
     win.sessionStorage.removeItem(AFTER_KEY);
     win.location?.assign("/signin");
-    return "done";
+    return { kind: "signed_out" };
   };
 }
 

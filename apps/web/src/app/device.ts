@@ -18,6 +18,7 @@ import { createSendWait } from "../offline/send-wait.ts";
 import { snapshotKindOf } from "../offline/snapshot-kinds.ts";
 import { createSync, type SyncReaders } from "../offline/sync.ts";
 import { frameClientOf, readAllPages } from "./operations.ts";
+import { runSignout, runUnlinkCurrent } from "./signout.ts";
 
 // 端末のデータの部品。本番の起動が呼ぶのはログインのキャッシュだけで、写し・送る列・そろえ方は #196 の切り替えまで呼ばない
 
@@ -90,5 +91,7 @@ export const DEVICE_PARTS = {
   createLoginStore,
   sessionFingerprint,
   createPendingStore,
+  runSignout,
+  runUnlinkCurrent,
   signinLock: SIGNIN_LOCK,
 };

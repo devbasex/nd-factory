@@ -28,8 +28,13 @@ import type { WriteOutcome } from "./shared/write.ts";
 /** 利用者の表示の出所。本番は起動が users.get で読んだ結果、ダミーは users.get の見本 */
 export type SelfSource = { kind: "boot"; self: SelfResult } | { kind: "read" };
 
-/** 今のセッションのログインを外す入口。外した後のサインアウトの手順まで入口が持つ */
-export type UnlinkCurrent = () => Promise<"done" | "unavailable">;
+/**
+ * 今のセッションのログインを外す入口。外した後のサインアウトの手順まで入口が持つ。
+ * kept はサインインのまま止まった（画面は一覧を読み直して messages を出す）
+ */
+export type UnlinkCurrent = (
+  login: Pick<Login, "idp" | "subject" | "bound_auth_time">,
+) => Promise<{ kind: "kept"; messages: readonly MessageKey[] } | { kind: "signed_out" | "stopped" | "unavailable" }>;
 
 type Idp = "google" | "github";
 
@@ -229,6 +234,8 @@ function Logins({ logins, client, io, returnTo, unlinkCurrent, linkLogin, reload
   const online = io.online();
   const [removing, setRemoving] = useState<Login | null>(null);
   const [note, setNote] = useState<MessageKey | null>(null);
+  // 今のログインの外しが、サインインのまま止まったときの案内
+  const [kept, setKept] = useState<readonly MessageKey[]>([]);
   const [busy, setBusy] = useState(false);
   // 最後の 1 つは外せない
   const removable = logins.length > 1;
@@ -237,10 +244,16 @@ function Logins({ logins, client, io, returnTo, unlinkCurrent, linkLogin, reload
     setRemoving(null);
     setBusy(true);
     setNote(null);
+    setKept([]);
     try {
       if (login.is_current) {
         // 今のログインの外しは入口へ渡す。成功の後のサインアウトは入口が行う
-        if (unlinkCurrent === undefined || (await unlinkCurrent()) === "unavailable") setNote("screens.me.logins.unavailable");
+        const result = unlinkCurrent === undefined ? { kind: "unavailable" as const } : await unlinkCurrent(login);
+        if (result.kind === "unavailable") setNote("screens.me.logins.unavailable");
+        if (result.kind === "kept") {
+          setKept(result.messages);
+          reload();
+        }
         return;
       }
       const outcome = await writer.submit("logins.delete", {}, { ids: { idp: login.idp, subject: login.subject }, check: { bound_auth_time: login.bound_auth_time } });
@@ -262,6 +275,11 @@ function Logins({ logins, client, io, returnTo, unlinkCurrent, linkLogin, reload
           {t(note)}
         </p>
       )}
+      {kept.map((key) => (
+        <p key={key} className="nd-note" role="status" data-part="unlink-kept">
+          {t(key)}
+        </p>
+      ))}
       <ul className="nd-queue">
         {logins.map((login) => (
           <li key={login.idp} data-login={login.idp}>

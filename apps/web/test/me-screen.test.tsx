@@ -1,12 +1,16 @@
+import "fake-indexeddb/auto";
 import delegationsListDoc from "@nd-factory/contracts/generated/dummy/delegations.list.json";
 import usersGetDoc from "@nd-factory/contracts/generated/dummy/users.get.json";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Clock } from "@nd-factory/core/clock";
+import { unlinkCurrentOf } from "../src/app/App.tsx";
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { IssuedDialog, type LinkFlow, type LinkLogin, MeScreen, type SelfSource, type UnlinkCurrent } from "../src/screens/me.tsx";
 import { buttonNamed, click, NOW, render, unmountAll, typeInto } from "./support/render.tsx";
+import { installLocks, itemError, ok, signedInPort } from "./support/signout-env.ts";
 
 // R14 自分の設定（#28 の受け入れ条件 16）。読み出しの値は生成した見本
 
@@ -183,7 +187,7 @@ describe("サインインの手段", () => {
   });
 
   it("今のログインの「外す」は、確認の後に入口（unlinkCurrent）を呼び、write.ts を通らない", async () => {
-    const unlink = vi.fn<UnlinkCurrent>(async () => "done");
+    const unlink = vi.fn<UnlinkCurrent>(async () => ({ kind: "signed_out" }));
     const { host, calls } = meScreen({ unlinkCurrent: unlink });
     await until(() => expect(loginRow(host, "google")).not.toBeNull());
     click(buttonNamed(loginRow(host, "google")!, "外す"));
@@ -202,6 +206,57 @@ describe("サインインの手段", () => {
       await until(() => expect(loginRow(view.host, "google")).not.toBeNull());
       expect(buttonNamed(loginRow(view.host, "google")!, "外す")?.disabled).toBe(true);
     }
+  });
+});
+
+// #4 の受け入れ条件 36（要求仕様書の番号 70）。入口は本番の組み立てと同じ unlinkCurrentOf で、解除の手順は本物を通す
+describe("今のログインの外しの結果", () => {
+  const current = (NORMAL.logins as { is_current: boolean; idp: string }[]).find((l) => l.is_current)!;
+  const selfReply = (deletePending: boolean) =>
+    ok({ ...NORMAL, logins: (NORMAL.logins as Row[]).map((l) => ({ ...l, delete_pending: l["is_current"] === true && deletePending })) });
+
+  async function unlinkWith(deletePending: boolean) {
+    installLocks();
+    const env = await signedInPort({ "logins.delete": [itemError(409, "result_unknown")], "users.get": [selfReply(deletePending)] });
+    const ui = { show: vi.fn(), stuck: vi.fn(), completed: vi.fn(), superseded: vi.fn() };
+    const unlink = unlinkCurrentOf(env.port, ui, () => {}, { epochMs: () => NOW } as Clock);
+    const { host, calls } = meScreen({ unlinkCurrent: unlink });
+    await until(() => expect(loginRow(host, current.idp)).not.toBeNull());
+    const before = calls.filter((c) => c.name === "users.get").length;
+    click(buttonNamed(loginRow(host, current.idp)!, "外す"));
+    click(dialogButton("外す"));
+    await until(() => expect(host.querySelector('[data-part="unlink-kept"]')).not.toBeNull());
+    const notes = [...host.querySelectorAll('[data-part="unlink-kept"]')].map((n) => n.textContent);
+    return { env, ui, notes, host, reread: calls.filter((c) => c.name === "users.get").length > before };
+  }
+
+  it("409 result_unknown を受けると users.get で存続を確かめ、確認できずの案内を出し、一覧を読み直す", async () => {
+    const { env, ui, notes, reread } = await unlinkWith(false);
+    // 最初の送信だけ result_only なし。続けて logins.delete を送らずに users.get で確かめる
+    expect(env.calls.map((c) => c.name)).toEqual(["logins.delete", "users.get"]);
+    expect(env.calls[0]!.item).not.toHaveProperty("result_only");
+    expect(env.calls[0]!.item).toMatchObject({ idp: current.idp, idempotency_key: expect.any(String) });
+    expect(notes).toEqual(["ログインの連携を解除できたかを確認できませんでした。一覧で今のサインインの手段を見てください"]);
+    expect(reread).toBe(true);
+    // サインインのまま止まり、サインアウトへ移らない
+    expect(ui.completed).not.toHaveBeenCalled();
+    expect(env.navigated).toEqual([]);
+  });
+
+  it("そのログインの delete_pending が真なら、続きから再開する案内も出す", async () => {
+    const { notes } = await unlinkWith(true);
+    expect(notes).toEqual([
+      "ログインの連携を解除できたかを確認できませんでした。一覧で今のサインインの手段を見てください",
+      "連携の解除が途中で止まっています。もう一度解除すると、続きから再開します",
+    ]);
+  });
+
+  it("入口が使えないと返せば、使えない旨を出す", async () => {
+    const { host } = meScreen({ unlinkCurrent: async () => ({ kind: "unavailable" }) });
+    await until(() => expect(loginRow(host, current.idp)).not.toBeNull());
+    click(buttonNamed(loginRow(host, current.idp)!, "外す"));
+    click(dialogButton("外す"));
+    await until(() => expect(host.textContent).toContain("今はこの手段を外せません"));
   });
 });
 

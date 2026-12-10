@@ -10,6 +10,7 @@ import { withSigninLock } from "../offline/quarantine.ts";
 import { isMapPath, matchReturn, type ReturnKind, routePath } from "../routes/route-table.ts";
 import { loadRuntimeConfig } from "../runtime-config.ts";
 import { acceptSignin, createSession, readSelf, type SelfResult } from "./session-client.ts";
+import type { SignoutPort } from "./signout.ts";
 
 // 起動の順序を 1 周回して、最初の画面の状態を返す。ブラウザーの部品は deps から受ける。
 // サインインの戻りの token はメモリにだけ置き、sessions.create が成功した後にログインのキャッシュを置く。
@@ -35,6 +36,8 @@ export type BootDeps = {
   signoutFlag: { present: () => boolean; watch: (onFlag: () => void) => () => void };
   // 本番の配信でだけ渡す。登録の失敗は起動を止めない
   serviceWorker?: { register: (config: WebConfig) => Promise<void>; failed: (error: unknown) => void };
+  // サインアウトと連携の解除の手順の部品。無ければ（ダミー）途中のフラグと /signed-out を扱わない
+  signout?: (config: WebConfig) => SignoutPort;
 };
 
 export type BootState =
@@ -42,12 +45,14 @@ export type BootState =
   | { kind: "login_waiting" }
   // IdP を選ぶサインインの画面。failed は、直前のサインインを終えられなかった
   | { kind: "signin"; idps: readonly Idp[]; signin: (idp: Idp) => Promise<void>; failed?: boolean }
-  // 戻り先の処理。return:link と return:signout の処理は #4 が持つため、URL を保ったまま渡す
+  // サインアウトか連携の解除の途中のフラグがある、または /signed-out を開いた。利用者のデータを読まずに手順を続ける
+  | { kind: "signing_out"; port: SignoutPort; idps: readonly Idp[]; signin: (idp: Idp) => Promise<void> }
+  // 戻り先の処理。return:link の処理は #4 が持つため、URL を保ったまま渡す
   | { kind: "returning"; target: ReturnKind; error?: string; retry?: () => Promise<void> }
   // ログインのキャッシュはあるが、token を取り直せなかった（一時の失敗）。読み直してやり直す
   | { kind: "restore_unavailable" }
   // relogin は、このタブのキャッシュを消してサインインし直す
-  | { kind: "ready"; self: SelfResult; idps: readonly Idp[]; relogin: (idp?: Idp) => Promise<void>; api: ApiSource };
+  | { kind: "ready"; self: SelfResult; idps: readonly Idp[]; relogin: (idp?: Idp) => Promise<void>; api: ApiSource; signout?: SignoutPort };
 
 /** API の出所。画面の送信の口はここから API の URL と、送るセッションと、画面を開いたセッションを受ける */
 export type ApiSource = {
@@ -151,7 +156,8 @@ export async function boot(deps: BootDeps): Promise<BootState> {
 
   const url = new URL(deps.location.href);
   const target = matchReturn(url);
-  if (target !== null && target !== "return:signin") return { kind: "returning", target };
+  const port = deps.signout?.(config);
+  if (target !== null && target !== "return:signin" && !(target === "return:signout" && port !== undefined)) return { kind: "returning", target };
 
   const auth = deps.createAuth(config);
   let here = returnPath({ returnTo: `${url.pathname}${url.search}` });
@@ -165,6 +171,10 @@ export async function boot(deps: BootDeps): Promise<BootState> {
     if (await withSigninLock(async () => !deps.signoutFlag.present())) await redirect(idp);
   };
   const toSignin = (failed = false): BootState => ({ kind: "signin", idps: config.idps, signin, ...(failed ? { failed } : {}) });
+  // 途中のフラグは、どの経路で開いても、サインインと利用者のデータを出す前に読む（画面の文書の「起動のときの再開」）
+  if (port !== undefined && (target === "return:signout" || deps.signoutFlag.present())) {
+    return { kind: "signing_out", port, idps: config.idps, signin };
+  }
 
   async function ready(token: string): Promise<BootState> {
     const self = await readSelf(config.api_url, token, deps.fetch);
@@ -188,7 +198,7 @@ export async function boot(deps: BootDeps): Promise<BootState> {
       await redirect(idp);
     };
     const api: ApiSource = { baseUrl: config.api_url, session: apiSessionOf(auth), opened };
-    return { kind: "ready", self, idps: config.idps, relogin, api };
+    return { kind: "ready", self, idps: config.idps, relogin, api, ...(port === undefined ? {} : { signout: port }) };
   }
 
   // このセッションのログインのキャッシュだけを消す。別のセッションのキャッシュは残す
