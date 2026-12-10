@@ -23,7 +23,7 @@ export type UserModuleConfig = {
 // ログインをつなぐ流れが外へ働きかける 2 つの口（api-fn.ts の配線が本物を渡し、単体テストは差し替える）。
 // exchange: Cognito のトークンの端点で認可コードを access token に交換する。端点が拒んだときは ok: false、届かなければ投げる（要求全体の 503）。
 // verify: 交換で得た access token を、つなぐログインとして照合する（core の verifyLoginToLink に AuthDeps を結んだもの）
-export type LinkPorts = {
+type LinkPorts = {
   readonly exchange: (input: { readonly code: string; readonly codeVerifier: string; readonly redirectUri: string }) => Promise<{ readonly ok: true; readonly accessToken: string } | { readonly ok: false }>;
   readonly verify: (accessToken: string, expected: LinkExpectation) => Promise<LinkVerdict>;
 };
