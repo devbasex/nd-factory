@@ -50,10 +50,12 @@ export type UnlinkRead = {
 // token の auth_time（エポックの秒）を、行に書く UTC の ISO 8601 にする
 const authTimeIso = (authTime: number): string => new Date(authTime * 1000).toISOString();
 
+// 利用者のテーブルへ、行が無いときだけ書く。外れたら 409 state_mismatch
+const create = (item: Row): TransactItem => putIfAbsent({ table: "users", item, onConflict: "state_mismatch" });
+
 // 初回の 4 行。どれも行が無いときだけ書き、外れたら 409 state_mismatch（同じ IdP のアカウントの別のサインインに負けた）
 export function buildFirstSignin(login: CognitoLogin, userId: Id<"usr">, nowIso: string): TransactItem[] {
   const boundAuthTime = authTimeIso(login.authTime);
-  const create = (item: Row): TransactItem => putIfAbsent({ table: "users", item, onConflict: "state_mismatch" });
   return [
     create(rowToCreate(userCodec, { user_id: userId, login_count: 1, display_name: "", created_at: nowIso, version: 1 })),
     create(
