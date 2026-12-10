@@ -45,7 +45,7 @@ const human: Principal = { kind: "human", userId: OWNER, cognitoSub: SUB, sessio
 // まだ結んでいない人（対応の行を持たない）と、そのセッションの取り消しの行の鍵
 const NEW_SUB = "acme-new";
 const NEW_SESSION = "jti-new";
-const newcomer: Principal = { kind: "newcomer", login: { cognitoSub: NEW_SUB, username: NEW_SUB, sessionId: NEW_SESSION, idp: "google", subject: "s", authTime: AUTH_TIME } };
+const newcomer: Principal = { kind: "newcomer", login: { cognitoSub: NEW_SUB, username: NEW_SUB, sessionId: NEW_SESSION, idp: "google", subject: "s", authTime: AUTH_TIME, accountLabel: null, emailVerified: false } };
 const NEW_REVOKED_KEY = { pk: `COGNITO#${NEW_SUB}`, sk: `REVOKED#${NEW_SESSION}` };
 const delegate = (operations: "read" | "run" | "manage", projectIds = [P_A]): Principal => ({ kind: "delegation", userId: OWNER, delegationId: DELEGATION, scope: { projectIds, operations }, clientName: "acme-agent" });
 
@@ -1574,7 +1574,7 @@ describe("dispatch: 要約の行", () => {
     });
     const { table, deps } = setup({ handlers: withHandler("sessions.create", create) });
     table.seed("users", { ...userKey, schema_version: 1, version: 1 });
-    const newcomer: Principal = { kind: "newcomer", login: { cognitoSub: "acme-new", username: "acme-new", sessionId: "jti-new", idp: "google", subject: "s", authTime: AUTH_TIME } };
+    const newcomer: Principal = { kind: "newcomer", login: { cognitoSub: "acme-new", username: "acme-new", sessionId: "jti-new", idp: "google", subject: "s", authTime: AUTH_TIME, accountLabel: null, emailVerified: false } };
     const result = await dispatch(call("sessions.create", [{ idempotency_key: IDEM_1 }], { principal: newcomer }), deps);
     expect(itemsOf(result)).toEqual([{ ok: false, status: 409, reason: "state_mismatch" }]);
     expect(summaryRows(table).map((r) => (r["actor"] as Record<string, unknown>)["kind"])).toEqual(["newcomer"]);

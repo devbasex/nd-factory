@@ -167,7 +167,9 @@ function readers(world: World): AuthReaders {
       guard();
       const sub = username.replace(/^google_/, "");
       if (sub === "cognito-sub-missing") return null;
-      return { cognitoSub: sub === "cognito-sub-recreated" ? "cognito-sub-other" : sub, idp: "google", subject: `g-${sub}` };
+      // メールアドレスは、sub に noemail を含めば無し、blank を含めば空白だけ、ほかは大文字を含む値にする。unverified を含めば検証済みでない
+      const email = sub.includes("noemail") ? null : sub.includes("blank") ? "   " : `${sub}@Example.COM`;
+      return { cognitoSub: sub === "cognito-sub-recreated" ? "cognito-sub-other" : sub, idp: "google", subject: `g-${sub}`, email, emailVerified: !sub.includes("unverified") };
     },
     async delegation() {
       guard();
@@ -269,7 +271,7 @@ describe("authenticate: 人（Cognito の access token）", () => {
     // IdP の主体は本文から採らず、検証した username で利用者プールを引いて得る
     await expect(authenticate(req("user", token, "sessions.create"), deps)).resolves.toEqual({
       ok: true,
-      principal: { kind: "newcomer", login: { cognitoSub: "cognito-sub-new", username: "google_cognito-sub-new", sessionId: "session-cognito-sub-new", idp: "google", subject: "g-cognito-sub-new", authTime: NOW_SEC - 60 } },
+      principal: { kind: "newcomer", login: { cognitoSub: "cognito-sub-new", username: "google_cognito-sub-new", sessionId: "session-cognito-sub-new", idp: "google", subject: "g-cognito-sub-new", authTime: NOW_SEC - 60, accountLabel: "cognito-sub-new@example.com", emailVerified: true } },
       sessionRevokedAt: null,
     });
     for (const operation of ["users.get", "projects.get", "sessions.delete", "logins.create"]) {
@@ -281,6 +283,20 @@ describe("authenticate: 人（Cognito の access token）", () => {
     await expect(authenticate(req("user", cognitoToken({ sub: "cognito-sub-new", exp: NOW_SEC - 1 }), "sessions.create"), deps)).resolves.toEqual(UNAUTHORIZED);
     await expect(authenticate(req("user", cognitoToken({ sub: "cognito-sub-new", exp: NOW_SEC - 1 }), "users.get"), deps)).resolves.toEqual(UNAUTHORIZED);
     await expect(authenticate(req("user", cognitoToken({ sub: "cognito-sub-new" }, { key: otherRsa.privateKey }), "users.get"), deps)).resolves.toEqual(UNAUTHORIZED);
+  });
+
+  it("まだ結んでいない人の表示の名前は、メールアドレスの前後の空白を除いて小文字へそろえた値で、無いか空白だけなら null（結ぶのは止めない）", async () => {
+    const { deps } = setup();
+    const loginOf = async (sub: string) => {
+      const result = await authenticate(req("user", cognitoToken({ sub }), "sessions.create"), deps);
+      if (!result.ok || result.principal.kind !== "newcomer") throw new Error("まだ結んでいない人になるはず");
+      return result.principal.login;
+    };
+    await expect(loginOf("Cognito-Sub-Upper")).resolves.toMatchObject({ accountLabel: "cognito-sub-upper@example.com", emailVerified: true });
+    await expect(loginOf("cognito-sub-noemail")).resolves.toMatchObject({ accountLabel: null, emailVerified: true });
+    await expect(loginOf("cognito-sub-blank")).resolves.toMatchObject({ accountLabel: null });
+    // 検証済みでないメールアドレスは、検証済みでないまま持つ（招待の照合が読む）
+    await expect(loginOf("cognito-sub-unverified")).resolves.toMatchObject({ accountLabel: "cognito-sub-unverified@example.com", emailVerified: false });
   });
 
   it("まだ結んでいない人は新しいサインインに限り、利用者プールに利用者が無いか別の sub が返れば unauthorized", async () => {
@@ -361,7 +377,7 @@ describe("authenticate: 人（Cognito の access token）", () => {
   });
 
   it("sessions.create の冪等の鍵は Cognito の sub と要求の token の auth_time の組で、対応の行を作る前と後で同じ", () => {
-    const login = { cognitoSub: "cognito-sub-new", username: "google_cognito-sub-new", sessionId: "s-1", idp: "google", subject: "g-1", authTime: NOW_SEC } as const;
+    const login = { cognitoSub: "cognito-sub-new", username: "google_cognito-sub-new", sessionId: "s-1", idp: "google", subject: "g-1", authTime: NOW_SEC, accountLabel: null, emailVerified: false } as const;
     const before = idempotencyPrincipalKey({ kind: "newcomer", login }, "sessions.create");
     expect(before).toBe(`COGNITO#cognito-sub-new#${NOW_SEC}`);
     const human = { kind: "human", userId: USER, cognitoSub: "cognito-sub-new", sessionId: "s-1", boundAuthTime: iso(NOW), authTime: NOW_SEC } as const;
@@ -397,7 +413,7 @@ describe("authenticate: 人（Cognito の access token）", () => {
     expect(new Set(keys).size).toBe(keys.length);
     // ランナーは世代が違えば鍵が変わる
     expect(idempotencyPrincipalKey({ kind: "runner", laneId: LANE, projectId: PROJECT, generation: 3 }, "runner.events.create")).not.toBe(keys[2]);
-    const login = { cognitoSub: "c", username: "google_c", sessionId: "s", idp: "google", subject: "g", authTime: NOW_SEC } as const;
+    const login = { cognitoSub: "c", username: "google_c", sessionId: "s", idp: "google", subject: "g", authTime: NOW_SEC, accountLabel: null, emailVerified: false } as const;
     expect(() => idempotencyPrincipalKey({ kind: "newcomer", login }, "users.get")).toThrow();
   });
 

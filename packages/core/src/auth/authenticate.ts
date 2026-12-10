@@ -35,7 +35,9 @@ export { createCognitoCheck, RUNNER_AUDIENCE, type CognitoCheck, type CognitoChe
 // 結ぶハンドラーが対応の行の bound_auth_time に書く。username は検証した token の username（Cognito の利用者の名前）で、
 // 結ぶハンドラーが対応の行の cognito_username に書く（ログインを外すときの Cognito の呼び出しの対象）。
 // sessionId は検証した token の origin_jti で、利用者を作った要素の記録を作った利用者の人の主体で書くときに使う（audit の actorOfCreatedUser）。
-// 結ぶハンドラーは対応の行を無いときだけ書く（認証の読みの後に別の要求が結んだ行へ重ねて結ばない）
+// 結ぶハンドラーは対応の行を無いときだけ書く（認証の読みの後に別の要求が結んだ行へ重ねて結ばない）。
+// accountLabel は利用者プールの属性 email を前後の空白を除いて小文字へそろえた値で、属性が無いか空のときは null
+// （ログインの組の行の account_label。メールアドレスを返さない IdP では行に列を持たない）。emailVerified は属性 email_verified（招待の照合が読む）
 export type CognitoLogin = {
   readonly cognitoSub: string;
   readonly username: string;
@@ -43,6 +45,28 @@ export type CognitoLogin = {
   readonly idp: "google" | "github";
   readonly subject: string;
   readonly authTime: number;
+  readonly accountLabel: string | null;
+  readonly emailVerified: boolean;
+};
+
+// Cognito の利用者プールの管理の呼び出し（AdminGetUser・AdminUserGlobalSignOut・AdminDeleteUser）を 1 つにまとめたポート。
+// core は型だけを持ち、中身は apps/api の modules/users/cognito-admin.ts が SDK で作る（単体テストは差し替えた偽物で動かす）。
+// どの呼び出しも username（検証した token の値。Cognito の利用者の名前）で対象を決める
+export type CognitoAdminUser = {
+  readonly sub: string;
+  // 属性 identities（IdP の名前と IdP の利用者の ID の組）。IdP の名前は Cognito での名前のまま（google・github への当ては読み手が設定でする）
+  readonly identities: readonly { readonly providerName: string; readonly userId: string }[];
+  // 属性 email。無ければ null
+  readonly email: string | null;
+  // 属性 email_verified。無ければ false
+  readonly emailVerified: boolean;
+};
+
+export type CognitoAdmin = {
+  // 利用者が無ければ null（UserNotFoundException は投げずに null にする）。ほかの失敗は投げる
+  getUser(username: string): Promise<CognitoAdminUser | null>;
+  globalSignOut(username: string): Promise<void>;
+  deleteUser(username: string): Promise<void>;
 };
 
 export type Principal =
@@ -136,6 +160,14 @@ export type CognitoBinding = { readonly userId: Id<"usr">; readonly boundAuthTim
 // セッションの取り消しの行の読んだ値（docs/design/data.md の「セッションの取り消しの行」）。revokedAt は UTC の ISO 8601
 export type SessionRevocation = { readonly revokedAt: string };
 
+export type CognitoIdentity = {
+  readonly cognitoSub: string;
+  readonly idp: "google" | "github";
+  readonly subject: string;
+  readonly email: string | null;
+  readonly emailVerified: boolean;
+};
+
 export type AuthReaders = {
   // Cognito の access token の sub から利用者を引く。読むのは db-users の Cognito の主体の対応の行
   // （COGNITO#<sub> / COGNITO。docs/design/data.md の「Cognito の主体の対応の行」）で、LOGIN#<IdP>#<主体> の行は読まない
@@ -144,8 +176,9 @@ export type AuthReaders = {
   // セッションの取り消しの行（COGNITO#<sub> / REVOKED#<origin_jti>）を読む。無ければ null。TTL の削除は遅れるため、行があれば expire_at によらず返す
   sessionRevocation(cognitoSub: string, sessionId: string): Promise<SessionRevocation | null>;
   // 検証した token の username で利用者プールの利用者を読み（AdminGetUser）、属性 sub と identities（IdP の名前と IdP の利用者の ID）を返す。
-  // IdP の名前は設定で google か github に当てる。利用者が無い・identities が 1 件でない・当たる IdP が無ければ null
-  cognitoIdentity(username: string): Promise<{ readonly cognitoSub: string; readonly idp: "google" | "github"; readonly subject: string } | null>;
+  // IdP の名前は設定で google か github に当てる。利用者が無い・identities が 1 件でない・当たる IdP が無ければ null。
+  // email は属性 email（無ければ null）、emailVerified は属性 email_verified（無ければ false）。小文字へそろえるのは呼び手（loginOf）
+  cognitoIdentity(username: string): Promise<CognitoIdentity | null>;
   delegation(userId: Id<"usr">, delegationId: Id<"dlg">): Promise<DelegationRecord | null>;
   // 使わない（U3b で、委任の使った時刻の行は authenticate が Db で読み書きするようにした）。
   // apps/api の閉じた読み手（entries/api-fn.ts）がまだ持つため、型に任意で残す。読み手の中身を書く #11 がその読み手と一緒に外す
@@ -217,12 +250,27 @@ function isExpired(iso: string, nowMs: number): boolean {
 }
 
 // 結ぶための照らし: 新しいサインインであることと、IdP の主体のサーバーの側での取得（検証した username で利用者プールを引き、
-// 利用者があり sub が token と同じこと）。外れは unauthorized（利用者が無いか別の sub が返るのは、外したログインの古い token に当たる）
-async function loginOf(claims: CognitoClaims, deps: AuthDeps): Promise<CheckResult<CognitoLogin>> {
+// 利用者があり sub が token と同じこと）。外れは unauthorized（利用者が無いか別の sub が返るのは、外したログインの古い token に当たる）。
+// 表示の名前（accountLabel）は属性 email を前後の空白を除いて小文字へそろえた値で、無いか空なら null（ここでは断らない。sessions.create は結べる）。
+// verify-login-link.ts（つなぐログインの照合）も同じ部品を使う
+export async function loginOf(claims: CognitoClaims, deps: AuthDeps): Promise<CheckResult<CognitoLogin>> {
   if (claims.authTime * 1000 < deps.clock.epochMs() - LOGIN_BIND_FRESH_MS) return unauthorized("expired");
   const identity = await deps.readers.cognitoIdentity(claims.username);
   if (identity === null || identity.cognitoSub !== claims.sub) return unauthorized("unknown_principal");
-  return { ok: true, value: { cognitoSub: claims.sub, username: claims.username, sessionId: claims.originJti, idp: identity.idp, subject: identity.subject, authTime: claims.authTime } };
+  const accountLabel = identity.email?.trim().toLowerCase() ?? "";
+  return {
+    ok: true,
+    value: {
+      cognitoSub: claims.sub,
+      username: claims.username,
+      sessionId: claims.originJti,
+      idp: identity.idp,
+      subject: identity.subject,
+      authTime: claims.authTime,
+      accountLabel: accountLabel.length > 0 ? accountLabel : null,
+      emailVerified: identity.emailVerified,
+    },
+  };
 }
 
 async function human(token: string, operation: string, deps: AuthDeps): Promise<Outcome> {
