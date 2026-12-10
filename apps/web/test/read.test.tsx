@@ -837,6 +837,23 @@ describe("useScreenRead（R16 のプロジェクトごとの読み分け）", ()
     expect(projects).not.toHaveBeenCalled();
   });
 
+  // #449。送っている間にそろえ方の回が新しい写しを置くと、この応答は退けられる。読み込み中のまま残さず、置かれた写しを出す
+  it("応答を写しが退けたら、後に置かれたプロジェクトごとの写しをつないで出す", async () => {
+    const g = generationOf();
+    const d = deviceOf(g.generation);
+    const { client } = clientOf<"R16">(() => {
+      d.snapshots.set("places/places", { value: { projects: [{ project_id: "prj_1" }] }, seq: 99 });
+      d.snapshots.set("approvals-list/waiting:prj_1", { value: [{ id: "apr_9", project_id: "prj_1" }], seq: 99 });
+      return ok([list([{ id: "apr_1", project_id: "prj_1" }])]);
+    });
+    const { io } = ioOf({ device: d.device });
+    const { host } = render(
+      <Probe spec={spec(async () => ({ kind: "ok", projectIds: ["prj_1"] }))} client={client} io={io} options={{ generation: g.generation }} />,
+    );
+    await settle();
+    expect(shownOf(host)).toMatch(/^rows:apr_9/);
+  });
+
   it("projects.list を読み切れないと、数を出さずにエラーにする", async () => {
     const g = generationOf();
     const { client, calls } = clientOf<"R16">(() => ok([]));

@@ -250,23 +250,28 @@ export function createSync(d: SyncDeps): Sync {
   }
 
   // 読み直した値に送る列の件を重ねて書く。読んだ後に送る列が変わっていれば書かない。古い番号か見られない対象で
-  // 退けたら old、別の書き込みと重なって書けなければ stale
+  // 退けたら old、別の書き込みと重なって書けなければ stale。
+  // 重なりは値の古さではない（同じセッションの token の取り直しがログインの行を暗号化し直すだけでも起きる）ので、
+  // 送る列と guard を読み直して DENY_RETRY 回まで書き直す。番号の照合は prepareReplace が毎回やり直す（#449）
   async function replace(owner: Owner, snapshot: Snapshot, fetchSeq: number): Promise<"written" | "old" | "stale"> {
-    const queued = (await d.outbox.readBatch()).items;
-    // 取り下げの件の対象は項目の ID なので、会話の ID でも照らす
-    const mine = queued.filter(
-      (item) => item.kind === "queued" && (item.targetId === snapshot.targetId || conversationIdOf(item) === snapshot.targetId),
-    );
-    const value = mine.reduce((current, item) => overlay(item, current), snapshot.value);
-    const guard = await guardOf(owner);
-    const write = await d.cache.prepareReplace(guard, snapshot.kind, snapshot.targetId, value, fetchSeq);
-    if (write === null) return "old";
-    const tags = queued.map((item) => item.answerTag).sort();
-    const result = await commitGuarded(guard, async (tx) => {
-      if (mine.length > 0 && (await tx.objectStore("outbox").getAllKeys()).join() !== tags.join()) return false;
-      return write(tx);
-    });
-    return result === "committed" ? "written" : "stale";
+    for (let attempt = 0; attempt <= DENY_RETRY; attempt++) {
+      const queued = (await d.outbox.readBatch()).items;
+      // 取り下げの件の対象は項目の ID なので、会話の ID でも照らす
+      const mine = queued.filter(
+        (item) => item.kind === "queued" && (item.targetId === snapshot.targetId || conversationIdOf(item) === snapshot.targetId),
+      );
+      const value = mine.reduce((current, item) => overlay(item, current), snapshot.value);
+      const guard = await guardOf(owner);
+      const write = await d.cache.prepareReplace(guard, snapshot.kind, snapshot.targetId, value, fetchSeq);
+      if (write === null) return "old";
+      const tags = queued.map((item) => item.answerTag).sort();
+      const result = await commitGuarded(guard, async (tx) => {
+        if (mine.length > 0 && (await tx.objectStore("outbox").getAllKeys()).join() !== tags.join()) return false;
+        return write(tx);
+      });
+      if (result === "committed") return "written";
+    }
+    return "stale";
   }
 
   // プロジェクトを保留の並びに足す。writes が null を返せば、古い 404 として何も書かずに dropped。保存が別の
