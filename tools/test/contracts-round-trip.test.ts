@@ -89,7 +89,7 @@ type Mutation = { label: string; value: unknown };
 /** 照らすこと 8 の除外の 1 行。外すのを終える課題の Pull Request で、要らなくなった行が落ちるので消す */
 type RouteExclusion =
   | { kind: "legacy"; route: string; until: string; why: string }
-  | { kind: "endpoint"; endpoint: string; until: string; why: string }
+  | { kind: "endpoint"; endpoint: string; deployed?: readonly string[]; until: string; why: string }
   | { kind: "receiver"; receiver: string; until: string; why: string };
 
 /** 操作でない受け口の経路の 1 本。操作の表に無く、経路の登録（`routes.json`）にも載らないが、API の設計で要る */
@@ -114,9 +114,39 @@ const NON_OPERATION_ROUTES: readonly NonOperationRoute[] = [
  * 照らすこと 8 の期限付きの除外（承認で足したこと 2）。表が空になったとき、照らすこと 8 は合成の経路と、登録の経路と操作でない受け口の経路を合わせた集まりの完全一致になる。
  * #2 の登録にある受け口（user・runner・machine）はすべてここに持つ。表に無い受け口の経路は「登録にだけある経路」で落ちる
  */
+/**
+ * #4 が api-fn へつなぐ受け口 user の 18 の操作（利用者とログインの 7 つと、チーム・席・招待の 11）。
+ * スタックの SIGNIN_TEAM_OPERATIONS と同じ集まりを、`tools` は `infra` を import しないので期待としてここに書く
+ */
+const SIGNIN_TEAM_OPERATIONS: readonly string[] = [
+  "sessions.create",
+  "sessions.delete",
+  "users.get",
+  "users.update",
+  "login_links.create",
+  "logins.create",
+  "logins.delete",
+  "teams.list",
+  "teams.get",
+  "teams.create",
+  "teams.update",
+  "seats.list",
+  "seats.update",
+  "seats.delete",
+  "invitations.list",
+  "invitations.create",
+  "invitations.accept",
+  "invitations.delete",
+];
+
 const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [
-  { kind: "legacy", route: "PUT /v1/users", until: "#4", why: "骨組みの経路で、操作の表に無い（#2 の設計の「骨組みの経路」の行）" },
-  { kind: "endpoint", endpoint: "user", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）" },
+  {
+    kind: "endpoint",
+    endpoint: "user",
+    deployed: SIGNIN_TEAM_OPERATIONS,
+    until: "残りの操作の課題",
+    why: "#4 は受け口 user のうち処理を持つ 18 の操作だけを api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
+  },
   { kind: "endpoint", endpoint: "runner", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）" },
   { kind: "endpoint", endpoint: "machine", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）" },
   { kind: "receiver", receiver: "mcp", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）。#4 が api-fn を反映し、F1〜F3 の MCP の道具を出す" },
@@ -498,7 +528,8 @@ function templateRoutes(template: unknown): string[] {
 /**
  * 照らすこと 8: 合成の経路から除外の旧経路を引いた集まりと、期待の集まり（登録から除外の受け口の経路を引いた反映済みの操作の経路に、
  * 除外していない操作でない受け口の経路を足したもの）の食い違いと、要らなくなった除外の行（旧経路が合成に無い・受け口の経路が合成に
- * 1 本でもある・受け口が登録に無い・操作でない受け口の経路が合成に 1 本でもある）を返す。操作でない受け口の経路が登録にあれば、
+ * 1 本でもある・受け口が登録に無い・受け口の操作がすべて反映済み・操作でない受け口の経路が合成に 1 本でもある）を返す。
+ * 受け口の除外の行の `deployed` に書いた操作は除外せず、期待に入れる（その経路が合成に無ければ「登録にだけある経路」）。操作でない受け口の経路が登録にあれば、
  * 照らすこと 7 と二重に数えるので当たりにする
  */
 function synthRouteIssues(
@@ -510,7 +541,7 @@ function synthRouteIssues(
   const issues: string[] = [];
   const synthSet = new Set(synth);
   const legacy = new Set<string>();
-  const endpoints = new Set<string>();
+  const excludedRoutes = new Set<string>();
   const receivers = new Set<string>();
   for (const ex of exclusions) {
     const stale = `除外の行が要らない（${ex.until} が終えた。行を消す）`;
@@ -526,15 +557,22 @@ function synthRouteIssues(
       for (const k of routes.filter((k) => synthSet.has(k))) issues.push(`${stale}: 操作でない受け口 ${ex.receiver} の経路 ${k} が合成にある`);
       continue;
     }
-    endpoints.add(ex.endpoint);
-    const routes = registry.filter((r) => r.endpoint === ex.endpoint).map(routeKey);
-    if (routes.length === 0) issues.push(`${stale}: 受け口 ${ex.endpoint} の経路が登録に無い`);
+    const own = registry.filter((r) => r.endpoint === ex.endpoint);
+    if (own.length === 0) issues.push(`${stale}: 受け口 ${ex.endpoint} の経路が登録に無い`);
+    const deployed = new Set(ex.deployed ?? []);
+    const ownOperations = new Set(own.map((r) => r.operation));
+    for (const op of [...deployed].filter((op) => !ownOperations.has(op)).sort()) {
+      issues.push(`除外の行の反映済みの操作が、受け口 ${ex.endpoint} の登録に無い: ${op}`);
+    }
+    const routes = own.filter((r) => !deployed.has(r.operation)).map(routeKey);
+    if (own.length > 0 && routes.length === 0) issues.push(`${stale}: 受け口 ${ex.endpoint} の操作がすべて反映済み`);
+    for (const k of routes) excludedRoutes.add(k);
     for (const k of routes.filter((k) => synthSet.has(k))) issues.push(`${stale}: 受け口 ${ex.endpoint} の経路 ${k} が合成にある`);
   }
   const registryKeys = new Set(registry.map(routeKey));
   for (const r of nonOperation.filter((r) => registryKeys.has(r.route))) issues.push(`操作でない受け口の経路が登録にある: ${r.route}`);
   const deployedSynth = synth.filter((k) => !legacy.has(k));
-  const deployedRegistry = registry.filter((r) => !endpoints.has(r.endpoint)).map(routeKey);
+  const deployedRegistry = registry.map(routeKey).filter((k) => !excludedRoutes.has(k));
   const deployedReceivers = nonOperation.filter((r) => !receivers.has(r.receiver)).map((r) => r.route);
   issues.push(...difference(deployedRegistry, deployedSynth).map((k) => `登録にだけある経路: ${k}`));
   issues.push(...difference(deployedReceivers, deployedSynth).map((k) => `合成に無い操作でない受け口の経路: ${k}`));
@@ -956,6 +994,21 @@ function entry(endpoint: string, path: string): RouteEntry {
 }
 
 /** #2 の登録の形の作り物。3 つの受け口がそろい、合成には骨組みの旧経路だけがある */
+/** 照らすこと 8 の作り物の除外の表（#2 が入れた時点の形。旧経路 1 本と、すべての受け口） */
+const FAKE_EXCLUSIONS: readonly RouteExclusion[] = [
+  { kind: "legacy", route: "PUT /v1/users", until: "#4", why: "作り物の旧経路" },
+  { kind: "endpoint", endpoint: "user", until: "#4", why: "作り物の受け口" },
+  { kind: "endpoint", endpoint: "runner", until: "#4", why: "作り物の受け口" },
+  { kind: "endpoint", endpoint: "machine", until: "#4", why: "作り物の受け口" },
+  { kind: "receiver", receiver: "mcp", until: "#4", why: "作り物の操作でない受け口" },
+  { kind: "receiver", receiver: "github", until: "#4", why: "作り物の操作でない受け口" },
+];
+
+/** 作り物の除外の表の受け口 user の行に、反映済みの操作を持たせる */
+function withUserDeployed(deployed: readonly string[]): RouteExclusion[] {
+  return FAKE_EXCLUSIONS.map((e) => (e.kind === "endpoint" && e.endpoint === "user" ? { ...e, deployed } : e));
+}
+
 const FAKE_REGISTRY: readonly RouteEntry[] = [
   entry("user", "/v1/teams/list"),
   entry("user", "/v1/teams/update"),
@@ -1399,7 +1452,7 @@ describe("照らすこと 8: 合成した経路が、除外を引いて経路の
   });
 
   it("除外を引いて揃った組で 0 件", () => {
-    expect(synthRouteIssues(templateRoutes(fakeTemplate(synth)), FAKE_REGISTRY, ROUTE_EXCLUSIONS)).toEqual([]);
+    expect(synthRouteIssues(templateRoutes(fakeTemplate(synth)), FAKE_REGISTRY, FAKE_EXCLUSIONS)).toEqual([]);
   });
 
   it("除外の表が空で、合成が登録の経路と操作でない受け口の経路に完全に揃った組で 0 件", () => {
@@ -1416,12 +1469,12 @@ describe("照らすこと 8: 合成した経路が、除外を引いて経路の
 
   it("除外を外した操作でない受け口の経路が合成に無いと 1 件", () => {
     const keys = [...synth, ...NON_OPERATION_ROUTES.filter((r) => r.route !== "POST /v1/github/webhooks").map((r) => r.route)];
-    const exclusions = ROUTE_EXCLUSIONS.filter((e) => e.kind !== "receiver");
+    const exclusions = FAKE_EXCLUSIONS.filter((e) => e.kind !== "receiver");
     expect(synthRouteIssues(keys, FAKE_REGISTRY, exclusions)).toEqual(["合成に無い操作でない受け口の経路: POST /v1/github/webhooks"]);
   });
 
   it("除外した操作でない受け口の経路が合成にあると、除外の行が要らないと 1 件", () => {
-    expect(synthRouteIssues([...synth, "POST /mcp"], FAKE_REGISTRY, ROUTE_EXCLUSIONS)).toEqual([
+    expect(synthRouteIssues([...synth, "POST /mcp"], FAKE_REGISTRY, FAKE_EXCLUSIONS)).toEqual([
       "除外の行が要らない（#4 が終えた。行を消す）: 操作でない受け口 mcp の経路 POST /mcp が合成にある",
       "合成にだけある経路: POST /mcp",
     ]);
@@ -1429,7 +1482,7 @@ describe("照らすこと 8: 合成した経路が、除外を引いて経路の
 
   it("操作でない受け口の経路が登録にもあると 1 件", () => {
     const registry = [...FAKE_REGISTRY, { method: "POST", path: "/mcp", operation: "mcp", endpoint: "user" }];
-    expect(synthRouteIssues(synth, registry, ROUTE_EXCLUSIONS)).toContain("操作でない受け口の経路が登録にある: POST /mcp");
+    expect(synthRouteIssues(synth, registry, FAKE_EXCLUSIONS)).toContain("操作でない受け口の経路が登録にある: POST /mcp");
   });
 
   it("除外の表が空なら、旧経路は合成にだけある経路として 1 件", () => {
@@ -1439,22 +1492,22 @@ describe("照らすこと 8: 合成した経路が、除外を引いて経路の
   });
 
   it("登録にだけある反映済みの経路で 1 件", () => {
-    const exclusions = ROUTE_EXCLUSIONS.filter((e) => !(e.kind === "endpoint" && e.endpoint === "runner"));
+    const exclusions = FAKE_EXCLUSIONS.filter((e) => !(e.kind === "endpoint" && e.endpoint === "runner"));
     expect(synthRouteIssues(synth, FAKE_REGISTRY, exclusions)).toEqual(["登録にだけある経路: POST /v1/runner/jobs/list"]);
   });
 
   it("合成にだけある除外に無い経路で 1 件", () => {
-    expect(synthRouteIssues([...synth, "GET /v1/health"], FAKE_REGISTRY, ROUTE_EXCLUSIONS)).toEqual(["合成にだけある経路: GET /v1/health"]);
+    expect(synthRouteIssues([...synth, "GET /v1/health"], FAKE_REGISTRY, FAKE_EXCLUSIONS)).toEqual(["合成にだけある経路: GET /v1/health"]);
   });
 
   it("旧経路が合成に無いと、除外の行が要らないと 1 件", () => {
-    expect(synthRouteIssues([], FAKE_REGISTRY, ROUTE_EXCLUSIONS)).toEqual([
+    expect(synthRouteIssues([], FAKE_REGISTRY, FAKE_EXCLUSIONS)).toEqual([
       "除外の行が要らない（#4 が終えた。行を消す）: 旧経路 PUT /v1/users が合成に無い",
     ]);
   });
 
   it("除外の受け口の経路が合成にあると、除外の行が要らないと 1 件（その経路は合成にだけある経路にも数える）", () => {
-    expect(synthRouteIssues([...synth, "POST /v1/runner/jobs/list"], FAKE_REGISTRY, ROUTE_EXCLUSIONS)).toEqual([
+    expect(synthRouteIssues([...synth, "POST /v1/runner/jobs/list"], FAKE_REGISTRY, FAKE_EXCLUSIONS)).toEqual([
       "除外の行が要らない（#4 が終えた。行を消す）: 受け口 runner の経路 POST /v1/runner/jobs/list が合成にある",
       "合成にだけある経路: POST /v1/runner/jobs/list",
     ]);
@@ -1462,8 +1515,29 @@ describe("照らすこと 8: 合成した経路が、除外を引いて経路の
 
   it("除外の受け口が登録に無いと、除外の行が要らないと 1 件", () => {
     const registry = FAKE_REGISTRY.filter((r) => r.endpoint !== "machine");
-    expect(synthRouteIssues(synth, registry, ROUTE_EXCLUSIONS)).toEqual([
+    expect(synthRouteIssues(synth, registry, FAKE_EXCLUSIONS)).toEqual([
       "除外の行が要らない（#4 が終えた。行を消す）: 受け口 machine の経路が登録に無い",
+    ]);
+  });
+
+  it("受け口の除外の行の反映済みの操作は、合成にあれば 0 件で、残りの経路だけを除外する", () => {
+    expect(synthRouteIssues([...synth, "POST /v1/teams/list"], FAKE_REGISTRY, withUserDeployed(["teams.list"]))).toEqual([]);
+  });
+
+  it("反映済みの操作の経路が合成に無いと、登録にだけある経路として 1 件", () => {
+    expect(synthRouteIssues(synth, FAKE_REGISTRY, withUserDeployed(["teams.list"]))).toEqual(["登録にだけある経路: POST /v1/teams/list"]);
+  });
+
+  it("反映済みの操作が受け口の登録に無いと 1 件", () => {
+    expect(synthRouteIssues([...synth, "POST /v1/teams/list"], FAKE_REGISTRY, withUserDeployed(["teams.list", "teams.nothing"]))).toEqual([
+      "除外の行の反映済みの操作が、受け口 user の登録に無い: teams.nothing",
+    ]);
+  });
+
+  it("受け口の操作がすべて反映済みなら、除外の行が要らないと 1 件", () => {
+    const synthAll = [...synth, "POST /v1/teams/list", "POST /v1/teams/update"];
+    expect(synthRouteIssues(synthAll, FAKE_REGISTRY, withUserDeployed(["teams.list", "teams.update"]))).toEqual([
+      "除外の行が要らない（#4 が終えた。行を消す）: 受け口 user の操作がすべて反映済み",
     ]);
   });
 
