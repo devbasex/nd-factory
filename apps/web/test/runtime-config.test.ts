@@ -6,6 +6,7 @@ const CONFIG = {
   authority: "https://acme-test.auth.example.com",
   client_id: "example-app-client",
   login_ready: true,
+  idps: ["google", "github"],
 };
 
 function respond(status: number, body: string) {

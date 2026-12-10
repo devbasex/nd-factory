@@ -1,0 +1,79 @@
+{
+  "operation": "logins.create",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "idp": "github",
+        "account_label": "ops@example.com",
+        "linked": false
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "idp": "github",
+        "account_label": "ops@example.com",
+        "linked": true
+      }
+    }
+  ],
+  "empty": null,
+  "edge": [],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "version_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "state_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 422,
+      "reason": "idempotency_key_reused"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "in_progress"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "link_invalid"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "already_linked"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "account_unidentifiable"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

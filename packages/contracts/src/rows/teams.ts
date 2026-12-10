@@ -3,6 +3,7 @@ import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { currencyCode, money, utcDateTime } from "../values.ts";
 import { inference, overwriteRow, place, type RowKey, sha256Hex } from "./common.ts";
+import { emailLabel } from "./users.ts";
 
 // db-teams の行（チーム・席・招待・手元のマシン・月の使った量）。
 // 利用者の ID を user_id の列に持つのは席の行だけにする（user-seats の索引に席の行だけが載る）
@@ -38,6 +39,8 @@ export const seatKey = (row: SeatRow): RowKey => ({ pk: `TEAM#${row.team_id}`, s
 export const invitationRow = overwriteRow(1, {
   invitation_id: idOf("inv"),
   team_id: idOf("team"),
+  // 招く相手のメールアドレス（正規形。受ける人の検証済みのログインのメールと照合する）
+  email: emailLabel,
   role: seatRole,
   created_by: idOf("usr"),
   created_at: utcDateTime,

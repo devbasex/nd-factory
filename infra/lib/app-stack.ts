@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import { infraValues, type Settings } from "@nd-factory/contracts/settings";
 import { ACCESS_TOKEN_LIFETIME_MS, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
-import type { WebConfig } from "@nd-factory/contracts/web-config";
+import { IDP_PROVIDER_NAMES, type WebConfig } from "@nd-factory/contracts/web-config";
 import { CfnOutput, Duration, Fn, RemovalPolicy, SecretValue, Stack, type StackProps } from "aws-cdk-lib";
 import { type CfnStage, CorsHttpMethod, HttpApi, HttpMethod, type HttpRoute } from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpJwtAuthorizer } from "aws-cdk-lib/aws-apigatewayv2-authorizers";
@@ -57,7 +57,7 @@ const GITHUB_IDP_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/githu
 const LOCK_FILE = fileURLToPath(new URL("../../package-lock.json", import.meta.url));
 
 // 利用者プールに登録する GitHub の IdP の名前。ログインの行の idp の値（github）に当たる
-const GITHUB_IDP_NAME = "github";
+const GITHUB_IDP_NAME = IDP_PROVIDER_NAMES.github;
 // 仲介の経路。パスは仲介の関数（apps/api/src/modules/github-idp）が照らすものと同じ
 const GITHUB_IDP_PATH = "/idp/github";
 const GITHUB_IDP_ROUTES: readonly (readonly [HttpMethod, string])[] = [
@@ -176,6 +176,8 @@ export class AppStack extends Stack {
       client_id: client.userPoolClientId,
       // Google か GitHub のクライアントの ID が入るまでは、画面はログインへ送らずに設定の待ちを示す
       login_ready: s.login.google.client_id !== undefined || github?.client_id !== undefined,
+      // サインインに出す IdP。GitHub は login.github.client_id がある設置でだけ含める
+      idps: github?.client_id ? ["google", "github"] : ["google"],
     };
 
     new BucketDeployment(this, "WebDeployment", {

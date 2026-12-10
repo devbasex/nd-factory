@@ -5,9 +5,9 @@ import { expireAtSeconds, type RowKey, SEQ_DIGITS, seqKey } from "../src/rows/co
 import { decisionState, deliveryState } from "../src/rows/decisions.ts";
 import { destinationKind, noticeKind } from "../src/rows/notices.ts";
 import { segmentResult, sprintState } from "../src/rows/sprints.ts";
-import { seatRole } from "../src/rows/teams.ts";
+import { invitationRow, seatRole } from "../src/rows/teams.ts";
 import { usageKind } from "../src/rows/usage.ts";
-import { GITHUB_CODE_KEEP_MS, idp, loginLinkState } from "../src/rows/users.ts";
+import { emailLabel, GITHUB_CODE_KEEP_MS, idp, loginLinkState, loginRow } from "../src/rows/users.ts";
 import { defineTables, type RowSpec, TABLE_PURPOSES, TABLES, type TableSpec, TableSpecError } from "../src/tables.ts";
 import { AT, id, LANE, PRJ, ROW_CASES, USR } from "./fixtures/rows.ts";
 
@@ -463,5 +463,29 @@ describe("TABLES", () => {
   it("並びの鍵の有無と行の種類の skPattern が合わないと投げる", () => {
     expect(() => defineTables(base.map((t) => (t.purpose === "idempotency" ? { ...t, rows: [{ ...idem, skPattern: /.*/ }] } : t)))).toThrow(TableSpecError);
     expect(() => defineTables(base.map((t) => (t.purpose === "usage" ? { ...t, rows: [{ ...cost, skPattern: null }] } : t)))).toThrow(TableSpecError);
+  });
+});
+
+describe("メールの正規形 emailLabel（#4）", () => {
+  it("前後の空白を除いて小文字へそろえ、1〜254 字を受ける", () => {
+    expect(emailLabel.parse("  Ops@Example.COM ")).toBe("ops@example.com");
+    expect(emailLabel.safeParse("").success).toBe(false);
+    expect(emailLabel.safeParse("   ").success).toBe(false);
+    expect(emailLabel.safeParse(`${"a".repeat(242)}@example.com`).success).toBe(true);
+    expect(emailLabel.safeParse(`${"a".repeat(243)}@example.com`).success).toBe(false);
+  });
+
+  it("ログインの組は account_label（任意）と email_verified（必須）を持ち、招待の行は email を持つ", () => {
+    const login = { ...ROW_CASES["login"]!.sample };
+    expect(loginRow.safeParse(login).success).toBe(true);
+    const { account_label: _label, ...withoutLabel } = login as Record<string, unknown>;
+    expect(loginRow.safeParse(withoutLabel).success).toBe(true);
+    const { email_verified: _verified, ...withoutVerified } = login as Record<string, unknown>;
+    expect(loginRow.safeParse(withoutVerified).success).toBe(false);
+    expect(loginRow.parse({ ...login, account_label: " Ops@Example.com " })).toMatchObject({ account_label: "ops@example.com" });
+    const invitation = { ...ROW_CASES["invitation"]!.sample };
+    expect(invitationRow.safeParse(invitation).success).toBe(true);
+    const { email: _email, ...withoutEmail } = invitation as Record<string, unknown>;
+    expect(invitationRow.safeParse(withoutEmail).success).toBe(false);
   });
 });

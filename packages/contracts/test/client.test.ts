@@ -11,6 +11,7 @@ import {
   httpTransport,
   dummyReplayOf,
   pickDummy,
+  replayFingerprintOf,
   type Transport,
 } from "../src/client.ts";
 import { z } from "zod";
@@ -1310,5 +1311,47 @@ describe("createDummyTransport: 全部か無かで確定済みのアイテムを
   it("全部が確定済みのアイテムの送り直しは、各アイテムに確定した結果を返す（退行しない）", async () => {
     const transport = await replayingTransport();
     expect(await transport(create, [a, b])).toEqual({ status: 200, body: [normal[0], normal[1]] });
+  });
+});
+
+describe("結果の照会（result_only）の再送の照合（#4 の受け入れ条件 35）", () => {
+  const unlink = OPERATIONS.find((o) => o.name === "logins.delete")!;
+  const KEY_UNLINK = "01935b4e-7c2a-7d10-8f3e-00000000f0a1";
+  const item = { idp: "github", subject: "acme-github", bound_auth_time: "2026-01-02T03:04:05.000Z", idempotency_key: KEY_UNLINK };
+  const done = { ok: true, item: { idp: "github", subject: "acme-github" } };
+  const docs = { [unlink.name]: buildDummy(unlink) };
+
+  it("指紋は result_only を値の有無によらず除く", async () => {
+    const plain = await replayFingerprintOf(unlink, item);
+    expect(plain).toBe(await itemFingerprintOf(item));
+    expect(await replayFingerprintOf(unlink, { ...item, result_only: true })).toBe(plain);
+    expect(await replayFingerprintOf(unlink, { ...item, result_only: undefined })).toBe(plain);
+    // 項目の名前を持たない操作は何も除かない
+    const other = OPERATIONS.find((o) => o.name === "users.get")!;
+    expect(await replayFingerprintOf(other, { a: 1 })).toBe(await itemFingerprintOf({ a: 1 }));
+  });
+
+  it("再送の記録の指紋は、result_only の有無だけが違う要求で同じになる", async () => {
+    const record = await dummyReplayOf(unlink, item, done);
+    expect(record.fingerprint).toBe(await replayFingerprintOf(unlink, { ...item, result_only: true }));
+  });
+
+  it("記録があれば result_only: true の要求は 1 回目の結果を返し、422 idempotency_key_reused にならない", async () => {
+    const record = await dummyReplayOf(unlink, item, done);
+    const transport = createDummyTransport(docs, () => pickOf({ replay: (o, k) => (o === unlink.name && k === KEY_UNLINK ? record : null) }), OPERATIONS);
+    expect(await transport(unlink, [{ ...item, result_only: true }])).toEqual({ status: 200, body: [done] });
+    // 中身が違えば result_only があっても reused
+    const changed = await transport(unlink, [{ ...item, subject: "other", result_only: true }]);
+    expect(changed).toEqual({ status: 200, body: [{ ok: false, status: 422, reason: "idempotency_key_reused" }] });
+  });
+
+  it("記録が無く result_only: true なら、連携の解除を実行せずに 409 result_unknown を返す", async () => {
+    const transport = createDummyTransport(docs, () => pickOf(), OPERATIONS);
+    expect(await transport(unlink, [{ ...item, result_only: true }])).toEqual({ status: 200, body: [{ ok: false, status: 409, reason: "result_unknown" }] });
+  });
+
+  it("記録が無く result_only の無い要求は、これまでどおり解除の見本の結果を返す", async () => {
+    const transport = createDummyTransport(docs, () => pickOf(), OPERATIONS);
+    expect(await transport(unlink, [item])).toEqual({ status: 200, body: [done] });
   });
 });

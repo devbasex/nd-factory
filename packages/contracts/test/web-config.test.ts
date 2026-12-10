@@ -1,21 +1,40 @@
 import { describe, expect, it } from "vitest";
-import { webConfigSchema } from "../src/web-config.ts";
+import { IDP_PROVIDER_NAMES, webConfigSchema } from "../src/web-config.ts";
 
 const valid = {
   api_url: "https://api.example.com",
   authority: "https://acme-test.auth.example.com",
   client_id: "example-app-client",
   login_ready: false,
+  idps: ["google"],
 };
 
 describe("webConfigSchema", () => {
-  it("4 つのキーを受ける", () => {
+  it("5 つのキーを受ける", () => {
     expect(webConfigSchema.parse(valid)).toEqual(valid);
+    expect(webConfigSchema.parse({ ...valid, idps: ["google", "github"] }).idps).toEqual(["google", "github"]);
   });
 
   it("キーが欠けるか URL でないと拒む", () => {
     expect(webConfigSchema.safeParse({ ...valid, login_ready: undefined }).success).toBe(false);
     expect(webConfigSchema.safeParse({ ...valid, api_url: "not a url" }).success).toBe(false);
     expect(webConfigSchema.safeParse({ ...valid, client_id: "" }).success).toBe(false);
+    expect(webConfigSchema.safeParse({ ...valid, idps: undefined }).success).toBe(false);
+  });
+
+  it("idps は 1 つ以上で、重複せず、google と github だけを受ける", () => {
+    expect(webConfigSchema.safeParse({ ...valid, idps: [] }).success).toBe(false);
+    expect(webConfigSchema.safeParse({ ...valid, idps: ["google", "google"] }).success).toBe(false);
+    expect(webConfigSchema.safeParse({ ...valid, idps: ["gitlab"] }).success).toBe(false);
+  });
+
+  it("厳密な形で、知らないキーを拒む", () => {
+    expect(webConfigSchema.safeParse({ ...valid, extra: 1 }).success).toBe(false);
+  });
+});
+
+describe("IDP_PROVIDER_NAMES", () => {
+  it("Cognito での IdP の名前を持つ", () => {
+    expect(IDP_PROVIDER_NAMES).toEqual({ google: "Google", github: "github" });
   });
 });

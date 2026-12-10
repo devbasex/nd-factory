@@ -35,6 +35,16 @@
       "ok": false,
       "status": 409,
       "reason": "state_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "invitation_accepted"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "invitation_withdrawn"
     }
   ],
   "byRole": null,
