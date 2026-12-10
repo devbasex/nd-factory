@@ -6,12 +6,11 @@
   "tasks": [
     {
       "id": "T1",
-      "title": "今の委任の判定と伏せ字の振る舞いを退行テストで縛る",
+      "title": "今の委任の判定を退行テストで縛る",
       "files": [
-        "packages/core/test/authorize.test.ts",
-        "packages/core/test/redact.test.ts"
+        "packages/core/test/authorize.test.ts"
       ],
-      "lines": 80,
+      "lines": 60,
       "criteria": [
         "399:9"
       ],
@@ -34,15 +33,15 @@
     },
     {
       "id": "T3",
-      "title": "手元の会話の操作・ブリッジのルート・db-local の行の形を形の正本に足す",
+      "title": "手元のマシンと手元の会話の操作・受け口 machine のルートと封筒・db-local の行の形を形の正本に足す",
       "files": [
         "packages/contracts/src/operation.ts",
-        "packages/contracts/src/ids.ts",
-        "packages/contracts/src/tokens.ts",
         "packages/contracts/src/tables.ts",
         "packages/contracts/src/rows/local.ts",
+        "packages/contracts/src/rows/teams.ts",
         "packages/contracts/src/operations/local.ts",
-        "packages/contracts/src/operations/bridge-endpoint.ts",
+        "packages/contracts/src/operations/machines.ts",
+        "packages/contracts/src/operations/machine-endpoint.ts",
         "packages/contracts/src/operations/index.ts",
         "packages/contracts/test/local-operations.test.ts",
         "packages/core/src/db.ts",
@@ -53,9 +52,10 @@
         "packages/contracts/generated/reasons.json",
         "packages/contracts/generated/routes.json",
         "packages/contracts/generated/input-fields.md",
-        "packages/contracts/generated/dummy/local_machines.list.json",
-        "packages/contracts/generated/dummy/local_machines.create.json",
-        "packages/contracts/generated/dummy/local_machines.delete.json",
+        "packages/contracts/generated/dummy/machine_downloads.list.json",
+        "packages/contracts/generated/dummy/machines.list.json",
+        "packages/contracts/generated/dummy/machines.create.json",
+        "packages/contracts/generated/dummy/machines.delete.json",
         "packages/contracts/generated/dummy/local_sessions.list.json",
         "packages/contracts/generated/dummy/local_messages.list.json"
       ],
@@ -65,22 +65,6 @@
     },
     {
       "id": "T4",
-      "title": "文の中の秘密の形だけを伏せ字にする",
-      "files": [
-        "packages/contracts/data/secret-shapes.json",
-        "packages/core/src/redact.ts",
-        "packages/core/test/redact.test.ts"
-      ],
-      "lines": 180,
-      "criteria": [
-        "399:7"
-      ],
-      "after": [
-        "T1"
-      ]
-    },
-    {
-      "id": "T5",
       "title": "DPoP の proof を作り、要求を判定の表の順に照合する",
       "files": [
         "packages/core/package.json",
@@ -95,8 +79,8 @@
       "after": []
     },
     {
-      "id": "T6",
-      "title": "範囲が空の委任を手元の会話の 3 つの読み出しの外で拒む",
+      "id": "T5",
+      "title": "範囲が空の委任を手元の会話の 2 つの読み出しの外で拒む",
       "files": [
         "packages/contracts/src/rows/users.ts",
         "packages/contracts/src/operations/delegations.ts",
@@ -119,132 +103,161 @@
       ]
     },
     {
-      "id": "T7",
-      "title": "本人がマシンを登録し、一覧を読み、外す",
+      "id": "T6",
+      "title": "人がマシンを登録し、一覧を読み、外し、配布物を受け取る",
       "files": [
-        "apps/api/src/modules/local/index.ts",
-        "apps/api/src/modules/local/visibility.ts",
-        "apps/api/src/modules/local/machines.ts",
-        "apps/api/src/modules/local/rows.ts",
+        "apps/api/src/modules/machines/index.ts",
+        "apps/api/src/modules/machines/registry.ts",
+        "apps/api/src/modules/machines/rows.ts",
         "apps/api/src/entries/api-fn.ts",
-        "apps/api/test/modules/local.test.ts"
+        "apps/api/test/modules/machines.test.ts"
       ],
-      "lines": 520,
+      "lines": 450,
       "criteria": [
-        "399:1",
-        "399:5"
+        "399:1"
       ],
       "after": [
-        "T3",
-        "T6"
+        "T3"
       ]
     },
     {
-      "id": "T8",
-      "title": "本人が手元の会話と会話の項目を読む",
+      "id": "T7",
+      "title": "登録した人が手元の会話と束を読む",
       "files": [
-        "apps/api/src/modules/local/reads.ts",
         "apps/api/src/modules/local/index.ts",
-        "apps/api/test/modules/local.test.ts"
+        "apps/api/src/modules/local/visibility.ts",
+        "apps/api/src/modules/local/reads.ts",
+        "apps/api/src/modules/local/rows.ts",
+        "apps/api/src/entries/api-fn.ts",
+        "apps/api/test/modules/local.test.ts",
+        "apps/api/package.json",
+        "package-lock.json"
       ],
-      "lines": 330,
+      "lines": 420,
       "criteria": [
         "399:4",
         "399:5"
       ],
       "after": [
-        "T7"
+        "T4",
+        "T5",
+        "T6"
       ]
     },
     {
-      "id": "T9",
-      "title": "ブリッジの要求を照合し、ハートビートを受ける",
+      "id": "T8",
+      "title": "受け口 machine の要求を照合し、ハートビートを受ける",
       "files": [
-        "apps/api/src/modules/local/bridge-auth.ts",
-        "apps/api/src/modules/local/bridge-routes.ts",
+        "apps/api/src/modules/machines/machine-auth.ts",
+        "apps/api/src/modules/machines/heartbeats.ts",
+        "apps/api/src/modules/machines/index.ts",
+        "apps/api/src/modules/machines/rows.ts",
         "apps/api/src/modules/local/rows.ts",
         "apps/api/src/modules/local/index.ts",
         "apps/api/src/entries/api-fn.ts",
-        "apps/api/test/modules/local.test.ts"
+        "apps/api/test/modules/machines.test.ts"
       ],
-      "lines": 450,
+      "lines": 480,
       "criteria": [
         "399:1",
         "399:6"
       ],
       "after": [
-        "T5",
-        "T8"
+        "T4",
+        "T7"
       ]
     },
     {
-      "id": "T10",
-      "title": "ブリッジが送った会話の項目を受け取って保存する",
+      "id": "T9",
+      "title": "nd ランタイムが送った束を、中身を読まずに位置で照合して保存する",
       "files": [
         "apps/api/src/modules/local/accept.ts",
-        "apps/api/src/modules/local/bridge-routes.ts",
+        "apps/api/src/modules/local/uploads.ts",
+        "apps/api/src/modules/local/index.ts",
+        "apps/api/src/modules/local/rows.ts",
         "apps/api/test/modules/local.test.ts"
       ],
-      "lines": 300,
+      "lines": 420,
       "criteria": [
         "399:2",
         "399:7"
       ],
       "after": [
-        "T4",
-        "T9"
+        "T8"
       ]
     },
     {
-      "id": "T11",
-      "title": "外したブリッジの分を定期ジョブで消す",
+      "id": "T10",
+      "title": "外したマシンの索引と本文を定期ジョブで消す",
       "files": [
         "apps/api/src/entries/scheduled-fn.ts",
         "apps/api/test/scheduled-fn.test.ts"
       ],
-      "lines": 260,
+      "lines": 280,
       "criteria": [],
       "after": [
         "T3"
       ]
     },
     {
-      "id": "T12",
-      "title": "ブリッジの鍵を作り、登録して最初のハートビートを送る",
+      "id": "T11",
+      "title": "nd ランタイムの設置と、記録を読む ACL を与えるコマンドを作る",
       "files": [
-        "apps/bridge/package.json",
-        "apps/bridge/tsconfig.json",
-        "apps/bridge/src/main.ts",
-        "apps/bridge/src/config.ts",
-        "apps/bridge/src/keys.ts",
-        "apps/bridge/src/register.ts",
-        "apps/bridge/src/client.ts",
-        "apps/bridge/scripts/bundle.ts",
-        "apps/bridge/test/config.test.ts",
-        "apps/bridge/test/register.test.ts",
-        "apps/bridge/test/client.test.ts",
+        "apps/nd-runtime/package.json",
+        "apps/nd-runtime/tsconfig.json",
+        "apps/nd-runtime/src/main.ts",
+        "apps/nd-runtime/src/setup.ts",
+        "apps/nd-runtime/src/grant.ts",
+        "apps/nd-runtime/src/state.ts",
+        "apps/nd-runtime/scripts/bundle.ts",
+        "apps/nd-runtime/test/setup.test.ts",
+        "apps/nd-runtime/test/grant.test.ts",
+        "apps/nd-runtime/test/state.test.ts",
+        "docs/operations/nd-runtime-setup.md",
         "package-lock.json"
       ],
       "lines": 600,
+      "criteria": [
+        "399:8"
+      ],
+      "after": [
+        "T7"
+      ]
+    },
+    {
+      "id": "T12",
+      "title": "nd ランタイムの鍵を作り、登録して最初のハートビートを送る",
+      "files": [
+        "apps/nd-runtime/src/main.ts",
+        "apps/nd-runtime/src/keys.ts",
+        "apps/nd-runtime/src/register.ts",
+        "apps/nd-runtime/src/client.ts",
+        "apps/nd-runtime/test/register.test.ts",
+        "apps/nd-runtime/test/client.test.ts"
+      ],
+      "lines": 450,
       "criteria": [
         "399:1"
       ],
       "after": [
         "T3",
-        "T5"
+        "T4",
+        "T11"
       ]
     },
     {
       "id": "T13",
-      "title": "ブリッジがオーガナイザーの会話を読み、伏せ字にして 1 本ずつ送る",
+      "title": "nd ランタイムがオーガナイザーの記録のファイルを読み、中身を読まずに 1 本ずつ送る",
       "files": [
-        "apps/bridge/src/run.ts",
-        "apps/bridge/src/ndf.ts",
-        "apps/bridge/src/convert.ts",
-        "apps/bridge/src/main.ts",
-        "apps/bridge/test/run.test.ts",
-        "apps/bridge/test/convert.test.ts",
-        "apps/bridge/test/fake-ndf.mjs"
+        "apps/nd-runtime/src/main.ts",
+        "apps/nd-runtime/src/run.ts",
+        "apps/nd-runtime/src/sessions.ts",
+        "apps/nd-runtime/src/tail.ts",
+        "apps/nd-runtime/src/client.ts",
+        "apps/nd-runtime/test/run.test.ts",
+        "apps/nd-runtime/test/sessions.test.ts",
+        "apps/nd-runtime/test/tail.test.ts",
+        "apps/nd-runtime/test/fixtures/sessions.ts"
       ],
       "lines": 600,
       "criteria": [
@@ -253,13 +266,25 @@
         "399:8"
       ],
       "after": [
-        "T4",
         "T12"
       ]
     },
     {
       "id": "T14",
-      "title": "表 local・受け口 bridge の経路・定期ジョブ・配布物をスタックに足す",
+      "title": "画面の記録の読み手で束を表示の単位へ写す",
+      "files": [
+        "apps/web/src/transcript/read-chunk.ts",
+        "apps/web/test/transcript.test.ts"
+      ],
+      "lines": 220,
+      "criteria": [
+        "399:7"
+      ],
+      "after": []
+    },
+    {
+      "id": "T15",
+      "title": "表 local・本文の S3・受け口 machine の経路・定期ジョブ・配布物をスタックに足す",
       "files": [
         "infra/lib/api-routes.ts",
         "infra/lib/app-stack.ts",
@@ -269,16 +294,16 @@
         "infra/test/scheduled.test.ts",
         "package.json"
       ],
-      "lines": 350,
+      "lines": 380,
       "criteria": [],
       "after": [
         "T3",
-        "T11",
-        "T12"
+        "T10",
+        "T11"
       ]
     },
     {
-      "id": "T15",
+      "id": "T16",
       "title": "R17 で手元の会話を開き、2 秒ごとに読んで末尾に足す",
       "files": [
         "apps/web/scripts/build-route-operations.ts",
@@ -302,19 +327,20 @@
         "399:9"
       ],
       "after": [
-        "T3"
+        "T3",
+        "T14"
       ]
     },
     {
-      "id": "T16",
-      "title": "R14 でマシンを登録して外し、R2 にマシンとオーガナイザーの行を出す",
+      "id": "T17",
+      "title": "R11 でマシンを登録して外し、R2 に本人のマシンとオーガナイザーの行を出す",
       "files": [
+        "apps/web/src/screens/execution.tsx",
         "apps/web/src/screens/organizers.tsx",
-        "apps/web/src/screens/me.tsx",
         "apps/web/src/app/compose.ts",
         "apps/web/src/i18n/ja.json",
         "apps/web/src/i18n/en.json",
-        "apps/web/test/me-screen.test.tsx",
+        "apps/web/test/execution-screen.test.tsx",
         "apps/web/e2e/local-machines.spec.ts"
       ],
       "lines": 600,
@@ -323,16 +349,16 @@
         "399:5"
       ],
       "after": [
-        "T15"
+        "T16"
       ]
     },
     {
-      "id": "T17",
-      "title": "NDF の版を上げ、ブリッジの使う NDF のコマンドを契約の照合に足す",
+      "id": "T18",
+      "title": "NDF の版を上げ、役割と場所の知らせの契約を照合に足す",
       "files": [
         "ndf-pin.json",
         "packages/contracts/data/ndf-contract-use.json",
-        "apps/bridge/test/fake-ndf.mjs"
+        "apps/nd-runtime/test/fixtures/sessions.ts"
       ],
       "lines": 60,
       "criteria": [
@@ -366,28 +392,16 @@
       "after": []
     },
     {
-      "name": "文の伏せ字",
-      "tasks": [
-        "T4"
-      ],
-      "after": [
-        {
-          "unit": "今の振る舞いの退行テスト",
-          "reason": "同じ redact.test.ts に、退行テストの後ろへ文の伏せ字のテストを足す"
-        }
-      ]
-    },
-    {
       "name": "DPoP の部品",
       "tasks": [
-        "T5"
+        "T4"
       ],
       "after": []
     },
     {
       "name": "範囲が空の委任",
       "tasks": [
-        "T6"
+        "T5"
       ],
       "after": [
         {
@@ -403,35 +417,39 @@
     {
       "name": "マシンの登録と外す",
       "tasks": [
-        "T7"
+        "T6"
       ],
       "after": [
         {
           "unit": "形の正本",
-          "reason": "db-local の行の形と手元の会話の操作の行を使う"
-        },
-        {
-          "unit": "範囲が空の委任",
-          "reason": "I30 の判定が、認証が主体に写す委任の印を読む"
+          "reason": "machines.* の形とマシンの行の列 registered_by を使う"
         }
       ]
     },
     {
       "name": "会話の読み出し",
       "tasks": [
-        "T8"
+        "T7"
       ],
       "after": [
         {
+          "unit": "DPoP の部品",
+          "reason": "同じ package-lock.json を触る（S3 の署名の部品を足すとき）"
+        },
+        {
+          "unit": "範囲が空の委任",
+          "reason": "I30 の判定が、認証が主体に写す委任の印を読む"
+        },
+        {
           "unit": "マシンの登録と外す",
-          "reason": "同じ index.ts と local.test.ts を触り、I30 の判定と行の読み書きを使う"
+          "reason": "同じ api-fn.ts を触り、マシンの行の registered_by を読む"
         }
       ]
     },
     {
-      "name": "ブリッジの照合",
+      "name": "受け口 machine の照合",
       "tasks": [
-        "T9"
+        "T8"
       ],
       "after": [
         {
@@ -440,30 +458,26 @@
         },
         {
           "unit": "会話の読み出し",
-          "reason": "同じ index.ts と local.test.ts を触り、ハートビートの間隔が画面で読んだ時刻の行を読む"
+          "reason": "同じ local/index.ts・local/rows.ts・api-fn.ts を触り、ハートビートで手元の会話の行を書く"
         }
       ]
     },
     {
-      "name": "会話の項目の受け取り",
+      "name": "束の受け取り",
       "tasks": [
-        "T10"
+        "T9"
       ],
       "after": [
         {
-          "unit": "文の伏せ字",
-          "reason": "受け取りで redactText をもう一度掛ける"
-        },
-        {
-          "unit": "ブリッジの照合",
-          "reason": "同じ bridge-routes.ts を触り、照合の書き込みの後に項目を書く"
+          "unit": "受け口 machine の照合",
+          "reason": "照合の結果 MachineAuthOk を受け、同じ local/index.ts と local/rows.ts を触る"
         }
       ]
     },
     {
       "name": "定期ジョブ",
       "tasks": [
-        "T11"
+        "T10"
       ],
       "after": [
         {
@@ -473,73 +487,96 @@
       ]
     },
     {
-      "name": "ブリッジの登録",
+      "name": "nd ランタイムの設置",
+      "tasks": [
+        "T11"
+      ],
+      "after": [
+        {
+          "unit": "会話の読み出し",
+          "reason": "同じ package-lock.json を触る"
+        }
+      ]
+    },
+    {
+      "name": "nd ランタイムの登録",
       "tasks": [
         "T12"
       ],
       "after": [
         {
           "unit": "形の正本",
-          "reason": "bridgeToken とハートビートの要求と応答の形を使う"
+          "reason": "ハートビートの要求と応答の形を使う"
         },
         {
           "unit": "DPoP の部品",
-          "reason": "proof を createDpopProof で作り、同じ package-lock.json を触る"
+          "reason": "proof を createDpopProof で作る"
+        },
+        {
+          "unit": "nd ランタイムの設置",
+          "reason": "同じ main.ts と状態のファイルを使う"
         }
       ]
     },
     {
-      "name": "ブリッジの送り出し",
+      "name": "nd ランタイムの送り出し",
       "tasks": [
         "T13"
       ],
       "after": [
         {
-          "unit": "文の伏せ字",
-          "reason": "送る前に redactText を掛ける"
-        },
-        {
-          "unit": "ブリッジの登録",
-          "reason": "要求を sendSigned で送り、同じ main.ts を触る"
+          "unit": "nd ランタイムの登録",
+          "reason": "要求を sendSigned で送り、同じ main.ts と client.ts を触る"
         }
       ]
     },
     {
-      "name": "スタック",
+      "name": "記録の読み手",
       "tasks": [
         "T14"
       ],
-      "after": [
-        {
-          "unit": "形の正本",
-          "reason": "表 local の定義と受け口 bridge の経路の生成物を読む"
-        },
-        {
-          "unit": "定期ジョブ",
-          "reason": "定期ジョブの関数の起点を束ねる"
-        },
-        {
-          "unit": "ブリッジの登録",
-          "reason": "build:web の前段で apps/bridge の束ねのスクリプトを呼ぶ"
-        }
-      ]
+      "after": []
     },
     {
-      "name": "画面の R17",
+      "name": "スタック",
       "tasks": [
         "T15"
       ],
       "after": [
         {
           "unit": "形の正本",
-          "reason": "ルートごとの操作の生成物が手元の会話の操作の行を読む"
+          "reason": "表 local の定義と受け口 machine の経路の生成物を読む"
+        },
+        {
+          "unit": "定期ジョブ",
+          "reason": "定期ジョブの関数の起点を束ねる"
+        },
+        {
+          "unit": "nd ランタイムの設置",
+          "reason": "build:web の前段で apps/nd-runtime の束ねのスクリプトを呼ぶ"
         }
       ]
     },
     {
-      "name": "画面の R2 と R14",
+      "name": "画面の R17",
       "tasks": [
         "T16"
+      ],
+      "after": [
+        {
+          "unit": "形の正本",
+          "reason": "ルートごとの操作の生成物が手元の会話の操作の行を読む"
+        },
+        {
+          "unit": "記録の読み手",
+          "reason": "R17 が束を toDisplayUnits で写す"
+        }
+      ]
+    },
+    {
+      "name": "画面の R11 と R2",
+      "tasks": [
+        "T17"
       ],
       "after": [
         {
@@ -551,12 +588,12 @@
     {
       "name": "NDF の版と契約",
       "tasks": [
-        "T17"
+        "T18"
       ],
       "after": [
         {
-          "unit": "ブリッジの送り出し",
-          "reason": "偽の ndf をリリースの出力に合わせて直し、ブリッジが呼ぶコマンドを契約の照合に足す"
+          "unit": "nd ランタイムの送り出し",
+          "reason": "偽の sessions/ をリリースの形に合わせて直し、役割と場所の知らせの契約を照合に足す"
         }
       ]
     }
