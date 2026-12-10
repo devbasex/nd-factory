@@ -5,7 +5,7 @@ import { App } from "aws-cdk-lib";
 import { buildApp } from "../bin/app.ts";
 import { appExecutionPolicy, appPermissionsBoundary } from "../lib/app-bootstrap-template.ts";
 import { type GuardConfig, policyDigest } from "../lib/assembly-check.ts";
-import { appQualifier } from "../lib/naming.ts";
+import { appQualifier, usersTableIdentity } from "../lib/naming.ts";
 import { tempWebDist } from "./support.ts";
 
 // 反映の直前の検査にかかわるテストが共有する作り物の値と、実際のアプリの合成の結果
@@ -48,6 +48,7 @@ export const GUARD: GuardConfig = {
     execution: policyDigest(appExecutionPolicy(POLICY_INPUT)),
     boundary: policyDigest(appPermissionsBoundary(POLICY_INPUT)),
   },
+  usersTable: usersTableIdentity({ prefix: "acme", environment: "test" }),
 };
 
 // 実際のアプリのスタックを束ねも含めて合成した結果。壊すテストは写しを書き換える

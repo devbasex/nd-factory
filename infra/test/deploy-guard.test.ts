@@ -13,8 +13,10 @@ import {
   checkSimulations,
   checkTemplateObject,
   checkTrigger,
+  checkUsersTableEmpty,
   main as guardMain,
   runDeployGuard,
+  usersTableRecreated,
 } from "../lib/deploy-guard.ts";
 import { BUCKET, GUARD, type Manifest, QUALIFIER, mutated, realAssembly, stackProps } from "./guard-support.ts";
 import { TEST_ENV, matches, standardBootstrapTemplate } from "./support.ts";
@@ -84,6 +86,10 @@ type World = {
   assume?: Reply;
   object?: string | Reply;
   put?: Reply;
+  // 反映済みのアプリのスタックのテンプレート（get-template の応答）。既定は合成の結果と同じテンプレート
+  deployed?: Reply;
+  // db-users の IdP の主体の一意の行を数えた応答
+  scan?: Reply;
 };
 
 const option = (args: string[], name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
@@ -143,6 +149,10 @@ function fakeAws(world: World = {}) {
         stored = readFileSync(option(args, "--body")!, "utf8");
         return ok({});
       }
+      case "cloudformation get-template":
+        return world.deployed ?? ok({ TemplateBody: JSON.parse(templateText()) as unknown });
+      case "dynamodb scan":
+        return world.scan ?? ok({ Count: 0, ScannedCount: 0 });
       default:
         return fail("UnknownCommand");
     }
@@ -221,6 +231,54 @@ describe("runDeployGuard", () => {
     expect(fake.commands()).not.toContain("iam list-attached-role-policies");
   });
 
+  // 反映済みのテンプレートで、db-users の表を別の論理 ID に置いたもの（次の反映が論理 ID を変える場面）
+  const movedUsersTable = () => {
+    const template = JSON.parse(templateText()) as { Resources: Record<string, unknown> };
+    const { [GUARD.usersTable.logicalId]: table, ...rest } = template.Resources;
+    expect(table).toBeDefined();
+    return ok({ TemplateBody: { ...template, Resources: { ...rest, OldDbUsersTable: table } } });
+  };
+  const stackMissing: Reply = {
+    status: 254,
+    stdout: "",
+    stderr: "An error occurred (ValidationError) when calling the GetTemplate operation: Stack with id acme-test-app does not exist",
+  };
+
+  it("db-users を作り直さない反映は、反映済みのテンプレートを読み、db-users を数えずに通る（#4 の受け入れ条件 45）", async () => {
+    const fake = fakeAws({ object: templateText(), scan: ok({ Count: 3 }) });
+    await expect(runDeployGuard(realAssembly(), GUARD_ENV, fake.aws)).resolves.toBeUndefined();
+    expect(fake.commands()).toContain("cloudformation get-template");
+    expect(fake.commands()).not.toContain("dynamodb scan");
+    const read = fake.calls.find((c) => c.args[0] === "cloudformation")!;
+    expect(option(read.args, "--stack-name")).toBe("acme-test-app");
+    // 反映のプロジェクトのロールで読む（引き受けた資格情報を渡さない）
+    expect(read.env).toBeUndefined();
+  });
+
+  it("アプリのスタックがまだ無い最初の反映は、db-users を数えずに通る", async () => {
+    const fake = fakeAws({ object: templateText(), deployed: stackMissing });
+    await expect(runDeployGuard(realAssembly(), GUARD_ENV, fake.aws)).resolves.toBeUndefined();
+    expect(fake.commands()).not.toContain("dynamodb scan");
+  });
+
+  it("反映済みのテンプレートを読めなければ止まる", async () => {
+    const fake = fakeAws({ object: templateText(), deployed: fail("AccessDenied") });
+    await expect(runDeployGuard(realAssembly(), GUARD_ENV, fake.aws)).rejects.toThrow(/cloudformation get-template.*AccessDenied/);
+    expect(fake.commands()).not.toContain("dynamodb scan");
+  });
+
+  it("db-users を作り直す反映は、IdP の主体の一意の行が 1 行でもあれば止まる（#4 の受け入れ条件 45）", async () => {
+    const fake = fakeAws({ object: templateText(), deployed: movedUsersTable(), scan: ok({ Count: 1, ScannedCount: 5 }) });
+    await expect(runDeployGuard(realAssembly(), GUARD_ENV, fake.aws)).rejects.toThrow(/db-users.*利用者の行がある/);
+    expect(fake.commands()).toContain("dynamodb scan");
+  });
+
+  it("db-users を作り直す反映でも、行が無ければ通り、通ったことを記録に出す", async () => {
+    const fake = fakeAws({ object: templateText(), deployed: movedUsersTable(), scan: ok({ Count: 0, ScannedCount: 2 }) });
+    await expect(runDeployGuard(realAssembly(), GUARD_ENV, fake.aws)).resolves.toBeUndefined();
+    expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain("db-users が空");
+  });
+
   it("main は、失敗すれば理由の 1 行を出して終了コード 1 にする", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const argv = process.argv;
@@ -239,6 +297,101 @@ describe("runDeployGuard", () => {
       process.exitCode = before;
       vi.unstubAllEnvs();
     }
+  });
+});
+
+type Table = { Type: string; Properties: Record<string, unknown> };
+
+const KEYS = [
+  { AttributeName: "pk", KeyType: "HASH" },
+  { AttributeName: "sk", KeyType: "RANGE" },
+];
+const USERS = { logicalId: "DbUsersTableA852859C", tableName: "acme-test-db-users" };
+const usersTable = (props: Record<string, unknown> = {}, type = "AWS::DynamoDB::GlobalTable"): Table => ({
+  Type: type,
+  Properties: { TableName: USERS.tableName, KeySchema: KEYS, ...props },
+});
+const templateOf = (resources: Record<string, unknown>) => ({ Resources: { Bucket: { Type: "AWS::S3::Bucket" }, ...resources } });
+const DEPLOYED = templateOf({ [USERS.logicalId]: usersTable() });
+
+describe("usersTableRecreated", () => {
+  it("同じ論理 ID・名前・鍵・索引の表が次のテンプレートにあれば偽", () => {
+    expect(usersTableRecreated(DEPLOYED, templateOf({ [USERS.logicalId]: usersTable({ Tags: [] }) }), USERS)).toBe(false);
+  });
+
+  it("論理 ID だけを変えると真（次の側の論理 ID でなく、名前で反映済みの表を見つける）", () => {
+    const next = templateOf({ DbUsersTableNEW00000: usersTable() });
+    expect(usersTableRecreated(DEPLOYED, next, { ...USERS, logicalId: "DbUsersTableNEW00000" })).toBe(true);
+  });
+
+  it("名前だけを変えると真（次の側の名前でなく、論理 ID で反映済みの表を見つける）", () => {
+    const next = templateOf({ [USERS.logicalId]: usersTable({ TableName: "acme-test-db-users2" }) });
+    expect(usersTableRecreated(DEPLOYED, next, { ...USERS, tableName: "acme-test-db-users2" })).toBe(true);
+  });
+
+  it("鍵か索引の定義が変わると真", () => {
+    const keys = templateOf({ [USERS.logicalId]: usersTable({ KeySchema: [KEYS[0]] }) });
+    expect(usersTableRecreated(DEPLOYED, keys, USERS)).toBe(true);
+    const lsi = [{ IndexName: "by-time", KeySchema: KEYS, Projection: { ProjectionType: "KEYS_ONLY" } }];
+    const indexed = templateOf({ [USERS.logicalId]: usersTable({ LocalSecondaryIndexes: lsi }) });
+    expect(usersTableRecreated(DEPLOYED, indexed, USERS)).toBe(true);
+    expect(usersTableRecreated(indexed, indexed, USERS)).toBe(false);
+  });
+
+  it("表を消すか、表の種類を変えると真", () => {
+    expect(usersTableRecreated(DEPLOYED, templateOf({}), USERS)).toBe(true);
+    expect(usersTableRecreated(DEPLOYED, templateOf({ [USERS.logicalId]: usersTable({}, "AWS::DynamoDB::Table") }), USERS)).toBe(true);
+  });
+
+  it("反映済みのテンプレートに論理 ID の表も名前の表も無ければ偽（失う行が無い）", () => {
+    const other = templateOf({ UsersTable9725E9C8: usersTable({ TableName: "acme-test-accounts" }) });
+    expect(usersTableRecreated(other, templateOf({}), USERS)).toBe(false);
+    // 論理 ID が同じでも表でない資源は db-users でない
+    expect(usersTableRecreated(templateOf({ [USERS.logicalId]: { Type: "AWS::S3::Bucket" } }), templateOf({}), USERS)).toBe(false);
+  });
+
+  it("形の違うテンプレートは、安全側で偽にせず投げる", () => {
+    expect(() => usersTableRecreated("{}", DEPLOYED, USERS)).toThrow(/テンプレート/);
+    expect(() => usersTableRecreated(DEPLOYED, { Resources: [] }, USERS)).toThrow(/テンプレート/);
+    expect(() => usersTableRecreated(templateOf({ [USERS.logicalId]: { Type: "AWS::DynamoDB::GlobalTable" } }), DEPLOYED, USERS)).toThrow(/テンプレート/);
+  });
+});
+
+describe("checkUsersTableEmpty", () => {
+  beforeEach(() => void vi.spyOn(console, "log").mockImplementation(() => {}));
+  afterEach(() => void vi.restoreAllMocks());
+
+  it("IdP の主体の一意の行だけを数え、0 行なら通り、表の名前と件数だけを記録に出す", async () => {
+    const fake = fakeAws({ scan: ok({ Count: 0, ScannedCount: 7, Items: [{ pk: { S: "LOGIN#x" } }] }) });
+    await expect(checkUsersTableEmpty(GUARD, fake.aws)).resolves.toBeUndefined();
+    const [call] = fake.calls;
+    expect(call!.args.slice(0, 2)).toEqual(["dynamodb", "scan"]);
+    expect(option(call!.args, "--table-name")).toBe("acme-test-db-users");
+    expect(option(call!.args, "--select")).toBe("COUNT");
+    expect(option(call!.args, "--filter-expression")).toBe("sk = :sk AND begins_with(pk, :pk)");
+    expect(JSON.parse(option(call!.args, "--expression-attribute-values")!)).toEqual({ ":sk": { S: "LOGIN" }, ":pk": { S: "LOGIN#" } });
+    expect(option(call!.args, "--region")).toBe("us-west-2");
+    const log = vi.mocked(console.log).mock.calls.flat().join("\n");
+    expect(log).toContain("db-users が空");
+    expect(log).toContain("acme-test-db-users");
+    expect(log).not.toContain("LOGIN#x");
+  });
+
+  it("表が無ければ 0 行として通る", async () => {
+    await expect(checkUsersTableEmpty(GUARD, fakeAws({ scan: fail("ResourceNotFoundException") }).aws)).resolves.toBeUndefined();
+  });
+
+  it("1 行でもあれば止める", async () => {
+    await expect(checkUsersTableEmpty(GUARD, fakeAws({ scan: ok({ Count: 1, ScannedCount: 1 }) }).aws)).rejects.toThrow(
+      /db-users（acme-test-db-users）に利用者の行がある（1 行）/,
+    );
+  });
+
+  it("読めないか件数の無い応答なら止め、エラーの種類だけを出す", async () => {
+    await expect(checkUsersTableEmpty(GUARD, fakeAws({ scan: fail("AccessDeniedException") }).aws)).rejects.toThrow(
+      /dynamodb scan に失敗した（AccessDeniedException）/,
+    );
+    await expect(checkUsersTableEmpty(GUARD, fakeAws({ scan: ok({}) }).aws)).rejects.toThrow(/件数/);
   });
 });
 
