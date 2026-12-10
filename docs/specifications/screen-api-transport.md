@@ -58,7 +58,7 @@ graph TD
 ## 対象範囲
 
 - 含む: 画面の通信の部品の置き場と送り先、`fetch` という名前のプロパティを読む場所の検査、生成物の置き場の記述（`knip.jsonc`）、冪等キーを持たない操作の送り直しの判定を縛るテスト
-- 含まない: API の側（`apps/api`）の外部の呼び出しの部品（`packages/core` の `outbound`）、送り直しの回数と待ち時間の値（[端末のデータとそろえ方の仕様](./screen-offline-data.md)）、暫定の `PUT /v1/users` の呼び出し（`apps/web/src/users-client.ts` の `fetchSelf`。[#4](https://github.com/devbasex/nd-factory/issues/4) が消す）
+- 含まない: API の側（`apps/api`）の外部の呼び出しの部品（`packages/core` の `outbound`）、送り直しの回数と待ち時間の値（[端末のデータとそろえ方の仕様](./screen-offline-data.md)）、サインインの確定（[利用者とチームの画面](./users-and-teams-screens.md)）
 
 ## 仕様
 
