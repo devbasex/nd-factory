@@ -6,7 +6,7 @@ import type { Id } from "@nd-factory/core/ids";
 // 招待の期限（7 日）
 export const INVITATION_TTL_MS = 604_800_000;
 
-export type SeatRoleName = SeatRow["role"];
+type SeatRoleName = SeatRow["role"];
 
 export type SeatChange = { readonly kind: "role" | "delete"; readonly userId: Id<"usr">; readonly role?: SeatRoleName };
 
@@ -39,7 +39,7 @@ export function emailMatches(invitationEmail: string, logins: readonly { readonl
 }
 
 // 一覧のページ送り。鍵の昇順に並べ、cursor（前のページの最後の鍵）より後から limit 件を返す。限りが無ければ next_cursor は null
-export const DEFAULT_PAGE_LIMIT = 50;
+const DEFAULT_PAGE_LIMIT = 50;
 
 export function pageOf<T>(rows: readonly T[], keyOf: (row: T) => string, opts: { readonly limit?: number | undefined; readonly cursor?: string | undefined }): { items: T[]; next_cursor: string | null } {
   const limit = opts.limit ?? DEFAULT_PAGE_LIMIT;
