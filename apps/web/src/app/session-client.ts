@@ -34,31 +34,50 @@ function failed(operation: string, status: number, reason: string): Failure {
   return status === 401 ? { kind: "unauthorized" } : { kind: "error", reason };
 }
 
-/** sessions.create を 1 回送る。同じ冪等キーで送り直せる */
-export async function createSession(apiUrl: string, token: string, idempotencyKey: string, fetchFn: typeof fetch): Promise<SessionResult> {
+type OneResult<Item> = { ok: true; item: Item } | { ok: false; status: number; reason: string };
+type OneCall<Item> = { ok: true; results: OneResult<Item>[] } | { ok: false; status: number; reason: string };
+
+// 1 回だけ送り、要求全体の失敗・最初の結果の失敗・送れなかったことを Failure へ変換し、成功は ok で結果の形へ移す
+async function callOnce<Item, R>(
+  apiUrl: string,
+  token: string,
+  fetchFn: typeof fetch,
+  operation: string,
+  send: (client: ReturnType<typeof clientOf>["client"]) => Promise<OneCall<Item>>,
+  ok: (item: Item) => R,
+): Promise<R | Failure> {
   const { client, seen } = clientOf(apiUrl, token, fetchFn);
   try {
-    const result = await client.call("sessions.create", [{ idempotency_key: idempotencyKey }]);
-    if (!result.ok) return failed("sessions.create", seen.status, result.reason);
+    const result = await send(client);
+    if (!result.ok) return failed(operation, seen.status, result.reason);
     const first = result.results[0]!;
-    return first.ok ? { kind: "ok", userId: first.item.user_id } : failed("sessions.create", first.status, first.reason);
+    return first.ok ? ok(first.item) : failed(operation, first.status, first.reason);
   } catch {
-    return failed("sessions.create", 0, "network_error");
+    return failed(operation, 0, "network_error");
   }
 }
 
+/** sessions.create を 1 回送る。同じ冪等キーで送り直せる */
+export async function createSession(apiUrl: string, token: string, idempotencyKey: string, fetchFn: typeof fetch): Promise<SessionResult> {
+  return callOnce(
+    apiUrl,
+    token,
+    fetchFn,
+    "sessions.create",
+    (client) => client.call("sessions.create", [{ idempotency_key: idempotencyKey }]),
+    (item): SessionResult => ({ kind: "ok", userId: item.user_id }),
+  );
+}
+
 export async function readSelf(apiUrl: string, token: string, fetchFn: typeof fetch): Promise<SelfResult> {
-  const { client, seen } = clientOf(apiUrl, token, fetchFn);
-  try {
-    const result = await client.call("users.get", [{}]);
-    if (!result.ok) return failed("users.get", seen.status, result.reason);
-    const first = result.results[0]!;
-    if (!first.ok) return failed("users.get", first.status, first.reason);
-    const { user_id: id, created_at, locale, time_zone } = first.item;
-    return { kind: "ok", user: { id, created_at, locale, time_zone } };
-  } catch {
-    return failed("users.get", 0, "network_error");
-  }
+  return callOnce(
+    apiUrl,
+    token,
+    fetchFn,
+    "users.get",
+    (client) => client.call("users.get", [{}]),
+    ({ user_id: id, created_at, locale, time_zone }): SelfResult => ({ kind: "ok", user: { id, created_at, locale, time_zone } }),
+  );
 }
 
 export type SigninCheck = {
