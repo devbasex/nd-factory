@@ -1,4 +1,3 @@
-import { createOperationClient, httpTransport, type Transport } from "@nd-factory/contracts/client";
 import { newCodeVerifier } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
@@ -11,6 +10,7 @@ import { createPendingStore } from "../offline/pending-store.ts";
 import { withSigninLock } from "../offline/quarantine.ts";
 import { flagPresent, readFlag, SIGNOUT_FLAG_KEY, type SignoutFlag, UNLINK_FLAG_KEY, updateFlag } from "../offline/signout-flag.ts";
 import { resumeActionOf, unlinkOutcomeOf } from "../offline/unlink-outcome.ts";
+import { clientOf } from "./session-client.ts";
 
 // サインアウトと、今のログインの連携の解除の手順（画面の文書の「サインアウトで消す」）。
 // どちらもサインインの錠を持って進め、段を localStorage のフラグに残す。タブを閉じても、フラグの段から続ける。
@@ -174,7 +174,6 @@ type Reply = { ok: true; item: unknown } | { ok: false; status: number; reason: 
 
 // 渡した token でそのまま 1 回だけ送る。token・冪等キーはログに出さない
 async function call(deps: SignoutDeps, name: "sessions.delete" | "logins.delete" | "users.get", item: object, token: string): Promise<Reply> {
-  let status = 0;
   let retryAfterMs: number | null = null;
   const fetchFn: typeof fetch = async (input, init) => {
     const response = await deps.fetchFn(input, init);
@@ -182,20 +181,15 @@ async function call(deps: SignoutDeps, name: "sessions.delete" | "logins.delete"
     if (Number.isFinite(seconds)) retryAfterMs = seconds * 1000;
     return response;
   };
-  const http = httpTransport({ baseUrl: deps.apiUrl.replace(/\/+$/, ""), fetch: fetchFn, token: async () => token });
-  const transport: Transport = async (op, items) => {
-    const response = await http(op, items);
-    status = response.status;
-    return response;
-  };
+  const { client, seen } = clientOf(deps.apiUrl, token, fetchFn);
   const failed = (code: number, reason: string): Reply => {
     deps.log.warn("サインアウトの呼び出しが失敗した", { operation: name, status: code, reason });
     return { ok: false, status: code, reason, retryAfterMs };
   };
   try {
-    const result = await createOperationClient(transport).call(name, [item as never]);
+    const result = await client.call(name, [item as never]);
     // 401 は、本文の形を読めなくても認証の失敗として扱う
-    if (!result.ok) return failed(status === 200 ? 0 : status, result.reason);
+    if (!result.ok) return failed(seen.status === 200 ? 0 : seen.status, result.reason);
     const first = result.results[0] as { ok: true; item: unknown } | { ok: false; status: number; reason: string };
     return first.ok ? { ok: true, item: first.item } : failed(first.status, first.reason);
   } catch {

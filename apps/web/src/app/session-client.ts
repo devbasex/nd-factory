@@ -17,7 +17,8 @@ type Failure = { kind: "unauthorized" } | { kind: "error"; reason: string };
 const log = createLogger({ request_id: "-", fn: "web", endpoint: "web" });
 
 // 状態コードを持つ呼び出しの口。401 は本文の形によらず unauthorized にするため、状態を呼び出しの口の外で控える
-function clientOf(apiUrl: string, token: string, fetchFn: typeof fetch) {
+// サインアウトの送信の口（signout.ts の call）も使う
+export function clientOf(apiUrl: string, token: string, fetchFn: typeof fetch) {
   const seen = { status: 0 };
   const http = httpTransport({ baseUrl: apiUrl.replace(/\/+$/, ""), fetch: fetchFn, token: async () => token });
   const transport: Transport = async (op, items) => {
