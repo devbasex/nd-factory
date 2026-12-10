@@ -27,13 +27,13 @@
 
 | 場所 | 書かれていること |
 | --- | --- |
-| [画面の設計の R10](../docs/design/screens.md) | 「GitHub App を入れる（GitHub へ移り R10 へ戻る。戻りで `github_installations.link`）」。戻りは R10 で受け、検索の値を保ったまま登録の候補を読み直す（77 行） |
-| [データの設計の「GitHub App の導入を結ぶ」](../docs/design/data.md) | 結ぶのは持ち主が人のセッションから呼んだときだけ。GitHub から戻った `installation_id` を信じず、結ぶ人の GitHub の token で導入を読み、その導入があるときだけ行を作る。許すリポジトリは結ぶ人が選び、1 つでも読めなければ行を作らない。結べなかった理由に、他のチームが結んでいるかを含めない（246 行） |
-| [API の設計](../docs/design/api.md) | `github_installations.link` は一覧の行（206 行）と、委任から呼べない流れの 1 つ（311 行・334 行）にだけある。入力の項目と結果の形は無い |
+| [画面の設計の R10](../../docs/design/screens.md) | 「GitHub App を入れる（GitHub へ移り R10 へ戻る。戻りで `github_installations.link`）」。戻りは R10 で受け、検索の値を保ったまま登録の候補を読み直す（77 行） |
+| [データの設計の「GitHub App の導入を結ぶ」](../../docs/design/data.md) | 結ぶのは持ち主が人のセッションから呼んだときだけ。GitHub から戻った `installation_id` を信じず、結ぶ人の GitHub の token で導入を読み、その導入があるときだけ行を作る。許すリポジトリは結ぶ人が選び、1 つでも読めなければ行を作らない。結べなかった理由に、他のチームが結んでいるかを含めない（246 行） |
+| [API の設計](../../docs/design/api.md) | `github_installations.link` は一覧の行（206 行）と、委任から呼べない流れの 1 つ（311 行・334 行）にだけある。入力の項目と結果の形は無い |
 | 契約（`packages/contracts/src/operations/projects.ts`） | 結ぶ操作は入力も結果も持たない（コードの注記に「形は後に書く」）。生成した OpenAPI の入力は何も通さない形（`{"not": {}}`）になっている |
 | 画面の設定（`packages/contracts/src/web-config.ts`） | 項目は `api_url`・`authority`・`client_id`・`login_ready` の 4 つだけ。GitHub App の導入の URL を持たない |
 | 画面の実装（`apps/web/src/screens/project-new.tsx`） | 「GitHub App を入れる」のボタンが無い。注記に「画面の設定に App の導入の URL が無く、結ぶ操作の入力の形も設計に無いため、この画面にはまだ置かない」とある |
-| [画面の設計の R8](../docs/design/screens.md) | 「409（スプリントが止まりきっていない・移行中・資格情報の差し替え中）: 理由を出す」（616 行）。画面の設計で「止まりきっていない」を使うのはこの 1 か所だけ |
+| [画面の設計の R8](../../docs/design/screens.md) | 「409（スプリントが止まりきっていない・移行中・資格情報の差し替え中）: 理由を出す」（616 行）。画面の設計で「止まりきっていない」を使うのはこの 1 か所だけ |
 | API の設計・データの設計の `projects.close` | API の設計は一覧の行（214 行）と、人だけの操作・役割の表（298 行・325 行）にだけ書き、閉じられない条件も、返す理由のコードも書かない。データの設計に `projects.close` の記述は無い（`grep -c "projects\.close" docs/design/data.md` が 0）。契約の理由の一覧は共通の `item_invalid`・`not_found`・`role_insufficient`・`version_mismatch`・`state_mismatch` だけ |
 | 画面の実装（`apps/web/src/screens/project-settings.tsx`） | 閉じる操作の確認ダイアログは、未完了のスプリントの数を出す。閉じる要求が 409 になったときは、理由のコードごとの共通の文言を出す。「スプリントが止まりきっていない」に当たるコードは無いため、出せるのは共通の `state_mismatch` の「状態が変わりました」までである |
 
@@ -103,8 +103,8 @@ API のサーバー側はまだ作られていない（プロジェクトとリ�
 
 ## 前提
 
-- 前提 1: 実際の App の名前・URL・環境の名前の値は、リポジトリに置かない。例・テスト・見本には作り物の値（接頭辞 `acme` など）だけを使う（[AGENTS.md](../AGENTS.md)）
-- 前提 2: 結ぶ人の GitHub の token は、導入を結ぶ確認に使うだけで、テーブルにもログにも保存しない（[データの設計の「リポジトリを登録する時の照合」](../docs/design/data.md)の方針をこの操作にも当てる）
+- 前提 1: 実際の App の名前・URL・環境の名前の値は、リポジトリに置かない。例・テスト・見本には作り物の値（接頭辞 `acme` など）だけを使う（[AGENTS.md](../../AGENTS.md)）
+- 前提 2: 結ぶ人の GitHub の token は、導入を結ぶ確認に使うだけで、テーブルにもログにも保存しない（[データの設計の「リポジトリを登録する時の照合」](../../docs/design/data.md)の方針をこの操作にも当てる）
 - 前提 3: `github_installations.link` は、人のブラウザーの中の流れで、設置の段階によらず委任から呼べない。この課題では変えない（api.md 311 行・334 行）
 - 前提 4: 導入を結べるのは、チームの持ち主だけである（データの設計の 246 行）。この課題では変えない
 
@@ -174,8 +174,8 @@ API のサーバー側はまだ作られていない（プロジェクトとリ�
 
 | 項目 | 参照先 / 決めたこと |
 | --- | --- |
-| プロジェクト構造 | 設計の文書は `docs/design/`、形の定義は `packages/contracts/`、画面は `apps/web/`、設置の手順書は `docs/operations/`。形を変えたら `npm run generate` で生成物を作り直してコミットする（[AGENTS.md](../AGENTS.md)） |
-| コーディング規約 | [プラットフォームの文書の言語と書き方の決まり](../docs/design/platform.md#言語と書き方の決まり)に従う。画面の文言は日本語と英語の翻訳ファイルに置く |
+| プロジェクト構造 | 設計の文書は `docs/design/`、形の定義は `packages/contracts/`、画面は `apps/web/`、設置の手順書は `docs/operations/`。形を変えたら `npm run generate` で生成物を作り直してコミットする（[AGENTS.md](../../AGENTS.md)） |
+| コーディング規約 | [プラットフォームの文書の言語と書き方の決まり](../../docs/design/platform.md#言語と書き方の決まり)に従う。画面の文言は日本語と英語の翻訳ファイルに置く |
 | テスト戦略 | 契約のテストで形と理由の一覧を、画面の単体テストで流れと表示を、e2e で既存の画面の退行を縛る。実際の GitHub への通信はテストに入れない |
 
 ## 境界
