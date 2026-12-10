@@ -1,3 +1,6 @@
+import { itemReasonsOf } from "@nd-factory/contracts/operation";
+import { OPERATIONS } from "@nd-factory/contracts/operations";
+import { REQUEST_REASONS } from "@nd-factory/contracts/reasons";
 import { describe, expect, it } from "vitest";
 import en from "../src/i18n/en.json";
 import { formatDateTime, formatMoney, formatNumber, formatRelative, formatElapsed } from "../src/i18n/format.ts";
@@ -43,6 +46,26 @@ describe("createTranslator", () => {
   });
   it("ja と en のキーの集合が一致する", () => {
     expect(keys(en).sort()).toEqual(keys(ja).sort());
+  });
+});
+
+// 画面 R1・R9・R14 のエラーの案内は、理由のコードごとの文を引く。#4 の 18 操作が返しうるコード（要求全体の失敗を含む）の
+// 文が片方の翻訳ファイルに無いと、その言語では汎用の文になる（#4 の受け入れ条件 81）
+describe("#4 の 18 操作の理由のコードの文", () => {
+  const operations = OPERATIONS.filter((op) => op.owner === "#4");
+  const codes = [...new Set([...REQUEST_REASONS, ...operations.flatMap((op) => itemReasonsOf(op))].map((r) => r.code))];
+
+  it("対象は 18 操作で、操作に固有の理由のコードを含む", () => {
+    expect(operations).toHaveLength(18);
+    expect(codes).toEqual(expect.arrayContaining(["last_owner", "last_login", "invitation_expired", "link_invalid", "session_ended"]));
+  });
+
+  it.each([
+    ["ja", ja],
+    ["en", en],
+  ])("%s の翻訳ファイルに、どのコードの文もある", (_locale, messages) => {
+    const texts: Record<string, string> = messages.errors.reason;
+    expect(codes.filter((code) => !Object.hasOwn(texts, code) || texts[code]!.trim() === "")).toEqual([]);
   });
 });
 
