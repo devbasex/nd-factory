@@ -10,7 +10,7 @@ export const SUB = "example-user-sub";
 export const CREATED_AT = "2026-01-02T03:04:05.000Z";
 
 function config(loginReady: boolean) {
-  return { api_url: API, authority: AUTH, client_id: CLIENT_ID, login_ready: loginReady };
+  return { api_url: API, authority: AUTH, client_id: CLIENT_ID, login_ready: loginReady, idps: ["google", "github"] };
 }
 
 function cors(origin: string): Record<string, string> {

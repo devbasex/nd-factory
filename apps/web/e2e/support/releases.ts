@@ -81,6 +81,7 @@ export async function serve(first: Release): Promise<Delivery> {
         authority: "https://acme-test.auth.example.com",
         client_id: "example-app-client",
         login_ready: false,
+        idps: ["google"],
       };
       if (once) apiUrl = null;
       return send(200, "application/json", JSON.stringify(value));
