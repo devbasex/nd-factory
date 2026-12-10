@@ -533,12 +533,14 @@ describe("AppStack の秘密の器", () => {
       { ...PIPELINE_SETTINGS, pipeline: { repository: "example-org/other-app", branch: "release" } },
       INFRA_SETTINGS,
     ];
+    // 合成は api-fn の束ねを含み 1 回が重いため、設定ごとに 1 回だけ作る
+    const templates = variants.map((s) => build(s).template);
     for (const name of ["acme/test/google-oauth", "acme/test/progress-db-admin"]) {
-      const seen = variants.map((s) => {
-        const secret = secretNamed(build(s).template, name);
+      const seen = templates.map((template) => {
+        const secret = secretNamed(template, name);
         return JSON.stringify({ id: secret.id, props: secret.props });
       });
       expect(new Set(seen).size, name).toBe(1);
     }
-  });
+  }, 30_000);
 });
