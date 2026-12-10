@@ -59,9 +59,10 @@
         "packages/contracts/generated/dummy/machines.create.json",
         "packages/contracts/generated/dummy/machines.delete.json",
         "packages/contracts/generated/dummy/local_sessions.list.json",
-        "packages/contracts/generated/dummy/local_messages.list.json"
+        "packages/contracts/generated/dummy/local_messages.list.json",
+        "packages/contracts/data/nd-relay-container-setup.sh"
       ],
-      "lines": 540,
+      "lines": 600,
       "criteria": [],
       "after": []
     },
@@ -181,17 +182,18 @@
     },
     {
       "id": "T9",
-      "title": "nd ランタイムが送ったチャンクを、中身を読まずにオフセットと直前の 4 KB の要約値で照合して保存する",
+      "title": "nd ランタイムがまとめて送ったチャンクを、中身を読まずにチャンクごとにオフセットと直前の 4 KB の要約値で照合して保存する",
       "files": [
         "apps/api/src/modules/local/accept.ts",
         "apps/api/src/modules/local/index.ts",
         "apps/api/src/modules/local/rows.ts",
         "apps/api/test/modules/local.test.ts"
       ],
-      "lines": 460,
+      "lines": 560,
       "criteria": [
         "399:2",
-        "399:7"
+        "399:7",
+        "399:10"
       ],
       "after": [
         "T8"
@@ -263,7 +265,7 @@
     },
     {
       "id": "T13",
-      "title": "nd ランタイムがオーガナイザーの会話ログを読み、変化があったときだけ 1 本ずつ送り、wake で起きる",
+      "title": "nd ランタイムがホストのオーガナイザーとレーンの会話ログを読み、変化があったときだけ、複数の会話のチャンクをまとめて 1 本ずつ送り、wake で起きる",
       "files": [
         "apps/nd-runtime/src/main.ts",
         "apps/nd-runtime/src/run.ts",
@@ -277,12 +279,13 @@
         "apps/nd-runtime/test/tail.test.ts",
         "apps/nd-runtime/test/fixtures/sessions.ts"
       ],
-      "lines": 720,
+      "lines": 780,
       "criteria": [
         "399:2",
         "399:3",
         "399:7",
-        "399:8"
+        "399:8",
+        "399:10"
       ],
       "after": [
         "T12"
@@ -355,7 +358,7 @@
     },
     {
       "id": "T17",
-      "title": "R14 でマシンを登録して登録解除し、R2 に自分のマシンとオーガナイザーの行を出し、R11 のダミーの一覧を外す",
+      "title": "R14 でマシンを登録して登録解除し、R2 に自分のマシン・ホストとコンテナ・オーガナイザーとレーンの行を出し、R11 のダミーの一覧を外す",
       "files": [
         "apps/web/src/screens/me.tsx",
         "apps/web/src/screens/organizers.tsx",
@@ -367,10 +370,11 @@
         "apps/web/test/me-screen.test.tsx",
         "apps/web/e2e/local-machines.spec.ts"
       ],
-      "lines": 620,
+      "lines": 700,
       "criteria": [
         "399:1",
-        "399:5"
+        "399:5",
+        "399:10"
       ],
       "after": [
         "T16"
@@ -387,6 +391,29 @@
       "lines": 60,
       "criteria": [
         "399:8"
+      ],
+      "after": [
+        "T13"
+      ]
+    },
+    {
+      "id": "T19",
+      "title": "開発コンテナの会話ログを収集コンテナへの docker exec で読み、消したコンテナのディレクトリを片付ける",
+      "files": [
+        "apps/nd-runtime/src/collect.ts",
+        "apps/nd-runtime/src/main.ts",
+        "apps/nd-runtime/src/run.ts",
+        "apps/nd-runtime/test/collect.test.ts",
+        "apps/nd-runtime/test/run.test.ts",
+        "apps/nd-runtime/test/container-setup.test.ts",
+        "docs/operations/nd-runtime-setup.md"
+      ],
+      "lines": 620,
+      "criteria": [
+        "399:2",
+        "399:3",
+        "399:8",
+        "399:10"
       ],
       "after": [
         "T13"
@@ -622,6 +649,22 @@
         {
           "unit": "nd ランタイムの送り出し",
           "reason": "偽の sessions/ をリリースの形に合わせて直し、役割とセッションファイルの契約を照合に足す"
+        }
+      ]
+    },
+    {
+      "name": "開発コンテナの会話の収集",
+      "tasks": [
+        "T19"
+      ],
+      "after": [
+        {
+          "unit": "nd ランタイムの送り出し",
+          "reason": "同じ main.ts と run.ts を触り、runCommand の送っていないバイト列に開発コンテナの分を足す"
+        },
+        {
+          "unit": "形の正本",
+          "reason": "collectRequest・collectResponse の形と、開発コンテナの設置の手順のファイルを使う"
         }
       ]
     }
