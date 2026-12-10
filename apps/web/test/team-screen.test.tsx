@@ -486,7 +486,7 @@ describe("アプリに組み込んだチーム（R9）", () => {
     window.history.replaceState(null, "", "/");
   });
 
-  async function app(path: string, role: "owner" | "member", over: Replies = {}) {
+  async function app(path: string, role: "owner" | "member", over: Replies = {}, saveLocale?: (locale: "ja" | "en") => void) {
     window.history.replaceState(null, "", path);
     const handler = handlerOf({ "teams.list": () => list([{ team_id: TEAM_ID, name: "acme", my_role: role }]), ...over });
     const calls: string[] = [];
@@ -501,6 +501,7 @@ describe("アプリに組み込んだチーム（R9）", () => {
       reload: vi.fn(),
       components: CATALOG,
       device: DEVICE_PARTS,
+      ...(saveLocale === undefined ? {} : { saveLocale }),
     };
     const state: BootState = {
       kind: "ready",
@@ -561,6 +562,7 @@ describe("アプリに組み込んだチーム（R9）", () => {
   it("R14 で言語を en に変えると、R14 と R9 のエラーの案内と R1 の文言が en の文になる", async () => {
     const en = createTranslator("en");
     let saved = false;
+    const kept: string[] = [];
     const { host } = await app("/me", "owner", {
       "users.get": () => ({ ok: true, item: { ...USER, locale: saved ? "en" : "ja", version: saved ? 2 : 1 } }),
       // 1 回目の保存は通り、2 回目はほかで先に変わっていて拒まれる
@@ -572,7 +574,7 @@ describe("アプリに組み込んだチーム（R9）", () => {
       "delegations.list": () => list([]),
       "seats.update": () => LAST_OWNER_UPDATE,
       "invitations.accept": () => ({ ok: false, status: 409, reason: "invitation_expired" }),
-    });
+    }, (locale) => kept.push(locale));
     const alerts = () => [...host.querySelectorAll('[role="alert"]')].map((a) => a.textContent);
     const profile = () => host.querySelector<HTMLElement>('[data-part="profile"]');
 
@@ -580,6 +582,8 @@ describe("アプリに組み込んだチーム（R9）", () => {
     choose(profile()!.querySelector("select"), "en");
     click(buttonNamed(profile()!, createTranslator("ja")("screens.me.profile.save")));
     await shown(() => expect(document.documentElement.lang).toBe("en"));
+    // 起動で読んだ自分の設定（ja）と、R14 で保存した言語（en）を端末に残す。読み直した R1 は残した en で開く（compose.test.ts）
+    expect(kept).toEqual(["ja", "en"]);
     await shown(() => expect(buttonNamed(profile()!, en("screens.me.profile.save"))?.disabled).toBe(false));
     click(buttonNamed(profile()!, en("screens.me.profile.save")));
     await shown(() => expect(alerts()).toContain(en("errors.reason.version_mismatch")));

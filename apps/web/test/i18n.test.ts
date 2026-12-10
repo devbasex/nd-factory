@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import en from "../src/i18n/en.json";
 import { formatDateTime, formatMoney, formatNumber, formatRelative, formatElapsed } from "../src/i18n/format.ts";
 import ja from "../src/i18n/ja.json";
-import { pickLocale } from "../src/i18n/locales.ts";
+import { LOCALE_KEY, pickLocale, saveLocale, savedLocale } from "../src/i18n/locales.ts";
 import { createTranslator, reasonKey } from "../src/i18n/translate.ts";
 
 function keys(value: unknown, prefix = ""): string[] {
@@ -108,5 +108,33 @@ describe("待っている時間", () => {
   it("1 分に満たないときと、始まりが先の時刻のときは 0 分にする", () => {
     expect(formatElapsed("2026-01-02T23:59:30.000Z", now, ja)).toBe("0 分");
     expect(formatElapsed("2026-01-03T00:05:00.000Z", now, ja)).toBe("0 分");
+  });
+});
+
+describe("端末に残す言語（条件 81）", () => {
+  const memory = () => {
+    const values = new Map<string, string>();
+    return { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => void values.set(k, v), values };
+  };
+
+  it("残した言語を読み戻し、起動の pickLocale はブラウザーの言語より先に使う", () => {
+    const storage = memory();
+    expect(savedLocale(storage)).toBeNull();
+    saveLocale(storage, "en");
+    expect(storage.values.get(LOCALE_KEY)).toBe("en");
+    expect(pickLocale(savedLocale(storage), ["ja-JP"])).toBe("en");
+  });
+
+  it("知らない値は null で、ブラウザーの言語へ進む", () => {
+    const storage = memory();
+    storage.setItem(LOCALE_KEY, "de");
+    expect(savedLocale(storage)).toBeNull();
+    expect(pickLocale(savedLocale(storage), ["ja-JP"])).toBe("ja");
+  });
+
+  it("読めない・書けない端末では投げずに続ける", () => {
+    const broken = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } };
+    expect(savedLocale(broken)).toBeNull();
+    expect(() => saveLocale(broken, "en")).not.toThrow();
   });
 });
