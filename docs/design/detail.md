@@ -551,7 +551,7 @@ GitHub のサインインでは、利用者プールの IdP が [GitHub のサ�
 | `authenticate` | エンドポイント `user` か `mcp` で、token が `ndfd_` で始まる | 委任として、中の利用者と委任の ID で行を強整合で読み、秘密の部分の SHA-256 を一定時間で比べ、期限と取り消しを照合する。入口はエンドポイントで `API` か `MCP` |
 | `authenticate` | エンドポイント `mcp` で、token が JWT（オーガナイザーのレーンの token を除く。この token の照合は上の残る作業） | `unauthorized` |
 | `authenticate` | エンドポイント `runner` | Ed25519 の JWT で宛先「レーン」。引き換えの HTTP のルートだけ交換用トークン、ほかはレーンの token。レーンの行が終わっていないことと世代の番号とプロジェクトを照合し、交換用トークン はレーンの行がその世代を引き換え済みと記していれば `unauthorized`。`authenticate` は読んで拒否するだけで、1 回だけを守るのは引き換えのハンドラーが返す値と同じ `writeAtomically` に入れる条件付き書き込みで、条件は、レーンが終わっておらず（終了・取り消し済みでない）、今の世代が token の世代と同じで、その世代を引き換え済みと記していないこと（認証の読みの後の取り消しと世代の進みも断つ）。満たすときだけ引き換え済みと記す（記した時刻も持つ）。条件に外れれば値を返さずに `unauthorized`。引き換え済みと記した後にレスポンスを失ったタスクは、送り直しても `unauthorized` で接続の情報を受けられない。接続の情報は再開のために保存しない（平文で残さない）。レスポンスを失ったレーンを起こし直す手順は実行の課題（#6）が決める |
-| `authenticate` | エンドポイント `machine` で、token が `ndfm_` で始まる | 中のチームとマシンの ID で行を強整合で読み、要約を一定時間で比べ、取り消しと期限を照合する |
+| `authenticate` | エンドポイント `machine` で、token が `ndfm_` で始まる | 中の利用者（マシンの持ち主）とマシンの ID で行を強整合で読み、要約を一定時間で比べ、取り消しと期限を照合する |
 | `authenticate` | エンドポイント `github` | `Authorization` を読まず、本文の HMAC-SHA256 をシークレットの値と一定時間で比べる。本文は受けたままのバイト列で受け、エンドポイントが文字列に直さない（API Gateway の base64 の本文は base64 から戻す） |
 | `authenticate` | Cognito の JWT の `kid` がキャッシュに無い | 組み込みのキャッシュが公開鍵を取り直す（同じ時の取り直しは 1 つにまとまる）。取り直しても無ければ `unauthorized` で、その後は `SimplePenaltyBox` の待ち（既定 10 秒）が過ぎるまで同じ IdP の取り直しを待たせる |
 | `authenticate` | ランナーの JWT（Ed25519） | `aws-jwt-verify` を通さない。`node:crypto` の `verify` で、シークレットから起動のときに 1 回読んだ nd-factory 自身の検証の鍵と照合する。`verify` は鍵の種別で方式を選ぶため、鍵が Ed25519 の公開鍵（`asymmetricKeyType` が `ed25519`）でなければ照合せずに `unavailable`（設定のエラー）にし、ヘッダーの `alg` は `EdDSA` だけを受ける。IdP の鍵の取得は起きない |
@@ -568,7 +568,7 @@ GitHub のサインインでは、利用者プールの IdP が [GitHub のサ�
 | `SESSION_REVOKED_KEEP_MS` | 定数 | `packages/core`（`auth`） | 5,271,300,000（61 日 15 分）。[セッションの取り消しの行](data.md#セッションの取り消しの行) を残す長さ（取り消しの時刻から数える）。`sessions.delete` が期限切れの token を受け付ける猶予（`SESSION_DELETE_EXPIRED_GRACE_MS`）を含む長さにする。`REFRESH_TOKEN_LIFETIME_MS`（30 日。ローテーションを使わず、サインインから数える）・`ACCESS_TOKEN_LIFETIME_MS`（15 分）・`SESSION_DELETE_EXPIRED_GRACE_MS`（30 日）・`SESSION_REVOKED_KEEP_MARGIN_MS`（1 日。Cognito の時計と API の時計のずれと、`exp` の秒への丸めを吸収する余裕）の和。2 つの寿命の定数は `packages/contracts`（`tokens`）に置き、スタックのアプリのクライアントの寿命の指定と同じ値を読む。Cognito の取り消しが成功しなくても、そのセッションから出る token がすべて期限と猶予を過ぎるまで行が残る |
 | `AuthDeps` | 型 | `packages/core`（`auth`） | IdP の発行元とクライアント ID（設定）・レーンの検証の鍵（シークレットから起動のときに 1 回読む）・Webhook の秘密・委任とマシンとレーンと Cognito の主体の対応の行とセッションの取り消しの行の読み手（対応の行は、あれば利用者の ID と `bound_auth_time` を返す）・利用者プールの利用者の読み手（`AdminGetUser`。IdP の名前を `google`・`github` に当てる設定を持つ）・時計 |
 | 委任の token の形 | 定数（形） | `packages/contracts`（token の形） | `ndfd_<利用者の ID>.<委任の ID>.<秘密の部分 32 バイトの base64url>`（行をパーティションキーで強整合で読むため） |
-| 登録の token の形 | 定数（形） | `packages/contracts`（token の形） | `ndfm_<チームの ID>.<マシンの ID>.<秘密の部分 32 バイトの base64url>`（委任の token と同じ理由） |
+| 登録の token の形 | 定数（形） | `packages/contracts`（token の形） | `ndfm_<利用者の ID>.<マシンの ID>.<秘密の部分 32 バイトの base64url>`（委任の token と同じ理由） |
 | `DELEGATION_TOUCH_MS` | 定数 | `packages/core`（`auth`） | 3600000（最後に使った時刻を、前の値から 1 時間以上たったときだけ書く） |
 
 ### 並行と排他
