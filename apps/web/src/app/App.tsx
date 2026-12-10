@@ -1,6 +1,6 @@
 import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { generatePath, RouterProvider, useParams } from "react-router";
-import { type I18n, I18nContext, useI18n } from "../i18n/context.ts";
+import { createI18n, type I18n, I18nContext, useI18n } from "../i18n/context.ts";
 import { type MessageKey, operationKey, reasonKey } from "../i18n/translate.ts";
 import { createClock, type Clock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
@@ -11,7 +11,7 @@ import { type RouteDef, type RouteId, routePath } from "../routes/route-table.ts
 import { createAppRouter } from "../routes/router.tsx";
 import { ApprovalDetailScreen } from "../screens/approval-detail.tsx";
 import { ApprovalsScreen } from "../screens/approvals.tsx";
-import { type LinkLogin, MeScreen, type SelfSource, type UnlinkCurrent } from "../screens/me.tsx";
+import { type DisplaySettings, type LinkLogin, MeScreen, type SelfSource, type UnlinkCurrent } from "../screens/me.tsx";
 import { OrganizerChatScreen } from "../screens/organizer-chat.tsx";
 import { OrganizersScreen } from "../screens/organizers.tsx";
 import { QuestionScreen } from "../screens/question.tsx";
@@ -72,9 +72,11 @@ export type AppDeps = {
   clock?: Clock;
   // R14 の利用者の表示の出所。read はルートごとのクライアントで users.get を読む（ダミー）。無ければ起動が読んだ users.get の結果（本番）
   selfFrom?: "read";
-  // R14 のサインインの手段をつなぐ流れと、今のログインの外しの入口。無ければ画面は出さない（本番は #4 が入れる）
+  // R14 のサインインの手段をつなぐ流れと、今のログインの外しの入口（ダミー）。無ければ画面は出さない
   linkLogin?: LinkLogin;
   unlinkCurrent?: UnlinkCurrent;
+  // 本番のつなぐ入口を、起動が返した API の出所から作る。returned は起動が受けた連携の戻りの検索の値
+  linkLoginOf?: (api: ApiSource, returned?: string) => LinkLogin;
   // ほかのタブがサインアウトを始めたら呼ぶ。返す関数で止める。無ければ（ダミー）見ない
   signedOut?: { watch: (onSignedOut: () => void) => () => void };
 };
@@ -90,6 +92,10 @@ function useOnline(connectivity: Connectivity): boolean {
 
 // ルーターは 1 度だけ作るので、後から開く端末のデータは文脈で渡す
 const DeviceContext = createContext<DeviceView | undefined>(undefined);
+// R14 が保存した言語と時刻帯を、画面全体へ反映する口
+const SettingsContext = createContext<((settings: DisplaySettings) => void) | undefined>(undefined);
+// R14 のつなぐ入口。起動が受けた連携の戻りは 1 度だけ使うので、ログインの間に 1 つだけ作る
+const LinkContext = createContext<LinkLogin | undefined>(undefined);
 
 const noSubscribe = () => () => {};
 const noSnapshot = () => EMPTY_DEVICE;
@@ -296,6 +302,8 @@ function TeamRoute({ deps, state, frame, io, params }: ScreenProps) {
 function MeRoute({ deps, state, frame, io, params, online }: ScreenProps) {
   const [client] = useState(() => routeClientOf("R14", deps.sender(state.api)));
   const entry = useContext(SignoutContext);
+  const linkLogin = useContext(LinkContext);
+  const onSettings = useContext(SettingsContext);
   const self: SelfSource = deps.selfFrom === "read" ? { kind: "read" } : { kind: "boot", self: state.self };
   return (
     <>
@@ -306,8 +314,12 @@ function MeRoute({ deps, state, frame, io, params, online }: ScreenProps) {
         frame={frame}
         self={self}
         params={params}
-        linkLogin={deps.linkLogin}
+        idps={state.idps}
+        linkLogin={linkLogin}
         unlinkCurrent={entry?.unlinkCurrent ?? deps.unlinkCurrent}
+        onSettings={onSettings}
+        // 本番の 2 つの入口は、途中の状態の保存先を自分で持つ
+        ownStorage={entry !== null}
       />
       {entry === null ? null : <SignoutAction entry={entry} online={online} />}
     </>
@@ -378,6 +390,7 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   );
   const frameSource = useFrameData(frameClient, routeId === "R1", online);
   const [device, setDevice] = useState<DeviceView>();
+  const [linkLogin] = useState(() => deps.linkLogin ?? deps.linkLoginOf?.(state.api, state.linkReturn));
   const offlineData = deps.offlineData;
   useEffect(() => {
     if (offlineData === undefined) return;
@@ -400,7 +413,9 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   return (
     <DeviceContext value={device}>
       <FrameSourceContext value={frameSource}>
-        <RouterProvider router={router} />
+        <LinkContext value={linkLogin}>
+          <RouterProvider router={router} />
+        </LinkContext>
       </FrameSourceContext>
     </DeviceContext>
   );
@@ -499,7 +514,7 @@ function SignedOut({ notices, idps, onSignin, online }: { notices: readonly Sign
 
 function Content({ deps, state }: { deps: AppDeps; state: BootState }) {
   const online = useOnline(deps.connectivity);
-  const { t } = deps.i18n;
+  const { t } = useI18n();
   const [view, setView] = useState<SignoutView>(IDLE);
   const [ended, setEnded] = useState(false);
   const started = useRef(false);
@@ -580,13 +595,35 @@ function Content({ deps, state }: { deps: AppDeps; state: BootState }) {
   }
 }
 
+// 画面の言語と時刻帯は、自分の設定を先にし、無ければブラウザーの値にする（画面の文書の「言語の決め方」）。
+// ブラウザーが知らない時刻帯の名前は使わない
+function withSettings(base: I18n, locale: DisplaySettings["locale"] | undefined, timeZone: string | undefined): I18n {
+  const known = (zone: string) => {
+    try {
+      new Intl.DateTimeFormat("en", { timeZone: zone });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  return createI18n(locale ?? base.locale, timeZone !== undefined && known(timeZone) ? timeZone : base.timeZone, base.now);
+}
+
 export function App({ deps, state }: { deps: AppDeps; state: BootState }) {
+  const [i18n, setI18n] = useState(() => {
+    // ダミーの利用者は見本の値なので、起動の時点ではブラウザーの言語と時刻帯のままにする
+    if (deps.selfFrom === "read" || state.kind !== "ready" || state.self.kind !== "ok") return deps.i18n;
+    return withSettings(deps.i18n, state.self.user.locale, state.self.user.time_zone);
+  });
+  const apply = useCallback(({ locale, timeZone }: DisplaySettings) => setI18n((now) => withSettings(now, locale, timeZone)), []);
   useEffect(() => {
-    document.documentElement.lang = deps.i18n.locale;
-  }, [deps.i18n.locale]);
+    document.documentElement.lang = i18n.locale;
+  }, [i18n.locale]);
   return (
-    <I18nContext value={deps.i18n}>
-      <Content deps={deps} state={state} />
+    <I18nContext value={i18n}>
+      <SettingsContext value={apply}>
+        <Content deps={deps} state={state} />
+      </SettingsContext>
     </I18nContext>
   );
 }

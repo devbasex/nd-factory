@@ -60,16 +60,25 @@ test("画面マップに無い path は、履歴を置き換えて / へ移る",
   expect(new URL(page.url()).pathname).toBe("/me");
 });
 
-for (const path of ["/me/logins/return?code=a&state=b"]) {
-  test(`戻り先 ${path} は URL を保ったまま専用の処理へ渡す`, async ({ page, baseURL }) => {
-    const rec = await stubNetwork(page, { loginReady: true, finishLogin: false });
-    await page.goto(path);
-    await expect(page.getByText("戻り先を処理しています")).toBeVisible();
-    expect(page.url()).toBe(`${baseURL}${path}`);
-    expect(rec.token).toHaveLength(0);
-    expect(rec.authorize).toHaveLength(0);
-  });
-}
+// ログインをつなぐ戻り先（#4）。サインインしていなければ、認可コードを交換せずに履歴から消してサインインを出す
+test("サインインしていない端末で /me/logins/return を開くと、認可コードを交換せずにサインインの画面を出す", async ({ page, baseURL }) => {
+  const rec = await stubNetwork(page, { loginReady: true, finishLogin: false });
+  await page.goto("/me/logins/return?code=a&state=b");
+  await expect(page.getByRole("button", { name: "Google でサインイン" })).toBeVisible();
+  expect(page.url()).toBe(`${baseURL}/me`);
+  expect(rec.token).toHaveLength(0);
+  expect(rec.authorize).toHaveLength(0);
+});
+
+test("サインインした端末で、保存した流れの無い /me/logins/return を開くと、自分の設定で始め直す案内を出す", async ({ page, baseURL }) => {
+  const rec = await stubNetwork(page, { loginReady: true, finishLogin: true });
+  await signIn(page, "/signin");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(TITLES["R2"]!);
+  await page.goto("/me/logins/return?code=a&state=b");
+  await expect(page.locator('[data-part="link-note"]')).toHaveText("つなぐ操作が無効になりました。つなぐ操作を始め直してください");
+  expect(page.url()).toBe(`${baseURL}/me`);
+  expect(rec.api.filter((r) => r.url().includes("/logins/"))).toHaveLength(0);
+});
 
 // サインアウトの専用の戻り先（#4）。途中のフラグが無ければ、認可コードを交換せずに捨て、検索の値を履歴から消してサインインを出す
 test("サインアウトの途中のフラグが無い端末で /signed-out を開くと、認可コードを交換せずにサインインの画面を出す", async ({ page, baseURL }) => {

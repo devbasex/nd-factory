@@ -123,7 +123,7 @@ describe("createDummyApp", () => {
       signoutFlag: dummy.signoutFlag,
       location: { href: "https://app.example.com/", reload: () => {} },
       history: { replaceState: () => {} },
-      sessionStorage: { removeItem: () => {} },
+      sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
     });
     expect(state).toMatchObject({ kind: "ready", self: { kind: "ok" } });
   });

@@ -18,10 +18,12 @@ import { TopBar } from "../ui/top-bar.tsx";
 import { projectNameOf } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
+import { useSettingsAction } from "./shared/settings-action.ts";
+import { ActionNotes, BlindDialog } from "./shared/settings-parts.tsx";
 import { useWriter } from "./shared/use-writer.ts";
 import type { WriteOutcome } from "./shared/write.ts";
 
-// R14 自分の設定。利用者の表示・サインインの手段・委任（screens.md の「設定の各画面」の R14 の行）。
+// R14 自分の設定。利用者の表示・呼び名と言語と時刻帯・サインインの手段・委任（screens.md の「設定の各画面」の R14 の行）。
 // サインインの手段をつなぐ流れ（linkLogin）と今のログインの外し（unlinkCurrent）は起動の組み立ての入口へ渡し、
 // 書き込みの部品（write.ts）を通さない（#28 の設計文書の「R14 の利用者の表示の移行」）
 
@@ -37,6 +39,10 @@ export type UnlinkCurrent = (
 ) => Promise<{ kind: "kept"; messages: readonly MessageKey[] } | { kind: "signed_out" | "stopped" | "unavailable" }>;
 
 type Idp = "google" | "github";
+type Locale = "ja" | "en";
+
+/** 保存した自分の設定のうち、画面全体の出し方を決める値 */
+export type DisplaySettings = { locale: Locale; timeZone: string };
 
 /** つなぐ流れの段。confirm_ready はサーバーが照合したつなぐアカウントを持つ */
 export type LinkFlow =
@@ -44,32 +50,47 @@ export type LinkFlow =
   | { id: string; stage: "confirm_ready"; idp: Idp; accountLabel: string }
   | { id: string; stage: "confirming" }
   | { id: string; stage: "linked" }
-  | { id: string; stage: "failed"; reason: "already_linked" | "account_unidentifiable" | "link_invalid" };
+  // cancelled は利用者が IdP で断った。refused は IdP か Cognito が認可のエラーを返した
+  | { id: string; stage: "failed"; reason: "already_linked" | "account_unidentifiable" | "link_invalid" | "cancelled" | "refused" };
 
 /** サインインの手段をつなぐ入口。resume は連携の戻り先から戻った後と、R14 を読み込み直した後に呼ぶ */
 export type LinkLogin = {
   start(idp: Idp): Promise<"redirected" | "unavailable">;
   resume(): Promise<LinkFlow | null>;
-  confirm(flowId: string): Promise<LinkFlow>;
+  confirm(flowId: string): Promise<LinkFlow | null>;
   cancel(flowId: string): Promise<void>;
 };
 
-export type MeProps = Omit<RouteScreenProps<"R14">, "self"> & { self: SelfSource; unlinkCurrent?: UnlinkCurrent; linkLogin?: LinkLogin };
+export type MeProps = Omit<RouteScreenProps<"R14">, "self"> & {
+  self: SelfSource;
+  // 画面の設定の値の、サインインに出す IdP の一覧。つなぐ候補はこの中のまだ結んでいない IdP
+  idps: readonly Idp[];
+  unlinkCurrent?: UnlinkCurrent;
+  linkLogin?: LinkLogin;
+  // 保存した言語と時刻帯を、画面全体へ反映する
+  onSettings?: (settings: DisplaySettings) => void;
+  // 2 つの入口が端末の保存先を自分で持つ（本番）。偽なら、端末のデータを使えないときに押せなくする
+  ownStorage?: boolean;
+};
 
 type SelfRow = {
   user_id: string;
   display_name: string;
-  locale: string;
+  locale: Locale;
   time_zone: string;
   created_at: string;
   logins: Login[];
   version: number;
 };
-type Login = { idp: Idp; subject: string; account_label: string; is_current: boolean; bound_auth_time: string };
+type Login = { idp: Idp; subject: string; account_label: string; is_current: boolean; bound_auth_time: string; delete_pending: boolean };
 type Delegation = ListRow<"delegations.list">;
 
-const IDPS: readonly Idp[] = ["google", "github"];
 const IDP_KEYS: Record<Idp, MessageKey> = { google: "screens.me.idps.google", github: "screens.me.idps.github" };
+
+const LOCALES: readonly { value: Locale; key: MessageKey }[] = [
+  { value: "ja", key: "screens.me.locales.ja" },
+  { value: "en", key: "screens.me.locales.en" },
+];
 
 const DELEGATION_STATES: Record<Delegation["state"], { tone: StatusBadgeProps["tone"]; key: MessageKey }> = {
   active: { tone: "running", key: "screens.me.delegations.states.active" },
@@ -96,7 +117,11 @@ const FAILED_KEYS: Record<Extract<LinkFlow, { stage: "failed" }>["reason"], Mess
   already_linked: "screens.me.link.alreadyLinked",
   account_unidentifiable: "screens.me.link.accountUnidentifiable",
   link_invalid: "screens.me.link.linkInvalid",
+  cancelled: "screens.me.link.cancelled",
+  refused: "screens.me.link.refused",
 };
+
+const BLOCKED_REASON: MessageKey = "errors.reason.login_delete_in_progress";
 
 // 書き込みの結果の文言。確定のほかは理由か共通の文を出す
 function noteOf(outcome: WriteOutcome): MessageKey | null {
@@ -121,7 +146,7 @@ function noteOf(outcome: WriteOutcome): MessageKey | null {
   }
 }
 
-export function MeScreen({ client, io, frame, self, unlinkCurrent, linkLogin }: MeProps) {
+export function MeScreen({ client, io, frame, self, idps, unlinkCurrent, linkLogin, onSettings, ownStorage = false }: MeProps) {
   const { t } = useI18n();
   const location = useLocation();
   const returnTo = `${location.pathname}${location.search}`;
@@ -139,6 +164,7 @@ export function MeScreen({ client, io, frame, self, unlinkCurrent, linkLogin }: 
   const user = useScreenRead(userSpec, client, io);
   const row = user.kind === "rows" || user.kind === "empty" || user.kind === "offline" ? user.value : null;
 
+  const settings = { client, io, frame, returnTo, idps, unlinkCurrent, linkLogin, onSettings, ownStorage, reload: user.reload };
   let body;
   if (self.kind === "boot") {
     body = (
@@ -154,7 +180,7 @@ export function MeScreen({ client, io, frame, self, unlinkCurrent, linkLogin }: 
             </section>
           )
         ) : (
-          <Settings row={row} {...{ client, io, frame, returnTo, unlinkCurrent, linkLogin, reload: user.reload }} />
+          <Settings row={row} {...settings} />
         )}
       </>
     );
@@ -171,7 +197,7 @@ export function MeScreen({ client, io, frame, self, unlinkCurrent, linkLogin }: 
             { name: t("me.since"), value: <TimeText iso={row.created_at} mode="absolute" /> },
           ]}
         />
-        <Settings row={row} {...{ client, io, frame, returnTo, unlinkCurrent, linkLogin, reload: user.reload }} />
+        <Settings row={row} {...settings} />
       </section>
     );
   }
@@ -200,35 +226,97 @@ export function BootIdentity({ self }: { self: SelfResult }) {
   );
 }
 
-type SettingsProps = Pick<MeProps, "client" | "io" | "frame" | "unlinkCurrent" | "linkLogin"> & {
+type SettingsProps = Pick<MeProps, "client" | "io" | "frame" | "idps" | "unlinkCurrent" | "linkLogin" | "onSettings"> & {
+  ownStorage: boolean;
   row: SelfRow;
   returnTo: string;
   reload: () => void;
 };
 
-function Settings({ row, client, io, frame, returnTo, unlinkCurrent, linkLogin, reload }: SettingsProps) {
-  const { t } = useI18n();
-  const unset = t("screens.me.unset");
+function Settings({ row, client, io, frame, returnTo, idps, unlinkCurrent, linkLogin, onSettings, ownStorage, reload }: SettingsProps) {
   return (
     <>
-      <DetailList
-        items={[
-          { name: t("screens.me.displayName"), value: row.display_name === "" ? unset : row.display_name },
-          { name: t("screens.me.locale"), value: row.locale },
-          { name: t("screens.me.timeZone"), value: row.time_zone },
-        ]}
-      />
-      <Logins logins={row.logins} {...{ client, io, returnTo, unlinkCurrent, linkLogin, reload }} />
+      <Profile {...{ row, client, io, returnTo, onSettings, reload }} />
+      <Logins logins={row.logins} {...{ client, io, returnTo, idps, unlinkCurrent, linkLogin, ownStorage, reload }} />
       <Delegations {...{ client, io, frame, returnTo }} />
     </>
   );
 }
 
+// ---- 呼び名・言語・時刻帯 ----
+
+// 時刻帯の一覧はブラウザーの IANA の名前。UTC と保存済みの名前は、一覧に無くても選べるようにする
+const timeZonesWith = (current: string): string[] => [...new Set(["UTC", current, ...Intl.supportedValuesOf("timeZone")])];
+
+type ProfileProps = Pick<SettingsProps, "row" | "client" | "io" | "returnTo" | "onSettings" | "reload">;
+
+function Profile({ row, client, io, returnTo, onSettings, reload }: ProfileProps) {
+  const { t } = useI18n();
+  const action = useSettingsAction(client, io, { returnTo, failed: "screens.me.failed", reload });
+  const online = io.online();
+  const [name, setName] = useState(row.display_name);
+  const [locale, setLocale] = useState(row.locale);
+  const [timeZone, setTimeZone] = useState(row.time_zone);
+  const [errors, setErrors] = useState<FieldErrors>({});
+  // 読み直して版が変わったら、欄をサーバーの値へ戻す
+  useEffect(() => {
+    setName(row.display_name);
+    setLocale(row.locale);
+    setTimeZone(row.time_zone);
+  }, [row.version, row.display_name, row.locale, row.time_zone]);
+  const zones = useMemo(() => timeZonesWith(row.time_zone), [row.time_zone]);
+
+  const save = () => {
+    const values = { display_name: name, locale, time_zone: timeZone };
+    const invalid = fieldErrorsOf(checkFields("users.update", values));
+    setErrors(invalid ?? {});
+    if (invalid !== null) return;
+    action.run("users.update", values, { ids: {}, check: { version: row.version } }, "screens.me.profile.saved", () =>
+      onSettings?.({ locale, timeZone }),
+    );
+  };
+
+  return (
+    <section data-part="profile">
+      <ActionNotes action={action} online={online} />
+      <TextField label={t("fields.users_update.display_name.label")} value={name} onChange={setName} errorKey={errors["display_name"]} />
+      <SelectField
+        label={t("fields.users_update.locale.label")}
+        value={locale}
+        options={LOCALES.map((l) => ({ value: l.value, label: t(l.key) }))}
+        onChange={(v) => setLocale(v as Locale)}
+      />
+      <SelectField
+        label={t("fields.users_update.time_zone.label")}
+        value={timeZone}
+        options={zones.map((zone) => ({ value: zone, label: zone }))}
+        onChange={setTimeZone}
+      />
+      <p>
+        <Button needsConnection={!online && io.device === null} disabled={action.busy} onClick={save}>
+          {t("screens.me.profile.save")}
+        </Button>
+      </p>
+      <BlindDialog action={action} />
+    </section>
+  );
+}
+
 // ---- サインインの手段 ----
 
-type LoginsProps = Pick<MeProps, "client" | "io" | "unlinkCurrent" | "linkLogin"> & { logins: readonly Login[]; returnTo: string; reload: () => void };
+type LoginsProps = Pick<SettingsProps, "client" | "io" | "idps" | "unlinkCurrent" | "linkLogin" | "ownStorage" | "returnTo" | "reload"> & {
+  logins: readonly Login[];
+};
 
-function Logins({ logins, client, io, returnTo, unlinkCurrent, linkLogin, reload }: LoginsProps) {
+// 409 login_delete_in_progress の案内。読み直した一覧で、解除が途中なのがどのログインかで分ける
+function blockedMessage(logins: readonly Login[], target: Idp): { key: MessageKey; other?: Idp } {
+  const other = logins.find((l) => l.delete_pending && l.idp !== target);
+  if (other !== undefined) return { key: "screens.me.logins.blockedByOther", other: other.idp };
+  const own = logins.some((l) => l.delete_pending && l.idp === target);
+  return { key: own ? "screens.me.logins.blockedBySame" : "screens.me.logins.blockedDone" };
+}
+
+function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, ownStorage, reload }: LoginsProps) {
   const { t } = useI18n();
   const writer = useWriter(client, io, { returnTo });
   const online = io.online();
@@ -237,27 +325,34 @@ function Logins({ logins, client, io, returnTo, unlinkCurrent, linkLogin, reload
   // 今のログインの外しが、サインインのまま止まったときの案内
   const [kept, setKept] = useState<readonly MessageKey[]>([]);
   const [busy, setBusy] = useState(false);
+  // 解除が確定していないログイン。before は押した時点の一覧で、読み直した後に案内を出す
+  const [blocked, setBlocked] = useState<{ idp: Idp; before: readonly Login[] } | null>(null);
   // 最後の 1 つは外せない
   const removable = logins.length > 1;
+  const stored = ownStorage || io.device !== null;
+  const waiting = blocked === null || blocked.before === logins ? null : blockedMessage(logins, blocked.idp);
 
   const remove = async (login: Login) => {
     setRemoving(null);
     setBusy(true);
     setNote(null);
     setKept([]);
+    setBlocked(null);
     try {
       if (login.is_current) {
         // 今のログインの外しは入口へ渡す。成功の後のサインアウトは入口が行う
         const result = unlinkCurrent === undefined ? { kind: "unavailable" as const } : await unlinkCurrent(login);
         if (result.kind === "unavailable") setNote("screens.me.logins.unavailable");
         if (result.kind === "kept") {
-          setKept(result.messages);
+          setKept(result.messages.filter((key) => key !== BLOCKED_REASON));
+          if (result.messages.includes(BLOCKED_REASON)) setBlocked({ idp: login.idp, before: logins });
           reload();
         }
         return;
       }
       const outcome = await writer.submit("logins.delete", {}, { ids: { idp: login.idp, subject: login.subject }, check: { bound_auth_time: login.bound_auth_time } });
-      setNote(outcome.kind === "confirmed" ? "screens.me.logins.removed" : noteOf(outcome));
+      if (outcome.kind === "rejected" && outcome.reason === "login_delete_in_progress") setBlocked({ idp: login.idp, before: logins });
+      else setNote(outcome.kind === "confirmed" ? "screens.me.logins.removed" : noteOf(outcome));
       if (outcome.kind === "confirmed" || outcome.kind === "rejected") reload();
     } catch {
       setNote("screens.me.failed");
@@ -280,6 +375,11 @@ function Logins({ logins, client, io, returnTo, unlinkCurrent, linkLogin, reload
           {t(key)}
         </p>
       ))}
+      {waiting === null ? null : (
+        <p className="nd-note" role="status" data-part="unlink-blocked">
+          {t(waiting.key, waiting.other === undefined ? {} : { idp: t(IDP_KEYS[waiting.other]) })}
+        </p>
+      )}
       <ul className="nd-queue">
         {logins.map((login) => (
           <li key={login.idp} data-login={login.idp}>
@@ -289,17 +389,19 @@ function Logins({ logins, client, io, returnTo, unlinkCurrent, linkLogin, reload
             {!removable || (login.is_current && unlinkCurrent === undefined) ? null : (
               <Button
                 needsConnection={!online}
-                disabled={busy || (login.is_current && io.device === null)}
+                disabled={busy || (login.is_current && !stored)}
                 onClick={() => setRemoving(login)}
               >
                 {t("screens.me.logins.remove")}
               </Button>
             )}
+            {login.delete_pending ? <span className="nd-note">{t("signout.unlink.deletePending")}</span> : null}
           </li>
         ))}
       </ul>
+      {removable ? null : <p className="nd-note">{t("errors.reason.last_login")}</p>}
       {linkLogin === undefined ? null : (
-        <LinkSection idps={IDPS.filter((idp) => !linked.has(idp))} linkLogin={linkLogin} online={online} device={io.device !== null} onLinked={reload} />
+        <LinkSection idps={idps.filter((idp) => !linked.has(idp))} linkLogin={linkLogin} online={online} stored={stored} onLinked={reload} />
       )}
       <ConfirmDialog
         open={removing !== null}
@@ -315,18 +417,21 @@ function Logins({ logins, client, io, returnTo, unlinkCurrent, linkLogin, reload
   );
 }
 
-type LinkProps = { idps: readonly Idp[]; linkLogin: LinkLogin; online: boolean; device: boolean; onLinked: () => void };
+type LinkProps = { idps: readonly Idp[]; linkLogin: LinkLogin; online: boolean; stored: boolean; onLinked: () => void };
 
 // つなぐ流れ。戻った後に画面を読み込み直しても、入口が返す段から確認のダイアログを出し直す
-function LinkSection({ idps, linkLogin, online, device, onLinked }: LinkProps) {
+function LinkSection({ idps, linkLogin, online, stored, onLinked }: LinkProps) {
   const { t } = useI18n();
   const [flow, setFlow] = useState<LinkFlow | null>(null);
   const [note, setNote] = useState<MessageKey | null>(null);
   const [busy, setBusy] = useState(false);
+  // 結果の分からない送信が残っている。「もう一度」で同じ冪等キーのまま送り直す
+  const [unsettled, setUnsettled] = useState(false);
 
   const settle = useCallback(
     (next: LinkFlow | null) => {
       setFlow(next?.stage === "confirm_ready" ? next : null);
+      setUnsettled(next?.stage === "exchanging" || next?.stage === "confirming");
       if (next === null) return;
       if (next.stage === "linked") {
         setNote("screens.me.link.linked");
@@ -375,8 +480,13 @@ function LinkSection({ idps, linkLogin, online, device, onLinked }: LinkProps) {
           {t(note)}
         </p>
       )}
+      {unsettled ? (
+        <Button needsConnection={!online} disabled={busy} onClick={() => void run(async () => settle(await linkLogin.resume()))}>
+          {t("common.retry")}
+        </Button>
+      ) : null}
       {idps.map((idp) => (
-        <Button key={idp} needsConnection={!online} disabled={busy || !device} onClick={() => start(idp)}>
+        <Button key={idp} needsConnection={!online} disabled={busy || !stored} onClick={() => start(idp)}>
           {t("screens.me.link.action", { idp: t(IDP_KEYS[idp]) })}
         </Button>
       ))}
@@ -385,7 +495,13 @@ function LinkSection({ idps, linkLogin, online, device, onLinked }: LinkProps) {
         title={t("screens.me.link.title")}
         body={ready === null ? "" : t("screens.me.link.body", { idp: t(IDP_KEYS[ready.idp]), account: ready.accountLabel })}
         confirmLabel={t("screens.me.link.confirm")}
-        onConfirm={() => ready !== null && void run(async () => settle(await linkLogin.confirm(ready.id)))}
+        onConfirm={() => {
+          if (ready === null) return;
+          // 確定を送り始めたら確認のダイアログを閉じ、確かめている案内へ移す。結果を受けるまで「やめる」を出さない
+          setFlow(null);
+          setNote("screens.me.link.checking");
+          void run(async () => settle(await linkLogin.confirm(ready.id)));
+        }}
         onClose={() => {
           if (ready === null) return;
           setFlow(null);

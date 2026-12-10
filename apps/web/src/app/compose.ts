@@ -24,6 +24,8 @@ import { CATALOG } from "../ui/catalog.ts";
 import type { AppDeps } from "./App.tsx";
 import type { ApiSource, BootDeps } from "./boot.ts";
 import { DEVICE_PARTS } from "./device.ts";
+import { createLinkLogin, forgetLinkCache } from "./link-flow.ts";
+import { routeClientOf } from "./operations.ts";
 import type { SignoutPort } from "./signout.ts";
 
 // 本物かダミーを選び、各要素を 1 度だけ組む
@@ -74,7 +76,7 @@ export async function composeApp({ window: win }: BrowserEnv): Promise<AppDeps &
 
 type RealDeps = Pick<
   AppDeps & BootDeps,
-  "serviceWorker" | "fetch" | "createAuth" | "loginStore" | "signoutFlag" | "connectivity" | "sender" | "signout" | "signedOut"
+  "serviceWorker" | "fetch" | "createAuth" | "loginStore" | "signoutFlag" | "connectivity" | "sender" | "linkLoginOf" | "signout" | "signedOut"
 >;
 
 /** 送信の口の場面。ログインの切り替え（設計文書の「用語」の表）の前と、切り替えの後で端末のデータを使えるか @internal */
@@ -212,7 +214,11 @@ export function signoutPortOf(d: SignoutPortDeps): SignoutPort {
       await subscription?.unsubscribe();
     },
     broadcast: () => d.channel?.postMessage(SIGNOUT_MESSAGE),
-    forgetMemory: DEVICE_PARTS.forgetDeviceMemory,
+    // このタブのログインをつなぐ流れのキャッシュも消す
+    forgetMemory() {
+      DEVICE_PARTS.forgetDeviceMemory();
+      forgetLinkCache(win.sessionStorage);
+    },
     connectivity: d.connectivity,
     wait: (ms) => new Promise((resolve) => win.setTimeout(resolve, ms)),
     now: () => createClock().epochMs(),
@@ -281,6 +287,9 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
   let manager: UserManager | null = null;
   const authOf = (config: WebConfig) =>
     (manager ??= createAuth(config, { userStore: loginStore, stateStore: new WebStorageStateStore({ store: win.sessionStorage }) }));
+  // 端末のデータを画面で使う切り替え（#196）までは、タブごとの認証のクライアントのセッションで照合する
+  const sender = (api: ApiSource) =>
+    senderFor("before-switch", { baseUrl: api.baseUrl, fetch: apiFetch, session: api.session, opened: api.opened });
   return {
     // 開発のサーバーには sw.js が無い
     serviceWorker: import.meta.env.PROD
@@ -299,8 +308,23 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
     connectivity,
     signout: (config) => signoutPortOf({ win, config, auth: authOf(config), apiFetch, loginStore, connectivity, channel, log }),
     signedOut: { watch: (onSignedOut) => watchSignedOut(win, channel, onSignedOut) },
-    // 端末のデータを画面で使う切り替え（#196）までは、タブごとの認証のクライアントのセッションで照合する
-    sender: (api: ApiSource) =>
-      senderFor("before-switch", { baseUrl: api.baseUrl, fetch: apiFetch, session: api.session, opened: api.opened }),
+    sender,
+    // ログインをつなぐ流れは、R14 のルートのクライアントで送り、キャッシュをこのタブの sessionStorage に置く
+    linkLoginOf(api, returned) {
+      const client = routeClientOf("R14", sender(api));
+      return createLinkLogin(
+        {
+          call: (name, items, options) => client.call(name, items, options),
+          session: api.session,
+          flagged: flagPresent,
+          storage: win.sessionStorage,
+          assign: (url) => win.location.assign(url),
+          online: () => connectivity.online(),
+          clock: createClock(),
+          wait: (ms) => new Promise((resolve) => win.setTimeout(resolve, ms)),
+        },
+        returned,
+      );
+    },
   };
 }
