@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readRow, writeRow } from "@nd-factory/contracts/row-codec";
 import { itemFingerprintOf } from "@nd-factory/contracts/request-body";
-import { loginDeleteCodec, loginLinkCodec, sessionRevocationCodec, userCodec } from "@nd-factory/contracts/rows/users";
+import { cognitoSubjectCodec, loginCodec, loginDeleteCodec, loginLinkCodec, sessionRevocationCodec, userCodec, type LoginDeleteRow } from "@nd-factory/contracts/rows/users";
 import { ACCESS_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import {
   authenticate,
@@ -18,6 +18,7 @@ import { createClock } from "@nd-factory/core/clock";
 import { writeAtomically, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { HandlerContext } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
+import { LOGIN_DELETE_LEASE_MS } from "@nd-factory/core/idempotency";
 import { describe, expect, it, vi } from "vitest";
 import { fakeTable, type FakeTable } from "../../../../packages/core/test/fakes/table.ts";
 import type { UserModuleConfig, UserModuleDeps } from "../../src/modules/users/index.ts";
@@ -25,7 +26,9 @@ import { createAuthReaders } from "../../src/modules/users/readers.ts";
 import { loginLinksCreateHandler, loginsCreateHandler, LOGIN_LINK_TTL_MS } from "../../src/modules/users/link.ts";
 import { usersGetHandler, usersUpdateHandler } from "../../src/modules/users/profile.ts";
 import { sessionsCreateHandler, sessionsDeleteHandler } from "../../src/modules/users/sessions.ts";
-import { buildFirstSignin, buildLink, buildRelink, type Loaded, type RelinkRead } from "../../src/modules/users/writes.ts";
+import { load } from "../../src/modules/users/load.ts";
+import { deleteCognitoUser, planUnlink } from "../../src/modules/users/unlink.ts";
+import { buildFirstSignin, buildLink, buildRelink, buildReservation, buildUnlink, type Loaded, type RelinkRead, type UnlinkRead } from "../../src/modules/users/writes.ts";
 
 // DynamoDB と Cognito には触れない。表は偽の表（トランザクションは全件の条件を照らしてから書く）、Cognito は差し替えた偽物
 
@@ -1024,5 +1027,368 @@ describe("buildLink", () => {
       `put:USER#${userId}|USER`,
     ]);
     expect(writes.map((w) => w.onConflict)).toEqual(["state_mismatch", "state_mismatch", "state_mismatch", "state_mismatch", "rebuild"]);
+  });
+});
+
+// ログインの連携の解除（予約・確定・判定・Cognito の 3 回の呼び出し）。条件 15・16・68
+describe("連携の解除の組み立てと判定", () => {
+  const GH = { idp: "github", subject: "acme-github-1", cognitoSub: "acme-sub-g", username: "github_acme-sub-g", authTime: AUTH_SEC + 10 } as const;
+  const GH_ISO = new Date(GH.authTime * 1000).toISOString();
+  const ATTEMPT = "8f1d2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5d";
+  const OTHER_ATTEMPT = "9f1d2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5e";
+  const LEASE_KEY = UUID_A;
+  const OTHER_KEY = UUID_B;
+  const deleteKey = (userId: Id<"usr">) => ({ pk: `USER#${userId}`, sk: "LOGIN_DELETE" });
+  const userKeyOf = (userId: Id<"usr">) => ({ pk: `USER#${userId}`, sk: "USER" });
+  const ghLoginKey = (userId: Id<"usr">) => ({ pk: `USER#${userId}`, sk: `LOGIN#github#${GH.subject}` });
+  const ghSubjectKey = { pk: `LOGIN#github#${GH.subject}`, sk: "LOGIN" };
+  const run = (over: Partial<{ attemptId: string; leaseKey: string; nowMs: number }> = {}) => ({ attemptId: ATTEMPT, leaseKey: LEASE_KEY, nowMs: NOW, ...over });
+
+  // Google と GitHub の 2 つのログインを持つ利用者（loginCount を 1 にすると、行は 2 つのまま login_count だけ 1 にする）
+  async function twoLogins(loginCount = 2): Promise<{ table: FakeTable; userId: Id<"usr"> }> {
+    const { table, userId } = await signedIn();
+    const second = buildFirstSignin(login({ ...GH }), userId, NOW_ISO).slice(1);
+    expect((await commit(table, second)).ok).toBe(true);
+    patch(table, userKeyOf(userId), { login_count: loginCount });
+    return { table, userId };
+  }
+
+  // 行の列を、version を変えずに書き換える（読んだ後に別の書き手が変えたことの模擬は version も上げる）
+  function patch(table: FakeTable, key: { pk: string; sk: string }, over: Record<string, unknown>): void {
+    const row = table.row("users", key);
+    if (row === undefined) throw new Error("行が無い");
+    table.seed("users", { ...row, ...over });
+  }
+
+  function seedLease(table: FakeTable, userId: Id<"usr">, over: Partial<LoginDeleteRow> = {}): void {
+    table.seed(
+      "users",
+      writeRow(loginDeleteCodec, {
+        schema_version: 1,
+        version: 1,
+        incarnation: INC,
+        user_id: userId,
+        idp: "github",
+        subject: GH.subject,
+        cognito_sub: GH.cognitoSub,
+        reserved_at: new Date(NOW - 600_000).toISOString(),
+        attempt_id: OTHER_ATTEMPT,
+        lease_key: OTHER_KEY,
+        lease_until: new Date(NOW + 60_000).toISOString(),
+        ...over,
+      }),
+    );
+  }
+
+  async function readUnlink(table: FakeTable, userId: Id<"usr">): Promise<UnlinkRead> {
+    const user = await load(table.db, userCodec, userKeyOf(userId));
+    const ghLogin = await load(table.db, loginCodec, ghLoginKey(userId));
+    if (user === null || ghLogin === null) throw new Error("行が無い");
+    return {
+      user,
+      login: ghLogin,
+      binding: await load(table.db, cognitoSubjectCodec, bindingKey(ghLogin.row.cognito_sub)),
+      reservation: await load(table.db, loginDeleteCodec, deleteKey(userId)),
+    };
+  }
+
+  const failedIndexes = (outcome: Awaited<ReturnType<typeof commit>>) => (outcome.ok ? [] : outcome.failed.map((f) => f.index));
+  const item = (over: Partial<{ boundAuthTime: string; idempotencyKey: string }> = {}) => ({ boundAuthTime: GH_ISO, idempotencyKey: LEASE_KEY, ...over });
+
+  describe("buildReservation", () => {
+    it("take: 予約の行・login_count・ログインの組・対応の行の 4 件をこの順に組み、確定すると予約の行ができる", async () => {
+      const { table, userId } = await twoLogins();
+      const writes = buildReservation("take", await readUnlink(table, userId), run());
+      expect(writes.map((w) => `${w.op}:${w.key.pk}|${w.key.sk}`)).toEqual([
+        `put:USER#${userId}|LOGIN_DELETE`,
+        `check:USER#${userId}|USER`,
+        `check:USER#${userId}|LOGIN#github#${GH.subject}`,
+        `check:COGNITO#${GH.cognitoSub}|COGNITO`,
+      ]);
+      expect((await commit(table, writes)).ok).toBe(true);
+      expect(table.row("users", deleteKey(userId))).toMatchObject({
+        user_id: userId,
+        idp: "github",
+        subject: GH.subject,
+        cognito_sub: GH.cognitoSub,
+        reserved_at: NOW_ISO,
+        attempt_id: ATTEMPT,
+        lease_key: LEASE_KEY,
+        lease_until: new Date(NOW + LOGIN_DELETE_LEASE_MS).toISOString(),
+        version: 1,
+      });
+    });
+
+    it("take: 読んだ後に予約の行ができていると [0] が外れ、何も書かない", async () => {
+      const { table, userId } = await twoLogins();
+      const writes = buildReservation("take", await readUnlink(table, userId), run());
+      seedLease(table, userId);
+      const before = usersRows(table);
+      expect(failedIndexes(await commit(table, writes))).toEqual([0]);
+      expect(usersRows(table)).toEqual(before);
+    });
+
+    it("takeover: 期限を過ぎた予約を引き継ぎ、attempt_id・lease_key・lease_until を自分の値にし、reserved_at は残す", async () => {
+      const { table, userId } = await twoLogins();
+      const reservedAt = new Date(NOW - 600_000).toISOString();
+      seedLease(table, userId, { lease_until: new Date(NOW - 1).toISOString(), reserved_at: reservedAt });
+      expect((await commit(table, buildReservation("takeover", await readUnlink(table, userId), run()))).ok).toBe(true);
+      expect(table.row("users", deleteKey(userId))).toMatchObject({
+        attempt_id: ATTEMPT,
+        lease_key: LEASE_KEY,
+        lease_until: new Date(NOW + LOGIN_DELETE_LEASE_MS).toISOString(),
+        reserved_at: reservedAt,
+        version: 2,
+      });
+    });
+
+    it("takeover: lease_until が今と同じ時刻なら条件が外れる（今より前だけが通る。1 ミリ秒前は通る）", async () => {
+      const { table, userId } = await twoLogins();
+      seedLease(table, userId, { lease_until: NOW_ISO });
+      expect(failedIndexes(await commit(table, buildReservation("takeover", await readUnlink(table, userId), run())))).toEqual([0]);
+      patch(table, deleteKey(userId), { lease_until: new Date(NOW - 1).toISOString() });
+      expect((await commit(table, buildReservation("takeover", await readUnlink(table, userId), run()))).ok).toBe(true);
+    });
+
+    it("takeover: 期限の前なら [0] が外れる", async () => {
+      const { table, userId } = await twoLogins();
+      seedLease(table, userId, { lease_until: new Date(NOW + 1).toISOString() });
+      expect(failedIndexes(await commit(table, buildReservation("takeover", await readUnlink(table, userId), run())))).toEqual([0]);
+    });
+
+    it.each([
+      ["idp", { idp: "google" as const }],
+      ["subject", { subject: "acme-github-2" }],
+      ["cognito_sub", { cognito_sub: "acme-sub-x" }],
+    ])("takeover: 予約の行の %s が自分の値と違うと [0] が外れる", async (_column, over) => {
+      const { table, userId } = await twoLogins();
+      seedLease(table, userId, { lease_until: new Date(NOW - 1).toISOString() });
+      const read = await readUnlink(table, userId);
+      patch(table, deleteKey(userId), over);
+      expect(failedIndexes(await commit(table, buildReservation("takeover", read, run())))).toEqual([0]);
+    });
+
+    it("extend: 自分の attempt_id の予約は期限の前でも lease_until だけを延ばす", async () => {
+      const { table, userId } = await twoLogins();
+      seedLease(table, userId, { attempt_id: ATTEMPT, lease_key: LEASE_KEY, lease_until: new Date(NOW + 1000).toISOString() });
+      const later = NOW + 5000;
+      expect((await commit(table, buildReservation("extend", await readUnlink(table, userId), run({ nowMs: later })))).ok).toBe(true);
+      expect(table.row("users", deleteKey(userId))).toMatchObject({ attempt_id: ATTEMPT, lease_key: LEASE_KEY, lease_until: new Date(later + LOGIN_DELETE_LEASE_MS).toISOString() });
+    });
+
+    it("extend: attempt_id が違うと、冪等キーが同じでも [0] が外れる", async () => {
+      const { table, userId } = await twoLogins();
+      seedLease(table, userId, { attempt_id: OTHER_ATTEMPT, lease_key: LEASE_KEY });
+      expect(failedIndexes(await commit(table, buildReservation("extend", await readUnlink(table, userId), run())))).toEqual([0]);
+    });
+
+    it("[1]: 読んだ後に login_count が 1 になっていると外れる（最後のログインを残す。L2）", async () => {
+      const { table, userId } = await twoLogins();
+      const writes = buildReservation("take", await readUnlink(table, userId), run());
+      patch(table, userKeyOf(userId), { login_count: 1 });
+      expect(failedIndexes(await commit(table, writes))).toEqual([1]);
+      expect(table.row("users", deleteKey(userId))).toBeUndefined();
+    });
+
+    it("[2]: 読んだ後にログインの組の bound_auth_time が変わっていると外れる", async () => {
+      const { table, userId } = await twoLogins();
+      const writes = buildReservation("take", await readUnlink(table, userId), run());
+      patch(table, ghLoginKey(userId), { bound_auth_time: NOW_ISO });
+      expect(failedIndexes(await commit(table, writes))).toEqual([2]);
+    });
+
+    it("[3]: 読んだ後に対応の行が別の利用者のものになっていると外れる", async () => {
+      const { table, userId } = await twoLogins();
+      const writes = buildReservation("take", await readUnlink(table, userId), run());
+      patch(table, bindingKey(GH.cognitoSub), { user_id: "usr_01890a5d-ac96-774b-bcce-000000000002" });
+      expect(failedIndexes(await commit(table, writes))).toEqual([3]);
+    });
+  });
+
+  describe("buildUnlink", () => {
+    async function reserved(): Promise<{ table: FakeTable; userId: Id<"usr"> }> {
+      const { table, userId } = await twoLogins();
+      expect((await commit(table, buildReservation("take", await readUnlink(table, userId), run()))).ok).toBe(true);
+      return { table, userId };
+    }
+
+    it("ログインの組・一意の行・対応の行・予約の行を消し、login_count を 1 引く（条件 14 の行の部分）", async () => {
+      const { table, userId } = await reserved();
+      const read = await readUnlink(table, userId);
+      expect((await commit(table, buildUnlink(read, ATTEMPT))).ok).toBe(true);
+      expect(table.row("users", ghLoginKey(userId))).toBeUndefined();
+      expect(table.row("users", ghSubjectKey)).toBeUndefined();
+      expect(table.row("users", bindingKey(GH.cognitoSub))).toBeUndefined();
+      expect(table.row("users", deleteKey(userId))).toBeUndefined();
+      expect(table.row("users", userKeyOf(userId))).toMatchObject({ login_count: 1, version: read.user.row.version + 1 });
+      // 残すログイン（Google）の行は残る
+      expect(table.row("users", bindingKey("acme-sub-a"))).toBeDefined();
+    });
+
+    it("予約の attempt_id が自分の実行でなければ予約の行の件が外れ、何も消さない", async () => {
+      const { table, userId } = await reserved();
+      const writes = buildUnlink(await readUnlink(table, userId), OTHER_ATTEMPT);
+      const before = usersRows(table);
+      const outcome = await commit(table, writes);
+      expect(outcome.ok).toBe(false);
+      expect(outcome.ok ? [] : outcome.failed.map((f) => writes[f.index]?.key.sk)).toEqual(["LOGIN_DELETE"]);
+      expect(usersRows(table)).toEqual(before);
+    });
+
+    it("外れたときの扱い: ログインの組と一意の行は version_mismatch、対応の行と予約の行は state_mismatch、利用者の行は rebuild", async () => {
+      const { table, userId } = await reserved();
+      const writes = buildUnlink(await readUnlink(table, userId), ATTEMPT);
+      const rules = Object.fromEntries(writes.map((w) => [`${w.key.pk}|${w.key.sk}`, `${w.op}:${w.onConflict}`]));
+      expect(rules).toEqual({
+        [`USER#${userId}|LOGIN#github#${GH.subject}`]: "delete:version_mismatch",
+        [`LOGIN#github#${GH.subject}|LOGIN`]: "delete:version_mismatch",
+        [`COGNITO#${GH.cognitoSub}|COGNITO`]: "delete:state_mismatch",
+        [`USER#${userId}|LOGIN_DELETE`]: "delete:state_mismatch",
+        [`USER#${userId}|USER`]: "put:rebuild",
+      });
+    });
+
+    it("読んだ後に利用者の行が書き換わると、利用者の行の件が rebuild で外れる", async () => {
+      const { table, userId } = await reserved();
+      const writes = buildUnlink(await readUnlink(table, userId), ATTEMPT);
+      const userRow = table.row("users", userKeyOf(userId)) as Record<string, unknown>;
+      patch(table, userKeyOf(userId), { version: (userRow.version as number) + 1 });
+      const outcome = await commit(table, writes);
+      expect(outcome.ok ? [] : outcome.failed.map((f) => f.onConflict)).toEqual(["rebuild"]);
+    });
+  });
+
+  describe("planUnlink（条件 15・16・68）", () => {
+    const plan = async (setup: (table: FakeTable, userId: Id<"usr">) => void = () => {}, it = item(), loginCount = 2) => {
+      const { table, userId } = await twoLogins(loginCount);
+      setup(table, userId);
+      return planUnlink(await readUnlink(table, userId), it, { attemptId: ATTEMPT, nowMs: NOW });
+    };
+
+    it("アイテムの bound_auth_time がログインの組の行と違う（読んだ後に結び直した）→ version_mismatch（条件 16）", async () => {
+      expect(await plan(undefined, item({ boundAuthTime: AUTH_ISO }))).toEqual({ kind: "reject", reason: "version_mismatch" });
+    });
+
+    it("対応の行が無い → state_mismatch（条件 16）", async () => {
+      expect(await plan((t) => t.remove("users", bindingKey(GH.cognitoSub)))).toEqual({ kind: "reject", reason: "state_mismatch" });
+    });
+
+    it("対応の行が別の利用者のもの → state_mismatch（条件 16）", async () => {
+      expect(await plan((t) => patch(t, bindingKey(GH.cognitoSub), { user_id: "usr_01890a5d-ac96-774b-bcce-000000000002" }))).toEqual({ kind: "reject", reason: "state_mismatch" });
+    });
+
+    it("login_count が 1 → last_login で予約を取らない（条件 15・68）", async () => {
+      expect(await plan(undefined, item(), 1)).toEqual({ kind: "reject", reason: "last_login" });
+    });
+
+    it("別のログインの予約がある → 期限の前でも後でも login_delete_in_progress（条件 15）", async () => {
+      for (const leaseUntil of [NOW + 60_000, NOW - 60_000]) {
+        const out = await plan((t, u) => seedLease(t, u, { idp: "google", subject: "acme-google-1", cognito_sub: "acme-sub-a", lease_until: new Date(leaseUntil).toISOString() }));
+        expect(out).toEqual({ kind: "reject", reason: "login_delete_in_progress" });
+      }
+    });
+
+    it("同じログインの予約・期限の前・同じ attempt_id → proceed（extend）", async () => {
+      expect(await plan((t, u) => seedLease(t, u, { attempt_id: ATTEMPT }))).toEqual({ kind: "proceed", lease: "extend" });
+    });
+
+    it("同じログインの予約・期限の前・attempt_id が違い lease_key が同じ冪等キー → unsettled", async () => {
+      expect(await plan((t, u) => seedLease(t, u, { lease_key: LEASE_KEY }))).toEqual({ kind: "unsettled" });
+    });
+
+    it("同じログインの予約・期限の前・attempt_id も lease_key も違う → login_delete_in_progress", async () => {
+      expect(await plan((t, u) => seedLease(t, u))).toEqual({ kind: "reject", reason: "login_delete_in_progress" });
+    });
+
+    it("同じログインの予約・lease_until が今以前（今と同じ時刻を含む）→ proceed（takeover）", async () => {
+      for (const leaseUntil of [NOW, NOW - 1]) {
+        expect(await plan((t, u) => seedLease(t, u, { lease_until: new Date(leaseUntil).toISOString() }))).toEqual({ kind: "proceed", lease: "takeover" });
+      }
+    });
+
+    it("lease_until が今より 1 ミリ秒後なら、まだ期限の前として扱う", async () => {
+      expect(await plan((t, u) => seedLease(t, u, { lease_until: new Date(NOW + 1).toISOString() }))).toEqual({ kind: "reject", reason: "login_delete_in_progress" });
+    });
+
+    it("予約の行が無い → proceed（take）", async () => {
+      expect(await plan()).toEqual({ kind: "proceed", lease: "take" });
+    });
+
+    it("当たる理由が重なると bound_auth_time の違い・対応の行が無い・login_count が 1 の順で最初の理由を返す", async () => {
+      const noBinding = (t: FakeTable) => t.remove("users", bindingKey(GH.cognitoSub));
+      expect(await plan(noBinding, item({ boundAuthTime: AUTH_ISO }), 1)).toEqual({ kind: "reject", reason: "version_mismatch" });
+      expect(await plan(noBinding, item(), 1)).toEqual({ kind: "reject", reason: "state_mismatch" });
+      expect(await plan((t, u) => seedLease(t, u), item(), 1)).toEqual({ kind: "reject", reason: "last_login" });
+    });
+  });
+
+  describe("deleteCognitoUser", () => {
+    const notFound = () => Object.assign(new Error("not found"), { name: "UserNotFoundException" });
+    function cognitoOf(over: Partial<{ user: CognitoAdminUser | null; signOut: () => Promise<void>; remove: () => Promise<void> }> = {}) {
+      const calls: string[] = [];
+      const user: CognitoAdminUser | null = over.user === undefined ? { sub: GH.cognitoSub, identities: [], email: null, emailVerified: false } : over.user;
+      const admin: CognitoAdmin = {
+        getUser: async (username) => {
+          calls.push(`getUser:${username}`);
+          return user;
+        },
+        globalSignOut: async (username) => {
+          calls.push(`globalSignOut:${username}`);
+          await over.signOut?.();
+        },
+        deleteUser: async (username) => {
+          calls.push(`deleteUser:${username}`);
+          await over.remove?.();
+        },
+      };
+      return { admin, calls };
+    }
+
+    it("読んで、サインアウトさせ、消す 3 つをこの順に 1 回ずつ送り deleted を返す", async () => {
+      const { admin, calls } = cognitoOf();
+      expect(await deleteCognitoUser(admin, GH.username, GH.cognitoSub)).toBe("deleted");
+      expect(calls).toEqual([`getUser:${GH.username}`, `globalSignOut:${GH.username}`, `deleteUser:${GH.username}`]);
+    });
+
+    it.each([
+      ["利用者が無い", null],
+      ["別の sub の利用者（作り直された）", { sub: "acme-sub-other", identities: [], email: null, emailVerified: false }],
+    ])("%s → 残る 2 つを呼ばずに absent", async (_name, user) => {
+      const { admin, calls } = cognitoOf({ user });
+      expect(await deleteCognitoUser(admin, GH.username, GH.cognitoSub)).toBe("absent");
+      expect(calls).toEqual([`getUser:${GH.username}`]);
+    });
+
+    it("サインアウトの UserNotFoundException は済みとして削除へ進み、削除の UserNotFoundException も済みとして deleted を返す", async () => {
+      const { admin, calls } = cognitoOf({
+        signOut: async () => {
+          throw notFound();
+        },
+        remove: async () => {
+          throw notFound();
+        },
+      });
+      expect(await deleteCognitoUser(admin, GH.username, GH.cognitoSub)).toBe("deleted");
+      expect(calls).toHaveLength(3);
+    });
+
+    it("サインアウトのほかの失敗は投げ、削除を送らない", async () => {
+      const { admin, calls } = cognitoOf({
+        signOut: async () => {
+          throw Object.assign(new Error("throttled"), { name: "TooManyRequestsException" });
+        },
+      });
+      await expect(deleteCognitoUser(admin, GH.username, GH.cognitoSub)).rejects.toThrow("throttled");
+      expect(calls).toEqual([`getUser:${GH.username}`, `globalSignOut:${GH.username}`]);
+    });
+
+    it("削除のほかの失敗は投げる", async () => {
+      const { admin } = cognitoOf({
+        remove: async () => {
+          throw Object.assign(new Error("internal"), { name: "InternalErrorException" });
+        },
+      });
+      await expect(deleteCognitoUser(admin, GH.username, GH.cognitoSub)).rejects.toThrow("internal");
+    });
   });
 });
