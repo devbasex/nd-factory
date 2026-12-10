@@ -401,7 +401,8 @@ nd ランタイムの要求は、変化が無くても 1 回ごとに操作の�
 | `messagesCreate`（位置） | `offset` < 次に受ける位置 < `offset + length` | 次に受ける位置より前の分を除いて置き、`trimmed` |
 | `messagesCreate`（位置） | `offset + length` ≤ 次に受ける位置 | `duplicate` |
 | `messagesCreate`（位置） | `offset` > 次に受ける位置 | 409 `offset_gap` |
-| `messagesCreate`（位置） | その `file_id` が手元の会話の行に無い | 次に受ける位置を 0 として扱う |
+| `messagesCreate`（位置） | その `file_id` が手元の会話の行に無く、`offset` = 0 | 新しい ID として受け、`stored`。行の ID が 32 個あれば、最後に受けた時刻が最も古い ID を同じ書き込みで落とす |
+| `messagesCreate`（位置） | その `file_id` が手元の会話の行に無く、`offset` > 0 | 行から落とした ID とみなし、409 を返さずに `offset` から受けて `stored`。ID が 32 個あれば同じく最も古い ID を落とす |
 | `messagesCreate`（欠けた範囲） | `gap: true` で、`offset` = 次に受ける位置 | 本文の置き場が空の索引を書き、位置を `offset + length` に進め、`stored` |
 | `messagesCreate`（欠けた範囲） | `gap: true` で、`offset` が次に受ける位置と違う | 本文のある束と同じ位置の照合（`trimmed`・`duplicate`・409） |
 | `requestIntervalOf` | 保存した時刻が今から 30 秒以内 | 2 |
@@ -419,7 +420,7 @@ nd ランタイムの要求は、変化が無くても 1 回ごとに操作の�
 
 | 名前 | 種類 | 保存先 | 既定値 |
 | --- | --- | --- | --- |
-| 手元の会話の行の列 | 型 | `rows/local.ts` の `localSessionRow` | `machine_id`・`session_id`・`role`・`started_at`・`ndf_version`・`next_offsets`（`file_id` から次に受ける位置への写像。最大 32 ファイル）・`next_seq`・`last_chunk_at`・`version`・TTL の列（最後の束かハートビートの遅い方から 30 日） |
+| 手元の会話の行の列 | 型 | `rows/local.ts` の `localSessionRow` | `machine_id`・`session_id`・`role`・`started_at`・`ndf_version`・`next_offsets`（`file_id` から、次に受ける位置と最後に束を受けた時刻への写像。最大 32 個。33 個目を受けたら最後に受けた時刻が最も古い `file_id` を落とす。設計書の決定 12）・`next_seq`・`last_chunk_at`・`version`・TTL の列（最後の束かハートビートの遅い方から 30 日） |
 | 束の索引の行の列 | 型 | `chunkRow` | `machine_id`・`session_id`・`seq`・`file_id`・`offset`・`length`・`read_at`・`received_at`・`body_key`・TTL の列（`received_at` から 30 日）。本文から作った値を持たない |
 | 画面で読んだ時刻の列 | 型 | `readMarkRow` | `user_id`・`read_at`・TTL の列（`read_at` から 1 日）。マシンの行とは別の行にし、マシンの行の条件付き書き込みと競合させない |
 | 消し待ちの印の列 | 型 | `purgeMarkRow` | `machine_id`・`deleted_at`・`purge_pending`（疎な索引 `purge-pending` のパーティションキー） |
@@ -465,7 +466,7 @@ nd ランタイムの要求は、変化が無くても 1 回ごとに操作の�
 | `requestReject`（`packages/core/test/authorize.test.ts`） | プロジェクトの並びが空で印の立つ委任が 2 つの読み出しを呼べる | プロジェクトの並びが 1 件以上ある委任は今のとおり | 操作の表のほかの全操作を表から並べて呼ぶと、どれも 403 か 404 |
 | `touchReadMark`・`requestIntervalOf` | 本人の人のログインの読み出しの後、`requestIntervalOf` が 2 を返す | 読んでから 30 秒ちょうどは 2、31 秒で 15。10 秒以内の 2 回目は書かない | 委任の読み出しでは書かない。書き込みの障害で読み出しの応答が変わらない。読み取りの障害で 15 |
 | `localMessagesListHandler` | 通し番号の順に出る。本文が受けたバイト列と同じ | 50 束ちょうどで `next_cursor` が入る。256 KB ちょうどは `body`、超えると `body_url`。4 MB で切る | 外したマシンは 404 |
-| `messagesCreate` | 束が保存され、次に受ける位置が進む。保存した本文が送ったバイト列と同じ（秘密の形の文字列・ツールの結果を含む見本で） | 同じ束の 2 回目が `duplicate`。重なった束が `trimmed` で、重なりの無い残りだけが置かれる。記録のファイルが変わると 0 から受ける | 「欠けた範囲」の印で本文の無い索引ができ位置が進む。位置が後なら 409 `offset_gap`。長さか SHA-256 の違いで 400。conductor の封筒で 400。索引に本文から作った値が無い |
+| `messagesCreate` | 束が保存され、次に受ける位置が進む。保存した本文が送ったバイト列と同じ（秘密の形の文字列・ツールの結果を含む見本で） | 同じ束の 2 回目が `duplicate`。重なった束が `trimmed` で、重なりの無い残りだけが置かれる。記録のファイルが変わると 0 から受ける。33 個目の ID で最も古い ID が落ち、新しい ID が受けられる。落とした ID の続き（`offset` > 0）が 409 にならずに受けられる | 「欠けた範囲」の印で本文の無い索引ができ位置が進む。位置が後なら 409 `offset_gap`。長さか SHA-256 の違いで 400。conductor の封筒で 400。索引に本文から作った値が無い |
 | `uploadsCreate` | 署名つき URL が大きさと SHA-256 を条件に持つ | — | 1 MB 以下の束では拒む |
 
 ## 定期ジョブ
@@ -571,7 +572,7 @@ nd ランタイムの要求は、変化が無くても 1 回ごとに操作の�
 - 要求の間隔は、サーバーの応答の `request_interval_seconds` に従う（設計書の決定 11）。起動の後にまだ受けていなければ 2 秒、2 秒より短い値と読めない値も 2 秒として扱う。間隔はメモリに持ち、起動のたびに 2 秒から始める
 - 送った位置は、サーバーの応答の `next_offset` で進める。nd ランタイム自身の数えより、サーバーの値を正とする（決定 12）
 - 1 回に読む束の上限は 1 MB にし、それを超える束（1 行が 1 MB を超えるときを含む）は `local_message_uploads.create` と `putUpload` を通す。そのときの束の上限は 64 MB にし、それより大きい 1 行は、その行の終わりまでを 1 つの束にする（中身を切らない）
-- 受け渡しの場所は `NDF_RELAY_EXPORT_DIR` と同じ場所を、`setup` が状態のファイルに書いた値から読む
+- 受け渡しの場所（`sessions/` と `in/` を含む親のディレクトリ。NDF の `NDF_RELAY_EXPORT_DIR` が指す場所と同じ。remote.md の「NDF に足す契約」）は、`setup` が状態のファイルに書いた値から読む
 
 ### 異常系の処理
 
