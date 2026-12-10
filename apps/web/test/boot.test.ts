@@ -227,15 +227,46 @@ describe("サインインの前", () => {
     expect(s.apiCalls).toHaveLength(0);
   });
 
-  it.each([
-    ["/me/logins/return?code=a&state=b", "return:link"],
-    ["/signed-out?code=a&state=b", "return:signout"],
-  ])("%s は URL を保ったまま専用の処理へ渡す", async (path, target) => {
-    const s = setup({ href: `https://app.example.com${path}` });
-    expect(await boot(s.deps)).toEqual({ kind: "returning", target });
+  it("サインアウトの部品の無い /signed-out は、URL を保ったまま専用の処理へ渡す", async () => {
+    const s = setup({ href: "https://app.example.com/signed-out?code=a&state=b" });
+    expect(await boot(s.deps)).toEqual({ kind: "returning", target: "return:signout" });
     expect(s.auth.signinRedirectCallback).not.toHaveBeenCalled();
     expect(s.auth.signinRedirect).not.toHaveBeenCalled();
     expect(s.deps.history.replaceState).not.toHaveBeenCalled();
+  });
+});
+
+// #4 の受け入れ条件 9。連携の戻りは通常のサインインの戻りより先に見て、認可コードを signinRedirectCallback へ渡さない
+describe("ログインをつなぐ戻り", () => {
+  const LINK_RETURN = "https://app.example.com/me/logins/return?code=a&state=b";
+
+  it("キャッシュのサインインで始め、履歴を /me へ置き換えて、検索の値を R14 へ渡す", async () => {
+    await cachedSignin();
+    const s = setup({ href: LINK_RETURN });
+    const state = as(await boot(s.deps), "ready");
+    expect(state.linkReturn).toBe("?code=a&state=b");
+    expect(s.deps.history.replaceState).toHaveBeenCalledWith(null, "", "/me");
+    expect(s.auth.signinRedirectCallback).not.toHaveBeenCalled();
+    expect(opsOf(s.apiCalls)).toEqual(["users.get"]);
+  });
+
+  it("サインインしていなければ、認可コードを履歴から消してサインインの画面を出す", async () => {
+    const s = setup({ href: LINK_RETURN });
+    as(await boot(s.deps), "signin");
+    expect(s.deps.history.replaceState).toHaveBeenCalledWith(null, "", "/me");
+    expect(s.auth.signinRedirectCallback).not.toHaveBeenCalled();
+  });
+
+  it("token を取り直せない間は、読み直して続けられるように URL を保つ", async () => {
+    await cachedSignin();
+    const s = setup({ href: LINK_RETURN, refresh: "network" });
+    as(await boot(s.deps), "restore_unavailable");
+    expect(s.deps.history.replaceState).not.toHaveBeenCalled();
+  });
+
+  it("ほかの起動は、連携の戻りの値を持たない", async () => {
+    await cachedSignin();
+    expect(as(await boot(setup().deps), "ready").linkReturn).toBeUndefined();
   });
 });
 
@@ -253,7 +284,10 @@ describe("サインインの戻り", () => {
     expect(s.apiCalls.map((c) => c.authorization)).toEqual([`Bearer ${token}`, `Bearer ${token}`]);
     expect(s.apiCalls[0]!.body).toEqual([{ idempotency_key: expect.stringMatching(/^[0-9a-f-]{36}$/) }]);
     await expect(s.loginStore.readSession()).resolves.toMatchObject({ userId: SAMPLE_SELF_ID });
-    expect(state.self).toEqual({ kind: "ok", user: { id: SAMPLE_SELF_ID, created_at: SELF["created_at"] } });
+    expect(state.self).toEqual({
+      kind: "ok",
+      user: { id: SAMPLE_SELF_ID, created_at: SELF["created_at"], locale: SELF["locale"], time_zone: SELF["time_zone"] },
+    });
     expect(state.idps).toEqual(["google", "github"]);
     expect(await state.api.session()).toMatchObject({ accessToken: token });
     expect(state.api.opened).toEqual({ userId: "sub-1", fingerprint: await fingerprintOf("jti-new") });

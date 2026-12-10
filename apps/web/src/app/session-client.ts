@@ -6,8 +6,11 @@ import { createLogger } from "@nd-factory/core/log";
 
 export type SessionResult = { kind: "ok"; userId: string } | { kind: "unauthorized" } | { kind: "error"; reason: string };
 
-/** 起動が読んだ自分の利用者 */
-export type SelfResult = { kind: "ok"; user: { id: string; created_at: string } } | { kind: "unauthorized" } | { kind: "error"; reason: string };
+/** 起動が読んだ自分の利用者。locale と time_zone は、画面の言語と時刻帯を決める自分の設定 */
+export type SelfResult =
+  | { kind: "ok"; user: { id: string; created_at: string; locale?: "ja" | "en"; time_zone?: string } }
+  | { kind: "unauthorized" }
+  | { kind: "error"; reason: string };
 
 type Failure = { kind: "unauthorized" } | { kind: "error"; reason: string };
 
@@ -51,7 +54,8 @@ export async function readSelf(apiUrl: string, token: string, fetchFn: typeof fe
     if (!result.ok) return failed("users.get", seen.status, result.reason);
     const first = result.results[0]!;
     if (!first.ok) return failed("users.get", first.status, first.reason);
-    return { kind: "ok", user: { id: first.item.user_id, created_at: first.item.created_at } };
+    const { user_id: id, created_at, locale, time_zone } = first.item;
+    return { kind: "ok", user: { id, created_at, locale, time_zone } };
   } catch {
     return failed("users.get", 0, "network_error");
   }

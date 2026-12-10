@@ -47,12 +47,20 @@ export type BootState =
   | { kind: "signin"; idps: readonly Idp[]; signin: (idp: Idp) => Promise<void>; failed?: boolean }
   // サインアウトか連携の解除の途中のフラグがある、または /signed-out を開いた。利用者のデータを読まずに手順を続ける
   | { kind: "signing_out"; port: SignoutPort; idps: readonly Idp[]; signin: (idp: Idp) => Promise<void> }
-  // 戻り先の処理。return:link の処理は #4 が持つため、URL を保ったまま渡す
+  // 戻り先の処理
   | { kind: "returning"; target: ReturnKind; error?: string; retry?: () => Promise<void> }
   // ログインのキャッシュはあるが、token を取り直せなかった（一時の失敗）。読み直してやり直す
   | { kind: "restore_unavailable" }
-  // relogin は、このタブのキャッシュを消してサインインし直す
-  | { kind: "ready"; self: SelfResult; idps: readonly Idp[]; relogin: (idp?: Idp) => Promise<void>; api: ApiSource; signout?: SignoutPort };
+  // relogin は、このタブのキャッシュを消してサインインし直す。linkReturn はログインをつなぐ戻りの検索の値で、R14 が受ける
+  | {
+      kind: "ready";
+      self: SelfResult;
+      idps: readonly Idp[];
+      relogin: (idp?: Idp) => Promise<void>;
+      api: ApiSource;
+      signout?: SignoutPort;
+      linkReturn?: string;
+    };
 
 /** API の出所。画面の送信の口はここから API の URL と、送るセッションと、画面を開いたセッションを受ける */
 export type ApiSource = {
@@ -157,7 +165,7 @@ export async function boot(deps: BootDeps): Promise<BootState> {
   const url = new URL(deps.location.href);
   const target = matchReturn(url);
   const port = deps.signout?.(config);
-  if (target !== null && target !== "return:signin" && !(target === "return:signout" && port !== undefined)) return { kind: "returning", target };
+  if (target === "return:signout" && port === undefined) return { kind: "returning", target };
 
   const auth = deps.createAuth(config);
   let here = returnPath({ returnTo: `${url.pathname}${url.search}` });
@@ -239,6 +247,17 @@ export async function boot(deps: BootDeps): Promise<BootState> {
     }
     const user = await auth.getUser();
     return user ? ready(user.access_token) : toSignin();
+  }
+
+  // ログインをつなぐ戻り。通常のサインインの戻りより先に見て、認可コードと state は signinRedirectCallback へ渡さない
+  // （連携の state はサーバーが作り、通常のサインインの状態のキャッシュに無い）
+  if (target === "return:link") {
+    const state = await fromCache();
+    // token を取り直せない間は、読み直して続けられるように URL を保つ
+    if (state.kind === "restore_unavailable") return state;
+    // 認可コードを履歴と再読み込みに残さない
+    deps.history.replaceState(null, "", routePath("R14"));
+    return state.kind === "ready" ? { ...state, linkReturn: url.search } : state;
   }
 
   if (target === "return:signin") {

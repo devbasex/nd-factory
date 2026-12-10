@@ -49,6 +49,19 @@ describe("composeApp", () => {
     expect(document.documentElement.dataset["nd"]).toBeUndefined();
   });
 
+  it("本番の mode のつなぐ入口は、画面を開いたセッションの token で login_links.create を送る", async () => {
+    const deps = await composeApp({ window });
+    const fetch = vi
+      .spyOn(window, "fetch")
+      .mockResolvedValue(Response.json([{ ok: false, status: 409, reason: "link_invalid" }]));
+    const link = deps.linkLoginOf!({ baseUrl: "https://api.example.com", session: async () => OPENED_SESSION, opened: OPENED });
+    expect(await link.start("github")).toBe("unavailable");
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(String(url)).toBe("https://api.example.com/v1/login_links/create");
+    expect(new Headers(init?.headers).get("authorization")).toBe("Bearer token-opened");
+    fetch.mockRestore();
+  });
+
   it("本番の mode の送信の口は、画面を開いたセッションの token で大域の fetch へ送る", async () => {
     const deps = await composeApp({ window });
     const fetch = vi.spyOn(window, "fetch").mockResolvedValue(Response.json([{ ok: true, item: { waiting: 1, stopped: 0 } }]));
@@ -237,6 +250,13 @@ describe("signoutPortOf", () => {
     return { port, posted };
   }
   const cached = { getUser: async () => ({ access_token: "token-memory", refresh_token: "refresh-example" }) };
+
+  it("メモリを捨てるときは、このタブのログインをつなぐ流れのキャッシュも消す", async () => {
+    window.sessionStorage.setItem("nd.link", JSON.stringify({ link_id: "link-example", expires_at: 1 }));
+    const { port } = await portWith(cached);
+    port.forgetMemory();
+    expect(window.sessionStorage.getItem("nd.link")).toBeNull();
+  });
 
   it("画面の設定の値の API と Cognito の宛先を使い、メモリの access token を返す", async () => {
     const { port } = await portWith(cached);

@@ -559,10 +559,6 @@
       }
     },
     "me": {
-      "unset": "Not set",
-      "displayName": "Display name",
-      "locale": "Language",
-      "timeZone": "Time zone",
       "failed": "The operation failed. Try again",
       "idps": {
         "google": "Google",
@@ -576,7 +572,10 @@
         "removeBody": "You will no longer be able to sign in with {{idp}}. Remove it?",
         "removeCurrentBody": "Removing {{idp}}, which you are signed in with now, signs you out of this device. Remove it?",
         "removed": "The sign-in method was removed",
-        "unavailable": "This method cannot be removed now"
+        "unavailable": "This method cannot be removed now",
+        "blockedByOther": "Removing the {{idp}} sign-in method stopped partway. Remove that sign-in method again first",
+        "blockedBySame": "Another operation is removing this sign-in method. Wait a few minutes, check the list, and remove it again if it is still there",
+        "blockedDone": "Another operation finished removing a sign-in method. Check your current sign-in methods in the list"
       },
       "link": {
         "action": "Connect {{idp}}",
@@ -588,7 +587,9 @@
         "unavailable": "Sign-in methods cannot be connected now",
         "alreadyLinked": "This account is already connected to another user. Choose another account at the IdP",
         "accountUnidentifiable": "This account does not share an email address, so it cannot be connected. Share the email address at the IdP or choose another account",
-        "linkInvalid": "The connection is no longer valid. Start connecting again"
+        "linkInvalid": "The connection is no longer valid. Start connecting again",
+        "cancelled": "You stopped connecting the account",
+        "refused": "Could not connect the account. Start connecting again"
       },
       "delegations": {
         "title": "Delegations",
@@ -626,6 +627,14 @@
           "7d": "7 days",
           "30d": "30 days"
         }
+      },
+      "profile": {
+        "save": "Save settings",
+        "saved": "Settings saved"
+      },
+      "locales": {
+        "ja": "Japanese",
+        "en": "English"
       }
     },
     "projectSettings": {
@@ -1287,6 +1296,24 @@
       "to": {
         "label": "To",
         "invalid": "Choose the end again"
+      }
+    },
+    "users_update": {
+      "display_name": {
+        "label": "Display name",
+        "tooLong": "The display name is too long",
+        "invalid": "Rewrite the display name"
+      },
+      "locale": {
+        "label": "Language",
+        "required": "Choose a language",
+        "invalid": "Choose the language again"
+      },
+      "time_zone": {
+        "label": "Time zone",
+        "required": "Choose a time zone",
+        "tooLong": "The time zone name is too long",
+        "invalid": "Choose the time zone again"
       }
     }
   },
