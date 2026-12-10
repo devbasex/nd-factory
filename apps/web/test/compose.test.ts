@@ -211,7 +211,7 @@ describe("signoutPortOf", () => {
   const CONFIG = { api_url: "https://api.example.com", authority: "https://acme-test.auth.example.com", client_id: "example-app-client", login_ready: true, idps: ["google" as const] };
   type Auth = SignoutPortDeps["auth"];
 
-  async function portWith(auth: Partial<Record<keyof Auth, unknown>>, o: { db?: boolean; push?: { unsubscribe: () => Promise<boolean> } | null } = {}) {
+  async function portWith(auth: Partial<Record<keyof Auth, unknown>>, o: { db?: boolean; push?: { unsubscribe: () => Promise<boolean> } | null; loginStore?: SignoutPortDeps["loginStore"] } = {}) {
     globalThis.indexedDB = new IDBFactory();
     if (o.db !== false) (await openDeviceDb({ onClosed: () => {} })).close();
     const posted: unknown[] = [];
@@ -229,7 +229,7 @@ describe("signoutPortOf", () => {
       config: CONFIG,
       auth: { getUser: async () => null, signinSilent: async () => null, revokeTokens: async () => {}, ...auth } as unknown as Auth,
       apiFetch: vi.fn(),
-      loginStore: {} as SignoutPortDeps["loginStore"],
+      loginStore: o.loginStore ?? ({} as SignoutPortDeps["loginStore"]),
       connectivity: { online: () => true, subscribe: () => () => {} },
       channel: { postMessage: (message: unknown) => void posted.push(message) },
       log: { info: () => {}, warn: () => {} } as unknown as SignoutPortDeps["log"],
@@ -260,8 +260,26 @@ describe("signoutPortOf", () => {
     expect(await (await silent(new ErrorResponse({ error: "invalid_grant" }))).port.refreshToken()).toEqual({ kind: "gone", invalidGrant: true });
     expect(await (await silent(new ErrorResponse({ error: "invalid_client" }))).port.refreshToken()).toEqual({ kind: "gone", invalidGrant: false });
     expect(await (await silent(new TypeError("network"))).port.refreshToken()).toEqual({ kind: "temporary" });
+    // 本文に error を持つ 5xx と呼びすぎも ErrorResponse になるが、一時の失敗として試し直す
+    expect(await (await silent(new ErrorResponse({ error: "server_error" }))).port.refreshToken()).toEqual({ kind: "temporary" });
+    expect(await (await silent(new ErrorResponse({ error: "temporarily_unavailable" }))).port.refreshToken()).toEqual({ kind: "temporary" });
     const { port } = await portWith({ ...cached, signinSilent: async () => ({ access_token: "token-refreshed" }) });
     expect(await port.refreshToken()).toEqual({ kind: "token", token: "token-refreshed" });
+  });
+
+  it("取り直した token だけを、解除のフラグを外した後にログインのキャッシュへ確定する", async () => {
+    const writeRefreshed = vi.fn(async () => "written" as const);
+    const loginStore = { readFingerprintTag: async () => "tag-example", writeRefreshed } as unknown as SignoutPortDeps["loginStore"];
+    const unused = await portWith(cached, { loginStore });
+    await unused.port.keepRefreshed();
+    expect(writeRefreshed).not.toHaveBeenCalled();
+    const { port } = await portWith({ ...cached, signinSilent: async () => ({ access_token: "token-refreshed" }) }, { loginStore });
+    await port.refreshToken();
+    await port.keepRefreshed();
+    expect(writeRefreshed).toHaveBeenCalledOnce();
+    expect(writeRefreshed).toHaveBeenCalledWith("tag-example");
+    await port.keepRefreshed();
+    expect(writeRefreshed).toHaveBeenCalledOnce();
   });
 
   it("refresh token を Cognito で取り消す。失敗は一時の失敗で、refresh token が無ければ使えない", async () => {

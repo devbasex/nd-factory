@@ -80,6 +80,7 @@ export async function signedInPort(replies: Record<string, Reply[]>, href = `${O
     memoryToken: async () => memory,
     refreshToken: async () => ({ kind: "gone", invalidGrant: false }),
     revokeRefreshToken: async () => "revoked",
+    keepRefreshed: async () => {},
     removePush: async () => {},
     broadcast: () => {},
     forgetMemory: () => {

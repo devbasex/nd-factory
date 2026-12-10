@@ -49,6 +49,8 @@ export type SignoutDeps = {
   memoryToken: () => Promise<string | null>;
   // ログインのキャッシュの refresh token で取り直す。gone は恒久に得られない
   refreshToken: () => Promise<{ kind: "token"; token: string } | { kind: "temporary" } | { kind: "gone"; invalidGrant: boolean }>;
+  // 解除のフラグを外した後、サインインを続けるときに呼ぶ。フラグの間に取り直した同じセッションの token を、通常の送信に引き継ぐ
+  keepRefreshed: () => Promise<void>;
   // ログインのキャッシュの refresh token を Cognito で取り消す。unavailable はキャッシュが無いか読めない
   revokeRefreshToken: () => Promise<"revoked" | "temporary" | "unavailable">;
   // この端末の Web Push の購読を外す。token があれば、サーバーの通知先からも外す
@@ -607,7 +609,7 @@ async function toSignout(
 type Sent = { kind: "unlinked" | "ended" } | { kind: "rejected"; token: string; status: number; reason: string };
 
 // 段が「解除を送った」の間。成功かアイテムの結果が出れば、段を進めるかサインアウトへ移る。
-// first が真なのは、利用者が解除を押したときの最初の送信だけで、ほかはすべて結果の照会（result_only）にする
+// first が真なのは、利用者が解除を押したときの送信だけ。届いた可能性のある応答の後と再開の送信は、すべて結果の照会（result_only）にする
 async function sendUnlink(deps: SignoutDeps, flag: Unlink, first: boolean): Promise<UnlinkResult> {
   const unknown = { unlink_result: "unknown", unlink_reason: null, api_revoke: null } as const;
   const item = (await readPending(deps, "unlink-item", flag.fingerprint)) as UnlinkItem | null;
@@ -619,10 +621,13 @@ async function sendUnlink(deps: SignoutDeps, flag: Unlink, first: boolean): Prom
     check: async () => void (await checkFlag(deps, "unlink", flag.id)),
     attempt: async (token) => {
       const body = resultOnly ? { ...item, result_only: true } : item;
-      resultOnly = true;
       const reply = await call(deps, "logins.delete", body, token);
+      // 認証で拒まれた送信は解除に届いていない。次の token でも、まだ届いていなければ解除そのものを送る
+      if (!reply.ok && reply.status === 401 && reply.reason !== "session_ended") return { kind: "next" };
+      // 届いた可能性のある応答（通信の失敗・5xx・429 など）の後の送り直しは、すべて結果の照会にする
+      resultOnly = true;
       if (reply.ok) return { kind: "done", value: { kind: "unlinked" } };
-      if (reply.status === 401) return reply.reason === "session_ended" ? { kind: "done", value: { kind: "ended" } } : { kind: "next" };
+      if (reply.status === 401) return { kind: "done", value: { kind: "ended" } };
       if (unlinkOutcomeOf(reply).stage === "sent") return { kind: "retry", retryAfterMs: reply.retryAfterMs };
       return { kind: "done", value: { kind: "rejected", token, status: reply.status, reason: reply.reason } };
     },
@@ -677,6 +682,7 @@ async function checkSession(deps: SignoutDeps, flag: Unlink, first?: string): Pr
     await store.remove("signout-proof");
   });
   localStorage.removeItem(UNLINK_FLAG_KEY);
+  await deps.keepRefreshed();
   return { kind: "kept", messages };
 }
 

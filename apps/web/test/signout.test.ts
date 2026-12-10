@@ -120,6 +120,7 @@ async function setup(o: Options = {}) {
     memoryToken: async () => memory,
     refreshToken: async () => ({ kind: "token", token: REFRESHED }),
     revokeRefreshToken: async () => "revoked",
+    keepRefreshed: async () => {},
     removePush: async () => {},
     confirmedDiscards: [],
     broadcast: () => {},
@@ -310,6 +311,21 @@ describe("runUnlinkCurrent", () => {
     const [first, ...rest] = env.sent("logins.delete").map((c) => c.item);
     expect(first).toEqual(ITEM);
     expect(rest).toEqual(Array.from({ length: 5 }, () => ({ ...ITEM, result_only: true })));
+  });
+
+  it("最初の送信が 401 unauthorized で拒まれたら、解除に届いていないので次の token でも解除そのものを送る", async () => {
+    const env = await setup({ replies: { "logins.delete": [requestError("unauthorized"), requestError("unavailable"), UNLINKED] } });
+    await runUnlinkCurrent(env.deps, ITEM);
+    expect(env.sent("logins.delete").map((c) => c.item)).toEqual([ITEM, ITEM, { ...ITEM, result_only: true }]);
+  });
+
+  it("サインインを続けるときは、解除のフラグを外した後に取り直した token を引き継ぐ", async () => {
+    const keepRefreshed = vi.fn(async () => {
+      expect(local.has(UNLINK_FLAG_KEY)).toBe(false);
+    });
+    const env = await setup({ replies: { "logins.delete": [itemError(409, "result_unknown")], "users.get": [selfWith(false)] }, over: { keepRefreshed } });
+    await expect(runUnlinkCurrent(env.deps, ITEM)).resolves.toMatchObject({ kind: "kept" });
+    expect(keepRefreshed).toHaveBeenCalledOnce();
   });
 
   // 理由を持つ（持たない）ことを、最初の送信で受けた場合と照合で受けた場合の両方で確かめる

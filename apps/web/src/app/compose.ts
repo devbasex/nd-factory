@@ -135,6 +135,9 @@ export function senderFor<S extends SenderScene>(scene: S, d: SenderSceneDeps[S]
 export const SIGNOUT_CHANNEL = "nd-signout";
 const SIGNOUT_MESSAGE = "signout";
 
+// token の端点の恒久の拒否（RFC 6749 の 5.2）。ほかの符号は一時の失敗として試し直す
+const PERMANENT_TOKEN_ERRORS = new Set(["invalid_request", "invalid_client", "invalid_grant", "unauthorized_client", "unsupported_grant_type", "invalid_scope"]);
+
 /** サインアウトの手順が使う、認証のクライアントとブラウザーの部品 @internal */
 export type SignoutPortDeps = {
   win: Pick<Window, "indexedDB" | "setTimeout" | "navigator" | "location" | "history" | "sessionStorage">;
@@ -155,6 +158,8 @@ export function signoutPortOf(d: SignoutPortDeps): SignoutPort {
   const dbExists = async () => (await win.indexedDB.databases()).some((db) => db.name === DB_NAME);
   // ログインのキャッシュの refresh token。access token はメモリにだけある
   const cachedUser = async () => ((await dbExists()) ? auth.getUser() : null);
+  // このタブで token を取り直し、まだ確定していない結果があるか
+  let refreshed = false;
   return {
     apiUrl: d.config.api_url,
     authority: d.config.authority,
@@ -170,12 +175,26 @@ export function signoutPortOf(d: SignoutPortDeps): SignoutPort {
       if (!(await cachedUser())?.refresh_token) return { kind: "gone", invalidGrant: false };
       try {
         const user = await auth.signinSilent();
-        return user?.access_token ? { kind: "token", token: user.access_token } : { kind: "temporary" };
+        if (!user?.access_token) return { kind: "temporary" };
+        // 取り直しの結果は、ログインのキャッシュの set でメモリの pending に留まる。存続を確かめたら keepRefreshed で確定する
+        refreshed = true;
+        return { kind: "token", token: user.access_token };
       } catch (error) {
-        // Cognito が答えた拒否は恒久、通信の失敗と 5xx は一時の失敗
-        if (error instanceof ErrorResponse) return { kind: "gone", invalidGrant: error.error === "invalid_grant" };
+        // oidc-client-ts は HTTP の状態によらず、本文に error があれば ErrorResponse を投げる。
+        // 恒久の拒否は、token の端点が 400 で返す要求の誤りの符号だけ。5xx（server_error など）・呼びすぎ・通信の失敗は一時の失敗
+        if (error instanceof ErrorResponse && PERMANENT_TOKEN_ERRORS.has(error.error ?? "")) {
+          return { kind: "gone", invalidGrant: error.error === "invalid_grant" };
+        }
         return { kind: "temporary" };
       }
+    },
+    // 解除のフラグを外した後に呼ぶ。同じセッションの取り直しの結果だけを、ログインのキャッシュと通常の送信の token にする
+    async keepRefreshed() {
+      if (!refreshed) return;
+      refreshed = false;
+      if (!(await dbExists())) return;
+      const tag = await d.loginStore.readFingerprintTag();
+      if (tag === null || (await d.loginStore.writeRefreshed(tag)) !== "written") d.log.warn("取り直した token を引き継げない");
     },
     async revokeRefreshToken() {
       if (!(await cachedUser())?.refresh_token) return "unavailable";
