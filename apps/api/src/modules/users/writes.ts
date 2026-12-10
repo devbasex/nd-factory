@@ -74,14 +74,17 @@ export function buildFirstSignin(login: CognitoLogin, userId: Id<"usr">, nowIso:
   ];
 }
 
-const bindingOf = (login: CognitoLogin, userId: string): Row =>
+// 対応の行を作る値の形。サインインの token（authTime はエポックの秒）か、流れの行の候補（boundAuthTime は UTC の ISO 8601）から作る
+type BindingValue = Pick<CognitoLogin, "cognitoSub" | "username" | "idp" | "subject"> & ({ readonly authTime: number } | { readonly boundAuthTime: string });
+
+const bindingOf = (value: BindingValue, userId: string): Row =>
   rowToCreate(cognitoSubjectCodec, {
-    cognito_sub: login.cognitoSub,
-    cognito_username: login.username,
-    idp: login.idp,
-    subject: login.subject,
+    cognito_sub: value.cognitoSub,
+    cognito_username: value.username,
+    idp: value.idp,
+    subject: value.subject,
     user_id: userId,
-    bound_auth_time: authTimeIso(login.authTime),
+    bound_auth_time: "boundAuthTime" in value ? value.boundAuthTime : authTimeIso(value.authTime),
     version: 1,
   });
 
@@ -188,17 +191,7 @@ export function buildLink(link: Loaded<LoginLinkRow>, user: Loaded<UserRow>, now
       }),
     ),
     create(rowToCreate(loginSubjectCodec, { user_id: userId, idp: candidate_idp, subject: candidate_subject, cognito_sub: candidate_sub, bound_auth_time: candidate_auth_time, version: 1 })),
-    create(
-      rowToCreate(cognitoSubjectCodec, {
-        cognito_sub: candidate_sub,
-        cognito_username: candidate_username,
-        idp: candidate_idp,
-        subject: candidate_subject,
-        user_id: userId,
-        bound_auth_time: candidate_auth_time,
-        version: 1,
-      }),
-    ),
+    create(bindingOf({ cognitoSub: candidate_sub, username: candidate_username, idp: candidate_idp, subject: candidate_subject, boundAuthTime: candidate_auth_time }, userId)),
     replaceRead({ table: "users", codec: userCodec, read: user, next: { ...user.row, login_count: user.row.login_count + 1 }, onConflict: "rebuild" }),
   ];
 }
