@@ -35,6 +35,11 @@
       "ok": false,
       "status": 409,
       "reason": "state_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "last_owner"
     }
   ],
   "byRole": null,
