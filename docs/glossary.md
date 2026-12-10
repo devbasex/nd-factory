@@ -13,4 +13,4 @@
 | 操作の記録（`audit`） | 操作の記録・主体・入口 | 1 | `docs/glossary/audit.md` |
 | プラットフォーム（`platform`） | 画面・状態の保存先・スキーマの正本など、コンテキストをまたいで使う共通の仕組み | 24 | `docs/glossary/platform.md` |
 | オーガナイザー（`organizer`） | AI のオーガナイザー・オーガナイザーのレーン・会話の項目・付属の画面 | 4 | `docs/glossary/organizer.md` |
-| 手元の会話（`local`） | 手元のオーガナイザー・手元の会話・会話の項目・手元の入力・受け渡しの場所・nd ランタイムの会話の役目 | 5 | `docs/glossary/local.md` |
+| 手元の会話（`local`） | 手元のオーガナイザー・手元の会話・会話の項目・手元の入力・共有ディレクトリ・nd ランタイムの会話の役目 | 9 | `docs/glossary/local.md` |

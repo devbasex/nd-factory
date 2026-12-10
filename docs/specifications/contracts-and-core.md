@@ -89,7 +89,7 @@ graph LR
 | 値の形を JSON Schema で表せる zod の機能（正規表現・長さ・列挙・整数）だけで書き、`refine` と `transform` を使わない | zod と生成した JSON Schema の合否を食い違わせない。往復のテストが食い違いを落とす |
 | 時刻帯と言語は正規表現で縛り、時刻帯の名前が実在するかは利用者の設定を書くハンドラーが `Intl.supportedValuesOf("timeZone")` で検査する | `Intl` を呼ぶ `refine` は JSON Schema に出せない。名前の列挙を生成物に持つと、Node の ICU の版の更新のたびに差が出る |
 | 横断の部品はモジュールごとに 1 ファイルにし、`package.json` の `exports` でモジュールごとに出す。全部を出す `index.ts` は置かない | 画面がブラウザーで動かないモジュール（AWS SDK を読む `outbound` など）を import できないようにし、依存の向きの検査をエントリポイントの単位で行えるようにする |
-| MCP の受け口の 5 つの関数（`readMcpCall`・`createMcpHandler`・`createMcpServer`・`serveMcp`・`writeMcpResponse`）と MCP の SDK は #11 が `packages/core/src/dispatch/mcp.ts` に置く | SDK を使う課題より先に依存を入れない。この仕組みは MCP のツールの定義の生成と、`dispatch` を MCP の入口からも呼べる形までを持つ |
+| MCP のエンドポイントの 5 つの関数（`readMcpCall`・`createMcpHandler`・`createMcpServer`・`serveMcp`・`writeMcpResponse`）と MCP の SDK は #11 が `packages/core/src/dispatch/mcp.ts` に置く | SDK を使う課題より先に依存を入れない。この仕組みは MCP のツールの定義の生成と、`dispatch` を MCP の入口からも呼べる形までを持つ |
 | テーブルの仕様はスキーマの正本に置き、テーブルの資源はそのテーブルを最初に書く課題が `ServiceTable` で作る | 使われないテーブルを先に反映しない。部品と仕様が 1 つのため、名前・PITR・残す設定は課題の間で食い違わない |
 | 受ける NDF の契約の組を `data/ndf-contracts.json` の集合で持つ | `ndf-pin.json` は `ndf_ref` の 1 か所に限る決まり（AGENTS.md）がある。1 つの対の定数にすると、2 つの組を並べる移り目に形を変えることになる |
 | 骨組みの `PUT /v1/users` は今の関数のまま残し、中だけを横断の部品へ移す。新しい起点 `api-fn` は反映しない | 操作の表に無いルートを振り分けに持ち込まない。`api-fn` をアプリのスタックへ入れて `PUT /v1/users` を消すのは #4 が `sessions.create` と一緒に行う |
@@ -103,7 +103,7 @@ graph LR
 | 同じ対象の決まり（`sameTarget`）を操作の定義の項目にし、形の決まった書く操作では省けなくする。ID の項目の名前から自動で導かない | 本文の検査は HTTP・MCP・画面のダミーの API の 3 か所からハンドラーより前に呼ばれるため、定義の 1 か所に置けば 3 か所が同じ決まりで拒否する。新しい書く操作の決め忘れはモジュールの読み込みで落ちる。`logins.delete` は ID の項目を持たず、シートは 2 つの ID の組で 1 つの対象を指すため、名前から導いた値は操作の意味と合わない |
 | 作成・読む操作・形の未定の操作は、冪等キーを除いたアイテムの全体で比べる（`"item"`） | 作成は送る時点で対象の行が無く、名前などの一意はハンドラーの条件付きの書き込みでしか決まらない。一意の決まりを本文の検査にも写すと、同じ規則が 2 か所になる |
 | リクエストの中で外へ働きかけるかは、操作の定義の印（`syncOutbound`）で持ち、冪等キーの行に列を足さない | 行の版を上げる 2 回の反映と移行が要らない。外へ働きかけ始めた借りに何を記録するかは、送り直しの扱いと一緒に #94 が決める。代わりに、外へ働きかける操作では働きかける前に止まった借りも、借りの期限の後の中身の違う送り直しを 422 にする |
-| 全部か無かの操作で今回のアイテムが失敗しても、確定済みのアイテム（同じキー・同じ中身の送り直し）には確定した結果を返し、封筒に確定済みを示す項目を足さない | 409 `not_applied` を返すと、呼び出し元が別のキーで作り直し、プロジェクトやリポジトリが 2 重にできうる。失敗を含む全部か無かの応答では、今回のアイテムは 1 つも確定しないため、`ok: true` のアイテムはどれも確定済みだと一意に読める |
+| 全部か無かの操作で今回のアイテムが失敗しても、確定済みのアイテム（同じキー・同じ中身の送り直し）には確定した結果を返し、エンベロープに確定済みを示す項目を足さない | 409 `not_applied` を返すと、呼び出し元が別のキーで作り直し、プロジェクトやリポジトリが 2 重にできうる。失敗を含む全部か無かの応答では、今回のアイテムは 1 つも確定しないため、`ok: true` のアイテムはどれも確定済みだと一意に読める |
 
 行の書き手の決まりの理由は、下の「行の書き手の決まり」の表にまとめた。
 
@@ -116,7 +116,7 @@ graph LR
 - 操作の表からの生成（JSON Schema・OpenAPI・MCP のツールの定義・HTTP のルートの登録・理由のコードの一覧・ダミーデータ・形の未定の一覧）と、生成物の古さの検査
 - データのファイル（再試行の方針・秘密の形・受ける NDF の契約の組・料金プランの既定の行）と NDF の答えの語
 - 画面とテストが操作を呼ぶ口と、ダミーの送信部品
-- 横断の部品（MCP の受け口の 5 つの関数を除く）
+- 横断の部品（MCP のエンドポイントの 5 つの関数を除く）
 - HTTP の振り分けの起点と、骨組みの `PUT /v1/users` の中の移し
 - サービスのテーブルの行の形・10 のテーブルの仕様・3 つの索引、`ServiceTable` と `ApiRoutes` の部品
 - 行の版の読み手と書き手、テーブルの移行と版の数えの関数
@@ -124,7 +124,7 @@ graph LR
 含まない:
 
 - 操作ごとのアイテムの形・ハンドラー・操作ごとの理由のコード（操作の一覧の受け持つ課題）
-- MCP の受け口の関数と MCP の SDK（#11）
+- MCP のエンドポイントの関数と MCP の SDK（#11）
 - `api-fn` をアプリのスタックへ入れること、テーブルとルートの反映（テーブルを最初に書く課題と #4）
 - テーブルの移行と版の数えの Lambda の資源と起こし方（最初にスキーマの版を上げる課題。今の行はどれも版 1 で、移すものが無い）
 - 境界・対応・依存の向き・漏れの検査そのもの（#1。下の「外部連携」）
@@ -143,7 +143,7 @@ graph LR
 | --- | --- |
 | I2（判定の部品） | `authorize` は見えないアイテムを、存在しないときと同じ 404 `not_found` で返し、見えないアイテムでは役割の 403 を返さない。索引の値だけで通さず、対象のプロジェクトの行を強整合で読む |
 | I9 | `dispatch` は状態の書き込み・アイテムの記録の行・冪等キーの済みの行を 1 つの `writeAtomically` で確定する。記録を書けなければ 503 で値を返さない。記録の行は `auditItem` が許した鍵だけを写し、`redact` を通す。記録のテーブルへの置き換えと削除は `writeAtomically` が拒み、テーブルの移行も記録の行を書き直さない |
-| I12 | `readHttpCall` は配列でない本文を 400 `body_not_array` で拒む。`defineOperation` は結果を配列の要素の封筒でない形にした操作を、モジュールの読み込みで落とす |
+| I12 | `readHttpCall` は配列でない本文を 400 `body_not_array` で拒む。`defineOperation` は結果を配列の要素のエンベロープでない形にした操作を、モジュールの読み込みで落とす |
 | I15 | 日時は `utcDateTime`、金額は `money` だけで受ける。時刻帯の無い日時と通貨の無い金額は検証で落ちる |
 | 行の形 | どの行も `schema_version` を持ち、作った後に書き換える行の種類はどれも `version` と行の世代を持つ。記録のテーブルを除くどの行も行の世代を持つ |
 | 書き込み | 行の列の一部だけを書き換える更新（`SET`・`REMOVE`・`ADD`）は作らない。どの書き換えも、読んだ行から作った行全体を書き手の版で置き換える |
@@ -189,7 +189,7 @@ graph LR
 | 12 | `idempotencyKey` | 冪等キーを持つか | 偽 |
 | 13 | `sameTarget` | 同じ対象の決まり。1 つの要求の中の 2 つのアイテムが同じ対象を指すかを見分ける、アイテムの最上位の項目の名前の並び（`readonly [string, ...string[]]`）か、冪等キーを除いたアイテムの全体で比べる `"item"`。既にある行を指す書く操作はその行を指す項目（ID か、`logins.delete` の `idp`・`subject` のような組）を並べ、作成・読む操作・形の未定の操作は `"item"` にする。本文の検査が比べる値は [同じ対象の重なり](#同じ対象の重なり) にある。生成した OpenAPI の各操作は同じ値を `x-same-target` で持つ | 読む操作と形の未定の操作は `"item"`。形の決まった書く操作は既定を持たず必須 |
 | 14 | `onceOnly` | 1 回だけ返す値の、成功の結果の中の場所（`item.token` の形）。冪等キーの 2 回目はこの場所だけを `null` にする | `[]` |
-| 15 | `item`・`result` | zod か `PendingShape`。`result` は `okItem`・`okList` が作る成功の封筒 | — |
+| 15 | `item`・`result` | zod か `PendingShape`。`result` は `okItem`・`okList` が作る成功のエンベロープ | — |
 | 16 | `fields` | 入力欄の項目だけの形。`z.strictObject` か、`z.strictObject` だけの `z.discriminatedUnion`。判別の鍵は、どの枝も `z.literal` か `z.enum` で書く。入力欄どうしの条件（差し戻しのときだけ理由が必須など）は判別つきの union の枝で書く。`item` は `itemWith(fields, <ルートの ID・照合の値・冪等キー>)` で組む | `null` |
 | 17 | `after` | 書いた後に変わる読み出しの並び。1 件は `{ read: <読み出しの操作の名前>, target: "item.<項目>" か "result.item.<項目>", discriminator?: <fields の判別の鍵>, appendedRef?: <足す行の項目の名前> }`。`target` は、`item.<項目>` なら入力アイテムの、`result.item.<項目>` なら成功結果の `item` の項目を指す。`appendedRef` は、一覧の行を変える書き込み（取り下げなど）が足す行で、変えた行の ID を持つ項目の名前で、足す行を置くなら必須。ダミーは `target` の項目の文字列の値を対象の ID にするため、`target` の項目は、入力アイテムか成功結果の `item` のどの枝でも必ずある文字列（数・省ける項目・`null` を受ける項目でない）にする | `[]` |
 | 18 | `targetId` | 単件取得の変更後の見本を ID をキーにした表で定義する場合、`targetId` に取得対象自身の ID の項目名を指定する。生成時に、表の各キーと取得結果の `item` にあるその項目の値を照合する。表を置く場所は `examples.after[<見本名>]` で、見本名は `examples.after` の直下のキー（書き込みの操作の名前か、`<書き込みの操作の名前>.<判別値の形>`。判別値の形は 25 の行）である。ID は `examples.after` の直下ではなく、この表のキーに書く。項目は、アイテムと結果の `item` の両方にあるものを書く。配列で定義した見本はこれを使わず、書き込み側の `after.target` と同名の項目で照合する。`null` なら、両方にある名前が `_id` で終わる項目が 1 つだけのときに、それを使う。所属先の ID（`project_id` など）も両方にある読み出しは 1 つに決まらないので、表の見本を使うならこれを書く。値が形に合わない・項目が無いときの診断は、値を載せず操作の名前と理由だけを出す | `null` |
@@ -215,9 +215,9 @@ graph LR
 - `targetId` を書く操作か一覧の操作が持つ。または、その項目がアイテムか結果の `item` に無い
 - `examples.byRole` が `owner` と `member` の両方を配列で持たない。`examples.byProject` を一覧でない操作が持つ。`examples.after` を書く操作が持つ、またはその鍵の形が違う。`examples.refusals` を読む操作か、対象の ID をアイテムから取る反映先（`item.<項目>`）を持たない操作が持つ、またはその値がその操作のアイテムの失敗の理由（`itemReasonsOf(op)` の `code`）に無い。診断は値の位置だけを出し、鍵と値を載せない
 - `sameTarget` が同じ対象の決まりを外れる（`resolveSameTarget`）。形の決まった書く操作が持たない。並びが空・同じ名前が 2 回ある・名前が英小文字・数字・`_` の形でない・`idempotency_key` を含む。並びの名前がアイテムの形の枝のどれか 1 つにでも無い（アイテムの形の枝は、`z.object` ならその 1 つ、`z.union` か `z.discriminatedUnion` ならその選択肢で、選択肢に `z.object` でないものがあれば並びを照らせないため例外にする）。読む操作か形の未定の操作が並びを持つ。アイテムの形の枝のどれかが照合の値 `version` を持つのに `"item"` を持つ（照合の値だけが違う 2 つのアイテムを通さないため）。診断は操作の名前と違反の種類だけを出し、項目の名前を載せない
-- `result` が成功の封筒の決まりを外れる。決まりは、`ok` を `z.literal(true)` で持つ `z.strictObject` であること、`list` は `ok`・`items`（配列）・`next_cursor`（文字列か `null`）を省けない項目で持つこと、ほかの動詞は `ok`・`item`（オブジェクトか、オブジェクトだけの和）を持つこと、入口 `user` はこのほかのキーを持たないこと、どの封筒も失敗のキー（`status`・`reason`・`fields`）を持たないこと
+- `result` が成功のエンベロープの決まりを外れる。決まりは、`ok` を `z.literal(true)` で持つ `z.strictObject` であること、`list` は `ok`・`items`（配列）・`next_cursor`（文字列か `null`）を省けない項目で持つこと、ほかの動詞は `ok`・`item`（オブジェクトか、オブジェクトだけの和）を持つこと、入口 `user` はこのほかのキーを持たないこと、どのエンベロープも失敗のキー（`status`・`reason`・`fields`）を持たないこと
 
-アイテムの結果の zod は `resultSchemaOf(op)` で、`ok` を判別の鍵にした成功の封筒と失敗の和である。失敗の側は `itemFailure(itemReasonsOf(op))` で、理由ごとに `status` と `reason` を `z.literal` で縛ったオブジェクトを `reason` で判別する和にしたものである。`itemReasonsOf(op)` は、`ITEM_REASONS` のうちその操作に当たるもの（`when` で決まる）に `op.reasons` を続けた配列で、結果の形・`generated/reasons.json`・失敗のダミーはどれもこれから作る。型は `ItemOf<"<操作>">`・`ResultOf<"<操作>">`（`z.infer`）で引く。形の未定の操作に `resultSchemaOf` を呼ぶと投げ、その操作の `ResultOf` は失敗の側だけになる（成功の側の `ResultShapeOf` が `PendingShape` を外して `never` になる）。`ReasonsOf<Op>` は `readonly [ReasonDef, ...ReasonDef[]]` で、`ITEM_REASONS` の 3 つの常に入る理由があるため空にならない。型の上では理由を `ReasonDef` に広げるため、`ResultOf` の失敗の側は `{ ok: false; status; reason: string; fields? }` になり、理由ごとの `status` と `reason` の組は実行時の zod の和が縛る。型引数は、操作ごとの理由をリテラルで残す形へ後で絞っても呼び手の書き方が変わらないように置いている。
+アイテムの結果の zod は `resultSchemaOf(op)` で、`ok` を判別の鍵にした成功のエンベロープと失敗の和である。失敗の側は `itemFailure(itemReasonsOf(op))` で、理由ごとに `status` と `reason` を `z.literal` で縛ったオブジェクトを `reason` で判別する和にしたものである。`itemReasonsOf(op)` は、`ITEM_REASONS` のうちその操作に当たるもの（`when` で決まる）に `op.reasons` を続けた配列で、結果の形・`generated/reasons.json`・失敗のダミーはどれもこれから作る。型は `ItemOf<"<操作>">`・`ResultOf<"<操作>">`（`z.infer`）で引く。形の未定の操作に `resultSchemaOf` を呼ぶと投げ、その操作の `ResultOf` は失敗の側だけになる（成功の側の `ResultShapeOf` が `PendingShape` を外して `never` になる）。`ReasonsOf<Op>` は `readonly [ReasonDef, ...ReasonDef[]]` で、`ITEM_REASONS` の 3 つの常に入る理由があるため空にならない。型の上では理由を `ReasonDef` に広げるため、`ResultOf` の失敗の側は `{ ok: false; status; reason: string; fields? }` になり、理由ごとの `status` と `reason` の組は実行時の zod の和が縛る。型引数は、操作ごとの理由をリテラルで残す形へ後で絞っても呼び手の書き方が変わらないように置いている。
 
 `itemWith(fields, extra)` は、入力欄の形に `extra` の項目を足したアイテムの形を `z.strictObject` で作る。判別つきの union は枝ごとに足して同じ判別の鍵の union にする（zod の `pick`・`extend` は判別つきの union を受けないため、union へは掛けない）。`extra` の鍵が入力欄と重なると投げる。`keepsAccessReason(op, code)` は、`itemReasonsOf(op)` のうちそのコードの理由が `keepsAccess` の印を持つかを返し、操作が持たない理由は偽である。共通の理由では `role_insufficient` が印を持つ。`AFTER_ROWS`（5）は、行を作る書き込みの成功の結果と読み出しの側の書いた後の行の見本の件数で、生成とダミーの両方が読む。
 
@@ -678,7 +678,7 @@ sequenceDiagram
 | 相手 | 向き | 中身 |
 | --- | --- | --- |
 | 画面（#12・#28） | 生成物を読む | `ItemOf`・`ResultOf` の型、`createOperationClient`、`generated/dummy/`、`generated/reasons.json` |
-| MCP の受け口（#11） | 生成物を読む | `generated/mcp-tools.json`。#11 は受け口の 5 つの関数を `packages/core/src/dispatch/mcp.ts` に置き、`dispatch` を呼ぶ |
+| MCP のエンドポイント（#11） | 生成物を読む | `generated/mcp-tools.json`。#11 はエンドポイントの 5 つの関数を `packages/core/src/dispatch/mcp.ts` に置き、`dispatch` を呼ぶ |
 | 検査（#1） | 生成物とデータを読む | 操作の一覧と画面と MCP の対応・ルートの登録の検査（`mcp-tools.json`・`routes.json`・`OPERATIONS` の `features`）、境界の検査（`packages/core` の `exports` と、画面が import してよい `clock`・`ids`・`redact`・`log`）、漏れの検査（`data/secret-shapes.json`）。形の往復のテストは CI の `check` で走り、#1 は必須のチェックに `check` が載っていることを CI の定義のテストで見る。骨組みの `PUT /v1/users` は操作の表に無いため、#4 が消すまで、ルートの登録の検査で #4 の印つきで外す |
 | ランナー（#6） | データを読む | `NDF_CONTRACTS`・`ndfAnswerWord`・`ndfContractUse`（呼び出しの判定と区間の報告の読み取り） |
 | NDF の契約の照合（`npm run ndf-contract`） | 書き出しを読む | 作業の木の `ndfContractUse` を固定の点と先端の契約に照らす。書き出しが無ければ契約を取得せずに `fail: no-contract-use <固定の点>` と終了コード 1 |

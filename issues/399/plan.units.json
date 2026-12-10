@@ -33,7 +33,7 @@
     },
     {
       "id": "T3",
-      "title": "手元のマシンと手元の会話の操作・受け口 machine のルートと封筒・db-local の行の形を形の正本に足す",
+      "title": "手元のマシンと手元の会話の操作・エンドポイント machine のルートとメタデータ・db-local の行の形を形の正本に足す",
       "files": [
         "packages/contracts/src/operation.ts",
         "packages/contracts/src/tables.ts",
@@ -104,7 +104,7 @@
     },
     {
       "id": "T6",
-      "title": "人がマシンを登録し、一覧を読み、外し、配布物を受け取る",
+      "title": "人がマシンを登録し、一覧を読み、登録解除し、配布物を受け取る",
       "files": [
         "apps/api/src/modules/machines/index.ts",
         "apps/api/src/modules/machines/registry.ts",
@@ -122,7 +122,7 @@
     },
     {
       "id": "T7",
-      "title": "登録した人が手元の会話と束を読む",
+      "title": "登録した人が手元の会話とチャンクを読む",
       "files": [
         "apps/api/src/modules/local/index.ts",
         "apps/api/src/modules/local/visibility.ts",
@@ -146,7 +146,7 @@
     },
     {
       "id": "T8",
-      "title": "受け口 machine の要求を照合し、ハートビートを受ける",
+      "title": "エンドポイント machine の要求を照合し、ハートビートを受ける",
       "files": [
         "apps/api/src/modules/machines/machine-auth.ts",
         "apps/api/src/modules/machines/heartbeats.ts",
@@ -169,7 +169,7 @@
     },
     {
       "id": "T9",
-      "title": "nd ランタイムが送った束を、中身を読まずに位置で照合して保存する",
+      "title": "nd ランタイムが送ったチャンクを、中身を読まずに位置で照合して保存する",
       "files": [
         "apps/api/src/modules/local/accept.ts",
         "apps/api/src/modules/local/uploads.ts",
@@ -188,7 +188,7 @@
     },
     {
       "id": "T10",
-      "title": "外したマシンの索引と本文を定期ジョブで消す",
+      "title": "登録を解除したマシンのインデックスと本文を定期ジョブで消す",
       "files": [
         "apps/api/src/entries/scheduled-fn.ts",
         "apps/api/test/scheduled-fn.test.ts"
@@ -201,7 +201,7 @@
     },
     {
       "id": "T11",
-      "title": "nd ランタイムの設置と、記録を読む ACL を与えるコマンドを作る",
+      "title": "nd ランタイムの設置と、会話ログを読む ACL を与えるコマンドを作る",
       "files": [
         "apps/nd-runtime/package.json",
         "apps/nd-runtime/tsconfig.json",
@@ -226,7 +226,7 @@
     },
     {
       "id": "T12",
-      "title": "nd ランタイムの鍵を作り、登録して最初のハートビートを送る",
+      "title": "nd ランタイムのキーを作り、登録して最初のハートビートを送る",
       "files": [
         "apps/nd-runtime/src/main.ts",
         "apps/nd-runtime/src/keys.ts",
@@ -247,7 +247,7 @@
     },
     {
       "id": "T13",
-      "title": "nd ランタイムがオーガナイザーの記録のファイルを読み、中身を読まずに 1 本ずつ送る",
+      "title": "nd ランタイムがオーガナイザーの会話ログを読み、中身を読まずに 1 本ずつ送る",
       "files": [
         "apps/nd-runtime/src/main.ts",
         "apps/nd-runtime/src/run.ts",
@@ -271,7 +271,7 @@
     },
     {
       "id": "T14",
-      "title": "画面の記録の読み手で束を表示の単位へ写す",
+      "title": "画面の会話ログのパーサーでチャンクを表示単位へ写す",
       "files": [
         "apps/web/src/transcript/read-chunk.ts",
         "apps/web/test/transcript.test.ts"
@@ -284,7 +284,7 @@
     },
     {
       "id": "T15",
-      "title": "表 local・本文の S3・受け口 machine の経路・定期ジョブ・配布物をスタックに足す",
+      "title": "表 local・本文の S3・エンドポイント machine の経路・定期ジョブ・配布物をスタックに足す",
       "files": [
         "infra/lib/api-routes.ts",
         "infra/lib/app-stack.ts",
@@ -333,7 +333,7 @@
     },
     {
       "id": "T17",
-      "title": "R11 でマシンを登録して外し、R2 に本人のマシンとオーガナイザーの行を出す",
+      "title": "R11 でマシンを登録して登録解除し、R2 に本人のマシンとオーガナイザーの行を出す",
       "files": [
         "apps/web/src/screens/execution.tsx",
         "apps/web/src/screens/organizers.tsx",
@@ -354,7 +354,7 @@
     },
     {
       "id": "T18",
-      "title": "NDF の版を上げ、役割と場所の知らせの契約を照合に足す",
+      "title": "NDF の版を上げ、役割とセッションファイルの契約を照合に足す",
       "files": [
         "ndf-pin.json",
         "packages/contracts/data/ndf-contract-use.json",
@@ -415,7 +415,7 @@
       ]
     },
     {
-      "name": "マシンの登録と外す",
+      "name": "マシンの登録と登録解除",
       "tasks": [
         "T6"
       ],
@@ -438,16 +438,16 @@
         },
         {
           "unit": "範囲が空の委任",
-          "reason": "I30 の判定が、認証が主体に写す委任の印を読む"
+          "reason": "I30 の判定が、認証が主体に写す委任のフラグを読む"
         },
         {
-          "unit": "マシンの登録と外す",
+          "unit": "マシンの登録と登録解除",
           "reason": "同じ api-fn.ts を触り、マシンの行の registered_by を読む"
         }
       ]
     },
     {
-      "name": "受け口 machine の照合",
+      "name": "エンドポイント machine の照合",
       "tasks": [
         "T8"
       ],
@@ -463,13 +463,13 @@
       ]
     },
     {
-      "name": "束の受け取り",
+      "name": "チャンクの受け取り",
       "tasks": [
         "T9"
       ],
       "after": [
         {
-          "unit": "受け口 machine の照合",
+          "unit": "エンドポイント machine の照合",
           "reason": "照合の結果 MachineAuthOk を受け、同じ local/index.ts と local/rows.ts を触る"
         }
       ]
@@ -482,7 +482,7 @@
       "after": [
         {
           "unit": "形の正本",
-          "reason": "表 local の索引 purge-pending と行のキーを使う"
+          "reason": "表 local のインデックス purge-pending と行のキーを使う"
         }
       ]
     },
@@ -531,7 +531,7 @@
       ]
     },
     {
-      "name": "記録の読み手",
+      "name": "会話ログのパーサー",
       "tasks": [
         "T14"
       ],
@@ -545,15 +545,15 @@
       "after": [
         {
           "unit": "形の正本",
-          "reason": "表 local の定義と受け口 machine の経路の生成物を読む"
+          "reason": "表 local の定義とエンドポイント machine の経路の生成物を読む"
         },
         {
           "unit": "定期ジョブ",
-          "reason": "定期ジョブの関数の起点を束ねる"
+          "reason": "定期ジョブの関数の起点をバンドルする"
         },
         {
           "unit": "nd ランタイムの設置",
-          "reason": "build:web の前段で apps/nd-runtime の束ねのスクリプトを呼ぶ"
+          "reason": "build:web の前段で apps/nd-runtime のバンドルのスクリプトを呼ぶ"
         }
       ]
     },
@@ -568,8 +568,8 @@
           "reason": "ルートごとの操作の生成物が手元の会話の操作の行を読む"
         },
         {
-          "unit": "記録の読み手",
-          "reason": "R17 が束を toDisplayUnits で写す"
+          "unit": "会話ログのパーサー",
+          "reason": "R17 がチャンクを toDisplayUnits で写す"
         }
       ]
     },
@@ -593,7 +593,7 @@
       "after": [
         {
           "unit": "nd ランタイムの送り出し",
-          "reason": "偽の sessions/ をリリースの形に合わせて直し、役割と場所の知らせの契約を照合に足す"
+          "reason": "偽の sessions/ をリリースの形に合わせて直し、役割とセッションファイルの契約を照合に足す"
         }
       ]
     }

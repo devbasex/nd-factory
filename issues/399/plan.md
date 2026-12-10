@@ -10,47 +10,47 @@
 
 ## 修正対象
 
-詳細設計書の「モジュールマップ」の表と、構成要素ごとの関数の仕様から引き写す。関数ごとのシグネチャと責務は詳細設計書の表が正である。2026-12-10 の持ち主の指摘で、前の版のブリッジ（`apps/bridge/`・受け口 `bridge`・`local_machines.*`・文の伏せ字）をやめ、nd ランタイムの最小の範囲（`apps/nd-runtime/`）・今ある受け口 `machine`・`machines.*`・加工しない保存に置き換えた（設計書の「前の版からの直し」）。
+詳細設計書の「モジュールマップ」の表と、構成要素ごとの関数の仕様から引き写す。関数ごとのシグネチャと責務は詳細設計書の表が正である。2026-12-10 の持ち主の指摘で、前の版のブリッジ（`apps/bridge/`・エンドポイント `bridge`・`local_machines.*`・文の伏せ字）をやめ、nd ランタイムの最小の範囲（`apps/nd-runtime/`）・今あるエンドポイント `machine`・`machines.*`・加工しない保存に置き換えた（設計書の「前の版からの直し」）。
 
 | ファイル | 変える中身 |
 | --- | --- |
-| `packages/contracts/src/tables.ts` | 表 `local` と疎な索引 `purge-pending` を足す |
-| `packages/contracts/src/rows/local.ts`（新設） | `db-local` の行の形と、キーの関数 `localSessionKey`・`chunkKey`・`purgeMarkKey`・`readMarkKey`（画面で読んだ時刻）。行は封筒の値だけを持ち、本文から作った値を持たない |
+| `packages/contracts/src/tables.ts` | 表 `local` とスパースインデックス `purge-pending` を足す |
+| `packages/contracts/src/rows/local.ts`（新設） | `db-local` の行の形と、キーの関数 `localSessionKey`・`chunkKey`・`purgeMarkKey`・`readMarkKey`（画面で読んだ時刻）。行はメタデータの値だけを持ち、本文から作った値を持たない |
 | `packages/contracts/src/rows/teams.ts` | マシンの行に `registered_by` と machine.md の列を足し、版を 2 に上げる |
-| `packages/contracts/src/rows/users.ts`・`packages/contracts/src/operations/delegations.ts` | 委任の行と発行の入力欄に印 `scope_local_machines` を足し、範囲の並びの `.min(1)` を印のあるときだけ外す |
+| `packages/contracts/src/rows/users.ts`・`packages/contracts/src/operations/delegations.ts` | 委任の行と発行の入力欄にフラグ `scope_local_machines` を足し、範囲の並びの `.min(1)` をフラグのあるときだけ外す |
 | `packages/contracts/src/operations/local.ts`（新設） | `local_sessions.list`・`local_messages.list`・`machine_downloads.list` と `LOCAL_READ_OPERATIONS` |
 | `packages/contracts/src/operations/machines.ts` | `machines.create` の入力と結果を決め、`list` の行に `registered_by_me` を足す |
-| `packages/contracts/src/operations/machine-endpoint.ts` | 受け口 `machine` のルートを 3 つにし（ハートビート・`local_messages`・`local_message_uploads`）、要求と応答と封筒の形を持つ |
-| `packages/contracts/src/operations/index.ts`・`packages/contracts/src/operation.ts` | 操作の表に行を足す（受け口の型は今のまま） |
-| `packages/contracts/data/ndf-contract-use.json` | nd ランタイムが頼る NDF の契約（役割の印と場所の知らせ）を足す |
+| `packages/contracts/src/operations/machine-endpoint.ts` | エンドポイント `machine` のルートを 3 つにし（ハートビート・`local_messages`・`local_message_uploads`）、要求と応答とメタデータの形を持つ |
+| `packages/contracts/src/operations/index.ts`・`packages/contracts/src/operation.ts` | 操作の表に行を足す（エンドポイントの型は今のまま） |
+| `packages/contracts/data/ndf-contract-use.json` | nd ランタイムが頼る NDF の契約（役割のフラグとセッションファイル）を足す |
 | `packages/contracts/generated/` の `openapi.json`・`operations.schema.json`・`mcp-tools.json`・`reasons.json`・`routes.json`・`input-fields.md`・`dummy/` の手元のマシン・手元の会話・委任の分 | `npm run generate` で作り直す（手で直さない） |
 | `packages/core/src/auth/dpop.ts`（新設）・`packages/core/package.json` | `createDpopProof`・`verifyDpopRequest`・`bodyDigest`。依存に jose を足す |
-| `packages/core/src/auth/authenticate.ts`・`packages/core/src/authorize.ts` | 委任の主体の範囲に印を写す。`requestReject` が範囲の空の委任を 2 つの読み出しの外で拒む |
+| `packages/core/src/auth/authenticate.ts`・`packages/core/src/authorize.ts` | 委任の主体の範囲にフラグを写す。`requestReject` が範囲の空の委任を 2 つの読み出しの外で拒む |
 | `packages/core/src/audit.ts`・`packages/core/src/db.ts` | 入口の型に `machine` があることを確かめ（無ければ足す）、表の用途に `local` を足す |
-| `apps/api/src/modules/machines/`（新設）の `index.ts`・`registry.ts`・`machine-auth.ts`・`heartbeats.ts`・`rows.ts` | 手元のマシンのモジュール（4 操作・受け口 `machine` の照合・ハートビート） |
-| `apps/api/src/modules/local/`（新設）の `index.ts`・`visibility.ts`・`reads.ts`・`accept.ts`・`uploads.ts`・`rows.ts` | 手元の会話のモジュール（2 操作・I30 の判定・束の受け取り・大きい束の置き場・行と本文の読み書き）。本文の中身を読まない |
+| `apps/api/src/modules/machines/`（新設）の `index.ts`・`registry.ts`・`machine-auth.ts`・`heartbeats.ts`・`rows.ts` | 手元のマシンのモジュール（4 操作・エンドポイント `machine` の照合・ハートビート） |
+| `apps/api/src/modules/local/`（新設）の `index.ts`・`visibility.ts`・`reads.ts`・`accept.ts`・`uploads.ts`・`rows.ts` | 手元の会話のモジュール（2 操作・I30 の判定・チャンクの受け取り・大きいチャンクのアップロード先・行と本文の読み書き）。本文の中身を読まない |
 | `apps/api/src/entries/api-fn.ts` | `/v1/machine/` の経路を `createMachineHandler` へ渡し、ハンドラーの表と認可の読み手をつなぐ |
-| `apps/api/src/entries/scheduled-fn.ts`（新設） | 定期ジョブの起点と、外したマシンの索引と本文を消す仕事 |
+| `apps/api/src/entries/scheduled-fn.ts`（新設） | 定期ジョブの起点と、登録を解除したマシンのインデックスと本文を削除処理 |
 | `apps/api/package.json` | S3 のクライアントと署名つき URL の部品が無ければ足す |
-| `apps/nd-runtime/`（新設）の `src/main.ts`・`src/setup.ts`・`src/grant.ts`・`src/state.ts`・`src/keys.ts`・`src/register.ts`・`src/run.ts`・`src/client.ts`・`src/sessions.ts`・`src/tail.ts`・`scripts/bundle.ts` | nd ランタイムの最小の範囲（`setup`・`grant`・`init`・`register`・`run`）と、`nd-runtime.mjs` への束ね |
-| `apps/web/src/transcript/read-chunk.ts`（新設） | 記録の形を読むただ 1 か所（`splitLines`・`toDisplayUnits`） |
+| `apps/nd-runtime/`（新設）の `src/main.ts`・`src/setup.ts`・`src/grant.ts`・`src/state.ts`・`src/keys.ts`・`src/register.ts`・`src/run.ts`・`src/client.ts`・`src/sessions.ts`・`src/tail.ts`・`scripts/bundle.ts` | nd ランタイムの最小の範囲（`setup`・`grant`・`init`・`register`・`run`）と、`nd-runtime.mjs` へのバンドル |
+| `apps/web/src/transcript/read-chunk.ts`（新設） | 会話ログの形式を読むただ 1 か所（`splitLines`・`toDisplayUnits`） |
 | `apps/web/scripts/build-route-operations.ts`・`apps/web/src/routes/route-table.ts`・`apps/web/src/routes/route-operations.generated.ts`・`apps/web/src/routes/router.tsx` | ルート R17 を足し、ルートの本数を 17 にする |
 | `apps/web/src/screens/conversation.tsx` | 会話の流れを `ConversationFlow` として入力欄から切り離す |
 | `apps/web/src/screens/local-session.tsx`（新設） | R17 の `LocalSession` と `useForegroundPolling` |
 | `apps/web/src/screens/execution.tsx`・`apps/web/src/screens/organizers.tsx` | R11 の手元のマシンの一覧を本物の操作へつなぎ `RegisterMachineDialog` を足す。R2 の `LocalMachinesSection` |
 | `apps/web/src/app/compose.ts`・`apps/web/src/offline/snapshot-kinds.ts`・`apps/web/src/i18n/ja.json`・`apps/web/src/i18n/en.json` | 配線・写しの種類 2 つ・文言 |
-| `infra/lib/api-routes.ts`・`infra/lib/naming.ts`・`infra/lib/app-stack.ts` | 受け口 `machine` の経路を JWT の認可なしで作る、配布物の名前 `ndRuntimeDownloadName`、表・本文の S3（`addLocalTranscripts`）・定期ジョブ（`addLocalPurgeSchedule`）・配布物（`addNdRuntimeDownload`） |
-| `package.json` | `build:web` の前に nd ランタイムを束ねる |
-| `ndf-pin.json` | `ndf relay run --role organizer` と場所の知らせが入った NDF の版へ上げる |
+| `infra/lib/api-routes.ts`・`infra/lib/naming.ts`・`infra/lib/app-stack.ts` | エンドポイント `machine` の経路を JWT の認可なしで作る、配布物の名前 `ndRuntimeDownloadName`、表・本文の S3（`addLocalTranscripts`）・定期ジョブ（`addLocalPurgeSchedule`）・配布物（`addNdRuntimeDownload`） |
+| `package.json` | `build:web` の前に nd ランタイムをバンドルする |
+| `ndf-pin.json` | `ndf relay run --role organizer` とセッションファイルが入った NDF の版へ上げる |
 | `docs/design/` の `overview.md`・`api.md`・`data.md`・`screens.md`・`detail.md`・`remote.md` | remote.md の API の操作・データ・画面・不変条件を全体の文書へ移す（remote.md の決定 213） |
-| `docs/operations/nd-runtime-setup.md`（新設） | nd ランタイムの設置・ACL を与える・外す・登録の手順と、OS ごとの対処 |
+| `docs/operations/nd-runtime-setup.md`（新設） | nd ランタイムの設置・ACL を与える・登録解除・登録の手順と、OS ごとの対処 |
 | テスト | `packages/contracts/test/local-operations.test.ts`（新設）、`packages/core/test/` の `dpop.test.ts`（新設）・`authorize.test.ts`、`apps/api/test/modules/machines.test.ts`（新設）・`apps/api/test/modules/local.test.ts`（新設）・`apps/api/test/scheduled-fn.test.ts`（新設）、`apps/nd-runtime/test/`（新設）、`apps/web/test/transcript.test.ts`（新設）・`apps/web/test/route-table.test.ts`・`apps/web/test/execution-screen.test.tsx`、`apps/web/e2e/routes.spec.ts`・`apps/web/e2e/local-machines.spec.ts`（新設）、`infra/test/` の `api-routes.test.ts`・`app-stack.test.ts`・`scheduled.test.ts`（新設） |
 
-`apps/web/test/execution-screen.test.tsx` と `apps/nd-runtime/test/` の個々のファイル名（`setup.test.ts`・`grant.test.ts`・`state.test.ts`・`register.test.ts`・`client.test.ts`・`run.test.ts`・`sessions.test.ts`・`tail.test.ts`・偽の受け渡しの場所と記録のファイルを作る `fixtures/sessions.ts`）は、詳細設計書の表に無い。前者は R11 の単体テストの置き場（今無ければ新設）で、後者は詳細設計書の「`apps/nd-runtime/test/` に置く」を具体的なファイルに割ったものである。
+`apps/web/test/execution-screen.test.tsx` と `apps/nd-runtime/test/` の個々のファイル名（`setup.test.ts`・`grant.test.ts`・`state.test.ts`・`register.test.ts`・`client.test.ts`・`run.test.ts`・`sessions.test.ts`・`tail.test.ts`・偽の共有ディレクトリと会話ログを作る `fixtures/sessions.ts`）は、詳細設計書の表に無い。前者は R11 の単体テストの置き場所（今無ければ新設）で、後者は詳細設計書の「`apps/nd-runtime/test/` に置く」を具体的なファイルに割ったものである。
 
 ## タスク分解
 
-分け方と順番の理由: 種類が機能追加なので、最初に今の振る舞いを縛る退行テストを置く（Task 1）。この課題が今の判定を変えるのは、委任の範囲の判定（範囲が空の委任を拒む）の 1 か所なので、その今の振る舞いを縛る。全体の設計の文書へ移す作業（Task 2）は、remote.md の決定 213 が「実装の最初の作業」としているので早く置く。コードは依存の向きで並べる。まず形の正本と横断の部品（Task 3〜5）を作り、それを使う API のモジュール（Task 6〜10）・nd ランタイム（Task 11〜13）・画面の記録の読み手（Task 14）・スタック（Task 15）・画面（Task 16〜17）を、受け入れ条件を 1 つずつ満たす機能の単位で足す。API のモジュールは「人が登録する → 登録した人が読む → nd ランタイムが認証される → nd ランタイムが送った束を受け取る」の順にし、各タスクの終わりで、偽の表の上で場面が 1 つ通るようにする。NDF の版を上げるタスク（Task 18）は、`ndf relay run --role organizer` と場所の知らせが入った NDF のリリースを待つので最後に置く。それより前のタスクは、偽の受け渡しの場所と偽の記録のファイルで進められる（設計書の「影響と危険」の 2 行目）。
+分け方と順番の理由: 種類が機能追加なので、最初に今の振る舞いを縛る退行テストを置く（Task 1）。この課題が今の判定を変えるのは、委任の範囲の判定（範囲が空の委任を拒む）の 1 か所なので、その今の振る舞いを縛る。全体の設計の文書へ移す作業（Task 2）は、remote.md の決定 213 が「実装の最初の作業」としているので早く置く。コードは依存の向きで並べる。まず形の正本と横断の部品（Task 3〜5）を作り、それを使う API のモジュール（Task 6〜10）・nd ランタイム（Task 11〜13）・画面の会話ログのパーサー（Task 14）・スタック（Task 15）・画面（Task 16〜17）を、受け入れ条件を 1 つずつ満たす機能の単位で足す。API のモジュールは「人が登録する → 登録した人が読む → nd ランタイムが認証される → nd ランタイムが送ったチャンクを受け取る」の順にし、各タスクの終わりで、偽の表の上で場面が 1 つ通るようにする。NDF の版を上げるタスク（Task 18）は、`ndf relay run --role organizer` とセッションファイルが入った NDF のリリースを待つので最後に置く。それより前のタスクは、偽の共有ディレクトリと偽の会話ログで進められる（設計書の「影響と危険」の 2 行目）。
 
 ### Task 1: 今の委任の判定を退行テストで縛る
 
@@ -66,12 +66,12 @@
 - **満たす受け入れ条件:** 無し（設計の文書の整理。受け入れ条件の振る舞いは変えない）
 - **進め方:** テスト駆動を適用しない（文書だけ）。移した後に、remote.md の「移した後も残る節」の並びと、全体の文書の表の末尾の行を読み合わせ、`npm run check` の参照の検査を通す
 
-### Task 3: 手元のマシンと手元の会話の操作・受け口 machine のルートと封筒・db-local の行の形を形の正本に足す
+### Task 3: 手元のマシンと手元の会話の操作・エンドポイント machine のルートとメタデータ・db-local の行の形を形の正本に足す
 
 - **対象ファイル:** `packages/contracts/src/operation.ts`、`packages/contracts/src/tables.ts`、`packages/contracts/src/rows/local.ts`、`packages/contracts/src/rows/teams.ts`、`packages/contracts/src/operations/local.ts`、`packages/contracts/src/operations/machines.ts`、`packages/contracts/src/operations/machine-endpoint.ts`、`packages/contracts/src/operations/index.ts`、`packages/contracts/test/local-operations.test.ts`、`packages/core/src/db.ts`、`packages/core/src/audit.ts`、`packages/contracts/generated/` の作り直す分
 - **変更内容:** 詳細設計書の「形の正本」の節のとおりに足す。`core` の `db.ts` と `audit.ts` は、表の用途の並びと入口の型が `contracts` と別に持っているので、同じ変更で `local` を足し、入口 `machine` があることを確かめる。生成物は `npm run generate` で作り直す
 - **満たす受け入れ条件:** 無し（後のタスクが使う形。399:1〜8 の土台）
-- **進め方:** 先に `local-operations.test.ts` に、足した行の経路・見本の形・`machines.create`・`delete` の `human_only`・`chunkRequest` の本文と `upload_id` の片方だけ・1 MB の境・受け口 `machine` の 3 つの応答の形が `request_interval_seconds` を持つこと・「欠けた範囲」の印（`gap: true`）が本文と `upload_id` を持たないことと、キーの関数のテストを書いて落とす → 形を足して通す → `npm run generate` で生成物を作り直し、`npm run generate:check` が差を出さないことを確かめる → 整理
+- **進め方:** 先に `local-operations.test.ts` に、足した行の経路・見本の形・`machines.create`・`delete` の `human_only`・`chunkRequest` の本文と `upload_id` の片方だけ・1 MB の境・エンドポイント `machine` の 3 つの応答の形が `request_interval_seconds` を持つこと・「欠落範囲」のマーカー（`gap: true`）が本文と `upload_id` を持たないことと、キーの関数のテストを書いて落とす → 形を足して通す → `npm run generate` で生成物を作り直し、`npm run generate:check` が差を出さないことを確かめる → 整理
 
 ### Task 4: DPoP の proof を作り、要求を判定の表の順に照合する
 
@@ -83,104 +83,104 @@
 ### Task 5: 範囲が空の委任を手元の会話の 2 つの読み出しの外で拒む
 
 - **対象ファイル:** `packages/contracts/src/rows/users.ts`、`packages/contracts/src/operations/delegations.ts`、`packages/core/src/auth/authenticate.ts`、`packages/core/src/authorize.ts`、`packages/core/test/authorize.test.ts`、`packages/contracts/generated/` の委任の分
-- **変更内容:** 委任の行と発行の入力欄に印を足し、範囲の並びの `.min(1)` を印のあるときだけ外す。認証が主体に印を写す。`requestReject` が、範囲の並びが空の委任を `LOCAL_READ_OPERATIONS` の外で 403 `scope_insufficient` にする（設計書の決定 6）
+- **変更内容:** 委任の行と発行の入力欄にフラグを足し、範囲の並びの `.min(1)` をフラグのあるときだけ外す。認証が主体にフラグを写す。`requestReject` が、範囲の並びが空の委任を `LOCAL_READ_OPERATIONS` の外で 403 `scope_insufficient` にする（設計書の決定 6）
 - **満たす受け入れ条件:** 399:5
-- **進め方:** 先に、範囲が空で印の立つ委任が 2 つの読み出しを呼べることと、操作の表のほかの全操作を表から機械で並べて呼ぶとどれも 403 か 404 になることのテストを書いて落とす → 判定を足して通す → Task 1 の退行テストが通り続けることを確かめる → 整理
+- **進め方:** 先に、範囲が空でフラグの立つ委任が 2 つの読み出しを呼べることと、操作の表のほかの全操作を表から機械で並べて呼ぶとどれも 403 か 404 になることのテストを書いて落とす → 判定を足して通す → Task 1 の退行テストが通り続けることを確かめる → 整理
 
-### Task 6: 人がマシンを登録し、一覧を読み、外し、配布物を受け取る
+### Task 6: 人がマシンを登録し、一覧を読み、登録解除し、配布物を受け取る
 
 - **対象ファイル:** `apps/api/src/modules/machines/index.ts`、`apps/api/src/modules/machines/registry.ts`、`apps/api/src/modules/machines/rows.ts`、`apps/api/src/entries/api-fn.ts`、`apps/api/test/modules/machines.test.ts`
-- **変更内容:** `createMachineHandlers`・`machinesCreateHandler`・`machinesListHandler`・`machinesDeleteHandler`・`machineDownloadsListHandler`・`readMachine`・`buildRegister`・`buildRetire` を足し、`defaultApiDeps` にハンドラーの表をつなぐ。外すときは `db-local` の消し待ちの印を同じトランザクションで作る
+- **変更内容:** `createMachineHandlers`・`machinesCreateHandler`・`machinesListHandler`・`machinesDeleteHandler`・`machineDownloadsListHandler`・`readMachine`・`buildRegister`・`buildRetire` を足し、`defaultApiDeps` にハンドラーの表をつなぐ。登録を解除するときは `db-local` の削除待ちのフラグを同じトランザクションで作る
 - **満たす受け入れ条件:** 399:1
-- **進め方:** 先に、人の登録で登録待ちの行ができ `registered_by` が呼んだ人で token が `machineToken` に合うこと・冪等の鍵の 2 回目は token が `null`・委任からの `create` が 403・`registered_by_me` が登録した人だけで真・状態の 180 秒の境・外した後に印が立ち 2 回目は 404・配布物の値が無ければ空の一覧、のテストを `apps/api/test/fake-store.ts` の偽の表の上で書いて落とす → 実装して通す → 整理
+- **進め方:** 先に、人の登録で登録待ちの行ができ `registered_by` が呼んだ人で token が `machineToken` に合うこと・冪等のキーの 2 回目は token が `null`・委任からの `create` が 403・`registered_by_me` が登録した人だけで真・状態の 180 秒の境・登録を解除した後にフラグが立ち 2 回目は 404・配布物の値が無ければ空の一覧、のテストを `apps/api/test/fake-store.ts` の偽の表の上で書いて落とす → 実装して通す → 整理
 
-### Task 7: 登録した人が手元の会話と束を読む
+### Task 7: 登録した人が手元の会話とチャンクを読む
 
 - **対象ファイル:** `apps/api/src/modules/local/index.ts`、`apps/api/src/modules/local/visibility.ts`、`apps/api/src/modules/local/reads.ts`、`apps/api/src/modules/local/rows.ts`、`apps/api/src/entries/api-fn.ts`、`apps/api/test/modules/local.test.ts`、`apps/api/package.json`、`package-lock.json`
 - **変更内容:** `createLocalHandlers`・`localTargetOf`・`localReadAllowed`・`localSessionsListHandler`・`localMessagesListHandler`・`bodyOf`・`touchReadMark`・`requestIntervalOf`・`readSession` を足し、ハンドラーの表と認可の読み手（`projectOfTarget`）をつなぐ。S3 の署名つき URL の部品が依存に無ければ足す
 - **満たす受け入れ条件:** 399:4、399:5
-- **進め方:** 先に、通し番号の順に出て本文が保存したバイト列と同じこと・50 束ちょうどで `next_cursor` が入ること・256 KB の境で `body` と `body_url` が分かれること・4 MB で切ること・同じチームのほかの人と印の無い委任とオーガナイザー専用の委任と外したマシンは空か 404・本人の人のログインの読み出しだけが画面で読んだ時刻を書き 10 秒以内の 2 回目は書かないこと・書き込みの障害で応答が変わらないこと・`requestIntervalOf` が 30 秒の境で 2 と 15 に分かれ行が無ければ 15、のテストを偽の表と偽の保存先で書いて落とす → 実装して通す → 整理
+- **進め方:** 先に、連番の順に出て本文が保存したバイト列と同じこと・50 チャンクちょうどで `next_cursor` が入ること・256 KB の境で `body` と `body_url` が分かれること・4 MB で切ること・同じチームのほかの人とフラグの無い委任とオーガナイザー専用の委任と登録を解除したマシンは空か 404・本人の人のログインの読み出しだけが画面で読んだ時刻を書き 10 秒以内の 2 回目は書かないこと・書き込みの障害で応答が変わらないこと・`requestIntervalOf` が 30 秒の境で 2 と 15 に分かれ行が無ければ 15、のテストを偽の表と偽の保存先で書いて落とす → 実装して通す → 整理
 
-### Task 8: 受け口 machine の要求を照合し、ハートビートを受ける
+### Task 8: エンドポイント machine の要求を照合し、ハートビートを受ける
 
 - **対象ファイル:** `apps/api/src/modules/machines/machine-auth.ts`、`apps/api/src/modules/machines/heartbeats.ts`、`apps/api/src/modules/machines/index.ts`、`apps/api/src/modules/machines/rows.ts`、`apps/api/src/modules/local/rows.ts`、`apps/api/src/modules/local/index.ts`、`apps/api/src/entries/api-fn.ts`、`apps/api/test/modules/machines.test.ts`
 - **変更内容:** `authenticateMachine`・`suspendMachine`・`heartbeatsCreate`・`commitMachineRequest`・`createMachineHandler` と、手元の会話のモジュールの `createLocalMachineRoutes`・`writeSessions` を足す。どのルートの 2xx の応答にも `request_interval_seconds`（`requestIntervalOf` の値）を入れる（設計書の決定 11）。`createApiHandler` が `/v1/machine/` の経路を `deps.machine` へ渡す。呼び出しを操作の記録に入口「手元のマシン」で残す
 - **満たす受け入れ条件:** 399:1、399:6
 - **進め方:** 先に、最初のハートビートで登録待ちから `online` へ移り手元の会話の行ができること・フィンガープリントが違えば 401・token が無い・偽・`jti` の重なり・古い nonce が 401 で何も書かないこと・退いた token で「止めた」になり以後 401 `machine_suspended` になること・応答の割り当てが常に空なこと・登録した人が直近 30 秒に読んでいれば応答の間隔が 2、そうでなければ 15 なこと、のテストを書いて落とす → 実装して通す → 整理
 
-### Task 9: nd ランタイムが送った束を、中身を読まずに位置で照合して保存する
+### Task 9: nd ランタイムが送ったチャンクを、中身を読まずに位置で照合して保存する
 
 - **対象ファイル:** `apps/api/src/modules/local/accept.ts`、`apps/api/src/modules/local/uploads.ts`、`apps/api/src/modules/local/index.ts`、`apps/api/src/modules/local/rows.ts`、`apps/api/test/modules/local.test.ts`
-- **変更内容:** `messagesCreate`・`placeChunk`・`uploadsCreate`・`buildAccept`・`bodyKey` を足す。本文を S3 に置いてから、次に受ける位置と通し番号を条件付きで進めて索引を書く（設計書の決定 10・12）。応答の手元の入力は空の配列にする
+- **変更内容:** `messagesCreate`・`placeChunk`・`uploadsCreate`・`buildAccept`・`bodyKey` を足す。本文を S3 に置いてから、次に受ける位置と連番を条件付きで進めてインデックスを書く（設計書の決定 10・12）。応答の手元の入力は空の配列にする
 - **満たす受け入れ条件:** 399:2、399:7
-- **進め方:** 先に、秘密の形の文字列・ツールの結果・考えの過程を含む束が同じバイト列のまま保存されること・索引に本文から作った値が無いこと・同じ束の 2 回目が `duplicate`・重なった束が `trimmed` で残りだけが置かれること・位置が後なら 409 `offset_gap`・長さか SHA-256 の違いで 400・「欠けた範囲」の印で本文の無い索引ができ位置が進むこと・conductor の封筒で 400・1 MB を超える束が置き場の経路で同じバイト列になること・途中の障害で 503 になり送り直しで重ならないこと、のテストを書いて落とす → 実装して通す → 操作の記録とログに本文が無いことを確かめる → 整理
+- **進め方:** 先に、秘密の形の文字列・ツールの結果・思考を含むチャンクが同じバイト列のまま保存されること・インデックスに本文から作った値が無いこと・同じチャンクの 2 回目が `duplicate`・重なったチャンクが `trimmed` で残りだけが置かれること・位置が後なら 409 `offset_gap`・長さか SHA-256 の違いで 400・「欠落範囲」のマーカーで本文の無いインデックスができ位置が進むこと・conductor のメタデータで 400・1 MB を超えるチャンクがアップロード先の経路で同じバイト列になること・途中の障害で 503 になり送り直しで重ならないこと、のテストを書いて落とす → 実装して通す → 操作の記録とログに本文が無いことを確かめる → 整理
 
-### Task 10: 外したマシンの索引と本文を定期ジョブで消す
+### Task 10: 登録を解除したマシンのインデックスと本文を定期ジョブで消す
 
 - **対象ファイル:** `apps/api/src/entries/scheduled-fn.ts`、`apps/api/test/scheduled-fn.test.ts`
 - **変更内容:** `createScheduledHandler`・`purgeRetiredMachines`・`purgeMachine` を足す。マシンの行（`db-teams`）は消さない
 - **満たす受け入れ条件:** 無し（非機能の運用・保守性の行）
-- **進め方:** 先に、手元の会話・索引・S3 のオブジェクトが消えて印が消えること・25 件と 1,000 件ちょうど・途中の障害で印が残り次の呼び出しで残りが消えること・24 時間を超えた件数が error に出ること・仕事が投げても関数が正常に終わること、のテストを書いて落とす → 実装して通す → 整理
+- **進め方:** 先に、手元の会話・インデックス・S3 のオブジェクトが消えてフラグが消えること・25 件と 1,000 件ちょうど・途中の障害でフラグが残り次の呼び出しで残りが消えること・24 時間を超えた件数が error に出ること・仕事が投げても関数が正常に終わること、のテストを書いて落とす → 実装して通す → 整理
 
-### Task 11: nd ランタイムの設置と、記録を読む ACL を与えるコマンドを作る
+### Task 11: nd ランタイムの設置と、会話ログを読む ACL を与えるコマンドを作る
 
 - **対象ファイル:** `apps/nd-runtime/package.json`、`apps/nd-runtime/tsconfig.json`、`apps/nd-runtime/src/main.ts`、`apps/nd-runtime/src/setup.ts`、`apps/nd-runtime/src/grant.ts`、`apps/nd-runtime/src/state.ts`、`apps/nd-runtime/scripts/bundle.ts`、`apps/nd-runtime/test/setup.test.ts`、`apps/nd-runtime/test/grant.test.ts`、`apps/nd-runtime/test/state.test.ts`、`docs/operations/nd-runtime-setup.md`、`package-lock.json`
-- **変更内容:** ワークスペース `apps/nd-runtime` を足し、`main`（`setup`・`grant`・`--version` の振り分けと終了コード）・`setupPlan`・`setupCommand`・`aclCommands`・`grantCommand`・`stateDir`・`readState`・`writeState`・`acquireLock`・`bundle` を足す。`package.json` と `tsconfig.json` は詳細設計書の表に無いが、新しいワークスペースを作るのに要る。運用の文書に、設置・`grant`・`grant --revoke`・外すときの手順と、ACL を使えないファイルシステムの対処を書く
+- **変更内容:** ワークスペース `apps/nd-runtime` を足し、`main`（`setup`・`grant`・`--version` の振り分けと終了コード）・`setupPlan`・`setupCommand`・`aclCommands`・`grantCommand`・`stateDir`・`readState`・`writeState`・`acquireLock`・`bundle` を足す。`package.json` と `tsconfig.json` は詳細設計書の表に無いが、新しいワークスペースを作るのに要る。運用の文書に、設置・`grant`・`grant --revoke`・登録を解除するときの手順と、ACL を使えないファイルシステムの対処を書く
 - **満たす受け入れ条件:** 399:8（nd ランタイムが `~/.claude/projects/` の下を読むだけになる権限の形）
-- **進め方:** 先に、`setupPlan` が Linux と macOS で作るものを並べ済んだ手順を飛ばすこと・`aclCommands` が `~/.claude/projects/` の下にだけ読む ACL を与え `~/.claude` の全体と書く権限を並べないこと・`revoke` で外すこと・0600 の書き込み・古いロックの取り直し、のテストを書いて落とす → 実装して通す → `bundle` で `dist/nd-runtime.mjs` ができ、`node dist/nd-runtime.mjs --version` が動くことを確かめる → 整理。実際の OS への適用は完了の定義の手動の確認で見る
+- **進め方:** 先に、`setupPlan` が Linux と macOS で作るものを並べ済んだ手順を飛ばすこと・`aclCommands` が `~/.claude/projects/` の下にだけ読む ACL を与え `~/.claude` の全体と書く権限を並べないこと・`revoke` で登録を解除すること・0600 の書き込み・古いロックの取り直し、のテストを書いて落とす → 実装して通す → `bundle` で `dist/nd-runtime.mjs` ができ、`node dist/nd-runtime.mjs --version` が動くことを確かめる → 整理。実際の OS への適用は完了の定義の手動の確認で見る
 
-### Task 12: nd ランタイムの鍵を作り、登録して最初のハートビートを送る
+### Task 12: nd ランタイムのキーを作り、登録して最初のハートビートを送る
 
 - **対象ファイル:** `apps/nd-runtime/src/main.ts`、`apps/nd-runtime/src/keys.ts`、`apps/nd-runtime/src/register.ts`、`apps/nd-runtime/src/client.ts`、`apps/nd-runtime/test/register.test.ts`、`apps/nd-runtime/test/client.test.ts`
 - **変更内容:** `initCommand`・`registerCommand`・`readSecretLine`・`sendSigned` を足し、`main` に `init`・`register` を足す
 - **満たす受け入れ条件:** 399:1
-- **進め方:** 先に、2 回目の `init` が終了コード 1 で `--new-key` が作り直すこと・形の違う token が 2・401 が 1・宛先を表示すること・応答の nonce と token と `request_interval_seconds` を状態へ書き、2 秒より短い値と読めない値を 2 秒とし、つながらない間と 5xx で状態を進めないこと・`machine_suspended` で終了コード 3、のテストを偽の HTTP のサーバーで書いて落とす → 実装して通す → 整理
+- **進め方:** 先に、2 回目の `init` が終了コード 1 で `--new-key` が作り直すこと・形の違う token が 2・401 が 1・接続先を表示すること・応答の nonce と token と `request_interval_seconds` を状態へ書き、2 秒より短い値と読めない値を 2 秒とし、つながらない間と 5xx で状態を進めないこと・`machine_suspended` で終了コード 3、のテストを偽の HTTP のサーバーで書いて落とす → 実装して通す → 整理
 
-### Task 13: nd ランタイムがオーガナイザーの記録のファイルを読み、中身を読まずに 1 本ずつ送る
+### Task 13: nd ランタイムがオーガナイザーの会話ログを読み、中身を読まずに 1 本ずつ送る
 
 - **対象ファイル:** `apps/nd-runtime/src/main.ts`、`apps/nd-runtime/src/run.ts`、`apps/nd-runtime/src/sessions.ts`、`apps/nd-runtime/src/tail.ts`、`apps/nd-runtime/src/client.ts`、`apps/nd-runtime/test/run.test.ts`、`apps/nd-runtime/test/sessions.test.ts`、`apps/nd-runtime/test/tail.test.ts`、`apps/nd-runtime/test/fixtures/sessions.ts`
-- **変更内容:** `runCommand`・`nextSend`・`listOrganizerSessions`・`checkTranscriptPath`・`readChunk`・`watchFiles`・`putUpload` を足し、`main` に `run` を足す。偽の受け渡しの場所は remote.md の決定 216 の場所の知らせの形で書く
+- **変更内容:** `runCommand`・`nextSend`・`listOrganizerSessions`・`checkTranscriptPath`・`readChunk`・`watchFiles`・`putUpload` を足し、`main` に `run` を足す。偽の共有ディレクトリは remote.md の決定 216 のセッションファイルの形で書く
 - **満たす受け入れ条件:** 399:2、399:7、399:8
-- **進め方:** 先に、役割が `organizer` の知らせの記録だけを読み送ったバイト列が記録のファイルと同じこと・範囲の外と `..` とシンボリックリンクと `.jsonl` でないパスを開かないこと・改行の無い末尾を送らないこと・1 MB を超える 1 行を置き場の経路で切らずに送ること・ファイルが消えたか短くなったら「欠けた範囲」の印を送り、残りを世代を進めた ID で 0 から送ること・`offset_gap` の後に応答の位置から読み直すこと・知らせが無いとき `no_organizer` を送ること・`nextSend` の要求の間隔（2 秒と 15 秒）と 60 秒の境・値の無い応答の後も最後に受けた間隔を使うこと・nd ランタイムが受け渡しの場所と記録のファイルに書かないこと、のテストを一時のディレクトリと偽の HTTP のサーバーで書いて落とす → 実装して通す → 整理
+- **進め方:** 先に、役割が `organizer` のセッションファイルが指す会話ログだけを読み送ったバイト列が会話ログと同じこと・範囲の外と `..` とシンボリックリンクと `.jsonl` でないパスを開かないこと・改行の無い末尾を送らないこと・1 MB を超える 1 行をアップロード先の経路で切らずに送ること・ファイルが消えたか短くなったら「欠落範囲」のマーカーを送り、残りを世代を進めた ID で 0 から送ること・`offset_gap` の後に応答の位置から読み直すこと・セッションファイルが無いとき `no_organizer` を送ること・`nextSend` のリクエストの間隔（2 秒と 15 秒）と 60 秒の境・値の無い応答の後も最後に受けた間隔を使うこと・nd ランタイムが共有ディレクトリと会話ログに書かないこと、のテストを一時のディレクトリと偽の HTTP のサーバーで書いて落とす → 実装して通す → 整理
 
-### Task 14: 画面の記録の読み手で束を表示の単位へ写す
+### Task 14: 画面の会話ログのパーサーでチャンクを表示単位へ写す
 
 - **対象ファイル:** `apps/web/src/transcript/read-chunk.ts`、`apps/web/test/transcript.test.ts`
-- **変更内容:** `splitLines`・`toDisplayUnits` を足す。記録の形を読むのはここだけにする（設計書の決定 4）
+- **変更内容:** `splitLines`・`toDisplayUnits` を足す。会話ログの形式を読むのはここだけにする（設計書の決定 4）
 - **満たす受け入れ条件:** 399:7
-- **進め方:** 先に、人の発言・AI の応答・ツールの呼び出しと結果・考えの過程の見本がそれぞれの単位になり文が元の値と同じこと・秘密の形の文字列がそのまま出ること・知らない `type` と壊れた JSON が `raw` で元の行のまま出ること、のテストを作り物の値で書いて落とす → 実装して通す → 整理
+- **進め方:** 先に、人の発言・AI の応答・ツールの呼び出しと結果・思考の見本がそれぞれの単位になり文が元の値と同じこと・秘密の形の文字列がそのまま出ること・知らない `type` と壊れた JSON が `raw` で元の行のまま出ること、のテストを作り物の値で書いて落とす → 実装して通す → 整理
 
-### Task 15: 表 local・本文の S3・受け口 machine の経路・定期ジョブ・配布物をスタックに足す
+### Task 15: 表 local・本文の S3・エンドポイント machine の経路・定期ジョブ・配布物をスタックに足す
 
 - **対象ファイル:** `infra/lib/api-routes.ts`、`infra/lib/app-stack.ts`、`infra/lib/naming.ts`、`infra/test/api-routes.test.ts`、`infra/test/app-stack.test.ts`、`infra/test/scheduled.test.ts`、`package.json`
-- **変更内容:** `ndRuntimeDownloadName`・`addLocalTranscripts`・`addLocalPurgeSchedule`・`addNdRuntimeDownload` を足し、コンストラクターから呼ぶ。受け口 `machine` の 3 経路を JWT の認可なしで作る。`build:web` の前に nd ランタイムを束ねる
+- **変更内容:** `ndRuntimeDownloadName`・`addLocalTranscripts`・`addLocalPurgeSchedule`・`addNdRuntimeDownload` を足し、コンストラクターから呼ぶ。エンドポイント `machine` の 3 経路を JWT の認可なしで作る。`build:web` の前に nd ランタイムをバンドルする
 - **満たす受け入れ条件:** 無し（受け入れ条件の場面を検証環境で動かす土台）
-- **進め方:** 先に、表 `local` の TTL と索引・本文の S3 の公開の止めと 30 日のライフサイクルと CORS・API の関数の環境変数・受け口 `machine` の経路が認可を持たないこと・rate 10 分のスケジュール・配布物の名前の SHA-256 の先頭 12 字、のテストを書いて落とす → 実装して通す → `npm run nd-setup -- diff` で合成が通ることを確かめる → 整理
+- **進め方:** 先に、表 `local` の TTL とインデックス・本文の S3 の公開の止めと 30 日のライフサイクルと CORS・API の関数の環境変数・エンドポイント `machine` の経路が認可を持たないこと・rate 10 分のスケジュール・配布物の名前の SHA-256 の先頭 12 字、のテストを書いて落とす → 実装して通す → `npm run nd-setup -- diff` で合成が通ることを確かめる → 整理
 
 ### Task 16: R17 で手元の会話を開き、2 秒ごとに読んで末尾に足す
 
 - **対象ファイル:** `apps/web/scripts/build-route-operations.ts`、`apps/web/src/routes/route-table.ts`、`apps/web/src/routes/route-operations.generated.ts`、`apps/web/src/routes/router.tsx`、`apps/web/src/app/compose.ts`、`apps/web/src/screens/conversation.tsx`、`apps/web/src/screens/local-session.tsx`、`apps/web/src/offline/snapshot-kinds.ts`、`apps/web/src/i18n/ja.json`、`apps/web/src/i18n/en.json`、`apps/web/test/route-table.test.ts`、`apps/web/e2e/routes.spec.ts`、`apps/web/e2e/local-machines.spec.ts`
 - **変更内容:** 最初の手順で、今のテストを通したまま `Conversation` から `ConversationFlow` を切り出す。その後に R17 の行・`LocalSession`・`useForegroundPolling`・写しの種類 2 つ・文言を足し、ルートの本数を 17 にする
 - **満たす受け入れ条件:** 399:3、399:4、399:9
-- **進め方:** 先に、開いている間に足した束が再読み込みなしで末尾に出ること・50 束を超える分が続けて出ること・`body_url` の束を開くと出ること・「欠けた範囲」の印が「この間の記録は手元に残っていません」と出ること・背面で読み出しが止まること・外した後は「見つかりません」、の e2e と、ルートの表が 17 本で生成物と一致することのテストを書いて落とす → 実装して通す → `npm run check` と `npm run e2e` を通す → 整理
+- **進め方:** 先に、開いている間に足したチャンクが再読み込みなしで末尾に出ること・50 チャンクを超える分が続けて出ること・`body_url` のチャンクを開くと出ること・「欠落範囲」のマーカーが「この間の会話は手元に残っていません」と出ること・バックグラウンドで読み出しが止まること・登録を解除した後は「見つかりません」、の e2e と、ルートの表が 17 本で生成物と一致することのテストを書いて落とす → 実装して通す → `npm run check` と `npm run e2e` を通す → 整理
 
-### Task 17: R11 でマシンを登録して外し、R2 に本人のマシンとオーガナイザーの行を出す
+### Task 17: R11 でマシンを登録して登録解除し、R2 に本人のマシンとオーガナイザーの行を出す
 
 - **対象ファイル:** `apps/web/src/screens/execution.tsx`、`apps/web/src/screens/organizers.tsx`、`apps/web/src/app/compose.ts`、`apps/web/src/i18n/ja.json`、`apps/web/src/i18n/en.json`、`apps/web/test/execution-screen.test.tsx`、`apps/web/e2e/local-machines.spec.ts`
-- **変更内容:** R11 の手元のマシンの一覧をダミーから本物の操作へつなぎ、`RegisterMachineDialog`（3 段。設置・`grant`・`init`・`register` と `ndf relay run --role organizer` の案内）と外す確認を足す。R2 に `LocalMachinesSection` を足す
+- **変更内容:** R11 の手元のマシンの一覧をダミーから本物の操作へつなぎ、`RegisterMachineDialog`（3 ステップ。設置・`grant`・`init`・`register` と `ndf relay run --role organizer` の案内）と登録解除の確認を足す。R2 に `LocalMachinesSection` を足す
 - **満たす受け入れ条件:** 399:1、399:5
-- **進め方:** 先に、3 つの手順が順に出て閉じると token が消えること・配布物の値が無いと手順 (1) を出さないこと・一覧の「自分が登録」の印・R2 の区画が本人のマシンだけを出し行から R17 を開くこと・ほかの人には区画が出ないこと、のテストと e2e を書いて落とす → 実装して通す → 整理
+- **進め方:** 先に、3 つの手順が順に出て閉じると token が消えること・配布物の値が無いと手順 (1) を出さないこと・一覧の「自分が登録」のフラグ・R2 のセクションが本人のマシンだけを出し行から R17 を開くこと・ほかの人にはセクションが出ないこと、のテストと e2e を書いて落とす → 実装して通す → 整理
 
-### Task 18: NDF の版を上げ、役割と場所の知らせの契約を照合に足す
+### Task 18: NDF の版を上げ、役割とセッションファイルの契約を照合に足す
 
 - **対象ファイル:** `ndf-pin.json`、`packages/contracts/data/ndf-contract-use.json`、`apps/nd-runtime/test/fixtures/sessions.ts`
-- **変更内容:** `ndf relay run --role organizer` と場所の知らせが入った NDF の版へ上げ、nd ランタイムの使い方（実行の場は手元）を NDF の契約の使い方に足す。インタフェースの ID は NDF が契約の一覧に載せた名前に合わせる。偽の受け渡しの場所を、リリースの場所の知らせの形（ラッパーの ID の形・項目の名前・会話の切り替えとラッパーの終わりの印）に合わせて直す
+- **変更内容:** `ndf relay run --role organizer` とセッションファイルが入った NDF の版へ上げ、nd ランタイムの使い方（実行の場は手元）を NDF の契約の使い方に足す。インタフェースの ID は NDF が契約の一覧に載せた名前に合わせる。偽の共有ディレクトリを、リリースのセッションファイルの形（ラッパーの ID の形・項目の名前・会話の切り替えとラッパーの終わりのフラグ）に合わせて直す
 - **満たす受け入れ条件:** 399:8
-- **進め方:** NDF のリリースを待って始める。CI の `ndf-contract` と同じ照合を手元で通し、Task 13 のテストを直した偽の受け渡しの場所で通し直す
+- **進め方:** NDF のリリースを待って始める。CI の `ndf-contract` と同じ照合を手元で通し、Task 13 のテストを直した偽の共有ディレクトリで通し直す
 
 ## レビューの単位
 
-分け方の理由: 1 つの課題を 1 つの単位にすると、見込みが約 7,400 行になり上限の 1,000 行を超える。そこでタスクの依存の向き（形の正本と横断の部品 → API・nd ランタイム・スタック・画面 → NDF の版）で分け、1 単位を 1 タスクにした。どの単位も単独でテストが通り、終えた後も今の画面と API が動く。API のモジュールは同じファイルを順に育てるので直列に並び、nd ランタイム・定期ジョブ・記録の読み手・画面はそれと並列に流れる。見込みの行数は追加と削除の和で、作り直す生成物とロックファイルは数えない（例: `git diff --shortstat <ベース>...HEAD -- . ':(exclude)packages/contracts/generated/**' ':(exclude)apps/web/src/routes/route-operations.generated.ts' ':(exclude)package-lock.json'`）。目安の 400 行を超える単位は、どれも 1 つの構成要素の中で単独では動かない部分に切れるので、これ以上は分けない。
+分け方の理由: 1 つの課題を 1 つの単位にすると、見込みが約 7,400 行になり上限の 1,000 行を超える。そこでタスクの依存の向き（形の正本と横断の部品 → API・nd ランタイム・スタック・画面 → NDF の版）で分け、1 単位を 1 タスクにした。どの単位も単独でテストが通り、終えた後も今の画面と API が動く。API のモジュールは同じファイルを順に育てるので直列に並び、nd ランタイム・定期ジョブ・会話ログのパーサー・画面はそれと並列に流れる。見込みの行数は追加と削除の和で、作り直す生成物とロックファイルは数えない（例: `git diff --shortstat <ベース>...HEAD -- . ':(exclude)packages/contracts/generated/**' ':(exclude)apps/web/src/routes/route-operations.generated.ts' ':(exclude)package-lock.json'`）。目安の 400 行を超える単位は、どれも 1 つの構成要素の中で単独では動かない部分に切れるので、これ以上は分けない。
 
 | 単位 | 含むタスク | 満たす受け入れ条件 | 見込みの差分の行数 | 実行順 | 先に要る単位 | マージの順 | 実際の行数 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -189,31 +189,31 @@
 | 形の正本 | Task 3 | 無し | 480 | 1 | 無し | 3 |  |
 | DPoP の部品 | Task 4 | 399:6 | 520 | 1 | 無し | 4 |  |
 | 範囲が空の委任 | Task 5 | 399:5 | 200 | 2 | 今の振る舞いの退行テスト（同じ authorize.test.ts を触り、範囲が空でない委任の今の判定を退行テストで縛った後に判定を足す）、形の正本（判定が operations/local.ts の LOCAL_READ_OPERATIONS を読み、同じ生成物を作り直す） | 6 |  |
-| マシンの登録と外す | Task 6 | 399:1 | 450 | 2 | 形の正本（machines.* の形とマシンの行の列 registered_by を使う） | 7 |  |
-| 会話の読み出し | Task 7 | 399:4・399:5 | 420 | 3 | DPoP の部品（同じ package-lock.json を触る（S3 の署名の部品を足すとき））、範囲が空の委任（I30 の判定が、認証が主体に写す委任の印を読む）、マシンの登録と外す（同じ api-fn.ts を触り、マシンの行の registered_by を読む） | 10 |  |
-| 受け口 machine の照合 | Task 8 | 399:1・399:6 | 480 | 4 | DPoP の部品（要求の照合に verifyDpopRequest を使う）、会話の読み出し（同じ local/index.ts・local/rows.ts・api-fn.ts を触り、ハートビートで手元の会話の行を書く） | 12 |  |
-| 束の受け取り | Task 9 | 399:2・399:7 | 420 | 5 | 受け口 machine の照合（照合の結果 MachineAuthOk を受け、同じ local/index.ts と local/rows.ts を触る） | 14 |  |
-| 定期ジョブ | Task 10 | 無し | 280 | 2 | 形の正本（表 local の索引 purge-pending と行のキーを使う） | 8 |  |
+| マシンの登録と登録解除 | Task 6 | 399:1 | 450 | 2 | 形の正本（machines.* の形とマシンの行の列 registered_by を使う） | 7 |  |
+| 会話の読み出し | Task 7 | 399:4・399:5 | 420 | 3 | DPoP の部品（同じ package-lock.json を触る（S3 の署名の部品を足すとき））、範囲が空の委任（I30 の判定が、認証が主体に写す委任のフラグを読む）、マシンの登録と登録解除（同じ api-fn.ts を触り、マシンの行の registered_by を読む） | 10 |  |
+| エンドポイント machine の照合 | Task 8 | 399:1・399:6 | 480 | 4 | DPoP の部品（要求の照合に verifyDpopRequest を使う）、会話の読み出し（同じ local/index.ts・local/rows.ts・api-fn.ts を触り、ハートビートで手元の会話の行を書く） | 12 |  |
+| チャンクの受け取り | Task 9 | 399:2・399:7 | 420 | 5 | エンドポイント machine の照合（照合の結果 MachineAuthOk を受け、同じ local/index.ts と local/rows.ts を触る） | 14 |  |
+| 定期ジョブ | Task 10 | 無し | 280 | 2 | 形の正本（表 local のインデックス purge-pending と行のキーを使う） | 8 |  |
 | nd ランタイムの設置 | Task 11 | 399:8 | 600 | 4 | 会話の読み出し（同じ package-lock.json を触る） | 13 |  |
 | nd ランタイムの登録 | Task 12 | 399:1 | 450 | 5 | 形の正本（ハートビートの要求と応答の形を使う）、DPoP の部品（proof を createDpopProof で作る）、nd ランタイムの設置（同じ main.ts と状態のファイルを使う） | 15 |  |
 | nd ランタイムの送り出し | Task 13 | 399:2・399:7・399:8 | 600 | 6 | nd ランタイムの登録（要求を sendSigned で送り、同じ main.ts と client.ts を触る） | 17 |  |
-| 記録の読み手 | Task 14 | 399:7 | 220 | 1 | 無し | 5 |  |
-| スタック | Task 15 | 無し | 380 | 5 | 形の正本（表 local の定義と受け口 machine の経路の生成物を読む）、定期ジョブ（定期ジョブの関数の起点を束ねる）、nd ランタイムの設置（build:web の前段で apps/nd-runtime の束ねのスクリプトを呼ぶ） | 16 |  |
-| 画面の R17 | Task 16 | 399:3・399:4・399:9 | 650 | 2 | 形の正本（ルートごとの操作の生成物が手元の会話の操作の行を読む）、記録の読み手（R17 が束を toDisplayUnits で写す） | 9 |  |
+| 会話ログのパーサー | Task 14 | 399:7 | 220 | 1 | 無し | 5 |  |
+| スタック | Task 15 | 無し | 380 | 5 | 形の正本（表 local の定義とエンドポイント machine の経路の生成物を読む）、定期ジョブ（定期ジョブの関数の起点をバンドルする）、nd ランタイムの設置（build:web の前段で apps/nd-runtime のバンドルのスクリプトを呼ぶ） | 16 |  |
+| 画面の R17 | Task 16 | 399:3・399:4・399:9 | 650 | 2 | 形の正本（ルートごとの操作の生成物が手元の会話の操作の行を読む）、会話ログのパーサー（R17 がチャンクを toDisplayUnits で写す） | 9 |  |
 | 画面の R11 と R2 | Task 17 | 399:1・399:5 | 600 | 3 | 画面の R17（同じ compose.ts・ja.json・en.json・local-machines.spec.ts を触り、R2 の行から R17 を開く） | 11 |  |
-| NDF の版と契約 | Task 18 | 399:8 | 60 | 7 | nd ランタイムの送り出し（偽の sessions/ をリリースの形に合わせて直し、役割と場所の知らせの契約を照合に足す） | 18 |  |
+| NDF の版と契約 | Task 18 | 399:8 | 60 | 7 | nd ランタイムの送り出し（偽の sessions/ をリリースの形に合わせて直し、役割とセッションファイルの契約を照合に足す） | 18 |  |
 
 ## 並列と直列
 
 | 実行順 | この実行順の単位 | 並列に流れる単位（依存が無く、触るファイルが重ならない） | 直列に残す依存と理由 |
 | --- | --- | --- | --- |
-| 1 | 今の振る舞いの退行テスト、全体の設計の文書へ移す、形の正本、DPoP の部品、記録の読み手 | 今の振る舞いの退行テスト: 全体の設計の文書へ移す、形の正本、DPoP の部品、マシンの登録と外す、定期ジョブ、記録の読み手、画面の R17、画面の R11 と R2<br>全体の設計の文書へ移す: 今の振る舞いの退行テスト、形の正本、DPoP の部品、範囲が空の委任、マシンの登録と外す、会話の読み出し、受け口 machine の照合、束の受け取り、定期ジョブ、nd ランタイムの設置、nd ランタイムの登録、nd ランタイムの送り出し、記録の読み手、スタック、画面の R17、画面の R11 と R2、NDF の版と契約<br>形の正本: 今の振る舞いの退行テスト、全体の設計の文書へ移す、DPoP の部品、記録の読み手<br>DPoP の部品: 今の振る舞いの退行テスト、全体の設計の文書へ移す、形の正本、範囲が空の委任、マシンの登録と外す、定期ジョブ、記録の読み手、画面の R17、画面の R11 と R2<br>記録の読み手: 今の振る舞いの退行テスト、全体の設計の文書へ移す、形の正本、DPoP の部品、範囲が空の委任、マシンの登録と外す、会話の読み出し、受け口 machine の照合、束の受け取り、定期ジョブ、nd ランタイムの設置、nd ランタイムの登録、nd ランタイムの送り出し、スタック、NDF の版と契約 | 無し |
-| 2 | 範囲が空の委任、マシンの登録と外す、定期ジョブ、画面の R17 | 範囲が空の委任: 全体の設計の文書へ移す、DPoP の部品、マシンの登録と外す、定期ジョブ、記録の読み手、画面の R17、画面の R11 と R2<br>マシンの登録と外す: 今の振る舞いの退行テスト、全体の設計の文書へ移す、DPoP の部品、範囲が空の委任、定期ジョブ、記録の読み手、画面の R17、画面の R11 と R2<br>定期ジョブ: 今の振る舞いの退行テスト、全体の設計の文書へ移す、DPoP の部品、範囲が空の委任、マシンの登録と外す、会話の読み出し、受け口 machine の照合、束の受け取り、nd ランタイムの設置、nd ランタイムの登録、nd ランタイムの送り出し、記録の読み手、画面の R17、画面の R11 と R2、NDF の版と契約<br>画面の R17: 今の振る舞いの退行テスト、全体の設計の文書へ移す、DPoP の部品、範囲が空の委任、マシンの登録と外す、会話の読み出し、受け口 machine の照合、束の受け取り、定期ジョブ、nd ランタイムの設置、nd ランタイムの登録、nd ランタイムの送り出し、スタック、NDF の版と契約 | 今の振る舞いの退行テスト → 範囲が空の委任: 同じ authorize.test.ts を触り、範囲が空でない委任の今の判定を退行テストで縛った後に判定を足す<br>形の正本 → 範囲が空の委任: 判定が operations/local.ts の LOCAL_READ_OPERATIONS を読み、同じ生成物を作り直す<br>形の正本 → マシンの登録と外す: machines.* の形とマシンの行の列 registered_by を使う<br>形の正本 → 定期ジョブ: 表 local の索引 purge-pending と行のキーを使う<br>形の正本 → 画面の R17: ルートごとの操作の生成物が手元の会話の操作の行を読む<br>記録の読み手 → 画面の R17: R17 が束を toDisplayUnits で写す |
-| 3 | 会話の読み出し、画面の R11 と R2 | 会話の読み出し: 全体の設計の文書へ移す、定期ジョブ、記録の読み手、画面の R17、画面の R11 と R2<br>画面の R11 と R2: 今の振る舞いの退行テスト、全体の設計の文書へ移す、DPoP の部品、範囲が空の委任、マシンの登録と外す、会話の読み出し、受け口 machine の照合、束の受け取り、定期ジョブ、nd ランタイムの設置、nd ランタイムの登録、nd ランタイムの送り出し、スタック、NDF の版と契約 | DPoP の部品 → 会話の読み出し: 同じ package-lock.json を触る（S3 の署名の部品を足すとき）<br>範囲が空の委任 → 会話の読み出し: I30 の判定が、認証が主体に写す委任の印を読む<br>マシンの登録と外す → 会話の読み出し: 同じ api-fn.ts を触り、マシンの行の registered_by を読む<br>画面の R17 → 画面の R11 と R2: 同じ compose.ts・ja.json・en.json・local-machines.spec.ts を触り、R2 の行から R17 を開く |
-| 4 | 受け口 machine の照合、nd ランタイムの設置 | 受け口 machine の照合: 全体の設計の文書へ移す、定期ジョブ、nd ランタイムの設置、nd ランタイムの登録、nd ランタイムの送り出し、記録の読み手、スタック、画面の R17、画面の R11 と R2、NDF の版と契約<br>nd ランタイムの設置: 全体の設計の文書へ移す、受け口 machine の照合、束の受け取り、定期ジョブ、記録の読み手、画面の R17、画面の R11 と R2 | DPoP の部品 → 受け口 machine の照合: 要求の照合に verifyDpopRequest を使う<br>会話の読み出し → 受け口 machine の照合: 同じ local/index.ts・local/rows.ts・api-fn.ts を触り、ハートビートで手元の会話の行を書く<br>会話の読み出し → nd ランタイムの設置: 同じ package-lock.json を触る |
-| 5 | 束の受け取り、nd ランタイムの登録、スタック | 束の受け取り: 全体の設計の文書へ移す、定期ジョブ、nd ランタイムの設置、nd ランタイムの登録、nd ランタイムの送り出し、記録の読み手、スタック、画面の R17、画面の R11 と R2、NDF の版と契約<br>nd ランタイムの登録: 全体の設計の文書へ移す、受け口 machine の照合、束の受け取り、定期ジョブ、記録の読み手、スタック、画面の R17、画面の R11 と R2<br>スタック: 全体の設計の文書へ移す、受け口 machine の照合、束の受け取り、nd ランタイムの登録、nd ランタイムの送り出し、記録の読み手、画面の R17、画面の R11 と R2、NDF の版と契約 | 受け口 machine の照合 → 束の受け取り: 照合の結果 MachineAuthOk を受け、同じ local/index.ts と local/rows.ts を触る<br>形の正本 → nd ランタイムの登録: ハートビートの要求と応答の形を使う<br>DPoP の部品 → nd ランタイムの登録: proof を createDpopProof で作る<br>nd ランタイムの設置 → nd ランタイムの登録: 同じ main.ts と状態のファイルを使う<br>形の正本 → スタック: 表 local の定義と受け口 machine の経路の生成物を読む<br>定期ジョブ → スタック: 定期ジョブの関数の起点を束ねる<br>nd ランタイムの設置 → スタック: build:web の前段で apps/nd-runtime の束ねのスクリプトを呼ぶ |
-| 6 | nd ランタイムの送り出し | nd ランタイムの送り出し: 全体の設計の文書へ移す、受け口 machine の照合、束の受け取り、定期ジョブ、記録の読み手、スタック、画面の R17、画面の R11 と R2 | nd ランタイムの登録 → nd ランタイムの送り出し: 要求を sendSigned で送り、同じ main.ts と client.ts を触る |
-| 7 | NDF の版と契約 | NDF の版と契約: 全体の設計の文書へ移す、受け口 machine の照合、束の受け取り、定期ジョブ、記録の読み手、スタック、画面の R17、画面の R11 と R2 | nd ランタイムの送り出し → NDF の版と契約: 偽の sessions/ をリリースの形に合わせて直し、役割と場所の知らせの契約を照合に足す |
+| 1 | 今の振る舞いの退行テスト、全体の設計の文書へ移す、形の正本、DPoP の部品、会話ログのパーサー | 今の振る舞いの退行テスト: 全体の設計の文書へ移す、形の正本、DPoP の部品、マシンの登録と登録解除、定期ジョブ、会話ログのパーサー、画面の R17、画面の R11 と R2<br>全体の設計の文書へ移す: 今の振る舞いの退行テスト、形の正本、DPoP の部品、範囲が空の委任、マシンの登録と登録解除、会話の読み出し、エンドポイント machine の照合、チャンクの受け取り、定期ジョブ、nd ランタイムの設置、nd ランタイムの登録、nd ランタイムの送り出し、会話ログのパーサー、スタック、画面の R17、画面の R11 と R2、NDF の版と契約<br>形の正本: 今の振る舞いの退行テスト、全体の設計の文書へ移す、DPoP の部品、会話ログのパーサー<br>DPoP の部品: 今の振る舞いの退行テスト、全体の設計の文書へ移す、形の正本、範囲が空の委任、マシンの登録と登録解除、定期ジョブ、会話ログのパーサー、画面の R17、画面の R11 と R2<br>会話ログのパーサー: 今の振る舞いの退行テスト、全体の設計の文書へ移す、形の正本、DPoP の部品、範囲が空の委任、マシンの登録と登録解除、会話の読み出し、エンドポイント machine の照合、チャンクの受け取り、定期ジョブ、nd ランタイムの設置、nd ランタイムの登録、nd ランタイムの送り出し、スタック、NDF の版と契約 | 無し |
+| 2 | 範囲が空の委任、マシンの登録と登録解除、定期ジョブ、画面の R17 | 範囲が空の委任: 全体の設計の文書へ移す、DPoP の部品、マシンの登録と登録解除、定期ジョブ、会話ログのパーサー、画面の R17、画面の R11 と R2<br>マシンの登録と登録解除: 今の振る舞いの退行テスト、全体の設計の文書へ移す、DPoP の部品、範囲が空の委任、定期ジョブ、会話ログのパーサー、画面の R17、画面の R11 と R2<br>定期ジョブ: 今の振る舞いの退行テスト、全体の設計の文書へ移す、DPoP の部品、範囲が空の委任、マシンの登録と登録解除、会話の読み出し、エンドポイント machine の照合、チャンクの受け取り、nd ランタイムの設置、nd ランタイムの登録、nd ランタイムの送り出し、会話ログのパーサー、画面の R17、画面の R11 と R2、NDF の版と契約<br>画面の R17: 今の振る舞いの退行テスト、全体の設計の文書へ移す、DPoP の部品、範囲が空の委任、マシンの登録と登録解除、会話の読み出し、エンドポイント machine の照合、チャンクの受け取り、定期ジョブ、nd ランタイムの設置、nd ランタイムの登録、nd ランタイムの送り出し、スタック、NDF の版と契約 | 今の振る舞いの退行テスト → 範囲が空の委任: 同じ authorize.test.ts を触り、範囲が空でない委任の今の判定を退行テストで縛った後に判定を足す<br>形の正本 → 範囲が空の委任: 判定が operations/local.ts の LOCAL_READ_OPERATIONS を読み、同じ生成物を作り直す<br>形の正本 → マシンの登録と登録解除: machines.* の形とマシンの行の列 registered_by を使う<br>形の正本 → 定期ジョブ: 表 local のインデックス purge-pending と行のキーを使う<br>形の正本 → 画面の R17: ルートごとの操作の生成物が手元の会話の操作の行を読む<br>会話ログのパーサー → 画面の R17: R17 がチャンクを toDisplayUnits で写す |
+| 3 | 会話の読み出し、画面の R11 と R2 | 会話の読み出し: 全体の設計の文書へ移す、定期ジョブ、会話ログのパーサー、画面の R17、画面の R11 と R2<br>画面の R11 と R2: 今の振る舞いの退行テスト、全体の設計の文書へ移す、DPoP の部品、範囲が空の委任、マシンの登録と登録解除、会話の読み出し、エンドポイント machine の照合、チャンクの受け取り、定期ジョブ、nd ランタイムの設置、nd ランタイムの登録、nd ランタイムの送り出し、スタック、NDF の版と契約 | DPoP の部品 → 会話の読み出し: 同じ package-lock.json を触る（S3 の署名の部品を足すとき）<br>範囲が空の委任 → 会話の読み出し: I30 の判定が、認証が主体に写す委任のフラグを読む<br>マシンの登録と登録解除 → 会話の読み出し: 同じ api-fn.ts を触り、マシンの行の registered_by を読む<br>画面の R17 → 画面の R11 と R2: 同じ compose.ts・ja.json・en.json・local-machines.spec.ts を触り、R2 の行から R17 を開く |
+| 4 | エンドポイント machine の照合、nd ランタイムの設置 | エンドポイント machine の照合: 全体の設計の文書へ移す、定期ジョブ、nd ランタイムの設置、nd ランタイムの登録、nd ランタイムの送り出し、会話ログのパーサー、スタック、画面の R17、画面の R11 と R2、NDF の版と契約<br>nd ランタイムの設置: 全体の設計の文書へ移す、エンドポイント machine の照合、チャンクの受け取り、定期ジョブ、会話ログのパーサー、画面の R17、画面の R11 と R2 | DPoP の部品 → エンドポイント machine の照合: 要求の照合に verifyDpopRequest を使う<br>会話の読み出し → エンドポイント machine の照合: 同じ local/index.ts・local/rows.ts・api-fn.ts を触り、ハートビートで手元の会話の行を書く<br>会話の読み出し → nd ランタイムの設置: 同じ package-lock.json を触る |
+| 5 | チャンクの受け取り、nd ランタイムの登録、スタック | チャンクの受け取り: 全体の設計の文書へ移す、定期ジョブ、nd ランタイムの設置、nd ランタイムの登録、nd ランタイムの送り出し、会話ログのパーサー、スタック、画面の R17、画面の R11 と R2、NDF の版と契約<br>nd ランタイムの登録: 全体の設計の文書へ移す、エンドポイント machine の照合、チャンクの受け取り、定期ジョブ、会話ログのパーサー、スタック、画面の R17、画面の R11 と R2<br>スタック: 全体の設計の文書へ移す、エンドポイント machine の照合、チャンクの受け取り、nd ランタイムの登録、nd ランタイムの送り出し、会話ログのパーサー、画面の R17、画面の R11 と R2、NDF の版と契約 | エンドポイント machine の照合 → チャンクの受け取り: 照合の結果 MachineAuthOk を受け、同じ local/index.ts と local/rows.ts を触る<br>形の正本 → nd ランタイムの登録: ハートビートの要求と応答の形を使う<br>DPoP の部品 → nd ランタイムの登録: proof を createDpopProof で作る<br>nd ランタイムの設置 → nd ランタイムの登録: 同じ main.ts と状態のファイルを使う<br>形の正本 → スタック: 表 local の定義とエンドポイント machine の経路の生成物を読む<br>定期ジョブ → スタック: 定期ジョブの関数の起点をバンドルする<br>nd ランタイムの設置 → スタック: build:web の前段で apps/nd-runtime のバンドルのスクリプトを呼ぶ |
+| 6 | nd ランタイムの送り出し | nd ランタイムの送り出し: 全体の設計の文書へ移す、エンドポイント machine の照合、チャンクの受け取り、定期ジョブ、会話ログのパーサー、スタック、画面の R17、画面の R11 と R2 | nd ランタイムの登録 → nd ランタイムの送り出し: 要求を sendSigned で送り、同じ main.ts と client.ts を触る |
+| 7 | NDF の版と契約 | NDF の版と契約: 全体の設計の文書へ移す、エンドポイント machine の照合、チャンクの受け取り、定期ジョブ、会話ログのパーサー、スタック、画面の R17、画面の R11 と R2 | nd ランタイムの送り出し → NDF の版と契約: 偽の sessions/ をリリースの形に合わせて直し、役割とセッションファイルの契約を照合に足す |
 
 ## リファクタリングの時機
 
@@ -228,7 +228,7 @@
 | リスク | 対処 |
 | --- | --- |
 | 実装の始まりが #4（利用者とチーム）の実装に依る | 開発計画の順のまま、#4 が `develop` へ入った後に始める。#4 の実装の形がこの課題の詳細設計の前提と違えば、詳細設計を合わせてから単位を流す（設計書の「影響と危険」） |
-| `ndf relay run --role organizer` と場所の知らせが入った NDF のリリースが出るまで、Task 18 を始められない | Task 18 を独立した最後の単位にし、ほかの単位は偽の受け渡しの場所と偽の記録のファイルで進めてマージする。リリースが遅れても、Task 18 の単位だけが残る |
+| `ndf relay run --role organizer` とセッションファイルが入った NDF のリリースが出るまで、Task 18 を始められない | Task 18 を独立した最後の単位にし、ほかの単位は偽の共有ディレクトリと偽の会話ログで進めてマージする。リリースが遅れても、Task 18 の単位だけが残る |
 | macOS の `chmod +a` と、ACL を使えないファイルシステムで、継ぐ ACL が効かない | Task 11 で OS ごとのコマンドを関数に分けて単体テストで確かめ、実際の適用は完了の定義の 3 種類のマシンの確認で見る。効かなければ運用の文書に対処を書き、設計書の「未確認のまま残ること」を更新する |
 | S3 の署名つき URL の条件（大きさと SHA-256）が設計どおりに付けられない（LIB6 は未確認） | Task 7 の最初に AWS の公式の文書と SDK の型で確かめ、付けられなければ Task 9 の前に詳細設計を直す |
 | 全体の設計の文書へ移すとき、同じ時期の別の作業が同じ表を直す | 既存の行を書き換えず、表の末尾に行を足す（remote.md の決定 213） |
@@ -238,7 +238,7 @@
 
 - 単位ごとに、単位の PR のマージのコミットを revert すれば戻せる。API の単位は、後の単位が同じファイルを育てるので、後の単位から順に revert する
 - 表 `local` と本文の S3 の保存先は新しい資源で、既存のデータの移行は無い。スタックの単位を revert して反映すると表と保存先が消えるので、検証環境で会話を残したいときは revert の前に持ち主へ確かめる
-- 利用者の PC に入れた nd ランタイムは、`grant --revoke` で ACL を外し、常駐のサービスを止めて外す（運用の文書の手順）
+- 利用者の PC に入れた nd ランタイムは、`grant --revoke` で ACL を外し、常駐のサービスを止めてアンインストールする（運用の文書の手順）
 
 ## 完了の定義
 

@@ -276,7 +276,7 @@ Data API の実装（`createDataApiExecutor`）:
 | 時間切れ | `functionTimeoutSeconds` |
 | 非同期の呼び出し | 自動の再試行 0 回・最大の年齢 `maxEventAgeSeconds` |
 | ログ | 自前のログの群 `<prefix>-<environment>-db-prep`。30 日で消す |
-| 束ね | SDK を含めて束ねる（実行環境の SDK の版に頼らない） |
+| バンドル | SDK を含めてバンドルする（実行環境の SDK の版に頼らない） |
 | 環境変数 | `DB_PREP_CLUSTER_ARN`（クラスタの ARN）・`DB_PREP_ADMIN_SECRET_ARN`（管理の役割の秘密の器の ARN）・`DB_PREP_SECRET_PREFIX`（`<prefix>/<environment>/progress-db/`）。名前は `DB_PREP_ENV` が正 |
 
 役割の権限は次の 3 つの文だけである。
