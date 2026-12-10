@@ -1,8 +1,9 @@
 import "fake-indexeddb/auto";
-import { type UserManager, WebStorageStateStore } from "oidc-client-ts";
+import { ErrorResponse, type UserManager, WebStorageStateStore } from "oidc-client-ts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import waitingCounts from "@nd-factory/contracts/generated/dummy/waiting_counts.get.json";
-import { composeApp, senderFor } from "../src/app/compose.ts";
+import { composeApp, SIGNOUT_CHANNEL, senderFor, signoutPortOf, type SignoutPortDeps, watchSignedOut } from "../src/app/compose.ts";
+import { SIGNOUT_FLAG_KEY, UNLINK_FLAG_KEY } from "../src/offline/signout-flag.ts";
 import type { ApiSession } from "../src/offline/api-transport.ts";
 import { createConnectivity } from "../src/offline/connectivity.ts";
 import { type DeviceDb, openDeviceDb } from "../src/offline/db.ts";
@@ -204,3 +205,131 @@ describe("senderFor", () => {
 });
 
 const OTHER = { userId: OTHER_SESSION.userId, fingerprint: OTHER_SESSION.fingerprint };
+
+// #4 の画面のサインアウトの部品。Cognito と Web Push は作り物
+describe("signoutPortOf", () => {
+  const CONFIG = { api_url: "https://api.example.com", authority: "https://acme-test.auth.example.com", client_id: "example-app-client", login_ready: true, idps: ["google" as const] };
+  type Auth = SignoutPortDeps["auth"];
+
+  async function portWith(auth: Partial<Record<keyof Auth, unknown>>, o: { db?: boolean; push?: { unsubscribe: () => Promise<boolean> } | null } = {}) {
+    globalThis.indexedDB = new IDBFactory();
+    if (o.db !== false) (await openDeviceDb({ onClosed: () => {} })).close();
+    const posted: unknown[] = [];
+    const registration = { pushManager: { getSubscription: async () => o.push ?? null } };
+    const win = {
+      indexedDB: globalThis.indexedDB,
+      setTimeout: window.setTimeout.bind(window),
+      navigator: { serviceWorker: { getRegistration: async () => registration } },
+      location: window.location,
+      history: window.history,
+      sessionStorage: window.sessionStorage,
+    } as unknown as SignoutPortDeps["win"];
+    const port = signoutPortOf({
+      win,
+      config: CONFIG,
+      auth: { getUser: async () => null, signinSilent: async () => null, revokeTokens: async () => {}, ...auth } as unknown as Auth,
+      apiFetch: vi.fn(),
+      loginStore: {} as SignoutPortDeps["loginStore"],
+      connectivity: { online: () => true, subscribe: () => () => {} },
+      channel: { postMessage: (message: unknown) => void posted.push(message) },
+      log: { info: () => {}, warn: () => {} } as unknown as SignoutPortDeps["log"],
+    });
+    return { port, posted };
+  }
+  const cached = { getUser: async () => ({ access_token: "token-memory", refresh_token: "refresh-example" }) };
+
+  it("画面の設定の値の API と Cognito の宛先を使い、メモリの access token を返す", async () => {
+    const { port } = await portWith(cached);
+    expect([port.apiUrl, port.authority, port.clientId]).toEqual([CONFIG.api_url, CONFIG.authority, CONFIG.client_id]);
+    expect(await port.memoryToken()).toBe("token-memory");
+  });
+
+  it("端末のデータベースが無ければ、開かずに token も refresh token も無いとする（空のデータベースを作らない）", async () => {
+    const getUser = vi.fn(cached.getUser);
+    const { port } = await portWith({ getUser }, { db: false });
+    expect(await port.memoryToken()).toBeNull();
+    expect(await port.refreshToken()).toEqual({ kind: "gone", invalidGrant: false });
+    expect(await port.revokeRefreshToken()).toBe("unavailable");
+    expect(await port.discardable()).toEqual([]);
+    expect(getUser).not.toHaveBeenCalled();
+    expect((await indexedDB.databases()).length).toBe(0);
+  });
+
+  it("取り直しは、invalid_grant を恒久の拒否、ほかの Cognito の拒否も恒久、通信の失敗を一時の失敗にする", async () => {
+    const silent = (fail: unknown) => portWith({ ...cached, signinSilent: async () => Promise.reject(fail) });
+    expect(await (await silent(new ErrorResponse({ error: "invalid_grant" }))).port.refreshToken()).toEqual({ kind: "gone", invalidGrant: true });
+    expect(await (await silent(new ErrorResponse({ error: "invalid_client" }))).port.refreshToken()).toEqual({ kind: "gone", invalidGrant: false });
+    expect(await (await silent(new TypeError("network"))).port.refreshToken()).toEqual({ kind: "temporary" });
+    const { port } = await portWith({ ...cached, signinSilent: async () => ({ access_token: "token-refreshed" }) });
+    expect(await port.refreshToken()).toEqual({ kind: "token", token: "token-refreshed" });
+  });
+
+  it("refresh token を Cognito で取り消す。失敗は一時の失敗で、refresh token が無ければ使えない", async () => {
+    const revokeTokens = vi.fn(async () => {});
+    expect(await (await portWith({ ...cached, revokeTokens })).port.revokeRefreshToken()).toBe("revoked");
+    expect(revokeTokens).toHaveBeenCalledWith(["refresh_token"]);
+    expect(await (await portWith({ ...cached, revokeTokens: async () => Promise.reject(new TypeError("network")) })).port.revokeRefreshToken()).toBe("temporary");
+    expect(await (await portWith({ getUser: async () => ({ access_token: "a" }) })).port.revokeRefreshToken()).toBe("unavailable");
+  });
+
+  it("この端末の Web Push の購読を外し、ほかのタブへサインアウトを知らせる", async () => {
+    const unsubscribe = vi.fn(async () => true);
+    const { port, posted } = await portWith(cached, { push: { unsubscribe } });
+    await port.removePush(null);
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    port.broadcast();
+    expect(posted).toEqual(["signout"]);
+  });
+
+  it("確認のダイアログに出す捨てる操作は、送る列と保留の件の印", async () => {
+    const { port } = await portWith(cached);
+    const db = await openDeviceDb({ onClosed: () => {} });
+    await db.put("outbox", { answerTag: "tag-outbox", targetTag: "t", projectTag: "p" } as never);
+    await db.put("held", { answerTag: "tag-held", projectTag: "p" } as never);
+    db.close();
+    expect(await port.discardable()).toEqual(["tag-outbox", "tag-held"]);
+  });
+});
+
+describe("watchSignedOut", () => {
+  function env() {
+    const target = new EventTarget();
+    const doc = new EventTarget();
+    const values = new Map<string, string>();
+    const win = Object.assign(target, {
+      localStorage: { getItem: (k: string) => values.get(k) ?? null },
+      document: doc,
+    }) as unknown as Parameters<typeof watchSignedOut>[0];
+    const channel = new EventTarget() as unknown as Parameters<typeof watchSignedOut>[1] & EventTarget;
+    const seen = vi.fn();
+    const stop = watchSignedOut(win, channel, seen);
+    return { target, doc, values, channel, seen, stop };
+  }
+  const storage = (key: string, newValue: string | null) => Object.assign(new Event("storage"), { key, newValue });
+
+  it("通知・サインアウトのフラグの storage の事象・表示へ戻ったときのフラグで呼ぶ", () => {
+    const e = env();
+    e.channel.dispatchEvent(Object.assign(new Event("message"), { data: "signout" }));
+    e.target.dispatchEvent(storage(SIGNOUT_FLAG_KEY, "{}"));
+    e.doc.dispatchEvent(new Event("visibilitychange"));
+    expect(e.seen).toHaveBeenCalledTimes(2);
+    e.values.set(SIGNOUT_FLAG_KEY, "{}");
+    e.target.dispatchEvent(new Event("pageshow"));
+    expect(e.seen).toHaveBeenCalledTimes(3);
+    e.stop();
+    e.channel.dispatchEvent(Object.assign(new Event("message"), { data: "signout" }));
+    expect(e.seen).toHaveBeenCalledTimes(3);
+  });
+
+  it("連携の解除のフラグでは呼ばない（ほかのタブはこのフラグで写しを捨てない）", () => {
+    const e = env();
+    e.target.dispatchEvent(storage(UNLINK_FLAG_KEY, "{}"));
+    e.values.set(UNLINK_FLAG_KEY, "{}");
+    e.doc.dispatchEvent(new Event("visibilitychange"));
+    expect(e.seen).not.toHaveBeenCalled();
+  });
+
+  it("通り道は 1 本の名前を使う", () => {
+    expect(SIGNOUT_CHANNEL).toBe("nd-signout");
+  });
+});

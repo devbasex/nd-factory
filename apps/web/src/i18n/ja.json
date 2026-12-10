@@ -38,6 +38,13 @@
     }
   },
   "signout": {
+    "action": "サインアウト",
+    "confirmTitle": "サインアウトしますか",
+    "confirmBody_one": "この端末からサインアウトします。送っていない操作 {{count}} 件を捨てます",
+    "confirmBody_other": "この端末からサインアウトします。送っていない操作 {{count}} 件を捨てます",
+    "ended": "この端末はサインアウトしました",
+    "idpHint": "共有の端末では、Google や GitHub の側でもサインアウトしてください",
+    "continue": "続ける",
     "running": "サインアウトの途中です",
     "unlinking": "ログインの連携を解除している途中です",
     "offline": "つながるとサインアウトを続けます",

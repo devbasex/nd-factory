@@ -73,6 +73,12 @@ export type SignoutDeps = {
   log: Pick<Logger, "info" | "warn">;
 };
 
+/** 画面が受け持つ、進みと完了の出し方 */
+export type SignoutUi = Pick<SignoutDeps, "show" | "stuck" | "completed" | "superseded">;
+
+/** 起動の組み立てが作る、画面の外の部品。discardable は確認のダイアログに出す、捨てる操作の印の一覧を読む */
+export type SignoutPort = Omit<SignoutDeps, keyof SignoutUi | "confirmedDiscards"> & { discardable: () => Promise<string[]> };
+
 type Signout = Extract<SignoutFlag, { kind: "signout" }>;
 type Unlink = Extract<SignoutFlag, { kind: "unlink" }>;
 
@@ -545,15 +551,12 @@ async function start(deps: SignoutDeps): Promise<string> {
 
 /**
  * サインアウトを始めるか、途中のフラグから続ける。専用の戻り先（/signed-out）でも呼ぶ。
- * 解除の途中のフラグがあれば、解除の続きを行う
+ * 解除の途中のフラグがあれば、解除の続きを行い、その結果を返す（ほかは null）
  */
-export async function runSignout(deps: SignoutDeps): Promise<void> {
+export async function runSignout(deps: SignoutDeps): Promise<UnlinkResult | null> {
   // 錠を待つ間にほかのタブが済ませたら、新しく始めない
   const before = await readFlag();
-  if (before?.kind === "unlink") {
-    await runUnlinkCurrent(deps, null);
-    return;
-  }
+  if (before?.kind === "unlink") return runUnlinkCurrent(deps, null);
   await guarded(deps, () =>
     withSigninLock(async () => {
       const flag = await readFlag();
@@ -571,6 +574,7 @@ export async function runSignout(deps: SignoutDeps): Promise<void> {
       await drive(deps, await start(deps));
     }),
   );
+  return null;
 }
 
 // 解除を送る前に、アイテム・証・フラグを置く。どれも読み直して確かめられたときだけ送る

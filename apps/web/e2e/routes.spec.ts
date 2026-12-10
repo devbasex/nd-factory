@@ -60,7 +60,7 @@ test("画面マップに無い path は、履歴を置き換えて / へ移る",
   expect(new URL(page.url()).pathname).toBe("/me");
 });
 
-for (const path of ["/me/logins/return?code=a&state=b", "/signed-out?code=a&state=b"]) {
+for (const path of ["/me/logins/return?code=a&state=b"]) {
   test(`戻り先 ${path} は URL を保ったまま専用の処理へ渡す`, async ({ page, baseURL }) => {
     const rec = await stubNetwork(page, { loginReady: true, finishLogin: false });
     await page.goto(path);
@@ -70,3 +70,14 @@ for (const path of ["/me/logins/return?code=a&state=b", "/signed-out?code=a&stat
     expect(rec.authorize).toHaveLength(0);
   });
 }
+
+// サインアウトの専用の戻り先（#4）。途中のフラグが無ければ、認可コードを交換せずに捨て、検索の値を履歴から消してサインインを出す
+test("サインアウトの途中のフラグが無い端末で /signed-out を開くと、認可コードを交換せずにサインインの画面を出す", async ({ page, baseURL }) => {
+  const rec = await stubNetwork(page, { loginReady: true, finishLogin: false });
+  await page.goto("/signed-out?code=a&state=b");
+  await expect(page.getByRole("button", { name: "Google でサインイン" })).toBeVisible();
+  await expect(page.getByText("共有の端末では、Google や GitHub の側でもサインアウトしてください")).toBeVisible();
+  expect(page.url()).toBe(`${baseURL}/signed-out`);
+  expect(rec.token).toHaveLength(0);
+  expect(rec.authorize).toHaveLength(0);
+});

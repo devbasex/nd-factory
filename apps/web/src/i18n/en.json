@@ -38,6 +38,13 @@
     }
   },
   "signout": {
+    "action": "Sign out",
+    "confirmTitle": "Sign out?",
+    "confirmBody_one": "You will sign out of this device. {{count}} unsent action will be discarded",
+    "confirmBody_other": "You will sign out of this device. {{count}} unsent actions will be discarded",
+    "ended": "This device has been signed out",
+    "idpHint": "On a shared device, also sign out of Google or GitHub",
+    "continue": "Continue",
     "running": "Signing out",
     "unlinking": "Unlinking the login",
     "offline": "Sign-out will continue when you are back online",

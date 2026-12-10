@@ -1,6 +1,7 @@
 import { createClock } from "@nd-factory/core/clock";
 import { createLogger } from "@nd-factory/core/log";
-import { WebStorageStateStore } from "oidc-client-ts";
+import type { WebConfig } from "@nd-factory/contracts/web-config";
+import { ErrorResponse, type UserManager, WebStorageStateStore } from "oidc-client-ts";
 import { createAuth } from "../auth.ts";
 import { createI18n } from "../i18n/context.ts";
 import { pickLocale } from "../i18n/locales.ts";
@@ -14,13 +15,16 @@ import {
   type SessionOwner,
   sameSession,
 } from "../offline/api-transport.ts";
-import { createConnectivity } from "../offline/connectivity.ts";
-import { flagPresent, watchFlag } from "../offline/signout-flag.ts";
+import { type Connectivity, createConnectivity } from "../offline/connectivity.ts";
+import { DB_NAME } from "../offline/db.ts";
+import type { LoginStore } from "../offline/login-store.ts";
+import { flagPresent, SIGNOUT_FLAG_KEY, watchFlag } from "../offline/signout-flag.ts";
 import { registerServiceWorker } from "../sw/register.ts";
 import { CATALOG } from "../ui/catalog.ts";
 import type { AppDeps } from "./App.tsx";
 import type { ApiSource, BootDeps } from "./boot.ts";
 import { DEVICE_PARTS } from "./device.ts";
+import type { SignoutPort } from "./signout.ts";
 
 // 本物かダミーを選び、各要素を 1 度だけ組む
 
@@ -70,7 +74,7 @@ export async function composeApp({ window: win }: BrowserEnv): Promise<AppDeps &
 
 type RealDeps = Pick<
   AppDeps & BootDeps,
-  "serviceWorker" | "fetch" | "createAuth" | "loginStore" | "signoutFlag" | "connectivity" | "sender"
+  "serviceWorker" | "fetch" | "createAuth" | "loginStore" | "signoutFlag" | "connectivity" | "sender" | "signout" | "signedOut"
 >;
 
 /** 送信の口の場面。ログインの切り替え（設計文書の「用語」の表）の前と、切り替えの後で端末のデータを使えるか @internal */
@@ -127,6 +131,120 @@ export function senderFor<S extends SenderScene>(scene: S, d: SenderSceneDeps[S]
   throw new TypeError(`送信の口の場面ではない: ${String(scene)}`);
 }
 
+/** サインアウトを始めたことを、同じ端末のほかのタブへ知らせる通り道の名前 @internal */
+export const SIGNOUT_CHANNEL = "nd-signout";
+const SIGNOUT_MESSAGE = "signout";
+
+/** サインアウトの手順が使う、認証のクライアントとブラウザーの部品 @internal */
+export type SignoutPortDeps = {
+  win: Pick<Window, "indexedDB" | "setTimeout" | "navigator" | "location" | "history" | "sessionStorage">;
+  config: WebConfig;
+  auth: Pick<UserManager, "getUser" | "signinSilent" | "revokeTokens">;
+  apiFetch: typeof fetch;
+  loginStore: LoginStore;
+  connectivity: Connectivity;
+  channel: Pick<BroadcastChannel, "postMessage"> | null;
+  log: ReturnType<typeof createLogger>;
+};
+
+/** サインアウトと連携の解除の手順へ渡す、画面の外の部品を組む @internal */
+export function signoutPortOf(d: SignoutPortDeps): SignoutPort {
+  const { win, auth } = d;
+  const openDb = () => DEVICE_PARTS.openDeviceDb({ onClosed: DEVICE_PARTS.forgetDeviceMemory });
+  // 開くと空のデータベースができるので、読むだけの所では先に有無を確かめる
+  const dbExists = async () => (await win.indexedDB.databases()).some((db) => db.name === DB_NAME);
+  // ログインのキャッシュの refresh token。access token はメモリにだけある
+  const cachedUser = async () => ((await dbExists()) ? auth.getUser() : null);
+  return {
+    apiUrl: d.config.api_url,
+    authority: d.config.authority,
+    clientId: d.config.client_id,
+    fetchFn: d.apiFetch,
+    location: win.location,
+    history: win.history,
+    sessionStorage: win.sessionStorage,
+    openDb,
+    loginStore: d.loginStore,
+    memoryToken: async () => (await cachedUser())?.access_token || null,
+    async refreshToken() {
+      if (!(await cachedUser())?.refresh_token) return { kind: "gone", invalidGrant: false };
+      try {
+        const user = await auth.signinSilent();
+        return user?.access_token ? { kind: "token", token: user.access_token } : { kind: "temporary" };
+      } catch (error) {
+        // Cognito が答えた拒否は恒久、通信の失敗と 5xx は一時の失敗
+        if (error instanceof ErrorResponse) return { kind: "gone", invalidGrant: error.error === "invalid_grant" };
+        return { kind: "temporary" };
+      }
+    },
+    async revokeRefreshToken() {
+      if (!(await cachedUser())?.refresh_token) return "unavailable";
+      try {
+        await auth.revokeTokens(["refresh_token"]);
+        return "revoked";
+      } catch {
+        return "temporary";
+      }
+    },
+    // この端末の購読を外す。画面はまだ通知先を登録しないので、サーバーの通知先は、次に送ろうとして購読の失効を受けたときに外れる
+    async removePush() {
+      const registration = await win.navigator.serviceWorker?.getRegistration();
+      const subscription = await registration?.pushManager?.getSubscription();
+      await subscription?.unsubscribe();
+    },
+    broadcast: () => d.channel?.postMessage(SIGNOUT_MESSAGE),
+    forgetMemory: DEVICE_PARTS.forgetDeviceMemory,
+    connectivity: d.connectivity,
+    wait: (ms) => new Promise((resolve) => win.setTimeout(resolve, ms)),
+    now: () => createClock().epochMs(),
+    log: d.log,
+    async discardable() {
+      if (!(await dbExists())) return [];
+      const db = await openDb();
+      try {
+        return [...(await db.getAllKeys("outbox")), ...(await db.getAllKeys("held"))].map(String);
+      } finally {
+        db.close();
+      }
+    },
+  };
+}
+
+/**
+ * ほかのタブがサインアウトを始めたら、メモリの認証と写しを捨てて呼ぶ。通知と storage の事象のほか、
+ * 止められていたタブが表示へ戻ったときにもフラグを読む。解除のフラグでは呼ばない @internal
+ */
+export function watchSignedOut(
+  win: Pick<Window, "addEventListener" | "removeEventListener" | "localStorage" | "document">,
+  channel: Pick<BroadcastChannel, "addEventListener" | "removeEventListener"> | null,
+  onSignedOut: () => void,
+): () => void {
+  const fire = () => {
+    DEVICE_PARTS.forgetDeviceMemory();
+    onSignedOut();
+  };
+  const onMessage = (event: Event) => {
+    if ((event as MessageEvent).data === SIGNOUT_MESSAGE) fire();
+  };
+  const onStorage = (event: Event) => {
+    const { key, newValue } = event as StorageEvent;
+    if (key === SIGNOUT_FLAG_KEY && newValue !== null) fire();
+  };
+  const onShow = () => {
+    if (win.localStorage.getItem(SIGNOUT_FLAG_KEY) !== null) fire();
+  };
+  channel?.addEventListener("message", onMessage);
+  win.addEventListener("storage", onStorage);
+  win.addEventListener("pageshow", onShow);
+  win.document.addEventListener("visibilitychange", onShow);
+  return () => {
+    channel?.removeEventListener("message", onMessage);
+    win.removeEventListener("storage", onStorage);
+    win.removeEventListener("pageshow", onShow);
+    win.document.removeEventListener("visibilitychange", onShow);
+  };
+}
+
 // ダミーでないときの、本物のブラウザーにつなぐ依存
 function realDeps(win: BrowserEnv["window"]): RealDeps {
   const log = createLogger({ request_id: "-", fn: "web", endpoint: "web" });
@@ -137,6 +255,13 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
     flagged: flagPresent,
     log,
   });
+  const connectivity = createConnectivity(win);
+  // 送るのも受けるのも同じ 1 本。自分の送った知らせは自分では受けない
+  const channel = typeof win.BroadcastChannel === "function" ? new win.BroadcastChannel(SIGNOUT_CHANNEL) : null;
+  // 起動とサインアウトが同じ認証のクライアントを使う
+  let manager: UserManager | null = null;
+  const authOf = (config: WebConfig) =>
+    (manager ??= createAuth(config, { userStore: loginStore, stateStore: new WebStorageStateStore({ store: win.sessionStorage }) }));
   return {
     // 開発のサーバーには sw.js が無い
     serviceWorker: import.meta.env.PROD
@@ -149,10 +274,12 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
     // 大域の fetch を呼ぶのは起動の組み立ての 1 か所だけ
     fetch: apiFetch,
     // 認可の途中の state は、頁の移動をまたいで要るのでタブの sessionStorage に置く
-    createAuth: (config) => createAuth(config, { userStore: loginStore, stateStore: new WebStorageStateStore({ store: win.sessionStorage }) }),
+    createAuth: authOf,
     loginStore,
     signoutFlag: { present: flagPresent, watch: (onFlag) => watchFlag(onFlag, win) },
-    connectivity: createConnectivity(win),
+    connectivity,
+    signout: (config) => signoutPortOf({ win, config, auth: authOf(config), apiFetch, loginStore, connectivity, channel, log }),
+    signedOut: { watch: (onSignedOut) => watchSignedOut(win, channel, onSignedOut) },
     // 端末のデータを画面で使う切り替え（#196）までは、タブごとの認証のクライアントのセッションで照合する
     sender: (api: ApiSource) =>
       senderFor("before-switch", { baseUrl: api.baseUrl, fetch: apiFetch, session: api.session, opened: api.opened }),

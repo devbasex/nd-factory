@@ -1,8 +1,9 @@
-import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { generatePath, RouterProvider, useParams } from "react-router";
 import { type I18n, I18nContext, useI18n } from "../i18n/context.ts";
-import { operationKey, reasonKey } from "../i18n/translate.ts";
+import { type MessageKey, operationKey, reasonKey } from "../i18n/translate.ts";
 import { createClock, type Clock } from "@nd-factory/core/clock";
+import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { type ApiSender, sameSession } from "../offline/api-transport.ts";
 import { WITHDRAW } from "../offline/conversation.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
@@ -21,12 +22,15 @@ import { SprintStartScreen } from "../screens/sprint-start.tsx";
 import { SprintsScreen } from "../screens/sprints.tsx";
 import type { CATALOG } from "../ui/catalog.ts";
 import { AppFrame, type FrameCounts } from "../ui/app-frame.tsx";
+import { Button } from "../ui/button.tsx";
+import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { OfflineBanner } from "../ui/offline-banner.tsx";
 import type { ApiSource, BootState } from "./boot.ts";
 import type { DEVICE_PARTS } from "./device.ts";
 import { type DeviceView, EMPTY_DEVICE } from "./device-view.ts";
+import { runSignout, runUnlinkCurrent, type SignoutNotice, type SignoutPort, type SignoutUi } from "./signout.ts";
 import {
   createScreenIo,
   type FrameState,
@@ -71,6 +75,8 @@ export type AppDeps = {
   // R14 のサインインの手段をつなぐ流れと、今のログインの外しの入口。無ければ画面は出さない（本番は #4 が入れる）
   linkLogin?: LinkLogin;
   unlinkCurrent?: UnlinkCurrent;
+  // ほかのタブがサインアウトを始めたら呼ぶ。返す関数で止める。無ければ（ダミー）見ない
+  signedOut?: { watch: (onSignedOut: () => void) => () => void };
 };
 
 type ReadyState = Extract<BootState, { kind: "ready" }>;
@@ -285,21 +291,26 @@ function TeamRoute({ deps, state, frame, io, params }: ScreenProps) {
   return <TeamScreen client={client} io={io} role={frame.role(null)} frame={frame} self={self} params={params} frameClient={frameClient} />;
 }
 
-// 自分の設定。利用者の表示の出所と、つなぐ流れ・今のログインの外しの入口を起動の組み立てから渡す
-function MeRoute({ deps, state, frame, io, params }: ScreenProps) {
+// 自分の設定。利用者の表示の出所と、つなぐ流れ・今のログインの外しの入口を起動の組み立てから渡す。
+// 本番は、今のログインの外しとサインアウトを、起動が渡したサインアウトの部品で行う
+function MeRoute({ deps, state, frame, io, params, online }: ScreenProps) {
   const [client] = useState(() => routeClientOf("R14", deps.sender(state.api)));
+  const entry = useContext(SignoutContext);
   const self: SelfSource = deps.selfFrom === "read" ? { kind: "read" } : { kind: "boot", self: state.self };
   return (
-    <MeScreen
-      client={client}
-      io={io}
-      role={frame.role(null)}
-      frame={frame}
-      self={self}
-      params={params}
-      linkLogin={deps.linkLogin}
-      unlinkCurrent={deps.unlinkCurrent}
-    />
+    <>
+      <MeScreen
+        client={client}
+        io={io}
+        role={frame.role(null)}
+        frame={frame}
+        self={self}
+        params={params}
+        linkLogin={deps.linkLogin}
+        unlinkCurrent={entry?.unlinkCurrent ?? deps.unlinkCurrent}
+      />
+      {entry === null ? null : <SignoutAction entry={entry} online={online} />}
+    </>
   );
 }
 
@@ -395,9 +406,147 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   );
 }
 
+// ---- サインアウトと、今のログインの連携の解除 ----
+
+// 手順の進みの表示。leaving はサインアウトの段を打ち始めた（利用者のデータを画面から外す）
+type SignoutView = {
+  message: MessageKey | null;
+  retry: (() => Promise<void>) | null;
+  leaving: boolean;
+  notices: readonly SignoutNotice[] | null;
+  kept: readonly MessageKey[] | null;
+};
+
+const IDLE: SignoutView = { message: null, retry: null, leaving: false, notices: null, kept: null };
+
+// 手順の進みと完了を、画面の表示へつなぐ
+function signoutUiOf(set: (update: (view: SignoutView) => SignoutView) => void, reload: () => void): SignoutUi {
+  return {
+    show: (message) => set((v) => ({ ...v, message, retry: null, leaving: v.leaving || message === "signout.running" })),
+    stuck: (retry) => set((v) => ({ ...v, retry })),
+    completed: (notices) => set(() => ({ ...IDLE, notices })),
+    // ほかのタブが先に進めた。読み直して端末の今の状態（フラグ・キャッシュ）に従う
+    superseded: reload,
+  };
+}
+
+/** R14 の今のログインの外しの入口。サインインのまま止まったら、手順の途中に出した文を消す @internal */
+export function unlinkCurrentOf(port: SignoutPort, ui: SignoutUi, clear: () => void, clock: Clock): UnlinkCurrent {
+  return async (login) => {
+    const item = { idp: login.idp, subject: login.subject, bound_auth_time: login.bound_auth_time, idempotency_key: newIdempotencyKey(clock) };
+    const result = await runUnlinkCurrent({ ...port, confirmedDiscards: [], ...ui }, item);
+    if (result.kind === "kept" || result.kind === "unavailable") clear();
+    return result;
+  };
+}
+
+type SignoutEntry = { begin: (discards: string[]) => void; discardable: () => Promise<string[]>; unlinkCurrent: UnlinkCurrent };
+
+const SignoutContext = createContext<SignoutEntry | null>(null);
+
+// R14 のサインアウト。確認のダイアログに、捨てる送っていない操作の数を出す
+function SignoutAction({ entry, online }: { entry: SignoutEntry; online: boolean }) {
+  const { t } = useI18n();
+  const [discards, setDiscards] = useState<string[] | null>(null);
+  const open = () => void entry.discardable().then(setDiscards, () => setDiscards([]));
+  return (
+    <section data-part="signout">
+      <Button needsConnection={!online} onClick={open}>
+        {t("signout.action")}
+      </Button>
+      <ConfirmDialog
+        open={discards !== null}
+        title={t("signout.confirmTitle")}
+        body={t("signout.confirmBody", { count: discards?.length ?? 0 })}
+        confirmLabel={t("signout.action")}
+        onConfirm={() => {
+          if (discards !== null) entry.begin(discards);
+          setDiscards(null);
+        }}
+        onClose={() => setDiscards(null)}
+      />
+    </section>
+  );
+}
+
+function SignoutStatus({ view, reload }: { view: SignoutView; reload: () => void }) {
+  const { t } = useI18n();
+  const { retry } = view;
+  return (
+    <section data-state="signing_out" role="status">
+      <p>{t(view.message ?? "signout.running")}</p>
+      {retry !== null ? <Button onClick={() => void retry()}>{t("common.retry")}</Button> : null}
+      {retry === null && view.message === "signout.failed" ? <Button onClick={reload}>{t("common.retry")}</Button> : null}
+    </section>
+  );
+}
+
+// サインアウトを終えた後のサインインの画面。完了の告知と、IdP の側のサインアウトの案内を出す
+function SignedOut({ notices, idps, onSignin, online }: { notices: readonly SignoutNotice[]; idps: ReadyState["idps"]; onSignin: (idp: ReadyState["idps"][number]) => void; online: boolean }) {
+  const { t } = useI18n();
+  return (
+    <>
+      {notices.map((n) => (
+        <p key={n.key} role="alert" data-part="signout-notice">
+          {t(n.key, n.reason === undefined ? {} : { reason: t(n.reason) })}
+        </p>
+      ))}
+      <p className="nd-note">{t("signout.idpHint")}</p>
+      <SigninScreen idps={idps} offline={!online} onSignin={onSignin} />
+    </>
+  );
+}
+
 function Content({ deps, state }: { deps: AppDeps; state: BootState }) {
   const online = useOnline(deps.connectivity);
   const { t } = deps.i18n;
+  const [view, setView] = useState<SignoutView>(IDLE);
+  const [ended, setEnded] = useState(false);
+  const started = useRef(false);
+  const ui = useMemo(() => signoutUiOf(setView, deps.reload), [deps.reload]);
+  const port = state.kind === "signing_out" ? state.port : state.kind === "ready" ? state.signout : undefined;
+  const begin = useCallback(
+    (discards: string[]) => {
+      if (port === undefined || started.current) return;
+      started.current = true;
+      void runSignout({ ...port, confirmedDiscards: discards, ...ui }).then((result) => {
+        if (result?.kind === "kept") setView({ ...IDLE, kept: result.messages });
+      });
+    },
+    [port, ui],
+  );
+  // 起動のときの再開と、専用の戻り先（/signed-out）
+  useEffect(() => {
+    if (state.kind === "signing_out") begin([]);
+  }, [state.kind, begin]);
+  useEffect(() => deps.signedOut?.watch(() => setEnded(true)), [deps.signedOut]);
+  const entry = useMemo(
+    (): SignoutEntry | null =>
+      port === undefined
+        ? null
+        : { begin, discardable: port.discardable, unlinkCurrent: unlinkCurrentOf(port, ui, () => setView((v) => (v.leaving ? v : IDLE)), deps.clock ?? createClock()) },
+    [port, begin, ui, deps.clock],
+  );
+
+  if (view.notices !== null && (state.kind === "signing_out" || state.kind === "ready")) {
+    const onSignin = state.kind === "signing_out" ? state.signin : state.relogin;
+    return <SignedOut notices={view.notices} idps={state.idps} onSignin={(idp) => void onSignin(idp)} online={online} />;
+  }
+  if (view.kept !== null) {
+    return (
+      <section data-state="unlink_kept">
+        {view.kept.map((key) => (
+          <p key={key} role="status">
+            {t(key)}
+          </p>
+        ))}
+        <Button onClick={deps.reload}>{t("signout.continue")}</Button>
+      </section>
+    );
+  }
+  if (view.leaving || state.kind === "signing_out") return <SignoutStatus view={view} reload={deps.reload} />;
+  // ほかのタブがサインアウトを始めた。利用者のデータを画面から外す
+  if (ended && state.kind === "ready") return <p data-state="signed_out_elsewhere">{t("signout.ended")}</p>;
   switch (state.kind) {
     case "config_unavailable":
       return <ErrorNotice code="config_unavailable" onRetry={deps.reload} />;
@@ -418,7 +567,16 @@ function Content({ deps, state }: { deps: AppDeps; state: BootState }) {
       return <ErrorNotice code={state.error} onRetry={retry && (() => void retry())} />;
     }
     case "ready":
-      return <Ready deps={deps} state={state} />;
+      return (
+        <SignoutContext value={entry}>
+          {view.message === null ? null : (
+            <p className="nd-note" role="status">
+              {t(view.message)}
+            </p>
+          )}
+          <Ready deps={deps} state={state} />
+        </SignoutContext>
+      );
   }
 }
 
