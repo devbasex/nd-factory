@@ -584,6 +584,16 @@ describe("usersGetHandler", () => {
     expect(byIdp["github"]).toMatchObject({ is_current: false, delete_pending: true, account_label: "gh@example.com" });
   });
 
+  it("初めてのサインインの後に続く users.get は、sessions.create が返した利用者と、そのログインを返す（条件 1）", async () => {
+    for (const over of [{}, { cognitoSub: "acme-sub-g", username: "github_acme-sub-g", idp: "github" as const, subject: "acme-github-1" }]) {
+      const { table, userId } = await signedIn(over);
+      const out = await usersGetHandler(deps)({}, humanCtx(table, userId));
+      expect(out.result).toMatchObject({ ok: true, item: { user_id: userId } });
+      const logins = (outcomeResult(out)?.["logins"] ?? []) as { idp: string; subject: string }[];
+      expect(logins).toEqual([expect.objectContaining({ idp: over.idp ?? "google", subject: over.subject ?? login().subject })]);
+    }
+  });
+
   it("言語と時刻帯の列が無い利用者には、既定の ja と UTC を返す", async () => {
     const { table, userId } = await signedIn();
     const item = outcomeResult(await usersGetHandler(deps)({}, humanCtx(table, userId)));
