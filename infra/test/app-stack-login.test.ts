@@ -82,7 +82,7 @@ const LOGIN_DOMAIN = "acme-test-login";
 const LOGIN_URL = `https://${LOGIN_DOMAIN}.auth.us-west-2.amazoncognito.com`;
 const DOMAIN = {
   Type: "AWS::Cognito::UserPoolDomain",
-  Properties: { Domain: LOGIN_DOMAIN, UserPoolId: { Ref: "UserPool6BA7E5F2" } },
+  Properties: { Domain: LOGIN_DOMAIN, ManagedLoginVersion: 2, UserPoolId: { Ref: "UserPool6BA7E5F2" } },
 };
 
 const WEB_ROOT = { "Fn::Join": ["", ["https://", { "Fn::GetAtt": ["WebDistribution59C46482", "DomainName"] }, "/"]] };
