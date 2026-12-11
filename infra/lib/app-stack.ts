@@ -20,6 +20,8 @@ import {
 } from "aws-cdk-lib/aws-cloudfront";
 import { S3BucketOrigin } from "aws-cdk-lib/aws-cloudfront-origins";
 import {
+  CfnManagedLoginBranding,
+  ManagedLoginVersion,
   OAuthScope,
   OidcAttributeRequestMethod,
   ProviderAttribute,
@@ -354,7 +356,11 @@ export class AppStack extends Stack {
       selfSignUpEnabled: false,
       signInAliases: { email: true },
     });
-    userPool.addDomain("LoginDomain", { cognitoDomain: { domainPrefix: names.loginDomain } });
+    // サインアウトの確認の prompt=none と連携の prompt は managed login（版 2）でだけ効く。版 1 は古い hosted UI
+    userPool.addDomain("LoginDomain", {
+      cognitoDomain: { domainPrefix: names.loginDomain },
+      managedLoginVersion: ManagedLoginVersion.NEWER_MANAGED_LOGIN,
+    });
 
     let google: UserPoolIdentityProviderGoogle | undefined;
     if (clientId) {
@@ -384,12 +390,19 @@ export class AppStack extends Stack {
         flows: { authorizationCodeGrant: true },
         scopes: [OAuthScope.OPENID, OAuthScope.EMAIL, OAuthScope.PROFILE],
         // 通常のサインインの戻り（画面の根）と、サインインの手段をつなぐ戻り（login_links.create の redirect_uri。
-        // apps/api の users/link.ts の RETURN_PATH と同じ path）
-        callbackUrls: [webRoot, `${webOrigin}/me/logins/return`],
-        logoutUrls: [webRoot],
+        // apps/api の users/link.ts の RETURN_PATH と同じ path）と、サインアウトの戻り（apps/web の signout.ts が
+        // /logout の logout_uri と、続く /oauth2/authorize の redirect_uri に渡す /signed-out）
+        callbackUrls: [webRoot, `${webOrigin}/me/logins/return`, `${webOrigin}/signed-out`],
+        logoutUrls: [`${webOrigin}/signed-out`],
       },
     });
     if (google) client.node.addDependency(google);
+    // managed login は、ドメインの版と、アプリのクライアントに結んだスタイルの 2 つがそろって効く。見た目は Cognito の既定の値
+    new CfnManagedLoginBranding(this, "WebLoginBranding", {
+      userPoolId: userPool.userPoolId,
+      clientId: client.userPoolClientId,
+      useCognitoProvidedValues: true,
+    });
     return { userPool, client, githubSecret };
   }
 

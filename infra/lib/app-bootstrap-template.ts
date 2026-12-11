@@ -149,7 +149,7 @@ const ASSET_READ = grant("assets", "s3", "GetObject*");
 const API_GATEWAY = [own("apiGateway", "apigateway")];
 const ec2 = (actions: string): Grant[] => [grant("any", "ec2", "Describe*"), grant("ec2", "ec2", `${actions} *Tags`)];
 const RDS = [grant("any", "rds", "Describe*"), own("rds", "rds")];
-const userPool = [grant("any", "cognito-idp", "CreateUserPool DescribeUserPoolDomain"), grant("tagged", "cognito-idp", "*UserPool* *IdentityProvider *Resource")];
+const userPool = [grant("any", "cognito-idp", "CreateUserPool DescribeUserPoolDomain"), grant("tagged", "cognito-idp", "*UserPool* *Provider *Resource *Branding*")];
 const CUSTOM_RESOURCE = [own("function", "lambda")];
 const SECRET = [grant("any", "secretsmanager", "GetRandomPassword"), own("secret", "secretsmanager")];
 
@@ -178,6 +178,7 @@ export const EXECUTION_ALLOW: Readonly<Record<string, readonly Grant[]>> = {
     grant("originAccessControl", "cloudfront", "*OriginAccessControl*"),
   ],
   "AWS::Cognito::UserPool": userPool,
+  "AWS::Cognito::ManagedLoginBranding": userPool,
   "AWS::Cognito::UserPoolClient": userPool,
   "AWS::Cognito::UserPoolDomain": userPool,
   "AWS::Cognito::UserPoolIdentityProvider": userPool,

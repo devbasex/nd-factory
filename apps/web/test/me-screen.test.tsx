@@ -195,6 +195,32 @@ describe("サインインの手段", () => {
     expect(calls.find((c) => c.name === "logins.delete")!.item).toMatchObject({ idp: "github", bound_auth_time: expect.any(String) });
   });
 
+  // 本番の組み立ては端末のデータを開かない（io.device が null）。冪等キーを持ち版の照合の無い logins.delete は、
+  // write.ts が通信の前に confirm-first を返すので、確認のダイアログを通してから新しく送る（ほかの画面と同じ）
+  it("端末のデータを使えないときは、確認の後に「新しく送る」の確認を出し、押してから logins.delete を送る", async () => {
+    const { host, calls } = meScreen({ device: null });
+    await until(() => expect(loginRow(host, "github")).not.toBeNull());
+    click(buttonNamed(loginRow(host, "github")!, "外す"));
+    click(dialogButton("外す"));
+    await until(() => expect(dialogButton("新しく送る")).toBeDefined());
+    expect(calls.some((c) => c.name === "logins.delete")).toBe(false);
+    expect(host.textContent).not.toContain("操作できませんでした");
+    click(dialogButton("新しく送る"));
+    await until(() => expect(calls.some((c) => c.name === "logins.delete")).toBe(true));
+    expect(calls.find((c) => c.name === "logins.delete")!.item).toMatchObject({ idp: "github", bound_auth_time: expect.any(String) });
+  });
+
+  it("端末のデータを使えないときの「新しく送る」の確認で「やめる」を押すと、logins.delete を送らない", async () => {
+    const { host, calls } = meScreen({ device: null });
+    await until(() => expect(loginRow(host, "github")).not.toBeNull());
+    click(buttonNamed(loginRow(host, "github")!, "外す"));
+    click(dialogButton("外す"));
+    await until(() => expect(dialogButton("新しく送る")).toBeDefined());
+    click(dialogButton("やめる"));
+    await until(() => expect(dialogButton("新しく送る")).toBeUndefined());
+    expect(calls.some((c) => c.name === "logins.delete")).toBe(false);
+  });
+
   it("今のログインの「外す」は、確認の後に入口（unlinkCurrent）を呼び、write.ts を通らない", async () => {
     const unlink = vi.fn<UnlinkCurrent>(async () => ({ kind: "signed_out" }));
     const { host, calls } = meScreen({ unlinkCurrent: unlink });

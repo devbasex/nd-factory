@@ -292,17 +292,32 @@ describe("AppStack（client_id なし）", () => {
     expect(built.stack.webConfig.login_ready).toBe(false);
   });
 
-  it("戻り先は配信の頁の根とログインをつなぐ戻り先、ログアウト先は配信の頁の根", () => {
+  // 画面のサインアウト（apps/web の signout.ts）は /logout の logout_uri と、続く /oauth2/authorize の redirect_uri に
+  // /signed-out を渡す。設計（docs/design/platform.md）は戻り先に 3 つを、ログアウト先に /signed-out だけを登録する
+  it("戻り先は配信の頁の根・ログインをつなぐ戻り先・サインアウトの戻り先、ログアウト先はサインアウトの戻り先だけ", () => {
     const { props } = onlyResource(built.template, "AWS::Cognito::UserPoolClient");
     const callbacks = (props.CallbackURLs as unknown[]).map((url) => JSON.stringify(url));
-    expect(callbacks).toHaveLength(2);
+    expect(callbacks).toHaveLength(3);
     for (const callback of callbacks) {
       expect(callback).toContain("https://");
       expect(callback).toContain("DomainName");
     }
     expect(callbacks[0]).toMatch(/"\/"\]/);
     expect(callbacks[1]).toMatch(/"\/me\/logins\/return"\]/);
-    expect(props.LogoutURLs).toEqual([(props.CallbackURLs as unknown[])[0]]);
+    expect(callbacks[2]).toMatch(/"\/signed-out"\]/);
+    expect(props.LogoutURLs).toEqual([(props.CallbackURLs as unknown[])[2]]);
+  });
+
+  // サインアウトの確認（prompt=none）と連携の prompt は managed login でだけ効く。設計（docs/design/platform.md）は
+  // ドメインの版を 2 にし、画面のアプリのクライアントに managed login のスタイルを 1 件結ぶと決めている
+  it("利用者プールのドメインは managed login（版 2）で、画面のアプリのクライアントに managed login のスタイルを 1 件結ぶ", () => {
+    built.template.hasResourceProperties("AWS::Cognito::UserPoolDomain", { Domain: LOGIN_DOMAIN, ManagedLoginVersion: 2 });
+    const { id: clientId } = onlyResource(built.template, "AWS::Cognito::UserPoolClient");
+    const brandings = built.template.findResources("AWS::Cognito::ManagedLoginBranding");
+    expect(Object.values(brandings)).toHaveLength(1);
+    const [branding] = Object.values(brandings) as { Properties: Record<string, unknown> }[];
+    expect(branding?.Properties.ClientId).toEqual({ Ref: clientId });
+    expect(branding?.Properties.UseCognitoProvidedValues).toBe(true);
   });
 
   it("画面の設定の値は利用者プールのドメインの URL・API の URL・クライアントの ID を持つ", () => {

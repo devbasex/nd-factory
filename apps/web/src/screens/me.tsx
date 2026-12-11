@@ -21,7 +21,7 @@ import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, BlindDialog } from "./shared/settings-parts.tsx";
 import { useWriter } from "./shared/use-writer.ts";
-import type { WriteOutcome } from "./shared/write.ts";
+import type { SubmitContext, WriteOutcome } from "./shared/write.ts";
 
 // R14 自分の設定。利用者の表示・呼び名と言語と時刻帯・サインインの手段・委任（screens.md の「設定の各画面」の R14 の行）。
 // サインインの手段をつなぐ流れ（linkLogin）と今のログインの外し（unlinkCurrent）は起動の組み立ての入口へ渡し、
@@ -327,6 +327,8 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
   const [busy, setBusy] = useState(false);
   // 解除が確定していないログイン。before は押した時点の一覧で、読み直した後に案内を出す
   const [blocked, setBlocked] = useState<{ idp: Idp; before: readonly Login[] } | null>(null);
+  // 端末の記録を持たない構成で、確認を通してから新しく送る外し（write.ts の confirm-first）
+  const [blind, setBlind] = useState<{ login: Login; ctx: SubmitContext } | null>(null);
   // 最後の 1 つは外せない
   const removable = logins.length > 1;
   const stored = ownStorage || io.device !== null;
@@ -350,10 +352,32 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
         }
         return;
       }
-      const outcome = await writer.submit("logins.delete", {}, { ids: { idp: login.idp, subject: login.subject }, check: { bound_auth_time: login.bound_auth_time } });
-      if (outcome.kind === "rejected" && outcome.reason === "login_delete_in_progress") setBlocked({ idp: login.idp, before: logins });
-      else setNote(outcome.kind === "confirmed" ? "screens.me.logins.removed" : noteOf(outcome));
-      if (outcome.kind === "confirmed" || outcome.kind === "rejected") reload();
+      const ctx: SubmitContext = { ids: { idp: login.idp, subject: login.subject }, check: { bound_auth_time: login.bound_auth_time } };
+      settle(login, ctx, await writer.submit("logins.delete", {}, ctx));
+    } catch {
+      setNote("screens.me.failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const settle = (login: Login, ctx: SubmitContext, outcome: WriteOutcome) => {
+    if (outcome.kind === "confirm-first") {
+      setBlind({ login, ctx });
+      return;
+    }
+    if (outcome.kind === "rejected" && outcome.reason === "login_delete_in_progress") setBlocked({ idp: login.idp, before: logins });
+    else setNote(outcome.kind === "confirmed" ? "screens.me.logins.removed" : noteOf(outcome));
+    if (outcome.kind === "confirmed" || outcome.kind === "rejected") reload();
+  };
+
+  const sendBlind = async () => {
+    if (blind === null) return;
+    const { login, ctx } = blind;
+    setBlind(null);
+    setBusy(true);
+    try {
+      settle(login, ctx, await writer.startAnew({ op: "logins.delete", values: {}, ctx }));
     } catch {
       setNote("screens.me.failed");
     } finally {
@@ -412,6 +436,14 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
         confirmLabel={t("screens.me.logins.remove")}
         onConfirm={() => removing !== null && void remove(removing)}
         onClose={() => setRemoving(null)}
+      />
+      <ConfirmDialog
+        open={blind !== null}
+        title={t("write.blind.title")}
+        body={t("write.blind.body")}
+        confirmLabel={t("write.blind.action")}
+        onConfirm={() => void sendBlind()}
+        onClose={() => setBlind(null)}
       />
     </section>
   );

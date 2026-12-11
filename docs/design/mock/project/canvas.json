@@ -4,7 +4,7 @@
   "v": 1,
   "at": "2026-11-24T12:13:10Z"
  },
- "title": "nd-factory 画面モック（画面マップの 16 本のルート）",
+ "title": "nd-factory 画面モック（画面マップの 16 本のルートと #399 の R17）",
  "launch": {
   "view": "canvas",
   "page": "foundation"
@@ -456,7 +456,7 @@
   },
   "StateLoadingPhone.dc.html": {
    "x": 0,
-   "y": 22400,
+   "y": 23800,
    "w": 390,
    "h": 844,
    "title": "状態: 読み込み中 R16 /approvals（スマートフォン）",
@@ -464,7 +464,7 @@
   },
   "StateLoadingTablet.dc.html": {
    "x": 470,
-   "y": 22400,
+   "y": 23800,
    "w": 834,
    "h": 1112,
    "title": "状態: 読み込み中 R16 /approvals（タブレット）",
@@ -472,7 +472,7 @@
   },
   "StateLoadingPc.dc.html": {
    "x": 1384,
-   "y": 22400,
+   "y": 23800,
    "w": 1440,
    "h": 900,
    "title": "状態: 読み込み中 R16 /approvals（PC）",
@@ -480,7 +480,7 @@
   },
   "StateEmptyPhone.dc.html": {
    "x": 0,
-   "y": 23800,
+   "y": 25200,
    "w": 390,
    "h": 844,
    "title": "状態: 空 R16 /approvals（スマートフォン）",
@@ -488,7 +488,7 @@
   },
   "StateEmptyTablet.dc.html": {
    "x": 470,
-   "y": 23800,
+   "y": 25200,
    "w": 834,
    "h": 1112,
    "title": "状態: 空 R16 /approvals（タブレット）",
@@ -496,7 +496,7 @@
   },
   "StateEmptyPc.dc.html": {
    "x": 1384,
-   "y": 23800,
+   "y": 25200,
    "w": 1440,
    "h": 900,
    "title": "状態: 空 R16 /approvals（PC）",
@@ -504,7 +504,7 @@
   },
   "StateErrorPhone.dc.html": {
    "x": 0,
-   "y": 25200,
+   "y": 26600,
    "w": 390,
    "h": 844,
    "title": "状態: エラー R16 /approvals（スマートフォン）",
@@ -512,7 +512,7 @@
   },
   "StateErrorTablet.dc.html": {
    "x": 470,
-   "y": 25200,
+   "y": 26600,
    "w": 834,
    "h": 1112,
    "title": "状態: エラー R16 /approvals（タブレット）",
@@ -520,7 +520,7 @@
   },
   "StateErrorPc.dc.html": {
    "x": 1384,
-   "y": 25200,
+   "y": 26600,
    "w": 1440,
    "h": 900,
    "title": "状態: エラー R16 /approvals（PC）",
@@ -528,7 +528,7 @@
   },
   "StateNotFoundPhone.dc.html": {
    "x": 0,
-   "y": 26600,
+   "y": 28000,
    "w": 390,
    "h": 844,
    "title": "状態: 見つからない R16 /approvals → /p/:projectId/approvals/:approvalId（スマートフォン）",
@@ -536,7 +536,7 @@
   },
   "StateNotFoundTablet.dc.html": {
    "x": 470,
-   "y": 26600,
+   "y": 28000,
    "w": 834,
    "h": 1112,
    "title": "状態: 見つからない R16 /approvals → /p/:projectId/approvals/:approvalId（タブレット）",
@@ -544,7 +544,7 @@
   },
   "StateNotFoundPc.dc.html": {
    "x": 1384,
-   "y": 26600,
+   "y": 28000,
    "w": 1440,
    "h": 900,
    "title": "状態: 見つからない R16 /approvals → /p/:projectId/approvals/:approvalId（PC）",
@@ -552,7 +552,7 @@
   },
   "StateOfflinePhone.dc.html": {
    "x": 0,
-   "y": 28000,
+   "y": 29400,
    "w": 390,
    "h": 844,
    "title": "状態: オフライン＋確定待ち R16 /approvals（スマートフォン）",
@@ -560,7 +560,7 @@
   },
   "StateOfflineTablet.dc.html": {
    "x": 470,
-   "y": 28000,
+   "y": 29400,
    "w": 834,
    "h": 1112,
    "title": "状態: オフライン＋確定待ち R16 /approvals（タブレット）",
@@ -568,10 +568,82 @@
   },
   "StateOfflinePc.dc.html": {
    "x": 1384,
-   "y": 28000,
+   "y": 29400,
    "w": 1440,
    "h": 900,
    "title": "状態: オフライン＋確定待ち R16 /approvals（PC）",
+   "page": "foundation"
+  },
+  "R14RegisterPhone.dc.html": {
+   "x": 2904,
+   "y": 18200,
+   "w": 390,
+   "h": 844,
+   "title": "R14 /me 手元のマシンを登録する（スマートフォン）",
+   "page": "foundation"
+  },
+  "R14RegisterTablet.dc.html": {
+   "x": 3374,
+   "y": 18200,
+   "w": 834,
+   "h": 1112,
+   "title": "R14 /me 手元のマシンを登録する（タブレット）",
+   "page": "foundation"
+  },
+  "R14RegisterPc.dc.html": {
+   "x": 4288,
+   "y": 18200,
+   "w": 1440,
+   "h": 900,
+   "title": "R14 /me 手元のマシンを登録する（PC）",
+   "page": "foundation"
+  },
+  "R17Phone.dc.html": {
+   "x": 0,
+   "y": 22400,
+   "w": 390,
+   "h": 844,
+   "title": "R17 /m/:machineId/c/:containerId/sessions/:sessionId（スマートフォン）",
+   "page": "foundation"
+  },
+  "R17Tablet.dc.html": {
+   "x": 470,
+   "y": 22400,
+   "w": 834,
+   "h": 1112,
+   "title": "R17 /m/:machineId/c/:containerId/sessions/:sessionId（タブレット）",
+   "page": "foundation"
+  },
+  "R17Pc.dc.html": {
+   "x": 1384,
+   "y": 22400,
+   "w": 1440,
+   "h": 900,
+   "title": "R17 /m/:machineId/c/:containerId/sessions/:sessionId（PC）",
+   "page": "foundation"
+  },
+  "R17OfflinePhone.dc.html": {
+   "x": 2904,
+   "y": 22400,
+   "w": 390,
+   "h": 844,
+   "title": "R17 マシンとつながっていない（スマートフォン）",
+   "page": "foundation"
+  },
+  "R17OfflineTablet.dc.html": {
+   "x": 3374,
+   "y": 22400,
+   "w": 834,
+   "h": 1112,
+   "title": "R17 マシンとつながっていない（タブレット）",
+   "page": "foundation"
+  },
+  "R17OfflinePc.dc.html": {
+   "x": 4288,
+   "y": 22400,
+   "w": 1440,
+   "h": 900,
+   "title": "R17 マシンとつながっていない（PC）",
    "page": "foundation"
   }
  },
@@ -618,12 +690,21 @@
   "R14Phone.dc.html",
   "R14Tablet.dc.html",
   "R14Pc.dc.html",
+  "R14RegisterPhone.dc.html",
+  "R14RegisterTablet.dc.html",
+  "R14RegisterPc.dc.html",
   "R15Phone.dc.html",
   "R15Tablet.dc.html",
   "R15Pc.dc.html",
   "R16Phone.dc.html",
   "R16Tablet.dc.html",
   "R16Pc.dc.html",
+  "R17Phone.dc.html",
+  "R17Tablet.dc.html",
+  "R17Pc.dc.html",
+  "R17OfflinePhone.dc.html",
+  "R17OfflineTablet.dc.html",
+  "R17OfflinePc.dc.html",
   "StateLoadingPhone.dc.html",
   "StateLoadingTablet.dc.html",
   "StateLoadingPc.dc.html",
@@ -801,7 +882,7 @@
   },
   "fd-row-state-loading": {
    "x": 0,
-   "y": 22220,
+   "y": 23620,
    "text": "状態の見本: 読み込み中（R16 /approvals）",
    "kind": "title1",
    "maxW": 2824,
@@ -809,7 +890,7 @@
   },
   "fd-row-state-empty": {
    "x": 0,
-   "y": 23620,
+   "y": 25020,
    "text": "状態の見本: 空（R16 /approvals）",
    "kind": "title1",
    "maxW": 2824,
@@ -817,7 +898,7 @@
   },
   "fd-row-state-error": {
    "x": 0,
-   "y": 25020,
+   "y": 26420,
    "text": "状態の見本: エラー（R16 /approvals）",
    "kind": "title1",
    "maxW": 2824,
@@ -825,7 +906,7 @@
   },
   "fd-row-state-notfound": {
    "x": 0,
-   "y": 26420,
+   "y": 27820,
    "text": "状態の見本: 見つからない（R16 /approvals → /p/:projectId/approvals/:approvalId）",
    "kind": "title1",
    "maxW": 2824,
@@ -833,7 +914,7 @@
   },
   "fd-row-state-offline": {
    "x": 0,
-   "y": 27820,
+   "y": 29220,
    "text": "状態の見本: オフライン＋確定待ち（R16 /approvals）",
    "kind": "title1",
    "maxW": 2824,
@@ -845,7 +926,7 @@
    "w": 520,
    "page": "foundation",
    "fill": "yellow",
-   "text": "見方（#12 の設計の決定 11、2026-11-25）\n・行は HTTP のルート（R1〜R16）、列は幅（スマートフォン 390・タブレット 834・PC 1440）。最後の 5 行は R16 で描いた共通の状態（読み込み中・空・エラー・見つからない・オフライン＋確定待ち）\n・ナビゲーションは 4 つの行き先（オーガナイザー・承認待ち・スプリント・設定）を同じ順で、スマートフォンは下の帯、タブレットは 80 px の細い帯、PC は 240 px の左の帯に出す。今の行き先を強調する\n・場所の切り替え（チーム › プロジェクト）は、スマートフォンは上の帯の題、タブレットと PC は帯の上端\n・PC の R2・R15 は一覧と会話の 2 段、R3・R16 は行を選ぶと右に詳細（R5・R6）を開く 2 段\n・PC の帯では持ち主のとき、設定の下にチームの行き先（R9・R11・R12・R13）を出す。スマートフォンとタブレットは R14 の中から開く\n・押せる要素は 44 px 以上、余白は 4 の倍数、状態のバッジは色・アイコン・文言の組。テーマは OS の設定に従う\n・値はすべて作り物（チーム acme・ops@example.com など）。正本は docs/design/screens.md"
+   "text": "見方（#12 の設計の決定 11、2026-11-25）\n・行は HTTP のルート（R1〜R16 と、#399 で足す R17）、列は幅（スマートフォン 390・タブレット 834・PC 1440）。最後の 5 行は R16 で描いた共通の状態（読み込み中・空・エラー・見つからない・オフライン＋確定待ち）\n・ナビゲーションは 4 つの行き先（オーガナイザー・承認待ち・スプリント・設定）を同じ順で、スマートフォンは下の帯、タブレットは 80 px の細い帯、PC は 240 px の左の帯に出す。今の行き先を強調する\n・場所の切り替え（チーム › プロジェクト）は、スマートフォンは上の帯の題、タブレットと PC は帯の上端\n・PC の R2・R15 は一覧と会話の 2 段、R3・R16 は行を選ぶと右に詳細（R5・R6）を開く 2 段\n・PC の帯では持ち主のとき、設定の下にチームの行き先（R9・R11・R12・R13）を出す。スマートフォンとタブレットは R14 の中から開く\n・押せる要素は 44 px 以上、余白は 4 の倍数、状態のバッジは色・アイコン・文言の組。テーマは OS の設定に従う\n・値はすべて作り物（チーム acme・ops@example.com など）。正本は docs/design/screens.md"
   },
   "fd-overlap": {
    "x": 2904,
@@ -854,6 +935,54 @@
    "page": "foundation",
    "fill": "yellow",
    "text": "ページ「オーガナイザー（#140）」との重なり\n・あちらは旧い側 #278・#279 のモックで、R2・R15（一覧と会話）・R16（承認待ち）の中身がこのページと重なる\n・あちらのナビゲーションは旧い形（付属の 7 項目）のままなので、画面マップとナビゲーションはこのページを正とする\n・会話の項目の細かい出し方（キャッシュ中・取り下げ・承認待ちの項目）は、あちらの枚も参考になる"
+  },
+  "fd-row-r17": {
+   "x": 0,
+   "y": 22220,
+   "text": "R17 /m/:machineId/c/:containerId/sessions/:sessionId 手元のオーガナイザーの会話（#399）",
+   "kind": "title1",
+   "maxW": 2824,
+   "page": "foundation"
+  },
+  "fd-row-r14-register": {
+   "x": 2904,
+   "y": 18020,
+   "text": "R14 手元のマシンを登録するダイアログ（#399）",
+   "kind": "title1",
+   "maxW": 2824,
+   "page": "foundation"
+  },
+  "fd-row-r17-offline": {
+   "x": 2904,
+   "y": 22220,
+   "text": "R17 マシンとつながっていない間（#399）",
+   "kind": "title1",
+   "maxW": 2824,
+   "page": "foundation"
+  },
+  "fd-399-r02": {
+   "x": 2904,
+   "y": 1400,
+   "w": 520,
+   "page": "foundation",
+   "fill": "yellow",
+   "text": "手元のマシン（#399、2026-12-10）\n・一覧の先頭に「手元のマシン」のセクションを足した。マシン → 置き場（「ホスト」と開発コンテナ）→ オーガナイザーとレーン、の 3 段\n・acme-mbp: ホストと動いている 2 つのコンテナ（web-dev・api-dev）と、止まっているコンテナ old-api。止まっていても 30 日の間は会話を読める\n・acme-ec2 は一時停止中、acme-wsl は収集コンテナが動いていない・送る量の上限、acme-lab は nd ランタイムの更新が要る、の文言の見本\n・行はコンテキストの使用率と、80% 以上のときの利用上限の注意だけを出す。80% 以上は注意の色とアイコン\n・サービスのオーガナイザーは下に並べ、手元の行は「手元」のバッジで見分ける\n・設計の正本は docs/design/remote.md の「画面」"
+  },
+  "fd-399-r14": {
+   "x": 5808,
+   "y": 18200,
+   "w": 520,
+   "page": "foundation",
+   "fill": "yellow",
+   "text": "手元のマシンの登録（#399、2026-12-10）\n・左の 3 枚: R14 に「手元のマシン」のセクション。マシンごとにキーの保存先・集めている置き場（コンテナの名前・ID・最後に受けた時刻・止まっている）・状態の文言\n・右の 3 枚: 登録のダイアログの 3 ステップ目。1・2 ステップ目は済んだ形で畳み、開発コンテナを使うときの収集コンテナの起こし方と devcontainer.json に足す数行を出す\n・登録の token は 1 度だけ出す。値は作り物（acme・app.example.com）"
+  },
+  "fd-399-r17": {
+   "x": 5808,
+   "y": 22400,
+   "w": 520,
+   "page": "foundation",
+   "fill": "yellow",
+   "text": "R17 の見方（#399、2026-12-10）\n・見出し: 名前・役割、置き場（マシン › ホストかコンテナの名前）・リポジトリとブランチ、status（モデル・effort・コンテキスト・料金・5 時間と 7 日の利用上限）を statusline と同じ並びで\n・会話: 人の発言と Claude の応答は本文、ツール・思考・サブエージェントは 1 行に畳む。画像は縮めて出す。/compact の要約は境目の 1 行\n・問いのカード（#400）と入力欄（#401）は置き場所と形だけをこの設計で決める。#399 の実装では入力欄と答えのボタンを出さず読むだけ\n・右の 3 枚: マシンとつながっていない間。status は「12 分前の値」と弱めて出し、待ちの入力は「渡ったかどうかは、マシンがつながると分かります」"
   }
  },
  "designSystems": []

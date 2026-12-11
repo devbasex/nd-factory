@@ -57,7 +57,7 @@ nd-factory/
 | `packages/core` | `packages/contracts` だけ | 各コンテキストのテーブルの行を読む所（席・割り当て・委任・マシン・レーン）は、`core` が読み手の型（ポート）だけを持ち、`apps/api/src/modules/` が中身を渡す。これで `core` から `apps` への向きの依存を作らない |
 | `apps/api`・`apps/runner`・`apps/nd-runtime` | `packages/core` と `packages/contracts` | `apps/*` どうしは互いに import しない（ランナーと API は HTTP のルートだけでつながる） |
 | `apps/web` | `packages/contracts` と、`packages/core` のうちブラウザーで動くモジュール（`clock`・`ids`・`redact`・`log`）だけ | — |
-| `infra` | `packages/contracts` | `apps/*` を import せず、エントリポイントのファイルのパスをアセットとして束ねるだけにする |
+| `infra` | `packages/contracts` | `apps/*` を import せず、エントリポイントのファイルのパスをアセットとしてバンドルするだけにする |
 | `tools` | `packages/contracts` | ほかの保存先のコードを文字として読む |
 
 `packages/core` の関数は、「未実装」と付けたものを除いて [#2 で実装済み](../specifications/contracts-and-core.md) である。「未実装」の後ろの番号は、その関数を足す課題である。
@@ -249,7 +249,7 @@ classDiagram
   - 副作用: 外部への HTTPS のリクエスト（GitHub・IdP の鍵・Web Push・Slack・ランナーから API）
 - `awsClient`
   - 事前条件: `Client` は SDK のクライアントの class（`DynamoDBClient` など）。地域・資格情報・エンドポイントは渡さず、SDK が実行環境（`AWS_REGION`・`AWS_ENDPOINT_URL_*` など）から読む
-  - 事後条件: 戻り値のクライアントは `retryMode`（`standard`）・`maxAttempts`・リクエストごとの期限が方針のデータの値。期限はリクエスト 1 回の全体（接続から本文の読み終わりまで）に掛け、過ぎたリクエストを `TimeoutError` で切る（SDK は一時の失敗として繰り返す）。Smithy の `requestTimeout` は `throwOnRequestTimeout` を真にしてもレスポンスのヘッダを受け取ると解かれ、ヘッダの後に本文が止まる相手を待ち続けるため、`requestHandler` には Node の扱い手（`NodeHttpHandler`）をラッパー、本文の流れが閉じるまで期限を掛ける扱い手（`DeadlineHttpHandler`）を渡す。期限のタイマーはイベントループを保たない（`unref`）。呼び手が本文を読まずに捨てると流れが閉じず期限まで残るため、短く生きる Node のプロセス（設置のコマンドなど）の終わりを引き止めない。読み途中のリクエストはソケットがイベントループを保つため、期限は変わらず効く。本文を読み終えずに返す呼び出し（S3 の `GetObject` などの流れの本文）には使わない（期限で流れの本文が `TimeoutError` で切れる。この挙動はテストで固め、流れの本文を返すクライアントをラップする変更が気づかれるようにする）。ラップするのは DynamoDB・ECS・Secrets Manager・STS で、どれも本文を読み終えて返す。再試行は SDK の組み込み（待ちの上限と全幅のゆらぎ・呼びすぎの扱いを含む）に任せる。同じ class と同じ方針の名前の 2 回目は同じクライアント（同じ `DeadlineHttpHandler` とソケットの束）を返す。キャッシュは class と方針の名前の組で引く。class はモジュールの読み込みで 1 つに決まるため、呼び手が呼び出しの場で書いてもキャッシュが効く（構築子をラップする関数を鍵にすると、呼び出しの場で書いた関数は呼ぶたびに別の鍵になり、クライアントと扱い手を作り直す）
+  - 事後条件: 戻り値のクライアントは `retryMode`（`standard`）・`maxAttempts`・リクエストごとの期限が方針のデータの値。期限はリクエスト 1 回の全体（接続から本文の読み終わりまで）に掛け、過ぎたリクエストを `TimeoutError` で切る（SDK は一時の失敗として繰り返す）。Smithy の `requestTimeout` は `throwOnRequestTimeout` を真にしてもレスポンスのヘッダを受け取ると解かれ、ヘッダの後に本文が止まる相手を待ち続けるため、`requestHandler` には Node の扱い手（`NodeHttpHandler`）をラッパー、本文の流れが閉じるまで期限を掛ける扱い手（`DeadlineHttpHandler`）を渡す。期限のタイマーはイベントループを保たない（`unref`）。呼び手が本文を読まずに捨てると流れが閉じず期限まで残るため、短く生きる Node のプロセス（設置のコマンドなど）の終わりを引き止めない。読み途中のリクエストはソケットがイベントループを保つため、期限は変わらず効く。本文を読み終えずに返す呼び出し（S3 の `GetObject` などの流れの本文）には使わない（期限で流れの本文が `TimeoutError` で切れる。この挙動はテストで固め、流れの本文を返すクライアントをラップする変更が気づかれるようにする）。ラップするのは DynamoDB・ECS・Secrets Manager・STS で、どれも本文を読み終えて返す。再試行は SDK の組み込み（待ちの上限と全幅のゆらぎ・呼びすぎの扱いを含む）に任せる。同じ class と同じ方針の名前の 2 回目は同じクライアント（同じ `DeadlineHttpHandler` とソケットのプール）を返す。キャッシュは class と方針の名前の組で引く。class はモジュールの読み込みで 1 つに決まるため、呼び手が呼び出しの場で書いてもキャッシュが効く（構築子をラップする関数を鍵にすると、呼び出しの場で書いた関数は呼ぶたびに別の鍵になり、クライアントと扱い手を作り直す）
 
 ### 異常系の処理
 
@@ -551,7 +551,7 @@ GitHub のサインインでは、利用者プールの IdP が [GitHub のサ�
 | `authenticate` | エンドポイント `user` か `mcp` で、token が `ndfd_` で始まる | 委任として、中の利用者と委任の ID で行を強整合で読み、秘密の部分の SHA-256 を一定時間で比べ、期限と取り消しを照合する。入口はエンドポイントで `API` か `MCP` |
 | `authenticate` | エンドポイント `mcp` で、token が JWT（オーガナイザーのレーンの token を除く。この token の照合は上の残る作業） | `unauthorized` |
 | `authenticate` | エンドポイント `runner` | Ed25519 の JWT で宛先「レーン」。引き換えの HTTP のルートだけ交換用トークン、ほかはレーンの token。レーンの行が終わっていないことと世代の番号とプロジェクトを照合し、交換用トークン はレーンの行がその世代を引き換え済みと記していれば `unauthorized`。`authenticate` は読んで拒否するだけで、1 回だけを守るのは引き換えのハンドラーが返す値と同じ `writeAtomically` に入れる条件付き書き込みで、条件は、レーンが終わっておらず（終了・取り消し済みでない）、今の世代が token の世代と同じで、その世代を引き換え済みと記していないこと（認証の読みの後の取り消しと世代の進みも断つ）。満たすときだけ引き換え済みと記す（記した時刻も持つ）。条件に外れれば値を返さずに `unauthorized`。引き換え済みと記した後にレスポンスを失ったタスクは、送り直しても `unauthorized` で接続の情報を受けられない。接続の情報は再開のために保存しない（平文で残さない）。レスポンスを失ったレーンを起こし直す手順は実行の課題（#6）が決める |
-| `authenticate` | エンドポイント `machine` で、token が `ndfm_` で始まる | 中のチームとマシンの ID で行を強整合で読み、要約を一定時間で比べ、取り消しと期限を照合する |
+| `authenticate` | エンドポイント `machine` で、token が `ndfm_` で始まる | 中の利用者（マシンの持ち主）とマシンの ID で行を強整合で読み、要約を一定時間で比べ、取り消しと期限を照合する |
 | `authenticate` | エンドポイント `github` | `Authorization` を読まず、本文の HMAC-SHA256 をシークレットの値と一定時間で比べる。本文は受けたままのバイト列で受け、エンドポイントが文字列に直さない（API Gateway の base64 の本文は base64 から戻す） |
 | `authenticate` | Cognito の JWT の `kid` がキャッシュに無い | 組み込みのキャッシュが公開鍵を取り直す（同じ時の取り直しは 1 つにまとまる）。取り直しても無ければ `unauthorized` で、その後は `SimplePenaltyBox` の待ち（既定 10 秒）が過ぎるまで同じ IdP の取り直しを待たせる |
 | `authenticate` | ランナーの JWT（Ed25519） | `aws-jwt-verify` を通さない。`node:crypto` の `verify` で、シークレットから起動のときに 1 回読んだ nd-factory 自身の検証の鍵と照合する。`verify` は鍵の種別で方式を選ぶため、鍵が Ed25519 の公開鍵（`asymmetricKeyType` が `ed25519`）でなければ照合せずに `unavailable`（設定のエラー）にし、ヘッダーの `alg` は `EdDSA` だけを受ける。IdP の鍵の取得は起きない |
@@ -568,7 +568,7 @@ GitHub のサインインでは、利用者プールの IdP が [GitHub のサ�
 | `SESSION_REVOKED_KEEP_MS` | 定数 | `packages/core`（`auth`） | 5,271,300,000（61 日 15 分）。[セッションの取り消しの行](data.md#セッションの取り消しの行) を残す長さ（取り消しの時刻から数える）。`sessions.delete` が期限切れの token を受け付ける猶予（`SESSION_DELETE_EXPIRED_GRACE_MS`）を含む長さにする。`REFRESH_TOKEN_LIFETIME_MS`（30 日。ローテーションを使わず、サインインから数える）・`ACCESS_TOKEN_LIFETIME_MS`（15 分）・`SESSION_DELETE_EXPIRED_GRACE_MS`（30 日）・`SESSION_REVOKED_KEEP_MARGIN_MS`（1 日。Cognito の時計と API の時計のずれと、`exp` の秒への丸めを吸収する余裕）の和。2 つの寿命の定数は `packages/contracts`（`tokens`）に置き、スタックのアプリのクライアントの寿命の指定と同じ値を読む。Cognito の取り消しが成功しなくても、そのセッションから出る token がすべて期限と猶予を過ぎるまで行が残る |
 | `AuthDeps` | 型 | `packages/core`（`auth`） | IdP の発行元とクライアント ID（設定）・レーンの検証の鍵（シークレットから起動のときに 1 回読む）・Webhook の秘密・委任とマシンとレーンと Cognito の主体の対応の行とセッションの取り消しの行の読み手（対応の行は、あれば利用者の ID と `bound_auth_time` を返す）・利用者プールの利用者の読み手（`AdminGetUser`。IdP の名前を `google`・`github` に当てる設定を持つ）・時計 |
 | 委任の token の形 | 定数（形） | `packages/contracts`（token の形） | `ndfd_<利用者の ID>.<委任の ID>.<秘密の部分 32 バイトの base64url>`（行をパーティションキーで強整合で読むため） |
-| 登録の token の形 | 定数（形） | `packages/contracts`（token の形） | `ndfm_<チームの ID>.<マシンの ID>.<秘密の部分 32 バイトの base64url>`（委任の token と同じ理由） |
+| 登録の token の形 | 定数（形） | `packages/contracts`（token の形） | `ndfm_<利用者の ID>.<マシンの ID>.<秘密の部分 32 バイトの base64url>`（委任の token と同じ理由） |
 | `DELEGATION_TOUCH_MS` | 定数 | `packages/core`（`auth`） | 3600000（最後に使った時刻を、前の値から 1 時間以上たったときだけ書く） |
 
 ### 並行と排他
@@ -825,7 +825,7 @@ GitHub のサインインでは、利用者プールの IdP が [GitHub のサ�
 
 満たす決定: 決定 40・41・42・46・48・51・52・54・91。不変条件 I9・I12・I14
 
-保存先は `packages/core`（`dispatch`）。HTTP の受け口と共通の振り分け（`readHttpCall`・`dispatch`・`writeHttpResponse`）は #2 で実装済みである。残る作業は MCP の受け口の 5 つの関数（`readMcpCall`・`createMcpHandler`・`createMcpServer`・`serveMcp`・`writeMcpResponse`）と MCP の SDK の追加で、[委任と MCP の課題（#11）](https://github.com/devbasex/nd-factory/issues/11) が `packages/core/src/dispatch/mcp.ts` に実装する。
+保存先は `packages/core`（`dispatch`）。HTTP のエンドポイントと共通の振り分け（`readHttpCall`・`dispatch`・`writeHttpResponse`）は #2 で実装済みである。残る作業は MCP のエンドポイントの 5 つの関数（`readMcpCall`・`createMcpHandler`・`createMcpServer`・`serveMcp`・`writeMcpResponse`）と MCP の SDK の追加で、[委任と MCP の課題（#11）](https://github.com/devbasex/nd-factory/issues/11) が `packages/core/src/dispatch/mcp.ts` に実装する。
 
 この節の仕様では、`tools/list` は設置の段階を問わず `human_only` の操作を出さない。これは [R3 まで保留](api.md#r3-まで保留する扱い)する間の扱いである。保留を解いた後の扱いは API の設計の保留の節に従い、残る作業は [認可の節](#認可) に書いた [#182](https://github.com/devbasex/nd-factory/issues/182) で扱う。
 
@@ -865,7 +865,7 @@ GitHub のサインインでは、利用者プールの IdP が [GitHub のサ�
 - `writeHttpResponse`
   - 事後条件: アイテムの結果は 200 と配列、リクエスト全体のエラーは `application/problem+json`。どのレスポンスも `Cache-Control: no-store`。500 を返さない
 - `writeMcpResponse`
-  - 事後条件: アイテムの結果は `structuredContent` と同じ値の JSON の文字列の `content`。リクエスト全体のエラーは `isError: true` と problem の JSON。JSON-RPC の封筒と HTTP のレスポンスは SDK が組み、`McpReply` はエントリポイントが HTTP のレスポンスへそのまま書く
+  - 事後条件: アイテムの結果は `structuredContent` と同じ値の JSON の文字列の `content`。リクエスト全体のエラーは `isError: true` と problem の JSON。JSON-RPC のエンベロープと HTTP のレスポンスは SDK が組み、`McpReply` はエントリポイントが HTTP のレスポンスへそのまま書く
 
 ### 異常系の処理
 
@@ -948,7 +948,7 @@ GitHub のサインインでは、利用者プールの IdP が [GitHub のサ�
 | `serveMcp` | MCP の SDK の認証の渡し方（ハンドラーの前で主体を決めてリクエストの文脈へ入れる） | SDK の HTTP の案内（認証の渡し方） | 使う（SDK の外で `authenticate` を呼び、決めた主体を `McpContext` で渡す）。`dispatch` を通らなかったレスポンスの記録は SDK に無いため作る |
 | `dispatch` | 振り分けのライブラリ | 依存のライブラリの一覧 | 使えない（無い）。依存を注入してエントリポイントを作り、想定しない失敗を 503 にする振り分けを作る |
 | `writeHttpResponse` | problem の形の部品 | 依存のライブラリの一覧 | 使えない（無い）。`content-type`・problem の形・`no-store` を組んで作る |
-| `writeMcpResponse` | MCP の SDK のツールの結果の型（`CallToolResult`） | 決定 51 | 使う（JSON-RPC の封筒と HTTP のレスポンスは SDK が組む）。振り分けの結果をツールの結果へ替える部分を作る |
+| `writeMcpResponse` | MCP の SDK のツールの結果の型（`CallToolResult`） | 決定 51 | 使う（JSON-RPC のエンベロープと HTTP のレスポンスは SDK が組む）。振り分けの結果をツールの結果へ替える部分を作る |
 
 ### 単体テストの観点
 
@@ -981,7 +981,7 @@ GitHub のサインインでは、利用者プールの IdP が [GitHub のサ�
 
 満たす決定: 決定 48・78・80・89・91・97・98。不変条件 I2・I14・I19・I20・I21
 
-保存先は `apps/api/src/entries/api-fn.ts`・`apps/api/src/modules/`、実装する課題は #4（利用者とチーム）・#5（プロジェクトとリポジトリ）・#6（実行）・#7（手元のマシン）・#8（承認・問い・通知）・#10（オーガナイザー）・#11（委任と記録の読み出し。MCP の受け口の関数は [操作の振り分け](#操作の振り分け)）・#29（利用量と費用） である。
+保存先は `apps/api/src/entries/api-fn.ts`・`apps/api/src/modules/`、実装する課題は #4（利用者とチーム）・#5（プロジェクトとリポジトリ）・#6（実行）・#7（手元のマシン）・#8（承認・問い・通知）・#10（オーガナイザー）・#11（委任と記録の読み出し。MCP のエンドポイントの関数は [操作の振り分け](#操作の振り分け)）・#29（利用量と費用） である。
 
 エントリポイントは [操作の振り分け](#操作の振り分け) を呼び、モジュールは操作ごとのハンドラーと [認可](#認可) へ渡す読み手を持つ。関数の粒度は各課題の詳細設計が持つ。
 

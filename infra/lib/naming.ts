@@ -99,9 +99,11 @@ export const USERS_TABLE_CONSTRUCT_ID = "DbUsers";
 
 // db-users の表の論理 ID と名前。反映の前の検査（deploy-guard.ts の usersTableRecreated）が、反映済みのテンプレートの
 // db-users を探すのに使う。論理 ID は、アプリのスタックの直下の DbUsers（サービスの表の部品）の中の Table/Resource の
-// 位置から、CDK と同じ作り方で作る。部品と食い違えば naming.test.ts が落とす
+// 位置から、CDK と同じ作り方で作る。部品と食い違えば naming.test.ts が落とす。
+// 合成の最中（CDK_OUTDIR がある）に App を作ると、終わりに同じ出力先へこのスタックだけを合成し直し、
+// 本物の合成の結果を上書きする。計算のためだけの App なので autoSynth を切る
 export function usersTableIdentity(s: Naming): { logicalId: string; tableName: string } {
-  const stack = new Stack(new App(), "naming");
+  const stack = new Stack(new App({ autoSynth: false }), "naming");
   const part = new Construct(new Construct(stack, USERS_TABLE_CONSTRUCT_ID), "Table");
   const table = new CfnResource(part, "Resource", { type: "AWS::DynamoDB::GlobalTable" });
   return { logicalId: stack.resolve(table.logicalId) as string, tableName: resourceName(s, "db-users") };

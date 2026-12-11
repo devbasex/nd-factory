@@ -82,12 +82,15 @@ const LOGIN_DOMAIN = "acme-test-login";
 const LOGIN_URL = `https://${LOGIN_DOMAIN}.auth.us-west-2.amazoncognito.com`;
 const DOMAIN = {
   Type: "AWS::Cognito::UserPoolDomain",
-  Properties: { Domain: LOGIN_DOMAIN, UserPoolId: { Ref: "UserPool6BA7E5F2" } },
+  Properties: { Domain: LOGIN_DOMAIN, ManagedLoginVersion: 2, UserPoolId: { Ref: "UserPool6BA7E5F2" } },
 };
 
 const WEB_ROOT = { "Fn::Join": ["", ["https://", { "Fn::GetAtt": ["WebDistribution59C46482", "DomainName"] }, "/"]] };
 const WEB_LINK_RETURN = {
   "Fn::Join": ["", ["https://", { "Fn::GetAtt": ["WebDistribution59C46482", "DomainName"] }, "/me/logins/return"]],
+};
+const WEB_SIGNED_OUT = {
+  "Fn::Join": ["", ["https://", { "Fn::GetAtt": ["WebDistribution59C46482", "DomainName"] }, "/signed-out"]],
 };
 
 function clientProps(provider: string): Record<string, unknown> {
@@ -95,10 +98,10 @@ function clientProps(provider: string): Record<string, unknown> {
     AllowedOAuthFlows: ["code"],
     AllowedOAuthFlowsUserPoolClient: true,
     AllowedOAuthScopes: ["openid", "email", "profile"],
-    CallbackURLs: [WEB_ROOT, WEB_LINK_RETURN],
+    CallbackURLs: [WEB_ROOT, WEB_LINK_RETURN, WEB_SIGNED_OUT],
     ClientName: "acme-test-web",
     GenerateSecret: false,
-    LogoutURLs: [WEB_ROOT],
+    LogoutURLs: [WEB_SIGNED_OUT],
     PreventUserExistenceErrors: "ENABLED",
     SupportedIdentityProviders: [provider],
     UserPoolId: { Ref: "UserPool6BA7E5F2" },
