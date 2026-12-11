@@ -144,6 +144,20 @@ describe("usersTableIdentity", () => {
     expect(usersTableIdentity(BASE_SETTINGS)).toEqual({ logicalId: id, tableName: "acme-test-db-users" });
     expect(Template.fromStack(stack).toJSON().Resources[id].Properties.TableName).toBe("acme-test-db-users");
   });
+
+  it("合成の最中（CDK_OUTDIR がある）に呼んでも、終わりに合成し直す App を残さない", () => {
+    // 残すと、終わりに同じ出力先へ naming のスタックだけを合成し、本物の合成の結果を上書きする
+    const before = process.listenerCount("beforeExit");
+    const saved = process.env.CDK_OUTDIR;
+    process.env.CDK_OUTDIR = "cdk.out.never-written";
+    try {
+      usersTableIdentity(BASE_SETTINGS);
+    } finally {
+      if (saved === undefined) delete process.env.CDK_OUTDIR;
+      else process.env.CDK_OUTDIR = saved;
+    }
+    expect(process.listenerCount("beforeExit")).toBe(before);
+  });
 });
 
 describe("idpResponseUrl", () => {
