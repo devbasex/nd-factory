@@ -10,6 +10,8 @@ import { isErrno, readState, stateDir, writeFileAtomic, writeState, type Runtime
 const SERVICE_NAME = "nd-runtime.service";
 const LAUNCHD_LABEL = "nd-factory.nd-runtime";
 const RUNTIME_FILE = "nd-runtime.mjs";
+/** サービスへの反映（読み直し・起こし直し）が済んでいない印。反映のステップを行う前に置き、すべて済んだら消す */
+const APPLY_PENDING_FILE = "apply-pending";
 
 export type InstallStep =
   | { id: string; kind: "mkdir"; description: string; path: string; mode: number }
@@ -34,6 +36,11 @@ type InstallCurrent = {
   serviceRunning: boolean;
   /** 状態ディレクトリに `outdated.json` がある */
   outdatedPresent: boolean;
+  /**
+   * 前の回が、写し・設定の書き換え・設定のディレクトリの保存の後、サービスへの反映を終えずに止まった。
+   * ファイルは揃っていても動いているサービスは古いままなので、読み直しと起こし直しをやり直す
+   */
+  applyPending: boolean;
 };
 
 export type InstallPaths = {
@@ -93,15 +100,19 @@ export function installPlan(platform: NodeJS.Platform, paths: InstallPaths): rea
   if (serviceChanged) {
     steps.push({ id: "write-service", kind: "write", description: `常駐サービスの設定を書く: ${service.path}`, path: service.path, content: service.content });
   }
-  const restartNeeded = copyReplaced || paths.configChanged;
+  const restartNeeded = copyReplaced || paths.configChanged || current.applyPending;
   const exec = (id: string, description: string, command: string, args: readonly string[]): void => {
     steps.push({ id, kind: "exec", description, command, args });
   };
 
   if (platform === "linux") {
-    if (serviceChanged) exec("daemon-reload", "systemd に設定を読み直させる", "systemctl", ["--user", "daemon-reload"]);
+    if (serviceChanged || current.applyPending) exec("daemon-reload", "systemd に設定を読み直させる", "systemctl", ["--user", "daemon-reload"]);
     if (!current.serviceLoaded) {
       exec("enable-service", "サービスを有効にして起こす", "systemctl", ["--user", "enable", "--now", SERVICE_NAME]);
+      // 自動起動だけを無効にして動かし続けているサービスは、enable --now では起こし直されない
+      if (current.serviceRunning && (restartNeeded || serviceChanged)) {
+        exec("restart-service", "サービスを起こし直す", "systemctl", ["--user", "restart", SERVICE_NAME]);
+      }
     } else if (restartNeeded || serviceChanged) {
       exec("restart-service", "サービスを起こし直す", "systemctl", ["--user", "restart", SERVICE_NAME]);
     } else if (!current.serviceRunning) {
@@ -112,7 +123,8 @@ export function installPlan(platform: NodeJS.Platform, paths: InstallPaths): rea
     const target = `${domain}/${LAUNCHD_LABEL}`;
     if (!current.serviceLoaded) {
       exec("bootstrap-service", "LaunchAgent を読み込んで起こす", "launchctl", ["bootstrap", domain, service.path]);
-    } else if (serviceChanged) {
+    } else if (serviceChanged || current.applyPending) {
+      // 前の回で plist を書いた後に止まっていれば、ファイルは揃っていても読み込まれた設定が古い。読み込み直す
       exec("bootout-service", "読み込み済みの LaunchAgent を外す", "launchctl", ["bootout", target]);
       exec("bootstrap-service", "LaunchAgent を読み込んで起こす", "launchctl", ["bootstrap", domain, service.path]);
     } else if (restartNeeded) {
@@ -240,10 +252,18 @@ export async function installCommand(opts: { yes: boolean; configDirs: readonly 
     return 1;
   }
 
-  // 設定のディレクトリは、サービスの手順が途中で失敗しても残す
+  // 反映のステップを行う回は、先に印を置く。途中で失敗したら印が残り、次の回で読み直しと起こし直しをやり直す
+  const pendingPath = join(dir, APPLY_PENDING_FILE);
+  const applies = steps.some((step) => step.kind === "exec");
+  if (applies) {
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    await writeFileAtomic(pendingPath, "", 0o600);
+  }
+  // 設定のディレクトリは、サービスの手順が途中で失敗しても残す（反映は上の印でやり直す）
   if (configChanged) await writeState(dir, { ...state, extra_config_dirs: extra });
   const result = await runSteps(steps, io);
   if (!result.ok) return 1;
+  if (applies) await rm(pendingPath, { force: true });
 
   io.out("nd ランタイムを入れました");
   printExportLine(io, relayDir);
@@ -290,6 +310,9 @@ async function uninstallPlan(io: Io, dir: string, purge: boolean): Promise<Insta
     }
   } else if (probe.loaded) {
     steps.push({ id: "disable-service", kind: "exec", description: "サービスを止めて無効にする", command: "systemctl", args: ["--user", "disable", "--now", SERVICE_NAME] });
+  } else if (probe.running) {
+    // 自動起動を無効にしただけ（disable）では、動いているサービスは止まらない。設定を消す前に止める
+    steps.push({ id: "stop-service", kind: "exec", description: "動いているサービスを止める", command: "systemctl", args: ["--user", "stop", SERVICE_NAME] });
   }
   if (serviceFileExists) {
     steps.push({ id: "remove-service", kind: "remove", description: `常駐サービスの設定を消す: ${servicePath}`, path: servicePath });
@@ -325,6 +348,7 @@ async function currentStatus(io: Io, dir: string, relayDir: string): Promise<Ins
     serviceLoaded: probe.loaded,
     serviceRunning: probe.running,
     outdatedPresent: await pathExists(join(dir, "outdated.json")),
+    applyPending: await pathExists(join(dir, APPLY_PENDING_FILE)),
   };
 }
 
@@ -333,10 +357,10 @@ async function serviceProbe(io: Io): Promise<{ loaded: boolean; running: boolean
     const printed = await io.exec("launchctl", ["print", `gui/${io.uid}/${LAUNCHD_LABEL}`]);
     return { loaded: printed.code === 0, running: printed.code === 0 && /state = running/.test(printed.output) };
   }
+  // 有効かどうかと動いているかどうかは別に見る。disable しただけのサービスは、無効でも動き続ける
   const enabled = await io.exec("systemctl", ["--user", "is-enabled", SERVICE_NAME]);
-  if (enabled.code !== 0) return { loaded: false, running: false };
   const active = await io.exec("systemctl", ["--user", "is-active", SERVICE_NAME]);
-  return { loaded: true, running: active.code === 0 };
+  return { loaded: enabled.code === 0, running: active.code === 0 };
 }
 
 function showSteps(io: Io, steps: readonly InstallStep[]): void {
