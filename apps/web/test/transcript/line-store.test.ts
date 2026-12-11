@@ -108,6 +108,29 @@ describe("LineStore.prepend", () => {
     expect(texts(store.lines())).toEqual(FIXTURE_LINES);
   });
 
+  it("1 行が 3 ページにまたがり、改行を含まない古いページを新しい順に前に足しても、行頭が届くまで行にせず、元の行と同じになる", () => {
+    const store = createLineStore({ maxBytes: 1_000_000 });
+    const all = chunksOf("aaaa\n", [1, 2]);
+    expect(texts(store.append(all.slice(2)).added)).toEqual([]);
+    expect(texts(store.prepend(all.slice(1, 2)).added)).toEqual([]);
+    expect(texts(store.prepend(all.slice(0, 1)).added)).toEqual(["aaaa"]);
+    expect(texts(store.lines())).toEqual(["aaaa"]);
+  });
+
+  it("UTF-8 の文字の途中で切れた長い行が 4 ページにまたがっても、古い順に 1 ページずつ前に足すと元の行の並びと同じになる", () => {
+    const store = createLineStore({ maxBytes: 1_000_000 });
+    const lines = ['{"n":1,"t":"前の行"}', `{"n":2,"image":"${"見本".repeat(30)}"}`, '{"n":3,"t":"後の行"}'];
+    const text = lines.map((line) => `${line}\n`).join("");
+    const first = encoder.encode(`${lines[0]}\n`).length;
+    // 2 行目の途中（文字の途中を含む）で 3 回切り、2 行目を 4 ページに分ける
+    const all = chunksOf(text, [first + 20, first + 61, first + 103]);
+    expect(texts(store.append(all.slice(3)).added)).toEqual([lines[2]]);
+    expect(texts(store.prepend(all.slice(2, 3)).added)).toEqual([]);
+    expect(texts(store.prepend(all.slice(1, 2)).added)).toEqual([]);
+    expect(texts(store.prepend(all.slice(0, 1)).added)).toEqual([lines[0], lines[1]]);
+    expect(texts(store.lines())).toEqual(lines);
+  });
+
   it("頭の切れ端がつながらない古いページなら、切れ端を 1 行として出す", () => {
     const store = createLineStore({ maxBytes: 1_000_000 });
     const all = chunksOf(LOG, [10, 40, 70]);

@@ -236,6 +236,15 @@ export function createLineStore(limits: { maxBytes: number } = { maxBytes: LINE_
     }
     const contiguous = page.end === existing.start;
     const lastSeq = clipped.at(-1)?.seq ?? start.seq;
+    if (contiguous && existing.head !== null && page.head !== null && !page.headComplete) {
+      // ページに改行が無く、ページ全体が持っている頭の切れ端と同じ行の途中にある。行頭がまだ届いていないので行にせず、
+      // ページのバイト列を切れ端の前につないで持ち越す（1 行が 3 ページ以上にまたがっても途中のバイト列を欠かない）
+      existing.head = concatBytes(page.head, existing.head);
+      existing.start = page.start;
+      existing.headSeq = page.headSeq;
+      existing.trimmedStart = false;
+      return;
+    }
     if (contiguous && existing.head !== null && existing.headComplete) {
       // 頭の切れ端を、ページの末尾とつないで 1 行にする
       const joined = concatBytes(page.pending, existing.head);
