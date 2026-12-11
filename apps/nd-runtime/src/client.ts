@@ -2,7 +2,9 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { machineProblem, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import { machineToken } from "@nd-factory/contracts/tokens";
+import { createClock } from "@nd-factory/core/clock";
 import { createDpopProof, type DpopSigner } from "@nd-factory/core/dpop";
+import { newIdempotencyKey, newTokenSecret } from "@nd-factory/core/ids";
 import type { JWK } from "jose";
 import { isErrno, readState, writeFileAtomic, writeState, type RuntimeState } from "./state.ts";
 
@@ -20,10 +22,10 @@ export const OUTDATED_FILE = "outdated.json";
 /** 終了コード 3 で終わる前に書く「登録し直しが要る」印（launchd に起こし直させない）。`register` が登録を終えたら消す */
 export const REREGISTER_FLAG_FILE = "reregister-required";
 
-export const RETRY_AFTER_DEFAULT_SECONDS = 60;
-export const RETRY_AFTER_MAX_SECONDS = 86_400;
+const RETRY_AFTER_DEFAULT_SECONDS = 60;
+const RETRY_AFTER_MAX_SECONDS = 86_400;
 /** リクエストの間隔の下限（秒）。2 秒より短い値と読めない値は 2 秒として扱う */
-export const MIN_INTERVAL_SECONDS = 2;
+const MIN_INTERVAL_SECONDS = 2;
 const REQUEST_SPACING_MS = 2_000;
 const SEND_WINDOW_MS = 600_000;
 const NONCE_RETRY_LIMIT = 3;
@@ -60,9 +62,14 @@ export function normalizeInterval(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value >= MIN_INTERVAL_SECONDS ? value : MIN_INTERVAL_SECONDS;
 }
 
+// 時計・乱数は横断の部品から取る（プラットフォームの決定 91）
+const systemClock = createClock();
+
 export async function sendSigned(route: MachineRoute, body: unknown, ctx: ClientContext): Promise<SendResult> {
+  // 署名つきの要求は転送に従わず、状態ごとに結果を分けて返す（401・426・429 の本文を読む）。横断の部品の `callHttp` は https だけで 429・5xx を自動で繰り返すので通さない
+  // eslint-disable-next-line no-restricted-globals -- nd ランタイムの署名つきの要求は自分で再送の方針を持つ
   const doFetch = ctx.fetch ?? fetch;
-  const now = ctx.nowMs ?? Date.now;
+  const now = ctx.nowMs ?? systemClock.epochMs;
   const sleep = ctx.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const bytes = new TextEncoder().encode(JSON.stringify(body));
 
@@ -85,7 +92,7 @@ export async function sendSigned(route: MachineRoute, body: unknown, ctx: Client
         htm: "POST",
         htu: url,
         iat: Math.floor(sentAt / 1000),
-        jti: crypto.randomUUID(),
+        jti: newIdempotencyKey(systemClock),
         accessToken: state.token,
         body: bytes,
         requestNonce,
@@ -225,7 +232,7 @@ function parseRetryAfter(header: string | null): number {
   return Math.min(seconds, RETRY_AFTER_MAX_SECONDS);
 }
 
+/** 要求の nonce（ヘッダ `ND-Request-Nonce` と proof の `rqn`）。毎回新しい 43 字の base64url */
 function randomNonce(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  return Buffer.from(bytes).toString("base64url");
+  return newTokenSecret();
 }

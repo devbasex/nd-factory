@@ -1,5 +1,6 @@
 import { appendFile, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { createClock } from "@nd-factory/core/clock";
 import { calculateJwkThumbprint, type JWK } from "jose";
 import {
   createDeviceKey,
@@ -104,7 +105,7 @@ export async function initCommand(dir: string, opts: InitOptions, io: Io, deps: 
   if (rekeyedWithForce !== null) {
     await appendFile(
       join(dir, REKEY_LOG),
-      JSON.stringify({ at: new Date().toISOString(), machine_id: rekeyedWithForce, forced: true }) + "\n",
+      JSON.stringify({ at: createClock().iso(), machine_id: rekeyedWithForce, forced: true }) + "\n",
       { mode: 0o600 },
     );
   }

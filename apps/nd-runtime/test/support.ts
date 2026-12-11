@@ -7,10 +7,10 @@ import { calculateJwkThumbprint, type JWK } from "jose";
 import type { ExecResult, Io } from "../src/io.ts";
 
 // 偽の登録の token（頭の UUID は作り物）。秘密の部分は 43 字
-export const SECRET = "s".repeat(43);
+const SECRET = "s".repeat(43);
 export const TOKEN = `ndfm_usr_0190a0b0-0000-7000-8000-00000000000a.mch_0190a0b0-0000-7000-8000-00000000000b.${SECRET}`;
 export const MACHINE_ID = "mch_0190a0b0-0000-7000-8000-00000000000b";
-export const NEW_SECRET = "n".repeat(43);
+const NEW_SECRET = "n".repeat(43);
 export const NEW_TOKEN = `ndfm_usr_0190a0b0-0000-7000-8000-00000000000a.mch_0190a0b0-0000-7000-8000-00000000000b.${NEW_SECRET}`;
 
 async function sha256Hex(text: string): Promise<string> {

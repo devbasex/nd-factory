@@ -20,9 +20,9 @@ export const KEY_FILES: Readonly<Record<KeyStoreKind, string>> = {
 const HELPER_SOURCE_FILE = "se-helper.swift";
 const HELPER_BINARY = "se-helper";
 
-export type RunResult = { code: number; stdout: Uint8Array; stderr: string };
+type RunResult = { code: number; stdout: Uint8Array; stderr: string };
 /** 子プロセスを打つ。終了コードで返し、起動できないときだけ投げる。標準入力に `input` を渡せる */
-export type Runner = (command: string, args: readonly string[], input?: Uint8Array) => Promise<RunResult>;
+type Runner = (command: string, args: readonly string[], input?: Uint8Array) => Promise<RunResult>;
 
 export type KeyDeps = {
   run?: Runner;
@@ -41,7 +41,7 @@ export type KeyStoreProbe = {
   helperAvailable(): Promise<boolean>;
 };
 
-export const defaultRunner: Runner = (command, args, input) =>
+const defaultRunner: Runner = (command, args, input) =>
   new Promise<RunResult>((resolve, reject) => {
     const child = spawn(command, [...args], { stdio: ["pipe", "pipe", "pipe"] });
     const out: Buffer[] = [];

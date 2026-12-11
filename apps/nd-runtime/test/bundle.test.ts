@@ -19,6 +19,9 @@ it("bundle は main.ts を ESM の 1 ファイルに束ね、package.json の版
   const pkg = JSON.parse(await readFile(join(import.meta.dirname, "..", "package.json"), "utf8")) as { version: string };
   expect(text).toContain(`"${pkg.version}"`);
   expect(text).not.toContain("__ND_RUNTIME_VERSION__");
+  // Swift のヘルパーのソースが文字列として入っている（束ねた後はファイルを読まない）
+  expect(text).not.toContain("__ND_SE_HELPER_SOURCE__");
+  expect(text).toContain("SecureEnclave.P256.Signing.PrivateKey");
   // 束ねた後は相対の import を持たない（1 ファイルで動く）
   expect(text).not.toMatch(/from\s+["']\.\.?\//);
 });
