@@ -208,8 +208,12 @@ export async function authenticateMachine(input: MachineRequestInput, deps: Mach
   if (verdict.ok) {
     const row = seen.row;
     if (row === null || ids === null) throw new Error("照合を通ったのにマシンの行が無い");
-    // 受けた時刻を付けて控えた jti が行の形の上限を超えるなら、proof の形が壊れているものとして拒む（行を壊さない）。何も書かない
-    if (!fitsStoredJti(verdict.accept.jti, deps.clock.epochMs())) return { ok: false, status: 401, reason: "dpop_invalid", row: 5, principal: null };
+    // 受けた時刻を付けて控えた jti が行の形の上限を超えるなら、proof の形が壊れているものとして拒む（マシンの行は変えない）。
+    // token と登録したキーの署名の照合は通っているので、持ち主へ結んで操作の記録には残す（Value 4）
+    if (!fitsStoredJti(verdict.accept.jti, deps.clock.epochMs())) {
+      await record(row, ["dpop_invalid"]);
+      return { ok: false, status: 401, reason: "dpop_invalid", row: 5, principal: ids };
+    }
     return { ok: true, userId: ids.userId, machineId: ids.machineId, row, accept: verdict.accept };
   }
   const row = seen.row;

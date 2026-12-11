@@ -507,7 +507,7 @@ describe("拒んだ要求を持ち主の操作の記録へ結ぶ条件", () => {
 });
 
 describe("マシンの行の形に収まらない値を書かない", () => {
-  it("控えると行の形の上限を超える長さの jti は 401 dpop_invalid で何も書かず、次の要求は通る", async () => {
+  it("控えると行の形の上限を超える長さの jti は 401 dpop_invalid でマシンの行を変えず、持ち主の記録に残し、次の要求は通る", async () => {
     const e = await newEnv();
     const first = await register(e);
     const before = machineRowNow(e);
@@ -515,6 +515,8 @@ describe("マシンの行の形に収まらない値を書かない", () => {
     expect(long.statusCode).toBe(401);
     expect(bodyOf(long)["reason"]).toBe("dpop_invalid");
     expect(machineRowNow(e)).toEqual(before);
+    const rejected = auditRows(e).filter((row) => (row["result"] as { outcome: string }).outcome === "rejected").map((row) => (row["result"] as { reasons: string[] }).reasons);
+    expect(rejected).toEqual([["dpop_invalid"]]);
     const next = await send(e, { token: first.token, nonce: first.nonce, body: heartbeatBody() });
     expect(next.statusCode).toBe(200);
   });
