@@ -48,7 +48,7 @@
 - **対象ファイル:** `.githooks/pre-commit`、`tools/test/leak-scan-staged.integration.test.ts`
 - **変更内容:** 起点に `chain_target`・`is_self` を足し、`main` をつなぐ先と本体の両方を起動して両方の結果で止める形にする。`LEAKCHECK_IN_CHAIN` で自分を呼び続けないようにする
 - **満たす受け入れ条件:** 11
-- **進め方:** 設計書のテスト設計の「11（前からの pre-commit とのつなぎ）」の (1)〜(6) を、1 つずつ落ちるテストから書いて通す
+- **進め方:** 設計書のテスト設計の「11（前からの pre-commit とのつなぎ）」の (1)〜(7) を、1 つずつ落ちるテストから書いて通す
 
 ### Task 4: `npm ci` でフックの設定を入れる
 

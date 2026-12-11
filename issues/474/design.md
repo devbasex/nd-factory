@@ -137,7 +137,7 @@ graph TD
 
 | 項目 | 内容 |
 | --- | --- |
-| つなぐ先の場所 | git の設定 `leakcheck.chainedHooksPath` があれば、そのディレクトリの `pre-commit`。相対パスは、git と同じく作業ツリーの根から解決する。設定が無ければ、共有の git ディレクトリのフックのディレクトリにある `pre-commit`（`$(git rev-parse --git-common-dir)/hooks/pre-commit`）。`git rev-parse --git-path hooks` は `core.hooksPath` を返すので使わない |
+| つなぐ先の場所 | git の設定 `leakcheck.chainedHooksPath` があれば、そのディレクトリの `pre-commit`。設定は `git config --path --get` で読み、`core.hooksPath` と同じく `~/` をホームのディレクトリへ展開する（[git-config の pathname 型](https://git-scm.com/docs/git-config)）。相対パスは、git と同じく作業ツリーの根から解決する。設定が無ければ、共有の git ディレクトリのフックのディレクトリにある `pre-commit`（`$(git rev-parse --git-common-dir)/hooks/pre-commit`）。`git rev-parse --git-path hooks` は `core.hooksPath` を返すので使わない |
 | 起動する条件 | つなぐ先が実行できるファイルのときだけ起動する（git が実行できないフックを飛ばすのと同じ扱い）。つなぐ先が `.githooks/pre-commit` 自身を指すときは起動しない |
 | 起動の仕方 | 引数・標準入力・環境変数（`GIT_INDEX_FILE` など）を、git から受けたまま渡す。標準出力と標準エラーもそのまま出す |
 | 順番 | つなぐ先を先に起動し、その終了コードによらず、次に手元の検査の本体を起動する。つなぐ先が整形などで index を書き換えても、commit に入る最後の index を手元の検査が探すためである |
@@ -324,7 +324,7 @@ graph TD
 | 9 | `.gitleaks.toml` の規則だけに当たる値と、`tools/checks/gitleaks-default.toml` の規則だけに当たる値で、それぞれ止まる。環境の `LEAK_CHECK_PATTERN` に、ステージした値に当たる正規表現を置いても、結果が変わらない | 片方の規則での探しを外すと落ちる。`LEAK_CHECK_PATTERN` を探しに使うと落ちる |
 | 10 | git の作業ツリーでない場所と、`PATH` に git が無い場所で、フックの設定のスクリプトが 0 で終わる。想定外の失敗でも 0 で終わる。git の無い場所での `npm ci` は、マージの前の手動の確認で見る。GitHub Actions の `npm ci` は、実装の Pull Request の CI で見る | 失敗をそのまま投げて 0 以外で終わると落ちる |
 | 11 | `core.hooksPath` が別の値のときと、フックのディレクトリに `.sample` で終わらないファイルがあるときに、設定を書かず、手元の検査が動かないことを出す。別の値のときの案内には、`leakcheck.chainedHooksPath` に今の値を控える手順が出る。どちらの案内にも、前からのフックを元の場所に置いたままにすることが出る | 条件を見ずに書くと落ちる。案内を出さないと落ちる。案内が前からのフックを `.githooks` へ移す手順に戻ると落ちる |
-| 11（前からの pre-commit とのつなぎ） | 一時のリポジトリで、案内の手順を打った後に次が成り立つ。(1) フックのディレクトリの `pre-commit` が 1 で終わると、当たりが無くても commit が止まる。(2) その `pre-commit` が 0 で終わっても、当たりがあれば止まる。(3) どちらも通れば commit が作られ、`pre-commit` が動いた印のファイルが残る。(4) `leakcheck.chainedHooksPath` に置いたディレクトリの `pre-commit` でも (1)〜(3) が成り立つ。(5) 前からの `pre-commit` が当たりのあるファイルをステージすると止まる。(6) `leakcheck.chainedHooksPath` が `.githooks` を指しても、起点が自分を呼び続けずに終わる | つなぐ先の終了コードを捨てると (1) で落ちる。つなぐ先が 0 なら手元の検査を飛ばすと (2) で落ちる。手元の検査を先に起動すると (5) で落ちる。自分を指すときの扱いを外すと (6) で終わらずに落ちる |
+| 11（前からの pre-commit とのつなぎ） | 一時のリポジトリで、案内の手順を打った後に次が成り立つ。(1) フックのディレクトリの `pre-commit` が 1 で終わると、当たりが無くても commit が止まる。(2) その `pre-commit` が 0 で終わっても、当たりがあれば止まる。(3) どちらも通れば commit が作られ、`pre-commit` が動いた印のファイルが残る。(4) `leakcheck.chainedHooksPath` に置いたディレクトリの `pre-commit` でも (1)〜(3) が成り立つ。(5) 前からの `pre-commit` が当たりのあるファイルをステージすると止まる。(6) `leakcheck.chainedHooksPath` が `.githooks` を指しても、起点が自分を呼び続けずに終わる。(7) `core.hooksPath` が `~/` で始まる値（ホームのディレクトリを一時のディレクトリに差し替えて作る）でも、案内どおりにその値を `leakcheck.chainedHooksPath` に控えると、そのディレクトリの `pre-commit` が動いた印のファイルが残り、`pre-commit` が 1 で終わると止まる | つなぐ先の終了コードを捨てると (1) で落ちる。つなぐ先が 0 なら手元の検査を飛ばすと (2) で落ちる。手元の検査を先に起動すると (5) で落ちる。自分を指すときの扱いを外すと (6) で終わらずに落ちる。設定を `--path` を付けずに読むと (7) で落ちる |
 | 12 | 今の漏れの検査の結合のテストが、変えずに通る。8 件が変わらないので、同じ入力で同じ当たりと終了コードになる（4 と同じ確認） | 8 件のどれかを直すと、4 の確認で落ちる |
 
 詳細設計は [design-detail.md](./design-detail.md) にある（新設する関数が 19 個、シグネチャを変える既存の関数が 0 個なので、別ファイルにした）。

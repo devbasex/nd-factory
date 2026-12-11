@@ -61,8 +61,9 @@ docs/
 
 - `chain_target`
   - 事前条件: 今のディレクトリが作業ツリーの根である（githooks の決まり）
-  - 事後条件: `leakcheck.chainedHooksPath` があれば `<その値>/pre-commit` を出す。相対の値は作業ツリーの根から解決する。無ければ `$(git rev-parse --git-common-dir)/hooks/pre-commit` を出す。どちらも、実行できるファイルでなければ空を出す
-  - 副作用: `git config --get` と `git rev-parse` を起動する
+  - 事後条件: `leakcheck.chainedHooksPath` があれば `<その値>/pre-commit` を出す。無ければ `$(git rev-parse --git-common-dir)/hooks/pre-commit` を出す。どちらも、実行できるファイルでなければ空を出す
+  - 設定の読み方: `git config --path --get leakcheck.chainedHooksPath` で読む。`--path` を付けると、git が `core.hooksPath` と同じく `~/` をホームのディレクトリへ展開した値を返す（[git-config の pathname 型](https://git-scm.com/docs/git-config)）。`--path` を付けない `--get` は `~/custom-hooks` をそのまま返す。この値を作業ツリーの根からの相対パスとして解決すると、前からの pre-commit が見つからず、出力無しで飛ばされる。展開した後も相対の値は、作業ツリーの根から解決する
+  - 副作用: `git config --path --get` と `git rev-parse` を起動する
 - `main`
   - 事前条件: git が起動した（環境変数 `GIT_INDEX_FILE` などが渡っている）
   - 事後条件: 終了コードは、つなぐ先と本体がどちらも 0 なら 0、どちらかが 0 以外なら 1 である
@@ -88,7 +89,7 @@ docs/
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
-| `chain_target` | 設定が無いとき、共有の git ディレクトリの `hooks/pre-commit` を起動する。設定があるとき、そのディレクトリの `pre-commit` を起動する | 相対パスの設定を、worktree でもその作業ツリーの根から解決する | 設定のディレクトリが無いときは本体だけが動いて通る |
+| `chain_target` | 設定が無いとき、共有の git ディレクトリの `hooks/pre-commit` を起動する。設定があるとき、そのディレクトリの `pre-commit` を起動する | 相対パスの設定を、worktree でもその作業ツリーの根から解決する。`~/` で始まる設定を、ホームのディレクトリの下として解決する | 設定のディレクトリが無いときは本体だけが動いて通る |
 | `is_self` | 設定が `.githooks` を指すとき、つなぐ先を起動せずに終わる | 設定が起点へのシンボリックリンクを指すときも終わる（`LEAKCHECK_IN_CHAIN` で止まる） | — |
 | `main` | どちらも 0 なら commit が作られ、つなぐ先が動いた印のファイルが残る | つなぐ先が当たりのファイルをステージすると止まる（本体が後に動く） | つなぐ先が 1 なら止まる。つなぐ先が 0 でも当たりがあれば止まる。本体が無ければ止まる |
 
