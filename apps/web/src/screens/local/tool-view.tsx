@@ -1,0 +1,238 @@
+import { type ReactNode, useEffect, useId, useState } from "react";
+import { useI18n } from "../../i18n/context.ts";
+import { DocumentBody } from "../../ui/document-body.tsx";
+import { StatusBadge } from "../../ui/status-badge.tsx";
+import type { AgentCall } from "../../transcript/subagent.ts";
+import type { AssistantBlock, DisplayUnit, LocalSessionRow, ToolResult } from "../../transcript/types.ts";
+import { ImageView, type ImageLoader } from "./image-view.tsx";
+import { QuestionCard } from "./question-card.tsx";
+import { diffLineKind, foldText, looksLikeDiff } from "./text-fold.ts";
+import { UnitView } from "./unit-view.tsx";
+
+// ツールの呼び出しと結果の描き方（#399 の詳細設計の「描き方と守り」）。すべて React の要素で描き、文は文字としてだけ出す
+
+type ToolUse = Extract<AssistantBlock, { type: "tool_use" }>;
+
+/** サブエージェントの会話の読み出し。購読を外すと読み出しを止める（`useTranscript` の流れから `LocalSession` が作る） */
+export type SubagentStream = { subscribe(onUnits: (units: readonly DisplayUnit[]) => void): () => void };
+export type SubagentSource = {
+  find(call: Pick<AgentCall, "id" | "resultAgentId">): LocalSessionRow | null;
+  open(row: LocalSessionRow): SubagentStream;
+};
+
+/** サブエージェントの会話を持たない流れ。会話の行が見つからないものとして描く */
+export const NO_SUBAGENTS: SubagentSource = {
+  find: () => null,
+  open: () => ({ subscribe: () => () => {} }),
+};
+
+const TOOL_OUTPUT_FOLD = { lines: 20, chars: 2000 };
+
+/** 畳んだ見出しの行と、開いたときの中身。中身は開くまで描かない */
+export function Disclosure({
+  label,
+  badge,
+  onToggle,
+  children,
+}: {
+  label: ReactNode;
+  badge?: ReactNode;
+  onToggle?: (open: boolean) => void;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const body = useId();
+  const toggle = () => {
+    setOpen(!open);
+    onToggle?.(!open);
+  };
+  return (
+    <div className="nd-disclosure" data-open={open}>
+      <div className="nd-disclosure-head">
+        <button type="button" aria-expanded={open} aria-controls={body} onClick={toggle}>
+          <span aria-hidden="true">{open ? "▾" : "▸"}</span> {label}
+        </button>
+        {badge}
+      </div>
+      <div id={body}>{open ? children : null}</div>
+    </div>
+  );
+}
+
+type FoldedProps = {
+  text: string;
+  limit: { lines: number; chars: number };
+  // plain は文字として、code は等幅の枠で、diff は等幅の枠で行ごとに色を付けて出す
+  variant: "plain" | "code" | "diff";
+  error?: boolean;
+};
+
+/** 長い文を頭だけにして「残り N 行を表示」で全部を出す。文は変えず、色は CSS のクラスだけで付ける */
+export function FoldedText({ text, limit, variant, error = false }: FoldedProps) {
+  const { t } = useI18n();
+  const [expanded, setExpanded] = useState(false);
+  const { head, restLines } = foldText(text, limit);
+  const shown = expanded ? text : head;
+  const body =
+    variant === "diff" ? (
+      shown.split("\n").map((line, i) => (
+        <span key={i} className="nd-diff-line" data-kind={diffLineKind(line)}>
+          {line}
+          {"\n"}
+        </span>
+      ))
+    ) : (
+      shown
+    );
+  const content =
+    variant === "plain" ? (
+      <div className="nd-plain">{body}</div>
+    ) : (
+      <div className="nd-scroll nd-code" tabIndex={0} data-error={error}>
+        <pre>{body}</pre>
+      </div>
+    );
+  return (
+    <>
+      {content}
+      {!expanded && restLines > 0 ? (
+        <button type="button" className="nd-fold-more" onClick={() => setExpanded(true)}>
+          {t("local.render.showRest", { count: restLines })}
+        </button>
+      ) : null}
+    </>
+  );
+}
+
+const str = (value: unknown): string | null => (typeof value === "string" && value.length > 0 ? value : null);
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
+
+/** ツールの名前と入力から 1 行の要約を作る。入力の形が違えば名前だけ（WebFetch の URL もリンクにしない） */
+export function toolSummary(name: string, input: unknown): string {
+  if (!isObject(input)) return name;
+  const key = { Bash: "command", Read: "file_path", Edit: "file_path", Write: "file_path", Grep: "pattern", Glob: "pattern", WebFetch: "url" }[name];
+  const value = key === undefined ? null : str(input[key]);
+  if (value === null) return name;
+  return `${name}: ${name === "Bash" ? (value.split("\n")[0] ?? "") : value}`;
+}
+
+/** ツールの結果の文を畳み、差分の色を付け、画像を「画像を表示」の形で出す */
+export function ToolOutput({ result, images }: { result: ToolResult; images: ImageLoader }) {
+  return (
+    <div className="nd-tool-output" data-error={result.isError}>
+      {result.parts.map((part, i) => {
+        if (part.type === "image") return <ImageView key={i} image={part.ref} images={images} />;
+        const text = part.type === "text" ? part.text : part.json;
+        const variant = part.type === "text" && looksLikeDiff(text) ? "diff" : "code";
+        return <FoldedText key={i} text={text} limit={TOOL_OUTPUT_FOLD} variant={variant} error={result.isError} />;
+      })}
+    </div>
+  );
+}
+
+function ResultBadge({ result }: { result: ToolResult | null }) {
+  if (result === null) return <StatusBadge tone="pending" labelKey="local.render.toolWaiting" />;
+  return result.isError ? <StatusBadge tone="failed" labelKey="local.render.toolError" /> : <StatusBadge tone="done" labelKey="local.render.toolOk" />;
+}
+
+function pretty(value: unknown): string | null {
+  try {
+    return JSON.stringify(value, null, 2) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function ToolInput({ block }: { block: ToolUse }) {
+  const { t } = useI18n();
+  const input = block.input;
+  if (block.name === "Edit" && isObject(input) && typeof input["old_string"] === "string" && typeof input["new_string"] === "string") {
+    return (
+      <>
+        <p className="nd-note">{t("local.render.editBefore")}</p>
+        <FoldedText text={input["old_string"]} limit={TOOL_OUTPUT_FOLD} variant="code" />
+        <p className="nd-note">{t("local.render.editAfter")}</p>
+        <FoldedText text={input["new_string"]} limit={TOOL_OUTPUT_FOLD} variant="code" />
+      </>
+    );
+  }
+  const json = pretty(input);
+  return (
+    <>
+      <p className="nd-note">{t("local.render.toolInput")}</p>
+      {json === null ? <p className="nd-plain">{String(input)}</p> : <FoldedText text={json} limit={TOOL_OUTPUT_FOLD} variant="code" />}
+    </>
+  );
+}
+
+/** ツールの呼び出し。要約と結果の状態を 1 行で出し、開くと入力と結果を出す。サブエージェントと問いは別のカードにする */
+export function ToolCallCard({ block, images, subagents }: { block: ToolUse; images: ImageLoader; subagents: SubagentSource }) {
+  const { t } = useI18n();
+  if (block.name === "Agent" || block.name === "Task") return <SubagentCard block={block} images={images} subagents={subagents} />;
+  if (block.name === "AskUserQuestion") return <QuestionCard block={block} answer={null} />;
+  return (
+    <div className="nd-tool-card" data-tool={block.name} data-error={block.result?.isError === true}>
+      <Disclosure label={toolSummary(block.name, block.input)} badge={<ResultBadge result={block.result} />}>
+        <ToolInput block={block} />
+        {block.result === null ? null : (
+          <>
+            <p className="nd-note">{t("local.render.toolResult")}</p>
+            <ToolOutput result={block.result} images={images} />
+          </>
+        )}
+      </Disclosure>
+    </div>
+  );
+}
+
+// 本体の発言と、ツールの呼び出しの数。読んだ後の見出しに添える
+function countUnits(units: readonly DisplayUnit[]): { messages: number; tools: number } {
+  let messages = 0;
+  let tools = 0;
+  for (const unit of units) {
+    if (unit.kind === "human" || unit.kind === "assistant") messages += 1;
+    if (unit.kind === "assistant") tools += unit.blocks.filter((b) => b.type === "tool_use").length;
+  }
+  return { messages, tools };
+}
+
+function SubagentConversation({ block, images, subagents }: { block: ToolUse; images: ImageLoader; subagents: SubagentSource }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [units, setUnits] = useState<readonly DisplayUnit[] | null>(null);
+  const row = subagents.find({ id: block.id, resultAgentId: block.resultAgentId });
+
+  // 開いたときだけ読み出しを始め、閉じるか外れたら止める
+  useEffect(() => {
+    if (!open || row === null) return;
+    return subagents.open(row).subscribe(setUnits);
+  }, [open, row, subagents]);
+
+  const counts = units === null ? null : countUnits(units);
+  return (
+    <Disclosure
+      label={t("local.render.subagentThread")}
+      badge={counts === null ? null : <span className="nd-note">{t("local.render.subagentCount", counts)}</span>}
+      onToggle={setOpen}
+    >
+      {row === null ? <p className="nd-note">{t("local.render.subagentMissing")}</p> : null}
+      {units?.map((unit) => <UnitView key={unit.key} unit={unit} images={images} subagents={subagents} />)}
+    </Disclosure>
+  );
+}
+
+/** サブエージェントのカード。結果（最後の報告）は Markdown で描き、サブエージェントの会話は開いたときだけ読む */
+export function SubagentCard({ block, images, subagents }: { block: ToolUse; images: ImageLoader; subagents: SubagentSource }) {
+  const { t } = useI18n();
+  const description = isObject(block.input) ? (str(block.input["description"]) ?? block.name) : block.name;
+  const report = block.result?.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n") ?? "";
+  return (
+    <div className="nd-tool-card" data-tool="subagent" data-error={block.result?.isError === true}>
+      <Disclosure label={t("local.render.subagent", { description })} badge={<ResultBadge result={block.result} />}>
+        {report.length > 0 ? <DocumentBody markdown={report} links="app-or-https-confirm" /> : null}
+        {block.result?.parts.map((part, i) => (part.type === "image" ? <ImageView key={i} image={part.ref} images={images} /> : null))}
+        <SubagentConversation block={block} images={images} subagents={subagents} />
+      </Disclosure>
+    </div>
+  );
+}

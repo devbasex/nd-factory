@@ -1261,5 +1261,54 @@
       "title": "The earlier operation may have arrived",
       "body": "If the earlier operation reached the server, sending it as new will apply it twice. Send it as new?"
     }
+  },
+  "local": {
+    "render": {
+      "thinking": "Thinking",
+      "thinkingEmpty": "Thinking (the content was not recorded)",
+      "showRest": "Show {{count}} more lines",
+      "toolOk": "Succeeded",
+      "toolError": "Error",
+      "toolWaiting": "Waiting for the result",
+      "toolInput": "Input",
+      "toolResult": "Result",
+      "editBefore": "Before",
+      "editAfter": "After",
+      "subagent": "Subagent: {{description}}",
+      "subagentThread": "Subagent conversation",
+      "subagentCount": "{{messages}} messages, {{tools}} tool calls",
+      "subagentMissing": "The subagent conversation was not found on the machine",
+      "command": "Command /{{name}} {{args}}",
+      "commandOutput": "Output",
+      "compact": "The conversation up to here was summarized",
+      "compactSummary": "Summary",
+      "systemError": "Error",
+      "systemWarning": "Warning",
+      "internal": "{{count}} internal lines",
+      "sidechain": "Subagent conversation ({{agentId}})",
+      "rawBlock": "Block in an unknown shape",
+      "rawUnreadable": "Unreadable line",
+      "rawUnknown": "Line in an unknown shape (type: {{type}})",
+      "fileSwitch": "The conversation log file was switched",
+      "fileRewritten": "The conversation log file was rewritten",
+      "gapMissing": "The conversation in this span is no longer on the machine",
+      "gapPaused": "Sending was paused during this span",
+      "sourceShow": "Show the source line",
+      "sourceMissing": "This line is not held. Load older lines to show it",
+      "image": "Image ({{type}}, {{size}})",
+      "imageSkipped": "Image ({{type}}; not drawn on this screen)",
+      "imageShow": "Show image",
+      "imageFailed": "The image could not be drawn",
+      "imageAlt": "Image in the conversation",
+      "question": "Question",
+      "questionWaiting": "Waiting for an answer",
+      "questionAnswered": "Answered"
+    }
+  },
+  "externalLink": {
+    "title": "Open an external site",
+    "body": "This opens the following URL in a new tab.",
+    "open": "Open",
+    "blocked": "The new tab could not be opened. Copy the URL above and open it yourself"
   }
 }

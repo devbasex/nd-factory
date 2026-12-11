@@ -8,6 +8,7 @@ import { DetailList } from "./detail-list.tsx";
 import { DocumentBody } from "./document-body.tsx";
 import { EmptyState } from "./empty-state.tsx";
 import { ErrorNotice } from "./error-notice.tsx";
+import { ExternalLinkDialog } from "./external-link-dialog.tsx";
 import { Loading } from "./loading.tsx";
 import { MoneyText } from "./money-text.tsx";
 import { OfflineBanner } from "./offline-banner.tsx";
@@ -31,6 +32,7 @@ export const CATALOG = [
   { name: "Loading", file: "loading.tsx", component: Loading },
   { name: "ErrorNotice", file: "error-notice.tsx", component: ErrorNotice },
   { name: "ConfirmDialog", file: "confirm-dialog.tsx", component: ConfirmDialog },
+  { name: "ExternalLinkDialog", file: "external-link-dialog.tsx", component: ExternalLinkDialog },
   { name: "OfflineBanner", file: "offline-banner.tsx", component: OfflineBanner },
   { name: "PendingBadge", file: "pending-badge.tsx", component: PendingBadge },
   { name: "ActionResult", file: "action-result.tsx", component: ActionResult },
