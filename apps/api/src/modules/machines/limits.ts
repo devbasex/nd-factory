@@ -1,4 +1,5 @@
-import { ND_RUNTIME_MIN_VERSION } from "@nd-factory/contracts/operations";
+import type { ResultOf } from "@nd-factory/contracts/operation";
+import { ND_RUNTIME_MIN_VERSION, type Operation } from "@nd-factory/contracts/operations";
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import { LOCAL_LIMIT_DEFAULTS } from "@nd-factory/contracts/settings";
 import { storedBytesIn30Days } from "../local/quota.ts";
@@ -44,30 +45,9 @@ export function localLimitsOf(env: Readonly<Record<string, string | undefined>>)
 // 最後の要求の検証を通ったハートビートから、オンラインと数える長さ（remote.md の「マシンの状態」）
 const ONLINE_WINDOW_MS = 600_000;
 
-export type MachineListRow = {
-  readonly machine_id: string;
-  readonly name: string;
-  readonly state: "pending" | "online" | "offline" | "suspended";
-  readonly last_heartbeat_at: string | null;
-  readonly key_storage: "secure_enclave" | "tpm" | "file" | null;
-  readonly collector_state: "running" | "not_running" | "docker_unavailable" | "not_used" | null;
-  readonly suspended_reason: "token_reused" | "owner_reported" | null;
-  readonly runtime_version: string | null;
-  readonly clock_skew_seconds: number | null;
-  readonly paused: boolean;
-  readonly runtime_outdated: boolean;
-  readonly min_runtime_version: string;
-  readonly quota_state: "storage_full" | "requests_limited" | "none";
-  readonly stored_bytes_30d: number;
-  readonly max_stored_bytes: number;
-  readonly places: readonly {
-    readonly container_id: string;
-    readonly container_name: string | null;
-    readonly state: "running" | "stopped" | "removed";
-    readonly last_seen_at: string;
-    readonly removed_at: string | null;
-  }[];
-};
+// machines.list の 1 行の型は、契約の操作の定義から導く（手で写さない。MVV Value 13）
+type MachinesListOp = Extract<Operation, { name: "machines.list" }>;
+export type MachineListRow = Extract<ResultOf<MachinesListOp>, { ok: true }>["items"][number];
 
 // 保存してある状態は pending・online・suspended で、オフラインは最後のハートビートの時刻から導く（保存する状態ではない）
 function stateOf(row: MachineRow, nowMs: number): MachineListRow["state"] {
