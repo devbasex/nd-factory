@@ -114,7 +114,7 @@ export const sha256Hex = (text: string): string => createHash("sha256").update(t
 // ---- エンドポイント machine の要求の照合の書き込み ----
 
 // 受けた proof の jti は「<受けた時刻のミリ秒>:<jti>」の形でマシンの行に控える（行の列は文字列の並びで、時刻を別に持たないため）
-export function encodeJti(jti: string, atMs: number): string {
+function encodeJti(jti: string, atMs: number): string {
   return `${atMs}:${jti}`;
 }
 
@@ -130,7 +130,7 @@ export function decodeJtis(stored: readonly string[]): { readonly jti: string; r
 export type MachineAccept = { readonly jti: string; readonly iat: number; readonly nextServerNonce: string; readonly tokenUse: "current" | "unused" };
 
 // token の扱い。replace はハートビート（新しい送った未使用の値を作る）、promote はハートビートの外の経路（送った未使用の値を使ったときだけ使用中へ上げる）、keep は $connect（組を変えない）
-export type TokenRotation = "replace" | "promote" | "keep";
+type TokenRotation = "replace" | "promote" | "keep";
 
 export type MachineRowPatch = {
   readonly nowMs: number;
@@ -149,7 +149,7 @@ const RETIRED_MAX = 5;
 const JTI_WINDOW_MS = 600_000;
 
 // 登録の token の要約値の組を、受けた token の種類に応じて移す（machine.md の表）
-export function rotateTokens(current: MachineRow["token_sha256"], use: "current" | "unused", rotation: TokenRotation, newSha256: string | undefined): MachineRow["token_sha256"] {
+function rotateTokens(current: MachineRow["token_sha256"], use: "current" | "unused", rotation: TokenRotation, newSha256: string | undefined): MachineRow["token_sha256"] {
   if (rotation === "keep") return current;
   const fresh = rotation === "replace" && newSha256 !== undefined ? { sent: newSha256 } : {};
   if (use === "current") {

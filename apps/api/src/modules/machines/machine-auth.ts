@@ -9,7 +9,6 @@ import { machineToken } from "@nd-factory/contracts/tokens";
 import { operationByName } from "@nd-factory/contracts/operations";
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import type { MachineDeps } from "./index.ts";
-import type { ConnectionApi } from "../local/wake.ts";
 import { decodeJtis, readMachine, type MachineAccept } from "./rows.ts";
 
 // エンドポイント machine の照合（HTTP の要求と WebSocket の $connect の両方から呼ぶ）。
@@ -46,7 +45,7 @@ export type MachineAuthOk = {
   readonly accept: MachineAccept;
 };
 
-export type MachineAuthRejected = {
+type MachineAuthRejected = {
   readonly ok: false;
   readonly status: 401;
   readonly reason: DpopRejectReason;
@@ -64,7 +63,7 @@ export type MachineAuth = MachineAuthOk | MachineAuthRejected;
 const TOKEN_LIFETIME_MS = 90 * 86_400_000;
 
 // token の頭の持ち主とマシンの ID。形が違えば null
-export function machineIdsOf(token: string): { readonly userId: Id<"usr">; readonly machineId: Id<"mch"> } | null {
+function machineIdsOf(token: string): { readonly userId: Id<"usr">; readonly machineId: Id<"mch"> } | null {
   if (!machineToken.safeParse(token).success) return null;
   const [head, machine] = token.slice("ndfm_".length).split(".");
   const userId = parseId("usr", head ?? "");
@@ -73,7 +72,7 @@ export function machineIdsOf(token: string): { readonly userId: Id<"usr">; reado
 }
 
 // 止めた状態にする条件付きの書き込み。読んだ版のままで、登録解除していないときだけ書く。条件に外れたら false
-export async function suspendMachine(db: Db, key: RowKey, expectedVersion: number, nowMs: number, log?: Logger): Promise<boolean> {
+async function suspendMachine(db: Db, key: RowKey, expectedVersion: number, nowMs: number, log?: Logger): Promise<boolean> {
   const outcome = await writeAtomically(
     db,
     [
@@ -199,4 +198,3 @@ async function writeSuspendRecord(deps: MachineEndpointDeps, row: MachineRow, re
 }
 
 // 接続を扱う依存の型の再公開（socket.ts と index.ts が使う）
-export type { ConnectionApi };

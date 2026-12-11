@@ -1,6 +1,6 @@
 import { calculateJwkThumbprint, type JWK } from "jose";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { connectionCodec, machineCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { machineCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
 import { userCodec } from "@nd-factory/contracts/rows/users";
 import { createClock } from "@nd-factory/core/clock";
 import type { Db } from "@nd-factory/core/db";
@@ -24,7 +24,7 @@ export const HEARTBEAT_PATH = "/v1/machine/heartbeats/create";
 export const INCARNATION = "5b9e2c4a-7d1f-4e3b-8a6c-0f2d4e6a8b1c";
 export const LIMITS = { maxStoredBytes: 1_073_741_824, maxRequestsPerMinute: 120, maxMachinesPerUser: 10, minRuntimeVersion: "0.1.0" };
 
-export const id = <K extends string>(kind: K, n: number) => `${kind}_01890a5d-ac96-774b-bcce-${n.toString(16).padStart(12, "0")}` as `${K}_${string}`;
+const id = <K extends string>(kind: K, n: number) => `${kind}_01890a5d-ac96-774b-bcce-${n.toString(16).padStart(12, "0")}` as `${K}_${string}`;
 export const OWNER = id("usr", 1);
 export const MCH = id("mch", 1);
 
@@ -135,10 +135,6 @@ export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Par
 }
 
 export const machineRowNow = (e: Env, machineId: string = MCH): Record<string, unknown> | undefined => e.table.row("local", machineKeyOf(machineId));
-
-export function seedConnection(e: Env, machineId: string, connectionId: string): void {
-  e.table.seed("local", writeRow(connectionCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, user_id: OWNER, machine_id: machineId as MachineRow["machine_id"], connection_id: connectionId, connected_at: new Date(NOW).toISOString(), expire_at: Math.floor(NOW / 1000) + 3600 }));
-}
 
 export type SendOptions = {
   readonly path?: string;
