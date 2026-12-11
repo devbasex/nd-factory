@@ -23,9 +23,14 @@ docs/
   operations/ci-checks.md                   手元の検査に要る道具と、止まったときの扱いを足す
 ```
 
-依存の向き: 実行の依存は、`package.json` の `prepare` → `hooks-path.ts` → git の 1 本と、git → `.githooks/pre-commit` →（つなぐ先の pre-commit、`staged-leak-scan.sh`）→ `leak-scan.sh` → `leak_scan/` → gitleaks の 1 本である。2 本は互いを呼ばない。2 本をつなぐのは、`hooks-path.ts` が git の設定に書く値 `.githooks` と、リポジトリのディレクトリ `.githooks` だけである。`staged-leak-scan.sh` は `install-gitleaks.sh` を起動せず、定数の行を文字として読む。循環は無い。
+依存の向き: 実行の依存は次の 2 本である。前から使っていた pre-commit を、この文書では「つなぐ先」と呼ぶ（設計書の「前から使っていた pre-commit とのつなぎ」）。
 
-分け方の理由: フックの起点と本体を分けるのは、つなぐ先の扱い（決定 8）と検査（決定 3〜6）を別々に試せるようにするためである。起点は git の決まりで `.githooks/pre-commit` の名前に固定されるが、本体は `leak-scan.sh` の隣に置き、検査の部品を `tools/checks/` に集める。フックの設定を bash でなく Node で書くのは決定 2 による。`prepare` はどの OS でも Node で動き、git が無い場所でも起動の時点で失敗しない。
+- `package.json` の `prepare` → `hooks-path.ts` → git
+- git → `.githooks/pre-commit`（フックの起点）。起点は、つなぐ先があればそれを先に起動し、次に `staged-leak-scan.sh` → `leak-scan.sh` → `leak_scan/` → gitleaks の順に検査を起動する。つなぐ先は `leak-scan.sh` を呼ばない
+
+2 本は互いを呼ばない。2 本をつなぐのは、`hooks-path.ts` が git の設定に書く値 `.githooks` と、リポジトリのディレクトリ `.githooks` だけである。`staged-leak-scan.sh` は `install-gitleaks.sh` を起動せず、`GITLEAKS_VERSION=` の行を文字として読む。循環は無い。
+
+分け方の理由: フックの起点と本体を分けるのは、つなぐ先の扱い（決定 8）と検査（決定 3〜6）を別々に試せるようにするためである。起点の名前は、git の決まりで `.githooks/pre-commit` に固定される。本体は `leak-scan.sh` の隣に置き、検査の部品を `tools/checks/` に集める。フックの設定を bash でなく Node で書くのは決定 2 による。`prepare` はどの OS でも Node で動き、git が無い場所でも起動の時点で失敗しない。
 
 | パス | 種類 | 役割 1 文 | 依存する先 | クラスまたはモジュール | メソッドと最上位の関数 |
 | --- | --- | --- | --- | --- | --- |
@@ -33,12 +38,12 @@ docs/
 | `tools/checks/staged-leak-scan.sh` | 新設 | ステージした内容を書き出し、2 つの規則で `leak-scan.sh dir` に探させ、終了コードを決める | git、`leak-scan.sh`、`install-gitleaks.sh`（文字として読む）、`python3`、gitleaks | シェルのスクリプト | `list_targets`・`check_tools`・`gitleaks_hint`・`python_hint`・`pinned_version`・`warn_version`・`export_targets`・`export_rule`・`run_scans`・`cleanup`・`main`（新設） |
 | `tools/checks/src/hooks-path.ts` | 新設 | `core.hooksPath` を条件に合うときだけ `.githooks` にし、ほかは案内を出して 0 で終える | `node:child_process`・`node:fs`・`node:path`・`node:url` | モジュール | `runGit`・`readHooksState`・`decideHooksAction`・`applyHooksAction`・`mainHooksPath`（新設） |
 | `package.json` | 変更 | `scripts.prepare` に `node tools/checks/src/hooks-path.ts` を足す | `tools/checks/src/hooks-path.ts` | — | — |
-| `tools/test/hooks-path.test.ts` | 新設 | 判定と出力を、偽の git の実行と一時のディレクトリで縛る | `tools/checks/src/hooks-path.ts`、`tools/test/support/temp-tree.ts` | テスト | — |
-| `tools/test/leak-scan-staged.integration.test.ts` | 新設 | 一時のリポジトリで実際に `git commit` を打ち、受け入れ条件 1〜3・5〜11 を縛る | git、gitleaks、`tools/test/support/leak-scan.ts`、`tools/test/support/temp-tree.ts`、`tools/test/support/require-binary.ts` | テスト | — |
+| `tools/test/hooks-path.test.ts` | 新設 | 判定と出力を、偽の git の実行と一時のディレクトリで確かめる | `tools/checks/src/hooks-path.ts`、`tools/test/support/temp-tree.ts` | テスト | — |
+| `tools/test/leak-scan-staged.integration.test.ts` | 新設 | 一時のリポジトリで実際に `git commit` を打ち、受け入れ条件 1〜3・5〜11 を確かめる | git、gitleaks、`tools/test/support/leak-scan.ts`、`tools/test/support/temp-tree.ts`、`tools/test/support/require-binary.ts` | テスト | — |
 | `docs/specifications/leak-check.md` | 変更 | 「構成要素と責務」の表に 3 つの要素を足し、「仕様」に手元の検査の節を足す | — | — | — |
 | `docs/operations/ci-checks.md` | 変更 | 「手元の検査に要る道具」に gitleaks の行と、commit が止まったときの読み方を足す | — | — | — |
 
-型の関係は小さく、設計書に「構造」の図は無い。`hooks-path.ts` の内部の型は、下の「フックの設定のスクリプト」の「内部のデータと定数」に書く。
+型どうしの関係が単純なので、設計書にも「構造」の図を置いていない。`hooks-path.ts` の内部の型は、下の「フックの設定のスクリプト」の「内部のデータと定数」に書く。
 
 ## フックの起点
 
@@ -75,11 +80,11 @@ docs/
 | `main` | 本体が無いか実行できない | `.githooks` があり本体の無い古いコミットを取り出した、または属性 100755 が落ちた | 本体の実行できるファイルかの判定 | 止める | `pre-commit: 手元の検査の本体が無い: <パス>` を標準エラーへ出す。終了コード 1 | 後始末無し。正しいブランチを取り出すか `--no-verify` で飛ばす |
 | `main` | 自分自身を呼び続ける | `leakcheck.chainedHooksPath` が `.githooks` か、起点へのシンボリックリンクを指す | `is_self` と `LEAKCHECK_IN_CHAIN` | 既定値で続ける（つなぐ先を起動しない） | 出力無し | 後始末無し |
 
-`LEAKCHECK_IN_CHAIN` はこの文書で決めた扱いである。`is_self` はディレクトリの物理パスを比べるので、つなぐ先が起点へのシンボリックリンクのときは別のファイルと判定する。macOS の標準の bash 3.2 の環境には `readlink -f` が無い版があり、リンクを辿り切る処理は書かない。代わりに、起点はつなぐ先を起動する間 `LEAKCHECK_IN_CHAIN=1` を置き、この値を受けた起点は何もせずに 0 で終える。検査は外側の起点が続けて起動するので、検査は飛ばされない。
+`LEAKCHECK_IN_CHAIN` はこの文書で決めた扱いである。`is_self` はディレクトリの物理パスを比べるので、つなぐ先が起点へのシンボリックリンクのときは別のファイルと判定する。macOS の標準の bash 3.2 の環境には、`readlink -f` を使えないバージョンがある。そのため、リンクを辿り切る処理は書かない。代わりに、起点はつなぐ先を起動する間 `LEAKCHECK_IN_CHAIN=1` を置き、この値を受けた起点は何もせずに 0 で終える。検査は外側の起点が続けて起動するので、検査は飛ばされない。
 
 ### 単体テストの観点
 
-起点は bash で、単体テストの枠を持たない。下の観点は結合のテスト（`leak-scan-staged.integration.test.ts`）で縛る。
+起点は bash で、単体テストの枠を持たない。下の観点は結合のテスト（`leak-scan-staged.integration.test.ts`）で確かめる。
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
@@ -121,10 +126,10 @@ docs/
   - 事後条件: 対象ごとに `<木>/<パス>` があり、中身は `git cat-file blob <sha>` の出力と同じバイト列である（smudge のフィルタと改行の変換を通さない。決定 3）。mode が `120000` のものは、blob の中身を指す先としたシンボリックリンクである
   - 副作用: `git cat-file` を起動し、ファイルとディレクトリを作る
 - `export_rule`
-  - 事後条件: 規則のパスが `T_PATH` にあれば、木の中の相対パス（`leak-scan.sh` が規則のファイル自身を探さない形。決定 4）を出す。無ければ `git cat-file blob :<規則のパス>` を `<木の外>/<規則のファイルの名前>` へ書き、その絶対パスを出す
+  - 事後条件: 規則のパスが `T_PATH` にあれば、木の中の相対パスを出す（決定 4）。`leak-scan.sh` は、木の中の相対パスで渡された設定のファイルを、探す対象から外す（`leak_scan/tree.py` の `is_excluded`）。そのため、規則のファイル自身は探されない。規則のパスが `T_PATH` に無ければ、`git cat-file blob :<規則のパス>` を `<木の外>/<規則のファイルの名前>` へ書き、その絶対パスを出す
   - 副作用: `git cat-file` を起動し、ファイルを作る
 - `run_scans`
-  - 事後条件: 1 つ目の規則が 0 以外でも 2 つ目を起動する。`leak-scan.sh` の標準出力と標準エラーは加工せずに標準エラーへ出す（決定 5）。どれかが 0 以外なら、その規則の名前と終了コードを記録して 1 を返す
+  - 事後条件: 1 つ目の規則が 0 以外でも 2 つ目を起動する。`leak-scan.sh` の標準出力と標準エラーは加工せずに標準エラーへ出す（決定 5）。加工しなくても値は出ない。`--paths` を渡しても、`leak-scan.sh` は gitleaks を `--redact=100` を付けて `--verbose` を付けずに起動する。そのため、出るのはファイルの名前・行の番号・gitleaks の記録の行だけである。どれかが 0 以外なら、その規則の名前と終了コードを記録して 1 を返す
   - 副作用: 部分シェルの中で `git rev-parse --local-env-vars` の一覧と `LEAK_CHECK_PATTERN` を `unset` し、`leak-scan.sh` を起動する。外すのを部分シェルに閉じるので、起点の環境は変わらない
 
 `leak-scan.sh` と `install-gitleaks.sh` の場所は、本体のファイルの場所（`cd "$(dirname "$0")" && pwd -P`）から決める。作業ツリーの根を `git rev-parse --show-toplevel` で引くと、git が渡した `GIT_DIR` によって別の作業ツリーを指すことがあるためである。
@@ -136,9 +141,9 @@ docs/
 | `list_targets` | `git diff --cached` が失敗する | index が壊れている、git の作業ツリーでない | `git diff` の終了コード | 止める | `staged-leak-scan: ステージした変更を読めない` を出す。終了コード 1 | 一時ディレクトリはまだ作っていない。git の状態を直して commit し直す |
 | `check_tools` | gitleaks か隣の `gitleaks.default.toml` が無い | 手元に入れていない | `command -v` とファイルの有無 | 止める | 足りないものの名前と `gitleaks_hint` の行を出す。終了コード 1 | 後始末無し。入れてから commit し直す |
 | `check_tools` | `tomllib` を読み込める `python3` が無い | `python3` が無いか 3.11 より古い | `python3 -c 'import tomllib'` の終了コード | 止める | 足りないものの名前と `python_hint` の行を出す。終了コード 1 | 同上 |
-| `pinned_version` | 定数の行を読めない | `install-gitleaks.sh` が無い、行の形が変わった | `sed` の結果が空 | 既定値で続ける（バージョンを比べず、案内の `<バージョン>` を `install-gitleaks.sh` の `GITLEAKS_VERSION` を見る、と出す） | 出力は案内の中だけ | 後始末無し |
+| `pinned_version` | 定数の行を読めない | `install-gitleaks.sh` が無い、行の形が変わった | `sed` の結果が空 | 既定値で続ける。バージョンを比べない。案内の中のバージョンの所には「`install-gitleaks.sh` の `GITLEAKS_VERSION` を見る」と出す | 出力は案内の中だけ | 後始末無し |
 | `warn_version` | バージョンが違う | Homebrew などで別のバージョンを入れた | `gitleaks version` の値の比較 | 既定値で続ける（決定 6） | `staged-leak-scan: gitleaks <手元> は固定のバージョン <固定> と違う。当たり方が Pull Request の検査とずれることがある` を出す。終了コード 0 | 後始末無し |
-| `export_targets` | 書き出せない | 一時の置き場の空きが無い、パスに書けない文字がある | `git cat-file` と書き込みの終了コード | 止める | `staged-leak-scan: ステージした内容を書き出せない` を出す。終了コード 1 | `cleanup` が一時ディレクトリを消す。直してから commit し直す |
+| `export_targets` | 書き出せない | 一時ディレクトリの置き先の空きが無い、パスに書けない文字がある | `git cat-file` と書き込みの終了コード | 止める | `staged-leak-scan: ステージした内容を書き出せない` を出す。終了コード 1 | `cleanup` が一時ディレクトリを消す。直してから commit し直す |
 | `export_rule` | 規則のファイルを index から読めない | ステージした変更で規則のファイルを消した | `git cat-file` の終了コード | 止める | `staged-leak-scan: 規則のファイルを index から読めない: <規則のパス>` を出す。終了コード 1 | `cleanup` が消す。規則のファイルを戻して commit し直す |
 | `run_scans` | `leak-scan.sh` が 1 で終わる | 当たりがある、または探し終えられない | 終了コード | 2 つ目も起動してから止める | `leak-scan.sh` の行をそのまま出し、最後に `staged-leak-scan: <規則のパス> の探しが終了コード 1 で終わったので commit を止めた。上の行の当たりを直してステージし直す。正当な当たりは docs/operations/ci-checks.md の「正当な当たりを規則単位で外す」に従う` を出す。終了コード 1 | `cleanup` が消す。直してから commit し直す |
 | `run_scans` | `leak-scan.sh` が 2 で終わる | `.gitleaksignore` をステージした、規則のファイルが無い | 終了コード | 2 つ目も起動してから止める（受け入れ条件 6） | `leak-scan.sh` の行と、終了コード 2 を示す最後の行を出す。終了コード 1 | 同上 |
@@ -153,8 +158,8 @@ docs/
 | 関数 | 条件の組み合わせ | 結果 |
 | --- | --- | --- |
 | `gitleaks_hint` | `uname -s` が `Linux` で、`uname -m` が `x86_64` か `amd64` | `tools/checks/install-gitleaks.sh <置く先>` を打ち、置く先を `PATH` に足す |
-| `gitleaks_hint` | `uname -s` が `Darwin` で、`uname -m` が `arm64` か `x86_64` | リリース v`<バージョン>` の `gitleaks_<バージョン>_darwin_<arm64 か x64>.tar.gz` と要約値のファイルを取り、要約値を突き合わせて取り出し、同じタグの `config/gitleaks.toml` を `gitleaks.default.toml` の名前で隣に置く |
-| `gitleaks_hint` | `uname -s` が `Linux` で、`uname -m` が `aarch64` か `arm64` | 上と同じ手順で `linux_arm64` の資産を使う |
+| `gitleaks_hint` | `uname -s` が `Darwin` で、`uname -m` が `arm64` か `x86_64` | リリース v`<バージョン>` の `gitleaks_<バージョン>_darwin_<arm64 か x64>.tar.gz` とチェックサムのファイルを取り、チェックサムを照合して取り出し、同じタグの `config/gitleaks.toml` を `gitleaks.default.toml` の名前で隣に置く |
+| `gitleaks_hint` | `uname -s` が `Linux` で、`uname -m` が `aarch64` か `arm64` | 上と同じ手順で `linux_arm64` のアセットを使う |
 | `gitleaks_hint` | 上のどれでもない | 手元の検査がこの OS と CPU に対応していないことと、WSL2 か Linux か macOS で commit することを出す |
 | `python_hint` | `uname -s` が `Darwin` | Homebrew か python.org の配布で 3.11 以上を入れる |
 | `python_hint` | それ以外 | 配布のパッケージか pyenv で 3.11 以上を入れる |
@@ -171,7 +176,7 @@ docs/
 | `GITLEAKS_VERSION` | 定数（読むだけ） | `tools/checks/install-gitleaks.sh` | 8.30.1 |
 | 一時ディレクトリ | 設定値 | `mktemp -d "${TMPDIR:-/tmp}/staged-leak-scan.XXXXXX"` | 下に `tree/`（書き出した木）と `rules/`（木の外に置く規則）を作る |
 
-`RULE_FILES` の 2 つのパスは、`.github/workflows/ci.yml` の `leak-check` の手順にも書かれている。YAML とシェルで 1 つの定数を共有する手段が無いので、結合のテストが `ci.yml` を文字として読み、`leak-check` が渡す規則の組と `RULE_FILES` が一致することを確かめる（Value 13）。
+`RULE_FILES` の 2 つのパスは、`.github/workflows/ci.yml` の `leak-check` の手順にも書かれている。YAML とシェルで 1 つの定数を共有する手段は無い。そこで、結合のテストが `ci.yml` を文字として読み、`leak-check` が渡す規則の組と `RULE_FILES` が一致することを確かめる（Value 13）。
 
 bash 3.2 で動かすため、`mapfile` と連想配列を使わない（設計書の「非機能の実現方式」の移行性）。`set -u` の下で空の配列を展開すると bash 3.2 では未定義の変数として止まるので、配列は `${T_PATH[@]+"${T_PATH[@]}"}` の形で展開する。
 
@@ -179,7 +184,7 @@ bash 3.2 で動かすため、`mapfile` と連想配列を使わない（設計�
 
 | 同時に走りうる処理 | 共有する資源 | 排他の取り方 | 冪等性と中断からの再開 |
 | --- | --- | --- | --- |
-| 別々の worktree での `git commit` | 一時の置き場（`$TMPDIR`） | `mktemp -d` が名前の重ならないディレクトリを作る。index は worktree ごとに別である | 中断しても `cleanup` が消す。消し損ねたディレクトリは次の起動に影響しない |
+| 別々の worktree での `git commit` | 一時ディレクトリの置き先（`$TMPDIR`） | `mktemp -d` が名前の重ならないディレクトリを作る。index は worktree ごとに別である | 中断しても `cleanup` が消す。消し損ねたディレクトリは次の起動に影響しない |
 
 ### ログと記録の出力
 
@@ -195,7 +200,7 @@ bash 3.2 で動かすため、`mapfile` と連想配列を使わない（設計�
 
 | 新設する関数 | 確かめた既存の部品 | 確かめた手段 | 結果 |
 | --- | --- | --- | --- |
-| `export_targets` | `tools/checks/export-tree.sh` | ファイルを読んだ（使い方の行） | 使えない。取り出すのはコミットの木か範囲の履歴で、index を読む使い方が無い。8 件の 1 つなので引数を足せない（受け入れ条件 4） |
+| `export_targets` | `tools/checks/export-tree.sh` | ファイルを読んだ（使い方の行） | 使えない。取り出すのはコミットの木か範囲の履歴で、index を読む使い方が無い。「秘密を受けて動くコードと設定の一覧」の 8 件の 1 つなので、引数を足せない（受け入れ条件 4） |
 | `run_scans` | `tools/checks/leak-scan.sh` | ファイルを読んだ | 使う。`dir` と `--paths` をそのまま渡す（決定 3・5） |
 | `run_scans` | `tools/checks/leak-scan-secret.sh` | 仕様の「構成要素と責務」を読んだ | 使えない。秘密の正規表現を重ねる処理を持ち、手元の検査は秘密を受け取らない（受け入れ条件 9） |
 | `pinned_version` | `tools/checks/install-gitleaks.sh` の `GITLEAKS_VERSION` | `rg -n "GITLEAKS_VERSION" tools .github` | 使う。定数の行を文字として読む |
@@ -203,7 +208,7 @@ bash 3.2 で動かすため、`mapfile` と連想配列を使わない（設計�
 
 ### 単体テストの観点
 
-本体は bash で、単体テストの枠を持たない。下の観点は結合のテストで縛る。
+本体は bash で、単体テストの枠を持たない。下の観点は結合のテストで確かめる。
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
@@ -220,7 +225,7 @@ bash 3.2 で動かすため、`mapfile` と連想配列を使わない（設計�
 
 満たす決定: 決定 2・決定 7・決定 8、受け入れ条件 3・10・11
 
-分け方の理由: git を読む処理（`readHooksState`）、何をするかを決める処理（`decideHooksAction`）、書く処理（`applyHooksAction`）を分ける。決める処理を子プロセスもファイルも触らない関数にし、設計書の「フックの設定のスクリプト」の 5 行の表を単体テストで縛るためである。git の起動は `runGit` に閉じ、テストでは偽の実行に差し替える。
+分け方の理由: git を読む処理（`readHooksState`）、何をするかを決める処理（`decideHooksAction`）、書く処理（`applyHooksAction`）を分ける。決める処理を子プロセスもファイルも触らない関数にし、設計書の「フックの設定のスクリプト」の 5 行の表を単体テストで確かめるためである。git の起動は `runGit` に閉じ、テストでは偽の実行に差し替える。
 
 ### 関数の仕様
 
@@ -232,13 +237,17 @@ bash 3.2 で動かすため、`mapfile` と連想配列を使わない（設計�
 | `applyHooksAction` | 同上 | 新設 | `applyHooksAction(cwd: string, action: HooksAction, git?: GitRun): string[]` | 書くと決めたときだけ `git config --local core.hooksPath .githooks` を打ち、出す行を返す |
 | `mainHooksPath` | 同上 | 新設 | `mainHooksPath(cwd: string, git?: GitRun, out?: (line: string) => void): 0` | 3 つの関数を順に呼び、行を出す。想定外の例外も捕まえて 0 を返す |
 
-`mainHooksPath` は、モジュールが直に起動されたとき（`import.meta.url` と `process.argv[1]` が同じファイルを指すとき）だけ `process.cwd()` を渡して呼ぶ。終了コードは `process.exitCode = 0` で決め、`process.exit` を呼ばない。
+`mainHooksPath` を呼ぶのは、モジュールが直に起動されたときだけで、`process.cwd()` を渡す。直に起動されたかは、`import.meta.url` と `process.argv[1]` が同じファイルを指すかで見る。終了コードは `process.exitCode = 0` で決め、`process.exit` を呼ばない。
 
 - `readHooksState`
-  - 事後条件: `git --version` が起動できなければ `no-git`、`git rev-parse --is-inside-work-tree` が `true` でなければ `not-work-tree`、`git config --get core.hooksPath` に値があれば `configured`（global と system の設定を含む有効な値）、無ければ `unset` で、`git rev-parse --git-path hooks` のディレクトリの、名前が `.sample` で終わらない項目の名前を昇順で持つ。ディレクトリが無ければ空の一覧にする
+  - 事後条件: 上から順に調べ、当たった種類を返す
+    - `git --version` が起動できなければ `no-git`
+    - `git rev-parse --is-inside-work-tree` が `true` でなければ `not-work-tree`
+    - `git config --get core.hooksPath` に値があれば `configured`（global と system の設定を含む有効な値）
+    - 値が無ければ `unset`。`unset` は、`git rev-parse --git-path hooks` のディレクトリの、名前が `.sample` で終わらない項目の名前を昇順で持つ。ディレクトリが無ければ空の一覧にする
   - 副作用: git を最大 4 回起動し、フックのディレクトリを読む
 - `applyHooksAction`
-  - 事後条件: `action.write` が真で `git config` が 0 で終わったとき、`.git/config`（worktree と共有する）の `core.hooksPath` が `.githooks` である。偽のときは何も書かない
+  - 事後条件: `action.write` が真で `git config` が 0 で終わったときは、`core.hooksPath` が `.githooks` になっている。書く先は、worktree と共有する `.git/config` である。偽のときは何も書かない
   - 副作用: `git config --local` を起動する
 
 ### 異常系の処理
@@ -255,7 +264,7 @@ bash 3.2 で動かすため、`mapfile` と連想配列を使わない（設計�
 
 ### 分岐の条件と結果
 
-`decideHooksAction` の判定は、設計書の「フックの設定のスクリプト」の 5 行の表のとおりである。ここでは条件を型の値で書き、出す行の中身を決める。
+`decideHooksAction` の判定は、設計書の「フックの設定のスクリプト」の 5 行の表のとおりである。ここでは条件を型の値で書き、出す行の中身を決める。設計書の表の 1 行目（git が無い、または作業ツリーの中でない）を `no-git` と `not-work-tree` の 2 行に分けるので、この表は 6 行になる。
 
 | 関数 | 条件の組み合わせ | 結果 |
 | --- | --- | --- |
@@ -263,7 +272,7 @@ bash 3.2 で動かすため、`mapfile` と連想配列を使わない（設計�
 | `decideHooksAction` | `not-work-tree` | `write: false`。`hooks-path: git の作業ツリーでないので、手元の検査を設定しなかった` |
 | `decideHooksAction` | `configured` で、値が文字列として `.githooks` と等しい | `write: false`。行無し |
 | `decideHooksAction` | `configured` で、値がそれ以外 | `write: false`。手元の検査が動かないこと、`git config --local leakcheck.chainedHooksPath <今の値>` と `git config --local core.hooksPath .githooks` の 2 つの手順、今の値のディレクトリの `pre-commit` は起点が先に起動し、ほかのフックは動かなくなること |
-| `decideHooksAction` | `unset` で、`.sample` でない項目がある | `write: false`。既存のフックの名前、既存のフックを移さずに `git config --local core.hooksPath .githooks` を打つ手順、既存の `pre-commit` は起点が先に起動し、ほかのフックは動かなくなること |
+| `decideHooksAction` | `unset` で、`.sample` でない項目がある | `write: false`。既存のフックの名前、既存のフックを元の場所に置いたまま `git config --local core.hooksPath .githooks` を打つ手順、既存の `pre-commit` は起点が先に起動し、ほかのフックは動かなくなること |
 | `decideHooksAction` | `unset` で、`.sample` でない項目が無い | `write: true`。`hooks-path: core.hooksPath を .githooks にした。commit のたびに漏れの検査が動く` |
 
 `configured` の値を文字列の一致だけで比べ、`./.githooks` や `.githooks` の絶対パスを同じと見ないのは、この文書で決めた扱いである。絶対パスは別の作業ツリーの `.githooks` を指すことがあり、同じとみなすと、後から作った worktree で自分の `.githooks` が動かない（受け入れ条件 3）。別の値として案内を出せば、利用者が相対パスへ直せる。
@@ -279,7 +288,7 @@ bash 3.2 で動かすため、`mapfile` と連想配列を使わない（設計�
 | `HooksState` | 型 | 同上 | `{ kind: "no-git" } \| { kind: "not-work-tree" } \| { kind: "configured"; hooksPath: string } \| { kind: "unset"; existingHooks: string[] }` |
 | `HooksAction` | 型 | 同上 | `{ write: boolean; lines: string[] }` |
 
-`CHAIN_KEY` の名前は、フックの起点（`.githooks/pre-commit`）も文字で持つ。bash と TypeScript で定数を共有する手段が無いので、結合のテストが、案内の手順どおりに設定した一時のリポジトリでつなぐ先が動くことを確かめ、2 か所の食い違いを落とす。
+`CHAIN_KEY` の値 `leakcheck.chainedHooksPath` は、フックの起点（`.githooks/pre-commit`）にも文字列で書く。bash と TypeScript で定数を共有する手段は無い。そこで、結合のテストが、案内の手順どおりに設定した一時のリポジトリでつなぐ先が動くことを確かめ、2 か所の食い違いを落とす。
 
 ### 並行と排他
 
@@ -297,13 +306,13 @@ bash 3.2 で動かすため、`mapfile` と連想配列を使わない（設計�
 
 | 新設する関数 | 確かめた既存の部品 | 確かめた手段 | 結果 |
 | --- | --- | --- | --- |
-| `runGit` | `tools/checks/src/ndf-contract-fetch.ts` の `git` | ファイルを読んだ | 使えない。書き出していない非同期の関数で、失敗を投げる。git が無いときに投げずに返す約束と合わない |
+| `runGit` | `tools/checks/src/ndf-contract-fetch.ts` の `git` | ファイルを読んだ | 使えない。export されていない非同期の関数で、失敗すると例外を投げる。git が無いときに投げずに返す約束と合わない |
 | `runGit` | `tools/test/support/leak-scan.ts` の `gitResult` | ファイルを読んだ | 使えない。テストの支えで、`core.hooksPath=/dev/null` と作り物の作者を付ける |
 | `readHooksState`・`decideHooksAction`・`applyHooksAction`・`mainHooksPath` | `tools/` の `hooksPath` を扱う関数 | `rg -n "hooksPath\|githooks" tools docs/specifications docs/operations .github` | 使えない。当たりはテストの支えの `core.hooksPath=/dev/null` だけである |
 
 ### 単体テストの観点
 
-`tools/test/hooks-path.test.ts` は、偽の `GitRun` と `useTempTree` の一時のディレクトリで縛り、子プロセスを起こさない。実際の git での振る舞いは結合のテストが縛る。
+`tools/test/hooks-path.test.ts` は、偽の `GitRun` と `useTempTree` の一時のディレクトリで確かめ、子プロセスを起こさない。実際の git での振る舞いは結合のテストが確かめる。
 
 | 関数 | 正常 | 境界値 | 異常 |
 | --- | --- | --- | --- |
@@ -324,7 +333,7 @@ bash 3.2 で動かすため、`mapfile` と連想配列を使わない（設計�
 
 満たす決定: 決定 1〜8、受け入れ条件 1・5・11
 
-分け方の理由: 確定仕様と運用の手順は、実装の後の振る舞いを持つ文書なので、関数を持たない。
+分け方の理由: 確定仕様と運用の手順は、実装した後の振る舞いを書く文書で、コードを含まない。そのため、関数の表は無い。
 
 | ファイル | 変える中身 |
 | --- | --- |

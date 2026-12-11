@@ -1,6 +1,6 @@
 # 漏れの検査: 当たりを commit の時点の手元で止め、履歴に入れない（#474）
 
-これまで漏れの検査は Pull Request と push の後にだけ動いていたので、作り物の値が当たると、途中のコミットを強制 push で書き直す必要があり、そのたびに持ち主の承認が要った。この設計では、git の pre-commit フックがステージした内容だけを一時ディレクトリへ書き出し、Pull Request の検査と同じ 2 つの規則で `tools/checks/leak-scan.sh` に探させ、当たりがあれば commit を止める。フックは `npm ci` が設定する `core.hooksPath`（相対パス `.githooks`）で効かせ、clone 先と、その後に作った worktree の両方で働くようにする。採らなかった案は「決定の記録」に、フックを管理するライブラリと gitleaks 自身の pre-commit との比較は末尾の「外部の調査」にある。
+これまで漏れの検査は Pull Request と push の後にだけ動いていたので、作り物の値が当たると、途中のコミットを強制 push で書き直す必要があり、そのたびに持ち主の承認が要った。この設計では、git の pre-commit フックが、ステージした内容だけを Pull Request の検査と同じ 2 つの規則で `tools/checks/leak-scan.sh` に探させ、当たりがあれば commit を止める。フックは `npm ci` が設定する `core.hooksPath`（相対パス `.githooks`）で効かせ、clone 先と、その後に作った worktree の両方で働くようにする。採らなかった案は「決定の記録」に、フックを管理するライブラリと gitleaks 自身の pre-commit との比較は末尾の「外部の調査」にある。
 
 省いた文書: スプリント実行計画（課題のまとまり 1）
 
@@ -25,18 +25,18 @@ graph TD
 
 設計に要る今の構造は次のとおりである。
 
-- **1 回の探し**: gitleaks の 1 回の探しは `tools/checks/leak-scan.sh <dir|git> <設定> [--range] [--report] [--paths]` が受け持ち、本体（`tools/checks/leak_scan/`）へ渡していた。終了コードは 0（当たり無し）・1（当たり、探し終えられない、`python3` が無いか 3.11 より古い）・2（引数の誤り、`.gitleaksignore` がある）である。`dir` は今のディレクトリの木を探し、`git` は履歴を探す。`git` の探しだけは Git 2.40 以上を求めていた
+- **1 回の探し**: gitleaks の 1 回の探しは `leak-scan.sh` が受け持ち、本体（`tools/checks/leak_scan/`）へ渡していた。使い方は `tools/checks/leak-scan.sh <dir|git> <設定> [--range] [--report] [--paths]` である。終了コードは 0（当たり無し）・1（当たり、探し終えられない、`python3` が無いか 3.11 より古い）・2（引数の誤り、`.gitleaksignore` がある）である。`dir` は今のディレクトリの木を探し、`git` は履歴を探す。`git` の探しだけは Git 2.40 以上を求めていた
 - **ファイルの名前の伏せ方**: `--paths` を渡さないと、当たりのファイルの名前を `file-<番号>` に替えて出していた。番号は、当たりのあったファイルだけを名前の順に並べた通し番号である（`leak_scan/main.py` の `conclude`）。CI の公開の記録にファイルの名前を出さないための扱いである
 - **値を出さない仕組み**: gitleaks は `--redact=100` を付け、`--verbose` を付けずに起動していた（`leak_scan/gitleaks.py` の `run_gitleaks`）。`--paths` を渡しても、出るのはファイルの名前と行の番号と gitleaks の記録の行で、当たった値と行の残りは出ない
-- **Pull Request の探し**: `.github/workflows/ci.yml` の `leak-check` は、チェックアウトの根で 2 つの探しを打っていた。`leak-scan.sh dir` と `leak-scan.sh git --range <分岐点>..<head>` で、それぞれを `tools/checks/gitleaks-default.toml` と `.gitleaks.toml` の 2 つの設定で打つ。設定のファイルを木の中の相対パスで渡すので、設定のファイル自身は探す対象から外れていた（`leak_scan/tree.py` の `is_excluded`）
-- **gitleaks の置き方**: `leak-scan.sh` は `PATH` の `gitleaks` と、その隣の `gitleaks.default.toml` を使っていた（`leak_scan/gitleaks.py` の `default_config_path`）。両方を固定のバージョン 8.30.1 と要約値で置くのは `tools/checks/install-gitleaks.sh` だけだった。このスクリプトが取るのは、Linux の x64 向けの実行ファイルだけだった
+- **Pull Request の探し**: `.github/workflows/ci.yml` の `leak-check` は、チェックアウトの根で 2 つの探しを打っていた。`leak-scan.sh dir` と `leak-scan.sh git --range <分岐点>..<head>` である。どちらも、`tools/checks/gitleaks-default.toml` と `.gitleaks.toml` の 2 つの設定で打つ。設定のファイルを木の中の相対パスで渡すので、設定のファイル自身は探す対象から外れていた（`leak_scan/tree.py` の `is_excluded`）
+- **gitleaks の置き方**: `leak-scan.sh` は `PATH` の `gitleaks` を使っていた。その隣の `gitleaks.default.toml` も使っていた（`leak_scan/gitleaks.py` の `default_config_path`）。両方を固定のバージョン 8.30.1 で、チェックサムを確かめて置くのは `tools/checks/install-gitleaks.sh` だけだった。このスクリプトが取るのは、Linux の x64 向けの実行ファイルだけだった
 - **フック**: リポジトリに `.githooks` は無く、この作業場所の `core.hooksPath` は未設定だった（`git config --get core.hooksPath` の結果は空）
 - **`npm ci` が動く場所**: 次の 3 つである。手元の clone 先と worktree。GitHub Actions のジョブ（`ci.yml` の 6 か所と `ndf-contract.yml`）。反映のパイプラインのビルド（`infra/lib/pipeline-stack.ts`。ソースの取り出しに `codeBuildCloneOutput` を設定しておらず、git の履歴を持たない）。漏れの検査のジョブは、探しを終えてから `npm ci` を打っていた
 - **AI の作業環境**: この作業場所は Linux の aarch64 で、`gitleaks` が無かった（`uname -sm` は `Linux aarch64`、`which gitleaks` は空）。`python3` は 3.14、`git` は 2.53 だった
 
 ## 文脈と制約
 
-- 「秘密を受けて動くコードと設定の一覧」の 8 件は変えない（受け入れ条件 4）。`leak-scan.sh`・`install-gitleaks.sh`・`leak_scan/` 以下・`.gitleaks.toml`・`tools/checks/gitleaks-default.toml` などが含まれる。手元の検査は `leak-scan.sh` を今の引数と終了コードのまま使う（要求の前提 2）
+- 「秘密を受けて動くコードと設定の一覧」の 8 件は変えない（受け入れ条件 4）。一覧には、`leak-scan.sh`・`install-gitleaks.sh`・`leak_scan/` 以下・`.gitleaks.toml`・`tools/checks/gitleaks-default.toml` などが入る。手元の検査は `leak-scan.sh` を今の引数と終了コードのまま使う（要求の前提 2）
 - 手元の検査は秘密を受け取らない。環境に `LEAK_CHECK_PATTERN` があっても使わない（受け入れ条件 9）
 - 手元のマシンは macOS（Apple Silicon）・Windows の上の WSL2・EC2 などの Linux である（MVV の Value 18）。macOS の標準の bash は 3.2 で、GNU でないコマンド（BSD のコマンド）が入っている
 - `npm ci` はどこでも失敗させない。git の無い反映のパイプラインのビルドと、GitHub Actions を含む（受け入れ条件 10）
@@ -71,8 +71,8 @@ graph TD
 - 探すのはステージした追加・変更のファイルの中身だけにし、Pull Request の `dir` の探しと同じく、ファイル全体を同じ 2 つの規則で探す。規則のファイルも、ステージした内容から読む
 - 当たりの表示は `leak-scan.sh --paths` の行をそのまま使い、規則の名前とファイルの名前と行の番号を出す。値と行の残りは、`leak-scan.sh` が出さない
 - ツールが足りない手元では、足りないツールをすべて並べ、OS と CPU に合わせた入れ方を出して止める
-- `core.hooksPath` は相対パスで書くので、git がフックを起動する作業ツリーの根から解決され、後から作った worktree でも、その worktree の `.githooks` が動く
-- 前から pre-commit フックを使っていた人は、そのフックを移さずに置いたまま `core.hooksPath` を `.githooks` にする。フックの起点が前からの pre-commit と手元の検査の両方を起動し、どちらかが失敗すれば commit を止める（決定 8）
+- `core.hooksPath` は相対パスで書く。相対パスは git がフックを起動する作業ツリーの根から解決されるので、後から作った worktree でも、その worktree の `.githooks` が動く
+- `core.hooksPath` がすでに設定されている手元と、フックのディレクトリに既存のフックがある手元では、`npm ci` は設定を書かず、手順を案内する（決定 7）。前から pre-commit フックを使っていた人は、案内に従い、前からのフックを元の場所に置いたまま `core.hooksPath` を `.githooks` にする。すると、`.githooks/pre-commit` が前からの pre-commit と手元の検査の両方を起動する。どちらかが失敗すれば commit を止める（決定 8）
 
 ## 構成要素
 
@@ -126,7 +126,7 @@ graph TD
 | 足りないもの | 手元 | 出す入れ方 |
 | --- | --- | --- |
 | `gitleaks`、またはその隣の `gitleaks.default.toml` | Linux の x86_64（WSL2 を含む） | `tools/checks/install-gitleaks.sh <置く先>` を打ち、置く先を `PATH` に足す |
-| 同上 | macOS（arm64・x86_64）と Linux の arm64 | GitHub の gitleaks のリリース v`<バージョン>` から、手元に合う `gitleaks_<バージョン>_<darwin か linux>_<arm64 か x64>.tar.gz` と `gitleaks_<バージョン>_checksums.txt` を取り、要約値を突き合わせてから `gitleaks` を取り出す。同じタグの `config/gitleaks.toml` を `gitleaks.default.toml` の名前で同じディレクトリに置き、そのディレクトリを `PATH` に足す |
+| 同上 | macOS（arm64・x86_64）と Linux の arm64 | GitHub の gitleaks のリリース v`<バージョン>` から、手元に合う `gitleaks_<バージョン>_<darwin か linux>_<arm64 か x64>.tar.gz` と `gitleaks_<バージョン>_checksums.txt` を取り、チェックサムを照合してから `gitleaks` を取り出す。同じタグの `config/gitleaks.toml` を `gitleaks.default.toml` の名前で同じディレクトリに置き、そのディレクトリを `PATH` に足す |
 | 同上 | 上のどれでもない | 手元の検査がその OS と CPU に対応していないことと、WSL2 か Linux か macOS で commit することを出す |
 | `tomllib` を読み込める `python3`（3.11 以上） | macOS | Homebrew か python.org の配布で 3.11 以上を入れ、`python3` の名前で起動できるようにする |
 | 同上 | Linux | 配布のパッケージか pyenv で 3.11 以上を入れ、`python3` の名前で起動できるようにする |
@@ -158,8 +158,8 @@ graph TD
 | --- | --- |
 | `git` が無い、または今のディレクトリが git の作業ツリーの中でない | 何も書かない。手元の検査を設定しなかった理由を 1 行出す |
 | `core.hooksPath` が `.githooks` | 何も書かず、何も出さない |
-| `core.hooksPath` が別の値 | 上書きしない。手元の検査が動かないことと、使うときの手順を出す。手順は、`git config --local leakcheck.chainedHooksPath <今の値>` を打ってから `git config --local core.hooksPath .githooks` を打つことである。今のフックは移さない。今の値のディレクトリにある `pre-commit` はフックの起点が先に起動し、それ以外のフックは動かなくなることも出す |
-| 未設定で、フックのディレクトリに `.sample` で終わらないファイルがある | 書かない。既存のフックの名前と、使うときの手順を出す。手順は、既存のフックを移さずに `git config --local core.hooksPath .githooks` を打つことである。既存の `pre-commit` はフックの起点が先に起動し、それ以外のフックは動かなくなることも出す |
+| `core.hooksPath` が別の値 | 上書きしない。手元の検査が動かないことと、使うときの手順を出す。手順は、`git config --local leakcheck.chainedHooksPath <今の値>` を打ってから `git config --local core.hooksPath .githooks` を打つことである。今のフックは元の場所に置いたままでよい。あわせて、次の 2 点も案内に出す。今の値のディレクトリにある `pre-commit` は、フックの起点が先に起動する。それ以外のフックは動かなくなる |
+| 未設定で、フックのディレクトリに `.sample` で終わらないファイルがある | 書かない。既存のフックの名前と、使うときの手順を出す。手順は、既存のフックを元の場所に置いたまま `git config --local core.hooksPath .githooks` を打つことである。あわせて、次の 2 点も案内に出す。既存の `pre-commit` は、フックの起点が先に起動する。それ以外のフックは動かなくなる |
 | 未設定で、上のどれにも当たらない | `git config --local core.hooksPath .githooks` を打ち、設定したことを 1 行出す |
 
 ## 処理の流れ
@@ -180,7 +180,7 @@ graph TD
     F -->|いいえ| S3[当たりか失敗の行と<br/>次にすることを出して 1]
 ```
 
-この図には、`npm ci` のときに動くフックの設定のスクリプトと `prepare`（振る舞いは「フックの設定のスクリプト」の表）と、定数を読むだけの `install-gitleaks.sh` を描かない。フックの起点は、図の最初の「フックが起動」に含む。フックの起点がつなぐ先を起動してから本体を起動する順番は、「前から使っていた pre-commit とのつなぎ」の表にある。
+この図には、`npm ci` のときに動くフックの設定のスクリプトと `prepare` を描かない（振る舞いは「フックの設定のスクリプト」の表）。定数を読むだけの `install-gitleaks.sh` も描かない。フックの起点は、図の最初の「フックが起動」に含む。フックの起点がつなぐ先を起動してから本体を起動する順番は、「前から使っていた pre-commit とのつなぎ」の表にある。
 
 この設計で各ステップが守ることは次のとおりである。
 
@@ -216,8 +216,8 @@ graph TD
 ### 決定 2: 後から作った worktree でも動かし、利用者のフックを壊さないため、フックは自前のスクリプトで core.hooksPath の相対パスに置く
 
 - 質問: フックをどう置き、どう git に効かせるか。フックを管理するライブラリを使うか
-- 選んだ案: フックの起点をリポジトリの `.githooks/pre-commit` に置く。ルートの `package.json` の `prepare` から自前の短いスクリプト（`tools/checks/src/hooks-path.ts`）を起動し、`core.hooksPath` に相対パス `.githooks` を書く。スクリプトは Node で書き、依存を足さない
-- 理由: 相対の `core.hooksPath` は、フックを起動する作業ツリーの根から解決される（STD1）。この作業環境の git 2.53.0 で、一時のリポジトリに相対の `core.hooksPath` を設定し、その後に worktree を作った。その worktree でも、worktree の `.githooks/pre-commit` が動くことを確認した（`.githooks` の無いブランチの worktree では、フックは動かずに commit が通った）。`npm ci` は `prepare` を起動する（STD3）。フックの中身は手元の検査と、前からの pre-commit を 1 つ呼ぶこと（決定 8）だけで、ライブラリの機能（複数のフックの並列実行など）は要らない
+- 選んだ案: フックの起点をリポジトリの `.githooks/pre-commit` に置く。`core.hooksPath` に相対パス `.githooks` を書くのは、自前の短いスクリプト（`tools/checks/src/hooks-path.ts`）である。ルートの `package.json` の `prepare` がこのスクリプトを起動する。スクリプトは Node で書き、依存を足さない
+- 理由: 相対の `core.hooksPath` は、フックを起動する作業ツリーの根から解決される（STD1）。この作業環境の git 2.53.0 で、一時のリポジトリに相対の `core.hooksPath` を設定し、その後に worktree を作った。その worktree でも、worktree の `.githooks/pre-commit` が動くことを確認した。`.githooks` の無いブランチの worktree では、フックは動かずに commit が通った。`npm ci` は `prepare` を起動する（STD3）。フックがすることは、前からの pre-commit を 1 つ呼ぶことと、手元の検査を呼ぶこと（決定 8）だけで、ライブラリの機能（複数のフックの並列実行など）は要らない
 - 採らなかった案: husky を使う（LIB1。`core.hooksPath` を既存の値を見ずに上書きし、受け入れ条件 11 に合わない。フックの実体を `npm ci` が作る、git で追跡しない `.husky/_` に置くので、後から作った worktree には実体が無く、受け入れ条件 3 に合わない）
 - 採らなかった案: simple-git-hooks を使う（LIB2。フックのディレクトリの `pre-commit` を上書きし、利用者が置いたフックを消す）
 - 採らなかった案: lefthook を使う（LIB3。手元の OS ごとの実行ファイルの依存が 1 つのフックのために増える。既存の `core.hooksPath` の扱いは確認できなかった）
@@ -263,12 +263,12 @@ graph TD
 ### 決定 6: ツールの足りない手元で黙って通さないため、起動の前にツールを調べ、手元に合う入れ方を出して止める
 
 - 質問: ツールが足りない手元で、何を調べ、どう案内し、gitleaks のバージョンの違いを止めるか
-- 選んだ案: 起動の前に `gitleaks`・その隣の `gitleaks.default.toml`・`tomllib` を読み込める `python3` を調べる。足りないものをすべて並べ、`uname -s` と `uname -m` に合う入れ方を出して止める。Linux の x86_64 では `install-gitleaks.sh` を案内し、macOS と Linux の arm64 ではリリースの資産と要約値のファイルを取る手順を案内する。gitleaks のバージョンが違うときは警告を出して続ける
-- 理由: `leak-scan.sh` だけに任せると、`gitleaks` が無いときは想定外の失敗として 1 で終わり、入れ方が分からない。`install-gitleaks.sh` は Linux の x64 向けの実行ファイルだけを取り、変えられない（受け入れ条件 4）。同じリリースに macOS と Linux の arm64 の資産と要約値のファイルがある（LIB5）。バージョンの違いは、手元の当たりが CI とずれるだけで、最後の関門の Pull Request の検査は固定のバージョンで動く
+- 選んだ案: 起動の前に `gitleaks`・その隣の `gitleaks.default.toml`・`tomllib` を読み込める `python3` を調べる。足りないものをすべて並べ、`uname -s` と `uname -m` に合う入れ方を出して止める。Linux の x86_64 では `install-gitleaks.sh` を案内し、macOS と Linux の arm64 ではリリースのアセットとチェックサムのファイルを取る手順を案内する。gitleaks のバージョンが違うときは警告を出して続ける
+- 理由: `leak-scan.sh` だけに任せると、`gitleaks` が無いときは想定外の失敗として 1 で終わり、入れ方が分からない。`install-gitleaks.sh` は Linux の x64 向けの実行ファイルだけを取り、変えられない（受け入れ条件 4）。同じリリースに macOS と Linux の arm64 のアセットとチェックサムのファイルがある（LIB5）。バージョンの違いは、手元の当たりが CI とずれるだけで、最後の関門の Pull Request の検査は固定のバージョンで動く
 - 採らなかった案: `install-gitleaks.sh` を OS ごとに分ける（一覧の 8 件に入り、この変更では変えられない）
 - 採らなかった案: 足りないツールを手元の検査が自動で入れる（利用者の手元の環境を黙って変え、commit のたびに通信が起きる）
 - 採らなかった案: gitleaks のバージョンが違えば止める（Homebrew の gitleaks を使う人がすべて止まり、得られるのは CI と同じ当たり方だけである）
-- 代償: Python の 3.11 という条件を、`leak-scan.sh` と手元の検査の案内の 2 か所が持つ。手元の検査は「`tomllib` を読み込めるか」で調べ、バージョンの番号では比べない
+- 代償: 「Python 3.11 以上」という条件が、`leak-scan.sh` と手元の検査の案内の 2 か所に書かれる。手元の検査は「`tomllib` を読み込めるか」で調べ、バージョンの番号では比べない
 - 根拠: Value 7・Value 18（MVV バージョン 5）。LIB5
 
 ### 決定 7: 利用者のフックの設定を壊さないため、core.hooksPath は未設定で既存のフックが無いときだけ書き、ほかは案内に留める
@@ -287,7 +287,7 @@ graph TD
 - 質問: 前から pre-commit フックを使っている人が手元の検査を足すとき、2 つの pre-commit をどう両方動かすか
 - 選んだ案: 前からのフックは元の場所（フックのディレクトリか、前の `core.hooksPath` のディレクトリ）に置いたままにする。前の `core.hooksPath` は `leakcheck.chainedHooksPath` に控える。フックの起点が、前からの pre-commit を先に起動し、次に手元の検査を起動し、どちらかが失敗すれば 1 で止める（振る舞いは「前から使っていた pre-commit とのつなぎ」の表）
 - 理由: 前からのフックを `.githooks` へ移すと、新設の `.githooks/pre-commit` と同じ名前になる。前からのフックで上書きすると手元の検査が消え、新設のほうを残すと前からの検査が動かない。元の場所から呼べば、どちらのファイルも書き換えずに済む。手元の検査を後にするのは、前からのフックが index を書き換えても、commit に入る中身を探すためである
-- 採らなかった案: 前からのフックを `.githooks/pre-commit.local` などの別の名前で `.githooks` に置く（`.githooks` は git で追跡するディレクトリなので、人ごとのフックが未追跡のファイルとして残り、誤って commit されうる。worktree ごとに置き直す必要もある）
+- 採らなかった案: 前からのフックを `.githooks/pre-commit.local` などの別の名前で `.githooks` に置く（`.githooks` は git で追跡するディレクトリである。人ごとのフックが未追跡のファイルとして残り、誤って commit されうる。worktree ごとに置き直す必要もある）
 - 採らなかった案: `.githooks` のフックをすべてつなぐ（commit-msg・pre-push などの起点を、手元の検査に要らないのに新設して保守することになる）
 - 代償: pre-commit 以外の前からのフックは、`core.hooksPath` を `.githooks` にすると動かなくなる。その人は案内を読んで、手順を打つかを自分で決める
 - 根拠: Value 7・Value 18（MVV バージョン 5）
@@ -303,7 +303,7 @@ graph TD
 | 壊れうる箇所 | 起きること | 扱い |
 | --- | --- | --- |
 | AI の作業環境（Linux の aarch64、`gitleaks` 無し） | `core.hooksPath` を設定した clone 先では、`.githooks` を持つブランチの worktree で、AI の commit がすべて止まる。`install-gitleaks.sh` は aarch64 では使えない | 止まったときの出力が、Linux の arm64 の入れ方を案内する。誰がいつ入れるかは「人へ残す判断」に置く |
-| 実装の作業場所 | 実装の作業場所で `npm ci` を打つと、clone 先と共有の `.git/config` に設定が入り、`.githooks` を足したコミットの後は、実装の作業場所の commit にも手元の検査が効く | 実装の計画で、gitleaks 8.30.1 を作業場所の外に置いて `PATH` に足すことを、結合のテストの準備と合わせて扱う。今の漏れの検査の結合のテストにも gitleaks が要る |
+| 実装の作業場所 | 実装の作業場所で `npm ci` を打つと、clone 先と共有の `.git/config` に設定が入る。`.githooks` を足したコミットの後は、実装の作業場所での commit にも手元の検査が効く | 実装の計画で、gitleaks 8.30.1 を作業場所の外に置いて `PATH` に足すことを、結合のテストの準備と合わせて扱う。今の漏れの検査の結合のテストにも gitleaks が要る |
 | `.githooks` を持たないブランチ | 設定済みの clone 先でも、`.githooks` の無いブランチの worktree では、フックが動かずに commit が通る | 手元の検査は最後の関門ではなく、Pull Request の検査が止める |
 | `git commit` 以外で作るコミット | 衝突の無い `git merge`（pre-commit ではなく pre-merge-commit フックを起動する）、`git rebase`・`git cherry-pick`・`git am` は pre-commit を起動しない | 対象にしない（要求の前提 4）。Pull Request の検査が止める |
 | エディタの git の画面（VS Code など） | フックはエディタの `PATH` で動くので、端末で入れた gitleaks が見えず止まることがある | 止まったときの出力が、足りないツールを示す |
@@ -323,7 +323,7 @@ graph TD
 | 8 | ステージした変更が削除だけのとき、ツールが足りない手元でも commit が止まらない | 対象が空でもツールを調べて止めるように壊すと落ちる |
 | 9 | `.gitleaks.toml` の規則だけに当たる値と、`tools/checks/gitleaks-default.toml` の規則だけに当たる値で、それぞれ止まる。環境の `LEAK_CHECK_PATTERN` に、ステージした値に当たる正規表現を置いても、結果が変わらない | 片方の規則での探しを外すと落ちる。`LEAK_CHECK_PATTERN` を探しに使うと落ちる |
 | 10 | git の作業ツリーでない場所と、`PATH` に git が無い場所で、フックの設定のスクリプトが 0 で終わる。想定外の失敗でも 0 で終わる。git の無い場所での `npm ci` は、マージの前の手動の確認で見る。GitHub Actions の `npm ci` は、実装の Pull Request の CI で見る | 失敗をそのまま投げて 0 以外で終わると落ちる |
-| 11 | `core.hooksPath` が別の値のときと、フックのディレクトリに `.sample` で終わらないファイルがあるときに、設定を書かず、手元の検査が動かないことを出す。別の値のときの案内に `leakcheck.chainedHooksPath` を控える手順が、どちらの案内にも前からのフックを移さないことが出る | 条件を見ずに書くと落ちる。案内を出さないと落ちる。案内が前からのフックを `.githooks` へ移す手順に戻ると落ちる |
+| 11 | `core.hooksPath` が別の値のときと、フックのディレクトリに `.sample` で終わらないファイルがあるときに、設定を書かず、手元の検査が動かないことを出す。別の値のときの案内には、`leakcheck.chainedHooksPath` に今の値を控える手順が出る。どちらの案内にも、前からのフックを元の場所に置いたままにすることが出る | 条件を見ずに書くと落ちる。案内を出さないと落ちる。案内が前からのフックを `.githooks` へ移す手順に戻ると落ちる |
 | 11（前からの pre-commit とのつなぎ） | 一時のリポジトリで、案内の手順を打った後に次が成り立つ。(1) フックのディレクトリの `pre-commit` が 1 で終わると、当たりが無くても commit が止まる。(2) その `pre-commit` が 0 で終わっても、当たりがあれば止まる。(3) どちらも通れば commit が作られ、`pre-commit` が動いた印のファイルが残る。(4) `leakcheck.chainedHooksPath` に置いたディレクトリの `pre-commit` でも (1)〜(3) が成り立つ。(5) 前からの `pre-commit` が当たりのあるファイルをステージすると止まる。(6) `leakcheck.chainedHooksPath` が `.githooks` を指しても、起点が自分を呼び続けずに終わる | つなぐ先の終了コードを捨てると (1) で落ちる。つなぐ先が 0 なら手元の検査を飛ばすと (2) で落ちる。手元の検査を先に起動すると (5) で落ちる。自分を指すときの扱いを外すと (6) で終わらずに落ちる |
 | 12 | 今の漏れの検査の結合のテストが、変えずに通る。8 件が変わらないので、同じ入力で同じ当たりと終了コードになる（4 と同じ確認） | 8 件のどれかを直すと、4 の確認で落ちる |
 
@@ -380,7 +380,7 @@ graph TD
 | LIB2 | simple-git-hooks | 2.14.0 | MIT | 2026-08-28 | 無し | 満たさない。フックのディレクトリの `pre-commit` を上書きする | `npm view simple-git-hooks`、 https://unpkg.com/simple-git-hooks@2.14.0/simple-git-hooks.js （2026-12-11） |
 | LIB3 | lefthook | 2.3.2 | MIT | 2026-12-07 | 無し | 使わない。1 つのフックのために OS ごとの実行ファイルの依存が増える | `npm view lefthook`、 https://raw.githubusercontent.com/evilmartians/lefthook/master/README.md （2026-12-11） |
 | LIB4 | pre-commit | 4.7.0 | MIT | 2026-10-12 | 無し | 満たさない。手元ごとに入れる必要があり、`npm ci` だけでは動かない。`core.hooksPath` が設定済みだと入れるのを拒む | https://pypi.org/pypi/pre-commit/json 、 https://raw.githubusercontent.com/pre-commit/pre-commit/main/pre_commit/commands/install_uninstall.py （2026-12-11） |
-| LIB5 | gitleaks（今の依存） | 8.30.1 | MIT | 2026-03-21 | 無し | 満たす。同じリリースに `darwin_arm64`・`darwin_x64`・`linux_arm64`・`linux_x64` の資産と `gitleaks_8.30.1_checksums.txt` がある | `gh api repos/gitleaks/gitleaks/releases/tags/v8.30.1`、 https://raw.githubusercontent.com/gitleaks/gitleaks/v8.30.1/LICENSE （2026-12-11） |
+| LIB5 | gitleaks（今の依存） | 8.30.1 | MIT | 2026-03-21 | 無し | 満たす。同じリリースに `darwin_arm64`・`darwin_x64`・`linux_arm64`・`linux_x64` のアセットと `gitleaks_8.30.1_checksums.txt` がある | `gh api repos/gitleaks/gitleaks/releases/tags/v8.30.1`、 https://raw.githubusercontent.com/gitleaks/gitleaks/v8.30.1/LICENSE （2026-12-11） |
 
 ### 確かめられなかったこと
 
