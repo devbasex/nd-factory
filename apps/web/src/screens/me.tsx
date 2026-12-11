@@ -515,7 +515,7 @@ function Delegations({ client, io, frame, returnTo }: DelegationsProps) {
   );
 }
 
-type IssueValues = { client_name: string; kind: (typeof KINDS)[number]; project_ids: string[]; expires_at: string };
+type IssueValues = { client_name: string; kind: (typeof KINDS)[number]; project_ids: string[]; scope_local_machines: false; expires_at: string };
 
 function IssueDialog({ frame, now, onIssue, onClose }: { frame: MeProps["frame"]; now: number; onIssue: (v: IssueValues) => void; onClose: () => void }) {
   const { t } = useI18n();
@@ -529,7 +529,7 @@ function IssueDialog({ frame, now, onIssue, onClose }: { frame: MeProps["frame"]
 
   const confirm = () => {
     const ms = EXPIRES.find((e) => e.value === expires)!.ms;
-    const values = { client_name: name, kind, project_ids: [...chosen], expires_at: new Date(now + ms).toISOString() };
+    const values = { client_name: name, kind, project_ids: [...chosen], scope_local_machines: false as const, expires_at: new Date(now + ms).toISOString() };
     const invalid = fieldErrorsOf(checkFields("delegations.create", values));
     if (invalid !== null) {
       setErrors(invalid);

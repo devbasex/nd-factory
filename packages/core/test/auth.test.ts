@@ -495,6 +495,15 @@ describe("authenticate: 委任", () => {
     }
   });
 
+  it("範囲に自分の手元のマシンを選んだ印（空のプロジェクトの並び）は、主体の範囲へそのまま写る", async () => {
+    const f = delegationFixture({ scope: { projectIds: [], operations: "read", localMachines: true } });
+    const { deps } = setup({ delegation: f.record });
+    await expect(authenticate(req("user", f.token), deps)).resolves.toMatchObject({
+      ok: true,
+      principal: { kind: "delegation", scope: { projectIds: [], operations: "read", localMachines: true } },
+    });
+  });
+
   it("委任の認証に成功すると、使った時刻の行を委任の行と並べて強い整合で読み、無ければ委任の行の照らしと同じトランザクションで作り、委任の行は書かない", async () => {
     const f = delegationFixture();
     const { deps, table } = setup({ delegation: f.record });

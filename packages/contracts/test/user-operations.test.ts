@@ -81,13 +81,15 @@ describe("logins.delete のアイテム", () => {
 });
 
 describe("delegations.create", () => {
-  const fields = { client_name: "acme-ci", kind: "read", project_ids: [PROJECT], expires_at: "2026-01-09T03:04:05.000Z" };
+  const fields = { client_name: "acme-ci", kind: "read", scope_local_machines: false, project_ids: [PROJECT], expires_at: "2026-01-09T03:04:05.000Z" };
 
   it("入力欄はクライアントの名前（1〜64 字）・種類・プロジェクト（1 つ以上）・期限で、冪等キーの無いアイテムは受けない", () => {
     expect(accepts("delegations.create", { ...fields, idempotency_key: UUID })).toBe(true);
     expect(accepts("delegations.create", fields)).toBe(false);
     expect(accepts("delegations.create", { ...fields, client_name: "a".repeat(65), idempotency_key: UUID })).toBe(false);
     expect(accepts("delegations.create", { ...fields, project_ids: [], idempotency_key: UUID })).toBe(false);
+    // 範囲に自分の手元のマシンを選んだ委任（scope_local_machines が true）だけ、プロジェクトを 1 つも選ばずに作れる
+    expect(accepts("delegations.create", { ...fields, scope_local_machines: true, project_ids: [], idempotency_key: UUID })).toBe(true);
   });
 
   it("token は 1 度だけ返す値で、冪等の鍵の 2 回目は null になる", () => {
