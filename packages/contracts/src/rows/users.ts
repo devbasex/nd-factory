@@ -153,12 +153,17 @@ export const delegationRow = overwriteRow(1, {
   delegation_id: idOf("dlg"),
   user_id: idOf("usr"),
   client_name: z.string().min(1).max(64),
-  scope_project_ids: z.array(idOf("prj")).min(1),
+  scope_project_ids: z.array(idOf("prj")),
+  // 範囲に「自分の手元のマシン」を選んだ印。立つ委任だけ scope_project_ids が空でよい（下の refine）
+  scope_local_machines: z.boolean().optional(),
   scope_kind: z.enum(["read", "run", "manage"]),
   secret_sha256: sha256Hex,
   expires_at: utcDateTime,
   created_at: utcDateTime,
   revoked_at: utcDateTime.optional(),
+}).refine((row) => row.scope_project_ids.length >= 1 || row.scope_local_machines === true, {
+  message: "プロジェクトの並びは、範囲に自分の手元のマシンを選んだ委任のほかは 1 件以上",
+  path: ["scope_project_ids"],
 });
 export type DelegationRow = z.infer<typeof delegationRow>;
 export const delegationKey = (row: DelegationRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: `DELEGATION#${row.delegation_id}` });

@@ -7944,13 +7944,15 @@
                       ]
                     },
                     "project_ids": {
-                      "minItems": 1,
                       "maxItems": 100,
                       "type": "array",
                       "items": {
                         "type": "string",
                         "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                       }
+                    },
+                    "scope_local_machines": {
+                      "type": "boolean"
                     },
                     "expires_at": {
                       "type": "string",

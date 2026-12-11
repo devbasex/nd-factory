@@ -9,6 +9,7 @@ import { NOTICE_OPERATIONS } from "./notices.ts";
 import { ORGANIZER_MACHINE_OPERATIONS, ORGANIZER_OPERATIONS, ORGANIZER_RUNNER_OPERATIONS } from "./organizers.ts";
 
 export { SAMPLE_SELF_ID } from "./organizers.ts";
+export { LOCAL_READ_OPERATIONS } from "./local.ts";
 import { PROJECT_OPERATIONS } from "./projects.ts";
 import { RUNNER_OPERATIONS } from "./runner.ts";
 import { SPRINT_OPERATIONS } from "./sprints.ts";

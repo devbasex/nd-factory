@@ -45,6 +45,10 @@ export type CognitoLogin = {
   readonly authTime: number;
 };
 
+// 委任の範囲。localMachines は範囲に「自分の手元のマシン」を選んだ印（委任の行の列 scope_local_machines を写した値）。
+// 印のある委任はプロジェクトの並びが空でよく、空の委任は手元の会話を読む操作（LOCAL_READ_OPERATIONS）だけを呼べる（requestReject）
+export type DelegationScope = { readonly projectIds: readonly Id<"prj">[]; readonly operations: DelegationKind; readonly localMachines?: boolean };
+
 export type Principal =
   // sessionId は検証した token の origin_jti（そのサインインのセッションの識別子）、boundAuthTime は対応の行の bound_auth_time
   // （結んだ時のサインインの時刻。UTC の ISO 8601）、authTime は要求の token の auth_time（エポックの秒。既にある利用者がサインインし直した
@@ -65,7 +69,7 @@ export type Principal =
       readonly kind: "delegation";
       readonly userId: Id<"usr">;
       readonly delegationId: Id<"dlg">;
-      readonly scope: { readonly projectIds: readonly Id<"prj">[]; readonly operations: DelegationKind };
+      readonly scope: DelegationScope;
       readonly clientName: string;
     }
   | { readonly kind: "runner"; readonly laneId: Id<"lane">; readonly projectId: Id<"prj">; readonly generation: number }
@@ -109,7 +113,7 @@ export type DelegationRecord = {
   readonly secretSha256: string;
   readonly expiresAt: string;
   readonly revokedAt: string | null;
-  readonly scope: { readonly projectIds: readonly Id<"prj">[]; readonly operations: DelegationKind };
+  readonly scope: DelegationScope;
   readonly clientName: string;
   readonly stored: StoredVersion;
 };

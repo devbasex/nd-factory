@@ -1,4 +1,5 @@
 import type { DelegationKind, OperationDef } from "@nd-factory/contracts/operation";
+import { LOCAL_READ_OPERATIONS } from "@nd-factory/contracts/operations";
 import { SESSIONS_CREATE, type Principal } from "./auth/authenticate.ts";
 import type { Id } from "./ids.ts";
 import type { Logger } from "./log.ts";
@@ -64,6 +65,8 @@ const NOT_FOUND: ItemAuthz = Object.freeze({ decision: "deny", status: 404, reas
 const ROLE_INSUFFICIENT: ItemAuthz = Object.freeze({ decision: "deny", status: 403, reason: "role_insufficient" });
 const HUMAN_ONLY: ItemAuthz = Object.freeze({ decision: "deny", status: 403, reason: "human_only" });
 
+const LOCAL_READ_SET: ReadonlySet<string> = new Set(LOCAL_READ_OPERATIONS);
+
 const DELEGATION_RANK: Record<DelegationKind, number> = { read: 0, run: 1, manage: 2 };
 
 async function humanView(userId: Id<"usr">, scope: ScopeReader): Promise<{ seats: Map<TeamId, SeatRole>; visible: Set<ProjectId> }> {
@@ -109,6 +112,8 @@ function requestReject(principal: Principal, op: OperationDef): "human_only" | "
       return op.endpoint === "user" ? null : "scope_insufficient";
     case "delegation":
       if (op.endpoint !== "user") return "scope_insufficient";
+      // 範囲の並びが空の委任（自分の手元のマシンだけを選んだ委任）は、手元の会話を読む操作の外を、種類によらず断る（決定 6）
+      if (principal.scope.projectIds.length === 0 && !LOCAL_READ_SET.has(op.name)) return "scope_insufficient";
       if (op.humanOnly === "always") return "human_only";
       if (op.delegationKind === null) return "human_only";
       return DELEGATION_RANK[principal.scope.operations] >= DELEGATION_RANK[op.delegationKind] ? null : "scope_insufficient";
