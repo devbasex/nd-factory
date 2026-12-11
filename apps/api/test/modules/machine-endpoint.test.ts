@@ -459,3 +459,73 @@ describe("セッションの状態（statuses）", () => {
 });
 
 void API_URL;
+
+describe("拒んだ要求を持ち主の操作の記録へ結ぶ条件", () => {
+  const suspend = (e: Env) => e.table.seed("local", { ...(machineRowNow(e) as Record<string, unknown>), state: "suspended", suspended_at: new Date(NOW).toISOString(), suspend_reason: "token_reused" });
+  const rejectedReasons = (e: Env) => auditRows(e).filter((row) => (row["result"] as { outcome: string }).outcome === "rejected").map((row) => (row["result"] as { reasons: string[] }).reasons);
+
+  it("止めたマシンの公開鍵をヘッダに入れただけの偽の token と不正な署名は、持ち主の記録を増やさない", async () => {
+    const e = await newEnv();
+    const first = await register(e);
+    suspend(e);
+    const before = auditRows(e).length;
+    const other = await makeKey();
+    const response = await send(e, { token: tokenOf("f".repeat(43)), key: { ...e.key, sign: other.sign }, nonce: first.nonce, body: heartbeatBody() });
+    expect(response.statusCode).toBe(401);
+    expect(auditRows(e)).toHaveLength(before);
+  });
+
+  it("止めたマシンへ発行した token の要求は 401 machine_suspended で、持ち主の記録に残る", async () => {
+    const e = await newEnv();
+    const first = await register(e);
+    suspend(e);
+    const response = await send(e, { token: first.token, nonce: first.nonce, body: heartbeatBody() });
+    expect(bodyOf(response)["reason"]).toBe("machine_suspended");
+    expect(rejectedReasons(e)).toEqual([["machine_suspended"]]);
+  });
+
+  it("正しい token だけを持つ proof の無い要求は、持ち主の記録に dpop_invalid で残る（マシンの行は書かない）", async () => {
+    const e = await newEnv();
+    const first = await register(e);
+    const before = writes(e);
+    const response = await send(e, { token: first.token, proof: false, body: heartbeatBody() });
+    expect(bodyOf(response)["reason"]).toBe("dpop_invalid");
+    expect(writes(e)).toBe(before);
+    const rejected = auditRows(e).filter((row) => (row["result"] as { outcome: string }).outcome === "rejected");
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0]).toMatchObject({ pk: `USER#${OWNER}`, channel: "machine", operation: "machine.heartbeats.create", actor: { kind: "machine", machine_id: MCH }, result: { status: 401, reasons: ["dpop_invalid"] } });
+    expect(JSON.stringify(rejected)).not.toContain(first.token);
+  });
+
+  it("jti の重なりは、持ち主の記録に dpop_replayed で残る", async () => {
+    const e = await newEnv();
+    const first = await register(e);
+    const again = await send(e, { token: first.token, nonce: first.nonce, jti: "jti-replayed", body: heartbeatBody() });
+    await send(e, { token: first.token, nonce: serverNonceOf(again), jti: "jti-replayed", body: heartbeatBody() });
+    expect(rejectedReasons(e)).toEqual([["dpop_replayed"]]);
+  });
+});
+
+describe("マシンの行の形に収まらない値を書かない", () => {
+  it("控えると行の形の上限を超える長さの jti は 401 dpop_invalid で何も書かず、次の要求は通る", async () => {
+    const e = await newEnv();
+    const first = await register(e);
+    const before = machineRowNow(e);
+    const long = await send(e, { token: first.token, nonce: first.nonce, jti: "j".repeat(120), body: heartbeatBody() });
+    expect(long.statusCode).toBe(401);
+    expect(bodyOf(long)["reason"]).toBe("dpop_invalid");
+    expect(machineRowNow(e)).toEqual(before);
+    const next = await send(e, { token: first.token, nonce: first.nonce, body: heartbeatBody() });
+    expect(next.statusCode).toBe(200);
+  });
+
+  it("行の形の上限（64 字）を超える版のヘッダは、semver として正しくても 426 で何も書かない", async () => {
+    const e = await newEnv();
+    const version = `1.0.0-${"a".repeat(64)}`;
+    expect(checkRuntimeVersion(version, "0.1.0")).toEqual({ ok: false, minVersion: "0.1.0" });
+    const response = await send(e, { version, body: heartbeatBody({}, e.key) });
+    expect(response.statusCode).toBe(426);
+    expect(machineRowNow(e)).toMatchObject({ state: "pending", version: 1 });
+    expect(writes(e)).toBe(0);
+  });
+});

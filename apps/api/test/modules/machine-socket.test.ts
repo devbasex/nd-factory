@@ -64,6 +64,18 @@ describe("socketConnect（$connect）", () => {
     expect(connectionOf(e)).toBeUndefined();
   });
 
+  it("同じ接続の proof（jti）を送り直すと 401 で、持ち主の操作の記録に dpop_replayed で残る", async () => {
+    const e = await newEnv();
+    const first = await online(e);
+    expect((await connect(e, { token: first.token, nonce: first.nonce, jti: "connect-jti" })).statusCode).toBe(200);
+    const before = e.table.rows("audit").length;
+    expect((await connect(e, { token: first.token, nonce: first.nonce, jti: "connect-jti", connectionId: "conn-2" })).statusCode).toBe(401);
+    const added = e.table.rows("audit").slice(before);
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatchObject({ pk: `USER#${OWNER}`, channel: "machine", actor: { kind: "machine", machine_id: MCH }, result: { outcome: "rejected", status: 401, reasons: ["dpop_replayed"] } });
+    expect(connectionOf(e)).toMatchObject({ connection_id: "conn-1" });
+  });
+
   it("登録待ちのマシンの接続は 401（最初のハートビートより先には接続できない）", async () => {
     const e = await newEnv();
     expect((await connect(e)).statusCode).toBe(401);

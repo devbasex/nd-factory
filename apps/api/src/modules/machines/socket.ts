@@ -19,7 +19,7 @@ export type SocketConnectInput = {
 };
 
 export type SocketConnectResult = {
-  readonly status: 200 | 401 | 409 | 426 | 429 | 503;
+  readonly status: 200 | 400 | 401 | 409 | 426 | 429 | 503;
   // 426 のとき、最小の版のヘッダ
   readonly headers?: Readonly<Record<string, string>>;
 };
@@ -31,7 +31,7 @@ export async function socketConnect(input: SocketConnectInput, deps: MachineEndp
     log.warn("nd ランタイムの版が古い（接続）", { min_version: version.minVersion });
     return { status: 426, headers: { [RUNTIME_MIN_VERSION_HEADER]: version.minVersion } };
   }
-  const auth = await authenticateMachine({ token: input.token, proof: input.proof, method: "GET", url: input.url, body: new Uint8Array(), requestNonce: input.requestNonce, requestId: input.requestId, log }, deps);
+  const auth = await authenticateMachine({ token: input.token, proof: input.proof, method: "GET", url: input.url, body: new Uint8Array(), requestNonce: input.requestNonce, requestId: input.requestId, operation: null, log }, deps);
   if (!auth.ok) {
     log.warn("接続を拒んだ", { row: auth.row, reason: auth.reason });
     return { status: 401 };
@@ -52,6 +52,7 @@ export async function socketConnect(input: SocketConnectInput, deps: MachineEndp
     log,
   );
   if (outcome === "conflict") return { status: 409 };
+  if (outcome === "invalid") return { status: 400 };
   log.info("接続を受けた", { machine_id: auth.machineId });
   return { status: 200 };
 }

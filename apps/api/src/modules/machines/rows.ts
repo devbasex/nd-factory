@@ -6,6 +6,7 @@ import {
   machineCodec,
   machineCountCodec,
   machineKey,
+  machineRow,
   PURGE_PENDING,
   purgeMarkCodec,
   type PurgeMarkRow,
@@ -13,6 +14,7 @@ import {
 import { cond, putIfAbsent, rowToCreate, type TransactItem, type UpdateAction, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Logger } from "@nd-factory/core/log";
 import type { Db, RowKey, StoredRow } from "@nd-factory/core/db";
+import { DPOP_JTI_LIMIT, DPOP_JTI_WINDOW_MS, type DpopVerdict } from "@nd-factory/core/dpop";
 import type { Id } from "@nd-factory/core/ids";
 import { createHash } from "node:crypto";
 
@@ -118,6 +120,16 @@ function encodeJti(jti: string, atMs: number): string {
   return `${atMs}:${jti}`;
 }
 
+// 控える jti の長さの上限（行の形の recent_jtis の要素の上限から、時刻と区切りの分を引いた長さ）。行の形を正本にし、値を別に持たない
+const STORED_JTI_MAX = machineRow.shape.recent_jtis.element.maxLength ?? 0;
+// 受けた時刻 atMs で控えたとき、行の形の上限に収まる jti か
+export function fitsStoredJti(jti: string, atMs: number): boolean {
+  return encodeJti(jti, atMs).length <= STORED_JTI_MAX;
+}
+
+// 行に書く nd ランタイムの版の長さの上限（行の形の runtime_version の上限）
+export const RUNTIME_VERSION_MAX = machineRow.shape.runtime_version.unwrap().maxLength ?? 0;
+
 export function decodeJtis(stored: readonly string[]): { readonly jti: string; readonly atMs: number }[] {
   return stored.flatMap((entry) => {
     const cut = entry.indexOf(":");
@@ -126,8 +138,8 @@ export function decodeJtis(stored: readonly string[]): { readonly jti: string; r
   });
 }
 
-// 照合を通った要求がマシンの行へ書く値。proof の照合の結果のうち、書き込みに使う分
-export type MachineAccept = { readonly jti: string; readonly iat: number; readonly nextServerNonce: string; readonly tokenUse: "current" | "unused" };
+// 照合を通った要求がマシンの行へ書く値。core の DPoP の判定が通ったときの accept をそのまま使う
+export type MachineAccept = Extract<DpopVerdict, { ok: true }>["accept"];
 
 // token の扱い。replace はハートビート（新しい送った未使用の値を作る）、promote はハートビートの外の経路（送った未使用の値を使ったときだけ使用中へ上げる）、keep は $connect（組を変えない）
 type TokenRotation = "replace" | "promote" | "keep";
@@ -146,7 +158,6 @@ export type MachineRowPatch = {
 };
 
 const RETIRED_MAX = 5;
-const JTI_WINDOW_MS = 600_000;
 
 // 登録の token の要約値の組を、受けた token の種類に応じて移す（machine.md の表）
 function rotateTokens(current: MachineRow["token_sha256"], use: "current" | "unused", rotation: TokenRotation, newSha256: string | undefined): MachineRow["token_sha256"] {
@@ -164,14 +175,20 @@ function rotateTokens(current: MachineRow["token_sha256"], use: "current" | "unu
 }
 
 // 版と token の組と状態を条件に、jti・サーバーの nonce・token の差し替え・経路ごとの列を 1 回で書く（machine.md の書き込みの状態の条件の表）。
-// also は同じトランザクションに足す（手元の会話の行・状態の行・接続の行・操作の記録）。条件に外れたら "conflict"（呼び手が行を読み直して扱いを決める）
-export async function commitMachineRequest(db: Db, row: MachineRow, accept: MachineAccept, patch: MachineRowPatch, also: readonly TransactItem[] = [], log?: Logger): Promise<"ok" | "conflict"> {
-  const recent = decodeJtis(row.recent_jtis).filter((entry) => entry.atMs > patch.nowMs - JTI_WINDOW_MS);
-  const jtis = [...recent.map((entry) => encodeJti(entry.jti, entry.atMs)), encodeJti(accept.jti, patch.nowMs)].slice(-450);
-  const update: UpdateAction[] = [{ kind: "set", path: "recent_jtis", value: jtis }];
-  if (patch.advanceNonce) update.push({ kind: "set", path: "server_nonce", value: accept.nextServerNonce });
-  if (patch.rotation !== "keep") update.push({ kind: "set", path: "token_sha256", value: rotateTokens(row.token_sha256, accept.tokenUse, patch.rotation, patch.newSha256) });
-  for (const [path, value] of Object.entries(patch.set ?? {})) update.push({ kind: "set", path, value });
+// also は同じトランザクションに足す（手元の会話の行・状態の行・接続の行・操作の記録）。条件に外れたら "conflict"（呼び手が行を読み直して扱いを決める）。
+// 書いた後の行が行の形（machineRow）に合わなければ書かずに "invalid" を返す（受けた値で行を壊し、以後そのマシンを読めなくしないため）
+export async function commitMachineRequest(db: Db, row: MachineRow, accept: MachineAccept, patch: MachineRowPatch, also: readonly TransactItem[] = [], log?: Logger): Promise<"ok" | "conflict" | "invalid"> {
+  const recent = decodeJtis(row.recent_jtis).filter((entry) => entry.atMs > patch.nowMs - DPOP_JTI_WINDOW_MS);
+  const jtis = [...recent.map((entry) => encodeJti(entry.jti, entry.atMs)), encodeJti(accept.jti, patch.nowMs)].slice(-DPOP_JTI_LIMIT);
+  const sets: Record<string, unknown> = { recent_jtis: jtis };
+  if (patch.advanceNonce) sets["server_nonce"] = accept.nextServerNonce;
+  if (patch.rotation !== "keep") sets["token_sha256"] = rotateTokens(row.token_sha256, accept.tokenUse, patch.rotation, patch.newSha256);
+  Object.assign(sets, patch.set ?? {});
+  if (!machineRow.safeParse({ ...row, ...sets, version: row.version + 1 }).success) {
+    log?.warn("マシンの行の形に合わない値を書かない", { machine_id: row.machine_id });
+    return "invalid";
+  }
+  const update: UpdateAction[] = Object.entries(sets).map(([path, value]): UpdateAction => ({ kind: "set", path, value }));
   update.push({ kind: "increment", path: "version", by: 1 });
   const machine: TransactItem = {
     table: "local",

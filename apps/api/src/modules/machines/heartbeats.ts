@@ -1,6 +1,6 @@
 import { heartbeatRequest, type HeartbeatPlace } from "@nd-factory/contracts/machine-endpoint";
 import { readRow } from "@nd-factory/contracts/row-codec";
-import type { PlaceEntry } from "@nd-factory/contracts/rows/local";
+import { PLACES_MAX, type PlaceEntry } from "@nd-factory/contracts/rows/local";
 import { userCodec } from "@nd-factory/contracts/rows/users";
 import type { TransactItem } from "@nd-factory/core/conditional-write";
 import type { Logger } from "@nd-factory/core/log";
@@ -13,8 +13,7 @@ import { commitMachineRequest, sha256Hex } from "./rows.ts";
 // ハートビート（エンドポイント machine の machine.heartbeats.create）。照合の書き込みに、状態・版・最後のハートビートの時刻・キーの保存先・収集コンテナの状態・
 // 一時停止・置き場の一覧・token の差し替えを重ね、手元の会話の行とセッションの状態の行の書き込みを同じトランザクションで書く
 
-// 置き場の一覧の長さの上限と、removed の置き場を残す長さ
-const PLACES_MAX = 32;
+// removed の置き場を残す長さ（一覧の長さの上限は行の形の PLACES_MAX）
 const REMOVED_KEEP_MS = 30 * 86_400_000;
 
 // 報告された置き場を前の値に重ねる。報告に有れば状態・名前・最後に見た時刻を書き、報告に無い前の置き場は removed にする（removed_at を残す）。
@@ -113,6 +112,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     context.log,
   );
   if (outcome === "conflict") return { kind: "conflict" };
+  if (outcome === "invalid") return { kind: "invalid" };
 
   const ownerName = first ? await ownerNameOf(deps, auth) : null;
   const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
