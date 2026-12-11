@@ -224,7 +224,7 @@ function delegationFixture(over: Partial<DelegationRecord> = {}) {
 
 function machineFixture(over: Partial<MachineRecord> = {}) {
   const secret = newSecret();
-  return { token: `ndfm_${TEAM}.${MACHINE}.${secret}`, secret, record: { secretSha256: sha256(secret), expiresAt: iso(NOW + 86_400_000), revokedAt: null, ...over } };
+  return { token: `ndfm_${USER}.${MACHINE}.${secret}`, secret, record: { secretSha256: sha256(secret), expiresAt: iso(NOW + 86_400_000), revokedAt: null, ...over } };
 }
 
 // 結んだ主体（cognito-sub-1）の人の主体。boundAuthTime は対応の行の値、authTime は要求の token の auth_time
@@ -388,12 +388,12 @@ describe("authenticate: 人（Cognito の access token）", () => {
       idempotencyPrincipalKey({ kind: "human", userId: USER, cognitoSub: "c", sessionId: "s", boundAuthTime: iso(NOW), authTime: NOW_SEC }, "users.update"),
       idempotencyPrincipalKey({ kind: "delegation", userId: id("usr", 7), delegationId: DELEGATION, scope: { projectIds: [PROJECT], operations: "run" }, clientName: "acme-agent" }, "sprints.create"),
       idempotencyPrincipalKey({ kind: "runner", laneId: LANE, projectId: PROJECT, generation: 2 }, "runner.events.create"),
-      idempotencyPrincipalKey({ kind: "machine", teamId: TEAM, machineId: MACHINE }, "machines.heartbeat"),
+      idempotencyPrincipalKey({ kind: "machine", userId: USER, machineId: MACHINE }, "machines.heartbeat"),
       idempotencyPrincipalKey({ kind: "db_prep", projectId: PROJECT, prepId: PREP }, "db_prep.record"),
       idempotencyPrincipalKey({ kind: "github" }, "github.webhooks.create"),
       idempotencyPrincipalKey({ kind: "patrol" }, "patrol.run"),
     ];
-    expect(keys).toEqual([USER, id("usr", 7), `LANE#${LANE}#2`, `MACHINE#${TEAM}#${MACHINE}`, `DBPREP#${PROJECT}#${PREP}`, "GITHUB", "PATROL"]);
+    expect(keys).toEqual([USER, id("usr", 7), `LANE#${LANE}#2`, `MACHINE#${USER}#${MACHINE}`, `DBPREP#${PROJECT}#${PREP}`, "GITHUB", "PATROL"]);
     expect(new Set(keys).size).toBe(keys.length);
     // ランナーは世代が違えば鍵が変わる
     expect(idempotencyPrincipalKey({ kind: "runner", laneId: LANE, projectId: PROJECT, generation: 3 }, "runner.events.create")).not.toBe(keys[2]);
@@ -629,7 +629,7 @@ describe("authenticate: 手元のマシン", () => {
     const f = machineFixture();
     await expect(authenticate(req("machine", f.token, "machine.lanes.pull"), setup({ machine: f.record }).deps)).resolves.toEqual({
       ok: true,
-      principal: { kind: "machine", teamId: TEAM, machineId: MACHINE },
+      principal: { kind: "machine", userId: USER, machineId: MACHINE },
       sessionRevokedAt: null,
     });
   });
@@ -639,7 +639,7 @@ describe("authenticate: 手元のマシン", () => {
     const cases: [InboundRequest, MachineRecord][] = [
       [req("machine", f.token), { ...f.record, revokedAt: iso(NOW - 1) }],
       [req("machine", f.token), { ...f.record, expiresAt: iso(NOW) }],
-      [req("machine", `ndfm_${TEAM}.${MACHINE}.${newSecret()}`), f.record],
+      [req("machine", `ndfm_${USER}.${MACHINE}.${newSecret()}`), f.record],
       [req("user", f.token), f.record],
       [req("mcp", f.token), f.record],
       [req("machine", signedToken(laneClaims())), f.record],

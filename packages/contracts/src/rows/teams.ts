@@ -2,9 +2,9 @@ import { z } from "zod";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { currencyCode, money, utcDateTime } from "../values.ts";
-import { inference, overwriteRow, place, type RowKey, sha256Hex } from "./common.ts";
+import { inference, overwriteRow, place, type RowKey } from "./common.ts";
 
-// db-teams の行（チーム・席・招待・手元のマシン・月の使った量）。
+// db-teams の行（チーム・席・招待・月の使った量）。
 // 利用者の ID を user_id の列に持つのは席の行だけにする（user-seats の索引に席の行だけが載る）
 
 export const seatRole = z.enum(["owner", "member"]);
@@ -49,21 +49,6 @@ export const invitationRow = overwriteRow(1, {
 export type InvitationRow = z.infer<typeof invitationRow>;
 export const invitationKey = (row: InvitationRow): RowKey => ({ pk: `TEAM#${row.team_id}`, sk: `INVITE#${row.invitation_id}` });
 
-// 手元のマシン（TEAM#<チーム> / MACHINE#<マシン>）。上書き。状態は last_heartbeat_at から導く
-export const machineRow = overwriteRow(1, {
-  machine_id: idOf("mch"),
-  team_id: idOf("team"),
-  name: z.string().min(1).max(64),
-  token_sha256: sha256Hex,
-  token_expires_at: utcDateTime,
-  last_heartbeat_at: utcDateTime.optional(),
-  lane_capacity: z.int().min(1).max(16).optional(),
-  created_at: utcDateTime,
-  revoked_at: utcDateTime.optional(),
-});
-export type MachineRow = z.infer<typeof machineRow>;
-export const machineKey = (row: MachineRow): RowKey => ({ pk: `TEAM#${row.team_id}`, sk: `MACHINE#${row.machine_id}` });
-
 // 月の使った量（TEAM#<チーム> / USAGE#<UTC の年月>）。上書き（usageAddItem が加算）。
 // 使った額は金額の地図でなく used_amount_minor と used_currency の 2 列で持ち、どちらも必ず持たせて I15 を守る
 export const usageMonthRow = overwriteRow(1, {
@@ -80,5 +65,4 @@ export const usageMonthKey = (row: UsageMonthRow): RowKey => ({ pk: `TEAM#${row.
 export const teamCodec = rowCodec({ latest: { version: 1, schema: teamRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: teamKey });
 export const seatCodec = rowCodec({ latest: { version: 1, schema: seatRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: seatKey });
 export const invitationCodec = rowCodec({ latest: { version: 1, schema: invitationRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: invitationKey });
-export const machineCodec = rowCodec({ latest: { version: 1, schema: machineRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: machineKey });
 export const usageMonthCodec = rowCodec({ latest: { version: 1, schema: usageMonthRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: usageMonthKey });

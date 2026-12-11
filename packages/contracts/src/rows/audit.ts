@@ -41,12 +41,11 @@ export const auditRow = auditRecordRow(1, {
 });
 export type AuditRow = z.infer<typeof auditRow>;
 
-// 区切りの鍵: 見られたプロジェクト → 主体の利用者 → 主体のチーム・結んだプロジェクト → 主体の決まらない日ごとの区切り
+// 区切りの鍵: 見られたプロジェクト → 主体の利用者（手元のマシンは持ち主の利用者） → 結んだプロジェクト → 主体の決まらない日ごとの区切り
 function auditPartition(row: AuditRow): string {
   if (row.project_id !== undefined) return `PROJECT#${row.project_id}`;
   const { actor } = row;
-  if ((actor.kind === "human" || actor.kind === "delegation") && actor.user_id !== undefined) return `USER#${actor.user_id}`;
-  if (actor.kind === "machine" && actor.team_id !== undefined) return `TEAM#${actor.team_id}`;
+  if ((actor.kind === "human" || actor.kind === "delegation" || actor.kind === "machine") && actor.user_id !== undefined) return `USER#${actor.user_id}`;
   if ((actor.kind === "runner" || actor.kind === "db_prep") && actor.project_id !== undefined) return `PROJECT#${actor.project_id}`;
   return `ANON#${row.at.slice(0, 10)}`;
 }

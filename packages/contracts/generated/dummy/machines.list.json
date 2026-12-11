@@ -9,33 +9,70 @@
           "name": "acme-pc-1",
           "state": "online",
           "last_heartbeat_at": "2026-01-02T23:59:00.000Z",
-          "max_lanes": 2,
-          "key_storage": "hardware",
+          "key_storage": "secure_enclave",
+          "collector_state": "running",
           "suspended_reason": null,
-          "runtime_version": "1.0.0",
-          "clock_skew_seconds": 0
+          "runtime_version": "0.1.0",
+          "clock_skew_seconds": 0,
+          "paused": false,
+          "runtime_outdated": false,
+          "min_runtime_version": "0.1.0",
+          "quota_state": "none",
+          "stored_bytes_30d": 1048576,
+          "max_stored_bytes": 1073741824,
+          "places": [
+            {
+              "container_id": "dev-1-a1b2c3",
+              "container_name": "dev-1",
+              "state": "running",
+              "last_seen_at": "2026-01-02T23:58:00.000Z",
+              "removed_at": null
+            }
+          ]
         },
         {
           "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e202",
           "name": "acme-pc-2",
           "state": "offline",
           "last_heartbeat_at": "2026-01-01T12:00:00.000Z",
-          "max_lanes": 2,
           "key_storage": "file",
+          "collector_state": "not_used",
           "suspended_reason": null,
-          "runtime_version": "1.0.0",
-          "clock_skew_seconds": 3
+          "runtime_version": "0.1.0",
+          "clock_skew_seconds": 3,
+          "paused": false,
+          "runtime_outdated": false,
+          "min_runtime_version": "0.1.0",
+          "quota_state": "none",
+          "stored_bytes_30d": 1048576,
+          "max_stored_bytes": 1073741824,
+          "places": []
         },
         {
           "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e203",
           "name": "acme-pc-3",
           "state": "suspended",
           "last_heartbeat_at": "2026-01-01T08:00:00.000Z",
-          "max_lanes": 2,
-          "key_storage": "hardware",
+          "key_storage": "secure_enclave",
+          "collector_state": "running",
           "suspended_reason": "token_reused",
-          "runtime_version": "1.0.0",
-          "clock_skew_seconds": 0
+          "runtime_version": "0.1.0",
+          "clock_skew_seconds": 0,
+          "paused": true,
+          "runtime_outdated": false,
+          "min_runtime_version": "0.1.0",
+          "quota_state": "none",
+          "stored_bytes_30d": 1048576,
+          "max_stored_bytes": 1073741824,
+          "places": [
+            {
+              "container_id": "dev-1-a1b2c3",
+              "container_name": "dev-1",
+              "state": "running",
+              "last_seen_at": "2026-01-02T23:58:00.000Z",
+              "removed_at": null
+            }
+          ]
         }
       ],
       "next_cursor": null
@@ -55,11 +92,18 @@
           "name": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
           "state": "pending",
           "last_heartbeat_at": null,
-          "max_lanes": 2,
-          "key_storage": "hardware",
+          "key_storage": null,
+          "collector_state": null,
           "suspended_reason": null,
           "runtime_version": null,
-          "clock_skew_seconds": null
+          "clock_skew_seconds": null,
+          "paused": false,
+          "runtime_outdated": false,
+          "min_runtime_version": "0.1.0",
+          "quota_state": "none",
+          "stored_bytes_30d": 1048576,
+          "max_stored_bytes": 1073741824,
+          "places": []
         }
       ],
       "next_cursor": null
@@ -83,7 +127,100 @@
     }
   ],
   "byRole": null,
-  "after": {},
+  "after": {
+    "machines.create": [
+      {
+        "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e210",
+        "name": "acme-new-1",
+        "state": "pending",
+        "last_heartbeat_at": null,
+        "key_storage": null,
+        "collector_state": null,
+        "suspended_reason": null,
+        "runtime_version": null,
+        "clock_skew_seconds": null,
+        "paused": false,
+        "runtime_outdated": false,
+        "min_runtime_version": "0.1.0",
+        "quota_state": "none",
+        "stored_bytes_30d": 1048576,
+        "max_stored_bytes": 1073741824,
+        "places": []
+      },
+      {
+        "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e211",
+        "name": "acme-new-2",
+        "state": "pending",
+        "last_heartbeat_at": null,
+        "key_storage": null,
+        "collector_state": null,
+        "suspended_reason": null,
+        "runtime_version": null,
+        "clock_skew_seconds": null,
+        "paused": false,
+        "runtime_outdated": false,
+        "min_runtime_version": "0.1.0",
+        "quota_state": "none",
+        "stored_bytes_30d": 1048576,
+        "max_stored_bytes": 1073741824,
+        "places": []
+      },
+      {
+        "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e212",
+        "name": "acme-new-3",
+        "state": "pending",
+        "last_heartbeat_at": null,
+        "key_storage": null,
+        "collector_state": null,
+        "suspended_reason": null,
+        "runtime_version": null,
+        "clock_skew_seconds": null,
+        "paused": false,
+        "runtime_outdated": false,
+        "min_runtime_version": "0.1.0",
+        "quota_state": "none",
+        "stored_bytes_30d": 1048576,
+        "max_stored_bytes": 1073741824,
+        "places": []
+      },
+      {
+        "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e213",
+        "name": "acme-new-4",
+        "state": "pending",
+        "last_heartbeat_at": null,
+        "key_storage": null,
+        "collector_state": null,
+        "suspended_reason": null,
+        "runtime_version": null,
+        "clock_skew_seconds": null,
+        "paused": false,
+        "runtime_outdated": false,
+        "min_runtime_version": "0.1.0",
+        "quota_state": "none",
+        "stored_bytes_30d": 1048576,
+        "max_stored_bytes": 1073741824,
+        "places": []
+      },
+      {
+        "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e214",
+        "name": "acme-new-5",
+        "state": "pending",
+        "last_heartbeat_at": null,
+        "key_storage": null,
+        "collector_state": null,
+        "suspended_reason": null,
+        "runtime_version": null,
+        "clock_skew_seconds": null,
+        "paused": false,
+        "runtime_outdated": false,
+        "min_runtime_version": "0.1.0",
+        "quota_state": "none",
+        "stored_bytes_30d": 1048576,
+        "max_stored_bytes": 1073741824,
+        "places": []
+      }
+    ]
+  },
   "byProject": null,
   "refusals": null
 }

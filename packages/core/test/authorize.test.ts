@@ -391,7 +391,7 @@ describe("authorize: ランナー・手元のマシン・DB セットアップ�
 
   it("手元のマシンは自分に割り当てたレーンのプロジェクトだけ", async () => {
     const table = world();
-    const machine: Principal = { kind: "machine", teamId: TEAM_A, machineId: MACHINE };
+    const machine: Principal = { kind: "machine", userId: OWNER, machineId: MACHINE };
     const scope = fakeScope(table, { lanes: [{ laneId: LANE, projectId: P_A, machineId: MACHINE }] });
     expect(await visibleProjectIds(machine, scope)).toEqual([P_A]);
     expect(items(await authorize(machine, machineLanesPull, [{ project_id: P_B }], scope))).toEqual([NOT_FOUND]);

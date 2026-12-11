@@ -88,7 +88,7 @@ function actorColumns(actor: AuditActor): Record<string, unknown> {
     case "runner":
       return { kind: p.kind, lane_id: p.laneId, project_id: p.projectId, generation: p.generation, ...mcp };
     case "machine":
-      return { kind: p.kind, team_id: p.teamId, machine_id: p.machineId, ...mcp };
+      return { kind: p.kind, user_id: p.userId, machine_id: p.machineId, ...mcp };
     case "db_prep":
       return { kind: p.kind, project_id: p.projectId, prep_id: p.prepId, ...mcp };
     // まだ利用者へ結んでいない人は種類だけ（Cognito の sub・username・IdP の主体は写さない。作った利用者は actorOfCreatedUser で人の主体にする）

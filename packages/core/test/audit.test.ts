@@ -14,7 +14,6 @@ const clock = createClock(() => Date.parse(AT));
 
 const USER = "usr_01890a5d-ac96-774b-bcce-b302099a8057";
 const PROJECT = "prj_01890a5d-ac96-774b-bcce-b302099a8058";
-const TEAM = "team_01890a5d-ac96-774b-bcce-b302099a8059";
 const AUDIT = "aud_01890a5d-ac96-774b-bcce-b302099a805a";
 
 const human: Principal = { kind: "human", userId: USER, cognitoSub: "cognito-sub-1", sessionId: "session-1", boundAuthTime: "2026-11-20T00:00:00.000Z", authTime: 1_795_000_000 };
@@ -75,7 +74,7 @@ describe("auditItem", () => {
     const pkOf = (e: AuditEntry) => auditItem(e, projectsRename, clock).item?.pk;
     expect(pkOf(entry({ projectId: null }))).toBe(`USER#${USER}`);
     expect(pkOf(entry({ projectId: null, actor: { principal: null, mcpClientName: null } }))).toBe("ANON#2026-11-21");
-    expect(pkOf(entry({ projectId: null, actor: { principal: { kind: "machine", teamId: TEAM, machineId: "mch_01890a5d-ac96-774b-bcce-b302099a805b" }, mcpClientName: null } }))).toBe(`TEAM#${TEAM}`);
+    expect(pkOf(entry({ projectId: null, actor: { principal: { kind: "machine", userId: USER, machineId: "mch_01890a5d-ac96-774b-bcce-b302099a805b" }, mcpClientName: null } }))).toBe(`USER#${USER}`);
   });
 
   it("主体の無い 401 の行は主体の種類を空にする", () => {

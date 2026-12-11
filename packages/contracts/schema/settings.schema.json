@@ -142,6 +142,31 @@
         }
       },
       "additionalProperties": false
+    },
+    "local": {
+      "type": "object",
+      "properties": {
+        "max_stored_mb_per_machine": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 102400
+        },
+        "max_requests_per_minute": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 6000
+        },
+        "max_machines_per_user": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "min_runtime_version": {
+          "type": "string",
+          "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$"
+        }
+      },
+      "additionalProperties": false
     }
   },
   "required": [
