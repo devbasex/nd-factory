@@ -384,9 +384,10 @@ export class AppStack extends Stack {
         flows: { authorizationCodeGrant: true },
         scopes: [OAuthScope.OPENID, OAuthScope.EMAIL, OAuthScope.PROFILE],
         // 通常のサインインの戻り（画面の根）と、サインインの手段をつなぐ戻り（login_links.create の redirect_uri。
-        // apps/api の users/link.ts の RETURN_PATH と同じ path）
-        callbackUrls: [webRoot, `${webOrigin}/me/logins/return`],
-        logoutUrls: [webRoot],
+        // apps/api の users/link.ts の RETURN_PATH と同じ path）と、サインアウトの戻り（apps/web の signout.ts が
+        // /logout の logout_uri と、続く /oauth2/authorize の redirect_uri に渡す /signed-out）
+        callbackUrls: [webRoot, `${webOrigin}/me/logins/return`, `${webOrigin}/signed-out`],
+        logoutUrls: [`${webOrigin}/signed-out`],
       },
     });
     if (google) client.node.addDependency(google);

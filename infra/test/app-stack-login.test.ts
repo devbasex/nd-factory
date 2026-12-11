@@ -89,16 +89,19 @@ const WEB_ROOT = { "Fn::Join": ["", ["https://", { "Fn::GetAtt": ["WebDistributi
 const WEB_LINK_RETURN = {
   "Fn::Join": ["", ["https://", { "Fn::GetAtt": ["WebDistribution59C46482", "DomainName"] }, "/me/logins/return"]],
 };
+const WEB_SIGNED_OUT = {
+  "Fn::Join": ["", ["https://", { "Fn::GetAtt": ["WebDistribution59C46482", "DomainName"] }, "/signed-out"]],
+};
 
 function clientProps(provider: string): Record<string, unknown> {
   return {
     AllowedOAuthFlows: ["code"],
     AllowedOAuthFlowsUserPoolClient: true,
     AllowedOAuthScopes: ["openid", "email", "profile"],
-    CallbackURLs: [WEB_ROOT, WEB_LINK_RETURN],
+    CallbackURLs: [WEB_ROOT, WEB_LINK_RETURN, WEB_SIGNED_OUT],
     ClientName: "acme-test-web",
     GenerateSecret: false,
-    LogoutURLs: [WEB_ROOT],
+    LogoutURLs: [WEB_SIGNED_OUT],
     PreventUserExistenceErrors: "ENABLED",
     SupportedIdentityProviders: [provider],
     UserPoolId: { Ref: "UserPool6BA7E5F2" },
