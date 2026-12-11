@@ -1,0 +1,198 @@
+import { calculateJwkThumbprint, type JWK } from "jose";
+import { writeRow } from "@nd-factory/contracts/row-codec";
+import { connectionCodec, machineCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { userCodec } from "@nd-factory/contracts/rows/users";
+import { createClock } from "@nd-factory/core/clock";
+import type { Db } from "@nd-factory/core/db";
+import { createDpopProof } from "@nd-factory/core/dpop";
+import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
+import { newTokenSecret } from "@nd-factory/core/ids";
+import { createLogger } from "@nd-factory/core/log";
+import { createLocalMachineRoutes, type LocalDeps } from "../../src/modules/local/index.ts";
+import type { ConnectionApi } from "../../src/modules/local/wake.ts";
+import { createMachineHandler } from "../../src/modules/machines/index.ts";
+import type { MachineEndpointDeps } from "../../src/modules/machines/machine-auth.ts";
+import { fakeTable, type FakeTable } from "../../../../packages/core/test/fakes/table.ts";
+
+// エンドポイント machine と WebSocket の $connect のテストが共有する道具。端末キーの代わりに WebCrypto の P-256 のキーを作り、本物の proof を組む。
+// 値はすべてテストの中で作った作り物（アカウント・環境の実値を使わない）
+
+export const NOW = Date.parse("2026-12-11T03:04:05.000Z");
+export const API_URL = "https://api.example.com";
+export const SOCKET_URL = "wss://ws.example.com/prod";
+export const HEARTBEAT_PATH = "/v1/machine/heartbeats/create";
+export const INCARNATION = "5b9e2c4a-7d1f-4e3b-8a6c-0f2d4e6a8b1c";
+export const LIMITS = { maxStoredBytes: 1_073_741_824, maxRequestsPerMinute: 120, maxMachinesPerUser: 10, minRuntimeVersion: "0.1.0" };
+
+export const id = <K extends string>(kind: K, n: number) => `${kind}_01890a5d-ac96-774b-bcce-${n.toString(16).padStart(12, "0")}` as `${K}_${string}`;
+export const OWNER = id("usr", 1);
+export const MCH = id("mch", 1);
+
+export type KeyPair = { readonly sign: (data: Uint8Array) => Promise<Uint8Array>; readonly jwk: JWK; readonly jkt: string };
+
+export async function makeKey(): Promise<KeyPair> {
+  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const full = (await crypto.subtle.exportKey("jwk", pair.publicKey)) as JWK;
+  const jwk: JWK = { kty: full.kty, crv: full.crv, x: full.x, y: full.y };
+  const sign = async (data: Uint8Array): Promise<Uint8Array> => new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pair.privateKey, data));
+  return { sign, jwk, jkt: await calculateJwkThumbprint(jwk, "sha256") };
+}
+
+export { sha256Hex } from "../../src/modules/machines/rows.ts";
+import { sha256Hex } from "../../src/modules/machines/rows.ts";
+export const tokenOf = (secret: string): string => `ndfm_${OWNER}.${MCH}.${secret}`;
+
+// WebSocket の管理 API の偽。送った wake と切った接続を残す
+export type FakeConnections = ConnectionApi & { readonly posted: { connectionId: string; data: string }[]; readonly deleted: string[]; gone: Set<string> };
+
+export function fakeConnections(): FakeConnections {
+  const posted: { connectionId: string; data: string }[] = [];
+  const deleted: string[] = [];
+  const gone = new Set<string>();
+  return {
+    posted,
+    deleted,
+    gone,
+    async post(connectionId, data) {
+      if (gone.has(connectionId)) return "gone";
+      posted.push({ connectionId, data });
+      return "sent";
+    },
+    async delete(connectionId) {
+      deleted.push(connectionId);
+    },
+  };
+}
+
+export type Env = {
+  readonly table: FakeTable;
+  readonly deps: MachineEndpointDeps;
+  readonly localDeps: LocalDeps;
+  readonly connections: FakeConnections;
+  readonly handler: (event: HttpEvent) => Promise<HttpResponse>;
+  readonly key: KeyPair;
+  readonly secret: string;
+  readonly clock: { ms: number };
+  // 照合のために machine の行を読んだ直後に呼ぶ関数（読んだ後・書く前の割り込みを作る）
+  afterMachineRead: (() => void) | null;
+};
+
+export const machineKeyOf = (machineId: string = MCH) => ({ pk: `USER#${OWNER}`, sk: `MACHINE#${machineId}` });
+
+export function machineRowOf(key: KeyPair, secret: string, over: Partial<MachineRow> = {}): MachineRow {
+  return {
+    schema_version: 1,
+    version: 1,
+    incarnation: INCARNATION,
+    user_id: OWNER,
+    machine_id: MCH,
+    name: "acme-pc",
+    fingerprint: key.jkt,
+    token_sha256: { current: sha256Hex(secret), retired: [] },
+    recent_jtis: [],
+    state: "pending",
+    created_at: "2026-12-11T03:00:00.000Z",
+    ...over,
+  };
+}
+
+// 状態 pending のマシンの行（登録の token と端末キーのフィンガープリントを結んだもの）と持ち主の行を置いた環境
+export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Partial<typeof LIMITS> } = {}): Promise<Env> {
+  const table = fakeTable();
+  const key = await makeKey();
+  const secret = newTokenSecret();
+  table.seed("users", writeRow(userCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, user_id: OWNER, login_count: 1, display_name: "acme-owner", created_at: "2026-12-01T00:00:00.000Z" }));
+  table.seed("local", writeRow(machineCodec, machineRowOf(key, secret, over.machine)));
+  const clock = { ms: NOW };
+  const connections = fakeConnections();
+  const env: { current: Env | null } = { current: null };
+  const db: Db = {
+    ...table.db,
+    async get(t, k, consistent) {
+      const row = await table.db.get(t, k, consistent);
+      if (t === "local" && k.sk?.startsWith("MACHINE#") === true && env.current?.afterMachineRead != null) {
+        const hook = env.current.afterMachineRead;
+        env.current.afterMachineRead = null;
+        hook();
+      }
+      return row;
+    },
+  };
+  const deps: MachineEndpointDeps = {
+    limits: { ...LIMITS, ...over.limits },
+    downloads: null,
+    apiUrl: API_URL,
+    connections,
+    db,
+    clock: createClock(() => clock.ms),
+    logFor: (context) => createLogger(context, () => {}),
+    socketUrl: SOCKET_URL,
+  };
+  const localDeps: LocalDeps = { connections };
+  const built: Env = { table, deps, localDeps, connections, handler: createMachineHandler(deps, createLocalMachineRoutes(localDeps)), key, secret, clock, afterMachineRead: null };
+  env.current = built;
+  return built;
+}
+
+export const machineRowNow = (e: Env, machineId: string = MCH): Record<string, unknown> | undefined => e.table.row("local", machineKeyOf(machineId));
+
+export function seedConnection(e: Env, machineId: string, connectionId: string): void {
+  e.table.seed("local", writeRow(connectionCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, user_id: OWNER, machine_id: machineId as MachineRow["machine_id"], connection_id: connectionId, connected_at: new Date(NOW).toISOString(), expire_at: Math.floor(NOW / 1000) + 3600 }));
+}
+
+export type SendOptions = {
+  readonly path?: string;
+  readonly method?: string;
+  readonly body?: unknown;
+  readonly token?: string | null;
+  readonly key?: KeyPair;
+  // サーバーの nonce（proof の nonce claim）。省けば入れない
+  readonly nonce?: string | null;
+  readonly jti?: string;
+  readonly version?: string | null;
+  readonly proof?: boolean;
+  readonly iat?: number;
+};
+
+let counter = 0;
+export const nextJti = (): string => `jti-${(counter += 1)}-${Math.random().toString(36).slice(2)}`;
+
+// 要求を組んで送る。proof は端末キーで署名し、本文のバイト列と要求の nonce に結ぶ
+export async function send(e: Env, options: SendOptions = {}): Promise<HttpResponse> {
+  const path = options.path ?? HEARTBEAT_PATH;
+  const token = options.token === undefined ? tokenOf(e.secret) : options.token;
+  const bodyText = options.body === undefined ? "" : JSON.stringify(options.body);
+  const requestNonce = `request-nonce-${(counter += 1)}`;
+  const key = options.key ?? e.key;
+  const headers: Record<string, string> = { "nd-request-nonce": requestNonce };
+  if (options.version !== null) headers["nd-runtime-version"] = options.version ?? "0.1.0";
+  if (token !== null) headers["authorization"] = `Bearer ${token}`;
+  if (options.proof !== false && token !== null) {
+    headers["dpop"] = await createDpopProof(
+      { jwk: key.jwk, htm: options.method ?? "POST", htu: `${API_URL}${path}`, iat: options.iat ?? Math.floor(e.clock.ms / 1000), jti: options.jti ?? nextJti(), accessToken: token, body: new TextEncoder().encode(bodyText), requestNonce, nonce: options.nonce ?? undefined },
+      key.sign,
+    );
+  }
+  return e.handler({ rawPath: path, headers, body: bodyText, isBase64Encoded: false, requestContext: { requestId: "req-1", http: { method: options.method ?? "POST" } } });
+}
+
+export const heartbeatBody = (over: Record<string, unknown> = {}, key?: KeyPair): Record<string, unknown> => ({
+  sessions: [],
+  paused: false,
+  collector: "not_used",
+  no_organizer: false,
+  rejected_sessions: 0,
+  key_storage: "file",
+  ...(key === undefined ? {} : { registration_jwk: key.jwk }),
+  ...over,
+});
+
+export const bodyOf = (response: HttpResponse): Record<string, unknown> => JSON.parse(response.body) as Record<string, unknown>;
+export const serverNonceOf = (response: HttpResponse): string => response.headers["DPoP-Nonce"] ?? "";
+
+// 最初のハートビートを送って登録待ちから online へ移し、次の要求に使う token とサーバーの nonce を返す
+export async function register(e: Env, over: Record<string, unknown> = {}): Promise<{ token: string; nonce: string; response: HttpResponse }> {
+  const response = await send(e, { body: heartbeatBody(over, e.key) });
+  if (response.statusCode !== 200) throw new Error(`最初のハートビートが通らない: ${response.statusCode} ${response.body}`);
+  return { token: String(bodyOf(response)["token"]), nonce: serverNonceOf(response), response };
+}

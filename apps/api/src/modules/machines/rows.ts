@@ -1,5 +1,6 @@
 import { readRow } from "@nd-factory/contracts/row-codec";
 import {
+  connectionCodec,
   type MachineCountRow,
   type MachineRow,
   machineCodec,
@@ -9,9 +10,11 @@ import {
   purgeMarkCodec,
   type PurgeMarkRow,
 } from "@nd-factory/contracts/rows/local";
-import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
+import { cond, putIfAbsent, rowToCreate, type TransactItem, type UpdateAction, writeAtomically } from "@nd-factory/core/conditional-write";
+import type { Logger } from "@nd-factory/core/log";
 import type { Db, RowKey, StoredRow } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
+import { createHash } from "node:crypto";
 
 // 手元のマシンの行の読み書き。マシンの行は持ち主のパーティション（USER#<持ち主>）に置き、チームの席も役割も見ない（remote.md の決定 218）
 
@@ -103,4 +106,99 @@ export function buildRetire(row: MachineRow, kind: RemovalKind, nowMs: number): 
     // 数の行は、登録したマシンの分があるので 0 より大きい。足りなければ（行が壊れている）確定せず 503 にする
     { table: "local", op: "update", key: countKeyOf(row.user_id), update: [{ kind: "increment", path: "active", by: -1 }], condition: cond.and(cond.exists("pk"), cond.gt("active", 0)), onConflict: "fail" },
   ];
+}
+
+// 登録の token の秘密の部分の SHA-256（16 進）。マシンの行へ控えるのはこの値だけで、token そのものは控えない
+export const sha256Hex = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex");
+
+// ---- エンドポイント machine の要求の照合の書き込み ----
+
+// 受けた proof の jti は「<受けた時刻のミリ秒>:<jti>」の形でマシンの行に控える（行の列は文字列の並びで、時刻を別に持たないため）
+export function encodeJti(jti: string, atMs: number): string {
+  return `${atMs}:${jti}`;
+}
+
+export function decodeJtis(stored: readonly string[]): { readonly jti: string; readonly atMs: number }[] {
+  return stored.flatMap((entry) => {
+    const cut = entry.indexOf(":");
+    const atMs = cut <= 0 ? Number.NaN : Number(entry.slice(0, cut));
+    return Number.isFinite(atMs) ? [{ jti: entry.slice(cut + 1), atMs }] : [];
+  });
+}
+
+// 照合を通った要求がマシンの行へ書く値。proof の照合の結果のうち、書き込みに使う分
+export type MachineAccept = { readonly jti: string; readonly iat: number; readonly nextServerNonce: string; readonly tokenUse: "current" | "unused" };
+
+// token の扱い。replace はハートビート（新しい送った未使用の値を作る）、promote はハートビートの外の経路（送った未使用の値を使ったときだけ使用中へ上げる）、keep は $connect（組を変えない）
+export type TokenRotation = "replace" | "promote" | "keep";
+
+export type MachineRowPatch = {
+  readonly nowMs: number;
+  // 要求を受けたときの状態（書き込みの状態の条件）。最初のハートビートは pending、ほかは online
+  readonly expectState: "pending" | "online";
+  // 経路ごとに書く列（状態・最後のハートビートの時刻・要求の数の窓など）
+  readonly set?: Readonly<Record<string, unknown>>;
+  readonly rotation: TokenRotation;
+  // rotation が replace のとき、新しい送った未使用の値の要約値
+  readonly newSha256?: string;
+  // サーバーの nonce を進めるか。$connect は応答で返せないので進めない
+  readonly advanceNonce: boolean;
+};
+
+const RETIRED_MAX = 5;
+const JTI_WINDOW_MS = 600_000;
+
+// 登録の token の要約値の組を、受けた token の種類に応じて移す（machine.md の表）
+export function rotateTokens(current: MachineRow["token_sha256"], use: "current" | "unused", rotation: TokenRotation, newSha256: string | undefined): MachineRow["token_sha256"] {
+  if (rotation === "keep") return current;
+  const fresh = rotation === "replace" && newSha256 !== undefined ? { sent: newSha256 } : {};
+  if (use === "current") {
+    if (rotation === "promote") return current;
+    // 送り直し: 前の送った未使用の値は退いた値へ移す
+    const retired = current.sent === undefined ? current.retired : [current.sent, ...current.retired].slice(0, RETIRED_MAX);
+    return { current: current.current, ...fresh, retired: [...retired] };
+  }
+  // 送った未使用の値が使われた: 使用中の値を退いた値へ移し、送った未使用の値を使用中の値にする
+  const promoted = current.sent ?? current.current;
+  return { current: promoted, ...fresh, retired: [current.current, ...current.retired].slice(0, RETIRED_MAX) };
+}
+
+// 版と token の組と状態を条件に、jti・サーバーの nonce・token の差し替え・経路ごとの列を 1 回で書く（machine.md の書き込みの状態の条件の表）。
+// also は同じトランザクションに足す（手元の会話の行・状態の行・接続の行・操作の記録）。条件に外れたら "conflict"（呼び手が行を読み直して扱いを決める）
+export async function commitMachineRequest(db: Db, row: MachineRow, accept: MachineAccept, patch: MachineRowPatch, also: readonly TransactItem[] = [], log?: Logger): Promise<"ok" | "conflict"> {
+  const recent = decodeJtis(row.recent_jtis).filter((entry) => entry.atMs > patch.nowMs - JTI_WINDOW_MS);
+  const jtis = [...recent.map((entry) => encodeJti(entry.jti, entry.atMs)), encodeJti(accept.jti, patch.nowMs)].slice(-450);
+  const update: UpdateAction[] = [{ kind: "set", path: "recent_jtis", value: jtis }];
+  if (patch.advanceNonce) update.push({ kind: "set", path: "server_nonce", value: accept.nextServerNonce });
+  if (patch.rotation !== "keep") update.push({ kind: "set", path: "token_sha256", value: rotateTokens(row.token_sha256, accept.tokenUse, patch.rotation, patch.newSha256) });
+  for (const [path, value] of Object.entries(patch.set ?? {})) update.push({ kind: "set", path, value });
+  update.push({ kind: "increment", path: "version", by: 1 });
+  const machine: TransactItem = {
+    table: "local",
+    op: "update",
+    key: machineKey(row),
+    update,
+    condition: cond.and(cond.exists("pk"), cond.eq("version", row.version), cond.eq("state", patch.expectState), cond.eq("token_sha256.current", row.token_sha256.current)),
+    onConflict: "fail",
+  };
+  const outcome = await writeAtomically(db, [machine, ...also], log);
+  return outcome.ok ? "ok" : "conflict";
+}
+
+// WebSocket の接続の行の上書き。無くても有っても書く
+export function buildConnectionPut(input: { readonly userId: Id<"usr">; readonly machineId: Id<"mch">; readonly connectionId: string; readonly nowMs: number }): TransactItem {
+  const created = putIfAbsent({
+    table: "local",
+    item: rowToCreate(connectionCodec, {
+      version: 1,
+      user_id: input.userId,
+      machine_id: input.machineId,
+      connection_id: input.connectionId,
+      connected_at: new Date(input.nowMs).toISOString(),
+      // 接続は最長 2 時間で切れる。その後に消えるよう 3 時間を置く
+      expire_at: Math.floor(input.nowMs / 1000) + 3 * 3600,
+    }),
+    onConflict: "fail",
+  });
+  return { ...created, condition: ANY };
 }
