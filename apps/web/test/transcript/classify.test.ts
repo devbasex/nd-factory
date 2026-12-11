@@ -1,0 +1,139 @@
+import { describe, expect, it } from "vitest";
+import { classifyLine } from "../../src/transcript/classify.ts";
+import type { LineEntry } from "../../src/transcript/types.ts";
+import { FIXTURE_LINES, fixtureLine, sourceLine } from "./fixture.ts";
+
+// 1 行を写しの表で行の項目に分ける（#399 の受け入れ条件 7。文の中身を変えず、知らない形も元の行のまま出す）
+
+function classify(id: string): LineEntry {
+  return classifyLine(sourceLine(fixtureLine(id), 7));
+}
+
+describe("classifyLine の写しの表", () => {
+  it("文字列の user は human になり、文が元の値と同じ", () => {
+    const entry = classify("u-0001");
+    expect(entry).toMatchObject({ kind: "human", text: "見本: 人の発言（文字列）", uuid: "u-0001", line: 7, at: "2026-01-01T00:00:00.000Z" });
+  });
+
+  it("assistant の行は message.id・model・ブロックを持つ assistant_part になる。空の thinking は空の文のまま", () => {
+    expect(classify("a-0001")).toMatchObject({
+      kind: "assistant_part",
+      messageId: "msg_0001",
+      model: "claude-acme-model",
+      blocks: [{ type: "thinking", text: "" }],
+    });
+    expect(classify("a-0002")).toMatchObject({ kind: "assistant_part", blocks: [{ type: "text", text: "見本: 応答の 2 行目" }] });
+    expect(classify("a-0003")).toMatchObject({
+      kind: "assistant_part",
+      blocks: [{ type: "tool_use", id: "toolu_0001", name: "Bash", input: { command: "echo 見本: ツールの入力" }, result: null, resultAgentId: null }],
+    });
+  });
+
+  it("並びの user の tool_result は tool_use_id・is_error・中身を持つ", () => {
+    expect(classify("u-0002")).toMatchObject({
+      kind: "user_blocks",
+      parts: [{ type: "tool_result", toolUseId: "toolu_0001", result: { isError: false, parts: [{ type: "text", text: "見本: ツールの結果" }] } }],
+      resultAgentId: null,
+    });
+    expect(classify("u-0007")).toMatchObject({
+      kind: "user_blocks",
+      parts: [{ type: "tool_result", toolUseId: "toolu_0002", result: { parts: [{ type: "text", text: "見本: サブエージェントの最後の報告" }] } }],
+      resultAgentId: "agent0001",
+    });
+  });
+
+  it("並びの user の文と画像は、文のまま・画像は位置の参照だけを持つ", () => {
+    expect(classify("u-0008")).toMatchObject({
+      kind: "user_blocks",
+      parts: [
+        { type: "text", text: "見本: 画像つきの発言" },
+        { type: "image", ref: { line: 7, path: [1], mediaType: "image/png", bytes: 8 } },
+      ],
+    });
+  });
+
+  it("isMeta の user は内部の行になる", () => {
+    expect(classify("u-0003")).toMatchObject({ kind: "internal", type: "user" });
+  });
+
+  it("<command-name> で始まる発言はコマンドの名前と引数、<local-command-stdout> は出力になる", () => {
+    expect(classify("u-0004")).toMatchObject({ kind: "command", name: "/compact", args: "見本: コマンドの引数" });
+    expect(classify("u-0005")).toMatchObject({ kind: "command_output", text: "見本: コマンドの出力" });
+  });
+
+  it("要約の境目と要約の本文", () => {
+    expect(classify("s-0001")).toMatchObject({ kind: "compact_boundary", preTokens: 12345 });
+    expect(classify("u-0006")).toMatchObject({ kind: "compact_summary", text: "見本: 要約の本文" });
+  });
+
+  it("attachment と message を持たない既知の種類は内部の行になる", () => {
+    expect(classify("t-0001")).toMatchObject({ kind: "internal", type: "attachment" });
+    expect(classify("file-history-snapshot")).toMatchObject({ kind: "internal", type: "file-history-snapshot" });
+    expect(classifyLine(sourceLine('{"type":"api-request-example","x":1}'))).toMatchObject({ kind: "internal", type: "api-request-example" });
+  });
+
+  it("system の warning と、API のエラーの assistant は system になる", () => {
+    expect(classify("s-0002")).toMatchObject({ kind: "system", level: "warning", text: "見本: 注意の行" });
+    expect(classify("a-0004")).toMatchObject({ kind: "system", level: "error", text: "見本: API のエラー" });
+  });
+
+  it("isSidechain の行は agentId と、ふだんの分け方で分けた中身を持つ", () => {
+    expect(classify("a-0101")).toMatchObject({
+      kind: "sidechain",
+      agentId: "agent0001",
+      inner: { kind: "assistant_part", messageId: "msg_0101", blocks: [{ type: "text", text: "見本: サブエージェントの応答" }] },
+    });
+  });
+
+  it("見本のどの行も投げずに分けられる", () => {
+    FIXTURE_LINES.forEach((line, i) => expect(() => classifyLine(sourceLine(line, i))).not.toThrow());
+  });
+});
+
+describe("classifyLine の境界値", () => {
+  it("秘密の形の文字列を含む行がそのまま出る（伏せない。決定 219）", () => {
+    // 走査の道具に拾われないよう、作り物の秘密の形をつないで作る
+    const secret = ["AKIA", "IOSFODNN7", "EXAMPLE"].join("");
+    const token = ["ghp", "_", "0".repeat(36)].join("");
+    const line = JSON.stringify({ type: "user", uuid: "u-s", message: { role: "user", content: `見本: 鍵 ${secret} と ${token}` } });
+    expect(classifyLine(sourceLine(line))).toMatchObject({ kind: "human", text: `見本: 鍵 ${secret} と ${token}` });
+    const tool = JSON.stringify({
+      type: "assistant",
+      uuid: "a-s",
+      message: { id: "msg_s", model: "m", content: [{ type: "tool_use", id: "toolu_s", name: "Bash", input: { env: `TOKEN=${token}` } }] },
+    });
+    expect(classifyLine(sourceLine(tool))).toMatchObject({ blocks: [{ type: "tool_use", input: { env: `TOKEN=${token}` } }] });
+  });
+
+  it("文を切り詰めない", () => {
+    const long = "見本".repeat(100_000);
+    const line = JSON.stringify({ type: "user", uuid: "u-l", message: { role: "user", content: long } });
+    const entry = classifyLine(sourceLine(line));
+    expect(entry.kind === "human" && entry.text).toBe(long);
+  });
+});
+
+describe("classifyLine の異常系", () => {
+  it("知らない type は raw（unknown_shape）で元の行のまま出る", () => {
+    const text = fixtureLine("future-kind");
+    expect(classifyLine(sourceLine(text))).toMatchObject({ kind: "raw", reason: "unknown_shape", type: "future-kind", text });
+  });
+
+  it("壊れた JSON は raw（bad_json）で元の行のまま出る", () => {
+    const text = fixtureLine("u-0009");
+    expect(classifyLine(sourceLine(text))).toMatchObject({ kind: "raw", reason: "bad_json", type: null, text });
+  });
+
+  it("user と assistant で message の形が違う行は raw（unknown_shape）になる", () => {
+    const text = '{"type":"assistant","uuid":"a-x","message":"見本: 形の違う message"}';
+    expect(classifyLine(sourceLine(text))).toMatchObject({ kind: "raw", reason: "unknown_shape", type: "assistant", text });
+    expect(classifyLine(sourceLine("[1,2]"))).toMatchObject({ kind: "raw", reason: "unknown_shape", type: null });
+  });
+
+  it("知っている type の中の知らないブロックは raw_block になる", () => {
+    expect(classify("a-0006")).toMatchObject({
+      kind: "assistant_part",
+      blocks: [{ type: "raw_block", json: JSON.stringify({ type: "future_block", value: "見本: 知らないブロック" }) }],
+    });
+  });
+});
