@@ -49,7 +49,7 @@
     {
       "id": "local",
       "name": "手元の会話",
-      "meaning": "ブリッジ・手元のオーガナイザー・手元の会話・手元の入力"
+      "meaning": "手元のオーガナイザー・手元の会話・会話の項目・手元の入力・共有ディレクトリ・nd ランタイムの会話の機能"
     }
   ],
   "terms": [
@@ -176,7 +176,7 @@
     {
       "term": "入口",
       "context": "audit",
-      "meaning": "リクエストが入ってきた所の種類（画面・API・MCP・ランナー・手元のマシン・ブリッジ・GitHub・見回り・DB セットアップ）。操作の記録の項目。URL の道筋は「HTTP のルート」と書いて分ける",
+      "meaning": "リクエストが入ってきた所の種類（画面・API・MCP・ランナー・手元のマシン・GitHub・見回り・DB セットアップ）。操作の記録の項目。URL の道筋は「HTTP のルート」と書いて分ける",
       "source": "docs/design/overview.md"
     },
     {
@@ -362,9 +362,9 @@
       "source": "docs/design/data.md"
     },
     {
-      "term": "端末の鍵",
+      "term": "端末キー",
       "context": "execution",
-      "meaning": "nd ランタイムが初期化（`nd-runtime init`）のときに作り、手元のマシンの要求に DPoP の proof として署名する鍵の組。持ち主は登録の token を発行するときに、その鍵のフィンガープリント（fingerprint）を入れる。秘密鍵は TPM かマシンのファイルに置き、マシンの外へ出さない",
+      "meaning": "nd ランタイムが初期化（`nd-runtime init`）のときに作り、手元のマシンの要求に DPoP の proof として署名する P-256 のキーペア。マシンの持ち主は登録の token を発行するときに、そのキーのフィンガープリント（fingerprint）を入れる。秘密鍵は OS の鍵の保管庫（macOS は Secure Enclave、Linux は TPM）に取り出せない形で置き、使えないときは状態ディレクトリの 0600 のファイルに置く。マシンの外へ出さない",
       "source": "docs/design/machine.md"
     },
     {
@@ -374,21 +374,21 @@
       "source": "docs/design/machine.md"
     },
     {
-      "term": "配布の鍵",
+      "term": "配布キー",
       "context": "platform",
-      "meaning": "設置した人の AWS の KMS に置き、配布の目録と応答の鍵の証明に署名する鍵。nd ランタイムが登録で固定する信頼の起点",
+      "meaning": "設置した人の AWS の KMS に置き、配布のマニフェストと応答キーの証明に署名するキー。nd ランタイムが登録で固定する信頼の起点",
       "source": "docs/design/machine.md"
     },
     {
-      "term": "応答の鍵",
+      "term": "応答キー",
       "context": "platform",
-      "meaning": "設置した人の AWS の KMS に置き、API の関数が応答の署名に使う短命の鍵を証明する鍵",
+      "meaning": "設置した人の AWS の KMS に置き、API の関数が応答の署名に使う短命キーを証明するキー",
       "source": "docs/design/machine.md"
     },
     {
-      "term": "配布の目録",
+      "term": "配布のマニフェスト",
       "context": "platform",
-      "meaning": "nd ランタイムの配布物とランナーのイメージの SHA-256・ダイジェストを並べ、配布の鍵で署名したファイル",
+      "meaning": "nd ランタイムの配布物とランナーのイメージの SHA-256・ダイジェストを並べ、配布キーで署名したファイル",
       "source": "docs/design/machine.md"
     },
     {
@@ -440,21 +440,51 @@
       "source": "docs/design/remote.md"
     },
     {
-      "term": "ブリッジ",
+      "term": "nd ランタイムの会話の機能",
       "context": "local",
-      "meaning": "手元のマシンで利用者の OS ユーザーとして動き、手元のオーガナイザーとレーンの conductor の会話をサービスへ送り、画面からの答えと会話を NDF の中継へ渡すプログラム。人ごとに登録する",
+      "meaning": "手元のマシンの nd ランタイムが持つ役目のうち、Claude Code の会話ログを読んでそのままサービスへ送り、画面からの答えと会話を共有ディレクトリへ置くもの。インストールした利用者の OS ユーザーとして常駐し（systemd の `--user`・launchd の LaunchAgent）、コンテナを起こさない。レーン実行の機能とは別のプロセスで動く",
       "source": "docs/design/remote.md"
     },
     {
       "term": "手元の会話",
       "context": "local",
-      "meaning": "1 つのブリッジの、1 本の名前つきのラッパーの会話。役割はオーガナイザーか conductor",
+      "meaning": "1 台のマシンの、1 本の名前つきのラッパーの会話。役割はオーガナイザーか conductor。読めるのはマシンの持ち主本人と、本人が範囲を選んだ委任だけ",
       "source": "docs/design/remote.md"
     },
     {
       "term": "手元の入力",
       "context": "local",
       "meaning": "画面から手元の会話へ渡す答えか会話。渡す先は役割がオーガナイザーの手元の会話だけ",
+      "source": "docs/design/remote.md"
+    },
+    {
+      "term": "共有ディレクトリ",
+      "context": "local",
+      "meaning": "利用者の状態ディレクトリの下（Linux・WSL2 は `$XDG_STATE_HOME/nd-runtime/relay/`、macOS は `~/Library/Application Support/nd-runtime/relay/`）に nd ランタイムの設置が作るディレクトリ。利用者の OS ユーザーだけが読み書きする（0700）。NDF の中継のラッパーがセッションファイルを書き（`sessions/`）、nd ランタイムが画面からの入力を置く（`in/`）。NDF は環境変数 `NDF_RELAY_EXPORT_DIR` でこの場所を受ける",
+      "source": "docs/design/remote.md"
+    },
+    {
+      "term": "セッションファイル",
+      "context": "local",
+      "meaning": "NDF の中継のラッパーが共有ディレクトリの `sessions/<ラッパーの ID>.json` に書くファイル。ラッパーの ID・役割・起動の時刻・NDF のバージョン・包んだ Claude Code の会話ログの絶対パスだけを持つ",
+      "source": "docs/design/remote.md"
+    },
+    {
+      "term": "会話ログ",
+      "context": "local",
+      "meaning": "Claude Code が `~/.claude/projects/` の下に書く会話の記録（JSONL）。nd ランタイムは利用者の権限で読むだけで、書かない",
+      "source": "docs/design/remote.md"
+    },
+    {
+      "term": "チャンク",
+      "context": "local",
+      "meaning": "nd ランタイムが 1 回に送る、会話ログの続いたバイト列。256 KB まで。送っていないバイト列のうち最後の改行までを 256 KB ごとに切り、1 行が 256 KB を超えるときはその行をバイトで切って複数のチャンクにする。中身は読まない。本文はテーブル `local` の項目に置く",
+      "source": "docs/design/remote.md"
+    },
+    {
+      "term": "チャンクのメタデータ",
+      "context": "local",
+      "meaning": "nd ランタイムがチャンクに付ける外側の情報。ラッパーの ID・役割・会話ログの ID と世代・開始オフセット・長さ・読んだ時刻・SHA-256・直前の 4 KB の SHA-256（`prev_tail_sha256`）。サーバーが見るのはメタデータと認可だけである",
       "source": "docs/design/remote.md"
     }
   ]
