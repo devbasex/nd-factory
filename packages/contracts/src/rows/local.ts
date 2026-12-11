@@ -37,6 +37,8 @@ export const SWEEP_AFTER_DAYS = 30;
 // 置き場の一覧の長さの上限と、保存した量の日ごとの地図の長さの上限
 export const PLACES_MAX = 32;
 export const STORED_DAYS_MAX = 31;
+// マシンの行の status_keys に持つ、セッションの状態の行のキーの数の上限。満ちたら最も前に書いたキーから入れ替える
+export const LOCAL_STATUS_ROWS_MAX = 256;
 
 export const localRole = z.enum(["organizer", "conductor"]);
 export const keyStorage = z.enum(["secure_enclave", "tpm", "file"]);

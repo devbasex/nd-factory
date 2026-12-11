@@ -1,6 +1,6 @@
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { chunkCodec, localSessionCodec, machineCodec, readMarkCodec, statusCodec, type ChunkRow, type LocalSessionRow, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { chunkCodec, connectionCodec, localSessionCodec, machineCodec, readMarkCodec, statusCodec, type ChunkRow, type LocalSessionRow, type MachineRow } from "@nd-factory/contracts/rows/local";
 import type { Principal } from "@nd-factory/core/auth";
 import { createClock } from "@nd-factory/core/clock";
 import type { Db, KeyCondition } from "@nd-factory/core/db";
@@ -13,6 +13,7 @@ import { readSession, readSessions, readStatuses, readSubagentSessions, requestI
 import { touchReadMark } from "../../src/modules/local/reads.ts";
 import { localReadAllowed } from "../../src/modules/local/visibility.ts";
 import { fakeTable, type FakeTable } from "../../../../packages/core/test/fakes/table.ts";
+import { fakeConnections } from "./machine-harness.ts";
 
 // 手元の会話を読める主体の判定（I30）と、保存した量の数え方
 
@@ -737,5 +738,88 @@ describe("localTargetOf", () => {
       return target === null ? [] : [[op.name, target] as const];
     });
     expect(targets).toEqual([["local_sessions.list", { kind: "none" }], ["local_messages.list", { kind: "none" }]]);
+  });
+});
+
+// ---- 見る人が来たら、持ち主のすべてのマシンの接続へ wake を送る（wakeMachines・touchReadMark） ----
+
+describe("wake の通知", () => {
+  const OWNER_MCH_2 = id("mch", 4);
+  const connectionOf = (machineId: string, connectionId: string) =>
+    writeRow(connectionCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, user_id: OWNER, machine_id: machineId as MachineRow["machine_id"], connection_id: connectionId, connected_at: new Date(NOW).toISOString(), expire_at: SEC(NOW) + 3600 });
+  const withConnections = () => {
+    const e = env();
+    const connections = fakeConnections();
+    e.table.seed("local", writeRow(machineCodec, machineOf(OWNER, OWNER_MCH_2)));
+    e.table.seed("local", connectionOf(MCH, "conn-a"));
+    e.table.seed("local", connectionOf(OWNER_MCH_2, "conn-b"));
+    // ほかの人のマシンの接続は起こさない
+    e.table.seed("local", writeRow(connectionCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, user_id: OTHER, machine_id: OTHER_MCH, connection_id: "conn-other", connected_at: new Date(NOW).toISOString(), expire_at: SEC(NOW) + 3600 }));
+    const deps: DispatchDeps = { ...e.deps, handlers: createLocalHandlers({ connections }) };
+    return { e, connections, deps };
+  };
+  const read = (deps: DispatchDeps, at: number) => dispatch(callOf("local_sessions.list", {}, human(OWNER)), { ...deps, clock: createClock(() => at), auth: { ...deps.auth, clock: createClock(() => at) } });
+  const seedMark = (e: Env, readAtMs: number) => e.table.seed("local", writeRow(readMarkCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, user_id: OWNER, read_at: new Date(readAtMs).toISOString(), expire_at: SEC(readAtMs) + 86_400 }));
+
+  it("最初の読み出しで、持ち主のすべてのマシンの接続へ wake が 1 回ずつ送られる", async () => {
+    const { connections, deps } = withConnections();
+    await read(deps, NOW);
+    expect(connections.posted.map((p) => p.connectionId).sort()).toEqual(["conn-a", "conn-b"]);
+    expect(connections.posted.every((p) => p.data === '{"type":"wake"}')).toBe(true);
+  });
+
+  it("前の時刻が 10 秒以内と 30 秒以内の読み出しでは送らない。30 秒より古ければ送る", async () => {
+    const { e, connections, deps } = withConnections();
+    seedMark(e, NOW - 5_000);
+    await read(deps, NOW);
+    seedMark(e, NOW - 20_000);
+    await read(deps, NOW);
+    seedMark(e, NOW - 30_000);
+    await read(deps, NOW);
+    expect(connections.posted).toHaveLength(0);
+    seedMark(e, NOW - 30_001);
+    await read(deps, NOW);
+    expect(connections.posted).toHaveLength(2);
+  });
+
+  it("委任の読み出しは最終閲覧時刻を書かず、wake も送らない", async () => {
+    const { connections, deps } = withConnections();
+    await dispatch(callOf("local_sessions.list", {}, delegation(OWNER, { projectIds: [], localMachines: true })), deps);
+    expect(connections.posted).toHaveLength(0);
+  });
+
+  it("410 の接続の行は、その接続 ID を条件に消える。ほかの接続は起こす", async () => {
+    const { e, connections, deps } = withConnections();
+    connections.gone.add("conn-a");
+    await read(deps, NOW);
+    expect(e.table.row("local", { pk: `USER#${OWNER}`, sk: `CONNECTION#${MCH}` })).toBeUndefined();
+    expect(e.table.row("local", { pk: `USER#${OWNER}`, sk: `CONNECTION#${OWNER_MCH_2}` })).toBeDefined();
+    expect(connections.posted.map((p) => p.connectionId)).toEqual(["conn-b"]);
+  });
+
+  it("消す間に新しい接続の行に替わっていれば、その行は消さない", async () => {
+    const { e, connections, deps } = withConnections();
+    connections.gone.add("conn-a");
+    const original = connections.post.bind(connections);
+    connections.post = async (connectionId, data) => {
+      // 古い接続へ送っている間に、同じマシンが新しい接続をつないだ
+      e.table.seed("local", connectionOf(MCH, "conn-new"));
+      return original(connectionId, data);
+    };
+    await read(deps, NOW);
+    expect(e.table.row("local", { pk: `USER#${OWNER}`, sk: `CONNECTION#${MCH}` })).toMatchObject({ connection_id: "conn-new" });
+  });
+
+  it("送る要求の失敗は投げず、読み出しの応答を変えない", async () => {
+    const { e, deps } = withConnections();
+    const failing = { posted: [], deleted: [], gone: new Set<string>(), post: async () => { throw new Error("boom"); }, delete: async () => {} };
+    const result = await dispatch(callOf("local_sessions.list", {}, human(OWNER)), { ...deps, handlers: createLocalHandlers({ connections: failing }) });
+    expect(result.kind).toBe("items");
+    expect(e.table.row("local", { pk: `USER#${OWNER}`, sk: "LOCAL_READ" })).toBeDefined();
+  });
+
+  it("接続の送り手が無い環境では、起こさずに読み出しだけ通る", async () => {
+    const e = env();
+    expect((await dispatch(callOf("local_sessions.list", {}, human(OWNER)), e.deps)).kind).toBe("items");
   });
 });

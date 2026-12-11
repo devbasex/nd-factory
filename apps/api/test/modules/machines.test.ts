@@ -12,6 +12,7 @@ import { createMachineHandlers, machineTargetOf, type MachineDeps } from "../../
 import { localLimitsOf, machineView } from "../../src/modules/machines/limits.ts";
 import { compareVersions } from "../../src/modules/machines/version.ts";
 import { fakeTable, type FakeTable } from "../../../../packages/core/test/fakes/table.ts";
+import { fakeConnections } from "./machine-harness.ts";
 
 // DynamoDB には触れない。表は偽の表（packages/core/test/fakes/table.ts）、主体は振り分けへ渡す値で決める。
 // 4 つの操作を、本物の操作の表と振り分け（認可・冪等の鍵・確定）を通して確かめる
@@ -358,6 +359,28 @@ describe("machines.delete", () => {
     const s = withMachine();
     s.table.remove("local", { pk: `USER#${OWNER}`, sk: `CONNECTION#${id("mch", 1)}` });
     expect(itemsOf(await del(s, id("mch", 1)))[0]).toMatchObject({ ok: true });
+    expect(machineOf(s.table, OWNER, id("mch", 1))?.["state"]).toBe("deleted");
+  });
+
+  it("接続の行があれば、登録解除のときにその接続を切る要求が出る。接続の行が無いマシンでは出ない", async () => {
+    const connections = fakeConnections();
+    const s = withMachine();
+    const withApi = { ...s.deps, handlers: createMachineHandlers({ ...s.machineDeps, connections }) };
+    await dispatch(call("machines.delete", [{ machine_id: id("mch", 1), removal_kind: "no_longer_used", idempotency_key: idem(1) }], human(OWNER)), withApi);
+    expect(connections.deleted).toEqual(["acme-conn-1"]);
+    const none = withMachine();
+    none.table.remove("local", { pk: `USER#${OWNER}`, sk: `CONNECTION#${id("mch", 1)}` });
+    const noneApi = { ...none.deps, handlers: createMachineHandlers({ ...none.machineDeps, connections }) };
+    await dispatch(call("machines.delete", [{ machine_id: id("mch", 1), removal_kind: "no_longer_used", idempotency_key: idem(1) }], human(OWNER)), noneApi);
+    expect(connections.deleted).toEqual(["acme-conn-1"]);
+  });
+
+  it("接続を切る要求が失敗しても、登録解除は確定する", async () => {
+    const connections = { ...fakeConnections(), delete: async () => { throw new Error("boom"); } };
+    const s = withMachine();
+    const withApi = { ...s.deps, handlers: createMachineHandlers({ ...s.machineDeps, connections }) };
+    const result = await dispatch(call("machines.delete", [{ machine_id: id("mch", 1), removal_kind: "no_longer_used", idempotency_key: idem(1) }], human(OWNER)), withApi);
+    expect(itemsOf(result)[0]).toMatchObject({ ok: true });
     expect(machineOf(s.table, OWNER, id("mch", 1))?.["state"]).toBe("deleted");
   });
 

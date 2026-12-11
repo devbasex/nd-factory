@@ -12,6 +12,7 @@ import { stateOf } from "../machines/limits.ts";
 import type { LocalDeps } from "./index.ts";
 import { isExpired, readMarkKeyOf, readReadMark, readSession, readSessions, readStatuses, readSubagentSessions, sessionSortOf, WATCHING_WINDOW } from "./rows.ts";
 import { localReadAllowed } from "./visibility.ts";
+import { wakeMachines } from "./wake.ts";
 
 // 手元の会話の 2 つの読み出し（local_sessions.list・local_messages.list）と、最終閲覧時刻の書き込み。
 // 読めるのはマシンの持ち主の本人のログインと、持ち主が範囲に手元のマシンを選んだふつうの委任だけで、チームの席は読まない（remote.md の決定 218・I30）。
@@ -58,7 +59,7 @@ function readerOf(principal: Principal): Id<"usr"> | null {
 // 最終閲覧時刻を書く。本人のログイン（委任でない）の読み出しだけが呼ぶ。
 // 保存した時刻が 10 秒より古いか行が無いときだけ、読んだ値を条件に今の時刻で上書きする。
 // 条件に外れた書き込みと障害は投げず、ログに残す（読み出しの応答を変えない）。
-// 返す値は、持ち主のマシンを起こすべきか（書けて、前の時刻が 30 秒より古いか無かったとき）。起こす通知そのものは呼び出し側が受け持つ
+// 書けて、前の時刻が 30 秒より古いか無かったときは、持ち主のマシンの接続へ wake を送る（wakeMachines）。返す値は、起こしたか
 export async function touchReadMark(deps: LocalDeps, db: Db, userId: Id<"usr">, nowMs: number): Promise<boolean> {
   try {
     const mark = await readReadMark(db, userId, true);
@@ -81,7 +82,10 @@ export async function touchReadMark(deps: LocalDeps, db: Db, userId: Id<"usr">, 
             onConflict: "fail",
           };
     await db.transactWrite([item]);
-    return mark === null || nowMs - mark.readAtMs > WATCHING_WINDOW;
+    const wake = mark === null || nowMs - mark.readAtMs > WATCHING_WINDOW;
+    // 見ている人が来た（前の時刻が 30 秒より古いか無い）。持ち主のすべてのマシンの接続へ wake を送る。送れなくても応答を変えない
+    if (wake) await wakeMachines(deps, db, userId);
+    return wake;
   } catch (error) {
     const name = error instanceof Error ? error.name : "unknown";
     // 条件の外れ（並んだ読み出しが先に書いた）は通常の動きで、障害だけを warn にする

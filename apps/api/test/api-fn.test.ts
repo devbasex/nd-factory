@@ -222,3 +222,43 @@ describe("defaultApiDeps", () => {
     expect(store.calls).toHaveLength(0);
   });
 });
+
+describe("エンドポイント machine の経路", () => {
+  const env = Object.fromEntries(TABLE_PURPOSES.map((purpose) => [`${purpose.toUpperCase()}_TABLE`, `acme-test-${purpose}`]));
+
+  it("エンドポイント machine の経路の要求は、dispatch を通さずに machine の処理へ渡り、その応答がそのまま返る", async () => {
+    const seen: string[] = [];
+    const deps: ApiDeps = {
+      ...defaultApiDeps(env, new FakeStore().asClient()),
+      machine: async (e) => {
+        seen.push(e.rawPath);
+        return { statusCode: 200, headers: { "dpop-nonce": "n-1" }, body: "{}" };
+      },
+    };
+    const res = structured(await createApiHandler(deps)(event("/v1/machine/heartbeats/create", "{}", { token: null }), context()));
+    expect(seen).toEqual(["/v1/machine/heartbeats/create"]);
+    expect(res.statusCode).toBe(200);
+    expect(res.headers?.["dpop-nonce"]).toBe("n-1");
+  });
+
+  it("利用者向けの経路は machine の処理へ渡らない", async () => {
+    const seen: string[] = [];
+    const deps: ApiDeps = { ...defaultApiDeps(env, new FakeStore().asClient()), machine: async (e) => (seen.push(e.rawPath), { statusCode: 200, headers: {}, body: "{}" }) };
+    await createApiHandler(deps)(event("/v1/teams/get", "[]"), context());
+    expect(seen).toEqual([]);
+  });
+
+  it("machine の処理が投げても 503 にする", async () => {
+    const deps: ApiDeps = {
+      ...defaultApiDeps(env, new FakeStore().asClient()),
+      machine: async () => {
+        throw new Error("boom");
+      },
+    };
+    expect(structured(await createApiHandler(deps)(event("/v1/machine/heartbeats/create", "{}", { token: null }), context())).statusCode).toBe(503);
+  });
+
+  it("既定の依存は machine の処理を持つ", () => {
+    expect(defaultApiDeps(env, new FakeStore().asClient()).machine).toBeTypeOf("function");
+  });
+});
