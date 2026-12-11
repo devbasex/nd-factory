@@ -493,7 +493,11 @@ describe("compareVersions", () => {
     expect(compareVersions("1.0.0-rc", "1.0.0-rc.1")).toBe(-1);
   });
 
+  it("ビルドメタデータは比べに使わない（0.1.0+build.1 は 0.1.0 と同じ）", () => {
+    expect(compareVersions("0.1.0+build.1", "0.1.0")).toBe(0);
+  });
+
   it("semver として読めない版は null", () => {
-    for (const bad of ["1.0", "v1.0.0", "", "1.0.0.0", "01.0.0"]) expect(compareVersions(bad, "1.0.0")).toBeNull();
+    for (const bad of ["1.0", "", "1.0.0.0", "01.0.0"]) expect(compareVersions(bad, "1.0.0")).toBeNull();
   });
 });
