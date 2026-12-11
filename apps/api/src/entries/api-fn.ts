@@ -6,6 +6,7 @@ import { createClock } from "@nd-factory/core/clock";
 import { createDb, dynamoDocumentClient, TABLE_PURPOSES, type Db, type TableNames } from "@nd-factory/core/db";
 import { dispatch, readHttpCall, writeHttpResponse, type DispatchDeps, type HttpResponse } from "@nd-factory/core/dispatch";
 import { createLogger, type LogContext, type Logger } from "@nd-factory/core/log";
+import { createLocalHandlers, localTargetOf } from "../modules/local/index.ts";
 import { createMachineHandlers, machineDepsOf, machineTargetOf } from "../modules/machines/index.ts";
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2, Context } from "aws-lambda";
 
@@ -67,25 +68,25 @@ const closedReaders: AuthReaders = {
   lane: async () => null,
 };
 
-// 認可の読み手も同じく、持ち主の子が書くまで何も見せない。手元のマシンの操作は対象を持たず（持ち主の照合はハンドラーが行う）、
+// 認可の読み手も同じく、持ち主の子が書くまで何も見せない。手元のマシンの操作と手元の会話の読み出しは対象を持たず（持ち主の照合はハンドラーが行う）、
 // ほかの操作はハンドラーの表に無いので、今は呼ばれない
 const closedScope: ScopeReader = {
   seatsOf: async () => [],
   projectsOfTeams: async () => [],
-  projectOfTarget: async (op) => machineTargetOf(op),
+  projectOfTarget: async (op) => machineTargetOf(op) ?? localTargetOf(op),
   laneOf: async () => [],
   transferTargetOf: async () => null,
   isHumanOnlyItem: async () => true,
 };
 
-// 既定の依存。時計・awsClient の文書のクライアント・createDb・ログ・ハンドラーの表（今は手元のマシンの 4 つの操作）を組む。
+// 既定の依存。時計・awsClient の文書のクライアント・createDb・ログ・ハンドラーの表（今は手元のマシンの 4 つの操作と、手元の会話の読み出しの 2 つの操作）を組む。
 // 認証は閉じる: Cognito の照らし・署名の鍵・Webhook の秘密を持たず（人・ランナー・DB の用意の token を断つ）、行の読み手は「無い」を返す
 export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>, client?: DynamoDBDocumentClient): ApiDeps {
   const clock = createClock();
   const names = tableNamesOf(env);
   return {
     operations: OPERATIONS,
-    handlers: createMachineHandlers(machineDepsOf(env)),
+    handlers: { ...createMachineHandlers(machineDepsOf(env)), ...createLocalHandlers({}) },
     scope: closedScope,
     auth: { cognito: null, signingKey: null, webhookSecret: null, readers: closedReaders, clock },
     db: names === null ? missingTablesDb() : createDb(client ?? dynamoDocumentClient(), names),
