@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { INFRA_DEFAULTS, infraValues, parseSettings } from "../src/settings.ts";
+import { ND_RUNTIME_MIN_VERSION } from "../src/operations/machine-endpoint.ts";
+import { INFRA_DEFAULTS, infraValues, LOCAL_LIMIT_DEFAULTS, localValues, parseSettings, type Settings } from "../src/settings.ts";
 
 const example = JSON.parse(readFileSync(new URL("../../../infra/settings.example.json", import.meta.url), "utf8")) as unknown;
 const schema = JSON.parse(readFileSync(new URL("../schema/settings.schema.json", import.meta.url), "utf8")) as {
@@ -392,5 +393,49 @@ describe("pipeline.branch の形", () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.issues[0]).toMatch(/^pipeline\.branch: /);
     expect(schemaBranch.test(branch)).toBe(false);
+  });
+});
+
+describe("local（手元のマシンの量の上限と最小の版）", () => {
+  const values = (local?: unknown) => {
+    const r = parseSettings({ ...base(), ...(local === undefined ? {} : { local }) });
+    if (!r.ok) throw new Error(r.issues.join("\n"));
+    return localValues(r.value as Settings);
+  };
+
+  it("local を省いた設定で既定が入る", () => {
+    expect(values()).toEqual({
+      maxStoredBytes: LOCAL_LIMIT_DEFAULTS.maxStoredBytes,
+      maxRequestsPerMinute: 120,
+      maxMachinesPerUser: 10,
+      minRuntimeVersion: ND_RUNTIME_MIN_VERSION,
+    });
+    expect(LOCAL_LIMIT_DEFAULTS.maxStoredBytes).toBe(1_073_741_824);
+  });
+
+  it("範囲の両端が通り、値が入る", () => {
+    expect(values({ max_stored_mb_per_machine: 1, max_requests_per_minute: 30, max_machines_per_user: 1 })).toMatchObject({ maxStoredBytes: 1_048_576, maxRequestsPerMinute: 30, maxMachinesPerUser: 1 });
+    expect(values({ max_stored_mb_per_machine: 102_400, max_requests_per_minute: 6000, max_machines_per_user: 100 })).toMatchObject({
+      maxStoredBytes: 102_400 * 1_048_576,
+      maxRequestsPerMinute: 6000,
+      maxMachinesPerUser: 100,
+    });
+    expect(values({ min_runtime_version: "99.0.1" }).minRuntimeVersion).toBe("99.0.1");
+    expect(values({ min_runtime_version: ND_RUNTIME_MIN_VERSION }).minRuntimeVersion).toBe(ND_RUNTIME_MIN_VERSION);
+  });
+
+  it.each([
+    [{ max_stored_mb_per_machine: 0 }],
+    [{ max_stored_mb_per_machine: 102_401 }],
+    [{ max_requests_per_minute: 29 }],
+    [{ max_requests_per_minute: 6001 }],
+    [{ max_machines_per_user: 0 }],
+    [{ max_machines_per_user: 101 }],
+    [{ max_machines_per_user: 1.5 }],
+    [{ min_runtime_version: "1.0" }],
+    [{ min_runtime_version: "0.0.1" }],
+    [{ unknown_key: 1 }],
+  ])("範囲の外・形の外・既定より低い最小の版は落ちる: %j", (local) => {
+    expect(parseSettings({ ...base(), local }).ok).toBe(false);
   });
 });

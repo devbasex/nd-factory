@@ -1,30 +1,53 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
-import { itemWith, okItem, okList } from "../operation.ts";
+import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
+import { uuid as uuidValue } from "../rows/common.ts";
+import { collectorState, keyStorage } from "../rows/local.ts";
 import { at, optionalReason } from "./fields.ts";
-import { OWNER_ONLY, OWNER_ONLY_IDEMPOTENT, ownedBy } from "./marks.ts";
+import { IDEMPOTENT, ownedBy } from "./marks.ts";
+import { ND_RUNTIME_MIN_VERSION } from "./machine-endpoint.ts";
 import { pageItem } from "./paging.ts";
 import { list, uuid } from "./samples.ts";
 
-// F18: 手元のマシン（受け持つ子 #7）。
-// 画面 R11 が読む一覧と外す操作の最初の形は #28 が書く（docs/design/api.md の分担の表）。列の名前と型の細部は #7 が決める（data.md の手元のマシン）。
-// machines.create は形の未定のまま残す。登録のダイアログは、配布物を示す読み取りの操作（名前は #7 が決める）が値を返すまで
-// 最初の段から先へ進まず、machines.create を送らないため（machine.md の「最初の反映」）
+// F18: 手元のマシン（受け持つ子 #7。この課題 #399 が持ち主の利用者に結ぶ形へ直した）。
+// マシンは持ち主の利用者に登録する。呼んだ人（machines.list を委任から呼んだときは委任した人）のマシンだけを対象にし、
+// ほかの人のマシンは 404 not_found にする。チームの ID は受けない（チームへ結ぶのは #7）。
+// machines.list は人のログインと委任から呼べる（human_only にしない）。machines.create と machines.delete は人だけ
 const { read, human } = ownedBy("#7");
 
-// 手元のマシンの 1 行（screens.md の R11 の手元のマシン一覧の項目）。状態は machine.md の状態の遷移の、外していない 4 つ。
-// 止めた理由は止めたマシンだけが持つ（data.md の止めた時刻と理由）
+const placeRow = z.strictObject({
+  container_id: z.string().regex(/^[a-z0-9][a-z0-9_.-]{0,63}$/),
+  container_name: z.string().min(1).max(64).nullable(),
+  state: z.enum(["running", "stopped", "removed"]),
+  last_seen_at: at,
+  removed_at: at.nullable(),
+});
+
+// 手元のマシンの 1 行（screens.md の R14 のマシンの一覧の項目）。状態は登録待ち・オンライン・オフライン・止めた。
+// オフラインは最後のハートビートの時刻から導く（保存する状態ではない）。止めた理由は止めたマシンだけが持つ
 const machineRow = z.strictObject({
   machine_id: idOf("mch"),
   name: z.string().min(1).max(64),
   state: z.enum(["pending", "online", "offline", "suspended"]),
   last_heartbeat_at: at.nullable(),
-  max_lanes: z.int().min(1).max(20),
-  key_storage: z.enum(["hardware", "file"]),
+  key_storage: keyStorage.nullable(),
+  // 最後のハートビートの値
+  collector_state: collectorState.nullable(),
   suspended_reason: z.enum(["token_reused", "owner_reported"]).nullable(),
   runtime_version: z.string().min(1).max(64).nullable(),
   // 最後のハートビートで測った時計のずれ（秒）。まだ測っていなければ null
   clock_skew_seconds: z.int().nullable(),
+  // 最後のハートビートの値（nd-runtime pause の間は真。設計書の決定 26）
+  paused: z.boolean(),
+  // 最後のハートビートの runtime_version が最小の版より古いか（決定 30）
+  runtime_outdated: z.boolean(),
+  min_runtime_version: z.string().min(1).max(64),
+  quota_state: z.enum(["storage_full", "requests_limited", "none"]),
+  // 30 日の窓の中に保存した量と、その上限（決定 28）
+  stored_bytes_30d: z.int().min(0),
+  max_stored_bytes: z.int().min(1),
+  // 集めているコンテナの一覧（決定 24）
+  places: z.array(placeRow).max(32),
 });
 type MachineRow = z.infer<typeof machineRow>;
 
@@ -33,38 +56,70 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   name: `acme-pc-${n}`,
   state: "online",
   last_heartbeat_at: "2026-01-02T23:59:00.000Z",
-  max_lanes: 2,
-  key_storage: "hardware",
+  key_storage: "secure_enclave",
+  collector_state: "running",
   suspended_reason: null,
-  runtime_version: "1.0.0",
+  runtime_version: ND_RUNTIME_MIN_VERSION,
   clock_skew_seconds: 0,
+  paused: false,
+  runtime_outdated: false,
+  min_runtime_version: ND_RUNTIME_MIN_VERSION,
+  quota_state: "none",
+  stored_bytes_30d: 1_048_576,
+  max_stored_bytes: 1_073_741_824,
+  places: [{ container_id: "dev-1-a1b2c3", container_name: "dev-1", state: "running", last_seen_at: "2026-01-02T23:58:00.000Z", removed_at: null }],
   ...over,
 });
 
 const MACHINES: MachineRow[] = [
   machine(1, {}),
-  machine(2, { state: "offline", key_storage: "file", last_heartbeat_at: "2026-01-01T12:00:00.000Z", clock_skew_seconds: 3 }),
-  machine(3, { state: "suspended", suspended_reason: "token_reused", last_heartbeat_at: "2026-01-01T08:00:00.000Z" }),
+  machine(2, { state: "offline", key_storage: "file", last_heartbeat_at: "2026-01-01T12:00:00.000Z", clock_skew_seconds: 3, collector_state: "not_used", places: [] }),
+  machine(3, { state: "suspended", suspended_reason: "token_reused", last_heartbeat_at: "2026-01-01T08:00:00.000Z", paused: true }),
 ];
+
+// 登録で作るマシン（k 件目の成功の結果と、一覧の k 件目の見本が同じ ID を持つ）
+const CREATED: MachineRow[] = Array.from({ length: AFTER_ROWS }, (_, k) =>
+  machine(0x10 + k, { name: `acme-new-${k + 1}`, state: "pending", last_heartbeat_at: null, key_storage: null, collector_state: null, runtime_version: null, clock_skew_seconds: null, places: [] }),
+);
+
+// 登録の入力欄。フィンガープリントは端末キーの公開鍵のもの（STD160 の jkt）。チームの ID を受けない
+const CREATE_FIELDS = z.strictObject({ fingerprint: z.string().min(1).max(128), name: z.string().min(1).max(64) });
 
 // 外す入力欄。外す理由の種類は必ず選ぶ（既定の値を持たない）。自由な文の理由は任意（machine.md の決定 170）
 const DELETE_FIELDS = z.strictObject({ removal_kind: z.enum(["no_longer_used", "compromised"]), reason: optionalReason });
 
 export const MACHINE_OPERATIONS = [
   read("machines.list", ["F18"], {
-    item: z.strictObject({ team_id: idOf("team"), ...pageItem }),
+    item: z.strictObject({ ...pageItem }),
     result: okList(machineRow),
     rowId: "machine_id",
     examples: {
       normal: [list(MACHINES)],
-      edge: [list([machine(4, { name: "m".repeat(64), state: "pending", last_heartbeat_at: null, runtime_version: null, clock_skew_seconds: null })])],
+      edge: [list([machine(4, { name: "m".repeat(64), state: "pending", last_heartbeat_at: null, key_storage: null, collector_state: null, runtime_version: null, clock_skew_seconds: null, places: [] })])],
+      after: { "machines.create": CREATED },
     },
   }),
-  human("machines.create", ["F18"], "machines.list", OWNER_ONLY_IDEMPOTENT),
+  human("machines.create", ["F18"], "machines.list", IDEMPOTENT, {
+    fields: CREATE_FIELDS,
+    item: itemWith(CREATE_FIELDS, { idempotency_key: uuidValue }),
+    sameTarget: "item",
+    // token は 1 度だけ返す。冪等の鍵の 2 回目（送り直し）は null を返す
+    result: okItem(z.strictObject({ machine_id: idOf("mch"), token: z.string().min(1).nullable(), register_command: z.string().min(1) })),
+    onceOnly: ["item.token"],
+    after: [{ read: "machines.list", target: "result.item.machine_id" }],
+    reasons: [{ code: "machine_limit_reached", when: "always", status: 409 }],
+    examples: {
+      normal: CREATED.map((m, k) => ({
+        ok: true,
+        item: { machine_id: m.machine_id, token: `example-machine-token-${k + 1}`, register_command: `nd-runtime register --machine ${k + 1}` },
+      })),
+      edge: [],
+    },
+  }),
   // 外したマシンは一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（画面は確定の後に読み直す）
-  human("machines.delete", ["F18"], "machines.list", OWNER_ONLY, {
+  human("machines.delete", ["F18"], "machines.list", IDEMPOTENT, {
     fields: DELETE_FIELDS,
-    item: itemWith(DELETE_FIELDS, { team_id: idOf("team"), machine_id: idOf("mch") }),
+    item: itemWith(DELETE_FIELDS, { machine_id: idOf("mch"), idempotency_key: uuidValue }),
     sameTarget: ["machine_id"],
     result: okItem(z.strictObject({ machine_id: idOf("mch") })),
     examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id } }], edge: [] },

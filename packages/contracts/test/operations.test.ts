@@ -68,7 +68,11 @@ const SHAPED: readonly string[] = [
   "model_keys.create",
   "model_keys.delete",
   "machines.list",
+  "machines.create",
   "machines.delete",
+  "machine_downloads.list",
+  "local_sessions.list",
+  "local_messages.list",
   "spend_caps.update",
   "audit_records.list",
 ];
@@ -154,12 +158,12 @@ const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 77 と自分向けの 13 を登録する", () => {
-    expect(USER_ROWS).toHaveLength(77);
-    expect(SELF_ROUTES).toHaveLength(13);
-    expect(userOps).toHaveLength(77);
-    expect(selfOps).toHaveLength(13);
-    expect(OPERATIONS).toHaveLength(90);
+  it("利用者向けの 80 と自分向けの 14 を登録する", () => {
+    expect(USER_ROWS).toHaveLength(80);
+    expect(SELF_ROUTES).toHaveLength(14);
+    expect(userOps).toHaveLength(80);
+    expect(selfOps).toHaveLength(14);
+    expect(OPERATIONS).toHaveLength(94);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {
@@ -200,11 +204,11 @@ describe("OPERATIONS", () => {
     expect(new Set(OPERATIONS.map((op) => op.route)).size).toBe(OPERATIONS.length);
   });
 
-  // I14 の照合の対象は F1〜F20・F24・F25（docs/design/overview.md の機能一覧）。F21〜F23 は操作を持たない
+  // I14 の照合の対象は F1〜F20・F24・F25（docs/design/overview.md の機能一覧）。F21〜F23 は操作を持たない。F27 は手元の会話を読む操作（#399）
   it("F1〜F20・F24・F25 のどれもが操作の表の機能にあり、ほかの機能を持たない", () => {
     const features = new Set(OPERATIONS.flatMap((op) => op.features));
     for (const n of [...Array.from({ length: 20 }, (_, i) => i + 1), 24, 25]) expect(features.has(`F${n}`)).toBe(true);
-    expect([...features].every((f) => /^F([1-9]|1\d|20|24|25)$/.test(f))).toBe(true);
+    expect([...features].every((f) => /^F([1-9]|1\d|20|24|25|27)$/.test(f))).toBe(true);
   });
 
   it("読み出しのツールは表にある、`human_only` でない読む操作を指す", () => {
@@ -283,8 +287,6 @@ describe("OPERATIONS", () => {
       "execution_settings.update",
       "model_keys.create",
       "model_keys.delete",
-      "machines.create",
-      "machines.delete",
       "spend_caps.update",
     ]);
     expect(OPERATIONS.filter((op) => op.ownerOnly).every((op) => op.access === "write")).toBe(true);
@@ -321,6 +323,7 @@ const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "invitations.accept": ["invitation_id"],
   "invitations.delete": ["invitation_id"],
   "logins.delete": ["idp", "subject"],
+  "machines.create": "item",
   "machines.delete": ["machine_id"],
   "model_keys.delete": ["model_key_id"],
   "notices.mark_read": ["notice_id"],
@@ -365,9 +368,9 @@ describe("同じ対象の決まり", () => {
     }
   });
 
-  it("形の決まった書く操作は 33 件で、決まりが表と一致する", () => {
+  it("形の決まった書く操作は 34 件で、決まりが表と一致する", () => {
     const shapedWrites = OPERATIONS.filter((op) => op.access === "write" && !isPending(op.item));
-    expect(shapedWrites).toHaveLength(33);
+    expect(shapedWrites).toHaveLength(34);
     const actual = Object.fromEntries(shapedWrites.map((op) => [op.name, op.sameTarget]));
     expect(actual).toEqual(SAME_TARGETS);
   });

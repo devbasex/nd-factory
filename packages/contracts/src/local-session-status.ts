@@ -1,0 +1,90 @@
+import { z } from "zod";
+import { utcDateTime } from "./values.ts";
+
+// セッションの状態の形（LocalSessionStatus）。NDF の statusline が書くファイル・nd ランタイム・サーバー・フロントエンドの 4 者が読む。
+// 項目はどれも省け、欠けた項目は画面に出さない（issues/399/design-detail-shared.md の「セッションの状態の形」）。
+// 会話の中身・フルパス・メールアドレスは入れない（書かないのは statusline の責務で、形では見分けない）
+
+// status のファイルの大きさの上限（バイト）。超えたファイルは nd ランタイムが読まない
+export const LOCAL_STATUS_MAX_BYTES = 4096;
+
+// updated_at からこの秒を過ぎた status を、画面で「古い」として出す
+export const LOCAL_STATUS_STALE_SECONDS = 300;
+
+// 項目の定義（並びと上限は設計書の表のとおり）。読む側と返す側の形と公開の型は、どれもこの 1 か所から組み立てる。
+// 値は項目の形か、入れ物を持つ項目なら中の項目の定義
+const str = (max: number) => z.string().max(max);
+const pct = z.number().min(0);
+
+const fields = {
+  updated_at: utcDateTime,
+  model: { id: str(128), display_name: str(128) },
+  effort: str(32),
+  context: { used_percentage: pct, window_size: z.int().min(1) },
+  cost_usd: pct,
+  rate_limits: { five_hour_used_percentage: pct, seven_day_used_percentage: pct },
+  claude_code_version: str(32),
+  workspace: { repository: str(128), branch: str(256) },
+  account_label: str(64),
+};
+
+type Leaves = Record<string, z.ZodType>;
+type Fields = Record<string, z.ZodType | Leaves>;
+
+// 入れ物の中の項目に、同じ組み立て方を当てる
+function mapLeaves<R>(leaves: Leaves, leaf: (schema: z.ZodType) => R): Record<string, R> {
+  return Object.fromEntries(Object.entries(leaves).map(([key, schema]) => [key, leaf(schema)]));
+}
+
+// 項目ごとに、項目の形と入れ物の組み立て方を変えて当てる
+function mapFields<R>(source: Fields, leaf: (schema: z.ZodType) => R, group: (leaves: Leaves) => R): Record<string, R> {
+  return Object.fromEntries(Object.entries(source).map(([key, value]) => [key, value instanceof z.ZodType ? leaf(value) : group(value)]));
+}
+
+// 返す側の形の項目の型（どれも省け、入れ物は知らない項目を許さない）。LocalSessionStatus は z.infer でここから導く
+type ViewShape<F extends Fields> = {
+  [K in keyof F]: F[K] extends z.ZodType ? z.ZodOptional<F[K]> : F[K] extends Leaves ? z.ZodOptional<z.ZodObject<ViewShape<F[K]>, z.core.$strict>> : never;
+};
+const optional = (schema: z.ZodType) => schema.optional();
+const viewShape = <F extends Fields>(source: F) =>
+  mapFields(source, optional, (leaves) => z.strictObject(mapLeaves(leaves, optional)).optional()) as ViewShape<F>;
+
+// 読む側の形。形に外れた項目だけを落とすため、項目ごとに optional と catch(undefined) を掛ける。物でない入れ物は入れ物ごと落とす
+const lenient = (schema: z.ZodType) => schema.optional().catch(undefined);
+
+export const localSessionStatus = z.object({
+  schema: z.literal(1),
+  ...mapFields(fields, lenient, (leaves) => lenient(z.object(mapLeaves(leaves, lenient)))),
+});
+
+// 返す側の形（API の応答）。サーバーが parseLocalSessionStatus で整えた値を返すので、厳密に書く（JSON Schema と往復で合う）
+export const localSessionStatusView = z.strictObject({
+  schema: z.literal(1),
+  ...viewShape(fields),
+});
+
+export type LocalSessionStatus = z.infer<typeof localSessionStatusView>;
+
+// 値の無い項目（undefined）と、項目が 1 つも残らなかった入れ物を落とす。値は書き換えない
+function pruned(value: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, v] of Object.entries(value)) {
+    if (v === undefined) continue;
+    if (typeof v === "object" && v !== null) {
+      const inner = pruned(v as Record<string, unknown>);
+      if (Object.keys(inner).length > 0) out[key] = inner;
+      continue;
+    }
+    out[key] = v;
+  }
+  return out;
+}
+
+// 受けた値を LocalSessionStatus に読む。物でないか schema が 1 でなければ null。
+// 知らない項目は落とし、形に外れた項目はその項目だけを落とす（ほかの項目は残す）。値を書き換えない（丸め・切り詰めをしない）
+export function parseLocalSessionStatus(value: unknown): LocalSessionStatus | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const parsed = localSessionStatus.safeParse(value);
+  if (!parsed.success) return null;
+  return pruned(parsed.data) as LocalSessionStatus;
+}
