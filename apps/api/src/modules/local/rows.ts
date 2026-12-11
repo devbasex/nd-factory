@@ -34,8 +34,9 @@ export async function readSession(db: Db, machineId: Id<"mch">, containerId: str
 }
 
 // 先頭の 1 行、その行の子孫（チャンクとサブエージェントの会話）を飛ばした次の 1 行、を繰り返して、条件に合う行だけを読む。
-// 1 つの手元の会話につき問い合わせ 1 回で、30 日分のチャンクを読まない。sort の範囲 [from, to] は両端を含む
-async function readSkipping(db: Db, machineId: Id<"mch">, first: string, to: string, depth: number, max: number): Promise<LocalSessionRow[]> {
+// 1 つの手元の会話につき問い合わせ 1 回で、30 日分のチャンクを読まない。sort の範囲 [from, to] は両端を含む。
+// nowMs があれば、TTL を過ぎてまだ消えていない行を数えずに飛ばし、期限内の行を max 件まで読み進める
+async function readSkipping(db: Db, machineId: Id<"mch">, first: string, to: string, depth: number, max: number, nowMs: number | null): Promise<LocalSessionRow[]> {
   const rows: LocalSessionRow[] = [];
   let from = first;
   while (rows.length < max) {
@@ -48,7 +49,7 @@ async function readSkipping(db: Db, machineId: Id<"mch">, first: string, to: str
     from = `${parts.slice(0, depth).join("#")}${AFTER_DESCENDANTS}`;
     if (parts.length !== depth) continue;
     const read = readRow(localSessionCodec, raw);
-    if (read.ok) rows.push(read.row);
+    if (read.ok && (nowMs === null || !isExpired(read.row.expire_at, nowMs))) rows.push(read.row);
   }
   return rows;
 }
@@ -56,14 +57,15 @@ async function readSkipping(db: Db, machineId: Id<"mch">, first: string, to: str
 // 本体の手元の会話の行だけを返す（チャンクの行とサブエージェントの会話の行を除く）。1 台 50 本までなので、問い合わせは会話の数 + 1 回
 export async function readSessions(db: Db, machineId: Id<"mch">): Promise<readonly LocalSessionRow[]> {
   // 本体の行のソートキーは SESSION#<コンテナの ID>#<ラッパーの ID> の 3 区切り
-  return readSkipping(db, machineId, "SESSION#", "SESSION$", 3, Number.POSITIVE_INFINITY);
+  return readSkipping(db, machineId, "SESSION#", "SESSION$", 3, Number.POSITIVE_INFINITY, null);
 }
 
-// その本体の下のサブエージェントの会話の行だけを返す。SUBAGENT_LIST_MAX 件で切り、最後にチャンクを受けた時刻の新しい順に返す
-export async function readSubagentSessions(db: Db, machineId: Id<"mch">, containerId: string, sessionId: string): Promise<readonly LocalSessionRow[]> {
+// その本体の下のサブエージェントの会話の行だけを返す。TTL を過ぎてまだ消えていない行を除いてから SUBAGENT_LIST_MAX 件で切り、
+// 最後にチャンクを受けた時刻の新しい順に返す（期限切れの行が枠を埋めて、期限内の会話が欠けないようにする）
+export async function readSubagentSessions(db: Db, machineId: Id<"mch">, containerId: string, sessionId: string, nowMs: number): Promise<readonly LocalSessionRow[]> {
   const prefix = `${sessionSortOf(containerId, sessionId, null)}#SUB#`;
   // サブエージェントの会話の行のソートキーは SESSION#<コンテナの ID>#<ラッパーの ID>#SUB#<エージェントの ID> の 5 区切り
-  const rows = await readSkipping(db, machineId, prefix, `${prefix}~`, 5, SUBAGENT_LIST_MAX);
+  const rows = await readSkipping(db, machineId, prefix, `${prefix}~`, 5, SUBAGENT_LIST_MAX, nowMs);
   return [...rows].sort((a, b) => (b.last_chunk_at ?? "").localeCompare(a.last_chunk_at ?? ""));
 }
 

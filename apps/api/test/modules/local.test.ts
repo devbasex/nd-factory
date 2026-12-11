@@ -290,6 +290,29 @@ describe("localMessagesListHandler", () => {
     expect(cut.next_cursor).toBe(String(base + 15));
   });
 
+  it("本文の上限は要求の全体で共有し、2 つの会話の一括取得でも合計 4 MB で切って、尽きた後の要素は空で続きのカーソルが入る", async () => {
+    const e = env();
+    seedSession(e);
+    seedSession(e, { session_id: "organizer-2" });
+    const body = new Uint8Array(262_144).fill(7);
+    seedChunks(e, seqRange(16), { body, length: body.length });
+    seedChunks(e, seqRange(16), { session_id: "organizer-2", body, length: body.length });
+    const call: OperationCall = { ...callOf("local_messages.list", messagesItem(), human(OWNER)), items: [messagesItem(), messagesItem({ session_id: "organizer-2" }), messagesItem({ session_id: "organizer-2", direction: "older" })] };
+    const result = await dispatch(call, e.deps);
+    const [first, second, third] = (result.kind === "items" ? result.items : []).map((r) => messagesOk(r as unknown as Record<string, unknown>));
+    expect(first?.items).toHaveLength(16);
+    expect(first?.next_cursor).toBeNull();
+    expect(second?.items).toEqual([]);
+    expect(second?.next_cursor).toBe(String(base - 1));
+    expect(third?.items).toEqual([]);
+    expect(third?.next_cursor).toBe(String(base + 16));
+    // 続きのカーソルで別の要求として読むと、その会話の先頭から出る
+    const next = messagesOk(await listMessages(e, { session_id: "organizer-2", cursor: second?.next_cursor }));
+    expect(next.items.map((m) => m.seq)).toEqual(seqRange(16));
+    const total = JSON.stringify(result).length;
+    expect(total).toBeLessThan(6 * 1024 * 1024);
+  });
+
   it("direction: older は、カーソルが無ければ最も新しい 50 チャンクが古い順に出て、next_cursor が最も古い連番になる", async () => {
     const e = env();
     seedSession(e);
@@ -542,9 +565,9 @@ describe("readSessions・readSubagentSessions・readStatuses", () => {
     seedChunks(e, [base + 1], { session_id: "a", agent_id: "x1" });
     seedSession(e, { session_id: "a-b", agent_id: "y1" });
     expect((await readSessions(e.deps.db, MCH)).map((r) => r.session_id)).toEqual(["a", "a-b", "a.b", "a_c"]);
-    expect((await readSubagentSessions(e.deps.db, MCH, "host", "a")).map((r) => r.agent_id)).toEqual(["x1"]);
-    expect((await readSubagentSessions(e.deps.db, MCH, "host", "a-b")).map((r) => r.agent_id)).toEqual(["y1"]);
-    expect(await readSubagentSessions(e.deps.db, MCH, "host", "a.b")).toEqual([]);
+    expect((await readSubagentSessions(e.deps.db, MCH, "host", "a", NOW)).map((r) => r.agent_id)).toEqual(["x1"]);
+    expect((await readSubagentSessions(e.deps.db, MCH, "host", "a-b", NOW)).map((r) => r.agent_id)).toEqual(["y1"]);
+    expect(await readSubagentSessions(e.deps.db, MCH, "host", "a.b", NOW)).toEqual([]);
   });
 
   it("readSubagentSessions は、その本体のサブエージェントの会話だけを最後のチャンクの新しい順に返し、200 本で切る", async () => {
@@ -556,12 +579,21 @@ describe("readSessions・readSubagentSessions・readStatuses", () => {
       const agent = `agent${String(i).padStart(3, "0")}`;
       seedSession(e, { agent_id: agent, last_chunk_at: new Date(NOW - i * 1000).toISOString() });
     }
-    const rows = await readSubagentSessions(e.deps.db, MCH, "host", "organizer-1");
+    const rows = await readSubagentSessions(e.deps.db, MCH, "host", "organizer-1", NOW);
     expect(rows).toHaveLength(200);
     expect(rows.every((r) => r.session_id === "organizer-1")).toBe(true);
     expect(rows[0]?.agent_id).toBe("agent000");
     const times = rows.map((r) => r.last_chunk_at ?? "");
     expect([...times].sort().reverse()).toEqual(times);
+  });
+
+  it("readSubagentSessions は TTL を過ぎた行を数えずに読み進め、先に並ぶ 200 行が期限切れでも後ろの期限内の会話を返す", async () => {
+    const e = env();
+    seedSession(e);
+    for (let i = 0; i < 200; i += 1) seedSession(e, { agent_id: `agent${String(i).padStart(3, "0")}`, expire_at: SEC(NOW) });
+    seedSession(e, { agent_id: "zz-alive" });
+    const rows = await readSubagentSessions(e.deps.db, MCH, "host", "organizer-1", NOW);
+    expect(rows.map((r) => r.agent_id)).toEqual(["zz-alive"]);
   });
 
   it("readSession は本体とサブエージェントの会話の行を読み、無ければ null", async () => {
