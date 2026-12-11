@@ -112,8 +112,9 @@ function requestReject(principal: Principal, op: OperationDef): "human_only" | "
       return op.endpoint === "user" ? null : "scope_insufficient";
     case "delegation":
       if (op.endpoint !== "user") return "scope_insufficient";
-      // 範囲の並びが空の委任（自分の手元のマシンだけを選んだ委任）は、手元の会話を読む操作の外を、種類によらず断る（決定 6）
-      if (principal.scope.projectIds.length === 0 && !LOCAL_READ_SET.has(op.name)) return "scope_insufficient";
+      // 範囲の並びが空の委任（自分の手元のマシンだけを選んだ委任）は、手元の会話を読む操作の外を、種類によらず断る（決定 6）。
+      // 空なのにフラグの無い委任は作れない形で、来たら全操作を断る
+      if (principal.scope.projectIds.length === 0 && !(principal.scope.localMachines === true && LOCAL_READ_SET.has(op.name))) return "scope_insufficient";
       if (op.humanOnly === "always") return "human_only";
       if (op.delegationKind === null) return "human_only";
       return DELEGATION_RANK[principal.scope.operations] >= DELEGATION_RANK[op.delegationKind] ? null : "scope_insufficient";

@@ -308,6 +308,13 @@ describe("authorize: 範囲が空の委任は LOCAL_READ_OPERATIONS の外を呼
     }
   });
 
+  it("空なのにフラグの無い委任（作れない形）は、3 つの読み出しも断る", async () => {
+    const noFlag: Principal = { kind: "delegation", userId: OWNER, delegationId: id("dlg", 52), scope: { projectIds: [], operations: "read" }, clientName: "acme-agent" };
+    for (const name of LOCAL_READ_OPERATIONS) {
+      expect(await authorize(noFlag, operationByName(name)!, [{}], fakeScope(world())), name).toEqual({ reject: "scope_insufficient" });
+    }
+  });
+
   it("操作の表のほかの全操作を表から並べて呼ぶと、どれも 403 scope_insufficient（種類が manage でも）", async () => {
     const others = OPERATIONS.filter((op) => !local.has(op.name));
     expect(others.length).toBeGreaterThan(0);
