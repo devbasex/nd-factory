@@ -66,12 +66,15 @@ async function guarded(run: () => Promise<PurgeOutcome>): Promise<Step> {
   }
 }
 
+// 次の行・頁・対象に取りかかる前に確かめる。足りなければ止めて次の回に回す
+const outOfTime = (remainingMs: () => number): boolean => remainingMs() < RESERVE_MS;
+
 const isOverdue = (nowMs: number, sinceIso: string | null): boolean => sinceIso !== null && nowMs - Date.parse(sinceIso) > OVERDUE_MS;
 
 // パーティションの行を、keepSk の行を除いて 25 件ずつ消す。残りが無くなれば done、残り時間が足りなければ partial
 async function purgePartition(deps: ScheduledDeps, pk: string, keepSk: string, remainingMs: () => number): Promise<PurgeOutcome> {
   for (;;) {
-    if (remainingMs() < RESERVE_MS) return "partial";
+    if (outOfTime(remainingMs)) return "partial";
     // keepSk の行が頁に混ざっても 25 件を消せるよう、1 件多く読む
     const page = await deps.db.query(TABLE, { partition: { column: "pk", value: pk } }, { limit: PURGE_BATCH + 1, consistent: true });
     const rows = page.items.filter((row) => row["sk"] !== keepSk).slice(0, PURGE_BATCH);
@@ -163,7 +166,12 @@ export async function purgeRetiredMachines(deps: ScheduledDeps): Promise<PurgeRe
   let done = 0;
   let left = 0;
   let overdue = 0;
-  for (const entry of pending) {
+  for (const [index, entry] of pending.entries()) {
+    // 残り時間が足りなければ、残りの対象を読まずに次の回へ回し、件数のログまで進む
+    if (outOfTime(deps.remainingMs)) {
+      left += pending.length - index;
+      break;
+    }
     const machineId = idIn(entry, "machine_id", "mch");
     if (machineId === null) {
       left += 1;
@@ -191,11 +199,12 @@ export async function purgeRetiredMachines(deps: ScheduledDeps): Promise<PurgeRe
 
 type UserStats = { retired: number; readonly errors: Set<string> };
 
-// 持ち主のパーティションの行を全部読む
-async function readOwnerRows(deps: ScheduledDeps, userId: string): Promise<StoredRow[]> {
+// 持ち主のパーティションの行を全部読む。読み終える前に残り時間が足りなくなれば null
+async function readOwnerRows(deps: ScheduledDeps, userId: string, remainingMs: () => number): Promise<StoredRow[] | null> {
   const out: StoredRow[] = [];
   let startKey: StoredRow | null = null;
   do {
+    if (outOfTime(remainingMs)) return null;
     const page = await deps.db.query(TABLE, { partition: { column: "pk", value: `USER#${userId}` } }, { limit: 100, startKey, consistent: true });
     out.push(...page.items);
     startKey = page.lastKey;
@@ -203,11 +212,18 @@ async function readOwnerRows(deps: ScheduledDeps, userId: string): Promise<Store
   return out;
 }
 
-// 登録を解除していないマシンを 1 台ずつ登録解除し、接続を切る。条件に外れたマシンがあれば true（次の回に回す）
-async function retireMachines(deps: ScheduledDeps, machines: readonly MachineRow[], rows: readonly StoredRow[], stats: UserStats): Promise<boolean> {
+// 登録を解除していないマシンを 1 台ずつ登録解除し、接続を切る。条件に外れたマシンがあるか、残り時間が足りず止めたら true（次の回に回す）
+async function retireMachines(
+  deps: ScheduledDeps,
+  machines: readonly MachineRow[],
+  rows: readonly StoredRow[],
+  stats: UserStats,
+  remainingMs: () => number,
+): Promise<boolean> {
   let deferred = false;
   for (const machine of machines) {
     if (machine.state === "deleted") continue;
+    if (outOfTime(remainingMs)) return true;
     const outcome = await writeAtomically(deps.db, deps.buildRetire(machine, "owner_deleted", deps.clock.epochMs()));
     if (!outcome.ok) {
       // 同じ回にそのマシンの要求が先に書いた。次の回が読み直して登録解除する
@@ -230,14 +246,17 @@ async function retireMachines(deps: ScheduledDeps, machines: readonly MachineRow
 
 async function purgeUserStep(deps: ScheduledDeps, userId: string, remainingMs: () => number, stats: UserStats): Promise<Step> {
   return guarded(async () => {
-    const rows = await readOwnerRows(deps, userId);
+    const rows = await readOwnerRows(deps, userId, remainingMs);
+    if (rows === null) return "partial";
     const reads = rows.filter((row) => typeof row["sk"] === "string" && row["sk"].startsWith("MACHINE#")).map((row) => readRow(machineCodec, row));
     const machines = reads.flatMap((read) => (read.ok ? [read.row] : []));
     // 形を読めないマシンの行は、登録解除できないので消さない
     let pending = machines.length !== reads.length;
-    if (await retireMachines(deps, machines, rows, stats)) pending = true;
+    if (await retireMachines(deps, machines, rows, stats, remainingMs)) return "partial";
+    if (pending) return "partial";
     // どのマシンにも削除待ちのフラグが残っていなければ、マシンの会話は消え終えている。残る間は purgeRetiredMachines が消すので次の回に回す
     for (const machine of machines) {
+      if (outOfTime(remainingMs)) return "partial";
       if ((await deps.db.get(TABLE, { pk: `MACHINE#${machine.machine_id}`, sk: "PURGE" }, true)) !== null) pending = true;
     }
     if (pending) return "partial";
@@ -265,7 +284,12 @@ export async function purgeDeletedUsers(deps: ScheduledDeps): Promise<UserPurgeR
   let done = 0;
   let left = 0;
   let overdue = 0;
-  for (const entry of pending) {
+  for (const [index, entry] of pending.entries()) {
+    // 残り時間が足りなければ、残りの対象を読まずに次の回へ回し、件数のログまで進む
+    if (outOfTime(deps.remainingMs)) {
+      left += pending.length - index;
+      break;
+    }
     const userId = idIn(entry, "user_id", "usr");
     if (userId === null) {
       left += 1;
