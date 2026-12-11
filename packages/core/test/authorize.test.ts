@@ -199,6 +199,93 @@ describe("authorize: 委任", () => {
   });
 });
 
+// 課題 #399 の受け入れ条件 9 の土台: 範囲の並びが 1 件以上ある委任の、今の要求全体の判定（requestReject）と範囲の内外を縛るリグレッションテスト。
+// 範囲が空の委任を足りない読み出しだけ通す変更を入れても、範囲が 1 件以上ある委任の判定がこの表のまま変わらないことを確かめる
+describe("authorize: 範囲の並びが 1 件以上ある委任の判定（リグレッション）", () => {
+  const KINDS = ["read", "run", "manage"] as const;
+  // 操作の表の印（委任の種類）ごとの作り物の操作。manage は持ち主だけの操作なので、持ち主の委任で呼ぶ
+  const opsByKind = { read: projectsGet, run: sprintsCreate, manage: projectsRename } as const;
+  const RANK = { read: 0, run: 1, manage: 2 } as const;
+
+  it("委任の種類が操作の印以上なら要求全体では断らず、足りなければ要求全体の 403 scope_insufficient（範囲の並びが 1 件でも 2 件でも同じ）", async () => {
+    const table = world();
+    for (const projectIds of [[P_A], [P_A, P_B]]) {
+      for (const held of KINDS) {
+        for (const required of KINDS) {
+          const scope = fakeScope(table);
+          const decision = await authorize(delegation(OWNER, projectIds, held), opsByKind[required], [{ project_id: P_A }], scope);
+          if (RANK[held] >= RANK[required]) {
+            // 範囲の内の見える要素は、委任の種類が足りれば allow（人の役割は委任した人のもの）
+            expect(items(decision), `${held} の委任で ${required} の操作`).toEqual([{ decision: "allow", projectId: P_A, role: "owner" }]);
+          } else {
+            expect(decision, `${held} の委任で ${required} の操作`).toEqual({ reject: "scope_insufficient" });
+            // 要求全体の拒みは、読み手を 1 回も呼ばずに返す
+            expect(scope.calls).toEqual([]);
+          }
+        }
+      }
+    }
+  });
+
+  it("人だけの操作（印 always）は委任の種類によらず要求全体の 403 human_only で、読み手を呼ばない", async () => {
+    const table = world();
+    for (const held of KINDS) {
+      for (const op of [delegationsCreate, sessionsCreate]) {
+        const scope = fakeScope(table);
+        expect(await authorize(delegation(OWNER, [P_A, P_B], held), op, [{}], scope), `${held} の委任で ${op.name}`).toEqual({ reject: "human_only" });
+        expect(scope.calls).toEqual([]);
+      }
+    }
+  });
+
+  it("利用者向けでない経路（ランナー・手元のマシン向け）は、委任の種類によらず要求全体の 403 scope_insufficient", async () => {
+    const table = world();
+    for (const held of KINDS) {
+      for (const op of [runnerEventsAppend, machineLanesPull]) {
+        const scope = fakeScope(table);
+        expect(await authorize(delegation(OWNER, [P_A], held), op, [{ project_id: P_A }], scope), `${held} の委任で ${op.name}`).toEqual({ reject: "scope_insufficient" });
+        expect(scope.calls).toEqual([]);
+      }
+    }
+  });
+
+  it("要素だけ人だけの操作（印 per_item）は要求全体では断らず、要素ごとに判定する", async () => {
+    const table = world();
+    const question = id("qst", 61);
+    table.seed("decisions", { pk: `PROJECT#${P_A}`, sk: `QUESTION#${question}`, schema_version: 1, version: 1, human_only: true });
+    const decision = await authorize(delegation(MEMBER, [P_A], "run"), questionsAnswer, [{ project_id: P_A, question_id: question }], fakeScope(table));
+    expect(items(decision)).toEqual([{ decision: "deny", status: 403, reason: "human_only" }]);
+    // 委任の種類が足りなければ、要素を見る前に要求全体で断る
+    expect(await authorize(delegation(MEMBER, [P_A], "read"), questionsAnswer, [{ project_id: P_A, question_id: question }], fakeScope(table))).toEqual({ reject: "scope_insufficient" });
+  });
+
+  it("範囲の内は委任した人に見える要素だけ allow、範囲の外は委任した人に見えても 404 not_found（要求全体では断らない）", async () => {
+    const table = world();
+    const scope = fakeScope(table);
+    // OWNER にはチーム A の P_A だけが見える。範囲は P_B だけ → P_A は範囲の外
+    expect(items(await authorize(delegation(OWNER, [P_B]), projectsGet, [{ project_id: P_A }], scope))).toEqual([NOT_FOUND]);
+    // 範囲が P_A を含む → P_A は allow、範囲の中でも委任した人に見えない P_B と、無い P_MISSING は 404
+    const mixed = items(await authorize(delegation(OWNER, [P_A, P_B, P_MISSING]), projectsGet, [{ project_id: P_A }, { project_id: P_B }, { project_id: P_MISSING }], scope));
+    expect(mixed).toEqual([{ decision: "allow", projectId: P_A, role: "owner" }, NOT_FOUND, NOT_FOUND]);
+    // 範囲の外は、書く操作でも持ち主だけの操作でも 404（403 で存在を明かさない）
+    expect(items(await authorize(delegation(OWNER, [P_B]), projectsRename, [{ project_id: P_A }], scope))).toEqual([NOT_FOUND]);
+  });
+
+  it("委任の種類が足りていても、範囲の外・見えない要素に役割の 403 を返さず、見える要素でメンバーの持ち主だけの操作は 403 role_insufficient", async () => {
+    const table = world();
+    const scope = fakeScope(table);
+    expect(items(await authorize(delegation(MEMBER, [P_A]), projectsRename, [{ project_id: P_A }], scope))).toEqual([{ decision: "deny", status: 403, reason: "role_insufficient" }]);
+    expect(items(await authorize(delegation(MEMBER, [P_B]), projectsRename, [{ project_id: P_A }], scope))).toEqual([NOT_FOUND]);
+  });
+
+  it("範囲の外の見えるプロジェクトは、見える集まりにも入らない（visibleProjectIds は範囲との重なりだけ）", async () => {
+    const table = world();
+    const scope = fakeScope(table);
+    expect(await visibleProjectIds(delegation(OWNER, [P_A, P_B]), scope)).toEqual([P_A]);
+    expect(await visibleProjectIds(delegation(OWNER, [P_B]), scope)).toEqual([]);
+  });
+});
+
 describe("authorize: 割り当てを移す途中（I2 の例外）", () => {
   it("移す先のチームの持ち主は、名前だけを読む操作の要素だけ通る", async () => {
     const table = world();
