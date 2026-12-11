@@ -1,0 +1,231 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { machineProblem, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { machineToken } from "@nd-factory/contracts/tokens";
+import { createDpopProof, type DpopSigner } from "@nd-factory/core/dpop";
+import type { JWK } from "jose";
+import { isErrno, readState, writeFileAtomic, writeState, type RuntimeState } from "./state.ts";
+
+// 手元のマシンの要求を 1 本送る。DPoP の proof とヘッダ `ND-Runtime-Version` を付け、応答の値を状態へ書く。
+// token・proof・サーバーの nonce は、ログにも戻り値の理由にも出さない
+
+export const REQUEST_NONCE_HEADER = "ND-Request-Nonce";
+const SERVER_NONCE_HEADER = "DPoP-Nonce";
+const NEW_TOKEN_HEADER = "ND-Machine-Token";
+const MIN_VERSION_HEADER = "ND-Runtime-Min-Version";
+
+/** 状態ディレクトリのファイル名 */
+export const SEND_AT_FILE = "send-at";
+export const OUTDATED_FILE = "outdated.json";
+/** 終了コード 3 で終わる前に書く「登録し直しが要る」印（launchd に起こし直させない）。`register` が登録を終えたら消す */
+export const REREGISTER_FLAG_FILE = "reregister-required";
+
+export const RETRY_AFTER_DEFAULT_SECONDS = 60;
+export const RETRY_AFTER_MAX_SECONDS = 86_400;
+/** リクエストの間隔の下限（秒）。2 秒より短い値と読めない値は 2 秒として扱う */
+export const MIN_INTERVAL_SECONDS = 2;
+const REQUEST_SPACING_MS = 2_000;
+const SEND_WINDOW_MS = 600_000;
+const NONCE_RETRY_LIMIT = 3;
+const PROOF_RETRY_LIMIT = 3;
+
+export type MachineRoute = "heartbeats/create" | "local_messages/create";
+
+export type ClientContext = {
+  /** 状態ディレクトリ */
+  dir: string;
+  /** 自分の版（ヘッダ `ND-Runtime-Version` の値） */
+  version: string;
+  signer: DpopSigner;
+  fetch?: typeof fetch;
+  nowMs?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+};
+
+export type SendResult =
+  | { kind: "ok"; status: number; body: unknown }
+  /** 426: nd ランタイムの更新が要る。終了コード 4 */
+  | { kind: "outdated"; outdated: string }
+  /** 429: `retryAfterSeconds` の後に送り直す */
+  | { kind: "limited"; limited: "request_limit" | "storage_limit"; retryAfterSeconds: number }
+  /** 止める。終了コード 3（登録し直しが要る）か 1（手元で直せる） */
+  | { kind: "stopped"; exitCode: 1 | 3; status: number; reason: string }
+  /** つながらない・5xx・409 など。状態を進めず、同じ token で送り直せる */
+  | { kind: "retry"; reason: string }
+  /** そのほかの拒み（400 など）。送り直さない */
+  | { kind: "rejected"; status: number; reason: string };
+
+/** サーバーの値から、リクエストの間隔（秒）を決める。2 秒より短い値と読めない値は 2 秒 */
+export function normalizeInterval(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= MIN_INTERVAL_SECONDS ? value : MIN_INTERVAL_SECONDS;
+}
+
+export async function sendSigned(route: MachineRoute, body: unknown, ctx: ClientContext): Promise<SendResult> {
+  const doFetch = ctx.fetch ?? fetch;
+  const now = ctx.nowMs ?? Date.now;
+  const sleep = ctx.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const bytes = new TextEncoder().encode(JSON.stringify(body));
+
+  let nonceOverride: string | undefined;
+  let nonceRetries = 0;
+  let proofRetries = 0;
+  for (;;) {
+    const state = await readState(ctx.dir);
+    if (state?.api === undefined || state.token === undefined || state.key_jwk === undefined) {
+      return { kind: "stopped", exitCode: 1, status: 0, reason: "not_registered" };
+    }
+    const url = `${state.api}/v1/machine/${route}`;
+    const requestNonce = randomNonce();
+    const sentAt = now();
+    // 送る時刻を先にファイルへ書く（再起動の後も直近 600 秒の本数を引き継ぐため）
+    await recordSend(ctx.dir, sentAt);
+    const proof = await createDpopProof(
+      {
+        jwk: state.key_jwk as JWK,
+        htm: "POST",
+        htu: url,
+        iat: Math.floor(sentAt / 1000),
+        jti: crypto.randomUUID(),
+        accessToken: state.token,
+        body: bytes,
+        requestNonce,
+        nonce: nonceOverride ?? state.server_nonce,
+      },
+      ctx.signer,
+    );
+
+    let response: Response;
+    try {
+      response = await doFetch(url, {
+        method: "POST",
+        redirect: "manual",
+        headers: {
+          authorization: `Bearer ${state.token}`,
+          dpop: proof,
+          [REQUEST_NONCE_HEADER]: requestNonce,
+          [RUNTIME_VERSION_HEADER]: ctx.version,
+          "content-type": "application/json",
+        },
+        body: bytes as Uint8Array<ArrayBuffer>,
+      });
+    } catch {
+      return { kind: "retry", reason: "network" };
+    }
+    const status = response.status;
+    const json = await readJson(response);
+
+    if (status >= 200 && status < 300) {
+      await commitSuccess(ctx.dir, state, response, json);
+      return { kind: "ok", status, body: json };
+    }
+    if (status === 426) {
+      const parsed = machineProblem.safeParse(json);
+      const minVersion =
+        parsed.success && parsed.data.status === 426 ? parsed.data.min_version : (response.headers.get(MIN_VERSION_HEADER) ?? "unknown");
+      await writeFileAtomic(
+        join(ctx.dir, OUTDATED_FILE),
+        JSON.stringify({ min_version: minVersion, received_at: new Date(now()).toISOString(), version: ctx.version }) + "\n",
+        0o600,
+      );
+      return { kind: "outdated", outdated: minVersion };
+    }
+    if (status === 429) {
+      const parsed = machineProblem.safeParse(json);
+      const limited = parsed.success && parsed.data.status === 429 ? parsed.data.reason : "request_limit";
+      return { kind: "limited", limited, retryAfterSeconds: parseRetryAfter(response.headers.get("retry-after")) };
+    }
+    if (status === 401) {
+      const reason = reasonOf(json);
+      if (reason === "use_dpop_nonce") {
+        const next = response.headers.get(SERVER_NONCE_HEADER);
+        nonceRetries += 1;
+        if (next === null || nonceRetries >= NONCE_RETRY_LIMIT) return { kind: "retry", reason: "use_dpop_nonce" };
+        nonceOverride = next;
+        await sleep(Math.max(REQUEST_SPACING_MS - (now() - sentAt), 0));
+        continue;
+      }
+      if (reason === "machine_suspended" || reason === "machine_deleted" || reason === "unauthorized") {
+        const machineState = reason === "machine_suspended" ? "suspended" : reason === "machine_deleted" ? "deleted" : state.machine_state;
+        await writeState(ctx.dir, { ...state, ...(machineState === undefined ? {} : { machine_state: machineState }) });
+        await writeFileAtomic(join(ctx.dir, REREGISTER_FLAG_FILE), `${new Date(now()).toISOString()}\n`, 0o600);
+        return { kind: "stopped", exitCode: 3, status, reason };
+      }
+      if (reason === "dpop_invalid" && isClockSkew(json)) {
+        return { kind: "stopped", exitCode: 1, status, reason: "clock_skew" };
+      }
+      // dpop_invalid（ほか）・dpop_replayed: 新しい jti で作り直す。同じ 401 が続けば止める
+      proofRetries += 1;
+      if (proofRetries >= PROOF_RETRY_LIMIT) {
+        await writeFileAtomic(join(ctx.dir, REREGISTER_FLAG_FILE), `${new Date(now()).toISOString()}\n`, 0o600);
+        return { kind: "stopped", exitCode: 3, status, reason };
+      }
+      await sleep(Math.max(REQUEST_SPACING_MS - (now() - sentAt), 0));
+      continue;
+    }
+    if (status === 409 || status >= 500) return { kind: "retry", reason: String(status) };
+    return { kind: "rejected", status, reason: reasonOf(json) };
+  }
+}
+
+/** 応答の nonce・token・間隔・WebSocket の URL を状態へ書く。2xx の後だけ呼ぶ */
+async function commitSuccess(dir: string, before: RuntimeState, response: Response, json: unknown): Promise<void> {
+  // 送っている間に別のコマンドが書いた値を落とさないよう、書く直前に読み直す
+  const current = (await readState(dir)) ?? before;
+  const next: RuntimeState = { ...current, machine_state: "online" };
+  const nonce = response.headers.get(SERVER_NONCE_HEADER);
+  if (nonce !== null && nonce !== "") next.server_nonce = nonce;
+  const token = response.headers.get(NEW_TOKEN_HEADER);
+  if (token !== null && machineToken.safeParse(token).success) next.token = token;
+  const record = typeof json === "object" && json !== null ? (json as Record<string, unknown>) : {};
+  next.request_interval_seconds = normalizeInterval(record["request_interval_seconds"]);
+  if (typeof record["socket_url"] === "string" && record["socket_url"] !== "") next.socket_url = record["socket_url"];
+  await writeState(dir, next);
+}
+
+/** 送った時刻を直近 600 秒の分だけ残して追記する（`send-at`。1 行 1 時刻） */
+async function recordSend(dir: string, atMs: number): Promise<void> {
+  let kept: number[] = [];
+  try {
+    kept = (await readFile(join(dir, SEND_AT_FILE), "utf8"))
+      .split("\n")
+      .map(Number)
+      .filter((value) => Number.isFinite(value) && value > atMs - SEND_WINDOW_MS);
+  } catch (error) {
+    if (!isErrno(error, "ENOENT")) throw error;
+  }
+  kept.push(atMs);
+  await writeFileAtomic(join(dir, SEND_AT_FILE), kept.join("\n") + "\n", 0o600);
+}
+
+async function readJson(response: Response): Promise<unknown> {
+  try {
+    return JSON.parse(await response.text());
+  } catch {
+    return null;
+  }
+}
+
+function reasonOf(json: unknown): string {
+  if (typeof json === "object" && json !== null) {
+    const reason = (json as Record<string, unknown>)["reason"];
+    if (typeof reason === "string") return reason;
+  }
+  return "unknown";
+}
+
+function isClockSkew(json: unknown): boolean {
+  if (typeof json !== "object" || json === null) return false;
+  const record = json as Record<string, unknown>;
+  return record["detail"] === "clock_skew" || record["code"] === "clock_skew";
+}
+
+/** `Retry-After`（秒）。読めなければ 60 秒、86,400 秒を上限にする */
+function parseRetryAfter(header: string | null): number {
+  const seconds = header !== null && /^\d+$/.test(header.trim()) ? Number(header.trim()) : RETRY_AFTER_DEFAULT_SECONDS;
+  return Math.min(seconds, RETRY_AFTER_MAX_SECONDS);
+}
+
+function randomNonce(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Buffer.from(bytes).toString("base64url");
+}

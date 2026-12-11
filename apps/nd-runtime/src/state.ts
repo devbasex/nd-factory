@@ -8,8 +8,22 @@ import { z } from "zod";
 const runtimeStateSchema = z.looseObject({
   /** `install --config-dir` が足した設定のディレクトリの実パス */
   extra_config_dirs: z.array(z.string()).default([]),
+  /** 接続先（API の origin。`register --api` の値） */
+  api: z.string().optional(),
   machine_id: z.string().optional(),
   token: z.string().optional(),
+  /** 最後に受けたマシンの状態。`sendSigned` が応答ごとに書く（`register` の直後は `pending`） */
+  machine_state: z.enum(["pending", "online", "suspended", "deleted"]).optional(),
+  /** 端末キーの保管庫と、公開鍵・フィンガープリント（`init` が書く）。秘密鍵は持たない */
+  key_storage: z.enum(["secure_enclave", "tpm", "file"]).optional(),
+  key_jwk: z.record(z.string(), z.unknown()).optional(),
+  key_fingerprint: z.string().optional(),
+  /** 応答で受けたサーバーの nonce・WebSocket の URL・リクエストの間隔（秒） */
+  server_nonce: z.string().optional(),
+  socket_url: z.string().optional(),
+  request_interval_seconds: z.number().optional(),
+  /** `register` で「続けない」を選んだ。`run` は会話ログを送らない */
+  send_declined: z.boolean().optional(),
 });
 
 export type RuntimeState = z.infer<typeof runtimeStateSchema>;

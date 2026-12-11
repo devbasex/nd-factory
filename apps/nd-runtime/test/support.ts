@@ -1,0 +1,125 @@
+import { createServer, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { Readable } from "node:stream";
+import { createClock } from "@nd-factory/core/clock";
+import { verifyDpopRequest, type DpopSubject, type DpopVerdict } from "@nd-factory/core/dpop";
+import { calculateJwkThumbprint, type JWK } from "jose";
+import type { ExecResult, Io } from "../src/io.ts";
+
+// 偽の登録の token（頭の UUID は作り物）。秘密の部分は 43 字
+export const SECRET = "s".repeat(43);
+export const TOKEN = `ndfm_usr_0190a0b0-0000-7000-8000-00000000000a.mch_0190a0b0-0000-7000-8000-00000000000b.${SECRET}`;
+export const MACHINE_ID = "mch_0190a0b0-0000-7000-8000-00000000000b";
+export const NEW_SECRET = "n".repeat(43);
+export const NEW_TOKEN = `ndfm_usr_0190a0b0-0000-7000-8000-00000000000a.mch_0190a0b0-0000-7000-8000-00000000000b.${NEW_SECRET}`;
+
+async function sha256Hex(text: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+  return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export type ProofCheck = {
+  proof: string | null;
+  token: string;
+  url: string;
+  body: Uint8Array;
+  requestNonce: string | null;
+  jwk: JWK;
+  serverNonce?: string;
+  /** 登録の token の秘密の部分（既定は `SECRET`） */
+  secret?: string;
+};
+
+/** `verifyDpopRequest`（API 側の照合）に proof を通す */
+export async function verifyProof(check: ProofCheck): Promise<DpopVerdict> {
+  const subject: DpopSubject = {
+    state: "online",
+    tokenExpiresAtMs: Date.now() + 86_400_000,
+    jkt: await calculateJwkThumbprint(check.jwk, "sha256"),
+    tokens: { current: await sha256Hex(check.secret ?? SECRET), unused: null, retired: [] },
+    serverNonce: check.serverNonce ?? "server-nonce-0001",
+    jtis: [],
+  };
+  return await verifyDpopRequest(
+    { token: check.token, proof: check.proof, method: "POST", url: check.url, body: check.body, requestNonce: check.requestNonce },
+    { load: async () => subject, suspend: async () => "done", notify: async () => undefined },
+    { clock: createClock(() => Date.now()) },
+  );
+}
+
+export type Recorded = { method: string; path: string; headers: IncomingHttpHeaders; body: Buffer };
+export type FakeServer = { origin: string; requests: Recorded[]; close(): Promise<void> };
+
+/** 偽の HTTP のサーバー（127.0.0.1 の空きポート）。`handler` が応答を決める */
+export async function startServer(
+  handler: (req: Recorded, res: ServerResponse, index: number) => void | Promise<void>,
+): Promise<FakeServer> {
+  const requests: Recorded[] = [];
+  const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      const recorded: Recorded = {
+        method: req.method ?? "",
+        path: req.url ?? "",
+        headers: req.headers,
+        body: Buffer.concat(chunks),
+      };
+      requests.push(recorded);
+      void Promise.resolve(handler(recorded, res, requests.length - 1)).catch(() => {
+        res.statusCode = 500;
+        res.end();
+      });
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return {
+    origin: `http://127.0.0.1:${port}`,
+    requests,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  };
+}
+
+export function reply(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
+  res.writeHead(status, { "content-type": "application/json", ...headers });
+  res.end(body === undefined ? "" : JSON.stringify(body));
+}
+
+export type FakeIo = { io: Io; out: string[]; err: string[]; asked: string[] };
+
+export function fakeIo(over: {
+  home: string;
+  platform?: NodeJS.Platform;
+  env?: NodeJS.ProcessEnv;
+  answers?: string[];
+  stdin?: string;
+  interactive?: boolean;
+}): FakeIo {
+  const out: string[] = [];
+  const err: string[] = [];
+  const asked: string[] = [];
+  const answers = [...(over.answers ?? [])];
+  const io: Io = {
+    platform: over.platform ?? "linux",
+    env: over.env ?? {},
+    home: over.home,
+    uid: 1000,
+    execPath: "/usr/bin/node",
+    scriptPath: "/tmp/nd-runtime.mjs",
+    stdin: Readable.from(over.stdin === undefined ? [] : [over.stdin]),
+    interactive: over.interactive ?? false,
+    out: (line) => void out.push(line),
+    err: (line) => void err.push(line),
+    ask: async (question) => {
+      asked.push(question);
+      return answers.shift() ?? "";
+    },
+    exec: async (): Promise<ExecResult> => ({ code: 0, output: "" }),
+  };
+  return { io, out, err, asked };
+}

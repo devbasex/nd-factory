@@ -10,5 +10,10 @@
   "devDependencies": {
     "esbuild": "0.28.2",
     "zod": "4.6.7"
+  },
+  "dependencies": {
+    "@nd-factory/contracts": "*",
+    "@nd-factory/core": "*",
+    "jose": "6.3.1"
   }
 }

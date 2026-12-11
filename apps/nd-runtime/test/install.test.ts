@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ExecResult, Io } from "../src/io.ts";
 import {
@@ -284,6 +285,8 @@ function fakeIo(over: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; ans
     home,
     uid: 1000,
     execPath: "/usr/bin/node",
+    stdin: Readable.from([]),
+    interactive: true,
     scriptPath: bundleFile,
     out: (l) => void out.push(l),
     err: (l) => void err.push(l),

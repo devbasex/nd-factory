@@ -1,3 +1,5 @@
+import type { Readable } from "node:stream";
+
 // 手元の OS とのやり取りの口。コマンドの部品はこの型だけを受け、本物の実装は main.ts が作る。テストは偽の実装で差し替える
 
 export type ExecResult = {
@@ -15,6 +17,10 @@ export type Io = {
   execPath: string;
   /** 打った配布物（`nd-runtime.mjs`）のパス */
   scriptPath: string;
+  /** 標準入力（`register` の token を受ける） */
+  stdin: Readable & { isTTY?: boolean; setRawMode?: (mode: boolean) => unknown };
+  /** 人が端末で打っている（標準入力が端末）。偽のとき、`ask` で確認を取れない */
+  interactive: boolean;
   out(line: string): void;
   err(line: string): void;
   /** 1 行の入力を受ける（確認の質問に使う） */
