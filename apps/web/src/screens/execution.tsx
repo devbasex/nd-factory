@@ -221,8 +221,9 @@ function MachineRow({ machine, owner, online, busy, onRemove }: { machine: Machi
           </>
         )}
       </span>
-      <span className="nd-note">{t("screens.execution.items.maxLanes", { count: machine.max_lanes })}</span>
-      <span className="nd-note">{t(machine.key_storage === "file" ? "screens.execution.items.keyInFile" : "screens.execution.items.keyInHardware")}</span>
+      {machine.key_storage === null ? null : (
+        <span className="nd-note">{t(machine.key_storage === "file" ? "screens.execution.items.keyInFile" : "screens.execution.items.keyInHardware")}</span>
+      )}
       {machine.runtime_version === null ? null : <span className="nd-note">{t("screens.execution.items.runtime", { version: machine.runtime_version })}</span>}
       {machine.clock_skew_seconds === null ? null : (
         <span className="nd-note">{t("screens.execution.items.clockSkew", { seconds: machine.clock_skew_seconds })}</span>
@@ -236,12 +237,12 @@ function MachineRow({ machine, owner, online, busy, onRemove }: { machine: Machi
   );
 }
 
-type MachinesProps = { teamId: string; machines: readonly Machine[]; owner: boolean; action: SettingsAction; online: boolean };
+type MachinesProps = { machines: readonly Machine[]; owner: boolean; action: SettingsAction; online: boolean };
 
 // 手元のマシンの一覧。外すときは、外す理由の種類を必ず選ばせる（既定の選択を置かない。machine.md の決定 170）。
 // 登録のダイアログは、配布物を示す読み取りの操作（名前は #7 が決める）がまだ無いので、最初の段から先へ進まない
 // （配布の目録がまだ置かれていない間と同じ。machine.md の「最初の反映」）
-function MachinesSection({ teamId, machines, owner, action, online }: MachinesProps) {
+function MachinesSection({ machines, owner, action, online }: MachinesProps) {
   const { t } = useI18n();
   const [registering, setRegistering] = useState(false);
   const [removing, setRemoving] = useState<Machine | null>(null);
@@ -257,7 +258,7 @@ function MachinesSection({ teamId, machines, owner, action, online }: MachinesPr
     setRemoving(null);
     setKind("");
     setReason("");
-    action.run("machines.delete", checked.values, { ids: { team_id: teamId, machine_id: target.machine_id } }, "screens.execution.states.machineRemoved");
+    action.run("machines.delete", checked.values, { ids: { machine_id: target.machine_id } }, "screens.execution.states.machineRemoved");
   };
   return (
     <section aria-label={t("screens.execution.sections.machines")} data-section="machines">
@@ -330,7 +331,7 @@ export function ExecutionScreen({ client, io, frame, params }: RouteScreenProps<
       reads: [
         { op: "execution_settings.get", item: { team_id: teamId } },
         { op: "model_keys.list", item: { team_id: teamId }, pages: "all" },
-        { op: "machines.list", item: { team_id: teamId }, pages: "all" },
+        { op: "machines.list", item: {}, pages: "all" },
       ],
       offline: "unreadable",
       returnTo,
@@ -362,7 +363,7 @@ export function ExecutionScreen({ client, io, frame, params }: RouteScreenProps<
         <ActionNotes action={action} online={online} />
         <SettingsSection key={`${settings.team_id}:${settings.version}`} settings={settings} owner={owner} action={action} online={online} />
         <KeysSection teamId={teamId} keys={detail.keys} owner={owner} action={action} online={online} />
-        <MachinesSection teamId={teamId} machines={detail.machines} owner={owner} action={action} online={online} />
+        <MachinesSection machines={detail.machines} owner={owner} action={action} online={online} />
       </div>
     );
   }

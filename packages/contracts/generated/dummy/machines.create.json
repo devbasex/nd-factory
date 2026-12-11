@@ -1,0 +1,93 @@
+{
+  "operation": "machines.create",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e210",
+        "token": "example-machine-token-1",
+        "register_command": "nd-runtime register --machine 1"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e211",
+        "token": "example-machine-token-2",
+        "register_command": "nd-runtime register --machine 2"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e212",
+        "token": "example-machine-token-3",
+        "register_command": "nd-runtime register --machine 3"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e213",
+        "token": "example-machine-token-4",
+        "register_command": "nd-runtime register --machine 4"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e214",
+        "token": "example-machine-token-5",
+        "register_command": "nd-runtime register --machine 5"
+      }
+    }
+  ],
+  "empty": null,
+  "edge": [],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "version_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "state_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 422,
+      "reason": "idempotency_key_reused"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "in_progress"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "machine_limit_reached"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

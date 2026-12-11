@@ -201,7 +201,7 @@ describe("実行の場所（R11）", () => {
     type(inputLabeled(dialog(host)!, "外す理由の種類"), "compromised");
     click(dialogButton(host, "外す"));
     await until(() => expect(named("machines.delete")).toHaveLength(1));
-    expect(named("machines.delete")[0]!.item).toEqual({ team_id: TEAM_ID, machine_id: first["machine_id"], removal_kind: "compromised" });
+    expect(named("machines.delete")[0]!.item).toEqual({ machine_id: first["machine_id"], removal_kind: "compromised", idempotency_key: expect.any(String) });
   });
 
   it("登録のダイアログは、配布物の情報が無い間は最初の段から先へ進まない", async () => {

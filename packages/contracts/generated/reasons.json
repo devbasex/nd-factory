@@ -1484,6 +1484,10 @@
       {
         "code": "in_progress",
         "status": 409
+      },
+      {
+        "code": "machine_limit_reached",
+        "status": 409
       }
     ],
     "machines.delete": [
@@ -1506,6 +1510,56 @@
       {
         "code": "state_mismatch",
         "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      }
+    ],
+    "machine_downloads.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+    "local_sessions.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+    "local_messages.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
       }
     ],
     "usage.get": [
@@ -2081,6 +2135,28 @@
       }
     ],
     "machine.lane_claims.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+    "machine.local_messages.create": [
       {
         "code": "item_invalid",
         "status": 400

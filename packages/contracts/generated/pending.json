@@ -44,10 +44,6 @@
     "owner": "#8"
   },
   {
-    "operation": "machines.create",
-    "owner": "#7"
-  },
-  {
     "operation": "issue_requests.create",
     "owner": "#10"
   },
@@ -98,6 +94,10 @@
   {
     "operation": "machine.lane_claims.create",
     "owner": "#7"
+  },
+  {
+    "operation": "machine.local_messages.create",
+    "owner": "#399"
   },
   {
     "operation": "machine.organizer_wipes.create",

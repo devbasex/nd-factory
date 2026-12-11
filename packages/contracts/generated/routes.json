@@ -385,6 +385,24 @@
   },
   {
     "method": "POST",
+    "path": "/v1/machine_downloads/list",
+    "operation": "machine_downloads.list",
+    "endpoint": "user"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/local_sessions/list",
+    "operation": "local_sessions.list",
+    "endpoint": "user"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/local_messages/list",
+    "operation": "local_messages.list",
+    "endpoint": "user"
+  },
+  {
+    "method": "POST",
     "path": "/v1/usage/get",
     "operation": "usage.get",
     "endpoint": "user"
@@ -531,6 +549,12 @@
     "method": "POST",
     "path": "/v1/machine/lane_claims/create",
     "operation": "machine.lane_claims.create",
+    "endpoint": "machine"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/machine/local_messages/create",
+    "operation": "machine.local_messages.create",
     "endpoint": "machine"
   },
   {
