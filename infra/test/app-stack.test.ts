@@ -308,6 +308,18 @@ describe("AppStack（client_id なし）", () => {
     expect(props.LogoutURLs).toEqual([(props.CallbackURLs as unknown[])[2]]);
   });
 
+  // サインアウトの確認（prompt=none）と連携の prompt は managed login でだけ効く。設計（docs/design/platform.md）は
+  // ドメインの版を 2 にし、画面のアプリのクライアントに managed login のスタイルを 1 件結ぶと決めている
+  it("利用者プールのドメインは managed login（版 2）で、画面のアプリのクライアントに managed login のスタイルを 1 件結ぶ", () => {
+    built.template.hasResourceProperties("AWS::Cognito::UserPoolDomain", { Domain: LOGIN_DOMAIN, ManagedLoginVersion: 2 });
+    const { id: clientId } = onlyResource(built.template, "AWS::Cognito::UserPoolClient");
+    const brandings = built.template.findResources("AWS::Cognito::ManagedLoginBranding");
+    expect(Object.values(brandings)).toHaveLength(1);
+    const [branding] = Object.values(brandings) as { Properties: Record<string, unknown> }[];
+    expect(branding?.Properties.ClientId).toEqual({ Ref: clientId });
+    expect(branding?.Properties.UseCognitoProvidedValues).toBe(true);
+  });
+
   it("画面の設定の値は利用者プールのドメインの URL・API の URL・クライアントの ID を持つ", () => {
     const cfg = built.stack.resolve(built.stack.webConfig) as Record<string, unknown>;
     expect(cfg.authority).toBe(`https://${LOGIN_DOMAIN}.auth.us-west-2.amazoncognito.com`);
