@@ -11,54 +11,59 @@ export const LOCAL_STATUS_MAX_BYTES = 4096;
 // updated_at からこの秒を過ぎた status を、画面で「古い」として出す
 export const LOCAL_STATUS_STALE_SECONDS = 300;
 
-// 項目の形（上限は設計書の表のとおり）
-const pct = z.number().min(0);
-const updatedAt = utcDateTime;
+// 項目の定義（並びと上限は設計書の表のとおり）。読む側と返す側の形と公開の型は、どれもこの 1 か所から組み立てる。
+// 値は項目の形か、入れ物を持つ項目なら中の項目の定義
 const str = (max: number) => z.string().max(max);
-const windowSize = z.int().min(1);
+const pct = z.number().min(0);
+
+const fields = {
+  updated_at: utcDateTime,
+  model: { id: str(128), display_name: str(128) },
+  effort: str(32),
+  context: { used_percentage: pct, window_size: z.int().min(1) },
+  cost_usd: pct,
+  rate_limits: { five_hour_used_percentage: pct, seven_day_used_percentage: pct },
+  claude_code_version: str(32),
+  workspace: { repository: str(128), branch: str(256) },
+  account_label: str(64),
+};
+
+type Leaves = Record<string, z.ZodType>;
+type Fields = Record<string, z.ZodType | Leaves>;
+
+// 入れ物の中の項目に、同じ組み立て方を当てる
+function mapLeaves<R>(leaves: Leaves, leaf: (schema: z.ZodType) => R): Record<string, R> {
+  return Object.fromEntries(Object.entries(leaves).map(([key, schema]) => [key, leaf(schema)]));
+}
+
+// 項目ごとに、項目の形と入れ物の組み立て方を変えて当てる
+function mapFields<R>(source: Fields, leaf: (schema: z.ZodType) => R, group: (leaves: Leaves) => R): Record<string, R> {
+  return Object.fromEntries(Object.entries(source).map(([key, value]) => [key, value instanceof z.ZodType ? leaf(value) : group(value)]));
+}
+
+// 返す側の形の項目の型（どれも省け、入れ物は知らない項目を許さない）。LocalSessionStatus は z.infer でここから導く
+type ViewShape<F extends Fields> = {
+  [K in keyof F]: F[K] extends z.ZodType ? z.ZodOptional<F[K]> : F[K] extends Leaves ? z.ZodOptional<z.ZodObject<ViewShape<F[K]>, z.core.$strict>> : never;
+};
+const optional = (schema: z.ZodType) => schema.optional();
+const viewShape = <F extends Fields>(source: F) =>
+  mapFields(source, optional, (leaves) => z.strictObject(mapLeaves(leaves, optional)).optional()) as ViewShape<F>;
 
 // 読む側の形。形に外れた項目だけを落とすため、項目ごとに optional と catch(undefined) を掛ける。物でない入れ物は入れ物ごと落とす
-const lenient = <T extends z.ZodType>(schema: T) => schema.optional().catch(undefined);
+const lenient = (schema: z.ZodType) => schema.optional().catch(undefined);
 
 export const localSessionStatus = z.object({
   schema: z.literal(1),
-  updated_at: lenient(updatedAt),
-  model: z.object({ id: lenient(str(128)), display_name: lenient(str(128)) }).optional().catch(undefined),
-  effort: lenient(str(32)),
-  context: z.object({ used_percentage: lenient(pct), window_size: lenient(windowSize) }).optional().catch(undefined),
-  cost_usd: lenient(pct),
-  rate_limits: z.object({ five_hour_used_percentage: lenient(pct), seven_day_used_percentage: lenient(pct) }).optional().catch(undefined),
-  claude_code_version: lenient(str(32)),
-  workspace: z.object({ repository: lenient(str(128)), branch: lenient(str(256)) }).optional().catch(undefined),
-  account_label: lenient(str(64)),
+  ...mapFields(fields, lenient, (leaves) => lenient(z.object(mapLeaves(leaves, lenient)))),
 });
 
 // 返す側の形（API の応答）。サーバーが parseLocalSessionStatus で整えた値を返すので、厳密に書く（JSON Schema と往復で合う）
 export const localSessionStatusView = z.strictObject({
   schema: z.literal(1),
-  updated_at: updatedAt.optional(),
-  model: z.strictObject({ id: str(128).optional(), display_name: str(128).optional() }).optional(),
-  effort: str(32).optional(),
-  context: z.strictObject({ used_percentage: pct.optional(), window_size: windowSize.optional() }).optional(),
-  cost_usd: pct.optional(),
-  rate_limits: z.strictObject({ five_hour_used_percentage: pct.optional(), seven_day_used_percentage: pct.optional() }).optional(),
-  claude_code_version: str(32).optional(),
-  workspace: z.strictObject({ repository: str(128).optional(), branch: str(256).optional() }).optional(),
-  account_label: str(64).optional(),
+  ...viewShape(fields),
 });
 
-export type LocalSessionStatus = {
-  schema: 1;
-  updated_at?: string;
-  model?: { id?: string; display_name?: string };
-  effort?: string;
-  context?: { used_percentage?: number; window_size?: number };
-  cost_usd?: number;
-  rate_limits?: { five_hour_used_percentage?: number; seven_day_used_percentage?: number };
-  claude_code_version?: string;
-  workspace?: { repository?: string; branch?: string };
-  account_label?: string;
-};
+export type LocalSessionStatus = z.infer<typeof localSessionStatusView>;
 
 // 値の無い項目（undefined）と、項目が 1 つも残らなかった入れ物を落とす。値は書き換えない
 function pruned(value: Record<string, unknown>): Record<string, unknown> {
