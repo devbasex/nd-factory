@@ -1,0 +1,206 @@
+import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { z } from "zod";
+
+// 状態ディレクトリの中の `state.json` と、ロックのファイル。状態ディレクトリは 0700、ファイルは 0600 にする。
+// 項目はあとのコマンド（init・register・run）が足すので、知らない項目を読み書きで落とさない（looseObject）
+
+const runtimeStateSchema = z.looseObject({
+  /** `install --config-dir` が足した設定のディレクトリの実パス */
+  extra_config_dirs: z.array(z.string()).default([]),
+  machine_id: z.string().optional(),
+  token: z.string().optional(),
+});
+
+export type RuntimeState = z.infer<typeof runtimeStateSchema>;
+
+const STATE_FILE = "state.json";
+const LOCK_RETRY_MS = 20;
+
+/** 状態ディレクトリ。Linux・WSL2 は `$XDG_STATE_HOME/nd-runtime/`（既定 `~/.local/state/nd-runtime/`）、macOS は `~/Library/Application Support/nd-runtime/` */
+export function stateDir(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string): string {
+  if (platform === "linux") {
+    // XDG の決まりに従い、絶対パスでない値は無いものとして扱う
+    const xdg = env.XDG_STATE_HOME;
+    const base = xdg !== undefined && xdg.startsWith("/") ? xdg : join(home, ".local", "state");
+    return join(base, "nd-runtime");
+  }
+  if (platform === "darwin") return join(home, "Library", "Application Support", "nd-runtime");
+  throw new Error(`対応していない OS です: ${platform}`);
+}
+
+/** `state.json` を読む。無いときと、JSON か形が違うときは null を返す */
+export async function readState(dir: string): Promise<RuntimeState | null> {
+  let text: string;
+  try {
+    text = await readFile(join(dir, STATE_FILE), "utf8");
+  } catch (error) {
+    if (isErrno(error, "ENOENT")) return null;
+    throw error;
+  }
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const parsed = runtimeStateSchema.safeParse(json);
+  return parsed.success ? parsed.data : null;
+}
+
+/** 一時ファイルへ 0600 で書いてリネームする。ディレクトリが無ければ 0700 で作る */
+export async function writeState(dir: string, state: RuntimeState): Promise<void> {
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  await writeFileAtomic(join(dir, STATE_FILE), JSON.stringify(state, null, 2) + "\n", 0o600);
+}
+
+let tmpCounter = 0;
+
+/** 同じディレクトリの一時ファイルへ書き、名前の変更で入れ替える。読む側は書きかけを見ない */
+export async function writeFileAtomic(path: string, content: string | Uint8Array, mode: number): Promise<void> {
+  tmpCounter += 1;
+  const tmp = `${path}.${process.pid}.${tmpCounter}.tmp`;
+  try {
+    const handle = await open(tmp, "wx", mode);
+    try {
+      await handle.writeFile(content);
+      // umask が緩い・厳しいのどちらでも、指定どおりの権限にする
+      await handle.chmod(mode);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await rename(tmp, path);
+  } catch (error) {
+    await rm(tmp, { force: true });
+    throw error;
+  }
+}
+
+export type AcquireLockOptions = {
+  /** ロックのファイルの名前（既定 `lock`） */
+  name?: string;
+  /** 取れないときに待つ長さ（既定 0） */
+  waitMs?: number;
+  /** テスト用。古いロックだと判定した後、回収に入る前に呼ばれる（判定と回収の間に別のプロセスが割り込む順序を作る） */
+  beforeReclaim?: () => Promise<void>;
+};
+
+/**
+ * ロックを取り、解く関数を返す。ロックのファイルは `wx` で作る（中身はプロセスの ID）。
+ * 持ち主のプロセスが無い古いロックは、回収用のファイル（`<name>.reclaim`）を `wx` で作れたプロセスだけが回収する。
+ * 回収用のファイルを持つ間にロックを読み直し、判定したのと同じ動いていないプロセスの ID のときだけ消す。
+ * 判定の後に別のプロセスが回収して取り直していれば、その新しいロックを消さない
+ */
+export async function acquireLock(dir: string, opts: AcquireLockOptions = {}): Promise<() => Promise<void>> {
+  const name = opts.name ?? "lock";
+  const lockPath = join(dir, name);
+  const reclaimPath = `${lockPath}.reclaim`;
+  const ownText = String(process.pid);
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+
+  const tryCreate = async (): Promise<boolean> => {
+    try {
+      const handle = await open(lockPath, "wx", 0o600);
+      try {
+        await handle.writeFile(ownText);
+      } finally {
+        await handle.close();
+      }
+      return true;
+    } catch (error) {
+      if (isErrno(error, "EEXIST")) return false;
+      throw error;
+    }
+  };
+
+  const release = async (): Promise<void> => {
+    // 回収されて別のプロセスが取り直したロックは消さない
+    if ((await readLockText(lockPath)) === ownText) await rm(lockPath, { force: true });
+  };
+
+  const attempts = Math.floor((opts.waitMs ?? 0) / LOCK_RETRY_MS) + 1;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    if (attempt > 0) await sleep(LOCK_RETRY_MS);
+    if (await tryCreate()) return release;
+    const text = await staleLockText(lockPath);
+    if (text === null) continue; // 動いているプロセスのロック（か、直前に消えた）
+    await opts.beforeReclaim?.();
+    if (await reclaim(lockPath, reclaimPath, text)) {
+      if (await tryCreate()) return release;
+    }
+  }
+  throw new Error(`ロックを取れません（別の nd ランタイムが動いています）: ${lockPath}`);
+}
+
+/** ロックが古い（持ち主がいない）なら、判定したときの中身を返す。動いている・消えた・判定できないなら null */
+async function staleLockText(lockPath: string): Promise<string | null> {
+  let text = await readLockText(lockPath);
+  if (text === null) return null;
+  if (text === "") {
+    // 作った直後で、まだ中身を書いていないかもしれない。1 回待って読み直し、まだ空なら途中で落ちたロックとみなす
+    await sleep(LOCK_RETRY_MS);
+    text = await readLockText(lockPath);
+    if (text === null) return null;
+  }
+  return isProcessAlive(text) ? null : text;
+}
+
+/** 回収用のファイルを取れたときだけ、判定した中身と同じ古いロックを消す。取れて消した（か、すでに無い）とき true */
+async function reclaim(lockPath: string, reclaimPath: string, judgedText: string): Promise<boolean> {
+  let handle;
+  try {
+    handle = await open(reclaimPath, "wx", 0o600);
+  } catch (error) {
+    if (isErrno(error, "EEXIST")) return false;
+    throw error;
+  }
+  try {
+    await handle.writeFile(String(process.pid));
+    await handle.close();
+    handle = undefined;
+    const current = await readLockText(lockPath);
+    if (current === judgedText) {
+      await rm(lockPath, { force: true });
+      return true;
+    }
+    // 判定の後でロックが消えていたなら、作り直してよい
+    if (current === null) return true;
+    // 別のプロセスがもう回収して取り直した。新しいロックは消さない
+    return false;
+  } finally {
+    await handle?.close();
+    await rm(reclaimPath, { force: true });
+  }
+}
+
+async function readLockText(path: string): Promise<string | null> {
+  try {
+    return (await readFile(path, "utf8")).trim();
+  } catch (error) {
+    if (isErrno(error, "ENOENT")) return null;
+    throw error;
+  }
+}
+
+/** ロックの中身（プロセスの ID）のプロセスが動いているか。数でない中身は動いていないものとして扱う */
+function isProcessAlive(text: string): boolean {
+  if (!/^\d+$/.test(text)) return false;
+  const pid = Number(text);
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // 権限が無いのはプロセスがある印
+    return isErrno(error, "EPERM");
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export function isErrno(error: unknown, code: string): boolean {
+  return typeof error === "object" && error !== null && (error as { code?: unknown }).code === code;
+}
