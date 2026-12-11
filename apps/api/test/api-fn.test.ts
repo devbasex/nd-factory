@@ -1,4 +1,5 @@
-import { defineOperation, okItem } from "@nd-factory/contracts/operation";
+import { defineOperation, okItem, type OperationDef } from "@nd-factory/contracts/operation";
+import { OPERATIONS } from "@nd-factory/contracts/operations";
 import type { AuthSetup } from "@nd-factory/core/auth";
 import type { ScopeReader } from "@nd-factory/core/authorize";
 import { createClock } from "@nd-factory/core/clock";
@@ -183,9 +184,22 @@ describe("tableNamesOf", () => {
 describe("defaultApiDeps", () => {
   const env = Object.fromEntries(TABLE_PURPOSES.map((purpose) => [`${purpose.toUpperCase()}_TABLE`, `acme-test-${purpose}`]));
 
-  it("ハンドラーの表は空", () => {
+  it("ハンドラーの表は、手元のマシンの 4 つの操作だけを持つ", () => {
     const deps = defaultApiDeps(env, new FakeStore().asClient());
-    expect(deps.handlers).toEqual({});
+    expect(Object.keys(deps.handlers).sort()).toEqual(["machine_downloads.list", "machines.create", "machines.delete", "machines.list"]);
+  });
+
+  it("手元のマシンの操作は対象を持たない（持ち主の照合はハンドラーが行う）。ほかの操作の対象は引かない", async () => {
+    const deps = defaultApiDeps(env, new FakeStore().asClient());
+    const op = (name: string) => OPERATIONS.find((o) => o.name === name);
+    for (const name of ["machines.create", "machines.list", "machines.delete", "machine_downloads.list"]) {
+      expect(await deps.scope.projectOfTarget(op(name) as OperationDef, {})).toEqual({ kind: "none" });
+    }
+    expect(await deps.scope.projectOfTarget(op("projects.get") as OperationDef, {})).toBeNull();
+  });
+
+  it("環境変数の量の上限が読めなければ起動で投げる", () => {
+    expect(() => defaultApiDeps({ ...env, LOCAL_MAX_MACHINES_PER_USER: "abc" }, new FakeStore().asClient())).toThrow();
   });
 
   it.each([
