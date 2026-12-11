@@ -184,15 +184,15 @@ describe("tableNamesOf", () => {
 describe("defaultApiDeps", () => {
   const env = Object.fromEntries(TABLE_PURPOSES.map((purpose) => [`${purpose.toUpperCase()}_TABLE`, `acme-test-${purpose}`]));
 
-  it("ハンドラーの表は、手元のマシンの 4 つの操作だけを持つ", () => {
+  it("ハンドラーの表は、手元のマシンの 4 つの操作と手元の会話の読み出しの 2 つの操作だけを持つ", () => {
     const deps = defaultApiDeps(env, new FakeStore().asClient());
-    expect(Object.keys(deps.handlers).sort()).toEqual(["machine_downloads.list", "machines.create", "machines.delete", "machines.list"]);
+    expect(Object.keys(deps.handlers).sort()).toEqual(["local_messages.list", "local_sessions.list", "machine_downloads.list", "machines.create", "machines.delete", "machines.list"]);
   });
 
-  it("手元のマシンの操作は対象を持たない（持ち主の照合はハンドラーが行う）。ほかの操作の対象は引かない", async () => {
+  it("手元のマシンの操作と手元の会話の読み出しは対象を持たない（持ち主の照合はハンドラーが行う）。ほかの操作の対象は引かない", async () => {
     const deps = defaultApiDeps(env, new FakeStore().asClient());
     const op = (name: string) => OPERATIONS.find((o) => o.name === name);
-    for (const name of ["machines.create", "machines.list", "machines.delete", "machine_downloads.list"]) {
+    for (const name of ["machines.create", "machines.list", "machines.delete", "machine_downloads.list", "local_sessions.list", "local_messages.list"]) {
       expect(await deps.scope.projectOfTarget(op(name) as OperationDef, {})).toEqual({ kind: "none" });
     }
     expect(await deps.scope.projectOfTarget(op("projects.get") as OperationDef, {})).toBeNull();

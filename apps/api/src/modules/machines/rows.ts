@@ -10,7 +10,7 @@ import {
   type PurgeMarkRow,
 } from "@nd-factory/contracts/rows/local";
 import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
-import type { Db, RowKey } from "@nd-factory/core/db";
+import type { Db, RowKey, StoredRow } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 
 // 手元のマシンの行の読み書き。マシンの行は持ち主のパーティション（USER#<持ち主>）に置き、チームの席も役割も見ない（remote.md の決定 218）
@@ -27,6 +27,21 @@ export async function readMachine(db: Db, userId: Id<"usr">, machineId: Id<"mch"
   if (raw === null) return null;
   const read = readRow(machineCodec, raw);
   return read.ok ? read.row : null;
+}
+
+// 持ち主の登録を解除していないマシンの行を、強整合ですべて読む。読めない行は見せない（迷うときは見せない）
+export async function readOwnerMachines(db: Db, userId: Id<"usr">): Promise<MachineRow[]> {
+  const rows: StoredRow[] = [];
+  let startKey: StoredRow | null = null;
+  do {
+    const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.query("local", { partition: { column: "pk", value: `USER#${userId}` }, sort: { column: "sk", op: "begins_with", value: "MACHINE#" } }, { consistent: true, startKey });
+    rows.push(...page.items);
+    startKey = page.lastKey;
+  } while (startKey !== null);
+  return rows.flatMap((raw) => {
+    const read = readRow(machineCodec, raw);
+    return read.ok && read.row.state !== "deleted" ? [read.row] : [];
+  });
 }
 
 // 持ち主のマシンの数の行を強整合で読む。無ければ null（最初の登録の前）。読めない行は投げる（数を 0 とみなして上限を抜けない）

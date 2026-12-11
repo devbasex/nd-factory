@@ -50,7 +50,7 @@ type MachinesListOp = Extract<Operation, { name: "machines.list" }>;
 export type MachineListRow = Extract<ResultOf<MachinesListOp>, { ok: true }>["items"][number];
 
 // 保存してある状態は pending・online・suspended で、オフラインは最後のハートビートの時刻から導く（保存する状態ではない）
-function stateOf(row: MachineRow, nowMs: number): MachineListRow["state"] {
+export function stateOf(row: MachineRow, nowMs: number): MachineListRow["state"] {
   switch (row.state) {
     case "pending":
       return "pending";
