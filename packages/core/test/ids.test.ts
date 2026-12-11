@@ -1,7 +1,7 @@
 import { ID_KINDS } from "@nd-factory/contracts/ids";
 import { describe, expect, it } from "vitest";
 import { createClock } from "../src/clock.ts";
-import { newId, newIdempotencyKey, parseId } from "../src/ids.ts";
+import { newId, newIdempotencyKey, newTokenSecret, parseId } from "../src/ids.ts";
 
 // 単調性の状態はモジュールに 1 つあるため、このファイルの時計は前のテストより先の時刻から始める
 const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -88,5 +88,16 @@ describe("冪等キー", () => {
     const keys = Array.from({ length: 100 }, () => newIdempotencyKey(clock));
     expect(keys[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(new Set(keys).size).toBe(100);
+  });
+});
+
+describe("newTokenSecret", () => {
+  it("登録の token の秘密の部分の形（32 バイトの base64url、43 字）を作る", () => {
+    expect(newTokenSecret()).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  });
+
+  it("呼ぶたびに違う値を作る", () => {
+    const secrets = new Set(Array.from({ length: 20 }, () => newTokenSecret()));
+    expect(secrets.size).toBe(20);
   });
 });
