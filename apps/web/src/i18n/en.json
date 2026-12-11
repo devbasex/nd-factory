@@ -777,7 +777,6 @@
         "neverUsed": "Not used yet",
         "lastHeartbeat": "Last heartbeat",
         "noHeartbeat": "No heartbeat yet",
-        "maxLanes": "{{count}} lanes at once",
         "keyInHardware": "Key stored in: TPM",
         "keyInFile": "Key stored in: a file (no TPM; the key is kept in a file)",
         "runtime": "nd runtime {{version}}",

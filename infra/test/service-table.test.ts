@@ -99,7 +99,7 @@ describe("ServiceTable", () => {
   });
 
   // API の起点（apps/api/src/entries/api-fn.ts の tableNamesOf）が表の名前を読む環境変数の名前と同じにする
-  it("表の名前を渡す環境変数の名前は <用途の大文字>_TABLE で、10 の表で重ならない", () => {
+  it("表の名前を渡す環境変数の名前は <用途の大文字>_TABLE で、11 の表で重ならない", () => {
     const names = TABLE_PURPOSES.map((purpose) => build(purpose).table.envName);
     expect(names).toEqual([
       "USERS_TABLE",
@@ -112,6 +112,7 @@ describe("ServiceTable", () => {
       "USAGE_TABLE",
       "AUDIT_TABLE",
       "IDEMPOTENCY_TABLE",
+      "LOCAL_TABLE",
     ]);
     expect(TABLE_ENV_NAMES).toEqual(Object.fromEntries(TABLE_PURPOSES.map((purpose, i) => [purpose, names[i]])));
   });

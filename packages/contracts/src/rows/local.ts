@@ -1,0 +1,254 @@
+import { z } from "zod";
+import { idOf } from "../ids.ts";
+import { localSessionStatus } from "../local-session-status.ts";
+import { rowCodec } from "../row-codec.ts";
+import { utcDateTime } from "../values.ts";
+import { expireAt, overwriteRow, type RowKey, sha256Hex, versionlessRow } from "./common.ts";
+
+// db-local の行（手元のマシン・接続・手元の会話・チャンク・末尾・状態・削除待ち・最終閲覧時刻）。
+// 手元の会話に関わる行は、持ち主を持たず、マシンの ID だけで区切る（MACHINE#<マシン>）。ソートキーの区切りの「#」と重ならないよう、
+// ラッパーの ID・コンテナの ID・エージェントの ID の形を縛る（issues/399/design-detail-shared.md の「スキーマの正本」）
+
+// ラッパーの ID（セッションファイルの名前の元）
+export const WRAPPER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+export const wrapperId = z.string().regex(WRAPPER_ID_PATTERN);
+
+// コンテナの ID。host か、開発コンテナの ID（host は開発コンテナの ID には使わない）
+export const HOST_CONTAINER_ID = "host";
+const CONTAINER_ID_PATTERN = /^(?:host|[a-z0-9][a-z0-9_.-]{0,63})$/;
+export const containerId = z.string().regex(CONTAINER_ID_PATTERN);
+// 置き場の一覧の要素のコンテナの ID（ホストの置き場は常にあるので載せない）
+export const placeContainerId = z.string().regex(/^(?!host$)[a-z0-9][a-z0-9_.-]{0,63}$/);
+
+// サブエージェントの会話のエージェントの ID（ソートキーの区切りの # と重ならない。Claude Code の今の ID は 17 字の英数字）
+export const AGENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+export const agentId = z.string().regex(AGENT_ID_PATTERN);
+
+// 会話ログの ID（絶対パスの SHA-256 の先頭 16 字の 16 進と、世代の番号を - でつないだ文字列）
+export const FILE_ID_PATTERN = /^[0-9a-f]{16}-\d{1,9}$/;
+export const fileId = z.string().regex(FILE_ID_PATTERN);
+
+// 1 つの要求で送るチャンクの数と、復号した本文の合計の上限
+export const BATCH_MAX_CHUNKS = 16;
+export const BATCH_BODY_LIMIT = 1_048_576;
+// 消したコンテナのディレクトリを消すまでの日数
+export const SWEEP_AFTER_DAYS = 30;
+
+// 置き場の一覧の長さの上限と、保存した量の日ごとの地図の長さの上限
+export const PLACES_MAX = 32;
+export const STORED_DAYS_MAX = 31;
+
+export const localRole = z.enum(["organizer", "conductor"]);
+export const keyStorage = z.enum(["secure_enclave", "tpm", "file"]);
+export const collectorState = z.enum(["running", "not_running", "docker_unavailable", "not_used"]);
+export const machineState = z.enum(["pending", "online", "suspended", "deleted"]);
+export const placeState = z.enum(["running", "stopped", "removed"]);
+export const gapReason = z.enum(["missing", "paused"]);
+
+// 置き場（開発コンテナ）の 1 件。ホストは持たない
+export const placeEntry = z.object({
+  container_id: placeContainerId,
+  container_name: z.string().min(1).max(64).nullable(),
+  state: placeState,
+  last_seen_at: utcDateTime,
+  removed_at: utcDateTime.optional(),
+});
+export type PlaceEntry = z.infer<typeof placeEntry>;
+
+// 登録の token の要約値の組。使用中の値・送った未使用の値・退いた値（新しい順に最大 5 つ。machine.md の決定 163）
+export const tokenDigests = z.object({
+  current: sha256Hex,
+  sent: sha256Hex.optional(),
+  retired: z.array(sha256Hex).max(5),
+});
+
+// マシン（USER#<持ち主> / MACHINE#<マシン>）。上書き。登録を解除しても行は残す。チームの ID は持たない
+export const machineRow = overwriteRow(1, {
+  user_id: idOf("usr"),
+  machine_id: idOf("mch"),
+  name: z.string().min(1).max(64),
+  fingerprint: z.string().min(1).max(128),
+  key_storage: keyStorage.optional(),
+  token_sha256: tokenDigests,
+  server_nonce: z.string().min(1).max(64).optional(),
+  recent_jtis: z.array(z.string().min(1).max(128)).max(450),
+  state: machineState,
+  suspended_at: utcDateTime.optional(),
+  suspend_reason: z.enum(["token_reused", "owner_reported"]).optional(),
+  deleted_at: utcDateTime.optional(),
+  removal_kind: z.enum(["no_longer_used", "compromised", "owner_deleted"]).optional(),
+  last_heartbeat_at: utcDateTime.optional(),
+  runtime_version: z.string().min(1).max(64).optional(),
+  clock_skew_seconds: z.int().optional(),
+  collector_state: collectorState.optional(),
+  // 最後のハートビートの値（nd pause の間は真）
+  paused: z.boolean().optional(),
+  places: z.array(placeEntry).max(PLACES_MAX).optional(),
+  // 今の分の頭（UTC のミリ秒）とその分に受けた要求の数
+  rate_window_start: z.int().min(0).optional(),
+  rate_window_count: z.int().min(0).optional(),
+  // UTC の日付 YYYY-MM-DD から、その日に受けたチャンクの本文のバイト数への写像（31 個まで）
+  stored_bytes_by_day: z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.int().min(0)).optional(),
+  // セッションの状態の行のキー <コンテナの ID>#<ラッパーの ID> から、最後に書いた時刻のミリ秒への写像（256 個まで）
+  status_keys: z.record(z.string().min(3).max(200), z.int().min(0)).optional(),
+  created_at: utcDateTime,
+});
+export type MachineRow = z.infer<typeof machineRow>;
+export const machineKey = (row: MachineRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: `MACHINE#${row.machine_id}` });
+
+// マシンの数（USER#<持ち主> / MACHINE_COUNT）。登録を解除していないマシンの数。上書き
+export const machineCountRow = overwriteRow(1, {
+  user_id: idOf("usr"),
+  active: z.int().min(0),
+});
+export type MachineCountRow = z.infer<typeof machineCountRow>;
+export const machineCountKey = (row: MachineCountRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: "MACHINE_COUNT" });
+
+// WebSocket の接続（USER#<持ち主> / CONNECTION#<マシン>）。上書き。接続の最長の後に TTL
+export const connectionRow = overwriteRow(1, {
+  user_id: idOf("usr"),
+  machine_id: idOf("mch"),
+  connection_id: z.string().min(1).max(128),
+  connected_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type ConnectionRow = z.infer<typeof connectionRow>;
+export const connectionKey = (row: ConnectionRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: `CONNECTION#${row.machine_id}` });
+
+// 手元の会話の行のソートキーの部分。本体は SESSION#<コンテナの ID>#<ラッパーの ID>、
+// サブエージェントの会話は本体の後ろに #SUB#<エージェントの ID> を付ける（本体の行と本体のチャンクの行の後ろに並ぶ）
+type SessionPart = { readonly container_id: string; readonly session_id: string; readonly agent_id?: string | undefined };
+
+function sessionSort(row: SessionPart): string {
+  const base = `SESSION#${row.container_id}#${row.session_id}`;
+  return row.agent_id === undefined ? base : `${base}#SUB#${row.agent_id}`;
+}
+
+// 手元の会話（MACHINE#<マシン> / SESSION#…）。上書き。files は会話ログの ID ごとの送り済みの位置（最大 32 個）
+const sessionFile = z.object({
+  next_offset: z.int().min(0),
+  last: z.object({ offset: z.int().min(0), length: z.int().min(1), sha256: sha256Hex }).optional(),
+  last_at: utcDateTime,
+});
+
+export const localSessionRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  container_id: containerId,
+  container_name: z.string().min(1).max(64).optional(),
+  session_id: wrapperId,
+  agent_id: agentId.optional(),
+  parent_file_id: fileId.optional(),
+  tool_use_id: z.string().min(1).max(128).optional(),
+  name: z.string().max(128),
+  role: localRole,
+  started_at: utcDateTime,
+  ndf_version: z.string().min(1).max(32).optional(),
+  // 会話ログは 32 個まで（個数の上限は書き手が守る。JSON Schema に出る形は refinement を使わない）
+  files: z.record(fileId, sessionFile),
+  // 次に振る連番の下限（行を作った時刻のミリ秒の値から始める）
+  next_seq: z.int().min(0),
+  last_chunk_at: utcDateTime.optional(),
+  expire_at: expireAt,
+});
+export type LocalSessionRow = z.infer<typeof localSessionRow>;
+export const localSessionKey = (row: LocalSessionRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: sessionSort(row) });
+
+// チャンクの連番の桁（受けた時刻のミリ秒の値が入る）
+export const CHUNK_SEQ_DIGITS = 16;
+
+export function chunkSeqKey(seq: number): string {
+  if (!Number.isInteger(seq) || seq < 0 || String(seq).length > CHUNK_SEQ_DIGITS) throw new RangeError(`連番は 0 以上 ${CHUNK_SEQ_DIGITS} 桁までの整数: ${seq}`);
+  return String(seq).padStart(CHUNK_SEQ_DIGITS, "0");
+}
+
+// チャンク（MACHINE#<マシン> / <手元の会話の行のソートキー>#CHUNK#<連番>）。作った後に書き換えない。本文から作った値を持たない。
+// 本文（body）は Binary で、欠落範囲のマーカー（gap）では持たない
+export const chunkRow = versionlessRow(1, {
+  machine_id: idOf("mch"),
+  container_id: containerId,
+  session_id: wrapperId,
+  agent_id: agentId.optional(),
+  seq: z.int().min(0),
+  file_id: fileId,
+  offset: z.int().min(0),
+  length: z.int().min(1),
+  // 欠落範囲のマーカーでは空の文字列
+  sha256: z.union([sha256Hex, z.literal("")]),
+  read_at: utcDateTime,
+  received_at: utcDateTime,
+  gap: z.boolean(),
+  gap_reason: gapReason.optional(),
+  body: z.instanceof(Uint8Array).optional(),
+  expire_at: expireAt,
+});
+export type ChunkRow = z.infer<typeof chunkRow>;
+export const chunkKey = (row: ChunkRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `${sessionSort(row)}#CHUNK#${chunkSeqKey(row.seq)}` });
+
+// 末尾（MACHINE#<マシン> / TAIL#<コンテナの ID>#<ラッパーの ID>#<会話ログの ID>）。手元の会話の行と TTL を分けるため別の行にする。上書き
+export const tailRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  container_id: containerId,
+  session_id: wrapperId,
+  file_id: fileId,
+  // 次のオフセットの直前の最大 4,096 バイト
+  tail: z.instanceof(Uint8Array),
+  tail_since: utcDateTime,
+  expire_at: expireAt,
+});
+export type TailRow = z.infer<typeof tailRow>;
+export const tailKey = (row: TailRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `TAIL#${row.container_id}#${row.session_id}#${row.file_id}` });
+
+// セッションの状態（MACHINE#<マシン> / STATUS#<コンテナの ID>#<ラッパーの ID>）。上書き
+export const statusRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  container_id: containerId,
+  session_id: wrapperId,
+  status: localSessionStatus,
+  received_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type StatusRow = z.infer<typeof statusRow>;
+export const statusKey = (row: StatusRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `STATUS#${row.container_id}#${row.session_id}` });
+
+// 削除待ちのフラグの値（スパースインデックス purge-pending のパーティションキー。フラグを消すとインデックスから外れる）
+export const PURGE_PENDING = "1";
+
+// マシンの削除待ち（MACHINE#<マシン> / PURGE）。作ると消すだけ
+export const purgeMarkRow = versionlessRow(1, {
+  machine_id: idOf("mch"),
+  user_id: idOf("usr"),
+  deleted_at: utcDateTime,
+  purge_pending: z.literal(PURGE_PENDING),
+});
+export type PurgeMarkRow = z.infer<typeof purgeMarkRow>;
+export const purgeMarkKey = (row: PurgeMarkRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "PURGE" });
+
+// 利用者の削除待ち（USER#<利用者> / PURGE_USER）。利用者を消すトランザクションが作り、定期ジョブが消し終えたら消す（#131 が使う）
+export const userPurgeMarkRow = versionlessRow(1, {
+  user_id: idOf("usr"),
+  requested_at: utcDateTime,
+  purge_pending: z.literal(PURGE_PENDING),
+});
+export type UserPurgeMarkRow = z.infer<typeof userPurgeMarkRow>;
+export const userPurgeMarkKey = (row: UserPurgeMarkRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: "PURGE_USER" });
+
+// 最終閲覧時刻（USER#<利用者> / LOCAL_READ）。マシンの行とは別の行にし、マシンの行の条件つきの書き込みと競合させない。1 日で TTL
+export const readMarkRow = overwriteRow(1, {
+  user_id: idOf("usr"),
+  read_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type ReadMarkRow = z.infer<typeof readMarkRow>;
+export const readMarkKey = (row: ReadMarkRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: "LOCAL_READ" });
+
+// 行の版の読み手と書き手。今の行はどれも版 1 で、前の版を持たない（新しい行なので旧形式の補いは要らない）
+export const machineCodec = rowCodec({ latest: { version: 1, schema: machineRow }, writeVersion: 1, keyOf: machineKey });
+export const machineCountCodec = rowCodec({ latest: { version: 1, schema: machineCountRow }, writeVersion: 1, keyOf: machineCountKey });
+export const connectionCodec = rowCodec({ latest: { version: 1, schema: connectionRow }, writeVersion: 1, keyOf: connectionKey });
+export const localSessionCodec = rowCodec({ latest: { version: 1, schema: localSessionRow }, writeVersion: 1, keyOf: localSessionKey });
+export const chunkCodec = rowCodec({ latest: { version: 1, schema: chunkRow }, writeVersion: 1, keyOf: chunkKey });
+export const tailCodec = rowCodec({ latest: { version: 1, schema: tailRow }, writeVersion: 1, keyOf: tailKey });
+export const statusCodec = rowCodec({ latest: { version: 1, schema: statusRow }, writeVersion: 1, keyOf: statusKey });
+export const purgeMarkCodec = rowCodec({ latest: { version: 1, schema: purgeMarkRow }, writeVersion: 1, keyOf: purgeMarkKey });
+export const userPurgeMarkCodec = rowCodec({ latest: { version: 1, schema: userPurgeMarkRow }, writeVersion: 1, keyOf: userPurgeMarkKey });
+export const readMarkCodec = rowCodec({ latest: { version: 1, schema: readMarkRow }, writeVersion: 1, keyOf: readMarkKey });

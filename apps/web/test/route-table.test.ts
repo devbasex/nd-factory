@@ -47,7 +47,9 @@ describe("画面マップの表", () => {
     const used = new Set(ROUTES.flatMap((r) => r.operations));
     const missing = OPERATIONS.filter((op) => op.endpoint === "user" && !used.has(op.name)).map((op) => op.name);
     // 画面を持たないのは、オーガナイザー専用の委任だけが呼べる起票の依頼だけである（人が呼ぶと 403。docs/design/api.md の操作の一覧）
-    expect(missing).toEqual(["issue_requests.create"]);
+    // 手元のマシンの登録の配布物と手元の会話の読み出し（machine_downloads.list・local_sessions.list・local_messages.list）は、
+    // R14 の「手元のマシン」と新しい R17 を作る後のタスク（#399）が画面の表へ足すまで、画面を持たない
+    expect([...missing].sort()).toEqual(["issue_requests.create", "local_messages.list", "local_sessions.list", "machine_downloads.list"]);
   });
 });
 

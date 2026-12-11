@@ -45,6 +45,10 @@ export type CognitoLogin = {
   readonly authTime: number;
 };
 
+// 委任の範囲。localMachines は範囲に「自分の手元のマシン」を選んだ印（委任の行の列 scope_local_machines を写した値）。
+// 印のある委任はプロジェクトの並びが空でよく、空の委任は手元の会話を読む操作（LOCAL_READ_OPERATIONS）だけを呼べる（requestReject）
+export type DelegationScope = { readonly projectIds: readonly Id<"prj">[]; readonly operations: DelegationKind; readonly localMachines?: boolean };
+
 export type Principal =
   // sessionId は検証した token の origin_jti（そのサインインのセッションの識別子）、boundAuthTime は対応の行の bound_auth_time
   // （結んだ時のサインインの時刻。UTC の ISO 8601）、authTime は要求の token の auth_time（エポックの秒。既にある利用者がサインインし直した
@@ -65,11 +69,11 @@ export type Principal =
       readonly kind: "delegation";
       readonly userId: Id<"usr">;
       readonly delegationId: Id<"dlg">;
-      readonly scope: { readonly projectIds: readonly Id<"prj">[]; readonly operations: DelegationKind };
+      readonly scope: DelegationScope;
       readonly clientName: string;
     }
   | { readonly kind: "runner"; readonly laneId: Id<"lane">; readonly projectId: Id<"prj">; readonly generation: number }
-  | { readonly kind: "machine"; readonly teamId: Id<"team">; readonly machineId: Id<"mch"> }
+  | { readonly kind: "machine"; readonly userId: Id<"usr">; readonly machineId: Id<"mch"> }
   | { readonly kind: "github" }
   // DB セットアップ関数（HTTP のルートも token も持たず、API と定期ジョブが非同期で呼ぶ。#13）。authenticate は作らず、
   // 関数が呼び出しで渡されたプロジェクトと用意の ID で作り、関数の中の処理の認可の判定と操作の記録の主体にする（docs/design/api.md）
@@ -109,7 +113,7 @@ export type DelegationRecord = {
   readonly secretSha256: string;
   readonly expiresAt: string;
   readonly revokedAt: string | null;
-  readonly scope: { readonly projectIds: readonly Id<"prj">[]; readonly operations: DelegationKind };
+  readonly scope: DelegationScope;
   readonly clientName: string;
   readonly stored: StoredVersion;
 };
@@ -150,7 +154,7 @@ export type AuthReaders = {
   // 使わない（U3b で、委任の使った時刻の行は authenticate が Db で読み書きするようにした）。
   // apps/api の閉じた読み手（entries/api-fn.ts）がまだ持つため、型に任意で残す。読み手の中身を書く #11 がその読み手と一緒に外す
   touchDelegation?(userId: Id<"usr">, delegationId: Id<"dlg">, at: string, ifBefore: string): Promise<void>;
-  machine(teamId: Id<"team">, machineId: Id<"mch">): Promise<MachineRecord | null>;
+  machine(userId: Id<"usr">, machineId: Id<"mch">): Promise<MachineRecord | null>;
   lane(laneId: Id<"lane">): Promise<LaneRecord | null>;
 };
 
@@ -271,7 +275,7 @@ export function idempotencyPrincipalKey(principal: Principal, operation: string)
     case "runner":
       return `LANE#${principal.laneId}#${principal.generation}`;
     case "machine":
-      return `MACHINE#${principal.teamId}#${principal.machineId}`;
+      return `MACHINE#${principal.userId}#${principal.machineId}`;
     case "db_prep":
       return `DBPREP#${principal.projectId}#${principal.prepId}`;
     case "github":
@@ -360,14 +364,15 @@ async function touch(userId: Id<"usr">, delegationId: Id<"dlg">, row: Delegation
 
 async function machine(token: string, deps: AuthDeps): Promise<Outcome> {
   const parsed = parseMachineToken(token);
-  const teamId = parsed === null ? null : parseId("team", parsed.first);
+  // マシンは持ち主の利用者に登録する。token の頭の ID は持ち主の利用者の ID
+  const userId = parsed === null ? null : parseId("usr", parsed.first);
   const machineId = parsed === null ? null : parseId("mch", parsed.second);
-  if (parsed === null || teamId === null || machineId === null) return unauthorized("shape");
-  const row = await deps.readers.machine(teamId, machineId);
+  if (parsed === null || userId === null || machineId === null) return unauthorized("shape");
+  const row = await deps.readers.machine(userId, machineId);
   if (row === null || !secretMatches(parsed.secret, row.secretSha256)) return unauthorized("signature");
   if (row.revokedAt !== null) return unauthorized("revoked");
   if (isExpired(row.expiresAt, deps.clock.epochMs())) return unauthorized("expired");
-  return ok({ kind: "machine", teamId, machineId });
+  return ok({ kind: "machine", userId, machineId });
 }
 
 function signedClaims(token: string, audience: string, deps: AuthDeps): CheckResult<SignedClaims> {

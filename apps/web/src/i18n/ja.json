@@ -777,7 +777,6 @@
         "neverUsed": "まだ使っていません",
         "lastHeartbeat": "最後のハートビート",
         "noHeartbeat": "まだハートビートがありません",
-        "maxLanes": "同時に {{count}} レーン",
         "keyInHardware": "鍵の保存先: TPM",
         "keyInFile": "鍵の保存先: ファイル（TPM が無く、鍵をファイルに置いています）",
         "runtime": "nd ランタイム {{version}}",

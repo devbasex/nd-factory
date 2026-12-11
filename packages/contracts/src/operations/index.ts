@@ -2,12 +2,14 @@ import { type OperationDef, OperationDefinitionError } from "../operation.ts";
 import { DECISION_OPERATIONS } from "./decisions.ts";
 import { AUDIT_OPERATIONS, DELEGATION_OPERATIONS } from "./delegations.ts";
 import { EXECUTION_OPERATIONS } from "./execution.ts";
+import { LOCAL_OPERATIONS } from "./local.ts";
 import { MACHINE_ENDPOINT_OPERATIONS } from "./machine-endpoint.ts";
 import { MACHINE_OPERATIONS } from "./machines.ts";
 import { NOTICE_OPERATIONS } from "./notices.ts";
 import { ORGANIZER_MACHINE_OPERATIONS, ORGANIZER_OPERATIONS, ORGANIZER_RUNNER_OPERATIONS } from "./organizers.ts";
 
 export { SAMPLE_SELF_ID } from "./organizers.ts";
+export { LOCAL_READ_OPERATIONS } from "./local.ts";
 import { PROJECT_OPERATIONS } from "./projects.ts";
 import { RUNNER_OPERATIONS } from "./runner.ts";
 import { SPRINT_OPERATIONS } from "./sprints.ts";
@@ -26,6 +28,7 @@ export const OPERATIONS = [
   ...DELEGATION_OPERATIONS,
   ...EXECUTION_OPERATIONS,
   ...MACHINE_OPERATIONS,
+  ...LOCAL_OPERATIONS,
   ...USAGE_OPERATIONS,
   ...AUDIT_OPERATIONS,
   ...ORGANIZER_OPERATIONS,
