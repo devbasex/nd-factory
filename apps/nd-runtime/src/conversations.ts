@@ -509,9 +509,24 @@ function containerConv(env: { records: TranscriptRecord[]; onRecordsChanged: () 
     // 同じラッパーの前の会話ログ（別のアカウントの projects からコピーされた元など）の送信済みの範囲を、新しい会話ログがそのまま頭に持つなら記録を引き継ぐ。
     // ホストからは会話ログを開けないので、前の記録の送信済みの位置を `cursors` に入れて収集コンテナに直前の要約値を返させ、次の回に照合する
     const previous = env.records
-      .filter((r) => r.container_id === notice.containerId && r.session_id === notice.sessionId && r.path !== path && r.sent_offset > 0 && r.tail_sha256 !== "")
+      .filter((r) => r.container_id === notice.containerId && r.session_id === notice.sessionId && r.path !== path && r.sent_offset > 0)
       .sort((a, b) => b.last_sent_at - a.last_sent_at)[0];
-    if (previous !== undefined) {
+    if (previous !== undefined && previous.tail_sha256 === "") {
+      // 4 KB 未満の追記を送った直後は、前の記録の要約値が空になっている。同じ回に前のパスを読んだ結果があれば、それで埋める
+      const oldRead = reads.find((r) => r.path === previous.path);
+      const unknown = previous.dev === 0 && previous.ino === 0;
+      if (oldRead === undefined) {
+        // 前のパスをまだ読めていない。新しい記録を作らずに前の会話ログを追い、次の回の `cursors` で前のパスの要約値を受ける
+        return { ...baseOf(previous), path: previous.path, dev: previous.dev, ino: previous.ino, size: previous.sent_offset, fetched: null };
+      }
+      const sameFile = unknown || (oldRead.device === previous.dev && oldRead.inode === previous.ino);
+      if (oldRead.offset === previous.sent_offset && sameFile && oldRead.prev_tail_sha256 !== "") {
+        previous.tail_sha256 = oldRead.prev_tail_sha256;
+        env.onRecordsChanged();
+      }
+    }
+    // 前のパスが消えた・置き換わったなどで要約値を埋められなければ、照合できないので新しい記録で 0 から送る
+    if (previous !== undefined && previous.tail_sha256 !== "") {
       const missing = read === undefined || (read.device === 0 && read.inode === 0 && read.size === 0);
       if (missing || read.offset !== previous.sent_offset) {
         // まだ照合できない。記録に入れない仮の記録で、前の記録の送信済みの位置を次の回の `cursors` に入れる（この回は何も送らない）
@@ -548,9 +563,9 @@ function containerConv(env: { records: TranscriptRecord[]; onRecordsChanged: () 
 /**
  * 開発コンテナの、前の回にあって今の回に無い会話ログのうち、送っていないバイト列が残るものを返す（ホストの `carryOver` に当たる）。
  * ラッパーは終わるときにセッションファイルを消すが、それまでに書かれた分は会話ログに残っているので、送り切るまで送る側に残し、
- * 次の回も `cursors` に入れる。送る範囲の終端は、終わったのを最初に見つけたときの大きさで固定する（`drainEnd`）。
+ * 次の回も `cursors` に入れる。送る範囲の終端は、終わった後に収集コンテナが最初に読めた大きさで固定する（`drainEnd`）。
  * 消えた・置き換わった会話ログ、引き継いだ・無くなった記録、今 `relay: false` のセッションが指す会話ログは外す。
- * この回に読めなかった（読む量の上限に届いた）ものは、前の回の大きさのまま残す
+ * この回に読めなかった（読む量の上限に届いた・一時的に読めなかった）ものは、終端を決めずに残し、読めた回に終端を決める
  */
 export function carryOverContainers(
   previous: readonly Conv[],
@@ -569,8 +584,10 @@ export function carryOverContainers(
     const rec = conv.record;
     const read = reads.find((r) => r.path === conv.path);
     if (read === undefined) {
-      const end = conv.drainEnd ?? conv.size;
-      if (Math.min(conv.size, end) > rec.sent_offset) kept.set(slot, { ...conv, size: Math.min(conv.size, end), drainEnd: end, fetched: null });
+      // 読む量の上限や一時的な失敗で読めなかった。終わった後の大きさがまだ分からないので、終端を決めずに次の回も `cursors` に残す
+      // （前の回の大きさが送信済みの位置以下でも、その後に最後の応答が書き足されているかもしれない）
+      if (conv.drainEnd !== undefined && conv.drainEnd <= rec.sent_offset) continue;
+      kept.set(slot, { ...conv, size: Math.max(conv.size, rec.sent_offset), fetched: null });
       continue;
     }
     // 消えた会話ログ・置き換わった会話ログには、送り切る続きが無い

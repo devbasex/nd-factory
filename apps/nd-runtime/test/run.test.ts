@@ -902,6 +902,50 @@ describe("runCommand: 開発コンテナの会話（収集コンテナ）", () =
     expect(h.server.invalid).toBe(0);
   });
 
+  it("終わった回に開発コンテナの会話ログが読めなくても（読む量の上限・一時的な失敗）、読めた回に最後の応答を送り切る", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const root = await relayRoot(h);
+    const c1 = await makeContainer(root, "c1", { dockerId: "d1" });
+    const p1 = await addContainerSession(c1, "w-c1", { content: jsonlLine(1) });
+    const fake = fakeDocker(root, { ps: ["d1 running"] });
+    await startWithCollector(h, fake);
+    await h.runUntil(() => h!.server.streams.has(key("c1", "w-c1")));
+    // 最後の応答を書いてラッパーが終わった回から、しばらく会話ログが reads に返らない
+    fake.hiddenReads.add(p1);
+    await appendFile(p1, jsonlLine(2, 30));
+    await rm(join(c1.dir, "sessions", "w-c1.json"));
+    const execsBefore = collectExecs(fake).length;
+    await h.runUntil(() => collectExecs(fake).length >= execsBefore + 3);
+    // 読めない間に書き足された分も、終端を決める前なので送る
+    await appendFile(p1, jsonlLine(3, 30));
+    fake.hiddenReads.clear();
+    await h.runUntil(() => h!.server.streams.get(key("c1", "w-c1"))?.toString("utf8") === jsonlLine(1) + jsonlLine(2, 30) + jsonlLine(3, 30));
+    expect(h.server.invalid).toBe(0);
+  });
+
+  it("開発コンテナで 4 KB 未満の追記を送った直後に別のアカウントの projects へ写しても、前の会話ログの ID を引き継ぎ、送り直さない", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const root = await relayRoot(h);
+    const c1 = await makeContainer(root, "c1", { dockerId: "d1" });
+    const original = jsonlLine(1, 3000) + jsonlLine(2, 3000);
+    const p1 = await addContainerSession(c1, "w-c1", { content: original });
+    const fake = fakeDocker(root, { ps: ["d1 running"] });
+    await startWithCollector(h, fake);
+    await h.runUntil(() => h!.server.streams.get(key("c1", "w-c1"))?.toString("utf8") === original);
+    const firstId = h.server.chunkRequests.flatMap((r) => r.chunks).find((c) => c.container_id === "c1")!.file_id;
+    // 小さい追記を送った直後（送った後の要約値がまだ空の間）に、別のアカウントの projects へ写して行を足す
+    await appendFile(p1, jsonlLine(3));
+    await h.runUntil(() => h!.server.streams.get(key("c1", "w-c1"))!.toString("utf8") === original + jsonlLine(3));
+    await mkdir(join(c1.dir, "accounts", "a2", "projects", "-work-app"), { recursive: true });
+    const copied = join(c1.dir, "accounts", "a2", "projects", "-work-app", "s1.jsonl");
+    await addContainerSession(c1, "w-c1", { transcriptPath: copied, content: original + jsonlLine(3) + jsonlLine(4) });
+    await h.runUntil(() => h!.server.streams.get(key("c1", "w-c1"))!.length >= Buffer.byteLength(original + jsonlLine(3) + jsonlLine(4)));
+    const chunks = h.server.chunkRequests.flatMap((r) => r.chunks).filter((c) => c.container_id === "c1");
+    expect(chunks.at(-1)).toMatchObject({ file_id: firstId, offset: Buffer.byteLength(original + jsonlLine(3)) });
+    expect(h.server.streams.get(key("c1", "w-c1"))!.toString("utf8")).toBe(original + jsonlLine(3) + jsonlLine(4));
+    expect(new Set(chunks.map((c) => c.file_id))).toEqual(new Set([firstId]));
+  });
+
   it("開発コンテナで別のアカウントの projects へ会話を写して行を足したときは、前の会話ログの ID と送信済みのオフセットを引き継いで続きだけを送る", async () => {
     h = await createHarness();
     const root = await relayRoot(h);

@@ -59,6 +59,8 @@ export type FakeDocker = {
   failExec: boolean;
   /** 真なら、collect の exec の出力を形の違うものにする */
   badOutput: boolean;
+  /** collect の exec の出力の reads から外す会話ログのパス（読む量の上限や一時的な読み取りの失敗で返らなかった形） */
+  hiddenReads: Set<string>;
   /** 収集コンテナの中の collect に、ボリュームを読めなくする（c1 だけを読めない、など）ための差し替え */
   root: string;
 };
@@ -72,6 +74,7 @@ export function fakeDocker(root: string, over: Partial<Pick<FakeDocker, "collect
     ps: over.ps ?? [],
     failExec: false,
     badOutput: false,
+    hiddenReads: new Set(),
     root,
     run: async (args, opts = {}) => {
       fake.calls.push({ args: [...args], ...(opts.input === undefined ? {} : { input: opts.input }), ...(opts.timeoutMs === undefined ? {} : { timeoutMs: opts.timeoutMs }) });
@@ -101,7 +104,11 @@ export function fakeDocker(root: string, over: Partial<Pick<FakeDocker, "collect
             },
           });
           const code = await collectCommand(fake.root, Readable.from([opts.input ?? ""]), sink);
-          return { code, stdout: Buffer.concat(chunks).toString("utf8"), stderr: "" };
+          const stdout = Buffer.concat(chunks).toString("utf8");
+          if (fake.hiddenReads.size === 0 || code !== 0) return { code, stdout, stderr: "" };
+          const body = JSON.parse(stdout) as { reads?: { path: string }[] };
+          if (body.reads !== undefined) body.reads = body.reads.filter((r) => !fake.hiddenReads.has(r.path));
+          return { code, stdout: JSON.stringify(body), stderr: "" };
         }
         const [, tool, flag, target] = rest;
         if (tool === "test" && flag === "-f") return { code: fake.placed.has(target ?? "") ? 0 : 1, stdout: "", stderr: "" };
