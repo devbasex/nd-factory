@@ -237,6 +237,24 @@ describe("nd-factory の規則（.gitleaks.toml）", () => {
     expect(result.status).toBe(0);
   }, TIMEOUT);
 
+  it("どの UUID でも最後の組の 12 桁は当てず、UUID の形でない 12 桁は当てる", () => {
+    const uuid = (upper: boolean) => {
+      const h = (n: number) => (upper ? hex(n).toUpperCase() : hex(n));
+      return `${h(8)}-${h(4)}-${h(4)}-${h(4)}-${digits(12)}`;
+    };
+    const root = makeTree({
+      "apps/ids.test.ts": [
+        `const id = "${uuid(false)}";`,
+        `const upper = "${uuid(true)}";`,
+        `const prefixed = "ses_${uuid(false)}_x";`,
+        "",
+      ].join("\n"),
+      "docs/not-uuid.md": [`3 組だけ ${hex(4)}-${hex(4)}-${hex(4)}-${fakeAccount()}`, `区切りの後 ${hex(8)}:${fakeAccount()}`, ""].join("\n"),
+    });
+    const result = scan(root, ["dir", ND_CONFIG]);
+    expect(rulesByFile(result.findings)).toEqual({ "docs/not-uuid.md": ["nd-aws-account-id", "nd-aws-account-id"] });
+  }, TIMEOUT);
+
   it("package-lock.json の名前のファイルに置いた 12 桁も当たる（既定の全体の許可を読まない）", () => {
     const root = makeTree({ "package-lock.json": `{ "account": "${fakeAccount()}" }\n` });
     const result = scan(root, ["dir", ND_CONFIG]);
