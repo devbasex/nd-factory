@@ -17,6 +17,8 @@ const TABLE = "local";
 const PURGE_BATCH = 25;
 // 行に取りかかる前に、残り時間がこれより短ければ止めて次の回に回す
 const RESERVE_MS = 30_000;
+// 消すのを止めた後も、削除待ちの行を 1 件ずつ読んで 24 時間を超えたかを確かめる。残り時間がこれより短ければ確かめるのも止める
+const CHECK_RESERVE_MS = 5_000;
 // 削除待ちを立ててから、これを超えて残る分を error に出す
 const OVERDUE_MS = 24 * 60 * 60 * 1000;
 // スパースインデックス purge-pending の 1 頁の件数
@@ -136,6 +138,38 @@ const userMarkTime = (raw: StoredRow): string | null => {
   return read.ok ? read.row.requested_at : null;
 };
 
+type OverdueCheck = { readonly overdue: number; readonly unchecked: number };
+
+// 残り時間が足りず消さずに次の回へ回した対象についても、削除待ちを立てた時刻を読み、24 時間を超えた数を数える（消すのを止めても警報を欠かさない）。
+// 読むのは 1 件ずつの強い整合の get だけで、残り時間が CHECK_RESERVE_MS を切ったら止め、確かめられなかった数を返す
+async function checkSkipped(
+  deps: ScheduledDeps,
+  entries: readonly StoredRow[],
+  keyFor: (entry: StoredRow) => RowKey | null,
+  read: (raw: StoredRow) => string | null,
+  nowMs: number,
+): Promise<OverdueCheck> {
+  let overdue = 0;
+  for (const [index, entry] of entries.entries()) {
+    if (deps.remainingMs() < CHECK_RESERVE_MS) return { overdue, unchecked: entries.length - index };
+    const key = keyFor(entry);
+    if (key === null) continue;
+    const mark = await markTime(deps, key, read);
+    if (mark.found && isOverdue(nowMs, mark.since)) overdue += 1;
+  }
+  return { overdue, unchecked: 0 };
+}
+
+const machineMarkKey = (entry: StoredRow): RowKey | null => {
+  const machineId = idIn(entry, "machine_id", "mch");
+  return machineId === null ? null : { pk: `MACHINE#${machineId}`, sk: "PURGE" };
+};
+
+const userMarkKey = (entry: StoredRow): RowKey | null => {
+  const userId = idIn(entry, "user_id", "usr");
+  return userId === null ? null : { pk: `USER#${userId}`, sk: "PURGE_USER" };
+};
+
 // 失敗の名前を、ログに出す先頭の数件へ集める
 function sampleOf(errors: ReadonlySet<string>): string[] {
   return [...errors].slice(0, 5);
@@ -166,10 +200,16 @@ export async function purgeRetiredMachines(deps: ScheduledDeps): Promise<PurgeRe
   let done = 0;
   let left = 0;
   let overdue = 0;
+  // 残り時間が足りず、24 時間を超えたかを確かめられなかった数
+  let unchecked = 0;
   for (const [index, entry] of pending.entries()) {
     // 残り時間が足りなければ、残りの対象を読まずに次の回へ回し、件数のログまで進む
     if (outOfTime(deps.remainingMs)) {
-      left += pending.length - index;
+      const skipped = pending.slice(index);
+      left += skipped.length;
+      const check = await checkSkipped(deps, skipped, machineMarkKey, machineMarkTime, nowMs);
+      overdue += check.overdue;
+      unchecked = check.unchecked;
       break;
     }
     const machineId = idIn(entry, "machine_id", "mch");
@@ -192,7 +232,8 @@ export async function purgeRetiredMachines(deps: ScheduledDeps): Promise<PurgeRe
     }
   }
   const report: PurgeReport = { pulled: pending.length, done, left, overdue };
-  deps.log.info("登録を解除したマシンの会話を消した", { ...report, failures: sampleOf(errors) });
+  deps.log.info("登録を解除したマシンの会話を消した", { ...report, unchecked, failures: sampleOf(errors) });
+  if (unchecked > 0) deps.log.warn("残り時間が足りず、24 時間を超えたかを確かめられなかったマシンがある", { unchecked });
   if (overdue > 0) deps.log.error("登録を解除して 24 時間を超えても会話が残るマシンがある", { ...report, failures: sampleOf(errors) });
   return report;
 }
@@ -284,10 +325,16 @@ export async function purgeDeletedUsers(deps: ScheduledDeps): Promise<UserPurgeR
   let done = 0;
   let left = 0;
   let overdue = 0;
+  // 残り時間が足りず、24 時間を超えたかを確かめられなかった数
+  let unchecked = 0;
   for (const [index, entry] of pending.entries()) {
     // 残り時間が足りなければ、残りの対象を読まずに次の回へ回し、件数のログまで進む
     if (outOfTime(deps.remainingMs)) {
-      left += pending.length - index;
+      const skipped = pending.slice(index);
+      left += skipped.length;
+      const check = await checkSkipped(deps, skipped, userMarkKey, userMarkTime, nowMs);
+      overdue += check.overdue;
+      unchecked = check.unchecked;
       break;
     }
     const userId = idIn(entry, "user_id", "usr");
@@ -310,7 +357,8 @@ export async function purgeDeletedUsers(deps: ScheduledDeps): Promise<UserPurgeR
     }
   }
   const report: UserPurgeReport = { pulled: pending.length, retired: stats.retired, done, left, overdue };
-  deps.log.info("消した利用者のマシンと行を消した", { ...report, failures: sampleOf(stats.errors) });
+  deps.log.info("消した利用者のマシンと行を消した", { ...report, unchecked, failures: sampleOf(stats.errors) });
+  if (unchecked > 0) deps.log.warn("残り時間が足りず、24 時間を超えたかを確かめられなかった利用者がいる", { unchecked });
   if (overdue > 0) deps.log.error("依頼から 24 時間を超えても削除が終わらない利用者がいる", { ...report, failures: sampleOf(stats.errors) });
   return report;
 }

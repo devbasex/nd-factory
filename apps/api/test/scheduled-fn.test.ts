@@ -247,6 +247,27 @@ describe("purgeRetiredMachines", () => {
     expect(over.lines.join("\n")).not.toContain(M1);
   });
 
+  it("残り時間が足りず消さずに回したマシンも、24 時間を超えていれば件数を error に出す。会話は消さない", async () => {
+    const h = harness({ remainingMs: () => 29_999 });
+    seedFlag(h.table, M1, USER, NOW - DAY_MS - 1);
+    seedFlag(h.table, M2, USER, NOW - 1000);
+    seedConversation(h.table, M1, 1);
+    expect(await purgeRetiredMachines(h.deps)).toEqual({ pulled: 2, done: 0, left: 2, overdue: 1 });
+    expect(h.table.transactions).toEqual([]);
+    expect(rowsOf(h.table, `MACHINE#${M1}`)).toHaveLength(5);
+    const errors = h.records().filter((r) => r["level"] === "error");
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({ overdue: 1 });
+    expect(h.lines.join("\n")).not.toContain(M1);
+  });
+
+  it("確かめる残り時間も足りなければ、確かめられなかった数を warn に出す", async () => {
+    const h = harness({ remainingMs: () => 4_999 });
+    seedFlag(h.table, M1, USER, NOW - DAY_MS - 1);
+    expect(await purgeRetiredMachines(h.deps)).toEqual({ pulled: 1, done: 0, left: 1, overdue: 0 });
+    expect(h.records().filter((r) => r["level"] === "warn")).toEqual([expect.objectContaining({ unchecked: 1 })]);
+  });
+
   it("消せたマシンは 24 時間を超えていても残る件数に数えない", async () => {
     const h = harness();
     seedFlag(h.table, M1, USER, NOW - 3 * DAY_MS);
@@ -374,6 +395,19 @@ describe("purgeDeletedUsers", () => {
     const errors = over.records().filter((r) => r["level"] === "error");
     expect(errors).toHaveLength(1);
     expect(errors[0]).toMatchObject({ overdue: 1 });
+  });
+
+  it("残り時間が足りず消さずに回した利用者も、依頼から 24 時間を超えていれば件数を error に出す。マシンは登録解除しない", async () => {
+    const h = harness({ remainingMs: () => 29_999 });
+    seedOwner(h.table, USER, [{ id: M1 }]);
+    seedUserMark(h.table, USER, NOW - DAY_MS - 1);
+    expect(await purgeDeletedUsers(h.deps)).toEqual({ pulled: 1, retired: 0, done: 0, left: 1, overdue: 1 });
+    expect(h.table.transactions).toEqual([]);
+    expect(h.table.row("local", { pk: `USER#${USER}`, sk: `MACHINE#${M1}` })).toMatchObject({ state: "online" });
+    const errors = h.records().filter((r) => r["level"] === "error");
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({ overdue: 1 });
+    expect(h.lines.join("\n")).not.toContain(USER);
   });
 
   it("消し終えた利用者は残る件数にも 24 時間超の件数にも数えない", async () => {
