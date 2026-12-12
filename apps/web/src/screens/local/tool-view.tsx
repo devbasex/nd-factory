@@ -14,7 +14,7 @@ import { UnitView } from "./unit-view.tsx";
 type ToolUse = Extract<AssistantBlock, { type: "tool_use" }>;
 
 /** サブエージェントの会話の読み出し。購読を外すと読み出しを止める（`useTranscript` の流れから `LocalSession` が作る） */
-export type SubagentStream = { subscribe(onUnits: (units: readonly DisplayUnit[]) => void): () => void };
+type SubagentStream = { subscribe(onUnits: (units: readonly DisplayUnit[]) => void): () => void };
 export type SubagentSource = {
   find(call: Pick<AgentCall, "id" | "resultAgentId">): LocalSessionRow | null;
   open(row: LocalSessionRow): SubagentStream;
@@ -107,7 +107,7 @@ export function FoldedText({ text, limit, variant, error = false }: FoldedProps)
 const str = (value: unknown): string | null => (typeof value === "string" && value.length > 0 ? value : null);
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 
-/** ツールの名前と入力から 1 行の要約を作る。入力の形が違えば名前だけ（WebFetch の URL もリンクにしない） */
+/** ツールの名前と入力から 1 行の要約を作る。入力の形が違えば名前だけ（WebFetch の URL もリンクにしない） @internal */
 export function toolSummary(name: string, input: unknown): string {
   if (!isObject(input)) return name;
   const key = { Bash: "command", Read: "file_path", Edit: "file_path", Write: "file_path", Grep: "pattern", Glob: "pattern", WebFetch: "url" }[name];
@@ -221,7 +221,7 @@ function SubagentConversation({ block, images, subagents }: { block: ToolUse; im
   );
 }
 
-/** サブエージェントのカード。結果（最後の報告）は Markdown で描き、サブエージェントの会話は開いたときだけ読む */
+/** サブエージェントのカード。結果（最後の報告）は Markdown で描き、サブエージェントの会話は開いたときだけ読む @internal */
 export function SubagentCard({ block, images, subagents }: { block: ToolUse; images: ImageLoader; subagents: SubagentSource }) {
   const { t } = useI18n();
   const description = isObject(block.input) ? (str(block.input["description"]) ?? block.name) : block.name;

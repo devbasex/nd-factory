@@ -32,6 +32,7 @@ const READ_KIND: Record<RouteId, ReadKind> = {
   R10: "list",
   R13: "list",
   R16: "list",
+  R17: "target",
   R3: "target",
   R5: "target",
   R6: "target",

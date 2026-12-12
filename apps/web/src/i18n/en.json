@@ -86,6 +86,9 @@
     },
     "approvals": {
       "title": "Waiting for approval"
+    },
+    "localSession": {
+      "title": "Local conversation"
     }
   },
   "state": {
@@ -1303,6 +1306,37 @@
       "question": "Question",
       "questionWaiting": "Waiting for an answer",
       "questionAnswered": "Answered"
+    },
+    "session": {
+      "flow": "Local conversation",
+      "back": "List",
+      "roleOrganizer": "Organizer",
+      "roleConductor": "Lane",
+      "sourceBadge": "Local",
+      "placeHost": "Host",
+      "place": "{{machine}} › {{place}}",
+      "lastReceived": "Last received",
+      "lastRead": "Last read",
+      "machineOffline": "The machine is not connected (last received {{at}}). The Claude Code on it may still be running",
+      "machineOfflineNever": "The machine is not connected. The Claude Code on it may still be running",
+      "stopped": "Stopped",
+      "readOnly": "A lane conversation is read-only",
+      "empty": "No messages yet",
+      "older": "Read older messages",
+      "olderFailed": "Could not read older messages",
+      "olderOffline": "Anything before this can be read once you are connected",
+      "newer": "Read newer messages",
+      "latest": "Back to the latest",
+      "unseen": "{{count}} new messages",
+      "reloading": "Loading",
+      "unit": {
+        "human": "Human message",
+        "assistant": "AI response",
+        "tool": "Tool result",
+        "system": "System",
+        "other": "Other"
+      },
+      "unitAria": "{{kind}} {{at}}"
     }
   },
   "externalLink": {

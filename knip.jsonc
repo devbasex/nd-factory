@@ -25,13 +25,7 @@
         "**/*.{ts,tsx}!",
         "!scripts/**!",
         "!e2e/**!",
-        "!test/**!",
-        // 会話ログのパーサー（#399 の Task 14）は、手元の会話の画面 R17（Task 16）が読むまで本番の import から辿れない。
-        // Task 16 で R17 が読むようになったら、この除外を外す（issues/399/plan.md の Task 16）
-        "!src/transcript/**!",
-        // 手元の会話の表示単位の描き方（#399 の Task 21）も同じく、R17（Task 16）が読むまで本番の import から辿れない。
-        // R17 が読むようになったら、この除外を外す（issues/399/plan.md の Task 16）
-        "!src/screens/local/**!"
+        "!test/**!"
       ]
     },
     // 合成の起点（cdk.json の app）と設置のコマンド（ルートのスクリプト nd-setup）は knip が拾う

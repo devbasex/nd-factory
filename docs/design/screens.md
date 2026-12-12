@@ -67,6 +67,7 @@ HTTP のルートは 17 本にする。機能ごとの一覧の画面・タブ�
 | R14 | `/me` | 自分の設定 | 自分 |
 | R15 | `/p/:projectId/organizers/:organizerId` | オーガナイザーの会話 | 主 |
 | R16 | `/approvals` | 承認待ちの一覧 | 主 |
+| R17 | `/m/:machineId/c/:containerId/sessions/:sessionId` | 手元の会話 | 主 |
 
 - サインインの戻り（認可コードと `state` の検索の値）は `/` で受け、受けたら履歴から検索の値を消す
 - サインインの手段をつなぐ戻りは、連携専用の戻り先 `/me/logins/return` で受ける（画面ではなく、受けたら履歴を R14 の `/me` へ置き換える）。IdP から戻ったブラウザーはこの path を直に開くため、CDN は画面マップのルートと同じにこの path へも `index.html` を返す（[プラットフォームの文書の CloudFront と画面の S3](platform.md#資源ごとの形)）。起動のときは通常のサインインの戻りより先にこの経路を見て、その `code` と `state` を `signinRedirectCallback` へ渡さない（連携の `state` はサーバーが作り、通常のサインインの状態のキャッシュに無い）。`state` が `login_links.create` の後に `sessionStorage` へ保存した流れの ID と同じときだけ `logins.create` へ送る。手順は [詳細設計の `verifyLoginToLink`](detail.md#認証)
@@ -81,7 +82,7 @@ HTTP のルートは 17 本にする。機能ごとの一覧の画面・タブ�
 - 画面マップに無い HTTP のルートは `/` へ履歴を置き換えて移る（連携の戻り先 `/me/logins/return` とサインアウトの戻り先 `/signed-out` は除く。上のとおり検索の値を保って専用の処理で受ける）。転送の表は持たない
 - R2 は、端末のキャッシュに最後に開いた会話（R15）があり今も読めればその会話を、無ければ一覧を出す。PC とタブレットの幅では一覧と会話を 2 段で並べ、スマートフォンの幅では 1 つずつ出す
 - チームを作る・委任を発行する・手元のマシンを登録するは、それぞれ R9・R14・R14 の中のダイアログにし、HTTP のルートを足さない
-- R17 `/m/:machineId/c/:containerId/sessions/:sessionId`（手元の会話。群は主）は、手元のマシンの会話を開く（[手元のマシンと手元の会話の画面](#手元のマシンと手元の会話の画面)）。このルートの行と、R11 から R14 へ移す手元のマシンの操作は、ルートの表と下の「画面一覧」の表を読む生成物（`route-operations.generated.ts`）・画面のルートの表・R11 の画面・e2e と同じ変更で、表へ足す（それまで、これらの表は R1〜R16 のままにして、表を読むコードと食い違わせない。[remote.md の決定 213](remote.md#決定の記録)）
+- R17 `/m/:machineId/c/:containerId/sessions/:sessionId`（手元の会話。群は主）は、手元のマシンの会話を開く（[手元のマシンと手元の会話の画面](#手元のマシンと手元の会話の画面)）。このルートの行は、ルートの表と下の「画面一覧」の表を読む生成物（`route-operations.generated.ts`）・画面のルートの表・e2e と同じ変更で足した（R17 まで 17 本）。R11 から R14 へ移す手元のマシンの操作は、R14 の「手元のマシン」を作る変更で、R11 の画面と同じ変更で表へ足す（それまで、その操作の行は今のままにして、表を読むコードと食い違わせない。[remote.md の決定 213](remote.md#決定の記録)）
 
 ### 遷移
 
@@ -482,8 +483,9 @@ stateDiagram-v2
 | R14 `/me` | 自分の設定 | F1・F2・F15・F16 | `users.get`・`users.update`・`login_links.create`・`logins.create`・`logins.delete`・`notification_targets.list`・`notification_targets.authorize`・`notification_targets.create`・`notification_targets.test`・`notification_targets.delete`・`delegations.list`・`delegations.create`・`delegations.revoke`・`sessions.delete`（サインアウト） | 読める（自分の設定だけ） | `login_links.create`・`logins.create`・`logins.delete`・`notification_targets.authorize`・`notification_targets.create`・`delegations.create`・`delegations.revoke`・`sessions.delete`・`notification_targets.delete` |
 | R15 `/p/:projectId/organizers/:organizerId` | オーガナイザーの会話 | F24・F25 | `organizers.get`・`organizer_messages.list`・`organizer_messages.create`・`organizer_messages.withdraw`・`organizers.close`・`organizers.resume`・`notices.mark_read` | 読める（送るはキャッシュして送る） | `organizers.close`・`organizers.resume` |
 | R16 `/approvals` | 承認待ちの一覧 | F7・F9・F14・F24 | `organizers.list`（自分が立てた止まったもの）・`approvals.list`・`questions.list`（人を待つもの）・`sprints.list`（動いている）・`waiting_counts.get`・`notices.list`・`notices.mark_read` | 読める | — |
+| R17 `/m/:machineId/c/:containerId/sessions/:sessionId` | 手元の会話 | F27 | `machines.list`・`local_sessions.list`・`local_messages.list` | 読める | — |
 
-F1〜F20・F24・F25 はどれも 1 回以上この表に現れる。画面にしか無い操作は無く、どの操作も API の操作一覧と MCP のツールにある（I14）。画面の操作と、スキーマの正本にある操作一覧との対応を検査で照合する。
+F1〜F20・F24・F25・F27 はどれも 1 回以上この表に現れる。画面にしか無い操作は無く、どの操作も API の操作一覧と MCP のツールにある（I14）。画面の操作と、スキーマの正本にある操作一覧との対応を検査で照合する。
 
 ## 画面ごとの項目
 

@@ -39,6 +39,8 @@ type StubOptions = {
   apiStatus?: number[];
   configStatus?: number;
   tokenStatus?: number;
+  // 渡すと、access token にセッションの印（origin_jti）を載せる。画面が API を読む試験は、これが無いと送信の口が送らない
+  originJti?: string;
 };
 
 export async function stubNetwork(page: Page, opts: StubOptions): Promise<Recorder> {
@@ -84,7 +86,7 @@ export async function stubNetwork(page: Page, opts: StubOptions): Promise<Record
         status: 200,
         headers: cors(origin),
         json: {
-          access_token: fakeJwt({ sub: SUB, client_id: CLIENT_ID, iat: now, exp: now + 3600 }),
+          access_token: fakeJwt({ sub: SUB, client_id: CLIENT_ID, iat: now, exp: now + 3600, ...(opts.originJti === undefined ? {} : { origin_jti: opts.originJti }) }),
           id_token: fakeJwt(claims),
           token_type: "Bearer",
           expires_in: 3600,

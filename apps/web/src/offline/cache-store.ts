@@ -61,12 +61,30 @@ export type CacheDeps = {
   notify: (message: { type: "gone" }) => void;
 };
 
-// 件数の上限を超える項目は後ろ（古い方）から落とす
+// 件数の上限を超える項目は後ろから落とす。大きさの上限（maxBytes）のある種類は時系列の昇順の写し（手元の会話のチャンク）なので、
+// 件数と本文の長さの合計のどちらも、古い方（前）から落として新しい方を残す。新しい 1 件は、上限を超えていても残す
 function limited(kind: SnapshotKind, value: unknown): unknown {
-  const limit = kindDefOf(kind)?.limit;
+  const def = kindDefOf(kind);
   const items = (value as { items?: unknown } | null)?.items;
-  if (limit === undefined || !Array.isArray(items) || items.length <= limit) return value;
-  return { ...(value as object), items: items.slice(0, limit) };
+  if (def === null || !Array.isArray(items)) return value;
+  const { limit, maxBytes } = def;
+  if (maxBytes === undefined) {
+    if (limit === undefined || items.length <= limit) return value;
+    return { ...(value as object), items: items.slice(0, limit) };
+  }
+  let kept: unknown[] = limit === undefined || items.length <= limit ? items : items.slice(items.length - limit);
+  const size = (item: unknown): number => {
+    const body = (item as { body?: unknown } | null)?.body;
+    return typeof body === "string" ? body.length : 0;
+  };
+  let total = kept.reduce<number>((sum, item) => sum + size(item), 0);
+  let drop = 0;
+  while (total > maxBytes && drop < kept.length - 1) {
+    total -= size(kept[drop]);
+    drop += 1;
+  }
+  kept = kept.slice(drop);
+  return kept.length === items.length ? value : { ...(value as object), items: kept };
 }
 
 export function createCacheStore({ db, wallNow, log, notify }: CacheDeps): CacheStore {

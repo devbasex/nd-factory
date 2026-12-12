@@ -1,0 +1,173 @@
+import type { Page, Route } from "@playwright/test";
+
+// R17 の e2e が、API の手元の会話の 3 つの操作を、作り物のサーバーとして返す。
+// ネットワークの手前で差し替えるので、製品のコードは本物の URL を読むだけで、試験のための分岐を持たない。
+// 本文の切り方（50 チャンクか本文の合計 4 MB の早い方）と向き・カーソルは、サーバーの読み出しと同じにする
+
+export const API = "https://api.example.com";
+export const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
+
+export type Chunk = { seq: number; file_id: string; offset: number; length: number; read_at: string; gap: boolean; gap_reason: string | null; body: string | null };
+type Row = Record<string, unknown>;
+
+export type LocalWorld = {
+  chunks: Chunk[];
+  session: Row | null;
+  machine: Row;
+  // 呼ばれた操作の記録（名前と入力）
+  calls: { name: string; item: Row }[];
+  // 応答の時刻（ミリ秒）の記録。local_messages.list を返した時刻
+  repliedAt: number[];
+};
+
+export const PAGE_BYTES = 4 * 1024 * 1024;
+
+export function sessionRow(over: Row = {}): Row {
+  return {
+    machine_id: MACHINE,
+    container_id: "host",
+    place: { kind: "host", name: null },
+    place_state: "online",
+    session_id: "organizer-1",
+    agent_id: null,
+    parent_file_id: null,
+    tool_use_id: null,
+    name: "acme-organizer",
+    role: "organizer",
+    started_at: "2026-01-02T00:00:00.000Z",
+    last_chunk_at: "2026-01-02T00:00:00.000Z",
+    status: null,
+    status_received_at: null,
+    ...over,
+  };
+}
+
+export function machineRow(over: Row = {}): Row {
+  return {
+    machine_id: MACHINE,
+    name: "acme-pc",
+    state: "online",
+    last_heartbeat_at: new Date().toISOString(),
+    key_storage: "secure_enclave",
+    collector_state: "not_used",
+    suspended_reason: null,
+    runtime_version: "0.1.0",
+    clock_skew_seconds: 0,
+    paused: false,
+    runtime_outdated: false,
+    min_runtime_version: "0.1.0",
+    quota_state: "none",
+    stored_bytes_30d: 1048576,
+    max_stored_bytes: 1073741824,
+    places: [],
+    ...over,
+  };
+}
+
+export function newWorld(over: Partial<LocalWorld> = {}): LocalWorld {
+  return { chunks: [], session: sessionRow(), machine: machineRow(), calls: [], repliedAt: [], ...over };
+}
+
+export const humanLine = (n: number, pad = ""): string =>
+  JSON.stringify({ type: "user", uuid: `u-${n}`, timestamp: "2026-01-02T00:00:00.000Z", message: { role: "user", content: `発言 ${n}${pad}` } });
+
+// 行の並びを、1 行 1 チャンクにして世界の末尾へ足す。連番は続け、オフセットは同じ会話ログの ID の続きにする
+export function pushLines(world: LocalWorld, lines: readonly string[], fileId = "0123456789abcdef-0"): void {
+  const encoder = new TextEncoder();
+  for (const line of lines) {
+    const bytes = encoder.encode(`${line}\n`);
+    const last = [...world.chunks].reverse().find((c) => c.file_id === fileId);
+    world.chunks.push({
+      seq: (world.chunks.at(-1)?.seq ?? 1000) + 1,
+      file_id: fileId,
+      offset: last === undefined ? 0 : last.offset + last.length,
+      length: bytes.length,
+      read_at: "2026-01-02T00:00:00.000Z",
+      gap: false,
+      gap_reason: null,
+      body: Buffer.from(bytes).toString("base64"),
+    });
+  }
+}
+
+// 任意のバイト列を 1 つのチャンクとして足す（行を複数のチャンクに分ける試験に使う）
+export function pushBytes(world: LocalWorld, bytes: Uint8Array, fileId = "0123456789abcdef-0"): void {
+  const last = [...world.chunks].reverse().find((c) => c.file_id === fileId);
+  world.chunks.push({
+    seq: (world.chunks.at(-1)?.seq ?? 1000) + 1,
+    file_id: fileId,
+    offset: last === undefined ? 0 : last.offset + last.length,
+    length: bytes.length,
+    read_at: "2026-01-02T00:00:00.000Z",
+    gap: false,
+    gap_reason: null,
+    body: Buffer.from(bytes).toString("base64"),
+  });
+}
+
+export function pushGap(world: LocalWorld, reason: "missing" | "paused", length = 100, fileId = "0123456789abcdef-0"): void {
+  const last = [...world.chunks].reverse().find((c) => c.file_id === fileId);
+  world.chunks.push({
+    seq: (world.chunks.at(-1)?.seq ?? 1000) + 1,
+    file_id: fileId,
+    offset: last === undefined ? 0 : last.offset + last.length,
+    length,
+    read_at: "2026-01-02T00:00:00.000Z",
+    gap: true,
+    gap_reason: reason,
+    body: null,
+  });
+}
+
+// 向きとカーソルに従い、50 チャンクか本文の合計 4 MB の早い方で切って返す
+function pageOf(source: readonly Chunk[], item: Row): { ok: true; items: Chunk[]; next_cursor: string | null } {
+  const older = item["direction"] === "older";
+  const cursor = typeof item["cursor"] === "string" ? Number(item["cursor"]) : null;
+  const pool = older ? (cursor === null ? [...source] : source.filter((c) => c.seq < cursor)) : cursor === null ? [...source] : source.filter((c) => c.seq > cursor);
+  const ordered = older ? [...pool].reverse() : pool;
+  const items: Chunk[] = [];
+  let bytes = 0;
+  for (const chunk of ordered) {
+    const size = chunk.body === null ? 0 : Math.floor((chunk.body.length * 3) / 4);
+    if (items.length >= 50 || (items.length > 0 && bytes + size > PAGE_BYTES)) break;
+    items.push(chunk);
+    bytes += size;
+  }
+  const more = items.length < ordered.length;
+  const sorted = older ? [...items].reverse() : items;
+  const edge = older ? sorted[0] : sorted.at(-1);
+  return { ok: true, items: sorted, next_cursor: more && edge !== undefined ? String(edge.seq) : null };
+}
+
+const ROUTES = { "/v1/machines/list": "machines.list", "/v1/local_sessions/list": "local_sessions.list", "/v1/local_messages/list": "local_messages.list" } as const;
+
+// stubNetwork の後で呼ぶ（後から足した差し替えが先に当たり、ほかの経路は先の差し替えへ渡す）
+export async function serveLocal(page: Page, world: LocalWorld): Promise<void> {
+  await page.route(`${API}/v1/**`, async (route: Route) => {
+    const req = route.request();
+    const name = (ROUTES as Record<string, string | undefined>)[new URL(req.url()).pathname];
+    if (name === undefined || req.method() !== "POST") return route.fallback();
+    const origin = req.headers()["origin"] ?? "*";
+    const items = JSON.parse(req.postData() ?? "[]") as Row[];
+    const item = items[0] ?? {};
+    world.calls.push({ name, item });
+    let result: unknown;
+    if (name === "machines.list") result = { ok: true, items: [world.machine], next_cursor: null };
+    else if (name === "local_sessions.list") {
+      result =
+        world.session === null
+          ? { ok: false, status: 404, reason: "not_found" }
+          : { ok: true, items: item["session_id"] === undefined ? [world.session] : [world.session], next_cursor: null };
+    } else {
+      result = pageOf(world.chunks, item);
+      world.repliedAt.push(Date.now());
+    }
+    return route.fulfill({
+      status: 200,
+      headers: { "access-control-allow-origin": origin, "access-control-allow-headers": "authorization, content-type" },
+      json: [result],
+    });
+  });
+}
+
+export const urlOf = (): string => `/m/${MACHINE}/c/host/sessions/organizer-1`;
