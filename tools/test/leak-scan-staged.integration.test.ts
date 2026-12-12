@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { GIT_IDENTITY, ROOT, TIMEOUT, commitAll, fakeAccount, fakeToken, fakeWord, git, initRepo, makeTree, tempDir, writeBytes } from "./support/leak-scan.ts";
+import { GIT_IDENTITY, ROOT, TIMEOUT, commitAll, fakeAccount, fakeToken, fakeWord, git, initRepo, makeTree, type RunResult, tempDir, writeBytes } from "./support/leak-scan.ts";
 
 // 手元の検査の結合テスト（.githooks/pre-commit と tools/checks/staged-leak-scan.sh。#474）。
 // 一時のリポジトリに起点・本体・漏れの検査の部品と 2 つの規則を写し、core.hooksPath を .githooks にして、実際に git commit を打つ。
@@ -26,8 +26,6 @@ const RULE_FILES = ["tools/checks/gitleaks-default.toml", ".gitleaks.toml"];
 /** 当たりの無い src/clean.ts の中身 */
 const CLEAN_FILE = "export const greeting = \"hello\";\n";
 
-type CommitResult = { status: number | null; output: string };
-
 /** 手元の検査の部品を写したリポジトリを作り、フックを効かせずに 1 つ目のコミットにしてから core.hooksPath を .githooks にする */
 function hookedRepo(): string {
   const root = makeTree({});
@@ -41,7 +39,7 @@ function hookedRepo(): string {
 }
 
 /** フックを効かせて git commit を打つ。`LEAK_CHECK_PATTERN` はテストを打つ人の環境から引き継がず、`env` で渡したときだけ置く */
-function commit(root: string, env: Record<string, string> = {}): CommitResult {
+function commit(root: string, env: Record<string, string> = {}): RunResult {
   const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== "LEAK_CHECK_PATTERN"));
   const result = spawnSync("git", ["-c", "commit.gpgsign=false", "commit", "-q", "-m", "change"], {
     cwd: root,
@@ -60,13 +58,13 @@ function stage(root: string, files: Record<string, string>): void {
 }
 
 /** commit が作られずに止まったこと */
-function expectBlocked(root: string, before: string, result: CommitResult): void {
+function expectBlocked(root: string, before: string, result: RunResult): void {
   expect(result.status, result.output).not.toBe(0);
   expect(head(root)).toBe(before);
 }
 
 /** commit が作られて 0 で終わったこと */
-function expectCommitted(root: string, before: string, result: CommitResult): void {
+function expectCommitted(root: string, before: string, result: RunResult): void {
   expect(result.status, result.output).toBe(0);
   expect(head(root)).not.toBe(before);
 }
@@ -587,7 +585,7 @@ function repoBeforeHooksSetup(): string {
 }
 
 /** 設定のスクリプトを `npm ci` の prepare と同じ形（node で直に起動）で打つ */
-function runHooksSetup(cwd: string): { status: number | null; output: string } {
+function runHooksSetup(cwd: string): RunResult {
   const result = spawnSync("node", ["tools/checks/src/hooks-path.ts"], { cwd, encoding: "utf8" });
   return { status: result.status, output: `${result.stdout}${result.stderr}` };
 }
