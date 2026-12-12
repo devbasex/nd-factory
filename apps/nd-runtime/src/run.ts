@@ -5,9 +5,10 @@ import {
   chunkResponse,
   heartbeatRequest,
   STATUS_BATCH_MAX,
+  type HeartbeatPlace,
   type HeartbeatRequest,
 } from "@nd-factory/contracts/machine-endpoint";
-import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS } from "@nd-factory/contracts/rows/local";
+import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, PLACES_MAX } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import type { DpopSigner } from "@nd-factory/core/dpop";
 import {
@@ -20,14 +21,27 @@ import {
   type SendResult,
 } from "./client.ts";
 import {
+  collectOnce,
+  createCollectorContext,
+  createDockerRunner,
+  dockerContainerStates,
+  sweepOnce,
+  SWEEP_EVERY_MS,
+  type CollectorContext,
+  type CollectorUnavailable,
+  type Cursor,
+} from "./collect.ts";
+import {
   applyOutcome,
   carryOver,
   keyOf,
   readPending,
+  scanContainers,
   scanHost,
   slotOf,
   toChunkItem,
   type ChangedStatus,
+  type ContainerScan,
   type Conv,
   type HostScan,
   type PendingItem,
@@ -41,7 +55,8 @@ import { watchFiles } from "./tail.ts";
 
 // `run`: 常駐して、ホストの共有ディレクトリのセッションファイルが指す会話ログを読み、変化があったときだけ、複数の会話のチャンクを
 // 1 本の要求にまとめて送る。何を送るかの選び方は schedule.ts、会話ごとの送信の記録は conversations.ts にある。
-// 書くのは状態ディレクトリだけで、共有ディレクトリと会話ログには書かない
+// 開発コンテナの会話ログは、チャンクの回の頭に収集コンテナへの docker exec を 1 回打って読み（collect.ts）、ホストの分と同じ要求に載せる。
+// 書くのは状態ディレクトリだけで、共有ディレクトリと会話ログには書かない（収集コンテナの後片付けは、消したコンテナのディレクトリだけを消す）
 
 export { nextSend, pickBatch } from "./schedule.ts";
 export type { SendView } from "./schedule.ts";
@@ -71,6 +86,8 @@ export type RunDeps = KeyDeps & {
   relayDir?: string;
   /** WebSocket の ping の間隔（テスト用） */
   pingMs?: number;
+  /** 収集コンテナとのやり取り（既定は `docker` のコマンドを打つ。テストは偽の実行器で差し替える） */
+  collector?: CollectorContext;
 };
 
 /** 終了コード: 0 正常・1 手元で直せる失敗・3 登録し直しが要る・4 更新が要る */
@@ -151,6 +168,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     sleep,
   };
   const relayDir = deps.relayDir ?? join(dir, "relay");
+  const collector = deps.collector ?? createCollectorContext(createDockerRunner(), io.env, join(dir, "nd-runtime.mjs"));
   const signal = deps.signal;
   const waker = createWaker(sleep);
   signal?.addEventListener("abort", () => waker.wake(), { once: true });
@@ -193,8 +211,22 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let scan: HostScan | null = null;
   /** セッションファイルが消えたか別の会話ログを指すようになった後も、送り切るまで残す会話ログ（`carryOver`） */
   let draining: Conv[] = [];
+  /** 最後に読めた開発コンテナの分（収集コンテナを使えない回は前の値のまま。増えた分は持たない） */
+  let containerScan: ContainerScan | null = null;
+  /** 収集コンテナの状態（ハートビートの `collector`）と、最後の回に読めたか（読めない回は `places` を載せない） */
+  let collectorState: "running" | CollectorUnavailable = "not_used";
+  let collectedOk = false;
+  /** 置き場ごとの、最後に動いているのを見た時刻（ハートビートの `places` の `last_seen_at`）と最後に送った状態 */
+  const placeSeen = new Map<string, { at: number; state: HeartbeatPlace["state"] }>();
+  let lastSweptAtMs: number | null = initial.last_sweep_at ?? null;
+  /** 後片付けを最後に試した時刻（メモリ）。失敗した後も 24 時間は打ち直さない */
+  let lastSweepTriedAtMs: number | null = null;
   /** 送る対象の会話ログ。同じ手元の会話では、前の会話ログ（`draining`）の残りを先に送る */
-  const allConvs = (): Conv[] => [...draining, ...(scan?.convs ?? [])];
+  const allConvs = (): Conv[] => [...draining, ...(scan?.convs ?? []), ...(containerScan?.convs ?? [])];
+  /** 開発コンテナの status のうち、最後に送った値から変わったもの */
+  const containerStatuses = (): ChangedStatus[] =>
+    (containerScan?.statuses ?? []).filter((s) => sentStatuses.find((r) => r.container_id === s.containerId && r.session_id === s.sessionId)?.sha256 !== s.sha256);
+  const reportedAll = (): HostScan["reported"] => [...(scan?.reported ?? []), ...(containerScan?.reported ?? [])];
   let dirty = true;
   let pendingStatuses: ChangedStatus[] = [];
   /** この回で送るものが残っている会話ログ（`slotOf`）。会話ログごとの回の頭の大きさを持つ */
@@ -277,7 +309,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     });
     scan = current;
     draining = await carryOver(previous, current.convs, records, current.noRelayPaths);
-    pendingStatuses = current.statuses;
+    pendingStatuses = [...current.statuses, ...containerStatuses()];
     if (recordsChanged) await persist();
     for (const item of current.rejected) log("session_not_read", { session_id: item.sessionId, reason: item.reason });
     rewatch(current);
@@ -299,7 +331,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
 
   const buildView = (at: number, paused: boolean): SendView => {
     const connected = socket.handle?.connected() === true;
-    const unreported = (scan?.reported ?? []).some((notice) => !reported.has(keyOf(notice.containerId, notice.sessionId)));
+    const unreported = reportedAll().some((notice) => !reported.has(keyOf(notice.containerId, notice.sessionId)));
     return {
       lastRequestAtMs,
       lastRequestKind,
@@ -365,28 +397,98 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     }
   };
 
-  const heartbeatBody = (current: HostScan): HeartbeatRequest => {
+  /**
+   * ハートビートの `places`（開発コンテナの置き場）。収集コンテナで読めなかった回と `docker ps` を打てなかった回は載せない（サーバーは前の値を保つ）。
+   * 状態は `container.json` の Docker のコンテナの ID を `docker ps -a` と照合して決め、`container.json` が無ければ前の値か `running` にする
+   */
+  const heartbeatPlaces = async (): Promise<HeartbeatPlace[] | undefined> => {
+    if (muted || !collectedOk || containerScan === null) return undefined;
+    const states = await dockerContainerStates(collector);
+    if (states === null) return undefined;
+    const at = now();
+    return containerScan.containers.slice(0, PLACES_MAX).map((container) => {
+      const previous = placeSeen.get(container.container_id);
+      const docker = container.docker_container_id;
+      const state: HeartbeatPlace["state"] = docker === undefined ? (previous?.state ?? "running") : (states.get(docker) ?? "removed");
+      const seenAt = state === "running" ? at : (previous?.at ?? container.changed_at ?? at);
+      placeSeen.set(container.container_id, { at: seenAt, state });
+      return { container_id: container.container_id, container_name: container.container_name, state, last_seen_at: new Date(seenAt).toISOString() };
+    });
+  };
+
+  const heartbeatBody = (current: HostScan, places: HeartbeatPlace[] | undefined): HeartbeatRequest => {
     const readAt = new Date(now()).toISOString();
+    const names = new Map((containerScan?.reported ?? []).map((n) => [keyOf(n.containerId, n.sessionId), n.containerName]));
     const sessions = muted
       ? []
-      : current.reported.slice(0, SESSIONS_MAX).map((notice) => ({
-          container_id: notice.containerId,
-          session_id: notice.sessionId,
-          name: notice.name,
-          role: notice.role,
-          started_at: notice.startedAt,
-          ...(notice.ndfVersion === undefined ? {} : { ndf_version: notice.ndfVersion }),
-        }));
+      : reportedAll()
+          .slice(0, SESSIONS_MAX)
+          .map((notice) => {
+            const containerName = names.get(keyOf(notice.containerId, notice.sessionId));
+            return {
+              container_id: notice.containerId,
+              ...(containerName === undefined ? {} : { container_name: containerName }),
+              session_id: notice.sessionId,
+              name: notice.name,
+              role: notice.role,
+              started_at: notice.startedAt,
+              ...(notice.ndfVersion === undefined ? {} : { ndf_version: notice.ndfVersion }),
+            };
+          });
     const statuses = muted ? [] : pendingStatuses.slice(0, STATUS_BATCH_MAX).map((s) => ({ ...s.item, read_at: readAt }));
+    const rejected = [...current.rejected, ...(containerScan?.rejected ?? [])];
     return heartbeatRequest.parse({
       sessions,
+      ...(places === undefined ? {} : { places }),
       ...(statuses.length > 0 ? { statuses } : {}),
       paused: false,
-      collector: "not_used",
-      no_organizer: current.noOrganizer,
-      rejected_sessions: current.rejected.filter((item) => item.scope === "session").length,
+      collector: collectorState,
+      no_organizer: current.noOrganizer && (containerScan?.noOrganizer ?? true),
+      rejected_sessions: rejected.filter((item) => item.scope === "session").length,
       key_storage: initial.key_storage,
     });
+  };
+
+  /**
+   * チャンクの回の頭に 1 回だけ呼ぶ。収集コンテナへ `collect` の `docker exec` を 1 回打ち、開発コンテナの増えた分を会話ログの記録に結びつける。
+   * 使えない回は開発コンテナの分の位置を進めず（増えた分を持たない）、ホストの分だけを送る
+   */
+  const collectRound = async (): Promise<void> => {
+    const cursors: Cursor[] = (containerScan?.convs ?? [])
+      .map((conv) => conv.record)
+      .sort((a, b) => a.last_sent_at - b.last_sent_at)
+      .map((rec) => ({ container_id: rec.container_id, path: rec.path, device: rec.dev, inode: rec.ino, offset: rec.sent_offset }));
+    const result = await collectOnce(collector, cursors);
+    if ("unavailable" in result) {
+      collectorState = result.unavailable;
+      collectedOk = false;
+      for (const conv of containerScan?.convs ?? []) conv.fetched = null;
+      if (result.unavailable !== "not_used") log("collector_unavailable", { reason: result.unavailable });
+    } else {
+      collectorState = "running";
+      collectedOk = true;
+      containerScan = scanContainers(result, {
+        records,
+        onRecordsChanged: () => {
+          recordsChanged = true;
+        },
+      });
+      if (recordsChanged) await persist();
+      for (const item of containerScan.rejected) log("session_not_read", { session_id: item.sessionId, reason: item.reason });
+      pendingStatuses = [...(scan?.statuses ?? []), ...containerStatuses()];
+    }
+    // 1 日に 1 回、消したコンテナのディレクトリを片付ける
+    const sweepRef = Math.max(lastSweptAtMs ?? Number.NEGATIVE_INFINITY, lastSweepTriedAtMs ?? Number.NEGATIVE_INFINITY);
+    if (collectorState === "running" && now() - sweepRef >= SWEEP_EVERY_MS) {
+      lastSweepTriedAtMs = now();
+      const removed = await sweepOnce(collector, now(), null);
+      if (removed !== null) {
+        lastSweptAtMs = now();
+        const sweptAt = lastSweptAtMs;
+        await updateState(dir, (state) => ({ ...state, last_sweep_at: sweptAt }));
+        if (removed.length > 0) log("containers_swept", { count: removed.length });
+      }
+    }
   };
 
   const markStatusesSent = (sent: readonly ChangedStatus[]): void => {
@@ -400,7 +502,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
 
   const doHeartbeat = async (): Promise<Step> => {
     const current = await refresh();
-    const body = heartbeatBody(current);
+    const body = heartbeatBody(current, await heartbeatPlaces());
     const sentAt = now();
     lastRequestAtMs = sentAt;
     lastRequestKind = "heartbeat";
@@ -422,6 +524,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       lastRoundAtMs = now();
       wakePending = false;
       await refresh();
+      await collectRound();
       roundTargets = new Map(allConvs().map((conv) => [slotOf(conv), conv.size]));
     }
     if (scan === null) return {};

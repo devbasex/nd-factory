@@ -1,7 +1,10 @@
 import { createInterface } from "node:readline/promises";
 import { execFile } from "node:child_process";
+import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
+import type { Writable } from "node:stream";
 import { parseArgs } from "node:util";
+import { collectCommand, RELAY_ROOT } from "./collect.ts";
 import { installCommand, uninstallCommand } from "./install.ts";
 import { initCommand } from "./keys.ts";
 import { registerCommand } from "./register.ts";
@@ -23,6 +26,7 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   run                                        常駐して、手元の会話を画面へ送る（常駐サービスが打つ）
   install [--yes] [--config-dir <パス>]...   常駐サービスとして入れる（--config-dir は読む設定のディレクトリを足す）
   uninstall [--yes] [--purge]                常駐サービスを外す（--purge は状態ディレクトリも消す）
+  collect                                    収集コンテナの中で、開発コンテナの会話を集める（nd ランタイムが docker exec で打つ）
   --version                                  版を出す`;
 
 export type MainDeps = {
@@ -30,6 +34,10 @@ export type MainDeps = {
   io?: Io;
   /** 動いているユーザーの ID の代わりに使う（テスト） */
   uid?: number;
+  /** `collect` が読む名前つきボリュームの場所（既定 `/nd-relay`。テスト） */
+  relayRoot?: string;
+  /** `collect` の標準出力（既定 `process.stdout`。テスト） */
+  stdout?: Writable;
 };
 
 /** コマンドを振り分け、終了コードを返す。`collect` のほかは、root で動いていれば止める */
@@ -49,6 +57,18 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
 
   try {
     switch (command) {
+      case "collect": {
+        // 収集コンテナの中で docker exec から root で呼ばれる。状態ディレクトリ・端末キー・token に触れない
+        const args = parseOrNull(rest, {}, io);
+        if (args === null) return EXIT_USAGE;
+        const root = deps.relayRoot ?? RELAY_ROOT;
+        const info = await stat(root).catch(() => null);
+        if (info === null || !info.isDirectory()) {
+          io.err(`名前つきボリューム nd-relay が ${root} にマウントされていません`);
+          return EXIT_USAGE;
+        }
+        return await collectCommand(root, io.stdin, deps.stdout ?? process.stdout);
+      }
       case "install": {
         const args = parseOrNull(rest, { yes: { type: "boolean" }, "config-dir": { type: "string", multiple: true } }, io);
         if (args === null) return EXIT_USAGE;

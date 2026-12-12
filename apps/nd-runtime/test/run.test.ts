@@ -8,6 +8,8 @@ import { createHarness, readRunState, type Harness } from "./fixtures/run-harnes
 import { readSendTimes } from "../src/client.ts";
 import { startSocketServer, type FakeSocketServer } from "./fixtures/websocket.ts";
 import { jsonlLine, makeAccount, replaceFile, sampleStatus, writeSessionFile, writeStatusFile } from "./fixtures/sessions.ts";
+import { createCollectorContext } from "../src/collect.ts";
+import { addContainerSession, collectExecs, fakeDocker, makeContainer, type FakeDocker } from "./fixtures/collector.ts";
 
 let h: Harness | undefined;
 let ws: FakeSocketServer | undefined;
@@ -782,3 +784,152 @@ function START_MS_OF(harness: Harness): number {
 }
 
 void [mkdir, truncate, tailDigest, replaceFile];
+
+describe("runCommand: 開発コンテナの会話（収集コンテナ）", () => {
+  /** 偽の nd-relay と偽の docker を用意し、収集コンテナを使う `run` を始める */
+  async function startWithCollector(harness: Harness, fake: FakeDocker): Promise<void> {
+    await writeFile(join(harness.dir, "nd-runtime.mjs"), "// 配布物の見本\n");
+    harness.start({ collector: createCollectorContext(fake.run, {}, join(harness.dir, "nd-runtime.mjs")) });
+  }
+  const relayRoot = async (harness: Harness): Promise<string> => {
+    const root = join(harness.root, "nd-relay");
+    await mkdir(root, { recursive: true });
+    return root;
+  };
+
+  it("ホストと 2 つのコンテナ（c1 に 2 つ・c2 に 1 つのオーガナイザー）の会話が 1 つの要求に載り、places に c1 と c2 が名前つきで並ぶ", async () => {
+    h = await createHarness();
+    const root = await relayRoot(h);
+    const c1 = await makeContainer(root, "c1-aaaaaa", { name: "開発 1", dockerId: "d1" });
+    const c2 = await makeContainer(root, "c2-bbbbbb", { name: "開発 2", dockerId: "d2" });
+    await addSession(h, "w-host", { content: jsonlLine(1) });
+    await addContainerSession(c1, "w-c1a", { content: jsonlLine(2) });
+    await addContainerSession(c1, "w-c1b", { content: jsonlLine(3) });
+    await addContainerSession(c2, "w-c2", { content: jsonlLine(4) });
+    const fake = fakeDocker(root, { ps: ["d1 running", "d2 running"] });
+    await startWithCollector(h, fake);
+    // 新しく見つけたセッションファイルの会話ログは次の回から読む（設計書の決定 13）。まず全部が届くのを待つ
+    const sent = (): number => h!.server.streams.size;
+    await h.runUntil(() => sent() === 4);
+    // 4 つの会話に同時に増えた分は、同じ回の exec で受け、1 本の要求に載る
+    const paths = [transcript(h, "w-host"), ...["w-c1a", "w-c1b"].map((id) => join(c1.projects, "-work-app", `${id}.jsonl`)), join(c2.projects, "-work-app", "w-c2.jsonl")];
+    for (const path of paths) await appendFile(path, jsonlLine(9));
+    const before = h.server.chunkRequests.length;
+    const execsBefore = collectExecs(fake).length;
+    await h.runUntil(() => h!.server.chunkRequests.length > before);
+    const request = h.server.chunkRequests[before]!;
+    expect(collectExecs(fake).length - execsBefore).toBe(1);
+    expect(request.chunks.map((c) => [c.container_id, c.session_id]).sort()).toEqual([
+      ["c1-aaaaaa", "w-c1a"],
+      ["c1-aaaaaa", "w-c1b"],
+      ["c2-bbbbbb", "w-c2"],
+      ["host", "w-host"],
+    ]);
+    expect(h.server.streams.get(key("c1-aaaaaa", "w-c1a"))!.toString("utf8")).toBe(jsonlLine(2) + jsonlLine(9));
+    expect(h.server.streams.get(key("c2-bbbbbb", "w-c2"))!.toString("utf8")).toBe(jsonlLine(4) + jsonlLine(9));
+    await h.runUntil(() => h!.server.heartbeats.some((b) => b.places !== undefined && b.sessions.length === 4));
+    const beat = h.server.heartbeats.filter((b) => b.places !== undefined && b.sessions.length === 4).at(-1)!;
+    expect(beat.collector).toBe("running");
+    expect(beat.places!.map((p) => [p.container_id, p.container_name, p.state])).toEqual([
+      ["c1-aaaaaa", "開発 1", "running"],
+      ["c2-bbbbbb", "開発 2", "running"],
+    ]);
+    expect(beat.sessions.filter((s) => s.container_id === "c1-aaaaaa").map((s) => [s.session_id, s.container_name])).toEqual([
+      ["w-c1a", "開発 1"],
+      ["w-c1b", "開発 1"],
+    ]);
+    expect(beat.sessions.find((s) => s.container_id === "host")!.container_name).toBeUndefined();
+  });
+
+  it("c1 を止めた形（会話ログが増えない・docker ps で exited）でも、host と c2 の増えた分は届き続け、places の c1 が stopped になる", async () => {
+    h = await createHarness();
+    const root = await relayRoot(h);
+    const c1 = await makeContainer(root, "c1", { dockerId: "d1" });
+    const c2 = await makeContainer(root, "c2", { dockerId: "d2" });
+    await addSession(h, "w-host", { content: jsonlLine(1) });
+    await addContainerSession(c1, "w-c1", { content: jsonlLine(2) });
+    const p2 = await addContainerSession(c2, "w-c2", { content: jsonlLine(3) });
+    const fake = fakeDocker(root, { ps: ["d1 running", "d2 running"] });
+    await startWithCollector(h, fake);
+    await h.runUntil(() => h!.server.streams.has(key("c1", "w-c1")) && h!.server.streams.has(key("c2", "w-c2")));
+    fake.ps = ["d1 exited", "d2 running"];
+    await appendFile(transcript(h, "w-host"), jsonlLine(4));
+    await appendFile(p2, jsonlLine(5));
+    await h.runUntil(() => h!.server.streams.get(key("c2", "w-c2"))!.length === Buffer.byteLength(jsonlLine(3) + jsonlLine(5)));
+    await h.runUntil(() => h!.server.streams.get(key("host", "w-host"))!.length === Buffer.byteLength(jsonlLine(1) + jsonlLine(4)));
+    await h.runUntil(() => h!.server.heartbeats.at(-1)?.places?.find((p) => p.container_id === "c1")?.state === "stopped");
+    const places = h.server.heartbeats.at(-1)!.places!;
+    expect(places.find((p) => p.container_id === "c2")!.state).toBe("running");
+    expect(h.server.streams.get(key("c1", "w-c1"))!.toString("utf8")).toBe(jsonlLine(2));
+  });
+
+  it("collect の exec が失敗した回もホストの分は送り、次の回に開発コンテナの分を同じ位置から送る", async () => {
+    h = await createHarness();
+    const root = await relayRoot(h);
+    const c1 = await makeContainer(root, "c1", { dockerId: "d1" });
+    await addSession(h, "w-host", { content: jsonlLine(1) });
+    const p1 = await addContainerSession(c1, "w-c1", { content: jsonlLine(2) });
+    const fake = fakeDocker(root, { ps: ["d1 running"] });
+    await startWithCollector(h, fake);
+    await h.runUntil(() => h!.server.streams.has(key("c1", "w-c1")));
+    fake.failExec = true;
+    const execsBefore = collectExecs(fake).length;
+    await appendFile(p1, jsonlLine(3));
+    await appendFile(transcript(h, "w-host"), jsonlLine(4));
+    await h.runUntil(() => h!.server.streams.get(key("host", "w-host"))!.length === Buffer.byteLength(jsonlLine(1) + jsonlLine(4)));
+    expect(collectExecs(fake).length).toBeGreaterThan(execsBefore);
+    expect(h.server.streams.get(key("c1", "w-c1"))!.toString("utf8")).toBe(jsonlLine(2));
+    await h.runUntil(() => h!.server.heartbeats.at(-1)?.collector === "not_running");
+    expect(h.server.heartbeats.at(-1)!.places).toBeUndefined();
+    fake.failExec = false;
+    await h.runUntil(() => h!.server.streams.get(key("c1", "w-c1"))!.length === Buffer.byteLength(jsonlLine(2) + jsonlLine(3)));
+    const resumed = h.server.chunkRequests.flatMap((r) => r.chunks).filter((c) => c.container_id === "c1").at(-1)!;
+    expect(resumed).toMatchObject({ offset: Buffer.byteLength(jsonlLine(2)), prev_tail_sha256: sha(jsonlLine(2)) });
+  });
+
+  for (const [collector, expected] of [
+    ["missing", "not_used"],
+    ["stopped", "not_running"],
+    ["no-docker", "docker_unavailable"],
+  ] as const) {
+    it(`収集コンテナが ${collector} のとき、ハートビートの collector が ${expected} になり、ホストの分は送られる`, async () => {
+      h = await createHarness();
+      const root = await relayRoot(h);
+      await addSession(h, "w-host", { content: jsonlLine(1) });
+      const fake = fakeDocker(root, { collector });
+      await startWithCollector(h, fake);
+      await h.runUntil(() => h!.server.streams.has(key("host", "w-host")));
+      await h.runUntil(() => h!.server.heartbeats.length >= 2);
+      expect(h.server.heartbeats.at(-1)).toMatchObject({ collector: expected });
+      expect(h.server.heartbeats.at(-1)!.places).toBeUndefined();
+      expect(collectExecs(fake)).toHaveLength(0);
+    });
+  }
+
+  it("1 日に 1 回、消したコンテナのディレクトリを片付け、その時刻を状態に書く", async () => {
+    h = await createHarness();
+    const root = await relayRoot(h);
+    await makeContainer(root, "c1", { dockerId: "d1" });
+    const fake = fakeDocker(root, { ps: ["d1 running"] });
+    await startWithCollector(h, fake);
+    await h.runUntil(() => fake.calls.some((c) => c.input?.includes('"op":"sweep"') === true));
+    await h.runFor(10_000);
+    const sweeps = (): number => fake.calls.filter((c) => c.input?.includes('"op":"sweep"') === true).length;
+    expect(sweeps()).toBe(1);
+    expect((await readRunState(h.dir)).last_sweep_at).toBeTypeOf("number");
+  });
+
+  it("後片付けが失敗しても、次の回ごとに打ち直さない", async () => {
+    h = await createHarness();
+    const root = await relayRoot(h);
+    await makeContainer(root, "c1", { dockerId: "d1" });
+    const fake = fakeDocker(root);
+    // docker ps だけが失敗する（後片付けは Docker のコンテナの並びを得られずに止まる）
+    const run = fake.run;
+    fake.run = async (args, opts) => (args[0] === "ps" ? { code: 1, stdout: "", stderr: "error" } : run(args, opts));
+    await startWithCollector(h, fake);
+    await h.runFor(30_000);
+    expect(fake.calls.filter((c) => c.args[0] === "ps").length).toBeLessThanOrEqual(1 + Math.ceil(30_000 / 60_000));
+    expect((await readRunState(h.dir)).last_sweep_at).toBeUndefined();
+  });
+});

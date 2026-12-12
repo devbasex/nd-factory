@@ -1,16 +1,18 @@
-import { CHUNK_LIMIT, type ChunkItem, type ChunkResponse, type StatusItem } from "@nd-factory/contracts/machine-endpoint";
+import { CHUNK_LIMIT, TAIL_BYTES, type ChunkItem, type ChunkResponse, type StatusItem } from "@nd-factory/contracts/machine-endpoint";
 import { parseLocalSessionStatus } from "@nd-factory/contracts/local-session-status";
 import { HOST_CONTAINER_ID, type localRole } from "@nd-factory/contracts/rows/local";
 import { realpath, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { z } from "zod";
-import { checkTranscriptPath, hostProjectsRoot, isSkipped, listSessions, readStatusFile, type SessionNotice } from "./sessions.ts";
+import type { CollectResult } from "./collect.ts";
+import { checkTranscriptPath, hostProjectsRoot, isSkipped, listSessions, parseSessionFile, readStatusFile, type SessionNotice } from "./sessions.ts";
 import { type BatchChunk } from "./schedule.ts";
 import { continuesFrom, readChunk, sha256Hex, tailDigest } from "./tail.ts";
 import type { StatusRecord, TranscriptRecord } from "./state.ts";
 
 // ホストの共有ディレクトリのセッションファイルから、手元の会話（コンテナの ID・ラッパーの ID の組）を決め、
-// 送っていないバイト列を 1 つずつのチャンクにし、サーバーの応答を送信の記録へ反映する。開発コンテナの分は、同じ型で足せるようにしてある。
+// 送っていないバイト列を 1 つずつのチャンクにし、サーバーの応答を送信の記録へ反映する。開発コンテナの分は、収集コンテナの結果
+// （collectOnce）から同じ型で作る（scanContainers）。
 // 共有ディレクトリにも会話ログにも書かない
 
 type Role = z.infer<typeof localRole>;
@@ -37,6 +39,11 @@ export type Conv = {
    * 最初に見つけたときの大きさで固定し、その後に書き足された分（別のラッパーで再開した会話）は送らない
    */
   drainEnd?: number;
+  /**
+   * 開発コンテナの会話ログだけが持つ。その回の `collectOnce` で受けた増えた分（受けていなければ null）。
+   * ホストから会話ログを開けないので、`readPending` はファイルを読まずにこの値を使う
+   */
+  fetched?: { offset: number; bytes: Uint8Array; prevTail: string } | null;
 };
 
 export type ChangedStatus = { containerId: string; sessionId: string; sha256: string; item: Omit<StatusItem, "read_at"> };
@@ -294,6 +301,7 @@ export async function readPending(conv: Conv, deferred: boolean, nowMs: number):
     };
   };
   if (conv.path === null) return rec.sent_offset > 0 ? gap() : null;
+  if (conv.fetched !== undefined) return fetchedPending(conv, base, gap);
   if (rec.dev !== conv.dev || rec.ino !== conv.ino) {
     if (rec.sent_offset > 0) return gap();
     rec.dev = conv.dev;
@@ -312,6 +320,23 @@ export async function readPending(conv: Conv, deferred: boolean, nowMs: number):
     gapEnd: 0,
     prevTail: await tailDigest(conv.path, rec.sent_offset),
   };
+}
+
+/** 開発コンテナの会話ログの次のチャンク。収集コンテナが読んだ増えた分を使い、置き換わった・短くなった会話ログは欠落範囲にする */
+function fetchedPending(conv: Conv, base: Omit<PendingItem, "kind" | "offset" | "bytes" | "length" | "gapLength" | "gapEnd" | "prevTail">, gap: () => PendingItem): PendingItem | null {
+  const rec = conv.record;
+  if (rec.dev !== conv.dev || rec.ino !== conv.ino) {
+    // 同一性がまだ分からない記録（0）は、収集コンテナが最初に読んだ値を取り込む
+    const unknown = rec.dev === 0 && rec.ino === 0;
+    if (rec.sent_offset > 0 && !unknown) return gap();
+    rec.dev = conv.dev;
+    rec.ino = conv.ino;
+  }
+  if (conv.size < rec.sent_offset) return gap();
+  const fetched = conv.fetched;
+  // 受けた分が今の送信済みの位置からのものでなければ、次の回に読み直す
+  if (fetched === null || fetched === undefined || fetched.offset !== rec.sent_offset || fetched.bytes.length === 0) return null;
+  return { ...base, kind: "body", offset: rec.sent_offset, bytes: fetched.bytes, length: fetched.bytes.length, gapLength: 0, gapEnd: 0, prevTail: fetched.prevTail };
 }
 
 /** 要求に載せるチャンクの形にする */
@@ -358,14 +383,17 @@ export async function applyOutcome(item: PendingItem, outcome: ChunkOutcome, now
         advanceGeneration(conv);
       } else {
         // 送信済みのオフセットは、サーバーの値を正とする
+        const previousOffset = rec.sent_offset;
         rec.sent_offset = outcome.next_offset;
-        rec.tail_sha256 = await safeTailDigest(conv.path, outcome.next_offset, rec.tail_sha256);
+        rec.tail_sha256 =
+          conv.fetched === undefined ? await safeTailDigest(conv.path, outcome.next_offset, rec.tail_sha256) : sentTail(item, previousOffset, outcome.next_offset);
       }
       rec.last_sent_at = nowMs;
       return false;
     case "offset_gap":
       rec.sent_offset = outcome.expected_offset;
-      rec.tail_sha256 = await safeTailDigest(conv.path, outcome.expected_offset, "");
+      // 開発コンテナの会話ログは、次の回に収集コンテナが返す直前の要約値で埋め直す
+      rec.tail_sha256 = conv.fetched === undefined ? await safeTailDigest(conv.path, outcome.expected_offset, "") : "";
       return false;
     case "log_changed":
       advanceGeneration(conv);
@@ -375,6 +403,16 @@ export async function applyOutcome(item: PendingItem, outcome: ChunkOutcome, now
   }
 }
 
+/**
+ * 開発コンテナの会話ログの、送った後の直前の 4 KB の要約値。送ったバイト列だけで決まるとき（4 KB 以上送った・頭から送った）はそれで求め、
+ * 決まらなければ空にして、次の回に収集コンテナが返す値で埋め直す
+ */
+function sentTail(item: PendingItem, offset: number, nextOffset: number): string {
+  if (nextOffset !== offset + item.bytes.length) return "";
+  if (item.bytes.length >= TAIL_BYTES) return sha256Hex(item.bytes.subarray(item.bytes.length - TAIL_BYTES));
+  return offset === 0 ? sha256Hex(item.bytes) : "";
+}
+
 async function safeTailDigest(path: string | null, end: number, fallback: string): Promise<string> {
   if (path === null) return fallback;
   try {
@@ -382,4 +420,89 @@ async function safeTailDigest(path: string | null, end: number, fallback: string
   } catch {
     return fallback;
   }
+}
+
+// ---- 開発コンテナ ----
+
+/** 開発コンテナのセッションファイル 1 件（置き場の名前つき） */
+export type ContainerNotice = SessionNotice & { containerName?: string };
+
+export type ContainerScan = {
+  reported: ContainerNotice[];
+  convs: Conv[];
+  /** 読めて形の合う status（送った値と比べる前のもの。比べるのは呼ぶ側） */
+  statuses: ChangedStatus[];
+  rejected: RejectedSession[];
+  noOrganizer: boolean;
+  containers: CollectResult["containers"];
+};
+
+/**
+ * 収集コンテナの結果から、開発コンテナの手元の会話を決める。セッションファイルの中身はホストのものと同じ関数で確かめ直し、
+ * 会話ログの記録はホストと同じ `records` に、コンテナの ID・ラッパーの ID・実パスの組で持つ。新しく見つけた会話ログは、次の回の
+ * `cursors` に送信済みの位置（無ければ 0）から入る
+ */
+export function scanContainers(result: CollectResult, env: { records: TranscriptRecord[]; onRecordsChanged: () => void }): ContainerScan {
+  const names = new Map(result.containers.map((c) => [c.container_id, c.container_name ?? undefined]));
+  const scan: ContainerScan = { reported: [], convs: [], statuses: [], rejected: [], noOrganizer: true, containers: result.containers };
+  const reportedKeys = new Set<string>();
+  for (const session of result.sessions) {
+    if ("skipped" in session) {
+      scan.rejected.push({ containerId: session.container_id, sessionId: "", reason: session.skipped, scope: "session" });
+      continue;
+    }
+    const id = typeof session.file["session_id"] === "string" ? session.file["session_id"] : "";
+    const entry = parseSessionFile(session.file, id, session.container_id);
+    if (isSkipped(entry)) {
+      scan.rejected.push({ containerId: entry.containerId, sessionId: entry.sessionId, reason: entry.skipped, scope: "session" });
+      continue;
+    }
+    if (entry.role === "organizer") scan.noOrganizer = false;
+    if (entry.noRelay === true) continue;
+    const containerName = names.get(entry.containerId);
+    scan.reported.push({ ...entry, ...(containerName === undefined ? {} : { containerName }) });
+    reportedKeys.add(keyOf(entry.containerId, entry.sessionId));
+    scan.convs.push(containerConv(env, entry, result.reads));
+  }
+  for (const status of result.statuses) {
+    if (!reportedKeys.has(keyOf(status.container_id, status.session_id))) continue;
+    if ("skipped" in status) {
+      scan.rejected.push({ containerId: status.container_id, sessionId: status.session_id, reason: status.skipped, scope: "status" });
+      continue;
+    }
+    if (parseLocalSessionStatus(status.status) === null) {
+      scan.rejected.push({ containerId: status.container_id, sessionId: status.session_id, reason: "status_invalid", scope: "status" });
+      continue;
+    }
+    scan.statuses.push({
+      containerId: status.container_id,
+      sessionId: status.session_id,
+      sha256: sha256Hex(JSON.stringify(status.status)),
+      item: { container_id: status.container_id, session_id: status.session_id, status: status.status as StatusItem["status"] },
+    });
+  }
+  return scan;
+}
+
+function containerConv(env: { records: TranscriptRecord[]; onRecordsChanged: () => void }, notice: SessionNotice, reads: CollectResult["reads"]): Conv {
+  const path = notice.transcriptPath;
+  let record = env.records.find((r) => r.container_id === notice.containerId && r.session_id === notice.sessionId && r.path === path);
+  const idPrefix = record?.file_id.split("-")[0] ?? sha256Hex(path).slice(0, 16);
+  if (record === undefined) {
+    // 同一性（device と inode）は、最初に収集コンテナが読んだときに取り込む
+    record = { container_id: notice.containerId, path, session_id: notice.sessionId, file_id: `${idPrefix}-0`, generation: 0, dev: 0, ino: 0, sent_offset: 0, tail_sha256: "", last_sent_at: 0 };
+    env.records.push(record);
+    env.onRecordsChanged();
+  }
+  const read = reads.find((r) => r.path === path);
+  const base = { key: keyOf(notice.containerId, notice.sessionId), containerId: notice.containerId, sessionId: notice.sessionId, role: notice.role, notice, path, root: null, idPrefix, record };
+  if (read === undefined) return { ...base, dev: record.dev, ino: record.ino, size: record.sent_offset, fetched: null };
+  if (read.offset === record.sent_offset && read.device === record.dev && read.inode === record.ino && read.prev_tail_sha256 !== "") record.tail_sha256 = read.prev_tail_sha256;
+  return {
+    ...base,
+    dev: read.device,
+    ino: read.inode,
+    size: read.size,
+    fetched: { offset: read.offset, bytes: new Uint8Array(Buffer.from(read.body, "base64")), prevTail: read.prev_tail_sha256 },
+  };
 }

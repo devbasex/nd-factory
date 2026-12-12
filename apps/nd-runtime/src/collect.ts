@@ -1,0 +1,453 @@
+import { spawn } from "node:child_process";
+import { constants } from "node:fs";
+import { lstat, open, readdir, readFile, realpath, rm } from "node:fs/promises";
+import { join, sep } from "node:path";
+import type { Readable, Writable } from "node:stream";
+import { collectRequest, collectResponse, type CollectRequest, type CollectResponse } from "@nd-factory/contracts/machine-endpoint";
+import { BATCH_BODY_LIMIT, placeContainerId } from "@nd-factory/contracts/rows/local";
+import { checkTranscriptPath, isSkipped, listSessions, readStatusFile, type SessionNotice } from "./sessions.ts";
+import { isErrno } from "./state.ts";
+import { readChunk, sha256Hex, tailDigest } from "./tail.ts";
+
+// 開発コンテナの会話ログを集める部分（設計書の決定 13・23・24）。
+// ホストの `run` は、名前つきボリューム nd-relay をマウントした収集コンテナへ、送る回ごとに `docker exec` を 1 回だけ打つ（collectOnce）。
+// 収集コンテナの中では、同じ配布物が `collect` として動き、/nd-relay の下のコンテナごとのセッションファイルと会話ログの増えた分を返す
+// （collectCommand）。`docker` のコマンドは引数の実行器（DockerRunner）で呼び、テストは偽の実行器に差し替える。
+// 会話ログと共有ディレクトリには書かない（sweep の後片付けだけが、消したコンテナのディレクトリを消す）
+
+/** 収集コンテナの既定の名前（環境変数 `ND_RUNTIME_COLLECTOR` で変える） */
+export const COLLECTOR_DEFAULT_NAME = "nd-relay-collector";
+/** 収集コンテナの中で、名前つきボリューム nd-relay をマウントする場所 */
+export const RELAY_ROOT = "/nd-relay";
+/** 収集コンテナの中の配布物の置き先 */
+export const COLLECTOR_BUNDLE_DIR = "/opt/nd-runtime";
+/** `docker exec` の打ち切り（ミリ秒） */
+export const COLLECT_TIMEOUT_MS = 10_000;
+/** 消したコンテナのディレクトリを残す日数 */
+export const SWEEP_AFTER_DAYS = 30;
+/** 後片付けの間隔（ミリ秒） */
+export const SWEEP_EVERY_MS = 86_400_000;
+
+const DAY_MS = 86_400_000;
+const CONTAINER_JSON_MAX_BYTES = 4_096;
+const ACCOUNT_NAME_PATTERN = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
+
+export type DockerResult = { code: number; stdout: string; stderr: string };
+
+/**
+ * `docker` を引数で打つ。終了コードを持って終わったときは結果で返し、起動できない（コマンドが無い）・打ち切ったときだけ投げる。
+ * 投げる値は、コマンドが無ければ `code: "ENOENT"`、打ち切りなら `code: "ETIMEDOUT"` を持つ
+ */
+export type DockerRunner = (args: readonly string[], opts?: { input?: string; timeoutMs?: number }) => Promise<DockerResult>;
+
+export type CollectorContext = {
+  docker: DockerRunner;
+  /** 収集コンテナの名前 */
+  name: string;
+  /** ホストの配布物（状態ディレクトリの `nd-runtime.mjs`） */
+  bundlePath: string;
+  /** 配布物の要約値と、収集コンテナに置いたと確かめた置き先（同じ回の中の確かめ直しを省く） */
+  cache: { target?: string; placed?: string };
+};
+
+export type Cursor = Extract<CollectRequest, { op: "collect" }>["cursors"][number];
+export type CollectResult = Extract<CollectResponse, { op: "collect" }>;
+export type CollectorUnavailable = "not_running" | "docker_unavailable" | "not_used";
+
+export function createCollectorContext(docker: DockerRunner, env: NodeJS.ProcessEnv, bundlePath: string): CollectorContext {
+  const name = env.ND_RUNTIME_COLLECTOR;
+  return { docker, name: name !== undefined && name !== "" ? name : COLLECTOR_DEFAULT_NAME, bundlePath, cache: {} };
+}
+
+/** 本物の実行器。`node:child_process` の `spawn` で `docker` を打ち、利用者の Docker の設定（context）をそのまま使う */
+export function createDockerRunner(): DockerRunner {
+  return (args, opts = {}) =>
+    new Promise<DockerResult>((resolve, reject) => {
+      const child = spawn("docker", [...args], { stdio: ["pipe", "pipe", "pipe"] });
+      const out: Buffer[] = [];
+      const err: Buffer[] = [];
+      let settled = false;
+      const timer =
+        opts.timeoutMs === undefined
+          ? null
+          : setTimeout(() => {
+              if (settled) return;
+              settled = true;
+              child.kill("SIGKILL");
+              reject(Object.assign(new Error("docker が時間内に終わりませんでした"), { code: "ETIMEDOUT" }));
+            }, opts.timeoutMs);
+      child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
+      child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
+      child.on("error", (error) => {
+        if (settled) return;
+        settled = true;
+        if (timer !== null) clearTimeout(timer);
+        reject(error);
+      });
+      child.on("close", (code) => {
+        if (settled) return;
+        settled = true;
+        if (timer !== null) clearTimeout(timer);
+        resolve({ code: code ?? 1, stdout: Buffer.concat(out).toString("utf8"), stderr: Buffer.concat(err).toString("utf8") });
+      });
+      child.stdin.on("error", () => undefined);
+      child.stdin.end(opts.input ?? "");
+    });
+}
+
+/** 収集コンテナの状態。`docker inspect` が「無い」なら not_used、止まっていれば not_running、`docker` を呼べなければ docker_unavailable */
+async function inspectCollector(ctx: CollectorContext): Promise<"running" | CollectorUnavailable> {
+  let result: DockerResult;
+  try {
+    result = await ctx.docker(["inspect", "--format", "{{.State.Running}}", ctx.name], { timeoutMs: COLLECT_TIMEOUT_MS });
+  } catch {
+    return "docker_unavailable";
+  }
+  if (result.code !== 0) return /no such (object|container)/i.test(`${result.stdout}${result.stderr}`) ? "not_used" : "docker_unavailable";
+  return result.stdout.trim() === "true" ? "running" : "not_running";
+}
+
+/** 収集コンテナの中の配布物のパス（`nd-runtime-<SHA-256 の先頭 12 字>.mjs`） */
+async function bundleTarget(ctx: CollectorContext): Promise<string> {
+  if (ctx.cache.target !== undefined) return ctx.cache.target;
+  const digest = sha256Hex(await readFile(ctx.bundlePath)).slice(0, 12);
+  ctx.cache.target = `${COLLECTOR_BUNDLE_DIR}/nd-runtime-${digest}.mjs`;
+  return ctx.cache.target;
+}
+
+class CollectorFailure extends Error {}
+
+/**
+ * 収集コンテナに配布物が無ければ、置き先を `mkdir -p` で作ってから `docker cp` で入れる（`docker cp` は置き先の親ディレクトリを作らない）。
+ * 名前に要約値を入れるので、ホストの nd ランタイムを入れ直すと別の名前になり、古い版を使わない。失敗は投げる
+ */
+export async function ensureCollectorBundle(ctx: CollectorContext): Promise<string> {
+  const target = await bundleTarget(ctx);
+  if (ctx.cache.placed === target) return target;
+  const present = await ctx.docker(["exec", ctx.name, "test", "-f", target], { timeoutMs: COLLECT_TIMEOUT_MS });
+  if (present.code !== 0) {
+    const made = await ctx.docker(["exec", ctx.name, "mkdir", "-p", COLLECTOR_BUNDLE_DIR], { timeoutMs: COLLECT_TIMEOUT_MS });
+    if (made.code !== 0) throw new CollectorFailure("mkdir");
+    const copied = await ctx.docker(["cp", ctx.bundlePath, `${ctx.name}:${target}`], { timeoutMs: COLLECT_TIMEOUT_MS });
+    if (copied.code !== 0) throw new CollectorFailure("cp");
+  }
+  ctx.cache.placed = target;
+  return target;
+}
+
+/** 収集コンテナの中で配布物を `op` で 1 回打ち、標準出力の形を確かめて返す。失敗は投げる（`code` が ENOENT なら docker が無い） */
+async function execCollector(ctx: CollectorContext, request: CollectRequest): Promise<CollectResponse> {
+  const target = await ensureCollectorBundle(ctx);
+  const result = await ctx.docker(["exec", "-i", ctx.name, "node", target, "collect"], { input: JSON.stringify(request), timeoutMs: COLLECT_TIMEOUT_MS });
+  if (result.code !== 0) {
+    // 収集コンテナを作り直すと置いた配布物が消えるので、次の回は確かめ直す
+    ctx.cache.placed = undefined;
+    throw new CollectorFailure("exec");
+  }
+  let json: unknown;
+  try {
+    json = JSON.parse(result.stdout);
+  } catch {
+    throw new CollectorFailure("output");
+  }
+  const parsed = collectResponse.safeParse(json);
+  if (!parsed.success || parsed.data.op !== request.op) throw new CollectorFailure("output");
+  return parsed.data;
+}
+
+/**
+ * 送る回ごとに 1 回呼ぶ。収集コンテナへ `collect` の `docker exec` を 1 回だけ打ち、すべてのコンテナのセッションファイルと、
+ * `cursors` の会話ログの増えた分を受ける。`cursors` は呼ぶ側が最後に送った時刻の古い順に並べる。
+ * 使えないときは理由を返し、呼ぶ側は開発コンテナの分の位置を進めない
+ */
+export async function collectOnce(
+  ctx: CollectorContext,
+  cursors: readonly Cursor[],
+  maxBytes: number = BATCH_BODY_LIMIT,
+): Promise<CollectResult | { unavailable: CollectorUnavailable }> {
+  const state = await inspectCollector(ctx);
+  if (state !== "running") return { unavailable: state };
+  try {
+    const response = await execCollector(ctx, { op: "collect", cursors: [...cursors], max_bytes: maxBytes });
+    return response as CollectResult;
+  } catch (error) {
+    return { unavailable: isErrno(error, "ENOENT") ? "docker_unavailable" : "not_running" };
+  }
+}
+
+/** `docker ps -a` を 1 回打ち、Docker のコンテナの ID ごとの状態を返す。`docker` を呼べなければ null */
+export async function dockerContainerStates(ctx: CollectorContext): Promise<ReadonlyMap<string, "running" | "stopped"> | null> {
+  let result: DockerResult;
+  try {
+    result = await ctx.docker(["ps", "-a", "--no-trunc", "--format", "{{.ID}} {{.State}}"], { timeoutMs: COLLECT_TIMEOUT_MS });
+  } catch {
+    return null;
+  }
+  if (result.code !== 0) return null;
+  const states = new Map<string, "running" | "stopped">();
+  for (const line of result.stdout.split("\n")) {
+    const [id, state] = line.trim().split(/\s+/);
+    if (id === undefined || id === "") continue;
+    states.set(id, state === "running" ? "running" : "stopped");
+  }
+  return states;
+}
+
+/**
+ * 1 日に 1 回、消したコンテナのディレクトリを収集コンテナに片付けさせる。前の成功から 24 時間たっていない・`docker` を使えない・
+ * 失敗したときは null を返す（呼ぶ側は成功の時刻を書かない）。成功したら消したコンテナの ID の並びを返す
+ */
+export async function sweepOnce(ctx: CollectorContext, nowMs: number, lastSweptAtMs: number | null): Promise<readonly string[] | null> {
+  if (lastSweptAtMs !== null && nowMs - lastSweptAtMs < SWEEP_EVERY_MS) return null;
+  const states = await dockerContainerStates(ctx);
+  if (states === null) return null;
+  try {
+    const response = await execCollector(ctx, { op: "sweep", docker_ids: [...states.keys()], now: nowMs });
+    return response.op === "sweep" ? response.removed : null;
+  } catch {
+    return null;
+  }
+}
+
+// ---- 収集コンテナの中 ----
+
+/**
+ * `<root>/<コンテナの ID>/projects` と、`<root>/<コンテナの ID>/accounts/<名前>/projects`（名前は形の中のもの、リンクでない実のディレクトリだけ）の
+ * 実パスの並びを返す（決定 23）
+ */
+export async function containerProjectsRoots(root: string, containerId: string): Promise<readonly string[]> {
+  const base = join(root, containerId);
+  const roots: string[] = [];
+  const projects = await realDirectory(join(base, "projects"));
+  if (projects !== null) roots.push(projects);
+  let names: string[];
+  try {
+    names = await readdir(join(base, "accounts"));
+  } catch {
+    return roots;
+  }
+  for (const name of names.sort()) {
+    if (!ACCOUNT_NAME_PATTERN.test(name)) continue;
+    const account = join(base, "accounts", name);
+    const info = await lstat(account).catch(() => null);
+    if (info === null || !info.isDirectory()) continue;
+    const path = await realDirectory(join(account, "projects"));
+    if (path !== null) roots.push(path);
+  }
+  return roots;
+}
+
+/** リンクでない実のディレクトリなら実パス、ほかは null */
+async function realDirectory(path: string): Promise<string | null> {
+  const info = await lstat(path).catch(() => null);
+  if (info === null || !info.isDirectory()) return null;
+  return await realpath(path).catch(() => null);
+}
+
+type ContainerJson = { dockerContainerId: string | null; name: string | null };
+
+/** `container.json` をリンクをたどらずに読む。無い・読めない・形が違えば null */
+async function readContainerJson(dir: string): Promise<ContainerJson | null> {
+  let handle;
+  try {
+    handle = await open(join(dir, "container.json"), constants.O_RDONLY | constants.O_NOFOLLOW);
+  } catch {
+    return null;
+  }
+  try {
+    const buffer = Buffer.alloc(CONTAINER_JSON_MAX_BYTES + 1);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    if (bytesRead > CONTAINER_JSON_MAX_BYTES) return null;
+    const value: unknown = JSON.parse(buffer.subarray(0, bytesRead).toString("utf8"));
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+    const record = value as Record<string, unknown>;
+    const docker = record["docker_container_id"];
+    const name = record["name"];
+    return {
+      dockerContainerId: typeof docker === "string" && docker !== "" ? docker : null,
+      name: typeof name === "string" && name !== "" ? name.slice(0, 64) : null,
+    };
+  } catch {
+    return null;
+  } finally {
+    await handle.close();
+  }
+}
+
+/** ボリュームの下のコンテナのディレクトリの名前（リンクでないディレクトリで、コンテナの ID の形のもの） */
+async function containerDirs(root: string): Promise<string[]> {
+  const entries = await readdir(root, { withFileTypes: true });
+  return entries
+    .filter((entry) => entry.isDirectory() && placeContainerId.safeParse(entry.name).success)
+    .map((entry) => entry.name)
+    .sort();
+}
+
+/** 収集コンテナが返すセッションファイルの中身（確かめた値だけを、セッションファイルの項目の名前で並べ直したもの） */
+function sessionFileOf(notice: SessionNotice): Record<string, unknown> {
+  return {
+    session_id: notice.sessionId,
+    name: notice.name,
+    role: notice.role,
+    started_at: notice.startedAt,
+    ...(notice.ndfVersion === undefined ? {} : { ndf_version: notice.ndfVersion }),
+    container_id: notice.containerId,
+    transcript_path: notice.transcriptPath,
+    ...(notice.configDir === undefined ? {} : { config_dir: notice.configDir }),
+    ...(notice.noRelay === true ? { relay: false } : {}),
+  };
+}
+
+const STATUS_SKIP = { status_too_large: "too_large", status_invalid: "invalid_json", symlink: "unreadable" } as const;
+
+type CollectBody = Omit<CollectResult, "op">;
+
+/** 1 つのコンテナのディレクトリを読み、セッションファイルと status を足す。読めなければ投げる（呼ぶ側がそのコンテナだけを読めない側に回す） */
+async function collectContainer(root: string, id: string, out: CollectBody): Promise<void> {
+  const dir = join(root, id);
+  const realDir = await realpath(dir);
+  const listed = await listSessions(dir, id);
+  const roots = await containerProjectsRoots(root, id);
+  for (const item of listed) {
+    if (isSkipped(item)) {
+      out.sessions.push({ container_id: id, skipped: item.skipped === "container_mismatch" ? "rejected_path" : "unreadable" });
+      continue;
+    }
+    // 会話ログの実パスがこのコンテナのディレクトリの外なら読まない（アカウントの projects をボリュームへ向けていない）
+    const written = item.transcriptPath;
+    const real = await realpath(written).catch(() => null);
+    if (!written.startsWith(realDir + sep) || (real !== null && !real.startsWith(realDir + sep))) {
+      out.sessions.push({ container_id: id, skipped: "outside_volume" });
+      continue;
+    }
+    const check = await checkTranscriptPath(written, roots);
+    if (!check.ok && check.reason !== "missing") {
+      out.sessions.push({ container_id: id, skipped: "rejected_path" });
+      continue;
+    }
+    out.sessions.push({ container_id: id, file: sessionFileOf(item), subagents: [] });
+    // relay: false のセッションの status のファイルは開かない
+    if (item.noRelay === true) continue;
+    const status = await readStatusFile(join(dir, "sessions", `${item.sessionId}.status.json`));
+    if (status.ok) out.statuses.push({ container_id: id, session_id: item.sessionId, status: status.value as Record<string, unknown> });
+    else if (status.reason !== "missing") out.statuses.push({ container_id: id, session_id: item.sessionId, skipped: STATUS_SKIP[status.reason] });
+  }
+}
+
+/** `cursors` の会話ログを順に読み、合計が `maxBytes` を超える手前で止める。開けない・置き場の外のものは返さない */
+async function collectReads(root: string, cursors: readonly Cursor[], maxBytes: number): Promise<CollectBody["reads"]> {
+  const reads: CollectBody["reads"] = [];
+  const rootsOf = new Map<string, readonly string[]>();
+  let total = 0;
+  for (const cursor of cursors) {
+    if (!placeContainerId.safeParse(cursor.container_id).success) continue;
+    const roots = rootsOf.get(cursor.container_id) ?? (await containerProjectsRoots(root, cursor.container_id));
+    rootsOf.set(cursor.container_id, roots);
+    const check = await checkTranscriptPath(cursor.path, roots);
+    if (!check.ok) {
+      // 消えた会話ログは、大きさ 0 として返す（ホストが「欠落範囲」のマーカーを送る）
+      if (check.reason === "missing") reads.push({ path: cursor.path, device: 0, inode: 0, size: 0, offset: cursor.offset, body: "", prev_tail_sha256: "" });
+      continue;
+    }
+    const base = { path: cursor.path, device: check.dev, inode: check.ino, offset: cursor.offset };
+    // 置き換わった会話ログは読まない（ホストが「欠落範囲」のマーカーを送り、世代を進める）。同一性が 0 なら、ホストがまだ知らないので比べない
+    const known = cursor.device !== 0 || cursor.inode !== 0;
+    const replaced = cursor.offset > 0 && known && (cursor.device !== check.dev || cursor.inode !== check.ino);
+    if (replaced || check.size < cursor.offset) {
+      reads.push({ ...base, size: check.size, body: "", prev_tail_sha256: "" });
+      continue;
+    }
+    // 送信済みの位置の直前の要約値は、増えた分が無くても返す（ホストの記録の要約値を埋め直す）
+    const prevTail = await tailDigest(check.path, cursor.offset);
+    const chunk = check.size === cursor.offset ? null : await readChunk(check.path, cursor.offset);
+    if (chunk === null || "shrunk" in chunk) {
+      reads.push({ ...base, size: chunk?.size ?? check.size, body: "", prev_tail_sha256: chunk === null ? prevTail : "" });
+      continue;
+    }
+    if (total + chunk.bytes.length > maxBytes) break;
+    total += chunk.bytes.length;
+    reads.push({ ...base, size: chunk.size, body: Buffer.from(chunk.bytes).toString("base64"), prev_tail_sha256: prevTail });
+  }
+  return reads;
+}
+
+/**
+ * 収集コンテナの中でだけ動く。標準入力の `collectRequest` を読み、`op: "collect"` なら `root`（/nd-relay）の下のコンテナごとの
+ * セッションファイル・status と `cursors` の会話ログの増えた分を、`op: "sweep"` なら消したコンテナの ID を、標準出力へ書く。
+ * 1 つのコンテナのディレクトリを読めなくても、そのコンテナのセッションに `unreadable` を付けて、ほかのコンテナは続ける。
+ * 終了コード: 0 正常・2 入力の形の誤り
+ */
+export async function collectCommand(root: string, stdin: Readable, stdout: Writable): Promise<number> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of stdin) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+  let json: unknown;
+  try {
+    json = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    return 2;
+  }
+  const parsed = collectRequest.safeParse(json);
+  if (!parsed.success) return 2;
+  const request = parsed.data;
+  let response: CollectResponse;
+  if (request.op === "sweep") {
+    response = { op: "sweep", removed: [...(await sweepContainers(root, new Set(request.docker_ids), request.now))] };
+  } else {
+    const body: CollectBody = { containers: [], sessions: [], statuses: [], reads: [] };
+    for (const id of await containerDirs(root)) {
+      const meta = await readContainerJson(join(root, id));
+      const info = await lstat(join(root, id)).catch(() => null);
+      body.containers.push({
+        container_id: id,
+        container_json: meta !== null,
+        container_name: meta?.name ?? null,
+        changed_at: info === null ? null : Math.floor(info.mtimeMs),
+        ...(meta?.dockerContainerId == null ? {} : { docker_container_id: meta.dockerContainerId }),
+      });
+      try {
+        await collectContainer(root, id, body);
+      } catch {
+        body.sessions.push({ container_id: id, skipped: "unreadable" });
+      }
+    }
+    body.reads = await collectReads(root, request.cursors, request.max_bytes);
+    response = { op: "collect", ...body };
+  }
+  await new Promise<void>((resolve, reject) => stdout.write(JSON.stringify(response), (error) => (error ? reject(error) : resolve())));
+  return 0;
+}
+
+/** ディレクトリの下（そのディレクトリを含む）のどのファイルとディレクトリの変更の時刻（`lstat`）も `before` より前か。リンクはたどらない */
+async function allOlderThan(path: string, before: number): Promise<boolean> {
+  const info = await lstat(path);
+  if (info.mtimeMs >= before) return false;
+  if (!info.isDirectory()) return true;
+  for (const name of await readdir(path)) {
+    if (!(await allOlderThan(join(path, name), before))) return false;
+  }
+  return true;
+}
+
+/**
+ * `root` の下のコンテナのディレクトリのうち、`container.json` の Docker のコンテナの ID が `dockerIds` に無く、ディレクトリの下のどのファイルも
+ * `SWEEP_AFTER_DAYS` 日より前に書かれたものだけを消し、消したコンテナの ID を返す。`container.json` の無い・読めないディレクトリは消さない。
+ * シンボリックリンクはたどらず、リンクそのものを消す。消す途中で失敗したものは飛ばす
+ */
+export async function sweepContainers(root: string, dockerIds: ReadonlySet<string>, nowMs: number): Promise<readonly string[]> {
+  const removed: string[] = [];
+  const before = nowMs - SWEEP_AFTER_DAYS * DAY_MS;
+  for (const id of await containerDirs(root)) {
+    const dir = join(root, id);
+    try {
+      const meta = await readContainerJson(dir);
+      if (meta?.dockerContainerId == null || dockerIds.has(meta.dockerContainerId)) continue;
+      if (!(await allOlderThan(dir, before))) continue;
+      // rm の再帰はシンボリックリンクをたどらず、リンクそのものを消す
+      await rm(dir, { recursive: true, force: true });
+      removed.push(id);
+    } catch {
+      // 権限・消している途中: 次の回にもう一度見る
+    }
+  }
+  return removed;
+}
