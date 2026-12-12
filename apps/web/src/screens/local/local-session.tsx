@@ -21,6 +21,8 @@ import { toChunk } from "./chunks.ts";
 import { machineNotices } from "./machine-notices.ts";
 import { MachineNotices } from "./machine-status.tsx";
 import { createSessionCache, type SessionRows } from "./session-cache.ts";
+import { statusCells } from "./session-status.ts";
+import { SessionStatusBar, useStatusNow } from "./session-status-view.tsx";
 import { type SubagentSource } from "./tool-view.tsx";
 import { UnitView } from "./unit-view.tsx";
 
@@ -86,9 +88,11 @@ function LocalSessionSlots({ role, questionBar, composer }: { role: "organizer" 
   );
 }
 
-/** 見出し。名前・役割・置き場・最後に受けた時刻（status の行は後の単位が足す） */
-function LocalSessionHeader({ machine, session }: { machine: MachineRow | null; session: SessionRow }) {
+/** 見出しの 3 行。名前と役割・置き場とリポジトリとブランチと最後に受けた時刻・status */
+function LocalSessionHeader({ machine, session, clock }: { machine: MachineRow | null; session: SessionRow; clock: ScreenIo["clock"] }) {
   const { t } = useI18n();
+  const now = useStatusNow(clock);
+  const workspace = statusCells(session.status, now).cells.find((cell) => cell.id === "workspace");
   const place = session.place.kind === "host" ? t("local.session.placeHost") : (session.place.name ?? session.container_id.slice(0, 12));
   const stopped = session.place_state === "stopped" || session.place_state === "removed";
   return (
@@ -101,6 +105,7 @@ function LocalSessionHeader({ machine, session }: { machine: MachineRow | null; 
       </p>
       <p className="nd-note">
         {machine === null ? place : t("local.session.place", { machine: machine.name, place })}
+        {workspace === undefined ? null : ` ・ ${workspace.text}`}
         {session.last_chunk_at === null ? null : (
           <>
             {" ・ "}
@@ -108,6 +113,7 @@ function LocalSessionHeader({ machine, session }: { machine: MachineRow | null; 
           </>
         )}
       </p>
+      <SessionStatusBar status={session.status} now={now} />
     </header>
   );
 }
@@ -520,7 +526,7 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
             {t("local.session.back")}
           </Link>
         </p>
-        <LocalSessionHeader machine={machine} session={session} />
+        <LocalSessionHeader machine={machine} session={session} clock={io.clock} />
         <MachineNotices
           notices={notices}
           action={(notice) =>

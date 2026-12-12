@@ -1410,6 +1410,22 @@
       "readableUntil": "Last received {{at}}. The conversation can be read until {{date}}",
       "containerNote": "Containers are shown only to tell them apart. Only the person who registered this machine can read its conversations",
       "hiddenNote": "Sessions started with `--no-relay` and sessions started while paused are not shown here"
+    },
+    "status": {
+      "label": "Session status",
+      "effort": "effort {{effort}}",
+      "context": "Context {{used}}%",
+      "limit5h": "5 hours {{used}}%",
+      "limit7d": "7 days {{used}}%",
+      "limitHint": "Usage limit {{limit}}",
+      "note": " (caution)",
+      "warn": " (warning)",
+      "updatedAt": "Updated {{at}}",
+      "staleAt": "Value from {{at}}",
+      "stale": "(old value)",
+      "details": "Details",
+      "version": "Claude Code {{version}}",
+      "account": "Account {{account}}"
     }
   },
   "externalLink": {

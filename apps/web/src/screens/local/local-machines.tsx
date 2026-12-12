@@ -16,6 +16,7 @@ import { lastHumanOf } from "./chunks.ts";
 import { groupSessions, type MachineGroupData, type PlacementData, placementLabel, type SessionData, sessionKey } from "./group-sessions.ts";
 import { machineNotices } from "./machine-notices.ts";
 import { MachineDot, MachineNotices } from "./machine-status.tsx";
+import { SessionStatusHint, useStatusNow } from "./session-status-view.tsx";
 
 // R2 の「手元のマシン」のセクション（#399 の詳細設計の「画面」）。自分のマシン → 置き場（ホスト・各コンテナ）→
 // オーガナイザーとレーンの 3 段で出し、行から R17 を開く。自分のマシンが無ければ何も出さない
@@ -91,6 +92,7 @@ export function LocalMachinesSection({ client, io }: { client: RouteClient<"R2">
   const value = valueOf(read);
   const sessions = useMemo(() => value?.sessions ?? [], [value?.sessions]);
   const names = useLastHumans(io.device, sessions);
+  const now = useStatusNow(io.clock);
 
   if (read.kind === "loading") return <Loading />;
   if (read.kind === "error") return <ErrorNotice code="unavailable" onRetry={reload} />;
@@ -100,7 +102,7 @@ export function LocalMachinesSection({ client, io }: { client: RouteClient<"R2">
       <h2>{t("local.machines.title")}</h2>
       {read.kind === "rows" && read.failedAt !== null ? <ReloadFailedNotice at={read.failedAt} /> : null}
       {groupSessions(value.machines, sessions, names).map((group) => (
-        <MachineGroup key={group.machine.machine_id} group={group} />
+        <MachineGroup key={group.machine.machine_id} group={group} now={now} />
       ))}
       <p className="nd-note">{t("local.machines.containerNote")}</p>
       <p className="nd-note">{t("local.machines.hiddenNote")}</p>
@@ -108,7 +110,7 @@ export function LocalMachinesSection({ client, io }: { client: RouteClient<"R2">
   );
 }
 
-function MachineGroup({ group }: { group: MachineGroupData }) {
+function MachineGroup({ group, now }: { group: MachineGroupData; now: number }) {
   const { t } = useI18n();
   const { machine, placements } = group;
   return (
@@ -137,13 +139,13 @@ function MachineGroup({ group }: { group: MachineGroupData }) {
       />
       {placements.length === 0 ? <p className="nd-note">{t("local.machines.noSessions")}</p> : null}
       {placements.map((placement) => (
-        <PlacementGroup key={placement.containerId} placement={placement} />
+        <PlacementGroup key={placement.containerId} placement={placement} now={now} />
       ))}
     </div>
   );
 }
 
-function PlacementGroup({ placement }: { placement: PlacementData }) {
+function PlacementGroup({ placement, now }: { placement: PlacementData; now: number }) {
   const { t, locale, timeZone } = useI18n();
   const label = placementLabel(
     placement.kind === "host" ? { kind: "host" } : { kind: "container", id: placement.containerId, name: placement.name },
@@ -167,14 +169,14 @@ function PlacementGroup({ placement }: { placement: PlacementData }) {
       ) : null}
       <ul className="nd-local-rows">
         {placement.sessions.map((session) => (
-          <SessionCard key={session.key} session={session} />
+          <SessionCard key={session.key} session={session} now={now} />
         ))}
       </ul>
     </div>
   );
 }
 
-function SessionCard({ session }: { session: SessionData }) {
+function SessionCard({ session, now }: { session: SessionData; now: number }) {
   const { t, locale, timeZone } = useI18n();
   const { row } = session;
   const to = generatePath(routePath("R17"), { machineId: row.machine_id, containerId: row.container_id, sessionId: row.session_id });
@@ -189,6 +191,7 @@ function SessionCard({ session }: { session: SessionData }) {
             {t("local.session.lastReceived")} <TimeText iso={row.last_chunk_at} mode="relative" />
           </span>
         )}
+        <SessionStatusHint status={row.status} now={now} />
       </p>
       {session.lastHuman === null || session.lastHuman === session.name ? null : <p className="nd-note nd-local-last">{session.lastHuman}</p>}
     </li>
