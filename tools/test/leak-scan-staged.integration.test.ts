@@ -1,0 +1,226 @@
+import { spawnSync } from "node:child_process";
+import { cpSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { ROOT, TIMEOUT, fakeAccount, fakeToken, fakeWord, git, initRepo, makeTree, writeBytes } from "./support/leak-scan.ts";
+
+// 手元の検査の結合テスト（.githooks/pre-commit と tools/checks/staged-leak-scan.sh。#474）。
+// 一時のリポジトリに起点・本体・漏れの検査の部品と 2 つの規則を写し、core.hooksPath を .githooks にして、実際に git commit を打つ。
+// gitleaks の実行ファイルを PATH から起こす（support/leak-scan.ts の beforeAll が確かめる）。
+// 当てる値はすべて実行の時に生成した架空の値で、ソースには組み立ての手順だけを書く
+
+/** 一時のリポジトリへ写す、手元の検査に要るファイルとディレクトリ（リポジトリの根からの相対パス） */
+const COPIED = [
+  ".githooks/pre-commit",
+  "tools/checks/staged-leak-scan.sh",
+  "tools/checks/leak-scan.sh",
+  "tools/checks/leak_scan",
+  "tools/checks/install-gitleaks.sh",
+  "tools/checks/gitleaks-default.toml",
+  ".gitleaks.toml",
+];
+
+/** 手元の検査が使う 2 つの規則（`staged-leak-scan.sh` の `RULE_FILES` と同じ順） */
+const RULE_FILES = ["tools/checks/gitleaks-default.toml", ".gitleaks.toml"];
+
+// CI のランナーは git の利用者の設定を持たないので、作り物の名前とメールを環境変数で渡す
+const GIT_IDENTITY = {
+  GIT_AUTHOR_NAME: "acme",
+  GIT_AUTHOR_EMAIL: "ops@example.com",
+  GIT_COMMITTER_NAME: "acme",
+  GIT_COMMITTER_EMAIL: "ops@example.com",
+};
+
+type CommitResult = { status: number | null; output: string };
+
+/** 手元の検査の部品を写したリポジトリを作り、フックを効かせずに 1 つ目のコミットにしてから core.hooksPath を .githooks にする */
+function hookedRepo(): string {
+  const root = makeTree({});
+  for (const path of COPIED) {
+    cpSync(join(ROOT, path), join(root, path), { recursive: true, filter: (src) => !src.includes("__pycache__") });
+  }
+  initRepo(root);
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "base");
+  git(root, "config", "core.hooksPath", ".githooks");
+  return root;
+}
+
+/** フックを効かせて git commit を打つ。`LEAK_CHECK_PATTERN` はテストを打つ人の環境から引き継がず、`env` で渡したときだけ置く */
+function commit(root: string, env: Record<string, string> = {}): CommitResult {
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== "LEAK_CHECK_PATTERN"));
+  const result = spawnSync("git", ["-c", "commit.gpgsign=false", "commit", "-q", "-m", "change"], {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...inherited, ...GIT_IDENTITY, ...env },
+  });
+  return { status: result.status, output: `${result.stdout}${result.stderr}` };
+}
+
+const head = (root: string) => git(root, "rev-parse", "HEAD");
+
+/** ファイルを置いてステージする */
+function stage(root: string, files: Record<string, string>): void {
+  for (const [path, body] of Object.entries(files)) writeBytes(root, path, body);
+  git(root, "add", "--", ...Object.keys(files));
+}
+
+/** commit が作られずに止まったこと */
+function expectBlocked(root: string, before: string, result: CommitResult): void {
+  expect(result.status, result.output).not.toBe(0);
+  expect(head(root)).toBe(before);
+}
+
+/** commit が作られて 0 で終わったこと */
+function expectCommitted(root: string, before: string, result: CommitResult): void {
+  expect(result.status, result.output).toBe(0);
+  expect(head(root)).not.toBe(before);
+}
+
+describe("ステージした内容に当たりがあれば commit を止める（#474 の 1・2）", () => {
+  it(
+    "許可に無い 12 桁の数字をステージすると、commit を作らずに止まり、規則とファイルの名前を出して値と行の残りを出さない",
+    () => {
+      const root = hookedRepo();
+      const before = head(root);
+      const account = fakeAccount();
+      const rest = fakeWord();
+      stage(root, { "src/settings.ts": `const id = "${account}"; // ${rest}\n` });
+      const result = commit(root);
+      expectBlocked(root, before, result);
+      expect(result.output).toContain("nd-aws-account-id");
+      expect(result.output).toContain("src/settings.ts");
+      expect(result.output).not.toContain(account);
+      expect(result.output).not.toContain(rest);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "当たりの無い変更をステージすると、commit が作られて 0 で終わる",
+    () => {
+      const root = hookedRepo();
+      const before = head(root);
+      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      expectCommitted(root, before, commit(root));
+    },
+    TIMEOUT,
+  );
+});
+
+describe("検査の対象はステージした変更だけ（#474 の 7）", () => {
+  it(
+    "ステージしていない変更・未追跡のファイル・変更していないファイルの当たりでは止まらない",
+    () => {
+      const root = hookedRepo();
+      writeBytes(root, "old.txt", `id ${fakeAccount()}\n`);
+      writeBytes(root, "tracked.txt", "clean\n");
+      git(root, "add", "-A");
+      git(root, "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "old");
+      const before = head(root);
+      writeBytes(root, "tracked.txt", `id ${fakeAccount()}\n`);
+      writeBytes(root, "untracked.txt", `id ${fakeAccount()}\n`);
+      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      expectCommitted(root, before, commit(root));
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "作業ツリーで値を消しても、ステージした内容に値が残っていれば止まる",
+    () => {
+      const root = hookedRepo();
+      const before = head(root);
+      stage(root, { "src/settings.ts": `id ${fakeAccount()}\n` });
+      writeBytes(root, "src/settings.ts", "id removed\n");
+      const result = commit(root);
+      expectBlocked(root, before, result);
+      expect(result.output).toContain("src/settings.ts");
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "ステージで値を消したファイルは、作業ツリーに値があっても止まらない",
+    () => {
+      const root = hookedRepo();
+      const before = head(root);
+      stage(root, { "src/settings.ts": "id removed\n" });
+      writeBytes(root, "src/settings.ts", `id ${fakeAccount()}\n`);
+      expectCommitted(root, before, commit(root));
+    },
+    TIMEOUT,
+  );
+});
+
+describe("2 つの規則で探し、秘密を使わない（#474 の 9）", () => {
+  it(
+    "既定の規則だけに当たる値で止まる",
+    () => {
+      const root = hookedRepo();
+      const before = head(root);
+      const token = fakeToken();
+      stage(root, { "src/token.ts": `const token = "${token}";\n` });
+      const result = commit(root);
+      expectBlocked(root, before, result);
+      expect(result.output).toContain("github-pat");
+      expect(result.output).toContain("src/token.ts");
+      expect(result.output).not.toContain(token);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "ステージした .gitleaks.toml に足した規則で止まり、規則のファイル自身は探さない",
+    () => {
+      const root = hookedRepo();
+      const before = head(root);
+      const word = fakeWord();
+      const rules = `${readFileSync(join(root, ".gitleaks.toml"), "utf8")}\n[[rules]]\nid = "nd-test-word"\ndescription = "テストの語"\nregex = '''${word}'''\n`;
+      stage(root, { ".gitleaks.toml": rules, "src/word.ts": `const w = "${word}";\n` });
+      const result = commit(root);
+      expectBlocked(root, before, result);
+      expect(result.output).toContain("nd-test-word");
+      expect(result.output).toContain("src/word.ts");
+      expect(result.output).not.toContain(word);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "環境に LEAK_CHECK_PATTERN があっても読まない",
+    () => {
+      const root = hookedRepo();
+      const before = head(root);
+      const word = fakeWord();
+      stage(root, { "src/word.ts": `const w = "${word}";\n` });
+      expectCommitted(root, before, commit(root, { LEAK_CHECK_PATTERN: word }));
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "ステージで規則のファイルを消すと止まる",
+    () => {
+      const root = hookedRepo();
+      const before = head(root);
+      rmSync(join(root, ".gitleaks.toml"));
+      git(root, "add", "-A");
+      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      const result = commit(root);
+      expectBlocked(root, before, result);
+      expect(result.output).toContain(".gitleaks.toml");
+    },
+    TIMEOUT,
+  );
+
+  it("本体の RULE_FILES が ci.yml の leak-check の規則の組と一致する（#474 の 12）", () => {
+    const body = readFileSync(join(ROOT, "tools", "checks", "staged-leak-scan.sh"), "utf8");
+    const declared = /^RULE_FILES=\(([^)]*)\)$/m.exec(body)?.[1]?.trim().split(/\s+/);
+    expect(declared).toEqual(RULE_FILES);
+    const ci = readFileSync(join(ROOT, ".github", "workflows", "ci.yml"), "utf8");
+    const job = ci.slice(ci.indexOf("  leak-check:\n"), ci.indexOf("  leak-check-push:\n"));
+    const used = [...job.matchAll(/tools\/checks\/leak-scan\.sh dir (\S+)/g)].map((match) => match[1]);
+    expect(used).toEqual(RULE_FILES);
+  });
+});
