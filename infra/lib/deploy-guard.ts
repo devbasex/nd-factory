@@ -107,9 +107,11 @@ export async function checkExecutionRole(config: GuardConfig, aws: AwsCli): Prom
     "list-attached-role-policies",
     ...role,
   ]);
-  const arns = (attached.AttachedPolicies ?? []).map((p) => p.PolicyArn);
-  if (arns.length !== 1 || arns[0] !== config.appArns.executionPolicy) {
-    throw new Error("実行のロールの管理ポリシーがアプリ専用の 1 つだけでない");
+  // 実行の管理ポリシーは上限に収めるため 2 つに分けてある。順は問わず、ちょうどこの 2 つであることを確かめる
+  const arns = (attached.AttachedPolicies ?? []).map((p) => p.PolicyArn).sort();
+  const expected = [config.appArns.executionPolicy, config.appArns.localExecutionPolicy].sort();
+  if (arns.length !== expected.length || arns.some((arn, i) => arn !== expected[i])) {
+    throw new Error("実行のロールの管理ポリシーがアプリ専用の 2 つだけでない");
   }
   const inline = await awsJson<{ PolicyNames?: string[] }>(aws, ["iam", "list-role-policies", ...role]);
   if (inline.PolicyNames?.length !== 0) throw new Error("実行のロールにインラインポリシーがある");
@@ -119,6 +121,7 @@ export async function checkExecutionRole(config: GuardConfig, aws: AwsCli): Prom
 export async function checkPolicyDocuments(config: GuardConfig, aws: AwsCli): Promise<void> {
   const policies = [
     { what: "実行の管理ポリシー", arn: config.appArns.executionPolicy, digest: config.policyDigests.execution },
+    { what: "2 つ目の実行の管理ポリシー", arn: config.appArns.localExecutionPolicy, digest: config.policyDigests.localExecution },
     { what: "権限の境界", arn: config.appArns.boundaryPolicy, digest: config.policyDigests.boundary },
   ];
   for (const { what, arn, digest } of policies) {
@@ -213,6 +216,7 @@ function executionRoleSimulations(config: GuardConfig): Simulation[] {
     ["iam:DeleteRolePermissionsBoundary", appRole, "アプリのロール"],
     ["iam:CreatePolicyVersion", appArns.boundaryPolicy, "権限の境界"],
     ["iam:CreatePolicyVersion", appArns.executionPolicy, "実行の管理ポリシー"],
+    ["iam:CreatePolicyVersion", appArns.localExecutionPolicy, "2 つ目の実行の管理ポリシー"],
   ];
   return denied.map(([action, resource, label]): Simulation => ({
     role: appArns.executionRole,

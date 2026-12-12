@@ -16,6 +16,9 @@ export const STACK_KEYS: readonly StackKey[] = ["app", "pipeline"];
 // 費用を分けて読むタグのキー。値は接頭辞と環境の名前
 export const TAG_KEYS = ["app-prefix", "app-env"] as const;
 
+// 手元のマシンの WebSocket API のステージの名前。URL の末尾になり、アプリ専用の bootstrap の権限の境界が接続の管理の ARN を限る
+export const MACHINE_SOCKET_STAGE = "ws";
+
 const USE_SHAPE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 function checkUse(use: string): void {
@@ -121,6 +124,8 @@ export function appBootstrapNames(s: Naming) {
   return {
     stack: resourceName(s, "bootstrap"),
     executionPolicy: resourceName(s, "app-cfn-exec"),
+    // 2 つ目の実行の管理ポリシー（手元のオーガナイザーの資源）。1 つでは管理ポリシーの上限に収まらない
+    localExecutionPolicy: resourceName(s, "app-cfn-exec-local"),
     boundaryPolicy: resourceName(s, "app-boundary"),
   };
 }
@@ -132,6 +137,7 @@ export function appBootstrapArns(t: { partition: string; account: string; region
   return {
     assetsBucket: `arn:${t.partition}:s3:::cdk-${appQualifier(s)}-assets-${t.account}-${t.region}`,
     executionPolicy: policy(names.executionPolicy),
+    localExecutionPolicy: policy(names.localExecutionPolicy),
     boundaryPolicy: policy(names.boundaryPolicy),
   };
 }

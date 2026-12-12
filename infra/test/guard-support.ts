@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { App } from "aws-cdk-lib";
 import { buildApp } from "../bin/app.ts";
-import { appExecutionPolicy, appPermissionsBoundary } from "../lib/app-bootstrap-template.ts";
+import { appExecutionPolicy, appLocalExecutionPolicy, appPermissionsBoundary } from "../lib/app-bootstrap-template.ts";
 import { type GuardConfig, policyDigest } from "../lib/assembly-check.ts";
 import { appQualifier } from "../lib/naming.ts";
 import { tempNdRuntimeBundle, tempWebDist } from "./support.ts";
@@ -42,10 +42,12 @@ export const GUARD: GuardConfig = {
     filePublishingRole: cdkRole("file-publishing"),
     assetsBucket: `arn:aws:s3:::${BUCKET}`,
     executionPolicy: `${ACCOUNT_ARN}:policy/acme-test-app-cfn-exec`,
+    localExecutionPolicy: `${ACCOUNT_ARN}:policy/acme-test-app-cfn-exec-local`,
     boundaryPolicy: BOUNDARY_ARN,
   },
   policyDigests: {
     execution: policyDigest(appExecutionPolicy(POLICY_INPUT)),
+    localExecution: policyDigest(appLocalExecutionPolicy(POLICY_INPUT)),
     boundary: policyDigest(appPermissionsBoundary(POLICY_INPUT)),
   },
 };

@@ -46,7 +46,7 @@ import type { Construct } from "constructs";
 import { CostWatch } from "./cost-watch.ts";
 import { DbPrepFunction } from "./db-prep-function.ts";
 import { ApiRoutes } from "./api-routes.ts";
-import { type AppResourceNames, appResourceNames, applyTags, idpResponseUrl, loginDomainUrl, ndRuntimeDownloadName, resourceName as resourceNameOf, secretName } from "./naming.ts";
+import { type AppResourceNames, MACHINE_SOCKET_STAGE, appResourceNames, applyTags, idpResponseUrl, loginDomainUrl, ndRuntimeDownloadName, resourceName as resourceNameOf, secretName } from "./naming.ts";
 import { Network } from "./network.ts";
 import { ProgressDb } from "./progress-db.ts";
 import { ServiceTable, TABLE_ENV_NAMES } from "./service-table.ts";
@@ -67,8 +67,6 @@ const LOCAL_API_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/api-fn
 const MACHINE_SOCKET_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/machine-socket-fn.ts", import.meta.url));
 const LOCAL_PURGE_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/local-purge-fn.ts", import.meta.url));
 const DEFAULT_ND_RUNTIME_BUNDLE = fileURLToPath(new URL("../../apps/nd-runtime/dist/nd-runtime.mjs", import.meta.url));
-// WebSocket API のステージの名前。URL の末尾になる
-const MACHINE_SOCKET_STAGE = "ws";
 // 定期ジョブを呼ぶ間隔
 const LOCAL_PURGE_INTERVAL = Duration.minutes(10);
 

@@ -503,7 +503,7 @@ describe("PipelineStack の準備と反映のプロジェクトとその権限",
       ),
       allow(
         ["iam:GetPolicy", "iam:GetPolicyVersion"],
-        [iam("policy/acme-test-app-cfn-exec"), iam("policy/acme-test-app-boundary")],
+        [iam("policy/acme-test-app-cfn-exec"), iam("policy/acme-test-app-cfn-exec-local"), iam("policy/acme-test-app-boundary")],
       ),
     ]);
   });
