@@ -195,6 +195,18 @@ export async function hostProjectsRoot(configDir: string | undefined, home: stri
   return { ok: true, root: projects };
 }
 
+/** ホストの会話ログの置き場の全体（`hostProjectsRoot` が許す設定のディレクトリの `projects` の実パス。重なりは除く） */
+export async function hostProjectsRoots(home: string, extra: readonly string[]): Promise<readonly string[]> {
+  const accounts = join(home, ".claude", "ndf", "accounts");
+  const names = await readdir(accounts).catch(() => []);
+  const roots = new Set<string>();
+  for (const configDir of [join(home, ".claude"), ...names.map((name) => join(accounts, name)), ...extra]) {
+    const result = await hostProjectsRoot(configDir, home, extra);
+    if (result.ok) roots.add(result.root);
+  }
+  return [...roots];
+}
+
 async function realpathOrNull(path: string): Promise<string | null> {
   try {
     return await realpath(path);

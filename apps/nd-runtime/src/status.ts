@@ -50,18 +50,25 @@ export async function readPauseLog(dir: string): Promise<PauseRecord[]> {
   return pauseLog.parse(JSON.parse(text));
 }
 
+/** 記録が壊れている（JSON でない・形が違う）ための失敗か。権限などで読めないものは含めない */
+const isMalformed = (error: unknown): boolean => error instanceof SyntaxError || error instanceof z.ZodError;
+
 /**
  * `pause-log.json` を書き換えるただ 1 つの入口。短時間のロックを取り、ロックの中で読み直してから `change` の結果を書く。
- * 結果が空ならファイルを消す。ロックを取れなければ書かずに投げる
+ * 結果が空ならファイルを消す。ロックを取れなければ書かずに投げる。`malformed` を渡すと、壊れた記録をその並びとみなす（無ければ投げる）
  */
 export async function updatePauseLog(
   dir: string,
   change: (records: readonly PauseRecord[]) => readonly PauseRecord[],
-  opts: { lockWaitMs?: number } = {},
+  opts: { lockWaitMs?: number; malformed?: readonly PauseRecord[] } = {},
 ): Promise<readonly PauseRecord[]> {
   const release = await acquireLock(dir, { name: PAUSE_LOG_LOCK, waitMs: opts.lockWaitMs ?? PAUSE_LOCK_WAIT_MS });
   try {
-    const next = change(await readPauseLog(dir));
+    const current = await readPauseLog(dir).catch((error: unknown) => {
+      if (opts.malformed === undefined || !isMalformed(error)) throw error;
+      return opts.malformed;
+    });
+    const next = change(current);
     const path = join(dir, PAUSE_LOG_FILE);
     if (next.length === 0) await rm(path, { force: true });
     else await writeFileAtomic(path, JSON.stringify(next) + "\n", 0o600);
@@ -123,14 +130,25 @@ export async function pauseCommand(dir: string, io: Io, deps: PauseDeps = {}): P
   return 0;
 }
 
-/** `resume`: 記録に再開の時刻を書いてから `paused` を消す。止めていなければ何もしない */
+/**
+ * `resume`: 記録に再開の時刻を書いてから `paused` を消す。止めていなければ何もしない。
+ * 記録が壊れていれば、いつ止めたかが分からないので、時刻 0 から止めていた記録に置き換える（`run` は、まだ送っていない会話を送らない範囲にする）
+ */
 export async function resumeCommand(dir: string, io: Io, deps: PauseDeps = {}): Promise<number> {
   const now = deps.nowMs ?? systemClock.epochMs;
   let pausedAt: string | null;
   let open: boolean;
+  let malformed = false;
   try {
     pausedAt = await readPausedAt(dir);
-    open = (await readPauseLog(dir)).some((r) => r.resumed_at === undefined);
+    open = await readPauseLog(dir).then(
+      (records) => records.some((r) => r.resumed_at === undefined),
+      (error: unknown) => {
+        if (!isMalformed(error)) throw error;
+        malformed = true;
+        return true;
+      },
+    );
   } catch (error) {
     io.err(`一時停止の記録を読めません: ${reasonOf(error)}`);
     return 1;
@@ -145,11 +163,11 @@ export async function resumeCommand(dir: string, io: Io, deps: PauseDeps = {}): 
       dir,
       (records) => {
         if (records.some((r) => r.resumed_at === undefined)) return records.map((r) => (r.resumed_at === undefined ? { ...r, resumed_at: at } : r));
-        // 印だけが残り記録が無い（記録を消された）ときも、止めていた期間を送らない範囲にできるよう、印の時刻で記録を作る
+        // 印だけが残り記録が無い（記録を消された）ときも、止めていた期間を送らない範囲にできるよう、印の時刻で記録を作る（時刻を読めなければ 0 から）
         const from = pausedAt === null ? Number.NaN : Date.parse(pausedAt);
-        return [...records, { paused_at: Number.isFinite(from) ? from : at, resumed_at: at, converted: [] }];
+        return [...records, { paused_at: Number.isFinite(from) ? from : 0, resumed_at: at, converted: [] }];
       },
-      deps,
+      { ...deps, malformed: [{ paused_at: 0, converted: [] }] },
     );
   } catch (error) {
     io.err(`一時停止の記録を書けません: ${reasonOf(error)}`);
@@ -161,7 +179,7 @@ export async function resumeCommand(dir: string, io: Io, deps: PauseDeps = {}): 
     io.err(`一時停止の印を消せません: ${reasonOf(error)}`);
     return 1;
   }
-  io.out("再開しました。止めていた間に書かれた会話は送りません");
+  io.out(malformed ? "再開しました。一時停止の記録が壊れていたので、これまでに書かれてまだ送っていない会話は送りません" : "再開しました。止めていた間に書かれた会話は送りません");
   return 0;
 }
 
@@ -287,7 +305,7 @@ export async function statusCommand(dir: string, opts: { json: boolean }, io: Io
     if (report.runtime.stopped !== null) io.out(`  止まった理由: ${report.runtime.stopped.reason}（終了コード ${report.runtime.stopped.exit_code}）`);
   }
   io.out(report.paused === null ? "一時停止: していません" : `一時停止: 一時停止中（止めた時刻 ${report.paused.paused_at || "（不明）"}）。再開は resume`);
-  if (report.pause_log_unreadable !== null) io.out(`一時停止の記録を読めないので、送るのを止めています: ${report.pause_log_unreadable}`);
+  if (report.pause_log_unreadable !== null) io.out(`一時停止の記録を読めないので、送るのを止めています: ${report.pause_log_unreadable}（記録が壊れているときは resume で再開できます）`);
   if (report.send_declined) io.out("会話の送信: しない（register で「続けない」を選んでいます。送るには --yes を付けて register を打ち直してください）");
   if (report.outdated !== null) io.out(`更新: nd ランタイムを更新してください（必要な版 ${report.outdated.min_version}）`);
   if (limited !== null) io.out(`量の上限: 送る量の上限で待っています（${limited.kind}、再開 ${limited.until}）`);

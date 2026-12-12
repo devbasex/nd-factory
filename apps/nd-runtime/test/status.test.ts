@@ -239,6 +239,17 @@ describe("pauseCommand・resumeCommand", () => {
     expect(await readPauseLog(dir)).toEqual([{ paused_at: 1_000, resumed_at: 3_000, converted: [] }]);
   });
 
+  it("一時停止の記録が壊れていれば、resume は時刻 0 から止めていた記録に置き換え、pause は書き換えずに終了コード 1", async () => {
+    await mkdirState();
+    await writeFile(join(dir, PAUSE_LOG_FILE), "{壊れた");
+    const fake = fakeIo({ home: root });
+    expect(await pauseCommand(dir, fake.io, { nowMs: () => 2_000 })).toBe(1);
+    expect(await readFile(join(dir, PAUSE_LOG_FILE), "utf8")).toBe("{壊れた");
+    expect(await resumeCommand(dir, fake.io, { nowMs: () => 3_000 })).toBe(0);
+    expect(fake.out.join("\n")).toContain("これまでに書かれてまだ送っていない会話は送りません");
+    expect(await readPauseLog(dir)).toEqual([{ paused_at: 0, resumed_at: 3_000, converted: [] }]);
+  });
+
   it("書けない場所では終了コード 1", async () => {
     await writeFile(join(root, "file"), "");
     const fake = fakeIo({ home: root });

@@ -40,6 +40,8 @@ const pausedRangeSchema = z.looseObject({
   start: z.number().int().min(0),
   /** 終わり（この位置を含まない）。会話ログの大きさをまだ見られていない間は null で、`start` から後ろを送らない */
   end: z.number().int().min(0).nullable(),
+  /** 会話ログの記録の無いパス（止めている間に一度も見つけられなかった会話ログ）。会話ログが無くなったかを見るのに使う */
+  paths: z.array(z.string()).optional(),
 });
 export type PausedRange = z.infer<typeof pausedRangeSchema>;
 

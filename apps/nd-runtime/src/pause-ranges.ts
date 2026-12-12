@@ -1,5 +1,5 @@
-import { lstat } from "node:fs/promises";
-import { basename, dirname } from "node:path";
+import { lstat, readdir } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { isErrno, type PausedRange, type TranscriptRecord } from "./state.ts";
 
 // 一時停止で送らない範囲（設計書の決定 26）。会話ログごと（置き場と会話ログのファイル名の組）に持ち、ラッパーの ID に結びつけない。
@@ -30,7 +30,8 @@ export function addRange(ranges: readonly PausedRange[], added: PausedRange): Pa
       continue;
     }
     const end = range.end === null || merged.end === null ? null : Math.max(range.end, merged.end);
-    merged = { ...merged, start: Math.min(range.start, merged.start), end };
+    const paths = [...new Set([...(range.paths ?? []), ...(merged.paths ?? [])])];
+    merged = { ...merged, start: Math.min(range.start, merged.start), end, ...(paths.length === 0 ? {} : { paths }) };
   }
   return [...rest, merged];
 }
@@ -83,3 +84,36 @@ export async function probeHostLog(path: string): Promise<LogProbe> {
   const projects = await lstat(dirname(dirname(path))).catch(() => null);
   return projects === null ? { kind: "unreadable" } : { kind: "missing" };
 }
+
+/** 会話ログの大きさと、最後に書かれた時刻・作られた時刻（ミリ秒） */
+export type ChangedLog = { path: string; size: number; modified_at: number; created_at: number };
+
+/**
+ * `roots`（`projects` の実パス）の下の、`since` から後に書かれた `.jsonl` を並べる。本文は開かず、リンクはたどらない。
+ * 止めている間に始まって終わり、セッションファイルから一度も見つけられなかった会話ログを探すのに使う。
+ * 消えた・権限の無いものは飛ばし、ほかの失敗は投げる（呼ぶ側は変換を終えずに、次の回に見直す）
+ */
+export async function listChangedLogs(roots: readonly string[], since: number): Promise<ChangedLog[]> {
+  const logs: ChangedLog[] = [];
+  const skip = (error: unknown): null => {
+    if (isErrno(error, "ENOENT") || isErrno(error, "EACCES")) return null;
+    throw error;
+  };
+  const walk = async (dir: string): Promise<void> => {
+    for (const entry of (await readdir(dir, { withFileTypes: true }).catch(skip)) ?? []) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) await walk(path);
+      if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
+      const info = await lstat(path).catch(skip);
+      if (info === null || info.mtimeMs < since) continue;
+      // 時刻を保った写しでは、作られた時刻が中身より新しくなるので、古い方を使う。作られた時刻を持たないファイルシステムでは 0 になる
+      logs.push({ path, size: info.size, modified_at: Math.floor(info.mtimeMs), created_at: Math.floor(Math.min(info.birthtimeMs, info.mtimeMs)) });
+    }
+  };
+  for (const root of roots) await walk(root);
+  return logs;
+}
+
+/** 止めてから後に書かれ、再開の前からある会話ログか。止めている間の会話を含みうる（作られた時刻が分からなければ、含みうる側に倒す） */
+export const writtenWhilePaused = (log: ChangedLog, pause: { paused_at: number; resumed_at?: number | undefined }): boolean =>
+  log.modified_at >= pause.paused_at && log.created_at < (pause.resumed_at ?? Number.POSITIVE_INFINITY);

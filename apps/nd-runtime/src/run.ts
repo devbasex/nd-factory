@@ -53,8 +53,21 @@ import {
 import type { Io } from "./io.ts";
 import { loadSigner, type KeyDeps } from "./keystore.ts";
 import { openLog, type RuntimeLogger } from "./logs.ts";
-import { addRange, closeRange, probeHostLog, rangeKeyOf, sameLog, sentUpTo, type LogProbe, type RangeKey } from "./pause-ranges.ts";
+import {
+  addRange,
+  closeRange,
+  listChangedLogs,
+  probeHostLog,
+  rangeKeyOf,
+  sameLog,
+  sentUpTo,
+  writtenWhilePaused,
+  type ChangedLog,
+  type LogProbe,
+  type RangeKey,
+} from "./pause-ranges.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendView } from "./schedule.ts";
+import { hostProjectsRoots } from "./sessions.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
 import { acquireLock, isErrno, readState, updateState, type PausedRange, type StatusRecord, type TranscriptRecord } from "./state.ts";
 import {
@@ -259,6 +272,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const placeSeen = new Map<string, { at: number; state: HeartbeatPlace["state"]; changedAt: number }>();
   /** この回に収集コンテナで見た、開発コンテナの会話ログの大きさ（パスごと） */
   let containerProbes = new Map<string, LogProbe>();
+  /** この回に収集コンテナが返した、一時停止の後に書かれた会話ログ（開発コンテナの ID ごと。一覧を作れなかったコンテナは入らない） */
+  let containerChanged = new Map<string, readonly ChangedLog[]>();
   /** 会話ログの無くなった送らない範囲を最後に片付けた時刻（メモリ。起動の後の最初の回と、その後は 1 日に 1 回） */
   let lastRangePruneAtMs: number | null = null;
   const rangesPruneDue = (): boolean => lastRangePruneAtMs === null || now() - lastRangePruneAtMs >= SWEEP_EVERY_MS;
@@ -513,14 +528,18 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const cursors: Cursor[] = [...new Set(previousConvs.map((conv) => conv.record))]
       .sort((a, b) => a.last_sent_at - b.last_sent_at)
       .map((rec) => ({ container_id: rec.container_id, path: rec.path, device: rec.dev, inode: rec.ino, offset: rec.sent_offset }));
+    const logPaths = [
+      ...[...new Set([...records, ...previousConvs.map((conv) => conv.record)])].map((r) => ({ container_id: r.container_id, path: r.path })),
+      ...pausedRanges.flatMap((range) => (range.paths ?? []).map((path) => ({ container_id: range.container_id, path }))),
+    ];
     const probed = new Map(
-      [...new Set([...records, ...previousConvs.map((conv) => conv.record)])]
-        .filter((r) => r.container_id !== HOST_CONTAINER_ID && needsProbe(rangeKeyOf(r.container_id, r.path)))
-        .map((r) => [r.path, r.container_id]),
+      logPaths.filter((r) => r.container_id !== HOST_CONTAINER_ID && needsProbe(rangeKeyOf(r.container_id, r.path))).map((r) => [r.path, r.container_id]),
     );
     // 大きさだけを見る行は本文を返さず量の上限に当たらないので、先に並べる
-    const result = await collectOnce(collector, [...[...probed].map(([path, containerId]) => sizeCursor(containerId, path)), ...cursors]);
+    const changedSince = pendingResumes.length === 0 ? undefined : Math.floor(Math.min(...pendingResumes.map((r) => r.paused_at)));
+    const result = await collectOnce(collector, [...[...probed].map(([path, containerId]) => sizeCursor(containerId, path)), ...cursors], undefined, changedSince);
     containerProbes = new Map();
+    containerChanged = new Map("unavailable" in result ? [] : (result.changed_logs ?? []).map((c) => [c.container_id, c.logs]));
     if ("unavailable" in result) {
       collectorState = result.unavailable;
       collectedOk = false;
@@ -569,9 +588,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     blockedPlace(key.container_id) || pausedRanges.some((range) => sameLog(range, key) && (range.end === null || rangesPruneDue()));
 
   /** 範囲の会話ログのパスごとの今の大きさ。開発コンテナのパスのうち、この回に見ていないものがあれば null（次の回に見る） */
-  const probeLog = async (key: RangeKey): Promise<Map<string, LogProbe> | null> => {
+  const probeLog = async (key: RangeKey & { paths?: string[] | undefined }): Promise<Map<string, LogProbe> | null> => {
     const probes = new Map<string, LogProbe>();
-    for (const path of new Set(recordsOf(key).map((r) => r.path))) {
+    for (const path of new Set([...recordsOf(key).map((r) => r.path), ...(key.paths ?? [])])) {
       const probe = key.container_id === HOST_CONTAINER_ID ? await probeHostLog(path) : containerProbes.get(path);
       if (probe === undefined) return null;
       probes.set(path, probe);
@@ -611,16 +630,18 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
    * 再開の記録を、置き場ごとに送らない範囲（`paused_ranges`）へ変換する。チャンクの回の頭（読み直しと collect の後）に呼ぶ。
    * 再開より前に起動したセッションと、すでに終わったセッションの会話ログは、送信済みのオフセットから後ろを、終わりの決まっていない範囲として
    * `state.json` に書き終えてから、記録の `converted` に置き場を足す。範囲の終わりは `settleRanges` が今の大きさで決める。
+   * 止めている間に始まって終わり、一度も見つけられなかった会話ログは、置き場の会話ログの一覧から、止めた後に書かれ再開の前からあるものを探し、
+   * 今の大きさまでを送らない範囲にする。
    * ホストとすべての開発コンテナを終えた記録は消す。開発コンテナは、この回に collect で読めた置き場だけを変換する
    */
   const convertPauses = async (): Promise<void> => {
     if (pendingResumes.length === 0) return;
     const containers = collectedOk ? (containerScan?.containers ?? []).map((c) => c.container_id) : [];
-    // 変換を終えたと言える置き場の全体。開発コンテナの会話ログの記録が 1 つも無く収集コンテナも無い（not_used）ならホストだけ。
+    // 変換を終えたと言える置き場の全体。収集コンテナを使ったことが無く（後片付けの時刻も会話ログの記録も無い）、今も無い（not_used）ならホストだけ。
     // ほかの読めなかった回は決められないので記録を残す（収集コンテナを消して作り直す間に記録を消すと、止めていた間の会話を後で送ってしまう）
-    const hostOnly = collectorState === "not_used" && records.every((r) => r.container_id === HOST_CONTAINER_ID);
+    const hostOnly = collectorState === "not_used" && lastSweptAtMs === null && records.every((r) => r.container_id === HOST_CONTAINER_ID);
     const allPlaces = collectedOk ? [HOST_CONTAINER_ID, ...containers] : hostOnly ? [HOST_CONTAINER_ID] : null;
-    const ready = [HOST_CONTAINER_ID, ...containers].filter((place) => blockedPlace(place));
+    const ready = [HOST_CONTAINER_ID, ...containers.filter((place) => containerChanged.has(place))].filter((place) => blockedPlace(place));
     if (ready.length === 0) return;
     const startedAt = new Map(allConvs().map((conv) => [conv.record, Date.parse(conv.notice.startedAt)]));
     /** 再開の後に起動したセッションの記録は、それだけでは送らない範囲を作らない（終わったセッションの起動の時刻は分からないので作る側に倒す） */
@@ -632,6 +653,20 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     for (const rec of hit) {
       const key = rangeKeyOf(rec.container_id, rec.path);
       pausedRanges = addRange(pausedRanges, { ...key, start: sentUpTo(recordsOf(key)), end: null });
+    }
+    for (const place of ready) {
+      const pauses = pendingResumes.filter((r) => !r.converted.includes(place));
+      const changed =
+        place === HOST_CONTAINER_ID
+          ? await listChangedLogs(await hostProjectsRoots(io.home, (await readState(dir))?.extra_config_dirs ?? []), Math.min(...pauses.map((r) => r.paused_at)))
+          : (containerChanged.get(place) ?? []);
+      for (const log of changed) {
+        if (!pauses.some((pause) => writtenWhilePaused(log, pause))) continue;
+        const key = rangeKeyOf(place, log.path);
+        const known = recordsOf(key);
+        const paths = known.some((r) => r.path === log.path) ? {} : { paths: [log.path] };
+        pausedRanges = addRange(pausedRanges, { ...key, start: sentUpTo(known), end: log.size, ...paths });
+      }
     }
     await persist();
     const targets = new Set(pendingResumes.map((r) => r.paused_at));

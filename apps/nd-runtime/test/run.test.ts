@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { appendFile, mkdir, readdir, readFile, rename, rm, stat, symlink, truncate, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile, rename, rm, stat, symlink, truncate, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { OUTDATED_FILE, REREGISTER_FLAG_FILE } from "../src/client.ts";
@@ -1279,6 +1279,73 @@ describe("runCommand: 一時停止（pause・resume）", () => {
     await h.runUntil(() => h!.server.streams.get(key("c1", "w-b"))?.length === bytes(jsonlLine(1), jsonlLine(3)));
     expect(h.server.streams.get(key("c1", "w-b"))!.toString("utf8")).toBe(jsonlLine(1) + jsonlLine(3));
     expect(markersOf(h, "w-b")).toEqual([["paused", bytes(jsonlLine(1)), bytes(jsonlLine(2))]]);
+  });
+
+  /** 会話ログを、偽の時計の今に書かれたことにする（run は最後に書かれた時刻で、止めている間に書かれたかを見る） */
+  const writtenNow = (harness: Harness, path: string): Promise<void> => utimes(path, harness.clock.now() / 1000, harness.clock.now() / 1000);
+
+  it("止めている間に開発コンテナで始まって終わり、一度も見つけられなかった会話も、再開の後に開き直すと、止めていた間の分を送らない", async () => {
+    h = await createHarness();
+    const root = await relayRoot(h);
+    const c1 = await makeContainer(root, "c1", { dockerId: "d1" });
+    const fake = fakeDocker(root, { ps: ["d1 running"] });
+    await startWithCollector(h, fake);
+    await h.runUntil(() => collectExecs(fake).length >= 1);
+    await pause(h);
+    await h.runFor(1_000);
+    const path = await addContainerSession(c1, "w-a", { content: jsonlLine(1) });
+    await writtenNow(h, path);
+    await endSession(c1.dir, "w-a");
+    await h.runFor(5_000);
+    await resume(h);
+    await h.runFor(20_000);
+    expect(await pauseLogGone(h)).toBe(true);
+    // 起こし直した後の片付けの回でも、会話ログが残る間は範囲を消さない
+    await h.stop();
+    await startWithCollector(h, fake);
+    await h.runFor(20_000);
+    expect((await readRunState(h.dir)).paused_ranges).toEqual([{ container_id: "c1", name: "w-a.jsonl", start: 0, end: bytes(jsonlLine(1)), paths: [path] }]);
+    await appendFile(path, jsonlLine(2));
+    await addContainerSession(c1, "w-b", { transcriptPath: path });
+    await h.runUntil(() => h!.server.streams.get(key("c1", "w-b"))?.length === bytes(jsonlLine(2)));
+    expect(h.server.streams.get(key("c1", "w-b"))!.toString("utf8")).toBe(jsonlLine(2));
+    expect(markersOf(h, "w-b")).toEqual([["paused", 0, bytes(jsonlLine(1))]]);
+  });
+
+  it("run が動いていない間に止めて、その間に始めて終えた会話を、run が起きる前に開き直しても、止めていた間の分を送らない", async () => {
+    h = await createHarness();
+    await pause(h);
+    h.clock.advanceTo(h.clock.now() + 1_000);
+    const path = transcript(h, "w-a");
+    await writeFile(path, jsonlLine(1));
+    await writtenNow(h, path);
+    h.clock.advanceTo(h.clock.now() + 1_000);
+    await resume(h);
+    await writeSessionFile(h.fake.relay, { id: "w-b", role: "organizer", transcriptPath: path, startedAt: new Date(h.clock.now() + 1_000).toISOString() });
+    h.start();
+    await h.runUntil(() => markers(h!).length >= 1);
+    await appendFile(path, jsonlLine(2));
+    await h.runUntil(() => h!.server.streams.get(key("host", "w-b"))?.length === bytes(jsonlLine(2)));
+    expect(h.server.streams.get(key("host", "w-b"))!.toString("utf8")).toBe(jsonlLine(2));
+    expect(markersOf(h, "w-b")).toEqual([["paused", 0, bytes(jsonlLine(1))]]);
+  });
+
+  it("壊れた一時停止の記録から resume で再開すると、終わったセッションのまだ送っていなかった会話も送らない", async () => {
+    h = await createHarness();
+    const path = await addSession(h, "w-a", { content: jsonlLine(1) });
+    await writeFile(join(h.dir, PAUSE_LOG_FILE), "{壊れた");
+    h.start();
+    await h.runUntil(() => heartbeatCount(h!) >= 1);
+    await endSession(h.fake.relay, "w-a");
+    await h.runFor(5_000);
+    expect(await resume(h)).toBe(0);
+    await h.runFor(20_000);
+    expect(await pauseLogGone(h)).toBe(true);
+    expect(h.server.streams.get(key("host", "w-a"))?.length ?? 0).toBe(0);
+    await appendFile(path, jsonlLine(2));
+    await addSession(h, "w-b", { transcriptPath: path });
+    await h.runUntil(() => h!.server.streams.get(key("host", "w-b"))?.length === bytes(jsonlLine(2)));
+    expect(h.server.streams.get(key("host", "w-b"))!.toString("utf8")).toBe(jsonlLine(2));
   });
 
   it("開発コンテナの止めていた分が 1 回に読める量を超えても、すべての会話ログをマーカーにして送り始める", async () => {

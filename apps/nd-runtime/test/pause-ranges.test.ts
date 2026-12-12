@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addRange, closeRange, sentUpTo, nextPause, rangeKeyOf, type LogProbe } from "../src/pause-ranges.ts";
+import { addRange, closeRange, sentUpTo, nextPause, rangeKeyOf, writtenWhilePaused, type LogProbe } from "../src/pause-ranges.ts";
 import type { PausedRange, TranscriptRecord } from "../src/state.ts";
 
 const record = (over: Partial<TranscriptRecord> = {}): TranscriptRecord => ({
@@ -44,8 +44,24 @@ describe("addRange", () => {
     expect(addRange([range(40, null)], range(20, null))).toEqual([range(20, null)]);
   });
 
+  it("まとめるときに、会話ログの記録の無いパスを両方とも残す", () => {
+    expect(addRange([range(0, 20, { paths: ["/a/log.jsonl"] })], range(10, 30, { paths: ["/b/log.jsonl"] }))).toEqual([range(0, 30, { paths: ["/a/log.jsonl", "/b/log.jsonl"] })]);
+  });
+
   it("空の範囲は足さない", () => {
     expect(addRange([], range(10, 10))).toEqual([]);
+  });
+});
+
+describe("writtenWhilePaused", () => {
+  const log = (modified_at: number, created_at: number) => ({ path: "/x/log.jsonl", size: 1, modified_at, created_at });
+  const pause = { paused_at: 100, resumed_at: 200 };
+  it("止めてから後に書かれ、再開の前からある会話ログだけを当てる。作られた時刻が分からなければ（0）当てる", () => {
+    expect(writtenWhilePaused(log(99, 50), pause)).toBe(false);
+    expect(writtenWhilePaused(log(100, 50), pause)).toBe(true);
+    expect(writtenWhilePaused(log(300, 199), pause)).toBe(true);
+    expect(writtenWhilePaused(log(300, 200), pause)).toBe(false);
+    expect(writtenWhilePaused(log(300, 0), pause)).toBe(true);
   });
 });
 
