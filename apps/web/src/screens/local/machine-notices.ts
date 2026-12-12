@@ -1,0 +1,37 @@
+import type { ListRow } from "../../app/operations.ts";
+import type { MessageKey } from "../../i18n/translate.ts";
+
+// マシンの状態の文言。R2・R14・R17 が同じ文を出す（screens.md の「手元のマシンと手元の会話の画面」の文言の表）。
+// 知らない値では何も足さない
+
+type MachineRow = ListRow<"machines.list">;
+
+export type MachineNotice = {
+  kind: "outdated" | "offline" | "paused" | "quota" | "collector";
+  key: MessageKey;
+  tone: "note" | "warn";
+  // 文言に差し込む値。at は時刻（ISO 8601）で、描く側が利用者の言語と時刻帯の形にする
+  values?: { at?: string; version?: string };
+};
+
+/** 出す順（版の食い違い・つながっていない・一時停止・量の上限・収集コンテナ）に返す */
+export function machineNotices(machine: MachineRow): readonly MachineNotice[] {
+  const notices: MachineNotice[] = [];
+  if (machine.runtime_outdated) {
+    notices.push({ kind: "outdated", key: "local.notices.outdated", tone: "warn", values: { version: machine.min_runtime_version } });
+  }
+  if (machine.state === "offline") {
+    notices.push(
+      machine.last_heartbeat_at === null
+        ? { kind: "offline", key: "local.notices.offlineNever", tone: "note" }
+        : { kind: "offline", key: "local.notices.offline", tone: "note", values: { at: machine.last_heartbeat_at } },
+    );
+  }
+  if (machine.paused) notices.push({ kind: "paused", key: "local.notices.paused", tone: "note" });
+  if (machine.quota_state === "storage_full" || machine.quota_state === "requests_limited") {
+    notices.push({ kind: "quota", key: "local.notices.quota", tone: "warn" });
+  }
+  if (machine.collector_state === "not_running") notices.push({ kind: "collector", key: "local.notices.collectorNotRunning", tone: "warn" });
+  if (machine.collector_state === "docker_unavailable") notices.push({ kind: "collector", key: "local.notices.dockerUnavailable", tone: "warn" });
+  return notices;
+}

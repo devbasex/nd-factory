@@ -21,6 +21,10 @@ export type SettingsAction = {
   rejected: string | null;
   left: UnconfirmedWrite | null;
   recheck(): void;
+  // 残った件を確かめ直し、確定したら run と同じ文言と後の処理を当てる
+  recheckAs(done: MessageKey, onConfirmed?: (item: Record<string, unknown>) => void): void;
+  // 残った件があっても、確認のダイアログの後に、渡した値を新しいキーで送る
+  runAnew: SettingsAction["run"];
   blind: boolean;
   sendBlind(): void;
   dropBlind(): void;
@@ -126,6 +130,12 @@ export function useSettingsAction<R extends RouteId>(client: RouteClient<R>, io:
     left,
     recheck: () => {
       if (left !== null) void send(() => writer.recheck(left), "result.confirmed", undefined, null);
+    },
+    recheckAs: (done, onConfirmed) => {
+      if (left !== null) void send(() => writer.recheck(left), done, onConfirmed, null);
+    },
+    runAnew: (op, values, base, done, onConfirmed) => {
+      void send(() => writer.startAnew({ op, values, ctx: { ...base, onChecking } }), done, onConfirmed, null);
     },
     blind: blind !== null,
     sendBlind: () => {
