@@ -211,7 +211,7 @@ export async function readTail(db: Db, machineId: Id<"mch">, containerId: string
 }
 
 // 手元の会話の行の会話ログの ID ごとの位置。TTL を過ぎてまだ消えていない行は空として扱う
-export function liveFiles(session: LocalSessionRow | null, nowMs: number): LocalSessionRow["files"] {
+function liveFiles(session: LocalSessionRow | null, nowMs: number): LocalSessionRow["files"] {
   return session === null || isExpired(session.expire_at, nowMs) ? {} : session.files;
 }
 
