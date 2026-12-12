@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# 手元の検査のフックの起点（#474。中身は issues/474/design-detail.md の「フックの起点」）。
+# core.hooksPath を .githooks にした作業場所で、git commit のたびに git が起動する。
+# 検査の中身は持たず、手元の検査の本体（tools/checks/staged-leak-scan.sh）を起動し、その結果で commit を止める。
+# 終了コード: 0 commit を続ける、1 commit を止める
+set -uo pipefail
+
+main() {
+  # 本体の場所は、今のディレクトリでなく起点のファイルの場所から決める（直に起動したときも同じ作業ツリーの本体を起動する）
+  local hook_dir
+  hook_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+  "$hook_dir/../tools/checks/staged-leak-scan.sh" || return 1
+  return 0
+}
+
+main "$@"
