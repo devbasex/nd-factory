@@ -11,6 +11,7 @@ import { createAppRouter } from "../routes/router.tsx";
 import { ApprovalDetailScreen } from "../screens/approval-detail.tsx";
 import { ApprovalsScreen } from "../screens/approvals.tsx";
 import { type LinkLogin, MeScreen, type SelfSource, type UnlinkCurrent } from "../screens/me.tsx";
+import { LocalSessionScreen } from "../screens/local/local-session.tsx";
 import { OrganizerChatScreen } from "../screens/organizer-chat.tsx";
 import { OrganizersScreen } from "../screens/organizers.tsx";
 import { QuestionScreen } from "../screens/question.tsx";
@@ -294,7 +295,7 @@ function MeRoute({ deps, state, frame, io, params }: ScreenProps) {
   );
 }
 
-/** ルートごとの機能の画面。R1 のほかの 15 本のルートをすべて持つ（R1 は枠の外のサインインの画面） @internal */
+/** ルートごとの機能の画面。R1 のほかの 16 本のルートをすべて持つ（R1 は枠の外のサインインの画面） @internal */
 export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) => ReactNode>> = {
   R2: routed("R2", OrganizersScreen),
   R3: routed("R3", SprintsScreen),
@@ -311,6 +312,7 @@ export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) =
   R14: (p) => <MeRoute {...p} />,
   R15: routed("R15", OrganizerChatScreen),
   R16: (p) => <ApprovalsRoute {...p} />,
+  R17: routed("R17", LocalSessionScreen),
 };
 
 // 画面の読み書きが使う口。端末のデータを開いたら作り直す
