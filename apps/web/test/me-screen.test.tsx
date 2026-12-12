@@ -40,9 +40,9 @@ const deviceOf = (snapshot: Self | null = null) => ({
   records: { claim: async () => ({ kind: "created" }), update: async () => {}, remove: async () => {} },
   subscribe: () => () => {},
 }) as unknown as ScreenDevice;
-const ioOf = (o: { online?: boolean; device?: ScreenDevice | null; snapshot?: Self } = {}): ScreenIo => ({
+const ioOf = (o: { online?: boolean; device?: ScreenDevice | null; snapshot?: Self; readTime?: ScreenIo["readTime"] } = {}): ScreenIo => ({
   online: () => o.online ?? true,
-  readTime: async () => null,
+  readTime: o.readTime ?? (async () => null),
   // つながっていないときは、組の準備で置いた利用者の写しを読む
   device: o.device === undefined ? deviceOf(o.online === false ? (o.snapshot ?? NORMAL) : null) : o.device,
   auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
@@ -116,6 +116,7 @@ type Options = {
   online?: boolean;
   device?: ScreenDevice | null;
   snapshot?: Self;
+  readTime?: ScreenIo["readTime"];
 };
 
 function meScreen(o: Options = {}) {
@@ -123,7 +124,7 @@ function meScreen(o: Options = {}) {
   const view = render(
     <MeScreen
       client={client as RouteClient<"R14">}
-      io={ioOf({ online: o.online, device: o.device, snapshot: o.snapshot })}
+      io={ioOf({ online: o.online, device: o.device, snapshot: o.snapshot, readTime: o.readTime })}
       role="unknown"
       frame={FRAME}
       self={o.source ?? { kind: "read" }}
@@ -480,6 +481,9 @@ describe("R14 の手元のマシン", () => {
     expect(text).toContain("docker run -d --name nd-relay-collector --restart unless-stopped");
     expect(text).toContain("source=nd-relay,target=/nd-relay,type=volume");
     expect(text).toContain('ln -sfn "$dir/projects" "$link"');
+    // compose では設置の手順が自動で動かないので、コンテナの中で打つコマンドまで出す
+    expect(text).toContain("docker compose exec -T dev sh -s < nd-relay-container-setup.sh");
+    expect(text).toContain("同じ行を今のシェルでも打つか、新しいシェルを開いてから");
     click(buttonNamed(dialog()!, "閉じる"));
     expect(dialog()).toBeNull();
     expect(document.body.innerHTML).not.toContain(TOKEN);
@@ -530,7 +534,100 @@ describe("R14 の手元のマシン", () => {
     expect(calls.find((c) => c.name === "machines.delete")!.item).toEqual({ machine_id: MACHINE, removal_kind: "no_longer_used", idempotency_key: expect.any(String) });
     await until(() => expect(machines(host).textContent).toContain("登録を解除しました"));
   });
+
+  it("端末のデータを使えないときは、登録解除も登録も、二重に届くかもしれない確認の後に送る", async () => {
+    const { host, calls } = meScreen({ device: null, handler: machinesHandler([machineRow()]) });
+    const sent = (name: string) => calls.filter((c) => c.name === name);
+    await until(() => expect(machineItem(host)).not.toBeNull());
+    await pressRemove(host, "compromised");
+    await until(() => expect(dialog()?.textContent).toContain("前の操作の結果を確かめられていません"));
+    expect(sent("machines.delete")).toHaveLength(0);
+    click(dialogButton("新しく送る"));
+    await until(() => expect(machines(host).textContent).toContain("登録を解除しました"));
+    expect(sent("machines.delete")).toHaveLength(1);
+    expect(sent("machines.delete")[0]!.item).toMatchObject({ machine_id: MACHINE, removal_kind: "compromised" });
+
+    await openRegister(host);
+    await fillRegister();
+    await until(() => expect(anyButton("新しく送る")).toBeDefined());
+    expect(sent("machines.create")).toHaveLength(0);
+    click(anyButton("新しく送る"));
+    await until(() => expect(step()).toBe("3"));
+    expect(dialog()!.querySelector('[data-part="token"]')!.textContent).toBe(TOKEN);
+  });
+
+  it("結果の分からない登録解除が残っていれば、確かめ直すか、確認の後に今の押下の値を新しいキーで送る", async () => {
+    const { host, calls } = meScreen({ device: leftDevice("machines.delete", { machine_id: MACHINE, removal_kind: "no_longer_used" }), handler: machinesHandler([machineRow()]) });
+    await until(() => expect(machineItem(host)).not.toBeNull());
+    await pressRemove(host, "compromised");
+    await until(() => expect(buttonNamed(machines(host), "確かめ直す")).toBeDefined());
+    expect(calls.some((c) => c.name === "machines.delete")).toBe(false);
+    click(buttonNamed(machines(host), "新しく送る"));
+    click(dialogButton("新しく送る"));
+    await until(() => expect(machines(host).textContent).toContain("登録を解除しました"));
+    const item = calls.find((c) => c.name === "machines.delete")!.item;
+    expect(item).toMatchObject({ machine_id: MACHINE, removal_kind: "compromised" });
+    expect(item["idempotency_key"]).not.toBe(LEFT_KEY);
+  });
+
+  it("結果の分からない登録が残っていれば、確かめ直すと同じキーで送り直し、token を受け取れない案内まで進む", async () => {
+    const { host, calls } = meScreen({
+      device: leftDevice("machines.create", { fingerprint: "example-fingerprint", name: "acme-pc" }),
+      readTime: async () => ({ reply: reply([]), apiNow: NOW, since: { perf: 0, wall: NOW } }),
+      handler: machinesHandler([], { "machines.create": () => ({ ok: true, item: { machine_id: MACHINE, token: null, register_command: "node nd-runtime.mjs register" } }) }),
+    });
+    await openRegister(host);
+    await fillRegister();
+    await until(() => expect(anyButton("確かめ直す")).toBeDefined());
+    expect(calls.some((c) => c.name === "machines.create")).toBe(false);
+    click(anyButton("確かめ直す"));
+    await until(() => expect(dialog()!.textContent).toContain("token を受け取れませんでした"));
+    expect(calls.filter((c) => c.name === "machines.create").map((c) => c.item["idempotency_key"])).toEqual([LEFT_KEY]);
+  });
 });
+
+const LEFT_KEY = "01935b4e-7c2a-7d10-8f3e-00000000c001";
+const anyButton = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("dialog button")].find((b) => b.textContent === name);
+
+// 前の送信の結果が分からないまま残っている端末。新しく始め直す押下だけ記録を作れる
+function leftDevice(operation: string, fields: Row): ScreenDevice {
+  const write = {
+    id: "left-1",
+    operation,
+    userId: SESSION.userId,
+    target: JSON.stringify(operation === "machines.delete" ? [["machine_id", MACHINE]] : []),
+    projectId: null,
+    item: { ...fields, idempotency_key: LEFT_KEY },
+    input: fields,
+    idempotencyKey: LEFT_KEY,
+    resend: "with_body",
+    phase: "stopped",
+    sentAt: NOW,
+    sentPerf: 0,
+    lastReply: null,
+  };
+  const records = {
+    claim: async (_write: unknown, anew: boolean) => (anew ? { kind: "created" } : { kind: "existing", write }),
+    update: async () => {},
+    remove: async () => {},
+  };
+  return { ...deviceOf(), records } as unknown as ScreenDevice;
+}
+
+async function pressRemove(host: HTMLElement, kind: string) {
+  click(buttonNamed(machineItem(host)!, "登録を解除"));
+  typeSelect(dialog()!.querySelector("select")!, kind);
+  click(dialogButton("登録を解除"));
+}
+
+async function fillRegister() {
+  await until(() => expect(anyButton("次へ")).toBeDefined());
+  click(anyButton("次へ"));
+  const inputs = dialog()!.querySelectorAll("input");
+  typeInto(inputs[0], "example-fingerprint");
+  typeInto(inputs[1], "acme-pc");
+  click(anyButton("登録の token を発行"));
+}
 
 function typeSelect(field: HTMLSelectElement, value: string): void {
   act(() => {

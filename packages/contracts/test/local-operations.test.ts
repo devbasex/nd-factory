@@ -444,3 +444,19 @@ describe("開発コンテナの設置の手順（data/nd-relay-container-setup.s
     expect(script).toContain("NDF_RELAY_CONTAINER_ID");
   });
 });
+
+describe("開発コンテナの設置の見本（data/nd-relay-*）", () => {
+  const doc = readFileSync(new URL("../../../docs/operations/nd-runtime-setup.md", import.meta.url), "utf8");
+
+  it.each([
+    "nd-relay-collector-run.sh",
+    "nd-relay-collector.compose.yaml",
+    "nd-relay-container-setup.sh",
+    "nd-relay-dev-compose-setup.sh",
+    "nd-relay-dev.compose.yaml",
+    "nd-relay-devcontainer.json",
+  ])("%s の中身が、運用の文書のコードブロックと同じ", (file) => {
+    const blocks = [...doc.matchAll(/^```[a-z]+\n([\s\S]*?)^```$/gm)].map((m) => m[1]);
+    expect(blocks).toContain(readFileSync(new URL(`../data/${file}`, import.meta.url), "utf8"));
+  });
+});

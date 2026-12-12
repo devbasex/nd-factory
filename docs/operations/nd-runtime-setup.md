@@ -21,7 +21,7 @@ bind マウント（ホストのフォルダをコンテナへ見せるマウン
 
 1. nd ランタイムのファイル（`nd-runtime.mjs`）を取り、画面に出る SHA-256 と照合する（macOS は `shasum -a 256 nd-runtime.mjs`、Linux・WSL2 は `sha256sum nd-runtime.mjs`）
 2. `node nd-runtime.mjs init` を打ち、出たフィンガープリントとマシンの名前を画面に入れる
-3. 画面に出る `register` のコマンドを打ち、登録の token を貼る。続けて `node nd-runtime.mjs install` を打つ。最後に出る `NDF_RELAY_EXPORT_DIR` の 1 行を、自分のシェルの設定（`~/.bashrc` など）に足す
+3. 画面に出る `register` のコマンドを打ち、登録の token を貼る。続けて `node nd-runtime.mjs install` を打つ。最後に出る `NDF_RELAY_EXPORT_DIR` の 1 行を、自分のシェルの設定（`~/.bashrc` など）に足す。設定に足しただけでは今のシェルに効かないので、同じ行を今のシェルでも打つか、新しいシェルを開いてから、次のとおりオーガナイザーを起動する
 
 PC で直に動くオーガナイザーは `ndf relay run --name <名前> --role organizer` で起動する。
 
@@ -230,9 +230,19 @@ echo "コンテナの ID: $id"
 コンテナの中で `~/.claude/projects` にすでに会話ログがあるときは、この手順がボリュームへ写してから、`~/.claude/projects` をボリュームへのリンクに置き換える。写している間に Claude Code が会話ログへ書き足すと、その分は写し先に入らない。そのため、次の順で進める。
 
 1. そのコンテナで動いている Claude Code（`ndf relay run` で起動したオーガナイザーとレーンを含む）をすべて止める
-2. 設置の手順を打つ
-3. 新しいシェルを開き、Claude Code を起動し直す
+2. 設置の手順を打つ。devcontainer.json の場合は、開発コンテナを作り直すと `postCreateCommand` が打つ。compose の場合は、この一覧の下のコマンドで打つ
+3. 開発コンテナの中で新しいシェルを開き、Claude Code を起動し直す
 4. 画面で以前の会話が読めることを確認する。確認し終えたら、手順が出した控えのディレクトリ（`~/.claude/projects.before-nd-relay.<日時>`）を消してよい
+
+compose の場合は、コンテナを作っても設置の手順が自動では動かない。compose のファイルと設置の手順を同じディレクトリに置き、PC でそのディレクトリから次を順に打つ。`dev` は開発コンテナのサービスの名前に置き換える。
+
+```bash
+docker compose up -d dev
+docker compose exec -T dev sh -s < nd-relay-container-setup.sh
+docker compose exec dev bash
+```
+
+1 行目はマウントを足した定義でコンテナを作り直し、2 行目は設置の手順をコンテナの中で打つ。3 行目で、コンテナの中に新しいシェルが開く。このシェルから `ndf relay run` でオーガナイザーを起動する。Claude Code を動かすユーザーがサービスの既定のユーザーと違うときは、2 行目と 3 行目の `exec` に `--user <ユーザー>` を足す。
 
 `~/.claude/projects` が別の場所へのシンボリックリンクのときは、そのリンク先の会話ログを写してから、リンクをボリュームへ向け直す。元のリンク先は消さない。同じコンテナで手順をもう一度打ったときは、すでにボリュームを指しているので何もしない。
 

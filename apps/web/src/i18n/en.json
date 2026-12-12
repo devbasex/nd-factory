@@ -640,7 +640,7 @@
         "tokenLost": "The token could not be received. Unregister this machine in the list and register it again",
         "register": "Run the following and paste the token when asked",
         "install": "Then install it as a background service",
-        "env": "Add the line `export NDF_RELAY_EXPORT_DIR=…` printed at the end of install to your shell settings (such as `~/.bashrc`). It tells NDF where the shared directory is",
+        "env": "Add the line `export NDF_RELAY_EXPORT_DIR=…` printed at the end of install to your shell settings (such as `~/.bashrc`). It tells NDF where the shared directory is. Saving the file does not change the current shell, so also run the same line in this shell, or open a new shell, before you start the organizer",
         "relay": "Start the organizer with",
         "relayCommand": "ndf relay run --name <name> --role organizer",
         "noRelay": "Sessions started with --no-relay are not sent",
@@ -650,7 +650,11 @@
         "collectorCompose": "To start it with compose, write",
         "devcontainer": "Lines to add to the development container definition (devcontainer.json)",
         "devCompose": "Lines to add to the development container definition (compose)",
-        "script": "Setup script (save it as nd-relay-container-setup.sh next to the container definition)"
+        "script": "Setup script (save it as nd-relay-container-setup.sh next to the container definition)",
+        "stopFirst": "Before running the setup script, stop every Claude Code running in that development container",
+        "devcontainerSetup": "With devcontainer.json, the setup script runs automatically when you rebuild the development container",
+        "devComposeSetup": "With compose, run the following in order on your computer, in the directory that has the compose file and the setup script. Replace dev with the service name of your development container. The last line opens a new shell inside the container",
+        "containerRelay": "In either case, start the organizer from a new shell opened inside the development container after the setup"
       }
     },
     "projectSettings": {

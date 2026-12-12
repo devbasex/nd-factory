@@ -1,4 +1,9 @@
+import collectorCompose from "@nd-factory/contracts/data/nd-relay-collector.compose.yaml?raw";
+import collectorRun from "@nd-factory/contracts/data/nd-relay-collector-run.sh?raw";
 import setupScript from "@nd-factory/contracts/data/nd-relay-container-setup.sh?raw";
+import devCompose from "@nd-factory/contracts/data/nd-relay-dev.compose.yaml?raw";
+import devComposeSetup from "@nd-factory/contracts/data/nd-relay-dev-compose-setup.sh?raw";
+import devcontainerJson from "@nd-factory/contracts/data/nd-relay-devcontainer.json?raw";
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
@@ -22,6 +27,8 @@ import { MachineDot, MachineNotices } from "./local/machine-status.tsx";
 import { projectNameOf, ReasonField } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
+import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
+import { ActionNotes, BlindDialog } from "./shared/settings-parts.tsx";
 import { useWriter } from "./shared/use-writer.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 import type { WriteOutcome } from "./shared/write.ts";
@@ -695,6 +702,44 @@ const REMOVAL_KEYS: Record<RemovalKind, MessageKey> = {
   compromised: "screens.me.machines.removalKinds.compromised",
 };
 
+// 書き込みの結果の文言と、結果の分からない件が残ったときの「確かめ直す」「新しく送る」
+function MachineWriteNotes({ action, online, onAnew }: { action: SettingsAction; online: boolean; onAnew: () => void }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <ActionNotes action={action} online={online} />
+      {action.left === null ? null : (
+        <p>
+          <Button needsConnection={!online} disabled={action.busy} onClick={onAnew}>
+            {t("write.resume.anew")}
+          </Button>
+        </p>
+      )}
+    </>
+  );
+}
+
+// 新しいキーで送る前の確認。照合できない間の印で止めた押下と、残った件があるときの「新しく送る」
+function MachineWriteDialogs({ action, anew, onAnew, onClose }: { action: SettingsAction; anew: boolean; onAnew: () => void; onClose: () => void }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <BlindDialog action={action} />
+      <ConfirmDialog
+        open={anew}
+        title={t("write.resume.title")}
+        body={t("write.resume.body")}
+        confirmLabel={t("write.resume.anew")}
+        onConfirm={() => {
+          onClose();
+          onAnew();
+        }}
+        onClose={onClose}
+      />
+    </>
+  );
+}
+
 // 一覧はつながっているときだけ読む（R14 のオフラインは自分の設定だけ）。登録の後に状態が変わるので、間隔ごとに読み直す
 function LocalMachinesSettings({ client, io }: { client: RouteClient<"R14">; io: ScreenIo }) {
   const { t } = useI18n();
@@ -717,15 +762,16 @@ function LocalMachinesSettings({ client, io }: { client: RouteClient<"R14">; io:
   );
   const read = useScreenRead(spec, client, io);
   useVisibleReload(read.reload, io);
-  const writer = useWriter(client, io, { returnTo: "/me" });
+  const action = useSettingsAction(client, io, { returnTo: "/me", failed: "screens.me.failed", reload: read.reload });
   const online = io.online();
   const [dialog, setDialog] = useState<"register" | "update" | null>(null);
   const [removing, setRemoving] = useState<Machine | null>(null);
   const [kind, setKind] = useState("");
   const [reason, setReason] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [note, setNote] = useState<MessageKey | null>(null);
-  const [busy, setBusy] = useState(false);
+  // 最後に押した登録解除。残った件があるときの「新しく送る」は、この押下の値を送る
+  const [pressed, setPressed] = useState<{ machineId: string; values: Record<string, unknown> } | null>(null);
+  const [anew, setAnew] = useState(false);
   const value = read.kind === "rows" || read.kind === "empty" ? read.value : null;
 
   const close = () => {
@@ -734,7 +780,7 @@ function LocalMachinesSettings({ client, io }: { client: RouteClient<"R14">; io:
     setReason("");
     setErrors({});
   };
-  const remove = async () => {
+  const remove = () => {
     if (removing === null) return;
     const values = { ...(kind === "" ? {} : { removal_kind: kind }), ...(reason === "" ? {} : { reason }) };
     const invalid = fieldErrorsOf(checkFields("machines.delete", values));
@@ -742,19 +788,13 @@ function LocalMachinesSettings({ client, io }: { client: RouteClient<"R14">; io:
       setErrors(invalid);
       return;
     }
-    const target = removing;
+    const machineId = removing.machine_id;
     close();
-    setBusy(true);
-    setNote(null);
-    try {
-      const outcome = await writer.submit("machines.delete", values, { ids: { machine_id: target.machine_id } });
-      setNote(outcome.kind === "confirmed" ? "screens.me.machines.removed" : noteOf(outcome));
-      if (outcome.kind === "confirmed" || outcome.kind === "rejected") read.reload();
-    } catch {
-      setNote("screens.me.failed");
-    } finally {
-      setBusy(false);
-    }
+    setPressed({ machineId, values });
+    action.run("machines.delete", values, { ids: { machine_id: machineId } }, "screens.me.machines.removed");
+  };
+  const removeAnew = () => {
+    if (pressed !== null) action.runAnew("machines.delete", pressed.values, { ids: { machine_id: pressed.machineId } }, "screens.me.machines.removed");
   };
 
   let list;
@@ -777,7 +817,7 @@ function LocalMachinesSettings({ client, io }: { client: RouteClient<"R14">; io:
             machine={m}
             places={collectedPlaces(m, value.sessions)}
             online={online}
-            busy={busy}
+            busy={action.busy}
             onRemove={() => setRemoving(m)}
             onUpdate={() => setDialog("update")}
           />
@@ -789,11 +829,11 @@ function LocalMachinesSettings({ client, io }: { client: RouteClient<"R14">; io:
   return (
     <section data-part="local-machines">
       <h2>{t("screens.me.machines.title")}</h2>
-      {note === null ? null : (
-        <p className="nd-note" role="status">
-          {t(note)}
-        </p>
-      )}
+      <MachineWriteNotes
+        action={{ ...action, recheck: () => action.recheckAs("screens.me.machines.removed") }}
+        online={online}
+        onAnew={() => setAnew(true)}
+      />
       <Button needsConnection={!online} disabled={value === null} onClick={() => setDialog("register")}>
         {t("screens.me.machines.register")}
       </Button>
@@ -816,7 +856,7 @@ function LocalMachinesSettings({ client, io }: { client: RouteClient<"R14">; io:
         title={t("screens.me.machines.removeTitle")}
         body={t("screens.me.machines.removeBody", { name: removing?.name ?? "" })}
         confirmLabel={t("screens.me.machines.remove")}
-        onConfirm={() => void remove()}
+        onConfirm={remove}
         onClose={close}
       >
         <SelectField
@@ -835,6 +875,7 @@ function LocalMachinesSettings({ client, io }: { client: RouteClient<"R14">; io:
         )}
         <ReasonField id="nd-machine-remove-reason" label={t("fields.machines_delete.reason.label")} value={reason} onChange={setReason} errorKey={errors["reason"]} />
       </ConfirmDialog>
+      <MachineWriteDialogs action={action} anew={anew} onAnew={removeAnew} onClose={() => setAnew(false)} />
     </section>
   );
 }
@@ -913,40 +954,13 @@ function PlaceItem({ place }: { place: PlacementData }) {
   );
 }
 
-// 登録の手順で打つコマンド。開発コンテナの分は docs/operations/nd-runtime-setup.md の 2 と同じ
+// 登録の手順で打つコマンド。開発コンテナの分は contracts の data から読む（docs/operations/nd-runtime-setup.md の 2 との一致は contracts のテストが見る）
 const VERIFY_COMMANDS = [
   { os: "screens.me.register.verifyMac", command: "shasum -a 256 nd-runtime.mjs" },
   { os: "screens.me.register.verifyLinux", command: "sha256sum nd-runtime.mjs" },
 ] as const;
 const INIT_COMMAND = "node nd-runtime.mjs init";
 const INSTALL_COMMAND = "node nd-runtime.mjs install";
-const COLLECTOR_RUN = `docker volume create nd-relay
-docker run -d --name nd-relay-collector --restart unless-stopped --network none \\
-  -v nd-relay:/nd-relay node:24-alpine \\
-  sh -c 'chmod 1777 /nd-relay && mkdir -p /opt/nd-runtime && exec sleep infinity'`;
-const COLLECTOR_COMPOSE = `services:
-  nd-relay-collector:
-    image: node:24-alpine
-    container_name: nd-relay-collector
-    restart: unless-stopped
-    network_mode: none
-    volumes:
-      - nd-relay:/nd-relay
-    command: ["sh", "-c", "chmod 1777 /nd-relay && mkdir -p /opt/nd-runtime && exec sleep infinity"]
-volumes:
-  nd-relay:
-    external: true`;
-const DEVCONTAINER_JSON = `{
-  "mounts": ["source=nd-relay,target=/nd-relay,type=volume"],
-  "postCreateCommand": "sh .devcontainer/nd-relay-container-setup.sh"
-}`;
-const DEV_COMPOSE = `services:
-  dev:
-    volumes:
-      - nd-relay:/nd-relay
-volumes:
-  nd-relay:
-    external: true`;
 
 function Command({ label, text }: { label?: string; text: string }) {
   return (
@@ -975,15 +989,15 @@ type RegisterProps = {
 // ダイアログを閉じると部品ごと消えるので、token はどこにも残らない
 function RegisterMachineDialog({ client, io, downloads, update, onClose }: RegisterProps) {
   const { t } = useI18n();
-  const writer = useWriter(client, io, { returnTo: "/me" });
+  // 一覧は閉じるときに呼び出し元が読み直す
+  const action = useSettingsAction(client, io, { returnTo: "/me", failed: "screens.me.failed", reload: () => {} });
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useId();
   const [step, setStep] = useState<1 | 2>(1);
   const [fingerprint, setFingerprint] = useState("");
   const [name, setName] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [note, setNote] = useState<MessageKey | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [anew, setAnew] = useState(false);
   const [registered, setRegistered] = useState<Registered | null>(null);
   const download = downloads[0];
   useEffect(() => {
@@ -993,31 +1007,14 @@ function RegisterMachineDialog({ client, io, downloads, update, onClose }: Regis
     else dialog.setAttribute("open", "");
   }, []);
 
-  const issue = async () => {
+  // 送り直しの成功は token を null で返す。登録を解除してからやり直す案内を出す
+  const onIssued = (item: Record<string, unknown>) =>
+    setRegistered({ token: typeof item["token"] === "string" ? item["token"] : null, command: String(item["register_command"] ?? "") });
+  const issue = (send: SettingsAction["run"]) => {
     const values = { fingerprint: fingerprint.trim(), name: name.trim() };
     const invalid = fieldErrorsOf(checkFields("machines.create", values));
-    if (invalid !== null) {
-      setErrors(invalid);
-      return;
-    }
-    setErrors({});
-    setNote(null);
-    setBusy(true);
-    try {
-      const outcome = await writer.submit("machines.create", values, { ids: {} });
-      if (outcome.kind !== "confirmed") {
-        setNote(noteOf(outcome));
-        return;
-      }
-      const item = (outcome.item["item"] ?? {}) as Record<string, unknown>;
-      // 送り直しの成功は token を返さない。登録を解除してからやり直す案内を出す
-      const token = outcome.tokenLost !== true && typeof item["token"] === "string" ? item["token"] : null;
-      setRegistered({ token, command: String(item["register_command"] ?? "") });
-    } catch {
-      setNote("screens.me.failed");
-    } finally {
-      setBusy(false);
-    }
+    setErrors(invalid ?? {});
+    if (invalid === null) send("machines.create", values, { ids: {} }, "result.confirmed", onIssued);
   };
 
   const stepNumber = registered === null ? step : 3;
@@ -1056,36 +1053,42 @@ function RegisterMachineDialog({ client, io, downloads, update, onClose }: Regis
         <Command label={t("screens.me.register.init")} text={INIT_COMMAND} />
         <TextField label={t("fields.machines_create.fingerprint.label")} value={fingerprint} onChange={setFingerprint} errorKey={errors["fingerprint"]} />
         <TextField label={t("fields.machines_create.name.label")} value={name} onChange={setName} errorKey={errors["name"]} />
-        {note === null ? null : (
-          <p className="nd-note" role="alert">
-            {t(note)}
-          </p>
-        )}
+        <MachineWriteNotes
+          action={{ ...action, recheck: () => action.recheckAs("result.confirmed", onIssued) }}
+          online={io.online()}
+          onAnew={() => setAnew(true)}
+        />
       </>
     );
-    next = (
-      <Button variant="primary" needsConnection={!io.online()} disabled={busy} onClick={() => void issue()}>
-        {t("screens.me.register.issue")}
-      </Button>
-    );
+    // 結果の分からない件が残っている間は、「確かめ直す」を主の操作にする
+    if (action.left === null) {
+      next = (
+        <Button variant="primary" needsConnection={!io.online()} disabled={action.busy} onClick={() => issue(action.run)}>
+          {t("screens.me.register.issue")}
+        </Button>
+      );
+    }
   }
 
   return (
-    <dialog ref={ref} className="nd-dialog" role="dialog" aria-modal="true" aria-labelledby={heading} onCancel={onClose}>
-      <h2 id={heading}>{t(update ? "screens.me.register.updateTitle" : "screens.me.register.title")}</h2>
-      {download === undefined ? (
-        body
-      ) : (
-        <div data-step={stepNumber}>
-          {update ? null : <p className="nd-note">{t("screens.me.register.step", { step: stepNumber })}</p>}
-          {body}
+    <>
+      <dialog ref={ref} className="nd-dialog" role="dialog" aria-modal="true" aria-labelledby={heading} onCancel={onClose}>
+        <h2 id={heading}>{t(update ? "screens.me.register.updateTitle" : "screens.me.register.title")}</h2>
+        {download === undefined ? (
+          body
+        ) : (
+          <div data-step={stepNumber}>
+            {update ? null : <p className="nd-note">{t("screens.me.register.step", { step: stepNumber })}</p>}
+            {body}
+          </div>
+        )}
+        <div className="nd-dialog-actions">
+          <Button onClick={onClose}>{t("common.close")}</Button>
+          {next}
         </div>
-      )}
-      <div className="nd-dialog-actions">
-        <Button onClick={onClose}>{t("common.close")}</Button>
-        {next}
-      </div>
-    </dialog>
+      </dialog>
+      <MachineWriteDialogs action={action} anew={anew} onAnew={() => issue(action.runAnew)} onClose={() => setAnew(false)} />
+    </>
   );
 }
 
@@ -1118,11 +1121,15 @@ function RegisterResult({ registered }: { registered: Registered }) {
       <Command label={t("screens.me.register.noRelay")} text={t("screens.me.register.noRelayCommand")} />
       <p className="nd-note">{t("screens.me.machines.statusHelp")}</p>
       <h3>{t("screens.me.register.containerTitle")}</h3>
-      <Command label={t("screens.me.register.collector")} text={COLLECTOR_RUN} />
-      <Command label={t("screens.me.register.collectorCompose")} text={COLLECTOR_COMPOSE} />
-      <Command label={t("screens.me.register.devcontainer")} text={DEVCONTAINER_JSON} />
-      <Command label={t("screens.me.register.devCompose")} text={DEV_COMPOSE} />
+      <Command label={t("screens.me.register.collector")} text={collectorRun} />
+      <Command label={t("screens.me.register.collectorCompose")} text={collectorCompose} />
+      <Command label={t("screens.me.register.devcontainer")} text={devcontainerJson} />
+      <Command label={t("screens.me.register.devCompose")} text={devCompose} />
       <Command label={t("screens.me.register.script")} text={setupScript} />
+      <p>{t("screens.me.register.stopFirst")}</p>
+      <p>{t("screens.me.register.devcontainerSetup")}</p>
+      <Command label={t("screens.me.register.devComposeSetup")} text={devComposeSetup} />
+      <Command label={t("screens.me.register.containerRelay")} text={t("screens.me.register.relayCommand")} />
     </>
   );
 }

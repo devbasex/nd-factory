@@ -640,7 +640,7 @@
         "tokenLost": "token を受け取れませんでした。一覧でこのマシンの登録を解除して、もう一度登録してください",
         "register": "次を打ち、聞かれたら token を貼ります",
         "install": "続けて、常駐サービスとして入れます",
-        "env": "install の最後に出る `export NDF_RELAY_EXPORT_DIR=…` の 1 行を、自分のシェルの設定（`~/.bashrc` など）に足します。NDF に共有ディレクトリを教える行です",
+        "env": "install の最後に出る `export NDF_RELAY_EXPORT_DIR=…` の 1 行を、自分のシェルの設定（`~/.bashrc` など）に足します。NDF に共有ディレクトリを教える行です。設定に足しただけでは今のシェルに効かないので、同じ行を今のシェルでも打つか、新しいシェルを開いてから、オーガナイザーを起動します",
         "relay": "オーガナイザーは次で起動します",
         "relayCommand": "ndf relay run --name <名前> --role organizer",
         "noRelay": "送りたくないセッションは、--no-relay を付けて起動すれば送りません",
@@ -650,7 +650,11 @@
         "collectorCompose": "compose で起こすときは、次のように書きます",
         "devcontainer": "開発コンテナの定義に足す行（devcontainer.json の場合）",
         "devCompose": "開発コンテナの定義に足す行（compose の場合）",
-        "script": "設置の手順（nd-relay-container-setup.sh として、開発コンテナの定義の隣に置きます）"
+        "script": "設置の手順（nd-relay-container-setup.sh として、開発コンテナの定義の隣に置きます）",
+        "stopFirst": "設置の手順を打つ前に、その開発コンテナで動いている Claude Code をすべて止めます",
+        "devcontainerSetup": "devcontainer.json の場合は、開発コンテナを作り直すと設置の手順が自動で動きます",
+        "devComposeSetup": "compose の場合は、compose のファイルと設置の手順を置いたディレクトリで、PC から次を順に打ちます。dev は開発コンテナのサービスの名前に置き換えます。最後の行で、開発コンテナの中に新しいシェルが開きます",
+        "containerRelay": "どちらの場合も、設置の後に開発コンテナの中で新しく開いたシェルから、オーガナイザーを起動します"
       }
     },
     "projectSettings": {
