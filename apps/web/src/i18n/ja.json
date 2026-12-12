@@ -1410,6 +1410,22 @@
       "readableUntil": "最後に受けた時刻 {{at}}。会話は {{date}} まで読めます",
       "containerNote": "コンテナの区別は表示のためのものです。このマシンの会話を読めるのは、マシンを登録した人だけです",
       "hiddenNote": "送らない設定（`--no-relay`）で起動したセッションと、一時停止中に始まったセッションはここに出ません"
+    },
+    "status": {
+      "label": "セッションの状態",
+      "effort": "effort {{effort}}",
+      "context": "コンテキスト {{used}}%",
+      "limit5h": "5 時間 {{used}}%",
+      "limit7d": "7 日 {{used}}%",
+      "limitHint": "利用上限 {{limit}}",
+      "note": "（注意）",
+      "warn": "（警告）",
+      "updatedAt": "{{at}}に更新",
+      "staleAt": "{{at}}の値",
+      "stale": "（古い値）",
+      "details": "詳しく",
+      "version": "Claude Code {{version}}",
+      "account": "アカウント {{account}}"
     }
   },
   "externalLink": {

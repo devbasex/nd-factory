@@ -756,6 +756,40 @@ textarea {
   gap: var(--space-1);
   overflow-wrap: anywhere;
 }
+/* 手元の会話の status。注意と警告は、色のほかに印と言葉でも出す。古い値は全体を弱める */
+.nd-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  font-size: var(--font-size-note);
+}
+.nd-status[data-stale="true"] {
+  color: var(--color-muted);
+}
+.nd-status summary {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--size-target-min);
+  min-inline-size: var(--size-target-min);
+  cursor: pointer;
+  text-decoration: underline;
+}
+.nd-usage {
+  display: inline-flex;
+  gap: var(--space-1);
+  border-radius: var(--radius-base);
+}
+.nd-usage[data-level="note"] {
+  padding-inline: var(--space-1);
+  background: var(--color-tone-stopped-bg);
+  color: var(--color-tone-stopped-text);
+}
+.nd-usage[data-level="warn"] {
+  padding-inline: var(--space-1);
+  background: var(--color-tone-failed-bg);
+  color: var(--color-tone-failed-text);
+}
 /* 画面の外の単位は、描画を省く（行の仮想化はしない。決定 19） */
 .nd-local-session .nd-chat-flow > li {
   content-visibility: auto;
