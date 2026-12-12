@@ -887,6 +887,43 @@ describe("runCommand: 開発コンテナの会話（収集コンテナ）", () =
     expect(resumed).toMatchObject({ offset: Buffer.byteLength(jsonlLine(2)), prev_tail_sha256: sha(jsonlLine(2)) });
   });
 
+  it("開発コンテナのセッションファイルが消えても、それまでに会話ログへ書かれた分を送り切る", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const root = await relayRoot(h);
+    const c1 = await makeContainer(root, "c1", { dockerId: "d1" });
+    const p1 = await addContainerSession(c1, "w-c1", { content: jsonlLine(1) });
+    const fake = fakeDocker(root, { ps: ["d1 running"] });
+    await startWithCollector(h, fake);
+    await h.runUntil(() => h!.server.streams.has(key("c1", "w-c1")));
+    // 60 秒の間隔の間に最後の応答を書いて、ラッパーが終わる（セッションファイルを消す）
+    await appendFile(p1, jsonlLine(2, 30));
+    await rm(join(c1.dir, "sessions", "w-c1.json"));
+    await h.runUntil(() => h!.server.streams.get(key("c1", "w-c1"))?.toString("utf8") === jsonlLine(1) + jsonlLine(2, 30));
+    expect(h.server.invalid).toBe(0);
+  });
+
+  it("開発コンテナで別のアカウントの projects へ会話を写して行を足したときは、前の会話ログの ID と送信済みのオフセットを引き継いで続きだけを送る", async () => {
+    h = await createHarness();
+    const root = await relayRoot(h);
+    const c1 = await makeContainer(root, "c1", { dockerId: "d1" });
+    const original = jsonlLine(1, 3000) + jsonlLine(2, 3000);
+    await addContainerSession(c1, "w-c1", { content: original });
+    const fake = fakeDocker(root, { ps: ["d1 running"] });
+    await startWithCollector(h, fake);
+    await h.runUntil(() => h!.server.streams.get(key("c1", "w-c1"))?.toString("utf8") === original);
+    const firstId = h.server.chunkRequests.flatMap((r) => r.chunks).find((c) => c.container_id === "c1")!.file_id;
+    // 元のバイト列を変えずに別のアカウントの projects へ写して、行を足す
+    await mkdir(join(c1.dir, "accounts", "a2", "projects", "-work-app"), { recursive: true });
+    const copied = join(c1.dir, "accounts", "a2", "projects", "-work-app", "s1.jsonl");
+    await addContainerSession(c1, "w-c1", { transcriptPath: copied, content: original + jsonlLine(3) });
+    await h.runUntil(() => h!.server.streams.get(key("c1", "w-c1"))!.length >= Buffer.byteLength(original + jsonlLine(3)));
+    const chunks = h.server.chunkRequests.flatMap((r) => r.chunks).filter((c) => c.container_id === "c1");
+    expect(chunks.at(-1)).toMatchObject({ file_id: firstId, offset: Buffer.byteLength(original) });
+    // 写した分を送り直さず、1 本の会話として元の行が重ならず欠けずに並ぶ
+    expect(h.server.streams.get(key("c1", "w-c1"))!.toString("utf8")).toBe(original + jsonlLine(3));
+    expect(new Set(chunks.map((c) => c.file_id))).toEqual(new Set([firstId]));
+  });
+
   for (const [collector, expected] of [
     ["missing", "not_used"],
     ["stopped", "not_running"],

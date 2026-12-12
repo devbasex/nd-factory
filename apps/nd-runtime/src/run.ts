@@ -34,6 +34,7 @@ import {
 import {
   applyOutcome,
   carryOver,
+  carryOverContainers,
   keyOf,
   readPending,
   scanContainers,
@@ -213,6 +214,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let draining: Conv[] = [];
   /** 最後に読めた開発コンテナの分（収集コンテナを使えない回は前の値のまま。増えた分は持たない） */
   let containerScan: ContainerScan | null = null;
+  /** 開発コンテナの、セッションファイルが消えた後も送り切るまで残す会話ログ（`carryOverContainers`） */
+  let containerDraining: Conv[] = [];
   /** 収集コンテナの状態（ハートビートの `collector`）と、最後の回に読めたか（読めない回は `places` を載せない） */
   let collectorState: "running" | CollectorUnavailable = "not_used";
   let collectedOk = false;
@@ -222,7 +225,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** 後片付けを最後に試した時刻（メモリ）。失敗した後も 24 時間は打ち直さない */
   let lastSweepTriedAtMs: number | null = null;
   /** 送る対象の会話ログ。同じ手元の会話では、前の会話ログ（`draining`）の残りを先に送る */
-  const allConvs = (): Conv[] => [...draining, ...(scan?.convs ?? []), ...(containerScan?.convs ?? [])];
+  const allConvs = (): Conv[] => [...draining, ...containerDraining, ...(scan?.convs ?? []), ...(containerScan?.convs ?? [])];
   /** 開発コンテナの status のうち、最後に送った値から変わったもの */
   const containerStatuses = (): ChangedStatus[] =>
     (containerScan?.statuses ?? []).filter((s) => sentStatuses.find((r) => r.container_id === s.containerId && r.session_id === s.sessionId)?.sha256 !== s.sha256);
@@ -454,15 +457,15 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
    * 使えない回は開発コンテナの分の位置を進めず（増えた分を持たない）、ホストの分だけを送る
    */
   const collectRound = async (): Promise<void> => {
-    const cursors: Cursor[] = (containerScan?.convs ?? [])
-      .map((conv) => conv.record)
+    const previousConvs = [...containerDraining, ...(containerScan?.convs ?? [])];
+    const cursors: Cursor[] = [...new Set(previousConvs.map((conv) => conv.record))]
       .sort((a, b) => a.last_sent_at - b.last_sent_at)
       .map((rec) => ({ container_id: rec.container_id, path: rec.path, device: rec.dev, inode: rec.ino, offset: rec.sent_offset }));
     const result = await collectOnce(collector, cursors);
     if ("unavailable" in result) {
       collectorState = result.unavailable;
       collectedOk = false;
-      for (const conv of containerScan?.convs ?? []) conv.fetched = null;
+      for (const conv of previousConvs) conv.fetched = null;
       if (result.unavailable !== "not_used") log("collector_unavailable", { reason: result.unavailable });
     } else {
       collectorState = "running";
@@ -473,6 +476,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
           recordsChanged = true;
         },
       });
+      // セッションファイルが消えた会話ログも、送っていない分が残る間は送り切る（ラッパーは終わるときにセッションファイルを消す）
+      containerDraining = carryOverContainers(previousConvs, containerScan.convs, records, result.reads, containerScan.noRelayPaths);
       if (recordsChanged) await persist();
       for (const item of containerScan.rejected) log("session_not_read", { session_id: item.sessionId, reason: item.reason });
       pendingStatuses = [...(scan?.statuses ?? []), ...containerStatuses()];

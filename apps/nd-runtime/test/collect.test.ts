@@ -307,6 +307,28 @@ describe("collectCommand", () => {
     expect(Buffer.from(response.reads[0]!.body, "base64").toString("utf8")).toBe(jsonlLine(2));
   });
 
+  it("cursors の 1 つの会話ログを読めなくても、その会話ログだけを飛ばし、ほかのコンテナの分は返す", async () => {
+    if (process.getuid?.() === 0) return; // root は権限を越えて読めるので確かめられない
+    const c1 = await makeContainer(root, "c1", { dockerId: "d1" });
+    const c2 = await makeContainer(root, "c2", { dockerId: "d2" });
+    const p1 = await addContainerSession(c1, "w-1", { content: jsonlLine(1) });
+    const p2 = await addContainerSession(c2, "w-2", { content: jsonlLine(2) });
+    // 属性は取れるが、読む権限が無い
+    await chmod(p1, 0o000);
+    const { code, response } = await runCollect({
+      op: "collect",
+      cursors: [
+        { container_id: "c1", path: p1, device: 0, inode: 0, offset: 0 },
+        { container_id: "c2", path: p2, device: 0, inode: 0, offset: 0 },
+      ],
+      max_bytes: 1_048_576,
+    });
+    await chmod(p1, 0o644);
+    expect(code).toBe(0);
+    expect(response.reads.map((r) => r.path)).toEqual([p2]);
+    expect(Buffer.from(response.reads[0]!.body, "base64").toString("utf8")).toBe(jsonlLine(2));
+  });
+
   it("会話ログと共有ディレクトリに書かない", async () => {
     const c1 = await makeContainer(root, "c1", { dockerId: "d1" });
     const p = await addContainerSession(c1, "w-1", { content: jsonlLine(1) });

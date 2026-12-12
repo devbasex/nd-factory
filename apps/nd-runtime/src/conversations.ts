@@ -435,6 +435,8 @@ export type ContainerScan = {
   rejected: RejectedSession[];
   noOrganizer: boolean;
   containers: CollectResult["containers"];
+  /** `relay: false` のセッションファイルが指す会話ログのパス（`carryOverContainers` で外す） */
+  noRelayPaths: string[];
 };
 
 /**
@@ -444,7 +446,7 @@ export type ContainerScan = {
  */
 export function scanContainers(result: CollectResult, env: { records: TranscriptRecord[]; onRecordsChanged: () => void }): ContainerScan {
   const names = new Map(result.containers.map((c) => [c.container_id, c.container_name ?? undefined]));
-  const scan: ContainerScan = { reported: [], convs: [], statuses: [], rejected: [], noOrganizer: true, containers: result.containers };
+  const scan: ContainerScan = { reported: [], convs: [], statuses: [], rejected: [], noOrganizer: true, containers: result.containers, noRelayPaths: [] };
   const reportedKeys = new Set<string>();
   for (const session of result.sessions) {
     if ("skipped" in session) {
@@ -458,7 +460,10 @@ export function scanContainers(result: CollectResult, env: { records: Transcript
       continue;
     }
     if (entry.role === "organizer") scan.noOrganizer = false;
-    if (entry.noRelay === true) continue;
+    if (entry.noRelay === true) {
+      scan.noRelayPaths.push(entry.transcriptPath);
+      continue;
+    }
     const containerName = names.get(entry.containerId);
     scan.reported.push({ ...entry, ...(containerName === undefined ? {} : { containerName }) });
     reportedKeys.add(keyOf(entry.containerId, entry.sessionId));
@@ -486,16 +491,49 @@ export function scanContainers(result: CollectResult, env: { records: Transcript
 
 function containerConv(env: { records: TranscriptRecord[]; onRecordsChanged: () => void }, notice: SessionNotice, reads: CollectResult["reads"]): Conv {
   const path = notice.transcriptPath;
+  const read = reads.find((r) => r.path === path);
+  const key = keyOf(notice.containerId, notice.sessionId);
+  const baseOf = (record: TranscriptRecord) => ({
+    key,
+    containerId: notice.containerId,
+    sessionId: notice.sessionId,
+    role: notice.role,
+    notice,
+    path,
+    root: null,
+    idPrefix: record.file_id.split("-")[0] ?? sha256Hex(path).slice(0, 16),
+    record,
+  });
   let record = env.records.find((r) => r.container_id === notice.containerId && r.session_id === notice.sessionId && r.path === path);
-  const idPrefix = record?.file_id.split("-")[0] ?? sha256Hex(path).slice(0, 16);
+  if (record === undefined) {
+    // 同じラッパーの前の会話ログ（別のアカウントの projects からコピーされた元など）の送信済みの範囲を、新しい会話ログがそのまま頭に持つなら記録を引き継ぐ。
+    // ホストからは会話ログを開けないので、前の記録の送信済みの位置を `cursors` に入れて収集コンテナに直前の要約値を返させ、次の回に照合する
+    const previous = env.records
+      .filter((r) => r.container_id === notice.containerId && r.session_id === notice.sessionId && r.path !== path && r.sent_offset > 0 && r.tail_sha256 !== "")
+      .sort((a, b) => b.last_sent_at - a.last_sent_at)[0];
+    if (previous !== undefined) {
+      const missing = read === undefined || (read.device === 0 && read.inode === 0 && read.size === 0);
+      if (missing || read.offset !== previous.sent_offset) {
+        // まだ照合できない。記録に入れない仮の記録で、前の記録の送信済みの位置を次の回の `cursors` に入れる（この回は何も送らない）
+        const probe: TranscriptRecord = { ...previous, path, dev: 0, ino: 0 };
+        return { ...baseOf(probe), dev: 0, ino: 0, size: probe.sent_offset, fetched: null };
+      }
+      if (read.prev_tail_sha256 === previous.tail_sha256) {
+        // 前の会話ログの ID・世代・送信済みのオフセットを新しいパスへ引き継ぐ（サーバーから見ると同じ会話ログの続き）
+        record = { ...previous, path, dev: read.device, ino: read.inode };
+        env.records.splice(env.records.indexOf(previous), 1, record);
+        env.onRecordsChanged();
+      }
+    }
+  }
   if (record === undefined) {
     // 同一性（device と inode）は、最初に収集コンテナが読んだときに取り込む
+    const idPrefix = sha256Hex(path).slice(0, 16);
     record = { container_id: notice.containerId, path, session_id: notice.sessionId, file_id: `${idPrefix}-0`, generation: 0, dev: 0, ino: 0, sent_offset: 0, tail_sha256: "", last_sent_at: 0 };
     env.records.push(record);
     env.onRecordsChanged();
   }
-  const read = reads.find((r) => r.path === path);
-  const base = { key: keyOf(notice.containerId, notice.sessionId), containerId: notice.containerId, sessionId: notice.sessionId, role: notice.role, notice, path, root: null, idPrefix, record };
+  const base = baseOf(record);
   if (read === undefined) return { ...base, dev: record.dev, ino: record.ino, size: record.sent_offset, fetched: null };
   if (read.offset === record.sent_offset && read.device === record.dev && read.inode === record.ino && read.prev_tail_sha256 !== "") record.tail_sha256 = read.prev_tail_sha256;
   return {
@@ -505,4 +543,60 @@ function containerConv(env: { records: TranscriptRecord[]; onRecordsChanged: () 
     size: read.size,
     fetched: { offset: read.offset, bytes: new Uint8Array(Buffer.from(read.body, "base64")), prevTail: read.prev_tail_sha256 },
   };
+}
+
+/**
+ * 開発コンテナの、前の回にあって今の回に無い会話ログのうち、送っていないバイト列が残るものを返す（ホストの `carryOver` に当たる）。
+ * ラッパーは終わるときにセッションファイルを消すが、それまでに書かれた分は会話ログに残っているので、送り切るまで送る側に残し、
+ * 次の回も `cursors` に入れる。送る範囲の終端は、終わったのを最初に見つけたときの大きさで固定する（`drainEnd`）。
+ * 消えた・置き換わった会話ログ、引き継いだ・無くなった記録、今 `relay: false` のセッションが指す会話ログは外す。
+ * この回に読めなかった（読む量の上限に届いた）ものは、前の回の大きさのまま残す
+ */
+export function carryOverContainers(
+  previous: readonly Conv[],
+  current: readonly Conv[],
+  records: readonly TranscriptRecord[],
+  reads: CollectResult["reads"],
+  noRelayPaths: readonly string[] = [],
+): Conv[] {
+  const live = new Set(current.map(slotOf));
+  const quiet = new Set(noRelayPaths);
+  const kept = new Map<string, Conv>();
+  for (const conv of previous) {
+    const slot = slotOf(conv);
+    if (conv.fetched === undefined || conv.path === null || live.has(slot) || kept.has(slot)) continue;
+    if (quiet.has(conv.path) || !records.includes(conv.record)) continue;
+    const rec = conv.record;
+    const read = reads.find((r) => r.path === conv.path);
+    if (read === undefined) {
+      const end = conv.drainEnd ?? conv.size;
+      if (Math.min(conv.size, end) > rec.sent_offset) kept.set(slot, { ...conv, size: Math.min(conv.size, end), drainEnd: end, fetched: null });
+      continue;
+    }
+    // 消えた会話ログ・置き換わった会話ログには、送り切る続きが無い
+    if (read.device === 0 && read.inode === 0 && read.size === 0) continue;
+    const known = rec.dev !== 0 || rec.ino !== 0;
+    if (rec.sent_offset > 0 && known && (rec.dev !== read.device || rec.ino !== read.inode)) continue;
+    const end = conv.drainEnd ?? read.size;
+    const size = Math.min(read.size, end);
+    if (size <= rec.sent_offset) continue;
+    const fetched = { offset: read.offset, bytes: drainBytes(read, end), prevTail: read.prev_tail_sha256 };
+    // 終わった会話ログの、改行の無い末尾は待たない
+    if (read.offset === rec.sent_offset && fetched.bytes.length === 0) continue;
+    if (read.offset === rec.sent_offset && known && read.prev_tail_sha256 !== "") rec.tail_sha256 = read.prev_tail_sha256;
+    kept.set(slot, { ...conv, dev: read.device, ino: read.inode, size, drainEnd: end, fetched });
+  }
+  return [...kept.values()];
+}
+
+/** 収集コンテナが読んだ増えた分を、送る範囲の終端（`drainEnd`）までにし、最後の改行で切る */
+function drainBytes(read: CollectResult["reads"][number], end: number): Uint8Array {
+  const bytes = Buffer.from(read.body, "base64");
+  const limit = end - read.offset;
+  if (limit <= 0) return new Uint8Array();
+  if (bytes.length <= limit) return new Uint8Array(bytes);
+  const cut = bytes.subarray(0, limit);
+  const lastNewline = cut.lastIndexOf(0x0a);
+  if (lastNewline >= 0) return new Uint8Array(cut.subarray(0, lastNewline + 1));
+  return cut.length >= CHUNK_LIMIT ? new Uint8Array(cut) : new Uint8Array();
 }

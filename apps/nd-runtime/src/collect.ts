@@ -334,41 +334,52 @@ async function collectContainer(root: string, id: string, out: CollectBody): Pro
   }
 }
 
-/** `cursors` の会話ログを順に読み、合計が `maxBytes` を超える手前で止める。開けない・置き場の外のものは返さない */
+type CollectRead = CollectBody["reads"][number];
+
+/**
+ * `cursors` の会話ログを順に読み、合計が `maxBytes` を超える手前で止める。開けない・置き場の外のものは返さない。
+ * 1 つの会話ログを読めなくても（属性は取れるが読む権限が無い、など）、その会話ログだけを返さずに次へ進む（ホストは位置を進めない）
+ */
 async function collectReads(root: string, cursors: readonly Cursor[], maxBytes: number): Promise<CollectBody["reads"]> {
   const reads: CollectBody["reads"] = [];
   const rootsOf = new Map<string, readonly string[]>();
   let total = 0;
   for (const cursor of cursors) {
     if (!placeContainerId.safeParse(cursor.container_id).success) continue;
-    const roots = rootsOf.get(cursor.container_id) ?? (await containerProjectsRoots(root, cursor.container_id));
-    rootsOf.set(cursor.container_id, roots);
-    const check = await checkTranscriptPath(cursor.path, roots);
-    if (!check.ok) {
-      // 消えた会話ログは、大きさ 0 として返す（ホストが「欠落範囲」のマーカーを送る）
-      if (check.reason === "missing") reads.push({ path: cursor.path, device: 0, inode: 0, size: 0, offset: cursor.offset, body: "", prev_tail_sha256: "" });
+    let read: CollectRead | null;
+    try {
+      const roots = rootsOf.get(cursor.container_id) ?? (await containerProjectsRoots(root, cursor.container_id));
+      rootsOf.set(cursor.container_id, roots);
+      read = await readCursor(cursor, roots);
+    } catch {
       continue;
     }
-    const base = { path: cursor.path, device: check.dev, inode: check.ino, offset: cursor.offset };
-    // 置き換わった会話ログは読まない（ホストが「欠落範囲」のマーカーを送り、世代を進める）。同一性が 0 なら、ホストがまだ知らないので比べない
-    const known = cursor.device !== 0 || cursor.inode !== 0;
-    const replaced = cursor.offset > 0 && known && (cursor.device !== check.dev || cursor.inode !== check.ino);
-    if (replaced || check.size < cursor.offset) {
-      reads.push({ ...base, size: check.size, body: "", prev_tail_sha256: "" });
-      continue;
-    }
-    // 送信済みの位置の直前の要約値は、増えた分が無くても返す（ホストの記録の要約値を埋め直す）
-    const prevTail = await tailDigest(check.path, cursor.offset);
-    const chunk = check.size === cursor.offset ? null : await readChunk(check.path, cursor.offset);
-    if (chunk === null || "shrunk" in chunk) {
-      reads.push({ ...base, size: chunk?.size ?? check.size, body: "", prev_tail_sha256: chunk === null ? prevTail : "" });
-      continue;
-    }
-    if (total + chunk.bytes.length > maxBytes) break;
-    total += chunk.bytes.length;
-    reads.push({ ...base, size: chunk.size, body: Buffer.from(chunk.bytes).toString("base64"), prev_tail_sha256: prevTail });
+    if (read === null) continue;
+    const length = Buffer.byteLength(read.body, "base64");
+    if (total + length > maxBytes) break;
+    total += length;
+    reads.push(read);
   }
   return reads;
+}
+
+/** `cursors` の 1 つを読む。返さないときは null。読めなければ投げる（呼ぶ側がその会話ログだけを飛ばす） */
+async function readCursor(cursor: Cursor, roots: readonly string[]): Promise<CollectRead | null> {
+  const check = await checkTranscriptPath(cursor.path, roots);
+  if (!check.ok) {
+    // 消えた会話ログは、大きさ 0 として返す（ホストが「欠落範囲」のマーカーを送る）
+    return check.reason === "missing" ? { path: cursor.path, device: 0, inode: 0, size: 0, offset: cursor.offset, body: "", prev_tail_sha256: "" } : null;
+  }
+  const base = { path: cursor.path, device: check.dev, inode: check.ino, offset: cursor.offset };
+  // 置き換わった会話ログは読まない（ホストが「欠落範囲」のマーカーを送り、世代を進める）。同一性が 0 なら、ホストがまだ知らないので比べない
+  const known = cursor.device !== 0 || cursor.inode !== 0;
+  const replaced = cursor.offset > 0 && known && (cursor.device !== check.dev || cursor.inode !== check.ino);
+  if (replaced || check.size < cursor.offset) return { ...base, size: check.size, body: "", prev_tail_sha256: "" };
+  // 送信済みの位置の直前の要約値は、増えた分が無くても返す（ホストの記録の要約値を埋め直す）
+  const prevTail = await tailDigest(check.path, cursor.offset);
+  const chunk = check.size === cursor.offset ? null : await readChunk(check.path, cursor.offset);
+  if (chunk === null || "shrunk" in chunk) return { ...base, size: chunk?.size ?? check.size, body: "", prev_tail_sha256: chunk === null ? prevTail : "" };
+  return { ...base, size: chunk.size, body: Buffer.from(chunk.bytes).toString("base64"), prev_tail_sha256: prevTail };
 }
 
 /**
