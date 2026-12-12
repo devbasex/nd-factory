@@ -6,7 +6,7 @@ import type { JWK } from "jose";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { REQUEST_NONCE_HEADER, SEND_AT_FILE, type ClientContext } from "../src/client.ts";
 import { createDeviceKey, loadSigner } from "../src/keystore.ts";
-import { connectWake, wakeBackoffMs, type WakeClosed } from "../src/socket.ts";
+import { connectWake, isAllowedSocketUrl, wakeBackoffMs, type WakeClosed } from "../src/socket.ts";
 import { writeState } from "../src/state.ts";
 import { waitUntil } from "./fixtures/wait.ts";
 import { startSocketServer, type FakeSocketServer } from "./fixtures/websocket.ts";
@@ -131,6 +131,25 @@ describe("connectWake", () => {
     connectWake(context(), () => undefined, { onClosed: (info) => closed.push(info) });
     await waitUntil(() => closed.length === 3);
     expect(closed[2]).toMatchObject({ status: 426 });
+  });
+
+  it("ループバックでない平文の ws: にはつながず、token と proof を送らない", async () => {
+    await seed({ socket_url: "ws://api.example.test/dev" });
+    const closed: WakeClosed[] = [];
+    connectWake(context(), () => undefined, { onClosed: (info) => closed.push(info) });
+    await waitUntil(() => closed.length === 1);
+    expect(closed[0]).toEqual({ everOpened: false });
+    expect(server.connects).toHaveLength(0);
+    await expect(readFile(join(dir, SEND_AT_FILE), "utf8")).rejects.toThrow();
+  });
+
+  it("isAllowedSocketUrl は wss: と、ループバックの ws: だけを許す", () => {
+    expect(isAllowedSocketUrl(new URL("wss://ws.example.test/v1"))).toBe(true);
+    expect(isAllowedSocketUrl(new URL("ws://127.0.0.1:8080/dev"))).toBe(true);
+    expect(isAllowedSocketUrl(new URL("ws://localhost/dev"))).toBe(true);
+    expect(isAllowedSocketUrl(new URL("ws://[::1]/dev"))).toBe(true);
+    expect(isAllowedSocketUrl(new URL("ws://ws.example.test/v1"))).toBe(false);
+    expect(isAllowedSocketUrl(new URL("https://ws.example.test/v1"))).toBe(false);
   });
 
   it("つながらない・socket_url が無いときも、onClosed を呼ぶ", async () => {
