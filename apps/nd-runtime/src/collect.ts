@@ -16,15 +16,15 @@ import { readChunk, sha256Hex, tailDigest } from "./tail.ts";
 // 会話ログと共有ディレクトリには書かない（sweep の後片付けだけが、消したコンテナのディレクトリを消す）
 
 /** 収集コンテナの既定の名前（環境変数 `ND_RUNTIME_COLLECTOR` で変える） */
-export const COLLECTOR_DEFAULT_NAME = "nd-relay-collector";
+const COLLECTOR_DEFAULT_NAME = "nd-relay-collector";
 /** 収集コンテナの中で、名前つきボリューム nd-relay をマウントする場所 */
 export const RELAY_ROOT = "/nd-relay";
 /** 収集コンテナの中の配布物の置き先 */
-export const COLLECTOR_BUNDLE_DIR = "/opt/nd-runtime";
+const COLLECTOR_BUNDLE_DIR = "/opt/nd-runtime";
 /** `docker exec` の打ち切り（ミリ秒） */
 export const COLLECT_TIMEOUT_MS = 10_000;
 /** 消したコンテナのディレクトリを残す日数 */
-export const SWEEP_AFTER_DAYS = 30;
+const SWEEP_AFTER_DAYS = 30;
 /** 後片付けの間隔（ミリ秒） */
 export const SWEEP_EVERY_MS = 86_400_000;
 
@@ -121,7 +121,7 @@ class CollectorFailure extends Error {}
  * 収集コンテナに配布物が無ければ、置き先を `mkdir -p` で作ってから `docker cp` で入れる（`docker cp` は置き先の親ディレクトリを作らない）。
  * 名前に要約値を入れるので、ホストの nd ランタイムを入れ直すと別の名前になり、古い版を使わない。失敗は投げる
  */
-export async function ensureCollectorBundle(ctx: CollectorContext): Promise<string> {
+async function ensureCollectorBundle(ctx: CollectorContext): Promise<string> {
   const target = await bundleTarget(ctx);
   if (ctx.cache.placed === target) return target;
   const present = await ctx.docker(["exec", ctx.name, "test", "-f", target], { timeoutMs: COLLECT_TIMEOUT_MS });

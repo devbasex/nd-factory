@@ -425,7 +425,7 @@ async function safeTailDigest(path: string | null, end: number, fallback: string
 // ---- 開発コンテナ ----
 
 /** 開発コンテナのセッションファイル 1 件（置き場の名前つき） */
-export type ContainerNotice = SessionNotice & { containerName?: string };
+type ContainerNotice = SessionNotice & { containerName?: string };
 
 export type ContainerScan = {
   reported: ContainerNotice[];
