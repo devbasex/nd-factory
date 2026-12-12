@@ -1,0 +1,50 @@
+import type { OperationDef } from "@nd-factory/contracts/operation";
+import type { Target } from "@nd-factory/core/authorize";
+import type { Handler } from "@nd-factory/core/dispatch";
+import type { Logger } from "@nd-factory/core/log";
+import type { ConnectionApi } from "../local/wake.ts";
+import { type LocalLimits, localLimitsOf } from "./limits.ts";
+import { machineDownloadsListHandler, machinesCreateHandler, machinesDeleteHandler, machinesListHandler } from "./registry.ts";
+
+// 手元のマシンのモジュール（#399）。この入口は 4 つの操作のハンドラーの表と、エンドポイント machine の要求の処理（createMachineHandler）を組む
+
+export type MachineDeps = {
+  readonly limits: LocalLimits;
+  // nd ランタイムの配布物の URL と SHA-256。スタックが環境変数で渡す。無ければ null
+  readonly downloads: { readonly url: string; readonly sha256: string } | null;
+  // API の URL（登録のコマンドと配布物の値に載せる）。無ければ null
+  readonly apiUrl: string | null;
+  // WebSocket の接続を切る要求の送り手と、そのログ。無ければ切らない
+  readonly connections?: ConnectionApi;
+  readonly log?: Logger;
+};
+
+// 環境変数から組む。量の上限と最小の版が読めなければ起動で投げる。空の文字列は無いものとして扱う
+export function machineDepsOf(env: Readonly<Record<string, string | undefined>>): MachineDeps {
+  const nonEmpty = (name: string): string | null => {
+    const value = env[name];
+    return value === undefined || value.length === 0 ? null : value;
+  };
+  const url = nonEmpty("ND_RUNTIME_DOWNLOAD_URL");
+  const sha256 = nonEmpty("ND_RUNTIME_SHA256");
+  return { limits: localLimitsOf(env), downloads: url === null || sha256 === null ? null : { url, sha256 }, apiUrl: nonEmpty("API_URL") };
+}
+
+export function createMachineHandlers(deps: MachineDeps): Readonly<Record<string, Handler>> {
+  return {
+    "machines.create": machinesCreateHandler(deps),
+    "machines.list": machinesListHandler(deps),
+    "machines.delete": machinesDeleteHandler(deps),
+    "machine_downloads.list": machineDownloadsListHandler(deps),
+  };
+}
+
+const MACHINE_OPERATIONS: ReadonlySet<string> = new Set(["machines.create", "machines.list", "machines.delete", "machine_downloads.list"]);
+
+// 4 つの操作の対象は、今ある対象を指さない（none）。持ち主の照合は、チームの席でなく、ハンドラーが持ち主のパーティションを読んで行う。
+// 手元のマシンの操作でなければ null（認可の読み手が、対象の無い操作として断つ）
+export function machineTargetOf(op: OperationDef): Target | null {
+  return MACHINE_OPERATIONS.has(op.name) ? { kind: "none" } : null;
+}
+
+export { createMachineHandler } from "./endpoint.ts";

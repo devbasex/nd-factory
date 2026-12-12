@@ -11,7 +11,7 @@
     "apps/api": {
       // Lambda の起点。infra がパスの文字列で渡すので import では辿れない。
       // entries/api-fn.ts は HTTP の振り分けの Lambda の起点（書き出し handler。#2 の詳細設計）で、スタックへつなぐのは #4
-      "entry": ["src/users-handler.ts", "src/entries/api-fn.ts"]
+      "entry": ["src/users-handler.ts", "src/entries/api-fn.ts", "src/entries/machine-socket-fn.ts"]
     },
     // 画面の起点（index.html の script）は knip が vite の設定から拾う。生成するのはルートごとに呼べる操作の一覧
     // （src/routes/route-operations.generated.ts）だけで、ルートごとのクライアント（src/app/operations.ts）が読む。
@@ -25,7 +25,10 @@
         "**/*.{ts,tsx}!",
         "!scripts/**!",
         "!e2e/**!",
-        "!test/**!"
+        "!test/**!",
+        // 会話ログのパーサー（#399 の Task 14）は、手元の会話の画面 R17（Task 16）が読むまで本番の import から辿れない。
+        // Task 16 で R17 が読むようになったら、この除外を外す（issues/399/plan.md の Task 16）
+        "!src/transcript/**!"
       ]
     },
     // 合成の起点（cdk.json の app）と設置のコマンド（ルートのスクリプト nd-setup）は knip が拾う
