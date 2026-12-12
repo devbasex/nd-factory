@@ -21,12 +21,14 @@ import {
 } from "./client.ts";
 import {
   applyOutcome,
+  carryOver,
   keyOf,
   readPending,
   scanHost,
+  slotOf,
   toChunkItem,
   type ChangedStatus,
-  type ChunkOutcome,
+  type Conv,
   type HostScan,
   type PendingItem,
 } from "./conversations.ts";
@@ -189,9 +191,13 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const stalledSize = new Map<string, number>();
 
   let scan: HostScan | null = null;
+  /** セッションファイルが消えたか別の会話ログを指すようになった後も、送り切るまで残す会話ログ（`carryOver`） */
+  let draining: Conv[] = [];
+  /** 送る対象の会話ログ。同じ手元の会話では、前の会話ログ（`draining`）の残りを先に送る */
+  const allConvs = (): Conv[] => [...draining, ...(scan?.convs ?? [])];
   let dirty = true;
   let pendingStatuses: ChangedStatus[] = [];
-  /** この回で送るものが残っている手元の会話。会話ごとの回の頭の大きさを持つ */
+  /** この回で送るものが残っている会話ログ（`slotOf`）。会話ログごとの回の頭の大きさを持つ */
   let roundTargets = new Map<string, number>();
   let roundRemaining = false;
 
@@ -244,6 +250,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     for (const notice of current.reported) {
       paths.push(join(relayDir, "sessions", `${notice.sessionId}.json`), join(relayDir, "sessions", `${notice.sessionId}.status.json`), notice.transcriptPath);
     }
+    for (const conv of draining) if (conv.path !== null) paths.push(conv.path);
     const signature = [...new Set(paths)].sort().join("\n");
     if (signature === watched) return;
     watched = signature;
@@ -257,6 +264,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const refresh = async (): Promise<HostScan> => {
     dirty = false;
     const state = await readState(dir);
+    const previous = allConvs();
     const current = await scanHost({
       relayDir,
       home: io.home,
@@ -268,6 +276,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       },
     });
     scan = current;
+    draining = await carryOver(previous, current.convs, records);
     pendingStatuses = current.statuses;
     if (recordsChanged) await persist();
     for (const item of current.rejected) log("session_not_read", { session_id: item.sessionId, reason: item.reason });
@@ -278,12 +287,13 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** 送っていないバイト列がありそうか（会話ログの大きさが送信済みのオフセットより大きい）。行の途中で止まっている間は数えない */
   const approxPending = (): boolean => {
     if (pendingStatuses.length > 0) return true;
-    return (scan?.convs ?? []).some((conv) => {
-      if (deferredKeys.has(conv.key)) return true;
+    return allConvs().some((conv) => {
+      const slot = slotOf(conv);
+      if (deferredKeys.has(slot)) return true;
       const rec = conv.record;
       if (conv.path === null) return rec.sent_offset > 0;
       if (rec.sent_offset > 0 && (rec.dev !== conv.dev || rec.ino !== conv.ino)) return true;
-      return conv.size > rec.sent_offset && stalledSize.get(conv.key) !== conv.size;
+      return conv.size > rec.sent_offset && stalledSize.get(slot) !== conv.size;
     });
   };
 
@@ -411,21 +421,24 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       // 新しい回の頭: 会話ログとセッションファイルと status を読み直し、この回で送る会話を決める
       lastRoundAtMs = now();
       wakePending = false;
-      const current = await refresh();
-      roundTargets = new Map(current.convs.map((conv) => [conv.key, conv.size]));
+      await refresh();
+      roundTargets = new Map(allConvs().map((conv) => [slotOf(conv), conv.size]));
     }
-    const current = scan;
-    if (current === null) return {};
+    if (scan === null) return {};
     const at = now();
     const items: PendingItem[] = [];
-    for (const conv of current.convs) {
-      if (continuing && !roundTargets.has(conv.key)) continue;
-      const item = await readPending(conv, deferredKeys.has(conv.key), at);
+    // pickBatch は手元の会話ごとに最初のチャンクを選ぶので、前の会話ログ（draining）の残りが新しい会話ログより先に送られる
+    for (const conv of allConvs()) {
+      const slot = slotOf(conv);
+      if (continuing && !roundTargets.has(slot)) continue;
+      const item = await readPending(conv, deferredKeys.has(slot), at);
       if (item === null) {
-        stalledSize.set(conv.key, conv.size);
-        roundTargets.delete(conv.key);
+        stalledSize.set(slot, conv.size);
+        roundTargets.delete(slot);
+        // 終わった会話ログの、改行の無い末尾は待たない
+        draining = draining.filter((d) => d !== conv);
       } else {
-        stalledSize.delete(conv.key);
+        stalledSize.delete(slot);
         items.push(item);
       }
     }
@@ -462,11 +475,13 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     }
     deferredKeys.clear();
     for (const [index, item] of chunks.entries()) {
-      const outcome = response.data.results[index] as ChunkOutcome;
-      if (await applyOutcome(item, outcome, now())) deferredKeys.add(item.key);
+      const outcome = response.data.results[index];
+      if (outcome === undefined) continue;
+      const slot = slotOf(item.conv);
+      if (await applyOutcome(item, outcome, now())) deferredKeys.add(slot);
       else if (outcome.result === "stored" || outcome.result === "duplicate") {
-        const head = roundTargets.get(item.key) ?? 0;
-        if (item.kind === "gap" ? item.conv.size === 0 || item.conv.path === null : item.conv.record.sent_offset >= head) roundTargets.delete(item.key);
+        const head = roundTargets.get(slot) ?? 0;
+        if (item.kind === "gap" ? item.conv.size === 0 || item.conv.path === null : item.conv.record.sent_offset >= head) roundTargets.delete(slot);
       }
     }
     markStatusesSent(statuses);

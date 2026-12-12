@@ -1,4 +1,4 @@
-import type { ChunkItem, StatusItem } from "@nd-factory/contracts/machine-endpoint";
+import { CHUNK_LIMIT, type ChunkItem, type ChunkResponse, type StatusItem } from "@nd-factory/contracts/machine-endpoint";
 import { parseLocalSessionStatus } from "@nd-factory/contracts/local-session-status";
 import { HOST_CONTAINER_ID, type localRole } from "@nd-factory/contracts/rows/local";
 import { join } from "node:path";
@@ -23,6 +23,8 @@ export type Conv = {
   notice: SessionNotice;
   /** 会話ログの実パス。まだ無い・消えたときは null */
   path: string | null;
+  /** 会話ログを確認した置き場（`<config_dir>/projects` の実パス）。`path` が null なら null */
+  root: string | null;
   dev: number;
   ino: number;
   size: number;
@@ -83,7 +85,7 @@ export async function scanHost(env: ScanEnv): Promise<HostScan> {
       continue;
     }
     result.reported.push(entry);
-    const conv = check.ok ? await resolveConv(env, entry, check) : missingConv(env, entry);
+    const conv = check.ok ? await resolveConv(env, entry, check, root.root) : missingConv(env, entry);
     if (conv !== null) result.convs.push(conv);
     const status = await readStatusFile(join(env.relayDir, "sessions", `${entry.sessionId}.status.json`));
     if (!status.ok) {
@@ -110,9 +112,13 @@ export async function scanHost(env: ScanEnv): Promise<HostScan> {
 
 type CheckedTranscript = { fileId: string; dev: number; ino: number; path: string; size: number };
 
-/** 送信の記録を探す。会話ログの実パスが変わっていて、前の記録の送信済みの範囲を新しいファイルがそのまま頭に持つなら、記録を引き継ぐ */
-async function resolveConv(env: ScanEnv, notice: SessionNotice, check: CheckedTranscript & { ok: true }): Promise<Conv> {
-  let record = env.records.find((r) => r.container_id === notice.containerId && r.path === check.path);
+/**
+ * 送信の記録を探す。記録はラッパーの ID ごとに分ける（サーバーの保存先がラッパーの ID ごとに分かれているので、別のラッパーで同じ会話ログを
+ * 再開したときは、前のラッパーの送信済みの位置を使わず 0 から送る）。会話ログの実パスが変わっていて、同じラッパーの前の記録の送信済みの範囲を
+ * 新しいファイルがそのまま頭に持つなら、記録を引き継ぐ
+ */
+async function resolveConv(env: ScanEnv, notice: SessionNotice, check: CheckedTranscript & { ok: true }, root: string): Promise<Conv> {
+  let record = env.records.find((r) => r.container_id === notice.containerId && r.session_id === notice.sessionId && r.path === check.path);
   if (record === undefined) {
     const candidates = env.records
       .filter((r) => r.container_id === notice.containerId && r.session_id === notice.sessionId && r.path !== check.path && r.sent_offset > 0)
@@ -150,6 +156,7 @@ async function resolveConv(env: ScanEnv, notice: SessionNotice, check: CheckedTr
     role: notice.role,
     notice,
     path: check.path,
+    root,
     dev: check.dev,
     ino: check.ino,
     size: check.size,
@@ -171,12 +178,40 @@ function missingConv(env: ScanEnv, notice: SessionNotice): Conv | null {
     role: notice.role,
     notice,
     path: null,
+    root: null,
     dev: record.dev,
     ino: record.ino,
     size: 0,
     idPrefix: record.file_id.split("-")[0] ?? "",
     record,
   };
+}
+
+/** 手元の会話の会話ログ 1 つを区別する値（同じ手元の会話でも、会話ログが替わると別の値になる） */
+export const slotOf = (conv: Conv): string => `${conv.key}\u0000${conv.record.path}`;
+
+/**
+ * 前の走査にあって今の走査に無い会話ログのうち、送っていないバイト列が残るものを、確認し直して返す。
+ * ラッパーは終わるときにセッションファイルを消し、会話ログを切り替えるとセッションファイルは新しい会話ログを指す。
+ * それまでに書かれた分は会話ログに残っているので、送り切るまで送る側に残す（ハートビートの `sessions` には載せない）
+ */
+export async function carryOver(previous: readonly Conv[], current: readonly Conv[], records: readonly TranscriptRecord[]): Promise<Conv[]> {
+  const live = new Set(current.map(slotOf));
+  const kept = new Map<string, Conv>();
+  for (const conv of previous) {
+    const slot = slotOf(conv);
+    if (live.has(slot) || kept.has(slot) || conv.path === null || conv.root === null) continue;
+    // 新しい実パスへ引き継いだ記録・無くなった記録は、ここでは送らない
+    if (!records.includes(conv.record)) continue;
+    const check = await checkTranscriptPath(conv.path, [conv.root]);
+    if (!check.ok || check.path !== conv.path) continue;
+    const rec = conv.record;
+    // 置き換わった・短くなった会話ログには、送り切る続きが無い
+    if (rec.sent_offset > 0 && (rec.dev !== check.dev || rec.ino !== check.ino)) continue;
+    if (check.size <= rec.sent_offset) continue;
+    kept.set(slot, { ...conv, dev: check.dev, ino: check.ino, size: check.size });
+  }
+  return [...kept.values()];
 }
 
 /** 次に送る 1 つのチャンク（本文か「欠落範囲」のマーカー）。送る前の用意 */
@@ -186,6 +221,8 @@ export type PendingItem = BatchChunk & {
   offset: number;
   bytes: Uint8Array;
   gapLength: number;
+  /** 欠落範囲の終わり。マーカーは 1 つ `CHUNK_LIMIT` までなので、終わりに届くまで分けて送る（本文のときは 0） */
+  gapEnd: number;
   prevTail: string;
   readAt: string;
 };
@@ -197,15 +234,20 @@ export type PendingItem = BatchChunk & {
 export async function readPending(conv: Conv, deferred: boolean, nowMs: number): Promise<PendingItem | null> {
   const rec = conv.record;
   const base = { key: conv.key, lastSentAt: rec.last_sent_at, deferred, conv, readAt: new Date(nowMs).toISOString() };
-  const gap = (): PendingItem => ({
-    ...base,
-    kind: "gap",
-    offset: rec.sent_offset,
-    bytes: new Uint8Array(),
-    length: 0,
-    gapLength: Math.max(1, Math.max(conv.size, rec.sent_offset) - rec.sent_offset),
-    prevTail: rec.tail_sha256,
-  });
+  const gap = (): PendingItem => {
+    // 読めない範囲は、送信済みのオフセットから今のファイルの大きさまで（短くなった・消えたときは 1 バイト）。契約の上限ごとに分ける
+    const gapEnd = Math.max(conv.size, rec.sent_offset + 1);
+    return {
+      ...base,
+      kind: "gap",
+      offset: rec.sent_offset,
+      bytes: new Uint8Array(),
+      length: 0,
+      gapLength: Math.min(gapEnd - rec.sent_offset, CHUNK_LIMIT),
+      gapEnd,
+      prevTail: rec.tail_sha256,
+    };
+  };
   if (conv.path === null) return rec.sent_offset > 0 ? gap() : null;
   if (rec.dev !== conv.dev || rec.ino !== conv.ino) {
     if (rec.sent_offset > 0) return gap();
@@ -222,6 +264,7 @@ export async function readPending(conv: Conv, deferred: boolean, nowMs: number):
     bytes: result.bytes,
     length: result.bytes.length,
     gapLength: 0,
+    gapEnd: 0,
     prevTail: await tailDigest(conv.path, rec.sent_offset),
   };
 }
@@ -242,12 +285,8 @@ export function toChunkItem(item: PendingItem): ChunkItem {
   return { ...envelope, length: item.length, sha256: sha256Hex(item.bytes), body: Buffer.from(item.bytes).toString("base64") };
 }
 
-export type ChunkOutcome =
-  | { result: "stored"; next_offset: number }
-  | { result: "duplicate"; next_offset: number }
-  | { result: "offset_gap"; expected_offset: number }
-  | { result: "log_changed"; expected_offset: number }
-  | { result: "deferred" };
+/** チャンク 1 つ分のサーバーの応答（契約の `chunkResult`） */
+export type ChunkOutcome = ChunkResponse["results"][number];
 
 /** 次の世代の新しい会話ログの ID で 0 から送る（サーバーの値と手元の会話ログの今の同一性を取り込む） */
 function advanceGeneration(conv: Conv): void {
@@ -267,7 +306,10 @@ export async function applyOutcome(item: PendingItem, outcome: ChunkOutcome, now
   switch (outcome.result) {
     case "stored":
     case "duplicate":
-      if (item.kind === "gap") {
+      if (item.kind === "gap" && outcome.next_offset < item.gapEnd) {
+        // 欠落範囲の残りを、次の要求で続きのマーカーとして送る（世代はまだ進めない）
+        rec.sent_offset = outcome.next_offset;
+      } else if (item.kind === "gap") {
         advanceGeneration(conv);
       } else {
         // 送信済みのオフセットは、サーバーの値を正とする

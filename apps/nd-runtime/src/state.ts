@@ -6,7 +6,7 @@ import { z } from "zod";
 // 状態ディレクトリの中の `state.json` と、ロックのファイル。状態ディレクトリは 0700、ファイルは 0600 にする。
 // 項目はあとのコマンド（init・register・run）が足すので、知らない項目を読み書きで落とさない（looseObject）
 
-/** 会話ログ（コンテナの ID と実パスの組）ごとの送信の記録（設計書の決定 12・23。`run` が書く） */
+/** 会話ログ（コンテナの ID・ラッパーの ID・実パスの組）ごとの送信の記録（設計書の決定 12・23。`run` が書く） */
 const transcriptRecordSchema = z.looseObject({
   container_id: z.string(),
   /** 会話ログの実パス */

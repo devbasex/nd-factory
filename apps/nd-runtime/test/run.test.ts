@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { appendFile, mkdir, readdir, readFile, rename, stat, symlink, truncate, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile, rename, rm, stat, symlink, truncate, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { OUTDATED_FILE, REREGISTER_FLAG_FILE } from "../src/client.ts";
@@ -257,6 +257,28 @@ describe("runCommand: 位置の食い違い", () => {
     expect(next).toMatchObject({ offset: 0, sha256: sha(shorter) });
   });
 
+  it("置き換わった会話ログが送信済みの位置より 256 KB 以上大きいときは、欠落範囲のマーカーを 256 KB ずつに分けて送る", async () => {
+    h = await createHarness();
+    const original = jsonlLine(1);
+    const path = await addSession(h, "w-org", { content: original });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    const firstId = h.server.chunkRequests[0]!.chunks[0]!.file_id;
+    // 別のファイル（inode が違う）に置き換わり、大きさが 256 KB を超えて増えた
+    const replaced = jsonlLine(2, 50_000).repeat(3);
+    await replaceFile(path, replaced);
+    await h.runUntil(() => h!.server.chunkRequests.some((r) => r.chunks.some((c) => c.file_id !== firstId)));
+    expect(h.server.invalid).toBe(0);
+    const markers = h.server.chunkRequests.flatMap((r) => r.chunks).filter((c) => "gap" in c);
+    expect(markers.length).toBeGreaterThanOrEqual(2);
+    for (const marker of markers) expect(marker.length).toBeLessThanOrEqual(262_144);
+    expect(markers[0]!.offset).toBe(Buffer.byteLength(original));
+    expect(markers.reduce((sum, m) => sum + m.length, 0)).toBe(Buffer.byteLength(replaced) - Buffer.byteLength(original));
+    const next = h.server.chunkRequests.flatMap((r) => r.chunks).find((c) => c.file_id !== firstId)!;
+    expect(next.file_id).toMatch(/-1$/);
+    expect(next.offset).toBe(0);
+  });
+
   it("ファイルが消えたら「欠落範囲」のマーカーを送り、現れたら世代を進めた ID で 0 から送る", async () => {
     h = await createHarness();
     const path = await addSession(h, "w-org", { content: jsonlLine(1) });
@@ -356,6 +378,47 @@ describe("runCommand: 位置の食い違い", () => {
     expect(h.server.chunkRequests[1]!.chunks[0]).toMatchObject({ offset: Buffer.byteLength(jsonlLine(1)) });
     expect(h.server.streams.get(key("host", "w-org"))!.toString("utf8")).toBe(jsonlLine(1) + jsonlLine(2));
     expect((await readRunState(h.dir)).transcripts).toHaveLength(1);
+  });
+});
+
+describe("runCommand: 終わった会話・切り替えた会話ログの残り", () => {
+  it("セッションファイルが消えても、それまでに会話ログへ書かれた分を送り切る", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const path = await addSession(h, "w-org", { content: jsonlLine(1) });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    // 60 秒の間隔の間に最後の応答を書いて、ラッパーが終わる（セッションファイルを消す）
+    await appendFile(path, jsonlLine(2, 30));
+    await rm(join(h.fake.relay, "sessions", "w-org.json"));
+    await h.runUntil(() => h!.server.streams.get(key("host", "w-org"))?.toString("utf8") === jsonlLine(1) + jsonlLine(2, 30));
+    expect(h.server.invalid).toBe(0);
+  });
+
+  it("セッションファイルが別の会話ログを指しても、前の会話ログの残りを先に送り切ってから、新しい会話ログを送る", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const first = await addSession(h, "w-org", { content: jsonlLine(1) });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    await appendFile(first, jsonlLine(2));
+    await addSession(h, "w-org", { content: "別の会話の行\n", transcriptPath: transcript(h, "s2") });
+    const expected = jsonlLine(1) + jsonlLine(2) + "別の会話の行\n";
+    await h.runUntil(() => h!.server.streams.get(key("host", "w-org"))?.toString("utf8") === expected);
+    expect(h.server.invalid).toBe(0);
+  });
+
+  it("別のラッパーで同じ会話ログを再開すると、前のラッパーの送信済みの位置を使わず、新しいラッパーへ 0 から送る", async () => {
+    h = await createHarness();
+    const content = jsonlLine(1) + jsonlLine(2);
+    const path = await addSession(h, "w-a", { content });
+    h.start();
+    await h.runUntil(() => h!.server.streams.get(key("host", "w-a"))?.toString("utf8") === content);
+    await rm(join(h.fake.relay, "sessions", "w-a.json"));
+    await addSession(h, "w-b", { transcriptPath: path });
+    await h.runUntil(() => h!.server.streams.get(key("host", "w-b"))?.toString("utf8") === content);
+    const first = h.server.chunkRequests.flatMap((r) => r.chunks).find((c) => c.session_id === "w-b")!;
+    expect(first).toMatchObject({ offset: 0, prev_tail_sha256: "" });
+    const records = (await readRunState(h.dir)).transcripts ?? [];
+    expect(records.map((r) => r.session_id).sort()).toEqual(["w-a", "w-b"]);
   });
 });
 

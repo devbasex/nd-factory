@@ -26,7 +26,7 @@ export type MachineServer = {
   paths: string[];
   /** 会話ごとに、受けて保存したバイト列を、受けた順につないだもの（キーは `container/session/agent`） */
   streams: Map<string, Buffer>;
-  /** 会話ログの ID ごとの次のオフセット */
+  /** 手元の会話（`container/session/agent`）と会話ログの ID の組ごとの次のオフセット（本物のサーバーと同じく、ラッパーの ID ごとに分ける） */
   offsets: Map<string, number>;
   /** 要求の本文の検査で落ちたものの数 */
   invalid: number;
@@ -74,13 +74,14 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     const results = parsed.data.chunks.map((chunk, i): ChunkOutcomeWire => {
       const forcedOutcome = opts.outcome?.(chunk, i, index);
       if (forcedOutcome !== undefined) return forcedOutcome;
-      const expected = server.offsets.get(chunk.file_id) ?? 0;
+      const key = `${chunk.container_id}/${chunk.session_id}/${chunk.agent_id ?? ""}`;
+      const offsetKey = `${key}${chunk.file_id}`;
+      const expected = server.offsets.get(offsetKey) ?? 0;
       if (chunk.offset < expected) return { result: "duplicate", next_offset: expected };
       if (chunk.offset > expected) return { result: "offset_gap", expected_offset: expected };
       const next = chunk.offset + chunk.length;
-      server.offsets.set(chunk.file_id, next);
+      server.offsets.set(offsetKey, next);
       if ("body" in chunk) {
-        const key = `${chunk.container_id}/${chunk.session_id}/${chunk.agent_id ?? ""}`;
         server.streams.set(key, Buffer.concat([server.streams.get(key) ?? Buffer.alloc(0), Buffer.from(chunk.body, "base64")]));
       }
       return { result: "stored", next_offset: next };
