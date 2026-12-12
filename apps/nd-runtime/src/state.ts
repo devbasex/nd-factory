@@ -22,6 +22,8 @@ const transcriptRecordSchema = z.looseObject({
   /** 送信済みのオフセットの直前の 4 KB の要約値（「欠落範囲」のマーカーの `prev_tail_sha256` に使う） */
   tail_sha256: z.string(),
   last_sent_at: z.number(),
+  /** 一時停止で送らない範囲の終わり（`run` が一時停止の記録を変換して書く。送信済みのオフセットがここに届くまで「欠落範囲」のマーカー（`paused`）にする） */
+  pause_skip_until: z.number().int().min(0).optional(),
 });
 export type TranscriptRecord = z.infer<typeof transcriptRecordSchema>;
 
@@ -232,6 +234,12 @@ async function readLockText(path: string): Promise<string | null> {
     if (isErrno(error, "ENOENT")) return null;
     throw error;
   }
+}
+
+/** ロックのファイルがあり、その持ち主のプロセスが動いているか（`status` が `run` の動きを確かめる。ロックは取らない） */
+export async function lockOwnerAlive(dir: string, name = "lock"): Promise<boolean> {
+  const text = await readLockText(join(dir, name));
+  return text !== null && isProcessAlive(text);
 }
 
 /** ロックの中身（プロセスの ID）のプロセスが動いているか。数でない中身は動いていないものとして扱う */

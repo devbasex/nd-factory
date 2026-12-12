@@ -1,0 +1,280 @@
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { OUTDATED_FILE } from "../src/client.ts";
+import { writeState } from "../src/state.ts";
+import {
+  PAUSE_LOG_FILE,
+  PAUSE_LOG_LOCK,
+  PAUSED_FILE,
+  pauseCommand,
+  readPauseLog,
+  resumeCommand,
+  RUNTIME_STATUS_FILE,
+  statusCommand,
+  updatePauseLog,
+  writeRuntimeStatus,
+  type PauseRecord,
+  type RuntimeSnapshot,
+} from "../src/status.ts";
+import { fakeIo, MACHINE_ID, TOKEN } from "./support.ts";
+
+let root: string;
+let dir: string;
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "nd-runtime-status-"));
+  dir = join(root, "state");
+});
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+/** 動いていない（使われていない）プロセスの ID */
+const DEAD_PID = "99999999";
+const CONVERSATION = "会話の中身の見本の文";
+
+async function registered(): Promise<void> {
+  await writeState(dir, {
+    extra_config_dirs: [],
+    api: "https://api.example.com",
+    token: TOKEN,
+    machine_id: MACHINE_ID,
+    machine_state: "online",
+    key_storage: "file",
+    server_nonce: "server-nonce-0001",
+  });
+}
+
+/** `run` が動いている形（ロックの持ち主がこのプロセス）にする */
+async function runAlive(): Promise<void> {
+  await writeFile(join(dir, "lock"), String(process.pid), { mode: 0o600 });
+}
+
+function sampleSnapshot(over: Partial<RuntimeSnapshot> = {}): RuntimeSnapshot {
+  return {
+    version: "0.1.0",
+    pid: process.pid,
+    started_at: "2026-12-10T01:00:00.000Z",
+    paused: false,
+    limited: null,
+    last_request_at: "2026-12-10T01:05:00.000Z",
+    last_ok_at: "2026-12-10T01:05:00.000Z",
+    sessions: [
+      { container_id: "host", session_id: "w-org", name: "オーガナイザー", role: "organizer", state: "sending", has_status: true, transcript_path: "/home/u/.claude/projects/p/a.jsonl" },
+      { container_id: "host", session_id: "w-quiet", name: "秘密の作業", role: "conductor", state: "no_relay" },
+      { container_id: "host", session_id: "w-bad", state: "rejected", reason: "config_dir_not_allowed" },
+      { container_id: "c1-aaaaaa", container_name: "開発 1", session_id: "w-c1", name: "レーン", role: "conductor", state: "sending", has_status: false },
+    ],
+    collector: "running",
+    containers: [{ container_id: "c1-aaaaaa", container_name: "開発 1", state: "running", changed_at: "2026-12-10T01:04:00.000Z" }],
+    log_dir: join(dir, "logs"),
+    log_error: false,
+    ...over,
+  };
+}
+
+describe("statusCommand", () => {
+  it("置き場ごとに送っている・送らない（--no-relay）・読めない（理由）のセッションと、収集コンテナの状態と、最後に送った時刻を出し、会話の中身と token を出さない", async () => {
+    await registered();
+    await runAlive();
+    await writeRuntimeStatus(dir, sampleSnapshot());
+    const fake = fakeIo({ home: root });
+    expect(await statusCommand(dir, { json: false }, fake.io)).toBe(0);
+    const text = fake.out.join("\n");
+    expect(text).toContain(MACHINE_ID);
+    expect(text).toContain("キーの保存先 file");
+    expect(text).toContain("常駐: 動いています（版 0.1.0");
+    expect(text).toContain("  ホスト:");
+    expect(text).toContain("w-org（オーガナイザー・organizer）: 送っている・status あり");
+    expect(text).toContain("w-quiet（秘密の作業・conductor）: 送らない（--no-relay）");
+    expect(text).toContain("w-bad: 読めない（config_dir_not_allowed）");
+    expect(text).toContain("コンテナ c1-aaaaaa（開発 1）:");
+    expect(text).toContain("収集コンテナ: running");
+    expect(text).toContain("c1-aaaaaa（開発 1）: 動いている（最後に変わった時刻 2026-12-10T01:04:00.000Z）");
+    expect(text).toContain("最後に送った時刻: 2026-12-10T01:05:00.000Z・最後にサービスが受けた時刻: 2026-12-10T01:05:00.000Z");
+    expect(text).toContain(`ログ: ${join(dir, "logs")}`);
+    expect(text).not.toContain(TOKEN.split(".")[2]!);
+    expect(text).not.toContain("server-nonce-0001");
+    expect(text).not.toContain(CONVERSATION);
+  });
+
+  it("--json は同じ中身を JSON で出す", async () => {
+    await registered();
+    await runAlive();
+    const snapshot = sampleSnapshot();
+    await writeRuntimeStatus(dir, snapshot);
+    const fake = fakeIo({ home: root });
+    expect(await statusCommand(dir, { json: true }, fake.io)).toBe(0);
+    const report = JSON.parse(fake.out.join("\n")) as Record<string, unknown>;
+    expect(report["registration"]).toEqual({ machine_id: MACHINE_ID, api: "https://api.example.com", machine_state: "online", key_storage: "file" });
+    expect(report["runtime"]).toMatchObject({ running: true, version: "0.1.0" });
+    expect(report["sessions"]).toEqual(snapshot.sessions);
+    expect(report["collector"]).toEqual({ state: "running", containers: snapshot.containers });
+    expect(report["last_ok_at"]).toBe("2026-12-10T01:05:00.000Z");
+    expect(report["paused"]).toBeNull();
+    expect(JSON.stringify(report)).not.toContain(TOKEN.split(".")[2]!);
+  });
+
+  it("一時停止の間は「一時停止中」と止めた時刻を出す", async () => {
+    await registered();
+    await runAlive();
+    await writeRuntimeStatus(dir, sampleSnapshot({ paused: true }));
+    await pauseCommand(dir, fakeIo({ home: root }).io, { nowMs: () => Date.parse("2026-12-10T02:00:00Z") });
+    const fake = fakeIo({ home: root });
+    await statusCommand(dir, { json: false }, fake.io);
+    expect(fake.out.join("\n")).toContain("一時停止: 一時停止中（止めた時刻 2026-12-10T02:00:00.000Z）");
+  });
+
+  it("outdated.json があれば更新の案内と最小の版を、429 の待ちの間は上限の種類と再開の時刻を出す", async () => {
+    await registered();
+    await runAlive();
+    const until = new Date(Date.now() + 3_600_000).toISOString();
+    await writeRuntimeStatus(dir, sampleSnapshot({ limited: { kind: "storage_limit", until } }));
+    await writeFile(join(dir, OUTDATED_FILE), JSON.stringify({ min_version: "0.2.0" }));
+    const fake = fakeIo({ home: root });
+    await statusCommand(dir, { json: false }, fake.io);
+    const text = fake.out.join("\n");
+    expect(text).toContain("nd ランタイムを更新してください（必要な版 0.2.0）");
+    expect(text).toContain(`送る量の上限で待っています（storage_limit、再開 ${until}）`);
+  });
+
+  it("登録の前は終了コード 1", async () => {
+    const fake = fakeIo({ home: root });
+    expect(await statusCommand(dir, { json: false }, fake.io)).toBe(1);
+    expect(fake.err.join("\n")).toContain("まだ登録していません");
+  });
+
+  it("run が動いていなければ「動いていません」と常駐サービスの確かめ方を出し、古い写しのセッションを出さない", async () => {
+    await registered();
+    await writeFile(join(dir, "lock"), DEAD_PID);
+    await writeRuntimeStatus(dir, sampleSnapshot({ stopped: { reason: "outdated", exit_code: 4 } }));
+    const fake = fakeIo({ home: root });
+    expect(await statusCommand(dir, { json: false }, fake.io)).toBe(0);
+    const text = fake.out.join("\n");
+    expect(text).toContain("nd ランタイムが動いていません");
+    expect(text).toContain("systemctl --user status nd-runtime");
+    expect(text).toContain("止まった理由: outdated（終了コード 4）");
+    expect(text).not.toContain("w-org");
+    const mac = fakeIo({ home: root, platform: "darwin" });
+    await statusCommand(dir, { json: false }, mac.io);
+    expect(mac.out.join("\n")).toContain("launchctl print gui/1000/nd-factory.nd-runtime");
+  });
+});
+
+describe("writeRuntimeStatus", () => {
+  it("0600 で書き、前と同じ中身なら書き直さない", async () => {
+    await registered();
+    await writeRuntimeStatus(dir, sampleSnapshot());
+    const path = join(dir, RUNTIME_STATUS_FILE);
+    const first = await stat(path);
+    expect(first.mode & 0o777).toBe(0o600);
+    await writeRuntimeStatus(dir, sampleSnapshot());
+    expect((await stat(path)).ino).toBe(first.ino);
+    await writeRuntimeStatus(dir, sampleSnapshot({ paused: true }));
+    expect((await stat(path)).ino).not.toBe(first.ino);
+  });
+});
+
+describe("pauseCommand・resumeCommand", () => {
+  it("paused ができて消え、pause-log.json に止めた時刻と再開の時刻の組が 1 つ残る。ファイルは 0600", async () => {
+    const io = fakeIo({ home: root }).io;
+    expect(await pauseCommand(dir, io, { nowMs: () => 1_000 })).toBe(0);
+    const paused = await stat(join(dir, PAUSED_FILE));
+    expect(paused.mode & 0o777).toBe(0o600);
+    expect((await readFile(join(dir, PAUSED_FILE), "utf8")).trim()).toBe(new Date(1_000).toISOString());
+    expect(await readPauseLog(dir)).toEqual([{ paused_at: 1_000, converted: [] }]);
+    expect(await resumeCommand(dir, io, { nowMs: () => 5_000 })).toBe(0);
+    await expect(stat(join(dir, PAUSED_FILE))).rejects.toThrow();
+    expect(await readPauseLog(dir)).toEqual([{ paused_at: 1_000, resumed_at: 5_000, converted: [] }]);
+    expect((await stat(join(dir, PAUSE_LOG_FILE))).mode & 0o777).toBe(0o600);
+  });
+
+  it("2 回続けて打っても記録は 1 つ", async () => {
+    const io = fakeIo({ home: root }).io;
+    await pauseCommand(dir, io, { nowMs: () => 1_000 });
+    await pauseCommand(dir, io, { nowMs: () => 2_000 });
+    expect(await readPauseLog(dir)).toEqual([{ paused_at: 1_000, converted: [] }]);
+    await resumeCommand(dir, io, { nowMs: () => 3_000 });
+    const second = fakeIo({ home: root });
+    expect(await resumeCommand(dir, second.io, { nowMs: () => 4_000 })).toBe(0);
+    expect(second.out.join("\n")).toContain("一時停止していません");
+    expect(await readPauseLog(dir)).toEqual([{ paused_at: 1_000, resumed_at: 3_000, converted: [] }]);
+  });
+
+  it("書けない場所では終了コード 1", async () => {
+    await writeFile(join(root, "file"), "");
+    const fake = fakeIo({ home: root });
+    expect(await pauseCommand(join(root, "file", "state"), fake.io)).toBe(1);
+    expect(await resumeCommand(join(root, "file", "state"), fake.io)).toBe(1);
+    expect(fake.err).toHaveLength(2);
+  });
+
+  it("pause-log.lock を別のプロセスが持ったままなら、待った後に終了コード 1 で、paused を変えない", async () => {
+    const io = fakeIo({ home: root });
+    await pauseCommand(dir, io.io, { nowMs: () => 1_000 });
+    await writeFile(join(dir, PAUSE_LOG_LOCK), String(process.pid));
+    const fake = fakeIo({ home: root });
+    expect(await resumeCommand(dir, fake.io, { nowMs: () => 2_000, lockWaitMs: 60 })).toBe(1);
+    expect(fake.err.join("\n")).toContain("一時停止の記録を書けません");
+    // 記録に書けなかったので、paused を消さない
+    await expect(stat(join(dir, PAUSED_FILE))).resolves.toBeDefined();
+    expect(await readPauseLog(dir)).toEqual([{ paused_at: 1_000, converted: [] }]);
+    await rm(join(dir, PAUSE_LOG_LOCK));
+    await rm(join(dir, PAUSED_FILE));
+    await rm(join(dir, PAUSE_LOG_FILE));
+    await writeFile(join(dir, PAUSE_LOG_LOCK), String(process.pid));
+    expect(await pauseCommand(dir, fake.io, { lockWaitMs: 60 })).toBe(1);
+    await expect(stat(join(dir, PAUSED_FILE))).rejects.toThrow();
+  });
+});
+
+describe("updatePauseLog", () => {
+  it("run の変換が読み直した直後に pause が記録を足そうとすると、pause は書き戻しの後まで待ち、両方の結果が残る。続く resume は新しい記録に再開の時刻を付ける", async () => {
+    const io = fakeIo({ home: root }).io;
+    await updatePauseLog(dir, () => [{ paused_at: 1_000, resumed_at: 1_500, converted: [] }]);
+    let pausing: Promise<number> | null = null;
+    // run の変換: 記録を読み直した直後（change の中）に、別の pause が始まる
+    await updatePauseLog(dir, (records) => {
+      pausing = pauseCommand(dir, io, { nowMs: () => 2_000 });
+      return records.filter((r) => r.paused_at !== 1_000);
+    });
+    expect(await pausing!).toBe(0);
+    expect(await readPauseLog(dir)).toEqual([{ paused_at: 2_000, converted: [] }]);
+    expect(await resumeCommand(dir, io, { nowMs: () => 3_000 })).toBe(0);
+    expect(await readPauseLog(dir)).toEqual([{ paused_at: 2_000, resumed_at: 3_000, converted: [] }]);
+  });
+
+  it("記録の追加・再開の時刻・変換を 20 回ずつ並行して走らせても、記録が欠けず、同じ記録が 2 つにならない", async () => {
+    const add = (i: number) => updatePauseLog(dir, (records) => [...records, { paused_at: i, converted: [] }]);
+    const resume = (i: number) => updatePauseLog(dir, (records) => records.map((r) => (r.resumed_at === undefined ? { ...r, resumed_at: 1_000 + i } : r)));
+    const convert = () => updatePauseLog(dir, (records) => records.map((r): PauseRecord => (r.resumed_at !== undefined && !r.converted.includes("host") ? { ...r, converted: [...r.converted, "host"] } : r)));
+    const jobs: Promise<unknown>[] = [];
+    for (let i = 0; i < 20; i += 1) jobs.push(add(i), resume(i), convert());
+    await Promise.all(jobs);
+    const records = await readPauseLog(dir);
+    expect(records.map((r) => r.paused_at).sort((a, b) => a - b)).toEqual(Array.from({ length: 20 }, (_, i) => i));
+    for (const record of records) expect(new Set(record.converted).size).toBe(record.converted.length);
+  });
+
+  it("結果が空ならファイルを消し、持ち主のプロセスの無い pause-log.lock は取り直す", async () => {
+    await mkdirState();
+    await writeFile(join(dir, PAUSE_LOG_LOCK), DEAD_PID);
+    await updatePauseLog(dir, () => [{ paused_at: 1, converted: [] }]);
+    expect(await readPauseLog(dir)).toHaveLength(1);
+    await updatePauseLog(dir, () => []);
+    await expect(stat(join(dir, PAUSE_LOG_FILE))).rejects.toThrow();
+    await expect(stat(join(dir, PAUSE_LOG_LOCK))).rejects.toThrow();
+  });
+
+  it("持ち主のプロセスが動いているロックでは、待った後に投げ、pause-log.json を変えない", async () => {
+    await updatePauseLog(dir, () => [{ paused_at: 1, converted: [] }]);
+    await writeFile(join(dir, PAUSE_LOG_LOCK), String(process.pid));
+    await expect(updatePauseLog(dir, () => [], { lockWaitMs: 60 })).rejects.toThrow();
+    expect(await readPauseLog(dir)).toEqual([{ paused_at: 1, converted: [] }]);
+  });
+});
+
+async function mkdirState(): Promise<void> {
+  await registered();
+}

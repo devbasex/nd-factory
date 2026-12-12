@@ -8,11 +8,12 @@ import {
   type HeartbeatPlace,
   type HeartbeatRequest,
 } from "@nd-factory/contracts/machine-endpoint";
-import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, PLACES_MAX } from "@nd-factory/contracts/rows/local";
+import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, HOST_CONTAINER_ID, PLACES_MAX } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import type { DpopSigner } from "@nd-factory/core/dpop";
 import {
   OUTDATED_FILE,
+  readOutdated,
   readSendTimes,
   REREGISTER_FLAG_FILE,
   SEND_WINDOW_MS,
@@ -49,9 +50,23 @@ import {
 } from "./conversations.ts";
 import type { Io } from "./io.ts";
 import { loadSigner, type KeyDeps } from "./keystore.ts";
+import { openLog, type RuntimeLogger } from "./logs.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendView } from "./schedule.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
 import { acquireLock, isErrno, readState, updateState, type StatusRecord, type TranscriptRecord } from "./state.ts";
+import {
+  isPaused,
+  LOG_DIR,
+  PAUSE_LOG_FILE,
+  PAUSED_FILE,
+  readPauseLog,
+  updatePauseLog,
+  writeRuntimeStatus,
+  type PauseRecord,
+  type RuntimeSnapshot,
+  type SnapshotContainer,
+  type SnapshotSession,
+} from "./status.ts";
 import { watchFiles } from "./tail.ts";
 
 // `run`: 常駐して、ホストの共有ディレクトリのセッションファイルが指す会話ログを読み、変化があったときだけ、複数の会話のチャンクを
@@ -69,6 +84,8 @@ const WAIT_CAP_MS = 60_000;
 const SEND_WINDOW_MAX = 301;
 const SESSIONS_MAX = 50;
 const LOG_REPEAT_MS = 60_000;
+/** 状態の写しに載せるセッションの数の上限 */
+const SNAPSHOT_SESSIONS_MAX = 200;
 /** 登録のコマンドが送る時刻のファイルを作らなかったとき、最初の要求の前に待つ（ミリ秒） */
 const STARTUP_WAIT_MS = SEND_WINDOW_MS;
 
@@ -89,6 +106,8 @@ export type RunDeps = KeyDeps & {
   pingMs?: number;
   /** 収集コンテナとのやり取り（既定は `docker` のコマンドを打つ。テストは偽の実行器で差し替える） */
   collector?: CollectorContext;
+  /** ログの書き手（既定は状態ディレクトリの `logs/` へ書く `openLog`） */
+  logger?: RuntimeLogger;
 };
 
 /** 終了コード: 0 正常・1 手元で直せる失敗・3 登録し直しが要る・4 更新が要る */
@@ -174,15 +193,18 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const waker = createWaker(sleep);
   signal?.addEventListener("abort", () => waker.wake(), { once: true });
 
+  const logger = deps.logger ?? openLog(dir, now);
   const logAt = new Map<string, number>();
-  /** 同じ種類は 1 分に 1 回まで。理由の種類とラッパーの ID だけを出す（会話のパス・中身・token は出さない） */
+  /** 同じ種類は 1 分に 1 回まで。理由の種類とラッパーの ID だけを `logs/` に書く（会話のパス・中身・token は書かない） */
   const log = (kind: string, fields: Record<string, unknown> = {}): void => {
     const at = now();
     const key = `${kind}:${String(fields["session_id"] ?? "")}:${String(fields["reason"] ?? "")}`;
     if (at - (logAt.get(key) ?? Number.NEGATIVE_INFINITY) < LOG_REPEAT_MS) return;
     logAt.set(key, at);
-    io.err(`${kind} ${JSON.stringify(fields)}`);
+    logger.warn(kind, fields);
   };
+  const startedAtIso = new Date(now()).toISOString();
+  logger.info("run_started", { version: deps.version });
 
   // ---- 送信の記録 ----
   const records: TranscriptRecord[] = [...(initial.transcripts ?? [])];
@@ -205,6 +227,16 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let intervalMs = REQUEST_SPACING_MS;
   let wakePending = false;
   let retryDelayMs = REQUEST_SPACING_MS;
+  /** 最後に 2xx を受けた時刻と、量の上限の待ち（状態の写しに載せる） */
+  let lastOkAtMs: number | null = null;
+  let limited: { kind: "request_limit" | "storage_limit"; untilMs: number } | null = null;
+  let stopReason = "signal";
+  /** 一時停止の間か（`paused` か、再開の時刻の無い記録）。回ごとに読み直す */
+  let paused = false;
+  /** 再開の時刻を持ち、まだ送らない範囲へ変換し終えていない一時停止の記録 */
+  let pendingResumes: PauseRecord[] = [];
+  /** 最後のハートビートに載せた置き場（状態の写しの「集めているコンテナ」） */
+  let lastPlaces: HeartbeatPlace[] = [];
   const reported = new Set<string>();
   const deferredKeys = new Set<string>();
   const stalledSize = new Map<string, number>();
@@ -281,7 +313,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let watched = "";
   const watcher: { stop: (() => void) | null } = { stop: null };
   const rewatch = (current: HostScan): void => {
-    const paths = [join(relayDir, "sessions")];
+    const paths = [join(relayDir, "sessions"), join(dir, PAUSED_FILE), join(dir, PAUSE_LOG_FILE)];
     for (const notice of current.reported) {
       paths.push(join(relayDir, "sessions", `${notice.sessionId}.json`), join(relayDir, "sessions", `${notice.sessionId}.status.json`), notice.transcriptPath);
     }
@@ -366,6 +398,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       wsRetryAtMs = now();
     }
     retryDelayMs = REQUEST_SPACING_MS;
+    lastOkAtMs = now();
   };
 
   type Step = { exit: number } | { exit?: undefined };
@@ -375,10 +408,12 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const at = now();
     switch (result.kind) {
       case "outdated":
+        stopReason = "outdated";
         log("runtime_outdated", { min_version: result.outdated });
         io.err("nd ランタイムを更新してください");
         return { exit: 4 };
       case "stopped":
+        stopReason = result.reason;
         log("stopped", { reason: result.reason, status: result.status });
         io.err(result.reason === "clock_skew" ? "手元の時計を合わせてください" : "画面で登録し直してください");
         return { exit: result.exitCode };
@@ -386,6 +421,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         const until = at + result.retryAfterSeconds * 1000;
         if (result.limited === "request_limit") blockedUntilMs = Math.max(blockedUntilMs, until);
         else chunksBlockedUntilMs = Math.max(chunksBlockedUntilMs, until);
+        limited = { kind: result.limited, untilMs: until };
         log("limited", { reason: result.limited, retry_after: result.retryAfterSeconds });
         return {};
       }
@@ -405,11 +441,12 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
    * 状態は `container.json` の Docker のコンテナの ID を `docker ps -a` と照合して決め、`container.json` が無ければ前の値か `running` にする
    */
   const heartbeatPlaces = async (): Promise<HeartbeatPlace[] | undefined> => {
-    if (muted || !collectedOk || containerScan === null) return undefined;
+    // 一時停止の間は places を載せない（サーバーは前の値を保つ）。収集コンテナへも何も打たない
+    if (muted || paused || !collectedOk || containerScan === null) return undefined;
     const states = await dockerContainerStates(collector);
     if (states === null) return undefined;
     const at = now();
-    return containerScan.containers.slice(0, PLACES_MAX).map((container) => {
+    const places = containerScan.containers.slice(0, PLACES_MAX).map((container): HeartbeatPlace => {
       const previous = placeSeen.get(container.container_id);
       const docker = container.docker_container_id;
       const state: HeartbeatPlace["state"] = docker === undefined ? (previous?.state ?? "running") : (states.get(docker) ?? "removed");
@@ -417,12 +454,16 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       placeSeen.set(container.container_id, { at: seenAt, state });
       return { container_id: container.container_id, container_name: container.container_name, state, last_seen_at: new Date(seenAt).toISOString() };
     });
+    lastPlaces = places;
+    return places;
   };
 
   const heartbeatBody = (current: HostScan, places: HeartbeatPlace[] | undefined): HeartbeatRequest => {
     const readAt = new Date(now()).toISOString();
     const names = new Map((containerScan?.reported ?? []).map((n) => [keyOf(n.containerId, n.sessionId), n.containerName]));
-    const sessions = muted
+    // 一時停止の間は、在ることも送らない（sessions と statuses を空にする）
+    const quiet = muted || paused;
+    const sessions = quiet
       ? []
       : reportedAll()
           .slice(0, SESSIONS_MAX)
@@ -438,13 +479,13 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
               ...(notice.ndfVersion === undefined ? {} : { ndf_version: notice.ndfVersion }),
             };
           });
-    const statuses = muted ? [] : pendingStatuses.slice(0, STATUS_BATCH_MAX).map((s) => ({ ...s.item, read_at: readAt }));
+    const statuses = quiet ? [] : pendingStatuses.slice(0, STATUS_BATCH_MAX).map((s) => ({ ...s.item, read_at: readAt }));
     const rejected = [...current.rejected, ...(containerScan?.rejected ?? [])];
     return heartbeatRequest.parse({
       sessions,
       ...(places === undefined ? {} : { places }),
       ...(statuses.length > 0 ? { statuses } : {}),
-      paused: false,
+      paused,
       collector: collectorState,
       no_organizer: current.noOrganizer && (containerScan?.noOrganizer ?? true),
       rejected_sessions: rejected.filter((item) => item.scope === "session").length,
@@ -496,6 +537,53 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     }
   };
 
+  /** その置き場に、送らない範囲へ変換し終えていない再開の記録が残るか（残る間は、その置き場のチャンクと status を送らない） */
+  const blockedPlace = (containerId: string): boolean => pendingResumes.some((r) => !r.converted.includes(containerId));
+
+  /**
+   * 再開の記録を、置き場ごとに送らない範囲（`pause_skip_until`）へ変換する。チャンクの回の頭（読み直しと collect の後）に呼ぶ。
+   * 再開より前に起動したセッションの会話ログは、送信済みのオフセットから今見た大きさまでを送らない範囲にし、`state.json` に書き終えてから
+   * 記録の `converted` に置き場を足す。ホストとすべての開発コンテナを終えた記録は消す。開発コンテナは、この回に collect で読めた置き場だけを変換する
+   */
+  const convertPauses = async (): Promise<void> => {
+    if (pendingResumes.length === 0) return;
+    const containers = collectedOk ? (containerScan?.containers ?? []).map((c) => c.container_id) : [];
+    // 変換を終えたと言える置き場の全体。収集コンテナが動いていない（not_used）ならホストだけ、読めなかった回は決められない
+    const allPlaces = collectedOk ? [HOST_CONTAINER_ID, ...containers] : collectorState === "not_used" ? [HOST_CONTAINER_ID] : null;
+    const convs = allConvs();
+    const candidates = [HOST_CONTAINER_ID, ...containers].filter((place) => blockedPlace(place));
+    // 大きさの分からない（この回に読めていない）会話ログがある開発コンテナは、次の回に回す
+    const ready = candidates.filter((place) => place === HOST_CONTAINER_ID || convs.every((conv) => conv.containerId !== place || conv.fetched !== null));
+    if (ready.length === 0) return;
+    for (const conv of convs) {
+      if (!ready.includes(conv.containerId)) continue;
+      const started = Date.parse(conv.notice.startedAt);
+      const hit = pendingResumes.some((r) => !r.converted.includes(conv.containerId) && !(started >= (r.resumed_at ?? 0)));
+      if (!hit) continue;
+      const rec = conv.record;
+      const end = Math.max(conv.size, rec.sent_offset);
+      if ((rec.pause_skip_until ?? 0) >= end) continue;
+      rec.pause_skip_until = end;
+      recordsChanged = true;
+    }
+    if (recordsChanged) await persist();
+    const targets = new Set(pendingResumes.map((r) => r.paused_at));
+    try {
+      const next = await updatePauseLog(dir, (records) =>
+        records.flatMap((r) => {
+          // ロックの中で読み直した並びのうち、変換したその記録だけを変え、ほかはそのまま残す
+          if (!targets.has(r.paused_at) || r.resumed_at === undefined) return [r];
+          const converted = [...new Set([...r.converted, ...ready])];
+          return allPlaces !== null && allPlaces.every((place) => converted.includes(place)) ? [] : [{ ...r, converted }];
+        }),
+      );
+      pendingResumes = next.filter((r) => r.resumed_at !== undefined);
+    } catch {
+      // 記録が残るので、その置き場は送らないまま、次の回に続きを変換する
+      log("pause_log_locked");
+    }
+  };
+
   const markStatusesSent = (sent: readonly ChangedStatus[]): void => {
     if (sent.length === 0) return;
     sentStatuses = [
@@ -530,6 +618,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       wakePending = false;
       await refresh();
       await collectRound();
+      await convertPauses();
       roundTargets = new Map(allConvs().map((conv) => [slotOf(conv), conv.size]));
     }
     if (scan === null) return {};
@@ -539,6 +628,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     for (const conv of allConvs()) {
       const slot = slotOf(conv);
       if (continuing && !roundTargets.has(slot)) continue;
+      if (blockedPlace(conv.containerId)) continue;
       const item = await readPending(conv, deferredKeys.has(slot), at);
       if (item === null) {
         stalledSize.set(slot, conv.size);
@@ -550,7 +640,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         items.push(item);
       }
     }
-    const batch = pickBatch(items, pendingStatuses, { maxChunks: BATCH_MAX_CHUNKS, maxBytes: BATCH_BODY_LIMIT, maxStatuses: STATUS_BATCH_MAX });
+    const openStatuses = pendingStatuses.filter((s) => !blockedPlace(s.containerId));
+    const batch = pickBatch(items, openStatuses, { maxChunks: BATCH_MAX_CHUNKS, maxBytes: BATCH_BODY_LIMIT, maxStatuses: STATUS_BATCH_MAX });
     // storage_limit の待ちの間はチャンクを送らない（変わった status はハートビートに載せる）
     const chunks = at < chunksBlockedUntilMs ? [] : batch.chunks;
     const statuses = at < chunksBlockedUntilMs ? [] : batch.statuses;
@@ -599,18 +690,113 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     return {};
   };
 
+  /** 一時停止の印と記録を読み直す。止めたら WebSocket を閉じ、再開したらつなぎ直す */
+  const checkPause = async (): Promise<void> => {
+    let records: PauseRecord[];
+    try {
+      records = await readPauseLog(dir);
+    } catch {
+      // 読めない記録は、止めている側に倒す
+      log("pause_log_unreadable");
+      records = [];
+      pendingResumes = [{ paused_at: 0, converted: [] }];
+      if (!paused) socket.handle?.close();
+      paused = true;
+      return;
+    }
+    const nowPaused = await isPaused(dir, records);
+    pendingResumes = records.filter((r) => r.resumed_at !== undefined);
+    if (nowPaused && !paused) {
+      socket.handle?.close();
+      socket.handle = null;
+      logger.info("paused");
+    } else if (!nowPaused && paused) {
+      if (socketUrlKnown && !muted) wsRetryAtMs = now();
+      dirty = true;
+      logger.info("resumed");
+    }
+    paused = nowPaused;
+  };
+
+  const snapshotSessions = (): SnapshotSession[] => {
+    const names = new Map((containerScan?.containers ?? []).map((c) => [c.container_id, c.container_name ?? undefined]));
+    const nameOf = (containerId: string): { container_name?: string } => {
+      const name = names.get(containerId);
+      return name === undefined || name === null ? {} : { container_name: name };
+    };
+    const hasStatus = (containerId: string, sessionId: string): boolean =>
+      sentStatuses.some((r) => r.container_id === containerId && r.session_id === sessionId) || pendingStatuses.some((s) => s.containerId === containerId && s.sessionId === sessionId);
+    const sending = reportedAll().map((n): SnapshotSession => ({
+      container_id: n.containerId,
+      ...nameOf(n.containerId),
+      session_id: n.sessionId,
+      name: n.name,
+      role: n.role,
+      state: "sending",
+      has_status: hasStatus(n.containerId, n.sessionId),
+      transcript_path: n.transcriptPath,
+    }));
+    const quiet = [...(scan?.quiet ?? []), ...(containerScan?.quiet ?? [])].map((n): SnapshotSession => ({
+      container_id: n.containerId,
+      ...nameOf(n.containerId),
+      session_id: n.sessionId,
+      name: n.name,
+      role: n.role,
+      state: "no_relay",
+    }));
+    const rejected = [...(scan?.rejected ?? []), ...(containerScan?.rejected ?? [])]
+      .filter((item) => item.scope === "session")
+      .map((item): SnapshotSession => ({ container_id: item.containerId, ...nameOf(item.containerId), session_id: item.sessionId, state: "rejected", reason: item.reason }));
+    return [...sending, ...quiet, ...rejected].slice(0, SNAPSHOT_SESSIONS_MAX);
+  };
+
+  /** 手元の状態の写し（`runtime-status.json`）。会話の中身・token・proof・サーバーの nonce を持たない */
+  const snapshot = (stopped?: RuntimeSnapshot["stopped"]): RuntimeSnapshot => {
+    const at = now();
+    const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString());
+    return {
+      version: deps.version,
+      pid: process.pid,
+      started_at: startedAtIso,
+      paused,
+      limited: limited !== null && limited.untilMs > at ? { kind: limited.kind, until: new Date(limited.untilMs).toISOString() } : null,
+      last_request_at: iso(lastRequestAtMs),
+      last_ok_at: iso(lastOkAtMs),
+      sessions: snapshotSessions(),
+      collector: collectorState,
+      containers: lastPlaces.map((p): SnapshotContainer => ({
+        container_id: p.container_id,
+        ...(p.container_name === null || p.container_name === undefined ? {} : { container_name: p.container_name }),
+        state: p.state,
+        changed_at: p.last_seen_at,
+      })),
+      log_dir: join(dir, LOG_DIR),
+      log_error: logger.failed(),
+      ...(stopped === undefined ? {} : { stopped }),
+    };
+  };
+  const saveSnapshot = async (stopped?: RuntimeSnapshot["stopped"]): Promise<void> => {
+    try {
+      await writeRuntimeStatus(dir, snapshot(stopped));
+    } catch (error) {
+      log("status_write_failed", { reason: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "error" });
+    }
+  };
+
   // ---- 繰り返し ----
   let exitCode = 0;
   try {
     for (;;) {
       if (signal?.aborted === true) break;
       try {
+        await checkPause();
         if (dirty) await refresh();
+        await saveSnapshot();
         const at = now();
         const times = (await readSendTimes(dir)) ?? [];
         const recent = times.filter((time) => time > at - SEND_WINDOW_MS);
         const windowFreeAt = recent.length >= SEND_WINDOW_MAX ? (recent[recent.length - SEND_WINDOW_MAX] ?? at) + SEND_WINDOW_MS : at;
-        let decision = nextSend(buildView(at, muted), at);
+        let decision = nextSend(buildView(at, muted || paused), at);
         if (decision.kind !== "wait" && windowFreeAt > at) decision = { kind: "wait", atMs: windowFreeAt };
 
         if (decision.kind === "wait") {
@@ -638,6 +824,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   } finally {
     socket.handle?.close();
     watcher.stop?.();
+    await saveSnapshot({ reason: exitCode === 0 ? "signal" : stopReason, exit_code: exitCode });
+    logger.info("run_stopped", { reason: exitCode === 0 ? "signal" : stopReason, exit_code: exitCode });
   }
   return exitCode;
 }
@@ -649,16 +837,5 @@ async function exists(path: string): Promise<boolean> {
   } catch (error) {
     if (isErrno(error, "ENOENT")) return false;
     throw error;
-  }
-}
-
-/** `outdated.json` の `min_version`。無ければ null、読めなければ null */
-async function readOutdated(dir: string): Promise<string | null> {
-  try {
-    const parsed: unknown = JSON.parse(await readFile(join(dir, OUTDATED_FILE), "utf8"));
-    const min = typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>)["min_version"] : undefined;
-    return typeof min === "string" ? min : null;
-  } catch {
-    return null;
   }
 }

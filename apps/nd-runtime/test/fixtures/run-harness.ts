@@ -5,6 +5,8 @@ import type { JWK } from "jose";
 import { SEND_AT_FILE } from "../../src/client.ts";
 import { createCollectorContext, type DockerRunner } from "../../src/collect.ts";
 import { createDeviceKey } from "../../src/keystore.ts";
+import type { RuntimeLogger } from "../../src/logs.ts";
+import { createLogger } from "@nd-factory/core/log";
 import { runCommand, type RunDeps } from "../../src/run.ts";
 import { readState, writeState, type RuntimeState } from "../../src/state.ts";
 import { fakeIo, MACHINE_ID, TOKEN, type FakeIo } from "../support.ts";
@@ -104,6 +106,7 @@ export async function createHarness(opts: { server?: MachineServerOptions; state
         nowMs: clock.now,
         sleep: clock.sleep,
         collector: createCollectorContext(noCollectorDocker, {}, join(dir, "nd-runtime.mjs")),
+        logger: testLogger(io),
         ...deps,
       });
     },
@@ -149,6 +152,11 @@ export async function createHarness(opts: { server?: MachineServerOptions; state
     },
   };
   return harness;
+}
+
+/** ログの行を `io.err` へ書くロガー（テストはログの中身を `io.err` で見る） */
+export function testLogger(io: FakeIo): RuntimeLogger {
+  return { ...createLogger({ request_id: "test", fn: "nd-runtime", endpoint: "run" }, (line) => io.io.err(line)), failed: () => false };
 }
 
 export async function readRunState(dir: string): Promise<RuntimeState> {
