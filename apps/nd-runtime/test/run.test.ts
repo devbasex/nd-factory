@@ -1,0 +1,784 @@
+import { createHash } from "node:crypto";
+import { appendFile, mkdir, readdir, readFile, rename, rm, stat, symlink, truncate, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { OUTDATED_FILE, REREGISTER_FLAG_FILE } from "../src/client.ts";
+import { tailDigest } from "../src/tail.ts";
+import { createHarness, readRunState, type Harness } from "./fixtures/run-harness.ts";
+import { readSendTimes } from "../src/client.ts";
+import { startSocketServer, type FakeSocketServer } from "./fixtures/websocket.ts";
+import { jsonlLine, makeAccount, replaceFile, sampleStatus, writeSessionFile, writeStatusFile } from "./fixtures/sessions.ts";
+
+let h: Harness | undefined;
+let ws: FakeSocketServer | undefined;
+afterEach(async () => {
+  await h?.cleanup();
+  h = undefined;
+  await ws?.close();
+  ws = undefined;
+});
+
+const sha = (bytes: Uint8Array | string): string => createHash("sha256").update(bytes).digest("hex");
+const transcript = (harness: Harness, name: string): string => join(harness.fake.projects, "-work-app", `${name}.jsonl`);
+const key = (container: string, session: string): string => `${container}/${session}/`;
+
+/** 会話ログを書き、そのセッションファイルを置く */
+async function addSession(harness: Harness, id: string, over: { role?: "organizer" | "conductor"; content?: string; relay?: boolean; transcriptPath?: string; configDir?: string } = {}): Promise<string> {
+  const path = over.transcriptPath ?? transcript(harness, id);
+  if (over.content !== undefined) await writeFile(path, over.content);
+  await writeSessionFile(harness.fake.relay, {
+    id,
+    role: over.role ?? "organizer",
+    transcriptPath: path,
+    ...(over.configDir === undefined ? {} : { configDir: over.configDir }),
+    ...(over.relay === undefined ? {} : { relay: over.relay }),
+  });
+  return path;
+}
+
+const chunkCount = (harness: Harness): number => harness.server.chunkRequests.length;
+const heartbeatCount = (harness: Harness): number => harness.server.heartbeats.length;
+
+describe("runCommand: 会話ログを読んで送る", () => {
+  it("役割が organizer と conductor のセッションファイルが指す会話ログを、同じバイト列で、コンテナの ID を host にして 1 本の要求で送る", async () => {
+    h = await createHarness();
+    const orgContent = jsonlLine(1) + jsonlLine(2, 50);
+    const laneContent = jsonlLine(3) + jsonlLine(4, 20) + jsonlLine(5);
+    await addSession(h, "w-org", { role: "organizer", content: orgContent });
+    await addSession(h, "w-lane", { role: "conductor", content: laneContent });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    expect(h.server.heartbeats[0]!.sessions.map((s) => [s.container_id, s.session_id, s.role]).sort()).toEqual([
+      ["host", "w-lane", "conductor"],
+      ["host", "w-org", "organizer"],
+    ]);
+    expect(h.server.heartbeats[0]!.no_organizer).toBe(false);
+    const request = h.server.chunkRequests[0]!;
+    expect(request.chunks).toHaveLength(2);
+    expect(request.chunks.every((c) => c.container_id === "host")).toBe(true);
+    expect(h.server.streams.get(key("host", "w-org"))!.toString("utf8")).toBe(orgContent);
+    expect(h.server.streams.get(key("host", "w-lane"))!.toString("utf8")).toBe(laneContent);
+    const org = request.chunks.find((c) => c.session_id === "w-org")!;
+    expect(org).toMatchObject({ role: "organizer", offset: 0, prev_tail_sha256: "", sha256: sha(orgContent) });
+  });
+
+  it("4 本の会話に増えたバイト列から 4 つのチャンクを 1 本の要求に選び、後から増えた分は次の要求で続きから送る", async () => {
+    h = await createHarness();
+    const names = ["a", "b", "c", "d"];
+    for (const name of names) await addSession(h, `w-${name}`, { content: jsonlLine(1) });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    expect(h.server.chunkRequests[0]!.chunks.map((c) => c.session_id).sort()).toEqual(names.map((n) => `w-${n}`));
+    for (const name of names) await appendFile(transcript(h, `w-${name}`), jsonlLine(2));
+    await h.runUntil(() => chunkCount(h!) >= 2);
+    const second = h.server.chunkRequests[1]!;
+    expect(second.chunks).toHaveLength(4);
+    for (const chunk of second.chunks) {
+      expect(chunk.offset).toBe(Buffer.byteLength(jsonlLine(1)));
+      expect(chunk.prev_tail_sha256).toBe(sha(jsonlLine(1)));
+    }
+  });
+
+  it("1 MB を超える分は、1 本に載らなかった会話を、2 秒以上ずつ空けて続けて送る", async () => {
+    h = await createHarness();
+    const big = (n: number): string => jsonlLine(n, 80_000).repeat(1); // 1 行が 約 240 KB
+    for (const name of ["a", "b", "c", "d", "e", "f"]) await addSession(h, `w-${name}`, { content: big(1) });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 2);
+    const first = h.server.chunkRequests[0]!;
+    expect(first.chunks.length).toBeLessThanOrEqual(5);
+    const bodyBytes = first.chunks.reduce((sum, c) => sum + c.length, 0);
+    expect(bodyBytes).toBeLessThanOrEqual(1_048_576);
+    await h.runUntil(() => [...h!.server.streams.keys()].length === 6);
+    for (const name of ["a", "b", "c", "d", "e", "f"]) expect(h.server.streams.get(key("host", `w-${name}`))!.toString("utf8")).toBe(big(1));
+    // 要求と要求の間は、いつも 2 秒以上空ける
+    for (let i = 1; i < h.times.length; i += 1) expect(h.times[i]! - h.times[i - 1]!).toBeGreaterThanOrEqual(2_000);
+  });
+
+  it("変化が無ければ、60 秒ごとのハートビートのほかは送らない", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    await addSession(h, "w-org", { content: jsonlLine(1) });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    const before = h.server.paths.length;
+    await h.runFor(300_000);
+    const added = h.server.paths.slice(before);
+    expect(added.length).toBeGreaterThanOrEqual(4);
+    expect(added.every((path) => path.endsWith("/heartbeats/create"))).toBe(true);
+    expect(chunkCount(h)).toBe(1);
+  });
+
+  it("送っていないバイト列がある間は、ハートビートを 70 秒まで後に回し、先にチャンクを送る", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    await addSession(h, "w-org", { content: jsonlLine(1) });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    const heartbeatsBefore = heartbeatCount(h);
+    const startedAt = h.clock.now();
+    await h.runFor(30_000);
+    await appendFile(transcript(h, "w-org"), jsonlLine(2));
+    await h.runUntil(() => chunkCount(h!) >= 2);
+    // 追記した分は、間隔の 60 秒で来る回に送られ、その前にハートビートを割り込ませない
+    const chunkIndex = h.server.paths.findIndex((_, i) => i > 0 && h!.times[i]! >= startedAt + 30_000 && h!.server.paths[i]!.endsWith("/local_messages/create"));
+    const heartbeatsBetween = h.server.paths.slice(0, chunkIndex).filter((p) => p.endsWith("/heartbeats/create")).length;
+    expect(heartbeatsBetween).toBe(heartbeatsBefore);
+  });
+
+  it("セッションファイルが無いとき no_organizer を送り、あとから現れると、60 秒を待たずに次の要求をハートビートにする", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    h.start();
+    await h.runUntil(() => heartbeatCount(h!) >= 1);
+    expect(h.server.heartbeats[0]).toMatchObject({ sessions: [], no_organizer: true });
+    const first = h.clock.now();
+    await addSession(h, "w-org", { content: jsonlLine(1) });
+    await h.runUntil(() => heartbeatCount(h!) >= 2);
+    expect(h.clock.now() - first).toBeLessThan(60_000);
+    expect(h.server.heartbeats[1]).toMatchObject({ no_organizer: false });
+    expect(h.server.heartbeats[1]!.sessions.map((s) => s.session_id)).toEqual(["w-org"]);
+  });
+
+  it("改行の無い末尾を送らず、完成した行になってから送る", async () => {
+    h = await createHarness();
+    await addSession(h, "w-org", { content: jsonlLine(1) + '{"partial":' });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    expect(h.server.streams.get(key("host", "w-org"))!.toString("utf8")).toBe(jsonlLine(1));
+    await h.runFor(30_000);
+    expect(chunkCount(h)).toBe(1);
+    await appendFile(transcript(h, "w-org"), '1}\n');
+    await h.runUntil(() => chunkCount(h!) >= 2);
+    expect(h.server.streams.get(key("host", "w-org"))!.toString("utf8")).toBe(jsonlLine(1) + '{"partial":1}\n');
+  });
+
+  it("256 KB を超える 1 行は、256 KB ずつにバイトで切って送り、つなぐと元の行と同じ", async () => {
+    h = await createHarness();
+    const line = "x".repeat(262_144 * 2 + 50) + "\n";
+    await addSession(h, "w-org", { content: line });
+    h.start();
+    await h.runUntil(() => (h!.server.streams.get(key("host", "w-org"))?.length ?? 0) === line.length);
+    expect(h.server.streams.get(key("host", "w-org"))!.toString("utf8")).toBe(line);
+    const lengths = h.server.chunkRequests.flatMap((r) => r.chunks.map((c) => c.length));
+    expect(lengths).toEqual([262_144, 262_144, 51]);
+  });
+});
+
+describe("runCommand: 開かないもの", () => {
+  it("範囲の外・.. を含むパス・シンボリックリンク・.jsonl でないパスを開かず、rejected_sessions に数える", async () => {
+    h = await createHarness();
+    await writeFile(join(h.root, "outside.jsonl"), jsonlLine(1));
+    await writeFile(join(h.fake.projects, "-work-app", "notes.txt"), jsonlLine(1));
+    await symlink(join(h.root, "outside.jsonl"), transcript(h, "ln"));
+    await addSession(h, "w-out", { transcriptPath: join(h.root, "outside.jsonl") });
+    await addSession(h, "w-dots", { transcriptPath: `${h.fake.projects}/-work-app/../-work-app/x.jsonl` });
+    await addSession(h, "w-link", { transcriptPath: transcript(h, "ln") });
+    await addSession(h, "w-txt", { transcriptPath: join(h.fake.projects, "-work-app", "notes.txt") });
+    await addSession(h, "w-ok", { content: jsonlLine(9) });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    expect(h.server.chunkRequests[0]!.chunks.map((c) => c.session_id)).toEqual(["w-ok"]);
+    expect([...h.server.streams.keys()]).toEqual([key("host", "w-ok")]);
+    const heartbeat = h.server.heartbeats[0]!;
+    expect(heartbeat.rejected_sessions).toBe(4);
+    expect(heartbeat.sessions.map((s) => s.session_id)).toEqual(["w-ok"]);
+    // 理由の種類とラッパーの ID だけをログに出し、パスと会話の中身を出さない
+    const logged = h.io.err.join("\n");
+    expect(logged).toContain("outside_projects");
+    expect(logged).not.toContain(h.root);
+  });
+
+  it("許す設定のディレクトリでない config_dir のセッションを読まない", async () => {
+    h = await createHarness();
+    const outside = join(h.root, "other-claude");
+    await mkdir(join(outside, "projects", "p"), { recursive: true });
+    await writeFile(join(outside, "projects", "p", "x.jsonl"), jsonlLine(1));
+    await addSession(h, "w-bad", { transcriptPath: join(outside, "projects", "p", "x.jsonl"), configDir: outside });
+    h.start();
+    await h.runUntil(() => heartbeatCount(h!) >= 1);
+    await h.runFor(10_000);
+    expect(chunkCount(h)).toBe(0);
+    expect(h.server.heartbeats[0]!.rejected_sessions).toBe(1);
+    expect(h.io.err.join("\n")).toContain("config_dir_not_allowed");
+  });
+
+  it("relay: false のセッションの会話ログと status のファイルを開かず、ハートビートにも載せない", async () => {
+    h = await createHarness();
+    await addSession(h, "w-quiet", { content: jsonlLine(1), relay: false });
+    await writeStatusFile(h.fake.relay, "w-quiet", sampleStatus());
+    await addSession(h, "w-loud", { content: jsonlLine(2), role: "conductor" });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    expect([...h.server.streams.keys()]).toEqual([key("host", "w-loud")]);
+    expect(h.server.heartbeats[0]!.sessions.map((s) => s.session_id)).toEqual(["w-loud"]);
+    expect(h.server.chunkRequests.flatMap((r) => r.statuses ?? [])).toEqual([]);
+    expect(h.server.heartbeats.flatMap((r) => r.statuses ?? [])).toEqual([]);
+  });
+
+  it("共有ディレクトリと会話ログに書かない", async () => {
+    h = await createHarness();
+    const path = await addSession(h, "w-org", { content: jsonlLine(1) + jsonlLine(2) });
+    await writeStatusFile(h.fake.relay, "w-org", sampleStatus());
+    const snapshot = async (): Promise<string> => {
+      const files = [path, ...(await readdir(join(h!.fake.relay, "sessions"))).map((n) => join(h!.fake.relay, "sessions", n))];
+      const parts: string[] = [];
+      for (const file of files.sort()) {
+        const info = await stat(file);
+        parts.push(`${file}:${info.size}:${info.mtimeMs}:${sha(await readFile(file))}`);
+      }
+      return parts.join("\n") + `\nentries:${(await readdir(h!.fake.relay)).join(",")}`;
+    };
+    const before = await snapshot();
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    await h.runFor(120_000);
+    expect(await snapshot()).toBe(before);
+  });
+});
+
+describe("runCommand: 位置の食い違い", () => {
+  it("ファイルが消えるか短くなったら「欠落範囲」のマーカーを送り、世代を進めた ID で 0 から送る", async () => {
+    h = await createHarness();
+    const original = jsonlLine(1, 100) + jsonlLine(2, 100);
+    const path = await addSession(h, "w-org", { content: original });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    const firstId = h.server.chunkRequests[0]!.chunks[0]!.file_id;
+    expect(firstId).toMatch(/-0$/);
+    // 短くなる
+    const shorter = jsonlLine(9);
+    await writeFile(path, shorter);
+    await h.runUntil(() => chunkCount(h!) >= 2);
+    const marker = h.server.chunkRequests[1]!.chunks[0]!;
+    expect(marker).toMatchObject({ gap: true, gap_reason: "missing", file_id: firstId, offset: Buffer.byteLength(original), sha256: "" });
+    expect(marker.length).toBeGreaterThanOrEqual(1);
+    await h.runUntil(() => chunkCount(h!) >= 3);
+    const next = h.server.chunkRequests[2]!.chunks[0]!;
+    expect(next.file_id).toMatch(/-1$/);
+    expect(next.file_id.split("-")[0]).toBe(firstId.split("-")[0]);
+    expect(next).toMatchObject({ offset: 0, sha256: sha(shorter) });
+  });
+
+  it("置き換わった会話ログが送信済みの位置より 256 KB 以上大きいときは、欠落範囲のマーカーを 256 KB ずつに分けて送る", async () => {
+    h = await createHarness();
+    const original = jsonlLine(1);
+    const path = await addSession(h, "w-org", { content: original });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    const firstId = h.server.chunkRequests[0]!.chunks[0]!.file_id;
+    // 別のファイル（inode が違う）に置き換わり、大きさが 256 KB を超えて増えた
+    const replaced = jsonlLine(2, 50_000).repeat(3);
+    await replaceFile(path, replaced);
+    await h.runUntil(() => h!.server.chunkRequests.some((r) => r.chunks.some((c) => c.file_id !== firstId)));
+    expect(h.server.invalid).toBe(0);
+    const markers = h.server.chunkRequests.flatMap((r) => r.chunks).filter((c) => "gap" in c);
+    expect(markers.length).toBeGreaterThanOrEqual(2);
+    for (const marker of markers) expect(marker.length).toBeLessThanOrEqual(262_144);
+    expect(markers[0]!.offset).toBe(Buffer.byteLength(original));
+    expect(markers.reduce((sum, m) => sum + m.length, 0)).toBe(Buffer.byteLength(replaced) - Buffer.byteLength(original));
+    const next = h.server.chunkRequests.flatMap((r) => r.chunks).find((c) => c.file_id !== firstId)!;
+    expect(next.file_id).toMatch(/-1$/);
+    expect(next.offset).toBe(0);
+  });
+
+  it("ファイルが消えたら「欠落範囲」のマーカーを送り、現れたら世代を進めた ID で 0 から送る", async () => {
+    h = await createHarness();
+    const path = await addSession(h, "w-org", { content: jsonlLine(1) });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    await rename(path, `${path}.moved`);
+    await h.runUntil(() => chunkCount(h!) >= 2);
+    expect(h.server.chunkRequests[1]!.chunks[0]).toMatchObject({ gap: true, gap_reason: "missing" });
+    await writeFile(path, jsonlLine(5));
+    await h.runUntil(() => chunkCount(h!) >= 3);
+    expect(h.server.chunkRequests[2]!.chunks[0]).toMatchObject({ offset: 0 });
+    expect(h.server.chunkRequests[2]!.chunks[0]!.file_id).toMatch(/-1$/);
+  });
+
+  it("log_changed で世代を進めて 0 から送り直す", async () => {
+    let first = true;
+    h = await createHarness({
+      server: {
+        outcome: (chunk) => {
+          if (first && chunk.offset > 0) {
+            first = false;
+            return { result: "log_changed", expected_offset: 0 };
+          }
+          return undefined;
+        },
+      },
+    });
+    const path = await addSession(h, "w-org", { content: jsonlLine(1) });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    await appendFile(path, jsonlLine(2));
+    await h.runUntil(() => chunkCount(h!) >= 3);
+    const changed = h.server.chunkRequests[1]!.chunks[0]!;
+    const resent = h.server.chunkRequests[2]!.chunks[0]!;
+    expect(changed.file_id).toMatch(/-0$/);
+    expect(resent).toMatchObject({ offset: 0 });
+    expect(resent.file_id).toMatch(/-1$/);
+    expect(h.server.streams.get(key("host", "w-org"))!.toString("utf8")).toBe(jsonlLine(1) + jsonlLine(1) + jsonlLine(2));
+  });
+
+  it("offset_gap で、応答の位置から読み直す", async () => {
+    let triggered = false;
+    h = await createHarness({
+      server: {
+        outcome: (chunk) => {
+          if (!triggered && chunk.offset > 0) {
+            triggered = true;
+            return { result: "offset_gap", expected_offset: 5 };
+          }
+          return undefined;
+        },
+      },
+    });
+    const path = await addSession(h, "w-org", { content: jsonlLine(1) });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    await appendFile(path, jsonlLine(2));
+    await h.runUntil(() => chunkCount(h!) >= 3);
+    const reread = h.server.chunkRequests[2]!.chunks[0]!;
+    expect(reread.offset).toBe(5);
+    const content = Buffer.from(jsonlLine(1) + jsonlLine(2));
+    expect(reread.prev_tail_sha256).toBe(sha(content.subarray(0, 5)));
+    expect(reread.sha256).toBe(sha(content.subarray(5)));
+  });
+
+  it("deferred のチャンクは進めず、次の要求で同じチャンクを先に送る", async () => {
+    let deferOnce = true;
+    h = await createHarness({
+      server: {
+        outcome: (chunk) => {
+          if (deferOnce && chunk.session_id === "w-b") {
+            deferOnce = false;
+            return { result: "deferred" };
+          }
+          return undefined;
+        },
+      },
+    });
+    await addSession(h, "w-a", { content: jsonlLine(1) });
+    await addSession(h, "w-b", { content: jsonlLine(2) });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 2);
+    expect(h.server.chunkRequests[0]!.chunks.map((c) => c.session_id).sort()).toEqual(["w-a", "w-b"]);
+    expect(h.server.chunkRequests[1]!.chunks.map((c) => c.session_id)).toEqual(["w-b"]);
+    expect(h.server.chunkRequests[1]!.chunks[0]).toMatchObject({ offset: 0 });
+  });
+
+  it("再起動しても、送信済みのオフセットから続きだけを送る", async () => {
+    h = await createHarness();
+    const path = await addSession(h, "w-org", { content: jsonlLine(1) });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    await h.stop();
+    await appendFile(path, jsonlLine(2));
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 2);
+    expect(h.server.chunkRequests[1]!.chunks[0]).toMatchObject({ offset: Buffer.byteLength(jsonlLine(1)) });
+    expect(h.server.streams.get(key("host", "w-org"))!.toString("utf8")).toBe(jsonlLine(1) + jsonlLine(2));
+    expect((await readRunState(h.dir)).transcripts).toHaveLength(1);
+  });
+});
+
+describe("runCommand: 終わった会話・切り替えた会話ログの残り", () => {
+  it("セッションファイルが消えても、それまでに会話ログへ書かれた分を送り切る", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const path = await addSession(h, "w-org", { content: jsonlLine(1) });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    // 60 秒の間隔の間に最後の応答を書いて、ラッパーが終わる（セッションファイルを消す）
+    await appendFile(path, jsonlLine(2, 30));
+    await rm(join(h.fake.relay, "sessions", "w-org.json"));
+    await h.runUntil(() => h!.server.streams.get(key("host", "w-org"))?.toString("utf8") === jsonlLine(1) + jsonlLine(2, 30));
+    expect(h.server.invalid).toBe(0);
+  });
+
+  it("セッションファイルが別の会話ログを指しても、前の会話ログの残りを先に送り切ってから、新しい会話ログを送る", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const first = await addSession(h, "w-org", { content: jsonlLine(1) });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    await appendFile(first, jsonlLine(2));
+    await addSession(h, "w-org", { content: "別の会話の行\n", transcriptPath: transcript(h, "s2") });
+    const expected = jsonlLine(1) + jsonlLine(2) + "別の会話の行\n";
+    await h.runUntil(() => h!.server.streams.get(key("host", "w-org"))?.toString("utf8") === expected);
+    expect(h.server.invalid).toBe(0);
+  });
+
+  it("別のラッパーで同じ会話ログを再開すると、前のラッパーの送信済みの位置を使わず、新しいラッパーへ 0 から送る", async () => {
+    h = await createHarness();
+    const content = jsonlLine(1) + jsonlLine(2);
+    const path = await addSession(h, "w-a", { content });
+    h.start();
+    await h.runUntil(() => h!.server.streams.get(key("host", "w-a"))?.toString("utf8") === content);
+    await rm(join(h.fake.relay, "sessions", "w-a.json"));
+    await addSession(h, "w-b", { transcriptPath: path });
+    await h.runUntil(() => h!.server.streams.get(key("host", "w-b"))?.toString("utf8") === content);
+    const first = h.server.chunkRequests.flatMap((r) => r.chunks).find((c) => c.session_id === "w-b")!;
+    expect(first).toMatchObject({ offset: 0, prev_tail_sha256: "" });
+    const records = (await readRunState(h.dir)).transcripts ?? [];
+    expect(records.map((r) => r.session_id).sort()).toEqual(["w-a", "w-b"]);
+  });
+
+  it("送っていない分を残して終わった会話ログを、別のラッパーが --no-relay で再開すると、前のラッパーの残りとしても送らない", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const path = await addSession(h, "w-a", { content: jsonlLine(1) });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    // 60 秒の間隔の間に、ラッパー A が追記して終わり、ラッパー B が同じ会話ログを --no-relay で再開して追記する
+    await appendFile(path, jsonlLine(2));
+    await rm(join(h.fake.relay, "sessions", "w-a.json"));
+    await addSession(h, "w-b", { transcriptPath: path, relay: false });
+    await appendFile(path, jsonlLine(3, 40));
+    await h.runFor(180_000);
+    expect(h.server.streams.get(key("host", "w-a"))!.toString("utf8")).toBe(jsonlLine(1));
+    expect([...h.server.streams.keys()]).toEqual([key("host", "w-a")]);
+    expect(h.server.invalid).toBe(0);
+  });
+
+  it("--no-relay の再開が、projects がリンクの別アカウントのパス（同じ実ファイルの別表記）でも、前のラッパーの残りとして送らない", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const path = await addSession(h, "w-a", { content: jsonlLine(1) });
+    const a1 = await makeAccount(h.fake, "a1", true);
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    // ラッパー A は ~/.claude/projects のパスから送っていた。ラッパー B は、そこへのリンクを通した別アカウントのパスで --no-relay で再開する
+    await appendFile(path, jsonlLine(2));
+    await rm(join(h.fake.relay, "sessions", "w-a.json"));
+    await writeSessionFile(h.fake.relay, { id: "w-b", transcriptPath: join(a1, "projects", "-work-app", "w-a.jsonl"), configDir: a1, relay: false });
+    await appendFile(path, jsonlLine(3, 40));
+    await h.runFor(180_000);
+    expect(h.server.streams.get(key("host", "w-a"))!.toString("utf8")).toBe(jsonlLine(1));
+    expect([...h.server.streams.keys()]).toEqual([key("host", "w-a")]);
+    expect(h.server.invalid).toBe(0);
+  });
+
+  it("終わった会話ログは、終わったのを見つけたときの大きさまでを送り、その後に書き足された分を送らない", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const path = await addSession(h, "w-a", { content: jsonlLine(1) });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    await appendFile(path, jsonlLine(2));
+    await rm(join(h.fake.relay, "sessions", "w-a.json"));
+    await h.runUntil(() => h!.server.streams.get(key("host", "w-a"))?.toString("utf8") === jsonlLine(1) + jsonlLine(2));
+    // 送り切った後に、セッションファイルの無い会話ログへ書き足しても送らない
+    await appendFile(path, jsonlLine(3));
+    await h.runFor(180_000);
+    expect(h.server.streams.get(key("host", "w-a"))!.toString("utf8")).toBe(jsonlLine(1) + jsonlLine(2));
+  });
+});
+
+describe("runCommand: status", () => {
+  it("status のファイルを書き換えると、次の回の要求の statuses にその値がそのまま載り、変えなければ載らない", async () => {
+    h = await createHarness();
+    await addSession(h, "w-org", { content: jsonlLine(1) });
+    const first = sampleStatus();
+    await writeStatusFile(h.fake.relay, "w-org", first);
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    // 最初のハートビートと会話ログの要求のどちらにも載りうるので、2 つを合わせて数える
+    const allStatuses = (): { container_id: string; session_id: string; status: unknown }[] => [
+      ...h!.server.heartbeats.flatMap((r) => r.statuses ?? []),
+      ...h!.server.chunkRequests.flatMap((r) => r.statuses ?? []),
+    ];
+    expect(allStatuses()).toHaveLength(1);
+    expect(allStatuses()[0]).toMatchObject({ container_id: "host", session_id: "w-org", status: first });
+    await h.runFor(30_000);
+    expect(allStatuses()).toHaveLength(1);
+    // 書き換える（会話ログのバイト列は変わらない）→ chunks が空で statuses だけの要求になる
+    const second = sampleStatus({ updated_at: "2026-12-10T01:09:00Z", cost_usd: 2.5 });
+    await writeStatusFile(h.fake.relay, "w-org", second);
+    await h.runUntil(() => allStatuses().length >= 2);
+    expect(allStatuses()[1]).toMatchObject({ status: second });
+    // 会話ログのバイト列が無く status だけが変わった回は、chunks が空の要求になる（60 秒のハートビートを待たない）
+    const statusOnly = h.server.chunkRequests.find((r) => (r.statuses ?? []).length > 0 && r.chunks.length === 0);
+    expect(statusOnly).toBeDefined();
+  });
+
+  it("形の違う status・大きすぎる status は送らず、会話ログは送る", async () => {
+    h = await createHarness();
+    await addSession(h, "w-org", { content: jsonlLine(1) });
+    await writeStatusFile(h.fake.relay, "w-org", "{ broken");
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    expect(h.server.chunkRequests[0]!.statuses ?? []).toEqual([]);
+    expect(h.io.err.join("\n")).toContain("status_invalid");
+    await writeStatusFile(h.fake.relay, "w-org", { schema: 2 });
+    await h.runFor(10_000);
+    expect(h.server.invalid).toBe(0);
+  });
+});
+
+describe("runCommand: アカウントの切り替え", () => {
+  it("projects が ~/.claude/projects へのリンクなら、config_dir と transcript_path を書き直しても、同じ会話ログの ID のまま続きから送る", async () => {
+    h = await createHarness();
+    const a1 = await makeAccount(h.fake, "a1", true);
+    const a2 = await makeAccount(h.fake, "a2", true);
+    const real = transcript(h, "s1");
+    await writeFile(real, jsonlLine(1));
+    await writeSessionFile(h.fake.relay, { id: "w-org", transcriptPath: join(a1, "projects", "-work-app", "s1.jsonl"), configDir: a1 });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    const firstId = h.server.chunkRequests[0]!.chunks[0]!.file_id;
+    await appendFile(real, jsonlLine(2));
+    await writeSessionFile(h.fake.relay, { id: "w-org", transcriptPath: join(a2, "projects", "-work-app", "s1.jsonl"), configDir: a2 });
+    await h.runUntil(() => chunkCount(h!) >= 2);
+    const next = h.server.chunkRequests[1]!.chunks[0]!;
+    expect(next.file_id).toBe(firstId);
+    expect(next.offset).toBe(Buffer.byteLength(jsonlLine(1)));
+    expect(h.server.streams.get(key("host", "w-org"))!.toString("utf8")).toBe(jsonlLine(1) + jsonlLine(2));
+  });
+
+  it("アカウントだけの実のディレクトリへ会話を写して行を足したときは、前の会話ログの ID と送信済みのオフセットを引き継いで続きだけを送る", async () => {
+    h = await createHarness();
+    const a1 = await makeAccount(h.fake, "a1", true);
+    const a2 = await makeAccount(h.fake, "a2", false);
+    const original = jsonlLine(1, 3000) + jsonlLine(2, 3000);
+    await writeFile(transcript(h, "s1"), original);
+    await writeSessionFile(h.fake.relay, { id: "w-org", transcriptPath: join(a1, "projects", "-work-app", "s1.jsonl"), configDir: a1 });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    const firstId = h.server.chunkRequests[0]!.chunks[0]!.file_id;
+    // 元のバイト列を変えずに写して、行を足す
+    const copied = join(a2, "projects", "-work-app", "s1.jsonl");
+    await writeFile(copied, original + jsonlLine(3));
+    await writeSessionFile(h.fake.relay, { id: "w-org", transcriptPath: copied, configDir: a2 });
+    await h.runUntil(() => chunkCount(h!) >= 2);
+    const next = h.server.chunkRequests[1]!.chunks[0]!;
+    expect(next.file_id).toBe(firstId);
+    expect(next.offset).toBe(Buffer.byteLength(original));
+    // 偽のサーバーで受けたバイト列をつなぐと、1 本の会話として、元の行が重ならず欠けずに並ぶ
+    expect(h.server.streams.get(key("host", "w-org"))!.toString("utf8")).toBe(original + jsonlLine(3));
+  });
+
+  it("写した直後で行がまだ足されていないとき（大きさが送信済みのオフセットと同じ）は、何も送らず、あとの追記を続きから送る", async () => {
+    h = await createHarness();
+    const a1 = await makeAccount(h.fake, "a1", true);
+    const a2 = await makeAccount(h.fake, "a2", false);
+    const original = jsonlLine(1, 3000);
+    await writeFile(transcript(h, "s1"), original);
+    await writeSessionFile(h.fake.relay, { id: "w-org", transcriptPath: join(a1, "projects", "-work-app", "s1.jsonl"), configDir: a1 });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    const copied = join(a2, "projects", "-work-app", "s1.jsonl");
+    await writeFile(copied, original);
+    await writeSessionFile(h.fake.relay, { id: "w-org", transcriptPath: copied, configDir: a2 });
+    await h.runFor(10_000);
+    expect(chunkCount(h)).toBe(1);
+    await appendFile(copied, jsonlLine(2));
+    await h.runUntil(() => chunkCount(h!) >= 2);
+    expect(h.server.chunkRequests[1]!.chunks[0]!.offset).toBe(Buffer.byteLength(original));
+    expect(h.server.streams.get(key("host", "w-org"))!.toString("utf8")).toBe(original + jsonlLine(2));
+  });
+
+  it("頭の違うファイルへ切り替えたときは、新しい会話ログの ID で 0 から送る", async () => {
+    h = await createHarness();
+    const a1 = await makeAccount(h.fake, "a1", true);
+    const a2 = await makeAccount(h.fake, "a2", false);
+    await writeFile(transcript(h, "s1"), jsonlLine(1, 3000));
+    await writeSessionFile(h.fake.relay, { id: "w-org", transcriptPath: join(a1, "projects", "-work-app", "s1.jsonl"), configDir: a1 });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    const firstId = h.server.chunkRequests[0]!.chunks[0]!.file_id;
+    const other = join(a2, "projects", "-work-app", "s2.jsonl");
+    // 前の会話ログの直前の 4 KB と合わない頭（会話の中身が違う）
+    await writeFile(other, "別の会話の行\n".repeat(900));
+    await writeSessionFile(h.fake.relay, { id: "w-org", transcriptPath: other, configDir: a2 });
+    await h.runUntil(() => chunkCount(h!) >= 2);
+    const next = h.server.chunkRequests[1]!.chunks[0]!;
+    expect(next.file_id).not.toBe(firstId);
+    expect(next.file_id).toMatch(/-0$/);
+    expect(next.offset).toBe(0);
+  });
+});
+
+describe("runCommand: 版と上限", () => {
+  it("426 を受けると、それ以上送らずに終了コード 4 で止まり、outdated.json に最小の版が入る。新しい版で起動すると消して送る", async () => {
+    let reject = true;
+    h = await createHarness({
+      server: { respondWith: () => (reject ? { status: 426, body: { type: "about:blank", status: 426, reason: "runtime_outdated", min_version: "9.9.9" } } : undefined) },
+    });
+    await addSession(h, "w-org", { content: jsonlLine(1) });
+    h.start();
+    expect(await h.finished()).toBe(4);
+    const outdated = JSON.parse(await readFile(join(h.dir, OUTDATED_FILE), "utf8")) as Record<string, unknown>;
+    expect(outdated["min_version"]).toBe("9.9.9");
+    expect(chunkCount(h)).toBe(0);
+    // 古い版のままで起動し直すと、何も送らずに終了コード 0 で終わる
+    const paths = h.server.paths.length;
+    h.start();
+    expect(await h.finished()).toBe(0);
+    expect(h.server.paths.length).toBe(paths);
+    // 新しい版で起動すると outdated.json を消して送る
+    reject = false;
+    h.start({ version: "9.9.9" });
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    await expect(stat(join(h.dir, OUTDATED_FILE))).rejects.toThrow();
+  });
+
+  it("429 storage_limit と Retry-After: 30 を受けると、30 秒の間チャンクを送らず、ハートビートは送る。30 秒の後に同じ位置から送る", async () => {
+    let limited = true;
+    h = await createHarness({
+      server: { respondWith: (kind) => (kind === "chunks" && limited ? { status: 429, headers: { "Retry-After": "30" }, body: { type: "about:blank", status: 429, reason: "storage_limit" } } : undefined) },
+    });
+    await addSession(h, "w-org", { content: jsonlLine(1) });
+    h.start();
+    await h.runUntil(() => h!.server.paths.filter((p) => p.endsWith("/local_messages/create")).length >= 1);
+    const limitedAt = h.clock.now();
+    limited = false;
+    const chunkPaths = (): number => h!.server.paths.filter((p) => p.endsWith("/local_messages/create")).length;
+    const seen = chunkPaths();
+    await h.runFor(29_000);
+    expect(chunkPaths()).toBe(seen);
+    expect(h.server.streams.size).toBe(0);
+    await h.runUntil(() => h!.server.streams.size === 1);
+    expect(h.clock.now() - limitedAt).toBeGreaterThanOrEqual(30_000);
+    // 送信済みのオフセットは進んでいなかったので、同じ位置（0）から送る
+    expect(h.server.chunkRequests[0]!.chunks[0]).toMatchObject({ offset: 0 });
+    expect(h.server.streams.get(key("host", "w-org"))!.toString("utf8")).toBe(jsonlLine(1));
+  });
+
+  it("429 request_limit の間は、ハートビートも送らない", async () => {
+    let limited = true;
+    h = await createHarness({
+      server: { respondWith: (kind) => (kind === "heartbeat" && limited ? { status: 429, headers: { "Retry-After": "120" }, body: { type: "about:blank", status: 429, reason: "request_limit" } } : undefined) },
+    });
+    h.start();
+    await h.runUntil(() => h!.server.paths.length >= 1);
+    limited = false;
+    const start = h.clock.now();
+    await h.runFor(119_000);
+    expect(h.server.paths).toHaveLength(1);
+    await h.runUntil(() => h!.server.paths.length >= 2);
+    expect(h.clock.now() - start).toBeGreaterThanOrEqual(119_000);
+  });
+
+  it("登録し直しが要る印があれば、何も送らずに終了コード 0 で終わる", async () => {
+    h = await createHarness();
+    await writeFile(join(h.dir, REREGISTER_FLAG_FILE), "x");
+    h.start();
+    expect(await h.finished()).toBe(0);
+    expect(h.server.paths).toHaveLength(0);
+  });
+
+  it("別の run が動いていれば終了コード 1", async () => {
+    h = await createHarness();
+    h.start();
+    await h.runUntil(() => heartbeatCount(h!) >= 1);
+    const second = (await import("../src/run.ts")).runCommand(h.dir, h.io.io, { version: "0.1.0", nowMs: h.clock.now, sleep: h.clock.sleep });
+    expect(await second).toBe(1);
+  });
+
+  it("401 の machine_deleted で終了コード 3 で止まる", async () => {
+    h = await createHarness({ server: { respondWith: () => ({ status: 401, body: { type: "about:blank", status: 401, reason: "machine_deleted" } }) } });
+    h.start();
+    expect(await h.finished()).toBe(3);
+  });
+
+  it("送らない設定（register で続けないを選んだ）なら、会話ログを送らず、ハートビートの sessions も空", async () => {
+    h = await createHarness({ state: { send_declined: true } });
+    await addSession(h, "w-org", { content: jsonlLine(1) });
+    h.start();
+    await h.runUntil(() => heartbeatCount(h!) >= 2);
+    expect(chunkCount(h)).toBe(0);
+    expect(h.server.heartbeats.every((beat) => beat.sessions.length === 0)).toBe(true);
+  });
+
+  it("送る時刻のファイルが無いときは、最初の要求の前に 600 秒待つ", async () => {
+    h = await createHarness({ sendAt: "missing" });
+    h.start();
+    await h.runFor(599_000);
+    expect(h.server.paths).toHaveLength(0);
+    await h.runUntil(() => h!.server.paths.length >= 1);
+    expect(h.clock.now() - (await import("./fixtures/run-harness.ts")).START_MS).toBeGreaterThanOrEqual(600_000);
+  });
+});
+
+describe("runCommand: WebSocket と wake", () => {
+  it("wake を受けると、60 秒の間隔を待たずに、前の要求から 2 秒の後に送る", async () => {
+    ws = await startSocketServer();
+    h = await createHarness({ server: { interval: 60, socketUrl: ws.url } });
+    const path = await addSession(h, "w-org", { content: jsonlLine(1) });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1 && ws!.open() === 1);
+    await appendFile(path, jsonlLine(2));
+    const at = h.clock.now();
+    ws.send({ type: "wake" });
+    await h.runUntil(() => chunkCount(h!) >= 2);
+    expect(h.clock.now() - at).toBeLessThan(5_000);
+    expect(h.server.streams.get(key("host", "w-org"))!.toString("utf8")).toBe(jsonlLine(1) + jsonlLine(2));
+  });
+
+  it("wake の後に送るものが無ければ、ハートビートを送る（応答で 2 秒の間隔を受けるため）", async () => {
+    ws = await startSocketServer();
+    h = await createHarness({ server: { interval: 60, socketUrl: ws.url } });
+    h.start();
+    await h.runUntil(() => heartbeatCount(h!) >= 1 && ws!.open() === 1);
+    await h.runFor(10_000);
+    const beats = heartbeatCount(h);
+    ws.send({ type: "wake" });
+    await h.runUntil(() => heartbeatCount(h!) > beats);
+    expect(h.clock.now() - START_MS_OF(h)).toBeLessThan(60_000);
+  });
+
+  it("$connect も、ほかの要求と同じ列に並べて 2 秒以上空け、送る時刻のファイルに入れる", async () => {
+    ws = await startSocketServer();
+    h = await createHarness({ server: { interval: 2, socketUrl: ws.url } });
+    await addSession(h, "w-org", { content: jsonlLine(1) });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1 && ws!.connects.length >= 1);
+    await h.runFor(20_000);
+    const times = (await readSendTimes(h.dir)) ?? [];
+    expect(times.length).toBe(h.server.paths.length + ws.connects.length);
+    for (let i = 1; i < times.length; i += 1) expect(times[i]! - times[i - 1]!).toBeGreaterThanOrEqual(2_000);
+  });
+
+  it("WebSocket が切れている間は、間隔を 15 秒までにする", async () => {
+    ws = await startSocketServer();
+    ws.rejectWith(503);
+    h = await createHarness({ server: { interval: 60, socketUrl: ws.url } });
+    const path = await addSession(h, "w-org", { content: jsonlLine(1) });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    await appendFile(path, jsonlLine(2));
+    const at = h.clock.now();
+    await h.runUntil(() => chunkCount(h!) >= 2);
+    expect(h.clock.now() - at).toBeLessThanOrEqual(17_000);
+    expect(ws.connects.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("切れたら待ってつなぎ直し、つなぎ直した後の wake でも起きる", async () => {
+    ws = await startSocketServer();
+    h = await createHarness({ server: { interval: 60, socketUrl: ws.url } });
+    const path = await addSession(h, "w-org", { content: jsonlLine(1) });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1 && ws!.open() === 1);
+    ws.dropAll();
+    await h.runUntil(() => ws!.connects.length >= 2 && ws!.open() === 1);
+    await appendFile(path, jsonlLine(2));
+    ws.send({ type: "wake" });
+    await h.runUntil(() => chunkCount(h!) >= 2);
+    expect(h.server.streams.get(key("host", "w-org"))!.toString("utf8")).toBe(jsonlLine(1) + jsonlLine(2));
+  });
+
+  it("握手が 401 のときは、次の HTTP の応答で nonce を受けた後につなぎ直す", async () => {
+    ws = await startSocketServer();
+    ws.rejectWith(401);
+    h = await createHarness({ server: { interval: 60, socketUrl: ws.url } });
+    h.start();
+    await h.runUntil(() => ws!.connects.length >= 1);
+    await h.runFor(40_000);
+    expect(ws.connects).toHaveLength(1);
+    ws.rejectWith(undefined);
+    await h.runUntil(() => ws!.open() === 1);
+    expect(ws.connects.length).toBe(2);
+    expect(heartbeatCount(h)).toBeGreaterThanOrEqual(2);
+  });
+});
+
+function START_MS_OF(harness: Harness): number {
+  return harness.times[0] ?? 0;
+}
+
+void [mkdir, truncate, tailDigest, replaceFile];

@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { installCommand, uninstallCommand } from "./install.ts";
 import { initCommand } from "./keys.ts";
 import { registerCommand } from "./register.ts";
+import { runCommand } from "./run.ts";
 import { stateDir } from "./state.ts";
 import type { ExecResult, Io } from "./io.ts";
 
@@ -19,6 +20,7 @@ export const ND_RUNTIME_VERSION = typeof __ND_RUNTIME_VERSION__ === "string" ? _
 const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   init [--new-key [--force]]                 端末キーを OS の鍵の保管庫に作る
   register --api <URL> [--yes]               登録の token を標準入力で受け、最初のハートビートを送る
+  run                                        常駐して、手元の会話を画面へ送る（常駐サービスが打つ）
   install [--yes] [--config-dir <パス>]...   常駐サービスとして入れる（--config-dir は読む設定のディレクトリを足す）
   uninstall [--yes] [--purge]                常駐サービスを外す（--purge は状態ディレクトリも消す）
   --version                                  版を出す`;
@@ -76,6 +78,21 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
         return await registerCommand(stateDir(io.platform, io.env, io.home), { api: args.api, yes: args.yes === true }, io, {
           version: ND_RUNTIME_VERSION,
         });
+      }
+      case "run": {
+        const args = parseOrNull(rest, {}, io);
+        if (args === null) return EXIT_USAGE;
+        // SIGINT・SIGTERM で止まる（ロックを解き、WebSocket を閉じてから終わる）
+        const abort = new AbortController();
+        const stop = (): void => abort.abort();
+        process.once("SIGINT", stop);
+        process.once("SIGTERM", stop);
+        try {
+          return await runCommand(stateDir(io.platform, io.env, io.home), io, { version: ND_RUNTIME_VERSION, signal: abort.signal });
+        } finally {
+          process.off("SIGINT", stop);
+          process.off("SIGTERM", stop);
+        }
       }
       default:
         io.err(command === undefined ? "コマンドを指定してください" : `知らないコマンドです: ${command}`);
