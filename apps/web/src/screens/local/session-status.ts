@@ -1,4 +1,4 @@
-import type { LocalSessionStatus } from "@nd-factory/contracts/local-session-status";
+import { LOCAL_STATUS_STALE_SECONDS, type LocalSessionStatus } from "@nd-factory/contracts/local-session-status";
 
 // 手元の会話の status（会話ログの外の、モデル・使用率・料金など）の並べ方・しきい値・古さ（#399 の設計書の決定 22）。
 // R17 の見出しと R2 の行が同じ関数を使う。text は値だけで、単位と言葉は描く側（session-status-view.tsx）が言語に合わせて付ける
@@ -6,8 +6,7 @@ import type { LocalSessionStatus } from "@nd-factory/contracts/local-session-sta
 /** 使用率の注意と警告のしきい値（%） */
 const NOTE_FROM = 80;
 const WARN_FROM = 95;
-// 契約の LOCAL_STATUS_STALE_SECONDS と同じ値（読み込むと zod が画面に入るので写す。テストが契約の値で境界を確かめる）
-const STALE_MS = 5 * 60 * 1000;
+const STALE_MS = LOCAL_STATUS_STALE_SECONDS * 1000;
 
 export type StatusCell = {
   id: "model" | "effort" | "context" | "cost" | "limit_5h" | "limit_7d" | "updated" | "workspace" | "version" | "account";
