@@ -15,8 +15,7 @@ RULE_FILES=(tools/checks/gitleaks-default.toml .gitleaks.toml)
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 LEAK_SCAN="$SCRIPT_DIR/leak-scan.sh"
 
-# ステージした対象（同じ添字が 1 つのファイル）。bash 3.2 で動かすため連想配列と mapfile を使わない
-T_MODE=()
+# ステージした対象（同じ添字が 1 つのファイル。blob とパスの組）。bash 3.2 で動かすため連想配列と mapfile を使わない
 T_SHA=()
 T_PATH=()
 WORK_DIR=""
@@ -33,7 +32,6 @@ list_targets() {
   while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
     read -r _ mode _ sha _ <<<"${meta#:}"
     [[ "$mode" == 160000 ]] && continue
-    T_MODE+=("$mode")
     T_SHA+=("$sha")
     T_PATH+=("$path")
   done <"$raw"
@@ -41,17 +39,15 @@ list_targets() {
   return 0
 }
 
-# 対象を index の blob の中身のまま木へ書き出す（smudge のフィルタと改行の変換を通さない）。シンボリックリンクはリンクとして作る
+# 対象を index の blob の中身のまま木へ書き出す（smudge のフィルタと改行の変換を通さない）。
+# シンボリックリンク（mode 120000）も、Git が保存するリンク先の文字列を中身とする通常のファイルとして書き出す。
+# leak-scan.sh dir はシンボリックリンクを探す対象から外すので、リンクとして作るとリンク先の文字列の当たりを見逃す
 export_targets() {
   local tree="$1" i target
   for ((i = 0; i < ${#T_PATH[@]}; i++)); do
     target="$tree/${T_PATH[$i]}"
     mkdir -p "$(dirname "$target")" || return 1
-    if [[ "${T_MODE[$i]}" == 120000 ]]; then
-      ln -s "$(git cat-file blob "${T_SHA[$i]}")" "$target" || return 1
-    else
-      git cat-file blob "${T_SHA[$i]}" >"$target" || return 1
-    fi
+    git cat-file blob "${T_SHA[$i]}" >"$target" || return 1
   done
   return 0
 }

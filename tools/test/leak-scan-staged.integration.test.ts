@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ROOT, TIMEOUT, fakeAccount, fakeToken, fakeWord, git, initRepo, makeTree, writeBytes } from "./support/leak-scan.ts";
@@ -102,6 +102,37 @@ describe("ステージした内容に当たりがあれば commit を止める�
       const root = hookedRepo();
       const before = head(root);
       stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      expectCommitted(root, before, commit(root));
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "シンボリックリンクのリンク先の文字列に許可に無い 12 桁の数字があると、commit を作らずに止まり、値を出さない",
+    () => {
+      const root = hookedRepo();
+      const before = head(root);
+      const account = fakeAccount();
+      mkdirSync(join(root, "src"), { recursive: true });
+      symlinkSync(`../accounts/${account}/settings.ts`, join(root, "src", "link.ts"));
+      git(root, "add", "--", "src/link.ts");
+      const result = commit(root);
+      expectBlocked(root, before, result);
+      expect(result.output).toContain("nd-aws-account-id");
+      expect(result.output).toContain("src/link.ts");
+      expect(result.output).not.toContain(account);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "リンク先の文字列に当たりの無いシンボリックリンクは、commit が作られて 0 で終わる",
+    () => {
+      const root = hookedRepo();
+      const before = head(root);
+      mkdirSync(join(root, "src"), { recursive: true });
+      symlinkSync("../docs/readme.md", join(root, "src", "link.md"));
+      git(root, "add", "--", "src/link.md");
       expectCommitted(root, before, commit(root));
     },
     TIMEOUT,
