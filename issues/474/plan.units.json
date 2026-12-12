@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "issues": [474],
+  "tasks": [
+    {"id": "T1", "title": "ステージした内容に当たりがあれば commit を止める", "files": [".githooks/pre-commit", "tools/checks/staged-leak-scan.sh", "tools/test/leak-scan-staged.integration.test.ts"], "lines": 360, "criteria": ["474:1", "474:2", "474:7", "474:9", "474:12"], "after": []},
+    {"id": "T2", "title": "道具が足りない・探し終えられないときに止め、削除だけなら通す", "files": ["tools/checks/staged-leak-scan.sh", "tools/test/leak-scan-staged.integration.test.ts"], "lines": 280, "criteria": ["474:5", "474:6", "474:8"], "after": ["T1"]},
+    {"id": "T3", "title": "前から使っていた pre-commit をつないで両方の結果で止める", "files": [".githooks/pre-commit", "tools/test/leak-scan-staged.integration.test.ts"], "lines": 220, "criteria": ["474:11"], "after": ["T1"]},
+    {"id": "T4", "title": "npm ci でフックの設定を入れる", "files": ["tools/checks/src/hooks-path.ts", "package.json", "tools/test/hooks-path.test.ts", "tools/test/leak-scan-staged.integration.test.ts"], "lines": 420, "criteria": ["474:3", "474:10", "474:11"], "after": ["T1"]},
+    {"id": "T5", "title": "確定仕様と運用の手順に手元の検査を書く", "files": ["docs/specifications/leak-check.md", "docs/operations/ci-checks.md"], "lines": 90, "criteria": [], "after": ["T2", "T3", "T4"]}
+  ],
+  "units": [
+    {"name": "手元の検査の経路", "tasks": ["T1"], "after": []},
+    {"name": "止める条件", "tasks": ["T2"], "after": [{"unit": "手元の検査の経路", "reason": "本体の main と結合のテストを Task 1 が作る"}]},
+    {"name": "前からの pre-commit のつなぎ", "tasks": ["T3"], "after": [{"unit": "止める条件", "reason": "同じ結合のテストのファイルに足すので、止める条件の単位の後にする"}]},
+    {"name": "フックの設定", "tasks": ["T4"], "after": [{"unit": "前からの pre-commit のつなぎ", "reason": "同じ結合のテストのファイルに足し、設定を入れるのは検査の中身がそろった後にする"}]},
+    {"name": "文書", "tasks": ["T5"], "after": [{"unit": "フックの設定", "reason": "すべての振る舞いと出力の文言が決まった後に書く"}]}
+  ]
+}
