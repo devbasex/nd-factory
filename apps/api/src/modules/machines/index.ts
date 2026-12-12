@@ -1,10 +1,12 @@
 import type { OperationDef } from "@nd-factory/contracts/operation";
 import type { Target } from "@nd-factory/core/authorize";
 import type { Handler } from "@nd-factory/core/dispatch";
+import type { Logger } from "@nd-factory/core/log";
+import type { ConnectionApi } from "../local/wake.ts";
 import { type LocalLimits, localLimitsOf } from "./limits.ts";
 import { machineDownloadsListHandler, machinesCreateHandler, machinesDeleteHandler, machinesListHandler } from "./registry.ts";
 
-// 手元のマシンのモジュール（#399）。この入口は 4 つの操作のハンドラーの表を組む。エンドポイント machine の照合は Task 8 以降が足す
+// 手元のマシンのモジュール（#399）。この入口は 4 つの操作のハンドラーの表と、エンドポイント machine の要求の処理（createMachineHandler）を組む
 
 export type MachineDeps = {
   readonly limits: LocalLimits;
@@ -12,6 +14,9 @@ export type MachineDeps = {
   readonly downloads: { readonly url: string; readonly sha256: string } | null;
   // API の URL（登録のコマンドと配布物の値に載せる）。無ければ null
   readonly apiUrl: string | null;
+  // WebSocket の接続を切る要求の送り手と、そのログ。無ければ切らない
+  readonly connections?: ConnectionApi;
+  readonly log?: Logger;
 };
 
 // 環境変数から組む。量の上限と最小の版が読めなければ起動で投げる。空の文字列は無いものとして扱う
@@ -29,7 +34,7 @@ export function createMachineHandlers(deps: MachineDeps): Readonly<Record<string
   return {
     "machines.create": machinesCreateHandler(deps),
     "machines.list": machinesListHandler(deps),
-    "machines.delete": machinesDeleteHandler(),
+    "machines.delete": machinesDeleteHandler(deps),
     "machine_downloads.list": machineDownloadsListHandler(deps),
   };
 }
@@ -41,3 +46,5 @@ const MACHINE_OPERATIONS: ReadonlySet<string> = new Set(["machines.create", "mac
 export function machineTargetOf(op: OperationDef): Target | null {
   return MACHINE_OPERATIONS.has(op.name) ? { kind: "none" } : null;
 }
+
+export { createMachineHandler } from "./endpoint.ts";

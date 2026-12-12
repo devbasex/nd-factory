@@ -50,7 +50,7 @@ type MachinesListOp = Extract<Operation, { name: "machines.list" }>;
 export type MachineListRow = Extract<ResultOf<MachinesListOp>, { ok: true }>["items"][number];
 
 // 保存してある状態は pending・online・suspended で、オフラインは最後のハートビートの時刻から導く（保存する状態ではない）
-function stateOf(row: MachineRow, nowMs: number): MachineListRow["state"] {
+export function stateOf(row: MachineRow, nowMs: number): MachineListRow["state"] {
   switch (row.state) {
     case "pending":
       return "pending";
@@ -98,4 +98,18 @@ export function machineView(row: MachineRow, limits: LocalLimits, nowMs: number)
     max_stored_bytes: limits.maxStoredBytes,
     places: (row.places ?? []).map((p) => ({ container_id: p.container_id, container_name: p.container_name, state: p.state, last_seen_at: p.last_seen_at, removed_at: p.removed_at ?? null })),
   };
+}
+
+// 要求の数の窓に重ねる列
+export type RatePatch = { readonly rate_window_start: number; readonly rate_window_count: number };
+
+const MINUTE_MS = 60_000;
+
+// UTC の分ごとの固定の窓で、マシンの行の要求の数を数える。同じ分で数が上限に達していれば拒み、次の分の頭までの秒（1〜60）を返す。
+// 通すときは、同じ分なら数に 1 を足し、分が替わっていれば窓を今の分にして数を 1 にする列を返す。行を読み書きしない
+export function judgeRequestRate(row: MachineRow, nowMs: number, limitPerMinute: number): { readonly ok: true; readonly patch: RatePatch } | { readonly ok: false; readonly retryAfterSeconds: number } {
+  const start = Math.floor(nowMs / MINUTE_MS) * MINUTE_MS;
+  const count = row.rate_window_start === start ? (row.rate_window_count ?? 0) : 0;
+  if (count >= limitPerMinute) return { ok: false, retryAfterSeconds: Math.max(1, Math.ceil((start + MINUTE_MS - nowMs) / 1000)) };
+  return { ok: true, patch: { rate_window_start: start, rate_window_count: count + 1 } };
 }

@@ -204,6 +204,8 @@ export const heartbeatSession = z.strictObject({
   ndf_version: z.string().min(1).max(32).optional(),
 });
 
+export type HeartbeatSession = z.infer<typeof heartbeatSession>;
+
 // 置き場（開発コンテナ）の 1 件。ホストの置き場は常にあるので載せない
 export const heartbeatPlace = z.strictObject({
   container_id: placeContainerId,
@@ -211,6 +213,8 @@ export const heartbeatPlace = z.strictObject({
   state: placeState,
   last_seen_at: utcDateTime,
 });
+
+export type HeartbeatPlace = z.infer<typeof heartbeatPlace>;
 
 // 一時停止（paused）の間は sessions と statuses を空にし、places を載せない（決定 26）。
 // ホストと全コンテナで sessions は最大 50、places は PLACES_MAX（32）個まで
@@ -241,6 +245,8 @@ export const heartbeatResponse = z.object({
   owner_name: z.string().min(1).max(64).optional(),
   // WebSocket API の URL
   socket_url: z.string().min(1).optional(),
+  // 差し替えた token（送った未使用の値。登録の token と同じ形）。ハートビートの 2xx にだけ載せる。nd ランタイムは次の要求から使う
+  token: z.string().min(1).optional(),
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
 
