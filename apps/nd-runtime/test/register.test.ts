@@ -1,13 +1,13 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Readable } from "node:stream";
+import { PassThrough, Readable } from "node:stream";
 import { heartbeatRequest } from "@nd-factory/contracts/machine-endpoint";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { OUTDATED_FILE, REREGISTER_FLAG_FILE, SEND_AT_FILE } from "../src/client.ts";
 import { initCommand } from "../src/keys.ts";
 import { readSecretLine, registerCommand } from "../src/register.ts";
-import { readState } from "../src/state.ts";
+import { readState, writeState } from "../src/state.ts";
 import { fakeIo, MACHINE_ID, NEW_TOKEN, reply, startServer, TOKEN, type FakeServer } from "./support.ts";
 
 let root: string;
@@ -144,6 +144,39 @@ describe("registerCommand", () => {
     expect((await readState(dir))!.send_declined).toBeUndefined();
   });
 
+  it("「続けない」を選んだ後の登録し直しは、通信の失敗でも送らない印を外さない", async () => {
+    await initKey();
+    server = await startServer((_req, res) => reply(res, 200, { request_interval_seconds: 60 }));
+    await register({ api: server.origin, interactive: true, answers: ["y", "n"] });
+    await server.close();
+    server = await startServer((_req, res) => reply(res, 503, {}));
+    expect((await register({ api: server.origin, yes: true })).code).toBe(1);
+    expect((await readState(dir))!.send_declined).toBe(true);
+  });
+
+  it("持ち主の確認の前は、送らない印を立てたまま送る", async () => {
+    await initKey();
+    let seen: boolean | undefined;
+    server = await startServer((_req, res) => {
+      void readState(dir).then((state) => {
+        seen = state?.send_declined;
+        reply(res, 200, { request_interval_seconds: 60 });
+      });
+    });
+    expect((await register({ api: server.origin, yes: true })).code).toBe(0);
+    expect(seen).toBe(true);
+    expect((await readState(dir))!.send_declined).toBeUndefined();
+  });
+
+  it("登録し直すと、マシンの ID を今回の token から取り直す", async () => {
+    await initKey();
+    const state = (await readState(dir))!;
+    await writeState(dir, { ...state, machine_id: "mch_0190a0b0-0000-7000-8000-0000000000ff" });
+    server = await startServer((_req, res) => reply(res, 200, { request_interval_seconds: 60 }));
+    expect((await register({ api: server.origin, yes: true })).code).toBe(0);
+    expect((await readState(dir))!.machine_id).toBe(MACHINE_ID);
+  });
+
   it("401 は理由を出して終了コード 1", async () => {
     await initKey();
     server = await startServer((_req, res) => reply(res, 401, { reason: "machine_deleted" }));
@@ -180,5 +213,23 @@ describe("readSecretLine", () => {
     expect(await readSecretLine(Readable.from(["abc\nrest"]))).toBe("abc");
     expect(await readSecretLine(Readable.from(["ab", "cd"]))).toBe("abcd");
     expect(await readSecretLine(Readable.from(["x\r\n"]))).toBe("x");
+  });
+
+  it("端末の Ctrl+C では、改行と同じく後片付けをしてから中断を返す", async () => {
+    const modes: boolean[] = [];
+    const input = Object.assign(new PassThrough(), {
+      isTTY: true,
+      setRawMode: (mode: boolean) => {
+        modes.push(mode);
+      },
+    });
+    const pending = readSecretLine(input);
+    input.write("ab\u0003");
+    await expect(pending).rejects.toThrow("中断");
+    expect(modes).toEqual([true, false]);
+    expect(input.listenerCount("data")).toBe(0);
+    expect(input.listenerCount("end")).toBe(0);
+    expect(input.listenerCount("error")).toBe(0);
+    expect(input.isPaused()).toBe(true);
   });
 });
