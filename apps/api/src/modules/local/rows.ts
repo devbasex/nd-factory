@@ -215,11 +215,21 @@ export function liveFiles(session: LocalSessionRow | null, nowMs: number): Local
   return session === null || isExpired(session.expire_at, nowMs) ? {} : session.files;
 }
 
+// 最後に受けてから 30 日を過ぎた会話ログの ID か（30 日ちょうどは残す）
+const isStaleFile = (file: LocalSessionRow["files"][string], nowMs: number): boolean => nowMs - Date.parse(file.last_at) > RETENTION_MS;
+
+// 照合に使う会話ログの ID の位置。会話の行が TTL を過ぎているか、その ID の last_at が 30 日を過ぎていれば、行に無い ID として扱う
+// （同じラッパーの別 ID の受信で会話の行が残っていても、期限切れの ID の再送を duplicate にしない）
+export function liveFile(session: LocalSessionRow | null, fileId: string, nowMs: number): LocalSessionRow["files"][string] | undefined {
+  const file = liveFiles(session, nowMs)[fileId];
+  return file === undefined || isStaleFile(file, nowMs) ? undefined : file;
+}
+
 // 受けた後の files と、落とす ID。last_at が 30 日より前の ID と、新しい ID で 33 個になるときの最も古い ID を落とす
 function nextFiles(files: LocalSessionRow["files"], fileId: string, entry: LocalSessionRow["files"][string], nowMs: number): { readonly files: LocalSessionRow["files"]; readonly dropped: readonly string[] } {
   const dropped: string[] = [];
   const kept = Object.entries(files).filter(([id, file]) => {
-    const stale = id !== fileId && nowMs - Date.parse(file.last_at) > RETENTION_MS;
+    const stale = id !== fileId && isStaleFile(file, nowMs);
     if (stale) dropped.push(id);
     return !stale;
   });

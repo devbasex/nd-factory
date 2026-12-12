@@ -1,4 +1,4 @@
-import { chunkRequest, TAIL_BYTES, type ChunkItem } from "@nd-factory/contracts/machine-endpoint";
+import { chunkRequest, TAIL_BYTES, type ChunkItem, type ChunkResponse } from "@nd-factory/contracts/machine-endpoint";
 import type { LocalSessionRow, MachineRow } from "@nd-factory/contracts/rows/local";
 import { TRANSACT_MAX_ITEMS, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -6,7 +6,7 @@ import type { Id } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
 import { createHash } from "node:crypto";
 import { addStoredBytes, judgeStorage, storedBytesIn30Days } from "./quota.ts";
-import { buildAccept, buildStatusWrites, liveFiles, readSession, readTail } from "./rows.ts";
+import { buildAccept, buildStatusWrites, liveFile, readSession, readTail } from "./rows.ts";
 
 // チャンクの受け取り（エンドポイント machine の machine.local_messages.create）。本文の中身は読まない。読むのはメタデータと、本文の長さと SHA-256 だけ（決定 4）。
 // チャンクごとに位置と直前の 4 KB の要約値で照合し、受けるチャンクの書き込みを返す。自分では書かない（手元のマシンのモジュールがマシンの行の照合の書き込みと 1 回で書く）
@@ -44,10 +44,7 @@ export function judgeOffset(file: FileCursor | undefined, tail: Uint8Array, env:
   return { kind: "gap", expectedOffset: next };
 }
 
-type ChunkResultItem =
-  | { readonly result: "stored" | "duplicate"; readonly next_offset: number }
-  | { readonly result: "offset_gap" | "log_changed"; readonly expected_offset: number }
-  | { readonly result: "deferred" };
+type ChunkResultItem = ChunkResponse["results"][number];
 
 export type MessagesCreateInput = {
   readonly machineId: Id<"mch">;
@@ -122,7 +119,7 @@ export async function messagesCreate(db: Db, input: MessagesCreateInput): Promis
     const agentId = item.agent_id ?? null;
     const session = await readSession(db, machineId, item.container_id, item.session_id, agentId);
     const tail = await readTail(db, machineId, item.container_id, item.session_id, item.file_id, nowMs);
-    const verdict = judgeOffset(liveFiles(session, nowMs)[item.file_id], tail?.tail ?? new Uint8Array(), item, body === null);
+    const verdict = judgeOffset(liveFile(session, item.file_id, nowMs), tail?.tail ?? new Uint8Array(), item, body === null);
     if (verdict.kind === "duplicate") results.push({ result: "duplicate", next_offset: verdict.nextOffset });
     else if (verdict.kind === "gap") results.push({ result: "offset_gap", expected_offset: verdict.expectedOffset });
     else if (verdict.kind === "changed") results.push({ result: "log_changed", expected_offset: verdict.expectedOffset });

@@ -1158,6 +1158,23 @@ describe("messagesCreate（チャンクの受け取り）", () => {
     expect(results(again.body)).toEqual([{ result: "duplicate", next_offset: 4096 }]);
   });
 
+  it("別の会話ログの ID で会話の行が残っていても、30 日を過ぎた ID 自身の最後のチャンクの再送を最初に受けると、duplicate にせず本文を保存する", async () => {
+    const s = await online();
+    const content = filler(5000);
+    const a = sliceChunk(HOST, FILE(1), content, 0, 4096);
+    await s.post({ chunks: [a] });
+    s.e.clock.ms = mh.NOW + 20 * DAY;
+    await s.post({ chunks: [sliceChunk(HOST, FILE(2), content, 0, 100)] });
+    // 掃除する別 ID のチャンクを挟まずに、期限切れの ID の再送を最初に受ける
+    s.e.clock.ms = mh.NOW + 30 * DAY + 1;
+    expect(sessionRow(s.e, HOST)?.files[FILE(1)]).toBeDefined();
+    const before = chunkRows(s.e, HOST).length;
+    const again = await s.post({ chunks: [a] });
+    expect(results(again.body)).toEqual([{ result: "stored", next_offset: 4096 }]);
+    expect(chunkRows(s.e, HOST)).toHaveLength(before + 1);
+    expect(sessionRow(s.e, HOST)?.files[FILE(1)]).toMatchObject({ next_offset: 4096, last_at: new Date(mh.NOW + 30 * DAY + 1).toISOString() });
+  });
+
   it("同じ手元の会話のチャンクが 2 つの要求と、17 個の要求は 400 で、何も書かない", async () => {
     const s = await online();
     const content = filler(200);
