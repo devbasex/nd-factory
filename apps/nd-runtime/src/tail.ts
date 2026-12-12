@@ -14,9 +14,10 @@ const NEWLINE = 0x0a;
 
 /**
  * `offset` から最大 256 KB を読む。改行があれば最後の改行までを返す。改行が無く 256 KB を読めたら、その 256 KB を返す（長い行をバイトで切る）。
- * 改行が無く 256 KB に満たなければ `null`（行の途中なので次の変化を待つ）。ファイルが `offset` より短い・消えたときは `shrunk`
+ * 改行が無く 256 KB に満たなければ `null`（行の途中なので次の変化を待つ）。ファイルが `offset` より短い・消えたときは `shrunk`。
+ * `end` を渡すと、ファイルがそれより大きくても `end` の手前までしか読まない（終わった会話ログの送る範囲の終端）
  */
-export async function readChunk(path: string, offset: number): Promise<ReadChunkResult> {
+export async function readChunk(path: string, offset: number, end?: number): Promise<ReadChunkResult> {
   let handle;
   try {
     handle = await open(path, constants.O_RDONLY | O_NOFOLLOW);
@@ -27,7 +28,7 @@ export async function readChunk(path: string, offset: number): Promise<ReadChunk
   try {
     const { size } = await handle.stat();
     if (size < offset) return { shrunk: true, size };
-    const want = Math.min(CHUNK_LIMIT, size - offset);
+    const want = Math.min(CHUNK_LIMIT, Math.min(size, end ?? size) - offset);
     if (want <= 0) return null;
     const buffer = Buffer.alloc(want);
     const { bytesRead } = await handle.read(buffer, 0, want, offset);

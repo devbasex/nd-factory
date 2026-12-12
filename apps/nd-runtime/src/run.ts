@@ -276,7 +276,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       },
     });
     scan = current;
-    draining = await carryOver(previous, current.convs, records);
+    draining = await carryOver(previous, current.convs, records, current.noRelayPaths);
     pendingStatuses = current.statuses;
     if (recordsChanged) await persist();
     for (const item of current.rejected) log("session_not_read", { session_id: item.sessionId, reason: item.reason });

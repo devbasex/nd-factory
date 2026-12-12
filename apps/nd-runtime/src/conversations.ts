@@ -1,7 +1,7 @@
 import { CHUNK_LIMIT, type ChunkItem, type ChunkResponse, type StatusItem } from "@nd-factory/contracts/machine-endpoint";
 import { parseLocalSessionStatus } from "@nd-factory/contracts/local-session-status";
 import { HOST_CONTAINER_ID, type localRole } from "@nd-factory/contracts/rows/local";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { z } from "zod";
 import { checkTranscriptPath, hostProjectsRoot, isSkipped, listSessions, readStatusFile, type SessionNotice } from "./sessions.ts";
 import { type BatchChunk } from "./schedule.ts";
@@ -31,6 +31,11 @@ export type Conv = {
   /** 実パスの SHA-256 の先頭 16 字（新しい記録の会話ログの ID の前半） */
   idPrefix: string;
   record: TranscriptRecord;
+  /**
+   * 終わった会話ログ（`carryOver`）の送る範囲の終端。セッションファイルが消えたか別の会話ログを指すようになったのを
+   * 最初に見つけたときの大きさで固定し、その後に書き足された分（別のラッパーで再開した会話）は送らない
+   */
+  drainEnd?: number;
 };
 
 export type ChangedStatus = { containerId: string; sessionId: string; sha256: string; item: Omit<StatusItem, "read_at"> };
@@ -48,6 +53,8 @@ export type HostScan = {
   rejected: RejectedSession[];
   /** 役割 `organizer` のセッションファイルが 1 つも無い */
   noOrganizer: boolean;
+  /** `relay: false` のセッションファイルが指す会話ログのパス（開かずに、書かれた文字列を絶対パスにしただけのもの） */
+  noRelayPaths: string[];
 };
 
 export type ScanEnv = {
@@ -65,7 +72,7 @@ export const keyOf = (containerId: string, sessionId: string, agentId?: string):
 /** セッションファイルを読み、会話ログの場所を確認し、送信の記録と結びつける */
 export async function scanHost(env: ScanEnv): Promise<HostScan> {
   const listed = await listSessions(env.relayDir, HOST_CONTAINER_ID);
-  const result: HostScan = { reported: [], convs: [], statuses: [], rejected: [], noOrganizer: true };
+  const result: HostScan = { reported: [], convs: [], statuses: [], rejected: [], noOrganizer: true, noRelayPaths: [] };
   for (const entry of listed) {
     if (isSkipped(entry)) {
       result.rejected.push({ containerId: entry.containerId, sessionId: entry.sessionId, reason: entry.skipped, scope: "session" });
@@ -73,7 +80,11 @@ export async function scanHost(env: ScanEnv): Promise<HostScan> {
     }
     if (entry.role === "organizer") result.noOrganizer = false;
     // `relay: false` は、会話ログも status のファイルも開かず、ハートビートにも載せない
-    if (entry.noRelay === true) continue;
+    if (entry.noRelay === true) {
+      // 同じ会話ログを前のラッパーの残りとして送らないよう、パスだけを控える（`carryOver`）
+      result.noRelayPaths.push(resolve(entry.transcriptPath));
+      continue;
+    }
     const root = await hostProjectsRoot(entry.configDir, env.home, env.extraConfigDirs);
     if (!root.ok) {
       result.rejected.push({ containerId: entry.containerId, sessionId: entry.sessionId, reason: root.reason, scope: "session" });
@@ -193,14 +204,23 @@ export const slotOf = (conv: Conv): string => `${conv.key}\u0000${conv.record.pa
 /**
  * 前の走査にあって今の走査に無い会話ログのうち、送っていないバイト列が残るものを、確認し直して返す。
  * ラッパーは終わるときにセッションファイルを消し、会話ログを切り替えるとセッションファイルは新しい会話ログを指す。
- * それまでに書かれた分は会話ログに残っているので、送り切るまで送る側に残す（ハートビートの `sessions` には載せない）
+ * それまでに書かれた分は会話ログに残っているので、送り切るまで送る側に残す（ハートビートの `sessions` には載せない）。
+ * 送る範囲の終端は、終わったのを最初に見つけたときの大きさで固定する（`drainEnd`）。
+ * 今 `relay: false` のセッションが指す会話ログは、残りがあっても開かずに外す（`--no-relay` で再開した会話を送らない）
  */
-export async function carryOver(previous: readonly Conv[], current: readonly Conv[], records: readonly TranscriptRecord[]): Promise<Conv[]> {
+export async function carryOver(
+  previous: readonly Conv[],
+  current: readonly Conv[],
+  records: readonly TranscriptRecord[],
+  noRelayPaths: readonly string[] = [],
+): Promise<Conv[]> {
   const live = new Set(current.map(slotOf));
+  const quiet = new Set(noRelayPaths.map((p) => resolve(p)));
   const kept = new Map<string, Conv>();
   for (const conv of previous) {
     const slot = slotOf(conv);
     if (live.has(slot) || kept.has(slot) || conv.path === null || conv.root === null) continue;
+    if (quiet.has(resolve(conv.path)) || quiet.has(resolve(conv.notice.transcriptPath))) continue;
     // 新しい実パスへ引き継いだ記録・無くなった記録は、ここでは送らない
     if (!records.includes(conv.record)) continue;
     const check = await checkTranscriptPath(conv.path, [conv.root]);
@@ -208,8 +228,10 @@ export async function carryOver(previous: readonly Conv[], current: readonly Con
     const rec = conv.record;
     // 置き換わった・短くなった会話ログには、送り切る続きが無い
     if (rec.sent_offset > 0 && (rec.dev !== check.dev || rec.ino !== check.ino)) continue;
-    if (check.size <= rec.sent_offset) continue;
-    kept.set(slot, { ...conv, dev: check.dev, ino: check.ino, size: check.size });
+    const end = conv.drainEnd ?? check.size;
+    const size = Math.min(check.size, end);
+    if (size <= rec.sent_offset) continue;
+    kept.set(slot, { ...conv, dev: check.dev, ino: check.ino, size, drainEnd: end });
   }
   return [...kept.values()];
 }
@@ -254,7 +276,7 @@ export async function readPending(conv: Conv, deferred: boolean, nowMs: number):
     rec.dev = conv.dev;
     rec.ino = conv.ino;
   }
-  const result = await readChunk(conv.path, rec.sent_offset);
+  const result = await readChunk(conv.path, rec.sent_offset, conv.drainEnd);
   if (result === null) return null;
   if ("shrunk" in result) return rec.sent_offset > 0 ? gap() : null;
   return {
