@@ -23,6 +23,9 @@ const COPIED = [
 /** 手元の検査が使う 2 つの規則（`staged-leak-scan.sh` の `RULE_FILES` と同じ順） */
 const RULE_FILES = ["tools/checks/gitleaks-default.toml", ".gitleaks.toml"];
 
+/** 当たりの無い src/clean.ts の中身 */
+const CLEAN_FILE = "export const greeting = \"hello\";\n";
+
 type CommitResult = { status: number | null; output: string };
 
 /** 手元の検査の部品を写したリポジトリを作り、フックを効かせずに 1 つ目のコミットにしてから core.hooksPath を .githooks にする */
@@ -93,7 +96,7 @@ describe("ステージした内容に当たりがあれば commit を止める�
     () => {
       const root = hookedRepo();
       const before = head(root);
-      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      stage(root, { "src/clean.ts": CLEAN_FILE });
       expectCommitted(root, before, commit(root));
     },
     TIMEOUT,
@@ -143,7 +146,7 @@ describe("検査の対象はステージした変更だけ（#474 の 7）", () 
       const before = head(root);
       writeBytes(root, "tracked.txt", `id ${fakeAccount()}\n`);
       writeBytes(root, "untracked.txt", `id ${fakeAccount()}\n`);
-      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      stage(root, { "src/clean.ts": CLEAN_FILE });
       expectCommitted(root, before, commit(root));
     },
     TIMEOUT,
@@ -229,7 +232,7 @@ describe("2 つの規則で探し、秘密を使わない（#474 の 9）", () =
       const before = head(root);
       rmSync(join(root, ".gitleaks.toml"));
       git(root, "add", "-A");
-      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      stage(root, { "src/clean.ts": CLEAN_FILE });
       const result = commit(root);
       expectBlocked(root, before, result);
       expect(result.output).toContain(".gitleaks.toml");
@@ -298,7 +301,7 @@ describe("検査の道具が足りない手元では止まり、足りないも�
     () => {
       const root = hookedRepo();
       const before = head(root);
-      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      stage(root, { "src/clean.ts": CLEAN_FILE });
       const result = commit(root, { PATH: pathWithoutGitleaks() });
       expectBlocked(root, before, result);
       expect(result.output).toContain("gitleaks");
@@ -312,7 +315,7 @@ describe("検査の道具が足りない手元では止まり、足りないも�
     () => {
       const root = hookedRepo();
       const before = head(root);
-      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      stage(root, { "src/clean.ts": CLEAN_FILE });
       const result = commit(root, { PATH: pathWithFakeGitleaks('exec "$REAL" "$@"', false) });
       expectBlocked(root, before, result);
       expect(result.output).toContain("gitleaks.default.toml");
@@ -325,7 +328,7 @@ describe("検査の道具が足りない手元では止まり、足りないも�
     () => {
       const root = hookedRepo();
       const before = head(root);
-      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      stage(root, { "src/clean.ts": CLEAN_FILE });
       const result = commit(root, { PATH: pathWithOldPython() });
       expectBlocked(root, before, result);
       expect(result.output).toContain("python3");
@@ -339,7 +342,7 @@ describe("検査の道具が足りない手元では止まり、足りないも�
     () => {
       const root = hookedRepo();
       const before = head(root);
-      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      stage(root, { "src/clean.ts": CLEAN_FILE });
       const result = commit(root, { PATH: `${oldPythonDir()}${delimiter}${pathWithoutGitleaks()}` });
       expectBlocked(root, before, result);
       expect(result.output).toContain("gitleaks");
@@ -353,7 +356,7 @@ describe("検査の道具が足りない手元では止まり、足りないも�
     () => {
       const root = hookedRepo();
       const before = head(root);
-      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      stage(root, { "src/clean.ts": CLEAN_FILE });
       const script = 'if [ "$1" = version ]; then echo 9.9.9; exit 0; fi\nexec "$REAL" "$@"';
       const result = commit(root, { PATH: pathWithFakeGitleaks(script) });
       expectCommitted(root, before, result);
@@ -369,7 +372,7 @@ describe("探し終えられなかったときは止まる（#474 の 6）", () 
     () => {
       const root = hookedRepo();
       const before = head(root);
-      stage(root, { ".gitleaksignore": "ignored\n", "src/clean.ts": "export const greeting = \"hello\";\n" });
+      stage(root, { ".gitleaksignore": "ignored\n", "src/clean.ts": CLEAN_FILE });
       const result = commit(root);
       expectBlocked(root, before, result);
       expect(result.output).toContain("終了コード 2");
@@ -382,7 +385,7 @@ describe("探し終えられなかったときは止まる（#474 の 6）", () 
     () => {
       const root = hookedRepo();
       const before = head(root);
-      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      stage(root, { "src/clean.ts": CLEAN_FILE });
       const script = 'if [ "$1" = version ]; then exec "$REAL" "$@"; fi\nexit 3';
       const result = commit(root, { PATH: pathWithFakeGitleaks(script) });
       expectBlocked(root, before, result);
@@ -426,7 +429,7 @@ describe("前から使っていた pre-commit をつなぎ、両方の結果で�
       const before = head(root);
       const marker = join(tempDir("chain-marker-"), "ran");
       putChainedHook(gitHooksDir(root), marker, 1);
-      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      stage(root, { "src/clean.ts": CLEAN_FILE });
       expectBlocked(root, before, commit(root));
       expect(existsSync(marker)).toBe(true);
     },
@@ -456,7 +459,7 @@ describe("前から使っていた pre-commit をつなぎ、両方の結果で�
       const before = head(root);
       const marker = join(tempDir("chain-marker-"), "ran");
       putChainedHook(gitHooksDir(root), marker, 0);
-      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      stage(root, { "src/clean.ts": CLEAN_FILE });
       expectCommitted(root, before, commit(root));
       expect(existsSync(marker)).toBe(true);
     },
@@ -476,7 +479,7 @@ describe("前から使っていた pre-commit をつなぎ、両方の結果で�
 
         const before = head(root);
         putChainedHook(dir, marker, 1);
-        stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+        stage(root, { "src/clean.ts": CLEAN_FILE });
         expectBlocked(root, before, commit(root));
         expect(existsSync(marker)).toBe(true);
 
@@ -487,7 +490,7 @@ describe("前から使っていた pre-commit をつなぎ、両方の結果で�
 
         git(root, "reset", "-q");
         rmSync(join(root, "src", "settings.ts"));
-        stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+        stage(root, { "src/clean.ts": CLEAN_FILE });
         expectCommitted(root, before, commit(root));
       },
       TIMEOUT,
@@ -502,7 +505,7 @@ describe("前から使っていた pre-commit をつなぎ、両方の結果で�
       const marker = join(tempDir("chain-marker-"), "ran");
       writeBytes(root, "src/settings.ts", `id ${fakeAccount()}\n`);
       putChainedHook(gitHooksDir(root), marker, 0, "src/settings.ts");
-      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      stage(root, { "src/clean.ts": CLEAN_FILE });
       const result = commit(root);
       expectBlocked(root, before, result);
       expect(result.output).toContain("src/settings.ts");
@@ -520,7 +523,7 @@ describe("前から使っていた pre-commit をつなぎ、両方の結果で�
       expectBlocked(root, before, commit(root));
       git(root, "reset", "-q");
       rmSync(join(root, "src", "settings.ts"));
-      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      stage(root, { "src/clean.ts": CLEAN_FILE });
       expectCommitted(root, before, commit(root));
     },
     TIMEOUT,
@@ -539,7 +542,7 @@ describe("前から使っていた pre-commit をつなぎ、両方の結果で�
       expectBlocked(root, before, commit(root));
       git(root, "reset", "-q");
       rmSync(join(root, "src", "settings.ts"));
-      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      stage(root, { "src/clean.ts": CLEAN_FILE });
       expectCommitted(root, before, commit(root));
     },
     TIMEOUT,
@@ -554,7 +557,7 @@ describe("前から使っていた pre-commit をつなぎ、両方の結果で�
       putChainedHook(join(home, "custom-hooks"), marker, 1);
       git(root, "config", "--local", "leakcheck.chainedHooksPath", "~/custom-hooks");
       const before = head(root);
-      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      stage(root, { "src/clean.ts": CLEAN_FILE });
       expectBlocked(root, before, commit(root, { HOME: home }));
       expect(existsSync(marker)).toBe(true);
     },
@@ -567,7 +570,7 @@ describe("前から使っていた pre-commit をつなぎ、両方の結果で�
       const root = hookedRepo();
       git(root, "config", "--local", "leakcheck.chainedHooksPath", join(tempDir("chain-gone-"), "missing"));
       const before = head(root);
-      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      stage(root, { "src/clean.ts": CLEAN_FILE });
       expectCommitted(root, before, commit(root));
     },
     TIMEOUT,
@@ -610,7 +613,7 @@ describe("npm ci の prepare でフックを設定し、clone 先の根と workt
       expectBlocked(root, before, commit(root));
       git(root, "reset", "-q", "--hard");
 
-      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      stage(root, { "src/clean.ts": CLEAN_FILE });
       expectCommitted(root, before, commit(root));
     },
     TIMEOUT,
@@ -629,7 +632,7 @@ describe("npm ci の prepare でフックを設定し、clone 先の根と workt
       expectBlocked(worktree, before, commit(worktree));
       git(worktree, "reset", "-q", "--hard");
 
-      stage(worktree, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      stage(worktree, { "src/clean.ts": CLEAN_FILE });
       expectCommitted(worktree, before, commit(worktree));
     },
     TIMEOUT,
