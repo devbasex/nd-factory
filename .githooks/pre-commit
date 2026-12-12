@@ -1,16 +1,60 @@
 #!/usr/bin/env bash
 # 手元の検査のフックの起点（#474。中身は issues/474/design-detail.md の「フックの起点」）。
 # core.hooksPath を .githooks にした作業場所で、git commit のたびに git が起動する。
-# 検査の中身は持たず、手元の検査の本体（tools/checks/staged-leak-scan.sh）を起動し、その結果で commit を止める。
+# 前から使っていた pre-commit（つなぐ先）があれば先に起動し、続けて手元の検査の本体（tools/checks/staged-leak-scan.sh）を起動する。
+# 2 つの終了コードのどちらかが 0 以外なら commit を止める。検査の中身は持たない。
+# 環境変数 LEAKCHECK_IN_CHAIN=1 は、つなぐ先を起動している間だけ置く。この値を受けた起点は、自分を呼び続けないよう何もせずに 0 で終える
 # 終了コード: 0 commit を続ける、1 commit を止める
 set -uo pipefail
 
-main() {
-  # 本体の場所は、今のディレクトリでなく起点のファイルの場所から決める（直に起動したときも同じ作業ツリーの本体を起動する）
-  local hook_dir
-  hook_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-  "$hook_dir/../tools/checks/staged-leak-scan.sh" || return 1
+# つなぐ先を控える git の設定の名前（フックの設定のスクリプトの案内が、前の core.hooksPath の値を控えるように求める名前と同じ値）
+CHAIN_KEY="leakcheck.chainedHooksPath"
+
+# 起点のファイルの場所（今のディレクトリでなく、起点自身から決める）
+HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+HOOK_NAME="$(basename "${BASH_SOURCE[0]}")"
+
+# つなぐ先の pre-commit のパスを標準出力へ出す（実行できるファイルでなければ空）。作業ツリーの根が今のディレクトリである前提
+chain_target() {
+  local dir candidate common
+  # --path で ~/ をホームのディレクトリへ展開した値を読む（core.hooksPath と同じ扱い）。相対の値は作業ツリーの根から解決する
+  if dir="$(git config --path --get "$CHAIN_KEY" 2>/dev/null)" && [[ -n "$dir" ]]; then
+    candidate="$dir/pre-commit"
+  else
+    # core.hooksPath を返す git rev-parse --git-path hooks は使わず、共有の git ディレクトリのフックを見る
+    common="$(git rev-parse --git-common-dir 2>/dev/null)" || return 0
+    candidate="$common/hooks/pre-commit"
+  fi
+  [[ -f "$candidate" && -x "$candidate" ]] && echo "$candidate"
   return 0
+}
+
+# 渡したパスが、今動いている起点と同じファイルか（ディレクトリの物理パスとファイルの名前で比べる）。0 自分自身、1 別のファイル
+is_self() {
+  local target_dir
+  target_dir="$(cd "$(dirname "$1")" 2>/dev/null && pwd -P)" || return 1
+  [[ "$target_dir" == "$HOOK_DIR" && "$(basename "$1")" == "$HOOK_NAME" ]]
+}
+
+main() {
+  # つなぐ先として起動された起点は、検査を外側の起点に任せて何もしない
+  [[ -n "${LEAKCHECK_IN_CHAIN:-}" ]] && return 0
+
+  local status=0 target scan
+  target="$(chain_target)"
+  if [[ -n "$target" ]] && ! is_self "$target"; then
+    # つなぐ先の結果を控えるだけで止めず、手元の検査も動かす（両方の出力を出すため）
+    LEAKCHECK_IN_CHAIN=1 "$target" "$@" || status=1
+  fi
+
+  # 本体の場所は、今のディレクトリでなく起点のファイルの場所から決める（直に起動したときも同じ作業ツリーの本体を起動する）
+  scan="$HOOK_DIR/../tools/checks/staged-leak-scan.sh"
+  if [[ ! -x "$scan" ]]; then
+    echo "pre-commit: 手元の検査の本体が無い: $scan" >&2
+    return 1
+  fi
+  "$scan" "$@" || status=1
+  return "$status"
 }
 
 main "$@"
