@@ -23,7 +23,13 @@ export async function bundle(opts: { outfile?: string } = {}): Promise<void> {
     format: "esm",
     target: "node24",
     outfile: opts.outfile ?? join(root, "dist", "nd-runtime.mjs"),
-    define: { __ND_RUNTIME_VERSION__: JSON.stringify(pkg.version) },
+    // Swift のヘルパーのソースは文字列の定数として入れる（利用者の手元で `swiftc` がビルドする）
+    define: {
+      __ND_RUNTIME_VERSION__: JSON.stringify(pkg.version),
+      __ND_SE_HELPER_SOURCE__: JSON.stringify(await readFile(join(root, "helpers", "se-helper.swift"), "utf8")),
+    },
+    // CommonJS の部品（`ws`）が Node.js の組み込みを `require` で読むため、ESM の出力に `require` を用意する
+    banner: { js: 'import { createRequire as __ndCreateRequire } from "node:module";\nconst require = __ndCreateRequire(import.meta.url);' },
     legalComments: "none",
     logLevel: "warning",
   });

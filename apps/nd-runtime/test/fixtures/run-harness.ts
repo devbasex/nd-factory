@@ -1,0 +1,153 @@
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { JWK } from "jose";
+import { SEND_AT_FILE } from "../../src/client.ts";
+import { createDeviceKey } from "../../src/keystore.ts";
+import { runCommand, type RunDeps } from "../../src/run.ts";
+import { readState, writeState, type RuntimeState } from "../../src/state.ts";
+import { fakeIo, MACHINE_ID, TOKEN, type FakeIo } from "../support.ts";
+import { createFakeClock, type FakeClock } from "./clock.ts";
+import { startMachineServer, type MachineServer, type MachineServerOptions } from "./machine-server.ts";
+import { makeHome, type FakeHome } from "./sessions.ts";
+
+// `run` を、一時のディレクトリ・偽の HTTP のサーバー・手で進める時計で動かす道具。
+// 待ちは時計の上でだけ起こり、次に解ける待ちの時刻へ時計を飛ばして進める（何十秒もの間隔を、本物の待ちなしで試す）
+
+export const START_MS = Date.parse("2026-12-10T01:00:00Z");
+
+export type Harness = {
+  root: string;
+  dir: string;
+  jwk: JWK;
+  fake: FakeHome;
+  server: MachineServer;
+  clock: FakeClock;
+  io: FakeIo;
+  /** 要求を受けた時計の時刻（`server.paths` と同じ順） */
+  times: number[];
+  start(deps?: Partial<RunDeps>): void;
+  /** 止める合図を送り、終了コードを返す */
+  stop(): Promise<number>;
+  /** `run` が自分で終わるのを待つ */
+  finished(): Promise<number>;
+  /** 条件が成り立つまで、時計を次の待ちの時刻へ飛ばして進める。成り立たなければ投げる */
+  runUntil(condition: () => boolean, maxSteps?: number): Promise<void>;
+  /** 時計を `ms` だけ進める（間の待ちを順に解く） */
+  runFor(ms: number): Promise<void>;
+  /** 要求が落ち着く（`run` が待ちに入る）まで、本物の時間で待つ */
+  settle(): Promise<void>;
+  cleanup(): Promise<void>;
+};
+
+export async function createHarness(opts: { server?: MachineServerOptions; state?: Partial<RuntimeState>; sendAt?: "empty" | "missing" } = {}): Promise<Harness> {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "nd-runtime-run-")));
+  const dir = join(root, "state");
+  const clock = createFakeClock(START_MS);
+  const times: number[] = [];
+  const server = await startMachineServer({ ...opts.server });
+  // 受けた時刻を時計で記録する（フェイクのサーバーは時計を知らないので、経路の数が増えたときに今の時刻を足す）
+  const jwk = await createDeviceKey("file", dir);
+  const fake = await makeHome(root, dir);
+  await writeState(dir, {
+    extra_config_dirs: [],
+    api: server.origin,
+    token: TOKEN,
+    machine_id: MACHINE_ID,
+    machine_state: "online",
+    key_storage: "file",
+    key_jwk: jwk as Record<string, unknown>,
+    server_nonce: "server-nonce-0001",
+    ...opts.state,
+  });
+  if (opts.sendAt !== "missing") await writeFile(join(dir, SEND_AT_FILE), "", { mode: 0o600 });
+  const io = fakeIo({ home: fake.home });
+  let abort: AbortController | null = null;
+  let running: Promise<number> | null = null;
+
+  const noteTimes = (): void => {
+    while (times.length < server.paths.length) times.push(clock.now());
+  };
+
+  const settle = async (): Promise<void> => {
+    let stableFor = 0;
+    let last = clock.registered();
+    const deadline = Date.now() + 5_000;
+    while (stableFor < 3) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      noteTimes();
+      const current = clock.registered();
+      stableFor = current === last && clock.sleeping() > 0 ? stableFor + 1 : 0;
+      last = current;
+      if (Date.now() > deadline) return;
+    }
+  };
+
+  const harness: Harness = {
+    root,
+    dir,
+    jwk,
+    fake,
+    server,
+    clock,
+    io,
+    times,
+    start: (deps = {}) => {
+      abort = new AbortController();
+      running = runCommand(dir, io.io, {
+        version: "0.1.0",
+        signal: abort.signal,
+        nowMs: clock.now,
+        sleep: clock.sleep,
+        ...deps,
+      });
+    },
+    stop: async () => {
+      abort?.abort();
+      // 待ちを解いて、ループが止める合図を見られるようにする
+      clock.advanceTo(clock.now() + 1);
+      const code = running === null ? 0 : await running;
+      running = null;
+      return code;
+    },
+    finished: async () => {
+      const promise = running;
+      if (promise === null) return 0;
+      const code = await promise;
+      running = null;
+      return code;
+    },
+    settle,
+    runUntil: async (condition, maxSteps = 3_000) => {
+      for (let step = 0; step < maxSteps; step += 1) {
+        await settle();
+        if (condition()) return;
+        const next = clock.nextAt();
+        if (next === null) throw new Error("待ちが無く、条件が成り立たない");
+        clock.advanceTo(Math.max(next, clock.now() + 1));
+      }
+      throw new Error("条件が成り立たなかった");
+    },
+    runFor: async (ms) => {
+      const target = clock.now() + ms;
+      for (let step = 0; step < 3_000 && clock.now() < target; step += 1) {
+        await settle();
+        const next = clock.nextAt();
+        clock.advanceTo(next === null ? target : Math.min(Math.max(next, clock.now() + 1), target));
+      }
+      await settle();
+    },
+    cleanup: async () => {
+      await harness.stop().catch(() => 0);
+      await server.close();
+      await rm(root, { recursive: true, force: true });
+    },
+  };
+  return harness;
+}
+
+export async function readRunState(dir: string): Promise<RuntimeState> {
+  const state = await readState(dir);
+  if (state === null) throw new Error("状態が無い");
+  return state;
+}

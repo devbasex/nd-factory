@@ -223,6 +223,7 @@
 - **満たす受け入れ条件:** 無し（非機能の互換と容量・費用の行）
 - **依存:** Task 8（照合の書き込みと `$connect` を使う）
 - **進め方:** 426（偽の token でも）・120 本目と 121 本目・429 で `jti` を記さず待った後に同じ nonce で通ること・`$connect` の 426 と 429 のテストを書いて落とす → 実装して通す → 整理
+- **実装の記録:** このタスクの中身は、マシンの照合と起こす通知の単位の PR #472 で一緒に入った。`version.ts`・`limits.ts` を足し、`endpoint.ts`（`machine-auth.ts` の照合を呼ぶ HTTP の入口）と `socket.ts` の照合の順に版と要求の数を差し込み、テストは `apps/api/test/modules/machine-endpoint.test.ts`（426・429 と `Retry-After`・120 本目と 121 本目・待った後の同じ nonce）と `apps/api/test/modules/machine-socket.test.ts`（`$connect` の 426・429）にある。そのため、単位「エンドポイント machine の版と上限」はコードを変えず、この記録だけを足す
 
 ### Task 24: 本体の会話ログの隣のサブエージェントの会話ログを、本体に従う別の手元の会話として送る
 

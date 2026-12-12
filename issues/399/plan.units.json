@@ -375,9 +375,7 @@
         "apps/web/scripts/build-sw.ts",
         "apps/web/test/transcript/engine.test.ts",
         "apps/web/test/local-session.test.tsx",
-        "apps/web/e2e/local-session-large.spec.ts",
-        "apps/web/e2e/local-session-xss.spec.ts",
-        "knip.jsonc"
+        "apps/web/e2e/local-session-large.spec.ts"
       ],
       "lines": 950,
       "criteria": [
@@ -500,7 +498,8 @@
         "apps/web/src/ui/ui.css",
         "apps/web/src/i18n/ja.json",
         "apps/web/src/i18n/en.json",
-        "apps/web/test/local-render.test.tsx"
+        "apps/web/test/local-render.test.tsx",
+        "apps/web/e2e/local-session-xss.spec.ts"
       ],
       "lines": 700,
       "criteria": [
