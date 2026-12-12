@@ -48,6 +48,8 @@ const runtimeStateSchema = z.looseObject({
   server_nonce: z.string().optional(),
   socket_url: z.string().optional(),
   request_interval_seconds: z.number().optional(),
+  /** 消したコンテナのディレクトリの後片付け（`sweepOnce`）が最後に成功した時刻（ミリ秒） */
+  last_sweep_at: z.number().optional(),
   /** `register` で「続けない」を選んだ。`run` は会話ログを送らない */
   send_declined: z.boolean().optional(),
 });

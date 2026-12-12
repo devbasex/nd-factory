@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { JWK } from "jose";
 import { SEND_AT_FILE } from "../../src/client.ts";
+import { createCollectorContext, type DockerRunner } from "../../src/collect.ts";
 import { createDeviceKey } from "../../src/keystore.ts";
 import { runCommand, type RunDeps } from "../../src/run.ts";
 import { readState, writeState, type RuntimeState } from "../../src/state.ts";
@@ -15,6 +16,9 @@ import { makeHome, type FakeHome } from "./sessions.ts";
 // 待ちは時計の上でだけ起こり、次に解ける待ちの時刻へ時計を飛ばして進める（何十秒もの間隔を、本物の待ちなしで試す）
 
 export const START_MS = Date.parse("2026-12-10T01:00:00Z");
+
+/** 収集コンテナを起こしていない Docker（既定。本物の docker を打たない） */
+export const noCollectorDocker: DockerRunner = async () => ({ code: 1, stdout: "", stderr: "Error: No such object: nd-relay-collector" });
 
 export type Harness = {
   root: string;
@@ -99,6 +103,7 @@ export async function createHarness(opts: { server?: MachineServerOptions; state
         signal: abort.signal,
         nowMs: clock.now,
         sleep: clock.sleep,
+        collector: createCollectorContext(noCollectorDocker, {}, join(dir, "nd-runtime.mjs")),
         ...deps,
       });
     },

@@ -271,8 +271,8 @@ export const collectRequest = z.discriminatedUnion("op", [
 ]);
 export type CollectRequest = z.infer<typeof collectRequest>;
 
-// 読めなかったものは理由の種類だけを返す
-const skipped = z.strictObject({ skipped: z.enum(["unreadable", "too_large", "invalid_json", "rejected_path"]) });
+// 読めなかったものは理由の種類だけを返す。outside_volume は会話ログの実パスが /nd-relay/<コンテナの ID>/ の外にあるもの（設計書の決定 23）
+const skipped = z.strictObject({ skipped: z.enum(["unreadable", "too_large", "invalid_json", "rejected_path", "outside_volume"]) });
 
 const collectSession = z.union([
   z.strictObject({
