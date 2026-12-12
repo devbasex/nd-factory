@@ -1,6 +1,7 @@
 import { CHUNK_LIMIT, type ChunkItem, type ChunkResponse, type StatusItem } from "@nd-factory/contracts/machine-endpoint";
 import { parseLocalSessionStatus } from "@nd-factory/contracts/local-session-status";
 import { HOST_CONTAINER_ID, type localRole } from "@nd-factory/contracts/rows/local";
+import { realpath, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { z } from "zod";
 import { checkTranscriptPath, hostProjectsRoot, isSkipped, listSessions, readStatusFile, type SessionNotice } from "./sessions.ts";
@@ -215,16 +216,18 @@ export async function carryOver(
   noRelayPaths: readonly string[] = [],
 ): Promise<Conv[]> {
   const live = new Set(current.map(slotOf));
-  const quiet = new Set(noRelayPaths.map((p) => resolve(p)));
+  const quiet = await quietIdentities(noRelayPaths);
   const kept = new Map<string, Conv>();
   for (const conv of previous) {
     const slot = slotOf(conv);
     if (live.has(slot) || kept.has(slot) || conv.path === null || conv.root === null) continue;
-    if (quiet.has(resolve(conv.path)) || quiet.has(resolve(conv.notice.transcriptPath))) continue;
+    if (quiet.paths.has(resolve(conv.path)) || quiet.paths.has(resolve(conv.notice.transcriptPath))) continue;
     // 新しい実パスへ引き継いだ記録・無くなった記録は、ここでは送らない
     if (!records.includes(conv.record)) continue;
     const check = await checkTranscriptPath(conv.path, [conv.root]);
     if (!check.ok || check.path !== conv.path) continue;
+    // シンボリックリンクを通した別表記のパス（別アカウントの `projects` など）で再開した会話も、同じ実ファイルなら外す
+    if (quiet.files.has(`${check.dev}:${check.ino}`)) continue;
     const rec = conv.record;
     // 置き換わった・短くなった会話ログには、送り切る続きが無い
     if (rec.sent_offset > 0 && (rec.dev !== check.dev || rec.ino !== check.ino)) continue;
@@ -234,6 +237,26 @@ export async function carryOver(
     kept.set(slot, { ...conv, dev: check.dev, ino: check.ino, size, drainEnd: end });
   }
   return [...kept.values()];
+}
+
+/**
+ * `relay: false` のセッションが指す会話ログを、書かれたパス・実パス・実ファイル（dev と inode）で表す。
+ * `realpath` と `stat` はメタデータだけを見て、会話ログの本文を開かない。無い・解決できないパスは、書かれたパスだけで照合する
+ */
+async function quietIdentities(paths: readonly string[]): Promise<{ paths: Set<string>; files: Set<string> }> {
+  const result = { paths: new Set<string>(), files: new Set<string>() };
+  for (const p of paths) {
+    const written = resolve(p);
+    result.paths.add(written);
+    try {
+      result.paths.add(await realpath(written));
+      const info = await stat(written);
+      result.files.add(`${info.dev}:${info.ino}`);
+    } catch {
+      // 無いファイルは、送り切る側の会話ログとも一致しない
+    }
+  }
+  return result;
 }
 
 /** 次に送る 1 つのチャンク（本文か「欠落範囲」のマーカー）。送る前の用意 */

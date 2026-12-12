@@ -437,6 +437,23 @@ describe("runCommand: 終わった会話・切り替えた会話ログの残り"
     expect(h.server.invalid).toBe(0);
   });
 
+  it("--no-relay の再開が、projects がリンクの別アカウントのパス（同じ実ファイルの別表記）でも、前のラッパーの残りとして送らない", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const path = await addSession(h, "w-a", { content: jsonlLine(1) });
+    const a1 = await makeAccount(h.fake, "a1", true);
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    // ラッパー A は ~/.claude/projects のパスから送っていた。ラッパー B は、そこへのリンクを通した別アカウントのパスで --no-relay で再開する
+    await appendFile(path, jsonlLine(2));
+    await rm(join(h.fake.relay, "sessions", "w-a.json"));
+    await writeSessionFile(h.fake.relay, { id: "w-b", transcriptPath: join(a1, "projects", "-work-app", "w-a.jsonl"), configDir: a1, relay: false });
+    await appendFile(path, jsonlLine(3, 40));
+    await h.runFor(180_000);
+    expect(h.server.streams.get(key("host", "w-a"))!.toString("utf8")).toBe(jsonlLine(1));
+    expect([...h.server.streams.keys()]).toEqual([key("host", "w-a")]);
+    expect(h.server.invalid).toBe(0);
+  });
+
   it("終わった会話ログは、終わったのを見つけたときの大きさまでを送り、その後に書き足された分を送らない", async () => {
     h = await createHarness({ server: { interval: 60 } });
     const path = await addSession(h, "w-a", { content: jsonlLine(1) });
