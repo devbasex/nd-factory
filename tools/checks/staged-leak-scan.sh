@@ -131,7 +131,7 @@ export_targets() {
 # 規則のファイルが対象なら木の中の相対パスを出す（leak-scan.sh が設定のファイルとして探す対象から外す）。
 # 対象でなければ index の内容を木の外へ書き出し、その絶対パスを出す
 export_rule() {
-  local rule="$1" outside="$3" path
+  local rule="$1" outside="$2" path
   for path in ${T_PATH[@]+"${T_PATH[@]}"}; do
     if [[ "$path" == "$rule" ]]; then
       printf '%s\n' "$rule"
@@ -193,7 +193,7 @@ main() {
   fi
   local rule exported rules=()
   for rule in "${RULE_FILES[@]}"; do
-    if ! exported="$(export_rule "$rule" "$WORK_DIR/tree" "$WORK_DIR/rules")"; then
+    if ! exported="$(export_rule "$rule" "$WORK_DIR/rules")"; then
       echo "staged-leak-scan: 規則のファイルを index から読めない: $rule" >&2
       return 1
     fi
