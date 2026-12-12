@@ -590,6 +590,67 @@
           "7d": "7 days",
           "30d": "30 days"
         }
+      },
+      "machines": {
+        "title": "Local machines",
+        "register": "Register a machine",
+        "remove": "Unregister",
+        "empty": "No local machine registered yet",
+        "removed": "Unregistered",
+        "places": "Places being collected",
+        "keyStorage": {
+          "secure_enclave": "Key storage: Secure Enclave",
+          "tpm": "Key storage: TPM",
+          "file": "Key storage: file"
+        },
+        "keyInFile": "This machine keeps its key in a file (the key store could not be used). Possible reasons: Intel Mac, WSL2, or no TPM",
+        "collector": {
+          "running": "Collector container: running",
+          "not_running": "Collector container: not running",
+          "docker_unavailable": "Collector container: Docker is unavailable",
+          "not_used": "Collector container: not used"
+        },
+        "suspendedReasons": {
+          "token_reused": "Suspended because there are signs that the registration token was stolen",
+          "owner_reported": "Removed as stolen, lost, or suspicious"
+        },
+        "suspendedHelp": "To keep using it, unregister it, run `node nd-runtime.mjs init --new-key` on the machine to create a new key, and register again",
+        "statusHelp": "If conversations do not appear, run `nd-runtime status` on the machine to see the sessions it finds and why some cannot be read",
+        "removeTitle": "Unregister this local machine?",
+        "removeBody": "Unregister {{name}}. Its conversations can no longer be read",
+        "removalKinds": {
+          "unselected": "Select",
+          "no_longer_used": "No longer used",
+          "compromised": "Stolen, lost, or suspicious"
+        }
+      },
+      "register": {
+        "title": "Register a local machine",
+        "updateTitle": "Update nd runtime",
+        "notReady": "The nd runtime file is not ready",
+        "step": "Step {{step}} of 3",
+        "download": "Download the nd runtime file (nd-runtime.mjs) and check that its SHA-256 matches the value below",
+        "verifyMac": "macOS",
+        "verifyLinux": "Linux / WSL2",
+        "update": "After checking, run the following. Do not run `init` or `register`",
+        "next": "Next",
+        "init": "As your own OS user (without sudo), run the following and enter the fingerprint it prints and a machine name",
+        "issue": "Issue a registration token",
+        "token": "Registration token (it cannot be shown again after you close this dialog)",
+        "tokenLost": "The token could not be received. Unregister this machine in the list and register it again",
+        "register": "Run the following and paste the token when asked",
+        "install": "Then install it as a background service",
+        "env": "Add the line `export NDF_RELAY_EXPORT_DIR=…` printed at the end of install to your shell settings (such as `~/.bashrc`). It tells NDF where the shared directory is",
+        "relay": "Start the organizer with",
+        "relayCommand": "ndf relay run --name <name> --role organizer",
+        "noRelay": "Sessions started with --no-relay are not sent",
+        "noRelayCommand": "ndf relay run --name <name> --role organizer --no-relay",
+        "containerTitle": "For development container users",
+        "collector": "Start the collector container (once per computer)",
+        "collectorCompose": "To start it with compose, write",
+        "devcontainer": "Lines to add to the development container definition (devcontainer.json)",
+        "devCompose": "Lines to add to the development container definition (compose)",
+        "script": "Setup script (save it as nd-relay-container-setup.sh next to the container definition)"
       }
     },
     "projectSettings": {
@@ -764,41 +825,18 @@
     "execution": {
       "sections": {
         "settings": "Default place and inference",
-        "keys": "Your own keys",
-        "machines": "Your machines"
+        "keys": "Your own keys"
       },
       "actions": {
         "change": "Change",
         "addKey": "Add a key",
         "add": "Add",
-        "remove": "Remove",
-        "register": "Register a machine"
+        "remove": "Remove"
       },
       "items": {
         "addedAt": "Added",
         "lastUsed": "Last used",
-        "neverUsed": "Not used yet",
-        "lastHeartbeat": "Last heartbeat",
-        "noHeartbeat": "No heartbeat yet",
-        "keyInHardware": "Key stored in: TPM",
-        "keyInFile": "Key stored in: a file (no TPM; the key is kept in a file)",
-        "runtime": "nd runtime {{version}}",
-        "clockSkew": "Clock skew {{seconds}} s"
-      },
-      "machineStates": {
-        "pending": "Waiting to register",
-        "online": "Running",
-        "offline": "Not connected",
-        "suspended": "Stopped"
-      },
-      "suspendedReasons": {
-        "token_reused": "Stopped because the registration token looked stolen",
-        "owner_reported": "Removed as stolen, lost, or suspicious"
-      },
-      "removalKinds": {
-        "unselected": "Choose one",
-        "no_longer_used": "No longer used",
-        "compromised": "Stolen, lost, or suspicious"
+        "neverUsed": "Not used yet"
       },
       "addKey": {
         "title": "Add your own key",
@@ -808,23 +846,13 @@
         "title": "Remove this key?",
         "body": "The {{provider}} key will be removed and can no longer be used"
       },
-      "removeMachine": {
-        "title": "Remove this machine?",
-        "body": "{{name}} will be removed and can no longer run sprints"
-      },
-      "register": {
-        "title": "Register a machine",
-        "notReady": "The nd runtime download is not available yet, so you cannot register. When it is ready, its URL and SHA-256 appear here"
-      },
       "empty": {
-        "keys": "No keys yet",
-        "machines": "No machines registered yet"
+        "keys": "No keys yet"
       },
       "states": {
         "changed": "Changed the place and inference",
         "keyAdded": "Added the key",
         "keyRemoved": "Removed the key",
-        "machineRemoved": "Removed the machine",
         "failed": "Could not save"
       }
     },
@@ -1248,6 +1276,20 @@
         "label": "To",
         "invalid": "Choose the end again"
       }
+    },
+    "machines_create": {
+      "fingerprint": {
+        "label": "Fingerprint",
+        "required": "Enter the fingerprint",
+        "tooLong": "The fingerprint is too long",
+        "invalid": "Enter the fingerprint again"
+      },
+      "name": {
+        "label": "Machine name",
+        "required": "Enter a machine name",
+        "tooLong": "The machine name is too long",
+        "invalid": "Enter the machine name again"
+      }
     }
   },
   "write": {
@@ -1317,8 +1359,6 @@
       "place": "{{machine}} › {{place}}",
       "lastReceived": "Last received",
       "lastRead": "Last read",
-      "machineOffline": "The machine is not connected (last received {{at}}). The Claude Code on it may still be running",
-      "machineOfflineNever": "The machine is not connected. The Claude Code on it may still be running",
       "stopped": "Stopped",
       "readOnly": "A lane conversation is read-only",
       "empty": "No messages yet",
@@ -1337,6 +1377,31 @@
         "other": "Other"
       },
       "unitAria": "{{kind}} {{at}}"
+    },
+    "notices": {
+      "offline": "Not connected to the machine (last received {{at}}). Claude Code on the machine has not necessarily stopped",
+      "offlineNever": "Not connected to the machine. Claude Code on the machine has not necessarily stopped",
+      "paused": "Paused. Run `nd-runtime resume` on the machine to start sending again",
+      "quota": "The send limit has been reached. The conversation logs remain on the machine and arrive from where they left off once the limit recovers",
+      "outdated": "Update nd runtime (version {{version}} or later is required). Conversations do not arrive until you update",
+      "collectorNotRunning": "Conversations inside containers cannot be collected (the collector container is not running). Host conversations are arriving",
+      "dockerUnavailable": "Conversations inside containers cannot be collected (Docker is unavailable). Host conversations are arriving",
+      "updateSteps": "How to update"
+    },
+    "machines": {
+      "title": "Local machines",
+      "state": {
+        "online": "Online",
+        "offline": "Not connected",
+        "paused": "Paused",
+        "pending": "Waiting for registration",
+        "suspended": "Suspended"
+      },
+      "noHeartbeat": "Nothing received yet",
+      "noSessions": "No conversations yet. Conversations of organizers and lanes started with `ndf relay run` appear here",
+      "readableUntil": "Last received {{at}}. The conversation can be read until {{date}}",
+      "containerNote": "Containers are shown only to tell them apart. Only the person who registered this machine can read its conversations",
+      "hiddenNote": "Sessions started with `--no-relay` and sessions started while paused are not shown here"
     }
   },
   "externalLink": {

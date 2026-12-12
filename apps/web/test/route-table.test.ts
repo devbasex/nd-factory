@@ -53,8 +53,7 @@ describe("画面マップの表", () => {
     const used = new Set(ROUTES.flatMap((r) => r.operations));
     const missing = OPERATIONS.filter((op) => op.endpoint === "user" && !used.has(op.name)).map((op) => op.name);
     // 画面を持たないのは、オーガナイザー専用の委任だけが呼べる起票の依頼だけである（人が呼ぶと 403。docs/design/api.md の操作の一覧）
-    // 手元のマシンの登録の配布物（machine_downloads.list）は、R14 の「手元のマシン」を作る後のタスク（#399）が画面の表へ足すまで、画面を持たない
-    expect([...missing].sort()).toEqual(["issue_requests.create", "machine_downloads.list"]);
+    expect(missing).toEqual(["issue_requests.create"]);
   });
 });
 

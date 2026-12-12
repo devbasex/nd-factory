@@ -21,6 +21,7 @@
     "./ndf-contract-use": "./src/ndf-contract-use.ts",
     "./ndf-contract-use-schema": "./src/ndf-contract-use-schema.ts",
     "./data": "./src/data.ts",
+    "./data/nd-relay-container-setup.sh": "./data/nd-relay-container-setup.sh",
     "./client": "./src/client.ts",
     "./row-codec": "./src/row-codec.ts",
     "./rows/*": "./src/rows/*.ts",

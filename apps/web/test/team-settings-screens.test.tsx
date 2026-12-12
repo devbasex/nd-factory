@@ -1,6 +1,5 @@
 import auditDoc from "@nd-factory/contracts/generated/dummy/audit_records.list.json";
 import settingsDoc from "@nd-factory/contracts/generated/dummy/execution_settings.get.json";
-import machinesDoc from "@nd-factory/contracts/generated/dummy/machines.list.json";
 import keysDoc from "@nd-factory/contracts/generated/dummy/model_keys.list.json";
 import usageDoc from "@nd-factory/contracts/generated/dummy/usage.get.json";
 import recordsDoc from "@nd-factory/contracts/generated/dummy/usage_records.list.json";
@@ -23,7 +22,6 @@ const items = (doc: unknown) => (doc as { normal: { items: Row[] }[] }).normal[0
 const SETTINGS = item(settingsDoc);
 const TEAM_ID = SETTINGS["team_id"] as string;
 const KEYS = items(keysDoc);
-const MACHINES = items(machinesDoc);
 const USAGE = item(usageDoc);
 const RECORDS = items(recordsDoc);
 const roleRecords = (role: "owner" | "member") => ((auditDoc as Doc).byRole![role][0] as { items: Row[] }).items;
@@ -82,8 +80,6 @@ const handlerOf =
         return { ok: true, item: SETTINGS };
       case "model_keys.list":
         return list(KEYS);
-      case "machines.list":
-        return list(MACHINES);
       case "usage.get":
         return { ok: true, item: USAGE };
       case "usage_records.list":
@@ -159,17 +155,14 @@ afterEach(() => {
 });
 
 describe("実行の場所（R11）", () => {
-  it("既定の設定・キーの一覧・手元のマシンの一覧を出し、止めたマシンには止めた理由を出す", async () => {
-    const { host } = screen(ExecutionScreen as Screen, handlerOf());
+  it("既定の設定・キーの一覧を出し、手元のマシンの一覧は出さず読まない（R14 へ移した）", async () => {
+    const { host, calls } = screen(ExecutionScreen as Screen, handlerOf());
     await ready(host);
     expect(section(host, "keys").querySelectorAll("[data-key]")).toHaveLength(KEYS.length);
-    expect(section(host, "machines").querySelectorAll("[data-machine]")).toHaveLength(MACHINES.length);
-    const stopped = MACHINES.find((m) => m["state"] === "suspended")!;
-    const row = host.querySelector(`[data-machine="${String(stopped["machine_id"])}"]`)!;
-    expect(row.textContent).toContain("止めた");
-    expect(row.textContent).toContain("盗まれた兆候");
-    const filed = MACHINES.find((m) => m["key_storage"] === "file")!;
-    expect(host.querySelector(`[data-machine="${String(filed["machine_id"])}"]`)!.textContent).toContain("TPM が無く");
+    expect(host.querySelector('[data-section="machines"], [data-machine]')).toBeNull();
+    // 「手元のマシン」は実行の場所の設定の値としては残るので、節の見出しで確かめる
+    expect([...host.querySelectorAll("h2")].map((h) => h.textContent)).not.toContain("手元のマシン");
+    expect(calls.some((c) => c.name.startsWith("machine"))).toBe(false);
   });
 
   it("キーを足すと、書いた値を送り、送った後の画面と入力欄にキーの値を残さない", async () => {
@@ -190,39 +183,16 @@ describe("実行の場所（R11）", () => {
     expect((inputLabeled(dialog(host)!, "キー") as HTMLInputElement).value).toBe("");
   });
 
-  it("手元のマシンを外すときは理由の種類を選ばないと送らず、選ぶと送る", async () => {
-    const { host, named } = screen(ExecutionScreen as Screen, handlerOf());
-    await ready(host);
-    const first = MACHINES[0]!;
-    click(buttonNamed(host.querySelector<HTMLElement>(`[data-machine="${String(first["machine_id"])}"]`)!, "外す"));
-    click(dialogButton(host, "外す"));
-    expect(dialog(host)?.querySelector('[role="alert"]')?.textContent).toMatch(/^外す理由の種類を選/);
-    expect(named("machines.delete")).toHaveLength(0);
-    type(inputLabeled(dialog(host)!, "外す理由の種類"), "compromised");
-    click(dialogButton(host, "外す"));
-    await until(() => expect(named("machines.delete")).toHaveLength(1));
-    expect(named("machines.delete")[0]!.item).toEqual({ machine_id: first["machine_id"], removal_kind: "compromised", idempotency_key: expect.any(String) });
-  });
-
-  it("登録のダイアログは、配布物の情報が無い間は最初の段から先へ進まない", async () => {
-    const { host, calls } = screen(ExecutionScreen as Screen, handlerOf());
-    await ready(host);
-    click(buttonNamed(host, "手元のマシンを登録する"));
-    expect(dialog(host)?.textContent).toContain("登録へ進めません");
-    click(dialogButton(host, "閉じる"));
-    expect(calls.some((c) => c.name === "machines.create")).toBe(false);
-  });
-
-  it("メンバーには読む項目だけを出し、変える・足す・外す・登録するを出さない", async () => {
+  it("メンバーには読む項目だけを出し、変える・足す・外すを出さない", async () => {
     const { host } = screen(ExecutionScreen as Screen, handlerOf(), "member");
     await ready(host);
     expect(section(host, "settings").textContent).toContain("サービスの実行環境");
-    for (const name of ["変える", "キーを足す", "外す", "手元のマシンを登録する"]) expect(buttonNamed(host, name)).toBeUndefined();
+    for (const name of ["変える", "キーを足す", "外す"]) expect(buttonNamed(host, name)).toBeUndefined();
     expect(host.querySelector("[data-section] select, [data-section] input")).toBeNull();
   });
 
-  it("キーも手元のマシンも無ければ、未設定の状態を出す", async () => {
-    const { host } = screen(ExecutionScreen as Screen, handlerOf({ "model_keys.list": () => list([]), "machines.list": () => list([]) }));
+  it("キーが無ければ、未設定の状態を出す", async () => {
+    const { host } = screen(ExecutionScreen as Screen, handlerOf({ "model_keys.list": () => list([]) }));
     await until(() => expect(host.querySelector('[data-state="unset"]')).not.toBeNull());
   });
 });

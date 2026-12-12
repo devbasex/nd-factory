@@ -428,6 +428,9 @@ export type ScreenReadView<T> = ReadState<T> & {
   loadMore: (() => void) | null;
 };
 
+/** 読み出しの応答の一覧の値を行の並びにする。配列でなければ 0 件 */
+export const rowsOf = <T,>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
+
 // 読み出しの値。読み込み中・エラーなどで値が無ければ null
 export function valueOf<T>(read: ScreenReadView<T>): T | null {
   return read.kind === "rows" || read.kind === "empty" || read.kind === "offline" ? read.value : null;
