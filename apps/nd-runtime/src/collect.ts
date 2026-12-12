@@ -5,6 +5,7 @@ import { join, sep } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { collectRequest, collectResponse, type CollectRequest, type CollectResponse } from "@nd-factory/contracts/machine-endpoint";
 import { BATCH_BODY_LIMIT, placeContainerId } from "@nd-factory/contracts/rows/local";
+import type { LogProbe } from "./pause-ranges.ts";
 import { checkTranscriptPath, isSkipped, listSessions, readStatusFile, type SessionNotice } from "./sessions.ts";
 import { isErrno } from "./state.ts";
 import { readChunk, sha256Hex, tailDigest } from "./tail.ts";
@@ -173,6 +174,22 @@ export async function collectOnce(
   } catch (error) {
     return { unavailable: isErrno(error, "ENOENT") ? "docker_unavailable" : "not_running" };
   }
+}
+
+/** 本文を読まずに大きさだけを見る `cursors` の位置。どの会話ログの大きさよりも後ろなので、収集コンテナは本文を返さない */
+const SIZE_ONLY_OFFSET = Number.MAX_SAFE_INTEGER;
+
+export const sizeCursor = (containerId: string, path: string): Cursor => ({ container_id: containerId, path, device: 0, inode: 0, offset: SIZE_ONLY_OFFSET });
+
+/** `reads` を、大きさだけを見た結果（パスごと）と、増えた分を読んだ結果に分ける */
+export function splitProbes(all: CollectResult["reads"]): { probes: Map<string, LogProbe>; reads: CollectResult["reads"] } {
+  const probes = new Map<string, LogProbe>();
+  for (const read of all) {
+    if (read.offset !== SIZE_ONLY_OFFSET) continue;
+    const missing = read.device === 0 && read.inode === 0 && read.size === 0;
+    probes.set(read.path, missing ? { kind: "missing" } : { kind: "present", ino: read.inode, size: read.size });
+  }
+  return { probes, reads: all.filter((read) => read.offset !== SIZE_ONLY_OFFSET) };
 }
 
 /** `docker ps -a` を 1 回打ち、Docker のコンテナの ID ごとの状態を返す。`docker` を呼べなければ null */

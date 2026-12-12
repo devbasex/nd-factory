@@ -26,6 +26,8 @@ import {
   createCollectorContext,
   createDockerRunner,
   dockerContainerStates,
+  sizeCursor,
+  splitProbes,
   sweepOnce,
   SWEEP_EVERY_MS,
   type CollectorContext,
@@ -51,9 +53,10 @@ import {
 import type { Io } from "./io.ts";
 import { loadSigner, type KeyDeps } from "./keystore.ts";
 import { openLog, type RuntimeLogger } from "./logs.ts";
+import { addRange, closeRange, probeHostLog, rangeKeyOf, sameLog, sentUpTo, type LogProbe, type RangeKey } from "./pause-ranges.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendView } from "./schedule.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
-import { acquireLock, isErrno, readState, updateState, type StatusRecord, type TranscriptRecord } from "./state.ts";
+import { acquireLock, isErrno, readState, updateState, type PausedRange, type StatusRecord, type TranscriptRecord } from "./state.ts";
 import {
   isPaused,
   LOG_DIR,
@@ -209,10 +212,11 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   // ---- 送信の記録 ----
   const records: TranscriptRecord[] = [...(initial.transcripts ?? [])];
   let sentStatuses: StatusRecord[] = [...(initial.status_sent ?? [])];
+  let pausedRanges: PausedRange[] = [...(initial.paused_ranges ?? [])];
   let recordsChanged = false;
   const persist = async (): Promise<void> => {
     recordsChanged = false;
-    await updateState(dir, (state) => ({ ...state, transcripts: records, status_sent: sentStatuses }));
+    await updateState(dir, (state) => ({ ...state, transcripts: records, status_sent: sentStatuses, paused_ranges: pausedRanges }));
   };
 
   // ---- 送る側の状態（メモリ） ----
@@ -253,6 +257,11 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let collectedOk = false;
   /** 置き場ごとの、最後に動いているのを見た時刻（ハートビートの `places` の `last_seen_at`）、最後に送った状態、その状態に変わった時刻 */
   const placeSeen = new Map<string, { at: number; state: HeartbeatPlace["state"]; changedAt: number }>();
+  /** この回に収集コンテナで見た、開発コンテナの会話ログの大きさ（パスごと） */
+  let containerProbes = new Map<string, LogProbe>();
+  /** 会話ログの無くなった送らない範囲を最後に片付けた時刻（メモリ。起動の後の最初の回と、その後は 1 日に 1 回） */
+  let lastRangePruneAtMs: number | null = null;
+  const rangesPruneDue = (): boolean => lastRangePruneAtMs === null || now() - lastRangePruneAtMs >= SWEEP_EVERY_MS;
   let lastSweptAtMs: number | null = initial.last_sweep_at ?? null;
   /** 後片付けを最後に試した時刻（メモリ）。失敗した後も 24 時間は打ち直さない */
   let lastSweepTriedAtMs: number | null = null;
@@ -504,7 +513,14 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const cursors: Cursor[] = [...new Set(previousConvs.map((conv) => conv.record))]
       .sort((a, b) => a.last_sent_at - b.last_sent_at)
       .map((rec) => ({ container_id: rec.container_id, path: rec.path, device: rec.dev, inode: rec.ino, offset: rec.sent_offset }));
-    const result = await collectOnce(collector, cursors);
+    const probed = new Map(
+      [...new Set([...records, ...previousConvs.map((conv) => conv.record)])]
+        .filter((r) => r.container_id !== HOST_CONTAINER_ID && needsProbe(rangeKeyOf(r.container_id, r.path)))
+        .map((r) => [r.path, r.container_id]),
+    );
+    // 大きさだけを見る行は本文を返さず量の上限に当たらないので、先に並べる
+    const result = await collectOnce(collector, [...[...probed].map(([path, containerId]) => sizeCursor(containerId, path)), ...cursors]);
+    containerProbes = new Map();
     if ("unavailable" in result) {
       collectorState = result.unavailable;
       collectedOk = false;
@@ -513,14 +529,16 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     } else {
       collectorState = "running";
       collectedOk = true;
-      containerScan = scanContainers(result, {
+      const { probes, reads } = splitProbes(result.reads);
+      for (const path of probed.keys()) containerProbes.set(path, probes.get(path) ?? { kind: "unreadable" });
+      containerScan = scanContainers({ ...result, reads }, {
         records,
         onRecordsChanged: () => {
           recordsChanged = true;
         },
       });
       // セッションファイルが消えた会話ログも、送っていない分が残る間は送り切る（ラッパーは終わるときにセッションファイルを消す）
-      containerDraining = carryOverContainers(previousConvs, containerScan.convs, records, result.reads, containerScan.noRelayPaths);
+      containerDraining = carryOverContainers(previousConvs, containerScan.convs, records, reads, containerScan.noRelayPaths);
       if (recordsChanged) await persist();
       for (const item of containerScan.rejected) log("session_not_read", { session_id: item.sessionId, reason: item.reason });
       pendingStatuses = [...(scan?.statuses ?? []), ...containerStatuses()];
@@ -542,10 +560,58 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** その置き場に、送らない範囲へ変換し終えていない再開の記録が残るか（残る間は、その置き場のチャンクと status を送らない） */
   const blockedPlace = (containerId: string): boolean => pendingResumes.some((r) => !r.converted.includes(containerId));
 
+  /** 同じ会話ログ（置き場とファイル名の組）の記録。まだ記録に入れていない仮の記録（開発コンテナの写しの照合の間）も含める */
+  const recordsOf = (key: RangeKey): TranscriptRecord[] =>
+    [...new Set([...records, ...allConvs().map((conv) => conv.record)])].filter((r) => sameLog(rangeKeyOf(r.container_id, r.path), key));
+
+  /** 大きさを見る要のある会話ログか（再開の記録をまだ変換していない置き場・終わりの決まっていない範囲・後片付けの回の範囲） */
+  const needsProbe = (key: RangeKey): boolean =>
+    blockedPlace(key.container_id) || pausedRanges.some((range) => sameLog(range, key) && (range.end === null || rangesPruneDue()));
+
+  /** 範囲の会話ログのパスごとの今の大きさ。開発コンテナのパスのうち、この回に見ていないものがあれば null（次の回に見る） */
+  const probeLog = async (key: RangeKey): Promise<Map<string, LogProbe> | null> => {
+    const probes = new Map<string, LogProbe>();
+    for (const path of new Set(recordsOf(key).map((r) => r.path))) {
+      const probe = key.container_id === HOST_CONTAINER_ID ? await probeHostLog(path) : containerProbes.get(path);
+      if (probe === undefined) return null;
+      probes.set(path, probe);
+    }
+    return probes;
+  };
+
   /**
-   * 再開の記録を、置き場ごとに送らない範囲（`pause_skip_until`）へ変換する。チャンクの回の頭（読み直しと collect の後）に呼ぶ。
-   * 再開より前に起動したセッションの会話ログは、送信済みのオフセットから今見た大きさまでを送らない範囲にし、`state.json` に書き終えてから
-   * 記録の `converted` に置き場を足す。ホストとすべての開発コンテナを終えた記録は消す。開発コンテナは、この回に collect で読めた置き場だけを変換する
+   * 終わりの決まっていない範囲の終わりを決め、後片付けの回には、会話ログの無くなった範囲を消す。開発コンテナの範囲は、collect で読めた回だけ扱う。
+   * 終わりを決められない範囲は残し、その会話ログだけを、次に決められる回まで送らない
+   */
+  const settleRanges = async (): Promise<void> => {
+    if (pausedRanges.length === 0) return;
+    const places = new Set((containerScan?.containers ?? []).map((c) => c.container_id));
+    const prune = rangesPruneDue();
+    let next: PausedRange[] = [];
+    for (const range of pausedRanges) {
+      const onHost = range.container_id === HOST_CONTAINER_ID;
+      if (!onHost && !collectedOk) {
+        next.push(range);
+        continue;
+      }
+      // コンテナのディレクトリごと片付いた
+      if (!onHost && !places.has(range.container_id)) continue;
+      const probes = range.end === null || prune ? await probeLog(range) : null;
+      if (probes === null) next.push(range);
+      else if (range.end === null) next = addRange(next, closeRange(range, recordsOf(range), probes) ?? range);
+      else if (![...probes.values()].every((probe) => probe.kind === "missing")) next.push(range);
+    }
+    if (prune && (collectedOk || collectorState === "not_used")) lastRangePruneAtMs = now();
+    if (JSON.stringify(next) === JSON.stringify(pausedRanges)) return;
+    pausedRanges = next;
+    await persist();
+  };
+
+  /**
+   * 再開の記録を、置き場ごとに送らない範囲（`paused_ranges`）へ変換する。チャンクの回の頭（読み直しと collect の後）に呼ぶ。
+   * 再開より前に起動したセッションと、すでに終わったセッションの会話ログは、送信済みのオフセットから後ろを、終わりの決まっていない範囲として
+   * `state.json` に書き終えてから、記録の `converted` に置き場を足す。範囲の終わりは `settleRanges` が今の大きさで決める。
+   * ホストとすべての開発コンテナを終えた記録は消す。開発コンテナは、この回に collect で読めた置き場だけを変換する
    */
   const convertPauses = async (): Promise<void> => {
     if (pendingResumes.length === 0) return;
@@ -554,23 +620,20 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     // ほかの読めなかった回は決められないので記録を残す（収集コンテナを消して作り直す間に記録を消すと、止めていた間の会話を後で送ってしまう）
     const hostOnly = collectorState === "not_used" && records.every((r) => r.container_id === HOST_CONTAINER_ID);
     const allPlaces = collectedOk ? [HOST_CONTAINER_ID, ...containers] : hostOnly ? [HOST_CONTAINER_ID] : null;
-    const convs = allConvs();
-    const candidates = [HOST_CONTAINER_ID, ...containers].filter((place) => blockedPlace(place));
-    // 大きさの分からない（この回に読めていない）会話ログがある開発コンテナは、次の回に回す
-    const ready = candidates.filter((place) => place === HOST_CONTAINER_ID || convs.every((conv) => conv.containerId !== place || conv.fetched !== null));
+    const ready = [HOST_CONTAINER_ID, ...containers].filter((place) => blockedPlace(place));
     if (ready.length === 0) return;
-    for (const conv of convs) {
-      if (!ready.includes(conv.containerId)) continue;
-      const started = Date.parse(conv.notice.startedAt);
-      const hit = pendingResumes.some((r) => !r.converted.includes(conv.containerId) && !(started >= (r.resumed_at ?? 0)));
-      if (!hit) continue;
-      const rec = conv.record;
-      const end = Math.max(conv.size, rec.sent_offset);
-      if ((rec.pause_skip_until ?? 0) >= end) continue;
-      rec.pause_skip_until = end;
-      recordsChanged = true;
+    const startedAt = new Map(allConvs().map((conv) => [conv.record, Date.parse(conv.notice.startedAt)]));
+    /** 再開の後に起動したセッションの記録は、それだけでは送らない範囲を作らない（終わったセッションの起動の時刻は分からないので作る側に倒す） */
+    const startedLater = (rec: TranscriptRecord): boolean => {
+      const started = startedAt.get(rec);
+      return started !== undefined && pendingResumes.every((r) => r.converted.includes(rec.container_id) || started >= (r.resumed_at ?? Number.POSITIVE_INFINITY));
+    };
+    const hit = [...new Set([...records, ...startedAt.keys()])].filter((rec) => ready.includes(rec.container_id) && !startedLater(rec));
+    for (const rec of hit) {
+      const key = rangeKeyOf(rec.container_id, rec.path);
+      pausedRanges = addRange(pausedRanges, { ...key, start: sentUpTo(recordsOf(key)), end: null });
     }
-    if (recordsChanged) await persist();
+    await persist();
     const targets = new Set(pendingResumes.map((r) => r.paused_at));
     try {
       const next = await updatePauseLog(dir, (records) =>
@@ -623,6 +686,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       await refresh();
       await collectRound();
       await convertPauses();
+      await settleRanges();
       roundTargets = new Map(allConvs().map((conv) => [slotOf(conv), conv.size]));
     }
     if (scan === null) return {};
@@ -633,7 +697,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       const slot = slotOf(conv);
       if (continuing && !roundTargets.has(slot)) continue;
       if (blockedPlace(conv.containerId)) continue;
-      const item = await readPending(conv, deferredKeys.has(slot), at);
+      const item = await readPending(conv, deferredKeys.has(slot), at, pausedRanges);
       if (item === null) {
         stalledSize.set(slot, conv.size);
         roundTargets.delete(slot);

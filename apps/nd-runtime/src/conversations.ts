@@ -6,9 +6,10 @@ import { join, resolve } from "node:path";
 import type { z } from "zod";
 import type { CollectResult } from "./collect.ts";
 import { checkTranscriptPath, hostProjectsRoot, isSkipped, listSessions, parseSessionFile, readStatusFile, type SessionNotice } from "./sessions.ts";
+import { nextPause, rangeKeyOf, type NextPause } from "./pause-ranges.ts";
 import { type BatchChunk } from "./schedule.ts";
 import { continuesFrom, readChunk, sha256Hex, tailDigest } from "./tail.ts";
-import type { StatusRecord, TranscriptRecord } from "./state.ts";
+import type { PausedRange, StatusRecord, TranscriptRecord } from "./state.ts";
 
 // ホストの共有ディレクトリのセッションファイルから、手元の会話（コンテナの ID・ラッパーの ID の組）を決め、
 // 送っていないバイト列を 1 つずつのチャンクにし、サーバーの応答を送信の記録へ反映する。開発コンテナの分は、収集コンテナの結果
@@ -286,19 +287,11 @@ export type PendingItem = BatchChunk & {
 
 type PendingBase = Omit<PendingItem, "kind" | "gapReason" | "offset" | "bytes" | "length" | "gapLength" | "gapEnd" | "prevTail">;
 
-/**
- * 一時停止で送らない範囲（`pause_skip_until`）が残っていれば、その範囲の「欠落範囲」のマーカー（`paused`）を返す。
- * 会話ログが送らない範囲の終わりより短くなっていれば、読めない範囲として扱うよう `shrunk` を返す。残っていなければ null
- */
-function pausedPending(conv: Conv, base: PendingBase): PendingItem | "shrunk" | null {
+/** 送信済みのオフセットから `end` まで（会話ログの今の大きさまで）の、一時停止の「欠落範囲」のマーカー。送る範囲が無ければ null */
+function pausedGap(conv: Conv, base: PendingBase, end: number): PendingItem | null {
   const rec = conv.record;
-  const end = rec.pause_skip_until;
-  if (end === undefined) return null;
-  if (end <= rec.sent_offset) {
-    delete rec.pause_skip_until;
-    return null;
-  }
-  if (conv.size < end) return "shrunk";
+  const gapEnd = Math.min(end, conv.size);
+  if (gapEnd <= rec.sent_offset) return null;
   return {
     ...base,
     kind: "gap",
@@ -306,18 +299,22 @@ function pausedPending(conv: Conv, base: PendingBase): PendingItem | "shrunk" | 
     offset: rec.sent_offset,
     bytes: new Uint8Array(),
     length: 0,
-    gapLength: Math.min(end - rec.sent_offset, CHUNK_LIMIT),
-    gapEnd: end,
+    gapLength: Math.min(gapEnd - rec.sent_offset, CHUNK_LIMIT),
+    gapEnd,
     prevTail: rec.tail_sha256,
   };
 }
 
+/** 送らない範囲の手前まで読んでも送れる行が無い（行の途中から送らない範囲に入る）とき、その行の頭からを送らない範囲に含める */
+const crossingGap = (conv: Conv, base: PendingBase, pause: NextPause): PendingItem | null =>
+  pause.kind === "until" && pause.end !== null && conv.size > pause.limit ? pausedGap(conv, base, pause.end) : null;
+
 /**
  * 手元の会話の次のチャンクを用意する。送るものが無ければ null。
  * 読めない範囲（消えた・短くなった・置き換わった）は「欠落範囲」のマーカー（`missing`）に、一時停止で送らない範囲は
- * マーカー（`paused`）にする
+ * マーカー（`paused`）にする。`ranges` は一時停止で送らない範囲の全体
  */
-export async function readPending(conv: Conv, deferred: boolean, nowMs: number): Promise<PendingItem | null> {
+export async function readPending(conv: Conv, deferred: boolean, nowMs: number, ranges: readonly PausedRange[]): Promise<PendingItem | null> {
   const rec = conv.record;
   const base: PendingBase = { key: conv.key, lastSentAt: rec.last_sent_at, deferred, conv, readAt: new Date(nowMs).toISOString() };
   const gap = (): PendingItem => {
@@ -336,17 +333,21 @@ export async function readPending(conv: Conv, deferred: boolean, nowMs: number):
     };
   };
   if (conv.path === null) return rec.sent_offset > 0 ? gap() : null;
-  if (conv.fetched !== undefined) return fetchedPending(conv, base, gap);
+  if (conv.fetched !== undefined) return fetchedPending(conv, base, gap, ranges);
   if (rec.dev !== conv.dev || rec.ino !== conv.ino) {
     if (rec.sent_offset > 0) return gap();
     rec.dev = conv.dev;
     rec.ino = conv.ino;
   }
-  const paused = pausedPending(conv, base);
-  if (paused === "shrunk") return rec.sent_offset > 0 ? gap() : dropSkip(rec);
-  if (paused !== null) return paused;
-  const result = await readChunk(conv.path, rec.sent_offset, conv.drainEnd);
-  if (result === null) return null;
+  const pause = nextPause(ranges, rangeKeyOf(conv.containerId, conv.path), rec.sent_offset);
+  if (pause.kind === "blocked") return null;
+  const skipped = pause.kind === "skip" ? pausedGap(conv, base, pause.end) : null;
+  if (skipped !== null) return skipped;
+  // 送らない範囲の途中で会話ログが終わっているときは、本文を読まずに、短くなっていないかだけを見る
+  const limit = pause.kind === "until" ? pause.limit : pause.kind === "skip" ? rec.sent_offset : undefined;
+  const end = limit === undefined ? conv.drainEnd : Math.min(limit, conv.drainEnd ?? limit);
+  const result = await readChunk(conv.path, rec.sent_offset, end);
+  if (result === null) return crossingGap(conv, base, pause);
   if ("shrunk" in result) return rec.sent_offset > 0 ? gap() : null;
   return {
     ...base,
@@ -361,14 +362,8 @@ export async function readPending(conv: Conv, deferred: boolean, nowMs: number):
   };
 }
 
-/** 頭から送る会話ログが送らない範囲より短くなった。送っていない範囲は無いので、送らない範囲を捨てて次の回に読み直す */
-function dropSkip(rec: TranscriptRecord): null {
-  delete rec.pause_skip_until;
-  return null;
-}
-
 /** 開発コンテナの会話ログの次のチャンク。収集コンテナが読んだ増えた分を使い、置き換わった・短くなった会話ログは欠落範囲にする */
-function fetchedPending(conv: Conv, base: PendingBase, gap: () => PendingItem): PendingItem | null {
+function fetchedPending(conv: Conv, base: PendingBase, gap: () => PendingItem, ranges: readonly PausedRange[]): PendingItem | null {
   const rec = conv.record;
   if (rec.dev !== conv.dev || rec.ino !== conv.ino) {
     // 同一性がまだ分からない記録（0）は、収集コンテナが最初に読んだ値を取り込む
@@ -381,12 +376,14 @@ function fetchedPending(conv: Conv, base: PendingBase, gap: () => PendingItem): 
   const fetched = conv.fetched;
   // この回に読めていない会話ログの大きさは分からないので、送らない範囲も読めた回に扱う
   if (fetched === null || fetched === undefined) return null;
-  const paused = pausedPending(conv, base);
-  if (paused === "shrunk") return rec.sent_offset > 0 ? gap() : dropSkip(rec);
-  if (paused !== null) return paused;
+  const pause = nextPause(ranges, rangeKeyOf(conv.containerId, rec.path), rec.sent_offset);
+  if (pause.kind === "blocked") return null;
+  if (pause.kind === "skip") return pausedGap(conv, base, pause.end);
   // 受けた分が今の送信済みの位置からのものでなければ、次の回に読み直す
-  if (fetched.offset !== rec.sent_offset || fetched.bytes.length === 0) return null;
-  return { ...base, kind: "body", gapReason: "missing", offset: rec.sent_offset, bytes: fetched.bytes, length: fetched.bytes.length, gapLength: 0, gapEnd: 0, prevTail: fetched.prevTail };
+  if (fetched.offset !== rec.sent_offset) return null;
+  const bytes = pause.kind === "until" ? cutAtLine(fetched.bytes, pause.limit - rec.sent_offset) : fetched.bytes;
+  if (bytes.length === 0) return crossingGap(conv, base, pause);
+  return { ...base, kind: "body", gapReason: "missing", offset: rec.sent_offset, bytes, length: bytes.length, gapLength: 0, gapEnd: 0, prevTail: fetched.prevTail };
 }
 
 /** 要求に載せるチャンクの形にする */
@@ -417,8 +414,6 @@ function advanceGeneration(conv: Conv): void {
   rec.tail_sha256 = "";
   rec.dev = conv.dev;
   rec.ino = conv.ino;
-  // 新しい会話ログの ID は頭から送るので、前の ID の送らない範囲は当たらない
-  delete rec.pause_skip_until;
 }
 
 /** サーバーの応答の 1 つ分を送信の記録へ反映する。`deferred` のときだけ true を返す（次の要求で同じチャンクを先に送るため） */
@@ -431,7 +426,6 @@ export async function applyOutcome(item: PendingItem, outcome: ChunkOutcome, now
       if (item.kind === "gap" && item.gapReason === "paused") {
         // 送らない範囲は会話ログの中に残っているので、世代を進めずにその後ろから続ける（直前の 4 KB の要約値は、マーカーの後なのでサーバーが照合しない）
         rec.sent_offset = outcome.next_offset;
-        if (rec.sent_offset >= item.gapEnd) delete rec.pause_skip_until;
         rec.tail_sha256 = conv.fetched === undefined ? await safeTailDigest(conv.path, rec.sent_offset, "") : "";
       } else if (item.kind === "gap" && outcome.next_offset < item.gapEnd) {
         // 欠落範囲の残りを、次の要求で続きのマーカーとして送る（世代はまだ進めない）
@@ -668,8 +662,11 @@ export function carryOverContainers(
 
 /** 収集コンテナが読んだ増えた分を、送る範囲の終端（`drainEnd`）までにし、最後の改行で切る */
 function drainBytes(read: CollectResult["reads"][number], end: number): Uint8Array {
-  const bytes = Buffer.from(read.body, "base64");
-  const limit = end - read.offset;
+  return cutAtLine(Buffer.from(read.body, "base64"), end - read.offset);
+}
+
+/** バイト列を `limit` までにし、最後の改行で切る。改行が無ければ、チャンクの上限に届く長い行だけをバイトで切る */
+function cutAtLine(bytes: Uint8Array, limit: number): Uint8Array {
   if (limit <= 0) return new Uint8Array();
   if (bytes.length <= limit) return new Uint8Array(bytes);
   const cut = bytes.subarray(0, limit);
