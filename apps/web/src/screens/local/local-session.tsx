@@ -1,9 +1,10 @@
-import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { formatDateTime } from "../../i18n/format.ts";
 import { routePath } from "../../routes/route-table.ts";
+import { OPEN_SUBAGENTS_MAX } from "../../transcript/engine.ts";
 import type { ChunkIn, DisplayUnit } from "../../transcript/types.ts";
 import { findSubagent } from "../../transcript/subagent.ts";
 import { type TranscriptStream, useTranscript } from "../../transcript/use-transcript.ts";
@@ -16,6 +17,7 @@ import { TimeText } from "../../ui/time-text.tsx";
 import { TopBar } from "../../ui/top-bar.tsx";
 import { ConversationFlow } from "../conversation.tsx";
 import { startForegroundPolling, useForegroundPolling } from "../shared/foreground-polling.ts";
+import { createSessionCache, type SessionRows } from "./session-cache.ts";
 import { type SubagentSource } from "./tool-view.tsx";
 import { UnitView } from "./unit-view.tsx";
 
@@ -133,7 +135,7 @@ function LocalSessionHeader({ machine, session }: { machine: MachineRow | null; 
 
 type ReadStatus = "loading" | "ready" | "notFound";
 
-function useLocalSession(client: LocalClient, machineId: string, containerId: string, sessionId: string) {
+function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, containerId: string, sessionId: string) {
   const transcript = useTranscript(`${machineId}/${containerId}/${sessionId}`);
   const [machine, setMachine] = useState<MachineRow | null>(null);
   const [session, setSession] = useState<SessionRow | null>(null);
@@ -142,11 +144,27 @@ function useLocalSession(client: LocalClient, machineId: string, containerId: st
   const [status, setStatus] = useState<ReadStatus>("loading");
   const [olderMore, setOlderMore] = useState(false);
   const [olderFailed, setOlderFailed] = useState(false);
+  // 端末のキャッシュを調べ終えたか（それまでは「つながると読めます」を出さない）と、キャッシュを受け取った時刻
+  const [cacheChecked, setCacheChecked] = useState(false);
+  const [cachedAt, setCachedAt] = useState<number | null>(null);
+  const [cache] = useState(() => createSessionCache(`${machineId}/${containerId}/${sessionId}`));
   const latest = useRef(transcript);
   latest.current = transcript;
+  const device = useRef(io.device);
+  device.current = io.device;
 
   // 読んだ位置。epoch が変わったら（Worker を作り直したら）最新のページから読み直す
-  const position = useRef<{ epoch: number; loaded: boolean; newest: number | null; tick: number; gone: boolean }>({ epoch: -1, loaded: false, newest: null, tick: 0, gone: false });
+  // restorable は、サーバーの最新のページより先に、端末にある分を出してよいこと
+  const position = useRef<{ epoch: number; loaded: boolean; restorable: boolean; newest: number | null; tick: number; gone: boolean }>({
+    epoch: -1,
+    loaded: false,
+    restorable: true,
+    newest: null,
+    tick: 0,
+    gone: false,
+  });
+  // キャッシュへ置く、左の一覧の段の行（毎回は読み直さない）
+  const siblingRows = useRef<readonly SessionRow[]>([]);
   // 読み出しと「古い分を読む」の入れ違いで連番の順を崩さない
   const chain = useRef<Promise<unknown>>(Promise.resolve());
   const serial = useCallback(<T,>(task: () => Promise<T>): Promise<T> => {
@@ -161,20 +179,67 @@ function useLocalSession(client: LocalClient, machineId: string, containerId: st
     [client, machineId, containerId, sessionId],
   );
 
+  const markGone = useCallback(() => {
+    position.current.gone = true;
+    setStatus("notFound");
+    cache.clear(device.current);
+  }, [cache]);
+
+  // Worker を作り直していたら、持っている分が消えているので、読んだ位置を初めに戻す
+  const syncEpoch = useCallback(() => {
+    const pos = position.current;
+    if (pos.epoch === latest.current.epoch) return;
+    Object.assign(pos, { epoch: latest.current.epoch, loaded: false, newest: null, restorable: true });
+  }, []);
+
+  // 端末にある分（落ちた Worker に渡していた分か、端末のキャッシュ）を先に出す。続きは、その最後の連番から読む
+  const restore = useCallback(
+    () =>
+      serial(async () => {
+        syncEpoch();
+        const pos = position.current;
+        if (pos.gone || pos.loaded || !pos.restorable) return;
+        if (cache.tail().items.length === 0) {
+          const found = device.current === null ? null : await cache.load(device.current).catch(() => null);
+          setCacheChecked(true);
+          if (found === null) return;
+          setCachedAt(found.receivedAt);
+          // 先に読めたサーバーの行があれば、それを残す
+          setSession((prev) => prev ?? found.rows.session);
+          setMachine((prev) => prev ?? found.rows.machine);
+          setAgents((prev) => (prev.length > 0 ? prev : found.rows.agents));
+          setSiblings((prev) => (prev.length > 0 ? prev : found.rows.siblings));
+          if (siblingRows.current.length === 0) siblingRows.current = found.rows.siblings;
+        }
+        const { items, older } = cache.tail();
+        pos.restorable = false;
+        if (items.length > 0) {
+          const reload = await latest.current.append(items.map(toChunk), true);
+          pos.newest = newestOf(items);
+          pos.loaded = reload.length === 0;
+          setOlderMore(older);
+        }
+        setStatus((prev) => (prev === "loading" ? "ready" : prev));
+      }),
+    [cache, serial, syncEpoch],
+  );
+
   const loadLatest = useCallback(async () => {
     const page = await messages({ direction: "older" });
     if (page.kind === "notFound") {
-      position.current.gone = true;
-      setStatus("notFound");
+      markGone();
       return;
     }
     if (page.kind === "error") throw new Error("read");
+    await latest.current.reset();
+    position.current.restorable = false;
+    cache.replace(page.items, page.next !== null);
     const reload = await latest.current.append(page.items.map(toChunk), true);
     position.current.loaded = true;
     position.current.newest = newestOf(page.items);
     setOlderMore(page.next !== null);
     if (reload.length > 0) position.current.loaded = false;
-  }, [messages]);
+  }, [cache, markGone, messages]);
 
   const readNewer = useCallback(async () => {
     // 新しい方の行を落としている間は、新しい方へ読まない
@@ -183,14 +248,14 @@ function useLocalSession(client: LocalClient, machineId: string, containerId: st
       const cursor = position.current.newest;
       const page = await messages(cursor === null ? { direction: "older" } : { direction: "newer", cursor: String(cursor) });
       if (page.kind === "notFound") {
-        position.current.gone = true;
-        setStatus("notFound");
+        markGone();
         return;
       }
       if (page.kind === "error") throw new Error("read");
       // 前の読み出しより後に届いた古い応答は捨てる
       const fresh = page.items.filter((row) => cursor === null || row.seq > cursor);
       if (fresh.length > 0) {
+        cache.newer(fresh);
         const reload = await latest.current.append(fresh.map(toChunk), page.next === null);
         position.current.newest = newestOf(fresh) ?? position.current.newest;
         if (reload.length > 0) {
@@ -200,84 +265,124 @@ function useLocalSession(client: LocalClient, machineId: string, containerId: st
       }
       if (page.next === null) return;
     }
-  }, [messages]);
+  }, [cache, markGone, messages]);
 
   const read = useCallback(async () => {
     const pos = position.current;
     if (pos.gone) return;
+    await restore();
+    await cache.prepare(device.current);
     const sessions = pageOf<SessionRow>(await client.call("local_sessions.list", [{ machine_id: machineId as never, container_id: containerId, session_id: sessionId }]));
     if (sessions.kind === "error") throw new Error("read");
     const body = sessions.kind === "ok" ? sessions.items.find((row) => row.agent_id === null) : undefined;
     if (body === undefined) {
-      pos.gone = true;
-      setStatus("notFound");
+      markGone();
       return;
     }
     setSession(body);
     // マシンの状態（つながっていない）は添え書きのために読む。読めなくても会話は読む
     const machines = pageOf<MachineRow>(await client.call("machines.list", [{}]));
-    setMachine(machines.kind === "ok" ? (machines.items.find((m) => m.machine_id === body.machine_id) ?? null) : null);
-    if (sessions.kind === "ok") setAgents(sessions.items.filter((row) => row.agent_id !== null));
+    const found = machines.kind === "ok" ? (machines.items.find((m) => m.machine_id === body.machine_id) ?? null) : null;
+    setMachine(found);
+    const children = sessions.kind === "ok" ? sessions.items.filter((row) => row.agent_id !== null) : [];
+    setAgents(children);
     // 左の一覧の段は、5 回に 1 回だけ読み直す
     if (pos.tick % 5 === 0) {
       const all = pageOf<SessionRow>(await client.call("local_sessions.list", [{ machine_id: machineId as never }]));
-      if (all.kind === "ok") setSiblings(all.items.filter((row) => row.agent_id === null));
+      if (all.kind === "ok") {
+        siblingRows.current = all.items.filter((row) => row.agent_id === null);
+        setSiblings(siblingRows.current);
+      }
     }
     pos.tick += 1;
     await serial(async () => {
-      if (pos.epoch !== latest.current.epoch) {
-        pos.epoch = latest.current.epoch;
-        pos.loaded = false;
-        pos.newest = null;
-      }
-      if (!pos.loaded) {
-        await latest.current.reset();
-        await loadLatest();
-      } else {
-        await readNewer();
-      }
+      syncEpoch();
+      if (!pos.loaded) await loadLatest();
+      else await readNewer();
     });
-    if (!pos.gone) setStatus("ready");
-  }, [client, machineId, containerId, sessionId, serial, loadLatest, readNewer]);
+    if (pos.gone) return;
+    setStatus("ready");
+    cache.commit({ machine: found, session: body, agents: children, siblings: siblingRows.current } satisfies SessionRows);
+  }, [cache, client, machineId, containerId, sessionId, serial, restore, markGone, syncEpoch, loadLatest, readNewer]);
 
   const polling = useForegroundPolling(read, POLL_MS);
+
+  // 端末のデータは画面より後に開くことがある。開いたら、次の読み出しを待たずにキャッシュの分を出す
+  useEffect(() => {
+    if (io.device !== null) void restore().catch(() => {});
+  }, [io.device, restore]);
+
+  // 画面を離れるか隠すときに、まだ書いていない分を書く
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") cache.flush();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      cache.flush();
+    };
+  }, [cache]);
 
   const loadOlder = useCallback(async () => {
     setOlderFailed(false);
     await serial(async () => {
-      const cursor = latest.current.oldestSeq;
+      const { oldestSeq, trimmedBefore } = latest.current;
+      // カーソルの連番のチャンクは返らない。上限で落とした境目のチャンクには落とした行が残るので、そのチャンクから読む
+      const cursor = trimmedBefore === null ? oldestSeq : trimmedBefore + 1;
       if (cursor === null) return;
       try {
         const page = await messages({ direction: "older", cursor: String(cursor) });
         if (page.kind !== "ok") throw new Error("read");
+        cache.older(page.items, cursor, page.next !== null);
         if (page.items.length > 0) await latest.current.prepend(page.items.map(toChunk));
         setOlderMore(page.next !== null && page.items.length > 0);
       } catch {
         setOlderFailed(true);
       }
     });
-  }, [messages, serial]);
+  }, [cache, messages, serial]);
 
   const loadNewer = useCallback(async () => {
     await serial(async () => {
-      const cursor = latest.current.trimmedAfter;
-      if (cursor === null) return;
-      const page = await messages({ direction: "newer", cursor: String(cursor) });
+      const from = latest.current.trimmedAfter;
+      if (from === null) return;
+      // 落とした境目のチャンクも含めて読む
+      const page = await messages({ direction: "newer", cursor: String(from - 1) });
       if (page.kind !== "ok") return;
+      cache.newer(page.items);
       await latest.current.append(page.items.map(toChunk), page.next === null);
       position.current.newest = newestOf(page.items) ?? position.current.newest;
     });
-  }, [messages, serial]);
+  }, [cache, messages, serial]);
 
   // 最新の 1 ページから読み直す
   const backToLatest = useCallback(async () => {
-    await serial(async () => {
-      await latest.current.reset();
-      await loadLatest();
-    });
+    await serial(loadLatest);
   }, [serial, loadLatest]);
 
-  return { transcript, machine, session, agents, siblings, status, olderMore, olderFailed, polling, loadOlder, loadNewer, backToLatest, retry: read };
+  return { transcript, machine, session, agents, siblings, status, olderMore, olderFailed, cacheChecked, readAt: polling.lastReadAt ?? cachedAt, polling, loadOlder, loadNewer, backToLatest, retry: read };
+}
+
+type OpenThread = { agentId: string; evict: () => void };
+type OpenThreads = { makeRoom(agentId: string): void; add(thread: OpenThread): void; remove(thread: OpenThread): void };
+
+// 開いているサブエージェントの会話。同時に開けるのは OPEN_SUBAGENTS_MAX までで、次を開く前に、最も前に開いた会話を
+// 読み出しごと止めてカードを畳む。同じ会話を別のカードで開くときも、Worker の流れを取り合わないよう前のカードを畳む
+function createOpenThreads(): OpenThreads {
+  let threads: readonly OpenThread[] = [];
+  return {
+    makeRoom(agentId) {
+      threads.find((thread) => thread.agentId === agentId)?.evict();
+      while (threads.length >= OPEN_SUBAGENTS_MAX) threads[0]?.evict();
+    },
+    add(thread) {
+      threads = [...threads, thread];
+    },
+    remove(thread) {
+      threads = threads.filter((held) => held !== thread);
+    },
+  };
 }
 
 // 開いたサブエージェントの会話。本体と同じく末尾の 1 ページから読み、開いている間は 2 秒ごとに新しい方へ読む
@@ -285,36 +390,66 @@ function openSubagent(
   client: LocalClient,
   scope: { machineId: string; containerId: string; sessionId: string },
   row: { agent_id: string | null },
-  transcript: () => { openStream(agentId: string): TranscriptStream },
-): { subscribe(onUnits: (units: readonly DisplayUnit[]) => void): () => void } {
+  transcript: () => { epoch: number; openStream(agentId: string): TranscriptStream },
+  opened: OpenThreads,
+): ReturnType<SubagentSource["open"]> {
   const agentId = row.agent_id ?? "";
   return {
-    subscribe(onUnits) {
+    subscribe(onUnits, onClose) {
+      opened.makeRoom(agentId);
       const stream = transcript().openStream(agentId);
       const off = stream.subscribe(onUnits);
       let newest: number | null = null;
+      let epoch = transcript().epoch;
+      let closed = false;
       const call = async (item: { direction: "older" | "newer"; cursor?: string }) =>
         pageOf<MessageRow>(
           await client.call("local_messages.list", [{ machine_id: scope.machineId as never, container_id: scope.containerId, session_id: scope.sessionId, agent_id: agentId, ...item }]),
         );
       const read = async () => {
+        // Worker を作り直していたら、この流れの行も消えているので、末尾のページから読み直す
+        if (epoch !== transcript().epoch) {
+          epoch = transcript().epoch;
+          newest = null;
+        }
         for (let guard = 0; guard < 20; guard += 1) {
           const page = await call(newest === null ? { direction: "older" } : { direction: "newer", cursor: String(newest) });
+          // 読んでいる間に閉じたら足さない（足すと、閉じた流れを Worker が作り直す）
+          if (closed) return;
           if (page.kind !== "ok") throw new Error("read");
           const fresh = page.items.filter((m) => newest === null || m.seq > newest);
           if (fresh.length > 0) {
-            await stream.append(fresh.map(toChunk), page.next === null);
+            const reload = await stream.append(fresh.map(toChunk), page.next === null);
+            if (closed) return;
             newest = newestOf(fresh) ?? newest;
+            if (reload.length > 0) {
+              // バイト列が続かない。次の読み出しで末尾のページから読み直す
+              await stream.reset();
+              newest = null;
+              return;
+            }
           }
           if (page.next === null || newest === null) return;
         }
       };
       const stop = startForegroundPolling(read, POLL_MS);
-      return () => {
+      const close = () => {
+        if (closed) return;
+        closed = true;
+        opened.remove(thread);
         stop();
         off();
         stream.close();
       };
+      const thread: OpenThread = {
+        agentId,
+        evict: () => {
+          close();
+          onClose();
+        },
+      };
+      opened.add(thread);
+      return close;
     },
   };
 }
@@ -325,7 +460,7 @@ type LocalSessionProps = { client: LocalClient; io: ScreenIo; machineId: string;
 export function LocalSession({ client, io, machineId, containerId, sessionId }: LocalSessionProps) {
   const { t, locale, timeZone } = useI18n();
   const location = useLocation();
-  const s = useLocalSession(client, machineId, containerId, sessionId);
+  const s = useLocalSession(client, io, machineId, containerId, sessionId);
   const { transcript, machine, session } = s;
 
   // サブエージェントの会話の行を引く表と、開く入口。画面の再描画で作り直さない（開いた会話の購読を切らさない）
@@ -333,13 +468,13 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
   agentsRef.current = s.agents;
   const transcriptRef = useRef(transcript);
   transcriptRef.current = transcript;
-  const subagents = useMemo<SubagentSource>(
-    () => ({
+  const subagents = useMemo<SubagentSource>(() => {
+    const opened = createOpenThreads();
+    return {
       find: (call) => findSubagent({ id: call.id, resultAgentId: call.resultAgentId, containerId, sessionId }, agentsRef.current),
-      open: (row) => openSubagent(client, { machineId, containerId, sessionId }, row, () => transcriptRef.current),
-    }),
-    [client, machineId, containerId, sessionId],
-  );
+      open: (row) => openSubagent(client, { machineId, containerId, sessionId }, row, () => transcriptRef.current, opened),
+    };
+  }, [client, machineId, containerId, sessionId]);
 
   const head = <TopBar title={t("routes.localSession.title")} description={session?.name} />;
   if (s.status === "notFound") {
@@ -353,8 +488,8 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
   if (s.status === "loading" || session === null) {
     // 読めたことが無いとき。つながっていなければ読めないことを、読み出しが失敗したなら失敗を言う
     let body = <Loading />;
-    if (!io.online()) body = <EmptyState kind="offlineNotCached" nextTo={routePath("R2")} />;
-    else if (!s.polling.online) body = <ErrorNotice code="unavailable" onRetry={() => void s.retry().catch(() => {})} />;
+    if (!io.online() && (io.device === null || s.cacheChecked)) body = <EmptyState kind="offlineNotCached" nextTo={routePath("R2")} />;
+    else if (io.online() && !s.polling.online) body = <ErrorNotice code="unavailable" onRetry={() => void s.retry().catch(() => {})} />;
     return (
       <>
         {head}
@@ -410,6 +545,11 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
         {offline ? (
           <p className="nd-note" role="note" data-notice="machine-offline">
             {lastAt === null ? t("local.session.machineOfflineNever") : t("local.session.machineOffline", { at: formatDateTime(lastAt, { locale, timeZone }) })}
+          </p>
+        ) : null}
+        {s.readAt !== null && (!io.online() || !s.polling.online) ? (
+          <p className="nd-note">
+            {t("local.session.lastRead")} <TimeText iso={new Date(s.readAt).toISOString()} mode="relative" />
           </p>
         ) : null}
         {!io.online() ? <p className="nd-note">{t("local.session.olderOffline")}</p> : null}

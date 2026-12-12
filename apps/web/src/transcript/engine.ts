@@ -39,6 +39,7 @@ export type WorkerReply =
       oldestSeq: number | null;
       // 持っている範囲より前にまだ読める分があるか（先頭が会話ログの先頭でない・上限で古い方を落とした）
       hasOlder: boolean;
+      // 上限で古い方・新しい方を落とした印。どちらも、読み直すときに最初に読むチャンクの連番（この連番のチャンクを含めて読む）
       trimmedBefore: number | null;
       trimmedAfter: number | null;
       // バイト列が続かず、読み直しが要る会話ログの ID
@@ -157,6 +158,8 @@ export function createTranscriptEngine(limits: { maxBytes: number } = { maxBytes
         const trimmed = stream.store.trim("newer");
         if (trimmed.droppedBefore !== null) stream.trimmedBefore = trimmed.droppedBefore;
         if (request.caughtUp === true) stream.trimmedAfter = null;
+        // 落とした新しい方を 1 ページ読み直した。足したチャンクは最後まで読み終えているので、次はその後ろのチャンクから読む
+        else if (stream.trimmedAfter !== null && request.chunks.length > 0) stream.trimmedAfter = Math.max(...request.chunks.map((c) => c.seq)) + 1;
         return reply(stream, request.stream, reload);
       }
       case "prepend": {

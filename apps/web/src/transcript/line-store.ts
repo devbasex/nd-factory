@@ -320,7 +320,6 @@ export function createLineStore(limits: { maxBytes: number } = { maxBytes: LINE_
         state.start = rest[0]?.startOffset ?? (state.pending.length > 0 ? state.pendingStart : state.end);
         state.head = null;
         state.headComplete = false;
-        state.trimmedStart = true;
       } else {
         // 残った最も新しい行の終わりを、受けたバイト列の終わりにする
         const fallback = state.head !== null && state.headComplete ? state.headEnd : state.start;
@@ -328,8 +327,12 @@ export function createLineStore(limits: { maxBytes: number } = { maxBytes: LINE_
         if (rest.length === 0 && state.head !== null && !state.headComplete) state.head = EMPTY;
         state.pending = EMPTY;
         state.pendingStart = state.end;
-        state.trimmedEnd = true;
       }
+    }
+    // 境目のチャンクは丸ごと読み直すので、行を落としていない会話ログの ID とも重なる。どの ID でも重なった分を除く
+    for (const state of states.values()) {
+      if (keep === "newer") state.trimmedStart = true;
+      else state.trimmedEnd = true;
     }
     return keep === "newer" ? { droppedBefore: held[0]?.startSeq ?? null, droppedAfter: null } : { droppedBefore: null, droppedAfter: held.at(-1)?.endSeq ?? null };
   }

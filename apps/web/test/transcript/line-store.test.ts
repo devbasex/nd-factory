@@ -191,4 +191,25 @@ describe("LineStore.trim", () => {
     expect(texts(older.added)).toEqual([line(1), line(2)]);
     expect(texts(store.lines())).toEqual([1, 2, 3, 4, 5].map(line));
   });
+
+  it("境目のチャンクが、行を落としていない会話ログの ID のものでも、読み直しで行が重ならず、読み直しを頼まない", () => {
+    const pair = (a: number, b: number, fileId: string, seq0: number) => chunksOf(`${line(a)}\n${line(b)}\n`, [], { fileId, seq0 });
+    const first = pair(1, 2, "f-a", 1);
+    const second = pair(3, 4, "f-b", 2);
+    const all = [1, 2, 3, 4].map(line);
+
+    const newer = createLineStore({ maxBytes: lineBytes * 2 });
+    newer.append(first);
+    newer.append(second);
+    expect(newer.trim("newer").droppedBefore).toBe(2);
+    newer.prepend([...first, ...second]);
+    expect(texts(newer.lines())).toEqual(all);
+
+    const older = createLineStore({ maxBytes: lineBytes * 2 });
+    older.append(second);
+    older.prepend(first);
+    expect(older.trim("older").droppedAfter).toBe(1);
+    expect(older.append([...first, ...second]).reload).toEqual([]);
+    expect(texts(older.lines())).toEqual(all);
+  });
 });

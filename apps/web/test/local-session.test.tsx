@@ -2,6 +2,7 @@
 import { act, useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
+import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { LocalSession } from "../src/screens/local/local-session.tsx";
 import type { WorkerLike } from "../src/transcript/use-transcript.ts";
@@ -17,11 +18,11 @@ const encoder = new TextEncoder();
 
 const reply = (first: unknown): ApiReply => ({ kind: "response", status: 200, result: { ok: true, results: [first] as never }, retryAfter: null, date: null, owner: SESSION });
 
-const io = (online = true): ScreenIo =>
+const io = (online = true, device: ScreenDevice | null = null): ScreenIo =>
   ({
     online: () => online,
     readTime: async () => null,
-    device: null,
+    device,
     auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
     clock: { epochMs: () => Date.now() },
   }) as unknown as ScreenIo;
@@ -118,12 +119,51 @@ const advance = (ms: number) =>
     await vi.advanceTimersByTimeAsync(ms);
   });
 
-async function open(world: World, online = true) {
-  const view = render(<LocalSession client={clientOf(world)} io={io(online)} machineId={MACHINE} containerId="host" sessionId="organizer-1" />);
+async function open(world: World, online = true, device: ScreenDevice | null = null) {
+  const view = render(<LocalSession client={online ? clientOf(world) : OFFLINE} io={io(online, device)} machineId={MACHINE} containerId="host" sessionId="organizer-1" />);
   await advance(0);
   await advance(0);
   return view;
 }
+
+// つながっていないときの送信の口
+const OFFLINE = { call: async () => ({ kind: "network", owner: SESSION }) } as unknown as RouteClient<"R17">;
+
+// 端末のキャッシュの作り物。そろえ方の入口（begin・apply）で置いた写しを readSnapshot で返す
+function deviceOf() {
+  const stored = new Map<string, unknown>();
+  let seq = 0;
+  const device = {
+    begin: async () => ({ fetchSeq: ++seq, generation: 0, owner: SESSION }),
+    apply: async (_ticket: unknown, read: { snapshots: { kind: string; targetId: string; value: unknown }[] }) => {
+      for (const s of read.snapshots) stored.set(`${s.kind}:${s.targetId}`, JSON.parse(JSON.stringify(s.value)));
+      return "shown";
+    },
+    readSnapshot: async (kind: string, targetId: string) => {
+      const value = stored.get(`${kind}:${targetId}`);
+      return value === undefined ? { kind: "none" } : { kind: "value", value, receivedAt: Date.now(), generation: 0 };
+    },
+  } as unknown as ScreenDevice;
+  return { device, stored };
+}
+
+// サブエージェントを count 個呼び出した会話。それぞれの会話に 1 行ずつ持つ
+function worldWithAgents(count: number): World {
+  const ids = Array.from({ length: count }, (_, i) => `agent000${i}`);
+  const call = JSON.stringify({
+    type: "assistant",
+    uuid: "a-1",
+    message: { id: "m-1", role: "assistant", content: ids.map((id, i) => ({ type: "tool_use", id: `toolu_${id}`, name: "Agent", input: { description: `調べる ${i}` } })) },
+  });
+  return worldOf({
+    main: chunks([call], 1),
+    agents: ids.map((id) => sessionRow({ agent_id: id, tool_use_id: `toolu_${id}` })),
+    agent: Object.fromEntries(ids.map((id, i) => [id, chunks([human(100 + i)], 1, 0, `aaaaaaaaaaaaaaa${i}-0`)])),
+  });
+}
+
+const threads = (host: HTMLElement) => [...host.querySelectorAll("button")].filter((b) => b.textContent?.includes("サブエージェントの会話"));
+const agentCalls = (world: World, agent: string) => world.calls.filter((c) => c.name === "local_messages.list" && c.item["agent_id"] === agent);
 
 const text = (host: HTMLElement) => host.textContent ?? "";
 
@@ -314,6 +354,102 @@ describe("LocalSession", () => {
     const count = world.calls.filter((c) => c.item["agent_id"] !== undefined).length;
     await advance(6000);
     expect(world.calls.filter((c) => c.item["agent_id"] !== undefined).length).toBe(count);
+  });
+
+  it("開いたサブエージェントの会話は、一覧を読み直しても購読を作り直さず、続きだけを読む", async () => {
+    const world = worldWithAgents(1);
+    const { host } = await open(world);
+    click(buttonNamed(host, "サブエージェント: 調べる 0"));
+    await advance(0);
+    click(threads(host)[0]!);
+    await advance(0);
+    await advance(6000);
+    expect(text(host)).toContain("発言 100");
+    const calls = agentCalls(world, "agent0000");
+    expect(calls.filter((c) => c.item["direction"] === "older")).toHaveLength(1);
+    expect(calls.filter((c) => c.item["direction"] === "newer").length).toBeGreaterThan(0);
+  });
+
+  it("4 つ目のサブエージェントの会話を開くと、最初のカードが畳まれ、その読み出しも止まる", async () => {
+    const world = worldWithAgents(4);
+    const { host } = await open(world);
+    for (let i = 0; i < 4; i += 1) {
+      click(buttonNamed(host, `サブエージェント: 調べる ${i}`));
+      await advance(0);
+    }
+    for (let i = 0; i < 4; i += 1) {
+      click(threads(host)[i]!);
+      await advance(0);
+    }
+    await advance(0);
+    expect(threads(host).map((b) => b.getAttribute("aria-expanded"))).toEqual(["false", "true", "true", "true"]);
+    const before = agentCalls(world, "agent0000").length;
+    const others = agentCalls(world, "agent0001").length;
+    await advance(6000);
+    expect(agentCalls(world, "agent0000")).toHaveLength(before);
+    expect(agentCalls(world, "agent0001").length).toBeGreaterThan(others);
+    for (const n of [101, 102, 103]) expect(text(host)).toContain(`発言 ${n}`);
+  });
+
+  it("読んだ会話は、閉じてからつながらない状態で開いても端末のキャッシュから出る。つながって開くと、その続きから読む", async () => {
+    const { device } = deviceOf();
+    const world = worldOf({ main: chunks([human(1), human(2)], 10) });
+    await open(world, true, device);
+    await advance(0);
+    unmountAll();
+    await advance(0);
+
+    const offline = await open(world, false, device);
+    await advance(0);
+    expect(text(offline.host)).toContain("acme-organizer");
+    expect(text(offline.host)).toContain("発言 2");
+    expect(text(offline.host)).toContain("最後に読んだ時刻");
+    expect(text(offline.host)).toContain("これより前は、つながると読めます");
+    unmountAll();
+
+    const tail = world.main.at(-1)!;
+    world.main.push(...chunks([human(3)], 12, tail.offset + tail.length));
+    world.calls.length = 0;
+    const online = await open(world, true, device);
+    await advance(0);
+    expect(text(online.host)).toContain("発言 1");
+    expect(text(online.host)).toContain("発言 3");
+    expect(world.calls.find((c) => c.name === "local_messages.list")?.item).toMatchObject({ direction: "newer", cursor: "11" });
+  });
+
+  it("登録を解除した会話は、端末のキャッシュからも消え、つながらない状態で開いても出ない", async () => {
+    const { device, stored } = deviceOf();
+    const world = worldOf({ main: chunks([human(1)], 1) });
+    await open(world, true, device);
+    await advance(0);
+    unmountAll();
+    await advance(0);
+    world.status = 404;
+    await open(world, true, device);
+    await advance(0);
+    unmountAll();
+    expect(JSON.stringify([...stored.values()])).not.toContain("body");
+    const { host } = await open(world, false, device);
+    await advance(0);
+    expect(host.querySelector('[data-state="offlineNotCached"]')).not.toBeNull();
+  });
+
+  it("上限で落とした後も、境目のチャンクの中の行を欠かずに古い方へ読み足す", async () => {
+    // 1 チャンクに大きな行を 4 つ入れ、行の上限（24 MB）を超えさせる
+    const pad = "x".repeat(1024 * 1024);
+    const big = (n: number) => JSON.stringify({ type: "user", uuid: `u-${n}`, message: { role: "user", content: [{ type: "text", text: `発言 ${n}。` }, { type: "image", source: { type: "base64", media_type: "image/png", data: pad } }] } });
+    const world = worldOf({ main: chunks([0, 4, 8, 12, 16].map((n) => [n, n + 1, n + 2, n + 3].map(big).join("\n")), 10) });
+    const { host } = await open(world);
+    await advance(0);
+    const last = world.main.at(-1)!;
+    world.main.push(...chunks([[20, 21, 22, 23, 24, 25].map(big).join("\n")], 15, last.offset + last.length));
+    await advance(2000);
+    expect(text(host)).toContain("発言 25。");
+    expect(text(host)).not.toContain("発言 1。");
+    click(buttonNamed(host, "古い分を読む"));
+    await advance(0);
+    await advance(0);
+    for (let n = 0; n < 4; n += 1) expect(text(host)).toContain(`発言 ${n}。`);
   });
 
   it("結ぶ行の無い Agent の呼び出しに「サブエージェントの会話は手元に見つかりません」を添える", async () => {

@@ -15,7 +15,7 @@ type StreamView = {
   // 持っているチャンクの最も古い連番（古い分を読むときのカーソル）
   oldestSeq: number | null;
   hasOlder: boolean;
-  // 上限で古い方・新しい方を落とした印（落とした境目の連番）
+  // 上限で古い方・新しい方を落とした印（読み直すときに最初に読むチャンクの連番。このチャンクを含めて読む）
   trimmedBefore: number | null;
   trimmedAfter: number | null;
 };
@@ -28,6 +28,7 @@ export type TranscriptStream = {
   view(): StreamView;
   append(chunks: readonly ChunkIn[], caughtUp?: boolean): Promise<readonly string[]>;
   prepend(chunks: readonly ChunkIn[]): Promise<void>;
+  reset(): Promise<void>;
   close(): void;
 };
 
@@ -318,6 +319,7 @@ export function useTranscript(sessionKey: string, options: TranscriptOptions = {
           view: () => active.view(agentId),
           append: (chunks, caughtUp) => active.append(agentId, chunks, caughtUp),
           prepend: (chunks) => active.prepend(agentId, chunks),
+          reset: () => active.reset(agentId),
           close: () => {
             off();
             active.closeStream(agentId);

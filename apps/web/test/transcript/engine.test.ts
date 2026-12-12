@@ -106,6 +106,38 @@ describe("createTranscriptEngine", () => {
     expect(caught).toMatchObject({ type: "units", trimmedAfter: null });
   });
 
+  it("1 チャンクに複数の行があっても、落とした境目のチャンクから読み直すと行が欠けず、読み直しも頼まない", () => {
+    const lines = Array.from({ length: 9 }, (_, i) => human(i));
+    const size = encoder.encode(`${lines[0]}\n`).length;
+    // 3 行ずつの 3 チャンク（連番 100〜102）
+    const all = chunksOf([0, 3, 6].map((i) => lines.slice(i, i + 3).join("\n")), 100);
+    const engine = createTranscriptEngine({ maxBytes: size * 4 });
+    const append = (chunks: readonly ChunkIn[], caughtUp = false) => {
+      const reply = engine.handle({ type: "append", stream: "main", chunks, caughtUp });
+      if (reply?.type !== "units") throw new Error("units の返答ではない");
+      return reply;
+    };
+    append(all.slice(0, 2));
+    const tail = append(all.slice(2), true);
+    expect(texts(tail.units)).toEqual([5, 6, 7, 8].map((n) => `発言 ${n}`));
+    expect(tail.trimmedBefore).toBe(101);
+
+    const older = engine.handle({ type: "prepend", stream: "main", chunks: all.slice(0, 2) });
+    if (older?.type !== "units") throw new Error("units の返答ではない");
+    expect(texts(older.units)).toEqual([0, 1, 2, 3, 4].map((n) => `発言 ${n}`));
+    expect(older.trimmedAfter).toBe(101);
+
+    // 途中のページ。境目のチャンクの残りの行が出て、次に読むのはその後ろのチャンク
+    const middle = append(all.slice(1, 2));
+    expect(middle.reload).toEqual([]);
+    expect(texts(middle.units).at(-1)).toBe("発言 5");
+    expect(middle.trimmedAfter).toBe(102);
+    const newest = append(all.slice(2), true);
+    expect(newest.reload).toEqual([]);
+    expect(texts(newest.units)).toEqual([5, 6, 7, 8].map((n) => `発言 ${n}`));
+    expect(newest.trimmedAfter).toBeNull();
+  });
+
   it("4 つ目のサブエージェントの会話の流れを開くと、最も前に開いた流れが閉じる", () => {
     const engine = createTranscriptEngine();
     for (let i = 0; i < OPEN_SUBAGENTS_MAX; i += 1) {

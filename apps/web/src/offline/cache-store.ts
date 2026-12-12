@@ -63,7 +63,7 @@ export type CacheDeps = {
 
 // 件数の上限を超える項目は後ろから落とす。大きさの上限（maxBytes）のある種類は時系列の昇順の写し（手元の会話のチャンク）なので、
 // 件数と本文の長さの合計のどちらも、古い方（前）から落として新しい方を残す。新しい 1 件は、上限を超えていても残す
-function limited(kind: SnapshotKind, value: unknown): unknown {
+export function limited(kind: SnapshotKind, value: unknown): unknown {
   const def = kindDefOf(kind);
   const items = (value as { items?: unknown } | null)?.items;
   if (def === null || !Array.isArray(items)) return value;

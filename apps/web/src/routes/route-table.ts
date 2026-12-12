@@ -37,7 +37,7 @@ const ROWS: Row[] = [
   ["R14", "/me", "me", "me", true, "settings"],
   ["R15", "/p/:projectId/organizers/:organizerId", "main", "organizerChat", true, "organizers"],
   ["R16", "/approvals", "main", "approvals", true, "approvals"],
-  ["R17", "/m/:machineId/c/:containerId/sessions/:sessionId", "main", "localSession", false, "organizers"],
+  ["R17", "/m/:machineId/c/:containerId/sessions/:sessionId", "main", "localSession", true, "organizers"],
 ];
 
 export const ROUTES: readonly RouteDef[] = ROWS.map(([id, path, group, name, offline, nav]) => ({
