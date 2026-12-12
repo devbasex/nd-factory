@@ -1,15 +1,19 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
-import { infraValues, type Settings } from "@nd-factory/contracts/settings";
+import { infraValues, localValues, type Settings } from "@nd-factory/contracts/settings";
+import { TABLE_PURPOSES, TABLES } from "@nd-factory/contracts/tables";
 import { ACCESS_TOKEN_LIFETIME_MS, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import type { WebConfig } from "@nd-factory/contracts/web-config";
 import { CfnOutput, Duration, Fn, RemovalPolicy, SecretValue, Stack, type StackProps } from "aws-cdk-lib";
-import { type CfnStage, CorsHttpMethod, HttpApi, HttpMethod, type HttpRoute } from "aws-cdk-lib/aws-apigatewayv2";
+import { type CfnStage, CorsHttpMethod, HttpApi, HttpMethod, type HttpRoute, WebSocketApi, WebSocketStage } from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpJwtAuthorizer } from "aws-cdk-lib/aws-apigatewayv2-authorizers";
-import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
+import { HttpLambdaIntegration, WebSocketLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import {
   Function as CloudFrontFunction,
   Distribution,
+  type IDistribution,
   FunctionCode,
   FunctionEventType,
   FunctionRuntime,
@@ -30,19 +34,22 @@ import {
 } from "aws-cdk-lib/aws-cognito";
 import { AttributeType, Billing, TableV2 } from "aws-cdk-lib/aws-dynamodb";
 import { PolicyStatement } from "aws-cdk-lib/aws-iam";
-import { Key, KeySpec, KeyUsage } from "aws-cdk-lib/aws-kms";
-import { Architecture, Runtime } from "aws-cdk-lib/aws-lambda";
+import { type IKey, Key, KeySpec, KeyUsage } from "aws-cdk-lib/aws-kms";
+import { Architecture, type IFunction, Runtime } from "aws-cdk-lib/aws-lambda";
 import { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
-import { BlockPublicAccess, Bucket, BucketEncryption } from "aws-cdk-lib/aws-s3";
-import { BucketDeployment, Source } from "aws-cdk-lib/aws-s3-deployment";
+import { BlockPublicAccess, Bucket, BucketEncryption, type IBucket } from "aws-cdk-lib/aws-s3";
+import { BucketDeployment, CacheControl, Source } from "aws-cdk-lib/aws-s3-deployment";
+import { Schedule, ScheduleExpression } from "aws-cdk-lib/aws-scheduler";
+import { LambdaInvoke } from "aws-cdk-lib/aws-scheduler-targets";
 import { Secret } from "aws-cdk-lib/aws-secretsmanager";
 import type { Construct } from "constructs";
 import { CostWatch } from "./cost-watch.ts";
 import { DbPrepFunction } from "./db-prep-function.ts";
-import { type AppResourceNames, appResourceNames, applyTags, idpResponseUrl, loginDomainUrl, secretName } from "./naming.ts";
+import { ApiRoutes } from "./api-routes.ts";
+import { type AppResourceNames, appResourceNames, applyTags, idpResponseUrl, loginDomainUrl, ndRuntimeDownloadName, resourceName as resourceNameOf, secretName } from "./naming.ts";
 import { Network } from "./network.ts";
 import { ProgressDb } from "./progress-db.ts";
-import { ServiceTable } from "./service-table.ts";
+import { ServiceTable, TABLE_ENV_NAMES } from "./service-table.ts";
 import { TaskPlatform } from "./tasks.ts";
 import { WEB_REWRITE_CODE } from "./web-rewrite.ts";
 
@@ -55,6 +62,15 @@ const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const API_ENTRY = fileURLToPath(new URL("../../apps/api/src/users-handler.ts", import.meta.url));
 const GITHUB_IDP_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/github-idp-fn.ts", import.meta.url));
 const LOCK_FILE = fileURLToPath(new URL("../../package-lock.json", import.meta.url));
+// 手元のマシンと手元の会話（#399）の Lambda の起点と、束ねた nd ランタイム（npm run build:web の前段で作る）
+const LOCAL_API_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/api-fn.ts", import.meta.url));
+const MACHINE_SOCKET_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/machine-socket-fn.ts", import.meta.url));
+const LOCAL_PURGE_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/local-purge-fn.ts", import.meta.url));
+const DEFAULT_ND_RUNTIME_BUNDLE = fileURLToPath(new URL("../../apps/nd-runtime/dist/nd-runtime.mjs", import.meta.url));
+// WebSocket API のステージの名前。URL の末尾になる
+const MACHINE_SOCKET_STAGE = "ws";
+// 定期ジョブを呼ぶ間隔
+const LOCAL_PURGE_INTERVAL = Duration.minutes(10);
 
 // 利用者プールに登録する GitHub の IdP の名前。ログインの行の idp の値（github）に当たる
 const GITHUB_IDP_NAME = "github";
@@ -74,6 +90,8 @@ export type AppStackProps = StackProps & {
   settings: Settings;
   // 画面のビルドの出力（apps/web/dist）。テストは一時のディレクトリを渡す
   webDistPath: string;
+  // 束ねた nd ランタイム（apps/nd-runtime/dist/nd-runtime.mjs）。省くと既定の場所を読み、無ければ合成で投げる。テストは一時のファイルを渡す
+  ndRuntimeBundlePath?: string;
 };
 
 export class AppStack extends Stack {
@@ -170,6 +188,8 @@ export class AppStack extends Stack {
       });
     }
 
+    this.addLocalMachines({ names, settings: s, api, webBucket, distribution, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE });
+
     this.webConfig = {
       api_url: api.apiEndpoint,
       authority: loginDomainUrl(s, this.region),
@@ -207,6 +227,156 @@ export class AppStack extends Stack {
     new CfnOutput(this, "ApiUrl", { value: api.apiEndpoint });
 
     applyTags(this, s);
+  }
+
+  // 手元のマシンと手元の会話（#399）の資源: 表 local（専用の KMS のキー）・エンドポイント machine の経路（JWT の認可なし）・
+  // WebSocket API・定期ジョブ・nd ランタイムの配布物。量の上限と最小の版は、設置の設定から既定を入れた値を関数の環境変数へ入れる
+  private addLocalMachines(props: {
+    names: AppResourceNames;
+    settings: Settings;
+    api: HttpApi;
+    webBucket: IBucket;
+    distribution: IDistribution;
+    ndRuntimeBundlePath: string;
+  }): void {
+    const { names, settings: s, api } = props;
+    const key = this.addLocalKey();
+    const local = new ServiceTable(this, "DbLocal", { purpose: "local", names: s, encryptionKey: key });
+    const download = this.addNdRuntimeDownload({ bucket: props.webBucket, distribution: props.distribution, bundlePath: props.ndRuntimeBundlePath });
+    const values = localValues(s);
+    // 関数の起点は、すべての表の名前の環境変数を読む（apps/api/src/entries/api-fn.ts の tableNamesOf）。ほかの表はまだ作らないので名前だけを渡し、
+    // 権限は表 local にしか与えない
+    const environment = {
+      ...Object.fromEntries(TABLE_PURPOSES.map((purpose) => [TABLE_ENV_NAMES[purpose], resourceNameOf(s, TABLES[purpose].suffix)])),
+      LOCAL_MAX_STORED_BYTES: String(values.maxStoredBytes),
+      LOCAL_MAX_REQUESTS_PER_MINUTE: String(values.maxRequestsPerMinute),
+      LOCAL_MAX_MACHINES_PER_USER: String(values.maxMachinesPerUser),
+      ND_RUNTIME_MIN_VERSION: values.minRuntimeVersion,
+    };
+    const apiFunction = this.addLocalFunction("MachineApiFunction", {
+      functionName: names.machineApiFunction,
+      entry: LOCAL_API_ENTRY,
+      environment: { ...environment, API_URL: props.api.apiEndpoint, ND_RUNTIME_DOWNLOAD_URL: download.url, ND_RUNTIME_SHA256: download.sha256 },
+      table: local,
+      key,
+    });
+    // エンドポイント machine は認可を持たない。トークンと証明は関数が照合する
+    new ApiRoutes(this, "MachineRoutes", { api, fn: apiFunction, endpoints: ["machine"] });
+    const socket = this.addMachineSocket({ names, table: local, apiFunction, environment, key });
+    apiFunction.addEnvironment("MACHINE_SOCKET_URL", socket.url);
+    apiFunction.addEnvironment("MACHINE_SOCKET_ENDPOINT", socket.managementEndpoint);
+    this.addLocalPurgeSchedule({ table: local, names, socketEndpoint: socket.managementEndpoint, environment, key, stage: socket.stage });
+    new CfnOutput(this, "MachineSocketUrl", { value: socket.url });
+  }
+
+  // 手元のマシンの Lambda を 1 つ作り、表 local への読み書きとキーの使用を与える
+  private addLocalFunction(
+    id: string,
+    props: { functionName: string; entry: string; environment: Record<string, string>; table: ServiceTable; key: IKey; timeout?: Duration },
+  ): NodejsFunction {
+    const fn = new NodejsFunction(this, id, {
+      functionName: props.functionName,
+      entry: props.entry,
+      handler: "handler",
+      projectRoot: REPO_ROOT,
+      depsLockFilePath: LOCK_FILE,
+      runtime: Runtime.NODEJS_24_X,
+      architecture: Architecture.ARM_64,
+      memorySize: 256,
+      timeout: props.timeout ?? Duration.seconds(API_FUNCTION_TIMING.functionTimeoutSeconds),
+      environment: props.environment,
+      bundling: { forceDockerBundling: false, target: "node24", sourceMap: false, minify: true, externalModules: [] },
+    });
+    props.table.table.grantReadWriteData(fn);
+    props.key.grantEncryptDecrypt(fn);
+    return fn;
+  }
+
+  // 表 local を暗号化する KMS のキー。自動の入れ替えを有効にし、スタックを消してもキーを残す（残さないと表を読めなくなる）。
+  // 鍵の方針は既定のまま（アカウントの IAM に委ねる）で、使う権限は表を読み書きする関数のロールにだけ与える
+  private addLocalKey(): IKey {
+    return new Key(this, "LocalKey", {
+      description: "手元のマシンと手元の会話の表（local）の暗号化",
+      enableKeyRotation: true,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+  }
+
+  // WebSocket API とステージを作り、$connect と $default を machine-socket-fn の関数へつなぐ。API の関数に接続を管理する権限を与える。
+  // 関数の環境変数に WebSocket の URL を入れると、関数と API が互いを参照して合成が循環するので、この関数は URL を持たない
+  // （関数は、要求のドメインとステージから同じ URL を組む）
+  private addMachineSocket(props: {
+    names: AppResourceNames;
+    table: ServiceTable;
+    apiFunction: IFunction;
+    environment: Record<string, string>;
+    key: IKey;
+  }): { url: string; managementEndpoint: string; stage: WebSocketStage } {
+    const fn = this.addLocalFunction("MachineSocketFunction", {
+      functionName: props.names.machineSocketFunction,
+      entry: MACHINE_SOCKET_ENTRY,
+      environment: props.environment,
+      table: props.table,
+      key: props.key,
+    });
+    const integration = new WebSocketLambdaIntegration("MachineSocketIntegration", fn);
+    const socket = new WebSocketApi(this, "MachineSocketApi", {
+      apiName: props.names.machineSocketApi,
+      // 認可は関数が行う（トークンと証明の照合）。API Gateway の認可は付けない
+      connectRouteOptions: { integration },
+      defaultRouteOptions: { integration },
+    });
+    const stage = new WebSocketStage(this, "MachineSocketStage", { webSocketApi: socket, stageName: MACHINE_SOCKET_STAGE, autoDeploy: true });
+    stage.grantManagementApiAccess(props.apiFunction);
+    return { url: stage.url, managementEndpoint: stage.callbackUrl, stage };
+  }
+
+  // 定期ジョブの関数と、10 分ごとのスケジュール。利用者を消したときに接続を切るため、関数に接続を管理する権限と MACHINE_SOCKET_ENDPOINT を与える
+  private addLocalPurgeSchedule(props: {
+    table: ServiceTable;
+    names: AppResourceNames;
+    socketEndpoint: string;
+    environment: Record<string, string>;
+    key: IKey;
+    stage: WebSocketStage;
+  }): NodejsFunction {
+    const fn = this.addLocalFunction("LocalPurgeFunction", {
+      functionName: props.names.localPurgeFunction,
+      entry: LOCAL_PURGE_ENTRY,
+      environment: { ...props.environment, MACHINE_SOCKET_ENDPOINT: props.socketEndpoint },
+      table: props.table,
+      key: props.key,
+      // 1 回の呼び出しは残り時間を見て止まる（scheduled-fn の RESERVE_MS）。間隔より短くし、回が重ならないようにする
+      timeout: Duration.minutes(5),
+    });
+    props.stage.grantManagementApiAccess(fn);
+    new Schedule(this, "LocalPurgeSchedule", {
+      scheduleName: props.names.localPurgeSchedule,
+      schedule: ScheduleExpression.rate(LOCAL_PURGE_INTERVAL),
+      target: new LambdaInvoke(fn),
+    });
+    return fn;
+  }
+
+  // 束ねた nd ランタイムを、合成のときに読んで SHA-256 を求め、名前に先頭 12 字を入れて /downloads/ へ置く。
+  // 名前が内容で決まるので、古い版のファイルを残し（prune しない）、配信のキャッシュを無効にしない
+  private addNdRuntimeDownload(props: { bucket: IBucket; distribution: IDistribution; bundlePath: string }): { url: string; sha256: string } {
+    let content: Buffer;
+    try {
+      content = readFileSync(props.bundlePath);
+    } catch {
+      throw new Error(`束ねた nd ランタイムが無い: ${props.bundlePath}（npm run build:web を打ってからやり直す）`);
+    }
+    const sha256 = createHash("sha256").update(content).digest("hex");
+    const name = ndRuntimeDownloadName(sha256);
+    new BucketDeployment(this, "NdRuntimeDeployment", {
+      sources: [Source.data(name, content.toString("utf8"))],
+      destinationBucket: props.bucket,
+      prune: false,
+      contentType: "text/javascript; charset=utf-8",
+      cacheControl: [CacheControl.fromString("public, max-age=31536000, immutable")],
+    });
+    return { url: `https://${props.distribution.distributionDomainName}/${name}`, sha256 };
   }
 
   // 画面の配信の資源（置き場・OAC・書き換えの関数・ディストリビューション）を作る

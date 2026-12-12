@@ -1,10 +1,9 @@
 import type { Settings } from "@nd-factory/contracts/settings";
-import { App } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
 import { AppStack } from "../lib/app-stack.ts";
 import { WEB_REWRITE_CODE } from "../lib/web-rewrite.ts";
-import { BASE_SETTINGS, TEST_ENV, tempWebDist, withClientId } from "./support.ts";
+import { BASE_SETTINGS, TEST_ENV, newApp, tempNdRuntimeBundle, tempWebDist, withClientId } from "./support.ts";
 
 // 画面の配信の資源（置き場・その方針・OAC・書き換えの関数・ディストリビューション）の今の形を固定する。
 // 構築の置き場を変えても、論理 ID・プロパティ・資源の間の参照が変わらないことを確かめる
@@ -20,7 +19,7 @@ type CfnResource = {
 type Built = { stack: AppStack; template: Record<string, unknown>; resources: Record<string, CfnResource> };
 
 function build(s: Settings): Built {
-  const stack = new AppStack(new App(), "acme-test-app", { env: TEST_ENV, settings: s, webDistPath: tempWebDist() });
+  const stack = new AppStack(newApp(), "acme-test-app", { env: TEST_ENV, settings: s, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle() });
   const template = Template.fromStack(stack).toJSON() as Record<string, unknown>;
   return { stack, template, resources: template.Resources as Record<string, CfnResource> };
 }
@@ -61,8 +60,8 @@ const BUCKET = {
       IgnorePublicAcls: true,
       RestrictPublicBuckets: true,
     },
-    // 画面の反映（BucketDeployment）が置き場を持つ印のタグが加わる
-    Tags: [...TAGS, { Key: "aws-cdk:cr-owned:1fab9e55", Value: "true" }],
+    // 画面の反映と nd ランタイムの配布物の反映（BucketDeployment が 2 つ）が置き場を持つ印のタグが加わる
+    Tags: [...TAGS, { Key: "aws-cdk:cr-owned:1fab9e55", Value: "true" }, { Key: "aws-cdk:cr-owned:318e7f23", Value: "true" }],
   },
   UpdateReplacePolicy: "Retain",
   DeletionPolicy: "Retain",
@@ -174,12 +173,6 @@ const DISTRIBUTION = {
   },
 };
 
-function only(b: Built, type: string): CfnResource {
-  const found = Object.values(b.resources).filter((r) => r.Type === type);
-  expect(found).toHaveLength(1);
-  return found[0]!;
-}
-
 function describeWeb(title: string, settings: () => Settings): void {
   describe(title, () => {
     let b: Built;
@@ -226,7 +219,10 @@ function describeWeb(title: string, settings: () => Settings): void {
     });
 
     it("画面の反映は置き場とディストリビューションを指し、旧いファイルを消さず全体を無効にする", () => {
-      const props = only(b, "Custom::CDKBucketDeployment").Properties!;
+      // 画面の反映（config.json を持つ）。nd ランタイムの配布物の反映は app-stack.test.ts が確かめる
+      const deployments = Object.values(b.resources).filter((r) => r.Type === "Custom::CDKBucketDeployment" && r.Properties?.SourceMarkers !== undefined);
+      expect(deployments).toHaveLength(1);
+      const props = deployments[0]!.Properties!;
       expect(props.DestinationBucketName).toEqual({ Ref: "WebBucket12880F5B" });
       expect(props.DistributionId).toEqual({ Ref: "WebDistribution59C46482" });
       expect(props.DistributionPaths).toEqual(["/*"]);

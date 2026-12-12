@@ -6,7 +6,7 @@ import { buildApp } from "../bin/app.ts";
 import { appExecutionPolicy, appPermissionsBoundary } from "../lib/app-bootstrap-template.ts";
 import { type GuardConfig, policyDigest } from "../lib/assembly-check.ts";
 import { appQualifier } from "../lib/naming.ts";
-import { tempWebDist } from "./support.ts";
+import { tempNdRuntimeBundle, tempWebDist } from "./support.ts";
 
 // 反映の直前の検査にかかわるテストが共有する作り物の値と、実際のアプリの合成の結果
 
@@ -62,6 +62,7 @@ export function realAssembly(): string {
     CDK_DEFAULT_ACCOUNT: "123456789012",
     CDK_DEFAULT_REGION: "us-west-2",
     ND_WEB_DIST: tempWebDist(),
+    ND_RUNTIME_BUNDLE: tempNdRuntimeBundle(),
   });
   app.synth();
   assemblyDir = outdir;

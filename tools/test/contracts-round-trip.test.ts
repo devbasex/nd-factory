@@ -112,13 +112,12 @@ const NON_OPERATION_ROUTES: readonly NonOperationRoute[] = [
 
 /**
  * 照らすこと 8 の期限付きの除外（承認で足したこと 2）。表が空になったとき、照らすこと 8 は合成の経路と、登録の経路と操作でない受け口の経路を合わせた集まりの完全一致になる。
- * #2 の登録にある受け口（user・runner・machine）はすべてここに持つ。表に無い受け口の経路は「登録にだけある経路」で落ちる
+ * #2 の登録にある受け口のうち、machine は #399 がスタックへ入れた。user・runner はここに持つ。表に無い受け口の経路は「登録にだけある経路」で落ちる
  */
 const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [
   { kind: "legacy", route: "PUT /v1/users", until: "#4", why: "骨組みの経路で、操作の表に無い（#2 の設計の「骨組みの経路」の行）" },
   { kind: "endpoint", endpoint: "user", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）" },
   { kind: "endpoint", endpoint: "runner", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）" },
-  { kind: "endpoint", endpoint: "machine", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）" },
   { kind: "receiver", receiver: "mcp", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）。#4 が api-fn を反映し、F1〜F3 の MCP の道具を出す" },
   { kind: "receiver", receiver: "github", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）" },
 ];
@@ -481,7 +480,7 @@ function operationIssues(ops: readonly OperationView[], generated: GeneratedView
   ];
 }
 
-/** 合成したテンプレートの `AWS::ApiGatewayV2::Route` の `RouteKey`（`PUT /v1/users` の形） */
+/** 合成したテンプレートの `AWS::ApiGatewayV2::Route` の `RouteKey`（`PUT /v1/users` の形）。WebSocket の経路（`$` で始まる）は除く */
 function templateRoutes(template: unknown): string[] {
   const resources = asSchema(asSchema(template)?.Resources) ?? {};
   const keys: string[] = [];
@@ -490,6 +489,8 @@ function templateRoutes(template: unknown): string[] {
     if (resource?.Type !== "AWS::ApiGatewayV2::Route") continue;
     const key = asSchema(resource.Properties)?.RouteKey;
     if (typeof key !== "string") throw new Error(`経路の RouteKey が文字列でない: ${JSON.stringify(key)}`);
+    // WebSocket API の経路（$connect・$default）は HTTP の経路の表の外。手元のマシンの接続（#399）が持つ
+    if (key.startsWith("$")) continue;
     keys.push(key);
   }
   return keys;
@@ -1391,7 +1392,8 @@ describe("#2 の書き出しと生成物を照らしの入力へ写す", () => {
 });
 
 describe("照らすこと 8: 合成した経路が、除外を引いて経路の登録と揃う", () => {
-  const synth = ["PUT /v1/users"];
+  // 受け口 machine は #399 がスタックへ入れたので、合成にある（除外に持たない）
+  const synth = ["PUT /v1/users", "POST /v1/machine/tokens/create"];
 
   it("テンプレートから API Gateway の経路の RouteKey だけを取り出す", () => {
     expect(templateRoutes(fakeTemplate(["PUT /v1/users", "POST /v1/teams/list"]))).toEqual(["PUT /v1/users", "POST /v1/teams/list"]);
@@ -1434,7 +1436,7 @@ describe("照らすこと 8: 合成した経路が、除外を引いて経路の
 
   it("除外の表が空なら、旧経路は合成にだけある経路として 1 件", () => {
     const registry = FAKE_REGISTRY.filter((r) => r.endpoint === "user");
-    const keys = [...synth, ...registry.map((r) => `${r.method} ${r.path}`)];
+    const keys = ["PUT /v1/users", ...registry.map((r) => `${r.method} ${r.path}`)];
     expect(synthRouteIssues([...keys, ...NON_OPERATION_ROUTES.map((r) => r.route)], registry, [])).toEqual(["合成にだけある経路: PUT /v1/users"]);
   });
 
@@ -1448,7 +1450,7 @@ describe("照らすこと 8: 合成した経路が、除外を引いて経路の
   });
 
   it("旧経路が合成に無いと、除外の行が要らないと 1 件", () => {
-    expect(synthRouteIssues([], FAKE_REGISTRY, ROUTE_EXCLUSIONS)).toEqual([
+    expect(synthRouteIssues(["POST /v1/machine/tokens/create"], FAKE_REGISTRY, ROUTE_EXCLUSIONS)).toEqual([
       "除外の行が要らない（#4 が終えた。行を消す）: 旧経路 PUT /v1/users が合成に無い",
     ]);
   });
@@ -1461,9 +1463,9 @@ describe("照らすこと 8: 合成した経路が、除外を引いて経路の
   });
 
   it("除外の受け口が登録に無いと、除外の行が要らないと 1 件", () => {
-    const registry = FAKE_REGISTRY.filter((r) => r.endpoint !== "machine");
+    const registry = FAKE_REGISTRY.filter((r) => r.endpoint !== "runner");
     expect(synthRouteIssues(synth, registry, ROUTE_EXCLUSIONS)).toEqual([
-      "除外の行が要らない（#4 が終えた。行を消す）: 受け口 machine の経路が登録に無い",
+      "除外の行が要らない（#4 が終えた。行を消す）: 受け口 runner の経路が登録に無い",
     ]);
   });
 
@@ -1506,6 +1508,8 @@ describe("リポジトリの合成した API Gateway の経路（照らすこと
     const outDir = mkdtempSync(join(tmpdir(), "nd-cdk-out-"));
     temps.push(webDist, outDir);
     writeFileSync(join(webDist, "index.html"), "<!doctype html><title>test</title>\n");
+    // 束ねた nd ランタイムの代わり（スタックが合成のときに読んで SHA-256 を求める）
+    writeFileSync(join(webDist, "nd-runtime.mjs"), "export const main = () => 0;\n");
     synthRoutes = synthesize(webDist, outDir);
   }, SYNTH_TIMEOUT);
 
@@ -1542,6 +1546,7 @@ function synthesize(webDist: string, outDir: string): string[] {
     env: {
       PATH: process.env.PATH,
       ND_WEB_DIST: webDist,
+      ND_RUNTIME_BUNDLE: join(webDist, "nd-runtime.mjs"),
       ND_SETTINGS: join(ROOT, SYNTH_SETTINGS),
       CDK_DEFAULT_ACCOUNT: "123456789012",
       CDK_DEFAULT_REGION: "us-west-2",

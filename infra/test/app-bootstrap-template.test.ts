@@ -13,7 +13,7 @@ import {
   restrictBootstrapTemplate,
 } from "../lib/app-bootstrap-template.ts";
 import { ACCOUNT_ARN, BOUNDARY_ARN, QUALIFIER, cdkRole } from "./guard-support.ts";
-import { matches, standardBootstrapTemplate, tempWebDist } from "./support.ts";
+import { matches, standardBootstrapTemplate, tempNdRuntimeBundle, tempWebDist } from "./support.ts";
 
 // 漏れの検査が ARN の直書きを当てるので、作り物のアカウントは定数から組み立てる
 const FAKE_ACCOUNT = "123456789012";
@@ -95,6 +95,7 @@ function appTemplate(settingsFile: string): Record<string, { Type: string; Prope
     CDK_DEFAULT_ACCOUNT: "123456789012",
     CDK_DEFAULT_REGION: "us-west-2",
     ND_WEB_DIST: tempWebDist(),
+    ND_RUNTIME_BUNDLE: tempNdRuntimeBundle(),
   });
   return app.synth().getStackByName("acme-test-app").template.Resources as Record<string, { Type: string }>;
 }

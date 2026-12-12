@@ -75,6 +75,12 @@ export function appResourceNames(s: Naming) {
     googleSecret: secretName(s, "google-oauth"),
     githubSecret: secretName(s, "github-oauth"),
     githubIdpFunction: resourceName(s, "github-idp"),
+    // 手元のマシンと手元の会話（#399）。エンドポイント machine の関数・WebSocket の API と関数・定期ジョブの関数とスケジュール
+    machineApiFunction: resourceName(s, "machine-api"),
+    machineSocketApi: resourceName(s, "machine-socket"),
+    machineSocketFunction: resourceName(s, "machine-socket"),
+    localPurgeFunction: resourceName(s, "local-purge"),
+    localPurgeSchedule: resourceName(s, "local-purge"),
     vpc: resourceName(s, "vpc"),
     taskSecurityGroup: resourceName(s, "task-sg"),
     dbSecurityGroup: resourceName(s, "db-sg"),
@@ -142,6 +148,13 @@ export function cdkRoleArn(
   kind: string,
 ): string {
   return `arn:${t.partition}:iam::${t.account}:role/cdk-${qualifier}-${kind}-role-${t.account}-${t.region}`;
+}
+
+// nd ランタイムの配布物の置き場の名前（画面の配信のバケットの下）。名前に SHA-256 の先頭 12 字を入れ、版ごとに URL を分ける。
+// 事前条件: sha256Hex は 12 字以上の 16 進
+export function ndRuntimeDownloadName(sha256Hex: string): string {
+  if (!/^[0-9a-f]{12,}$/.test(sha256Hex)) throw new Error("SHA-256 は 16 進の文字列にする");
+  return `downloads/nd-runtime-${sha256Hex.slice(0, 12)}.mjs`;
 }
 
 // 利用者プールのドメインの URL。画面の設定の値の authority と、Google に登録する戻り先の元になる

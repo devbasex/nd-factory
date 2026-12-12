@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Settings } from "@nd-factory/contracts/settings";
-import { CfnResource, type Stack, TagManager } from "aws-cdk-lib";
+import { App, CfnResource, type Stack, TagManager } from "aws-cdk-lib";
 import type { Template } from "aws-cdk-lib/assertions";
 import { TAG_KEYS } from "../lib/naming.ts";
 import { TASK_ROLE_DESCRIPTION } from "../lib/tasks.ts";
@@ -42,6 +42,21 @@ export function tempWebDist(): string {
   const dir = mkdtempSync(join(tmpdir(), "nd-web-dist-"));
   writeFileSync(join(dir, "index.html"), "<!doctype html><title>test</title>\n");
   return dir;
+}
+
+// Lambda の束ね（esbuild）を飛ばす App。束ねは 1 つのスタックで数十秒かかり、資源の形を見るテストには要らない
+export function newApp(): App {
+  return new App({ context: { "aws:cdk:bundling-stacks": [] } });
+}
+
+// 束ねた nd ランタイムの代わり。中身を持つ一時のファイル（名前の SHA-256 の先頭 12 字が中身で決まる）
+const ND_RUNTIME_BUNDLE_CONTENT = "export const main = () => 0;\n";
+
+export function tempNdRuntimeBundle(content: string = ND_RUNTIME_BUNDLE_CONTENT): string {
+  const dir = mkdtempSync(join(tmpdir(), "nd-runtime-bundle-"));
+  const file = join(dir, "nd-runtime.mjs");
+  writeFileSync(file, content);
+  return file;
 }
 
 // IAM の方針の * の照合。ほかの文字はそのまま比べる

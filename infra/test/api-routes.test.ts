@@ -98,6 +98,20 @@ describe("ApiRoutes", () => {
     template.hasResourceProperties("AWS::ApiGatewayV2::Integration", { IntegrationType: "AWS_PROXY", PayloadFormatVersion: "2.0" });
   });
 
+  it("受け口 machine の経路は、JWT の認可を持たずに作られる（トークンと証明は関数が照合する）", () => {
+    const { stack, api, fn } = scaffold();
+    new ApiRoutes(stack, "Routes", { api, fn, endpoints: ["machine"] });
+    const template = Template.fromStack(stack);
+    const machine = expectedKeys(["machine"]);
+    expect(machine.length).toBeGreaterThan(0);
+    expect(routeKeys(template)).toEqual(machine);
+    template.resourceCountIs("AWS::ApiGatewayV2::Authorizer", 0);
+    for (const route of Object.values(resources(template)).filter((r) => r.Type === "AWS::ApiGatewayV2::Route")) {
+      expect(route.Properties?.["AuthorizationType"]).toBe("NONE");
+      expect(route.Properties?.["AuthorizerId"]).toBeUndefined();
+    }
+  });
+
   it("同じ受け口を 2 回渡すと合成の前に投げる", () => {
     const { stack, api, fn } = scaffold();
     expect(() => new ApiRoutes(stack, "Routes", { api, fn, endpoints: ["runner", "runner"] })).toThrow(/受け口が重なる/);
