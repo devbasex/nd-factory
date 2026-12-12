@@ -229,14 +229,63 @@ NDF の認証は、`<非公開リポジトリ>` に対して次の権限を持�
 
 ## 手元の検査に要る道具
 
-この文書の手元の検査は、始める前に端末の道具の版を確かめる。
+この文書の手元の検査（手で探す手順と、次の「commit の時点の手元の検査」）は、始める前に端末の道具の版を確かめる。
 
 | 道具 | 最低の版 | 版の確かめ方 |
 | --- | --- | --- |
 | Python（`python3` の名前で起動するもの） | 3.11 | `python3 --version` |
 | Git | 2.40 | `git --version` |
+| gitleaks（隣に既定の設定のファイル `gitleaks.default.toml` を置く） | 固定の版（`tools/checks/install-gitleaks.sh` の `GITLEAKS_VERSION`） | `gitleaks version` |
 
 版が足りないと、`leak-scan.sh` は起動時に `leak-scan: python3 が 3.11 より古い` か `leak-scan: git が 2.40 より古い` を出して終了コード `1` で終える（Git の版は履歴の探しでだけ確かめる）。この終了は当たりの有無を判定していないので、道具を新しくしてから打ち直す。gitleaks は、各手順の `install-gitleaks.sh` が固定の版を置く。
+
+## commit の時点の手元の検査
+
+`npm ci` を打つと、`git commit` のたびに漏れの検査が、ステージした内容だけを Pull Request の `leak-check` と同じ 2 つの規則（`tools/checks/gitleaks-default.toml` と `.gitleaks.toml`）で探し、当たりがあれば commit を止める。途中のコミットに作り物の値が残り、強制 push で書き直す事態を手元で防ぐ。秘密 `LEAK_CHECK_PATTERN` は受けないので、実際の値の規則では探さない。実際の値は、これまでどおり Pull Request の非公開の検査が止める。仕組みは [漏れの検査の仕様](../specifications/leak-check.md) の「手元の検査（`staged-leak-scan.sh`）」にある。
+
+### 設定されるときと、設定されないとき
+
+`npm ci`（と引数なしの `npm install`）の `prepare` が、`core.hooksPath` を `.githooks` にする。clone 先と、その後に作った worktree の両方で効く。`hooks-path:` で始まる行が `npm ci` の出力に出たときは、設定されなかった理由か次にする手順である。
+
+| `npm ci` の出力 | 意味と次にすること |
+| --- | --- |
+| 出ない | すでに `core.hooksPath` が `.githooks` で、何も変えていない |
+| `hooks-path: core.hooksPath を .githooks にした。…` | 設定した。次の commit から検査が動く |
+| `hooks-path: git が無いので…` か `git の作業ツリーでないので…` | 設定していない。clone 先で `npm ci` を打ち直せば設定される |
+| `hooks-path: 既存のフック（…）があるので設定しなかった。…` | 設定していない。下の「前からのフックを持っている人」に従う |
+| `hooks-path: core.hooksPath がすでに <値> なので上書きしなかった。…` | 設定していない。下の「前からのフックを持っている人」に従う |
+| `hooks-path: core.hooksPath を書けなかったので…` | `git config --local core.hooksPath .githooks` を打つ |
+
+`npm ci --ignore-scripts` では設定されない。そのときは手元の検査が動かないだけで、Pull Request の `leak-check` は同じ当たりを止める。
+
+### 前からのフックを持っている人
+
+前から使っているフックは、`.githooks` へ移さず、元の場所に置いたままにする。起点（`.githooks/pre-commit`）が、前からの `pre-commit` を先に起動し、続けて手元の検査を起動して、どちらかが失敗すれば commit を止める。
+
+| 今の状態 | 打つもの |
+| --- | --- |
+| `core.hooksPath` が未設定で、`.git/hooks` に前からのフックがある | `git config --local core.hooksPath .githooks` だけ。前からの `pre-commit` は `.git/hooks` のまま起動される |
+| `core.hooksPath` が別のディレクトリ（`<値>`）を指している | `git config --local leakcheck.chainedHooksPath <値>`、続けて `git config --local core.hooksPath .githooks`。`<値>` は `~/` で始めてもよく、相対パスは作業ツリーの根から読まれる |
+
+起動されるのは、前からの `pre-commit` だけである。前からの `commit-msg`・`pre-push` などのフックは、`core.hooksPath` を `.githooks` にすると動かなくなる。それらが要るときは、設定せずに Pull Request の検査に任せる（手元の検査は止まらないが、Pull Request の `leak-check` は同じ当たりを止める）。
+
+### commit が止まったとき
+
+出力は標準エラーに出る。最後の `staged-leak-scan:` の行が、止めた理由と次にすることである。
+
+| 出力 | 意味と次にすること |
+| --- | --- |
+| `leak-scan: 当たり <規則> <ファイル>:<行>` の行と、続く `staged-leak-scan: <規則のパス> の探しが終了コード 1 で終わった…` | ステージした内容に当たりがある。当たった値は出ない。出たファイルの出た行を直してステージし直す。正当な当たりは「正当な当たりを規則単位で外す」に従う |
+| `staged-leak-scan: …の探しが終了コード 2 で終わった…` | `.gitleaksignore` をステージしたか、規則のファイルが無い。`.gitleaksignore` は使えないので、ステージから外す |
+| `staged-leak-scan: gitleaks が PATH に無い`・`gitleaks の隣（…）に gitleaks.default.toml が無い`・`tomllib を読み込める python3（3.11 以上）が無い` と、`…の入れ方:` の行 | 検査の道具が足りない。足りないものはすべて 1 回で出る。入れ方の行に従って入れてから commit し直す |
+| `staged-leak-scan: gitleaks <手元の版> は固定のバージョン <固定の版> と違う…` | 警告で、commit は止まらない。当たり方が Pull Request の検査とずれることがあるので、固定の版へそろえる |
+| `staged-leak-scan: 規則のファイルを index から読めない: <規則のパス>` | `.gitleaks.toml` か `tools/checks/gitleaks-default.toml` をステージで消した。戻して commit し直す |
+| `staged-leak-scan: ステージした変更を読めない`・`ステージした内容を書き出せない` | index が壊れているか、一時のディレクトリ（`$TMPDIR`、無ければ `/tmp`）に空きが無い。git の状態か空きを直して commit し直す |
+| `pre-commit: 手元の検査の本体が無い: <パス>` | `.githooks` があり、本体の無い古いコミットを取り出している。正しいブランチへ切り替える |
+
+gitleaks は、Linux の x86_64（WSL2 を含む）では、固定の版を `tools/checks/install-gitleaks.sh <置く先>`（置く先は、好きなディレクトリ）で置き、置く先を `PATH` に足す。macOS（arm64・x86_64）と Linux の arm64 は、gitleaks のリリースから手元に合う `gitleaks_<版>_<darwin か linux>_<arm64 か x64>.tar.gz` と `gitleaks_<版>_checksums.txt` を取ってチェックサムを照合し、`gitleaks` を取り出す。同じタグの `config/gitleaks.toml` を、`gitleaks.default.toml` の名前で `gitleaks` と同じディレクトリに置き、そのディレクトリを `PATH` に足す。それ以外の OS と CPU では手元の検査が動かないので、WSL2 か Linux か macOS で commit する。
+
+急ぐときは `git commit --no-verify` で検査を飛ばせるが、当たりのある内容は Pull Request の `leak-check` で止まり、途中のコミットを書き直すための承認が要る。飛ばす前に、当たりが正当かを確かめる。
 
 ## 秘密を変える手順
 
