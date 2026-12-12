@@ -15,6 +15,7 @@
     "lint": "eslint .",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "vitest run",
+    "prepare": "node tools/checks/src/hooks-path.ts",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "generate": "node packages/contracts/scripts/generate.ts write && node apps/web/scripts/build-tokens.ts write && node apps/web/scripts/build-route-operations.ts write",
     "generate:check": "node packages/contracts/scripts/generate.ts check && node apps/web/scripts/build-tokens.ts check && node apps/web/scripts/build-route-operations.ts check",

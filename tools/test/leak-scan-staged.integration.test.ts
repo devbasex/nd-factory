@@ -579,3 +579,95 @@ describe("前から使っていた pre-commit をつなぎ、両方の結果で�
     TIMEOUT,
   );
 });
+
+/** 設定のスクリプトを写した、フックの設定の前のリポジトリ（core.hooksPath を置かない） */
+function repoBeforeHooksSetup(): string {
+  const root = hookedRepo();
+  git(root, "config", "--unset", "core.hooksPath");
+  mkdirSync(join(root, "tools/checks/src"), { recursive: true });
+  copyFileSync(join(ROOT, "tools/checks/src/hooks-path.ts"), join(root, "tools/checks/src/hooks-path.ts"));
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "hooks-path");
+  return root;
+}
+
+/** 設定のスクリプトを `npm ci` の prepare と同じ形（node で直に起動）で打つ */
+function runHooksSetup(cwd: string): { status: number | null; output: string } {
+  const result = spawnSync("node", ["tools/checks/src/hooks-path.ts"], { cwd, encoding: "utf8" });
+  return { status: result.status, output: `${result.stdout}${result.stderr}` };
+}
+
+/** 保存された core.hooksPath を読む（support の git は -c で /dev/null を重ねるので使わない） */
+function storedHooksPath(root: string): string {
+  return spawnSync("git", ["config", "--get", "core.hooksPath"], { cwd: root, encoding: "utf8" }).stdout.trim();
+}
+
+describe("npm ci の prepare でフックを設定し、clone 先の根と worktree の両方で働く（#474 の 3）", () => {
+  it(
+    "設定のスクリプトを打つと core.hooksPath が .githooks になり、根で当たりは止まり、当たりの無い変更は通る",
+    () => {
+      const root = repoBeforeHooksSetup();
+      const setup = runHooksSetup(root);
+      expect(setup.status, setup.output).toBe(0);
+      expect(storedHooksPath(root)).toBe(".githooks");
+
+      const before = head(root);
+      stage(root, { "src/settings.ts": `id ${fakeAccount()}\n` });
+      expectBlocked(root, before, commit(root));
+      git(root, "reset", "-q", "--hard");
+
+      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      expectCommitted(root, before, commit(root));
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "設定のスクリプトを打った後に作った worktree でも、当たりは止まり、当たりの無い変更は通る",
+    () => {
+      const root = repoBeforeHooksSetup();
+      expect(runHooksSetup(root).status).toBe(0);
+      const worktree = join(tempDir("hooks-worktree-"), "wt");
+      git(root, "worktree", "add", "-q", "-b", "feature", worktree);
+
+      const before = head(worktree);
+      stage(worktree, { "src/settings.ts": `id ${fakeAccount()}\n` });
+      expectBlocked(worktree, before, commit(worktree));
+      git(worktree, "reset", "-q", "--hard");
+
+      stage(worktree, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      expectCommitted(worktree, before, commit(worktree));
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "git の作業ツリーでない場所で打っても 0 で終わり、理由を出す",
+    () => {
+      const dir = tempDir("hooks-no-git-");
+      mkdirSync(join(dir, "tools/checks/src"), { recursive: true });
+      copyFileSync(join(ROOT, "tools/checks/src/hooks-path.ts"), join(dir, "tools/checks/src/hooks-path.ts"));
+      const result = spawnSync("node", ["tools/checks/src/hooks-path.ts"], {
+        cwd: dir,
+        encoding: "utf8",
+        env: { ...process.env, GIT_CEILING_DIRECTORIES: join(dir, "..") },
+      });
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toContain("hooks-path:");
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "core.hooksPath がほかの値なら上書きせず、手元の検査が動かないことを出して 0 で終わる",
+    () => {
+      const root = repoBeforeHooksSetup();
+      git(root, "config", "--local", "core.hooksPath", "custom-hooks");
+      const setup = runHooksSetup(root);
+      expect(setup.status, setup.output).toBe(0);
+      expect(storedHooksPath(root)).toBe("custom-hooks");
+      expect(setup.output).toContain("手元の検査が動かない");
+    },
+    TIMEOUT,
+  );
+});
