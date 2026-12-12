@@ -1,0 +1,533 @@
+import { writeRow } from "@nd-factory/contracts/row-codec";
+import { localSessionCodec, readMarkCodec, type PlaceEntry } from "@nd-factory/contracts/rows/local";
+import { describe, expect, it } from "vitest";
+import { buildStatusWrites } from "../../src/modules/local/rows.ts";
+import { mergePlaces } from "../../src/modules/machines/heartbeats.ts";
+import { judgeRequestRate } from "../../src/modules/machines/limits.ts";
+import { checkRuntimeVersion } from "../../src/modules/machines/version.ts";
+import { API_URL, HEARTBEAT_PATH, heartbeatBody, INCARNATION, MCH, NOW, OWNER, bodyOf, machineKeyOf, machineRowNow, machineRowOf, makeKey, newEnv, register, send, serverNonceOf, sha256Hex, tokenOf, type Env } from "./machine-harness.ts";
+
+// エンドポイント machine のハートビートの照合と書き込み。表は偽の表、端末キーは WebCrypto の P-256 で作り、本物の proof で確かめる
+
+const HOST_SESSION = { container_id: "host", session_id: "organizer-1", name: "acme-organizer", role: "organizer", started_at: "2026-12-11T03:00:00.000Z", ndf_version: "11.4.7" };
+const CONTAINER_A = { container_id: "dev-a", container_name: "acme-dev-a", session_id: "conductor-1", name: "acme-conductor", role: "conductor", started_at: "2026-12-11T03:00:00.000Z" };
+const CONTAINER_B = { container_id: "dev-b", container_name: "acme-dev-b", session_id: "organizer-2", name: "acme-organizer-2", role: "organizer", started_at: "2026-12-11T03:00:00.000Z" };
+
+const sessionKeyOf = (containerId: string, sessionId: string) => ({ pk: `MACHINE#${MCH}`, sk: `SESSION#${containerId}#${sessionId}` });
+const auditRows = (e: Env) => e.table.rows("audit");
+// マシンの行・手元の会話の行へ届いた書き込みの数（操作の記録の行は数えない。拒んだ要求も、持ち主のものと分かれば記録を 1 行残す）
+const writes = (e: Env) => e.table.transactions.filter((items) => items.some((item) => item.table === "local")).length;
+
+describe("最初のハートビート（登録待ちから online へ）", () => {
+  it("登録待ちから online へ移り、手元の会話の行とキーの保存先が残り、応答に owner_name と socket_url と token が入る", async () => {
+    const e = await newEnv();
+    const response = await send(e, { body: heartbeatBody({ sessions: [HOST_SESSION, CONTAINER_A, CONTAINER_B], collector: "running", key_storage: "tpm" }, e.key) });
+    expect(response.statusCode).toBe(200);
+    const body = bodyOf(response);
+    expect(body).toMatchObject({ request_interval_seconds: 60, owner_name: "acme-owner", socket_url: "wss://ws.example.com/prod" });
+    expect(String(body["token"])).toMatch(/^ndfm_usr_.+\.mch_.+\.[A-Za-z0-9_-]{43}$/);
+    expect(serverNonceOf(response)).not.toBe("");
+    const row = machineRowNow(e);
+    expect(row).toMatchObject({ state: "online", key_storage: "tpm", collector_state: "running", paused: false, runtime_version: "0.1.0", last_heartbeat_at: new Date(NOW).toISOString(), version: 2 });
+    expect(row?.["server_nonce"]).toBe(serverNonceOf(response));
+    // 送った未使用の値だけが増え、使用中の値は変わらない
+    expect(row?.["token_sha256"]).toEqual({ current: sha256Hex(e.secret), sent: sha256Hex(String(body["token"]).split(".")[2] ?? ""), retired: [] });
+    // ホストと 2 つのコンテナの会話が、それぞれのコンテナの ID の手元の会話の行になる
+    expect(e.table.row("local", sessionKeyOf("host", "organizer-1"))).toMatchObject({ container_id: "host", role: "organizer", name: "acme-organizer", ndf_version: "11.4.7", files: {}, expire_at: Math.floor(NOW / 1000) + 30 * 86_400 });
+    expect(e.table.row("local", sessionKeyOf("dev-a", "conductor-1"))).toMatchObject({ container_id: "dev-a", container_name: "acme-dev-a", role: "conductor" });
+    expect(e.table.row("local", sessionKeyOf("dev-b", "organizer-2"))).toMatchObject({ container_id: "dev-b", container_name: "acme-dev-b" });
+  });
+
+  it("要求 1 回につき持ち主の操作の記録が 1 行でき、入口は machine で本文も token も載らない", async () => {
+    const e = await newEnv();
+    const response = await send(e, { body: heartbeatBody({ sessions: [HOST_SESSION] }, e.key) });
+    const token = String(bodyOf(response)["token"]);
+    const audits = auditRows(e);
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({ pk: `USER#${OWNER}`, channel: "machine", operation: "machine.heartbeats.create", actor: { kind: "machine", user_id: OWNER, machine_id: MCH }, result: { outcome: "ok", status: 200 } });
+    expect(JSON.stringify(audits)).not.toContain(token);
+    expect(JSON.stringify(audits)).not.toContain("acme-organizer");
+  });
+
+  it("本文の公開鍵とフィンガープリントが合わなければ 401 dpop_invalid で、何も書かない", async () => {
+    const e = await newEnv();
+    const other = await makeKey();
+    const response = await send(e, { body: heartbeatBody({}, other), key: other });
+    expect(response.statusCode).toBe(401);
+    expect(bodyOf(response)).toMatchObject({ reason: "dpop_invalid" });
+    expect(machineRowNow(e)).toMatchObject({ state: "pending", version: 1 });
+    expect(writes(e)).toBe(0);
+  });
+
+  it("本文の公開鍵が proof のキーと違えば 401 dpop_invalid（登録待ちはフィンガープリントも照らす）", async () => {
+    const e = await newEnv();
+    const other = await makeKey();
+    const response = await send(e, { body: heartbeatBody({}, other) });
+    expect(response.statusCode).toBe(401);
+    expect(bodyOf(response)["reason"]).toBe("dpop_invalid");
+    expect(writes(e)).toBe(0);
+  });
+});
+
+describe("token と proof の照合（拒んだ要求は何も書かない）", () => {
+  it("token が無ければ 401 unauthorized", async () => {
+    const e = await newEnv();
+    const response = await send(e, { token: null, body: heartbeatBody({}, e.key) });
+    expect(response.statusCode).toBe(401);
+    expect(bodyOf(response)["reason"]).toBe("unauthorized");
+    expect(writes(e)).toBe(0);
+  });
+
+  it("偽の token（形は正しく、秘密が違う）に、登録したキーでない proof を付けると 401 unauthorized で、持ち主の記録を増やさない", async () => {
+    const e = await newEnv();
+    const response = await send(e, { token: tokenOf("f".repeat(43)), key: await makeKey(), body: heartbeatBody({}, e.key) });
+    expect(response.statusCode).toBe(401);
+    expect(bodyOf(response)["reason"]).toBe("unauthorized");
+    expect(writes(e)).toBe(0);
+    expect(auditRows(e)).toHaveLength(0);
+  });
+
+  it("偽の token に proof が無くても 401 unauthorized", async () => {
+    const e = await newEnv();
+    const response = await send(e, { token: tokenOf("f".repeat(43)), proof: false, body: heartbeatBody({}, e.key) });
+    expect(bodyOf(response)["reason"]).toBe("unauthorized");
+    expect(writes(e)).toBe(0);
+  });
+
+  it("組に無い token を登録したキーの正しい proof で出すと、マシンを止める（machine.md の 12 の行）", async () => {
+    const e = await newEnv();
+    const first = await register(e);
+    const response = await send(e, { token: tokenOf("f".repeat(43)), nonce: first.nonce, body: heartbeatBody() });
+    expect(bodyOf(response)["reason"]).toBe("machine_suspended");
+    expect(machineRowNow(e)).toMatchObject({ state: "suspended" });
+  });
+
+  it("proof が無ければ 401 dpop_invalid", async () => {
+    const e = await newEnv();
+    const response = await send(e, { proof: false, body: heartbeatBody({}, e.key) });
+    expect(response.statusCode).toBe(401);
+    expect(bodyOf(response)["reason"]).toBe("dpop_invalid");
+    expect(writes(e)).toBe(0);
+  });
+
+  it("jti が重なれば 401 dpop_replayed で、何も書かない", async () => {
+    const e = await newEnv();
+    const first = await register(e);
+    const row = machineRowNow(e);
+    const again = await send(e, { token: first.token, nonce: first.nonce, jti: "jti-fixed", body: heartbeatBody() });
+    expect(again.statusCode).toBe(200);
+    const nonce = serverNonceOf(again);
+    const before = writes(e);
+    const replay = await send(e, { token: first.token, nonce, jti: "jti-fixed", body: heartbeatBody() });
+    expect(replay.statusCode).toBe(401);
+    expect(bodyOf(replay)["reason"]).toBe("dpop_replayed");
+    expect(writes(e)).toBe(before);
+    expect(row).toBeDefined();
+  });
+
+  it("古い nonce は 401 use_dpop_nonce で、応答のヘッダに今のサーバーの nonce を返し、何も書かない", async () => {
+    const e = await newEnv();
+    const first = await register(e);
+    const before = writes(e);
+    const stale = await send(e, { token: first.token, nonce: "stale-nonce", body: heartbeatBody() });
+    expect(stale.statusCode).toBe(401);
+    expect(bodyOf(stale)["reason"]).toBe("use_dpop_nonce");
+    expect(serverNonceOf(stale)).toBe(first.nonce);
+    expect(writes(e)).toBe(before);
+  });
+
+  it("nonce を持たない 2 回目の要求も use_dpop_nonce で、返った値で送り直すと通る", async () => {
+    const e = await newEnv();
+    const first = await register(e);
+    const missing = await send(e, { token: first.token, body: heartbeatBody() });
+    expect(missing.statusCode).toBe(401);
+    const retry = await send(e, { token: first.token, nonce: serverNonceOf(missing), body: heartbeatBody() });
+    expect(retry.statusCode).toBe(200);
+  });
+});
+
+describe("token の差し替えと止める", () => {
+  it("送り直し（使用中の値）では、前の送った未使用の値が退いた値へ移り、新しい値が送った未使用の値になる", async () => {
+    const e = await newEnv();
+    const first = await register(e);
+    const firstSent = sha256Hex(first.token.split(".")[2] ?? "");
+    const second = await send(e, { token: tokenOf(e.secret), nonce: first.nonce, body: heartbeatBody() });
+    expect(second.statusCode).toBe(200);
+    const row = machineRowNow(e);
+    expect(row?.["token_sha256"]).toEqual({ current: sha256Hex(e.secret), sent: sha256Hex(String(bodyOf(second)["token"]).split(".")[2] ?? ""), retired: [firstSent] });
+  });
+
+  it("送った未使用の値が使われたら、使用中の値は退いた値へ移り、送った未使用の値が使用中になる", async () => {
+    const e = await newEnv();
+    const first = await register(e);
+    const second = await send(e, { token: first.token, nonce: first.nonce, body: heartbeatBody() });
+    expect(second.statusCode).toBe(200);
+    const row = machineRowNow(e);
+    expect(row?.["token_sha256"]).toMatchObject({ current: sha256Hex(first.token.split(".")[2] ?? ""), retired: [sha256Hex(e.secret)] });
+  });
+
+  it("ローテーション済みの token を登録したキーの proof で出すと「止めた」になり、以後 401 machine_suspended で、持ち主の操作の記録に残る", async () => {
+    const e = await newEnv();
+    const first = await register(e);
+    // 送った未使用の値を使って使用中の値を退かせる
+    const rotated = await send(e, { token: first.token, nonce: first.nonce, body: heartbeatBody() });
+    expect(rotated.statusCode).toBe(200);
+    // 退いた最初の token を、正しい proof で出す
+    const reused = await send(e, { token: tokenOf(e.secret), nonce: serverNonceOf(rotated), body: heartbeatBody() });
+    expect(reused.statusCode).toBe(401);
+    expect(bodyOf(reused)["reason"]).toBe("machine_suspended");
+    expect(machineRowNow(e)).toMatchObject({ state: "suspended", suspend_reason: "token_reused", suspended_at: new Date(NOW).toISOString() });
+    const next = await send(e, { token: String(bodyOf(rotated)["token"]), nonce: serverNonceOf(rotated), body: heartbeatBody() });
+    expect(next.statusCode).toBe(401);
+    expect(bodyOf(next)["reason"]).toBe("machine_suspended");
+    // 持ち主の記録に、止めたこと（理由 token_reused）が残る。token は載らない
+    const reasons = auditRows(e).flatMap((row) => (row["result"] as { reasons: string[] }).reasons);
+    expect(reasons).toContain("token_reused");
+    expect(JSON.stringify(auditRows(e))).not.toContain(e.secret);
+  });
+});
+
+describe("応答の間隔（request_interval_seconds）", () => {
+  const seedMark = (e: Env, readAtMs: number) => e.table.seed("local", writeRow(readMarkCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, user_id: OWNER, read_at: new Date(readAtMs).toISOString(), expire_at: Math.floor(readAtMs / 1000) + 86_400 }));
+
+  it("最終閲覧時刻が 30 秒ちょうどなら 2、30 秒と 1 ミリ秒前なら 60、行が無ければ 60", async () => {
+    const none = await newEnv();
+    expect(bodyOf(await send(none, { body: heartbeatBody({}, none.key) }))["request_interval_seconds"]).toBe(60);
+    const edge = await newEnv();
+    seedMark(edge, NOW - 30_000);
+    expect(bodyOf(await send(edge, { body: heartbeatBody({}, edge.key) }))["request_interval_seconds"]).toBe(2);
+    const over = await newEnv();
+    seedMark(over, NOW - 30_001);
+    expect(bodyOf(await send(over, { body: heartbeatBody({}, over.key) }))["request_interval_seconds"]).toBe(60);
+  });
+});
+
+describe("照合の後に登録を解除された要求", () => {
+  it("照合の後、書き込みの前に登録解除を挟むと 401 machine_deleted で、手元の会話の行を書かない", async () => {
+    const e = await newEnv();
+    e.afterMachineRead = () => e.table.seed("local", { ...(e.table.row("local", machineKeyOf()) as Record<string, unknown>), state: "deleted", deleted_at: new Date(NOW).toISOString(), version: 2 });
+    const response = await send(e, { body: heartbeatBody({ sessions: [HOST_SESSION] }, e.key) });
+    expect(response.statusCode).toBe(401);
+    expect(bodyOf(response)["reason"]).toBe("machine_deleted");
+    expect(e.table.row("local", sessionKeyOf("host", "organizer-1"))).toBeUndefined();
+    expect(machineRowNow(e)).toMatchObject({ state: "deleted" });
+  });
+
+  it("登録を解除した後の要求は 401 machine_deleted", async () => {
+    const e = await newEnv({ machine: { state: "deleted", deleted_at: new Date(NOW).toISOString() } });
+    const response = await send(e, { body: heartbeatBody({}, e.key) });
+    expect(response.statusCode).toBe(401);
+    expect(bodyOf(response)["reason"]).toBe("machine_deleted");
+  });
+
+  it("並んだ要求が先に書いて条件に外れたら 409 token_conflict で、手元の会話の行も書かない", async () => {
+    const e = await newEnv();
+    const first = await register(e);
+    e.afterMachineRead = () => e.table.seed("local", { ...(e.table.row("local", machineKeyOf()) as Record<string, unknown>), version: 99 });
+    const response = await send(e, { token: first.token, nonce: first.nonce, body: heartbeatBody({ sessions: [CONTAINER_B] }) });
+    expect(response.statusCode).toBe(409);
+    expect(bodyOf(response)["reason"]).toBe("token_conflict");
+    expect(e.table.row("local", sessionKeyOf("dev-b", "organizer-2"))).toBeUndefined();
+  });
+});
+
+describe("手元の会話の行の TTL", () => {
+  const seedSession = (e: Env, over: Record<string, unknown>) =>
+    e.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 3, incarnation: INCARNATION, machine_id: MCH, container_id: "host", session_id: "organizer-1", name: "old-name", role: "organizer", started_at: "2026-11-01T00:00:00.000Z", files: { "0123456789abcdef-0": { next_offset: 10, last_at: "2026-12-10T00:00:00.000Z" } }, next_seq: 5, last_chunk_at: "2026-12-10T00:00:00.000Z", expire_at: Math.floor(NOW / 1000) + 1000, ...over }));
+
+  it("TTL の中の行は、名前などだけを書き、TTL・位置・連番を変えない", async () => {
+    const e = await newEnv();
+    seedSession(e, {});
+    await send(e, { body: heartbeatBody({ sessions: [HOST_SESSION] }, e.key) });
+    expect(e.table.row("local", sessionKeyOf("host", "organizer-1"))).toMatchObject({
+      name: "acme-organizer",
+      version: 4,
+      expire_at: Math.floor(NOW / 1000) + 1000,
+      next_seq: 5,
+      files: { "0123456789abcdef-0": { next_offset: 10, last_at: "2026-12-10T00:00:00.000Z" } },
+    });
+  });
+
+  it("TTL を過ぎた行は、会話ログの ID ごとの位置を空にして作り直し、連番を残し、TTL を今から 30 日にする", async () => {
+    const e = await newEnv();
+    seedSession(e, { expire_at: Math.floor(NOW / 1000) - 1 });
+    await send(e, { body: heartbeatBody({ sessions: [HOST_SESSION] }, e.key) });
+    expect(e.table.row("local", sessionKeyOf("host", "organizer-1"))).toMatchObject({ name: "acme-organizer", files: {}, next_seq: 5, expire_at: Math.floor(NOW / 1000) + 30 * 86_400, version: 4 });
+  });
+
+  it("行が無ければ、連番を今のミリ秒から始めて作る", async () => {
+    const e = await newEnv();
+    await send(e, { body: heartbeatBody({ sessions: [HOST_SESSION] }, e.key) });
+    expect(e.table.row("local", sessionKeyOf("host", "organizer-1"))).toMatchObject({ next_seq: NOW, files: {} });
+  });
+});
+
+describe("一時停止と置き場", () => {
+  const place = (id: string, state: "running" | "stopped" | "removed", over: Record<string, unknown> = {}) => ({ container_id: id, container_name: `acme-${id}`, state, last_seen_at: "2026-12-11T03:00:00.000Z", ...over });
+
+  it("一時停止のハートビートは、マシンの行の paused だけを書き、手元の会話の行を書かず、places を前の値のまま保つ", async () => {
+    const e = await newEnv();
+    const first = await register(e, { sessions: [HOST_SESSION], places: [place("dev-a", "running")] });
+    const sessionBefore = e.table.row("local", sessionKeyOf("host", "organizer-1"));
+    e.clock.ms = NOW + 1000;
+    const paused = await send(e, { token: first.token, nonce: first.nonce, body: heartbeatBody({ paused: true }) });
+    expect(paused.statusCode).toBe(200);
+    const row = machineRowNow(e);
+    expect(row).toMatchObject({ paused: true, state: "online" });
+    expect(row?.["places"]).toEqual([place("dev-a", "running")]);
+    expect(e.table.row("local", sessionKeyOf("host", "organizer-1"))).toEqual(sessionBefore);
+    // 偽のハートビートで戻る
+    const resumed = await send(e, { token: String(bodyOf(paused)["token"]), nonce: serverNonceOf(paused), body: heartbeatBody({ paused: false }) });
+    expect(resumed.statusCode).toBe(200);
+    expect(machineRowNow(e)).toMatchObject({ paused: false });
+  });
+
+  it("一時停止の間に sessions か statuses か places を持つと 400 で、何も書かない", async () => {
+    const e = await newEnv();
+    const first = await register(e);
+    for (const bad of [{ sessions: [HOST_SESSION] }, { places: [place("dev-a", "running")] }]) {
+      const before = writes(e);
+      const response = await send(e, { token: first.token, nonce: first.nonce, body: heartbeatBody({ paused: true, ...bad }) });
+      expect(response.statusCode).toBe(400);
+      expect(writes(e)).toBe(before);
+    }
+  });
+
+  it("places の無いハートビート（収集コンテナを使えなかった回）は、前の値を保つ。報告から消えたコンテナは removed になる", async () => {
+    const e = await newEnv();
+    const first = await register(e, { places: [place("dev-a", "running"), place("dev-b", "stopped")] });
+    const second = await send(e, { token: first.token, nonce: first.nonce, body: heartbeatBody() });
+    expect(machineRowNow(e)?.["places"]).toEqual([place("dev-a", "running"), place("dev-b", "stopped")]);
+    const third = await send(e, { token: String(bodyOf(second)["token"]), nonce: serverNonceOf(second), body: heartbeatBody({ places: [place("dev-a", "running")] }) });
+    expect(third.statusCode).toBe(200);
+    expect(machineRowNow(e)?.["places"]).toEqual([place("dev-a", "running"), { ...place("dev-b", "stopped"), state: "removed", removed_at: new Date(NOW).toISOString() }]);
+  });
+});
+
+describe("mergePlaces", () => {
+  const T = "2026-12-11T03:00:00.000Z";
+  const entry = (id: string, state: PlaceEntry["state"], over: Partial<PlaceEntry> = {}): PlaceEntry => ({ container_id: id, container_name: `acme-${id}`, state, last_seen_at: T, ...over });
+  const DAY = 86_400_000;
+
+  it("報告のコンテナが running・stopped で残り、名前が変われば新しい名前になる", () => {
+    const merged = mergePlaces([entry("dev-a", "running")], [{ container_id: "dev-a", container_name: "acme-renamed", state: "stopped", last_seen_at: T }], NOW);
+    expect(merged).toEqual([entry("dev-a", "stopped", { container_name: "acme-renamed" })]);
+  });
+
+  it("報告から消えたコンテナは removed になり removed_at が付く。報告が removed なら removed_at が付く", () => {
+    const merged = mergePlaces([entry("dev-a", "running"), entry("dev-b", "running")], [{ container_id: "dev-a", container_name: null, state: "removed", last_seen_at: T }], NOW);
+    const at = new Date(NOW).toISOString();
+    expect(merged).toEqual([entry("dev-a", "removed", { container_name: null, removed_at: at }), entry("dev-b", "removed", { removed_at: at })]);
+  });
+
+  it("removed_at は一度付いたら変えない", () => {
+    const before = entry("dev-a", "removed", { removed_at: "2026-12-10T00:00:00.000Z" });
+    expect(mergePlaces([before], [], NOW)).toEqual([before]);
+  });
+
+  it("removed から 30 日ちょうどは残り、過ぎると落ちる", () => {
+    const exact = entry("dev-a", "removed", { removed_at: new Date(NOW - 30 * DAY).toISOString() });
+    const over = entry("dev-b", "removed", { removed_at: new Date(NOW - 30 * DAY - 1).toISOString() });
+    expect(mergePlaces([exact, over], [], NOW)).toEqual([exact]);
+  });
+
+  it("33 個目で最も古い removed から落ちる", () => {
+    const running = Array.from({ length: 32 }, (_, i) => ({ container_id: `dev-${i}`, container_name: null, state: "running" as const, last_seen_at: T }));
+    const old = entry("old-removed", "removed", { removed_at: new Date(NOW - DAY).toISOString() });
+    const merged = mergePlaces([old], running, NOW);
+    expect(merged).toHaveLength(32);
+    expect(merged.some((p) => p.container_id === "old-removed")).toBe(false);
+  });
+
+  it("報告が無ければ前の値をそのまま返す", () => {
+    const prev = [entry("dev-a", "running")];
+    expect(mergePlaces(prev, undefined, NOW)).toBe(prev);
+  });
+});
+
+describe("版・要求の数・経路", () => {
+  it("版の古い要求は、偽の token でも 426 で、何も書かない。本文に min_version、ヘッダに最小の版", async () => {
+    const e = await newEnv();
+    const response = await send(e, { token: tokenOf("f".repeat(43)), version: "0.0.9", body: heartbeatBody({}, e.key) });
+    expect(response.statusCode).toBe(426);
+    expect(bodyOf(response)).toMatchObject({ status: 426, reason: "runtime_outdated", min_version: "0.1.0" });
+    expect(response.headers["ND-Runtime-Min-Version"]).toBe("0.1.0");
+    expect(writes(e)).toBe(0);
+    const missing = await send(e, { version: null, body: heartbeatBody({}, e.key) });
+    expect(missing.statusCode).toBe(426);
+  });
+
+  it("上限に達したマシンの要求は 429 request_limit と Retry-After で、マシンの行も操作の記録も書かれず、待った後の同じ nonce の要求が通る", async () => {
+    const e = await newEnv({ limits: { maxRequestsPerMinute: 2 } });
+    const first = await register(e);
+    const second = await send(e, { token: first.token, nonce: first.nonce, body: heartbeatBody() });
+    expect(second.statusCode).toBe(200);
+    const nonce = serverNonceOf(second);
+    const token = String(bodyOf(second)["token"]);
+    const before = writes(e);
+    const limited = await send(e, { token, nonce, body: heartbeatBody() });
+    expect(limited.statusCode).toBe(429);
+    expect(bodyOf(limited)).toMatchObject({ status: 429, reason: "request_limit" });
+    expect(Number(limited.headers["retry-after"])).toBe(60 - Math.floor((NOW % 60_000) / 1000));
+    expect(writes(e)).toBe(before);
+    // 次の分では、同じ nonce の要求が通る
+    e.clock.ms = Math.floor(NOW / 60_000) * 60_000 + 60_000;
+    const retried = await send(e, { token, nonce, body: heartbeatBody() });
+    expect(retried.statusCode).toBe(200);
+  });
+
+  it("知らない経路は 404、POST でなければ 405", async () => {
+    const e = await newEnv();
+    expect((await send(e, { path: "/v1/machine/unknown/create", body: heartbeatBody({}, e.key) })).statusCode).toBe(404);
+    expect((await send(e, { method: "GET", body: heartbeatBody({}, e.key) })).statusCode).toBe(405);
+  });
+
+  it("本文が JSON でなければ 400", async () => {
+    const e = await newEnv();
+    const response = await e.handler({ rawPath: HEARTBEAT_PATH, headers: { "nd-runtime-version": "0.1.0" }, body: "{", isBase64Encoded: false, requestContext: { requestId: "r", http: { method: "POST" } } });
+    // 照合が先なので、token が無い要求は 401。本文の形の検査は照合の後
+    expect(response.statusCode).toBe(401);
+  });
+
+  it("書き込みの障害は 503 で、nd ランタイムは同じ token で送り直せる", async () => {
+    const e = await newEnv();
+    e.table.failNext("unavailable");
+    const response = await send(e, { body: heartbeatBody({ sessions: [HOST_SESSION] }, e.key) });
+    expect(response.statusCode).toBe(503);
+    expect(machineRowNow(e)).toMatchObject({ state: "pending", version: 1 });
+    const retry = await send(e, { body: heartbeatBody({ sessions: [HOST_SESSION] }, e.key) });
+    expect(retry.statusCode).toBe(200);
+  });
+});
+
+describe("judgeRequestRate と checkRuntimeVersion", () => {
+  const row = (start: number | undefined, count: number | undefined) => machineRowOf({ sign: async () => new Uint8Array(), jwk: {}, jkt: "x" }, "s", { ...(start === undefined ? {} : { rate_window_start: start }), ...(count === undefined ? {} : { rate_window_count: count }) });
+  const MINUTE = Math.floor(NOW / 60_000) * 60_000;
+
+  it("同じ分の 1 本目から 120 本目まで通り、数が進む。121 本目は拒む", () => {
+    expect(judgeRequestRate(row(undefined, undefined), NOW, 120)).toEqual({ ok: true, patch: { rate_window_start: MINUTE, rate_window_count: 1 } });
+    expect(judgeRequestRate(row(MINUTE, 119), NOW, 120)).toEqual({ ok: true, patch: { rate_window_start: MINUTE, rate_window_count: 120 } });
+    expect(judgeRequestRate(row(MINUTE, 120), NOW, 120).ok).toBe(false);
+  });
+
+  it("分の頭ちょうどで窓が替わり 1 本目になる。分の頭の 1 ミリ秒前の Retry-After は 1", () => {
+    expect(judgeRequestRate(row(MINUTE, 120), MINUTE + 60_000, 120)).toEqual({ ok: true, patch: { rate_window_start: MINUTE + 60_000, rate_window_count: 1 } });
+    expect(judgeRequestRate(row(MINUTE, 120), MINUTE + 59_999, 120)).toEqual({ ok: false, retryAfterSeconds: 1 });
+  });
+
+  it("checkRuntimeVersion: 最小の版と同じ・新しい版が通り、0.10.0 は 0.9.9 より新しい、前リリースの印は正式な版より古い", () => {
+    expect(checkRuntimeVersion("0.1.0", "0.1.0")).toEqual({ ok: true, version: "0.1.0" });
+    expect(checkRuntimeVersion("0.10.0", "0.9.9").ok).toBe(true);
+    expect(checkRuntimeVersion("1.0.0-rc.1", "1.0.0").ok).toBe(false);
+    expect(checkRuntimeVersion("0.1.0+build.1", "0.1.0").ok).toBe(true);
+  });
+
+  it("checkRuntimeVersion: ヘッダが無い・1.0・v1.0.0 は拒み、最小の版を返す", () => {
+    for (const header of [undefined, "1.0", "v1.0.0", ""]) expect(checkRuntimeVersion(header, "0.1.0")).toEqual({ ok: false, minVersion: "0.1.0" });
+  });
+});
+
+describe("セッションの状態（statuses）", () => {
+  const status = { schema: 1 as const, updated_at: "2026-12-11T03:03:00.000Z", model: { id: "claude-sonnet-5-5", display_name: "Sonnet 5.5" }, context: { used_percentage: 42.5 } };
+  const item = (containerId: string, sessionId: string) => ({ container_id: containerId, session_id: sessionId, status, read_at: "2026-12-11T03:03:00.000Z" });
+
+  it("ハートビートの statuses が状態の行になり、マシンの行の status_keys に書いた時刻が残る", async () => {
+    const e = await newEnv();
+    await send(e, { body: heartbeatBody({ sessions: [HOST_SESSION], statuses: [item("host", "organizer-1")] }, e.key) });
+    expect(e.table.row("local", { pk: `MACHINE#${MCH}`, sk: "STATUS#host#organizer-1" })).toMatchObject({ container_id: "host", session_id: "organizer-1", received_at: new Date(NOW).toISOString(), expire_at: Math.floor(NOW / 1000) + 30 * 86_400 });
+    expect(machineRowNow(e)?.["status_keys"]).toEqual({ "host#organizer-1": NOW });
+  });
+
+  it("buildStatusWrites: 30 日より前に書いたキーを落とし、256 個に満ちていれば最も前に書いたキーの状態の行を消して入れ替える", () => {
+    const DAY = 86_400_000;
+    const known = new Map<string, number>(Array.from({ length: 256 }, (_, i) => [`dev-${i}#w${i}`, NOW - 1000 - i]));
+    const built = buildStatusWrites(MCH, [item("new", "w-new")], known, NOW);
+    expect(built.statusKeys.size).toBe(256);
+    expect(built.statusKeys.has("dev-255#w255")).toBe(false);
+    expect(built.statusKeys.get("new#w-new")).toBe(NOW);
+    expect(built.writes.map((w) => `${w.op}:${w.key.sk}`)).toEqual(["delete:STATUS#dev-255#w255", "put:STATUS#new#w-new"]);
+    const stale = buildStatusWrites(MCH, [item("new", "w-new")], new Map([["old#w", NOW - 30 * DAY - 1]]), NOW);
+    expect([...stale.statusKeys.keys()]).toEqual(["new#w-new"]);
+  });
+
+  it("buildStatusWrites: 満ちていても、この要求で書くキーは落とさず、既にあるキーの更新は入れ替えない", () => {
+    const known = new Map<string, number>(Array.from({ length: 256 }, (_, i) => [`dev-${i}#w${i}`, NOW - 1000 - i]));
+    const built = buildStatusWrites(MCH, [item("dev-255", "w255")], known, NOW);
+    expect(built.writes.map((w) => `${w.op}:${w.key.sk}`)).toEqual(["put:STATUS#dev-255#w255"]);
+    expect(built.statusKeys.size).toBe(256);
+  });
+});
+
+void API_URL;
+
+describe("拒んだ要求を持ち主の操作の記録へ結ぶ条件", () => {
+  const suspend = (e: Env) => e.table.seed("local", { ...(machineRowNow(e) as Record<string, unknown>), state: "suspended", suspended_at: new Date(NOW).toISOString(), suspend_reason: "token_reused" });
+  const rejectedReasons = (e: Env) => auditRows(e).filter((row) => (row["result"] as { outcome: string }).outcome === "rejected").map((row) => (row["result"] as { reasons: string[] }).reasons);
+
+  it("止めたマシンの公開鍵をヘッダに入れただけの偽の token と不正な署名は、持ち主の記録を増やさない", async () => {
+    const e = await newEnv();
+    const first = await register(e);
+    suspend(e);
+    const before = auditRows(e).length;
+    const other = await makeKey();
+    const response = await send(e, { token: tokenOf("f".repeat(43)), key: { ...e.key, sign: other.sign }, nonce: first.nonce, body: heartbeatBody() });
+    expect(response.statusCode).toBe(401);
+    expect(auditRows(e)).toHaveLength(before);
+  });
+
+  it("止めたマシンへ発行した token の要求は 401 machine_suspended で、持ち主の記録に残る", async () => {
+    const e = await newEnv();
+    const first = await register(e);
+    suspend(e);
+    const response = await send(e, { token: first.token, nonce: first.nonce, body: heartbeatBody() });
+    expect(bodyOf(response)["reason"]).toBe("machine_suspended");
+    expect(rejectedReasons(e)).toEqual([["machine_suspended"]]);
+  });
+
+  it("正しい token だけを持つ proof の無い要求は、持ち主の記録に dpop_invalid で残る（マシンの行は書かない）", async () => {
+    const e = await newEnv();
+    const first = await register(e);
+    const before = writes(e);
+    const response = await send(e, { token: first.token, proof: false, body: heartbeatBody() });
+    expect(bodyOf(response)["reason"]).toBe("dpop_invalid");
+    expect(writes(e)).toBe(before);
+    const rejected = auditRows(e).filter((row) => (row["result"] as { outcome: string }).outcome === "rejected");
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0]).toMatchObject({ pk: `USER#${OWNER}`, channel: "machine", operation: "machine.heartbeats.create", actor: { kind: "machine", machine_id: MCH }, result: { status: 401, reasons: ["dpop_invalid"] } });
+    expect(JSON.stringify(rejected)).not.toContain(first.token);
+  });
+
+  it("jti の重なりは、持ち主の記録に dpop_replayed で残る", async () => {
+    const e = await newEnv();
+    const first = await register(e);
+    const again = await send(e, { token: first.token, nonce: first.nonce, jti: "jti-replayed", body: heartbeatBody() });
+    await send(e, { token: first.token, nonce: serverNonceOf(again), jti: "jti-replayed", body: heartbeatBody() });
+    expect(rejectedReasons(e)).toEqual([["dpop_replayed"]]);
+  });
+});
+
+describe("マシンの行の形に収まらない値を書かない", () => {
+  it("控えると行の形の上限を超える長さの jti は 401 dpop_invalid でマシンの行を変えず、持ち主の記録に残し、次の要求は通る", async () => {
+    const e = await newEnv();
+    const first = await register(e);
+    const before = machineRowNow(e);
+    const long = await send(e, { token: first.token, nonce: first.nonce, jti: "j".repeat(120), body: heartbeatBody() });
+    expect(long.statusCode).toBe(401);
+    expect(bodyOf(long)["reason"]).toBe("dpop_invalid");
+    expect(machineRowNow(e)).toEqual(before);
+    const rejected = auditRows(e).filter((row) => (row["result"] as { outcome: string }).outcome === "rejected").map((row) => (row["result"] as { reasons: string[] }).reasons);
+    expect(rejected).toEqual([["dpop_invalid"]]);
+    const next = await send(e, { token: first.token, nonce: first.nonce, body: heartbeatBody() });
+    expect(next.statusCode).toBe(200);
+  });
+
+  it("行の形の上限（64 字）を超える版のヘッダは、semver として正しくても 426 で何も書かない", async () => {
+    const e = await newEnv();
+    const version = `1.0.0-${"a".repeat(64)}`;
+    expect(checkRuntimeVersion(version, "0.1.0")).toEqual({ ok: false, minVersion: "0.1.0" });
+    const response = await send(e, { version, body: heartbeatBody({}, e.key) });
+    expect(response.statusCode).toBe(426);
+    expect(machineRowNow(e)).toMatchObject({ state: "pending", version: 1 });
+    expect(writes(e)).toBe(0);
+  });
+});

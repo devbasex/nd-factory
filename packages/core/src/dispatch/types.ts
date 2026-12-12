@@ -82,6 +82,9 @@ export type HandlerContext = {
   // 実行の ID（UUID）。dispatch がアイテムごとに 1 つ作る。同じアイテムの確定の組み直しの呼び直しでは同じ値、
   // 同じ冪等キーの送り直しと次のアイテムでは別の値になる（docs/specifications/login-unlink-and-session-guards.md の「実行の ID と、結果を確定しない戻り値」）
   readonly attemptId: string;
+  // 1 つの要求の中の要素どうしで共有する値。dispatch が要求ごとに 1 つ作り、要素と呼び直しをまたいで同じものを渡す。
+  // 鍵はモジュールが自分の symbol で持つ（応答の全体で共有する上限の残りなど）。要求をまたいでは残らない
+  readonly requestScope: Map<symbol, unknown>;
 };
 
 // 書き込みの件が外れたときの要素の結果。result は操作の契約にある失敗の結果（logins.delete の最後のログイン・logins.create の already_linked など）。
