@@ -6,8 +6,8 @@ import { OPERATIONS } from "../src/operations/index.ts";
 // 画面の側の型の絞り（RouteClient<R>）は apps/web/test/route-client.test.ts が見る
 const SCREENS_DOC = new URL("../../../docs/design/screens.md", import.meta.url);
 
-// 画面が受け持つ機能（screens.md の冒頭の F1〜F20・F24・F25）
-const SCREEN_FEATURES = [...Array.from({ length: 20 }, (_, i) => `F${i + 1}`), "F24", "F25"];
+// 画面が受け持つ機能（screens.md の画面一覧の F1〜F20・F24・F25・F27。F27 は R17 の手元の会話）
+const SCREEN_FEATURES = [...Array.from({ length: 20 }, (_, i) => `F${i + 1}`), "F24", "F25", "F27"];
 
 type ScreenRow = { route: string; features: string[]; operations: string[] };
 
@@ -31,14 +31,14 @@ function uncovered(row: ScreenRow): string[] {
 const ROWS = screenRows(readFileSync(SCREENS_DOC, "utf8"));
 
 describe("画面一覧の表とスキーマの正本の操作の対応", () => {
-  it("16 本のルートの行を読み、画面が呼ぶ 76 の操作はどれもスキーマの正本の操作の一覧にある（読み込みで落ちない）", () => {
-    expect(ROWS.map((r) => r.route)).toEqual(Array.from({ length: 16 }, (_, i) => `R${i + 1}`));
+  it("17 本のルートの行を読み、画面が呼ぶ 78 の操作はどれもスキーマの正本の操作の一覧にある（読み込みで落ちない）", () => {
+    expect(ROWS.map((r) => r.route)).toEqual(Array.from({ length: 17 }, (_, i) => `R${i + 1}`));
     const used = new Set(ROWS.flatMap((r) => r.operations));
-    expect(used.size).toBe(76);
+    expect(used.size).toBe(78);
     expect([...used].filter((name) => !FEATURES_BY_NAME.has(name))).toEqual([]);
   });
 
-  it("F1〜F20・F24・F25 のそれぞれが、1 つ以上のルートに挙がる", () => {
+  it("F1〜F20・F24・F25・F27 のそれぞれが、1 つ以上のルートに挙がる", () => {
     const listed = new Set(ROWS.flatMap((r) => r.features));
     expect(SCREEN_FEATURES.filter((f) => !listed.has(f))).toEqual([]);
     expect([...listed].filter((f) => !SCREEN_FEATURES.includes(f))).toEqual([]);

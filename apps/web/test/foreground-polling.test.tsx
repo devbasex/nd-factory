@@ -1,0 +1,150 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useForegroundPolling } from "../src/screens/shared/foreground-polling.ts";
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+let state: "visible" | "hidden" = "visible";
+const setVisibility = (next: "visible" | "hidden") => {
+  state = next;
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+};
+
+type Probe = { lastReadAt: number | null; online: boolean };
+const probe: Probe = { lastReadAt: null, online: true };
+
+function Harness({ read }: { read: () => Promise<void> }) {
+  const result = useForegroundPolling(read, 2000);
+  probe.lastReadAt = result.lastReadAt;
+  probe.online = result.online;
+  return null;
+}
+
+let unmount: (() => void) | null = null;
+function mount(read: () => Promise<void>) {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  act(() => root.render(<Harness read={read} />));
+  unmount = () => act(() => root.unmount());
+}
+
+const advance = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  state = "visible";
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+});
+afterEach(() => {
+  unmount?.();
+  unmount = null;
+  vi.useRealTimers();
+});
+
+describe("useForegroundPolling", () => {
+  it("マウントのときに visible ならすぐ 1 回読み、その後 2 秒ごとに読む", async () => {
+    const read = vi.fn(async () => {});
+    mount(read);
+    await advance(0);
+    expect(read).toHaveBeenCalledTimes(1);
+    await advance(2000);
+    expect(read).toHaveBeenCalledTimes(2);
+    await advance(4000);
+    expect(read).toHaveBeenCalledTimes(4);
+    expect(probe.lastReadAt).not.toBeNull();
+  });
+
+  it("visibilitychange で hidden にすると、その後の間隔で読まない", async () => {
+    const read = vi.fn(async () => {});
+    mount(read);
+    await advance(0);
+    setVisibility("hidden");
+    read.mockClear();
+    await advance(10_000);
+    expect(read).toHaveBeenCalledTimes(0);
+  });
+
+  it("visible に戻すと、間隔を待たずにすぐ 1 回読み、その後 2 秒ごとに戻る", async () => {
+    const read = vi.fn(async () => {});
+    mount(read);
+    await advance(0);
+    setVisibility("hidden");
+    await advance(10_000);
+    read.mockClear();
+    setVisibility("visible");
+    await advance(0);
+    expect(read).toHaveBeenCalledTimes(1);
+    await advance(2000);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("マウントのときに hidden なら読まない", async () => {
+    state = "hidden";
+    const read = vi.fn(async () => {});
+    mount(read);
+    await advance(10_000);
+    expect(read).toHaveBeenCalledTimes(0);
+  });
+
+  it("blur だけでは止まらない", async () => {
+    const read = vi.fn(async () => {});
+    mount(read);
+    await advance(0);
+    act(() => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    read.mockClear();
+    await advance(4000);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("前の読み出しが終わるまで次を始めない", async () => {
+    let finish: () => void = () => {};
+    const read = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    mount(read);
+    await advance(0);
+    await advance(6000);
+    expect(read).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      finish();
+    });
+    await advance(2000);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("読み出しの失敗で止まらず、online が偽になる", async () => {
+    const read = vi.fn(async () => {
+      throw new Error("回線");
+    });
+    mount(read);
+    await advance(0);
+    expect(probe.online).toBe(false);
+    await advance(2000);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("アンマウントでタイマーとリスナーを外す", async () => {
+    const read = vi.fn(async () => {});
+    mount(read);
+    await advance(0);
+    unmount?.();
+    unmount = null;
+    read.mockClear();
+    await advance(10_000);
+    setVisibility("visible");
+    await advance(0);
+    expect(read).toHaveBeenCalledTimes(0);
+  });
+});

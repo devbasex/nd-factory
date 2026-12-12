@@ -86,6 +86,9 @@
     },
     "approvals": {
       "title": "承認待ちの一覧"
+    },
+    "localSession": {
+      "title": "手元の会話"
     }
   },
   "state": {
@@ -1303,6 +1306,37 @@
       "question": "問い",
       "questionWaiting": "答えを待っています",
       "questionAnswered": "答えた"
+    },
+    "session": {
+      "flow": "手元の会話",
+      "back": "一覧",
+      "roleOrganizer": "オーガナイザー",
+      "roleConductor": "レーン",
+      "sourceBadge": "手元",
+      "placeHost": "ホスト",
+      "place": "{{machine}} › {{place}}",
+      "lastReceived": "最後に受けた時刻",
+      "lastRead": "最後に読んだ時刻",
+      "machineOffline": "マシンとつながっていません（最後に受けた時刻 {{at}}）。手元の Claude Code が止まったとは限りません",
+      "machineOfflineNever": "マシンとつながっていません。手元の Claude Code が止まったとは限りません",
+      "stopped": "止まっている",
+      "readOnly": "レーンの会話は読むだけです",
+      "empty": "まだ発言がありません",
+      "older": "古い分を読む",
+      "olderFailed": "古い分を読めませんでした",
+      "olderOffline": "これより前は、つながると読めます",
+      "newer": "新しい分を読む",
+      "latest": "最新へ戻る",
+      "unseen": "新しい発言 {{count}} 件",
+      "reloading": "読み込んでいます",
+      "unit": {
+        "human": "人の発言",
+        "assistant": "AI の応答",
+        "tool": "ツールの結果",
+        "system": "システム",
+        "other": "そのほか"
+      },
+      "unitAria": "{{kind}} {{at}}"
     }
   },
   "externalLink": {
