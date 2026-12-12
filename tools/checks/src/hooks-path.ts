@@ -15,6 +15,9 @@ import { fileURLToPath } from "node:url";
 /** 設定する値（リポジトリのフックのディレクトリ） */
 const HOOKS_DIR = ".githooks";
 
+/** `core.hooksPath` を `HOOKS_DIR` にするコマンド（書けなかったときの案内に埋め込む） */
+const SET_HOOKS_PATH_COMMAND = `git config --local core.hooksPath ${HOOKS_DIR}`;
+
 /** つなぐ先のフックのディレクトリを置く git の設定のキー（`.githooks/pre-commit` にも同じ文字列がある） */
 const CHAIN_KEY = "leakcheck.chainedHooksPath";
 
@@ -119,7 +122,7 @@ export function applyHooksAction(cwd: string, action: HooksAction, git: GitRun =
   if (!action.write) return action.lines;
   const result = git(cwd, ["config", "--local", "core.hooksPath", HOOKS_DIR]);
   if (result.status === 0) return action.lines;
-  return [`hooks-path: core.hooksPath を書けなかったので、手元の検査は動かない。git config --local core.hooksPath ${HOOKS_DIR} を打つ`];
+  return [`hooks-path: core.hooksPath を書けなかったので、手元の検査は動かない。${SET_HOOKS_PATH_COMMAND} を打つ`];
 }
 
 /** 3 つの関数を順に呼び、行を出す。想定外の例外も捕まえて 0 を返す */
