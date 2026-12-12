@@ -78,16 +78,17 @@ python_hint() {
 
 # 検査の道具がそろっているかを調べる。足りないものをすべて入れ方とともに出し終えてから 1 を返す
 check_tools() {
-  local missing=0 gitleaks_path os arch
+  local missing=0 gitleaks_path gitleaks_problem="" os arch
   os="$(uname -s)"
   arch="$(uname -m)"
   gitleaks_path="$(command -v gitleaks 2>/dev/null)" || gitleaks_path=""
   if [[ -z "$gitleaks_path" ]]; then
-    echo "staged-leak-scan: gitleaks が PATH に無い" >&2
-    gitleaks_hint "$os" "$arch" "$(pinned_version)"
-    missing=1
+    gitleaks_problem="gitleaks が PATH に無い"
   elif [[ ! -f "$(dirname "$gitleaks_path")/gitleaks.default.toml" ]]; then
-    echo "staged-leak-scan: gitleaks の隣（$(dirname "$gitleaks_path")）に gitleaks.default.toml が無い" >&2
+    gitleaks_problem="gitleaks の隣（$(dirname "$gitleaks_path")）に gitleaks.default.toml が無い"
+  fi
+  if [[ -n "$gitleaks_problem" ]]; then
+    echo "staged-leak-scan: $gitleaks_problem" >&2
     gitleaks_hint "$os" "$arch" "$(pinned_version)"
     missing=1
   fi
