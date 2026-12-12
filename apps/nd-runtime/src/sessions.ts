@@ -88,6 +88,15 @@ async function readSessionFile(path: string, idFromName: string, containerId: st
   } catch {
     return unreadable;
   }
+  return parseSessionFile(json, idFromName, containerId);
+}
+
+/**
+ * セッションファイルの中身（JSON の値）を確かめて `SessionNotice` にする。形が違う・名前の ID と合わなければ `read_error`、
+ * 書かれたコンテナの ID が `containerId` と違えば `container_mismatch`。収集コンテナが返した中身もこの関数で確かめ直す
+ */
+export function parseSessionFile(json: unknown, idFromName: string, containerId: string): SessionNotice | SkippedSession {
+  const unreadable: SkippedSession = { containerId, sessionId: idFromName, skipped: "read_error" };
   const parsed = sessionFileSchema.safeParse(json);
   if (!parsed.success || parsed.data.session_id !== idFromName) return unreadable;
   const file = parsed.data;

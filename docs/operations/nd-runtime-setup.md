@@ -106,6 +106,17 @@ volumes:
 
 収集コンテナの名前は `nd-relay-collector` にする。別の名前にするときは、nd ランタイムの環境変数 `ND_RUNTIME_COLLECTOR` にその名前を入れる。
 
+nd ランタイムは、収集コンテナへ次のコマンドだけを打つ。どれも nd ランタイムを入れた OS ユーザーの `docker` の設定（context）で打つ。
+
+| いつ | コマンド |
+| --- | --- |
+| 送る回ごと（見ている人がいる間は 2 秒、いない間は 60 秒ごと） | `docker inspect --format '{{.State.Running}}' nd-relay-collector` で動いているかを見て、`docker exec -i nd-relay-collector node /opt/nd-runtime/nd-runtime-<SHA-256 の先頭 12 字>.mjs collect` を 1 回打つ。開発コンテナの数によらず 1 回である |
+| 収集用のファイルが収集コンテナに無いとき | `docker exec nd-relay-collector mkdir -p /opt/nd-runtime` の後に `docker cp` で入れる |
+| ハートビートの回（60 秒ごと） | `docker ps -a --no-trunc` で、開発コンテナが動いているか・止まっているか・消えたかを見る |
+| 1 日に 1 回 | 3. の後片付け |
+
+収集コンテナが無い・止まっている・`docker` を使えない間も、PC で直に動く会話は送り続ける。収集コンテナが戻ると、開発コンテナの会話は送れなかった位置から続きを送る。開発コンテナで新しく始めたセッションは、見つけた次の回から読むので、その最初の発言だけは 1 回分遅れることがある。
+
 ### 2.2 開発コンテナの定義に数行を足す（コンテナごと）
 
 開発コンテナに `nd-relay` を `/nd-relay` へマウントさせ、作った後に設置の手順を 1 回打たせる。別のボリュームを使うコンテナの会話は集めない。
@@ -140,7 +151,9 @@ volumes:
 # 開発コンテナの中で打つ。2 回目からは最初に作ったコンテナの ID を使う。
 set -eu
 
-root=/nd-relay
+# ボリュームの場所と、Docker のコンテナの ID を探すファイル（ふつうは変えない。手順の確かめで差し替える）
+root="${ND_RELAY_ROOT:-/nd-relay}"
+mountinfo="${ND_RELAY_MOUNTINFO:-/proc/self/mountinfo}"
 id_file="$HOME/.config/nd-relay/container-id"
 
 if [ ! -d "$root" ]; then
@@ -163,7 +176,7 @@ mkdir -p "$dir/sessions" "$dir/in" "$dir/projects" "$dir/accounts"
 chmod 700 "$dir"
 
 # Docker がこのコンテナに付けた ID と表示の名前を残す（後片付けと、画面の置き場の見出しに使う）
-docker_id=$(sed -n 's#.*/docker/containers/\([0-9a-f]\{64\}\)/.*#\1#p' /proc/self/mountinfo | head -n 1)
+docker_id=$(sed -n 's#.*/docker/containers/\([0-9a-f]\{64\}\)/.*#\1#p' "$mountinfo" | head -n 1)
 name=$(printf '%s' "${ND_RELAY_CONTAINER_NAME:-$(hostname)}" | tr -d '"\\' | cut -c1-64)
 if [ -n "$docker_id" ]; then
   printf '{"docker_container_id":"%s","name":"%s"}\n' "$docker_id" "$name" > "$dir/container.json"
@@ -230,6 +243,8 @@ NDF の relay のアカウントが、アカウントだけの `projects`（`~/.
 1. 開発コンテナの中で、新しいシェルを開いて `ndf relay run --name <名前> --role organizer` でオーガナイザーを起動する
 2. 「自分の設定」の画面（R14）の「手元のマシン」で、そのマシンの「集めているコンテナ」にコンテナの ID が出ることを見る
 3. 「オーガナイザー」の画面（R2。ナビゲーションの「オーガナイザー」で開く）の「手元のマシン」で、マシンの下にそのコンテナの段が出て、その下にオーガナイザーが出ることを見る
+
+画面に出ないときは、PC で `docker exec nd-relay-collector ls /nd-relay` を打ち、そのコンテナの ID のディレクトリがあるかを見る。ディレクトリがあり、その下の `sessions/` にセッションファイルがあれば、設置は済んでいる。
 
 ## 3. コンテナを消したとき
 

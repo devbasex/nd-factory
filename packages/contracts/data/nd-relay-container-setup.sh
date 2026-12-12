@@ -2,7 +2,9 @@
 # 開発コンテナの中で打つ。2 回目からは最初に作ったコンテナの ID を使う。
 set -eu
 
-root=/nd-relay
+# ボリュームの場所と、Docker のコンテナの ID を探すファイル（ふつうは変えない。手順の確かめで差し替える）
+root="${ND_RELAY_ROOT:-/nd-relay}"
+mountinfo="${ND_RELAY_MOUNTINFO:-/proc/self/mountinfo}"
 id_file="$HOME/.config/nd-relay/container-id"
 
 if [ ! -d "$root" ]; then
@@ -25,7 +27,7 @@ mkdir -p "$dir/sessions" "$dir/in" "$dir/projects" "$dir/accounts"
 chmod 700 "$dir"
 
 # Docker がこのコンテナに付けた ID と表示の名前を残す（後片付けと、画面の置き場の見出しに使う）
-docker_id=$(sed -n 's#.*/docker/containers/\([0-9a-f]\{64\}\)/.*#\1#p' /proc/self/mountinfo | head -n 1)
+docker_id=$(sed -n 's#.*/docker/containers/\([0-9a-f]\{64\}\)/.*#\1#p' "$mountinfo" | head -n 1)
 name=$(printf '%s' "${ND_RELAY_CONTAINER_NAME:-$(hostname)}" | tr -d '"\\' | cut -c1-64)
 if [ -n "$docker_id" ]; then
   printf '{"docker_container_id":"%s","name":"%s"}\n' "$docker_id" "$name" > "$dir/container.json"
