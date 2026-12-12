@@ -355,7 +355,8 @@ esac
     echo "会話ログを戻しました。控えは $backup にあります"
   fi
   docker compose exec -T dev sh -s < nd-relay-container-setup.sh
-) && docker compose exec dev bash
+  docker compose exec dev bash
+)
 ```
 
 途中で失敗すると、その後のコマンドは打たずに止まる。退避できなければ、コンテナは作り直さない。元のコンテナが無いときは、退避と復元を飛ばす。Claude Code を動かすユーザーがサービスの既定のユーザーと違うときは、すべての `docker compose exec` に `--user <ユーザー>` を足す。

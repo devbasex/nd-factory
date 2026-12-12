@@ -497,6 +497,78 @@ describe("会話ログの退避と復元（data/nd-relay-logs.sh）", () => {
     expect(at).not.toContain(-1);
     expect(at).toEqual([...at].sort((a, b) => a - b));
   });
+
+  // 手順の ( ) の後ろに && や || をつなぐと、中の set -e が効かず、退避に失敗しても作り直してしまう。
+  // 手順は zsh にも貼り付けるので、既定でコメントを受け付けない zsh に合わせ、注意はここに書く
+  describe.each(["sh", "bash"])("compose の手順を %s で打つ", (shell) => {
+    // docker の代わりに、打たれた引数を記録し、FAIL_AT を含む呼び出しだけを失敗させる。
+    // save は SAVED のファイルを、退避した中身として書き出す
+    const compose = (failAt: string, saved: string) => {
+      const bin = join(root, "bin");
+      const log = join(root, "docker.log");
+      mkdirSync(bin);
+      writeFileSync(
+        join(bin, "docker"),
+        `#!/bin/sh
+printf '%s\\n' "$*" >> "$DOCKER_LOG"
+if [ -n "$FAIL_AT" ]; then case "$*" in *"$FAIL_AT"*) exit 1 ;; esac; fi
+case "$*" in
+*" ps "*) echo old-container ;;
+*" sh save") cat "$SAVED" ;;
+esac
+`,
+        { mode: 0o755 },
+      );
+      const setup = fileURLToPath(new URL("../data/nd-relay-dev-compose-setup.sh", import.meta.url));
+      const result = spawnSync(shell, [setup], {
+        cwd: fileURLToPath(new URL("../data/", import.meta.url)),
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: root, DOCKER_LOG: log, FAIL_AT: failAt, SAVED: saved },
+        input: "",
+      });
+      return { status: result.status, calls: readFileSync(log, "utf8"), backup: existsSync(join(root, "nd-relay-logs-dev.tar")) };
+    };
+    const tarFile = () => {
+      const file = join(root, "saved.tar");
+      expect(spawnSync("tar", ["-cf", file, "-C", root, "old"]).status).toBe(0);
+      return file;
+    };
+    const brokenFile = () => {
+      const file = join(root, "broken.tar");
+      writeFileSync(file, "tar ではない中身");
+      return file;
+    };
+
+    it("すべて成功すると、控えを残して作り直し、最後にシェルを開く", () => {
+      const { status, calls, backup } = compose("", tarFile());
+      expect(status).toBe(0);
+      expect(backup).toBe(true);
+      expect(calls).toContain("compose up -d dev");
+      expect(calls.trimEnd().endsWith("compose exec dev bash")).toBe(true);
+    });
+
+    it.each([
+      ["元のコンテナを調べられない", " ps ", tarFile],
+      ["元のコンテナを起こせない", "compose start", tarFile],
+      ["会話ログを退避できない", " sh save", tarFile],
+      ["控えが tar として読めない", "", brokenFile],
+    ])("%s ときは、控えを確定せず、コンテナを作り直さない", (_, failAt, saved) => {
+      const { status, calls, backup } = compose(failAt, saved());
+      expect(status).not.toBe(0);
+      expect(backup).toBe(false);
+      expect(calls).not.toContain("compose up");
+    });
+
+    it.each([
+      ["作り直し", "compose up"],
+      ["復元", " sh restore"],
+      ["設置", " sh -s"],
+    ])("%sに失敗したときは、控えを残し、シェルを開かずに止まる", (_, failAt) => {
+      const { status, calls, backup } = compose(failAt, tarFile());
+      expect(status).not.toBe(0);
+      expect(backup).toBe(true);
+      expect(calls).not.toContain("compose exec dev bash");
+    });
+  });
 });
 
 describe("開発コンテナの設置の見本（data/nd-relay-*）", () => {

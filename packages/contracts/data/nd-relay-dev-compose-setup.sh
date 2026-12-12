@@ -20,4 +20,5 @@
     echo "会話ログを戻しました。控えは $backup にあります"
   fi
   docker compose exec -T dev sh -s < nd-relay-container-setup.sh
-) && docker compose exec dev bash
+  docker compose exec dev bash
+)
