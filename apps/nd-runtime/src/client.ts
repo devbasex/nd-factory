@@ -13,7 +13,6 @@ import { isErrno, readState, writeFileAtomic, writeState, type RuntimeState } fr
 
 export const REQUEST_NONCE_HEADER = "ND-Request-Nonce";
 const SERVER_NONCE_HEADER = "DPoP-Nonce";
-const NEW_TOKEN_HEADER = "ND-Machine-Token";
 const MIN_VERSION_HEADER = "ND-Runtime-Min-Version";
 
 /** 状態ディレクトリのファイル名 */
@@ -181,9 +180,10 @@ async function commitSuccess(dir: string, before: RuntimeState, response: Respon
   const next: RuntimeState = { ...current, machine_state: "online" };
   const nonce = response.headers.get(SERVER_NONCE_HEADER);
   if (nonce !== null && nonce !== "") next.server_nonce = nonce;
-  const token = response.headers.get(NEW_TOKEN_HEADER);
-  if (token !== null && machineToken.safeParse(token).success) next.token = token;
   const record = typeof json === "object" && json !== null ? (json as Record<string, unknown>) : {};
+  // 差し替えた token は応答の本文の `token` に載る（契約の heartbeatResponse.token）。形の違う値は取り込まない
+  const token = record["token"];
+  if (typeof token === "string" && machineToken.safeParse(token).success) next.token = token;
   next.request_interval_seconds = normalizeInterval(record["request_interval_seconds"]);
   if (typeof record["socket_url"] === "string" && record["socket_url"] !== "") next.socket_url = record["socket_url"];
   await writeState(dir, next);

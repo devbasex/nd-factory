@@ -121,7 +121,7 @@ describe("registerCommand", () => {
 
   it("応答の新しい token を状態へ書く", async () => {
     await initKey();
-    server = await startServer((_req, res) => reply(res, 200, { request_interval_seconds: 2 }, { "ND-Machine-Token": NEW_TOKEN }));
+    server = await startServer((_req, res) => reply(res, 200, { request_interval_seconds: 2, token: NEW_TOKEN }));
     expect((await register({ api: server.origin, yes: true })).code).toBe(0);
     expect((await readState(dir))!.token).toBe(NEW_TOKEN);
   });

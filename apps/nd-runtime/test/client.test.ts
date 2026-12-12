@@ -73,8 +73,8 @@ describe("sendSigned", () => {
       reply(
         res,
         200,
-        { request_interval_seconds: 60, socket_url: "wss://socket.example.test/stage" },
-        { "DPoP-Nonce": "server-nonce-0002", "ND-Machine-Token": NEW_TOKEN },
+        { request_interval_seconds: 60, socket_url: "wss://socket.example.test/stage", token: NEW_TOKEN },
+        { "DPoP-Nonce": "server-nonce-0002" },
       );
     });
     await seed(server.origin);
@@ -90,9 +90,9 @@ describe("sendSigned", () => {
     });
   });
 
-  it("形の違う token の応答ヘッダは取り込まない", async () => {
+  it("形の違う token の応答は取り込まない", async () => {
     server = await startServer((_req, res) => {
-      reply(res, 200, { request_interval_seconds: 2 }, { "ND-Machine-Token": "not-a-token" });
+      reply(res, 200, { request_interval_seconds: 2, token: "not-a-token" });
     });
     await seed(server.origin);
     await sendSigned("heartbeats/create", BODY, context());
@@ -129,7 +129,7 @@ describe("sendSigned", () => {
 
   it.each([500, 502, 503])("%i では状態を進めず、同じ token で送り直せる", async (status) => {
     server = await startServer((_req, res) =>
-      reply(res, status, { request_interval_seconds: 60 }, { "DPoP-Nonce": "server-nonce-9999", "ND-Machine-Token": NEW_TOKEN }),
+      reply(res, status, { request_interval_seconds: 60, token: NEW_TOKEN }, { "DPoP-Nonce": "server-nonce-9999" }),
     );
     await seed(server.origin);
     const result = await sendSigned("heartbeats/create", BODY, context());
