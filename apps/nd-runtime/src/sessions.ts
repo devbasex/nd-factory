@@ -47,7 +47,7 @@ const sessionFileSchema = z.looseObject({
 });
 
 const NAME_MAX = 128;
-const NDF_VERSION_MAX = 32;
+const VERSION_LABEL_MAX = 32;
 
 /**
  * `sessions/*.json` のうち `*.status.json` を除くファイルを読み、形式の合うセッションファイルを、コンテナの ID を付けて返す。
@@ -100,7 +100,7 @@ async function readSessionFile(path: string, idFromName: string, containerId: st
     name: (file.name ?? "").slice(0, NAME_MAX),
     role: file.role,
     startedAt: file.started_at,
-    ...(file.ndf_version !== undefined && file.ndf_version.length > 0 && file.ndf_version.length <= NDF_VERSION_MAX ? { ndfVersion: file.ndf_version } : {}),
+    ...(file.ndf_version !== undefined && file.ndf_version.length > 0 && file.ndf_version.length <= VERSION_LABEL_MAX ? { ndfVersion: file.ndf_version } : {}),
     transcriptPath: file.transcript_path,
     ...(file.config_dir === undefined ? {} : { configDir: file.config_dir }),
     ...(file.relay === false ? { noRelay: true as const } : {}),
