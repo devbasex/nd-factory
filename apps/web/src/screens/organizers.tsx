@@ -17,6 +17,7 @@ import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { Conversation, type OrganizerRow } from "./conversation.tsx";
+import { LocalMachinesSection } from "./local/local-machines.tsx";
 import { ReasonField } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { useScreenRead } from "./shared/read.ts";
@@ -455,6 +456,8 @@ export function OrganizersScreen({ client, io, self, frame }: RouteScreenProps<"
     </Button>
   );
 
+  // 手元のマシンは、サービスのオーガナイザーの一覧の前に置く（一覧の読み込み中はまだ置かず、読み出しを 2 度始めない）
+  const local = <LocalMachinesSection client={client} io={io} />;
   let body;
   if (read.kind === "loading") body = <Loading />;
   else if (read.kind === "error") body = <ErrorNotice code="unavailable" onRetry={read.reload} />;
@@ -462,20 +465,23 @@ export function OrganizersScreen({ client, io, self, frame }: RouteScreenProps<"
   else if (value === null) body = <EmptyState kind="offlineNotCached" nextTo="/" />;
   else if (value.organizers.length === 0) {
     body = (
-      <section className="nd-empty" data-state="empty">
-        <p>{t("screens.organizers.empty.title")}</p>
-        {/* プロジェクトが 0 なら立てる先が無いので、ボタンを押せなくして案内を出す */}
-        {noProject ? (
-          <>
-            <Button variant="primary" disabled>
-              {t("screens.organizers.actions.create")}
-            </Button>
-            <NoProject teams={value.teams} />
-          </>
-        ) : (
-          createButton
-        )}
-      </section>
+      <>
+        {local}
+        <section className="nd-empty" data-state="empty">
+          <p>{t("screens.organizers.empty.title")}</p>
+          {/* プロジェクトが 0 なら立てる先が無いので、ボタンを押せなくして案内を出す */}
+          {noProject ? (
+            <>
+              <Button variant="primary" disabled>
+                {t("screens.organizers.actions.create")}
+              </Button>
+              <NoProject teams={value.teams} />
+            </>
+          ) : (
+            createButton
+          )}
+        </section>
+      </>
     );
   } else {
     const names = new Map(projects.map((p) => [p.project_id, p.name]));
@@ -498,6 +504,7 @@ export function OrganizersScreen({ client, io, self, frame }: RouteScreenProps<"
     body = (
       <div className="nd-organizers" data-state="rows" data-opened={opened ? "" : undefined}>
         <div className="nd-organizers-list">
+          {local}
           {sections.stopped.length === 0 ? null : (
             <section aria-label={t("screens.organizers.items.stopped")} data-section="stopped">
               <h2>{t("screens.organizers.items.stopped")}</h2>

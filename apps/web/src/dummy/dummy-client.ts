@@ -29,6 +29,8 @@ import lanesList from "@nd-factory/contracts/generated/dummy/lanes.list.json";
 import loginsDelete from "@nd-factory/contracts/generated/dummy/logins.delete.json";
 import localMessagesList from "@nd-factory/contracts/generated/dummy/local_messages.list.json";
 import localSessionsList from "@nd-factory/contracts/generated/dummy/local_sessions.list.json";
+import machineDownloadsList from "@nd-factory/contracts/generated/dummy/machine_downloads.list.json";
+import machinesCreate from "@nd-factory/contracts/generated/dummy/machines.create.json";
 import machinesDelete from "@nd-factory/contracts/generated/dummy/machines.delete.json";
 import machinesList from "@nd-factory/contracts/generated/dummy/machines.list.json";
 import modelKeysCreate from "@nd-factory/contracts/generated/dummy/model_keys.create.json";
@@ -176,7 +178,9 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "machines.list": machinesList as DummyDoc,
   "local_sessions.list": localSessionsList as DummyDoc,
   "local_messages.list": localMessagesList as DummyDoc,
+  "machines.create": machinesCreate as DummyDoc,
   "machines.delete": machinesDelete as DummyDoc,
+  "machine_downloads.list": machineDownloadsList as DummyDoc,
   "spend_caps.update": spendCapsUpdate as DummyDoc,
   "audit_records.list": auditRecordsList as DummyDoc,
   "sprints.create": sprintsCreate as DummyDoc,

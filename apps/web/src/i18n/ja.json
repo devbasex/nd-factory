@@ -590,6 +590,75 @@
           "7d": "7 日",
           "30d": "30 日"
         }
+      },
+      "machines": {
+        "title": "手元のマシン",
+        "register": "マシンを登録",
+        "remove": "登録を解除",
+        "empty": "手元のマシンはまだ登録していません",
+        "removed": "登録を解除しました",
+        "places": "集めている置き場",
+        "keyStorage": {
+          "secure_enclave": "キーの保存先: Secure Enclave",
+          "tpm": "キーの保存先: TPM",
+          "file": "キーの保存先: ファイル"
+        },
+        "keyInFile": "このマシンのキーはファイルに置いています（鍵の保管庫を使えませんでした）。理由の候補: Intel の Mac・WSL2・TPM が無い",
+        "collector": {
+          "running": "収集コンテナ: 動いています",
+          "not_running": "収集コンテナ: 動いていません",
+          "docker_unavailable": "収集コンテナ: Docker を使えません",
+          "not_used": "収集コンテナ: 使っていません"
+        },
+        "suspendedReasons": {
+          "token_reused": "登録の token が盗まれた兆候があり、止めました",
+          "owner_reported": "盗まれた・なくした・疑わしいとして外しました"
+        },
+        "suspendedHelp": "使い続けるには、登録を解除してから、手元で `node nd-runtime.mjs init --new-key` を打ってキーを作り直し、登録し直してください",
+        "statusHelp": "会話が出ないときは、手元で `nd-runtime status` を打つと、見えているセッションと読めないセッションの理由が出ます",
+        "removeTitle": "手元のマシンの登録を解除しますか",
+        "removeBody": "{{name}} の登録を解除します。このマシンの会話は読めなくなります",
+        "removalKinds": {
+          "unselected": "選んでください",
+          "no_longer_used": "使わなくなった",
+          "compromised": "盗まれた・なくした・疑わしい"
+        }
+      },
+      "register": {
+        "title": "手元のマシンを登録する",
+        "updateTitle": "nd ランタイムを更新する",
+        "notReady": "nd ランタイムのファイルを用意できていません",
+        "step": "手順 {{step}} / 3",
+        "download": "nd ランタイムのファイル（nd-runtime.mjs）を取り、SHA-256 が次の値と同じことを照合します",
+        "verifyMac": "macOS",
+        "verifyLinux": "Linux・WSL2",
+        "update": "照合の後に次を打ちます。`init` と `register` は打ちません",
+        "next": "次へ",
+        "init": "自分の OS ユーザーのまま（sudo を付けずに）次を打ち、出たフィンガープリントとマシンの名前を入れます",
+        "issue": "登録の token を発行",
+        "token": "登録の token（この画面を閉じると、もう出せません）",
+        "tokenLost": "token を受け取れませんでした。一覧でこのマシンの登録を解除して、もう一度登録してください",
+        "register": "次を打ち、聞かれたら token を貼ります",
+        "install": "続けて、常駐サービスとして入れます",
+        "env": "install の最後に出る `export NDF_RELAY_EXPORT_DIR=…` の 1 行を、自分のシェルの設定（`~/.bashrc` など）に足します。NDF に共有ディレクトリを教える行です。設定に足しただけでは今のシェルに効かないので、同じ行を今のシェルでも打つか、新しいシェルを開いてから、オーガナイザーを起動します",
+        "relay": "オーガナイザーは次で起動します",
+        "relayCommand": "ndf relay run --name <名前> --role organizer",
+        "noRelay": "送りたくないセッションは、--no-relay を付けて起動すれば送りません",
+        "noRelayCommand": "ndf relay run --name <名前> --role organizer --no-relay",
+        "containerTitle": "開発コンテナを使う人向け",
+        "collector": "収集コンテナを起こします（PC で 1 回）",
+        "collectorCompose": "compose で起こすときは、次のように書きます",
+        "devcontainer": "開発コンテナの定義に足す行（devcontainer.json の場合）",
+        "devCompose": "開発コンテナの定義に足す行（compose の場合）",
+        "script": "設置の手順（nd-relay-container-setup.sh として、開発コンテナの定義の隣に置きます）",
+        "logsScript": "会話ログを退避して戻す手順（nd-relay-logs.sh として、設置の手順と同じディレクトリに置きます）",
+        "stopFirst": "定義に行を足すと、開発コンテナが作り直され、コンテナの中だけにある会話ログは消えます。作り直す前に、その開発コンテナで動いている Claude Code をすべて止め、次の手順で会話ログを PC に退避します",
+        "devcontainerSetup": "devcontainer.json の場合は、退避、作り直し、復元の順に進めます。コマンドは、2 つの手順のファイルを置いたディレクトリで、PC から打ちます。dev は `docker ps` に出る開発コンテナの名前に、vscode は Claude Code を動かすユーザーに置き換えます",
+        "devcontainerSave": "1. 作り直す前に、会話ログを退避します。初めて作る開発コンテナでは、退避と復元は要りません",
+        "devcontainerRestore": "2. 退避が終わったら、開発コンテナを作り直します。設置の手順は自動で動きます。作り直した後、Claude Code を起動する前に、会話ログを戻します。コンテナの名前が変わっていれば、dev を新しい名前にします",
+        "devComposeSetup": "compose の場合は、compose のファイルと 2 つの手順のファイルを置いたディレクトリで、PC から次を打ちます。会話ログの退避、作り直し、復元、設置を続けて行い、途中で失敗すればそこで止まります。dev は開発コンテナのサービスの名前に置き換えます。最後に、開発コンテナの中に新しいシェルが開きます",
+        "backupHelp": "退避した会話ログは、PC のホームの nd-relay-logs-dev.tar に残ります。以前の会話を画面で読めることを確かめてから消してください",
+        "containerRelay": "どちらの場合も、設置の後に開発コンテナの中で新しく開いたシェルから、オーガナイザーを起動します"
       }
     },
     "projectSettings": {
@@ -764,41 +833,18 @@
     "execution": {
       "sections": {
         "settings": "既定の実行の場所と推論の手段",
-        "keys": "持ち込みのキー",
-        "machines": "手元のマシン"
+        "keys": "持ち込みのキー"
       },
       "actions": {
         "change": "変える",
         "addKey": "キーを足す",
         "add": "足す",
-        "remove": "外す",
-        "register": "手元のマシンを登録する"
+        "remove": "外す"
       },
       "items": {
         "addedAt": "足した時刻",
         "lastUsed": "最後に使った時刻",
-        "neverUsed": "まだ使っていません",
-        "lastHeartbeat": "最後のハートビート",
-        "noHeartbeat": "まだハートビートがありません",
-        "keyInHardware": "鍵の保存先: TPM",
-        "keyInFile": "鍵の保存先: ファイル（TPM が無く、鍵をファイルに置いています）",
-        "runtime": "nd ランタイム {{version}}",
-        "clockSkew": "時計のずれ {{seconds}} 秒"
-      },
-      "machineStates": {
-        "pending": "登録待ち",
-        "online": "動いている",
-        "offline": "つながっていない",
-        "suspended": "止めた"
-      },
-      "suspendedReasons": {
-        "token_reused": "登録の token が盗まれた兆候があり、止めました",
-        "owner_reported": "盗まれた・なくした・疑わしいとして外しました"
-      },
-      "removalKinds": {
-        "unselected": "選んでください",
-        "no_longer_used": "使わなくなった",
-        "compromised": "盗まれた・なくした・疑わしい"
+        "neverUsed": "まだ使っていません"
       },
       "addKey": {
         "title": "持ち込みのキーを足す",
@@ -808,23 +854,13 @@
         "title": "キーを外しますか",
         "body": "{{provider}} のキーを外します。外したキーは使えなくなります"
       },
-      "removeMachine": {
-        "title": "手元のマシンを外しますか",
-        "body": "{{name}} を外します。外したマシンではスプリントを動かせなくなります"
-      },
-      "register": {
-        "title": "手元のマシンを登録する",
-        "notReady": "nd ランタイムの配布物の情報をまだ出せないため、登録へ進めません。配布物が用意されると、ここに配布物の URL と SHA-256 を出します"
-      },
       "empty": {
-        "keys": "持ち込みのキーはまだありません",
-        "machines": "手元のマシンはまだ登録していません"
+        "keys": "持ち込みのキーはまだありません"
       },
       "states": {
         "changed": "実行の場所と推論の手段を変えました",
         "keyAdded": "キーを足しました",
         "keyRemoved": "キーを外しました",
-        "machineRemoved": "手元のマシンを外しました",
         "failed": "保存できませんでした"
       }
     },
@@ -1248,6 +1284,20 @@
         "label": "期間の終わり",
         "invalid": "期間の終わりを選び直してください"
       }
+    },
+    "machines_create": {
+      "fingerprint": {
+        "label": "フィンガープリント",
+        "required": "フィンガープリントを入れてください",
+        "tooLong": "フィンガープリントが長すぎます",
+        "invalid": "フィンガープリントを入れ直してください"
+      },
+      "name": {
+        "label": "マシンの名前",
+        "required": "マシンの名前を入れてください",
+        "tooLong": "マシンの名前が長すぎます",
+        "invalid": "マシンの名前を入れ直してください"
+      }
     }
   },
   "write": {
@@ -1317,8 +1367,6 @@
       "place": "{{machine}} › {{place}}",
       "lastReceived": "最後に受けた時刻",
       "lastRead": "最後に読んだ時刻",
-      "machineOffline": "マシンとつながっていません（最後に受けた時刻 {{at}}）。手元の Claude Code が止まったとは限りません",
-      "machineOfflineNever": "マシンとつながっていません。手元の Claude Code が止まったとは限りません",
       "stopped": "止まっている",
       "readOnly": "レーンの会話は読むだけです",
       "empty": "まだ発言がありません",
@@ -1337,6 +1385,47 @@
         "other": "そのほか"
       },
       "unitAria": "{{kind}} {{at}}"
+    },
+    "notices": {
+      "offline": "マシンとつながっていません（最後に受けた時刻 {{at}}）。手元の Claude Code が止まったとは限りません",
+      "offlineNever": "マシンとつながっていません。手元の Claude Code が止まったとは限りません",
+      "paused": "一時停止中です。手元で `nd-runtime resume` を打つと送り始めます",
+      "quota": "送る量の上限に達しています。手元の会話ログは残っているので、上限が戻ると続きから届きます",
+      "outdated": "nd ランタイムを更新してください（{{version}} 以上が要ります）。更新するまで会話は届きません",
+      "collectorNotRunning": "コンテナの中の会話を集められません（収集コンテナが動いていません）。ホストの会話は届いています",
+      "dockerUnavailable": "コンテナの中の会話を集められません（Docker を使えません）。ホストの会話は届いています",
+      "updateSteps": "更新の手順"
+    },
+    "machines": {
+      "title": "手元のマシン",
+      "state": {
+        "online": "オンライン",
+        "offline": "つながっていません",
+        "paused": "一時停止中",
+        "pending": "登録待ち",
+        "suspended": "止めた"
+      },
+      "noHeartbeat": "まだ受けていません",
+      "noSessions": "まだ会話がありません。`ndf relay run` で起動したオーガナイザーとレーンの会話がここに出ます",
+      "readableUntil": "最後に受けた時刻 {{at}}。会話は {{date}} まで読めます",
+      "containerNote": "コンテナの区別は表示のためのものです。このマシンの会話を読めるのは、マシンを登録した人だけです",
+      "hiddenNote": "送らない設定（`--no-relay`）で起動したセッションと、一時停止中に始まったセッションはここに出ません"
+    },
+    "status": {
+      "label": "セッションの状態",
+      "effort": "effort {{effort}}",
+      "context": "コンテキスト {{used}}%",
+      "limit5h": "5 時間 {{used}}%",
+      "limit7d": "7 日 {{used}}%",
+      "limitHint": "利用上限 {{limit}}",
+      "note": "（注意）",
+      "warn": "（警告）",
+      "updatedAt": "{{at}}に更新",
+      "staleAt": "{{at}}の値",
+      "stale": "（古い値）",
+      "details": "詳しく",
+      "version": "Claude Code {{version}}",
+      "account": "アカウント {{account}}"
     }
   },
   "externalLink": {

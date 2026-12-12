@@ -39,6 +39,29 @@ test("R14 は、つなぐアカウントを確認のダイアログで出し、�
   expect(await smallTargets(page)).toEqual([]);
 });
 
+test("R14 の手元のマシンの登録は 3 つの手順で token を 1 度だけ出し、閉じた後の画面に出さない", async ({ page }) => {
+  await page.goto(`${DUMMY}/me`);
+  const section = page.locator('main [data-part="local-machines"]');
+  await expect(section.locator("[data-machine]")).toHaveCount(3);
+  await section.getByRole("button", { name: "マシンを登録", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.locator('[data-step="1"]')).toContainText("SHA-256");
+  expect(await smallTargets(page)).toEqual([]);
+  await dialog.getByRole("button", { name: "次へ", exact: true }).click();
+  await dialog.getByLabel("フィンガープリント").fill("SHA256:example");
+  await dialog.getByLabel("マシンの名前").fill("acme-pc");
+  await dialog.getByRole("button", { name: "登録の token を発行", exact: true }).click();
+  const token = (await dialog.locator('[data-part="token"]').textContent()) ?? "";
+  expect(token).not.toBe("");
+  await expect(dialog).toContainText("nd-runtime register");
+  await expect(dialog).toContainText("--no-relay");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+  await dialog.getByRole("button", { name: "閉じる", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(await page.content()).not.toContain(token);
+});
+
 test("R14 の委任の発行のダイアログは token を 1 度だけ出し、閉じた後の画面に出さない", async ({ page }) => {
   await page.goto(`${DUMMY}/me`);
   await expect(main(page).locator("[data-delegation]").first()).toBeVisible();
@@ -250,8 +273,9 @@ test("R11 は持ち込みのキーを足しても、キーの値を画面に出�
 test("R11・R12 のメンバーには変える操作を出さず、読む項目は出す", async ({ page }) => {
   await page.goto(`${executionUrl}?role=member`);
   await expect(teamSection(page, "settings")).toContainText("サービスの実行環境");
-  await expect(teamSection(page, "machines").locator("[data-machine]")).toHaveCount(3);
-  for (const name of ["変える", "キーを足す", "外す", "手元のマシンを登録する"]) await expect(button(page, name)).toHaveCount(0);
+  // 手元のマシンは R14 へ移したので、R11 には出さない
+  await expect(main(page).locator('[data-section="machines"], [data-machine]')).toHaveCount(0);
+  for (const name of ["変える", "キーを足す", "外す"]) await expect(button(page, name)).toHaveCount(0);
   await page.goto(`${usageUrl}?role=member`);
   await expect(teamSection(page, "usage")).toContainText("$123.45");
   await expect(button(page, "上限額を保存する")).toHaveCount(0);

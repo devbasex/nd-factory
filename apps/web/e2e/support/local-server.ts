@@ -1,6 +1,6 @@
 import type { Page, Route } from "@playwright/test";
 
-// R17 の e2e が、API の手元の会話の 3 つの操作を、作り物のサーバーとして返す。
+// 手元のマシンと手元の会話の e2e（R17・R2・R14）が、API の操作を、作り物のサーバーとして返す。
 // ネットワークの手前で差し替えるので、製品のコードは本物の URL を読むだけで、試験のための分岐を持たない。
 // 本文の切り方（50 チャンクか本文の合計 4 MB の早い方）と向き・カーソルは、サーバーの読み出しと同じにする
 
@@ -14,6 +14,10 @@ export type LocalWorld = {
   chunks: Chunk[];
   session: Row | null;
   machine: Row;
+  // session のほかに local_sessions.list が返す行
+  others: Row[];
+  // ほかの操作の名前ごとの結果（R2・R14 の画面が読む分）
+  replies: Record<string, unknown>;
   // 呼ばれた操作の記録（名前と入力）
   calls: { name: string; item: Row }[];
   // 応答の時刻（ミリ秒）の記録。local_messages.list を返した時刻
@@ -22,7 +26,7 @@ export type LocalWorld = {
 
 const PAGE_BYTES = 4 * 1024 * 1024;
 
-function sessionRow(over: Row = {}): Row {
+export function sessionRow(over: Row = {}): Row {
   return {
     machine_id: MACHINE,
     container_id: "host",
@@ -65,7 +69,7 @@ export function machineRow(over: Row = {}): Row {
 }
 
 export function newWorld(over: Partial<LocalWorld> = {}): LocalWorld {
-  return { chunks: [], session: sessionRow(), machine: machineRow(), calls: [], repliedAt: [], ...over };
+  return { chunks: [], session: sessionRow(), machine: machineRow(), others: [], replies: {}, calls: [], repliedAt: [], ...over };
 }
 
 export const humanLine = (n: number, pad = ""): string =>
@@ -139,25 +143,29 @@ function pageOf(source: readonly Chunk[], item: Row): { ok: true; items: Chunk[]
   return { ok: true, items: sorted, next_cursor: more && edge !== undefined ? String(edge.seq) : null };
 }
 
-const ROUTES = { "/v1/machines/list": "machines.list", "/v1/local_sessions/list": "local_sessions.list", "/v1/local_messages/list": "local_messages.list" } as const;
+const LOCAL_OPERATIONS: readonly string[] = ["machines.list", "local_sessions.list", "local_messages.list"];
+
+export const listOf = (items: readonly unknown[]) => ({ ok: true, items, next_cursor: null });
 
 // stubNetwork の後で呼ぶ（後から足した差し替えが先に当たり、ほかの経路は先の差し替えへ渡す）
 export async function serveLocal(page: Page, world: LocalWorld): Promise<void> {
   await page.route(`${API}/v1/**`, async (route: Route) => {
     const req = route.request();
-    const name = (ROUTES as Record<string, string | undefined>)[new URL(req.url()).pathname];
-    if (name === undefined || req.method() !== "POST") return route.fallback();
+    // /v1/<資源>/<操作> が操作の名前 <資源>.<操作> に当たる
+    const name = new URL(req.url()).pathname.replace(/^\/v1\//, "").replace("/", ".");
+    if (req.method() !== "POST" || !(LOCAL_OPERATIONS.includes(name) || name in world.replies)) return route.fallback();
     const origin = req.headers()["origin"] ?? "*";
     const items = JSON.parse(req.postData() ?? "[]") as Row[];
     const item = items[0] ?? {};
     world.calls.push({ name, item });
     let result: unknown;
-    if (name === "machines.list") result = { ok: true, items: [world.machine], next_cursor: null };
+    if (name in world.replies) result = world.replies[name];
+    else if (name === "machines.list") result = listOf([world.machine]);
     else if (name === "local_sessions.list") {
       result =
         world.session === null
           ? { ok: false, status: 404, reason: "not_found" }
-          : { ok: true, items: item["session_id"] === undefined ? [world.session] : [world.session], next_cursor: null };
+          : listOf(item["session_id"] === undefined ? [world.session, ...world.others] : [world.session]);
     } else {
       result = pageOf(world.chunks, item);
       world.repliedAt.push(Date.now());

@@ -669,6 +669,59 @@ textarea {
   display: block;
 }
 
+/* R2 の手元のマシン。どの幅でもマシンごとの枠と会話のカードで出し、長い名前やコードは枠の中で折り返すかスクロールする */
+.nd-local-machines {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.nd-machine {
+  border: 1px solid var(--color-border);
+  border-radius: var(--space-2);
+  padding: var(--space-2);
+  margin-block-end: var(--space-2);
+}
+.nd-local-rows {
+  display: grid;
+  gap: var(--space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.nd-local-row {
+  border: 1px solid var(--color-border);
+  border-radius: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+}
+.nd-local-row > a {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--size-target-min);
+}
+.nd-local-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+}
+.nd-local-last {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.nd-machine-item {
+  padding-block: var(--space-2);
+  overflow-wrap: anywhere;
+}
+.nd-machine-item code {
+  margin-inline: var(--space-1);
+}
+.nd-command {
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+
 /* R17 手元の会話。スマートフォンの幅では会話だけを出し、タブレットと PC の幅では左に一覧の段を置く */
 .nd-local-session {
   display: block;
@@ -702,6 +755,40 @@ textarea {
   display: grid;
   gap: var(--space-1);
   overflow-wrap: anywhere;
+}
+/* 手元の会話の status。注意と警告は、色のほかに印と言葉でも出す。古い値は全体を弱める */
+.nd-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  font-size: var(--font-size-note);
+}
+.nd-status[data-stale="true"] {
+  color: var(--color-muted);
+}
+.nd-status summary {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--size-target-min);
+  min-inline-size: var(--size-target-min);
+  cursor: pointer;
+  text-decoration: underline;
+}
+.nd-usage {
+  display: inline-flex;
+  gap: var(--space-1);
+  border-radius: var(--radius-base);
+}
+.nd-usage[data-level="note"] {
+  padding-inline: var(--space-1);
+  background: var(--color-tone-stopped-bg);
+  color: var(--color-tone-stopped-text);
+}
+.nd-usage[data-level="warn"] {
+  padding-inline: var(--space-1);
+  background: var(--color-tone-failed-bg);
+  color: var(--color-tone-failed-text);
 }
 /* 画面の外の単位は、描画を省く（行の仮想化はしない。決定 19） */
 .nd-local-session .nd-chat-flow > li {

@@ -21,7 +21,7 @@ bind マウント（ホストのフォルダをコンテナへ見せるマウン
 
 1. nd ランタイムのファイル（`nd-runtime.mjs`）を取り、画面に出る SHA-256 と照合する（macOS は `shasum -a 256 nd-runtime.mjs`、Linux・WSL2 は `sha256sum nd-runtime.mjs`）
 2. `node nd-runtime.mjs init` を打ち、出たフィンガープリントとマシンの名前を画面に入れる
-3. 画面に出る `register` のコマンドを打ち、登録の token を貼る。続けて `node nd-runtime.mjs install` を打つ。最後に出る `NDF_RELAY_EXPORT_DIR` の 1 行を、自分のシェルの設定（`~/.bashrc` など）に足す
+3. 画面に出る `register` のコマンドを打ち、登録の token を貼る。続けて `node nd-runtime.mjs install` を打つ。最後に出る `NDF_RELAY_EXPORT_DIR` の 1 行を、自分のシェルの設定（`~/.bashrc` など）に足す。設定に足しただけでは今のシェルに効かないので、同じ行を今のシェルでも打つか、新しいシェルを開いてから、次のとおりオーガナイザーを起動する
 
 PC で直に動くオーガナイザーは `ndf relay run --name <名前> --role organizer` で起動する。
 
@@ -120,6 +120,8 @@ nd ランタイムは、収集コンテナへ次のコマンドだけを打つ�
 ### 2.2 開発コンテナの定義に数行を足す（コンテナごと）
 
 開発コンテナに `nd-relay` を `/nd-relay` へマウントさせ、作った後に設置の手順を 1 回打たせる。別のボリュームを使うコンテナの会話は集めない。
+
+すでに使っている開発コンテナでは、定義に行を足しても、すぐに作り直さない。マウントを足すとコンテナが作り直され、コンテナの中だけにある会話ログは消える。先に「2.4 会話ログを退避してから作り直す」を読み、その順で進める。
 
 devcontainer.json の場合:
 
@@ -227,18 +229,154 @@ done
 echo "コンテナの ID: $id"
 ```
 
-コンテナの中で `~/.claude/projects` にすでに会話ログがあるときは、この手順がボリュームへ写してから、`~/.claude/projects` をボリュームへのリンクに置き換える。写している間に Claude Code が会話ログへ書き足すと、その分は写し先に入らない。そのため、次の順で進める。
-
-1. そのコンテナで動いている Claude Code（`ndf relay run` で起動したオーガナイザーとレーンを含む）をすべて止める
-2. 設置の手順を打つ
-3. 新しいシェルを開き、Claude Code を起動し直す
-4. 画面で以前の会話が読めることを確認する。確認し終えたら、手順が出した控えのディレクトリ（`~/.claude/projects.before-nd-relay.<日時>`）を消してよい
+コンテナの中で `~/.claude/projects` にすでに会話ログがあるときは、この手順がボリュームへ写してから、`~/.claude/projects` をボリュームへのリンクに置き換える。写している間に Claude Code が会話ログへ書き足すと、その分は写し先に入らない。そのため、Claude Code をすべて止めてから打つ。
 
 `~/.claude/projects` が別の場所へのシンボリックリンクのときは、そのリンク先の会話ログを写してから、リンクをボリュームへ向け直す。元のリンク先は消さない。同じコンテナで手順をもう一度打ったときは、すでにボリュームを指しているので何もしない。
 
 NDF の relay のアカウントが、アカウントだけの `projects`（`~/.claude/ndf/accounts/<アカウント>/projects` の実のディレクトリ）を持つときは、手順がそれも `/nd-relay/<コンテナの ID>/accounts/<アカウント>/projects/` へ写してリンクに置き換える。設置の後に足したアカウントは、NDF のラッパーが Claude Code を起こす前にリンクを張る。`nd-runtime status` に `outside_volume` の理由が出たら、Claude Code を止めてからこの手順をもう一度打つ。
 
-### 2.4 集まっているかを確認する
+### 2.4 会話ログを退避してから作り直す
+
+開発コンテナを作り直すと、`~/.claude` をボリュームなどに置いていない限り、会話ログは元のコンテナと一緒に消える。設置の手順は新しいコンテナの中で動くので、消えた会話ログは写せない。そのため、作り直す前に会話ログを PC へ退避し、作り直した後に戻す。
+
+退避と復元には、次の `nd-relay-logs.sh` を使う。設置の手順（`nd-relay-container-setup.sh`）と同じディレクトリに置く。対象は、`~/.claude/projects` と、NDF の relay のアカウントだけが持つ `projects` である。
+
+```sh
+#!/bin/sh
+# 開発コンテナを作り直すときに、コンテナの中の会話ログを退避して戻す。
+#   save    作り直す前に、会話ログを tar にして標準出力へ書き出す
+#   restore 作り直した後に、標準入力の tar を元の場所へ戻す
+set -eu
+
+case "${1:-}" in
+save)
+  set --
+  if cd "$HOME/.claude" 2>/dev/null; then
+    # 末尾の /. は、projects がリンクのときにリンク先の中身を入れるため
+    if [ -d projects ]; then set -- projects/.; fi
+    main=$(readlink -f projects || true)
+    for p in ndf/accounts/*/projects; do
+      [ -d "$p" ] || continue
+      # ~/.claude/projects へのリンクなら、上で入れた会話ログと同じなので入れない
+      [ "$(readlink -f "$p")" != "$main" ] || continue
+      set -- "$@" "$p/."
+    done
+  fi
+  # ユーザーの指定を誤ると別のホームを見るので、会話ログが 1 つも無いときは空の控えを作らずに止める
+  if [ $# -eq 0 ] || [ -z "$(find "$@" -name '*.jsonl' | head -n 1)" ]; then
+    echo "$HOME/.claude に会話ログがありません。Claude Code を動かすユーザーで打っているかを確認してください" >&2
+    exit 1
+  fi
+  tar -cf - "$@"
+  ;;
+restore)
+  mkdir -p "$HOME/.claude"
+  cd "$HOME/.claude"
+  tar -xf -
+  ;;
+*)
+  echo "save か restore を付けてください" >&2
+  exit 2
+  ;;
+esac
+```
+
+次の順で進める。初めて作る開発コンテナには会話ログが無いので、devcontainer.json の場合は手順 2 と 4 を省く。
+
+1. そのコンテナで動いている Claude Code（`ndf relay run` で起動したオーガナイザーとレーンを含む）をすべて止める
+2. 会話ログを PC へ退避する
+3. 2.2 の行を足した定義で、開発コンテナを作り直す
+4. 会話ログを戻し、設置の手順を打つ
+5. 開発コンテナの中で新しいシェルを開き、Claude Code を起動し直す
+6. 画面で以前の会話が読めることを確認する。確認し終えたら、PC に残った控え（`~/nd-relay-logs-dev.tar`）と、設置の手順が出したコンテナの中の控え（`~/.claude/projects.before-nd-relay.<日時>`）を消してよい
+
+控えには会話の中身が入っている。リポジトリに入らないように PC のホームに置き、自分だけが読める権限で作る。
+
+#### devcontainer.json の場合
+
+コマンドは、2 つの手順のファイルを置いたディレクトリで、PC から打つ。`dev` は `docker ps` に出る開発コンテナの名前に、`vscode` は Claude Code を動かすユーザーに置き換える。
+
+手順 2 では、動いている元のコンテナに対して次を打つ。「退避しました」と出るまでは作り直さない。
+
+```bash
+(
+  set -eu
+  umask 077
+  backup="$HOME/nd-relay-logs-dev.tar"
+  logs=$(cat nd-relay-logs.sh)
+  if [ -e "$backup" ]; then
+    echo "前回の控え $backup が残っています。会話ログを戻し終えていれば消し、まだなら別の名前に変えて残してから、打ち直してください" >&2
+    exit 1
+  fi
+  docker exec --user vscode dev sh -c "$logs" sh save > "$backup.part"
+  tar -tf "$backup.part" > /dev/null
+  mv "$backup.part" "$backup"
+  echo "会話ログを $backup に退避しました。開発コンテナを作り直せます"
+)
+```
+
+手順 3 で作り直すと、`postCreateCommand` が設置の手順を 1 回打つ。手順 4 では、Claude Code を起動する前に次を打つ。戻した会話ログをボリュームへ写すために、設置の手順ももう一度打つ。作り直しでコンテナの名前が変わったときは、`dev` を新しい名前にする。
+
+```bash
+(
+  set -eu
+  backup="$HOME/nd-relay-logs-dev.tar"
+  logs=$(cat nd-relay-logs.sh)
+  docker exec -i --user vscode dev sh -c "$logs" sh restore < "$backup"
+  docker exec -i --user vscode dev sh -s < nd-relay-container-setup.sh
+  echo "会話ログを戻しました。控えは $backup にあります"
+)
+```
+
+#### compose の場合
+
+次のコマンドが、手順 2 から 4 までを続けて行い、最後にコンテナの中で新しいシェルを開く。compose のファイルと 2 つの手順のファイルを同じディレクトリに置き、PC でそのディレクトリから打つ。`dev` は開発コンテナのサービスの名前に置き換える。
+
+```bash
+(
+  set -eu
+  umask 077
+  backup="$HOME/nd-relay-logs-dev.tar"
+  logs=$(cat nd-relay-logs.sh)
+  if [ -e "$backup" ]; then
+    echo "前回の控え $backup が残っています。会話ログを戻し終えていれば消し、まだなら別の名前に変えて残してから、打ち直してください" >&2
+    exit 1
+  fi
+  old=$(docker compose ps -aq dev)
+  if [ -n "$old" ]; then
+    docker compose start dev
+    docker compose exec -T dev sh -c "$logs" sh save < /dev/null > "$backup.part"
+    tar -tf "$backup.part" > /dev/null
+    mv "$backup.part" "$backup"
+  fi
+  docker compose up -d dev
+  if [ -n "$old" ]; then
+    docker compose exec -T dev sh -c "$logs" sh restore < "$backup"
+    echo "会話ログを戻しました。控えは $backup にあります"
+  fi
+  docker compose exec -T dev sh -s < nd-relay-container-setup.sh
+  docker compose exec dev bash
+)
+```
+
+途中で失敗すると、その後のコマンドは打たずに止まる。退避できなければ、コンテナは作り直さない。元のコンテナが無いときは、退避と復元を飛ばす。Claude Code を動かすユーザーがサービスの既定のユーザーと違うときは、すべての `docker compose exec` に `--user <ユーザー>` を足す。
+
+開いたシェルから `ndf relay run` でオーガナイザーを起動する。
+
+#### 途中で止まったとき
+
+| 起きること | すること |
+| --- | --- |
+| 「会話ログがありません」と出る | Claude Code を動かすユーザーを指定しているかを確認する。そのコンテナで Claude Code を使ったことがなく、残すファイルも無いなら、退避は要らない。compose の場合は `docker compose rm -sf dev` で元のコンテナを消してから打ち直す |
+| 「前回の控えが残っています」と出る | 前回の会話ログを戻し終えていれば控えを消す。まだなら、控えの名前を変えて残してから打ち直す |
+| 作り直した後に、復元か設置で失敗した | 控えは PC に残っている。compose の場合は、次の 2 行で復元と設置だけをやり直す。控えの名前を変えたときは、その名前を指定する。devcontainer.json の場合は、手順 4 のコマンドをもう一度打つ |
+
+```bash
+docker compose exec -T dev sh -c "$(cat nd-relay-logs.sh)" sh restore < "$HOME/nd-relay-logs-dev.tar"
+docker compose exec -T dev sh -s < nd-relay-container-setup.sh
+```
+
+### 2.5 集まっているかを確認する
 
 1. 開発コンテナの中で、新しいシェルを開いて `ndf relay run --name <名前> --role organizer` でオーガナイザーを起動する
 2. 「自分の設定」の画面（R14）の「手元のマシン」で、そのマシンの「集めているコンテナ」にコンテナの ID が出ることを見る
@@ -327,7 +465,7 @@ node "<状態ディレクトリ>/nd-runtime.mjs" resume   # 再開する
 | 「コンテナの中の会話を集められません（収集コンテナが動いていません）」 | `docker ps --filter name=nd-relay-collector` で動いているか。止まっていれば `docker start nd-relay-collector` |
 | 「コンテナの中の会話を集められません（Docker を使えません）」 | nd ランタイムを入れた OS ユーザーで `docker ps` が打てるか。Docker Desktop が起きているか |
 | 「オーガナイザー」の画面（R2）の「手元のマシン」に、コンテナの段が出ない | そのコンテナが `nd-relay` を `/nd-relay` にマウントしているか（`docker inspect <コンテナ>` の `Mounts`）。設置の手順を打ったか。新しいシェルで `echo $NDF_RELAY_EXPORT_DIR` が `/nd-relay/<コンテナの ID>` を出すか |
-| 設置の手順が「マウントされていません」で止まる | 開発コンテナの定義に 2.2 の数行を足して、コンテナを作り直したか |
+| 設置の手順が「マウントされていません」で止まる | 開発コンテナの定義に 2.2 の数行を足して、コンテナを作り直したか。作り直す前に、2.4 の手順で会話ログを退避する |
 | 画面にあるはずのセッションが出ない | `nd-runtime status` で、そのセッションが「読めない」ならその理由（4. の表）。「送らない（--no-relay）」なら起動の引数。一時停止中なら `resume` |
 | 「nd ランタイムを更新してください」 | 5. の手順で更新する |
 | 「送る量の上限に達しています」 | しばらく待つ（会話は手元に残り、上限が戻ると続きから届く）。続くときは、長い出力を繰り返すセッションが無いかを `nd-runtime status` で見る。上限の値は設置した人が設置の設定で変えられる |
