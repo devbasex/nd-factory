@@ -3,7 +3,7 @@ import { ROUTES } from "../src/routes/route-table.ts";
 import { smallTargets } from "./support/measure.ts";
 import { stubNetwork } from "./support/network.ts";
 
-// 画面マップの 16 本のルートと戻り先
+// 画面マップの 17 本のルートと戻り先
 
 const DUMMY = "http://localhost:4174";
 const concrete = (path: string) => path.replace(/:\w+/g, "x_1");
@@ -25,6 +25,7 @@ const TITLES: Record<string, string> = {
   R14: "自分の設定",
   R15: "オーガナイザーの会話",
   R16: "承認待ちの一覧",
+  R17: "手元の会話",
 };
 
 for (const route of ROUTES) {
@@ -38,7 +39,7 @@ for (const route of ROUTES) {
 }
 
 // サインインの後に戻す先から R1 を除く（screens.md の画面マップのサインインの戻り）。R1 から入るとオーガナイザー（R2）の / が開く
-test("本番の mode でも、サインインを挟んで 16 本の path がそれぞれの画面を出す", async ({ page }) => {
+test("本番の mode でも、サインインを挟んで 17 本の path がそれぞれの画面を出す", async ({ page }) => {
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   for (const route of ROUTES) {
     const opened = route.id === "R1" ? ROUTES.find((r) => r.id === "R2")! : route;

@@ -9,6 +9,7 @@ import type { AssistantBlock, DisplayUnit, ImageRef, LineEntry, RawReason, ToolR
 const AGENT_TOOL_NAMES: ReadonlySet<string> = new Set(["Agent", "Task"]);
 
 // サブエージェントを呼ぶ tool_use か（行の項目は普通の tool_use のままで、描くときにカードにする）
+/** テストが使う @internal */
 export function isAgentCall(block: AssistantBlock): boolean {
   return block.type === "tool_use" && AGENT_TOOL_NAMES.has(block.name);
 }

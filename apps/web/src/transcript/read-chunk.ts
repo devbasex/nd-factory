@@ -6,6 +6,7 @@ import type { LineBuffer } from "./types.ts";
 
 const NEWLINE = 0x0a;
 
+/** テストが使う @internal */
 export function emptyLineBuffer(): LineBuffer {
   return { pending: new Map() };
 }
@@ -36,6 +37,7 @@ function splitLines(bytes: Uint8Array): { lines: Uint8Array[]; rest: Uint8Array 
   return { lines, rest: bytes.subarray(start) };
 }
 
+/** テストが使う @internal */
 export function appendChunk(buffer: LineBuffer, chunk: { fileId: string; body: Uint8Array }): { buffer: LineBuffer; lines: readonly string[] } {
   const joined = concatBytes(buffer.pending.get(chunk.fileId) ?? new Uint8Array(0), chunk.body);
   const { lines, rest } = splitLines(joined);

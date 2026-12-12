@@ -11,6 +11,7 @@ export type ImageLoader = { load(ref: ImageRef): Promise<Blob> };
 
 const DRAWABLE = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
+/** テストが使う @internal */
 export function isDrawableImage(mediaType: string): boolean {
   return DRAWABLE.has(mediaType.toLowerCase());
 }

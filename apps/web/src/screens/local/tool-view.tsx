@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { DocumentBody } from "../../ui/document-body.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
@@ -13,8 +13,11 @@ import { UnitView } from "./unit-view.tsx";
 
 type ToolUse = Extract<AssistantBlock, { type: "tool_use" }>;
 
-/** サブエージェントの会話の読み出し。購読を外すと読み出しを止める（`useTranscript` の流れから `LocalSession` が作る） */
-export type SubagentStream = { subscribe(onUnits: (units: readonly DisplayUnit[]) => void): () => void };
+/**
+ * サブエージェントの会話の読み出し。購読を外すと読み出しを止める（`useTranscript` の流れから `LocalSession` が作る）。
+ * onClose は、同時に開ける数を超えて読み出しの側が閉じたときに呼ばれる
+ */
+type SubagentStream = { subscribe(onUnits: (units: readonly DisplayUnit[]) => void, onClose: () => void): () => void };
 export type SubagentSource = {
   find(call: Pick<AgentCall, "id" | "resultAgentId">): LocalSessionRow | null;
   open(row: LocalSessionRow): SubagentStream;
@@ -28,24 +31,22 @@ export const NO_SUBAGENTS: SubagentSource = {
 
 const TOOL_OUTPUT_FOLD = { lines: 20, chars: 2000 };
 
-/** 畳んだ見出しの行と、開いたときの中身。中身は開くまで描かない */
+/** 畳んだ見出しの行と、開いたときの中身。中身は開くまで描かない。control を渡すと、開閉を呼び出し元が持つ */
 export function Disclosure({
   label,
   badge,
-  onToggle,
+  control,
   children,
 }: {
   label: ReactNode;
   badge?: ReactNode;
-  onToggle?: (open: boolean) => void;
+  control?: { open: boolean; onToggle: (open: boolean) => void };
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [own, setOwn] = useState(false);
+  const open = control?.open ?? own;
   const body = useId();
-  const toggle = () => {
-    setOpen(!open);
-    onToggle?.(!open);
-  };
+  const toggle = () => (control?.onToggle ?? setOwn)(!open);
   return (
     <div className="nd-disclosure" data-open={open}>
       <div className="nd-disclosure-head">
@@ -107,7 +108,7 @@ export function FoldedText({ text, limit, variant, error = false }: FoldedProps)
 const str = (value: unknown): string | null => (typeof value === "string" && value.length > 0 ? value : null);
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 
-/** ツールの名前と入力から 1 行の要約を作る。入力の形が違えば名前だけ（WebFetch の URL もリンクにしない） */
+/** ツールの名前と入力から 1 行の要約を作る。入力の形が違えば名前だけ（WebFetch の URL もリンクにしない） @internal */
 export function toolSummary(name: string, input: unknown): string {
   if (!isObject(input)) return name;
   const key = { Bash: "command", Read: "file_path", Edit: "file_path", Write: "file_path", Grep: "pattern", Glob: "pattern", WebFetch: "url" }[name];
@@ -202,18 +203,23 @@ function SubagentConversation({ block, images, subagents }: { block: ToolUse; im
   const [units, setUnits] = useState<readonly DisplayUnit[] | null>(null);
   const row = subagents.find({ id: block.id, resultAgentId: block.resultAgentId });
 
-  // 開いたときだけ読み出しを始め、閉じるか外れたら止める
+  // 開いたときだけ読み出しを始め、閉じるか外れたら止める。行は一覧を読み直すたびに別のオブジェクトになるので、
+  // 同じ会話を指す間は購読を作り直さないよう、会話を決める ID だけを依存値にする
+  const rowRef = useRef(row);
+  rowRef.current = row;
+  const threadKey = row === null ? null : `${row.container_id}/${row.session_id}/${row.agent_id ?? ""}`;
   useEffect(() => {
-    if (!open || row === null) return;
-    return subagents.open(row).subscribe(setUnits);
-  }, [open, row, subagents]);
+    const target = rowRef.current;
+    if (!open || threadKey === null || target === null) return;
+    return subagents.open(target).subscribe(setUnits, () => setOpen(false));
+  }, [open, threadKey, subagents]);
 
   const counts = units === null ? null : countUnits(units);
   return (
     <Disclosure
       label={t("local.render.subagentThread")}
       badge={counts === null ? null : <span className="nd-note">{t("local.render.subagentCount", counts)}</span>}
-      onToggle={setOpen}
+      control={{ open, onToggle: setOpen }}
     >
       {row === null ? <p className="nd-note">{t("local.render.subagentMissing")}</p> : null}
       {units?.map((unit) => <UnitView key={unit.key} unit={unit} images={images} subagents={subagents} />)}
@@ -221,7 +227,7 @@ function SubagentConversation({ block, images, subagents }: { block: ToolUse; im
   );
 }
 
-/** サブエージェントのカード。結果（最後の報告）は Markdown で描き、サブエージェントの会話は開いたときだけ読む */
+/** サブエージェントのカード。結果（最後の報告）は Markdown で描き、サブエージェントの会話は開いたときだけ読む @internal */
 export function SubagentCard({ block, images, subagents }: { block: ToolUse; images: ImageLoader; subagents: SubagentSource }) {
   const { t } = useI18n();
   const description = isObject(block.input) ? (str(block.input["description"]) ?? block.name) : block.name;
