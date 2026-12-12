@@ -240,10 +240,13 @@ export class AppStack extends Stack {
     const { names, settings: s, api } = props;
     const key = this.addLocalKey();
     const local = new ServiceTable(this, "DbLocal", { purpose: "local", names: s, encryptionKey: key });
+    // 操作の記録の表。エンドポイント machine と $connect は、照合の書き込みと記録の行を 1 回のトランザクションで書く
+    // （apps/api/src/modules/machines の machineAuditItem）ので、この表が無いと正常な要求も書けない。構成の ID は main の DbAudit と揃える
+    const audit = new ServiceTable(this, "DbAudit", { purpose: "audit", names: s });
     const download = this.addNdRuntimeDownload({ bucket: props.webBucket, distribution: props.distribution, bundlePath: props.ndRuntimeBundlePath });
     const values = localValues(s);
     // 関数の起点は、すべての表の名前の環境変数を読む（apps/api/src/entries/api-fn.ts の tableNamesOf）。ほかの表はまだ作らないので名前だけを渡し、
-    // 権限は表 local にしか与えない
+    // 権限は表 local と、記録を書く関数への表 audit の行の追加にしか与えない
     const environment = {
       ...Object.fromEntries(TABLE_PURPOSES.map((purpose) => [TABLE_ENV_NAMES[purpose], resourceNameOf(s, TABLES[purpose].suffix)])),
       LOCAL_MAX_STORED_BYTES: String(values.maxStoredBytes),
@@ -257,20 +260,21 @@ export class AppStack extends Stack {
       environment: { ...environment, API_URL: props.api.apiEndpoint, ND_RUNTIME_DOWNLOAD_URL: download.url, ND_RUNTIME_SHA256: download.sha256 },
       table: local,
       key,
+      audit,
     });
     // エンドポイント machine は認可を持たない。トークンと証明は関数が照合する
     new ApiRoutes(this, "MachineRoutes", { api, fn: apiFunction, endpoints: ["machine"] });
-    const socket = this.addMachineSocket({ names, table: local, apiFunction, environment, key });
+    const socket = this.addMachineSocket({ names, table: local, apiFunction, environment, key, audit });
     apiFunction.addEnvironment("MACHINE_SOCKET_URL", socket.url);
     apiFunction.addEnvironment("MACHINE_SOCKET_ENDPOINT", socket.managementEndpoint);
     this.addLocalPurgeSchedule({ table: local, names, socketEndpoint: socket.managementEndpoint, environment, key, stage: socket.stage });
     new CfnOutput(this, "MachineSocketUrl", { value: socket.url });
   }
 
-  // 手元のマシンの Lambda を 1 つ作り、表 local への読み書きとキーの使用を与える
+  // 手元のマシンの Lambda を 1 つ作り、表 local への読み書きとキーの使用を与える。audit を渡すと、操作の記録の行の追加も与える
   private addLocalFunction(
     id: string,
-    props: { functionName: string; entry: string; environment: Record<string, string>; table: ServiceTable; key: IKey; timeout?: Duration },
+    props: { functionName: string; entry: string; environment: Record<string, string>; table: ServiceTable; key: IKey; audit?: ServiceTable; timeout?: Duration },
   ): NodejsFunction {
     const fn = new NodejsFunction(this, id, {
       functionName: props.functionName,
@@ -287,6 +291,8 @@ export class AppStack extends Stack {
     });
     props.table.table.grantReadWriteData(fn);
     props.key.grantEncryptDecrypt(fn);
+    // 記録は追記だけ（putIfAbsent）なので、行の追加だけを許す
+    if (props.audit) fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [props.audit.table.tableArn] }));
     return fn;
   }
 
@@ -309,6 +315,7 @@ export class AppStack extends Stack {
     apiFunction: IFunction;
     environment: Record<string, string>;
     key: IKey;
+    audit: ServiceTable;
   }): { url: string; managementEndpoint: string; stage: WebSocketStage } {
     const fn = this.addLocalFunction("MachineSocketFunction", {
       functionName: props.names.machineSocketFunction,
@@ -316,6 +323,7 @@ export class AppStack extends Stack {
       environment: props.environment,
       table: props.table,
       key: props.key,
+      audit: props.audit,
     });
     const integration = new WebSocketLambdaIntegration("MachineSocketIntegration", fn);
     const socket = new WebSocketApi(this, "MachineSocketApi", {

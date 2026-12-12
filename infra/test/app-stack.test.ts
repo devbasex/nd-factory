@@ -143,9 +143,9 @@ describe("AppStack（client_id なし）", () => {
     expect(resource.UpdateReplacePolicy).toBe("Retain");
   });
 
-  it("DynamoDB の表は accounts と db-users と db-local の 3 つで、accounts の構成の ID は UsersTable のまま", () => {
+  it("DynamoDB の表は accounts と db-audit と db-users と db-local の 4 つで、accounts の構成の ID は UsersTable のまま", () => {
     const tables = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::DynamoDB::GlobalTable");
-    expect(tables.map((r) => r.Properties?.TableName).sort()).toEqual(["acme-test-accounts", "acme-test-db-local", "acme-test-db-users"]);
+    expect(tables.map((r) => r.Properties?.TableName).sort()).toEqual(["acme-test-accounts", "acme-test-db-audit", "acme-test-db-local", "acme-test-db-users"]);
     expect(tableNamed(built.template, "acme-test-accounts").id.startsWith("UsersTable")).toBe(true);
   });
 
@@ -473,6 +473,17 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     expect(r.UpdateReplacePolicy).toBe("Retain");
     const users = tableNamed(built.template, "acme-test-db-users").resource.Properties as Record<string, unknown>;
     expect(JSON.stringify(users["Replicas"])).not.toContain("KMSMasterKeyId");
+  });
+
+  it("API の関数と WebSocket の関数は、照合と同じトランザクションで書く操作の記録の行を、表 audit へ追加できる（定期ジョブの関数は記録を書かない）", () => {
+    const { id } = tableNamed(built.template, "acme-test-db-audit");
+    expect(id.startsWith("DbAudit")).toBe(true);
+    for (const name of ["acme-test-machine-api", "acme-test-machine-socket"]) {
+      const puts = statementsFor(built.template, functionNamed(built.template, name), "dynamodb:PutItem");
+      expect(puts.some((st) => JSON.stringify(st["Resource"]).includes(id)), name).toBe(true);
+    }
+    const purge = statementsFor(built.template, functionNamed(built.template, "acme-test-local-purge"), "dynamodb:PutItem");
+    expect(purge.some((st) => JSON.stringify(st["Resource"]).includes(id))).toBe(false);
   });
 
   it("本文の S3 の保存先を作らない（置き場は画面の配信のものだけ）", () => {
