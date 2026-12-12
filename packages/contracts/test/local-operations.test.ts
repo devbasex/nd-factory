@@ -323,6 +323,9 @@ describe("chunkResponse・heartbeat・socket・collect", () => {
     expect(ok(collectRequest, { op: "collect", cursors: [{ container_id: "host", path: "/p", device: 1, inode: 2, offset: 0 }], max_bytes: BATCH_BODY_LIMIT })).toBe(true);
     expect(ok(collectResponse, { op: "collect", containers: [{ container_id: "c1", container_json: true, container_name: "dev", changed_at: 1 }], sessions: [], statuses: [{ container_id: "c1", session_id: "a", skipped: "too_large" }], reads: [] })).toBe(true);
     expect(ok(collectResponse, { op: "sweep", removed: ["c1"] })).toBe(true);
+    expect(ok(collectRequest, { op: "collect", cursors: [], max_bytes: 1, changed_since: 0 })).toBe(true);
+    const changed = { container_id: "c1", logs: [{ path: "/p.jsonl", size: 1, modified_at: 2, created_at: 0 }] };
+    expect(ok(collectResponse, { op: "collect", containers: [], sessions: [], statuses: [], reads: [], changed_logs: [changed] })).toBe(true);
   });
 });
 

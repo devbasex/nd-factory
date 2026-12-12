@@ -229,6 +229,21 @@ describe("collectCommand", () => {
     expect(Buffer.from(unknown.response.reads[0]!.body, "base64").toString("utf8")).toBe(jsonlLine(2));
   });
 
+  it("changed_since を渡すと、その時刻から後に書かれた会話ログの大きさと時刻を、本文を付けずにコンテナごとに返す", async () => {
+    const c1 = await makeContainer(root, "c1", { dockerId: "d1" });
+    await makeContainer(root, "c2", { dockerId: "d2" });
+    const path = await addContainerSession(c1, "w-new", { content: jsonlLine(1) });
+    await setTreeTimes(await addContainerSession(c1, "w-old", { content: jsonlLine(2) }), 1_000);
+    await setTreeTimes(path, 5_000);
+    const { response } = await runCollect({ op: "collect", cursors: [], max_bytes: 1_048_576, changed_since: 5_000 });
+    expect(response.changed_logs).toEqual([
+      { container_id: "c1", logs: [{ path, size: Buffer.byteLength(jsonlLine(1)), modified_at: 5_000, created_at: expect.any(Number) as number }] },
+      { container_id: "c2", logs: [] },
+    ]);
+    const without = await runCollect({ op: "collect", cursors: [], max_bytes: 1_048_576 });
+    expect(without.response.changed_logs).toBeUndefined();
+  });
+
   it("accounts/<名前>/projects の下の会話ログも読む", async () => {
     const c1 = await makeContainer(root, "c1", { dockerId: "d1" });
     await mkdir(join(c1.dir, "accounts", "a1", "projects", "p"), { recursive: true });

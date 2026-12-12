@@ -29,9 +29,26 @@ export type TranscriptRecord = z.infer<typeof transcriptRecordSchema>;
 const statusRecordSchema = z.looseObject({ container_id: z.string(), session_id: z.string(), sha256: z.string() });
 export type StatusRecord = z.infer<typeof statusRecordSchema>;
 
+/**
+ * 一時停止で送らない範囲（設計書の決定 26。`run` が一時停止の記録を変換して書く）。会話ログごと（コンテナの ID とファイル名の組）に持つので、
+ * 別のラッパーが同じ会話を開き直して 0 から送るときも当たる
+ */
+const pausedRangeSchema = z.looseObject({
+  container_id: z.string(),
+  /** 会話ログのファイル名 */
+  name: z.string(),
+  start: z.number().int().min(0),
+  /** 終わり（この位置を含まない）。会話ログの大きさをまだ見られていない間は null で、`start` から後ろを送らない */
+  end: z.number().int().min(0).nullable(),
+  /** 会話ログの記録の無いパス（止めている間に一度も見つけられなかった会話ログ）。会話ログが無くなったかを見るのに使う */
+  paths: z.array(z.string()).optional(),
+});
+export type PausedRange = z.infer<typeof pausedRangeSchema>;
+
 const runtimeStateSchema = z.looseObject({
   transcripts: z.array(transcriptRecordSchema).optional(),
   status_sent: z.array(statusRecordSchema).optional(),
+  paused_ranges: z.array(pausedRangeSchema).optional(),
   /** `install --config-dir` が足した設定のディレクトリの実パス */
   extra_config_dirs: z.array(z.string()).default([]),
   /** 接続先（API の origin。`register --api` の値） */
@@ -232,6 +249,12 @@ async function readLockText(path: string): Promise<string | null> {
     if (isErrno(error, "ENOENT")) return null;
     throw error;
   }
+}
+
+/** ロックのファイルがあり、その持ち主のプロセスが動いているか（`status` が `run` の動きを確かめる。ロックは取らない） */
+export async function lockOwnerAlive(dir: string, name = "lock"): Promise<boolean> {
+  const text = await readLockText(join(dir, name));
+  return text !== null && isProcessAlive(text);
 }
 
 /** ロックの中身（プロセスの ID）のプロセスが動いているか。数でない中身は動いていないものとして扱う */
