@@ -90,13 +90,7 @@ flowchart TB
 | フックの設定のスクリプト（`tools/checks/src/hooks-path.ts`） | `package.json` の `prepare` が `npm ci` のたびに起動し、条件に合うときだけ `core.hooksPath` を `.githooks` にする。ほかのときは理由か手順を出す。どの場合も終了コード 0 で、`npm ci` を失敗させない |
 | `leak-scan.sh` | 引数と前提を確かめて `leak_scan/main.py` を起こす。探す木の根に `.gitleaksignore` があれば終了コード 2 で落ちる |
 | `leak_scan/` | 1 回の探しの本体（Python の標準ライブラリだけ）。gitleaks を打ち、読まれなかった対象を探し直し、当たりを規則・ファイル・行・コミットだけで出す。`--paths` を渡さなければ、ファイルを名前の順の通し番号 `file-<番号>` で出す。流れは [1 回の探しの仕様](./leak-scan.md) |
-| CI の定義のテスト | ステージした内容だけを探す。作業ツリーで値を消してもステージした内容に残っていれば止まり、ステージしていないファイルと変更していないファイルの当たりでは止まらない。削除だけの commit は道具を調べずに通る | 結合のテスト（`leak-scan-staged.integration.test.ts`） |
-| 既定の規則だけに当たる値と `.gitleaks.toml` だけに当たる値で、それぞれ止まる。ステージした `.gitleaks.toml` の規則の追加が同じ commit から効く。`LEAK_CHECK_PATTERN` を置いても結果が変わらない。`RULE_FILES` が `ci.yml` の `leak-check` の規則の組と一致する | 結合のテスト（同上） |
-| 当たりの出力にファイルの名前と規則の名前が出て、当たった値と行の残りが出ない。`.gitleaksignore` のステージは当たりが無くても止まる。ステージしたシンボリックリンクのリンク先の当たりで止まる | 結合のテスト（同上） |
-| gitleaks・隣の設定・`tomllib` を読める `python3` のどれかを外すと止まり、足りないものすべての名前と入れ方が出る。版が違う gitleaks は警告を出して通す | 結合のテスト（同上） |
-| つなぐ先の pre-commit が先に動き、1 でも 0 でも、続けて本体が動く。`leakcheck.chainedHooksPath`（相対・`~/`・無いディレクトリ・自分自身・起点へのシンボリックリンク）の扱いが決めたとおりになる | 結合のテスト（同上） |
-| フックの設定の判定の 6 つの状態と出す行、書くと決めたときだけ `git config` を 1 回打つこと、書けなかったときと想定外の例外でも終了コード 0 | 単体テスト（`hooks-path.test.ts`。偽の git の実行で、子プロセスを起こさない） |
-| ワークフローごとの起動の許可、`leak-check-secret.yml` と見本の形、`leak-check` と `leak-check-push` の分け方を、定義から読んで落とす |
+| CI の定義のテスト | ワークフローごとの起動の許可、`leak-check-secret.yml` と見本の形、`leak-check` と `leak-check-push` の分け方を、定義から読んで落とす |
 | NDF のマージの前の非公開の検査 | このリポジトリの外（devbasex/ai-plugins）の機能。「外部連携」に受け入れの条件を書く |
 
 依存の向きは、ワークフロー → `leak-scan-secret.sh` → `leak-scan.sh` → `leak_scan/` → gitleaks と設定のファイル、の一方向である。`export-tree.sh` を呼ぶのは `leak-check-secret.yml` だけで、`leak-scan-secret.sh` は渡された木を探すだけである。
@@ -498,6 +492,12 @@ NDF の側の機能はこのリポジトリの外にあり、まだ入ってい�
 | `leak-check` が秘密・環境・必須の変数を持たず、`leak-check-push` が `environment: leak-scan` と必須の変数を持って `--count-only` で `dir` と範囲なしの `git` を呼ぶ。秘密を読むジョブが `leak-check-push` と `leak-check-secret` の 2 つだけ | CI の定義のテスト |
 | gitleaks を置く 3 つのジョブが `install-gitleaks.sh` を 1 行で呼び、どのワークフローも `GITLEAKS_` の名前と配布の資産の URL を持たない | CI の定義のテスト |
 | 必須のチェックの宣言と、Pull Request で起動するジョブの集合が、`leak-check-push` を除いて一致する | CI の定義のテスト |
+| ステージした内容だけを探す。作業ツリーで値を消してもステージした内容に残っていれば止まり、ステージしていないファイルと変更していないファイルの当たりでは止まらない。削除だけの commit は道具を調べずに通る | 結合のテスト（`leak-scan-staged.integration.test.ts`） |
+| 既定の規則だけに当たる値と `.gitleaks.toml` だけに当たる値で、それぞれ止まる。ステージした `.gitleaks.toml` の規則の追加が同じ commit から効く。`LEAK_CHECK_PATTERN` を置いても結果が変わらない。`RULE_FILES` が `ci.yml` の `leak-check` の規則の組と一致する | 結合のテスト（`leak-scan-staged.integration.test.ts`） |
+| 当たりの出力にファイルの名前と規則の名前が出て、当たった値と行の残りが出ない。`.gitleaksignore` のステージは当たりが無くても止まる。ステージしたシンボリックリンクのリンク先の当たりで止まる | 結合のテスト（`leak-scan-staged.integration.test.ts`） |
+| gitleaks・隣の設定・`tomllib` を読める `python3` のどれかを外すと止まり、足りないものすべての名前と入れ方が出る。版が違う gitleaks は警告を出して通す | 結合のテスト（`leak-scan-staged.integration.test.ts`） |
+| つなぐ先の pre-commit が先に動き、1 でも 0 でも、続けて本体が動く。`leakcheck.chainedHooksPath`（相対・`~/`・無いディレクトリ・自分自身・起点へのシンボリックリンク）の扱いが決めたとおりになる | 結合のテスト（`leak-scan-staged.integration.test.ts`） |
+| フックの設定の判定の 6 つの状態と出す行、書くと決めたときだけ `git config` を 1 回打つこと、書けなかったときと想定外の例外でも終了コード 0 | 単体テスト（`hooks-path.test.ts`。偽の git の実行で、子プロセスを起こさない） |
 | ワークフローの点検（zizmor）が当たり無しで通る | CI の `workflow-audit` |
 
 次は、このリポジトリのテストでは縛れず、検証用のリポジトリか NDF の側で確かめる。非公開リポジトリの記録が権限の無い利用者から見えないこと、非公開リポジトリから公開のリポジトリの再利用できるワークフローを呼べること、環境 `leak-scan` の秘密を Pull Request の側の実行が受けられないこと、squash でできるコミットの木がマージコミットの木と同じであること、試行 1 の `referenced_workflows` が実際に解決された SHA を返すこと、NDF が「外部連携」の条件を外れた結果でマージしないこと。
