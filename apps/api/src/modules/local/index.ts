@@ -4,12 +4,13 @@ import type { Handler } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
 import type { Db } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
+import { messagesCreate } from "./accept.ts";
 import { localMessagesListHandler, localSessionsListHandler } from "./reads.ts";
 import { buildSessionWrites, buildStatusWrites, requestIntervalOf } from "./rows.ts";
 import type { ConnectionApi } from "./wake.ts";
 
-// 手元の会話のモジュール（#399）。この入口は、会話の読み出し 2 つの操作のハンドラーの表を組む。
-// チャンクの受け取り（エンドポイント machine の local_messages）は、後の単位が足す
+// 手元の会話のモジュール（#399）。この入口は、会話の読み出し 2 つの操作のハンドラーの表と、
+// エンドポイント machine が照合の後に呼ぶ部品（チャンクの受け取り・ハートビートの行の書き込み）を組む
 
 export type LocalDeps = {
   // 読み出しのログ（件数と大きさだけを出す。本文は出さない）。無ければ出さない
@@ -20,6 +21,8 @@ export type LocalDeps = {
 
 // 手元のマシンのモジュール（エンドポイント machine）が、照合の後に呼ぶ手元の会話の部品。書き込みは返すだけで、自分では書かない
 export type LocalMachineRoutes = {
+  // チャンクの受け取り。受けるチャンクの書き込みとマシンの行に重ねる列を返す
+  readonly messagesCreate: typeof messagesCreate;
   readonly buildSessionWrites: typeof buildSessionWrites;
   readonly buildStatusWrites: typeof buildStatusWrites;
   // 応答の request_interval_seconds。画面を見ている間は 2、そうでなければ 60
@@ -27,7 +30,7 @@ export type LocalMachineRoutes = {
 };
 
 export function createLocalMachineRoutes(_deps: LocalDeps): LocalMachineRoutes {
-  return { buildSessionWrites, buildStatusWrites, intervalFor: requestIntervalOf };
+  return { messagesCreate, buildSessionWrites, buildStatusWrites, intervalFor: requestIntervalOf };
 }
 
 export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Handler>> {
