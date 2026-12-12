@@ -3,6 +3,9 @@ import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { parseArgs } from "node:util";
 import { installCommand, uninstallCommand } from "./install.ts";
+import { initCommand } from "./keys.ts";
+import { registerCommand } from "./register.ts";
+import { stateDir } from "./state.ts";
 import type { ExecResult, Io } from "./io.ts";
 
 // 終了コード: 0 正常・1 手元で直せる失敗・2 入力の形の誤り・3 登録し直しが要る・4 更新が要る
@@ -14,6 +17,8 @@ declare const __ND_RUNTIME_VERSION__: string | undefined;
 export const ND_RUNTIME_VERSION = typeof __ND_RUNTIME_VERSION__ === "string" ? __ND_RUNTIME_VERSION__ : "0.0.0-dev";
 
 const USAGE = `使い方: node nd-runtime.mjs <コマンド>
+  init [--new-key [--force]]                 端末キーを OS の鍵の保管庫に作る
+  register --api <URL> [--yes]               登録の token を標準入力で受け、最初のハートビートを送る
   install [--yes] [--config-dir <パス>]...   常駐サービスとして入れる（--config-dir は読む設定のディレクトリを足す）
   uninstall [--yes] [--purge]                常駐サービスを外す（--purge は状態ディレクトリも消す）
   --version                                  版を出す`;
@@ -52,6 +57,26 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
         if (args === null) return EXIT_USAGE;
         return await uninstallCommand({ yes: args.yes === true, purge: args.purge === true }, io);
       }
+      case "init": {
+        const args = parseOrNull(rest, { "new-key": { type: "boolean" }, force: { type: "boolean" } }, io);
+        if (args === null) return EXIT_USAGE;
+        if (args.force === true && args["new-key"] !== true) {
+          io.err("--force は --new-key と一緒に使います");
+          return EXIT_USAGE;
+        }
+        return await initCommand(stateDir(io.platform, io.env, io.home), { newKey: args["new-key"] === true, force: args.force === true }, io);
+      }
+      case "register": {
+        const args = parseOrNull(rest, { api: { type: "string" }, yes: { type: "boolean" } }, io);
+        if (args === null) return EXIT_USAGE;
+        if (args.api === undefined) {
+          io.err("--api で接続先を指定してください");
+          return EXIT_USAGE;
+        }
+        return await registerCommand(stateDir(io.platform, io.env, io.home), { api: args.api, yes: args.yes === true }, io, {
+          version: ND_RUNTIME_VERSION,
+        });
+      }
       default:
         io.err(command === undefined ? "コマンドを指定してください" : `知らないコマンドです: ${command}`);
         io.err(USAGE);
@@ -84,6 +109,8 @@ function createIo(env: NodeJS.ProcessEnv): Io {
     env,
     home: homedir(),
     uid: process.getuid?.() ?? -1,
+    stdin: process.stdin,
+    interactive: process.stdin.isTTY === true,
     execPath: process.execPath,
     scriptPath: process.argv[1] ?? "",
     out: (line) => void process.stdout.write(`${line}\n`),
