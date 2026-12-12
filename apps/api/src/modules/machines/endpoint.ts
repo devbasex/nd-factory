@@ -5,7 +5,9 @@ import type { LocalMachineRoutes } from "../local/index.ts";
 import { heartbeatsCreate } from "./heartbeats.ts";
 import { judgeRequestRate } from "./limits.ts";
 import { authenticateMachine, machineAuditItem, type MachineAuthOk, type MachineEndpointDeps } from "./machine-auth.ts";
-import { readMachine } from "./rows.ts";
+import { commitMachineRequest, readMachine } from "./rows.ts";
+import type { RatePatch } from "./limits.ts";
+import type { TransactItem } from "@nd-factory/core/conditional-write";
 import { checkRuntimeVersion } from "./version.ts";
 import { operationByRoute } from "@nd-factory/contracts/operations";
 
@@ -16,8 +18,10 @@ const FN = "machine-fn";
 const DPOP_NONCE_HEADER = "DPoP-Nonce";
 const REQUEST_NONCE_HEADER = "ND-Request-Nonce";
 
-// 受け付ける操作の名前（レーンの割り当ては #7、チャンクの受け取りは後の単位が足す）。経路は形の正本の経路の登録から引く（I14）
-const SUPPORTED_OPERATIONS: ReadonlySet<string> = new Set(["machine.heartbeats.create"]);
+// 受け付ける操作の名前（レーンの割り当ては #7 が足す）。経路は形の正本の経路の登録から引く（I14）
+const HEARTBEAT_OPERATION = "machine.heartbeats.create";
+const CHUNK_OPERATION = "machine.local_messages.create";
+const SUPPORTED_OPERATIONS: ReadonlySet<string> = new Set([HEARTBEAT_OPERATION, CHUNK_OPERATION]);
 
 // ヘッダの値（名前の大文字小文字を区別しない）。無ければ null。WebSocket の $connect の関数も使う
 export function header(event: { readonly headers?: Readonly<Record<string, string | undefined>> }, name: string): string | null {
@@ -99,6 +103,7 @@ async function handle(event: HttpEvent, deps: MachineEndpointDeps, local: LocalM
   }
 
   const audit = machineAuditItem(deps, { userId: auth.userId, machineId: auth.machineId, requestId, operation, status: 200, reasons: [], outcome: "ok" });
+  if (operation === CHUNK_OPERATION) return chunksCreate(auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
   const result = await heartbeatsCreate(auth, json, deps, local, { runtimeVersion: version.version, rate: rate.patch, audit, log });
   if (result.kind === "invalid") return problem(400, "body_invalid");
   if (result.kind === "ok") {
@@ -106,6 +111,27 @@ async function handle(event: HttpEvent, deps: MachineEndpointDeps, local: LocalM
     return reply(200, result.body, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
   }
   return conflictResponse(deps, auth);
+}
+
+// チャンクの受け取り。local.messagesCreate が返した書き込みを、マシンの行の照合の書き込みと 1 回のトランザクションで確定させる。
+// 保存の量の上限では何も書かずに 429 storage_limit（jti も記さない）。token は送った未使用の値を使ったときだけ使用中へ上げる
+async function chunksCreate(auth: MachineAuthOk, json: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, context: { rate: RatePatch; audit: TransactItem; log: Logger; nowMs: number }): Promise<HttpResponse> {
+  const { nowMs, log } = context;
+  const result = await local.messagesCreate(deps.db, { machineId: auth.machineId, machine: auth.row, body: json, nowMs, maxStoredBytes: deps.limits.maxStoredBytes, log });
+  if (result.kind === "invalid") return problem(400, "body_invalid");
+  if (result.kind === "limited") return problem(429, "storage_limit", { "retry-after": String(result.retryAfterSeconds) });
+  const outcome = await commitMachineRequest(
+    deps.db,
+    auth.row,
+    auth.accept,
+    { nowMs, expectState: "online", set: { ...context.rate, ...result.machineSet }, rotation: "promote", advanceNonce: true },
+    [...result.writes, context.audit],
+    log,
+  );
+  if (outcome === "invalid") return problem(400, "body_invalid");
+  if (outcome === "conflict") return conflictResponse(deps, auth);
+  const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
+  return reply(200, { results: result.results, inputs: [], request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
 }
 
 // 書き込みの条件に外れた。行を読み直し、登録解除か止めた状態なら判定表の 2 の行の 401、そうでなければ 409 token_conflict

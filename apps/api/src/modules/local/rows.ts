@@ -1,7 +1,7 @@
 import { readRow } from "@nd-factory/contracts/row-codec";
-import { type HeartbeatSession, type StatusItem } from "@nd-factory/contracts/machine-endpoint";
+import { TAIL_BYTES, type ChunkItem, type HeartbeatSession, type StatusItem } from "@nd-factory/contracts/machine-endpoint";
 import { parseLocalSessionStatus } from "@nd-factory/contracts/local-session-status";
-import { LOCAL_STATUS_ROWS_MAX, localSessionCodec, readMarkCodec, statusCodec, type LocalSessionRow, type StatusRow } from "@nd-factory/contracts/rows/local";
+import { chunkCodec, LOCAL_STATUS_ROWS_MAX, localSessionCodec, readMarkCodec, statusCodec, tailCodec, type LocalSessionRow, type StatusRow, type TailRow } from "@nd-factory/contracts/rows/local";
 import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
@@ -193,4 +193,161 @@ export function buildStatusWrites(machineId: Id<"mch">, statuses: readonly Statu
     writes.push({ ...created, condition: ANY });
   }
   return { writes, statusKeys: keys };
+}
+
+// ---- チャンクの受け取りが書く行（手元の会話の行・チャンクの行・末尾の行） ----
+
+// 手元の会話の行が持つ会話ログの ID の数の上限
+const FILES_MAX = 32;
+
+const tailSortOf = (containerId: string, sessionId: string, fileId: string): string => `TAIL#${containerId}#${sessionId}#${fileId}`;
+
+// その会話ログの ID の末尾の行を強整合で読む。無い行・読めない行・TTL を過ぎてまだ消えていない行は null
+export async function readTail(db: Db, machineId: Id<"mch">, containerId: string, sessionId: string, fileId: string, nowMs: number): Promise<TailRow | null> {
+  const raw = await db.get("local", { pk: partitionOf(machineId), sk: tailSortOf(containerId, sessionId, fileId) }, true);
+  if (raw === null) return null;
+  const read = readRow(tailCodec, raw);
+  return read.ok && !isExpired(read.row.expire_at, nowMs) ? read.row : null;
+}
+
+// 手元の会話の行の会話ログの ID ごとの位置。TTL を過ぎてまだ消えていない行は空として扱う
+export function liveFiles(session: LocalSessionRow | null, nowMs: number): LocalSessionRow["files"] {
+  return session === null || isExpired(session.expire_at, nowMs) ? {} : session.files;
+}
+
+// 受けた後の files と、落とす ID。last_at が 30 日より前の ID と、新しい ID で 33 個になるときの最も古い ID を落とす
+function nextFiles(files: LocalSessionRow["files"], fileId: string, entry: LocalSessionRow["files"][string], nowMs: number): { readonly files: LocalSessionRow["files"]; readonly dropped: readonly string[] } {
+  const dropped: string[] = [];
+  const kept = Object.entries(files).filter(([id, file]) => {
+    const stale = id !== fileId && nowMs - Date.parse(file.last_at) > RETENTION_MS;
+    if (stale) dropped.push(id);
+    return !stale;
+  });
+  if (!kept.some(([id]) => id === fileId) && kept.length >= FILES_MAX) {
+    const oldest = [...kept].sort((a, b) => Date.parse(a[1].last_at) - Date.parse(b[1].last_at))[0];
+    if (oldest !== undefined) {
+      dropped.push(oldest[0]);
+      kept.splice(kept.indexOf(oldest), 1);
+    }
+  }
+  return { files: { ...Object.fromEntries(kept.filter(([id]) => id !== fileId)), [fileId]: entry }, dropped };
+}
+
+// 受けた後の末尾の 4 KB とその最も古いバイトを受けた時刻。欠落範囲のマーカーでは空にする（null。末尾の行を消す）
+function nextTail(prev: TailRow | null, body: Uint8Array<ArrayBuffer> | null, nowIso: string): { readonly tail: Uint8Array<ArrayBuffer>; readonly since: string } | null {
+  if (body === null) return null;
+  const before = prev?.tail ?? new Uint8Array();
+  const joined = new Uint8Array(before.length + body.length);
+  joined.set(before, 0);
+  joined.set(body, before.length);
+  const tail = joined.slice(Math.max(0, joined.length - TAIL_BYTES));
+  // 新しい末尾がこのチャンクの本文だけでできていれば今の時刻。前のバイトが残るなら前の時刻のまま（早めに捨てる側へ倒す）
+  const since = prev === null || before.length === 0 || body.length >= TAIL_BYTES ? nowIso : prev.tail_since;
+  return { tail, since };
+}
+
+// 受けるチャンクの書き込み。手元の会話の行の版を条件に files・連番・最後に受けた時刻・TTL を進め、チャンクの行を作り、末尾の行を上書きする（欠落範囲のマーカーでは消す）。
+// 落とす ID の末尾の行を消す書き込みも同じ並びに入れる。行が無ければ「無いときだけ作る」書き込みにし、連番を nowMs から始める。自分では書かない。
+// body は本文のバイト列（欠落範囲のマーカーは null）。手元の会話の行の TTL は今から 30 日、末尾の行の TTL は tail_since から 30 日
+export function buildAccept(machineId: Id<"mch">, session: LocalSessionRow | null, tail: TailRow | null, item: ChunkItem, body: Uint8Array<ArrayBuffer> | null, nowMs: number): readonly TransactItem[] {
+  const nowIso = new Date(nowMs).toISOString();
+  const expireAt = Math.floor(nowMs / 1000) + RETENTION_SECONDS;
+  const agentId = item.agent_id ?? null;
+  const seq = Math.max(session?.next_seq ?? nowMs, nowMs);
+  const entry = { next_offset: item.offset + item.length, ...(body === null ? {} : { last: { offset: item.offset, length: item.length, sha256: item.sha256 } }), last_at: nowIso };
+  const { files, dropped } = nextFiles(liveFiles(session, nowMs), item.file_id, entry, nowMs);
+  const writes: TransactItem[] = [];
+
+  if (session === null) {
+    writes.push(
+      putIfAbsent({
+        table: "local",
+        item: rowToCreate(localSessionCodec, {
+          version: 1,
+          machine_id: machineId,
+          container_id: item.container_id,
+          session_id: item.session_id,
+          ...(agentId === null ? {} : { agent_id: agentId }),
+          ...(item.parent_file_id === undefined ? {} : { parent_file_id: item.parent_file_id }),
+          ...(item.tool_use_id === undefined ? {} : { tool_use_id: item.tool_use_id }),
+          // 名前・起動の時刻・NDF のバージョンは次のハートビートで入る（サブエージェントの会話は持たない）
+          name: "",
+          role: item.role,
+          started_at: nowIso,
+          files,
+          next_seq: seq + 1,
+          last_chunk_at: nowIso,
+          expire_at: expireAt,
+        }),
+        onConflict: "fail",
+      }),
+    );
+  } else {
+    writes.push({
+      table: "local",
+      op: "update",
+      key: { pk: partitionOf(machineId), sk: sessionSortOf(item.container_id, item.session_id, agentId) },
+      update: [
+        { kind: "set", path: "files", value: files },
+        { kind: "set", path: "next_seq", value: seq + 1 },
+        { kind: "set", path: "last_chunk_at", value: nowIso },
+        { kind: "set", path: "expire_at", value: expireAt },
+        // サブエージェントの会話の tool_use_id は、後から届いたときだけ書き足す
+        ...(agentId !== null && session.tool_use_id === undefined && item.tool_use_id !== undefined ? [{ kind: "set" as const, path: "tool_use_id", value: item.tool_use_id }] : []),
+        { kind: "increment", path: "version", by: 1 },
+      ],
+      condition: cond.and(cond.exists("pk"), cond.eq("version", session.version)),
+      onConflict: "fail",
+    });
+  }
+
+  writes.push(
+    putIfAbsent({
+      table: "local",
+      item: rowToCreate(chunkCodec, {
+        machine_id: machineId,
+        container_id: item.container_id,
+        session_id: item.session_id,
+        ...(agentId === null ? {} : { agent_id: agentId }),
+        seq,
+        file_id: item.file_id,
+        offset: item.offset,
+        length: item.length,
+        sha256: item.sha256,
+        read_at: item.read_at,
+        received_at: nowIso,
+        gap: body === null,
+        ...("gap_reason" in item ? { gap_reason: item.gap_reason } : {}),
+        ...(body === null ? {} : { body }),
+        expire_at: expireAt,
+      }),
+      onConflict: "fail",
+    }),
+  );
+
+  const tailKey = { pk: partitionOf(machineId), sk: tailSortOf(item.container_id, item.session_id, item.file_id) };
+  const next = nextTail(tail, body, nowIso);
+  if (next === null) {
+    writes.push({ table: "local", op: "delete", key: tailKey, condition: ANY, onConflict: "fail" });
+  } else {
+    const created = putIfAbsent({
+      table: "local",
+      item: rowToCreate(tailCodec, {
+        version: 1,
+        machine_id: machineId,
+        container_id: item.container_id,
+        session_id: item.session_id,
+        file_id: item.file_id,
+        tail: next.tail,
+        tail_since: next.since,
+        expire_at: Math.floor(Date.parse(next.since) / 1000) + RETENTION_SECONDS,
+      }),
+      onConflict: "fail",
+    });
+    writes.push({ ...created, condition: ANY });
+  }
+  for (const id of dropped) {
+    writes.push({ table: "local", op: "delete", key: { pk: partitionOf(machineId), sk: tailSortOf(item.container_id, item.session_id, id) }, condition: ANY, onConflict: "fail" });
+  }
+  return writes;
 }
