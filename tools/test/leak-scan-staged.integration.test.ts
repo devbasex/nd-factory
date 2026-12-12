@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ROOT, TIMEOUT, fakeAccount, fakeToken, fakeWord, git, initRepo, makeTree, tempDir, writeBytes } from "./support/leak-scan.ts";
+import { GIT_IDENTITY, ROOT, TIMEOUT, fakeAccount, fakeToken, fakeWord, git, initRepo, makeTree, tempDir, writeBytes } from "./support/leak-scan.ts";
 
 // 手元の検査の結合テスト（.githooks/pre-commit と tools/checks/staged-leak-scan.sh。#474）。
 // 一時のリポジトリに起点・本体・漏れの検査の部品と 2 つの規則を写し、core.hooksPath を .githooks にして、実際に git commit を打つ。
@@ -22,14 +22,6 @@ const COPIED = [
 
 /** 手元の検査が使う 2 つの規則（`staged-leak-scan.sh` の `RULE_FILES` と同じ順） */
 const RULE_FILES = ["tools/checks/gitleaks-default.toml", ".gitleaks.toml"];
-
-// CI のランナーは git の利用者の設定を持たないので、作り物の名前とメールを環境変数で渡す
-const GIT_IDENTITY = {
-  GIT_AUTHOR_NAME: "acme",
-  GIT_AUTHOR_EMAIL: "ops@example.com",
-  GIT_COMMITTER_NAME: "acme",
-  GIT_COMMITTER_EMAIL: "ops@example.com",
-};
 
 type CommitResult = { status: number | null; output: string };
 
