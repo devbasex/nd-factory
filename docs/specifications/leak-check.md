@@ -20,6 +20,8 @@ gitleaks の 1 回の探し方（飛ばされるファイルの探し直し、�
 | 非公開の検査（`leak-check-secret`） | 検査用の非公開リポジトリの実行。NDF（このリポジトリの Pull Request をマージするツール）がマージの直前に起動する | 3 種類すべて。秘密は必須で、空なら落ちる | 非公開リポジトリに読み取りの権限を持つ人と NDF だけ |
 | main と develop への push の探し（`leak-check-push`） | 公開のリポジトリの main と develop への `push` の実行。環境 `leak-scan` を持つ | 3 種類すべて。実際の値の規則の当たりは件数だけを出す | 誰でも。必須のチェックではない |
 
+この 3 つのほかに、commit の時点で手元が動かす探しがある（「手元の検査（`staged-leak-scan.sh`）」）。ステージした内容だけを、Pull Request の探しと同じ既定の規則と nd-factory の規則で探し、当たりがあれば commit を止める。秘密を受けないので、実際の値の規則は使わない。
+
 ## 用語
 
 語の意味は [用語集](../glossary.md) に従う。用語集に無い語のうち、この文書で使うものは次のとおりである。
@@ -83,12 +85,23 @@ flowchart TB
 | `leak-scan-secret.sh` | 秘密の正規表現から重ねた設定を組み、規則ごとに `leak-scan.sh` を打ち、`nd-real-value` の件数の行を出す。重ねた規則の名前と設定を組む処理を持つのは、このスクリプトだけである |
 | `export-tree.sh` | コミットの木か、範囲の各コミットの差の項目を、属性による加工なしで空のディレクトリへ書き、元の木か元の履歴と照らす |
 | `install-gitleaks.sh` | gitleaks の版と要約値（SHA-256）を持つ、このリポジトリで唯一の場所。3 つのジョブ（`leak-check`・`leak-check-push`・`leak-check-secret`）は、どれもこのスクリプトを 1 行で呼ぶ |
+| フックの起点（`.githooks/pre-commit`） | `core.hooksPath` が `.githooks` の作業場所で、`git commit` のたびに git が起動する。前から使っていた pre-commit（つなぐ先）があれば先に起動し、続けて手元の検査の本体を起動して、2 つの終了コードのどちらかが 0 以外なら commit を止める。検査の中身は持たない |
+| 手元の検査の本体（`staged-leak-scan.sh`） | ステージした追加・変更・型の変更のファイルを index の内容のまま一時の木へ書き出し、Pull Request の `leak-check` と同じ 2 つの規則で `leak-scan.sh dir --paths` に探させる。道具が足りなければ入れ方を出して止める |
+| フックの設定のスクリプト（`tools/checks/src/hooks-path.ts`） | `package.json` の `prepare` が `npm ci` のたびに起動し、条件に合うときだけ `core.hooksPath` を `.githooks` にする。ほかのときは理由か手順を出す。どの場合も終了コード 0 で、`npm ci` を失敗させない |
 | `leak-scan.sh` | 引数と前提を確かめて `leak_scan/main.py` を起こす。探す木の根に `.gitleaksignore` があれば終了コード 2 で落ちる |
 | `leak_scan/` | 1 回の探しの本体（Python の標準ライブラリだけ）。gitleaks を打ち、読まれなかった対象を探し直し、当たりを規則・ファイル・行・コミットだけで出す。`--paths` を渡さなければ、ファイルを名前の順の通し番号 `file-<番号>` で出す。流れは [1 回の探しの仕様](./leak-scan.md) |
-| CI の定義のテスト | ワークフローごとの起動の許可、`leak-check-secret.yml` と見本の形、`leak-check` と `leak-check-push` の分け方を、定義から読んで落とす |
+| CI の定義のテスト | ステージした内容だけを探す。作業ツリーで値を消してもステージした内容に残っていれば止まり、ステージしていないファイルと変更していないファイルの当たりでは止まらない。削除だけの commit は道具を調べずに通る | 結合のテスト（`leak-scan-staged.integration.test.ts`） |
+| 既定の規則だけに当たる値と `.gitleaks.toml` だけに当たる値で、それぞれ止まる。ステージした `.gitleaks.toml` の規則の追加が同じ commit から効く。`LEAK_CHECK_PATTERN` を置いても結果が変わらない。`RULE_FILES` が `ci.yml` の `leak-check` の規則の組と一致する | 結合のテスト（同上） |
+| 当たりの出力にファイルの名前と規則の名前が出て、当たった値と行の残りが出ない。`.gitleaksignore` のステージは当たりが無くても止まる。ステージしたシンボリックリンクのリンク先の当たりで止まる | 結合のテスト（同上） |
+| gitleaks・隣の設定・`tomllib` を読める `python3` のどれかを外すと止まり、足りないものすべての名前と入れ方が出る。版が違う gitleaks は警告を出して通す | 結合のテスト（同上） |
+| つなぐ先の pre-commit が先に動き、1 でも 0 でも、続けて本体が動く。`leakcheck.chainedHooksPath`（相対・`~/`・無いディレクトリ・自分自身・起点へのシンボリックリンク）の扱いが決めたとおりになる | 結合のテスト（同上） |
+| フックの設定の判定の 6 つの状態と出す行、書くと決めたときだけ `git config` を 1 回打つこと、書けなかったときと想定外の例外でも終了コード 0 | 単体テスト（`hooks-path.test.ts`。偽の git の実行で、子プロセスを起こさない） |
+| ワークフローごとの起動の許可、`leak-check-secret.yml` と見本の形、`leak-check` と `leak-check-push` の分け方を、定義から読んで落とす |
 | NDF のマージの前の非公開の検査 | このリポジトリの外（devbasex/ai-plugins）の機能。「外部連携」に受け入れの条件を書く |
 
 依存の向きは、ワークフロー → `leak-scan-secret.sh` → `leak-scan.sh` → `leak_scan/` → gitleaks と設定のファイル、の一方向である。`export-tree.sh` を呼ぶのは `leak-check-secret.yml` だけで、`leak-scan-secret.sh` は渡された木を探すだけである。
+
+手元の検査の依存は、もう 1 本ある。git → `.githooks/pre-commit` → つなぐ先（あれば）→ `staged-leak-scan.sh` → `leak-scan.sh` → `leak_scan/` → gitleaks と設定のファイル、である。`staged-leak-scan.sh` は `leak-scan-secret.sh` を呼ばず、`install-gitleaks.sh` を起動せずに `GITLEAKS_VERSION=` の行を文字として読むだけである。`hooks-path.ts` は検査を起動せず、git の設定へ値 `.githooks` を書くだけで、手元の検査とつながる（`prepare` → `hooks-path.ts` → git）。
 
 ## 背景
 
@@ -271,6 +284,73 @@ sequenceDiagram
 
 `install-gitleaks.sh <置く先>` は、固定の版の `linux_x64` の配布の資産を取り、要約値を `sha256sum --check --strict` で確かめてから `gitleaks` だけを取り出す。続けて、同じ版の既定の設定のファイル（`config/gitleaks.toml`）を取り、要約値を確かめて `<置く先>/gitleaks.default.toml` に置く。環境変数 `GITHUB_PATH` が空でなければ、置く先の絶対パスをそのファイルに足す。手元では `GITHUB_PATH` を空にして打つ。gitleaks を上げるときは、このスクリプトの定数 `GITLEAKS_VERSION`・`GITLEAKS_SHA256`・`GITLEAKS_CONFIG_SHA256` だけを直す。
 
+### 手元の検査（`staged-leak-scan.sh`）
+
+commit の時点で、ステージした内容だけを探す。Pull Request の探しと同じ当たり方にして、途中のコミットに作り物の値が残り、強制 push で書き直す事態を手元で止める。
+
+| 項目 | 内容 |
+| --- | --- |
+| 起動 | `core.hooksPath` が `.githooks` の作業場所で `git commit` を打つと、git が `.githooks/pre-commit` を起動し、起点が `staged-leak-scan.sh` を起動する。引数は無い。ステージした内容は、git が渡す環境変数 `GIT_INDEX_FILE` の index から読む（`git commit -a` やパスを渡した commit では、git が作った一時の index になる） |
+| 探す対象 | ステージした変更のうち、追加・変更・型の変更のファイル。削除とサブモジュール（mode `160000`）は探さない。名前の変更は削除と追加に分け、追加の側だけを探す。対象が無い（削除だけ）ときは、道具を調べずに 0 で通る |
+| 内容の取り方 | 対象を index の blob の中身のまま、一時のディレクトリの木へ書き出す（`git cat-file blob`。smudge のフィルタと改行の変換を通さない）。シンボリックリンク（mode `120000`）も、リンク先の文字列を中身とする通常のファイルとして書く。`leak-scan.sh dir` はシンボリックリンクを探す対象から外すので、リンクとして作るとリンク先の文字列の当たりを見逃すためである |
+| 規則 | `tools/checks/gitleaks-default.toml` と `.gitleaks.toml` の 2 つ。Pull Request の `leak-check` と同じ組で、結合のテストが `ci.yml` と一致を確かめる。規則のファイルは index の内容を使う（ステージした規則の変更が、その commit から効く）。そのファイル自身がステージした対象なら、木の中の相対パスで渡し、CI と同じく自分自身を探さない。対象でなければ index から木の外へ書き出して渡す |
+| 探し | 書き出した木を今のディレクトリにして、`leak-scan.sh dir <規則> --paths` を規則ごとに 1 回ずつ起動する。1 回目が 0 以外でも 2 回目を起動し、当たりをまとめて出す。起動の前に、git が渡した環境変数（`git rev-parse --local-env-vars` の一覧）と `LEAK_CHECK_PATTERN` を外す。実際の値の規則は使わない |
+| 出力 | `leak-scan.sh` の行をそのまま標準エラーへ出す。当たりの行は `leak-scan: 当たり <規則> <ファイル>:<行>` で、`--paths` を渡すのでファイルの名前が出る。当たった値と行の残りは出ない。続けて、止めた理由と次にすることを `staged-leak-scan:` で始まる行で出す |
+| 終了コード | 0 は当たり無し（commit を続ける）。1 は当たりがある・探し終えられない・道具が足りない・ステージした内容か規則を読めないか書き出せない。`leak-scan.sh` が 2 で終わったとき（`.gitleaksignore` をステージした、規則のファイルが無い）も、当たりの有無によらず 1 で止める。`--no-verify` で飛ばせる |
+
+通すときは何も出さない。出すのは、gitleaks のバージョンが `install-gitleaks.sh` の `GITLEAKS_VERSION` と違うときの警告の 1 行（`staged-leak-scan: gitleaks <手元> は固定のバージョン <固定> と違う。…`）だけで、警告は commit を止めない。固定のバージョンを持つのは `install-gitleaks.sh` だけで、本体はその行を文字として読む。読めないときはバージョンを比べずに続ける。
+
+道具が足りないときは、足りないものをすべて 1 回で出してから 1 で止める。
+
+| 足りないもの | 手元 | 出す入れ方 |
+| --- | --- | --- |
+| `gitleaks`、またはその隣の `gitleaks.default.toml` | Linux の x86_64（WSL2 を含む） | `tools/checks/install-gitleaks.sh <置く先>` を打ち、置く先を `PATH` に足す |
+| 同上 | macOS（arm64・x86_64）と Linux の arm64 | GitHub の gitleaks のリリースから、手元に合う `gitleaks_<バージョン>_<darwin か linux>_<arm64 か x64>.tar.gz` とチェックサムのファイルを取り、照合してから `gitleaks` を取り出す。同じタグの `config/gitleaks.toml` を `gitleaks.default.toml` の名前で同じディレクトリに置き、そのディレクトリを `PATH` に足す |
+| 同上 | 上のどれでもない | 手元の検査がその OS と CPU に対応していないことと、WSL2 か Linux か macOS で commit することを出す |
+| `tomllib` を読み込める `python3`（3.11 以上） | macOS | Homebrew か python.org の配布で 3.11 以上を入れ、`python3` の名前で起動できるようにする |
+| 同上 | Linux | 配布のパッケージか pyenv で 3.11 以上を入れ、`python3` の名前で起動できるようにする |
+
+手元の検査が止まる失敗の出力は次のとおりである。どれも終了コード 1 で、標準エラーへ出す。
+
+| 失敗 | 出力 |
+| --- | --- |
+| `git diff --cached` が失敗する | `staged-leak-scan: ステージした変更を読めない` |
+| 道具が足りない | `staged-leak-scan: gitleaks が PATH に無い`・`gitleaks の隣（<ディレクトリ>）に gitleaks.default.toml が無い`・`tomllib を読み込める python3（3.11 以上）が無い` の該当する行と入れ方の行、最後に `検査の道具が足りないので commit を止めた。上の案内で入れてから commit し直す` |
+| ステージした内容を書き出せない | `staged-leak-scan: ステージした内容を書き出せない` |
+| 規則のファイルを index から読めない（ステージで消した） | `staged-leak-scan: 規則のファイルを index から読めない: <規則のパス>` |
+| `leak-scan.sh` が 0 以外で終わる | `leak-scan.sh` の行と、`staged-leak-scan: <規則のパス> の探しが終了コード <n> で終わったので commit を止めた。上の行の当たりを直してステージし直す。正当な当たりは docs/operations/ci-checks.md の「正当な当たりを規則単位で外す」に従う` |
+| フックの起点が本体を見つけられない | `pre-commit: 手元の検査の本体が無い: <パス>` |
+
+一時のディレクトリは `mktemp -d` で作り、終わるとき（途中で止まったときと、割り込まれたときを含む）に消す。
+
+#### 前から使っていた pre-commit とのつなぎ
+
+フックの起点は、前から使っていた pre-commit（つなぐ先）と手元の検査の本体の両方を起動し、どちらかが失敗すれば commit を止める。つなぐ先を先に起動し、その終了コードによらず、次に本体を起動する。つなぐ先が整形などで index を書き換えても、commit に入る最後の index を本体が探すためである。2 つとも 0 なら 0、どちらかが 0 以外なら 1 で終える。
+
+| 項目 | 内容 |
+| --- | --- |
+| つなぐ先の場所 | git の設定 `leakcheck.chainedHooksPath` があれば、そのディレクトリの `pre-commit`。`git config --path --get` で読むので、`core.hooksPath` と同じく `~/` をホームのディレクトリへ展開する。相対パスは作業ツリーの根から解決する。設定が無ければ、共有の git ディレクトリのフックのディレクトリにある `pre-commit`（`$(git rev-parse --git-common-dir)/hooks/pre-commit`）。`git rev-parse --git-path hooks` は `core.hooksPath` を返すので使わない |
+| 起動する条件 | つなぐ先が実行できるファイルのときだけ起動する。つなぐ先が `.githooks/pre-commit` 自身を指すときは起動しない（ディレクトリの物理パスとファイルの名前で比べる） |
+| 起動の仕方 | 引数・標準入力・環境変数（`GIT_INDEX_FILE` など）を git から受けたまま渡し、標準出力と標準エラーもそのまま出す。起動の間だけ環境変数 `LEAKCHECK_IN_CHAIN=1` を置く。この値を受けた起点は何もせずに 0 で終える。つなぐ先が起点へのシンボリックリンクのときも、起点が自分を呼び続けない（検査は外側の起点が続けて動かすので飛ばされない） |
+| 対象のフック | pre-commit だけをつなぐ。前から使っていた commit-msg・pre-push などのフックは、`core.hooksPath` を `.githooks` にすると動かなくなる |
+
+#### フックの設定（`hooks-path.ts`）
+
+`npm ci` と引数なしの `npm install` が `prepare` を起動し、`node tools/checks/src/hooks-path.ts` が `core.hooksPath` を決める。書く先は `git config --local` で、worktree と共有する `.git/config` である。1 回の設定で、clone 先と、その後に作った worktree の両方で起点が働く（値が相対パス `.githooks` のため）。`npm ci --ignore-scripts` では起動せず、そのときは手元の検査が動かないだけで、最後の関門は Pull Request の検査のままである。
+
+| 状態 | 振る舞い |
+| --- | --- |
+| git が無い | 何も書かない。`hooks-path: git が無いので、手元の検査を設定しなかった` を出す |
+| 今のディレクトリが git の作業ツリーの中でない | 何も書かない。`hooks-path: git の作業ツリーでないので、手元の検査を設定しなかった` を出す（反映のパイプラインのビルドなど） |
+| `core.hooksPath` が文字列として `.githooks` と等しい | 何も書かず、何も出さない |
+| `core.hooksPath` が別の値（`./.githooks` や `.githooks` の絶対パスを含む） | 上書きしない。手元の検査が動かないことと、`git config --local leakcheck.chainedHooksPath <今の値>`、続けて `git config --local core.hooksPath .githooks` を打つ手順を出す。今の値のディレクトリの `pre-commit` は起点が先に起動し、ほかのフックは動かなくなることも出す |
+| 未設定で、フックのディレクトリに `.sample` で終わらないファイルがある | 書かない。既存のフックの名前と、既存のフックを元の場所に置いたまま `git config --local core.hooksPath .githooks` を打つ手順を出す。既存の `pre-commit` は起点が先に起動し、ほかのフックは動かなくなることも出す |
+| 未設定で、上のどれにも当たらない | `git config --local core.hooksPath .githooks` を打ち、`hooks-path: core.hooksPath を .githooks にした。commit のたびに漏れの検査が動く` を出す |
+
+`core.hooksPath` の値は、global と system の設定を含む有効な値を読む。`./.githooks` と絶対パスを `.githooks` と同じと見ないのは、絶対パスが別の作業ツリーの `.githooks` を指すことがあり、同じとみなすと後から作った worktree で自分の `.githooks` が動かないためである。
+
+どの場合も終了コードは 0 である。設定を書けなかったときは `hooks-path: core.hooksPath を書けなかったので、手元の検査は動かない。git config --local core.hooksPath .githooks を打つ` を、想定外の例外のときは `hooks-path: 手元の検査を設定できなかった（<例外の message>）` を出して 0 で終える。`core.hooksPath` の今の値を出すのは、手元で別の値を設定していたときだけである。CI の作業ツリーは未設定なので、手元のパスは `npm ci` の記録に残らない。
+
 ## データ・設定
 
 | 置き場所 | 名前 | 種類 | 読む所 |
@@ -372,6 +452,7 @@ NDF の側の機能はこのリポジトリの外にあり、まだ入ってい�
   - 公開のリポジトリに `main` という名前のタグを作れる人は、`@main` の解決をタグへ向けられる。NDF は `referenced_workflows` の SHA で結果を退けるが、秘密が渡ることは止められない
   - 非公開リポジトリに書き込みの権限を持つ人は、呼び出しのワークフローを書き換えて秘密を読める
   - GitHub の画面からのマージは、非公開の検査を通らない
+- 手元の検査は秘密を受けない。`LEAK_CHECK_PATTERN` を外して `leak-scan.sh` を起動するので、手元にその値があっても結果は変わらず、実際の値の規則では探さない。出力に当たった値と行の残りを出さず、一時のディレクトリは持ち主だけが読める `mktemp -d` で作って終わりに消す。手元の検査は commit を早く止めるための補助で、必須のチェックは Pull Request の `leak-check` と非公開の検査のままである（`--no-verify` と、フックを設定していない作業場所では飛ぶ）
 - CI の定義のテストは、ワークフローの起動の許可を一覧で持つ。`leak-check-secret.yml` は `workflow_call`、見本は `workflow_dispatch`、ほかのワークフローは `push`・`pull_request`・`schedule`・`workflow_dispatch` だけを許し、`pull_request_target`・`workflow_run` などを足すと落ちる
 - 同じテストは、`leak-check-secret.yml` が SHA で固定した `actions/checkout` のほかの動作を使うこと、許したコマンド（`git`・3 本のスクリプト・`echo`・`exit`・`[[`）のほかを `run:` で動かすこと、`git archive`・`tar`・`--details`・`setup-node`・`npm`・`npx` を使うこと、`GITHUB_ENV`・`GITHUB_OUTPUT`・`GITHUB_PATH` に書くことを落とす。漏れの検査のワークフローと見本に `github.actor`・`github.triggering_actor`・`dependabot` の条件があることも落とす
 
@@ -388,6 +469,7 @@ NDF の側の機能はこのリポジトリの外にあり、まだ入ってい�
 | 当たりのファイルを手元で特定する（`export-tree.sh` と `leak-scan-secret.sh --details`） | 「当たりの場所を手元で引く」 |
 | 見本を変えたときの写し直し | 「見本の写し直し」 |
 
+- 手元の検査の道具の入れ方と、commit が止まったときの読み方は [CI の検査の秘密と持ち主の操作](../operations/ci-checks.md) の「手元の検査に要る道具」と「commit の時点の手元の検査」にある
 - `leak-check-push` は依存を入れないので、main と develop への push では漏れの検査の結合のテストを打たない。結合のテストは Pull Request の `leak-check` が打つ
 - 環境 `leak-scan` の秘密を変えるときは、世代の切り替えは要らない。main と develop への push の探しは push のたびに今の秘密で動き、マージを決めないためである
 - 非公開の検査は、取り出した木・`paths/`・履歴の各層・`git` の範囲のそれぞれで `leak-scan.sh` を 2 回打つ。`layers/` の層の数を n、`binary-text/` の層の数を m とすると、1 回の実行で 2 ×（3 + n + m）回になる。探し直す対象があれば、`leak-scan.sh` の 1 回につき gitleaks をもう 1 回打つ。同じパスを何度も変えた Pull Request ほど時間が延びる
