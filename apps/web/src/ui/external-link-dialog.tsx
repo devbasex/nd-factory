@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { useI18n } from "../i18n/context.ts";
 import { ConfirmDialog } from "./confirm-dialog.tsx";
 
@@ -9,14 +8,11 @@ export type ExternalLinkDialogProps = { href: string; onClose: () => void };
 
 export function ExternalLinkDialog({ href, onClose }: ExternalLinkDialogProps) {
   const { t } = useI18n();
-  const [blocked, setBlocked] = useState(false);
   const open = () => {
-    const opened = window.open(href, "_blank", "noopener,noreferrer");
-    // 開けなかったときは閉じず、URL を選んで写せる文字として出したままにする
-    if (opened === null) {
-      setBlocked(true);
-      return;
-    }
+    // features に noopener・noreferrer を含めると、タブを開けたときも window.open は null を返す
+    // （https://developer.mozilla.org/en-US/docs/Web/API/Window/open#noopener）。
+    // 戻り値ではポップアップの止めと見分けられないため見ずに閉じる。「開く」は利用者の操作の中で呼ぶので、ふつうは止められない
+    window.open(href, "_blank", "noopener,noreferrer");
     onClose();
   };
   return (
@@ -24,11 +20,6 @@ export function ExternalLinkDialog({ href, onClose }: ExternalLinkDialogProps) {
       <p>
         <code className="nd-url">{href}</code>
       </p>
-      {blocked ? (
-        <p role="alert" className="nd-error">
-          {t("externalLink.blocked")}
-        </p>
-      ) : null}
     </ConfirmDialog>
   );
 }

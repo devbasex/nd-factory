@@ -104,7 +104,8 @@ describe("resolveLink（app-or-https-confirm）", () => {
 
 describe("ExternalLinkDialog", () => {
   it("URL の全体を文字で出し、「開く」で noopener,noreferrer 付きで開く", () => {
-    const open = vi.spyOn(window, "open").mockReturnValue({} as Window);
+    // noopener 付きの window.open は、タブを開けたときも null を返す
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
     const onClose = vi.fn();
     const href = "https://example.com/a?b=1#c";
     const { host } = render(<ExternalLinkDialog href={href} onClose={onClose} />);
@@ -112,7 +113,8 @@ describe("ExternalLinkDialog", () => {
     expect(open).not.toHaveBeenCalled();
     click(buttonNamed(host, "開く"));
     expect(open).toHaveBeenCalledWith(href, "_blank", "noopener,noreferrer");
-    expect(onClose).toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('[role="alert"]')).toBeNull();
   });
   it("「やめる」では開かない", () => {
     const open = vi.spyOn(window, "open").mockReturnValue({} as Window);
@@ -121,15 +123,6 @@ describe("ExternalLinkDialog", () => {
     click(buttonNamed(host, "やめる"));
     expect(open).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalled();
-  });
-  it("新しいタブを開けなければ閉じず、URL を文字として出したままにする", () => {
-    vi.spyOn(window, "open").mockReturnValue(null);
-    const onClose = vi.fn();
-    const { host } = render(<ExternalLinkDialog href="https://example.com/" onClose={onClose} />);
-    click(buttonNamed(host, "開く"));
-    expect(onClose).not.toHaveBeenCalled();
-    expect(host.querySelector('[role="alert"]')).not.toBeNull();
-    expect(host.textContent).toContain("https://example.com/");
   });
 });
 

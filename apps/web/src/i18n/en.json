@@ -1308,7 +1308,6 @@
   "externalLink": {
     "title": "Open an external site",
     "body": "This opens the following URL in a new tab.",
-    "open": "Open",
-    "blocked": "The new tab could not be opened. Copy the URL above and open it yourself"
+    "open": "Open"
   }
 }
