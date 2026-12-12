@@ -75,7 +75,7 @@ export function openLog(dir: string, now: () => number): RuntimeLogger {
     try {
       size = statSync(join(logs, fileName(date, index))).size;
     } catch {
-      size = 0;
+      // まだ無いファイルは 0 バイトから始める
     }
     current = { date, index, size };
   };

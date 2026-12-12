@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { OUTDATED_FILE } from "../src/client.ts";
-import { writeState } from "../src/state.ts";
+import { readState, writeState } from "../src/state.ts";
 import {
   PAUSE_LOG_FILE,
   PAUSE_LOG_LOCK,
@@ -99,6 +99,15 @@ describe("statusCommand", () => {
     expect(text).not.toContain(CONVERSATION);
   });
 
+  it("開発コンテナの、ラッパーの ID の分からない読めない分は「（ID なし）」で出す", async () => {
+    await registered();
+    await runAlive();
+    await writeRuntimeStatus(dir, sampleSnapshot({ sessions: [{ container_id: "c1-aaaaaa", session_id: "", state: "rejected", reason: "outside_volume" }] }));
+    const fake = fakeIo({ home: root });
+    await statusCommand(dir, { json: false }, fake.io);
+    expect(fake.out.join("\n")).toContain("    （ID なし）: 読めない（outside_volume）");
+  });
+
   it("--json は同じ中身を JSON で出す", async () => {
     await registered();
     await runAlive();
@@ -124,6 +133,34 @@ describe("statusCommand", () => {
     const fake = fakeIo({ home: root });
     await statusCommand(dir, { json: false }, fake.io);
     expect(fake.out.join("\n")).toContain("一時停止: 一時停止中（止めた時刻 2026-12-10T02:00:00.000Z）");
+  });
+
+  it("印が無くても再開の時刻の無い記録が残れば「一時停止中」と記録の止めた時刻を出す（run と同じ判定）", async () => {
+    await registered();
+    await updatePauseLog(dir, () => [{ paused_at: Date.parse("2026-12-10T02:00:00Z"), converted: [] }]);
+    const fake = fakeIo({ home: root });
+    await statusCommand(dir, { json: false }, fake.io);
+    expect(fake.out.join("\n")).toContain("一時停止: 一時停止中（止めた時刻 2026-12-10T02:00:00.000Z）");
+  });
+
+  it("一時停止の記録を読めなければ、送るのを止めていることと記録のパスを出す", async () => {
+    await registered();
+    await writeFile(join(dir, PAUSE_LOG_FILE), "{壊れた");
+    const fake = fakeIo({ home: root });
+    expect(await statusCommand(dir, { json: false }, fake.io)).toBe(0);
+    expect(fake.out.join("\n")).toContain(`一時停止の記録を読めないので、送るのを止めています: ${join(dir, PAUSE_LOG_FILE)}`);
+  });
+
+  it("register で「続けない」を選んだ状態では、会話を送らないことと直し方を出す", async () => {
+    await registered();
+    const state = await readState(dir);
+    await writeState(dir, { ...state!, send_declined: true });
+    const fake = fakeIo({ home: root });
+    await statusCommand(dir, { json: false }, fake.io);
+    expect(fake.out.join("\n")).toContain("会話の送信: しない（register で「続けない」を選んでいます");
+    const json = fakeIo({ home: root });
+    await statusCommand(dir, { json: true }, json.io);
+    expect(JSON.parse(json.out.join("\n"))).toMatchObject({ send_declined: true });
   });
 
   it("outdated.json があれば更新の案内と最小の版を、429 の待ちの間は上限の種類と再開の時刻を出す", async () => {

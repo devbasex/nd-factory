@@ -10,7 +10,7 @@ import { startSocketServer, type FakeSocketServer } from "./fixtures/websocket.t
 import { jsonlLine, makeAccount, replaceFile, sampleStatus, writeSessionFile, writeStatusFile } from "./fixtures/sessions.ts";
 import { createCollectorContext } from "../src/collect.ts";
 import { addContainerSession, collectExecs, fakeDocker, makeContainer, type FakeDocker } from "./fixtures/collector.ts";
-import { pauseCommand, readPauseLog, resumeCommand, RUNTIME_STATUS_FILE, statusCommand } from "../src/status.ts";
+import { PAUSE_LOG_FILE, pauseCommand, readPauseLog, resumeCommand, RUNTIME_STATUS_FILE, statusCommand } from "../src/status.ts";
 import { fakeIo, TOKEN } from "./support.ts";
 
 let h: Harness | undefined;
@@ -1167,6 +1167,67 @@ describe("runCommand: 一時停止（pause・resume）", () => {
     expect(h.server.streams.get(key("c1", "w-c1"))!.toString("utf8")).toBe(jsonlLine(1));
     await h.runUntil(() => true);
     expect(await pauseLogGone(h)).toBe(true);
+  });
+
+  it("収集コンテナを使っていた記録があれば、収集コンテナが無くなった回も一時停止の記録を残し、戻った回に開発コンテナの止めていた範囲をマーカーにする", async () => {
+    h = await createHarness();
+    const root = await relayRoot(h);
+    const c1 = await makeContainer(root, "c1", { dockerId: "d1" });
+    const p1 = await addContainerSession(c1, "w-c1", { content: jsonlLine(1) });
+    const fake = fakeDocker(root, { ps: ["d1 running"] });
+    await startWithCollector(h, fake);
+    await h.runUntil(() => h!.server.streams.get(key("c1", "w-c1"))?.length === bytes(jsonlLine(1)));
+    await pause(h);
+    await appendFile(p1, jsonlLine(2));
+    await h.runFor(5_000);
+    fake.collector = "missing";
+    await resume(h);
+    await h.runFor(90_000);
+    expect((await readPauseLog(h.dir)).map((r) => r.converted)).toEqual([["host"]]);
+    fake.collector = "running";
+    await h.runUntil(() => markers(h!).some((m) => m.container_id === "c1"));
+    expect(markers(h).find((m) => m.container_id === "c1")).toMatchObject({ gap_reason: "paused", offset: bytes(jsonlLine(1)), length: bytes(jsonlLine(2)) });
+    expect(h.server.streams.get(key("c1", "w-c1"))!.toString("utf8")).toBe(jsonlLine(1));
+  });
+
+  it("一時停止の記録を読めない間は、送らずに paused: true のハートビートだけを送る", async () => {
+    h = await createHarness();
+    await addSession(h, "w-org", { content: jsonlLine(1) });
+    await writeFile(join(h.dir, PAUSE_LOG_FILE), "{壊れた");
+    h.start();
+    await h.runUntil(() => heartbeatCount(h!) >= 2);
+    expect(chunkCount(h)).toBe(0);
+    expect(h.server.heartbeats.every((b) => b.paused && b.sessions.length === 0)).toBe(true);
+  });
+
+  it("状態の写しの収集コンテナの「最後に変わった時刻」は、状態が変わったときだけ動く", async () => {
+    h = await createHarness();
+    const root = await relayRoot(h);
+    await makeContainer(root, "c1", { dockerId: "d1" });
+    const fake = fakeDocker(root, { ps: ["d1 running"] });
+    await startWithCollector(h, fake);
+    const changedAt = async (): Promise<{ state: string; changed_at: string } | undefined> =>
+      (JSON.parse(await readFile(join(h!.dir, RUNTIME_STATUS_FILE), "utf8")) as { containers: { state: string; changed_at: string }[] }).containers[0];
+    // ハートビート（60 秒ごと）を数えて進める
+    const nextBeats = async (count: number): Promise<void> => {
+      const target = heartbeatCount(h!) + count;
+      await h!.runUntil(() => heartbeatCount(h!) >= target);
+      await h!.runFor(1_000);
+    };
+    await nextBeats(2);
+    const first = await changedAt();
+    expect(first?.state).toBe("running");
+    await nextBeats(1);
+    expect(await changedAt()).toEqual(first);
+    fake.ps = ["d1 exited"];
+    const stoppedFrom = h.clock.now();
+    await nextBeats(1);
+    const stopped = await changedAt();
+    expect(stopped?.state).toBe("stopped");
+    expect(Date.parse(stopped!.changed_at)).toBeGreaterThanOrEqual(stoppedFrom);
+    // ハートビートの last_seen_at（停止を見つけた後は動かない）でなく、状態が変わった時刻を持つ
+    await nextBeats(1);
+    expect(await changedAt()).toEqual(stopped);
   });
 
   it("回ごとに状態の写しを書き、status がそれを読んで出す。写しに token と会話の中身が無い", async () => {

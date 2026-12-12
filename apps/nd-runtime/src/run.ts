@@ -1,4 +1,4 @@
-import { access, readFile, rm } from "node:fs/promises";
+import { access, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   chunkRequest,
@@ -251,8 +251,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** 収集コンテナの状態（ハートビートの `collector`）と、最後の回に読めたか（読めない回は `places` を載せない） */
   let collectorState: "running" | CollectorUnavailable = "not_used";
   let collectedOk = false;
-  /** 置き場ごとの、最後に動いているのを見た時刻（ハートビートの `places` の `last_seen_at`）と最後に送った状態 */
-  const placeSeen = new Map<string, { at: number; state: HeartbeatPlace["state"] }>();
+  /** 置き場ごとの、最後に動いているのを見た時刻（ハートビートの `places` の `last_seen_at`）、最後に送った状態、その状態に変わった時刻 */
+  const placeSeen = new Map<string, { at: number; state: HeartbeatPlace["state"]; changedAt: number }>();
   let lastSweptAtMs: number | null = initial.last_sweep_at ?? null;
   /** 後片付けを最後に試した時刻（メモリ）。失敗した後も 24 時間は打ち直さない */
   let lastSweepTriedAtMs: number | null = null;
@@ -451,7 +451,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       const docker = container.docker_container_id;
       const state: HeartbeatPlace["state"] = docker === undefined ? (previous?.state ?? "running") : (states.get(docker) ?? "removed");
       const seenAt = state === "running" ? at : (previous?.at ?? container.changed_at ?? at);
-      placeSeen.set(container.container_id, { at: seenAt, state });
+      // 初めて見た置き場は、ディレクトリの変更の時刻を変わった時刻にする
+      const changedAt = previous === undefined ? (container.changed_at ?? at) : previous.state === state ? previous.changedAt : at;
+      placeSeen.set(container.container_id, { at: seenAt, state, changedAt });
       return { container_id: container.container_id, container_name: container.container_name, state, last_seen_at: new Date(seenAt).toISOString() };
     });
     lastPlaces = places;
@@ -548,8 +550,10 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const convertPauses = async (): Promise<void> => {
     if (pendingResumes.length === 0) return;
     const containers = collectedOk ? (containerScan?.containers ?? []).map((c) => c.container_id) : [];
-    // 変換を終えたと言える置き場の全体。収集コンテナが動いていない（not_used）ならホストだけ、読めなかった回は決められない
-    const allPlaces = collectedOk ? [HOST_CONTAINER_ID, ...containers] : collectorState === "not_used" ? [HOST_CONTAINER_ID] : null;
+    // 変換を終えたと言える置き場の全体。開発コンテナの会話ログの記録が 1 つも無く収集コンテナも無い（not_used）ならホストだけ。
+    // ほかの読めなかった回は決められないので記録を残す（収集コンテナを消して作り直す間に記録を消すと、止めていた間の会話を後で送ってしまう）
+    const hostOnly = collectorState === "not_used" && records.every((r) => r.container_id === HOST_CONTAINER_ID);
+    const allPlaces = collectedOk ? [HOST_CONTAINER_ID, ...containers] : hostOnly ? [HOST_CONTAINER_ID] : null;
     const convs = allConvs();
     const candidates = [HOST_CONTAINER_ID, ...containers].filter((place) => blockedPlace(place));
     // 大きさの分からない（この回に読めていない）会話ログがある開発コンテナは、次の回に回す
@@ -692,20 +696,16 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
 
   /** 一時停止の印と記録を読み直す。止めたら WebSocket を閉じ、再開したらつなぎ直す */
   const checkPause = async (): Promise<void> => {
-    let records: PauseRecord[];
+    let records: PauseRecord[] | null;
     try {
       records = await readPauseLog(dir);
     } catch {
-      // 読めない記録は、止めている側に倒す
       log("pause_log_unreadable");
-      records = [];
-      pendingResumes = [{ paused_at: 0, converted: [] }];
-      if (!paused) socket.handle?.close();
-      paused = true;
-      return;
+      records = null;
     }
-    const nowPaused = await isPaused(dir, records);
-    pendingResumes = records.filter((r) => r.resumed_at !== undefined);
+    // 読めない記録は、止めている側に倒す（どの置き場も送らない）
+    const nowPaused = records === null || (await isPaused(dir, records));
+    pendingResumes = records === null ? [{ paused_at: 0, converted: [] }] : records.filter((r) => r.resumed_at !== undefined);
     if (nowPaused && !paused) {
       socket.handle?.close();
       socket.handle = null;
@@ -768,7 +768,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         container_id: p.container_id,
         ...(p.container_name === null || p.container_name === undefined ? {} : { container_name: p.container_name }),
         state: p.state,
-        changed_at: p.last_seen_at,
+        changed_at: new Date(placeSeen.get(p.container_id)?.changedAt ?? now()).toISOString(),
       })),
       log_dir: join(dir, LOG_DIR),
       log_error: logger.failed(),
