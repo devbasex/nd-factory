@@ -2,13 +2,16 @@ import { spawn } from "node:child_process";
 import { createPublicKey } from "node:crypto";
 import { access, chmod, constants, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { keyStorage } from "@nd-factory/contracts/rows/local";
 import type { JWK } from "jose";
+import type { z } from "zod";
 import { writeFileAtomic } from "./state.ts";
 
 // 端末キー（P-256）の保管庫。保管庫ごとの違いをこのファイルに閉じ込め、ほかの部分は署名器
 // （バイト列を受けて ES256 の 64 バイトの署名を返す関数）だけを見る。どの保管庫も子プロセスで呼び、ネイティブの addon は使わない
 
-export type KeyStoreKind = "secure_enclave" | "tpm" | "file";
+/** 保管庫の種類。許す値は契約（`keyStorage`）を正とする */
+export type KeyStoreKind = z.infer<typeof keyStorage>;
 export type Signer = (data: Uint8Array) => Promise<Uint8Array>;
 
 /** 状態ディレクトリの中の端末キーのファイル名（保管庫ごと） */

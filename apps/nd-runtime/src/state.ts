@@ -1,5 +1,6 @@
 import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { keyStorage, machineState } from "@nd-factory/contracts/rows/local";
 import { z } from "zod";
 
 // 状態ディレクトリの中の `state.json` と、ロックのファイル。状態ディレクトリは 0700、ファイルは 0600 にする。
@@ -13,9 +14,9 @@ const runtimeStateSchema = z.looseObject({
   machine_id: z.string().optional(),
   token: z.string().optional(),
   /** 最後に受けたマシンの状態。`sendSigned` が応答ごとに書く（`register` の直後は `pending`） */
-  machine_state: z.enum(["pending", "online", "suspended", "deleted"]).optional(),
+  machine_state: machineState.optional(),
   /** 端末キーの保管庫と、公開鍵・フィンガープリント（`init` が書く）。秘密鍵は持たない */
-  key_storage: z.enum(["secure_enclave", "tpm", "file"]).optional(),
+  key_storage: keyStorage.optional(),
   key_jwk: z.record(z.string(), z.unknown()).optional(),
   key_fingerprint: z.string().optional(),
   /** 応答で受けたサーバーの nonce・WebSocket の URL・リクエストの間隔（秒） */
