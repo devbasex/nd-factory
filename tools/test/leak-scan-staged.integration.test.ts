@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ROOT, TIMEOUT, fakeAccount, fakeToken, fakeWord, git, initRepo, makeTree, writeBytes } from "./support/leak-scan.ts";
+import { ROOT, TIMEOUT, fakeAccount, fakeToken, fakeWord, git, initRepo, makeTree, tempDir, writeBytes } from "./support/leak-scan.ts";
 
 // 手元の検査の結合テスト（.githooks/pre-commit と tools/checks/staged-leak-scan.sh。#474）。
 // 一時のリポジトリに起点・本体・漏れの検査の部品と 2 つの規則を写し、core.hooksPath を .githooks にして、実際に git commit を打つ。
@@ -254,4 +254,162 @@ describe("2 つの規則で探し、秘密を使わない（#474 の 9）", () =
     const used = [...job.matchAll(/tools\/checks\/leak-scan\.sh dir (\S+)/g)].map((match) => match[1]);
     expect(used).toEqual(RULE_FILES);
   });
+});
+
+/** `PATH` の中で実行ファイル `name` を持つ最初のディレクトリ */
+function dirHolding(name: string): string {
+  const found = (process.env.PATH ?? "").split(delimiter).find((dir) => dir !== "" && existsSync(join(dir, name)));
+  if (found === undefined) throw new Error(`${name} が PATH に無い`);
+  return found;
+}
+
+/** gitleaks を持つディレクトリを、gitleaks と隣の設定を除いたシンボリックリンクの束に替えた `PATH`（gitleaks だけが見えなくなる） */
+function pathWithoutGitleaks(): string {
+  const holder = dirHolding("gitleaks");
+  const stand = tempDir("path-without-gitleaks-");
+  for (const entry of readdirSync(holder)) {
+    if (entry === "gitleaks" || entry === "gitleaks.default.toml") continue;
+    symlinkSync(join(holder, entry), join(stand, entry));
+  }
+  return (process.env.PATH ?? "").split(delimiter).map((dir) => (dir === holder ? stand : dir)).join(delimiter);
+}
+
+/**
+ * 実際の gitleaks の代わりの実行ファイルを置いたディレクトリを先頭に足した `PATH`。
+ * `script` はシェルの本体で、`REAL` に実際の gitleaks のパスが入る。`neighborConfig` が真なら隣に既定の設定を置く
+ */
+function pathWithFakeGitleaks(script: string, neighborConfig = true): string {
+  const holder = dirHolding("gitleaks");
+  const dir = tempDir("fake-gitleaks-");
+  writeFileSync(join(dir, "gitleaks"), `#!/usr/bin/env bash\nREAL=${JSON.stringify(join(holder, "gitleaks"))}\n${script}\n`);
+  chmodSync(join(dir, "gitleaks"), 0o755);
+  if (neighborConfig) copyFileSync(join(ROOT, "tools", "checks", "gitleaks-default.toml"), join(dir, "gitleaks.default.toml"));
+  return `${dir}${delimiter}${process.env.PATH ?? ""}`;
+}
+
+/** `tomllib` を読み込めない `python3` を先頭に置いた `PATH` */
+function pathWithOldPython(): string {
+  const dir = tempDir("old-python-");
+  writeFileSync(join(dir, "python3"), "#!/usr/bin/env bash\nexit 1\n");
+  chmodSync(join(dir, "python3"), 0o755);
+  return `${dir}${delimiter}${process.env.PATH ?? ""}`;
+}
+
+describe("検査の道具が足りない手元では止まり、足りないものと入れ方を出す（#474 の 5）", () => {
+  it(
+    "gitleaks が PATH に無いと、commit を作らずに止まり、gitleaks の名前と入れ方を出す",
+    () => {
+      const root = hookedRepo();
+      const before = head(root);
+      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      const result = commit(root, { PATH: pathWithoutGitleaks() });
+      expectBlocked(root, before, result);
+      expect(result.output).toContain("gitleaks");
+      expect(result.output).toMatch(/install-gitleaks\.sh|gitleaks_8\.\d+\.\d+_|対応していない/);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "gitleaks の隣に gitleaks.default.toml が無いと止まり、その名前を出す",
+    () => {
+      const root = hookedRepo();
+      const before = head(root);
+      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      const result = commit(root, { PATH: pathWithFakeGitleaks('exec "$REAL" "$@"', false) });
+      expectBlocked(root, before, result);
+      expect(result.output).toContain("gitleaks.default.toml");
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "tomllib を読み込める python3 が無いと止まり、python3 の名前と入れ方を出す",
+    () => {
+      const root = hookedRepo();
+      const before = head(root);
+      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      const result = commit(root, { PATH: pathWithOldPython() });
+      expectBlocked(root, before, result);
+      expect(result.output).toContain("python3");
+      expect(result.output).toContain("3.11");
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "足りないものが 2 つあるときは 2 つとも出す",
+    () => {
+      const root = hookedRepo();
+      const before = head(root);
+      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      const dir = tempDir("old-python-");
+      writeFileSync(join(dir, "python3"), "#!/usr/bin/env bash\nexit 1\n");
+      chmodSync(join(dir, "python3"), 0o755);
+      const result = commit(root, { PATH: `${dir}${delimiter}${pathWithoutGitleaks()}` });
+      expectBlocked(root, before, result);
+      expect(result.output).toContain("gitleaks");
+      expect(result.output).toContain("python3");
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "gitleaks のバージョンが固定と違うと、警告を出して続け、commit は作られる",
+    () => {
+      const root = hookedRepo();
+      const before = head(root);
+      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      const script = 'if [ "$1" = version ]; then echo 9.9.9; exit 0; fi\nexec "$REAL" "$@"';
+      const result = commit(root, { PATH: pathWithFakeGitleaks(script) });
+      expectCommitted(root, before, result);
+      expect(result.output).toContain("9.9.9");
+    },
+    TIMEOUT,
+  );
+});
+
+describe("探し終えられなかったときは止まる（#474 の 6）", () => {
+  it(
+    ".gitleaksignore をステージすると（leak-scan.sh が 2 で終わる）、当たりが無くても止まる",
+    () => {
+      const root = hookedRepo();
+      const before = head(root);
+      stage(root, { ".gitleaksignore": "ignored\n", "src/clean.ts": "export const greeting = \"hello\";\n" });
+      const result = commit(root);
+      expectBlocked(root, before, result);
+      expect(result.output).toContain("終了コード 2");
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "gitleaks が失敗して leak-scan.sh が 1 で終わると、当たりが無くても止まる",
+    () => {
+      const root = hookedRepo();
+      const before = head(root);
+      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      const script = 'if [ "$1" = version ]; then exec "$REAL" "$@"; fi\nexit 3';
+      const result = commit(root, { PATH: pathWithFakeGitleaks(script) });
+      expectBlocked(root, before, result);
+      expect(result.output).toContain("終了コード 1");
+    },
+    TIMEOUT,
+  );
+});
+
+describe("ステージした変更が削除だけなら探さずに通す（#474 の 8）", () => {
+  it(
+    "削除だけの commit は、検査の道具が無くても止まらない",
+    () => {
+      const root = hookedRepo();
+      writeBytes(root, "old.txt", "old\n");
+      git(root, "add", "-A");
+      git(root, "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "old");
+      const before = head(root);
+      git(root, "rm", "-q", "old.txt");
+      expectCommitted(root, before, commit(root, { PATH: pathWithoutGitleaks() }));
+    },
+    TIMEOUT,
+  );
 });

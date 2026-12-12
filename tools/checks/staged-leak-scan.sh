@@ -5,6 +5,7 @@
 # Pull Request の leak-check と同じ 2 つの規則で leak-scan.sh dir に探させる。
 # 規則のファイルも index の内容を使う（ステージした規則の変更が効く）。秘密 LEAK_CHECK_PATTERN は読まず、渡さない。
 # leak-scan.sh の行は加工せずに標準エラーへ出す（--paths を渡しても、当たった値と行の残りは出ない）。
+# 検査の道具（gitleaks・隣の gitleaks.default.toml・tomllib を読める python3）が足りなければ、入れ方を出して止める。
 # 終了コード: 0 当たり無し（commit を続ける）、1 当たりがある・探し終えられない・ステージした内容を読めない（commit を止める）
 set -uo pipefail
 
@@ -14,6 +15,8 @@ RULE_FILES=(tools/checks/gitleaks-default.toml .gitleaks.toml)
 # leak-scan.sh の場所は本体のファイルの場所から決める（git が渡した GIT_DIR で別の作業ツリーを指さないため）
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 LEAK_SCAN="$SCRIPT_DIR/leak-scan.sh"
+
+INSTALL_SCRIPT="$SCRIPT_DIR/install-gitleaks.sh"
 
 # ステージした対象（同じ添字が 1 つのファイル。blob とパスの組）。bash 3.2 で動かすため連想配列と mapfile を使わない
 T_SHA=()
@@ -36,6 +39,79 @@ list_targets() {
     T_PATH+=("$path")
   done <"$raw"
   rm -f "$raw"
+  return 0
+}
+
+# install-gitleaks.sh の GITLEAKS_VERSION の行から固定のバージョンを出す（読めなければ空）。固定の値を持つのはそのスクリプトだけ
+pinned_version() {
+  sed -n 's/^GITLEAKS_VERSION=\([0-9][0-9.]*\)$/\1/p' "$INSTALL_SCRIPT" 2>/dev/null | head -n 1
+}
+
+# gitleaks の入れ方の案内を、手元の OS と CPU に合わせて 1 行で出す。引数: uname -s、uname -m、固定のバージョン（空でもよい）
+gitleaks_hint() {
+  local os="$1" arch="$2" version="${3:-}" asset=""
+  [[ -z "$version" ]] && version="<バージョン。tools/checks/install-gitleaks.sh の GITLEAKS_VERSION を見る>"
+  case "$os/$arch" in
+    Linux/x86_64 | Linux/amd64)
+      echo "  gitleaks の入れ方: tools/checks/install-gitleaks.sh <置く先> を打ち、置く先を PATH に足す" >&2
+      return 0
+      ;;
+    Darwin/arm64) asset="darwin_arm64" ;;
+    Darwin/x86_64) asset="darwin_x64" ;;
+    Linux/aarch64 | Linux/arm64) asset="linux_arm64" ;;
+    *)
+      echo "  gitleaks の入れ方: 手元の検査はこの OS と CPU（$os $arch）に対応していない。WSL2 か Linux か macOS で commit する" >&2
+      return 0
+      ;;
+  esac
+  echo "  gitleaks の入れ方: GitHub の gitleaks のリリース v${version} から gitleaks_${version}_${asset}.tar.gz と gitleaks_${version}_checksums.txt を取り、チェックサムを照合してから gitleaks を取り出す。同じタグの config/gitleaks.toml を gitleaks.default.toml の名前で同じディレクトリに置き、そのディレクトリを PATH に足す" >&2
+}
+
+# python3 の入れ方の案内を出す。引数: uname -s
+python_hint() {
+  if [[ "$1" == Darwin ]]; then
+    echo "  python3 の入れ方: Homebrew か python.org の配布で 3.11 以上を入れ、python3 の名前で起動できるようにする" >&2
+  else
+    echo "  python3 の入れ方: 配布のパッケージか pyenv で 3.11 以上を入れ、python3 の名前で起動できるようにする" >&2
+  fi
+}
+
+# 検査の道具がそろっているかを調べる。足りないものをすべて入れ方とともに出し終えてから 1 を返す
+check_tools() {
+  local missing=0 gitleaks_path os arch
+  os="$(uname -s)"
+  arch="$(uname -m)"
+  gitleaks_path="$(command -v gitleaks 2>/dev/null)" || gitleaks_path=""
+  if [[ -z "$gitleaks_path" ]]; then
+    echo "staged-leak-scan: gitleaks が PATH に無い" >&2
+    gitleaks_hint "$os" "$arch" "$(pinned_version)"
+    missing=1
+  elif [[ ! -f "$(dirname "$gitleaks_path")/gitleaks.default.toml" ]]; then
+    echo "staged-leak-scan: gitleaks の隣（$(dirname "$gitleaks_path")）に gitleaks.default.toml が無い" >&2
+    gitleaks_hint "$os" "$arch" "$(pinned_version)"
+    missing=1
+  fi
+  if ! python3 -I -c 'import tomllib' >/dev/null 2>&1; then
+    echo "staged-leak-scan: tomllib を読み込める python3（3.11 以上）が無い" >&2
+    python_hint "$os"
+    missing=1
+  fi
+  if ((missing != 0)); then
+    echo "staged-leak-scan: 検査の道具が足りないので commit を止めた。上の案内で入れてから commit し直す" >&2
+    return 1
+  fi
+  return 0
+}
+
+# gitleaks のバージョンが固定と違えば警告を 1 行出す（止めない）。引数: 固定のバージョン（空なら比べない）
+warn_version() {
+  local pinned="$1" actual
+  [[ -z "$pinned" ]] && return 0
+  actual="$(gitleaks version 2>/dev/null | head -n 1)" || actual=""
+  actual="${actual#v}"
+  if [[ -n "$actual" && "$actual" != "$pinned" ]]; then
+    echo "staged-leak-scan: gitleaks $actual は固定のバージョン $pinned と違う。当たり方が Pull Request の検査とずれることがある" >&2
+  fi
   return 0
 }
 
@@ -103,6 +179,8 @@ main() {
   fi
   # 探す対象が無い（削除だけ）ときは通す
   ((${#T_PATH[@]} == 0)) && return 0
+  check_tools || return 1
+  warn_version "$(pinned_version)"
 
   trap cleanup EXIT
   trap 'exit 1' INT TERM
