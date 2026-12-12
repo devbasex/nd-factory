@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -131,6 +131,48 @@ describe("readHooksState", () => {
     answers["rev-parse --git-path hooks"] = ok(`${join(tempDir("none-"), "missing")}\n`);
     const { git } = fakeGit(answers);
     expect(readHooksState("/x", git)).toEqual({ kind: "unset", existingHooks: [] });
+  });
+
+  it("フックのパスがファイルのとき（ENOTDIR）は空の一覧", () => {
+    const dir = tempDir("notdir-");
+    writeFileSync(join(dir, "hooks"), "");
+    const answers = hooksDirAnswers([]);
+    answers["rev-parse --git-path hooks"] = ok(`${join(dir, "hooks")}\n`);
+    const { git } = fakeGit(answers);
+    expect(readHooksState("/x", git)).toEqual({ kind: "unset", existingHooks: [] });
+  });
+
+  it("フックのパスの途中がファイルのとき（ENOTDIR）は空の一覧", () => {
+    const dir = tempDir("notdir-parent-");
+    writeFileSync(join(dir, "file"), "");
+    const answers = hooksDirAnswers([]);
+    answers["rev-parse --git-path hooks"] = ok(`${join(dir, "file", "hooks")}\n`);
+    const { git } = fakeGit(answers);
+    expect(readHooksState("/x", git)).toEqual({ kind: "unset", existingHooks: [] });
+  });
+
+  it("ENOENT と ENOTDIR のほかのエラー（ELOOP）は投げ直す", () => {
+    const dir = tempDir("loop-");
+    const loop = join(dir, "hooks");
+    symlinkSync(loop, loop);
+    const answers = hooksDirAnswers([]);
+    answers["rev-parse --git-path hooks"] = ok(`${loop}\n`);
+    const { git } = fakeGit(answers);
+    expect(() => readHooksState("/x", git)).toThrow(expect.objectContaining({ code: "ELOOP" }));
+  });
+
+  it("投げ直したエラーは mainHooksPath が捕まえ、設定できなかった行を出して 0 を返す", () => {
+    const dir = tempDir("loop-main-");
+    const loop = join(dir, "hooks");
+    symlinkSync(loop, loop);
+    const answers = hooksDirAnswers([]);
+    answers["rev-parse --git-path hooks"] = ok(`${loop}\n`);
+    const { git, calls } = fakeGit(answers);
+    const out: string[] = [];
+    expect(mainHooksPath("/x", git, (line) => out.push(line))).toBe(0);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatch(/^hooks-path: 手元の検査を設定できなかった（.*ELOOP.*）$/);
+    expect(calls).not.toContainEqual(["config", "--local", "core.hooksPath", ".githooks"]);
   });
 });
 
