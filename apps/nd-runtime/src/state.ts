@@ -6,7 +6,32 @@ import { z } from "zod";
 // 状態ディレクトリの中の `state.json` と、ロックのファイル。状態ディレクトリは 0700、ファイルは 0600 にする。
 // 項目はあとのコマンド（init・register・run）が足すので、知らない項目を読み書きで落とさない（looseObject）
 
+/** 会話ログ（コンテナの ID・ラッパーの ID・実パスの組）ごとの送信の記録（設計書の決定 12・23。`run` が書く） */
+const transcriptRecordSchema = z.looseObject({
+  container_id: z.string(),
+  /** 会話ログの実パス */
+  path: z.string(),
+  /** ラッパーの ID */
+  session_id: z.string(),
+  /** 会話ログの ID（実パスの SHA-256 の先頭 16 字と世代。`continuesFrom` で引き継いだときは前の値） */
+  file_id: z.string(),
+  generation: z.number().int().min(0),
+  dev: z.number(),
+  ino: z.number(),
+  sent_offset: z.number().int().min(0),
+  /** 送信済みのオフセットの直前の 4 KB の要約値（「欠落範囲」のマーカーの `prev_tail_sha256` に使う） */
+  tail_sha256: z.string(),
+  last_sent_at: z.number(),
+});
+export type TranscriptRecord = z.infer<typeof transcriptRecordSchema>;
+
+/** 手元の会話（コンテナの ID とラッパーの ID の組）ごとに最後に送った status のファイルの SHA-256 */
+const statusRecordSchema = z.looseObject({ container_id: z.string(), session_id: z.string(), sha256: z.string() });
+export type StatusRecord = z.infer<typeof statusRecordSchema>;
+
 const runtimeStateSchema = z.looseObject({
+  transcripts: z.array(transcriptRecordSchema).optional(),
+  status_sent: z.array(statusRecordSchema).optional(),
   /** `install --config-dir` が足した設定のディレクトリの実パス */
   extra_config_dirs: z.array(z.string()).default([]),
   /** 接続先（API の origin。`register --api` の値） */
@@ -67,6 +92,15 @@ export async function readState(dir: string): Promise<RuntimeState | null> {
 export async function writeState(dir: string, state: RuntimeState): Promise<void> {
   await mkdir(dir, { recursive: true, mode: 0o700 });
   await writeFileAtomic(join(dir, STATE_FILE), JSON.stringify(state, null, 2) + "\n", 0o600);
+}
+
+/** `state.json` を読み、`mutate` で直して書く。状態が無ければ何もしない。送っている間に別のコマンドが書いた値を落とさないための読み直し */
+export async function updateState(dir: string, mutate: (state: RuntimeState) => RuntimeState): Promise<RuntimeState | null> {
+  const current = await readState(dir);
+  if (current === null) return null;
+  const next = mutate(current);
+  await writeState(dir, next);
+  return next;
 }
 
 let tmpCounter = 0;

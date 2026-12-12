@@ -26,7 +26,8 @@ const RETRY_AFTER_MAX_SECONDS = 86_400;
 /** リクエストの間隔の下限（秒）。2 秒より短い値と読めない値は 2 秒として扱う */
 const MIN_INTERVAL_SECONDS = 2;
 const REQUEST_SPACING_MS = 2_000;
-const SEND_WINDOW_MS = 600_000;
+/** 直近に送った本数を数える窓（ミリ秒） */
+export const SEND_WINDOW_MS = 600_000;
 const NONCE_RETRY_LIMIT = 3;
 const PROOF_RETRY_LIMIT = 3;
 
@@ -81,37 +82,15 @@ export async function sendSigned(route: MachineRoute, body: unknown, ctx: Client
       return { kind: "stopped", exitCode: 1, status: 0, reason: "not_registered" };
     }
     const url = `${state.api}/v1/machine/${route}`;
-    const requestNonce = randomNonce();
     const sentAt = now();
-    // 送る時刻を先にファイルへ書く（再起動の後も直近 600 秒の本数を引き継ぐため）
-    await recordSend(ctx.dir, sentAt);
-    const proof = await createDpopProof(
-      {
-        jwk: state.key_jwk as JWK,
-        htm: "POST",
-        htu: url,
-        iat: Math.floor(sentAt / 1000),
-        jti: newIdempotencyKey(systemClock),
-        accessToken: state.token,
-        body: bytes,
-        requestNonce,
-        nonce: nonceOverride ?? state.server_nonce,
-      },
-      ctx.signer,
-    );
+    const signed = await signedHeaders(ctx, state, { method: "POST", url, body: bytes, sentAt, ...(nonceOverride === undefined ? {} : { nonce: nonceOverride }) });
 
     let response: Response;
     try {
       response = await doFetch(url, {
         method: "POST",
         redirect: "manual",
-        headers: {
-          authorization: `Bearer ${state.token}`,
-          dpop: proof,
-          [REQUEST_NONCE_HEADER]: requestNonce,
-          [RUNTIME_VERSION_HEADER]: ctx.version,
-          "content-type": "application/json",
-        },
+        headers: { ...signed, "content-type": "application/json" },
         body: bytes as Uint8Array<ArrayBuffer>,
       });
     } catch {
@@ -173,6 +152,40 @@ export async function sendSigned(route: MachineRoute, body: unknown, ctx: Client
   }
 }
 
+/**
+ * 要求のヘッダ（Bearer の token・DPoP の proof・要求の nonce・`ND-Runtime-Version`）を作る。送る時刻を先にファイルへ書く
+ * （再起動の後も直近 600 秒の本数を引き継ぐため）。HTTP の要求と WebSocket の `$connect`（`GET`・本文は空）が使う
+ */
+export async function signedHeaders(
+  ctx: ClientContext,
+  state: RuntimeState,
+  args: { method: "GET" | "POST"; url: string; body: Uint8Array; sentAt: number; nonce?: string },
+): Promise<Record<string, string>> {
+  if (state.token === undefined || state.key_jwk === undefined) throw new Error("登録を終えていません");
+  const requestNonce = randomNonce();
+  await recordSend(ctx.dir, args.sentAt);
+  const proof = await createDpopProof(
+    {
+      jwk: state.key_jwk as JWK,
+      htm: args.method,
+      htu: args.url,
+      iat: Math.floor(args.sentAt / 1000),
+      jti: newIdempotencyKey(systemClock),
+      accessToken: state.token,
+      body: args.body,
+      requestNonce,
+      nonce: args.nonce ?? state.server_nonce,
+    },
+    ctx.signer,
+  );
+  return {
+    authorization: `Bearer ${state.token}`,
+    dpop: proof,
+    [REQUEST_NONCE_HEADER]: requestNonce,
+    [RUNTIME_VERSION_HEADER]: ctx.version,
+  };
+}
+
 /** 応答の nonce・token・間隔・WebSocket の URL を状態へ書く。2xx の後だけ呼ぶ */
 async function commitSuccess(dir: string, before: RuntimeState, response: Response, json: unknown): Promise<void> {
   // 送っている間に別のコマンドが書いた値を落とさないよう、書く直前に読み直す
@@ -189,17 +202,26 @@ async function commitSuccess(dir: string, before: RuntimeState, response: Respon
   await writeState(dir, next);
 }
 
-/** 送った時刻を直近 600 秒の分だけ残して追記する（`send-at`。1 行 1 時刻） */
-async function recordSend(dir: string, atMs: number): Promise<void> {
-  let kept: number[] = [];
+/**
+ * 直近に送った時刻の並び（`send-at`。1 行 1 時刻、古い順）。ファイルが無いときは null。
+ * 空のファイルは「まだ送っていない」（`register` が登録のコマンドで作る）。読めないほど壊れた行は捨てる
+ */
+export async function readSendTimes(dir: string): Promise<number[] | null> {
   try {
-    kept = (await readFile(join(dir, SEND_AT_FILE), "utf8"))
+    return (await readFile(join(dir, SEND_AT_FILE), "utf8"))
       .split("\n")
+      .filter((line) => line.trim() !== "")
       .map(Number)
-      .filter((value) => Number.isFinite(value) && value > atMs - SEND_WINDOW_MS);
+      .filter((value) => Number.isFinite(value));
   } catch (error) {
-    if (!isErrno(error, "ENOENT")) throw error;
+    if (isErrno(error, "ENOENT")) return null;
+    throw error;
   }
+}
+
+/** 送った時刻を直近 600 秒の分だけ残して追記する（`send-at`）。WebSocket の `$connect` もこの列に入れる */
+async function recordSend(dir: string, atMs: number): Promise<void> {
+  const kept = ((await readSendTimes(dir)) ?? []).filter((value) => value > atMs - SEND_WINDOW_MS);
   kept.push(atMs);
   await writeFileAtomic(join(dir, SEND_AT_FILE), kept.join("\n") + "\n", 0o600);
 }
