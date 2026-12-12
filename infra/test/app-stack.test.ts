@@ -1,6 +1,10 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { createHash } from "node:crypto";
 import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
-import type { Settings } from "@nd-factory/contracts/settings";
-import { App, type CfnElement } from "aws-cdk-lib";
+import { ND_RUNTIME_MIN_VERSION } from "@nd-factory/contracts/machine-endpoint";
+import { localValues, type Settings } from "@nd-factory/contracts/settings";
+import type { CfnElement } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
 import { AppStack } from "../lib/app-stack.ts";
@@ -15,6 +19,8 @@ import {
   nameViolations,
   resources,
   stackRuleViolations,
+  newApp,
+  tempNdRuntimeBundle,
   tempWebDist,
   untaggedResources,
   withClientId,
@@ -26,8 +32,8 @@ const LOGIN_DOMAIN = "acme-test-login";
 type Built = { stack: AppStack; template: Template; missing: unknown[] };
 
 function build(s: Settings): Built {
-  const app = new App();
-  const stack = new AppStack(app, "acme-test-app", { env: TEST_ENV, settings: s, webDistPath: tempWebDist() });
+  const app = newApp();
+  const stack = new AppStack(app, "acme-test-app", { env: TEST_ENV, settings: s, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle() });
   const template = Template.fromStack(stack);
   // 合成が求めた context の値（lookup）。1 つでもあれば CLI が cdk.context.json を作る
   const missing = app.synth().manifest.missing ?? [];
@@ -137,9 +143,9 @@ describe("AppStack（client_id なし）", () => {
     expect(resource.UpdateReplacePolicy).toBe("Retain");
   });
 
-  it("DynamoDB の表は accounts と db-users の 2 つで、accounts の構成の ID は UsersTable のまま", () => {
+  it("DynamoDB の表は accounts と db-audit と db-users と db-local の 4 つで、accounts の構成の ID は UsersTable のまま", () => {
     const tables = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::DynamoDB::GlobalTable");
-    expect(tables.map((r) => r.Properties?.TableName).sort()).toEqual(["acme-test-accounts", "acme-test-db-users"]);
+    expect(tables.map((r) => r.Properties?.TableName).sort()).toEqual(["acme-test-accounts", "acme-test-db-audit", "acme-test-db-local", "acme-test-db-users"]);
     expect(tableNamed(built.template, "acme-test-accounts").id.startsWith("UsersTable")).toBe(true);
   });
 
@@ -180,7 +186,8 @@ describe("AppStack（client_id なし）", () => {
     expect(cfg.authority).toBe(`https://${LOGIN_DOMAIN}.auth.us-west-2.amazoncognito.com`);
     expect(JSON.stringify(cfg.api_url)).toContain("ApiEndpoint");
     expect(JSON.stringify(cfg.client_id)).toContain("Ref");
-    const deploy = onlyResource(built.template, "Custom::CDKBucketDeployment");
+    // 画面の配信の置き換え（SourceMarkers に config.json を持つもの）。nd ランタイムの配布物の置き換えは別に 1 つある
+    const deploy = soleResource(built.template, "WebDeployment", (r) => r.Type === "Custom::CDKBucketDeployment" && r.Properties?.SourceMarkers !== undefined);
     expect(deploy.props.SourceMarkers).toBeDefined();
     expect(deploy.props.DistributionPaths).toEqual(["/*"]);
     // 開いたままのページが前の版のチャンクを取れるように、旧いファイルを消さない（#12 の決定 2）
@@ -188,7 +195,7 @@ describe("AppStack（client_id なし）", () => {
   });
 
   it("経路は PUT /v1/users の 1 本で、JWT の認可が付く", () => {
-    const route = onlyResource(built.template, "AWS::ApiGatewayV2::Route");
+    const route = soleResource(built.template, "PUT /v1/users", (r) => r.Type === "AWS::ApiGatewayV2::Route" && r.Properties?.RouteKey === "PUT /v1/users");
     expect(route.props.RouteKey).toBe("PUT /v1/users");
     expect(route.props.AuthorizationType).toBe("JWT");
     const auth = onlyResource(built.template, "AWS::ApiGatewayV2::Authorizer");
@@ -201,7 +208,7 @@ describe("AppStack（client_id なし）", () => {
   });
 
   it("CORS は配信の頁の元だけ", () => {
-    const api = onlyResource(built.template, "AWS::ApiGatewayV2::Api");
+    const api = soleResource(built.template, "HTTP API", (r) => r.Type === "AWS::ApiGatewayV2::Api" && r.Properties?.ProtocolType === "HTTP");
     const cors = api.props.CorsConfiguration as { AllowOrigins: unknown[]; AllowMethods: string[]; ExposeHeaders: string[] };
     expect(cors.AllowOrigins).toHaveLength(1);
     expect(JSON.stringify(cors.AllowOrigins)).toContain("DomainName");
@@ -407,5 +414,193 @@ describe("AppStack の秘密の器", () => {
       });
       expect(new Set(seen).size, name).toBe(1);
     }
+  });
+});
+
+// 手元のマシンと手元の会話（#399 の Task 15）
+type Variables = Record<string, unknown>;
+
+function functionNamed(template: Template, name: string): FoundResource {
+  return soleResource(template, name, (r) => r.Type === "AWS::Lambda::Function" && r.Properties?.FunctionName === name);
+}
+
+function variablesOf(fn: FoundResource): Variables {
+  return ((fn.props["Environment"] as { Variables: Variables }).Variables) ?? {};
+}
+
+// 関数のロールに付く IAM の方針の文のうち、Action に action を含むもの
+function statementsFor(template: Template, fn: FoundResource, action: string): Record<string, unknown>[] {
+  const role = (fn.props["Role"] as { "Fn::GetAtt": [string, string] })["Fn::GetAtt"][0];
+  const out: Record<string, unknown>[] = [];
+  for (const r of Object.values(resources(template))) {
+    if (r.Type !== "AWS::IAM::Policy") continue;
+    const roles = (r.Properties?.["Roles"] ?? []) as { Ref?: string }[];
+    if (!roles.some((x) => x.Ref === role)) continue;
+    const doc = r.Properties?.["PolicyDocument"] as { Statement: { Action: string | string[] }[] };
+    for (const st of doc.Statement) {
+      if ([st.Action].flat().includes(action)) out.push(st as unknown as Record<string, unknown>);
+    }
+  }
+  return out;
+}
+
+function buildLocal(s: Settings = BASE_SETTINGS, bundle: string = tempNdRuntimeBundle()): Built {
+  const stack = new AppStack(newApp(), "acme-test-app", { env: TEST_ENV, settings: s, webDistPath: tempWebDist(), ndRuntimeBundlePath: bundle });
+  return { stack, template: Template.fromStack(stack), missing: [] };
+}
+
+describe("AppStack の手元のマシンと手元の会話の資源", () => {
+  const built = buildLocal();
+
+  it("表 local は TTL と索引 purge-pending を持ち、専用のカスタマーマネージドキーで暗号化し、残る", () => {
+    const { id, resource } = tableNamed(built.template, "acme-test-db-local");
+    expect(id.startsWith("DbLocal")).toBe(true);
+    expect(resource.DeletionPolicy).toBe("Retain");
+    const props = resource.Properties as Record<string, unknown>;
+    expect(props["TimeToLiveSpecification"]).toEqual({ AttributeName: "expire_at", Enabled: true });
+    const indexes = props["GlobalSecondaryIndexes"] as { IndexName: string }[];
+    expect(indexes.map((i) => i.IndexName)).toEqual(["purge-pending"]);
+    const replica = (props["Replicas"] as { SSESpecification?: { KMSMasterKeyId: unknown } }[])[0]!;
+    expect(JSON.stringify(replica.SSESpecification?.KMSMasterKeyId)).toContain("LocalKey");
+    expect(props["SSESpecification"]).toEqual({ SSEEnabled: true, SSEType: "KMS" });
+  });
+
+  it("キーは自動の入れ替えを有効にし、スタックを消しても残る。ほかの表は暗号化のキーを持たない", () => {
+    const key = soleResource(built.template, "LocalKey", (r) => r.Type === "AWS::KMS::Key" && JSON.stringify(r.Properties).includes("手元のマシン"));
+    expect(key.props["EnableKeyRotation"]).toBe(true);
+    const r = Object.values(resources(built.template)).find((x) => x.Type === "AWS::KMS::Key" && JSON.stringify(x.Properties).includes("手元のマシン"))!;
+    expect(r.DeletionPolicy).toBe("Retain");
+    expect(r.UpdateReplacePolicy).toBe("Retain");
+    const users = tableNamed(built.template, "acme-test-db-users").resource.Properties as Record<string, unknown>;
+    expect(JSON.stringify(users["Replicas"])).not.toContain("KMSMasterKeyId");
+  });
+
+  it("API の関数と WebSocket の関数は、照合と同じトランザクションで書く操作の記録の行を、表 audit へ追加できる（定期ジョブの関数は記録を書かない）", () => {
+    const { id } = tableNamed(built.template, "acme-test-db-audit");
+    expect(id.startsWith("DbAudit")).toBe(true);
+    for (const name of ["acme-test-machine-api", "acme-test-machine-socket"]) {
+      const puts = statementsFor(built.template, functionNamed(built.template, name), "dynamodb:PutItem");
+      expect(puts.some((st) => JSON.stringify(st["Resource"]).includes(id)), name).toBe(true);
+    }
+    const purge = statementsFor(built.template, functionNamed(built.template, "acme-test-local-purge"), "dynamodb:PutItem");
+    expect(purge.some((st) => JSON.stringify(st["Resource"]).includes(id))).toBe(false);
+  });
+
+  it("本文の S3 の保存先を作らない（置き場は画面の配信のものだけ）", () => {
+    built.template.resourceCountIs("AWS::S3::Bucket", 1);
+  });
+
+  it("WebSocket API は $connect と $default を machine-socket-fn の関数へつなぎ、認可を付けない", () => {
+    const api = soleResource(built.template, "WebSocket API", (r) => r.Type === "AWS::ApiGatewayV2::Api" && r.Properties?.ProtocolType === "WEBSOCKET");
+    expect(api.props["Name"]).toBe("acme-test-machine-socket");
+    const routes = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::ApiGatewayV2::Route" && String(r.Properties?.["RouteKey"]).startsWith("$"));
+    expect(routes.map((r) => r.Properties?.["RouteKey"]).sort()).toEqual(["$connect", "$default"]);
+    for (const route of routes) expect(route.Properties?.["AuthorizationType"]).toBe("NONE");
+    const stage = Object.values(resources(built.template)).find((r) => r.Type === "AWS::ApiGatewayV2::Stage" && r.Properties?.["StageName"] === "acme-test-ws");
+    expect(stage?.Properties?.["AutoDeploy"]).toBe(true);
+  });
+
+  it("エンドポイント machine の経路は JWT の認可を持たない（user の経路は持つ）", () => {
+    const routes = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::ApiGatewayV2::Route");
+    const machine = routes.filter((r) => String(r.Properties?.["RouteKey"]).startsWith("POST /v1/machine/"));
+    expect(machine.length).toBeGreaterThan(0);
+    for (const route of machine) {
+      expect(route.Properties?.["AuthorizationType"]).toBe("NONE");
+      expect(route.Properties?.["AuthorizerId"]).toBeUndefined();
+    }
+    const users = routes.find((r) => r.Properties?.["RouteKey"] === "PUT /v1/users");
+    expect(users?.Properties?.["AuthorizationType"]).toBe("JWT");
+  });
+
+  it("API の関数は接続を管理する権限と、表・WebSocket・配布物の環境変数を持つ", () => {
+    const fn = functionNamed(built.template, "acme-test-machine-api");
+    const variables = variablesOf(fn);
+    expect(Object.keys(variables)).toEqual(
+      expect.arrayContaining(["LOCAL_TABLE", "MACHINE_SOCKET_URL", "MACHINE_SOCKET_ENDPOINT", "ND_RUNTIME_DOWNLOAD_URL", "ND_RUNTIME_SHA256", "API_URL"]),
+    );
+    expect(variables["LOCAL_TABLE"]).toBe("acme-test-db-local");
+    const manage = statementsFor(built.template, fn, "execute-api:ManageConnections");
+    expect(manage).toHaveLength(1);
+    expect(JSON.stringify(manage[0]!["Resource"])).toContain("MachineSocketApi");
+  });
+
+  it("WebSocket の関数は表 local を読み書きでき、表の名前の環境変数を持つ（URL は循環を避けて持たない）", () => {
+    const fn = functionNamed(built.template, "acme-test-machine-socket");
+    const variables = variablesOf(fn);
+    expect(variables["LOCAL_TABLE"]).toBe("acme-test-db-local");
+    expect(variables["MACHINE_SOCKET_URL"]).toBeUndefined();
+    expect(statementsFor(built.template, fn, "dynamodb:PutItem").length).toBeGreaterThan(0);
+    expect(statementsFor(built.template, fn, "kms:Decrypt").length).toBeGreaterThan(0);
+  });
+
+  it("配布物は /downloads/ に、名前へ SHA-256 の先頭 12 字を入れて置き、URL と値を API の関数へ渡す", () => {
+    const content = "export const main = () => 7;\n";
+    const sha = createHash("sha256").update(content).digest("hex");
+    const withBundle = buildLocal(BASE_SETTINGS, tempNdRuntimeBundle(content));
+    const variables = variablesOf(functionNamed(withBundle.template, "acme-test-machine-api"));
+    expect(variables["ND_RUNTIME_SHA256"]).toBe(sha);
+    expect(JSON.stringify(variables["ND_RUNTIME_DOWNLOAD_URL"])).toContain(`/downloads/nd-runtime-${sha.slice(0, 12)}.mjs`);
+    // 置く名前は、アセットのディレクトリの中の相対パスに現れる（テンプレートにはアセットの ID だけが入る）
+    const app = newApp();
+    new AppStack(app, "acme-test-app", { env: TEST_ENV, settings: BASE_SETTINGS, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle(content) });
+    const out = app.synth().directory;
+    const file = join(out, readdirSync(out).find((d) => d.startsWith("asset.") && existsSync(join(out, d, "downloads")))!, "downloads", `nd-runtime-${sha.slice(0, 12)}.mjs`);
+    expect(readFileSync(file, "utf8")).toBe(content);
+    const deployments = Object.values(resources(withBundle.template)).filter((r) => r.Type === "Custom::CDKBucketDeployment");
+    expect(deployments).toHaveLength(2);
+    // 古い版のファイルを消さない
+    expect(deployments.every((d) => d.Properties?.["Prune"] === false)).toBe(true);
+  });
+
+  it("束ねた nd ランタイムが無いと合成で投げる", () => {
+    expect(() => buildLocal(BASE_SETTINGS, "/nonexistent-dir/nd-runtime.mjs")).toThrow(/npm run build:web/);
+  });
+
+  it("名前・タグ・費用・スタックの決まりを守る", () => {
+    expect(nameViolations(built.template, BASE_SETTINGS)).toEqual([]);
+    expect(untaggedResources(built.stack, BASE_SETTINGS)).toEqual([]);
+    expect(hourlyCostResources(built.template)).toEqual([]);
+    expect(stackRuleViolations(built.template)).toEqual([]);
+  });
+});
+
+describe("AppStack の量の上限と最小の版", () => {
+  const FIELDS = ["LOCAL_MAX_STORED_BYTES", "LOCAL_MAX_REQUESTS_PER_MINUTE", "LOCAL_MAX_MACHINES_PER_USER", "ND_RUNTIME_MIN_VERSION"] as const;
+
+  it("設置の設定に local が無ければ、API の関数と WebSocket の関数の環境変数が既定の値になる", () => {
+    const built = buildLocal();
+    for (const name of ["acme-test-machine-api", "acme-test-machine-socket"]) {
+      const variables = variablesOf(functionNamed(built.template, name));
+      expect(variables["LOCAL_MAX_STORED_BYTES"], name).toBe(String(localValues(BASE_SETTINGS).maxStoredBytes));
+      expect(variables["LOCAL_MAX_REQUESTS_PER_MINUTE"], name).toBe(String(localValues(BASE_SETTINGS).maxRequestsPerMinute));
+      expect(variables["LOCAL_MAX_MACHINES_PER_USER"], name).toBe(String(localValues(BASE_SETTINGS).maxMachinesPerUser));
+      expect(variables["ND_RUNTIME_MIN_VERSION"], name).toBe(ND_RUNTIME_MIN_VERSION);
+    }
+  });
+
+  it.each([
+    { max_stored_mb_per_machine: 1, max_requests_per_minute: 30, max_machines_per_user: 1 },
+    { max_stored_mb_per_machine: 102_400, max_requests_per_minute: 6_000, max_machines_per_user: 100, min_runtime_version: "9.9.9" },
+  ])("local の値（%j）を 2 つの関数の環境変数へ入れる", (local) => {
+    const settings: Settings = { ...BASE_SETTINGS, local };
+    const expected = localValues(settings);
+    const built = buildLocal(settings);
+    for (const name of ["acme-test-machine-api", "acme-test-machine-socket"]) {
+      const variables = variablesOf(functionNamed(built.template, name));
+      expect(FIELDS.map((f) => variables[f]), name).toEqual([
+        String(expected.maxStoredBytes),
+        String(expected.maxRequestsPerMinute),
+        String(expected.maxMachinesPerUser),
+        expected.minRuntimeVersion,
+      ]);
+    }
+  });
+
+  it("束ねた nd ランタイムの版は、サーバーが受ける最小の版以上である", () => {
+    const pkg = JSON.parse(readFileSync(new URL("../../apps/nd-runtime/package.json", import.meta.url), "utf8")) as { version: string };
+    const parse = (v: string): number[] => v.split(".").map(Number);
+    const [a, b] = [parse(pkg.version), parse(ND_RUNTIME_MIN_VERSION)];
+    const cmp = a.reduce((acc, x, i) => (acc !== 0 ? acc : x - (b[i] ?? 0)), 0);
+    expect(cmp).toBeGreaterThanOrEqual(0);
   });
 });

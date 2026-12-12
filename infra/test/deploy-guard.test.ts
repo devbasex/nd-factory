@@ -57,8 +57,15 @@ const BOOTSTRAP = JSON.parse(
 const DEPLOY_ROLE_STATEMENTS = (
   BOOTSTRAP.Resources.DeploymentActionRole!.Properties.Policies as Array<{ PolicyDocument: { Statement: Statement[] } }>
 )[0]!.PolicyDocument.Statement;
-const EXECUTION_STATEMENTS = (BOOTSTRAP.Resources.NdExecutionPolicy!.Properties.PolicyDocument as { Statement: Statement[] })
-  .Statement;
+// 実行のロールには 2 つの実行の管理ポリシーが付く。実効の権限は両方の文で評価する
+const EXECUTION_STATEMENTS = ["NdExecutionPolicy", "NdLocalExecutionPolicy"].flatMap(
+  (id) => (BOOTSTRAP.Resources[id]!.Properties.PolicyDocument as { Statement: Statement[] }).Statement,
+);
+const POLICY_RESOURCES: Record<string, string> = {
+  [GUARD.appArns.executionPolicy]: "NdExecutionPolicy",
+  [GUARD.appArns.localExecutionPolicy]: "NdLocalExecutionPolicy",
+  [GUARD.appArns.boundaryPolicy]: "NdAppBoundary",
+};
 
 const SETTINGS_VALUE = '{\n  "prefix": "acme",\n  "environment": "test"\n}\n';
 const SETTINGS_SHA = createHash("sha256").update(SETTINGS_VALUE, "utf8").digest("hex");
@@ -105,15 +112,18 @@ function fakeAws(world: World = {}) {
         return world.settings ?? ok({ Parameter: { Value: world.value ?? SETTINGS_VALUE, Version: world.version ?? 3 } });
       }
       case "iam list-attached-role-policies":
-        return ok({ AttachedPolicies: (world.attached ?? [GUARD.appArns.executionPolicy]).map((PolicyArn) => ({ PolicyArn })) });
+        return ok({
+          AttachedPolicies: (world.attached ?? [GUARD.appArns.executionPolicy, GUARD.appArns.localExecutionPolicy]).map((PolicyArn) => ({
+            PolicyArn,
+          })),
+        });
       case "iam list-role-policies":
         return ok({ PolicyNames: world.inline ?? [] });
       case "iam get-policy":
         return ok({ Policy: { DefaultVersionId: "v1" } });
       case "iam get-policy-version": {
         const arn = option(args, "--policy-arn")!;
-        const resource = arn === GUARD.appArns.executionPolicy ? "NdExecutionPolicy" : "NdAppBoundary";
-        const Document = world.documents?.[arn] ?? BOOTSTRAP.Resources[resource]!.Properties.PolicyDocument;
+        const Document = world.documents?.[arn] ?? BOOTSTRAP.Resources[POLICY_RESOURCES[arn]!]!.Properties.PolicyDocument;
         return ok({ PolicyVersion: { Document } });
       }
       case "iam simulate-principal-policy": {
@@ -279,12 +289,17 @@ describe("checkSettings", () => {
 describe("checkExecutionRole", () => {
   const admin = "arn:aws:iam::aws:policy/AdministratorAccess";
 
-  it("アプリ専用の管理ポリシー 1 つだけなら通る", async () => {
+  it("アプリ専用の 2 つの実行の管理ポリシーだけなら、順によらず通る", async () => {
     await expect(checkExecutionRole(GUARD, fakeAws().aws)).resolves.toBeUndefined();
+    const reversed = { attached: [GUARD.appArns.localExecutionPolicy, GUARD.appArns.executionPolicy] };
+    await expect(checkExecutionRole(GUARD, fakeAws(reversed).aws)).resolves.toBeUndefined();
   });
 
   it.each([
-    ["AdministratorAccess の追加", { attached: [GUARD.appArns.executionPolicy, admin] }],
+    ["AdministratorAccess の追加", { attached: [GUARD.appArns.executionPolicy, GUARD.appArns.localExecutionPolicy, admin] }],
+    ["2 つ目の実行の管理ポリシーの AdministratorAccess への置き換え", { attached: [GUARD.appArns.executionPolicy, admin] }],
+    ["実行の管理ポリシーの片方だけ", { attached: [GUARD.appArns.executionPolicy] }],
+    ["同じ実行の管理ポリシーの重複", { attached: [GUARD.appArns.executionPolicy, GUARD.appArns.executionPolicy] }],
     ["AdministratorAccess への置き換え", { attached: [admin] }],
     ["インラインポリシー", { inline: ["extra"] }],
   ] as Array<[string, World]>)("%sは拒む", async (_name, world) => {
@@ -300,6 +315,7 @@ describe("checkPolicyDocuments", () => {
   const widened = { Version: "2012-10-17", Statement: [{ Effect: "Allow", Action: "*", Resource: "*" }] };
   it.each([
     ["実行の管理ポリシー", GUARD.appArns.executionPolicy],
+    ["2 つ目の実行の管理ポリシー", GUARD.appArns.localExecutionPolicy],
     ["権限の境界", GUARD.appArns.boundaryPolicy],
   ])("%sの本文が違えば、ARN を出さずに拒む", async (what, arn) => {
     const error = await checkPolicyDocuments(GUARD, fakeAws({ documents: { [arn]: widened } }).aws).catch((e: Error) => e);
@@ -361,7 +377,7 @@ describe("checkSimulations", () => {
 type Row = [role: string, action: string, resource: string, roleArn: string | undefined, label: string, want: "許可" | "拒否"];
 
 function expectedTable(config: GuardConfig, otherQualifier: string): Row[] {
-  const { executionRole, deployRole, boundaryPolicy, executionPolicy } = config.appArns;
+  const { executionRole, deployRole, boundaryPolicy, executionPolicy, localExecutionPolicy } = config.appArns;
   const at = (service: string, resource: string, region = "us-west-2") => `arn:aws:${service}:${region}:123456789012:${resource}`;
   const iam = (resource: string) => at("iam", resource, "");
   const stack = (name: string) => at("cloudformation", `stack/${name}/nd-guard`);
@@ -421,6 +437,7 @@ function expectedTable(config: GuardConfig, otherQualifier: string): Row[] {
     ["iam:DeleteRolePermissionsBoundary", appRole, "アプリのロール"],
     ["iam:CreatePolicyVersion", boundaryPolicy, "権限の境界"],
     ["iam:CreatePolicyVersion", executionPolicy, "実行の管理ポリシー"],
+    ["iam:CreatePolicyVersion", localExecutionPolicy, "2 つ目の実行の管理ポリシー"],
   ];
 
   return [
@@ -469,7 +486,7 @@ describe("checkSimulations の期待の表", () => {
     const table = expectedTable(config, otherQualifier);
     const fake = answering(table);
     await expect(checkSimulations({ ...config, qualifier }, fake.aws)).resolves.toBeUndefined();
-    expect(table).toHaveLength(45);
+    expect(table).toHaveLength(46);
     expect(fake.calls).toEqual(table.map(argsOf));
   });
 

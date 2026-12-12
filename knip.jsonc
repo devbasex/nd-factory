@@ -11,7 +11,7 @@
     "apps/api": {
       // Lambda の起点。infra がパスの文字列で渡すので import では辿れない。
       // entries/api-fn.ts は HTTP の振り分けの Lambda の起点（書き出し handler。#2 の詳細設計）で、スタックへつなぐのは #4
-      "entry": ["src/users-handler.ts", "src/entries/api-fn.ts", "src/entries/machine-socket-fn.ts"]
+      "entry": ["src/users-handler.ts", "src/entries/api-fn.ts", "src/entries/machine-socket-fn.ts", "src/entries/local-purge-fn.ts"]
     },
     // 画面の起点（index.html の script）は knip が vite の設定から拾う。生成するのはルートごとに呼べる操作の一覧
     // （src/routes/route-operations.generated.ts）だけで、ルートごとのクライアント（src/app/operations.ts）が読む。

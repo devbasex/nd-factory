@@ -26,10 +26,12 @@ export type GuardConfig = {
     filePublishingRole: string;
     assetsBucket: string;
     executionPolicy: string;
+    // 2 つ目の実行の管理ポリシー（手元のオーガナイザーの資源）
+    localExecutionPolicy: string;
     boundaryPolicy: string;
   };
   // 承認した管理ポリシーの本文の要約値（policyDigest）
-  policyDigests: { execution: string; boundary: string };
+  policyDigests: { execution: string; localExecution: string; boundary: string };
 };
 
 // 方針の本文の要約値。キーの順の違いは同じ本文とする

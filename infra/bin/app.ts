@@ -49,6 +49,8 @@ export function buildApp(app: App, env: NodeJS.ProcessEnv): void {
       env: target,
       settings,
       webDistPath: env.ND_WEB_DIST || DEFAULT_WEB_DIST,
+      // 束ねた nd ランタイム。省くとスタックの既定の場所（npm run build:web が作る）を読む
+      ...(env.ND_RUNTIME_BUNDLE ? { ndRuntimeBundlePath: env.ND_RUNTIME_BUNDLE } : {}),
       ...(settings.pipeline ? { synthesizer: new DefaultStackSynthesizer({ qualifier: appQualifier(settings) }) } : {}),
     });
     if (settings.pipeline) {

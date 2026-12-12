@@ -156,7 +156,8 @@ describe("mainAppBootstrap", () => {
       `--template '${path}'`,
       `--qualifier ${qualifier}`,
       "--toolkit-stack-name acme-test-bootstrap",
-      `--cloudformation-execution-policies arn:aws:iam::${FAKE_ACCOUNT}:policy/acme-test-app-cfn-exec`,
+      // 実行の管理ポリシーは 2 つ。CDK の CLI はカンマで区切った並びを受ける
+      `--cloudformation-execution-policies arn:aws:iam::${FAKE_ACCOUNT}:policy/acme-test-app-cfn-exec,arn:aws:iam::${FAKE_ACCOUNT}:policy/acme-test-app-cfn-exec-local `,
       "--tags app-prefix=acme",
       "--tags app-env=test",
     ]) {
