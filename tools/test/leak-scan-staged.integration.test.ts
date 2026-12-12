@@ -664,3 +664,153 @@ describe("npm ci の prepare でフックを設定し、clone 先の根と workt
     TIMEOUT,
   );
 });
+
+/** `uname -s` と `uname -m` に決まった値を返す `uname` を置いたディレクトリ（入れ方の案内を OS と CPU で固定する） */
+function fakeUnameDir(os: string, arch: string): string {
+  const dir = tempDir("fake-uname-");
+  writeFileSync(join(dir, "uname"), `#!/usr/bin/env bash\ncase "$1" in -s) echo ${os} ;; -m) echo ${arch} ;; *) echo ${os} ;; esac\n`);
+  chmodSync(join(dir, "uname"), 0o755);
+  return dir;
+}
+
+/** 本体を git commit を通さずに直に打ち、終了コードと標準出力と標準エラーを分けて返す */
+function runStagedScan(root: string, path: string): { status: number | null; stdout: string; stderr: string } {
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== "LEAK_CHECK_PATTERN"));
+  const result = spawnSync("bash", ["tools/checks/staged-leak-scan.sh"], {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...inherited, ...GIT_IDENTITY, PATH: path },
+  });
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+/** 当たりの無いファイルをステージした、手元の検査の部品を写したリポジトリ */
+function stagedCleanRepo(): string {
+  const root = hookedRepo();
+  stage(root, { "src/clean.ts": CLEAN_FILE });
+  return root;
+}
+
+const NO_GITLEAKS_LINE = "staged-leak-scan: gitleaks が PATH に無い";
+const noNeighborLine = (dir: string) => `staged-leak-scan: gitleaks の隣（${dir}）に gitleaks.default.toml が無い`;
+const NO_PYTHON_LINE = "staged-leak-scan: tomllib を読み込める python3（3.11 以上）が無い";
+const LINUX_PYTHON_HINT = "  python3 の入れ方: 配布のパッケージか pyenv で 3.11 以上を入れ、python3 の名前で起動できるようにする";
+const STOPPED_LINE = "staged-leak-scan: 検査の道具が足りないので commit を止めた。上の案内で入れてから commit し直す";
+const LINUX_X64_HINT = "  gitleaks の入れ方: tools/checks/install-gitleaks.sh <置く先> を打ち、置く先を PATH に足す";
+const releaseHint = (version: string, asset: string) =>
+  `  gitleaks の入れ方: GitHub の gitleaks のリリース v${version} から gitleaks_${version}_${asset}.tar.gz と gitleaks_${version}_checksums.txt を取り、チェックサムを照合してから gitleaks を取り出す。同じタグの config/gitleaks.toml を gitleaks.default.toml の名前で同じディレクトリに置き、そのディレクトリを PATH に足す`;
+const UNSUPPORTED_HINT = (os: string, arch: string) =>
+  `  gitleaks の入れ方: 手元の検査はこの OS と CPU（${os} ${arch}）に対応していない。WSL2 か Linux か macOS で commit する`;
+const VERSION_PLACEHOLDER = "<バージョン。tools/checks/install-gitleaks.sh の GITLEAKS_VERSION を見る>";
+
+/** 写したリポジトリの install-gitleaks.sh から固定のバージョンを読む */
+function pinnedVersionOf(root: string): string {
+  const version = /^GITLEAKS_VERSION=([0-9][0-9.]*)$/m.exec(readFileSync(join(root, "tools/checks/install-gitleaks.sh"), "utf8"))?.[1];
+  if (version === undefined) throw new Error("GITLEAKS_VERSION が読めない");
+  return version;
+}
+
+/** 実際の gitleaks を隣の設定なしで置いたディレクトリ（中身は実際の gitleaks へ渡すだけ） */
+function gitleaksWithoutNeighborDir(): string {
+  const path = pathWithFakeGitleaks('exec "$REAL" "$@"', false);
+  return path.split(delimiter)[0] ?? "";
+}
+
+describe("check_tools の gitleaks が無いときと隣の設定が無いときの出力を固定する（I-009 の前）", () => {
+  it(
+    "gitleaks が無いと（Linux x86_64）、名前の行・install-gitleaks.sh の案内・止めた行の 3 行だけを出して 1 で終わる",
+    () => {
+      const root = stagedCleanRepo();
+      const result = runStagedScan(root, `${fakeUnameDir("Linux", "x86_64")}${delimiter}${pathWithoutGitleaks()}`);
+      expect(result.status, result.stderr).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toBe(`${NO_GITLEAKS_LINE}\n${LINUX_X64_HINT}\n${STOPPED_LINE}\n`);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "gitleaks が無いと（Darwin arm64）、固定のバージョンを入れたリリースの案内を出す",
+    () => {
+      const root = stagedCleanRepo();
+      const version = pinnedVersionOf(root);
+      const result = runStagedScan(root, `${fakeUnameDir("Darwin", "arm64")}${delimiter}${pathWithoutGitleaks()}`);
+      expect(result.status, result.stderr).toBe(1);
+      expect(result.stderr).toBe(`${NO_GITLEAKS_LINE}\n${releaseHint(version, "darwin_arm64")}\n${STOPPED_LINE}\n`);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "gitleaks が無いと（対応しない OS）、対応していない旨の案内を出す",
+    () => {
+      const root = stagedCleanRepo();
+      const result = runStagedScan(root, `${fakeUnameDir("FreeBSD", "amd64")}${delimiter}${pathWithoutGitleaks()}`);
+      expect(result.status, result.stderr).toBe(1);
+      expect(result.stderr).toBe(`${NO_GITLEAKS_LINE}\n${UNSUPPORTED_HINT("FreeBSD", "amd64")}\n${STOPPED_LINE}\n`);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "gitleaks が無く python3 も足りないと、gitleaks の 2 行・python3 の 2 行・止めた行の順に出す",
+    () => {
+      const root = stagedCleanRepo();
+      const result = runStagedScan(root, `${fakeUnameDir("Linux", "x86_64")}${delimiter}${oldPythonDir()}${delimiter}${pathWithoutGitleaks()}`);
+      expect(result.status, result.stderr).toBe(1);
+      expect(result.stderr).toBe(`${NO_GITLEAKS_LINE}\n${LINUX_X64_HINT}\n${NO_PYTHON_LINE}\n${LINUX_PYTHON_HINT}\n${STOPPED_LINE}\n`);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "隣の設定が無いと（Linux x86_64）、そのディレクトリを入れた行・install-gitleaks.sh の案内・止めた行の 3 行だけを出して 1 で終わる",
+    () => {
+      const root = stagedCleanRepo();
+      const dir = gitleaksWithoutNeighborDir();
+      const result = runStagedScan(root, `${fakeUnameDir("Linux", "x86_64")}${delimiter}${dir}${delimiter}${process.env.PATH ?? ""}`);
+      expect(result.status, result.stderr).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toBe(`${noNeighborLine(dir)}\n${LINUX_X64_HINT}\n${STOPPED_LINE}\n`);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "隣の設定が無いと（Linux aarch64）、固定のバージョンを入れたリリースの案内を出す",
+    () => {
+      const root = stagedCleanRepo();
+      const version = pinnedVersionOf(root);
+      const dir = gitleaksWithoutNeighborDir();
+      const result = runStagedScan(root, `${fakeUnameDir("Linux", "aarch64")}${delimiter}${dir}${delimiter}${process.env.PATH ?? ""}`);
+      expect(result.status, result.stderr).toBe(1);
+      expect(result.stderr).toBe(`${noNeighborLine(dir)}\n${releaseHint(version, "linux_arm64")}\n${STOPPED_LINE}\n`);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "隣の設定が無く固定のバージョンを読めないと（Darwin x86_64）、バージョンの所に読む場所の案内を入れる",
+    () => {
+      const root = stagedCleanRepo();
+      rmSync(join(root, "tools/checks/install-gitleaks.sh"));
+      const dir = gitleaksWithoutNeighborDir();
+      const result = runStagedScan(root, `${fakeUnameDir("Darwin", "x86_64")}${delimiter}${dir}${delimiter}${process.env.PATH ?? ""}`);
+      expect(result.status, result.stderr).toBe(1);
+      expect(result.stderr).toBe(`${noNeighborLine(dir)}\n${releaseHint(VERSION_PLACEHOLDER, "darwin_x64")}\n${STOPPED_LINE}\n`);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "隣の設定が無く python3 も足りないと、隣の設定の 2 行・python3 の 2 行・止めた行の順に出す",
+    () => {
+      const root = stagedCleanRepo();
+      const dir = gitleaksWithoutNeighborDir();
+      const result = runStagedScan(root, `${fakeUnameDir("Linux", "x86_64")}${delimiter}${oldPythonDir()}${delimiter}${dir}${delimiter}${process.env.PATH ?? ""}`);
+      expect(result.status, result.stderr).toBe(1);
+      expect(result.stderr).toBe(`${noNeighborLine(dir)}\n${LINUX_X64_HINT}\n${NO_PYTHON_LINE}\n${LINUX_PYTHON_HINT}\n${STOPPED_LINE}\n`);
+    },
+    TIMEOUT,
+  );
+});
