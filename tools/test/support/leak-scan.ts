@@ -68,7 +68,7 @@ export const fakeWord = () => fake(() => `nd${lower(10)}`, /^nd[a-z]{10}$/);
 export const fakeToken = () => fake(() => `${"ghp"}_${alnum(36)}`, /^ghp_[0-9A-Za-z]{36}$/);
 
 // CI のランナーは git の利用者の設定を持たないので、作り物の名前とメールを環境変数で渡す
-const GIT_IDENTITY = {
+export const GIT_IDENTITY = {
   GIT_AUTHOR_NAME: "acme",
   GIT_AUTHOR_EMAIL: "ops@example.com",
   GIT_COMMITTER_NAME: "acme",
