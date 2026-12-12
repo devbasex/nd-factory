@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { GIT_IDENTITY, ROOT, TIMEOUT, fakeAccount, fakeToken, fakeWord, git, initRepo, makeTree, tempDir, writeBytes } from "./support/leak-scan.ts";
+import { GIT_IDENTITY, ROOT, TIMEOUT, commitAll, fakeAccount, fakeToken, fakeWord, git, initRepo, makeTree, tempDir, writeBytes } from "./support/leak-scan.ts";
 
 // 手元の検査の結合テスト（.githooks/pre-commit と tools/checks/staged-leak-scan.sh。#474）。
 // 一時のリポジトリに起点・本体・漏れの検査の部品と 2 つの規則を写し、core.hooksPath を .githooks にして、実際に git commit を打つ。
@@ -35,8 +35,7 @@ function hookedRepo(): string {
     cpSync(join(ROOT, path), join(root, path), { recursive: true, filter: (src) => !src.includes("__pycache__") });
   }
   initRepo(root);
-  git(root, "add", "-A");
-  git(root, "commit", "-q", "-m", "base");
+  commitAll(root, "base");
   git(root, "config", "core.hooksPath", ".githooks");
   return root;
 }
@@ -583,8 +582,7 @@ function repoBeforeHooksSetup(): string {
   git(root, "config", "--unset", "core.hooksPath");
   mkdirSync(join(root, "tools/checks/src"), { recursive: true });
   copyFileSync(join(ROOT, "tools/checks/src/hooks-path.ts"), join(root, "tools/checks/src/hooks-path.ts"));
-  git(root, "add", "-A");
-  git(root, "commit", "-q", "-m", "hooks-path");
+  commitAll(root, "hooks-path");
   return root;
 }
 
