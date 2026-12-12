@@ -1,0 +1,94 @@
+import { chunkRequest, heartbeatRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest } from "@nd-factory/contracts/machine-endpoint";
+import { reply, startServer, type FakeServer, type Recorded } from "../support.ts";
+
+// 偽のエンドポイント machine。ハートビートとチャンクの要求を形の検査にかけて記録し、チャンクはオフセットで照合して応答する。
+// DPoP の proof の照合は client.test.ts が受け持つので、ここでは見ない
+
+export type ChunkOutcomeWire = ChunkResponse["results"][number];
+
+export type MachineServerOptions = {
+  /** 応答の `request_interval_seconds`（既定 2） */
+  interval?: 2 | 60;
+  socketUrl?: string;
+  /** ある要求を、この状態コードで拒む（要求の通し番号は 0 から） */
+  respondWith?: (kind: "heartbeat" | "chunks", index: number) => { status: number; headers?: Record<string, string>; body?: unknown } | undefined;
+  /** チャンクの結果を差し替える */
+  outcome?: (chunk: ChunkItem, index: number, requestIndex: number) => ChunkOutcomeWire | undefined;
+};
+
+export type MachineServer = {
+  http: FakeServer;
+  origin: string;
+  heartbeats: HeartbeatRequest[];
+  /** チャンクの要求（受けた順） */
+  chunkRequests: ReturnType<typeof chunkRequest.parse>[];
+  /** 受けたすべての要求の経路（受けた順） */
+  paths: string[];
+  /** 会話ごとに、受けて保存したバイト列を、受けた順につないだもの（キーは `container/session/agent`） */
+  streams: Map<string, Buffer>;
+  /** 会話ログの ID ごとの次のオフセット */
+  offsets: Map<string, number>;
+  /** 要求の本文の検査で落ちたものの数 */
+  invalid: number;
+  close(): Promise<void>;
+};
+
+export async function startMachineServer(opts: MachineServerOptions = {}): Promise<MachineServer> {
+  const server: MachineServer = {
+    http: undefined as unknown as FakeServer,
+    origin: "",
+    heartbeats: [],
+    chunkRequests: [],
+    paths: [],
+    streams: new Map(),
+    offsets: new Map(),
+    invalid: 0,
+    close: async () => undefined,
+  };
+  let heartbeatCount = 0;
+  let chunkCount = 0;
+  const handle = (req: Recorded, res: Parameters<typeof reply>[0]): void => {
+    server.paths.push(req.path);
+    const json = JSON.parse(req.body.toString("utf8")) as unknown;
+    if (req.path.endsWith("/heartbeats/create")) {
+      const index = heartbeatCount++;
+      const forced = opts.respondWith?.("heartbeat", index);
+      if (forced !== undefined) return reply(res, forced.status, forced.body, forced.headers);
+      const parsed = heartbeatRequest.safeParse(json);
+      if (!parsed.success) {
+        server.invalid += 1;
+        return reply(res, 400, { reason: "invalid" });
+      }
+      server.heartbeats.push(parsed.data);
+      return reply(res, 200, { request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }) }, { "DPoP-Nonce": `nonce-${index}` });
+    }
+    const index = chunkCount++;
+    const forced = opts.respondWith?.("chunks", index);
+    if (forced !== undefined) return reply(res, forced.status, forced.body, forced.headers);
+    const parsed = chunkRequest.safeParse(json);
+    if (!parsed.success) {
+      server.invalid += 1;
+      return reply(res, 400, { reason: "invalid" });
+    }
+    server.chunkRequests.push(parsed.data);
+    const results = parsed.data.chunks.map((chunk, i): ChunkOutcomeWire => {
+      const forcedOutcome = opts.outcome?.(chunk, i, index);
+      if (forcedOutcome !== undefined) return forcedOutcome;
+      const expected = server.offsets.get(chunk.file_id) ?? 0;
+      if (chunk.offset < expected) return { result: "duplicate", next_offset: expected };
+      if (chunk.offset > expected) return { result: "offset_gap", expected_offset: expected };
+      const next = chunk.offset + chunk.length;
+      server.offsets.set(chunk.file_id, next);
+      if ("body" in chunk) {
+        const key = `${chunk.container_id}/${chunk.session_id}/${chunk.agent_id ?? ""}`;
+        server.streams.set(key, Buffer.concat([server.streams.get(key) ?? Buffer.alloc(0), Buffer.from(chunk.body, "base64")]));
+      }
+      return { result: "stored", next_offset: next };
+    });
+    reply(res, 200, { results, inputs: [], request_interval_seconds: opts.interval ?? 2 }, { "DPoP-Nonce": `nonce-c${index}` });
+  };
+  server.http = await startServer((req, res) => handle(req, res));
+  server.origin = server.http.origin;
+  server.close = () => server.http.close();
+  return server;
+}

@@ -28,6 +28,8 @@ export type ProofCheck = {
   serverNonce?: string;
   /** 登録の token の秘密の部分（既定は `SECRET`） */
   secret?: string;
+  /** 要求の method（既定は `POST`。WebSocket の `$connect` は `GET`） */
+  method?: string;
 };
 
 /** `verifyDpopRequest`（API 側の照合）に proof を通す */
@@ -41,7 +43,7 @@ export async function verifyProof(check: ProofCheck): Promise<DpopVerdict> {
     jtis: [],
   };
   return await verifyDpopRequest(
-    { token: check.token, proof: check.proof, method: "POST", url: check.url, body: check.body, requestNonce: check.requestNonce },
+    { token: check.token, proof: check.proof, method: check.method ?? "POST", url: check.url, body: check.body, requestNonce: check.requestNonce },
     { load: async () => subject, suspend: async () => "done", notify: async () => undefined },
     { clock: createClock(() => Date.now()) },
   );

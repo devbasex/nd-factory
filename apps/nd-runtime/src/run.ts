@@ -1,0 +1,541 @@
+import { access, readFile, rm } from "node:fs/promises";
+import { join } from "node:path";
+import {
+  chunkRequest,
+  chunkResponse,
+  heartbeatRequest,
+  STATUS_BATCH_MAX,
+  type HeartbeatRequest,
+} from "@nd-factory/contracts/machine-endpoint";
+import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS } from "@nd-factory/contracts/rows/local";
+import { createClock } from "@nd-factory/core/clock";
+import type { DpopSigner } from "@nd-factory/core/dpop";
+import {
+  OUTDATED_FILE,
+  readSendTimes,
+  REREGISTER_FLAG_FILE,
+  SEND_WINDOW_MS,
+  sendSigned,
+  type ClientContext,
+  type SendResult,
+} from "./client.ts";
+import {
+  applyOutcome,
+  keyOf,
+  readPending,
+  scanHost,
+  toChunkItem,
+  type ChangedStatus,
+  type ChunkOutcome,
+  type HostScan,
+  type PendingItem,
+} from "./conversations.ts";
+import type { Io } from "./io.ts";
+import { loadSigner, type KeyDeps } from "./keystore.ts";
+import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendView } from "./schedule.ts";
+import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
+import { acquireLock, isErrno, readState, updateState, type StatusRecord, type TranscriptRecord } from "./state.ts";
+import { watchFiles } from "./tail.ts";
+
+// `run`: 常駐して、ホストの共有ディレクトリのセッションファイルが指す会話ログを読み、変化があったときだけ、複数の会話のチャンクを
+// 1 本の要求にまとめて送る。何を送るかの選び方は schedule.ts、会話ごとの送信の記録は conversations.ts にある。
+// 書くのは状態ディレクトリだけで、共有ディレクトリと会話ログには書かない
+
+export { nextSend, pickBatch } from "./schedule.ts";
+export type { SendView } from "./schedule.ts";
+
+/** 429 の待ちと再試行の待ちの上限（ミリ秒） */
+const RETRY_MAX_MS = 60_000;
+/** 1 回の待ちの上限（ミリ秒。通知を取りこぼしても、これだけたてば状態を見直す） */
+const WAIT_CAP_MS = 60_000;
+const SEND_WINDOW_MAX = 301;
+const SESSIONS_MAX = 50;
+const LOG_REPEAT_MS = 60_000;
+/** 登録のコマンドが送る時刻のファイルを作らなかったとき、最初の要求の前に待つ（ミリ秒） */
+const STARTUP_WAIT_MS = SEND_WINDOW_MS;
+
+export type RunDeps = KeyDeps & {
+  /** 自分の版（ヘッダ `ND-Runtime-Version` の値） */
+  version: string;
+  /** 止める合図（SIGINT・SIGTERM。`main` が作る） */
+  signal?: AbortSignal;
+  /** 署名器（既定は状態の保管庫から読む） */
+  signer?: DpopSigner;
+  fetch?: typeof fetch;
+  nowMs?: () => number;
+  /** 待ち。テストは時計を進めて即座に返す */
+  sleep?: (ms: number) => Promise<void>;
+  /** 共有ディレクトリ（既定は状態ディレクトリの `relay/`） */
+  relayDir?: string;
+  /** WebSocket の ping の間隔（テスト用） */
+  pingMs?: number;
+};
+
+/** 終了コード: 0 正常・1 手元で直せる失敗・3 登録し直しが要る・4 更新が要る */
+export async function runCommand(dir: string, io: Io, deps: RunDeps): Promise<number> {
+  let release: () => Promise<void>;
+  try {
+    release = await acquireLock(dir);
+  } catch {
+    io.err("別の nd ランタイムが動いています");
+    return 1;
+  }
+  try {
+    return await runLocked(dir, io, deps);
+  } finally {
+    await release();
+  }
+}
+
+/** `a` が `b` より新しければ正、等しければ 0、古ければ負（`1.2.3` の形の数の比べ） */
+export function compareVersions(a: string, b: string): number {
+  const left = a.split(".").map((part) => Number.parseInt(part, 10) || 0);
+  const right = b.split(".").map((part) => Number.parseInt(part, 10) || 0);
+  for (let i = 0; i < Math.max(left.length, right.length); i += 1) {
+    const diff = (left[i] ?? 0) - (right[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+type Waker = { wake: () => void; wait: (ms: number) => Promise<void> };
+
+/** 待ちを、通知（ファイルの変化・`wake`・止める合図）で切り上げられるようにする */
+function createWaker(sleep: (ms: number) => Promise<void>): Waker {
+  let pending = false;
+  let resolveWait: (() => void) | null = null;
+  return {
+    wake: () => {
+      pending = true;
+      resolveWait?.();
+    },
+    wait: async (ms) => {
+      if (pending) {
+        pending = false;
+        return;
+      }
+      await Promise.race([sleep(ms), new Promise<void>((resolve) => (resolveWait = resolve))]);
+      resolveWait = null;
+      pending = false;
+    },
+  };
+}
+
+async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
+  const initial = await readState(dir);
+  if (initial?.api === undefined || initial.token === undefined || initial.key_jwk === undefined || initial.key_storage === undefined) {
+    io.err("登録を終えていません。先に register を打ってください");
+    return 1;
+  }
+  const clock = createClock();
+  const now = deps.nowMs ?? clock.epochMs;
+
+  // 起動のとき: 登録し直しが要る印があれば、何も送らずに終わる。版が足りないときも同じ（常駐サービスに起こし直させないため）
+  if (await exists(join(dir, REREGISTER_FLAG_FILE))) return 0;
+  const outdated = await readOutdated(dir);
+  if (outdated !== null) {
+    if (compareVersions(deps.version, outdated) < 0) return 0;
+    await rm(join(dir, OUTDATED_FILE), { force: true });
+  }
+
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const signer = deps.signer ?? loadSigner(initial.key_storage, dir, deps);
+  const ctx: ClientContext = {
+    dir,
+    version: deps.version,
+    signer,
+    ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
+    nowMs: now,
+    sleep,
+  };
+  const relayDir = deps.relayDir ?? join(dir, "relay");
+  const signal = deps.signal;
+  const waker = createWaker(sleep);
+  signal?.addEventListener("abort", () => waker.wake(), { once: true });
+
+  const logAt = new Map<string, number>();
+  /** 同じ種類は 1 分に 1 回まで。理由の種類とラッパーの ID だけを出す（会話のパス・中身・token は出さない） */
+  const log = (kind: string, fields: Record<string, unknown> = {}): void => {
+    const at = now();
+    const key = `${kind}:${String(fields["session_id"] ?? "")}:${String(fields["reason"] ?? "")}`;
+    if (at - (logAt.get(key) ?? Number.NEGATIVE_INFINITY) < LOG_REPEAT_MS) return;
+    logAt.set(key, at);
+    io.err(`${kind} ${JSON.stringify(fields)}`);
+  };
+
+  // ---- 送信の記録 ----
+  const records: TranscriptRecord[] = [...(initial.transcripts ?? [])];
+  let sentStatuses: StatusRecord[] = [...(initial.status_sent ?? [])];
+  let recordsChanged = false;
+  const persist = async (): Promise<void> => {
+    recordsChanged = false;
+    await updateState(dir, (state) => ({ ...state, transcripts: records, status_sent: sentStatuses }));
+  };
+
+  // ---- 送る側の状態（メモリ） ----
+  const muted = initial.send_declined === true;
+  const sendTimes = await readSendTimes(dir);
+  let lastRequestAtMs: number | null = sendTimes === null || sendTimes.length === 0 ? null : (sendTimes[sendTimes.length - 1] ?? null);
+  let lastRequestKind: SendView["lastRequestKind"] = null;
+  let lastHeartbeatAtMs: number | null = null;
+  let lastRoundAtMs: number | null = null;
+  let blockedUntilMs = sendTimes === null ? now() + STARTUP_WAIT_MS : 0;
+  let chunksBlockedUntilMs = 0;
+  let intervalMs = REQUEST_SPACING_MS;
+  let wakePending = false;
+  let retryDelayMs = REQUEST_SPACING_MS;
+  const reported = new Set<string>();
+  const deferredKeys = new Set<string>();
+  const stalledSize = new Map<string, number>();
+
+  let scan: HostScan | null = null;
+  let dirty = true;
+  let pendingStatuses: ChangedStatus[] = [];
+  /** この回で送るものが残っている手元の会話。会話ごとの回の頭の大きさを持つ */
+  let roundTargets = new Map<string, number>();
+  let roundRemaining = false;
+
+  // ---- WebSocket ----
+  let socketUrlKnown = initial.socket_url !== undefined && initial.socket_url !== "";
+  const socket: { handle: WakeHandle | null } = { handle: null };
+  let wsRetryAtMs: number | null = socketUrlKnown && !muted ? now() : null;
+  let wsFailures = 0;
+  let wsNeedsHttp = false;
+  const onWake = (): void => {
+    wakePending = true;
+    waker.wake();
+  };
+  const startConnect = (): void => {
+    socket.handle?.close();
+    wsRetryAtMs = Number.POSITIVE_INFINITY; // つなぐ間は、次を選ばない
+    socket.handle = connectWake(ctx, onWake, {
+      ...(deps.pingMs === undefined ? {} : { pingMs: deps.pingMs }),
+      onOpen: () => {
+        wsFailures = 0;
+        waker.wake();
+      },
+      onClosed: (info) => {
+        socket.handle = null;
+        const at = now();
+        if (info.status === 401) {
+          // 要求の nonce が古い。次の HTTP の応答で nonce を受けてからつなぐ
+          wsNeedsHttp = true;
+        } else if (info.status === 426) {
+          wsRetryAtMs = null; // HTTP の要求の 426 で止まる
+        } else if (info.status === 429) {
+          const wait = Math.min((info.retryAfterSeconds ?? 60) * 1000, 86_400_000);
+          blockedUntilMs = Math.max(blockedUntilMs, at + wait);
+          wsRetryAtMs = at + wait;
+        } else {
+          if (info.everOpened) wsFailures = 0;
+          wsRetryAtMs = at + wakeBackoffMs(wsFailures);
+          wsFailures += 1;
+        }
+        waker.wake();
+      },
+    });
+  };
+
+  // ---- ファイルの監視 ----
+  let watched = "";
+  const watcher: { stop: (() => void) | null } = { stop: null };
+  const rewatch = (current: HostScan): void => {
+    const paths = [join(relayDir, "sessions")];
+    for (const notice of current.reported) {
+      paths.push(join(relayDir, "sessions", `${notice.sessionId}.json`), join(relayDir, "sessions", `${notice.sessionId}.status.json`), notice.transcriptPath);
+    }
+    const signature = [...new Set(paths)].sort().join("\n");
+    if (signature === watched) return;
+    watched = signature;
+    watcher.stop?.();
+    watcher.stop = watchFiles([...new Set(paths)], () => {
+      dirty = true;
+      waker.wake();
+    });
+  };
+
+  const refresh = async (): Promise<HostScan> => {
+    dirty = false;
+    const state = await readState(dir);
+    const current = await scanHost({
+      relayDir,
+      home: io.home,
+      extraConfigDirs: state?.extra_config_dirs ?? [],
+      records,
+      sentStatuses,
+      onRecordsChanged: () => {
+        recordsChanged = true;
+      },
+    });
+    scan = current;
+    pendingStatuses = current.statuses;
+    if (recordsChanged) await persist();
+    for (const item of current.rejected) log("session_not_read", { session_id: item.sessionId, reason: item.reason });
+    rewatch(current);
+    return current;
+  };
+
+  /** 送っていないバイト列がありそうか（会話ログの大きさが送信済みのオフセットより大きい）。行の途中で止まっている間は数えない */
+  const approxPending = (): boolean => {
+    if (pendingStatuses.length > 0) return true;
+    return (scan?.convs ?? []).some((conv) => {
+      if (deferredKeys.has(conv.key)) return true;
+      const rec = conv.record;
+      if (conv.path === null) return rec.sent_offset > 0;
+      if (rec.sent_offset > 0 && (rec.dev !== conv.dev || rec.ino !== conv.ino)) return true;
+      return conv.size > rec.sent_offset && stalledSize.get(conv.key) !== conv.size;
+    });
+  };
+
+  const buildView = (at: number, paused: boolean): SendView => {
+    const connected = socket.handle?.connected() === true;
+    const unreported = (scan?.reported ?? []).some((notice) => !reported.has(keyOf(notice.containerId, notice.sessionId)));
+    return {
+      lastRequestAtMs,
+      lastRequestKind,
+      lastHeartbeatAtMs,
+      blockedUntilMs,
+      chunksBlockedUntilMs,
+      paused,
+      wsConnected: connected,
+      wsRetryAtMs: socketUrlKnown && !paused ? wsRetryAtMs : null,
+      hasPending: approxPending(),
+      roundRemaining,
+      wakePending,
+      unreportedSession: unreported,
+      intervalMs: connected ? intervalMs : Math.min(intervalMs, DISCONNECTED_INTERVAL_MS),
+      lastRoundAtMs,
+    };
+  };
+
+  /** 応答の値（間隔・WebSocket の URL）を取り込む。2xx の後 */
+  const afterOk = async (): Promise<void> => {
+    const state = await readState(dir);
+    if (state?.request_interval_seconds !== undefined) intervalMs = state.request_interval_seconds * 1000;
+    if (state?.socket_url !== undefined && state.socket_url !== "") {
+      socketUrlKnown = true;
+      if (wsRetryAtMs === null && !muted) wsRetryAtMs = now();
+    }
+    if (wsNeedsHttp) {
+      wsNeedsHttp = false;
+      wsRetryAtMs = now();
+    }
+    retryDelayMs = REQUEST_SPACING_MS;
+  };
+
+  type Step = { exit: number } | { exit?: undefined };
+
+  /** 送れなかった結果を扱う。止めるときは終了コードを返す */
+  const handleFailure = (result: Exclude<SendResult, { kind: "ok" }>): Step => {
+    const at = now();
+    switch (result.kind) {
+      case "outdated":
+        log("runtime_outdated", { min_version: result.outdated });
+        io.err("nd ランタイムを更新してください");
+        return { exit: 4 };
+      case "stopped":
+        log("stopped", { reason: result.reason, status: result.status });
+        io.err(result.reason === "clock_skew" ? "手元の時計を合わせてください" : "画面で登録し直してください");
+        return { exit: result.exitCode };
+      case "limited": {
+        const until = at + result.retryAfterSeconds * 1000;
+        if (result.limited === "request_limit") blockedUntilMs = Math.max(blockedUntilMs, until);
+        else chunksBlockedUntilMs = Math.max(chunksBlockedUntilMs, until);
+        log("limited", { reason: result.limited, retry_after: result.retryAfterSeconds });
+        return {};
+      }
+      case "retry":
+      case "rejected": {
+        // つながらない・5xx・拒み: 送信済みのオフセットを進めず、間隔を倍にして 60 秒まで延ばす
+        retryDelayMs = Math.min(retryDelayMs * 2, RETRY_MAX_MS);
+        blockedUntilMs = Math.max(blockedUntilMs, at + retryDelayMs);
+        log("send_failed", { reason: result.kind === "retry" ? result.reason : String(result.status) });
+        return {};
+      }
+    }
+  };
+
+  const heartbeatBody = (current: HostScan): HeartbeatRequest => {
+    const readAt = new Date(now()).toISOString();
+    const sessions = muted
+      ? []
+      : current.reported.slice(0, SESSIONS_MAX).map((notice) => ({
+          container_id: notice.containerId,
+          session_id: notice.sessionId,
+          name: notice.name,
+          role: notice.role,
+          started_at: notice.startedAt,
+          ...(notice.ndfVersion === undefined ? {} : { ndf_version: notice.ndfVersion }),
+        }));
+    const statuses = muted ? [] : pendingStatuses.slice(0, STATUS_BATCH_MAX).map((s) => ({ ...s.item, read_at: readAt }));
+    return heartbeatRequest.parse({
+      sessions,
+      ...(statuses.length > 0 ? { statuses } : {}),
+      paused: false,
+      collector: "not_used",
+      no_organizer: current.noOrganizer,
+      rejected_sessions: current.rejected.filter((item) => item.scope === "session").length,
+      key_storage: initial.key_storage,
+    });
+  };
+
+  const markStatusesSent = (sent: readonly ChangedStatus[]): void => {
+    if (sent.length === 0) return;
+    sentStatuses = [
+      ...sentStatuses.filter((r) => !sent.some((s) => s.containerId === r.container_id && s.sessionId === r.session_id)),
+      ...sent.map((s) => ({ container_id: s.containerId, session_id: s.sessionId, sha256: s.sha256 })),
+    ];
+    pendingStatuses = pendingStatuses.filter((s) => !sent.includes(s));
+  };
+
+  const doHeartbeat = async (): Promise<Step> => {
+    const current = await refresh();
+    const body = heartbeatBody(current);
+    const sentAt = now();
+    lastRequestAtMs = sentAt;
+    lastRequestKind = "heartbeat";
+    wakePending = false;
+    const result = await sendSigned("heartbeats/create", body, ctx);
+    if (result.kind !== "ok") return handleFailure(result);
+    lastHeartbeatAtMs = sentAt;
+    for (const session of body.sessions) reported.add(keyOf(session.container_id, session.session_id));
+    markStatusesSent(pendingStatuses.slice(0, body.statuses?.length ?? 0));
+    await persist();
+    await afterOk();
+    return {};
+  };
+
+  const doChunkStep = async (): Promise<Step> => {
+    const continuing = lastRequestKind === "chunk" && roundRemaining;
+    if (!continuing) {
+      // 新しい回の頭: 会話ログとセッションファイルと status を読み直し、この回で送る会話を決める
+      lastRoundAtMs = now();
+      wakePending = false;
+      const current = await refresh();
+      roundTargets = new Map(current.convs.map((conv) => [conv.key, conv.size]));
+    }
+    const current = scan;
+    if (current === null) return {};
+    const at = now();
+    const items: PendingItem[] = [];
+    for (const conv of current.convs) {
+      if (continuing && !roundTargets.has(conv.key)) continue;
+      const item = await readPending(conv, deferredKeys.has(conv.key), at);
+      if (item === null) {
+        stalledSize.set(conv.key, conv.size);
+        roundTargets.delete(conv.key);
+      } else {
+        stalledSize.delete(conv.key);
+        items.push(item);
+      }
+    }
+    const batch = pickBatch(items, pendingStatuses, { maxChunks: BATCH_MAX_CHUNKS, maxBytes: BATCH_BODY_LIMIT, maxStatuses: STATUS_BATCH_MAX });
+    // storage_limit の待ちの間はチャンクを送らない（変わった status はハートビートに載せる）
+    const chunks = at < chunksBlockedUntilMs ? [] : batch.chunks;
+    const statuses = at < chunksBlockedUntilMs ? [] : batch.statuses;
+    if (chunks.length === 0 && statuses.length === 0) {
+      roundRemaining = false;
+      return {};
+    }
+    const readAt = new Date(at).toISOString();
+    const parsed = chunkRequest.safeParse({
+      chunks: chunks.map(toChunkItem),
+      ...(statuses.length > 0 ? { statuses: statuses.map((s) => ({ ...s.item, read_at: readAt })) } : {}),
+    });
+    if (!parsed.success) {
+      log("request_invalid", { reason: "chunk_request" });
+      roundRemaining = false;
+      return {};
+    }
+    lastRequestAtMs = at;
+    lastRequestKind = "chunk";
+    wakePending = false;
+    const result = await sendSigned("local_messages/create", parsed.data, ctx);
+    if (result.kind !== "ok") {
+      roundRemaining = false;
+      return handleFailure(result);
+    }
+    const response = chunkResponse.safeParse(result.body);
+    if (!response.success || response.data.results.length !== chunks.length) {
+      log("response_invalid", { reason: "chunk_response" });
+      return handleFailure({ kind: "retry", reason: "response_invalid" });
+    }
+    deferredKeys.clear();
+    for (const [index, item] of chunks.entries()) {
+      const outcome = response.data.results[index] as ChunkOutcome;
+      if (await applyOutcome(item, outcome, now())) deferredKeys.add(item.key);
+      else if (outcome.result === "stored" || outcome.result === "duplicate") {
+        const head = roundTargets.get(item.key) ?? 0;
+        if (item.kind === "gap" ? item.conv.size === 0 || item.conv.path === null : item.conv.record.sent_offset >= head) roundTargets.delete(item.key);
+      }
+    }
+    markStatusesSent(statuses);
+    await persist();
+    await afterOk();
+    roundRemaining = roundTargets.size > 0 || deferredKeys.size > 0 || pendingStatuses.length > 0;
+    return {};
+  };
+
+  // ---- 繰り返し ----
+  let exitCode = 0;
+  try {
+    for (;;) {
+      if (signal?.aborted === true) break;
+      try {
+        if (dirty) await refresh();
+        const at = now();
+        const times = (await readSendTimes(dir)) ?? [];
+        const recent = times.filter((time) => time > at - SEND_WINDOW_MS);
+        const windowFreeAt = recent.length >= SEND_WINDOW_MAX ? (recent[recent.length - SEND_WINDOW_MAX] ?? at) + SEND_WINDOW_MS : at;
+        let decision = nextSend(buildView(at, muted), at);
+        if (decision.kind !== "wait" && windowFreeAt > at) decision = { kind: "wait", atMs: windowFreeAt };
+
+        if (decision.kind === "wait") {
+          await waker.wait(Math.min(Math.max(decision.atMs - at, 0), WAIT_CAP_MS));
+          continue;
+        }
+        if (decision.kind === "connect") {
+          lastRequestAtMs = at;
+          lastRequestKind = "connect";
+          startConnect();
+          continue;
+        }
+        const step = decision.kind === "heartbeat" ? await doHeartbeat() : await doChunkStep();
+        if (step.exit !== undefined) {
+          exitCode = step.exit;
+          break;
+        }
+      } catch (error) {
+        // 想定の外の失敗（共有ディレクトリ・会話ログの読み取り）で止まらない。種類だけを出して、少し待つ
+        log("run_error", { reason: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "error" });
+        dirty = true;
+        await waker.wait(REQUEST_SPACING_MS);
+      }
+    }
+  } finally {
+    socket.handle?.close();
+    watcher.stop?.();
+  }
+  return exitCode;
+}
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch (error) {
+    if (isErrno(error, "ENOENT")) return false;
+    throw error;
+  }
+}
+
+/** `outdated.json` の `min_version`。無ければ null、読めなければ null */
+async function readOutdated(dir: string): Promise<string | null> {
+  try {
+    const parsed: unknown = JSON.parse(await readFile(join(dir, OUTDATED_FILE), "utf8"));
+    const min = typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>)["min_version"] : undefined;
+    return typeof min === "string" ? min : null;
+  } catch {
+    return null;
+  }
+}
