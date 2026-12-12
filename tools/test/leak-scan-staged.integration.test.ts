@@ -279,12 +279,17 @@ function pathWithFakeGitleaks(script: string, neighborConfig = true): string {
   return `${dir}${delimiter}${process.env.PATH ?? ""}`;
 }
 
-/** `tomllib` を読み込めない `python3` を先頭に置いた `PATH` */
-function pathWithOldPython(): string {
+/** `tomllib` を読み込めない `python3` を置いたディレクトリ */
+function oldPythonDir(): string {
   const dir = tempDir("old-python-");
   writeFileSync(join(dir, "python3"), "#!/usr/bin/env bash\nexit 1\n");
   chmodSync(join(dir, "python3"), 0o755);
-  return `${dir}${delimiter}${process.env.PATH ?? ""}`;
+  return dir;
+}
+
+/** `tomllib` を読み込めない `python3` を先頭に置いた `PATH` */
+function pathWithOldPython(): string {
+  return `${oldPythonDir()}${delimiter}${process.env.PATH ?? ""}`;
 }
 
 describe("検査の道具が足りない手元では止まり、足りないものと入れ方を出す（#474 の 5）", () => {
@@ -335,10 +340,7 @@ describe("検査の道具が足りない手元では止まり、足りないも�
       const root = hookedRepo();
       const before = head(root);
       stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
-      const dir = tempDir("old-python-");
-      writeFileSync(join(dir, "python3"), "#!/usr/bin/env bash\nexit 1\n");
-      chmodSync(join(dir, "python3"), 0o755);
-      const result = commit(root, { PATH: `${dir}${delimiter}${pathWithoutGitleaks()}` });
+      const result = commit(root, { PATH: `${oldPythonDir()}${delimiter}${pathWithoutGitleaks()}` });
       expectBlocked(root, before, result);
       expect(result.output).toContain("gitleaks");
       expect(result.output).toContain("python3");
