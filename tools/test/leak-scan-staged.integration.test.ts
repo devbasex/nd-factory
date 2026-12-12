@@ -413,3 +413,169 @@ describe("ステージした変更が削除だけなら探さずに通す（#474
     TIMEOUT,
   );
 });
+
+/** つなぐ先の `pre-commit` を `dir` に置く。動くと `marker` に印を書き、`exitCode` で終わる。`stageFile` があれば、それをステージしてから終わる */
+function putChainedHook(dir: string, marker: string, exitCode: number, stageFile?: string): void {
+  mkdirSync(dir, { recursive: true });
+  const stageLine = stageFile === undefined ? "" : `git add -- ${JSON.stringify(stageFile)}\n`;
+  writeFileSync(join(dir, "pre-commit"), `#!/usr/bin/env bash\necho ran >> ${JSON.stringify(marker)}\n${stageLine}exit ${exitCode}\n`);
+  chmodSync(join(dir, "pre-commit"), 0o755);
+}
+
+const gitHooksDir = (root: string) => join(root, ".git", "hooks");
+
+describe("前から使っていた pre-commit をつなぎ、両方の結果で止める（#474 の 11）", () => {
+  it(
+    "(1) フックのディレクトリの pre-commit が 1 で終わると、当たりが無くても commit が止まる",
+    () => {
+      const root = hookedRepo();
+      const before = head(root);
+      const marker = join(tempDir("chain-marker-"), "ran");
+      putChainedHook(gitHooksDir(root), marker, 1);
+      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      expectBlocked(root, before, commit(root));
+      expect(existsSync(marker)).toBe(true);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "(2) その pre-commit が 0 で終わっても、当たりがあれば止まる",
+    () => {
+      const root = hookedRepo();
+      const before = head(root);
+      const marker = join(tempDir("chain-marker-"), "ran");
+      putChainedHook(gitHooksDir(root), marker, 0);
+      stage(root, { "src/settings.ts": `id ${fakeAccount()}\n` });
+      const result = commit(root);
+      expectBlocked(root, before, result);
+      expect(result.output).toContain("nd-aws-account-id");
+      expect(existsSync(marker)).toBe(true);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "(3) どちらも通れば commit が作られ、pre-commit が動いた印が残る",
+    () => {
+      const root = hookedRepo();
+      const before = head(root);
+      const marker = join(tempDir("chain-marker-"), "ran");
+      putChainedHook(gitHooksDir(root), marker, 0);
+      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      expectCommitted(root, before, commit(root));
+      expect(existsSync(marker)).toBe(true);
+    },
+    TIMEOUT,
+  );
+
+  describe("(4) leakcheck.chainedHooksPath に置いたディレクトリの pre-commit", () => {
+    it(
+      "1 で終わると止まり、0 で終わって当たりがあっても止まり、どちらも通れば commit が作られる",
+      () => {
+        const root = hookedRepo();
+        const dir = join(tempDir("chain-dir-"), "hooks");
+        const marker = join(tempDir("chain-marker-"), "ran");
+        git(root, "config", "--local", "leakcheck.chainedHooksPath", dir);
+        // 共有の git ディレクトリの pre-commit は、設定があるときは起動されない
+        putChainedHook(gitHooksDir(root), join(tempDir("unused-marker-"), "ran"), 1);
+
+        const before = head(root);
+        putChainedHook(dir, marker, 1);
+        stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+        expectBlocked(root, before, commit(root));
+        expect(existsSync(marker)).toBe(true);
+
+        putChainedHook(dir, marker, 0);
+        git(root, "reset", "-q");
+        stage(root, { "src/settings.ts": `id ${fakeAccount()}\n` });
+        expectBlocked(root, before, commit(root));
+
+        git(root, "reset", "-q");
+        rmSync(join(root, "src", "settings.ts"));
+        stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+        expectCommitted(root, before, commit(root));
+      },
+      TIMEOUT,
+    );
+  });
+
+  it(
+    "(5) 前からの pre-commit が当たりのあるファイルをステージすると止まる（手元の検査はつなぐ先の後に動く）",
+    () => {
+      const root = hookedRepo();
+      const before = head(root);
+      const marker = join(tempDir("chain-marker-"), "ran");
+      writeBytes(root, "src/settings.ts", `id ${fakeAccount()}\n`);
+      putChainedHook(gitHooksDir(root), marker, 0, "src/settings.ts");
+      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      const result = commit(root);
+      expectBlocked(root, before, result);
+      expect(result.output).toContain("src/settings.ts");
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "(6) leakcheck.chainedHooksPath が .githooks を指しても、起点が自分を呼び続けずに終わり、検査は動く",
+    () => {
+      const root = hookedRepo();
+      git(root, "config", "--local", "leakcheck.chainedHooksPath", ".githooks");
+      const before = head(root);
+      stage(root, { "src/settings.ts": `id ${fakeAccount()}\n` });
+      expectBlocked(root, before, commit(root));
+      git(root, "reset", "-q");
+      rmSync(join(root, "src", "settings.ts"));
+      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      expectCommitted(root, before, commit(root));
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "(6) leakcheck.chainedHooksPath が起点へのシンボリックリンクを指しても、自分を呼び続けずに終わり、検査は動く",
+    () => {
+      const root = hookedRepo();
+      const dir = join(tempDir("chain-link-"), "hooks");
+      mkdirSync(dir, { recursive: true });
+      symlinkSync(join(root, ".githooks", "pre-commit"), join(dir, "pre-commit"));
+      git(root, "config", "--local", "leakcheck.chainedHooksPath", dir);
+      const before = head(root);
+      stage(root, { "src/settings.ts": `id ${fakeAccount()}\n` });
+      expectBlocked(root, before, commit(root));
+      git(root, "reset", "-q");
+      rmSync(join(root, "src", "settings.ts"));
+      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      expectCommitted(root, before, commit(root));
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "(7) core.hooksPath が ~/ で始まる値でも、案内どおりに控えると、そのディレクトリの pre-commit が動き、1 で終わると止まる",
+    () => {
+      const root = hookedRepo();
+      const home = tempDir("chain-home-");
+      const marker = join(tempDir("chain-marker-"), "ran");
+      putChainedHook(join(home, "custom-hooks"), marker, 1);
+      git(root, "config", "--local", "leakcheck.chainedHooksPath", "~/custom-hooks");
+      const before = head(root);
+      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      expectBlocked(root, before, commit(root, { HOME: home }));
+      expect(existsSync(marker)).toBe(true);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "設定のディレクトリが無いときは、手元の検査だけが動いて通る",
+    () => {
+      const root = hookedRepo();
+      git(root, "config", "--local", "leakcheck.chainedHooksPath", join(tempDir("chain-gone-"), "missing"));
+      const before = head(root);
+      stage(root, { "src/clean.ts": "export const greeting = \"hello\";\n" });
+      expectCommitted(root, before, commit(root));
+    },
+    TIMEOUT,
+  );
+});
