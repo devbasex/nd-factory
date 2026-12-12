@@ -492,14 +492,17 @@ describe("appPermissionsBoundary", () => {
     },
   );
 
-  // API の ID は CloudFormation が付けるので名前で限れない。この設置のアカウントとリージョンの、ステージ ws の接続の経路に限る
-  it("execute-api:ManageConnections は、ステージ ws の接続の経路だけに許す", () => {
+  // API の ID は CloudFormation が付けるので名前で限れない。この設置のアカウントとリージョンの、この設置の名前のステージの接続の経路に限る。
+  // ステージの名前を設置で分けるので、同じアカウントの別の設置の接続は境界の外になる
+  it("execute-api:ManageConnections は、この設置の名前のステージの接続の経路だけに許す", () => {
     const connection = (stage: string) => `arn:aws:execute-api:us-west-2:${FAKE_ACCOUNT}:a1b2c3d4e5/${stage}/POST/@connections/EXAMPLE=`;
-    expect(statements(doc, "Allow", "execute-api:ManageConnections", connection("ws"))).not.toEqual([]);
-    expect(statements(doc, "Allow", "execute-api:ManageConnections", connection("prod"))).toEqual([]);
+    expect(statements(doc, "Allow", "execute-api:ManageConnections", connection("acme-test-ws"))).not.toEqual([]);
+    for (const other of ["ws", "acme-prod-ws", "other-test-ws", "prod"]) {
+      expect(statements(doc, "Allow", "execute-api:ManageConnections", connection(other)), other).toEqual([]);
+    }
     expect(statements(doc, "Allow", "execute-api:Invoke")).toEqual([]);
     expect(statements(doc, "Allow", "execute-api:ManageConnections").flatMap((s) => list(s.Resource))).toEqual([
-      `arn:aws:execute-api:us-west-2:${FAKE_ACCOUNT}:*/ws/*/@connections/*`,
+      `arn:aws:execute-api:us-west-2:${FAKE_ACCOUNT}:*/acme-test-ws/*/@connections/*`,
     ]);
   });
 

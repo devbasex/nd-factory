@@ -496,7 +496,7 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     const routes = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::ApiGatewayV2::Route" && String(r.Properties?.["RouteKey"]).startsWith("$"));
     expect(routes.map((r) => r.Properties?.["RouteKey"]).sort()).toEqual(["$connect", "$default"]);
     for (const route of routes) expect(route.Properties?.["AuthorizationType"]).toBe("NONE");
-    const stage = Object.values(resources(built.template)).find((r) => r.Type === "AWS::ApiGatewayV2::Stage" && r.Properties?.["StageName"] === "ws");
+    const stage = Object.values(resources(built.template)).find((r) => r.Type === "AWS::ApiGatewayV2::Stage" && r.Properties?.["StageName"] === "acme-test-ws");
     expect(stage?.Properties?.["AutoDeploy"]).toBe(true);
   });
 

@@ -13,7 +13,6 @@ import {
   resourceName,
   settingsParameterName,
   stackName,
-  MACHINE_SOCKET_STAGE,
   TAG_KEYS,
 } from "./naming.ts";
 
@@ -74,8 +73,8 @@ function arnShapes(input: BootstrapInput) {
     localKey: [arn("kms", "key/*")],
     // 定期ジョブのスケジュール（スケジュールのグループによらず、この設置の名前のもの）
     schedule: [arn("scheduler", `schedule/*/${prefix}-*`)],
-    // WebSocket API の接続の管理。API の ID は CloudFormation が付けるので名前で限れず、ステージの名前と経路の形で限る
-    socketConnections: [arn("execute-api", `*/${MACHINE_SOCKET_STAGE}/*/@connections/*`)],
+    // WebSocket API の接続の管理。API の ID は CloudFormation が付けるので名前で限れず、この設置の名前のステージと経路の形で限る
+    socketConnections: [arn("execute-api", `*/${appResourceNames(s).machineSocketStage}/*/@connections/*`)],
     // タグを持てないので、この設置に限れない
     originAccessControl: [arn("cloudfront", "origin-access-control/*", "")],
     ec2: [arn("ec2", "*")],

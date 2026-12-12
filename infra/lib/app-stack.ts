@@ -46,7 +46,7 @@ import type { Construct } from "constructs";
 import { CostWatch } from "./cost-watch.ts";
 import { DbPrepFunction } from "./db-prep-function.ts";
 import { ApiRoutes } from "./api-routes.ts";
-import { type AppResourceNames, MACHINE_SOCKET_STAGE, appResourceNames, applyTags, idpResponseUrl, loginDomainUrl, ndRuntimeDownloadName, resourceName as resourceNameOf, secretName } from "./naming.ts";
+import { type AppResourceNames, appResourceNames, applyTags, idpResponseUrl, loginDomainUrl, ndRuntimeDownloadName, resourceName as resourceNameOf, secretName } from "./naming.ts";
 import { Network } from "./network.ts";
 import { ProgressDb } from "./progress-db.ts";
 import { ServiceTable, TABLE_ENV_NAMES } from "./service-table.ts";
@@ -332,7 +332,7 @@ export class AppStack extends Stack {
       connectRouteOptions: { integration },
       defaultRouteOptions: { integration },
     });
-    const stage = new WebSocketStage(this, "MachineSocketStage", { webSocketApi: socket, stageName: MACHINE_SOCKET_STAGE, autoDeploy: true });
+    const stage = new WebSocketStage(this, "MachineSocketStage", { webSocketApi: socket, stageName: props.names.machineSocketStage, autoDeploy: true });
     stage.grantManagementApiAccess(props.apiFunction);
     return { url: stage.url, managementEndpoint: stage.callbackUrl, stage };
   }

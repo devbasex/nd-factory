@@ -16,9 +16,6 @@ export const STACK_KEYS: readonly StackKey[] = ["app", "pipeline"];
 // 費用を分けて読むタグのキー。値は接頭辞と環境の名前
 export const TAG_KEYS = ["app-prefix", "app-env"] as const;
 
-// 手元のマシンの WebSocket API のステージの名前。URL の末尾になり、アプリ専用の bootstrap の権限の境界が接続の管理の ARN を限る
-export const MACHINE_SOCKET_STAGE = "ws";
-
 const USE_SHAPE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 function checkUse(use: string): void {
@@ -82,6 +79,9 @@ export function appResourceNames(s: Naming) {
     machineApiFunction: resourceName(s, "machine-api"),
     machineSocketApi: resourceName(s, "machine-socket"),
     machineSocketFunction: resourceName(s, "machine-socket"),
+    // WebSocket API のステージ。URL の末尾になる。API の ID は CloudFormation が付けて名前で限れないので、アプリ専用の bootstrap の
+    // 権限の境界は、このステージの名前で接続の管理の ARN を限る。設置ごとに名前を分け、別の設置の接続を境界の外に置く
+    machineSocketStage: resourceName(s, "ws"),
     localPurgeFunction: resourceName(s, "local-purge"),
     localPurgeSchedule: resourceName(s, "local-purge"),
     vpc: resourceName(s, "vpc"),
