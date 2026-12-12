@@ -1,6 +1,6 @@
 import type { ChunkItem, StatusItem } from "@nd-factory/contracts/machine-endpoint";
 import { parseLocalSessionStatus } from "@nd-factory/contracts/local-session-status";
-import type { localRole } from "@nd-factory/contracts/rows/local";
+import { HOST_CONTAINER_ID, type localRole } from "@nd-factory/contracts/rows/local";
 import { join } from "node:path";
 import type { z } from "zod";
 import { checkTranscriptPath, hostProjectsRoot, isSkipped, listSessions, readStatusFile, type SessionNotice } from "./sessions.ts";
@@ -11,8 +11,6 @@ import type { StatusRecord, TranscriptRecord } from "./state.ts";
 // ホストの共有ディレクトリのセッションファイルから、手元の会話（コンテナの ID・ラッパーの ID の組）を決め、
 // 送っていないバイト列を 1 つずつのチャンクにし、サーバーの応答を送信の記録へ反映する。開発コンテナの分は、同じ型で足せるようにしてある。
 // 共有ディレクトリにも会話ログにも書かない
-
-export const HOST_CONTAINER_ID = "host";
 
 type Role = z.infer<typeof localRole>;
 
@@ -36,7 +34,7 @@ export type Conv = {
 export type ChangedStatus = { containerId: string; sessionId: string; sha256: string; item: Omit<StatusItem, "read_at"> };
 
 /** 読まなかったもの。`scope` が `session` のものだけが、ハートビートの `rejected_sessions` の件数に入る（status のファイルの読めなさは数えない） */
-export type RejectedSession = { containerId: string; sessionId: string; reason: string; scope: "session" | "status" };
+type RejectedSession = { containerId: string; sessionId: string; reason: string; scope: "session" | "status" };
 
 export type HostScan = {
   /** ハートビートの `sessions` に載せるもの（`relay: false` と読まないものを除く） */

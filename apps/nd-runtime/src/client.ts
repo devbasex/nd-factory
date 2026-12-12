@@ -220,7 +220,7 @@ export async function readSendTimes(dir: string): Promise<number[] | null> {
 }
 
 /** 送った時刻を直近 600 秒の分だけ残して追記する（`send-at`）。WebSocket の `$connect` もこの列に入れる */
-export async function recordSend(dir: string, atMs: number): Promise<void> {
+async function recordSend(dir: string, atMs: number): Promise<void> {
   const kept = ((await readSendTimes(dir)) ?? []).filter((value) => value > atMs - SEND_WINDOW_MS);
   kept.push(atMs);
   await writeFileAtomic(join(dir, SEND_AT_FILE), kept.join("\n") + "\n", 0o600);

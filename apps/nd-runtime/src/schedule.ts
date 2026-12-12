@@ -3,12 +3,12 @@
 /** 要求と要求の間の下限（ミリ秒）。`$connect` も同じ列に並べる */
 export const REQUEST_SPACING_MS = 2_000;
 /** ハートビートの間隔（ミリ秒）。送っていないバイト列があっても、70 秒までは後に回す */
-export const HEARTBEAT_INTERVAL_MS = 60_000;
-export const HEARTBEAT_MAX_DELAY_MS = 70_000;
+const HEARTBEAT_INTERVAL_MS = 60_000;
+const HEARTBEAT_MAX_DELAY_MS = 70_000;
 /** WebSocket が切れている間のリクエストの間隔の上限（ミリ秒） */
 export const DISCONNECTED_INTERVAL_MS = 15_000;
 
-export type SendKind = "connect" | "heartbeat" | "chunk" | "wait";
+type SendKind = "connect" | "heartbeat" | "chunk" | "wait";
 
 export type SendView = {
   /** 直前の要求（`$connect` を含む）を送った時刻 */

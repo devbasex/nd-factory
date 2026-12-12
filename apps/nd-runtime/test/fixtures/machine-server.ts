@@ -4,7 +4,7 @@ import { reply, startServer, type FakeServer, type Recorded } from "../support.t
 // 偽のエンドポイント machine。ハートビートとチャンクの要求を形の検査にかけて記録し、チャンクはオフセットで照合して応答する。
 // DPoP の proof の照合は client.test.ts が受け持つので、ここでは見ない
 
-export type ChunkOutcomeWire = ChunkResponse["results"][number];
+type ChunkOutcomeWire = ChunkResponse["results"][number];
 
 export type MachineServerOptions = {
   /** 応答の `request_interval_seconds`（既定 2） */

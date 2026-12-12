@@ -29,7 +29,7 @@ export type SessionNotice = {
   skipped?: SessionSkipReason;
 };
 
-export type SessionSkipReason = "container_mismatch" | "read_error";
+type SessionSkipReason = "container_mismatch" | "read_error";
 
 /** 読めなかったセッションファイル（形の違い・読めない）。理由の種類とラッパーの ID だけを持つ */
 export type SkippedSession = { containerId: string; sessionId: string; skipped: SessionSkipReason };
