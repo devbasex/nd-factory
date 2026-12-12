@@ -362,6 +362,32 @@ describe("initCommand", () => {
     expect(await readFile(join(dir, "state.json"), "utf8")).toBe(stateBefore);
   });
 
+  it("token が無くても online と知っているマシンの --new-key は終了コード 1 で、キーを消さない", async () => {
+    await init();
+    await setRegistered({ token: undefined, machine_state: "online" });
+    const keyBefore = await readFile(join(dir, KEY_FILES.file), "utf8");
+    const again = await init({ newKey: true });
+    expect(again.code).toBe(1);
+    expect(again.err.join("\n")).toContain("--new-key --force");
+    expect(await readFile(join(dir, KEY_FILES.file), "utf8")).toBe(keyBefore);
+  });
+
+  it.each([
+    ["state.json が無い", null],
+    ["state.json が読めない形", "{not json"],
+  ])("%s ときでも、キーのファイルが残っていれば init は終了コード 1 で上書きしない", async (_name, content) => {
+    await init();
+    const keyBefore = await readFile(join(dir, KEY_FILES.file), "utf8");
+    if (content === null) await rm(join(dir, "state.json"));
+    else await writeFile(join(dir, "state.json"), content);
+    for (const newKey of [false, true]) {
+      const again = await init({ newKey });
+      expect(again.code).toBe(1);
+      expect(again.err.join("\n")).toContain(join(dir, KEY_FILES.file));
+      expect(await readFile(join(dir, KEY_FILES.file), "utf8")).toBe(keyBefore);
+    }
+  });
+
   it("--new-key --force は表示したマシンの ID を打ち込んだときだけ作り直し、記録を残す", async () => {
     await init();
     await setRegistered({ machine_state: "online" });

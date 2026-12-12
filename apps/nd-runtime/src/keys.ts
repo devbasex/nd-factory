@@ -1,4 +1,4 @@
-import { appendFile, rm } from "node:fs/promises";
+import { access, appendFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { createClock } from "@nd-factory/core/clock";
 import { calculateJwkThumbprint, type JWK } from "jose";
@@ -39,6 +39,19 @@ export async function initCommand(dir: string, opts: InitOptions, io: Io, deps: 
   const state = await readState(dir);
   const existing = state?.key_jwk !== undefined && state.key_storage !== undefined ? state : null;
 
+  if (existing === null) {
+    // state.json が無い・読めない形でも、キーのファイルは残り得る。初回と扱って上書きすると元の秘密鍵を戻せないので止める
+    const leftovers = await existingKeyFiles(dir);
+    if (leftovers.length > 0) {
+      io.err(`状態ファイルが無いか読めませんが、端末キーのファイルが残っています: ${leftovers.join("、")}`);
+      io.err(
+        "キーを上書きしないので止めます。state.json を戻してください。" +
+          "このキーの登録を画面で解除したうえで作り直すときは、上のファイルを別の場所へ移してから init を打ってください",
+      );
+      return 1;
+    }
+  }
+
   let rekeyedWithForce: string | null = null;
   if (existing !== null) {
     if (!opts.newKey) {
@@ -46,17 +59,25 @@ export async function initCommand(dir: string, opts: InitOptions, io: Io, deps: 
       io.err("作り直すときは --new-key を付けてください（作り直せる条件は運用の文書にあります）");
       return 1;
     }
-    // 作り直せるのは、最後に受けた状態が deleted か suspended のとき（登録の token が無いときを含む）だけ。
+    // 作り直せるのは、最後に受けた状態が deleted か suspended のときと、まだ登録していない（token も最後に受けた状態も無い）ときだけ。
+    // token が無くても、登録待ちか online と知っているマシンは作り直さない。
     // 作り直すと、以後の要求が登録と違うキーの proof になり、サーバーに拒まれ続けるため
     const rekeyable =
-      existing.machine_state === "deleted" || existing.machine_state === "suspended" || existing.token === undefined;
+      existing.machine_state === "deleted" ||
+      existing.machine_state === "suspended" ||
+      (existing.token === undefined && existing.machine_state === undefined);
     if (!rekeyable) {
-      const machineId = machineIdOf(existing) ?? "（不明）";
+      const knownId = machineIdOf(existing);
+      const machineId = knownId ?? "（不明）";
       if (!opts.force) {
         io.err(
           `このマシン（${machineId}）は登録待ちか使用中です。先に画面で登録を解除してください。` +
             "それでも作り直すときは --new-key --force を打ってください",
         );
+        return 1;
+      }
+      if (knownId === undefined) {
+        io.err("マシンの ID が分からないので、確認つきの作り直しができません。先に画面で登録を解除してください");
         return 1;
       }
       io.out(`作り直すマシンの ID: ${machineId}`);
@@ -115,4 +136,19 @@ export async function initCommand(dir: string, opts: InitOptions, io: Io, deps: 
   io.out(`フィンガープリント: ${fingerprint}`);
   io.out("次に、画面でマシンを登録して登録の token を取り、register を打ってください");
   return 0;
+}
+
+/** 状態ディレクトリに残っている端末キーのファイル（保管庫ごと）のパス */
+async function existingKeyFiles(dir: string): Promise<string[]> {
+  const found: string[] = [];
+  for (const kind of Object.keys(KEY_FILES) as KeyStoreKind[]) {
+    const path = join(dir, KEY_FILES[kind]);
+    try {
+      await access(path);
+      found.push(path);
+    } catch {
+      // 無い
+    }
+  }
+  return found;
 }
