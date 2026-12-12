@@ -5,7 +5,7 @@ import { useI18n } from "../../i18n/context.ts";
 import { formatDateTime } from "../../i18n/format.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { OPEN_SUBAGENTS_MAX } from "../../transcript/engine.ts";
-import type { ChunkIn, DisplayUnit } from "../../transcript/types.ts";
+import type { DisplayUnit } from "../../transcript/types.ts";
 import { findSubagent } from "../../transcript/subagent.ts";
 import { type TranscriptStream, useTranscript } from "../../transcript/use-transcript.ts";
 import { Button } from "../../ui/button.tsx";
@@ -17,6 +17,9 @@ import { TimeText } from "../../ui/time-text.tsx";
 import { TopBar } from "../../ui/top-bar.tsx";
 import { ConversationFlow } from "../conversation.tsx";
 import { startForegroundPolling, useForegroundPolling } from "../shared/foreground-polling.ts";
+import { toChunk } from "./chunks.ts";
+import { machineNotices } from "./machine-notices.ts";
+import { MachineNotices } from "./machine-status.tsx";
 import { createSessionCache, type SessionRows } from "./session-cache.ts";
 import { type SubagentSource } from "./tool-view.tsx";
 import { UnitView } from "./unit-view.tsx";
@@ -42,30 +45,6 @@ function pageOf<T>(reply: Awaited<ReturnType<LocalClient["call"]>>): Page<T> {
   if (first === undefined) return { kind: "error" };
   if (!first.ok) return first.status === 403 || first.status === 404 ? { kind: "notFound" } : { kind: "error" };
   return { kind: "ok", items: first.items ?? [], next: first.next_cursor ?? null };
-}
-
-function decodeBase64(text: string): Uint8Array {
-  const binary = atob(text);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-  return bytes;
-}
-
-// 会話ログの ID は「パスの SHA-256 の先頭 16 字-世代」。世代は ID の末尾の番号
-function generationOf(fileId: string): number {
-  return Number(/-(\d+)$/.exec(fileId)?.[1] ?? 0);
-}
-
-function toChunk(row: MessageRow): ChunkIn {
-  return {
-    seq: row.seq,
-    fileId: row.file_id,
-    generation: generationOf(row.file_id),
-    startOffset: row.offset,
-    length: row.length,
-    body: row.body === null ? null : decodeBase64(row.body),
-    gapReason: row.gap ? (row.gap_reason ?? "missing") : null,
-  };
 }
 
 const newestOf = (rows: readonly MessageRow[]): number | null => (rows.length === 0 ? null : Math.max(...rows.map((r) => r.seq)));
@@ -499,8 +478,8 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
   }
 
   const units = transcript.units;
-  const offline = machine?.state === "offline";
-  const lastAt = machine?.last_heartbeat_at ?? null;
+  // ホストの会話には、収集コンテナの文言を出さない
+  const notices = machine === null ? [] : machineNotices(machine).filter((n) => n.kind !== "collector" || containerId !== "host");
   const items = units.map((unit) => ({
     key: unit.key,
     node: (
@@ -542,11 +521,16 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
           </Link>
         </p>
         <LocalSessionHeader machine={machine} session={session} />
-        {offline ? (
-          <p className="nd-note" role="note" data-notice="machine-offline">
-            {lastAt === null ? t("local.session.machineOfflineNever") : t("local.session.machineOffline", { at: formatDateTime(lastAt, { locale, timeZone }) })}
-          </p>
-        ) : null}
+        <MachineNotices
+          notices={notices}
+          action={(notice) =>
+            notice.kind === "outdated" ? (
+              <Link className="nd-link-block" to={routePath("R14")}>
+                {t("local.notices.updateSteps")}
+              </Link>
+            ) : null
+          }
+        />
         {s.readAt !== null && (!io.online() || !s.polling.online) ? (
           <p className="nd-note">
             {t("local.session.lastRead")} <TimeText iso={new Date(s.readAt).toISOString()} mode="relative" />

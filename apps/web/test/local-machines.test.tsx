@@ -1,0 +1,215 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { ScreenDevice } from "../src/app/device-view.ts";
+import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
+import type { ApiReply } from "../src/offline/api-transport.ts";
+import { LocalMachinesSection } from "../src/screens/local/local-machines.tsx";
+import { OrganizersScreen } from "../src/screens/organizers.tsx";
+import { NOW, render, unmountAll } from "./support/render.tsx";
+
+// R2 の「手元のマシン」のセクション（#399 の受け入れ条件 1・10・11・13）
+
+type Row = Record<string, unknown>;
+const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
+const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
+
+const reply = (first: unknown): ApiReply => ({ kind: "response", status: 200, result: { ok: true, results: [first] as never }, retryAfter: null, date: null, owner: SESSION });
+const list = (items: Row[]) => ({ ok: true, items, next_cursor: null });
+
+const io = (device: ScreenDevice | null = null): ScreenIo =>
+  ({
+    online: () => true,
+    readTime: async () => null,
+    device,
+    auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
+    clock: { epochMs: () => NOW },
+  }) as unknown as ScreenIo;
+
+const machineRow = (over: Row = {}): Row => ({
+  machine_id: MACHINE,
+  name: "acme-pc",
+  state: "online",
+  last_heartbeat_at: "2026-01-02T23:59:00.000Z",
+  key_storage: "secure_enclave",
+  collector_state: "running",
+  suspended_reason: null,
+  runtime_version: "0.1.0",
+  clock_skew_seconds: 0,
+  paused: false,
+  runtime_outdated: false,
+  min_runtime_version: "0.1.0",
+  quota_state: "none",
+  stored_bytes_30d: 0,
+  max_stored_bytes: 1,
+  places: [],
+  ...over,
+});
+
+const sessionRow = (over: Row = {}): Row => ({
+  machine_id: MACHINE,
+  container_id: "host",
+  place: { kind: "host", name: null },
+  place_state: "online",
+  session_id: "organizer-1",
+  agent_id: null,
+  parent_file_id: null,
+  tool_use_id: null,
+  name: "acme-organizer",
+  role: "organizer",
+  started_at: "2026-01-02T00:00:00.000Z",
+  last_chunk_at: "2026-01-02T23:00:00.000Z",
+  status: null,
+  status_received_at: null,
+  ...over,
+});
+
+const inContainer = (id: string, name: string, over: Row = {}): Row =>
+  sessionRow({ container_id: id, place: { kind: "container", name }, place_state: "running", ...over });
+
+function clientOf(machines: Row[], sessions: Row[]) {
+  const calls: string[] = [];
+  const client = {
+    call: async (name: string) => {
+      calls.push(name);
+      if (name === "machines.list") return reply(list(machines));
+      if (name === "local_sessions.list") return reply(list(sessions));
+      return reply(list([]));
+    },
+  };
+  return { client, calls };
+}
+
+async function until(check: () => void): Promise<void> {
+  for (let i = 0; i < 50; i++) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    try {
+      check();
+      return;
+    } catch {
+      // まだ終わっていない
+    }
+  }
+  check();
+}
+
+const section = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="local-machines"]');
+
+function show(machines: Row[], sessions: Row[], device: ScreenDevice | null = null) {
+  const { client, calls } = clientOf(machines, sessions);
+  const view = render(<LocalMachinesSection client={client as unknown as RouteClient<"R2">} io={io(device)} />);
+  return { ...view, calls };
+}
+
+const placeHeadings = (host: HTMLElement) => [...host.querySelectorAll("[data-placement] h4")].map((h) => h.textContent);
+const rowLinks = (host: HTMLElement) => [...host.querySelectorAll<HTMLAnchorElement>("[data-local-session] a")];
+
+beforeEach(() => {
+  window.localStorage.clear();
+});
+afterEach(unmountAll);
+
+describe("R2 の手元のマシン", () => {
+  it("自分のマシンの下に「ホスト」と 2 つのコンテナの段を出し、段ごとにオーガナイザーとレーンの行を出して、行から R17 を開く", async () => {
+    const { host } = show(
+      [machineRow()],
+      [
+        sessionRow(),
+        sessionRow({ session_id: "organizer-2", name: "acme-organizer-2" }),
+        inContainer("dev-1-a1b2c3", "dev-1", { session_id: "lane-1", role: "conductor", name: "lane" }),
+        inContainer("dev-2-d4e5f6", "dev-2", { session_id: "lane-1", role: "conductor", name: "lane" }),
+      ],
+    );
+    await until(() => expect(rowLinks(host)).toHaveLength(4));
+    expect(section(host)!.querySelector("h3")!.textContent).toContain("acme-pc");
+    expect(placeHeadings(host)).toEqual(["ホスト", "dev-1", "dev-2"]);
+    expect(rowLinks(host).map((a) => a.getAttribute("href"))).toEqual([
+      `/m/${MACHINE}/c/host/sessions/organizer-1`,
+      `/m/${MACHINE}/c/host/sessions/organizer-2`,
+      `/m/${MACHINE}/c/dev-1-a1b2c3/sessions/lane-1`,
+      `/m/${MACHINE}/c/dev-2-d4e5f6/sessions/lane-1`,
+    ]);
+    const lane = host.querySelector('[data-local-session="lane-1"]')!;
+    expect(lane.textContent).toContain("手元");
+    expect(lane.textContent).toContain("レーン");
+    expect(section(host)!.textContent).toContain("コンテナの区別は表示のためのものです");
+    expect(section(host)!.textContent).toContain("送らない設定（`--no-relay`）で起動したセッションと、一時停止中に始まったセッションはここに出ません");
+  });
+
+  it("自分のマシンが無ければ、セクションを出さない", async () => {
+    const { host, calls } = show([], []);
+    await until(() => expect(calls).toContain("local_sessions.list"));
+    expect(section(host)).toBeNull();
+  });
+
+  it("会話の行が無いマシンには「まだ会話がありません」を出す", async () => {
+    const { host } = show([machineRow()], []);
+    await until(() => expect(section(host)?.textContent).toContain("まだ会話がありません"));
+  });
+
+  it("止まっているコンテナの段に「止まっている」のバッジと、最後に受けた時刻と読める日付を出す", async () => {
+    const { host } = show([machineRow()], [inContainer("dev-1-a1b2c3", "dev-1", { place_state: "stopped", last_chunk_at: "2026-01-02T00:00:00.000Z" })]);
+    await until(() => expect(host.querySelector("[data-placement]")).not.toBeNull());
+    const place = host.querySelector("[data-placement]")!;
+    expect(place.textContent).toContain("止まっている");
+    expect(place.textContent).toContain("会話は 2026/02/01 まで読めます");
+  });
+
+  it("一時停止中・送る量の上限・nd ランタイムの更新・収集コンテナの文言を、マシンの見出しに出す", async () => {
+    const { host } = show([machineRow({ paused: true, quota_state: "storage_full", runtime_outdated: true, min_runtime_version: "0.2.0", collector_state: "docker_unavailable" })], []);
+    await until(() => expect(section(host)?.textContent).toContain("一時停止中です。手元で `nd-runtime resume` を打つと送り始めます"));
+    const text = section(host)!.textContent!;
+    expect(text).toContain("送る量の上限に達しています。手元の会話ログは残っているので、上限が戻ると続きから届きます");
+    expect(text).toContain("nd ランタイムを更新してください（0.2.0 以上が要ります）。更新するまで会話は届きません");
+    expect(text).toContain("コンテナの中の会話を集められません（Docker を使えません）。ホストの会話は届いています");
+    // 版の文言から R14 の手順へ進める
+    expect(section(host)!.querySelector('[data-notice="outdated"] a')!.getAttribute("href")).toBe("/me");
+    expect(section(host)!.querySelector('[role="img"]')!.getAttribute("aria-label")).toBe("一時停止中");
+  });
+
+  it("名前の無いラッパーの行は、端末のキャッシュの最後の人の発言を名前にし、無ければ起動の時刻にする", async () => {
+    const line = (n: number, text: string) => JSON.stringify({ type: "user", uuid: `u-${n}`, timestamp: "2026-01-02T00:00:00.000Z", message: { role: "user", content: text } });
+    const bytes = new TextEncoder().encode(`${line(1, "最初の発言")}\n${line(2, "後の発言")}\n`);
+    const tail = {
+      items: [{ seq: 1, file_id: "0123456789abcdef-0", offset: 0, length: bytes.length, read_at: "2026-01-02T00:00:00.000Z", gap: false, gap_reason: null, body: Buffer.from(bytes).toString("base64") }],
+      older: false,
+    };
+    const device = {
+      takeRejection: () => null,
+      begin: async () => ({ fetchSeq: 1, generation: 0, owner: SESSION }),
+      apply: async (_t: unknown, _r: unknown, _p: unknown, showNow: () => void) => (showNow(), "shown"),
+      readSnapshot: async (kind: string, targetId: string) =>
+        kind === "local-messages" && targetId === `${MACHINE}/host/spoken` ? { kind: "value", value: tail, receivedAt: NOW, generation: 0 } : { kind: "none" },
+      pendingOf: async () => null,
+      subscribe: () => () => {},
+    } as unknown as ScreenDevice;
+    const { host } = show([machineRow()], [sessionRow({ session_id: "spoken", name: "" }), sessionRow({ session_id: "silent", name: "", last_chunk_at: null })], device);
+    await until(() => expect(rowLinks(host)[0]?.textContent).toBe("後の発言"));
+    expect(rowLinks(host)[1]!.textContent).toMatch(/2026\/01\/02/);
+  });
+
+  it("R2 の画面は、サービスのオーガナイザーが無くても手元のマシンを出し、ほかの人（マシンが無い人）には出さない", async () => {
+    const screen = (machines: Row[]) => {
+      const { client } = clientOf(machines, [sessionRow()]);
+      return render(
+        <OrganizersScreen
+          client={client as never}
+          io={io()}
+          role="unknown"
+          frame={{ counts: null, places: [], sprintsPath: null, projectTeams: new Map(), teams: [], role: () => "unknown" }}
+          self={null}
+          params={{}}
+        />,
+      );
+    };
+    const mine = screen([machineRow()]);
+    await until(() => expect(section(mine.host)).not.toBeNull());
+    expect(mine.host.textContent).toContain("オーガナイザーがありません");
+    unmountAll();
+    const other = screen([]);
+    await until(() => expect(other.host.textContent).toContain("オーガナイザーがありません"));
+    expect(section(other.host)).toBeNull();
+  });
+});

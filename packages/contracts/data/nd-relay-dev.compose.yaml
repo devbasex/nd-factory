@@ -1,0 +1,7 @@
+services:
+  dev:
+    volumes:
+      - nd-relay:/nd-relay
+volumes:
+  nd-relay:
+    external: true

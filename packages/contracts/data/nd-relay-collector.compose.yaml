@@ -1,0 +1,12 @@
+services:
+  nd-relay-collector:
+    image: node:24-alpine
+    container_name: nd-relay-collector
+    restart: unless-stopped
+    network_mode: none
+    volumes:
+      - nd-relay:/nd-relay
+    command: ["sh", "-c", "chmod 1777 /nd-relay && mkdir -p /opt/nd-runtime && exec sleep infinity"]
+volumes:
+  nd-relay:
+    external: true

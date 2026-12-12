@@ -409,7 +409,8 @@ function chatClientOf<R extends RouteId>(handler: ChatHandler) {
   const client = {
     call: async (name: string, items: readonly Record<string, unknown>[]) => {
       calls.push({ name, items });
-      return replyOf(handler(name, items));
+      // R2 の手元のマシンの読み出しは、このファイルのテストでは 0 件にする（中身は local-machines.test.tsx が確かめる）
+      return replyOf(name === "machines.list" || name === "local_sessions.list" ? [{ ok: true, items: [], nextCursor: null }] : handler(name, items));
     },
   } as unknown as RouteClient<R>;
   return { client, calls };

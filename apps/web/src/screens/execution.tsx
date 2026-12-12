@@ -4,7 +4,6 @@ import { useMemo, useState } from "react";
 import { useLocation } from "react-router";
 import type { ListRow, RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
-import type { MessageKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { DetailList } from "../ui/detail-list.tsx";
@@ -12,7 +11,6 @@ import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { SelectField } from "../ui/select-field.tsx";
-import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
@@ -23,34 +21,14 @@ import { type SettingsAction, useSettingsAction } from "./shared/settings-action
 import { ActionNotes, BlindDialog, errorsOf } from "./shared/settings-parts.tsx";
 import { INFERENCE_KEYS, PLACE_KEYS } from "./shared/sprint-keys.ts";
 
-// R11 実行の場所。チームの既定の実行の場所と推論の手段・持ち込みのキーの一覧・手元のマシンの一覧を出し、持ち主には
-// 変える・キーを足す・外す・手元のマシンを登録する・外すを出す（screens.md の「設定の各画面」の R11 の行）。メンバーには読むだけ。
+// R11 実行の場所。チームの既定の実行の場所と推論の手段・持ち込みのキーの一覧を出し、持ち主には変える・キーを足す・外すを出す
+// （screens.md の「設定の各画面」の R11 の行）。メンバーには読むだけ。手元のマシンは持ち主の利用者に登録するので R14 に置く。
 // byok のキーの値は、結果の形が持たないので画面にも出ない。足すダイアログの欄は値を伏せ、確定か閉じたときに消す。
 // オフラインでは「読めない」画面
 
 type Settings = Extract<ResultOf<Extract<(typeof OPERATIONS)[number], { name: "execution_settings.get" }>>, { ok: true }>["item"];
 type ModelKey = ListRow<"model_keys.list">;
-type Machine = ListRow<"machines.list">;
-type Detail = { settings: Settings | null; keys: ModelKey[]; machines: Machine[] };
-type RemovalKind = "no_longer_used" | "compromised";
-
-const MACHINE_STATES: Record<Machine["state"], { tone: StatusBadgeProps["tone"]; key: MessageKey }> = {
-  pending: { tone: "pending", key: "screens.execution.machineStates.pending" },
-  online: { tone: "running", key: "screens.execution.machineStates.online" },
-  offline: { tone: "neutral", key: "screens.execution.machineStates.offline" },
-  // 止めたマシンは危険の赤で出し、online へ戻す操作を置かない（決定 169・170）
-  suspended: { tone: "failed", key: "screens.execution.machineStates.suspended" },
-};
-
-const SUSPENDED_KEYS: Record<NonNullable<Machine["suspended_reason"]>, MessageKey> = {
-  token_reused: "screens.execution.suspendedReasons.token_reused",
-  owner_reported: "screens.execution.suspendedReasons.owner_reported",
-};
-
-const REMOVAL_KEYS: Record<RemovalKind, MessageKey> = {
-  no_longer_used: "screens.execution.removalKinds.no_longer_used",
-  compromised: "screens.execution.removalKinds.compromised",
-};
+type Detail = { settings: Settings | null; keys: ModelKey[] };
 
 function SettingsSection({ settings, owner, action, online }: { settings: Settings; owner: boolean; action: SettingsAction; online: boolean }) {
   const { t } = useI18n();
@@ -204,123 +182,6 @@ function KeysSection({ teamId, keys, owner, action, online }: KeysProps) {
   );
 }
 
-function MachineRow({ machine, owner, online, busy, onRemove }: { machine: Machine; owner: boolean; online: boolean; busy: boolean; onRemove: () => void }) {
-  const { t } = useI18n();
-  const state = MACHINE_STATES[machine.state];
-  return (
-    <li className="nd-queue-row" data-machine={machine.machine_id}>
-      <span>{machine.name}</span>
-      <StatusBadge tone={state.tone} labelKey={state.key} />
-      {machine.suspended_reason === null ? null : <span className="nd-note">{t(SUSPENDED_KEYS[machine.suspended_reason])}</span>}
-      <span className="nd-note">
-        {machine.last_heartbeat_at === null ? (
-          t("screens.execution.items.noHeartbeat")
-        ) : (
-          <>
-            {t("screens.execution.items.lastHeartbeat")} <TimeText iso={machine.last_heartbeat_at} mode="absolute" />
-          </>
-        )}
-      </span>
-      {machine.key_storage === null ? null : (
-        <span className="nd-note">{t(machine.key_storage === "file" ? "screens.execution.items.keyInFile" : "screens.execution.items.keyInHardware")}</span>
-      )}
-      {machine.runtime_version === null ? null : <span className="nd-note">{t("screens.execution.items.runtime", { version: machine.runtime_version })}</span>}
-      {machine.clock_skew_seconds === null ? null : (
-        <span className="nd-note">{t("screens.execution.items.clockSkew", { seconds: machine.clock_skew_seconds })}</span>
-      )}
-      {owner ? (
-        <Button needsConnection={!online} disabled={busy} onClick={onRemove}>
-          {t("screens.execution.actions.remove")}
-        </Button>
-      ) : null}
-    </li>
-  );
-}
-
-type MachinesProps = { machines: readonly Machine[]; owner: boolean; action: SettingsAction; online: boolean };
-
-// 手元のマシンの一覧。外すときは、外す理由の種類を必ず選ばせる（既定の選択を置かない。machine.md の決定 170）。
-// 登録のダイアログは、配布物を示す読み取りの操作（名前は #7 が決める）がまだ無いので、最初の段から先へ進まない
-// （配布の目録がまだ置かれていない間と同じ。machine.md の「最初の反映」）
-function MachinesSection({ machines, owner, action, online }: MachinesProps) {
-  const { t } = useI18n();
-  const [registering, setRegistering] = useState(false);
-  const [removing, setRemoving] = useState<Machine | null>(null);
-  const [kind, setKind] = useState("");
-  const [reason, setReason] = useState("");
-  const [errors, setErrors] = useState<FieldErrors>({});
-  const remove = () => {
-    if (removing === null) return;
-    const checked = errorsOf("machines.delete", { removal_kind: kind, reason });
-    setErrors(checked.errors ?? {});
-    if (checked.errors !== null) return;
-    const target = removing;
-    setRemoving(null);
-    setKind("");
-    setReason("");
-    action.run("machines.delete", checked.values, { ids: { machine_id: target.machine_id } }, "screens.execution.states.machineRemoved");
-  };
-  return (
-    <section aria-label={t("screens.execution.sections.machines")} data-section="machines">
-      <h2>{t("screens.execution.sections.machines")}</h2>
-      {machines.length === 0 ? (
-        <p className="nd-note">{t("screens.execution.empty.machines")}</p>
-      ) : (
-        <ul className="nd-queue">
-          {machines.map((m) => (
-            <MachineRow key={m.machine_id} machine={m} owner={owner} online={online} busy={action.busy} onRemove={() => setRemoving(m)} />
-          ))}
-        </ul>
-      )}
-      {owner ? (
-        <p>
-          <Button needsConnection={!online} disabled={action.busy} onClick={() => setRegistering(true)}>
-            {t("screens.execution.actions.register")}
-          </Button>
-        </p>
-      ) : null}
-      <ConfirmDialog
-        open={registering}
-        title={t("screens.execution.register.title")}
-        body={t("screens.execution.register.notReady")}
-        confirmLabel={t("common.close")}
-        onConfirm={() => setRegistering(false)}
-        onClose={() => setRegistering(false)}
-      />
-      <ConfirmDialog
-        open={removing !== null}
-        title={t("screens.execution.removeMachine.title")}
-        body={t("screens.execution.removeMachine.body", { name: removing?.name ?? "" })}
-        confirmLabel={t("screens.execution.actions.remove")}
-        onConfirm={remove}
-        onClose={() => setRemoving(null)}
-      >
-        <SelectField
-          label={t("fields.machines_delete.removal_kind.label")}
-          value={kind}
-          options={[
-            { value: "", label: t("screens.execution.removalKinds.unselected") },
-            ...(["no_longer_used", "compromised"] as const).map((v) => ({ value: v, label: t(REMOVAL_KEYS[v]) })),
-          ]}
-          onChange={setKind}
-        />
-        {errors["removal_kind"] === undefined ? null : (
-          <p className="nd-error" role="alert">
-            {t(errors["removal_kind"])}
-          </p>
-        )}
-        <ReasonField
-          id="nd-machine-remove-reason"
-          label={t("fields.machines_delete.reason.label")}
-          value={reason}
-          onChange={setReason}
-          errorKey={errors["reason"]}
-        />
-      </ConfirmDialog>
-    </section>
-  );
-}
-
 export function ExecutionScreen({ client, io, frame, params }: RouteScreenProps<"R11">) {
   const { t } = useI18n();
   const location = useLocation();
@@ -331,14 +192,12 @@ export function ExecutionScreen({ client, io, frame, params }: RouteScreenProps<
       reads: [
         { op: "execution_settings.get", item: { team_id: teamId } },
         { op: "model_keys.list", item: { team_id: teamId }, pages: "all" },
-        { op: "machines.list", item: {}, pages: "all" },
       ],
       offline: "unreadable",
       returnTo,
       select: (parts) => ({
         settings: (parts["execution_settings.get"] ?? null) as Settings | null,
         keys: (parts["model_keys.list"] ?? []) as ModelKey[],
-        machines: (parts["machines.list"] ?? []) as Machine[],
       }),
     }),
     [teamId, returnTo],
@@ -356,14 +215,13 @@ export function ExecutionScreen({ client, io, frame, params }: RouteScreenProps<
   else if (read.kind === "notFound" || read.kind === "empty" || read.kind === "held") body = <EmptyState kind="notFound" nextTo="/" />;
   else if (detail === null || settings === null) body = <EmptyState kind="offlineNotCached" nextTo="/" />;
   else {
-    // 持ち込みのキーも手元のマシンも登録していなければ未設定の状態（#28 の設計の「いつもある設定を読む」）
-    const unset = detail.keys.length === 0 && detail.machines.length === 0;
+    // 持ち込みのキーを登録していなければ未設定の状態（#28 の設計の「いつもある設定を読む」）
+    const unset = detail.keys.length === 0;
     body = (
       <div data-state={unset ? "unset" : "rows"}>
         <ActionNotes action={action} online={online} />
         <SettingsSection key={`${settings.team_id}:${settings.version}`} settings={settings} owner={owner} action={action} online={online} />
         <KeysSection teamId={teamId} keys={detail.keys} owner={owner} action={action} online={online} />
-        <MachinesSection machines={detail.machines} owner={owner} action={action} online={online} />
       </div>
     );
   }
