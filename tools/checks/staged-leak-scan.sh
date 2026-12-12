@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 手元の検査の本体（#474。中身は issues/474/design-detail.md の「手元の検査の本体」）。
+# 手元の検査の本体（#474。仕様は docs/specifications/leak-check.md の「手元の検査」）。
 # フックの起点（.githooks/pre-commit）が git commit のたびに起動する。
 # ステージした変更のうち追加・変更・型の変更のファイルを、index の内容のまま一時の木へ書き出し、
 # Pull Request の leak-check と同じ 2 つの規則で leak-scan.sh dir に探させる。

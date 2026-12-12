@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 手元の検査のフックの起点（#474。中身は issues/474/design-detail.md の「フックの起点」）。
+# 手元の検査のフックの起点（#474。仕様は docs/specifications/leak-check.md の「前から使っていた pre-commit とのつなぎ」）。
 # core.hooksPath を .githooks にした作業場所で、git commit のたびに git が起動する。
 # 前から使っていた pre-commit（つなぐ先）があれば先に起動し、続けて手元の検査の本体（tools/checks/staged-leak-scan.sh）を起動する。
 # 2 つの終了コードのどちらかが 0 以外なら commit を止める。検査の中身は持たない。
