@@ -67,6 +67,15 @@ function listHooks(dir: string): string[] {
   }
 }
 
+/**
+ * 案内のコマンドに埋め込む値を、POSIX のシェルで 1 つの引数になるようにクォートする。
+ * 安全な文字だけならそのまま返し、ほかは単一引用符で囲む（中の `'` は `'\''` にする）
+ */
+export function shellQuote(value: string): string {
+  if (/^[A-Za-z0-9_@%+=:,./-]+$/.test(value)) return value;
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
 /** 状態から、書くかどうかと出す行を決める。子プロセスもファイルも触らない */
 export function decideHooksAction(state: HooksState): HooksAction {
   const setCommand = `git config --local core.hooksPath ${HOOKS_DIR}`;
@@ -82,7 +91,7 @@ export function decideHooksAction(state: HooksState): HooksAction {
         lines: [
           `hooks-path: core.hooksPath がすでに ${state.hooksPath} なので上書きしなかった。手元の検査が動かない`,
           "hooks-path: 手元の検査を動かすには、次の 2 つを打つ",
-          `hooks-path:   git config --local ${CHAIN_KEY} ${state.hooksPath}`,
+          `hooks-path:   git config --local ${CHAIN_KEY} ${shellQuote(state.hooksPath)}`,
           `hooks-path:   ${setCommand}`,
           `hooks-path: ${state.hooksPath} の pre-commit は起点が先に起動する。ほかのフックは動かなくなる`,
         ],

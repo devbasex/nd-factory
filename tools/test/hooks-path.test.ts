@@ -69,6 +69,15 @@ describe("decideHooksAction", () => {
     expect(text).toContain("pre-commit");
   });
 
+  it("空白や引用符を含む値は、値全体が 1 つの引数になるようクォートして案内する", () => {
+    const spaced = decideHooksAction({ kind: "configured", hooksPath: "custom hooks" }).lines.join("\n");
+    expect(spaced).toContain("git config --local leakcheck.chainedHooksPath 'custom hooks'\n");
+    const quoted = decideHooksAction({ kind: "configured", hooksPath: `it's "hooks"` }).lines.join("\n");
+    expect(quoted).toContain(`git config --local leakcheck.chainedHooksPath 'it'\\''s "hooks"'\n`);
+    const dollar = decideHooksAction({ kind: "configured", hooksPath: "$HOME/hooks" }).lines.join("\n");
+    expect(dollar).toContain("git config --local leakcheck.chainedHooksPath '$HOME/hooks'\n");
+  });
+
   it("./.githooks や絶対パスは .githooks と同じと見ず、案内を出す", () => {
     expect(decideHooksAction({ kind: "configured", hooksPath: "./.githooks" }).lines.length).toBeGreaterThan(0);
     expect(decideHooksAction({ kind: "configured", hooksPath: "/somewhere/.githooks" }).write).toBe(false);
