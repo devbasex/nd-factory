@@ -4,10 +4,10 @@ import type { Page, Route } from "@playwright/test";
 // ネットワークの手前で差し替えるので、製品のコードは本物の URL を読むだけで、試験のための分岐を持たない。
 // 本文の切り方（50 チャンクか本文の合計 4 MB の早い方）と向き・カーソルは、サーバーの読み出しと同じにする
 
-export const API = "https://api.example.com";
-export const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
+const API = "https://api.example.com";
+const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 
-export type Chunk = { seq: number; file_id: string; offset: number; length: number; read_at: string; gap: boolean; gap_reason: string | null; body: string | null };
+type Chunk = { seq: number; file_id: string; offset: number; length: number; read_at: string; gap: boolean; gap_reason: string | null; body: string | null };
 type Row = Record<string, unknown>;
 
 export type LocalWorld = {
@@ -20,9 +20,9 @@ export type LocalWorld = {
   repliedAt: number[];
 };
 
-export const PAGE_BYTES = 4 * 1024 * 1024;
+const PAGE_BYTES = 4 * 1024 * 1024;
 
-export function sessionRow(over: Row = {}): Row {
+function sessionRow(over: Row = {}): Row {
   return {
     machine_id: MACHINE,
     container_id: "host",
