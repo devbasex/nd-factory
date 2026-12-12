@@ -58,7 +58,7 @@
 | 画面 | `src/screens/` | 16 本のルートの機能の画面・保留の一覧のダイアログ |
 | 読み出しと書き込み | `src/screens/shared/read.ts`・`write.ts` | 画面の読み出しと、操作の 3 つの区分に従う書き込み（[端末のデータとそろえ方](screen-offline-data.md#画面の読み出し)） |
 | 入力の検査 | `src/screens/shared/form.ts` | 入力欄の値を操作の入力欄の形（`fields`）で検査し、外れた入力欄ごとに文言のキーを返す |
-| 共通の部品 | `src/ui/` | 19 の部品と、その一覧 `catalog.ts`。見た目の値と共通の CSS（`ui.css`） |
+| 共通の部品 | `src/ui/` | 20 の部品と、その一覧 `catalog.ts`。見た目の値と共通の CSS（`ui.css`） |
 | 翻訳 | `src/i18n/` | 翻訳のファイル（`ja.json`・`en.json`）・言語の決め方・キーの引き当て・書式 |
 | Service Worker | `src/sw/` | 保存の規則（`cache-rules.ts`）・本体（`service-worker.ts`）・登録（`register.ts`） |
 | ダミーのクライアント | `src/dummy/` | クエリパラメータの読み取り・ダミーの送信の口と書いた後の記録・ダミーの時計・つながり・端末のデータ |

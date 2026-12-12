@@ -240,6 +240,96 @@ textarea {
   padding: var(--space-1) var(--space-2);
 }
 
+/* 手元の会話（R17）の表示単位。中身は信頼しない入力で、文字として出す（#399 の詳細設計の「描き方と守り」） */
+.nd-plain {
+  white-space: pre-wrap;
+  margin: 0;
+}
+.nd-unit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.nd-unit[data-kind="human"] {
+  align-items: flex-end;
+  text-align: end;
+}
+.nd-unit[data-kind="gap"],
+.nd-unit[data-kind="file_switch"],
+.nd-unit[data-kind="system"],
+.nd-unit[data-kind="compact"] {
+  align-items: center;
+  text-align: center;
+}
+.nd-code pre {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  white-space: pre;
+}
+.nd-code[data-error="true"] pre {
+  border-color: var(--color-tone-failed-text);
+  background: var(--color-tone-failed-bg);
+  color: var(--color-tone-failed-text);
+}
+.nd-diff-line[data-kind="add"] {
+  background: var(--color-tone-waiting-bg);
+  color: var(--color-tone-waiting-text);
+}
+.nd-diff-line[data-kind="del"] {
+  background: var(--color-tone-failed-bg);
+  color: var(--color-tone-failed-text);
+}
+.nd-diff-line[data-kind="hunk"] {
+  background: var(--color-tone-running-bg);
+  color: var(--color-tone-running-text);
+}
+.nd-disclosure-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.nd-tool-card,
+.nd-question-card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+}
+.nd-tool-card[data-error="true"] {
+  border-color: var(--color-tone-failed-text);
+}
+.nd-image-button {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.nd-image-button img {
+  display: block;
+  max-block-size: 320px;
+  max-inline-size: 100%;
+}
+.nd-image-button[data-full="true"] img {
+  max-block-size: none;
+}
+/* 文中の確認つきのリンクは、文字と同じ大きさにする（押せる要素の最小の大きさは文中のリンクを除く） */
+.nd-link-button {
+  min-inline-size: 0;
+  min-block-size: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.nd-url {
+  user-select: all;
+}
+
 /* スマートフォン: 行き先は画面の下の帯 */
 .nd-banner [data-notice] {
   display: inline-flex;

@@ -1261,5 +1261,53 @@
       "title": "前の操作が届いているかもしれません",
       "body": "前に送った操作がサーバーへ届いていると、新しく送った分と合わせて二重になります。新しく送りますか"
     }
+  },
+  "local": {
+    "render": {
+      "thinking": "思考",
+      "thinkingEmpty": "思考（中身は記録されていません）",
+      "showRest": "残り {{count}} 行を表示",
+      "toolOk": "成功",
+      "toolError": "エラー",
+      "toolWaiting": "結果を待っています",
+      "toolInput": "入力",
+      "toolResult": "結果",
+      "editBefore": "変更前",
+      "editAfter": "変更後",
+      "subagent": "サブエージェント: {{description}}",
+      "subagentThread": "サブエージェントの会話",
+      "subagentCount": "発言 {{messages}} 件・ツール {{tools}} 回",
+      "subagentMissing": "サブエージェントの会話は手元に見つかりません",
+      "command": "コマンド /{{name}} {{args}}",
+      "commandOutput": "出力",
+      "compact": "ここまでの会話を要約しました",
+      "compactSummary": "要約",
+      "systemError": "エラー",
+      "systemWarning": "注意",
+      "internal": "内部の行 {{count}} 件",
+      "sidechain": "サブエージェントの会話（{{agentId}}）",
+      "rawBlock": "知らない形のブロック",
+      "rawUnreadable": "読めない行",
+      "rawUnknown": "知らない形の行（type: {{type}}）",
+      "fileSwitch": "会話ログのファイルが切り替わりました",
+      "fileRewritten": "会話ログのファイルが書き直されました",
+      "gapMissing": "この間の会話は手元に残っていません",
+      "gapPaused": "この間は送るのを止めていました",
+      "sourceShow": "元の行を出す",
+      "sourceMissing": "この行は持っていません。古い分を読むと出せます",
+      "image": "画像（{{type}}・{{size}}）",
+      "imageSkipped": "画像（{{type}}。この画面では描きません）",
+      "imageShow": "画像を表示",
+      "imageFailed": "画像を描けませんでした",
+      "imageAlt": "会話の画像",
+      "question": "問い",
+      "questionWaiting": "答えを待っています",
+      "questionAnswered": "答えた"
+    }
+  },
+  "externalLink": {
+    "title": "外のサイトを開きます",
+    "body": "次の URL を新しいタブで開きます。",
+    "open": "開く"
   }
 }

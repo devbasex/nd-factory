@@ -1,0 +1,169 @@
+import { type ReactNode, useEffect, useState } from "react";
+import { useI18n } from "../../i18n/context.ts";
+import { DocumentBody } from "../../ui/document-body.tsx";
+import { StatusBadge } from "../../ui/status-badge.tsx";
+import { TimeText } from "../../ui/time-text.tsx";
+import type { AssistantBlock, DisplayUnit } from "../../transcript/types.ts";
+import { type ImageLoader, ImageView } from "./image-view.tsx";
+import { Disclosure, FoldedText, NO_SUBAGENTS, type SubagentSource, ToolCallCard, ToolOutput } from "./tool-view.tsx";
+
+// 表示単位 1 つの描き方（#399 の詳細設計の「描き方と守り」）。会話の中身はプロンプトの注入でも書ける信頼しない入力なので、
+// HTML の文字列を作らず、すべて React の要素として描く。文は文字（pre-wrap）か、構文木の許した節だけの Markdown で出す
+
+type SourceRef = Extract<DisplayUnit, { kind: "human" }>["source"];
+
+/** 元の行の文を Worker から受ける。行が上限で落ちていれば null（`useTranscript` が作る） */
+export type SourceLoader = { load(ref: SourceRef): Promise<readonly string[] | null> };
+
+const HUMAN_FOLD = { lines: 40, chars: Number.POSITIVE_INFINITY };
+const RAW_FOLD = { lines: 20, chars: Number.POSITIVE_INFINITY };
+const OUTPUT_FOLD = { lines: 20, chars: 2000 };
+
+type Props = { unit: DisplayUnit; images: ImageLoader; subagents?: SubagentSource; sources?: SourceLoader };
+
+function SourceView({ source, sources }: { source: SourceRef; sources: SourceLoader }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [lines, setLines] = useState<readonly string[] | null | undefined>(undefined);
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    sources.load(source).then(
+      (found) => alive && setLines(found),
+      () => alive && setLines(null),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [open, source, sources]);
+  return (
+    <div className="nd-source">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {t("local.render.sourceShow")}
+      </button>
+      {open && lines === null ? <p className="nd-note">{t("local.render.sourceMissing")}</p> : null}
+      {open && lines ? <FoldedText text={lines.join("\n")} limit={RAW_FOLD} variant="code" /> : null}
+    </div>
+  );
+}
+
+function Block({ block, images, subagents }: { block: AssistantBlock; images: ImageLoader; subagents: SubagentSource }) {
+  const { t } = useI18n();
+  switch (block.type) {
+    case "text":
+      return <DocumentBody markdown={block.text} links="app-or-https-confirm" />;
+    case "thinking":
+      // 本文が空なら、開く操作を出さず 1 行だけにする
+      return block.text.length === 0 ? (
+        <p className="nd-note">{t("local.render.thinkingEmpty")}</p>
+      ) : (
+        <Disclosure label={t("local.render.thinking")}>
+          <div className="nd-plain">{block.text}</div>
+        </Disclosure>
+      );
+    case "tool_use":
+      return <ToolCallCard block={block} images={images} subagents={subagents} />;
+    case "raw_block":
+      return (
+        <>
+          <p className="nd-note">{t("local.render.rawBlock")}</p>
+          <FoldedText text={block.json} limit={RAW_FOLD} variant="code" />
+        </>
+      );
+  }
+}
+
+function Body({ unit, images, subagents, sources }: Required<Omit<Props, "sources">> & { sources?: SourceLoader }): ReactNode {
+  const { t } = useI18n();
+  switch (unit.kind) {
+    case "human":
+      return (
+        <>
+          <FoldedText text={unit.text} limit={HUMAN_FOLD} variant="plain" />
+          {unit.images.map((image, i) => (
+            <ImageView key={i} image={image} images={images} />
+          ))}
+        </>
+      );
+    case "assistant":
+      return unit.blocks.map((block, i) => <Block key={i} block={block} images={images} subagents={subagents} />);
+    case "tool_result":
+      return <ToolOutput result={unit.result} images={images} />;
+    case "command":
+      return (
+        <>
+          <p className="nd-plain">{t("local.render.command", { name: unit.name, args: unit.args })}</p>
+          {unit.output === null ? null : (
+            <Disclosure label={t("local.render.commandOutput")}>
+              <FoldedText text={unit.output} limit={OUTPUT_FOLD} variant="code" />
+            </Disclosure>
+          )}
+        </>
+      );
+    case "compact":
+      return (
+        <>
+          <hr />
+          <p className="nd-note">{t("local.render.compact")}</p>
+          {unit.summary === null ? null : (
+            <Disclosure label={t("local.render.compactSummary")}>
+              <DocumentBody markdown={unit.summary} links="app-or-https-confirm" />
+            </Disclosure>
+          )}
+        </>
+      );
+    case "system":
+      return (
+        <p className="nd-plain">
+          <StatusBadge tone={unit.level === "error" ? "failed" : "stopped"} labelKey={unit.level === "error" ? "local.render.systemError" : "local.render.systemWarning"} />{" "}
+          {unit.text}
+        </p>
+      );
+    case "internal":
+      return (
+        <Disclosure label={t("local.render.internal", { count: unit.count })}>
+          <FoldedText text={unit.types.join("\n")} limit={RAW_FOLD} variant="code" />
+        </Disclosure>
+      );
+    case "sidechain":
+      return (
+        <Disclosure label={t("local.render.sidechain", { agentId: unit.agentId })}>
+          {unit.units.map((inner) => (
+            <UnitView key={inner.key} unit={inner} images={images} subagents={subagents} {...(sources ? { sources } : {})} />
+          ))}
+        </Disclosure>
+      );
+    case "raw":
+      return (
+        <>
+          <p className="nd-note">{unit.reason === "bad_json" ? t("local.render.rawUnreadable") : t("local.render.rawUnknown", { type: unit.type ?? "-" })}</p>
+          <FoldedText text={unit.text} limit={RAW_FOLD} variant="code" />
+        </>
+      );
+    case "file_switch":
+      return <p className="nd-note">{unit.rewritten ? t("local.render.fileRewritten") : t("local.render.fileSwitch")}</p>;
+    case "gap":
+      return <p className="nd-note">{unit.reason === "paused" ? t("local.render.gapPaused") : t("local.render.gapMissing")}</p>;
+  }
+}
+
+// 時刻とメニュー（元の行）を持つ単位の、元の行の参照
+function sourceOf(unit: DisplayUnit): SourceRef | null {
+  return "source" in unit ? unit.source : null;
+}
+
+export function UnitView({ unit, images, subagents = NO_SUBAGENTS, sources }: Props) {
+  const at = "at" in unit ? unit.at : null;
+  const source = sourceOf(unit);
+  return (
+    <div className="nd-unit" data-kind={unit.kind}>
+      {at === null ? null : (
+        <p className="nd-note">
+          <TimeText iso={at} mode="relative" />
+        </p>
+      )}
+      <Body unit={unit} images={images} subagents={subagents} {...(sources ? { sources } : {})} />
+      {source !== null && sources ? <SourceView source={source} sources={sources} /> : null}
+    </div>
+  );
+}
