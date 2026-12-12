@@ -3,7 +3,10 @@ import collectorRun from "@nd-factory/contracts/data/nd-relay-collector-run.sh?r
 import setupScript from "@nd-factory/contracts/data/nd-relay-container-setup.sh?raw";
 import devCompose from "@nd-factory/contracts/data/nd-relay-dev.compose.yaml?raw";
 import devComposeSetup from "@nd-factory/contracts/data/nd-relay-dev-compose-setup.sh?raw";
+import devcontainerRestore from "@nd-factory/contracts/data/nd-relay-devcontainer-restore.sh?raw";
+import devcontainerSave from "@nd-factory/contracts/data/nd-relay-devcontainer-save.sh?raw";
 import devcontainerJson from "@nd-factory/contracts/data/nd-relay-devcontainer.json?raw";
+import logsScript from "@nd-factory/contracts/data/nd-relay-logs.sh?raw";
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
@@ -1126,9 +1129,13 @@ function RegisterResult({ registered }: { registered: Registered }) {
       <Command label={t("screens.me.register.devcontainer")} text={devcontainerJson} />
       <Command label={t("screens.me.register.devCompose")} text={devCompose} />
       <Command label={t("screens.me.register.script")} text={setupScript} />
+      <Command label={t("screens.me.register.logsScript")} text={logsScript} />
       <p>{t("screens.me.register.stopFirst")}</p>
       <p>{t("screens.me.register.devcontainerSetup")}</p>
+      <Command label={t("screens.me.register.devcontainerSave")} text={devcontainerSave} />
+      <Command label={t("screens.me.register.devcontainerRestore")} text={devcontainerRestore} />
       <Command label={t("screens.me.register.devComposeSetup")} text={devComposeSetup} />
+      <p>{t("screens.me.register.backupHelp")}</p>
       <Command label={t("screens.me.register.containerRelay")} text={t("screens.me.register.relayCommand")} />
     </>
   );

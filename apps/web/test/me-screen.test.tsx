@@ -483,6 +483,11 @@ describe("R14 の手元のマシン", () => {
     expect(text).toContain('ln -sfn "$dir/projects" "$link"');
     // compose では設置の手順が自動で動かないので、コンテナの中で打つコマンドまで出す
     expect(text).toContain("docker compose exec -T dev sh -s < nd-relay-container-setup.sh");
+    // 作り直すと消える会話ログの退避と復元を、どちらの定義の場合にも出す
+    expect(text).toContain("コンテナの中だけにある会話ログは消えます");
+    expect(text).toContain('docker exec --user vscode dev sh -c "$logs" sh save');
+    expect(text).toContain('docker exec -i --user vscode dev sh -c "$logs" sh restore');
+    expect(text).toContain('docker compose exec -T dev sh -c "$logs" sh restore');
     expect(text).toContain("同じ行を今のシェルでも打つか、新しいシェルを開いてから");
     click(buttonNamed(dialog()!, "閉じる"));
     expect(dialog()).toBeNull();

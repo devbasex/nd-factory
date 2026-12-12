@@ -651,9 +651,13 @@
         "devcontainer": "Lines to add to the development container definition (devcontainer.json)",
         "devCompose": "Lines to add to the development container definition (compose)",
         "script": "Setup script (save it as nd-relay-container-setup.sh next to the container definition)",
-        "stopFirst": "Before running the setup script, stop every Claude Code running in that development container",
-        "devcontainerSetup": "With devcontainer.json, the setup script runs automatically when you rebuild the development container",
-        "devComposeSetup": "With compose, run the following in order on your computer, in the directory that has the compose file and the setup script. Replace dev with the service name of your development container. The last line opens a new shell inside the container",
+        "logsScript": "Script that backs up and restores conversation logs (save it as nd-relay-logs.sh in the same directory as the setup script)",
+        "stopFirst": "Adding these lines recreates the development container, and conversation logs kept only inside the container are deleted. Before you recreate it, stop every Claude Code running in that container and back up the logs to your computer as follows",
+        "devcontainerSetup": "With devcontainer.json, back up, rebuild, then restore. Run the commands on your computer, in the directory that has the two scripts. Replace dev with the name of your development container shown by `docker ps`, and vscode with the user that runs Claude Code",
+        "devcontainerSave": "1. Before rebuilding, back up the conversation logs. A new development container does not need the backup or the restore",
+        "devcontainerRestore": "2. After the backup finishes, rebuild the development container. The setup script runs automatically. Then restore the logs before you start Claude Code. If the container name has changed, replace dev with the new name",
+        "devComposeSetup": "With compose, run the following on your computer, in the directory that has the compose file and the two scripts. It backs up the logs, recreates the container, restores the logs and runs the setup, and stops if any step fails. Replace dev with the service name of your development container. At the end, a new shell opens inside the container",
+        "backupHelp": "The backup stays in your home directory as nd-relay-logs-dev.tar. Delete it after you confirm that you can read your earlier conversations on the screen",
         "containerRelay": "In either case, start the organizer from a new shell opened inside the development container after the setup"
       }
     },

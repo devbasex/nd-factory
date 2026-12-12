@@ -1,5 +1,9 @@
-import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { itemReasonsOf, type OperationDef } from "../src/operation.ts";
 import { operationByName, operationByRoute, OPERATIONS } from "../src/operations/index.ts";
@@ -445,6 +449,56 @@ describe("開発コンテナの設置の手順（data/nd-relay-container-setup.s
   });
 });
 
+describe("会話ログの退避と復元（data/nd-relay-logs.sh）", () => {
+  const script = fileURLToPath(new URL("../data/nd-relay-logs.sh", import.meta.url));
+  let root: string;
+  const run = (home: string, mode: string, input?: Buffer) =>
+    spawnSync("sh", [script, mode], { env: { ...process.env, HOME: join(root, home) }, input });
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "nd-relay-logs-"));
+    mkdirSync(join(root, "old"));
+    mkdirSync(join(root, "new"));
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  it("リンク先の会話ログとアカウントだけの会話ログを退避し、新しいホームへ戻す", () => {
+    const claude = join(root, "old/.claude");
+    const accounts = join(claude, "ndf/accounts");
+    mkdirSync(join(root, "elsewhere/p"), { recursive: true });
+    mkdirSync(join(accounts, "a/projects/q"), { recursive: true });
+    mkdirSync(join(accounts, "b"));
+    writeFileSync(join(root, "elsewhere/p/1.jsonl"), "main");
+    writeFileSync(join(accounts, "a/projects/q/2.jsonl"), "account");
+    symlinkSync(join(root, "elsewhere"), join(claude, "projects"));
+    symlinkSync(join(claude, "projects"), join(accounts, "b/projects"));
+
+    const saved = run("old", "save");
+    expect(saved.status).toBe(0);
+    rmSync(join(root, "elsewhere"), { recursive: true });
+    expect(run("new", "restore", saved.stdout).status).toBe(0);
+    const restored = join(root, "new/.claude");
+    expect(readFileSync(join(restored, "projects/p/1.jsonl"), "utf8")).toBe("main");
+    expect(readFileSync(join(restored, "ndf/accounts/a/projects/q/2.jsonl"), "utf8")).toBe("account");
+    // ~/.claude/projects へのリンクだったアカウントは、同じ会話ログを二重に入れない
+    expect(existsSync(join(restored, "ndf/accounts/b"))).toBe(false);
+  });
+
+  it("会話ログが無ければ、空の控えを作らずに止まる", () => {
+    const saved = run("old", "save");
+    expect(saved.status).toBe(1);
+    expect(saved.stdout).toHaveLength(0);
+    expect(saved.stderr.toString()).toContain("会話ログがありません");
+  });
+
+  it("compose の手順は、退避してから作り直し、戻してから設置する", () => {
+    const setup = readFileSync(new URL("../data/nd-relay-dev-compose-setup.sh", import.meta.url), "utf8");
+    const at = ["sh save", "docker compose up", "sh restore", "nd-relay-container-setup.sh"].map((part) => setup.indexOf(part));
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+  });
+});
+
 describe("開発コンテナの設置の見本（data/nd-relay-*）", () => {
   const doc = readFileSync(new URL("../../../docs/operations/nd-runtime-setup.md", import.meta.url), "utf8");
 
@@ -454,7 +508,10 @@ describe("開発コンテナの設置の見本（data/nd-relay-*）", () => {
     "nd-relay-container-setup.sh",
     "nd-relay-dev-compose-setup.sh",
     "nd-relay-dev.compose.yaml",
+    "nd-relay-devcontainer-restore.sh",
+    "nd-relay-devcontainer-save.sh",
     "nd-relay-devcontainer.json",
+    "nd-relay-logs.sh",
   ])("%s の中身が、運用の文書のコードブロックと同じ", (file) => {
     const blocks = [...doc.matchAll(/^```[a-z]+\n([\s\S]*?)^```$/gm)].map((m) => m[1]);
     expect(blocks).toContain(readFileSync(new URL(`../data/${file}`, import.meta.url), "utf8"));
