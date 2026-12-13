@@ -133,7 +133,7 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "local_inputs.withdraw",
 ];
 
-// 同じく api-fn へ経路をつなぐ、プロジェクト・GitHub App の導入・リポジトリの操作（#5）。割り当てを移す操作と閉じる操作は #285 が足す
+// 同じく api-fn へ経路をつなぐ、プロジェクト・GitHub App の導入・リポジトリの操作（#5）と、割り当てを移す・閉じる操作（#285）
 export const PROJECT_OPERATIONS: readonly string[] = [
   "projects.list",
   "projects.get",
@@ -146,6 +146,11 @@ export const PROJECT_OPERATIONS: readonly string[] = [
   "repositories.list",
   "repositories.add",
   "repositories.remove",
+  "project_transfers.list",
+  "project_transfers.create",
+  "project_transfers.accept",
+  "project_transfers.delete",
+  "projects.close",
 ];
 // 同じく api-fn へ経路をつなぐ、スプリント・レーン・課題の候補・実行の場所の操作（#6）
 export const SPRINT_OPERATIONS: readonly string[] = [
@@ -369,7 +374,7 @@ export class AppStack extends Stack {
     for (const s of [clientSecret, privateKey]) s.grantRead(fn);
   }
 
-  // 利用者とチームの 18 の操作・プロジェクトの 11 の操作・手元のマシンと手元の会話の 10 の操作・スプリントと実行の場所の 11 の操作の POST の経路を api-fn へつなぐ。呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する
+  // 利用者とチームの 18 の操作・プロジェクトの 16 の操作・手元のマシンと手元の会話の 10 の操作・スプリントと実行の場所の 11 の操作の POST の経路を api-fn へつなぐ。呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する
   // （経路ごとの許可は、経路が増えると関数のリソースベースポリシーの上限を超える）
   private addApiRoutes(api: HttpApi, fn: NodejsFunction): void {
     const routes = loadRoutes(routesData).filter((route) => API_FN_OPERATIONS.includes(route.operation));
@@ -436,6 +441,10 @@ export class AppStack extends Stack {
     socket.stage.grantManagementApiAccess(userFunction);
     const purgeFunction = this.addLocalPurgeSchedule({ table: local, names, socketEndpoint: socket.managementEndpoint, environment, key, stage: socket.stage });
     for (const fn of [apiFunction, purgeFunction]) this.grantLanes(fn, props.lanes);
+    // 割り当てを移す途中のプロジェクトを索引で引き、取り下げた移しの印を消す（apps/api/src/modules/projects の settleTransfers）
+    const projects = props.lanes.projects.table;
+    purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${projects.tableArn}/index/transfers`] }));
+    purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [projects.tableArn] }));
     new CfnOutput(this, "MachineSocketUrl", { value: socket.url });
   }
 

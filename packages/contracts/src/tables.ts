@@ -127,7 +127,11 @@ export const TABLES = defineTables([
   table("projects", {
     ttl: true,
     // チームに今割り当てたプロジェクトの候補（projectsOfTeams）。current_team_id のあるプロジェクトの行だけが載る
-    indexes: [{ name: "team-projects", partitionKey: "current_team_id", sortKey: "project_id", projection: ["name", "current_assign_id"] }],
+    // 割り当てを移す途中のプロジェクト（transfers）。移す先のチームの一覧は並びの鍵で絞り、定期の処理は区切りの全部を引く
+    indexes: [
+      { name: "team-projects", partitionKey: "current_team_id", sortKey: "project_id", projection: ["name", "current_assign_id"] },
+      { name: "transfers", partitionKey: "transfer_pending", sortKey: "transfer_to_team_id", projection: ["project_id", "transfer_in_progress"] },
+    ],
     rows: [
       { name: "project", skPattern: /^PROJECT$/, codec: projectCodec, writes: "overwrite" },
       { name: "repository", skPattern: new RegExp(`^REPO#${ID}$`), codec: repositoryCodec, writes: "overwrite" },

@@ -6,6 +6,7 @@ import { failed, pageOf } from "../teams/rules.ts";
 import type { ProjectModuleDeps } from "./index.ts";
 import { type AllowedRepository, allowedRepositories } from "./installations.ts";
 import { loadProject, ownedProject, ownedTeam } from "./rows.ts";
+import { transferViewOf } from "./transfers.ts";
 
 // projects.list・projects.get・projects.create・projects.update
 
@@ -26,8 +27,7 @@ export const projectsGetHandler =
     const project = await loadProject(ctx.db, (raw as { project_id: string }).project_id);
     if (project?.row.current_team_id === undefined) return refuse(404, "not_found");
     const { row } = project;
-    // 割り当てを移す操作（#285）ができるまで、移しの途中のプロジェクトは無い
-    return { result: { ok: true, item: { project_id: row.project_id, team_id: row.current_team_id, name: row.name, version: row.version, transfer: null, unfinished_sprints: row.running_sprints } }, writes: [] };
+    return { result: { ok: true, item: { project_id: row.project_id, team_id: row.current_team_id, name: row.name, version: row.version, transfer: await transferViewOf(ctx.db, row), unfinished_sprints: row.running_sprints } }, writes: [] };
   };
 
 type CreateItem = { readonly team_id: Id<"team">; readonly name: string; readonly primary_repository?: string; readonly sub_repositories?: readonly string[] };

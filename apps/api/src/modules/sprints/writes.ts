@@ -8,6 +8,7 @@ import { type Id, newId } from "@nd-factory/core/ids";
 import { readMachine } from "../machines/rows.ts";
 import { loadAll, loadProject, personOf, projectPk } from "../projects/rows.ts";
 import { failed } from "../teams/rules.ts";
+import { seatOf } from "../teams/seats-of.ts";
 import type { SprintModuleDeps } from "./index.ts";
 import { buildChange, readSprint, runningSprints } from "./rows.ts";
 import { hostRefusal, usageRefusal } from "./rules.ts";
@@ -34,7 +35,8 @@ async function runnable(ctx: HandlerContext, projectId: string, owner: Id<"usr">
   const no = (status: number, reason: string) => ({ ok: false as const, refused: refuse(status, reason) });
   const project = await loadProject(ctx.db, projectId);
   const teamId = project?.row.current_team_id;
-  if (project === null || teamId === undefined) return { ok: false, refused: NOT_FOUND };
+  // 認可の後に割り当てが移ることがある。今のチームに席が無ければ、前のチームの要求なので通さない
+  if (project === null || teamId === undefined || (await seatOf(ctx.db, teamId as Id<"team">, owner)) === null) return { ok: false, refused: NOT_FOUND };
   // I20
   if (project.row.transfer_in_progress !== undefined) return no(409, "project_transfer_in_progress");
   if (project.row.progress_db_rotation_pending) return no(409, "credential_rotation_in_progress");

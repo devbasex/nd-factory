@@ -7,6 +7,9 @@ import { expireAt, identifier, overwriteRow, type RowKey, seqKey, uuid, versionl
 // db-projects の行（プロジェクト・割り当て・リポジトリ・渡した GitHub の token の記録・GitHub App の導入と、結ぶ流れの取引）。
 // プロジェクトと割り当ては全体の設計の列のまま
 
+// 索引 transfers の区切りの値
+export const TRANSFER_PENDING = "1";
+
 // 割り当ての行の ID。ID の頭の集まりに割り当ての頭が無いため、形を縛らない
 const assignId = z.string().min(1);
 
@@ -16,9 +19,12 @@ export const projectRow = overwriteRow(1, {
   name: z.string().min(1),
   current_team_id: idOf("team").optional(),
   current_assign_id: assignId.optional(),
+  // 割り当てを移す途中だけある 4 つの列。transfer_pending と transfer_to_team_id は、移す途中の行だけが載る索引 transfers の鍵。
+  // 止め終えたかは running_sprints が 0 かで決まるので、別に持たない。withdrawn_at は、取り下げた後に止め終えるのを待つ間だけある
   transfer_in_progress: idOf("trf").optional(),
-  // 割り当てを移す途中の状態。項目は割り当ての移しを書く子（#5）が決めるため、知らない項目を落とさない
-  transfer: z.looseObject({}).optional(),
+  transfer_pending: z.literal(TRANSFER_PENDING).optional(),
+  transfer_to_team_id: idOf("team").optional(),
+  transfer: z.looseObject({ confirmed_by: idOf("usr"), created_at: utcDateTime, withdrawn_at: utcDateTime.optional() }).optional(),
   // 進行表の DB の状態（全体の設計の 無い・作成中・有る）。識別子の対応は進行表の DB を書く子が決める
   progress_db_state: identifier,
   progress_db_name: z.string().min(1).optional(),
@@ -40,7 +46,7 @@ export const projectRow = overwriteRow(1, {
 export type ProjectRow = z.infer<typeof projectRow>;
 export const projectKey = (row: ProjectRow): RowKey => ({ pk: `PROJECT#${row.project_id}`, sk: "PROJECT" });
 
-// 割り当て（PROJECT#<プロジェクト> / ASSIGN#<確定の時刻>#<ID>）。追記だけ。
+// 割り当て（PROJECT#<プロジェクト> / ASSIGN#<確定の時刻>#<ID>）。追記だけ。team_id の無い行は、プロジェクトを閉じた記録。
 // project_id は表と鍵の決まり（プロジェクトに属する行は区切りの鍵の外でも project_id を持つ）で持つ
 export const assignmentRow = versionlessRow(1, {
   assign_id: assignId,

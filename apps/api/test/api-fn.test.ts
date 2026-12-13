@@ -201,8 +201,8 @@ const SIGNIN_TEAM_OPERATIONS = OPERATIONS.filter((op) => op.owner === "#4").map(
 
 // #399・#400・#402 が処理を持つ、人が呼ぶ 10 の操作（手元のマシンの 4 つと、手元の会話の読み出しの 2 つと、ndf run の進み具合と、手元の入力の 3 つ）
 const LOCAL_USER_OPERATIONS = ["local_inputs.create", "local_inputs.list", "local_inputs.withdraw", "local_messages.list", "local_runs.list", "local_sessions.list", "machine_downloads.list", "machines.create", "machines.delete", "machines.list"];
-// #5 が処理を持つ 11 の操作（プロジェクト・GitHub App の導入・リポジトリ）。F6 の操作は割り当てを移す課題（#285）が持つ
-const PROJECT_OPERATIONS = OPERATIONS.filter((op) => op.features.some((f) => f === "F4" || f === "F5")).map((op) => op.name);
+// #5 が処理を持つ 11 の操作（プロジェクト・GitHub App の導入・リポジトリ）と、#285 が処理を持つ 5 の操作（割り当てを移す・閉じる）
+const PROJECT_OPERATIONS = OPERATIONS.filter((op) => op.features.some((f) => f === "F4" || f === "F5" || f === "F6")).map((op) => op.name);
 // #6 が処理を持つ 11 の操作（スプリント・レーン・進捗の事象・実行の場所）
 const SPRINT_OPERATIONS = ["execution_settings.get", "execution_settings.update", "issue_candidates.list", "lanes.list", "lanes.resume", "progress_events.list", "sprints.cancel", "sprints.create", "sprints.get", "sprints.list", "waiting_counts.get"];
 // #287 が処理を持つ、操作の記録の読み出し
@@ -227,11 +227,11 @@ describe("defaultApiDeps", () => {
     expect(SIGNIN_TEAM_OPERATIONS).toHaveLength(18);
   });
 
-  it("操作の表の F4・F5 の操作は 11 ある", () => {
-    expect(PROJECT_OPERATIONS).toHaveLength(11);
+  it("操作の表の F4〜F6 の操作は 16 ある", () => {
+    expect(PROJECT_OPERATIONS).toHaveLength(16);
   });
 
-  it("ハンドラーの表の鍵が、操作の表の #4 の 18 と #5 の 11 の操作と、手元のマシンと手元の会話の 10 と、#6 の 11 の操作と、操作の記録の読み出しに一致する（条件 37・#287・#399・#400・#402）", () => {
+  it("ハンドラーの表の鍵が、操作の表の #4 の 18 と #5・#285 の 16 の操作と、手元のマシンと手元の会話の 10 と、#6 の 11 の操作と、操作の記録の読み出しに一致する（条件 37・#287・#399・#400・#402）", () => {
     const deps = defaultApiDeps(env, new FakeStore().asClient());
     expect(Object.keys(deps.handlers).sort()).toEqual([...HANDLED_OPERATIONS].sort());
     expect(deps.operations).toBe(OPERATIONS);

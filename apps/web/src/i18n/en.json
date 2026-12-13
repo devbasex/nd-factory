@@ -838,8 +838,8 @@
       },
       "transfer": {
         "title": "Move the assignment?",
-        "body_one": "{{count}} unfinished sprint will be canceled. Canceled sprints do not come back",
-        "body_other": "{{count}} unfinished sprints will be canceled. Canceled sprints do not come back"
+        "body_one": "{{count}} unfinished sprint will be canceled. Running lanes are left to finish. Canceled sprints do not come back",
+        "body_other": "{{count}} unfinished sprints will be canceled. Running lanes are left to finish. Canceled sprints do not come back"
       },
       "withdraw": {
         "title": "Withdraw the move?",
@@ -847,8 +847,8 @@
       },
       "close": {
         "title": "Close the project?",
-        "body_one": "{{count}} unfinished sprint will be canceled. After closing, no team can see the project, and you cannot undo it",
-        "body_other": "{{count}} unfinished sprints will be canceled. After closing, no team can see the project, and you cannot undo it"
+        "body_one": "After closing, no team can see the project, and you cannot undo it. A project with unfinished sprints cannot be closed (now {{count}})",
+        "body_other": "After closing, no team can see the project, and you cannot undo it. A project with unfinished sprints cannot be closed (now {{count}})"
       },
       "states": {
         "renamed": "Renamed",
