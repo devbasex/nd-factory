@@ -23,6 +23,7 @@ type IssueSample = {
   stop_text: string | null;
   unmet: string[];
   unreadable: string | null;
+  attach: string | null;
   usd: { amount_minor: number; currency: string } | null;
 };
 
@@ -35,12 +36,13 @@ export const laneIssueSample = (issue: string, state: LaneIssueState, over: Part
   stop_text: null,
   unmet: [],
   unreadable: null,
+  attach: null,
   usd: null,
   ...over,
 });
 
 const usd = (amount_minor: number) => ({ amount_minor, currency: "USD" });
-const still = { stop_reason: null, status_unreadable: false, offline_since: null, can_resume: false, version: 1 };
+const still = { stop_reason: null, status_unreadable: false, offline_since: null, canceling: false, can_resume: false, version: 1 };
 
 export const LANES = [
   {
@@ -52,7 +54,7 @@ export const LANES = [
     phase: "implement",
     after: [],
     issues: [
-      laneIssueSample("acme/web#12", "running", { step: "implement", pull_request: "https://github.com/acme/web/pull/14", usd: usd(125) }),
+      laneIssueSample("acme/web#12", "running", { step: "implement", pull_request: "https://github.com/acme/web/pull/14", attach: "tmux -L ndf attach -t acme-web", usd: usd(125) }),
       laneIssueSample("acme/web#13", "waiting"),
     ],
     updated_at: "2026-01-02T02:55:00.000Z",

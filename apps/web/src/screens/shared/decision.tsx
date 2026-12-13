@@ -217,7 +217,7 @@ export function DecisionStatus({ decision, state, delivery, online }: StatusProp
           {t(note)}
         </p>
       )}
-      {state === "answered" && delivery !== null && delivery !== "delivered" ? (
+      {state === "answered" && (delivery === "pending" || delivery === "delivering") ? (
         <p className="nd-note" role="status">
           {t("screens.decision.states.delivering")}
         </p>

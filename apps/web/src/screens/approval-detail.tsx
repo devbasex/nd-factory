@@ -64,6 +64,12 @@ const OUTCOME_KEYS = {
   visibility_widened: "screens.approvalDetail.outcomes.visibility_widened",
 } as const;
 
+const DELIVERY_KEYS: Record<NonNullable<Approval["delivery_reason"]>, MessageKey> = {
+  answer_unavailable: "screens.approvalDetail.delivery.answer_unavailable",
+  approval_changed: "screens.approvalDetail.delivery.approval_changed",
+  launch_failed: "screens.approvalDetail.delivery.launch_failed",
+};
+
 // owner/name#N を、課題の番号と GitHub の行き先に分ける
 const issueOf = (ref: string) => {
   const [repository = "", number = ""] = ref.split("#");
@@ -133,6 +139,29 @@ function Lines({ lines }: { lines: readonly string[] }) {
         <li key={index}>{lineOf(line)}</li>
       ))}
     </ul>
+  );
+}
+
+// 確定した答えが NDF へ渡らなかった理由。画面から渡せないときは、マシンの端末で打つコマンドも出す
+function DeliveryFailed({ approval }: { approval: Approval }) {
+  const { t } = useI18n();
+  if (approval.delivery !== "failed") return null;
+  const number = issueOf(approval.issues[0] ?? "").number;
+  return (
+    <div data-delivery="failed">
+      <p role="alert">{t(approval.delivery_reason ? DELIVERY_KEYS[approval.delivery_reason] : "screens.approvalDetail.delivery.failed")}</p>
+      {approval.delivery_reason === "answer_unavailable" ? (
+        <ul>
+          <li>
+            {t("screens.approvalDetail.words.approved")} <code>{`ndf run ${number} --approve`}</code>
+          </li>
+          <li>
+            {t("screens.approvalDetail.words.request_changes")} <code>{`ndf run ${number} --reject "${t("fields.approvals_answer.reason.label")}"`}</code>
+          </li>
+        </ul>
+      ) : null}
+      {approval.delivery_text ? <p>{approval.delivery_text}</p> : null}
+    </div>
   );
 }
 
@@ -380,6 +409,7 @@ export function ApprovalDetailScreen({ client, io, frame, params }: RouteScreenP
         <Heading approval={approval} frame={frame} now={io.clock.epochMs()} />
         <Material approval={approval} />
         <Answered approval={approval} />
+        <DeliveryFailed approval={approval} />
         <DecisionStatus decision={decision} state={approval.state} delivery={approval.delivery} online={io.online()} />
         {/* 資料が変わったら、開いていた理由の欄を持ち越さない */}
         {approval.state !== "waiting" || decision.pending !== null ? null : approval.can_answer ? (

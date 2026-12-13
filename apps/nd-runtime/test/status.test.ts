@@ -142,7 +142,7 @@ describe("statusCommand", () => {
     expect(text).toContain("acme/web（/work/acme-web）: 同時の数 2");
     expect(text).toContain("acme/api（/work/acme-api）: 同時の数 NDF の設定のまま");
     expect(text).toContain("今は流せません: tmux が見つからない");
-    expect(text).toContain("今は流せません: ndf が --detach を知らない");
+    expect(text).toContain("今は流せません: ndf が --detach か --stop を知らない");
   });
 
   it("--json は同じ中身を JSON で出す", async () => {

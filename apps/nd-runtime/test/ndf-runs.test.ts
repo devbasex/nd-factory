@@ -246,8 +246,9 @@ describe("承認資料", () => {
 
 describe("ndfLaneProblem", () => {
   it.each([
-    [null, returns(ok("usage: ndf run [--detach] [--status]\n"))],
+    [null, returns(ok("usage: ndf run [--detach] [--status] [--stop]\n"))],
     ["ndf_too_old", returns(ok("usage: ndf run [--status]\n"))],
+    ["ndf_too_old", returns(ok("usage: ndf run [--status] [--detach]\n"))],
     ["ndf_failed", returns({ code: 2, stdout: TOO_OLD, stderr: "" })],
     ["ndf_failed", fails("ETIMEDOUT")],
     ["ndf_missing", fails("ENOENT")],
@@ -286,7 +287,7 @@ describe("runCommand: レーンを流すための用意", () => {
     h.start({
       ndf: async (args) => {
         if (!ndfFound) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
-        return args.includes("--help") ? ok("usage: ndf run [--detach]") : output([]);
+        return args.includes("--help") ? ok("usage: ndf run [--stop] [--detach]") : output([]);
       },
     });
     await h.runUntil(() => lanesOf().length > 0);

@@ -12,7 +12,7 @@ import { seatOf } from "../teams/seats-of.ts";
 import type { SprintModuleDeps } from "./index.ts";
 import { buildChange, readSprint, runningSprints } from "./rows.ts";
 import { hostRefusal, usageRefusal } from "./rules.ts";
-import { canceled, hasCycle, isCancelable, isEnded, resumed } from "./state.ts";
+import { canceling, hasCycle, isCanceling, resumed } from "./state.ts";
 
 // sprints.create・sprints.cancel・lanes.resume。割り当ては、マシンのハートビートを受けたときに行う（machine.ts）
 
@@ -170,7 +170,7 @@ export const lanesResumeHandler =
     if (read === null || lane === undefined) return NOT_FOUND;
     if (personOf(ctx) !== lane.owner_id) return refuse(403, "not_machine_owner");
     if (lane.version !== item.version) return refuse(409, "version_mismatch");
-    if (lane.state !== "stopped") return refuse(409, "state_mismatch");
+    if (lane.state !== "stopped" || isCanceling(lane)) return refuse(409, "state_mismatch");
     const can = await runnable(ctx, item.project_id, lane.owner_id as Id<"usr">, lane.machine_id as Id<"mch">, [lane.repository]);
     if (!can.ok) return can.refused;
     const built = await buildChange(ctx.db, read, [resumed(lane, ctx.clock.iso())], ctx.clock.iso());
@@ -178,7 +178,7 @@ export const lanesResumeHandler =
     return { result: { ok: true, item: { lane_id: lane.lane_id, state: "waiting", version: lane.version + 1 } }, writes: [...built.writes, projectCheck, can.machineCheck] };
   };
 
-// 動いていないレーンをすぐ取り消す。動いているレーンは止める口が無いので残す（#576）
+// 動いていないレーンをすぐ取り消し、動いているレーンはマシンに止めさせる。止まったと届くまで、スプリントは終わらない
 export const sprintsCancelHandler =
   (_deps: SprintModuleDeps): Handler =>
   async (raw, ctx) => {
@@ -188,10 +188,10 @@ export const sprintsCancelHandler =
     const { row } = read.sprint;
     if (row.version !== item.version) return refuse(409, "version_mismatch");
     if (row.ended_at !== undefined) return refuse(409, "state_mismatch");
-    const open = [...read.lanes.values()].map((l) => l.row).filter((l) => !isEnded(l.state));
-    const targets = open.filter(isCancelable);
-    if (targets.length === 0) return refuse(409, "lane_running");
     const now = ctx.clock.iso();
-    const built = await buildChange(ctx.db, read, targets.map((l) => canceled(l, now)), now, { endReason: "canceled" });
+    const changes = canceling([...read.lanes.values()].map((l) => l.row), "canceled", now);
+    // どのレーンも、もう止めている途中
+    if (changes.length === 0) return refuse(409, "lane_running");
+    const built = await buildChange(ctx.db, read, changes, now, { endReason: "canceled" });
     return { result: { ok: true, item: { sprint_id: row.sprint_id, state: built.sprint.state, version: row.version + 1 } }, writes: built.writes };
   };

@@ -14,12 +14,12 @@ import { createSeatsOf } from "../teams/seats-of.ts";
 import { displayNameOf } from "../teams/seats.ts";
 import type { SprintModuleDeps } from "./index.ts";
 import { lanesOf } from "./rows.ts";
-import { isEnded, phaseOf } from "./state.ts";
+import { isCanceling, isEnded, phaseOf } from "./state.ts";
 
 // sprints.list・sprints.get・lanes.list・progress_events.list・waiting_counts.get
 
 const DEFAULT_LIMIT = 50;
-// 待ち始めたばかりのレーンを、画面が読んだときにマシンを起こす長さ（始める操作の中では確定の前にしか起こせない）
+// 待ち始めたか取り消しを求めたばかりのレーンを、画面が読んだときにマシンを起こす長さ（始める操作の中では確定の前にしか起こせない）
 const WAKE_WINDOW_MS = 30_000;
 
 type Page = { readonly limit?: number; readonly cursor?: string };
@@ -109,12 +109,14 @@ function laneView(row: LaneRow, mine: boolean, offlineSince: string | null) {
       stop_text: mine ? (i.stop_text ?? null) : null,
       unmet: i.unmet ?? [],
       unreadable: i.unreadable ?? null,
+      attach: mine ? (i.attach ?? null) : null,
       usd: money(i.usd_minor),
     })),
     stop_reason: row.stop_reason ?? null,
     status_unreadable: row.status_unreadable,
     offline_since: offlineSince,
-    can_resume: mine && row.state === "stopped",
+    canceling: isCanceling(row),
+    can_resume: mine && row.state === "stopped" && !isCanceling(row),
     updated_at: row.updated_at,
     version: row.version,
   };
@@ -141,7 +143,7 @@ export const lanesListHandler =
     const nowMs = ctx.clock.epochMs();
     // スプリントのレーンは、どれも同じマシンで流れる
     const since = await offlineSince(ctx.db, rows, nowMs);
-    const fresh = rows.find((r) => r.state === "waiting" && isMine(ctx, r) && nowMs - Date.parse(r.queued_at) < WAKE_WINDOW_MS);
+    const fresh = rows.find((r) => (isCanceling(r) && nowMs - Date.parse(r.updated_at) < WAKE_WINDOW_MS) || (r.state === "waiting" && isMine(ctx, r) && nowMs - Date.parse(r.queued_at) < WAKE_WINDOW_MS));
     if (fresh !== undefined) await wakeMachines(deps, ctx.db, fresh.owner_id as Id<"usr">, { type: "wake", machineId: fresh.machine_id });
     const page = pageOf(rows, (r) => r.lane_id, item);
     return { result: { ok: true, items: page.items.map((r) => laneView(r, isMine(ctx, r), isEnded(r.state) ? null : since)), next_cursor: page.next_cursor }, writes: [] };

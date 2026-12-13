@@ -243,6 +243,60 @@ describe("承認に答える（F12）", () => {
   });
 });
 
+describe("答えをマシンへ渡す（#576）", () => {
+  async function answered(item: object = { answer: "approved" }) {
+    const w = world();
+    const at = await requested(w);
+    expect(await at.answer(item)).toMatchObject({ ok: true });
+    const answer = { kind: "answer", lane_id: at.laneId, generation: 1, repository: "acme/Web", issue: 12, digest: DIGEST };
+    return { w, at, answer, delivery: async () => (await detail(w, at.approvalId))["delivery"] };
+  }
+
+  it("読んだ承認の要約値を添えた指示を、課題が待たなくなるまで返し、進んだら届いたとする", async () => {
+    const { w, at, answer, delivery } = await answered({ answer: "request_changes", reason: "--approve" });
+    expect(await at.heartbeat()).toMatchObject({ has_lane_instructions: true });
+    const listed = await w.instructions();
+    expect(listed).toEqual([{ ...answer, answer_id: expect.any(String) as string, word: "request_changes", reason: "--approve" }]);
+    expect(await delivery()).toBe("delivering");
+    expect(await w.instructions()).toEqual(listed);
+    await w.heartbeat([w.run(at.laneId, [{ issue: 12, result: "running" }])]);
+    expect(await delivery()).toBe("delivered");
+    expect(await w.instructions()).toEqual([]);
+  });
+
+  it("受け取る前に端末で進んだか、レーンを取り消したら、答えは渡っていない", async () => {
+    const before = await answered();
+    await before.w.heartbeat([before.w.run(before.at.laneId, [{ issue: 12, result: "running" }])]);
+    expect(await before.delivery()).toBe("failed");
+
+    const { w, at, delivery } = await answered();
+    await w.instructions();
+    await w.call(human(OWNER), "sprints.cancel", { sprint_id: at.sprintId, version: (await w.sprint(at.sprintId))["version"] });
+    expect(await w.instructions()).toEqual([expect.objectContaining({ kind: "stop" })]);
+    await w.report([{ ...w.run(at.laneId, [{ issue: 12, result: "waiting", approval_digest: DIGEST }]), state: "stopped" }]);
+    expect(await delivery()).toBe("failed");
+  });
+
+  it("渡せなければ理由を添えて待ちに戻し、もう一度答えられる。前の答えの結果は受けない", async () => {
+    const { w, at, delivery } = await answered();
+    const [instruction] = await w.instructions();
+    if (instruction?.kind !== "answer") throw new Error("答えの指示が無い");
+    const { lane_id, generation, issue, answer_id } = instruction;
+    const failure = { lane_id, generation, issue, answer_id, state: "answer_failed", reason: "answer_unavailable", text: "端末で答える" } as const;
+    expect(await w.report([{ ...failure, answer_id: uuid(0xdead) }])).toEqual(["closed"]);
+    expect(await w.report([failure])).toEqual(["recorded"]);
+    expect(await detail(w, at.approvalId)).toMatchObject({ state: "waiting", can_answer: true, answer: null, delivery: "failed", delivery_reason: "answer_unavailable", delivery_text: "端末で答える" });
+    // 文は、マシンの持ち主本人にだけ見せる
+    expect(await detail(w, at.approvalId, human(MEMBER))).toMatchObject({ delivery_reason: "answer_unavailable", delivery_text: null });
+    expect((await w.read(human(OWNER), "waiting_counts.get", {})).item).toEqual({ waiting: 1, stopped: 0 });
+    expect(await w.instructions()).toEqual([]);
+    expect(await w.report([failure])).toEqual(["closed"]);
+    expect(await at.answer({ answer: "approved", version: (await detail(w, at.approvalId))["version"] })).toMatchObject({ ok: true });
+    expect(await detail(w, at.approvalId)).toMatchObject({ delivery: "pending", delivery_reason: null, delivery_text: null });
+    expect(await delivery()).toBe("pending");
+  });
+});
+
 describe("止まった課題の一覧", () => {
   it("見えるプロジェクトの止まった課題を返し、理由の文は持ち主本人にだけ出す", async () => {
     const w = world();

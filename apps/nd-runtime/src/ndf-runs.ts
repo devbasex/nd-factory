@@ -1,16 +1,18 @@
 import { stat } from "node:fs/promises";
 import { basename } from "node:path";
 import { type LaneRun, laneRunItem, type LaneRunItem, NDF_STATUS_VERSION, type WatchedLane } from "@nd-factory/contracts/machine-endpoint";
+import { NDF_STATUS_ARGS, ndfRunArgs, type NdfRunCommand, ndfStatusItem, ndfStatusOutput } from "@nd-factory/contracts/ndf-run";
 import { type LaneReport, RUN_REASON_MAX, runEntry, RUNS_MAX, type RunEntry } from "@nd-factory/contracts/rows/local";
 import { z } from "zod";
-import { STOP_TEXT_MAX } from "@nd-factory/contracts/rows/sprints";
+import { ATTACH_MAX, STOP_TEXT_MAX } from "@nd-factory/contracts/rows/sprints";
 import { githubRepo } from "@nd-factory/contracts/values";
+import { redact } from "@nd-factory/core/redact";
 import { type Approval, approvalOf, cut } from "./approvals.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
 import { isErrno } from "./state.ts";
 
-// `ndf run` の進み具合を、NDF の公開の口 `ndf run --status` から読む。画面から流せる版かは `ndf run --help` で見る。
-// 打つコマンドと出力の形を知るのはこのモジュールだけにする。打つのはこの 2 つの読むだけのコマンドに限る。読めないものは送らず、理由だけを返す
+// `ndf run` を、NDF の公開の口だけで読む・起動する・止める。進み具合は `ndf run --status`、画面から流せる版かは `ndf run --help` で見る。
+// 打つコマンドと出力の形を知るのはこのモジュールだけにする。起動と停止を打つかどうかは lanes.ts が決める。読めないものは送らず、理由だけを返す
 
 /** 打つ間隔（ミリ秒）。前に打ち始めてから数える */
 export const RUNS_POLL_MS = 60_000;
@@ -23,20 +25,11 @@ const DONE_KEEP_MS = 7 * 86_400_000;
 const STATE_OF = { running: "running", stopped: "stopped", waiting: "stopped", lost: "stopped", done: "done", partial: "done" } as const;
 const LOST_REASON = "ndf run のプロセスが途中で終わった";
 
-const okSchema = z.looseObject({ metrics: z.looseObject({ status_version: z.unknown().refine((value) => value !== undefined) }), items: z.array(z.unknown()) });
 const invalidSchema = z.looseObject({ cause: z.looseObject({ kind: z.literal("invalid") }) });
-const itemSchema = z.looseObject({
-  name: z.string().regex(/^#\d+$/),
-  result: z.enum(["running", "stopped", "waiting", "lost", "done", "partial"]),
-  step: z.string().nullable(),
-  reason: z.string().nullable(),
-  pr: z.int().nullable(),
-  usd: z.number(),
-  updated_at: z.iso.datetime({ offset: true }),
-});
+const itemSchema = ndfStatusItem.extend({ result: z.enum(["running", "stopped", "waiting", "lost", "done", "partial"]) });
 
-/** レーンの課題の進み。`result` は訳さずに送り、訳は API が行うので、知らない値も通す */
-const laneItemSchema = itemSchema.extend({ result: z.string(), unmet: z.array(z.string()).nullish(), approval: z.unknown().optional() });
+/** つなぐコマンドは、NDF の契約のスキーマにまだ載っていない。無くても形が違っても、ほかの項目は読む */
+const laneItemSchema = ndfStatusItem.extend({ tmux: z.looseObject({ attach: z.string().min(1).max(ATTACH_MAX) }).nullish().catch(null) });
 
 type RejectReason = "repo_missing" | "not_found" | "too_old" | "timeout" | "failed" | "version" | "shape";
 /** `item` は読めなかった Issue（`#<番号>`）。リポジトリの全体を読めなければ、打ったコマンド */
@@ -45,7 +38,44 @@ export type RunRepo = { path: string; sending: number; rejected: { item: string;
 export type RepoStatus = { path: string; status_version: string; items: LaneRunItem[]; approvals: Approval[] };
 export type NdfRuns = { runs: RunEntry[]; repos: RunRepo[]; statuses: RepoStatus[] };
 
-const COMMAND = ["run", "--status"] as const;
+
+/** 起動だけを確かめて戻るのを待つ上限と、止まるのを待つ上限（ミリ秒）。`ndf run --stop` は、自分で 60 秒まで待ってから戻る */
+const LAUNCH_TIMEOUT_MS = 60_000;
+const STOP_TIMEOUT_MS = 90_000;
+
+/** 打った結果。`ok` は終了コード 0、`unusable` は引数の誤り（何も始めていない）、`unknown` は時間切れ（始まったかが分からない） */
+export type LaneCommandResult = { state: "ok" | "unusable" | "failed" | "unknown"; text: string | null };
+
+const failureSchema = z.looseObject({ cause: z.looseObject({ kind: z.string(), detail: z.string().nullish() }).nullish(), summary: z.string().nullish() });
+
+/** 指示のコマンドを打つ。終了コードと NDF の理由の文だけを返す。止める合図のほかでは投げない */
+export async function runLaneCommand(ndf: CommandRunner, path: string, command: NdfRunCommand, signal?: AbortSignal): Promise<LaneCommandResult> {
+  let result: CommandResult;
+  try {
+    result = await ndf(ndfRunArgs(command), { cwd: path, timeoutMs: command.kind === "stop" ? STOP_TIMEOUT_MS : LAUNCH_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (isErrno(error, "ETIMEDOUT")) return { state: "unknown", text: "ndf が時間内に戻らなかった" };
+    return { state: "failed", text: isErrno(error, "ENOENT") ? "ndf が見つからない" : "ndf を起動できなかった" };
+  }
+  if (result.code === 0) return { state: "ok", text: null };
+  let failure: z.infer<typeof failureSchema> | undefined;
+  try {
+    failure = failureSchema.safeParse(JSON.parse(result.stdout)).data;
+  } catch {
+    failure = undefined;
+  }
+  // 理由の文は訳さずに添える。伏せてから切る（切ってから伏せると、秘密の形が崩れて当たらない）
+  const text = failure?.cause?.detail ?? failure?.summary ?? null;
+  return { state: result.code === 2 ? "unusable" : "failed", text: text === null ? `ndf が終了コード ${result.code} で終わった` : cut(redact(text) as string, STOP_TEXT_MAX) };
+}
+
+/** 1 つのリポジトリのレーンの進み。読めないか、知らない版なら null */
+export async function readLaneStatus(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<RepoStatus | null> {
+  const read = await readRepo(ndf, path, signal);
+  signal?.throwIfAborted();
+  return typeof read === "string" || read.status.status_version !== JSON.stringify(NDF_STATUS_VERSION) ? null : { path, ...read.status };
+}
 
 /** リポジトリの並びから、進行中と止まったものを先に、それぞれ新しい順で、上限までの進み具合を返す。止める合図のほかでは投げない */
 export async function readNdfRuns(ndf: CommandRunner, repos: readonly string[], nowMs: number, signal?: AbortSignal): Promise<NdfRuns> {
@@ -56,7 +86,7 @@ export async function readNdfRuns(ndf: CommandRunner, repos: readonly string[], 
     signal?.throwIfAborted();
     const read = await readRepo(ndf, repo, signal);
     if (typeof read === "string") {
-      results.push({ path: repo, sending: 0, rejected: [{ item: `ndf ${COMMAND.join(" ")}`, reason: read }] });
+      results.push({ path: repo, sending: 0, rejected: [{ item: `ndf ${NDF_STATUS_ARGS.join(" ")}`, reason: read }] });
       continue;
     }
     results.push({ path: repo, sending: 0, rejected: read.rejected });
@@ -71,11 +101,14 @@ export async function readNdfRuns(ndf: CommandRunner, repos: readonly string[], 
   return { runs: sending.map((item) => item.entry), repos: results, statuses };
 }
 
-/** 画面から流すのに要る `ndf run --detach` を知っているか。版の数字は比べず、使い方の出力で見る。使えるなら null。止める合図のほかでは投げない */
+/** 画面から流すのに要る引数。`--stop` の無い版では、始めた後に止められない */
+const NEEDED_OPTIONS = ["--detach", "--stop"] as const;
+
+/** 画面から流すのに要る引数を知っているか。版の数字は比べず、使い方の出力で見る。使えるなら null。止める合図のほかでは投げない */
 export async function ndfLaneProblem(ndf: CommandRunner, signal?: AbortSignal): Promise<LaneReport["problems"][number] | null> {
   try {
     const { code, stdout } = await ndf(["run", "--help"], { timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
-    return code !== 0 ? "ndf_failed" : stdout.includes("--detach") ? null : "ndf_too_old";
+    return code !== 0 ? "ndf_failed" : NEEDED_OPTIONS.every((option) => stdout.includes(option)) ? null : "ndf_too_old";
   } catch (error) {
     signal?.throwIfAborted();
     return isErrno(error, "ENOENT") ? "ndf_missing" : "ndf_failed";
@@ -87,7 +120,7 @@ async function readRepo(ndf: CommandRunner, repo: string, signal?: AbortSignal):
   if ((await stat(repo).catch(() => null))?.isDirectory() !== true) return "repo_missing";
   let result: CommandResult;
   try {
-    result = await ndf(COMMAND, { cwd: repo, timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
+    result = await ndf(NDF_STATUS_ARGS, { cwd: repo, timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
   } catch (error) {
     return isErrno(error, "ENOENT") ? "not_found" : isErrno(error, "ETIMEDOUT") ? "timeout" : "failed";
   }
@@ -99,11 +132,11 @@ async function readRepo(ndf: CommandRunner, repo: string, signal?: AbortSignal):
   }
   // `--status` か `run` を知らない版は、引数の誤りとして止まる
   if (result.code !== 0) return invalidSchema.safeParse(json).success ? "too_old" : "failed";
-  const output = okSchema.safeParse(json);
+  const output = ndfStatusOutput.safeParse(json);
   if (!output.success) return "shape";
   const status_version = JSON.stringify(output.data.metrics.status_version).slice(0, 64);
   if (output.data.metrics.status_version !== NDF_STATUS_VERSION) {
-    return { entries: [], rejected: [{ item: `ndf ${COMMAND.join(" ")}`, reason: "version" }], status: { status_version, items: [], approvals: [] } };
+    return { entries: [], rejected: [{ item: `ndf ${NDF_STATUS_ARGS.join(" ")}`, reason: "version" }], status: { status_version, items: [], approvals: [] } };
   }
   const entries: RunEntry[] = [];
   const rejected: RunRepo["rejected"] = [];
@@ -150,6 +183,7 @@ function laneItemOf(item: unknown): { item: LaneRunItem; approval: Approval | nu
     usd,
     updated_at: new Date(updated_at).toISOString(),
     ...(approval === null ? {} : { approval_digest: approval.digest }),
+    ...(result !== "running" || parsed.data.tmux == null ? {} : { attach: parsed.data.tmux.attach }),
   });
   return sent.success ? [{ item: sent.data, approval }] : [];
 }

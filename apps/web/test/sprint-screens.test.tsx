@@ -276,9 +276,9 @@ describe("スプリントの詳細（R5）", () => {
     const cancels = () => calls.filter((c) => c.name === "sprints.cancel");
     click(buttonNamed(host, "取り消す"));
     const dialog = host.querySelector<HTMLElement>('[role="dialog"]')!;
-    const stopping = LANES.filter((l) => ["waiting", "assigned", "waiting_human", "stopped"].includes(l["state"] as string)).length;
+    const stopping = LANES.filter((l) => !["finished", "failed", "canceled"].includes(l["state"] as string)).length;
     expect(dialog.textContent).toContain(`${stopping} 本のレーンを取り消します`);
-    expect(dialog.textContent).toContain("動いているレーンは止まらずに残ります");
+    expect(dialog.textContent).toContain("動いているレーンは、マシンで止まってから取り消しになります");
     expect(dialog.textContent).toContain("元に戻せません");
     expect(cancels()).toHaveLength(0);
     click([...dialog.querySelectorAll("button")].find((b) => b.textContent === "やめる"));
@@ -289,7 +289,15 @@ describe("スプリントの詳細（R5）", () => {
     await until(() => expect(cancels()).toHaveLength(1));
     expect(cancels()[0]!.item).toMatchObject({ sprint_id: SPRINT_ID, version: SPRINT["version"] });
     expect(cancels()[0]!.item["idempotency_key"]).toEqual(expect.any(String));
-    await until(() => expect(host.textContent).toContain("取り消しました"));
+    await until(() => expect(host.textContent).toContain("取り消しを受け付けました"));
+  });
+
+  it("動いているレーンの取り消しを待つ間は「取り消しています」と示し、もう一度は押せない。つなぐコマンドは動いている課題に出す（#576）", async () => {
+    const { host } = detailScreen(detailHandler({ "lanes.list": () => list([{ ...LANES[0]!, canceling: true }]) }));
+    await rowsReady(host);
+    expect(host.querySelector("[data-canceling]")?.textContent).toBe("取り消しています。マシンで止まるのを待っています");
+    expect(buttonNamed(host, "取り消す")?.disabled).toBe(true);
+    expect(host.querySelector("[data-attach] code")?.textContent).toBe("tmux -L ndf attach -t acme-web");
   });
 
   it("もう終わっていた（409 state_mismatch）ら、その旨を出して読み直す", async () => {

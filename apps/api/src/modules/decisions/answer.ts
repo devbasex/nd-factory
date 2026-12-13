@@ -39,7 +39,7 @@ export const approvalsAnswerHandler =
     const now = ctx.clock.iso();
     const drop = item.answer === "drop";
     const built = await buildChange(ctx.db, read, [approvalAnswered(lane, item.approval_id, drop, now)], now, { endReason: "canceled" });
-    const { waiting_since: _waiting, ...row } = approval.row;
+    const { waiting_since: _waiting, delivery: _delivery, delivery_reason: _reason, delivery_text: _text, ...row } = approval.row;
     // 外した課題の答えは NDF へ渡さないので、送達の状態を持たない
     const next: ApprovalRow = { ...row, state: "answered", answer_id: item.idempotency_key, ...(drop ? {} : { delivery: "pending" as const }) };
     return {

@@ -13,10 +13,11 @@ import type { Clock } from "@nd-factory/core/clock";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Logger } from "@nd-factory/core/log";
 import { createApproval } from "../decisions/create.ts";
+import { answerFailed, answerInstructions } from "../decisions/deliver.ts";
 import { loadProject, projectPk } from "../projects/rows.ts";
 import { changeSprint, readLane, type SprintAt } from "./rows.ts";
 import { hostRefusal, teamLaneLimit } from "./rules.ts";
-import { afterRun, assigned, isEnded, isReady, isReporting, isUnfinished, launched, launchFailed, machineLost, numberOf, received, unassigned, UNCLAIMED_MS, wantsApproval } from "./state.ts";
+import { afterRun, answeredIssues, assigned, isCanceling, isEnded, isReady, isReporting, isUnfinished, launched, launchFailed, machineLost, numberOf, received, stoppedByMachine, unassigned, UNCLAIMED_MS, wantsApproval } from "./state.ts";
 
 // エンドポイント machine と定期ジョブが呼ぶレーンの部品。マシンの要求の照合と操作の記録が確定した後に呼び、レーンごとに別のトランザクションで書く。
 // どれも何度呼んでも同じ結果になる。途中で外れた分は、次のハートビートが同じ一覧から続ける
@@ -73,7 +74,8 @@ async function assign(pass: Pass, machine: MachineRow, lane: LaneRow): Promise<v
   );
 }
 
-const pendingInstruction = (lane: LaneRow): boolean => lane.state === "assigned";
+const pendingLaunch = (lane: LaneRow): boolean => lane.state === "assigned" && !isCanceling(lane);
+const pendingInstruction = (lane: LaneRow): boolean => lane.state === "assigned" || isCanceling(lane) || answeredIssues(lane).length > 0;
 const numbersOf = (lane: LaneRow): number[] => lane.issues.filter(isUnfinished).map((i) => numberOf(i.issue));
 
 const watchedOf = (lane: LaneRow): WatchedLane => {
@@ -149,49 +151,61 @@ async function staleLanes(db: Db, teams: ReadonlySet<string>, nowMs: number): Pr
   return out;
 }
 
-// 自分のマシンへの指示を、結果を受けるまで同じ形で返す。渡したことを記し、渡した後は取り消せない（I7）
+// 自分のマシンへの指示を、結果を受けるまで同じ形で返す。起動の指示は渡したことを記し、渡した後の取り消しは止める指示になる（I7）。
+// 取り消しを求めたレーンには、止める指示だけを出す
 async function laneInstructionsList(db: Db, machineId: string, nowMs: number, log: Logger): Promise<LaneInstruction[]> {
   const now = new Date(nowMs).toISOString();
   const out: LaneInstruction[] = [];
-  for (const lane of (await openLanes(db, machineId)).filter(pendingInstruction).slice(0, LANES_MAX)) {
+  for (const lane of (await openLanes(db, machineId)).filter(pendingInstruction)) {
+    const ident = { lane_id: lane.lane_id, generation: lane.generation, repository: lane.repository };
+    if (isCanceling(lane)) out.push({ ...ident, kind: "stop", issues: numbersOf(lane) });
+    else if (!pendingLaunch(lane)) out.push(...(await answerInstructions(db, lane, log)));
+    if (!pendingLaunch(lane)) continue;
     const lanes = await changeSprint(
       db,
       atOf(lane),
       now,
       (read) => {
         const row = read.lanes.get(lane.lane_id)?.row;
-        return row !== undefined && pendingInstruction(row) && row.received_at === undefined ? [received(row, now)] : [];
+        return row !== undefined && pendingLaunch(row) && row.received_at === undefined ? [received(row, now)] : [];
       },
       { log },
     );
     const row = lanes?.get(lane.lane_id);
-    if (row === undefined || !pendingInstruction(row)) continue;
+    if (row === undefined || !pendingLaunch(row)) continue;
     const kind = row.issues.some((i) => !isUnfinished(i) || i.step !== undefined) ? "resume" : "start";
     out.push({ lane_id: row.lane_id, generation: row.generation, kind, repository: row.repository, issues: numbersOf(row) });
   }
-  return out;
+  return out.slice(0, LANES_MAX);
 }
 
 // 起動の結果を受ける。前の世代の結果と、もう無いレーンの結果は closed で何も変えない（I7）。同じ結果の 2 回目は書かずに recorded
-async function laneInstructionResults(db: Db, machineId: string, results: readonly LaneInstructionResult[], nowMs: number, log: Logger): Promise<("recorded" | "closed")[]> {
+async function laneInstructionResults(db: Db, machine: Pick<MachineRow, "machine_id" | "clock_skew_seconds">, results: readonly LaneInstructionResult[], nowMs: number, log: Logger): Promise<("recorded" | "closed")[]> {
   const now = new Date(nowMs).toISOString();
-  const lanes = new Map((await openLanes(db, machineId)).map((l) => [l.lane_id, l]));
+  const clock = { nowMs, skewMs: (machine.clock_skew_seconds ?? 0) * 1000 };
+  const lanes = new Map((await openLanes(db, machine.machine_id)).map((l) => [l.lane_id, l]));
   const out: ("recorded" | "closed")[] = [];
   for (const result of results) {
     const lane = lanes.get(result.lane_id);
-    out.push(lane === undefined ? "closed" : await recordResult(db, lane, result, now, log));
+    if (lane === undefined) out.push("closed");
+    // 同じ要求の前の結果がレーンを書き替えていてもよいように、答えの結果は読み直してから当てる
+    else if (result.state === "answer_failed") out.push(await answerFailed(db, (await readLane(db, lane))?.row ?? lane, result, now, log));
+    else out.push(await recordResult(db, lane, result, clock, log));
   }
   return out;
 }
 
-async function recordResult(db: Db, lane: LaneRow, result: LaneInstructionResult, now: string, log: Logger): Promise<"recorded" | "closed"> {
+async function recordResult(db: Db, lane: LaneRow, result: Exclude<LaneInstructionResult, { state: "answer_failed" }>, clock: { readonly nowMs: number; readonly skewMs: number }, log: Logger): Promise<"recorded" | "closed"> {
+  const now = new Date(clock.nowMs).toISOString();
   const lanes = await changeSprint(
     db,
     atOf(lane),
     now,
     (read) => {
       const row = read.lanes.get(lane.lane_id)?.row;
-      if (row === undefined || row.generation !== result.generation || !pendingInstruction(row)) return [];
+      if (row === undefined || row.generation !== result.generation) return [];
+      if (result.state === "stopped") return isCanceling(row) ? [stoppedByMachine(row, result, clock)] : [];
+      if (row.state !== "assigned") return [];
       return [result.state === "launched" ? launched(row, now) : launchFailed(row, result.reason, result.text, now)];
     },
     { log },

@@ -128,6 +128,8 @@ export const approvalsGetHandler =
           ...listView(row),
           lane_id: row.lane_id,
           delivery: row.delivery ?? null,
+          delivery_reason: row.delivery_reason ?? null,
+          delivery_text: isMine(ctx, lane.row) ? (row.delivery_text ?? null) : null,
           can_answer: canAnswer(ctx, lane.row, row),
           material_digest: row.material_digest,
           material,

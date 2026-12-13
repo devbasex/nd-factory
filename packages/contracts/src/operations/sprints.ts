@@ -3,7 +3,7 @@ import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { inference, place, reasonCode, uuid as uuidValue } from "../rows/common.ts";
 import { progressEventKind } from "../rows/events.ts";
-import { ISSUE_RESULT, ISSUE_STEP, issueUnmet, laneIssueState, laneState, SPRINT_ISSUES_MAX, sprintState, STOP_TEXT_MAX, stopReason } from "../rows/sprints.ts";
+import { ATTACH_MAX, ISSUE_RESULT, ISSUE_STEP, issueUnmet, laneIssueState, laneState, SPRINT_ISSUES_MAX, sprintState, STOP_TEXT_MAX, stopReason } from "../rows/sprints.ts";
 import { githubIssueRef, githubRepo, money } from "../values.ts";
 import { at, REASON_FIELDS, version } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -119,6 +119,8 @@ const laneIssueRow = z.strictObject({
   stop_text: z.string().max(STOP_TEXT_MAX).nullable(),
   unmet: issueUnmet,
   unreadable: ISSUE_RESULT.nullable(),
+  // 動いている画面に端末からつなぐコマンド。マシンの持ち主本人のログインにだけ返す
+  attach: z.string().max(ATTACH_MAX).nullable(),
   usd: money.nullable(),
 });
 
@@ -138,6 +140,8 @@ const laneListRow = z.strictObject({
   status_unreadable: z.boolean(),
   // マシンと 600 秒つながらないとき、最後に届いた時刻。状態は変えない
   offline_since: at.nullable(),
+  // 取り消しを求めて、マシンで止まるのを待っている
+  canceling: z.boolean(),
   // 呼んだ人が続きから流せるか（止まったレーンの、マシンの持ち主本人のログイン）
   can_resume: z.boolean(),
   updated_at: at,
@@ -349,7 +353,7 @@ export const SPRINT_OPERATIONS = [
       refusals: Object.fromEntries(LANES.filter((l) => l.state !== "stopped").map((l) => [l.lane_id, "state_mismatch"])),
     },
   }),
-  // 取り消せるのは、ndf run が動いていないレーン。動いているレーンは残り、それしか無ければ lane_running（止める口は #576）
+  // ndf run が動いていないレーンはすぐ取り消し、動いているレーンはマシンに止めさせてから取り消す。どのレーンも止めている途中なら lane_running
   write("sprints.cancel", ["F10"], "run", IDEMPOTENT, {
     fields: CANCEL_FIELDS,
     item: itemWith(CANCEL_FIELDS, { sprint_id: idOf("spr"), version, idempotency_key: uuidValue }),

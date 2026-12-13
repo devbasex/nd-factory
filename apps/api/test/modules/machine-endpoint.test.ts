@@ -185,6 +185,23 @@ describe("token の差し替えと止める", () => {
     expect(row?.["token_sha256"]).toMatchObject({ current: sha256Hex(first.token.split(".")[2] ?? ""), retired: [sha256Hex(e.secret)] });
   });
 
+  it("差し替えた token の応答を何度失っても、手元にある値の送り直しで続けられ、受け取った新しい値へ進める（#87 の r2-8）", async () => {
+    const e = await newEnv();
+    // 登録の応答を失った。手元にあるのは登録の token だけ
+    const lost = await register(e);
+    const lostAgain = await send(e, { token: tokenOf(e.secret), nonce: lost.nonce, body: heartbeatBody() });
+    const received = await send(e, { token: tokenOf(e.secret), nonce: serverNonceOf(lostAgain), body: heartbeatBody() });
+    expect([lostAgain.statusCode, received.statusCode]).toEqual([200, 200]);
+    // 受け取った値を使った要求の応答も失った。その値で送り直せる
+    const token = String(bodyOf(received)["token"]);
+    const used = await send(e, { token, nonce: serverNonceOf(received), body: heartbeatBody() });
+    const resent = await send(e, { token, nonce: serverNonceOf(used), body: heartbeatBody() });
+    expect([used.statusCode, resent.statusCode]).toEqual([200, 200]);
+    const next = await send(e, { token: String(bodyOf(resent)["token"]), nonce: serverNonceOf(resent), body: heartbeatBody() });
+    expect(next.statusCode).toBe(200);
+    expect(machineRowNow(e)).toMatchObject({ state: "online" });
+  });
+
   it("ローテーション済みの token を登録したキーの proof で出すと「止めた」になり、以後 401 machine_suspended で、持ち主の操作の記録に残る", async () => {
     const e = await newEnv();
     const first = await register(e);

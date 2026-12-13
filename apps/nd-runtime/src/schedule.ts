@@ -8,7 +8,7 @@ const HEARTBEAT_MAX_DELAY_MS = 70_000;
 /** WebSocket が切れている間のリクエストの間隔の上限（ミリ秒） */
 export const DISCONNECTED_INTERVAL_MS = 15_000;
 
-type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "wait";
+type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "instructions" | "lane_results" | "wait";
 
 export type SendView = {
   /** 直前の要求（`$connect` を含む）を送った時刻 */
@@ -37,6 +37,10 @@ export type SendView = {
   inputsDue: boolean;
   /** まだ返していない、入力の結果がある */
   resultsDue: boolean;
+  /** レーンの指示があると知らされて、まだ受け取っていない。下の 2 つと合わせ、会話を送らない設定（`paused` が真）でも送る。一時停止の間は偽にして渡す */
+  instructionsDue: boolean;
+  /** まだ送っていない、レーンの指示の結果がある */
+  laneResultsDue: boolean;
   /** サーバーが求めた承認資料がある */
   approvalDue: boolean;
   /** リクエストの間隔（ミリ秒。サーバーの値。WebSocket が切れていれば 15 秒との小さい方にして渡す） */
@@ -58,6 +62,11 @@ export function nextSend(s: SendView, nowMs: number): SendDecision {
   const sinceHeartbeat = s.lastHeartbeatAtMs === null ? Number.POSITIVE_INFINITY : nowMs - s.lastHeartbeatAtMs;
   const nextHeartbeatAt = s.lastHeartbeatAtMs === null ? nowMs : s.lastHeartbeatAtMs + HEARTBEAT_INTERVAL_MS;
 
+  if (sinceHeartbeat < HEARTBEAT_MAX_DELAY_MS) {
+    if (s.laneResultsDue) return go("lane_results");
+    if (s.instructionsDue) return go("instructions");
+    if (s.approvalDue) return go("approval");
+  }
   if (s.paused) return sinceHeartbeat >= HEARTBEAT_INTERVAL_MS ? go("heartbeat") : wait(nextHeartbeatAt);
 
   if (!s.wsConnected && s.wsRetryAtMs !== null && nowMs >= s.wsRetryAtMs) return go("connect");
@@ -65,7 +74,6 @@ export function nextSend(s: SendView, nowMs: number): SendDecision {
   // 画面の人が待っているので、会話のチャンクより先に送る
   if (s.resultsDue) return go("results");
   if (s.inputsDue) return go("inputs");
-  if (s.approvalDue) return go("approval");
   const storageBlocked = nowMs < s.chunksBlockedUntilMs;
   if (sinceHeartbeat >= HEARTBEAT_INTERVAL_MS && (!s.hasPending || storageBlocked)) return go("heartbeat");
   if (storageBlocked) return wait(Math.min(s.chunksBlockedUntilMs, nextHeartbeatAt));

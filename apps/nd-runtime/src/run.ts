@@ -9,6 +9,9 @@ import {
   INPUT_BATCH_MAX,
   inputResultsResponse,
   inputsResponse,
+  laneInstructionResultsResponse,
+  laneInstructionsResponse,
+  LANES_MAX,
   STATUS_BATCH_MAX,
   type HeartbeatPlace,
   type HeartbeatRequest,
@@ -83,6 +86,7 @@ import {
   type LogProbe,
   type RangeKey,
 } from "./pause-ranges.ts";
+import { createLaneRunner } from "./lanes.ts";
 import { listMessages, messagesDir, planMessages, putMessage } from "./messages.ts";
 import { githubRepoOf, laneRunsOf, ndfLaneProblem, readNdfRuns, RUNS_POLL_MS, type NdfRuns, type RepoStatus } from "./ndf-runs.ts";
 import { listQuestions, planAnswers, putAnswer, questionsDir, type AnswerInput } from "./questions.ts";
@@ -150,6 +154,8 @@ export type RunDeps = KeyDeps & {
   ndf?: CommandRunner;
   /** `git` の実行器（レーンのリポジトリを見分けるために `origin` を読む。テストは差し替える） */
   git?: CommandRunner;
+  /** 承認と差し戻しを打つか（既定は lanes.ts の `ANSWERS_READY`。テストは差し替える） */
+  answersReady?: boolean;
   /** ログの書き手（既定は状態ディレクトリの `logs/` へ書く `openLog`） */
   logger?: RuntimeLogger;
 };
@@ -382,13 +388,17 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         lanes = nextLanes;
         waker.wake();
       }
-      const read = await readNdfRuns(ndf, state?.run_repos ?? [], at, signal);
-      const statuses = watchedLanes.length === 0 ? [] : await Promise.all(read.statuses.map(async (s) => ({ ...s, repository: await githubRepoOf(git, s.path, signal) })));
+      const runRepos = state?.run_repos ?? [];
+      const read = await readNdfRuns(ndf, runRepos, at, signal);
+      // 進みを知らせるレーンのリポジトリは、一覧に出すもの（run_repos）に入っていなくても読む。一覧には足さない
+      const wanted = (state?.lane_repos ?? []).filter((r) => !runRepos.includes(r.path) && watchedLanes.some((lane) => lane.repository.toLowerCase() === r.repo.toLowerCase()));
+      const laneRead = await readNdfRuns(ndf, wanted.map((r) => r.path), at, signal);
+      const statuses = watchedLanes.length === 0 ? [] : await Promise.all([...read.statuses, ...laneRead.statuses].map(async (s) => ({ ...s, repository: await githubRepoOf(git, s.path, signal) })));
       if (signal?.aborted === true) return;
       const changed = JSON.stringify(read) !== JSON.stringify(ndfRuns) || JSON.stringify(statuses) !== JSON.stringify(laneStatuses);
       ndfRuns = read;
       laneStatuses = statuses;
-      for (const { reason } of read.repos.flatMap((repo) => repo.rejected)) log("ndf_run_not_read", { reason });
+      for (const { reason } of [...read.repos, ...laneRead.repos].flatMap((repo) => repo.rejected)) log("ndf_run_not_read", { reason });
       if (changed) waker.wake();
     })()
       .catch(() => {
@@ -398,6 +408,22 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         runsPolling = false;
       });
   };
+  /** レーンの指示の起動と停止。終わりは待たず、会話の送信を止めない */
+  const laneRunner = createLaneRunner({
+    dir,
+    ndf,
+    git,
+    nowMs: now,
+    signal,
+    answersReady: deps.answersReady,
+    onDone: () => {
+      // 起動や停止の後は、次の間隔を待たずに進みを読む
+      runsPollAtMs = 0;
+      waker.wake();
+    },
+    onProblem: (reason) => log("lane_instruction_not_done", { reason }),
+  });
+  let instructionsDue = false;
   let dirty = true;
   let pendingStatuses: ChangedStatus[] = [];
   /** この回で送るものが残っている会話ログ（`slotOf`）。会話ログごとの回の頭の大きさを持つ */
@@ -552,7 +578,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     }
   };
 
-  const buildView = (at: number, paused: boolean): SendView => {
+  const buildView = (at: number, quiet: boolean): SendView => {
     const connected = socket.handle?.connected() === true;
     const unreported =
       runsChanged() ||
@@ -569,16 +595,19 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       lastHeartbeatAtMs,
       blockedUntilMs,
       chunksBlockedUntilMs,
-      paused,
+      paused: quiet,
       wsConnected: connected,
-      wsRetryAtMs: socketUrlKnown && !paused ? wsRetryAtMs : null,
+      wsRetryAtMs: socketUrlKnown && !quiet ? wsRetryAtMs : null,
       hasPending: approxPending(),
       roundRemaining,
       wakePending,
       unreported,
       inputsDue,
       resultsDue: inputPlan().results.length > 0,
-      approvalDue: approvalDue(watchedLanes, laneStatuses) !== null,
+      // 会話を送らない設定（muted）でも、流すことを許したリポジトリのレーンは動かす
+      instructionsDue: !paused && instructionsDue,
+      laneResultsDue: !paused && laneRunner.results().length > 0,
+      approvalDue: !paused && approvalDue(watchedLanes, laneStatuses) !== null,
       intervalMs: connected ? intervalMs : Math.min(intervalMs, DISCONNECTED_INTERVAL_MS),
       lastRoundAtMs,
     };
@@ -686,7 +715,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const statuses = quiet ? [] : pendingStatuses.slice(0, STATUS_BATCH_MAX).map((s) => ({ ...s.item, read_at: readAt }));
     const rejected = [...current.rejected, ...(containerScan?.rejected ?? [])];
     // 変わらなくても毎回載せる。サーバーが 1 回の書き込みに失敗しても、次の回が同じ所から続く
-    const laneRuns = quiet ? [] : laneRunsOf(watchedLanes, laneStatuses);
+    const laneRuns = paused ? [] : laneRunsOf(watchedLanes, laneStatuses);
     return heartbeatRequest.parse({
       sessions,
       ...(places === undefined ? {} : { places }),
@@ -899,6 +928,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     }
     const response = heartbeatResponse.safeParse(result.body).data;
     if (response?.has_inputs === true) inputsDue = true;
+    if (response?.has_lane_instructions === true) instructionsDue = true;
     sentLaneRuns = JSON.stringify(body.lane_runs ?? []);
     if (response !== undefined) {
       // 新しいレーンが来たら、次の間隔を待たずに読む
@@ -984,7 +1014,38 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     return {};
   };
 
-  const STEPS = { heartbeat: () => doHeartbeat(), chunk: () => doChunkStep(), inputs: doInputs, results: doResults, approval: doApproval };
+  /** レーンの指示を受け取り、裏で処理を始める */
+  const doInstructions = async (): Promise<Step> => {
+    lastRequestAtMs = now();
+    lastRequestKind = "instructions";
+    instructionsDue = false;
+    const result = await sendSigned("lane_instructions/list", {}, ctx);
+    const response = result.kind === "ok" ? laneInstructionsResponse.safeParse(result.body) : null;
+    if (response?.success !== true) {
+      const failed: Exclude<SendResult, { kind: "ok" }> = result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result;
+      // 読めない応答と拒まれた要求は繰り返さない（次のハートビートの応答で、また知らされる）
+      instructionsDue = result.kind !== "ok" && result.kind !== "rejected";
+      return handleFailure(failed);
+    }
+    laneRunner.accept(response.data.instructions);
+    await afterOk();
+    return {};
+  };
+
+  /** レーンの指示の結果を送る。閉じたと返った結果（前の世代・もう無いレーン）も、片付ける */
+  const doLaneResults = async (): Promise<Step> => {
+    const results = laneRunner.results().slice(0, LANES_MAX);
+    lastRequestAtMs = now();
+    lastRequestKind = "lane_results";
+    const result = await sendSigned("lane_instruction_results/create", { results }, ctx);
+    const failed: Exclude<SendResult, { kind: "ok" }> | null = result.kind !== "ok" ? result : laneInstructionResultsResponse.safeParse(result.body).success ? null : { kind: "retry", reason: "response_invalid" };
+    if (failed === null || failed.kind === "rejected") laneRunner.sent(results);
+    if (failed !== null) return handleFailure(failed);
+    await afterOk();
+    return {};
+  };
+
+  const STEPS = { heartbeat: () => doHeartbeat(), chunk: () => doChunkStep(), inputs: doInputs, results: doResults, approval: doApproval, instructions: doInstructions, lane_results: doLaneResults };
 
   const doChunkStep = async (): Promise<Step> => {
     const continuing = lastRequestKind === "chunk" && roundRemaining;

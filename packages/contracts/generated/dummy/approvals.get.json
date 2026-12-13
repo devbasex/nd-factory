@@ -20,6 +20,8 @@
         "version": 1,
         "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
         "delivery": null,
+        "delivery_reason": null,
+        "delivery_text": null,
         "can_answer": true,
         "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
         "material": {
@@ -63,6 +65,8 @@
         "version": 1,
         "lane_id": null,
         "delivery": null,
+        "delivery_reason": null,
+        "delivery_text": null,
         "can_answer": true,
         "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
         "material": null,
@@ -99,6 +103,8 @@
         "version": 1,
         "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
         "delivery": null,
+        "delivery_reason": null,
+        "delivery_text": null,
         "can_answer": true,
         "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
         "material": {
@@ -178,6 +184,10 @@
 
         "delivery": null,
 
+        "delivery_reason": null,
+
+        "delivery_text": null,
+
         "can_answer": false,
 
         "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
@@ -251,6 +261,8 @@
           "version": 2,
           "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
           "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
           "can_answer": false,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
@@ -299,6 +311,8 @@
           "version": 2,
           "lane_id": null,
           "delivery": null,
+          "delivery_reason": null,
+          "delivery_text": null,
           "can_answer": false,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": null,
@@ -343,6 +357,8 @@
           "version": 2,
           "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
           "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
           "can_answer": false,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
@@ -404,6 +420,8 @@
           "version": 2,
           "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
           "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
           "can_answer": false,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
@@ -457,6 +475,8 @@
           "version": 2,
           "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
           "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
           "can_answer": false,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
@@ -505,6 +525,8 @@
           "version": 2,
           "lane_id": null,
           "delivery": null,
+          "delivery_reason": null,
+          "delivery_text": null,
           "can_answer": false,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": null,
@@ -549,6 +571,8 @@
           "version": 2,
           "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
           "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
           "can_answer": false,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
@@ -610,6 +634,8 @@
           "version": 2,
           "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
           "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
           "can_answer": false,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
@@ -663,6 +689,8 @@
           "version": 2,
           "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
           "delivery": null,
+          "delivery_reason": null,
+          "delivery_text": null,
           "can_answer": false,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
@@ -711,6 +739,8 @@
           "version": 2,
           "lane_id": null,
           "delivery": null,
+          "delivery_reason": null,
+          "delivery_text": null,
           "can_answer": false,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": null,
@@ -755,6 +785,8 @@
           "version": 2,
           "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
           "delivery": null,
+          "delivery_reason": null,
+          "delivery_text": null,
           "can_answer": false,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
@@ -816,6 +848,8 @@
           "version": 2,
           "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
           "delivery": null,
+          "delivery_reason": null,
+          "delivery_text": null,
           "can_answer": false,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
@@ -869,6 +903,8 @@
           "version": 2,
           "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
           "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
           "can_answer": false,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
@@ -917,6 +953,8 @@
           "version": 2,
           "lane_id": null,
           "delivery": null,
+          "delivery_reason": null,
+          "delivery_text": null,
           "can_answer": false,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": null,
@@ -961,6 +999,8 @@
           "version": 2,
           "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
           "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
           "can_answer": false,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
@@ -1022,6 +1062,8 @@
           "version": 2,
           "lane_id": "lane_01935b4e-7c2a-7d10-8f3e-00000000d004",
           "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
           "can_answer": false,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
