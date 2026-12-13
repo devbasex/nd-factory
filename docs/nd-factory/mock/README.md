@@ -1,6 +1,6 @@
 # 画面のモック
 
-画面のモックのコード（Claude の Design のキャンバスの `project/` の下のファイル）の正本である。公開先のキャンバスは https://claude.ai/artifact/Vo1wCNvE9cYfPTtVWSoAdR である。設計の正本は [業務の画面](../detail/web-screens.md)・[画面のルートと操作](../detail/web-routes.md)・[手元の会話の画面](../detail/local-conversation.md) と [オーガナイザー](../../design/organizer.md) で、モックはそれを描いたサンプルにすぎない。
+画面のモックのコード（Claude の Design のキャンバスの `project/` の下のファイル）の正本である。公開先のキャンバスは https://claude.ai/artifact/Vo1wCNvE9cYfPTtVWSoAdR である。設計の正本は [業務の画面](../detail/web-screens.md)・[画面のルートと操作](../detail/web-routes.md)・[手元の会話の画面](../detail/local-conversation.md) と [オーガナイザー](../detail/organizer.md) で、モックはそれを描いたサンプルにすぎない。
 
 | ファイル | 中身 |
 | --- | --- |

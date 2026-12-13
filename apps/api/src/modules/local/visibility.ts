@@ -1,7 +1,7 @@
 import type { Principal } from "@nd-factory/core/auth";
 import type { Id } from "@nd-factory/core/ids";
 
-// 手元の会話とマシンを読める主体の判定（remote.md の I30）。手元のマシンと手元の会話のどの読み出しも、この 1 か所を通す。
+// 手元の会話とマシンを読める主体の判定（machines.md の I30）。手元のマシンと手元の会話のどの読み出しも、この 1 か所を通す。
 // オーガナイザー専用の委任の印は Principal の型にまだ無い（#10 が足す）。足すまでの間、判定はこの印を読む分岐を持ち、テストが印を立てた主体を作る
 type OrganizerOnlyMark = { readonly organizerOnly?: boolean };
 

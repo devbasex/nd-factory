@@ -1,6 +1,31 @@
 ---
 covers:
-  - "packages/contracts/**"
+  - "packages/contracts/*"
+  - "packages/contracts/data/**"
+  - "packages/contracts/generated/**"
+  - "packages/contracts/schema/**"
+  - "packages/contracts/scripts/**"
+  - "packages/contracts/src/*"
+  - "packages/contracts/src/operations/delegations.ts"
+  - "packages/contracts/src/operations/fields.ts"
+  - "packages/contracts/src/operations/index.ts"
+  - "packages/contracts/src/operations/local.ts"
+  - "packages/contracts/src/operations/machine-endpoint.ts"
+  - "packages/contracts/src/operations/machines.ts"
+  - "packages/contracts/src/operations/marks.ts"
+  - "packages/contracts/src/operations/paging.ts"
+  - "packages/contracts/src/operations/projects.ts"
+  - "packages/contracts/src/operations/samples.ts"
+  - "packages/contracts/src/operations/team-scope.ts"
+  - "packages/contracts/src/operations/teams.ts"
+  - "packages/contracts/src/operations/users.ts"
+  - "packages/contracts/src/rows/audit.ts"
+  - "packages/contracts/src/rows/common.ts"
+  - "packages/contracts/src/rows/idempotency.ts"
+  - "packages/contracts/src/rows/local.ts"
+  - "packages/contracts/src/rows/projects.ts"
+  - "packages/contracts/src/rows/teams.ts"
+  - "packages/contracts/src/rows/users.ts"
 ---
 # スキーマの正本（contracts）
 

@@ -7,7 +7,7 @@ import { expireAt, overwriteRow, type RowKey, sha256Hex, versionlessRow } from "
 
 // db-local の行（手元のマシン・接続・手元の会話・チャンク・末尾・状態・削除待ち・最終閲覧時刻）。
 // 手元の会話に関わる行は、持ち主を持たず、マシンの ID だけで区切る（MACHINE#<マシン>）。ソートキーの区切りの「#」と重ならないよう、
-// ラッパーの ID・コンテナの ID・エージェントの ID の形を縛る（issues/399/design-detail-shared.md の「スキーマの正本」）
+// ラッパーの ID・コンテナの ID・エージェントの ID の形を縛る（docs/nd-factory/detail/machines.md の「会話が届くまで」）
 
 // ラッパーの ID（セッションファイルの名前の元）
 export const WRAPPER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
@@ -57,7 +57,7 @@ export const placeEntry = z.object({
 });
 export type PlaceEntry = z.infer<typeof placeEntry>;
 
-// 登録の token の要約値の組。使用中の値・送った未使用の値・退いた値（新しい順に最大 5 つ。machine.md の決定 163）
+// 登録の token の要約値の組。使用中の値・送った未使用の値・退いた値（新しい順に最大 5 つ。machine-security.md の決定 163）
 export const tokenDigests = z.object({
   current: sha256Hex,
   sent: sha256Hex.optional(),

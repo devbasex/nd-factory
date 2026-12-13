@@ -37,6 +37,13 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 20 | NDF の契約の照合 | [detail/ndf-contract.md](detail/ndf-contract.md) |
 | 21 | 漏れの検査の 1 回の探し | [detail/leak-scan.md](detail/leak-scan.md) |
 | 22 | 費用の見込みと予算 | [detail/cost.md](detail/cost.md) |
+| 23 | スプリントとレーン | [detail/sprints.md](detail/sprints.md) |
+| 24 | ランナーと承認ゲートの守り | [detail/runner.md](detail/runner.md) |
+| 25 | 承認と問いと通知 | [detail/decisions.md](detail/decisions.md) |
+| 26 | サービスが立てるオーガナイザー | [detail/organizer.md](detail/organizer.md) |
+| 27 | 手元のマシンの守り | [detail/machine-security.md](detail/machine-security.md) |
+
+まだコードの無い部分の設計も、その機能の詳細設計書の「これから作るもの」に置く。用語の意味は [用語集](glossary.md) にある。
 
 画面の見た目の手本は [mock/](mock/README.md) にある。
 
@@ -45,5 +52,3 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 知りたいこと | 文書 |
 | --- | --- |
 | 設置・反映・検査の手順 | [docs/operations/](../operations/setup.md) |
-| まだ作っていない部分の主題ごとの設計 | [docs/design/](../design/execution.md)（一覧は [設計書の主題ごとの設計](design.md#主題ごとの設計)） |
-| 用語の意味 | [用語集](../glossary.md) |

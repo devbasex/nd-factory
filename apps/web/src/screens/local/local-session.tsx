@@ -29,7 +29,7 @@ import { UnitView } from "./unit-view.tsx";
 // R17 手元の会話（#399 の詳細設計の「画面」「状態と性能」）。末尾の 1 ページから開き、2 秒ごとに新しい方へ読んで末尾に足す。
 // チャンクを解析して表示単位にまとめるのは Web Worker（useTranscript）で、この画面は単位を受けて描くだけにする
 
-/** 読み出しの間隔（remote.md の決定 205） */
+/** 読み出しの間隔（local-conversation.md の決定 205） */
 const POLL_MS = 2000;
 
 type MachineRow = ListRow<"machines.list">;

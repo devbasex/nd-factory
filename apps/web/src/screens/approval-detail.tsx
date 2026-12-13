@@ -55,7 +55,7 @@ const ISSUE_WORD_KEYS: Partial<Record<Word, MessageKey>> = {
   rejected: "screens.approvalDetail.actions.skipIssue",
 };
 
-// 「ほかの答え」の確認のダイアログに出す、レーンが止まるかどうか（execution.md の「差し戻し」）
+// 「ほかの答え」の確認のダイアログに出す、レーンが止まるかどうか（decisions.md の「答えの送達」）
 const OTHER_EFFECTS: Record<OtherWord, MessageKey> = {
   rejected: "screens.approvalDetail.effects.rejected",
   retry: "screens.approvalDetail.effects.retry",

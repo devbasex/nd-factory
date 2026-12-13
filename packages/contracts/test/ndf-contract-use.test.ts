@@ -23,7 +23,7 @@ type ReportCase = { text: string; result: string; errors: string[] };
 const REPORT_CASES = (readFixture("unattended-report.json") as { cases: ReportCase[] }).cases;
 const SKILL_PREFIX = "ndf:";
 
-/** execution.md の「使うインタフェース」の表の 11 の id（表を変えるときに同じ変更で直す） */
+/** runner.md の「使う契約の口」の表の 11 の id（表を変えるときに同じ変更で直す） */
 const USED_ENTRYPOINTS = [
   "skill-workflow",
   "block-next",
@@ -339,7 +339,7 @@ describe("readReportWith", () => {
 });
 
 describe("ndfContractUse", () => {
-  it("使うインタフェースの id の集合が、execution.md の表の 11 の id とちょうど同じ（網羅）", () => {
+  it("使うインタフェースの id の集合が、runner.md の表の 11 の id とちょうど同じ（網羅）", () => {
     expect([...ndfContractUse.entrypoints.map((row) => row.id)].sort()).toEqual([...USED_ENTRYPOINTS].sort());
     expect(ndfContractUse.entrypoints).toHaveLength(USED_ENTRYPOINTS.length);
   });

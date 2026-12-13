@@ -32,7 +32,7 @@ const SIGNING_KEY_SHAPE = /^[a-z0-9]{1,16}$/;
 
 const email = z.email("メールの形でない");
 
-// 手元のマシンの量の上限と最小の版の既定（issues/399/design-detail-shared.md の「内部のデータと定数」）。
+// 手元のマシンの量の上限と最小の版の既定（docs/nd-factory/detail/machines.md の「異常系」）。
 // 保存の量はマシンごと・30 日の窓の中のチャンクの本文の合計、要求はマシンごと・1 分、マシンの台数は利用者ごと
 export const LOCAL_LIMIT_DEFAULTS = Object.freeze({
   maxStoredBytes: 1_073_741_824,

@@ -104,7 +104,7 @@ type SprintDetail = z.infer<typeof sprintDetail>;
 const DETAIL: SprintDetail = { ...SPRINTS[0]!, place: "hosted", inference: "managed", started_by_name: "acme" };
 const one = <T>(item: T) => ({ ok: true, item });
 
-// レーンの状態。docs/design/execution.md の「レーンの状態」の 9 つを 1 つずつ値にし、まとめも読み替えもしない。
+// レーンの状態。docs/nd-factory/detail/sprints.md の「レーンの状態」の 9 つを 1 つずつ値にし、まとめも読み替えもしない。
 // 待ち（waiting）・割り当て済み（assigned）・動いている（running）・人を待つ（waiting_human）・休止（paused）・
 // 上限の待ち（waiting_cap）・完了（finished）・失敗（failed）・取り消した（canceled）。終わりの状態は完了・失敗・取り消したの 3 つ
 const laneState = z.enum(["waiting", "assigned", "running", "waiting_human", "paused", "waiting_cap", "finished", "failed", "canceled"]);
@@ -143,7 +143,7 @@ const sprintPageItem = z.strictObject({ ...sprintScopeItem, ...pageItem });
 
 // ---- スプリントを始める（R4） ----
 
-// 課題の候補の行。プロジェクトに登録したリポジトリの開いている GitHub の課題（docs/design/execution.md の「スプリントを始める流れ」の段 1）。
+// 課題の候補の行。プロジェクトに登録したリポジトリの開いている GitHub の課題（docs/nd-factory/detail/sprints.md の「始める流れ」）。
 // rank は NDF の棚卸しの順位で、無ければ null（画面は順位順、無ければ更新の新しい順に並べる）
 const issueCandidateRow = z.strictObject({
   project_id: idOf("prj"),

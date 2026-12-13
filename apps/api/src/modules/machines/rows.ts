@@ -18,7 +18,7 @@ import { DPOP_JTI_LIMIT, DPOP_JTI_WINDOW_MS, type DpopVerdict } from "@nd-factor
 import type { Id } from "@nd-factory/core/ids";
 import { createHash } from "node:crypto";
 
-// 手元のマシンの行の読み書き。マシンの行は持ち主のパーティション（USER#<持ち主>）に置き、チームの席も役割も見ない（remote.md の決定 218）
+// 手元のマシンの行の読み書き。マシンの行は持ち主のパーティション（USER#<持ち主>）に置き、チームの席も役割も見ない（machines.md の決定 218）
 
 // 持ち主のマシンの数の行の鍵（USER#<持ち主> / MACHINE_COUNT）
 const countKeyOf = (userId: string): RowKey => ({ pk: `USER#${userId}`, sk: "MACHINE_COUNT" });
@@ -159,7 +159,7 @@ export type MachineRowPatch = {
 
 const RETIRED_MAX = 5;
 
-// 登録の token の要約値の組を、受けた token の種類に応じて移す（machine.md の表）
+// 登録の token の要約値の組を、受けた token の種類に応じて移す（machine-security.md の「要求の検証の判定」）
 function rotateTokens(current: MachineRow["token_sha256"], use: "current" | "unused", rotation: TokenRotation, newSha256: string | undefined): MachineRow["token_sha256"] {
   if (rotation === "keep") return current;
   const fresh = rotation === "replace" && newSha256 !== undefined ? { sent: newSha256 } : {};
@@ -174,7 +174,7 @@ function rotateTokens(current: MachineRow["token_sha256"], use: "current" | "unu
   return { current: promoted, ...fresh, retired: [current.current, ...current.retired].slice(0, RETIRED_MAX) };
 }
 
-// 版と token の組と状態を条件に、jti・サーバーの nonce・token の差し替え・経路ごとの列を 1 回で書く（machine.md の書き込みの状態の条件の表）。
+// 版と token の組と状態を条件に、jti・サーバーの nonce・token の差し替え・経路ごとの列を 1 回で書く（machine-security.md の「要求の検証の判定」）。
 // also は同じトランザクションに足す（手元の会話の行・状態の行・接続の行・操作の記録）。条件に外れたら "conflict"（呼び手が行を読み直して扱いを決める）。
 // 書いた後の行が行の形（machineRow）に合わなければ書かずに "invalid" を返す（受けた値で行を壊し、以後そのマシンを読めなくしないため）
 export async function commitMachineRequest(db: Db, row: MachineRow, accept: MachineAccept, patch: MachineRowPatch, also: readonly TransactItem[] = [], log?: Logger): Promise<"ok" | "conflict" | "invalid"> {

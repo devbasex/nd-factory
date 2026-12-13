@@ -3,7 +3,7 @@
  *
  * NDF のリポジトリから、`ndf-pin.json` の固定の点と既定の枝の先端の 2 つのコミットの契約のファイルを取り、
  * 形の正本の NDF の契約の使い方（`@nd-factory/contracts/ndf-contract-use`。呼び出しの判定・区間の報告の読み取り・
- * 使い方のデータ）と照らす。照らす 6 項目は docs/design/execution.md の「契約の照合の定期の検査」の表にある。
+ * 使い方のデータ）と照らす。照らす項目は docs/nd-factory/detail/ndf-contract.md にある。
  *
  *     node tools/checks/src/ndf-contract-check.ts [--root <作業の木>] [--summary <要約のファイル>]
  *     node tools/checks/src/ndf-contract-check.ts sync [--root <作業の木>]

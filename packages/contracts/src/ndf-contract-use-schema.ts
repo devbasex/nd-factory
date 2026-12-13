@@ -21,7 +21,7 @@ const strings = z.array(z.string());
 
 /** 手で書くデータ（`data/ndf-contract-use.json`）の形 */
 export const ndfContractUseData = z.strictObject({
-  /** 使うインタフェースの id（execution.md の「使うインタフェース」の表） */
+  /** 使うインタフェースの id（runner.md の「使う契約の口」の表） */
   entrypoints: strings,
   /** Skill の名前の前置き（契約の表に無く、identity が決める） */
   skillPrefix: z.string(),

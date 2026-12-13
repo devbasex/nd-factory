@@ -426,7 +426,7 @@ export function createUnconfirmedStore(d: UnconfirmedStoreDeps): UnconfirmedStor
 // ---- 書き込み ----
 
 // 冪等キーを持たないが、繰り返し送っても結果が増えない操作。会話の項目の取り下げは、渡す前で取り下げ前の項目にだけ
-// 掛かる（docs/design/organizer.md の「会話の項目」）。結果が分からなくても記録を残さず、押し直せるようにする
+// 掛かる（docs/nd-factory/detail/organizer.md の「会話」）。結果が分からなくても記録を残さず、押し直せるようにする
 const REPEATABLE: ReadonlySet<string> = new Set([WITHDRAW]);
 
 export type WriteOutcome =
