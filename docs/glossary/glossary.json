@@ -448,7 +448,7 @@
     {
       "term": "手元の会話",
       "context": "local",
-      "meaning": "1 台のマシンの、1 本の名前つきのラッパーの会話。役割はオーガナイザーか conductor。読めるのはマシンの持ち主本人と、本人が範囲を選んだ委任だけ",
+      "meaning": "1 台のマシンの、Claude Code の 1 本の会話。読めるのはマシンの持ち主本人と、本人が範囲を選んだ委任だけ",
       "source": "docs/design/remote.md"
     },
     {
@@ -460,13 +460,13 @@
     {
       "term": "共有ディレクトリ",
       "context": "local",
-      "meaning": "利用者の状態ディレクトリの下（Linux・WSL2 は `$XDG_STATE_HOME/nd-runtime/relay/`、macOS は `~/Library/Application Support/nd-runtime/relay/`）に nd ランタイムの設置が作るディレクトリ。利用者の OS ユーザーだけが読み書きする（0700）。NDF の中継のラッパーがセッションファイルを書き（`sessions/`）、nd ランタイムが画面からの入力を置く（`in/`）。NDF は環境変数 `NDF_RELAY_EXPORT_DIR` でこの場所を受ける",
+      "meaning": "利用者の状態ディレクトリの下（Linux・WSL2 は `$XDG_STATE_HOME/nd-runtime/relay/`、macOS は `~/Library/Application Support/nd-runtime/relay/`）に nd ランタイムの設置が作るディレクトリ。利用者の OS ユーザーだけが読み書きする（0700）。Claude Code の hook がセッションファイルを書き（`sessions/`）、nd ランタイムが画面からの入力を置く（`in/`）",
       "source": "docs/design/remote.md"
     },
     {
       "term": "セッションファイル",
       "context": "local",
-      "meaning": "NDF の中継のラッパーが共有ディレクトリの `sessions/<ラッパーの ID>.json` に書くファイル。ラッパーの ID・役割・起動の時刻・NDF のバージョン・包んだ Claude Code の会話ログの絶対パスだけを持つ",
+      "meaning": "nd ランタイムが入れた Claude Code の hook が共有ディレクトリの `sessions/<会話の ID>.json` に書き、会話が終わると消すファイル。会話の ID・名前・役割・起動の時刻・会話ログの絶対パス・送るかの印などを持ち、会話の中身は持たない",
       "source": "docs/design/remote.md"
     },
     {

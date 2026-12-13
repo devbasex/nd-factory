@@ -1128,6 +1128,9 @@ const VERIFY_COMMANDS = [
 ] as const;
 const INIT_COMMAND = "node nd-runtime.mjs init";
 const INSTALL_COMMAND = "node nd-runtime.mjs install";
+const HOOK_COMMAND = "node nd-runtime.mjs hook-install";
+const CONTAINER_HOOK_COMMANDS = `docker cp nd-runtime.mjs dev:/tmp/nd-runtime.mjs
+docker exec --user vscode dev node /tmp/nd-runtime.mjs hook-install`;
 
 function Command({ label, text }: { label?: string; text: string }) {
   return (
@@ -1283,8 +1286,7 @@ function RegisterResult({ registered }: { registered: Registered }) {
       ) : null}
       <Command label={t("screens.me.register.register")} text={command} />
       <Command label={t("screens.me.register.install")} text={INSTALL_COMMAND} />
-      <p>{t("screens.me.register.env")}</p>
-      <Command label={t("screens.me.register.relay")} text={t("screens.me.register.relayCommand")} />
+      <Command label={t("screens.me.register.hook")} text={HOOK_COMMAND} />
       <Command label={t("screens.me.register.noRelay")} text={t("screens.me.register.noRelayCommand")} />
       <p className="nd-note">{t("screens.me.machines.statusHelp")}</p>
       <h3>{t("screens.me.register.containerTitle")}</h3>
@@ -1300,7 +1302,7 @@ function RegisterResult({ registered }: { registered: Registered }) {
       <Command label={t("screens.me.register.devcontainerRestore")} text={devcontainerRestore} />
       <Command label={t("screens.me.register.devComposeSetup")} text={devComposeSetup} />
       <p>{t("screens.me.register.backupHelp")}</p>
-      <Command label={t("screens.me.register.containerRelay")} text={t("screens.me.register.relayCommand")} />
+      <Command label={t("screens.me.register.containerHook")} text={CONTAINER_HOOK_COMMANDS} />
     </>
   );
 }

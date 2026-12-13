@@ -191,7 +191,7 @@ export type SnapshotSession = {
   session_id: string;
   name?: string;
   role?: string;
-  /** 送っている・送らない（--no-relay）・読めない */
+  /** 送っている・送らない（ND_RUNTIME_NO_RELAY）・読めない */
   state: "sending" | "no_relay" | "rejected";
   /** 読めない理由の種類 */
   reason?: string;
@@ -241,7 +241,7 @@ async function readRuntimeStatus(dir: string): Promise<RuntimeSnapshot | null> {
   }
 }
 
-const SESSION_STATE_LABEL: Record<SnapshotSession["state"], string> = { sending: "送っている", no_relay: "送らない（--no-relay）", rejected: "読めない" };
+const SESSION_STATE_LABEL: Record<SnapshotSession["state"], string> = { sending: "送っている", no_relay: "送らない（ND_RUNTIME_NO_RELAY）", rejected: "読めない" };
 const CONTAINER_STATE_LABEL: Record<SnapshotContainer["state"], string> = { running: "動いている", stopped: "止まっている", removed: "消えた" };
 
 /** 常駐サービスの確かめ方（OS ごと） */

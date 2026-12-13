@@ -135,7 +135,7 @@ describe("R2 の手元のマシン", () => {
     expect(lane.textContent).toContain("手元");
     expect(lane.textContent).toContain("レーン");
     expect(section(host)!.textContent).toContain("コンテナの区別は表示のためのものです");
-    expect(section(host)!.textContent).toContain("送らない設定（`--no-relay`）で起動したセッションと、一時停止中に始まったセッションはここに出ません");
+    expect(section(host)!.textContent).toContain("送らない設定（`ND_RUNTIME_NO_RELAY`）で起動した会話と、一時停止中に始まった会話はここに出ません");
   });
 
   it("自分のマシンが無ければ、セクションを出さない", async () => {

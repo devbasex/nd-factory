@@ -1452,7 +1452,7 @@ describe("runCommand: 一時停止（pause・resume）", () => {
     const out = fakeIo({ home: h.root });
     expect(await statusCommand(h.dir, { json: false }, out.io)).toBe(0);
     const lines = out.out.join("\n");
-    expect(lines).toMatch(/w-quiet.*: 送らない（--no-relay）/);
+    expect(lines).toMatch(/w-quiet.*: 送らない（ND_RUNTIME_NO_RELAY）/);
     expect(lines).toMatch(/w-org.*: 送っている/);
   });
 });
