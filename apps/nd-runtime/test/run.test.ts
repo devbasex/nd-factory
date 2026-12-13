@@ -708,20 +708,23 @@ describe("runCommand: WebSocket と wake", () => {
     await h.runUntil(() => chunkCount(h!) >= 1 && ws!.open() === 1);
     await appendFile(path, jsonlLine(2));
     const at = h.clock.now();
-    ws.send({ type: "wake" });
+    await ws.sendAndWait({ type: "wake" });
     await h.runUntil(() => chunkCount(h!) >= 2);
     expect(h.clock.now() - at).toBeLessThan(5_000);
     expect(h.server.streams.get(key("host", "w-org"))!.toString("utf8")).toBe(jsonlLine(1) + jsonlLine(2));
   });
 
-  it("wake の後に送るものが無ければ、ハートビートを送る（応答で 2 秒の間隔を受けるため）", async () => {
+  it.each([
+    { arrival: "すぐ届く", delayMs: 0 },
+    { arrival: "遅れて届く", delayMs: 100 },
+  ])("wake の後に送るものが無ければ、ハートビートを送る（応答で 2 秒の間隔を受けるため）: $arrival", async ({ delayMs }) => {
     ws = await startSocketServer();
     h = await createHarness({ server: { interval: 60, socketUrl: ws.url } });
     h.start();
     await h.runUntil(() => heartbeatCount(h!) >= 1 && ws!.open() === 1);
     await h.runFor(10_000);
     const beats = heartbeatCount(h);
-    ws.send({ type: "wake" });
+    await ws.sendAndWait({ type: "wake" }, delayMs);
     await h.runUntil(() => heartbeatCount(h!) > beats);
     expect(h.clock.now() - START_MS_OF(h)).toBeLessThan(60_000);
   });
@@ -761,7 +764,7 @@ describe("runCommand: WebSocket と wake", () => {
     ws.dropAll();
     await h.runUntil(() => ws!.connects.length >= 2 && ws!.open() === 1);
     await appendFile(path, jsonlLine(2));
-    ws.send({ type: "wake" });
+    await ws.sendAndWait({ type: "wake" });
     await h.runUntil(() => chunkCount(h!) >= 2);
     expect(h.server.streams.get(key("host", "w-org"))!.toString("utf8")).toBe(jsonlLine(1) + jsonlLine(2));
   });

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Duplex } from "node:stream";
+import { waitUntil } from "./wait.ts";
 
 // 偽の WebSocket API。握手（101 か、指定した状態コードの拒み）と、`wake` の送信と、クライアントの ping の数え方だけを持つ
 
@@ -22,6 +23,12 @@ export type FakeSocketServer = {
   rejectWith(status: number | undefined, headers?: Record<string, string>): void;
   /** つながっている接続すべてに `wake` などの JSON のメッセージを送る */
   send(message: unknown): void;
+  /**
+   * `send` の後、クライアントがそのメッセージを処理し終えるまで、本物の時間で待つ（偽の時計を進める前に使う）。
+   * 続けて ping を送り、pong を待つ。クライアントはフレームを届いた順に処理するので、pong が返れば前のメッセージは処理済みである。
+   * `delayMs` は、送るのを遅らせる時間（到着の遅れを試すため）
+   */
+  sendAndWait(message: unknown, delayMs?: number): Promise<void>;
   /** つながっている接続を、サーバーから切る */
   dropAll(): void;
   close(): Promise<void>;
@@ -31,7 +38,7 @@ export async function startSocketServer(): Promise<FakeSocketServer> {
   const sockets = new Set<Duplex>();
   const connects: IncomingHttpHeaders[] = [];
   let reject: { status: number; headers: Record<string, string> } | undefined;
-  const state = { pings: 0, closes: 0 };
+  const state = { pings: 0, pongs: 0, closes: 0 };
 
   const server = createServer();
   server.on("upgrade", (req, socket: Duplex) => {
@@ -53,6 +60,8 @@ export async function startSocketServer(): Promise<FakeSocketServer> {
       if (opcode === 0x9) {
         state.pings += 1;
         socket.write(Buffer.from([0x8a, 0x00]));
+      } else if (opcode === 0xa) {
+        state.pongs += 1;
       } else if (opcode === 0x8) {
         state.closes += 1;
         socket.end(Buffer.from([0x88, 0x00]));
@@ -61,6 +70,11 @@ export async function startSocketServer(): Promise<FakeSocketServer> {
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
+
+  const send = (message: unknown): void => {
+    const payload = Buffer.from(JSON.stringify(message));
+    for (const socket of sockets) socket.write(Buffer.concat([Buffer.from([0x81, payload.length]), payload]));
+  };
 
   return {
     url: `ws://127.0.0.1:${port}/dev`,
@@ -75,9 +89,14 @@ export async function startSocketServer(): Promise<FakeSocketServer> {
     rejectWith: (status, headers = {}) => {
       reject = status === undefined ? undefined : { status, headers };
     },
-    send: (message) => {
-      const payload = Buffer.from(JSON.stringify(message));
-      for (const socket of sockets) socket.write(Buffer.concat([Buffer.from([0x81, payload.length]), payload]));
+    send,
+    sendAndWait: async (message, delayMs = 0) => {
+      const expected = state.pongs + sockets.size;
+      setTimeout(() => {
+        send(message);
+        for (const socket of sockets) socket.write(Buffer.from([0x89, 0x00]));
+      }, delayMs);
+      await waitUntil(() => state.pongs >= expected);
     },
     dropAll: () => {
       for (const socket of sockets) socket.destroy();
