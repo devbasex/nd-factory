@@ -56,7 +56,7 @@ export type InstallPaths = {
   bundleSha256: string;
   /** Linux で `XDG_STATE_HOME` を使って入れたときの値。サービスにも同じ値を渡す */
   xdgStateHome: string | null;
-  /** この回に `extra_config_dirs` へ足すものがある */
+  /** この回に `extra_config_dirs` か `run_repos` へ足すものがある */
   configChanged: boolean;
   current: InstallCurrent;
 };
@@ -197,7 +197,7 @@ function xmlEscape(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
 
-export async function installCommand(opts: { yes: boolean; configDirs: readonly string[] }, io: Io): Promise<number> {
+export async function installCommand(opts: { yes: boolean; configDirs: readonly string[]; runRepos?: readonly string[] }, io: Io): Promise<number> {
   let dir: string;
   try {
     dir = stateDir(io.platform, io.env, io.home);
@@ -211,17 +211,10 @@ export async function installCommand(opts: { yes: boolean; configDirs: readonly 
     return 1;
   }
 
-  const added: string[] = [];
-  for (const given of opts.configDirs) {
-    const real = await resolveDirectory(given);
-    if (real === null) {
-      io.err(`設定のディレクトリが見つかりません: ${given}`);
-      return 2;
-    }
-    added.push(real);
-  }
-  const extra = [...new Set([...state.extra_config_dirs, ...added])];
-  const configChanged = extra.length !== state.extra_config_dirs.length;
+  const configDirs = await newDirectories(opts.configDirs, state.extra_config_dirs, "設定のディレクトリ", io);
+  const runRepos = await newDirectories(opts.runRepos ?? [], state.run_repos ?? [], "リポジトリ", io);
+  if (configDirs === null || runRepos === null) return 2;
+  const configChanged = configDirs.length > 0 || runRepos.length > 0;
 
   const relayDir = join(dir, "relay");
   const paths: InstallPaths = {
@@ -246,7 +239,8 @@ export async function installCommand(opts: { yes: boolean; configDirs: readonly 
 
   io.out("次を行います（管理者の権限は使いません）:");
   showSteps(io, steps);
-  if (configChanged) io.out(`  - 読む設定のディレクトリを足す: ${added.filter((a) => !state.extra_config_dirs.includes(a)).join(", ")}`);
+  if (configDirs.length > 0) io.out(`  - 読む設定のディレクトリを足す: ${configDirs.join(", ")}`);
+  if (runRepos.length > 0) io.out(`  - ndf run の進み具合を送るリポジトリを足す: ${runRepos.join(", ")}`);
   if (!opts.yes && !(await confirmed(io, "続けますか? [y/N] "))) {
     io.out("取りやめました。何も変えていません");
     return 1;
@@ -259,8 +253,8 @@ export async function installCommand(opts: { yes: boolean; configDirs: readonly 
     await mkdir(dir, { recursive: true, mode: 0o700 });
     await writeFileAtomic(pendingPath, "", 0o600);
   }
-  // 設定のディレクトリは、サービスの手順が途中で失敗しても残す（反映は上の印でやり直す）
-  if (configChanged) await writeState(dir, { ...state, extra_config_dirs: extra });
+  // 足したディレクトリは、サービスの手順が途中で失敗しても残す（反映は上の印でやり直す）
+  if (configChanged) await writeState(dir, { ...state, extra_config_dirs: [...state.extra_config_dirs, ...configDirs], run_repos: [...(state.run_repos ?? []), ...runRepos] });
   const result = await runSteps(steps, io);
   if (!result.ok) return 1;
   if (applies) await rm(pendingPath, { force: true });
@@ -271,6 +265,20 @@ export async function installCommand(opts: { yes: boolean; configDirs: readonly 
     io.out("ログアウトした後も動かすには、`loginctl enable-linger $USER` が要ります（docs/operations/nd-runtime-setup.md）");
   }
   return 0;
+}
+
+/** 渡されたディレクトリの実パスのうち、まだ `known` に無いもの。見つからないものがあれば知らせて null */
+async function newDirectories(given: readonly string[], known: readonly string[], label: string, io: Io): Promise<string[] | null> {
+  const found = new Set<string>();
+  for (const path of given) {
+    const real = await resolveDirectory(path);
+    if (real === null) {
+      io.err(`${label}が見つかりません: ${path}`);
+      return null;
+    }
+    if (!known.includes(real)) found.add(real);
+  }
+  return [...found];
 }
 
 export async function uninstallCommand(opts: { yes: boolean; purge: boolean }, io: Io): Promise<number> {

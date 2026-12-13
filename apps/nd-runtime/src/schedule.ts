@@ -31,8 +31,8 @@ export type SendView = {
   roundRemaining: boolean;
   /** `wake` を受けてから、まだ要求を送っていない */
   wakePending: boolean;
-  /** 2xx のハートビートでまだ知らせていないセッションファイルがある */
-  unreportedSession: boolean;
+  /** 2xx のハートビートでまだ知らせていないセッションファイルか、変わった `ndf run` の進み具合がある */
+  unreported: boolean;
   /** リクエストの間隔（ミリ秒。サーバーの値。WebSocket が切れていれば 15 秒との小さい方にして渡す） */
   intervalMs: number;
   /** 前の回の始まりの時刻。まだ回を始めていなければ null */
@@ -61,7 +61,7 @@ export function nextSend(s: SendView, nowMs: number): SendDecision {
   if (storageBlocked) return wait(Math.min(s.chunksBlockedUntilMs, nextHeartbeatAt));
   if (s.lastRequestKind === "chunk" && s.roundRemaining) return go("chunk");
   if (s.wakePending) return s.hasPending ? go("chunk") : go("heartbeat");
-  if (s.unreportedSession) return go("heartbeat");
+  if (s.unreported) return go("heartbeat");
   const nextRoundAt = s.lastRoundAtMs === null ? nowMs : s.lastRoundAtMs + s.intervalMs;
   if (nowMs >= nextRoundAt) return go("chunk");
   const reconnectAt = !s.wsConnected && s.wsRetryAtMs !== null ? s.wsRetryAtMs : Number.POSITIVE_INFINITY;
