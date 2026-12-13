@@ -656,3 +656,21 @@ describePg("createPgExecutor", () => {
     });
   });
 });
+
+describePg("withTestDatabase", () => {
+  it("同じクラスタで同時に呼んでも、前の組の後始末が終わるまで次の組を始めない", async () => {
+    const names: string[] = [];
+    const alive = await Promise.all(
+      [1, 2, 3].map(() =>
+        withTestDatabase(async (db) => {
+          names.push(db.name);
+          const c = await db.connect();
+          const res = await c.query<{ name: string }>("SELECT datname::text AS name FROM pg_database WHERE datname = ANY ($1)", [names]);
+          return res.rows.map((r) => r.name);
+        }),
+      ),
+    );
+    // 始めたときに残っているのは自分のデータベースだけ
+    expect(alive.flat().sort()).toEqual([...names].sort());
+  });
+});
