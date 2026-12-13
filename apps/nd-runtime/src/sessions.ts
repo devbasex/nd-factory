@@ -24,7 +24,7 @@ export type SessionNotice = {
   ndfVersion?: string;
   transcriptPath: string;
   configDir?: string;
-  /** `relay: false`（ラッパーの `--no-relay`）。会話ログと status のファイルを開かず、ハートビートにも載せない */
+  /** `relay: false`（環境変数 `ND_RUNTIME_NO_RELAY`）。会話ログと status のファイルを開かず、ハートビートにも載せない */
   noRelay?: true;
   skipped?: SessionSkipReason;
 };

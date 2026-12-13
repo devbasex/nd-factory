@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import type { Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import { collectCommand, RELAY_ROOT } from "./collect.ts";
+import { containerPlace, hookCommand, hookInstallCommand, hookUninstallCommand } from "./hook.ts";
 import { installCommand, uninstallCommand } from "./install.ts";
 import { initCommand } from "./keys.ts";
 import { registerCommand } from "./register.ts";
@@ -30,6 +31,9 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   resume                                     送るのを再開する（止めていた間の会話は送らない）
   install [--yes] [--config-dir <パス>]...   常駐サービスとして入れる（--config-dir は読む設定のディレクトリを足す）
   uninstall [--yes] [--purge]                常駐サービスを外す（--purge は状態ディレクトリも消す）
+  hook-install                               Claude Code の hook を入れる（これから始める会話を画面へ送る）
+  hook-uninstall                             Claude Code の hook を外す
+  hook                                       会話の始まりと終わりを nd ランタイムへ知らせる（Claude Code の hook が打つ）
   collect                                    収集コンテナの中で、開発コンテナの会話を集める（nd ランタイムが docker exec で打つ）
   --version                                  版を出す`;
 
@@ -38,13 +42,13 @@ export type MainDeps = {
   io?: Io;
   /** 動いているユーザーの ID の代わりに使う（テスト） */
   uid?: number;
-  /** `collect` が読む名前つきボリュームの場所（既定 `/nd-relay`。テスト） */
+  /** `collect` と hook が使う名前つきボリュームの場所（既定 `/nd-relay`。テスト） */
   relayRoot?: string;
   /** `collect` の標準出力（既定 `process.stdout`。テスト） */
   stdout?: Writable;
 };
 
-/** コマンドを振り分け、終了コードを返す。`collect` のほかは、root で動いていれば止める */
+/** コマンドを振り分け、終了コードを返す。`collect` と hook のほかは、root で動いていれば止める */
 export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps: MainDeps = {}): Promise<number> {
   const io = deps.io ?? createIo(env);
   const [command, ...rest] = argv;
@@ -53,8 +57,13 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
     io.out(ND_RUNTIME_VERSION);
     return 0;
   }
+  // 会話を止めないよう、引数の形も root かどうかも見ない
+  if (command === "hook") return await hookCommand(io, deps.relayRoot);
   const uid = deps.uid ?? process.getuid?.();
-  if (command !== "collect" && uid === 0) {
+  const isHookSetup = command === "hook-install" || command === "hook-uninstall";
+  // 開発コンテナの中では、root で Claude Code を動かすことがある
+  const rootAllowed = command === "collect" || (isHookSetup && (await containerPlace(io.home, deps.relayRoot ?? RELAY_ROOT)) !== null);
+  if (!rootAllowed && uid === 0) {
     io.err("root（sudo）では動かしません。自分の OS ユーザーで、sudo を付けずに打ってください");
     return EXIT_USAGE;
   }
@@ -129,6 +138,12 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
         if (args === null) return EXIT_USAGE;
         const dir = stateDir(io.platform, io.env, io.home);
         return command === "pause" ? await pauseCommand(dir, io) : await resumeCommand(dir, io);
+      }
+      case "hook-install":
+      case "hook-uninstall": {
+        const args = parseOrNull(rest, {}, io);
+        if (args === null) return EXIT_USAGE;
+        return command === "hook-install" ? await hookInstallCommand(io) : await hookUninstallCommand(io);
       }
       default:
         io.err(command === undefined ? "コマンドを指定してください" : `知らないコマンドです: ${command}`);

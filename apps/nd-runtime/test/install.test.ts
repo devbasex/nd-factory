@@ -340,7 +340,7 @@ describe("installCommand", () => {
     expect(f.calls).toContain("systemctl --user enable --now nd-runtime.service");
   });
 
-  it("Linux: ステップを順に行い、0700 のディレクトリ・写し・サービスの設定ができ、NDF_RELAY_EXPORT_DIR の行を出す", async () => {
+  it("Linux: ステップを順に行い、0700 のディレクトリ・写し・サービスの設定ができ、hook を入れる行を出す", async () => {
     await writeState(stateDirOf(), registered);
     const f = fakeIo();
     expect(await installCommand({ yes: true, configDirs: [] }, f.io)).toBe(0);
@@ -353,7 +353,7 @@ describe("installCommand", () => {
       "systemctl --user daemon-reload",
       "systemctl --user enable --now nd-runtime.service",
     ]);
-    expect(f.out.join("\n")).toContain(`NDF_RELAY_EXPORT_DIR=${join(stateDirOf(), "relay")}`);
+    expect(f.out.join("\n")).toContain(`node ${join(stateDirOf(), "nd-runtime.mjs")} hook-install`);
     expect(f.calls.join("\n")).not.toContain("sudo");
   });
 

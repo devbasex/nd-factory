@@ -790,9 +790,9 @@ describe("R14 の手元のマシン", () => {
     for (const part of [
       "node nd-runtime.mjs register --api https://api.example.com",
       "node nd-runtime.mjs install",
-      "NDF_RELAY_EXPORT_DIR",
-      "ndf relay run --name <名前> --role organizer",
-      "ndf relay run --name <名前> --role organizer --no-relay",
+      "node nd-runtime.mjs hook-install",
+      "ND_RUNTIME_NO_RELAY=1 claude",
+      "docker exec --user vscode dev node /tmp/nd-runtime.mjs hook-install",
       "nd-runtime status",
     ]) {
       expect(text).toContain(part);
@@ -808,7 +808,6 @@ describe("R14 の手元のマシン", () => {
     expect(text).toContain('docker exec --user vscode dev sh -c "$logs" sh save');
     expect(text).toContain('docker exec -i --user vscode dev sh -c "$logs" sh restore');
     expect(text).toContain('docker compose exec -T dev sh -c "$logs" sh restore');
-    expect(text).toContain("同じ行を今のシェルでも打つか、新しいシェルを開いてから");
     click(buttonNamed(dialog()!, "閉じる"));
     expect(dialog()).toBeNull();
     expect(document.body.innerHTML).not.toContain(TOKEN);
