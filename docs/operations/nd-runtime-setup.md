@@ -46,7 +46,7 @@ bind マウント（ホストのフォルダをコンテナへ見せるマウン
 
 写しを置き換えたとき（5. の更新）は、状態ディレクトリの `outdated.json` を消し、動いているサービスを起こし直す（Linux は `systemctl --user restart`、macOS は `launchctl kickstart -k`）。`--config-dir` か `--run-repo` を足した回も、サービスを起こし直して新しい設定を読ませる。登録や更新の後に止まったままのサービスは、`install` をもう一度打つと起こされる。
 
-サービスの読み直しや起こし直しが途中で失敗しても、`install` をもう一度打てば、更新は適用される。写しや設定のファイルがすでに新しくなっていても、サービスが古い版や古い設定のまま動いていることがあるためである。`install` は反映を始める前に状態ディレクトリへ `apply-pending` という印のファイルを置き、反映がすべて済んだら消す。次の回に印が残っていれば、読み直し（Linux は `systemctl --user daemon-reload`）と起こし直しをやり直す。macOS では LaunchAgent を外して読み込み直す。
+サービスの読み直しや起こし直しが途中で失敗しても、`install` をもう一度打てば、更新は適用される。写しや設定のファイルがすでに新しくなっていても、サービスが古い版や古い設定のまま動いていることがあるためである。`install` は反映を始める前に状態ディレクトリへ `apply-pending` という印のファイルを置き、反映がすべて済んだら消す。次の回に印が残っていれば、読み直し（Linux は `systemctl --user daemon-reload`）と起こし直しをやり直す。macOS では LaunchAgent を外し、外れるまで待って（上限 30 秒）から読み込み直す。
 
 ### 1.2 Claude Code の hook を入れる・外す（`hook-install`・`hook-uninstall`）
 

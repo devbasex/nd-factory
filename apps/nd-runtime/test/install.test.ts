@@ -192,7 +192,7 @@ describe("installPlan", () => {
     expect(ids(restart)).toEqual(["copy-runtime", "kickstart-service"]);
     expect(execLine(find(restart, "kickstart-service"))).toBe("launchctl kickstart -k gui/501/nd-factory.nd-runtime");
     const replace = installPlan("darwin", { ...paths, current: { ...loaded, serviceFile: "<old/>" } });
-    expect(ids(replace)).toEqual(["copy-runtime", "write-service", "bootout-service", "bootstrap-service"]);
+    expect(ids(replace)).toEqual(["copy-runtime", "write-service", "bootout-service", "wait-unloaded", "bootstrap-service"]);
   });
 
   it("設定のディレクトリを足した回は、読み込み済みのサービスを起こし直す", () => {
@@ -230,7 +230,7 @@ describe("installPlan", () => {
     const paths = basePaths({ home: "/Users/u", uid: 501 });
     const plist = find(installPlan("darwin", paths), "write-service");
     if (plist?.kind !== "write") throw new Error("write-service が無い");
-    expect(ids(installPlan("darwin", { ...paths, current: { ...current, serviceFile: plist.content } }))).toEqual(["bootout-service", "bootstrap-service"]);
+    expect(ids(installPlan("darwin", { ...paths, current: { ...current, serviceFile: plist.content } }))).toEqual(["bootout-service", "wait-unloaded", "bootstrap-service"]);
   });
 
   it("Linux: 無効にしたまま動いているサービスは、有効にした後で起こし直す", () => {
@@ -505,6 +505,50 @@ describe("installCommand", () => {
     const plist = await readFile(join(home, "Library/LaunchAgents/nd-factory.nd-runtime.plist"), "utf8");
     expect(plist).toContain("<string>run</string>");
     expect(f.calls).toContain(`launchctl bootstrap gui/1000 ${join(home, "Library/LaunchAgents/nd-factory.nd-runtime.plist")}`);
+  });
+
+  describe("macOS: bootout の後にサービスが外れるまで待つ", () => {
+    // bootout の後、`polls` 回の待ちを挟むまで読み込まれたままに見え、その間の bootstrap は終了コード 5 で失敗する launchctl
+    const slowLaunchctl = async (polls: number, loaded = true) => {
+      await writeState(join(home, "Library/Application Support/nd-runtime"), registered);
+      const f = fakeIo({ platform: "darwin" });
+      f.enabled.value = loaded;
+      const waits: number[] = [];
+      const exec = f.io.exec;
+      f.io.exec = async (command, args) => {
+        const result = await exec(command, args);
+        return args[0] === "bootstrap" && f.enabled.value ? { code: 5, output: "Bootstrap failed: 5: Input/output error" } : result;
+      };
+      const sleep = async (ms: number) => {
+        waits.push(ms);
+        if (waits.length === polls) f.enabled.value = false;
+      };
+      return { f, waits, install: () => installCommand({ yes: true, configDirs: [] }, f.io, { sleep }) };
+    };
+    const commands = (f: Fake) => real(f.calls).map((c) => c.split(" ")[1]);
+
+    it("外れるまで時間がかかっても、install が 1 回で終わる", async () => {
+      const { f, waits, install } = await slowLaunchctl(3);
+      expect(await install()).toBe(0);
+      expect(waits).toHaveLength(3);
+      expect(commands(f)).toEqual(["bootout", "bootstrap"]);
+    });
+
+    it("外れないときは、上限の後に、もう一度打つ案内を出して止まる", async () => {
+      const { f, waits, install } = await slowLaunchctl(Infinity);
+      expect(await install()).toBe(1);
+      expect(waits.reduce((a, b) => a + b, 0)).toBe(30_000);
+      expect(commands(f)).toEqual(["bootout"]);
+      expect(f.err.join("\n")).toContain("30 秒待っても、サービスが外れませんでした");
+      expect(f.err.join("\n")).toContain("もう一度打ってください");
+    });
+
+    it("初めての設置では待たない", async () => {
+      const { f, waits, install } = await slowLaunchctl(Infinity, false);
+      expect(await install()).toBe(0);
+      expect(waits).toEqual([]);
+      expect(commands(f)).toEqual(["bootstrap"]);
+    });
   });
 
   describe.each([

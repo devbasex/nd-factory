@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { access, chmod, constants, lstat, mkdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 import type { ExecResult, Io } from "./io.ts";
-import { isErrno, readState, stateDir, writeFileAtomic, writeState, type RuntimeState } from "./state.ts";
+import { isErrno, readState, sleep, stateDir, writeFileAtomic, writeState, type RuntimeState } from "./state.ts";
 
 // nd ランタイムを利用者の OS ユーザーの常駐サービスとして入れ、外す。管理者の権限（sudo）は使わない。
 // 何を行うかは `installPlan` が副作用なしに並べ、`installCommand` が表示して確認を受けてから順に行う
@@ -19,13 +19,17 @@ const SERVICE_PATH_DIRS = {
 } as const;
 /** Node.js の更新や端末の終了で消えるパス。版数の入ったものと、fnm が端末ごとに作るリンク */
 const UNSTABLE_NODE_PATH = /\d+\.\d+\.\d+|\/fnm_multishells\//;
+/** `bootout` の後、外れるのを待つ上限。launchd が終わらないサービスを強制終了するまで（既定 20 秒）より長くする */
+const UNLOAD_TIMEOUT_MS = 30_000;
+const UNLOAD_POLL_MS = 200;
 
 export type InstallStep =
   | { id: string; kind: "mkdir"; description: string; path: string; mode: number }
   | { id: string; kind: "copy"; description: string; from: string; to: string }
   | { id: string; kind: "write"; description: string; path: string; content: string }
   | { id: string; kind: "remove"; description: string; path: string; recursive?: boolean }
-  | { id: string; kind: "exec"; description: string; command: string; args: readonly string[] };
+  | { id: string; kind: "exec"; description: string; command: string; args: readonly string[] }
+  | { id: string; kind: "wait-unloaded"; description: string };
 
 /** 今の手元の状態。`installPlan` はこれを見て、済んでいるステップを飛ばす */
 type InstallCurrent = {
@@ -135,6 +139,8 @@ export function installPlan(platform: NodeJS.Platform, paths: InstallPaths): rea
     } else if (serviceChanged || current.applyPending) {
       // 前の回で plist を書いた後に止まっていれば、ファイルは揃っていても読み込まれた設定が古い。読み込み直す
       exec("bootout-service", "読み込み済みの LaunchAgent を外す", "launchctl", ["bootout", target]);
+      // bootout はサービスが終わり切る前に戻ることがあり、その間の bootstrap は失敗する（Input/output error）
+      steps.push({ id: "wait-unloaded", kind: "wait-unloaded", description: "LaunchAgent が外れるまで待つ" });
       exec("bootstrap-service", "LaunchAgent を読み込んで起こす", "launchctl", ["bootstrap", domain, service.path]);
     } else if (restartNeeded) {
       exec("kickstart-service", "サービスを起こし直す", "launchctl", ["kickstart", "-k", target]);
@@ -223,7 +229,9 @@ function xmlEscape(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
 
-export async function installCommand(opts: { yes: boolean; configDirs: readonly string[]; runRepos?: readonly string[] }, io: Io): Promise<number> {
+export type InstallDeps = { sleep?: (ms: number) => Promise<void> };
+
+export async function installCommand(opts: { yes: boolean; configDirs: readonly string[]; runRepos?: readonly string[] }, io: Io, deps: InstallDeps = {}): Promise<number> {
   let dir: string;
   try {
     dir = stateDir(io.platform, io.env, io.home);
@@ -282,7 +290,7 @@ export async function installCommand(opts: { yes: boolean; configDirs: readonly 
   }
   // 足したディレクトリは、サービスの手順が途中で失敗しても残す（反映は上の印でやり直す）
   if (configChanged) await writeState(dir, { ...state, extra_config_dirs: [...state.extra_config_dirs, ...configDirs], run_repos: [...(state.run_repos ?? []), ...runRepos] });
-  const result = await runSteps(steps, io);
+  const result = await runSteps(steps, io, deps);
   if (!result.ok) return 1;
   if (applies) await rm(pendingPath, { force: true });
 
@@ -432,11 +440,11 @@ function showSteps(io: Io, steps: readonly InstallStep[]): void {
 }
 
 /** ステップを順に行う。失敗したら止め、失敗した手順とコマンドの出力と、済ませた手順を出す */
-async function runSteps(steps: readonly InstallStep[], io: Io): Promise<{ ok: boolean }> {
+async function runSteps(steps: readonly InstallStep[], io: Io, deps: InstallDeps = {}): Promise<{ ok: boolean }> {
   const done: string[] = [];
   for (const step of steps) {
     try {
-      const failure = await runStep(step, io);
+      const failure = await runStep(step, io, deps);
       if (failure === null) {
         done.push(step.description);
         continue;
@@ -456,7 +464,7 @@ async function runSteps(steps: readonly InstallStep[], io: Io): Promise<{ ok: bo
 }
 
 /** 1 つのステップを行う。コマンドが 0 以外で終わったときだけ、その結果を返す */
-async function runStep(step: InstallStep, io: Io): Promise<ExecResult | null> {
+async function runStep(step: InstallStep, io: Io, deps: InstallDeps): Promise<ExecResult | null> {
   switch (step.kind) {
     case "mkdir":
       await mkdir(step.path, { recursive: true, mode: step.mode });
@@ -478,6 +486,17 @@ async function runStep(step: InstallStep, io: Io): Promise<ExecResult | null> {
       const result = await io.exec(step.command, step.args);
       return result.code === 0 ? null : result;
     }
+    case "wait-unloaded":
+      await waitUnloaded(io, deps.sleep ?? sleep);
+      return null;
+  }
+}
+
+/** LaunchAgent が外れるまで待つ。上限を過ぎても外れなければ投げる */
+async function waitUnloaded(io: Io, wait: (ms: number) => Promise<void>): Promise<void> {
+  for (let waited = 0; (await serviceProbe(io)).loaded; waited += UNLOAD_POLL_MS) {
+    if (waited >= UNLOAD_TIMEOUT_MS) throw new Error(`${UNLOAD_TIMEOUT_MS / 1000} 秒待っても、サービスが外れませんでした`);
+    await wait(UNLOAD_POLL_MS);
   }
 }
 
