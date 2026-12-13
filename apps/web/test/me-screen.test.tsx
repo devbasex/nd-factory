@@ -371,6 +371,78 @@ describe("サインインの手段をつなぐ", () => {
   });
 });
 
+describe("つないだ知らせと外した知らせ", () => {
+  const LINKED = "サインインの手段をつなぎました";
+  const REMOVED = "サインインの手段を外しました";
+  const linkNote = (host: HTMLElement) => host.querySelector('[data-part="link-note"]')?.textContent;
+  const logins = (host: HTMLElement) => host.querySelector('[data-part="logins"]')?.textContent;
+  // 外すと GitHub が一覧から消え、つなぐと戻る API の作り物
+  function withGithub() {
+    const state = { linked: true };
+    const handler = handlerOf(NORMAL, {
+      "users.get": () => ({ ok: true, item: state.linked ? NORMAL : EDGE }),
+      "logins.delete": () => {
+        state.linked = false;
+        return { ok: true, item: {} };
+      },
+    });
+    return { state, handler };
+  }
+  async function removeGithub(host: HTMLElement): Promise<void> {
+    await until(() => expect(buttonNamed(loginRow(host, "github")!, "外す")?.disabled).toBe(false));
+    click(buttonNamed(loginRow(host, "github")!, "外す"));
+    click(dialogButton("外す"));
+    await until(() => expect(logins(host)).toContain(REMOVED));
+  }
+
+  it("つないだ後に外すと「つなぎました」は消え、外した知らせだけが出る", async () => {
+    const { handler } = withGithub();
+    const { host } = meScreen({ handler, linkLogin: linkOf({ id: "flow-1", stage: "linked" }) });
+    await until(() => expect(linkNote(host)).toBe(LINKED));
+    await removeGithub(host);
+    expect(logins(host)).not.toContain(LINKED);
+  });
+
+  it("外した後につなぐと外した知らせは消え、「つなぎました」だけが出る", async () => {
+    const { state, handler } = withGithub();
+    // 結果の分からない流れを残しておき、外した後の「もう一度」でつなぐ
+    const link = linkOf({ id: "flow-1", stage: "confirming" });
+    const { host } = meScreen({ handler, linkLogin: link });
+    await until(() => expect(linkNote(host)).toContain("確かめています"));
+    await removeGithub(host);
+    expect(linkNote(host)).toContain("確かめています");
+    link.resume.mockImplementation(async () => {
+      state.linked = true;
+      return { id: "flow-1", stage: "linked" };
+    });
+    click(buttonNamed(host.querySelector<HTMLElement>('[data-part="link"]')!, "もう一度"));
+    await until(() => expect(linkNote(host)).toBe(LINKED));
+    expect(logins(host)).not.toContain(REMOVED);
+  });
+
+  it("外した後に「つなぐ」を始めると、外した知らせは消える", async () => {
+    const { handler } = withGithub();
+    const { host } = meScreen({ handler, linkLogin: linkOf(null) });
+    await until(() => expect(loginRow(host, "github")).not.toBeNull());
+    await removeGithub(host);
+    await until(() => expect(buttonNamed(host, "GitHub をつなぐ")?.disabled).toBe(false));
+    click(buttonNamed(host, "GitHub をつなぐ"));
+    await until(() => expect(logins(host)).not.toContain(REMOVED));
+  });
+
+  it("断られた知らせは、外す確認を開いて閉じても残り、次の操作を始めたら消える", async () => {
+    const { handler } = withGithub();
+    const { host } = meScreen({ handler, linkLogin: linkOf({ id: "flow-1", stage: "failed", reason: "already_linked" }) });
+    await until(() => expect(linkNote(host)).toContain("別のアカウント"));
+    click(buttonNamed(loginRow(host, "github")!, "外す"));
+    click(dialogButton("やめる"));
+    await until(() => expect(dialog()).toBeNull());
+    expect(linkNote(host)).toContain("別のアカウント");
+    await removeGithub(host);
+    expect(linkNote(host)).toBeUndefined();
+  });
+});
+
 // #4 の受け入れ条件 2。一覧は画面の設定の値の idps だけから出し、結んだ IdP は外す
 describe("つなぐ候補", () => {
   it.each([
