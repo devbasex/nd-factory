@@ -45,7 +45,8 @@ export type AssistantBlock =
 export type RawReason = "bad_json" | "unknown_shape" | "unknown_type";
 
 export type DisplayUnit =
-  | { kind: "human"; key: string; at: string | null; text: string; images: readonly ImageRef[]; source: SourceRef }
+  // fromScreen は、端末で打ったのでなく nd-factory の画面から送った文
+  | { kind: "human"; key: string; at: string | null; text: string; images: readonly ImageRef[]; fromScreen?: true; source: SourceRef }
   | { kind: "command"; key: string; at: string | null; name: string; args: string; output: string | null; source: SourceRef }
   | { kind: "assistant"; key: string; at: string | null; model: string | null; blocks: readonly AssistantBlock[]; source: SourceRef }
   | { kind: "tool_result"; key: string; at: string | null; result: ToolResult; source: SourceRef }
@@ -76,7 +77,7 @@ export type LineEntry = EntryBase &
     | { kind: "internal"; type: string }
     | { kind: "command"; name: string; args: string }
     | { kind: "command_output"; text: string }
-    | { kind: "human"; text: string }
+    | { kind: "human"; text: string; fromScreen?: true }
     | { kind: "user_blocks"; parts: readonly UserPart[]; resultAgentId: string | null }
     | { kind: "system"; level: "error" | "warning"; text: string }
     | { kind: "assistant_part"; messageId: string; model: string | null; blocks: readonly AssistantBlock[] }

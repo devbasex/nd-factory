@@ -72,7 +72,7 @@ describe("classifyLine の写しの表", () => {
     expect(classifyLine(sourceLine('{"type":"api-request-example","x":1}'))).toMatchObject({ kind: "internal", type: "api-request-example" });
   });
 
-  it.each(["data-flow-records", "atis-latch"])("%s は内部の行になる", (type) => {
+  it.each(["data-flow-records", "atis-latch", "bridge-session"])("%s は内部の行になる", (type) => {
     expect(classifyLine(sourceLine(JSON.stringify({ type })))).toMatchObject({ kind: "internal", type });
   });
 
@@ -91,6 +91,34 @@ describe("classifyLine の写しの表", () => {
 
   it("見本のどの行も投げずに分けられる", () => {
     FIXTURE_LINES.forEach((line, i) => expect(() => classifyLine(sourceLine(line, i))).not.toThrow());
+  });
+});
+
+describe("classifyLine の hook の知らせ", () => {
+  const notice = (output: string, event = "Stop") =>
+    `<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>\n<system-reminder>\n${event} hook blocking error from command "${event}": ${output}\n</system-reminder>`;
+  const entryOf = (content: string) => classifyLine(sourceLine(JSON.stringify({ type: "user", uuid: "u-h", message: { role: "user", content } })));
+
+  it.each([
+    ["1 行の文", "（nd-factory の画面から送った）", "Stop", "見本: 作業中に送った文"],
+    ["呼び名のある印と複数行の文", "（nd-factory の画面から ops が送った）", "Stop", "見本: 1 行目\n\n  3 行目\n</system-reminder>\n5 行目"],
+    ["起動の後に渡した文", "（nd-factory の画面から送った）", "SessionStart", "見本: 起動の後の文"],
+  ])("画面から送った文は、包み無しで送った文のとおりの human になる（%s）", (_, mark, event, text) => {
+    expect(entryOf(notice(`${mark}\n${text}`, event))).toMatchObject({ kind: "human", text, fromScreen: true });
+  });
+
+  it.each([
+    ["印が無い", "見本: ほかの hook の文"],
+    ["印が頭に無い", "見本: ほかの hook の文\n（nd-factory の画面から送った）\n見本: 引用"],
+  ])("%s hook の知らせは内部の行になる", (_, output) => {
+    expect(entryOf(notice(output))).toMatchObject({ kind: "internal", type: "user" });
+  });
+
+  it("包みの無い発言は、印の文字を含んでいても元の文のまま", () => {
+    const text = "（nd-factory の画面から送った）\n見本: 端末で打った文";
+    const entry = entryOf(text);
+    expect(entry).toMatchObject({ kind: "human", text });
+    expect(entry).not.toHaveProperty("fromScreen");
   });
 });
 
