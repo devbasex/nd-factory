@@ -708,6 +708,7 @@ describe("runCommand: WebSocket と wake", () => {
     await h.runUntil(() => chunkCount(h!) >= 1 && ws!.open() === 1);
     await appendFile(path, jsonlLine(2));
     const at = h.clock.now();
+    h.expectWake();
     ws.send({ type: "wake" });
     await h.runUntil(() => chunkCount(h!) >= 2);
     expect(h.clock.now() - at).toBeLessThan(5_000);
@@ -721,6 +722,7 @@ describe("runCommand: WebSocket と wake", () => {
     await h.runUntil(() => heartbeatCount(h!) >= 1 && ws!.open() === 1);
     await h.runFor(10_000);
     const beats = heartbeatCount(h);
+    h.expectWake();
     ws.send({ type: "wake" });
     await h.runUntil(() => heartbeatCount(h!) > beats);
     expect(h.clock.now() - START_MS_OF(h)).toBeLessThan(60_000);
@@ -761,6 +763,7 @@ describe("runCommand: WebSocket と wake", () => {
     ws.dropAll();
     await h.runUntil(() => ws!.connects.length >= 2 && ws!.open() === 1);
     await appendFile(path, jsonlLine(2));
+    h.expectWake();
     ws.send({ type: "wake" });
     await h.runUntil(() => chunkCount(h!) >= 2);
     expect(h.server.streams.get(key("host", "w-org"))!.toString("utf8")).toBe(jsonlLine(1) + jsonlLine(2));
