@@ -41,7 +41,8 @@ export type AssistantBlock =
   | { type: "tool_use"; id: string; name: string; input: unknown; result: ToolResult | null; resultAgentId: string | null }
   | { type: "raw_block"; json: string };
 
-export type RawReason = "bad_json" | "unknown_shape";
+// unknown_type は表に無い type の行（畳んで出す）、unknown_shape は知っている type で形が違う行（発言かもしれないので開いたまま出す）
+export type RawReason = "bad_json" | "unknown_shape" | "unknown_type";
 
 export type DisplayUnit =
   | { kind: "human"; key: string; at: string | null; text: string; images: readonly ImageRef[]; source: SourceRef }

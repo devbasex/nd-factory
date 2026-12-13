@@ -134,6 +134,13 @@ function Body({ unit, images, subagents, sources }: Required<Omit<Props, "source
         </Disclosure>
       );
     case "raw":
+      if (unit.reason === "unknown_type") {
+        return (
+          <Disclosure label={t("local.render.rawUnknown", { type: unit.type ?? "-" })}>
+            <FoldedText text={unit.text} limit={RAW_FOLD} variant="code" />
+          </Disclosure>
+        );
+      }
       return (
         <>
           <p className="nd-note">{unit.reason === "bad_json" ? t("local.render.rawUnreadable") : t("local.render.rawUnknown", { type: unit.type ?? "-" })}</p>

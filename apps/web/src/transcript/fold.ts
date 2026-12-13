@@ -103,8 +103,8 @@ export function foldEntries(entries: readonly LineEntry[]): readonly DisplayUnit
         units.push({ kind: "command", key, at: entry.at, name: entry.name, args: entry.args, output: null, source: { lines: [entry.line] } });
         break;
       case "command_output": {
-        // 直前の（内部の行を除いて最後の）コマンドの出力にする。直前がコマンドでなければ、名前の無い単独のコマンド
-        const target = units.findLast((unit) => unit.kind !== "internal");
+        // 直前の（内部の行と知らない type の行を除いて最後の）コマンドの出力にする。直前がコマンドでなければ、名前の無い単独のコマンド
+        const target = units.findLast((unit) => unit.kind !== "internal" && !(unit.kind === "raw" && unit.reason === "unknown_type"));
         if (target?.kind === "command" && target.output === null) {
           target.output = entry.text;
           addLine(target.source, entry.line);
@@ -184,7 +184,7 @@ export function createRawReporter(logger: Pick<Logger, "warn">): (units: readonl
   let reported = false;
   return (units) => {
     if (reported) return;
-    const reasons: Record<RawReason, number> = { bad_json: 0, unknown_shape: 0 };
+    const reasons: Record<RawReason, number> = { bad_json: 0, unknown_shape: 0, unknown_type: 0 };
     const types = new Set<string>();
     const walk = (list: readonly DisplayUnit[]): void => {
       for (const unit of list) {
@@ -197,7 +197,7 @@ export function createRawReporter(logger: Pick<Logger, "warn">): (units: readonl
       }
     };
     walk(units);
-    const count = reasons.bad_json + reasons.unknown_shape;
+    const count = reasons.bad_json + reasons.unknown_shape + reasons.unknown_type;
     if (count === 0) return;
     reported = true;
     logger.warn("会話ログに表示の形へ分けられない行がある", { raw_count: count, reasons, types: [...types] });
