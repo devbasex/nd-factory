@@ -20,6 +20,7 @@ import { DB_NAME, type DeviceDb } from "../offline/db.ts";
 import type { LoginStore } from "../offline/login-store.ts";
 import { flagPresent, SIGNOUT_FLAG_KEY, watchFlag } from "../offline/signout-flag.ts";
 import { registerServiceWorker } from "../sw/register.ts";
+import { createAppUpdate } from "../sw/update.ts";
 import { CATALOG } from "../ui/catalog.ts";
 import type { AppDeps } from "./App.tsx";
 import type { ApiSource, BootDeps } from "./boot.ts";
@@ -77,7 +78,7 @@ export async function composeApp({ window: win }: BrowserEnv): Promise<AppDeps &
 
 type RealDeps = Pick<
   AppDeps & BootDeps,
-  "serviceWorker" | "fetch" | "createAuth" | "loginStore" | "signoutFlag" | "connectivity" | "sender" | "offlineData" | "linkLoginOf" | "signout" | "signedOut"
+  "serviceWorker" | "appUpdate" | "fetch" | "createAuth" | "loginStore" | "signoutFlag" | "connectivity" | "sender" | "offlineData" | "linkLoginOf" | "signout" | "signedOut"
 >;
 
 /** 送信の口の場面。端末のデータを使えるか @internal */
@@ -352,6 +353,7 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
             log.warn("Service Worker を登録できない", { error: error instanceof Error ? error.name : "unknown" }),
         }
       : undefined,
+    appUpdate: import.meta.env.PROD ? createAppUpdate(win) : undefined,
     // 大域の fetch を呼ぶのは起動の組み立ての 1 か所だけ
     fetch: apiFetch,
     // 認可の途中の state は、頁の移動をまたいで要るのでタブの sessionStorage に置く

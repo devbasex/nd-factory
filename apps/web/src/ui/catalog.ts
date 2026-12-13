@@ -18,6 +18,7 @@ import { StatusBadge } from "./status-badge.tsx";
 import { TextField } from "./text-field.tsx";
 import { TimeText } from "./time-text.tsx";
 import { TopBar } from "./top-bar.tsx";
+import { UpdateNotice } from "./update-notice.tsx";
 
 // 部品のカタログ。このディレクトリの *.tsx と両方向で一致することを単体テストが照合する
 
@@ -42,4 +43,5 @@ export const CATALOG = [
   { name: "Button", file: "button.tsx", component: Button },
   { name: "TextField", file: "text-field.tsx", component: TextField },
   { name: "SelectField", file: "select-field.tsx", component: SelectField },
+  { name: "UpdateNotice", file: "update-notice.tsx", component: UpdateNotice },
 ] as const;

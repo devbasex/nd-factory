@@ -1,8 +1,8 @@
 import { webConfigSchema } from "@nd-factory/contracts/web-config";
 import { CACHE_PREFIX, classifyRequest, nextConfigSeq, pickNewestConfig, saveConfig } from "./cache-rules.ts";
 
-// 画面の殻と設定の値だけを保存する Service Worker。skipWaiting と clients.claim を呼ばず、
-// 開いているタブには読み込んだ版の 1 揃いを返し続ける（#12 の決定 2）
+// 画面の殻と設定の値だけを保存する Service Worker。開いているタブには読み込んだ版の 1 揃いを返し続け（#12 の決定 2）、
+// 利用者が画面で切り替えを押したときだけ、どのタブの受け持ちも一度にこの版へ移す
 
 // ビルドが埋め込む、事前に保存する一覧と版
 declare const __PRECACHE__: string[];
@@ -12,6 +12,8 @@ type Waitable = { waitUntil(done: Promise<unknown>): void };
 type Scope = {
   location: { origin: string };
   fetch: typeof fetch;
+  skipWaiting(): Promise<void>;
+  clients: { claim(): Promise<void> };
   addEventListener(type: "install" | "activate", listener: (event: Waitable) => void): void;
   addEventListener(type: "fetch", listener: (event: { request: Request; respondWith(r: Promise<Response>): void }) => void): void;
   addEventListener(
@@ -53,11 +55,14 @@ async function install(): Promise<void> {
 }
 
 // 待つ間に旧い版が読み直した値も引き継ぐので、写すのは activate で行う
+let asked = false;
 async function activate(): Promise<void> {
   const names = await shellCaches();
   const best = await pickNewestConfig(names);
   if (best !== null) await saveConfig(CURRENT, await best.response.json(), best.seq === 0 ? null : best.seq);
   for (const name of names) if (name !== CURRENT) await caches.delete(name);
+  // 初回の訪問のように受け持ちの無いタブも、切り替えにそろえる
+  if (asked) await sw.clients.claim();
 }
 
 async function fromCache(path: string, request: Request): Promise<Response> {
@@ -86,6 +91,10 @@ sw.addEventListener("fetch", (event) => {
 
 sw.addEventListener("message", (event) => {
   const data = event.data as { type?: unknown; value?: unknown } | null;
+  if (data?.type === "activate") {
+    asked = true;
+    return event.waitUntil(sw.skipWaiting());
+  }
   const [port] = event.ports;
   if (data?.type !== "config" || port === undefined) return;
   event.waitUntil(

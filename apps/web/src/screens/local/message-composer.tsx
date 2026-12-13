@@ -2,6 +2,7 @@ import { type FormEvent, useId, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
+import { useDraft } from "../../ui/draft.ts";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { checkFields } from "../shared/form.ts";
 import type { LocalInput } from "./question-answer.tsx";
@@ -29,6 +30,7 @@ export function MessageComposer({ inputs, online, busy, send, withdraw }: Messag
   const id = useId();
   const [text, setText] = useState("");
   const [error, setError] = useState<MessageKey | null>(null);
+  useDraft(text);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     // 空でない 1 つの文が外れるのは、長さの上限だけ

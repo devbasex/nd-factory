@@ -8,6 +8,7 @@ import { routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
 import { DetailList, type DetailListProps } from "../../ui/detail-list.tsx";
+import { useDraft } from "../../ui/draft.ts";
 import { PendingBadge } from "../../ui/pending-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { useWriter } from "./use-writer.ts";
@@ -284,6 +285,7 @@ type ReasonFieldProps = { id: string; label: string; value: string; onChange: (v
 
 export function ReasonField({ id, label, value, onChange, errorKey }: ReasonFieldProps) {
   const { t } = useI18n();
+  useDraft(value);
   return (
     <div className="nd-field">
       <label htmlFor={id}>{label}</label>

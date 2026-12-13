@@ -26,6 +26,7 @@ import {
 import { OPERATIONS } from "./operations/index.ts";
 import { itemFailureOf, requestProblem, requestProblemOf } from "./reasons.ts";
 import { bodyFaultOf, itemFingerprintOf } from "./request-body.ts";
+import { readTolerant } from "./tolerant.ts";
 
 // 画面とテストが操作を呼ぶ口と、生成したダミーを返す送り手（設計の決定 16）。
 // 画面の外のコードのため、zod と操作の表だけを読み、React・DOM・node: の組み込みを import しない
@@ -127,7 +128,7 @@ export function createOperationClient<const Ops extends readonly OperationDef[] 
         return problem === null ? RESPONSE_INVALID : { ok: false, status: res.status, reason: problem.reason };
       }
       if (isPending(op.result) || !Array.isArray(res.body) || res.body.length !== items.length) return RESPONSE_INVALID;
-      const parsed = z.array(resultSchemaOf(op)).safeParse(res.body);
+      const parsed = readTolerant(z.array(resultSchemaOf(op)), res.body);
       return parsed.success ? { ok: true, results: parsed.data as never } : RESPONSE_INVALID;
     },
   };
