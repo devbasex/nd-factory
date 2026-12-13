@@ -284,11 +284,21 @@ describe("UnitView の種類ごとの描き方", () => {
     const bad = view({ key: "r", kind: "raw", reason: "bad_json", type: null, text: "{壊れた" }).host;
     expect(bad.textContent).toContain("読めない行");
     expect(bad.querySelector(".nd-code pre")?.textContent).toBe("{壊れた");
-    const unknown = view({ key: "r", kind: "raw", reason: "unknown_shape", type: "future", text: "{}" }).host;
-    expect(unknown.textContent).toContain("知らない形の行（type: future）");
+    const misshapen = view({ key: "r", kind: "raw", reason: "unknown_shape", type: "assistant", text: "{}" }).host;
+    expect(misshapen.textContent).toContain("知らない形の行（type: assistant）");
+    expect(misshapen.querySelector(".nd-code pre")?.textContent).toBe("{}");
     expect(view({ key: "g", kind: "gap", reason: "missing" }).host.textContent).toContain("この間の会話は手元に残っていません");
     expect(view({ key: "g", kind: "gap", reason: "paused" }).host.textContent).toContain("この間は送るのを止めていました");
     expect(view({ key: "f", kind: "file_switch", rewritten: false }).host.textContent).toContain("切り替わりました");
+  });
+
+  it("知らない type の行は畳んで出し、開くと元の行が読める", () => {
+    const text = '{"type":"future","x":1}';
+    const { host } = view({ key: "r", kind: "raw", reason: "unknown_type", type: "future", text });
+    expect(host.textContent).toContain("知らない形の行（type: future）");
+    expect(host.textContent).not.toContain(text);
+    click(buttonNamed(host, "知らない形の行"));
+    expect(host.querySelector(".nd-code pre")?.textContent).toBe(text);
   });
 
   it("20 行を超える読めない行は畳む", () => {
@@ -360,6 +370,7 @@ describe("XSS の見本", () => {
     ["サブエージェントの報告", (text) => assistant(toolUse("Agent", { description: text }, textResult(text)))],
     ["問い", (text) => assistant(toolUse("AskUserQuestion", { questions: [{ question: text, options: [{ label: text }] }] }))],
     ["知らない形の行", (text) => ({ key: "r", kind: "raw", reason: "unknown_shape", type: text, text })],
+    ["知らない type の行", (text) => ({ key: "r", kind: "raw", reason: "unknown_type", type: text, text })],
     ["読めない行", (text) => ({ key: "r", kind: "raw", reason: "bad_json", type: null, text })],
     ["コマンドの引数", (text) => ({ ...base, kind: "command", name: text, args: text, output: text })],
     ["要約", (text) => ({ ...base, kind: "compact", summary: text })],
@@ -377,7 +388,7 @@ describe("XSS の見本", () => {
   });
 
   it("文字として出す所には、文がそのまま出る", () => {
-    for (const make of [contexts[0]![1], contexts[2]![1], contexts[7]![1]]) {
+    for (const make of [contexts[0]![1], contexts[2]![1], contexts[8]![1]]) {
       const { host } = view(make("<script>alert(1)</script>"));
       openAll(host);
       expect(host.textContent).toContain("<script>alert(1)</script>");
