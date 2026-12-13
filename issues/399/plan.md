@@ -196,6 +196,10 @@
 
 - **対象ファイル:** `apps/nd-runtime/src/status.ts`、`apps/nd-runtime/src/logs.ts`、`apps/nd-runtime/src/main.ts`、`apps/nd-runtime/src/run.ts`、`apps/nd-runtime/test/status.test.ts`、`apps/nd-runtime/test/logs.test.ts`、`apps/nd-runtime/test/run.test.ts`、`docs/operations/nd-runtime-setup.md`
 - **変更内容:** `statusCommand`・`pauseCommand`・`resumeCommand`・`updatePauseLog`・`writeRuntimeStatus`・`openLog`・`rotateLogs` を足し、`main` に `status`・`pause`・`resume` を足す。運用の文書に、`status`・`pause`・`resume`・更新の手順と、#131 の前に運用の人が利用者の削除待ちの行を書く手順（Task 10 の入口）を足す。一時停止の間はハートビートだけを `paused: true` で送り、再開の後に止めていた範囲を `gap_reason: "paused"` の欠落範囲として送る（設計書の決定 26・27。[状態の確認と送るのを止める操作](design-detail-nd-runtime.md#状態の確認と送るのを止める操作)）
+- **足した内容（2026-12-12。前の実装 e2624348 の続き）:**
+  - 送らない範囲を `state.json` に会話ログごと（コンテナの ID とファイル名の組）に残し、別のラッパーで `--resume` して 0 から送るときも、その範囲を `gap_reason: "paused"` の欠落範囲にする（設計書の決定 26 に足した行）。範囲より前と後ろの会話は送る。止めている間に `run` の前で終わったセッションの範囲も残す。`design-detail-nd-runtime.md` の `state.json` の項目・`run`（再開の後）の行・テストの観点と、運用の文書の注意をこの形に直す
+  - `run.test.ts` の「変化が無ければ、60 秒ごとのハートビートのほかは送らない」は、1 秒ごとの待ちを 300 回、1 回に実時間で 15 ミリ秒以上かけて進めるので、CI で 5 秒の期限を超える（PR #500 で落ちた）。期限を延ばすだけにせず、判定の意味を保って進める時間を減らす
+  - 課題 #498: `wake` を送った後、`run` が通知を受け取るまで偽の時計を進めない。同じ形のほかのテストも直す
 - **満たす受け入れ条件:** 399:13
 - **依存:** Task 13（`run` が状態の写しを書く）・Task 19（同じ `main.ts`・`run.ts`・運用の文書を触る）
 - **進め方:** nd ランタイムの詳細設計の「状態の確認と送るのを止める操作」の単体テストの観点（読めないセッションの理由・会話の中身と token を出さないこと・7 日と 10 MB のログの回し方・一時停止の間に `docker exec` を打たないこと・再開の `paused` のマーカー・`run` の変換と並行した `pause`・`resume` で一時停止の記録が欠けないこと）を先に書いて落とす → 実装して通す → 整理

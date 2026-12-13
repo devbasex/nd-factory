@@ -6,9 +6,10 @@ import { join, resolve } from "node:path";
 import type { z } from "zod";
 import type { CollectResult } from "./collect.ts";
 import { checkTranscriptPath, hostProjectsRoot, isSkipped, listSessions, parseSessionFile, readStatusFile, type SessionNotice } from "./sessions.ts";
+import { nextPause, rangeKeyOf, type NextPause } from "./pause-ranges.ts";
 import { type BatchChunk } from "./schedule.ts";
 import { continuesFrom, readChunk, sha256Hex, tailDigest } from "./tail.ts";
-import type { StatusRecord, TranscriptRecord } from "./state.ts";
+import type { PausedRange, StatusRecord, TranscriptRecord } from "./state.ts";
 
 // ホストの共有ディレクトリのセッションファイルから、手元の会話（コンテナの ID・ラッパーの ID の組）を決め、
 // 送っていないバイト列を 1 つずつのチャンクにし、サーバーの応答を送信の記録へ反映する。開発コンテナの分は、収集コンテナの結果
@@ -63,6 +64,8 @@ export type HostScan = {
   noOrganizer: boolean;
   /** `relay: false` のセッションファイルが指す会話ログのパス（開かずに、書かれた文字列を絶対パスにしただけのもの） */
   noRelayPaths: string[];
+  /** `relay: false` のセッション（`nd-runtime status` の「送らない（--no-relay）」に出す。サーバーへは送らない） */
+  quiet: SessionNotice[];
 };
 
 export type ScanEnv = {
@@ -80,7 +83,7 @@ export const keyOf = (containerId: string, sessionId: string, agentId?: string):
 /** セッションファイルを読み、会話ログの場所を確認し、送信の記録と結びつける */
 export async function scanHost(env: ScanEnv): Promise<HostScan> {
   const listed = await listSessions(env.relayDir, HOST_CONTAINER_ID);
-  const result: HostScan = { reported: [], convs: [], statuses: [], rejected: [], noOrganizer: true, noRelayPaths: [] };
+  const result: HostScan = { reported: [], convs: [], statuses: [], rejected: [], noOrganizer: true, noRelayPaths: [], quiet: [] };
   for (const entry of listed) {
     if (isSkipped(entry)) {
       result.rejected.push({ containerId: entry.containerId, sessionId: entry.sessionId, reason: entry.skipped, scope: "session" });
@@ -91,6 +94,7 @@ export async function scanHost(env: ScanEnv): Promise<HostScan> {
     if (entry.noRelay === true) {
       // 同じ会話ログを前のラッパーの残りとして送らないよう、パスだけを控える（`carryOver`）
       result.noRelayPaths.push(resolve(entry.transcriptPath));
+      result.quiet.push(entry);
       continue;
     }
     const root = await hostProjectsRoot(entry.configDir, env.home, env.extraConfigDirs);
@@ -270,6 +274,8 @@ async function quietIdentities(paths: readonly string[]): Promise<{ paths: Set<s
 export type PendingItem = BatchChunk & {
   conv: Conv;
   kind: "body" | "gap";
+  /** 欠落範囲の理由（読めない範囲は `missing`、一時停止で送らない範囲は `paused`。本文のときは `missing` のまま使わない） */
+  gapReason: "missing" | "paused";
   offset: number;
   bytes: Uint8Array;
   gapLength: number;
@@ -279,19 +285,45 @@ export type PendingItem = BatchChunk & {
   readAt: string;
 };
 
+type PendingBase = Omit<PendingItem, "kind" | "gapReason" | "offset" | "bytes" | "length" | "gapLength" | "gapEnd" | "prevTail">;
+
+/** 送信済みのオフセットから `end` まで（会話ログの今の大きさまで）の、一時停止の「欠落範囲」のマーカー。送る範囲が無ければ null */
+function pausedGap(conv: Conv, base: PendingBase, end: number): PendingItem | null {
+  const rec = conv.record;
+  const gapEnd = Math.min(end, conv.size);
+  if (gapEnd <= rec.sent_offset) return null;
+  return {
+    ...base,
+    kind: "gap",
+    gapReason: "paused",
+    offset: rec.sent_offset,
+    bytes: new Uint8Array(),
+    length: 0,
+    gapLength: Math.min(gapEnd - rec.sent_offset, CHUNK_LIMIT),
+    gapEnd,
+    prevTail: rec.tail_sha256,
+  };
+}
+
+/** 送らない範囲の手前まで読んでも送れる行が無い（行の途中から送らない範囲に入る）とき、その行の頭からを送らない範囲に含める */
+const crossingGap = (conv: Conv, base: PendingBase, pause: NextPause): PendingItem | null =>
+  pause.kind === "until" && pause.end !== null && conv.size > pause.limit ? pausedGap(conv, base, pause.end) : null;
+
 /**
  * 手元の会話の次のチャンクを用意する。送るものが無ければ null。
- * 読めない範囲（消えた・短くなった・置き換わった）は、「欠落範囲」のマーカー（`missing`）にする
+ * 読めない範囲（消えた・短くなった・置き換わった）は「欠落範囲」のマーカー（`missing`）に、一時停止で送らない範囲は
+ * マーカー（`paused`）にする。`ranges` は一時停止で送らない範囲の全体
  */
-export async function readPending(conv: Conv, deferred: boolean, nowMs: number): Promise<PendingItem | null> {
+export async function readPending(conv: Conv, deferred: boolean, nowMs: number, ranges: readonly PausedRange[]): Promise<PendingItem | null> {
   const rec = conv.record;
-  const base = { key: conv.key, lastSentAt: rec.last_sent_at, deferred, conv, readAt: new Date(nowMs).toISOString() };
+  const base: PendingBase = { key: conv.key, lastSentAt: rec.last_sent_at, deferred, conv, readAt: new Date(nowMs).toISOString() };
   const gap = (): PendingItem => {
     // 読めない範囲は、送信済みのオフセットから今のファイルの大きさまで（短くなった・消えたときは 1 バイト）。契約の上限ごとに分ける
     const gapEnd = Math.max(conv.size, rec.sent_offset + 1);
     return {
       ...base,
       kind: "gap",
+      gapReason: "missing",
       offset: rec.sent_offset,
       bytes: new Uint8Array(),
       length: 0,
@@ -301,18 +333,26 @@ export async function readPending(conv: Conv, deferred: boolean, nowMs: number):
     };
   };
   if (conv.path === null) return rec.sent_offset > 0 ? gap() : null;
-  if (conv.fetched !== undefined) return fetchedPending(conv, base, gap);
+  if (conv.fetched !== undefined) return fetchedPending(conv, base, gap, ranges);
   if (rec.dev !== conv.dev || rec.ino !== conv.ino) {
     if (rec.sent_offset > 0) return gap();
     rec.dev = conv.dev;
     rec.ino = conv.ino;
   }
-  const result = await readChunk(conv.path, rec.sent_offset, conv.drainEnd);
-  if (result === null) return null;
+  const pause = nextPause(ranges, rangeKeyOf(conv.containerId, conv.path), rec.sent_offset);
+  if (pause.kind === "blocked") return null;
+  const skipped = pause.kind === "skip" ? pausedGap(conv, base, pause.end) : null;
+  if (skipped !== null) return skipped;
+  // 送らない範囲の途中で会話ログが終わっているときは、本文を読まずに、短くなっていないかだけを見る
+  const limit = pause.kind === "until" ? pause.limit : pause.kind === "skip" ? rec.sent_offset : undefined;
+  const end = limit === undefined ? conv.drainEnd : Math.min(limit, conv.drainEnd ?? limit);
+  const result = await readChunk(conv.path, rec.sent_offset, end);
+  if (result === null) return crossingGap(conv, base, pause);
   if ("shrunk" in result) return rec.sent_offset > 0 ? gap() : null;
   return {
     ...base,
     kind: "body",
+    gapReason: "missing",
     offset: rec.sent_offset,
     bytes: result.bytes,
     length: result.bytes.length,
@@ -323,7 +363,7 @@ export async function readPending(conv: Conv, deferred: boolean, nowMs: number):
 }
 
 /** 開発コンテナの会話ログの次のチャンク。収集コンテナが読んだ増えた分を使い、置き換わった・短くなった会話ログは欠落範囲にする */
-function fetchedPending(conv: Conv, base: Omit<PendingItem, "kind" | "offset" | "bytes" | "length" | "gapLength" | "gapEnd" | "prevTail">, gap: () => PendingItem): PendingItem | null {
+function fetchedPending(conv: Conv, base: PendingBase, gap: () => PendingItem, ranges: readonly PausedRange[]): PendingItem | null {
   const rec = conv.record;
   if (rec.dev !== conv.dev || rec.ino !== conv.ino) {
     // 同一性がまだ分からない記録（0）は、収集コンテナが最初に読んだ値を取り込む
@@ -334,9 +374,16 @@ function fetchedPending(conv: Conv, base: Omit<PendingItem, "kind" | "offset" | 
   }
   if (conv.size < rec.sent_offset) return gap();
   const fetched = conv.fetched;
+  // この回に読めていない会話ログの大きさは分からないので、送らない範囲も読めた回に扱う
+  if (fetched === null || fetched === undefined) return null;
+  const pause = nextPause(ranges, rangeKeyOf(conv.containerId, rec.path), rec.sent_offset);
+  if (pause.kind === "blocked") return null;
+  if (pause.kind === "skip") return pausedGap(conv, base, pause.end);
   // 受けた分が今の送信済みの位置からのものでなければ、次の回に読み直す
-  if (fetched === null || fetched === undefined || fetched.offset !== rec.sent_offset || fetched.bytes.length === 0) return null;
-  return { ...base, kind: "body", offset: rec.sent_offset, bytes: fetched.bytes, length: fetched.bytes.length, gapLength: 0, gapEnd: 0, prevTail: fetched.prevTail };
+  if (fetched.offset !== rec.sent_offset) return null;
+  const bytes = pause.kind === "until" ? cutAtLine(fetched.bytes, pause.limit - rec.sent_offset) : fetched.bytes;
+  if (bytes.length === 0) return crossingGap(conv, base, pause);
+  return { ...base, kind: "body", gapReason: "missing", offset: rec.sent_offset, bytes, length: bytes.length, gapLength: 0, gapEnd: 0, prevTail: fetched.prevTail };
 }
 
 /** 要求に載せるチャンクの形にする */
@@ -351,7 +398,7 @@ export function toChunkItem(item: PendingItem): ChunkItem {
     read_at: item.readAt,
     prev_tail_sha256: item.prevTail,
   };
-  if (item.kind === "gap") return { ...envelope, length: item.gapLength, sha256: "", gap: true, gap_reason: "missing" };
+  if (item.kind === "gap") return { ...envelope, length: item.gapLength, sha256: "", gap: true, gap_reason: item.gapReason };
   return { ...envelope, length: item.length, sha256: sha256Hex(item.bytes), body: Buffer.from(item.bytes).toString("base64") };
 }
 
@@ -376,7 +423,11 @@ export async function applyOutcome(item: PendingItem, outcome: ChunkOutcome, now
   switch (outcome.result) {
     case "stored":
     case "duplicate":
-      if (item.kind === "gap" && outcome.next_offset < item.gapEnd) {
+      if (item.kind === "gap" && item.gapReason === "paused") {
+        // 送らない範囲は会話ログの中に残っているので、世代を進めずにその後ろから続ける（直前の 4 KB の要約値は、マーカーの後なのでサーバーが照合しない）
+        rec.sent_offset = outcome.next_offset;
+        rec.tail_sha256 = conv.fetched === undefined ? await safeTailDigest(conv.path, rec.sent_offset, "") : "";
+      } else if (item.kind === "gap" && outcome.next_offset < item.gapEnd) {
         // 欠落範囲の残りを、次の要求で続きのマーカーとして送る（世代はまだ進めない）
         rec.sent_offset = outcome.next_offset;
       } else if (item.kind === "gap") {
@@ -437,6 +488,8 @@ export type ContainerScan = {
   containers: CollectResult["containers"];
   /** `relay: false` のセッションファイルが指す会話ログのパス（`carryOverContainers` で外す） */
   noRelayPaths: string[];
+  /** `relay: false` のセッション（`nd-runtime status` に出す） */
+  quiet: ContainerNotice[];
 };
 
 /**
@@ -446,7 +499,7 @@ export type ContainerScan = {
  */
 export function scanContainers(result: CollectResult, env: { records: TranscriptRecord[]; onRecordsChanged: () => void }): ContainerScan {
   const names = new Map(result.containers.map((c) => [c.container_id, c.container_name ?? undefined]));
-  const scan: ContainerScan = { reported: [], convs: [], statuses: [], rejected: [], noOrganizer: true, containers: result.containers, noRelayPaths: [] };
+  const scan: ContainerScan = { reported: [], convs: [], statuses: [], rejected: [], noOrganizer: true, containers: result.containers, noRelayPaths: [], quiet: [] };
   const reportedKeys = new Set<string>();
   for (const session of result.sessions) {
     if ("skipped" in session) {
@@ -460,11 +513,12 @@ export function scanContainers(result: CollectResult, env: { records: Transcript
       continue;
     }
     if (entry.role === "organizer") scan.noOrganizer = false;
+    const containerName = names.get(entry.containerId);
     if (entry.noRelay === true) {
       scan.noRelayPaths.push(entry.transcriptPath);
+      scan.quiet.push({ ...entry, ...(containerName === undefined ? {} : { containerName }) });
       continue;
     }
-    const containerName = names.get(entry.containerId);
     scan.reported.push({ ...entry, ...(containerName === undefined ? {} : { containerName }) });
     reportedKeys.add(keyOf(entry.containerId, entry.sessionId));
     scan.convs.push(containerConv(env, entry, result.reads));
@@ -608,8 +662,11 @@ export function carryOverContainers(
 
 /** 収集コンテナが読んだ増えた分を、送る範囲の終端（`drainEnd`）までにし、最後の改行で切る */
 function drainBytes(read: CollectResult["reads"][number], end: number): Uint8Array {
-  const bytes = Buffer.from(read.body, "base64");
-  const limit = end - read.offset;
+  return cutAtLine(Buffer.from(read.body, "base64"), end - read.offset);
+}
+
+/** バイト列を `limit` までにし、最後の改行で切る。改行が無ければ、チャンクの上限に届く長い行だけをバイトで切る */
+function cutAtLine(bytes: Uint8Array, limit: number): Uint8Array {
   if (limit <= 0) return new Uint8Array();
   if (bytes.length <= limit) return new Uint8Array(bytes);
   const cut = bytes.subarray(0, limit);

@@ -5,6 +5,7 @@ import { join, sep } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { collectRequest, collectResponse, type CollectRequest, type CollectResponse } from "@nd-factory/contracts/machine-endpoint";
 import { BATCH_BODY_LIMIT, placeContainerId } from "@nd-factory/contracts/rows/local";
+import { listChangedLogs, type LogProbe } from "./pause-ranges.ts";
 import { checkTranscriptPath, isSkipped, listSessions, readStatusFile, type SessionNotice } from "./sessions.ts";
 import { isErrno } from "./state.ts";
 import { readChunk, sha256Hex, tailDigest } from "./tail.ts";
@@ -158,21 +159,43 @@ async function execCollector(ctx: CollectorContext, request: CollectRequest): Pr
 /**
  * 送る回ごとに 1 回呼ぶ。収集コンテナへ `collect` の `docker exec` を 1 回だけ打ち、すべてのコンテナのセッションファイルと、
  * `cursors` の会話ログの増えた分を受ける。`cursors` は呼ぶ側が最後に送った時刻の古い順に並べる。
- * 使えないときは理由を返し、呼ぶ側は開発コンテナの分の位置を進めない
+ * 使えないときは理由を返し、呼ぶ側は開発コンテナの分の位置を進めない。`changedSince` を渡すと、その時刻から後に書かれた会話ログの一覧も受ける
  */
 export async function collectOnce(
   ctx: CollectorContext,
   cursors: readonly Cursor[],
   maxBytes: number = BATCH_BODY_LIMIT,
+  changedSince?: number,
 ): Promise<CollectResult | { unavailable: CollectorUnavailable }> {
   const state = await inspectCollector(ctx);
   if (state !== "running") return { unavailable: state };
   try {
-    const response = await execCollector(ctx, { op: "collect", cursors: [...cursors], max_bytes: maxBytes });
+    const response = await execCollector(ctx, {
+      op: "collect",
+      cursors: [...cursors],
+      max_bytes: maxBytes,
+      ...(changedSince === undefined ? {} : { changed_since: changedSince }),
+    });
     return response as CollectResult;
   } catch (error) {
     return { unavailable: isErrno(error, "ENOENT") ? "docker_unavailable" : "not_running" };
   }
+}
+
+/** 本文を読まずに大きさだけを見る `cursors` の位置。どの会話ログの大きさよりも後ろなので、収集コンテナは本文を返さない */
+const SIZE_ONLY_OFFSET = Number.MAX_SAFE_INTEGER;
+
+export const sizeCursor = (containerId: string, path: string): Cursor => ({ container_id: containerId, path, device: 0, inode: 0, offset: SIZE_ONLY_OFFSET });
+
+/** `reads` を、大きさだけを見た結果（パスごと）と、増えた分を読んだ結果に分ける */
+export function splitProbes(all: CollectResult["reads"]): { probes: Map<string, LogProbe>; reads: CollectResult["reads"] } {
+  const probes = new Map<string, LogProbe>();
+  for (const read of all) {
+    if (read.offset !== SIZE_ONLY_OFFSET) continue;
+    const missing = read.device === 0 && read.inode === 0 && read.size === 0;
+    probes.set(read.path, missing ? { kind: "missing" } : { kind: "present", ino: read.inode, size: read.size });
+  }
+  return { probes, reads: all.filter((read) => read.offset !== SIZE_ONLY_OFFSET) };
 }
 
 /** `docker ps -a` を 1 回打ち、Docker のコンテナの ID ごとの状態を返す。`docker` を呼べなければ null */
@@ -422,6 +445,14 @@ export async function collectCommand(root: string, stdin: Readable, stdout: Writ
       }
     }
     body.reads = await collectReads(root, request.cursors, request.max_bytes);
+    if (request.changed_since !== undefined) {
+      body.changed_logs = [];
+      for (const { container_id } of body.containers) {
+        // 一覧を作れなかったコンテナは載せない（ホストはそのコンテナの分を送らずに、次の回に見直す）
+        const logs = await listChangedLogs(await containerProjectsRoots(root, container_id), request.changed_since).catch(() => null);
+        if (logs !== null) body.changed_logs.push({ container_id, logs });
+      }
+    }
     response = { op: "collect", ...body };
   }
   await new Promise<void>((resolve, reject) => stdout.write(JSON.stringify(response), (error) => (error ? reject(error) : resolve())));

@@ -10,6 +10,7 @@ import { initCommand } from "./keys.ts";
 import { registerCommand } from "./register.ts";
 import { runCommand } from "./run.ts";
 import { stateDir } from "./state.ts";
+import { pauseCommand, resumeCommand, statusCommand } from "./status.ts";
 import type { ExecResult, Io } from "./io.ts";
 
 // 終了コード: 0 正常・1 手元で直せる失敗・2 入力の形の誤り・3 登録し直しが要る・4 更新が要る
@@ -24,6 +25,9 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   init [--new-key [--force]]                 端末キーを OS の鍵の保管庫に作る
   register --api <URL> [--yes]               登録の token を標準入力で受け、最初のハートビートを送る
   run                                        常駐して、手元の会話を画面へ送る（常駐サービスが打つ）
+  status [--json]                            登録・常駐・一時停止・セッション・収集コンテナの状態を出す
+  pause                                      マシンの全体で会話を送るのを止める（ハートビートだけを送る）
+  resume                                     送るのを再開する（止めていた間の会話は送らない）
   install [--yes] [--config-dir <パス>]...   常駐サービスとして入れる（--config-dir は読む設定のディレクトリを足す）
   uninstall [--yes] [--purge]                常駐サービスを外す（--purge は状態ディレクトリも消す）
   collect                                    収集コンテナの中で、開発コンテナの会話を集める（nd ランタイムが docker exec で打つ）
@@ -113,6 +117,18 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
           process.off("SIGINT", stop);
           process.off("SIGTERM", stop);
         }
+      }
+      case "status": {
+        const args = parseOrNull(rest, { json: { type: "boolean" } }, io);
+        if (args === null) return EXIT_USAGE;
+        return await statusCommand(stateDir(io.platform, io.env, io.home), { json: args.json === true }, io);
+      }
+      case "pause":
+      case "resume": {
+        const args = parseOrNull(rest, {}, io);
+        if (args === null) return EXIT_USAGE;
+        const dir = stateDir(io.platform, io.env, io.home);
+        return command === "pause" ? await pauseCommand(dir, io) : await resumeCommand(dir, io);
       }
       default:
         io.err(command === undefined ? "コマンドを指定してください" : `知らないコマンドです: ${command}`);

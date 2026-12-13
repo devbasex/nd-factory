@@ -219,6 +219,17 @@ export async function readSendTimes(dir: string): Promise<number[] | null> {
   }
 }
 
+/** `outdated.json` の `min_version`（版の食い違いの印。`run` の起動と `status` が読む）。無ければ null、読めなければ null */
+export async function readOutdated(dir: string): Promise<string | null> {
+  try {
+    const parsed: unknown = JSON.parse(await readFile(join(dir, OUTDATED_FILE), "utf8"));
+    const min = typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>)["min_version"] : undefined;
+    return typeof min === "string" ? min : null;
+  } catch {
+    return null;
+  }
+}
+
 /** 送った時刻を直近 600 秒の分だけ残して追記する（`send-at`）。WebSocket の `$connect` もこの列に入れる */
 async function recordSend(dir: string, atMs: number): Promise<void> {
   const kept = ((await readSendTimes(dir)) ?? []).filter((value) => value > atMs - SEND_WINDOW_MS);

@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -29,5 +29,21 @@ describe("main", () => {
   it("run に余計な引数を付けると終了コード 2", async () => {
     const fake = fakeIo({ home });
     expect(await main(["run", "--bogus"], {}, { io: fake.io, uid: 1000 })).toBe(2);
+  });
+
+  it("status は登録の前なら終了コード 1、余計な引数なら終了コード 2", async () => {
+    const fake = fakeIo({ home, env: { XDG_STATE_HOME: join(home, "state") } });
+    expect(await main(["status"], fake.io.env, { io: fake.io, uid: 1000 })).toBe(1);
+    expect(fake.err.join("\n")).toContain("まだ登録していません");
+    expect(await main(["status", "--bogus"], fake.io.env, { io: fake.io, uid: 1000 })).toBe(2);
+  });
+
+  it("pause で状態ディレクトリに paused ができ、resume で消える", async () => {
+    const fake = fakeIo({ home, env: { XDG_STATE_HOME: join(home, "state") } });
+    const paused = join(home, "state", "nd-runtime", "paused");
+    expect(await main(["pause"], fake.io.env, { io: fake.io, uid: 1000 })).toBe(0);
+    await expect(stat(paused)).resolves.toBeDefined();
+    expect(await main(["resume"], fake.io.env, { io: fake.io, uid: 1000 })).toBe(0);
+    await expect(stat(paused)).rejects.toThrow();
   });
 });

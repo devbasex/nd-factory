@@ -266,7 +266,13 @@ const cursor = z.strictObject({
 });
 
 export const collectRequest = z.discriminatedUnion("op", [
-  z.strictObject({ op: z.literal("collect"), cursors: z.array(cursor), max_bytes: z.int().min(1).max(BATCH_BODY_LIMIT) }),
+  z.strictObject({
+    op: z.literal("collect"),
+    cursors: z.array(cursor),
+    max_bytes: z.int().min(1).max(BATCH_BODY_LIMIT),
+    // この時刻（ミリ秒）から後に書かれた会話ログの一覧も返させる（一時停止の記録を送らない範囲へ変換する回だけ）
+    changed_since: z.int().min(0).optional(),
+  }),
   z.strictObject({ op: z.literal("sweep"), docker_ids: z.array(z.string().min(1)), now: z.int().min(0) }),
 ]);
 export type CollectRequest = z.infer<typeof collectRequest>;
@@ -300,6 +306,14 @@ const collectRead = z.strictObject({
   prev_tail_sha256: z.union([sha256Hex, z.literal("")]),
 });
 
+const changedLog = z.strictObject({
+  path: z.string().min(1),
+  size: z.int().min(0),
+  // 最後に書かれた時刻と、作られた時刻（分からなければ 0）。ミリ秒
+  modified_at: z.int(),
+  created_at: z.int(),
+});
+
 export const collectResponse = z.discriminatedUnion("op", [
   z.strictObject({
     op: z.literal("collect"),
@@ -316,6 +330,8 @@ export const collectResponse = z.discriminatedUnion("op", [
     sessions: z.array(collectSession),
     statuses: z.array(collectStatus),
     reads: z.array(collectRead),
+    // changed_since から後に書かれた会話ログ（本文は読まない）。一覧を作れなかったコンテナは載せない
+    changed_logs: z.array(z.strictObject({ container_id: containerId, logs: z.array(changedLog) })).optional(),
   }),
   // 消したコンテナの ID の並び
   z.strictObject({ op: z.literal("sweep"), removed: z.array(containerId) }),
