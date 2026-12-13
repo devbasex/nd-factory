@@ -860,7 +860,8 @@
         "createTeam": "Create a team",
         "create": "Create",
         "createProject": "Create a project",
-        "acceptInvitation": "Accept the invitation"
+        "acceptInvitation": "Accept the invitation",
+        "copyLink": "Copy link"
       },
       "remove": {
         "title": "Remove this seat?",
@@ -896,6 +897,7 @@
         "accepted": "Accepted the assignment",
         "created": "Created the team",
         "joined": "Joined the team",
+        "linkCopied": "Link copied",
         "failed": "Could not process"
       },
       "defaults": {

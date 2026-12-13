@@ -413,6 +413,62 @@ describe("チーム（R9）", () => {
     expect(named("invitations.delete")[0]!.item).toEqual({ team_id: TEAM_ID, invitation_id: pending[0]!["invitation_id"] });
   });
 
+  describe("招待のリンクを写す", () => {
+    const writeText = vi.fn(async (_text: string) => {});
+    const NEW_ID = "inv_01935b4e-7c2a-7d10-8f3e-00000000b299";
+    const linkOf = (id: unknown) => `${window.location.origin}/t/${TEAM_ID}?invitation=${String(id)}`;
+    beforeEach(() => {
+      writeText.mockClear();
+      Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(navigator, "clipboard");
+    });
+
+    it("持ち主が招くと、その招待の行にリンクが出て、1 回押すと写せる。写したリンクを開くと受けられる", async () => {
+      const rows = [...INVITATIONS];
+      const { host } = screen(
+        handlerOf({
+          "invitations.list": () => list(rows),
+          "invitations.create": () => {
+            rows.push({ ...INVITATIONS.find((i) => i["state"] === "pending")!, invitation_id: NEW_ID });
+            return { ok: true, item: { invitation_id: NEW_ID } };
+          },
+        }),
+      );
+      await rowsReady(host);
+      click(buttonNamed(section(host, "invitations"), "人を招く"));
+      type(dialog(host)?.querySelector("input"), "new@example.com");
+      click(dialogButton(host, "招く"));
+      const row = () => host.querySelector<HTMLElement>(`[data-invitation="${NEW_ID}"]`)!;
+      await until(() => expect(row()).not.toBeNull());
+      expect(row().querySelector('[data-part="invitation-link"]')?.textContent).toBe(linkOf(NEW_ID));
+      click(buttonNamed(row(), "リンクを写す"));
+      await until(() => expect(row().querySelector('[role="status"]')?.textContent).toBe("リンクを写しました"));
+      expect(writeText.mock.calls).toEqual([[linkOf(NEW_ID)]]);
+
+      const copied = new URL(writeText.mock.calls[0]![0]);
+      const invited = screen(handlerOf(), { at: `${copied.pathname}${copied.search}`, role: "unknown" });
+      await until(() => expect(buttonNamed(invited.host, "招待を受ける")).toBeDefined());
+      click(buttonNamed(invited.host, "招待を受ける"));
+      await until(() => expect(invited.named("invitations.accept")[0]?.item).toMatchObject({ invitation_id: NEW_ID, team_id: TEAM_ID }));
+    });
+
+    const STATES = ["pending", "accepted", "withdrawn", "expired"];
+    it.each([
+      ["owner", ["pending"]],
+      ["member", []],
+      ["unknown", []],
+    ] as const)("役割が %s のとき、リンクを出す招待の状態は %j だけ", async (role, linked) => {
+      const { host } = screen(handlerOf({ "invitations.list": () => list(STATES.map((state) => ({ ...INVITATIONS[0]!, invitation_id: state, state }))) }), { role });
+      await rowsReady(host);
+      const rows = [...host.querySelectorAll<HTMLElement>("[data-invitation]")];
+      expect(rows).toHaveLength(STATES.length);
+      expect(rows.filter((r) => r.querySelector('[data-part="invitation-link"]') !== null).map((r) => r.dataset["invitation"])).toEqual(linked);
+      expect(rows.filter((r) => buttonNamed(r, "リンクを写す") !== undefined).map((r) => r.dataset["invitation"])).toEqual(linked);
+    });
+  });
+
   it("チームを作るダイアログで作ると、枠の一覧を読み直し、作ったチームの R9 へ移る", async () => {
     const { host, named, reloadPlaces } = screen(handlerOf());
     await rowsReady(host);

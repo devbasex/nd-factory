@@ -1,7 +1,7 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
-import { generatePath, Link, useLocation, useNavigate, useSearchParams } from "react-router";
+import { generatePath, Link, useHref, useLocation, useNavigate, useSearchParams } from "react-router";
 import type { FrameState, ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
@@ -203,9 +203,33 @@ function SeatsSection({ team, seats, owner, action, online, frame, self }: Seats
   );
 }
 
+// 持ち主が招いた人へ渡す招待のリンク。写せない環境でも手で選べるように、リンクの文字も出す
+function InvitationLink({ teamId, invitationId }: { teamId: string; invitationId: string }) {
+  const { t } = useI18n();
+  const [copied, setCopied] = useState(false);
+  const href = useHref({ pathname: teamPath(teamId), search: `?${new URLSearchParams({ invitation: invitationId })}` });
+  const link = new URL(href, window.location.origin).href;
+  const copy = () =>
+    void navigator.clipboard?.writeText(link).then(
+      () => setCopied(true),
+      () => setCopied(false),
+    );
+  return (
+    <>
+      <code data-part="invitation-link">{link}</code>
+      <Button onClick={copy}>{t("screens.team.actions.copyLink")}</Button>
+      {copied ? (
+        <span className="nd-note" role="status">
+          {t("screens.team.states.linkCopied")}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 type InvitationsProps = { team: Team; invitations: Invitation[] | "loading" | "unread"; owner: boolean; action: SettingsAction; online: boolean };
 
-// 招待の一覧。持ち主にだけ、人を招く（ダイアログ）と、待っている招待の取り下げ（確認）を出す
+// 招待の一覧。持ち主にだけ、人を招く（ダイアログ）と、待っている招待のリンク・取り下げ（確認）を出す
 function InvitationsSection({ team, invitations, owner, action, online }: InvitationsProps) {
   const { t } = useI18n();
   const [inviting, setInviting] = useState(false);
@@ -249,9 +273,12 @@ function InvitationsSection({ team, invitations, owner, action, online }: Invita
                   {t("screens.team.items.expires")} <TimeText iso={i.expires_at} mode="absolute" />
                 </span>
                 {owner && i.state === "pending" ? (
-                  <Button needsConnection={!online} disabled={action.busy} onClick={() => setWithdrawing(i)}>
-                    {t("screens.team.actions.withdraw")}
-                  </Button>
+                  <>
+                    <InvitationLink teamId={team.team_id} invitationId={i.invitation_id} />
+                    <Button needsConnection={!online} disabled={action.busy} onClick={() => setWithdrawing(i)}>
+                      {t("screens.team.actions.withdraw")}
+                    </Button>
+                  </>
                 ) : null}
               </li>
             );

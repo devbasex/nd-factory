@@ -860,7 +860,8 @@
         "createTeam": "チームを作る",
         "create": "作る",
         "createProject": "プロジェクトを作る",
-        "acceptInvitation": "招待を受ける"
+        "acceptInvitation": "招待を受ける",
+        "copyLink": "リンクを写す"
       },
       "remove": {
         "title": "席を外しますか",
@@ -896,6 +897,7 @@
         "accepted": "割り当てを受け入れました",
         "created": "チームを作りました",
         "joined": "チームに加わりました",
+        "linkCopied": "リンクを写しました",
         "failed": "処理できませんでした"
       },
       "defaults": {
