@@ -925,8 +925,12 @@ describePgDisposable("createDbPrepHandler（PostgreSQL）", () => {
           now: () => performance.now(),
         })(inv);
       await handlerFor("v0", false, CREATE);
+      // SQL の失敗は投げずに failed と記されて返る。ここで照らさないと、次の差し替えも失敗して promote に届かない
+      expect(records).toEqual([{ seq: undefined, outcome: { result: "applied" } }]);
       const older = handlerFor("v1", true, rotate(1, "prep_acme_old"));
-      await oldReachedPromote;
+      // 古い呼び出しが promote に届かずに終わったら、待ち続けずに記された結果を示して落とす
+      await Promise.race([oldReachedPromote, older]);
+      expect(records.slice(1)).toEqual([]);
       const newer = handlerFor("v2", false, rotate(2, "prep_acme_new"));
       // 新しい呼び出しは鎖を待つため、古い呼び出しが移し終えるまで進めない（進めば先に終わる）
       const newerFirst = await Promise.race([newer.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 1_000))]);
