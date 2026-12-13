@@ -111,3 +111,27 @@ test("ログインの戻りが失敗するとエラーを出し、「もう一�
   await expect(page.getByRole("button", { name: "Google でサインイン" })).toBeVisible();
   expect(rec.authorize).toHaveLength(1);
 });
+
+test("IdP へ移る途中に端末のデータが変わった知らせが届いても、読み直さずにサインインを終える", async ({ page, baseURL }) => {
+  const rec = await stubNetwork(page, { loginReady: true, finishLogin: true });
+  const home = page.getByRole("heading", { level: 1, name: "オーガナイザー" });
+  await signIn(page, "/signin");
+  await expect(home).toBeVisible();
+  // 同じ端末の別のタブ。画面は動かさず、知らせを送るだけに使う
+  const other = await page.context().newPage();
+  await other.route("**/blank", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
+  await other.goto("/blank");
+  await page.goto("/signin");
+  await page.waitForLoadState("networkidle");
+
+  // サインインし直すと、ログインの行を消してから認可の頁へ移る。認可の頁が答える前に知らせを届ける
+  await page.route("**/oauth2/authorize?*", async (route) => {
+    await other.evaluate(() => new BroadcastChannel("nd-device").postMessage("changed"));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await route.fallback();
+  });
+  await page.locator('[data-state="signin"]').getByRole("button", { name: "Google でサインイン" }).click();
+  await expect(home).toBeVisible();
+  await expect(page).toHaveURL(`${baseURL}/`);
+  expect(rec.authorize).toHaveLength(2);
+});

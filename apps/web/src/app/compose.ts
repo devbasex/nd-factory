@@ -268,9 +268,10 @@ export function watchSignedOut(
   };
 }
 
-// 起動の照合からやり直す。サインアウトか連携の解除の途中は、手順を進めているタブの表示を止めない
-function restart(win: BrowserEnv["window"]): void {
-  if (!flagPresent()) win.location.reload();
+// 起動の照合からやり直す。サインアウトか連携の解除の途中は、手順を進めているタブの表示を止めない。
+// サインインし直す途中は、自分で消したログインの行を持ち主の替わりと見ても、認可の頁への移動を打ち消さない
+function restart(win: BrowserEnv["window"], api: ApiSource): void {
+  if (!flagPresent() && api.leaving?.() !== true) win.location.reload();
 }
 
 type OpenedDevice = { db: DeviceDb | null; send: ApiSender };
@@ -287,7 +288,7 @@ function openDevices(win: BrowserEnv["window"], apiFetch: typeof fetch, log: Ret
       db = await DEVICE_PARTS.openDeviceDb({
         onClosed() {
           DEVICE_PARTS.forgetDeviceMemory();
-          restart(win);
+          restart(win, api);
         },
       });
       const opened = db;
@@ -375,7 +376,7 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
           connectivity,
           // 次の回までに取り直す。取り直せないときは、画面の読み書きが受けた 401 がサインインへ戻す
           onAuth: () => void api.refresh().catch(() => false),
-          onStale: () => restart(win),
+          onStale: () => restart(win, api),
         });
       },
     },

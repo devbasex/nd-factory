@@ -67,6 +67,25 @@ test("スマートフォンの幅では、上の帯の主操作を下の帯の�
   }
 });
 
+test("スマートフォンの幅では、下の帯の行き先の名前がどれも 1 行に収まり、横にはみ出さない", async ({ page }) => {
+  test.skip(widthOf(page) >= 640, "下の帯はスマートフォンの幅だけにある");
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 780 });
+    await page.goto(`${DUMMY}/`);
+    const names = page.locator(".nd-nav-item > span:nth-child(2)");
+    await expect(names).toHaveText(["オーガナイザー", "承認待ち", "スプリント", "設定"]);
+    const lines = await names.evaluateAll((all) =>
+      all.map((name) => {
+        const range = document.createRange();
+        range.selectNodeContents(name);
+        return range.getClientRects().length;
+      }),
+    );
+    expect(lines, `幅 ${width}px`).toEqual([1, 1, 1, 1]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `幅 ${width}px`).toBe(width);
+  }
+});
+
 // Tab で順に送り、フォーカスした要素が固定の帯の下に隠れていれば返す（WCAG 2.4.11）。帯の中の要素は除く
 async function hiddenFocus(page: Page): Promise<string[]> {
   const hidden: string[] = [];
