@@ -107,6 +107,7 @@ describe("ルーター", () => {
   const router = (path: string) =>
     createAppRouter(
       (r) => <p data-route={r.id}>{r.id}</p>,
+      null,
       (routes) => createMemoryRouter(routes, { initialEntries: [path] }),
     );
 
@@ -120,6 +121,26 @@ describe("ルーター", () => {
     await act(async () => root.render(<RouterProvider router={target} />));
     expect(host2.querySelector("[data-route]")?.getAttribute("data-route")).toBe(id);
     act(() => root.unmount());
+  });
+
+  it("枠まで描けなければ、React Router の既定の英語の文でなく、渡した表示を出す（#584）", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const Broken = (): never => {
+      throw new TypeError("e.filter is not a function");
+    };
+    const target = createAppRouter(
+      () => <Broken />,
+      <p data-failed="" />,
+      (routes) => createMemoryRouter(routes, { initialEntries: ["/approvals"] }),
+    );
+    const host = document.createElement("div");
+    const { createRoot } = await import("react-dom/client");
+    const root = createRoot(host);
+    await act(async () => root.render(<RouterProvider router={target} />));
+    expect(host.querySelector("[data-failed]")).not.toBeNull();
+    expect(host.textContent).not.toContain("Unexpected Application Error");
+    act(() => root.unmount());
+    quiet.mockRestore();
   });
 
   it("表に無い path は、履歴を置き換えて / へ移る", async () => {

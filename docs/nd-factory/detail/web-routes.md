@@ -12,7 +12,7 @@ covers:
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | 画面マップ | `routes/route-table.ts` | ルートの URL・群・オフラインで読めるか・ナビゲーションの行き先。ほかの所に URL を書かない |
-| ルーター | `routes/router.tsx` | 表の行からルートを作る |
+| ルーター | `routes/router.tsx` | 表の行からルートを作り、[枠まで描けないときの表示](web-foundation.md#描くときの失敗)を付ける |
 | 操作の対応 | `routes/route-operations.generated.ts` | 下の「画面一覧」から生成した、ルートごとの操作の名前 |
 | 生成 | `scripts/build-route-operations.ts` | 見出し「画面一覧」の直後の最初の表を読む。表が無い・ルートが欠けるときは、何も書かずに落ちる |
 

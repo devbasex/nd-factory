@@ -1,6 +1,6 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
-import { useCallback, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { generatePath, Link, useLocation } from "react-router";
 import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
@@ -9,6 +9,7 @@ import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { DetailList } from "../ui/detail-list.tsx";
+import { ErrorNotice } from "../ui/error-notice.tsx";
 import { MoneyText } from "../ui/money-text.tsx";
 import { PendingBadge } from "../ui/pending-badge.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
@@ -16,6 +17,7 @@ import { TimeText } from "../ui/time-text.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { minorDigitsOf } from "./shared/currency.ts";
 import { type PendingEntry, projectNameOf, ReasonField, usePendingEntry, Waiting, withdrawEntry } from "./shared/decision.tsx";
+import { ErrorBoundary } from "./shared/error-boundary.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead, valueOf } from "./shared/read.ts";
 import { readStateBody } from "./shared/read-state.tsx";
@@ -207,6 +209,26 @@ function useCancel(client: RouteClient<"R5">, io: ScreenIo, sprintId: string, pr
   };
 }
 
+// 1 つの欄の描く失敗を、その欄に留める。値が新しくなるか、「もう一度」で読み直すと描き直す
+function Part({ values, reload, children }: { values: readonly unknown[]; reload: () => void; children: ReactNode }) {
+  return (
+    <ErrorBoundary
+      resetKeys={values}
+      fallback={(reset) => (
+        <ErrorNotice
+          code="unavailable"
+          onRetry={() => {
+            reset();
+            reload();
+          }}
+        />
+      )}
+    >
+      {children}
+    </ErrorBoundary>
+  );
+}
+
 function CancelSection({ sprint, lanes, cancel, online }: { sprint: Sprint; lanes: readonly Lane[]; cancel: Cancel; online: boolean }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -276,7 +298,19 @@ function CancelSection({ sprint, lanes, cancel, online }: { sprint: Sprint; lane
   );
 }
 
-function Heading({ sprint, projectName, cost }: { sprint: Sprint; projectName: string; cost: { currency: string; amount: number }[] | null }) {
+function Cost({ records }: { records: readonly UsageRecord[] | null }) {
+  const { t } = useI18n();
+  if (records === null) return <span data-cost-unread="">{t("screens.sprintDetail.items.costUnread")}</span>;
+  const cost = costOf(records);
+  if (cost.length === 0) return t("screens.sprintDetail.items.noCost");
+  return cost.map((c) => (
+    <span key={c.currency}>
+      <MoneyText amount={c.amount} currency={c.currency} />{" "}
+    </span>
+  ));
+}
+
+function Heading({ sprint, projectName, cost }: { sprint: Sprint; projectName: string; cost: ReactNode }) {
   const { t } = useI18n();
   const badge = SPRINT_STATES[sprint.state];
   return (
@@ -300,18 +334,7 @@ function Heading({ sprint, projectName, cost }: { sprint: Sprint; projectName: s
           ...(sprint.inference === null ? [] : [{ name: t("screens.sprintDetail.items.inference"), value: t(INFERENCE_KEYS[sprint.inference]) }]),
           {
             name: t("screens.sprintDetail.items.cost"),
-            value:
-              cost === null ? (
-                <span data-cost-unread="">{t("screens.sprintDetail.items.costUnread")}</span>
-              ) : cost.length === 0 ? (
-                t("screens.sprintDetail.items.noCost")
-              ) : (
-                cost.map((c) => (
-                  <span key={c.currency}>
-                    <MoneyText amount={c.amount} currency={c.currency} />{" "}
-                  </span>
-                ))
-              ),
+            value: cost,
           },
         ]}
       />
@@ -335,8 +358,9 @@ function waitingOf(approvals: readonly ApprovalRow[], sprintId: string): Waiting
     .sort((a, b) => since(a.since) - since(b.since));
 }
 
-function WaitingSection({ items, unread, now }: { items: WaitingItem[] | null; unread: boolean; now: number }) {
+function WaitingSection({ approvals, sprintId, unread, now }: { approvals: readonly ApprovalRow[] | null; sprintId: string; unread: boolean; now: number }) {
   const { t } = useI18n();
+  const items = approvals === null ? null : waitingOf(approvals, sprintId);
   return (
     <section aria-label={t("screens.approvals.items.waiting")} data-section="waiting">
       <h2>{t("screens.approvals.items.waiting")}</h2>
@@ -586,9 +610,8 @@ export function SprintDetailScreen({ client, io, frame, params }: RouteScreenPro
 
   const detail = read.kind === "rows" || read.kind === "offline" ? read.value : null;
   const sprint = detail?.sprint ?? null;
-  const waitingValue = valueOf(waitingRead);
-  const waiting = waitingValue === null ? null : waitingOf(waitingValue, sprintId);
-  const usage = usageRead.kind === "rows" || usageRead.kind === "empty" ? costOf(usageRead.value) : null;
+  const waiting = valueOf(waitingRead);
+  const usage = usageRead.kind === "rows" || usageRead.kind === "empty" ? usageRead.value : null;
 
   const shown = detail === null || sprint === null ? null : { detail, sprint };
   const body = readStateBody(read, shown, ({ detail, sprint }) => (
@@ -598,12 +621,32 @@ export function SprintDetailScreen({ client, io, frame, params }: RouteScreenPro
           {t("screens.sprintDetail.states.started")}
         </p>
       ) : null}
-      <Heading sprint={sprint} projectName={projectNameOf(frame, projectId)} cost={usage} />
-      <StopReason sprint={sprint} lanes={detail.lanes} />
-      <CancelSection sprint={sprint} lanes={detail.lanes} cancel={cancel} online={io.online()} />
-      <WaitingSection items={waiting} unread={waitingRead.kind === "error" || waitingRead.kind === "notFound"} now={io.clock.epochMs()} />
-      <LanesSection lanes={detail.lanes} resume={resume} online={io.online()} />
-      <EventsSection events={detail.events} lanes={detail.lanes} loadMore={read.loadMore} />
+      <Part values={[sprint]} reload={read.reload}>
+        <Heading
+          sprint={sprint}
+          projectName={projectNameOf(frame, projectId)}
+          cost={
+            <Part values={[usage]} reload={usageRead.reload}>
+              <Cost records={usage} />
+            </Part>
+          }
+        />
+      </Part>
+      <Part values={[sprint, detail.lanes]} reload={read.reload}>
+        <StopReason sprint={sprint} lanes={detail.lanes} />
+      </Part>
+      <Part values={[sprint, detail.lanes]} reload={read.reload}>
+        <CancelSection sprint={sprint} lanes={detail.lanes} cancel={cancel} online={io.online()} />
+      </Part>
+      <Part values={[waiting]} reload={waitingRead.reload}>
+        <WaitingSection approvals={waiting} sprintId={sprintId} unread={waitingRead.kind === "error" || waitingRead.kind === "notFound"} now={io.clock.epochMs()} />
+      </Part>
+      <Part values={[detail.lanes]} reload={read.reload}>
+        <LanesSection lanes={detail.lanes} resume={resume} online={io.online()} />
+      </Part>
+      <Part values={[detail.events, detail.lanes]} reload={read.reload}>
+        <EventsSection events={detail.events} lanes={detail.lanes} loadMore={read.loadMore} />
+      </Part>
     </div>
   ));
   return (
