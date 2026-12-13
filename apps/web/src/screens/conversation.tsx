@@ -10,6 +10,7 @@ import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { DocumentBody } from "../ui/document-body.tsx";
+import { useDraft } from "../ui/draft.ts";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { SelectField } from "../ui/select-field.tsx";
@@ -204,6 +205,7 @@ function Composer({ onSend }: ComposerProps) {
   const [body, setBody] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
   const [note, setNote] = useState<MessageKey | null>(null);
+  useDraft(body);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const values = { kind, body };
@@ -261,6 +263,7 @@ function Composer({ onSend }: ComposerProps) {
 function WithdrawDialog({ onConfirm, onClose }: { onConfirm: (reason: string | undefined) => void; onClose: () => void }) {
   const { t } = useI18n();
   const [reason, setReason] = useState("");
+  useDraft(reason);
   const [errors, setErrors] = useState<FieldErrors>({});
   const confirm = () => {
     const value = reason === "" ? undefined : reason;

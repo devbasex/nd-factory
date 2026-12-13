@@ -26,7 +26,10 @@ async function load(network: (path: string) => Response | Error) {
     },
   );
   const fetched: string[] = [];
+  const calls: string[] = [];
   vi.stubGlobal("self", {
+    skipWaiting: async () => void calls.push("skipWaiting"),
+    clients: { claim: async () => void calls.push("claim") },
     location: new URL(ORIGIN),
     addEventListener: (type: string, handler: Handler) => handlers.set(type, handler),
     fetch: async (input: string | Request) => {
@@ -54,7 +57,7 @@ async function load(network: (path: string) => Response | Error) {
   };
   const config = async (name: string) =>
     ((await fake.stores.get(name)?.get("/config.json")?.clone().json()) as { client_id: string } | undefined)?.client_id;
-  return { ...fake, handlers, fetched, lifecycle, request, config };
+  return { ...fake, handlers, fetched, calls, lifecycle, request, config };
 }
 
 const offline = () => new TypeError("offline");
@@ -108,6 +111,19 @@ describe("Service Worker", () => {
     await sw.lifecycle("activate");
     expect([...sw.stores.keys()].sort()).toEqual(["nd-shell-v2", "other-app"]);
     expect(await sw.config("nd-shell-v2")).toBe("running");
+  });
+
+  it("画面が切り替えを頼んだときだけ、待たずに有効になって、どのタブも受け持つ", async () => {
+    const quiet = await load(online("first"));
+    await quiet.lifecycle("install");
+    await quiet.lifecycle("activate");
+    expect(quiet.calls).toEqual([]);
+
+    const sw = await load(online("first"));
+    await sw.lifecycle("install");
+    await sw.lifecycle("message", { data: { type: "activate" }, ports: [] });
+    await sw.lifecycle("activate");
+    expect(sw.calls).toEqual(["skipWaiting", "claim"]);
   });
 
   it("ページの値を保存してから応答する", async () => {

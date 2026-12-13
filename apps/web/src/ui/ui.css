@@ -163,6 +163,16 @@ textarea {
   background: var(--color-tone-stopped-bg);
   color: var(--color-tone-stopped-text);
 }
+/* 会話の末尾まで送っていても見えるように、上端に留める。フォーカスした要素は帯の下に隠さない */
+.nd-update {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  align-items: center;
+}
+:root:has(.nd-update) {
+  scroll-padding-block-start: calc(var(--size-target-min) * 2 + var(--space-8));
+}
 .nd-spinner {
   display: inline-block;
   inline-size: var(--space-6);

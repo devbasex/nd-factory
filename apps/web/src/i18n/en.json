@@ -130,6 +130,11 @@
     "offlineNotCached": "Available when you are online",
     "offlineNotCachedNext": "Go to organizers"
   },
+  "update": {
+    "waiting": "A new version is available",
+    "apply": "Switch to the new version",
+    "writing": "Not switched because you have unsent text. In every tab, send it, clear it, or leave that screen, then try again"
+  },
   "offline": {
     "banner": "You are offline",
     "lastReceived": "Last received {{time}}",

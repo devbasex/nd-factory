@@ -130,6 +130,11 @@
     "offlineNotCached": "つながると読めます",
     "offlineNotCachedNext": "オーガナイザーの一覧へ移る"
   },
+  "update": {
+    "waiting": "新しい版があります",
+    "apply": "新しい版に切り替える",
+    "writing": "書きかけの文があるので切り替えていません。どのタブの文も、送るか消すか、その画面を離れてから、もう一度押してください"
+  },
   "offline": {
     "banner": "つながっていません",
     "lastReceived": "最後に受け取った時刻 {{time}}",

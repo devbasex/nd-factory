@@ -30,6 +30,8 @@ import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { OfflineBanner } from "../ui/offline-banner.tsx";
+import { UpdateNotice } from "../ui/update-notice.tsx";
+import type { AppUpdate } from "../sw/update.ts";
 import { type ApiSource, type BootState, SELF_OFFLINE } from "./boot.ts";
 import type { DEVICE_PARTS } from "./device.ts";
 import { type DeviceView, EMPTY_DEVICE } from "./device-view.ts";
@@ -84,6 +86,8 @@ export type AppDeps = {
   signedOut?: { watch: (onSignedOut: () => void) => () => void };
   // 自分の設定の言語を端末に残す口（条件 81）。無ければ（ダミー）残さない
   saveLocale?: (locale: Locale) => void;
+  // 新しい版の知らせと切り替え。本番の配信でだけ渡す
+  appUpdate?: AppUpdate;
 };
 
 type ReadyState = Extract<BootState, { kind: "ready" }>;
@@ -704,6 +708,7 @@ export function App({ deps, state }: { deps: AppDeps; state: BootState }) {
   return (
     <I18nContext value={i18n}>
       <SettingsContext value={apply}>
+        {deps.appUpdate === undefined ? null : <UpdateNotice update={deps.appUpdate} />}
         <Content deps={deps} state={state} />
       </SettingsContext>
     </I18nContext>

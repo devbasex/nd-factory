@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readTolerant } from "./tolerant.ts";
 
 // 理由のコードの共通の集まり。操作ごとのコードは操作の定義の reasons に足す（docs/nd-factory/detail/contracts.md の「エラーの形」）
 
@@ -61,10 +62,10 @@ export type RequestReasonCode = (typeof REQUEST_REASONS)[number]["code"];
 
 const REQUEST_REASON_STATUS = new Map<string, ReasonStatus>(REQUEST_REASONS.map((r) => [r.code, r.status]));
 
-// 本文の理由が正本に登録した状態と合い、本文の status が HTTP の状態と同じとき、その本文を返す。合わなければ null
+// 本文の理由が正本に登録した状態と合い、本文の status が HTTP の状態と同じとき、その本文を返す。合わなければ null。知らない項目は落として読む
 // （中継が返した 502 の本文などは API が返した正規の失敗とみなさない）
 export function requestProblemOf(httpStatus: number, body: unknown): z.infer<typeof problemBody> | null {
-  const parsed = problemBody.safeParse(body);
+  const parsed = readTolerant(problemBody, body);
   if (!parsed.success) return null;
   const { status, reason } = parsed.data;
   return status === httpStatus && REQUEST_REASON_STATUS.get(reason) === status ? parsed.data : null;
