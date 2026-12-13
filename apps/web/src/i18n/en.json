@@ -194,14 +194,17 @@
       "organizer_limit": "The limit of running organizers is reached",
       "start_failed": "Could not start",
       "machine_offline": "The local machine is offline",
-      "already_delivered": "It was already delivered to the organizer, so it cannot be withdrawn",
+      "already_delivered": "It was already delivered, so it cannot be withdrawn",
       "organizer_owner_only": "Only the person who started this organizer can do this",
       "project_transfer_in_progress": "The project is being transferred",
       "credential_rotation_in_progress": "Credentials are being rotated",
       "monthly_cap_reached": "The monthly spending cap is reached",
       "place_not_allowed": "This place to run is not allowed on the current plan",
       "inference_not_allowed": "This inference option is not available",
-      "currency_mismatch": "The spend and the cap are in different currencies"
+      "currency_mismatch": "The spend and the cap are in different currencies",
+      "local_readonly": "Lane sessions are read-only",
+      "question_closed": "This question was already answered in the terminal or has closed",
+      "input_closed": "This answer could not be delivered or was already withdrawn"
     }
   },
   "held": {
@@ -1382,6 +1385,22 @@
         "tooLong": "The machine name is too long",
         "invalid": "Enter the machine name again"
       }
+    },
+    "local_inputs_create": {
+      "question_id": {
+        "label": "Question",
+        "required": "Choose a question",
+        "invalid": "This question cannot be answered"
+      },
+      "answers": {
+        "label": "Answer",
+        "required": "Answer every question",
+        "tooShort": "Answer every question",
+        "tooLong": "The answer is too long",
+        "tooMany": "There are too many answers",
+        "tooFew": "Answer every question",
+        "invalid": "Rewrite the answer"
+      }
     }
   },
   "write": {
@@ -1440,6 +1459,18 @@
       "question": "Question",
       "questionWaiting": "Waiting for an answer",
       "questionAnswered": "Answered"
+    },
+    "answer": {
+      "text": "Write another answer",
+      "send": "Send answer",
+      "withdraw": "Withdraw",
+      "pending": "Not delivered yet",
+      "claimed": "Delivering to your machine",
+      "delivered": "Your local Claude Code received it",
+      "failed": "Not delivered. The question was answered in the terminal first or has closed",
+      "sent": "Answer sent",
+      "withdrawn": "Answer withdrawn",
+      "actionFailed": "Could not send"
     },
     "session": {
       "flow": "Local conversation",

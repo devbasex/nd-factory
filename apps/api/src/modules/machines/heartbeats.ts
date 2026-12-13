@@ -116,7 +116,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   if (outcome === "invalid") return { kind: "invalid" };
 
   const ownerName = first ? await ownerNameOf(deps, auth) : null;
-  const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
+  const [interval, hasInputs] = await Promise.all([local.intervalFor(deps.db, auth.userId, nowMs), local.hasInputs(deps.db, auth.machineId, nowMs)]);
   return {
     kind: "ok",
     body: {
@@ -124,6 +124,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       token,
       ...(deps.socketUrl === null ? {} : { socket_url: deps.socketUrl }),
       ...(first && ownerName !== null ? { owner_name: ownerName } : {}),
+      ...(hasInputs ? { has_inputs: true } : {}),
     },
   };
 }

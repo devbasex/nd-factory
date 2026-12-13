@@ -17,5 +17,5 @@ export const ROUTE_OPERATIONS = {
   R14: ["users.get", "users.update", "login_links.create", "logins.create", "logins.delete", "notification_targets.list", "notification_targets.authorize", "notification_targets.create", "notification_targets.test", "notification_targets.delete", "delegations.list", "delegations.create", "delegations.revoke", "sessions.delete", "machines.list", "machines.create", "machines.delete", "machine_downloads.list", "local_sessions.list"],
   R15: ["organizers.get", "organizer_messages.list", "organizer_messages.create", "organizer_messages.withdraw", "organizers.close", "organizers.resume", "notices.mark_read"],
   R16: ["organizers.list", "approvals.list", "questions.list", "sprints.list", "waiting_counts.get", "notices.list", "notices.mark_read"],
-  R17: ["machines.list", "local_sessions.list", "local_messages.list"],
+  R17: ["machines.list", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw"],
 } as const;

@@ -10,14 +10,18 @@ import {
   gapReason,
   keyStorage,
   localRole,
+  OPEN_QUESTIONS_MAX,
   PLACES_MAX,
   placeContainerId,
   placeState,
+  questionAnswers,
+  questionId,
   runEntry,
   RUNS_MAX,
   wrapperId,
 } from "../rows/local.ts";
 import { sha256Hex } from "../rows/common.ts";
+import { idOf } from "../ids.ts";
 import { utcDateTime } from "../values.ts";
 import { ownedBy } from "./marks.ts";
 
@@ -27,11 +31,14 @@ import { ownedBy } from "./marks.ts";
 // （docs/nd-factory/detail/machines.md の「会話ログの照合」）
 const { self } = ownedBy("#7");
 const { self: selfLocal } = ownedBy("#399");
+const { self: selfInput } = ownedBy("#400");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
   self("machine", "machine.lane_claims.create", "write"),
   selfLocal("machine", "machine.local_messages.create", "write"),
+  selfInput("machine", "machine.local_inputs.list", "write"),
+  selfInput("machine", "machine.local_input_results.create", "write"),
 ] as const;
 
 // ---- 版と量の上限 ----
@@ -187,7 +194,7 @@ export const chunkResult = z.discriminatedUnion("result", [
 
 export const chunkResponse = z.strictObject({
   results: z.array(chunkResult).max(BATCH_MAX_CHUNKS),
-  // 画面から手元のオーガナイザーへ送る入力。後の課題 #400 が中身を入れる。この課題では常に空の配列
+  // 常に空の配列。画面からの入力は machine.local_inputs.list で渡す（前の版の nd ランタイムがこの形を確かめるので、項目は残す）
   inputs: z.array(z.never()),
   request_interval_seconds: requestIntervalSeconds,
 });
@@ -204,6 +211,8 @@ export const heartbeatSession = z.strictObject({
   role: localRole,
   started_at: utcDateTime,
   ndf_version: z.string().min(1).max(32).optional(),
+  // 今開いている問いの ID。無ければ省く（サーバーは空として書く）
+  open_questions: z.array(questionId).max(OPEN_QUESTIONS_MAX).optional(),
 });
 
 export type HeartbeatSession = z.infer<typeof heartbeatSession>;
@@ -251,11 +260,41 @@ export const heartbeatResponse = z.object({
   socket_url: z.string().min(1).optional(),
   // 差し替えた token（送った未使用の値。登録の token と同じ形）。ハートビートの 2xx にだけ載せる。nd ランタイムは次の要求から使う
   token: z.string().min(1).optional(),
+  // 渡していないか結果を受けていない手元の入力がある。nd ランタイムは machine.local_inputs.list を呼ぶ
+  has_inputs: z.literal(true).optional(),
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
 
-// WebSocket の通知。#400 が input を足す
-export const socketMessage = z.strictObject({ type: z.literal("wake") });
+// ---- 手元の入力（画面からの、問いへの答え。#400） ----
+
+// 1 回に渡す入力と、1 回に受ける結果の数の上限
+export const INPUT_BATCH_MAX = 16;
+
+export const inputsRequest = z.strictObject({});
+
+// 渡す前（pending）と、渡し始めて結果を受けていない（claimed）入力を、古い順に返す
+export const machineInput = z.strictObject({
+  input_id: idOf("inp"),
+  container_id: containerId,
+  session_id: wrapperId,
+  question_id: questionId,
+  answers: questionAnswers,
+  state: z.enum(["pending", "claimed"]),
+});
+export type MachineInput = z.infer<typeof machineInput>;
+
+export const inputsResponse = z.strictObject({ inputs: z.array(machineInput).max(INPUT_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
+
+// claimed は手元へ渡す直前に記す（記した後は取り下げられない）。failed は、渡す時点で問いが閉じていた
+export const inputResult = z.strictObject({ input_id: idOf("inp"), state: z.enum(["claimed", "delivered", "failed"]) });
+export type InputResult = z.infer<typeof inputResult>;
+export const inputResultsRequest = z.strictObject({ results: z.array(inputResult).min(1).max(INPUT_BATCH_MAX) });
+
+// 結果ごとの扱い。closed は今の状態と合わない（取り下げた・期限で消えた）もので、nd ランタイムはその入力を渡さずに捨てる
+export const inputResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(INPUT_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
+
+// WebSocket の通知。input は渡す前の入力があること、wake は見ている人が来たことだけを知らせる
+export const socketMessage = z.strictObject({ type: z.enum(["wake", "input"]) });
 export type SocketMessage = z.infer<typeof socketMessage>;
 
 // ---- 収集コンテナとのやりとり（nd ランタイムと収集コンテナの間の形。サービスへは送らない） ----
@@ -276,6 +315,14 @@ export const collectRequest = z.discriminatedUnion("op", [
     max_bytes: z.int().min(1).max(BATCH_BODY_LIMIT),
     // この時刻（ミリ秒）から後に書かれた会話ログの一覧も返させる（一時停止の記録を送らない範囲へ変換する回だけ）
     changed_since: z.int().min(0).optional(),
+  }),
+  // 開発コンテナの問いへ答えを置く。answer が null なら、確定した答えの後片付けをする
+  z.strictObject({
+    op: z.literal("answer"),
+    container_id: placeContainerId,
+    session_id: wrapperId,
+    question_id: questionId,
+    answer: z.strictObject({ input_id: idOf("inp"), answers: questionAnswers }).nullable(),
   }),
   z.strictObject({ op: z.literal("sweep"), docker_ids: z.array(z.string().min(1)), now: z.int().min(0) }),
 ]);
@@ -298,6 +345,16 @@ const collectStatus = z.union([
   z.strictObject({ container_id: containerId, session_id: wrapperId, status: z.record(z.string(), z.unknown()) }),
   skipped.extend({ container_id: containerId, session_id: wrapperId }),
 ]);
+
+// 共有ディレクトリにある問い 1 つの状態。answer は置いてある答えの入力の ID、result は確定した答えの入力の ID と、その答えが通ったか
+export const questionState = z.strictObject({
+  session_id: wrapperId,
+  question_id: questionId,
+  open: z.boolean(),
+  answer: idOf("inp").nullable(),
+  result: z.strictObject({ input_id: idOf("inp"), delivered: z.boolean() }).nullable(),
+});
+export type QuestionState = z.infer<typeof questionState>;
 
 const collectRead = z.strictObject({
   path: z.string().min(1),
@@ -336,7 +393,9 @@ export const collectResponse = z.discriminatedUnion("op", [
     reads: z.array(collectRead),
     // changed_since から後に書かれた会話ログ（本文は読まない）。一覧を作れなかったコンテナは載せない
     changed_logs: z.array(z.strictObject({ container_id: containerId, logs: z.array(changedLog) })).optional(),
+    questions: z.array(questionState.extend({ container_id: containerId })).optional(),
   }),
+  z.strictObject({ op: z.literal("answer") }),
   // 消したコンテナの ID の並び
   z.strictObject({ op: z.literal("sweep"), removed: z.array(containerId) }),
 ]);

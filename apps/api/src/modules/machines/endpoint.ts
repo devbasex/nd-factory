@@ -21,7 +21,9 @@ const REQUEST_NONCE_HEADER = "ND-Request-Nonce";
 // 受け付ける操作の名前（レーンの割り当ては #7 が足す）。経路は形の正本の経路の登録から引く（I14）
 const HEARTBEAT_OPERATION = "machine.heartbeats.create";
 const CHUNK_OPERATION = "machine.local_messages.create";
-const SUPPORTED_OPERATIONS: ReadonlySet<string> = new Set([HEARTBEAT_OPERATION, CHUNK_OPERATION]);
+const INPUTS_OPERATION = "machine.local_inputs.list";
+const INPUT_RESULTS_OPERATION = "machine.local_input_results.create";
+const SUPPORTED_OPERATIONS: ReadonlySet<string> = new Set([HEARTBEAT_OPERATION, CHUNK_OPERATION, INPUTS_OPERATION, INPUT_RESULTS_OPERATION]);
 
 // ヘッダの値（名前の大文字小文字を区別しない）。無ければ null。WebSocket の $connect の関数も使う
 export function header(event: { readonly headers?: Readonly<Record<string, string | undefined>> }, name: string): string | null {
@@ -104,6 +106,7 @@ async function handle(event: HttpEvent, deps: MachineEndpointDeps, local: LocalM
 
   const audit = machineAuditItem(deps, { userId: auth.userId, machineId: auth.machineId, requestId, operation, status: 200, reasons: [], outcome: "ok" });
   if (operation === CHUNK_OPERATION) return chunksCreate(auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
+  if (operation === INPUTS_OPERATION || operation === INPUT_RESULTS_OPERATION) return inputsExchange(operation, auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
   const result = await heartbeatsCreate(auth, json, deps, local, { runtimeVersion: version.version, rate: rate.patch, audit, log });
   if (result.kind === "invalid") return problem(400, "body_invalid");
   if (result.kind === "ok") {
@@ -132,6 +135,28 @@ async function chunksCreate(auth: MachineAuthOk, json: unknown, deps: MachineEnd
   if (outcome === "conflict") return conflictResponse(deps, auth);
   const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
   return reply(200, { results: result.results, inputs: [], request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
+}
+
+// 手元の入力の受け渡し。一覧は渡す入力を返し、結果は入力の状態の書き込みをマシンの行の照合の書き込みと 1 回のトランザクションで確定させる
+async function inputsExchange(operation: string, auth: MachineAuthOk, json: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, context: { rate: RatePatch; audit: TransactItem; log: Logger; nowMs: number }): Promise<HttpResponse> {
+  const { nowMs, log } = context;
+  let body: Record<string, unknown>;
+  let writes: readonly TransactItem[] = [];
+  if (operation === INPUTS_OPERATION) {
+    const inputs = await local.inputsList(deps.db, auth.machineId, json, nowMs);
+    if (inputs === null) return problem(400, "body_invalid");
+    body = { inputs };
+  } else {
+    const recorded = await local.inputResultsCreate(deps.db, auth.machineId, json, nowMs);
+    if (recorded === null) return problem(400, "body_invalid");
+    body = { results: recorded.results };
+    writes = recorded.writes;
+  }
+  const outcome = await commitMachineRequest(deps.db, auth.row, auth.accept, { nowMs, expectState: "online", set: context.rate, rotation: "promote", advanceNonce: true }, [...writes, context.audit], log);
+  if (outcome === "invalid") return problem(400, "body_invalid");
+  if (outcome === "conflict") return conflictResponse(deps, auth);
+  const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
+  return reply(200, { ...body, request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
 }
 
 // 書き込みの条件に外れた。行を読み直し、登録解除か止めた状態なら判定表の 2 の行の 401、そうでなければ 409 token_conflict

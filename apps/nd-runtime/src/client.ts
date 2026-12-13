@@ -31,7 +31,7 @@ export const SEND_WINDOW_MS = 600_000;
 const NONCE_RETRY_LIMIT = 3;
 const PROOF_RETRY_LIMIT = 3;
 
-export type MachineRoute = "heartbeats/create" | "local_messages/create";
+export type MachineRoute = "heartbeats/create" | "local_messages/create" | "local_inputs/list" | "local_input_results/create";
 
 export type ClientContext = {
   /** 状態ディレクトリ */

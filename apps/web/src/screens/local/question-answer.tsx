@@ -1,0 +1,125 @@
+import { isQuestionOf, localQuestionDigest, type LocalQuestion } from "@nd-factory/contracts/local-question";
+import { createContext, type ReactNode, useContext, useId, useMemo, useState } from "react";
+import type { ListRow } from "../../app/operations.ts";
+import { useI18n } from "../../i18n/context.ts";
+import { Button } from "../../ui/button.tsx";
+import { StatusBadge } from "../../ui/status-badge.tsx";
+import { TextField } from "../../ui/text-field.tsx";
+import { checkFields, type FieldErrors, fieldErrorsOf } from "../shared/form.ts";
+
+// 手元の会話の問いのカードから答える欄（#400）。答えられるのは、手元で今開いている問いだけ。
+// 手元の端末で先に答えた問いは、次の読み直しで開いている問いから外れ、欄が消える
+
+export type LocalInput = ListRow<"local_inputs.list">;
+
+/** 会話の画面が渡す、今開いている問いと、送った答えと、書き込みの入口 */
+export type QuestionAnswers = {
+  openQuestions: readonly string[];
+  inputs: readonly LocalInput[];
+  online: boolean;
+  busy: boolean;
+  send(questionId: string, answers: readonly string[]): void;
+  withdraw(inputId: string): void;
+};
+
+// 会話の画面の外（読むだけの所）では、答える欄を出さない
+export const QuestionAnswersContext = createContext<QuestionAnswers | null>(null);
+
+type Draft = { picks: readonly string[]; text: string };
+const EMPTY: Draft = { picks: [], text: "" };
+// 複数選択の答えは、選択肢の並びの順にコンマでつなぐ（Claude Code の答えの形）
+const answerOf = (question: LocalQuestion, draft: Draft): string =>
+  [...question.options.filter((label) => draft.picks.includes(label)), draft.text.trim()].filter((part) => part !== "").join(", ");
+
+const STATES = {
+  pending: { tone: "pending", labelKey: "local.answer.pending" },
+  claimed: { tone: "running", labelKey: "local.answer.claimed" },
+  delivered: { tone: "done", labelKey: "local.answer.delivered" },
+  failed: { tone: "failed", labelKey: "local.answer.failed" },
+} as const;
+
+/** 答える欄を出せる間は、読むだけの並び（children）の代わりに答える欄を出す。送った答えがあれば、その状態を添える */
+export function QuestionAnswer({ questions, children }: { questions: readonly LocalQuestion[]; children: ReactNode }) {
+  const { t } = useI18n();
+  const answers = useContext(QuestionAnswersContext);
+  const digest = useMemo(() => localQuestionDigest(questions), [questions]);
+  if (answers === null || questions.length === 0) return children;
+  const open = answers.openQuestions.find((id) => isQuestionOf(id, digest));
+  const last = answers.inputs.filter((i) => (open === undefined ? isQuestionOf(i.question_id, digest) : i.question_id === open)).at(-1);
+  const state = last === undefined || last.state === "withdrawn" ? null : STATES[last.state];
+  const answerable = open !== undefined && (state === null || last?.state === "failed");
+  return (
+    <div data-part="answer">
+      {answerable ? null : children}
+      {last === undefined || state === null ? null : (
+        <>
+          <p>
+            <StatusBadge {...state} />
+          </p>
+          <p className="nd-plain">{last.answers.join("\n")}</p>
+          {last.state === "pending" ? (
+            <p>
+              <Button needsConnection={!answers.online} disabled={answers.busy} onClick={() => answers.withdraw(last.input_id)}>
+                {t("local.answer.withdraw")}
+              </Button>
+            </p>
+          ) : null}
+        </>
+      )}
+      {answerable ? <AnswerForm key={open} questions={questions} questionId={open} answers={answers} /> : null}
+    </div>
+  );
+}
+
+function AnswerForm({ questions, questionId, answers }: { questions: readonly LocalQuestion[]; questionId: string; answers: QuestionAnswers }) {
+  const { t } = useI18n();
+  const name = useId();
+  const [drafts, setDrafts] = useState<readonly Draft[]>(() => questions.map(() => EMPTY));
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const change = (index: number, next: Draft) => setDrafts(drafts.map((draft, i) => (i === index ? next : draft)));
+  const submit = () => {
+    const values = { question_id: questionId, answers: questions.map((q, i) => answerOf(q, drafts[i] ?? EMPTY)) };
+    const invalid = fieldErrorsOf(checkFields("local_inputs.create", values));
+    setErrors(invalid ?? {});
+    if (invalid === null) answers.send(questionId, values.answers);
+  };
+  const error = errors["answers"];
+  return (
+    <>
+      {questions.map((question, i) => {
+        const draft = drafts[i] ?? EMPTY;
+        return (
+          <fieldset key={i} className="nd-choices">
+            <legend>{question.question}</legend>
+            {question.options.map((label) => (
+              <label key={label} className="nd-choice">
+                <input
+                  type={question.multiSelect ? "checkbox" : "radio"}
+                  name={`${name}-${i}`}
+                  checked={draft.picks.includes(label)}
+                  onChange={(event) => {
+                    // 1 つだけ選ぶ問いでは、選んだ答えと書いた答えのどちらかだけを送る
+                    if (!question.multiSelect) change(i, { picks: [label], text: "" });
+                    else change(i, { ...draft, picks: event.target.checked ? [...draft.picks, label] : draft.picks.filter((pick) => pick !== label) });
+                  }}
+                />
+                <span>{label}</span>
+              </label>
+            ))}
+            <TextField label={t("local.answer.text")} value={draft.text} onChange={(text) => change(i, { picks: question.multiSelect || text === "" ? draft.picks : [], text })} />
+          </fieldset>
+        );
+      })}
+      {error === undefined ? null : (
+        <p className="nd-error" role="alert">
+          {t(error)}
+        </p>
+      )}
+      <p>
+        <Button variant="primary" needsConnection={!answers.online} disabled={answers.busy} onClick={submit}>
+          {t("local.answer.send")}
+        </Button>
+      </p>
+    </>
+  );
+}

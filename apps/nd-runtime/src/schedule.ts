@@ -8,12 +8,12 @@ const HEARTBEAT_MAX_DELAY_MS = 70_000;
 /** WebSocket が切れている間のリクエストの間隔の上限（ミリ秒） */
 export const DISCONNECTED_INTERVAL_MS = 15_000;
 
-type SendKind = "connect" | "heartbeat" | "chunk" | "wait";
+type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "wait";
 
 export type SendView = {
   /** 直前の要求（`$connect` を含む）を送った時刻 */
   lastRequestAtMs: number | null;
-  lastRequestKind: "connect" | "heartbeat" | "chunk" | null;
+  lastRequestKind: Exclude<SendKind, "wait"> | null;
   /** 直前のハートビートを送った時刻。まだ送っていなければ null */
   lastHeartbeatAtMs: number | null;
   /** 429 `request_limit` の待ちの終わり。すべての要求を止める */
@@ -31,8 +31,12 @@ export type SendView = {
   roundRemaining: boolean;
   /** `wake` を受けてから、まだ要求を送っていない */
   wakePending: boolean;
-  /** 2xx のハートビートでまだ知らせていないセッションファイルか、変わった `ndf run` の進み具合がある */
+  /** 2xx のハートビートでまだ知らせていないセッションファイルか、開いている問いの変化か、変わった `ndf run` の進み具合がある */
   unreported: boolean;
+  /** 画面からの入力があると知らされて、まだ受け取っていない */
+  inputsDue: boolean;
+  /** まだ返していない、入力の結果がある */
+  resultsDue: boolean;
   /** リクエストの間隔（ミリ秒。サーバーの値。WebSocket が切れていれば 15 秒との小さい方にして渡す） */
   intervalMs: number;
   /** 前の回の始まりの時刻。まだ回を始めていなければ null */
@@ -56,6 +60,9 @@ export function nextSend(s: SendView, nowMs: number): SendDecision {
 
   if (!s.wsConnected && s.wsRetryAtMs !== null && nowMs >= s.wsRetryAtMs) return go("connect");
   if (sinceHeartbeat >= HEARTBEAT_MAX_DELAY_MS) return go("heartbeat");
+  // 画面の人が待っているので、会話のチャンクより先に送る
+  if (s.resultsDue) return go("results");
+  if (s.inputsDue) return go("inputs");
   const storageBlocked = nowMs < s.chunksBlockedUntilMs;
   if (sinceHeartbeat >= HEARTBEAT_INTERVAL_MS && (!s.hasPending || storageBlocked)) return go("heartbeat");
   if (storageBlocked) return wait(Math.min(s.chunksBlockedUntilMs, nextHeartbeatAt));

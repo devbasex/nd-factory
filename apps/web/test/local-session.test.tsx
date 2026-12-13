@@ -7,7 +7,8 @@ import type { ApiReply } from "../src/offline/api-transport.ts";
 import { LocalSession } from "../src/screens/local/local-session.tsx";
 import type { WorkerLike } from "../src/transcript/use-transcript.ts";
 import { useTranscript, type UseTranscript } from "../src/transcript/use-transcript.ts";
-import { buttonNamed, click, render, unmountAll } from "./support/render.tsx";
+import { localQuestionDigest, localQuestionsOf } from "@nd-factory/contracts/local-question";
+import { buttonNamed, click, render, typeInto, unmountAll } from "./support/render.tsx";
 
 // R17 手元の会話（#399 の受け入れ条件 3・4）。チャンクを返す作り物のクライアントで、末尾から読み、2 秒ごとに足すことを確かめる
 
@@ -15,6 +16,7 @@ type Row = Record<string, unknown>;
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const encoder = new TextEncoder();
+const realTimeout = globalThis.setTimeout;
 
 const reply = (first: unknown): ApiReply => ({ kind: "response", status: 200, result: { ok: true, results: [first] as never }, retryAfter: null, date: null, owner: SESSION });
 
@@ -57,6 +59,7 @@ const sessionRow = (over: Row = {}): Row => ({
   last_chunk_at: "2026-01-02T00:00:00.000Z",
   status: null,
   status_received_at: null,
+  open_questions: [],
   ...over,
 });
 const machineRow = (over: Row = {}): Row => ({ machine_id: MACHINE, name: "acme-pc", state: "online", last_heartbeat_at: "2026-01-02T00:00:00.000Z", ...over });
@@ -69,10 +72,11 @@ type World = {
   machine: Row;
   status: number;
   calls: { name: string; item: Row }[];
+  inputs: Row[];
 };
 
 function worldOf(over: Partial<World> = {}): World {
-  return { main: [], agent: {}, session: sessionRow(), agents: [], machine: machineRow(), status: 200, calls: [], ...over };
+  return { main: [], agent: {}, session: sessionRow(), agents: [], machine: machineRow(), status: 200, calls: [], inputs: [], ...over };
 }
 
 // local_messages.list の向きとカーソルの読み方（サーバーと同じ。50 チャンクで切る）
@@ -106,6 +110,17 @@ function clientOf(world: World) {
           const agent = item["agent_id"];
           return reply(page(typeof agent === "string" ? (world.agent[agent] ?? []) : world.main, item));
         }
+        case "local_inputs.list":
+          return reply({ ok: true, items: world.inputs, next_cursor: null });
+        case "local_inputs.create": {
+          if (!((world.session?.["open_questions"] ?? []) as unknown[]).includes(item["question_id"])) return reply({ ok: false, status: 409, reason: "question_closed" });
+          const input_id = `inp_01935b4e-7c2a-7d10-8f3e-${String(world.inputs.length + 1).padStart(12, "0")}`;
+          world.inputs.push({ input_id, question_id: item["question_id"], answers: item["answers"], state: "pending", created_at: "2026-01-02T00:00:00.000Z" });
+          return reply({ ok: true, item: { input_id } });
+        }
+        case "local_inputs.withdraw":
+          world.inputs = world.inputs.map((input) => (input["input_id"] === item["input_id"] ? { ...input, state: "withdrawn" } : input));
+          return reply({ ok: true, item: { input_id: item["input_id"] } });
         default:
           throw new Error(`知らない操作: ${name}`);
       }
@@ -479,6 +494,115 @@ function Harness({ probe, sessionKey, createWorker }: { probe: Probe; sessionKey
 }
 
 const body = (line: string, seq: number, offset = 0) => ({ seq, fileId: "f-0", generation: 0, startOffset: offset, length: encoder.encode(`${line}\n`).length, body: encoder.encode(`${line}\n`), gapReason: null });
+
+describe("手元の問いに画面から答える（#400）", () => {
+  beforeEach(() => {
+    const locks = { request: async (name: string, _o: unknown, fn: (lock: unknown) => Promise<unknown>) => fn({ name }) };
+    Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
+    window.localStorage.clear();
+  });
+
+  const INPUT = {
+    questions: [
+      { question: "どちらにしますか", header: "案", multiSelect: false, options: [{ label: "案 A", description: "" }, { label: "案 B", description: "" }] },
+      { question: "対象は", header: "対象", multiSelect: true, options: [{ label: "API" }, { label: "画面" }, { label: "文書" }] },
+    ],
+  };
+  const QUESTION = `${localQuestionDigest(localQuestionsOf(INPUT))}-1767000000000`;
+  const asked = JSON.stringify({ type: "assistant", uuid: "a-1", timestamp: "2026-01-02T00:00:00.000Z", message: { id: "msg-1", role: "assistant", content: [{ type: "tool_use", id: "toolu_q", name: "AskUserQuestion", input: INPUT }] } });
+  const answeredLine = JSON.stringify({ type: "user", uuid: "u-2", timestamp: "2026-01-02T00:00:01.000Z", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_q", content: "案 B" }] } });
+  const asking = (over: Row = {}): World => worldOf({ main: chunks([asked], 1000), session: sessionRow({ open_questions: [QUESTION], ...over }) });
+  const option = (host: HTMLElement, label: string) => [...host.querySelectorAll(".nd-choice")].find((l) => l.textContent === label)?.querySelector("input");
+  const texts = (host: HTMLElement) => host.querySelectorAll('.nd-question-card .nd-field input');
+  // 送信中の記録のロックの名前は、時計と関係なく解ける要約値（crypto.subtle）で決まるので、本物の時間でも待つ
+  const press = async (host: HTMLElement, name: string) => {
+    click(buttonNamed(host, name));
+    for (let i = 0; i < 10; i += 1) {
+      await act(async () => {
+        await new Promise((resolve) => realTimeout(resolve, 2));
+      });
+      await advance(0);
+    }
+  };
+  // 端末の保留の件の置き場。前に送った件は残っていない
+  const records = { claim: async () => ({ kind: "created" }), update: async () => {}, remove: async () => {} };
+  const openWith = (world: World) => open(world, true, { ...deviceOf().device, records } as unknown as ScreenDevice);
+  const sent = (world: World) => world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item);
+
+  it("開いている問いのカードに選択肢と答える欄が出て、選んで送ると、問いの順の答えが手元へ渡す前として出る", async () => {
+    const world = asking();
+    const { host } = await openWith(world);
+    click(option(host, "案 A"));
+    click(option(host, "文書"));
+    click(option(host, "API"));
+    await press(host, "答えを送る");
+    expect(sent(world)).toMatchObject([{ machine_id: MACHINE, container_id: "host", session_id: "organizer-1", question_id: QUESTION, answers: ["案 A", "API, 文書"] }]);
+    expect(host.textContent).toContain("手元へ渡す前");
+    expect(buttonNamed(host, "答えを送る")).toBeUndefined();
+    world.inputs = world.inputs.map((input) => ({ ...input, state: "delivered" }));
+    await advance(2000);
+    expect(host.textContent).toContain("手元の Claude Code が受け取りました");
+  });
+
+  it("選択肢に無い答えを書ける。1 つだけ選ぶ問いでは、書くと選んだものが外れ、選ぶと書いた文が消える", async () => {
+    const world = asking();
+    const { host } = await openWith(world);
+    click(option(host, "案 A"));
+    typeInto(texts(host)[0], "別の案");
+    expect(option(host, "案 A")?.checked).toBe(false);
+    click(option(host, "案 B"));
+    expect((texts(host)[0] as HTMLInputElement).value).toBe("");
+    typeInto(texts(host)[0], "別の案");
+    click(option(host, "画面"));
+    typeInto(texts(host)[1], "設定");
+    await press(host, "答えを送る");
+    expect(sent(world).map((item) => item["answers"])).toEqual([["別の案", "画面, 設定"]]);
+  });
+
+  it("答えていない問いが残れば送らずに文言を出す", async () => {
+    const world = asking();
+    const { host } = await openWith(world);
+    click(option(host, "案 A"));
+    await press(host, "答えを送る");
+    expect(host.textContent).toContain("どの問いにも答えてください");
+    expect(sent(world)).toEqual([]);
+  });
+
+  it("渡す前の答えを取り下げると、もう一度答えられる", async () => {
+    const world = asking();
+    world.inputs = [{ input_id: "inp_01935b4e-7c2a-7d10-8f3e-000000000001", question_id: QUESTION, answers: ["案 A", "API"], state: "pending", created_at: "2026-01-02T00:00:00.000Z" }];
+    const { host } = await openWith(world);
+    await press(host, "取り下げる");
+    expect(world.calls.find((c) => c.name === "local_inputs.withdraw")?.item).toMatchObject({ machine_id: MACHINE, input_id: "inp_01935b4e-7c2a-7d10-8f3e-000000000001" });
+    expect(buttonNamed(host, "答えを送る")).toBeDefined();
+  });
+
+  it("手元の端末で先に答えると、答える欄が消える。押すのが間に合っても、閉じたことを言って受け付けない", async () => {
+    const world = asking();
+    const { host } = await openWith(world);
+    click(option(host, "案 A"));
+    click(option(host, "API"));
+    world.session = sessionRow({ open_questions: [] });
+    await press(host, "答えを送る");
+    expect(host.textContent).toContain("手元の端末で先に答えたか、閉じられています");
+    expect(world.inputs).toEqual([]);
+    await advance(2000);
+    expect(buttonNamed(host, "答えを送る")).toBeUndefined();
+    expect(option(host, "案 A")).toBeUndefined();
+    world.main.push(...chunks([answeredLine], 1001, world.main[0]!.length));
+    await advance(2000);
+    expect(host.textContent).toContain("答えた");
+  });
+
+  it("開いていない問いと、レーンの会話の問いには、答える欄を出さない", async () => {
+    for (const world of [asking({ open_questions: [`${"0".repeat(32)}-1`] }), asking({ role: "conductor" })]) {
+      const { host } = await openWith(world);
+      expect(host.textContent).toContain("どちらにしますか");
+      expect(buttonNamed(host, "答えを送る")).toBeUndefined();
+      unmountAll();
+    }
+  });
+});
 
 describe("useTranscript", () => {
   it("Worker が無い環境（jsdom）では画面の側で動き、単位が出る", async () => {

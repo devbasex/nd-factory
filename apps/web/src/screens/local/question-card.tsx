@@ -1,48 +1,44 @@
-import type { ReactNode } from "react";
+import { type LocalQuestion, localQuestionsOf } from "@nd-factory/contracts/local-question";
+import { useMemo } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import type { AssistantBlock } from "../../transcript/types.ts";
+import { QuestionAnswer } from "./question-answer.tsx";
 
-// AskUserQuestion の呼び出しを、問いの文と選択肢だけの枠で出す。#399 は読むだけで、押せる要素を置かない。
-// 答える操作は #400 が `answer` の場所へ入れる（#399 の詳細設計の「問いのカードと入力欄の置き場所」）
+// AskUserQuestion の呼び出しを、問いの文と選択肢の枠で出す。まだ答えの無い問いは、手元で開いている間、答える欄（#400）に替わる
 
 type Block = Extract<AssistantBlock, { type: "tool_use" }>;
-type Question = { question: string; options: readonly string[] };
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
-
-// 入力の形が違えば、読めた分だけを返す
-function questionsOf(input: unknown): Question[] {
-  if (!isObject(input) || !Array.isArray(input["questions"])) return [];
-  return input["questions"].flatMap((q: unknown): Question[] => {
-    if (!isObject(q) || typeof q["question"] !== "string") return [];
-    const options = Array.isArray(q["options"])
-      ? q["options"].flatMap((o: unknown) => (isObject(o) && typeof o["label"] === "string" ? [o["label"]] : []))
-      : [];
-    return [{ question: q["question"], options }];
-  });
+function QuestionList({ questions }: { questions: readonly LocalQuestion[] }) {
+  return questions.map((q, i) => (
+    <div key={i}>
+      <p className="nd-plain">{q.question}</p>
+      {q.options.length > 0 ? (
+        <ul>
+          {q.options.map((label, j) => (
+            <li key={j} className="nd-plain">
+              {label}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  ));
 }
 
-export function QuestionCard({ block, answer }: { block: Block; answer: ReactNode | null }) {
+export function QuestionCard({ block }: { block: Block }) {
   const { t } = useI18n();
   const answered = block.result !== null;
+  const questions = useMemo(() => localQuestionsOf(block.input), [block.input]);
   return (
     <section className="nd-question-card" data-answered={answered} aria-label={t("local.render.question")}>
       <p className="nd-note">{answered ? t("local.render.questionAnswered") : t("local.render.questionWaiting")}</p>
-      {questionsOf(block.input).map((q, i) => (
-        <div key={i}>
-          <p className="nd-plain">{q.question}</p>
-          {q.options.length > 0 ? (
-            <ul>
-              {q.options.map((label, j) => (
-                <li key={j} className="nd-plain">
-                  {label}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </div>
-      ))}
-      {answer}
+      {answered ? (
+        <QuestionList questions={questions} />
+      ) : (
+        <QuestionAnswer questions={questions}>
+          <QuestionList questions={questions} />
+        </QuestionAnswer>
+      )}
     </section>
   );
 }

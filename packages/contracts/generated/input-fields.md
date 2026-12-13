@@ -188,6 +188,18 @@
 | — | `removal_kind` | 列挙（`"no_longer_used"`・`"compromised"`） | 必須 | — |
 | — | `reason` | 文字列 | 任意 | 1〜10000 字 |
 
+## `local_inputs.create`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `question_id` | 文字列（形の決まり） | 必須 | — |
+| — | `answers` | 配列（文字列） | 必須 | 1〜4 件 |
+
+## `local_inputs.withdraw`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+
 ## `spend_caps.update`
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
