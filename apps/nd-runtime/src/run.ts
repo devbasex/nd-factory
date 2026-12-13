@@ -14,7 +14,9 @@ import {
   type HeartbeatSession,
   type InputResult,
   type MachineInput,
+  type MessageState,
   type QuestionState,
+  type SessionMessage,
 } from "@nd-factory/contracts/machine-endpoint";
 import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, HOST_CONTAINER_ID, OPEN_QUESTIONS_MAX, PLACES_MAX } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
@@ -35,6 +37,7 @@ import {
   createCollectorContext,
   createDockerRunner,
   dockerContainerStates,
+  messageOnce,
   sizeCursor,
   splitProbes,
   sweepOnce,
@@ -75,8 +78,9 @@ import {
   type LogProbe,
   type RangeKey,
 } from "./pause-ranges.ts";
+import { listMessages, messagesDir, planMessages, putMessage } from "./messages.ts";
 import { readNdfRuns, runsDirOf, type NdfRuns } from "./ndf-runs.ts";
-import { listQuestions, planInputs, putAnswer, questionsDir } from "./questions.ts";
+import { listQuestions, planAnswers, putAnswer, questionsDir, type AnswerInput } from "./questions.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendView } from "./schedule.ts";
 import { hostProjectsRoots, subagentsDir } from "./sessions.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
@@ -100,7 +104,8 @@ import { watchFiles } from "./tail.ts";
 // 1 本の要求にまとめて送る。何を送るかの選び方は schedule.ts、会話ごとの送信の記録は conversations.ts にある。
 // 開発コンテナの会話ログは、チャンクの回の頭に収集コンテナへの docker exec を 1 回打って読み（collect.ts）、ホストの分と同じ要求に載せる。
 // Claude Code の問いが開いていることをハートビートで知らせ、画面の答えを受け取って hook へ渡し、通ったかを返す（questions.ts）。
-// 会話ログには書かない。共有ディレクトリに書くのは、その答えと、収集コンテナの後片付け（消したコンテナのディレクトリだけを消す）だけ
+// 画面からの文は、会話の作業が終わるのを待ってから hook へ渡す（messages.ts）。
+// 会話ログには書かない。共有ディレクトリに書くのは、その答えと文と、収集コンテナの後片付け（消したコンテナのディレクトリだけを消す）だけ
 
 export { nextSend, pickBatch } from "./schedule.ts";
 export type { SendView } from "./schedule.ts";
@@ -287,8 +292,14 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** 共有ディレクトリの問いの状態。開発コンテナの分は、最後に収集コンテナで読めた値 */
   let hostQuestions: QuestionState[] = [];
   let containerQuestions: (QuestionState & { container_id: string })[] = [];
-  /** 受け取った画面からの入力と、手元に答えを置いた入力の ID */
+  /** 会話ごとの文の受け渡しの状態。置いたときは、置いた後の状態に替える */
+  let messageStates: (MessageState & { container_id: string })[] = [];
+  const setMessageStates = (next: typeof messageStates, replaced: (state: MessageState & { container_id: string }) => boolean): void => {
+    messageStates = [...messageStates.filter((state) => !replaced(state)), ...next];
+  };
+  /** 受け取った画面からの入力と、手元に答えを置いた入力の ID と、文の頭に添える持ち主の呼び名 */
   let inputs: MachineInput[] = [];
+  let ownerName: string | null = null;
   const placedInputs = new Set<string>();
   let inputsDue = false;
   const deferredKeys = new Set<string>();
@@ -378,7 +389,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let watched = "";
   const watcher: { stop: (() => void) | null } = { stop: null };
   const rewatch = (current: HostScan): void => {
-    const paths = [join(relayDir, "sessions"), questionsDir(relayDir), join(dir, PAUSED_FILE), join(dir, PAUSE_LOG_FILE), ...ndfRuns.repos.map((repo) => runsDirOf(repo.path))];
+    const paths = [join(relayDir, "sessions"), questionsDir(relayDir), messagesDir(relayDir), join(dir, PAUSED_FILE), join(dir, PAUSE_LOG_FILE), ...ndfRuns.repos.map((repo) => runsDirOf(repo.path))];
     for (const notice of current.reported) {
       paths.push(join(relayDir, "sessions", `${notice.sessionId}.json`), join(relayDir, "sessions", `${notice.sessionId}.status.json`), notice.transcriptPath);
     }
@@ -414,6 +425,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     });
     scan = current;
     hostQuestions = await listQuestions(relayDir);
+    setMessageStates((await listMessages(relayDir)).map((state) => ({ container_id: HOST_CONTAINER_ID, ...state })), (state) => state.container_id === HOST_CONTAINER_ID);
     draining = await carryOver(previous, current.convs, records, current.noRelayPaths);
     pendingStatuses = [...current.statuses, ...containerStatuses()];
     if (recordsChanged) await persist();
@@ -448,15 +460,32 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const current = new Set(reportedAll().map((n) => keyOf(n.containerId, n.sessionId)));
     return [...reported].filter(([key, s]) => s.open_questions !== undefined && !current.has(key)).map(([, { open_questions: _closed, ...session }]) => session);
   };
-  const inputPlan = (): ReturnType<typeof planInputs> => planInputs(inputs, allQuestions(), (containerId) => containerId === HOST_CONTAINER_ID || collectedOk);
-  const putAnswerAt = async (input: MachineInput, answer: Parameters<typeof putAnswer>[3]): Promise<boolean> => {
+  const inputPlan = (): { results: InputResult[]; answers: AnswerInput[]; messages: MachineInput[] } => {
+    const knows = (containerId: string): boolean => containerId === HOST_CONTAINER_ID || collectedOk;
+    const answers = planAnswers(inputs, allQuestions(), knows);
+    const messages = planMessages(inputs, messageStates, knows);
+    return { results: [...answers.results, ...messages.results], answers: answers.place, messages: messages.place };
+  };
+  const putAnswerAt = async (input: AnswerInput, answer: Parameters<typeof putAnswer>[3]): Promise<boolean> => {
     if (input.container_id !== HOST_CONTAINER_ID) return await answerOnce(collector, input, answer);
     await putAnswer(relayDir, input.session_id, input.question_id, answer);
     return true;
   };
-  /** claimed を記した答えを、待っている hook へ渡す。渡せなければ、次の繰り返しでもう一度試す */
-  const placeAnswers = async (): Promise<void> => {
-    for (const input of inputPlan().place) {
+  const putMessageAt = async (input: MachineInput, message: SessionMessage | null): Promise<boolean> => {
+    const { container_id, session_id } = input;
+    const state = container_id === HOST_CONTAINER_ID ? await putMessage(relayDir, session_id, message) : await messageOnce(collector, input, message);
+    if (state === null) return false;
+    setMessageStates([{ container_id, ...state }], (known) => known.container_id === container_id && known.session_id === session_id);
+    return true;
+  };
+  /** claimed を記した答えと文を、待っている hook へ渡す。渡せなければ、次の繰り返しでもう一度試す */
+  const placeInputs = async (): Promise<void> => {
+    const plan = inputPlan();
+    for (const input of plan.messages) {
+      const from = `（nd-factory の画面から${ownerName === null ? "" : ` ${ownerName} が`}送った）`;
+      if (!(await putMessageAt(input, { input_id: input.input_id, text: [from, ...input.answers].join("\n") }))) log("message_not_placed", { session_id: input.session_id });
+    }
+    for (const input of plan.answers) {
       if (placedInputs.has(input.input_id)) continue;
       if (await putAnswerAt(input, { input_id: input.input_id, answers: input.answers })) placedInputs.add(input.input_id);
       else log("answer_not_placed", { session_id: input.session_id });
@@ -636,6 +665,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       collectorState = "running";
       collectedOk = true;
       containerQuestions = result.questions ?? [];
+      setMessageStates(result.messages ?? [], (state) => state.container_id !== HOST_CONTAINER_ID);
       const { probes, reads } = splitProbes(result.reads);
       for (const path of probed.keys()) containerProbes.set(path, probes.get(path) ?? { kind: "unreadable" });
       containerScan = scanContainers({ ...result, reads }, {
@@ -812,7 +842,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     lastRequestAtMs = now();
     lastRequestKind = "inputs";
     inputsDue = false;
-    const result = await sendSigned("local_inputs/list", {}, ctx);
+    const result = await sendSigned("local_inputs/list", { messages: true }, ctx);
     const response = result.kind === "ok" ? inputsResponse.safeParse(result.body) : null;
     if (response?.success !== true) {
       const failed: Exclude<SendResult, { kind: "ok" }> = result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result;
@@ -821,6 +851,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       return handleFailure(failed);
     }
     inputs = response.data.inputs;
+    ownerName = response.data.owner_name ?? null;
     await afterOk();
     return {};
   };
@@ -839,15 +870,22 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     }
     const ended = new Set<string>();
     for (const [index, { input_id, state }] of results.entries()) {
-      if (state === "claimed" && response.data.results[index] === "recorded") inputs = inputs.map((i) => (i.input_id === input_id ? { ...i, state } : i));
+      if ((state === "claimed" || state === "pending") && response.data.results[index] === "recorded") inputs = inputs.map((i) => (i.input_id === input_id ? { ...i, state } : i));
       else ended.add(input_id);
     }
     const closed = inputs.filter((i) => ended.has(i.input_id));
     inputs = inputs.filter((i) => !ended.has(i.input_id));
     for (const input of closed) {
       placedInputs.delete(input.input_id);
+      const { question_id } = input;
+      if (question_id === null) {
+        await putMessageAt(input, null);
+        // サーバーは会話の文を 1 つずつ返すので、待っている次の文を受け取りに行く
+        inputsDue = true;
+        continue;
+      }
       // 同じ問いに、結果をまだ返していない入力が残る間は、その判断に使うファイルを消さない
-      if (!inputs.some((i) => i.container_id === input.container_id && i.session_id === input.session_id && i.question_id === input.question_id)) await putAnswerAt(input, null);
+      if (!inputs.some((i) => i.container_id === input.container_id && i.session_id === input.session_id && i.question_id === question_id)) await putAnswerAt({ ...input, question_id }, null);
     }
     if (closed.length > 0) dirty = true;
     await afterOk();
@@ -1036,7 +1074,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         await checkPause();
         if (dirty) await refresh();
         await saveSnapshot();
-        if (!muted && !paused) await placeAnswers();
+        if (!muted && !paused) await placeInputs();
         const at = now();
         const times = (await readSendTimes(dir)) ?? [];
         const recent = times.filter((time) => time > at - SEND_WINDOW_MS);

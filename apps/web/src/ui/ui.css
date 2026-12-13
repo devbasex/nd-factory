@@ -889,6 +889,11 @@ textarea {
   flex-wrap: wrap;
   gap: var(--space-2);
 }
+/* 送った文が長くても、下端の固定の領域で会話を隠さない */
+.nd-sent-messages {
+  max-block-size: 25vh;
+  overflow-y: auto;
+}
 .nd-chat-slots {
   position: sticky;
   inset-block-end: var(--nd-chat-bottom);

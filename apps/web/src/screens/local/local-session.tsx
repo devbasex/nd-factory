@@ -25,6 +25,7 @@ import { MachineNotices } from "./machine-status.tsx";
 import { createSessionCache, type SessionRows } from "./session-cache.ts";
 import { statusCells } from "./session-status.ts";
 import { SessionStatusBar, useStatusNow } from "./session-status-view.tsx";
+import { MessageComposer } from "./message-composer.tsx";
 import { type LocalInput, type QuestionAnswers, QuestionAnswersContext } from "./question-answer.tsx";
 import { type SubagentSource } from "./tool-view.tsx";
 import { UnitView } from "./unit-view.tsx";
@@ -131,8 +132,8 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
   const [siblings, setSiblings] = useState<readonly SessionRow[]>([]);
   const [status, setStatus] = useState<ReadStatus>("loading");
   const [inputs, setInputs] = useState<readonly LocalInput[]>([]);
-  // 渡している途中の答えがあるか（問いが閉じた後も、結果が出るまで読み直す）
-  const delivering = useRef(false);
+  // 渡している途中の答えか文があるか（問いが閉じた後も、結果が出るまで読み直す）。開いた直後は、前に送った分があるかもしれないので読む
+  const delivering = useRef(true);
   const [olderMore, setOlderMore] = useState(false);
   const [olderFailed, setOlderFailed] = useState(false);
   // 端末のキャッシュを調べ終えたか（それまでは「つながると読めます」を出さない）と、キャッシュを受け取った時刻
@@ -258,7 +259,7 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
     }
   }, [cache, markGone, messages]);
 
-  // 画面から送った答えを読む。サーバーは、渡す前の答えがあれば、この読み出しで手元のマシンへ知らせる
+  // 画面から送った答えと文を読む。サーバーは、作ったばかりの渡す前のものがあれば、この読み出しで手元のマシンへ知らせる
   const readInputs = useCallback(async () => {
     const page = pageOf<LocalInput>(await client.call("local_inputs.list", [{ machine_id: machineId as never, container_id: containerId, session_id: sessionId }]));
     if (page.kind !== "ok") return;
@@ -476,7 +477,7 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
     };
   }, [client, machineId, containerId, sessionId]);
 
-  // 問いへの答え。どのカードからの操作も、画面に 1 つの書き込みの入口を通す
+  // 問いへの答えと会話の文。どのカードと欄からの操作も、画面に 1 つの書き込みの入口を通す
   const action = useSettingsAction(client, io, { returnTo: location.pathname, failed: "local.answer.actionFailed", reload: () => void s.readInputs().catch(() => {}) });
   const online = io.online();
   const answers = useMemo<QuestionAnswers | null>(() => {
@@ -492,6 +493,17 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
       withdraw: (inputId) => action.run("local_inputs.withdraw", {}, { ids: { machine_id: machineId, input_id: inputId } }, "local.answer.withdrawn"),
     };
   }, [session, s.inputs, online, action, machineId, containerId, sessionId]);
+
+  // つながっていない間は送れない。端末に貯めて後から送ると、進んだ会話に古い指示が渡る
+  const composer = (
+    <MessageComposer
+      inputs={s.inputs}
+      online={online}
+      busy={action.busy}
+      send={(text, onSent) => action.run("local_inputs.create", { question_id: null, answers: [text] }, { ids: { machine_id: machineId, container_id: containerId, session_id: sessionId } }, "local.message.sent", onSent)}
+      withdraw={(inputId) => action.run("local_inputs.withdraw", {}, { ids: { machine_id: machineId, input_id: inputId } }, "local.message.withdrawn")}
+    />
+  );
 
   const head = <TopBar title={t("routes.localSession.title")} description={session?.name} />;
   if (s.status === "notFound") {
@@ -596,7 +608,7 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
               <Button onClick={() => void s.backToLatest()}>{t("local.session.latest")}</Button>
             </p>
           ) : null}
-          <LocalSessionSlots role={session.role} questionBar={<ActionNotes action={action} online={online} />} composer={null} />
+          <LocalSessionSlots role={session.role} questionBar={<ActionNotes action={action} online={online} />} composer={composer} />
           <BlindDialog action={action} />
         </section>
       </div>

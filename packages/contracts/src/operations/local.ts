@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
-import { agentId, containerId, fileId, gapReason, localInputState, localRole, OPEN_QUESTIONS_MAX, questionAnswers, questionId, runEntry, wrapperId } from "../rows/local.ts";
+import { agentId, containerId, fileId, gapReason, inputQuestionId, localInputState, localRole, OPEN_QUESTIONS_MAX, questionAnswers, questionId, runEntry, wrapperId } from "../rows/local.ts";
 import { localSessionStatusView } from "../local-session-status.ts";
 import { sha256Hex, uuid as uuidValue } from "../rows/common.ts";
 import { at } from "./fields.ts";
@@ -14,7 +14,7 @@ import { list, one, uuid } from "./samples.ts";
 const { read } = ownedBy("#399");
 // ndf run の進み具合の読み出し。会話と同じ人だけが読める。進み具合を書く・ndf run を操作する操作は持たない
 const { read: readRuns } = ownedBy("#402");
-// F28: 手元の会話の問いへの答え（#400）。作る・取り下げるのは持ち主本人のログインだけ（I31）
+// F28: 手元の会話の問いへの答え（#400）と会話の文（#401）。作る・取り下げるのは持ち主本人のログインだけ（I31）
 const { read: readInput, human } = ownedBy("#400");
 
 // 範囲が空の委任が呼べる操作（core の認可と、モジュールが同じ並びを読む）
@@ -144,8 +144,8 @@ const SESSIONS_FILTER = {
 // 会話を指す 3 つの項目
 const SESSION_IDS = { machine_id: idOf("mch"), container_id: containerId, session_id: wrapperId };
 
-// 手元の入力の 1 件。state は、渡す前・渡し始めた・渡した・渡せなかった（問いが閉じていた）・取り下げた
-const localInput = z.strictObject({ input_id: idOf("inp"), question_id: questionId, answers: questionAnswers, state: localInputState, created_at: at });
+// 手元の入力の 1 件。state は、渡す前・渡し始めた・渡した・渡せなかった（問いが閉じていた・会話が受け取れない）・取り下げた
+const localInput = z.strictObject({ input_id: idOf("inp"), question_id: inputQuestionId, answers: questionAnswers, state: localInputState, created_at: at });
 type LocalInput = z.infer<typeof localInput>;
 
 const input = (n: number, over: Partial<LocalInput>): LocalInput => ({
@@ -157,7 +157,7 @@ const input = (n: number, over: Partial<LocalInput>): LocalInput => ({
   ...over,
 });
 
-const ANSWER_FIELDS = z.strictObject({ question_id: questionId, answers: questionAnswers });
+const ANSWER_FIELDS = z.strictObject({ question_id: inputQuestionId, answers: questionAnswers });
 const NO_FIELDS = z.strictObject({});
 
 // 配布物の 1 件（nd ランタイムの配布物と、その SHA-256 と、API の端点）
@@ -213,7 +213,7 @@ export const LOCAL_OPERATIONS = [
     item: z.strictObject(SESSION_IDS),
     result: okList(localInput),
     rowId: "input_id",
-    examples: { normal: [list([input(1, { state: "failed" }), input(2, {})])], edge: [list([])] },
+    examples: { normal: [list([input(1, { state: "failed" }), input(2, {}), input(3, { question_id: null, answers: ["テストも足して"] })])], edge: [list([])] },
   }),
   human("local_inputs.create", ["F28"], "local_inputs.list", IDEMPOTENT, {
     fields: ANSWER_FIELDS,

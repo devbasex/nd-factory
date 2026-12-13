@@ -55,12 +55,14 @@ node "<状態ディレクトリ>/nd-runtime.mjs" hook-install    # 入れる
 node "<状態ディレクトリ>/nd-runtime.mjs" hook-uninstall  # 外す
 ```
 
-`hook-install` は、Claude Code の `settings.json`（`CLAUDE_CONFIG_DIR` の下、無ければ `~/.claude/` の下）の `SessionStart`・`SessionEnd`・`PermissionRequest`・`PostToolUse` に、nd ランタイムを呼ぶ hook を 1 つずつ足す。後の 2 つは、Claude Code の問い（AskUserQuestion）だけに付く。ほかの hook と設定は変えない。何度打っても増えず、`hook-uninstall` は足した分だけを除く。設定のディレクトリを使い分けている人は、`CLAUDE_CONFIG_DIR=<パス>` を付けて、ディレクトリごとに打つ。
+`hook-install` は、Claude Code の `settings.json`（`CLAUDE_CONFIG_DIR` の下、無ければ `~/.claude/` の下）の `SessionStart`・`SessionEnd`・`UserPromptSubmit`・`Stop`・`Interrupt`・`PermissionRequest`・`PostToolUse` に、nd ランタイムを呼ぶ hook を足す。後の 2 つは、Claude Code の問い（AskUserQuestion）だけに付く。ほかの hook と設定は変えない。何度打っても増えず、`hook-uninstall` は足した分だけを除く。設定のディレクトリを使い分けている人は、`CLAUDE_CONFIG_DIR=<パス>` を付けて、ディレクトリごとに打つ。
 
 hook は、会話の始まりに、会話の ID・会話ログのパス・作業フォルダの名前などを書いた小さなファイル（セッションファイル）を共有ディレクトリの `sessions/` に置き、会話の終わりに消す。消えた会話は、残りを送り切って終わりになる。会話ログの中身は読まない。書けなかったときも Claude Code の会話は止めない。
 
 - 問いが出ると、`PermissionRequest` の hook が画面の答えを待つ。端末の問いはそのまま出ていて、先に答えた方が通る。待つのは 24 時間までで、過ぎた後は端末で答える
-- 問いに画面から答えられない版の hook を入れた人は、nd ランタイムを更新した後に `hook-install` をもう一度打ち、会話を始め直す。打つまでは、会話は届くが、問いには端末で答える
+- 会話が止まっている間は、裏で動く hook が画面からの文を待つ。文が来ると、Claude Code がそれを受けて動き出す。待つのは端末で対話する会話だけで、`claude -p` の会話には送れない。24 時間止まったままの会話にも、端末で次の作業をするまで送れない
+- 問いへの答えや文の送信ができない版の hook を入れた人は、nd ランタイムを更新した後に `hook-install` をもう一度打ち、会話を始め直す。打つまでは、会話は届くが、画面から送った文は「渡せませんでした」になる
+- Claude Code は 2.1.346 で確かめた。`Interrupt` の hook を知らない古い版では、起動のときに設定の知らせが出て、Esc で止めた会話には次の作業の終わりまで文が渡らない
 - 画面に出るのは、hook を入れた後に始めた会話か、`--resume` で続けた会話である。動いている会話は出ない
 - その設定のディレクトリで始めた会話は、`claude -p` の会話も含めてすべて送る。送りたくない会話は、4. の「1 つの会話だけ送らない」のとおりに起動する
 - 端末ごと閉じるなどして Claude Code が終わりの hook を呼べなかった会話は、セッションファイルが残り、画面では動いているように見え続ける。同じ会話を `--resume` で続けて終えるか、`sessions/<会話の ID>.json` を消すと終わりになる

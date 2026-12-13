@@ -52,7 +52,7 @@ flowchart TB
 | `packages/core/` | 認証・認可・冪等・記録など、どの操作も同じに行うこと | [core](detail/core.md)・[API の起点と認可](detail/api.md) |
 | `apps/api/` | 利用者・チーム・手元のマシンと会話の処理、DB の用意、Lambda の起点 | [サインイン](detail/signin.md)・[チーム](detail/users-and-teams.md)・[マシン](detail/machines.md)・[データベース](detail/database.md) |
 | `apps/web/` | 画面 | [土台](detail/web-foundation.md)・[ルートと操作](detail/web-routes.md)・[データ](detail/web-data.md)・[業務の画面](detail/web-screens.md)・[手元の会話](detail/local-conversation.md) |
-| `apps/nd-runtime/` | 利用者のマシンで常駐し、会話ログを送り、問いへの答えを渡す | [マシン](detail/machines.md) |
+| `apps/nd-runtime/` | 利用者のマシンで常駐し、会話ログを送り、画面からの答えと文を渡す | [マシン](detail/machines.md) |
 | `infra/` | AWS のスタック・反映のパイプライン・設置のコマンド | [スタック](detail/app-stack.md)・[パイプライン](detail/pipeline.md)・[設置](detail/setup.md) |
 | `tools/`・`.github/` | 検査とモックの配信 | [漏れの検査](detail/leak-check.md)・[1 回の探し](detail/leak-scan.md)・[CI](detail/ci.md)・[NDF の契約の照合](detail/ndf-contract.md)・[モック](detail/mock-viewer.md) |
 
@@ -101,9 +101,9 @@ sequenceDiagram
 
 処理は書き込む内容を返すだけで、書くのは起点である。状態だけが変わって記録が残らない事故を、処理の書き方によらず防ぐためである。
 
-### 手元の会話を読み、問いに答える流れ
+### 手元の会話を読み、問いに答え、文を送る流れ
 
-Claude Code の hook が会話の始まりを知らせ、nd ランタイムが会話ログの増えた分をそのまま API へ送り、画面が 2 秒ごとに読んで解釈する。画面の答えは逆の道を通る。API が答えを保存して WebSocket で知らせ、nd ランタイムが取りに来て、待っている hook へ渡す。手順は [会話が届くまで](detail/machines.md#会話が届くまで) と [画面から問いに答える](detail/machines.md#画面から問いに答える) にある。
+Claude Code の hook が会話の始まりを知らせ、nd ランタイムが会話ログの増えた分をそのまま API へ送り、画面が 2 秒ごとに読んで解釈する。画面の答えと文は逆の道を通る。API が保存して WebSocket で知らせ、nd ランタイムが取りに来て、待っている hook へ渡す。手順は [会話が届くまで](detail/machines.md#会話が届くまで)・[画面から問いに答える](detail/machines.md#画面から問いに答える)・[画面から会話へ文を送る](detail/machines.md#画面から会話へ文を送る) にある。
 
 利用者のマシンへ外から接続しない。家や会社のネットワークに穴を開けずに使えるようにするためである。
 
@@ -143,7 +143,7 @@ Claude Code の hook が会話の始まりを知らせ、nd ランタイムが�
 | --- | --- | --- |
 | 利用者とチーム（`identity`） | 利用者・ログイン・セッションの取り消し・チーム・席・招待 | ある。委任はこれから |
 | 実行（`execution`） | 手元のマシンと登録 | マシンだけ。スプリント・レーンはこれから |
-| 手元の会話（`local`） | 会話ログとその続きの位置、`ndf run` の進み具合、画面からの答え | 読み出しと問いへの答え。会話の送信はこれから |
+| 手元の会話（`local`） | 会話ログとその続きの位置、`ndf run` の進み具合、画面からの答えと文 | 読み出し・問いへの答え・会話の送信 |
 | 操作の記録（`audit`） | だれが・いつ・どの入口から・何をしたか。追記だけ | 書く側がある。読む操作はこれから |
 | プラットフォーム（`platform`） | DB の用意・共通のカラム・配布物 | 一部 |
 | プロジェクト（`project`）・人の判断（`judgment`）・通知（`notice`）・使える量と費用（`usage`）・オーガナイザー（`organizer`） | [これから作るもの](#これから作るもの) | 画面の見本と形だけ |
@@ -274,7 +274,6 @@ Web Push は承認の画面を直に開ける。Slack をチャンネルにし�
 | レーンの中で NDF を動かす部品と、承認ゲートの守り | [detail/runner.md](detail/runner.md) |
 | 承認と問い・起票の依頼・通知 | [detail/decisions.md](detail/decisions.md) |
 | 手元のマシンの守り | [detail/machine-security.md](detail/machine-security.md) |
-| 手元の会話への文の送信 | [detail/machines.md](detail/machines.md#これから作るもの) |
 | インフラ・反映・費用・検査 | [AWS のスタック](detail/app-stack.md)・[反映のパイプライン](detail/pipeline.md)・[費用](detail/cost.md)・[CI](detail/ci.md) |
 | プロジェクト・割り当ての移し・チームの設定 | [detail/users-and-teams.md](detail/users-and-teams.md#これから作るもの) |
 | 進行テーブルの DB・状態用の S3 バケット・GitHub の token の失効 | [detail/database.md](detail/database.md#これから作るもの) |
@@ -313,7 +312,7 @@ Web Push は承認の画面を直に開ける。Slack をチャンネルにし�
 | F26 | 手元のマシンを自分に登録する・一覧を読む・解除する | 本人 | S2 | できる |
 | F27 | 手元の Claude Code の会話と、`ndf run` の進み具合を読む | 持ち主本人と、範囲を選んだ委任 | S2 | 本人はできる |
 | F28 | 手元の Claude Code の問いに答える | 持ち主本人 | S4 | できる |
-| F29 | 手元のオーガナイザーへ送る・取り下げる | 持ち主本人 | S15 | これから |
+| F29 | 手元のオーガナイザーへ送る・取り下げる | 持ち主本人 | S15 | できる |
 
 ### コンテキストの間の約束
 

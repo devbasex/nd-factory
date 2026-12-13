@@ -3,8 +3,9 @@ import { constants } from "node:fs";
 import { lstat, open, readdir, readFile, realpath, rm } from "node:fs/promises";
 import { join, sep } from "node:path";
 import type { Readable, Writable } from "node:stream";
-import { collectRequest, collectResponse, type CollectRequest, type CollectResponse } from "@nd-factory/contracts/machine-endpoint";
+import { collectRequest, collectResponse, type CollectRequest, type CollectResponse, type MessageState, type SessionMessage } from "@nd-factory/contracts/machine-endpoint";
 import { BATCH_BODY_LIMIT, placeContainerId } from "@nd-factory/contracts/rows/local";
+import { listMessages, putMessage } from "./messages.ts";
 import { listQuestions, putAnswer, type QuestionAnswer } from "./questions.ts";
 import { listChangedLogs, type LogProbe } from "./pause-ranges.ts";
 import { checkTranscriptPath, isSkipped, listSessions, listSubagents, readStatusFile, type SessionNotice } from "./sessions.ts";
@@ -15,7 +16,7 @@ import { readChunk, sha256Hex, tailDigest } from "./tail.ts";
 // ホストの `run` は、名前つきボリューム nd-relay をマウントした収集コンテナへ、送る回ごとに `docker exec` を 1 回だけ打つ（collectOnce）。
 // 収集コンテナの中では、同じ配布物が `collect` として動き、/nd-relay の下のコンテナごとのセッションファイルと会話ログの増えた分を返す
 // （collectCommand）。`docker` のコマンドは引数の実行器（DockerRunner）で呼び、テストは偽の実行器に差し替える。
-// 会話ログには書かない。共有ディレクトリに書くのは、問いへの答え（answer）と、消したコンテナのディレクトリの後片付け（sweep）だけ
+// 会話ログには書かない。共有ディレクトリに書くのは、問いへの答え（answer）と、会話へ渡す文（message）と、消したコンテナのディレクトリの後片付け（sweep）だけ
 
 /** 収集コンテナの既定の名前（環境変数 `ND_RUNTIME_COLLECTOR` で変える） */
 const COLLECTOR_DEFAULT_NAME = "nd-relay-collector";
@@ -244,6 +245,16 @@ export async function answerOnce(ctx: CollectorContext, question: { container_id
   }
 }
 
+/** 開発コンテナの会話へ文を置き（null なら確定した文を片付ける）、置いた後の状態を返す。収集コンテナを使えなければ null */
+export async function messageOnce(ctx: CollectorContext, session: { container_id: string; session_id: string }, message: SessionMessage | null): Promise<MessageState | null> {
+  try {
+    const response = await execCollector(ctx, { op: "message", container_id: session.container_id, session_id: session.session_id, message });
+    return response.op === "message" ? response.state : null;
+  } catch {
+    return null;
+  }
+}
+
 // ---- 収集コンテナの中 ----
 
 /**
@@ -335,7 +346,7 @@ function sessionFileOf(notice: SessionNotice): Record<string, unknown> {
 
 const STATUS_SKIP = { status_too_large: "too_large", status_invalid: "invalid_json", symlink: "unreadable" } as const;
 
-type CollectBody = Omit<CollectResult, "op"> & { questions: NonNullable<CollectResult["questions"]> };
+type CollectBody = Omit<CollectResult, "op"> & { questions: NonNullable<CollectResult["questions"]>; messages: NonNullable<CollectResult["messages"]> };
 
 /** 1 つのコンテナのディレクトリを読み、セッションファイルと status を足す。読めなければ投げる（呼ぶ側がそのコンテナだけを読めない側に回す） */
 async function collectContainer(root: string, id: string, out: CollectBody): Promise<void> {
@@ -425,7 +436,7 @@ async function readCursor(cursor: Cursor, roots: readonly string[]): Promise<Col
 
 /**
  * 収集コンテナの中でだけ動く。標準入力の `collectRequest` を読み、`op: "collect"` なら `root`（/nd-relay）の下のコンテナごとの
- * セッションファイル・status・問いの状態と `cursors` の会話ログの増えた分を、`op: "answer"` なら問いへ答えを置き、`op: "sweep"` なら消したコンテナの ID を、標準出力へ書く。
+ * セッションファイル・status・問いと文の状態と `cursors` の会話ログの増えた分を、`op: "answer"` なら問いへ答えを置き、`op: "message"` なら会話へ文を置き、`op: "sweep"` なら消したコンテナの ID を、標準出力へ書く。
  * 1 つのコンテナのディレクトリを読めなくても、そのコンテナのセッションに `unreadable` を付けて、ほかのコンテナは続ける。
  * 終了コード: 0 正常・2 入力の形の誤り
  */
@@ -448,8 +459,11 @@ export async function collectCommand(root: string, stdin: Readable, stdout: Writ
     // リンクのディレクトリへは書かない
     if ((await containerDirs(root)).includes(request.container_id)) await putAnswer(join(root, request.container_id), request.session_id, request.question_id, request.answer);
     response = { op: "answer" };
+  } else if (request.op === "message") {
+    const known = (await containerDirs(root)).includes(request.container_id);
+    response = { op: "message", state: known ? await putMessage(join(root, request.container_id), request.session_id, request.message) : null };
   } else {
-    const body: CollectBody = { containers: [], sessions: [], statuses: [], reads: [], questions: [] };
+    const body: CollectBody = { containers: [], sessions: [], statuses: [], reads: [], questions: [], messages: [] };
     for (const id of await containerDirs(root)) {
       const meta = await readContainerJson(join(root, id));
       const info = await lstat(join(root, id)).catch(() => null);
@@ -463,6 +477,7 @@ export async function collectCommand(root: string, stdin: Readable, stdout: Writ
       try {
         await collectContainer(root, id, body);
         body.questions.push(...(await listQuestions(join(root, id))).map((question) => ({ container_id: id, ...question })));
+        body.messages.push(...(await listMessages(join(root, id))).map((message) => ({ container_id: id, ...message })));
       } catch {
         body.sessions.push({ container_id: id, skipped: "unreadable" });
       }

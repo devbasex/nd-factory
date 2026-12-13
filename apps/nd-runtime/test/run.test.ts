@@ -1248,6 +1248,115 @@ describe("runCommand: 画面からの問いへの答え", () => {
   });
 });
 
+describe("runCommand: 画面から会話へ送る文", () => {
+  const inputId = (n: number): string => `inp_0190a0b0-0000-7000-8000-${String(n).padStart(12, "0")}`;
+  const inputOf = (n: number, over: Partial<MachineInput> = {}): MachineInput => ({ input_id: inputId(n), container_id: "host", session_id: "w-org", question_id: null, answers: ["テストも足して"], state: "pending", ...over });
+  const fileOf = (relay: string, kind: string): string => join(relay, "messages", `w-org.${kind}`);
+  const placed = (relay: string): boolean => existsSync(fileOf(relay, "message"));
+  const states = (harness: Harness): string[] => harness.server.inputResults.map((r) => r.state);
+  /** 会話の様子を変える hook の代わり */
+  const become = async (relay: string, phase: "idle" | "busy"): Promise<void> => {
+    await mkdir(join(relay, "messages"), { recursive: true });
+    if (phase === "busy") await rm(fileOf(relay, "idle"), { force: true });
+    await writeFile(fileOf(relay, phase), "1");
+  };
+  /** 待っている hook の代わり。置いた文を受け取り、作業中にする */
+  const take = async (relay: string): Promise<unknown> => {
+    const message = JSON.parse(await readFile(fileOf(relay, "message"), "utf8")) as unknown;
+    await rename(fileOf(relay, "message"), fileOf(relay, "handed"));
+    await become(relay, "busy");
+    return message;
+  };
+  const started = async (phase: "idle" | "busy"): Promise<{ harness: Harness; relay: string }> => {
+    h = await createHarness();
+    await addSession(h, "w-org", { content: jsonlLine(1) });
+    await become(h.fake.relay, phase);
+    h.server.inputs = [inputOf(1)];
+    h.start();
+    return { harness: h, relay: h.fake.relay };
+  };
+
+  it("作業中の文は渡す前のまま待たせ、作業が終わると、出所の 1 行を付けて渡し、渡したことを返して片付ける", async () => {
+    const { harness, relay } = await started("busy");
+    await harness.runFor(130_000);
+    expect(states(harness)).toEqual([]);
+    expect(placed(relay)).toBe(false);
+    await become(relay, "idle");
+    await harness.runUntil(() => placed(relay));
+    expect(states(harness)).toEqual(["claimed"]);
+    expect(await take(relay)).toEqual({ input_id: inputId(1), text: "（nd-factory の画面から ops が送った）\nテストも足して" });
+    await harness.runUntil(() => harness.server.inputs.length === 0);
+    await harness.settle();
+    expect(states(harness)).toEqual(["claimed", "delivered"]);
+    expect(await readdir(join(relay, "messages"))).toEqual(["w-org.busy"]);
+    expect(harness.server.invalid).toBe(0);
+  });
+
+  it("待っている間に取り下げた文は、作業が終わっても渡さない", async () => {
+    const { harness, relay } = await started("busy");
+    await harness.runUntil(() => harness.server.paths.some((p) => p.endsWith("/local_inputs/list")));
+    harness.server.inputs = [];
+    await become(relay, "idle");
+    await harness.runUntil(() => states(harness).length === 1);
+    await harness.runFor(10_000);
+    expect(placed(relay)).toBe(false);
+  });
+
+  it("置いた文が渡らないまま作業が始まると、渡す前に戻し、次の終わりに渡す", async () => {
+    const { harness, relay } = await started("idle");
+    await harness.runUntil(() => placed(relay));
+    await become(relay, "busy");
+    await rm(fileOf(relay, "message"));
+    await harness.runUntil(() => states(harness).length === 2);
+    expect(states(harness)).toEqual(["claimed", "pending"]);
+    await harness.runFor(10_000);
+    await become(relay, "idle");
+    await harness.runUntil(() => placed(relay));
+    await take(relay);
+    await harness.runUntil(() => harness.server.inputs.length === 0);
+    expect(states(harness)).toEqual(["claimed", "pending", "claimed", "delivered"]);
+  });
+
+  it("渡した直後に起き直しても、同じ文を二度置かず、渡したことを返す", async () => {
+    const { harness, relay } = await started("idle");
+    await harness.runUntil(() => placed(relay));
+    await harness.stop();
+    await take(relay);
+    await become(relay, "idle");
+    harness.start();
+    await harness.runUntil(() => harness.server.inputs.length === 0);
+    expect(placed(relay)).toBe(false);
+    expect(states(harness)).toEqual(["claimed", "delivered"]);
+  });
+
+  it("文を受け取れない会話（終わった・対話でない）への文は、渡せなかったと返す", async () => {
+    h = await createHarness();
+    await addSession(h, "w-org", { content: jsonlLine(1) });
+    h.server.inputs = [inputOf(1)];
+    h.start();
+    await h.runUntil(() => h!.server.inputs.length === 0);
+    expect(states(h)).toEqual(["failed"]);
+  });
+
+  it("開発コンテナの会話にも、収集コンテナを通して文を置き、結果を受け取る", async () => {
+    h = await createHarness();
+    const volume = join(h.root, "nd-relay");
+    const container = await makeContainer(volume, "c1", { dockerId: "d1" });
+    await addContainerSession(container, "w-org", { content: jsonlLine(1) });
+    await become(container.dir, "idle");
+    h.server.inputs = [inputOf(1, { container_id: "c1" })];
+    const docker = fakeDocker(volume, { ps: ["d1 running"] });
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// bundle");
+    h.start({ collector: createCollectorContext(docker.run, {}, join(h.dir, "nd-runtime.mjs")) });
+    await h.runUntil(() => placed(container.dir));
+    await take(container.dir);
+    await h.runUntil(() => h!.server.inputs.length === 0);
+    await h.settle();
+    expect(states(h)).toEqual(["claimed", "delivered"]);
+    expect(await readdir(join(container.dir, "messages"))).toEqual(["w-org.busy"]);
+  });
+});
+
 describe("runCommand: 一時停止（pause・resume）", () => {
   const pause = (harness: Harness): Promise<number> => pauseCommand(harness.dir, harness.io.io, { nowMs: harness.clock.now });
   const resume = (harness: Harness): Promise<number> => resumeCommand(harness.dir, harness.io.io, { nowMs: harness.clock.now });
