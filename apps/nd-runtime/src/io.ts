@@ -13,7 +13,7 @@ export type Io = {
   env: NodeJS.ProcessEnv;
   home: string;
   uid: number;
-  /** 今動いている Node.js の絶対パス（常駐サービスの `ExecStart` に使う） */
+  /** 今動いている Node.js の絶対パス（版数が入ることがある。サービスと hook に書くパスは `stableNodePath` が決める） */
   execPath: string;
   /** 打った配布物（`nd-runtime.mjs`）のパス */
   scriptPath: string;

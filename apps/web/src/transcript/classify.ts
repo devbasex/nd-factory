@@ -4,7 +4,7 @@ import type { AssistantBlock, ImageRef, LineEntry, SourceLine, ToolResult, ToolR
 // 形が変わったときに直す場所はこの表だけにする（決定 4）。どの文も元の行の値をそのまま持ち、切り詰め・置き換え・伏せ字をしない
 // （受け入れ条件 7・決定 219）。知らない形は raw で元の行のまま出し、投げない
 
-// message を持たない内部の行の種類（確認した Claude Code 2.1 系の見本の行で足し引きする。表に無い新しい type は raw で見える）
+// message を持たない内部の行の種類（確認した Claude Code 2.1 系の見本の行で足し引きする。表に無い新しい type は raw（unknown_type）で畳んで出る）
 const INTERNAL_TYPES: ReadonlySet<string> = new Set([
   "attachment",
   "summary",
@@ -25,6 +25,8 @@ const INTERNAL_TYPES: ReadonlySet<string> = new Set([
   "derived-from",
   "relocated",
   "worktree-state",
+  "data-flow-records",
+  "atis-latch",
 ]);
 const INTERNAL_TYPE_PREFIX = "api-request";
 
@@ -171,7 +173,7 @@ function classifyObject(obj: Json, text: string, base: Base): LineEntry {
     return { ...base, kind: "internal", type };
   }
   if (type !== null && (INTERNAL_TYPES.has(type) || type.startsWith(INTERNAL_TYPE_PREFIX))) return { ...base, kind: "internal", type };
-  return unknown();
+  return { ...base, kind: "raw", reason: "unknown_type", type, text };
 }
 
 export function classifyLine(line: SourceLine): LineEntry {

@@ -123,6 +123,17 @@ describe("foldEntries の境界値", () => {
     expect(fold(sourceLines([meta("m1"), human("h1", "見本: 間"), meta("m2")])).map((unit) => unit.kind)).toEqual(["internal", "human", "internal"]);
   });
 
+  it("知らない type の行が挟まっても、発言・応答・コマンドの単位は変わらない", () => {
+    const ids = ["u-0001", "a-0002", "a-0003", "u-0002", "u-0004", "u-0005"];
+    const unknown = JSON.stringify({ type: "future-kind" });
+    // 行の番号をそろえ、知らない type の行の有無だけを変える
+    const known = ids.map((id, i) => sourceLine(fixtureLine(id), i * 2));
+    const mixed = known.flatMap((line, i) => [line, sourceLine(unknown, i * 2 + 1)]);
+    const units = fold(mixed);
+    expect(units.filter((unit) => unit.kind === "raw")).toHaveLength(ids.length);
+    expect(units.filter((unit) => unit.kind !== "raw")).toEqual(fold(known));
+  });
+
   it("どの行の項目もどれかの単位に入る（捨てない）", () => {
     const units = fold(sourceLines(FIXTURE_LINES));
     const covered = new Set<number>();
@@ -163,7 +174,7 @@ describe("createRawReporter", () => {
     report(units);
     expect(warn).toHaveBeenCalledTimes(1);
     const [, fields] = warn.mock.calls[0] as [string, Record<string, unknown>];
-    expect(fields).toEqual({ raw_count: 2, reasons: { bad_json: 1, unknown_shape: 1 }, types: ["future-kind"] });
+    expect(fields).toEqual({ raw_count: 2, reasons: { bad_json: 1, unknown_shape: 0, unknown_type: 1 }, types: ["future-kind"] });
     expect(JSON.stringify(warn.mock.calls)).not.toContain("見本");
   });
 

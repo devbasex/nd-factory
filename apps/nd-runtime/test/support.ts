@@ -1,5 +1,7 @@
+import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { join } from "node:path";
 import { Readable } from "node:stream";
 import { createClock } from "@nd-factory/core/clock";
 import { verifyDpopRequest, type DpopSubject, type DpopVerdict } from "@nd-factory/core/dpop";
@@ -90,6 +92,19 @@ export async function startServer(
 export function reply(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
   res.writeHead(status, { "content-type": "application/json", ...headers });
   res.end(body === undefined ? "" : JSON.stringify(body));
+}
+
+/** Homebrew の形の Node.js（`bin/node` が Cellar の版数の入ったパスへのリンク）を `root` の下に作る */
+export async function homebrewNode(root: string): Promise<{ cellarNode: string; bin: string; link: string }> {
+  const bin = join(root, "homebrew", "bin");
+  const cellarBin = join(root, "homebrew", "Cellar", "node", "24.1.0", "bin");
+  const cellarNode = join(cellarBin, "node");
+  const link = join(bin, "node");
+  await mkdir(cellarBin, { recursive: true });
+  await mkdir(bin, { recursive: true });
+  await writeFile(cellarNode, "", { mode: 0o755 });
+  await symlink("../Cellar/node/24.1.0/bin/node", link);
+  return { cellarNode, bin, link };
 }
 
 export type FakeIo = { io: Io; out: string[]; err: string[]; asked: string[] };

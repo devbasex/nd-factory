@@ -72,6 +72,10 @@ describe("classifyLine の写しの表", () => {
     expect(classifyLine(sourceLine('{"type":"api-request-example","x":1}'))).toMatchObject({ kind: "internal", type: "api-request-example" });
   });
 
+  it.each(["data-flow-records", "atis-latch"])("%s は内部の行になる", (type) => {
+    expect(classifyLine(sourceLine(JSON.stringify({ type })))).toMatchObject({ kind: "internal", type });
+  });
+
   it("system の warning と、API のエラーの assistant は system になる", () => {
     expect(classify("s-0002")).toMatchObject({ kind: "system", level: "warning", text: "見本: 注意の行" });
     expect(classify("a-0004")).toMatchObject({ kind: "system", level: "error", text: "見本: API のエラー" });
@@ -114,9 +118,9 @@ describe("classifyLine の境界値", () => {
 });
 
 describe("classifyLine の異常系", () => {
-  it("知らない type は raw（unknown_shape）で元の行のまま出る", () => {
+  it("知らない type は raw（unknown_type）で元の行のまま出る", () => {
     const text = fixtureLine("future-kind");
-    expect(classifyLine(sourceLine(text))).toMatchObject({ kind: "raw", reason: "unknown_shape", type: "future-kind", text });
+    expect(classifyLine(sourceLine(text))).toMatchObject({ kind: "raw", reason: "unknown_type", type: "future-kind", text });
   });
 
   it("壊れた JSON は raw（bad_json）で元の行のまま出る", () => {
