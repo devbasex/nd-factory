@@ -28,6 +28,7 @@ import issueCandidatesList from "@nd-factory/contracts/generated/dummy/issue_can
 import lanesList from "@nd-factory/contracts/generated/dummy/lanes.list.json";
 import loginsDelete from "@nd-factory/contracts/generated/dummy/logins.delete.json";
 import localMessagesList from "@nd-factory/contracts/generated/dummy/local_messages.list.json";
+import localRunsList from "@nd-factory/contracts/generated/dummy/local_runs.list.json";
 import localSessionsList from "@nd-factory/contracts/generated/dummy/local_sessions.list.json";
 import machineDownloadsList from "@nd-factory/contracts/generated/dummy/machine_downloads.list.json";
 import machinesCreate from "@nd-factory/contracts/generated/dummy/machines.create.json";
@@ -178,6 +179,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "machines.list": machinesList as DummyDoc,
   "local_sessions.list": localSessionsList as DummyDoc,
   "local_messages.list": localMessagesList as DummyDoc,
+  "local_runs.list": localRunsList as DummyDoc,
   "machines.create": machinesCreate as DummyDoc,
   "machines.delete": machinesDelete as DummyDoc,
   "machine_downloads.list": machineDownloadsList as DummyDoc,

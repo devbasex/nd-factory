@@ -497,7 +497,7 @@ describe("サインインの後の最初の画面（R2。#4 の受け入れ条�
 
   const TEAM = { team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme", my_role: "owner" };
   // 手元の会話の区画（#399）が自分で読む操作
-  const LOCAL_READS = ["machines.list", "local_sessions.list"];
+  const LOCAL_READS = ["machines.list", "local_sessions.list", "local_runs.list"];
   const firstScreen = (teams: unknown[]) => {
     const r2 = chatClientOf<"R2">((name) => (name === "teams.list" ? listReply(teams) : LOCAL_READS.includes(name) ? listReply([]) : listReply(ORGANIZERS)));
     const r9 = chatClientOf<"R9">((name) =>

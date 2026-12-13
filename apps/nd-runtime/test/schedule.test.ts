@@ -20,7 +20,7 @@ function view(over: Partial<SendView> = {}): SendView {
     hasPending: false,
     roundRemaining: false,
     wakePending: false,
-    unreportedSession: false,
+    unreported: false,
     intervalMs: sec(60),
     lastRoundAtMs: T0,
     ...over,
@@ -95,7 +95,7 @@ describe("nextSend", () => {
   });
 
   it("新しいセッションファイルを見つけたら、前のハートビートから 60 秒たっていなくても次の要求がハートビート", () => {
-    const v = view({ unreportedSession: true });
+    const v = view({ unreported: true });
     expect(nextSend(v, T0 + sec(2)).kind).toBe("heartbeat");
     expect(nextSend(view(), T0 + sec(2)).kind).toBe("wait");
   });

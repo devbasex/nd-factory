@@ -16,6 +16,7 @@ import { lastHumanOf } from "./chunks.ts";
 import { groupSessions, type MachineGroupData, type PlacementData, placementLabel, type SessionData, sessionKey } from "./group-sessions.ts";
 import { machineNotices } from "./machine-notices.ts";
 import { MachineDot, MachineNotices } from "./machine-status.tsx";
+import { RunList, type RunRow } from "./run-list.tsx";
 import { SessionStatusHint, useStatusNow } from "./session-status-view.tsx";
 
 // R2 の「手元のマシン」のセクション（#399 の詳細設計の「画面」）。自分のマシン → 置き場（ホスト・各コンテナ）→
@@ -28,7 +29,8 @@ const KEPT_MS = 30 * 24 * 60 * 60 * 1000;
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
-type Listed = { machines: MachineRow[]; sessions: SessionRow[] };
+// runs は、この項目ができる前に端末へ置いた写しには無い
+type Listed = { machines: MachineRow[]; sessions: SessionRow[]; runs?: RunRow[] };
 
 // 端末のキャッシュのチャンク（R17 が書く）から、行ごとの最後の人の発言を出す。行ごとに 1 回だけ読む
 function useLastHumans(device: ScreenDevice | null, sessions: readonly SessionRow[]): ReadonlyMap<string, string> {
@@ -76,11 +78,16 @@ export function LocalMachinesSection({ client, io }: { client: RouteClient<"R2">
       reads: [
         { op: "machines.list", item: {}, pages: "all" },
         { op: "local_sessions.list", item: {}, pages: "all" },
+        { op: "local_runs.list", item: {}, pages: "all" },
       ],
       snapshot: { kind: "local-sessions", targetId: "list" },
       offline: "readable",
       returnTo: "/",
-      select: (parts) => ({ machines: rowsOf<MachineRow>(parts["machines.list"]), sessions: rowsOf<SessionRow>(parts["local_sessions.list"]) }),
+      select: (parts) => ({
+        machines: rowsOf<MachineRow>(parts["machines.list"]),
+        sessions: rowsOf<SessionRow>(parts["local_sessions.list"]),
+        runs: rowsOf<RunRow>(parts["local_runs.list"]),
+      }),
     }),
     [],
   );
@@ -102,7 +109,7 @@ export function LocalMachinesSection({ client, io }: { client: RouteClient<"R2">
       <h2>{t("local.machines.title")}</h2>
       {read.kind === "rows" && read.failedAt !== null ? <ReloadFailedNotice at={read.failedAt} /> : null}
       {groupSessions(value.machines, sessions, names).map((group) => (
-        <MachineGroup key={group.machine.machine_id} group={group} now={now} />
+        <MachineGroup key={group.machine.machine_id} group={group} runs={(value.runs ?? []).filter((run) => run.machine_id === group.machine.machine_id)} now={now} />
       ))}
       <p className="nd-note">{t("local.machines.containerNote")}</p>
       <p className="nd-note">{t("local.machines.hiddenNote")}</p>
@@ -110,7 +117,7 @@ export function LocalMachinesSection({ client, io }: { client: RouteClient<"R2">
   );
 }
 
-function MachineGroup({ group, now }: { group: MachineGroupData; now: number }) {
+function MachineGroup({ group, runs, now }: { group: MachineGroupData; runs: readonly RunRow[]; now: number }) {
   const { t } = useI18n();
   const { machine, placements } = group;
   return (
@@ -137,6 +144,7 @@ function MachineGroup({ group, now }: { group: MachineGroupData; now: number }) 
           ) : null
         }
       />
+      <RunList runs={runs} />
       {placements.length === 0 ? <p className="nd-note">{t("local.machines.noSessions")}</p> : null}
       {placements.map((placement) => (
         <PlacementGroup key={placement.containerId} placement={placement} now={now} />
