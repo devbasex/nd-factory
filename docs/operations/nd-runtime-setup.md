@@ -40,7 +40,7 @@ bind マウント（ホストのフォルダをコンテナへ見せるマウン
 
 常駐サービスの設定と hook には、Node.js を更新しても残るパスを書く。打った時の `PATH` から、版数の入らない `node`（Homebrew なら `/opt/homebrew/bin/node`）で、今の `node` と同じ実体のものを探す。見つからなければ今のパスを使い、そのことを表示する。この場合は、Node.js を更新した後に `install` と `hook-install` を打ち直す。
 
-`docker` が打った時の `PATH` で見つかれば、その場所を常駐サービスの `PATH` に足す。Docker を後から入れたときは、`install` をもう一度打つ。
+`docker` が打った時の `PATH` で見つかれば、その場所を常駐サービスの `PATH` に足す。Docker を後から入れたときは、`install` をもう一度打つ。`ndf` の場所は、`--run-repo` で足したリポジトリがあるときだけ足す（1.5）。
 
 常駐サービスは、終了コード 3（登録し直しが要る）と 4（更新が要る）では起こし直さない。Linux は設定の `RestartPreventExitStatus=3 4` で、macOS は `KeepAlive` の `SuccessfulExit` を `false` にして、nd ランタイムが印のファイルを残して 0 で終わり直すことで止める。
 
@@ -102,11 +102,51 @@ node nd-runtime.mjs install --config-dir /path/to/claude-config
 
 NDF の `ndf run` で流している Issue の工程・PR・状態・止まった理由・費用を、画面のマシンの欄に出せる。`ndf run` を打つリポジトリの根（worktree でなく元のクローン）を渡す。リポジトリごとに `--run-repo` を重ねる。
 
+NDF 12.2.2 以降が要る。nd ランタイムは、リポジトリごとに `ndf run --status` を 60 秒に 1 回打って読む。端末で `ndf --version` を打ち、版を確かめてから `install` を打つ。
+
 ```bash
 node "<状態ディレクトリ>/nd-runtime.mjs" install --run-repo /path/to/repository
 ```
 
+`ndf` は打った時の `PATH` から探し、常駐サービスの `PATH` に足す。版の入らない場所（NDF の `/ndf:install-wrapper` が置くもの）を先に選ぶ。「版で変わる場所なので」と出たときは、NDF を更新するたびに `install` を打ち直す。「ndf が PATH に見つからない」と出たときは、NDF を入れてから打ち直す。記録のファイルを直に読んでいた前の nd ランタイムから更新したときも、`ndf` の使える端末で `install` を打つ。
+
 止まった理由には、検査の出力やファイルの名前が入ることがある。読めるのは登録した本人だけである。送るのをやめるには、状態ディレクトリの `state.json` の `run_repos` からパスを消す。端末の鍵を作り直すと足したリポジトリも外れるので、`--run-repo` をもう一度打つ。開発コンテナの中にしか無いリポジトリは読めない。
+
+### 1.6 画面から開発を流すための用意（まだ使えない）
+
+[#7](https://github.com/devbasex/nd-factory/issues/7) で作る機能の手順である。今の `install` は tmux を探さず、ここに書いたオプションも受けない。作ったときに、1.1 と 1.4 へ移す。設計は [画面から `ndf run` を流す](../nd-factory/detail/machines.md#画面から-ndf-run-を流す) にある。
+
+**先に入れるもの**
+
+| 道具 | 入れ方 | 無いとき |
+| --- | --- | --- |
+| tmux | macOS は `brew install tmux`、Ubuntu・WSL2 は `sudo apt install tmux` | `install` が入れ方を出し、何も変えずに止まる。画面から流さない人にも要る |
+| NDF（`--detach` を持つ版）・Claude Code・`git`・`gh` | それぞれの手順で入れ、`gh auth login` と `claude auth login` を済ませる | マシンが、レーンを受けられないと画面に出る |
+| `docker`（`docker compose` でテストを動かすリポジトリだけ） | Docker Desktop か Docker Engine | そのリポジトリの課題が、検査で止まる |
+
+**リポジトリを許す**
+
+```bash
+node "<状態ディレクトリ>/nd-runtime.mjs" install --lane-repo /path/to/repository --concurrency 2
+```
+
+- 許したリポジトリだけを、登録した本人だけが、画面から流せる。課題は自分の OS ユーザーの権限で動く。知らない人が課題を書けるリポジトリは許さない
+- `--run-repo` は進み具合を読むだけの許しで、流す許しにはならない
+- `--concurrency` は、同時に進める課題の数である。テスト用の compose がホストの固定のポートを公開するリポジトリは 1 にする
+- テストや commit の hook だけが使う道具は、`--tool <名前>` で足す
+- 道具を入れた場所が変わったときは、同じ端末で `install` をもう一度打つ。サービスは端末の `PATH` を受け継がず、打った時に見つけた場所を使う
+- Linux では `loginctl enable-linger $USER` も打つ。打たないと、ログアウトで流している課題が止まる
+
+**止まったとき**
+
+| 画面に出ること | 対処 |
+| --- | --- |
+| Claude のログインが無い・設定のディレクトリが違う | マシンの端末で、画面に出たコマンド（`CLAUDE_CONFIG_DIR=<出たディレクトリ> claude auth login`）を打つ。その後、画面で「続きから流す」を押す |
+| マシンの端末で入力を待っている | 画面に出たコマンドで tmux につなぎ、答える。`Ctrl+B`、`D` の順に押して抜ける |
+| tmux が見つからない | tmux を入れ、`install` をもう一度打つ |
+| 道具が見つからない | 入れてから `install` をもう一度打ち、「続きから流す」を押す |
+
+`install` の打ち直しやサービスの起こし直しでは、流している課題は止まらない。`uninstall` でも止まらないが、画面からは見えなくなるので、終わってから外す。
 
 ## 2. 開発コンテナの会話を集める
 
@@ -453,7 +493,7 @@ node "<状態ディレクトリ>/nd-runtime.mjs" status
 | 送った時刻 | 最後に送った時刻と、最後にサービスが受けた時刻 |
 | セッション | 置き場（ホストかコンテナ）ごとに、会話の ID・名前（作業フォルダの名前）・役割と、「送っている」「送らない（ND_RUNTIME_NO_RELAY）」「読めない（理由）」 |
 | 収集コンテナ | 状態と、集めているコンテナ（ID・名前・状態（動いている・止まっている・消えた）・最後に変わった時刻） |
-| ndf run の進み具合 | `--run-repo` で足したリポジトリごとに、送る件数と、送らない記録の理由。「形が違う」と出るときは、NDF の版に nd ランタイムが合っていない |
+| ndf run の進み具合 | `--run-repo` で足したリポジトリごとに、送る件数と、送らない理由。「知らない status_version」「形が違う」と出るときは nd ランタイムを更新し、「ndf が見つからない」「ndf が古く」と出るときは NDF 12.2.2 以降を入れて `install` を打ち直す（1.5） |
 | ログ | ログの置き場 |
 
 読めない理由の主なものは次のとおり。

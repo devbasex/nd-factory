@@ -20,6 +20,7 @@ const basePaths = (over: Partial<InstallPaths> = {}): InstallPaths => ({
   uid: 1000,
   nodePath: "/usr/bin/node",
   dockerDir: null,
+  ndfDir: null,
   stateDir: "/home/u/.local/state/nd-runtime",
   relayDir: "/home/u/.local/state/nd-runtime/relay",
   bundlePath: "/tmp/dl/nd-runtime.mjs",
@@ -554,9 +555,9 @@ describe("installCommand", () => {
   describe.each([
     { platform: "darwin", state: "Library/Application Support/nd-runtime", service: "Library/LaunchAgents/nd-factory.nd-runtime.plist" },
     { platform: "linux", state: ".local/state/nd-runtime", service: ".config/systemd/user/nd-runtime.service" },
-  ] as const)("$platform の Node.js と docker の場所", ({ platform, state, service }) => {
-    const install = async (path: string[], execPath: string): Promise<{ content: string; out: string }> => {
-      await writeState(join(home, state), registered);
+  ] as const)("$platform の Node.js・docker・ndf の場所", ({ platform, state, service }) => {
+    const install = async (path: string[], execPath: string, runRepos: string[] = []): Promise<{ content: string; out: string }> => {
+      await writeState(join(home, state), { ...registered, run_repos: runRepos });
       const f = fakeIo({ platform, env: { PATH: path.join(":") } });
       f.io.execPath = execPath;
       expect(await installCommand({ yes: true, configDirs: [] }, f.io)).toBe(0);
@@ -596,6 +597,29 @@ describe("installCommand", () => {
           ? `<key>PATH</key>\n    <string>/usr/bin:/bin:/usr/sbin:/sbin:${home}/docker &amp; bin</string>`
           : `Environment="PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${bin}"`,
       );
+    });
+
+    it("進み具合を送るリポジトリがあれば、版の入らない ndf の場所を足す。版の入る場所しか無ければ、打ち直しが要ることを出す", async () => {
+      const versioned = join(home, "plugins", "ndf", "12.2.2", "bin");
+      const linked = join(home, "linked");
+      const stable = join(home, "stable");
+      for (const dir of [versioned, linked, stable]) await mkdir(dir, { recursive: true });
+      for (const dir of [versioned, stable]) await writeFile(join(dir, "ndf"), "", { mode: 0o755 });
+      await symlink(join(versioned, "ndf"), join(linked, "ndf"));
+
+      const found = await install([versioned, linked, stable], "/usr/bin/node", [home]);
+      expect(found.content).toContain(`:${stable}`);
+      expect(found.content).not.toContain(versioned);
+      expect(found.out).not.toContain("ndf の場所は");
+
+      const fallback = await install([versioned, linked], "/usr/bin/node", [home]);
+      expect(fallback.content).toContain(`:${versioned}`);
+      expect(fallback.out).toContain("NDF を更新したら install を打ち直してください");
+
+      const none = await install([], "/usr/bin/node", [home]);
+      expect(none.content).not.toContain("PATH");
+      expect(none.out).toContain("ndf が PATH に見つからない");
+      expect((await install([stable], "/usr/bin/node")).content).not.toContain("PATH");
     });
   });
 

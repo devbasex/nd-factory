@@ -118,7 +118,7 @@ export function parseSessionFile(json: unknown, idFromName: string, containerId:
 }
 
 /** リンクをたどらずに開いて最大 `limit` バイトを読む。読めない・大きすぎるときは null */
-export async function readSmallFile(path: string, limit: number): Promise<Buffer | null> {
+async function readSmallFile(path: string, limit: number): Promise<Buffer | null> {
   let handle;
   try {
     handle = await open(path, constants.O_RDONLY | O_NOFOLLOW);

@@ -14,7 +14,7 @@
     {
       "id": "execution",
       "name": "実行",
-      "meaning": "スプリント・レーン・区間・実行の場所・推論の手段・進捗の事象"
+      "meaning": "スプリント・レーン・実行の場所・推論の手段・進捗の事象"
     },
     {
       "id": "judgment",
@@ -98,13 +98,7 @@
     {
       "term": "レーン",
       "context": "execution",
-      "meaning": "スプリントの中で、1 つのリポジトリの課題を NDF の工程で回す単位。同時に 1 つのコンテナで動く。NDF の契約が複数の課題を 1 回で渡すインタフェースを持つまでは、レーンの中の課題を順に流し、並列はリポジトリの間だけになる",
-      "source": "docs/nd-factory/design.md"
-    },
-    {
-      "term": "区間",
-      "context": "execution",
-      "meaning": "レーンの中で、ランナーが claude（`NDF_FACTORY_RUN` を入れた人のいない実行）を 1 回起動して次の区切り（承認・問い・終わり）まで動かした分",
+      "meaning": "スプリントの中で、1 つのリポジトリの課題をまとめて 1 回の ndf run で流す単位。手元のマシンでは持ち主の権限で直に動き、止まっても同じレーンのまま続きから流せる",
       "source": "docs/nd-factory/design.md"
     },
     {
@@ -116,7 +110,7 @@
     {
       "term": "手元のマシン",
       "context": "execution",
-      "meaning": "チームが登録し、nd ランタイムがレーンを受けて動かす利用者のマシン",
+      "meaning": "持ち主が登録し、nd ランタイムが ndf run を打ってレーンを流す利用者のマシン",
       "source": "docs/nd-factory/design.md"
     },
     {
@@ -128,19 +122,19 @@
     {
       "term": "承認の依頼",
       "context": "judgment",
-      "meaning": "NDF の承認ゲート（設計・リリース）か、レッドラインに当たる操作で、人の承認を求めるもの",
+      "meaning": "ndf run が承認の工程（設計・本番へのマージ）で止まったときと、オーガナイザーが起票を頼んだときに、人の承認を求めるもの",
       "source": "docs/nd-factory/design.md"
     },
     {
       "term": "問い",
       "context": "judgment",
-      "meaning": "NDF が区分を付けて人へ出す、承認の依頼でない問い",
+      "meaning": "レーンから人へ出す、承認の依頼でない質問。ndf run は出さないので、画面と API の形だけが残っている",
       "source": "docs/nd-factory/design.md"
     },
     {
       "term": "承認資料",
       "context": "judgment",
-      "meaning": "承認の依頼が添える、承認の判断に要る材料（題・目的・差分の要約・リンク）。要約値でバージョンを見分ける",
+      "meaning": "承認の依頼が添える、承認の判断に要る材料（設計の要約と差分・レビューの結果・リンク）。要約値でバージョンを見分ける",
       "source": "docs/nd-factory/design.md"
     },
     {
@@ -152,7 +146,7 @@
     {
       "term": "進行テーブルの DB",
       "context": "execution",
-      "meaning": "NDF の進行テーブルと耐久の記録を置く PostgreSQL。プロジェクトごとに分ける",
+      "meaning": "NDF 11 の進行テーブルを置く前提で用意した PostgreSQL。プロジェクトごとに分ける。ndf run は使わず、ホステッドの設計で使い方を決め直す",
       "source": "docs/nd-factory/design.md"
     },
     {
@@ -206,7 +200,7 @@
     {
       "term": "答えの送達",
       "context": "judgment",
-      "meaning": "確定した答えを、ランナーが NDF へ ndf answer で渡し終えるまでの流れ。状態は未渡し・渡し中・届いた・失敗。対象は NDF の区間の報告から作った承認の依頼（ndf-gate:* と ndf-ask:redline:<番号>）の答えと、ndf-ask:human-action を除く問いの答え（委任が確定したものも含む）。ndf-ask:human-action の答えと起票の依頼の答えは対象外",
+      "meaning": "確定した答えを、ランナーが ndf run の --approve か --reject で NDF へ渡し終えるまでの流れ。状態は未渡し・渡し中・届いた・失敗。起票の依頼の答えは対象外",
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
@@ -327,14 +321,18 @@
       "term": "ログインの連携の解除",
       "context": "identity",
       "meaning": "利用者が、IdP のアカウント（ログイン）と nd-factory の利用者との連携を解除し、そのログインの Cognito の利用者を消す操作（unlink。`logins.delete`）。動詞では「連携を解除する」と書く。最後の 1 つのログインの連携は解除できない",
-      "deprecated": ["ログインの外し"],
+      "deprecated": [
+        "ログインの外し"
+      ],
       "source": "docs/nd-factory/detail/signin.md"
     },
     {
       "term": "解除の予約",
       "context": "identity",
       "meaning": "ログインの連携を解除する要求が、Cognito を呼ぶ前に利用者ごとに 1 つだけ取る行。解除するログインと、最後のログインを残す条件を確保し、解除が確定したときにだけ消える。結果の分からない解除が残る間は、ほかのログインの連携を解除できない。予約の中の実行のリース（lease）は、Cognito を呼んでよい実行を 1 つに限る期限付きの権利で、期限が過ぎると同じログインの連携を解除する別の要求が引き継ぐ",
-      "deprecated": ["外しの予約"],
+      "deprecated": [
+        "外しの予約"
+      ],
       "source": "docs/nd-factory/detail/signin.md"
     },
     {
@@ -370,7 +368,7 @@
     {
       "term": "推論の中継",
       "context": "execution",
-      "meaning": "レーンの中の claude からの推論の要求に、claude に見せない資格情報を付けて推論の提供元へ送る部品。オーガナイザーのレーンではランナーが、手元のマシンでは nd ランタイムが持つ",
+      "meaning": "claude からの推論の要求に、claude に見せない資格情報を付けて推論の提供元へ送る部品。ホステッドのオーガナイザーのレーンと、隔離したレーンで使う",
       "source": "docs/nd-factory/detail/machine-security.md"
     },
     {
@@ -390,30 +388,6 @@
       "context": "platform",
       "meaning": "nd ランタイムの配布物とランナーのイメージの SHA-256・ダイジェストを並べ、配布キーで署名したファイル",
       "source": "docs/nd-factory/detail/machine-security.md"
-    },
-    {
-      "term": "進め方",
-      "context": "execution",
-      "meaning": "NDF のスプリントが、承認ゲートを人に尋ねるかを決める値（normal・auto・fast）。レーンで許すのは normal だけ",
-      "source": "docs/nd-factory/detail/runner.md"
-    },
-    {
-      "term": "自動の通過",
-      "context": "judgment",
-      "meaning": "NDF が MVV 判定の結果で、人に尋ねずに承認ゲートを通すこと。サービスの承認の確定に数えない",
-      "source": "docs/nd-factory/detail/runner.md"
-    },
-    {
-      "term": "引継ぎ文書",
-      "context": "execution",
-      "meaning": "NDF が会話を切り替えるときに、続きに要る内容を作業のリポジトリの .ndf/handoff/ に書くファイル",
-      "source": "docs/nd-factory/detail/runner.md"
-    },
-    {
-      "term": "読み手役の確認",
-      "context": "judgment",
-      "meaning": "NDF が承認を求める前に、文書を書いた担当とは別の AI に質問の文と承認資料を読ませる手順",
-      "source": "docs/nd-factory/detail/decisions.md"
     },
     {
       "term": "画面の通信の部品",
