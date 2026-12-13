@@ -1,9 +1,15 @@
 ---
 covers:
-  - "apps/nd-runtime/{package.json,tsconfig.json}"
-  - "apps/nd-runtime/{helpers,scripts,src}/**"
-  - "apps/api/src/modules/{local,machines}/**"
-  - "apps/api/src/entries/{local-purge-fn,machine-socket-fn,scheduled-fn}.ts"
+  - "apps/nd-runtime/package.json"
+  - "apps/nd-runtime/tsconfig.json"
+  - "apps/nd-runtime/helpers/**"
+  - "apps/nd-runtime/scripts/**"
+  - "apps/nd-runtime/src/**"
+  - "apps/api/src/modules/local/**"
+  - "apps/api/src/modules/machines/**"
+  - "apps/api/src/entries/local-purge-fn.ts"
+  - "apps/api/src/entries/machine-socket-fn.ts"
+  - "apps/api/src/entries/scheduled-fn.ts"
 ---
 # 手元のマシンと nd ランタイム
 

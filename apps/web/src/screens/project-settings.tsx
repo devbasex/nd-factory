@@ -22,9 +22,9 @@ import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, BlindDialog } from "./shared/settings-parts.tsx";
 
-// R8 プロジェクトの設定。名前・リポジトリ（主・サブ）・割り当てたチーム・移す先と状態（screens.md の「設定の各画面」の R8 の行）。
+// R8 プロジェクトの設定。名前・リポジトリ（主・サブ）・割り当てたチーム・移す先と状態（web-screens.md の「決めたことと理由」）。
 // オフラインでは「読めない」画面で、つながっていない端末で開いても中身を出さない。割り当てを移す・取り下げる・閉じるは
-// 確定待ちの操作で、表示したまま接続が切れたときだけ確定待ちに置ける（screens.md の「操作の 3 つの区分」）。
+// 確定待ちの操作で、表示したまま接続が切れたときだけ確定待ちに置ける（web-data.md の「操作の 3 つの扱い」）。
 // メンバーには操作を出さず、読む項目だけを出す（決定 120）
 
 type GetOp = Extract<(typeof OPERATIONS)[number], { name: "projects.get" }>;

@@ -13,7 +13,7 @@ const { read, human } = ownedBy("#11");
 
 const kind = z.enum(["read", "run", "manage"]);
 
-// 委任の一覧の行（docs/design/api.md の「委任」と、screens.md の R14 の委任の一覧の項目）。token は持たない
+// 委任の一覧の行（docs/design/api.md の「委任」と、画面 R14 の委任の一覧の項目）。token は持たない
 const delegationRow = z.strictObject({
   delegation_id: idOf("dlg"),
   client_name: z.string().min(1).max(64),
@@ -105,10 +105,10 @@ export const DELEGATION_OPERATIONS = [
   }),
 ] as const;
 
-// 操作の記録の入口（screens.md の R13 の入口の値）
+// 操作の記録の入口（画面 R13 の入口の値）
 const entry = z.enum(["screen", "api", "mcp", "runner", "machine", "github", "scheduled", "db_setup"]);
 
-// 操作の記録の 1 行（screens.md の R13 の項目と data.md の操作の記録の列）。主体は人か、だれの委任のどのクライアントか。
+// 操作の記録の 1 行（画面 R13 の項目と data.md の操作の記録の列）。主体は人か、だれの委任のどのクライアントか。
 // 秘密と個人情報の値は記録に無いので、行の形にも持たない（I9）。対象は操作の対象の ID
 const actor = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("human"), user_id: idOf("usr"), display_name: z.string().max(32) }),

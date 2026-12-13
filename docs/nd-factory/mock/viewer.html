@@ -47,7 +47,7 @@
 <div id="stage"><div id="world"></div></div>
 <div id="err"></div>
 <script>
-// docs/design/mock/project/canvas.json を読み、キャンバスと同じ位置に枚（iframe）と付箋を置く。
+// docs/nd-factory/mock/project/canvas.json を読み、キャンバスと同じ位置に枚（iframe）と付箋を置く。
 // 枚のファイルはキャンバスの型が配る support.js を読むが、リポジトリには置かないため、テーマの切り替えは効かない。
 const BASE = 'project/';
 const stage = document.getElementById('stage');
@@ -172,7 +172,7 @@ fetch(BASE + 'canvas.json').then(r => {
 }).catch(e => {
   const el = document.getElementById('err');
   el.style.display = 'block';
-  el.textContent = e.message + '。ファイルを直に開くとブラウザが読み込みを止めるので、python3 -m http.server --bind 127.0.0.1 -d docs/design/mock を打って http://127.0.0.1:8000/viewer.html を開く。';
+  el.textContent = e.message + '。ファイルを直に開くとブラウザが読み込みを止めるので、python3 -m http.server --bind 127.0.0.1 -d docs/nd-factory/mock を打って http://127.0.0.1:8000/viewer.html を開く。';
 });
 </script>
 </body>

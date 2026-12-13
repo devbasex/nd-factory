@@ -24,7 +24,7 @@ import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 
 // R6 承認の詳細。承認資料を読み、承認するか差し戻すかを確定する。起票の依頼は送信先と中身を出し、起票するかを決める
-// （screens.md の「承認の詳細」）
+// （web-screens.md の「承認の流れ」）
 
 type GetOp = Extract<(typeof OPERATIONS)[number], { name: "approvals.get" }>;
 type Approval = Extract<ResultOf<GetOp>, { ok: true }>["item"];

@@ -20,7 +20,7 @@ import { useWriter } from "./shared/use-writer.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 
 // R16 承認待ちの一覧。止まったオーガナイザー・人を待つもの・動いているスプリントの順に節を出す
-// （screens.md の「承認待ちの一覧」）。節の読み出しはプロジェクトごとで、読めなかったプロジェクトは数だけを出す
+// （web-screens.md の「承認の流れ」）。節の読み出しはプロジェクトごとで、読めなかったプロジェクトは数だけを出す
 
 // 見られるプロジェクトの読み出し（projects.list の全ページ）。枠の操作なので、組み立てが渡す
 export type ProjectsSource = () => Promise<PagesRead<ListRow<"projects.list">>>;

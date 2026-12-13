@@ -92,7 +92,7 @@ describe("routeClientOf", () => {
   });
 });
 
-// 全体の設計の機能一覧のうち、画面が受け持つ機能（screens.md の画面一覧。F27 は R17 の手元の会話）
+// 全体の設計の機能一覧のうち、画面が受け持つ機能（web-routes.md の画面一覧。F27 は R17 の手元の会話）
 const SCREEN_FEATURES = [...Array.from({ length: 20 }, (_, i) => `F${i + 1}`), "F24", "F25", "F27"];
 
 // ルートの操作の表のどの操作の機能（スキーマの正本の features）にも現れない機能

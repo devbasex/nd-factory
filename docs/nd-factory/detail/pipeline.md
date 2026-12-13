@@ -1,7 +1,13 @@
 ---
 covers:
   - "infra/bin/app-bootstrap.ts"
-  - "infra/lib/{app-bootstrap-template,assembly-check,assembly-digest,bootstrap-collision,confirmation-stage,deploy-guard,pipeline-stack}.ts"
+  - "infra/lib/app-bootstrap-template.ts"
+  - "infra/lib/assembly-check.ts"
+  - "infra/lib/assembly-digest.ts"
+  - "infra/lib/bootstrap-collision.ts"
+  - "infra/lib/confirmation-stage.ts"
+  - "infra/lib/deploy-guard.ts"
+  - "infra/lib/pipeline-stack.ts"
 ---
 # 反映のパイプライン
 

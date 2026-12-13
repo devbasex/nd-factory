@@ -1,8 +1,12 @@
 ---
 covers:
   - "apps/api/src/db-prep/**"
-  - "apps/api/src/entries/{census,db-prep,migrate}.ts"
-  - "infra/lib/{db-prep-function,progress-db,service-table}.ts"
+  - "apps/api/src/entries/census.ts"
+  - "apps/api/src/entries/db-prep.ts"
+  - "apps/api/src/entries/migrate.ts"
+  - "infra/lib/db-prep-function.ts"
+  - "infra/lib/progress-db.ts"
+  - "infra/lib/service-table.ts"
 ---
 # データベース
 

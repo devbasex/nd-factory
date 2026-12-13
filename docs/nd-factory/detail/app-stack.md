@@ -1,8 +1,16 @@
 ---
 covers:
-  - "infra/{package.json,tsconfig.json,cdk.json}"
+  - "infra/package.json"
+  - "infra/tsconfig.json"
+  - "infra/cdk.json"
   - "infra/bin/app.ts"
-  - "infra/lib/{api-routes,app-stack,cost-watch,naming,network,tasks,web-rewrite}.ts"
+  - "infra/lib/api-routes.ts"
+  - "infra/lib/app-stack.ts"
+  - "infra/lib/cost-watch.ts"
+  - "infra/lib/naming.ts"
+  - "infra/lib/network.ts"
+  - "infra/lib/tasks.ts"
+  - "infra/lib/web-rewrite.ts"
 ---
 # AWS のスタック
 
@@ -36,6 +44,19 @@ flowchart LR
   B["予算"] --> SNS["運用の知らせ"]
 ```
 
+## 画面の配信の書き換え
+
+画面のルートを直に開いても、保存先には同じ名前のファイルが無い。CloudFront の関数が、path の最後の `/` より後ろに `.` が無い要求を `index.html` に書き換える（[決定 141](../../design/platform.md#決定の記録)）。Service Worker の保存が無い端末でも、共有された URL・通知・サインインの戻りから画面が開く。
+
+- **`.` の有無だけで決める**。画面のルートの一覧を関数に持つと、正本が 2 か所になる。配信の関数は、ファイルがあるかを引けない。画面のルートの最後の部分に `.` を使わないことが条件になる
+- **403・404 を画面に差し替える設定は使わない**。無い設定のファイルや画面の部品まで HTML の 200 で返り、配信の失敗が隠れ、Service Worker が誤った中身を保存する
+- **画面の部品（`/assets/`）には関数を結ばない**。書き換える必要が無く、無いファイルは 403 のまま返す
+- **関数のコードを TypeScript の文字列で持つ**。テストが評価するものと、配信に載せるものが同じ文字列になる
+- **反映のロールが扱える関数を、この設置の名前とタグの両方で限る**。タグだけで限ると、ほかの設置の名前の関数を作れる。許可の文は上限（6,144 文字）に近いので、資源の種類を足すときは先に文の分け方を決める
+- 許可を変えるときは、専用の bootstrap → パイプラインのスタック → アプリの順に反映する。逆にすると、関数を作る権限が無くて巻き戻る
+
+合成したテンプレートがこの形を守ることは、スタックの決まりの検査が見る。実際の配信の応答は CI から確かめられないので、反映の後に手で確かめる。
+
 ## 異常系
 
 | 起きたこと | 扱い |
@@ -57,7 +78,7 @@ flowchart LR
 - **VPC の範囲を、よく使われる範囲から外す**。後で手元のネットワークとつなぐ人の番号と重ならない
 - **予算は 5 人のチームの見込みに余裕を足した額にする**。見込みは [費用](../../design/platform.md#費用) にある
 
-細かい仕様は [アプリのスタック](../../specifications/app-stack-infrastructure.md) と [画面の URL の書き換え](../../specifications/web-route-rewrite.md) にある。
+細かい仕様は [アプリのスタック](../../specifications/app-stack-infrastructure.md) にある。
 
 ## これから作るもの
 

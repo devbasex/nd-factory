@@ -1,7 +1,18 @@
 ---
 covers:
-  - "packages/core/{package.json,tsconfig.json}"
-  - "packages/core/src/{audit,clock,conditional-write,db,idempotency,ids,log,outbound,redact,retry,usage-limit}.ts"
+  - "packages/core/package.json"
+  - "packages/core/tsconfig.json"
+  - "packages/core/src/audit.ts"
+  - "packages/core/src/clock.ts"
+  - "packages/core/src/conditional-write.ts"
+  - "packages/core/src/db.ts"
+  - "packages/core/src/idempotency.ts"
+  - "packages/core/src/ids.ts"
+  - "packages/core/src/log.ts"
+  - "packages/core/src/outbound.ts"
+  - "packages/core/src/redact.ts"
+  - "packages/core/src/retry.ts"
+  - "packages/core/src/usage-limit.ts"
 ---
 # 横断の部品（core）
 

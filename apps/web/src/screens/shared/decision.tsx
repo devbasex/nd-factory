@@ -13,7 +13,7 @@ import { TimeText } from "../../ui/time-text.tsx";
 import { useWriter } from "./use-writer.ts";
 import type { RereadRow, UnconfirmedWrite, Writer, WriteOutcome } from "./write.ts";
 
-// 承認の詳細（R6）と問い（R7）が共有する、答えの確定と状態の出し方（screens.md の承認の詳細の状態の表）
+// 承認の詳細（R6）と問い（R7）が共有する、答えの確定と状態の出し方（web-screens.md の「承認の流れ」）
 
 type DecisionRoute = "R6" | "R7";
 

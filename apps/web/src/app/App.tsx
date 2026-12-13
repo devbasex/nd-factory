@@ -600,7 +600,7 @@ function Content({ deps, state }: { deps: AppDeps; state: BootState }) {
   }
 }
 
-// 画面の言語と時刻帯は、自分の設定を先にし、無ければブラウザーの値にする（画面の文書の「言語の決め方」）。
+// 画面の言語と時刻帯は、自分の設定を先にし、無ければブラウザーの値にする（web-foundation.md の「国際化」）。
 // ブラウザーが知らない時刻帯の名前は使わない
 function withSettings(base: I18n, locale: DisplaySettings["locale"] | undefined, timeZone: string | undefined): I18n {
   const known = (zone: string) => {

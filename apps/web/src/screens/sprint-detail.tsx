@@ -27,7 +27,7 @@ import type { UnconfirmedWrite, WriteOutcome } from "./shared/write.ts";
 import { SPRINT_STATES } from "./sprints.tsx";
 
 // R5 スプリントの詳細。見出し・人を待つもの・レーン・進捗の事象・止まった理由を出し、動いているスプリントを取り消せる
-// （screens.md の「スプリントの詳細」）
+// （web-screens.md の「止まったときに人へ伝えること」）
 
 type GetOp = Extract<(typeof OPERATIONS)[number], { name: "sprints.get" }>;
 type Sprint = Extract<ResultOf<GetOp>, { ok: true }>["item"];

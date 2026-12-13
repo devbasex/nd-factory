@@ -14,7 +14,7 @@ import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 
 // R15 オーガナイザーの会話。見出し（題・状態のバッジ・実行の場所・承認待ちの件数・止まった理由と手・終える／再開する）と、会話の流れと入力欄
-// （screens.md の「オーガナイザー（一覧と会話）」）
+// （web-screens.md の「会話」）
 
 export function OrganizerChatScreen({ client, io, self, frame, params }: RouteScreenProps<"R15">) {
   const { t } = useI18n();
@@ -39,7 +39,7 @@ export function OrganizerChatScreen({ client, io, self, frame, params }: RouteSc
   const openedId = organizer?.organizer_id ?? null;
   const openedProject = organizer?.project_id ?? null;
   const device = io.device;
-  // 開いた会話を端末のキャッシュに置き、次に R2 を開いたときにこの会話を出す（screens.md の R2）
+  // 開いた会話を端末のキャッシュに置き、次に R2 を開いたときにこの会話を出す（web-routes.md の「画面マップ」）
   useEffect(() => {
     if (openedId === null || openedProject === null || device === null) return;
     void device.remember("last-conversation", { organizer_id: openedId, project_id: openedProject });

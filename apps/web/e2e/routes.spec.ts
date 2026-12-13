@@ -38,7 +38,7 @@ for (const route of ROUTES) {
   });
 }
 
-// サインインの後に戻す先から R1 を除く（screens.md の画面マップのサインインの戻り）。R1 から入るとオーガナイザー（R2）の / が開く
+// サインインの後に戻す先から R1 を除く（web-routes.md の「画面マップ」のサインインの戻り）。R1 から入るとオーガナイザー（R2）の / が開く
 test("本番の mode でも、サインインを挟んで 17 本の path がそれぞれの画面を出す", async ({ page }) => {
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await signIn(page, "/signin");
