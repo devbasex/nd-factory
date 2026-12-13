@@ -398,11 +398,24 @@ describe("appExecutionPolicy と appLocalExecutionPolicy", () => {
     expect(allowedWithTags("kms:TagResource", KEY, { ...tags, ...tagsOf("ResourceTag", "acme", "test") })).toBe(true);
   });
 
-  // 実行のロールは鍵で署名・暗号化・復号しない。設置の外の鍵を使えないよう、これらの許可は持たない
-  // （kms:GenerateDataKey は鍵の行の *Key* に当たるが、その文はこの設置のタグの鍵に限る）
-  it.each(["kms:Sign", "kms:Decrypt", "kms:Encrypt", "kms:ReEncryptFrom"])("%s を許さない", (action) => {
-    expect(statements(doc, "Allow", action)).toEqual([]);
+  // 実行のロールは鍵で署名しない
+  it("kms:Sign を許さない", () => {
+    expect(statements(doc, "Allow", "kms:Sign")).toEqual([]);
   });
+
+  // DynamoDB は表 local を作るとき、呼んだ主体（実行のロール）が鍵で暗号化と復号をできるかを確かめる。
+  // 直に呼ぶ使用と、設置の外の鍵は許さない
+  it.each(["kms:Decrypt", "kms:Encrypt", "kms:ReEncryptFrom", "kms:ReEncryptTo"])(
+    "%s は、この設置のタグの鍵を DynamoDB を通して使うときだけ許す",
+    (action) => {
+      const viaDynamoDb = { "kms:ViaService": "dynamodb.us-west-2.amazonaws.com" };
+      expect(allowedWithTags(action, KEY, { ...tagsOf("ResourceTag", "acme", "test"), ...viaDynamoDb })).toBe(true);
+      expect(allowedWithTags(action, KEY, tagsOf("ResourceTag", "acme", "test"))).toBe(false);
+      expect(allowedWithTags(action, KEY, { ...tagsOf("ResourceTag", "acme", "test"), "kms:ViaService": "s3.us-west-2.amazonaws.com" })).toBe(false);
+      expect(allowedWithTags(action, KEY, { ...tagsOf("ResourceTag", "other", "test"), ...viaDynamoDb })).toBe(false);
+      expect(allowedWithTags(action, KEY, viaDynamoDb)).toBe(false);
+    },
+  );
 
   // 表 local の鍵の利用の許可は DynamoDB が作る。設置の外の鍵と、人やサービスでない主体のための許可は作れない
   it("kms:CreateGrant は、この設置のタグの鍵に、AWS のサービスが資源のために作るときだけ許す", () => {
