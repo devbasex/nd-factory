@@ -10,12 +10,14 @@ import { emailLabel } from "./users.ts";
 
 export const seatRole = z.enum(["owner", "member"]);
 
+// 料金プランの行の名前（data/plans.json の name と同じ形）
+export const planName = z.string().regex(/^[a-z][a-z0-9_]*$/);
+
 // チーム（TEAM#<チーム> / TEAM）。上書き
 export const teamRow = overwriteRow(1, {
   team_id: idOf("team"),
   name: z.string().min(1).max(100),
-  // 料金プランの行の名前（data/plans.json の name と同じ形）
-  plan: z.string().regex(/^[a-z][a-z0-9_]*$/),
+  plan: planName,
   currency: currencyCode,
   monthly_cap: money.optional(),
   default_place: place,

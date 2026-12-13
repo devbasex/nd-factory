@@ -205,7 +205,8 @@ const LOCAL_USER_OPERATIONS = ["local_inputs.create", "local_inputs.list", "loca
 const PROJECT_OPERATIONS = OPERATIONS.filter((op) => op.features.some((f) => f === "F4" || f === "F5")).map((op) => op.name);
 // #6 が処理を持つ 11 の操作（スプリント・レーン・進捗の事象・実行の場所）
 const SPRINT_OPERATIONS = ["execution_settings.get", "execution_settings.update", "issue_candidates.list", "lanes.list", "lanes.resume", "progress_events.list", "sprints.cancel", "sprints.create", "sprints.get", "sprints.list", "waiting_counts.get"];
-const HANDLED_OPERATIONS = [...SIGNIN_TEAM_OPERATIONS, ...PROJECT_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...SPRINT_OPERATIONS];
+// #287 が処理を持つ、操作の記録の読み出し
+const HANDLED_OPERATIONS = [...SIGNIN_TEAM_OPERATIONS, ...PROJECT_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...SPRINT_OPERATIONS, "audit_records.list"];
 
 describe("defaultApiDeps", () => {
   const tables = Object.fromEntries(TABLE_PURPOSES.map((purpose) => [`${purpose.toUpperCase()}_TABLE`, `acme-test-${purpose}`]));
@@ -230,7 +231,7 @@ describe("defaultApiDeps", () => {
     expect(PROJECT_OPERATIONS).toHaveLength(11);
   });
 
-  it("ハンドラーの表の鍵が、操作の表の #4 の 18 と #5 の 11 の操作と、手元のマシンと手元の会話の 10 と、#6 の 11 の操作に一致する（条件 37・#399・#400・#402）", () => {
+  it("ハンドラーの表の鍵が、操作の表の #4 の 18 と #5 の 11 の操作と、手元のマシンと手元の会話の 10 と、#6 の 11 の操作と、操作の記録の読み出しに一致する（条件 37・#287・#399・#400・#402）", () => {
     const deps = defaultApiDeps(env, new FakeStore().asClient());
     expect(Object.keys(deps.handlers).sort()).toEqual([...HANDLED_OPERATIONS].sort());
     expect(deps.operations).toBe(OPERATIONS);

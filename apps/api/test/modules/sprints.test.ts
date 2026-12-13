@@ -1,7 +1,7 @@
 import type { LaneInstructionResult, LaneRun, LaneRunItem } from "@nd-factory/contracts/machine-endpoint";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { type LaneHost, machineCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { type LaneReport, machineCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
 import { projectCodec, type ProjectRow, repositoryCodec } from "@nd-factory/contracts/rows/projects";
 import type { LaneRow } from "@nd-factory/contracts/rows/sprints";
 import { seatCodec, teamCodec, usageMonthCodec } from "@nd-factory/contracts/rows/teams";
@@ -48,7 +48,7 @@ const delegation = (userId: Id<"usr">): Principal => ({ kind: "delegation", user
 type Result = { ok: boolean; status?: number; reason?: string; item: Record<string, unknown>; items: Record<string, unknown>[]; next_cursor: string | null };
 type LaneView = { lane_id: string; repository: string; state: string; phase: string | null; after: string[]; issues: Record<string, unknown>[]; stop_reason: string | null; status_unreadable: boolean; offline_since: string | null; can_resume: boolean; version: number };
 
-const HOST: LaneHost = { repositories: REPOS.map((repository) => ({ repository, concurrency: null })), lane_limit: 2, ndf_usable: true, tmux_usable: true };
+const HOST: LaneReport = { repos: REPOS.map((repo) => ({ repo, concurrency: null })), max_lanes: 2, problems: [] };
 
 const issue = (number: number, over: Partial<GithubIssue> = {}): GithubIssue => ({ number, title: `課題 ${number}`, url: `https://github.com/acme/web/issues/${number}`, author: "acme-dev", milestone: null, updated_at: AT, ...over });
 
@@ -66,7 +66,7 @@ const fakeIssuesApp = (issues: FakeIssues): Pick<GithubApp, "openIssues" | "open
   },
 });
 
-function world(options: { plan?: string; host?: Partial<LaneHost>; issues?: FakeIssues } = {}) {
+function world(options: { plan?: string; host?: Partial<LaneReport>; issues?: FakeIssues } = {}) {
   const table = fakeTable();
   const now = { ms: T0 };
   const clock = createClock(() => now.ms);
@@ -96,7 +96,7 @@ function world(options: { plan?: string; host?: Partial<LaneHost>; issues?: Fake
   REPOS.forEach((github_repo, k) => table.seed("projects", writeRow(repositoryCodec, { schema_version: 1, version: 1, incarnation: INC, repo_id: id("repo", k + 1), project_id: PRJ, github_repo, installation_id: 1001, primary: k === 0, added_at: AT })));
 
   const machine = (machine_id: Id<"mch">, user_id: Id<"usr"> = OWNER, over: Partial<MachineRow> = {}) =>
-    table.seed("local", writeRow(machineCodec, { schema_version: 1, version: 1, incarnation: INC, user_id, machine_id, name: "acme-pc", fingerprint: "fp", token_sha256: { current: "a".repeat(64), retired: [] }, recent_jtis: [], state: "online", created_at: AT, last_heartbeat_at: new Date(now.ms).toISOString(), lane_host: { ...HOST, ...options.host }, ...over } as MachineRow));
+    table.seed("local", writeRow(machineCodec, { schema_version: 1, version: 1, incarnation: INC, user_id, machine_id, name: "acme-pc", fingerprint: "fp", token_sha256: { current: "a".repeat(64), retired: [] }, recent_jtis: [], state: "online", created_at: AT, last_heartbeat_at: new Date(now.ms).toISOString(), lanes: { ...HOST, ...options.host }, ...over } as MachineRow));
   machine(MCH);
   machine(MCH2);
   machine(MEMBER_MCH, MEMBER);
@@ -183,11 +183,11 @@ describe("スプリントを始める（F8）", () => {
     expect(await w.start({ machine_id: id("mch", 0xdead) })).toMatchObject(refusal(403, "not_machine_owner"));
     w.machine(MCH2, OWNER, { state: "deleted" });
     expect(await w.start({ machine_id: MCH2 })).toMatchObject(refusal(403, "not_machine_owner"));
-    for (const over of [{ state: "pending" }, { lane_host: undefined }, { lane_host: { ...HOST, ndf_usable: false } }, { lane_host: { ...HOST, tmux_usable: false } }] as Partial<MachineRow>[]) {
+    for (const over of [{ state: "pending" }, { lanes: undefined }, { lanes: { ...HOST, problems: ["ndf_too_old"] } }, { lanes: { ...HOST, problems: ["tmux_missing"] } }] as Partial<MachineRow>[]) {
       w.machine(MCH2, OWNER, over);
       expect(await w.start({ machine_id: MCH2 })).toMatchObject(refusal(409, "ndf_unusable"));
     }
-    w.machine(MCH2, OWNER, { lane_host: { ...HOST, repositories: [{ repository: "acme/api", concurrency: 1 }] } });
+    w.machine(MCH2, OWNER, { lanes: { ...HOST, repos: [{ repo: "acme/api", concurrency: 1 }] } });
     expect(await w.start({ machine_id: MCH2 })).toMatchObject(refusal(409, "repo_not_allowed"));
     expect(await w.start({ issues: ["acme/elsewhere#1"] })).toMatchObject(refusal(409, "repo_not_in_project"));
     expect(await w.start({ issues: ["acme/web#1", "acme/Web#1"] })).toMatchObject(refusal(400, "item_invalid"));
@@ -236,7 +236,7 @@ describe("スプリントを始める（F8）", () => {
 
 describe("割り当てと枠（#59）", () => {
   it("マシンの上限まで割り当て、終わったら枠を返して次を割り当てる", async () => {
-    const w = world({ host: { lane_limit: 1 } });
+    const w = world({ host: { max_lanes: 1 } });
     const first = await w.started();
     w.now.ms += 1000;
     const second = await w.started({ issues: ["acme/web#13"] });
@@ -291,7 +291,7 @@ describe("割り当てと枠（#59）", () => {
     await w.heartbeat();
     expect((await w.lane(id)).state).toBe("waiting");
     w.project(PRJ, TEAM, { running_sprints: 1 });
-    w.machine(MCH, OWNER, { lane_host: { ...HOST, repositories: [] } });
+    w.machine(MCH, OWNER, { lanes: { ...HOST, repos: [] } });
     await w.heartbeat();
     expect((await w.lane(id)).state).toBe("waiting");
     w.machine(MCH);
@@ -593,8 +593,8 @@ describe("実行の場所（F17 の手元のマシンの部分）", () => {
 describe("エンドポイント machine の上のレーンのやりとり", () => {
   it("ハートビートで流せるリポジトリを知らせ、指示を受け取り、起動の結果を返す", async () => {
     const e = await newEnv();
-    const first = await register(e, { lane_host: HOST });
-    expect(machineRowNow(e)?.["lane_host"]).toEqual(HOST);
+    const first = await register(e, { lanes: HOST });
+    expect(machineRowNow(e)?.["lanes"]).toEqual(HOST);
     expect(bodyOf(first.response)).not.toHaveProperty("lanes");
     const list = await send(e, { path: "/v1/machine/lane_instructions/list", body: {}, token: first.token, nonce: first.nonce });
     expect([list.statusCode, bodyOf(list)]).toEqual([200, expect.objectContaining({ instructions: [] })]);

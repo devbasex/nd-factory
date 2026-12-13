@@ -27,6 +27,7 @@ const machine = (over: Partial<MachineRow> = {}): MachineRow => ({
   quota_state: "none",
   stored_bytes_30d: 0,
   max_stored_bytes: 1,
+  lanes: null,
   places: [],
   ...over,
 });
@@ -167,6 +168,16 @@ describe("machineNotices", () => {
       "quota",
       "collector",
     ]);
+  });
+
+  it("レーンを受けられない理由を、1 つずつの文言にする。前の写しに項目が無ければ何も足さない", () => {
+    const lanes = { repos: [{ repo: "acme/web", concurrency: null }], max_lanes: 2 };
+    expect(keys({ lanes: { ...lanes, problems: [] } })).toEqual([]);
+    expect(keys({ lanes: { ...lanes, problems: ["tmux_missing", "ndf_missing"] } })).toEqual([
+      ["lanes", "local.notices.tmuxMissing", "warn"],
+      ["lanes", "local.notices.ndfMissing", "warn"],
+    ]);
+    expect(keys({ lanes: undefined as never })).toEqual([]);
   });
 
   it("知らない値では何も足さない", () => {

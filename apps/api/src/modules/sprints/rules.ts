@@ -1,4 +1,4 @@
-import type { LaneHost } from "@nd-factory/contracts/rows/local";
+import type { LaneReport } from "@nd-factory/contracts/rows/local";
 import { type TeamRow, usageMonthCodec } from "@nd-factory/contracts/rows/teams";
 import type { Clock } from "@nd-factory/core/clock";
 import type { Db } from "@nd-factory/core/db";
@@ -30,8 +30,8 @@ export async function teamLaneLimit(db: Db, teamId: string): Promise<number | nu
 }
 
 // マシンがリポジトリのレーンを流せない理由。流せれば null。まだ何も知らせていないマシンは NDF が使えるか分からないので流さない
-export function hostRefusal(host: LaneHost | undefined, repositories: readonly string[]): "ndf_unusable" | "repo_not_allowed" | null {
-  if (host === undefined || !host.ndf_usable || !host.tmux_usable) return "ndf_unusable";
-  const allowed = new Set(host.repositories.map((r) => r.repository.toLowerCase()));
+export function hostRefusal(host: LaneReport | undefined, repositories: readonly string[]): "ndf_unusable" | "repo_not_allowed" | null {
+  if (host === undefined || host.problems.length > 0) return "ndf_unusable";
+  const allowed = new Set(host.repos.map((r) => r.repo.toLowerCase()));
   return repositories.every((r) => allowed.has(r.toLowerCase())) ? null : "repo_not_allowed";
 }

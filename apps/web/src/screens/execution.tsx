@@ -1,9 +1,10 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { useCallback, useMemo, useState } from "react";
-import { useLocation } from "react-router";
+import { Link, useLocation } from "react-router";
 import type { ListRow, RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
+import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { DetailList } from "../ui/detail-list.tsx";
@@ -22,7 +23,7 @@ import { ActionNotes, BlindDialog, errorsOf, ListState, rowsOf } from "./shared/
 import { INFERENCE_KEYS, PLACE_KEYS } from "./shared/sprint-keys.ts";
 
 // R11 実行の場所。チームの既定の実行の場所と推論の手段・持ち込みのキーの一覧を出し、持ち主には変える・キーを足す・外すを出す
-// （users-and-teams.md の「画面の決まり」）。メンバーには読むだけ。手元のマシンは持ち主の利用者に登録するので R14 に置く。
+// （users-and-teams.md の「画面の決まり」）。メンバーには読むだけ。手元のマシンは持ち主の利用者に登録するので R14 に置き、ここからはリンクだけを出す。
 // byok のキーの値は、結果の形が持たないので画面にも出ない。足すダイアログの欄は値を伏せ、確定か閉じたときに消す。
 // オフラインでは「読めない」画面
 
@@ -230,6 +231,12 @@ export function ExecutionScreen({ client, io, frame, params }: RouteScreenProps<
         <ActionNotes action={action} online={online} />
         <SettingsSection key={`${settings.team_id}:${settings.version}`} settings={settings} owner={owner} action={action} online={online} />
         <KeysSection teamId={teamId} keys={keys} owner={owner} action={action} online={online} />
+        <p className="nd-note">
+          {t("screens.execution.machinesNote")}{" "}
+          <Link className="nd-link-block" to={routePath("R14")}>
+            {t("screens.execution.actions.machines")}
+          </Link>
+        </p>
       </div>
     );
   }

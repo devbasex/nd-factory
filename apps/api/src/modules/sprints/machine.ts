@@ -38,7 +38,7 @@ type Pass = { readonly db: Db; readonly now: string; readonly nowMs: number; rea
 // 待ちのレーンを割り当て、チームとマシンの枠を同じトランザクションで取る。取れなければ待ちに残す
 async function assign(pass: Pass, machine: MachineRow, lane: LaneRow): Promise<void> {
   const { db, now } = pass;
-  const host = machine.lane_host;
+  const host = machine.lanes;
   // 始めた後にマシンの許しや NDF が変わったら、戻るまで割り当てない
   if (host === undefined || hostRefusal(host, [lane.repository]) !== null) return;
   const project = await loadProject(db, lane.project_id);
@@ -55,7 +55,7 @@ async function assign(pass: Pass, machine: MachineRow, lane: LaneRow): Promise<v
   ];
   const limits = new Map([
     [lane.team_id, await teamLaneLimit(db, lane.team_id)],
-    [lane.machine_id, host.lane_limit],
+    [lane.machine_id, host.max_lanes],
   ]);
   await changeSprint(
     db,

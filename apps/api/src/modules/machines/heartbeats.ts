@@ -90,11 +90,11 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     paused: request.paused,
     runtime_version: context.runtimeVersion,
     clock_skew_seconds: Math.round(auth.accept.iat - nowMs / 1000),
-    ...(request.lane_host === undefined ? {} : { lane_host: request.lane_host }),
   };
   const also: TransactItem[] = [];
   if (!request.paused) {
     if (request.places !== undefined) set["places"] = mergePlaces(row.places ?? [], request.places, nowMs);
+    if (request.lanes !== undefined) set["lanes"] = request.lanes;
     also.push(...(await local.buildSessionWrites(deps.db, auth.machineId, request.sessions, nowMs)));
     const statuses = request.statuses ?? [];
     if (statuses.length > 0) {

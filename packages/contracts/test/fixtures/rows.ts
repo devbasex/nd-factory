@@ -25,6 +25,8 @@ import {
   purgeMarkRow,
   readMarkKey,
   readMarkRow,
+  retiredKeyKey,
+  retiredKeyRow,
   runsKey,
   runsRow,
   statusKey,
@@ -209,6 +211,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: machineCountKey,
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, active: 1 },
+  },
+  retired_key: {
+    schema: retiredKeyRow,
+    keyOf: retiredKeyKey,
+    overwrite: false,
+    sample: { schema_version: 1, incarnation: INC, fingerprint: "acme-fingerprint" },
   },
   connection: {
     schema: connectionRow,

@@ -163,6 +163,8 @@ describe("実行の場所（R11）", () => {
     // 「手元のマシン」は実行の場所の設定の値としては残るので、節の見出しで確かめる
     expect([...host.querySelectorAll("h2")].map((h) => h.textContent)).not.toContain("手元のマシン");
     expect(calls.some((c) => c.name.startsWith("machine"))).toBe(false);
+    // 登録と、止めたマシンの登録の解除は、R14 へのリンクでたどる
+    expect([...host.querySelectorAll("a")].find((a) => a.textContent === "自分の設定を開く")?.getAttribute("href")).toBe("/me");
   });
 
   it("キーを足すと、書いた値を送り、送った後の画面と入力欄にキーの値を残さない", async () => {
@@ -215,6 +217,7 @@ describe("使える量と費用（R12）", () => {
     const { host } = screen(UsageScreen as Screen, handlerOf());
     await ready(host);
     expect(section(host, "usage").textContent).toContain("$123.45");
+    expect(host.querySelector('[data-part="plan"]')?.textContent).toBe("上限なし");
     expect(host.querySelector('[data-part="cap"]')?.textContent).toContain("$500.00");
     await until(() => expect(section(host, "records").querySelectorAll("[data-sprint]")).toHaveLength(1));
     // 1 つのスプリントの記録の額を足して出す（180 + 125 セント）
@@ -279,6 +282,14 @@ describe("操作の記録（R13）", () => {
     expect(host.querySelectorAll("[data-record]")).toHaveLength(roleRecords("member").length);
     expect(inputLabeled(section(host, "filters"), "主体")).toBeNull();
     expect(named("audit_records.list").every((c) => !("actor" in c.item))).toBe(true);
+  });
+
+  it("絞り込みに当たる行の無いページに続きがあれば、行が現れるまで読み進める", async () => {
+    const page = (it: Row) => (it["cursor"] === undefined ? { ok: true, items: [], next_cursor: "next-page" } : list(roleRecords("member")));
+    const { host, named } = screen(AuditScreen as Screen, handlerOf({ "audit_records.list": page }), "member");
+    await ready(host);
+    expect(host.querySelectorAll("[data-record]")).toHaveLength(roleRecords("member").length);
+    expect(named("audit_records.list").at(-1)!.item["cursor"]).toBe("next-page");
   });
 
   it("行の形が持つ項目だけを描き、形の外の値（秘密や個人情報）を出さない", async () => {

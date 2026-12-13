@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { localSessionStatus } from "../local-session-status.ts";
 import { rowCodec } from "../row-codec.ts";
-import { githubRepo, utcDateTime } from "../values.ts";
+import { utcDateTime } from "../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, versionlessRow } from "./common.ts";
 
 // db-local の行（手元のマシン・接続・手元の会話・チャンク・末尾・状態・削除待ち・最終閲覧時刻）。
@@ -66,24 +66,35 @@ export const placeEntry = z.object({
 });
 export type PlaceEntry = z.infer<typeof placeEntry>;
 
+// 画面から開発を流すための、マシンの側の用意（machines.md の「マシンが知らせること」）。
+// 流すことを許したリポジトリの数・リポジトリごとの同時に進める課題の数・同時に受けるレーンの数の上限
+export const LANE_REPOS_MAX = 100;
+export const LANE_CONCURRENCY_MAX = 16;
+export const MACHINE_LANES_MAX = 16;
+export const laneReport = z.object({
+  // 持ち主が install --lane-repo で許したリポジトリ。手元のパスは持たない
+  repos: z
+    .array(
+      z.object({
+        // GitHub の名前（<持ち主>/<リポジトリ>）
+        repo: z.string().regex(/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9_.-]{1,100}$/),
+        // 同時に進める課題の数。決めていなければ null（NDF の設定に従う）
+        concurrency: z.int().min(1).max(LANE_CONCURRENCY_MAX).nullable(),
+      }),
+    )
+    .max(LANE_REPOS_MAX),
+  max_lanes: z.int().min(1).max(MACHINE_LANES_MAX),
+  // 今レーンを受けられない理由。許したリポジトリが無ければ調べないので空
+  problems: z.array(z.enum(["tmux_missing", "ndf_missing", "ndf_too_old", "ndf_failed"])).max(4),
+});
+export type LaneReport = z.infer<typeof laneReport>;
+
 // 登録の token の要約値の組。使用中の値・送った未使用の値・退いた値（新しい順に最大 5 つ。machine-security.md の決定 163）
 export const tokenDigests = z.object({
   current: sha256Hex,
   sent: sha256Hex.optional(),
   retired: z.array(sha256Hex).max(5),
 });
-
-// マシンがレーンを流せるか。持ち主が install で許したリポジトリ（GitHub の名前と、リポジトリの同時の数）・同時に受けるレーンの数・
-// ndf と tmux が使えるか（docs/nd-factory/detail/machines.md の「マシンが知らせること」）。知らせる側は #7 が作る
-export const LANE_REPOSITORIES_MAX = 50;
-const laneHostShape = {
-  repositories: z.array(z.strictObject({ repository: githubRepo, concurrency: z.int().min(1).max(20).nullable() })).max(LANE_REPOSITORIES_MAX),
-  lane_limit: z.int().min(1).max(16),
-  ndf_usable: z.boolean(),
-  tmux_usable: z.boolean(),
-};
-export const laneHost = z.strictObject(laneHostShape);
-export type LaneHost = z.infer<typeof laneHost>;
 
 // マシン（USER#<持ち主> / MACHINE#<マシン>）。上書き。登録を解除しても行は残す。チームの ID は持たない
 export const machineRow = overwriteRow(1, {
@@ -107,6 +118,8 @@ export const machineRow = overwriteRow(1, {
   // 最後のハートビートの値（nd pause の間は真）
   paused: z.boolean().optional(),
   places: z.array(placeEntry).max(PLACES_MAX).optional(),
+  // 最後に知らせた、レーンを流すための用意（まだ知らせていなければ無い）
+  lanes: laneReport.optional(),
   // 今の分の頭（UTC のミリ秒）とその分に受けた要求の数
   rate_window_start: z.int().min(0).optional(),
   rate_window_count: z.int().min(0).optional(),
@@ -114,8 +127,6 @@ export const machineRow = overwriteRow(1, {
   stored_bytes_by_day: z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.int().min(0)).optional(),
   // セッションの状態の行のキー <コンテナの ID>#<ラッパーの ID> から、最後に書いた時刻のミリ秒への写像（256 個まで）
   status_keys: z.record(z.string().min(3).max(200), z.int().min(0)).optional(),
-  // 最後に知らせた、レーンを流せるか（まだ知らせていなければ無い）
-  lane_host: laneHost.optional(),
   created_at: utcDateTime,
 });
 export type MachineRow = z.infer<typeof machineRow>;
@@ -128,6 +139,14 @@ export const machineCountRow = overwriteRow(1, {
 });
 export type MachineCountRow = z.infer<typeof machineCountRow>;
 export const machineCountKey = (row: MachineCountRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: "MACHINE_COUNT" });
+
+// 止めたキー（MACHINEKEY#<フィンガープリント> / RETIRED）。作った後に書き換えず、消さない。すべての利用者のマシンで 1 つのキーに 1 行。
+// だれの・いつの・なぜの止めたキーかは、持ち主を消した後も残る行なので持たない（machine-security.md の「止めたキー」）
+export const retiredKeyRow = versionlessRow(1, {
+  fingerprint: z.string().min(1).max(128),
+});
+export type RetiredKeyRow = z.infer<typeof retiredKeyRow>;
+export const retiredKeyKey = (row: Pick<RetiredKeyRow, "fingerprint">): RowKey => ({ pk: `MACHINEKEY#${row.fingerprint}`, sk: "RETIRED" });
 
 // WebSocket の接続（USER#<持ち主> / CONNECTION#<マシン>）。上書き。接続の最長の後に TTL
 export const connectionRow = overwriteRow(1, {
@@ -321,6 +340,7 @@ export const readMarkKey = (row: ReadMarkRow): RowKey => ({ pk: `USER#${row.user
 // 行の版の読み手と書き手。今の行はどれも版 1 で、前の版を持たない（新しい行なので旧形式の補いは要らない）
 export const machineCodec = rowCodec({ latest: { version: 1, schema: machineRow }, writeVersion: 1, keyOf: machineKey });
 export const machineCountCodec = rowCodec({ latest: { version: 1, schema: machineCountRow }, writeVersion: 1, keyOf: machineCountKey });
+export const retiredKeyCodec = rowCodec({ latest: { version: 1, schema: retiredKeyRow }, writeVersion: 1, keyOf: retiredKeyKey });
 export const connectionCodec = rowCodec({ latest: { version: 1, schema: connectionRow }, writeVersion: 1, keyOf: connectionKey });
 export const localSessionCodec = rowCodec({ latest: { version: 1, schema: localSessionRow }, writeVersion: 1, keyOf: localSessionKey });
 export const chunkCodec = rowCodec({ latest: { version: 1, schema: chunkRow }, writeVersion: 1, keyOf: chunkKey });

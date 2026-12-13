@@ -2,6 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { itemWith, okItem, okList } from "../operation.ts";
 import { reasonCode } from "../rows/common.ts";
+import { planName } from "../rows/teams.ts";
 import { costId, costIdOf, usageKind, usageQuantity } from "../rows/usage.ts";
 import { githubIssueRef, money } from "../values.ts";
 import { at, version } from "./fields.ts";
@@ -49,6 +50,8 @@ const usageItem = z.strictObject({
   // 月間上限額。決めていなければ null
   cap: money.nullable(),
   start_blocked: reasonCode.nullable(),
+  // 料金プランの行の名前（data/plans.json の name）。画面は見せるだけに使う
+  plan: planName,
   version,
 });
 
@@ -60,6 +63,7 @@ const USAGE: Usage = {
   used: { amount_minor: 12_345, currency: "USD" },
   cap: { amount_minor: 50_000, currency: "USD" },
   start_blocked: null,
+  plan: "unlimited",
   version: 1,
 };
 

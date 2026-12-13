@@ -41,7 +41,7 @@ async function runnable(ctx: HandlerContext, projectId: string, owner: Id<"usr">
   // ほかの人のマシンは持ち主のパーティションに無いので、無いマシンと同じ答えになる
   const machine: MachineRow | null = await readMachine(ctx.db, owner, machineId);
   if (machine === null || machine.state === "deleted") return no(403, "not_machine_owner");
-  const host = machine.state === "online" ? hostRefusal(machine.lane_host, repositories) : "ndf_unusable";
+  const host = machine.state === "online" ? hostRefusal(machine.lanes, repositories) : "ndf_unusable";
   if (host !== null) return no(409, host);
   const usage = await usageRefusal(ctx.db, teamId, ctx.clock);
   if (usage !== null) return no(403, usage);

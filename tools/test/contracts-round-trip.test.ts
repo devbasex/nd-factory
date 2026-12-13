@@ -168,13 +168,28 @@ const PROJECT_OPERATIONS: readonly string[] = [
   "repositories.remove",
 ];
 
+/** #6 が api-fn へつなぐ受け口 user の 11 の操作（スプリント・レーン・課題の候補・実行の場所）。スタックの SPRINT_OPERATIONS と同じ集まり */
+const SPRINT_OPERATIONS: readonly string[] = [
+  "waiting_counts.get",
+  "issue_candidates.list",
+  "sprints.create",
+  "sprints.list",
+  "sprints.get",
+  "sprints.cancel",
+  "lanes.list",
+  "lanes.resume",
+  "progress_events.list",
+  "execution_settings.get",
+  "execution_settings.update",
+];
+
 const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [
   {
     kind: "endpoint",
     endpoint: "user",
-    deployed: [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS],
+    deployed: [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...SPRINT_OPERATIONS],
     until: "残りの操作の課題",
-    why: "#4 は受け口 user のうち処理を持つ 18 の操作を、#399・#400・#402 は手元のマシンと手元の会話の 10 の操作を、#5 はプロジェクトの 11 の操作を api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
+    why: "#4 は受け口 user のうち処理を持つ 18 の操作を、#399・#400・#402 は手元のマシンと手元の会話の 10 の操作を、#5 はプロジェクトの 11 の操作を、#6 はスプリントと実行の場所の 11 の操作を api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
   },
   { kind: "endpoint", endpoint: "runner", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）" },
   { kind: "receiver", receiver: "mcp", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）。#4 が api-fn を反映し、F1〜F3 の MCP の道具を出す" },

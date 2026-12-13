@@ -9646,6 +9646,72 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "lanes": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "repos": {
+                              "maxItems": 100,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "repo": {
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9_.-]{1,100}$"
+                                  },
+                                  "concurrency": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 16
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "repo",
+                                  "concurrency"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "max_lanes": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 16
+                            },
+                            "problems": {
+                              "maxItems": 4,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "tmux_missing",
+                                  "ndf_missing",
+                                  "ndf_too_old",
+                                  "ndf_failed"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "repos",
+                            "max_lanes",
+                            "problems"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -9664,7 +9730,8 @@
                     "quota_state",
                     "stored_bytes_30d",
                     "max_stored_bytes",
-                    "places"
+                    "places",
+                    "lanes"
                   ],
                   "additionalProperties": false
                 }
@@ -11254,6 +11321,10 @@
                       }
                     ]
                   },
+                  "plan": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]*$"
+                  },
                   "version": {
                     "type": "integer",
                     "minimum": 1,
@@ -11266,6 +11337,7 @@
                   "used",
                   "cap",
                   "start_blocked",
+                  "plan",
                   "version"
                 ],
                 "additionalProperties": false

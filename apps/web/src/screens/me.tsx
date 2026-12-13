@@ -1116,6 +1116,7 @@ function MachineItem({ machine, places, online, busy, onRemove, onUpdate }: Mach
           ) : null
         }
       />
+      <LaneRepos lanes={machine.lanes} />
       {places.length === 0 ? null : (
         <>
           <p>{t("screens.me.machines.places")}</p>
@@ -1130,6 +1131,27 @@ function MachineItem({ machine, places, online, busy, onRemove, onUpdate }: Mach
         {t("screens.me.machines.remove")}
       </Button>
     </li>
+  );
+}
+
+// 持ち主が install --lane-repo で許したリポジトリ。マシンでの起動はまだ無い（#576）ので、それも書く
+function LaneRepos({ lanes }: { lanes: Machine["lanes"] }) {
+  const { t } = useI18n();
+  // 反映の途中で、前の版の API の応答に項目が無いときも出さない
+  if (!lanes || lanes.repos.length === 0) return null;
+  return (
+    <div data-part="lane-repos">
+      <p>{t("screens.me.machines.laneRepos")}</p>
+      <ul>
+        {lanes.repos.map(({ repo, concurrency }) => (
+          <li key={repo}>
+            {repo} <span className="nd-note">{concurrency === null ? t("screens.me.machines.laneConcurrencyUnset") : t("screens.me.machines.laneConcurrency", { count: concurrency })}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="nd-note">{t("screens.me.machines.maxLanes", { count: lanes.max_lanes })}</p>
+      <p className="nd-note">{t("screens.me.machines.lanesNotYet")}</p>
+    </div>
   );
 }
 

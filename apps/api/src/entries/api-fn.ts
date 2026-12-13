@@ -13,6 +13,7 @@ import { dispatch, readHttpCall, writeHttpResponse, type DispatchDeps, type Hand
 import { parseId } from "@nd-factory/core/ids";
 import { createLogger, type LogContext, type Logger } from "@nd-factory/core/log";
 import { awsClient, callHttp, type OutboundDeps } from "@nd-factory/core/outbound";
+import { createAuditHandlers } from "../modules/audit/index.ts";
 import { createLocalHandlers, createLocalMachineRoutes, localTargetOf } from "../modules/local/index.ts";
 import { createConnectionApi } from "../modules/local/wake.ts";
 import { createMachineHandler, createMachineHandlers, machineDepsOf, machineTargetOf } from "../modules/machines/index.ts";
@@ -30,7 +31,7 @@ import { createAuthReaders } from "../modules/users/readers.ts";
 
 // HTTP の振り分けの起点（docs/nd-factory/detail/api.md の「流れ」）。readHttpCall → dispatch → writeHttpResponse を通す。
 // ハンドラーの表は、#4 の利用者とログインの 7 操作と、チーム・席・招待の 11 操作（#4 の詳細設計「API の起点の配線」）、
-// プロジェクト・GitHub App の導入・リポジトリの 11 操作（#5）、スプリント・レーン・課題の候補・実行の場所の 11 操作（#6）
+// プロジェクト・GitHub App の導入・リポジトリの 11 操作（#5）、スプリント・レーン・課題の候補・実行の場所の 11 操作（#6）、操作の記録の読み出し（#287）
 
 // 関数の名前（ログの文脈の fn）
 const FN = "api-fn";
@@ -294,11 +295,12 @@ export function cognitoTokenExchange(tokenUrl: string, clientId: string, deps: O
   };
 }
 
-// 利用者の 7 操作・チームの 11 操作・プロジェクトの 11 操作・スプリントと実行の場所の 11 操作のハンドラーの表。鍵は操作の表の名前
+// 利用者の 7 操作・チームの 11 操作・プロジェクトの 11 操作・スプリントと実行の場所の 11 操作と、操作の記録の読み出しのハンドラーの表。鍵は操作の表の名前
 export function createApiHandlers(deps: UserModuleDeps, projects: Pick<ProjectModuleDeps, "github" | "visibleProjects"> & Pick<SprintModuleDeps, "connections">): Readonly<Record<string, Handler>> {
   const log = deps.log === undefined ? {} : { log: deps.log };
   return {
     ...createUserHandlers(deps),
+    ...createAuditHandlers(),
     ...createProjectHandlers({ ...projects, clock: deps.clock, webOrigin: deps.config.webOrigin, ...log }),
     ...createSprintHandlers({ ...projects, ...log }),
     ...createTeamHandlers({
@@ -329,7 +331,7 @@ export function machineEndpointDepsOf(env: Readonly<Record<string, string | unde
   };
 }
 
-// 既定の依存。時計・文書のクライアント・createDb・ログ・利用者とチームの 18 の操作・プロジェクトの 11 の操作・手元のマシンの 4 つの操作・手元の会話の読み出しの 2 つの操作のハンドラーの表を組む。
+// 既定の依存。時計・文書のクライアント・createDb・ログ・利用者とチームの 18 の操作・プロジェクトの 11 の操作・操作の記録の読み出し・手元のマシンの 4 つの操作・手元の会話の読み出しの 2 つの操作のハンドラーの表を組む。
 // 環境変数がそろえば、Cognito の照らし（createCognitoCheck）・管理ポート・利用者の 3 つの認証の読み手・席の読み手を本物にする。
 // そろわなければ Cognito の照らしを持たずに組み（人の token を 401 で断つ）、ハンドラーは呼ばれない。
 // 署名の鍵・Webhook の秘密は持たず（ランナー・DB の用意の token を断つ）、委任・マシン・レーンの読み手は「無い」を返す

@@ -97,6 +97,7 @@ export function machineView(row: MachineRow, limits: LocalLimits, nowMs: number)
     stored_bytes_30d: stored,
     max_stored_bytes: limits.maxStoredBytes,
     places: (row.places ?? []).map((p) => ({ container_id: p.container_id, container_name: p.container_name, state: p.state, last_seen_at: p.last_seen_at, removed_at: p.removed_at ?? null })),
+    lanes: row.lanes ?? null,
   };
 }
 

@@ -1,0 +1,140 @@
+import { readRow } from "@nd-factory/contracts/row-codec";
+import { auditCodec, type AuditRow } from "@nd-factory/contracts/rows/audit";
+import { utcDateTime } from "@nd-factory/contracts/values";
+import type { AuditChannel } from "@nd-factory/core/audit";
+import type { Db } from "@nd-factory/core/db";
+import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
+import { type Id, parseId } from "@nd-factory/core/ids";
+import { createProjectsOfTeams, loadProject, personOf, projectPk } from "../projects/rows.ts";
+import { DEFAULT_PAGE_LIMIT, failed } from "../teams/rules.ts";
+import { displayNameOf } from "../teams/seats.ts";
+
+// 操作の記録の読み出し（F20。docs/nd-factory/detail/api.md の「記録の読み出し」）。
+// 読むのは、チームに今割り当てたプロジェクトの区切りだけ。利用者の区切りの行は、どのチームでの操作かを持たないので返さない
+
+type ListItem = {
+  readonly team_id: Id<"team">;
+  readonly project_id?: Id<"prj">;
+  readonly actor?: Id<"usr">;
+  readonly entry?: string;
+  readonly from?: string;
+  readonly to?: string;
+  readonly limit?: number;
+  readonly cursor?: string;
+};
+
+// 1 つの区切りから 1 回に読む行の数と、1 つの要素で読み進める回数の上限。絞り込みに当たる行が少なくても関数の時間を使い切らないよう、
+// 上限まで読んだら、当たった分と続きのカーソルを返す
+const ROWS_PER_READ = 500;
+const MAX_READS = 10;
+
+const ENTRY_OF: Record<AuditChannel, string> = { screen: "screen", api: "api", mcp: "mcp", runner: "runner", machine: "machine", github: "github", patrol: "scheduled", db_prep: "db_setup" };
+
+// 並びの鍵の頭（<時刻>#<記録の ID>）。同じ要求の要約の行と要素の行がそろって持つ。カーソルにもこの値を使い、プロジェクトの ID を載せない
+const requestKey = (row: AuditRow): string => `${row.at}#${row.audit_id}`;
+
+function isCursor(value: string): boolean {
+  const [at = "", id = "", ...rest] = value.split("#");
+  return rest.length === 0 && utcDateTime.safeParse(at).success && parseId("aud", id) !== null;
+}
+
+function parsed(raw: Readonly<Record<string, unknown>>): AuditRow {
+  const read = readRow(auditCodec, raw);
+  if (!read.ok) throw new Error(`操作の記録の行の形が合わない: ${read.reason}`);
+  return read.row;
+}
+
+// before より古い記録を、新しい順に要求ごとへまとめて返す。どれかの区切りに続きがあれば、すべての区切りを読み終えた所までで止めて more を立てる
+async function readRequests(db: Db, projectIds: readonly string[], low: string, before: string): Promise<{ requests: AuditRow[][]; more: boolean }> {
+  if (low > before) return { requests: [], more: false };
+  const pages = await Promise.all(
+    projectIds.map(async (projectId) => {
+      const key = { partition: { column: "pk", value: projectPk(projectId) }, sort: { column: "sk", op: "between", low, high: before } } as const;
+      const page = await db.query("audit", key, { consistent: false, descending: true, limit: ROWS_PER_READ });
+      return { rows: page.items.map(parsed), readTo: page.lastKey === null ? "" : String(page.lastKey["sk"]) };
+    }),
+  );
+  const readTo = pages.reduce((newest, page) => (page.readTo > newest ? page.readTo : newest), "");
+  const groups = new Map<string, AuditRow[]>();
+  for (const row of pages.flatMap((page) => page.rows)) {
+    const key = requestKey(row);
+    if (key < before && key >= readTo) groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  const requests = [...groups].sort(([a], [b]) => (a < b ? 1 : -1)).map(([, rows]) => rows);
+  return { requests, more: readTo !== "" };
+}
+
+// 人か、人の委任の記録の、その人
+function userOf({ actor }: AuditRow): Id<"usr"> | null {
+  return actor.kind === "human" || actor.kind === "delegation" ? ((actor.user_id as Id<"usr"> | undefined) ?? null) : null;
+}
+
+// 1 つの要求の行を 1 件の記録にする。複数のプロジェクトへの要求は、プロジェクトの区切りに要約の行が無いので、要素の行から組む。
+// 主体の行は知らない項目も持てるため、返す項目を 1 つずつ写す（I9）
+function viewOf(rows: readonly AuditRow[], names: ReadonlyMap<string, string>) {
+  const summary = rows.find((row) => row.item_index === undefined);
+  const row = summary ?? rows[0]!;
+  const userId = userOf(row);
+  const projects = [...new Set(rows.map((r) => r.project_id))];
+  const person = { kind: row.actor.kind, user_id: userId, display_name: names.get(userId ?? "") ?? "" };
+  return {
+    record_id: row.audit_id,
+    occurred_at: row.at,
+    actor: userId === null ? { kind: "system" } : row.actor.kind === "human" ? person : { ...person, delegation_id: row.actor["delegation_id"], client_name: row.actor["client_name"] },
+    entry: ENTRY_OF[row.channel as AuditChannel],
+    operation: row.operation,
+    target: row.target_ids[0] ?? (projects.length === 1 ? projects[0] : null) ?? null,
+    result: summary?.result ?? { outcome: rows.every((r) => r.result.outcome === "ok") ? "ok" : "partial", status: 200, reasons: [...new Set(rows.flatMap((r) => r.result.reasons))] },
+  };
+}
+
+const refuse = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
+
+// 認可は、project_id があればそのプロジェクトを、無ければチームを照らし終えている。持ち主はすべて、メンバーは自分と自分の委任の記録だけを読む
+const auditRecordsListHandler: Handler = async (raw, ctx) => {
+  const item = raw as ListItem;
+  if (item.cursor !== undefined && !isCursor(item.cursor)) return refuse(400, "item_invalid");
+
+  let projectIds: readonly Id<"prj">[];
+  if (item.project_id !== undefined) {
+    // 認可が照らしたのはプロジェクトだけなので、指したチームのものかはここで照らす
+    if ((await loadProject(ctx.db, item.project_id))?.row.current_team_id !== item.team_id) return refuse(404, "not_found");
+    projectIds = [item.project_id];
+  } else {
+    projectIds = (await createProjectsOfTeams(ctx.db)([item.team_id])).map((p) => p.projectId);
+    // 認可の後に割り当てられたプロジェクトを、範囲の外の委任へ見せない
+    const { principal } = ctx;
+    if (principal.kind === "delegation") projectIds = projectIds.filter((id) => principal.scope.projectIds.includes(id));
+  }
+
+  const self = ctx.authz.role === "owner" ? null : personOf(ctx);
+  const wanted = (row: AuditRow): boolean => {
+    const user = userOf(row);
+    return (self === null || user === self) && (item.actor === undefined || user === item.actor) && (item.entry === undefined || ENTRY_OF[row.channel as AuditChannel] === item.entry);
+  };
+
+  const limit = item.limit ?? DEFAULT_PAGE_LIMIT;
+  const iso = (at: string): string => new Date(at).toISOString();
+  const low = item.from === undefined ? "0" : iso(item.from);
+  // "~" は並びの鍵に現れるどの文字よりも後ろ
+  let before = item.to === undefined ? "~" : `${iso(item.to)}#~`;
+  if (item.cursor !== undefined && item.cursor < before) before = item.cursor;
+
+  const found: AuditRow[][] = [];
+  let more = true;
+  for (let reads = 0; more && reads < MAX_READS && found.length <= limit; reads += 1) {
+    const page = await readRequests(ctx.db, projectIds, low, before);
+    found.push(...page.requests.filter((rows) => wanted(rows[0]!)));
+    more = page.more;
+    const oldest = page.requests.at(-1);
+    if (oldest !== undefined) before = requestKey(oldest[0]!);
+  }
+  const shown = found.slice(0, limit);
+  const next = found.length > limit ? requestKey(shown.at(-1)![0]!) : more ? before : null;
+
+  const userIds = [...new Set(shown.flatMap((rows) => userOf(rows[0]!) ?? []))];
+  const names = new Map(await Promise.all(userIds.map(async (id) => [id, await displayNameOf(ctx.db, id)] as const)));
+  return { result: { ok: true, items: shown.map((rows) => viewOf(rows, names)), next_cursor: next }, writes: [] };
+};
+
+export const createAuditHandlers = (): Readonly<Record<string, Handler>> => ({ "audit_records.list": auditRecordsListHandler });

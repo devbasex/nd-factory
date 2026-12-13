@@ -10,7 +10,7 @@ import {
   gapReason,
   inputQuestionId,
   keyStorage,
-  laneHost,
+  laneReport,
   localRole,
   OPEN_QUESTIONS_MAX,
   PLACES_MAX,
@@ -287,10 +287,10 @@ export const heartbeatRequest = z
     statuses: statusList.optional(),
     // ndf run の進み具合の最新の一覧。前に送ったものから変わったときだけ載せる
     runs: z.array(runEntry).max(RUNS_MAX).optional(),
-    // レーンを流せるか。前に送ったものから変わったときだけ載せる
-    lane_host: laneHost.optional(),
     // 前の応答の lanes が指すレーンの進み。レーンごとに、読めた一覧の全体を載せる
     lane_runs: z.array(laneRun).max(LANES_MAX).optional(),
+    // レーンを流すための用意。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の値を保つ）
+    lanes: laneReport.optional(),
     paused: z.boolean(),
     collector: collectorState,
     no_organizer: z.boolean(),

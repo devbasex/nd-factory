@@ -157,7 +157,6 @@
   },
   "errors": {
     "reason": {
-      "unknown": "処理できませんでした",
       "config_unavailable": "画面の設定を読み込めません",
       "login_failed": "ログインできませんでした",
       "unauthorized": "サインインを確認できませんでした",
@@ -239,7 +238,9 @@
       "run_lost": "ndf run のプロセスが途中で終わりました。続きから流してください",
       "login_required": "マシンの Claude のログインが要ります。マシンでログインしてから、続きから流してください",
       "account_limit": "Claude のアカウントの利用の上限に当たりました。枠が戻ってから、続きから流してください",
-      "machine_lost": "マシンの登録が解除されたため、続けられません"
+      "machine_lost": "マシンの登録が解除されたため、続けられません",
+      "machine_key_retired": "このキーは止めたキーなので登録できません。手元で `node nd-runtime.mjs init --new-key` を打ってキーを作り直し、新しいフィンガープリントを入れてください",
+      "unknown": "処理できませんでした"
     }
   },
   "held": {
@@ -760,7 +761,12 @@
           "unselected": "選んでください",
           "no_longer_used": "使わなくなった",
           "compromised": "盗まれた・なくした・疑わしい"
-        }
+        },
+        "laneRepos": "画面から開発を流すことを許したリポジトリ",
+        "laneConcurrency": "同時に進める課題 {{count}} 件",
+        "laneConcurrencyUnset": "同時に進める課題の数は NDF の設定のまま",
+        "maxLanes": "同時に受けるレーン {{count}} 本",
+        "lanesNotYet": "画面からスプリントを始めても、マシンでの起動はまだできません"
       },
       "register": {
         "title": "手元のマシンを登録する",
@@ -995,7 +1001,8 @@
         "change": "変える",
         "addKey": "キーを足す",
         "add": "足す",
-        "remove": "外す"
+        "remove": "外す",
+        "machines": "自分の設定を開く"
       },
       "items": {
         "addedAt": "足した時刻",
@@ -1020,7 +1027,8 @@
         "keyRemoved": "キーを外しました",
         "failed": "保存できませんでした",
         "keysUnread": "持ち込みのキーを読めませんでした"
-      }
+      },
+      "machinesNote": "手元のマシンは、チームでなく自分に登録します。登録と、止めたマシンの登録の解除は「自分の設定」で行います"
     },
     "usage": {
       "sections": {
@@ -1029,6 +1037,7 @@
         "records": "費用の記録"
       },
       "items": {
+        "plan": "料金プラン",
         "month": "月（UTC）",
         "used": "今月の使った額",
         "cap": "今の上限額",
@@ -1626,7 +1635,11 @@
       "outdated": "nd ランタイムを更新してください（{{version}} 以上が要ります）。更新するまで会話は届きません",
       "collectorNotRunning": "コンテナの中の会話を集められません（収集コンテナが動いていません）。ホストの会話は届いています",
       "dockerUnavailable": "コンテナの中の会話を集められません（Docker を使えません）。ホストの会話は届いています",
-      "updateSteps": "更新の手順"
+      "updateSteps": "更新の手順",
+      "tmuxMissing": "レーンを受けられません（tmux が見つかりません）。マシンに tmux を入れ、`install` をもう一度打ってください",
+      "ndfMissing": "レーンを受けられません（ndf が見つかりません）。マシンに NDF を入れ、`install` をもう一度打ってください",
+      "ndfTooOld": "レーンを受けられません（NDF が `ndf run --detach` を知らない版です）。`--detach` を持つ版に上げてください",
+      "ndfFailed": "レーンを受けられません（ndf が動きません）。マシンの端末で `ndf run --help` を打つと理由が出ます"
     },
     "machines": {
       "title": "手元のマシン",
@@ -1691,5 +1704,8 @@
     "title": "外のサイトを開きます",
     "body": "次の URL を新しいタブで開きます。",
     "open": "開く"
+  },
+  "plans": {
+    "unlimited": "上限なし"
   }
 }
