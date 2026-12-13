@@ -59,7 +59,7 @@ export type HeartbeatContext = {
 };
 
 // 持ち主の呼び名。読めなければ無し（最初の応答の owner_name は省く）
-async function ownerNameOf(deps: MachineEndpointDeps, auth: MachineAuthOk): Promise<string | null> {
+export async function ownerNameOf(deps: MachineEndpointDeps, auth: MachineAuthOk): Promise<string | null> {
   try {
     const raw = await deps.db.get("users", { pk: `USER#${auth.userId}`, sk: "USER" }, false);
     if (raw === null) return null;

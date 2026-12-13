@@ -33,9 +33,9 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
                                              常駐サービスとして入れる（--config-dir は読む設定のディレクトリを、
                                              --run-repo は ndf run の進み具合を送るリポジトリを足す）
   uninstall [--yes] [--purge]                常駐サービスを外す（--purge は状態ディレクトリも消す）
-  hook-install                               Claude Code の hook を入れる（これから始める会話を画面へ送り、問いに画面から答える）
+  hook-install                               Claude Code の hook を入れる（これから始める会話を画面とつなぐ）
   hook-uninstall                             Claude Code の hook を外す
-  hook                                       会話の始まりと終わりを nd ランタイムへ知らせる（Claude Code の hook が打つ）
+  hook [wait]                                会話の様子を nd ランタイムへ知らせ、画面の答えと文を受ける（Claude Code の hook が打つ）
   collect                                    収集コンテナの中で、開発コンテナの会話を集める（nd ランタイムが docker exec で打つ）
   --version                                  版を出す`;
 
@@ -60,7 +60,10 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
     return 0;
   }
   // 会話を止めないよう、引数の形も root かどうかも見ない
-  if (command === "hook") return await withStopSignal((signal) => hookCommand(io, deps.relayRoot, signal));
+  if (command === "hook") {
+    const startedMs = Math.floor(performance.timeOrigin);
+    return await withStopSignal((signal) => hookCommand(io, deps.relayRoot, signal, { wait: rest[0] === "wait", startedMs }));
+  }
   const uid = deps.uid ?? process.getuid?.();
   const isHookSetup = command === "hook-install" || command === "hook-uninstall";
   // 開発コンテナの中では、root で Claude Code を動かすことがある

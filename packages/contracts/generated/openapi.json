@@ -5821,8 +5821,15 @@
         "type": "object",
         "properties": {
           "question_id": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{32}-\\d{1,16}$"
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{32}-\\d{1,16}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "answers": {
             "minItems": 1,
@@ -20336,8 +20343,15 @@
                       "pattern": "^inp_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                     },
                     "question_id": {
-                      "type": "string",
-                      "pattern": "^[0-9a-f]{32}-\\d{1,16}$"
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{32}-\\d{1,16}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "answers": {
                       "minItems": 1,

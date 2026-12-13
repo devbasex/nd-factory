@@ -2,7 +2,7 @@ import { RUNTIME_MIN_VERSION_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
 import type { LocalMachineRoutes } from "../local/index.ts";
-import { heartbeatsCreate } from "./heartbeats.ts";
+import { heartbeatsCreate, ownerNameOf } from "./heartbeats.ts";
 import { judgeRequestRate } from "./limits.ts";
 import { authenticateMachine, machineAuditItem, type MachineAuthOk, type MachineEndpointDeps } from "./machine-auth.ts";
 import { commitMachineRequest, readMachine } from "./rows.ts";
@@ -145,7 +145,8 @@ async function inputsExchange(operation: string, auth: MachineAuthOk, json: unkn
   if (operation === INPUTS_OPERATION) {
     const inputs = await local.inputsList(deps.db, auth.machineId, json, nowMs);
     if (inputs === null) return problem(400, "body_invalid");
-    body = { inputs };
+    const ownerName = inputs.some((input) => input.question_id === null) ? await ownerNameOf(deps, auth) : null;
+    body = { inputs, ...(ownerName === null ? {} : { owner_name: ownerName }) };
   } else {
     const recorded = await local.inputResultsCreate(deps.db, auth.machineId, json, nowMs);
     if (recorded === null) return problem(400, "body_invalid");

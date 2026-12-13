@@ -12,11 +12,14 @@ import { isExpired, readSession } from "./rows.ts";
 import { localReadAllowed } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
-// 手元の入力（画面からの、問いへの答え。#400）。持ち主の 3 つの操作と、エンドポイント machine の 2 つの経路の部品。
-// 作る・取り下げるのはマシンの持ち主本人のログインだけ（I31。委任は操作の印 human_only で認可が断つ）。答えの文はログに出さない
+// 手元の入力（画面からの、問いへの答え #400 と会話の文 #401）。持ち主の 3 つの操作と、エンドポイント machine の 2 つの経路の部品。
+// 作る・取り下げるのはマシンの持ち主本人のログインだけ（I31。委任は操作の印 human_only で認可が断つ）。答えと文はログに出さない
 
 // 渡す前の入力を捨てるまで（秒）。手元の hook が答えを待つ長さと同じ
 const INPUT_TTL_SECONDS = 86_400;
+
+// 作ってからこの間だけ、画面が読むたびにマシンを起こす（ミリ秒）。会話の文は長く待つことがあり、起こし続けると会話ログの送信が後回しになる
+const WAKE_WINDOW_MS = 10_000;
 
 const NOT_FOUND = { ok: false, status: 404, reason: "not_found" } as const;
 const ALREADY_DELIVERED = { ok: false, status: 409, reason: "already_delivered" } as const;
@@ -66,7 +69,7 @@ const moveTo = (row: LocalInputRow, state: LocalInputRow["state"], onConflict: T
   onConflict,
 });
 
-// 会話 1 つの入力を返す。本人が読み、渡す前の入力があれば、そのマシンを起こす。
+// 会話 1 つの入力を返す。本人が読み、作ったばかりの渡す前の入力があれば、そのマシンを起こす（古いものは、ハートビートの応答が知らせる）。
 // 作る操作の中では確定の前にしか起こせず、nd ランタイムが先に読んで取りこぼすため、画面が作った直後に読むここで起こす
 export function localInputsListHandler(deps: LocalDeps): Handler {
   return async (item, ctx): Promise<HandlerOutput> => {
@@ -74,7 +77,7 @@ export function localInputsListHandler(deps: LocalDeps): Handler {
     const machine = await ownMachine(ctx, body["machine_id"]);
     if (machine === null) return { result: NOT_FOUND, writes: [] };
     const rows = (await readInputs(ctx.db, machine.machine_id, ctx.clock.epochMs())).filter((row) => row.container_id === body["container_id"] && row.session_id === body["session_id"]);
-    if (ctx.principal.kind === "human" && rows.some((row) => row.state === "pending")) {
+    if (ctx.principal.kind === "human" && rows.some((row) => row.state === "pending" && ctx.clock.epochMs() - Date.parse(row.created_at) < WAKE_WINDOW_MS)) {
       await wakeMachines(deps, ctx.db, ctx.principal.userId, { type: "input", machineId: machine.machine_id });
     }
     const items = rows.map(({ input_id, question_id, answers, state, created_at }) => ({ input_id, question_id, answers, state, created_at }));
@@ -82,7 +85,7 @@ export function localInputsListHandler(deps: LocalDeps): Handler {
   };
 }
 
-// 開いている問いへの答えを作る。問いが開いているかは最後のハートビートの値で見て、渡す時点で手元の側がもう一度確かめる
+// 開いている問いへの答えか、会話の文を作る。問いが開いているかは最後のハートビートの値で見て、渡す時点で手元の側がもう一度確かめる
 export function localInputsCreateHandler(): Handler {
   return async (item, ctx): Promise<HandlerOutput> => {
     const body = record(item);
@@ -92,8 +95,8 @@ export function localInputsCreateHandler(): Handler {
     const session = await readSession(ctx.db, machine.machine_id as Id<"mch">, String(body["container_id"]), String(body["session_id"]), null);
     if (session === null || isExpired(session.expire_at, nowMs)) return { result: NOT_FOUND, writes: [] };
     if (session.role !== "organizer") return { result: { ok: false, status: 403, reason: "local_readonly" }, writes: [] };
-    const questionId = String(body["question_id"]);
-    if (session.open_questions?.includes(questionId) !== true) return { result: { ok: false, status: 409, reason: "question_closed" }, writes: [] };
+    const questionId = body["question_id"] === null ? null : String(body["question_id"]);
+    if (questionId !== null && session.open_questions?.includes(questionId) !== true) return { result: { ok: false, status: 409, reason: "question_closed" }, writes: [] };
     const inputId = newId("inp", ctx.clock);
     const row = rowToCreate(localInputCodec, {
       version: 1,
@@ -143,17 +146,28 @@ export async function hasInputs(db: Db, machineId: Id<"mch">, nowMs: number): Pr
 
 // マシンへ渡す入力の一覧。本文の形が違えば null
 export async function inputsList(db: Db, machineId: Id<"mch">, body: unknown, nowMs: number): Promise<MachineInput[] | null> {
-  if (!inputsRequest.safeParse(body).success) return null;
+  const parsed = inputsRequest.safeParse(body);
+  if (!parsed.success) return null;
+  // 会話の文は 1 つずつ渡すので、次の文は前の文が確定してから返す（作業の終わりを待つ文で、問いへの答えの枠を埋めない）
+  const waiting = new Set<string>();
   return (await activeInputs(db, machineId, nowMs))
+    .filter((row) => {
+      if (row.question_id !== null) return true;
+      const key = `${row.container_id}#${row.session_id}`;
+      if (parsed.data.messages !== true || waiting.has(key)) return false;
+      waiting.add(key);
+      return true;
+    })
     .slice(0, INPUT_BATCH_MAX)
     .map(({ input_id, container_id, session_id, question_id, answers, state }) => ({ input_id, container_id, session_id, question_id, answers, state }));
 }
 
-// 受けた結果に移れる今の状態。claimed と確定の送り直しは、書かずに記録済みとして返す
+// 受けた結果に移れる今の状態。pending は、渡らなかったと分かった会話の文を渡す前に戻す。claimed と確定の送り直しは、書かずに記録済みとして返す
 const FROM: Readonly<Record<InputResult["state"], readonly LocalInputRow["state"][]>> = {
   claimed: ["pending"],
   delivered: ["claimed"],
   failed: ["pending", "claimed"],
+  pending: ["claimed"],
 };
 
 // マシンから受けた結果の書き込みと、結果ごとの扱い。今の状態と合わないものは closed で返す。本文の形が違えば null。自分では書かない

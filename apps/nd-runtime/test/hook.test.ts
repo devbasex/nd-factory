@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hookCommand } from "../src/hook.ts";
+import { listMessages, putMessage } from "../src/messages.ts";
 import { main } from "../src/main.ts";
 import { listQuestions, putAnswer } from "../src/questions.ts";
 import { listSessions } from "../src/sessions.ts";
@@ -27,10 +28,10 @@ afterEach(async () => {
 });
 
 /** 配布物の代わりのファイルから、コマンドを 1 回打つ */
-async function run(command: string, over: { stdin?: string; env?: NodeJS.ProcessEnv; script?: string; uid?: number } = {}): Promise<FakeIo & { code: number }> {
+async function run(command: string, over: { args?: string[]; stdin?: string; env?: NodeJS.ProcessEnv; script?: string; uid?: number } = {}): Promise<FakeIo & { code: number }> {
   const fake = fakeIo({ home, env: over.env ?? {}, ...(over.stdin === undefined ? {} : { stdin: over.stdin }) });
   fake.io.scriptPath = over.script ?? join(state, "nd-runtime.mjs");
-  const code = await main([command], fake.io.env, { io: fake.io, uid: over.uid ?? 1000, relayRoot });
+  const code = await main([command, ...(over.args ?? [])], fake.io.env, { io: fake.io, uid: over.uid ?? 1000, relayRoot });
   return { ...fake, code };
 }
 
@@ -177,6 +178,92 @@ describe("hook: Claude Code の問い", () => {
   });
 });
 
+describe("hook: 画面から会話へ送る文", () => {
+  const CLI = { CLAUDE_CODE_ENTRYPOINT: "cli" };
+  const MESSAGE = { input_id: "inp_0190a0b0-0000-7000-8000-0000000000b1", text: "（nd-factory の画面から ops が送った）\nテストも足して" };
+  const relay = (): string => join(state, "relay");
+  const event = (name: string, over: Record<string, unknown> = {}): string => JSON.stringify({ session_id: SESSION, transcript_path: transcript(), hook_event_name: name, ...over });
+  const waitHook = (stdin = event("Stop", { background_tasks: [] }), env: NodeJS.ProcessEnv = CLI) => run("hook", { args: ["wait"], stdin, env });
+  const idleFile = (): string => join(relay(), "messages", `${SESSION}.idle`);
+  const idle = async (other?: string): Promise<string> => await vi.waitFor(async () => {
+    const token = await readFile(idleFile(), "utf8");
+    if (token === other) throw new Error("次の hook が待ち始めない");
+    return token;
+  }, { timeout: 4_000 });
+  const put = (message: typeof MESSAGE | null = MESSAGE) => putMessage(relay(), SESSION, message);
+
+  it("起動・作業の終わり・Esc の後に待ち、置いた文を標準エラーに出して終了コード 2 で終わる。同じ文をもう一度置いても渡らない", async () => {
+    for (const stdin of [event("SessionStart", { source: "startup" }), event("Stop", { background_tasks: [] }), event("Interrupt")]) {
+      const waiting = waitHook(stdin);
+      await idle();
+      expect(await put()).toMatchObject({ handed: null, message: MESSAGE.input_id });
+      const result = await waiting;
+      expect([result.code, result.out, result.err]).toEqual([2, [], [MESSAGE.text]]);
+      expect(await listMessages(relay())).toEqual([{ session_id: SESSION, phase: "busy", message: null, handed: MESSAGE.input_id }]);
+      const again = waitHook();
+      await idle();
+      expect(await put()).toMatchObject({ phase: "idle", message: null, handed: MESSAGE.input_id });
+      await run("hook", { stdin: event("UserPromptSubmit"), env: CLI });
+      expect((await again).code).toBe(0);
+      await put(null);
+      expect(await listMessages(relay())).toEqual([{ session_id: SESSION, phase: "busy", message: null, handed: null }]);
+    }
+  });
+
+  it("端末で作業が始まると待つのをやめ、作業中は文を置けない。まだ渡っていない文は引き取る", async () => {
+    const waiting = waitHook();
+    await idle();
+    await run("hook", { stdin: event("UserPromptSubmit"), env: CLI });
+    expect([(await waiting).code, (await waiting).err]).toEqual([0, []]);
+    expect(await put()).toEqual({ session_id: SESSION, phase: "busy", message: null, handed: null });
+    // hook が受け取る前に作業が始まった
+    await writeFile(idleFile(), "gone");
+    expect(await put()).toMatchObject({ message: MESSAGE.input_id });
+    await run("hook", { stdin: event("UserPromptSubmit"), env: CLI });
+    expect(await listMessages(relay())).toEqual([{ session_id: SESSION, phase: "busy", message: null, handed: null }]);
+  });
+
+  it("次の hook が待ち始めると前の hook は終わり、文は 1 回だけ渡る", async () => {
+    const first = waitHook();
+    const token = await idle();
+    const second = waitHook();
+    await idle(token);
+    expect((await first).code).toBe(0);
+    await put();
+    expect((await second).code).toBe(2);
+  });
+
+  it("起動が遅れ、その間に次の作業が始まっていた hook は待たない", async () => {
+    const late = (name: string, startedMs: number, wait: boolean) => {
+      const fake = fakeIo({ home, env: CLI, stdin: event(name) });
+      fake.io.scriptPath = join(state, "nd-runtime.mjs");
+      return hookCommand(fake.io, relayRoot, undefined, { wait, startedMs });
+    };
+    expect(await late("UserPromptSubmit", 2_000, false)).toBe(0);
+    expect(await late("Stop", 1_000, true)).toBe(0);
+    expect(await listMessages(relay())).toMatchObject([{ phase: "busy" }]);
+  });
+
+  it("会話が終わると、文を受け取れない状態になる", async () => {
+    const waiting = waitHook();
+    await idle();
+    await run("hook", { stdin: event("SessionEnd"), env: CLI });
+    expect((await waiting).code).toBe(0);
+    expect(await put()).toMatchObject({ phase: "closed", message: null });
+    expect(await listMessages(relay())).toEqual([]);
+  });
+
+  it("対話でない起動（claude -p）・送らない会話・裏の作業が残る終わり・会話の圧縮では、待たずに終わる", async () => {
+    for (const env of [{}, { CLAUDE_CODE_ENTRYPOINT: "sdk-cli" }, { ...CLI, ND_RUNTIME_NO_RELAY: "1" }]) {
+      expect((await waitHook(undefined, env)).code).toBe(0);
+      await run("hook", { stdin: event("UserPromptSubmit"), env });
+    }
+    expect((await waitHook(event("Stop", { background_tasks: [{ id: "b1" }] }))).code).toBe(0);
+    expect((await waitHook(event("SessionStart", { source: "compact" }))).code).toBe(0);
+    expect(await listMessages(relay())).toEqual([]);
+  });
+});
+
 describe("hook-install・hook-uninstall", () => {
   let script: string;
   beforeEach(async () => {
@@ -197,10 +284,12 @@ describe("hook-install・hook-uninstall", () => {
       expect(await read()).toBe(once);
       const own = { hooks: [{ type: "command", command: `/usr/bin/node ${join(state, "nd-runtime.mjs")} hook`, timeout: 10 }] };
       const question = { matcher: "AskUserQuestion", ...own };
+      const wait = { hooks: [{ type: "command", command: `${own.hooks[0]!.command} wait`, timeout: 86_400, asyncRewake: true }] };
       const original = JSON.parse(before) as { hooks?: typeof value.hooks };
       expect(JSON.parse(once)).toEqual({
         ...original,
-        hooks: { ...original.hooks, SessionStart: [...(original.hooks?.SessionStart ?? []), own], SessionEnd: [own], PermissionRequest: [{ ...question, hooks: [{ ...own.hooks[0], timeout: 86_400 }] }], PostToolUse: [question] },
+        hooks: { ...original.hooks, SessionStart: [...(original.hooks?.SessionStart ?? []), own, wait], SessionEnd: [own], PermissionRequest: [{ ...question, hooks: [{ ...own.hooks[0], timeout: 86_400 }] }], PostToolUse: [question],
+          UserPromptSubmit: [own], Stop: [wait], Interrupt: [wait] },
       });
       expect((await run("hook-uninstall", { script })).code).toBe(0);
       expect(await read()).toBe(before);

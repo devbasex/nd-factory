@@ -6,27 +6,41 @@ import { z } from "zod";
 import { RELAY_ROOT } from "./collect.ts";
 import { isRegistered, readTextOrNull, RUNTIME_FILE, sha256OfFile, sha256OfFileOrNull, shellQuote } from "./install.ts";
 import type { Io } from "./io.ts";
+import { closeSessionMessages, startWork, waitForMessage } from "./messages.ts";
 import { closeQuestion, closeSessionQuestions, waitForAnswer } from "./questions.ts";
 import { isSkipped, parseSessionFile } from "./sessions.ts";
 import { isErrno, readState, stateDir, writeFileAtomic } from "./state.ts";
 
 // Claude Code の hook から呼ばれ、送る会話をセッションファイルで nd ランタイムへ知らせる部分（SessionStart・SessionEnd）と、
-// 問いに画面の答えを渡す部分（PermissionRequest・PostToolUse。questions.ts）と、その hook を利用者の settings.json に入れる・外すコマンド。会話ログは開かない
+// 問いに画面の答えを渡す部分（PermissionRequest・PostToolUse。questions.ts）と、止まっている会話に画面の文を渡す部分（裏で待つ `hook wait` と
+// UserPromptSubmit。messages.ts）と、その hook を利用者の settings.json に入れる・外すコマンド。会話ログは開かない
 
 const HOOK_TIMEOUT_SECONDS = 10;
 const QUESTION_TOOL = "AskUserQuestion";
+/** 画面からの答えと文を待つ hook の時間切れ（秒） */
+const WAIT_TIMEOUT_SECONDS = 86_400;
+type HookEntry = { matcher?: string; timeout: number; wait?: true };
+const SHORT: HookEntry = { timeout: HOOK_TIMEOUT_SECONDS };
+/** 会話を止めずに裏で待ち、終了コード 2 で文を渡す（asyncRewake）。作業が終わった所（起動・作業の終わり・Esc）で待ち始める */
+const WAIT: HookEntry = { timeout: WAIT_TIMEOUT_SECONDS, wait: true };
 /** 入れる hook。PermissionRequest は、端末に問いを出したまま画面の答えを待つので、長く待てるようにする */
-const HOOKS = {
-  SessionStart: { timeout: HOOK_TIMEOUT_SECONDS },
-  SessionEnd: { timeout: HOOK_TIMEOUT_SECONDS },
-  PermissionRequest: { matcher: QUESTION_TOOL, timeout: 86_400 },
-  PostToolUse: { matcher: QUESTION_TOOL, timeout: HOOK_TIMEOUT_SECONDS },
-} as const;
-const HOOK_EVENTS = Object.keys(HOOKS) as readonly (keyof typeof HOOKS)[];
+const HOOKS: Readonly<Record<string, readonly HookEntry[]>> = {
+  SessionStart: [SHORT, WAIT],
+  SessionEnd: [SHORT],
+  PermissionRequest: [{ matcher: QUESTION_TOOL, timeout: WAIT_TIMEOUT_SECONDS }],
+  PostToolUse: [{ matcher: QUESTION_TOOL, timeout: HOOK_TIMEOUT_SECONDS }],
+  UserPromptSubmit: [SHORT],
+  Stop: [WAIT],
+  Interrupt: [WAIT],
+};
+const HOOK_EVENTS = Object.keys(HOOKS);
 /** この環境変数が空でなければ、その Claude Code の会話を送らない（セッションファイルに `relay: false` を書く） */
 const NO_RELAY_ENV = "ND_RUNTIME_NO_RELAY";
 /** nd ランタイムが入れた hook のコマンドの見分け方（`hookCommandLine` の形） */
-const OWN_COMMAND = /nd-runtime\.mjs'? hook$/;
+const OWN_COMMAND = /nd-runtime\.mjs'? hook(?: wait)?$/;
+/** Claude Code が hook に渡す、起動のしかたの環境変数。端末で対話する会話だけがこの値になる */
+const ENTRYPOINT_ENV = "CLAUDE_CODE_ENTRYPOINT";
+const INTERACTIVE_ENTRYPOINT = "cli";
 
 const sessionId = z.string().regex(WRAPPER_ID_PATTERN);
 const hookInputSchema = z.union([
@@ -44,13 +58,19 @@ const hookInputSchema = z.union([
     tool_input: z.record(z.string(), z.unknown()),
     tool_response: z.unknown().optional(),
   }),
+  z.object({
+    session_id: sessionId,
+    hook_event_name: z.enum(["UserPromptSubmit", "Stop", "Interrupt"]),
+    background_tasks: z.array(z.unknown()).optional(),
+  }),
 ]);
 
 /**
  * hook の本体。標準入力の JSON から、始まった会話のセッションファイルを書き、終わった会話のものを消す（nd ランタイムは、消えたら残りを送り切る）。
- * 会話を止めないよう、何が起きても 0 を返す。標準出力は Claude Code が読むので、画面の答えを渡すときのほかは何も出さない
+ * 会話を止めないよう、何が起きても 0 を返す。標準出力は Claude Code が読むので、画面の答えを渡すときのほかは何も出さない。
+ * `wait` なら裏で画面の文を待ち、来たら標準エラーに出して 2 を返す（Claude Code が会話へ渡す）。`startedMs` は、このプロセスが始まった時刻
  */
-export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal?: AbortSignal): Promise<number> {
+export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal?: AbortSignal, opts: { wait?: boolean; startedMs?: number } = {}): Promise<number> {
   try {
     const chunks: Buffer[] = [];
     for await (const chunk of io.stdin) chunks.push(Buffer.from(chunk));
@@ -68,13 +88,29 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
       return 0;
     }
     // 会話の圧縮でも SessionStart が来る。始まりの時刻を変えない
-    if (input.source === "compact") return 0;
+    if ("source" in input && input.source === "compact") return 0;
+    const startedMs = opts.startedMs ?? createClock().epochMs();
+    // 待つ hook があると、対話でない起動（`claude -p`）は終わらなくなる
+    const receives = !noRelay && io.env[ENTRYPOINT_ENV] === INTERACTIVE_ENTRYPOINT;
+    if (opts.wait === true) {
+      // 裏の作業が残る間は、その終わりで会話が続くので、まだ渡さない
+      if (!receives || ("background_tasks" in input && (input.background_tasks ?? []).length > 0)) return 0;
+      const text = await waitForMessage(relay, input.session_id, startedMs, signal);
+      if (text === null) return 0;
+      io.err(text);
+      return 2;
+    }
+    if (!("transcript_path" in input)) {
+      if (receives && input.hook_event_name === "UserPromptSubmit") await startWork(relay, input.session_id, startedMs);
+      return 0;
+    }
 
     const sessions = join(relay, "sessions");
     const path = join(sessions, `${input.session_id}.json`);
     if (input.hook_event_name === "SessionEnd") {
       await rm(path, { force: true });
       await closeSessionQuestions(relay, input.session_id);
+      await closeSessionMessages(relay, input.session_id);
       return 0;
     }
     const configDir = io.env.CLAUDE_CONFIG_DIR;
@@ -154,8 +190,11 @@ function withHook(settings: Json, command: string): Json {
   const base = withoutHook(settings);
   const hooks: Json = { ...(base["hooks"] as Json | undefined) };
   for (const event of HOOK_EVENTS) {
-    const { timeout, ...group } = HOOKS[event];
-    hooks[event] = [...((hooks[event] as unknown[] | undefined) ?? []), { ...group, hooks: [{ type: "command", command, timeout }] }];
+    const own = (HOOKS[event] ?? []).map(({ timeout, wait, ...group }) => ({
+      ...group,
+      hooks: [wait === true ? { type: "command", command: `${command} wait`, timeout, asyncRewake: true } : { type: "command", command, timeout }],
+    }));
+    hooks[event] = [...((hooks[event] as unknown[] | undefined) ?? []), ...own];
   }
   return { ...base, hooks };
 }
@@ -209,7 +248,7 @@ export async function hookInstallCommand(io: Io): Promise<number> {
   }
   await writeSettings(file, withHook(file.value, `${shellQuote(io.execPath)} ${shellQuote(runtime)} hook`));
   io.out(`Claude Code の hook を入れました: ${file.path}`);
-  io.out(`これから始める会話を画面へ送り、Claude Code の問いに画面から答えられます。送らない会話は ${NO_RELAY_ENV}=1 を付けて claude を起動してください。外すには hook-uninstall を打ちます`);
+  io.out(`これから始める会話を画面へ送り、画面から文を送ることと、Claude Code の問いに答えることができます。送らない会話は ${NO_RELAY_ENV}=1 を付けて claude を起動してください。外すには hook-uninstall を打ちます`);
   return 0;
 }
 

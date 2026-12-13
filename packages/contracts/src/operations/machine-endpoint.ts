@@ -8,6 +8,7 @@ import {
   containerId,
   fileId,
   gapReason,
+  inputQuestionId,
   keyStorage,
   localRole,
   OPEN_QUESTIONS_MAX,
@@ -265,28 +266,35 @@ export const heartbeatResponse = z.object({
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
 
-// ---- 手元の入力（画面からの、問いへの答え。#400） ----
+// ---- 手元の入力（画面からの、問いへの答えと会話の文。#400・#401） ----
 
 // 1 回に渡す入力と、1 回に受ける結果の数の上限
 export const INPUT_BATCH_MAX = 16;
 
-export const inputsRequest = z.strictObject({});
+// messages は、会話の文を受け取れる nd ランタイムだけが付ける。付けない前の版には、問いへの答えだけを返す
+export const inputsRequest = z.strictObject({ messages: z.literal(true).optional() });
 
-// 渡す前（pending）と、渡し始めて結果を受けていない（claimed）入力を、古い順に返す
+// 渡す前（pending）と、渡し始めて結果を受けていない（claimed）入力を、古い順に返す。会話の文は、会話ごとに最も古い 1 つだけを返す
 export const machineInput = z.strictObject({
   input_id: idOf("inp"),
   container_id: containerId,
   session_id: wrapperId,
-  question_id: questionId,
+  question_id: inputQuestionId,
   answers: questionAnswers,
   state: z.enum(["pending", "claimed"]),
 });
 export type MachineInput = z.infer<typeof machineInput>;
 
-export const inputsResponse = z.strictObject({ inputs: z.array(machineInput).max(INPUT_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
+export const inputsResponse = z.strictObject({
+  inputs: z.array(machineInput).max(INPUT_BATCH_MAX),
+  // 会話の文の頭に添える、持ち主の呼び名。会話の文があるときだけ載せる
+  owner_name: z.string().min(1).max(64).optional(),
+  request_interval_seconds: requestIntervalSeconds,
+});
 
-// claimed は手元へ渡す直前に記す（記した後は取り下げられない）。failed は、渡す時点で問いが閉じていた
-export const inputResult = z.strictObject({ input_id: idOf("inp"), state: z.enum(["claimed", "delivered", "failed"]) });
+// claimed は手元へ渡す直前に記す（記した後は取り下げられない）。failed は、渡す時点で問いが閉じていたか、会話が受け取れない。
+// pending は会話の文だけが使い、渡し始めたが渡らなかったと分かったときに渡す前へ戻す
+export const inputResult = z.strictObject({ input_id: idOf("inp"), state: z.enum(["claimed", "delivered", "failed", "pending"]) });
 export type InputResult = z.infer<typeof inputResult>;
 export const inputResultsRequest = z.strictObject({ results: z.array(inputResult).min(1).max(INPUT_BATCH_MAX) });
 
@@ -308,6 +316,10 @@ const cursor = z.strictObject({
   offset: z.int().min(0),
 });
 
+// 手元の会話へ渡す文。text は、出所を示す 1 行を頭に付けたもの
+export const sessionMessage = z.strictObject({ input_id: idOf("inp"), text: z.string().min(1) });
+export type SessionMessage = z.infer<typeof sessionMessage>;
+
 export const collectRequest = z.discriminatedUnion("op", [
   z.strictObject({
     op: z.literal("collect"),
@@ -324,6 +336,8 @@ export const collectRequest = z.discriminatedUnion("op", [
     question_id: questionId,
     answer: z.strictObject({ input_id: idOf("inp"), answers: questionAnswers }).nullable(),
   }),
+  // 開発コンテナの会話へ文を置く。message が null なら、確定した文の後片付けをする
+  z.strictObject({ op: z.literal("message"), container_id: placeContainerId, session_id: wrapperId, message: sessionMessage.nullable() }),
   z.strictObject({ op: z.literal("sweep"), docker_ids: z.array(z.string().min(1)), now: z.int().min(0) }),
 ]);
 export type CollectRequest = z.infer<typeof collectRequest>;
@@ -355,6 +369,16 @@ export const questionState = z.strictObject({
   result: z.strictObject({ input_id: idOf("inp"), delivered: z.boolean() }).nullable(),
 });
 export type QuestionState = z.infer<typeof questionState>;
+
+// 会話の文の受け渡しの状態。phase は、文を待っている（idle）・作業中（busy）・受け取れない（closed）。
+// message は置いてある文の、handed は Claude Code へ渡した文の、入力の ID
+export const messageState = z.strictObject({
+  session_id: wrapperId,
+  phase: z.enum(["idle", "busy", "closed"]),
+  message: idOf("inp").nullable(),
+  handed: idOf("inp").nullable(),
+});
+export type MessageState = z.infer<typeof messageState>;
 
 const collectRead = z.strictObject({
   path: z.string().min(1),
@@ -394,8 +418,11 @@ export const collectResponse = z.discriminatedUnion("op", [
     // changed_since から後に書かれた会話ログ（本文は読まない）。一覧を作れなかったコンテナは載せない
     changed_logs: z.array(z.strictObject({ container_id: containerId, logs: z.array(changedLog) })).optional(),
     questions: z.array(questionState.extend({ container_id: containerId })).optional(),
+    messages: z.array(messageState.extend({ container_id: containerId })).optional(),
   }),
   z.strictObject({ op: z.literal("answer") }),
+  // 文を置いた後の状態。コンテナが無ければ null
+  z.strictObject({ op: z.literal("message"), state: messageState.nullable() }),
   // 消したコンテナの ID の並び
   z.strictObject({ op: z.literal("sweep"), removed: z.array(containerId) }),
 ]);
