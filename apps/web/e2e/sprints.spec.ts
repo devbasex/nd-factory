@@ -51,14 +51,14 @@ test("「取り消す」は取り消すレーンの数と取り消せないこ�
   await page.goto(detailUrl);
   await button(page, "取り消す").click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("2 本のレーンを取り消します");
+  await expect(dialog).toContainText("3 本のレーンを取り消します");
   await expect(dialog).toContainText("元に戻せません");
   await dialog.getByRole("button", { name: "やめる", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(main(page).locator("[data-heading]")).toContainText("動いている");
   await button(page, "取り消す").click();
   await page.getByRole("dialog").getByRole("button", { name: "取り消す", exact: true }).click();
-  await expect(main(page)).toContainText("取り消しました");
+  await expect(main(page)).toContainText("取り消しを受け付けました");
   await expect(main(page).locator("[data-heading] .nd-badge")).toContainText("取り消した");
   await expect(button(page, "取り消す")).toHaveCount(0);
 });

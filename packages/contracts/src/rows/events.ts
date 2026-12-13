@@ -7,8 +7,8 @@ import { ISSUE_STEP } from "./sprints.ts";
 
 // db-events の行（進捗の事象）。追記だけ（I13）
 
-// 進捗の事象の種類。課題の状態の移りと、レーンの割り当て・続き・取り消し・失敗
-export const progressEventKind = z.enum(["assigned", "resumed", "canceled", "failed", "running", "waiting_human", "stopped", "done", "partial", "unreadable"]);
+// 進捗の事象の種類。課題の状態の移りと、レーンの割り当て・続き・取り消しの求め・取り消し・失敗
+export const progressEventKind = z.enum(["assigned", "resumed", "canceling", "canceled", "failed", "running", "waiting_human", "stopped", "done", "partial", "unreadable"]);
 
 // 進捗の事象（PROJECT#<プロジェクト>#SPRINT#<スプリント> / SEQ#<連番>）。連番はスプリントの中で 1 から上がる
 export const progressEventRow = versionlessRow(1, {

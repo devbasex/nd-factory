@@ -177,7 +177,7 @@ async function lanesExchange(operation: string, auth: MachineAuthOk, json: unkno
   let body: Record<string, unknown>;
   if (operation === LANE_INSTRUCTIONS_OPERATION) body = { instructions: await lanes.instructions(deps.db, auth.machineId, nowMs, log) };
   else if (operation === APPROVALS_OPERATION) body = { result: await lanes.approval(deps.db, auth.machineId, approvalRequest.parse(json), deps.clock, log) };
-  else body = { results: await lanes.results(deps.db, auth.machineId, laneInstructionResultsRequest.parse(json).results, nowMs, log) };
+  else body = { results: await lanes.results(deps.db, auth.row, laneInstructionResultsRequest.parse(json).results, nowMs, log) };
   const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
   return reply(200, { ...body, request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
 }

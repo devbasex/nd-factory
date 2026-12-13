@@ -23,6 +23,8 @@ function view(over: Partial<SendView> = {}): SendView {
     unreported: false,
     inputsDue: false,
     resultsDue: false,
+    instructionsDue: false,
+    laneResultsDue: false,
     approvalDue: false,
     intervalMs: sec(60),
     lastRoundAtMs: T0,
@@ -39,6 +41,16 @@ describe("nextSend", () => {
     expect(nextSend(view(busy), T0 + sec(1)).kind).toBe("wait");
     expect(nextSend(view(busy), T0 + sec(70)).kind).toBe("heartbeat");
     expect(nextSend(view({ ...busy, paused: true }), T0 + sec(2)).kind).toBe("wait");
+  });
+
+  it("レーンの結果・指示・承認資料の順に、会話より先に送る。会話を送らない間も送り、70 秒を過ぎたハートビートには譲る", () => {
+    for (const over of [{ paused: true }, { hasPending: true, inputsDue: true }]) {
+      const all = { ...over, laneResultsDue: true, instructionsDue: true, approvalDue: true };
+      expect(nextSend(view(all), T0 + sec(2)).kind).toBe("lane_results");
+      expect(nextSend(view({ ...all, laneResultsDue: false }), T0 + sec(2)).kind).toBe("instructions");
+      expect(nextSend(view({ ...all, laneResultsDue: false, instructionsDue: false }), T0 + sec(2)).kind).toBe("approval");
+      expect(nextSend(view(all), T0 + sec(70)).kind).toBe("heartbeat");
+    }
   });
 
   it("前の要求から 2 秒たっていなければ、2 秒たつまで待つ", () => {

@@ -38,7 +38,7 @@ export const human = (userId: Id<"usr">): Principal => ({ kind: "human", userId,
 export const delegation = (userId: Id<"usr">): Principal => ({ kind: "delegation", userId, delegationId: `dlg_${uuid(9)}` as Id<"dlg">, scope: { projectIds: [PRJ], operations: "manage" }, clientName: "acme-agent" });
 
 export type Result = { ok: boolean; status?: number; reason?: string; item: Record<string, unknown>; items: Record<string, unknown>[]; next_cursor: string | null };
-export type LaneView = { lane_id: string; repository: string; state: string; phase: string | null; after: string[]; issues: Record<string, unknown>[]; stop_reason: string | null; status_unreadable: boolean; offline_since: string | null; can_resume: boolean; version: number };
+export type LaneView = { lane_id: string; repository: string; state: string; phase: string | null; after: string[]; issues: Record<string, unknown>[]; stop_reason: string | null; status_unreadable: boolean; offline_since: string | null; canceling: boolean; can_resume: boolean; version: number };
 
 export const HOST: LaneReport = { repos: REPOS.map((repo) => ({ repo, concurrency: null })), max_lanes: 2, problems: [] };
 
@@ -135,7 +135,7 @@ export function world(options: { plan?: string; host?: Partial<LaneReport>; issu
   const heartbeat = (runs: readonly LaneRun[] = [], machineId: Id<"mch"> = MCH, owner: Id<"usr"> = OWNER) =>
     laneMachineRoutes.heartbeat(db, { machine: table.row("local", { pk: `USER#${owner}`, sk: `MACHINE#${machineId}` }) as unknown as MachineRow, runs, paused: false, nowMs: now.ms, log });
   const instructions = (machineId: Id<"mch"> = MCH) => laneMachineRoutes.instructions(db, machineId, now.ms, log);
-  const report = (results: readonly LaneInstructionResult[], machineId: Id<"mch"> = MCH) => laneMachineRoutes.results(db, machineId, results, now.ms, log);
+  const report = (results: readonly LaneInstructionResult[], machineId: Id<"mch"> = MCH) => laneMachineRoutes.results(db, { machine_id: machineId }, results, now.ms, log);
   const run = (laneId: string, items: readonly (Partial<LaneRunItem> & Pick<LaneRunItem, "issue" | "result">)[], over: Partial<LaneRun> = {}): LaneRun => ({
     lane_id: laneId as Id<"lane">,
     generation: 1,

@@ -5526,7 +5526,9 @@
                                   "run_lost",
                                   "login_required",
                                   "account_limit",
-                                  "machine_lost"
+                                  "machine_lost",
+                                  "run_not_started",
+                                  "stopped_by_user"
                                 ]
                               },
                               {
@@ -5560,6 +5562,17 @@
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 64
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "attach": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 300
                               },
                               {
                                 "type": "null"
@@ -5602,6 +5615,7 @@
                           "stop_text",
                           "unmet",
                           "unreadable",
+                          "attach",
                           "usd"
                         ],
                         "additionalProperties": false
@@ -5618,7 +5632,9 @@
                             "run_lost",
                             "login_required",
                             "account_limit",
-                            "machine_lost"
+                            "machine_lost",
+                            "run_not_started",
+                            "stopped_by_user"
                           ]
                         },
                         {
@@ -5640,6 +5656,9 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "canceling": {
+                      "type": "boolean"
                     },
                     "can_resume": {
                       "type": "boolean"
@@ -5667,6 +5686,7 @@
                     "stop_reason",
                     "status_unreadable",
                     "offline_since",
+                    "canceling",
                     "can_resume",
                     "updated_at",
                     "version"
@@ -5875,6 +5895,7 @@
                       "enum": [
                         "assigned",
                         "resumed",
+                        "canceling",
                         "canceled",
                         "failed",
                         "running",
@@ -6861,6 +6882,34 @@
                     ]
                   },
 
+                  "delivery_reason": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "answer_unavailable",
+                          "approval_changed",
+                          "launch_failed"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+
+                  "delivery_text": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+
                   "can_answer": {
                     "type": "boolean"
                   },
@@ -7323,6 +7372,8 @@
                   "version",
                   "lane_id",
                   "delivery",
+                  "delivery_reason",
+                  "delivery_text",
                   "can_answer",
                   "material_digest",
                   "material",
@@ -7540,7 +7591,9 @@
                             "run_lost",
                             "login_required",
                             "account_limit",
-                            "machine_lost"
+                            "machine_lost",
+                            "run_not_started",
+                            "stopped_by_user"
                           ]
                         },
                         {

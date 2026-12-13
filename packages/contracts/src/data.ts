@@ -1,9 +1,7 @@
 import { z } from "zod";
-import ndfContractsData from "../data/ndf-contracts.json" with { type: "json" };
 import plansData from "../data/plans.json" with { type: "json" };
 import retryPoliciesData from "../data/retry-policies.json" with { type: "json" };
 import secretShapesData from "../data/secret-shapes.json" with { type: "json" };
-import { type NdfContractSet, ndfContractSet } from "./ndf.ts";
 import { money } from "./values.ts";
 
 // data/*.json を形で検証して出す。モジュールの読み込みのときに検証し、形が違えば投げる（データの誤りを check で落とす）
@@ -107,16 +105,6 @@ export function readSecretShapes(raw: unknown): SecretShapes {
   return { keyNames: parsed.key_names, valuePatterns: parsed.value_patterns };
 }
 
-// 受ける NDF の契約の組。ランナー（#6）が読む
-
-export function readNdfContracts(raw: unknown): NdfContractSet {
-  const file = "ndf-contracts.json";
-  const parsed = parseWith(file, ndfContractSet, raw);
-  noDuplicates(file, "版", parsed.accepted.map((c) => c.version));
-  noDuplicates(file, "sha256", parsed.accepted.map((c) => c.sha256));
-  return parsed;
-}
-
 // 料金プラン。この課題は「上限なし」の 1 行だけで、値の集合と量は #29 が決める
 
 const planRow = z.strictObject({
@@ -138,5 +126,4 @@ export function readPlans(raw: unknown): readonly PlanRow[] {
 
 export const RETRY_POLICIES: Readonly<RetryPolicies> = readRetryPolicies(retryPoliciesData);
 export const SECRET_SHAPES: SecretShapes = readSecretShapes(secretShapesData);
-export const NDF_CONTRACTS: NdfContractSet = readNdfContracts(ndfContractsData);
 export const PLANS: readonly PlanRow[] = readPlans(plansData);

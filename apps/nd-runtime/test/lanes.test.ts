@@ -1,0 +1,249 @@
+import { mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { laneInstructionResult, type LaneInstruction } from "@nd-factory/contracts/machine-endpoint";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { CommandResult, CommandRunner } from "../src/command.ts";
+import { createLaneRunner, LANE_INSTRUCTIONS_FILE, type LaneRunnerDeps } from "../src/lanes.ts";
+import { readLaneStatus } from "../src/ndf-runs.ts";
+import { writeState } from "../src/state.ts";
+import { createHarness, type Harness } from "./fixtures/run-harness.ts";
+
+const T0 = Date.parse("2026-12-13T15:00:00Z");
+const LANE = "lane_01890a5d-ac96-774b-bcce-000000000001" as const;
+const ANSWER = "01890a5d-ac96-774b-bcce-0000000000a1";
+
+let root: string;
+let dir: string;
+let repo: string;
+let h: Harness | undefined;
+beforeEach(async () => {
+  root = await realpath(await mkdtemp(join(tmpdir(), "nd-runtime-lanes-")));
+  dir = join(root, "state");
+  repo = join(root, "acme-web");
+  await mkdir(dir);
+  await mkdir(repo);
+});
+afterEach(async () => {
+  await h?.cleanup();
+  h = undefined;
+  await rm(root, { recursive: true, force: true });
+});
+
+const git: CommandRunner = async () => ({ code: 0, stdout: "git@github.com:acme/web.git\n", stderr: "" });
+const json = (code: number, value: unknown): CommandResult => ({ code, stdout: JSON.stringify(value), stderr: "" });
+const item = (issue: number, result: string, over: Record<string, unknown> = {}) => ({ name: `#${issue}`, result, step: "build", reason: null, pr: null, usd: 0, updated_at: "2026-12-13T14:00:00+00:00", ...over });
+const waits = (what: string) => item(12, "waiting", { step: "approve_design", approval: { what } });
+
+/** 偽の ndf。`--status` は今の `items` を返し、ほかは `run` が答える（既定は起動の成功）。打った引数を残す */
+function fakeNdf(items: unknown[] = []) {
+  const fake = {
+    items,
+    calls: [] as string[][],
+    run: async (_args: readonly string[]): Promise<CommandResult> => json(0, { status: "ok", items: [], metrics: {} }),
+    runner: (async (args, opts) => {
+      if (args.includes("--help")) return { code: 0, stdout: "usage: ndf run [--detach] [--stop]", stderr: "" };
+      if (args.includes("--status")) return json(0, { items: fake.items, metrics: { status_version: 1 } });
+      expect(opts?.cwd).toBe(repo);
+      fake.calls.push([...args]);
+      return await fake.run(args);
+    }) as CommandRunner,
+  };
+  return fake;
+}
+
+const start = (over: Partial<Extract<LaneInstruction, { kind: "start" | "resume" | "stop" }>> = {}): LaneInstruction => ({ lane_id: LANE, generation: 1, kind: "start", repository: "Acme/Web", issues: [12, 13], ...over });
+
+async function setup(ndf: ReturnType<typeof fakeNdf>, over: Partial<LaneRunnerDeps> = {}) {
+  await writeState(dir, { extra_config_dirs: [], lane_repos: [{ path: repo, repo: "acme/web", concurrency: 2 }] });
+  const clock = { ms: T0 };
+  const problems: string[] = [];
+  /** 新しいプロセス（状態ディレクトリだけが残る）。指示を渡して、結果を返す */
+  const process = () => {
+    const runner = createLaneRunner({ dir, ndf: ndf.runner, git, nowMs: () => clock.ms, onDone: () => undefined, onProblem: (reason) => problems.push(reason), ...over });
+    return async (...instructions: LaneInstruction[]) => {
+      runner.accept(instructions);
+      await runner.idle();
+      const results = [...runner.results()];
+      for (const result of results) expect(laneInstructionResult.safeParse(result).error).toBeUndefined();
+      runner.sent(results);
+      return results;
+    };
+  };
+  return { clock, problems, process };
+}
+
+describe("始める・続ける", () => {
+  it("始める指示を 2 回受けても、ndf run は 1 回だけ起動する。起き直した後も、前の世代の指示でも起動しない（I7）", async () => {
+    const ndf = fakeNdf();
+    const { process } = await setup(ndf);
+    const take = process();
+    const launched = { lane_id: LANE, generation: 2, state: "launched" };
+    expect(await take(start({ generation: 2 }), start({ generation: 2 }))).toEqual([launched]);
+    expect(ndf.calls).toEqual([["--output-format=json", "run", "12", "13", "--detach", "--concurrency", "2"]]);
+    // 応答を失って同じ指示がまた来た。打たずに結果だけを送り直す
+    expect(await take(start({ generation: 2 }))).toEqual([launched]);
+    expect(await process()(start({ generation: 2 }))).toEqual([launched]);
+    expect(await process()(start({ generation: 1 }))).toEqual([]);
+    expect(ndf.calls).toHaveLength(1);
+    // 続きから流す指示は、次の世代で来る
+    expect(await take(start({ generation: 3, kind: "resume", issues: [13] }))).toEqual([{ ...launched, generation: 3 }]);
+    expect(ndf.calls).toHaveLength(2);
+  });
+
+  it.each([
+    ["進んでいれば打ち直さない", [item(12, "running")], 1],
+    ["打った後に記録が変わっていれば打ち直さない", [item(12, "stopped", { updated_at: "2026-12-13T15:00:01+00:00" })], 1],
+    ["何も変わっていなければ打ち直す", [item(12, "stopped")], 2],
+  ])("打った直後に落ちたら、起きた後に進みを読んで決める: %s", async (_name, items, calls) => {
+    const ndf = fakeNdf();
+    const abort = new AbortController();
+    const { process, clock } = await setup(ndf, { signal: abort.signal });
+    ndf.run = async () => {
+      abort.abort();
+      throw new Error("落ちた");
+    };
+    expect(await process()(start())).toEqual([]);
+    const after = await setup(ndf);
+    after.clock.ms = clock.ms + 60_000;
+    ndf.run = async () => json(0, {});
+    ndf.items = items;
+    expect(await after.process()(start())).toEqual([{ lane_id: LANE, generation: 1, state: "launched" }]);
+    expect(ndf.calls).toHaveLength(calls);
+  });
+
+  it.each([
+    ["引数の誤りは、知らない版", json(2, { cause: { kind: "invalid", detail: "引数の誤り" } }), { reason: "ndf_unusable", text: "引数の誤り" }],
+    ["tmux が無い", json(69, { cause: { kind: "deps", detail: "tmux が無い" } }), { reason: "launch_failed", text: "tmux が無い" }],
+    ["出力を読めない", { code: 1, stdout: "", stderr: "x" }, { reason: "launch_failed", text: "ndf が終了コード 1 で終わった" }],
+    ["ndf が無い", "ENOENT", { reason: "launch_failed", text: "ndf が見つからない" }],
+    ["60 秒で戻らない", "ETIMEDOUT", { reason: "launch_failed", text: "ndf が時間内に戻らなかった" }],
+  ] as const)("起動できなければ、NDF の理由をそのまま添える: %s", async (_name, outcome, failure) => {
+    const ndf = fakeNdf();
+    ndf.run = async () => {
+      if (typeof outcome === "string") throw Object.assign(new Error(outcome), { code: outcome });
+      return outcome;
+    };
+    const { process } = await setup(ndf);
+    expect(await process()(start())).toEqual([{ lane_id: LANE, generation: 1, state: "failed", ...failure }]);
+  });
+
+  it("戻らなくても、動いていれば起動したとする", async () => {
+    const ndf = fakeNdf([item(13, "running")]);
+    ndf.run = async () => {
+      throw Object.assign(new Error("ETIMEDOUT"), { code: "ETIMEDOUT" });
+    };
+    const { process } = await setup(ndf);
+    expect(await process()(start())).toEqual([{ lane_id: LANE, generation: 1, state: "launched" }]);
+  });
+
+  it("許していないリポジトリと、origin の違うクローンでは、何も打たない", async () => {
+    const ndf = fakeNdf([waits("設計の方針")]);
+    const answer: LaneInstruction = { lane_id: LANE, generation: 1, kind: "answer", repository: "acme/web", issue: 12, answer_id: ANSWER, digest: "a".repeat(64), word: "approved", reason: null };
+    const other = await setup(ndf, { answersReady: true });
+    const refused = await other.process()(start({ repository: "acme/other" }), { ...answer, repository: "acme/other" }, start({ kind: "stop", repository: "acme/other", generation: 4 }));
+    expect(refused).toEqual([
+      { lane_id: LANE, generation: 1, state: "failed", reason: "launch_failed", text: "このマシンで流すことを許していないリポジトリ: acme/other" },
+      expect.objectContaining({ state: "answer_failed", reason: "launch_failed" }),
+    ]);
+    const moved = await setup(ndf, { answersReady: true, git: async () => ({ code: 0, stdout: "https://github.com/acme/fork.git\n", stderr: "" }) });
+    expect(await moved.process()(start(), answer, start({ kind: "stop" }))).toEqual([expect.objectContaining({ state: "failed", text: expect.stringContaining("origin") as string }), expect.objectContaining({ state: "answer_failed" })]);
+    expect(ndf.calls).toEqual([]);
+  });
+});
+
+describe("止める", () => {
+  it("ndf run --stop を打ち、動いている課題が無くなってから、読み直した進みを添えて知らせる", async () => {
+    const ndf = fakeNdf([item(12, "running"), item(13, "running"), item(99, "running")]);
+    const { process, problems } = await setup(ndf);
+    const take = process();
+    expect(await take(start({ kind: "stop" }))).toEqual([]);
+    expect(problems).toEqual(["stop_not_finished"]);
+    // まだ動いていたので、次に受け取ったときにまた打つ
+    ndf.items = [item(12, "done", { pr: 80 }), item(13, "stopped_by_user"), item(99, "running")];
+    expect(await take(start({ kind: "stop" }))).toEqual([
+      expect.objectContaining({ lane_id: LANE, generation: 1, state: "stopped", status_version: "1", items: [expect.objectContaining({ issue: 12, result: "done", pr: 80 }), expect.objectContaining({ issue: 13, result: "stopped_by_user" })] }),
+    ]);
+    expect(ndf.calls).toEqual(Array.from({ length: 2 }, () => ["--output-format=json", "run", "--stop", "12", "13"]));
+  });
+});
+
+describe("答えを渡す", () => {
+  const answerTo = async (ndf: ReturnType<typeof fakeNdf>, over: { word?: "approved" | "request_changes"; reason?: string | null } = {}): Promise<LaneInstruction> => {
+    const digest = (await readLaneStatus(ndf.runner, repo))?.approvals[0]?.digest as string;
+    return { lane_id: LANE, generation: 1, kind: "answer", repository: "acme/web", issue: 12, answer_id: ANSWER, digest, word: "approved", reason: null, ...over };
+  };
+  const failure = { lane_id: LANE, generation: 1, answer_id: ANSWER, issue: 12, state: "answer_failed" };
+
+  it("NDF が答えを付け直さなくなるまで、承認も差し戻しも打たず、渡せない理由を返す", async () => {
+    const ndf = fakeNdf([waits("設計の方針")]);
+    const { process } = await setup(ndf);
+    expect(await process()(await answerTo(ndf))).toEqual([{ ...failure, reason: "answer_unavailable", text: null }]);
+    expect(ndf.calls).toEqual([]);
+  });
+
+  it("--approve を打った直後に落ちても、起きた後に次の承認を通さない（I5）", async () => {
+    const ndf = fakeNdf([waits("設計の方針")]);
+    const { process, clock } = await setup(ndf, { answersReady: true });
+    const instruction = await answerTo(ndf);
+    ndf.run = async () => {
+      // 打った後、NDF は次の承認で待つところまで進んだ。結果を記す前に落ちる
+      ndf.items = [waits("本番へのマージ")];
+      throw new Error("落ちた");
+    };
+    expect(await process()(instruction)).toEqual([]);
+    expect(ndf.calls).toEqual([["--output-format=json", "run", "12", "--approve", "--detach"]]);
+    clock.ms += 600_000;
+    expect(await process()(instruction)).toEqual([]);
+    expect(ndf.calls).toHaveLength(1);
+  });
+
+  it("読んだ後に承認の中身が変わったか、もう待っていなければ渡さない（I5）", async () => {
+    const ndf = fakeNdf([waits("設計の方針")]);
+    const { process } = await setup(ndf, { answersReady: true });
+    const instruction = await answerTo(ndf);
+    for (const items of [[waits("書き直した方針")], [item(12, "running")]]) {
+      ndf.items = items;
+      expect(await process()(instruction)).toEqual([{ ...failure, reason: "approval_changed", text: null }]);
+    }
+    expect(ndf.calls).toEqual([]);
+  });
+
+  it("同じ承認で待ったままなら 60 秒ごとに 3 回まで打ち、NDF の理由を添えて失敗にする", async () => {
+    const ndf = fakeNdf([waits("設計の方針")]);
+    ndf.run = async () => json(3, { cause: { kind: "precondition", detail: "別のセッションがある" } });
+    const { process, clock } = await setup(ndf, { answersReady: true });
+    const instruction = await answerTo(ndf, { word: "request_changes", reason: "--approve" });
+    const take = process();
+    for (let i = 0; i < 3; i += 1) {
+      expect(await take(instruction)).toEqual([]);
+      expect(await take(instruction)).toEqual([]);
+      clock.ms += 60_000;
+    }
+    expect(ndf.calls).toEqual(Array.from({ length: 3 }, () => ["--output-format=json", "run", "12", "--reject=--approve", "--detach"]));
+    expect(await take(instruction)).toEqual([{ ...failure, reason: "launch_failed", text: "別のセッションがある" }]);
+  });
+});
+
+describe("runCommand: レーンの指示", () => {
+  it.each([{}, { send_declined: true }])("知らされた指示を受け取って起動し、結果を送り、レーンの進みを載せる。会話を送らない設定でも動く（%o）", async (state) => {
+    h = await createHarness({ server: { interval: 60 }, state: { lane_repos: [{ path: repo, repo: "acme/web", concurrency: null }], ...state } });
+    const server = h.server;
+    const ndf = fakeNdf();
+    ndf.run = async () => {
+      ndf.items = [item(12, "running", { tmux: { server: "ndf", session: "acme", attach: "tmux -L ndf attach -t acme" } })];
+      return json(0, {});
+    };
+    server.instructions = [start({ repository: "acme/web", issues: [12] })];
+    server.lanes = [{ lane_id: LANE, generation: 1, repository: "acme/web", issues: [12] }];
+    h.start({ ndf: ndf.runner, git });
+    await h.runUntil(() => server.laneResults.length > 0 && server.heartbeats.at(-1)?.lane_runs?.[0]?.items.length === 1);
+    expect(server.laneResults).toEqual([{ lane_id: LANE, generation: 1, state: "launched" }]);
+    expect(server.heartbeats.at(-1)?.lane_runs).toEqual([{ lane_id: LANE, generation: 1, status_version: "1", items: [expect.objectContaining({ issue: 12, result: "running", attach: "tmux -L ndf attach -t acme" })] }]);
+    // 進みを読むだけの許し（--run-repo）の一覧には出さない
+    expect(server.heartbeats.flatMap((beat) => beat.runs ?? [])).toEqual([]);
+    expect(ndf.calls).toHaveLength(1);
+    expect(server.invalid).toBe(0);
+    expect(JSON.parse(await readFile(join(h.dir, LANE_INSTRUCTIONS_FILE), "utf8"))).toMatchObject({ records: [{ key: LANE, generation: 1, result: { state: "launched" } }] });
+  });
+});

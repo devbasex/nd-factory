@@ -13,11 +13,12 @@ export const laneState = z.enum(["waiting", "assigned", "running", "waiting_huma
 // 待ち・動いている・人を待つ・止まった・終わった・終わった（条件が残る）・失敗・外した。終わりの状態は後ろの 4 つ
 export const laneIssueState = z.enum(["waiting", "running", "waiting_human", "stopped", "done", "partial", "failed", "dropped"]);
 // 止まった・失敗した理由の種類。理由の文からは決めない（I6）
-export const stopReason = z.enum(["launch_failed", "ndf_unusable", "run_stopped", "run_lost", "login_required", "account_limit", "machine_lost"]);
+export const stopReason = z.enum(["launch_failed", "ndf_unusable", "run_stopped", "run_lost", "login_required", "account_limit", "machine_lost", "run_not_started", "stopped_by_user"]);
 
 // 1 つのスプリントの課題とレーンの数の上限
 export const SPRINT_ISSUES_MAX = 20;
 export const STOP_TEXT_MAX = 2_000;
+export const ATTACH_MAX = 300;
 export const ISSUE_STEP = z.string().min(1).max(64);
 export const ISSUE_RESULT = z.string().min(1).max(64);
 export const issueUnmet = z.array(z.string().min(1).max(200)).max(10);
@@ -60,6 +61,8 @@ export const laneIssue = z.object({
   unmet: issueUnmet.optional(),
   // 訳せなかった result の値。状態は前のまま残す（I6）
   unreadable: ISSUE_RESULT.optional(),
+  // 動いている画面に端末からつなぐコマンド（NDF の文のまま）。マシンの持ち主本人にだけ見せる
+  attach: z.string().min(1).max(ATTACH_MAX).optional(),
   // NDF の累計の額（足さずに上書きする。米ドルの最小単位）
   usd_minor: z.int().min(0).optional(),
   // プロセスが消えたと最初に知った時刻
@@ -92,6 +95,8 @@ export const laneRow = overwriteRow(1, {
   // マシンが今の世代の指示を受け取った時刻
   received_at: utcDateTime.optional(),
   stop_reason: stopReason.optional(),
+  // 取り消しを求めたが、マシンで止まったとまだ届いていない。理由は、取り消しが確定したときのスプリントの終わりの理由になる
+  cancel_requested: z.object({ reason: reasonCode }).optional(),
   // 知らない status_version の進みを受けた
   status_unreadable: z.boolean(),
   // 人を待つ課題の数。承認に答え終わった課題は数えない

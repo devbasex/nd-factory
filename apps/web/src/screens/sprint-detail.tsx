@@ -50,8 +50,7 @@ const LANE_STATES: Record<Lane["state"], { tone: StatusBadgeProps["tone"]; key: 
   failed: { tone: "failed", key: "screens.sprintDetail.laneStates.failed" },
   canceled: { tone: "neutral", key: "screens.sprintDetail.laneStates.canceled" },
 };
-// 取り消すとすぐ取り消しになるレーン。動いているレーンは止める口が無いので残る（docs/nd-factory/detail/sprints.md の「レーンの状態」）
-const CANCELABLE: ReadonlySet<Lane["state"]> = new Set(["waiting", "assigned", "waiting_human", "stopped"]);
+const ENDED: ReadonlySet<Lane["state"]> = new Set(["finished", "failed", "canceled"]);
 
 type LaneIssue = Lane["issues"][number];
 const ISSUE_STATES: Record<LaneIssue["state"], MessageKey> = {
@@ -69,6 +68,7 @@ const ISSUE_STATES: Record<LaneIssue["state"], MessageKey> = {
 const EVENT_KINDS: Record<ProgressEvent["kind"], MessageKey> = {
   assigned: "screens.sprintDetail.eventKinds.assigned",
   resumed: "screens.sprintDetail.eventKinds.resumed",
+  canceling: "screens.sprintDetail.eventKinds.canceling",
   canceled: "screens.sprintDetail.eventKinds.canceled",
   failed: "screens.sprintDetail.eventKinds.failed",
   running: "screens.sprintDetail.eventKinds.running",
@@ -212,8 +212,11 @@ function CancelSection({ sprint, lanes, cancel, online }: { sprint: Sprint; lane
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
-  const stopping = lanes.filter((l) => CANCELABLE.has(l.state)).length;
-  const keeps = lanes.some((l) => l.state === "running");
+  const targets = lanes.filter((l) => !ENDED.has(l.state) && !l.canceling);
+  // 動いているレーンは、マシンで止まったと届いてから取り消しになる（docs/nd-factory/detail/sprints.md の「取り消し」）
+  const keeps = targets.some((l) => l.state === "running");
+  // どのレーンも、もう止めている途中
+  const allCanceling = targets.length === 0 && lanes.some((l) => l.canceling);
 
   const confirm = () => {
     const values = reason === "" ? {} : { reason };
@@ -247,7 +250,7 @@ function CancelSection({ sprint, lanes, cancel, online }: { sprint: Sprint; lane
         </p>
       ) : sprint.state === "running" || sprint.state === "stopped" ? (
         <p>
-          <Button disabled={cancel.locked} onClick={() => setOpen(true)}>
+          <Button disabled={cancel.locked || allCanceling} onClick={() => setOpen(true)}>
             {t("screens.sprintDetail.actions.cancel")}
           </Button>
         </p>
@@ -255,7 +258,7 @@ function CancelSection({ sprint, lanes, cancel, online }: { sprint: Sprint; lane
       <ConfirmDialog
         open={open}
         title={t("screens.sprintDetail.cancel.title")}
-        body={t("screens.sprintDetail.cancel.body", { count: stopping })}
+        body={t("screens.sprintDetail.cancel.body", { count: targets.length })}
         confirmLabel={t("screens.sprintDetail.actions.cancel")}
         onConfirm={confirm}
         onClose={() => setOpen(false)}
@@ -378,6 +381,11 @@ function IssueItem({ issue }: { issue: LaneIssue }) {
           </a>
         </p>
       )}
+      {issue.attach ? (
+        <p className="nd-note" data-attach="">
+          {t("screens.sprintDetail.items.attach")} <code>{issue.attach}</code>
+        </p>
+      ) : null}
       {issue.unreadable === null ? null : <p className="nd-note">{t("screens.sprintDetail.items.unreadable", { value: issue.unreadable })}</p>}
       {issue.unmet.length === 0 ? null : (
         <div data-unmet="">
@@ -427,6 +435,11 @@ function LanesSection({ lanes, resume, online }: { lanes: readonly Lane[]; resum
                   {t("screens.sprintDetail.items.offlineSince")} <TimeText iso={lane.offline_since} mode="relative" />
                 </span>
               )}
+              {lane.canceling ? (
+                <span className="nd-note" data-canceling="">
+                  {t("screens.sprintDetail.items.canceling")}
+                </span>
+              ) : null}
               {lane.status_unreadable ? <span className="nd-note">{t("screens.sprintDetail.items.statusUnreadable")}</span> : null}
               <ul>
                 {lane.issues.map((i) => (
@@ -437,7 +450,7 @@ function LanesSection({ lanes, resume, online }: { lanes: readonly Lane[]; resum
                 <Button needsConnection={!online} disabled={resume.busy || resume.left !== null} onClick={() => press(lane)}>
                   {t("screens.sprintDetail.actions.resume")}
                 </Button>
-              ) : lane.state === "stopped" ? (
+              ) : lane.state === "stopped" && !lane.canceling ? (
                 <span className="nd-note">{t("screens.sprintDetail.items.resumeByOwner")}</span>
               ) : null}
             </li>

@@ -263,7 +263,7 @@ const RUN_REJECT_LABEL: Record<RunRepo["rejected"][number]["reason"], string> = 
 const LANE_PROBLEM_LABEL: Record<LaneReport["problems"][number], string> = {
   tmux_missing: "tmux が見つからない。入れてから install を打ち直す",
   ndf_missing: "ndf が見つからない。NDF を入れ、install を打ち直す",
-  ndf_too_old: "ndf が --detach を知らない。--detach を持つ版の NDF に上げる",
+  ndf_too_old: "ndf が --detach か --stop を知らない。両方を持つ版の NDF に上げる",
   ndf_failed: "ndf が動かない。端末で ndf run --help を打つと理由が出る",
 };
 

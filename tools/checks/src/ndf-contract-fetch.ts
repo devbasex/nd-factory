@@ -1,8 +1,6 @@
 /**
- * NDF の契約の取得と形（照合 `ndf-contract-check.ts` と生成のコマンド `ndf-contract-sync.ts` が共有する）。
- *
- * NDF のリポジトリから 1 つのコミットの契約のファイルを取り（`fetchContract`）、照合と生成が読む鍵の形（`SCHEMAS`）と、
- * 作業の木の固定の点（`readPinnedCommit`）を置く。
+ * NDF の契約の取得（照合 `ndf-contract-check.ts` が使う）。NDF のリポジトリから 1 つのコミットの契約のファイルを取り、
+ * 作業の木の固定の点を読む。
  */
 
 import { execFile } from "node:child_process";
@@ -10,9 +8,6 @@ import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { z } from "zod";
-
-import { ndfEntrypointRowFields, reportRequiredRuleFields } from "@nd-factory/contracts/ndf-contract-use-schema";
 
 /** NDF のリポジトリ（実行の文書の「NDF との契約」） */
 export const NDF_REPO_URL = "https://github.com/devbasex/ai-plugins";
@@ -21,22 +16,14 @@ export const NDF_REPO_URL = "https://github.com/devbasex/ai-plugins";
 export const CONTRACT_DIR = "plugins/ndf/contracts";
 
 /** 固定の点を置く唯一のファイル */
-export const PIN_FILE = "ndf-pin.json";
+const PIN_FILE = "ndf-pin.json";
 
 // 固定の点のキー。参照の検査の版の比べに当たらないよう、この行に比べの記号と矢印の関数を置かない
 export const PIN_KEY = "ndf_ref";
 
-/** 読む契約のファイル（`C/` からの相対パス） */
-const CONTRACT_PATHS = [
-  "version.json",
-  "domains/entrypoint-cases.json",
-  "domains/entrypoints.json",
-  "domains/env.json",
-  "domains/ndf-files.json",
-  "hooks/unattended-report.json",
-] as const;
-
-export type ContractPath = (typeof CONTRACT_PATHS)[number];
+/** `ndf run` の引数と、結果 JSON のスキーマ（`C/` からの相対パス） */
+export const ARGS_PATH = "schemas/io/run.args.schema.json";
+export const RESULT_PATH = "schemas/io/run.result.schema.json";
 
 /** 取るコミット。固定の点はコミットを、先端はリポジトリの既定の枝（`HEAD` が指す枝）を引く */
 export type ContractRev = { kind: "fixed"; commit: string } | { kind: "tip" };
@@ -86,7 +73,7 @@ export async function fetchContract(rev: ContractRev, repoUrl: string, workDir: 
     throw new ContractFetchError(`取ったコミット ${commit} が固定の点 ${rev.commit} と違う`);
   }
   const json: Record<string, unknown> = {};
-  for (const path of CONTRACT_PATHS) {
+  for (const path of [ARGS_PATH, RESULT_PATH]) {
     const full = `${CONTRACT_DIR}/${path}`;
     let text: string;
     try {
@@ -128,53 +115,6 @@ export async function withFixedContract(
   } finally {
     await rm(work, { recursive: true, force: true });
   }
-}
-
-// 契約のファイルの形のうち、照合が読む鍵だけ。ほかの鍵は受け流す
-const strings = z.array(z.string());
-const rowsOf = <T extends z.ZodType>(row: T) => z.object({ rows: z.array(row) });
-const SCHEMAS = {
-  "version.json": z.object({ history: z.array(z.object({ version: z.number(), sha256: z.string() })) }),
-  "domains/entrypoint-cases.json": rowsOf(
-    z.object({ id: z.string(), entrypoint: z.string(), call: z.string(), env: strings, valid: z.boolean() }),
-  ),
-  // 生成のデータと同じ列の定義から作る。上流の説明の列は z.object が捨てる
-  "domains/entrypoints.json": rowsOf(z.object(ndfEntrypointRowFields)),
-  "domains/env.json": rowsOf(z.object({ id: z.string(), set_by: z.string() })),
-  "domains/ndf-files.json": rowsOf(
-    z.object({ id: z.string(), path: z.string(), reader: z.string().optional(), fields: strings.optional() }),
-  ),
-  "hooks/unattended-report.json": z.object({
-    shape: z.object({
-      values: z.record(z.string(), z.unknown()),
-      items: strings,
-      material: z.record(z.string(), z.unknown()),
-      // 生成のデータと同じ規則の定義から作る。条件の鍵（item・prefix・equals など）は catchall で残し、条件ごと照らして差分に出す
-      required: z.record(z.string(), z.object(reportRequiredRuleFields)),
-    }),
-    cases: z.array(z.object({ text: z.string(), result: z.string(), errors: strings })),
-  }),
-} satisfies Record<ContractPath, z.ZodType>;
-
-export type Parsed<P extends ContractPath> = z.infer<(typeof SCHEMAS)[P]>;
-
-/** 契約のファイルを形で読んだ結果。読めなければ最初の issue のパス（`.` でつないだもの）を持つ */
-export type ParseResult<P extends ContractPath> = { ok: true; data: Parsed<P> } | { ok: false; where: string };
-
-/** 契約のファイルを `SCHEMAS` の形で読む。照合・生成・知らせ・差分が共有する */
-export function parseContract<P extends ContractPath>(files: ContractFiles, path: P): ParseResult<P> {
-  const result = SCHEMAS[path].safeParse(files.json[path]);
-  if (result.success) return { ok: true, data: result.data as Parsed<P> };
-  return { ok: false, where: result.error.issues[0]?.path.join(".") ?? "" };
-}
-
-export function missing(wanted: readonly string[], have: Iterable<string>): string[] {
-  const set = new Set(have);
-  return wanted.filter((name) => !set.has(name));
-}
-
-export function list(names: readonly string[]): string {
-  return names.join(", ");
 }
 
 /** 作業の木の `ndf-pin.json` から固定の点のコミットを読む */

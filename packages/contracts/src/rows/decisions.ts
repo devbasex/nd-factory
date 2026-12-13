@@ -3,11 +3,14 @@ import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { githubIssueRef, utcDateTime } from "../values.ts";
 import { overwriteRow, type RowKey, sha256Hex, uuid, versionlessRow } from "./common.ts";
+import { STOP_TEXT_MAX } from "./sprints.ts";
 
 // db-decisions の行（承認の依頼・答え・承認資料）。規則は docs/nd-factory/detail/decisions.md にある
 
 export const decisionState = z.enum(["waiting", "answered", "canceled"]);
 export const deliveryState = z.enum(["pending", "delivering", "delivered", "failed"]);
+// 答えを NDF へ渡せなかった理由。NDF の口が足りない・待っている承認が読んだものと違う・起動できなかった
+export const deliveryReason = z.enum(["answer_unavailable", "approval_changed", "launch_failed"]);
 
 // 承認の依頼の区分。設計の承認・本番へのマージの承認・NDF の知らない工程の承認・起票の依頼
 // （docs/nd-factory/detail/decisions.md の「区分が、だれが答えられるかを決める」）
@@ -74,6 +77,9 @@ export const approvalRow = overwriteRow(1, {
   // 答えの ID は答えの要素の冪等の鍵（UUID）
   answer_id: uuid.optional(),
   delivery: deliveryState.optional(),
+  // 渡せなかった理由と、NDF の理由の文。依頼は待ちに戻り、次の答えで消える
+  delivery_reason: deliveryReason.optional(),
+  delivery_text: z.string().max(STOP_TEXT_MAX).optional(),
   waiting_since: utcDateTime.optional(),
 });
 export type ApprovalRow = z.infer<typeof approvalRow>;

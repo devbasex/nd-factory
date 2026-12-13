@@ -304,6 +304,19 @@ describe("承認の詳細（R6）", () => {
     expect(host.textContent).toContain("答えは受け付けました。実行へ渡しています");
   });
 
+  it("答えを NDF へ渡せなければ、理由と端末で打つコマンドを出し、もう一度答えられる（#576）", async () => {
+    const { host } = screen({ rows: [{ ...DESIGN, delivery: "failed", delivery_reason: "answer_unavailable", delivery_text: null }] });
+    await ready(host);
+    const note = host.querySelector('[data-delivery="failed"]')!;
+    expect(note.textContent).toContain("画面からの答えは、まだ NDF へ渡せません");
+    expect([...note.querySelectorAll("code")].map((c) => c.textContent)).toEqual([expect.stringMatching(/^ndf run \d+ --approve$/), expect.stringMatching(/^ndf run \d+ --reject /)]);
+    expect(host.querySelector("[data-answers]")).not.toBeNull();
+
+    const failed = screen({ rows: [{ ...DESIGN, delivery: "failed", delivery_reason: "launch_failed", delivery_text: "tmux が無い" }] });
+    await ready(failed.host);
+    expect(failed.host.querySelector('[data-delivery="failed"]')!.textContent).toContain("tmux が無い");
+  });
+
   it("取り消した依頼は、もう答えを待っていないことと今の状態を出す", async () => {
     const { host } = screen({ rows: [{ ...DESIGN, state: "canceled" }] });
     await ready(host);

@@ -1,4 +1,5 @@
 import type { LaneRunItem } from "@nd-factory/contracts/machine-endpoint";
+import { NDF_STATUS_RESULTS } from "@nd-factory/contracts/ndf-run";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { type MachineRow } from "@nd-factory/contracts/rows/local";
 import type { LaneRow } from "@nd-factory/contracts/rows/sprints";
@@ -10,7 +11,7 @@ import type * as ContractsData from "@nd-factory/contracts/data";
 import { describe, expect, it, vi } from "vitest";
 import { settleTransfers } from "../../src/modules/projects/index.ts";
 import { failMachineLanes, stopTransferSprints } from "../../src/modules/sprints/index.ts";
-import { hasCycle, LOST_MS, sprintStateOf, UNCLAIMED_MS } from "../../src/modules/sprints/state.ts";
+import { hasCycle, LOST_MS, NOT_STARTED_MS, sprintStateOf, UNCLAIMED_MS } from "../../src/modules/sprints/state.ts";
 import { bodyOf, machineRowNow, newEnv, register, send, serverNonceOf } from "./machine-harness.ts";
 import { delegation, HOST, human, id, INC, issue, MCH, MCH2, MEMBER, MEMBER_MCH, NO_PRJ, NO_SPRINT, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, type Result, T0, TEAM, uuid, world } from "./sprint-world.ts";
 
@@ -181,6 +182,15 @@ describe("進みを受ける（I6・I7・I13）", () => {
     expect(w.openSprints()).toBe(0);
   });
 
+  it("NDF が --status で返す result は、どれも訳せる", async () => {
+    for (const result of NDF_STATUS_RESULTS) {
+      const w = world();
+      const id = await w.started();
+      await w.heartbeat([w.run(await w.launch(id), [{ issue: 12, result }])]);
+      expect(await w.lane(id), result).toMatchObject({ issues: [{ unreadable: null }] });
+    }
+  });
+
   it("知らない result と status_version では状態を変えず、読めないことを示す（I6）", async () => {
     const w = world();
     const id = await w.started();
@@ -252,6 +262,22 @@ describe("進みを受ける（I6・I7・I13）", () => {
     expect(await w.lane(id)).toMatchObject({ state: "stopped", stop_reason: "run_lost" });
   });
 
+  it("起動した後にどの課題も動き出さなければ、決めた時間の後に止まったとし、続きから流せる（#576）", async () => {
+    const w = world();
+    const id = await w.started();
+    const laneId = await w.launch(id);
+    w.now.ms += NOT_STARTED_MS - 1;
+    await w.heartbeat([w.run(laneId, [])]);
+    expect(await w.lane(id)).toMatchObject({ state: "running" });
+    w.now.ms += 1;
+    await w.heartbeat([w.run(laneId, [])]);
+    expect(await w.lane(id)).toMatchObject({ state: "stopped", stop_reason: "run_not_started", can_resume: true });
+    // 遅れて動き出したら、進みに従う
+    await w.heartbeat([w.run(laneId, [{ issue: 12, result: "running", attach: "tmux -L acme attach" }])]);
+    expect(await w.lane(id)).toMatchObject({ state: "running", issues: [{ attach: "tmux -L acme attach" }] });
+    expect((await w.lanes(id, human(MEMBER)))[0]?.issues[0]).toMatchObject({ attach: null });
+  });
+
   it("起動できなければ、理由の種類と文を持って止まる", async () => {
     const w = world();
     const id = await w.started();
@@ -308,18 +334,63 @@ describe("続きから流す（F13）", () => {
 });
 
 describe("取り消しと、スプリントの終わりの決まり（#87）", () => {
-  it("動いていないレーンを取り消し、動いているレーンは残す。それしか無ければ lane_running", async () => {
+  it("動いていないレーンを取り消し、動いているレーンは止まったと届くまで取り消しの途中にする。途中しか無ければ lane_running", async () => {
     const w = world();
     const id = await w.started({ issues: ["acme/web#12", "acme/api#1", "acme/docs#2"], lanes: [{ repository: "acme/api", after: ["acme/web"] }, { repository: "acme/docs", after: ["acme/api"] }] });
     const laneId = await w.launch(id);
     const cancel = async (version?: number) => w.call(human(OWNER), "sprints.cancel", { sprint_id: id, version: version ?? ((await w.sprint(id))["version"] as number) });
     expect(await cancel(99)).toMatchObject(refusal(409, "version_mismatch"));
     expect(await cancel()).toMatchObject({ ok: true, item: { state: "running" } });
-    expect((await w.lanes(id)).map((l) => l.state).sort()).toEqual(["canceled", "canceled", "running"]);
+    expect((await w.lanes(id)).map((l) => [l.state, l.canceling]).sort()).toEqual([["canceled", false], ["canceled", false], ["running", true]]);
     expect(await cancel()).toMatchObject(refusal(409, "lane_running"));
     await w.heartbeat([w.run(laneId, [{ issue: 12, result: "done" }])]);
     expect(await w.sprint(id)).toMatchObject({ state: "finished" });
     expect(await cancel()).toMatchObject(refusal(409, "state_mismatch"));
+  });
+
+  // 2 件を流しているスプリントを取り消したところ
+  async function cancelingLane() {
+    const w = world();
+    const id = await w.started({ issues: ["acme/web#12", "acme/web#13"] });
+    const laneId = await w.launch(id);
+    await w.heartbeat([w.run(laneId, [{ issue: 12, result: "running" }, { issue: 13, result: "running" }])]);
+    expect(await w.call(human(OWNER), "sprints.cancel", { sprint_id: id, version: (await w.sprint(id))["version"] })).toMatchObject({ ok: true, item: { state: "running" } });
+    const stopped = (items: Parameters<typeof w.run>[1], generation = 1) => w.report([{ ...w.run(laneId, items), state: "stopped", generation }]);
+    return { w, id, laneId, stopped };
+  }
+
+  it("動いているレーンには止める指示を出し、止まったと届いてから取り消しにする。止まる前に終わった課題は終わったまま残す（#576）", async () => {
+    const { w, id, laneId, stopped } = await cancelingLane();
+    expect(await w.heartbeat()).toMatchObject({ has_lane_instructions: true });
+    const instruction = { kind: "stop", lane_id: laneId, generation: 1, repository: "acme/Web", issues: [12, 13] };
+    expect(await w.instructions()).toEqual([instruction]);
+    // 止まったと届くまでは、同じ指示を返し、取り消しの途中と示す。進みだけでは確定しない
+    await w.heartbeat([w.run(laneId, [{ issue: 12, result: "running" }, { issue: 13, result: "stopped_by_user" }])]);
+    expect(await w.instructions()).toEqual([instruction]);
+    expect(await w.lane(id)).toMatchObject({ state: "running", canceling: true, can_resume: false });
+    // 前の世代の知らせでは変えない（I7）
+    expect(await stopped([], 9)).toEqual(["closed"]);
+    expect(await stopped([{ issue: 12, result: "done", pr: 80 }, { issue: 13, result: "stopped_by_user" }])).toEqual(["recorded"]);
+    expect(await w.lane(id)).toMatchObject({ state: "canceled", canceling: false, issues: [{ state: "done" }, { state: "dropped" }] });
+    expect(await w.sprint(id)).toMatchObject({ state: "canceled", end_reason: "canceled" });
+    expect(w.slots(TEAM)).toBe(0);
+    expect(await w.heartbeat()).toEqual({});
+    await w.started({ issues: ["acme/web#13"] });
+  });
+
+  it("止める前にどの課題も終わっていれば、レーンは完了になる（#576）", async () => {
+    const { w, id, stopped } = await cancelingLane();
+    expect(await stopped([{ issue: 12, result: "done" }, { issue: 13, result: "partial", unmet: ["実機で確かめる"] }])).toEqual(["recorded"]);
+    expect(await w.sprint(id)).toMatchObject({ state: "finished", end_reason: null });
+  });
+
+  it("止まったと届く前のレーンは、止まっていても続きから流せない（#576）", async () => {
+    const { w, id, laneId } = await cancelingLane();
+    await w.heartbeat([w.run(laneId, [{ issue: 12, result: "stopped_by_user" }])]);
+    await w.heartbeat([w.run(laneId, [{ issue: 13, result: "stopped_by_user" }])]);
+    const lane = await w.lane(id);
+    expect(lane).toMatchObject({ state: "stopped", stop_reason: "stopped_by_user", canceling: true, can_resume: false });
+    expect(await w.call(human(OWNER), "lanes.resume", { project_id: PRJ, sprint_id: id, lane_id: laneId, version: lane.version })).toMatchObject(refusal(409, "state_mismatch"));
   });
 
   it("前のレーンを取り消すと、後ろのレーンを末端まで取り消す", async () => {
@@ -522,7 +593,10 @@ describe("割り当てを移す・閉じる（F6・#285）", () => {
     expect(await w.incoming()).toMatchObject([{ state: "stopping" }]);
     expect(await w.accept(transferId)).toMatchObject(refusal(409, "state_mismatch"));
 
-    await w.heartbeat([w.run(lane, [{ issue: 12, result: "done" }])]);
+    // 動いているレーンにも止める指示を出し、止まったと届いたら終わる（#576）
+    expect(await w.instructions()).toEqual([expect.objectContaining({ kind: "stop", lane_id: lane, issues: [12] })]);
+    expect(await w.report([{ ...w.run(lane, [{ issue: 12, result: "stopped_by_user" }]), state: "stopped" }])).toEqual(["recorded"]);
+    expect(await w.sprint(running)).toMatchObject({ state: "canceled", end_reason: "project_transferred" });
     expect(await w.projectView()).toMatchObject({ unfinished_sprints: 0, transfer: { state: "waiting" } });
     expect(await w.accept(transferId)).toMatchObject({ ok: true });
   });

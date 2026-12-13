@@ -70,13 +70,19 @@ function eventWrites(at: SprintAt, lastSeq: number, events: readonly EventDraft[
 
 const approvalIds = (lane: LaneRow): string[] => lane.issues.flatMap((i) => i.approval?.id ?? []);
 
-// レーンがもう待っていない承認の依頼を取り消す。待ちを解く道（端末での答え・止まる・続き・取り消し・マシンの解除）のどれでも、ここを通る（I4）
+// レーンがもう待っていない承認の依頼を取り消す。答え終わった依頼は、答えの送達を決める。待ちを解く道（端末での答え・止まる・続き・取り消し・マシンの解除）のどれでも、ここを通る（I4）
 async function approvalCancels(db: Db, before: LaneRow, next: LaneRow): Promise<TransactItem[]> {
   const kept = new Set(approvalIds(next));
   const gone = approvalIds(before).filter((id) => !kept.has(id));
   const reads = await Promise.all(gone.map((id) => load(db, approvalCodec, approvalKey({ project_id: before.project_id, approval_id: id }), "decisions")));
   return reads.flatMap((read) => {
-    if (read === null || read.row.state !== "waiting") return [];
+    if (read === null) return [];
+    if (read.row.state === "answered" && (read.row.delivery === "pending" || read.row.delivery === "delivering")) {
+      // マシンが受け取った後に待ちが解けた。受け取る前か、レーンを取り消したときは、渡っていない
+      const delivered = read.row.delivery === "delivering" && (next.state === "finished" || !isEnded(next.state));
+      return [replaceRead({ table: "decisions", codec: approvalCodec, read, next: { ...read.row, delivery: delivered ? "delivered" : "failed" }, onConflict: "rebuild" })];
+    }
+    if (read.row.state !== "waiting") return [];
     const { waiting_since: _waiting, ...row } = read.row;
     return [replaceRead({ table: "decisions", codec: approvalCodec, read, next: { ...row, state: "canceled" }, onConflict: "rebuild" })];
   });
@@ -111,7 +117,7 @@ export async function buildChange(db: Db, read: SprintRead, changes: readonly La
   const { phase: _phase, ...rest } = sprint.row;
   const phase = all.filter((l) => l.state === "running").map(phaseOf).find((p) => p !== undefined) ?? all.filter((l) => !isEnded(l.state)).map(phaseOf).find((p) => p !== undefined);
   const ends = (state === "finished" || state === "canceled") && sprint.row.ended_at === undefined;
-  const reason = opts.endReason ?? all.find((l) => l.state === "failed")?.stop_reason;
+  const reason = opts.endReason ?? all.find((l) => l.cancel_requested !== undefined)?.cancel_requested?.reason ?? all.find((l) => l.state === "failed")?.stop_reason;
   const next: SprintRow = {
     ...rest,
     state,

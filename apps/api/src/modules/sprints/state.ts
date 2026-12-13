@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { type LaneRun, type LaneRunItem, NDF_STATUS_VERSION } from "@nd-factory/contracts/machine-endpoint";
+import { type LaneInstructionResult, type LaneRun, type LaneRunItem, NDF_STATUS_VERSION } from "@nd-factory/contracts/machine-endpoint";
 import type { ProgressEventRow } from "@nd-factory/contracts/rows/events";
 import { type LaneIssue, type LaneRow, type SprintRow } from "@nd-factory/contracts/rows/sprints";
 import { redact } from "@nd-factory/core/redact";
@@ -13,6 +13,8 @@ type StopReason = NonNullable<LaneRow["stop_reason"]>;
 export const UNCLAIMED_MS = 600_000;
 // プロセスが消えてから、止まったとするまで（tmux の中の繰り返しが起動し直すのを待つ）
 export const LOST_MS = 600_000;
+// 起動してから、どの課題も動き出さないときに、止まったとするまで
+export const NOT_STARTED_MS = 600_000;
 // マシンの時計のずれを直した後も残る誤差
 const CLOCK_SLACK_MS = 5_000;
 
@@ -26,8 +28,13 @@ export const numberOf = (issue: string): number => Number(issue.slice(issue.inde
 
 // マシンが進みを知らせるレーンか
 export const isReporting = (lane: LaneRow): boolean => lane.generation > 0 && REPORTING.has(lane.state);
-// 取り消せるか。指示を受け取ったマシンでは ndf run が動いていて、止める口が無い（#576）
-export const isCancelable = (lane: LaneRow): boolean => !isEnded(lane.state) && lane.state !== "running" && !(lane.state === "assigned" && lane.received_at !== undefined);
+// 取り消しを求めて、マシンで止まるのを待っているか
+export const isCanceling = (lane: LaneRow): boolean => lane.cancel_requested !== undefined && !isEnded(lane.state);
+// マシンで ndf run が動いているかもしれないか。人を待つか止まったレーンでも、順番を待つ課題と、渡した答えの続きが動き出しうる
+const mayRun = (lane: LaneRow): boolean =>
+  lane.state === "running" ||
+  (lane.state === "assigned" && lane.received_at !== undefined) ||
+  ((lane.state === "waiting_human" || lane.state === "stopped") && lane.issues.some((i) => i.state === "waiting" || (i.state === "waiting_human" && i.approval?.answered === true)));
 
 export type EventDraft = Pick<ProgressEventRow, "lane_id" | "generation" | "kind" | "issue" | "step" | "pr">;
 export type LaneChange = { readonly lane: LaneRow; readonly events: readonly EventDraft[] };
@@ -90,7 +97,25 @@ export const resumed = (lane: LaneRow, now: string): LaneChange => ({
   events: [laneEvent(lane, "resumed")],
 });
 
-export const canceled = (lane: LaneRow, now: string): LaneChange => ({ lane: moved(lane, { state: "canceled", issues: unfinishedTo(lane, "dropped"), updated_at: now }), events: [laneEvent(lane, "canceled")] });
+const canceled = (lane: LaneRow, now: string): LaneChange => ({ lane: moved(lane, { state: "canceled", issues: unfinishedTo(lane, "dropped"), updated_at: now }), events: [laneEvent(lane, "canceled")] });
+
+// 取り消す。ndf run が動いていないレーンはすぐに、動いているかもしれないレーンは、マシンへ止める指示を出すだけにする。
+// 止まったと届く前に「取り消した」と示すと、その間にマージが済んだときに食い違う
+export const canceling = (lanes: Iterable<LaneRow>, reason: string, now: string): LaneChange[] =>
+  [...lanes].flatMap((lane) => {
+    if (isEnded(lane.state)) return [];
+    if (!mayRun(lane)) return [canceled(lane, now)];
+    if (lane.cancel_requested !== undefined) return [];
+    return [{ lane: { ...lane, cancel_requested: { reason }, updated_at: now }, events: [laneEvent(lane, "canceling")] }];
+  });
+
+// マシンが止めた。止まる前に終わった課題は終わったまま残し、ほかを外す
+export function stoppedByMachine(lane: LaneRow, run: Extract<LaneInstructionResult, { state: "stopped" }>, clock: RunClock): LaneChange {
+  const last = afterRun(lane, run, clock) ?? { lane, events: [] };
+  if (isEnded(last.lane.state)) return last;
+  const end = canceled(last.lane, new Date(clock.nowMs).toISOString());
+  return { lane: end.lane, events: [...last.events, ...end.events] };
+}
 
 // マシンの登録を解除した。続きを流せる場所が無い
 export const machineLost = (lane: LaneRow, now: string): LaneChange => ({
@@ -103,15 +128,19 @@ type RunClock = { readonly nowMs: number; readonly skewMs: number };
 // NDF の result だけで決める。知らない値は前の状態を残し、値の名前だけを添える。reason の文は添えるだけで、状態を決めない（I6）
 function issueAfter(issue: LaneIssue, item: LaneRunItem, clock: RunClock): LaneIssue {
   const base = { issue: issue.issue, step: item.step ?? issue.step, pr: item.pr ?? issue.pr, usd_minor: Math.round(item.usd * 100) };
+  const stop = (reason: StopReason): LaneIssue => to("stopped", compact<Partial<LaneIssue>>({ stop_reason: reason, stop_text: textOf(item.reason) }));
   const to = (state: LaneIssue["state"], over: Partial<LaneIssue> = {}): LaneIssue => compact<LaneIssue>({ ...base, state, ...over } as LaneIssue);
   switch (item.result) {
     case "running":
-      return to("running");
+      return to("running", compact<Partial<LaneIssue>>({ attach: item.attach }));
     case "waiting":
       // 要約値が違えば、別の承認。前の依頼は外れ（rows.ts が取り消す）、新しい依頼を待つ
       return to("waiting_human", compact<Partial<LaneIssue>>({ approval: item.approval_digest === undefined || item.approval_digest === issue.approval?.digest ? issue.approval : { digest: item.approval_digest } }));
     case "stopped":
-      return to("stopped", compact<Partial<LaneIssue>>({ stop_reason: "run_stopped", stop_text: textOf(item.reason) }));
+      return stop("run_stopped");
+    // 端末で `ndf run --stop` を打ったか、取り消しの指示で止めた
+    case "stopped_by_user":
+      return stop("stopped_by_user");
     case "lost": {
       const since = issue.lost_since ?? new Date(clock.nowMs).toISOString();
       const stopped = clock.nowMs - Date.parse(since) >= LOST_MS;
@@ -155,9 +184,15 @@ export function afterRun(lane: LaneRow, run: LaneRun, clock: RunClock): LaneChan
     events.push(...issueEvent(lane, issue, next));
     return next;
   });
-  if (!lane.status_unreadable && isDeepStrictEqual(issues, lane.issues)) return null;
+  if (!lane.status_unreadable && isDeepStrictEqual(issues, lane.issues)) return notStarted(lane, clock.nowMs);
   const state = laneStateOf(lane.state, issues);
   return { lane: moved(lane, { state, issues, status_unreadable: false, stop_reason: state === "stopped" ? issues.find((i) => i.state === "stopped")?.stop_reason : undefined, updated_at: now }), events };
+}
+
+// 起動したのに、待ちの課題だけが残ったまま動き出さない。切り離した後に始めずに終わった理由は NDF から読めないので、分からないことだけを示す
+function notStarted(lane: LaneRow, nowMs: number): LaneChange | null {
+  const idle = lane.state === "running" && !lane.issues.some((i) => i.state === "running") && nowMs - Date.parse(lane.updated_at) >= NOT_STARTED_MS;
+  return idle ? launchFailed(lane, "run_not_started", null, new Date(nowMs).toISOString()) : null;
 }
 
 // 承認の依頼をまだ作っていない、人を待つ課題
@@ -172,6 +207,15 @@ export function approvalRequested(lane: LaneRow, at: { readonly generation: numb
 
 // その依頼の答えをまだ待っている課題
 export const awaiting = (lane: LaneRow, approvalId: string): LaneIssue | undefined => lane.issues.find((i) => i.state === "waiting_human" && i.approval?.id === approvalId && i.approval.answered !== true);
+
+// 答えを確定し、NDF へ渡すのを待っている課題
+export const answeredIssues = (lane: LaneRow): LaneIssue[] => lane.issues.filter((i) => i.state === "waiting_human" && i.approval?.answered === true && i.approval.id !== undefined);
+
+// 答えを渡せなかった。もう一度答えられるように、待つ数へ戻す
+export const answerReturned = (lane: LaneRow, approvalId: string, now: string): LaneChange => ({
+  lane: moved(lane, { issues: lane.issues.map((i) => (i.approval?.id === approvalId ? { ...i, approval: { digest: i.approval.digest, id: approvalId } } : i)), updated_at: now }),
+  events: [],
+});
 
 // 答えを確定した。待つ数から外し、drop ならその課題だけを外す。どの課題も外したレーンは、完了でなく取り消しにする（後ろのレーンを流さない）
 export function approvalAnswered(lane: LaneRow, approvalId: string, drop: boolean, now: string): LaneChange {

@@ -22,9 +22,9 @@ import {
   RUNS_MAX,
   wrapperId,
 } from "../rows/local.ts";
-import { sha256Hex } from "../rows/common.ts";
-import { approvalMaterial } from "../rows/decisions.ts";
-import { ISSUE_RESULT, ISSUE_STEP, issueUnmet, SPRINT_ISSUES_MAX, STOP_TEXT_MAX } from "../rows/sprints.ts";
+import { sha256Hex, uuid } from "../rows/common.ts";
+import { ANSWER_REASON_MAX, approvalMaterial, deliveryReason } from "../rows/decisions.ts";
+import { ATTACH_MAX, ISSUE_RESULT, ISSUE_STEP, issueUnmet, SPRINT_ISSUES_MAX, STOP_TEXT_MAX } from "../rows/sprints.ts";
 import { idOf } from "../ids.ts";
 import { githubRepo, utcDateTime } from "../values.ts";
 import { ownedBy } from "./marks.ts";
@@ -259,13 +259,16 @@ export const laneRunItem = z.strictObject({
   unmet: issueUnmet,
   usd: z.number().min(0),
   updated_at: utcDateTime,
+  // 動いている画面に端末からつなぐコマンド（`tmux.attach`）
+  attach: z.string().min(1).max(ATTACH_MAX).optional(),
   // 承認を待つ課題の、承認資料の要約値（decisions.md の「承認資料」）
   approval_digest: sha256Hex.optional(),
 });
 export type LaneRunItem = z.infer<typeof laneRunItem>;
 
 // status_version は NDF の値を JSON の文字にしたもの。知らない版なら items は空でよい
-export const laneRun = z.strictObject({ ...laneIdent, status_version: z.string().min(1).max(64), items: z.array(laneRunItem).max(SPRINT_ISSUES_MAX) });
+const laneStatus = { status_version: z.string().min(1).max(64), items: z.array(laneRunItem).max(SPRINT_ISSUES_MAX) };
+export const laneRun = z.strictObject({ ...laneIdent, ...laneStatus });
 export type LaneRun = z.infer<typeof laneRun>;
 
 // 承認の依頼 1 件の材料。要約値は、切る前・伏せ字の前の値から nd ランタイムだけが計算する
@@ -282,15 +285,30 @@ export type ApprovalRequest = z.infer<typeof approvalRequest>;
 export const approvalResponse = z.strictObject({ result: z.enum(["recorded", "closed"]), request_interval_seconds: requestIntervalSeconds });
 
 export const laneInstructionsRequest = z.strictObject({});
-// 自分のマシンへの指示を、結果を受けるまで同じ形で返す。issues は、そのレーンのまだ終わっていない番号だけ
-export const laneInstruction = z.strictObject({ ...laneIdent, kind: z.enum(["start", "resume"]), repository: githubRepo, issues: issueNumbers });
+const answerIdent = { answer_id: uuid, issue: z.int().min(1) };
+// 自分のマシンへの指示を、結果を受けるまで同じ形で返す。issues は、そのレーンのまだ終わっていない番号だけ。
+// answer は、人が読んだ承認（digest）への答え。その承認を待たなくなるまで返す
+export const laneInstruction = z.discriminatedUnion("kind", [
+  z.strictObject({ ...laneIdent, kind: z.enum(["start", "resume", "stop"]), repository: githubRepo, issues: issueNumbers }),
+  z.strictObject({
+    ...laneIdent,
+    ...answerIdent,
+    kind: z.literal("answer"),
+    repository: githubRepo,
+    digest: sha256Hex,
+    word: z.enum(["approved", "request_changes"]),
+    reason: z.string().min(1).max(ANSWER_REASON_MAX).nullable(),
+  }),
+]);
 export type LaneInstruction = z.infer<typeof laneInstruction>;
 export const laneInstructionsResponse = z.strictObject({ instructions: z.array(laneInstruction).max(LANES_MAX), request_interval_seconds: requestIntervalSeconds });
 
-// 起動できたか。できなければ理由の種類と文
+// 起動できたか。できなければ理由の種類と文。stopped は、止めた後に読み直した進みを添える（止まる前に終わった課題を取り消しにしない）
 export const laneInstructionResult = z.discriminatedUnion("state", [
   z.strictObject({ ...laneIdent, state: z.literal("launched") }),
   z.strictObject({ ...laneIdent, state: z.literal("failed"), reason: z.enum(["launch_failed", "ndf_unusable", "login_required", "account_limit"]), text: z.string().max(STOP_TEXT_MAX).nullable() }),
+  z.strictObject({ ...laneIdent, state: z.literal("stopped"), ...laneStatus }),
+  z.strictObject({ ...laneIdent, ...answerIdent, state: z.literal("answer_failed"), reason: deliveryReason, text: z.string().max(STOP_TEXT_MAX).nullable() }),
 ]);
 export type LaneInstructionResult = z.infer<typeof laneInstructionResult>;
 export const laneInstructionResultsRequest = z.strictObject({ results: z.array(laneInstructionResult).min(1).max(LANES_MAX) });

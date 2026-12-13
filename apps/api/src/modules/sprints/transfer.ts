@@ -2,9 +2,9 @@ import { sprintCodec } from "@nd-factory/contracts/rows/sprints";
 import type { StopSprints } from "../projects/index.ts";
 import { loadAll, loadProject, projectPk } from "../projects/rows.ts";
 import { changeSprint } from "./rows.ts";
-import { canceled, isCancelable } from "./state.ts";
+import { canceling } from "./state.ts";
 
-// 割り当てを移すプロジェクトの、動いていないレーンを取り消す。動いているレーンは止める口が無いので残す（#576）。
+// 割り当てを移すプロジェクトの、終わっていないレーンを取り消す。動いているレーンはマシンに止めさせ、止まったと届いてから取り消しになる。
 // 何度呼んでも同じ結果になり、外れた分は定期の処理の次の回が続ける
 export const stopTransferSprints: StopSprints = async (db, at, now, log) => {
   const open = (await loadAll(db, sprintCodec, projectPk(at.project_id), "SPRINT#", "sprints")).filter((s) => s.row.ended_at === undefined);
@@ -16,7 +16,7 @@ export const stopTransferSprints: StopSprints = async (db, at, now, log) => {
       db,
       row,
       now,
-      (read) => [...read.lanes.values()].filter((l) => isCancelable(l.row)).map((l) => canceled(l.row, now)),
+      (read) => canceling([...read.lanes.values()].map((l) => l.row), "project_transferred", now),
       { endReason: "project_transferred", ...(log === undefined ? {} : { log }) },
     );
   }

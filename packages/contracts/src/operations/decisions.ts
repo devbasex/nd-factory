@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue, sha256Hex } from "../rows/common.ts";
-import { ANSWER_REASON_MAX, approvalGate, type ApprovalMaterial, approvalMaterial, approvalWord, decisionState, deliveryState } from "../rows/decisions.ts";
+import { ANSWER_REASON_MAX, approvalGate, type ApprovalMaterial, approvalMaterial, approvalWord, decisionState, deliveryReason, deliveryState } from "../rows/decisions.ts";
 import { ISSUE_STEP, STOP_TEXT_MAX, stopReason } from "../rows/sprints.ts";
 import { githubIssueRef, githubRepo } from "../values.ts";
 import { at, version } from "./fields.ts";
@@ -71,6 +71,9 @@ const approvalDetail = z.strictObject({
   ...waitingRow,
   lane_id: idOf("lane").nullable(),
   delivery: deliveryState.nullable(),
+  // 答えを渡せなかった理由。文（delivery_text）は、マシンの持ち主本人にだけ返す
+  delivery_reason: deliveryReason.nullable(),
+  delivery_text: z.string().max(STOP_TEXT_MAX).nullable(),
   // 読んでいる人が答えられるか（手元のマシンのレーンでは、マシンの持ち主本人のログインだけ）
   can_answer: z.boolean(),
   material_digest: sha256Hex,
@@ -196,6 +199,8 @@ const DESIGN: ApprovalDetail = {
   ...waiting({ title: "ログイン画面の設計の承認", organizer_id: ORG_ACTIVE, organizer_title: "ログイン画面の課題を進める", waiting_since: "2026-01-02T01:00:00.000Z" }),
   lane_id: `lane_${uuid(0xd004)}`,
   delivery: null,
+  delivery_reason: null,
+  delivery_text: null,
   can_answer: true,
   material_digest: DIGEST,
   material: MATERIAL,

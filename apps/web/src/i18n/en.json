@@ -229,9 +229,11 @@
       "not_machine_owner": "This is not your machine, or it was removed. Choose one of your machines",
       "repo_not_allowed": "The machine does not allow this repository. Allow it on the machine",
       "ndf_unusable": "NDF or tmux is not usable on the machine. Install it there and wait for the machine to connect",
-      "lane_running": "Running lanes cannot be canceled. Stop ndf run on the machine",
+      "lane_running": "Already canceling. Wait until it stops on the machine",
       "launch_failed": "ndf run could not be started on the machine",
       "run_stopped": "NDF stopped. Fix the cause and then resume",
+      "run_not_started": "It was launched on the machine, but no issue started. Check the Claude login on the machine, then resume",
+      "stopped_by_user": "Stopped with ndf run --stop. You can resume it",
       "run_lost": "The ndf run process ended unexpectedly. Resume the lane",
       "login_required": "Claude on the machine needs a login. Log in there and then resume",
       "account_limit": "The Claude account reached its usage limit. Resume after it resets",
@@ -493,6 +495,12 @@
       "outcomes": {
         "destination_unregistered": "The issue was not created. The destination is not registered in the project",
         "visibility_widened": "The issue was not created. The destination became more visible"
+      },
+      "delivery": {
+        "failed": "The answer did not reach NDF. The issue moved on, or was canceled",
+        "answer_unavailable": "Answers from the screen cannot be handed to NDF yet, because a restart could approve the next step too (waiting for ai-plugins#5876 to be fixed). In a terminal on the machine, move to the repository and run this",
+        "approval_changed": "The answer was not handed over because the request changed after you read it",
+        "launch_failed": "The answer could not be handed over on the machine. You can answer again"
       }
     },
     "sprints": {
@@ -531,6 +539,8 @@
         "unmet": "Remaining acceptance criteria",
         "offlineSince": "The machine is not connected. Last seen",
         "resumeByOwner": "The owner of the machine can resume this lane",
+        "attach": "Command to attach to the running screen from a terminal on the machine",
+        "canceling": "Canceling. Waiting for it to stop on the machine",
         "pr": "PR #{{pr}}"
       },
       "places": {
@@ -574,10 +584,10 @@
         "title": "Cancel the sprint",
         "body_one": "{{count}} lane will be canceled. You cannot undo the cancellation",
         "body_other": "{{count}} lanes will be canceled. You cannot undo the cancellation",
-        "keepsRunning": "Running lanes are not stopped. To stop them, stop ndf run on the machine"
+        "keepsRunning": "Running lanes are canceled after they stop on the machine. Issues finished before that stay done"
       },
       "states": {
-        "canceled": "Canceled",
+        "canceled": "Cancellation accepted",
         "ended": "This sprint has already ended. The current state was reloaded",
         "changed": "The sprint has changed. The current state was reloaded",
         "failed": "Could not cancel",
@@ -588,6 +598,7 @@
       "eventKinds": {
         "assigned": "Assigned to the machine",
         "resumed": "Resumed",
+        "canceling": "Cancellation requested",
         "canceled": "Canceled",
         "failed": "Failed",
         "running": "Running",
@@ -751,8 +762,7 @@
         "laneRepos": "Repositories allowed to be developed from the screen",
         "laneConcurrency": "Issues at a time: {{count}}",
         "laneConcurrencyUnset": "Issues at a time: as set in NDF",
-        "maxLanes": "Lanes at a time: {{count}}",
-        "lanesNotYet": "You can start a sprint from the screen, but the machine cannot launch it yet"
+        "maxLanes": "Lanes at a time: {{count}}"
       },
       "register": {
         "title": "Register a local machine",
@@ -824,8 +834,8 @@
       },
       "transfer": {
         "title": "Move the assignment?",
-        "body_one": "{{count}} unfinished sprint will be canceled. Running lanes are left to finish. Canceled sprints do not come back",
-        "body_other": "{{count}} unfinished sprints will be canceled. Running lanes are left to finish. Canceled sprints do not come back"
+        "body_one": "{{count}} unfinished sprint will be canceled. Running lanes are canceled once they stop on the machine. Canceled sprints do not come back",
+        "body_other": "{{count}} unfinished sprints will be canceled. Running lanes are canceled once they stop on the machine. Canceled sprints do not come back"
       },
       "withdraw": {
         "title": "Withdraw the move?",
@@ -1590,7 +1600,7 @@
       "updateSteps": "How to update",
       "tmuxMissing": "This machine cannot take lanes (tmux was not found). Install tmux on it and run `install` again",
       "ndfMissing": "This machine cannot take lanes (ndf was not found). Install NDF on it and run `install` again",
-      "ndfTooOld": "This machine cannot take lanes (its NDF does not know `ndf run --detach`). Update NDF to a version that has `--detach`",
+      "ndfTooOld": "This machine cannot take lanes (its NDF does not know `--detach` or `--stop` of `ndf run`). Update NDF to a version that has both",
       "ndfFailed": "This machine cannot take lanes (ndf does not run). Run `ndf run --help` in a terminal on it to see why"
     },
     "machines": {

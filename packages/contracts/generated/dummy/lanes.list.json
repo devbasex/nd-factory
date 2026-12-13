@@ -12,6 +12,7 @@
           "stop_reason": null,
           "status_unreadable": false,
           "offline_since": null,
+          "canceling": false,
           "can_resume": false,
           "version": 1,
           "repository": "acme/web",
@@ -28,6 +29,7 @@
               "stop_text": null,
               "unmet": [],
               "unreadable": null,
+              "attach": "tmux -L ndf attach -t acme-web",
               "usd": {
                 "amount_minor": 125,
                 "currency": "USD"
@@ -42,6 +44,7 @@
               "stop_text": null,
               "unmet": [],
               "unreadable": null,
+              "attach": null,
               "usd": null
             }
           ],
@@ -54,6 +57,7 @@
           "stop_reason": null,
           "status_unreadable": false,
           "offline_since": null,
+          "canceling": false,
           "can_resume": false,
           "version": 1,
           "repository": "acme/ui",
@@ -72,6 +76,7 @@
               "stop_text": null,
               "unmet": [],
               "unreadable": null,
+              "attach": null,
               "usd": null
             }
           ],
@@ -84,6 +89,7 @@
           "stop_reason": null,
           "status_unreadable": false,
           "offline_since": null,
+          "canceling": false,
           "can_resume": false,
           "version": 1,
           "repository": "acme/docs",
@@ -102,6 +108,7 @@
                 "実機で確かめる"
               ],
               "unreadable": null,
+              "attach": null,
               "usd": {
                 "amount_minor": 180,
                 "currency": "USD"
@@ -117,6 +124,7 @@
           "stop_reason": "run_stopped",
           "status_unreadable": false,
           "offline_since": null,
+          "canceling": false,
           "can_resume": true,
           "version": 1,
           "repository": "acme/api",
@@ -133,6 +141,7 @@
               "stop_text": "レビューの指摘が残った",
               "unmet": [],
               "unreadable": null,
+              "attach": null,
               "usd": {
                 "amount_minor": 90,
                 "currency": "USD"
@@ -163,6 +172,7 @@
           "stop_reason": null,
           "status_unreadable": false,
           "offline_since": null,
+          "canceling": false,
           "can_resume": false,
           "version": 1,
           "repository": "acme/web",
@@ -200,6 +210,7 @@
               "stop_text": null,
               "unmet": [],
               "unreadable": null,
+              "attach": null,
               "usd": null
             },
             {
@@ -211,6 +222,7 @@
               "stop_text": null,
               "unmet": [],
               "unreadable": null,
+              "attach": null,
               "usd": null
             },
             {
@@ -222,6 +234,7 @@
               "stop_text": null,
               "unmet": [],
               "unreadable": null,
+              "attach": null,
               "usd": null
             },
             {
@@ -233,6 +246,7 @@
               "stop_text": null,
               "unmet": [],
               "unreadable": null,
+              "attach": null,
               "usd": null
             },
             {
@@ -244,6 +258,7 @@
               "stop_text": null,
               "unmet": [],
               "unreadable": null,
+              "attach": null,
               "usd": null
             },
             {
@@ -255,6 +270,7 @@
               "stop_text": null,
               "unmet": [],
               "unreadable": null,
+              "attach": null,
               "usd": null
             },
             {
@@ -266,6 +282,7 @@
               "stop_text": null,
               "unmet": [],
               "unreadable": null,
+              "attach": null,
               "usd": null
             },
             {
@@ -277,6 +294,7 @@
               "stop_text": null,
               "unmet": [],
               "unreadable": null,
+              "attach": null,
               "usd": null
             },
             {
@@ -288,6 +306,7 @@
               "stop_text": null,
               "unmet": [],
               "unreadable": null,
+              "attach": null,
               "usd": null
             },
             {
@@ -299,6 +318,7 @@
               "stop_text": null,
               "unmet": [],
               "unreadable": null,
+              "attach": null,
               "usd": null
             },
             {
@@ -310,6 +330,7 @@
               "stop_text": null,
               "unmet": [],
               "unreadable": null,
+              "attach": null,
               "usd": null
             },
             {
@@ -321,6 +342,7 @@
               "stop_text": null,
               "unmet": [],
               "unreadable": null,
+              "attach": null,
               "usd": null
             },
             {
@@ -332,6 +354,7 @@
               "stop_text": null,
               "unmet": [],
               "unreadable": null,
+              "attach": null,
               "usd": null
             },
             {
@@ -343,6 +366,7 @@
               "stop_text": null,
               "unmet": [],
               "unreadable": null,
+              "attach": null,
               "usd": null
             },
             {
@@ -354,6 +378,7 @@
               "stop_text": null,
               "unmet": [],
               "unreadable": null,
+              "attach": null,
               "usd": null
             },
             {
@@ -365,6 +390,7 @@
               "stop_text": null,
               "unmet": [],
               "unreadable": null,
+              "attach": null,
               "usd": null
             },
             {
@@ -376,6 +402,7 @@
               "stop_text": null,
               "unmet": [],
               "unreadable": null,
+              "attach": null,
               "usd": null
             },
             {
@@ -387,6 +414,7 @@
               "stop_text": null,
               "unmet": [],
               "unreadable": null,
+              "attach": null,
               "usd": null
             },
             {
@@ -398,6 +426,7 @@
               "stop_text": null,
               "unmet": [],
               "unreadable": null,
+              "attach": null,
               "usd": null
             },
             {
@@ -409,6 +438,7 @@
               "stop_text": null,
               "unmet": [],
               "unreadable": null,
+              "attach": null,
               "usd": null
             }
           ],
@@ -449,6 +479,7 @@
           "stop_reason": null,
           "status_unreadable": false,
           "offline_since": null,
+          "canceling": false,
           "can_resume": false,
           "version": 1,
           "repository": "acme/web",
@@ -465,6 +496,7 @@
               "stop_text": null,
               "unmet": [],
               "unreadable": null,
+              "attach": "tmux -L ndf attach -t acme-web",
               "usd": {
                 "amount_minor": 125,
                 "currency": "USD"
@@ -479,6 +511,7 @@
               "stop_text": null,
               "unmet": [],
               "unreadable": null,
+              "attach": null,
               "usd": null
             }
           ],
@@ -493,6 +526,7 @@
           "stop_reason": null,
           "status_unreadable": false,
           "offline_since": null,
+          "canceling": false,
           "can_resume": false,
           "version": 1,
           "repository": "acme/ui",
@@ -511,6 +545,7 @@
               "stop_text": null,
               "unmet": [],
               "unreadable": null,
+              "attach": null,
               "usd": null
             }
           ],
@@ -525,6 +560,7 @@
           "stop_reason": null,
           "status_unreadable": false,
           "offline_since": null,
+          "canceling": false,
           "can_resume": false,
           "version": 1,
           "repository": "acme/docs",
@@ -543,6 +579,7 @@
                 "実機で確かめる"
               ],
               "unreadable": null,
+              "attach": null,
               "usd": {
                 "amount_minor": 180,
                 "currency": "USD"
@@ -560,6 +597,7 @@
           "stop_reason": null,
           "status_unreadable": false,
           "offline_since": null,
+          "canceling": false,
           "can_resume": false,
           "version": 2,
           "repository": "acme/api",
@@ -576,6 +614,7 @@
               "stop_text": null,
               "unmet": [],
               "unreadable": null,
+              "attach": null,
               "usd": {
                 "amount_minor": 90,
                 "currency": "USD"
