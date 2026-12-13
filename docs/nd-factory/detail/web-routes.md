@@ -89,7 +89,7 @@ covers:
 | R14 `/me` | 自分の設定 | F1・F2・F15・F16・F18 | `users.get`・`users.update`・`login_links.create`・`logins.create`・`logins.delete`・`notification_targets.list`・`notification_targets.authorize`・`notification_targets.create`・`notification_targets.test`・`notification_targets.delete`・`delegations.list`・`delegations.create`・`delegations.revoke`・`sessions.delete`・`machines.list`・`machines.create`・`machines.delete`・`machine_downloads.list`・`local_sessions.list` | 読める |
 | R15 `/p/:projectId/organizers/:organizerId` | オーガナイザーの会話 | F24・F25 | `organizers.get`・`organizer_messages.list`・`organizer_messages.create`・`organizer_messages.withdraw`・`organizers.close`・`organizers.resume`・`notices.mark_read` | 読める |
 | R16 `/approvals` | 承認待ちの一覧 | F7・F9・F14・F24 | `organizers.list`・`approvals.list`・`questions.list`・`sprints.list`・`waiting_counts.get`・`notices.list`・`notices.mark_read` | 読める |
-| R17 `/m/:machineId/c/:containerId/sessions/:sessionId` | 手元の会話 | F27 | `machines.list`・`local_sessions.list`・`local_messages.list` | 読める |
+| R17 `/m/:machineId/c/:containerId/sessions/:sessionId` | 手元の会話 | F27・F28 | `machines.list`・`local_sessions.list`・`local_messages.list`・`local_inputs.list`・`local_inputs.create`・`local_inputs.withdraw` | 読める |
 
 R1 の画面は、つながらなくても開けるが、サインインはできない。
 

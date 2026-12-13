@@ -46,6 +46,7 @@ const session = (over: Partial<SessionRow> = {}): SessionRow => ({
   last_chunk_at: "2026-01-02T10:00:00.000Z",
   status: null,
   status_received_at: null,
+  open_questions: [],
   ...over,
 });
 

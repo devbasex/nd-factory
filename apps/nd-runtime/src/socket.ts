@@ -1,10 +1,10 @@
-import { socketMessage } from "@nd-factory/contracts/machine-endpoint";
+import { socketMessage, type SocketMessage } from "@nd-factory/contracts/machine-endpoint";
 import { createClock } from "@nd-factory/core/clock";
 import WebSocket, { type RawData } from "ws";
 import { signedHeaders, type ClientContext } from "./client.ts";
 import { readState } from "./state.ts";
 
-// 起こす通知の WebSocket。`wake` を受けて `onWake` を呼ぶだけで、会話の中身も token も載せない。
+// 起こす通知の WebSocket。`wake` か `input` を受けて `onMessage` を呼ぶだけで、会話の中身も token も載せない。
 // 接続のときに Authorization と DPoP のヘッダを付け、拒まれた握手の状態コード（401・426・429）をつなぎ直しの判断に使う。
 // 組み込みの `WebSocket` はどちらもできないので、握手・フレーム・ping は `ws` ライブラリに任せる
 
@@ -54,10 +54,10 @@ export type WakeHandle = { close: () => void; connected: () => boolean };
 
 /**
  * `socket_url` へ、token と proof（`htm` は `GET`）とヘッダ `ND-Runtime-Version` を付けて 1 本つなぐ。つなぐ要求もほかの要求と同じく
- * 送る時刻のファイルに書いてから送る。`wake` を受けたら `onWake` を呼び、9 分ごとに ping を送る。
+ * 送る時刻のファイルに書いてから送る。通知を受けたら種類を付けて `onMessage` を呼び、9 分ごとに ping を送る。
  * つなぎ直しの待ちは呼ぶ側が持つ（`wakeBackoffMs`）
  */
-export function connectWake(ctx: ClientContext, onWake: () => void, hooks: WakeHooks = {}): WakeHandle {
+export function connectWake(ctx: ClientContext, onMessage: (type: SocketMessage["type"]) => void, hooks: WakeHooks = {}): WakeHandle {
   let ws: WebSocket | null = null;
   let open = false;
   let everOpened = false;
@@ -110,7 +110,8 @@ export function connectWake(ctx: ClientContext, onWake: () => void, hooks: WakeH
       pingTimer.unref();
     });
     socket.on("message", (data: RawData, isBinary: boolean) => {
-      if (!isBinary && isWake(rawToString(data))) onWake();
+      const type = isBinary ? null : messageType(rawToString(data));
+      if (type !== null) onMessage(type);
     });
     socket.on("error", () => finish({}));
     socket.on("close", () => finish({}));
@@ -134,10 +135,10 @@ function rawToString(data: RawData): string {
   return Buffer.from(data instanceof ArrayBuffer ? new Uint8Array(data) : data).toString("utf8");
 }
 
-function isWake(text: string): boolean {
+function messageType(text: string): SocketMessage["type"] | null {
   try {
-    return socketMessage.safeParse(JSON.parse(text)).success;
+    return socketMessage.parse(JSON.parse(text)).type;
   } catch {
-    return false;
+    return null;
   }
 }

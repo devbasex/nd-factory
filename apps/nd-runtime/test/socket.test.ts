@@ -81,7 +81,7 @@ describe("connectWake", () => {
   it("wake で onWake が呼ばれ、ほかの通知では呼ばれない", async () => {
     await seed();
     let woke = 0;
-    const handle = connectWake(context(), () => (woke += 1));
+    const handle = connectWake(context(), (type) => void (type === "wake" && (woke += 1)));
     await waitUntil(() => handle.connected());
     server.send({ type: "other" });
     server.send({ type: "wake" });
