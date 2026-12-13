@@ -1,8 +1,8 @@
 # 全体の開発計画: ステージ 1 から順に、実際の運用に使える場面を届ける
 
-nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（ステージ）の順に並べた計画である。読み手は、次に流す課題と、同時に流せる課題を決める人と AI である。ステージ 1・2 は同時に 2 つまで、ステージ 3〜5 は 1 つずつ流れる見込みである。**次に届けるのは、手元のマシンで動くオーガナイザーを画面から使えるようにする 5 つの目標（ステージの表の「目標」の行。[全体の設計の決定 191](design/decisions.md#決定-191-手元のマシンで動くオーガナイザーを画面から使えるようにする-5-つの目標をステージ-2-より先に届ける)）で、ステージ 2 より先に流す。** その上で、**最優先の目標は、nd-factory を使って nd-factory と devbasex/ai-plugins を、手元のマシン（macOS（Apple Silicon）・Windows の上の WSL2・EC2 などに設置した Linux）で開発できるようにすること（ステージ 2 まで）である**（[全体の設計の決定 190](design/decisions.md#決定-190-nd-factory-と-ai-plugins-を手元のマシンで開発できるようにすることを最優先にし課金と費用の管理とホステッドを後に回す)）。2026-12-08 に持ち主の決定で、手元のマシンでの実行をステージ 4 からステージ 2 へ移し、ホステッドの実行と月間上限額を 5 つのステージの後へ回した（[全体の設計の決定 189](design/decisions.md#決定-189-nd-factory-自身の開発に早く使うため手元のマシンでの実行をステージ-2-へ移しホステッドの実行と月間上限額を後の段階へ回す)）。
+nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（ステージ）の順に並べた計画である。読み手は、次に流す課題と、同時に流せる課題を決める人と AI である。ステージ 1・2 は同時に 2 つまで、ステージ 3〜5 は 1 つずつ流れる見込みである。**次に届けるのは、手元のマシンで動くオーガナイザーを画面から使えるようにする 5 つの目標（ステージの表の「目標」の行。[全体の設計の決定 191](nd-factory/design.md#手元のマシンを先にホステッドを後にする決定-189191)）で、ステージ 2 より先に流す。** その上で、**最優先の目標は、nd-factory を使って nd-factory と devbasex/ai-plugins を、手元のマシン（macOS（Apple Silicon）・Windows の上の WSL2・EC2 などに設置した Linux）で開発できるようにすること（ステージ 2 まで）である**（[全体の設計の決定 190](nd-factory/design.md#手元のマシンを先にホステッドを後にする決定-189191)）。2026-12-08 に持ち主の決定で、手元のマシンでの実行をステージ 4 からステージ 2 へ移し、ホステッドの実行と月間上限額を 5 つのステージの後へ回した（[全体の設計の決定 189](nd-factory/design.md#手元のマシンを先にホステッドを後にする決定-189191)）。
 
-この文書は「どの順で流すか」だけを持つ。ステージの名前と「実運用で使える」の条件は[全体の要求仕様書の提供の段階](requirements.md#提供の段階)が、どう作るかは[全体の設計](design/overview.md)と[全体の詳細設計](design/detail.md)が持つ。下の「ステージごとの課題」の表は、nd-factory 全体の実装計画を兼ねる。この文書は [全体: 要求仕様書・設計書・詳細設計書・開発計画を現在の NDF の規則で作り直し、実運用で使える機能をできたものから提供するステージを決める（#261）](https://github.com/devbasex/nd-factory/issues/261) で書いた。
+この文書は「どの順で流すか」だけを持つ。ステージの名前と「実運用で使える」の条件は[要求定義書の提供の段階](nd-factory/requirements.md#提供の段階)が、どう作るかは[全体の設計](nd-factory/design.md)と[全体の詳細設計](design/detail.md)が持つ。下の「ステージごとの課題」の表は、nd-factory 全体の実装計画を兼ねる。この文書は [全体: 要求仕様書・設計書・詳細設計書・開発計画を現在の NDF の規則で作り直し、実運用で使える機能をできたものから提供するステージを決める（#261）](https://github.com/devbasex/nd-factory/issues/261) で書いた。
 
 ## 表の読み方
 
@@ -45,8 +45,8 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 | 1 | `items-design` | [#151](https://github.com/devbasex/nd-factory/issues/151) | 全部か無かの操作で、確定済みの要素と失敗する要素を一緒に送り直したときの応答を設計で決め、API の仕様と詳細設計・実装を揃える | 同じ作業 | 同じ作業 | — |
 | 1 | `teams-design` | [#262](https://github.com/devbasex/nd-factory/issues/262) | チームの画面: 最後の持ち主を外す・メンバーにするの失敗に要る理由のコードが設計に無い | 無し | contracts・web<br>api.md・screens.md | — |
 | 1 | `cdn-rewrite` | [#177](https://github.com/devbasex/nd-factory/issues/177) | 画面の配信: 画面のルートを直に開いても画面が出るよう、CloudFront Function で index.html に書き換える（決定 141） | 無し | infra | — |
-| 1 | `users-teams` | [#4](https://github.com/devbasex/nd-factory/issues/4) | 利用者とチーム: Google か GitHub でサインインし、チームを作って人を招ける | `github-idp`、`sessions-design`、`items-design`、`teams-design` | contracts・core・api・web・infra | ステージ 1〜4 の間、ログインの後に最初に開く画面をどう見せるかを、この課題の設計で決める。[全体の設計の決定 4](design/decisions.md#決定-4-手元の-claude-code-と同じく会話しながら開発を進められるようログインの後に最初に開く画面を-ai-のオーガナイザーの一覧と最後に開いた会話にする) の画面は、ステージ 5 まで実際のデータで出せない |
-| 目標 | `remote-design` | [#398](https://github.com/devbasex/nd-factory/issues/398) | 設計: 手元のマシンのオーガナイザーとレーンの会話を、画面から読み・答え・送る（第一〜第五の目標。決定 151 の見直し） | 無し | 無し<br>remote.md・organizer.md・machine.md・decisions.md | 2026-12-09 に足した（決定 191）。実装を含まない設計の Pull Request にする。設計は [remote.md](design/remote.md) に置く（決定 213） |
+| 1 | `users-teams` | [#4](https://github.com/devbasex/nd-factory/issues/4) | 利用者とチーム: Google か GitHub でサインインし、チームを作って人を招ける | `github-idp`、`sessions-design`、`items-design`、`teams-design` | contracts・core・api・web・infra | ステージ 1〜4 の間、ログインの後に最初に開く画面をどう見せるかを、この課題の設計で決める。[全体の設計の決定 4](nd-factory/design.md#ログインの後はオーガナイザーの一覧と会話を開く決定-4) の画面は、ステージ 5 まで実際のデータで出せない |
+| 目標 | `remote-design` | [#398](https://github.com/devbasex/nd-factory/issues/398) | 設計: 手元のマシンのオーガナイザーとレーンの会話を、画面から読み・答え・送る（第一〜第五の目標。決定 151 の見直し） | 無し | 無し<br>remote.md・organizer.md・machine.md・nd-factory/design.md | 2026-12-09 に足した（決定 191）。実装を含まない設計の Pull Request にする。設計は [remote.md](design/remote.md) に置く（決定 213） |
 | 目標 | `organizer-log` | [#399](https://github.com/devbasex/nd-factory/issues/399) | 手元のオーガナイザー: マシンを登録し、オーガナイザーの会話のログを画面でリアルタイムに読める（第一目標） | `remote-design`、`users-teams`、`items-design` | contracts・core・api・web・nd-runtime・infra<br>overview.md・api.md・data.md・screens.md・detail.md・remote.md | 登録と会話の読み出しだけを入れる（決定 214）。マシンは利用者に登録する（決定 218）。#7 から nd ランタイムの最小の範囲（配布物を示す読み取り・init・利用者の OS ユーザーでの常駐・OS の鍵の保管庫の端末キー・登録・ハートビート・`organizer` の会話の送信）を切り出して入れる（決定 220）。最初の作業で remote.md の API の操作・データ・画面・不変条件を全体の文書へ移す（決定 213）。NDF 側の変更（`ndf relay run --role organizer`・セッションファイル・NDF の契約の一覧への掲載）は、並列開発計画に ai-plugins のレーンを足して同時に作り、最後の作業（NDF の版を上げて契約の照合に足す）は、そのレーンの変更を含む NDF のリリースの後に行う（決定 207） |
 | 目標 | `organizer-answer` | [#400](https://github.com/devbasex/nd-factory/issues/400) | 手元のオーガナイザー: オーガナイザーの問い（AskUserQuestion）に画面から答えられる（第二目標） | `organizer-log` | contracts・api・web・nd-runtime | 問いへの答えと、nd ランタイムが共有ディレクトリの `in/` へ書く動きを入れる（決定 214・216）。NDF のラッパーが `in/` の答えを拾って今の `answer` の経路で渡し、結果を `in/<ラッパーの ID>/results/` に書く契約を待つ（決定 216） |
 | 目標 | `organizer-chat` | [#401](https://github.com/devbasex/nd-factory/issues/401) | 手元のオーガナイザー: オーガナイザーへ画面から会話を送れる（第三目標） | `organizer-answer` | contracts・api・web・nd-runtime | 会話の送信と取り下げを入れる（決定 214）。NDF のラッパーが `in/` の会話と取り下げを拾って今の `say` の経路で渡し、結果を書く契約を待つ（決定 216） |
@@ -67,7 +67,7 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 | 2 | `machine-design` | [#240](https://github.com/devbasex/nd-factory/issues/240) | 手元のマシンの守り: develop への push だけで署名つきの nd ランタイムが全マシンへ配られる経路を塞ぐ（#147 の残り） | 同じ作業 | 同じ作業 | — |
 | 2 | `machine-design` | [#250](https://github.com/devbasex/nd-factory/issues/250) | 手元のマシンの設計: 外部の調査の LIB164・LIB165 の出典に URL が無い（#147 の受け入れ条件 4） | 同じ作業 | 同じ作業 | — |
 | 2 | `machine-design` | [#374](https://github.com/devbasex/nd-factory/issues/374) | 手元のマシン: macOS（Apple Silicon）・Windows の WSL2・EC2 などの Linux（x86_64 と arm64）でレーンを回せる（決定 162・87 の見直し） | 同じ作業 | 同じ作業 | 2026-12-08 に足した（決定 190） |
-| 2 | `machine` | [#7](https://github.com/devbasex/nd-factory/issues/7) | 手元のマシン: 利用者のマシンを登録し、nd ランタイムがレーンを受けて動かせる | `execution`、`machine-design` | contracts・api・web・nd-runtime・infra | 2026-12-08 にステージ 4 から移した（[決定 189](design/decisions.md#決定-189-nd-factory-自身の開発に早く使うため手元のマシンでの実行をステージ-2-へ移しホステッドの実行と月間上限額を後の段階へ回す)）。登録・ハートビート・`organizer` の会話の送信は #399 が先に入れた（remote.md の決定 220）。この課題に残すのは、レーン・コンテナ・専用の OS ユーザーでのレーンの実行（Mac での動かし方を含む。決定 217）・チームのレーンを受けるときにマシンをチームへ結ぶ形（決定 218）・切り離しの点検・推論の中継・交換用トークン・応答の署名・マニフェストの署名・自動更新・消去の通知・兆候の報告で、#399 の形を変えずに足す |
+| 2 | `machine` | [#7](https://github.com/devbasex/nd-factory/issues/7) | 手元のマシン: 利用者のマシンを登録し、nd ランタイムがレーンを受けて動かせる | `execution`、`machine-design` | contracts・api・web・nd-runtime・infra | 2026-12-08 にステージ 4 から移した（[決定 189](nd-factory/design.md#手元のマシンを先にホステッドを後にする決定-189191)）。登録・ハートビート・`organizer` の会話の送信は #399 が先に入れた（remote.md の決定 220）。この課題に残すのは、レーン・コンテナ・専用の OS ユーザーでのレーンの実行（Mac での動かし方を含む。決定 217）・チームのレーンを受けるときにマシンをチームへ結ぶ形（決定 218）・切り離しの点検・推論の中継・交換用トークン・応答の署名・マニフェストの署名・自動更新・消去の通知・兆候の報告で、#399 の形を変えずに足す |
 | 2 | `answer-bar` | [#273](https://github.com/devbasex/nd-factory/issues/273) | 画面: スマートフォンの幅で、固定した答えの帯がフォーカスした要素を隠す恐れがある（WCAG 2.4.11） | 無し | web | — |
 | 2 | `material-url` | [#175](https://github.com/devbasex/nd-factory/issues/175) | 承認資料: コードの中の設定値（KEY=https://…）に書いた署名つき URL が、URL の検査を通らずに承認資料に残る | `execution` | runner<br>execution.md | — |
 | 2 | `approvals` | [#8](https://github.com/devbasex/nd-factory/issues/8) | 人の判断と知らせ: 承認と問いに画面で答え、Web Push と Slack で知らせを受けられる | `execution` | contracts・core・api・web | 通知（F14・F15）は #286、起票の依頼の答えを委任から受ける認可は #283 が受ける。委任の確定は拒むところまで |
@@ -80,12 +80,12 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 | 4 | `delegation-design` | [#150](https://github.com/devbasex/nd-factory/issues/150) | 操作の記録: 自由入力のクライアントの名前（委任の名前・MCP の名乗り）が記録に入り、個人情報が残りうる | 同じ作業 | 同じ作業 | — |
 | 4 | `confirm-stage` | [#181](https://github.com/devbasex/nd-factory/issues/181) | 人の確定の段階: 設定のキー・合成の環境変数 ND_CONFIRMATION_STAGE・API の認可への接続を同時に実装する（決定 156） | 無し | contracts・api・infra | 委任の確定は拒むところまで。確定を受ける認可は #282 が受ける |
 | 4 | `delegation-mcp` | [#11](https://github.com/devbasex/nd-factory/issues/11) | 委任と MCP: AI のエージェントへ委任し、MCP から人と同じ操作を行え、操作の記録を読める | `users-teams`、`approvals`、`delegation-design` | contracts・core・api・web | 操作の記録の読み出し（F20）は #287、委任が扱う委任は #284 が受ける。委任の確定は拒むところまで |
-| 4 | `transfer-design` | [#125](https://github.com/devbasex/nd-factory/issues/125) | 認可: I2 の移す途中の例外が、移す先の持ち主の委任にもプロジェクトの名前を読ませる | 無し | core<br>data.md・overview.md | — |
+| 4 | `transfer-design` | [#125](https://github.com/devbasex/nd-factory/issues/125) | 認可: I2 の移す途中の例外が、移す先の持ち主の委任にもプロジェクトの名前を読ませる | 無し | core<br>data.md・nd-factory/design.md | — |
 | 4 | `transfer-design` | [#145](https://github.com/devbasex/nd-factory/issues/145) | 状態の S3: 署名つき URL の期限だけを待って割り当てを移すため、期限の前に始めたダウンロードが移した後も続く | 同じ作業 | 同じ作業 | — |
 | 4 | `transfer` | [#285](https://github.com/devbasex/nd-factory/issues/285) | プロジェクトの割り当てを移す: 別のチームへ移し、受け入れ・取り下げ・閉じるを確定できる（#5 から分離。F6） | `projects`、`execution`、`transfer-design` | contracts・core・api・web・infra | #5 から分けた |
 | 5 | `organizer` | [#10](https://github.com/devbasex/nd-factory/issues/10) | AI のオーガナイザー: プロジェクトに 1 つ動く AI と会話で指示できる | `execution`、`approvals`、`delegation-mcp` | contracts・core・api・web・runner・infra | #10 からは委任の確定の課題を分けない。オーガナイザー専用の委任は、どの段階でも確定できないためである |
 
-ステージの受け入れ条件は、ステージの最後の作業を `develop` へマージして運用する環境へ反映した後に、[全体の要求仕様書の検証手段](requirements.md#検証手段)で判定する。判定のための課題は置かない。
+ステージの受け入れ条件は、ステージの最後の作業を `develop` へマージして運用する環境へ反映した後に、[要求定義書の検証手段](nd-factory/requirements.md#ステージごとの受け入れ条件)で判定する。判定のための課題は置かない。
 
 ## 保留の作業
 
@@ -94,7 +94,7 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 | 作業 | 流せる条件 |
 | --- | --- |
 | `redline-judge` | 下の「外部の依存」の改訂が NDF の版として出る |
-| `r3-design` | `redline-judge` の条件に加えて、持ち主が[全体の要求仕様書の R3](requirements.md#r3-の内容)を決め、プロジェクト MVV を改訂するかも決める |
+| `r3-design` | `redline-judge` の条件に加えて、持ち主が[要求定義書の R3](nd-factory/requirements.md#委任が確定できる範囲)を決め、プロジェクト MVV を改訂するかも決める |
 | `confirm-delegation` | `r3-design` の条件に加えて、持ち主がプロジェクト MVV の改訂を承認し、改訂がマージ先のブランチに入る |
 | `hold-design` | 先に要る `r3-design` と同じ |
 | `confirm-issue-request` | `confirm-delegation` の条件に加えて、R3 で選択肢 (A) が選ばれ、委任が C5（他のリポジトリへの公開）の承認を確定できるようにする NDF の共通原則の改訂が出る。この改訂は「外部の依存」の改訂（C1〜C4 が対象）とは別である |
@@ -114,7 +114,7 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 
 | ステージ（移す先） | 作業 | 課題 | 題 | 先に要る作業 | 触る場所 | 備考 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 4 | `r3-design` | [#280](https://github.com/devbasex/nd-factory/issues/280) | 全体の設計: R3 の決定（委任に開く確定の範囲）を全体の設計とテスト設計へ反映する | 無し | api.md・data.md・overview.md・execution.md・organizer.md・screens.md・detail.md | 実装を含まない設計の Pull Request にする |
+| 4 | `r3-design` | [#280](https://github.com/devbasex/nd-factory/issues/280) | 全体の設計: R3 の決定（委任に開く確定の範囲）を全体の設計とテスト設計へ反映する | 無し | api.md・data.md・nd-factory/design.md・execution.md・organizer.md・screens.md・detail.md | 実装を含まない設計の Pull Request にする |
 | 4 | `redline-judge` | [#281](https://github.com/devbasex/nd-factory/issues/281) | 委任の確定: 操作が共通原則とプロジェクト MVV の P の承認に当たるかを判定する方法を設計で決めて実装する | 無し | contracts・core・api<br>api.md・detail.md | 方法を設計の Pull Request で決め、決めた判定をこの課題で実装する |
 | 4 | `hold-design` | [#172](https://github.com/devbasex/nd-factory/issues/172) | 設計: 段階 human で、起票の依頼と ndf-ask:irreversible を設定で human_only から外せる（決定 72・78） | `r3-design` | contracts・tools<br>api.md・execution.md・detail.md | `r3-design` を先に要るため、あわせて保留する |
 | 4 | `hold-design` | [#182](https://github.com/devbasex/nd-factory/issues/182) | 設計: 段階 ai の設置での human_only の操作の扱いが、人の確定の段階・委任の表・MCP の tools/list と I14 で食い違う（決定 156） | 同じ作業 | 同じ作業 | — |
@@ -170,7 +170,7 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 
 ### ステージ 4
 
-MCP の OAuth 2.1 による認可は後に回す（課題は無い）。画面で発行した委任の token を貼る形にする。起票の依頼と共通原則に当たる承認を委任に開くことは、NDF の共通原則が改訂されるまで作らない（[全体の要求仕様書の R3](requirements.md#r3-の内容)）。
+MCP の OAuth 2.1 による認可は後に回す（課題は無い）。画面で発行した委任の token を貼る形にする。起票の依頼と共通原則に当たる承認を委任に開くことは、NDF の共通原則が改訂されるまで作らない（[要求定義書の R3](nd-factory/requirements.md#委任が確定できる範囲)）。
 
 ### ステージ 5
 
@@ -180,7 +180,7 @@ MCP の OAuth 2.1 による認可は後に回す（課題は無い）。画面�
 
 ### 5 つのステージの後
 
-理由は[全体の要求仕様書の後の段階](requirements.md#後の段階)が持つ。
+理由は[要求定義書の後の段階](nd-factory/requirements.md#後の段階)が持つ。
 
 | 課題 | 題 | 中身 |
 | --- | --- | --- |

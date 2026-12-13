@@ -13,9 +13,9 @@
 | `infra/` | AWS CDK のスタック（アプリのスタック・反映のパイプライン）と設置のコマンド |
 | `tools/` | 参照の検査と CI の定義のテスト |
 | `docs/operations/` | 設置・設定のファイル・反映のパイプライン・IdP のクライアントと App の作り方 |
-| `docs/requirements.md` | nd-factory の全体の要求仕様書（利用の場面・受け入れ条件・提供の段階） |
+| `docs/nd-factory/` | 今の nd-factory を読むための文書の一式。入口は [README.md](docs/nd-factory/README.md) で、要求定義書・設計書・機能ごとの詳細設計書を持つ。ファイルを足したら、受け持つ詳細設計書の `covers:` に当てる（`tools/test/nd-factory-docs.test.ts` が落とす） |
 | `docs/development-plan.md` | 全体の開発計画（提供の段階ごとの課題の順と依存。並列開発計画はこの文書から作り、直すときはこの文書を先に直す） |
-| `docs/design/` | nd-factory の承認済みの設計。入口は `overview.md` で、主題ごとの文書は [文書マップ](docs/design/overview.md#文書マップ) から辿る。子の課題はここを引いて詳細設計を書く |
+| `docs/design/` | nd-factory の承認済みの、主題ごとの設計。入口は [設計書の主題ごとの設計](docs/nd-factory/design.md#主題ごとの設計)。子の課題はここを引いて詳細設計を書く |
 | `docs/design-process/` | 設計を作った経緯・作り方（設計そのものは持たない） |
 | `docs/specifications/` | 実装した機能の確定仕様（今のコードと一致する仕様。課題の設計と実装計画を、実装の後にここへ書き直す） |
 | `ndf-pin.json` | NDF の固定の値（キー `ndf_ref`）。このキーはこのファイルの 1 か所だけに置く |

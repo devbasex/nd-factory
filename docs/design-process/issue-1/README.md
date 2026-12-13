@@ -2,7 +2,7 @@
 
 このディレクトリは、nd-factory 自体の開発の CI に、値の漏れ・設計の決まりの破れ・NDF の契約の食い違いを止める検査を足したときの設計の記録の置き場である。検査ごとに使う道具（ESLint・dependency-cruiser・gitleaks・knip・zizmor）と 2 つの自前の照らし（形の正本の往復のテスト・NDF の契約の照合）を、どう決めたかと、その理由（設計の決定 1〜10）を残す。
 
-検査を足した後の設計そのものはここに無い。正は [`docs/design/`](../../design/overview.md) で、検査の一覧は [土台の文書の基本の検査](../../design/platform.md#基本の検査)、NDF の契約の照合は [実行の文書の契約の照合の定期の検査](../../design/execution.md#契約の照合の定期の検査) にある。規則の値の正は各道具の設定のファイル（`eslint.config.js`・`.dependency-cruiser.cjs`・`.gitleaks.toml`・`knip.jsonc`・`.github/zizmor.yml`）と `.github/workflows/` である。ここの文書と食い違えば、`docs/design/` と設定のファイルが勝つ。ここの文書は検査を足した後に追わない。
+検査を足した後の設計そのものはここに無い。正は [`docs/design/`](../../nd-factory/design.md) で、検査の一覧は [土台の文書の基本の検査](../../design/platform.md#基本の検査)、NDF の契約の照合は [実行の文書の契約の照合の定期の検査](../../design/execution.md#契約の照合の定期の検査) にある。規則の値の正は各道具の設定のファイル（`eslint.config.js`・`.dependency-cruiser.cjs`・`.gitleaks.toml`・`knip.jsonc`・`.github/zizmor.yml`）と `.github/workflows/` である。ここの文書と食い違えば、`docs/design/` と設定のファイルが勝つ。ここの文書は検査を足した後に追わない。
 
 ## 文書の一覧
 

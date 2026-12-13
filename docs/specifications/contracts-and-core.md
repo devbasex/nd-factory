@@ -770,7 +770,7 @@ sequenceDiagram
 
 ## 関連リンク
 
-- 全体の設計: [不変条件](../design/overview.md#不変条件)・[呼び出しの規約](../design/api.md#呼び出しの規約)・[値の形](../design/api.md#値の形)・[操作の一覧](../design/api.md#操作の一覧)・[スキーマの正本](../design/api.md#スキーマの正本)
+- 全体の設計: [不変条件](../nd-factory/design.md#不変条件)・[呼び出しの規約](../design/api.md#呼び出しの規約)・[値の形](../design/api.md#値の形)・[操作の一覧](../design/api.md#操作の一覧)・[スキーマの正本](../design/api.md#スキーマの正本)
 - 全体の詳細設計: [詳細設計](../design/detail.md)（横断の部品の関数の仕様・処理の手順・並行と排他）
 - データ: [テーブルとキー](../design/data.md#テーブルとキー)・[共通のカラム](../design/data.md#共通のカラム)・[Cognito の主体の対応の行](../design/data.md#cognito-の主体の対応の行)
 - プラットフォーム: [言語と書き方の決まり](../design/platform.md#言語と書き方の決まり)・[横断の部品の保存先の基準](../design/platform.md#横断の部品の保存先の基準)

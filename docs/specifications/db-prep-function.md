@@ -365,7 +365,7 @@ DB のテストは CI の `check` のジョブで、PostgreSQL 16 のサービ�
 
 - [アプリのスタックのインフラ](app-stack-infrastructure.md)
 - [データの文書の進行表の DB](../design/data.md#進行テーブルの-db)（[用意の手順](../design/data.md#用意の手順)・[パスワードの版](../design/data.md#パスワードのバージョン)・[用意と差し替えの順](../design/data.md#用意と差し替えの順)・[差し替えの番号](../design/data.md#差し替えの番号)）
-- [全体の設計の不変条件](../design/overview.md#不変条件)（I10・I17・I18・I22）
+- [全体の設計の不変条件](../nd-factory/design.md#不変条件)（I10・I17・I18・I22）
 - [プラットフォームの文書の決定の記録](../design/platform.md#決定の記録)（決定 83・90・95・96）
 - [設置の手順](../operations/setup.md)
 - [用語集](../glossary.md)
