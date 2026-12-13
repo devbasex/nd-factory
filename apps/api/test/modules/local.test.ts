@@ -1,6 +1,6 @@
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { chunkCodec, connectionCodec, localSessionCodec, machineCodec, readMarkCodec, runsCodec, statusCodec, type ChunkRow, type LocalSessionRow, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { chunkCodec, connectionCodec, localInputCodec, localSessionCodec, machineCodec, readMarkCodec, runsCodec, statusCodec, type ChunkRow, type LocalInputRow, type LocalSessionRow, type MachineRow } from "@nd-factory/contracts/rows/local";
 import type { Principal } from "@nd-factory/core/auth";
 import { createClock } from "@nd-factory/core/clock";
 import type { Db, KeyCondition } from "@nd-factory/core/db";
@@ -754,12 +754,12 @@ describe("localRunsListHandler", () => {
 });
 
 describe("localTargetOf", () => {
-  it("local_sessions.list・local_messages.list・local_runs.list の対象を none にし、ほかの操作は null", () => {
+  it("手元の会話・ndf run の進み具合・手元の入力の操作の対象を none にし、ほかの操作は null", () => {
     const targets = OPERATIONS.flatMap((op) => {
       const target = localTargetOf(op);
       return target === null ? [] : [[op.name, target] as const];
     });
-    expect(targets).toEqual([["local_sessions.list", { kind: "none" }], ["local_messages.list", { kind: "none" }], ["local_runs.list", { kind: "none" }]]);
+    expect(targets).toEqual(["local_sessions.list", "local_messages.list", "local_runs.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw"].map((name) => [name, { kind: "none" }]));
   });
 });
 
@@ -945,7 +945,8 @@ function gapOf(ses: Ses, fileId: string, content: Uint8Array, from: number, leng
   return { ...ses, file_id: fileId, offset: from, length, sha256: "", prev_tail_sha256: from === 0 ? "" : hex(content.slice(Math.max(0, from - 4096), from)), read_at: "2026-12-11T03:04:00.000Z", gap: true, gap_reason: reason };
 }
 
-type Session = { e: mh.Env; post: (body: unknown) => Promise<{ status: number; body: Record<string, unknown>; headers: Record<string, string> }>; heartbeat: (body: Record<string, unknown>) => Promise<number> };
+type StepResponse = { status: number; body: Record<string, unknown>; headers: Record<string, string> };
+type Session = { e: mh.Env; step: (path: string, body: unknown) => Promise<StepResponse>; post: (body: unknown) => Promise<StepResponse>; heartbeat: (body: Record<string, unknown>) => Promise<number> };
 
 // 登録を済ませ、token とサーバーの nonce を引き継いで要求を送る道具
 async function online(over: Parameters<typeof mh.newEnv>[0] = {}): Promise<Session> {
@@ -961,7 +962,7 @@ async function online(over: Parameters<typeof mh.newEnv>[0] = {}): Promise<Sessi
     if (typeof parsed["token"] === "string") token = parsed["token"];
     return { status: response.statusCode, body: parsed, headers: response.headers };
   };
-  return { e, post: (body) => step(CHUNK_PATH, body), heartbeat: async (body) => (await step(mh.HEARTBEAT_PATH, mh.heartbeatBody(body))).status };
+  return { e, step, post: (body) => step(CHUNK_PATH, body), heartbeat: async (body) => (await step(mh.HEARTBEAT_PATH, mh.heartbeatBody(body))).status };
 }
 
 const sessionRow = (e: mh.Env, ses: Ses) => e.table.row("local", { pk: `MACHINE#${mh.MCH}`, sk: `SESSION#${ses.container_id}#${ses.session_id}${ses.agent_id === undefined ? "" : `#SUB#${ses.agent_id}`}` }) as LocalSessionRow | undefined;
@@ -1334,5 +1335,193 @@ describe("messagesCreate のログと操作の記録", () => {
     expect(everything).not.toContain(bodyText);
     expect(everything).not.toContain(String(chunk["body"]));
     expect(lines.some((line) => line.includes("チャンクを受けた"))).toBe(true);
+  });
+});
+
+// ---- 手元の入力（画面からの、問いへの答え。#400） ----
+
+const QUESTION = `${"0123456789abcdef".repeat(2)}-1767000000000`;
+
+describe("手元の入力（local_inputs.*）", () => {
+  const sessionItem = (over: Record<string, unknown> = {}) => ({ machine_id: MCH, container_id: "host", session_id: "organizer-1", ...over });
+  const call = async (e: Env, operation: string, item: Record<string, unknown>, principal: Principal = human(OWNER), deps: DispatchDeps = e.deps): Promise<Record<string, unknown>> => firstOf(await dispatch(callOf(operation, item, principal), deps));
+  let keys = 0;
+  const create = (e: Env, over: Record<string, unknown> = {}, principal?: Principal) =>
+    call(e, "local_inputs.create", { ...sessionItem(), question_id: QUESTION, answers: ["はい"], idempotency_key: `0190a0b0-0000-7000-8000-${String((keys += 1)).padStart(12, "0")}`, ...over }, principal);
+  const opened = (over: Partial<LocalSessionRow> = {}): Env => {
+    const e = env();
+    // 書く操作は、ログインと利用者を結ぶ行を確かめる。human() はどの人も同じログインの印を持つので、持ち主のものを置く
+    e.table.seed("users", { pk: "COGNITO#acme-sub-1", sk: "COGNITO", schema_version: 1, version: 1, cognito_sub: "acme-sub-1", user_id: OWNER, bound_auth_time: "2026-12-11T03:00:00.000Z" });
+    seedSession(e, { open_questions: [QUESTION], ...over });
+    return e;
+  };
+  const created = async (e: Env): Promise<string> => ((await create(e)) as { item: { input_id: string } }).item.input_id;
+  const inputRow = (e: Env, inputId: string) => e.table.row("local", { pk: `MACHINE#${MCH}`, sk: `INPUT#${inputId}` });
+  const setState = (e: Env, inputId: string, state: string) => e.table.seed("local", { ...inputRow(e, inputId), state } as never);
+  const inputRows = (e: Env) => e.table.rows("local").filter((row) => String(row["sk"]).startsWith("INPUT#"));
+
+  it("持ち主が開いている問いに答えると、渡す前の入力ができて一覧に出る。操作の記録に答えの文が残らない", async () => {
+    const e = opened();
+    const inputId = await created(e);
+    expect(await call(e, "local_inputs.list", sessionItem())).toEqual({
+      ok: true,
+      items: [{ input_id: inputId, question_id: QUESTION, answers: ["はい"], state: "pending", created_at: new Date(NOW).toISOString() }],
+      next_cursor: null,
+    });
+    expect(JSON.stringify(e.table.rows("audit"))).toContain("local_inputs.create");
+    expect(JSON.stringify(e.table.rows("audit"))).not.toContain("はい");
+  });
+
+  it("ほかの人には、答える・読む・取り下げるのどれも 404 で、行が増えない", async () => {
+    const e = opened();
+    const inputId = await created(e);
+    e.table.seed("users", { pk: "COGNITO#acme-sub-2", sk: "COGNITO", schema_version: 1, version: 1, cognito_sub: "acme-sub-2", user_id: OTHER, bound_auth_time: "2026-12-11T03:00:00.000Z" });
+    const other: Principal = { ...human(OTHER), cognitoSub: "acme-sub-2" } as Principal;
+    expect(await create(e, {}, other)).toMatchObject({ ok: false, status: 404, reason: "not_found" });
+    expect(await call(e, "local_inputs.list", sessionItem(), other)).toMatchObject({ ok: false, status: 404 });
+    expect(await call(e, "local_inputs.withdraw", { machine_id: MCH, input_id: inputId }, other)).toMatchObject({ ok: false, status: 404 });
+    expect(inputRows(e)).toHaveLength(1);
+  });
+
+  it("本人の委任（AI）は、読めても、答える・取り下げるは 403 human_only", async () => {
+    const e = opened();
+    const inputId = await created(e);
+    const agent = delegation(OWNER, { projectIds: [PRJ], localMachines: true });
+    expect(await call(e, "local_inputs.list", sessionItem(), agent)).toMatchObject({ ok: true, items: [{ input_id: inputId }] });
+    const items = { "local_inputs.create": { ...sessionItem(), question_id: QUESTION, answers: ["はい"], idempotency_key: "0190a0b0-0000-7000-8000-00000000ffff" }, "local_inputs.withdraw": { machine_id: MCH, input_id: inputId } };
+    for (const [operation, item] of Object.entries(items)) {
+      expect(await dispatch(callOf(operation, item, agent), e.deps)).toMatchObject({ kind: "problem", status: 403, reason: "human_only" });
+    }
+    expect(inputRows(e)).toHaveLength(1);
+  });
+
+  it("閉じた問い・役割が conductor の会話・無い会話・登録を解除したマシンには作れない", async () => {
+    expect(await create(opened({ open_questions: [] }))).toMatchObject({ ok: false, status: 409, reason: "question_closed" });
+    expect(await create(opened({ role: "conductor" }))).toMatchObject({ ok: false, status: 403, reason: "local_readonly" });
+    expect(await create(opened(), { session_id: "missing-1" })).toMatchObject({ ok: false, status: 404 });
+    expect(await create(opened({ expire_at: SEC(NOW) }))).toMatchObject({ ok: false, status: 404 });
+    expect(await create(opened({ machine_id: DELETED_MCH }), { machine_id: DELETED_MCH })).toMatchObject({ ok: false, status: 404 });
+  });
+
+  it("渡す前なら取り下げられ、渡し始めた後は 409 already_delivered、終わった後は 409 input_closed", async () => {
+    const e = opened();
+    const inputId = await created(e);
+    const withdraw = () => call(e, "local_inputs.withdraw", { machine_id: MCH, input_id: inputId });
+    for (const state of ["claimed", "delivered"]) {
+      setState(e, inputId, state);
+      expect(await withdraw()).toMatchObject({ ok: false, status: 409, reason: "already_delivered" });
+    }
+    setState(e, inputId, "pending");
+    expect(await withdraw()).toEqual({ ok: true, item: { input_id: inputId } });
+    expect(inputRow(e, inputId)).toMatchObject({ state: "withdrawn" });
+    expect(await withdraw()).toMatchObject({ ok: false, status: 409, reason: "input_closed" });
+  });
+
+  it("24 時間を過ぎた入力は一覧に出ず、取り下げも 404", async () => {
+    const e = opened();
+    const inputId = await created(e);
+    e.table.seed("local", { ...inputRow(e, inputId), expire_at: SEC(NOW) } as never);
+    expect(await call(e, "local_inputs.list", sessionItem())).toMatchObject({ items: [] });
+    expect(await call(e, "local_inputs.withdraw", { machine_id: MCH, input_id: inputId })).toMatchObject({ status: 404 });
+  });
+
+  it("本人が一覧を読むと、渡す前の入力のあるマシンの接続だけへ input の通知が届く。無ければ届かない", async () => {
+    const e = opened();
+    const connections = fakeConnections();
+    const deps: DispatchDeps = { ...e.deps, handlers: createLocalHandlers({ connections }) };
+    for (const [machineId, connectionId] of [[MCH, "conn-a"], [id("mch", 4), "conn-b"]] as const) {
+      e.table.seed("local", writeRow(connectionCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, user_id: OWNER, machine_id: machineId, connection_id: connectionId, connected_at: new Date(NOW).toISOString(), expire_at: SEC(NOW) + 3600 }));
+    }
+    await call(e, "local_inputs.list", sessionItem(), human(OWNER), deps);
+    expect(connections.posted).toEqual([]);
+    const inputId = await created(e);
+    await call(e, "local_inputs.list", sessionItem(), human(OWNER), deps);
+    expect(connections.posted).toEqual([{ connectionId: "conn-a", data: '{"type":"input"}' }]);
+    setState(e, inputId, "claimed");
+    await call(e, "local_inputs.list", sessionItem(), human(OWNER), deps);
+    expect(connections.posted).toHaveLength(1);
+  });
+
+  it("会話の一覧は、開いている問いの ID を載せる（前の形の行では空）", async () => {
+    const e = opened();
+    seedSession(e, { session_id: "organizer-2" });
+    const { items } = (await call(e, "local_sessions.list", {})) as { items: { session_id: string; open_questions: string[] }[] };
+    expect(Object.fromEntries(items.map((s) => [s.session_id, s.open_questions]))).toEqual({ "organizer-1": [QUESTION], "organizer-2": [] });
+  });
+});
+
+describe("手元の入力の受け渡し（エンドポイント machine）", () => {
+  const INPUTS_PATH = "/v1/machine/local_inputs/list";
+  const RESULTS_PATH = "/v1/machine/local_input_results/create";
+  const inputId = (n: number) => id("inp", n);
+  const seedInput = (e: mh.Env, n: number, over: Partial<LocalInputRow> = {}) =>
+    e.table.seed(
+      "local",
+      writeRow(localInputCodec, {
+        schema_version: 1,
+        version: 1,
+        incarnation: mh.INCARNATION,
+        machine_id: mh.MCH,
+        input_id: inputId(n),
+        container_id: "host",
+        session_id: "organizer-1",
+        question_id: QUESTION,
+        answers: [`答え ${n}`],
+        state: "pending",
+        created_at: new Date(mh.NOW).toISOString(),
+        expire_at: Math.floor(mh.NOW / 1000) + 86_400,
+        ...over,
+      }),
+    );
+  const stateOf = (e: mh.Env, n: number) => e.table.row("local", { pk: `MACHINE#${mh.MCH}`, sk: `INPUT#${inputId(n)}` })?.["state"];
+  const heartbeat = async (s: Session, sessions: Record<string, unknown>[] = []) => (await s.step(mh.HEARTBEAT_PATH, mh.heartbeatBody({ sessions }))).body;
+
+  it("自分のマシンの、終わっていない入力だけを古い順に 16 まで返す。ほかのマシンの入力は返さない", async () => {
+    const s = await online();
+    expect((await s.step(INPUTS_PATH, {})).body).toEqual({ inputs: [], request_interval_seconds: 60 });
+    expect((await heartbeat(s))["has_inputs"]).toBeUndefined();
+    for (let n = 20; n >= 1; n -= 1) seedInput(s.e, n, n === 1 ? { state: "claimed" } : n === 2 ? { state: "delivered" } : n === 3 ? { state: "withdrawn" } : n === 4 ? { expire_at: Math.floor(mh.NOW / 1000) } : {});
+    seedInput(s.e, 30, { machine_id: id("mch", 9) });
+    const { body, status } = await s.step(INPUTS_PATH, {});
+    expect(status).toBe(200);
+    const inputs = body["inputs"] as { input_id: string; state: string }[];
+    expect(inputs.map((i) => i.input_id)).toEqual([1, ...Array.from({ length: 15 }, (_, i) => i + 5)].map(inputId));
+    expect(inputs[0]).toEqual({ input_id: inputId(1), container_id: "host", session_id: "organizer-1", question_id: QUESTION, answers: ["答え 1"], state: "claimed" });
+    expect((await heartbeat(s))["has_inputs"]).toBe(true);
+  });
+
+  it("結果は pending → claimed → delivered の順にだけ進み、送り直しは recorded、取り下げた・終わった・無い入力は closed", async () => {
+    const s = await online();
+    for (const n of [1, 2]) seedInput(s.e, n);
+    seedInput(s.e, 3, { state: "withdrawn" });
+    const report = async (results: readonly (readonly [number, string])[]) => {
+      const response = await s.step(RESULTS_PATH, { results: results.map(([n, state]) => ({ input_id: inputId(n), state })) });
+      expect(response.status).toBe(200);
+      return response.body["results"];
+    };
+    expect(await report([[1, "delivered"], [2, "failed"], [3, "claimed"], [4, "claimed"]])).toEqual(["closed", "recorded", "closed", "closed"]);
+    expect(await report([[1, "claimed"], [2, "claimed"]])).toEqual(["recorded", "closed"]);
+    expect(await report([[1, "claimed"]])).toEqual(["recorded"]);
+    expect(await report([[1, "delivered"]])).toEqual(["recorded"]);
+    expect(await report([[1, "failed"]])).toEqual(["closed"]);
+    expect([1, 2, 3].map((n) => stateOf(s.e, n))).toEqual(["delivered", "failed", "withdrawn"]);
+  });
+
+  it("形の違う本文は 400 で、何も変えない", async () => {
+    const s = await online();
+    seedInput(s.e, 1);
+    expect((await s.step(INPUTS_PATH, { machine_id: mh.MCH })).status).toBe(400);
+    const twice = { input_id: inputId(1), state: "claimed" };
+    for (const body of [{ results: [] }, { results: [{ ...twice, state: "pending" }] }, { results: [twice, twice] }]) expect((await s.step(RESULTS_PATH, body)).status).toBe(400);
+    expect(stateOf(s.e, 1)).toBe("pending");
+  });
+
+  it("ハートビートの会話の開いている問いを行に書き、載らなければ空に戻す", async () => {
+    const s = await online();
+    const session = { container_id: "host", session_id: "organizer-1", name: "acme", role: "organizer", started_at: "2026-12-11T03:00:00.000Z" };
+    await heartbeat(s, [{ ...session, open_questions: [QUESTION] }]);
+    expect(sessionRow(s.e, HOST)?.open_questions).toEqual([QUESTION]);
+    await heartbeat(s, [session]);
+    expect(sessionRow(s.e, HOST)?.open_questions).toEqual([]);
   });
 });

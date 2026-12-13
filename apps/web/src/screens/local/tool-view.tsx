@@ -170,7 +170,7 @@ function ToolInput({ block }: { block: ToolUse }) {
 export function ToolCallCard({ block, images, subagents }: { block: ToolUse; images: ImageLoader; subagents: SubagentSource }) {
   const { t } = useI18n();
   if (block.name === "Agent" || block.name === "Task") return <SubagentCard block={block} images={images} subagents={subagents} />;
-  if (block.name === "AskUserQuestion") return <QuestionCard block={block} answer={null} />;
+  if (block.name === "AskUserQuestion") return <QuestionCard block={block} />;
   return (
     <div className="nd-tool-card" data-tool={block.name} data-error={block.result?.isError === true}>
       <Disclosure label={toolSummary(block.name, block.input)} badge={<ResultBadge result={block.result} />}>

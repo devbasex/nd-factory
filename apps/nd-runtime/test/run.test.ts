@@ -1,4 +1,6 @@
+import type { MachineInput } from "@nd-factory/contracts/machine-endpoint";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { appendFile, mkdir, readdir, readFile, rename, rm, stat, symlink, truncate, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -1128,6 +1130,121 @@ describe("runCommand: 開発コンテナの会話（収集コンテナ）", () =
     await h.runFor(30_000);
     expect(fake.calls.filter((c) => c.args[0] === "ps").length).toBeLessThanOrEqual(1 + Math.ceil(30_000 / 60_000));
     expect((await readRunState(h.dir)).last_sweep_at).toBeUndefined();
+  });
+});
+
+describe("runCommand: 画面からの問いへの答え", () => {
+  const QUESTION = `${"0123456789abcdef".repeat(2)}-1`;
+  const inputId = (n: number): string => `inp_0190a0b0-0000-7000-8000-${String(n).padStart(12, "0")}`;
+  const inputOf = (n: number, over: Partial<MachineInput> = {}): MachineInput => ({ input_id: inputId(n), container_id: "host", session_id: "w-org", question_id: QUESTION, answers: ["はい"], state: "pending", ...over });
+  const fileOf = (relay: string, kind: string): string => join(relay, "questions", `w-org.${QUESTION}.${kind}`);
+  const openIn = async (relay: string): Promise<void> => {
+    await mkdir(join(relay, "questions"), { recursive: true });
+    await writeFile(fileOf(relay, "open"), "");
+  };
+  /** 待っている hook と、その後の PostToolUse の代わり。置いた答えを読み、結果に変える */
+  const consume = async (relay: string, delivered: boolean): Promise<unknown> => {
+    const answer = JSON.parse(await readFile(fileOf(relay, "answer"), "utf8")) as { input_id: string };
+    await writeFile(fileOf(relay, "result"), JSON.stringify({ input_id: answer.input_id, delivered }));
+    await rm(fileOf(relay, "answer"));
+    await rm(fileOf(relay, "open"));
+    return answer;
+  };
+  const states = (harness: Harness): string[] => harness.server.inputResults.map((r) => r.state);
+  const lastQuestions = (harness: Harness): unknown => harness.server.heartbeats.at(-1)?.sessions.find((s) => s.session_id === "w-org")?.open_questions;
+  const placed = (relay: string): boolean => existsSync(fileOf(relay, "answer"));
+
+  it("開いた問いをすぐに知らせ、受け取った答えは渡し始めたことを記してから置き、通った結果を返して片付け、問いが閉じたことを知らせる", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const relay = h.fake.relay;
+    await addSession(h, "w-org", { content: jsonlLine(1) });
+    h.start();
+    await h.runUntil(() => chunkCount(h!) >= 1);
+    expect(lastQuestions(h)).toBeUndefined();
+    await openIn(relay);
+    h.server.inputs = [inputOf(1)];
+    await h.runUntil(() => lastQuestions(h!) !== undefined, 20);
+    expect(lastQuestions(h)).toEqual([QUESTION]);
+    await h.runUntil(() => placed(relay), 20);
+    expect(states(h)).toEqual(["claimed"]);
+    expect(await consume(relay, true)).toEqual({ input_id: inputId(1), answers: ["はい"] });
+    await h.runUntil(() => h!.server.inputs.length === 0 && lastQuestions(h!) === undefined, 50);
+    expect(h.server.inputResults).toEqual([{ input_id: inputId(1), state: "claimed" }, { input_id: inputId(1), state: "delivered" }]);
+    await h.settle();
+    expect(await readdir(join(relay, "questions"))).toEqual([]);
+    expect(h.server.invalid).toBe(0);
+    for (let i = 1; i < h.times.length; i += 1) expect(h.times[i]! - h.times[i - 1]!).toBeGreaterThanOrEqual(2_000);
+  });
+
+  it("もう閉じた問いへの答えは置かずに failed を返し、渡す前に取り下げられた答えは置かない", async () => {
+    h = await createHarness();
+    const relay = h.fake.relay;
+    await addSession(h, "w-org", { content: jsonlLine(1) });
+    h.server.inputs = [inputOf(1)];
+    h.start();
+    await h.runUntil(() => h!.server.inputs.length === 0);
+    expect(h.server.inputResults).toEqual([{ input_id: inputId(1), state: "failed" }]);
+    await openIn(relay);
+    h.server.inputs = [inputOf(2)];
+    await h.runUntil(() => {
+      // 一覧を渡した後、claimed が届く前に取り下げる
+      if (h!.server.paths.filter((p) => p.endsWith("/local_inputs/list")).length >= 2) h!.server.inputs = [];
+      return h!.server.inputResults.length >= 2;
+    });
+    await h.runFor(10_000);
+    expect(placed(relay)).toBe(false);
+  });
+
+  it("答えを置いた後に問いが閉じて会話が終わると failed を返し、終わった会話の問いが閉じたことを 1 度だけ知らせる", async () => {
+    h = await createHarness();
+    const relay = h.fake.relay;
+    await addSession(h, "w-org", { content: jsonlLine(1) });
+    await openIn(relay);
+    h.server.inputs = [inputOf(1)];
+    h.start();
+    await h.runUntil(() => placed(relay));
+    for (const kind of ["open", "answer"]) await rm(fileOf(relay, kind));
+    await rm(join(relay, "sessions", "w-org.json"));
+    await h.runUntil(() => h!.server.inputs.length === 0);
+    await h.runFor(130_000);
+    expect(states(h)).toEqual(["claimed", "failed"]);
+    const told = h.server.heartbeats.map((b) => b.sessions.map((s) => s.open_questions ?? [])).filter((s) => s.length > 0);
+    expect(told).toEqual([[[QUESTION]], [[]]]);
+  });
+
+  it("WebSocket の input の通知で、ハートビートを待たずに受け取る", async () => {
+    ws = await startSocketServer();
+    h = await createHarness({ server: { interval: 60, socketUrl: ws.url } });
+    const relay = h.fake.relay;
+    await addSession(h, "w-org", { content: jsonlLine(1) });
+    await openIn(relay);
+    h.start();
+    await h.runUntil(() => ws!.open() === 1 && chunkCount(h!) >= 1);
+    await h.runFor(5_000);
+    const beats = heartbeatCount(h);
+    h.server.inputs = [inputOf(1)];
+    await ws.sendAndWait({ type: "input" });
+    await h.runUntil(() => placed(relay), 20);
+    expect(heartbeatCount(h)).toBe(beats);
+  });
+
+  it("開発コンテナの問いにも、収集コンテナを通して答えを置き、結果を受け取る", async () => {
+    h = await createHarness();
+    const volume = join(h.root, "nd-relay");
+    const container = await makeContainer(volume, "c1", { dockerId: "d1" });
+    await addContainerSession(container, "w-org", { content: jsonlLine(1) });
+    await openIn(container.dir);
+    h.server.inputs = [inputOf(1, { container_id: "c1" })];
+    const docker = fakeDocker(volume, { ps: ["d1 running"] });
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// bundle");
+    h.start({ collector: createCollectorContext(docker.run, {}, join(h.dir, "nd-runtime.mjs")) });
+    await h.runUntil(() => placed(container.dir) && lastQuestions(h!) !== undefined);
+    expect(lastQuestions(h)).toEqual([QUESTION]);
+    await consume(container.dir, true);
+    await h.runUntil(() => h!.server.inputs.length === 0);
+    expect(states(h)).toEqual(["claimed", "delivered"]);
+    await h.settle();
+    expect(await readdir(join(container.dir, "questions"))).toEqual([]);
   });
 });
 

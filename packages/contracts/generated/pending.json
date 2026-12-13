@@ -80,6 +80,14 @@
     "owner": "#399"
   },
   {
+    "operation": "machine.local_inputs.list",
+    "owner": "#400"
+  },
+  {
+    "operation": "machine.local_input_results.create",
+    "owner": "#400"
+  },
+  {
     "operation": "machine.organizer_wipes.create",
     "owner": "#10"
   }

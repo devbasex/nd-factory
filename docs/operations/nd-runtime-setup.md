@@ -38,6 +38,10 @@ bind マウント（ホストのフォルダをコンテナへ見せるマウン
 
 すでに済んでいる手順は飛ばすので、何度打っても同じである。途中で止まったときも、直してからもう一度打てば、済んだ手順は飛ばして残りだけを行う。最後に、hook を入れるコマンドが出る。
 
+常駐サービスの設定と hook には、Node.js を更新しても残るパスを書く。打った時の `PATH` から、版数の入らない `node`（Homebrew なら `/opt/homebrew/bin/node`）で、今の `node` と同じ実体のものを探す。見つからなければ今のパスを使い、そのことを表示する。この場合は、Node.js を更新した後に `install` と `hook-install` を打ち直す。
+
+`docker` が打った時の `PATH` で見つかれば、その場所を常駐サービスの `PATH` に足す。Docker を後から入れたときは、`install` をもう一度打つ。
+
 常駐サービスは、終了コード 3（登録し直しが要る）と 4（更新が要る）では起こし直さない。Linux は設定の `RestartPreventExitStatus=3 4` で、macOS は `KeepAlive` の `SuccessfulExit` を `false` にして、nd ランタイムが印のファイルを残して 0 で終わり直すことで止める。
 
 写しを置き換えたとき（5. の更新）は、状態ディレクトリの `outdated.json` を消し、動いているサービスを起こし直す（Linux は `systemctl --user restart`、macOS は `launchctl kickstart -k`）。`--config-dir` か `--run-repo` を足した回も、サービスを起こし直して新しい設定を読ませる。登録や更新の後に止まったままのサービスは、`install` をもう一度打つと起こされる。
@@ -51,10 +55,12 @@ node "<状態ディレクトリ>/nd-runtime.mjs" hook-install    # 入れる
 node "<状態ディレクトリ>/nd-runtime.mjs" hook-uninstall  # 外す
 ```
 
-`hook-install` は、Claude Code の `settings.json`（`CLAUDE_CONFIG_DIR` の下、無ければ `~/.claude/` の下）の `SessionStart` と `SessionEnd` に、nd ランタイムを呼ぶ hook を 1 つずつ足す。ほかの hook と設定は変えない。何度打っても増えず、`hook-uninstall` は足した分だけを除く。設定のディレクトリを使い分けている人は、`CLAUDE_CONFIG_DIR=<パス>` を付けて、ディレクトリごとに打つ。
+`hook-install` は、Claude Code の `settings.json`（`CLAUDE_CONFIG_DIR` の下、無ければ `~/.claude/` の下）の `SessionStart`・`SessionEnd`・`PermissionRequest`・`PostToolUse` に、nd ランタイムを呼ぶ hook を 1 つずつ足す。後の 2 つは、Claude Code の問い（AskUserQuestion）だけに付く。ほかの hook と設定は変えない。何度打っても増えず、`hook-uninstall` は足した分だけを除く。設定のディレクトリを使い分けている人は、`CLAUDE_CONFIG_DIR=<パス>` を付けて、ディレクトリごとに打つ。
 
 hook は、会話の始まりに、会話の ID・会話ログのパス・作業フォルダの名前などを書いた小さなファイル（セッションファイル）を共有ディレクトリの `sessions/` に置き、会話の終わりに消す。消えた会話は、残りを送り切って終わりになる。会話ログの中身は読まない。書けなかったときも Claude Code の会話は止めない。
 
+- 問いが出ると、`PermissionRequest` の hook が画面の答えを待つ。端末の問いはそのまま出ていて、先に答えた方が通る。待つのは 24 時間までで、過ぎた後は端末で答える
+- 問いに画面から答えられない版の hook を入れた人は、nd ランタイムを更新した後に `hook-install` をもう一度打ち、会話を始め直す。打つまでは、会話は届くが、問いには端末で答える
 - 画面に出るのは、hook を入れた後に始めた会話か、`--resume` で続けた会話である。動いている会話は出ない
 - その設定のディレクトリで始めた会話は、`claude -p` の会話も含めてすべて送る。送りたくない会話は、4. の「1 つの会話だけ送らない」のとおりに起動する
 - 端末ごと閉じるなどして Claude Code が終わりの hook を呼べなかった会話は、セッションファイルが残り、画面では動いているように見え続ける。同じ会話を `--resume` で続けて終えるか、`sessions/<会話の ID>.json` を消すと終わりになる
@@ -79,6 +85,8 @@ node "<状態ディレクトリ>/nd-runtime.mjs" uninstall --purge  # 状態デ�
 | WSL2 で `systemctl --user` が使えない | `/etc/wsl.conf` に `[boot]` と `systemd=true` を足し、`wsl --shutdown` で WSL を再起動してから打ち直す |
 | サービスが「登録し直しが要る」「更新が要る」で止まった | `nd-runtime status` で理由を見る。登録し直しは `register`、更新は 5. の手順の後に `install` をもう一度打つ |
 | macOS で `launchctl bootstrap` が「Input/output error」で失敗する | すでに読み込み済みのことが多い。`launchctl bootout gui/$(id -u)/nd-factory.nd-runtime` を打ってから、`install` をもう一度打つ |
+| Node.js を更新したら、サービスと hook が動かなくなった | `install` と `hook-install` をもう一度打つ。hook は新しいパスの 1 つに置き換わる |
+| 端末では `docker` が使えるのに、画面に「Docker を使えません」と出る | 同じ端末で `install` をもう一度打つ。`docker` の場所がサービスの `PATH` に入る |
 | macOS で、ログインしていない間は動かない | LaunchAgent はログインした利用者の分だけ動く。ログインの後に自動で起きる |
 | サービスの記録を見たい | Linux は `journalctl --user -u nd-runtime.service`。macOS は状態ディレクトリの `launchd.log`。nd ランタイム自身のログは状態ディレクトリの `logs/` |
 

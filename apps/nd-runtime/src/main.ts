@@ -33,7 +33,7 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
                                              常駐サービスとして入れる（--config-dir は読む設定のディレクトリを、
                                              --run-repo は ndf run の進み具合を送るリポジトリを足す）
   uninstall [--yes] [--purge]                常駐サービスを外す（--purge は状態ディレクトリも消す）
-  hook-install                               Claude Code の hook を入れる（これから始める会話を画面へ送る）
+  hook-install                               Claude Code の hook を入れる（これから始める会話を画面へ送り、問いに画面から答える）
   hook-uninstall                             Claude Code の hook を外す
   hook                                       会話の始まりと終わりを nd ランタイムへ知らせる（Claude Code の hook が打つ）
   collect                                    収集コンテナの中で、開発コンテナの会話を集める（nd ランタイムが docker exec で打つ）
@@ -60,7 +60,7 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
     return 0;
   }
   // 会話を止めないよう、引数の形も root かどうかも見ない
-  if (command === "hook") return await hookCommand(io, deps.relayRoot);
+  if (command === "hook") return await withStopSignal((signal) => hookCommand(io, deps.relayRoot, signal));
   const uid = deps.uid ?? process.getuid?.();
   const isHookSetup = command === "hook-install" || command === "hook-uninstall";
   // 開発コンテナの中では、root で Claude Code を動かすことがある
@@ -117,17 +117,7 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
       case "run": {
         const args = parseOrNull(rest, {}, io);
         if (args === null) return EXIT_USAGE;
-        // SIGINT・SIGTERM で止まる（ロックを解き、WebSocket を閉じてから終わる）
-        const abort = new AbortController();
-        const stop = (): void => abort.abort();
-        process.once("SIGINT", stop);
-        process.once("SIGTERM", stop);
-        try {
-          return await runCommand(stateDir(io.platform, io.env, io.home), io, { version: ND_RUNTIME_VERSION, signal: abort.signal });
-        } finally {
-          process.off("SIGINT", stop);
-          process.off("SIGTERM", stop);
-        }
+        return await withStopSignal((signal) => runCommand(stateDir(io.platform, io.env, io.home), io, { version: ND_RUNTIME_VERSION, signal }));
       }
       case "status": {
         const args = parseOrNull(rest, { json: { type: "boolean" } }, io);
@@ -155,6 +145,20 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
   } catch (error) {
     io.err(`失敗しました: ${error instanceof Error ? error.message : String(error)}`);
     return EXIT_FAILURE;
+  }
+}
+
+/** SIGINT・SIGTERM で、後始末をしてから終わらせる（`run` はロックを解いて WebSocket を閉じ、hook は問いを閉じる） */
+async function withStopSignal(run: (signal: AbortSignal) => Promise<number>): Promise<number> {
+  const abort = new AbortController();
+  const stop = (): void => abort.abort();
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+  try {
+    return await run(abort.signal);
+  } finally {
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
   }
 }
 

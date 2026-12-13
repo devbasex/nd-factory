@@ -4,47 +4,77 @@ import { HOST_CONTAINER_ID, placeContainerId, WRAPPER_ID_PATTERN } from "@nd-fac
 import { createClock } from "@nd-factory/core/clock";
 import { z } from "zod";
 import { RELAY_ROOT } from "./collect.ts";
-import { isRegistered, readTextOrNull, RUNTIME_FILE, sha256OfFile, sha256OfFileOrNull, shellQuote } from "./install.ts";
+import { isRegistered, readTextOrNull, RUNTIME_FILE, sha256OfFile, sha256OfFileOrNull, shellQuote, stableNodePath } from "./install.ts";
 import type { Io } from "./io.ts";
+import { closeQuestion, closeSessionQuestions, waitForAnswer } from "./questions.ts";
 import { isSkipped, parseSessionFile } from "./sessions.ts";
 import { isErrno, readState, stateDir, writeFileAtomic } from "./state.ts";
 
-// Claude Code の hook（SessionStart・SessionEnd）から呼ばれ、送る会話をセッションファイルで nd ランタイムへ知らせる部分と、
-// その hook を利用者の settings.json に入れる・外すコマンド。会話ログは開かない
+// Claude Code の hook から呼ばれ、送る会話をセッションファイルで nd ランタイムへ知らせる部分（SessionStart・SessionEnd）と、
+// 問いに画面の答えを渡す部分（PermissionRequest・PostToolUse。questions.ts）と、その hook を利用者の settings.json に入れる・外すコマンド。会話ログは開かない
 
-const HOOK_EVENTS = ["SessionStart", "SessionEnd"] as const;
+const HOOK_TIMEOUT_SECONDS = 10;
+const QUESTION_TOOL = "AskUserQuestion";
+/** 入れる hook。PermissionRequest は、端末に問いを出したまま画面の答えを待つので、長く待てるようにする */
+const HOOKS = {
+  SessionStart: { timeout: HOOK_TIMEOUT_SECONDS },
+  SessionEnd: { timeout: HOOK_TIMEOUT_SECONDS },
+  PermissionRequest: { matcher: QUESTION_TOOL, timeout: 86_400 },
+  PostToolUse: { matcher: QUESTION_TOOL, timeout: HOOK_TIMEOUT_SECONDS },
+} as const;
+const HOOK_EVENTS = Object.keys(HOOKS) as readonly (keyof typeof HOOKS)[];
 /** この環境変数が空でなければ、その Claude Code の会話を送らない（セッションファイルに `relay: false` を書く） */
 const NO_RELAY_ENV = "ND_RUNTIME_NO_RELAY";
-const HOOK_TIMEOUT_SECONDS = 10;
 /** nd ランタイムが入れた hook のコマンドの見分け方（`hookCommandLine` の形） */
 const OWN_COMMAND = /nd-runtime\.mjs'? hook$/;
 
-const hookInputSchema = z.looseObject({
-  session_id: z.string().regex(WRAPPER_ID_PATTERN),
-  transcript_path: z.string().min(1),
-  hook_event_name: z.enum(HOOK_EVENTS),
-  source: z.string().optional(),
-  cwd: z.string().optional(),
-});
+const sessionId = z.string().regex(WRAPPER_ID_PATTERN);
+const hookInputSchema = z.union([
+  z.object({
+    session_id: sessionId,
+    transcript_path: z.string().min(1),
+    hook_event_name: z.enum(["SessionStart", "SessionEnd"]),
+    source: z.string().optional(),
+    cwd: z.string().optional(),
+  }),
+  z.object({
+    session_id: sessionId,
+    hook_event_name: z.enum(["PermissionRequest", "PostToolUse"]),
+    tool_name: z.literal(QUESTION_TOOL),
+    tool_input: z.record(z.string(), z.unknown()),
+    tool_response: z.unknown().optional(),
+  }),
+]);
 
 /**
  * hook の本体。標準入力の JSON から、始まった会話のセッションファイルを書き、終わった会話のものを消す（nd ランタイムは、消えたら残りを送り切る）。
- * 会話を止めないよう、何が起きても 0 を返す。標準出力は Claude Code が会話に足すので、何も出さない
+ * 会話を止めないよう、何が起きても 0 を返す。標準出力は Claude Code が読むので、画面の答えを渡すときのほかは何も出さない
  */
-export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT): Promise<number> {
+export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal?: AbortSignal): Promise<number> {
   try {
     const chunks: Buffer[] = [];
     for await (const chunk of io.stdin) chunks.push(Buffer.from(chunk));
     const input = hookInputSchema.parse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+    const container = await containerPlace(io.home, relayRoot);
+    // 常駐サービスと同じ状態ディレクトリを使うよう、環境変数でなく、この写しの置き場から決める
+    const relay = container?.dir ?? join(dirname(io.scriptPath), "relay");
+    const noRelay = (io.env[NO_RELAY_ENV] ?? "") !== "";
+    if ("tool_name" in input) {
+      if (input.hook_event_name === "PostToolUse") await closeQuestion(relay, input.session_id, input.tool_input, input.tool_response);
+      else if (!noRelay) {
+        const answered = await waitForAnswer(relay, input.session_id, input.tool_input, createClock().epochMs(), signal);
+        if (answered !== null) io.out(answered);
+      }
+      return 0;
+    }
     // 会話の圧縮でも SessionStart が来る。始まりの時刻を変えない
     if (input.source === "compact") return 0;
 
-    const container = await containerPlace(io.home, relayRoot);
-    // 常駐サービスと同じ状態ディレクトリを使うよう、環境変数でなく、この写しの置き場から決める
-    const sessions = join(container?.dir ?? join(dirname(io.scriptPath), "relay"), "sessions");
+    const sessions = join(relay, "sessions");
     const path = join(sessions, `${input.session_id}.json`);
     if (input.hook_event_name === "SessionEnd") {
       await rm(path, { force: true });
+      await closeSessionQuestions(relay, input.session_id);
       return 0;
     }
     const configDir = io.env.CLAUDE_CONFIG_DIR;
@@ -58,14 +88,14 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT): Promi
       // 収集コンテナは、ボリュームの中の実パスでないと読めない
       transcript_path: await resolveExisting(input.transcript_path),
       ...(configDir === undefined || configDir === "" ? {} : { config_dir: configDir }),
-      ...((io.env[NO_RELAY_ENV] ?? "") === "" ? {} : { relay: false }),
+      ...(noRelay ? { relay: false } : {}),
     };
     if (isSkipped(parseSessionFile(file, input.session_id, containerId))) throw new Error("セッションファイルの形が合わない");
     await mkdir(sessions, { recursive: true, mode: 0o700 });
     await writeFileAtomic(path, JSON.stringify(file), 0o600);
   } catch {
     // 例外の文には入力の一部が入り得るので出さない
-    io.err("nd ランタイム: この会話を知らせるファイルを書けませんでした");
+    io.err("nd ランタイム: この会話を画面とつなぐファイルを読み書きできませんでした");
   }
   return 0;
 }
@@ -124,7 +154,8 @@ function withHook(settings: Json, command: string): Json {
   const base = withoutHook(settings);
   const hooks: Json = { ...(base["hooks"] as Json | undefined) };
   for (const event of HOOK_EVENTS) {
-    hooks[event] = [...((hooks[event] as unknown[] | undefined) ?? []), { hooks: [{ type: "command", command, timeout: HOOK_TIMEOUT_SECONDS }] }];
+    const { timeout, ...group } = HOOKS[event];
+    hooks[event] = [...((hooks[event] as unknown[] | undefined) ?? []), { ...group, hooks: [{ type: "command", command, timeout }] }];
   }
   return { ...base, hooks };
 }
@@ -176,9 +207,9 @@ export async function hookInstallCommand(io: Io): Promise<number> {
     await mkdir(dir, { recursive: true, mode: 0o700 });
     await writeFileAtomic(runtime, await readFile(io.scriptPath), 0o600);
   }
-  await writeSettings(file, withHook(file.value, `${shellQuote(io.execPath)} ${shellQuote(runtime)} hook`));
+  await writeSettings(file, withHook(file.value, `${shellQuote(await stableNodePath(io))} ${shellQuote(runtime)} hook`));
   io.out(`Claude Code の hook を入れました: ${file.path}`);
-  io.out(`これから始める会話を画面へ送ります。送らない会話は ${NO_RELAY_ENV}=1 を付けて claude を起動してください。外すには hook-uninstall を打ちます`);
+  io.out(`これから始める会話を画面へ送り、Claude Code の問いに画面から答えられます。送らない会話は ${NO_RELAY_ENV}=1 を付けて claude を起動してください。外すには hook-uninstall を打ちます`);
   return 0;
 }
 

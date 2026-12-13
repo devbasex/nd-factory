@@ -196,15 +196,18 @@
       "organizer_limit": "動かせるオーガナイザーの数の上限です",
       "start_failed": "起動できませんでした",
       "machine_offline": "手元のマシンが止まっています",
-      "already_delivered": "オーガナイザーへ渡した後なので取り下げられません",
       "already_withdrawn": "先に取り下げられています",
+      "already_delivered": "もう渡した後なので取り下げられません",
       "organizer_owner_only": "オーガナイザーを立てた人だけが操作できます",
       "project_transfer_in_progress": "プロジェクトの割り当てを移している途中です",
       "credential_rotation_in_progress": "資格情報を差し替えている途中です",
       "monthly_cap_reached": "今月の上限額に達しています",
       "place_not_allowed": "この実行の場所は今の料金プランで使えません",
       "inference_not_allowed": "この推論の手段は使えません",
-      "currency_mismatch": "使った額と上限額の通貨が違います"
+      "currency_mismatch": "使った額と上限額の通貨が違います",
+      "local_readonly": "レーンの会話は読むだけです",
+      "question_closed": "この問いは、手元の端末で先に答えたか、閉じられています",
+      "input_closed": "この答えは、もう渡せなかったか取り下げた後です"
     }
   },
   "held": {
@@ -1385,6 +1388,22 @@
         "tooLong": "マシンの名前が長すぎます",
         "invalid": "マシンの名前を入れ直してください"
       }
+    },
+    "local_inputs_create": {
+      "question_id": {
+        "label": "問い",
+        "required": "問いを選んでください",
+        "invalid": "この問いには答えられません"
+      },
+      "answers": {
+        "label": "答え",
+        "required": "どの問いにも答えてください",
+        "tooShort": "どの問いにも答えてください",
+        "tooLong": "答えが長すぎます",
+        "tooMany": "答えの数が多すぎます",
+        "tooFew": "どの問いにも答えてください",
+        "invalid": "答えを書き直してください"
+      }
     }
   },
   "write": {
@@ -1443,6 +1462,18 @@
       "question": "問い",
       "questionWaiting": "答えを待っています",
       "questionAnswered": "答えた"
+    },
+    "answer": {
+      "text": "ほかの答えを書く",
+      "send": "答えを送る",
+      "withdraw": "取り下げる",
+      "pending": "手元へ渡す前",
+      "claimed": "手元へ渡しています",
+      "delivered": "手元の Claude Code が受け取りました",
+      "failed": "渡せませんでした。手元の端末で先に答えたか、問いが閉じています",
+      "sent": "答えを送りました",
+      "withdrawn": "答えを取り下げました",
+      "actionFailed": "送れませんでした"
     },
     "session": {
       "flow": "手元の会話",

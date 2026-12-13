@@ -31,7 +31,10 @@
               "used_percentage": 42.5
             }
           },
-          "status_received_at": "2026-01-02T23:58:40.000Z"
+          "status_received_at": "2026-01-02T23:58:40.000Z",
+          "open_questions": [
+            "0123456789abcdef0123456789abcdef-1767398280000"
+          ]
         },
         {
           "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
@@ -50,7 +53,8 @@
           "started_at": "2026-01-02T00:00:00.000Z",
           "last_chunk_at": "2026-01-02T23:59:00.000Z",
           "status": null,
-          "status_received_at": null
+          "status_received_at": null,
+          "open_questions": []
         },
         {
           "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
@@ -69,7 +73,8 @@
           "started_at": "2026-01-02T00:00:00.000Z",
           "last_chunk_at": "2026-01-02T23:59:00.000Z",
           "status": null,
-          "status_received_at": null
+          "status_received_at": null,
+          "open_questions": []
         }
       ],
       "next_cursor": null
