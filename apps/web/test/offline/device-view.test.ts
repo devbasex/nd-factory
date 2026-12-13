@@ -314,6 +314,7 @@ describe("画面の読み書きの入口", () => {
 
   it("画面の入口の records は、直の送信の記録を保留の件として置き、件数・一覧・ほかのタブへの知らせに出す", async () => {
     const t = await setup();
+    const stop = t.view.start();
     await t.connect(true);
     const records = t.view.screen.records;
     const write = {
@@ -336,6 +337,7 @@ describe("画面の読み書きの入口", () => {
     await records.remove(write);
     await t.view.idle();
     expect(t.view.snapshot().held).toBe(0);
+    stop();
     t.db.close();
   });
 

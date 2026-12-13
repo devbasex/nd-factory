@@ -1,6 +1,6 @@
 import { type AuthzRecord, judgeVisibility, type Target } from "./authz.ts";
 import { unseal } from "./crypto.ts";
-import { type DeviceDb, type HeldRow, type HoldReason, readOwner } from "./db.ts";
+import { type DeviceDb, type HeldRow, type HoldReason, type KeyRow, readOwner } from "./db.ts";
 import { commitGuarded, type Owner, prepareGuard } from "./guarded-commit.ts";
 import type { OutboxBody } from "./outbox.ts";
 
@@ -74,8 +74,14 @@ function targetOf(body: OutboxBody): Target | null {
   return body.projectId === null ? null : { project: body.projectId };
 }
 
+// 見られる対象の記録。無いか復号できなければ null で、照合は見られないとして扱う
+export async function readHeldAuthz(db: DeviceDb, keys: KeyRow): Promise<AuthzRecord | null> {
+  const row = await db.get("authz", "authz");
+  return row === undefined ? null : await unseal<AuthzRecord>(keys.key, row).catch(() => null);
+}
+
 // 記録が無いか確かめられなければ、見られないとして扱う（割り当ての外のプロジェクトの中身を出さない）
-function readable(body: OutboxBody, record: AuthzRecord | null): boolean {
+export function readable(body: OutboxBody, record: AuthzRecord | null): boolean {
   const target = targetOf(body);
   if (target === null) return OWN_SETTINGS.has(body.operation);
   if (record === null || (record.allowedTeamIds === undefined && "team" in target)) return false;

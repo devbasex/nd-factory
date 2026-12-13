@@ -3,16 +3,16 @@ import type { Clock } from "@nd-factory/core/clock";
 import type { Logger } from "@nd-factory/core/log";
 import type { ApiSender, SessionOwner } from "../offline/api-transport.ts";
 import { DEADLINE_MS } from "../offline/api-transport.ts";
-import { type AuthzRecord, judgeVisibility, withAuthzLock } from "../offline/authz.ts";
+import { judgeVisibility, withAuthzLock } from "../offline/authz.ts";
 import { type GenerationStore, localGeneration } from "../offline/authz-generation.ts";
 import { createCacheStore } from "../offline/cache-store.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
 import { CREATE, conversationIdOf, overlayQueuedItem, prepareConversationWrite, withoutAnswer } from "../offline/conversation.ts";
-import { tagOf, unseal } from "../offline/crypto.ts";
+import { tagOf } from "../offline/crypto.ts";
 import { createDirectRecords, type DirectRecordStore } from "../offline/direct-records.ts";
 import { type DeviceDb, nextSeq, readOwner } from "../offline/db.ts";
 import { commitGuarded, type GuardedTx, type Owner, prepareGuard, sameBytes, sessionMatches } from "../offline/guarded-commit.ts";
-import { createHeldStore, type HeldStore, type HeldView, visibleFieldsOf } from "../offline/held-store.ts";
+import { createHeldStore, type HeldStore, type HeldView, readHeldAuthz, visibleFieldsOf } from "../offline/held-store.ts";
 import { MissingCheckError } from "../offline/operation-classes.ts";
 import { createOutbox, type Draft } from "../offline/outbox.ts";
 import { unreadableQuarantine } from "../offline/quarantine.ts";
@@ -424,9 +424,7 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
       withAuthzLock("shared", async () => {
         if (!(await sessionMatches(db, owner))) return "stale";
         const keys = await readOwner(db);
-        const row = await db.get("authz", "authz");
-        // 記録を復号できなければ、見られないとして扱う
-        const record = keys === null || row === undefined ? null : await unseal<AuthzRecord>(keys.key, row).catch(() => null);
+        const record = keys === null ? null : await readHeldAuthz(db, keys);
         const items = await heldStore.list();
         if (!(await sessionMatches(db, owner))) return "stale";
         return items.map((item) => visibleFieldsOf(item, record));
