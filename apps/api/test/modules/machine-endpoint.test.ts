@@ -304,6 +304,21 @@ describe("一時停止と置き場", () => {
   });
 });
 
+describe("ndf run の進み具合", () => {
+  it("runs のあるハートビートで 1 つの行を丸ごと上書きし、無いハートビートでは前の値を保つ", async () => {
+    const e = await newEnv();
+    const run = (issue: number) => ({ repo: "acme-app", issue, step: "build", pr: null, state: "running", reason: null, usd: 0.5, updated_at: "2026-12-11T03:00:00.000Z" });
+    const runsOf = () => e.table.row("local", { pk: `MACHINE#${MCH}`, sk: "RUNS" })?.["runs"];
+    const first = await register(e, { runs: [run(1), run(2)] });
+    expect(runsOf()).toEqual([run(1), run(2)]);
+    const second = await send(e, { token: first.token, nonce: first.nonce, body: heartbeatBody() });
+    expect(runsOf()).toEqual([run(1), run(2)]);
+    const third = await send(e, { token: String(bodyOf(second)["token"]), nonce: serverNonceOf(second), body: heartbeatBody({ runs: [run(2)] }) });
+    expect(third.statusCode).toBe(200);
+    expect(runsOf()).toEqual([run(2)]);
+  });
+});
+
 describe("mergePlaces", () => {
   const T = "2026-12-11T03:00:00.000Z";
   const entry = (id: string, state: PlaceEntry["state"], over: Partial<PlaceEntry> = {}): PlaceEntry => ({ container_id: id, container_name: `acme-${id}`, state, last_seen_at: T, ...over });

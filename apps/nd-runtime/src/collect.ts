@@ -7,7 +7,7 @@ import { collectRequest, collectResponse, type CollectRequest, type CollectRespo
 import { BATCH_BODY_LIMIT, placeContainerId } from "@nd-factory/contracts/rows/local";
 import { listQuestions, putAnswer, type QuestionAnswer } from "./questions.ts";
 import { listChangedLogs, type LogProbe } from "./pause-ranges.ts";
-import { checkTranscriptPath, isSkipped, listSessions, readStatusFile, type SessionNotice } from "./sessions.ts";
+import { checkTranscriptPath, isSkipped, listSessions, listSubagents, readStatusFile, type SessionNotice } from "./sessions.ts";
 import { isErrno } from "./state.ts";
 import { readChunk, sha256Hex, tailDigest } from "./tail.ts";
 
@@ -360,7 +360,13 @@ async function collectContainer(root: string, id: string, out: CollectBody): Pro
       out.sessions.push({ container_id: id, skipped: "rejected_path" });
       continue;
     }
-    out.sessions.push({ container_id: id, file: sessionFileOf(item), subagents: [] });
+    // relay: false のセッションは、サブエージェントの会話ログも見ない
+    const subagents = check.ok && item.noRelay !== true ? await listSubagents(check.path, roots) : [];
+    out.sessions.push({
+      container_id: id,
+      file: sessionFileOf(item),
+      subagents: subagents.map((s) => ({ path: s.check.path, agent_id: s.agentId, ...(s.toolUseId === undefined ? {} : { tool_use_id: s.toolUseId }) })),
+    });
     // relay: false のセッションの status のファイルは開かない
     if (item.noRelay === true) continue;
     const status = await readStatusFile(join(dir, "sessions", `${item.sessionId}.status.json`));

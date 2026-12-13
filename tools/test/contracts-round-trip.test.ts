@@ -139,7 +139,7 @@ const SIGNIN_TEAM_OPERATIONS: readonly string[] = [
   "invitations.delete",
 ];
 
-/** #399・#400 が api-fn へつなぐ受け口 user の 9 つの操作（手元のマシンと手元の会話）。スタックの LOCAL_USER_OPERATIONS と同じ集まり */
+/** #399・#400・#402 が api-fn へつなぐ受け口 user の 10 の操作（手元のマシンと手元の会話）。スタックの LOCAL_USER_OPERATIONS と同じ集まり */
 const LOCAL_USER_OPERATIONS: readonly string[] = [
   "machines.list",
   "machines.create",
@@ -147,6 +147,7 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "machine_downloads.list",
   "local_sessions.list",
   "local_messages.list",
+  "local_runs.list",
   "local_inputs.list",
   "local_inputs.create",
   "local_inputs.withdraw",
@@ -158,7 +159,7 @@ const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [
     endpoint: "user",
     deployed: [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS],
     until: "残りの操作の課題",
-    why: "#4 は受け口 user のうち処理を持つ 18 の操作を、#399・#400 は手元のマシンと手元の会話の 9 つの操作を api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
+    why: "#4 は受け口 user のうち処理を持つ 18 の操作を、#399・#400・#402 は手元のマシンと手元の会話の 10 の操作を api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
   },
   { kind: "endpoint", endpoint: "runner", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）" },
   { kind: "receiver", receiver: "mcp", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）。#4 が api-fn を反映し、F1〜F3 の MCP の道具を出す" },

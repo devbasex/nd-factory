@@ -25,6 +25,8 @@ import {
   purgeMarkRow,
   readMarkKey,
   readMarkRow,
+  runsKey,
+  runsRow,
   statusKey,
   statusRow,
   tailKey,
@@ -237,6 +239,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: statusKey,
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), container_id: "host", session_id: "wrapper-1", status: { schema: 1 }, received_at: AT, expire_at: 1_900_000_000 },
+  },
+  runs: {
+    schema: runsRow,
+    keyOf: runsKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), runs: [], expire_at: 1_900_000_000 },
   },
   tail: {
     schema: tailRow,

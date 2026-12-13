@@ -68,6 +68,7 @@ function sampleSnapshot(over: Partial<RuntimeSnapshot> = {}): RuntimeSnapshot {
     ],
     collector: "running",
     containers: [{ container_id: "c1-aaaaaa", container_name: "開発 1", state: "running", changed_at: "2026-12-10T01:04:00.000Z" }],
+    run_repos: [],
     log_dir: join(dir, "logs"),
     log_error: false,
     ...over,
@@ -106,6 +107,17 @@ describe("statusCommand", () => {
     const fake = fakeIo({ home: root });
     await statusCommand(dir, { json: false }, fake.io);
     expect(fake.out.join("\n")).toContain("    （ID なし）: 読めない（outside_volume）");
+  });
+
+  it("ndf run の進み具合を読むリポジトリごとに、送る件数と、送らない記録の理由を出す", async () => {
+    await registered();
+    await runAlive();
+    await writeRuntimeStatus(dir, sampleSnapshot({ run_repos: [{ path: "/work/acme-app", sending: 2, rejected: [{ file: "103.json", reason: "shape" }] }] }));
+    const fake = fakeIo({ home: root });
+    await statusCommand(dir, { json: false }, fake.io);
+    const text = fake.out.join("\n");
+    expect(text).toContain("/work/acme-app: 2 件を送る");
+    expect(text).toContain("103.json: 送らない（NDF の記録の形が、知っている形と違う）");
   });
 
   it("--json は同じ中身を JSON で出す", async () => {

@@ -75,6 +75,7 @@
 | `machine_downloads.list` | `/v1/machine_downloads/list` | F18 | ツール | — | 読む（read） |
 | `local_sessions.list` | `/v1/local_sessions/list` | F27 | ツール | — | 読む（read） |
 | `local_messages.list` | `/v1/local_messages/list` | F27 | ツール | — | 読む（read） |
+| `local_runs.list` | `/v1/local_runs/list` | F27 | ツール | — | 読む（read） |
 | `local_inputs.list` | `/v1/local_inputs/list` | F28 | ツール | — | 読む（read） |
 | `local_inputs.create` | `/v1/local_inputs/create` | F28 | 依頼と材料の読み出しだけ（`local_inputs.list`） | `human_only` | 書く |
 | `local_inputs.withdraw` | `/v1/local_inputs/withdraw` | F28 | 依頼と材料の読み出しだけ（`local_inputs.list`） | `human_only` | 書く |
@@ -125,6 +126,7 @@
 | F18（`machines.*`）と手元のマシン向けの 2 つの HTTP のルート（オーガナイザーのルートを除く） | #7 |
 | F18 の配布物と F27（`machine_downloads.list`・`local_sessions.*`・`local_messages.*`）と手元の会話を送るルート `/v1/machine/local_messages/create` | #399 |
 | F28（`local_inputs.*`）と手元の入力を受け渡す 2 つのルート（`/v1/machine/local_inputs/list`・`/v1/machine/local_input_results/create`） | #400 |
+| F27 の `ndf run` の進み具合（`local_runs.*`） | #402 |
 | F11〜F15（`approvals.*`・`questions.*`・`notices.*`・`notification_targets.*`） | #8 |
 | F16・F20（`delegations.*`・`audit_records.list`） | #11 |
 | F19（`usage.get`・`usage_records.list`・`spend_caps.update`） | #29 |

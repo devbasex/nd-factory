@@ -75,9 +75,10 @@ import {
   type LogProbe,
   type RangeKey,
 } from "./pause-ranges.ts";
+import { readNdfRuns, runsDirOf, type NdfRuns } from "./ndf-runs.ts";
 import { listQuestions, planInputs, putAnswer, questionsDir } from "./questions.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendView } from "./schedule.ts";
-import { hostProjectsRoots } from "./sessions.ts";
+import { hostProjectsRoots, subagentsDir } from "./sessions.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
 import { acquireLock, isErrno, readState, updateState, type PausedRange, type StatusRecord, type TranscriptRecord } from "./state.ts";
 import {
@@ -321,6 +322,10 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const containerStatuses = (): ChangedStatus[] =>
     (containerScan?.statuses ?? []).filter((s) => sentStatuses.find((r) => r.container_id === s.containerId && r.session_id === s.sessionId)?.sha256 !== s.sha256);
   const reportedAll = (): HostScan["reported"] => [...(scan?.reported ?? []), ...(containerScan?.reported ?? [])];
+  /** 最後に読んだ `ndf run` の進み具合と、最後に 2xx を受けたその一覧（メモリ。起動の後に 1 回は送る） */
+  let ndfRuns: NdfRuns = { runs: [], repos: [] };
+  let sentRuns: string | null = null;
+  const runsChanged = (): boolean => JSON.stringify(ndfRuns.runs) !== sentRuns;
   let dirty = true;
   let pendingStatuses: ChangedStatus[] = [];
   /** この回で送るものが残っている会話ログ（`slotOf`）。会話ログごとの回の頭の大きさを持つ */
@@ -373,11 +378,16 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let watched = "";
   const watcher: { stop: (() => void) | null } = { stop: null };
   const rewatch = (current: HostScan): void => {
-    const paths = [join(relayDir, "sessions"), questionsDir(relayDir), join(dir, PAUSED_FILE), join(dir, PAUSE_LOG_FILE)];
+    const paths = [join(relayDir, "sessions"), questionsDir(relayDir), join(dir, PAUSED_FILE), join(dir, PAUSE_LOG_FILE), ...ndfRuns.repos.map((repo) => runsDirOf(repo.path))];
     for (const notice of current.reported) {
       paths.push(join(relayDir, "sessions", `${notice.sessionId}.json`), join(relayDir, "sessions", `${notice.sessionId}.status.json`), notice.transcriptPath);
     }
-    for (const conv of draining) if (conv.path !== null) paths.push(conv.path);
+    for (const conv of [...current.convs, ...draining]) {
+      if (conv.path === null) continue;
+      paths.push(conv.path);
+      // 新しいサブエージェントの会話ログに気づくため、置き場のディレクトリも見る
+      if (conv.sub === undefined) paths.push(subagentsDir(conv.path));
+    }
     const signature = [...new Set(paths)].sort().join("\n");
     if (signature === watched) return;
     watched = signature;
@@ -408,6 +418,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     pendingStatuses = [...current.statuses, ...containerStatuses()];
     if (recordsChanged) await persist();
     for (const item of current.rejected) log("session_not_read", { session_id: item.sessionId, reason: item.reason });
+    ndfRuns = await readNdfRuns(state?.run_repos ?? [], now());
+    for (const { reason } of ndfRuns.repos.flatMap((repo) => repo.rejected)) log("ndf_run_not_read", { reason });
     rewatch(current);
     return current;
   };
@@ -454,6 +466,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const buildView = (at: number, paused: boolean): SendView => {
     const connected = socket.handle?.connected() === true;
     const unreported =
+      runsChanged() ||
       endedWithQuestions().length > 0 ||
       reportedAll().some((notice) => {
         const last = reported.get(keyOf(notice.containerId, notice.sessionId));
@@ -471,7 +484,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       hasPending: approxPending(),
       roundRemaining,
       wakePending,
-      unreportedSession: unreported,
+      unreported,
       inputsDue,
       resultsDue: inputPlan().results.length > 0,
       intervalMs: connected ? intervalMs : Math.min(intervalMs, DISCONNECTED_INTERVAL_MS),
@@ -584,6 +597,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       sessions,
       ...(places === undefined ? {} : { places }),
       ...(statuses.length > 0 ? { statuses } : {}),
+      ...(quiet || !runsChanged() ? {} : { runs: ndfRuns.runs }),
       paused,
       collector: collectorState,
       no_organizer: current.noOrganizer && (containerScan?.noOrganizer ?? true),
@@ -787,6 +801,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     }
     if (heartbeatResponse.safeParse(result.body).data?.has_inputs === true) inputsDue = true;
     markStatusesSent(pendingStatuses.slice(0, body.statuses?.length ?? 0));
+    if (body.runs !== undefined) sentRuns = JSON.stringify(body.runs);
     await persist();
     await afterOk();
     return {};
@@ -998,6 +1013,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         state: p.state,
         changed_at: new Date(placeSeen.get(p.container_id)?.changedAt ?? now()).toISOString(),
       })),
+      run_repos: ndfRuns.repos,
       log_dir: join(dir, LOG_DIR),
       log_error: logger.failed(),
       ...(stopped === undefined ? {} : { stopped }),

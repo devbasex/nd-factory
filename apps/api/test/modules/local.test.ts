@@ -1,6 +1,6 @@
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { chunkCodec, connectionCodec, localInputCodec, localSessionCodec, machineCodec, readMarkCodec, statusCodec, type ChunkRow, type LocalInputRow, type LocalSessionRow, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { chunkCodec, connectionCodec, localInputCodec, localSessionCodec, machineCodec, readMarkCodec, runsCodec, statusCodec, type ChunkRow, type LocalInputRow, type LocalSessionRow, type MachineRow } from "@nd-factory/contracts/rows/local";
 import type { Principal } from "@nd-factory/core/auth";
 import { createClock } from "@nd-factory/core/clock";
 import type { Db, KeyCondition } from "@nd-factory/core/db";
@@ -737,13 +737,29 @@ describe("localSessionsListHandler", () => {
   });
 });
 
+describe("localRunsListHandler", () => {
+  it("登録した本人と、手元のマシンを範囲に選んだ本人の委任だけに返す。ほかの人には空で返す。期限を過ぎた行は出さない", async () => {
+    const e = env();
+    const run = { repo: "acme-app", issue: 101, step: "check", pr: 110, state: "stopped" as const, reason: "2 回直しても通らない", usd: 3.15, updated_at: "2026-12-11T03:00:00.000Z" };
+    const seedRuns = (expireAt: number) => e.table.seed("local", writeRow(runsCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, machine_id: MCH, runs: [run], expire_at: expireAt }));
+    seedRuns(SEC(NOW) + 1);
+    const items = async (principal: Principal) => firstOf(await dispatch(callOf("local_runs.list", {}, principal), e.deps))["items"];
+    expect(await items(human(OWNER))).toEqual([{ machine_id: MCH, ...run }]);
+    expect(await items(human(OTHER))).toEqual([]);
+    expect(await items(delegation(OWNER, { projectIds: [PRJ], localMachines: true }))).toHaveLength(1);
+    expect(await items(delegation(OWNER, { projectIds: [PRJ] }))).toEqual([]);
+    seedRuns(SEC(NOW));
+    expect(await items(human(OWNER))).toEqual([]);
+  });
+});
+
 describe("localTargetOf", () => {
-  it("手元の会話と手元の入力の操作の対象を none にし、ほかの操作は null", () => {
+  it("手元の会話・ndf run の進み具合・手元の入力の操作の対象を none にし、ほかの操作は null", () => {
     const targets = OPERATIONS.flatMap((op) => {
       const target = localTargetOf(op);
       return target === null ? [] : [[op.name, target] as const];
     });
-    expect(targets).toEqual(["local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw"].map((name) => [name, { kind: "none" }]));
+    expect(targets).toEqual(["local_sessions.list", "local_messages.list", "local_runs.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw"].map((name) => [name, { kind: "none" }]));
   });
 });
 

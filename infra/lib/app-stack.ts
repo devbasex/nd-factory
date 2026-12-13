@@ -119,7 +119,7 @@ export const SIGNIN_TEAM_OPERATIONS: readonly string[] = [
   "invitations.delete",
 ];
 
-// 同じく api-fn へ経路をつなぐ、人が呼ぶ手元のマシンと手元の会話の 9 つの操作（#399・#400）
+// 同じく api-fn へ経路をつなぐ、人が呼ぶ手元のマシンと手元の会話の操作（#399・#400・#402）
 export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "machines.list",
   "machines.create",
@@ -127,6 +127,7 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "machine_downloads.list",
   "local_sessions.list",
   "local_messages.list",
+  "local_runs.list",
   "local_inputs.list",
   "local_inputs.create",
   "local_inputs.withdraw",
@@ -207,7 +208,7 @@ export class AppStack extends Stack {
         allowOrigins: [webOrigin],
         allowMethods: [CorsHttpMethod.POST],
         allowHeaders: ["authorization", "content-type"],
-        // 画面が API の時刻を読めるよう Date を公開する（プラットフォームの文書の HTTP API の行）。
+        // 画面が API の時刻を読めるよう Date を公開する（docs/nd-factory/detail/app-stack.md の「資源ごとの形」）。
         // Retry-After の公開は設計の変更を待つ（#196）
         exposeHeaders: ["date"],
         maxAge: Duration.hours(1),

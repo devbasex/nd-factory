@@ -59,7 +59,7 @@
 | [web-screens.md](../../nd-factory/detail/web-screens.md) | 画面 | 利用の場面（S1〜S6・S12）と機能一覧（F1〜F20）。API の操作の名前は API の文書の操作の一覧が決め、画面の文書はその名前で書く |
 | [detail/api.md](../../nd-factory/detail/api.md) | API と MCP | 機能一覧（F1〜F20）・不変条件（I2〜I5・I9・I12・I14・I15）・集約 |
 | [execution.md](../../design/execution.md) | 実行 | スプリントとレーン・実行の場所・NDF との契約・承認の依頼と問いの流れ・知らせ・使える量の判定にかかわる項目 |
-| [platform.md](../../design/platform.md) | プラットフォーム | ドメインモデル（集約・不変条件 I1〜I16）を置き場とインフラへ下ろす。「MVV と設計の節の対応」のうち 3 つの行を受ける |
+| [platform.md](../../nd-factory/detail/app-stack.md) | プラットフォーム | ドメインモデル（集約・不変条件 I1〜I16）を置き場とインフラへ下ろす。「MVV と設計の節の対応」のうち 3 つの行を受ける |
 | [decisions.md](../../nd-factory/design.md) | 外部の調査と決定の記録 | 文書をまたぐ決定と、全体の設計が引く外部の調査（STD1〜STD2） |
 | [detail/core.md](../../nd-factory/detail/core.md) | 詳細設計 | 全体の設計の項目を、モジュールと関数の粒度へ下ろす |
 | [plan.md](plan.md)（もと `issue-24-design-children.md`） | 子の切り方と順序 | 機能一覧（F1〜F23）と不変条件（I1〜I16） |
@@ -147,7 +147,7 @@ NDF との契約は、固定の点のコミットの内容を `gh api` で読ん
 | 9 | 詳細設計が置き場所・依存の向き・横断部品の仕様・異常系を持つ | [詳細設計](../../nd-factory/detail/core.md) | 詳細設計の節がそろっている |
 | 10 | 子の切り方が画面先行の順で並び、子ごとに受け持つ機能と不変条件を持つ | [開発の計画](plan.md)・[詳細設計の構成要素ごとの実装する課題](../../nd-factory/detail/core.md) | 子の課題の本文に受け持つ機能と不変条件がある |
 | 11 | 設計文書が 1 本 1,000 行以下で、用語の検査の当たりが 0 件 | `docs/design/*.md` | `wc -l docs/design/*.md` と `glossary.py check --file` |
-| 12 | 設計文書・課題・PR に実際の値が無い | `docs/design/`・課題・PR | 漏れの検査（`docs/` へも掛ける。[プラットフォームの文書の非機能](../../design/platform.md#非機能の実現方式)） |
+| 12 | 設計文書・課題・PR に実際の値が無い | `docs/design/`・課題・PR | 漏れの検査（`docs/` へも掛ける。[プラットフォームの文書の非機能](../../nd-factory/detail/app-stack.md)） |
 | 13 | 設計 PR が cross-review と設計承認ゲートを通る | 設計 PR | PR の承認 |
 | 14 | 承認後に子課題の本文が新しい分け方に合う | 子課題の本文 | 子課題の本文と [詳細設計](../../nd-factory/detail/core.md) の構成要素ごとの実装する課題が食い違わない |
 
@@ -170,7 +170,7 @@ NDF との契約は、固定の点のコミットの内容を `gh api` で読ん
 | 詳細設計の検査 | `design-survey.py check --require-detail` | 詳細設計の必須の節と、関数ごとの異常系 |
 | 要求の写し | `spec-copy.py write`（設計の間に打った） | 設計の間に #24 の本文から [requirements.md](requirements.md) を作った。設計を承認したときの写しとして残し、作り直さない。今の要求は #24 の本文が正である |
 | 参照の検査 | `npm run -s ref-check`（照合の語を見るのは CI の「参照の検査」のジョブ） | 旧い側の名前（リポジトリ・表・バケット）の照合の語が設計文書を含む作業の木に無いこと、NDF の固定の値が 1 か所であること、版の数字の比べが無いこと。照合の語の照合が走るのは、環境変数 `REF_CHECK_TERMS` が渡ったときだけである。CI は秘密 `REF_CHECK_TERMS` から渡し、変数 `REF_CHECK_REQUIRE_TERMS` が `1` のリポジトリでの main への push と同じリポジトリの枝からの PR では、語が無ければ終了コード 2 で落ちる。手元で語を渡さずに打つと照合を飛ばし（`skip:` の行）、要求 12 を確かめたことにならない。要求 12 の判定は、PR の CI の「参照の検査」のジョブが語ありで通った記録で行う |
-| 実際のインフラの値の確かめ | `grep -rnoE '\b[0-9]{12}\b\|arn:aws[a-z-]*:\|[a-z0-9.-]+\.amazonaws\.com' docs/design/ docs/design-process/issue-24/ \| grep -v 123456789012` と、目での読み | 参照の検査は、アカウント ID・ARN・資源の ID・端点・実在の profile と運用する環境の名前を探さない。これらを形で探す漏れの検査（[プラットフォームの決定 92](../../design/platform.md#決定の記録)）は子の課題で足すため、それまでは左の grep で形の当たりが作り物の値（`123456789012`・UUID の一部）だけであることを確かめ、profile と環境の名前は作り物（`acme`・`test`）だけであることを PR の差分を読んで確かめる |
+| 実際のインフラの値の確かめ | `grep -rnoE '\b[0-9]{12}\b\|arn:aws[a-z-]*:\|[a-z0-9.-]+\.amazonaws\.com' docs/design/ docs/design-process/issue-24/ \| grep -v 123456789012` と、目での読み | 参照の検査は、アカウント ID・ARN・資源の ID・端点・実在の profile と運用する環境の名前を探さない。これらを形で探す漏れの検査（[プラットフォームの決定 92](../../nd-factory/detail/leak-check.md#決めたことと理由)）は子の課題で足すため、それまでは左の grep で形の当たりが作り物の値（`123456789012`・UUID の一部）だけであることを確かめ、profile と環境の名前は作り物（`acme`・`test`）だけであることを PR の差分を読んで確かめる |
 | 設計の検査（レッドライン） | NDF の設計の検査 | 全体の設計の「人へ残す判断」のレッドラインの定義の表を、列「レッドライン」で読む |
 
 ## cross-review と設計承認ゲート

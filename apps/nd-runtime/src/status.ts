@@ -4,6 +4,7 @@ import { createClock } from "@nd-factory/core/clock";
 import { z } from "zod";
 import { readOutdated, readSendTimes } from "./client.ts";
 import type { Io } from "./io.ts";
+import type { RunRepo } from "./ndf-runs.ts";
 import { acquireLock, isErrno, lockOwnerAlive, readState, writeFileAtomic } from "./state.ts";
 
 // 手元の状態の確認（`status`）と、マシンの全体で送るのを止める操作（`pause`・`resume`）。
@@ -216,6 +217,8 @@ export type RuntimeSnapshot = {
   /** 収集コンテナの状態（`running`・`not_running`・`docker_unavailable`・`not_used`） */
   collector: string;
   containers: SnapshotContainer[];
+  /** `ndf run` の進み具合を読むリポジトリごとの、送る件数と読めない理由 */
+  run_repos: RunRepo[];
   log_dir: string;
   /** ログを書けなかった */
   log_error: boolean;
@@ -243,6 +246,8 @@ async function readRuntimeStatus(dir: string): Promise<RuntimeSnapshot | null> {
 
 const SESSION_STATE_LABEL: Record<SnapshotSession["state"], string> = { sending: "送っている", no_relay: "送らない（ND_RUNTIME_NO_RELAY）", rejected: "読めない" };
 const CONTAINER_STATE_LABEL: Record<SnapshotContainer["state"], string> = { running: "動いている", stopped: "止まっている", removed: "消えた" };
+
+const RUN_REJECT_LABEL: Record<RunRepo["rejected"][number]["reason"], string> = { missing: "記録の置き場が無い", read_error: "読めない", shape: "NDF の記録の形が、知っている形と違う" };
 
 /** 常駐サービスの確かめ方（OS ごと） */
 function serviceHint(io: Io): string {
@@ -288,6 +293,7 @@ export async function statusCommand(dir: string, opts: { json: boolean }, io: Io
     last_ok_at: live?.last_ok_at ?? null,
     sessions: live?.sessions ?? [],
     collector: { state: live?.collector ?? null, containers: live?.containers ?? [] },
+    run_repos: live?.run_repos ?? [],
     log_dir: join(dir, LOG_DIR),
     log_error: live?.log_error ?? false,
   };
@@ -328,6 +334,11 @@ export async function statusCommand(dir: string, opts: { json: boolean }, io: Io
     io.out(`収集コンテナ: ${report.collector.state ?? "（不明）"}`);
     for (const c of report.collector.containers) {
       io.out(`  ${c.container_id}${c.container_name === undefined ? "" : `（${c.container_name}）`}: ${CONTAINER_STATE_LABEL[c.state]}（最後に変わった時刻 ${c.changed_at}）`);
+    }
+    if (report.run_repos.length > 0) io.out("ndf run の進み具合:");
+    for (const repo of report.run_repos) {
+      io.out(`  ${repo.path}: ${repo.sending} 件を送る`);
+      for (const r of repo.rejected) io.out(`    ${r.file}: 送らない（${RUN_REJECT_LABEL[r.reason]}）`);
     }
   }
   io.out(`ログ: ${report.log_dir}${report.log_error ? "（ログを書けません）" : ""}`);

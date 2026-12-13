@@ -54,13 +54,13 @@ flowchart TB
 | `apps/web/` | 画面 | [土台](detail/web-foundation.md)・[ルートと操作](detail/web-routes.md)・[データ](detail/web-data.md)・[業務の画面](detail/web-screens.md)・[手元の会話](detail/local-conversation.md) |
 | `apps/nd-runtime/` | 利用者のマシンで常駐し、会話ログを送り、問いへの答えを渡す | [マシン](detail/machines.md) |
 | `infra/` | AWS のスタック・反映のパイプライン・設置のコマンド | [スタック](detail/app-stack.md)・[パイプライン](detail/pipeline.md)・[設置](detail/setup.md) |
-| `tools/`・`.github/` | 検査とモックの配信 | [漏れの検査](detail/leak-check.md)・[CI](detail/ci.md)・[モック](detail/mock-viewer.md) |
+| `tools/`・`.github/` | 検査とモックの配信 | [漏れの検査](detail/leak-check.md)・[1 回の探し](detail/leak-scan.md)・[CI](detail/ci.md)・[NDF の契約の照合](detail/ndf-contract.md)・[モック](detail/mock-viewer.md) |
 
 ### 依存の向き
 
 | 置き場 | 依存してよいもの | 理由 |
 | --- | --- | --- |
-| `packages/contracts` | `zod` だけ | どこからも読まれるので、重い依存を持ち込まない |
+| `packages/contracts` | `zod` だけ。例外は [NDF の契約の使い方](detail/ndf-contract.md#常に成り立つ条件) が使う Markdown の解析器 | どこからも読まれるので、重い依存を持ち込まない |
 | `packages/core` | contracts | 業務の処理が変わっても、横断の部品は変えない |
 | `apps/*` | contracts と core。互いは読まない | 画面・API・nd ランタイムを別々に配れるようにする |
 | `infra`・`tools` | contracts だけ。アプリのコードはパスの文字列で指す | 反映の定義が、アプリの実行時のコードを読み込まない |
@@ -116,7 +116,7 @@ Claude Code の hook が会話の始まりを知らせ、nd ランタイムが�
 | 保存先 | 何を置くか | なぜそこか |
 | --- | --- | --- |
 | DynamoDB のサービスのテーブル | 利用者・チーム・マシン・冪等・操作の記録。持ち主のモジュールごとに分ける | 使った分だけの課金で、VPC の外から届く |
-| DynamoDB の `local` | 手元の会話の本文を 30 日 | 中身が秘密を含みうるので、専用の KMS のキーと権限で分ける |
+| DynamoDB の `local` | 手元の会話の本文と、`ndf run` の進み具合を 30 日 | 中身が秘密を含みうるので、専用の KMS のキーと権限で分ける |
 | Aurora PostgreSQL（進行テーブルの DB） | ホステッドのレーンで NDF が使う進行テーブル。プロジェクトごとに別のデータベースと役割。今は器だけがあり、使う側はこれから | NDF が PostgreSQL を前提にする。使わない間は計算が止まる |
 | Secrets Manager・SSM | 秘密の値と、設置ごとの設定 | リポジトリとコードに値を置かない |
 | 端末の IndexedDB | 暗号化したログイン情報と、画面が受け取った写し | つながらなくても読めるようにする（Value 3）。平文で残さない |
@@ -143,7 +143,7 @@ Claude Code の hook が会話の始まりを知らせ、nd ランタイムが�
 | --- | --- | --- |
 | 利用者とチーム（`identity`） | 利用者・ログイン・セッションの取り消し・チーム・席・招待 | ある。委任はこれから |
 | 実行（`execution`） | 手元のマシンと登録 | マシンだけ。スプリント・レーンはこれから |
-| 手元の会話（`local`） | 会話ログとその続きの位置、画面からの答え | 読み出しと問いへの答え。会話の送信はこれから |
+| 手元の会話（`local`） | 会話ログとその続きの位置、`ndf run` の進み具合、画面からの答え | 読み出しと問いへの答え。会話の送信はこれから |
 | 操作の記録（`audit`） | だれが・いつ・どの入口から・何をしたか。追記だけ | 書く側がある。読む操作はこれから |
 | プラットフォーム（`platform`） | DB の用意・共通のカラム・配布物 | 一部 |
 | プロジェクト（`project`）・人の判断（`judgment`）・通知（`notice`）・使える量と費用（`usage`）・オーガナイザー（`organizer`） | [これから作るもの](#これから作るもの) | 画面の見本と形だけ |
@@ -273,7 +273,7 @@ Web Push は承認の画面を直に開ける。Slack をチャンネルにし�
 | スプリントとレーン・NDF との契約・承認と問い・通知 | [execution.md](../design/execution.md) |
 | 手元のマシンの守り | [machine.md](../design/machine.md) |
 | 手元のオーガナイザーへの送信 | [remote.md](../design/remote.md) |
-| インフラ・反映・費用・検査 | [platform.md](../design/platform.md) |
+| インフラ・反映・費用・検査 | [AWS のスタック](detail/app-stack.md)・[反映のパイプライン](detail/pipeline.md)・[費用](detail/cost.md)・[CI](detail/ci.md) |
 | プロジェクト・割り当ての移し・チームの設定 | [detail/users-and-teams.md](detail/users-and-teams.md#これから作るもの) |
 | 進行テーブルの DB・状態用の S3 バケット・GitHub の token の失効 | [detail/database.md](detail/database.md#これから作るもの) |
 
@@ -309,7 +309,7 @@ Web Push は承認の画面を直に開ける。Slack をチャンネルにし�
 | F24 | オーガナイザーを立てる・一覧を読む・終える・再開する | A1・A2・A4 | S2・S16 | これから |
 | F25 | オーガナイザーの会話を読み、送り、取り下げる | A1・A2・A4 | S2・S6・S15 | これから |
 | F26 | 手元のマシンを自分に登録する・一覧を読む・解除する | 本人 | S2 | できる |
-| F27 | 手元の Claude Code の会話を読む | 持ち主本人と、範囲を選んだ委任 | S2 | 本人はできる |
+| F27 | 手元の Claude Code の会話と、`ndf run` の進み具合を読む | 持ち主本人と、範囲を選んだ委任 | S2 | 本人はできる |
 | F28 | 手元の Claude Code の問いに答える | 持ち主本人 | S4 | できる |
 | F29 | 手元のオーガナイザーへ送る・取り下げる | 持ち主本人 | S15 | これから |
 
@@ -347,7 +347,7 @@ AI が決めずに人が承認する設計の判断である。どれも案が�
 | プロジェクトの割り当て | 見られるチームが決まる（P2） | 同時に 1 チーム。移すときは両方の持ち主が確定する。チームの外へ見せる操作は作らない | [割り当てを変える流れ](#割り当てを変える流れ) |
 | 認可と委任 | だれが何をできるかが決まる（C2・P2） | 判定は 1 か所。委任は範囲（プロジェクトと `read`・`run`・`manage`）と期限（1 時間〜30 日、既定 7 日）を持つ | [API の委任](detail/api.md#委任) |
 | 起票の依頼 | 他者が読む内容を外へ出す（C5） | 承認の画面に並べ、承認したものだけを、1 リポジトリに絞った token で起こす。1 スプリントで 10 件まで | [起票の依頼](../design/execution.md#起票の依頼) |
-| 秘密の置き方 | 漏れると取り消せない（C1） | 用途ごとに分け、関数ごとに使うものだけを読ませる。GitHub の token は 1 リポジトリ・1 時間に絞る | [プラットフォームの決定](../design/platform.md#決定の記録) |
+| 秘密の置き方 | 漏れると取り消せない（C1） | 用途ごとに分け、関数ごとに使うものだけを読ませる。GitHub の token は 1 リポジトリ・1 時間に絞る | [秘密を読める関数](detail/app-stack.md#秘密を読める関数) |
 
 C1〜C8 は NDF の共通原則、P1（決まった経路の外で AWS を変えない）と P2（プロジェクトを見られる範囲）は MVV の項目である。委任が確定できる範囲は [要求定義書](requirements.md#委任が確定できる範囲) にある。
 
@@ -379,7 +379,14 @@ C1〜C8 は NDF の共通原則、P1（決まった経路の外で AWS を変え
 | 20〜39・120〜139 | 画面の詳細設計書の本文。[ルートと手数](detail/web-routes.md)（20〜22・24・38）・[承認の確認](detail/web-screens.md#承認の流れ)（23）・[部品と幅・国際化・見本](detail/web-foundation.md)（25〜27・34〜37・39）・[オフライン](detail/web-data.md)（28〜30・32・33）・[ログイン情報の保存](detail/signin.md#ログイン情報の保存)（31）・[メンバーの見え方](detail/users-and-teams.md#画面の決まり)（120） |
 | 40〜59・156・157 | [detail/api.md](detail/api.md#決めたことと理由) |
 | 60〜79・100〜119 | [execution.md](../design/execution.md#決定の記録) |
-| 80〜99・140〜149・158・159 | [platform.md](../design/platform.md#決定の記録) |
+| 80・85〜90・93・141 | [AWS のスタック](detail/app-stack.md) |
+| 81〜84・95〜98 | [データベース](detail/database.md) |
+| 91 | [横断の部品](detail/core.md) |
+| 92 | [漏れの検査](detail/leak-check.md) |
+| 94・140 | [画面の土台](detail/web-foundation.md)。書き方の決まりは [CI と手元の検査](detail/ci.md#言語と書き方の決まり) |
+| 99・143〜148 | [サインインとログイン](detail/signin.md) |
+| 149 | [費用](detail/cost.md) |
+| 142・158 | [反映のパイプライン](detail/pipeline.md) |
 | 150〜155 | [organizer.md](../design/organizer.md#決定の記録) |
 | 160〜179 | [machine.md](../design/machine.md#決定の記録) |
 | 200〜239 | [remote.md](../design/remote.md#決定の記録) |
@@ -394,4 +401,4 @@ C1〜C8 は NDF の共通原則、P1（決まった経路の外で AWS を変え
 | Aurora の一時停止 | レーンが動かない間に止まり、再開の待ちがレーンの起動に収まること |
 | 複数の課題を 1 回で受ける NDF の起動 | NDF に求めている。足されたら、起動の組み立てだけを差し替える |
 | 画面での人の確認 | 段階 `human` の確定に、操作ごとの再認証を求めるか。持ち主が決める |
-| 1 か月の費用 | 見込みは [費用](../design/platform.md#費用) にある。請求で確かめる。レーンの推論の費用は入っていない |
+| 1 か月の費用 | 見込みは [費用](detail/cost.md#見込み) にある。請求で確かめる。レーンの推論の費用は入っていない |

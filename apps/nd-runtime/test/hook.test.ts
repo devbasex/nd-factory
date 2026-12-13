@@ -108,7 +108,7 @@ describe("hook: Claude Code の問い", () => {
     const [question] = await listQuestions(relay());
     if (question?.open !== true) throw new Error("問いが開かない");
     return question.question_id;
-  });
+  }, { timeout: 4_000 });
 
   it("問いが開いている間は印を置いて待ち、画面の答えを置くと、問いの文ごとの答えを標準出力に返して終わる。答えが通ると結果が残り、片付けると何も残らない", async () => {
     const waiting = run("hook", { stdin: ask() });

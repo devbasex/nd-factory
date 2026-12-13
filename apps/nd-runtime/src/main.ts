@@ -29,7 +29,9 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   status [--json]                            登録・常駐・一時停止・セッション・収集コンテナの状態を出す
   pause                                      マシンの全体で会話を送るのを止める（ハートビートだけを送る）
   resume                                     送るのを再開する（止めていた間の会話は送らない）
-  install [--yes] [--config-dir <パス>]...   常駐サービスとして入れる（--config-dir は読む設定のディレクトリを足す）
+  install [--yes] [--config-dir <パス>]... [--run-repo <パス>]...
+                                             常駐サービスとして入れる（--config-dir は読む設定のディレクトリを、
+                                             --run-repo は ndf run の進み具合を送るリポジトリを足す）
   uninstall [--yes] [--purge]                常駐サービスを外す（--purge は状態ディレクトリも消す）
   hook-install                               Claude Code の hook を入れる（これから始める会話を画面へ送り、問いに画面から答える）
   hook-uninstall                             Claude Code の hook を外す
@@ -83,9 +85,9 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
         return await collectCommand(root, io.stdin, deps.stdout ?? process.stdout);
       }
       case "install": {
-        const args = parseOrNull(rest, { yes: { type: "boolean" }, "config-dir": { type: "string", multiple: true } }, io);
+        const args = parseOrNull(rest, { yes: { type: "boolean" }, "config-dir": { type: "string", multiple: true }, "run-repo": { type: "string", multiple: true } }, io);
         if (args === null) return EXIT_USAGE;
-        return await installCommand({ yes: args.yes === true, configDirs: args["config-dir"] ?? [] }, io);
+        return await installCommand({ yes: args.yes === true, configDirs: args["config-dir"] ?? [], runRepos: args["run-repo"] ?? [] }, io);
       }
       case "uninstall": {
         const args = parseOrNull(rest, { yes: { type: "boolean" }, purge: { type: "boolean" } }, io);

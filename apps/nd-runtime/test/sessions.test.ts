@@ -2,9 +2,9 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { checkTranscriptPath, hostProjectsRoot, isSkipped, listSessions, readStatusFile } from "../src/sessions.ts";
+import { checkTranscriptPath, hostProjectsRoot, isSkipped, listSessions, listSubagents, readStatusFile } from "../src/sessions.ts";
 import { sha256Hex } from "../src/tail.ts";
-import { jsonlLine, makeAccount, makeHome, replaceFile, sampleStatus, writeSessionFile, writeStatusFile, type FakeHome } from "./fixtures/sessions.ts";
+import { addSubagent, jsonlLine, makeAccount, makeHome, replaceFile, sampleStatus, writeSessionFile, writeStatusFile, type FakeHome } from "./fixtures/sessions.ts";
 
 let root: string;
 let fake: FakeHome;
@@ -204,5 +204,44 @@ describe("checkTranscriptPath", () => {
 
   it("まだ無いファイルは missing", async () => {
     expect(await checkTranscriptPath(transcript("later"), [fake.projects])).toEqual({ ok: false, reason: "missing" });
+  });
+});
+
+describe("listSubagents", () => {
+  it("本体の会話ログの隣の agent-<ID>.jsonl を、.meta.json の呼び出しの ID を付けて返す。置き場が無ければ空", async () => {
+    await writeFile(transcript(), "");
+    expect(await listSubagents(transcript(), [fake.projects])).toEqual([]);
+    const a = await addSubagent(transcript(), "a1", jsonlLine(1), "toolu_01");
+    const b = await addSubagent(transcript(), "b2", jsonlLine(2));
+    const logs = await listSubagents(transcript(), [fake.projects]);
+    expect(logs.map((l) => [l.agentId, l.toolUseId, l.check.path])).toEqual([
+      ["a1", "toolu_01", a],
+      ["b2", undefined, b],
+    ]);
+  });
+
+  it("リンク・置き場の外を指すディレクトリのリンク・.jsonl でないファイル・ID の形の違う名前を返さない", async () => {
+    const outside = join(root, "outside.jsonl");
+    await writeFile(outside, jsonlLine(1));
+    const ok = await addSubagent(transcript(), "ok", jsonlLine(1));
+    const dir = join(ok, "..");
+    await symlink(outside, join(dir, "agent-ln.jsonl"));
+    await writeFile(join(dir, "agent-x.txt"), "");
+    await writeFile(join(dir, "agent-a#b.jsonl"), "");
+    await writeFile(join(dir, "other.jsonl"), "");
+    await mkdir(join(dir, "agent-dir.jsonl"));
+    const reasons: string[] = [];
+    const logs = await listSubagents(transcript(), [fake.projects], (reason) => reasons.push(reason));
+    expect(logs.map((l) => l.agentId)).toEqual(["ok"]);
+    expect(reasons.sort()).toEqual(["not_jsonl", "symlink"]);
+
+    // subagents/ がリンクなら、置き場の外を指すものも、置き場の中の別の会話を指すものも返さない
+    await mkdir(join(root, "elsewhere"));
+    await writeFile(join(root, "elsewhere", "agent-z.jsonl"), "");
+    for (const [name, target] of [["s2", join(root, "elsewhere")], ["s3", dir]] as const) {
+      await mkdir(transcript(name).slice(0, -".jsonl".length));
+      await symlink(target, join(transcript(name).slice(0, -".jsonl".length), "subagents"));
+      expect(await listSubagents(transcript(name), [fake.projects])).toEqual([]);
+    }
   });
 });

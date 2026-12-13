@@ -66,6 +66,7 @@
   "machine_downloads.list": "machine_downloads.list.json",
   "local_sessions.list": "local_sessions.list.json",
   "local_messages.list": "local_messages.list.json",
+  "local_runs.list": "local_runs.list.json",
   "local_inputs.list": "local_inputs.list.json",
   "local_inputs.create": "local_inputs.create.json",
   "local_inputs.withdraw": "local_inputs.withdraw.json",

@@ -13,6 +13,8 @@ const transcriptRecordSchema = z.looseObject({
   path: z.string(),
   /** ラッパーの ID */
   session_id: z.string(),
+  /** サブエージェントの会話ログだけが持つ、エージェントの ID */
+  agent_id: z.string().optional(),
   /** 会話ログの ID（実パスの SHA-256 の先頭 16 字と世代。`continuesFrom` で引き継いだときは前の値） */
   file_id: z.string(),
   generation: z.number().int().min(0),
@@ -51,6 +53,8 @@ const runtimeStateSchema = z.looseObject({
   paused_ranges: z.array(pausedRangeSchema).optional(),
   /** `install --config-dir` が足した設定のディレクトリの実パス */
   extra_config_dirs: z.array(z.string()).default([]),
+  /** `install --run-repo` が足した、`ndf run` の進み具合を読むリポジトリの実パス */
+  run_repos: z.array(z.string()).optional(),
   /** 接続先（API の origin。`register --api` の値） */
   api: z.string().optional(),
   machine_id: z.string().optional(),

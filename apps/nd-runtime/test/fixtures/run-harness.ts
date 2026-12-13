@@ -43,6 +43,8 @@ export type Harness = {
   runFor(ms: number): Promise<void>;
   /** 要求が落ち着く（`run` が待ちに入る）まで、本物の時間で待つ */
   settle(): Promise<void>;
+  /** これから `run` を起こす通知（`wake`）を送る印。届いた `run` が次の待ちに入るまで、時計を進めない。待ちに入っている間に、送る直前で呼ぶ */
+  expectWake(): void;
   cleanup(): Promise<void>;
 };
 
@@ -71,6 +73,22 @@ export async function createHarness(opts: { server?: MachineServerOptions; state
   let abort: AbortController | null = null;
   let running: Promise<number> | null = null;
 
+  // `run` が待ちの外で動いている間は真。通知で切り上げた待ちは時計に残るので、待ちの数だけでは `run` が待っているかが分からない。
+  // 時計を読んだら動いている、待ちを登録したら待っている、最後に登録した待ちが解けたらまた動いている、とみなす
+  let busy = false;
+  let lastSleep = 0;
+  const nowMs = (): number => {
+    busy = true;
+    return clock.now();
+  };
+  const sleep = async (ms: number): Promise<void> => {
+    lastSleep += 1;
+    const id = lastSleep;
+    busy = false;
+    await clock.sleep(ms);
+    if (id === lastSleep) busy = true;
+  };
+
   const noteTimes = (): void => {
     while (times.length < server.paths.length) times.push(clock.now());
   };
@@ -83,7 +101,7 @@ export async function createHarness(opts: { server?: MachineServerOptions; state
       await new Promise((resolve) => setTimeout(resolve, 5));
       noteTimes();
       const current = clock.registered();
-      stableFor = current === last && clock.sleeping() > 0 ? stableFor + 1 : 0;
+      stableFor = !busy && current === last && clock.sleeping() > 0 ? stableFor + 1 : 0;
       last = current;
       if (Date.now() > deadline) return;
     }
@@ -100,14 +118,17 @@ export async function createHarness(opts: { server?: MachineServerOptions; state
     times,
     start: (deps = {}) => {
       abort = new AbortController();
+      busy = true;
       running = runCommand(dir, io.io, {
         version: "0.1.0",
         signal: abort.signal,
-        nowMs: clock.now,
-        sleep: clock.sleep,
+        nowMs,
+        sleep,
         collector: createCollectorContext(noCollectorDocker, {}, join(dir, "nd-runtime.mjs")),
         logger: testLogger(io),
         ...deps,
+      }).finally(() => {
+        busy = false;
       });
     },
     stop: async () => {
@@ -126,6 +147,9 @@ export async function createHarness(opts: { server?: MachineServerOptions; state
       return code;
     },
     settle,
+    expectWake: () => {
+      busy = true;
+    },
     runUntil: async (condition, maxSteps = 3_000) => {
       for (let step = 0; step < maxSteps; step += 1) {
         await settle();

@@ -1,5 +1,5 @@
 /**
- * フックの設定のスクリプト（#474。仕様は docs/specifications/leak-check.md の「フックの設定」）。
+ * フックの設定のスクリプト（#474。設計は docs/nd-factory/detail/leak-check.md の「フックの設定」）。
  *
  *     node tools/checks/src/hooks-path.ts
  *

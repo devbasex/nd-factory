@@ -16,6 +16,8 @@ import {
   placeState,
   questionAnswers,
   questionId,
+  runEntry,
+  RUNS_MAX,
   wrapperId,
 } from "../rows/local.ts";
 import { sha256Hex } from "../rows/common.ts";
@@ -225,13 +227,15 @@ export const heartbeatPlace = z.strictObject({
 
 export type HeartbeatPlace = z.infer<typeof heartbeatPlace>;
 
-// 一時停止（paused）の間は sessions と statuses を空にし、places を載せない（決定 26）。
+// 一時停止（paused）の間は sessions と statuses を空にし、places と runs を載せない（決定 26）。
 // ホストと全コンテナで sessions は最大 50、places は PLACES_MAX（32）個まで
 export const heartbeatRequest = z
   .object({
     sessions: z.array(heartbeatSession).max(50),
     places: z.array(heartbeatPlace).max(PLACES_MAX).optional(),
     statuses: statusList.optional(),
+    // ndf run の進み具合の最新の一覧。前に送ったものから変わったときだけ載せる
+    runs: z.array(runEntry).max(RUNS_MAX).optional(),
     paused: z.boolean(),
     collector: collectorState,
     no_organizer: z.boolean(),
@@ -241,8 +245,8 @@ export const heartbeatRequest = z
     registration_jwk: z.record(z.string(), z.unknown()).optional(),
   })
   .superRefine((v, ctx) => {
-    if (v.paused && (v.sessions.length > 0 || (v.statuses?.length ?? 0) > 0 || v.places !== undefined)) {
-      ctx.addIssue({ code: "custom", path: ["paused"], message: "一時停止の間は sessions と statuses を空にし、places を載せない" });
+    if (v.paused && (v.sessions.length > 0 || (v.statuses?.length ?? 0) > 0 || v.places !== undefined || v.runs !== undefined)) {
+      ctx.addIssue({ code: "custom", path: ["paused"], message: "一時停止の間は sessions と statuses を空にし、places と runs を載せない" });
     }
     checkStatuses(v.statuses ?? [], ctx);
   });

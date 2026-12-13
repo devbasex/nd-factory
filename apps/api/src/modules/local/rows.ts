@@ -1,7 +1,7 @@
 import { readRow } from "@nd-factory/contracts/row-codec";
 import { TAIL_BYTES, type ChunkItem, type HeartbeatSession, type StatusItem } from "@nd-factory/contracts/machine-endpoint";
 import { parseLocalSessionStatus } from "@nd-factory/contracts/local-session-status";
-import { chunkCodec, LOCAL_STATUS_ROWS_MAX, localSessionCodec, readMarkCodec, statusCodec, tailCodec, type LocalSessionRow, type StatusRow, type TailRow } from "@nd-factory/contracts/rows/local";
+import { chunkCodec, LOCAL_STATUS_ROWS_MAX, localSessionCodec, readMarkCodec, runsCodec, runsKey, statusCodec, tailCodec, type LocalSessionRow, type RunEntry, type StatusRow, type TailRow } from "@nd-factory/contracts/rows/local";
 import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
@@ -194,6 +194,20 @@ export function buildStatusWrites(machineId: Id<"mch">, statuses: readonly Statu
     writes.push({ ...created, condition: ANY });
   }
   return { writes, statusKeys: keys };
+}
+
+// ndf run の進み具合の行を、送られた一覧で丸ごと上書きする書き込み。自分では書かない
+export function buildRunsWrite(machineId: Id<"mch">, runs: readonly RunEntry[], nowMs: number): TransactItem {
+  const item = rowToCreate(runsCodec, { version: 1, machine_id: machineId, runs: [...runs], expire_at: Math.floor(nowMs / 1000) + RETENTION_SECONDS });
+  return { ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY };
+}
+
+// マシンの ndf run の進み具合。行が無い・読めない・TTL を過ぎていれば空
+export async function readRuns(db: Db, machineId: Id<"mch">, nowMs: number): Promise<readonly RunEntry[]> {
+  const raw = await db.get("local", runsKey({ machine_id: machineId }), true);
+  if (raw === null) return [];
+  const read = readRow(runsCodec, raw);
+  return read.ok && !isExpired(read.row.expire_at, nowMs) ? read.row.runs : [];
 }
 
 // ---- チャンクの受け取りが書く行（手元の会話の行・チャンクの行・末尾の行） ----

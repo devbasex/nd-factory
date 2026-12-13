@@ -68,13 +68,14 @@ const sessionRow = (over: Row = {}): Row => ({
 const inContainer = (id: string, name: string, over: Row = {}): Row =>
   sessionRow({ container_id: id, place: { kind: "container", name }, place_state: "running", ...over });
 
-function clientOf(machines: Row[], sessions: Row[]) {
+function clientOf(machines: Row[], sessions: Row[], runs: Row[] = []) {
   const calls: string[] = [];
   const client = {
     call: async (name: string) => {
       calls.push(name);
       if (name === "machines.list") return reply(list(machines));
       if (name === "local_sessions.list") return reply(list(sessions));
+      if (name === "local_runs.list") return reply(list(runs));
       return reply(list([]));
     },
   };
@@ -137,6 +138,24 @@ describe("R2 の手元のマシン", () => {
     expect(lane.textContent).toContain("レーン");
     expect(section(host)!.textContent).toContain("コンテナの区別は表示のためのものです");
     expect(section(host)!.textContent).toContain("送らない設定（`ND_RUNTIME_NO_RELAY`）で起動した会話と、一時停止中に始まった会話はここに出ません");
+  });
+
+  it("ndf run で流している Issue ごとに、工程・PR・状態・費用を出し、止まったものは工程と理由を出す。操作する手段は無い", async () => {
+    const run = (issue: number, over: Row): Row => ({ machine_id: MACHINE, repo: "acme-app", issue, step: "build", pr: null, state: "running", reason: null, usd: 0, updated_at: "2026-01-02T23:58:00.000Z", ...over });
+    const { client } = clientOf(
+      [machineRow(), machineRow({ machine_id: "mch_other", name: "other-pc" })],
+      [],
+      [run(101, {}), run(102, { state: "stopped", step: "check", pr: 110, reason: "2 回直しても通らない", usd: 3.15 }), run(103, { state: "done", step: "close", pr: 111, usd: 4.96 })],
+    );
+    const { host } = render(<LocalMachinesSection client={client as unknown as RouteClient<"R2">} io={io()} />);
+    const machine = () => host.querySelector(`[data-machine="${MACHINE}"]`)!;
+    await until(() => expect(machine().querySelectorAll("[data-run]")).toHaveLength(3));
+    const text = (issue: number) => machine().querySelector(`[data-run="${issue}"]`)!.textContent!;
+    for (const part of ["acme-app #101", "進行中", "工程: build", "PR はまだ無い"]) expect(text(101)).toContain(part);
+    for (const part of ["止まった工程: check", "理由: 2 回直しても通らない", "PR #110", "3.15"]) expect(text(102)).toContain(part);
+    for (const part of ["終わった", "工程: close", "PR #111", "4.96"]) expect(text(103)).toContain(part);
+    expect(host.querySelector('[data-machine="mch_other"] [data-run]')).toBeNull();
+    expect(machine().querySelectorAll('[data-part="local-runs"] :is(button, a, input, form)')).toHaveLength(0);
   });
 
   it("自分のマシンが無ければ、セクションを出さない", async () => {

@@ -403,6 +403,12 @@
   },
   {
     "method": "POST",
+    "path": "/v1/local_runs/list",
+    "operation": "local_runs.list",
+    "endpoint": "user"
+  },
+  {
+    "method": "POST",
     "path": "/v1/local_inputs/list",
     "operation": "local_inputs.list",
     "endpoint": "user"

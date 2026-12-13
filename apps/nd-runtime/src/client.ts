@@ -62,7 +62,7 @@ export function normalizeInterval(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value >= MIN_INTERVAL_SECONDS ? value : MIN_INTERVAL_SECONDS;
 }
 
-// 時計・乱数は横断の部品から取る（プラットフォームの決定 91）
+// 時計・乱数は横断の部品から取る（決定 91）
 const systemClock = createClock();
 
 export async function sendSigned(route: MachineRoute, body: unknown, ctx: ClientContext): Promise<SendResult> {

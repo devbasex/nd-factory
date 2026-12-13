@@ -380,7 +380,7 @@ package-lock.json
 
 | 新設する関数 | 確かめた既存の部品 | 確かめた手段 | 結果 |
 | --- | --- | --- | --- |
-| `createDataApiExecutor` の再試行 | `p-retry`（設計文書の LIB8）・横断の部品の `withRetry`（[全体の設計の決定 91](../../design/platform.md#決定の記録)・[詳細設計の横断の部品](../../nd-factory/detail/core.md)） | 設計文書の決定 14・`ls packages/` | `p-retry` を使う。`packages/core` は #2 が作り、まだ無い（`ls packages/` は `contracts` だけ）。そろえ方は #56 |
+| `createDataApiExecutor` の再試行 | `p-retry`（設計文書の LIB8）・横断の部品の `withRetry`（[全体の設計の決定 91](../../nd-factory/detail/core.md#決めたことと理由)・[詳細設計の横断の部品](../../nd-factory/detail/core.md)） | 設計文書の決定 14・`ls packages/` | `p-retry` を使う。`packages/core` は #2 が作り、まだ無い（`ls packages/` は `contracts` だけ）。そろえ方は #56 |
 | `createDbPrepHandler` のログ | `pino`（設計文書の LIB10）・横断の部品の `createLogger` | 設計文書の決定 14 | `pino` を使い、出す項目を決まった形で組み、`redact` を 2 つ目の守りにする（上の「ログと記録の出力」）。そろえ方は #56 |
 | 識別子の組み立て | `pg` の `escapeIdentifier` | LIB3 | 使う |
 

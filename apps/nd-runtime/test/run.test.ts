@@ -9,7 +9,7 @@ import { tailDigest } from "../src/tail.ts";
 import { createHarness, readRunState, type Harness } from "./fixtures/run-harness.ts";
 import { readSendTimes } from "../src/client.ts";
 import { startSocketServer, type FakeSocketServer } from "./fixtures/websocket.ts";
-import { jsonlLine, makeAccount, replaceFile, sampleStatus, writeSessionFile, writeStatusFile } from "./fixtures/sessions.ts";
+import { addSubagent, jsonlLine, makeAccount, replaceFile, sampleStatus, writeSessionFile, writeStatusFile } from "./fixtures/sessions.ts";
 import { createCollectorContext } from "../src/collect.ts";
 import { addContainerSession, collectExecs, fakeDocker, makeContainer, type FakeDocker } from "./fixtures/collector.ts";
 import { PAUSE_LOG_FILE, pauseCommand, readPauseLog, resumeCommand, RUNTIME_STATUS_FILE, statusCommand } from "../src/status.ts";
@@ -475,6 +475,113 @@ describe("runCommand: 終わった会話・切り替えた会話ログの残り"
   });
 });
 
+describe("runCommand: サブエージェントの会話", () => {
+  const subKey = (container: string, session: string, agent: string): string => `${container}/${session}/${agent}`;
+  const subChunks = (harness: Harness) => harness.server.chunkRequests.flatMap((r) => r.chunks).filter((c) => c.agent_id !== undefined);
+
+  it("サブエージェントの会話ログを、同じバイト列で、本体の会話ログの ID と呼び出しの ID を付けて送り、あとから現れた分と増えた分も送る", async () => {
+    h = await createHarness();
+    const body = await addSession(h, "w-a", { content: jsonlLine(1) });
+    const first = await addSubagent(body, "a1", jsonlLine(2, 30), "toolu_01");
+    h.start();
+    await h.runUntil(() => h!.server.streams.size === 2);
+    const parent = h.server.chunkRequests.flatMap((r) => r.chunks).find((c) => c.agent_id === undefined)!;
+    expect(subChunks(h)[0]).toMatchObject({ container_id: "host", session_id: "w-a", agent_id: "a1", parent_file_id: parent.file_id, tool_use_id: "toolu_01", offset: 0 });
+    expect(parent.parent_file_id).toBeUndefined();
+
+    await appendFile(first, jsonlLine(3));
+    await addSubagent(body, "b2", jsonlLine(4));
+    await h.runUntil(() => h!.server.streams.size === 3 && h!.server.streams.get(subKey("host", "w-a", "a1"))!.length > Buffer.byteLength(jsonlLine(2, 30)));
+    expect(h.server.streams.get(subKey("host", "w-a", "a1"))!.toString("utf8")).toBe(jsonlLine(2, 30) + jsonlLine(3));
+    expect(h.server.streams.get(subKey("host", "w-a", "b2"))!.toString("utf8")).toBe(jsonlLine(4));
+    expect(h.server.streams.get(key("host", "w-a"))!.toString("utf8")).toBe(jsonlLine(1));
+    expect(h.server.heartbeats.at(-1)!.sessions).toHaveLength(1);
+    expect(h.server.invalid).toBe(0);
+  });
+
+  it("本体の会話ログが消えても、本体の欠落範囲のマーカーにサブエージェントの記録を使わない", async () => {
+    h = await createHarness();
+    const body = await addSession(h, "w-a", { content: jsonlLine(1) });
+    await addSubagent(body, "a1", jsonlLine(2, 30));
+    h.start();
+    await h.runUntil(() => h!.server.streams.size === 2);
+    const bodyFile = h.server.chunkRequests.flatMap((r) => r.chunks).find((c) => c.agent_id === undefined)!.file_id;
+    await rm(body);
+    const gaps = () => h!.server.chunkRequests.flatMap((r) => r.chunks).filter((c) => "gap" in c);
+    await h.runUntil(() => gaps().length >= 1);
+    expect(gaps().map((c) => [c.file_id, c.agent_id])).toEqual([[bodyFile, undefined]]);
+  });
+
+  it("開発コンテナのサブエージェントの会話ログも、同じバイト列で、本体と結び付けて送る", async () => {
+    h = await createHarness();
+    const root = join(h.root, "nd-relay");
+    const c1 = await makeContainer(root, "c1", { dockerId: "d1" });
+    const body = await addContainerSession(c1, "w-c1", { content: jsonlLine(1) });
+    const path = await addSubagent(body, "a1", jsonlLine(2), "toolu_01");
+    const quiet = await addContainerSession(c1, "w-quiet", { content: jsonlLine(8), relay: false });
+    await addSubagent(quiet, "q1", jsonlLine(9));
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// 配布物の見本\n");
+    h.start({ collector: createCollectorContext(fakeDocker(root, { ps: ["d1 running"] }).run, {}, join(h.dir, "nd-runtime.mjs")) });
+    await h.runUntil(() => h!.server.streams.has(subKey("c1", "w-c1", "a1")) && h!.server.streams.has(key("c1", "w-c1")));
+    await appendFile(path, jsonlLine(3));
+    await h.runUntil(() => h!.server.streams.get(subKey("c1", "w-c1", "a1"))!.toString("utf8") === jsonlLine(2) + jsonlLine(3));
+    const parent = h.server.chunkRequests.flatMap((r) => r.chunks).find((c) => c.agent_id === undefined)!;
+    expect(subChunks(h)[0]).toMatchObject({ agent_id: "a1", parent_file_id: parent.file_id, tool_use_id: "toolu_01" });
+    expect([...h.server.streams.keys()].sort()).toEqual([key("c1", "w-c1"), subKey("c1", "w-c1", "a1")]);
+    expect(h.server.invalid).toBe(0);
+  });
+
+  it("本体が relay: false なら送らない。途中から --no-relay で再開した本体のサブエージェントの残りも送らない", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const quiet = await addSession(h, "w-q", { content: jsonlLine(1), relay: false });
+    await addSubagent(quiet, "q1", jsonlLine(2));
+    const body = await addSession(h, "w-a", { content: jsonlLine(1) });
+    const path = await addSubagent(body, "a1", jsonlLine(2));
+    const a1 = await makeAccount(h.fake, "a1", true);
+    h.start();
+    await h.runUntil(() => h!.server.streams.size === 2);
+    await appendFile(path, jsonlLine(3));
+    await rm(join(h.fake.relay, "sessions", "w-a.json"));
+    // 同じ会話ログを、リンクを通した別表記のパスで再開する
+    await writeSessionFile(h.fake.relay, { id: "w-b", transcriptPath: join(a1, "projects", "-work-app", "w-a.jsonl"), configDir: a1, relay: false });
+    await h.runFor(180_000);
+    expect([...h.server.streams.keys()].sort()).toEqual([key("host", "w-a"), subKey("host", "w-a", "a1")]);
+    expect(h.server.streams.get(subKey("host", "w-a", "a1"))!.toString("utf8")).toBe(jsonlLine(2));
+  });
+
+  it("一時停止の間は送らず、再開すると止めている間に書かれた範囲を paused のマーカーにする", async () => {
+    h = await createHarness();
+    const body = await addSession(h, "w-a", { content: jsonlLine(1) });
+    const path = await addSubagent(body, "a1", jsonlLine(2));
+    h.start();
+    await h.runUntil(() => h!.server.streams.size === 2);
+    await pauseCommand(h.dir, h.io.io, { nowMs: h.clock.now });
+    await appendFile(path, jsonlLine(3));
+    await addSubagent(body, "b2", jsonlLine(4));
+    const before = chunkCount(h);
+    await h.runFor(120_000);
+    expect(chunkCount(h)).toBe(before);
+    await resumeCommand(h.dir, h.io.io, { nowMs: h.clock.now });
+    const gaps = () => subChunks(h!).filter((c) => "gap" in c);
+    await h.runUntil(() => gaps().length === 2);
+    expect(gaps().map((c) => [c.agent_id, c.offset, c.length, "gap_reason" in c && c.gap_reason]).sort()).toEqual([
+      ["a1", Buffer.byteLength(jsonlLine(2)), Buffer.byteLength(jsonlLine(3)), "paused"],
+      ["b2", 0, Buffer.byteLength(jsonlLine(4)), "paused"],
+    ]);
+    await appendFile(path, jsonlLine(5));
+    await h.runUntil(() => h!.server.streams.get(subKey("host", "w-a", "a1"))!.toString("utf8") === jsonlLine(2) + jsonlLine(5));
+
+    // 会話のディレクトリごと無くなったら、送らない範囲を消す
+    await h.stop();
+    await rm(join(h.fake.relay, "sessions", "w-a.json"));
+    await rm(body);
+    await rm(body.slice(0, -".jsonl".length), { recursive: true });
+    h.start();
+    await h.runFor(20_000);
+    expect((await readRunState(h.dir)).paused_ranges).toEqual([]);
+  });
+});
+
 describe("runCommand: status", () => {
   it("status のファイルを書き換えると、次の回の要求の statuses にその値がそのまま載り、変えなければ載らない", async () => {
     h = await createHarness();
@@ -710,6 +817,7 @@ describe("runCommand: WebSocket と wake", () => {
     await h.runUntil(() => chunkCount(h!) >= 1 && ws!.open() === 1);
     await appendFile(path, jsonlLine(2));
     const at = h.clock.now();
+    h.expectWake();
     await ws.sendAndWait({ type: "wake" });
     await h.runUntil(() => chunkCount(h!) >= 2);
     expect(h.clock.now() - at).toBeLessThan(5_000);
@@ -726,6 +834,7 @@ describe("runCommand: WebSocket と wake", () => {
     await h.runUntil(() => heartbeatCount(h!) >= 1 && ws!.open() === 1);
     await h.runFor(10_000);
     const beats = heartbeatCount(h);
+    h.expectWake();
     await ws.sendAndWait({ type: "wake" }, delayMs);
     await h.runUntil(() => heartbeatCount(h!) > beats);
     expect(h.clock.now() - START_MS_OF(h)).toBeLessThan(60_000);
@@ -766,6 +875,7 @@ describe("runCommand: WebSocket と wake", () => {
     ws.dropAll();
     await h.runUntil(() => ws!.connects.length >= 2 && ws!.open() === 1);
     await appendFile(path, jsonlLine(2));
+    h.expectWake();
     await ws.sendAndWait({ type: "wake" });
     await h.runUntil(() => chunkCount(h!) >= 2);
     expect(h.server.streams.get(key("host", "w-org"))!.toString("utf8")).toBe(jsonlLine(1) + jsonlLine(2));

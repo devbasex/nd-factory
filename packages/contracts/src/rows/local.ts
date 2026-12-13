@@ -223,6 +223,36 @@ export const statusRow = overwriteRow(1, {
 export type StatusRow = z.infer<typeof statusRow>;
 export const statusKey = (row: StatusRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `STATUS#${row.container_id}#${row.session_id}` });
 
+// ndf run の進み具合（MACHINE#<マシン> / RUNS）。マシンごとに 1 行で、nd ランタイムが送った最新の一覧で丸ごと上書きする。
+// 一覧の長さと止まった理由の長さ（字）の上限
+export const RUNS_MAX = 30;
+export const RUN_REASON_MAX = 2_000;
+export const runState = z.enum(["running", "stopped", "done"]);
+
+const runEntryShape = {
+  // リポジトリのディレクトリの名前
+  repo: z.string().min(1).max(128),
+  issue: z.int().min(1),
+  // NDF の工程の ID。決まる前は null
+  step: z.string().min(1).max(64).nullable(),
+  pr: z.int().min(1).nullable(),
+  state: runState,
+  // 止まった理由。止まっていなければ null
+  reason: z.string().max(RUN_REASON_MAX).nullable(),
+  usd: z.number().min(0),
+  updated_at: utcDateTime,
+};
+export const runEntry = z.strictObject(runEntryShape);
+export type RunEntry = z.infer<typeof runEntry>;
+
+export const runsRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  runs: z.array(z.object(runEntryShape)).max(RUNS_MAX),
+  expire_at: expireAt,
+});
+export type RunsRow = z.infer<typeof runsRow>;
+export const runsKey = (row: Pick<RunsRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "RUNS" });
+
 // 手元の入力（MACHINE#<マシン> / INPUT#<入力の ID>）。画面から送った、問いへの答え。上書き。作ってから 24 時間で TTL。
 // 状態: 渡す前 pending → 渡し始めた claimed → 渡した delivered・渡せなかった failed。渡す前だけ取り下げ withdrawn にできる（I35）
 export const localInputState = z.enum(["pending", "claimed", "delivered", "failed", "withdrawn"]);
@@ -279,6 +309,7 @@ export const localSessionCodec = rowCodec({ latest: { version: 1, schema: localS
 export const chunkCodec = rowCodec({ latest: { version: 1, schema: chunkRow }, writeVersion: 1, keyOf: chunkKey });
 export const tailCodec = rowCodec({ latest: { version: 1, schema: tailRow }, writeVersion: 1, keyOf: tailKey });
 export const statusCodec = rowCodec({ latest: { version: 1, schema: statusRow }, writeVersion: 1, keyOf: statusKey });
+export const runsCodec = rowCodec({ latest: { version: 1, schema: runsRow }, writeVersion: 1, keyOf: runsKey });
 export const localInputCodec = rowCodec({ latest: { version: 1, schema: localInputRow }, writeVersion: 1, keyOf: localInputKey });
 export const purgeMarkCodec = rowCodec({ latest: { version: 1, schema: purgeMarkRow }, writeVersion: 1, keyOf: purgeMarkKey });
 export const userPurgeMarkCodec = rowCodec({ latest: { version: 1, schema: userPurgeMarkRow }, writeVersion: 1, keyOf: userPurgeMarkKey });

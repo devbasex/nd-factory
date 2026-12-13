@@ -125,6 +125,20 @@ function threePlaces(machine: Record<string, unknown> = {}): LocalWorld {
 const NOTICES = [/一時停止中です/, /送る量の上限に達しています/, /nd ランタイムを更新してください（0\.2\.0 以上が要ります）/];
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
+test("R2 のマシンに ndf run で流している Issue を出し、切れ目の無い長い理由でも横にはみ出さない", async ({ page }) => {
+  const world = threePlaces();
+  const run = { machine_id: world.machine["machine_id"], repo: "acme-app", pr: null, usd: 0.5, updated_at: "2026-01-02T23:58:00.000Z" };
+  world.replies["local_runs.list"] = listOf([
+    { ...run, issue: 101, step: "build", state: "running", reason: null },
+    { ...run, issue: 102, step: "check", state: "stopped", reason: "x".repeat(2000) },
+  ]);
+  await serveLocal(page, world);
+  await signIn(page, "/");
+  await expect(page.locator('[data-run="101"]')).toContainText("工程: build");
+  await expect(page.locator('[data-run="102"]')).toContainText("止まった工程: check");
+  expect(await fits(page)).toBe(true);
+});
+
 test("R2 の手元のマシンは、ホストと 2 つのコンテナの 3 段に行を出し、横にはみ出さない", async ({ page }) => {
   await serveLocal(page, threePlaces());
   await signIn(page, "/");
