@@ -65,6 +65,7 @@ export function machineRow(over: Row = {}): Row {
     stored_bytes_30d: 1048576,
     max_stored_bytes: 1073741824,
     places: [],
+    lanes: null,
     ...over,
   };
 }

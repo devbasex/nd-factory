@@ -18,7 +18,7 @@ import {
   type QuestionState,
   type SessionMessage,
 } from "@nd-factory/contracts/machine-endpoint";
-import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, HOST_CONTAINER_ID, OPEN_QUESTIONS_MAX, PLACES_MAX } from "@nd-factory/contracts/rows/local";
+import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, HOST_CONTAINER_ID, type LaneReport, OPEN_QUESTIONS_MAX, PLACES_MAX } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import type { DpopSigner } from "@nd-factory/core/dpop";
 import {
@@ -63,6 +63,7 @@ import {
   type HostScan,
   type PendingItem,
 } from "./conversations.ts";
+import { findCommandDirs } from "./install.ts";
 import type { Io } from "./io.ts";
 import { loadSigner, type KeyDeps } from "./keystore.ts";
 import { openLog, type RuntimeLogger } from "./logs.ts";
@@ -80,12 +81,12 @@ import {
   type RangeKey,
 } from "./pause-ranges.ts";
 import { listMessages, messagesDir, planMessages, putMessage } from "./messages.ts";
-import { readNdfRuns, RUNS_POLL_MS, type NdfRuns } from "./ndf-runs.ts";
+import { ndfLaneProblem, readNdfRuns, RUNS_POLL_MS, type NdfRuns } from "./ndf-runs.ts";
 import { listQuestions, planAnswers, putAnswer, questionsDir, type AnswerInput } from "./questions.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendView } from "./schedule.ts";
 import { hostProjectsRoots, subagentsDir } from "./sessions.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
-import { acquireLock, isErrno, readState, updateState, type PausedRange, type StatusRecord, type TranscriptRecord } from "./state.ts";
+import { acquireLock, isErrno, readState, updateState, type LaneRepo, type PausedRange, type StatusRecord, type TranscriptRecord } from "./state.ts";
 import {
   isPaused,
   LOG_DIR,
@@ -120,6 +121,8 @@ const SESSIONS_MAX = 50;
 const LOG_REPEAT_MS = 60_000;
 /** 状態の写しに載せるセッションの数の上限 */
 const SNAPSHOT_SESSIONS_MAX = 200;
+/** 同時に受けるレーンの数（既定の枠。docs/nd-factory/detail/sprints.md の「レーンの枠」） */
+const MAX_LANES = 2;
 /** 登録のコマンドが送る時刻のファイルを作らなかったとき、最初の要求の前に待つ（ミリ秒） */
 const STARTUP_WAIT_MS = SEND_WINDOW_MS;
 
@@ -342,16 +345,34 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let ndfRuns: NdfRuns | null = (initial.run_repos ?? []).length === 0 ? { runs: [], repos: [] } : null;
   let sentRuns: string | null = null;
   const runsChanged = (): boolean => ndfRuns !== null && JSON.stringify(ndfRuns.runs) !== sentRuns;
+  /** レーンを流すための用意（許したリポジトリがあり、まだ調べ終えていない間は null）と、最後に 2xx を受けたその値 */
+  let lanes: LaneReport | null = (initial.lane_repos ?? []).length === 0 ? { repos: [], max_lanes: MAX_LANES, problems: [] } : null;
+  let sentLanes: string | null = null;
+  const lanesChanged = (): boolean => lanes !== null && JSON.stringify(lanes) !== sentLanes;
+  /** 許したリポジトリと、今使えない道具を調べる。リポジトリが無ければ `ndf` を打たない */
+  const readLanes = async (laneRepos: readonly LaneRepo[]): Promise<LaneReport> => {
+    const repos = laneRepos.map(({ repo, concurrency }) => ({ repo, concurrency }));
+    if (repos.length === 0) return { repos, max_lanes: MAX_LANES, problems: [] };
+    const ndfProblem = await ndfLaneProblem(ndf, signal);
+    const tmuxFound = (await findCommandDirs(io, "tmux")).length > 0;
+    return { repos, max_lanes: MAX_LANES, problems: [...(tmuxFound ? [] : ["tmux_missing" as const]), ...(ndfProblem === null ? [] : [ndfProblem])] };
+  };
   let runsPollAtMs = 0;
   let runsPolling = false;
-  /** 間隔が来ていれば `ndf run --status` を打ち始める。終わりは待たず、会話の送信を止めない。読めて変わっていれば、待ちを切り上げて送る */
+  /** 間隔が来ていれば、レーンの用意を調べ、`ndf run --status` を打ち始める。終わりは待たず、会話の送信を止めない。読めて変わっていれば、待ちを切り上げて送る */
   const pollRuns = (at: number): void => {
     if (at < runsPollAtMs) return;
     runsPollAtMs = at + RUNS_POLL_MS;
     if (runsPolling) return;
     runsPolling = true;
     void (async () => {
-      const read = await readNdfRuns(ndf, (await readState(dir))?.run_repos ?? [], at, signal);
+      const state = await readState(dir);
+      const nextLanes = await readLanes(state?.lane_repos ?? []);
+      if (JSON.stringify(nextLanes) !== JSON.stringify(lanes)) {
+        lanes = nextLanes;
+        waker.wake();
+      }
+      const read = await readNdfRuns(ndf, state?.run_repos ?? [], at, signal);
       if (signal?.aborted === true) return;
       const changed = JSON.stringify(read) !== JSON.stringify(ndfRuns);
       ndfRuns = read;
@@ -523,6 +544,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const connected = socket.handle?.connected() === true;
     const unreported =
       runsChanged() ||
+      lanesChanged() ||
       endedWithQuestions().length > 0 ||
       reportedAll().some((notice) => {
         const last = reported.get(keyOf(notice.containerId, notice.sessionId));
@@ -654,6 +676,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       ...(places === undefined ? {} : { places }),
       ...(statuses.length > 0 ? { statuses } : {}),
       ...(quiet || ndfRuns === null || !runsChanged() ? {} : { runs: ndfRuns.runs }),
+      // 会話を送らない設定（muted）でも、流すことを許したリポジトリは知らせる
+      ...(paused || lanes === null ? {} : { lanes }),
       paused,
       collector: collectorState,
       no_organizer: current.noOrganizer && (containerScan?.noOrganizer ?? true),
@@ -859,6 +883,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     if (heartbeatResponse.safeParse(result.body).data?.has_inputs === true) inputsDue = true;
     markStatusesSent(pendingStatuses.slice(0, body.statuses?.length ?? 0));
     if (body.runs !== undefined) sentRuns = JSON.stringify(body.runs);
+    if (body.lanes !== undefined) sentLanes = JSON.stringify(body.lanes);
     await persist();
     await afterOk();
     return {};
@@ -1079,6 +1104,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         changed_at: new Date(placeSeen.get(p.container_id)?.changedAt ?? now()).toISOString(),
       })),
       run_repos: ndfRuns?.repos ?? [],
+      lane_problems: lanes?.problems ?? [],
       log_dir: join(dir, LOG_DIR),
       log_error: logger.failed(),
       ...(stopped === undefined ? {} : { stopped }),

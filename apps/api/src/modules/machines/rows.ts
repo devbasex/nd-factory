@@ -10,6 +10,8 @@ import {
   PURGE_PENDING,
   purgeMarkCodec,
   type PurgeMarkRow,
+  retiredKeyCodec,
+  retiredKeyKey,
 } from "@nd-factory/contracts/rows/local";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, type UpdateAction, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Logger } from "@nd-factory/core/log";
@@ -65,16 +67,23 @@ export type RegisterInput = {
   readonly maxMachines: number;
 };
 
+// 止めたキーの行を作る書き込み。すでに止めたキーでも通る
+export function buildKeyRetire(fingerprint: string): TransactItem {
+  return { ...putIfAbsent({ table: "local", item: rowToCreate(retiredKeyCodec, { fingerprint }), onConflict: "fail" }), condition: ANY };
+}
+
 // 登録の書き込み: [マシンの行（登録待ち）を無いときだけ作る, マシンの数の行の active を 1 足す]。1 回のトランザクションで確定する。
-// 数の行が無ければ active 1 の行を無いときだけ作る（外れたら、数の行を読み直して組み直す rebuild）。あれば active が上限より小さいことを条件に 1 足す
-export function buildRegister(input: RegisterInput): readonly [TransactItem, TransactItem] {
+// 数の行が無ければ active 1 の行を無いときだけ作る（外れたら、数の行を読み直して組み直す rebuild）。あれば active が上限より小さいことを条件に 1 足す。
+// 最後の 1 つは、フィンガープリントが止めたキーでないことの照合（止めた直後の登録も、同じトランザクションの強整合の読みで拒む）
+export function buildRegister(input: RegisterInput): readonly [TransactItem, TransactItem, TransactItem] {
   const machine = putIfAbsent({ table: "local", item: rowToCreate(machineCodec, input.row), onConflict: "fail" });
   const countKey = countKeyOf(input.row.user_id);
   const count: TransactItem =
     input.count === null
       ? putIfAbsent({ table: "local", item: rowToCreate(machineCountCodec, { version: 1, user_id: input.row.user_id, active: 1 }), onConflict: "rebuild" })
       : { table: "local", op: "update", key: countKey, update: [{ kind: "increment", path: "active", by: 1 }], condition: cond.and(cond.exists("pk"), cond.lt("active", input.maxMachines)), onConflict: "fail" };
-  return [machine, count];
+  const keyCheck: TransactItem = { table: "local", op: "check", key: retiredKeyKey(input.row), condition: cond.notExists("pk"), onConflict: "fail" };
+  return [machine, count, keyCheck];
 }
 
 // 登録の解除の理由の種類（machines.delete の入力の 2 つに、利用者を消したときの owner_deleted を足す）
@@ -84,7 +93,7 @@ export type RemovalKind = NonNullable<MachineRow["removal_kind"]>;
 const ANY = cond.or(cond.exists("pk"), cond.notExists("pk"));
 
 // 登録を解除する書き込み: [マシンの行を deleted にする（行の版と、解除していないことを条件にする）, 削除待ちのフラグを作る,
-// 接続の行を消す, 持ち主のマシンの数を 1 引く]。1 回のトランザクションで確定する。
+// 接続の行を消す, 持ち主のマシンの数を 1 引く, 止めたキーの行を作る（止めたか、盗まれた疑いで解除したときだけ）]。1 回のトランザクションで確定する。
 // フラグを作る書き込みと接続の行を消す書き込みを同じトランザクションにするので、フラグが立った後に接続の行が残らない
 export function buildRetire(row: MachineRow, kind: RemovalKind, nowMs: number): readonly TransactItem[] {
   const at = new Date(nowMs).toISOString();
@@ -107,6 +116,8 @@ export function buildRetire(row: MachineRow, kind: RemovalKind, nowMs: number): 
     { table: "local", op: "delete", key: { pk: `USER#${row.user_id}`, sk: `CONNECTION#${row.machine_id}` }, condition: ANY, onConflict: "fail" },
     // 数の行は、登録したマシンの分があるので 0 より大きい。足りなければ（行が壊れている）確定せず 503 にする
     { table: "local", op: "update", key: countKeyOf(row.user_id), update: [{ kind: "increment", path: "active", by: -1 }], condition: cond.and(cond.exists("pk"), cond.gt("active", 0)), onConflict: "fail" },
+    // 登録待ちのキーは、端末が持つことをまだ確かめていないので止めない（ほかの人のキーのフィンガープリントを入れて止められる）
+    ...(row.state !== "pending" && (row.suspended_at !== undefined || kind === "compromised") ? [buildKeyRetire(row.fingerprint)] : []),
   ];
 }
 

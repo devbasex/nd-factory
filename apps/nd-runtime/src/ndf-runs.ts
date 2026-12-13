@@ -1,12 +1,12 @@
 import { stat } from "node:fs/promises";
 import { basename } from "node:path";
-import { RUN_REASON_MAX, runEntry, RUNS_MAX, type RunEntry } from "@nd-factory/contracts/rows/local";
+import { type LaneReport, RUN_REASON_MAX, runEntry, RUNS_MAX, type RunEntry } from "@nd-factory/contracts/rows/local";
 import { z } from "zod";
 import type { CommandResult, CommandRunner } from "./command.ts";
 import { isErrno } from "./state.ts";
 
-// `ndf run` の進み具合を、NDF の公開の口 `ndf run --status` から読む。
-// 打つコマンドと出力の形を知るのはこのモジュールだけにする。打つのはこの読むだけのコマンドに限る。読めないものは送らず、理由だけを返す
+// `ndf run` の進み具合を、NDF の公開の口 `ndf run --status` から読む。画面から流せる版かは `ndf run --help` で見る。
+// 打つコマンドと出力の形を知るのはこのモジュールだけにする。打つのはこの 2 つの読むだけのコマンドに限る。読めないものは送らず、理由だけを返す
 
 /** 打つ間隔（ミリ秒）。前に打ち始めてから数える */
 export const RUNS_POLL_MS = 60_000;
@@ -60,6 +60,17 @@ export async function readNdfRuns(ndf: CommandRunner, repos: readonly string[], 
   const sending = found.slice(0, RUNS_MAX);
   for (const result of results) result.sending = sending.filter((item) => item.repo === result.path).length;
   return { runs: sending.map((item) => item.entry), repos: results };
+}
+
+/** 画面から流すのに要る `ndf run --detach` を知っているか。版の数字は比べず、使い方の出力で見る。使えるなら null。止める合図のほかでは投げない */
+export async function ndfLaneProblem(ndf: CommandRunner, signal?: AbortSignal): Promise<LaneReport["problems"][number] | null> {
+  try {
+    const { code, stdout } = await ndf(["run", "--help"], { timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
+    return code !== 0 ? "ndf_failed" : stdout.includes("--detach") ? null : "ndf_too_old";
+  } catch (error) {
+    signal?.throwIfAborted();
+    return isErrno(error, "ENOENT") ? "ndf_missing" : "ndf_failed";
+  }
 }
 
 async function readRepo(ndf: CommandRunner, repo: string, signal?: AbortSignal): Promise<{ entries: RunEntry[]; rejected: RunRepo["rejected"] } | RejectReason> {

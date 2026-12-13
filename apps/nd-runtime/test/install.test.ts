@@ -19,8 +19,8 @@ const basePaths = (over: Partial<InstallPaths> = {}): InstallPaths => ({
   home: "/home/u",
   uid: 1000,
   nodePath: "/usr/bin/node",
-  dockerDir: null,
-  ndfDir: null,
+  toolDirs: [],
+  claudeConfigDir: null,
   stateDir: "/home/u/.local/state/nd-runtime",
   relayDir: "/home/u/.local/state/nd-runtime/relay",
   bundlePath: "/tmp/dl/nd-runtime.mjs",
@@ -262,6 +262,8 @@ type Fake = {
 
 let home: string;
 let bundleFile: string;
+/** tmux だけがあるディレクトリ。無いと install は始まらない */
+let tmuxBin: string;
 const BUNDLE_V1 = "// nd-runtime v1\n";
 
 beforeEach(async () => {
@@ -269,10 +271,19 @@ beforeEach(async () => {
   bundleFile = join(home, "download", "nd-runtime.mjs");
   await mkdir(join(home, "download"), { recursive: true });
   await writeFile(bundleFile, BUNDLE_V1);
+  tmuxBin = await toolDir("tmux-bin", "tmux");
 });
 afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
+
+/** 実行できる `names` を置いた、一時のホームの下のディレクトリ */
+async function toolDir(at: string, ...names: string[]): Promise<string> {
+  const dir = join(home, at);
+  await mkdir(dir, { recursive: true });
+  for (const name of names) await writeFile(join(dir, name), "", { mode: 0o755 });
+  return dir;
+}
 
 function fakeIo(over: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; answers?: string[] } = {}): Fake {
   const out: string[] = [];
@@ -284,7 +295,7 @@ function fakeIo(over: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; ans
   const failOn = { value: null as string | null };
   const io: Io = {
     platform: over.platform ?? "linux",
-    env: over.env ?? {},
+    env: over.env ?? { PATH: tmuxBin },
     home,
     uid: 1000,
     execPath: "/usr/bin/node",
@@ -555,10 +566,10 @@ describe("installCommand", () => {
   describe.each([
     { platform: "darwin", state: "Library/Application Support/nd-runtime", service: "Library/LaunchAgents/nd-factory.nd-runtime.plist" },
     { platform: "linux", state: ".local/state/nd-runtime", service: ".config/systemd/user/nd-runtime.service" },
-  ] as const)("$platform の Node.js・docker・ndf の場所", ({ platform, state, service }) => {
-    const install = async (path: string[], execPath: string, runRepos: string[] = []): Promise<{ content: string; out: string }> => {
-      await writeState(join(home, state), { ...registered, run_repos: runRepos });
-      const f = fakeIo({ platform, env: { PATH: path.join(":") } });
+  ] as const)("$platform の Node.js と道具の場所", ({ platform, state, service }) => {
+    const install = async (path: string[], execPath: string): Promise<{ content: string; out: string }> => {
+      await writeState(join(home, state), registered);
+      const f = fakeIo({ platform, env: { PATH: [...path, tmuxBin].join(":") } });
       f.io.execPath = execPath;
       expect(await installCommand({ yes: true, configDirs: [] }, f.io)).toBe(0);
       return { content: await readFile(join(home, service), "utf8"), out: f.out.join("\n") };
@@ -569,7 +580,7 @@ describe("installCommand", () => {
       const { content, out } = await install([join(cellarNode, ".."), bin], cellarNode);
       expect(content).toContain(link);
       expect(content).not.toContain("Cellar");
-      expect(out).not.toContain("打ち直してください");
+      expect(out).not.toContain("Node.js のパスは");
     });
 
     it("PATH の node が別の実体か、端末ごとのリンクなら、今のパスを書いて打ち直しが要ることを出す", async () => {
@@ -582,24 +593,24 @@ describe("installCommand", () => {
       await symlink(cellarNode, join(fnm, "node"));
       const { content, out } = await install([other, fnm], cellarNode);
       expect(content).toContain(cellarNode);
-      expect(out).toContain("打ち直してください");
+      expect(out).toContain("install と hook-install を打ち直してください");
     });
 
-    it("サービスの設定の PATH に見つけた docker の場所を足し、実行できる docker が無ければ PATH を書かない", async () => {
+    it("サービスの設定の PATH に見つけた docker の場所を足し、実行できない docker の場所は足さない", async () => {
       const bin = join(home, "docker & bin");
       await mkdir(bin);
       await writeFile(join(bin, "docker"), "", { mode: 0o644 });
-      expect((await install([bin], "/usr/bin/node")).content).not.toContain("PATH");
+      expect((await install([bin], "/usr/bin/node")).content).not.toContain("docker");
       await chmod(join(bin, "docker"), 0o755);
       const { content } = await install([bin], "/usr/bin/node");
       expect(content).toContain(
         platform === "darwin"
-          ? `<key>PATH</key>\n    <string>/usr/bin:/bin:/usr/sbin:/sbin:${home}/docker &amp; bin</string>`
-          : `Environment="PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${bin}"`,
+          ? `<key>PATH</key>\n    <string>/usr/bin:/bin:/usr/sbin:/sbin:${home}/docker &amp; bin:${tmuxBin}</string>`
+          : `Environment="PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${bin}:${tmuxBin}"`,
       );
     });
 
-    it("進み具合を送るリポジトリがあれば、版の入らない ndf の場所を足す。版の入る場所しか無ければ、打ち直しが要ることを出す", async () => {
+    it("版の入らない ndf の場所を足す。版の入る場所しか無ければ、打ち直しが要ることを出す", async () => {
       const versioned = join(home, "plugins", "ndf", "12.2.2", "bin");
       const linked = join(home, "linked");
       const stable = join(home, "stable");
@@ -607,19 +618,173 @@ describe("installCommand", () => {
       for (const dir of [versioned, stable]) await writeFile(join(dir, "ndf"), "", { mode: 0o755 });
       await symlink(join(versioned, "ndf"), join(linked, "ndf"));
 
-      const found = await install([versioned, linked, stable], "/usr/bin/node", [home]);
+      const found = await install([versioned, linked, stable], "/usr/bin/node");
       expect(found.content).toContain(`:${stable}`);
       expect(found.content).not.toContain(versioned);
       expect(found.out).not.toContain("ndf の場所は");
 
-      const fallback = await install([versioned, linked], "/usr/bin/node", [home]);
+      const fallback = await install([versioned, linked], "/usr/bin/node");
       expect(fallback.content).toContain(`:${versioned}`);
-      expect(fallback.out).toContain("NDF を更新したら install を打ち直してください");
+      expect(fallback.out).toContain("ndf か Node.js を更新したら install を打ち直してください");
+    });
 
-      const none = await install([], "/usr/bin/node", [home]);
-      expect(none.content).not.toContain("PATH");
-      expect(none.out).toContain("ndf が PATH に見つからない");
-      expect((await install([stable], "/usr/bin/node")).content).not.toContain("PATH");
+    it("8 つの道具と --tool の場所を PATH に入れ、見つからない名前を出す。--tool は次の install でも残る", async () => {
+      const dirs = [];
+      for (const name of ["docker", "ndf", "claude", "git", "gh", "uv", "pnpm"]) dirs.push(await toolDir(`tools/${name}`, name));
+      const node = await toolDir("tools/node", "node");
+      const pathLine = (content: string) => content.split("\n").find((line) => line.includes(platform === "darwin" ? "/usr/bin:/bin" : "PATH="))!;
+      const run = async (path: string[], tools: string[]) => {
+        const f = fakeIo({ platform, env: { PATH: path.join(":") } });
+        f.io.execPath = join(node, "node");
+        expect(await installCommand({ yes: true, configDirs: [], tools }, f.io)).toBe(0);
+        return { path: pathLine(await readFile(join(home, service), "utf8")), out: f.out.join("\n") };
+      };
+      await writeState(join(home, state), registered);
+      const all = [...dirs, node, tmuxBin];
+      const first = await run(all, ["pnpm", "bundle"]);
+      for (const dir of all) expect(first.path).toContain(dir);
+      expect(first.out).toContain("PATH に見つからない道具: bundle。");
+      expect((await readState(join(home, state)))?.tools).toEqual(["pnpm", "bundle"]);
+
+      const second = await run([node, tmuxBin, dirs[6]!], []);
+      expect(second.path).toContain(dirs[6]);
+      expect(second.path).not.toContain(dirs[0]);
+      expect(second.out).toContain("PATH に見つからない道具: docker, ndf, claude, git, gh, uv, bundle。");
+    });
+
+    it("打った端末の CLAUDE_CONFIG_DIR をサービスにも渡す。無ければ書かない", async () => {
+      expect((await install([], "/usr/bin/node")).content).not.toContain("CLAUDE_CONFIG_DIR");
+      const f = fakeIo({ platform, env: { PATH: tmuxBin, CLAUDE_CONFIG_DIR: join(home, "cfg") } });
+      expect(await installCommand({ yes: true, configDirs: [] }, f.io)).toBe(0);
+      expect(await readFile(join(home, service), "utf8")).toContain(
+        platform === "darwin" ? `<key>CLAUDE_CONFIG_DIR</key>\n    <string>${home}/cfg</string>` : `Environment="CLAUDE_CONFIG_DIR=${home}/cfg"`,
+      );
+    });
+
+    it("tmux が無ければ入れ方を出して止まる。更新でも、写し・設定・state.json とサービスに触れない", async () => {
+      const fresh = fakeIo({ platform, env: { PATH: home } });
+      expect(await installCommand({ yes: true, configDirs: [] }, fresh.io)).toBe(1);
+      expect(fresh.err.join("\n")).toContain(platform === "darwin" ? "brew install tmux" : "apt install tmux");
+      await expect(stat(join(home, state))).rejects.toThrow();
+
+      await install([], "/usr/bin/node");
+      const files = [join(home, state, "nd-runtime.mjs"), join(home, state, "state.json"), join(home, service)];
+      const contents = () => Promise.all(files.map((file) => readFile(file, "utf8")));
+      const before = await contents();
+      await writeFile(bundleFile, "// nd-runtime v2\n");
+      const update = fakeIo({ platform, env: { PATH: home } });
+      update.enabled.value = true;
+      expect(await installCommand({ yes: true, configDirs: [home] }, update.io)).toBe(1);
+      expect(update.calls).toEqual([]);
+      expect(await contents()).toEqual(before);
+      await expect(stat(join(home, state, "apply-pending"))).rejects.toThrow();
+    });
+  });
+
+  it("Linux: KillMode=process の無い前の設定も、次の install で書き換えて起こし直す", async () => {
+    await writeState(stateDirOf(), registered);
+    await installCommand({ yes: true, configDirs: [] }, fakeIo().io);
+    const path = join(home, ".config/systemd/user/nd-runtime.service");
+    const current = await readFile(path, "utf8");
+    expect(current).toContain("\nKillMode=process\n");
+    await writeFile(path, current.replace("KillMode=process\n", ""));
+    const f = fakeIo();
+    f.enabled.value = true;
+    expect(await installCommand({ yes: true, configDirs: [] }, f.io)).toBe(0);
+    expect(await readFile(path, "utf8")).toBe(current);
+    expect(real(f.calls)).toEqual(["systemctl --user daemon-reload", "systemctl --user restart nd-runtime.service"]);
+  });
+
+  it("確認を待つ間に動いているサービスが差し替えた token を、古い値で書き戻さない", async () => {
+    await writeState(stateDirOf(), registered);
+    const f = fakeIo();
+    f.io.ask = async () => {
+      await writeState(stateDirOf(), { ...registered, token: "rotated" });
+      return "y";
+    };
+    expect(await installCommand({ yes: false, configDirs: [home] }, f.io)).toBe(0);
+    expect(await readState(stateDirOf())).toMatchObject({ token: "rotated", extra_config_dirs: [home] });
+  });
+
+  describe("--lane-repo", () => {
+    /** 本物の git のように答える。`gitDir` は記録の場所、`origin` は origin の URL（無ければ null） */
+    const withGit = (repos: Record<string, { gitDir?: string; origin: string | null }>): Fake => {
+      const f = fakeIo();
+      const exec = f.io.exec;
+      f.io.exec = async (command, args) => {
+        if (command !== "git") return await exec(command, args);
+        const path = args[1]!;
+        const repo = repos[path];
+        if (repo === undefined) return { code: 128, output: "fatal: not a git repository" };
+        if (args[2] === "rev-parse") return { code: 0, output: `${repo.gitDir ?? join(path, ".git")}\n` };
+        return repo.origin === null ? { code: 2, output: "error: No such remote 'origin'" } : { code: 0, output: `${repo.origin}\n` };
+      };
+      return f;
+    };
+    const lanes = async () => (await readState(stateDirOf()))?.lane_repos ?? [];
+
+    it("クローンの根で origin が GitHub なら、確かめを出してから許す。もう一度渡すと場所と同時の数を替える", async () => {
+      await writeState(stateDirOf(), registered);
+      const web = await toolDir("acme-web");
+      const api = await toolDir("acme-api");
+      const moved = await toolDir("moved");
+      const origins = { [web]: { origin: "git@github.com:acme/web.git" }, [api]: { origin: "https://github.com/acme/api" }, [moved]: { origin: "https://github.com/Acme/Web.git" } };
+      const install = async (...args: string[]): Promise<Fake> => {
+        const f = withGit(origins);
+        f.enabled.value = true;
+        expect(await main(["install", "--yes", ...args], {}, { io: f.io, uid: 1000 })).toBe(0);
+        return f;
+      };
+      const out = (await install("--lane-repo", web, "--lane-repo", api, "--concurrency", "2")).out.join("\n");
+      expect(out).toContain(`画面から開発を流すことを許す: acme/web（${web}、同時の数 2）`);
+      expect(out).toContain("自分の OS ユーザーの権限で動きます");
+      expect(await lanes()).toEqual([{ path: web, repo: "acme/web", concurrency: 2 }, { path: api, repo: "acme/api", concurrency: 2 }]);
+
+      expect(real((await install("--lane-repo", web)).calls.filter((c) => !c.startsWith("git")))).toEqual([]);
+      await install("--lane-repo", moved);
+      expect(await lanes()).toEqual([{ path: api, repo: "acme/api", concurrency: 2 }, { path: moved, repo: "Acme/Web", concurrency: 2 }]);
+    });
+
+    it("確認を断れば許さない", async () => {
+      await writeState(stateDirOf(), registered);
+      const web = await toolDir("acme-web");
+      const f = withGit({ [web]: { origin: "https://github.com/acme/web" } });
+      f.answers.push("n");
+      expect(await installCommand({ yes: false, configDirs: [], laneRepos: [web] }, f.io)).toBe(1);
+      expect(await lanes()).toEqual([]);
+    });
+
+    it("クローンの根でないか、origin が GitHub でなければ、理由を出して何も足さない。origin の URL は出さない", async () => {
+      await writeState(stateDirOf(), registered);
+      const good = await toolDir("good");
+      const bad = await toolDir("bad");
+      const github = "https://github.com/acme/web";
+      const cases = [
+        [{ origin: github, gitDir: join(good, ".git", "worktrees", "bad") }, "クローンの根ではありません"],
+        [{ origin: github, gitDir: join(home, ".git") }, "クローンの根ではありません"],
+        [undefined, "クローンの根ではありません"],
+        [{ origin: null }, "origin が GitHub のリポジトリではありません"],
+        [{ origin: "https://user:sekret@git.example.com/acme/web.git" }, "origin が GitHub のリポジトリではありません"],
+        [{ origin: "https://github.com.example.com/acme/web.git" }, "origin が GitHub のリポジトリではありません"],
+        [{ origin: "git@github.com:acme.git" }, "origin が GitHub のリポジトリではありません"],
+      ] as const;
+      for (const [repo, reason] of cases) {
+        const f = withGit({ [good]: { origin: github }, ...(repo === undefined ? {} : { [bad]: repo }) });
+        expect(await installCommand({ yes: true, configDirs: [], laneRepos: [good, bad] }, f.io)).toBe(2);
+        expect(f.err.join("\n")).toContain(reason);
+        expect(f.err.join("\n")).not.toContain("sekret");
+        expect(real(f.calls.filter((c) => !c.startsWith("git")))).toEqual([]);
+      }
+      expect(await installCommand({ yes: true, configDirs: [], laneRepos: [join(home, "none")] }, withGit({}).io)).toBe(2);
+      expect(await lanes()).toEqual([]);
+    });
+
+    it("--concurrency は 1〜16 で、--lane-repo と一緒にだけ受ける。--tool はパスを受けない", async () => {
+      await writeState(stateDirOf(), registered);
+      for (const args of [["--concurrency", "2"], ["--lane-repo", home, "--concurrency", "0"], ["--lane-repo", home, "--concurrency", "17"], ["--lane-repo", home, "--concurrency", "x"], ["--tool", "/opt/acme/pnpm"]]) {
+        expect(await main(["install", "--yes", ...args], {}, { io: withGit({ [home]: { origin: "https://github.com/acme/web" } }).io, uid: 1000 })).toBe(2);
+      }
+      expect(await lanes()).toEqual([]);
     });
   });
 
@@ -667,6 +832,21 @@ describe("uninstallCommand", () => {
     const calls = real(f.calls);
     expect(calls[0]).toBe("systemctl --user stop nd-runtime.service");
     await expect(stat(stateDirOf())).rejects.toThrow();
+  });
+
+  it("流している課題の番号を、確認の前に出す。読めなければ、確かめられなかったことを出して進む", async () => {
+    await installed();
+    await writeState(stateDirOf(), { ...registered, lane_repos: [{ path: home, repo: "acme/web", concurrency: null }] });
+    const item = (issue: number, result: string) => ({ kind: "issue", name: `#${issue}`, result, mode: null, step: "build", reason: null, pr: null, usd: 0, started_at: "2026-12-13T14:49:15+00:00", updated_at: "2026-12-13T14:49:26+00:00" });
+    const stdout = JSON.stringify({ tool: "run", status: "ok", items: [item(12, "running"), item(13, "done"), item(14, "running")], metrics: { status_version: 1, issues: 3 } });
+    const asked = fakeIo({ answers: [""] });
+    asked.enabled.value = true;
+    expect(await uninstallCommand({ yes: false, purge: false }, asked.io, { ndf: async () => ({ code: 0, stdout, stderr: "" }) })).toBe(1);
+    expect(asked.out.join("\n")).toContain(`流している課題があります: ${home} の #12, #14。`);
+    const f = fakeIo();
+    f.enabled.value = true;
+    expect(await uninstallCommand({ yes: true, purge: false }, f.io, { ndf: async () => ({ code: 2, stdout: "", stderr: "" }) })).toBe(0);
+    expect(f.out.join("\n")).toContain("確かめられませんでした");
   });
 
   it("入っていなければ、止めるコマンドを打たずに終了コード 0（何度打っても同じ）", async () => {

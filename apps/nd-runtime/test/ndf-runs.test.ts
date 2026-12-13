@@ -1,9 +1,10 @@
 import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { Server } from "node:net";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCommandRunner, type CommandResult, type CommandRunner } from "../src/command.ts";
-import { readNdfRuns, RUNS_TIMEOUT_MS } from "../src/ndf-runs.ts";
+import { ndfLaneProblem, readNdfRuns, RUNS_TIMEOUT_MS } from "../src/ndf-runs.ts";
 import { pauseCommand } from "../src/status.ts";
 import { createHarness, type Harness } from "./fixtures/run-harness.ts";
 import { jsonlLine, writeSessionFile } from "./fixtures/sessions.ts";
@@ -125,6 +126,20 @@ describe("readNdfRuns", () => {
   });
 });
 
+describe("ndfLaneProblem", () => {
+  it.each([
+    [null, returns(ok("usage: ndf run [--detach] [--status]\n"))],
+    ["ndf_too_old", returns(ok("usage: ndf run [--status]\n"))],
+    ["ndf_failed", returns({ code: 2, stdout: TOO_OLD, stderr: "" })],
+    ["ndf_failed", fails("ETIMEDOUT")],
+    ["ndf_missing", fails("ENOENT")],
+  ] as [string | null, CommandRunner][])("ndf run --help の出力から、画面から流せない理由（%s）を出す", async (problem, ndf) => {
+    const calls: unknown[] = [];
+    expect(await ndfLaneProblem(async (args, opts) => (calls.push(args), await ndf(args, opts)))).toBe(problem);
+    expect(calls).toEqual([["run", "--help"]]);
+  });
+});
+
 describe("createCommandRunner", () => {
   it("指定した作業ディレクトリで打つ。時間切れ・止める合図・コマンドが無いときは、種類の分かる失敗を投げる", async () => {
     const script = join(root, "cmd");
@@ -135,6 +150,56 @@ describe("createCommandRunner", () => {
     await expect(run(["wait"], { timeoutMs: 50 })).rejects.toMatchObject({ code: "ETIMEDOUT" });
     await expect(run(["wait"], { signal: AbortSignal.timeout(50) })).rejects.toMatchObject({ code: "ABORT_ERR" });
     await expect(createCommandRunner(join(root, "none"))([])).rejects.toMatchObject({ code: "ENOENT" });
+  });
+});
+
+describe("runCommand: レーンを流すための用意", () => {
+  const lanesOf = () => h!.server.heartbeats.flatMap((beat) => (beat.lanes === undefined ? [] : [beat.lanes]));
+
+  it("許したリポジトリの名前だけを送り、パスと --run-repo だけのリポジトリは送らない。tmux・ndf が消えると、次のハートビートで理由を送る。一時停止の間は載せない", async () => {
+    const tmux = join(root, "tmux");
+    await writeFile(tmux, "", { mode: 0o755 });
+    let ndfFound = true;
+    const only = join(root, "acme-run-only");
+    await mkdir(only);
+    h = await createHarness({ server: { interval: 60 }, state: { run_repos: [only], lane_repos: [{ path: repo, repo: "acme/web", concurrency: 2 }] } });
+    h.io.io.env.PATH = root;
+    const listen = vi.spyOn(Server.prototype, "listen");
+    h.start({
+      ndf: async (args) => {
+        if (!ndfFound) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+        return args.includes("--help") ? ok("usage: ndf run [--detach]") : output([]);
+      },
+    });
+    await h.runUntil(() => lanesOf().length > 0);
+    expect(lanesOf()[0]).toEqual({ repos: [{ repo: "acme/web", concurrency: 2 }], max_lanes: 2, problems: [] });
+
+    await rm(tmux);
+    ndfFound = false;
+    const goneAt = h.clock.now();
+    await h.runUntil(() => lanesOf().at(-1)!.problems.length > 0);
+    expect(lanesOf().at(-1)!.problems).toEqual(["tmux_missing", "ndf_missing"]);
+    expect(h.clock.now() - goneAt).toBeLessThanOrEqual(65_000);
+
+    await pauseCommand(h.dir, h.io.io, { nowMs: h.clock.now });
+    await h.runUntil(() => h!.server.heartbeats.at(-1)?.paused === true);
+    expect(h.server.heartbeats.at(-1)?.lanes).toBeUndefined();
+
+    const sentBodies = h.server.http.requests.map((request) => request.body.toString("utf8")).join("\n");
+    expect(sentBodies).not.toContain(root);
+    expect(sentBodies).not.toContain("acme-run-only");
+    // サービスへは自分からつなぐだけで、待ち受けのポートを開かない
+    expect(listen).not.toHaveBeenCalled();
+    listen.mockRestore();
+  });
+
+  it("許したリポジトリが無ければ ndf を打たず、空のまま知らせる", async () => {
+    const ndf = vi.fn(returns(ok("")));
+    h = await createHarness({ state: { run_repos: [] } });
+    h.start({ ndf });
+    await h.runUntil(() => h!.server.heartbeats.length > 1);
+    expect(lanesOf()[0]).toEqual({ repos: [], max_lanes: 2, problems: [] });
+    expect(ndf).not.toHaveBeenCalled();
   });
 });
 

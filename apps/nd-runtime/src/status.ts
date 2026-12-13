@@ -1,6 +1,7 @@
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { createClock } from "@nd-factory/core/clock";
+import type { LaneReport } from "@nd-factory/contracts/rows/local";
 import { z } from "zod";
 import { readOutdated, readSendTimes } from "./client.ts";
 import type { Io } from "./io.ts";
@@ -219,6 +220,8 @@ export type RuntimeSnapshot = {
   containers: SnapshotContainer[];
   /** `ndf run` の進み具合を読むリポジトリごとの、送る件数と読めない理由 */
   run_repos: RunRepo[];
+  /** 画面から流せない理由（流すことを許したリポジトリがあるときだけ調べる） */
+  lane_problems: LaneReport["problems"];
   log_dir: string;
   /** ログを書けなかった */
   log_error: boolean;
@@ -255,6 +258,13 @@ const RUN_REJECT_LABEL: Record<RunRepo["rejected"][number]["reason"], string> = 
   failed: "コマンドが失敗した。リポジトリで同じコマンドを打つと理由が出る",
   version: "知らない status_version。nd ランタイムを更新する",
   shape: "出力の形が、知っている形と違う",
+};
+
+const LANE_PROBLEM_LABEL: Record<LaneReport["problems"][number], string> = {
+  tmux_missing: "tmux が見つからない。入れてから install を打ち直す",
+  ndf_missing: "ndf が見つからない。NDF を入れ、install を打ち直す",
+  ndf_too_old: "ndf が --detach を知らない。--detach を持つ版の NDF に上げる",
+  ndf_failed: "ndf が動かない。端末で ndf run --help を打つと理由が出る",
 };
 
 /** 常駐サービスの確かめ方（OS ごと） */
@@ -302,6 +312,9 @@ export async function statusCommand(dir: string, opts: { json: boolean }, io: Io
     sessions: live?.sessions ?? [],
     collector: { state: live?.collector ?? null, containers: live?.containers ?? [] },
     run_repos: live?.run_repos ?? [],
+    // 許したリポジトリは、run が動いていなくても出す
+    lane_repos: state.lane_repos ?? [],
+    lane_problems: live?.lane_problems ?? [],
     log_dir: join(dir, LOG_DIR),
     log_error: live?.log_error ?? false,
   };
@@ -348,6 +361,11 @@ export async function statusCommand(dir: string, opts: { json: boolean }, io: Io
       io.out(`  ${repo.path}: ${repo.sending} 件を送る`);
       for (const r of repo.rejected) io.out(`    ${r.item}: 送らない（${RUN_REJECT_LABEL[r.reason]}）`);
     }
+  }
+  if (report.lane_repos.length > 0) {
+    io.out("画面から流すことを許したリポジトリ:");
+    for (const { path, repo, concurrency } of report.lane_repos) io.out(`  ${repo}（${path}）: 同時の数 ${concurrency ?? "NDF の設定のまま"}`);
+    for (const problem of report.lane_problems) io.out(`  今は流せません: ${LANE_PROBLEM_LABEL[problem]}`);
   }
   io.out(`ログ: ${report.log_dir}${report.log_error ? "（ログを書けません）" : ""}`);
   return 0;

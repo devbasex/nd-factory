@@ -908,6 +908,29 @@ describe("R14 の手元のマシン", () => {
     expect(dialog()!.innerHTML).not.toContain(TOKEN);
   });
 
+  it("許したリポジトリと同時の数・レーンを受けられない理由を出し、流す操作がまだ無いことを書く。許していなければ出さない", async () => {
+    const lanes = { repos: [{ repo: "acme/web", concurrency: 2 }, { repo: "acme/api", concurrency: null }], max_lanes: 2, problems: ["tmux_missing"] };
+    const { host } = meScreen({ handler: machinesHandler([machineRow({ lanes }), machineRow({ machine_id: "mch_other", lanes: { repos: [], max_lanes: 2, problems: [] } })]) });
+    await until(() => expect(machineItem(host)).not.toBeNull());
+    const text = machineItem(host)!.querySelector('[data-part="lane-repos"]')!.textContent!;
+    for (const part of ["acme/web", "同時に進める課題 2 件", "acme/api", "NDF の設定のまま", "同時に受けるレーン 2 本", "画面から流す操作はまだありません"]) expect(text).toContain(part);
+    expect(machineItem(host)!.querySelector('[data-notice="lanes"]')!.textContent).toContain("tmux が見つかりません");
+    expect(host.querySelector('[data-machine="mch_other"] [data-part="lane-repos"]')).toBeNull();
+  });
+
+  it("止めたキーの登録は断られ、キーを作り直す手順を出す", async () => {
+    const { host } = meScreen({ handler: machinesHandler([], { "machines.create": () => ({ ok: false, status: 409, reason: "machine_key_retired" }) }) });
+    await openRegister(host);
+    await until(() => expect(buttonNamed(dialog()!, "次へ")).toBeDefined());
+    click(buttonNamed(dialog()!, "次へ"));
+    const inputs = dialog()!.querySelectorAll("input");
+    typeInto(inputs[0], "example-fingerprint");
+    typeInto(inputs[1], "acme-pc");
+    click(buttonNamed(dialog()!, "登録の token を発行"));
+    await until(() => expect(dialog()!.textContent).toContain("node nd-runtime.mjs init --new-key"));
+    expect(step()).toBe("2");
+  });
+
   it("配布物の値が無ければ、手順 (1) を出さない", async () => {
     const { host } = meScreen({ handler: machinesHandler([], { "machine_downloads.list": () => list([]) }) });
     await openRegister(host);

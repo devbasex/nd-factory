@@ -3,7 +3,7 @@ import { localSessionCodec, readMarkCodec, type PlaceEntry } from "@nd-factory/c
 import { describe, expect, it } from "vitest";
 import { buildStatusWrites } from "../../src/modules/local/rows.ts";
 import { mergePlaces } from "../../src/modules/machines/heartbeats.ts";
-import { judgeRequestRate } from "../../src/modules/machines/limits.ts";
+import { judgeRequestRate, localLimitsOf, machineView } from "../../src/modules/machines/limits.ts";
 import { checkRuntimeVersion } from "../../src/modules/machines/version.ts";
 import { API_URL, HEARTBEAT_PATH, heartbeatBody, INCARNATION, MCH, NOW, OWNER, bodyOf, machineKeyOf, machineRowNow, machineRowOf, makeKey, newEnv, register, send, serverNonceOf, sha256Hex, tokenOf, type Env } from "./machine-harness.ts";
 
@@ -69,6 +69,23 @@ describe("最初のハートビート（登録待ちから online へ）", () =>
   });
 });
 
+describe("レーンを流すための用意", () => {
+  it("ハートビートの lanes を machines.list の行に出す。載せない回は前の値を保ち、パスなどの知らない項目は残さない", async () => {
+    const e = await newEnv();
+    const lanes = { repos: [{ repo: "acme/web", concurrency: 2 }], max_lanes: 2, problems: ["tmux_missing"] };
+    const shown = () => machineView(machineRowNow(e) as never, localLimitsOf({}), NOW).lanes;
+    const first = await register(e);
+    expect(shown()).toBeNull();
+    const second = await send(e, { token: first.token, nonce: first.nonce, body: heartbeatBody({ lanes: { ...lanes, repos: [{ ...lanes.repos[0], path: "/home/acme/web" }] } }) });
+    expect(second.statusCode).toBe(200);
+    expect(shown()).toEqual(lanes);
+    expect(JSON.stringify(machineRowNow(e))).not.toContain("/home/acme");
+    const third = await send(e, { token: String(bodyOf(second)["token"]), nonce: serverNonceOf(second), body: heartbeatBody({ paused: true }) });
+    expect(third.statusCode).toBe(200);
+    expect(shown()).toEqual(lanes);
+  });
+});
+
 describe("token と proof の照合（拒んだ要求は何も書かない）", () => {
   it("token が無ければ 401 unauthorized", async () => {
     const e = await newEnv();
@@ -100,6 +117,8 @@ describe("token と proof の照合（拒んだ要求は何も書かない）", 
     const response = await send(e, { token: tokenOf("f".repeat(43)), nonce: first.nonce, body: heartbeatBody() });
     expect(bodyOf(response)["reason"]).toBe("machine_suspended");
     expect(machineRowNow(e)).toMatchObject({ state: "suspended" });
+    // 止めたキーとして控え、machines.create が受けないようにする
+    expect(e.table.row("local", { pk: `MACHINEKEY#${e.key.jkt}`, sk: "RETIRED" })).toMatchObject({ fingerprint: e.key.jkt });
   });
 
   it("proof が無ければ 401 dpop_invalid", async () => {
