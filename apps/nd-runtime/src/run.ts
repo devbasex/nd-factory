@@ -114,8 +114,8 @@ export type RunDeps = KeyDeps & {
   signer?: DpopSigner;
   fetch?: typeof fetch;
   nowMs?: () => number;
-  /** 待ち。テストは時計を進めて即座に返す */
-  sleep?: (ms: number) => Promise<void>;
+  /** 待ち。テストは時計を進めて即座に返す。`signal` が止まったら、もう使わない待ちなので片付ける（戻り値の Promise は解かなくてよい） */
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** 共有ディレクトリ（既定は状態ディレクトリの `relay/`） */
   relayDir?: string;
   /** WebSocket の ping の間隔（テスト用） */
@@ -156,7 +156,7 @@ export function compareVersions(a: string, b: string): number {
 type Waker = { wake: () => void; wait: (ms: number) => Promise<void> };
 
 /** 待ちを、通知（ファイルの変化・`wake`・止める合図）で切り上げられるようにする */
-function createWaker(sleep: (ms: number) => Promise<void>): Waker {
+function createWaker(sleep: (ms: number, signal?: AbortSignal) => Promise<void>): Waker {
   let pending = false;
   let resolveWait: (() => void) | null = null;
   return {
@@ -169,7 +169,17 @@ function createWaker(sleep: (ms: number) => Promise<void>): Waker {
         pending = false;
         return;
       }
-      await Promise.race([sleep(ms), new Promise<void>((resolve) => (resolveWait = resolve))]);
+      const abandoned = new AbortController();
+      await Promise.race([
+        sleep(ms, abandoned.signal),
+        new Promise<void>((resolve) => {
+          // 切り上げた待ちを残さない（残すと、処理の途中でもまだ待っているように見え、タイマーも溜まる）
+          resolveWait = () => {
+            abandoned.abort();
+            resolve();
+          };
+        }),
+      ]);
       resolveWait = null;
       pending = false;
     },
@@ -193,7 +203,13 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     await rm(join(dir, OUTDATED_FILE), { force: true });
   }
 
-  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const sleep =
+    deps.sleep ??
+    ((ms: number, signal?: AbortSignal) =>
+      new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, ms);
+        signal?.addEventListener("abort", () => clearTimeout(timer), { once: true });
+      }));
   const signer = deps.signer ?? loadSigner(initial.key_storage, dir, deps);
   const ctx: ClientContext = {
     dir,
