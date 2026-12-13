@@ -1,3 +1,66 @@
 # nd-factory 実装計画
 
-計画は後で書く。それまでの順は [全体の開発計画](../development-plan.md) にある。
+何をどの順で作るかを書く。できればよいことと条件は [要求定義書](requirements.md)、作り方は [設計書](design.md) にある。
+
+## 目指す姿
+
+**初期開発のうちに、作る人が自分の手元の Claude Code の会話を画面で読み、問いに答え、文を送れて、`ndf run` の進み具合を見られる状態にする。** 反映先は検証環境だけで、公開と商用利用の準備は後に回す。
+
+手元の会話は NDF の中継に頼らず、Claude Code の hook で見つける。NDF が中継とオーガナイザーを消すためである。
+
+## マイルストーン
+
+上から順に届ける。属する Issue は、リンク先の GitHub のマイルストーンで見る。
+
+| マイルストーン | 狙い |
+| --- | --- |
+| [01 手元の会話を画面で使う](https://github.com/devbasex/nd-factory/milestone/1) | 作る人が、端末の前にいなくても手元の会話を読み、答え、送れるようにする。`ndf run` の進み具合も同じ画面で見られ、毎日の開発で使いながら直せる |
+| [02 チームで使い始める](https://github.com/devbasex/nd-factory/milestone/2) | 作る人のほかの人も、サインインしてチームに入り、迷わず使えるようにする。招待と席の見分けなど、複数の人で使うと困る所を直す |
+| [03 画面から開発を流す](https://github.com/devbasex/nd-factory/milestone/3) | プロジェクトとリポジトリを登録し、画面から課題を指して、手元のマシンで開発を流せるようにする。承認と通知も画面で受け、終わりまで端末に戻らずに済む |
+| [04 ホステッドと委任](https://github.com/devbasex/nd-factory/milestone/4) | 手元のマシンが無くても、サービスが起動するコンテナで開発を流せるようにする。AI のエージェントへ範囲と期限を決めて任せられるようにする |
+| [05 公開の準備](https://github.com/devbasex/nd-factory/milestone/5) | ほかの人が自分の AWS へ設置でき、サービスとしても公開できるようにする。本番の環境・監視・戻し方・退会・請求をそろえる |
+
+## 波の表
+
+01 の分だけを書く。
+
+| 波 | Issue | 待つもの |
+| --- | --- | --- |
+| 1 | [#399]・[#521]・[#363]・[#237]・[#498] | 無し |
+| 2 | [#520]・[#402] | [#399] |
+| 2 | [#400] | [#399]・[#521] |
+| 2 | [#289]・[#299] | [#237]（同じ原因かを先に確かめる） |
+| 2 | [#439]・[#291] | 無し |
+| 3 | [#401] | [#400] |
+| 3 | [#196] | 無し |
+| 4 | [#403] | [#401] |
+| 4 | [#460]・[#493] | [#196] |
+
+文書の一式の移し替え（[#507]・[#509]・[#510]）は波の外で先に進める。
+
+## 波の決まり
+
+- 順番を付けるのは、先に出来ていないと作れない意味の依存があるときだけ。同じファイルを触ることは理由にしない。衝突はマージの直前に `ndf run` が解く
+- 波ごとに `ndf run <番号>... --lanes 5` を流し、終わりに `ndf run --report` を見る
+- 02 から後の波は、01 が終わるときに決める
+
+[#196]: https://github.com/devbasex/nd-factory/issues/196
+[#237]: https://github.com/devbasex/nd-factory/issues/237
+[#289]: https://github.com/devbasex/nd-factory/issues/289
+[#291]: https://github.com/devbasex/nd-factory/issues/291
+[#299]: https://github.com/devbasex/nd-factory/issues/299
+[#363]: https://github.com/devbasex/nd-factory/issues/363
+[#399]: https://github.com/devbasex/nd-factory/issues/399
+[#400]: https://github.com/devbasex/nd-factory/issues/400
+[#401]: https://github.com/devbasex/nd-factory/issues/401
+[#402]: https://github.com/devbasex/nd-factory/issues/402
+[#403]: https://github.com/devbasex/nd-factory/issues/403
+[#439]: https://github.com/devbasex/nd-factory/issues/439
+[#460]: https://github.com/devbasex/nd-factory/issues/460
+[#493]: https://github.com/devbasex/nd-factory/issues/493
+[#498]: https://github.com/devbasex/nd-factory/issues/498
+[#507]: https://github.com/devbasex/nd-factory/issues/507
+[#509]: https://github.com/devbasex/nd-factory/issues/509
+[#510]: https://github.com/devbasex/nd-factory/issues/510
+[#520]: https://github.com/devbasex/nd-factory/issues/520
+[#521]: https://github.com/devbasex/nd-factory/issues/521
