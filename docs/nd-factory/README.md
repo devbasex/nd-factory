@@ -38,7 +38,7 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 21 | 漏れの検査の 1 回の探し | [detail/leak-scan.md](detail/leak-scan.md) |
 | 22 | 費用の見込みと予算 | [detail/cost.md](detail/cost.md) |
 | 23 | スプリントとレーン | [detail/sprints.md](detail/sprints.md) |
-| 24 | ランナーと承認ゲートの守り | [detail/runner.md](detail/runner.md) |
+| 24 | ランナー | [detail/runner.md](detail/runner.md) |
 | 25 | 承認と問いと通知 | [detail/decisions.md](detail/decisions.md) |
 | 26 | サービスが立てるオーガナイザー | [detail/organizer.md](detail/organizer.md) |
 | 27 | 手元のマシンの守り | [detail/machine-security.md](detail/machine-security.md) |

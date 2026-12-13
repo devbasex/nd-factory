@@ -108,6 +108,42 @@ node "<状態ディレクトリ>/nd-runtime.mjs" install --run-repo /path/to/rep
 
 止まった理由には、検査の出力やファイルの名前が入ることがある。読めるのは登録した本人だけである。送るのをやめるには、状態ディレクトリの `state.json` の `run_repos` からパスを消す。端末の鍵を作り直すと足したリポジトリも外れるので、`--run-repo` をもう一度打つ。開発コンテナの中にしか無いリポジトリは読めない。
 
+### 1.6 画面から開発を流すための用意（まだ使えない）
+
+[#7](https://github.com/devbasex/nd-factory/issues/7) で作る機能の手順である。今の `install` は tmux を探さず、ここに書いたオプションも受けない。作ったときに、1.1 と 1.4 へ移す。設計は [画面から `ndf run` を流す](../nd-factory/detail/machines.md#画面から-ndf-run-を流す) にある。
+
+**先に入れるもの**
+
+| 道具 | 入れ方 | 無いとき |
+| --- | --- | --- |
+| tmux | macOS は `brew install tmux`、Ubuntu・WSL2 は `sudo apt install tmux` | `install` が入れ方を出し、何も変えずに止まる。画面から流さない人にも要る |
+| NDF（`--detach` を持つ版）・Claude Code・`git`・`gh` | それぞれの手順で入れ、`gh auth login` と `claude auth login` を済ませる | マシンが、レーンを受けられないと画面に出る |
+| `docker`（`docker compose` でテストを動かすリポジトリだけ） | Docker Desktop か Docker Engine | そのリポジトリの課題が、検査で止まる |
+
+**リポジトリを許す**
+
+```bash
+node "<状態ディレクトリ>/nd-runtime.mjs" install --lane-repo /path/to/repository --concurrency 2
+```
+
+- 許したリポジトリだけを、登録した本人だけが、画面から流せる。課題は自分の OS ユーザーの権限で動く。知らない人が課題を書けるリポジトリは許さない
+- `--run-repo` は進み具合を読むだけの許しで、流す許しにはならない
+- `--concurrency` は、同時に進める課題の数である。テスト用の compose がホストの固定のポートを公開するリポジトリは 1 にする
+- テストや commit の hook だけが使う道具は、`--tool <名前>` で足す
+- 道具を入れた場所が変わったときは、同じ端末で `install` をもう一度打つ。サービスは端末の `PATH` を受け継がず、打った時に見つけた場所を使う
+- Linux では `loginctl enable-linger $USER` も打つ。打たないと、ログアウトで流している課題が止まる
+
+**止まったとき**
+
+| 画面に出ること | 対処 |
+| --- | --- |
+| Claude のログインが無い・設定のディレクトリが違う | マシンの端末で、画面に出たコマンド（`CLAUDE_CONFIG_DIR=<出たディレクトリ> claude auth login`）を打つ。その後、画面で「続きから流す」を押す |
+| マシンの端末で入力を待っている | 画面に出たコマンドで tmux につなぎ、答える。`Ctrl+B`、`D` の順に押して抜ける |
+| tmux が見つからない | tmux を入れ、`install` をもう一度打つ |
+| 道具が見つからない | 入れてから `install` をもう一度打ち、「続きから流す」を押す |
+
+`install` の打ち直しやサービスの起こし直しでは、流している課題は止まらない。`uninstall` でも止まらないが、画面からは見えなくなるので、終わってから外す。
+
 ## 2. 開発コンテナの会話を集める
 
 Docker（Docker Desktop か Docker Engine）を使う人だけが行う。nd ランタイムを入れた OS ユーザーで、`docker` のコマンドが打てることが前提である。
