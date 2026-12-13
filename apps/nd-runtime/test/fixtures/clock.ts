@@ -2,7 +2,8 @@
 
 export type FakeClock = {
   now: () => number;
-  sleep: (ms: number) => Promise<void>;
+  /** `signal` が止まった待ちは数えない（`sleeping` が 0 なら、`run` は待ちに入らず処理を続けている） */
+  sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** 時計を進め、時刻が来た待ちを解く */
   advance: (ms: number) => void;
   /** 待っている数と、待ちを登録した通算の数 */
@@ -20,10 +21,19 @@ export function createFakeClock(startMs: number): FakeClock {
   const sleepers: { at: number; resolve: () => void }[] = [];
   return {
     now: () => current,
-    sleep: (ms) =>
+    sleep: (ms, signal) =>
       new Promise<void>((resolve) => {
         registered += 1;
-        sleepers.push({ at: current + ms, resolve });
+        const sleeper = { at: current + ms, resolve };
+        sleepers.push(sleeper);
+        signal?.addEventListener(
+          "abort",
+          () => {
+            const index = sleepers.indexOf(sleeper);
+            if (index >= 0) sleepers.splice(index, 1);
+          },
+          { once: true },
+        );
       }),
     advance: (ms) => {
       current += ms;
