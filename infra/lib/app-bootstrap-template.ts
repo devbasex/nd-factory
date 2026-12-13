@@ -364,7 +364,8 @@ export function appExecutionPolicy(input: BootstrapInput): PolicyDocument {
 
 // 2 つ目の実行の管理ポリシー。手元のオーガナイザーの資源の許可だけを持ち、拒否の文は実行の管理ポリシー（appExecutionPolicy）に
 // 任せる（同じロールに付くので、拒否はどちらの許可にも当たる）。鍵の利用の許可の作成は、この設置のタグの鍵に、
-// AWS のサービス（DynamoDB）が資源のために作る場合だけ許す
+// AWS のサービス（DynamoDB）が資源のために作る場合だけ許す。DynamoDB は表を作るとき、呼んだ主体が鍵で暗号化と復号を
+// できるかも確かめるので、この設置のタグの鍵を DynamoDB を通して使うことも許す（直に呼ぶ使用は許さない）
 export function appLocalExecutionPolicy(input: BootstrapInput): PolicyDocument {
   const shapes = arnShapes(input);
   const tagged = ownTags(input.settings, "aws:ResourceTag");
@@ -374,6 +375,12 @@ export function appLocalExecutionPolicy(input: BootstrapInput): PolicyDocument {
       ...allowStatements(Object.values(LOCAL_EXECUTION_ALLOW).flat(), shapes, {
         localKey: { ...tagged, Bool: { "kms:GrantIsForAWSResource": "true" } },
       }),
+      {
+        Effect: "Allow",
+        Action: ["kms:Decrypt", "kms:Encrypt", "kms:ReEncrypt*"],
+        Resource: shapes.localKey,
+        Condition: { StringEquals: { ...tagged.StringEquals as object, "kms:ViaService": `dynamodb.${input.region}.amazonaws.com` } },
+      },
       {
         Effect: "Allow",
         Action: "iam:PassRole",
