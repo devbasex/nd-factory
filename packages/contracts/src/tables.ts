@@ -6,15 +6,16 @@ import { costRecordCodec } from "./rows/usage.ts";
 import { cognitoSubjectCodec, delegationCodec, delegationUsedCodec, githubCodeCodec, loginCodec, loginDeleteCodec, loginLinkCodec, loginSubjectCodec, sessionRevocationCodec, userCodec } from "./rows/users.ts";
 import { destinationCodec, noticeCodec } from "./rows/notices.ts";
 import { idempotencyCodec } from "./rows/idempotency.ts";
-import { invitationCodec, machineCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
+import { invitationCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
+import { chunkCodec, connectionCodec, localSessionCodec, machineCodec, machineCountCodec, purgeMarkCodec, readMarkCodec, statusCodec, tailCodec, userPurgeMarkCodec } from "./rows/local.ts";
 import { laneCodec, segmentCodec, sprintCodec } from "./rows/sprints.ts";
 import { progressEventCodec } from "./rows/events.ts";
 import { TTL_ATTRIBUTE } from "./rows/common.ts";
 
-// サービスの 10 の表の仕様（docs/design/data.md の「表と鍵」、docs/specifications/contracts-and-core.md の「サービスのテーブル」）。
+// サービスの 11 の表の仕様（docs/design/data.md の「表と鍵」、docs/specifications/contracts-and-core.md の「サービスのテーブル」）。
 // infra の ServiceTable がこの仕様から表と索引を作る。表の名前は <prefix>-<environment>-<suffix>
 
-export const TABLE_PURPOSES = ["users", "teams", "projects", "sprints", "events", "decisions", "notices", "usage", "audit", "idempotency"] as const;
+export const TABLE_PURPOSES = ["users", "teams", "projects", "sprints", "events", "decisions", "notices", "usage", "audit", "idempotency", "local"] as const;
 
 export type TablePurpose = (typeof TABLE_PURPOSES)[number];
 
@@ -120,7 +121,6 @@ export const TABLES = defineTables([
       { name: "team", skPattern: /^TEAM$/, codec: teamCodec, writes: "overwrite" },
       { name: "seat", skPattern: new RegExp(`^SEAT#${ID}$`), codec: seatCodec, writes: "overwrite" },
       { name: "invitation", skPattern: new RegExp(`^INVITE#${ID}$`), codec: invitationCodec, writes: "overwrite" },
-      { name: "machine", skPattern: new RegExp(`^MACHINE#${ID}$`), codec: machineCodec, writes: "overwrite" },
       { name: "usage_month", skPattern: /^USAGE#\d{4}-\d{2}$/, codec: usageMonthCodec, writes: "overwrite" },
     ],
   }),
@@ -171,6 +171,24 @@ export const TABLES = defineTables([
     sortKey: false,
     ttl: true,
     rows: [{ name: "idempotency", skPattern: null, codec: idempotencyCodec, writes: "overwrite" }],
+  }),
+  table("local", {
+    // 手元のマシンと手元の会話（#399）。TTL で消える行（接続・チャンク・末尾・状態・最終閲覧時刻・手元の会話）と消えない行（マシン・数・削除待ち）が同居する。
+    // purge-pending は削除待ちのフラグの行だけが載るスパースインデックス（マシンの削除待ちは PURGE、利用者の削除待ちは PURGE_USER で見分ける）
+    ttl: true,
+    indexes: [{ name: "purge-pending", partitionKey: "purge_pending", sortKey: "sk", projection: ["machine_id", "user_id"] }],
+    rows: [
+      { name: "machine", skPattern: new RegExp(`^MACHINE#${ID}$`), codec: machineCodec, writes: "overwrite" },
+      { name: "machine_count", skPattern: /^MACHINE_COUNT$/, codec: machineCountCodec, writes: "overwrite" },
+      { name: "connection", skPattern: new RegExp(`^CONNECTION#${ID}$`), codec: connectionCodec, writes: "overwrite" },
+      { name: "read_mark", skPattern: /^LOCAL_READ$/, codec: readMarkCodec, writes: "overwrite" },
+      { name: "user_purge_mark", skPattern: /^PURGE_USER$/, codec: userPurgeMarkCodec, writes: "append" },
+      { name: "purge_mark", skPattern: /^PURGE$/, codec: purgeMarkCodec, writes: "append" },
+      { name: "status", skPattern: new RegExp(`^STATUS#${ID}#${ID}$`), codec: statusCodec, writes: "overwrite" },
+      { name: "tail", skPattern: new RegExp(`^TAIL#${ID}#${ID}#${ID}$`), codec: tailCodec, writes: "overwrite" },
+      { name: "chunk", skPattern: new RegExp(`^SESSION#${ID}#${ID}(?:#SUB#${ID})?#CHUNK#\\d{16}$`), codec: chunkCodec, writes: "append" },
+      { name: "local_session", skPattern: new RegExp(`^SESSION#${ID}#${ID}(?:#SUB#${ID})?$`), codec: localSessionCodec, writes: "overwrite" },
+    ],
   }),
 ]);
 

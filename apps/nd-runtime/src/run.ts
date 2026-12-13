@@ -1,0 +1,940 @@
+import { access, rm } from "node:fs/promises";
+import { join } from "node:path";
+import {
+  chunkRequest,
+  chunkResponse,
+  heartbeatRequest,
+  STATUS_BATCH_MAX,
+  type HeartbeatPlace,
+  type HeartbeatRequest,
+} from "@nd-factory/contracts/machine-endpoint";
+import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, HOST_CONTAINER_ID, PLACES_MAX } from "@nd-factory/contracts/rows/local";
+import { createClock } from "@nd-factory/core/clock";
+import type { DpopSigner } from "@nd-factory/core/dpop";
+import {
+  OUTDATED_FILE,
+  readOutdated,
+  readSendTimes,
+  REREGISTER_FLAG_FILE,
+  SEND_WINDOW_MS,
+  sendSigned,
+  type ClientContext,
+  type SendResult,
+} from "./client.ts";
+import {
+  collectOnce,
+  createCollectorContext,
+  createDockerRunner,
+  dockerContainerStates,
+  sizeCursor,
+  splitProbes,
+  sweepOnce,
+  SWEEP_EVERY_MS,
+  type CollectorContext,
+  type CollectorUnavailable,
+  type Cursor,
+} from "./collect.ts";
+import {
+  applyOutcome,
+  carryOver,
+  carryOverContainers,
+  keyOf,
+  readPending,
+  scanContainers,
+  scanHost,
+  slotOf,
+  toChunkItem,
+  type ChangedStatus,
+  type ContainerScan,
+  type Conv,
+  type HostScan,
+  type PendingItem,
+} from "./conversations.ts";
+import type { Io } from "./io.ts";
+import { loadSigner, type KeyDeps } from "./keystore.ts";
+import { openLog, type RuntimeLogger } from "./logs.ts";
+import {
+  addRange,
+  closeRange,
+  listChangedLogs,
+  probeHostLog,
+  rangeKeyOf,
+  sameLog,
+  sentUpTo,
+  writtenWhilePaused,
+  type ChangedLog,
+  type LogProbe,
+  type RangeKey,
+} from "./pause-ranges.ts";
+import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendView } from "./schedule.ts";
+import { hostProjectsRoots } from "./sessions.ts";
+import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
+import { acquireLock, isErrno, readState, updateState, type PausedRange, type StatusRecord, type TranscriptRecord } from "./state.ts";
+import {
+  isPaused,
+  LOG_DIR,
+  PAUSE_LOG_FILE,
+  PAUSED_FILE,
+  readPauseLog,
+  updatePauseLog,
+  writeRuntimeStatus,
+  type PauseRecord,
+  type RuntimeSnapshot,
+  type SnapshotContainer,
+  type SnapshotSession,
+} from "./status.ts";
+import { watchFiles } from "./tail.ts";
+
+// `run`: 常駐して、ホストの共有ディレクトリのセッションファイルが指す会話ログを読み、変化があったときだけ、複数の会話のチャンクを
+// 1 本の要求にまとめて送る。何を送るかの選び方は schedule.ts、会話ごとの送信の記録は conversations.ts にある。
+// 開発コンテナの会話ログは、チャンクの回の頭に収集コンテナへの docker exec を 1 回打って読み（collect.ts）、ホストの分と同じ要求に載せる。
+// 書くのは状態ディレクトリだけで、共有ディレクトリと会話ログには書かない（収集コンテナの後片付けは、消したコンテナのディレクトリだけを消す）
+
+export { nextSend, pickBatch } from "./schedule.ts";
+export type { SendView } from "./schedule.ts";
+
+/** 429 の待ちと再試行の待ちの上限（ミリ秒） */
+const RETRY_MAX_MS = 60_000;
+/** 1 回の待ちの上限（ミリ秒。通知を取りこぼしても、これだけたてば状態を見直す） */
+const WAIT_CAP_MS = 60_000;
+const SEND_WINDOW_MAX = 301;
+const SESSIONS_MAX = 50;
+const LOG_REPEAT_MS = 60_000;
+/** 状態の写しに載せるセッションの数の上限 */
+const SNAPSHOT_SESSIONS_MAX = 200;
+/** 登録のコマンドが送る時刻のファイルを作らなかったとき、最初の要求の前に待つ（ミリ秒） */
+const STARTUP_WAIT_MS = SEND_WINDOW_MS;
+
+export type RunDeps = KeyDeps & {
+  /** 自分の版（ヘッダ `ND-Runtime-Version` の値） */
+  version: string;
+  /** 止める合図（SIGINT・SIGTERM。`main` が作る） */
+  signal?: AbortSignal;
+  /** 署名器（既定は状態の保管庫から読む） */
+  signer?: DpopSigner;
+  fetch?: typeof fetch;
+  nowMs?: () => number;
+  /** 待ち。テストは時計を進めて即座に返す */
+  sleep?: (ms: number) => Promise<void>;
+  /** 共有ディレクトリ（既定は状態ディレクトリの `relay/`） */
+  relayDir?: string;
+  /** WebSocket の ping の間隔（テスト用） */
+  pingMs?: number;
+  /** 収集コンテナとのやり取り（既定は `docker` のコマンドを打つ。テストは偽の実行器で差し替える） */
+  collector?: CollectorContext;
+  /** ログの書き手（既定は状態ディレクトリの `logs/` へ書く `openLog`） */
+  logger?: RuntimeLogger;
+};
+
+/** 終了コード: 0 正常・1 手元で直せる失敗・3 登録し直しが要る・4 更新が要る */
+export async function runCommand(dir: string, io: Io, deps: RunDeps): Promise<number> {
+  let release: () => Promise<void>;
+  try {
+    release = await acquireLock(dir);
+  } catch {
+    io.err("別の nd ランタイムが動いています");
+    return 1;
+  }
+  try {
+    return await runLocked(dir, io, deps);
+  } finally {
+    await release();
+  }
+}
+
+/** `a` が `b` より新しければ正、等しければ 0、古ければ負（`1.2.3` の形の数の比べ） */
+export function compareVersions(a: string, b: string): number {
+  const left = a.split(".").map((part) => Number.parseInt(part, 10) || 0);
+  const right = b.split(".").map((part) => Number.parseInt(part, 10) || 0);
+  for (let i = 0; i < Math.max(left.length, right.length); i += 1) {
+    const diff = (left[i] ?? 0) - (right[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+type Waker = { wake: () => void; wait: (ms: number) => Promise<void> };
+
+/** 待ちを、通知（ファイルの変化・`wake`・止める合図）で切り上げられるようにする */
+function createWaker(sleep: (ms: number) => Promise<void>): Waker {
+  let pending = false;
+  let resolveWait: (() => void) | null = null;
+  return {
+    wake: () => {
+      pending = true;
+      resolveWait?.();
+    },
+    wait: async (ms) => {
+      if (pending) {
+        pending = false;
+        return;
+      }
+      await Promise.race([sleep(ms), new Promise<void>((resolve) => (resolveWait = resolve))]);
+      resolveWait = null;
+      pending = false;
+    },
+  };
+}
+
+async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
+  const initial = await readState(dir);
+  if (initial?.api === undefined || initial.token === undefined || initial.key_jwk === undefined || initial.key_storage === undefined) {
+    io.err("登録を終えていません。先に register を打ってください");
+    return 1;
+  }
+  const clock = createClock();
+  const now = deps.nowMs ?? clock.epochMs;
+
+  // 起動のとき: 登録し直しが要る印があれば、何も送らずに終わる。版が足りないときも同じ（常駐サービスに起こし直させないため）
+  if (await exists(join(dir, REREGISTER_FLAG_FILE))) return 0;
+  const outdated = await readOutdated(dir);
+  if (outdated !== null) {
+    if (compareVersions(deps.version, outdated) < 0) return 0;
+    await rm(join(dir, OUTDATED_FILE), { force: true });
+  }
+
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const signer = deps.signer ?? loadSigner(initial.key_storage, dir, deps);
+  const ctx: ClientContext = {
+    dir,
+    version: deps.version,
+    signer,
+    ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
+    nowMs: now,
+    sleep,
+  };
+  const relayDir = deps.relayDir ?? join(dir, "relay");
+  const collector = deps.collector ?? createCollectorContext(createDockerRunner(), io.env, join(dir, "nd-runtime.mjs"));
+  const signal = deps.signal;
+  const waker = createWaker(sleep);
+  signal?.addEventListener("abort", () => waker.wake(), { once: true });
+
+  const logger = deps.logger ?? openLog(dir, now);
+  const logAt = new Map<string, number>();
+  /** 同じ種類は 1 分に 1 回まで。理由の種類とラッパーの ID だけを `logs/` に書く（会話のパス・中身・token は書かない） */
+  const log = (kind: string, fields: Record<string, unknown> = {}): void => {
+    const at = now();
+    const key = `${kind}:${String(fields["session_id"] ?? "")}:${String(fields["reason"] ?? "")}`;
+    if (at - (logAt.get(key) ?? Number.NEGATIVE_INFINITY) < LOG_REPEAT_MS) return;
+    logAt.set(key, at);
+    logger.warn(kind, fields);
+  };
+  const startedAtIso = new Date(now()).toISOString();
+  logger.info("run_started", { version: deps.version });
+
+  // ---- 送信の記録 ----
+  const records: TranscriptRecord[] = [...(initial.transcripts ?? [])];
+  let sentStatuses: StatusRecord[] = [...(initial.status_sent ?? [])];
+  let pausedRanges: PausedRange[] = [...(initial.paused_ranges ?? [])];
+  let recordsChanged = false;
+  const persist = async (): Promise<void> => {
+    recordsChanged = false;
+    await updateState(dir, (state) => ({ ...state, transcripts: records, status_sent: sentStatuses, paused_ranges: pausedRanges }));
+  };
+
+  // ---- 送る側の状態（メモリ） ----
+  const muted = initial.send_declined === true;
+  const sendTimes = await readSendTimes(dir);
+  let lastRequestAtMs: number | null = sendTimes === null || sendTimes.length === 0 ? null : (sendTimes[sendTimes.length - 1] ?? null);
+  let lastRequestKind: SendView["lastRequestKind"] = null;
+  let lastHeartbeatAtMs: number | null = null;
+  let lastRoundAtMs: number | null = null;
+  let blockedUntilMs = sendTimes === null ? now() + STARTUP_WAIT_MS : 0;
+  let chunksBlockedUntilMs = 0;
+  let intervalMs = REQUEST_SPACING_MS;
+  let wakePending = false;
+  let retryDelayMs = REQUEST_SPACING_MS;
+  /** 最後に 2xx を受けた時刻と、量の上限の待ち（状態の写しに載せる） */
+  let lastOkAtMs: number | null = null;
+  let limited: { kind: "request_limit" | "storage_limit"; untilMs: number } | null = null;
+  let stopReason = "signal";
+  /** 一時停止の間か（`paused` か、再開の時刻の無い記録）。回ごとに読み直す */
+  let paused = false;
+  /** 再開の時刻を持ち、まだ送らない範囲へ変換し終えていない一時停止の記録 */
+  let pendingResumes: PauseRecord[] = [];
+  /** 最後のハートビートに載せた置き場（状態の写しの「集めているコンテナ」） */
+  let lastPlaces: HeartbeatPlace[] = [];
+  const reported = new Set<string>();
+  const deferredKeys = new Set<string>();
+  const stalledSize = new Map<string, number>();
+
+  let scan: HostScan | null = null;
+  /** セッションファイルが消えたか別の会話ログを指すようになった後も、送り切るまで残す会話ログ（`carryOver`） */
+  let draining: Conv[] = [];
+  /** 最後に読めた開発コンテナの分（収集コンテナを使えない回は前の値のまま。増えた分は持たない） */
+  let containerScan: ContainerScan | null = null;
+  /** 開発コンテナの、セッションファイルが消えた後も送り切るまで残す会話ログ（`carryOverContainers`） */
+  let containerDraining: Conv[] = [];
+  /** 収集コンテナの状態（ハートビートの `collector`）と、最後の回に読めたか（読めない回は `places` を載せない） */
+  let collectorState: "running" | CollectorUnavailable = "not_used";
+  let collectedOk = false;
+  /** 置き場ごとの、最後に動いているのを見た時刻（ハートビートの `places` の `last_seen_at`）、最後に送った状態、その状態に変わった時刻 */
+  const placeSeen = new Map<string, { at: number; state: HeartbeatPlace["state"]; changedAt: number }>();
+  /** この回に収集コンテナで見た、開発コンテナの会話ログの大きさ（パスごと） */
+  let containerProbes = new Map<string, LogProbe>();
+  /** この回に収集コンテナが返した、一時停止の後に書かれた会話ログ（開発コンテナの ID ごと。一覧を作れなかったコンテナは入らない） */
+  let containerChanged = new Map<string, readonly ChangedLog[]>();
+  /** 会話ログの無くなった送らない範囲を最後に片付けた時刻（メモリ。起動の後の最初の回と、その後は 1 日に 1 回） */
+  let lastRangePruneAtMs: number | null = null;
+  const rangesPruneDue = (): boolean => lastRangePruneAtMs === null || now() - lastRangePruneAtMs >= SWEEP_EVERY_MS;
+  let lastSweptAtMs: number | null = initial.last_sweep_at ?? null;
+  /** 後片付けを最後に試した時刻（メモリ）。失敗した後も 24 時間は打ち直さない */
+  let lastSweepTriedAtMs: number | null = null;
+  /** 送る対象の会話ログ。同じ手元の会話では、前の会話ログ（`draining`）の残りを先に送る */
+  const allConvs = (): Conv[] => [...draining, ...containerDraining, ...(scan?.convs ?? []), ...(containerScan?.convs ?? [])];
+  /** 開発コンテナの status のうち、最後に送った値から変わったもの */
+  const containerStatuses = (): ChangedStatus[] =>
+    (containerScan?.statuses ?? []).filter((s) => sentStatuses.find((r) => r.container_id === s.containerId && r.session_id === s.sessionId)?.sha256 !== s.sha256);
+  const reportedAll = (): HostScan["reported"] => [...(scan?.reported ?? []), ...(containerScan?.reported ?? [])];
+  let dirty = true;
+  let pendingStatuses: ChangedStatus[] = [];
+  /** この回で送るものが残っている会話ログ（`slotOf`）。会話ログごとの回の頭の大きさを持つ */
+  let roundTargets = new Map<string, number>();
+  let roundRemaining = false;
+
+  // ---- WebSocket ----
+  let socketUrlKnown = initial.socket_url !== undefined && initial.socket_url !== "";
+  const socket: { handle: WakeHandle | null } = { handle: null };
+  let wsRetryAtMs: number | null = socketUrlKnown && !muted ? now() : null;
+  let wsFailures = 0;
+  let wsNeedsHttp = false;
+  const onWake = (): void => {
+    wakePending = true;
+    waker.wake();
+  };
+  const startConnect = (): void => {
+    socket.handle?.close();
+    wsRetryAtMs = Number.POSITIVE_INFINITY; // つなぐ間は、次を選ばない
+    socket.handle = connectWake(ctx, onWake, {
+      ...(deps.pingMs === undefined ? {} : { pingMs: deps.pingMs }),
+      onOpen: () => {
+        wsFailures = 0;
+        waker.wake();
+      },
+      onClosed: (info) => {
+        socket.handle = null;
+        const at = now();
+        if (info.status === 401) {
+          // 要求の nonce が古い。次の HTTP の応答で nonce を受けてからつなぐ
+          wsNeedsHttp = true;
+        } else if (info.status === 426) {
+          wsRetryAtMs = null; // HTTP の要求の 426 で止まる
+        } else if (info.status === 429) {
+          const wait = Math.min((info.retryAfterSeconds ?? 60) * 1000, 86_400_000);
+          blockedUntilMs = Math.max(blockedUntilMs, at + wait);
+          wsRetryAtMs = at + wait;
+        } else {
+          if (info.everOpened) wsFailures = 0;
+          wsRetryAtMs = at + wakeBackoffMs(wsFailures);
+          wsFailures += 1;
+        }
+        waker.wake();
+      },
+    });
+  };
+
+  // ---- ファイルの監視 ----
+  let watched = "";
+  const watcher: { stop: (() => void) | null } = { stop: null };
+  const rewatch = (current: HostScan): void => {
+    const paths = [join(relayDir, "sessions"), join(dir, PAUSED_FILE), join(dir, PAUSE_LOG_FILE)];
+    for (const notice of current.reported) {
+      paths.push(join(relayDir, "sessions", `${notice.sessionId}.json`), join(relayDir, "sessions", `${notice.sessionId}.status.json`), notice.transcriptPath);
+    }
+    for (const conv of draining) if (conv.path !== null) paths.push(conv.path);
+    const signature = [...new Set(paths)].sort().join("\n");
+    if (signature === watched) return;
+    watched = signature;
+    watcher.stop?.();
+    watcher.stop = watchFiles([...new Set(paths)], () => {
+      dirty = true;
+      waker.wake();
+    });
+  };
+
+  const refresh = async (): Promise<HostScan> => {
+    dirty = false;
+    const state = await readState(dir);
+    const previous = allConvs();
+    const current = await scanHost({
+      relayDir,
+      home: io.home,
+      extraConfigDirs: state?.extra_config_dirs ?? [],
+      records,
+      sentStatuses,
+      onRecordsChanged: () => {
+        recordsChanged = true;
+      },
+    });
+    scan = current;
+    draining = await carryOver(previous, current.convs, records, current.noRelayPaths);
+    pendingStatuses = [...current.statuses, ...containerStatuses()];
+    if (recordsChanged) await persist();
+    for (const item of current.rejected) log("session_not_read", { session_id: item.sessionId, reason: item.reason });
+    rewatch(current);
+    return current;
+  };
+
+  /** 送っていないバイト列がありそうか（会話ログの大きさが送信済みのオフセットより大きい）。行の途中で止まっている間は数えない */
+  const approxPending = (): boolean => {
+    if (pendingStatuses.length > 0) return true;
+    return allConvs().some((conv) => {
+      const slot = slotOf(conv);
+      if (deferredKeys.has(slot)) return true;
+      const rec = conv.record;
+      if (conv.path === null) return rec.sent_offset > 0;
+      if (rec.sent_offset > 0 && (rec.dev !== conv.dev || rec.ino !== conv.ino)) return true;
+      return conv.size > rec.sent_offset && stalledSize.get(slot) !== conv.size;
+    });
+  };
+
+  const buildView = (at: number, paused: boolean): SendView => {
+    const connected = socket.handle?.connected() === true;
+    const unreported = reportedAll().some((notice) => !reported.has(keyOf(notice.containerId, notice.sessionId)));
+    return {
+      lastRequestAtMs,
+      lastRequestKind,
+      lastHeartbeatAtMs,
+      blockedUntilMs,
+      chunksBlockedUntilMs,
+      paused,
+      wsConnected: connected,
+      wsRetryAtMs: socketUrlKnown && !paused ? wsRetryAtMs : null,
+      hasPending: approxPending(),
+      roundRemaining,
+      wakePending,
+      unreportedSession: unreported,
+      intervalMs: connected ? intervalMs : Math.min(intervalMs, DISCONNECTED_INTERVAL_MS),
+      lastRoundAtMs,
+    };
+  };
+
+  /** 応答の値（間隔・WebSocket の URL）を取り込む。2xx の後 */
+  const afterOk = async (): Promise<void> => {
+    const state = await readState(dir);
+    if (state?.request_interval_seconds !== undefined) intervalMs = state.request_interval_seconds * 1000;
+    if (state?.socket_url !== undefined && state.socket_url !== "") {
+      socketUrlKnown = true;
+      if (wsRetryAtMs === null && !muted) wsRetryAtMs = now();
+    }
+    if (wsNeedsHttp) {
+      wsNeedsHttp = false;
+      wsRetryAtMs = now();
+    }
+    retryDelayMs = REQUEST_SPACING_MS;
+    lastOkAtMs = now();
+  };
+
+  type Step = { exit: number } | { exit?: undefined };
+
+  /** 送れなかった結果を扱う。止めるときは終了コードを返す */
+  const handleFailure = (result: Exclude<SendResult, { kind: "ok" }>): Step => {
+    const at = now();
+    switch (result.kind) {
+      case "outdated":
+        stopReason = "outdated";
+        log("runtime_outdated", { min_version: result.outdated });
+        io.err("nd ランタイムを更新してください");
+        return { exit: 4 };
+      case "stopped":
+        stopReason = result.reason;
+        log("stopped", { reason: result.reason, status: result.status });
+        io.err(result.reason === "clock_skew" ? "手元の時計を合わせてください" : "画面で登録し直してください");
+        return { exit: result.exitCode };
+      case "limited": {
+        const until = at + result.retryAfterSeconds * 1000;
+        if (result.limited === "request_limit") blockedUntilMs = Math.max(blockedUntilMs, until);
+        else chunksBlockedUntilMs = Math.max(chunksBlockedUntilMs, until);
+        limited = { kind: result.limited, untilMs: until };
+        log("limited", { reason: result.limited, retry_after: result.retryAfterSeconds });
+        return {};
+      }
+      case "retry":
+      case "rejected": {
+        // つながらない・5xx・拒み: 送信済みのオフセットを進めず、間隔を倍にして 60 秒まで延ばす
+        retryDelayMs = Math.min(retryDelayMs * 2, RETRY_MAX_MS);
+        blockedUntilMs = Math.max(blockedUntilMs, at + retryDelayMs);
+        log("send_failed", { reason: result.kind === "retry" ? result.reason : String(result.status) });
+        return {};
+      }
+    }
+  };
+
+  /**
+   * ハートビートの `places`（開発コンテナの置き場）。収集コンテナで読めなかった回と `docker ps` を打てなかった回は載せない（サーバーは前の値を保つ）。
+   * 状態は `container.json` の Docker のコンテナの ID を `docker ps -a` と照合して決め、`container.json` が無ければ前の値か `running` にする
+   */
+  const heartbeatPlaces = async (): Promise<HeartbeatPlace[] | undefined> => {
+    // 一時停止の間は places を載せない（サーバーは前の値を保つ）。収集コンテナへも何も打たない
+    if (muted || paused || !collectedOk || containerScan === null) return undefined;
+    const states = await dockerContainerStates(collector);
+    if (states === null) return undefined;
+    const at = now();
+    const places = containerScan.containers.slice(0, PLACES_MAX).map((container): HeartbeatPlace => {
+      const previous = placeSeen.get(container.container_id);
+      const docker = container.docker_container_id;
+      const state: HeartbeatPlace["state"] = docker === undefined ? (previous?.state ?? "running") : (states.get(docker) ?? "removed");
+      const seenAt = state === "running" ? at : (previous?.at ?? container.changed_at ?? at);
+      // 初めて見た置き場は、ディレクトリの変更の時刻を変わった時刻にする
+      const changedAt = previous === undefined ? (container.changed_at ?? at) : previous.state === state ? previous.changedAt : at;
+      placeSeen.set(container.container_id, { at: seenAt, state, changedAt });
+      return { container_id: container.container_id, container_name: container.container_name, state, last_seen_at: new Date(seenAt).toISOString() };
+    });
+    lastPlaces = places;
+    return places;
+  };
+
+  const heartbeatBody = (current: HostScan, places: HeartbeatPlace[] | undefined): HeartbeatRequest => {
+    const readAt = new Date(now()).toISOString();
+    const names = new Map((containerScan?.reported ?? []).map((n) => [keyOf(n.containerId, n.sessionId), n.containerName]));
+    // 一時停止の間は、在ることも送らない（sessions と statuses を空にする）
+    const quiet = muted || paused;
+    const sessions = quiet
+      ? []
+      : reportedAll()
+          .slice(0, SESSIONS_MAX)
+          .map((notice) => {
+            const containerName = names.get(keyOf(notice.containerId, notice.sessionId));
+            return {
+              container_id: notice.containerId,
+              ...(containerName === undefined ? {} : { container_name: containerName }),
+              session_id: notice.sessionId,
+              name: notice.name,
+              role: notice.role,
+              started_at: notice.startedAt,
+              ...(notice.ndfVersion === undefined ? {} : { ndf_version: notice.ndfVersion }),
+            };
+          });
+    const statuses = quiet ? [] : pendingStatuses.slice(0, STATUS_BATCH_MAX).map((s) => ({ ...s.item, read_at: readAt }));
+    const rejected = [...current.rejected, ...(containerScan?.rejected ?? [])];
+    return heartbeatRequest.parse({
+      sessions,
+      ...(places === undefined ? {} : { places }),
+      ...(statuses.length > 0 ? { statuses } : {}),
+      paused,
+      collector: collectorState,
+      no_organizer: current.noOrganizer && (containerScan?.noOrganizer ?? true),
+      rejected_sessions: rejected.filter((item) => item.scope === "session").length,
+      key_storage: initial.key_storage,
+    });
+  };
+
+  /**
+   * チャンクの回の頭に 1 回だけ呼ぶ。収集コンテナへ `collect` の `docker exec` を 1 回打ち、開発コンテナの増えた分を会話ログの記録に結びつける。
+   * 使えない回は開発コンテナの分の位置を進めず（増えた分を持たない）、ホストの分だけを送る
+   */
+  const collectRound = async (): Promise<void> => {
+    const previousConvs = [...containerDraining, ...(containerScan?.convs ?? [])];
+    const cursors: Cursor[] = [...new Set(previousConvs.map((conv) => conv.record))]
+      .sort((a, b) => a.last_sent_at - b.last_sent_at)
+      .map((rec) => ({ container_id: rec.container_id, path: rec.path, device: rec.dev, inode: rec.ino, offset: rec.sent_offset }));
+    const logPaths = [
+      ...[...new Set([...records, ...previousConvs.map((conv) => conv.record)])].map((r) => ({ container_id: r.container_id, path: r.path })),
+      ...pausedRanges.flatMap((range) => (range.paths ?? []).map((path) => ({ container_id: range.container_id, path }))),
+    ];
+    const probed = new Map(
+      logPaths.filter((r) => r.container_id !== HOST_CONTAINER_ID && needsProbe(rangeKeyOf(r.container_id, r.path))).map((r) => [r.path, r.container_id]),
+    );
+    // 大きさだけを見る行は本文を返さず量の上限に当たらないので、先に並べる
+    const changedSince = pendingResumes.length === 0 ? undefined : Math.floor(Math.min(...pendingResumes.map((r) => r.paused_at)));
+    const result = await collectOnce(collector, [...[...probed].map(([path, containerId]) => sizeCursor(containerId, path)), ...cursors], undefined, changedSince);
+    containerProbes = new Map();
+    containerChanged = new Map("unavailable" in result ? [] : (result.changed_logs ?? []).map((c) => [c.container_id, c.logs]));
+    if ("unavailable" in result) {
+      collectorState = result.unavailable;
+      collectedOk = false;
+      for (const conv of previousConvs) conv.fetched = null;
+      if (result.unavailable !== "not_used") log("collector_unavailable", { reason: result.unavailable });
+    } else {
+      collectorState = "running";
+      collectedOk = true;
+      const { probes, reads } = splitProbes(result.reads);
+      for (const path of probed.keys()) containerProbes.set(path, probes.get(path) ?? { kind: "unreadable" });
+      containerScan = scanContainers({ ...result, reads }, {
+        records,
+        onRecordsChanged: () => {
+          recordsChanged = true;
+        },
+      });
+      // セッションファイルが消えた会話ログも、送っていない分が残る間は送り切る（ラッパーは終わるときにセッションファイルを消す）
+      containerDraining = carryOverContainers(previousConvs, containerScan.convs, records, reads, containerScan.noRelayPaths);
+      if (recordsChanged) await persist();
+      for (const item of containerScan.rejected) log("session_not_read", { session_id: item.sessionId, reason: item.reason });
+      pendingStatuses = [...(scan?.statuses ?? []), ...containerStatuses()];
+    }
+    // 1 日に 1 回、消したコンテナのディレクトリを片付ける
+    const sweepRef = Math.max(lastSweptAtMs ?? Number.NEGATIVE_INFINITY, lastSweepTriedAtMs ?? Number.NEGATIVE_INFINITY);
+    if (collectorState === "running" && now() - sweepRef >= SWEEP_EVERY_MS) {
+      lastSweepTriedAtMs = now();
+      const removed = await sweepOnce(collector, now(), null);
+      if (removed !== null) {
+        lastSweptAtMs = now();
+        const sweptAt = lastSweptAtMs;
+        await updateState(dir, (state) => ({ ...state, last_sweep_at: sweptAt }));
+        if (removed.length > 0) log("containers_swept", { count: removed.length });
+      }
+    }
+  };
+
+  /** その置き場に、送らない範囲へ変換し終えていない再開の記録が残るか（残る間は、その置き場のチャンクと status を送らない） */
+  const blockedPlace = (containerId: string): boolean => pendingResumes.some((r) => !r.converted.includes(containerId));
+
+  /** 同じ会話ログ（置き場とファイル名の組）の記録。まだ記録に入れていない仮の記録（開発コンテナの写しの照合の間）も含める */
+  const recordsOf = (key: RangeKey): TranscriptRecord[] =>
+    [...new Set([...records, ...allConvs().map((conv) => conv.record)])].filter((r) => sameLog(rangeKeyOf(r.container_id, r.path), key));
+
+  /** 大きさを見る要のある会話ログか（再開の記録をまだ変換していない置き場・終わりの決まっていない範囲・後片付けの回の範囲） */
+  const needsProbe = (key: RangeKey): boolean =>
+    blockedPlace(key.container_id) || pausedRanges.some((range) => sameLog(range, key) && (range.end === null || rangesPruneDue()));
+
+  /** 範囲の会話ログのパスごとの今の大きさ。開発コンテナのパスのうち、この回に見ていないものがあれば null（次の回に見る） */
+  const probeLog = async (key: RangeKey & { paths?: string[] | undefined }): Promise<Map<string, LogProbe> | null> => {
+    const probes = new Map<string, LogProbe>();
+    for (const path of new Set([...recordsOf(key).map((r) => r.path), ...(key.paths ?? [])])) {
+      const probe = key.container_id === HOST_CONTAINER_ID ? await probeHostLog(path) : containerProbes.get(path);
+      if (probe === undefined) return null;
+      probes.set(path, probe);
+    }
+    return probes;
+  };
+
+  /**
+   * 終わりの決まっていない範囲の終わりを決め、後片付けの回には、会話ログの無くなった範囲を消す。開発コンテナの範囲は、collect で読めた回だけ扱う。
+   * 終わりを決められない範囲は残し、その会話ログだけを、次に決められる回まで送らない
+   */
+  const settleRanges = async (): Promise<void> => {
+    if (pausedRanges.length === 0) return;
+    const places = new Set((containerScan?.containers ?? []).map((c) => c.container_id));
+    const prune = rangesPruneDue();
+    let next: PausedRange[] = [];
+    for (const range of pausedRanges) {
+      const onHost = range.container_id === HOST_CONTAINER_ID;
+      if (!onHost && !collectedOk) {
+        next.push(range);
+        continue;
+      }
+      // コンテナのディレクトリごと片付いた
+      if (!onHost && !places.has(range.container_id)) continue;
+      const probes = range.end === null || prune ? await probeLog(range) : null;
+      if (probes === null) next.push(range);
+      else if (range.end === null) next = addRange(next, closeRange(range, recordsOf(range), probes) ?? range);
+      else if (![...probes.values()].every((probe) => probe.kind === "missing")) next.push(range);
+    }
+    if (prune && (collectedOk || collectorState === "not_used")) lastRangePruneAtMs = now();
+    if (JSON.stringify(next) === JSON.stringify(pausedRanges)) return;
+    pausedRanges = next;
+    await persist();
+  };
+
+  /**
+   * 再開の記録を、置き場ごとに送らない範囲（`paused_ranges`）へ変換する。チャンクの回の頭（読み直しと collect の後）に呼ぶ。
+   * 再開より前に起動したセッションと、すでに終わったセッションの会話ログは、送信済みのオフセットから後ろを、終わりの決まっていない範囲として
+   * `state.json` に書き終えてから、記録の `converted` に置き場を足す。範囲の終わりは `settleRanges` が今の大きさで決める。
+   * 止めている間に始まって終わり、一度も見つけられなかった会話ログは、置き場の会話ログの一覧から、止めた後に書かれ再開の前からあるものを探し、
+   * 今の大きさまでを送らない範囲にする。
+   * ホストとすべての開発コンテナを終えた記録は消す。開発コンテナは、この回に collect で読めた置き場だけを変換する
+   */
+  const convertPauses = async (): Promise<void> => {
+    if (pendingResumes.length === 0) return;
+    const containers = collectedOk ? (containerScan?.containers ?? []).map((c) => c.container_id) : [];
+    // 変換を終えたと言える置き場の全体。収集コンテナを使ったことが無く（後片付けの時刻も会話ログの記録も無い）、今も無い（not_used）ならホストだけ。
+    // ほかの読めなかった回は決められないので記録を残す（収集コンテナを消して作り直す間に記録を消すと、止めていた間の会話を後で送ってしまう）
+    const hostOnly = collectorState === "not_used" && lastSweptAtMs === null && records.every((r) => r.container_id === HOST_CONTAINER_ID);
+    const allPlaces = collectedOk ? [HOST_CONTAINER_ID, ...containers] : hostOnly ? [HOST_CONTAINER_ID] : null;
+    const ready = [HOST_CONTAINER_ID, ...containers.filter((place) => containerChanged.has(place))].filter((place) => blockedPlace(place));
+    if (ready.length === 0) return;
+    const startedAt = new Map(allConvs().map((conv) => [conv.record, Date.parse(conv.notice.startedAt)]));
+    /** 再開の後に起動したセッションの記録は、それだけでは送らない範囲を作らない（終わったセッションの起動の時刻は分からないので作る側に倒す） */
+    const startedLater = (rec: TranscriptRecord): boolean => {
+      const started = startedAt.get(rec);
+      return started !== undefined && pendingResumes.every((r) => r.converted.includes(rec.container_id) || started >= (r.resumed_at ?? Number.POSITIVE_INFINITY));
+    };
+    const hit = [...new Set([...records, ...startedAt.keys()])].filter((rec) => ready.includes(rec.container_id) && !startedLater(rec));
+    for (const rec of hit) {
+      const key = rangeKeyOf(rec.container_id, rec.path);
+      pausedRanges = addRange(pausedRanges, { ...key, start: sentUpTo(recordsOf(key)), end: null });
+    }
+    for (const place of ready) {
+      const pauses = pendingResumes.filter((r) => !r.converted.includes(place));
+      const changed =
+        place === HOST_CONTAINER_ID
+          ? await listChangedLogs(await hostProjectsRoots(io.home, (await readState(dir))?.extra_config_dirs ?? []), Math.min(...pauses.map((r) => r.paused_at)))
+          : (containerChanged.get(place) ?? []);
+      for (const log of changed) {
+        if (!pauses.some((pause) => writtenWhilePaused(log, pause))) continue;
+        const key = rangeKeyOf(place, log.path);
+        const known = recordsOf(key);
+        const paths = known.some((r) => r.path === log.path) ? {} : { paths: [log.path] };
+        pausedRanges = addRange(pausedRanges, { ...key, start: sentUpTo(known), end: log.size, ...paths });
+      }
+    }
+    await persist();
+    const targets = new Set(pendingResumes.map((r) => r.paused_at));
+    try {
+      const next = await updatePauseLog(dir, (records) =>
+        records.flatMap((r) => {
+          // ロックの中で読み直した並びのうち、変換したその記録だけを変え、ほかはそのまま残す
+          if (!targets.has(r.paused_at) || r.resumed_at === undefined) return [r];
+          const converted = [...new Set([...r.converted, ...ready])];
+          return allPlaces !== null && allPlaces.every((place) => converted.includes(place)) ? [] : [{ ...r, converted }];
+        }),
+      );
+      pendingResumes = next.filter((r) => r.resumed_at !== undefined);
+    } catch {
+      // 記録が残るので、その置き場は送らないまま、次の回に続きを変換する
+      log("pause_log_locked");
+    }
+  };
+
+  const markStatusesSent = (sent: readonly ChangedStatus[]): void => {
+    if (sent.length === 0) return;
+    sentStatuses = [
+      ...sentStatuses.filter((r) => !sent.some((s) => s.containerId === r.container_id && s.sessionId === r.session_id)),
+      ...sent.map((s) => ({ container_id: s.containerId, session_id: s.sessionId, sha256: s.sha256 })),
+    ];
+    pendingStatuses = pendingStatuses.filter((s) => !sent.includes(s));
+  };
+
+  const doHeartbeat = async (): Promise<Step> => {
+    const current = await refresh();
+    const body = heartbeatBody(current, await heartbeatPlaces());
+    const sentAt = now();
+    lastRequestAtMs = sentAt;
+    lastRequestKind = "heartbeat";
+    wakePending = false;
+    const result = await sendSigned("heartbeats/create", body, ctx);
+    if (result.kind !== "ok") return handleFailure(result);
+    lastHeartbeatAtMs = sentAt;
+    for (const session of body.sessions) reported.add(keyOf(session.container_id, session.session_id));
+    markStatusesSent(pendingStatuses.slice(0, body.statuses?.length ?? 0));
+    await persist();
+    await afterOk();
+    return {};
+  };
+
+  const doChunkStep = async (): Promise<Step> => {
+    const continuing = lastRequestKind === "chunk" && roundRemaining;
+    if (!continuing) {
+      // 新しい回の頭: 会話ログとセッションファイルと status を読み直し、この回で送る会話を決める
+      lastRoundAtMs = now();
+      wakePending = false;
+      await refresh();
+      await collectRound();
+      await convertPauses();
+      await settleRanges();
+      roundTargets = new Map(allConvs().map((conv) => [slotOf(conv), conv.size]));
+    }
+    if (scan === null) return {};
+    const at = now();
+    const items: PendingItem[] = [];
+    // pickBatch は手元の会話ごとに最初のチャンクを選ぶので、前の会話ログ（draining）の残りが新しい会話ログより先に送られる
+    for (const conv of allConvs()) {
+      const slot = slotOf(conv);
+      if (continuing && !roundTargets.has(slot)) continue;
+      if (blockedPlace(conv.containerId)) continue;
+      const item = await readPending(conv, deferredKeys.has(slot), at, pausedRanges);
+      if (item === null) {
+        stalledSize.set(slot, conv.size);
+        roundTargets.delete(slot);
+        // 終わった会話ログの、改行の無い末尾は待たない
+        draining = draining.filter((d) => d !== conv);
+      } else {
+        stalledSize.delete(slot);
+        items.push(item);
+      }
+    }
+    const openStatuses = pendingStatuses.filter((s) => !blockedPlace(s.containerId));
+    const batch = pickBatch(items, openStatuses, { maxChunks: BATCH_MAX_CHUNKS, maxBytes: BATCH_BODY_LIMIT, maxStatuses: STATUS_BATCH_MAX });
+    // storage_limit の待ちの間はチャンクを送らない（変わった status はハートビートに載せる）
+    const chunks = at < chunksBlockedUntilMs ? [] : batch.chunks;
+    const statuses = at < chunksBlockedUntilMs ? [] : batch.statuses;
+    if (chunks.length === 0 && statuses.length === 0) {
+      roundRemaining = false;
+      return {};
+    }
+    const readAt = new Date(at).toISOString();
+    const parsed = chunkRequest.safeParse({
+      chunks: chunks.map(toChunkItem),
+      ...(statuses.length > 0 ? { statuses: statuses.map((s) => ({ ...s.item, read_at: readAt })) } : {}),
+    });
+    if (!parsed.success) {
+      log("request_invalid", { reason: "chunk_request" });
+      roundRemaining = false;
+      return {};
+    }
+    lastRequestAtMs = at;
+    lastRequestKind = "chunk";
+    wakePending = false;
+    const result = await sendSigned("local_messages/create", parsed.data, ctx);
+    if (result.kind !== "ok") {
+      roundRemaining = false;
+      return handleFailure(result);
+    }
+    const response = chunkResponse.safeParse(result.body);
+    if (!response.success || response.data.results.length !== chunks.length) {
+      log("response_invalid", { reason: "chunk_response" });
+      return handleFailure({ kind: "retry", reason: "response_invalid" });
+    }
+    deferredKeys.clear();
+    for (const [index, item] of chunks.entries()) {
+      const outcome = response.data.results[index];
+      if (outcome === undefined) continue;
+      const slot = slotOf(item.conv);
+      if (await applyOutcome(item, outcome, now())) deferredKeys.add(slot);
+      else if (outcome.result === "stored" || outcome.result === "duplicate") {
+        const head = roundTargets.get(slot) ?? 0;
+        if (item.kind === "gap" ? item.conv.size === 0 || item.conv.path === null : item.conv.record.sent_offset >= head) roundTargets.delete(slot);
+      }
+    }
+    markStatusesSent(statuses);
+    await persist();
+    await afterOk();
+    roundRemaining = roundTargets.size > 0 || deferredKeys.size > 0 || pendingStatuses.length > 0;
+    return {};
+  };
+
+  /** 一時停止の印と記録を読み直す。止めたら WebSocket を閉じ、再開したらつなぎ直す */
+  const checkPause = async (): Promise<void> => {
+    let records: PauseRecord[] | null;
+    try {
+      records = await readPauseLog(dir);
+    } catch {
+      log("pause_log_unreadable");
+      records = null;
+    }
+    // 読めない記録は、止めている側に倒す（どの置き場も送らない）
+    const nowPaused = records === null || (await isPaused(dir, records));
+    pendingResumes = records === null ? [{ paused_at: 0, converted: [] }] : records.filter((r) => r.resumed_at !== undefined);
+    if (nowPaused && !paused) {
+      socket.handle?.close();
+      socket.handle = null;
+      logger.info("paused");
+    } else if (!nowPaused && paused) {
+      if (socketUrlKnown && !muted) wsRetryAtMs = now();
+      dirty = true;
+      logger.info("resumed");
+    }
+    paused = nowPaused;
+  };
+
+  const snapshotSessions = (): SnapshotSession[] => {
+    const names = new Map((containerScan?.containers ?? []).map((c) => [c.container_id, c.container_name ?? undefined]));
+    const nameOf = (containerId: string): { container_name?: string } => {
+      const name = names.get(containerId);
+      return name === undefined || name === null ? {} : { container_name: name };
+    };
+    const hasStatus = (containerId: string, sessionId: string): boolean =>
+      sentStatuses.some((r) => r.container_id === containerId && r.session_id === sessionId) || pendingStatuses.some((s) => s.containerId === containerId && s.sessionId === sessionId);
+    const sending = reportedAll().map((n): SnapshotSession => ({
+      container_id: n.containerId,
+      ...nameOf(n.containerId),
+      session_id: n.sessionId,
+      name: n.name,
+      role: n.role,
+      state: "sending",
+      has_status: hasStatus(n.containerId, n.sessionId),
+      transcript_path: n.transcriptPath,
+    }));
+    const quiet = [...(scan?.quiet ?? []), ...(containerScan?.quiet ?? [])].map((n): SnapshotSession => ({
+      container_id: n.containerId,
+      ...nameOf(n.containerId),
+      session_id: n.sessionId,
+      name: n.name,
+      role: n.role,
+      state: "no_relay",
+    }));
+    const rejected = [...(scan?.rejected ?? []), ...(containerScan?.rejected ?? [])]
+      .filter((item) => item.scope === "session")
+      .map((item): SnapshotSession => ({ container_id: item.containerId, ...nameOf(item.containerId), session_id: item.sessionId, state: "rejected", reason: item.reason }));
+    return [...sending, ...quiet, ...rejected].slice(0, SNAPSHOT_SESSIONS_MAX);
+  };
+
+  /** 手元の状態の写し（`runtime-status.json`）。会話の中身・token・proof・サーバーの nonce を持たない */
+  const snapshot = (stopped?: RuntimeSnapshot["stopped"]): RuntimeSnapshot => {
+    const at = now();
+    const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString());
+    return {
+      version: deps.version,
+      pid: process.pid,
+      started_at: startedAtIso,
+      paused,
+      limited: limited !== null && limited.untilMs > at ? { kind: limited.kind, until: new Date(limited.untilMs).toISOString() } : null,
+      last_request_at: iso(lastRequestAtMs),
+      last_ok_at: iso(lastOkAtMs),
+      sessions: snapshotSessions(),
+      collector: collectorState,
+      containers: lastPlaces.map((p): SnapshotContainer => ({
+        container_id: p.container_id,
+        ...(p.container_name === null || p.container_name === undefined ? {} : { container_name: p.container_name }),
+        state: p.state,
+        changed_at: new Date(placeSeen.get(p.container_id)?.changedAt ?? now()).toISOString(),
+      })),
+      log_dir: join(dir, LOG_DIR),
+      log_error: logger.failed(),
+      ...(stopped === undefined ? {} : { stopped }),
+    };
+  };
+  const saveSnapshot = async (stopped?: RuntimeSnapshot["stopped"]): Promise<void> => {
+    try {
+      await writeRuntimeStatus(dir, snapshot(stopped));
+    } catch (error) {
+      log("status_write_failed", { reason: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "error" });
+    }
+  };
+
+  // ---- 繰り返し ----
+  let exitCode = 0;
+  try {
+    for (;;) {
+      if (signal?.aborted === true) break;
+      try {
+        await checkPause();
+        if (dirty) await refresh();
+        await saveSnapshot();
+        const at = now();
+        const times = (await readSendTimes(dir)) ?? [];
+        const recent = times.filter((time) => time > at - SEND_WINDOW_MS);
+        const windowFreeAt = recent.length >= SEND_WINDOW_MAX ? (recent[recent.length - SEND_WINDOW_MAX] ?? at) + SEND_WINDOW_MS : at;
+        let decision = nextSend(buildView(at, muted || paused), at);
+        if (decision.kind !== "wait" && windowFreeAt > at) decision = { kind: "wait", atMs: windowFreeAt };
+
+        if (decision.kind === "wait") {
+          await waker.wait(Math.min(Math.max(decision.atMs - at, 0), WAIT_CAP_MS));
+          continue;
+        }
+        if (decision.kind === "connect") {
+          lastRequestAtMs = at;
+          lastRequestKind = "connect";
+          startConnect();
+          continue;
+        }
+        const step = decision.kind === "heartbeat" ? await doHeartbeat() : await doChunkStep();
+        if (step.exit !== undefined) {
+          exitCode = step.exit;
+          break;
+        }
+      } catch (error) {
+        // 想定の外の失敗（共有ディレクトリ・会話ログの読み取り）で止まらない。種類だけを出して、少し待つ
+        log("run_error", { reason: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "error" });
+        dirty = true;
+        await waker.wait(REQUEST_SPACING_MS);
+      }
+    }
+  } finally {
+    socket.handle?.close();
+    watcher.stop?.();
+    await saveSnapshot({ reason: exitCode === 0 ? "signal" : stopReason, exit_code: exitCode });
+    logger.info("run_stopped", { reason: exitCode === 0 ? "signal" : stopReason, exit_code: exitCode });
+  }
+  return exitCode;
+}
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch (error) {
+    if (isErrno(error, "ENOENT")) return false;
+    throw error;
+  }
+}

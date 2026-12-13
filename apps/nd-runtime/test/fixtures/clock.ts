@@ -1,0 +1,47 @@
+// 手で進める時計。`sleep` は、時計が進むまで待つ（本物の待ちを挟まずに、何秒もの間隔を試すため）
+
+export type FakeClock = {
+  now: () => number;
+  sleep: (ms: number) => Promise<void>;
+  /** 時計を進め、時刻が来た待ちを解く */
+  advance: (ms: number) => void;
+  /** 待っている数と、待ちを登録した通算の数 */
+  sleeping: () => number;
+  registered: () => number;
+  /** いちばん早く解ける待ちの時刻。待ちが無ければ null */
+  nextAt: () => number | null;
+  /** `atMs` まで時計を進める（その間に時刻の来た待ちを解く） */
+  advanceTo: (atMs: number) => void;
+};
+
+export function createFakeClock(startMs: number): FakeClock {
+  let current = startMs;
+  let registered = 0;
+  const sleepers: { at: number; resolve: () => void }[] = [];
+  return {
+    now: () => current,
+    sleep: (ms) =>
+      new Promise<void>((resolve) => {
+        registered += 1;
+        sleepers.push({ at: current + ms, resolve });
+      }),
+    advance: (ms) => {
+      current += ms;
+      for (const sleeper of sleepers.filter((s) => s.at <= current)) {
+        sleepers.splice(sleepers.indexOf(sleeper), 1);
+        sleeper.resolve();
+      }
+    },
+    sleeping: () => sleepers.length,
+    registered: () => registered,
+    nextAt: () => (sleepers.length === 0 ? null : Math.min(...sleepers.map((s) => s.at))),
+    advanceTo: (atMs) => {
+      if (atMs <= current) return;
+      current = atMs;
+      for (const sleeper of sleepers.filter((s) => s.at <= current)) {
+        sleepers.splice(sleepers.indexOf(sleeper), 1);
+        sleeper.resolve();
+      }
+    },
+  };
+}

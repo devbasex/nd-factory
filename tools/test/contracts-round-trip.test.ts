@@ -112,7 +112,7 @@ const NON_OPERATION_ROUTES: readonly NonOperationRoute[] = [
 
 /**
  * 照らすこと 8 の期限付きの除外（承認で足したこと 2）。表が空になったとき、照らすこと 8 は合成の経路と、登録の経路と操作でない受け口の経路を合わせた集まりの完全一致になる。
- * #2 の登録にある受け口（user・runner・machine）はすべてここに持つ。表に無い受け口の経路は「登録にだけある経路」で落ちる
+ * #2 の登録にある受け口のうち、machine は #399 がスタックへ入れた。user・runner はここに持つ。表に無い受け口の経路は「登録にだけある経路」で落ちる
  */
 /**
  * #4 が api-fn へつなぐ受け口 user の 18 の操作（利用者とログインの 7 つと、チーム・席・招待の 11）。
@@ -139,16 +139,25 @@ const SIGNIN_TEAM_OPERATIONS: readonly string[] = [
   "invitations.delete",
 ];
 
+/** #399 が api-fn へつなぐ受け口 user の 6 つの操作（手元のマシンと手元の会話）。スタックの LOCAL_USER_OPERATIONS と同じ集まり */
+const LOCAL_USER_OPERATIONS: readonly string[] = [
+  "machines.list",
+  "machines.create",
+  "machines.delete",
+  "machine_downloads.list",
+  "local_sessions.list",
+  "local_messages.list",
+];
+
 const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [
   {
     kind: "endpoint",
     endpoint: "user",
-    deployed: SIGNIN_TEAM_OPERATIONS,
+    deployed: [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS],
     until: "残りの操作の課題",
-    why: "#4 は受け口 user のうち処理を持つ 18 の操作だけを api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
+    why: "#4 は受け口 user のうち処理を持つ 18 の操作を、#399 は手元のマシンと手元の会話の 6 つの操作を api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
   },
   { kind: "endpoint", endpoint: "runner", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）" },
-  { kind: "endpoint", endpoint: "machine", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）" },
   { kind: "receiver", receiver: "mcp", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）。#4 が api-fn を反映し、F1〜F3 の MCP の道具を出す" },
   { kind: "receiver", receiver: "github", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）" },
 ];
@@ -511,7 +520,7 @@ function operationIssues(ops: readonly OperationView[], generated: GeneratedView
   ];
 }
 
-/** 合成したテンプレートの `AWS::ApiGatewayV2::Route` の `RouteKey`（`PUT /v1/users` の形） */
+/** 合成したテンプレートの `AWS::ApiGatewayV2::Route` の `RouteKey`（`PUT /v1/users` の形）。WebSocket の経路（`$` で始まる）は除く */
 function templateRoutes(template: unknown): string[] {
   const resources = asSchema(asSchema(template)?.Resources) ?? {};
   const keys: string[] = [];
@@ -520,6 +529,8 @@ function templateRoutes(template: unknown): string[] {
     if (resource?.Type !== "AWS::ApiGatewayV2::Route") continue;
     const key = asSchema(resource.Properties)?.RouteKey;
     if (typeof key !== "string") throw new Error(`経路の RouteKey が文字列でない: ${JSON.stringify(key)}`);
+    // WebSocket API の経路（$connect・$default）は HTTP の経路の表の外。手元のマシンの接続（#399）が持つ
+    if (key.startsWith("$")) continue;
     keys.push(key);
   }
   return keys;
@@ -1580,6 +1591,8 @@ describe("リポジトリの合成した API Gateway の経路（照らすこと
     const outDir = mkdtempSync(join(tmpdir(), "nd-cdk-out-"));
     temps.push(webDist, outDir);
     writeFileSync(join(webDist, "index.html"), "<!doctype html><title>test</title>\n");
+    // 束ねた nd ランタイムの代わり（スタックが合成のときに読んで SHA-256 を求める）
+    writeFileSync(join(webDist, "nd-runtime.mjs"), "export const main = () => 0;\n");
     synthRoutes = synthesize(webDist, outDir);
   }, SYNTH_TIMEOUT);
 
@@ -1616,6 +1629,7 @@ function synthesize(webDist: string, outDir: string): string[] {
     env: {
       PATH: process.env.PATH,
       ND_WEB_DIST: webDist,
+      ND_RUNTIME_BUNDLE: join(webDist, "nd-runtime.mjs"),
       ND_SETTINGS: join(ROOT, SYNTH_SETTINGS),
       CDK_DEFAULT_ACCOUNT: "123456789012",
       CDK_DEFAULT_REGION: "us-west-2",

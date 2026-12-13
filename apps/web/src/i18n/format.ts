@@ -20,6 +20,11 @@ export function formatDateTime(iso: string, o: FormatOpts): string {
   }).format(new Date(iso));
 }
 
+// 日付だけ（手元の会話を読める最後の日）
+export function formatDate(iso: string, o: FormatOpts): string {
+  return new Intl.DateTimeFormat(o.locale, { year: "numeric", month: "2-digit", day: "2-digit", timeZone: o.timeZone }).format(new Date(iso));
+}
+
 // 24 時間より前でなければ「3 分前」の形、それより前は日付と時刻
 export function formatRelative(iso: string, nowMs: number, o: FormatOpts): string {
   const diff = Date.parse(iso) - nowMs;

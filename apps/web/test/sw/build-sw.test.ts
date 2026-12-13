@@ -44,6 +44,12 @@ describe("事前に保存する一覧", () => {
     ]);
   });
 
+  it("ビルドの一覧に載らない Web Worker の束ねも載せる", async () => {
+    const list = await precacheList(await dist({ ...FILES, "assets/transcript.worker-b1.js": "worker", "assets/other-c.js": "x" }));
+    expect(list).toContain("/assets/transcript.worker-b1.js");
+    expect(list).not.toContain("/assets/other-c.js");
+  });
+
   it("参照するファイルが無ければ止める", async () => {
     const { "icon.svg": _icon, ...rest } = FILES;
     await expect(precacheList(await dist(rest))).rejects.toThrow("/icon.svg");

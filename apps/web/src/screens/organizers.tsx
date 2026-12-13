@@ -18,6 +18,7 @@ import { TimeText } from "../ui/time-text.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { Conversation, type OrganizerRow } from "./conversation.tsx";
 import { CreateTeam } from "./team.tsx";
+import { LocalMachinesSection } from "./local/local-machines.tsx";
 import { ReasonField } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { useScreenRead } from "./shared/read.ts";
@@ -30,7 +31,7 @@ import { useVisibleReload } from "./shared/visible-reload.ts";
 import type { UnconfirmedWrite, WriteOutcome } from "./shared/write.ts";
 
 // R2 オーガナイザーの一覧と、PC とタブレットの幅の右の段の会話（screens.md の「オーガナイザー（一覧と会話）」）。
-// 提供の段階 1〜4 の間は、区画ごとに実際のデータを読むかの印（区画の印）を両方とも「読まない」にし、
+// 区画ごとに実際のデータを読むかの印（区画の印）を持つ。手元の会話の区画は読み（#399）、提供の段階 1〜4 の間はサービスの区画を読まず、
 // オーガナイザーの操作を呼ばずに、まだ使えないこととチーム・自分の設定への入口を出す（#4 の決定 10）
 
 // 終わったものを畳んで出す期間（screens.md の「一覧: 終わったもの」）
@@ -42,15 +43,15 @@ type TeamRow = ListRow<"teams.list">;
 // 区画ごとに実際のデータを読むかの印。local は手元の会話の区画、service はサービスのオーガナイザーの区画
 type SectionReads = { local: boolean; service: boolean };
 
-// 画面のコードが持つ区画の印。手元の会話の区画は #399 が、サービスの区画は #10 が「読む」に替える（#4 の決定 10）
-const SECTION_READS: SectionReads = { local: false, service: false };
+// 画面のコードが持つ区画の印。手元の会話の区画は #399 が「読む」にした。サービスの区画は #10 が替える（#4 の決定 10）
+const SECTION_READS: SectionReads = { local: true, service: false };
 
 type R2ReadOp = "organizers.list" | "projects.list" | "teams.list";
 type R2Read = { op: R2ReadOp; item: Record<string, never>; pages: "all" };
 const allPagesOf = (op: R2ReadOp): R2Read => ({ op, item: {}, pages: "all" });
 
 /** R2 が読む操作を区画の印から決める。teams.list は常に読み、service が真のときだけ organizers.list・projects.list を読む。
- * local が真のときの読み出しは #399 が足す @internal */
+ * local が真のときの読み出しは、手元の会話の区画（LocalMachinesSection）が自分で行う @internal */
 export function readsOfSections(flags: SectionReads): readonly [R2Read, ...R2Read[]] {
   const teams = allPagesOf("teams.list");
   return flags.service ? [allPagesOf("organizers.list"), allPagesOf("projects.list"), teams] : [teams];
@@ -516,30 +517,41 @@ export function OrganizersView({ client, io, self, frame, teamClient, sections }
     <CreateTeam frame={frame} action={teamAction} online={online} defaultName={t("screens.team.defaults.name")} openAtFirst={openAtFirst} />
   );
 
+  // 手元のマシンは、サービスのオーガナイザーの一覧の前に置く（一覧の読み込み中はまだ置かず、読み出しを 2 度始めない）
+  const localSection = local ? <LocalMachinesSection client={client} io={io} /> : null;
+
   let body;
   if (read.kind === "loading") body = <Loading />;
   else if (!service) {
     // 区画を読まない間は、読み出しの成否にかかわらず空の状態を出す。チームの一覧が読めなければ枠の一覧で入口を出す
-    body = <Unavailable teams={teams ?? frame.teams}>{value === null ? null : createTeam(firstTeamDialogOpen(teams))}</Unavailable>;
+    body = (
+      <>
+        {localSection}
+        <Unavailable teams={teams ?? frame.teams}>{value === null ? null : createTeam(firstTeamDialogOpen(teams))}</Unavailable>
+      </>
+    );
   } else if (read.kind === "error") body = <ErrorNotice code="unavailable" onRetry={read.reload} />;
   else if (read.kind === "notFound" || read.kind === "held") body = <EmptyState kind="notFound" nextTo="/" />;
   else if (value === null) body = <EmptyState kind="offlineNotCached" nextTo="/" />;
   else if (value.organizers.length === 0) {
     body = (
-      <section className="nd-empty" data-state="empty">
-        <p>{t("screens.organizers.empty.title")}</p>
-        {/* プロジェクトが 0 なら立てる先が無いので、ボタンを押せなくして案内を出す */}
-        {noProject ? (
-          <>
-            <Button variant="primary" disabled>
-              {t("screens.organizers.actions.create")}
-            </Button>
-            <NoProject teams={value.teams ?? []} />
-          </>
-        ) : (
-          createButton
-        )}
-      </section>
+      <>
+        {localSection}
+        <section className="nd-empty" data-state="empty">
+          <p>{t("screens.organizers.empty.title")}</p>
+          {/* プロジェクトが 0 なら立てる先が無いので、ボタンを押せなくして案内を出す */}
+          {noProject ? (
+            <>
+              <Button variant="primary" disabled>
+                {t("screens.organizers.actions.create")}
+              </Button>
+              <NoProject teams={value.teams ?? []} />
+            </>
+          ) : (
+            createButton
+          )}
+        </section>
+      </>
     );
   } else {
     const names = new Map(projects.map((p) => [p.project_id, p.name]));
@@ -562,6 +574,7 @@ export function OrganizersView({ client, io, self, frame, teamClient, sections }
     body = (
       <div className="nd-organizers" data-state="rows" data-opened={opened ? "" : undefined}>
         <div className="nd-organizers-list">
+          {localSection}
           {sections.stopped.length === 0 ? null : (
             <section aria-label={t("screens.organizers.items.stopped")} data-section="stopped">
               <h2>{t("screens.organizers.items.stopped")}</h2>

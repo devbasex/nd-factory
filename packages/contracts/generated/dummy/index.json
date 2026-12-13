@@ -61,8 +61,11 @@
   "model_keys.create": "model_keys.create.json",
   "model_keys.delete": "model_keys.delete.json",
   "machines.list": "machines.list.json",
-  "machines.create": null,
+  "machines.create": "machines.create.json",
   "machines.delete": "machines.delete.json",
+  "machine_downloads.list": "machine_downloads.list.json",
+  "local_sessions.list": "local_sessions.list.json",
+  "local_messages.list": "local_messages.list.json",
   "usage.get": "usage.get.json",
   "usage_records.list": "usage_records.list.json",
   "spend_caps.update": "spend_caps.update.json",
@@ -88,5 +91,6 @@
   "runner.organizer_transcripts.create": null,
   "machine.heartbeats.create": null,
   "machine.lane_claims.create": null,
+  "machine.local_messages.create": null,
   "machine.organizer_wipes.create": null
 }

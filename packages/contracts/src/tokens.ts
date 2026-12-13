@@ -18,8 +18,8 @@ function tokenPattern(head: string, first: IdKind, second: IdKind): RegExp {
 // ndfd_<利用者の ID>.<委任の ID>.<秘密の部分>
 export const delegationToken = z.string().regex(tokenPattern("ndfd", "usr", "dlg"));
 
-// ndfm_<チームの ID>.<マシンの ID>.<秘密の部分>
-export const machineToken = z.string().regex(tokenPattern("ndfm", "team", "mch"));
+// ndfm_<利用者の ID>.<マシンの ID>.<秘密の部分>（マシンは持ち主の利用者に登録する。チームの ID は持たない）
+export const machineToken = z.string().regex(tokenPattern("ndfm", "usr", "mch"));
 
 // nd-factory 自身が Ed25519 で署名する JWT（ランナー）の主張の形。発行するのはランナーの起こし（#6）で、
 // 照らすのは core の authenticate（照らしの関数は core に置く）。両方が同じ形を読むよう、形はここだけに置く。
