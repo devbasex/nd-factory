@@ -42,6 +42,8 @@ type TeamDetail = z.infer<typeof teamDetail>;
 const seatListRow = z.strictObject({
   user_id: idOf("usr"),
   display_name: z.string().max(32),
+  // サインインのアカウントの表示。持ち主が読むときだけ、呼び名の無い席に入る（users-and-teams.md の「画面の決まり」）
+  account_label: z.string().min(1).max(254).optional(),
   role: seatRole,
   added_at: at,
   version,
@@ -103,9 +105,12 @@ const SEATS: SeatListRow[] = [
   seat(3, { display_name: "", added_at: "2026-01-01T02:00:00.000Z" }),
 ];
 
-// 役割を変える見本。一覧の行ごとに、役割を替えて版を進めた行
+// 持ち主が読む席の一覧。呼び名の無い席にアカウントの表示が入る
+const OWNER_SEATS: SeatListRow[] = SEATS.map((row) => (row.display_name === "" ? { ...row, account_label: "ops@example.com" } : row));
+
+// 役割を変える見本（変えられるのは持ち主だけ）。一覧の行ごとに、役割を替えて版を進めた行
 const ROLE_CHANGED = Object.fromEntries(
-  SEATS.map((row): [string, AfterChange] => [row.user_id, { row: { ...row, role: row.role === "owner" ? "member" : "owner", version: row.version + 1 } }]),
+  OWNER_SEATS.map((row): [string, AfterChange] => [row.user_id, { row: { ...row, role: row.role === "owner" ? "member" : "owner", version: row.version + 1 } }]),
 );
 
 const invitation = (n: number, over: Partial<InvitationListRow>): InvitationListRow => ({
@@ -211,6 +216,7 @@ export const TEAM_OPERATIONS = [
     examples: {
       normal: [list(SEATS)],
       edge: [list([seat(4, { display_name: "s".repeat(32), role: "owner" })])],
+      byRole: { owner: [list(OWNER_SEATS)], member: [list(SEATS)] },
       after: { "seats.update": ROLE_CHANGED },
     },
   }),

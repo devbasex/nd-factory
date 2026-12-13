@@ -159,6 +159,42 @@ describe("席", () => {
     expect(out.result).toMatchObject({ ok: true, items: [{ user_id: usr(1), display_name: "acme", role: "owner" }, { user_id: usr(2), display_name: "", role: "member" }] });
   });
 
+  describe("seats.list のアカウントの表示", () => {
+    // 1: 呼び名のある持ち主、2: 呼び名の無いメンバー、3: 呼び名もアカウントの表示も無いメンバー
+    const seeded = (): FakeTable => {
+      const table = fakeTable();
+      seedTeam(table);
+      seedSeat(table, usr(1), "owner");
+      seedSeat(table, usr(2), "member");
+      seedSeat(table, usr(3), "member");
+      table.seed("users", writeRow(userCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: usr(1), login_count: 1, display_name: "acme", created_at: AT }));
+      seedLogin(table, usr(1), "ops@example.com", true);
+      seedLogin(table, usr(2), undefined, true);
+      seedLogin(table, usr(2), "guest@example.com", true, "s2");
+      seedLogin(table, usr(3), undefined, true);
+      return table;
+    };
+    const rowOf = (n: number, role: "owner" | "member", over: object = {}) => ({ user_id: usr(n), display_name: "", role, added_at: AT, version: 1, ...over });
+    const withoutLabels = { ok: true, items: [rowOf(1, "owner", { display_name: "acme" }), rowOf(2, "member"), rowOf(3, "member")], next_cursor: null };
+
+    it("持ち主には、呼び名の無い席にだけ返す。アカウントの表示が無い席には入れない", async () => {
+      expect((await call("seats.list", seeded(), usr(1), { team_id: TEAM })).result).toEqual({
+        ...withoutLabels,
+        items: [rowOf(1, "owner", { display_name: "acme" }), rowOf(2, "member", { account_label: "guest@example.com" }), rowOf(3, "member")],
+      });
+    });
+
+    it("メンバーの応答には入らない（自分の席でも）", async () => {
+      expect((await call("seats.list", seeded(), usr(2), { team_id: TEAM })).result).toEqual(withoutLabels);
+    });
+
+    it("持ち主の委任の応答には入らない", async () => {
+      const table = seeded();
+      const ctx = { ...ctxOf(table, usr(1)), principal: { kind: "delegation", userId: usr(1) } } as unknown as HandlerContext;
+      expect((await handlers["seats.list"]({ team_id: TEAM }, ctx)).result).toEqual(withoutLabels);
+    });
+  });
+
   it("持ち主が 100 人でも書き込みは 3 件（dispatch の 4 件と合わせて 7 件）", async () => {
     const table = fakeTable();
     seedTeam(table);

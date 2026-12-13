@@ -37,8 +37,8 @@ async function queryAllConsistent(db: Db, table: TableName, keyCond: KeyConditio
   return items;
 }
 
-// 受ける人のログインの組を、ページを最後まで強い整合で読む。形の合わない行は数えない（一致の根拠にしない）
-async function loginsOf(db: Db, userId: Id<"usr">): Promise<{ accountLabel?: string; emailVerified: boolean }[]> {
+// 利用者のログインの組を、ページを最後まで強い整合で読む。形の合わない行は数えない（一致の根拠にしない）
+export async function loginsOf(db: Db, userId: Id<"usr">): Promise<{ accountLabel?: string; emailVerified: boolean }[]> {
   const out: { accountLabel?: string; emailVerified: boolean }[] = [];
   for (const raw of await queryAllConsistent(db, "users", { partition: { column: "pk", value: `USER#${userId}` }, sort: { column: "sk", op: "begins_with", value: "LOGIN#" } })) {
     const read = readRow(loginCodec, raw);

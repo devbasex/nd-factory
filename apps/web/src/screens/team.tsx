@@ -150,6 +150,8 @@ function SeatsSection({ team, seats, owner, action, online, frame, self }: Seats
   const [removing, setRemoving] = useState<Seat | null>(null);
   const [reason, setReason] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
+  // 呼び名が無ければアカウントの表示（API が持ち主にだけ返す）、それも無ければ利用者の ID の末尾で見分ける
+  const nameOf = (seat: Seat) => seat.display_name || seat.account_label || t("screens.team.items.noName", { id: seat.user_id.slice(-6) });
   const ids = (seat: Seat) => ({ team_id: team.team_id, user_id: seat.user_id });
   const afterOwn = (seat: Seat) => (self !== null && seat.user_id === self ? () => frame.reloadPlaces?.() : undefined);
   const changeRole = (seat: Seat) => {
@@ -171,7 +173,8 @@ function SeatsSection({ team, seats, owner, action, online, frame, self }: Seats
       <ul className="nd-queue">
         {seats.map((s) => (
           <li key={s.user_id} className="nd-queue-row" data-seat={s.user_id}>
-            <span>{s.display_name === "" ? t("screens.team.items.noName") : s.display_name}</span>
+            <span>{nameOf(s)}</span>
+            {s.user_id === self ? <span className="nd-note">{t("screens.team.items.you")}</span> : null}
             <span className="nd-note">{t(ROLE_KEYS[s.role])}</span>
             <span className="nd-note">
               {t("screens.team.items.addedAt")} <TimeText iso={s.added_at} mode="absolute" />
@@ -192,7 +195,7 @@ function SeatsSection({ team, seats, owner, action, online, frame, self }: Seats
       <ConfirmDialog
         open={removing !== null}
         title={t("screens.team.remove.title")}
-        body={t("screens.team.remove.body", { name: removing === null || removing.display_name === "" ? t("screens.team.items.noName") : removing.display_name })}
+        body={t("screens.team.remove.body", { name: removing === null ? "" : nameOf(removing) })}
         confirmLabel={t("screens.team.actions.remove")}
         onConfirm={remove}
         onClose={() => setRemoving(null)}

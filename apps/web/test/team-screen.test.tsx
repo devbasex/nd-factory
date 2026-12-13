@@ -32,6 +32,8 @@ const normalItems = (doc: unknown): Row[] => (doc as { normal: { items: Row[] }[
 const TEAM = normalItem(teamDoc);
 const TEAM_ID = TEAM["team_id"] as string;
 const SEATS = normalItems(seatsDoc);
+// 持ち主が読む席の見本。呼び名の無い席がアカウントの表示を持つ
+const OWNER_SEATS = (seatsDoc as unknown as { byRole: { owner: { items: Row[] }[] } }).byRole.owner[0]!.items;
 // 見本の席のうち、指定した役割の最初の席
 const seatWithRole = (role: string): Row => SEATS.find((s) => s["role"] === role)!;
 const INVITATIONS = normalItems(invitationsDoc);
@@ -136,7 +138,7 @@ function Where() {
   return <output data-path={location.pathname} data-search={location.search} />;
 }
 
-function screen(handler: Handler, options: { role?: Role; device?: ScreenDevice | null; at?: string; locale?: Locale } = {}) {
+function screen(handler: Handler, options: { role?: Role; device?: ScreenDevice | null; at?: string; locale?: Locale; self?: string } = {}) {
   const calls: { name: string; item: Row }[] = [];
   const client = {
     call: async (name: string, items: readonly Row[]) => {
@@ -152,7 +154,7 @@ function screen(handler: Handler, options: { role?: Role; device?: ScreenDevice 
         io={ioOf(options.device === undefined ? deviceOf().device : options.device)}
         role="unknown"
         frame={frameOf(options.role ?? "owner", reloadPlaces)}
-        self={null}
+        self={options.self ?? null}
         params={{ teamId: TEAM_ID }}
       />
       <Where />
@@ -205,6 +207,7 @@ const choose = (select: HTMLSelectElement | null | undefined, value: string) => 
   });
 };
 const seatRow = (host: HTMLElement, userId: unknown) => host.querySelector<HTMLElement>(`[data-seat="${String(userId)}"]`)!;
+const seatName = (host: HTMLElement, seat: Row) => seatRow(host, seat["user_id"]).querySelector("span")?.textContent;
 
 const READS = ["teams.get", "seats.list", "invitations.list", "projects.list", "project_transfers.list"];
 const MANAGE = ["名前を変える", "人を招く", "外す", "メンバーにする", "持ち主にする", "取り下げる", "受け入れる", "プロジェクトを作る"];
@@ -290,9 +293,31 @@ describe("チーム（R9）", () => {
     const own = PROJECTS.filter((p) => p["team_id"] === TEAM_ID);
     expect(section(host, "projects").querySelectorAll("[data-project]")).toHaveLength(own.length);
     expect(section(host, "transfers").querySelectorAll("[data-transfer]")).toHaveLength(TRANSFERS.length);
-    // 呼び名の無い席は呼び名が無いことを出す
-    const nameless = SEATS.find((s) => s["display_name"] === "")!;
-    expect(seatRow(host, nameless["user_id"]).textContent).toContain("呼び名がありません");
+  });
+
+  it("持ち主が見ると、呼び名の無い席と、席を外す確認の文にアカウントの表示を出す", async () => {
+    const { host } = screen(handlerOf({ "seats.list": () => list(OWNER_SEATS) }));
+    await rowsReady(host);
+    const nameless = OWNER_SEATS.find((s) => s["display_name"] === "")!;
+    expect(seatName(host, nameless)).toBe("ops@example.com");
+    click(buttonNamed(seatRow(host, nameless["user_id"]), "外す"));
+    expect(dialog(host)?.textContent).toContain("ops@example.com");
+  });
+
+  it.each(["owner", "member"] as const)("アカウントの表示が応答に無ければ、呼び名の無い席どうしを ID の末尾で見分けられる（%s）", async (role) => {
+    const nameless = SEATS.map((s) => ({ ...s, display_name: "" }));
+    const { host } = screen(handlerOf({ "seats.list": () => list(nameless) }), { role });
+    await rowsReady(host);
+    expect(nameless.map((s) => seatName(host, s))).toEqual(["00b001", "00b002", "00b003"].map((id) => `呼び名がありません（ID の末尾: ${id}）`));
+  });
+
+  it.each(["owner", "member"] as const)("呼び名のある席は呼び名を出し、自分の席にだけ「あなた」の印を付ける（%s）", async (role) => {
+    const self = seatWithRole(role);
+    const { host } = screen(handlerOf(), { role, self: self["user_id"] as string });
+    await rowsReady(host);
+    for (const s of SEATS.filter((x) => x["display_name"] !== "")) expect(seatName(host, s)).toBe(s["display_name"]);
+    const marked = SEATS.filter((s) => [...seatRow(host, s["user_id"]).querySelectorAll("span")].some((e) => e.textContent === "あなた"));
+    expect(marked).toEqual([self]);
   });
 
   it("招待の一覧が読めなくても、チームと席は出し、招待の節に読めなかったことを出す", async () => {

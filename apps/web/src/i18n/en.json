@@ -828,7 +828,8 @@
         "create": "Create a team"
       },
       "items": {
-        "noName": "No display name",
+        "noName": "No display name (ID ending in {{id}})",
+        "you": "You",
         "addedAt": "Added",
         "expires": "Expires",
         "from": "From: {{team}}",
