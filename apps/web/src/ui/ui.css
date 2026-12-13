@@ -369,9 +369,10 @@ textarea {
   border-block-start: 1px solid var(--color-border);
   padding-block-end: env(safe-area-inset-bottom);
 }
+/* 列は名前の長さに合わせる。等分にすると、スマートフォンの幅で長い名前が折れる */
 .nd-nav ul {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, auto);
   list-style: none;
   margin: 0;
   padding: 0;
@@ -683,6 +684,10 @@ textarea {
   }
   :root:has(.nd-composer) {
     --nd-bar-space: calc(var(--size-target-min) * 4 + var(--space-8));
+  }
+  /* 下の帯の高さを --nd-nav-space に合わせ、すぐ上の固定の帯との間を空けない */
+  .nd-nav .nd-nav-item {
+    min-block-size: calc(var(--size-target-min) + var(--space-4));
   }
   .nd-answer-bar {
     position: sticky;
