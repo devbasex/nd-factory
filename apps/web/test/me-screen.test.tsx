@@ -200,7 +200,7 @@ describe("サインインの手段", () => {
     expect(calls.find((c) => c.name === "logins.delete")!.item).toMatchObject({ idp: "github", bound_auth_time: expect.any(String) });
   });
 
-  // 本番の組み立ては端末のデータを開かない（io.device が null）。冪等キーを持ち版の照合の無い logins.delete は、
+  // 端末のデータを開けないと io.device が null になる。冪等キーを持ち版の照合の無い logins.delete は、
   // write.ts が通信の前に confirm-first を返すので、確認のダイアログを通してから新しく送る（ほかの画面と同じ）
   it("端末のデータを使えないときは、確認の後に「新しく送る」の確認を出し、押してから logins.delete を送る", async () => {
     const { host, calls } = meScreen({ device: null });
@@ -865,7 +865,7 @@ describe("R14 の手元のマシン", () => {
     const sent = (name: string) => calls.filter((c) => c.name === name);
     await until(() => expect(machineItem(host)).not.toBeNull());
     await pressRemove(host, "compromised");
-    await until(() => expect(dialog()?.textContent).toContain("前の操作の結果を確かめられていません"));
+    await until(() => expect(dialog()?.textContent).toContain("端末のデータを使えず、二重に届かないかを確かめられません"));
     expect(sent("machines.delete")).toHaveLength(0);
     click(dialogButton("新しく送る"));
     await until(() => expect(machines(host).textContent).toContain("登録を解除しました"));

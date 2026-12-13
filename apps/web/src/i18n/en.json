@@ -1408,8 +1408,8 @@
   },
   "write": {
     "blind": {
-      "title": "The result of an earlier operation is not confirmed",
-      "body": "This device cannot confirm the result of an earlier operation, so sending again may deliver it twice. Send it as new?",
+      "title": "Without this device's data, we cannot check for duplicates",
+      "body": "This device's data is unavailable, or an operation sent while it was unavailable is still unconfirmed. If you have not sent this operation before, you can safely send it. If you have, it may be delivered twice. Send it as new?",
       "action": "Send as new"
     },
     "busy": "Another tab is checking the result of the same operation. Try again in a moment",
