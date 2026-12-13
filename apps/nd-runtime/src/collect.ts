@@ -1,10 +1,10 @@
-import { spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { lstat, open, readdir, readFile, realpath, rm } from "node:fs/promises";
 import { join, sep } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { collectRequest, collectResponse, type CollectRequest, type CollectResponse, type MessageState, type SessionMessage } from "@nd-factory/contracts/machine-endpoint";
 import { BATCH_BODY_LIMIT, placeContainerId } from "@nd-factory/contracts/rows/local";
+import { createCommandRunner, type CommandResult, type CommandRunner } from "./command.ts";
 import { listMessages, putMessage } from "./messages.ts";
 import { listQuestions, putAnswer, type QuestionAnswer } from "./questions.ts";
 import { listChangedLogs, type LogProbe } from "./pause-ranges.ts";
@@ -35,13 +35,9 @@ const DAY_MS = 86_400_000;
 const CONTAINER_JSON_MAX_BYTES = 4_096;
 const ACCOUNT_NAME_PATTERN = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
 
-export type DockerResult = { code: number; stdout: string; stderr: string };
-
-/**
- * `docker` を引数で打つ。終了コードを持って終わったときは結果で返し、起動できない（コマンドが無い）・打ち切ったときだけ投げる。
- * 投げる値は、コマンドが無ければ `code: "ENOENT"`、打ち切りなら `code: "ETIMEDOUT"` を持つ
- */
-export type DockerRunner = (args: readonly string[], opts?: { input?: string; timeoutMs?: number }) => Promise<DockerResult>;
+export type DockerResult = CommandResult;
+/** `docker` を引数で打つ */
+export type DockerRunner = CommandRunner;
 
 export type CollectorContext = {
   docker: DockerRunner;
@@ -62,41 +58,8 @@ export function createCollectorContext(docker: DockerRunner, env: NodeJS.Process
   return { docker, name: name !== undefined && name !== "" ? name : COLLECTOR_DEFAULT_NAME, bundlePath, cache: {} };
 }
 
-/** 本物の実行器。`node:child_process` の `spawn` で `docker` を打ち、利用者の Docker の設定（context）をそのまま使う */
-export function createDockerRunner(): DockerRunner {
-  return (args, opts = {}) =>
-    new Promise<DockerResult>((resolve, reject) => {
-      const child = spawn("docker", [...args], { stdio: ["pipe", "pipe", "pipe"] });
-      const out: Buffer[] = [];
-      const err: Buffer[] = [];
-      let settled = false;
-      const timer =
-        opts.timeoutMs === undefined
-          ? null
-          : setTimeout(() => {
-              if (settled) return;
-              settled = true;
-              child.kill("SIGKILL");
-              reject(Object.assign(new Error("docker が時間内に終わりませんでした"), { code: "ETIMEDOUT" }));
-            }, opts.timeoutMs);
-      child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
-      child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
-      child.on("error", (error) => {
-        if (settled) return;
-        settled = true;
-        if (timer !== null) clearTimeout(timer);
-        reject(error);
-      });
-      child.on("close", (code) => {
-        if (settled) return;
-        settled = true;
-        if (timer !== null) clearTimeout(timer);
-        resolve({ code: code ?? 1, stdout: Buffer.concat(out).toString("utf8"), stderr: Buffer.concat(err).toString("utf8") });
-      });
-      child.stdin.on("error", () => undefined);
-      child.stdin.end(opts.input ?? "");
-    });
-}
+/** 本物の実行器。利用者の Docker の設定（context）をそのまま使う */
+export const createDockerRunner = (): DockerRunner => createCommandRunner("docker");
 
 /** 収集コンテナの状態。`docker inspect` が「無い」なら not_used、止まっていれば not_running、`docker` を呼べなければ docker_unavailable */
 async function inspectCollector(ctx: CollectorContext): Promise<"running" | CollectorUnavailable> {

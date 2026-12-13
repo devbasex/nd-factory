@@ -247,7 +247,15 @@ async function readRuntimeStatus(dir: string): Promise<RuntimeSnapshot | null> {
 const SESSION_STATE_LABEL: Record<SnapshotSession["state"], string> = { sending: "送っている", no_relay: "送らない（ND_RUNTIME_NO_RELAY）", rejected: "読めない" };
 const CONTAINER_STATE_LABEL: Record<SnapshotContainer["state"], string> = { running: "動いている", stopped: "止まっている", removed: "消えた" };
 
-const RUN_REJECT_LABEL: Record<RunRepo["rejected"][number]["reason"], string> = { missing: "記録の置き場が無い", read_error: "読めない", shape: "NDF の記録の形が、知っている形と違う" };
+const RUN_REJECT_LABEL: Record<RunRepo["rejected"][number]["reason"], string> = {
+  repo_missing: "リポジトリのディレクトリが無い",
+  not_found: "ndf が見つからない。NDF 12.2.2 以降を入れ、install を打ち直す",
+  too_old: "ndf が古く、--status を知らない。NDF を 12.2.2 以降に上げる",
+  timeout: "時間内に返らない",
+  failed: "コマンドが失敗した。リポジトリで同じコマンドを打つと理由が出る",
+  version: "知らない status_version。nd ランタイムを更新する",
+  shape: "出力の形が、知っている形と違う",
+};
 
 /** 常駐サービスの確かめ方（OS ごと） */
 function serviceHint(io: Io): string {
@@ -338,7 +346,7 @@ export async function statusCommand(dir: string, opts: { json: boolean }, io: Io
     if (report.run_repos.length > 0) io.out("ndf run の進み具合:");
     for (const repo of report.run_repos) {
       io.out(`  ${repo.path}: ${repo.sending} 件を送る`);
-      for (const r of repo.rejected) io.out(`    ${r.file}: 送らない（${RUN_REJECT_LABEL[r.reason]}）`);
+      for (const r of repo.rejected) io.out(`    ${r.item}: 送らない（${RUN_REJECT_LABEL[r.reason]}）`);
     }
   }
   io.out(`ログ: ${report.log_dir}${report.log_error ? "（ログを書けません）" : ""}`);
