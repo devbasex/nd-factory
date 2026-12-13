@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { act, useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
+import type { RouteClient, RouteScreenProps, ScreenIo } from "../src/app/operations.ts";
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
-import { LocalSession } from "../src/screens/local/local-session.tsx";
+import { LocalSession, LocalSessionScreen } from "../src/screens/local/local-session.tsx";
 import type { WorkerLike } from "../src/transcript/use-transcript.ts";
 import { useTranscript, type UseTranscript } from "../src/transcript/use-transcript.ts";
 import { localQuestionDigest, localQuestionsOf } from "@nd-factory/contracts/local-question";
@@ -184,6 +184,9 @@ const text = (host: HTMLElement) => host.textContent ?? "";
 
 beforeEach(() => {
   vi.useFakeTimers();
+  const locks = { request: async (name: string, _o: unknown, fn: (lock: unknown) => Promise<unknown>) => fn({ name }) };
+  Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
+  window.localStorage.clear();
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
 });
 afterEach(() => {
@@ -521,12 +524,6 @@ function Harness({ probe, sessionKey, createWorker }: { probe: Probe; sessionKey
 const body = (line: string, seq: number, offset = 0) => ({ seq, fileId: "f-0", generation: 0, startOffset: offset, length: encoder.encode(`${line}\n`).length, body: encoder.encode(`${line}\n`), gapReason: null });
 
 describe("手元の問いに画面から答える（#400）", () => {
-  beforeEach(() => {
-    const locks = { request: async (name: string, _o: unknown, fn: (lock: unknown) => Promise<unknown>) => fn({ name }) };
-    Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
-    window.localStorage.clear();
-  });
-
   const INPUT = {
     questions: [
       { question: "どちらにしますか", header: "案", multiSelect: false, options: [{ label: "案 A", description: "" }, { label: "案 B", description: "" }] },
@@ -657,6 +654,45 @@ describe("会話の文", () => {
     world.inputs = world.inputs.map((input) => ({ ...input, state: "delivered" }));
     await advance(2000);
     expect(host.textContent).toContain("手元の Claude Code へ渡しました");
+  });
+
+  it("別のマシンに同じ置き場と ID の会話があっても、読む・送る・端末に残すのどれも、開いているマシンだけに行う（#403）", async () => {
+    const other = "mch_01935b4e-7c2a-7d10-8f3e-00000000e202";
+    const { device, stored } = deviceOf();
+    const withRecords = { ...device, records } as unknown as ScreenDevice;
+    const worlds: Record<string, World> = {
+      [MACHINE]: worldOf({ main: chunks([human(1)], 1) }),
+      [other]: worldOf({ main: chunks([human(2)], 1), session: sessionRow({ machine_id: other }), machine: machineRow({ machine_id: other, name: "other-pc" }) }),
+    };
+    const show = (machineId: string, online = true) => (
+      <LocalSessionScreen client={online ? clientOf(worlds[machineId]!) : OFFLINE} io={io(online, withRecords)} params={{ machineId, containerId: "host", sessionId: "organizer-1" }} {...({} as Pick<RouteScreenProps<"R17">, "role" | "frame" | "self">)} />
+    );
+    const view = render(show(MACHINE));
+    await advance(0);
+    await advance(0);
+    typeInto(textarea(view.host), "1 台目への書きかけ");
+    // 同じ画面のまま、URL のマシンだけが変わる
+    view.rerender(show(other));
+    await advance(0);
+    await advance(0);
+    expect(text(view.host)).toContain("other-pc › ホスト");
+    expect(text(view.host)).toContain("発言 2");
+    expect(text(view.host)).not.toContain("発言 1");
+    expect(textarea(view.host)?.value).toBe("");
+    typeInto(textarea(view.host), "2 台目へ");
+    await press(view.host, "送る");
+    expect(worlds[other]!.inputs.map((input) => input["answers"])).toEqual([["2 台目へ"]]);
+    expect(worlds[MACHINE]!.inputs).toEqual([]);
+    const scoped = worlds[other]!.calls.filter((c) => c.name !== "machines.list");
+    expect(new Set(scoped.map((c) => c.item["machine_id"]))).toEqual(new Set([other]));
+    unmountAll();
+    await advance(0);
+    expect([...stored.keys()].filter((key) => key.startsWith("local-messages:")).sort()).toEqual([MACHINE, other].map((id) => `local-messages:${id}/host/organizer-1`));
+    const offline = render(show(MACHINE, false));
+    await advance(0);
+    await advance(0);
+    expect(text(offline.host)).toContain("発言 1");
+    expect(text(offline.host)).not.toContain("発言 2");
   });
 
   it("開き直しても前に送った文が出て、渡す前なら取り下げられる。渡し始めた文には取り下げるボタンが無い", async () => {
