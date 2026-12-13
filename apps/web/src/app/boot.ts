@@ -75,7 +75,7 @@ export type ApiSource = {
 const BASE = "https://base.invalid";
 
 // サインインの後に戻す先は、同じ配信元の画面マップの path だけにする。サインインの画面（R1）へは戻さず、
-// オーガナイザー（R2）を開く（screens.md の手数の目標の「サインインから」）
+// オーガナイザー（R2）を開く（web-routes.md の「手数の目標」の「サインインから」）
 function returnPath(state: unknown): string {
   const to = typeof state === "object" && state !== null && "returnTo" in state ? state.returnTo : undefined;
   if (typeof to !== "string" || !to.startsWith("/") || to.includes("\\")) return "/";
@@ -180,7 +180,7 @@ export async function boot(deps: BootDeps): Promise<BootState> {
     if (await withSigninLock(async () => !deps.signoutFlag.present())) await redirect(idp);
   };
   const toSignin = (failed = false): BootState => ({ kind: "signin", idps: config.idps, signin, ...(failed ? { failed } : {}) });
-  // 途中のフラグは、どの経路で開いても、サインインと利用者のデータを出す前に読む（画面の文書の「起動のときの再開」）
+  // 途中のフラグは、どの経路で開いても、サインインと利用者のデータを出す前に読む（signin.md の「サインアウト」）
   if (port !== undefined && (target === "return:signout" || deps.signoutFlag.present())) {
     return { kind: "signing_out", port, idps: config.idps, signin };
   }

@@ -1,11 +1,11 @@
 ---
 name: mock-viewer
-description: 画面のモック（docs/design/mock/）を、利用者の PC のモック専用の Chrome の http://ndf-mock.localhost/ でコンテナから見せる。Use when the owner wants to see or review the screen mock, after changing docs/design/mock/, or when the mock tab stops loading（モックを見る・モックのビューアーを立ち上げる・ndf-mock.localhost が開かない・モックを直したので見せる）.
+description: 画面のモック（docs/nd-factory/mock/）を、利用者の PC のモック専用の Chrome の http://ndf-mock.localhost/ でコンテナから見せる。Use when the owner wants to see or review the screen mock, after changing docs/nd-factory/mock/, or when the mock tab stops loading（モックを見る・モックのビューアーを立ち上げる・ndf-mock.localhost が開かない・モックを直したので見せる）.
 ---
 
 # 画面のモックのビューアー
 
-`docs/design/mock/` のモックを、利用者の PC で起動するモック専用の Chrome の http://ndf-mock.localhost/ で見せる。配信はコンテナ `nd-factory-mock-viewer` が持ち、会話が終わっても止まらない。要らなくなったら止める。
+`docs/nd-factory/mock/` のモックを、利用者の PC で起動するモック専用の Chrome の http://ndf-mock.localhost/ で見せる。配信はコンテナ `nd-factory-mock-viewer` が持ち、会話が終わっても止まらない。要らなくなったら止める。
 
 ## 仕組み
 
@@ -16,7 +16,7 @@ flowchart LR
   C -- "イメージの中のモックのファイル" --> B
 ```
 
-- コンテナは Chrome に CDP でつなぎ、接続ごとに作る別のコンテキスト（Cookie もキャッシュも持たない別ウィンドウ）の中だけで、`http://ndf-mock.localhost/**` へのリクエストを受けて、イメージに焼き込んだ `docs/design/mock/` のファイルで返す（`tools/mock-viewer/src/`）。Chrome の既定のコンテキストには、ルーティングもキャッシュの無効化も入れない
+- コンテナは Chrome に CDP でつなぎ、接続ごとに作る別のコンテキスト（Cookie もキャッシュも持たない別ウィンドウ）の中だけで、`http://ndf-mock.localhost/**` へのリクエストを受けて、イメージに焼き込んだ `docs/nd-factory/mock/` のファイルで返す（`tools/mock-viewer/src/`）。Chrome の既定のコンテキストには、ルーティングもキャッシュの無効化も入れない
 - 待ち受けのポートを開かない。`*.localhost` はどの端末でも自分を指すので、名前の登録も要らない
 - Chrome との接続が切れると、このウィンドウは閉じる。コンテナは 10 秒ごとにつなぎ直し、つながるたびに開き直す
 - 前提は、モック専用の Chrome が起動していて、このコンテナから CDP が届くこと（下の「モック専用の Chrome」）。**ログイン済みの Chrome（`/ndf:chrome-cdp` の 9222 のプロファイルを含む）にはつながない。** 接続先（`CDP_URL`）の既定は `http://127.0.0.1:9223` である
@@ -72,7 +72,7 @@ open -na "Google Chrome" --args --remote-debugging-port=9223 --user-data-dir="$H
 | 直したのに古い | `mock:up` を打ち直していない |
 | 利用者がウィンドウやタブを閉じた | `mock:up` を打ち直すと開き直す（経路 A では `CDP_URL` を付ける） |
 
-Chrome を使えない場合は、リポジトリを取得した利用者の PC で `python3 -m http.server --bind 127.0.0.1 -d docs/design/mock 8000` を打ち、同じ PC のブラウザーで http://127.0.0.1:8000/viewer.html#foundation を開く。`--bind 127.0.0.1` は外さない。外すと、同じネットワークの第三者にも承認前のモックが配られる。
+Chrome を使えない場合は、リポジトリを取得した利用者の PC で `python3 -m http.server --bind 127.0.0.1 -d docs/nd-factory/mock 8000` を打ち、同じ PC のブラウザーで http://127.0.0.1:8000/viewer.html#foundation を開く。`--bind 127.0.0.1` は外さない。外すと、同じネットワークの第三者にも承認前のモックが配られる。
 
 リモートのホストやコンテナでも同じコマンドを打つ。利用者の PC の `127.0.0.1` はそこに届かないため、ポート 8000 を転送してから、利用者の PC で同じ URL を開く。**転送先は利用者の PC のループバック（`127.0.0.1`・`localhost`）だけにする。** エディタのポートの公開（公開ポート）や共有 URL は使わない。使うと、`--bind 127.0.0.1` を付けていても、その URL にアクセスできる第三者に承認前のモックが配られる。転送の方法は、サーバーを起動した場所で選ぶ。
 

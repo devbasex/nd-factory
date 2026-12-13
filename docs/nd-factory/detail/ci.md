@@ -1,6 +1,7 @@
 ---
 covers:
-  - ".github/workflows/{ci,ndf-contract}.yml"
+  - ".github/workflows/ci.yml"
+  - ".github/workflows/ndf-contract.yml"
   - ".github/zizmor.yml"
   - ".dependency-cruiser.cjs"
   - ".node-version"
@@ -11,8 +12,11 @@ covers:
   - "tsconfig.base.json"
   - "vitest.config.ts"
   - "vitest.integration.config.ts"
-  - "tools/{package.json,tsconfig.json,test/nd-factory-docs.test.ts}"
-  - "tools/checks/src/ndf-contract-{check,fetch,sync}.ts"
+  - "tools/package.json"
+  - "tools/tsconfig.json"
+  - "tools/checks/src/ndf-contract-check.ts"
+  - "tools/checks/src/ndf-contract-fetch.ts"
+  - "tools/checks/src/ndf-contract-sync.ts"
   - "tools/ref-check/**"
 ---
 # CI と手元の検査

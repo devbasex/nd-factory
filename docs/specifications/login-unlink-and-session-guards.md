@@ -195,7 +195,7 @@ export type RequesterVerdict =
 - 確定の照合に失敗したときは、既存の `verdictOf` がアイテムを 409 `state_mismatch` にする
 - 保存済みの失敗と、ほかの操作の保存済みの結果は読まない
 - `signedOut` の読みが失敗したら要求全体の 503 `unavailable` にする。この経路は何も書いていないため、同じ冪等キーで送り直せる
-- 判定の時点はこの読みである。読みの後に確定したサインアウトは、画面が成功を受けたときの照合で捨てる（[画面の文書のサインアウトで消す](../design/screens.md#サインアウトで消す)）
+- 判定の時点はこの読みである。読みの後に確定したサインアウトは、画面が成功を受けたときの照合で捨てる（[画面の文書のサインアウトで消す](../nd-factory/detail/signin.md#サインアウト)）
 
 ### 取り消しの行を残す長さと token の寿命
 
@@ -286,7 +286,7 @@ export type RequesterVerdict =
 | `logins.delete` の理由のコードに `login_delete_in_progress` と `result_unknown` があり、`result_only` は省略か `true` だけを受ける。`users.get` のログインが `delete_pending` を持つ | `packages/contracts/test/user-operations.test.ts` |
 | 結果の照会の項目の宣言が定義に載り、冪等キーの無い操作の宣言とアイテムに無い項目の宣言は投げる | `packages/contracts/test/operation.test.ts` |
 
-ハンドラーを通す振る舞い（同時の解除で Cognito を呼ぶのが 1 回だけ・作り直された利用者を遅れた削除が消さない順序・場面ごとの結果の結合テスト・画面の照合）は、[利用者とチームの 18 操作](users-and-teams.md#テスト観点) と [利用者とチームの画面](users-and-teams-screens.md#テスト観点) のテスト観点にある。
+ハンドラーを通す振る舞い（同時の解除で Cognito を呼ぶのが 1 回だけ・作り直された利用者を遅れた削除が消さない順序・場面ごとの結果の結合テスト・画面の照合）は、[利用者とチームの 18 操作](users-and-teams.md#テスト観点) のテスト観点と、画面のテスト（`apps/web/test/`）にある。
 
 ## 関連リンク
 
@@ -295,6 +295,6 @@ export type RequesterVerdict =
 - [データの文書のセッションの取り消しの行](../design/data.md#セッションの取り消しの行)
 - [API の文書の冪等キー](../design/api.md#冪等キー) と [エラーの形](../design/api.md#エラーの形)
 - [詳細設計の冪等キー](../design/detail.md#冪等キー)
-- [画面の文書のサインアウトで消す](../design/screens.md#サインアウトで消す)
+- [画面の文書のサインアウトで消す](../nd-factory/detail/signin.md#サインアウト)
 - [スキーマの正本と横断の部品](./contracts-and-core.md)
 - 課題: ログインの連携を同時に解除する（ [#106](https://github.com/devbasex/nd-factory/issues/106) ）、サインアウトしたセッションの初めてのサインイン（ [#107](https://github.com/devbasex/nd-factory/issues/107) ）、取り消しの行を残す長さ（ [#108](https://github.com/devbasex/nd-factory/issues/108) ）、結果を知るための送り直し（ [#158](https://github.com/devbasex/nd-factory/issues/158) ）

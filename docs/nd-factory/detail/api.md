@@ -1,10 +1,13 @@
 ---
 covers:
-  - "apps/api/{package.json,tsconfig.json}"
+  - "apps/api/package.json"
+  - "apps/api/tsconfig.json"
   - "apps/api/src/entries/api-fn.ts"
   - "packages/core/src/dispatch/**"
   - "packages/core/src/authorize.ts"
-  - "packages/core/src/auth/{authenticate,tokens,dpop}.ts"
+  - "packages/core/src/auth/authenticate.ts"
+  - "packages/core/src/auth/tokens.ts"
+  - "packages/core/src/auth/dpop.ts"
 ---
 # API の起点と認可
 

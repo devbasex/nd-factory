@@ -36,7 +36,7 @@ import { useWriter } from "./shared/use-writer.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 import type { SubmitContext, WriteOutcome } from "./shared/write.ts";
 
-// R14 自分の設定。利用者の表示・呼び名と言語と時刻帯・サインインの手段・委任・手元のマシン（screens.md の「設定の各画面」の R14 の行）。
+// R14 自分の設定。利用者の表示・呼び名と言語と時刻帯・サインインの手段・委任・手元のマシン（users-and-teams.md の「画面の決まり」）。
 // サインインの手段をつなぐ流れ（linkLogin）と今のログインの外し（unlinkCurrent）は起動の組み立ての入口へ渡し、
 // 書き込みの部品（write.ts）を通さない（#28 の設計文書の「R14 の利用者の表示の移行」）
 

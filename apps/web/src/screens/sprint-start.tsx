@@ -24,7 +24,7 @@ import { useWriter } from "./shared/use-writer.ts";
 import type { SubmitContext, UnconfirmedWrite, WriteOutcome, Writer } from "./shared/write.ts";
 
 // R4 スプリントを始める。課題の候補から 20 件までを選び、レーンの計画・実行の場所・使える量を見て始める
-// （screens.md の「スプリントを始める」）。始めるはつながってから押す操作で、確定すると R5 へ移る
+// （web-screens.md の「決めたことと理由」）。始めるはつながってから押す操作で、確定すると R5 へ移る
 
 type Candidate = ListRow<"issue_candidates.list">;
 type UsageOp = Extract<(typeof OPERATIONS)[number], { name: "usage.get" }>;
@@ -35,7 +35,7 @@ type Settings = Extract<ResultOf<SettingsOp>, { ok: true }>["item"];
 const START = "sprints.create";
 const FILTER = "issue_candidates.list";
 
-// 使える量の判定の理由。R12 へのリンクを添える（screens.md の「スプリントを始める」の上限 E16）
+// 使える量の判定の理由。R12 へのリンクを添える（web-screens.md の「決めたことと理由」の上限）
 const CAP_REASONS: ReadonlySet<string> = new Set(["monthly_cap_reached", "place_not_allowed", "inference_not_allowed", "currency_mismatch"]);
 
 // リポジトリごとの見出しの並び。リポジトリは候補に初めて出た順、その中は NDF の棚卸しの順位の順、順位が無ければ GitHub の更新の新しい順

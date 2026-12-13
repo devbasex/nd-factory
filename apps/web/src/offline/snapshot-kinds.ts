@@ -3,7 +3,7 @@
 
 type KindDef = {
   operations: readonly string[];
-  // 1 件の写しに残す項目の数の上限（画面の文書の「端末に保存するもの」）
+  // 1 件の写しに残す項目の数の上限（web-data.md の「端末に保存するもの」）
   limit?: number;
   // 項目の本文（body）の長さの合計の上限。あるときは時系列の昇順の写しとして、古い方から落とし、新しい方を残す（手元の会話のチャンク）
   maxBytes?: number;

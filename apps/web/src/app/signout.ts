@@ -12,7 +12,7 @@ import { flagPresent, readFlag, SIGNOUT_FLAG_KEY, type SignoutFlag, UNLINK_FLAG_
 import { resumeActionOf, unlinkOutcomeOf } from "../offline/unlink-outcome.ts";
 import { clientOf } from "./session-client.ts";
 
-// サインアウトと、今のログインの連携の解除の手順（画面の文書の「サインアウトで消す」）。
+// サインアウトと、今のログインの連携の解除の手順（signin.md の「サインアウト」）。
 // どちらもサインインの錠を持って進め、段を localStorage のフラグに残す。タブを閉じても、フラグの段から続ける。
 // 解除とサインアウトのリクエストは、画面の送信の口（401 の共通の扱い）を通さず、ここで応答を分ける。
 // ブラウザーと Cognito の部品は deps から受ける
@@ -199,7 +199,7 @@ async function call(deps: SignoutDeps, name: "sessions.delete" | "logins.delete"
 
 type Attempt<T> = { kind: "done"; value: T } | { kind: "next" } | { kind: "retry"; retryAfterMs: number | null };
 
-// 画面の文書の「サインアウトの証」の順（メモリ・証・取り直し）で、フラグと同じセッションの token を試す。
+// signin.md の「サインアウト」の、API を止める token の順（メモリ・証・取り直し）で、フラグと同じセッションの token を試す。
 // next は次の候補へ進み、retry は同じ候補で間を空けて試し直す
 async function tryTokens<T>(
   deps: SignoutDeps,

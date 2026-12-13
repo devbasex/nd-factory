@@ -95,7 +95,7 @@ export type SigninCheck = {
 export type SigninAcceptance = { accept: true } | { accept: false; reason: "flagged" | "no_record" | "cache_mismatch" };
 
 /**
- * サインインの成功を受け入れる照合（画面の文書の同じ名前の節）。サインインの錠を持って集めた値で、
+ * サインインの成功を受け入れる照合（signin.md の同じ名前の節）。サインインの錠を持って集めた値で、
  * sessions.create を送る前と、成功を受けた後の 2 回当てる。キャッシュが無いことは失敗に数えない
  */
 export function acceptSignin({ flagged, returnRecord, sent, cache }: SigninCheck): SigninAcceptance {

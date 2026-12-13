@@ -23,7 +23,7 @@ import { type SettingsAction, useSettingsAction } from "./shared/settings-action
 import { ActionNotes, BlindDialog, errorsOf, ListState, rowsOf } from "./shared/settings-parts.tsx";
 
 // R12 使える量と費用。今月の使った額と上限額・使える量（判定が返す理由）・費用の記録（スプリントごと、新しい順）を出し、
-// 持ち主には月間上限額を変える操作を出す（screens.md の「設定の各画面」の R12 の行）。オフラインでは「読めない」画面。
+// 持ち主には月間上限額を変える操作を出す（users-and-teams.md の「画面の決まり」）。オフラインでは「読めない」画面。
 // 上限額を今月の使った額より小さくして保存するときは、確認のダイアログで、この後スプリントを始められなくなることを出す
 
 type Usage = Extract<ResultOf<Extract<(typeof OPERATIONS)[number], { name: "usage.get" }>>, { ok: true }>["item"];

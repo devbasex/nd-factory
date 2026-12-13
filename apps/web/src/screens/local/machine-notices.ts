@@ -1,7 +1,7 @@
 import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 
-// マシンの状態の文言。R2・R14・R17 が同じ文を出す（screens.md の「手元のマシンと手元の会話の画面」の文言の表）。
+// マシンの状態の文言。R2・R14・R17 が同じ文を出す（local-conversation.md の「画面の置き方」）。
 // 知らない値では何も足さない
 
 type MachineRow = ListRow<"machines.list">;

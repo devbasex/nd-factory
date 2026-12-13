@@ -22,7 +22,7 @@ import { ActionNotes, BlindDialog, errorsOf } from "./shared/settings-parts.tsx"
 import { INFERENCE_KEYS, PLACE_KEYS } from "./shared/sprint-keys.ts";
 
 // R11 実行の場所。チームの既定の実行の場所と推論の手段・持ち込みのキーの一覧を出し、持ち主には変える・キーを足す・外すを出す
-// （screens.md の「設定の各画面」の R11 の行）。メンバーには読むだけ。手元のマシンは持ち主の利用者に登録するので R14 に置く。
+// （users-and-teams.md の「画面の決まり」）。メンバーには読むだけ。手元のマシンは持ち主の利用者に登録するので R14 に置く。
 // byok のキーの値は、結果の形が持たないので画面にも出ない。足すダイアログの欄は値を伏せ、確定か閉じたときに消す。
 // オフラインでは「読めない」画面
 

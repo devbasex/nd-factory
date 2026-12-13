@@ -32,7 +32,7 @@ graph TD
 
 ## 文脈と制約
 
-- 画面の設計（[screens.md](../../docs/design/screens.md)）の決定 32（操作の 3 つの区分）と、確定待ちの送り直しの決まりは承認済みである。この設計では、送り直しの回数・待ち時間・判定の結果を変えない（要求仕様の「含まない」）
+- 画面の設計（[web-data.md](../../docs/nd-factory/detail/web-data.md#操作の-3-つの扱い)）の決定 32（操作の 3 つの区分）と、確定待ちの送り直しの決まりは承認済みである。この設計では、送り直しの回数・待ち時間・判定の結果を変えない（要求仕様の「含まない」）
 - API の側の外部の呼び出しの部品（`packages/core` の `outbound`）は変えない
 - 暫定の `PUT /v1/users` の呼び出し（`apps/web/src/users-client.ts` の `fetchSelf`）は #4 が消すので、置き換えない。起動（`app/boot.ts`）が渡された `fetch` をこれに渡すことは残る
 - 検査を除外の注釈（`eslint-disable`）で通さない。ESLint の設定は、同じファイルに掛かる `no-restricted-syntax` の選び方を 1 つの塊にまとめる（後の塊が前の塊の同じ規則を上書きするため。`eslint.config.js` の `buildConfig` の注記）

@@ -304,7 +304,7 @@ describe("サインインの戻り", () => {
     expect(state.api.opened).toEqual({ userId: "sub-1", fingerprint: await fingerprintOf("jti-new") });
   });
 
-  // サインインの画面（R1）からサインインし直したときは、サインインの画面へ戻さずオーガナイザー（R2）を開く（screens.md の手数の目標の「サインインから」）
+  // サインインの画面（R1）からサインインし直したときは、サインインの画面へ戻さずオーガナイザー（R2）を開く（web-routes.md の「手数の目標」の「サインインから」）
   it.each([[undefined], ["https://evil.example.com/"], ["//evil.example.com"], ["/nowhere"], ["/signin"], ["/signin?x=1"]])(
     "戻す先が画面マップの path でないかサインインの画面なら（%s）/ にする",
     async (returnTo) => {

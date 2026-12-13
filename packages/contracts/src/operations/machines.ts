@@ -23,7 +23,7 @@ const placeRow = z.strictObject({
   removed_at: at.nullable(),
 });
 
-// 手元のマシンの 1 行（screens.md の R14 のマシンの一覧の項目）。状態は登録待ち・オンライン・オフライン・止めた。
+// 手元のマシンの 1 行（画面 R14 のマシンの一覧の項目）。状態は登録待ち・オンライン・オフライン・止めた。
 // オフラインは最後のハートビートの時刻から導く（保存する状態ではない）。止めた理由は止めたマシンだけが持つ
 const machineRow = z.strictObject({
   machine_id: idOf("mch"),

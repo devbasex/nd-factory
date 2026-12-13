@@ -14,19 +14,19 @@
 | キャッシュして送る | — | 取り消せる操作を、先に端末のキャッシュへ映し、つながってから送る扱い | — | — | `docs/nd-factory/design.md` |
 | 確定待ち | — | 取り消せない操作を、押した時点のバージョンとともに保存し、つながってからサーバーの今の状態と照合して確定する扱い | — | — | `docs/nd-factory/design.md` |
 | 資格情報の差し替え | — | 進行テーブルの DB の役割のパスワードを新しい値へ替え、古い値での接続を断つこと。プロジェクトの差し替えの番号で順を決める | — | — | `docs/design/data.md` |
-| ログインのキャッシュ | — | サインインで受けた refresh token を含む利用者の値を、端末の IndexedDB に暗号化して置いたもの。タブを閉じても残り、サインアウトで消す | — | — | `docs/specifications/screen-offline-data.md` |
-| 送る列 | — | 未送信、または送信したが結果を確認できていない操作（キャッシュして送る・確定待ち）を、押した順に端末の IndexedDB へ暗号化して保持するキュー | — | — | `docs/specifications/screen-offline-data.md` |
-| ログインキャッシュ行 | — | ログインのキャッシュを置く、端末の IndexedDB の保存レコード（1 件）。消しても連携ログインは解除されない | — | — | `docs/specifications/screen-offline-data.md` |
-| 写し | — | 端末のキャッシュに置いた API のレスポンス（または画面の状態）1 件分 | — | — | `docs/specifications/screen-offline-data.md` |
-| 保留の件 | — | 送らないと決まり、サーバーから結果を受けていない操作。利用者が破棄を確認するまで端末に暗号化して残す | — | — | `docs/specifications/screen-offline-data.md` |
-| 隔離 | — | 端末のデータベースを消すときに、持ち主が破棄を確認していない操作とそのキーを別の IndexedDB へ移して残すこと。同じ利用者がサインインしたら戻す | — | — | `docs/specifications/screen-offline-data.md` |
-| そろえ方の回 | — | そろえ方（つながったときに端末とサーバーを合わせる処理）1 回分の実行 | — | — | `docs/specifications/screen-offline-data.md` |
-| 錠 | — | Web Locks API で取るロック。同じ端末のタブの間で、処理を同時に 1 つに限る | — | — | `docs/specifications/screen-offline-data.md` |
-| つながってから押す | — | 外部のサービスとのその場でのやり取りが要る操作や、その場でしか結果を受け取れない操作を、オフラインでは押せなくする扱い。取り消せない操作でも、サーバーが後から照合できるもの（承認・差し戻しなど）は確定待ちに入れ、この扱いにしない | — | — | `docs/specifications/screen-offline-data.md` |
-| 画面の殻 | — | 画面の HTML・JS・CSS・アイコン・翻訳のファイルの 1 揃い。Service Worker が保存する | — | — | `docs/specifications/screen-foundation.md` |
+| ログインのキャッシュ | — | サインインで受けた refresh token を含む利用者の値を、端末の IndexedDB に暗号化して置いたもの。タブを閉じても残り、サインアウトで消す | — | — | `docs/nd-factory/detail/signin.md` |
+| 送る列 | — | 未送信、または送信したが結果を確認できていない操作（キャッシュして送る・確定待ち）を、押した順に端末の IndexedDB へ暗号化して保持するキュー | — | — | `docs/nd-factory/detail/web-data.md` |
+| ログインキャッシュ行 | — | ログインのキャッシュを置く、端末の IndexedDB の保存レコード（1 件）。消しても連携ログインは解除されない | — | — | `docs/nd-factory/detail/signin.md` |
+| 写し | — | 端末のキャッシュに置いた API のレスポンス（または画面の状態）1 件分 | — | — | `docs/nd-factory/detail/web-data.md` |
+| 保留の件 | — | 送らないと決まり、サーバーから結果を受けていない操作。利用者が破棄を確認するまで端末に暗号化して残す | — | — | `docs/nd-factory/detail/web-data.md` |
+| 隔離 | — | 端末のデータベースを消すときに、持ち主が破棄を確認していない操作とそのキーを別の IndexedDB へ移して残すこと。同じ利用者がサインインしたら戻す | — | — | `docs/nd-factory/detail/web-data.md` |
+| そろえ方の回 | — | そろえ方（つながったときに端末とサーバーを合わせる処理）1 回分の実行 | — | — | `docs/nd-factory/detail/web-data.md` |
+| 錠 | — | Web Locks API で取るロック。同じ端末のタブの間で、処理を同時に 1 つに限る | — | — | `docs/nd-factory/detail/signin.md` |
+| つながってから押す | — | 外部のサービスとのその場でのやり取りが要る操作や、その場でしか結果を受け取れない操作を、オフラインでは押せなくする扱い。取り消せない操作でも、サーバーが後から照合できるもの（承認・差し戻しなど）は確定待ちに入れ、この扱いにしない | — | — | `docs/nd-factory/detail/web-data.md` |
+| 画面の殻 | — | 画面の HTML・JS・CSS・アイコン・翻訳のファイルの 1 揃い。Service Worker が保存する | — | — | `docs/nd-factory/detail/web-data.md` |
 | 配布キー | — | 設置した人の AWS の KMS に置き、配布のマニフェストと応答キーの証明に署名するキー。nd ランタイムが登録で固定する信頼の起点 | — | — | `docs/design/machine.md` |
 | 応答キー | — | 設置した人の AWS の KMS に置き、API の関数が応答の署名に使う短命キーを証明するキー | — | — | `docs/design/machine.md` |
 | 配布のマニフェスト | — | nd ランタイムの配布物とランナーのイメージの SHA-256・ダイジェストを並べ、配布キーで署名したファイル | — | — | `docs/design/machine.md` |
-| 画面の通信の部品 | — | 画面が API へ要求を送るときに通る部品。スキーマの正本の送り方と画面の送信の口の 2 つで、どちらも大域の fetch を読まず、起動の組み立てから渡された関数で送る | — | — | `docs/design/screens.md` |
+| 画面の通信の部品 | — | 画面が API へ要求を送るときに通る部品。スキーマの正本の送り方と画面の送信の口の 2 つで、どちらも大域の fetch を読まず、起動の組み立てから渡された関数で送る | — | — | `docs/nd-factory/detail/web-data.md` |
 | 同じ対象の決まり | — | 1 つの要求の中の 2 つのアイテムが同じ対象を指すかを見分ける、操作ごとの決まり。操作の定義の sameTarget が、対象を指すアイテムの項目の並びか、冪等キーを除いたアイテムの全体（"item"）で持つ。同じ対象を指すアイテムが 2 つあれば、要求全体が 400 duplicate_item になる | — | — | `docs/design/api.md` |
 | リクエストの中で外へ働きかける操作 | — | 確定の前に外のサービスを呼ぶ操作（logins.delete の Cognito の呼び出し・notification_targets.test の送信）。操作の定義の syncOutbound が真で、働きかける直前に要求元の照合を打つ。確定しなかった冪等キーのリースを、リースの期限の後でも中身の違う送り直しで取り直さない（取り直せるのは外へ働きかけない操作のリースだけ。中身が同じ送り直しは取り直す） | — | — | `docs/design/data.md` |

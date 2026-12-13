@@ -20,7 +20,7 @@ import { useScreenRead } from "./shared/read.ts";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 
-// R7 問い。本文と選択肢を読み、答えを確定する（screens.md の「問い」）
+// R7 問い。本文と選択肢を読み、答えを確定する（web-screens.md の「承認の流れ」）
 
 type GetOp = Extract<(typeof OPERATIONS)[number], { name: "questions.get" }>;
 type Question = Extract<ResultOf<GetOp>, { ok: true }>["item"];

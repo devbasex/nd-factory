@@ -33,7 +33,7 @@ export type ListResult<T> =
 
 type Snapshot = { kind: SnapshotKind; targetId: string; value: unknown };
 
-// 場所の一覧の写し。名前は、つながらない画面がプロジェクトの名前を出すのに使う（screens.md の「端末に保存するもの」）
+// 場所の一覧の写し。名前は、つながらない画面がプロジェクトの名前を出すのに使う（web-data.md の「端末に保存するもの」）
 export type PlacesSnapshot = {
   teams: { id: string }[];
   projects: { project_id: string; team_id: string; name?: string }[];
