@@ -3,7 +3,7 @@ import { foldEntries } from "./fold.ts";
 import { createLineStore, type LineStore } from "./line-store.ts";
 import type { ChunkIn, DisplayUnit, ImageRef, LineEntry } from "./types.ts";
 
-// 会話ログの行を持ち、解析して表示単位の並びを返す入れ物（#399 の詳細設計の「状態と性能」）。
+// 会話ログの行を持ち、解析して表示単位の並びを返す入れ物（docs/nd-factory/detail/local-conversation.md の「表示の流れ」）。
 // DOM を使わないので、Web Worker の中でも画面の側（createInlineTranscript）でも、単体テストの中でも同じコードで動く
 
 /** 持つ行のバイト数の合計の上限（本体の流れ） */

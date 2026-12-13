@@ -1,6 +1,6 @@
 import type { ListRow } from "../../app/operations.ts";
 
-// R2 の「手元のマシン」と R14 の集めている置き場の、マシン → 置き場 → セッションのまとめ方（#399 の詳細設計の「画面」）。
+// R2 の「手元のマシン」と R14 の集めている置き場の、マシン → 置き場 → セッションのまとめ方（docs/nd-factory/detail/local-conversation.md の「画面の置き方」）。
 // 1 つの置き場に複数のオーガナイザーがあっても並び、別の置き場の同じ名前のラッパーは別の行になる
 
 type MachineRow = ListRow<"machines.list">;

@@ -30,7 +30,7 @@ import { type LocalInput, type QuestionAnswers, QuestionAnswersContext } from ".
 import { type SubagentSource } from "./tool-view.tsx";
 import { UnitView } from "./unit-view.tsx";
 
-// R17 手元の会話（#399 の詳細設計の「画面」「状態と性能」）。末尾の 1 ページから開き、2 秒ごとに新しい方へ読んで末尾に足す。
+// R17 手元の会話（docs/nd-factory/detail/local-conversation.md の「表示の流れ」「画面の置き方」）。末尾の 1 ページから開き、2 秒ごとに新しい方へ読んで末尾に足す。
 // チャンクを解析して表示単位にまとめるのは Web Worker（useTranscript）で、この画面は単位を受けて描くだけにする
 
 /** 読み出しの間隔（local-conversation.md の決定 205） */
@@ -474,6 +474,7 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
     return {
       find: (call) => findSubagent({ id: call.id, resultAgentId: call.resultAgentId, containerId, sessionId }, agentsRef.current),
       open: (row) => openSubagent(client, { machineId, containerId, sessionId }, row, () => transcriptRef.current, opened),
+      images: (row) => transcriptRef.current.imagesOf(row.agent_id ?? ""),
     };
   }, [client, machineId, containerId, sessionId]);
 

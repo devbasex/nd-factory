@@ -9,7 +9,7 @@ import { QuestionCard } from "./question-card.tsx";
 import { diffLineKind, foldText, looksLikeDiff } from "./text-fold.ts";
 import { UnitView } from "./unit-view.tsx";
 
-// ツールの呼び出しと結果の描き方（#399 の詳細設計の「描き方と守り」）。すべて React の要素で描き、文は文字としてだけ出す
+// ツールの呼び出しと結果の描き方（docs/nd-factory/detail/local-conversation.md の「決めたことと理由」）。すべて React の要素で描き、文は文字としてだけ出す
 
 type ToolUse = Extract<AssistantBlock, { type: "tool_use" }>;
 
@@ -21,12 +21,15 @@ type SubagentStream = { subscribe(onUnits: (units: readonly DisplayUnit[]) => vo
 export type SubagentSource = {
   find(call: Pick<AgentCall, "id" | "resultAgentId">): LocalSessionRow | null;
   open(row: LocalSessionRow): SubagentStream;
+  // その会話の中の画像の読み口。会話を開いている間だけ読める
+  images(row: LocalSessionRow): ImageLoader;
 };
 
 /** サブエージェントの会話を持たない流れ。会話の行が見つからないものとして描く */
 export const NO_SUBAGENTS: SubagentSource = {
   find: () => null,
   open: () => ({ subscribe: () => () => {} }),
+  images: () => ({ load: () => Promise.reject(new Error("サブエージェントの会話が無い")) }),
 };
 
 const TOOL_OUTPUT_FOLD = { lines: 20, chars: 2000 };
@@ -197,7 +200,7 @@ function countUnits(units: readonly DisplayUnit[]): { messages: number; tools: n
   return { messages, tools };
 }
 
-function SubagentConversation({ block, images, subagents }: { block: ToolUse; images: ImageLoader; subagents: SubagentSource }) {
+function SubagentConversation({ block, subagents }: { block: ToolUse; subagents: SubagentSource }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [units, setUnits] = useState<readonly DisplayUnit[] | null>(null);
@@ -221,8 +224,11 @@ function SubagentConversation({ block, images, subagents }: { block: ToolUse; im
       badge={counts === null ? null : <span className="nd-note">{t("local.render.subagentCount", counts)}</span>}
       control={{ open, onToggle: setOpen }}
     >
-      {row === null ? <p className="nd-note">{t("local.render.subagentMissing")}</p> : null}
-      {units?.map((unit) => <UnitView key={unit.key} unit={unit} images={images} subagents={subagents} />)}
+      {row === null ? (
+        <p className="nd-note">{t("local.render.subagentMissing")}</p>
+      ) : (
+        units?.map((unit) => <UnitView key={unit.key} unit={unit} images={subagents.images(row)} subagents={subagents} />)
+      )}
     </Disclosure>
   );
 }
@@ -237,7 +243,7 @@ export function SubagentCard({ block, images, subagents }: { block: ToolUse; ima
       <Disclosure label={t("local.render.subagent", { description })} badge={<ResultBadge result={block.result} />}>
         {report.length > 0 ? <DocumentBody markdown={report} links="app-or-https-confirm" /> : null}
         {block.result?.parts.map((part, i) => (part.type === "image" ? <ImageView key={i} image={part.ref} images={images} /> : null))}
-        <SubagentConversation block={block} images={images} subagents={subagents} />
+        <SubagentConversation block={block} subagents={subagents} />
       </Disclosure>
     </div>
   );

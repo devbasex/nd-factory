@@ -3,7 +3,7 @@ import { useI18n } from "../../i18n/context.ts";
 import { formatNumber } from "../../i18n/format.ts";
 import type { ImageRef } from "../../transcript/types.ts";
 
-// 会話の中の画像（#399 の詳細設計の「画像」）。押すまで読まず、描いてよい 4 つの種類だけを `<img>` で出す。
+// 会話の中の画像（docs/nd-factory/detail/local-conversation.md の「異常系」）。押すまで読まず、描いてよい 4 つの種類だけを `<img>` で出す。
 // SVG は外の資源を読める形を持つので、描かない
 
 /** 画像の中身を Worker から受ける（`useTranscript` が作る） */

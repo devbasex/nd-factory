@@ -4,7 +4,7 @@ import type { ListRow } from "../../app/operations.ts";
 import type { ScreenDevice } from "../../app/device-view.ts";
 import { limited } from "../../offline/cache-store.ts";
 
-// 手元の会話 1 つの、端末のキャッシュの読み書き（#399 の詳細設計の「読み込みの向きと範囲」「持つ量の上限」）。
+// 手元の会話 1 つの、端末のキャッシュの読み書き（docs/nd-factory/detail/web-data.md の「端末に保存するもの」）。
 // 置くのは受けた行とチャンクのままで、解析した表示単位は置かない。書き込みは、そろえ方の入口（begin・apply）を通して暗号化する
 
 type MessageRow = ListRow<"local_messages.list">;

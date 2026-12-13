@@ -1,4 +1,4 @@
-// ツールの結果・人の発言などの長い文を畳む純粋な関数（#399 の詳細設計の「描き方と守り」）。文は変えず、頭の部分と残りの行の数を返す
+// ツールの結果・人の発言などの長い文を畳む純粋な関数（docs/nd-factory/detail/local-conversation.md の「決めたことと理由」）。文は変えず、頭の部分と残りの行の数を返す
 
 export type FoldLimit = { lines: number; chars: number };
 

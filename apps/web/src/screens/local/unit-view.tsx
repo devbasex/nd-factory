@@ -7,7 +7,7 @@ import type { AssistantBlock, DisplayUnit } from "../../transcript/types.ts";
 import { type ImageLoader, ImageView } from "./image-view.tsx";
 import { Disclosure, FoldedText, NO_SUBAGENTS, type SubagentSource, ToolCallCard, ToolOutput } from "./tool-view.tsx";
 
-// 表示単位 1 つの描き方（#399 の詳細設計の「描き方と守り」）。会話の中身はプロンプトの注入でも書ける信頼しない入力なので、
+// 表示単位 1 つの描き方（docs/nd-factory/detail/local-conversation.md の「決めたことと理由」）。会話の中身はプロンプトの注入でも書ける信頼しない入力なので、
 // HTML の文字列を作らず、すべて React の要素として描く。文は文字（pre-wrap）か、構文木の許した節だけの Markdown で出す
 
 type SourceRef = Extract<DisplayUnit, { kind: "human" }>["source"];
