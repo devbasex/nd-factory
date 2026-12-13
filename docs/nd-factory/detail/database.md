@@ -4,7 +4,6 @@ covers:
   - "apps/api/src/entries/census.ts"
   - "apps/api/src/entries/db-prep.ts"
   - "apps/api/src/entries/migrate.ts"
-  - "apps/api/test/db-prep/**"
   - "infra/lib/db-prep-function.ts"
   - "infra/lib/progress-db.ts"
   - "infra/lib/service-table.ts"
