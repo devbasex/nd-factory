@@ -449,6 +449,15 @@ describe("Writer.submit の直の送信", () => {
     expect(store.blinded()).toBe(false);
   });
 
+  it("版の照合の無い初めての操作は、端末のデータを使えればそのまま送り、使えなければ送る前に確認を求める", async () => {
+    const { io } = ioOf();
+    const { client, calls } = clientOf(() => itemOk({ id: "s-1" }));
+    expect(await createSprint(writerOf(client, io, { store: storeOf({ records: null }) }).writer)).toEqual({ kind: "confirm-first" });
+    expect(calls).toHaveLength(0);
+    expect(await createSprint(writerOf(client, io, { store: storeOf({ records: recordsOf() }) }).writer)).toMatchObject({ kind: "confirmed" });
+    expect(calls).toHaveLength(1);
+  });
+
   it("送り直しは、直前に読んだ時刻の読み出しを始めた時点を timed で送信の口へ渡す。初回は渡さない", async () => {
     const { io } = ioOf();
     const { client, calls } = clientOf((_n, _i, n) => (n < 3 ? itemFail(409, "in_progress") : itemOk({ id: "x" })));

@@ -8,6 +8,7 @@ import { SIGNOUT_FLAG_KEY, UNLINK_FLAG_KEY } from "../src/offline/signout-flag.t
 import type { ApiSession } from "../src/offline/api-transport.ts";
 import { createConnectivity } from "../src/offline/connectivity.ts";
 import { type DeviceDb, openDeviceDb } from "../src/offline/db.ts";
+import { createUnconfirmedStore, type DirectRecords } from "../src/screens/shared/write.ts";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -173,7 +174,11 @@ describe("端末のデータを開いた本番の送信の口", () => {
     const fetch = vi.spyOn(window, "fetch").mockResolvedValue(Response.json([{ ok: true, item: { waiting: 1, stopped: 0 } }]));
     const view = await deps.offlineData!.open(api);
     expect(await deps.sender(api)(COUNTS)).toMatchObject({ kind: "response", status: 200, owner: opened });
-    expect(view).toBeDefined();
+    // 前に何も送っていなければ、初めての書き込みの前に照合できない間の確認を出さない
+    const records = view.screen.records as DirectRecords;
+    expect(records).toBeDefined();
+    const store = createUnconfirmedStore({ records, blind: window.localStorage, locks: navigator.locks, wallNow: () => Date.now() });
+    expect(store.blinded()).toBe(false);
     fetch.mockRestore();
   });
 });
