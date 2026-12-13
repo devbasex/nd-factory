@@ -6,6 +6,7 @@ import type { Db, KeyCondition, StoredRow, TableName } from "@nd-factory/core/db
 import type { Handler } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
 import { emailMatches, failed, INVITATION_TTL_MS, invitationStateOf, pageOf } from "./rules.ts";
+import { ownerSeatUnchanged, requireOwner, seatOf } from "./seats-of.ts";
 import { humanId } from "./teams.ts";
 import type { TeamModuleDeps } from "./index.ts";
 
@@ -81,6 +82,8 @@ export const invitationsCreateHandler =
   (deps: TeamModuleDeps): Handler =>
   async (raw, ctx) => {
     const item = raw as CreateItem;
+    const owner = requireOwner(await seatOf(ctx.db, item.team_id, humanId(ctx)));
+    if (!owner.ok) return owner.refused;
     const invitationId = newId("inv", deps.clock);
     const nowMs = deps.clock.epochMs();
     const write = putIfAbsent({
@@ -97,7 +100,7 @@ export const invitationsCreateHandler =
       }),
       onConflict: "state_mismatch",
     });
-    return { result: { ok: true, item: { invitation_id: invitationId, team_id: item.team_id } }, writes: [write] };
+    return { result: { ok: true, item: { invitation_id: invitationId, team_id: item.team_id } }, writes: [write, ownerSeatUnchanged(owner.seat)] };
   };
 
 // 判定の順: (1) 招待の行の有無とメールの一致、(2) 状態。(1) で外れたら、招待が無いときと同じ 404 を返し、状態を知らせない
@@ -141,6 +144,8 @@ export const invitationsDeleteHandler =
   (deps: TeamModuleDeps): Handler =>
   async (raw, ctx) => {
     const item = raw as DeleteItem;
+    const owner = requireOwner(await seatOf(ctx.db, item.team_id, humanId(ctx)));
+    if (!owner.ok) return owner.refused;
     const invitation = await readInvitation(ctx.db, item.team_id, item.invitation_id);
     if (invitation === null) return { result: failed(404, "not_found"), writes: [] };
     const state = invitationStateOf(invitation.row, deps.clock.epochMs());
@@ -152,5 +157,5 @@ export const invitationsDeleteHandler =
       next: { ...invitation.row, withdrawn_at: deps.clock.iso() },
       onConflict: "version_mismatch",
     });
-    return { result: { ok: true, item: { invitation_id: item.invitation_id } }, writes: [write] };
+    return { result: { ok: true, item: { invitation_id: item.invitation_id } }, writes: [write, ownerSeatUnchanged(owner.seat)] };
   };
