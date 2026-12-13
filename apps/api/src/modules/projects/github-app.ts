@@ -23,6 +23,10 @@ type GithubRepository = { readonly repository_id: number; readonly name: string 
 type UserInstallation = { readonly installation_id: number; readonly account: string; readonly repositories: readonly GithubRepository[] };
 export type Installation = { readonly account: string; readonly state: "active" | "suspended"; readonly repositories: readonly GithubRepository[] };
 
+export type GithubIssue = { readonly number: number; readonly title: string; readonly url: string; readonly author: string | null; readonly milestone: string | null; readonly updated_at: string };
+// App がリポジトリの課題を読めない（Issues の権限が無い・導入の範囲に無い・導入が無いか止められた）
+type Unreadable = "unreadable";
+
 export type GithubApp = {
   readonly clientId: string;
   readonly slug: string;
@@ -33,6 +37,10 @@ export type GithubApp = {
   installationsOfUser(userToken: string, only: number | undefined, max: number): Promise<readonly UserInstallation[] | "too_many">;
   // 導入の今の状態。消えていれば null
   installation(installationId: number): Promise<Installation | null>;
+  // 開いている課題の 1 ページ（更新の新しい順に 100 件まで）。Pull Request は入らない。after は前のページの next
+  openIssues(installationId: number, repository: string, after: string | null): Promise<{ readonly issues: readonly GithubIssue[]; readonly next: string | null } | Unreadable>;
+  // 開いている課題の 1 件。無い番号・閉じた課題・Pull Request の番号なら null
+  openIssue(installationId: number, repository: string, number: number): Promise<GithubIssue | null | Unreadable>;
 };
 
 export type GithubAppConfig = { readonly appId: string; readonly clientId: string; readonly slug: string; readonly clientSecretId: string; readonly privateKeyId: string };
@@ -85,14 +93,30 @@ function repositoriesOf(entries: readonly unknown[]): GithubRepository[] {
   });
 }
 
+// 課題の本文は要らないので、要る項目だけを GraphQL で読む（REST の一覧は本文と Pull Request を含む）
+const ISSUE_FIELDS = "number title url updatedAt state author { login } milestone { title }";
+const ISSUES_QUERY = `query($owner: String!, $name: String!, $after: String) { repository(owner: $owner, name: $name) { issues(first: ${PER_PAGE}, after: $after, states: OPEN, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ${ISSUE_FIELDS} } pageInfo { hasNextPage endCursor } } } }`;
+const ISSUE_QUERY = `query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { issue(number: $number) { ${ISSUE_FIELDS} } } }`;
+// 導入の token を控える時間（GitHub の寿命は 1 時間）。App の権限を変えたら、この時間の後に効く
+const INSTALLATION_TOKEN_CACHE_MS = 300_000;
+
+const textOrNull = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
+
+function issueOf(value: unknown): GithubIssue {
+  const { number, title, url, updatedAt, author, milestone } = fieldsOf(value);
+  if (!isGithubId(number) || typeof title !== "string" || typeof url !== "string" || typeof updatedAt !== "string") throw new Error("GitHub の課題の形が違う");
+  return { number, title, url, author: textOrNull(fieldsOf(author)["login"]), milestone: textOrNull(fieldsOf(milestone)["title"]), updated_at: updatedAt };
+}
+
 export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: string) => Promise<string>, deps: OutboundDeps): GithubApp {
-  const call = (method: "get" | "post", path: string, token: string): Promise<OutboundResult> =>
+  const call = (method: "get" | "post", path: string, token: string, body?: unknown): Promise<OutboundResult> =>
     callHttp(
       {
         method,
         url: `${API_URL}${path}`,
+        ...(body === undefined ? {} : { body }),
         headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", "user-agent": USER_AGENT },
-        // post は導入の token の発行だけで、繰り返しても困らない
+        // post は導入の token の発行と GraphQL の読み出しだけで、繰り返しても困らない
         idempotent: true,
         peer: "github",
       },
@@ -111,6 +135,40 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
     if (first.total > max) return "too_many";
     const rest = Array.from({ length: Math.max(Math.ceil(first.total / PER_PAGE) - 1, 0) }, (_, k) => page(k + 2));
     return [first, ...(await Promise.all(rest))].flatMap((p) => p.entries);
+  }
+
+  const tokens = new Map<number, { readonly token: string; readonly until: number }>();
+
+  // 導入の token。導入が無いか止められていれば null
+  async function installationToken(installationId: number): Promise<string | null> {
+    const hit = tokens.get(installationId);
+    if (hit !== undefined && deps.clock.epochMs() < hit.until) return hit.token;
+    const jwt = appJwt(config.appId, await secretOf(config.privateKeyId), deps.clock.epochMs());
+    const result = await call("post", `/app/installations/${installationId}/access_tokens`, jwt);
+    if (result.status === 404 || result.status === 403) return null;
+    const { token } = okBody(result);
+    if (typeof token !== "string") throw new Error("GitHub の導入の token の形が違う");
+    tokens.set(installationId, { token, until: deps.clock.epochMs() + INSTALLATION_TOKEN_CACHE_MS });
+    return token;
+  }
+
+  // リポジトリの項目 1 つを読む。権限の不足と、App から見えないリポジトリは "unreadable"。項目だけが無ければ null
+  async function repositoryField(installationId: number, repository: string, query: string, variables: Readonly<Record<string, unknown>>, field: "issues" | "issue"): Promise<unknown> {
+    const token = await installationToken(installationId);
+    if (token === null) return "unreadable";
+    const [owner, name] = repository.split("/");
+    const result = await call("post", "/graphql", token, { query, variables: { ...variables, owner, name } });
+    if (result.status === 401 || result.status === 403) {
+      tokens.delete(installationId);
+      return "unreadable";
+    }
+    const { data, errors } = okBody(result);
+    const found = fieldsOf(fieldsOf(data)["repository"])[field];
+    if (!Array.isArray(errors) || errors.length === 0) return found ?? null;
+    const kinds = errors.map(fieldsOf);
+    if (kinds.some((e) => e["type"] === "FORBIDDEN" || (e["type"] === "NOT_FOUND" && Array.isArray(e["path"]) && e["path"].length === 1))) return "unreadable";
+    if (kinds.every((e) => e["type"] === "NOT_FOUND")) return null;
+    throw new Error("GitHub の課題を読めない");
   }
 
   return {
@@ -168,6 +226,21 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
       const { token } = okBody(await call("post", `/app/installations/${installationId}/access_tokens`, jwt));
       if (typeof token !== "string") throw new Error("GitHub の導入の token の形が違う");
       return { account: login, state: "active", repositories: repositoriesOf((await listAll("/installation/repositories", "repositories", token)) as readonly unknown[]) };
+    },
+
+    async openIssues(installationId, repository, after) {
+      const found = await repositoryField(installationId, repository, ISSUES_QUERY, { after }, "issues");
+      if (found === "unreadable") return found;
+      const { nodes, pageInfo } = fieldsOf(found);
+      const { hasNextPage, endCursor } = fieldsOf(pageInfo);
+      if (!Array.isArray(nodes)) throw new Error("GitHub の課題の一覧の形が違う");
+      return { issues: nodes.map(issueOf), next: hasNextPage === true && typeof endCursor === "string" ? endCursor : null };
+    },
+
+    async openIssue(installationId, repository, number) {
+      const found = await repositoryField(installationId, repository, ISSUE_QUERY, { number }, "issue");
+      if (found === "unreadable" || found === null) return found;
+      return fieldsOf(found)["state"] === "OPEN" ? issueOf(found) : null;
     },
   };
 }

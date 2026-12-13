@@ -6,7 +6,7 @@ import { progressEventKey, progressEventRow } from "../../src/rows/events.ts";
 import { idempotencyKey, idempotencyRow } from "../../src/rows/idempotency.ts";
 import { destinationKey, destinationRow, noticeKey, noticeRow } from "../../src/rows/notices.ts";
 import { assignmentKey, assignmentRow, githubFlowKey, githubFlowRow, githubInstallationKey, githubInstallationRow, githubTokenKey, githubTokenRow, projectKey, projectRow, repositoryKey, repositoryRow } from "../../src/rows/projects.ts";
-import { laneKey, laneRow, segmentIdOf, segmentKey, segmentRow, sprintKey, sprintRow } from "../../src/rows/sprints.ts";
+import { issueRunKey, issueRunRow, laneKey, laneRow, laneSlotsKey, laneSlotsRow, sprintKey, sprintRefKey, sprintRefRow, sprintRow } from "../../src/rows/sprints.ts";
 import { invitationKey, invitationRow, seatKey, seatRow, teamKey, teamRow, usageMonthKey, usageMonthRow } from "../../src/rows/teams.ts";
 import {
   chunkKey,
@@ -36,7 +36,7 @@ import {
   userPurgeMarkKey,
   userPurgeMarkRow,
 } from "../../src/rows/local.ts";
-import { costRecordKey, costRecordRow } from "../../src/rows/usage.ts";
+import { costIdOf, costRecordKey, costRecordRow } from "../../src/rows/usage.ts";
 import {
   cognitoSubjectKey,
   cognitoSubjectRow,
@@ -74,7 +74,7 @@ export const USR = id("usr", 1);
 const TEAM = id("team", 2);
 export const PRJ = id("prj", 3);
 const SPR = id("spr", 4);
-export const LANE = id("lane", 5);
+const LANE = id("lane", 5);
 const APR = id("apr", 6);
 
 export type RowCase = {
@@ -387,13 +387,17 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       incarnation: INC,
       sprint_id: SPR,
       project_id: PRJ,
+      team_id: TEAM,
       title: "acme の課題",
       issues: ["acme/app#1"],
-      place: "hosted",
-      inference: "managed",
+      place: "machine",
+      inference: null,
       state: "running",
       started_by: USR,
       started_at: AT,
+      lanes: { finished: 0, failed: 0, total: 1 },
+      updated_at: AT,
+      last_seq: 0,
     },
   },
   lane: {
@@ -407,21 +411,32 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       lane_id: LANE,
       project_id: PRJ,
       sprint_id: SPR,
+      team_id: TEAM,
       repo_id: id("repo", 10),
+      repository: "acme/app",
       after: [],
-      place: "hosted",
-      inference: "managed",
+      place: "machine",
+      machine_id: id("mch", 21),
+      owner_id: USR,
       generation: 0,
       state: "waiting",
-      last_seq: 0,
+      issues: [{ issue: "acme/app#1", state: "waiting" }],
+      queued_at: AT,
+      status_unreadable: false,
+      waiting_issues: 0,
+      open_machine_id: id("mch", 21),
+      open_team_id: TEAM,
+      updated_at: AT,
     },
   },
-  segment: { schema: segmentRow, keyOf: segmentKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, project_id: PRJ, sprint_id: SPR, lane_id: LANE, seq: 1, started_at: AT } },
+  lane_slots: { schema: laneSlotsRow, keyOf: laneSlotsKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, scope: TEAM, running: 1 } },
+  issue_run: { schema: issueRunRow, keyOf: issueRunKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, issue: "acme/app#1", project_id: PRJ, sprint_id: SPR, lane_id: LANE } },
+  sprint_ref: { schema: sprintRefRow, keyOf: sprintRefKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, sprint_id: SPR, project_id: PRJ } },
   progress_event: {
     schema: progressEventRow,
     keyOf: progressEventKey,
     overwrite: false,
-    sample: { schema_version: 1, incarnation: INC, project_id: PRJ, lane_id: LANE, seq: 1, generation: 1, kind: "segment_started", occurred_at: AT, body: {} },
+    sample: { schema_version: 1, incarnation: INC, project_id: PRJ, sprint_id: SPR, lane_id: LANE, seq: 1, generation: 1, kind: "running", occurred_at: AT, issue: "acme/app#1" },
   },
   approval: {
     schema: approvalRow,
@@ -480,14 +495,16 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
   cost_record: {
     schema: costRecordRow,
     keyOf: costRecordKey,
-    overwrite: false,
+    overwrite: true,
     sample: {
       schema_version: 1,
+      version: 1,
       incarnation: INC,
       project_id: PRJ,
       sprint_id: SPR,
       lane_id: LANE,
-      segment_id: segmentIdOf(LANE, 1),
+      cost_id: costIdOf(LANE, "acme/app#1"),
+      issue: "acme/app#1",
       kind: "compute",
       quantity: [{ unit: "seconds", value: 60 }],
       amount: { amount_minor: 0, currency: "JPY" },

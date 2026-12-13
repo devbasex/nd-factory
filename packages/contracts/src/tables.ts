@@ -8,7 +8,7 @@ import { destinationCodec, noticeCodec } from "./rows/notices.ts";
 import { idempotencyCodec } from "./rows/idempotency.ts";
 import { invitationCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
 import { chunkCodec, connectionCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, purgeMarkCodec, readMarkCodec, retiredKeyCodec, runsCodec, statusCodec, tailCodec, userPurgeMarkCodec } from "./rows/local.ts";
-import { laneCodec, segmentCodec, sprintCodec } from "./rows/sprints.ts";
+import { issueRunCodec, laneCodec, laneSlotsCodec, sprintCodec, sprintRefCodec } from "./rows/sprints.ts";
 import { progressEventCodec } from "./rows/events.ts";
 import { TTL_ATTRIBUTE } from "./rows/common.ts";
 
@@ -138,9 +138,16 @@ export const TABLES = defineTables([
     ],
   }),
   table("sprints", {
+    // 終わっていないレーンだけが載る（終わると open_ の列を外す）。マシンへの割り当ての候補と、チームの枠を持つレーン・人を待つ課題の数
+    indexes: [
+      { name: "machine-lanes", partitionKey: "open_machine_id", sortKey: "queued_at", projection: ["project_id", "sprint_id", "lane_id"] },
+      { name: "team-lanes", partitionKey: "open_team_id", sortKey: "queued_at", projection: ["project_id", "sprint_id", "lane_id", "waiting_issues"] },
+    ],
     rows: [
-      { name: "segment", skPattern: new RegExp(`^SPRINT#${ID}#LANE#${ID}#SEG#\\d+$`), codec: segmentCodec, writes: "overwrite" },
-      { name: "lane", skPattern: new RegExp(`^SPRINT#${ID}#LANE#${ID}$`), codec: laneCodec, writes: "overwrite" },
+      { name: "lane", skPattern: new RegExp(`^LANE#${ID}#${ID}$`), codec: laneCodec, writes: "overwrite" },
+      { name: "lane_slots", skPattern: /^LANE_SLOTS$/, codec: laneSlotsCodec, writes: "overwrite" },
+      { name: "issue_run", skPattern: /^RUN$/, codec: issueRunCodec, writes: "append" },
+      { name: "sprint_ref", skPattern: /^REF$/, codec: sprintRefCodec, writes: "append" },
       { name: "sprint", skPattern: new RegExp(`^SPRINT#${ID}$`), codec: sprintCodec, writes: "overwrite" },
     ],
   }),
@@ -163,7 +170,7 @@ export const TABLES = defineTables([
     ],
   }),
   table("usage", {
-    rows: [{ name: "cost_record", skPattern: /^COST#.+$/, codec: costRecordCodec, writes: "append" }],
+    rows: [{ name: "cost_record", skPattern: /^COST#.+$/, codec: costRecordCodec, writes: "overwrite" }],
   }),
   table("audit", {
     ttl: true,

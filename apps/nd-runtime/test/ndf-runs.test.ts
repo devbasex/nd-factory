@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Server } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCommandRunner, type CommandResult, type CommandRunner } from "../src/command.ts";
-import { ndfLaneProblem, readNdfRuns, RUNS_TIMEOUT_MS } from "../src/ndf-runs.ts";
+import { githubRepoOf, laneRunsOf, ndfLaneProblem, readNdfRuns, RUNS_TIMEOUT_MS } from "../src/ndf-runs.ts";
 import { pauseCommand } from "../src/status.ts";
 import { createHarness, type Harness } from "./fixtures/run-harness.ts";
 import { jsonlLine, writeSessionFile } from "./fixtures/sessions.ts";
@@ -123,6 +123,46 @@ describe("readNdfRuns", () => {
     expect(runs.map((run) => run.issue)).toEqual([2]);
     expect(runs[0]?.reason).toBe("a".repeat(1999));
     expect((await readNdfRuns(returns(output(Array.from({ length: 31 }, (_, i) => item(i + 1)))), [repo], NOW)).runs).toHaveLength(30);
+  });
+});
+
+describe("レーンの課題の進み", () => {
+  const LANE = { lane_id: "lane_01890a5d-ac96-774b-bcce-000000000001" as const, generation: 2, repository: "acme/App", issues: [1, 2] };
+
+  it("result と unmet を訳さずに、レーンの番号の分だけを選ぶ。知らない版は版だけを載せる", async () => {
+    const read = await readNdfRuns(returns(output([item(1, { result: "paused" }), item(2, { result: "partial", unmet: ["実機で確かめる"] }), item(3)])), [repo], NOW);
+    const named = (repository: string | null) => read.statuses.map((s) => ({ ...s, repository }));
+    const items = [
+      { issue: 1, result: "paused", step: "build", pr: null, reason: null, unmet: [], usd: 0, updated_at: "2026-12-13T14:49:26.000Z" },
+      { issue: 2, result: "partial", step: "build", pr: null, reason: null, unmet: ["実機で確かめる"], usd: 0, updated_at: "2026-12-13T14:49:26.000Z" },
+    ];
+    expect(laneRunsOf([LANE], named("acme/app"))).toEqual([{ lane_id: LANE.lane_id, generation: 2, status_version: "1", items }]);
+    expect(laneRunsOf([LANE], named("acme/other"))).toEqual([]);
+    const unknown = await readNdfRuns(returns(output([item(1)], "2.0")), [repo], NOW);
+    expect(laneRunsOf([LANE], unknown.statuses.map((s) => ({ ...s, repository: "acme/App" })))).toEqual([{ lane_id: LANE.lane_id, generation: 2, status_version: '"2.0"', items: [] }]);
+  });
+
+  it.each([
+    ["https://github.com/acme/app.git", "acme/app"],
+    ["git@github.com:acme/app.git", "acme/app"],
+    ["ssh://git@github.com/acme/app", "acme/app"],
+    ["https://example.com/acme/app", null],
+    ["", null],
+  ])("origin の %s を %s と読む", async (url, expected) => {
+    expect(await githubRepoOf(returns(ok(`${url}\n`)), repo)).toBe(expected);
+  });
+
+  it("応答がレーンを指したら、毎回のハートビートに進みを載せる。消えたら載せない", async () => {
+    h = await createHarness({ state: { run_repos: [repo] } });
+    h.server.lanes = [LANE];
+    h.start({ ndf: returns(output([item(1), item(9)])), git: returns(ok("git@github.com:acme/app.git\n")) });
+    const beats = () => h!.server.heartbeats.filter((beat) => beat.lane_runs !== undefined);
+    await h.runUntil(() => beats().length >= 2);
+    expect(beats()[0]?.lane_runs).toMatchObject([{ lane_id: LANE.lane_id, generation: 2, status_version: "1", items: [{ issue: 1, result: "running" }] }]);
+    expect(h.server.invalid).toBe(0);
+    h.server.lanes = [];
+    await h.runFor(130_000);
+    expect(h.server.heartbeats.at(-1)?.lane_runs).toBeUndefined();
   });
 });
 

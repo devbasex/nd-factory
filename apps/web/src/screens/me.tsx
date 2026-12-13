@@ -1134,7 +1134,7 @@ function MachineItem({ machine, places, online, busy, onRemove, onUpdate }: Mach
   );
 }
 
-// 持ち主が install --lane-repo で許したリポジトリ。流す操作はまだ無い（#576）ので、それも書く
+// 持ち主が install --lane-repo で許したリポジトリ。マシンでの起動はまだ無い（#576）ので、それも書く
 function LaneRepos({ lanes }: { lanes: Machine["lanes"] }) {
   const { t } = useI18n();
   // 反映の途中で、前の版の API の応答に項目が無いときも出さない

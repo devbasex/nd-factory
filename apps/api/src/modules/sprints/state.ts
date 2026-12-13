@@ -1,0 +1,207 @@
+import { isDeepStrictEqual } from "node:util";
+import { type LaneRun, type LaneRunItem, NDF_STATUS_VERSION } from "@nd-factory/contracts/machine-endpoint";
+import type { ProgressEventRow } from "@nd-factory/contracts/rows/events";
+import { type LaneIssue, type LaneRow, type SprintRow } from "@nd-factory/contracts/rows/sprints";
+import { redact } from "@nd-factory/core/redact";
+
+// スプリント・レーン・課題の状態の規則（docs/nd-factory/detail/sprints.md）。表にも時計にも触れない
+
+type LaneState = LaneRow["state"];
+type StopReason = NonNullable<LaneRow["stop_reason"]>;
+
+// 割り当てた指示を受け取らないとき、枠を返して待ちへ戻すまで
+export const UNCLAIMED_MS = 600_000;
+// プロセスが消えてから、止まったとするまで（tmux の中の繰り返しが起動し直すのを待つ）
+export const LOST_MS = 600_000;
+// マシンの時計のずれを直した後も残る誤差
+const CLOCK_SLACK_MS = 5_000;
+
+const ENDED_ISSUES: ReadonlySet<LaneIssue["state"]> = new Set(["done", "partial", "failed", "dropped"]);
+const REPORTING: ReadonlySet<LaneState> = new Set(["assigned", "running", "waiting_human", "stopped"]);
+
+export const holdsSlot = (state: LaneState): boolean => state === "assigned" || state === "running";
+export const isEnded = (state: LaneState): boolean => state === "finished" || state === "failed" || state === "canceled";
+export const isUnfinished = (issue: LaneIssue): boolean => !ENDED_ISSUES.has(issue.state);
+export const numberOf = (issue: string): number => Number(issue.slice(issue.indexOf("#") + 1));
+
+// マシンが進みを知らせるレーンか
+export const isReporting = (lane: LaneRow): boolean => lane.generation > 0 && REPORTING.has(lane.state);
+// 取り消せるか。指示を受け取ったマシンでは ndf run が動いていて、止める口が無い（#576）
+export const isCancelable = (lane: LaneRow): boolean => !isEnded(lane.state) && lane.state !== "running" && !(lane.state === "assigned" && lane.received_at !== undefined);
+
+export type EventDraft = Pick<ProgressEventRow, "lane_id" | "generation" | "kind" | "issue" | "step" | "pr">;
+export type LaneChange = { readonly lane: LaneRow; readonly events: readonly EventDraft[] };
+
+// undefined の項目を落とす（行に無い列として書く）
+const compact = <T extends object>(value: { readonly [K in keyof T]: T[K] | undefined }): T => Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
+
+const laneEvent = (lane: LaneRow, kind: EventDraft["kind"]): EventDraft => ({ lane_id: lane.lane_id, generation: lane.generation, kind });
+
+// 状態と課題を替えた行。終わったら索引の鍵を外す
+function moved(lane: LaneRow, over: { readonly [K in keyof LaneRow]?: LaneRow[K] | undefined }): LaneRow {
+  const next = { ...lane, ...over } as LaneRow;
+  return compact<LaneRow>({
+    ...next,
+    waiting_issues: next.issues.filter((i) => i.state === "waiting_human").length,
+    ...(isEnded(next.state) ? { open_machine_id: undefined, open_team_id: undefined } : {}),
+  } as LaneRow);
+}
+
+const unfinishedTo = (lane: LaneRow, state: LaneIssue["state"], over: Partial<LaneIssue> = {}): LaneIssue[] =>
+  lane.issues.map((i) => (isUnfinished(i) ? compact<LaneIssue>({ issue: i.issue, state, step: i.step, pr: i.pr, usd_minor: i.usd_minor, ...over } as LaneIssue) : i));
+
+// 課題の状態を上から順に当てる。どれにも当たらなければ（動いているものが無く、待ちが残る）今の状態のまま
+function laneStateOf(current: LaneState, issues: readonly LaneIssue[]): LaneState {
+  const has = (state: LaneIssue["state"]): boolean => issues.some((i) => i.state === state);
+  if (has("running")) return "running";
+  if (has("waiting_human")) return "waiting_human";
+  if (has("stopped")) return "stopped";
+  return issues.some(isUnfinished) ? current : "finished";
+}
+
+// 今の工程。動いている課題、無ければ人を待つか止まった課題の工程
+export function phaseOf(lane: Pick<LaneRow, "issues">): string | undefined {
+  const unfinished = lane.issues.filter(isUnfinished);
+  return (unfinished.find((i) => i.state === "running" && i.step !== undefined) ?? unfinished.find((i) => i.step !== undefined))?.step;
+}
+
+export const assigned = (lane: LaneRow, now: string): LaneChange => {
+  const next = moved(lane, { state: "assigned", generation: lane.generation + 1, assigned_at: now, received_at: undefined, stop_reason: undefined, updated_at: now });
+  return { lane: next, events: [laneEvent(next, "assigned")] };
+};
+
+// 受け取られなかった割り当てを待ちへ戻す。並び直しは待ち始めた順の末尾から
+export const unassigned = (lane: LaneRow, now: string): LaneChange => ({ lane: moved(lane, { state: "waiting", queued_at: now, assigned_at: undefined, updated_at: now }), events: [] });
+
+export const received = (lane: LaneRow, now: string): LaneChange => ({ lane: { ...lane, received_at: now }, events: [] });
+
+export const launched = (lane: LaneRow, now: string): LaneChange => ({ lane: moved(lane, { state: "running", updated_at: now }), events: [laneEvent(lane, "running")] });
+
+const textOf = (text: string | null): string | undefined => (text === null ? undefined : (redact(text) as string));
+
+export const launchFailed = (lane: LaneRow, reason: StopReason, text: string | null, now: string): LaneChange => ({
+  lane: moved(lane, { state: "stopped", stop_reason: reason, issues: unfinishedTo(lane, "stopped", compact<Partial<LaneIssue>>({ stop_reason: reason, stop_text: textOf(text) })), updated_at: now }),
+  events: [laneEvent(lane, "stopped")],
+});
+
+// 続きから流す。終わっていない課題だけを待ちに戻し、額と工程は残す（履歴と費用を 1 本につなぐ）。指示は割り当てのときに出す
+export const resumed = (lane: LaneRow, now: string): LaneChange => ({
+  lane: moved(lane, { state: "waiting", issues: unfinishedTo(lane, "waiting"), queued_at: now, stop_reason: undefined, assigned_at: undefined, received_at: undefined, status_unreadable: false, updated_at: now }),
+  events: [laneEvent(lane, "resumed")],
+});
+
+export const canceled = (lane: LaneRow, now: string): LaneChange => ({ lane: moved(lane, { state: "canceled", issues: unfinishedTo(lane, "dropped"), updated_at: now }), events: [laneEvent(lane, "canceled")] });
+
+// マシンの登録を解除した。続きを流せる場所が無い
+export const machineLost = (lane: LaneRow, now: string): LaneChange => ({
+  lane: moved(lane, { state: "failed", stop_reason: "machine_lost", issues: unfinishedTo(lane, "failed", { stop_reason: "machine_lost" }), updated_at: now }),
+  events: [laneEvent(lane, "failed")],
+});
+
+type RunClock = { readonly nowMs: number; readonly skewMs: number };
+
+// NDF の result だけで決める。知らない値は前の状態を残し、値の名前だけを添える。reason の文は添えるだけで、状態を決めない（I6）
+function issueAfter(issue: LaneIssue, item: LaneRunItem, clock: RunClock): LaneIssue {
+  const base = { issue: issue.issue, step: item.step ?? issue.step, pr: item.pr ?? issue.pr, usd_minor: Math.round(item.usd * 100) };
+  const to = (state: LaneIssue["state"], over: Partial<LaneIssue> = {}): LaneIssue => compact<LaneIssue>({ ...base, state, ...over } as LaneIssue);
+  switch (item.result) {
+    case "running":
+      return to("running");
+    case "waiting":
+      return to("waiting_human");
+    case "stopped":
+      return to("stopped", compact<Partial<LaneIssue>>({ stop_reason: "run_stopped", stop_text: textOf(item.reason) }));
+    case "lost": {
+      const since = issue.lost_since ?? new Date(clock.nowMs).toISOString();
+      const stopped = clock.nowMs - Date.parse(since) >= LOST_MS;
+      return to(stopped ? "stopped" : "running", { lost_since: since, ...(stopped ? { stop_reason: "run_lost" } : {}) });
+    }
+    case "done":
+      return to("done");
+    case "partial":
+      return to("partial", item.unmet.length === 0 ? {} : { unmet: item.unmet });
+    default:
+      return { ...issue, unreadable: item.result };
+  }
+}
+
+const KIND_OF: Partial<Record<LaneIssue["state"], EventDraft["kind"]>> = { running: "running", waiting_human: "waiting_human", stopped: "stopped", done: "done", partial: "partial" };
+
+// 課題の進みの事象。状態・工程・PR・読めない値のどれかが変わったときだけ 1 件（額だけの変わりは事象にしない）
+function issueEvent(lane: LaneRow, before: LaneIssue, after: LaneIssue): EventDraft[] {
+  const same = before.state === after.state && before.step === after.step && before.pr === after.pr && before.unreadable === after.unreadable;
+  const kind = after.unreadable === undefined ? KIND_OF[after.state] : "unreadable";
+  return same || kind === undefined ? [] : [compact<EventDraft>({ ...laneEvent(lane, kind), issue: after.issue, step: after.step, pr: after.pr })];
+}
+
+// 進みの一覧を当てる。前の世代・進みを受けない状態・変わらない一覧なら null（I7・I13）
+export function afterRun(lane: LaneRow, run: LaneRun, clock: RunClock): LaneChange | null {
+  if (!isReporting(lane) || run.generation !== lane.generation) return null;
+  const now = new Date(clock.nowMs).toISOString();
+  if (run.status_version !== JSON.stringify(NDF_STATUS_VERSION)) {
+    // 行の形が違うかもしれないので、どの行も訳さない（I6）
+    return lane.status_unreadable ? null : { lane: { ...lane, status_unreadable: true, updated_at: now }, events: [laneEvent(lane, "unreadable")] };
+  }
+  // 割り当ての前に書かれた記録は、前に流したときの結果で、今の指示の結果ではない
+  const since = Date.parse(lane.assigned_at ?? now) - CLOCK_SLACK_MS;
+  const items = new Map(run.items.filter((i) => i.result === "running" || Date.parse(i.updated_at) - clock.skewMs >= since).map((i) => [i.issue, i]));
+  const events: EventDraft[] = [];
+  const issues = lane.issues.map((issue) => {
+    const item = items.get(numberOf(issue.issue));
+    if (item === undefined) return issue;
+    const next = issueAfter(issue, item, clock);
+    events.push(...issueEvent(lane, issue, next));
+    return next;
+  });
+  if (!lane.status_unreadable && isDeepStrictEqual(issues, lane.issues)) return null;
+  const state = laneStateOf(lane.state, issues);
+  return { lane: moved(lane, { state, issues, status_unreadable: false, stop_reason: state === "stopped" ? issues.find((i) => i.state === "stopped")?.stop_reason : undefined, updated_at: now }), events };
+}
+
+// 前のレーンがすべて完了したか
+export const isReady = (lane: LaneRow, lanes: ReadonlyMap<string, LaneRow>): boolean => lane.after.every((id) => lanes.get(id)?.state === "finished");
+
+// 前のレーンを取り消すか失敗になったら、その後ろの待ちのレーンを末端まで取り消す
+export function cancelFollowers(lanes: ReadonlyMap<string, LaneRow>, now: string): LaneChange[] {
+  const all = new Map(lanes);
+  const out: LaneChange[] = [];
+  for (let again = true; again; ) {
+    again = false;
+    for (const lane of all.values()) {
+      const broken = lane.after.some((id) => ["canceled", "failed"].includes(all.get(id)?.state ?? ""));
+      if (!broken || isEnded(lane.state)) continue;
+      const change = canceled(lane, now);
+      all.set(lane.lane_id, change.lane);
+      out.push(change);
+      again = true;
+    }
+  }
+  return out;
+}
+
+// レーンからスプリントの状態を数え直す（sprints.md の「スプリントの状態」の表）。
+// 止まったか人を待つレーンの後ろの待ちは、人が動くまで進まないので「動いている」に数えない
+export function sprintStateOf(lanes: ReadonlyMap<string, LaneRow>): SprintRow["state"] {
+  const all = [...lanes.values()];
+  if (all.every((l) => isEnded(l.state))) return all.some((l) => l.state === "finished") ? "finished" : "canceled";
+  const blocked = (lane: LaneRow): boolean =>
+    lane.after.some((id) => {
+      const before = lanes.get(id);
+      return before !== undefined && (before.state === "stopped" || before.state === "waiting_human" || (before.state === "waiting" && blocked(before)));
+    });
+  return all.some((l) => holdsSlot(l.state) || (l.state === "waiting" && !blocked(l))) ? "running" : "stopped";
+}
+
+// 前のレーンの順が輪になるか
+export function hasCycle(after: ReadonlyMap<string, readonly string[]>): boolean {
+  const done = new Set<string>();
+  const visit = (id: string, path: ReadonlySet<string>): boolean => {
+    if (path.has(id)) return true;
+    if (done.has(id)) return false;
+    const found = (after.get(id) ?? []).some((next) => visit(next, new Set([...path, id])));
+    done.add(id);
+    return found;
+  };
+  return [...after.keys()].some((id) => visit(id, new Set()));
+}
+

@@ -118,6 +118,7 @@ export const machineRow = overwriteRow(1, {
   // 最後のハートビートの値（nd pause の間は真）
   paused: z.boolean().optional(),
   places: z.array(placeEntry).max(PLACES_MAX).optional(),
+  // 最後に知らせた、レーンを流すための用意（まだ知らせていなければ無い）
   lanes: laneReport.optional(),
   // 今の分の頭（UTC のミリ秒）とその分に受けた要求の数
   rate_window_start: z.int().min(0).optional(),

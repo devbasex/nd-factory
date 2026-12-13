@@ -1,4 +1,4 @@
-import { chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type InputResult, type MachineInput } from "@nd-factory/contracts/machine-endpoint";
+import { chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type InputResult, type MachineInput, type WatchedLane } from "@nd-factory/contracts/machine-endpoint";
 import { reply, startServer, type FakeServer, type Recorded } from "../support.ts";
 
 // 偽のエンドポイント machine。ハートビートとチャンクの要求を形の検査にかけて記録し、チャンクはオフセットで照合して応答する。
@@ -30,6 +30,8 @@ export type MachineServer = {
   offsets: Map<string, number>;
   /** 画面からの入力（本物のサーバーと同じく、確定したものは消える）と、受けた結果 */
   inputs: MachineInput[];
+  /** 応答の `lanes`（進みを知らせてほしいレーン） */
+  lanes: WatchedLane[];
   inputResults: InputResult[];
   /** 要求の本文の検査で落ちたものの数 */
   invalid: number;
@@ -46,6 +48,7 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     streams: new Map(),
     offsets: new Map(),
     inputs: [],
+    lanes: [],
     inputResults: [],
     invalid: 0,
     close: async () => undefined,
@@ -65,7 +68,7 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
         return reply(res, 400, { reason: "invalid" });
       }
       server.heartbeats.push(parsed.data);
-      return reply(res, 200, { request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }), ...(server.inputs.length === 0 ? {} : { has_inputs: true }) }, { "DPoP-Nonce": `nonce-${index}` });
+      return reply(res, 200, { request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }), ...(server.inputs.length === 0 ? {} : { has_inputs: true }), ...(server.lanes.length === 0 ? {} : { lanes: server.lanes }) }, { "DPoP-Nonce": `nonce-${index}` });
     }
     if (req.path.endsWith("/local_inputs/list")) {
       if (!inputsRequest.safeParse(json).success) server.invalid += 1;

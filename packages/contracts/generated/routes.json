@@ -247,6 +247,12 @@
   },
   {
     "method": "POST",
+    "path": "/v1/lanes/resume",
+    "operation": "lanes.resume",
+    "endpoint": "user"
+  },
+  {
+    "method": "POST",
     "path": "/v1/sprints/cancel",
     "operation": "sprints.cancel",
     "endpoint": "user"
@@ -583,8 +589,14 @@
   },
   {
     "method": "POST",
-    "path": "/v1/machine/lane_claims/create",
-    "operation": "machine.lane_claims.create",
+    "path": "/v1/machine/lane_instructions/list",
+    "operation": "machine.lane_instructions.list",
+    "endpoint": "machine"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/machine/lane_instruction_results/create",
+    "operation": "machine.lane_instruction_results.create",
     "endpoint": "machine"
   },
   {

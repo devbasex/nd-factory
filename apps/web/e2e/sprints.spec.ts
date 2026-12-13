@@ -35,9 +35,9 @@ test("スプリントの一覧は、行に題・状態のバッジ・時刻を�
 test("スプリントの詳細は、見出し・人を待つもの・レーン・新しい順の 50 件の進捗の事象と読み足しを出す", async ({ page }) => {
   await page.goto(detailUrl);
   await expect(main(page).locator("[data-heading] h2")).toHaveText("ログイン画面の課題を進める");
-  await expect(main(page).locator("[data-heading]")).toContainText("サービスの実行環境");
+  await expect(main(page).locator("[data-heading]")).toContainText("手元のマシン");
   await expect(main(page).locator('[data-section="waiting"] [data-row]').first()).toBeVisible();
-  await expect(main(page).locator("[data-lane]")).toHaveCount(3);
+  await expect(main(page).locator("[data-lane]")).toHaveCount(4);
   await expect(main(page).locator("[data-event]")).toHaveCount(50);
   const times = await main(page)
     .locator("[data-event] time")
@@ -47,11 +47,11 @@ test("スプリントの詳細は、見出し・人を待つもの・レーン�
   expect(await smallTargets(page)).toEqual([]);
 });
 
-test("「取り消す」は止まるレーンの数と取り消せないことを確認のダイアログで出してから確定する", async ({ page }) => {
+test("「取り消す」は取り消すレーンの数と取り消せないことを確認のダイアログで出してから確定する", async ({ page }) => {
   await page.goto(detailUrl);
   await button(page, "取り消す").click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("2 本のレーンが止まります");
+  await expect(dialog).toContainText("2 本のレーンを取り消します");
   await expect(dialog).toContainText("元に戻せません");
   await dialog.getByRole("button", { name: "やめる", exact: true }).click();
   await expect(dialog).toHaveCount(0);
@@ -65,7 +65,7 @@ test("「取り消す」は止まるレーンの数と取り消せないこと�
 
 test("つながっていないときの取り消しは、確認のダイアログの後に確定待ちになり、取り下げると元に戻る", async ({ page, context }) => {
   await page.goto(detailUrl);
-  await expect(main(page).locator("[data-lane]")).toHaveCount(3);
+  await expect(main(page).locator("[data-lane]")).toHaveCount(4);
   // 画面は端末のデータを開く前に読んだ値を先に出すので、写しが置かれてから切る
   await expect.poll(() => snapshotKinds(page)).toContain("sprint");
   await context.setOffline(true);
@@ -113,7 +113,7 @@ test("レーンの計画は選んだ課題のリポジトリごとに出し、�
   await main(page).locator('[data-candidate="acme/web#40"] input').check();
   await main(page).locator('[data-candidate="acme/ui#41"] input').check();
   await expect(main(page).locator('[data-section="lanes"] [data-lane]')).toHaveCount(2);
-  await expect(main(page).locator('[data-section="usage"]')).toContainText("サービスの実行環境");
+  await expect(main(page).locator('[data-section="usage"]')).toContainText("手元のマシン");
   await expect(main(page).locator('[data-section="usage"]')).toContainText("$123.45");
   expect(await smallTargets(page)).toEqual([]);
 });
@@ -140,4 +140,11 @@ test("使える量の上限で拒まれると、理由と R12 へのリンクを
 test("候補が 0 件なら「このプロジェクトに開いている課題がありません」を出す", async ({ page }) => {
   await page.goto(`${startUrl}?scenario=empty`);
   await expect(main(page).locator('[data-state="empty"]')).toContainText("このプロジェクトに開いている課題がありません");
+});
+
+test("止まったレーンを「続きから流す」と、待ちに戻る", async ({ page }) => {
+  await page.goto(detailUrl);
+  await button(page, "続きから流す").click();
+  await expect(main(page)).toContainText("続きから流します");
+  await expect(button(page, "続きから流す")).toHaveCount(0);
 });

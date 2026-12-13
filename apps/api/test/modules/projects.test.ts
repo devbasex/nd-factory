@@ -340,6 +340,45 @@ describe("プロジェクトとリポジトリ（I1・I3）", () => {
   });
 });
 
+describe("課題の読み取り（GraphQL）", () => {
+  const raw = (number: number, state = "OPEN") => ({ number, title: `課題 ${number}`, url: `https://github.com/acme/web/issues/${number}`, updatedAt: AT, state, author: null, milestone: { title: "v1" } });
+  const app = (answer: (body: { query: string; variables: Record<string, unknown> }) => Response) => {
+    const gh = fakeGithub();
+    const asked: Record<string, unknown>[] = [];
+    const github = createGithubApp({ appId: "77", clientId: "acme-client", slug: "acme-app", clientSecretId: "secret", privateKeyId: "key" }, async () => privateKey, {
+      clock: createClock(() => T0),
+      log: createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, () => {}),
+      fetch: async (input: Request) => {
+        if (new URL(input.url).pathname !== "/graphql") return gh.fetch(input);
+        const body = (await input.json()) as { query: string; variables: Record<string, unknown> };
+        asked.push(body.variables);
+        return answer(body);
+      },
+    });
+    return { github, asked, gh };
+  };
+
+  it("開いている課題を、次のカーソルとともに返す。導入の token は使い回す", async () => {
+    const a = app(() => Response.json({ data: { repository: { issues: { nodes: [raw(1)], pageInfo: { hasNextPage: true, endCursor: "next" } } } } }));
+    const issues = [{ number: 1, title: "課題 1", url: "https://github.com/acme/web/issues/1", author: null, milestone: "v1", updated_at: AT }];
+    expect(await a.github.openIssues(1001, "acme/Web", null)).toEqual({ issues, next: "next" });
+    await a.github.openIssues(1001, "acme/Web", "next");
+    expect(a.asked).toEqual([{ owner: "acme", name: "Web", after: null }, { owner: "acme", name: "Web", after: "next" }]);
+    expect(a.gh.requests.filter((r) => r.endsWith("/access_tokens"))).toHaveLength(1);
+  });
+
+  it("権限の不足・見えないリポジトリ・無い導入は unreadable、無い番号と閉じた課題は null", async () => {
+    const error = (type: string, path: string[], data: object) => () => Response.json({ data, errors: [{ type, path }] });
+    expect(await app(error("FORBIDDEN", ["repository", "issues"], { repository: null })).github.openIssues(1001, "acme/Web", null)).toBe("unreadable");
+    expect(await app(error("NOT_FOUND", ["repository"], { repository: null })).github.openIssue(1001, "acme/Web", 1)).toBe("unreadable");
+    expect(await app(() => new Response(null, { status: 403 })).github.openIssue(1001, "acme/Web", 1)).toBe("unreadable");
+    expect(await app(() => Response.json({})).github.openIssue(4040, "acme/Web", 1)).toBe("unreadable");
+    expect(await app(error("NOT_FOUND", ["repository", "issue"], { repository: { issue: null } })).github.openIssue(1001, "acme/Web", 1)).toBeNull();
+    expect(await app(() => Response.json({ data: { repository: { issue: raw(1, "CLOSED") } } })).github.openIssue(1001, "acme/Web", 1)).toBeNull();
+    expect(await app(() => Response.json({ data: { repository: { issue: raw(1) } } })).github.openIssue(1001, "acme/Web", 1)).toMatchObject({ number: 1 });
+  });
+});
+
 describe("I2: 割り当ての外の主体", () => {
   const READS = ["projects.get", "repositories.list"];
   const WRITES: [string, object][] = [

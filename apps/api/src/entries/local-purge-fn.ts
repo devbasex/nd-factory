@@ -4,6 +4,7 @@ import { createDb, dynamoDocumentClient } from "@nd-factory/core/db";
 import { createLogger } from "@nd-factory/core/log";
 import { createConnectionApi } from "../modules/local/wake.ts";
 import { buildRetire } from "../modules/machines/index.ts";
+import { failMachineLanes } from "../modules/sprints/index.ts";
 import type { APIGatewayProxyEventV2, Context } from "aws-lambda";
 import { createScheduledHandler, type ScheduledDeps } from "./scheduled-fn.ts";
 import { tableNamesOf } from "./api-fn.ts";
@@ -20,11 +21,15 @@ export function defaultScheduledDeps(env: Readonly<Record<string, string | undef
   if (names === null) throw Object.assign(new Error("表の名前の環境変数が足りない"), { name: "TableNamesMissing" });
   const endpoint = env["MACHINE_SOCKET_ENDPOINT"];
   const connections = endpoint === undefined || endpoint.length === 0 ? undefined : createConnectionApi(endpoint);
+  const db = createDb(client ?? dynamoDocumentClient(), names);
+  const clock = createClock();
+  const log = createLogger({ request_id: "scheduled", fn: FN, endpoint: "scheduled" });
   return {
-    db: createDb(client ?? dynamoDocumentClient(), names),
-    clock: createClock(),
-    log: createLogger({ request_id: "scheduled", fn: FN, endpoint: "scheduled" }),
+    db,
+    clock,
+    log,
     buildRetire,
+    failLanes: (machineId) => failMachineLanes(db, machineId, clock.epochMs(), log),
     closeConnection: async (connectionId) => {
       await connections?.delete(connectionId);
     },

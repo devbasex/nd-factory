@@ -225,6 +225,20 @@
       "github_installation_not_visible": "Your GitHub account cannot see any installation. Install the GitHub App and start again",
       "github_repositories_too_many": "The GitHub App covers more than 1000 repositories. Narrow the selection on GitHub and start again",
       "github_repository_not_readable": "You cannot read some of the chosen repositories. Start again",
+      "repo_not_in_project": "This issue belongs to a repository that is not in the project. Add the repository in the project settings",
+      "issues_unreadable": "The GitHub App cannot read issues in this repository. Approve its issue read permission on GitHub and include the repository",
+      "issue_not_open": "No open issue was found. Check the number",
+      "issue_in_progress": "Another sprint is already working on the same issue. Wait for it to finish or cancel it",
+      "not_machine_owner": "This is not your machine, or it was removed. Choose one of your machines",
+      "repo_not_allowed": "The machine does not allow this repository. Allow it on the machine",
+      "ndf_unusable": "NDF or tmux is not usable on the machine. Install it there and wait for the machine to connect",
+      "lane_running": "Running lanes cannot be canceled. Stop ndf run on the machine",
+      "launch_failed": "ndf run could not be started on the machine",
+      "run_stopped": "NDF stopped. Fix the cause and then resume",
+      "run_lost": "The ndf run process ended unexpectedly. Resume the lane",
+      "login_required": "Claude on the machine needs a login. Log in there and then resume",
+      "account_limit": "The Claude account reached its usage limit. Resume after it resets",
+      "machine_lost": "The machine was removed, so the lane cannot continue",
       "machine_key_retired": "This key was revoked and cannot be registered. Run `node nd-runtime.mjs init --new-key` on the machine to make a new key, then enter the new fingerprint",
       "unknown": "Something went wrong"
     }
@@ -505,6 +519,9 @@
         "stopped": "Stopped",
         "finished": "Finished",
         "canceled": "Canceled"
+      },
+      "items": {
+        "failed": "{{count}} failed"
       }
     },
     "sprintDetail": {
@@ -521,7 +538,14 @@
         "costUnread": "Could not be read",
         "noCost": "Nothing spent yet",
         "after": "Waiting for {{repos}}",
-        "stopNext": "Check what to do next in the approvals list"
+        "stopNext": "Check what to do next in the approvals list",
+        "estimate": "Estimated cost",
+        "unreadable": "NDF returned an unknown status ({{value}}). Showing the last known state",
+        "statusUnreadable": "The progress format of NDF on the machine is newer than this service. Showing the last known state",
+        "unmet": "Remaining acceptance criteria",
+        "offlineSince": "The machine is not connected. Last seen",
+        "resumeByOwner": "The owner of the machine can resume this lane",
+        "pr": "PR #{{pr}}"
       },
       "places": {
         "hosted": "Hosted runtime",
@@ -536,18 +560,20 @@
         "assigned": "Assigned",
         "running": "Running",
         "waitingHuman": "Waiting for a person",
-        "paused": "Paused",
-        "waitingCap": "Waiting for the spending cap",
         "finished": "Finished",
         "failed": "Failed",
-        "canceled": "Canceled"
+        "canceled": "Canceled",
+        "stopped": "Stopped"
       },
       "issueStates": {
         "waiting": "Waiting",
         "running": "In progress",
         "done": "Done",
         "failed": "Failed",
-        "dropped": "Dropped"
+        "dropped": "Dropped",
+        "waitingHuman": "Waiting for a person",
+        "stopped": "Stopped",
+        "partial": "Done with remaining criteria"
       },
       "empty": {
         "lanes": "No lanes yet",
@@ -555,19 +581,35 @@
       },
       "actions": {
         "cancel": "Cancel",
-        "older": "Load older events"
+        "older": "Load older events",
+        "resume": "Resume"
       },
       "cancel": {
         "title": "Cancel the sprint",
-        "body_one": "{{count}} lane will stop. You cannot undo the cancellation",
-        "body_other": "{{count}} lanes will stop. You cannot undo the cancellation"
+        "body_one": "{{count}} lane will be canceled. You cannot undo the cancellation",
+        "body_other": "{{count}} lanes will be canceled. You cannot undo the cancellation",
+        "keepsRunning": "Running lanes are not stopped. To stop them, stop ndf run on the machine"
       },
       "states": {
         "canceled": "Canceled",
         "ended": "This sprint has already ended. The current state was reloaded",
         "changed": "The sprint has changed. The current state was reloaded",
         "failed": "Could not cancel",
-        "started": "Sprint started"
+        "started": "Sprint started",
+        "resumed": "Resuming. The lane starts when the machine connects",
+        "resumeFailed": "Could not resume the lane"
+      },
+      "eventKinds": {
+        "assigned": "Assigned to the machine",
+        "resumed": "Resumed",
+        "canceled": "Canceled",
+        "failed": "Failed",
+        "running": "Running",
+        "waitingHuman": "Waiting for a person",
+        "stopped": "Stopped",
+        "done": "Done",
+        "partial": "Done with remaining criteria",
+        "unreadable": "Status could not be read"
       }
     },
     "sprintStart": {
@@ -581,19 +623,26 @@
         "parallel": "None (runs in parallel)",
         "usage": "Spent this month / monthly cap",
         "noCap": "No cap",
-        "unread": "Could not be read"
+        "unread": "Could not be read",
+        "all": "All",
+        "chooseMachine": "Choose a machine",
+        "machineOffline": "{{name}} (offline; lanes wait until it connects)",
+        "machinesUnread": "Your machines could not be loaded"
       },
       "empty": {
         "candidates": "This project has no open issues",
         "filtered": "No issues match the filter",
-        "lanes": "Lanes for each repository appear here once you select issues"
+        "lanes": "Lanes for each repository appear here once you select issues",
+        "machines": "You have no machine that can run lanes. Register one first"
       },
       "actions": {
         "start": "Start",
         "openIssues": "Open GitHub issues",
         "openUsage": "Open usage and costs",
         "openSprints": "Check the sprint list",
-        "anew": "Start as a separate sprint"
+        "anew": "Start as a separate sprint",
+        "openMachines": "Open your machines",
+        "addIssue": "Add issue"
       },
       "anew": {
         "title": "Start as a separate sprint?",
@@ -717,7 +766,7 @@
         "laneConcurrency": "Issues at a time: {{count}}",
         "laneConcurrencyUnset": "Issues at a time: as set in NDF",
         "maxLanes": "Lanes at a time: {{count}}",
-        "lanesNotYet": "Starting development from the screen is not available yet"
+        "lanesNotYet": "You can start a sprint from the screen, but the machine cannot launch it yet"
       },
       "register": {
         "title": "Register a local machine",
@@ -958,7 +1007,8 @@
       "items": {
         "addedAt": "Added",
         "lastUsed": "Last used",
-        "neverUsed": "Not used yet"
+        "neverUsed": "Not used yet",
+        "machineOnly": "Only your own machines can run lanes for now. The hosted environment is not available yet"
       },
       "addKey": {
         "title": "Add your own key",
@@ -975,7 +1025,8 @@
         "changed": "Changed the place and inference",
         "keyAdded": "Added the key",
         "keyRemoved": "Removed the key",
-        "failed": "Could not save"
+        "failed": "Could not save",
+        "keysUnread": "Your keys could not be loaded"
       },
       "machinesNote": "Local machines are registered to you, not to the team. Register them, or remove a suspended machine, in your settings"
     },
@@ -1158,6 +1209,22 @@
         "required": "Enter text to filter by",
         "tooLong": "The filter text is too long",
         "invalid": "Rewrite the filter text"
+      },
+      "repository": {
+        "label": "Filter by repository",
+        "required": "Choose a repository",
+        "invalid": "Choose a repository again"
+      },
+      "milestone": {
+        "label": "Filter by milestone",
+        "required": "Choose a milestone",
+        "tooLong": "The milestone name is too long",
+        "invalid": "Choose a milestone again"
+      },
+      "issue": {
+        "label": "Add by number (repository#number)",
+        "required": "Enter an issue like acme/web#12",
+        "invalid": "Enter an issue like acme/web#12"
       }
     },
     "sprints_create": {
@@ -1173,6 +1240,17 @@
         "required": "Choose the lane order",
         "tooMany": "Too many lanes",
         "invalid": "Choose the lane order again"
+      },
+      "machine_id": {
+        "label": "Machine that runs the lanes",
+        "required": "Choose a machine",
+        "invalid": "Choose a machine again"
+      },
+      "title": {
+        "label": "Sprint title (optional)",
+        "required": "Enter a title",
+        "tooLong": "The title is too long",
+        "invalid": "Enter the title again"
       }
     },
     "delegations_create": {

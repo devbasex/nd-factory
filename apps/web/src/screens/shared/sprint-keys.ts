@@ -11,7 +11,7 @@ export const PLACE_KEYS: Record<Sprint["place"], MessageKey> = {
   hosted: "screens.sprintDetail.places.hosted",
   machine: "screens.sprintDetail.places.machine",
 };
-export const INFERENCE_KEYS: Record<Sprint["inference"], MessageKey> = {
+export const INFERENCE_KEYS: Record<NonNullable<Sprint["inference"]>, MessageKey> = {
   managed: "screens.sprintDetail.inferences.managed",
   byok: "screens.sprintDetail.inferences.byok",
 };

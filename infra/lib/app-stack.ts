@@ -147,7 +147,21 @@ export const PROJECT_OPERATIONS: readonly string[] = [
   "repositories.add",
   "repositories.remove",
 ];
-const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS];
+// 同じく api-fn へ経路をつなぐ、スプリント・レーン・課題の候補・実行の場所の操作（#6）
+export const SPRINT_OPERATIONS: readonly string[] = [
+  "waiting_counts.get",
+  "issue_candidates.list",
+  "sprints.create",
+  "sprints.list",
+  "sprints.get",
+  "sprints.cancel",
+  "lanes.list",
+  "lanes.resume",
+  "progress_events.list",
+  "execution_settings.get",
+  "execution_settings.update",
+];
+const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...SPRINT_OPERATIONS];
 
 // api-fn が Cognito の利用者プールへ送る管理の操作（core の CognitoAdmin の 3 つ）
 const COGNITO_ADMIN_ACTIONS = ["cognito-idp:AdminGetUser", "cognito-idp:AdminUserGlobalSignOut", "cognito-idp:AdminDeleteUser"];
@@ -196,6 +210,9 @@ export class AppStack extends Stack {
     const teams = new ServiceTable(this, "DbTeams", { purpose: "teams", names: s });
     // プロジェクト・リポジトリ・割り当て・GitHub App の導入の表（#5）
     const projects = new ServiceTable(this, "DbProjects", { purpose: "projects", names: s });
+    // スプリント・レーン・枠の表と、進捗の事象の表（#6）
+    const sprints = new ServiceTable(this, "DbSprints", { purpose: "sprints", names: s });
+    const events = new ServiceTable(this, "DbEvents", { purpose: "events", names: s });
     const audit = new ServiceTable(this, "DbAudit", { purpose: "audit", names: s });
     const idempotency = new ServiceTable(this, "DbIdempotency", { purpose: "idempotency", names: s });
 
@@ -210,7 +227,7 @@ export class AppStack extends Stack {
 
     const fn = this.addApiFunction({
       names,
-      tables: [users, teams, projects, audit, idempotency],
+      tables: [users, teams, projects, sprints, events, audit, idempotency],
       userPool,
       client,
       loginDomain: loginDomainUrl(s, this.region),
@@ -247,7 +264,7 @@ export class AppStack extends Stack {
       });
     }
 
-    this.addLocalMachines({ names, settings: s, api, webBucket, distribution, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, userFunction: fn });
+    this.addLocalMachines({ names, settings: s, api, webBucket, distribution, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, lanes: { sprints, events, teams, projects }, userFunction: fn });
 
     this.webConfig = {
       api_url: api.apiEndpoint,
@@ -352,7 +369,7 @@ export class AppStack extends Stack {
     for (const s of [clientSecret, privateKey]) s.grantRead(fn);
   }
 
-  // 利用者とチームの 18 の操作・プロジェクトの 11 の操作・手元のマシンと手元の会話の 10 の操作の POST の経路を api-fn へつなぐ。呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する
+  // 利用者とチームの 18 の操作・プロジェクトの 11 の操作・手元のマシンと手元の会話の 10 の操作・スプリントと実行の場所の 11 の操作の POST の経路を api-fn へつなぐ。呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する
   // （経路ごとの許可は、経路が増えると関数のリソースベースポリシーの上限を超える）
   private addApiRoutes(api: HttpApi, fn: NodejsFunction): void {
     const routes = loadRoutes(routesData).filter((route) => API_FN_OPERATIONS.includes(route.operation));
@@ -373,6 +390,8 @@ export class AppStack extends Stack {
     distribution: IDistribution;
     ndRuntimeBundlePath: string;
     audit: ServiceTable;
+    // レーンの割り当てと進みが読み書きする表（#6）
+    lanes: Readonly<Record<"sprints" | "events" | "teams" | "projects", ServiceTable>>;
     // 人の操作（LOCAL_USER_OPERATIONS）を受ける関数（api-fn）
     userFunction: NodejsFunction;
   }): void {
@@ -384,7 +403,7 @@ export class AppStack extends Stack {
     const download = this.addNdRuntimeDownload({ bucket: props.webBucket, distribution: props.distribution, bundlePath: props.ndRuntimeBundlePath });
     const values = localValues(s);
     // 関数の起点は、すべての表の名前の環境変数を読む（apps/api/src/entries/api-fn.ts の tableNamesOf）。ほかの表は名前だけを渡し、
-    // 権限は表 local と、記録を書く関数への表 audit の行の追加にしか与えない
+    // 権限は表 local・記録を書く関数への表 audit の行の追加・レーンを書く関数への grantLanes の分にしか与えない
     const limits = {
       LOCAL_MAX_STORED_BYTES: String(values.maxStoredBytes),
       LOCAL_MAX_REQUESTS_PER_MINUTE: String(values.maxRequestsPerMinute),
@@ -415,8 +434,17 @@ export class AppStack extends Stack {
     local.table.grantReadWriteData(userFunction);
     key.grantEncryptDecrypt(userFunction);
     socket.stage.grantManagementApiAccess(userFunction);
-    this.addLocalPurgeSchedule({ table: local, names, socketEndpoint: socket.managementEndpoint, environment, key, stage: socket.stage });
+    const purgeFunction = this.addLocalPurgeSchedule({ table: local, names, socketEndpoint: socket.managementEndpoint, environment, key, stage: socket.stage });
+    for (const fn of [apiFunction, purgeFunction]) this.grantLanes(fn, props.lanes);
     new CfnOutput(this, "MachineSocketUrl", { value: socket.url });
+  }
+
+  // レーンの割り当て・進み・マシンを失ったときの書き込みの権限（apps/api/src/modules/sprints の machine.ts）。
+  // チームは料金プランを読むだけ、プロジェクトは割り当ての照らしと動いているスプリントの数だけ
+  private grantLanes(fn: NodejsFunction, tables: Readonly<Record<"sprints" | "events" | "teams" | "projects", ServiceTable>>): void {
+    for (const t of [tables.sprints, tables.events]) t.table.grantReadWriteData(fn);
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem"], resources: [tables.teams.table.tableArn] }));
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:ConditionCheckItem"], resources: [tables.projects.table.tableArn] }));
   }
 
   // 手元のマシンの Lambda を 1 つ作り、表 local への読み書きとキーの使用を与える。audit を渡すと、操作の記録の行の追加も与える

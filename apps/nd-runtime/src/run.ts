@@ -17,6 +17,7 @@ import {
   type MessageState,
   type QuestionState,
   type SessionMessage,
+  type WatchedLane,
 } from "@nd-factory/contracts/machine-endpoint";
 import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, HOST_CONTAINER_ID, type LaneReport, OPEN_QUESTIONS_MAX, PLACES_MAX } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
@@ -81,7 +82,7 @@ import {
   type RangeKey,
 } from "./pause-ranges.ts";
 import { listMessages, messagesDir, planMessages, putMessage } from "./messages.ts";
-import { ndfLaneProblem, readNdfRuns, RUNS_POLL_MS, type NdfRuns } from "./ndf-runs.ts";
+import { githubRepoOf, laneRunsOf, ndfLaneProblem, readNdfRuns, RUNS_POLL_MS, type NdfRuns, type RepoStatus } from "./ndf-runs.ts";
 import { listQuestions, planAnswers, putAnswer, questionsDir, type AnswerInput } from "./questions.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendView } from "./schedule.ts";
 import { hostProjectsRoots, subagentsDir } from "./sessions.ts";
@@ -145,6 +146,8 @@ export type RunDeps = KeyDeps & {
   collector?: CollectorContext;
   /** `ndf` の実行器（既定は `ndf` のコマンドを打つ。テストは偽の実行器で差し替える） */
   ndf?: CommandRunner;
+  /** `git` の実行器（レーンのリポジトリを見分けるために `origin` を読む。テストは差し替える） */
+  git?: CommandRunner;
   /** ログの書き手（既定は状態ディレクトリの `logs/` へ書く `openLog`） */
   logger?: RuntimeLogger;
 };
@@ -246,6 +249,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const collector = deps.collector ?? createCollectorContext(createDockerRunner(), io.env, join(dir, "nd-runtime.mjs"));
   // SIGTERM なら、`ndf` の起動に使う uv が子へ伝えてから終わる（SIGKILL では子が残る）
   const ndf = deps.ndf ?? createCommandRunner("ndf", "SIGTERM");
+  const git = deps.git ?? createCommandRunner("git");
   const signal = deps.signal;
   const waker = createWaker(sleep);
   signal?.addEventListener("abort", () => waker.wake(), { once: true });
@@ -342,9 +346,13 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     (containerScan?.statuses ?? []).filter((s) => sentStatuses.find((r) => r.container_id === s.containerId && r.session_id === s.sessionId)?.sha256 !== s.sha256);
   const reportedAll = (): HostScan["reported"] => [...(scan?.reported ?? []), ...(containerScan?.reported ?? [])];
   /** 最後に読んだ `ndf run` の進み具合（起動の後に読み終えるまでは null）と、最後に 2xx を受けたその一覧（メモリ。起動の後に 1 回は送る） */
-  let ndfRuns: NdfRuns | null = (initial.run_repos ?? []).length === 0 ? { runs: [], repos: [] } : null;
+  let ndfRuns: NdfRuns | null = (initial.run_repos ?? []).length === 0 ? { runs: [], repos: [], statuses: [] } : null;
   let sentRuns: string | null = null;
   const runsChanged = (): boolean => ndfRuns !== null && JSON.stringify(ndfRuns.runs) !== sentRuns;
+  /** 最後の応答が指したレーンと、リポジトリの名前を添えた進み、最後に 2xx を受けたレーンの進み（メモリ） */
+  let watchedLanes: WatchedLane[] = [];
+  let laneStatuses: (RepoStatus & { repository: string | null })[] = [];
+  let sentLaneRuns = "[]";
   /** レーンを流すための用意（許したリポジトリがあり、まだ調べ終えていない間は null）と、最後に 2xx を受けたその値 */
   let lanes: LaneReport | null = (initial.lane_repos ?? []).length === 0 ? { repos: [], max_lanes: MAX_LANES, problems: [] } : null;
   let sentLanes: string | null = null;
@@ -373,9 +381,11 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         waker.wake();
       }
       const read = await readNdfRuns(ndf, state?.run_repos ?? [], at, signal);
+      const statuses = watchedLanes.length === 0 ? [] : await Promise.all(read.statuses.map(async (s) => ({ ...s, repository: await githubRepoOf(git, s.path, signal) })));
       if (signal?.aborted === true) return;
-      const changed = JSON.stringify(read) !== JSON.stringify(ndfRuns);
+      const changed = JSON.stringify(read) !== JSON.stringify(ndfRuns) || JSON.stringify(statuses) !== JSON.stringify(laneStatuses);
       ndfRuns = read;
+      laneStatuses = statuses;
       for (const { reason } of read.repos.flatMap((repo) => repo.rejected)) log("ndf_run_not_read", { reason });
       if (changed) waker.wake();
     })()
@@ -544,6 +554,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const connected = socket.handle?.connected() === true;
     const unreported =
       runsChanged() ||
+      JSON.stringify(laneRunsOf(watchedLanes, laneStatuses)) !== sentLaneRuns ||
       lanesChanged() ||
       endedWithQuestions().length > 0 ||
       reportedAll().some((notice) => {
@@ -671,11 +682,14 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
           .slice(0, SESSIONS_MAX);
     const statuses = quiet ? [] : pendingStatuses.slice(0, STATUS_BATCH_MAX).map((s) => ({ ...s.item, read_at: readAt }));
     const rejected = [...current.rejected, ...(containerScan?.rejected ?? [])];
+    // 変わらなくても毎回載せる。サーバーが 1 回の書き込みに失敗しても、次の回が同じ所から続く
+    const laneRuns = quiet ? [] : laneRunsOf(watchedLanes, laneStatuses);
     return heartbeatRequest.parse({
       sessions,
       ...(places === undefined ? {} : { places }),
       ...(statuses.length > 0 ? { statuses } : {}),
       ...(quiet || ndfRuns === null || !runsChanged() ? {} : { runs: ndfRuns.runs }),
+      ...(laneRuns.length === 0 ? {} : { lane_runs: laneRuns }),
       // 会話を送らない設定（muted）でも、流すことを許したリポジトリは知らせる
       ...(paused || lanes === null ? {} : { lanes }),
       paused,
@@ -880,7 +894,14 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       if (alive.has(key)) reported.set(key, session);
       else reported.delete(key);
     }
-    if (heartbeatResponse.safeParse(result.body).data?.has_inputs === true) inputsDue = true;
+    const response = heartbeatResponse.safeParse(result.body).data;
+    if (response?.has_inputs === true) inputsDue = true;
+    sentLaneRuns = JSON.stringify(body.lane_runs ?? []);
+    if (response !== undefined) {
+      // 新しいレーンが来たら、次の間隔を待たずに読む
+      if ((response.lanes ?? []).some((lane) => !watchedLanes.some((known) => known.lane_id === lane.lane_id))) runsPollAtMs = 0;
+      watchedLanes = response.lanes ?? [];
+    }
     markStatusesSent(pendingStatuses.slice(0, body.statuses?.length ?? 0));
     if (body.runs !== undefined) sentRuns = JSON.stringify(body.runs);
     if (body.lanes !== undefined) sentLanes = JSON.stringify(body.lanes);

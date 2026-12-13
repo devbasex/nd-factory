@@ -225,6 +225,20 @@
       "github_installation_not_visible": "あなたの GitHub アカウントから見える導入がありません。GitHub App を入れてから始め直してください",
       "github_repositories_too_many": "GitHub App の対象のリポジトリが 1000 件を超えています。GitHub の設定で対象を絞ってから始め直してください",
       "github_repository_not_readable": "選んだリポジトリの中に、あなたが読めないものがあります。始め直してください",
+      "repo_not_in_project": "このプロジェクトに登録していないリポジトリの課題です。プロジェクトの設定でリポジトリを足してください",
+      "issues_unreadable": "GitHub App がこのリポジトリの課題を読めません。GitHub で App の課題の読み取りの権限を承認し、対象のリポジトリに入れてください",
+      "issue_not_open": "開いている課題が見つかりません。番号を確かめてください",
+      "issue_in_progress": "同じ課題を進めているスプリントがあります。終わるのを待つか、そのスプリントを取り消してください",
+      "not_machine_owner": "自分のマシンでないか、登録を解除したマシンです。自分のマシンを選んでください",
+      "repo_not_allowed": "選んだマシンは、このリポジトリを流すことを許していません。マシンでリポジトリを許してください",
+      "ndf_unusable": "選んだマシンで NDF か tmux を使えません。マシンで入れてから、つながるのを待ってください",
+      "lane_running": "動いているレーンは取り消せません。マシンで ndf run を止めてください",
+      "launch_failed": "マシンで ndf run を起動できませんでした",
+      "run_stopped": "NDF が止まりました。理由を直してから、続きから流してください",
+      "run_lost": "ndf run のプロセスが途中で終わりました。続きから流してください",
+      "login_required": "マシンの Claude のログインが要ります。マシンでログインしてから、続きから流してください",
+      "account_limit": "Claude のアカウントの利用の上限に当たりました。枠が戻ってから、続きから流してください",
+      "machine_lost": "マシンの登録が解除されたため、続けられません",
       "machine_key_retired": "このキーは止めたキーなので登録できません。手元で `node nd-runtime.mjs init --new-key` を打ってキーを作り直し、新しいフィンガープリントを入れてください",
       "unknown": "処理できませんでした"
     }
@@ -505,6 +519,9 @@
         "stopped": "止まった",
         "finished": "終わった",
         "canceled": "取り消した"
+      },
+      "items": {
+        "failed": "失敗 {{count}} 本"
       }
     },
     "sprintDetail": {
@@ -521,7 +538,14 @@
         "costUnread": "読めませんでした",
         "noCost": "まだかかっていません",
         "after": "{{repos}} を待っています",
-        "stopNext": "承認待ちの一覧で、次にすることを確かめる"
+        "stopNext": "承認待ちの一覧で、次にすることを確かめる",
+        "estimate": "費用の参考",
+        "unreadable": "NDF が知らない状態を返しました（{{value}}）。最後に読めた状態を出しています",
+        "statusUnreadable": "マシンの NDF の進みの形が新しく、読めません。最後に読めた状態を出しています",
+        "unmet": "残った受け入れ条件",
+        "offlineSince": "マシンとつながりません。最後に届いた時刻",
+        "resumeByOwner": "マシンの持ち主が、続きから流せます",
+        "pr": "PR #{{pr}}"
       },
       "places": {
         "hosted": "サービスの実行環境",
@@ -536,18 +560,20 @@
         "assigned": "割り当て済み",
         "running": "動いている",
         "waitingHuman": "人を待つ",
-        "paused": "休止",
-        "waitingCap": "上限の待ち",
         "finished": "完了",
         "failed": "失敗",
-        "canceled": "取り消した"
+        "canceled": "取り消した",
+        "stopped": "止まった"
       },
       "issueStates": {
         "waiting": "待っている",
         "running": "進めている",
         "done": "終わった",
         "failed": "失敗した",
-        "dropped": "外した"
+        "dropped": "外した",
+        "waitingHuman": "人を待っている",
+        "stopped": "止まった",
+        "partial": "終わった（条件が残る）"
       },
       "empty": {
         "lanes": "レーンはまだありません",
@@ -555,19 +581,35 @@
       },
       "actions": {
         "cancel": "取り消す",
-        "older": "古い事象を読む"
+        "older": "古い事象を読む",
+        "resume": "続きから流す"
       },
       "cancel": {
         "title": "スプリントを取り消す",
-        "body_one": "{{count}} 本のレーンが止まります。取り消した後は元に戻せません",
-        "body_other": "{{count}} 本のレーンが止まります。取り消した後は元に戻せません"
+        "body_one": "{{count}} 本のレーンを取り消します。取り消した後は元に戻せません",
+        "body_other": "{{count}} 本のレーンを取り消します。取り消した後は元に戻せません",
+        "keepsRunning": "動いているレーンは止まらずに残ります。止めるときは、マシンで ndf run を止めてください"
       },
       "states": {
         "canceled": "取り消しました",
         "ended": "このスプリントはもう終わっています。今の状態を読み直しました",
         "changed": "スプリントが変わりました。今の状態を読み直しました",
         "failed": "取り消せませんでした",
-        "started": "始めました"
+        "started": "始めました",
+        "resumed": "続きから流します。マシンとつながると動き始めます",
+        "resumeFailed": "続きから流せませんでした"
+      },
+      "eventKinds": {
+        "assigned": "マシンに割り当てた",
+        "resumed": "続きから流した",
+        "canceled": "取り消した",
+        "failed": "失敗した",
+        "running": "動いている",
+        "waitingHuman": "人を待っている",
+        "stopped": "止まった",
+        "done": "終わった",
+        "partial": "終わった（条件が残る）",
+        "unreadable": "状態を読めなかった"
       }
     },
     "sprintStart": {
@@ -581,19 +623,26 @@
         "parallel": "なし（並列に動く）",
         "usage": "今月の使った額 / 上限額",
         "noCap": "上限額なし",
-        "unread": "読めませんでした"
+        "unread": "読めませんでした",
+        "all": "すべて",
+        "chooseMachine": "マシンを選ぶ",
+        "machineOffline": "{{name}}（つながっていない。つながるまで待ちになる）",
+        "machinesUnread": "自分のマシンを読めませんでした"
       },
       "empty": {
         "candidates": "このプロジェクトに開いている課題がありません",
         "filtered": "絞り込みに合う課題がありません",
-        "lanes": "課題を選ぶと、リポジトリごとのレーンがここに出ます"
+        "lanes": "課題を選ぶと、リポジトリごとのレーンがここに出ます",
+        "machines": "レーンを流せるマシンがありません。先に自分のマシンを登録してください"
       },
       "actions": {
         "start": "始める",
         "openIssues": "GitHub の課題を開く",
         "openUsage": "使える量と費用を開く",
         "openSprints": "スプリントの一覧で確かめる",
-        "anew": "別のスプリントとして始める"
+        "anew": "別のスプリントとして始める",
+        "openMachines": "自分のマシンを開く",
+        "addIssue": "課題を足す"
       },
       "anew": {
         "title": "別のスプリントとして始めますか",
@@ -717,7 +766,7 @@
         "laneConcurrency": "同時に進める課題 {{count}} 件",
         "laneConcurrencyUnset": "同時に進める課題の数は NDF の設定のまま",
         "maxLanes": "同時に受けるレーン {{count}} 本",
-        "lanesNotYet": "画面から流す操作はまだありません"
+        "lanesNotYet": "画面からスプリントを始めても、マシンでの起動はまだできません"
       },
       "register": {
         "title": "手元のマシンを登録する",
@@ -958,7 +1007,8 @@
       "items": {
         "addedAt": "足した時刻",
         "lastUsed": "最後に使った時刻",
-        "neverUsed": "まだ使っていません"
+        "neverUsed": "まだ使っていません",
+        "machineOnly": "今流せるのは手元のマシンだけです。サービスの実行環境はまだ選べません"
       },
       "addKey": {
         "title": "持ち込みのキーを足す",
@@ -975,7 +1025,8 @@
         "changed": "実行の場所と推論の手段を変えました",
         "keyAdded": "キーを足しました",
         "keyRemoved": "キーを外しました",
-        "failed": "保存できませんでした"
+        "failed": "保存できませんでした",
+        "keysUnread": "持ち込みのキーを読めませんでした"
       },
       "machinesNote": "手元のマシンは、チームでなく自分に登録します。登録と、止めたマシンの登録の解除は「自分の設定」で行います"
     },
@@ -1158,6 +1209,22 @@
         "required": "絞り込む文字を書いてください",
         "tooLong": "絞り込む文字が長すぎます",
         "invalid": "絞り込む文字を書き直してください"
+      },
+      "repository": {
+        "label": "絞り込み（リポジトリ）",
+        "required": "リポジトリを選んでください",
+        "invalid": "リポジトリを選び直してください"
+      },
+      "milestone": {
+        "label": "絞り込み（マイルストーン）",
+        "required": "マイルストーンを選んでください",
+        "tooLong": "マイルストーンの名前が長すぎます",
+        "invalid": "マイルストーンを選び直してください"
+      },
+      "issue": {
+        "label": "番号で足す（リポジトリ#番号）",
+        "required": "課題を acme/web#12 の形で書いてください",
+        "invalid": "課題を acme/web#12 の形で書いてください"
       }
     },
     "sprints_create": {
@@ -1173,6 +1240,17 @@
         "required": "レーンの順を選んでください",
         "tooMany": "レーンが多すぎます",
         "invalid": "レーンの順を選び直してください"
+      },
+      "machine_id": {
+        "label": "レーンを流すマシン",
+        "required": "マシンを選んでください",
+        "invalid": "マシンを選び直してください"
+      },
+      "title": {
+        "label": "スプリントの題（任意）",
+        "required": "題を書いてください",
+        "tooLong": "題が長すぎます",
+        "invalid": "題を書き直してください"
       }
     },
     "delegations_create": {

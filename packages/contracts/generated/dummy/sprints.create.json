@@ -57,6 +57,11 @@
     },
     {
       "ok": false,
+      "status": 403,
+      "reason": "human_only"
+    },
+    {
+      "ok": false,
       "status": 409,
       "reason": "version_mismatch"
     },
@@ -88,11 +93,6 @@
     {
       "ok": false,
       "status": 403,
-      "reason": "inference_not_allowed"
-    },
-    {
-      "ok": false,
-      "status": 403,
       "reason": "currency_mismatch"
     },
     {
@@ -104,6 +104,36 @@
       "ok": false,
       "status": 409,
       "reason": "credential_rotation_in_progress"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "not_machine_owner"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repo_not_allowed"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "ndf_unusable"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "inference_not_allowed"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repo_not_in_project"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "issue_in_progress"
     }
   ],
   "byRole": null,

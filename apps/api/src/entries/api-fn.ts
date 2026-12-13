@@ -22,6 +22,7 @@ import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2, Context } from "a
 import { createGithubApp, githubAppConfigOf, secretReader } from "../modules/projects/github-app.ts";
 import { createProjectHandlers, type ProjectModuleDeps } from "../modules/projects/index.ts";
 import { createProjectsOfTeams, projectTargetOf } from "../modules/projects/rows.ts";
+import { createSprintHandlers, laneMachineRoutes, type SprintModuleDeps, sprintTargetOf } from "../modules/sprints/index.ts";
 import { createSeatsOf } from "../modules/teams/seats-of.ts";
 import { createTeamHandlers } from "../modules/teams/index.ts";
 import { createCognitoAdmin, createCognitoClient } from "../modules/users/cognito-admin.ts";
@@ -30,7 +31,7 @@ import { createAuthReaders } from "../modules/users/readers.ts";
 
 // HTTP の振り分けの起点（docs/nd-factory/detail/api.md の「流れ」）。readHttpCall → dispatch → writeHttpResponse を通す。
 // ハンドラーの表は、#4 の利用者とログインの 7 操作と、チーム・席・招待の 11 操作（#4 の詳細設計「API の起点の配線」）、
-// プロジェクト・GitHub App の導入・リポジトリの 11 操作（#5）と、操作の記録の読み出し（#287）
+// プロジェクト・GitHub App の導入・リポジトリの 11 操作（#5）、スプリント・レーン・課題の候補・実行の場所の 11 操作（#6）、操作の記録の読み出し（#287）
 
 // 関数の名前（ログの文脈の fn）
 const FN = "api-fn";
@@ -98,6 +99,9 @@ async function targetOf(db: Db, op: OperationDef, item: unknown): Promise<Target
   if (local !== null) return local;
   const fields = isRecord(item) ? item : {};
   if ("project_id" in fields) return projectTargetOf(db, fields["project_id"]);
+  // 1 つのスプリントを読む一覧は、プロジェクトを 1 つだけ指す。プロジェクトを 0 個以上指す一覧は、ハンドラーが見えるものに絞る
+  if ("sprint_id" in fields && Array.isArray(fields["project_ids"])) return projectTargetOf(db, fields["project_ids"][0]);
+  if ("sprint_id" in fields) return sprintTargetOf(db, fields["sprint_id"]);
   if (op.name === "invitations.accept") return { kind: "none" };
   if ("team_id" in fields) {
     const teamId = typeof fields["team_id"] === "string" ? parseId("team", fields["team_id"]) : null;
@@ -106,7 +110,7 @@ async function targetOf(db: Db, op: OperationDef, item: unknown): Promise<Target
   return { kind: "none" };
 }
 
-// 認可の読み手。レーンと割り当ての移し先は、持ち主の子（#6・#285）が書くまで何も見せない
+// 認可の読み手。ホステッドのレーンと割り当ての移し先は、持ち主の子（#372・#285）が書くまで何も見せない
 export function createApiScope(db: Db): ScopeReader {
   return {
     seatsOf: createSeatsOf(db),
@@ -291,13 +295,14 @@ export function cognitoTokenExchange(tokenUrl: string, clientId: string, deps: O
   };
 }
 
-// 利用者の 7 操作・チームの 11 操作・プロジェクトの 11 操作と、操作の記録の読み出しのハンドラーの表。鍵は操作の表の名前
-export function createApiHandlers(deps: UserModuleDeps, projects: Pick<ProjectModuleDeps, "github" | "visibleProjects">): Readonly<Record<string, Handler>> {
+// 利用者の 7 操作・チームの 11 操作・プロジェクトの 11 操作・スプリントと実行の場所の 11 操作と、操作の記録の読み出しのハンドラーの表。鍵は操作の表の名前
+export function createApiHandlers(deps: UserModuleDeps, projects: Pick<ProjectModuleDeps, "github" | "visibleProjects"> & Pick<SprintModuleDeps, "connections">): Readonly<Record<string, Handler>> {
   const log = deps.log === undefined ? {} : { log: deps.log };
   return {
     ...createUserHandlers(deps),
     ...createAuditHandlers(),
     ...createProjectHandlers({ ...projects, clock: deps.clock, webOrigin: deps.config.webOrigin, ...log }),
+    ...createSprintHandlers({ ...projects, ...log }),
     ...createTeamHandlers({
       clock: deps.clock,
       ...log,
@@ -397,12 +402,12 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
           link,
           log,
         },
-        { github, visibleProjects: (principal) => visibleProjectIds(principal, scope) },
+        { github, visibleProjects: (principal) => visibleProjectIds(principal, scope), ...localDeps },
       ),
       ...createMachineHandlers(endpoint),
       ...createLocalHandlers(localDeps),
     },
-    machine: createMachineHandler(endpoint, createLocalMachineRoutes(localDeps)),
+    machine: createMachineHandler(endpoint, createLocalMachineRoutes(localDeps), laneMachineRoutes),
     scope,
     auth,
     db,

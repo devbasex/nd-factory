@@ -1079,6 +1079,18 @@
       {
         "code": "role_insufficient",
         "status": 403
+      },
+      {
+        "code": "repo_not_in_project",
+        "status": 409
+      },
+      {
+        "code": "issues_unreadable",
+        "status": 409
+      },
+      {
+        "code": "issue_not_open",
+        "status": 409
       }
     ],
 
@@ -1093,6 +1105,10 @@
       },
       {
         "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "human_only",
         "status": 403
       },
       {
@@ -1120,10 +1136,6 @@
         "status": 403
       },
       {
-        "code": "inference_not_allowed",
-        "status": 403
-      },
-      {
         "code": "currency_mismatch",
         "status": 403
       },
@@ -1133,6 +1145,30 @@
       },
       {
         "code": "credential_rotation_in_progress",
+        "status": 409
+      },
+      {
+        "code": "not_machine_owner",
+        "status": 403
+      },
+      {
+        "code": "repo_not_allowed",
+        "status": 409
+      },
+      {
+        "code": "ndf_unusable",
+        "status": 409
+      },
+      {
+        "code": "inference_not_allowed",
+        "status": 403
+      },
+      {
+        "code": "repo_not_in_project",
+        "status": 409
+      },
+      {
+        "code": "issue_in_progress",
         "status": 409
       }
     ],
@@ -1197,6 +1233,69 @@
       }
     ],
 
+    "lanes.resume": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "monthly_cap_reached",
+        "status": 403
+      },
+      {
+        "code": "place_not_allowed",
+        "status": 403
+      },
+      {
+        "code": "currency_mismatch",
+        "status": 403
+      },
+      {
+        "code": "project_transfer_in_progress",
+        "status": 409
+      },
+      {
+        "code": "credential_rotation_in_progress",
+        "status": 409
+      },
+      {
+        "code": "not_machine_owner",
+        "status": 403
+      },
+      {
+        "code": "repo_not_allowed",
+        "status": 409
+      },
+      {
+        "code": "ndf_unusable",
+        "status": 409
+      }
+    ],
+
     "sprints.cancel": [
       {
         "code": "item_invalid",
@@ -1224,6 +1323,10 @@
       },
       {
         "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "lane_running",
         "status": 409
       }
     ],
@@ -1619,6 +1722,10 @@
       {
         "code": "state_mismatch",
         "status": 409
+      },
+      {
+        "code": "place_not_allowed",
+        "status": 403
       }
     ],
 
@@ -2517,7 +2624,30 @@
       }
     ],
 
-    "machine.lane_claims.create": [
+    "machine.lane_instructions.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.lane_instruction_results.create": [
       {
         "code": "item_invalid",
         "status": 400

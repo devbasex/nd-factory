@@ -2,10 +2,9 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { itemWith, okItem, okList } from "../operation.ts";
 import { reasonCode } from "../rows/common.ts";
-import { segmentId } from "../rows/sprints.ts";
 import { planName } from "../rows/teams.ts";
-import { usageKind, usageQuantity } from "../rows/usage.ts";
-import { money } from "../values.ts";
+import { costId, costIdOf, usageKind, usageQuantity } from "../rows/usage.ts";
+import { githubIssueRef, money } from "../values.ts";
 import { at, version } from "./fields.ts";
 import { OWNER_ONLY, ownedBy } from "./marks.ts";
 import { pageItem, requiredProjectsItem } from "./paging.ts";
@@ -20,7 +19,8 @@ const usageRecordRow = z.strictObject({
   project_id: idOf("prj"),
   sprint_id: idOf("spr"),
   lane_id: idOf("lane"),
-  segment_id: segmentId,
+  cost_id: costId,
+  issue: githubIssueRef,
   kind: usageKind,
   quantity: z.array(usageQuantity).max(4),
   amount: money,
@@ -32,7 +32,8 @@ const record = (seq: number, amount: number, occurred: string) => ({
   project_id: PROJECT_A,
   sprint_id: SPRINT_A,
   lane_id: LANE,
-  segment_id: `${LANE}#SEG#${String(seq).padStart(10, "0")}`,
+  cost_id: costIdOf(LANE, `acme/web#${11 + seq}`),
+  issue: `acme/web#${11 + seq}`,
   kind: "inference" as const,
   quantity: [{ unit: "tokens_in" as const, value: 1200 * seq }],
   amount: { amount_minor: amount, currency: "USD" },
@@ -90,7 +91,7 @@ export const USAGE_OPERATIONS = [
     // スプリントの詳細は 1 つのプロジェクトと 1 つのスプリントを指す。使える量と費用（R12）は、チームに今割り当てたプロジェクトを指して読む
     item: z.strictObject({ ...requiredProjectsItem, sprint_id: idOf("spr").optional(), ...pageItem }),
     result: okList(usageRecordRow),
-    rowId: "segment_id",
+    rowId: "cost_id",
     examples: {
       normal: [{ ok: true, items: [record(2, 180, "2026-01-02T02:50:00.000Z"), record(1, 125, "2026-01-02T01:30:00.000Z")], next_cursor: null }],
       edge: [{ ok: true, items: [{ ...record(1, 0, "2026-01-02T01:30:00.000Z"), quantity: [] }], next_cursor: null }],
