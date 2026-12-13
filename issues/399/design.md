@@ -45,7 +45,7 @@
 | 手元の入力 | フロントエンドから手元のオーガナイザーへ渡す答えと会話。作るのは #400 と #401 で、この課題では作らない |
 | オーガナイザー | NDF の並列開発で、レーンを起こし、進み具合をまとめ、人に問いを出す Claude Code の会話。この課題で扱うのは、手元のマシンで人が起動したもの（手元のオーガナイザー）である。サービスが立てる AI のオーガナイザー（R15 の画面。#10）とは別のもの |
 | レーン | NDF の工程で 1 つのリポジトリの課題を回す単位。レーンを動かす Claude Code が conductor である |
-| ステージ | 全体の開発計画（[docs/development-plan.md](../../docs/development-plan.md)）の 5 つの提供の段階 |
+| ステージ | 要求定義書の 5 つの[提供の段階](../../docs/nd-factory/requirements.md#提供の段階) |
 | リポジトリの持ち主 | このリポジトリの持ち主。設計を承認する |
 | Value・P・C の番号 | Value と P はプロジェクト MVV（[.ndf/mvv.md](../../.ndf/mvv.md)。この文書はバージョン 5 を引く）の項目の番号、C は NDF の共通原則の「必ず人の承認が要る操作」の番号 |
 | 当たるモード | NDF の工程の振り分けの区分。`standard` は、設計と詳細設計を書き、設計承認ゲートで人が承認してから実装へ進む区分である |
@@ -90,7 +90,7 @@ graph TD
 | NDF の契約の一覧 | NDF の契約の `contracts/domains/entrypoints.json` には、中継（`relay`）のインタフェースが 1 つも無い。このリポジトリの NDF の契約の照合（CI の `ndf-contract`）は、この一覧に無いインタフェースを使うと、照合で食い違いとして落とす | NDF 11.3.4 の `contracts/domains/entrypoints.json` の `id` を数えた |
 | API のエンドポイント `machine` | スキーマの正本にエンドポイント `machine` と 2 つのルート（`machine.heartbeats.create`・`machine.lane_claims.create`。受け持つ子は #7）がある。DPoP の proof を照合する部品はまだ無い。WebSocket API はスタックに無い | `packages/contracts/src/operations/machine-endpoint.ts`・`packages/core/src/auth/`・`infra/lib/app-stack.ts` |
 | 手元のマシンの行と token | `db-teams` の `TEAM#<チーム>` / `MACHINE#<マシン>` の行の形（`machineRow`）と、登録の token の形（`ndfm_`。チームとマシンの 2 つの ID を持つ）と、その読み取り（`parseMachineToken`）がある。`machines.list`・`machines.delete` はチームを対象にし、チームの持ち主だけが呼べる形で、ダミーデータでだけ動く。`machines.create` の形は決まっていない | `packages/contracts/src/rows/teams.ts`・`packages/contracts/src/tokens.ts`・`packages/core/src/auth/tokens.ts`・`packages/contracts/src/operations/machines.ts` |
-| ログインと利用者 | サインイン・セッション・利用者とチームの行は [#4](https://github.com/devbasex/nd-factory/issues/4)（利用者とチーム）が作る。全体の開発計画で、この課題は #4 の作業 `users-teams` の後に始まる | [docs/development-plan.md](../../docs/development-plan.md) の `organizer-log` の行 |
+| ログインと利用者 | サインイン・セッション・利用者とチームの行は [#4](https://github.com/devbasex/nd-factory/issues/4)（利用者とチーム）が作る。この課題は #4 の後に始まる | [実装計画](../../docs/nd-factory/plan.md) |
 | 委任 | 委任の発行と認証は [#11](https://github.com/devbasex/nd-factory/issues/11)（委任と MCP。ステージ 4）が作る。委任の形（`delegations.ts`）は範囲を種類（`read`・`run`・`manage`）とプロジェクトの並びだけで持つ | `packages/contracts/src/operations/delegations.ts` |
 | 定期ジョブ | プラットフォームの設計にある定期ジョブの関数は、まだスタックに無い | `infra/lib/app-stack.ts` に `Schedule`・`events.Rule` が無い |
 | 画面のルート | ルートは R1〜R16 の 16 本で、ルートごとの操作の生成のスクリプトが 16 本を前提にしている。R11（`/t/:teamId/execution`）は手元のマシンの一覧をダミーデータで出し、R14（`/me`）には手元のマシンのセクションが無い | `apps/web/src/routes/route-table.ts`・`apps/web/scripts/build-route-operations.ts`・`apps/web/src/screens/execution.tsx`・`apps/web/src/screens/me.tsx` |
@@ -114,7 +114,7 @@ graph TD
 
 - remote.md の決定 200〜221 と不変条件 I30〜I35 に従う。この課題が受け持つのは、remote.md の「目標ごとに届けるもの」の #399 の行と、I30 の読み出しの行である
 - 実装の最初の作業で、remote.md の API の操作・データ・画面・不変条件を全体の文書へ移す（決定 213）。移す先は `overview.md`・`api.md`・`data.md`・`screens.md`・`detail.md` である。移す先の表に、ほかの作業の行が入っていても書き換えず、末尾に行を足す
-- 実装は #4 の実装（サインイン・セッション・利用者とチームの行）が `develop` へ入った後に始める（開発計画の `organizer-log` の行）
+- 実装は #4 の実装（サインイン・セッション・利用者とチームの行）が `develop` へ入った後に始める
 - NDF 側の変更（`ndf relay run --role organizer`・セッションファイル・NDF の契約の一覧への掲載）は、並列開発計画に ai-plugins のレーンを足し、このリポジトリの実装と同時に作る。実装の最後の作業（NDF の版を上げて契約の照合に足す）は、そのレーンの変更を含む NDF のリリースの後に行う。NDF の版は `ndf-pin.json` の 1 か所で上げる（remote.md の決定 207）
 - 会話の機能は利用者の OS ユーザーで動き、管理者の権限を使わない。手元のマシンの守りの決定 160 の専用の OS ユーザーと rootless Podman の分離は、レーン実行の機能（#7）だけに当てる（remote.md の決定 200・217）
 - 手元のマシンの守りの決定 161〜170 のうち、この課題が作る範囲（登録・DPoP の proof・token の差し替え・止める・登録解除）は machine.md のとおりに作る。応答の署名・配布のマニフェストの署名・レーン・コンテナ・推論の中継・チームへの結び付けは #7 に残す（決定 220）。#7 が後から足すとき、この課題の形を変えずに足せるようにする
