@@ -122,7 +122,7 @@ export async function changeSprint(
   at: SprintAt,
   now: string,
   edit: (read: SprintRead) => readonly LaneChange[],
-  opts: { readonly limits?: SlotLimits; readonly extra?: readonly TransactItem[]; readonly log?: Logger } = {},
+  opts: { readonly limits?: SlotLimits; readonly endReason?: string; readonly extra?: readonly TransactItem[]; readonly log?: Logger } = {},
 ): Promise<ReadonlyMap<string, LaneRow> | null> {
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     const read = await readSprint(db, at);

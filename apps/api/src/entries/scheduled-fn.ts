@@ -10,6 +10,7 @@ import type { Context } from "aws-lambda";
 // 定期ジョブ（docs/nd-factory/detail/machines.md）。登録を解除したマシンの会話の行（パーティション MACHINE#<マシン>）と、
 // #131（退会と削除）が削除待ちの行を書いた利用者のマシンの会話・持ち主のパーティションの行（USER#<利用者>）を消す。
 // マシンの行（USER#<持ち主> / MACHINE#<マシン>）は、登録を解除した後も残す。消すのは利用者を消したときの purgeUser だけである。
+// 割り当てを移すプロジェクトの続き（docs/nd-factory/detail/users-and-teams.md）も同じ回に行う。
 // 消す処理は何度行っても同じ結果になり、フラグは残りが無いときだけ消すので、途中で止まっても次の回が続きを消す
 
 const TABLE = "local";
@@ -39,6 +40,8 @@ export type ScheduledDeps = {
   readonly buildRetire: (row: MachineRow, kind: "owner_deleted", nowMs: number) => readonly TransactItem[];
   // スプリントのモジュールの failMachineLanes。登録を解除したマシンのレーンを失敗にする
   readonly failLanes: (machineId: string) => Promise<void>;
+  // プロジェクトのモジュールの settleTransfers。割り当てを移すプロジェクトのスプリントを止め、取り下げた移しを片づける
+  readonly settleTransfers: (outOfTime: () => boolean) => Promise<void>;
   // 接続の行を消した後に、その WebSocket の接続を切る
   readonly closeConnection: (connectionId: string) => Promise<void>;
 };
@@ -367,8 +370,9 @@ export async function purgeDeletedUsers(deps: ScheduledDeps): Promise<UserPurgeR
   return report;
 }
 
-// 仕事の並び。利用者の分を先にするのは、同じ回のうちに登録解除したマシンの会話を消し始めるため。後の課題は 1 行を足す
+// 仕事の並び。量の少ない割り当ての移しを先にする。利用者の分をマシンの分より先にするのは、同じ回のうちに登録解除したマシンの会話を消し始めるため。後の課題は 1 行を足す
 const JOBS: readonly { readonly name: string; readonly run: (deps: ScheduledDeps) => Promise<unknown> }[] = [
+  { name: "settle_transfers", run: (deps) => deps.settleTransfers(() => outOfTime(deps.remainingMs)) },
   { name: "purge_deleted_users", run: purgeDeletedUsers },
   { name: "purge_retired_machines", run: purgeRetiredMachines },
 ];

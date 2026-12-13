@@ -29,4 +29,5 @@ export function createSprintHandlers(deps: SprintModuleDeps): Readonly<Record<st
 }
 
 export { failMachineLanes, laneMachineRoutes } from "./machine.ts";
+export { stopTransferSprints } from "./transfer.ts";
 export { sprintTargetOf } from "./reads.ts";
