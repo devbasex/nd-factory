@@ -39,7 +39,7 @@ export function emailMatches(invitationEmail: string, logins: readonly { readonl
 }
 
 // 一覧のページ送り。鍵の昇順に並べ、cursor（前のページの最後の鍵）より後から limit 件を返す。限りが無ければ next_cursor は null
-const DEFAULT_PAGE_LIMIT = 50;
+export const DEFAULT_PAGE_LIMIT = 50;
 
 export function pageOf<T>(rows: readonly T[], keyOf: (row: T) => string, opts: { readonly limit?: number | undefined; readonly cursor?: string | undefined }): { items: T[]; next_cursor: string | null } {
   const limit = opts.limit ?? DEFAULT_PAGE_LIMIT;

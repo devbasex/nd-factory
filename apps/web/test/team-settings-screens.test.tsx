@@ -268,6 +268,14 @@ describe("操作の記録（R13）", () => {
     expect(named("audit_records.list").every((c) => !("actor" in c.item))).toBe(true);
   });
 
+  it("絞り込みに当たる行の無いページに続きがあれば、行が現れるまで読み進める", async () => {
+    const page = (it: Row) => (it["cursor"] === undefined ? { ok: true, items: [], next_cursor: "next-page" } : list(roleRecords("member")));
+    const { host, named } = screen(AuditScreen as Screen, handlerOf({ "audit_records.list": page }), "member");
+    await ready(host);
+    expect(host.querySelectorAll("[data-record]")).toHaveLength(roleRecords("member").length);
+    expect(named("audit_records.list").at(-1)!.item["cursor"]).toBe("next-page");
+  });
+
   it("行の形が持つ項目だけを描き、形の外の値（秘密や個人情報）を出さない", async () => {
     const leaked = { ...roleRecords("owner")[0]!, email: "ops@example.com", secret: SECRET };
     const { host } = screen(AuditScreen as Screen, handlerOf({ "audit_records.list": () => list([leaked]) }));
