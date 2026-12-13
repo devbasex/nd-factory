@@ -45,7 +45,8 @@
 | 波 | Issue | 待つもの |
 | --- | --- | --- |
 | 1 | [#441]・[#461]・[#462]・[#290]・[#76]・[#445]・[#167] | 無し |
-| 2 | [#375] | GitHub の OAuth App の登録と秘密の登録（人の操作） |
+| 2 | [#555]・[#556]・[#557] | 無し（1 の波の間に見つけた） |
+| 3 | [#375] | GitHub のアカウントを使う人の操作。仲介の設置は済んでいる |
 
 - 1 の波の 7 件には意味の依存が無い。同じファイルを触る組（[#441] と [#461]）も、衝突はマージの直前に解く
 - [#375] は検証環境での人の操作が要るので、`ndf run` に流さず、手順をまとめて持ち主に頼む
@@ -86,4 +87,7 @@
 [#510]: https://github.com/devbasex/nd-factory/issues/510
 [#520]: https://github.com/devbasex/nd-factory/issues/520
 [#521]: https://github.com/devbasex/nd-factory/issues/521
+[#555]: https://github.com/devbasex/nd-factory/issues/555
+[#556]: https://github.com/devbasex/nd-factory/issues/556
+[#557]: https://github.com/devbasex/nd-factory/issues/557
 [PR #524]: https://github.com/devbasex/nd-factory/pull/524
