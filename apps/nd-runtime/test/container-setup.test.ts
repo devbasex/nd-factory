@@ -49,7 +49,6 @@ describe("nd-relay-container-setup.sh", () => {
     expect(JSON.parse(await readFile(join(dir, "container.json"), "utf8"))).toEqual({ docker_container_id: DOCKER_ID, name: "Dev Box" });
     expect((await lstat(join(home, ".claude", "projects"))).isSymbolicLink()).toBe(true);
     expect(await readlink(join(home, ".claude", "projects"))).toBe(join(dir, "projects"));
-    expect(await readFile(join(home, ".config", "nd-relay", "env"), "utf8")).toContain(`NDF_RELAY_CONTAINER_ID=${id}`);
 
     const second = await runSetup();
     expect(second.code).toBe(0);
