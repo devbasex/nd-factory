@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { DUMMY_DIR, GENERATED_DIR, GenerateError, generateArtifacts, generateArtifactsFor } from "../scripts/generate.ts";
+import { DUMMY_DIR, GENERATED_DIR, GenerateError, generateArtifacts, generateArtifactsFor, json } from "../scripts/generate.ts";
 import { idOf } from "../src/ids.ts";
 import { defineOperation, okItem } from "../src/operation.ts";
 import { OPERATIONS } from "../src/operations/index.ts";
@@ -112,7 +112,29 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
+describe("json", () => {
+  it("大きい値では要素の間に空行を入れ、空行を除くと JSON.stringify と同じになる", () => {
+    const value = { big: Array.from({ length: 40 }, (_, i) => ({ text: "あ".repeat(300), i, none: undefined, empty: [] })), small: { a: [1, 2] } };
+    const text = json(value);
+    expect(text).toContain("},\n\n    {");
+    expect(text.replaceAll("\n\n", "\n")).toBe(`${JSON.stringify(value, null, 2)}\n`);
+  });
+
+  it("小さい値には空行を入れない", () => {
+    expect(json({ a: [1, { b: null }] })).toBe(`${JSON.stringify({ a: [1, { b: null }] }, null, 2)}\n`);
+  });
+});
+
 describe("generateArtifacts", () => {
+  it("生成物の JSON は、空行と空行の間が 20 KB を超えない。超えてよいのは 12 桁の数を含まない 1 つの文字列だけ（#557）", async () => {
+    await generateArtifacts(root, "write");
+    for (const p of [...OUTPUTS, ...GENERATED].filter((rel) => rel.endsWith(".json"))) {
+      const over = readFileSync(join(root, p), "utf8").split("\n\n").filter((part) => Buffer.byteLength(part) > 20_000);
+      // 1 つの文字列（上限の長さの見本）の中には、値を変えずに空行を入れられない。途中で切れても当たる数が無ければよい
+      expect(over.filter((part) => part.includes("\n") || /[0-9]{12}/.test(part)).map((part) => part.slice(0, 80)), p).toEqual([]);
+    }
+  });
+
   it("write の後の check は空", async () => {
     expect(await generateArtifacts(root, "write")).toEqual([]);
     expect(await generateArtifacts(root, "check")).toEqual([]);

@@ -1,5 +1,6 @@
 {
   "operation": "organizer_messages.list",
+
   "normal": [
     {
       "ok": true,
@@ -152,11 +153,13 @@
       "next_cursor": null
     }
   ],
+
   "empty": {
     "ok": true,
     "items": [],
     "next_cursor": null
   },
+
   "edge": [
     {
       "ok": true,
@@ -183,6 +186,7 @@
       "next_cursor": null
     }
   ],
+
   "failures": [
     {
       "ok": false,
@@ -200,7 +204,9 @@
       "reason": "role_insufficient"
     }
   ],
+
   "byRole": null,
+
   "after": {
     "organizer_messages.create": [
       {
@@ -294,6 +300,7 @@
         "stop_reason": null
       }
     ],
+
     "organizer_messages.withdraw": {
       "msg_01935b4e-7c2a-7d10-8f3e-00000000e001": {
         "row": {
@@ -333,6 +340,7 @@
           "stop_reason": null
         }
       },
+
       "msg_01935b4e-7c2a-7d10-8f3e-00000000e002": {
         "row": {
           "message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e002",
@@ -371,6 +379,7 @@
           "stop_reason": null
         }
       },
+
       "msg_01935b4e-7c2a-7d10-8f3e-00000000e003": {
         "row": {
           "message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e003",
@@ -409,6 +418,7 @@
           "stop_reason": null
         }
       },
+
       "msg_01935b4e-7c2a-7d10-8f3e-00000000e004": {
         "row": {
           "message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e004",
@@ -447,6 +457,7 @@
           "stop_reason": null
         }
       },
+
       "msg_01935b4e-7c2a-7d10-8f3e-00000000e005": {
         "row": {
           "message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e005",
@@ -485,6 +496,7 @@
           "stop_reason": null
         }
       },
+
       "msg_01935b4e-7c2a-7d10-8f3e-00000000e006": {
         "row": {
           "message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e006",
@@ -523,6 +535,7 @@
           "stop_reason": null
         }
       },
+
       "msg_01935b4e-7c2a-7d10-8f3e-00000000e007": {
         "row": {
           "message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e007",
@@ -561,6 +574,7 @@
           "stop_reason": null
         }
       },
+
       "msg_01935b4e-7c2a-7d10-8f3e-00000000e008": {
         "row": {
           "message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e008",
@@ -599,6 +613,7 @@
           "stop_reason": null
         }
       },
+
       "msg_01935b4e-7c2a-7d10-8f3e-00000000e020": {
         "row": {
           "message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e020",
@@ -637,6 +652,7 @@
           "stop_reason": null
         }
       },
+
       "msg_01935b4e-7c2a-7d10-8f3e-00000000e021": {
         "row": {
           "message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e021",
@@ -675,6 +691,7 @@
           "stop_reason": null
         }
       },
+
       "msg_01935b4e-7c2a-7d10-8f3e-00000000e022": {
         "row": {
           "message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e022",
@@ -713,6 +730,7 @@
           "stop_reason": null
         }
       },
+
       "msg_01935b4e-7c2a-7d10-8f3e-00000000e023": {
         "row": {
           "message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e023",
@@ -751,6 +769,7 @@
           "stop_reason": null
         }
       },
+
       "msg_01935b4e-7c2a-7d10-8f3e-00000000e024": {
         "row": {
           "message_id": "msg_01935b4e-7c2a-7d10-8f3e-00000000e024",
@@ -791,6 +810,8 @@
       }
     }
   },
+
   "byProject": null,
+
   "refusals": null
 }
