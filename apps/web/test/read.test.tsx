@@ -397,8 +397,8 @@ describe("useScreenRead（写しの値から組む行ありの状態）", () => 
 
   const LIST_SPEC: ReadSpec<"R5", string> = {
     ...SPRINT_SPEC,
-    reads: [{ op: "sprints.get", item: { id: "spr_1" }, pages: "first" }],
-    select: (parts) => ((parts["sprints.get"] ?? []) as { name: string }[]).map((r) => r.name).join(","),
+    reads: [{ op: "approvals.list", item: { sprint_id: "spr_1" }, pages: "first" }],
+    select: (parts) => ((parts["approvals.list"] ?? []) as { name: string }[]).map((r) => r.name).join(","),
   };
   const row = (name: string, project_id = "prj_1") => ({ project_id, name });
 

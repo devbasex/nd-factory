@@ -9,9 +9,10 @@ export type ScreenFactory = <R extends RouteId>(route: RouteDef<R>) => ReactNode
 
 type Create = (routes: RouteObject[]) => ReturnType<typeof createBrowserRouter>;
 
-export function createAppRouter(screens: ScreenFactory, create: Create = createBrowserRouter) {
+// failed は、画面の外の枠まで描けなかったときの表示。無ければ React Router の既定の英語の文になる
+export function createAppRouter(screens: ScreenFactory, failed: ReactNode, create: Create = createBrowserRouter) {
   return create([
-    ...ROUTES.map((route) => ({ id: route.id, path: route.path, element: screens(route) })),
+    ...ROUTES.map((route) => ({ id: route.id, path: route.path, element: screens(route), errorElement: failed })),
     { path: "*", element: <Navigate to="/" replace /> },
   ]);
 }

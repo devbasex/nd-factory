@@ -91,4 +91,53 @@ describe("枠と端末のデータ", () => {
     outer.remove();
     window.history.replaceState(null, "", "/");
   });
+
+  it("画面を描けない中身の写しが残っていても、枠を残して「もう一度」を出し、押すと写しを使わずに読み直す（#584）", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    window.history.replaceState(null, "", "/p/prj_1/approvals/apr_1");
+    const fake = fakeView();
+    const owner = { userId: "u", fingerprint: "f" };
+    let reads = 0;
+    const broken = fake.view.screen;
+    broken.begin = async () => ({ fetchSeq: 1, generation: 0, owner });
+    broken.readSnapshot = async (kind) =>
+      kind === "approval" ? (reads++, { kind: "value", value: { approval_id: "apr_1" }, receivedAt: 0, generation: 0 }) : { kind: "none" };
+    const reload = vi.fn();
+    const deps: AppDeps = {
+      i18n: createI18n("ja", "UTC", () => 0),
+      connectivity: { online: () => true, subscribe: () => () => {} },
+      sender: () => async () => ({ kind: "network", owner }) as never,
+      reload,
+      components: CATALOG,
+      device: DEVICE_PARTS,
+      offlineData: { open: async () => fake.view },
+    };
+    const state = { kind: "ready" as const, self: { kind: "error" as const, reason: "unavailable" }, idps: ["google" as const], relogin: async () => {}, api: API };
+    const outer = document.createElement("div");
+    document.body.append(outer);
+    const root = createRoot(outer);
+    await act(async () => root.render(<App deps={deps} state={state} />));
+    await vi.waitFor(async () => {
+      await settle();
+      expect(reads).toBeGreaterThan(0);
+      expect(outer.querySelector('[data-state="error"] button')).not.toBeNull();
+    });
+    expect(outer.textContent).not.toContain("Unexpected Application Error");
+    expect(outer.querySelector("h1")).not.toBeNull();
+    expect(outer.querySelector("nav")).not.toBeNull();
+    expect(quiet).toHaveBeenCalled();
+    const before = reads;
+    quiet.mockClear();
+    click(outer.querySelector('[data-state="error"] button'));
+    await settle();
+    await settle();
+    // 写しを読まずに描き直した。落ちず、ページの読み込み直しにも頼らない
+    expect(reads).toBe(before);
+    expect(quiet).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+    act(() => root.unmount());
+    outer.remove();
+    quiet.mockRestore();
+    window.history.replaceState(null, "", "/");
+  });
 });

@@ -1,5 +1,5 @@
 import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { generatePath, RouterProvider, useParams } from "react-router";
+import { generatePath, RouterProvider, useLocation, useParams } from "react-router";
 import { createI18n, type I18n, I18nContext, useI18n } from "../i18n/context.ts";
 import { type MessageKey, operationKey, reasonKey } from "../i18n/translate.ts";
 import { createClock, type Clock } from "@nd-factory/core/clock";
@@ -16,6 +16,7 @@ import { type DisplaySettings, type LinkLogin, MeScreen, type SelfSource, type U
 import { LocalSessionScreen } from "../screens/local/local-session.tsx";
 import { OrganizerChatScreen } from "../screens/organizer-chat.tsx";
 import { OrganizersScreen } from "../screens/organizers.tsx";
+import { ErrorBoundary } from "../screens/shared/error-boundary.tsx";
 import { HeldListDialog } from "../screens/held-list.tsx";
 import { SigninScreen } from "../screens/signin.tsx";
 import { SprintDetailScreen } from "../screens/sprint-detail.tsx";
@@ -27,13 +28,14 @@ import { AppFrame, type FrameCounts, type Here } from "../ui/app-frame.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
+import { TopBar } from "../ui/top-bar.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { OfflineBanner } from "../ui/offline-banner.tsx";
 import { UpdateNotice } from "../ui/update-notice.tsx";
 import type { AppUpdate } from "../sw/update.ts";
 import { type ApiSource, type BootState, SELF_OFFLINE } from "./boot.ts";
 import type { DEVICE_PARTS } from "./device.ts";
-import { type DeviceView, EMPTY_DEVICE } from "./device-view.ts";
+import { type DeviceView, EMPTY_DEVICE, withoutStored } from "./device-view.ts";
 import { runSignout, runUnlinkCurrent, type SignoutNotice, type SignoutPort, type SignoutUi } from "./signout.ts";
 import {
   createScreenIo,
@@ -429,6 +431,36 @@ function useScreenIo(deps: AppDeps, state: ReadyState): ScreenIo {
   );
 }
 
+// 画面を描けなかったら、枠を残して読み直しの操作を出す。1 回目は端末の写しを使わずに描き直し、それでも描けなければ
+// ページを読み込み直す
+function GuardedScreen({ route, io, reload, children }: { route: RouteDef; io: ScreenIo; reload: () => void; children: (io: ScreenIo) => ReactNode }) {
+  const { t } = useI18n();
+  const { pathname } = useLocation();
+  const [retried, setRetried] = useState<string | null>(null);
+  const again = retried === pathname;
+  const used = useMemo(() => (again && io.device !== null ? { ...io, device: withoutStored(io.device) } : io), [again, io]);
+  return (
+    <ErrorBoundary
+      resetKeys={[pathname]}
+      fallback={(reset) => (
+        <>
+          <TopBar title={t(route.titleKey)} />
+          <ErrorNotice
+            code="unavailable"
+            onRetry={() => {
+              if (again) return reload();
+              setRetried(pathname);
+              reset();
+            }}
+          />
+        </>
+      )}
+    >
+      {children(used)}
+    </ErrorBoundary>
+  );
+}
+
 function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state: ReadyState }) {
   const online = useOnline(deps.connectivity);
   const params = useParams();
@@ -448,15 +480,19 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       createTeam={<FrameCreateTeam deps={deps} state={state} frame={frame} online={online} io={io} />}
       banner={<Banner online={online} />}
     >
-      <Suspense fallback={<Loading />}>
-        <Body key={route.id} route={route} deps={deps} state={state} frame={frame} online={online} io={io} params={params} />
-      </Suspense>
+      <GuardedScreen key={route.id} route={route} io={io} reload={deps.reload}>
+        {(used) => (
+          <Suspense fallback={<Loading />}>
+            <Body route={route} deps={deps} state={state} frame={frame} online={online} io={used} params={params} />
+          </Suspense>
+        )}
+      </GuardedScreen>
     </AppFrame>
   );
 }
 
 function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
-  const [router] = useState(() => createAppRouter((route) => <Screen route={route} deps={deps} state={state} />));
+  const [router] = useState(() => createAppRouter((route) => <Screen route={route} deps={deps} state={state} />, <ErrorNotice code="unavailable" onRetry={deps.reload} />));
   const [frameClient] = useState(() => frameClientOf(deps.sender(state.api)));
   const online = useOnline(deps.connectivity);
   const routeId = useSyncExternalStore(

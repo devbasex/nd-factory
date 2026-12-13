@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
+import { ApprovalsScreen } from "../src/screens/approvals.tsx";
 import { SprintDetailScreen } from "../src/screens/sprint-detail.tsx";
 import { SprintsScreen } from "../src/screens/sprints.tsx";
 import { buttonNamed, click, NOW, render, unmountAll, typeInto } from "./support/render.tsx";
@@ -481,6 +482,107 @@ describe("スプリントの詳細（R5）の読み出しの状態の出し分�
     const rows = stateOf(host, "rows")!;
     expect(notice.compareDocumentPosition(rows) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(stateOf(host, "error")).toBeNull();
+  });
+});
+
+describe("スプリントの詳細（R5）と、端末に残った写しの形", () => {
+  const WAITING = APPROVALS.filter((r) => r["sprint_id"] === SPRINT_ID && r["state"] === "waiting");
+  const DETAIL = { "sprints.get": SPRINT, "lanes.list": LANES, "progress_events.list": EVENTS.items };
+  // 読み直しの結果を置ける端末のデータ。stored は「種類/対象の ID」ごとの写しの値
+  const storing = (stored: Map<string, unknown>) =>
+    ({
+      ...deviceFor(),
+      pending: async () => [],
+      apply: async (_t: unknown, read: { snapshots: { kind: string; targetId: string; value: unknown }[] }, _p: unknown, show: () => void) => {
+        for (const s of read.snapshots) stored.set(`${s.kind}/${s.targetId}`, s.value);
+        show();
+        return "shown";
+      },
+      readSnapshot: async (kind: string, targetId: string) => {
+        const key = `${kind}/${targetId}`;
+        return stored.has(key) ? { kind: "value", value: stored.get(key), receivedAt: NOW, generation: 0 } : { kind: "none" };
+      },
+    }) as unknown as ScreenDevice;
+  const waitingRows = (host: HTMLElement) => host.querySelectorAll('[data-section="waiting"] [data-row]');
+  const WAITING_KEY = `approvals-list/sprint:${SPRINT_ID}`;
+
+  it("待ちの写しが #8 より前の組の形（approvals.list と questions.list）で残っていても、使わずに読み直す（#584）", async () => {
+    const stored = new Map<string, unknown>([
+      [`sprint/${SPRINT_ID}`, DETAIL],
+      [WAITING_KEY, { "approvals.list": WAITING, "questions.list": [] }],
+    ]);
+    const { host } = detailScreen(detailHandler(), storing(stored));
+    await rowsReady(host);
+    await until(() => expect(waitingRows(host)).toHaveLength(WAITING.length));
+    // 写しは今の形に置き換わる
+    expect(Array.isArray(stored.get(WAITING_KEY))).toBe(true);
+  });
+
+  it("形の違う写しは、つながっていないときも、読み直しに失敗したときも使わない", async () => {
+    const old = () =>
+      new Map<string, unknown>([
+        [`sprint/${SPRINT_ID}`, DETAIL],
+        [WAITING_KEY, { "approvals.list": WAITING }],
+      ]);
+    for (const [handler, online] of [[detailHandler(), false], [detailHandler({ "approvals.list": () => UNAVAILABLE }), true]] as const) {
+      const { host } = detailScreen(handler, storing(old()), online);
+      await rowsReady(host);
+      await until(() => expect(host.querySelector('[data-section="waiting"]')).not.toBeNull());
+      expect(waitingRows(host)).toHaveLength(0);
+      expect(host.querySelectorAll("[data-lane]")).toHaveLength(LANES.length);
+    }
+  });
+
+  it("始めた後の詳細を開き直しても、自分が置いた写しから出して落ちない", async () => {
+    const stored = new Map<string, unknown>();
+    const lanes = LANES.map((l) => ({ ...l, state: "assigned" }));
+    const handler = detailHandler({ "lanes.list": () => list(lanes) });
+    for (let i = 0; i < 2; i++) {
+      const { host } = detailScreen(handler, storing(stored));
+      await rowsReady(host);
+      await until(() => expect(waitingRows(host)).toHaveLength(WAITING.length));
+      expect(host.querySelectorAll("[data-lane]")).toHaveLength(LANES.length);
+    }
+    expect([...stored.keys()].sort()).toEqual([WAITING_KEY, `sprint/${SPRINT_ID}`].sort());
+  });
+
+  it("先に承認待ちの一覧（R16）を開いて写しを置いた後でも、正しく出す", async () => {
+    const stored = new Map<string, unknown>();
+    const { client } = clientOf((name) =>
+      name === "approvals.list" ? list(APPROVALS.filter((r) => r["project_id"] === PROJECT)) : list([]),
+    );
+    const first = render(
+      <ApprovalsScreen
+        client={client as RouteClient<"R16">}
+        io={ioOf(storing(stored))}
+        role="unknown"
+        frame={FRAME}
+        self={null}
+        params={{}}
+        projects={async () => ({ kind: "ok", items: [{ project_id: PROJECT, name: "acme-web" }] }) as never}
+      />,
+    );
+    await until(() => expect(first.host.querySelector("[data-row]")).not.toBeNull());
+    expect(stored.get(`approvals-list/waiting:${PROJECT}`)).toMatchObject({ "stopped_issues.list": [] });
+    const { host } = detailScreen(detailHandler(), storing(stored));
+    await rowsReady(host);
+    await until(() => expect(waitingRows(host)).toHaveLength(WAITING.length));
+  });
+
+  it("1 つの欄を描けなくても、ほかの欄は出し、その欄の「もう一度」で読み直せば戻る", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    let broken = true;
+    const { host } = detailScreen(detailHandler({ "lanes.list": () => list(broken ? LANES.map((l) => ({ ...l, issues: undefined })) : LANES) }));
+    await rowsReady(host);
+    expect(host.querySelector("[data-heading] h2")?.textContent).toBe(SPRINT["title"]);
+    expect(host.querySelectorAll("[data-event]").length).toBeGreaterThan(0);
+    const failed = host.querySelector('[data-state="error"]');
+    expect(failed).not.toBeNull();
+    broken = false;
+    click(failed?.querySelector("button"));
+    await until(() => expect(host.querySelectorAll("[data-lane]")).toHaveLength(LANES.length));
+    expect(host.querySelector('[data-state="error"]')).toBeNull();
+    quiet.mockRestore();
   });
 });
 

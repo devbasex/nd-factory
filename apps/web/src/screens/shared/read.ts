@@ -375,6 +375,27 @@ function snapshotValueOf(ops: readonly string[], parts: Record<string, unknown>)
   return ops.length === 1 ? parts[ops[0]!] : parts;
 }
 
+// 写しの値が、今の読み出しの置く形か。前の版の画面は、同じ対象に別の操作の組で置いていることがある（#584）。
+// 読めなかった操作は組に無いことがあるので、足りない操作は許し、余る操作は形の違いとする
+function fitsReads(ops: readonly string[], value: unknown): boolean {
+  const isRecord = (v: unknown) => typeof v === "object" && v !== null && !Array.isArray(v);
+  const fits = (op: string, v: unknown) => (verbOf(op) === "list" ? Array.isArray(v) : isRecord(v));
+  if (ops.length === 1) return fits(ops[0]!, value);
+  return isRecord(value) && Object.entries(value as object).every(([op, v]) => ops.includes(op) && fits(op, v));
+}
+
+type Device = NonNullable<ScreenIo["device"]>;
+
+// 画面の読み出しの写しを読む。今の読み出しと形の違う写しは使わず、mismatch にする
+async function readStored(
+  device: Device,
+  snapshot: { kind: SnapshotKind; targetId: string },
+  ops: readonly string[],
+): Promise<Awaited<ReturnType<Device["readSnapshot"]>> | { kind: "mismatch" }> {
+  const found = await device.readSnapshot(snapshot.kind, snapshot.targetId);
+  return found.kind === "value" && !fitsReads(ops, found.value) ? { kind: "mismatch" } : found;
+}
+
 // 1 つの画面の読み出しの結果を、写しの種類と対象の ID の組に組む。読めなかった部分は前の値のまま残す
 /** @internal */
 export function toScreenRead<R extends RouteId>(spec: ReadSpec<R, unknown>, results: ReadResults): OkRead {
@@ -621,7 +642,7 @@ async function run<R extends RouteId, T>(
 
   // 1. 写しを先に出す
   if (device !== null && spec.snapshot !== undefined) {
-    const found = await device.readSnapshot(spec.snapshot.kind, spec.snapshot.targetId);
+    const found = await readStored(device, spec.snapshot, ops);
     if (!alive()) return;
     if (found.kind === "session") return;
     if (found.kind === "held") set({ ...LOADING, state: { kind: "held" } });
@@ -694,7 +715,7 @@ async function run<R extends RouteId, T>(
   }
 
   if (main.verdict.kind === "notFound") {
-    await applyNotFound(spec, io, ticket, read, shown, hold, sent, order, set);
+    await applyNotFound(spec, io, ticket, read, shown, hold, sent, order, set, again);
     return;
   }
 
@@ -724,7 +745,7 @@ async function run<R extends RouteId, T>(
     if (!alive()) return;
     if (result === "held") set({ ...LOADING, state: { kind: "held" } });
     // 写しに残った新しい値か、削除の印のとおりの表示へ戻す。送る列の件を重ねる画面は、重ねた写しの値を出す
-    if (result === "dropped") await showStored(spec, io, ops, set);
+    if (result === "dropped") await showStored(spec, io, ops, set, again);
     else if (result === "shown" && spec.overlaid === true) await showOverlaid(spec, io, ops, cursors, set);
     return;
   }
@@ -822,13 +843,14 @@ async function applyNotFound<R extends RouteId, T>(
   sent: number,
   order: { sent: number; applied: number },
   set: Setter,
+  again: () => void,
 ): Promise<void> {
   const projectId = spec.projectId ?? shown?.projects[0];
   const device = io.device;
   if (device !== null && "fetchSeq" in ticket) {
     const result = await device.apply(ticket, read, [], () => set({ ...LOADING, state: { kind: "notFound" } }, true));
     if (result === "held") set({ ...LOADING, state: { kind: "held" } });
-    if (result === "dropped") await showStored(spec, io, opsOf(spec), set);
+    if (result === "dropped") await showStored(spec, io, opsOf(spec), set, again);
     return;
   }
   if (!(await io.auth.isCurrent(ticket.owner))) return;
@@ -848,7 +870,7 @@ async function showOverlaid<R extends RouteId, T>(
   set: Setter,
 ): Promise<void> {
   if (io.device === null || spec.snapshot === undefined) return;
-  const found = await io.device.readSnapshot(spec.snapshot.kind, spec.snapshot.targetId);
+  const found = await readStored(io.device, spec.snapshot, ops);
   if (found.kind !== "value") return;
   set({
     state: { kind: "rows", value: partsOf(ops, found.value), stale: false, failedAt: null, generation: found.generation },
@@ -857,7 +879,7 @@ async function showOverlaid<R extends RouteId, T>(
   });
 }
 
-type FoundSnapshot = Extract<Awaited<ReturnType<NonNullable<ScreenIo["device"]>["readSnapshot"]>>, { kind: "value" }>;
+type FoundSnapshot = Extract<Awaited<ReturnType<Device["readSnapshot"]>>, { kind: "value" }>;
 
 // 写しの値を、読み直し済みで続きの無い行ありの状態にする
 function storedRowsOf(kind: SnapshotKind, ops: string[], found: FoundSnapshot): Inner {
@@ -868,11 +890,12 @@ function storedRowsOf(kind: SnapshotKind, ops: string[], found: FoundSnapshot): 
   };
 }
 
-// apply が退けた応答の後に、写しに残った値を出し直す
-async function showStored<R extends RouteId, T>(spec: ReadSpec<R, T>, io: ScreenIo, ops: string[], set: Setter): Promise<void> {
+// apply が退けた応答の後に、写しに残った値を出し直す。残った写しの形が違えば、新しい番号で読み直す
+async function showStored<R extends RouteId, T>(spec: ReadSpec<R, T>, io: ScreenIo, ops: string[], set: Setter, again: () => void): Promise<void> {
   if (io.device === null || spec.snapshot === undefined) return;
-  const found = await io.device.readSnapshot(spec.snapshot.kind, spec.snapshot.targetId);
+  const found = await readStored(io.device, spec.snapshot, ops);
   if (found.kind === "value") set(storedRowsOf(spec.snapshot.kind, ops, found));
+  else if (found.kind === "mismatch") again();
   else if (found.kind === "held") set({ ...LOADING, state: { kind: "held" } });
   else if (found.kind === "none") set({ ...LOADING, state: { kind: "notFound" } });
 }
@@ -993,7 +1016,7 @@ async function storedPerProject<R extends RouteId>(spec: ReadSpec<R, unknown>, d
   const projects = new Set<string>();
   for (const { project_id } of listed) {
     for (const target of targetsOf(spec)) {
-      const found = await device.readSnapshot(target.kind, `${target.prefix}:${project_id}`);
+      const found = await readStored(device, { kind: target.kind, targetId: `${target.prefix}:${project_id}` }, target.ops);
       if (found.kind !== "value") continue;
       projects.add(project_id);
       for (const [op, rows] of Object.entries(partsOf(target.ops, found.value))) {
@@ -1086,7 +1109,7 @@ async function runPerProject<R extends RouteId, T>(
   if (io.device !== null) {
     for (const g of byTarget.values()) {
       if (!counted.has(g.projectId)) continue;
-      const found = await io.device.readSnapshot(g.snapshot.kind, g.snapshot.targetId);
+      const found = await readStored(io.device, g.snapshot, [...g.parts.keys()]);
       if (found.kind === "value") stored.set(`${g.snapshot.kind}\u0000${g.snapshot.targetId}`, found.value);
     }
   }

@@ -123,6 +123,23 @@ export type ScreenDevice = {
   subscribe(listener: () => void): () => void;
 };
 
+/**
+ * 今ある写しを使わない口。描けない中身の写しが残っていても読み直せるように、この口で結果を置こうとした対象だけ、
+ * 写しを読ませる
+ */
+export function withoutStored(device: ScreenDevice): ScreenDevice {
+  const renewed = new Set<string>();
+  const keyOf = (s: { kind: SnapshotKind; targetId: string }) => `${s.kind}/${s.targetId}`;
+  return {
+    ...device,
+    async apply(ticket, read, targets, show) {
+      for (const target of [...read.snapshots, ...read.missing]) renewed.add(keyOf(target));
+      return device.apply(ticket, read, targets, show);
+    },
+    readSnapshot: async (kind, targetId) => (renewed.has(keyOf({ kind, targetId })) ? device.readSnapshot(kind, targetId) : { kind: "none" }),
+  };
+}
+
 export type DeviceView = {
   snapshot(): DeviceSnapshot;
   subscribe(listener: () => void): () => void;
