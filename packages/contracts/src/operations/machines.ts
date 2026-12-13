@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { collectorState, keyStorage, laneReport } from "../rows/local.ts";
+import { collectorState, keyStorage, LANE_REPOS_MAX, laneReport } from "../rows/local.ts";
 import { at, optionalReason } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { ND_RUNTIME_MIN_VERSION } from "./machine-endpoint.ts";
@@ -21,6 +21,12 @@ const placeRow = z.strictObject({
   state: z.enum(["running", "stopped", "removed"]),
   last_seen_at: at,
   removed_at: at.nullable(),
+});
+
+// レーンを流すための用意。行とハートビートの形（laneReport）は知らない項目を落として読むので、結果では厳しい形にする
+const laneRow = z.strictObject({
+  ...laneReport.shape,
+  repos: z.array(z.strictObject(laneReport.shape.repos.element.shape)).max(LANE_REPOS_MAX),
 });
 
 // 手元のマシンの 1 行（画面 R14 のマシンの一覧の項目）。状態は登録待ち・オンライン・オフライン・止めた。
@@ -49,7 +55,7 @@ const machineRow = z.strictObject({
   // 集めているコンテナの一覧（決定 24）
   places: z.array(placeRow).max(32),
   // レーンを流すための用意（最後のハートビートの値）。まだ知らせていなければ null
-  lanes: laneReport.nullable(),
+  lanes: laneRow.nullable(),
 });
 type MachineRow = z.infer<typeof machineRow>;
 

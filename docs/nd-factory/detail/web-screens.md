@@ -20,7 +20,6 @@ covers:
   - "apps/web/src/screens/shared/sprint-keys.ts"
   - "apps/web/src/screens/shared/decision.tsx"
   - "apps/web/src/screens/shared/settings-parts.tsx"
-  - "apps/web/test/team-settings-screens.test.tsx"
 ---
 # 業務の画面
 

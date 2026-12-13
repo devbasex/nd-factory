@@ -2,8 +2,6 @@
 covers:
   - "packages/core/src/auth/dpop.ts"
   - "apps/api/src/modules/machines/**"
-  - "apps/api/test/modules/machine-endpoint.test.ts"
-  - "apps/api/test/modules/machines.test.ts"
 ---
 # 手元のマシンの守り
 
