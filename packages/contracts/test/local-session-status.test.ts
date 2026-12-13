@@ -1,0 +1,78 @@
+import { describe, expect, it } from "vitest";
+import { LOCAL_STATUS_MAX_BYTES, LOCAL_STATUS_STALE_SECONDS, parseLocalSessionStatus } from "../src/local-session-status.ts";
+
+// 全項目の見本（作り物の値だけ）
+const FULL = {
+  schema: 1,
+  updated_at: "2026-11-17T03:04:05.123Z",
+  model: { id: "claude-sonnet-5-5", display_name: "Sonnet 5.5" },
+  effort: "high",
+  context: { used_percentage: 42.5, window_size: 200000 },
+  cost_usd: 1.25,
+  rate_limits: { five_hour_used_percentage: 10, seven_day_used_percentage: 20 },
+  claude_code_version: "2.1.0",
+  workspace: { repository: "acme-app", branch: "feature/x" },
+  account_label: "acme-dev",
+};
+
+describe("parseLocalSessionStatus", () => {
+  it("全項目の見本が同じ値で読める", () => {
+    expect(parseLocalSessionStatus(FULL)).toEqual(FULL);
+  });
+
+  it("schema だけの見本も通る", () => {
+    expect(parseLocalSessionStatus({ schema: 1 })).toEqual({ schema: 1 });
+  });
+
+  it("文字列が上限ちょうどなら残る", () => {
+    const status = { schema: 1, effort: "e".repeat(32), account_label: "a".repeat(64), model: { id: "m".repeat(128) }, workspace: { branch: "b".repeat(256) } };
+    expect(parseLocalSessionStatus(status)).toEqual(status);
+  });
+
+  it("使用率が 0 と 100 で残る。rate_limits は片方だけでもよい", () => {
+    expect(parseLocalSessionStatus({ schema: 1, context: { used_percentage: 0 }, rate_limits: { five_hour_used_percentage: 100 } })).toEqual({
+      schema: 1,
+      context: { used_percentage: 0 },
+      rate_limits: { five_hour_used_percentage: 100 },
+    });
+  });
+
+  it.each([[{ schema: 2 }], [[]], [null], ["x"], [{}]])("schema が 1 でないか物でない値は null: %j", (value) => {
+    expect(parseLocalSessionStatus(value)).toBeNull();
+  });
+
+  it("知らない項目は落とす", () => {
+    expect(parseLocalSessionStatus({ ...FULL, extra: "x", model: { id: "m", unknown: 1 } })).toEqual({ ...FULL, model: { id: "m" } });
+  });
+
+  it("数でない使用率と上限を超えた文字列は、その項目だけ落ちてほかは残る", () => {
+    const parsed = parseLocalSessionStatus({ ...FULL, context: { used_percentage: "x", window_size: 200000 }, effort: "e".repeat(33), cost_usd: -1 });
+    expect(parsed).toEqual({
+      schema: 1,
+      updated_at: FULL.updated_at,
+      model: FULL.model,
+      context: { window_size: 200000 },
+      rate_limits: FULL.rate_limits,
+      claude_code_version: FULL.claude_code_version,
+      workspace: FULL.workspace,
+      account_label: FULL.account_label,
+    });
+  });
+
+  it("項目が 1 つも残らない入れ物は落ちる", () => {
+    expect(parseLocalSessionStatus({ schema: 1, model: { id: 3 }, workspace: "x" })).toEqual({ schema: 1 });
+  });
+
+  it("メールアドレスの形の account_label は形の検査では落とさない", () => {
+    expect(parseLocalSessionStatus({ schema: 1, account_label: "ops@example.com" })).toEqual({ schema: 1, account_label: "ops@example.com" });
+  });
+
+  it("値を書き換えない（丸めない）", () => {
+    expect(parseLocalSessionStatus({ schema: 1, cost_usd: 0.123456789 })?.cost_usd).toBe(0.123456789);
+  });
+
+  it("上限の定数", () => {
+    expect(LOCAL_STATUS_MAX_BYTES).toBe(4096);
+    expect(LOCAL_STATUS_STALE_SECONDS).toBe(300);
+  });
+});

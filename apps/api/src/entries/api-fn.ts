@@ -1,16 +1,20 @@
 import type { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { OPERATIONS } from "@nd-factory/contracts/operations";
+import { OPERATIONS, operationByRoute } from "@nd-factory/contracts/operations";
 import { createCognitoCheck, type AuthReaders, type AuthSetup, type CognitoAdmin } from "@nd-factory/core/auth";
 import { verifyLoginToLink } from "@nd-factory/core/auth/verify-login-link";
 import type { OperationDef } from "@nd-factory/contracts/operation";
 import type { ScopeReader, Target } from "@nd-factory/core/authorize";
 import { createClock, type Clock } from "@nd-factory/core/clock";
 import { createDb, dynamoDocumentClient, TABLE_PURPOSES, type Db, type TableNames } from "@nd-factory/core/db";
-import { dispatch, readHttpCall, writeHttpResponse, type DispatchDeps, type Handler, type HttpResponse } from "@nd-factory/core/dispatch";
+import { dispatch, readHttpCall, writeHttpResponse, type DispatchDeps, type Handler, type HttpEvent, type HttpResponse } from "@nd-factory/core/dispatch";
 import { parseId } from "@nd-factory/core/ids";
 import { createLogger, type LogContext, type Logger } from "@nd-factory/core/log";
 import { callHttp, type OutboundDeps } from "@nd-factory/core/outbound";
+import { createLocalHandlers, createLocalMachineRoutes, localTargetOf } from "../modules/local/index.ts";
+import { createConnectionApi } from "../modules/local/wake.ts";
+import { createMachineHandler, createMachineHandlers, machineDepsOf, machineTargetOf } from "../modules/machines/index.ts";
+import type { MachineEndpointDeps } from "../modules/machines/machine-auth.ts";
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2, Context } from "aws-lambda";
 import { createSeatsOf } from "../modules/teams/seats-of.ts";
 import { createTeamHandlers } from "../modules/teams/index.ts";
@@ -25,7 +29,11 @@ import { createAuthReaders } from "../modules/users/readers.ts";
 const FN = "api-fn";
 
 // 振り分けの依存。ログの書き手は要求ごとに文脈（要求の ID と受け口）を持って作るため、作り方を渡す
-export type ApiDeps = Omit<DispatchDeps, "log"> & { readonly log: (context: LogContext) => Logger };
+export type ApiDeps = Omit<DispatchDeps, "log"> & {
+  readonly log: (context: LogContext) => Logger;
+  // エンドポイント machine（/v1/machine/…）の要求の処理。dispatch を通さず、本文のバイト列と応答のヘッダを扱う。無ければ今の振り分けへ流す
+  readonly machine?: (event: HttpEvent) => Promise<HttpResponse>;
+};
 
 function unavailable(): HttpResponse {
   return writeHttpResponse({ kind: "problem", status: 503, reason: "unavailable" });
@@ -33,9 +41,12 @@ function unavailable(): HttpResponse {
 
 // 事前条件: deps.handlers の鍵は操作の表の名前。どの応答も Cache-Control: no-store を持ち、500 を返さない
 export function createApiHandler(deps: ApiDeps): (event: APIGatewayProxyEventV2, context: Context) => Promise<APIGatewayProxyResultV2> {
-  const { log: logOf, ...rest } = deps;
+  const { log: logOf, machine, ...rest } = deps;
   return async (event, context) => {
     try {
+      // エンドポイント machine の要求は、dispatch を通さずに手元のマシンのモジュールへ渡す（本文のバイト列・要求の nonce・DPoP-Nonce のヘッダが要るため）。
+      // 経路は形の正本の経路の登録から引く。表に無い経路は今の振り分けが 404 にする
+      if (machine !== undefined && operationByRoute(event.rawPath)?.endpoint === "machine") return await machine(event);
       const call = readHttpCall(event, () => context.getRemainingTimeInMillis());
       if ("kind" in call) return writeHttpResponse(call);
       const log = logOf({ request_id: call.requestId, fn: FN, endpoint: call.endpoint });
@@ -74,7 +85,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> => value !==
 // チームを指す要素は、そのチームの席で見えるかと役割を認可が照らす（持ち主だけの操作の判定を含む）。
 // 招待を受ける要素は、受ける人がまだ席を持たないため既にある対象を指さない要素とし、招待の宛先のメールとの照合はハンドラーが行う。
 // ほか（作る操作・自分の利用者・一覧）は既にある対象を指さない
+// 手元のマシンと手元の会話の操作も対象を持たず、持ち主の照合はハンドラーが行う
 async function targetOf(op: OperationDef, item: unknown): Promise<Target | null> {
+  const local = machineTargetOf(op) ?? localTargetOf(op);
+  if (local !== null) return local;
   const fields = isRecord(item) ? item : {};
   if ("project_id" in fields) return null;
   if (op.name === "invitations.accept") return { kind: "none" };
@@ -286,13 +300,29 @@ export type ApiClients = {
   readonly fetch?: OutboundDeps["fetch"];
 };
 
-// 既定の依存。時計・文書のクライアント・createDb・ログ・18 の操作のハンドラーの表を組む。
+// エンドポイント machine の依存（HTTP の関数と WebSocket の関数が同じ形で使う）。管理 API の端点の環境変数が無ければ、接続を切らず・起こさない
+export function machineEndpointDepsOf(env: Readonly<Record<string, string | undefined>>, client?: DynamoDBDocumentClient): MachineEndpointDeps {
+  const management = env["MACHINE_SOCKET_ENDPOINT"];
+  const socketUrl = env["MACHINE_SOCKET_URL"];
+  return {
+    ...machineDepsOf(env),
+    ...(management === undefined || management.length === 0 ? {} : { connections: createConnectionApi(management) }),
+    db: createDb(client ?? dynamoDocumentClient(), tableNamesOf(env)),
+    clock: createClock(),
+    logFor: (context) => createLogger(context),
+    socketUrl: socketUrl === undefined || socketUrl.length === 0 ? null : socketUrl,
+  };
+}
+
+// 既定の依存。時計・文書のクライアント・createDb・ログ・利用者とチームの 18 の操作・手元のマシンの 4 つの操作・手元の会話の読み出しの 2 つの操作のハンドラーの表を組む。
 // 環境変数がそろえば、Cognito の照らし（createCognitoCheck）・管理ポート・利用者の 3 つの認証の読み手・席の読み手を本物にする。
 // そろわなければ Cognito の照らしを持たずに組み（人の token を 401 で断つ）、ハンドラーは呼ばれない。
 // 署名の鍵・Webhook の秘密は持たず（ランナー・DB の用意の token を断つ）、委任・マシン・レーンの読み手は「無い」を返す
 export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>, client?: DynamoDBDocumentClient, clients: ApiClients = {}): ApiDeps {
   const clock: Clock = createClock();
   const db = createDb(client ?? dynamoDocumentClient(), tableNamesOf(env));
+  const endpoint = machineEndpointDepsOf(env, client);
+  const localDeps = endpoint.connections === undefined ? {} : { connections: endpoint.connections };
   // 要求の外で組む部品のログ（要求ごとの行は振り分けが書く）
   const log: Logger = createLogger({
     request_id: "-",
@@ -343,13 +373,18 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
   };
   return {
     operations: OPERATIONS,
-    handlers: createApiHandlers({
-      cognito: cognitoAdmin,
-      clock,
-      config: settings?.config ?? CLOSED_CONFIG,
-      link,
-      log,
-    }),
+    handlers: {
+      ...createApiHandlers({
+        cognito: cognitoAdmin,
+        clock,
+        config: settings?.config ?? CLOSED_CONFIG,
+        link,
+        log,
+      }),
+      ...createMachineHandlers(endpoint),
+      ...createLocalHandlers(localDeps),
+    },
+    machine: createMachineHandler(endpoint, createLocalMachineRoutes(localDeps)),
     scope,
     auth,
     db,

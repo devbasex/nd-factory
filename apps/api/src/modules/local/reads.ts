@@ -1,0 +1,267 @@
+import { readRow } from "@nd-factory/contracts/row-codec";
+import { chunkCodec, chunkSeqKey, readMarkCodec, CHUNK_SEQ_DIGITS, type ChunkRow, type LocalSessionRow, type MachineRow, type StatusRow } from "@nd-factory/contracts/rows/local";
+import type { Principal } from "@nd-factory/core/auth";
+import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
+import type { Db, StoredRow } from "@nd-factory/core/db";
+import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
+import { parseId, type Id } from "@nd-factory/core/ids";
+import { LOCAL_MESSAGES_PAGE_MAX } from "@nd-factory/contracts/operations";
+import { record } from "../machines/registry.ts";
+import { readMachine, readOwnerMachines } from "../machines/rows.ts";
+import { stateOf } from "../machines/limits.ts";
+import type { LocalDeps } from "./index.ts";
+import { isExpired, readMarkKeyOf, readReadMark, readSession, readSessions, readStatuses, readSubagentSessions, sessionSortOf, WATCHING_WINDOW } from "./rows.ts";
+import { localReadAllowed } from "./visibility.ts";
+import { wakeMachines } from "./wake.ts";
+
+// 手元の会話の 2 つの読み出し（local_sessions.list・local_messages.list）と、最終閲覧時刻の書き込み。
+// 読めるのはマシンの持ち主の本人のログインと、持ち主が範囲に手元のマシンを選んだふつうの委任だけで、チームの席は読まない（remote.md の決定 218・I30）。
+// 読めない主体・登録を解除したマシン・無いマシンは、一覧は空、1 件を指す読み出しは 404 にして、存在を漏らさない
+
+// 1 回の応答に入れる本文の合計（復号したバイト数）。base64 で増えた応答が Lambda の応答の上限（6 MB）に収まるようにする。
+// 要素ごとでなく要求（HTTP の応答）の全体で共有し、要素の順に残りを配る（複数の要素の一括取得でも上限を超えない）
+const RESPONSE_BODY_LIMIT = 4 * 1024 * 1024;
+
+// 1 回の応答に入れるチャンクの応答の形（base64 の本文と、連番などの値を含む JSON）の合計のバイト数。
+// Lambda の応答の上限（6 MiB）から、要素の結果の包みと応答の包みの分に 256 KiB を残す。本文の合計と同じく要求の全体で共有する
+const RESPONSE_ENCODED_LIMIT = 6 * 1024 * 1024 - 256 * 1024;
+
+// 要求の全体で使った量。dispatch が要求ごとに作る requestScope に置き、同じ要求の要素どうしで共有する
+type ResponseBudget = { bodyBytes: number; encodedBytes: number };
+const BUDGET_KEY = Symbol("local_messages.response_budget");
+
+function budgetOf(ctx: HandlerContext): ResponseBudget {
+  const existing = ctx.requestScope.get(BUDGET_KEY) as ResponseBudget | undefined;
+  if (existing !== undefined) return existing;
+  const created: ResponseBudget = { bodyBytes: 0, encodedBytes: 0 };
+  ctx.requestScope.set(BUDGET_KEY, created);
+  return created;
+}
+
+// 最終閲覧時刻を書き直さない間隔（ミリ秒）。並んだ読み出しが同じ行へ書き込みを重ねないようにする
+const READ_MARK_MIN_GAP = 10_000;
+
+// 最終閲覧時刻の行の TTL（秒）
+const READ_MARK_TTL_SECONDS = 86_400;
+
+const NOT_FOUND = { ok: false, status: 404, reason: "not_found" } as const;
+const ITEM_INVALID = { ok: false, status: 400, reason: "item_invalid" } as const;
+const empty: HandlerOutput = { result: { ok: true, items: [], next_cursor: null }, writes: [] };
+
+const textOf = (value: unknown): string | null => (typeof value === "string" ? value : null);
+
+// 読み出しの持ち主。人のログインと委任は、利用者の ID が持ち主の候補で、手元の会話を読める主体でなければ null
+function readerOf(principal: Principal): Id<"usr"> | null {
+  if (principal.kind !== "human" && principal.kind !== "delegation") return null;
+  return localReadAllowed(principal, principal.userId) ? principal.userId : null;
+}
+
+// 最終閲覧時刻を書く。本人のログイン（委任でない）の読み出しだけが呼ぶ。
+// 保存した時刻が 10 秒より古いか行が無いときだけ、読んだ値を条件に今の時刻で上書きする。
+// 条件に外れた書き込みと障害は投げず、ログに残す（読み出しの応答を変えない）。
+// 書けて、前の時刻が 30 秒より古いか無かったときは、持ち主のマシンの接続へ wake を送る（wakeMachines）。返す値は、起こしたか
+export async function touchReadMark(deps: LocalDeps, db: Db, userId: Id<"usr">, nowMs: number): Promise<boolean> {
+  try {
+    const mark = await readReadMark(db, userId, true);
+    if (mark !== null && nowMs - mark.readAtMs < READ_MARK_MIN_GAP) return false;
+    const readAt = new Date(nowMs).toISOString();
+    const expireAt = Math.floor(nowMs / 1000) + READ_MARK_TTL_SECONDS;
+    const item: TransactItem =
+      mark === null
+        ? putIfAbsent({ table: "local", item: rowToCreate(readMarkCodec, { version: 1, user_id: userId, read_at: readAt, expire_at: expireAt }), onConflict: "fail" })
+        : {
+            table: "local",
+            op: "update",
+            key: readMarkKeyOf(userId),
+            update: [
+              { kind: "set", path: "read_at", value: readAt },
+              { kind: "set", path: "expire_at", value: expireAt },
+              { kind: "increment", path: "version", by: 1 },
+            ],
+            condition: cond.and(cond.exists("pk"), cond.eq("read_at", mark.readAt)),
+            onConflict: "fail",
+          };
+    await db.transactWrite([item]);
+    const wake = mark === null || nowMs - mark.readAtMs > WATCHING_WINDOW;
+    // 見ている人が来た（前の時刻が 30 秒より古いか無い）。持ち主のすべてのマシンの接続へ wake を送る。送れなくても応答を変えない
+    if (wake) await wakeMachines(deps, db, userId);
+    return wake;
+  } catch (error) {
+    const name = error instanceof Error ? error.name : "unknown";
+    // 条件の外れ（並んだ読み出しが先に書いた）は通常の動きで、障害だけを warn にする
+    if (name === "TransactionCanceledException") deps.log?.info("最終閲覧時刻の書き込みが外れた", { error: name });
+    else deps.log?.warn("最終閲覧時刻を書けない", { error: name });
+    return false;
+  }
+}
+
+// 置き場の状態。ホストの会話はマシンの状態（online・offline）、コンテナの会話はマシンの行の places のそのコンテナの状態で、places に無ければ unknown
+function placeStateOf(machine: MachineRow, containerId: string, nowMs: number): "online" | "offline" | "running" | "stopped" | "removed" | "unknown" {
+  if (containerId === "host") return stateOf(machine, nowMs) === "online" ? "online" : "offline";
+  return machine.places?.find((place) => place.container_id === containerId)?.state ?? "unknown";
+}
+
+function sessionView(machine: MachineRow, row: LocalSessionRow, statuses: ReadonlyMap<string, StatusRow>, nowMs: number): Record<string, unknown> {
+  // サブエージェントの会話は状態を持たない
+  const status = row.agent_id === undefined ? statuses.get(`${row.container_id}#${row.session_id}`) : undefined;
+  return {
+    machine_id: row.machine_id,
+    container_id: row.container_id,
+    place: row.container_id === "host" ? { kind: "host", name: null } : { kind: "container", name: row.container_name ?? null },
+    place_state: placeStateOf(machine, row.container_id, nowMs),
+    session_id: row.session_id,
+    agent_id: row.agent_id ?? null,
+    parent_file_id: row.parent_file_id ?? null,
+    tool_use_id: row.tool_use_id ?? null,
+    name: row.name,
+    role: row.role,
+    started_at: row.started_at,
+    last_chunk_at: row.last_chunk_at ?? null,
+    status: status?.status ?? null,
+    status_received_at: status?.received_at ?? null,
+  };
+}
+
+// 読める持ち主のマシンの手元の会話を返す。入力の machine_id があればそのマシンだけ、container_id と session_id があればその本体と
+// 下のサブエージェントの会話だけ、どちらも無ければ本体だけを返す。マシンごとの行の数に上限があるので（1 台 50 本とサブエージェントの会話 200 本）、
+// ページ送りは持たず、limit と cursor は読まない（next_cursor は常に null）。
+// TTL を過ぎてまだ消えていない行は出さない
+export function localSessionsListHandler(deps: LocalDeps): Handler {
+  return async (item, ctx): Promise<HandlerOutput> => {
+    const owner = readerOf(ctx.principal);
+    if (owner === null) return empty;
+    const body = record(item);
+    const nowMs = ctx.clock.epochMs();
+    const only = textOf(body["machine_id"]);
+    const containerId = textOf(body["container_id"]);
+    const sessionId = textOf(body["session_id"]);
+    const machines = (await readOwnerMachines(ctx.db, owner)).filter((m) => only === null || m.machine_id === only).sort((a, b) => (a.machine_id < b.machine_id ? -1 : a.machine_id > b.machine_id ? 1 : 0));
+    const items: Record<string, unknown>[] = [];
+    for (const machine of machines) {
+      const machineId = machine.machine_id as Id<"mch">;
+      const [rows, statuses] = await Promise.all([rowsOf(ctx.db, machineId, containerId, sessionId, nowMs), readStatuses(ctx.db, machineId, nowMs)]);
+      for (const row of rows) if (!isExpired(row.expire_at, nowMs)) items.push(sessionView(machine, row, statuses, nowMs));
+    }
+    if (ctx.principal.kind === "human") await touchReadMark(deps, ctx.db, owner, nowMs);
+    return { result: { ok: true, items, next_cursor: null }, writes: [] };
+  };
+}
+
+async function rowsOf(db: Db, machineId: Id<"mch">, containerId: string | null, sessionId: string | null, nowMs: number): Promise<readonly LocalSessionRow[]> {
+  if (containerId === null || sessionId === null) return readSessions(db, machineId);
+  const [main, subagents] = await Promise.all([readSession(db, machineId, containerId, sessionId, null), readSubagentSessions(db, machineId, containerId, sessionId, nowMs)]);
+  return main === null ? subagents : [main, ...subagents];
+}
+
+const CURSOR_PATTERN = /^\d{1,16}$/;
+const SEQ_MAX = 10 ** CHUNK_SEQ_DIGITS - 1;
+
+// チャンクの 1 件の応答の形。本文は base64、欠落範囲のマーカーは null
+function messageView(row: ChunkRow): Record<string, unknown> {
+  return {
+    seq: row.seq,
+    file_id: row.file_id,
+    offset: row.offset,
+    length: row.length,
+    read_at: row.read_at,
+    gap: row.gap,
+    gap_reason: row.gap_reason ?? null,
+    body: row.body === undefined ? null : Buffer.from(row.body).toString("base64"),
+  };
+}
+
+// 読める持ち主のマシンの手元の会話のチャンクを、direction の向きに 50 チャンクか本文の合計 4 MB の早い方まで返す。
+// newer はカーソルの次から昇順に、older はカーソルの前から降順に問い合わせて、どちらも連番の古い順に並べて返す。
+// next_cursor は、件数の上限に達したときか本文の合計で切ったときだけ、newer なら最も新しい連番、older なら最も古い連番を入れる
+export function localMessagesListHandler(deps: LocalDeps): Handler {
+  return async (item, ctx): Promise<HandlerOutput> => {
+    const owner = readerOf(ctx.principal);
+    if (owner === null) return { result: NOT_FOUND, writes: [] };
+    const body = record(item);
+    const machineId = parseId("mch", String(body["machine_id"]));
+    const machine = machineId === null ? null : await readMachine(ctx.db, owner, machineId);
+    if (machine === null || machineId === null || machine.state === "deleted") return { result: NOT_FOUND, writes: [] };
+    const containerId = String(body["container_id"]);
+    const sessionId = String(body["session_id"]);
+    const agentId = textOf(body["agent_id"]);
+    const session = await readSession(ctx.db, machineId, containerId, sessionId, agentId);
+    if (session === null) return { result: NOT_FOUND, writes: [] };
+    const cursorText = textOf(body["cursor"]);
+    if (cursorText !== null && !CURSOR_PATTERN.test(cursorText)) return { result: ITEM_INVALID, writes: [] };
+    const direction = body["direction"] === "older" ? "older" : "newer";
+    const limit = Math.min(typeof body["limit"] === "number" ? body["limit"] : LOCAL_MESSAGES_PAGE_MAX, LOCAL_MESSAGES_PAGE_MAX);
+    const nowMs = ctx.clock.epochMs();
+    const page = await readChunks(ctx, budgetOf(ctx), machineId, `${sessionSortOf(containerId, sessionId, agentId)}#CHUNK#`, direction, cursorText === null ? null : Number(cursorText), limit, nowMs);
+    if (ctx.principal.kind === "human") await touchReadMark(deps, ctx.db, owner, nowMs);
+    deps.log?.info("手元の会話のチャンクを返した", { machine_id: machineId, direction, chunks: page.views.length, bytes: page.bytes, cut: page.more });
+    return { result: { ok: true, items: page.views, next_cursor: page.more ? nextCursorOf(page, direction) : null }, writes: [] };
+  };
+}
+
+type ChunkPage = {
+  readonly views: Record<string, unknown>[];
+  readonly bytes: number;
+  readonly more: boolean;
+  // 返した行の端の連番（newer なら最も新しい、older なら最も古い）。返した行が無ければ null
+  readonly edgeSeq: number | null;
+  // 応答の上限に収まらず切った行の連番。切っていなければ null
+  readonly cutSeq: number | null;
+};
+
+// 続きを読むカーソル。返した行があればその端の連番、上限が前の要素で尽きて 1 行も返せなかったときは、切った行の 1 つ手前（newer は -1、older は +1）。
+// 連番は受けた時刻のミリ秒の値なので、手前の値が 0 未満や桁あふれになることは実際には無く、そのときは null
+function nextCursorOf(page: ChunkPage, direction: "newer" | "older"): string | null {
+  if (page.edgeSeq !== null) return String(page.edgeSeq);
+  if (page.cutSeq === null) return null;
+  const before = direction === "newer" ? page.cutSeq - 1 : page.cutSeq + 1;
+  const text = String(before);
+  return before >= 0 && CURSOR_PATTERN.test(text) ? text : null;
+}
+
+// チャンクの行を、連番の古い順に limit 件か応答の上限まで読む。上限は要求の全体で共有する budget の残りで、読んだ分を budget に足す。
+// more は、件数の上限に達したか、次のチャンクが上限に収まらず切ったか
+async function readChunks(ctx: HandlerContext, budget: ResponseBudget, machineId: Id<"mch">, prefix: string, direction: "newer" | "older", cursor: number | null, limit: number, nowMs: number): Promise<ChunkPage> {
+  const first = `${prefix}${"0".repeat(CHUNK_SEQ_DIGITS)}`;
+  const last = `${prefix}${"9".repeat(CHUNK_SEQ_DIGITS)}`;
+  let low = first;
+  let high = last;
+  if (cursor !== null) {
+    // カーソルの先に連番が残らないときは空
+    if (direction === "newer" ? cursor >= SEQ_MAX : cursor <= 0) return { views: [], bytes: 0, more: false, edgeSeq: null, cutSeq: null };
+    if (direction === "newer") low = `${prefix}${chunkSeqKey(cursor + 1)}`;
+    else high = `${prefix}${chunkSeqKey(cursor - 1)}`;
+  }
+  const rows: { seq: number; view: Record<string, unknown> }[] = [];
+  let bytes = 0;
+  let cutSeq: number | null = null;
+  let startKey: StoredRow | null = null;
+  scan: while (rows.length < limit) {
+    const page: { items: StoredRow[]; lastKey: StoredRow | null } = await ctx.db.query(
+      "local",
+      { partition: { column: "pk", value: `MACHINE#${machineId}` }, sort: { column: "sk", op: "between", low, high } },
+      { limit: limit - rows.length, descending: direction === "older", consistent: true, startKey },
+    );
+    for (const raw of page.items) {
+      const read = readRow(chunkCodec, raw);
+      // 読めない行と、TTL を過ぎてまだ消えていない行は出さない
+      if (!read.ok || isExpired(read.row.expire_at, nowMs)) continue;
+      const size = read.row.body?.length ?? 0;
+      const view = messageView(read.row);
+      // 応答の配列の 1 件の大きさ（区切りの「,」を含む）
+      const encoded = Buffer.byteLength(JSON.stringify(view)) + 1;
+      if (budget.bodyBytes + size > RESPONSE_BODY_LIMIT || budget.encodedBytes + encoded > RESPONSE_ENCODED_LIMIT) {
+        cutSeq = read.row.seq;
+        break scan;
+      }
+      rows.push({ seq: read.row.seq, view });
+      bytes += size;
+      budget.bodyBytes += size;
+      budget.encodedBytes += encoded;
+    }
+    if (page.lastKey === null) break;
+    startKey = page.lastKey;
+  }
+  const edge = rows.at(-1);
+  if (direction === "older") rows.reverse();
+  return { views: rows.map((r) => r.view), bytes, more: cutSeq !== null || rows.length >= limit, edgeSeq: edge === undefined ? null : edge.seq, cutSeq };
+}

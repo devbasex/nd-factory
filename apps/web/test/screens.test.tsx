@@ -435,7 +435,8 @@ function chatClientOf<R extends RouteId>(handler: ChatHandler) {
   const client = {
     call: async (name: string, items: readonly Record<string, unknown>[]) => {
       calls.push({ name, items });
-      return replyOf(handler(name, items));
+      // R2 の手元のマシンの読み出しは、このファイルのテストでは 0 件にする（中身は local-machines.test.tsx が確かめる）
+      return replyOf(name === "machines.list" || name === "local_sessions.list" ? [{ ok: true, items: [], nextCursor: null }] : handler(name, items));
     },
   } as unknown as RouteClient<R>;
   return { client, calls };
@@ -495,8 +496,10 @@ describe("サインインの後の最初の画面（R2。#4 の受け入れ条�
   beforeEach(installLocks);
 
   const TEAM = { team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme", my_role: "owner" };
+  // 手元の会話の区画（#399）が自分で読む操作
+  const LOCAL_READS = ["machines.list", "local_sessions.list"];
   const firstScreen = (teams: unknown[]) => {
-    const r2 = chatClientOf<"R2">((name) => (name === "teams.list" ? listReply(teams) : listReply(ORGANIZERS)));
+    const r2 = chatClientOf<"R2">((name) => (name === "teams.list" ? listReply(teams) : LOCAL_READS.includes(name) ? listReply([]) : listReply(ORGANIZERS)));
     const r9 = chatClientOf<"R9">((name) =>
       name === "teams.create" ? [{ ok: true, item: { team_id: TEAM.team_id, name: "マイチーム", version: 1 } }] : listReply([]),
     );
@@ -524,7 +527,8 @@ describe("サインインの後の最初の画面（R2。#4 の受け入れ条�
   it("サインインの後の R2 は、オーガナイザーの操作を呼ばず、ダミーを出さずに、まだ使えないことと、チームと自分の設定への入口を出す", async () => {
     const { host, r2Calls } = firstScreen([TEAM]);
     await settle();
-    expect(r2Calls.map((c) => c.name)).toEqual(["teams.list"]);
+    expect(r2Calls.map((c) => c.name).filter((name) => !LOCAL_READS.includes(name))).toEqual(["teams.list"]);
+    expect(new Set(r2Calls.map((c) => c.name))).toEqual(new Set(["teams.list", ...LOCAL_READS]));
     for (const o of ORGANIZERS) expect(host.textContent).not.toContain(o.title);
     const empty = host.querySelector<HTMLElement>('[data-state="unavailable"]');
     expect(empty?.textContent).toContain("AI のオーガナイザーは、まだ使えません");

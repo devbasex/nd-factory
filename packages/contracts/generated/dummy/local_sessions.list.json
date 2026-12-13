@@ -1,0 +1,111 @@
+{
+  "operation": "local_sessions.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "container_id": "host",
+          "place": {
+            "kind": "host",
+            "name": null
+          },
+          "place_state": "online",
+          "session_id": "organizer-1",
+          "agent_id": null,
+          "parent_file_id": null,
+          "tool_use_id": null,
+          "name": "acme-organizer",
+          "role": "organizer",
+          "started_at": "2026-01-02T00:00:00.000Z",
+          "last_chunk_at": "2026-01-02T23:59:00.000Z",
+          "status": {
+            "schema": 1,
+            "updated_at": "2026-01-02T23:58:30.000Z",
+            "model": {
+              "id": "claude-sonnet-5-5",
+              "display_name": "Sonnet 5.5"
+            },
+            "context": {
+              "used_percentage": 42.5
+            }
+          },
+          "status_received_at": "2026-01-02T23:58:40.000Z"
+        },
+        {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "container_id": "dev-1-a1b2c3",
+          "place": {
+            "kind": "container",
+            "name": "dev-1"
+          },
+          "place_state": "running",
+          "session_id": "lane-7",
+          "agent_id": null,
+          "parent_file_id": null,
+          "tool_use_id": null,
+          "name": "acme-lane-7",
+          "role": "conductor",
+          "started_at": "2026-01-02T00:00:00.000Z",
+          "last_chunk_at": "2026-01-02T23:59:00.000Z",
+          "status": null,
+          "status_received_at": null
+        },
+        {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "container_id": "host",
+          "place": {
+            "kind": "host",
+            "name": null
+          },
+          "place_state": "online",
+          "session_id": "organizer-1",
+          "agent_id": "a1b2c3d4e5f6a7b8c",
+          "parent_file_id": "0123456789abcdef-0",
+          "tool_use_id": "toolu_01",
+          "name": "acme-sub",
+          "role": "organizer",
+          "started_at": "2026-01-02T00:00:00.000Z",
+          "last_chunk_at": "2026-01-02T23:59:00.000Z",
+          "status": null,
+          "status_received_at": null
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

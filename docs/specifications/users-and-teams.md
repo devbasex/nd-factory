@@ -278,7 +278,7 @@ graph TD
 
 必須の値が無いか形が違うときは、`defaultApiDeps` が要求をすべて拒む構成で組み、`dispatch` が既存の決まりで 503 か 401 を返す。
 
-表の名前の環境変数は、アプリのスタックが作った表の分だけ渡る（今は `users`・`teams`・`audit`・`idempotency`。ほかの表は、行を最初に書く課題がスタックへ足す）。`tableNamesOf` は渡らない表を空の名前にし、`createDb` はその表へ触れる読み書きだけを、表へ送らずに `TableNamesMissing` で断る（振り分けが 503 にする）。1 つでも欠けたら全体を断つと、すべての操作が 503 `audit_unavailable` になるためである。
+表の名前の環境変数は、アプリのスタックが作った表の分だけ渡る（今は `users`・`teams`・`audit`・`idempotency`・`local`。ほかの表は、行を最初に書く課題がスタックへ足す）。`tableNamesOf` は渡らない表を空の名前にし、`createDb` はその表へ触れる読み書きだけを、表へ送らずに `TableNamesMissing` で断る（振り分けが 503 にする）。1 つでも欠けたら全体を断つと、すべての操作が 503 `audit_unavailable` になるためである。
 
 ### アプリのスタックの資源
 
@@ -287,8 +287,8 @@ graph TD
 | `db-users` | [GitHub のサインインの仲介](github-signin-broker.md) が構成の ID `DbUsers` で作った表をそのまま使う |
 | `db-teams`・`db-audit`・`db-idempotency` | 既存の表の部品（`ServiceTable`）で、構成の ID `DbTeams`・`DbAudit`・`DbIdempotency` で持つ |
 | 古い利用者の表 `accounts` | 反映で消えないよう、論理 ID・名前・残す設定を変えずに定義だけを残す。関数の環境変数と権限からは外している。消すのは [#15](https://github.com/devbasex/nd-factory/issues/15) |
-| `api-fn` | 構成の ID `ApiFunction`。4 つの表の読み書きと、Cognito の管理の権限（`cognito-idp:AdminGetUser`・`AdminUserGlobalSignOut`・`AdminDeleteUser`）を持つ |
-| HTTP API | 18 の経路。JWT のオーソライザーを持たない。CORS は画面のオリジンから `POST` だけを許し、`date` を公開する |
+| `api-fn` | 構成の ID `ApiFunction`。4 つの表の読み書きと、Cognito の管理の権限（`cognito-idp:AdminGetUser`・`AdminUserGlobalSignOut`・`AdminDeleteUser`）を持つ。手元のマシンと手元の会話の 6 操作も受けるので、表 `db-local` の読み書きと KMS のキーの使用、WebSocket の接続の管理の権限も持つ（#399） |
+| HTTP API | 18 の経路（と、#399 の人が呼ぶ 6 の経路・nd ランタイムが呼ぶエンドポイント machine の経路）。JWT のオーソライザーを持たない。CORS は画面のオリジンから `POST` だけを許し、`date` を公開する |
 
 ## 外部連携
 

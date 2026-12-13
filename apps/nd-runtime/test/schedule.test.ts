@@ -1,0 +1,200 @@
+import { describe, expect, it } from "vitest";
+import { nextSend, pickBatch, type SendView } from "../src/run.ts";
+
+// 何を送るかの選び方。時計と状態だけを受ける関数なので、規則を 1 行ずつ確かめる
+
+const T0 = 1_000_000;
+const sec = (n: number): number => n * 1000;
+
+/** 直前のハートビートが 0 秒、今が `nowSec` 秒。ほかは何も起きていない状態 */
+function view(over: Partial<SendView> = {}): SendView {
+  return {
+    lastRequestAtMs: T0,
+    lastRequestKind: "heartbeat",
+    lastHeartbeatAtMs: T0,
+    blockedUntilMs: 0,
+    chunksBlockedUntilMs: 0,
+    paused: false,
+    wsConnected: true,
+    wsRetryAtMs: null,
+    hasPending: false,
+    roundRemaining: false,
+    wakePending: false,
+    unreportedSession: false,
+    intervalMs: sec(60),
+    lastRoundAtMs: T0,
+    ...over,
+  };
+}
+
+describe("nextSend", () => {
+  it("前の要求から 2 秒たっていなければ、2 秒たつまで待つ", () => {
+    expect(nextSend(view({ intervalMs: sec(2), lastRoundAtMs: T0 - sec(10) }), T0 + 1_999)).toEqual({ kind: "wait", atMs: T0 + 2_000 });
+    expect(nextSend(view({ intervalMs: sec(2), lastRoundAtMs: T0 - sec(10) }), T0 + 2_000).kind).toBe("chunk");
+  });
+
+  it("60 秒でハートビート。59 秒では送らない", () => {
+    expect(nextSend(view(), T0 + sec(59)).kind).toBe("wait");
+    expect(nextSend(view(), T0 + sec(60))).toEqual({ kind: "heartbeat", atMs: T0 + sec(60) });
+  });
+
+  it("まだハートビートを送っていなければ、すぐ送る", () => {
+    expect(nextSend(view({ lastRequestAtMs: null, lastHeartbeatAtMs: null, lastRoundAtMs: null }), T0).kind).toBe("heartbeat");
+  });
+
+  it("新しいバイト列か変わった status があれば、間隔が来たときに chunk", () => {
+    const v = view({ intervalMs: sec(2), lastRequestKind: "chunk", hasPending: true, lastRoundAtMs: T0 });
+    expect(nextSend(v, T0 + sec(1)).kind).toBe("wait");
+    expect(nextSend(v, T0 + sec(2)).kind).toBe("chunk");
+  });
+
+  it("間隔が 60 秒なら、前の回から 60 秒で次の回を始める。59 秒では待つ", () => {
+    const v = view({ lastHeartbeatAtMs: T0 + sec(30), lastRequestAtMs: T0 + sec(30), lastRoundAtMs: T0, hasPending: true });
+    expect(nextSend(v, T0 + sec(59)).kind).toBe("wait");
+    expect(nextSend(v, T0 + sec(60)).kind).toBe("chunk");
+  });
+
+  it("送っていないバイト列がある間は、ハートビートを 70 秒まで後に回す", () => {
+    const v = view({ hasPending: true, lastRoundAtMs: T0 + sec(30) });
+    expect(nextSend(v, T0 + sec(60)).kind).toBe("wait");
+    expect(nextSend(v, T0 + sec(69)).kind).toBe("wait");
+    expect(nextSend(v, T0 + sec(70)).kind).toBe("heartbeat");
+    // 待ちの終わりは、70 秒（60 秒ではない）
+    expect(nextSend(v, T0 + sec(60))).toEqual({ kind: "wait", atMs: T0 + sec(70) });
+  });
+
+  it("送っていないバイト列が無ければ 60 秒でハートビート。変わった status があるだけでも後に回す", () => {
+    expect(nextSend(view({ hasPending: false }), T0 + sec(60)).kind).toBe("heartbeat");
+    expect(nextSend(view({ hasPending: true, lastRoundAtMs: T0 + sec(50) }), T0 + sec(60)).kind).toBe("wait");
+  });
+
+  it("60 秒の回にたまった分のうち 1 本に載らなかった分を、2 秒ずつ続けて送る", () => {
+    let v = view({ lastRequestKind: "chunk", roundRemaining: true, hasPending: true, lastRequestAtMs: T0 + sec(60), lastHeartbeatAtMs: T0, lastRoundAtMs: T0 + sec(60) });
+    let at = T0 + sec(60);
+    const times: number[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      expect(nextSend(v, at + 1_999).kind).toBe("wait");
+      at += 2_000;
+      expect(nextSend(v, at).kind).toBe("chunk");
+      times.push(at);
+      v = { ...v, lastRequestAtMs: at };
+    }
+    expect(times.map((time, i) => (i === 0 ? 2_000 : time - (times[i - 1] ?? 0)))).toEqual([2_000, 2_000, 2_000]);
+  });
+
+  it("残りが無くなれば、続けて送らない", () => {
+    const v = view({ lastRequestKind: "chunk", roundRemaining: false, hasPending: false, lastRequestAtMs: T0 + sec(60), lastRoundAtMs: T0 + sec(60), lastHeartbeatAtMs: T0 + sec(30) });
+    expect(nextSend(v, T0 + sec(62)).kind).toBe("wait");
+  });
+
+  it("wake の後は、前の要求から 2 秒たてば送る。バイト列があれば chunk、無ければ heartbeat", () => {
+    const base = view({ wakePending: true, lastRoundAtMs: T0, lastRequestAtMs: T0 + sec(10) });
+    expect(nextSend({ ...base, hasPending: true }, T0 + sec(11)).kind).toBe("wait");
+    expect(nextSend({ ...base, hasPending: true }, T0 + sec(12)).kind).toBe("chunk");
+    expect(nextSend({ ...base, hasPending: false }, T0 + sec(12)).kind).toBe("heartbeat");
+  });
+
+  it("新しいセッションファイルを見つけたら、前のハートビートから 60 秒たっていなくても次の要求がハートビート", () => {
+    const v = view({ unreportedSession: true });
+    expect(nextSend(v, T0 + sec(2)).kind).toBe("heartbeat");
+    expect(nextSend(view(), T0 + sec(2)).kind).toBe("wait");
+  });
+
+  it("WebSocket が切れている間は、間隔の値が渡される（呼ぶ側が 15 秒の上限を掛ける）。つなぎ直しの待ちが過ぎれば connect", () => {
+    const down = view({ wsConnected: false, wsRetryAtMs: T0 + sec(5), intervalMs: sec(15), lastRoundAtMs: T0, hasPending: true });
+    expect(nextSend(down, T0 + sec(4)).kind).toBe("wait");
+    expect(nextSend(down, T0 + sec(5))).toEqual({ kind: "connect", atMs: T0 + sec(5) });
+    // 15 秒で次の回
+    expect(nextSend({ ...down, wsRetryAtMs: null }, T0 + sec(15)).kind).toBe("chunk");
+  });
+
+  it("connect も 2 秒の間を空ける（前の要求から 2 秒たっていなければ待つ）", () => {
+    const v = view({ wsConnected: false, wsRetryAtMs: T0 });
+    expect(nextSend(v, T0 + 1_500)).toEqual({ kind: "wait", atMs: T0 + 2_000 });
+    expect(nextSend(v, T0 + 2_000).kind).toBe("connect");
+  });
+
+  it("接続中（つなぎ直しの待ちが無限）は connect を選ばない", () => {
+    const v = view({ wsConnected: false, wsRetryAtMs: Number.POSITIVE_INFINITY });
+    expect(nextSend(v, T0 + sec(30)).kind).toBe("wait");
+  });
+
+  it("429 request_limit の待ちの間はハートビートも wait。待ちの終わりちょうどで送る", () => {
+    const v = view({ blockedUntilMs: T0 + sec(100), lastHeartbeatAtMs: T0 });
+    expect(nextSend(v, T0 + sec(99))).toEqual({ kind: "wait", atMs: T0 + sec(100) });
+    expect(nextSend(v, T0 + sec(100)).kind).toBe("heartbeat");
+  });
+
+  it("429 storage_limit の待ちの間は、ハートビートだけを選び、チャンクは選ばない", () => {
+    const v = view({ chunksBlockedUntilMs: T0 + sec(100), hasPending: true, lastRoundAtMs: T0 - sec(100), intervalMs: sec(2) });
+    expect(nextSend(v, T0 + sec(10))).toEqual({ kind: "wait", atMs: T0 + sec(60) });
+    expect(nextSend(v, T0 + sec(60)).kind).toBe("heartbeat");
+    expect(nextSend({ ...v, lastHeartbeatAtMs: T0 + sec(60), lastRequestAtMs: T0 + sec(60) }, T0 + sec(99)).kind).toBe("wait");
+    expect(nextSend({ ...v, lastHeartbeatAtMs: T0 + sec(60), lastRequestAtMs: T0 + sec(60) }, T0 + sec(100)).kind).toBe("chunk");
+  });
+
+  it("一時停止の間は chunk と connect を選ばず、60 秒でハートビート", () => {
+    const v = view({ paused: true, hasPending: true, wsConnected: false, wsRetryAtMs: T0, intervalMs: sec(2), lastRoundAtMs: T0 - sec(100), wakePending: true });
+    expect(nextSend(v, T0 + sec(30)).kind).toBe("wait");
+    expect(nextSend(v, T0 + sec(60)).kind).toBe("heartbeat");
+  });
+});
+
+describe("pickBatch", () => {
+  const chunk = (key: string, over: { lastSentAt?: number; deferred?: boolean; length?: number } = {}) => ({
+    key,
+    lastSentAt: over.lastSentAt ?? 0,
+    deferred: over.deferred ?? false,
+    length: over.length ?? 100,
+  });
+  const limits = { maxChunks: 16, maxBytes: 1_048_576, maxStatuses: 16 };
+
+  it("4 本の会話に送っていないバイト列があれば、4 つのチャンクを 1 つずつ選ぶ", () => {
+    const picked = pickBatch([chunk("a"), chunk("b"), chunk("c"), chunk("d")], [], limits);
+    expect(picked.chunks.map((c) => c.key)).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("最後に送った時刻の古い順に並べ、deferred のチャンクを先にする", () => {
+    const picked = pickBatch(
+      [chunk("new", { lastSentAt: 300 }), chunk("old", { lastSentAt: 100 }), chunk("deferred", { lastSentAt: 500, deferred: true }), chunk("mid", { lastSentAt: 200 })],
+      [],
+      limits,
+    );
+    expect(picked.chunks.map((c) => c.key)).toEqual(["deferred", "old", "mid", "new"]);
+  });
+
+  it("16 個ちょうどで止まり、17 本目の会話は次の要求に回る", () => {
+    const pending = Array.from({ length: 17 }, (_, i) => chunk(`s${String(i).padStart(2, "0")}`, { lastSentAt: i }));
+    const picked = pickBatch(pending, [], limits);
+    expect(picked.chunks).toHaveLength(16);
+    expect(picked.chunks.map((c) => c.key)).not.toContain("s16");
+  });
+
+  it("本文の合計 1 MB ちょうどまで選び、超える 5 つ目は選ばない", () => {
+    const quarter = 262_144;
+    const five = Array.from({ length: 5 }, (_, i) => chunk(`s${i}`, { length: quarter, lastSentAt: i }));
+    const picked = pickBatch(five, [], limits);
+    expect(picked.chunks).toHaveLength(4);
+    expect(picked.chunks.reduce((sum, c) => sum + c.length, 0)).toBe(1_048_576);
+  });
+
+  it("同じ会話の 2 つ目のチャンクは選ばない", () => {
+    const picked = pickBatch([chunk("a"), chunk("a"), chunk("b")], [], limits);
+    expect(picked.chunks.map((c) => c.key)).toEqual(["a", "b"]);
+  });
+
+  it("欠落範囲のマーカー（本文 0）は本文の合計に入れない", () => {
+    const picked = pickBatch([chunk("g", { length: 0 }), ...Array.from({ length: 4 }, (_, i) => chunk(`s${i}`, { length: 262_144, lastSentAt: i + 1 }))], [], limits);
+    expect(picked.chunks).toHaveLength(5);
+  });
+
+  it("変わった status を 16 個ちょうどまで選ぶ", () => {
+    const statuses = Array.from({ length: 17 }, (_, i) => ({ id: i }));
+    expect(pickBatch([], statuses, limits).statuses).toHaveLength(16);
+    expect(pickBatch([], statuses.slice(0, 16), limits).statuses).toHaveLength(16);
+  });
+
+  it("送っていないバイト列も変わった status も無ければ空", () => {
+    expect(pickBatch([], [], limits)).toEqual({ chunks: [], statuses: [] });
+  });
+});

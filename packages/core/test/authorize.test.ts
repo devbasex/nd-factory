@@ -1,4 +1,4 @@
-import { operationByName } from "@nd-factory/contracts/operations";
+import { LOCAL_READ_OPERATIONS, OPERATIONS, operationByName } from "@nd-factory/contracts/operations";
 import { describe, expect, it } from "vitest";
 import type { Principal } from "../src/auth/authenticate.ts";
 import { authorize, visibleProjectIds, type AuthzDecision, type ItemAuthz } from "../src/authorize.ts";
@@ -157,7 +157,9 @@ describe("authorize: 委任", () => {
     const result = items(await authorize(delegation(OWNER, [P_B, P_A]), projectsGet, [{ project_id: P_A }], scope));
     expect(result).toEqual([{ decision: "allow", projectId: P_A, role: "owner" }]);
     // 範囲の外は委任した人に見えても 404
-    expect(items(await authorize(delegation(OWNER, []), projectsGet, [{ project_id: P_A }], scope))).toEqual([NOT_FOUND]);
+    expect(items(await authorize(delegation(OWNER, [P_B]), projectsGet, [{ project_id: P_A }], scope))).toEqual([NOT_FOUND]);
+    // 範囲が空の委任は、手元の会話を読む操作の外では要求全体で 403（決定 6）
+    expect(await authorize(delegation(OWNER, []), projectsGet, [{ project_id: P_A }], scope)).toEqual({ reject: "scope_insufficient" });
   });
 
   it("委任した人がチームを外れた次の要求から見えない", async () => {
@@ -196,6 +198,134 @@ describe("authorize: 委任", () => {
       NOT_FOUND,
     ]);
     expect(items(await authorize(human(MEMBER), questionsAnswer, [item], scope))[0]).toMatchObject({ decision: "allow" });
+  });
+});
+
+// 課題 #399 の受け入れ条件 9 の土台: 範囲の並びが 1 件以上ある委任の、今の要求全体の判定（requestReject）と範囲の内外を縛るリグレッションテスト。
+// 範囲が空の委任を足りない読み出しだけ通す変更を入れても、範囲が 1 件以上ある委任の判定がこの表のまま変わらないことを確かめる
+describe("authorize: 範囲の並びが 1 件以上ある委任の判定（リグレッション）", () => {
+  const KINDS = ["read", "run", "manage"] as const;
+  // 操作の表の印（委任の種類）ごとの作り物の操作。manage は持ち主だけの操作なので、持ち主の委任で呼ぶ
+  const opsByKind = { read: projectsGet, run: sprintsCreate, manage: projectsRename } as const;
+  const RANK = { read: 0, run: 1, manage: 2 } as const;
+
+  it("委任の種類が操作の印以上なら要求全体では断らず、足りなければ要求全体の 403 scope_insufficient（範囲の並びが 1 件でも 2 件でも同じ）", async () => {
+    const table = world();
+    for (const projectIds of [[P_A], [P_A, P_B]]) {
+      for (const held of KINDS) {
+        for (const required of KINDS) {
+          const scope = fakeScope(table);
+          const decision = await authorize(delegation(OWNER, projectIds, held), opsByKind[required], [{ project_id: P_A }], scope);
+          if (RANK[held] >= RANK[required]) {
+            // 範囲の内の見える要素は、委任の種類が足りれば allow（人の役割は委任した人のもの）
+            expect(items(decision), `${held} の委任で ${required} の操作`).toEqual([{ decision: "allow", projectId: P_A, role: "owner" }]);
+          } else {
+            expect(decision, `${held} の委任で ${required} の操作`).toEqual({ reject: "scope_insufficient" });
+            // 要求全体の拒みは、読み手を 1 回も呼ばずに返す
+            expect(scope.calls).toEqual([]);
+          }
+        }
+      }
+    }
+  });
+
+  it("人だけの操作（印 always）は委任の種類によらず要求全体の 403 human_only で、読み手を呼ばない", async () => {
+    const table = world();
+    for (const held of KINDS) {
+      for (const op of [delegationsCreate, sessionsCreate]) {
+        const scope = fakeScope(table);
+        expect(await authorize(delegation(OWNER, [P_A, P_B], held), op, [{}], scope), `${held} の委任で ${op.name}`).toEqual({ reject: "human_only" });
+        expect(scope.calls).toEqual([]);
+      }
+    }
+  });
+
+  it("利用者向けでない経路（ランナー・手元のマシン向け）は、委任の種類によらず要求全体の 403 scope_insufficient", async () => {
+    const table = world();
+    for (const held of KINDS) {
+      for (const op of [runnerEventsAppend, machineLanesPull]) {
+        const scope = fakeScope(table);
+        expect(await authorize(delegation(OWNER, [P_A], held), op, [{ project_id: P_A }], scope), `${held} の委任で ${op.name}`).toEqual({ reject: "scope_insufficient" });
+        expect(scope.calls).toEqual([]);
+      }
+    }
+  });
+
+  it("要素だけ人だけの操作（印 per_item）は要求全体では断らず、要素ごとに判定する", async () => {
+    const table = world();
+    const question = id("qst", 61);
+    table.seed("decisions", { pk: `PROJECT#${P_A}`, sk: `QUESTION#${question}`, schema_version: 1, version: 1, human_only: true });
+    const decision = await authorize(delegation(MEMBER, [P_A], "run"), questionsAnswer, [{ project_id: P_A, question_id: question }], fakeScope(table));
+    expect(items(decision)).toEqual([{ decision: "deny", status: 403, reason: "human_only" }]);
+    // 委任の種類が足りなければ、要素を見る前に要求全体で断る
+    expect(await authorize(delegation(MEMBER, [P_A], "read"), questionsAnswer, [{ project_id: P_A, question_id: question }], fakeScope(table))).toEqual({ reject: "scope_insufficient" });
+  });
+
+  it("範囲の内は委任した人に見える要素だけ allow、範囲の外は委任した人に見えても 404 not_found（要求全体では断らない）", async () => {
+    const table = world();
+    const scope = fakeScope(table);
+    // OWNER にはチーム A の P_A だけが見える。範囲は P_B だけ → P_A は範囲の外
+    expect(items(await authorize(delegation(OWNER, [P_B]), projectsGet, [{ project_id: P_A }], scope))).toEqual([NOT_FOUND]);
+    // 範囲が P_A を含む → P_A は allow、範囲の中でも委任した人に見えない P_B と、無い P_MISSING は 404
+    const mixed = items(await authorize(delegation(OWNER, [P_A, P_B, P_MISSING]), projectsGet, [{ project_id: P_A }, { project_id: P_B }, { project_id: P_MISSING }], scope));
+    expect(mixed).toEqual([{ decision: "allow", projectId: P_A, role: "owner" }, NOT_FOUND, NOT_FOUND]);
+    // 範囲の外は、書く操作でも持ち主だけの操作でも 404（403 で存在を明かさない）
+    expect(items(await authorize(delegation(OWNER, [P_B]), projectsRename, [{ project_id: P_A }], scope))).toEqual([NOT_FOUND]);
+  });
+
+  it("委任の種類が足りていても、範囲の外・見えない要素に役割の 403 を返さず、見える要素でメンバーの持ち主だけの操作は 403 role_insufficient", async () => {
+    const table = world();
+    const scope = fakeScope(table);
+    expect(items(await authorize(delegation(MEMBER, [P_A]), projectsRename, [{ project_id: P_A }], scope))).toEqual([{ decision: "deny", status: 403, reason: "role_insufficient" }]);
+    expect(items(await authorize(delegation(MEMBER, [P_B]), projectsRename, [{ project_id: P_A }], scope))).toEqual([NOT_FOUND]);
+  });
+
+  it("範囲の外の見えるプロジェクトは、見える集まりにも入らない（visibleProjectIds は範囲との重なりだけ）", async () => {
+    const table = world();
+    const scope = fakeScope(table);
+    expect(await visibleProjectIds(delegation(OWNER, [P_A, P_B]), scope)).toEqual([P_A]);
+    expect(await visibleProjectIds(delegation(OWNER, [P_B]), scope)).toEqual([]);
+  });
+});
+
+// 受け入れ条件 5（決定 6）: 範囲が空の委任（自分の手元のマシンだけを選んだ委任）は、手元の会話を読む 3 操作の外を呼べない
+describe("authorize: 範囲が空の委任は LOCAL_READ_OPERATIONS の外を呼べない", () => {
+  const emptyScope = (operations: "read" | "run" | "manage"): Principal => ({
+    kind: "delegation",
+    userId: OWNER,
+    delegationId: id("dlg", 51),
+    scope: { projectIds: [], operations, localMachines: true },
+    clientName: "acme-agent",
+  });
+  const local = new Set<string>(LOCAL_READ_OPERATIONS);
+
+  it("3 つの読み出しは要求全体では断らず、今の判定へ進む", async () => {
+    for (const name of LOCAL_READ_OPERATIONS) {
+      const op = operationByName(name);
+      expect(op, name).toBeDefined();
+      const decision = await authorize(emptyScope("read"), op!, [{}], fakeScope(world()));
+      expect("reject" in decision, name).toBe(false);
+    }
+  });
+
+  it("空なのにフラグの無い委任（作れない形）は、3 つの読み出しも断る", async () => {
+    const noFlag: Principal = { kind: "delegation", userId: OWNER, delegationId: id("dlg", 52), scope: { projectIds: [], operations: "read" }, clientName: "acme-agent" };
+    for (const name of LOCAL_READ_OPERATIONS) {
+      expect(await authorize(noFlag, operationByName(name)!, [{}], fakeScope(world())), name).toEqual({ reject: "scope_insufficient" });
+    }
+  });
+
+  it("操作の表のほかの全操作を表から並べて呼ぶと、どれも 403 scope_insufficient（種類が manage でも）", async () => {
+    const others = OPERATIONS.filter((op) => !local.has(op.name));
+    expect(others.length).toBeGreaterThan(0);
+    for (const held of ["read", "run", "manage"] as const) {
+      for (const op of others) {
+        const scope = fakeScope(world());
+        expect(await authorize(emptyScope(held), op, [{}], scope), `${held} の委任で ${op.name}`).toEqual({ reject: "scope_insufficient" });
+        // 要求全体の拒みは読み手を呼ばない
+        expect(scope.calls).toEqual([]);
+      }
+    }
   });
 });
 
@@ -304,7 +434,7 @@ describe("authorize: ランナー・手元のマシン・DB セットアップ�
 
   it("手元のマシンは自分に割り当てたレーンのプロジェクトだけ", async () => {
     const table = world();
-    const machine: Principal = { kind: "machine", teamId: TEAM_A, machineId: MACHINE };
+    const machine: Principal = { kind: "machine", userId: OWNER, machineId: MACHINE };
     const scope = fakeScope(table, { lanes: [{ laneId: LANE, projectId: P_A, machineId: MACHINE }] });
     expect(await visibleProjectIds(machine, scope)).toEqual([P_A]);
     expect(items(await authorize(machine, machineLanesPull, [{ project_id: P_B }], scope))).toEqual([NOT_FOUND]);

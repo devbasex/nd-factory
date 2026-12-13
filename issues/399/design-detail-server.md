@@ -127,7 +127,7 @@ nd ランタイムのリクエストは、変化が無くても 1 回ごとに�
 | `machinesDeleteHandler` | AWS SDK の API Gateway の管理 API のクライアント（`@aws-sdk/client-apigatewaymanagementapi`） | `apps/api/package.json` を読む（実装の最初に確認する） | 使う（未確認: 今の依存にあるか。無ければ足す） |
 | `judgeRequestRate`・`buildRegister` | `conditional-write.ts` の更新式 `increment`（`from` つき） | ファイルを読んだ | 数の行の足し引きに使う |
 | `machineView` の `quota_state` | `packages/core/src/usage-limit.ts` の `judgeUsage` | ファイルを読んだ | 使えない（チームの月の費用の判定で、マシンの保存の量と要求の数を持たない）。判定を行を読み書きしない関数に分ける形だけ倣う |
-| `checkRuntimeVersion` | semver の比較 | `package.json` の依存を読む（実装の最初に確認する） | 依存を足さずに `MAJOR.MINOR.PATCH` の 3 つの整数と前リリースの印の有無で比べる小さな関数を書く（前リリースの印は同じ 3 つの整数の正式な版より古いとみなす） |
+| `checkRuntimeVersion`・`machineView` の `runtime_outdated` | semver の比較 | npm の使う [node-semver](https://github.com/npm/node-semver)（`valid`・`compare`。2026-12-11 確認。`package-lock.json` に 7.8.6 が既にある）と、自前の小さな関数を比べた | node-semver を使う（`apps/api` の依存に足す）。自前の関数は SemVer 2.0.0 の前リリースの印の比べ・ビルドメタデータの扱いを書き直すことになり、`0.1.0+build.1` を読めないなどの抜けが出るため採らない。読めない版は `compareVersions` が `null` を返す形だけを自前に残す |
 | `createMachineHandler` の 426・429 の本文 | `problemBody`（`packages/contracts/src/reasons.ts`） | ファイルを読んだ | 使えない（`strictObject` で `min_version` を持てず、理由のコードの並びに無い）。エンドポイント `machine` の誤りの形 `machineProblem` をスキーマの正本に置く（[design-detail-shared.md](design-detail-shared.md)） |
 
 ### 単体テストの観点

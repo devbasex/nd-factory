@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { defineOperation, isPending, okItem } from "@nd-factory/contracts/operation";
+import { defineOperation, isPending, okItem, type OperationDef } from "@nd-factory/contracts/operation";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import mcpToolsData from "../../../packages/contracts/generated/mcp-tools.json" with { type: "json" };
 import routesData from "@nd-factory/contracts/generated/routes.json" with { type: "json" };
@@ -199,6 +199,10 @@ const ROUTES = routesData as readonly { path: string; operation: string }[];
 // #4 が処理を持つ 18 の操作（利用者とログインの 7 つと、チーム・席・招待の 11）
 const SIGNIN_TEAM_OPERATIONS = OPERATIONS.filter((op) => op.owner === "#4").map((op) => op.name);
 
+// #399 が処理を持つ、人が呼ぶ 6 つの操作（手元のマシンの 4 つと、手元の会話の読み出しの 2 つ）
+const LOCAL_USER_OPERATIONS = ["local_messages.list", "local_sessions.list", "machine_downloads.list", "machines.create", "machines.delete", "machines.list"];
+const HANDLED_OPERATIONS = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS];
+
 describe("defaultApiDeps", () => {
   const tables = Object.fromEntries(TABLE_PURPOSES.map((purpose) => [`${purpose.toUpperCase()}_TABLE`, `acme-test-${purpose}`]));
   // アプリのスタックが api-fn に渡す環境変数（値は作り物）
@@ -218,9 +222,9 @@ describe("defaultApiDeps", () => {
     expect(SIGNIN_TEAM_OPERATIONS).toHaveLength(18);
   });
 
-  it("ハンドラーの表の鍵が、操作の表の 18 の操作と一致する（条件 37）", () => {
+  it("ハンドラーの表の鍵が、操作の表の 18 の操作と、手元のマシンと手元の会話の 6 つの操作に一致する（条件 37・#399）", () => {
     const deps = defaultApiDeps(env, new FakeStore().asClient());
-    expect(Object.keys(deps.handlers).sort()).toEqual([...SIGNIN_TEAM_OPERATIONS].sort());
+    expect(Object.keys(deps.handlers).sort()).toEqual([...HANDLED_OPERATIONS].sort());
     expect(deps.operations).toBe(OPERATIONS);
   });
 
@@ -240,12 +244,12 @@ describe("defaultApiDeps", () => {
     expect(gaps).toEqual([]);
   });
 
-  it("環境変数が足りなくても、ハンドラーの表の鍵は 18 の操作のまま", () => {
+  it("環境変数が足りなくても、ハンドラーの表の鍵は変わらない", () => {
     const deps = defaultApiDeps(tables, new FakeStore().asClient());
-    expect(Object.keys(deps.handlers).sort()).toEqual([...SIGNIN_TEAM_OPERATIONS].sort());
+    expect(Object.keys(deps.handlers).sort()).toEqual([...HANDLED_OPERATIONS].sort());
   });
 
-  it.each(SIGNIN_TEAM_OPERATIONS.map((name) => [name]))("%s の経路は、token の無い要求を 401 で断つ", async (name) => {
+  it.each(HANDLED_OPERATIONS.map((name) => [name]))("%s の経路は、token の無い要求を 401 で断つ", async (name) => {
     const route = ROUTES.find((r) => r.operation === name);
     expect(route).toBeDefined();
     const store = new FakeStore();
@@ -253,6 +257,19 @@ describe("defaultApiDeps", () => {
     const res = structured(await handle(event(route?.path ?? "", "[{}]", { token: null }), context()));
     expect(res.statusCode).toBe(401);
     expect(res.headers?.["cache-control"]).toBe("no-store");
+  });
+
+  it("手元のマシンの操作と手元の会話の読み出しは対象を持たない（持ち主の照合はハンドラーが行う）。ほかの操作の対象は引かない", async () => {
+    const deps = defaultApiDeps(env, new FakeStore().asClient());
+    const op = (name: string) => OPERATIONS.find((o) => o.name === name);
+    for (const name of LOCAL_USER_OPERATIONS) {
+      expect(await deps.scope.projectOfTarget(op(name) as OperationDef, {})).toEqual({ kind: "none" });
+    }
+    expect(await deps.scope.projectOfTarget(op("projects.get") as OperationDef, { project_id: "prj_01890a5d-ac96-774b-bcce-000000000004" })).toBeNull();
+  });
+
+  it("環境変数の量の上限が読めなければ起動で投げる", () => {
+    expect(() => defaultApiDeps({ ...env, LOCAL_MAX_MACHINES_PER_USER: "abc" }, new FakeStore().asClient())).toThrow();
   });
 
   it.each([
@@ -349,7 +366,8 @@ describe("委任の token と 18 の操作（条件 36）", () => {
     kind: "delegation",
     userId: USER as Id<"usr">,
     delegationId: "dlg_01890a5d-ac96-774b-bcce-000000000030" as Id<"dlg">,
-    scope: { projectIds: [], operations: "manage" },
+    // 範囲が空の委任は、人だけの操作かを見る前に scope_insufficient で断つ（#399 の決定 6）ので、範囲を 1 件持たせる
+    scope: { projectIds: ["prj_01890a5d-ac96-774b-bcce-000000000004" as Id<"prj">], operations: "manage" },
     clientName: "acme-agent",
   };
 
@@ -514,5 +532,45 @@ describe("createApiScope の要素の対象", () => {
         project_id: "prj_01890a5d-ac96-774b-bcce-000000000004",
       }),
     ).toBeNull();
+  });
+});
+
+describe("エンドポイント machine の経路", () => {
+  const env = Object.fromEntries(TABLE_PURPOSES.map((purpose) => [`${purpose.toUpperCase()}_TABLE`, `acme-test-${purpose}`]));
+
+  it("エンドポイント machine の経路の要求は、dispatch を通さずに machine の処理へ渡り、その応答がそのまま返る", async () => {
+    const seen: string[] = [];
+    const deps: ApiDeps = {
+      ...defaultApiDeps(env, new FakeStore().asClient()),
+      machine: async (e) => {
+        seen.push(e.rawPath);
+        return { statusCode: 200, headers: { "dpop-nonce": "n-1" }, body: "{}" };
+      },
+    };
+    const res = structured(await createApiHandler(deps)(event("/v1/machine/heartbeats/create", "{}", { token: null }), context()));
+    expect(seen).toEqual(["/v1/machine/heartbeats/create"]);
+    expect(res.statusCode).toBe(200);
+    expect(res.headers?.["dpop-nonce"]).toBe("n-1");
+  });
+
+  it("利用者向けの経路は machine の処理へ渡らない", async () => {
+    const seen: string[] = [];
+    const deps: ApiDeps = { ...defaultApiDeps(env, new FakeStore().asClient()), machine: async (e) => (seen.push(e.rawPath), { statusCode: 200, headers: {}, body: "{}" }) };
+    await createApiHandler(deps)(event("/v1/teams/get", "[]"), context());
+    expect(seen).toEqual([]);
+  });
+
+  it("machine の処理が投げても 503 にする", async () => {
+    const deps: ApiDeps = {
+      ...defaultApiDeps(env, new FakeStore().asClient()),
+      machine: async () => {
+        throw new Error("boom");
+      },
+    };
+    expect(structured(await createApiHandler(deps)(event("/v1/machine/heartbeats/create", "{}", { token: null }), context())).statusCode).toBe(503);
+  });
+
+  it("既定の依存は machine の処理を持つ", () => {
+    expect(defaultApiDeps(env, new FakeStore().asClient()).machine).toBeTypeOf("function");
   });
 });

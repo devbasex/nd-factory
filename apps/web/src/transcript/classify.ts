@@ -1,0 +1,192 @@
+import type { AssistantBlock, ImageRef, LineEntry, SourceLine, ToolResult, ToolResultPart, UserPart } from "./types.ts";
+
+// 1 行を写しの表（design-detail-frontend.md の「行の種類ごとの写しの表」）で 1 つの行の項目に分ける。前後の行を見ない。
+// 形が変わったときに直す場所はこの表だけにする（決定 4）。どの文も元の行の値をそのまま持ち、切り詰め・置き換え・伏せ字をしない
+// （受け入れ条件 7・決定 219）。知らない形は raw で元の行のまま出し、投げない
+
+// message を持たない内部の行の種類（確認した Claude Code 2.1 系の見本の行で足し引きする。表に無い新しい type は raw で見える）
+const INTERNAL_TYPES: ReadonlySet<string> = new Set([
+  "attachment",
+  "summary",
+  "last-prompt",
+  "queue-operation",
+  "file-history-snapshot",
+  "file-history-delta",
+  "ai-title",
+  "custom-title",
+  "agent-name",
+  "mode",
+  "permission-mode",
+  "cost-state",
+  "tools-used",
+  "pr-link",
+  "session-owner",
+  "continued-in",
+  "derived-from",
+  "relocated",
+  "worktree-state",
+]);
+const INTERNAL_TYPE_PREFIX = "api-request";
+
+const COMMAND_TAGS = {
+  name: "command-name",
+  message: "command-message",
+  args: "command-args",
+  stdout: "local-command-stdout",
+  stderr: "local-command-stderr",
+} as const;
+
+type Json = Record<string, unknown>;
+
+function isObject(value: unknown): value is Json {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function str(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
+// 印の中の文を切り出す。印は文字列として探すだけで、HTML として読まない。閉じる印が無ければ後ろの全部
+function tagBody(text: string, tag: string): string | null {
+  const open = `<${tag}>`;
+  const at = text.indexOf(open);
+  if (at === -1) return null;
+  const from = at + open.length;
+  const close = text.indexOf(`</${tag}>`, from);
+  return close === -1 ? text.slice(from) : text.slice(from, close);
+}
+
+// base64 の文字数から、元のバイト数を出す
+function base64Bytes(data: string): number {
+  const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
+  return Math.max(0, Math.floor((data.length * 3) / 4) - padding);
+}
+
+function imageRef(block: Json, line: number, path: readonly number[]): ImageRef | null {
+  const source = block["source"];
+  if (!isObject(source)) return null;
+  const data = str(source["data"]);
+  const mediaType = str(source["media_type"]);
+  if (data === null || mediaType === null) return null;
+  return { line, path, mediaType, bytes: base64Bytes(data) };
+}
+
+function rawJson(block: unknown): string {
+  return JSON.stringify(block) ?? "null";
+}
+
+function toolResult(block: Json, line: number, path: readonly number[]): ToolResult {
+  const content = block["content"];
+  const isError = block["is_error"] === true;
+  if (typeof content === "string") return { isError, parts: [{ type: "text", text: content }] };
+  if (!Array.isArray(content)) return { isError, parts: content === undefined ? [] : [{ type: "raw_block", json: rawJson(content) }] };
+  const parts = content.map((part: unknown, i): ToolResultPart => {
+    if (isObject(part) && part["type"] === "text" && typeof part["text"] === "string") return { type: "text", text: part["text"] };
+    if (isObject(part) && part["type"] === "image") {
+      const ref = imageRef(part, line, [...path, i]);
+      if (ref !== null) return { type: "image", ref };
+    }
+    return { type: "raw_block", json: rawJson(part) };
+  });
+  return { isError, parts };
+}
+
+function userParts(content: readonly unknown[], line: number): UserPart[] {
+  return content.map((block, i): UserPart => {
+    if (isObject(block)) {
+      if (block["type"] === "text" && typeof block["text"] === "string") return { type: "text", text: block["text"] };
+      if (block["type"] === "image") {
+        const ref = imageRef(block, line, [i]);
+        if (ref !== null) return { type: "image", ref };
+      }
+      if (block["type"] === "tool_result" && typeof block["tool_use_id"] === "string") {
+        return { type: "tool_result", toolUseId: block["tool_use_id"], result: toolResult(block, line, [i]) };
+      }
+    }
+    return { type: "raw_block", json: rawJson(block) };
+  });
+}
+
+function assistantBlocks(content: readonly unknown[]): AssistantBlock[] {
+  return content.map((block): AssistantBlock => {
+    if (isObject(block)) {
+      if (block["type"] === "text" && typeof block["text"] === "string") return { type: "text", text: block["text"] };
+      if (block["type"] === "thinking" && typeof block["thinking"] === "string") return { type: "thinking", text: block["thinking"] };
+      if (block["type"] === "tool_use" && typeof block["id"] === "string" && typeof block["name"] === "string") {
+        return { type: "tool_use", id: block["id"], name: block["name"], input: block["input"], result: null, resultAgentId: null };
+      }
+    }
+    return { type: "raw_block", json: rawJson(block) };
+  });
+}
+
+type Base = Pick<LineEntry, "line" | "seq" | "fileId" | "generation" | "uuid" | "at">;
+
+// 行の type ごとの分け方。isSidechain を見ない（サブエージェントの行の中身もこの分け方で分ける）
+function classifyObject(obj: Json, text: string, base: Base): LineEntry {
+  const type = str(obj["type"]);
+  const unknown = (): LineEntry => ({ ...base, kind: "raw", reason: "unknown_shape", type, text });
+  const message = obj["message"];
+  if (type === "user") {
+    if (!isObject(message)) return unknown();
+    const content = message["content"];
+    if (obj["isCompactSummary"] === true) {
+      return typeof content === "string" ? { ...base, kind: "compact_summary", text: content } : unknown();
+    }
+    if (obj["isMeta"] === true) return { ...base, kind: "internal", type };
+    if (typeof content === "string") {
+      if (content.startsWith(`<${COMMAND_TAGS.name}>`)) {
+        return { ...base, kind: "command", name: tagBody(content, COMMAND_TAGS.name) ?? "", args: tagBody(content, COMMAND_TAGS.args) ?? "" };
+      }
+      if (content.startsWith(`<${COMMAND_TAGS.stdout}>`)) return { ...base, kind: "command_output", text: tagBody(content, COMMAND_TAGS.stdout) ?? "" };
+      return { ...base, kind: "human", text: content };
+    }
+    if (!Array.isArray(content)) return unknown();
+    const result = obj["toolUseResult"];
+    const resultAgentId = isObject(result) ? str(result["agentId"]) : null;
+    return { ...base, kind: "user_blocks", parts: userParts(content, base.line), resultAgentId };
+  }
+  if (type === "assistant") {
+    if (!isObject(message) || !Array.isArray(message["content"])) return unknown();
+    const blocks = assistantBlocks(message["content"]);
+    if (obj["isApiErrorMessage"] === true) {
+      const texts = blocks.flatMap((block) => (block.type === "text" ? [block.text] : []));
+      return { ...base, kind: "system", level: "error", text: texts.join("\n") };
+    }
+    const messageId = str(message["id"]);
+    if (messageId === null) return unknown();
+    return { ...base, kind: "assistant_part", messageId, model: str(message["model"]), blocks };
+  }
+  if (type === "system") {
+    if (obj["subtype"] === "compact_boundary") {
+      const meta = obj["compactMetadata"];
+      const preTokens = isObject(meta) && typeof meta["preTokens"] === "number" ? meta["preTokens"] : null;
+      return { ...base, kind: "compact_boundary", preTokens };
+    }
+    const level = obj["level"];
+    if (level === "error" || level === "warning") {
+      const content = obj["content"];
+      return { ...base, kind: "system", level, text: typeof content === "string" ? content : rawJson(content ?? null) };
+    }
+    return { ...base, kind: "internal", type };
+  }
+  if (type !== null && (INTERNAL_TYPES.has(type) || type.startsWith(INTERNAL_TYPE_PREFIX))) return { ...base, kind: "internal", type };
+  return unknown();
+}
+
+export function classifyLine(line: SourceLine): LineEntry {
+  const position = { line: line.line, seq: line.seq, fileId: line.fileId, generation: line.generation };
+  if (!("text" in line)) return { ...position, uuid: null, at: null, kind: "gap", reason: line.reason };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line.text);
+  } catch {
+    return { ...position, uuid: null, at: null, kind: "raw", reason: "bad_json", type: null, text: line.text };
+  }
+  if (!isObject(parsed)) return { ...position, uuid: null, at: null, kind: "raw", reason: "unknown_shape", type: null, text: line.text };
+  const base: Base = { ...position, uuid: str(parsed["uuid"]), at: str(parsed["timestamp"]) };
+  if (parsed["isSidechain"] === true) {
+    return { ...base, kind: "sidechain", agentId: str(parsed["agentId"]) ?? "", inner: classifyObject(parsed, line.text, base) };
+  }
+  return classifyObject(parsed, line.text, base);
+}

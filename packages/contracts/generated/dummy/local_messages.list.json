@@ -1,0 +1,64 @@
+{
+  "operation": "local_messages.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "seq": 1767000000000,
+          "file_id": "0123456789abcdef-0",
+          "offset": 0,
+          "length": 4,
+          "read_at": "2026-01-02T23:59:00.000Z",
+          "gap": false,
+          "gap_reason": null,
+          "body": "eyJ9"
+        },
+        {
+          "seq": 1767000000001,
+          "file_id": "0123456789abcdef-0",
+          "offset": 4,
+          "length": 4,
+          "read_at": "2026-01-02T23:59:00.000Z",
+          "gap": true,
+          "gap_reason": "paused",
+          "body": null
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

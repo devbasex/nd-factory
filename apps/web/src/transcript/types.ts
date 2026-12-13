@@ -1,0 +1,93 @@
+// 会話ログのパーサーの型（#399 の設計書の決定 4・10・15・20。issues/399/design-detail-frontend.md の「会話ログのパーサー」）。
+// Claude Code の会話ログの形式を読むのは apps/web/src/transcript/ だけにし、画面の部品は表示単位（DisplayUnit）だけを読む
+
+// 欠落範囲の理由。missing は手元に残っていない範囲、paused は送るのを止めていた範囲
+export type GapReason = "missing" | "paused";
+
+// local_messages.list から受けたチャンク。body が null なら欠落範囲のマーカーで、length はその範囲の長さ
+export type ChunkIn = {
+  seq: number;
+  fileId: string;
+  generation: number;
+  startOffset: number;
+  length: number;
+  body: Uint8Array | null;
+  gapReason: GapReason | null;
+};
+
+// LineStore が持つ 1 行。line は LineStore が振る行の番号（新しい方へ 0・1・2…、古い方へ -1・-2…）で、
+// 表示単位の元の行の参照（SourceRef）と画像の参照（ImageRef）はこの番号を指す
+export type SourceLine =
+  | { line: number; seq: number; fileId: string; generation: number; text: string }
+  | { line: number; seq: number; fileId: string; generation: number; gap: true; reason: GapReason };
+
+// appendChunk が会話ログの ID ごとに持ち越す、改行がまだ来ていないバイト列
+export type LineBuffer = { readonly pending: ReadonlyMap<string, Uint8Array> };
+
+export type ImageRef = { line: number; path: readonly number[]; mediaType: string; bytes: number };
+type SourceRef = { lines: readonly number[] };
+
+export type ToolResultPart =
+  | { type: "text"; text: string }
+  | { type: "image"; ref: ImageRef }
+  | { type: "raw_block"; json: string };
+export type ToolResult = { isError: boolean; parts: readonly ToolResultPart[] };
+
+export type AssistantBlock =
+  | { type: "text"; text: string }
+  // text が空なら、思考の中身は記録されていない
+  | { type: "thinking"; text: string }
+  // resultAgentId は結果の行の toolUseResult.agentId（findSubagent が使う）
+  | { type: "tool_use"; id: string; name: string; input: unknown; result: ToolResult | null; resultAgentId: string | null }
+  | { type: "raw_block"; json: string };
+
+export type RawReason = "bad_json" | "unknown_shape";
+
+export type DisplayUnit =
+  | { kind: "human"; key: string; at: string | null; text: string; images: readonly ImageRef[]; source: SourceRef }
+  | { kind: "command"; key: string; at: string | null; name: string; args: string; output: string | null; source: SourceRef }
+  | { kind: "assistant"; key: string; at: string | null; model: string | null; blocks: readonly AssistantBlock[]; source: SourceRef }
+  | { kind: "tool_result"; key: string; at: string | null; result: ToolResult; source: SourceRef }
+  | { kind: "compact"; key: string; at: string | null; summary: string | null; source: SourceRef }
+  | { kind: "system"; key: string; at: string | null; level: "error" | "warning"; text: string; source: SourceRef }
+  | { kind: "internal"; key: string; count: number; types: readonly string[]; source: SourceRef }
+  | { kind: "sidechain"; key: string; agentId: string; units: readonly DisplayUnit[]; source: SourceRef }
+  | { kind: "raw"; key: string; reason: RawReason; type: string | null; text: string }
+  | { kind: "file_switch"; key: string; rewritten: boolean }
+  | { kind: "gap"; key: string; reason: GapReason };
+
+// user の行の内容のブロックを分けたもの
+export type UserPart =
+  | { type: "text"; text: string }
+  | { type: "image"; ref: ImageRef }
+  | { type: "tool_result"; toolUseId: string; result: ToolResult }
+  | { type: "raw_block"; json: string };
+
+// 行の項目に共通の値。line・seq・fileId・generation は元の行の位置、uuid は重なったチャンクの 2 回目を捨てるのに使う
+type EntryBase = { line: number; seq: number; fileId: string; generation: number; uuid: string | null; at: string | null };
+
+// classifyLine の結果（1 行を写しの表で分けた「行の項目」）。foldEntries はこの形だけを読み、行の形を読まない
+export type LineEntry = EntryBase &
+  (
+    | { kind: "raw"; reason: RawReason; type: string | null; text: string }
+    | { kind: "sidechain"; agentId: string; inner: LineEntry }
+    | { kind: "compact_summary"; text: string }
+    | { kind: "internal"; type: string }
+    | { kind: "command"; name: string; args: string }
+    | { kind: "command_output"; text: string }
+    | { kind: "human"; text: string }
+    | { kind: "user_blocks"; parts: readonly UserPart[]; resultAgentId: string | null }
+    | { kind: "system"; level: "error" | "warning"; text: string }
+    | { kind: "assistant_part"; messageId: string; model: string | null; blocks: readonly AssistantBlock[] }
+    | { kind: "compact_boundary"; preTokens: number | null }
+    | { kind: "gap"; reason: GapReason }
+  );
+
+// findSubagent が読む、local_sessions.list の手元の会話の行の値（design-detail-shared.md の local_sessions.list）
+export type LocalSessionRow = {
+  container_id: string;
+  session_id: string;
+  agent_id: string | null;
+  parent_file_id: string | null;
+  tool_use_id: string | null;
+};

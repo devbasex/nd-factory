@@ -327,6 +327,8 @@ function checkTime(req: Request): void {
 type Ctx = { readonly req: Request; readonly principal: Principal; readonly sessionRevokedAt: string | null; readonly op: OperationDef; readonly handler: Handler; readonly taken: IdempotencyRow[];
   // 冪等の鍵の済みの行から、前の要求で確定した結果を返した要素の番号。全部か無かで今回の要素が確定しなくても、この結果は置き換えない
   readonly replayed: Set<number>;
+  // 要求の中の要素どうしで共有する値（HandlerContext の requestScope）
+  readonly requestScope: Map<symbol, unknown>;
 };
 
 // 要素の結果を操作の結果の形で照らし、照らした値（形に無い鍵を除いた値）を返す。合わなければ 503 unavailable
@@ -500,6 +502,7 @@ async function handle(c: Ctx, value: unknown, authz: AllowedAuthz, leased: Idemp
       sessionRevokedAt: c.sessionRevokedAt,
       checkRequester: ((writes?: readonly TransactItem[]) => checkRequesterOf(c, requester, writes)) as CheckRequester,
       attemptId,
+      requestScope: c.requestScope,
     });
   } catch (error) {
     if (error instanceof Halt) throw error;
@@ -736,7 +739,7 @@ async function run(req: Request): Promise<DispatchResult> {
   valid.forEach((v, i) => (authz[v.index] = decision.items[i]));
   req.seen.authz = authz;
 
-  const c: Ctx = { req, principal, sessionRevokedAt, op, handler, taken: [], replayed: new Set() };
+  const c: Ctx = { req, principal, sessionRevokedAt, op, handler, taken: [], replayed: new Set(), requestScope: new Map() };
   try {
     const results = op.allOrNothing === null ? await eachItem(c, parsed, authz) : await allOrNothing(c, parsed, authz);
     return await finish(req, { kind: "items", items: results });

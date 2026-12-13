@@ -25,11 +25,17 @@ describe("matchReturn", () => {
 });
 
 describe("画面マップの表", () => {
-  it("R1〜R16 の 16 本を、画面の文書の path で持つ", async () => {
+  it("R1〜R17 の 17 本を、画面の文書の path で持つ", async () => {
     const doc = await readFile(SCREENS_DOC, "utf8");
     const documented = [...doc.matchAll(/^\| (R\d+) \| `([^`]+)` \|/gm)].map((m) => [m[1], m[2]]);
-    expect(documented).toHaveLength(16);
+    expect(documented).toHaveLength(17);
     expect(ROUTES.map((r) => [r.id, r.path])).toEqual(documented);
+  });
+  it("R17 は手元の会話の path で、会話を読む 3 つの操作を持つ", () => {
+    const route = ROUTES.find((r) => r.id === "R17");
+    expect(route?.path).toBe("/m/:machineId/c/:containerId/sessions/:sessionId");
+    expect(route?.operations).toEqual(["machines.list", "local_sessions.list", "local_messages.list"]);
+    expect(isMapPath("/m/mch_1/c/host/sessions/organizer-1")).toBe(true);
   });
   it("画面の path だけを画面マップの path と判定する", () => {
     expect(isMapPath("/p/prj_1/sprints/spr_1")).toBe(true);
@@ -56,20 +62,20 @@ const rows = (n: number) =>
   Array.from({ length: n }, (_, i) => `| R${i + 1} \`/x\` | 画面 | （IdP へ移る） \`a.get\` と \`/\` |`).join("\n");
 
 describe("ルートと操作の対応の生成", () => {
-  it("実の画面の文書から 16 本を読み、コミットした生成物と一致する", async () => {
+  it("実の画面の文書から 17 本を読み、コミットした生成物と一致する", async () => {
     const map = parseScreensTable(await readFile(SCREENS_DOC, "utf8"));
-    expect([...map.keys()]).toHaveLength(16);
+    expect([...map.keys()]).toHaveLength(17);
     expect(Object.fromEntries(map)).toEqual(ROUTE_OPERATIONS);
   });
   it("コードの書式のうち操作の名前の形だけを読む", () => {
-    expect(parseScreensTable(HEAD + rows(16)).get("R1")).toEqual(["a.get"]);
+    expect(parseScreensTable(HEAD + rows(17)).get("R1")).toEqual(["a.get"]);
   });
-  it("見出しの違いと 15 本は失敗する", () => {
-    expect(() => parseScreensTable((HEAD + rows(16)).replace("読む・書く API の操作", "操作"))).toThrow("読む・書く API の操作");
-    expect(() => parseScreensTable(HEAD + rows(15))).toThrow("R16");
+  it("見出しの違いと 16 本は失敗する", () => {
+    expect(() => parseScreensTable((HEAD + rows(17)).replace("読む・書く API の操作", "操作"))).toThrow("読む・書く API の操作");
+    expect(() => parseScreensTable(HEAD + rows(16))).toThrow("R17");
   });
   it("同じ入力で同じ出力", () => {
-    const map = parseScreensTable(HEAD + rows(16));
+    const map = parseScreensTable(HEAD + rows(17));
     expect(renderRouteOperations(map)).toBe(renderRouteOperations(map));
   });
 });

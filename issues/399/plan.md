@@ -1,6 +1,6 @@
 # 手元のオーガナイザー: 自分のマシンを登録し、そのマシンで動くオーガナイザーの会話を画面で 5 秒以内に読めるようにする実装計画（#399）
 
-受け入れ条件のハッシュ値: #399=2d61822b994e
+受け入れ条件のハッシュ値: #399=8d54f4f300f0
 
 ## 関連リンク
 
@@ -164,11 +164,12 @@
 
 ### Task 16: R17 で手元の会話を末尾から開き、Web Worker で解析し、2 秒ごとに読んで末尾に足す
 
-- **対象ファイル:** `apps/web/scripts/build-route-operations.ts`、`apps/web/src/routes/route-table.ts`、`apps/web/src/routes/route-operations.generated.ts`、`apps/web/src/routes/router.tsx`、`apps/web/src/app/compose.ts`、`apps/web/src/screens/conversation.tsx`、`apps/web/src/offline/snapshot-kinds.ts`、`apps/web/src/i18n/ja.json`、`apps/web/src/i18n/en.json`、`apps/web/test/route-table.test.ts`、`apps/web/test/foreground-polling.test.tsx`、`apps/web/e2e/routes.spec.ts`、`apps/web/e2e/local-machines.spec.ts`、`apps/web/src/transcript/engine.ts`、`apps/web/src/transcript/transcript.worker.ts`、`apps/web/src/transcript/use-transcript.ts`、`apps/web/src/screens/local/local-session.tsx`、`apps/web/src/screens/shared/foreground-polling.ts`、`apps/web/src/offline/cache-store.ts`、`apps/web/scripts/build-sw.ts`、`apps/web/test/transcript/engine.test.ts`、`apps/web/test/local-session.test.tsx`、`apps/web/e2e/local-session-large.spec.ts`
-- **変更内容:** 最初の手順で、今のテストを通したまま `Conversation` から `ConversationFlow` を切り出す。その後に R17 の行（経路 `/m/:machineId/c/:containerId/sessions/:sessionId`）・`LocalSession`（見出しの「ホスト」かコンテナの ID と、レーンの会話の「レーンの会話は読むだけです」）・`useForegroundPolling`・写しの種類 2 つ・文言を足し、ルートの本数を 17 にする 変更要求 5 の分として、最初の手順で今のテストを通したまま `Conversation` から流れの入れ物 `ConversationFlow` を切り出す。その後に `LocalSessionHeader`（見出し 3 行）・`LocalSessionSlots`・`createTranscriptEngine`・Worker（サブエージェントの会話の別の流れ。同時に 3 つまで）・`useTranscript`・`createInlineTranscript`・`limited` の大きさの上限を足し、`local_messages.list` の `direction: "older"` で末尾から読む。PC とタブレットは左に R2 と同じ一覧の段を置く（設計書の決定 17・19・20・25）
+- **対象ファイル:** `apps/web/scripts/build-route-operations.ts`、`apps/web/src/routes/route-table.ts`、`apps/web/src/routes/route-operations.generated.ts`、`apps/web/src/routes/router.tsx`、`apps/web/src/app/compose.ts`、`apps/web/src/screens/conversation.tsx`、`apps/web/src/offline/snapshot-kinds.ts`、`apps/web/src/i18n/ja.json`、`apps/web/src/i18n/en.json`、`apps/web/test/route-table.test.ts`、`apps/web/test/foreground-polling.test.tsx`、`apps/web/e2e/routes.spec.ts`、`apps/web/e2e/local-machines.spec.ts`、`apps/web/src/transcript/engine.ts`、`apps/web/src/transcript/transcript.worker.ts`、`apps/web/src/transcript/use-transcript.ts`、`apps/web/src/screens/local/local-session.tsx`、`apps/web/src/screens/shared/foreground-polling.ts`、`apps/web/src/offline/cache-store.ts`、`apps/web/scripts/build-sw.ts`、`apps/web/test/transcript/engine.test.ts`、`apps/web/test/local-session.test.tsx`、`apps/web/e2e/local-session-large.spec.ts`、`apps/web/e2e/local-session-xss.spec.ts`、`knip.jsonc`
+- **変更内容:** 最初の手順で、今のテストを通したまま `Conversation` から `ConversationFlow` を切り出す。その後に R17 の行（経路 `/m/:machineId/c/:containerId/sessions/:sessionId`）・`LocalSession`（見出しの「ホスト」かコンテナの ID と、レーンの会話の「レーンの会話は読むだけです」）・`useForegroundPolling`・写しの種類 2 つ・文言を足し、ルートの本数を 17 にする 変更要求 5 の分として、最初の手順で今のテストを通したまま `Conversation` から流れの入れ物 `ConversationFlow` を切り出す。その後に `LocalSessionHeader`（見出し 3 行）・`LocalSessionSlots`・`createTranscriptEngine`・Worker（サブエージェントの会話の別の流れ。同時に 3 つまで）・`useTranscript`・`createInlineTranscript`・`limited` の大きさの上限を足し、`local_messages.list` の `direction: "older"` で末尾から読む。PC とタブレットは左に R2 と同じ一覧の段を置く（設計書の決定 17・19・20・25）。R17 が `src/transcript/` を読むようになったら、Task 14 が `knip.jsonc` の `apps/web` の `project` に足した一時の除外 `!src/transcript/**!` を外し、`npm run knip` が通ることを確かめる。Task 21 から移した `apps/web/e2e/local-session-xss.spec.ts`（XSS の見本が R17 の画面で要素にも属性にもならず、外へのリンクが確認を通ってから開くこと）もここで書く。e2e は R17 の画面が無いと書けず、Task 21 は R17 より先に入るため（Task 21 の守りは `local-render.test.tsx` の単体テストで確かめる）
 - **満たす受け入れ条件:** 399:3、399:4、399:9
 - **依存:** Task 3・Task 14・Task 21（`UnitView` で描く）
 - **進め方:** 先に、開いている間に足したチャンクが再読み込みなしで末尾に出ること・50 チャンクを超える分が続けて出ること・複数のチャンクに分かれた 1 行が 1 行で出ること・「欠落範囲」のマーカーが「この間の会話は手元に残っていません」と出ること・ハートビートが途絶えたマシンで「つながっていません」と添え書きが出ること・登録を解除した後は「見つかりません」、の e2e と、`useForegroundPolling` が `visibilityState` の `hidden` で読み出しを止め、`visible` に戻るとすぐ 1 回読んで 2 秒ごとに戻り、`blur` だけでは止まらないことの単体テスト（フェイクのタイマー）と、ルートの表が 17 本で生成物と一致することの失敗するテストを書く → 実装して通す → `npm run check` と `npm run e2e` を通す → 整理 末尾の 1 ページから出て「古い分を読む」で前に足され位置が変わらないこと・末尾に付いていないときは送らず「新しい発言 N 件」が出ること・Worker が無い環境で同じ単位が出ること・Worker が落ちると作り直すこと・30 MB の会話の表示の時間の上限（設計書のテスト設計）・つながっていない間に Worker が動くことの失敗するテストを書く
+- **持ち越し（conductor の判断）:** サブエージェントの会話の中の画像を開けるようにする変更は、受け入れ条件 399:3・399:4・399:9 に要らないため、この課題から外し、[R17 の残りの作業の課題（#493）](https://github.com/devbasex/nd-factory/issues/493)へ持ち越す。端末のキャッシュの読み書きは、設計書の決定 17・19 に含まれるため、持ち越さずこのタスクで実装する。写しの種類 `local-messages`・`local-sessions` と `limited` の `maxBytes` も、このタスクで足す。status の行は Task 22、`machineNotices` は Task 17 が受け持つ
 
 ### Task 17: R14 でマシンを登録して登録解除し、R2 にマシン → 置き場 → オーガナイザーとレーンの 3 段とマシンの状態の文言を出し、R11 のダミーの一覧を外す
 
@@ -195,13 +196,17 @@
 
 - **対象ファイル:** `apps/nd-runtime/src/status.ts`、`apps/nd-runtime/src/logs.ts`、`apps/nd-runtime/src/main.ts`、`apps/nd-runtime/src/run.ts`、`apps/nd-runtime/test/status.test.ts`、`apps/nd-runtime/test/logs.test.ts`、`apps/nd-runtime/test/run.test.ts`、`docs/operations/nd-runtime-setup.md`
 - **変更内容:** `statusCommand`・`pauseCommand`・`resumeCommand`・`updatePauseLog`・`writeRuntimeStatus`・`openLog`・`rotateLogs` を足し、`main` に `status`・`pause`・`resume` を足す。運用の文書に、`status`・`pause`・`resume`・更新の手順と、#131 の前に運用の人が利用者の削除待ちの行を書く手順（Task 10 の入口）を足す。一時停止の間はハートビートだけを `paused: true` で送り、再開の後に止めていた範囲を `gap_reason: "paused"` の欠落範囲として送る（設計書の決定 26・27。[状態の確認と送るのを止める操作](design-detail-nd-runtime.md#状態の確認と送るのを止める操作)）
+- **足した内容（2026-12-12。前の実装 e2624348 の続き）:**
+  - 送らない範囲を `state.json` に会話ログごと（コンテナの ID とファイル名の組）に残し、別のラッパーで `--resume` して 0 から送るときも、その範囲を `gap_reason: "paused"` の欠落範囲にする（設計書の決定 26 に足した行）。範囲より前と後ろの会話は送る。止めている間に `run` の前で終わったセッションの範囲も残す。`design-detail-nd-runtime.md` の `state.json` の項目・`run`（再開の後）の行・テストの観点と、運用の文書の注意をこの形に直す
+  - `run.test.ts` の「変化が無ければ、60 秒ごとのハートビートのほかは送らない」は、1 秒ごとの待ちを 300 回、1 回に実時間で 15 ミリ秒以上かけて進めるので、CI で 5 秒の期限を超える（PR #500 で落ちた）。期限を延ばすだけにせず、判定の意味を保って進める時間を減らす
+  - 課題 #498: `wake` を送った後、`run` が通知を受け取るまで偽の時計を進めない。同じ形のほかのテストも直す
 - **満たす受け入れ条件:** 399:13
 - **依存:** Task 13（`run` が状態の写しを書く）・Task 19（同じ `main.ts`・`run.ts`・運用の文書を触る）
 - **進め方:** nd ランタイムの詳細設計の「状態の確認と送るのを止める操作」の単体テストの観点（読めないセッションの理由・会話の中身と token を出さないこと・7 日と 10 MB のログの回し方・一時停止の間に `docker exec` を打たないこと・再開の `paused` のマーカー・`run` の変換と並行した `pause`・`resume` で一時停止の記録が欠けないこと）を先に書いて落とす → 実装して通す → 整理
 
 ### Task 21: 表示単位を信頼しない入力として描き、ツールの出力・思考・サブエージェント・画像を畳み、外へのリンクを確認してから開く
 
-- **対象ファイル:** `apps/web/src/screens/local/unit-view.tsx`、`apps/web/src/screens/local/tool-view.tsx`、`apps/web/src/screens/local/text-fold.ts`、`apps/web/src/screens/local/image-view.tsx`、`apps/web/src/screens/local/question-card.tsx`、`apps/web/src/ui/document-body.tsx`、`apps/web/src/ui/external-link-dialog.tsx`、`apps/web/src/ui/ui.css`、`apps/web/src/i18n/ja.json`、`apps/web/src/i18n/en.json`、`apps/web/test/local-render.test.tsx`、`apps/web/e2e/local-session-xss.spec.ts`
+- **対象ファイル:** `apps/web/src/screens/local/unit-view.tsx`、`apps/web/src/screens/local/tool-view.tsx`、`apps/web/src/screens/local/text-fold.ts`、`apps/web/src/screens/local/image-view.tsx`、`apps/web/src/screens/local/question-card.tsx`、`apps/web/src/ui/document-body.tsx`、`apps/web/src/ui/external-link-dialog.tsx`、`apps/web/src/ui/ui.css`、`apps/web/src/i18n/ja.json`、`apps/web/src/i18n/en.json`、`apps/web/test/local-render.test.tsx`
 - **変更内容:** `UnitView`・`ToolCallCard`・`SubagentCard`・`toolSummary`・`ToolOutput`・`foldText`・`diffLineKind`・`looksLikeDiff`・`ImageView`・`isDrawableImage`・`ExternalLinkDialog`・`QuestionCard` を足し、`resolveLink` と `DocumentBody` に `app-or-https-confirm` を足す（設計書の決定 16・18・20・31。[描き方と守り](design-detail-frontend.md#描き方と守り)）
 - **満たす受け入れ条件:** 399:7
 - **依存:** Task 14
@@ -222,6 +227,7 @@
 - **満たす受け入れ条件:** 無し（非機能の互換と容量・費用の行）
 - **依存:** Task 8（照合の書き込みと `$connect` を使う）
 - **進め方:** 426（偽の token でも）・120 本目と 121 本目・429 で `jti` を記さず待った後に同じ nonce で通ること・`$connect` の 426 と 429 のテストを書いて落とす → 実装して通す → 整理
+- **実装の記録:** このタスクの中身は、マシンの照合と起こす通知の単位の PR #472 で一緒に入った。`version.ts`・`limits.ts` を足し、`endpoint.ts`（`machine-auth.ts` の照合を呼ぶ HTTP の入口）と `socket.ts` の照合の順に版と要求の数を差し込み、テストは `apps/api/test/modules/machine-endpoint.test.ts`（426・429 と `Retry-After`・120 本目と 121 本目・待った後の同じ nonce）と `apps/api/test/modules/machine-socket.test.ts`（`$connect` の 426・429）にある。そのため、単位「エンドポイント machine の版と上限」はコードを変えず、この記録だけを足す
 
 ### Task 24: 本体の会話ログの隣のサブエージェントの会話ログを、本体に従う別の手元の会話として送る
 

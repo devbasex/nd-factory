@@ -26,7 +26,7 @@ import { ParameterTier, StringParameter } from "aws-cdk-lib/aws-ssm";
 import { RegionInfo } from "aws-cdk-lib/region-info";
 import type { Construct } from "constructs";
 import { buildSync } from "esbuild";
-import { appExecutionPolicy, appPermissionsBoundary } from "./app-bootstrap-template.ts";
+import { appExecutionPolicy, appLocalExecutionPolicy, appPermissionsBoundary } from "./app-bootstrap-template.ts";
 import { type GuardConfig, policyDigest } from "./assembly-check.ts";
 import { ASSEMBLY_DIGEST_SHELL } from "./assembly-digest.ts";
 import {
@@ -214,6 +214,7 @@ export function guardConfig(stack: Stack, s: Settings, appStack: string): GuardC
     },
     policyDigests: {
       execution: policyDigest(appExecutionPolicy(input)),
+      localExecution: policyDigest(appLocalExecutionPolicy(input)),
       boundary: policyDigest(appPermissionsBoundary(input)),
     },
     usersTable: usersTableIdentity(s),
@@ -387,7 +388,7 @@ export class PipelineStack extends Stack {
     deployProject.addToRolePolicy(
       new PolicyStatement({
         actions: ["iam:GetPolicy", "iam:GetPolicyVersion"],
-        resources: [guard.appArns.executionPolicy, guard.appArns.boundaryPolicy],
+        resources: [guard.appArns.executionPolicy, guard.appArns.localExecutionPolicy, guard.appArns.boundaryPolicy],
       }),
     );
     // db-users を作り直す反映の前の検査（#4 の決定 6）。反映済みのアプリのスタックのテンプレートと、db-users の行の数だけを読む

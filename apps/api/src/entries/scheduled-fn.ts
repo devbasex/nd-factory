@@ -1,0 +1,384 @@
+import { readRow } from "@nd-factory/contracts/row-codec";
+import { idOf, type IdKind } from "@nd-factory/contracts/ids";
+import { connectionCodec, machineCodec, purgeMarkCodec, userPurgeMarkCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
+import type { Clock } from "@nd-factory/core/clock";
+import { cond, writeAtomically, type TransactItem } from "@nd-factory/core/conditional-write";
+import type { Db, RowKey, StoredRow } from "@nd-factory/core/db";
+import type { Logger } from "@nd-factory/core/log";
+import type { Context } from "aws-lambda";
+
+// 定期ジョブ（issues/399/design-detail-server.md の「定期ジョブ」）。登録を解除したマシンの会話の行（パーティション MACHINE#<マシン>）と、
+// #131（退会と削除）が削除待ちの行を書いた利用者のマシンの会話・持ち主のパーティションの行（USER#<利用者>）を消す。
+// マシンの行（USER#<持ち主> / MACHINE#<マシン>）は、登録を解除した後も残す。消すのは利用者を消したときの purgeUser だけである。
+// 消す処理は何度行っても同じ結果になり、フラグは残りが無いときだけ消すので、途中で止まっても次の回が続きを消す
+
+const TABLE = "local";
+// 1 回の書き込みで消す行の数（TransactWriteItems の上限 100 より小さく取る）
+const PURGE_BATCH = 25;
+// 行に取りかかる前に、残り時間がこれより短ければ止めて次の回に回す
+const RESERVE_MS = 30_000;
+// 消すのを止めた後も、削除待ちの行を 1 件ずつ読んで 24 時間を超えたかを確かめる。残り時間がこれより短ければ確かめるのも止める
+const CHECK_RESERVE_MS = 5_000;
+// 削除待ちを立ててから、これを超えて残る分を error に出す
+const OVERDUE_MS = 24 * 60 * 60 * 1000;
+// スパースインデックス purge-pending の 1 頁の件数
+const PENDING_PAGE = 50;
+// 行の有無に依らず通る条件。消す行を別の回が先に消していても、書き込み全体を取り消させない
+const ALWAYS = cond.or(cond.exists("pk"), cond.notExists("pk"));
+
+export type PurgeOutcome = "done" | "partial";
+
+export type ScheduledDeps = {
+  readonly db: Db;
+  readonly clock: Clock;
+  readonly log: Logger;
+  // 関数の残り時間（ミリ秒）
+  readonly remainingMs: () => number;
+  // 手元のマシンのモジュールの buildRetire（マシンを登録解除にし、削除待ちのフラグを作り、接続の行を消し、持ち主のマシンの数を引く書き込み。
+  // マシンの行の版を条件にする）。起点がモジュールの入口から渡す。この部品は modules/machines を import しない
+  readonly buildRetire: (row: MachineRow, kind: "owner_deleted", nowMs: number) => readonly TransactItem[];
+  // 接続の行を消した後に、その WebSocket の接続を切る
+  readonly closeConnection: (connectionId: string) => Promise<void>;
+};
+
+export type PurgeReport = {
+  readonly pulled: number;
+  readonly done: number;
+  readonly left: number;
+  // 削除待ちを立ててから 24 時間を超えて残る数
+  readonly overdue: number;
+};
+
+export type UserPurgeReport = PurgeReport & {
+  // この回で登録解除したマシンの数
+  readonly retired: number;
+};
+
+// 途中の失敗の名前（値を載せない）
+type Step = { readonly result: PurgeOutcome; readonly error: string | null };
+
+const errorName = (error: unknown): string => (error instanceof Error ? error.name : "unknown");
+
+async function guarded(run: () => Promise<PurgeOutcome>): Promise<Step> {
+  try {
+    return { result: await run(), error: null };
+  } catch (error) {
+    // 止める（フラグを残して partial）。名前は呼び手が数えてログに出す
+    return { result: "partial", error: errorName(error) };
+  }
+}
+
+// 次の行・頁・対象に取りかかる前に確かめる。足りなければ止めて次の回に回す
+const outOfTime = (remainingMs: () => number): boolean => remainingMs() < RESERVE_MS;
+
+const isOverdue = (nowMs: number, sinceIso: string | null): boolean => sinceIso !== null && nowMs - Date.parse(sinceIso) > OVERDUE_MS;
+
+// パーティションの行を、keepSk の行を除いて 25 件ずつ消す。残りが無くなれば done、残り時間が足りなければ partial
+async function purgePartition(deps: ScheduledDeps, pk: string, keepSk: string, remainingMs: () => number): Promise<PurgeOutcome> {
+  for (;;) {
+    if (outOfTime(remainingMs)) return "partial";
+    // keepSk の行が頁に混ざっても 25 件を消せるよう、1 件多く読む
+    const page = await deps.db.query(TABLE, { partition: { column: "pk", value: pk } }, { limit: PURGE_BATCH + 1, consistent: true });
+    const rows = page.items.filter((row) => row["sk"] !== keepSk).slice(0, PURGE_BATCH);
+    if (rows.length === 0) return "done";
+    const outcome = await writeAtomically(
+      deps.db,
+      rows.map((row): TransactItem => ({ table: TABLE, op: "delete", key: keyOf(row), condition: ALWAYS, onConflict: "fail" })),
+    );
+    if (!outcome.ok) return "partial";
+  }
+}
+
+function keyOf(row: StoredRow): RowKey {
+  return { pk: String(row["pk"]), sk: typeof row["sk"] === "string" ? row["sk"] : null };
+}
+
+async function deleteRow(deps: ScheduledDeps, key: RowKey): Promise<void> {
+  await writeAtomically(deps.db, [{ table: TABLE, op: "delete", key, condition: ALWAYS, onConflict: "fail" }]);
+}
+
+// スパースインデックス purge-pending から、ソートキーが sk の削除待ちの行（射影の列だけ）を全部引く
+async function listPending(deps: ScheduledDeps, sk: "PURGE" | "PURGE_USER"): Promise<StoredRow[]> {
+  const out: StoredRow[] = [];
+  let startKey: StoredRow | null = null;
+  do {
+    const page = await deps.db.queryIndex(
+      TABLE,
+      "purge-pending",
+      { partition: { column: "purge_pending", value: "1" }, sort: { column: "sk", op: "=", value: sk } },
+      { limit: PENDING_PAGE, startKey },
+    );
+    out.push(...page.items);
+    startKey = page.lastKey;
+  } while (startKey !== null);
+  return out;
+}
+
+// 索引の行から ID を読む。形の違う値は null
+function idIn<K extends IdKind>(row: StoredRow, column: string, kind: K): `${K}_${string}` | null {
+  const parsed = idOf(kind).safeParse(row[column]);
+  return parsed.success ? (parsed.data as `${K}_${string}`) : null;
+}
+
+type MarkTime = { readonly found: boolean; readonly since: string | null };
+
+// 削除待ちの行を強い整合で読み、立てた時刻（索引の射影に載らない）を返す。行が無ければ消し終えてある
+async function markTime(deps: ScheduledDeps, key: RowKey, read: (raw: StoredRow) => string | null): Promise<MarkTime> {
+  const raw = await deps.db.get(TABLE, key, true);
+  return raw === null ? { found: false, since: null } : { found: true, since: read(raw) };
+}
+
+const machineMarkTime = (raw: StoredRow): string | null => {
+  const read = readRow(purgeMarkCodec, raw);
+  return read.ok ? read.row.deleted_at : null;
+};
+
+const userMarkTime = (raw: StoredRow): string | null => {
+  const read = readRow(userPurgeMarkCodec, raw);
+  return read.ok ? read.row.requested_at : null;
+};
+
+type OverdueCheck = { readonly overdue: number; readonly unchecked: number };
+
+// 残り時間が足りず消さずに次の回へ回した対象についても、削除待ちを立てた時刻を読み、24 時間を超えた数を数える（消すのを止めても警報を欠かさない）。
+// 読むのは 1 件ずつの強い整合の get だけで、残り時間が CHECK_RESERVE_MS を切ったら止め、確かめられなかった数を返す
+async function checkSkipped(
+  deps: ScheduledDeps,
+  entries: readonly StoredRow[],
+  keyFor: (entry: StoredRow) => RowKey | null,
+  read: (raw: StoredRow) => string | null,
+  nowMs: number,
+): Promise<OverdueCheck> {
+  let overdue = 0;
+  for (const [index, entry] of entries.entries()) {
+    if (deps.remainingMs() < CHECK_RESERVE_MS) return { overdue, unchecked: entries.length - index };
+    const key = keyFor(entry);
+    if (key === null) continue;
+    const mark = await markTime(deps, key, read);
+    if (mark.found && isOverdue(nowMs, mark.since)) overdue += 1;
+  }
+  return { overdue, unchecked: 0 };
+}
+
+const machineMarkKey = (entry: StoredRow): RowKey | null => {
+  const machineId = idIn(entry, "machine_id", "mch");
+  return machineId === null ? null : { pk: `MACHINE#${machineId}`, sk: "PURGE" };
+};
+
+const userMarkKey = (entry: StoredRow): RowKey | null => {
+  const userId = idIn(entry, "user_id", "usr");
+  return userId === null ? null : { pk: `USER#${userId}`, sk: "PURGE_USER" };
+};
+
+// 失敗の名前を、ログに出す先頭の数件へ集める
+function sampleOf(errors: ReadonlySet<string>): string[] {
+  return [...errors].slice(0, 5);
+}
+
+async function purgeMachineStep(deps: ScheduledDeps, machineId: string, remainingMs: () => number): Promise<Step> {
+  return guarded(async () => {
+    const pk = `MACHINE#${machineId}`;
+    const outcome = await purgePartition(deps, pk, "PURGE", remainingMs);
+    if (outcome === "partial") return "partial";
+    // 残りが無いときだけフラグを消す
+    await deleteRow(deps, { pk, sk: "PURGE" });
+    return "done";
+  });
+}
+
+// 事後条件: "done" のとき、パーティション MACHINE#<マシン> に行が無い。マシンの行（USER#<持ち主>）は消さない
+export async function purgeMachine(deps: ScheduledDeps, machineId: `mch_${string}`, remainingMs: () => number): Promise<PurgeOutcome> {
+  const step = await purgeMachineStep(deps, machineId, remainingMs);
+  if (step.error !== null) deps.log.warn("マシンの会話の削除が途中で止まった", { error: step.error });
+  return step.result;
+}
+
+export async function purgeRetiredMachines(deps: ScheduledDeps): Promise<PurgeReport> {
+  const pending = await listPending(deps, "PURGE");
+  const nowMs = deps.clock.epochMs();
+  const errors = new Set<string>();
+  let done = 0;
+  let left = 0;
+  let overdue = 0;
+  // 残り時間が足りず、24 時間を超えたかを確かめられなかった数
+  let unchecked = 0;
+  for (const [index, entry] of pending.entries()) {
+    // 残り時間が足りなければ、残りの対象を読まずに次の回へ回し、件数のログまで進む
+    if (outOfTime(deps.remainingMs)) {
+      const skipped = pending.slice(index);
+      left += skipped.length;
+      const check = await checkSkipped(deps, skipped, machineMarkKey, machineMarkTime, nowMs);
+      overdue += check.overdue;
+      unchecked = check.unchecked;
+      break;
+    }
+    const machineId = idIn(entry, "machine_id", "mch");
+    if (machineId === null) {
+      left += 1;
+      continue;
+    }
+    const mark = await markTime(deps, { pk: `MACHINE#${machineId}`, sk: "PURGE" }, machineMarkTime);
+    if (!mark.found) {
+      done += 1;
+      continue;
+    }
+    const step = await purgeMachineStep(deps, machineId, deps.remainingMs);
+    if (step.error !== null) errors.add(step.error);
+    if (step.result === "done") {
+      done += 1;
+    } else {
+      left += 1;
+      if (isOverdue(nowMs, mark.since)) overdue += 1;
+    }
+  }
+  const report: PurgeReport = { pulled: pending.length, done, left, overdue };
+  deps.log.info("登録を解除したマシンの会話を消した", { ...report, unchecked, failures: sampleOf(errors) });
+  if (unchecked > 0) deps.log.warn("残り時間が足りず、24 時間を超えたかを確かめられなかったマシンがある", { unchecked });
+  if (overdue > 0) deps.log.error("登録を解除して 24 時間を超えても会話が残るマシンがある", { ...report, failures: sampleOf(errors) });
+  return report;
+}
+
+type UserStats = { retired: number; readonly errors: Set<string> };
+
+// 持ち主のパーティションの行を全部読む。読み終える前に残り時間が足りなくなれば null
+async function readOwnerRows(deps: ScheduledDeps, userId: string, remainingMs: () => number): Promise<StoredRow[] | null> {
+  const out: StoredRow[] = [];
+  let startKey: StoredRow | null = null;
+  do {
+    if (outOfTime(remainingMs)) return null;
+    const page = await deps.db.query(TABLE, { partition: { column: "pk", value: `USER#${userId}` } }, { limit: 100, startKey, consistent: true });
+    out.push(...page.items);
+    startKey = page.lastKey;
+  } while (startKey !== null);
+  return out;
+}
+
+// 登録を解除していないマシンを 1 台ずつ登録解除し、接続を切る。条件に外れたマシンがあるか、残り時間が足りず止めたら true（次の回に回す）
+async function retireMachines(
+  deps: ScheduledDeps,
+  machines: readonly MachineRow[],
+  rows: readonly StoredRow[],
+  stats: UserStats,
+  remainingMs: () => number,
+): Promise<boolean> {
+  let deferred = false;
+  for (const machine of machines) {
+    if (machine.state === "deleted") continue;
+    if (outOfTime(remainingMs)) return true;
+    const outcome = await writeAtomically(deps.db, deps.buildRetire(machine, "owner_deleted", deps.clock.epochMs()));
+    if (!outcome.ok) {
+      // 同じ回にそのマシンの要求が先に書いた。次の回が読み直して登録解除する
+      deferred = true;
+      continue;
+    }
+    stats.retired += 1;
+    const connection = rows.find((row) => row["sk"] === `CONNECTION#${machine.machine_id}`);
+    const read = connection === undefined ? null : readRow(connectionCodec, connection);
+    if (read?.ok !== true) continue;
+    try {
+      await deps.closeConnection(read.row.connection_id);
+    } catch (error) {
+      // 接続の行は消えて、マシンは登録解除の状態にある（以後の要求は 401）。切れなかった名前だけ数える
+      stats.errors.add(errorName(error));
+    }
+  }
+  return deferred;
+}
+
+async function purgeUserStep(deps: ScheduledDeps, userId: string, remainingMs: () => number, stats: UserStats): Promise<Step> {
+  return guarded(async () => {
+    const rows = await readOwnerRows(deps, userId, remainingMs);
+    if (rows === null) return "partial";
+    const reads = rows.filter((row) => typeof row["sk"] === "string" && row["sk"].startsWith("MACHINE#")).map((row) => readRow(machineCodec, row));
+    const machines = reads.flatMap((read) => (read.ok ? [read.row] : []));
+    // 形を読めないマシンの行は、登録解除できないので消さない
+    let pending = machines.length !== reads.length;
+    if (await retireMachines(deps, machines, rows, stats, remainingMs)) return "partial";
+    if (pending) return "partial";
+    // どのマシンにも削除待ちのフラグが残っていなければ、マシンの会話は消え終えている。残る間は purgeRetiredMachines が消すので次の回に回す
+    for (const machine of machines) {
+      if (outOfTime(remainingMs)) return "partial";
+      if ((await deps.db.get(TABLE, { pk: `MACHINE#${machine.machine_id}`, sk: "PURGE" }, true)) !== null) pending = true;
+    }
+    if (pending) return "partial";
+    const pk = `USER#${userId}`;
+    if ((await purgePartition(deps, pk, "PURGE_USER", remainingMs)) === "partial") return "partial";
+    // 最後に利用者の削除待ちの行を消す
+    await deleteRow(deps, { pk, sk: "PURGE_USER" });
+    return "done";
+  });
+}
+
+// 事後条件: "done" のとき、パーティション USER#<利用者> に行が無い
+export async function purgeUser(deps: ScheduledDeps, userId: `usr_${string}`, remainingMs: () => number): Promise<PurgeOutcome> {
+  const stats: UserStats = { retired: 0, errors: new Set() };
+  const step = await purgeUserStep(deps, userId, remainingMs, stats);
+  const failures = sampleOf(step.error === null ? stats.errors : new Set([...stats.errors, step.error]));
+  if (failures.length > 0) deps.log.warn("利用者の削除が途中で止まった", { failures });
+  return step.result;
+}
+
+export async function purgeDeletedUsers(deps: ScheduledDeps): Promise<UserPurgeReport> {
+  const pending = await listPending(deps, "PURGE_USER");
+  const nowMs = deps.clock.epochMs();
+  const stats: UserStats = { retired: 0, errors: new Set() };
+  let done = 0;
+  let left = 0;
+  let overdue = 0;
+  // 残り時間が足りず、24 時間を超えたかを確かめられなかった数
+  let unchecked = 0;
+  for (const [index, entry] of pending.entries()) {
+    // 残り時間が足りなければ、残りの対象を読まずに次の回へ回し、件数のログまで進む
+    if (outOfTime(deps.remainingMs)) {
+      const skipped = pending.slice(index);
+      left += skipped.length;
+      const check = await checkSkipped(deps, skipped, userMarkKey, userMarkTime, nowMs);
+      overdue += check.overdue;
+      unchecked = check.unchecked;
+      break;
+    }
+    const userId = idIn(entry, "user_id", "usr");
+    if (userId === null) {
+      left += 1;
+      continue;
+    }
+    const mark = await markTime(deps, { pk: `USER#${userId}`, sk: "PURGE_USER" }, userMarkTime);
+    if (!mark.found) {
+      done += 1;
+      continue;
+    }
+    const step = await purgeUserStep(deps, userId, deps.remainingMs, stats);
+    if (step.error !== null) stats.errors.add(step.error);
+    if (step.result === "done") {
+      done += 1;
+    } else {
+      left += 1;
+      if (isOverdue(nowMs, mark.since)) overdue += 1;
+    }
+  }
+  const report: UserPurgeReport = { pulled: pending.length, retired: stats.retired, done, left, overdue };
+  deps.log.info("消した利用者のマシンと行を消した", { ...report, unchecked, failures: sampleOf(stats.errors) });
+  if (unchecked > 0) deps.log.warn("残り時間が足りず、24 時間を超えたかを確かめられなかった利用者がいる", { unchecked });
+  if (overdue > 0) deps.log.error("依頼から 24 時間を超えても削除が終わらない利用者がいる", { ...report, failures: sampleOf(stats.errors) });
+  return report;
+}
+
+// 仕事の並び。利用者の分を先にするのは、同じ回のうちに登録解除したマシンの会話を消し始めるため。後の課題は 1 行を足す
+const JOBS: readonly { readonly name: string; readonly run: (deps: ScheduledDeps) => Promise<unknown> }[] = [
+  { name: "purge_deleted_users", run: purgeDeletedUsers },
+  { name: "purge_retired_machines", run: purgeRetiredMachines },
+];
+
+// 1 つの仕事の失敗でほかの仕事を止めず、関数は正常に終わる（次の回が続ける）
+export function createScheduledHandler(deps: Omit<ScheduledDeps, "remainingMs">): (event: unknown, context: Context) => Promise<void> {
+  return async (_event, context) => {
+    const work: ScheduledDeps = { ...deps, remainingMs: () => context.getRemainingTimeInMillis() };
+    for (const job of JOBS) {
+      try {
+        await job.run(work);
+      } catch (error) {
+        deps.log.error("定期ジョブの仕事が失敗した", { job: job.name, error: errorName(error) });
+      }
+    }
+  };
+}

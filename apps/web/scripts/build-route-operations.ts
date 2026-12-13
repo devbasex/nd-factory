@@ -14,7 +14,7 @@ const HEADING = "画面一覧";
 const ROUTE_COLUMN = "HTTP のルート";
 const OPERATION_COLUMN = "読む・書く API の操作";
 const OPERATION_NAME = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/;
-const ROUTE_IDS = Array.from({ length: 16 }, (_, i) => `R${i + 1}`);
+const ROUTE_IDS = Array.from({ length: 17 }, (_, i) => `R${i + 1}`);
 
 type Node = { type: string; value?: string; depth?: number; children?: Node[] };
 
@@ -47,7 +47,7 @@ export function parseScreensTable(markdown: string): Map<string, string[]> {
   }
   const missing = ROUTE_IDS.filter((id) => !map.has(id));
   if (missing.length > 0 || map.size !== ROUTE_IDS.length) {
-    throw new Error(`表のルートが R1〜R16 とそろわない: ${missing.join(", ")}`);
+    throw new Error(`表のルートが R1〜R17 とそろわない: ${missing.join(", ")}`);
   }
   return map;
 }

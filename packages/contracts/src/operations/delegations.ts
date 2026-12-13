@@ -18,20 +18,26 @@ const delegationRow = z.strictObject({
   delegation_id: idOf("dlg"),
   client_name: z.string().min(1).max(64),
   kind,
-  project_ids: z.array(idOf("prj")).min(1).max(100),
+  project_ids: z.array(idOf("prj")).max(100),
+  // 範囲に「自分の手元のマシン」を選んだ印。立つ委任だけ project_ids が空でよい
+  scope_local_machines: z.boolean().optional(),
   expires_at: at,
   last_used_at: at.nullable(),
   state: z.enum(["active", "revoked", "expired"]),
 });
 type DelegationRow = z.infer<typeof delegationRow>;
 
-// 発行の入力欄。期限は 1 時間〜30 日の範囲から画面が選ばせる
-const CREATE_FIELDS = z.strictObject({
+// 発行の入力欄。期限は 1 時間〜30 日の範囲から画面が選ばせる。範囲に「自分の手元のマシン」を選んだ委任（scope_local_machines が true）だけ、
+// project_ids を空にできる。refinement は JSON Schema に出ないので、判別つきの union の 2 つの枝で書く
+const CREATE_COMMON = {
   client_name: z.string().min(1).max(64),
   kind,
-  project_ids: z.array(idOf("prj")).min(1).max(100),
   expires_at: at,
-});
+};
+const CREATE_FIELDS = z.discriminatedUnion("scope_local_machines", [
+  z.strictObject({ ...CREATE_COMMON, scope_local_machines: z.literal(true), project_ids: z.array(idOf("prj")).max(100) }),
+  z.strictObject({ ...CREATE_COMMON, scope_local_machines: z.literal(false), project_ids: z.array(idOf("prj")).min(1).max(100) }),
+]);
 // 取り消しの入力欄。理由は任意（docs/design/api.md の「承認する以外の答えの理由」）
 const REVOKE_FIELDS = z.strictObject({ reason: z.string().min(1).max(2000).optional() });
 

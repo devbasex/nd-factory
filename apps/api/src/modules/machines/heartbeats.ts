@@ -1,0 +1,128 @@
+import { heartbeatRequest, type HeartbeatPlace } from "@nd-factory/contracts/machine-endpoint";
+import { readRow } from "@nd-factory/contracts/row-codec";
+import { PLACES_MAX, type PlaceEntry } from "@nd-factory/contracts/rows/local";
+import { userCodec } from "@nd-factory/contracts/rows/users";
+import type { TransactItem } from "@nd-factory/core/conditional-write";
+import type { Logger } from "@nd-factory/core/log";
+import { newTokenSecret } from "@nd-factory/core/ids";
+import type { LocalMachineRoutes } from "../local/index.ts";
+import type { MachineAuthOk, MachineEndpointDeps } from "./machine-auth.ts";
+import type { RatePatch } from "./limits.ts";
+import { commitMachineRequest, sha256Hex } from "./rows.ts";
+
+// ハートビート（エンドポイント machine の machine.heartbeats.create）。照合の書き込みに、状態・版・最後のハートビートの時刻・キーの保存先・収集コンテナの状態・
+// 一時停止・置き場の一覧・token の差し替えを重ね、手元の会話の行とセッションの状態の行の書き込みを同じトランザクションで書く
+
+// removed の置き場を残す長さ（一覧の長さの上限は行の形の PLACES_MAX）
+const REMOVED_KEEP_MS = 30 * 86_400_000;
+
+// 報告された置き場を前の値に重ねる。報告に有れば状態・名前・最後に見た時刻を書き、報告に無い前の置き場は removed にする（removed_at を残す）。
+// removed から 30 日を過ぎた置き場と、33 個目からの古い removed を落とす。reported が無い（一時停止の間・収集コンテナを使えなかった回）ときは前の値をそのまま返す。ホストは持たない
+export function mergePlaces(prev: readonly PlaceEntry[], reported: readonly HeartbeatPlace[] | undefined, nowMs: number): readonly PlaceEntry[] {
+  if (reported === undefined) return prev;
+  const nowIso = new Date(nowMs).toISOString();
+  const reportedIds = new Set(reported.map((place) => place.container_id));
+  const fromReport = reported.map((place): PlaceEntry => {
+    const before = prev.find((entry) => entry.container_id === place.container_id);
+    const base = { container_id: place.container_id, container_name: place.container_name, state: place.state, last_seen_at: place.last_seen_at };
+    return place.state === "removed" ? { ...base, removed_at: before?.removed_at ?? nowIso } : base;
+  });
+  const vanished = prev.filter((entry) => !reportedIds.has(entry.container_id)).map((entry): PlaceEntry => ({ ...entry, state: "removed", removed_at: entry.removed_at ?? nowIso }));
+  const kept = [...fromReport, ...vanished].filter((entry) => entry.removed_at === undefined || nowMs - Date.parse(entry.removed_at) <= REMOVED_KEEP_MS);
+  // 上限を超えるときは、removed の古いものから落とす
+  const overflow = kept.length - PLACES_MAX;
+  if (overflow <= 0) return kept;
+  const dropped = new Set(
+    kept
+      .filter((entry) => entry.removed_at !== undefined)
+      .sort((a, b) => Date.parse(a.removed_at ?? "") - Date.parse(b.removed_at ?? ""))
+      .slice(0, overflow)
+      .map((entry) => entry.container_id),
+  );
+  return kept.filter((entry) => !dropped.has(entry.container_id)).slice(0, PLACES_MAX);
+}
+
+export type HeartbeatResult =
+  | { readonly kind: "ok"; readonly body: Record<string, unknown> }
+  // 本文の形が違う（一時停止の間に sessions を持つなど）
+  | { readonly kind: "invalid" }
+  // 書き込みの条件に外れた。呼び手が行を読み直して 401 か 409 にする
+  | { readonly kind: "conflict" };
+
+export type HeartbeatContext = {
+  readonly runtimeVersion: string;
+  // 要求の数の窓の列
+  readonly rate: RatePatch;
+  // 要求 1 回の操作の記録の行（同じトランザクションで書く）
+  readonly audit: TransactItem;
+  readonly log: Logger;
+};
+
+// 持ち主の呼び名。読めなければ無し（最初の応答の owner_name は省く）
+async function ownerNameOf(deps: MachineEndpointDeps, auth: MachineAuthOk): Promise<string | null> {
+  try {
+    const raw = await deps.db.get("users", { pk: `USER#${auth.userId}`, sk: "USER" }, false);
+    if (raw === null) return null;
+    const read = readRow(userCodec, raw);
+    return read.ok && read.row.display_name.length > 0 ? read.row.display_name : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, context: HeartbeatContext): Promise<HeartbeatResult> {
+  const parsed = heartbeatRequest.safeParse(body);
+  if (!parsed.success) return { kind: "invalid" };
+  const request = parsed.data;
+  const { row } = auth;
+  const nowMs = deps.clock.epochMs();
+  const first = row.state === "pending";
+  const secret = newTokenSecret();
+  const token = `ndfm_${auth.userId}.${auth.machineId}.${secret}`;
+
+  const set: Record<string, unknown> = {
+    ...context.rate,
+    state: "online",
+    last_heartbeat_at: new Date(nowMs).toISOString(),
+    key_storage: request.key_storage,
+    collector_state: request.collector,
+    paused: request.paused,
+    runtime_version: context.runtimeVersion,
+    clock_skew_seconds: Math.round(auth.accept.iat - nowMs / 1000),
+  };
+  const also: TransactItem[] = [];
+  if (!request.paused) {
+    if (request.places !== undefined) set["places"] = mergePlaces(row.places ?? [], request.places, nowMs);
+    also.push(...(await local.buildSessionWrites(deps.db, auth.machineId, request.sessions, nowMs)));
+    const statuses = request.statuses ?? [];
+    if (statuses.length > 0) {
+      const built = local.buildStatusWrites(auth.machineId, statuses, new Map(Object.entries(row.status_keys ?? {})), nowMs);
+      also.push(...built.writes);
+      set["status_keys"] = Object.fromEntries(built.statusKeys);
+    }
+  }
+  also.push(context.audit);
+
+  const outcome = await commitMachineRequest(
+    deps.db,
+    row,
+    auth.accept,
+    { nowMs, expectState: first ? "pending" : "online", set, rotation: "replace", newSha256: sha256Hex(secret), advanceNonce: true },
+    also,
+    context.log,
+  );
+  if (outcome === "conflict") return { kind: "conflict" };
+  if (outcome === "invalid") return { kind: "invalid" };
+
+  const ownerName = first ? await ownerNameOf(deps, auth) : null;
+  const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
+  return {
+    kind: "ok",
+    body: {
+      request_interval_seconds: interval,
+      token,
+      ...(deps.socketUrl === null ? {} : { socket_url: deps.socketUrl }),
+      ...(first && ownerName !== null ? { owner_name: ownerName } : {}),
+    },
+  };
+}
