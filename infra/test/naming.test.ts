@@ -75,6 +75,7 @@ describe("反映に使う資源の名前", () => {
     expect(appBootstrapNames(BASE_SETTINGS)).toEqual({
       stack: "acme-test-bootstrap",
       executionPolicy: "acme-test-app-cfn-exec",
+      localExecutionPolicy: "acme-test-app-cfn-exec-local",
       boundaryPolicy: "acme-test-app-boundary",
     });
     expect(cdkRoleArn({ partition: "aws", account: "123456789012", region: "us-west-2" }, "nd09bda190", "deploy")).toBe(

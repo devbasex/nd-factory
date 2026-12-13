@@ -169,7 +169,7 @@ async function run(args: CheckArgs | TemplateArgs, deps: BootstrapDeps): Promise
       `--template '${out}'`,
       `--qualifier ${qualifier}`,
       `--toolkit-stack-name ${names.stack}`,
-      `--cloudformation-execution-policies arn:${partition}:iam::${account}:policy/${names.executionPolicy}`,
+      `--cloudformation-execution-policies ${[names.executionPolicy, names.localExecutionPolicy].map((name) => `arn:${partition}:iam::${account}:policy/${name}`).join(",")}`,
       ...Object.entries(tags).map(([key, value]) => `--tags ${key}=${value}`),
     ].join(" \\\n  "),
   );

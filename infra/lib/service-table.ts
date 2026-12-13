@@ -1,6 +1,7 @@
 import { TABLE_PURPOSES, TABLES, type TablePurpose, type TableSpec } from "@nd-factory/contracts/tables";
 import { RemovalPolicy } from "aws-cdk-lib";
-import { AttributeType, Billing, ProjectionType, TableV2 } from "aws-cdk-lib/aws-dynamodb";
+import { AttributeType, Billing, ProjectionType, TableEncryptionV2, TableV2 } from "aws-cdk-lib/aws-dynamodb";
+import type { IKey } from "aws-cdk-lib/aws-kms";
 import { Construct } from "constructs";
 import { resourceName } from "./naming.ts";
 
@@ -11,6 +12,8 @@ export type ServiceTableProps = {
   readonly purpose: TablePurpose;
   // 表の名前を <prefix>-<environment>-<名前の末尾> で作る
   readonly names: { readonly prefix: string; readonly environment: string };
+  // 渡すと、表をこのカスタマーマネージドキーで暗号化する。渡さなければ AWS 所有のキーのまま
+  readonly encryptionKey?: IKey;
 };
 
 // 表の名前を関数へ渡す環境変数の名前。API の起点（apps/api/src/entries/api-fn.ts の tableNamesOf）が読む <用途の大文字>_TABLE と同じ
@@ -39,6 +42,7 @@ export class ServiceTable extends Construct {
       // 要求の数の課金にし、時間で費用を掛けない
       billing: Billing.onDemand(),
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
+      ...(props.encryptionKey === undefined ? {} : { encryption: TableEncryptionV2.customerManagedKey(props.encryptionKey) }),
       // スタックを消しても、資源の置き換えでも表を消さない
       removalPolicy: RemovalPolicy.RETAIN,
       ...(spec.ttlAttribute === null ? {} : { timeToLiveAttribute: spec.ttlAttribute }),

@@ -48,3 +48,5 @@ export function machineTargetOf(op: OperationDef): Target | null {
 }
 
 export { createMachineHandler } from "./endpoint.ts";
+// 定期ジョブ（entries/local-purge-fn.ts）が、消した利用者のマシンを登録解除にする書き込みとして渡す
+export { buildRetire } from "./rows.ts";

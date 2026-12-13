@@ -1,0 +1,54 @@
+import { Template } from "aws-cdk-lib/assertions";
+import { describe, expect, it } from "vitest";
+import { AppStack } from "../lib/app-stack.ts";
+import { BASE_SETTINGS, TEST_ENV, newApp, resources, tempNdRuntimeBundle, tempWebDist } from "./support.ts";
+
+// 手元のマシンと手元の会話の定期ジョブ（#399 の Task 15）。10 分ごとのスケジュールが定期ジョブの関数を呼ぶ
+
+const FUNCTION_NAME = "acme-test-local-purge";
+
+function build(): Template {
+  const stack = new AppStack(newApp(), "acme-test-app", {
+    env: TEST_ENV,
+    settings: BASE_SETTINGS,
+    webDistPath: tempWebDist(),
+    ndRuntimeBundlePath: tempNdRuntimeBundle(),
+  });
+  return Template.fromStack(stack);
+}
+
+function purgeFunction(template: Template): { id: string; props: Record<string, unknown> } {
+  const found = Object.entries(resources(template)).filter(([, r]) => r.Type === "AWS::Lambda::Function" && r.Properties?.["FunctionName"] === FUNCTION_NAME);
+  expect(found).toHaveLength(1);
+  return { id: found[0]![0], props: found[0]![1].Properties ?? {} };
+}
+
+describe("addLocalPurgeSchedule", () => {
+  const template = build();
+
+  it("rate 10 分のスケジュールが、定期ジョブの関数を指す", () => {
+    const schedules = Object.values(resources(template)).filter((r) => r.Type === "AWS::Scheduler::Schedule");
+    expect(schedules).toHaveLength(1);
+    const schedule = schedules[0]!.Properties ?? {};
+    expect(schedule["Name"]).toBe("acme-test-local-purge");
+    expect(schedule["ScheduleExpression"]).toBe("rate(10 minutes)");
+    expect(schedule["State"]).toBe("ENABLED");
+    const target = schedule["Target"] as { Arn: { "Fn::GetAtt": [string, string] } };
+    expect(target.Arn["Fn::GetAtt"][0]).toBe(purgeFunction(template).id);
+  });
+
+  it("関数は接続を管理する権限と MACHINE_SOCKET_ENDPOINT を持ち、表 local の名前を受ける", () => {
+    const fn = purgeFunction(template);
+    const variables = (fn.props["Environment"] as { Variables: Record<string, unknown> }).Variables;
+    expect(variables["MACHINE_SOCKET_ENDPOINT"]).toBeDefined();
+    expect(variables["LOCAL_TABLE"]).toBe("acme-test-db-local");
+    const role = (fn.props["Role"] as { "Fn::GetAtt": [string, string] })["Fn::GetAtt"][0];
+    const actions = Object.values(resources(template))
+      .filter((r) => r.Type === "AWS::IAM::Policy" && ((r.Properties?.["Roles"] ?? []) as { Ref?: string }[]).some((x) => x.Ref === role))
+      .flatMap((r) => (r.Properties?.["PolicyDocument"] as { Statement: { Action: string | string[] }[] }).Statement.flatMap((s) => [s.Action].flat()));
+    expect(actions).toContain("execute-api:ManageConnections");
+    expect(actions).toContain("dynamodb:Query");
+    expect(actions).toContain("dynamodb:UpdateItem");
+    expect(actions).toContain("dynamodb:DeleteItem");
+  });
+});

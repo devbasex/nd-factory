@@ -1,6 +1,6 @@
 import type { Settings } from "@nd-factory/contracts/settings";
 import { ACCESS_TOKEN_LIFETIME_MS, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
-import { App, CfnElement, Resource } from "aws-cdk-lib";
+import { CfnElement, Resource } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
 import { AppStack } from "../lib/app-stack.ts";
@@ -11,6 +11,8 @@ import {
   hourlyCostResources,
   nameViolations,
   stackRuleViolations,
+  newApp,
+  tempNdRuntimeBundle,
   tempWebDist,
   untaggedResources,
   withClientId,
@@ -30,7 +32,7 @@ type CfnResource = {
 type Built = { stack: AppStack; resources: Record<string, CfnResource> };
 
 function build(s: Settings): Built {
-  const stack = new AppStack(new App(), "acme-test-app", { env: TEST_ENV, settings: s, webDistPath: tempWebDist() });
+  const stack = new AppStack(newApp(), "acme-test-app", { env: TEST_ENV, settings: s, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle() });
   return { stack, resources: Template.fromStack(stack).toJSON().Resources as Record<string, CfnResource> };
 }
 
@@ -186,7 +188,8 @@ describe.each([
 
   it("GitHub の秘密の値の入れ物・署名の KMS の鍵・仲介の関数・仲介の経路を持たない", () => {
     expect(ofType("AWS::SecretsManager::Secret").map((r) => r.Properties?.Name)).not.toContain("acme/test/github-oauth");
-    expect(ofType("AWS::KMS::Key")).toEqual([]);
+    // 表 local を暗号化するキー（ENCRYPT_DECRYPT）は数えない
+    expect(ofType("AWS::KMS::Key").filter((r) => r.Properties?.KeyUsage === "SIGN_VERIFY")).toEqual([]);
     expect(ofType("AWS::Lambda::Function").map((r) => r.Properties?.FunctionName)).not.toContain("acme-test-github-idp");
     expect(ofType("AWS::ApiGatewayV2::Route").filter((r) => String(r.Properties?.RouteKey).includes("/idp/github/"))).toEqual([]);
   });
@@ -276,6 +279,11 @@ function ofType(b: Built, type: string): [string, CfnResource][] {
   return Object.entries(b.resources).filter(([, r]) => r.Type === type);
 }
 
+// 署名の鍵だけ。表 local を暗号化するキー（ENCRYPT_DECRYPT）は数えない
+function signingKeys(b: Built): [string, CfnResource][] {
+  return ofType(b, "AWS::KMS::Key").filter(([, r]) => r.Properties?.KeyUsage === "SIGN_VERIFY");
+}
+
 function one(b: Built, type: string, name: (props: Record<string, unknown>) => boolean): [string, CfnResource] {
   const found = ofType(b, type).filter(([, r]) => name(r.Properties ?? {}));
   expect(found, type).toHaveLength(1);
@@ -315,7 +323,7 @@ describe("AppStack の GitHub の IdP と仲介（client_id あり）", () => {
   });
 
   it("枠の数だけ RSA 2048 の署名の KMS の鍵があり、スタックと一緒に消える", () => {
-    expect(ofType(b, "AWS::KMS::Key")).toHaveLength(1);
+    expect(signingKeys(b)).toHaveLength(1);
     const [, key] = signingKey(b, "a");
     expect(key.Properties).toMatchObject({ KeySpec: "RSA_2048", KeyUsage: "SIGN_VERIFY" });
     expect(key.DeletionPolicy).toBe("Delete");
@@ -367,7 +375,8 @@ describe("AppStack の GitHub の IdP と仲介（client_id あり）", () => {
   });
 
   it("5 つの経路のそれぞれに毎秒 5・バースト 10 のスロットルが付き、ステージは経路の後に更新する", () => {
-    const [, stage] = one(b, "AWS::ApiGatewayV2::Stage", () => true);
+    // HTTP API のステージ。WebSocket API のステージ（手元のマシン）は別にある
+    const [, stage] = one(b, "AWS::ApiGatewayV2::Stage", (p) => p.StageName === "$default");
     expect(stage.Properties?.RouteSettings).toEqual(
       Object.fromEntries(GITHUB_ROUTES.map((key) => [key, { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 }])),
     );
@@ -432,7 +441,7 @@ describe("AppStack の GitHub の署名の鍵が 2 つの枠", () => {
   });
 
   it("鍵は枠ごとに 1 本で、kms:Sign は active の枠だけ、kms:GetPublicKey はすべての枠に付く", () => {
-    expect(ofType(b, "AWS::KMS::Key")).toHaveLength(2);
+    expect(signingKeys(b)).toHaveLength(2);
     const [a] = signingKey(b, "a");
     const [bb] = signingKey(b, "b");
     expect(resourcesOfAction(b, "kms:Sign")).toContain(bb);
@@ -459,7 +468,7 @@ describe("AppStack の login.github があり client_id が無い設定", () => 
 
   it("秘密の値の入れ物だけを作り、鍵・仲介の関数・経路・IdP を作らない", () => {
     githubSecret(b);
-    expect(ofType(b, "AWS::KMS::Key")).toEqual([]);
+    expect(signingKeys(b)).toEqual([]);
     expect(ofType(b, "AWS::Lambda::Function").map(([, r]) => r.Properties?.FunctionName)).not.toContain("acme-test-github-idp");
     expect(githubRoutes(b)).toEqual([]);
     expect(ofType(b, "AWS::Cognito::UserPoolIdentityProvider")).toEqual([]);

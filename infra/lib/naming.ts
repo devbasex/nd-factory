@@ -75,6 +75,15 @@ export function appResourceNames(s: Naming) {
     googleSecret: secretName(s, "google-oauth"),
     githubSecret: secretName(s, "github-oauth"),
     githubIdpFunction: resourceName(s, "github-idp"),
+    // 手元のマシンと手元の会話（#399）。エンドポイント machine の関数・WebSocket の API と関数・定期ジョブの関数とスケジュール
+    machineApiFunction: resourceName(s, "machine-api"),
+    machineSocketApi: resourceName(s, "machine-socket"),
+    machineSocketFunction: resourceName(s, "machine-socket"),
+    // WebSocket API のステージ。URL の末尾になる。API の ID は CloudFormation が付けて名前で限れないので、アプリ専用の bootstrap の
+    // 権限の境界は、このステージの名前で接続の管理の ARN を限る。設置ごとに名前を分け、別の設置の接続を境界の外に置く
+    machineSocketStage: resourceName(s, "ws"),
+    localPurgeFunction: resourceName(s, "local-purge"),
+    localPurgeSchedule: resourceName(s, "local-purge"),
     vpc: resourceName(s, "vpc"),
     taskSecurityGroup: resourceName(s, "task-sg"),
     dbSecurityGroup: resourceName(s, "db-sg"),
@@ -115,6 +124,8 @@ export function appBootstrapNames(s: Naming) {
   return {
     stack: resourceName(s, "bootstrap"),
     executionPolicy: resourceName(s, "app-cfn-exec"),
+    // 2 つ目の実行の管理ポリシー（手元のオーガナイザーの資源）。1 つでは管理ポリシーの上限に収まらない
+    localExecutionPolicy: resourceName(s, "app-cfn-exec-local"),
     boundaryPolicy: resourceName(s, "app-boundary"),
   };
 }
@@ -126,6 +137,7 @@ export function appBootstrapArns(t: { partition: string; account: string; region
   return {
     assetsBucket: `arn:${t.partition}:s3:::cdk-${appQualifier(s)}-assets-${t.account}-${t.region}`,
     executionPolicy: policy(names.executionPolicy),
+    localExecutionPolicy: policy(names.localExecutionPolicy),
     boundaryPolicy: policy(names.boundaryPolicy),
   };
 }
@@ -142,6 +154,13 @@ export function cdkRoleArn(
   kind: string,
 ): string {
   return `arn:${t.partition}:iam::${t.account}:role/cdk-${qualifier}-${kind}-role-${t.account}-${t.region}`;
+}
+
+// nd ランタイムの配布物の置き場の名前（画面の配信のバケットの下）。名前に SHA-256 の先頭 12 字を入れ、版ごとに URL を分ける。
+// 事前条件: sha256Hex は 12 字以上の 16 進
+export function ndRuntimeDownloadName(sha256Hex: string): string {
+  if (!/^[0-9a-f]{12,}$/.test(sha256Hex)) throw new Error("SHA-256 は 16 進の文字列にする");
+  return `downloads/nd-runtime-${sha256Hex.slice(0, 12)}.mjs`;
 }
 
 // 利用者プールのドメインの URL。画面の設定の値の authority と、Google に登録する戻り先の元になる
