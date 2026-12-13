@@ -1,6 +1,6 @@
 import { MAX_ITEMS, type OperationDef } from "./operation.ts";
 
-// 要求の本文（アイテムの配列）の検査と、キーの順によらない JSON（docs/design/api.md の「呼び出しの規約」）。
+// 要求の本文（アイテムの配列）の検査と、キーの順によらない JSON（docs/nd-factory/detail/contracts.md の「呼び出しの規約」）。
 // サーバーの振り分け（packages/core の dispatch）とダミーの送り手（client.ts）が同じ規則で照らすため、ここだけに置く。
 // 画面からも読むため、zod と操作の定義のほかを import しない
 
@@ -58,7 +58,7 @@ export async function itemFingerprintOf(item: unknown): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-// 同じ対象かを比べる値。操作の定義の同じ対象の決まり（sameTarget）に従う（docs/specifications/contracts-and-core.md の「比べる値」）:
+// 同じ対象かを比べる値。操作の定義の同じ対象の決まり（sameTarget）に従う（docs/nd-factory/detail/contracts.md の「同じ対象の重なり」）:
 // - アイテムがオブジェクトでないか操作が無い: アイテムそのもの
 // - "item": 冪等の鍵を持つ操作ではアイテムから idempotency_key を除いたもの、持たない操作ではアイテムそのもの
 //   （冪等の鍵は送り直しを見分ける値で対象を指さない）

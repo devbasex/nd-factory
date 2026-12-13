@@ -10,7 +10,7 @@ import type { TeamModuleDeps } from "./index.ts";
 
 // チームの 4 操作: teams.list・teams.get・teams.create・teams.update
 
-// 新しいチームの初期値。料金プランは上限なしの 1 行、置き場と推論の手段は data.md の既定（ホステッドとサービスの鍵）
+// 新しいチームの初期値。料金プランは上限なしの 1 行、置き場と推論の手段は既定（ホステッドとサービスの鍵）
 const NEW_TEAM_DEFAULTS = { plan: "unlimited", currency: "JPY", default_place: "hosted", default_inference: "managed" } as const;
 
 const teamKeyOf = (teamId: string) => ({ pk: `TEAM#${teamId}`, sk: "TEAM" });

@@ -5,7 +5,7 @@ import { githubRepo, utcDateTime } from "../values.ts";
 import { expireAt, identifier, overwriteRow, type RowKey, seqKey, versionlessRow } from "./common.ts";
 
 // db-projects の行（プロジェクト・割り当て・リポジトリ・渡した GitHub の token の記録）。
-// プロジェクトと割り当ては全体の設計（docs/design/data.md の「テーブル定義」）の列のまま
+// プロジェクトと割り当ては全体の設計の列のまま
 
 // 割り当ての行の ID。ID の頭の集まりに割り当ての頭が無いため、形を縛らない
 const assignId = z.string().min(1);
@@ -28,7 +28,7 @@ export const projectRow = overwriteRow(1, {
   progress_db_rotation_pending: z.boolean(),
   progress_db_rotation_attempts: z.int().min(0),
   progress_db_secret: z.string().min(1).optional(),
-  // 今の用意が DB の役割へ書くパスワードのシークレットのバージョンの ID（docs/design/data.md）。DB セットアップ関数は非同期で呼ぶため、
+  // 今の用意が DB の役割へ書くパスワードのシークレットのバージョンの ID（docs/nd-factory/detail/database.md の「パスワードのバージョン」）。DB セットアップ関数は非同期で呼ぶため、
   // 呼び出しの印（旧い progress_db_prep_task）を持たない（#13 に合わせて外した）
   progress_db_secret_version: z.string().min(1).optional(),
   gh_token_max_expiry: utcDateTime.optional(),

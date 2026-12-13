@@ -4,7 +4,7 @@ import { idOf } from "../ids.ts";
 import { utcDateTime } from "../values.ts";
 import { auditRecordRow, expireAt, identifier, reasonCode, type RowKey } from "./common.ts";
 
-// db-audit の行（操作の記録）。追記だけ（I9）。列は全体の設計（docs/design/data.md の「テーブル定義」）のとおりで、
+// db-audit の行（操作の記録）。追記だけ（I9）。列は全体の設計のとおりで、
 // 鍵を列から組むための audit_id・project_id・item_index と、要求の ID（request_id）は横断の部品の audit の書き手の列に合わせた
 
 // 主体。人・委任・ランナー・手元のマシン・GitHub・見回り・DB セットアップ関数で項目が違うため、知らない項目を落とさない。

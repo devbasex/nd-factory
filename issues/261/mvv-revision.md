@@ -79,7 +79,7 @@
 
 この節は、[全体の決定の記録](../../docs/nd-factory/design.md#決定の保存先)にまだ書いていない決定 189・190 の元の文である。下の決定 10 が決定 189、決定 11 が決定 190 になる。持ち主が R3 と MVV の改訂の案を決めた後に、[保留分を追う課題（#300）](https://github.com/devbasex/nd-factory/issues/300) で `decisions.md` へ写し、この節を消す。本文の「設計承認ゲートで決める」は、この保留の後は「#300 で持ち主が決める」と読み替える。
 
-[全体の設計書の見直し](https://github.com/devbasex/nd-factory/issues/261)で [data.md](../../docs/design/data.md) に足した「委任の行の祖先」の節は、決定 10 に基づく。足した内容は、委任の行の列 `ancestor_delegation_ids`、認証が祖先の行を読む追加の読み取り、書き込みのトランザクションに入れる `ConditionCheck` である。親の委任を取り消したら、そこから作った委任も次のリクエストから使えなくするために足した。
+[全体の設計書の見直し](https://github.com/devbasex/nd-factory/issues/261)で [detail/database.md](../../docs/nd-factory/detail/database.md) に足した「委任の行の祖先」の節は、決定 10 に基づく。足した内容は、委任の行の列 `ancestor_delegation_ids`、認証が祖先の行を読む追加の読み取り、書き込みのトランザクションに入れる `ConditionCheck` である。親の委任を取り消したら、そこから作った委任も次のリクエストから使えなくするために足した。
 
 ### 写し方
 

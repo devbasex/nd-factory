@@ -3,7 +3,7 @@ import { errorResponse, jsonResponse, unavailableResponse } from "./http.ts";
 import type { EndpointDeps } from "./ports.ts";
 
 // userInfo の端点。利用者プールが GitHub の access token で呼ぶ。
-// 主体は GitHub の数値の利用者 ID にし、変えられる login は使わない（docs/design/data.md の「GitHub の主体と属性の対応」）
+// 主体は GitHub の数値の利用者 ID にし、変えられる login は使わない（docs/nd-factory/detail/signin.md の「GitHub の仲介の端点」）
 
 // RFC 6750 の b64token の字だけを通す（空白や改行を持つ値を GitHub への要求の頭書きに載せない）
 const BEARER = /^Bearer +([A-Za-z0-9._~+/-]+=*)$/i;

@@ -10,7 +10,7 @@ import type { ItemResult } from "../idempotency.ts";
 import type { Id } from "../ids.ts";
 import type { Logger } from "../log.ts";
 
-// 操作の振り分けの型（docs/design/detail.md の「内部のデータと定数」、docs/specifications/contracts-and-core.md の項目の並び）。
+// 操作の振り分けの型（docs/nd-factory/detail/api.md の「流れ」）。
 // MCP の型（McpCall ほか）は #11 が mcp.ts に置く（決定 7）
 
 export type { ItemResult };
@@ -56,7 +56,7 @@ export type RequesterVerdict =
   | { readonly kind: "write_failed"; readonly failed: readonly number[] };
 
 // 要求の中で同期に外へ働きかける操作（logins.delete の Cognito の呼び出し・notification_targets.test の送信）が、働きかける直前に呼ぶ要求元の照合
-// （docs/design/data.md の「人の書き込みの要求元の照らし」の「要求の中で同期に外へ働きかける操作」）。
+// （docs/nd-factory/detail/api.md の「認証と主体」）。
 // 引数なし: 要求元の件（人は 2 件、まだ結んでいない人の sessions.create は取り消しの行の 1 件）だけのトランザクションを打ち、条件を満たさなければ false を返す。照合の要らない主体と操作では打たずに true。
 // 件を渡す: 渡した件を要求元の件と同じトランザクションで打つ。logins.delete は、最後のログインを残す条件と解除の対象を押さえる
 // 解除の予約の件を渡し、committed を受けた実行だけが Cognito を呼ぶ。予約はこの照合と同じトランザクションで確定するため、2 つは食い違わない。
@@ -80,7 +80,7 @@ export type HandlerContext = {
   // 外へ働きかける直前の要求元の照合（CheckRequester）
   readonly checkRequester: CheckRequester;
   // 実行の ID（UUID）。dispatch がアイテムごとに 1 つ作る。同じアイテムの確定の組み直しの呼び直しでは同じ値、
-  // 同じ冪等キーの送り直しと次のアイテムでは別の値になる（docs/specifications/login-unlink-and-session-guards.md の「実行の ID と、結果を確定しない戻り値」）
+  // 同じ冪等キーの送り直しと次のアイテムでは別の値になる（docs/nd-factory/detail/signin.md の「ログインを外す」）
   readonly attemptId: string;
   // 1 つの要求の中の要素どうしで共有する値。dispatch が要求ごとに 1 つ作り、要素と呼び直しをまたいで同じものを渡す。
   // 鍵はモジュールが自分の symbol で持つ（応答の全体で共有する上限の残りなど）。要求をまたいでは残らない

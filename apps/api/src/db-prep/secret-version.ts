@@ -7,7 +7,7 @@ import {
 } from "@aws-sdk/client-secrets-manager";
 import { defaultNow, defaultSleep } from "./clock.ts";
 
-// ランナーへ渡す URL を読む版に付くラベル。関数は SQL を終えた版へだけ移す（docs/design/data.md のパスワードの版の 4）
+// ランナーへ渡す URL を読む版に付くラベル。関数は SQL を終えた版へだけ移す（docs/nd-factory/detail/database.md の「パスワードのバージョン」の 4）
 const CURRENT_STAGE = "AWSCURRENT";
 
 // プロジェクトの秘密の器の、行に結んだ版の URL からパスワードを読む。ラベル（AWSPENDING・AWSCURRENT）では読まない。

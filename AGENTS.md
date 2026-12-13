@@ -7,7 +7,7 @@
 | 置き場 | 中身 |
 | --- | --- |
 | `packages/contracts/` | 形の正本。設定のファイル・API の経路・画面の設定の値・設置のコマンドの終了コードの形を zod で持ち、JSON Schema と見本と文書の表を作る |
-| `packages/core/` | 横断の部品（時計・ID・伏せ字・ログなど）。`packages/contracts/` だけに依存し、`apps/*` が使う。画面が使うモジュールは `node:` の組み込みを読まない。中身は [詳細設計](docs/design/detail.md) |
+| `packages/core/` | 横断の部品（時計・ID・伏せ字・ログなど）。`packages/contracts/` だけに依存し、`apps/*` が使う。画面が使うモジュールは `node:` の組み込みを読まない。中身は [詳細設計](docs/nd-factory/detail/core.md) |
 | `apps/api/` | API の経路（Lambda） |
 | `apps/web/` | 画面（React と TypeScript、Vite で束ねる）と e2e |
 | `infra/` | AWS CDK のスタック（アプリのスタック・反映のパイプライン）と設置のコマンド |
@@ -17,7 +17,6 @@
 | `docs/development-plan.md` | 全体の開発計画（提供の段階ごとの課題の順と依存。並列開発計画はこの文書から作り、直すときはこの文書を先に直す） |
 | `docs/design/` | nd-factory の承認済みの、主題ごとの設計。入口は [設計書の主題ごとの設計](docs/nd-factory/design.md#主題ごとの設計)。子の課題はここを引いて詳細設計を書く |
 | `docs/design-process/` | 設計を作った経緯・作り方（設計そのものは持たない） |
-| `docs/specifications/` | 実装した機能の確定仕様（今のコードと一致する仕様。課題の設計と実装計画を、実装の後にここへ書き直す） |
 | `ndf-pin.json` | NDF の固定の値（キー `ndf_ref`）。このキーはこのファイルの 1 か所だけに置く |
 
 ## 開発の指針

@@ -13,7 +13,7 @@ import {
   type SuccessEnvelope,
 } from "../operation.ts";
 
-// 操作の表の行の印の組。印は docs/design/api.md の操作の一覧から写す。
+// 操作の表の行の印の組。印は packages/contracts/test/fixtures/operations-table.md の期待の表と照らす。
 // 形を渡さない行は、要素と結果の形を形の未定にする（設計の決定 1）
 
 export type PendingOperation<N extends string> = OperationDef<N, PendingShape, PendingShape>;
@@ -37,7 +37,7 @@ export type ExtraMarks = Pick<Marks, "ownerOnly" | "idempotencyKey" | "allOrNoth
 export const IDEMPOTENT = { idempotencyKey: true } as const satisfies ExtraMarks;
 export const OWNER_ONLY = { ownerOnly: true } as const satisfies ExtraMarks;
 export const OWNER_ONLY_IDEMPOTENT = { ...OWNER_ONLY, ...IDEMPOTENT } as const satisfies ExtraMarks;
-// 要求の処理の中で外のサービスを呼び、取り消せない変化を起こす操作（docs/design/data.md の「要求の中で同期に外へ働きかける操作」）
+// 要求の処理の中で外のサービスを呼び、取り消せない変化を起こす操作（docs/nd-factory/detail/api.md の「認証と主体」）
 export const SYNC_OUTBOUND = { syncOutbound: true } as const satisfies ExtraMarks;
 
 // 受け持つ子ごとの行の作り手。read・write・human は最後の引数に形を受け、無ければ形の未定の行を作る

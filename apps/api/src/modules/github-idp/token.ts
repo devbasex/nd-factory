@@ -5,7 +5,7 @@ import { signIdToken } from "./id-token.ts";
 import type { EndpointDeps, ExchangeResult } from "./ports.ts";
 
 // token の端点。利用者プールが認可コードを換える。コードと access token は GitHub のものをそのまま通し、仲介は ID token を足す。
-// 主体は GitHub の数値の利用者 ID にし、変えられる login は使わない（docs/design/data.md の「GitHub の主体と属性の対応」）
+// 主体は GitHub の数値の利用者 ID にし、変えられる login は使わない（docs/nd-factory/detail/signin.md の「GitHub の仲介の端点」）
 
 const ID_TOKEN_TTL_S = 300;
 

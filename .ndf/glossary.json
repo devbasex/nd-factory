@@ -10,7 +10,7 @@
       "issues/*/design-decisions.md",
       "issues/*/design-detail.md",
       "docs/nd-factory/design.md",
-      "docs/design/detail.md"
+      "docs/nd-factory/detail/*.md"
     ],
     "term_sections": [
       "用語"

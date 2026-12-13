@@ -2,7 +2,7 @@ import { z } from "zod";
 import { type IdKind, idOf, UUID_V7_PATTERN } from "./ids.ts";
 
 // 委任と登録の token の形と、署名した JWT の主張の形。委任と登録の token は頭の後に行を区切りの鍵で強い整合で読むための 2 つの ID を置き、
-// 最後に秘密の部分（32 バイトの base64url、43 字）を置く（docs/design/detail.md の「内部のデータと定数」）
+// 最後に秘密の部分（32 バイトの base64url、43 字）を置く（docs/nd-factory/detail/api.md の「認証と主体」）
 
 // Cognito のアプリのクライアントの token の寿命（ミリ秒）。refresh token はサインインから数え、ローテーションで延ばさない。
 // スタックはすべてのアプリのクライアントの寿命をこの値で指定し、core はセッションの取り消しの行を残す長さをこの値から作る

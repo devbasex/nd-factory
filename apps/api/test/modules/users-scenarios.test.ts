@@ -13,7 +13,7 @@ import { createAuthReaders } from "../../src/modules/users/readers.ts";
 import { INVITATION_TTL_MS } from "../../src/modules/teams/rules.ts";
 
 // 場面ごとの結合テスト。dispatch（認証・認可・冪等キー・要求元の照合）と、api-fn がつなぐ本物の 18 のハンドラー・利用者の認証の読み手と、
-// 擬似の表・擬似の利用者プールを組み合わせ、データの文書（docs/design/data.md）の場面の表と同じ結果になることを確かめる。
+// 擬似の表・擬似の利用者プールを組み合わせ、docs/nd-factory/detail/signin.md の「ログインを外す」の手順と同じ結果になることを確かめる。
 // ハンドラーごとの振る舞いは users.test.ts と teams.test.ts が持つ
 
 const T0 = Date.parse("2026-12-10T03:04:05.000Z");

@@ -4,7 +4,7 @@ import { idOf } from "../ids.ts";
 import { utcDateTime } from "../values.ts";
 import { identifier, overwriteRow, type RowKey, sha256Hex, uuid } from "./common.ts";
 
-// db-decisions の行（承認の依頼・問い・答え）。承認の依頼と答えの ndf_event_seqs は全体の設計（docs/design/data.md の「テーブル定義」）の列
+// db-decisions の行（承認の依頼・問い・答え）。承認の依頼と答えの ndf_event_seqs は全体の設計の列
 
 export const decisionState = z.enum(["waiting", "answered", "canceled"]);
 export const deliveryState = z.enum(["pending", "delivering", "delivered", "failed"]);
@@ -68,7 +68,7 @@ export const answeredBy = z.strictObject({
 
 // 答え（PROJECT#<プロジェクト> / APPROVAL#<依頼>#ANSWER#<答え>・QUESTION#<問い>#ANSWER#<答え>）。上書き。
 // 確定した列を書き換えず、claimed_generation と ndf_event_seqs だけを空のときに 1 回書き足す（I5）。書き足しを読んだ version で照らすため、
-// docs/specifications/contracts-and-core.md の行の書き手の決定 2 で version を持つ
+// docs/nd-factory/detail/core.md の行の書き手の決定 2 で version を持つ
 export const answerRow = overwriteRow(1, {
   answer_id: uuid,
   project_id: idOf("prj"),

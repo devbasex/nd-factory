@@ -17,7 +17,7 @@ import type { AllowedAuthz, CheckRequester, DispatchDeps, DispatchResult, Handle
 export { decodeHttpBody, readHttpCall, writeHttpResponse } from "./http.ts";
 export type * from "./types.ts";
 
-// 操作の振り分け（docs/design/detail.md の「処理の手順」の dispatch）。受けた方法 → 認証 → 本文の形 → 人だけ・委任の種類 →
+// 操作の振り分け（docs/nd-factory/detail/api.md の「流れ」）。受けた方法 → 認証 → 本文の形 → 人だけ・委任の種類 →
 // 要素ごとの 形 → 見えない → 人だけの要素 → 役割 → 冪等の鍵 → ハンドラー → 確定 を、どの受け口でも同じ順で通す。
 // 書く要素ごとに、状態の書き込み・要素の記録の行・冪等の鍵の済みの行（と、主体が人かまだ結んでいない人なら要求元の照らし）を 1 つの writeAtomically で確定し（I9）、
 // 要求ごとに要約の記録の行を appendAudit で書く。記録を書けなければ 503 で値を返さない
@@ -29,7 +29,7 @@ export const DISPATCH_RESERVE_MS = 1500;
 export const DISPATCH_SUMMARY_MS = 1000;
 
 // 1 つのトランザクションの組み直しの上限（onConflict が rebuild の件だけが外れたとき、ハンドラーを呼び直して組み直す回数。
-// docs/specifications/contracts-and-core.md の行の書き手の決定 6）。外れは並んだ書き手の確定のときだけ起きる
+// docs/nd-factory/detail/core.md の行の書き手の決定 6）。外れは並んだ書き手の確定のときだけ起きる
 export const DISPATCH_REBUILD_LIMIT = 3;
 
 // 認可の対象を要素の指す行でなく主体の利用者自身にする操作（外したログインの行の有無は、冪等の鍵の照合の後にハンドラーが照らす）
@@ -153,7 +153,7 @@ function revocationKeyOf(principal: Principal): RowKey | null {
   return session === null ? null : sessionRevocationKey({ cognito_sub: session.cognitoSub, session_id: session.sessionId } as SessionRevocationRow);
 }
 
-// 人の書き込みの要求元の照らし（docs/design/data.md の「人の書き込みの要求元の照らし」）。主体が人の書く操作で、sessions.delete を除く。
+// 人の書き込みの要求元の照らし（docs/nd-factory/detail/api.md の「認証と主体」）。主体が人の書く操作で、sessions.delete を除く。
 // 要求元の対応の行が今も主体の利用者と結んだ時刻のままであることと、要求元のセッションの取り消しの行が無いことを、書かない条件で照らす。
 // まだ結んでいない人は対応の行を持たないため、sessions.create の取り消しの行の 1 件だけを照らす
 function requesterGuards(op: OperationDef, principal: Principal): TransactItem[] {
@@ -366,7 +366,7 @@ function checkOutput(c: Ctx, output: HandlerOutput | undefined): HandlerOutput &
   return { ...output, result: resultOf(c, output.result), conflicts: checked };
 }
 
-// 要求の中で同期に外へ働きかける直前の要求元の照合（docs/design/data.md の「要求の中で同期に外へ働きかける操作」。契約は types.ts の CheckRequester）。
+// 要求の中で同期に外へ働きかける直前の要求元の照合（docs/nd-factory/detail/api.md の「認証と主体」。契約は types.ts の CheckRequester）。
 // 要求元の件と、渡された件があればその件を、1 つのトランザクションで打つ。
 // 表に届かないときの 503 は控えておき、ハンドラーが例外を握っても dispatch が要求全体の 503 にする。
 // 外へ働きかける印（syncOutbound）を持たない操作から呼ばれたら、照合を打たずに要求全体の 503 にする（印の付け忘れを最初の呼び出しで止める。印を持たない操作の
