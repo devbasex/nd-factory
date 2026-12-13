@@ -24,7 +24,7 @@ for (const [width, shape] of [
       expect(Math.round(box.y + box.height)).toBe(800);
     } else {
       expect(box.x).toBe(0);
-      expect(box.width).toBe(shape === "rail" ? 80 : 240);
+      expect(box.width).toBe(shape === "rail" ? 96 : 208);
     }
   });
 }

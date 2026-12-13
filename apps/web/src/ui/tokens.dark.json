@@ -115,6 +115,10 @@
           "$type": "color"
         }
       }
+    },
+    "link": {
+      "$value": "#a5b4fc",
+      "$type": "color"
     }
   }
 }

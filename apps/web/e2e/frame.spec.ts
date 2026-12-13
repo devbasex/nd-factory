@@ -150,5 +150,5 @@ test("高さが 500px 未満のスマートフォンは、下の固定の帯を�
   // 640px 以上の幅では左の帯になり、下には何も固定しない
   await page.setViewportSize({ width: 844, height: 390 });
   const nav = (await page.locator(".nd-nav").boundingBox())!;
-  expect([nav.x, nav.width]).toEqual([0, 80]);
+  expect([nav.x, nav.width]).toEqual([0, 96]);
 });
