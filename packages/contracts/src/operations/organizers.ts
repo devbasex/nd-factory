@@ -27,7 +27,7 @@ const stopReason = z.enum([
   "machine_offline",
 ]);
 
-// オーガナイザーの行。docs/design/organizer.md のオーガナイザーの列に、一覧の行の中身（screens.md の「オーガナイザー（一覧と会話）」）の
+// オーガナイザーの行。docs/design/organizer.md のオーガナイザーの列に、一覧の行の中身（画面の「オーガナイザー（一覧と会話）」）の
 // 最後の項目の要約と時刻・承認待ちの数・終わった時刻を足す
 const organizerRow = z.strictObject({
   organizer_id: idOf("org"),
@@ -38,7 +38,7 @@ const organizerRow = z.strictObject({
   // 立てた人の利用者の ID。送る・取り下げる・終える・再開するを出すかを画面が照らす
   created_by: idOf("usr"),
   // 実行の場所。立てた時（再開した時）のチームの既定を写した記録で、チームの設定を変えても書き換えない（docs/nd-factory/detail/users-and-teams.md の「チームの設定」）。
-  // 会話の見出しが出す（screens.md の「オーガナイザー（一覧と会話）」）
+  // 会話の見出しが出す（画面の「オーガナイザー（一覧と会話）」）
   place,
   // 処理中の項目。値があれば「応答中」、active で空なら「入力待ち」
   inflight_message_id: idOf("msg").nullable(),

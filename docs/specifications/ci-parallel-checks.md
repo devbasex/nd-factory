@@ -19,7 +19,7 @@ Pull Request の CI（`.github/workflows/ci.yml`）は、7 つの必須のチェ
 | まとめのジョブ | matrix のジョブを `needs` に挙げる、matrix でないジョブ。matrix のジョブの結果を判定し、必須のチェックを報告する。`ci.yml` では `e2e` |
 | 幅 | Playwright の project。画面の幅ごとに `phone`・`tablet`・`desktop` の 3 つがある |
 | テストの組 | 幅・spec のファイル・`describe` から題までの並びで 1 つに決まるテスト。行番号は使わない。件数の突き合わせはこの単位で比べる |
-| 手数の目標・33 組 | 画面の操作で押す回数と開くページの数に、場面ごとに決めた上限。11 場面 × 3 つの幅 = 33 組の記録が、e2e の実行のたびにそろう必要がある（[画面の基盤の仕様](./screen-foundation.md) の「手数の目標の場面と待ち時間の記録」） |
+| 手数の目標・33 組 | 画面の操作で押す回数と開くページの数に、場面ごとに決めた上限。11 場面 × 3 つの幅 = 33 組の記録が、e2e の実行のたびにそろう必要がある（[手数の目標](../nd-factory/detail/web-routes.md#手数の目標)） |
 
 ## 構成要素と責務
 
@@ -213,7 +213,7 @@ sequenceDiagram
 - シャードごとの件数と秒は、④の標準出力に出る。spec を足して幅ごとの釣り合いが崩れたかは、そこで読む
 - `tools/test/` に結合テストを足すときは、名前に `leak-scan` か `workflow-audit` を含めるか、`ci.yml` の手順を足す。どのジョブでも実行されないファイルがあると、CI の定義のテストが落ちる
 - `vitest.integration.config.ts` に `isolate: false` を足さない。`support/leak-scan.ts` の後片付けの登録が 2 つ目以降のファイルで行われず、一時の木が残る
-- 手元で 1 つの spec や 1 つの幅だけを打つときは `ND_TIMINGS_SCOPE=partial` を付ける（[画面の基盤の仕様](./screen-foundation.md) の「手数の目標の場面と待ち時間の記録」）
+- 手元で 1 つの spec や 1 つの幅だけを打つときは `ND_TIMINGS_SCOPE=partial` を付ける（[手数の目標](../nd-factory/detail/web-routes.md#手数の目標)）
 
 ## テスト観点
 
@@ -232,7 +232,7 @@ sequenceDiagram
 
 ## 関連リンク
 
-- [画面の基盤の仕様](./screen-foundation.md)（e2e の計測と手数の目標の記録）
+- [手数の目標](../nd-factory/detail/web-routes.md#手数の目標)
 - [漏れの検査の仕様](./leak-check.md)・[漏れの検査の 1 回の探しの仕様](./leak-scan.md)
 - [CI の検査の運用](../operations/ci-checks.md)
 - 課題: CI の必須のチェックがそろうまでを 5 分以内にする（ https://github.com/devbasex/nd-factory/issues/310 ）

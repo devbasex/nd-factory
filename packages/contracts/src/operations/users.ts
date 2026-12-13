@@ -26,7 +26,7 @@ const loginRow = z.strictObject({
   delete_pending: z.boolean(),
 });
 
-// 自分の利用者の行。呼び名は 0〜32 字（screens.md の R14 の行）で、空は未設定
+// 自分の利用者の行。呼び名は 0〜32 字（画面 R14 の行）で、空は未設定
 const selfRow = z.strictObject({
   user_id: idOf("usr"),
   display_name: z.string().max(32),

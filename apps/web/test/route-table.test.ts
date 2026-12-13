@@ -27,7 +27,7 @@ describe("matchReturn", () => {
 describe("画面マップの表", () => {
   it("R1〜R17 の 17 本を、画面の文書の path で持つ", async () => {
     const doc = await readFile(SCREENS_DOC, "utf8");
-    const documented = [...doc.matchAll(/^\| (R\d+) \| `([^`]+)` \|/gm)].map((m) => [m[1], m[2]]);
+    const documented = [...doc.matchAll(/^\| (R\d+) `([^`]+)` \|/gm)].map((m) => [m[1], m[2]]);
     expect(documented).toHaveLength(17);
     expect(ROUTES.map((r) => [r.id, r.path])).toEqual(documented);
   });

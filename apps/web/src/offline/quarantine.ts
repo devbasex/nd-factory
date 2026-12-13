@@ -7,7 +7,7 @@ import { type OutboxBody, outboxRowOf } from "./outbox.ts";
 
 const QUARANTINE_DB_NAME = "nd-quarantine";
 
-/** サインインとサインアウトが使う、アプリに 1 つの錠（画面の文書の「実行の排他と照合」。#4 と共有する） */
+/** サインインとサインアウトが使う、アプリに 1 つの錠（signin.md の「サインアウト」。#4 と共有する） */
 export const SIGNIN_LOCK = "nd-factory";
 
 /** サインインの錠を取って fn を行う */

@@ -30,11 +30,11 @@ import { useWriter } from "./shared/use-writer.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 import type { UnconfirmedWrite, WriteOutcome } from "./shared/write.ts";
 
-// R2 オーガナイザーの一覧と、PC とタブレットの幅の右の段の会話（screens.md の「オーガナイザー（一覧と会話）」）。
+// R2 オーガナイザーの一覧と、PC とタブレットの幅の右の段の会話（web-screens.md の「会話」）。
 // 区画ごとに実際のデータを読むかの印（区画の印）を持つ。手元の会話の区画は読み（#399）、提供の段階 1〜4 の間はサービスの区画を読まず、
 // オーガナイザーの操作を呼ばずに、まだ使えないこととチーム・自分の設定への入口を出す（#4 の決定 10）
 
-// 終わったものを畳んで出す期間（screens.md の「一覧: 終わったもの」）
+// 終わったものを畳んで出す期間（web-screens.md の「会話」）
 const ENDED_WITHIN_MS = 7 * 24 * 60 * 60 * 1000;
 
 type ProjectRow = ListRow<"projects.list">;
@@ -106,7 +106,7 @@ function OrganizerBadge({ organizer }: { organizer: Pick<OrganizerRow, "state" |
 
 type StopReason = NonNullable<OrganizerRow["stop_reason"]>;
 
-// 止まった理由ごとの手。resume は再開するを出すか、to は理由を解く設定の画面（screens.md の「止まった」の行）。
+// 止まった理由ごとの手。resume は再開するを出すか、to は理由を解く設定の画面（web-screens.md の「会話」）。
 // creator_lost_access は再開できず終えるだけ、machine_offline はマシンが戻ると自動で戻る（docs/design/organizer.md の「単位と状態」）
 const STOP_ACTIONS: Record<StopReason, { resume: boolean; to: "R11" | "R12" | null }> = {
   delegation_ended: { resume: true, to: null },
@@ -566,7 +566,7 @@ export function OrganizersView({ client, io, self, frame, teamClient, sections }
     );
     const shown = [...sections.stopped, ...sections.running, ...sections.ended];
     // 最後に開いた会話が今も一覧にあればその会話を出す。無ければ、PC とタブレットの幅では先頭の会話を右の段に出し、
-    // スマートフォンの幅では一覧だけを出す（screens.md の R2）
+    // スマートフォンの幅では一覧だけを出す（web-routes.md の「画面マップ」）
     const last = lastOpened === null ? undefined : shown.find((o) => o.organizer_id === lastOpened);
     const selected = last ?? shown.find((o) => o.organizer_id === pinned.current) ?? shown[0];
     pinned.current = selected?.organizer_id;

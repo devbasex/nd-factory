@@ -7,7 +7,7 @@ import { gfm } from "micromark-extension-gfm";
 
 // 画面の文書の「画面一覧」の表から、ルートごとの操作の名前の生成物を作る（正本は表の 1 か所）
 
-export const SCREENS_DOC = resolve(fileURLToPath(new URL("../../../docs/design/screens.md", import.meta.url)));
+export const SCREENS_DOC = resolve(fileURLToPath(new URL("../../../docs/nd-factory/detail/web-routes.md", import.meta.url)));
 const GENERATED = resolve(fileURLToPath(new URL("../src/routes/route-operations.generated.ts", import.meta.url)));
 
 const HEADING = "画面一覧";

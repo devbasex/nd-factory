@@ -112,6 +112,6 @@ const LAST_OWNER = [{ code: "last_owner", status: 409, when: "always" }] as cons
 
 - [API の設計の「持ち主を 0 人にしない」](../nd-factory/detail/users-and-teams.md#持ち主を-0-人にしない)（規則と判定の順の正本）
 - [API の設計のエラーの形](../nd-factory/detail/contracts.md#エラーの形)
-- [画面の設計](../design/screens.md)（R9 の行）
-- [画面の基盤の仕様](./screen-foundation.md)
+- [チームの画面の決まり](../nd-factory/detail/users-and-teams.md#画面の決まり)
+- [画面の基盤の仕様](../nd-factory/detail/web-foundation.md)
 - 要求: [#262](https://github.com/devbasex/nd-factory/issues/262)

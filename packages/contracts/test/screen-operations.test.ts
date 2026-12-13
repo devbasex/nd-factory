@@ -4,9 +4,9 @@ import { OPERATIONS } from "../src/operations/index.ts";
 
 // 受け入れ条件 26・I14: 画面の文書の画面一覧の表と、スキーマの正本の操作の一覧の対応を、正本の側から照らす。
 // 画面の側の型の絞り（RouteClient<R>）は apps/web/test/route-client.test.ts が見る
-const SCREENS_DOC = new URL("../../../docs/design/screens.md", import.meta.url);
+const SCREENS_DOC = new URL("../../../docs/nd-factory/detail/web-routes.md", import.meta.url);
 
-// 画面が受け持つ機能（screens.md の画面一覧の F1〜F20・F24・F25・F27。F27 は R17 の手元の会話）
+// 画面が受け持つ機能（web-routes.md の画面一覧の F1〜F20・F24・F25・F27。F27 は R17 の手元の会話）
 const SCREEN_FEATURES = [...Array.from({ length: 20 }, (_, i) => `F${i + 1}`), "F24", "F25", "F27"];
 
 type ScreenRow = { route: string; features: string[]; operations: string[] };

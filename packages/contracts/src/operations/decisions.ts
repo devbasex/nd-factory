@@ -20,7 +20,7 @@ const gate = z.enum(["design", "release", "redline", "issue_request"]);
 
 const title = z.string().min(1).max(200);
 
-// 一覧の行の共通の項目。rows/decisions.ts の承認の依頼の列に、承認待ちの一覧の 1 行の項目（screens.md の「承認待ちの一覧」）の
+// 一覧の行の共通の項目。rows/decisions.ts の承認の依頼の列に、承認待ちの一覧の 1 行の項目（画面の「承認待ちの一覧」）の
 // 課題・題・始めたオーガナイザー（無ければ空）を足す
 const waitingRow = {
   project_id: idOf("prj"),
@@ -42,7 +42,7 @@ type QuestionListRow = z.infer<typeof questionListRow>;
 // スプリントの詳細（R5）は sprint_id でそのスプリントの待ちだけに絞る
 const listItem = z.strictObject({ state: decisionState.optional(), sprint_id: idOf("spr").optional(), ...projectsItem, ...pageItem });
 
-// 理由と添える文の上限（docs/nd-factory/detail/api.md の「承認する以外の答えの理由」と screens.md の入力の項目）
+// 理由と添える文の上限（docs/nd-factory/detail/api.md の「承認する以外の答えの理由」と画面の入力の項目）
 const REASON_MAX = 10_000;
 const text = z.string().min(1).max(REASON_MAX);
 // 外す課題。設計承認ゲートの依頼の答えにだけ添える（ほかの依頼に付けたアイテムは API が拒む）

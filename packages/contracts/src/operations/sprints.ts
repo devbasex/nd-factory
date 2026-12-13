@@ -24,7 +24,7 @@ const waitingCounts = okItem(
   }),
 );
 
-// スプリントの一覧の行。rows/sprints.ts のスプリントの列に、一覧の 1 行の項目（screens.md の「承認待ちの一覧」の動いているスプリント）の
+// スプリントの一覧の行。rows/sprints.ts のスプリントの列に、一覧の 1 行の項目（画面の「承認待ちの一覧」の動いているスプリント）の
 // レーンの進み具合・今の工程・最終更新の時刻を足す
 const sprintListRow = z.strictObject({
   sprint_id: idOf("spr"),
@@ -97,7 +97,7 @@ const SPRINTS: SprintListRow[] = [
 
 const name = z.string().min(1).max(100);
 
-// スプリントの 1 件。一覧の行に、実行の場所・推論の手段・始めた人の表示名を足す（screens.md の「スプリントの詳細」の見出し）
+// スプリントの 1 件。一覧の行に、実行の場所・推論の手段・始めた人の表示名を足す（画面の「スプリントの詳細」の見出し）
 const sprintDetail = z.strictObject({ ...sprintListRow.shape, place, inference, started_by_name: name });
 type SprintDetail = z.infer<typeof sprintDetail>;
 
@@ -112,7 +112,7 @@ const laneState = z.enum(["waiting", "assigned", "running", "waiting_human", "pa
 const laneIssueState = z.enum(["waiting", "running", "done", "failed", "dropped"]);
 const ci = z.enum(["success", "failure", "pending", "none"]);
 
-// レーンの行。リポジトリごとに 1 行（screens.md の「スプリントの詳細」のレーン）。after は始めるのを待つレーン
+// レーンの行。リポジトリごとに 1 行（画面の「スプリントの詳細」のレーン）。after は始めるのを待つレーン
 const laneListRow = z.strictObject({
   lane_id: idOf("lane"),
   project_id: idOf("prj"),
@@ -156,10 +156,10 @@ const issueCandidateRow = z.strictObject({
   updated_at: at,
 });
 
-// 候補の絞り込みの入力欄（題と番号。screens.md の「スプリントを始める」）
+// 候補の絞り込みの入力欄（題と番号。画面の「スプリントを始める」）
 const CANDIDATE_FIELDS = z.strictObject({ query: z.string().min(1).max(100).optional() });
 
-// 1 回に始められる課題の数（screens.md の「スプリントを始める」の課題の上限）
+// 1 回に始められる課題の数（画面の「スプリントを始める」の課題の上限）
 const START_ISSUES_MAX = 20;
 
 // 始めるの入力欄。issues は選んだ課題（1〜20 件）、lanes はレーンの間の順（after は前に終わっているべきレーンのリポジトリ）。

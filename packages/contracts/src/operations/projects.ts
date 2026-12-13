@@ -22,7 +22,7 @@ const SUB_REPOSITORIES_MAX = 10;
 const PROJECTS_CREATE_MAX_ITEMS = 6;
 const REPOSITORIES_ADD_MAX_ITEMS = 24;
 
-// プロジェクトの名前（screens.md の「プロジェクトを作る」の 1〜100 字）
+// プロジェクトの名前（画面の「プロジェクトを作る」の 1〜100 字）
 const projectName = z.string().min(1).max(100);
 const teamName = z.string().min(1).max(100);
 
@@ -293,7 +293,7 @@ export const PROJECT_OPERATIONS = [
       edge: [list([{ ...INCOMING, project_name: "p".repeat(100), from_team_name: "t".repeat(100) }])],
     },
   }),
-  // 確定待ちに置くとき、移す先のチームの ID と対象のバージョンを保存する（screens.md の「操作の 3 つの区分」）
+  // 確定待ちに置くとき、移す先のチームの ID と対象のバージョンを保存する（web-data.md の「操作の 3 つの扱い」）
   human("project_transfers.create", ["F6"], "project_transfers.list", OWNER_ONLY_IDEMPOTENT, {
     fields: TRANSFER_FIELDS,
     item: itemWith(TRANSFER_FIELDS, { project_id: idOf("prj"), version, idempotency_key: uuidValue }),
@@ -303,7 +303,7 @@ export const PROJECT_OPERATIONS = [
     reasons: TRANSFER_BLOCKED,
     examples: { normal: [one({ transfer_id: TRANSFER_A, project_id: PROJECT_A })], edge: [] },
   }),
-  // 確定待ちに置くとき、対象のバージョン・移行の ID・受け入れ先のチームの ID を保存する（screens.md の「オフライン」）。
+  // 確定待ちに置くとき、対象のバージョン・移行の ID・受け入れ先のチームの ID を保存する（web-data.md の「操作の 3 つの扱い」）。
   // 受け入れ先のチームはまだこのプロジェクトを見られないので、アイテムにプロジェクトの ID を持たせない
   human("project_transfers.accept", ["F6"], "project_transfers.list", OWNER_ONLY, {
     item: z.strictObject({ transfer_id: idOf("trf"), team_id: idOf("team"), version }),

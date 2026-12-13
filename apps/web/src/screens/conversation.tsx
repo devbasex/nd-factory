@@ -23,7 +23,7 @@ import { useVisibleReload } from "./shared/visible-reload.ts";
 import type { UnconfirmedWrite, WriteOutcome } from "./shared/write.ts";
 
 // オーガナイザーの会話（R15 と、R2 の PC とタブレットの幅の右の段）。項目の種類ごとの出し方・立てた人だけの入力欄・取り下げ
-// （screens.md の「オーガナイザー（一覧と会話）」、organizer.md の「会話の項目」）
+// （web-screens.md の「会話」、organizer.md の「会話の項目」）
 
 type OpNamed<N> = Extract<(typeof OPERATIONS)[number], { name: N }>;
 type Ok<N> = Extract<ResultOf<OpNamed<N>>, { ok: true }>;

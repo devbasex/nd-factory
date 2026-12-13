@@ -62,7 +62,7 @@ const USAGE: Usage = {
   version: 1,
 };
 
-// 月間上限額の入力欄。額は通貨の最小単位で、通貨はチームの通貨のまま変えない（screens.md の R12）
+// 月間上限額の入力欄。額は通貨の最小単位で、通貨はチームの通貨のまま変えない（画面 R12）
 const CAP_FIELDS = z.strictObject({ amount: z.int().min(0).max(10_000_000_000) });
 
 export const USAGE_OPERATIONS = [

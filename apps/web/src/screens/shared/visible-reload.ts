@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import type { ScreenIo } from "../../app/operations.ts";
 import { RELOAD_INTERVAL_MS } from "../../offline/sync.ts";
 
-// 画面が見えている間、そろえ方と同じ間隔で読み直す（screens.md の「つながったときのそろえ方」）。
+// 画面が見えている間、そろえ方と同じ間隔で読み直す（web-data.md の「つながったときのそろえ方」）。
 // 隠れている間とつながっていない間は読まない
 export function useVisibleReload(reload: () => void, io: ScreenIo): void {
   useEffect(() => {

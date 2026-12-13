@@ -230,7 +230,7 @@ describe("defaultApiDeps", () => {
 
   it("18 の操作は、形が決まり、経路・MCP のツール（人だけの操作は対になる読み出しのツール）・画面の表にそろう（条件 37・I14）", () => {
     const tools = new Set((mcpToolsData as readonly { name: string }[]).map((t) => t.name));
-    const screens = readFileSync(new URL("../../../docs/design/screens.md", import.meta.url), "utf8");
+    const screens = readFileSync(new URL("../../../docs/nd-factory/detail/web-routes.md", import.meta.url), "utf8");
     const screenOps = new Set([...screens.matchAll(/^\| R\d+ `[^`]+` \|.*$/gm)].flatMap((m) => [...m[0].matchAll(/`([a-z_]+\.[a-z_]+)`/g)].map((o) => o[1])));
     const gaps = OPERATIONS.filter((op) => op.owner === "#4").flatMap((op) => {
       const out: string[] = [];

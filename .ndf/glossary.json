@@ -95,7 +95,7 @@
       ],
       "exclude": [
         "docs/design-process/**",
-        "docs/design/mock/project/**"
+        "docs/nd-factory/mock/project/**"
       ]
     }
   }

@@ -55,7 +55,7 @@ export type LoginDeps = {
   log: Pick<Logger, "info" | "warn">;
 };
 
-// セッションの指紋は、sub と origin_jti をつないだ SHA-256（画面の文書の「サインアウトの途中のフラグ」）
+// セッションの指紋は、sub と origin_jti をつないだ SHA-256（signin.md の「サインアウト」）
 export async function sessionFingerprint(sub: string, originJti: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${sub}${originJti}`));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");

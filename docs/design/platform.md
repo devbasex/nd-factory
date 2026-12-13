@@ -9,7 +9,7 @@ MVV の項目と、それを受ける節は次のとおりである。
 | Value 7 | 検査 |
 | P1 | 反映と設置 |
 
-画面・API・実行の振る舞いは [画面](screens.md)・[API と MCP](../nd-factory/detail/api.md)・[実行](execution.md) にあり、ここではそれらが動くプラットフォームだけを扱う。
+画面・API・実行の振る舞いは [画面](../nd-factory/detail/web-screens.md)・[API と MCP](../nd-factory/detail/api.md)・[実行](execution.md) にあり、ここではそれらが動くプラットフォームだけを扱う。
 アーキテクチャは arc42（STD1）の 12 章と C4（STD2）の図で書く。
 値はすべて作り物（AWS のアカウント `123456789012`・リージョン `us-west-2`・接頭辞 `acme`・環境 `test`）か設計の既定値である。
 
@@ -234,7 +234,7 @@ graph TD
 | タスクの SG | 受け入れを空にする。行きは 443（任意の送信先）と 5432（Aurora の SG だけ） | 公開のサブネットに置くため、外から入る道筋を持たない |
 | Aurora Serverless v2 | PostgreSQL（自動の一時停止を持つバージョン、LIB80）。出口の無いサブネット。ライター 1 台・リーダーなし。最小 0 ACU。最大 ACU は設定のファイルで受ける。Data API を有効にする（CDK の `enableDataApi: true`。使うのは DB セットアップ関数だけ。決定 83） | Value 6（使わない間は計算の費用が 0） |
 | Aurora の SG | タスクの SG からの 5432 だけを受ける | DB へ接続するのはタスクだけ。DB セットアップ関数は Data API で触れ、SG を通らない |
-| Cognito | 利用者プール。自分の登録を止め、Google の IdP と、GitHub のサインインの仲介（OIDC の IdP `github`。[GitHub のサインインの仲介](#github-のサインインの仲介)）からだけ入る。画面のアプリのクライアントは秘密を持たず（PKCE）、token の取り消しを有効にし、refresh token のローテーション（rotation）を使わない。寿命は、スキーマの正本の定数 `REFRESH_TOKEN_LIFETIME_MS`（30 日。サインインから数える）と `ACCESS_TOKEN_LIFETIME_MS`（15 分）で指定する（[セッションの取り消しの行を残す長さ](../nd-factory/detail/signin.md#サインアウトとセッションの取り消し) の計算と同じ値）。スタックのテストは、合成した結果のすべてのアプリのクライアントの寿命がこの定数と同じであることを照合する。managed login を使える状態にするため、次の 2 つをそれぞれ定義する（どちらか一方では managed login にならない。[Cognito の managed login](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-managed-login.html)）。(a) 利用者プールのドメイン（`AWS::Cognito::UserPoolDomain`）のブランディングのバージョンを managed login にする（`ManagedLoginVersion` を 2。CDK の `managedLoginVersion: ManagedLoginVersion.NEWER_MANAGED_LOGIN`。1 は古い hosted UI）。(b) スタックで作る画面のアプリのクライアントに managed login のスタイルを割り当てる（`AWS::Cognito::ManagedLoginBranding` を、その利用者プールの ID とアプリのクライアントの ID に結んで 1 件作る。見た目は Cognito の既定の値 `UseCognitoProvidedValues: true`）。スタックのテストは、(a) のドメインのバージョンが 2 であることと、(b) のスタイルが同じスタックのアプリのクライアントの ID を参照して 1 件あることを、それぞれ照合する（`prompt`（連携の `select_account`・`login`、サインアウトの確認の `none`）は managed login でだけ効く。連携の `prompt` は IdP ごとの設定の値で、Google は `select_account`、GitHub は `login`（仲介が GitHub の `select_account` に変える。決定 147）。[詳細設計の `verifyLoginToLink`](../nd-factory/detail/api.md#認証と主体)）。アプリのクライアントは認可コードの付与・PKCE・scope `openid` を許し、許可済みのコールバック（`CallbackURLs`）に `<画面のオリジン>/`（通常のサインインの戻り）・`<画面のオリジン>/me/logins/return`（サインインの手段をつなぐ戻り。[詳細設計の `verifyLoginToLink`](../nd-factory/detail/api.md#認証と主体)）・`<画面のオリジン>/signed-out`（サインアウトの確認の戻りだけ）の 3 つを登録する。サインアウトの戻り先（`LogoutURLs`）には専用の `/signed-out` だけを登録し、サインインの戻り先（`/`）と分ける（[画面の文書のサインアウトで消す](screens.md#サインアウトで消す)）。IdP の属性の対応づけで、IdP の `email` を利用者プールの属性 `email` へ写す（連携の確認に出す表示の名前）。IdP `github` では `email_verified` も同じ名前の属性へ写す（[データの文書の GitHub の主体と属性の対応](../nd-factory/detail/signin.md#github-の仲介の端点)） | Value 9（だれが入れるかをサーバーの側で決める） |
+| Cognito | 利用者プール。自分の登録を止め、Google の IdP と、GitHub のサインインの仲介（OIDC の IdP `github`。[GitHub のサインインの仲介](#github-のサインインの仲介)）からだけ入る。画面のアプリのクライアントは秘密を持たず（PKCE）、token の取り消しを有効にし、refresh token のローテーション（rotation）を使わない。寿命は、スキーマの正本の定数 `REFRESH_TOKEN_LIFETIME_MS`（30 日。サインインから数える）と `ACCESS_TOKEN_LIFETIME_MS`（15 分）で指定する（[セッションの取り消しの行を残す長さ](../nd-factory/detail/signin.md#サインアウトとセッションの取り消し) の計算と同じ値）。スタックのテストは、合成した結果のすべてのアプリのクライアントの寿命がこの定数と同じであることを照合する。managed login を使える状態にするため、次の 2 つをそれぞれ定義する（どちらか一方では managed login にならない。[Cognito の managed login](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-managed-login.html)）。(a) 利用者プールのドメイン（`AWS::Cognito::UserPoolDomain`）のブランディングのバージョンを managed login にする（`ManagedLoginVersion` を 2。CDK の `managedLoginVersion: ManagedLoginVersion.NEWER_MANAGED_LOGIN`。1 は古い hosted UI）。(b) スタックで作る画面のアプリのクライアントに managed login のスタイルを割り当てる（`AWS::Cognito::ManagedLoginBranding` を、その利用者プールの ID とアプリのクライアントの ID に結んで 1 件作る。見た目は Cognito の既定の値 `UseCognitoProvidedValues: true`）。スタックのテストは、(a) のドメインのバージョンが 2 であることと、(b) のスタイルが同じスタックのアプリのクライアントの ID を参照して 1 件あることを、それぞれ照合する（`prompt`（連携の `select_account`・`login`、サインアウトの確認の `none`）は managed login でだけ効く。連携の `prompt` は IdP ごとの設定の値で、Google は `select_account`、GitHub は `login`（仲介が GitHub の `select_account` に変える。決定 147）。[詳細設計の `verifyLoginToLink`](../nd-factory/detail/api.md#認証と主体)）。アプリのクライアントは認可コードの付与・PKCE・scope `openid` を許し、許可済みのコールバック（`CallbackURLs`）に `<画面のオリジン>/`（通常のサインインの戻り）・`<画面のオリジン>/me/logins/return`（サインインの手段をつなぐ戻り。[詳細設計の `verifyLoginToLink`](../nd-factory/detail/api.md#認証と主体)）・`<画面のオリジン>/signed-out`（サインアウトの確認の戻りだけ）の 3 つを登録する。サインアウトの戻り先（`LogoutURLs`）には専用の `/signed-out` だけを登録し、サインインの戻り先（`/`）と分ける（[画面の文書のサインアウトで消す](../nd-factory/detail/signin.md#サインアウト)）。IdP の属性の対応づけで、IdP の `email` を利用者プールの属性 `email` へ写す（連携の確認に出す表示の名前）。IdP `github` では `email_verified` も同じ名前の属性へ写す（[データの文書の GitHub の主体と属性の対応](../nd-factory/detail/signin.md#github-の仲介の端点)） | Value 9（だれが入れるかをサーバーの側で決める） |
 | GitHub のサインインの仲介 | Lambda（VPC の外。API の関数と別）と、HTTP API の `/idp/github/` の下の 5 つのルート。`login.github.client_id` を書いた設置にだけ合成する（[GitHub のサインインの仲介](#github-のサインインの仲介)） | Value 15（作り直さない標準の形に倣う）・Value 6（呼ばれた分だけ掛かる） |
 | 仲介の署名の鍵（KMS の非対称の鍵） | `RSA_2048`・署名用。設定のファイルの枠ごとに 1 本（差し替えの間は 2 本）。枠から外した鍵は削除の予約に入る（[署名の鍵と差し替え](#署名の鍵と差し替え)） | Value 7（秘密鍵を持ち出せない置き場を選ぶ） |
 | CLI のアプリのクライアント | CLI（[API の文書の CLI](../nd-factory/detail/api.md#cli)）を実装する子の課題が、画面のアプリのクライアントと同じ利用者プールに足す。秘密を持たず（PKCE）、認可コードの付与と scope `openid` を許す。token の取り消しを有効にし、refresh token のローテーションを使わず、寿命も画面と同じ定数（`REFRESH_TOKEN_LIFETIME_MS`・`ACCESS_TOKEN_LIFETIME_MS`）で指定する。許す IdP は画面のクライアントと同じである。許可済みのコールバックはループバックの `http://127.0.0.1` の `/callback` だけにし、画面のクライアントにはループバックを登録しない。managed login のスタイル（`AWS::Cognito::ManagedLoginBranding`）もこのクライアントに 1 件割り当てる。ID は設定のファイルに書かず、スタックの中の参照で 2 か所へ渡す。API の関数の環境変数 `COGNITO_CLI_CLIENT_ID` と、画面の設定の値の `cli_client_id` である。API は人の access token の `client_id` として、画面と CLI の 2 つの ID だけを受ける | Value 4（画面の無い端末からも同じ API を使い、API がクライアントを確かめる） |
@@ -244,7 +244,7 @@ graph TD
 | 状態用 S3 バケット | 公開を止め、暗号化し、TLS だけ。NDF のファイルは、レーンが終わって 14 日後に定期ジョブが消す（S3 のライフサイクルの規則は使わない。[NDF のファイルの消し方](../nd-factory/detail/database.md#状態用の-s3-バケット)） | Value 7・Value 6 |
 | ECR | nd-factory 専用のリポジトリ（イメージごとに 1 つ）。ランナーのイメージは、設置のコマンドと反映のパイプラインが作ってここへ push する。ライフサイクルルールで、push した新しいバージョンを戻せる数より多めに残し、古いバージョンを消す（決定 87・LIB85） | Value 6（保管の費用を抑える）。ダイジェストで引き、確認の値で縛る（決定 87） |
 | Secrets Manager | シークレットは CDK が作り、値は人か API が入れる。名前は `<prefix>/<environment>/<用途>`（決定 90） | Value 7 |
-| HTTP API | 利用者の JWT（利用者プール）と、委任・レーン・マシンの token を受ける。token は API の関数の中の 1 か所で確認、HTTP API の JWT の前段を利用者向けの HTTP のルートに置かない（[API と MCP](../nd-factory/detail/api.md#認証と主体)）。CORS は配信の元だけ。画面が API の時刻を読めるよう、`Access-Control-Expose-Headers` に `Date` を入れる（[画面の今のログインの連携を解除した後](screens.md#サインアウトで消す)）。GitHub のサインインの仲介の 5 つのルートは認可を付けず、仲介の関数へつなぐ（[API の文書の仲介の端点](../nd-factory/detail/signin.md#github-の仲介の端点)） | Value 4・Value 9 |
+| HTTP API | 利用者の JWT（利用者プール）と、委任・レーン・マシンの token を受ける。token は API の関数の中の 1 か所で確認、HTTP API の JWT の前段を利用者向けの HTTP のルートに置かない（[API と MCP](../nd-factory/detail/api.md#認証と主体)）。CORS は配信の元だけ。画面が API の時刻を読めるよう、`Access-Control-Expose-Headers` に `Date` を入れる（[画面の今のログインの連携を解除した後](../nd-factory/detail/signin.md#今のログインの連携を解除した後)）。GitHub のサインインの仲介の 5 つのルートは認可を付けず、仲介の関数へつなぐ（[API の文書の仲介の端点](../nd-factory/detail/signin.md#github-の仲介の端点)） | Value 4・Value 9 |
 | 予算 | AWS Budgets の月の予算と通知（[費用](#費用)） | Value 6 |
 
 ### ECS.2 と公開 IP
@@ -359,7 +359,7 @@ GitHub の OAuth App の戻り先は、利用者プールの戻り先（`<ログ
 
 アプリ専用の bootstrap の実行の方針に署名の鍵の作成・更新・削除の予約の許可を足し、権限の境界に `kms:Sign`・`kms:GetPublicKey` を足す。どちらも、この設置のタグが付いた鍵に限る。反映のパイプラインを使う設置では、この変更を反映する前に bootstrap とパイプラインのスタックを更新する（[手順書の「bootstrap を作る・版を上げる」](../operations/pipeline-approval.md#bootstrap-を作る版を上げる)。`cdk bootstrap` は人の承認が要る。P1）。
 
-手元のオーガナイザー（#399）の資源のため、同じ型紙にも許可を足す。実行の方針には、スケジュールの操作（この設置の名前のスケジュールに限る）・表 local の鍵の利用の許可の作成（`kms:CreateGrant`。この設置のタグが付いた鍵に、DynamoDB のような AWS のサービスが資源のために作る場合だけ）・スケジューラーへのアプリのロールの受け渡しを足す。権限の境界には、表 local の鍵の使用（`kms:Decrypt`・`Encrypt`・`GenerateDataKey*`・`ReEncrypt*`・`DescribeKey`。この設置のタグが付いた鍵を DynamoDB を通して使う場合だけ）・WebSocket の接続の管理（`execute-api:ManageConnections`。API の ID は名前で限れないので、設置ごとの名前のステージ `<prefix>-<environment>-ws` の接続に限る）・この設置の名前の関数の呼び出し（定期ジョブを呼ぶスケジューラーのロール）を足す。実行のロールには鍵の復号（`kms:Decrypt`）を足さず、境界も設置の外の鍵を使わせない。足すと実行の方針が管理ポリシーの上限の 6,144 文字を超えるので、手元のオーガナイザーの許可は 2 つ目の実行の方針（`<prefix>-<environment>-app-cfn-exec-local`）に分け、実行のロールに両方を付ける。2 つ目は許可だけを持ち、拒否は 1 つ目に任せる。権限の境界は 1 つのロールに 1 つしか付けられないので分けず、上限の内に収める。反映の直前の検査は、実行のロールに付く管理ポリシーがこの 2 つだけで、両方の本文が承認したものと同じことを確かめる。この変更も、反映の前に bootstrap とパイプラインのスタックを更新する（人の承認が要る。P1）。
+手元のオーガナイザー（#399）の資源のため、同じ型紙にも許可を足す。実行の方針には、スケジュールの操作（この設置の名前のスケジュールに限る）・表 local の鍵の利用の許可の作成（`kms:CreateGrant`。この設置のタグが付いた鍵に、DynamoDB のような AWS のサービスが資源のために作る場合だけ）・表 local の鍵での暗号化と復号（`kms:Encrypt`・`Decrypt`・`ReEncrypt*`。この設置のタグが付いた鍵を DynamoDB を通して使う場合だけ）・スケジューラーへのアプリのロールの受け渡しを足す。権限の境界には、表 local の鍵の使用（`kms:Decrypt`・`Encrypt`・`GenerateDataKey*`・`ReEncrypt*`・`DescribeKey`。この設置のタグが付いた鍵を DynamoDB を通して使う場合だけ）・WebSocket の接続の管理（`execute-api:ManageConnections`。API の ID は名前で限れないので、設置ごとの名前のステージ `<prefix>-<environment>-ws` の接続に限る）・この設置の名前の関数の呼び出し（定期ジョブを呼ぶスケジューラーのロール）を足す。実行のロールに暗号化と復号を許すのは、DynamoDB が表を作るとき、呼んだ主体が鍵を使えるかを確かめるためである。実行のロールが直に呼ぶ暗号化と復号は許さず、実行の方針も境界も設置の外の鍵を使わせない。これらの許可を 1 つの方針に足すと管理ポリシーの上限の 6,144 文字を超えるので、手元のオーガナイザーの許可は 2 つ目の実行の方針（`<prefix>-<environment>-app-cfn-exec-local`）に分け、実行のロールに両方を付ける。2 つ目は許可だけを持ち、拒否は 1 つ目に任せる。権限の境界は 1 つのロールに 1 つしか付けられないので分けず、上限の内に収める。反映の直前の検査は、実行のロールに付く管理ポリシーがこの 2 つだけで、両方の本文が承認したものと同じことを確かめる。この変更も、反映の前に bootstrap とパイプラインのスタックを更新する（人の承認が要る。P1）。
 
 ### 可用性と記録
 
@@ -556,7 +556,7 @@ NDF のバージョンの数字の比べ（参照の検査）と CI の資格情
 | 時計 | 今の時刻（UTC）と、テストでの差し替え | `Date.now`・引数なしの `new Date()` |
 | ID と冪等キー | ID の生成（無作為）・冪等キーの記録と照合 | 乱数からの直の生成 |
 | ログと伏せ字 | 構造化したログ。秘密の形の値（登録の token・委任の token・レーンの token・交換用トークン・DB の URL・推論の一時の資格情報・OAuth と App の秘密）をどのキーの下でも伏せる。秘密の形（キーの名前と値の形）はデータで `packages/contracts/data/` に持つ | `console.log` |
-| 外部の呼び出し | HTTP と AWS SDK の呼び出し・タイムアウト・失敗の分類。画面（`apps/web`）はこの部品（`outbound`）を使わず、[画面の通信の部品](screens.md#api-へ送る部品) を通して送る | `fetch`・AWS SDK のクライアントの直の生成 |
+| 外部の呼び出し | HTTP と AWS SDK の呼び出し・タイムアウト・失敗の分類。画面（`apps/web`）はこの部品（`outbound`）を使わず、[画面の通信の部品](../nd-factory/detail/web-data.md#api-へ送る部品) を通して送る | `fetch`・AWS SDK のクライアントの直の生成 |
 | 再試行 | 回数と待ちの方針（データで `packages/contracts/data/` に持つ） | 自前の再試行のループ |
 | 条件付き書き込み | DynamoDB の条件式と競合の扱い（409 か前の 1 件を返す） | 条件式を直に組む書き込み |
 | 認可の判定 | 主体とプロジェクトの見える範囲（I2）・`human_only` の操作（I4） | 入口ごとの独自の判定 |
@@ -572,7 +572,7 @@ NDF のバージョンの数字の比べ（参照の検査）と CI の資格情
 | 外部の仕様の値 | 出所を添えた定数 | NDF の環境変数の名前・GitHub の Webhook の種類・AWS の上限 |
 | 環境ごとに違う値 | 設定のファイル（リポジトリの外）と profile | 接頭辞・環境・予算の送信先・最大 ACU |
 | 秘密 | シークレット（値は人か API が入れる） | OAuth の client secret・App の秘密鍵・DB の URL・Web Push の秘密鍵 |
-| 画面の文言 | 言語ごとの翻訳のファイル | 通知の文言のキー（[国際化](screens.md#国際化)） |
+| 画面の文言 | 言語ごとの翻訳のファイル | 通知の文言のキー（[国際化](../nd-factory/detail/web-foundation.md#国際化)） |
 
 ## 言語と書き方の決まり
 
@@ -597,7 +597,7 @@ NDF のバージョンの数字の比べ（参照の検査）と CI の資格情
 | --- | --- | --- | --- |
 | 可用性 | 承認と問いに、どこからでも答えられる（Vision） | 画面・API・表は 1 つのリージョンのマネージドサービスで組み、サーバーを持たない。API は進行テーブルの DB に依らず、Aurora が止まってもオーガナイザーの会話と承認は読める（決定 93） | Aurora を止めた環境で、オーガナイザーの一覧を読み、既存の会話を直リンク（`/p/:projectId/organizers/:organizerId`）から開いて項目の本文を読み、承認の依頼を読む |
 | 可用性 | 書いた判断と記録を失わない（I5・I9） | サービスのテーブルは PITR、Aurora は自動の保存、テーブルとバケットとクラスタはスタックを消しても残す | スタックのテストが PITR と残す設定を照合する。戻しの予行を 1 回行う |
-| 性能 | 初めの表示がスマートフォンで速い（Value 1・3） | 画面の初めの表示（LCP）を、スマートフォンの 75 パーセンタイルで 2.5 秒以内にする（STD80）。2 回目からは Service Worker が保存した画面の殻と、暗号化した IndexedDB の端末のキャッシュから、1 秒以内に最後の内容を出す（[画面の文書のオフライン](screens.md#オフライン)） | e2e で端末の幅と回線を絞って測る。キャッシュからの表示を測る |
+| 性能 | 初めの表示がスマートフォンで速い（Value 1・3） | 画面の初めの表示（LCP）を、スマートフォンの 75 パーセンタイルで 2.5 秒以内にする（STD80）。2 回目からは Service Worker が保存した画面の殻と、暗号化した IndexedDB の端末のキャッシュから、1 秒以内に最後の内容を出す（[画面の文書のオフライン](../nd-factory/detail/web-data.md)） | e2e で端末の幅と回線を絞って測る。キャッシュからの表示を測る |
 | 性能 | 操作の応答が速い（Value 1） | 操作への画面の応答（INP）を 200 ミリ秒以内（STD80）。API のレスポンスは温まった Lambda で 95 パーセンタイル 1 秒以内。一覧は区切って返す | e2e と API の負荷の試験で測る |
 | 性能 | 承認の後にレーンが早く続く（Value 1） | 猶予の間の答えは同じタスクで続ける。猶予の後はタスクの起動と Aurora の再開（約 15 秒、LIB80）を足した時間で続く | 答えから次の区間の開始までを測る |
 | 運用・保守 | 障害と費用を運用する人が知る（A7） | ログは CloudWatch Logs に 30 日。運用通知の資源を 1 つの SNS トピック（`<prefix>-<environment>-ops`）にし、予算の通知・パイプラインの失敗・定期ジョブが見つけた止まったレーンの数・差し替えを呼び直す上限（I22）・応答キーの証明書の期限が近いこと（残りが 60 日・30 日・14 日・7 日を切った日と、7 日を切った後は毎日。送るのは、定期ジョブの関数ではなく、毎日 1 回スケジュールで起こす API の関数である。証明書の残りは、API の関数が配布のマニフェストから読む値で確かめるためである。そのため、マニフェストのキーの読み取りとこのトピックへの送信を、API の関数の役割に許す。[手元のマシンの守りの決定 166](machine.md#決定の記録)）をここへ送る。送信先のメールは設定のファイルで受け、空なら購読を作らない（LIB84。時間の課金を持たない。[決定 9](../nd-factory/design.md#主な決定と理由)）。トピックの資源と送信先のキーは #13 | 予算の通知を低い額で試す |
@@ -926,7 +926,7 @@ NDF のバージョンの数字の比べ（参照の検査）と CI の資格情
 
 結論: 画面配信の既定の振る舞いに viewer request の CloudFront Function を結ぶ。path の最後の区切りに `.` を含まないリクエストを `/index.html` に書き換え、`.` を含むリクエストは S3 のファイルをそのまま返す（無ければ 403）。バンドルのファイルは `/assets/*` の振る舞いに分け、関数を結ばない。
 
-理由: 画面は HTTP のルートを URL の path で持ち、Web Push の通知は `/p/:projectId/approvals/:approvalId` のような URL を直に開く（[画面の文書の決定 38](screens.md#決定の記録)）。OAC の S3 を配るだけの CloudFront は、ルートの既定のオブジェクトしか `index.html` に解決せず、それ以外の経路は S3 の 403 になる。書き換えを画面のルートだけに絞ると、`/config.json` やバンドルのファイルが無いときに HTML が 200 で返らず、Service Worker が誤った中身を保存しない（Value 3）。画面マップに無いルートも画面が受けて `/` へ移すため、経路の一覧を関数に写さず、`.` の有無だけで分ける（Value 13）。バンドルのファイルの振る舞いに関数を結ばないので、呼び出しは画面を開いた回数と画面の設定の値の取得に留まり、毎月 200 万回の無料の枠に収まる（LIB94・Value 6）。
+理由: 画面は HTTP のルートを URL の path で持ち、Web Push の通知は `/p/:projectId/approvals/:approvalId` のような URL を直に開く（[画面の文書の決定 38](../nd-factory/detail/web-routes.md#画面マップ)）。OAC の S3 を配るだけの CloudFront は、ルートの既定のオブジェクトしか `index.html` に解決せず、それ以外の経路は S3 の 403 になる。書き換えを画面のルートだけに絞ると、`/config.json` やバンドルのファイルが無いときに HTML が 200 で返らず、Service Worker が誤った中身を保存しない（Value 3）。画面マップに無いルートも画面が受けて `/` へ移すため、経路の一覧を関数に写さず、`.` の有無だけで分ける（Value 13）。バンドルのファイルの振る舞いに関数を結ばないので、呼び出しは画面を開いた回数と画面の設定の値の取得に留まり、毎月 200 万回の無料の枠に収まる（LIB94・Value 6）。
 
 採らなかった案: 403・404 のエラーレスポンスを `index.html` と 200 に差し替える形は、関数を置かずに済むが、無い `config.json` やバンドルのファイルまで HTML の 200 で返し、配る失敗を隠す。画面のルートの一覧（`/p/*`・`/t/*`・`/me`・`/signin`）を関数に書く形は、画面マップを変えるたびに関数も直す 2 か所の正本になる。
 
