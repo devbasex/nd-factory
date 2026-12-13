@@ -12,17 +12,36 @@ body {
   color: var(--color-text);
   font-family: var(--font-family-base);
   font-size: var(--font-size-body);
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
+/* 見出しと段落の余白は、ブラウザーの既定に任せずここで決める。上を広く下を狭くし、見出しを続く中身に寄せる */
 h1 {
   font-size: var(--font-size-title);
+  margin-block: 0 var(--space-3);
 }
 h2 {
   font-size: var(--font-size-section);
+  margin-block: var(--space-6) var(--space-2);
+}
+h3,
+h4 {
+  font-size: var(--font-size-body);
+  margin-block: var(--space-4) var(--space-1);
+}
+p,
+ul,
+ol,
+dl {
+  margin-block: var(--space-2);
+}
+a {
+  color: var(--color-link);
 }
 code,
 pre {
   font-family: var(--font-family-mono);
+  font-size: inherit;
 }
 ul {
   padding-inline-start: var(--space-6);
@@ -58,6 +77,14 @@ textarea {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-base);
   padding-inline: var(--space-3);
+}
+/* iOS は 16px より小さい入力欄に触れると画面を拡大するので、スマートフォンの幅では入力欄だけを 16px に保つ */
+@media (max-width: 639px) {
+  input,
+  select,
+  textarea {
+    font-size: var(--font-size-input);
+  }
 }
 :focus-visible {
   outline: 2px solid var(--color-focus);
@@ -217,17 +244,30 @@ textarea {
 .nd-list-head {
   display: none;
 }
+/* 項目の名前と値の組を、入る数だけ横に並べる */
+.nd-detail {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(12rem, 100%), 1fr));
+  gap: var(--space-2) var(--space-4);
+}
 .nd-detail dt {
   color: var(--color-muted);
   font-size: var(--font-size-note);
 }
 .nd-detail dd {
-  margin: 0 0 var(--space-3);
+  margin: 0;
 }
+/* 入力欄は、読み書きしやすい幅で止める。続く欄とは、欄の中の名前との間より広く空ける */
 .nd-field {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  max-inline-size: var(--size-field-max);
+}
+.nd-field + .nd-field,
+.nd-field + .nd-button-box,
+.nd-field + button {
+  margin-block-start: var(--space-3);
 }
 .nd-dialog {
   border: 1px solid var(--color-border);
@@ -399,6 +439,11 @@ textarea {
   text-decoration: none;
   font-size: var(--font-size-note);
 }
+/* アイコンは字によって幅が違うので、同じ幅の枠に入れて名前の頭をそろえる */
+.nd-nav-item > [aria-hidden="true"]:first-child {
+  inline-size: 1.25em;
+  text-align: center;
+}
 .nd-nav-item[aria-current="page"] {
   font-weight: 700;
   background: var(--color-tone-running-bg);
@@ -474,9 +519,15 @@ textarea {
   .nd-nav-item {
     flex-direction: row;
     justify-content: flex-start;
-    gap: var(--space-3);
+    gap: var(--space-2);
     padding-inline: var(--space-4);
     font-size: var(--font-size-body);
+  }
+  /* 件数は、横の帯では行の終わりの中央に置く */
+  .nd-count {
+    inset-block-start: 50%;
+    inset-inline-end: var(--space-3);
+    transform: translateY(-50%);
   }
   .nd-place [data-nested] {
     padding-inline-start: var(--space-4);
@@ -492,7 +543,7 @@ textarea {
   }
   .nd-body > main {
     max-inline-size: var(--size-content-max);
-    padding: var(--space-8);
+    padding: var(--space-6) var(--space-8);
   }
 }
 
@@ -543,8 +594,25 @@ textarea {
   overflow-wrap: anywhere;
 }
 
+/* 行の中身は、間を空けて横に並べる。行の全体を押せるリンクは幅いっぱいに広げる */
+.nd-queue > li:not(.nd-queue-row) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+.nd-queue > li > .nd-queue-row {
+  flex: 1 1 100%;
+}
+
+/* 行の中の入れ子の一覧（レーンの課題など）は、行の幅いっぱいに次の段へ送る */
+.nd-queue-row > ul {
+  flex-basis: 100%;
+  margin-block: 0;
+}
+
 .nd-queue li + li {
-  border-block-start: 1px solid;
+  border-block-start: 1px solid var(--color-border);
 }
 
 .nd-organizers-chat {
@@ -640,6 +708,10 @@ textarea {
 }
 .nd-chat-end {
   scroll-margin-block-end: var(--nd-chat-bottom);
+}
+/* 会話の文を書く欄は、会話の幅いっぱいに使う */
+.nd-composer .nd-field {
+  max-inline-size: none;
 }
 .nd-composer textarea {
   min-block-size: calc(var(--size-target-min) * 2);
@@ -753,10 +825,46 @@ textarea {
   gap: var(--space-2);
   min-block-size: var(--size-target-min);
 }
+/* 押せる範囲は 44px のまま、見える印だけを文字に合わせた大きさにする */
 .nd-choice input {
+  appearance: none;
+  display: grid;
+  place-content: center;
   inline-size: var(--size-target-min);
   block-size: var(--size-target-min);
   flex: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.nd-choice input::before {
+  content: "";
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  border: 2px solid var(--color-muted);
+  border-radius: var(--space-1);
+  background: var(--color-surface);
+}
+.nd-choice input[type="radio"]::before {
+  border-radius: 50%;
+}
+.nd-choice input:checked::before {
+  border-color: var(--color-primary-bg);
+  background: var(--color-primary-bg);
+  box-shadow: inset 0 0 0 3px var(--color-surface);
+}
+.nd-choice input:disabled::before {
+  opacity: 0.5;
+}
+/* 色を OS が決める表示では、塗りが消えるので OS の部品に戻す */
+@media (forced-colors: active) {
+  .nd-choice input {
+    appearance: auto;
+  }
+  .nd-choice input::before {
+    content: none;
+  }
 }
 .nd-choice .nd-note {
   display: block;
@@ -768,10 +876,14 @@ textarea {
   overflow-wrap: anywhere;
 }
 .nd-machine {
+  background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--space-2);
-  padding: var(--space-2);
-  margin-block-end: var(--space-2);
+  border-radius: var(--radius-base);
+  padding: var(--space-3) var(--space-4);
+  margin-block-end: var(--space-3);
+}
+.nd-machine > :first-child {
+  margin-block-start: 0;
 }
 .nd-local-rows {
   display: grid;
