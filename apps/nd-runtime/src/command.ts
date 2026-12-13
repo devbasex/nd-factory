@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 
 export type CommandResult = { code: number; stdout: string; stderr: string };
-export type CommandOptions = {
+type CommandOptions = {
   input?: string;
   timeoutMs?: number;
   /** 打つ作業ディレクトリ */
