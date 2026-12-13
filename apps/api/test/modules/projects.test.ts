@@ -95,7 +95,7 @@ function world(options: { github?: boolean } = {}) {
   const scope = createApiScope(table.db);
   const deps: DispatchDeps = {
     operations: OPERATIONS,
-    handlers: createProjectHandlers({ clock, github: options.github === false ? null : github, webOrigin: "https://app.example.com", visibleProjects: (p) => visibleProjectIds(p, scope), log }),
+    handlers: createProjectHandlers({ clock, github: options.github === false ? null : github, webOrigin: "https://app.example.com", visibleProjects: (p) => visibleProjectIds(p, scope), stopSprints: async () => {}, log }),
     scope,
     auth: {} as AuthSetup,
     db: table.db,

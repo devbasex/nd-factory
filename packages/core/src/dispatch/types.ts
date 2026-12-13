@@ -98,12 +98,15 @@ export type WriteConflict = { readonly result: ItemResult } | { readonly existin
 // createdUserId は sessions.create の初回で利用者を作った要素だけが返し、記録の主体をその利用者の人にする（audit の actorOfCreatedUser）。
 // unsettled はハンドラーが結果を確定できないとき（同じ冪等キーの前の実行がリースを持つ logins.delete）に立てる。dispatch は要素を 409 in_progress にし、
 // result・writes・conflicts を読まず、状態の書き込み・要素の記録の行・冪等キーの済みの行を書かず、冪等キーのリースも解放しない
+// afterCommit は、書き込みが確定した後に 1 回だけ呼ぶ続きの仕事。失敗しても要素の結果を変えず、呼ばれないこともあるので、
+// ほかの契機（定期の処理など）が同じ所から続けられる仕事だけを置く。全部か無かの操作では呼ばない
 export type HandlerOutput = {
   readonly result: ItemResult;
   readonly writes: readonly TransactItem[];
   readonly conflicts?: readonly (WriteConflict | undefined)[];
   readonly createdUserId?: Id<"usr">;
   readonly unsettled?: true;
+  readonly afterCommit?: () => Promise<void>;
 };
 
 // 要素は操作の形の正本で検証した後の値

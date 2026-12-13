@@ -3,13 +3,16 @@ import { writeRow } from "@nd-factory/contracts/row-codec";
 import { type MachineRow } from "@nd-factory/contracts/rows/local";
 import type { LaneRow } from "@nd-factory/contracts/rows/sprints";
 import { usageMonthCodec } from "@nd-factory/contracts/rows/teams";
+import type { Principal } from "@nd-factory/core/auth";
+import { createClock } from "@nd-factory/core/clock";
 import type { Id } from "@nd-factory/core/ids";
 import type * as ContractsData from "@nd-factory/contracts/data";
 import { describe, expect, it, vi } from "vitest";
-import { failMachineLanes } from "../../src/modules/sprints/index.ts";
+import { settleTransfers } from "../../src/modules/projects/index.ts";
+import { failMachineLanes, stopTransferSprints } from "../../src/modules/sprints/index.ts";
 import { hasCycle, LOST_MS, sprintStateOf, UNCLAIMED_MS } from "../../src/modules/sprints/state.ts";
 import { bodyOf, machineRowNow, newEnv, register, send, serverNonceOf } from "./machine-harness.ts";
-import { delegation, HOST, human, id, INC, issue, MCH, MCH2, MEMBER, MEMBER_MCH, NO_PRJ, NO_SPRINT, OTHER_PRJ, OUTSIDER, OWNER, PRJ, refusal, type Result, T0, TEAM, uuid, world } from "./sprint-world.ts";
+import { delegation, HOST, human, id, INC, issue, MCH, MCH2, MEMBER, MEMBER_MCH, NO_PRJ, NO_SPRINT, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, type Result, T0, TEAM, uuid, world } from "./sprint-world.ts";
 
 // 同時に動くレーンが 1 本までのプランを足す（今の表は上限なしの 1 行だけ）
 vi.mock("@nd-factory/contracts/data", async (original) => {
@@ -462,5 +465,204 @@ describe("エンドポイント machine の上のレーンのやりとり", () =
     expect([reported.statusCode, bodyOf(reported)]).toEqual([200, expect.objectContaining({ results: ["closed"] })]);
     const broken = await send(e, { path: "/v1/machine/lane_instruction_results/create", body: { results: [] }, token: first.token, nonce: serverNonceOf(reported) });
     expect(broken.statusCode).toBe(400);
+  });
+});
+
+describe("割り当てを移す・閉じる（F6・#285）", () => {
+  const PROJECT_KEY = { pk: `PROJECT#${PRJ}`, sk: "PROJECT" };
+  // 移す人は、移す先のチームにも席を持つ。受け入れるのは移す先の持ち主（OUTSIDER）
+  function transferWorld() {
+    const w = world();
+    w.seat(OTHER_TEAM, OWNER, "member");
+    const project = async (principal = human(OWNER)) => (await w.read(principal, "projects.get", { project_id: PRJ })).item;
+    const version = () => Number(w.table.row("projects", PROJECT_KEY)?.["version"]);
+    const move = (principal = human(OWNER), over: object = {}) => w.call(principal, "project_transfers.create", { project_id: PRJ, to_team_id: OTHER_TEAM, version: version(), ...over });
+    const moved = async () => (await move()).item["transfer_id"] as string;
+    const incoming = async (principal = human(OUTSIDER)) => (await w.read(principal, "project_transfers.list", { team_id: OTHER_TEAM })).items;
+    const accept = (transfer_id: string, principal = human(OUTSIDER), over: object = {}) => w.read(principal, "project_transfers.accept", { transfer_id, team_id: OTHER_TEAM, version: version(), ...over });
+    const withdraw = (transfer_id: string, principal = human(OWNER)) => w.read(principal, "project_transfers.delete", { transfer_id, project_id: PRJ, version: version() });
+    const close = (principal = human(OWNER)) => w.read(principal, "projects.close", { project_id: PRJ, version: version() });
+    const settle = (outOfTime = false) => settleTransfers({ db: w.db, clock: createClock(() => w.now.ms), log: w.log, stopSprints: stopTransferSprints }, () => outOfTime);
+    const assignments = () => w.table.rows("projects").filter((r) => String(r["sk"]).startsWith("ASSIGN#"));
+    return { ...w, projectView: project, version, move, moved, incoming, accept, withdraw, close, settle, assignments };
+  }
+
+  it("S7-3: 移す先の持ち主が受け入れると、移す前のチームから見えなくなり、移す先から見える", async () => {
+    const w = transferWorld();
+    const transferId = await w.moved();
+    expect(await w.projectView(human(MEMBER))).toMatchObject({ team_id: TEAM, transfer: { transfer_id: transferId, to_team_id: OTHER_TEAM, to_team_name: "acme", state: "waiting" } });
+    // 受け入れの前は、移す先の持ち主の本人だけが名前を読める
+    expect(await w.incoming()).toEqual([expect.objectContaining({ transfer_id: transferId, project_name: "acme-web", from_team_id: TEAM, state: "waiting", version: 2 })]);
+    expect(await w.incoming(human(OWNER))).toEqual([]);
+    expect(await w.read(human(OUTSIDER), "projects.get", { project_id: PRJ })).toMatchObject(refusal(404, "not_found"));
+    expect(await w.accept(transferId, human(OWNER))).toMatchObject(refusal(403, "role_insufficient"));
+    expect(await w.accept(transferId, human(OUTSIDER), { version: 1 })).toMatchObject(refusal(409, "version_mismatch"));
+
+    expect(await w.accept(transferId)).toMatchObject({ ok: true, item: { transfer_id: transferId, project_id: PRJ } });
+    expect(await w.read(human(MEMBER), "projects.get", { project_id: PRJ })).toMatchObject(refusal(404, "not_found"));
+    expect((await w.read(human(MEMBER), "projects.list", {})).items).toEqual([]);
+    expect(await w.projectView(human(OUTSIDER))).toMatchObject({ team_id: OTHER_TEAM, transfer: null });
+    const [assignment] = w.assignments();
+    expect(assignment).toMatchObject({ team_id: OTHER_TEAM, confirmed_by: OWNER, accepted_by: OUTSIDER });
+    expect(w.table.row("projects", PROJECT_KEY)).toMatchObject({ current_team_id: OTHER_TEAM, current_assign_id: assignment?.["assign_id"] });
+    expect(Object.keys(w.table.row("projects", PROJECT_KEY) ?? {}).filter((k) => k.startsWith("transfer"))).toEqual([]);
+    expect(await w.incoming()).toEqual([]);
+    expect(await w.accept(transferId)).toMatchObject(refusal(404, "not_found"));
+  });
+
+  it("移す確定で待ちのレーンを取り消し、動いているレーンが終わるまで受け入れを 409 で拒む", async () => {
+    const w = transferWorld();
+    const waiting = await w.started({ issues: ["acme/docs#9"], machine_id: MCH2 });
+    const running = await w.started({ issues: ["acme/web#12", "acme/api#3"], lanes: [{ repository: "acme/api", after: ["acme/web"] }] });
+    const lane = await w.launch(running);
+    const transferId = await w.moved();
+    expect(await w.sprint(waiting)).toMatchObject({ state: "canceled", end_reason: "project_transferred" });
+    expect((await w.lanes(running)).map((l) => [l.repository, l.state]).sort()).toEqual([["acme/Web", "running"], ["acme/api", "canceled"]]);
+    expect(await w.projectView()).toMatchObject({ unfinished_sprints: 1, transfer: { state: "stopping" } });
+    expect(await w.incoming()).toMatchObject([{ state: "stopping" }]);
+    expect(await w.accept(transferId)).toMatchObject(refusal(409, "state_mismatch"));
+
+    await w.heartbeat([w.run(lane, [{ issue: 12, result: "done" }])]);
+    expect(await w.projectView()).toMatchObject({ unfinished_sprints: 0, transfer: { state: "waiting" } });
+    expect(await w.accept(transferId)).toMatchObject({ ok: true });
+  });
+
+  it("移した後に止まったか人を待ったレーンと、確定の直後に止められなかったレーンは、定期の処理が取り消す", async () => {
+    const w = transferWorld();
+    const id = await w.started();
+    const lane = await w.launch(id);
+    const transferId = await w.moved();
+    await w.heartbeat([w.run(lane, [{ issue: 12, result: "waiting" }])]);
+    await w.settle(true);
+    expect(await w.lane(id)).toMatchObject({ state: "waiting_human" });
+    await w.settle();
+    expect(await w.lane(id)).toMatchObject({ state: "canceled" });
+    expect(await w.accept(transferId)).toMatchObject({ ok: true });
+    await w.settle();
+    expect(await w.projectView(human(OUTSIDER))).toMatchObject({ team_id: OTHER_TEAM });
+
+    // 直後の停止が落ちても、移しは確定したまま残る
+    const broken = transferWorld();
+    const left = await broken.started();
+    const query = broken.table.db.query.bind(broken.table.db);
+    broken.db.query = async (name, ...rest) => {
+      if (name === "sprints" && broken.table.row("projects", PROJECT_KEY)?.["transfer_in_progress"] !== undefined) throw new Error("届かない");
+      return query(name, ...rest);
+    };
+    expect(await broken.move()).toMatchObject({ ok: true });
+    broken.db.query = query;
+    expect(await broken.lane(left)).toMatchObject({ state: "waiting" });
+    await broken.settle();
+    expect(await broken.lane(left)).toMatchObject({ state: "canceled" });
+  });
+
+  it("移しの ID が今のものと違う停止は、何も止めない", async () => {
+    const w = transferWorld();
+    const id = await w.started();
+    await stopTransferSprints(w.db, { project_id: PRJ, transfer_id: `trf_${uuid(5)}` }, new Date(w.now.ms).toISOString());
+    expect(await w.lane(id)).toMatchObject({ state: "waiting" });
+  });
+
+  it("I3: 委任とレーンの主体では、移す・受け入れる・取り下げる・閉じるが 403 になる", async () => {
+    const w = transferWorld();
+    const transferId = await w.moved();
+    const before = w.table.rows("projects");
+    const scoped = (userId: Id<"usr">): Principal => ({ ...delegation(userId), scope: { projectIds: [PRJ, OTHER_PRJ], operations: "manage" } }) as Principal;
+    const runner: Principal = { kind: "runner", laneId: `lane_${uuid(8)}` as Id<"lane">, projectId: PRJ, generation: 1 };
+    for (const [principal, reason] of [[scoped(OWNER), "human_only"], [scoped(OUTSIDER), "human_only"], [runner, "scope_insufficient"]] as const) {
+      for (const act of [() => w.move(principal), () => w.accept(transferId, principal), () => w.withdraw(transferId, principal), () => w.close(principal)]) {
+        expect(await act()).toMatchObject({ status: 403, reason });
+      }
+    }
+    expect(w.table.rows("projects")).toEqual(before);
+    // 持ち主の委任にも、受け入れの前のプロジェクトの名前を見せない
+    expect(await w.incoming(scoped(OUTSIDER))).toEqual([]);
+  });
+
+  it("受け入れは、止め終えていることを割り当ての差し替えと同じ書き込みの条件で照らす", async () => {
+    const w = transferWorld();
+    const transferId = await w.moved();
+    const write = w.table.db.transactWrite.bind(w.table.db);
+    w.db.transactWrite = async (items) => {
+      // 判定の後に、版を変えずに数だけが変わっても止まる
+      if (items.some((i) => i.key.sk?.startsWith("ASSIGN#"))) w.table.seed("projects", { ...w.table.row("projects", PROJECT_KEY), running_sprints: 1 } as never);
+      return write(items);
+    };
+    expect(await w.accept(transferId)).toMatchObject({ ok: false, status: 409 });
+    expect(w.table.row("projects", PROJECT_KEY)).toMatchObject({ current_team_id: TEAM, transfer_in_progress: transferId });
+    expect(w.assignments()).toEqual([]);
+  });
+
+  it("移している間は、新しいスプリントも、続きも、次の移しも、閉じることも始められない", async () => {
+    const w = transferWorld();
+    await w.launch(await w.started());
+    await w.moved();
+    for (const act of [() => w.start({ issues: ["acme/api#1"] }), w.move, w.close]) expect(await act()).toMatchObject(refusal(409, "project_transfer_in_progress"));
+  });
+
+  it("移せないチームと古い版は断り、何も書かない", async () => {
+    const w = transferWorld();
+    expect(await w.move(human(OWNER), { to_team_id: TEAM })).toMatchObject(refusal(400, "item_invalid"));
+    expect(await w.move(human(OWNER), { to_team_id: id("team", 0xdead) })).toMatchObject(refusal(404, "not_found"));
+    expect(await w.move(human(OWNER), { version: 9 })).toMatchObject(refusal(409, "version_mismatch"));
+    expect(await w.move(human(MEMBER))).toMatchObject(refusal(403, "role_insufficient"));
+    w.project(PRJ, TEAM, { progress_db_rotation_pending: true });
+    expect(await w.move()).toMatchObject(refusal(409, "credential_rotation_in_progress"));
+    expect(w.table.row("projects", PROJECT_KEY)?.["transfer_in_progress"]).toBeUndefined();
+  });
+
+  it("取り下げると、止め終えていれば印がすぐ消え、まだなら止め終えた後に定期の処理が消す", async () => {
+    const w = transferWorld();
+    const first = await w.moved();
+    expect(await w.withdraw(first)).toMatchObject({ ok: true });
+    expect(await w.projectView()).toMatchObject({ team_id: TEAM, transfer: null });
+
+    const lane = await w.launch(await w.started());
+    const second = await w.moved();
+    expect(await w.withdraw(second)).toMatchObject({ ok: true });
+    expect(await w.projectView()).toMatchObject({ transfer: { state: "withdrawn" } });
+    expect(await w.incoming()).toEqual([]);
+    expect(await w.accept(second)).toMatchObject(refusal(404, "not_found"));
+    expect(await w.withdraw(second)).toMatchObject(refusal(409, "state_mismatch"));
+    await w.settle();
+    expect(await w.start({ issues: ["acme/api#1"] })).toMatchObject(refusal(409, "project_transfer_in_progress"));
+    await w.heartbeat([w.run(lane, [{ issue: 12, result: "done" }])]);
+    await w.settle();
+    expect(await w.projectView()).toMatchObject({ transfer: null });
+    expect(await w.start({ issues: ["acme/api#1"] })).toMatchObject({ ok: true });
+  });
+
+  it("移しが終わった直後に確定する前のチームの要求は、404 になり何も始めない", async () => {
+    const w = transferWorld();
+    w.seat(OTHER_TEAM, OUTSIDER, "owner");
+    const write = w.table.db.transactWrite.bind(w.table.db);
+    let moved = false;
+    w.db.transactWrite = async (items) => {
+      if (!moved && items.some((i) => i.table === "sprints")) {
+        moved = true;
+        w.project(PRJ, OTHER_TEAM, { version: 2 });
+      }
+      return write(items);
+    };
+    expect(await w.start({ machine_id: MEMBER_MCH }, human(MEMBER))).toMatchObject(refusal(404, "not_found"));
+    expect(w.table.rows("sprints")).toEqual([]);
+  });
+
+  it("終わっていないスプリントがあれば閉じず、閉じたプロジェクトはどのチームからも見えない", async () => {
+    const w = transferWorld();
+    const sprintId = await w.started();
+    expect(await w.close()).toMatchObject(refusal(409, "sprints_not_finished"));
+    expect(await w.lane(sprintId)).toMatchObject({ state: "waiting" });
+    expect(await w.call(human(OWNER), "sprints.cancel", { sprint_id: sprintId, version: 1 })).toMatchObject({ ok: true });
+    expect(await w.close(human(MEMBER))).toMatchObject(refusal(403, "role_insufficient"));
+    expect(await w.close()).toMatchObject({ ok: true, item: { project_id: PRJ } });
+    for (const principal of [human(OWNER), human(MEMBER), human(OUTSIDER), delegation(OWNER)]) {
+      expect(await w.read(principal, "projects.get", { project_id: PRJ })).toMatchObject(refusal(404, "not_found"));
+      expect(await w.read(principal, "sprints.get", { sprint_id: sprintId })).toMatchObject(refusal(404, "not_found"));
+      expect((await w.read(principal, "projects.list", {})).items.map((p) => p["project_id"])).not.toContain(PRJ);
+    }
+    expect(await w.start()).toMatchObject(refusal(404, "not_found"));
+    expect(w.assignments()).toEqual([expect.objectContaining({ confirmed_by: OWNER })]);
+    expect(w.assignments()[0]?.["team_id"]).toBeUndefined();
   });
 });

@@ -28,7 +28,7 @@ covers:
 | 端末の鍵 | `apps/nd-runtime/helpers/` ほか | OS の鍵の保管庫で署名する |
 | マシンの登録と認証 | `modules/machines/` | 登録の token・署名・版の照合・盗用の判定 |
 | 会話と進み具合の保存と読み出し | `modules/local/` | 続きの照合・量の上限・だれに見えるか |
-| 裏の処理 | `entries/` の 3 つ | WebSocket の接続・登録を解除したマシンの消去・定期の処理 |
+| 裏の処理 | `entries/` の 3 つ | WebSocket の接続・登録を解除したマシンの消去・定期の処理。定期の処理は、量の少ない[割り当ての移しの続き](users-and-teams.md#割り当てを変える流れ)を、会話の消去より先に行う |
 
 終了コードの正本は contracts にある。入れ方は [nd ランタイムの手順](../../operations/nd-runtime-setup.md) にある。
 

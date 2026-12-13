@@ -153,7 +153,7 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "local_inputs.withdraw",
 ];
 
-/** #5 が api-fn へつなぐ受け口 user の 11 の操作（プロジェクト・GitHub App の導入・リポジトリ）。スタックの PROJECT_OPERATIONS と同じ集まり */
+/** #5 と #285 が api-fn へつなぐ受け口 user の 16 の操作（プロジェクト・GitHub App の導入・リポジトリ・割り当てを移す・閉じる）。スタックの PROJECT_OPERATIONS と同じ集まり */
 const PROJECT_OPERATIONS: readonly string[] = [
   "projects.list",
   "projects.get",
@@ -166,6 +166,11 @@ const PROJECT_OPERATIONS: readonly string[] = [
   "repositories.list",
   "repositories.add",
   "repositories.remove",
+  "project_transfers.list",
+  "project_transfers.create",
+  "project_transfers.accept",
+  "project_transfers.delete",
+  "projects.close",
 ];
 
 /** #8 が api-fn へつなぐ受け口 user の 4 の操作（承認の依頼と止まった課題）。スタックの DECISION_OPERATIONS と同じ集まり */
@@ -191,7 +196,7 @@ const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [
     endpoint: "user",
     deployed: [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...SPRINT_OPERATIONS, ...DECISION_OPERATIONS],
     until: "残りの操作の課題",
-    why: "#4 は受け口 user のうち処理を持つ 18 の操作を、#399・#400・#402 は手元のマシンと手元の会話の 10 の操作を、#5 はプロジェクトの 11 の操作を、#6 はスプリントと実行の場所の 11 の操作を api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
+    why: "#4 は受け口 user のうち処理を持つ 18 の操作を、#399・#400・#402 は手元のマシンと手元の会話の 10 の操作を、#5 と #285 はプロジェクトの 16 の操作を、#6 はスプリントと実行の場所の 11 の操作を api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
   },
   { kind: "endpoint", endpoint: "runner", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）" },
   { kind: "receiver", receiver: "mcp", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）。#4 が api-fn を反映し、F1〜F3 の MCP の道具を出す" },

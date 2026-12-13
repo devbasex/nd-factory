@@ -17,7 +17,8 @@ import { fakeTable } from "../../../../packages/core/test/fakes/table.ts";
 import { createApiScope } from "../../src/entries/api-fn.ts";
 import { createDecisionHandlers } from "../../src/modules/decisions/index.ts";
 import type { GithubApp, GithubIssue } from "../../src/modules/projects/github-app.ts";
-import { createSprintHandlers, laneMachineRoutes } from "../../src/modules/sprints/index.ts";
+import { createProjectHandlers } from "../../src/modules/projects/index.ts";
+import { createSprintHandlers, laneMachineRoutes, stopTransferSprints } from "../../src/modules/sprints/index.ts";
 
 // 振り分け（認可・確定）と本物のハンドラーとマシン側の部品を、偽の表の上で動かす。索引は本体の行から生で引く
 
@@ -27,8 +28,7 @@ export const INC = "3f6c1a2b-4d5e-4f70-8a9b-0c1d2e3f4a5b";
 export const uuid = (n: number) => `01890a5d-ac96-774b-bcce-${n.toString(16).padStart(12, "0")}`;
 export const id = <K extends "usr" | "team" | "prj" | "mch" | "repo">(kind: K, n: number) => `${kind}_${uuid(n)}` as Id<K>;
 export const [OWNER, MEMBER, OUTSIDER] = [id("usr", 1), id("usr", 2), id("usr", 3)];
-const OTHER_TEAM = id("team", 2);
-export const TEAM = id("team", 1);
+export const [TEAM, OTHER_TEAM] = [id("team", 1), id("team", 2)];
 export const [PRJ, OTHER_PRJ, NO_PRJ] = [id("prj", 1), id("prj", 2), id("prj", 0xdead)];
 export const [MCH, MCH2, MEMBER_MCH] = [id("mch", 1), id("mch", 2), id("mch", 3)];
 export const NO_SPRINT = `spr_${uuid(0xdead)}`;
@@ -63,12 +63,13 @@ export function world(options: { plan?: string; host?: Partial<LaneReport>; issu
   const now = { ms: T0 };
   const clock = createClock(() => now.ms);
   const log = createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, () => {});
-  const KEYS: Record<string, string> = { "machine-lanes": "open_machine_id", "team-lanes": "open_team_id", "user-seats": "user_id", "team-projects": "current_team_id", waiting: "project_id" };
+  const KEYS: Record<string, string> = { "machine-lanes": "open_machine_id", "team-lanes": "open_team_id", "user-seats": "user_id", "team-projects": "current_team_id", transfers: "transfer_pending", waiting: "project_id" };
   const db: Db = {
     ...table.db,
     async queryIndex(name, index, key) {
       const column = KEYS[index];
-      return { items: table.rows(name).filter((r) => column === key.partition.column && r[column] === key.partition.value && (index !== "waiting" || r["waiting_since"] !== undefined)) as never, lastKey: null };
+      const { partition, sort } = key;
+      return { items: table.rows(name).filter((r) => column === partition.column && r[column] === partition.value && (sort === undefined || (sort.op === "=" && r[sort.column] === sort.value)) && (index !== "waiting" || r["waiting_since"] !== undefined)) as never, lastKey: null };
     },
   };
 
@@ -98,7 +99,11 @@ export function world(options: { plan?: string; host?: Partial<LaneReport>; issu
   const modules = { github, visibleProjects: (p: Principal) => visibleProjectIds(p, scope) };
   const deps: DispatchDeps = {
     operations: OPERATIONS,
-    handlers: { ...createSprintHandlers(modules), ...createDecisionHandlers(modules) },
+    handlers: {
+      ...createProjectHandlers({ ...modules, clock, webOrigin: "https://app.example.com", stopSprints: stopTransferSprints, log }),
+      ...createSprintHandlers(modules),
+      ...createDecisionHandlers(modules),
+    },
     scope,
     auth: {} as AuthSetup,
     db,
@@ -149,7 +154,7 @@ export function world(options: { plan?: string; host?: Partial<LaneReport>; issu
   };
   // 承認資料を送る 1 回
   const requestApproval = (request: ApprovalRequest, machineId: Id<"mch"> = MCH) => laneMachineRoutes.approval(db, machineId, request, clock, log);
-  return { requestApproval, table, db, log, now, call, read, start, started, lanes, lane, sprint, events, slots, openSprints, heartbeat, instructions, report, run, launch, machine, project };
+  return { requestApproval, table, db, log, now, call, read, start, started, lanes, lane, sprint, events, slots, openSprints, heartbeat, instructions, report, run, launch, machine, project, seat };
 }
 
 export const refusal = (status: number, reason: string) => ({ ok: false, status, reason });

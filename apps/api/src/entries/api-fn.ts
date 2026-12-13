@@ -23,7 +23,7 @@ import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2, Context } from "a
 import { createGithubApp, githubAppConfigOf, secretReader } from "../modules/projects/github-app.ts";
 import { createProjectHandlers, type ProjectModuleDeps } from "../modules/projects/index.ts";
 import { createProjectsOfTeams, projectTargetOf } from "../modules/projects/rows.ts";
-import { createSprintHandlers, laneMachineRoutes, type SprintModuleDeps, sprintTargetOf } from "../modules/sprints/index.ts";
+import { createSprintHandlers, laneMachineRoutes, type SprintModuleDeps, sprintTargetOf, stopTransferSprints } from "../modules/sprints/index.ts";
 import { createSeatsOf } from "../modules/teams/seats-of.ts";
 import { createTeamHandlers } from "../modules/teams/index.ts";
 import { createCognitoAdmin, createCognitoClient } from "../modules/users/cognito-admin.ts";
@@ -32,7 +32,7 @@ import { createAuthReaders } from "../modules/users/readers.ts";
 
 // HTTP の振り分けの起点（docs/nd-factory/detail/api.md の「流れ」）。readHttpCall → dispatch → writeHttpResponse を通す。
 // ハンドラーの表は、#4 の利用者とログインの 7 操作と、チーム・席・招待の 11 操作（#4 の詳細設計「API の起点の配線」）、
-// プロジェクト・GitHub App の導入・リポジトリの 11 操作（#5）、スプリント・レーン・課題の候補・実行の場所の 11 操作（#6）、承認と止まった課題の 4 操作（#8）、操作の記録の読み出し（#287）
+// プロジェクト・GitHub App の導入・リポジトリの 11 操作（#5）、割り当てを移す・閉じる 5 操作（#285）、スプリント・レーン・課題の候補・実行の場所の 11 操作（#6）、承認と止まった課題の 4 操作（#8）、操作の記録の読み出し（#287）
 
 // 関数の名前（ログの文脈の fn）
 const FN = "api-fn";
@@ -112,7 +112,8 @@ async function targetOf(db: Db, op: OperationDef, item: unknown): Promise<Target
   return { kind: "none" };
 }
 
-// 認可の読み手。ホステッドのレーンと割り当ての移し先は、持ち主の子（#372・#285）が書くまで何も見せない
+// 認可の読み手。ホステッドのレーンは、持ち主の子（#372）が書くまで何も見せない。
+// 移す先の持ち主が受け入れの前に読むのは、チームを指す project_transfers.list だけで、プロジェクトを指す要素は無い
 export function createApiScope(db: Db): ScopeReader {
   return {
     seatsOf: createSeatsOf(db),
@@ -297,13 +298,13 @@ export function cognitoTokenExchange(tokenUrl: string, clientId: string, deps: O
   };
 }
 
-// 利用者の 7 操作・チームの 11 操作・プロジェクトの 11 操作・スプリントと実行の場所の 11 操作・承認と止まった課題の 4 操作と、操作の記録の読み出しのハンドラーの表。鍵は操作の表の名前
+// 利用者の 7 操作・チームの 11 操作・プロジェクトの 16 操作・スプリントと実行の場所の 11 操作・承認と止まった課題の 4 操作と、操作の記録の読み出しのハンドラーの表。鍵は操作の表の名前
 export function createApiHandlers(deps: UserModuleDeps, projects: Pick<ProjectModuleDeps, "github" | "visibleProjects"> & Pick<SprintModuleDeps, "connections">): Readonly<Record<string, Handler>> {
   const log = deps.log === undefined ? {} : { log: deps.log };
   return {
     ...createUserHandlers(deps),
     ...createAuditHandlers(),
-    ...createProjectHandlers({ ...projects, clock: deps.clock, webOrigin: deps.config.webOrigin, ...log }),
+    ...createProjectHandlers({ ...projects, clock: deps.clock, webOrigin: deps.config.webOrigin, stopSprints: stopTransferSprints, ...log }),
     ...createSprintHandlers({ ...projects, ...log }),
     ...createDecisionHandlers(projects),
     ...createTeamHandlers({
@@ -334,7 +335,7 @@ export function machineEndpointDepsOf(env: Readonly<Record<string, string | unde
   };
 }
 
-// 既定の依存。時計・文書のクライアント・createDb・ログ・利用者とチームの 18 の操作・プロジェクトの 11 の操作・操作の記録の読み出し・手元のマシンの 4 つの操作・手元の会話の読み出しの 2 つの操作のハンドラーの表を組む。
+// 既定の依存。時計・文書のクライアント・createDb・ログ・利用者とチームの 18 の操作・プロジェクトの 16 の操作・操作の記録の読み出し・手元のマシンの 4 つの操作・手元の会話の読み出しの 2 つの操作のハンドラーの表を組む。
 // 環境変数がそろえば、Cognito の照らし（createCognitoCheck）・管理ポート・利用者の 3 つの認証の読み手・席の読み手を本物にする。
 // そろわなければ Cognito の照らしを持たずに組み（人の token を 401 で断つ）、ハンドラーは呼ばれない。
 // 署名の鍵・Webhook の秘密は持たず（ランナー・DB の用意の token を断つ）、委任・マシン・レーンの読み手は「無い」を返す

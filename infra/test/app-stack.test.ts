@@ -366,13 +366,13 @@ describe("AppStack（client_id なし）", () => {
     expect(deploy.props.Prune).toBe(false);
   });
 
-  it("人が呼ぶ経路は利用者とチームの 18 の操作と、手元のマシンと手元の会話の 10 の操作と、プロジェクトの 11 の操作と、スプリントと実行の場所の 11 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
+  it("人が呼ぶ経路は利用者とチームの 18 の操作と、手元のマシンと手元の会話の 10 の操作と、プロジェクトの 16 の操作と、スプリントと実行の場所の 11 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
     const routes = Object.values(resources(built.template)).filter(
       // エンドポイント machine の経路と WebSocket の経路は「手元のマシンと手元の会話の資源」のテストが照らす
       (r) => r.Type === "AWS::ApiGatewayV2::Route" && !/^(\$|POST \/v1\/machine\/)/.test(String(r.Properties?.RouteKey)),
     );
     const expected = routesData.filter((r) => [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...SPRINT_OPERATIONS, ...DECISION_OPERATIONS].includes(r.operation)).map((r) => `POST ${r.path}`);
-    expect(expected).toHaveLength(18 + 10 + 11 + 11 + 4);
+    expect(expected).toHaveLength(18 + 10 + 16 + 11 + 4);
     expect(routes.map((r) => r.Properties?.RouteKey).sort()).toEqual([...expected].sort());
     const fnId = apiFunction(built.template).id;
     for (const route of routes) {
@@ -696,13 +696,15 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     expect(purge.some((st) => JSON.stringify(st["Resource"]).includes(id))).toBe(false);
   });
 
-  it("API の関数と定期ジョブの関数は、レーンの表・事象の表・承認の表を読み書きでき、チームの表は読むだけ、プロジェクトの表は行の更新まで（#6）", () => {
+  it("API の関数と定期ジョブの関数は、レーンの表・事象の表・承認の表を読み書きでき、チームの表は読むだけ、プロジェクトの表は行の更新まで（#6）。移しを片づける定期ジョブだけが、プロジェクトの行を置き換え、移しの索引を引ける（#285）", () => {
     for (const name of ["acme-test-machine-api", "acme-test-local-purge"]) {
       const can = (action: string, table: string) =>
         statementsFor(built.template, functionNamed(built.template, name), `dynamodb:${action}`).some((st) => JSON.stringify(st["Resource"]).includes(`"${tableNamed(built.template, `acme-test-db-${table}`).id}"`));
       for (const table of ["sprints", "events", "decisions"]) for (const action of ["GetItem", "Query", "PutItem", "UpdateItem", "DeleteItem"]) expect(can(action, table), `${name} ${action} ${table}`).toBe(true);
       expect(["GetItem", "PutItem", "UpdateItem", "DeleteItem"].map((a) => can(a, "teams"))).toEqual([true, false, false, false]);
-      expect(["GetItem", "UpdateItem", "ConditionCheckItem", "PutItem", "DeleteItem"].map((a) => can(a, "projects"))).toEqual([true, true, true, false, false]);
+      expect(["GetItem", "UpdateItem", "ConditionCheckItem", "PutItem", "DeleteItem"].map((a) => can(a, "projects"))).toEqual([true, true, true, name.endsWith("local-purge"), false]);
+      const queries = statementsFor(built.template, functionNamed(built.template, name), "dynamodb:Query").some((st) => JSON.stringify(st["Resource"]).includes("/index/transfers"));
+      expect(queries, name).toBe(name.endsWith("local-purge"));
     }
   });
 

@@ -188,6 +188,7 @@ type Handled = {
   readonly createdUserId: Id<"usr"> | null;
   // 実行の ID。組み直しの呼び直しでも同じ値を渡す
   readonly attemptId: string;
+  readonly afterCommit: HandlerOutput["afterCommit"];
 };
 
 type Part = { readonly element: number; readonly writes: readonly TransactItem[]; readonly audit: TransactItem; readonly settle: TransactItem | null };
@@ -516,7 +517,7 @@ async function handle(c: Ctx, value: unknown, authz: AllowedAuthz, leased: Idemp
   if (output !== null && typeof output === "object" && output.unsettled === true) return failure(409, "in_progress");
   const checked = checkOutput(c, output);
   const createdUserId = principal.kind === "newcomer" ? (checked.createdUserId ?? null) : null;
-  return { result: checked.result, writes: checked.writes, conflicts: checked.conflicts, leased, authz, item: value, createdUserId, attemptId };
+  return { result: checked.result, writes: checked.writes, conflicts: checked.conflicts, leased, authz, item: value, createdUserId, attemptId, afterCommit: checked.afterCommit };
 }
 
 const isHandled = (p: ItemResult | Handled): p is Handled => "writes" in p && "leased" in p;
@@ -552,6 +553,11 @@ async function settleElement(c: Ctx, index: number, handled: Handled): Promise<I
     if (outcome.ok) {
       // 要約の主体は利用者を作ったトランザクションが確定してから替える
       if (h.createdUserId !== null) req.seen.createdUserId = h.createdUserId;
+      try {
+        await h.afterCommit?.();
+      } catch (error) {
+        req.log.warn("確定の後の仕事が終わらなかった", { operation: op.name, error: errorName(error) });
+      }
       return h.result;
     }
     if (!rebuildOnly(failedOf(outcome, slots))) break;
