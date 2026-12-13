@@ -19,7 +19,7 @@ import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
 import { useWriter } from "./shared/use-writer.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 
-// R16 承認待ちの一覧。止まったオーガナイザー・人を待つもの・動いているスプリントの順に節を出す
+// R16 承認待ちの一覧。止まったオーガナイザー・人を待つもの・止まった課題・動いているスプリントの順に節を出す
 // （web-screens.md の「承認の流れ」）。節の読み出しはプロジェクトごとで、読めなかったプロジェクトは数だけを出す
 
 // 見られるプロジェクトの読み出し（projects.list の全ページ）。枠の操作なので、組み立てが渡す
@@ -29,18 +29,13 @@ export type ApprovalsScreenProps = RouteScreenProps<"R16"> & { projects: Project
 
 // 行の型と値の並びは、操作の定義（packages/contracts）から引く
 type ApprovalRow = ListRow<"approvals.list">;
-type QuestionRow = ListRow<"questions.list">;
+type StoppedIssueRow = ListRow<"stopped_issues.list">;
 type SprintRow = ListRow<"sprints.list">;
 type StoppedRow = ListRow<"organizers.list">;
 type NoticeRow = ListRow<"notices.list">;
-// 承認の依頼と問いに共通の項目
-type WaitingRow = Pick<ApprovalRow, "project_id" | "organizer_title" | "issues" | "title" | "state" | "waiting_since">;
-
-// 人を待つもの 1 件。承認の依頼と問いを同じ並びにする
-type Waiting = WaitingRow & { id: string; kind: MessageKey; to: string };
 
 // 読めた結果は操作の名前を鍵にした値で届く。行の型は鍵の操作で決める
-function rowsOf<N extends "approvals.list" | "questions.list" | "sprints.list" | "organizers.list" | "notices.list">(
+function rowsOf<N extends "approvals.list" | "stopped_issues.list" | "sprints.list" | "organizers.list" | "notices.list">(
   parts: Readonly<Record<string, unknown>>,
   op: N,
 ): ListRow<N>[] {
@@ -49,31 +44,16 @@ function rowsOf<N extends "approvals.list" | "questions.list" | "sprints.list" |
 
 const GATE_KEYS: Record<ApprovalRow["gate"], MessageKey> = {
   design: "screens.approvals.kinds.design",
-  release: "screens.approvals.kinds.release",
-  redline: "screens.approvals.kinds.redline",
+  merge: "screens.approvals.kinds.merge",
+  other: "screens.approvals.kinds.other",
   issue_request: "screens.approvals.kinds.issueRequest",
 };
 
 const sinceOf = (iso: string | null) => (iso === null ? Number.POSITIVE_INFINITY : Date.parse(iso));
 
-// 承認の依頼と問いの待っているものを、待ち始めた古い順に並べる
-function waitingOf(approvals: readonly ApprovalRow[], questions: readonly QuestionRow[]): Waiting[] {
-  const rows: Waiting[] = [
-    ...approvals.map((r) => ({
-      ...r,
-      id: r.approval_id,
-      kind: GATE_KEYS[r.gate],
-      to: generatePath(routePath("R6"), { projectId: r.project_id, approvalId: r.approval_id }),
-    })),
-    ...questions.map((r) => ({
-      ...r,
-      id: r.question_id,
-      kind: "screens.approvals.kinds.question" as const,
-      to: generatePath(routePath("R7"), { projectId: r.project_id, questionId: r.question_id }),
-    })),
-  ];
-  return rows.filter((r) => r.state === "waiting").sort((a, b) => sinceOf(a.waiting_since) - sinceOf(b.waiting_since));
-}
+// 待っている承認の依頼を、待ち始めた古い順に並べる
+const waitingOf = (approvals: readonly ApprovalRow[]): ApprovalRow[] =>
+  approvals.filter((r) => r.state === "waiting").sort((a, b) => sinceOf(a.waiting_since) - sinceOf(b.waiting_since));
 
 const SPRINT_BADGES: Record<"running" | "stopped", { tone: StatusBadgeProps["tone"]; key: MessageKey }> = {
   running: { tone: "running", key: "screens.approvals.states.running" },
@@ -164,10 +144,10 @@ export function ApprovalsScreen({ client, io, self, projects }: ApprovalsScreenP
   const [only, setOnly] = useState("");
 
   const spec = useMemo(
-    (): ReadSpec<"R16", { approvals: ApprovalRow[]; questions: QuestionRow[]; sprints: SprintRow[] }> => ({
+    (): ReadSpec<"R16", { approvals: ApprovalRow[]; stoppedIssues: StoppedIssueRow[]; sprints: SprintRow[] }> => ({
       reads: [
         { op: "approvals.list", item: { state: "waiting" }, perProject: { kind: "approvals-list", prefix: "waiting" } },
-        { op: "questions.list", item: { state: "waiting" }, perProject: { kind: "approvals-list", prefix: "waiting" } },
+        { op: "stopped_issues.list", item: {}, perProject: { kind: "approvals-list", prefix: "waiting" } },
         { op: "sprints.list", item: { states: ["running", "stopped"] }, perProject: { kind: "sprint-list", prefix: "running" } },
       ],
       perProject: { projects: check },
@@ -175,7 +155,7 @@ export function ApprovalsScreen({ client, io, self, projects }: ApprovalsScreenP
       returnTo: "/approvals",
       select: (parts) => ({
         approvals: rowsOf(parts, "approvals.list"),
-        questions: rowsOf(parts, "questions.list"),
+        stoppedIssues: rowsOf(parts, "stopped_issues.list"),
         sprints: rowsOf(parts, "sprints.list"),
       }),
     }),
@@ -232,14 +212,15 @@ export function ApprovalsScreen({ client, io, self, projects }: ApprovalsScreenP
   };
 
   const value = valueOf(read);
-  const waiting = value === null ? [] : waitingOf(value.approvals, value.questions);
+  const waiting = value === null ? [] : waitingOf(value.approvals);
+  const stoppedIssues = value === null ? [] : [...value.stoppedIssues].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
   const sprints =
     value === null
       ? []
       : value.sprints
           .filter((s): s is SprintRow & { state: "running" | "stopped" } => s.state === "running" || s.state === "stopped")
           .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
-  const pending = usePendingTargets(io.device, waiting.map((w) => w.id).join());
+  const pending = usePendingTargets(io.device, waiting.map((w) => w.approval_id).join());
   // 止まったオーガナイザーは、自分が立てたものだけを出す（ダミーは行を絞らない）
   const stopped = (valueOf(stoppedRead) ?? []).filter((o) => o.state === "stopped" && o.created_by === self);
   // 自分の利用者の ID が無いと自分のものを選べないので、読めなかったことにする
@@ -247,11 +228,11 @@ export function ApprovalsScreen({ client, io, self, projects }: ApprovalsScreenP
     self === null || stoppedRead.kind === "error" || (stoppedRead.kind === "rows" && (stoppedRead.unreadProjects ?? 0) > 0);
   const unreadProjects = read.kind === "rows" ? (read.unreadProjects ?? 0) : 0;
 
-  const storedNames = useStoredNames(io.device, [...stopped, ...waiting, ...sprints].map((r) => r.project_id).join());
+  const storedNames = useStoredNames(io.device, [...stopped, ...waiting, ...stoppedIssues, ...sprints].map((r) => r.project_id).join());
   const names = listedNames ?? storedNames;
 
   // 絞り込みの選択肢は、行のあるプロジェクトだけにする。読めなかったプロジェクトの名前を出さない
-  const shownIds = [...new Set([...stopped, ...waiting, ...sprints].map((r) => r.project_id))].filter((id) => names.has(id));
+  const shownIds = [...new Set([...stopped, ...waiting, ...stoppedIssues, ...sprints].map((r) => r.project_id))].filter((id) => names.has(id));
   const filter = shownIds.includes(only) ? only : "";
   const within = <T extends { project_id: string }>(rows: readonly T[]) => (filter === "" ? rows : rows.filter((r) => r.project_id === filter));
 
@@ -261,11 +242,12 @@ export function ApprovalsScreen({ client, io, self, projects }: ApprovalsScreenP
   else if (read.kind === "error") body = <ErrorNotice code="unavailable" onRetry={read.reload} />;
   else if (read.kind === "notFound" || read.kind === "held") body = <EmptyState kind="notFound" nextTo="/" />;
   else if (value === null) body = <EmptyState kind="offlineNotCached" nextTo="/" />;
-  else if (waiting.length === 0 && sprints.length === 0 && stopped.length === 0 && unreadProjects === 0 && !stoppedFailed) {
+  else if (waiting.length === 0 && stoppedIssues.length === 0 && sprints.length === 0 && stopped.length === 0 && unreadProjects === 0 && !stoppedFailed) {
     body = stoppedRead.kind === "loading" ? <Loading /> : <EmptyState kind="empty" nextTo="/" />;
   } else {
     const shownStopped = within(stopped);
     const shownWaiting = within(waiting);
+    const shownIssues = within(stoppedIssues);
     const shownSprints = within(sprints);
     body = (
       <div data-state="rows">
@@ -312,14 +294,19 @@ export function ApprovalsScreen({ client, io, self, projects }: ApprovalsScreenP
           ) : (
             <ul className="nd-queue">
               {shownWaiting.map((w) => (
-                <Row key={w.id} id={w.id} to={w.to} onOpen={open}>
-                  {unread.has(w.id) ? (
+                <Row
+                  key={w.approval_id}
+                  id={w.approval_id}
+                  to={generatePath(routePath("R6"), { projectId: w.project_id, approvalId: w.approval_id })}
+                  onOpen={open}
+                >
+                  {unread.has(w.approval_id) ? (
                     <span className="nd-unread" data-unread="">
                       <span aria-hidden="true">●</span>
                       {t("screens.approvals.items.unread")}
                     </span>
                   ) : null}
-                  <StatusBadge tone="waiting" labelKey={w.kind} />
+                  <StatusBadge tone="waiting" labelKey={GATE_KEYS[w.gate]} />
                   <span>{w.title}</span>
                   <ProjectName names={names} id={w.project_id} />
                   {w.issues.length === 0 ? null : <span className="nd-note">{w.issues.join(" ")}</span>}
@@ -332,7 +319,7 @@ export function ApprovalsScreen({ client, io, self, projects }: ApprovalsScreenP
                       </time>
                     </span>
                   )}
-                  {pending.has(w.id) ? <StatusBadge tone="pending" labelKey="pending.waiting" /> : null}
+                  {pending.has(w.approval_id) ? <StatusBadge tone="pending" labelKey="pending.waiting" /> : null}
                   {w.organizer_title === null ? null : (
                     <span className="nd-note">{t("screens.approvals.items.organizer", { title: w.organizer_title })}</span>
                   )}
@@ -341,6 +328,25 @@ export function ApprovalsScreen({ client, io, self, projects }: ApprovalsScreenP
             </ul>
           )}
         </section>
+        {shownIssues.length === 0 ? null : (
+          <section aria-label={t("screens.approvals.items.stoppedIssues")} data-section="stopped-issues">
+            <h2>{t("screens.approvals.items.stoppedIssues")}</h2>
+            <ul className="nd-queue">
+              {shownIssues.map((i) => (
+                <Row key={`${i.lane_id} ${i.issue}`} id={i.issue} to={generatePath(routePath("R5"), { projectId: i.project_id, sprintId: i.sprint_id })} onOpen={open}>
+                  <StatusBadge tone="stopped" labelKey="screens.approvals.states.stopped" />
+                  <span>{i.issue}</span>
+                  <ProjectName names={names} id={i.project_id} />
+                  {i.stop_reason === null ? null : <span className="nd-note">{t(reasonKey(i.stop_reason))}</span>}
+                  {i.stop_text === null ? null : <span className="nd-note">{i.stop_text}</span>}
+                  <span className="nd-note">
+                    <TimeText iso={i.updated_at} mode="relative" />
+                  </span>
+                </Row>
+              ))}
+            </ul>
+          </section>
+        )}
         {shownSprints.length === 0 ? null : (
           <section aria-label={t("screens.approvals.items.sprints")} data-section="sprints">
             <h2>{t("screens.approvals.items.sprints")}</h2>

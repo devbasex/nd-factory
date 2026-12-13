@@ -20,7 +20,7 @@
     {
       "ok": true,
       "item": {
-        "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d012",
+        "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d022",
         "state": "answered",
         "version": 2
       }
@@ -28,7 +28,7 @@
     {
       "ok": true,
       "item": {
-        "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d022",
+        "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d012",
         "state": "answered",
         "version": 2
       }
@@ -71,6 +71,11 @@
       "ok": false,
       "status": 409,
       "reason": "in_progress"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "not_machine_owner"
     }
   ],
   "byRole": null,

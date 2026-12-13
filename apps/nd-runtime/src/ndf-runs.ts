@@ -5,6 +5,7 @@ import { type LaneReport, RUN_REASON_MAX, runEntry, RUNS_MAX, type RunEntry } fr
 import { z } from "zod";
 import { STOP_TEXT_MAX } from "@nd-factory/contracts/rows/sprints";
 import { githubRepo } from "@nd-factory/contracts/values";
+import { type Approval, approvalOf, cut } from "./approvals.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
 import { isErrno } from "./state.ts";
 
@@ -35,13 +36,13 @@ const itemSchema = z.looseObject({
 });
 
 /** レーンの課題の進み。`result` は訳さずに送り、訳は API が行うので、知らない値も通す */
-const laneItemSchema = itemSchema.extend({ result: z.string(), unmet: z.array(z.string()).nullish() });
+const laneItemSchema = itemSchema.extend({ result: z.string(), unmet: z.array(z.string()).nullish(), approval: z.unknown().optional() });
 
 type RejectReason = "repo_missing" | "not_found" | "too_old" | "timeout" | "failed" | "version" | "shape";
 /** `item` は読めなかった Issue（`#<番号>`）。リポジトリの全体を読めなければ、打ったコマンド */
 export type RunRepo = { path: string; sending: number; rejected: { item: string; reason: RejectReason }[] };
-/** 1 つのリポジトリの `--status` の、レーンの課題へ載せる形。知らない版なら items は空 */
-export type RepoStatus = { path: string; status_version: string; items: LaneRunItem[] };
+/** 1 つのリポジトリの `--status` の、レーンの課題へ載せる形と、承認を待つ課題の承認資料。知らない版ならどちらも空 */
+export type RepoStatus = { path: string; status_version: string; items: LaneRunItem[]; approvals: Approval[] };
 export type NdfRuns = { runs: RunEntry[]; repos: RunRepo[]; statuses: RepoStatus[] };
 
 const COMMAND = ["run", "--status"] as const;
@@ -102,7 +103,7 @@ async function readRepo(ndf: CommandRunner, repo: string, signal?: AbortSignal):
   if (!output.success) return "shape";
   const status_version = JSON.stringify(output.data.metrics.status_version).slice(0, 64);
   if (output.data.metrics.status_version !== NDF_STATUS_VERSION) {
-    return { entries: [], rejected: [{ item: `ndf ${COMMAND.join(" ")}`, reason: "version" }], status: { status_version, items: [] } };
+    return { entries: [], rejected: [{ item: `ndf ${COMMAND.join(" ")}`, reason: "version" }], status: { status_version, items: [], approvals: [] } };
   }
   const entries: RunEntry[] = [];
   const rejected: RunRepo["rejected"] = [];
@@ -111,7 +112,8 @@ async function readRepo(ndf: CommandRunner, repo: string, signal?: AbortSignal):
     if (entry !== null) entries.push(entry);
     else rejected.push({ item: z.looseObject({ name: itemSchema.shape.name }).safeParse(item).data?.name ?? `${i + 1} 件目`, reason: "shape" });
   });
-  return { entries, rejected, status: { status_version, items: output.data.items.flatMap(laneItemOf) } };
+  const lane = output.data.items.flatMap(laneItemOf);
+  return { entries, rejected, status: { status_version, items: lane.map((i) => i.item), approvals: lane.flatMap((i) => i.approval ?? []) } };
 }
 
 function entryOf(repo: string, item: unknown): RunEntry | null {
@@ -126,31 +128,30 @@ function entryOf(repo: string, item: unknown): RunEntry | null {
     step,
     pr,
     state,
-    reason: state === "stopped" ? cut(reason, RUN_REASON_MAX) : null,
+    reason: state !== "stopped" || reason === null ? null : cut(reason, RUN_REASON_MAX),
     usd,
     updated_at: new Date(updated_at).toISOString(),
   });
   return entry.success ? entry.data : null;
 }
 
-/** 上限で切る。サロゲートペアの片方を残さない */
-const cut = (text: string | null, max: number): string | null => text?.slice(0, max).replace(/[\uD800-\uDBFF]$/, "") ?? null;
-
-function laneItemOf(item: unknown): LaneRunItem[] {
+function laneItemOf(item: unknown): { item: LaneRunItem; approval: Approval | null }[] {
   const parsed = laneItemSchema.safeParse(item);
   if (!parsed.success) return [];
   const { name, result, step, pr, usd, updated_at, reason, unmet } = parsed.data;
+  const approval = result === "waiting" && step !== null ? approvalOf(Number(name.slice(1)), step, parsed.data.approval) : null;
   const sent = laneRunItem.safeParse({
     issue: Number(name.slice(1)),
     result,
     step,
     pr,
-    reason: cut(reason, STOP_TEXT_MAX),
+    reason: reason === null ? null : cut(reason, STOP_TEXT_MAX),
     unmet: (unmet ?? []).flatMap((text) => cut(text, 200) || []).slice(0, 10),
     usd,
     updated_at: new Date(updated_at).toISOString(),
+    ...(approval === null ? {} : { approval_digest: approval.digest }),
   });
-  return sent.success ? [sent.data] : [];
+  return sent.success ? [{ item: sent.data, approval }] : [];
 }
 
 /** リポジトリのディレクトリの `origin` が指す GitHub の `owner/name`。読めなければ null */

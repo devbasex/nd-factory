@@ -6,7 +6,7 @@ import { overwriteRow, type RowKey, sha256Hex } from "./common.ts";
 
 // db-notices の行（知らせ・通知先）
 
-export const noticeKind = z.enum(["approval", "question", "sprint_finished", "sprint_stopped", "cap_reached"]);
+export const noticeKind = z.enum(["approval", "sprint_finished", "sprint_stopped", "cap_reached"]);
 export const destinationKind = z.enum(["web_push", "slack"]);
 
 // 通知先ごとの送達の状態
@@ -21,8 +21,8 @@ export const noticeRow = overwriteRow(1, {
   user_id: idOf("usr"),
   project_id: idOf("prj"),
   kind: noticeKind,
-  // 依頼・問い・スプリントの ID
-  target_id: z.union([idOf("apr"), idOf("qst"), idOf("spr")]),
+  // 依頼・スプリントの ID
+  target_id: z.union([idOf("apr"), idOf("spr")]),
   occurred_at: utcDateTime,
   read_at: utcDateTime.optional(),
   // 通知先の ID から送達の状態への地図

@@ -277,20 +277,8 @@
   },
   {
     "method": "POST",
-    "path": "/v1/questions/list",
-    "operation": "questions.list",
-    "endpoint": "user"
-  },
-  {
-    "method": "POST",
-    "path": "/v1/questions/get",
-    "operation": "questions.get",
-    "endpoint": "user"
-  },
-  {
-    "method": "POST",
-    "path": "/v1/questions/answer",
-    "operation": "questions.answer",
+    "path": "/v1/stopped_issues/list",
+    "operation": "stopped_issues.list",
     "endpoint": "user"
   },
   {
@@ -597,6 +585,12 @@
     "method": "POST",
     "path": "/v1/machine/lane_instruction_results/create",
     "operation": "machine.lane_instruction_results.create",
+    "endpoint": "machine"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/machine/approvals/create",
+    "operation": "machine.approvals.create",
     "endpoint": "machine"
   },
   {

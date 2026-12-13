@@ -82,7 +82,7 @@ describe("ServiceTable", () => {
         { AttributeName: "project_id", KeyType: "HASH" },
         { AttributeName: "waiting_since", KeyType: "RANGE" },
       ],
-      Projection: { ProjectionType: "INCLUDE", NonKeyAttributes: ["sprint_id", "lane_id", "gate", "category"] },
+      Projection: { ProjectionType: "INCLUDE", NonKeyAttributes: ["approval_id"] },
     });
   });
 

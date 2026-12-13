@@ -58,8 +58,8 @@ describe("スプリントの詳細の読み出しのアイテム", () => {
     expect(accepts("usage_records.list", { project_ids: [PROJECT] })).toBe(true);
   });
 
-  it("承認の依頼と問いの一覧は、1 つのスプリントで絞れる", () => {
-    for (const name of ["approvals.list", "questions.list"]) expect(accepts(name, { state: "waiting", sprint_id: SPRINT })).toBe(true);
+  it("承認の依頼の一覧は、1 つのスプリントで絞れる", () => {
+    expect(accepts("approvals.list", { state: "waiting", sprint_id: SPRINT })).toBe(true);
   });
 });
 

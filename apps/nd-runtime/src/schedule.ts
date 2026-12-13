@@ -8,7 +8,7 @@ const HEARTBEAT_MAX_DELAY_MS = 70_000;
 /** WebSocket が切れている間のリクエストの間隔の上限（ミリ秒） */
 export const DISCONNECTED_INTERVAL_MS = 15_000;
 
-type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "wait";
+type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "wait";
 
 export type SendView = {
   /** 直前の要求（`$connect` を含む）を送った時刻 */
@@ -37,6 +37,8 @@ export type SendView = {
   inputsDue: boolean;
   /** まだ返していない、入力の結果がある */
   resultsDue: boolean;
+  /** サーバーが求めた承認資料がある */
+  approvalDue: boolean;
   /** リクエストの間隔（ミリ秒。サーバーの値。WebSocket が切れていれば 15 秒との小さい方にして渡す） */
   intervalMs: number;
   /** 前の回の始まりの時刻。まだ回を始めていなければ null */
@@ -63,6 +65,7 @@ export function nextSend(s: SendView, nowMs: number): SendDecision {
   // 画面の人が待っているので、会話のチャンクより先に送る
   if (s.resultsDue) return go("results");
   if (s.inputsDue) return go("inputs");
+  if (s.approvalDue) return go("approval");
   const storageBlocked = nowMs < s.chunksBlockedUntilMs;
   if (sinceHeartbeat >= HEARTBEAT_INTERVAL_MS && (!s.hasPending || storageBlocked)) return go("heartbeat");
   if (storageBlocked) return wait(Math.min(s.chunksBlockedUntilMs, nextHeartbeatAt));

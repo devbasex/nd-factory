@@ -26,10 +26,10 @@ describe("matchReturn", () => {
 });
 
 describe("画面マップの表", () => {
-  it("R1〜R17 の 17 本を、画面の文書の path で持つ", async () => {
+  it("R1〜R17 の 16 本（R7 は欠番）を、画面の文書の path で持つ", async () => {
     const doc = await readFile(SCREENS_DOC, "utf8");
     const documented = [...doc.matchAll(/^\| (R\d+) `([^`]+)` \|/gm)].map((m) => [m[1], m[2]]);
-    expect(documented).toHaveLength(17);
+    expect(documented).toHaveLength(16);
     expect(ROUTES.map((r) => [r.id, r.path])).toEqual(documented);
   });
   it("R17 は手元の会話の path で、会話を読む 3 つと問いに答える 3 つの操作を持つ", () => {
@@ -59,19 +59,23 @@ describe("画面マップの表", () => {
 });
 
 const HEAD = "## 画面一覧\n\n| HTTP のルート | 画面 | 読む・書く API の操作 |\n| --- | --- | --- |\n";
+// R1〜Rn の行。R7（問い）は欠番
 const rows = (n: number) =>
-  Array.from({ length: n }, (_, i) => `| R${i + 1} \`/x\` | 画面 | （IdP へ移る） \`a.get\` と \`/\` |`).join("\n");
+  Array.from({ length: n }, (_, i) => i + 1)
+    .filter((i) => i !== 7)
+    .map((i) => `| R${i} \`/x\` | 画面 | （IdP へ移る） \`a.get\` と \`/\` |`)
+    .join("\n");
 
 describe("ルートと操作の対応の生成", () => {
-  it("実の画面の文書から 17 本を読み、コミットした生成物と一致する", async () => {
+  it("実の画面の文書から 16 本を読み、コミットした生成物と一致する", async () => {
     const map = parseScreensTable(await readFile(SCREENS_DOC, "utf8"));
-    expect([...map.keys()]).toHaveLength(17);
+    expect([...map.keys()]).toHaveLength(16);
     expect(Object.fromEntries(map)).toEqual(ROUTE_OPERATIONS);
   });
   it("コードの書式のうち操作の名前の形だけを読む", () => {
     expect(parseScreensTable(HEAD + rows(17)).get("R1")).toEqual(["a.get"]);
   });
-  it("見出しの違いと 16 本は失敗する", () => {
+  it("見出しの違いと、R17 の行が無い表は失敗する", () => {
     expect(() => parseScreensTable((HEAD + rows(17)).replace("読む・書く API の操作", "操作"))).toThrow("読む・書く API の操作");
     expect(() => parseScreensTable(HEAD + rows(16))).toThrow("R17");
   });

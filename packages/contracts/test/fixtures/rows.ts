@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import type { RowKey } from "../../src/rows/common.ts";
 import { auditKey, auditRow } from "../../src/rows/audit.ts";
-import { answerKey, answerRow, approvalKey, approvalRow, questionKey, questionRow } from "../../src/rows/decisions.ts";
+import { answerKey, answerRow, approvalKey, approvalRefKey, approvalRefRow, approvalRow, materialPartKey, materialPartRow } from "../../src/rows/decisions.ts";
 import { progressEventKey, progressEventRow } from "../../src/rows/events.ts";
 import { idempotencyKey, idempotencyRow } from "../../src/rows/idempotency.ts";
 import { destinationKey, destinationRow, noticeKey, noticeRow } from "../../src/rows/notices.ts";
@@ -442,25 +442,19 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     schema: approvalRow,
     keyOf: approvalKey,
     overwrite: true,
-    sample: { schema_version: 1, version: 1, incarnation: INC, approval_id: APR, project_id: PRJ, sprint_id: SPR, lane_id: LANE, gate: "design", material_digest: SHA, state: "waiting", waiting_since: AT },
+    sample: { schema_version: 1, version: 1, incarnation: INC, approval_id: APR, project_id: PRJ, sprint_id: SPR, lane_id: LANE, issue: "acme/app#1", gate: "design", title: "設計", material_digest: SHA, state: "waiting", waiting_since: AT },
   },
-  question: {
-    schema: questionRow,
-    keyOf: questionKey,
-    overwrite: true,
-    sample: {
-      schema_version: 1,
-      version: 1,
-      incarnation: INC,
-      question_id: id("qst", 11),
-      project_id: PRJ,
-      sprint_id: SPR,
-      lane_id: LANE,
-      category: "ndf-ask:human-action",
-      human_only: true,
-      state: "waiting",
-      body: "acme の確認",
-    },
+  approval_ref: {
+    schema: approvalRefRow,
+    keyOf: approvalRefKey,
+    overwrite: false,
+    sample: { schema_version: 1, incarnation: INC, approval_id: APR, project_id: PRJ },
+  },
+  approval_material: {
+    schema: materialPartRow,
+    keyOf: materialPartKey,
+    overwrite: false,
+    sample: { schema_version: 1, incarnation: INC, approval_id: APR, part: 0, body: new Uint8Array([1]) },
   },
   answer: {
     schema: answerRow,

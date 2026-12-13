@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import contracts from "../data/ndf-contracts.json" with { type: "json" };
-import { ndfAnswerWord, ndfContractSet } from "../src/ndf.ts";
+import { ndfContractSet } from "../src/ndf.ts";
 
 const SHA = "ed8b036584bec284dfc93a2bb5b988e2385b4f8f297d659399f5d3cb91b520c4";
 const OTHER_SHA = "0".repeat(64);
@@ -39,15 +39,5 @@ describe("ndfContractSet", () => {
     ["集合に余分な鍵", { accepted: [{ version: 8, sha256: SHA }], preferred: 8 }],
   ])("%s を拒む", (_why, value) => {
     expect(passes(value)).toBe(false);
-  });
-});
-
-describe("ndfAnswerWord", () => {
-  it("答えの語は 6 つ", () => {
-    expect(ndfAnswerWord.options).toEqual(["approved", "rejected", "request_changes", "retry", "finish", "cancel"]);
-  });
-
-  it.each(["approve", "APPROVED", "", "done"])("語に無い値を拒む（%s）", (value) => {
-    expect(ndfAnswerWord.safeParse(value).success).toBe(false);
   });
 });

@@ -37,7 +37,6 @@ type Lane = ListRow<"lanes.list">;
 type ProgressEvent = ListRow<"progress_events.list">;
 type UsageRecord = ListRow<"usage_records.list">;
 type ApprovalRow = ListRow<"approvals.list">;
-type QuestionRow = ListRow<"questions.list">;
 
 const CANCEL = "sprints.cancel";
 
@@ -82,8 +81,8 @@ const EVENT_KINDS: Record<ProgressEvent["kind"], MessageKey> = {
 
 const GATE_KEYS: Record<ApprovalRow["gate"], MessageKey> = {
   design: "screens.approvals.kinds.design",
-  release: "screens.approvals.kinds.release",
-  redline: "screens.approvals.kinds.redline",
+  merge: "screens.approvals.kinds.merge",
+  other: "screens.approvals.kinds.other",
   issue_request: "screens.approvals.kinds.issueRequest",
 };
 
@@ -319,28 +318,18 @@ function Heading({ sprint, projectName, cost }: { sprint: Sprint; projectName: s
 
 type WaitingItem = { id: string; kind: MessageKey; title: string; since: string | null; to: string };
 
-function waitingOf(approvals: readonly ApprovalRow[], questions: readonly QuestionRow[], sprintId: string): WaitingItem[] {
+function waitingOf(approvals: readonly ApprovalRow[], sprintId: string): WaitingItem[] {
   const since = (iso: string | null) => (iso === null ? Number.POSITIVE_INFINITY : Date.parse(iso));
-  return [
-    ...approvals
-      .filter((a) => a.state === "waiting" && a.sprint_id === sprintId)
-      .map((a) => ({
-        id: a.approval_id,
-        kind: GATE_KEYS[a.gate],
-        title: a.title,
-        since: a.waiting_since,
-        to: generatePath(routePath("R6"), { projectId: a.project_id, approvalId: a.approval_id }),
-      })),
-    ...questions
-      .filter((q) => q.state === "waiting" && q.sprint_id === sprintId)
-      .map((q) => ({
-        id: q.question_id,
-        kind: "screens.approvals.kinds.question" as const,
-        title: q.title,
-        since: q.waiting_since,
-        to: generatePath(routePath("R7"), { projectId: q.project_id, questionId: q.question_id }),
-      })),
-  ].sort((a, b) => since(a.since) - since(b.since));
+  return approvals
+    .filter((a) => a.state === "waiting" && a.sprint_id === sprintId)
+    .map((a) => ({
+      id: a.approval_id,
+      kind: GATE_KEYS[a.gate],
+      title: a.title,
+      since: a.waiting_since,
+      to: generatePath(routePath("R6"), { projectId: a.project_id, approvalId: a.approval_id }),
+    }))
+    .sort((a, b) => since(a.since) - since(b.since));
 }
 
 function WaitingSection({ items, unread, now }: { items: WaitingItem[] | null; unread: boolean; now: number }) {
@@ -548,22 +537,13 @@ export function SprintDetailScreen({ client, io, frame, params }: RouteScreenPro
   );
   // このスプリントの待ち。読む条件ごとの写し（sprint:<ID>）に置く
   const waitingSpec = useMemo(
-    (): ReadSpec<"R5", { approvals: ApprovalRow[]; questions: QuestionRow[] }> => {
-      const item = { state: "waiting", project_ids: [projectId], sprint_id: sprintId };
-      return {
-        reads: [
-          { op: "approvals.list", item, pages: "all" },
-          { op: "questions.list", item, pages: "all" },
-        ],
-        snapshot: { kind: "approvals-list", targetId: `sprint:${sprintId}` },
-        offline: "readable",
-        returnTo,
-        select: (parts) => ({
-          approvals: (parts["approvals.list"] ?? []) as ApprovalRow[],
-          questions: (parts["questions.list"] ?? []) as QuestionRow[],
-        }),
-      };
-    },
+    (): ReadSpec<"R5", ApprovalRow[]> => ({
+      reads: [{ op: "approvals.list", item: { state: "waiting", project_ids: [projectId], sprint_id: sprintId }, pages: "all" }],
+      snapshot: { kind: "approvals-list", targetId: `sprint:${sprintId}` },
+      offline: "readable",
+      returnTo,
+      select: (parts) => (parts["approvals.list"] ?? []) as ApprovalRow[],
+    }),
     [sprintId, projectId, returnTo],
   );
   // 費用の記録。読めなければ費用の欄だけを「読めませんでした」にする
@@ -594,7 +574,7 @@ export function SprintDetailScreen({ client, io, frame, params }: RouteScreenPro
   const detail = read.kind === "rows" || read.kind === "offline" ? read.value : null;
   const sprint = detail?.sprint ?? null;
   const waitingValue = valueOf(waitingRead);
-  const waiting = waitingValue === null ? null : waitingOf(waitingValue.approvals, waitingValue.questions, sprintId);
+  const waiting = waitingValue === null ? null : waitingOf(waitingValue, sprintId);
   const usage = usageRead.kind === "rows" || usageRead.kind === "empty" ? costOf(usageRead.value) : null;
 
   const shown = detail === null || sprint === null ? null : { detail, sprint };

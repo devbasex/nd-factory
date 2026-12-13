@@ -9,7 +9,6 @@ export const PROJECT_B = `prj_${uuid(0xa012)}`;
 export const ORG_ACTIVE = `org_${uuid(0xc001)}`;
 export const SPRINT_A = `spr_${uuid(0xd001)}`;
 export const APPROVAL_A = `apr_${uuid(0xd002)}`;
-export const QUESTION_A = `qst_${uuid(0xd003)}`;
 
 export const list = <T>(items: T[]) => ({ ok: true, items, next_cursor: null });
 

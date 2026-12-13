@@ -166,7 +166,6 @@ const CANCELED = {
 // 表に無い操作と sprints.create（同じ課題を含むスプリントを今回の送信に結び付けられない）は判断できない
 const REREAD: Readonly<Record<string, RereadRule>> = {
   "approvals.answer": { read: "approvals.get", via: "route", itemOf: pick("approval_id"), ...ANSWERED },
-  "questions.answer": { read: "questions.get", via: "route", itemOf: pick("question_id"), ...ANSWERED },
   "sprints.cancel": { read: "sprints.get", via: "route", itemOf: pick("sprint_id"), ...CANCELED },
   "project_transfers.create": {
     read: "projects.get",

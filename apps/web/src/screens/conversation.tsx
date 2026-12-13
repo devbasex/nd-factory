@@ -46,7 +46,6 @@ const blankRow = (organizer: Pick<OrganizerRow, "organizer_id" | "project_id">) 
   withdraws: null,
   sprint_id: null,
   approval_id: null,
-  question_id: null,
   state_change: null,
   stop_reason: null,
 });
@@ -143,21 +142,14 @@ function Item({ row, canWithdraw, onWithdraw, onAskReason }: ItemProps) {
           {sprintPath === null ? null : <Link to={sprintPath}>{t("screens.organizerChat.items.sprint")}</Link>}
         </li>
       );
-    case "approval_waiting":
-    case "question_waiting": {
-      const approval = row.kind === "approval_waiting";
-      const to =
-        approval && row.approval_id !== null
-          ? generatePath(routePath("R6"), { projectId, approvalId: row.approval_id })
-          : !approval && row.question_id !== null
-            ? generatePath(routePath("R7"), { projectId, questionId: row.question_id })
-            : null;
+    case "approval_waiting": {
+      const to = row.approval_id === null ? null : generatePath(routePath("R6"), { projectId, approvalId: row.approval_id });
       return (
         <li className="nd-msg" data-kind="boxed">
-          <StatusBadge tone="waiting" labelKey={approval ? "screens.organizerChat.items.approval" : "screens.organizerChat.items.question"} />
+          <StatusBadge tone="waiting" labelKey="screens.organizerChat.items.approval" />
           {row.answered_at === null ? null : <StatusBadge tone="done" labelKey="screens.organizerChat.items.answered" />}
           <p>{row.body}</p>
-          {to === null ? null : <Link to={to}>{t(approval ? "screens.organizerChat.items.openApproval" : "screens.organizerChat.items.openQuestion")}</Link>}
+          {to === null ? null : <Link to={to}>{t("screens.organizerChat.items.openApproval")}</Link>}
           <p className="nd-note">{t("screens.organizerChat.items.approveElsewhere")}</p>
         </li>
       );

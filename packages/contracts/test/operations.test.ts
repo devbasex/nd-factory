@@ -26,9 +26,7 @@ const SHAPED: readonly string[] = [
   "approvals.list",
   "approvals.get",
   "approvals.answer",
-  "questions.list",
-  "questions.get",
-  "questions.answer",
+  "stopped_issues.list",
   "sprints.list",
   "projects.get",
   "projects.create",
@@ -163,12 +161,12 @@ const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 87 と自分向けの 17 を登録する", () => {
-    expect(USER_ROWS).toHaveLength(87);
-    expect(SELF_ROUTES).toHaveLength(17);
-    expect(userOps).toHaveLength(87);
-    expect(selfOps).toHaveLength(17);
-    expect(OPERATIONS).toHaveLength(104);
+  it("利用者向けの 85 と自分向けの 18 を登録する", () => {
+    expect(USER_ROWS).toHaveLength(85);
+    expect(SELF_ROUTES).toHaveLength(18);
+    expect(userOps).toHaveLength(85);
+    expect(selfOps).toHaveLength(18);
+    expect(OPERATIONS).toHaveLength(103);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {
@@ -345,7 +343,6 @@ const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "project_transfers.create": ["project_id"],
   "project_transfers.accept": ["transfer_id"],
   "project_transfers.delete": ["transfer_id"],
-  "questions.answer": ["question_id"],
   "repositories.remove": ["repo_id"],
   "seats.delete": ["team_id", "user_id"],
   "seats.update": ["team_id", "user_id"],
@@ -387,9 +384,9 @@ describe("同じ対象の決まり", () => {
     }
   });
 
-  it("形の決まった書く操作は 45 件で、決まりが表と一致する", () => {
+  it("形の決まった書く操作は 44 件で、決まりが表と一致する", () => {
     const shapedWrites = OPERATIONS.filter((op) => op.access === "write" && !isPending(op.item));
-    expect(shapedWrites).toHaveLength(45);
+    expect(shapedWrites).toHaveLength(44);
     const actual = Object.fromEntries(shapedWrites.map((op) => [op.name, op.sameTarget]));
     expect(actual).toEqual(SAME_TARGETS);
   });

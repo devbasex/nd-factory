@@ -1,4 +1,4 @@
-// 手数の目標の 11 場面（docs/nd-factory/detail/web-routes.md の「手数の目標」の表の 11 行）。budget.spec.ts はこの定数から場面のテストを作り、
+// 手数の目標の 10 場面（docs/nd-factory/detail/web-routes.md の「手数の目標」の表の 10 行）。budget.spec.ts はこの定数から場面のテストを作り、
 // 全体の終わりの記録のまとめ（merge-timings.ts）は、この定数（deferred の場面を除く）× 3 つの幅の組がそろうことを確かめる
 
 export type SceneBudget = { actions: number; pages: number };
@@ -18,7 +18,6 @@ export const BUDGET_SCENES = [
   { name: "S2 いま", budget: { actions: 0, pages: 1 }, deferred: "#10・#399 で R2 が区画を読むまで満たせない" },
   { name: "S3 承認", budget: { actions: 2, pages: 1 } },
   { name: "S3 差し戻し", budget: { actions: 3, pages: 1 } },
-  { name: "S4 問い", budget: { actions: 3, pages: 1 } },
   { name: "S5 通知から承認", budget: { actions: 2, pages: 1 } },
   { name: "S5 Slack から承認", budget: { actions: 3, pages: 2 } },
   // 表の「S2・S3 と同じ」は、開く（S2 の 0 手・1 ページ）と承認の詳細を読む（S3 の 2 手・1 ページ）の和とする

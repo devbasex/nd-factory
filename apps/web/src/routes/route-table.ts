@@ -27,7 +27,6 @@ const ROWS: Row[] = [
   ["R4", "/p/:projectId/start", "project", "sprintStart", false, "sprints"],
   ["R5", "/p/:projectId/sprints/:sprintId", "project", "sprintDetail", true, "sprints"],
   ["R6", "/p/:projectId/approvals/:approvalId", "project", "approvalDetail", true, "approvals"],
-  ["R7", "/p/:projectId/questions/:questionId", "project", "question", true, "approvals"],
   ["R8", "/p/:projectId/settings", "project", "projectSettings", false, "settings"],
   ["R9", "/t/:teamId", "team", "team", false, "settings"],
   ["R10", "/t/:teamId/projects/new", "team", "projectNew", false, "settings"],

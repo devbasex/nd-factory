@@ -19,7 +19,7 @@
     {
       "id": "judgment",
       "name": "人の判断",
-      "meaning": "承認の依頼・問い・答え・承認資料"
+      "meaning": "承認の依頼・答え・承認資料"
     },
     {
       "id": "notice",
@@ -126,12 +126,6 @@
       "source": "docs/nd-factory/design.md"
     },
     {
-      "term": "問い",
-      "context": "judgment",
-      "meaning": "レーンから人へ出す、承認の依頼でない質問。ndf run は出さないので、画面と API の形だけが残っている",
-      "source": "docs/nd-factory/design.md"
-    },
-    {
       "term": "承認資料",
       "context": "judgment",
       "meaning": "承認の依頼が添える、承認の判断に要る材料（設計の要約と差分・レビューの結果・リンク）。要約値でバージョンを見分ける",
@@ -224,13 +218,13 @@
     {
       "term": "会話の項目",
       "context": "organizer",
-      "meaning": "オーガナイザーの会話に追記だけで並ぶもの（人の指示・質問・起票の依頼、オーガナイザーの答え、フェーズの報告、レーンの動き、承認待ち・問い、状態）",
+      "meaning": "オーガナイザーの会話に追記だけで並ぶもの（人の指示・質問・起票の依頼、オーガナイザーの答え、フェーズの報告、レーンの動き、承認待ち、状態）",
       "source": "docs/nd-factory/detail/organizer.md"
     },
     {
       "term": "付属の画面",
       "context": "organizer",
-      "meaning": "会話のリンクとナビゲーションから開く、会話以外の画面（承認待ちの一覧・スプリント・承認・問い・設定）",
+      "meaning": "会話のリンクとナビゲーションから開く、会話以外の画面（承認待ちの一覧・スプリント・承認・設定）",
       "source": "docs/nd-factory/detail/organizer.md"
     },
     {

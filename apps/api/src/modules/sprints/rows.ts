@@ -1,4 +1,5 @@
 import { progressEventCodec } from "@nd-factory/contracts/rows/events";
+import { approvalCodec, approvalKey } from "@nd-factory/contracts/rows/decisions";
 import { issueRunKey, laneCodec, laneKey, laneSlotsCodec, laneSlotsKey, sprintCodec, sprintKey, type LaneRow, type SprintRow } from "@nd-factory/contracts/rows/sprints";
 import { cond, type ConflictRule, putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -67,6 +68,20 @@ function eventWrites(at: SprintAt, lastSeq: number, events: readonly EventDraft[
   );
 }
 
+const approvalIds = (lane: LaneRow): string[] => lane.issues.flatMap((i) => i.approval?.id ?? []);
+
+// レーンがもう待っていない承認の依頼を取り消す。待ちを解く道（端末での答え・止まる・続き・取り消し・マシンの解除）のどれでも、ここを通る（I4）
+async function approvalCancels(db: Db, before: LaneRow, next: LaneRow): Promise<TransactItem[]> {
+  const kept = new Set(approvalIds(next));
+  const gone = approvalIds(before).filter((id) => !kept.has(id));
+  const reads = await Promise.all(gone.map((id) => load(db, approvalCodec, approvalKey({ project_id: before.project_id, approval_id: id }), "decisions")));
+  return reads.flatMap((read) => {
+    if (read === null || read.row.state !== "waiting") return [];
+    const { waiting_since: _waiting, ...row } = read.row;
+    return [replaceRead({ table: "decisions", codec: approvalCodec, read, next: { ...row, state: "canceled" }, onConflict: "rebuild" })];
+  });
+}
+
 export type BuiltChange = { readonly sprint: SprintRow; readonly lanes: ReadonlyMap<string, LaneRow>; readonly writes: readonly TransactItem[] };
 
 // 変えたレーンから、確定する書き込みを組む。外れたら読み直して組み直す
@@ -84,6 +99,7 @@ export async function buildChange(db: Db, read: SprintRead, changes: readonly La
     const next = lanes.get(id) as LaneRow;
     if (next === before.row) continue;
     writes.push(replaceRead({ table: "sprints", codec: laneCodec, read: before, next, onConflict: "rebuild" }));
+    writes.push(...(await approvalCancels(db, before.row, next)));
     if (isEnded(next.state) && !isEnded(before.row.state)) writes.push(...next.issues.map((i) => issueFree(next, i.issue)));
     const delta = Number(holdsSlot(next.state)) - Number(holdsSlot(before.row.state));
     if (delta !== 0) for (const scope of [next.team_id, next.machine_id]) slots.set(scope, (slots.get(scope) ?? 0) + delta);

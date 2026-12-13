@@ -22,7 +22,6 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "organizer_messages.withdraw": queued(true, false),
 
   "approvals.answer": { class: "confirm", check: ["version", "material_digest"] },
-  "questions.answer": CONFIRM,
   "sprints.cancel": CONFIRM,
   "project_transfers.create": CONFIRM,
   "project_transfers.accept": CONFIRM,

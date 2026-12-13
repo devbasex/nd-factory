@@ -54,9 +54,7 @@
 | `approvals.list` | `/v1/approvals/list` | F7・F11 | ツール | — | 読む（read） |
 | `approvals.get` | `/v1/approvals/get` | F11 | ツール（承認資料を含む） | — | 読む（read） |
 | `approvals.answer` | `/v1/approvals/answer` | F12 | 依頼と材料の読み出しだけ（`approvals.get`） | `human_only` | 書く |
-| `questions.list` | `/v1/questions/list` | F7・F13 | ツール | — | 読む（read） |
-| `questions.get` | `/v1/questions/get` | F13 | ツール | — | 読む（read） |
-| `questions.answer` | `/v1/questions/answer` | F13 | ツール（「`human_only` か」が真の問いのアイテムは 403 `human_only`） | 「`human_only` か」が真の問いだけ `human_only`（実行の設計にある区分表） | 書く（run） |
+| `stopped_issues.list` | `/v1/stopped_issues/list` | F7・F13 | ツール | — | 読む（read） |
 | `notices.list` | `/v1/notices/list` | F14 | ツール | — | 読む（read） |
 | `notices.mark_read` | `/v1/notices/mark_read` | F14 | ツール | — | 書く（run） |
 | `notification_targets.list` | `/v1/notification_targets/list` | F15 | ツール | — | 読む（read） |
@@ -113,6 +111,7 @@
 | `/v1/machine/heartbeats/create` |
 | `/v1/machine/lane_instructions/list` |
 | `/v1/machine/lane_instruction_results/create` |
+| `/v1/machine/approvals/create` |
 | `/v1/machine/local_messages/create` |
 | `/v1/machine/local_inputs/list` |
 | `/v1/machine/local_input_results/create` |
@@ -131,7 +130,7 @@
 | F18 の配布物と F27（`machine_downloads.list`・`local_sessions.*`・`local_messages.*`）と手元の会話を送るルート `/v1/machine/local_messages/create` | #399 |
 | F28（`local_inputs.*`）と手元の入力を受け渡す 2 つのルート（`/v1/machine/local_inputs/list`・`/v1/machine/local_input_results/create`） | #400 |
 | F27 の `ndf run` の進み具合（`local_runs.*`） | #402 |
-| F11〜F15（`approvals.*`・`questions.*`・`notices.*`・`notification_targets.*`） | #8 |
+| F11〜F15（`approvals.*`・`stopped_issues.list`・`notices.*`・`notification_targets.*`）と、承認資料を送るルート `/v1/machine/approvals/create` | #8 |
 | F16・F20（`delegations.*`・`audit_records.list`） | #11 |
 | F19（`usage.get`・`usage_records.list`・`spend_caps.update`） | #29 |
 | F24・F25（`organizers.*`・`organizer_messages.*`・`issue_requests.create`）とオーガナイザーのランナー・手元のマシン向けの 5 つの HTTP のルート（`/v1/runner/organizer_inputs/list`・`/v1/runner/organizer_replies/create`・`/v1/runner/organizer_receipts/create`・`/v1/runner/organizer_transcripts/create`・`/v1/machine/organizer_wipes/create`） | #10（全体の開発計画のステージ 5 と課題 #10 の対象範囲。画面は #28） |
@@ -148,7 +147,6 @@
 | `sprints.cancel` |
 | `lanes.resume` |
 | `approvals.answer` |
-| `questions.answer` |
 | `delegations.create` |
 | `machines.create` |
 | `logins.delete` |

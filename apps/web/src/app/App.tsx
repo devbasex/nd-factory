@@ -16,7 +16,6 @@ import { type DisplaySettings, type LinkLogin, MeScreen, type SelfSource, type U
 import { LocalSessionScreen } from "../screens/local/local-session.tsx";
 import { OrganizerChatScreen } from "../screens/organizer-chat.tsx";
 import { OrganizersScreen } from "../screens/organizers.tsx";
-import { QuestionScreen } from "../screens/question.tsx";
 import { HeldListDialog } from "../screens/held-list.tsx";
 import { SigninScreen } from "../screens/signin.tsx";
 import { SprintDetailScreen } from "../screens/sprint-detail.tsx";
@@ -393,7 +392,6 @@ export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) =
   R4: routed("R4", SprintStartScreen),
   R5: routed("R5", SprintDetailScreen),
   R6: routed("R6", ApprovalDetailScreen),
-  R7: routed("R7", QuestionScreen),
   R8: routed("R8", ProjectSettingsScreen),
   R9: (p) => <TeamRoute {...p} />,
   R10: routed("R10", ProjectNewScreen),

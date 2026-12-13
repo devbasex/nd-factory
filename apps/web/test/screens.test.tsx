@@ -1,6 +1,6 @@
 import approvalsListDoc from "@nd-factory/contracts/generated/dummy/approvals.list.json";
 import noticesListDoc from "@nd-factory/contracts/generated/dummy/notices.list.json";
-import questionsListDoc from "@nd-factory/contracts/generated/dummy/questions.list.json";
+import stoppedIssuesListDoc from "@nd-factory/contracts/generated/dummy/stopped_issues.list.json";
 import sprintsListDoc from "@nd-factory/contracts/generated/dummy/sprints.list.json";
 import organizerMessagesList from "@nd-factory/contracts/generated/dummy/organizer_messages.list.json";
 import organizersListDoc from "@nd-factory/contracts/generated/dummy/organizers.list.json";
@@ -1102,10 +1102,10 @@ const rowsByProject = (doc: unknown, item: Item) => (doc as ByProject).byProject
 const allRows = (doc: unknown) => Object.values((doc as ByProject).byProject).flatMap((v) => v[0].items);
 const NOTICES = (noticesListDoc as unknown as { normal: [{ items: Record<string, unknown>[] }] }).normal[0].items;
 const PROJECT_ROWS = PROJECTS as { project_id: string; team_id: string; name: string }[];
-const WAITING = [...allRows(approvalsListDoc), ...allRows(questionsListDoc)].sort(
+const WAITING = allRows(approvalsListDoc).sort(
   (a, b) => Date.parse(a["waiting_since"] as string) - Date.parse(b["waiting_since"] as string),
 );
-const idOfWaiting = (row: Record<string, unknown>) => (row["approval_id"] ?? row["question_id"]) as string;
+const idOfWaiting = (row: Record<string, unknown>) => row["approval_id"] as string;
 
 type R16Options = { fail?: (name: string, project: string) => boolean; empty?: readonly string[]; device?: ScreenDevice; now?: number; self?: string | null };
 
@@ -1113,7 +1113,7 @@ function approvalsScreen(options: R16Options = {}) {
   const calls: { name: string; items: readonly Record<string, unknown>[] }[] = [];
   const docs: Record<string, unknown> = {
     "approvals.list": approvalsListDoc,
-    "questions.list": questionsListDoc,
+    "stopped_issues.list": stoppedIssuesListDoc,
     "sprints.list": sprintsListDoc,
     "organizers.list": organizersListDoc,
   };
@@ -1152,9 +1152,9 @@ const rowIdsIn = (host: HTMLElement, section: string) =>
 describe("承認待ちの一覧（R16）", () => {
   beforeEach(installLocks);
 
-  it("止まったオーガナイザー・人を待つもの・動いているスプリントの順に節を出し、人を待つものは待ち始めた古い順に並べる", async () => {
+  it("止まったオーガナイザー・人を待つもの・止まった課題・動いているスプリントの順に節を出し、人を待つものは待ち始めた古い順に並べる", async () => {
     const { host, calls } = approvalsScreen();
-    await until(() => expect(sectionsIn(host)).toEqual(["stopped", "waiting", "sprints"]));
+    await until(() => expect(sectionsIn(host)).toEqual(["stopped", "waiting", "stopped-issues", "sprints"]));
     expect(rowIdsIn(host, "waiting")).toEqual(WAITING.map(idOfWaiting));
     const stopped = ORGANIZERS.filter((o) => o.state === "stopped" && o.created_by === SAMPLE_SELF_ID);
     expect(rowIdsIn(host, "stopped")).toEqual(stopped.map((o) => o.organizer_id));
@@ -1172,17 +1172,23 @@ describe("承認待ちの一覧（R16）", () => {
     const approval = allRows(approvalsListDoc).find((r) => r["gate"] === "design")!;
     const row = () => host.querySelector(`[data-row="${approval["approval_id"] as string}"]`)!;
     await until(() => expect(row().querySelector("[data-unread]")).not.toBeNull());
-    expect(row().textContent).toContain("設計承認");
+    expect(row().textContent).toContain("設計の承認");
     expect(row().textContent).toContain("acme-web");
     expect(row().textContent).toContain("acme/web#12");
     expect(row().textContent).toContain(approval["title"] as string);
     expect(row().textContent).toContain("待って");
     expect(row().textContent).toContain(approval["organizer_title"] as string);
     expect(row().querySelector("a")?.getAttribute("href")).toBe(`/p/${approval["project_id"] as string}/approvals/${approval["approval_id"] as string}`);
-    const question = allRows(questionsListDoc)[0]!;
-    expect(host.querySelector(`[data-row="${question["question_id"] as string}"] a`)?.getAttribute("href")).toBe(
-      `/p/${question["project_id"] as string}/questions/${question["question_id"] as string}`,
-    );
+  });
+
+  it("止まった課題は、課題・プロジェクト・止まった理由を出し、行はスプリントの詳細へのリンクになる", async () => {
+    const { host } = approvalsScreen();
+    const issue = allRows(stoppedIssuesListDoc)[0]!;
+    await until(() => expect(rowIdsIn(host, "stopped-issues")).toEqual([issue["issue"]]));
+    const row = host.querySelector('[data-section="stopped-issues"] [data-row]')!;
+    expect(row.textContent).toContain("acme-web");
+    expect(row.textContent).toContain(issue["stop_text"] as string);
+    expect(row.querySelector("a")?.getAttribute("href")).toBe(`/p/${issue["project_id"] as string}/sprints/${issue["sprint_id"] as string}`);
   });
 
   it("待ち時間は、画面の口の時計で数える（ダミーの mode では、見本の日時と同じ基準のダミーの時計）", async () => {
@@ -1235,8 +1241,8 @@ describe("承認待ちの一覧（R16）", () => {
     expect(host.textContent).not.toContain(failed.name);
   });
 
-  it("止まったオーガナイザーが 0 件なら節ごと出さず、人を待つものが 0 なら節の中に 1 行を出す", async () => {
-    const { host } = approvalsScreen({ empty: ["organizers.list", "approvals.list", "questions.list"] });
+  it("止まったオーガナイザーと止まった課題が 0 件なら節ごと出さず、人を待つものが 0 なら節の中に 1 行を出す", async () => {
+    const { host } = approvalsScreen({ empty: ["organizers.list", "approvals.list", "stopped_issues.list"] });
     await until(() => expect(sectionsIn(host)).toEqual(["waiting", "sprints"]));
     expect(host.querySelector('[data-section="waiting"]')?.textContent).toContain("人を待つものはありません");
   });
@@ -1248,8 +1254,8 @@ describe("承認待ちの一覧（R16）", () => {
     expect(host.querySelector("[data-unread-projects]")).toBeNull();
   });
 
-  it("3 つの節がどれも 0 件なら、空の状態を出す", async () => {
-    const { host } = approvalsScreen({ empty: ["organizers.list", "approvals.list", "questions.list", "sprints.list"] });
+  it("どの節も 0 件なら、空の状態を出す", async () => {
+    const { host } = approvalsScreen({ empty: ["organizers.list", "approvals.list", "stopped_issues.list", "sprints.list"] });
     await until(() => expect(host.querySelector('[data-state="empty"]')).not.toBeNull());
     expect(sectionsIn(host)).toEqual([]);
   });
@@ -1298,7 +1304,7 @@ describe("承認待ちの一覧（R16）", () => {
 
   it("プロジェクトで絞ると、そのプロジェクトの行だけを出す", async () => {
     const { host } = approvalsScreen();
-    await until(() => expect(sectionsIn(host)).toEqual(["stopped", "waiting", "sprints"]));
+    await until(() => expect(sectionsIn(host)).toEqual(["stopped", "waiting", "stopped-issues", "sprints"]));
     const select = host.querySelector("select")!;
     const only = PROJECT_ROWS[1]!.project_id;
     act(() => {

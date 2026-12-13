@@ -8,7 +8,6 @@ import { smallTargets } from "./support/measure.ts";
 const DUMMY = "http://localhost:4174";
 const PROJECT_A = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 const APPROVAL = "apr_01935b4e-7c2a-7d10-8f3e-00000000d002";
-const QUESTION = "qst_01935b4e-7c2a-7d10-8f3e-00000000d003";
 const ORG_STOPPED = "org_01935b4e-7c2a-7d10-8f3e-00000000c003";
 
 const section = (page: Page, name: string) => page.locator(`main [data-section="${name}"]`);
@@ -17,7 +16,7 @@ test.beforeEach(async ({ page }) => {
   await resetDevice(page);
 });
 
-test("止まったオーガナイザー・人を待つもの・動いているスプリントの順に節を出し、人を待つものは待ち始めた古い順に並ぶ", async ({ page }) => {
+test("止まったオーガナイザー・人を待つもの・止まった課題・動いているスプリントの順に節を出し、人を待つものは待ち始めた古い順に並ぶ", async ({ page }) => {
   await page.goto(`${DUMMY}/approvals`);
   await expect(section(page, "stopped")).toBeVisible();
   await expect(section(page, "waiting").locator("[data-row]").first()).toBeVisible();
@@ -25,12 +24,13 @@ test("止まったオーガナイザー・人を待つもの・動いている�
   expect(await page.locator("main [data-section]").evaluateAll((all) => all.map((e) => e.getAttribute("data-section")))).toEqual([
     "stopped",
     "waiting",
+    "stopped-issues",
     "sprints",
   ]);
   const since = await section(page, "waiting")
     .locator("[data-row]")
     .evaluateAll((all) => all.map((e) => Date.parse(e.querySelector("time")?.getAttribute("datetime") ?? "")));
-  expect(since.length).toBeGreaterThan(2);
+  expect(since.length).toBeGreaterThan(1);
   expect(since).toEqual([...since].sort((a, b) => a - b));
   expect(await smallTargets(page)).toEqual([]);
 });
@@ -71,7 +71,6 @@ test("動いているスプリントの行を押すと、スプリントの詳�
 });
 
 const approvalUrl = (query = "") => `${DUMMY}/p/${PROJECT_A}/approvals/${APPROVAL}${query}`;
-const questionUrl = (query = "") => `${DUMMY}/p/${PROJECT_A}/questions/${QUESTION}${query}`;
 const button = (page: Page, name: string) => page.locator("main").getByRole("button", { name, exact: true });
 
 test("承認の詳細は、要約値の先頭 8 文字を出し、「承認する」の 1 手で答え済みになる", async ({ page }) => {
@@ -116,19 +115,22 @@ test("つながっていないときの承認は確定待ちになり、取り�
   await expect(button(page, "承認する")).toBeVisible();
 });
 
-test("問いは選択肢をどれも選ばずに出し、選ばずに答えると確定せず、選ぶと答え済みになる", async ({ page }) => {
-  await page.goto(questionUrl());
-  const radios = page.locator('main input[type="radio"]');
-  await expect(radios).toHaveCount(2);
-  await expect(page.locator('main input[type="radio"]:checked')).toHaveCount(0);
-  await expect(page.locator("main [data-option]").first()).toContainText("推し");
-  expect(await smallTargets(page)).toEqual([]);
-  await button(page, "答える").click();
-  await expect(page.locator("main")).toContainText("選択肢を選んでください");
+test("課題を外すのは確認のダイアログの後に確定し、「この課題を外す」が答えに出る", async ({ page }) => {
+  await page.goto(approvalUrl());
+  await button(page, "この課題を外す").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("ほかの課題は続けます");
   await expect(page.locator("main [data-answered]")).toHaveCount(0);
-  await radios.first().check();
-  await button(page, "答える").click();
-  await expect(page.locator("main [data-answered]")).toContainText("2 つに分ける");
+  await dialog.getByRole("button", { name: "この課題を外す", exact: true }).click();
+  await expect(page.locator("main [data-answered]")).toContainText("この課題を外す");
+});
+
+test("止まった課題の行を押すと、スプリントの詳細へ移る", async ({ page }) => {
+  await page.goto(`${DUMMY}/approvals`);
+  const link = section(page, "stopped-issues").locator("[data-row]").first().getByRole("link");
+  await expect(link).toContainText("acme/api#9");
+  await link.click();
+  await expect(page).toHaveURL(/\/p\/prj_[^/]+\/sprints\/spr_[^/]+$/);
 });
 
 // 端末のデータベースにある写しの種類。データベースか保存先がまだ無ければ空

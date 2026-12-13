@@ -14,12 +14,11 @@ const SPRINT_A = `spr_${uuid(0xd001)}`;
 const OPEN = `apr_${uuid(0xd002)}`;
 const CLOSED = `apr_${uuid(0xd042)}`;
 const CHANGED = `apr_${uuid(0xd052)}`;
-const QUESTION_A = `qst_${uuid(0xd003)}`;
 // 見本の動いているオーガナイザー（packages/contracts/src/operations/organizers.ts の見本と同じ）
 const ORGANIZER_ACTIVE = `org_${uuid(0xc001)}`;
-// 承認待ちの一覧で、押すと既読にする通知（承認の依頼 OPEN と問い QUESTION_A の未読の通知）
+// 承認待ちの一覧で、押すと既読にする通知（承認の依頼 OPEN とスプリント SPRINT_A の未読の通知）
 const NOTICE_OPEN = `ntc_${uuid(0xf001)}`;
-const NOTICE_QUESTION = `ntc_${uuid(0xf002)}`;
+const NOTICE_SPRINT = `ntc_${uuid(0xf002)}`;
 
 const main = (page: Page) => page.locator("main");
 const banner = (page: Page) => page.getByRole("status").first();
@@ -110,7 +109,7 @@ test("つながっていないとき、つながってから押す操作は押�
   await expect.poll(() => snapshotCount(page, "organizers")).toBe(1);
   await expect.poll(() => snapshotCount(page, "organizer-messages")).toBe(1);
   await nav("承認待ち").click();
-  await expect(unread(QUESTION_A)).toBeVisible();
+  await expect(unread(OPEN)).toBeVisible();
   await expect.poll(() => snapshotCount(page, "notices")).toBe(1);
 
   await context.setOffline(true);
@@ -120,11 +119,11 @@ test("つながっていないとき、つながってから押す操作は押�
   // 押せない理由は注記で確かめる。has の中の locator は箱の中から探すので、main から始めない
   await expect(main(page).locator(".nd-button-box", { has: page.getByRole("button", { name: "終える", exact: true }) }).getByText("つながると使えます")).toBeVisible();
   await expect(end).toHaveAccessibleDescription("つながると使えます");
-  // 承認待ちの一覧で、問いの行と依頼の行をこの順に押すと、それぞれの通知の既読が送る列に溜まる。
+  // 承認待ちの一覧で、スプリントの行と依頼の行をこの順に押すと、それぞれの通知の既読が送る列に溜まる。
   // 押す前に、写しから未読の印が出るのを待つ（未読と分かる前に押した行は既読を送らない）
   await nav("承認待ち").click();
-  await expect(unread(QUESTION_A)).toBeVisible();
-  await waitingRow(page, QUESTION_A).getByRole("link").click();
+  await expect(unread(OPEN)).toBeVisible();
+  await main(page).locator(`[data-section="sprints"] [data-row="${SPRINT_A}"]`).getByRole("link").click();
   await page.goBack();
   await expect(unread(OPEN)).toBeVisible();
   await waitingRow(page, OPEN).getByRole("link").click();
@@ -133,7 +132,7 @@ test("つながっていないとき、つながってから押す操作は押�
   expect(await sentWith(page, "ntc_")).toEqual([]);
 
   await context.setOffline(false);
-  await expect.poll(() => sentWith(page, "ntc_")).toEqual([NOTICE_QUESTION, NOTICE_OPEN]);
+  await expect.poll(() => sentWith(page, "ntc_")).toEqual([NOTICE_SPRINT, NOTICE_OPEN]);
 });
 
 test("connection=pending は確定待ちが 1 件ある状態で、取り下げると消える", async ({ page }) => {

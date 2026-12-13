@@ -8,7 +8,7 @@ import type { CfnElement } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import routesData from "@nd-factory/contracts/generated/routes.json" with { type: "json" };
 import { beforeAll, describe, expect, it } from "vitest";
-import { AppStack, LOCAL_USER_OPERATIONS, PROJECT_OPERATIONS, SIGNIN_TEAM_OPERATIONS, SPRINT_OPERATIONS } from "../lib/app-stack.ts";
+import { AppStack, DECISION_OPERATIONS, LOCAL_USER_OPERATIONS, PROJECT_OPERATIONS, SIGNIN_TEAM_OPERATIONS, SPRINT_OPERATIONS } from "../lib/app-stack.ts";
 import { WEB_REWRITE_CODE } from "../lib/web-rewrite.ts";
 import {
   BASE_SETTINGS,
@@ -203,6 +203,7 @@ describe("AppStack（client_id なし）", () => {
         "PROJECTS_TABLE",
         "SPRINTS_TABLE",
         "EVENTS_TABLE",
+        "DECISIONS_TABLE",
         "TEAMS_TABLE",
         "USERS_TABLE",
         "WEB_ORIGIN",
@@ -214,6 +215,7 @@ describe("AppStack（client_id なし）", () => {
       ["PROJECTS_TABLE", "acme-test-db-projects"],
       ["SPRINTS_TABLE", "acme-test-db-sprints"],
       ["EVENTS_TABLE", "acme-test-db-events"],
+      ["DECISIONS_TABLE", "acme-test-db-decisions"],
       ["AUDIT_TABLE", "acme-test-db-audit"],
       ["IDEMPOTENCY_TABLE", "acme-test-db-idempotency"],
       ["LOCAL_TABLE", "acme-test-db-local"],
@@ -237,9 +239,9 @@ describe("AppStack（client_id なし）", () => {
     expect(fn.props["Timeout"]).toBe(API_FUNCTION_TIMING.functionTimeoutSeconds);
   });
 
-  it("api-fn の権限は 7 つの表の読み書きと、利用者プールの 3 つの管理の操作で、古い表に権限を持たない", () => {
+  it("api-fn の権限は 8 つの表の読み書きと、利用者プールの 3 つの管理の操作で、古い表に権限を持たない", () => {
     const statements = apiStatements(built.template);
-    const tableIds = ["acme-test-db-users", "acme-test-db-teams", "acme-test-db-projects", "acme-test-db-sprints", "acme-test-db-events", "acme-test-db-audit", "acme-test-db-idempotency"].map(
+    const tableIds = ["acme-test-db-users", "acme-test-db-teams", "acme-test-db-projects", "acme-test-db-sprints", "acme-test-db-events", "acme-test-db-decisions", "acme-test-db-audit", "acme-test-db-idempotency"].map(
       (name) => tableNamed(built.template, name).id,
     );
     const dynamo = JSON.stringify(statements.filter((s) => [s.Action].flat().some((a) => String(a).startsWith("dynamodb:"))));
@@ -259,11 +261,12 @@ describe("AppStack（client_id なし）", () => {
     expect(resource.UpdateReplacePolicy).toBe("Retain");
   });
 
-  it("DynamoDB の表は古い accounts と db-users・db-teams・db-projects・db-sprints・db-events・db-audit・db-idempotency・db-local の 9 つで、db-teams などは残る", () => {
+  it("DynamoDB の表は古い accounts と db-users・db-teams・db-projects・db-sprints・db-events・db-decisions・db-audit・db-idempotency・db-local の 10で、db-teams などは残る", () => {
     const tables = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::DynamoDB::GlobalTable");
     expect(tables.map((r) => r.Properties?.TableName).sort()).toEqual([
       "acme-test-accounts",
       "acme-test-db-audit",
+      "acme-test-db-decisions",
       "acme-test-db-events",
       "acme-test-db-idempotency",
       "acme-test-db-local",
@@ -277,6 +280,7 @@ describe("AppStack（client_id なし）", () => {
       ["acme-test-db-projects", "DbProjects"],
       ["acme-test-db-sprints", "DbSprints"],
       ["acme-test-db-events", "DbEvents"],
+      ["acme-test-db-decisions", "DbDecisions"],
       ["acme-test-db-audit", "DbAudit"],
       ["acme-test-db-idempotency", "DbIdempotency"],
     ] as const) {
@@ -367,8 +371,8 @@ describe("AppStack（client_id なし）", () => {
       // エンドポイント machine の経路と WebSocket の経路は「手元のマシンと手元の会話の資源」のテストが照らす
       (r) => r.Type === "AWS::ApiGatewayV2::Route" && !/^(\$|POST \/v1\/machine\/)/.test(String(r.Properties?.RouteKey)),
     );
-    const expected = routesData.filter((r) => [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...SPRINT_OPERATIONS].includes(r.operation)).map((r) => `POST ${r.path}`);
-    expect(expected).toHaveLength(18 + 10 + 16 + 11);
+    const expected = routesData.filter((r) => [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...SPRINT_OPERATIONS, ...DECISION_OPERATIONS].includes(r.operation)).map((r) => `POST ${r.path}`);
+    expect(expected).toHaveLength(18 + 10 + 16 + 11 + 4);
     expect(routes.map((r) => r.Properties?.RouteKey).sort()).toEqual([...expected].sort());
     const fnId = apiFunction(built.template).id;
     for (const route of routes) {
@@ -692,11 +696,11 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     expect(purge.some((st) => JSON.stringify(st["Resource"]).includes(id))).toBe(false);
   });
 
-  it("API の関数と定期ジョブの関数は、レーンの表と事象の表を読み書きでき、チームの表は読むだけ、プロジェクトの表は行の更新まで（#6）。移しを片づける定期ジョブだけが、プロジェクトの行を置き換え、移しの索引を引ける（#285）", () => {
+  it("API の関数と定期ジョブの関数は、レーンの表・事象の表・承認の表を読み書きでき、チームの表は読むだけ、プロジェクトの表は行の更新まで（#6）。移しを片づける定期ジョブだけが、プロジェクトの行を置き換え、移しの索引を引ける（#285）", () => {
     for (const name of ["acme-test-machine-api", "acme-test-local-purge"]) {
       const can = (action: string, table: string) =>
         statementsFor(built.template, functionNamed(built.template, name), `dynamodb:${action}`).some((st) => JSON.stringify(st["Resource"]).includes(`"${tableNamed(built.template, `acme-test-db-${table}`).id}"`));
-      for (const table of ["sprints", "events"]) for (const action of ["GetItem", "Query", "PutItem", "UpdateItem", "DeleteItem"]) expect(can(action, table), `${name} ${action} ${table}`).toBe(true);
+      for (const table of ["sprints", "events", "decisions"]) for (const action of ["GetItem", "Query", "PutItem", "UpdateItem", "DeleteItem"]) expect(can(action, table), `${name} ${action} ${table}`).toBe(true);
       expect(["GetItem", "PutItem", "UpdateItem", "DeleteItem"].map((a) => can(a, "teams"))).toEqual([true, false, false, false]);
       expect(["GetItem", "UpdateItem", "ConditionCheckItem", "PutItem", "DeleteItem"].map((a) => can(a, "projects"))).toEqual([true, true, true, name.endsWith("local-purge"), false]);
       const queries = statementsFor(built.template, functionNamed(built.template, name), "dynamodb:Query").some((st) => JSON.stringify(st["Resource"]).includes("/index/transfers"));
