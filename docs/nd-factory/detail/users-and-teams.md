@@ -6,7 +6,6 @@ covers:
   - "apps/api/src/modules/users/profile.ts"
   - "apps/web/src/screens/team.tsx"
   - "apps/web/src/screens/me.tsx"
-  - "apps/web/test/me-screen.test.tsx"
 ---
 # 利用者とチーム
 
