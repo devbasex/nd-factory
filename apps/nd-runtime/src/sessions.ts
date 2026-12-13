@@ -1,8 +1,8 @@
 import { constants } from "node:fs";
 import { lstat, open, readdir, realpath } from "node:fs/promises";
-import { extname, isAbsolute, join, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, sep } from "node:path";
 import { LOCAL_STATUS_MAX_BYTES } from "@nd-factory/contracts/local-session-status";
-import { localRole, WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
+import { agentId, localRole, WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
 import { utcDateTime } from "@nd-factory/contracts/values";
 import { z } from "zod";
 import { isErrno } from "./state.ts";
@@ -13,6 +13,7 @@ import { sha256Hex } from "./tail.ts";
 
 const O_NOFOLLOW = constants.O_NOFOLLOW;
 const SESSION_FILE_MAX_BYTES = 65_536;
+const SUBAGENT_META_MAX_BYTES = 65_536;
 
 /** セッションファイルの 1 件。`skipped` があるものは読まない側に回す（理由の種類だけを持つ） */
 export type SessionNotice = {
@@ -241,4 +242,53 @@ export async function checkTranscriptPath(path: string, projectsRoots: readonly 
   if (target === null) return { ok: false, reason: "missing" };
   if (target.isSymbolicLink() || !target.isFile()) return { ok: false, reason: target.isSymbolicLink() ? "symlink" : "not_jsonl" };
   return { ok: true, fileId: sha256Hex(real).slice(0, 16), dev: target.dev, ino: target.ino, size: target.size, path: real };
+}
+
+/** 本体の会話ログに対応する、サブエージェントの会話ログの置き場（`<会話の ID>/subagents/`） */
+export const subagentsDir = (bodyPath: string): string => join(dirname(bodyPath), basename(bodyPath, ".jsonl"), "subagents");
+
+export type SubagentLog = {
+  agentId: string;
+  /** 本体の中の呼び出し（Agent の tool_use）の ID。まだ分からなければ無い */
+  toolUseId?: string;
+  check: TranscriptCheck & { ok: true };
+};
+
+const subagentMetaSchema = z.looseObject({ toolUseId: z.string().min(1).max(128) });
+
+/**
+ * 本体の会話ログ（確認した実パス）の隣の `agent-<エージェントの ID>.jsonl` を並べる。本体と同じ確認（`checkTranscriptPath`）に加えて、
+ * 途中のディレクトリがリンクのものも返さない。返さなかった理由の種類は `onRejected` に渡す
+ */
+export async function listSubagents(bodyPath: string, projectsRoots: readonly string[], onRejected: (reason: string) => void = () => undefined): Promise<SubagentLog[]> {
+  const dir = subagentsDir(bodyPath);
+  const logs: SubagentLog[] = [];
+  for (const name of (await readdir(dir).catch(() => [])).sort()) {
+    const id = /^agent-(.+)\.jsonl$/.exec(name)?.[1];
+    if (id === undefined || !agentId.safeParse(id).success) continue;
+    const path = join(dir, name);
+    const check = await checkTranscriptPath(path, projectsRoots);
+    if (!check.ok) {
+      if (check.reason !== "missing") onRejected(check.reason);
+      continue;
+    }
+    if (check.path !== path) {
+      onRejected("symlink");
+      continue;
+    }
+    const toolUseId = await readToolUseId(join(dir, `agent-${id}.meta.json`));
+    logs.push({ agentId: id, check, ...(toolUseId === null ? {} : { toolUseId }) });
+  }
+  return logs;
+}
+
+/** 会話ログの隣の `agent-<エージェントの ID>.meta.json` の `toolUseId`。無い・読めない・形が違えば null */
+async function readToolUseId(path: string): Promise<string | null> {
+  const raw = await readSmallFile(path, SUBAGENT_META_MAX_BYTES).catch(() => null);
+  if (raw === null) return null;
+  try {
+    return subagentMetaSchema.parse(JSON.parse(raw.toString("utf8"))).toolUseId;
+  } catch {
+    return null;
+  }
 }

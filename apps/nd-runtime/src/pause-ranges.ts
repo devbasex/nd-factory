@@ -81,7 +81,9 @@ export async function probeHostLog(path: string): Promise<LogProbe> {
   } catch (error) {
     if (!isErrno(error, "ENOENT")) return { kind: "unreadable" };
   }
-  const projects = await lstat(dirname(dirname(path))).catch(() => null);
+  // サブエージェントの会話ログは、プロジェクトのディレクトリの 2 段下（`<会話の ID>/subagents/`）にある
+  const projectDir = basename(dirname(path)) === "subagents" ? dirname(dirname(dirname(path))) : dirname(path);
+  const projects = await lstat(dirname(projectDir)).catch(() => null);
   return projects === null ? { kind: "unreadable" } : { kind: "missing" };
 }
 

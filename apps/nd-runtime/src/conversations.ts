@@ -5,7 +5,7 @@ import { realpath, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { z } from "zod";
 import type { CollectResult } from "./collect.ts";
-import { checkTranscriptPath, hostProjectsRoot, isSkipped, listSessions, parseSessionFile, readStatusFile, type SessionNotice } from "./sessions.ts";
+import { checkTranscriptPath, hostProjectsRoot, isSkipped, listSessions, listSubagents, parseSessionFile, readStatusFile, type SessionNotice } from "./sessions.ts";
 import { nextPause, rangeKeyOf, type NextPause } from "./pause-ranges.ts";
 import { type BatchChunk } from "./schedule.ts";
 import { continuesFrom, readChunk, sha256Hex, tailDigest } from "./tail.ts";
@@ -18,13 +18,24 @@ import type { PausedRange, StatusRecord, TranscriptRecord } from "./state.ts";
 
 type Role = z.infer<typeof localRole>;
 
-/** 手元の会話 1 つ（セッションファイル 1 つ）の、今の会話ログの場所と送信の記録 */
+/** サブエージェントの会話が、本体の会話に従うための値 */
+type SubagentLink = {
+  agentId: string;
+  /** 本体の会話ログの送信の記録（送るときの会話ログの ID を `parent_file_id` にする） */
+  parent: TranscriptRecord;
+  toolUseId?: string | undefined;
+};
+
+/** 手元の会話 1 つ（セッションファイル 1 つの本体か、そのサブエージェント 1 つ）の、今の会話ログの場所と送信の記録 */
 export type Conv = {
   key: string;
   containerId: string;
   sessionId: string;
   role: Role;
+  /** セッションファイル（サブエージェントの会話では、本体のもの） */
   notice: SessionNotice;
+  /** サブエージェントの会話だけが持つ */
+  sub?: SubagentLink;
   /** 会話ログの実パス。まだ無い・消えたときは null */
   path: string | null;
   /** 会話ログを確認した置き場（`<config_dir>/projects` の実パス）。`path` が null なら null */
@@ -49,8 +60,8 @@ export type Conv = {
 
 export type ChangedStatus = { containerId: string; sessionId: string; sha256: string; item: Omit<StatusItem, "read_at"> };
 
-/** 読まなかったもの。`scope` が `session` のものだけが、ハートビートの `rejected_sessions` の件数に入る（status のファイルの読めなさは数えない） */
-type RejectedSession = { containerId: string; sessionId: string; reason: string; scope: "session" | "status" };
+/** 読まなかったもの。`scope` が `session` のものだけが、ハートビートの `rejected_sessions` の件数に入る（status のファイルとサブエージェントの会話ログの読めなさは数えない） */
+type RejectedSession = { containerId: string; sessionId: string; reason: string; scope: "session" | "status" | "subagent" };
 
 export type HostScan = {
   /** ハートビートの `sessions` に載せるもの（`relay: false` と読まないものを除く） */
@@ -110,6 +121,12 @@ export async function scanHost(env: ScanEnv): Promise<HostScan> {
     result.reported.push(entry);
     const conv = check.ok ? await resolveConv(env, entry, check, root.root) : missingConv(env, entry);
     if (conv !== null) result.convs.push(conv);
+    if (conv !== null && check.ok) {
+      const onRejected = (reason: string): void => void result.rejected.push({ containerId: entry.containerId, sessionId: entry.sessionId, reason, scope: "subagent" });
+      for (const log of await listSubagents(check.path, [root.root], onRejected)) {
+        result.convs.push(await resolveConv(env, entry, log.check, root.root, { agentId: log.agentId, parent: conv.record, toolUseId: log.toolUseId }));
+      }
+    }
     const status = await readStatusFile(join(env.relayDir, "sessions", `${entry.sessionId}.status.json`));
     if (!status.ok) {
       // 無いのは statusline がまだ書いていないだけ。ほかは理由の種類だけを残す
@@ -133,6 +150,12 @@ export async function scanHost(env: ScanEnv): Promise<HostScan> {
   return result;
 }
 
+/** 同じ手元の会話（置き場・ラッパー・エージェントの組。本体はエージェントを持たない）の記録か */
+const recordOf =
+  (notice: SessionNotice, agentId?: string) =>
+  (r: TranscriptRecord): boolean =>
+    r.container_id === notice.containerId && r.session_id === notice.sessionId && r.agent_id === agentId;
+
 type CheckedTranscript = { fileId: string; dev: number; ino: number; path: string; size: number };
 
 /**
@@ -140,12 +163,11 @@ type CheckedTranscript = { fileId: string; dev: number; ino: number; path: strin
  * 再開したときは、前のラッパーの送信済みの位置を使わず 0 から送る）。会話ログの実パスが変わっていて、同じラッパーの前の記録の送信済みの範囲を
  * 新しいファイルがそのまま頭に持つなら、記録を引き継ぐ
  */
-async function resolveConv(env: ScanEnv, notice: SessionNotice, check: CheckedTranscript & { ok: true }, root: string): Promise<Conv> {
-  let record = env.records.find((r) => r.container_id === notice.containerId && r.session_id === notice.sessionId && r.path === check.path);
+async function resolveConv(env: ScanEnv, notice: SessionNotice, check: CheckedTranscript & { ok: true }, root: string, sub?: SubagentLink): Promise<Conv> {
+  const own = env.records.filter(recordOf(notice, sub?.agentId));
+  let record = own.find((r) => r.path === check.path);
   if (record === undefined) {
-    const candidates = env.records
-      .filter((r) => r.container_id === notice.containerId && r.session_id === notice.sessionId && r.path !== check.path && r.sent_offset > 0)
-      .sort((a, b) => b.last_sent_at - a.last_sent_at);
+    const candidates = own.filter((r) => r.path !== check.path && r.sent_offset > 0).sort((a, b) => b.last_sent_at - a.last_sent_at);
     for (const previous of candidates) {
       if (await continuesFrom(check.path, { offset: previous.sent_offset, tailSha256: previous.tail_sha256 })) {
         // 前の会話ログの ID・世代・送信済みのオフセットを新しい実パスへ引き継ぐ（サーバーから見ると同じ会話ログの続き）
@@ -161,6 +183,7 @@ async function resolveConv(env: ScanEnv, notice: SessionNotice, check: CheckedTr
       container_id: notice.containerId,
       path: check.path,
       session_id: notice.sessionId,
+      ...(sub === undefined ? {} : { agent_id: sub.agentId }),
       file_id: `${check.fileId}-0`,
       generation: 0,
       dev: check.dev,
@@ -173,11 +196,12 @@ async function resolveConv(env: ScanEnv, notice: SessionNotice, check: CheckedTr
     env.onRecordsChanged();
   }
   return {
-    key: keyOf(notice.containerId, notice.sessionId),
+    key: keyOf(notice.containerId, notice.sessionId, sub?.agentId),
     containerId: notice.containerId,
     sessionId: notice.sessionId,
     role: notice.role,
     notice,
+    ...(sub === undefined ? {} : { sub }),
     path: check.path,
     root,
     dev: check.dev,
@@ -191,7 +215,7 @@ async function resolveConv(env: ScanEnv, notice: SessionNotice, check: CheckedTr
 /** 会話ログが消えたセッション。送信済みの範囲があれば、「欠落範囲」のマーカーを送るために記録を結びつける */
 function missingConv(env: ScanEnv, notice: SessionNotice): Conv | null {
   const record = env.records
-    .filter((r) => r.container_id === notice.containerId && r.session_id === notice.sessionId && r.sent_offset > 0)
+    .filter((r) => recordOf(notice)(r) && r.sent_offset > 0)
     .sort((a, b) => b.last_sent_at - a.last_sent_at)[0];
   if (record === undefined) return null;
   return {
@@ -233,6 +257,9 @@ export async function carryOver(
     const slot = slotOf(conv);
     if (live.has(slot) || kept.has(slot) || conv.path === null || conv.root === null) continue;
     if (quiet.paths.has(resolve(conv.path)) || quiet.paths.has(resolve(conv.notice.transcriptPath))) continue;
+    // サブエージェントの会話は、本体を送らないなら送らない
+    const parent = conv.sub?.parent;
+    if (parent !== undefined && (quiet.paths.has(parent.path) || quiet.files.has(`${parent.dev}:${parent.ino}`))) continue;
     // 新しい実パスへ引き継いだ記録・無くなった記録は、ここでは送らない
     if (!records.includes(conv.record)) continue;
     const check = await checkTranscriptPath(conv.path, [conv.root]);
@@ -388,7 +415,7 @@ function fetchedPending(conv: Conv, base: PendingBase, gap: () => PendingItem, r
 
 /** 要求に載せるチャンクの形にする */
 export function toChunkItem(item: PendingItem): ChunkItem {
-  const rec = item.conv.record;
+  const { record: rec, sub } = item.conv;
   const envelope = {
     container_id: item.conv.containerId,
     session_id: item.conv.sessionId,
@@ -397,6 +424,8 @@ export function toChunkItem(item: PendingItem): ChunkItem {
     offset: item.offset,
     read_at: item.readAt,
     prev_tail_sha256: item.prevTail,
+    ...(sub === undefined ? {} : { agent_id: sub.agentId, parent_file_id: sub.parent.file_id }),
+    ...(sub?.toolUseId === undefined ? {} : { tool_use_id: sub.toolUseId }),
   };
   if (item.kind === "gap") return { ...envelope, length: item.gapLength, sha256: "", gap: true, gap_reason: item.gapReason };
   return { ...envelope, length: item.length, sha256: sha256Hex(item.bytes), body: Buffer.from(item.bytes).toString("base64") };
@@ -521,7 +550,11 @@ export function scanContainers(result: CollectResult, env: { records: Transcript
     }
     scan.reported.push({ ...entry, ...(containerName === undefined ? {} : { containerName }) });
     reportedKeys.add(keyOf(entry.containerId, entry.sessionId));
-    scan.convs.push(containerConv(env, entry, result.reads));
+    const body = containerConv(env, entry, entry.transcriptPath, result.reads);
+    scan.convs.push(body);
+    for (const log of session.subagents) {
+      scan.convs.push(containerConv(env, entry, log.path, result.reads, { agentId: log.agent_id, parent: body.record, toolUseId: log.tool_use_id }));
+    }
   }
   for (const status of result.statuses) {
     if (!reportedKeys.has(keyOf(status.container_id, status.session_id))) continue;
@@ -543,28 +576,33 @@ export function scanContainers(result: CollectResult, env: { records: Transcript
   return scan;
 }
 
-function containerConv(env: { records: TranscriptRecord[]; onRecordsChanged: () => void }, notice: SessionNotice, reads: CollectResult["reads"]): Conv {
-  const path = notice.transcriptPath;
+function containerConv(
+  env: { records: TranscriptRecord[]; onRecordsChanged: () => void },
+  notice: SessionNotice,
+  path: string,
+  reads: CollectResult["reads"],
+  sub?: SubagentLink,
+): Conv {
   const read = reads.find((r) => r.path === path);
-  const key = keyOf(notice.containerId, notice.sessionId);
+  const key = keyOf(notice.containerId, notice.sessionId, sub?.agentId);
   const baseOf = (record: TranscriptRecord) => ({
     key,
     containerId: notice.containerId,
     sessionId: notice.sessionId,
     role: notice.role,
     notice,
+    ...(sub === undefined ? {} : { sub }),
     path,
     root: null,
     idPrefix: record.file_id.split("-")[0] ?? sha256Hex(path).slice(0, 16),
     record,
   });
-  let record = env.records.find((r) => r.container_id === notice.containerId && r.session_id === notice.sessionId && r.path === path);
+  const own = env.records.filter(recordOf(notice, sub?.agentId));
+  let record = own.find((r) => r.path === path);
   if (record === undefined) {
     // 同じラッパーの前の会話ログ（別のアカウントの projects からコピーされた元など）の送信済みの範囲を、新しい会話ログがそのまま頭に持つなら記録を引き継ぐ。
     // ホストからは会話ログを開けないので、前の記録の送信済みの位置を `cursors` に入れて収集コンテナに直前の要約値を返させ、次の回に照合する
-    const previous = env.records
-      .filter((r) => r.container_id === notice.containerId && r.session_id === notice.sessionId && r.path !== path && r.sent_offset > 0)
-      .sort((a, b) => b.last_sent_at - a.last_sent_at)[0];
+    const previous = own.filter((r) => r.path !== path && r.sent_offset > 0).sort((a, b) => b.last_sent_at - a.last_sent_at)[0];
     if (previous !== undefined && previous.tail_sha256 === "") {
       // 4 KB 未満の追記を送った直後は、前の記録の要約値が空になっている。同じ回に前のパスを読んだ結果があれば、それで埋める
       const oldRead = reads.find((r) => r.path === previous.path);
@@ -598,7 +636,19 @@ function containerConv(env: { records: TranscriptRecord[]; onRecordsChanged: () 
   if (record === undefined) {
     // 同一性（device と inode）は、最初に収集コンテナが読んだときに取り込む
     const idPrefix = sha256Hex(path).slice(0, 16);
-    record = { container_id: notice.containerId, path, session_id: notice.sessionId, file_id: `${idPrefix}-0`, generation: 0, dev: 0, ino: 0, sent_offset: 0, tail_sha256: "", last_sent_at: 0 };
+    record = {
+      container_id: notice.containerId,
+      path,
+      session_id: notice.sessionId,
+      ...(sub === undefined ? {} : { agent_id: sub.agentId }),
+      file_id: `${idPrefix}-0`,
+      generation: 0,
+      dev: 0,
+      ino: 0,
+      sent_offset: 0,
+      tail_sha256: "",
+      last_sent_at: 0,
+    };
     env.records.push(record);
     env.onRecordsChanged();
   }
@@ -634,7 +684,8 @@ export function carryOverContainers(
   for (const conv of previous) {
     const slot = slotOf(conv);
     if (conv.fetched === undefined || conv.path === null || live.has(slot) || kept.has(slot)) continue;
-    if (quiet.has(conv.path) || !records.includes(conv.record)) continue;
+    // サブエージェントの会話は、本体を送らないなら送らない
+    if (quiet.has(conv.path) || (conv.sub !== undefined && quiet.has(conv.sub.parent.path)) || !records.includes(conv.record)) continue;
     const rec = conv.record;
     const read = reads.find((r) => r.path === conv.path);
     if (read === undefined) {

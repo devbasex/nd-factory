@@ -13,6 +13,8 @@ const transcriptRecordSchema = z.looseObject({
   path: z.string(),
   /** ラッパーの ID */
   session_id: z.string(),
+  /** サブエージェントの会話ログだけが持つ、エージェントの ID */
+  agent_id: z.string().optional(),
   /** 会話ログの ID（実パスの SHA-256 の先頭 16 字と世代。`continuesFrom` で引き継いだときは前の値） */
   file_id: z.string(),
   generation: z.number().int().min(0),

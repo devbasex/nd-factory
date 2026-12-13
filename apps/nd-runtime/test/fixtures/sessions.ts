@@ -96,3 +96,13 @@ export function sampleStatus(over: Record<string, unknown> = {}): Record<string,
 export function jsonlLine(n: number, pad = 0): string {
   return JSON.stringify({ type: "user", n, text: "あ".repeat(pad) }) + "\n";
 }
+
+/** 本体の会話ログの隣の `<会話の ID>/subagents/` に、サブエージェントの会話ログと、呼び出しの ID を持つ `.meta.json` を書く。会話ログのパスを返す */
+export async function addSubagent(bodyPath: string, agentId: string, content: string, toolUseId?: string): Promise<string> {
+  const dir = join(bodyPath.slice(0, -".jsonl".length), "subagents");
+  await mkdir(dir, { recursive: true });
+  if (toolUseId !== undefined) await writeFile(join(dir, `agent-${agentId}.meta.json`), JSON.stringify({ agentType: "general-purpose", toolUseId }));
+  const path = join(dir, `agent-${agentId}.jsonl`);
+  await writeFile(path, content);
+  return path;
+}
