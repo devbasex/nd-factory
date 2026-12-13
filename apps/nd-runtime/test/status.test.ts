@@ -75,7 +75,7 @@ function sampleSnapshot(over: Partial<RuntimeSnapshot> = {}): RuntimeSnapshot {
 }
 
 describe("statusCommand", () => {
-  it("置き場ごとに送っている・送らない（--no-relay）・読めない（理由）のセッションと、収集コンテナの状態と、最後に送った時刻を出し、会話の中身と token を出さない", async () => {
+  it("置き場ごとに送っている・送らない（ND_RUNTIME_NO_RELAY）・読めない（理由）のセッションと、収集コンテナの状態と、最後に送った時刻を出し、会話の中身と token を出さない", async () => {
     await registered();
     await runAlive();
     await writeRuntimeStatus(dir, sampleSnapshot());
@@ -87,7 +87,7 @@ describe("statusCommand", () => {
     expect(text).toContain("常駐: 動いています（版 0.1.0");
     expect(text).toContain("  ホスト:");
     expect(text).toContain("w-org（オーガナイザー・organizer）: 送っている・status あり");
-    expect(text).toContain("w-quiet（秘密の作業・conductor）: 送らない（--no-relay）");
+    expect(text).toContain("w-quiet（秘密の作業・conductor）: 送らない（ND_RUNTIME_NO_RELAY）");
     expect(text).toContain("w-bad: 読めない（config_dir_not_allowed）");
     expect(text).toContain("コンテナ c1-aaaaaa（開発 1）:");
     expect(text).toContain("収集コンテナ: running");

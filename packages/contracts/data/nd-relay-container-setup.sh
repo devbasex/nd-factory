@@ -67,12 +67,4 @@ for acct in "$HOME"/.claude/ndf/accounts/*/; do
   ln -sfn "$dir/accounts/$a/projects" "$p"
   echo "アカウント $a の会話ログをボリュームへ写しました（元は $p.before-nd-relay.<日時> に残しています）"
 done
-
-# NDF に共有ディレクトリとコンテナの ID を教える
-env_file="$HOME/.config/nd-relay/env"
-printf 'export NDF_RELAY_EXPORT_DIR=%s\nexport NDF_RELAY_CONTAINER_ID=%s\n' "$dir" "$id" > "$env_file"
-for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do
-  [ -f "$rc" ] || continue
-  grep -qs 'nd-relay/env' "$rc" || printf '\n. "$HOME/.config/nd-relay/env"\n' >> "$rc"
-done
 echo "コンテナの ID: $id"

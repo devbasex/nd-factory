@@ -54,7 +54,7 @@ test("R14 の手元のマシンの登録は 3 つの手順で token を 1 度だ
   const token = (await dialog.locator('[data-part="token"]').textContent()) ?? "";
   expect(token).not.toBe("");
   await expect(dialog).toContainText("nd-runtime register");
-  await expect(dialog).toContainText("--no-relay");
+  await expect(dialog).toContainText("ND_RUNTIME_NO_RELAY");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
   await dialog.getByRole("button", { name: "閉じる", exact: true }).click();
