@@ -73,6 +73,8 @@ export const EXECUTION_OPERATIONS = [
     sameTarget: ["team_id"],
     result: okItem(z.strictObject({ team_id: idOf("team"), version })),
     after: [{ read: "execution_settings.get", target: "item.team_id" }],
+    // 選べるのは手元のマシンだけ。ホステッドは #372 が足す
+    reasons: [{ code: "place_not_allowed", status: 403, when: "always", keepsAccess: true }],
     examples: { normal: [one({ team_id: TEAM_A, version: 2 })], edge: [] },
   }),
   read("model_keys.list", ["F17"], {

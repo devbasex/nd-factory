@@ -195,6 +195,19 @@ describe("実行の場所（R11）", () => {
     const { host } = screen(ExecutionScreen as Screen, handlerOf({ "model_keys.list": () => list([]) }));
     await until(() => expect(host.querySelector('[data-state="unset"]')).not.toBeNull());
   });
+
+  it("持ち込みのキーを読めなくても、実行の場所を出して手元のマシンへ変えられる", async () => {
+    const { host, named } = screen(ExecutionScreen as Screen, handlerOf({ "model_keys.list": () => ({ ok: false, status: 503, reason: "unavailable" }) }));
+    await ready(host);
+    await until(() => expect(section(host, "keys").textContent).toContain("持ち込みのキーを読めませんでした"));
+    const select = section(host, "settings").querySelector("select")!;
+    act(() => {
+      select.value = "machine";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    click(buttonNamed(host, "変える"));
+    await until(() => expect(named("execution_settings.update")[0]?.item).toMatchObject({ team_id: TEAM_ID, place: "machine" }));
+  });
 });
 
 describe("使える量と費用（R12）", () => {

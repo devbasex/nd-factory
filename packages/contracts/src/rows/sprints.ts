@@ -1,81 +1,127 @@
 import { z } from "zod";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
-import { idOf, UUID_V7_PATTERN } from "../ids.ts";
-import { githubIssueRef, utcDateTime } from "../values.ts";
-import { identifier, inference, overwriteRow, place, reasonCode, type RowKey, SEQ_DIGITS, seqKey } from "./common.ts";
+import { idOf } from "../ids.ts";
+import { githubIssueRef, githubRepo, utcDateTime } from "../values.ts";
+import { inference, overwriteRow, place, reasonCode, type RowKey, versionlessRow } from "./common.ts";
 
-// db-sprints の行（スプリント・レーン・区間）。レーンは全体の設計の列
+// db-sprints の行（スプリント・レーン・レーンの枠・進めている課題の印・スプリントの ID の引き当て）。
+// 規則は docs/nd-factory/detail/sprints.md にある
 
 export const sprintState = z.enum(["running", "finished", "stopped", "canceled"]);
-export const segmentResult = z.enum(["done", "needs_decision", "failed"]);
-export const segmentFailureReason = z.enum(["result_line_missing", "result_value_unknown", "segment_crashed", "segment_timeout"]);
+// 待ち・割り当て済み・動いている・人を待つ・止まった・完了・失敗・取り消した。終わりの状態は後ろの 3 つ
+export const laneState = z.enum(["waiting", "assigned", "running", "waiting_human", "stopped", "finished", "failed", "canceled"]);
+// 待ち・動いている・人を待つ・止まった・終わった・終わった（条件が残る）・失敗・外した。終わりの状態は後ろの 4 つ
+export const laneIssueState = z.enum(["waiting", "running", "waiting_human", "stopped", "done", "partial", "failed", "dropped"]);
+// 止まった・失敗した理由の種類。理由の文からは決めない（I6）
+export const stopReason = z.enum(["launch_failed", "ndf_unusable", "run_stopped", "run_lost", "login_required", "account_limit", "machine_lost"]);
 
-// 区間の ID（<レーンの ID>#SEG#<連番>）。費用の記録の冪等の鍵と COST# の <ID> に使う
-export const segmentId = z.string().regex(new RegExp(`^lane_${UUID_V7_PATTERN}#SEG#\\d{${SEQ_DIGITS}}$`));
-
-export function segmentIdOf(laneId: string, seq: number): string {
-  return `${laneId}#SEG#${seqKey(seq)}`;
-}
+// 1 つのスプリントの課題とレーンの数の上限
+export const SPRINT_ISSUES_MAX = 20;
+export const STOP_TEXT_MAX = 2_000;
+export const ISSUE_STEP = z.string().min(1).max(64);
+export const ISSUE_RESULT = z.string().min(1).max(64);
+export const issueUnmet = z.array(z.string().min(1).max(200)).max(10);
 
 // スプリント（PROJECT#<プロジェクト> / SPRINT#<スプリント>）。上書き
 export const sprintRow = overwriteRow(1, {
   sprint_id: idOf("spr"),
   project_id: idOf("prj"),
+  team_id: idOf("team"),
   title: z.string().min(1).max(200),
-  issues: z.array(githubIssueRef).min(1).max(20),
+  issues: z.array(githubIssueRef).min(1).max(SPRINT_ISSUES_MAX),
   place,
-  inference,
+  // 手元のマシンでは、サービスが推論の手段を持たない（マシンの Claude のログインを使う）ので null
+  inference: inference.nullable(),
   state: sprintState,
   // 始めた利用者。委任なら委任した人
   started_by: idOf("usr"),
   started_at: utcDateTime,
   ended_at: utcDateTime.optional(),
   end_reason: reasonCode.optional(),
+  // レーンの数え直しの結果。レーンの状態が変わるトランザクションの中で書く
+  lanes: z.object({ finished: z.int().min(0), failed: z.int().min(0), total: z.int().min(1) }),
+  phase: ISSUE_STEP.optional(),
+  updated_at: utcDateTime,
+  // 進捗の事象の最後の連番
+  last_seq: z.int().min(0),
 });
 export type SprintRow = z.infer<typeof sprintRow>;
-export const sprintKey = (row: SprintRow): RowKey => ({ pk: `PROJECT#${row.project_id}`, sk: `SPRINT#${row.sprint_id}` });
+export const sprintKey = (row: Pick<SprintRow, "project_id" | "sprint_id">): RowKey => ({ pk: `PROJECT#${row.project_id}`, sk: `SPRINT#${row.sprint_id}` });
 
-// レーン（PROJECT#<プロジェクト> / SPRINT#<スプリント>#LANE#<レーン>）。上書き。
-// project_id は表と鍵の決まりで持ち、sprint_id は鍵を列から組むために持つ（全体の設計の列からの読み替え）
+// レーンの課題。NDF の値の訳と、最後に受けた進み
+export const laneIssue = z.object({
+  issue: githubIssueRef,
+  state: laneIssueState,
+  step: ISSUE_STEP.optional(),
+  pr: z.int().min(1).optional(),
+  stop_reason: stopReason.optional(),
+  // 止まった理由の文。マシンの持ち主本人にだけ見せる
+  stop_text: z.string().max(STOP_TEXT_MAX).optional(),
+  unmet: issueUnmet.optional(),
+  // 訳せなかった result の値。状態は前のまま残す（I6）
+  unreadable: ISSUE_RESULT.optional(),
+  // NDF の累計の額（足さずに上書きする。米ドルの最小単位）
+  usd_minor: z.int().min(0).optional(),
+  // プロセスが消えたと最初に知った時刻
+  lost_since: utcDateTime.optional(),
+});
+export type LaneIssue = z.infer<typeof laneIssue>;
+
+// レーン（PROJECT#<プロジェクト> / LANE#<スプリント>#<レーン>）。上書き。指示は、割り当て済みのレーンの世代と課題そのもので、別の行を持たない
 export const laneRow = overwriteRow(1, {
   lane_id: idOf("lane"),
   project_id: idOf("prj"),
   sprint_id: idOf("spr"),
+  team_id: idOf("team"),
   repo_id: idOf("repo"),
-  after: z.array(idOf("lane")),
+  repository: githubRepo,
+  after: z.array(idOf("lane")).max(SPRINT_ISSUES_MAX),
   place,
-  inference,
-  runner_id: z.string().min(1).optional(),
+  machine_id: idOf("mch"),
+  // マシンの持ち主（始めた人）
+  owner_id: idOf("usr"),
+  // 指示を出すたびに 1 上がる。まだ出していなければ 0
   generation: z.int().min(0),
-  // レーンの状態。識別子の対応は実行を書く子（#6）が決める
-  state: identifier,
-  last_seq: z.int().min(0),
+  state: laneState,
+  issues: z.array(laneIssue).min(1).max(SPRINT_ISSUES_MAX),
+  // 待ち始めた時刻。割り当ての順を決める
+  queued_at: utcDateTime,
+  assigned_at: utcDateTime.optional(),
+  // マシンが今の世代の指示を受け取った時刻
+  received_at: utcDateTime.optional(),
+  stop_reason: stopReason.optional(),
+  // 知らない status_version の進みを受けた
+  status_unreadable: z.boolean(),
+  // 人を待つ課題の数
+  waiting_issues: z.int().min(0),
+  // 終わっていないレーンだけが持つ、索引の鍵
+  open_machine_id: idOf("mch").optional(),
+  open_team_id: idOf("team").optional(),
+  updated_at: utcDateTime,
 });
 export type LaneRow = z.infer<typeof laneRow>;
-export const laneKey = (row: LaneRow): RowKey => ({ pk: `PROJECT#${row.project_id}`, sk: `SPRINT#${row.sprint_id}#LANE#${row.lane_id}` });
+export const laneKey = (row: Pick<LaneRow, "project_id" | "sprint_id" | "lane_id">): RowKey => ({ pk: `PROJECT#${row.project_id}`, sk: `LANE#${row.sprint_id}#${row.lane_id}` });
 
-// 区間（PROJECT#<プロジェクト> / SPRINT#<スプリント>#LANE#<レーン>#SEG#<連番>）。上書き（閉じるときに結果を書く）
-export const segmentRow = overwriteRow(1, {
-  project_id: idOf("prj"),
-  sprint_id: idOf("spr"),
-  lane_id: idOf("lane"),
-  // レーンの中で 1 から上げる
-  seq: z.int().min(1),
-  started_at: utcDateTime,
-  ended_at: utcDateTime.optional(),
-  result: segmentResult.optional(),
-  // 区間の報告の区分の文字列（NDF の値のまま）
-  category: z.string().min(1).optional(),
-  failure_reason: segmentFailureReason.optional(),
-});
-export type SegmentRow = z.infer<typeof segmentRow>;
-export const segmentKey = (row: SegmentRow): RowKey => ({
-  pk: `PROJECT#${row.project_id}`,
-  sk: `SPRINT#${row.sprint_id}#LANE#${row.lane_id}#SEG#${seqKey(row.seq)}`,
-});
+// 枠（TEAM#<チーム> か MACHINE#<マシン> / LANE_SLOTS）。割り当て済みと動いているレーンの数。上書き
+export const laneSlotsRow = overwriteRow(1, { scope: z.union([idOf("team"), idOf("mch")]), running: z.int().min(0) });
+export type LaneSlotsRow = z.infer<typeof laneSlotsRow>;
+export const laneSlotsKey = (row: Pick<LaneSlotsRow, "scope">): RowKey => ({ pk: `${row.scope.startsWith("team_") ? "TEAM" : "MACHINE"}#${row.scope}`, sk: "LANE_SLOTS" });
 
-// 行の版の読み手と書き手。今の行はどれも版 1 で、前の版を持たない。
-// U3b より前の書き手が保存した行（incarnation と、U3b で足した version の無い行）を、旧形式の補い（repairIdentity）で読む
-export const sprintCodec = rowCodec({ latest: { version: 1, schema: sprintRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: sprintKey });
-export const laneCodec = rowCodec({ latest: { version: 1, schema: laneRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: laneKey });
-export const segmentCodec = rowCodec({ latest: { version: 1, schema: segmentRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: segmentKey });
+// 進めている課題の印（ISSUE#<小文字の owner/name#番号> / RUN）。終わっていないレーンの間だけある（I7）。
+// 同じ GitHub のリポジトリを別のプロジェクトに登録できるので、プロジェクトで分けない
+export const issueRunRow = versionlessRow(1, { issue: githubIssueRef, project_id: idOf("prj"), sprint_id: idOf("spr"), lane_id: idOf("lane") });
+export type IssueRunRow = z.infer<typeof issueRunRow>;
+export const issueRunKey = (row: Pick<IssueRunRow, "issue">): RowKey => ({ pk: `ISSUE#${row.issue.toLowerCase()}`, sk: "RUN" });
+
+// スプリントの ID からプロジェクトを引く行（SPRINT#<スプリント> / REF）。スプリントの ID だけを受ける操作の認可が、強い整合で読む
+export const sprintRefRow = versionlessRow(1, { sprint_id: idOf("spr"), project_id: idOf("prj") });
+export type SprintRefRow = z.infer<typeof sprintRefRow>;
+export const sprintRefKey = (row: Pick<SprintRefRow, "sprint_id">): RowKey => ({ pk: `SPRINT#${row.sprint_id}`, sk: "REF" });
+
+// 行の版の読み手と書き手。どれも版 1 で、前の版を持たない
+const repair = repairIdentity({ version: false });
+export const sprintCodec = rowCodec({ latest: { version: 1, schema: sprintRow }, writeVersion: 1, repair, keyOf: sprintKey });
+export const laneCodec = rowCodec({ latest: { version: 1, schema: laneRow }, writeVersion: 1, repair, keyOf: laneKey });
+export const laneSlotsCodec = rowCodec({ latest: { version: 1, schema: laneSlotsRow }, writeVersion: 1, repair, keyOf: laneSlotsKey });
+export const issueRunCodec = rowCodec({ latest: { version: 1, schema: issueRunRow }, writeVersion: 1, repair, keyOf: issueRunKey });
+export const sprintRefCodec = rowCodec({ latest: { version: 1, schema: sprintRefRow }, writeVersion: 1, repair, keyOf: sprintRefKey });

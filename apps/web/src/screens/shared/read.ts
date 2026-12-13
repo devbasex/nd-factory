@@ -256,7 +256,8 @@ export function createMemoryHold(d: {
 type ReadVerdict =
   | { kind: "rows" | "empty"; results: readonly unknown[] }
   | { kind: "notFound" }
-  | { kind: "error"; status: number | null; retryAfter: string | null; date: string | null }
+  // reason は、1 件のアイテムの拒否の理由（API が理由を決めた操作だけが持つ）
+  | { kind: "error"; status: number | null; retryAfter: string | null; date: string | null; reason?: string }
   | { kind: "auth"; reason: string; owner: SessionOwner }
   | { kind: "aborted" };
 
@@ -274,7 +275,8 @@ export function classifyRead(reply: ApiReply, verb: "get" | "list"): ReadVerdict
   }
   const items = result.results as readonly ItemResult[];
   if (items.some((item) => !item.ok && item.status === 404)) return { kind: "notFound" };
-  if (items.some((item) => !item.ok)) return { kind: "error", status: null, retryAfter: null, date: reply.date };
+  const refused = items.find((item) => !item.ok);
+  if (refused !== undefined && !refused.ok) return { kind: "error", status: null, retryAfter: null, date: reply.date, reason: refused.reason };
   const empty = verb === "list" && items.every((item) => item.ok && (item.items ?? []).length === 0);
   return { kind: empty ? "empty" : "rows", results: items };
 }
@@ -417,7 +419,7 @@ export type ReadState<T> =
       generation: number;
     }
   | { kind: "empty"; value: T; generation: number }
-  | { kind: "error" }
+  | { kind: "error"; reason?: string }
   | { kind: "notFound" }
   | { kind: "offline"; value: T | null }
   | { kind: "held" };
@@ -687,7 +689,7 @@ async function run<R extends RouteId, T>(
     if (main.verdict.kind === "aborted") return;
     const kept = shown ?? memory;
     if (kept !== null && kept.state.kind === "rows") set({ ...kept, state: { ...kept.state, failedAt: io.clock.epochMs() } });
-    else if (kept === null) set({ ...LOADING, state: { kind: "error" } });
+    else if (kept === null) set({ ...LOADING, state: { kind: "error", ...(main.verdict.reason === undefined ? {} : { reason: main.verdict.reason }) } });
     return;
   }
 

@@ -21,6 +21,7 @@ import { tailCodec } from "@nd-factory/contracts/rows/local";
 import { createMachineHandler, machineTargetOf } from "../../src/modules/machines/index.ts";
 import { machinesDeleteHandler } from "../../src/modules/machines/registry.ts";
 import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
+import { laneMachineRoutes } from "../../src/modules/sprints/index.ts";
 
 // 手元の会話を読める主体の判定（I30）と、保存した量の数え方
 
@@ -1321,7 +1322,7 @@ describe("messagesCreate のログと操作の記録", () => {
   it("操作の記録とログに本文が無い", async () => {
     const lines: string[] = [];
     const s = await online();
-    const handler = createMachineHandler({ ...s.e.deps, logFor: (context) => createLogger(context, (line) => lines.push(line)) }, createLocalMachineRoutes(s.e.localDeps));
+    const handler = createMachineHandler({ ...s.e.deps, logFor: (context) => createLogger(context, (line) => lines.push(line)) }, createLocalMachineRoutes(s.e.localDeps), laneMachineRoutes);
     const bodyText = "acme-body-marker-0123456789";
     const content = utf8(`{"type":"user","message":"${bodyText}"}\n`);
     const chunk = sliceChunk(HOST, FILE(1), content, 0, content.length);

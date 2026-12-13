@@ -10,6 +10,7 @@ import {
   gapReason,
   inputQuestionId,
   keyStorage,
+  laneHost,
   localRole,
   OPEN_QUESTIONS_MAX,
   PLACES_MAX,
@@ -22,21 +23,24 @@ import {
   wrapperId,
 } from "../rows/local.ts";
 import { sha256Hex } from "../rows/common.ts";
+import { ISSUE_RESULT, ISSUE_STEP, issueUnmet, SPRINT_ISSUES_MAX, STOP_TEXT_MAX } from "../rows/sprints.ts";
 import { idOf } from "../ids.ts";
-import { utcDateTime } from "../values.ts";
+import { githubRepo, utcDateTime } from "../values.ts";
 import { ownedBy } from "./marks.ts";
 
 // 手元のマシン向けの HTTP のルート（受け持つ子 #7。オーガナイザーのルートは #10 の organizers.ts）と、nd ランタイムが送る要求・応答の形。
-// 2 行（行の作り手 self）は操作の表の入力と結果の形を決めない。nd ランタイムのリクエストは dispatch を通らず、操作の表の「要素の配列」の決まり（I12）に
+// どの行（行の作り手 self）も操作の表の入力と結果の形を決めない。nd ランタイムのリクエストは dispatch を通らず、操作の表の「要素の配列」の決まり（I12）に
 // 当てはまらないので、要求・応答・メタデータ・WebSocket の通知の形は、このファイルの zod の値として別に持つ
 // （docs/nd-factory/detail/machines.md の「会話ログの照合」）
 const { self } = ownedBy("#7");
+const { self: selfLane } = ownedBy("#6");
 const { self: selfLocal } = ownedBy("#399");
 const { self: selfInput } = ownedBy("#400");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
-  self("machine", "machine.lane_claims.create", "write"),
+  selfLane("machine", "machine.lane_instructions.list", "write"),
+  selfLane("machine", "machine.lane_instruction_results.create", "write"),
   selfLocal("machine", "machine.local_messages.create", "write"),
   selfInput("machine", "machine.local_inputs.list", "write"),
   selfInput("machine", "machine.local_input_results.create", "write"),
@@ -228,6 +232,52 @@ export const heartbeatPlace = z.strictObject({
 
 export type HeartbeatPlace = z.infer<typeof heartbeatPlace>;
 
+// ---- レーンの進みと指示 ----
+
+// 1 台のマシンの、終わっていないレーンの数の上限（1 回のやりとりに載る数）
+export const LANES_MAX = 64;
+// 知っている `metrics.status_version`。違う版の進みは、どの行も訳さない（I6）
+export const NDF_STATUS_VERSION = 1;
+
+const laneIdent = { lane_id: idOf("lane"), generation: z.int().min(1) };
+const issueNumbers = z.array(z.int().min(1)).min(1).max(SPRINT_ISSUES_MAX);
+
+const watchedLane = z.object({ ...laneIdent, repository: githubRepo, issues: issueNumbers });
+export type WatchedLane = z.infer<typeof watchedLane>;
+
+// 課題 1 つの進み。result は `ndf run --status` の値のまま載せ、訳は API が行う
+export const laneRunItem = z.strictObject({
+  issue: z.int().min(1),
+  result: ISSUE_RESULT,
+  step: ISSUE_STEP.nullable(),
+  pr: z.int().min(1).nullable(),
+  reason: z.string().max(STOP_TEXT_MAX).nullable(),
+  unmet: issueUnmet,
+  usd: z.number().min(0),
+  updated_at: utcDateTime,
+});
+export type LaneRunItem = z.infer<typeof laneRunItem>;
+
+// status_version は NDF の値を JSON の文字にしたもの。知らない版なら items は空でよい
+export const laneRun = z.strictObject({ ...laneIdent, status_version: z.string().min(1).max(64), items: z.array(laneRunItem).max(SPRINT_ISSUES_MAX) });
+export type LaneRun = z.infer<typeof laneRun>;
+
+export const laneInstructionsRequest = z.strictObject({});
+// 自分のマシンへの指示を、結果を受けるまで同じ形で返す。issues は、そのレーンのまだ終わっていない番号だけ
+export const laneInstruction = z.strictObject({ ...laneIdent, kind: z.enum(["start", "resume"]), repository: githubRepo, issues: issueNumbers });
+export type LaneInstruction = z.infer<typeof laneInstruction>;
+export const laneInstructionsResponse = z.strictObject({ instructions: z.array(laneInstruction).max(LANES_MAX), request_interval_seconds: requestIntervalSeconds });
+
+// 起動できたか。できなければ理由の種類と文
+export const laneInstructionResult = z.discriminatedUnion("state", [
+  z.strictObject({ ...laneIdent, state: z.literal("launched") }),
+  z.strictObject({ ...laneIdent, state: z.literal("failed"), reason: z.enum(["launch_failed", "ndf_unusable", "login_required", "account_limit"]), text: z.string().max(STOP_TEXT_MAX).nullable() }),
+]);
+export type LaneInstructionResult = z.infer<typeof laneInstructionResult>;
+export const laneInstructionResultsRequest = z.strictObject({ results: z.array(laneInstructionResult).min(1).max(LANES_MAX) });
+// closed は、前の世代の指示か、もう無いレーンの結果。何も変えない
+export const laneInstructionResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(LANES_MAX), request_interval_seconds: requestIntervalSeconds });
+
 // 一時停止（paused）の間は sessions と statuses を空にし、places と runs を載せない（決定 26）。
 // ホストと全コンテナで sessions は最大 50、places は PLACES_MAX（32）個まで
 export const heartbeatRequest = z
@@ -237,6 +287,10 @@ export const heartbeatRequest = z
     statuses: statusList.optional(),
     // ndf run の進み具合の最新の一覧。前に送ったものから変わったときだけ載せる
     runs: z.array(runEntry).max(RUNS_MAX).optional(),
+    // レーンを流せるか。前に送ったものから変わったときだけ載せる
+    lane_host: laneHost.optional(),
+    // 前の応答の lanes が指すレーンの進み。レーンごとに、読めた一覧の全体を載せる
+    lane_runs: z.array(laneRun).max(LANES_MAX).optional(),
     paused: z.boolean(),
     collector: collectorState,
     no_organizer: z.boolean(),
@@ -246,8 +300,8 @@ export const heartbeatRequest = z
     registration_jwk: z.record(z.string(), z.unknown()).optional(),
   })
   .superRefine((v, ctx) => {
-    if (v.paused && (v.sessions.length > 0 || (v.statuses?.length ?? 0) > 0 || v.places !== undefined || v.runs !== undefined)) {
-      ctx.addIssue({ code: "custom", path: ["paused"], message: "一時停止の間は sessions と statuses を空にし、places と runs を載せない" });
+    if (v.paused && (v.sessions.length > 0 || (v.statuses?.length ?? 0) > 0 || v.places !== undefined || v.runs !== undefined || v.lane_runs !== undefined)) {
+      ctx.addIssue({ code: "custom", path: ["paused"], message: "一時停止の間は sessions と statuses を空にし、places と runs と lane_runs を載せない" });
     }
     checkStatuses(v.statuses ?? [], ctx);
   });
@@ -263,6 +317,10 @@ export const heartbeatResponse = z.object({
   token: z.string().min(1).optional(),
   // 渡していないか結果を受けていない手元の入力がある。nd ランタイムは machine.local_inputs.list を呼ぶ
   has_inputs: z.literal(true).optional(),
+  // 進みを知らせてほしい、このマシンの終わっていないレーン
+  lanes: z.array(watchedLane).max(LANES_MAX).optional(),
+  // 受け取っていないか結果を受けていない指示がある。nd ランタイムは machine.lane_instructions.list を呼ぶ
+  has_lane_instructions: z.literal(true).optional(),
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
 

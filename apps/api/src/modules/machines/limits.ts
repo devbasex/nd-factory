@@ -43,7 +43,7 @@ export function localLimitsOf(env: Readonly<Record<string, string | undefined>>)
 }
 
 // 最後の要求の検証を通ったハートビートから、オンラインと数える長さ（sprints.md の「設定の値」）
-const ONLINE_WINDOW_MS = 600_000;
+export const ONLINE_WINDOW_MS = 600_000;
 
 // machines.list の 1 行の型は、契約の操作の定義から導く（手で写さない。MVV Value 13）
 type MachinesListOp = Extract<Operation, { name: "machines.list" }>;

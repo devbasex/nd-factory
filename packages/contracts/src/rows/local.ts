@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { localSessionStatus } from "../local-session-status.ts";
 import { rowCodec } from "../row-codec.ts";
-import { utcDateTime } from "../values.ts";
+import { githubRepo, utcDateTime } from "../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, versionlessRow } from "./common.ts";
 
 // db-local の行（手元のマシン・接続・手元の会話・チャンク・末尾・状態・削除待ち・最終閲覧時刻）。
@@ -73,6 +73,18 @@ export const tokenDigests = z.object({
   retired: z.array(sha256Hex).max(5),
 });
 
+// マシンがレーンを流せるか。持ち主が install で許したリポジトリ（GitHub の名前と、リポジトリの同時の数）・同時に受けるレーンの数・
+// ndf と tmux が使えるか（docs/nd-factory/detail/machines.md の「マシンが知らせること」）。知らせる側は #7 が作る
+export const LANE_REPOSITORIES_MAX = 50;
+const laneHostShape = {
+  repositories: z.array(z.strictObject({ repository: githubRepo, concurrency: z.int().min(1).max(20).nullable() })).max(LANE_REPOSITORIES_MAX),
+  lane_limit: z.int().min(1).max(16),
+  ndf_usable: z.boolean(),
+  tmux_usable: z.boolean(),
+};
+export const laneHost = z.strictObject(laneHostShape);
+export type LaneHost = z.infer<typeof laneHost>;
+
 // マシン（USER#<持ち主> / MACHINE#<マシン>）。上書き。登録を解除しても行は残す。チームの ID は持たない
 export const machineRow = overwriteRow(1, {
   user_id: idOf("usr"),
@@ -102,6 +114,8 @@ export const machineRow = overwriteRow(1, {
   stored_bytes_by_day: z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.int().min(0)).optional(),
   // セッションの状態の行のキー <コンテナの ID>#<ラッパーの ID> から、最後に書いた時刻のミリ秒への写像（256 個まで）
   status_keys: z.record(z.string().min(3).max(200), z.int().min(0)).optional(),
+  // 最後に知らせた、レーンを流せるか（まだ知らせていなければ無い）
+  lane_host: laneHost.optional(),
   created_at: utcDateTime,
 });
 export type MachineRow = z.infer<typeof machineRow>;

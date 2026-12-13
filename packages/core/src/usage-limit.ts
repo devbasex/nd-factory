@@ -1,4 +1,4 @@
-import type { PlanRow } from "@nd-factory/contracts/data";
+import { type PlanRow, PLANS } from "@nd-factory/contracts/data";
 import { readRow, rowReplaceOf, type Stored } from "@nd-factory/contracts/row-codec";
 import { usageMonthCodec, type UsageMonthRow } from "@nd-factory/contracts/rows/teams";
 import type { Clock } from "./clock.ts";
@@ -19,7 +19,8 @@ export type UsageMoment = "start" | "assign" | "segment_boundary";
 export type UsageInput = {
   readonly moment: UsageMoment;
   readonly place: Place;
-  readonly inference: Inference;
+  // サービスが推論の手段を持たない手元のマシンでは null（照らさない）
+  readonly inference: Inference | null;
   // チームの今月の使った額
   readonly used: Money;
   // チームの持ち主が決めた月の上限額。決めていなければ null（プランの行の既定を使う）
@@ -51,7 +52,7 @@ export function judgeUsage(input: UsageInput, plan: PlanRow): UsageVerdict {
   switch (input.moment) {
     case "start":
       if (!plan.places.includes(input.place)) return deny("place_not_allowed", false);
-      if (!plan.inference.includes(input.inference)) return deny("inference_not_allowed", false);
+      if (input.inference !== null && !plan.inference.includes(input.inference)) return deny("inference_not_allowed", false);
       // 始める時点では、待っても解けない（持ち主が上限額を変えるまで始めない）
       return capVerdict(input, plan, false);
     case "assign":
@@ -62,6 +63,18 @@ export function judgeUsage(input: UsageInput, plan: PlanRow): UsageVerdict {
       return capVerdict(input, plan, true);
   }
 }
+
+function planNamed(name: string): PlanRow {
+  const plan = PLANS.find((p) => p.name === name);
+  if (plan === undefined) throw new RangeError("料金プランの行が無い");
+  return plan;
+}
+
+// チームの行が持つプランの名前で判定する
+export const judgeTeamUsage = (input: UsageInput, planName: string): UsageVerdict => judgeUsage(input, planNamed(planName));
+
+// 同時に動くレーンの数の上限。上限なしなら null。並んだ割り当てが同じ 1 枠を取らないよう、呼び手は枠の書き込みの条件に使う
+export const laneLimitOf = (planName: string): number | null => planNamed(planName).concurrency;
 
 // 読んだ行に保存してあった列の値（readRow の stored と同じ。列が無ければ absent）
 function storedColumn(raw: StoredRow, column: string): Stored {

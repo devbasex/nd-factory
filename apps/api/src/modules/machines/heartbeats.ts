@@ -6,6 +6,7 @@ import type { TransactItem } from "@nd-factory/core/conditional-write";
 import type { Logger } from "@nd-factory/core/log";
 import { newTokenSecret } from "@nd-factory/core/ids";
 import type { LocalMachineRoutes } from "../local/index.ts";
+import type { LaneHeartbeat, LaneMachineRoutes } from "../sprints/machine.ts";
 import type { MachineAuthOk, MachineEndpointDeps } from "./machine-auth.ts";
 import type { RatePatch } from "./limits.ts";
 import { commitMachineRequest, sha256Hex } from "./rows.ts";
@@ -70,7 +71,7 @@ export async function ownerNameOf(deps: MachineEndpointDeps, auth: MachineAuthOk
   }
 }
 
-export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, context: HeartbeatContext): Promise<HeartbeatResult> {
+export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, lanes: LaneMachineRoutes, context: HeartbeatContext): Promise<HeartbeatResult> {
   const parsed = heartbeatRequest.safeParse(body);
   if (!parsed.success) return { kind: "invalid" };
   const request = parsed.data;
@@ -89,6 +90,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     paused: request.paused,
     runtime_version: context.runtimeVersion,
     clock_skew_seconds: Math.round(auth.accept.iat - nowMs / 1000),
+    ...(request.lane_host === undefined ? {} : { lane_host: request.lane_host }),
   };
   const also: TransactItem[] = [];
   if (!request.paused) {
@@ -115,6 +117,15 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   if (outcome === "conflict") return { kind: "conflict" };
   if (outcome === "invalid") return { kind: "invalid" };
 
+  // 要求の照合と記録が確定した後に、レーンごとの別のトランザクションで書く。失敗しても差し替えた token は返す
+  // （同じ一覧が次のハートビートでもう一度来るので、そこから続く）
+  let laneReply: LaneHeartbeat = {};
+  try {
+    laneReply = await lanes.heartbeat(deps.db, { machine: { ...row, ...(set as Partial<typeof row>) }, runs: request.lane_runs ?? [], paused: request.paused, nowMs, log: context.log });
+  } catch (error) {
+    context.log.error("レーンの進みを書けない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
+  }
+
   const ownerName = first ? await ownerNameOf(deps, auth) : null;
   const [interval, hasInputs] = await Promise.all([local.intervalFor(deps.db, auth.userId, nowMs), local.hasInputs(deps.db, auth.machineId, nowMs)]);
   return {
@@ -125,6 +136,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...(deps.socketUrl === null ? {} : { socket_url: deps.socketUrl }),
       ...(first && ownerName !== null ? { owner_name: ownerName } : {}),
       ...(hasInputs ? { has_inputs: true } : {}),
+      ...laneReply,
     },
   };
 }

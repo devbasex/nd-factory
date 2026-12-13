@@ -63,6 +63,7 @@ const GENERATED = [
   `${DUMMY_DIR}/sprints.get.json`,
   `${DUMMY_DIR}/lanes.list.json`,
   `${DUMMY_DIR}/progress_events.list.json`,
+  `${DUMMY_DIR}/lanes.resume.json`,
   `${DUMMY_DIR}/sprints.cancel.json`,
   `${DUMMY_DIR}/approvals.list.json`,
   `${DUMMY_DIR}/approvals.get.json`,

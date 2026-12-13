@@ -72,6 +72,7 @@ function sprintsBody({ project, read, projectId, startTo, t }: SprintsBodyArgs) 
               <StatusBadge tone={SPRINT_STATES[s.state].tone} labelKey={SPRINT_STATES[s.state].key} />
               <span>{s.title}</span>
               <span className="nd-note">{t("screens.approvals.items.lanes", { finished: s.lanes.finished, total: s.lanes.total })}</span>
+              {s.lanes.failed === 0 ? null : <span className="nd-note">{t("screens.sprints.items.failed", { count: s.lanes.failed })}</span>}
               <span className="nd-note">
                 <TimeText iso={s.ended_at ?? s.started_at} mode="relative" />
               </span>

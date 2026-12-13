@@ -203,7 +203,9 @@ const SIGNIN_TEAM_OPERATIONS = OPERATIONS.filter((op) => op.owner === "#4").map(
 const LOCAL_USER_OPERATIONS = ["local_inputs.create", "local_inputs.list", "local_inputs.withdraw", "local_messages.list", "local_runs.list", "local_sessions.list", "machine_downloads.list", "machines.create", "machines.delete", "machines.list"];
 // #5 が処理を持つ 11 の操作（プロジェクト・GitHub App の導入・リポジトリ）。F6 の操作は割り当てを移す課題（#285）が持つ
 const PROJECT_OPERATIONS = OPERATIONS.filter((op) => op.features.some((f) => f === "F4" || f === "F5")).map((op) => op.name);
-const HANDLED_OPERATIONS = [...SIGNIN_TEAM_OPERATIONS, ...PROJECT_OPERATIONS, ...LOCAL_USER_OPERATIONS];
+// #6 が処理を持つ 11 の操作（スプリント・レーン・進捗の事象・実行の場所）
+const SPRINT_OPERATIONS = ["execution_settings.get", "execution_settings.update", "issue_candidates.list", "lanes.list", "lanes.resume", "progress_events.list", "sprints.cancel", "sprints.create", "sprints.get", "sprints.list", "waiting_counts.get"];
+const HANDLED_OPERATIONS = [...SIGNIN_TEAM_OPERATIONS, ...PROJECT_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...SPRINT_OPERATIONS];
 
 describe("defaultApiDeps", () => {
   const tables = Object.fromEntries(TABLE_PURPOSES.map((purpose) => [`${purpose.toUpperCase()}_TABLE`, `acme-test-${purpose}`]));
@@ -228,17 +230,17 @@ describe("defaultApiDeps", () => {
     expect(PROJECT_OPERATIONS).toHaveLength(11);
   });
 
-  it("ハンドラーの表の鍵が、操作の表の #4 の 18 と #5 の 11 の操作と、手元のマシンと手元の会話の 10 の操作に一致する（条件 37・#399・#400・#402）", () => {
+  it("ハンドラーの表の鍵が、操作の表の #4 の 18 と #5 の 11 の操作と、手元のマシンと手元の会話の 10 と、#6 の 11 の操作に一致する（条件 37・#399・#400・#402）", () => {
     const deps = defaultApiDeps(env, new FakeStore().asClient());
     expect(Object.keys(deps.handlers).sort()).toEqual([...HANDLED_OPERATIONS].sort());
     expect(deps.operations).toBe(OPERATIONS);
   });
 
-  it("#4 と #5 の操作は、形が決まり、経路・MCP のツール（人だけの操作は対になる読み出しのツール）・画面の表にそろう（条件 37・I14）", () => {
+  it("#4 と #5 と #6 の操作は、形が決まり、経路・MCP のツール（人だけの操作は対になる読み出しのツール）・画面の表にそろう（条件 37・I14）", () => {
     const tools = new Set((mcpToolsData as readonly { name: string }[]).map((t) => t.name));
     const screens = readFileSync(new URL("../../../docs/nd-factory/detail/web-routes.md", import.meta.url), "utf8");
     const screenOps = new Set([...screens.matchAll(/^\| R\d+ `[^`]+` \|.*$/gm)].flatMap((m) => [...m[0].matchAll(/`([a-z_]+\.[a-z_]+)`/g)].map((o) => o[1])));
-    const gaps = OPERATIONS.filter((op) => [...SIGNIN_TEAM_OPERATIONS, ...PROJECT_OPERATIONS].includes(op.name)).flatMap((op) => {
+    const gaps = OPERATIONS.filter((op) => [...SIGNIN_TEAM_OPERATIONS, ...PROJECT_OPERATIONS, ...SPRINT_OPERATIONS].includes(op.name)).flatMap((op) => {
       const out: string[] = [];
       if (isPending(op.item) || isPending(op.result)) out.push(`${op.name}: 形が未定`);
       if (!ROUTES.some((r) => r.operation === op.name)) out.push(`${op.name}: 経路が無い`);

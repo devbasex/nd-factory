@@ -68,8 +68,12 @@
     "owner": "#7"
   },
   {
-    "operation": "machine.lane_claims.create",
-    "owner": "#7"
+    "operation": "machine.lane_instructions.list",
+    "owner": "#6"
+  },
+  {
+    "operation": "machine.lane_instruction_results.create",
+    "owner": "#6"
   },
   {
     "operation": "machine.local_messages.create",

@@ -90,8 +90,8 @@ covers:
 | R1 `/signin` | サインイン | F1 | `sessions.create` | 読めない |
 | R2 `/` | オーガナイザーの一覧と会話 | F24・F25・F14 | `organizers.list`・`organizers.create`・`organizers.close`・`organizers.resume`・`organizer_messages.list`・`organizer_messages.create`・`organizer_messages.withdraw`・`waiting_counts.get`・`teams.list`・`projects.list`・`machines.list`・`local_sessions.list`・`local_runs.list` | 読める |
 | R3 `/p/:projectId` | スプリントの一覧 | F9 | `projects.get`・`sprints.list` | 読める |
-| R4 `/p/:projectId/start` | スプリントを始める | F8・F17・F19 | `issue_candidates.list`・`usage.get`・`execution_settings.get`・`sprints.create` | 読めない |
-| R5 `/p/:projectId/sprints/:sprintId` | スプリントの詳細 | F9・F10・F11・F13 | `sprints.get`・`lanes.list`・`progress_events.list`・`usage_records.list`・`approvals.list`・`questions.list`・`sprints.cancel`・`notices.list`・`notices.mark_read` | 読める |
+| R4 `/p/:projectId/start` | スプリントを始める | F8・F18・F19 | `issue_candidates.list`・`machines.list`・`usage.get`・`sprints.create` | 読めない |
+| R5 `/p/:projectId/sprints/:sprintId` | スプリントの詳細 | F9・F10・F11・F13 | `sprints.get`・`lanes.list`・`progress_events.list`・`usage_records.list`・`approvals.list`・`questions.list`・`sprints.cancel`・`lanes.resume`・`notices.list`・`notices.mark_read` | 読める |
 | R6 `/p/:projectId/approvals/:approvalId` | 承認の詳細 | F11・F12・F14 | `approvals.get`・`approvals.answer`・`notices.mark_read` | 読める |
 | R7 `/p/:projectId/questions/:questionId` | 問い | F13・F14 | `questions.get`・`questions.answer`・`notices.mark_read` | 読める |
 | R8 `/p/:projectId/settings` | プロジェクトの設定 | F4・F5・F6 | `projects.get`・`projects.update`・`repositories.list`・`repositories.add`・`repositories.remove`・`github_installations.list`・`project_transfers.list`・`project_transfers.create`・`project_transfers.delete`・`projects.close`・`sprints.list`・`lanes.list` | 読めない |

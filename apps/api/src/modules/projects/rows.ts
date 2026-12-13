@@ -2,7 +2,7 @@ import { readRow, type AnyRowCodec, type RowCodec } from "@nd-factory/contracts/
 import { projectCodec, type ProjectRow } from "@nd-factory/contracts/rows/projects";
 import type { ScopeReader, Target, TeamId } from "@nd-factory/core/authorize";
 import { checkIfVersion, type ReadForReplace, type TransactItem } from "@nd-factory/core/conditional-write";
-import type { Db, RowKey, StoredRow } from "@nd-factory/core/db";
+import type { Db, RowKey, StoredRow, TableName } from "@nd-factory/core/db";
 import type { HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, parseId } from "@nd-factory/core/ids";
 import { failed } from "../teams/rules.ts";
@@ -13,24 +13,24 @@ import { ownerSeatUnchanged, requireOwner, seatOf } from "../teams/seats-of.ts";
 export type Loaded<L> = ReadForReplace<L>;
 
 // 形が合わない行は投げる（要求全体の 503）
-function parsed<L>(codec: RowCodec<L>, raw: StoredRow): Loaded<L> {
+export function parsed<L>(codec: RowCodec<L>, raw: StoredRow): Loaded<L> {
   const read = readRow(codec as unknown as AnyRowCodec, raw) as ReturnType<typeof readRow<L>>;
   if (!read.ok) throw new Error(`行の形が合わない: ${read.reason}`);
   return { row: read.row, raw, stored: read.stored };
 }
 
 // 強い整合で 1 行を読む。無ければ null
-export async function load<L>(db: Db, codec: RowCodec<L>, key: RowKey): Promise<Loaded<L> | null> {
-  const raw = await db.get("projects", key, true);
+export async function load<L>(db: Db, codec: RowCodec<L>, key: RowKey, table: TableName = "projects"): Promise<Loaded<L> | null> {
+  const raw = await db.get(table, key, true);
   return raw === null ? null : parsed(codec, raw);
 }
 
 // 区切りの下の、頭がそろう行を、強い整合で最後のページまで読む
-export async function loadAll<L>(db: Db, codec: RowCodec<L>, pk: string, skPrefix: string): Promise<Loaded<L>[]> {
+export async function loadAll<L>(db: Db, codec: RowCodec<L>, pk: string, skPrefix: string, table: TableName = "projects"): Promise<Loaded<L>[]> {
   const out: Loaded<L>[] = [];
   let startKey: StoredRow | null = null;
   do {
-    const page = await db.query("projects", { partition: { column: "pk", value: pk }, sort: { column: "sk", op: "begins_with", value: skPrefix } }, { consistent: true, startKey });
+    const page = await db.query(table, { partition: { column: "pk", value: pk }, sort: { column: "sk", op: "begins_with", value: skPrefix } }, { consistent: true, startKey });
     out.push(...page.items.map((raw) => parsed(codec, raw)));
     startKey = page.lastKey;
   } while (startKey !== null);

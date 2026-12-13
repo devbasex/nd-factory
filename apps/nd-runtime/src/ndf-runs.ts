@@ -1,7 +1,10 @@
 import { stat } from "node:fs/promises";
 import { basename } from "node:path";
+import { type LaneRun, laneRunItem, type LaneRunItem, NDF_STATUS_VERSION, type WatchedLane } from "@nd-factory/contracts/machine-endpoint";
 import { RUN_REASON_MAX, runEntry, RUNS_MAX, type RunEntry } from "@nd-factory/contracts/rows/local";
 import { z } from "zod";
+import { STOP_TEXT_MAX } from "@nd-factory/contracts/rows/sprints";
+import { githubRepo } from "@nd-factory/contracts/values";
 import type { CommandResult, CommandRunner } from "./command.ts";
 import { isErrno } from "./state.ts";
 
@@ -12,8 +15,6 @@ import { isErrno } from "./state.ts";
 export const RUNS_POLL_MS = 60_000;
 /** 1 つのリポジトリで待つ上限（ミリ秒） */
 export const RUNS_TIMEOUT_MS = 30_000;
-/** 知っている出力の形の版（`metrics.status_version`） */
-const STATUS_VERSION = 1;
 /** 終わった Issue を出す長さ（ミリ秒）。進行中と止まったものは、件数の上限まで出す */
 const DONE_KEEP_MS = 7 * 86_400_000;
 
@@ -33,10 +34,15 @@ const itemSchema = z.looseObject({
   updated_at: z.iso.datetime({ offset: true }),
 });
 
+/** レーンの課題の進み。`result` は訳さずに送り、訳は API が行うので、知らない値も通す */
+const laneItemSchema = itemSchema.extend({ result: z.string(), unmet: z.array(z.string()).nullish() });
+
 type RejectReason = "repo_missing" | "not_found" | "too_old" | "timeout" | "failed" | "version" | "shape";
 /** `item` は読めなかった Issue（`#<番号>`）。リポジトリの全体を読めなければ、打ったコマンド */
 export type RunRepo = { path: string; sending: number; rejected: { item: string; reason: RejectReason }[] };
-export type NdfRuns = { runs: RunEntry[]; repos: RunRepo[] };
+/** 1 つのリポジトリの `--status` の、レーンの課題へ載せる形。知らない版なら items は空 */
+export type RepoStatus = { path: string; status_version: string; items: LaneRunItem[] };
+export type NdfRuns = { runs: RunEntry[]; repos: RunRepo[]; statuses: RepoStatus[] };
 
 const COMMAND = ["run", "--status"] as const;
 
@@ -44,6 +50,7 @@ const COMMAND = ["run", "--status"] as const;
 export async function readNdfRuns(ndf: CommandRunner, repos: readonly string[], nowMs: number, signal?: AbortSignal): Promise<NdfRuns> {
   const found: { repo: string; entry: RunEntry }[] = [];
   const results: RunRepo[] = [];
+  const statuses: RepoStatus[] = [];
   for (const repo of repos) {
     signal?.throwIfAborted();
     const read = await readRepo(ndf, repo, signal);
@@ -52,6 +59,7 @@ export async function readNdfRuns(ndf: CommandRunner, repos: readonly string[], 
       continue;
     }
     results.push({ path: repo, sending: 0, rejected: read.rejected });
+    statuses.push({ path: repo, ...read.status });
     for (const entry of read.entries) {
       if (entry.state !== "done" || nowMs - Date.parse(entry.updated_at) <= DONE_KEEP_MS) found.push({ repo, entry });
     }
@@ -59,10 +67,10 @@ export async function readNdfRuns(ndf: CommandRunner, repos: readonly string[], 
   found.sort((a, b) => Number(a.entry.state === "done") - Number(b.entry.state === "done") || b.entry.updated_at.localeCompare(a.entry.updated_at));
   const sending = found.slice(0, RUNS_MAX);
   for (const result of results) result.sending = sending.filter((item) => item.repo === result.path).length;
-  return { runs: sending.map((item) => item.entry), repos: results };
+  return { runs: sending.map((item) => item.entry), repos: results, statuses };
 }
 
-async function readRepo(ndf: CommandRunner, repo: string, signal?: AbortSignal): Promise<{ entries: RunEntry[]; rejected: RunRepo["rejected"] } | RejectReason> {
+async function readRepo(ndf: CommandRunner, repo: string, signal?: AbortSignal): Promise<{ entries: RunEntry[]; rejected: RunRepo["rejected"]; status: Omit<RepoStatus, "path"> } | RejectReason> {
   // 作業ディレクトリが無いときの起動の失敗は、コマンドが無いときと同じ ENOENT になるので、先に見分ける
   if ((await stat(repo).catch(() => null))?.isDirectory() !== true) return "repo_missing";
   let result: CommandResult;
@@ -81,7 +89,10 @@ async function readRepo(ndf: CommandRunner, repo: string, signal?: AbortSignal):
   if (result.code !== 0) return invalidSchema.safeParse(json).success ? "too_old" : "failed";
   const output = okSchema.safeParse(json);
   if (!output.success) return "shape";
-  if (output.data.metrics.status_version !== STATUS_VERSION) return "version";
+  const status_version = JSON.stringify(output.data.metrics.status_version).slice(0, 64);
+  if (output.data.metrics.status_version !== NDF_STATUS_VERSION) {
+    return { entries: [], rejected: [{ item: `ndf ${COMMAND.join(" ")}`, reason: "version" }], status: { status_version, items: [] } };
+  }
   const entries: RunEntry[] = [];
   const rejected: RunRepo["rejected"] = [];
   output.data.items.forEach((item, i) => {
@@ -89,7 +100,7 @@ async function readRepo(ndf: CommandRunner, repo: string, signal?: AbortSignal):
     if (entry !== null) entries.push(entry);
     else rejected.push({ item: z.looseObject({ name: itemSchema.shape.name }).safeParse(item).data?.name ?? `${i + 1} 件目`, reason: "shape" });
   });
-  return { entries, rejected };
+  return { entries, rejected, status: { status_version, items: output.data.items.flatMap(laneItemOf) } };
 }
 
 function entryOf(repo: string, item: unknown): RunEntry | null {
@@ -104,10 +115,44 @@ function entryOf(repo: string, item: unknown): RunEntry | null {
     step,
     pr,
     state,
-    // 上限で切るとき、サロゲートペアの片方を残さない
-    reason: state === "stopped" ? (reason?.slice(0, RUN_REASON_MAX).replace(/[\uD800-\uDBFF]$/, "") ?? null) : null,
+    reason: state === "stopped" ? cut(reason, RUN_REASON_MAX) : null,
     usd,
     updated_at: new Date(updated_at).toISOString(),
   });
   return entry.success ? entry.data : null;
+}
+
+/** 上限で切る。サロゲートペアの片方を残さない */
+const cut = (text: string | null, max: number): string | null => text?.slice(0, max).replace(/[\uD800-\uDBFF]$/, "") ?? null;
+
+function laneItemOf(item: unknown): LaneRunItem[] {
+  const parsed = laneItemSchema.safeParse(item);
+  if (!parsed.success) return [];
+  const { name, result, step, pr, usd, updated_at, reason, unmet } = parsed.data;
+  const sent = laneRunItem.safeParse({
+    issue: Number(name.slice(1)),
+    result,
+    step,
+    pr,
+    reason: cut(reason, STOP_TEXT_MAX),
+    unmet: (unmet ?? []).flatMap((text) => cut(text, 200) || []).slice(0, 10),
+    usd,
+    updated_at: new Date(updated_at).toISOString(),
+  });
+  return sent.success ? [sent.data] : [];
+}
+
+/** リポジトリのディレクトリの `origin` が指す GitHub の `owner/name`。読めなければ null */
+export async function githubRepoOf(git: CommandRunner, path: string, signal?: AbortSignal): Promise<string | null> {
+  const result = await git(["remote", "get-url", "origin"], { cwd: path, timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
+  const name = /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([^/]+\/[^/]+?)(?:\.git)?\/?$/.exec(result?.stdout.trim() ?? "")?.[1];
+  return githubRepo.safeParse(name).data ?? null;
+}
+
+/** 前の応答が指すレーンの課題の進み。リポジトリを読めないレーンは載せない（サーバーは前の状態を残す） */
+export function laneRunsOf(lanes: readonly WatchedLane[], statuses: readonly (RepoStatus & { repository: string | null })[]): LaneRun[] {
+  return lanes.flatMap(({ lane_id, generation, repository, issues }): LaneRun[] => {
+    const status = statuses.find((s) => s.repository?.toLowerCase() === repository.toLowerCase());
+    return status === undefined ? [] : [{ lane_id, generation, status_version: status.status_version, items: status.items.filter((item) => issues.includes(item.issue)) }];
+  });
 }

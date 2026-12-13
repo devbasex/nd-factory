@@ -142,6 +142,19 @@ beforeEach(() => {
 });
 afterEach(unmountAll);
 
+// 端末のデータを使える口。送信中の記録を置けるので、確認のダイアログを通さずに送れる
+const deviceFor = () =>
+  ({
+    takeRejection: () => null,
+    begin: async () => ({ fetchSeq: 1, generation: 0, owner: SESSION }),
+    apply: async (_t: unknown, _r: unknown, _p: unknown, show: () => void) => (show(), "shown"),
+    readSnapshot: async () => ({ kind: "none" }),
+    pendingOf: async () => null,
+    watch: () => () => {},
+    records: { claim: async () => ({ kind: "created" }), update: async () => {}, remove: async () => {} },
+    subscribe: () => () => {},
+  }) as unknown as ScreenDevice;
+
 const rowsReady = (host: HTMLElement) => until(() => expect(host.querySelector('[data-state="rows"]')).not.toBeNull());
 
 describe("スプリントの一覧（R3）", () => {
@@ -178,7 +191,7 @@ describe("スプリントの一覧（R3）", () => {
 });
 
 describe("スプリントの詳細（R5）", () => {
-  it("見出しに題・状態・プロジェクト・始めた人・実行の場所・推論の手段・通貨つきの費用を出す", async () => {
+  it("見出しに題・状態・プロジェクト・始めた人・実行の場所・通貨つきの費用を出す", async () => {
     const { host } = detailScreen(detailHandler());
     await rowsReady(host);
     const heading = host.querySelector<HTMLElement>("[data-heading]")!;
@@ -186,8 +199,8 @@ describe("スプリントの詳細（R5）", () => {
     expect(heading.textContent).toContain("動いている");
     expect(heading.textContent).toContain("acme-web");
     expect(heading.textContent).toContain(SPRINT["started_by_name"] as string);
-    expect(heading.textContent).toContain("サービスの実行環境");
-    expect(heading.textContent).toContain("サービスの推論");
+    expect(heading.textContent).toContain("手元のマシン");
+    expect(heading.textContent).not.toContain("推論の手段");
     await until(() => expect(heading.textContent).toContain("$3.05"));
   });
 
@@ -203,7 +216,7 @@ describe("スプリントの詳細（R5）", () => {
     expect(calls.find((c) => c.name === "approvals.list")?.item).toEqual({ state: "waiting", project_ids: [PROJECT], sprint_id: SPRINT_ID });
   });
 
-  it("レーンはリポジトリごとに状態・待つレーン・課題ごとの状態・PR と CI を出す", async () => {
+  it("レーンはリポジトリごとに状態・待つレーン・課題ごとの状態・PR・残った条件・止まった理由を出す", async () => {
     const { host } = detailScreen(detailHandler());
     await rowsReady(host);
     const lanes = [...host.querySelectorAll<HTMLElement>("[data-lane]")];
@@ -212,9 +225,39 @@ describe("スプリントの詳細（R5）", () => {
     const shown = host.querySelector<HTMLElement>(`[data-lane="${waiting["lane_id"] as string}"]`)!;
     const awaited = LANES.find((l) => l["lane_id"] === (waiting["after"] as string[])[0])!;
     expect(shown.querySelector("[data-after]")?.textContent).toContain(awaited["repository"] as string);
-    const withPr = LANES.find((l) => l["pull_request"] !== null)!;
-    const prLane = host.querySelector<HTMLElement>(`[data-lane="${withPr["lane_id"] as string}"]`)!;
-    expect(prLane.querySelector("a")?.getAttribute("href")).toBe((withPr["pull_request"] as Row)["url"]);
+    const issue = (ref: string) => host.querySelector<HTMLElement>(`[data-issue="${ref}"]`)!;
+    expect(issue("acme/web#12").querySelector("a")?.getAttribute("href")).toBe("https://github.com/acme/web/pull/14");
+    expect(issue("acme/web#12").textContent).toContain("費用の参考 $1.25");
+    expect(issue("acme/docs#3").querySelector("[data-unmet]")?.textContent).toContain("実機で確かめる");
+    expect(issue("acme/api#9").textContent).toContain("NDF が止まりました");
+    expect(issue("acme/api#9").querySelector("[data-stop-text]")?.textContent).toBe("レビューの指摘が残った");
+  });
+
+  it("マシンとつながらない・読めない進みは、状態を変えずに添える", async () => {
+    const odd = { ...LANES[0]!, offline_since: "2026-01-02T01:00:00.000Z", status_unreadable: true, issues: [{ ...(LANES[0]!["issues"] as Row[])[0]!, unreadable: "paused_by_moon" }] };
+    const { host } = detailScreen(detailHandler({ "lanes.list": () => list([odd]) }));
+    await rowsReady(host);
+    const lane = host.querySelector<HTMLElement>("[data-lane]")!;
+    expect(lane.querySelector(".nd-badge")?.textContent).toContain("動いている");
+    expect(lane.querySelector("[data-offline] time")?.getAttribute("datetime")).toBe("2026-01-02T01:00:00.000Z");
+    expect(lane.textContent).toContain("最後に読めた状態を出しています");
+    expect(lane.textContent).toContain("paused_by_moon");
+  });
+
+  it("止まったレーンの「続きから流す」は、レーンの版を添えて 1 回送る。持ち主でなければ出さない", async () => {
+    const stopped = LANES.find((l) => l["state"] === "stopped")!;
+    const { host, calls } = detailScreen(detailHandler({ "lanes.resume": () => ({ ok: true, item: { lane_id: stopped["lane_id"], state: "waiting", version: 2 } }) }), deviceFor());
+    await rowsReady(host);
+    click(buttonNamed(host, "続きから流す"));
+    await until(() => expect(host.textContent).toContain("続きから流します"));
+    const sent = calls.filter((c) => c.name === "lanes.resume");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.item).toMatchObject({ project_id: PROJECT, sprint_id: SPRINT_ID, lane_id: stopped["lane_id"], version: stopped["version"] });
+    unmountAll();
+    const other = detailScreen(detailHandler({ "lanes.list": () => list([{ ...stopped, can_resume: false }]) }));
+    await rowsReady(other.host);
+    expect(buttonNamed(other.host, "続きから流す")).toBeUndefined();
+    expect(other.host.textContent).toContain("マシンの持ち主が、続きから流せます");
   });
 
   it("進捗の事象は新しい順の 50 件を出し、「古い事象を読む」で続きを末尾に足す", async () => {
@@ -231,14 +274,15 @@ describe("スプリントの詳細（R5）", () => {
     expect(buttonNamed(host, "古い事象を読む")).toBeUndefined();
   });
 
-  it("「取り消す」は止まるレーンの数と取り消せないことを確認のダイアログで出し、確定するまで送らない", async () => {
+  it("「取り消す」は取り消すレーンの数と取り消せないことを確認のダイアログで出し、確定するまで送らない", async () => {
     const { host, calls } = detailScreen(detailHandler());
     await rowsReady(host);
     const cancels = () => calls.filter((c) => c.name === "sprints.cancel");
     click(buttonNamed(host, "取り消す"));
     const dialog = host.querySelector<HTMLElement>('[role="dialog"]')!;
-    const stopping = LANES.filter((l) => ["waiting", "assigned", "running", "waiting_human", "paused", "waiting_cap"].includes(l["state"] as string)).length;
-    expect(dialog.textContent).toContain(`${stopping} 本のレーンが止まります`);
+    const stopping = LANES.filter((l) => ["waiting", "assigned", "waiting_human", "stopped"].includes(l["state"] as string)).length;
+    expect(dialog.textContent).toContain(`${stopping} 本のレーンを取り消します`);
+    expect(dialog.textContent).toContain("動いているレーンは止まらずに残ります");
     expect(dialog.textContent).toContain("元に戻せません");
     expect(cancels()).toHaveLength(0);
     click([...dialog.querySelectorAll("button")].find((b) => b.textContent === "やめる"));

@@ -13,30 +13,38 @@ import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { MoneyText } from "../ui/money-text.tsx";
+import { SelectField } from "../ui/select-field.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { minorDigitsOf } from "./shared/currency.ts";
 import { projectNameOf } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
-import { type ReadSpec, useScreenRead } from "./shared/read.ts";
-import { INFERENCE_KEYS, PLACE_KEYS } from "./shared/sprint-keys.ts";
+import { handleAuthReply, type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
+import { PLACE_KEYS } from "./shared/sprint-keys.ts";
 import { useWriter } from "./shared/use-writer.ts";
 import type { SubmitContext, UnconfirmedWrite, WriteOutcome, Writer } from "./shared/write.ts";
 
-// R4 スプリントを始める。課題の候補から 20 件までを選び、レーンの計画・実行の場所・使える量を見て始める
+// R4 スプリントを始める。課題の候補から 20 件までを選び、レーンを流す自分のマシン・レーンの計画・使える量を見て始める
 // （web-screens.md の「決めたことと理由」）。始めるはつながってから押す操作で、確定すると R5 へ移る
 
 type Candidate = ListRow<"issue_candidates.list">;
 type UsageOp = Extract<(typeof OPERATIONS)[number], { name: "usage.get" }>;
 type Usage = Extract<ResultOf<UsageOp>, { ok: true }>["item"];
-type SettingsOp = Extract<(typeof OPERATIONS)[number], { name: "execution_settings.get" }>;
-type Settings = Extract<ResultOf<SettingsOp>, { ok: true }>["item"];
+type Machine = ListRow<"machines.list">;
 
 const START = "sprints.create";
 const FILTER = "issue_candidates.list";
 
 // 使える量の判定の理由。R12 へのリンクを添える（web-screens.md の「決めたことと理由」の上限）
 const CAP_REASONS: ReadonlySet<string> = new Set(["monthly_cap_reached", "place_not_allowed", "inference_not_allowed", "currency_mismatch"]);
+
+// 始められない理由のうち、ほかの画面へ移って直すもの（sprints.md の「始める流れ」）
+const NEXT_OF: Readonly<Record<string, { to: "R14" | "R3"; key: MessageKey }>> = {
+  not_machine_owner: { to: "R14", key: "screens.sprintStart.actions.openMachines" },
+  repo_not_allowed: { to: "R14", key: "screens.sprintStart.actions.openMachines" },
+  ndf_unusable: { to: "R14", key: "screens.sprintStart.actions.openMachines" },
+  issue_in_progress: { to: "R3", key: "screens.sprintStart.actions.openSprints" },
+};
 
 // リポジトリごとの見出しの並び。リポジトリは候補に初めて出た順、その中は NDF の棚卸しの順位の順、順位が無ければ GitHub の更新の新しい順
 /** @internal */
@@ -71,14 +79,17 @@ export function makesCycle(after: Readonly<Record<string, string>>, lane: string
   return false;
 }
 
-const matches = (row: Candidate, query: string) => {
+type Filters = { query: string; repository: string; milestone: string };
+
+const matches = (row: Candidate, { query, repository, milestone }: Filters) => {
+  if ((repository !== "" && row.repository !== repository) || (milestone !== "" && row.milestone !== milestone)) return false;
   const q = query.trim().toLowerCase();
   return q === "" || row.title.toLowerCase().includes(q) || row.issue.toLowerCase().includes(q) || `#${row.number}`.includes(q);
 };
 
 type Note = { key: MessageKey; alert: boolean };
 
-type StartValues = { issues: string[]; lanes?: { repository: string; after: string[] }[] };
+type StartValues = { machine_id?: string; title?: string; issues: string[]; lanes?: { repository: string; after: string[] }[] };
 
 // 始めるの確定。直に送り、結果の分からない開始は残った件の「確かめ直す」を主の操作にする。
 // 新しいキーで送るのは「別のスプリントとして始める」（確認のダイアログの後の startAnew）だけ
@@ -196,7 +207,7 @@ function useStart(client: RouteClient<"R4">, io: ScreenIo, projectId: string, re
 
 const major = (amountMinor: number, currency: string) => amountMinor / 10 ** minorDigitsOf(currency);
 
-function UsageSection({ usage, unread, settings }: { usage: Usage | null; unread: boolean; settings: Settings | null }) {
+function UsageSection({ usage, unread }: { usage: Usage | null; unread: boolean }) {
   const { t } = useI18n();
   const usageValue =
     usage === null ? (
@@ -217,14 +228,8 @@ function UsageSection({ usage, unread, settings }: { usage: Usage | null; unread
       <h2>{t("screens.sprintStart.sections.usage")}</h2>
       <DetailList
         items={[
-          {
-            name: t("screens.sprintDetail.items.place"),
-            value: settings === null ? t("screens.sprintStart.items.unread") : t(PLACE_KEYS[settings.place]),
-          },
-          {
-            name: t("screens.sprintDetail.items.inference"),
-            value: settings === null ? t("screens.sprintStart.items.unread") : t(INFERENCE_KEYS[settings.inference]),
-          },
+          // 流せるのは手元のマシンだけ。サービスの実行環境は #372 が足す
+          { name: t("screens.sprintDetail.items.place"), value: t(PLACE_KEYS.machine) },
           { name: t("screens.sprintStart.items.usage"), value: usageValue },
         ]}
       />
@@ -255,15 +260,15 @@ function CandidateList({
   candidates,
   selected,
   onToggle,
-  query,
+  filters,
 }: {
   candidates: readonly Candidate[];
   selected: readonly string[];
   onToggle: (issue: string, on: boolean) => void;
-  query: string;
+  filters: Filters;
 }) {
   const { t } = useI18n();
-  const groups = groupCandidates(candidates.filter((c) => matches(c, query)));
+  const groups = groupCandidates(candidates.filter((c) => matches(c, filters)));
   return (
     <section aria-label={t("fields.sprints_create.issues.label")} data-section="candidates">
       {groups.length === 0 ? <p>{t("screens.sprintStart.empty.filtered")}</p> : null}
@@ -275,6 +280,7 @@ function CandidateList({
               <input type="checkbox" value={c.issue} checked={selected.includes(c.issue)} onChange={(event) => onToggle(c.issue, event.target.checked)} />
               <span>
                 #{c.number} {c.title}
+                {c.milestone === null && c.author === null ? null : <span className="nd-note"> {[c.milestone, c.author].filter((v) => v !== null).join(" / ")}</span>}
               </span>
             </label>
           ))}
@@ -319,12 +325,12 @@ function LanePlan({ lanes, after, onAfter }: { lanes: readonly string[]; after: 
   );
 }
 
-// チームの使える量と実行の場所の読み出しの値。読めた値が無ければ null
-type TeamView = { usage: Usage | null; usageUnread: boolean; settings: Settings | null };
-const TEAM_LOADING: TeamView = { usage: null, usageUnread: false, settings: null };
-const TEAM_UNREAD: TeamView = { usage: null, usageUnread: true, settings: null };
+// チームの使える量の読み出しの値。読めた値が無ければ null
+type TeamView = { usage: Usage | null; usageUnread: boolean };
+const TEAM_LOADING: TeamView = { usage: null, usageUnread: false };
+const TEAM_UNREAD: TeamView = { usage: null, usageUnread: true };
 
-// チームの ID で指す読み出し（usage.get・execution_settings.get）。認可はチームの席で判定する（docs/nd-factory/detail/api.md の「認可」）。
+// チームの ID で指す読み出し（usage.get）。認可はチームの席で判定する（docs/nd-factory/detail/api.md の「認可」）。
 // チームが決まってから置き、チームが替われば作り直す。何も描かず、読めた値を onChange で返す
 function TeamReads({
   teamId,
@@ -348,23 +354,92 @@ function TeamReads({
     }),
     [teamId, returnTo],
   );
-  const settingsSpec = useMemo(
-    (): ReadSpec<"R4", Settings | null> => ({
-      reads: [{ op: "execution_settings.get", item: { team_id: teamId } }],
-      offline: "unreadable",
-      returnTo,
-      select: (parts) => (parts["execution_settings.get"] ?? null) as Settings | null,
-    }),
-    [teamId, returnTo],
-  );
   const usageRead = useScreenRead(usageSpec, client, io);
-  const settingsRead = useScreenRead(settingsSpec, client, io);
   const usage = usageRead.kind === "rows" ? usageRead.value : null;
-  const settings = settingsRead.kind === "rows" ? settingsRead.value : null;
   const usageUnread = usageRead.kind === "error" || usageRead.kind === "notFound";
-  useEffect(() => onChange({ usage, usageUnread, settings }, teamId), [usage, usageUnread, settings, onChange, teamId]);
+  useEffect(() => onChange({ usage, usageUnread }, teamId), [usage, usageUnread, onChange, teamId]);
   return null;
 }
+
+// レーンを流す自分のマシン。登録待ちと止めたマシンでは始められないので出さない
+function MachineSection({ machines, value, onChange, errorKey }: { machines: readonly Machine[] | null; value: string; onChange: (id: string) => void; errorKey: MessageKey | undefined }) {
+  const { t } = useI18n();
+  return (
+    <section aria-label={t("fields.sprints_create.machine_id.label")} data-section="machine">
+      {machines === null ? (
+        <p className="nd-note">{t("screens.sprintStart.items.machinesUnread")}</p>
+      ) : machines.length === 0 ? (
+        <>
+          <p>{t("screens.sprintStart.empty.machines")}</p>
+          <p>
+            <Link className="nd-link-block" to={routePath("R14")}>
+              {t("screens.sprintStart.actions.openMachines")}
+            </Link>
+          </p>
+        </>
+      ) : (
+        <SelectField
+          label={t("fields.sprints_create.machine_id.label")}
+          value={value}
+          options={[
+            ...(value === "" ? [{ value: "", label: t("screens.sprintStart.items.chooseMachine") }] : []),
+            ...machines.map((m) => ({ value: m.machine_id, label: m.state === "offline" ? t("screens.sprintStart.items.machineOffline", { name: m.name }) : m.name })),
+          ]}
+          onChange={onChange}
+        />
+      )}
+      {errorKey === undefined ? null : (
+        <p className="nd-error" role="alert" data-field-error="machine_id">
+          {t(errorKey)}
+        </p>
+      )}
+    </section>
+  );
+}
+
+// 課題を「<リポジトリ>#<番号>」で指して足す。API が開いている課題かを確かめ、足せない理由をコードで分けて出す（#255）
+function AddIssue({ client, io, projectId, returnTo, onAdd }: { client: RouteClient<"R4">; io: ScreenIo; projectId: string; returnTo: string; onAdd: (row: Candidate) => void }) {
+  const { t } = useI18n();
+  const [issue, setIssue] = useState("");
+  const [error, setError] = useState<MessageKey | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const add = async () => {
+    const value = issue.trim();
+    const invalid = fieldErrorsOf(checkFields(FILTER, { issue: value }))?.["issue"];
+    setError(invalid);
+    if (invalid !== undefined) return;
+    setBusy(true);
+    try {
+      const send = () => client.call(FILTER, [{ project_id: projectId, issue: value } as never]);
+      let reply = await send();
+      if ((await handleAuthReply(reply, io.auth, returnTo)) === "retry") reply = await send();
+      const result = reply.kind !== "response" || !reply.result.ok ? null : reply.result.results[0];
+      const row = result?.ok === true ? result.items.find((r) => r.issue.toLowerCase() === value.toLowerCase()) : undefined;
+      if (row !== undefined) {
+        onAdd(row);
+        setIssue("");
+        return;
+      }
+      setError(reasonKey(result === null || result === undefined ? "unavailable" : result.ok ? "issue_not_open" : result.reason));
+    } catch {
+      setError(reasonKey("unavailable"));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div data-add-issue="">
+      <TextField label={t("fields.issue_candidates_list.issue.label")} value={issue} onChange={setIssue} errorKey={error} />
+      <p>
+        <Button needsConnection={!io.online()} disabled={busy} onClick={() => void add()}>
+          {t("screens.sprintStart.actions.addIssue")}
+        </Button>
+      </p>
+    </div>
+  );
+}
+
+const NO_FILTERS: Filters = { query: "", repository: "", milestone: "" };
 
 export function SprintStartScreen({ client, io, frame, params }: RouteScreenProps<"R4">) {
   const { t } = useI18n();
@@ -373,7 +448,7 @@ export function SprintStartScreen({ client, io, frame, params }: RouteScreenProp
   const projectId = params["projectId"] ?? "";
   const online = io.online();
 
-  // 課題の候補・使える量・実行の場所は、どれもその場で読む（オフラインでは読めない）
+  // 課題の候補・自分のマシン・使える量は、どれもその場で読む（オフラインでは読めない）
   const candidatesSpec = useMemo(
     (): ReadSpec<"R4", Candidate[]> => ({
       reads: [{ op: "issue_candidates.list", item: { project_id: projectId }, pages: "all" }],
@@ -386,7 +461,18 @@ export function SprintStartScreen({ client, io, frame, params }: RouteScreenProp
     [projectId, returnTo],
   );
   const read = useScreenRead(candidatesSpec, client, io);
-  // 使える量と実行の場所は、枠の projects.list の行から決めたこのプロジェクトの今の割り当て先のチームで読む
+  const machinesSpec = useMemo(
+    (): ReadSpec<"R4", Machine[]> => ({
+      reads: [{ op: "machines.list", item: {}, pages: "all" }],
+      offline: "unreadable",
+      returnTo,
+      select: (parts) => rowsOf<Machine>(parts["machines.list"]).filter((m) => m.state === "online" || m.state === "offline"),
+    }),
+    [returnTo],
+  );
+  const machinesRead = useScreenRead(machinesSpec, client, io);
+  const machines = machinesRead.kind === "rows" || machinesRead.kind === "empty" ? machinesRead.value : null;
+  // 使える量は、枠の projects.list の行から決めたこのプロジェクトの今の割り当て先のチームで読む
   const teamOfProject = frame.projectTeams === null ? null : (frame.projectTeams.get(projectId) ?? null);
   // 読めた値は読んだチームと組で持ち、チームが替わった直後に前のチームの値を出さない
   const [team, setTeam] = useState<{ teamId: string; view: TeamView } | null>(null);
@@ -395,24 +481,33 @@ export function SprintStartScreen({ client, io, frame, params }: RouteScreenProp
 
   const [selected, setSelected] = useState<string[]>([]);
   const [after, setAfter] = useState<Record<string, string>>({});
-  const [query, setQuery] = useState("");
+  const [machine, setMachine] = useState("");
+  const [title, setTitle] = useState("");
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  // 番号で足した課題のうち、候補の一覧に無いもの
+  const [added, setAdded] = useState<Candidate[]>([]);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [anewOpen, setAnewOpen] = useState(false);
 
-  // 枠の一覧を読めていて、このプロジェクトが載っていなければ、使える量と実行の場所を読めないと出す
+  // 枠の一覧を読めていて、このプロジェクトが載っていなければ、使える量を読めないと出す
   const shown =
     teamOfProject === null ? (frame.projectTeams === null ? TEAM_LOADING : TEAM_UNREAD) : team?.teamId === teamOfProject ? team.view : TEAM_LOADING;
-  const { usage, settings } = shown;
+  const { usage } = shown;
   const lanes = lanesOf(selected);
   const blockedBy = usage?.start_blocked ?? null;
   const capReason = blockedBy ?? (start.rejected !== null && CAP_REASONS.has(start.rejected) ? start.rejected : null);
+
+  // つながっているマシンか、登録したマシンが 1 台だけなら、それを選んでおく
+  const connected = (machines ?? []).filter((m) => m.state === "online");
+  const only = connected.length === 1 ? connected[0] : machines?.length === 1 ? machines[0] : undefined;
+  const machineId = machine !== "" ? machine : (only?.machine_id ?? "");
 
   const toggle = (issue: string, on: boolean) => {
     setSelected((list) => (on ? [...list.filter((i) => i !== issue), issue] : list.filter((i) => i !== issue)));
     setErrors({});
   };
   const changeQuery = (value: string) => {
-    setQuery(value);
+    setFilters((prev) => ({ ...prev, query: value }));
     const message = value === "" ? undefined : fieldErrorsOf(checkFields(FILTER, { query: value }))?.["query"];
     setErrors((prev) => {
       const { query: _q, ...rest } = prev;
@@ -421,11 +516,17 @@ export function SprintStartScreen({ client, io, frame, params }: RouteScreenProp
   };
   const changeAfter = (lane: string, before: string) => setAfter((prev) => ({ ...prev, [lane]: before }));
 
+  const choices = (values: readonly string[]) => [{ value: "", label: t("screens.sprintStart.items.all") }, ...[...new Set(values)].sort().map((v) => ({ value: v, label: v }))];
+
   const submit = () => {
     // 選び直して消えたレーンの順は送らない。順を付けたレーンだけを送り、無ければ並列にする
     const ordered = lanes.filter((lane) => (after[lane] ?? "") !== "" && lanes.includes(after[lane]!));
-    const values: StartValues =
-      ordered.length === 0 ? { issues: selected } : { issues: selected, lanes: ordered.map((lane) => ({ repository: lane, after: [after[lane]!] })) };
+    const values: StartValues = {
+      ...(machineId === "" ? {} : { machine_id: machineId }),
+      ...(title.trim() === "" ? {} : { title: title.trim() }),
+      issues: selected,
+      ...(ordered.length === 0 ? {} : { lanes: ordered.map((lane) => ({ repository: lane, after: [after[lane]!] })) }),
+    };
     const invalid = fieldErrorsOf(checkFields(START, values));
     if (invalid !== null) {
       setErrors(invalid);
@@ -435,12 +536,20 @@ export function SprintStartScreen({ client, io, frame, params }: RouteScreenProp
     start.submit(values);
   };
 
-  const candidates = read.kind === "rows" || read.kind === "empty" ? read.value : null;
+  const found = read.kind === "rows" || read.kind === "empty" ? read.value : null;
+  const candidates = found === null ? null : [...found, ...added.filter((a) => !found.some((c) => c.issue === a.issue))];
+  const add = (row: Candidate) => {
+    setAdded((prev) => [...prev.filter((a) => a.issue !== row.issue), row]);
+    // 絞り込みに隠れると足せたかが分からないので、外して見せる
+    setFilters(NO_FILTERS);
+    toggle(row.issue, true);
+  };
+  const next = start.rejected === null ? undefined : NEXT_OF[start.rejected];
   const teamId = usage?.team_id ?? teamOfProject;
 
   let body;
   if (read.kind === "loading") body = <Loading />;
-  else if (read.kind === "error") body = <ErrorNotice code="unavailable" onRetry={read.reload} />;
+  else if (read.kind === "error") body = <ErrorNotice code={read.reason ?? "unavailable"} onRetry={read.reload} />;
   else if (read.kind === "notFound" || read.kind === "held") body = <EmptyState kind="notFound" nextTo="/" />;
   else if (candidates === null) body = <EmptyState kind="offlineNotCached" nextTo="/" />;
   else if (candidates.length === 0) {
@@ -456,13 +565,38 @@ export function SprintStartScreen({ client, io, frame, params }: RouteScreenProp
     const issuesError = errors["issues"];
     body = (
       <div data-state="rows">
-        <TextField label={t("fields.issue_candidates_list.query.label")} value={query} onChange={changeQuery} errorKey={errors["query"]} />
+        {machinesRead.kind === "loading" ? null : (
+          <MachineSection
+            machines={machines}
+            value={machineId}
+            onChange={(id) => {
+              setMachine(id);
+              setErrors({});
+            }}
+            errorKey={errors["machine_id"]}
+          />
+        )}
+        <TextField label={t("fields.sprints_create.title.label")} value={title} onChange={setTitle} errorKey={errors["title"]} />
+        <TextField label={t("fields.issue_candidates_list.query.label")} value={filters.query} onChange={changeQuery} errorKey={errors["query"]} />
+        <SelectField
+          label={t("fields.issue_candidates_list.repository.label")}
+          value={filters.repository}
+          options={choices(candidates.map((c) => c.repository))}
+          onChange={(repository) => setFilters((prev) => ({ ...prev, repository }))}
+        />
+        <SelectField
+          label={t("fields.issue_candidates_list.milestone.label")}
+          value={filters.milestone}
+          options={choices(candidates.flatMap((c) => c.milestone ?? []))}
+          onChange={(milestone) => setFilters((prev) => ({ ...prev, milestone }))}
+        />
+        <AddIssue client={client} io={io} projectId={projectId} returnTo={returnTo} onAdd={add} />
         <p className="nd-note" data-selected={selected.length}>
           {t("screens.sprintStart.items.selected", { count: selected.length })}
         </p>
-        <CandidateList candidates={candidates} selected={selected} onToggle={toggle} query={errors["query"] === undefined ? query : ""} />
+        <CandidateList candidates={candidates} selected={selected} onToggle={toggle} filters={errors["query"] === undefined ? filters : { ...filters, query: "" }} />
         <LanePlan lanes={lanes} after={after} onAfter={changeAfter} />
-        <UsageSection usage={usage} unread={shown.usageUnread} settings={settings} />
+        <UsageSection usage={usage} unread={shown.usageUnread} />
         {capReason === null ? null : <CapReason reason={capReason} teamId={teamId} />}
         <section data-start="">
           {issuesError === undefined ? null : (
@@ -473,6 +607,13 @@ export function SprintStartScreen({ client, io, frame, params }: RouteScreenProp
           {start.note === null || (start.rejected !== null && CAP_REASONS.has(start.rejected)) ? null : (
             <p className="nd-note" role={start.note.alert ? "alert" : "status"}>
               {t(start.note.key)}
+            </p>
+          )}
+          {next === undefined ? null : (
+            <p>
+              <Link className="nd-link-block" to={next.to === "R3" ? generatePath(routePath("R3"), { projectId }) : routePath("R14")}>
+                {t(next.key)}
+              </Link>
             </p>
           )}
           {start.left === null ? (

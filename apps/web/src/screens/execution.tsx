@@ -1,6 +1,6 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useLocation } from "react-router";
 import type { ListRow, RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
@@ -18,7 +18,7 @@ import { ReasonField } from "./shared/decision.tsx";
 import type { FieldErrors } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
-import { ActionNotes, BlindDialog, errorsOf } from "./shared/settings-parts.tsx";
+import { ActionNotes, BlindDialog, errorsOf, ListState, rowsOf } from "./shared/settings-parts.tsx";
 import { INFERENCE_KEYS, PLACE_KEYS } from "./shared/sprint-keys.ts";
 
 // R11 実行の場所。チームの既定の実行の場所と推論の手段・持ち込みのキーの一覧を出し、持ち主には変える・キーを足す・外すを出す
@@ -28,7 +28,6 @@ import { INFERENCE_KEYS, PLACE_KEYS } from "./shared/sprint-keys.ts";
 
 type Settings = Extract<ResultOf<Extract<(typeof OPERATIONS)[number], { name: "execution_settings.get" }>>, { ok: true }>["item"];
 type ModelKey = ListRow<"model_keys.list">;
-type Detail = { settings: Settings | null; keys: ModelKey[] };
 
 function SettingsSection({ settings, owner, action, online }: { settings: Settings; owner: boolean; action: SettingsAction; online: boolean }) {
   const { t } = useI18n();
@@ -52,7 +51,8 @@ function SettingsSection({ settings, owner, action, online }: { settings: Settin
           <SelectField
             label={t("fields.execution_settings_update.place.label")}
             value={place}
-            options={(["hosted", "machine"] as const).map((v) => ({ value: v, label: t(PLACE_KEYS[v]) }))}
+            // サービスの実行環境はまだ選べない（#372）。今の既定がそれなら、今の値として出す
+            options={(settings.place === "hosted" ? (["hosted", "machine"] as const) : (["machine"] as const)).map((v) => ({ value: v, label: t(PLACE_KEYS[v]) }))}
             onChange={(v) => setPlace(v === "machine" ? "machine" : "hosted")}
           />
           <SelectField
@@ -61,6 +61,7 @@ function SettingsSection({ settings, owner, action, online }: { settings: Settin
             options={(["managed", "byok"] as const).map((v) => ({ value: v, label: t(INFERENCE_KEYS[v]) }))}
             onChange={(v) => setInference(v === "byok" ? "byok" : "managed")}
           />
+          <p className="nd-note">{t("screens.execution.items.machineOnly")}</p>
           <p>
             <Button needsConnection={!online} disabled={action.busy} onClick={submit}>
               {t("screens.execution.actions.change")}
@@ -79,7 +80,7 @@ function SettingsSection({ settings, owner, action, online }: { settings: Settin
   );
 }
 
-type KeysProps = { teamId: string; keys: readonly ModelKey[]; owner: boolean; action: SettingsAction; online: boolean };
+type KeysProps = { teamId: string; keys: ModelKey[] | "loading" | "unread"; owner: boolean; action: SettingsAction; online: boolean };
 
 // 持ち込みのキーの一覧。行は提供元と時刻だけを持ち、キーの値も値の一部も持たない
 function KeysSection({ teamId, keys, owner, action, online }: KeysProps) {
@@ -116,11 +117,10 @@ function KeysSection({ teamId, keys, owner, action, online }: KeysProps) {
   return (
     <section aria-label={t("screens.execution.sections.keys")} data-section="keys">
       <h2>{t("screens.execution.sections.keys")}</h2>
-      {keys.length === 0 ? (
-        <p className="nd-note">{t("screens.execution.empty.keys")}</p>
-      ) : (
-        <ul className="nd-queue">
-          {keys.map((k) => (
+      <ListState rows={keys} emptyKey="screens.execution.empty.keys" unreadKey="screens.execution.states.keysUnread">
+        {typeof keys === "string"
+          ? null
+          : keys.map((k) => (
             <li key={k.model_key_id} className="nd-queue-row" data-key={k.model_key_id}>
               <span>{k.provider}</span>
               <span className="nd-note">
@@ -142,8 +142,7 @@ function KeysSection({ teamId, keys, owner, action, online }: KeysProps) {
               ) : null}
             </li>
           ))}
-        </ul>
-      )}
+      </ListState>
       {owner ? (
         <p>
           <Button needsConnection={!online} disabled={action.busy} onClick={() => setAdding(true)}>
@@ -188,40 +187,49 @@ export function ExecutionScreen({ client, io, frame, params }: RouteScreenProps<
   const returnTo = `${location.pathname}${location.search}`;
   const teamId = params["teamId"] ?? "";
   const spec = useMemo(
-    (): ReadSpec<"R11", Detail> => ({
-      reads: [
-        { op: "execution_settings.get", item: { team_id: teamId } },
-        { op: "model_keys.list", item: { team_id: teamId }, pages: "all" },
-      ],
+    (): ReadSpec<"R11", Settings | null> => ({
+      reads: [{ op: "execution_settings.get", item: { team_id: teamId } }],
       offline: "unreadable",
       returnTo,
-      select: (parts) => ({
-        settings: (parts["execution_settings.get"] ?? null) as Settings | null,
-        keys: (parts["model_keys.list"] ?? []) as ModelKey[],
-      }),
+      select: (parts) => (parts["execution_settings.get"] ?? null) as Settings | null,
+    }),
+    [teamId, returnTo],
+  );
+  // 持ち込みのキーは別に読み、読めなくても実行の場所を出す（API は #372 が足す）
+  const keysSpec = useMemo(
+    (): ReadSpec<"R11", ModelKey[]> => ({
+      reads: [{ op: "model_keys.list", item: { team_id: teamId }, pages: "all" }],
+      offline: "unreadable",
+      returnTo,
+      select: (parts) => (parts["model_keys.list"] ?? []) as ModelKey[],
     }),
     [teamId, returnTo],
   );
   const read = useScreenRead(spec, client, io);
-  const action = useSettingsAction(client, io, { returnTo, failed: "screens.execution.states.failed", reload: read.reload });
+  const keysRead = useScreenRead(keysSpec, client, io);
+  const reload = useCallback(() => {
+    read.reload();
+    keysRead.reload();
+  }, [read.reload, keysRead.reload]);
+  const action = useSettingsAction(client, io, { returnTo, failed: "screens.execution.states.failed", reload });
   const owner = frame.role(null) === "owner";
   const online = io.online();
-  const detail = read.kind === "rows" ? read.value : null;
-  const settings = detail?.settings ?? null;
+  const settings = read.kind === "rows" ? read.value : null;
+  const keys = rowsOf(keysRead);
 
   let body;
   if (read.kind === "loading") body = <Loading />;
   else if (read.kind === "error") body = <ErrorNotice code="unavailable" onRetry={read.reload} />;
   else if (read.kind === "notFound" || read.kind === "empty" || read.kind === "held") body = <EmptyState kind="notFound" nextTo="/" />;
-  else if (detail === null || settings === null) body = <EmptyState kind="offlineNotCached" nextTo="/" />;
+  else if (settings === null) body = <EmptyState kind="offlineNotCached" nextTo="/" />;
   else {
     // 持ち込みのキーを登録していなければ未設定の状態（#28 の設計の「いつもある設定を読む」）
-    const unset = detail.keys.length === 0;
+    const unset = typeof keys !== "string" && keys.length === 0;
     body = (
       <div data-state={unset ? "unset" : "rows"}>
         <ActionNotes action={action} online={online} />
         <SettingsSection key={`${settings.team_id}:${settings.version}`} settings={settings} owner={owner} action={action} online={online} />
-        <KeysSection teamId={teamId} keys={detail.keys} owner={owner} action={action} online={online} />
+        <KeysSection teamId={teamId} keys={keys} owner={owner} action={action} online={online} />
       </div>
     );
   }

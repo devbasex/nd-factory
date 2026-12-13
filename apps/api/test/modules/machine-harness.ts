@@ -9,6 +9,7 @@ import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import { newTokenSecret } from "@nd-factory/core/ids";
 import { createLogger } from "@nd-factory/core/log";
 import { createLocalMachineRoutes, type LocalDeps } from "../../src/modules/local/index.ts";
+import { laneMachineRoutes } from "../../src/modules/sprints/index.ts";
 import type { ConnectionApi } from "../../src/modules/local/wake.ts";
 import { createMachineHandler } from "../../src/modules/machines/index.ts";
 import type { MachineEndpointDeps } from "../../src/modules/machines/machine-auth.ts";
@@ -129,7 +130,7 @@ export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Par
     socketUrl: SOCKET_URL,
   };
   const localDeps: LocalDeps = { connections };
-  const built: Env = { table, deps, localDeps, connections, handler: createMachineHandler(deps, createLocalMachineRoutes(localDeps)), key, secret, clock, afterMachineRead: null };
+  const built: Env = { table, deps, localDeps, connections, handler: createMachineHandler(deps, createLocalMachineRoutes(localDeps), laneMachineRoutes), key, secret, clock, afterMachineRead: null };
   env.current = built;
   return built;
 }

@@ -1,7 +1,8 @@
-import { RUNTIME_MIN_VERSION_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { laneInstructionResultsRequest, laneInstructionsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
 import type { LocalMachineRoutes } from "../local/index.ts";
+import type { LaneMachineRoutes } from "../sprints/machine.ts";
 import { heartbeatsCreate, ownerNameOf } from "./heartbeats.ts";
 import { judgeRequestRate } from "./limits.ts";
 import { authenticateMachine, machineAuditItem, type MachineAuthOk, type MachineEndpointDeps } from "./machine-auth.ts";
@@ -18,12 +19,14 @@ const FN = "machine-fn";
 const DPOP_NONCE_HEADER = "DPoP-Nonce";
 const REQUEST_NONCE_HEADER = "ND-Request-Nonce";
 
-// 受け付ける操作の名前（レーンの割り当ては #7 が足す）。経路は形の正本の経路の登録から引く（I14）
+// 受け付ける操作の名前。経路は形の正本の経路の登録から引く（I14）
 const HEARTBEAT_OPERATION = "machine.heartbeats.create";
 const CHUNK_OPERATION = "machine.local_messages.create";
 const INPUTS_OPERATION = "machine.local_inputs.list";
 const INPUT_RESULTS_OPERATION = "machine.local_input_results.create";
-const SUPPORTED_OPERATIONS: ReadonlySet<string> = new Set([HEARTBEAT_OPERATION, CHUNK_OPERATION, INPUTS_OPERATION, INPUT_RESULTS_OPERATION]);
+const LANE_INSTRUCTIONS_OPERATION = "machine.lane_instructions.list";
+const LANE_RESULTS_OPERATION = "machine.lane_instruction_results.create";
+const SUPPORTED_OPERATIONS: ReadonlySet<string> = new Set([HEARTBEAT_OPERATION, CHUNK_OPERATION, INPUTS_OPERATION, INPUT_RESULTS_OPERATION, LANE_INSTRUCTIONS_OPERATION, LANE_RESULTS_OPERATION]);
 
 // ヘッダの値（名前の大文字小文字を区別しない）。無ければ null。WebSocket の $connect の関数も使う
 export function header(event: { readonly headers?: Readonly<Record<string, string | undefined>> }, name: string): string | null {
@@ -53,12 +56,12 @@ function urlOf(event: HttpEvent, apiUrl: string | null): string {
   return `https://${header(event, "host") ?? ""}${event.rawPath}`;
 }
 
-export function createMachineHandler(deps: MachineEndpointDeps, local: LocalMachineRoutes): (event: HttpEvent) => Promise<HttpResponse> {
+export function createMachineHandler(deps: MachineEndpointDeps, local: LocalMachineRoutes, lanes: LaneMachineRoutes): (event: HttpEvent) => Promise<HttpResponse> {
   return async (event) => {
     const requestId = event.requestContext.requestId;
     const log = deps.logFor({ request_id: requestId, fn: FN, endpoint: "machine" });
     try {
-      return await handle(event, deps, local, log);
+      return await handle(event, deps, local, lanes, log);
     } catch (error) {
       log.error("エンドポイント machine の処理が投げた", { error: error instanceof Error ? error.name : "unknown" });
       return problem(503, "unavailable");
@@ -66,7 +69,7 @@ export function createMachineHandler(deps: MachineEndpointDeps, local: LocalMach
   };
 }
 
-async function handle(event: HttpEvent, deps: MachineEndpointDeps, local: LocalMachineRoutes, log: Logger): Promise<HttpResponse> {
+async function handle(event: HttpEvent, deps: MachineEndpointDeps, local: LocalMachineRoutes, lanes: LaneMachineRoutes, log: Logger): Promise<HttpResponse> {
   const requestId = event.requestContext.requestId;
   const operation = operationByRoute(event.rawPath)?.name;
   if (operation === undefined || !SUPPORTED_OPERATIONS.has(operation)) return problem(404, null);
@@ -107,7 +110,8 @@ async function handle(event: HttpEvent, deps: MachineEndpointDeps, local: LocalM
   const audit = machineAuditItem(deps, { userId: auth.userId, machineId: auth.machineId, requestId, operation, status: 200, reasons: [], outcome: "ok" });
   if (operation === CHUNK_OPERATION) return chunksCreate(auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
   if (operation === INPUTS_OPERATION || operation === INPUT_RESULTS_OPERATION) return inputsExchange(operation, auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
-  const result = await heartbeatsCreate(auth, json, deps, local, { runtimeVersion: version.version, rate: rate.patch, audit, log });
+  if (operation === LANE_INSTRUCTIONS_OPERATION || operation === LANE_RESULTS_OPERATION) return lanesExchange(operation, auth, json, deps, local, lanes, { rate: rate.patch, audit, log, nowMs });
+  const result = await heartbeatsCreate(auth, json, deps, local, lanes, { runtimeVersion: version.version, rate: rate.patch, audit, log });
   if (result.kind === "invalid") return problem(400, "body_invalid");
   if (result.kind === "ok") {
     log.info("ハートビートを受けた", { machine_id: auth.machineId, status: 200 });
@@ -156,6 +160,20 @@ async function inputsExchange(operation: string, auth: MachineAuthOk, json: unkn
   const outcome = await commitMachineRequest(deps.db, auth.row, auth.accept, { nowMs, expectState: "online", set: context.rate, rotation: "promote", advanceNonce: true }, [...writes, context.audit], log);
   if (outcome === "invalid") return problem(400, "body_invalid");
   if (outcome === "conflict") return conflictResponse(deps, auth);
+  const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
+  return reply(200, { ...body, request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
+}
+
+// レーンの指示の受け渡し。要求の照合と記録を先に確定させ、レーンはその後に 1 本ずつ別のトランザクションで書く
+// （1 回の要求が同じスプリントの複数のレーンを変えうるため）。途中で投げたら 503 にし、マシンが同じ要求を送り直す
+async function lanesExchange(operation: string, auth: MachineAuthOk, json: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, lanes: LaneMachineRoutes, context: { rate: RatePatch; audit: TransactItem; log: Logger; nowMs: number }): Promise<HttpResponse> {
+  const { nowMs, log } = context;
+  const request = operation === LANE_INSTRUCTIONS_OPERATION ? laneInstructionsRequest : laneInstructionResultsRequest;
+  if (!request.safeParse(json).success) return problem(400, "body_invalid");
+  const outcome = await commitMachineRequest(deps.db, auth.row, auth.accept, { nowMs, expectState: "online", set: context.rate, rotation: "promote", advanceNonce: true }, [context.audit], log);
+  if (outcome === "invalid") return problem(400, "body_invalid");
+  if (outcome === "conflict") return conflictResponse(deps, auth);
+  const body = operation === LANE_INSTRUCTIONS_OPERATION ? { instructions: await lanes.instructions(deps.db, auth.machineId, nowMs, log) } : { results: await lanes.results(deps.db, auth.machineId, laneInstructionResultsRequest.parse(json).results, nowMs, log) };
   const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
   return reply(200, { ...body, request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
 }

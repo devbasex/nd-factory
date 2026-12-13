@@ -20,13 +20,15 @@ import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead, valueOf } from "./shared/read.ts";
 import { readStateBody } from "./shared/read-state.tsx";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
+import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
+import { ActionNotes, BlindDialog } from "./shared/settings-parts.tsx";
 import { INFERENCE_KEYS, PLACE_KEYS } from "./shared/sprint-keys.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 import { useWriter } from "./shared/use-writer.ts";
 import type { UnconfirmedWrite, WriteOutcome } from "./shared/write.ts";
 import { SPRINT_STATES } from "./sprints.tsx";
 
-// R5 スプリントの詳細。見出し・人を待つもの・レーン・進捗の事象・止まった理由を出し、動いているスプリントを取り消せる
+// R5 スプリントの詳細。見出し・人を待つもの・レーン・進捗の事象・止まった理由を出し、スプリントを取り消し、止まったレーンを続きから流せる
 // （web-screens.md の「止まったときに人へ伝えること」）
 
 type GetOp = Extract<(typeof OPERATIONS)[number], { name: "sprints.get" }>;
@@ -44,28 +46,38 @@ const LANE_STATES: Record<Lane["state"], { tone: StatusBadgeProps["tone"]; key: 
   assigned: { tone: "pending", key: "screens.sprintDetail.laneStates.assigned" },
   running: { tone: "running", key: "screens.sprintDetail.laneStates.running" },
   waiting_human: { tone: "waiting", key: "screens.sprintDetail.laneStates.waitingHuman" },
-  paused: { tone: "waiting", key: "screens.sprintDetail.laneStates.paused" },
-  waiting_cap: { tone: "stopped", key: "screens.sprintDetail.laneStates.waitingCap" },
+  stopped: { tone: "stopped", key: "screens.sprintDetail.laneStates.stopped" },
   finished: { tone: "done", key: "screens.sprintDetail.laneStates.finished" },
   failed: { tone: "failed", key: "screens.sprintDetail.laneStates.failed" },
   canceled: { tone: "neutral", key: "screens.sprintDetail.laneStates.canceled" },
 };
-// 取り消すと止まるレーン。終わりの状態（完了・失敗・取り消した）でないもの（docs/nd-factory/detail/sprints.md の「レーンの状態」）
-const STOPPABLE: ReadonlySet<Lane["state"]> = new Set(["waiting", "assigned", "running", "waiting_human", "paused", "waiting_cap"]);
+// 取り消すとすぐ取り消しになるレーン。動いているレーンは止める口が無いので残る（docs/nd-factory/detail/sprints.md の「レーンの状態」）
+const CANCELABLE: ReadonlySet<Lane["state"]> = new Set(["waiting", "assigned", "waiting_human", "stopped"]);
 
-const ISSUE_STATES: Record<Lane["issues"][number]["state"], MessageKey> = {
+type LaneIssue = Lane["issues"][number];
+const ISSUE_STATES: Record<LaneIssue["state"], MessageKey> = {
   waiting: "screens.sprintDetail.issueStates.waiting",
   running: "screens.sprintDetail.issueStates.running",
+  waiting_human: "screens.sprintDetail.issueStates.waitingHuman",
+  stopped: "screens.sprintDetail.issueStates.stopped",
   done: "screens.sprintDetail.issueStates.done",
+  partial: "screens.sprintDetail.issueStates.partial",
   failed: "screens.sprintDetail.issueStates.failed",
   dropped: "screens.sprintDetail.issueStates.dropped",
 };
 
-const CI_KEYS: Record<NonNullable<Lane["pull_request"]>["ci"], MessageKey> = {
-  success: "screens.approvalDetail.ci.success",
-  failure: "screens.approvalDetail.ci.failure",
-  pending: "screens.approvalDetail.ci.pending",
-  none: "screens.approvalDetail.ci.none",
+// 進捗の事象の文。API は種類だけを返す
+const EVENT_KINDS: Record<ProgressEvent["kind"], MessageKey> = {
+  assigned: "screens.sprintDetail.eventKinds.assigned",
+  resumed: "screens.sprintDetail.eventKinds.resumed",
+  canceled: "screens.sprintDetail.eventKinds.canceled",
+  failed: "screens.sprintDetail.eventKinds.failed",
+  running: "screens.sprintDetail.eventKinds.running",
+  waiting_human: "screens.sprintDetail.eventKinds.waitingHuman",
+  stopped: "screens.sprintDetail.eventKinds.stopped",
+  done: "screens.sprintDetail.eventKinds.done",
+  partial: "screens.sprintDetail.eventKinds.partial",
+  unreadable: "screens.sprintDetail.eventKinds.unreadable",
 };
 
 const GATE_KEYS: Record<ApprovalRow["gate"], MessageKey> = {
@@ -201,7 +213,8 @@ function CancelSection({ sprint, lanes, cancel, online }: { sprint: Sprint; lane
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
-  const stopping = lanes.filter((l) => STOPPABLE.has(l.state)).length;
+  const stopping = lanes.filter((l) => CANCELABLE.has(l.state)).length;
+  const keeps = lanes.some((l) => l.state === "running");
 
   const confirm = () => {
     const values = reason === "" ? {} : { reason };
@@ -233,7 +246,7 @@ function CancelSection({ sprint, lanes, cancel, online }: { sprint: Sprint; lane
         <p>
           <PendingBadge deadline={cancel.pending.deadline} onWithdraw={cancel.withdraw} />
         </p>
-      ) : sprint.state === "running" ? (
+      ) : sprint.state === "running" || sprint.state === "stopped" ? (
         <p>
           <Button disabled={cancel.locked} onClick={() => setOpen(true)}>
             {t("screens.sprintDetail.actions.cancel")}
@@ -248,6 +261,7 @@ function CancelSection({ sprint, lanes, cancel, online }: { sprint: Sprint; lane
         onConfirm={confirm}
         onClose={() => setOpen(false)}
       >
+        {keeps ? <p className="nd-note">{t("screens.sprintDetail.cancel.keepsRunning")}</p> : null}
         <ReasonField
           id="nd-sprint-cancel-reason"
           label={t("fields.sprints_cancel.reason.label")}
@@ -281,7 +295,7 @@ function Heading({ sprint, projectName, cost }: { sprint: Sprint; projectName: s
             ),
           },
           { name: t("screens.sprintDetail.items.place"), value: t(PLACE_KEYS[sprint.place]) },
-          { name: t("screens.sprintDetail.items.inference"), value: t(INFERENCE_KEYS[sprint.inference]) },
+          ...(sprint.inference === null ? [] : [{ name: t("screens.sprintDetail.items.inference"), value: t(INFERENCE_KEYS[sprint.inference]) }]),
           {
             name: t("screens.sprintDetail.items.cost"),
             value:
@@ -355,12 +369,57 @@ function WaitingSection({ items, unread, now }: { items: WaitingItem[] | null; u
   );
 }
 
-function LanesSection({ lanes }: { lanes: readonly Lane[] }) {
+// レーンの課題 1 つ。状態・工程・PR と、残った条件・止まった理由・読めなかった値・NDF が見積もった参考の額
+function IssueItem({ issue }: { issue: LaneIssue }) {
+  const { t } = useI18n();
+  return (
+    <li data-issue={issue.issue}>
+      <code>{issue.issue}</code> {t(ISSUE_STATES[issue.state])}
+      {issue.step === null ? null : <span className="nd-note"> {t("screens.approvals.items.phase", { phase: issue.step })}</span>}
+      {issue.usd === null ? null : (
+        <span className="nd-note">
+          {" "}
+          {t("screens.sprintDetail.items.estimate")} <MoneyText amount={issue.usd.amount_minor / 10 ** minorDigitsOf(issue.usd.currency)} currency={issue.usd.currency} />
+        </span>
+      )}
+      {issue.pull_request === null ? null : (
+        <p>
+          <a className="nd-inline" href={issue.pull_request} target="_blank" rel="noopener noreferrer">
+            {issue.pull_request}
+          </a>
+        </p>
+      )}
+      {issue.unreadable === null ? null : <p className="nd-note">{t("screens.sprintDetail.items.unreadable", { value: issue.unreadable })}</p>}
+      {issue.unmet.length === 0 ? null : (
+        <div data-unmet="">
+          <p className="nd-note">{t("screens.sprintDetail.items.unmet")}</p>
+          <ul>
+            {issue.unmet.map((text) => (
+              <li key={text}>{text}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {issue.stop_reason === null ? null : <p>{t(reasonKey(issue.stop_reason))}</p>}
+      {issue.stop_text === null ? null : <p data-stop-text="">{issue.stop_text}</p>}
+    </li>
+  );
+}
+
+function LanesSection({ lanes, resume, online }: { lanes: readonly Lane[]; resume: SettingsAction; online: boolean }) {
   const { t } = useI18n();
   const repoOf = new Map(lanes.map((l) => [l.lane_id, l.repository]));
+  const press = (lane: Lane) =>
+    resume.run(
+      "lanes.resume",
+      {},
+      { ids: { project_id: lane.project_id, sprint_id: lane.sprint_id, lane_id: lane.lane_id }, check: { version: lane.version } },
+      "screens.sprintDetail.states.resumed",
+    );
   return (
     <section aria-label={t("screens.sprintDetail.sections.lanes")} data-section="lanes">
       <h2>{t("screens.sprintDetail.sections.lanes")}</h2>
+      <ActionNotes action={resume} online={online} />
       {lanes.length === 0 ? (
         <p>{t("screens.sprintDetail.empty.lanes")}</p>
       ) : (
@@ -369,27 +428,29 @@ function LanesSection({ lanes }: { lanes: readonly Lane[] }) {
             <li key={lane.lane_id} data-lane={lane.lane_id} className="nd-queue-row">
               <StatusBadge tone={LANE_STATES[lane.state].tone} labelKey={LANE_STATES[lane.state].key} />
               <code>{lane.repository}</code>
-              {lane.phase === null ? null : <span className="nd-note">{t("screens.approvals.items.phase", { phase: lane.phase })}</span>}
               {lane.after.length === 0 ? null : (
                 <span className="nd-note" data-after="">
                   {t("screens.sprintDetail.items.after", { repos: lane.after.map((id) => repoOf.get(id) ?? id).join(" ") })}
                 </span>
               )}
-              <span className="nd-note">
-                {lane.issues.map((i) => (
-                  <span key={i.issue}>
-                    <code>{i.issue}</code> {t(ISSUE_STATES[i.state])}{" "}
-                  </span>
-                ))}
-              </span>
-              {lane.pull_request === null ? null : (
-                <span>
-                  <a className="nd-inline" href={lane.pull_request.url} target="_blank" rel="noopener noreferrer">
-                    {lane.pull_request.url}
-                  </a>{" "}
-                  <span className="nd-note">{t(CI_KEYS[lane.pull_request.ci])}</span>
+              {lane.offline_since === null ? null : (
+                <span className="nd-note" data-offline="">
+                  {t("screens.sprintDetail.items.offlineSince")} <TimeText iso={lane.offline_since} mode="relative" />
                 </span>
               )}
+              {lane.status_unreadable ? <span className="nd-note">{t("screens.sprintDetail.items.statusUnreadable")}</span> : null}
+              <ul>
+                {lane.issues.map((i) => (
+                  <IssueItem key={i.issue} issue={i} />
+                ))}
+              </ul>
+              {lane.can_resume ? (
+                <Button needsConnection={!online} disabled={resume.busy || resume.left !== null} onClick={() => press(lane)}>
+                  {t("screens.sprintDetail.actions.resume")}
+                </Button>
+              ) : lane.state === "stopped" ? (
+                <span className="nd-note">{t("screens.sprintDetail.items.resumeByOwner")}</span>
+              ) : null}
             </li>
           ))}
         </ul>
@@ -411,12 +472,14 @@ function EventsSection({ events, lanes, loadMore }: { events: readonly ProgressE
         <ul className="nd-queue">
           {shown.map((e) => (
             <li key={`${e.lane_id}#${e.seq}`} data-event="" className="nd-queue-row">
-              <code>{e.kind}</code>
+              <span>{t(EVENT_KINDS[e.kind])}</span>
               <span className="nd-note">{repoOf.get(e.lane_id) ?? e.lane_id}</span>
               <span className="nd-note">
                 <TimeText iso={e.occurred_at} mode="relative" />
               </span>
-              <span>{e.summary}</span>
+              {e.issue === null ? null : <code>{e.issue}</code>}
+              {e.step === null ? null : <span className="nd-note">{t("screens.approvals.items.phase", { phase: e.step })}</span>}
+              {e.pr === null ? null : <span className="nd-note">{t("screens.sprintDetail.items.pr", { pr: e.pr })}</span>}
             </li>
           ))}
         </ul>
@@ -430,16 +493,24 @@ function EventsSection({ events, lanes, loadMore }: { events: readonly ProgressE
   );
 }
 
-function StopReason({ sprint }: { sprint: Sprint }) {
+// 止まったか、失敗で終わった理由と、次にすること。止まったレーンごとに理由の種類を出す
+function StopReason({ sprint, lanes }: { sprint: Sprint; lanes: readonly Lane[] }) {
   const { t } = useI18n();
-  if (sprint.state !== "stopped") return null;
+  const stopped = lanes.filter((l) => l.stop_reason !== null);
+  if (sprint.state === "finished" || (stopped.length === 0 && sprint.state !== "stopped")) return null;
   return (
     <section aria-label={t("screens.sprintDetail.sections.stopReason")} data-section="stop">
       <h2>{t("screens.sprintDetail.sections.stopReason")}</h2>
-      <p>{t(reasonKey(sprint.end_reason ?? "unknown"))}</p>
-      <p>
-        <Link to={routePath("R16")}>{t("screens.sprintDetail.items.stopNext")}</Link>
-      </p>
+      {stopped.map((l) => (
+        <p key={l.lane_id}>
+          <code>{l.repository}</code> {t(reasonKey(l.stop_reason ?? "unknown"))}
+        </p>
+      ))}
+      {lanes.some((l) => l.state === "waiting_human") ? (
+        <p>
+          <Link to={routePath("R16")}>{t("screens.sprintDetail.items.stopNext")}</Link>
+        </p>
+      ) : null}
     </section>
   );
 }
@@ -518,6 +589,8 @@ export function SprintDetailScreen({ client, io, frame, params }: RouteScreenPro
   }, [read.reload, waitingRead.reload]);
   const cancel = useCancel(client, io, sprintId, projectId, returnTo, reloadAll);
 
+  const resume = useSettingsAction(client, io, { returnTo, routeProjectId: projectId, failed: "screens.sprintDetail.states.resumeFailed", reload: reloadAll });
+
   const detail = read.kind === "rows" || read.kind === "offline" ? read.value : null;
   const sprint = detail?.sprint ?? null;
   const waitingValue = valueOf(waitingRead);
@@ -533,10 +606,10 @@ export function SprintDetailScreen({ client, io, frame, params }: RouteScreenPro
         </p>
       ) : null}
       <Heading sprint={sprint} projectName={projectNameOf(frame, projectId)} cost={usage} />
-      <StopReason sprint={sprint} />
+      <StopReason sprint={sprint} lanes={detail.lanes} />
       <CancelSection sprint={sprint} lanes={detail.lanes} cancel={cancel} online={io.online()} />
       <WaitingSection items={waiting} unread={waitingRead.kind === "error" || waitingRead.kind === "notFound"} now={io.clock.epochMs()} />
-      <LanesSection lanes={detail.lanes} />
+      <LanesSection lanes={detail.lanes} resume={resume} online={io.online()} />
       <EventsSection events={detail.events} lanes={detail.lanes} loadMore={read.loadMore} />
     </div>
   ));
@@ -545,6 +618,7 @@ export function SprintDetailScreen({ client, io, frame, params }: RouteScreenPro
       <TopBar title={t("routes.sprintDetail.title")} />
       {read.kind === "rows" && read.failedAt !== null ? <ReloadFailedNotice at={read.failedAt} /> : null}
       {body}
+      <BlindDialog action={resume} />
     </>
   );
 }
