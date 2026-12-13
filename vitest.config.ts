@@ -14,6 +14,8 @@ export default defineConfig({
         test: {
           name: "infra",
           include: ["infra/test/**/*.test.ts"],
+          // テストが作る一時ファイルと CDK の合成の出力を、テストのファイルの終わりに消す
+          setupFiles: ["infra/test/temp-dir.setup.ts"],
           environment: "node",
           testTimeout: 120_000,
           hookTimeout: 120_000,
