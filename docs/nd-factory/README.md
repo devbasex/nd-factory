@@ -34,6 +34,9 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 17 | CI と手元の検査 | [detail/ci.md](detail/ci.md) |
 | 18 | モックの配信 | [detail/mock-viewer.md](detail/mock-viewer.md) |
 | 19 | リポジトリの決まりと NDF の設定 | [detail/repository.md](detail/repository.md) |
+| 20 | NDF の契約の照合 | [detail/ndf-contract.md](detail/ndf-contract.md) |
+| 21 | 漏れの検査の 1 回の探し | [detail/leak-scan.md](detail/leak-scan.md) |
+| 22 | 費用の見込みと予算 | [detail/cost.md](detail/cost.md) |
 
 画面の見た目の手本は [mock/](mock/README.md) にある。
 
@@ -43,5 +46,4 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | --- | --- |
 | 設置・反映・検査の手順 | [docs/operations/](../operations/setup.md) |
 | まだ作っていない部分の主題ごとの設計 | [docs/design/](../design/execution.md)（一覧は [設計書の主題ごとの設計](design.md#主題ごとの設計)） |
-| 実装した仕組みの細かい仕様 | [docs/specifications/](../specifications/app-stack-infrastructure.md) |
 | 用語の意味 | [用語集](../glossary.md) |

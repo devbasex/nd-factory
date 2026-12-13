@@ -33,12 +33,12 @@ graph LR
 ### 結果を返す先
 
 - 結果を返す先は 2 つある
-  - 全体の設計の費用の見込み: [platform.md の「見込み」](../../docs/design/platform.md#見込み) の表と「読み方」の段落。「未確認のまま残ること」の表の「Aurora の一時停止（接続なし）」の行（875 行目。#13 の受け持ち）
-  - 詳細設計: #13 の詳細設計書は Pull Request #103 で確定仕様 [app-stack-infrastructure.md](../../docs/specifications/app-stack-infrastructure.md) へ書き直され、`issues/` から消えた。元の詳細設計書は、同じスプリントの #104 が記録として `docs/design-process/issue-13/design-detail.md` へ写す。その記録は後から追わない（記録の時点のまま残し、今の設計に合わせて直さない。[docs/design-process/issue-13/README.md](../../docs/design-process/issue-13/README.md)）
+  - 全体の設計の費用の見込み: [platform.md の「見込み」](../../docs/nd-factory/detail/cost.md#見込み) の表と「読み方」の段落。「未確認のまま残ること」の表の「Aurora の一時停止（接続なし）」の行（875 行目。#13 の受け持ち）
+  - 詳細設計: #13 の詳細設計書は Pull Request #103 で確定仕様 [app-stack-infrastructure.md](../../docs/nd-factory/detail/app-stack.md) へ書き直され、`issues/` から消えた。元の詳細設計書は、同じスプリントの #104 が記録として `docs/design-process/issue-13/design-detail.md` へ写す。その記録は後から追わない（記録の時点のまま残し、今の設計に合わせて直さない。[docs/design-process/issue-13/README.md](../../docs/design-process/issue-13/README.md)）
 
 ### 手動の確認と行う環境
 
-- 手動の確認の手順と合格の目安は、[#13 のコメント（2026-11-21）](https://github.com/devbasex/nd-factory/issues/13#issuecomment-7069916588) で利用者へ渡した。同じ表が確定仕様 [app-stack-infrastructure.md の「運用」](../../docs/specifications/app-stack-infrastructure.md#運用) にある
+- 手動の確認の手順と合格の目安は、[#13 のコメント（2026-11-21）](https://github.com/devbasex/nd-factory/issues/13#issuecomment-7069916588) で利用者へ渡した。同じ表が確定仕様 [app-stack-infrastructure.md の「運用」](../../docs/nd-factory/detail/app-stack.md) にある
 - M1・M2・M4・M5 の確定仕様と利用者への案内は、結果の記入より先に直す（下の「手順の直し」の節）。直すまでに正とするものは次のとおりである
   - M4 と M5 は、確定仕様の手順が差分の承認を欠くため、下の表の手順を正とする
   - M1 は、確定仕様の合格の目安に統計値と区間の数え方が無いため、下の表と決定 2 の判定を正とする
@@ -192,7 +192,7 @@ sequenceDiagram
 ### 決定 1: 結果を今の正の文書に残すため、受け入れ条件 7 の「詳細設計」へ返す結果を確定仕様へ書く
 
 - **質問**: 受け入れ条件 7 が結果を返す先とする「詳細設計」を、どの文書として扱うか
-- **選んだ案**: 詳細設計を書き直した確定仕様 [app-stack-infrastructure.md](../../docs/specifications/app-stack-infrastructure.md) の「運用」の節へ書く。確認の表の直後に、確認ごとの実施日・結果（合格 / 不合格 / 保留）・読んだもの（比・時間・回数・一致したかどうか）と、結果を返した #13 のコメントへのリンクを足す。M4・M5 の差分の承認は、差分ごとに承認したかどうかと日付だけを書き、確認の値・端末の出力・画面の写しは載せない
+- **選んだ案**: 詳細設計を書き直した確定仕様 [app-stack-infrastructure.md](../../docs/nd-factory/detail/app-stack.md) の「運用」の節へ書く。確認の表の直後に、確認ごとの実施日・結果（合格 / 不合格 / 保留）・読んだもの（比・時間・回数・一致したかどうか）と、結果を返した #13 のコメントへのリンクを足す。M4・M5 の差分の承認は、差分ごとに承認したかどうかと日付だけを書き、確認の値・端末の出力・画面の写しは載せない
 - 採らなかった案: #104 が写す記録の詳細設計書（`docs/design-process/issue-13/design-detail.md`）へ書く（その記録は後から追わないと README が書く。#104 の受け入れ条件 2 も中身の変更を禁じる）
 - 採らなかった案: `issues/issue-13-design-detail.md` を作り直して書く（確定仕様と同じ事実を 2 か所に持ち、確定仕様にする工程でまた消える）
 - **代償**: 確定仕様に、反映した環境で 1 回行った確認の結果という、振る舞いでない記録が入る

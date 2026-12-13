@@ -45,7 +45,7 @@ const OTHER_APP_SRC = APP_DIRS.filter((d) => d !== "api" && d !== "web").flatMap
 ]);
 const INFRA_LIB = ["infra/lib/**/*.ts", "infra/lib/**/*.tsx"];
 
-const BOUNDARY = "は横断の部品だけが使う（#1 の決定 1・プラットフォームの決定 91）";
+const BOUNDARY = "は横断の部品だけが使う（#1 の決定 1・決定 91）";
 
 /** `apps/*` の src で、横断の部品の外での直の利用を落とす選び方（`no-restricted-syntax` 以外） */
 const boundaryRules = {
@@ -208,9 +208,9 @@ function planSyntax(planNames) {
   ]);
 }
 
-/** `apps/web` の外の `*.tsx` を 1 ファイル 1 件で落とす選び方（プラットフォームの決定 140） */
+/** `apps/web` の外の `*.tsx` を 1 ファイル 1 件で落とす選び方（決定 140） */
 const tsxOutsideWebSyntax = [
-  { selector: "Program", message: "画面（apps/web）の外は TSX を使わない（プラットフォームの決定 140）" },
+  { selector: "Program", message: "画面（apps/web）の外は TSX を使わない（決定 140）" },
 ];
 
 /** `files` の glob のうち `*.ts` だけ・`*.tsx` だけを取り出す */

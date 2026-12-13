@@ -32,7 +32,6 @@ nd-factory 自体を開発する人と AI が、何に従うかを置く。動�
 | 今の nd-factory の姿と理由 | この一式（`docs/nd-factory/`） |
 | 何をどの順で作るか、並行開発をどう流すか | 一式の [実装計画](../plan.md)。指針の Skill は順番を持たず、ここを指す |
 | これから作るものの、主題ごとの細かい設計 | `docs/design/`。入口は [設計書の主題ごとの設計](../design.md#主題ごとの設計) |
-| 実装した仕組みの細かい仕様 | `docs/specifications/` |
 | 用語 | `docs/glossary/glossary.json`。読む側の `.ndf/glossary.json` が場所を指す |
 
 AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI だけが知っている決まりは、次の AI に届かないためである。

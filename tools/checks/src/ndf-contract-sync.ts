@@ -1,5 +1,5 @@
 /**
- * NDF の契約の使い方の生成のコマンド（確定仕様 docs/specifications/ndf-contract-use.md の「生成のコマンド」）。
+ * NDF の契約の使い方の生成のコマンド（詳細設計 docs/nd-factory/detail/ndf-contract.md の「固定の点を上げる」）。
  *
  *     node tools/checks/src/ndf-contract-check.ts sync [--root <作業の木>]
  *

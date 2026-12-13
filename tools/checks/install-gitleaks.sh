@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# gitleaks を固定の版と要約値で置く（#96 #101 の決定 4。仕様は docs/specifications/leak-check.md の「gitleaks を置くスクリプト（install-gitleaks.sh）」）。
+# gitleaks を固定の版と要約値で置く（#96 #101 の決定 4。設計は docs/nd-factory/detail/leak-check.md）。
 # 同じ版の既定の設定のファイル（config/gitleaks.toml）も、固定の要約値で gitleaks の隣に gitleaks.default.toml として置く
 # （leak-scan.sh が、全体の許可のパス条件を外した設定を作る。#98）。
 # gitleaks の版と要約値を持つのは、このリポジトリでこのスクリプトだけである。ci.yml の leak-check・leak-check-push と

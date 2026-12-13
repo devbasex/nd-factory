@@ -310,7 +310,7 @@ describe("AppStack（client_id なし）", () => {
   });
 
   // 画面のサインアウト（apps/web の signout.ts）は /logout の logout_uri と、続く /oauth2/authorize の redirect_uri に
-  // /signed-out を渡す。設計（docs/design/platform.md）は戻り先に 3 つを、ログアウト先に /signed-out だけを登録する
+  // /signed-out を渡す。設計（docs/nd-factory/detail/app-stack.md）は戻り先に 3 つを、ログアウト先に /signed-out だけを登録する
   it("戻り先は配信の頁の根・ログインをつなぐ戻り先・サインアウトの戻り先、ログアウト先はサインアウトの戻り先だけ", () => {
     const { props } = onlyResource(built.template, "AWS::Cognito::UserPoolClient");
     const callbacks = (props.CallbackURLs as unknown[]).map((url) => JSON.stringify(url));
@@ -325,7 +325,7 @@ describe("AppStack（client_id なし）", () => {
     expect(props.LogoutURLs).toEqual([(props.CallbackURLs as unknown[])[2]]);
   });
 
-  // サインアウトの確認（prompt=none）と連携の prompt は managed login でだけ効く。設計（docs/design/platform.md）は
+  // サインアウトの確認（prompt=none）と連携の prompt は managed login でだけ効く。設計（docs/nd-factory/detail/app-stack.md）は
   // ドメインの版を 2 にし、画面のアプリのクライアントに managed login のスタイルを 1 件結ぶと決めている
   it("利用者プールのドメインは managed login（版 2）で、画面のアプリのクライアントに managed login のスタイルを 1 件結ぶ", () => {
     built.template.hasResourceProperties("AWS::Cognito::UserPoolDomain", { Domain: LOGIN_DOMAIN, ManagedLoginVersion: 2 });

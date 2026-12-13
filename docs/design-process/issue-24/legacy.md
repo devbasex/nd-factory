@@ -49,11 +49,11 @@ main にある骨組み（ログイン → API の 1 つの HTTP の経路 → �
 | 形の正本の利用者の API の形（`PUT /v1/users` の配列の受け渡し） | 利用者の行の取得と作成の形 | 直す | 配列の受け渡し（I12）と、他人の ID に 404 と同じ答えを返す作りは残す。利用者の集約（呼び名・言語・時刻帯・ログインの組）へ広げ、HTTP の経路を [API の文書](../../nd-factory/detail/api.md) の規約に合わせる |
 | 形の正本の生成のスクリプト | 型・JSON Schema・見本・文書の表の生成 | 直す | 操作の一覧から OpenAPI・MCP の道具・画面のダミーのデータを作り、画面と MCP の欠けを照らす（I14） |
 | API（`apps/api/` の利用者の処理と表の読み書き） | 1 つの HTTP の経路の Lambda と DynamoDB の読み書き | 直す | 要求の検査・プロジェクトの認可の判定・操作の記録（I9）を通す共通の振り分けの後ろへ置き直す |
-| アプリのスタックの資源の名前（利用者の表 `<prefix>-<env>-accounts`・関数 `users-api`） | 表と関数の名前 | 直す | 「アカウント」を AWS のアカウントの意味だけで使う決まりに合わせ、表を `db-users`、関数を `api-fn` へ移す（[プラットフォーム](../../design/platform.md#状態の保存先)）。表は利用者の行を持つため、移し方と人の承認は [plan.md の骨組みから置き換えるもの](plan.md#骨組みから置き換えるもの) にある |
+| アプリのスタックの資源の名前（利用者の表 `<prefix>-<env>-accounts`・関数 `users-api`） | 表と関数の名前 | 直す | 「アカウント」を AWS のアカウントの意味だけで使う決まりに合わせ、表を `db-users`、関数を `api-fn` へ移す（[プラットフォーム](../../nd-factory/detail/database.md#なぜ-2-つ持つか)）。表は利用者の行を持つため、移し方と人の承認は [plan.md の骨組みから置き換えるもの](plan.md#骨組みから置き換えるもの) にある |
 | 画面のログイン（`apps/web/` の認可コードの流れと実行時の設定） | Cognito へのログインと戻り | そのまま使う | GitHub の IdP を足すときに選ぶ手段を足す |
 | 画面の表示と API の呼び出し（`apps/web/` の 1 枚の画面と利用者のクライアント） | 5 つの状態を出す利用者の画面 | 直す | 画面の基盤（PWA・Service Worker・暗号化した IndexedDB・翻訳のファイル・端末の幅・部品）の上へ置き直し、プロフィール（F2）の元にする |
 | 画面の e2e（`apps/web/e2e/`、利用者プールと API をネットワークの手前で差し替える） | ブラウザーでの通しの確かめ | そのまま使う | 機能の画面ごとの e2e を同じ差し替えの形で足す |
-| アプリのスタック（`infra/lib/` の利用者プール・配信・HTTP API・利用者の表・秘密の器） | Google の IdP・CloudFront（OAC）・JWT の認可・DynamoDB | 直す | GitHub の IdP・残りの表・本文の S3・ECS と ECR・自前の VPC（NAT なし）・進行表の DB を足す。スタックの分け方は [プラットフォームの文書](../../design/platform.md) が決める |
+| アプリのスタック（`infra/lib/` の利用者プール・配信・HTTP API・利用者の表・秘密の器） | Google の IdP・CloudFront（OAC）・JWT の認可・DynamoDB | 直す | GitHub の IdP・残りの表・本文の S3・ECS と ECR・自前の VPC（NAT なし）・進行表の DB を足す。スタックの分け方は [プラットフォームの文書](../../nd-factory/detail/app-stack.md) が決める |
 | 名前・設定のファイル・合成の要約値（`infra/lib/` の名前の付け方・設定の読み込み・合成の結果の要約） | 接頭辞からの名前とタグ、設定の読み込み、確認の値の元 | そのまま使う | 足す資源も同じ名前の付け方を通す |
 | 反映のパイプラインのスタック | 起点のブランチへの push → 準備 → 人の承認 → 反映 | そのまま使う | 準備の段でサービスの成果物を作る（F22） |
 | 設置のコマンド（`infra/setup/` の `diff`・`deploy --confirm`・AWS の読み取り） | 差分と確認の値、保存した合成の結果だけの反映、bootstrap の版の確かめ | そのまま使う | 足りない設定の一覧を返す（F21）を足す |
@@ -88,7 +88,7 @@ main にある骨組み（ログイン → API の 1 つの HTTP の経路 → �
 | `01-rules.md`・`02-rules-detail.md` | 作り直しの判定の規則（同等・凍結・入れ替え・やめる判断）とその詳細設計 | 捨てる | 旧い側との同等と入れ替えの判定は目的にしない。切り替えと戻しの要点は上の節と子の課題（#15）が持つ |
 | `03-parity.md`・`04-parity-detail.md` | 機能の対応表と網羅の検査の設計 | 捨てる | この付録の採否の表が置き換える。試走（対応表の全行を毎スプリント流す）も行わない |
 | `05-overall.md` | 作り直しの全体の設計の頭 | 捨てる | 全体の設計（[overview.md](../../nd-factory/design.md)）が置き換える |
-| `06-overall-architecture.md`・`07-overall-contracts.md`・`08-overall-state-infra.md`・`09-overall-trust.md` | アーキテクチャ・NDF との契約と API の規約・状態とインフラ・信頼の境界 | 捨てる | 作り直しに依らない決まりは、[実行](../../design/execution.md)・[API と MCP](../../nd-factory/detail/api.md)・[プラットフォーム](../../design/platform.md) の文書が MVV の項目と事実で書き直して取り込んだ |
+| `06-overall-architecture.md`・`07-overall-contracts.md`・`08-overall-state-infra.md`・`09-overall-trust.md` | アーキテクチャ・NDF との契約と API の規約・状態とインフラ・信頼の境界 | 捨てる | 作り直しに依らない決まりは、[実行](../../design/execution.md)・[API と MCP](../../nd-factory/detail/api.md)・[プラットフォーム](../../nd-factory/detail/app-stack.md) の文書が MVV の項目と事実で書き直して取り込んだ |
 | `10-overall-children.md` | 子の切り方（試走と機能の子） | 捨てる | [子の切り方](plan.md) が置き換える。試走と凍結の子は作らない |
 | `11-overall-decisions.md` | 決定の記録 | 捨てる | 採る決定は [決定の記録](../../nd-factory/design.md) に理由を書き直して置いた |
 | `12-overall-detail.md` | 詳細設計 | 捨てる | [詳細設計](../../nd-factory/detail/core.md) が置き換える |
@@ -120,7 +120,7 @@ main にある骨組み（ログイン → API の 1 つの HTTP の経路 → �
 | 旧い側の機能 | 旧い側の置き場 | 採否 | 新しい設計の行 | MVV の項目 | 理由 |
 | --- | --- | --- | --- | --- | --- |
 | Google のアカウントでログインし、画面へ戻る | `/login`・`/callback`・`auth-stack` | 入れる | F1 | Mission | 工程を Web の画面から回す始まりで、Cognito の Google の IdP で受ける |
-| GitHub のアカウントでログインする（GitHub の OAuth を OIDC へ仲立ちする） | `/login`・`auth-stack` | 入れる | F1 | Mission | 開発を任せる人の多くが持つ GitHub で入れる。GitHub を Cognito の IdP として直に受けられるか（仲立ちが要るか）は、利用者とチームの子（K6）が確かめる（[プラットフォームの文書の未確認のまま残ること](../../design/platform.md#未確認のまま残ること)） |
+| GitHub のアカウントでログインする（GitHub の OAuth を OIDC へ仲立ちする） | `/login`・`auth-stack` | 入れる | F1 | Mission | 開発を任せる人の多くが持つ GitHub で入れる。GitHub を Cognito の IdP として直に受けられるか（仲立ちが要るか）は、利用者とチームの子（K6）が確かめる（[プラットフォームの文書の未確認のまま残ること](../../nd-factory/detail/database.md#未確認のまま残ること)） |
 | access token を要求ごとに確かめ、48 時間ごとに取り直す | `accounts-and-plans`「token の検証とアカウントの解決」 | 形を変えて入れる | F1 | Value 9 | token の検証は API の振り分けの前で行い、続く判定をアカウントの解決からプロジェクトの認可の判定 1 か所へ替える（I2） |
 | 1 つの IdP のアカウントに利用者を 2 人以上結び、ログインの後に利用者を選ぶ | `/login/select-user`・`accounts-and-plans`「ログインの流れ」 | 入れない | — | Value 1 | 1 つの IdP のアカウントを 1 人の利用者に結び、ログインの後の選ぶ手数と選ぶ前の 409 の分岐をなくす |
 | 自分の利用者に別の IdP（Google・GitHub）をつなぐ・外す | `/settings/login-links`・`accounts-and-plans`「ログインの連携」 | 形を変えて入れる | F1 | Value 1 | 利用者のログインの組として持ち、どちらの IdP からでも同じ利用者に入れる。メールアドレスでまとめない決まりは残す |
@@ -284,7 +284,7 @@ main にある骨組み（ログイン → API の 1 つの HTTP の経路 → �
 | --- | --- | --- | --- | --- | --- |
 | 契約（OpenAPI・JSON Schema）から型と操作の表を作る | `contracts-and-progress`「進捗の事象の定義」「利用者向けの操作の形」 | 形を変えて入れる | — | Value 2 | zod の形の正本から型・JSON Schema・OpenAPI・MCP の道具・ダミーのデータを作る |
 | 進捗の受け口が事象を検査し、出所を照らし、冪等に追記する | `contracts-and-progress`「受け口の処理の流れ」「出所ごとの照合」 | 入れる | F9 | Vision | 同じレーンの同じ連番を 1 件だけにする（I13） |
-| 進捗の事象の表と冪等の鍵の表 | `progress-data`「事象の表」「冪等の鍵の表」 | 形を変えて入れる | F9 | Vision | 表の形は [プラットフォームの文書](../../design/platform.md) の状態の置き場で引き直す |
+| 進捗の事象の表と冪等の鍵の表 | `progress-data`「事象の表」「冪等の鍵の表」 | 形を変えて入れる | F9 | Vision | 表の形は [プラットフォームの文書](../../nd-factory/detail/app-stack.md) の状態の置き場で引き直す |
 | レーンの token を発行・検証し、署名の鍵を差し替える | `contracts-and-progress`「レーンの token」 | 入れる | F9 | Value 9 | レーンの token は自分のレーンの事象と答えにだけ効き、レーンの間だけ有効（I11） |
 | GitHub の Webhook を Pull Request と CI の事象へ翻訳する | `contracts-and-progress`「GitHub の翻訳」 | 入れる | F9 | Vision | スプリントの詳細で PR と CI を読む |
 | スプリントの一覧と詳細の読み出しの口 | `contracts-and-progress`「スプリントの一覧と詳細の読み出し」・`sprint-views`「読み出しの口」 | 入れる | F9 | Value 9 | 読み出しの前に必ずプロジェクトの認可の判定を通す |
