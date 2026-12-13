@@ -109,15 +109,21 @@ describe("statusCommand", () => {
     expect(fake.out.join("\n")).toContain("    （ID なし）: 読めない（outside_volume）");
   });
 
-  it("ndf run の進み具合を読むリポジトリごとに、送る件数と、送らない記録の理由を出す", async () => {
+  it.each([
+    ["version", "知らない status_version"],
+    ["not_found", "ndf が見つからない"],
+    ["too_old", "ndf が古く、--status を知らない"],
+    ["timeout", "時間内に返らない"],
+  ] as const)("ndf run の進み具合を読むリポジトリごとに、送る件数と、送らない理由を出す（%s）", async (reason, label) => {
     await registered();
     await runAlive();
-    await writeRuntimeStatus(dir, sampleSnapshot({ run_repos: [{ path: "/work/acme-app", sending: 2, rejected: [{ file: "103.json", reason: "shape" }] }] }));
+    await writeRuntimeStatus(dir, sampleSnapshot({ run_repos: [{ path: "/work/acme-app", sending: 2, rejected: [{ item: "#103", reason: "shape" }, { item: "ndf run --status", reason }] }] }));
     const fake = fakeIo({ home: root });
     await statusCommand(dir, { json: false }, fake.io);
     const text = fake.out.join("\n");
     expect(text).toContain("/work/acme-app: 2 件を送る");
-    expect(text).toContain("103.json: 送らない（NDF の記録の形が、知っている形と違う）");
+    expect(text).toContain("#103: 送らない（出力の形が、知っている形と違う）");
+    expect(text).toContain(`ndf run --status: 送らない（${label}`);
   });
 
   it("--json は同じ中身を JSON で出す", async () => {

@@ -46,6 +46,7 @@ import {
   type CollectorUnavailable,
   type Cursor,
 } from "./collect.ts";
+import { createCommandRunner, type CommandRunner } from "./command.ts";
 import {
   applyOutcome,
   carryOver,
@@ -79,7 +80,7 @@ import {
   type RangeKey,
 } from "./pause-ranges.ts";
 import { listMessages, messagesDir, planMessages, putMessage } from "./messages.ts";
-import { readNdfRuns, runsDirOf, type NdfRuns } from "./ndf-runs.ts";
+import { readNdfRuns, RUNS_POLL_MS, type NdfRuns } from "./ndf-runs.ts";
 import { listQuestions, planAnswers, putAnswer, questionsDir, type AnswerInput } from "./questions.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendView } from "./schedule.ts";
 import { hostProjectsRoots, subagentsDir } from "./sessions.ts";
@@ -139,6 +140,8 @@ export type RunDeps = KeyDeps & {
   pingMs?: number;
   /** 収集コンテナとのやり取り（既定は `docker` のコマンドを打つ。テストは偽の実行器で差し替える） */
   collector?: CollectorContext;
+  /** `ndf` の実行器（既定は `ndf` のコマンドを打つ。テストは偽の実行器で差し替える） */
+  ndf?: CommandRunner;
   /** ログの書き手（既定は状態ディレクトリの `logs/` へ書く `openLog`） */
   logger?: RuntimeLogger;
 };
@@ -238,6 +241,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   };
   const relayDir = deps.relayDir ?? join(dir, "relay");
   const collector = deps.collector ?? createCollectorContext(createDockerRunner(), io.env, join(dir, "nd-runtime.mjs"));
+  // SIGTERM なら、`ndf` の起動に使う uv が子へ伝えてから終わる（SIGKILL では子が残る）
+  const ndf = deps.ndf ?? createCommandRunner("ndf", "SIGTERM");
   const signal = deps.signal;
   const waker = createWaker(sleep);
   signal?.addEventListener("abort", () => waker.wake(), { once: true });
@@ -333,10 +338,33 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const containerStatuses = (): ChangedStatus[] =>
     (containerScan?.statuses ?? []).filter((s) => sentStatuses.find((r) => r.container_id === s.containerId && r.session_id === s.sessionId)?.sha256 !== s.sha256);
   const reportedAll = (): HostScan["reported"] => [...(scan?.reported ?? []), ...(containerScan?.reported ?? [])];
-  /** 最後に読んだ `ndf run` の進み具合と、最後に 2xx を受けたその一覧（メモリ。起動の後に 1 回は送る） */
-  let ndfRuns: NdfRuns = { runs: [], repos: [] };
+  /** 最後に読んだ `ndf run` の進み具合（起動の後に読み終えるまでは null）と、最後に 2xx を受けたその一覧（メモリ。起動の後に 1 回は送る） */
+  let ndfRuns: NdfRuns | null = (initial.run_repos ?? []).length === 0 ? { runs: [], repos: [] } : null;
   let sentRuns: string | null = null;
-  const runsChanged = (): boolean => JSON.stringify(ndfRuns.runs) !== sentRuns;
+  const runsChanged = (): boolean => ndfRuns !== null && JSON.stringify(ndfRuns.runs) !== sentRuns;
+  let runsPollAtMs = 0;
+  let runsPolling = false;
+  /** 間隔が来ていれば `ndf run --status` を打ち始める。終わりは待たず、会話の送信を止めない。読めて変わっていれば、待ちを切り上げて送る */
+  const pollRuns = (at: number): void => {
+    if (at < runsPollAtMs) return;
+    runsPollAtMs = at + RUNS_POLL_MS;
+    if (runsPolling) return;
+    runsPolling = true;
+    void (async () => {
+      const read = await readNdfRuns(ndf, (await readState(dir))?.run_repos ?? [], at, signal);
+      if (signal?.aborted === true) return;
+      const changed = JSON.stringify(read) !== JSON.stringify(ndfRuns);
+      ndfRuns = read;
+      for (const { reason } of read.repos.flatMap((repo) => repo.rejected)) log("ndf_run_not_read", { reason });
+      if (changed) waker.wake();
+    })()
+      .catch(() => {
+        if (signal?.aborted !== true) log("ndf_run_not_read", { reason: "error" });
+      })
+      .finally(() => {
+        runsPolling = false;
+      });
+  };
   let dirty = true;
   let pendingStatuses: ChangedStatus[] = [];
   /** この回で送るものが残っている会話ログ（`slotOf`）。会話ログごとの回の頭の大きさを持つ */
@@ -389,7 +417,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let watched = "";
   const watcher: { stop: (() => void) | null } = { stop: null };
   const rewatch = (current: HostScan): void => {
-    const paths = [join(relayDir, "sessions"), questionsDir(relayDir), messagesDir(relayDir), join(dir, PAUSED_FILE), join(dir, PAUSE_LOG_FILE), ...ndfRuns.repos.map((repo) => runsDirOf(repo.path))];
+    const paths = [join(relayDir, "sessions"), questionsDir(relayDir), messagesDir(relayDir), join(dir, PAUSED_FILE), join(dir, PAUSE_LOG_FILE)];
     for (const notice of current.reported) {
       paths.push(join(relayDir, "sessions", `${notice.sessionId}.json`), join(relayDir, "sessions", `${notice.sessionId}.status.json`), notice.transcriptPath);
     }
@@ -430,8 +458,6 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     pendingStatuses = [...current.statuses, ...containerStatuses()];
     if (recordsChanged) await persist();
     for (const item of current.rejected) log("session_not_read", { session_id: item.sessionId, reason: item.reason });
-    ndfRuns = await readNdfRuns(state?.run_repos ?? [], now());
-    for (const { reason } of ndfRuns.repos.flatMap((repo) => repo.rejected)) log("ndf_run_not_read", { reason });
     rewatch(current);
     return current;
   };
@@ -627,7 +653,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       sessions,
       ...(places === undefined ? {} : { places }),
       ...(statuses.length > 0 ? { statuses } : {}),
-      ...(quiet || !runsChanged() ? {} : { runs: ndfRuns.runs }),
+      ...(quiet || ndfRuns === null || !runsChanged() ? {} : { runs: ndfRuns.runs }),
       paused,
       collector: collectorState,
       no_organizer: current.noOrganizer && (containerScan?.noOrganizer ?? true),
@@ -1052,7 +1078,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         state: p.state,
         changed_at: new Date(placeSeen.get(p.container_id)?.changedAt ?? now()).toISOString(),
       })),
-      run_repos: ndfRuns.repos,
+      run_repos: ndfRuns?.repos ?? [],
       log_dir: join(dir, LOG_DIR),
       log_error: logger.failed(),
       ...(stopped === undefined ? {} : { stopped }),
@@ -1073,6 +1099,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       if (signal?.aborted === true) break;
       try {
         await checkPause();
+        pollRuns(now());
         if (dirty) await refresh();
         await saveSnapshot();
         if (!muted && !paused) await placeInputs();
@@ -1084,7 +1111,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         if (decision.kind !== "wait" && windowFreeAt > at) decision = { kind: "wait", atMs: windowFreeAt };
 
         if (decision.kind === "wait") {
-          await waker.wait(Math.min(Math.max(decision.atMs - at, 0), WAIT_CAP_MS));
+          await waker.wait(Math.max(Math.min(decision.atMs - at, runsPollAtMs - at, WAIT_CAP_MS), 0));
           continue;
         }
         if (decision.kind === "connect") {

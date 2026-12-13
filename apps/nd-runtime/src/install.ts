@@ -17,8 +17,8 @@ const SERVICE_PATH_DIRS = {
   linux: ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"],
   darwin: ["/usr/bin", "/bin", "/usr/sbin", "/sbin"],
 } as const;
-/** Node.js の更新や端末の終了で消えるパス。版数の入ったものと、fnm が端末ごとに作るリンク */
-const UNSTABLE_NODE_PATH = /\d+\.\d+\.\d+|\/fnm_multishells\//;
+/** Node.js・NDF の更新や端末の終了で消えるパス。版数の入ったものと、fnm が端末ごとに作るリンク */
+const UNSTABLE_PATH = /\d+\.\d+\.\d+|\/fnm_multishells\//;
 /** `bootout` の後、外れるのを待つ上限。launchd が終わらないサービスを強制終了するまで（既定 20 秒）より長くする */
 const UNLOAD_TIMEOUT_MS = 30_000;
 const UNLOAD_POLL_MS = 200;
@@ -61,6 +61,8 @@ export type InstallPaths = {
   nodePath: string;
   /** 打った時の PATH で `docker` が見つかったディレクトリ（無ければ null） */
   dockerDir: string | null;
+  /** 打った時の PATH で `ndf` が見つかったディレクトリ（無いか、進み具合を送るリポジトリが無ければ null） */
+  ndfDir: string | null;
   stateDir: string;
   /** 共有ディレクトリ（hook がセッションファイルを書く場所） */
   relayDir: string;
@@ -166,15 +168,16 @@ function linuxService(paths: InstallPaths, runtimeCopy: string): { path: string;
     "RestartPreventExitStatus=3 4",
   ];
   if (paths.xdgStateHome !== null) lines.push(`Environment=${systemdQuote(`XDG_STATE_HOME=${paths.xdgStateHome}`)}`);
-  const path = servicePathValue("linux", paths.dockerDir);
+  const path = servicePathValue("linux", [paths.dockerDir, paths.ndfDir]);
   if (path !== null) lines.push(`Environment=${systemdQuote(`PATH=${path}`)}`);
   lines.push("", "[Install]", "WantedBy=default.target", "");
   return { path: join(paths.home, ".config", "systemd", "user", SERVICE_NAME), content: lines.join("\n") };
 }
 
-/** サービスに持たせる PATH。`docker` が無ければ null（OS の既定のままにする） */
-function servicePathValue(platform: keyof typeof SERVICE_PATH_DIRS, dockerDir: string | null): string | null {
-  return dockerDir === null ? null : [...new Set([...SERVICE_PATH_DIRS[platform], dockerDir])].join(delimiter);
+/** サービスに持たせる PATH。足す場所が無ければ null（OS の既定のままにする） */
+function servicePathValue(platform: keyof typeof SERVICE_PATH_DIRS, extra: readonly (string | null)[]): string | null {
+  const found = extra.filter((dir) => dir !== null);
+  return found.length === 0 ? null : [...new Set([...SERVICE_PATH_DIRS[platform], ...found])].join(delimiter);
 }
 
 /** systemd の設定の値に置けるよう二重引用符で囲み、`\`・`"`・`%`（指定子）・`$`（変数展開）を逃がす */
@@ -185,7 +188,7 @@ function systemdQuote(value: string): string {
 
 function darwinService(paths: InstallPaths, runtimeCopy: string): { path: string; content: string } {
   const args = [paths.nodePath, runtimeCopy, "run"].map((a) => `    <string>${xmlEscape(a)}</string>`).join("\n");
-  const path = servicePathValue("darwin", paths.dockerDir);
+  const path = servicePathValue("darwin", [paths.dockerDir, paths.ndfDir]);
   const environment =
     path === null
       ? ""
@@ -255,7 +258,8 @@ export async function installCommand(opts: { yes: boolean; configDirs: readonly 
     home: io.home,
     uid: io.uid,
     nodePath: await stableNodePath(io),
-    dockerDir: await findDockerDir(io),
+    dockerDir: (await findCommandDirs(io, "docker"))[0] ?? null,
+    ndfDir: runRepos.length + (state.run_repos ?? []).length === 0 ? null : await findNdfDir(io),
     stateDir: dir,
     relayDir,
     bundlePath: io.scriptPath,
@@ -313,19 +317,37 @@ export async function stableNodePath(io: Io): Promise<string> {
   const current = await realpath(io.execPath).catch(() => io.execPath);
   for (const dir of pathDirs(io)) {
     const candidate = join(dir, "node");
-    if (!UNSTABLE_NODE_PATH.test(candidate) && (await realpath(candidate).catch(() => null)) === current) return candidate;
+    if (!UNSTABLE_PATH.test(candidate) && (await realpath(candidate).catch(() => null)) === current) return candidate;
   }
   io.out(`Node.js のパスは ${io.execPath} を使います。Node.js を更新してこのパスが無くなったら、install と hook-install を打ち直してください`);
   return io.execPath;
 }
 
-async function findDockerDir(io: Io): Promise<string | null> {
+/** 実行できる `command` のあるディレクトリを、PATH の順に返す */
+async function findCommandDirs(io: Io, command: string): Promise<string[]> {
+  const found: string[] = [];
   for (const dir of pathDirs(io)) {
-    const path = join(dir, "docker");
+    const path = join(dir, command);
     const runnable = await access(path, constants.X_OK).then(() => stat(path)).catch(() => null);
-    if (runnable?.isFile() === true) return dir;
+    if (runnable?.isFile() === true) found.push(dir);
   }
-  return null;
+  return found;
+}
+
+/** `ndf` の場所。パスにもリンクの先にも版数の入らないものを先に選ぶ。無ければ、更新の後に打ち直しが要ることを表示する */
+async function findNdfDir(io: Io): Promise<string | null> {
+  const dirs = await findCommandDirs(io, "ndf");
+  for (const dir of dirs) {
+    const path = join(dir, "ndf");
+    if (!UNSTABLE_PATH.test(path) && !UNSTABLE_PATH.test(await realpath(path))) return dir;
+  }
+  const [first] = dirs;
+  if (first === undefined) {
+    io.out("ndf が PATH に見つからないので、ndf run の進み具合を送れません。NDF 12.2.2 以降を入れてから、install を打ち直してください");
+    return null;
+  }
+  io.out(`ndf の場所は ${join(first, "ndf")} を使います。版で変わる場所なので、NDF を更新したら install を打ち直してください`);
+  return first;
 }
 
 /** 渡されたディレクトリの実パスのうち、まだ `known` に無いもの。見つからないものがあれば知らせて null */
