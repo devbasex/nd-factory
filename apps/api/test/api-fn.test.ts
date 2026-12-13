@@ -200,7 +200,7 @@ const ROUTES = routesData as readonly { path: string; operation: string }[];
 const SIGNIN_TEAM_OPERATIONS = OPERATIONS.filter((op) => op.owner === "#4").map((op) => op.name);
 
 // #399 が処理を持つ、人が呼ぶ 6 つの操作（手元のマシンの 4 つと、手元の会話の読み出しの 2 つ）
-const LOCAL_USER_OPERATIONS = ["local_messages.list", "local_sessions.list", "machine_downloads.list", "machines.create", "machines.delete", "machines.list"];
+const LOCAL_USER_OPERATIONS = ["local_messages.list", "local_runs.list", "local_sessions.list", "machine_downloads.list", "machines.create", "machines.delete", "machines.list"];
 const HANDLED_OPERATIONS = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS];
 
 describe("defaultApiDeps", () => {

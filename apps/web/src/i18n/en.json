@@ -1495,6 +1495,19 @@
       "containerNote": "Containers are shown only to tell them apart. Only the person who registered this machine can read its conversations",
       "hiddenNote": "Conversations started with `ND_RUNTIME_NO_RELAY` and conversations started while paused are not shown here"
     },
+    "runs": {
+      "title": "Issues in ndf run",
+      "running": "Running",
+      "stopped": "Stopped",
+      "done": "Done",
+      "step": "Step: {{step}}",
+      "stoppedStep": "Stopped at step: {{step}}",
+      "pr": "PR #{{pr}}",
+      "noPr": "No PR yet",
+      "cost": "Cost",
+      "updated": "Last change",
+      "reason": "Reason: {{reason}}"
+    },
     "status": {
       "label": "Session status",
       "effort": "effort {{effort}}",

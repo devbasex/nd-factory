@@ -75,6 +75,7 @@
 | `machine_downloads.list` | `/v1/machine_downloads/list` | F18 | ツール | — | 読む（read） |
 | `local_sessions.list` | `/v1/local_sessions/list` | F27 | ツール | — | 読む（read） |
 | `local_messages.list` | `/v1/local_messages/list` | F27 | ツール | — | 読む（read） |
+| `local_runs.list` | `/v1/local_runs/list` | F27 | ツール | — | 読む（read） |
 | `usage.get` | `/v1/usage/get` | F19 | ツール | — | 読む（read） |
 | `usage_records.list` | `/v1/usage_records/list` | F9・F19 | ツール | — | 読む（read） |
 | `spend_caps.update` | `/v1/spend_caps/update` | F19 | 依頼と材料の読み出しだけ（`usage.get`） | `human_only` | 書く |
@@ -119,6 +120,7 @@
 | F7〜F10・F17（`waiting_counts.get`・`issue_candidates.list`・`sprints.*`・`lanes.list`・`progress_events.list`・`execution_settings.*`・`model_keys.*`）とランナー向けの 6 つの HTTP のルート（オーガナイザーのルートを除く） | #6 |
 | F18（`machines.*`）と手元のマシン向けの 2 つの HTTP のルート（オーガナイザーのルートを除く） | #7 |
 | F18 の配布物と F27（`machine_downloads.list`・`local_sessions.*`・`local_messages.*`）と手元の会話を送るルート `/v1/machine/local_messages/create` | #399 |
+| F27 の `ndf run` の進み具合（`local_runs.*`） | #402 |
 | F11〜F15（`approvals.*`・`questions.*`・`notices.*`・`notification_targets.*`） | #8 |
 | F16・F20（`delegations.*`・`audit_records.list`） | #11 |
 | F19（`usage.get`・`usage_records.list`・`spend_caps.update`） | #29 |

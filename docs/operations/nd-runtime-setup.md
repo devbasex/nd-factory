@@ -40,7 +40,7 @@ bind マウント（ホストのフォルダをコンテナへ見せるマウン
 
 常駐サービスは、終了コード 3（登録し直しが要る）と 4（更新が要る）では起こし直さない。Linux は設定の `RestartPreventExitStatus=3 4` で、macOS は `KeepAlive` の `SuccessfulExit` を `false` にして、nd ランタイムが印のファイルを残して 0 で終わり直すことで止める。
 
-写しを置き換えたとき（5. の更新）は、状態ディレクトリの `outdated.json` を消し、動いているサービスを起こし直す（Linux は `systemctl --user restart`、macOS は `launchctl kickstart -k`）。`--config-dir` を足した回も、サービスを起こし直して新しい設定を読ませる。登録や更新の後に止まったままのサービスは、`install` をもう一度打つと起こされる。
+写しを置き換えたとき（5. の更新）は、状態ディレクトリの `outdated.json` を消し、動いているサービスを起こし直す（Linux は `systemctl --user restart`、macOS は `launchctl kickstart -k`）。`--config-dir` か `--run-repo` を足した回も、サービスを起こし直して新しい設定を読ませる。登録や更新の後に止まったままのサービスは、`install` をもう一度打つと起こされる。
 
 サービスの読み直しや起こし直しが途中で失敗しても、`install` をもう一度打てば、更新は適用される。写しや設定のファイルがすでに新しくなっていても、サービスが古い版や古い設定のまま動いていることがあるためである。`install` は反映を始める前に状態ディレクトリへ `apply-pending` という印のファイルを置き、反映がすべて済んだら消す。次の回に印が残っていれば、読み直し（Linux は `systemctl --user daemon-reload`）と起こし直しをやり直す。macOS では LaunchAgent を外して読み込み直す。
 
@@ -87,6 +87,16 @@ nd ランタイムが読む会話ログは、Claude Code の設定のディレ�
 ```bash
 node nd-runtime.mjs install --config-dir /path/to/claude-config
 ```
+
+### 1.5 ndf run の進み具合を送る（使う人だけ）
+
+NDF の `ndf run` で流している Issue の工程・PR・状態・止まった理由・費用を、画面のマシンの欄に出せる。`ndf run` を打つリポジトリの根（worktree でなく元のクローン）を渡す。リポジトリごとに `--run-repo` を重ねる。
+
+```bash
+node "<状態ディレクトリ>/nd-runtime.mjs" install --run-repo /path/to/repository
+```
+
+止まった理由には、検査の出力やファイルの名前が入ることがある。読めるのは登録した本人だけである。送るのをやめるには、状態ディレクトリの `state.json` の `run_repos` からパスを消す。端末の鍵を作り直すと足したリポジトリも外れるので、`--run-repo` をもう一度打つ。開発コンテナの中にしか無いリポジトリは読めない。
 
 ## 2. 開発コンテナの会話を集める
 
@@ -433,6 +443,7 @@ node "<状態ディレクトリ>/nd-runtime.mjs" status
 | 送った時刻 | 最後に送った時刻と、最後にサービスが受けた時刻 |
 | セッション | 置き場（ホストかコンテナ）ごとに、会話の ID・名前（作業フォルダの名前）・役割と、「送っている」「送らない（ND_RUNTIME_NO_RELAY）」「読めない（理由）」 |
 | 収集コンテナ | 状態と、集めているコンテナ（ID・名前・状態（動いている・止まっている・消えた）・最後に変わった時刻） |
+| ndf run の進み具合 | `--run-repo` で足したリポジトリごとに、送る件数と、送らない記録の理由。「形が違う」と出るときは、NDF の版に nd ランタイムが合っていない |
 | ログ | ログの置き場 |
 
 読めない理由の主なものは次のとおり。

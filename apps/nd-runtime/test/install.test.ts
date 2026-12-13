@@ -410,6 +410,17 @@ describe("installCommand", () => {
     expect(real(g.calls)).toEqual([]);
   });
 
+  it("--run-repo は run_repos に実パスで入り、同じ指定の 2 回目で重ならず、無いパスは終了コード 2", async () => {
+    await writeState(stateDirOf(), registered);
+    const repo = join(home, "acme-app");
+    await mkdir(repo);
+    for (let i = 0; i < 2; i += 1) {
+      expect(await main(["install", "--yes", "--run-repo", repo], {}, { io: fakeIo().io, uid: 1000 })).toBe(0);
+      expect(await readState(stateDirOf())).toMatchObject({ extra_config_dirs: [], run_repos: [repo] });
+    }
+    expect(await installCommand({ yes: true, configDirs: [], runRepos: [join(home, "none")] }, fakeIo().io)).toBe(2);
+  });
+
   it("--config-dir を足した回は、読み込み済みのサービスを起こし直す", async () => {
     await writeState(stateDirOf(), registered);
     await installCommand({ yes: true, configDirs: [] }, fakeIo().io);

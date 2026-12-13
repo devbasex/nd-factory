@@ -34,8 +34,6 @@ test.beforeEach(async ({ page }) => {
 // 承認待ちの一覧から、ids の依頼の詳細を 1 件ずつ開いて写しを置き、一覧へ戻る
 async function cacheApprovals(page: Page, ids: readonly string[]) {
   await page.goto(`${DUMMY}/approvals`);
-  // 開いた直後に行を押すと、端末のデータの準備の前に詳細が「見つからない」を出すことがあるため、一覧の写しが置かれてから押す
-  await expect.poll(() => snapshotCount(page, "approvals-list")).toBeGreaterThan(0);
   for (const [n, id] of ids.entries()) {
     await waitingRow(page, id).getByRole("link").click();
     await expect(page, `${n + 1} 件目の依頼`).toHaveURL(new RegExp(`/approvals/${id}$`));

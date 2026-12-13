@@ -23,7 +23,7 @@ const SNAPSHOT_KINDS = {
   notices: { operations: ["notices.list"], limit: 100 },
   // 手元の会話（R17）。チャンクは古い順で、新しい方の 200 チャンクかつ本文の合計 4 MB を残す
   "local-messages": { operations: ["local_messages.list"], limit: 200, maxBytes: 4 * 1024 * 1024 },
-  "local-sessions": { operations: ["machines.list", "local_sessions.list"] },
+  "local-sessions": { operations: ["machines.list", "local_sessions.list", "local_runs.list"] },
   // teams.list と projects.list から段 1 が作る
   places: { operations: [] },
   self: { operations: ["users.get"] },

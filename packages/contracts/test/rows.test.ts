@@ -41,7 +41,7 @@ const WRITER_ROWS = ["delegation_used"];
 // ログインの連携の解除（#106）で足した行（解除の予約）。19 の行に数えない
 const UNLINK_ROWS = ["login_delete"];
 // 手元のマシンと手元の会話（#399）の行。テーブル local に置く（マシンの行は teams から移した。machine は 19 の行に数える）
-const LOCAL_ROWS = ["machine_count", "connection", "read_mark", "user_purge_mark", "purge_mark", "status", "tail", "chunk", "local_session"];
+const LOCAL_ROWS = ["machine_count", "connection", "read_mark", "user_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session"];
 // 作った後に書き換えるため、行の書き手の設計の決定 2 で version を持たせた行の種類
 const REWRITTEN_ROWS = ["login", "login_subject", "login_link", "idempotency", "answer"];
 
@@ -449,7 +449,7 @@ describe("TABLES", () => {
 
   it("TTL の列を持つ表の、TTL の列を持つ行が詳細設計と一致する", () => {
     const holders = Object.values(TABLES).flatMap((t) => t.rows.filter((r) => "expire_at" in (ROW_CASES[r.name]?.schema as z.ZodObject).shape).map((r) => r.name));
-    expect(holders.sort()).toEqual(["audit", "chunk", "connection", "github_code", "github_token", "idempotency", "local_session", "login_link", "read_mark", "session_revocation", "status", "tail"]);
+    expect(holders.sort()).toEqual(["audit", "chunk", "connection", "github_code", "github_token", "idempotency", "local_session", "login_link", "read_mark", "runs", "session_revocation", "status", "tail"]);
   });
 
   const base = Object.values(TABLES);

@@ -1,19 +1,22 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { okList } from "../operation.ts";
-import { agentId, containerId, fileId, gapReason, localRole, wrapperId } from "../rows/local.ts";
+import { agentId, containerId, fileId, gapReason, localRole, runEntry, wrapperId } from "../rows/local.ts";
 import { localSessionStatusView } from "../local-session-status.ts";
 import { sha256Hex } from "../rows/common.ts";
 import { at } from "./fields.ts";
 import { ownedBy } from "./marks.ts";
+import { pageItem } from "./paging.ts";
 import { list, uuid } from "./samples.ts";
 
 // F18・F27: 手元のマシンの配布物と、手元の会話の読み出し（#399）。
 // 手元の会話を読めるのは持ち主の利用者と、範囲に自分の手元のマシンを選んだ委任だけ（machines.md の決定 218・I30）
 const { read } = ownedBy("#399");
+// ndf run の進み具合の読み出し。会話と同じ人だけが読める。進み具合を書く・ndf run を操作する操作は持たない
+const { read: readRuns } = ownedBy("#402");
 
 // 範囲が空の委任が呼べる操作（core の認可と、モジュールが同じ並びを読む）
-export const LOCAL_READ_OPERATIONS = ["machines.list", "local_sessions.list", "local_messages.list"] as const;
+export const LOCAL_READ_OPERATIONS = ["machines.list", "local_sessions.list", "local_messages.list", "local_runs.list"] as const;
 
 // local_messages.list の 1 ページの上限（チャンクの数）
 export const LOCAL_MESSAGES_PAGE_MAX = 50;
@@ -101,6 +104,29 @@ const message = (n: number, over: Partial<LocalMessageRow>): LocalMessageRow => 
 
 const MESSAGES: LocalMessageRow[] = [message(0, {}), message(1, { gap: true, gap_reason: "paused", body: null })];
 
+// ndf run で流している Issue の 1 件
+const localRunRow = runEntry.extend({ machine_id: idOf("mch") });
+type LocalRunRow = z.infer<typeof localRunRow>;
+
+const run = (issue: number, over: Partial<LocalRunRow>): LocalRunRow => ({
+  machine_id: MACHINE,
+  repo: "acme-app",
+  issue,
+  step: "build",
+  pr: null,
+  state: "running",
+  reason: null,
+  usd: 0.42,
+  updated_at: "2026-01-02T23:58:00.000Z",
+  ...over,
+});
+
+const RUNS: LocalRunRow[] = [
+  run(101, {}),
+  run(102, { state: "stopped", step: "check", reason: "2 回直しても通らない: 検査が落ちた", usd: 3.15 }),
+  run(103, { state: "done", step: "close", pr: 110, usd: 4.96 }),
+];
+
 // local_sessions.list の入力。container_id と session_id は両方渡すか、どちらも渡さない（片方だけは落ちる。refinement は JSON Schema に出ないので、2 つの形の和で書く）
 const SESSIONS_FILTER = {
   machine_id: idOf("mch").optional(),
@@ -149,5 +175,11 @@ export const LOCAL_OPERATIONS = [
     }),
     result: okList(localMessageRow),
     examples: { normal: [list(MESSAGES)], edge: [list([])] },
+  }),
+  // マシンごとの件数に上限があるので、ページ送りは無い（limit と cursor は読まず、next_cursor は常に null）
+  readRuns("local_runs.list", ["F27"], {
+    item: z.strictObject(pageItem),
+    result: okList(localRunRow),
+    examples: { normal: [list(RUNS)], edge: [list([])] },
   }),
 ] as const;

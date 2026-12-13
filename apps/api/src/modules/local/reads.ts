@@ -10,11 +10,11 @@ import { record } from "../machines/registry.ts";
 import { readMachine, readOwnerMachines } from "../machines/rows.ts";
 import { stateOf } from "../machines/limits.ts";
 import type { LocalDeps } from "./index.ts";
-import { isExpired, readMarkKeyOf, readReadMark, readSession, readSessions, readStatuses, readSubagentSessions, sessionSortOf, WATCHING_WINDOW } from "./rows.ts";
+import { isExpired, readMarkKeyOf, readReadMark, readRuns, readSession, readSessions, readStatuses, readSubagentSessions, sessionSortOf, WATCHING_WINDOW } from "./rows.ts";
 import { localReadAllowed } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
-// 手元の会話の 2 つの読み出し（local_sessions.list・local_messages.list）と、最終閲覧時刻の書き込み。
+// 手元の会話の 2 つの読み出し（local_sessions.list・local_messages.list）と ndf run の進み具合の読み出し（local_runs.list）、最終閲覧時刻の書き込み。
 // 読めるのはマシンの持ち主の本人のログインと、持ち主が範囲に手元のマシンを選んだふつうの委任だけで、チームの席は読まない（machines.md の決定 218・I30）。
 // 読めない主体・登録を解除したマシン・無いマシンは、一覧は空、1 件を指す読み出しは 404 にして、存在を漏らさない
 
@@ -151,6 +151,19 @@ async function rowsOf(db: Db, machineId: Id<"mch">, containerId: string | null, 
   if (containerId === null || sessionId === null) return readSessions(db, machineId);
   const [main, subagents] = await Promise.all([readSession(db, machineId, containerId, sessionId, null), readSubagentSessions(db, machineId, containerId, sessionId, nowMs)]);
   return main === null ? subagents : [main, ...subagents];
+}
+
+// 読める持ち主のすべてのマシンの、ndf run の進み具合を返す
+export function localRunsListHandler(): Handler {
+  return async (_item, ctx): Promise<HandlerOutput> => {
+    const owner = readerOf(ctx.principal);
+    if (owner === null) return empty;
+    const machines = await readOwnerMachines(ctx.db, owner);
+    const items = await Promise.all(
+      machines.map(async (machine) => (await readRuns(ctx.db, machine.machine_id as Id<"mch">, ctx.clock.epochMs())).map((run) => ({ machine_id: machine.machine_id, ...run }))),
+    );
+    return { result: { ok: true, items: items.flat(), next_cursor: null }, writes: [] };
+  };
 }
 
 const CURSOR_PATTERN = /^\d{1,16}$/;
