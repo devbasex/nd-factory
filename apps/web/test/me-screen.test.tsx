@@ -47,12 +47,12 @@ const deviceOf = (snapshot: Self | null = null) => ({
   records: { claim: async () => ({ kind: "created" }), update: async () => {}, remove: async () => {} },
   subscribe: () => () => {},
 }) as unknown as ScreenDevice;
-const ioOf = (o: { online?: boolean; device?: ScreenDevice | null; snapshot?: Self; readTime?: ScreenIo["readTime"] } = {}): ScreenIo => ({
+const ioOf = (o: { online?: boolean; device?: ScreenDevice | null; snapshot?: Self; readTime?: ScreenIo["readTime"]; isCurrent?: ScreenIo["auth"]["isCurrent"] } = {}): ScreenIo => ({
   online: () => o.online ?? true,
   readTime: o.readTime ?? (async () => null),
   // つながっていないときは、組の準備で置いた利用者の写しを読む
   device: o.device === undefined ? deviceOf(o.online === false ? (o.snapshot ?? NORMAL) : null) : o.device,
-  auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
+  auth: { current: () => SESSION, isCurrent: o.isCurrent ?? (async () => true), refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
   clock: { epochMs: () => NOW } as ScreenIo["clock"],
 });
 
@@ -127,6 +127,7 @@ type Options = {
   onSettings?: MeProps["onSettings"];
   ownStorage?: boolean;
   readTime?: ScreenIo["readTime"];
+  isCurrent?: ScreenIo["auth"]["isCurrent"];
 };
 
 function meScreen(o: Options = {}) {
@@ -134,7 +135,7 @@ function meScreen(o: Options = {}) {
   const view = render(
     <MeScreen
       client={client as RouteClient<"R14">}
-      io={ioOf({ online: o.online, device: o.device, snapshot: o.snapshot, readTime: o.readTime })}
+      io={ioOf({ online: o.online, device: o.device, snapshot: o.snapshot, readTime: o.readTime, isCurrent: o.isCurrent })}
       role="unknown"
       frame={FRAME}
       self={o.source ?? { kind: "read" }}
@@ -608,6 +609,23 @@ describe("委任", () => {
     expect(calls.find((c) => c.name === "delegations.create")!.item).toMatchObject({ client_name: "acme-ci", project_ids: [PROJECT] });
     click(dialogButton("閉じる"));
     await until(() => expect(document.body.textContent).not.toContain("example-delegation-token-1"));
+  });
+
+  it("送った後、応答の前に別の利用者へ切り替わったら、発行のダイアログも token も出さない", async () => {
+    let current = true;
+    const handler = handlerOf(NORMAL, {
+      "delegations.create": () => {
+        current = false;
+        return { ok: true, item: { delegation_id: "dlg_01935b4e-7c2a-7d10-8f3e-00000000f010", token: "example-delegation-token-1" } };
+      },
+    });
+    const { host, calls } = meScreen({ handler, isCurrent: async () => current });
+    await issue(host);
+    await until(() => expect(calls.some((c) => c.name === "delegations.create")).toBe(true));
+    // 応答の後の処理が終わると、発行のボタンが押せる状態へ戻る
+    await until(() => expect((buttonNamed(host, "委任を発行する") as HTMLButtonElement).disabled).toBe(false));
+    expect(document.body.textContent).not.toContain("example-delegation-token-1");
+    expect(dialog()).toBeNull();
   });
 
   it("クライアントの名前が空なら確定せず、その項目の文言を出す", async () => {

@@ -2,6 +2,7 @@
 import { createClock } from "@nd-factory/core/clock";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { AuthzRecord } from "../../src/offline/authz.ts";
+import { seal } from "../../src/offline/crypto.ts";
 import { createDirectRecords, type DirectWrite } from "../../src/offline/direct-records.ts";
 import { createHeldStore, visibleFieldsOf } from "../../src/offline/held-store.ts";
 import { freshIndexedDb, openDb, OTHER_USER, signedIn, USER } from "./support.ts";
@@ -42,9 +43,12 @@ const write = (over: Partial<Write> = {}): Write => ({
 async function setup() {
   const db = await openDb();
   const { owner, keys } = await signedIn(db);
+  const allow = async (over: Partial<AuthzRecord> = {}) =>
+    void (await db.put("authz", { id: "authz", ...(await seal(keys.key, { ...RECORD, ...over })) }));
+  await allow();
   let notified = 0;
   const records = createDirectRecords({ db, owner, clock: createClock(() => 1_700_000_000_000), notify: () => void notified++ });
-  return { db, owner, keys, records, notified: () => notified };
+  return { db, owner, keys, records, allow, notified: () => notified };
 }
 
 describe("createDirectRecords", () => {
@@ -127,6 +131,39 @@ describe("createDirectRecords", () => {
       content: { input: { issues: [1] }, projectId: "p-example" },
     });
     expect(visibleFieldsOf(item!, null).content).toBeNull();
+    db.close();
+  });
+
+  it.each<[string, Partial<AuthzRecord>]>([
+    ["一覧から外れた", { allowedProjectIds: [] }],
+    ["失効を確かめている", { denied: [{ id: "p-example", deniedSeq: 2 }] }],
+  ])("%sプロジェクトの残った記録は中身を返さず、新しい件も置かない。権限が戻れば返す", async (_name, lost) => {
+    const { db, records, allow } = await setup();
+    await records.claim(write(), false);
+    await allow(lost);
+    await expect(records.claim(write({ id: "local-2" }), false)).resolves.toEqual({ kind: "denied" });
+    expect(await db.count("held")).toBe(1);
+    await allow();
+    await expect(records.claim(write({ id: "local-2" }), false)).resolves.toEqual({ kind: "existing", write: write() });
+    db.close();
+  });
+
+  it("見られる対象の記録が無いか復号できなければ、残った記録の中身を返さない", async () => {
+    const { db, records } = await setup();
+    await records.claim(write(), false);
+    await db.put("authz", { id: "authz", iv: new Uint8Array(12), data: new ArrayBuffer(32) });
+    await expect(records.claim(write({ id: "local-2" }), false)).resolves.toEqual({ kind: "denied" });
+    await db.delete("authz", "authz");
+    await expect(records.claim(write({ id: "local-2" }), false)).resolves.toEqual({ kind: "denied" });
+    db.close();
+  });
+
+  it("プロジェクトに属さない残った記録は、見られる対象の記録が無くても返す", async () => {
+    const { db, records } = await setup();
+    const own = write({ operation: "delegations.create", target: "[]", projectId: null });
+    await records.claim(own, false);
+    await db.delete("authz", "authz");
+    await expect(records.claim({ ...own, id: "local-2" }, false)).resolves.toEqual({ kind: "existing", write: own });
     db.close();
   });
 
