@@ -14,19 +14,21 @@ import { writeFileAtomic } from "./state.ts";
 const QUESTIONS_DIR = "questions";
 const FILE_NAME = /^(.+)\.([0-9a-f]{32}-\d{1,16})\.(open|answer|result)$/;
 const FILE_MAX_BYTES = 262_144;
-/** hook が答えを見に行く間隔（ミリ秒） */
+/** hook が画面からの答えと文を見に行く間隔（ミリ秒） */
 const POLL_MS = 500;
 
 const answerFile = z.strictObject({ input_id: questionState.shape.answer.unwrap(), answers: questionAnswers });
 const resultFile = questionState.shape.result.unwrap();
 export type QuestionAnswer = z.infer<typeof answerFile>;
+/** 画面からの入力のうち、問いへの答え */
+export type AnswerInput = MachineInput & { question_id: string };
 type FileKind = "open" | "answer" | "result";
 
 export const questionsDir = (relayDir: string): string => join(relayDir, QUESTIONS_DIR);
 const fileOf = (relayDir: string, sessionId: string, questionId: string, kind: FileKind): string => join(questionsDir(relayDir), `${sessionId}.${questionId}.${kind}`);
 
-/** 無い・読めない・形が違うときは null */
-async function readJsonFile<T>(path: string, schema: z.ZodType<T>): Promise<T | null> {
+/** 共有ディレクトリの JSON のファイルを読む。無い・読めない・形が違うときは null */
+export async function readJsonFile<T>(path: string, schema: z.ZodType<T>): Promise<T | null> {
   try {
     const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
@@ -41,7 +43,7 @@ async function readJsonFile<T>(path: string, schema: z.ZodType<T>): Promise<T | 
   }
 }
 
-const exists = async (path: string): Promise<boolean> => (await lstat(path).catch(() => null))?.isFile() === true;
+export const exists = async (path: string): Promise<boolean> => (await lstat(path).catch(() => null))?.isFile() === true;
 
 /** 共有ディレクトリにある問いの状態。`questions/` が無いか、リンクなら空 */
 export async function listQuestions(relayDir: string): Promise<QuestionState[]> {
@@ -86,22 +88,23 @@ export async function putAnswer(relayDir: string, sessionId: string, questionId:
 type Place = { readonly container_id: string };
 
 /**
- * 受けた入力と、今の問いの状態から、サービスへ返す結果と、手元に置く答えを決める。`knows` は、その置き場の問いを今読めているか。
+ * 受けた入力のうち問いへの答えと、今の問いの状態から、サービスへ返す結果と、手元に置く答えを決める。`knows` は、その置き場の問いを今読めているか。
  * 答えを置くのは claimed を記した後だけ（記した後は画面から取り下げられない）で、1 つの問いには 1 つずつ渡す
  */
-export function planInputs(inputs: readonly MachineInput[], questions: readonly (QuestionState & Place)[], knows: (containerId: string) => boolean): { results: InputResult[]; place: MachineInput[] } {
+export function planAnswers(inputs: readonly MachineInput[], questions: readonly (QuestionState & Place)[], knows: (containerId: string) => boolean): { results: InputResult[]; place: AnswerInput[] } {
   const results: InputResult[] = [];
-  const place: MachineInput[] = [];
+  const place: AnswerInput[] = [];
   const busy = new Set<string>();
   for (const input of inputs) {
-    if (!knows(input.container_id)) continue;
-    const key = `${input.container_id} ${input.session_id} ${input.question_id}`;
-    const question = questions.find((q) => q.container_id === input.container_id && q.session_id === input.session_id && q.question_id === input.question_id);
+    const { question_id } = input;
+    if (question_id === null || !knows(input.container_id)) continue;
+    const key = `${input.container_id} ${input.session_id} ${question_id}`;
+    const question = questions.find((q) => q.container_id === input.container_id && q.session_id === input.session_id && q.question_id === question_id);
     if (question?.result?.input_id === input.input_id) results.push({ input_id: input.input_id, state: question.result.delivered ? "delivered" : "failed" });
     else if (question?.open !== true) results.push({ input_id: input.input_id, state: "failed" });
     else if (!busy.has(key) && question.result === null && (question.answer === null || question.answer === input.input_id)) {
       if (input.state === "pending") results.push({ input_id: input.input_id, state: "claimed" });
-      else if (question.answer === null) place.push(input);
+      else if (question.answer === null) place.push({ ...input, question_id });
     }
     busy.add(key);
   }
@@ -129,18 +132,23 @@ export async function waitForAnswer(relayDir: string, sessionId: string, toolInp
       return JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow", updatedInput: { ...toolInput, answers } } } });
     }
     if (answer !== null) await settle(relayDir, sessionId, questionId, answer, false);
-    await new Promise<void>((resolve) => {
-      const done = (): void => {
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", done);
-        resolve();
-      };
-      const timer = setTimeout(done, POLL_MS);
-      signal?.addEventListener("abort", done, { once: true });
-    });
+    await waitPoll(signal);
   }
   await rm(path("open"), { force: true });
   return null;
+}
+
+/** 次に見に行くまで待つ。止められたら、すぐに終わる */
+export async function waitPoll(signal?: AbortSignal): Promise<void> {
+  await new Promise<void>((resolve) => {
+    const done = (): void => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, POLL_MS);
+    signal?.addEventListener("abort", done, { once: true });
+  });
 }
 
 async function settle(relayDir: string, sessionId: string, questionId: string, answer: QuestionAnswer, delivered: boolean): Promise<void> {

@@ -45,7 +45,7 @@ export function QuestionAnswer({ questions, children }: { questions: readonly Lo
   const digest = useMemo(() => localQuestionDigest(questions), [questions]);
   if (answers === null || questions.length === 0) return children;
   const open = answers.openQuestions.find((id) => isQuestionOf(id, digest));
-  const last = answers.inputs.filter((i) => (open === undefined ? isQuestionOf(i.question_id, digest) : i.question_id === open)).at(-1);
+  const last = answers.inputs.filter((i) => i.question_id !== null && (open === undefined ? isQuestionOf(i.question_id, digest) : i.question_id === open)).at(-1);
   const state = last === undefined || last.state === "withdrawn" ? null : STATES[last.state];
   const answerable = open !== undefined && (state === null || last?.state === "failed");
   return (

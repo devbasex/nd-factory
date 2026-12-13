@@ -1338,7 +1338,7 @@ describe("messagesCreate のログと操作の記録", () => {
   });
 });
 
-// ---- 手元の入力（画面からの、問いへの答え。#400） ----
+// ---- 手元の入力（画面からの、問いへの答え #400 と会話の文 #401） ----
 
 const QUESTION = `${"0123456789abcdef".repeat(2)}-1767000000000`;
 
@@ -1403,6 +1403,19 @@ describe("手元の入力（local_inputs.*）", () => {
     expect(await create(opened({ machine_id: DELETED_MCH }), { machine_id: DELETED_MCH })).toMatchObject({ ok: false, status: 404 });
   });
 
+  it("会話の文は、問いが開いていなくても持ち主が送れる。ほかの人は 404、本人の委任は 403 human_only、役割が conductor の会話には 403 local_readonly", async () => {
+    const e = opened({ open_questions: [] });
+    const message = { question_id: null, answers: ["テストも足して"] };
+    expect(await create(e, message)).toMatchObject({ ok: true });
+    expect(await call(e, "local_inputs.list", sessionItem())).toMatchObject({ items: [{ ...message, state: "pending" }] });
+    e.table.seed("users", { pk: "COGNITO#acme-sub-2", sk: "COGNITO", schema_version: 1, version: 1, cognito_sub: "acme-sub-2", user_id: OTHER, bound_auth_time: "2026-12-11T03:00:00.000Z" });
+    expect(await create(e, message, { ...human(OTHER), cognitoSub: "acme-sub-2" } as Principal)).toMatchObject({ ok: false, status: 404 });
+    const item = { ...sessionItem(), ...message, idempotency_key: "0190a0b0-0000-7000-8000-00000000fffe" };
+    expect(await dispatch(callOf("local_inputs.create", item, delegation(OWNER, { projectIds: [PRJ], localMachines: true })), e.deps)).toMatchObject({ kind: "problem", status: 403, reason: "human_only" });
+    expect(inputRows(e)).toHaveLength(1);
+    expect(await create(opened({ role: "conductor" }), message)).toMatchObject({ ok: false, status: 403, reason: "local_readonly" });
+  });
+
   it("渡す前なら取り下げられ、渡し始めた後は 409 already_delivered、終わった後は 409 input_closed", async () => {
     const e = opened();
     const inputId = await created(e);
@@ -1437,6 +1450,9 @@ describe("手元の入力（local_inputs.*）", () => {
     const inputId = await created(e);
     await call(e, "local_inputs.list", sessionItem(), human(OWNER), deps);
     expect(connections.posted).toEqual([{ connectionId: "conn-a", data: '{"type":"input"}' }]);
+    // 作業の終わりを待つ古い文では、起こし続けない
+    e.table.seed("local", { ...inputRow(e, inputId), created_at: new Date(NOW - 10_000).toISOString() } as never);
+    await call(e, "local_inputs.list", sessionItem(), human(OWNER), deps);
     setState(e, inputId, "claimed");
     await call(e, "local_inputs.list", sessionItem(), human(OWNER), deps);
     expect(connections.posted).toHaveLength(1);
@@ -1507,12 +1523,33 @@ describe("手元の入力の受け渡し（エンドポイント machine）", ()
     expect([1, 2, 3].map((n) => stateOf(s.e, n))).toEqual(["delivered", "failed", "withdrawn"]);
   });
 
+  it("会話の文は、受け取れる版の nd ランタイムにだけ、会話ごとに最も古い 1 つを持ち主の呼び名と返す。渡らなかった文は渡す前に戻せる", async () => {
+    const s = await online();
+    seedInput(s.e, 1);
+    for (const n of [2, 3]) seedInput(s.e, n, { question_id: null });
+    seedInput(s.e, 4, { question_id: null, session_id: "organizer-2" });
+    const list = async (body: Record<string, unknown>) => (await s.step(INPUTS_PATH, body)).body as { inputs: { input_id: string }[]; owner_name?: string };
+    const ids = (body: { inputs: { input_id: string }[] }) => body.inputs.map((i) => i.input_id);
+    const old = await list({});
+    expect([ids(old), old.owner_name]).toEqual([[inputId(1)], undefined]);
+    const body = await list({ messages: true });
+    expect([ids(body), body.owner_name]).toEqual([[1, 2, 4].map(inputId), "acme-owner"]);
+    const report = async (state: string) => (await s.step(RESULTS_PATH, { results: [{ input_id: inputId(2), state }] })).body["results"];
+    expect(await report("claimed")).toEqual(["recorded"]);
+    expect(await report("pending")).toEqual(["recorded"]);
+    expect(stateOf(s.e, 2)).toBe("pending");
+    await report("claimed");
+    expect(await report("delivered")).toEqual(["recorded"]);
+    expect(await report("pending")).toEqual(["closed"]);
+    expect(ids(await list({ messages: true }))).toEqual([1, 3, 4].map(inputId));
+  });
+
   it("形の違う本文は 400 で、何も変えない", async () => {
     const s = await online();
     seedInput(s.e, 1);
     expect((await s.step(INPUTS_PATH, { machine_id: mh.MCH })).status).toBe(400);
     const twice = { input_id: inputId(1), state: "claimed" };
-    for (const body of [{ results: [] }, { results: [{ ...twice, state: "pending" }] }, { results: [twice, twice] }]) expect((await s.step(RESULTS_PATH, body)).status).toBe(400);
+    for (const body of [{ results: [] }, { results: [{ ...twice, state: "withdrawn" }] }, { results: [twice, twice] }]) expect((await s.step(RESULTS_PATH, body)).status).toBe(400);
     expect(stateOf(s.e, 1)).toBe("pending");
   });
 

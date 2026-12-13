@@ -253,15 +253,18 @@ export const runsRow = overwriteRow(1, {
 export type RunsRow = z.infer<typeof runsRow>;
 export const runsKey = (row: Pick<RunsRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "RUNS" });
 
-// 手元の入力（MACHINE#<マシン> / INPUT#<入力の ID>）。画面から送った、問いへの答え。上書き。作ってから 24 時間で TTL。
-// 状態: 渡す前 pending → 渡し始めた claimed → 渡した delivered・渡せなかった failed。渡す前だけ取り下げ withdrawn にできる（I35）
+// 手元の入力（MACHINE#<マシン> / INPUT#<入力の ID>）。画面から送った、問いへの答えか会話の文。上書き。作ってから 24 時間で TTL。
+// 状態: 渡す前 pending → 渡し始めた claimed → 渡した delivered・渡せなかった failed。渡す前だけ取り下げ withdrawn にできる（I35）。
+// 会話の文は、渡し始めた後に手元で作業が始まって渡らなかったと分かれば、claimed から pending に戻る
 export const localInputState = z.enum(["pending", "claimed", "delivered", "failed", "withdrawn"]);
+// 答える問いの ID。会話の文なら null で、文は answers の 1 つ目に入る
+export const inputQuestionId = questionId.nullable();
 export const localInputRow = overwriteRow(1, {
   machine_id: idOf("mch"),
   input_id: idOf("inp"),
   container_id: containerId,
   session_id: wrapperId,
-  question_id: questionId,
+  question_id: inputQuestionId,
   answers: questionAnswers,
   state: localInputState,
   created_at: utcDateTime,

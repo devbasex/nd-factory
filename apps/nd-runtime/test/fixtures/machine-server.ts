@@ -69,14 +69,15 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     }
     if (req.path.endsWith("/local_inputs/list")) {
       if (!inputsRequest.safeParse(json).success) server.invalid += 1;
-      return reply(res, 200, { inputs: server.inputs, request_interval_seconds: opts.interval ?? 2 });
+      const owner = server.inputs.some((i) => i.question_id === null) ? { owner_name: "ops" } : {};
+      return reply(res, 200, { inputs: server.inputs, ...owner, request_interval_seconds: opts.interval ?? 2 });
     }
     if (req.path.endsWith("/local_input_results/create")) {
       const results = inputResultsRequest.parse(json).results.map((result) => {
         const input = server.inputs.find((i) => i.input_id === result.input_id);
         server.inputResults.push(result);
         if (input === undefined) return "closed";
-        server.inputs = result.state === "claimed" ? server.inputs.map((i) => (i === input ? { ...i, state: "claimed" } : i)) : server.inputs.filter((i) => i !== input);
+        server.inputs = result.state === "claimed" || result.state === "pending" ? server.inputs.map((i): MachineInput => (i === input ? { ...i, state: result.state as MachineInput["state"] } : i)) : server.inputs.filter((i) => i !== input);
         return "recorded";
       });
       return reply(res, 200, { results, request_interval_seconds: opts.interval ?? 2 });

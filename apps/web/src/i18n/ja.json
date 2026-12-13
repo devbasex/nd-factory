@@ -1557,6 +1557,20 @@
       "details": "詳しく",
       "version": "Claude Code {{version}}",
       "account": "アカウント {{account}}"
+    },
+    "message": {
+      "label": "手元の Claude Code へ送る文",
+      "send": "送る",
+      "withdraw": "取り下げる",
+      "note": "作業中に送った文は、その作業が終わってから渡します。ここから許可や承認はできません。問いのカードか手元の端末で答えてください",
+      "pending": "待っています",
+      "claimed": "手元へ渡しています",
+      "delivered": "手元の Claude Code へ渡しました",
+      "failed": "渡せませんでした。会話が終わったか、文を受け取れない起動のしかたです",
+      "required": "文を書いてください",
+      "tooLong": "文が長すぎます",
+      "sent": "文を送りました",
+      "withdrawn": "文を取り下げました"
     }
   },
   "externalLink": {

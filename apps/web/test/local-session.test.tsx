@@ -113,7 +113,7 @@ function clientOf(world: World) {
         case "local_inputs.list":
           return reply({ ok: true, items: world.inputs, next_cursor: null });
         case "local_inputs.create": {
-          if (!((world.session?.["open_questions"] ?? []) as unknown[]).includes(item["question_id"])) return reply({ ok: false, status: 409, reason: "question_closed" });
+          if (item["question_id"] !== null && !((world.session?.["open_questions"] ?? []) as unknown[]).includes(item["question_id"])) return reply({ ok: false, status: 409, reason: "question_closed" });
           const input_id = `inp_01935b4e-7c2a-7d10-8f3e-${String(world.inputs.length + 1).padStart(12, "0")}`;
           world.inputs.push({ input_id, question_id: item["question_id"], answers: item["answers"], state: "pending", created_at: "2026-01-02T00:00:00.000Z" });
           return reply({ ok: true, item: { input_id } });
@@ -626,6 +626,65 @@ describe("手元の問いに画面から答える（#400）", () => {
       expect(buttonNamed(host, "答えを送る")).toBeUndefined();
       unmountAll();
     }
+  });
+});
+
+describe("会話の文", () => {
+  const records = { claim: async () => ({ kind: "created" }), update: async () => {}, remove: async () => {} };
+  const openWith = (world: World, online = true) => open(world, online, { ...deviceOf().device, records } as unknown as ScreenDevice);
+  const press = async (host: HTMLElement, name: string) => {
+    click(buttonNamed(host, name));
+    for (let i = 0; i < 10; i += 1) {
+      await act(async () => {
+        await new Promise((resolve) => realTimeout(resolve, 2));
+      });
+      await advance(0);
+    }
+  };
+  const textarea = (host: HTMLElement) => host.querySelector<HTMLTextAreaElement>(".nd-composer textarea");
+  const inputOf = (n: number, state: string, answers = [`文 ${n}`]): Row => ({ input_id: `inp_01935b4e-7c2a-7d10-8f3e-${String(n).padStart(12, "0")}`, question_id: null, answers, state, created_at: "2026-01-02T00:00:00.000Z" });
+  const shown = (host: HTMLElement) => [...host.querySelectorAll("[data-message]")].map((m) => [m.querySelector(".nd-plain")?.textContent, m.getAttribute("data-message")]);
+
+  it("送ると欄が空になり、待っていることが出て、渡ると渡したことが出る", async () => {
+    const world = worldOf({ main: chunks([human(1)], 1000) });
+    const { host } = await openWith(world);
+    typeInto(textarea(host), "テストも足して");
+    await press(host, "送る");
+    expect(world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item)).toMatchObject([{ machine_id: MACHINE, container_id: "host", session_id: "organizer-1", question_id: null, answers: ["テストも足して"] }]);
+    expect(textarea(host)?.value).toBe("");
+    expect(shown(host)).toEqual([["テストも足して", "pending"]]);
+    expect(host.textContent).toContain("待っています");
+    world.inputs = world.inputs.map((input) => ({ ...input, state: "delivered" }));
+    await advance(2000);
+    expect(host.textContent).toContain("手元の Claude Code へ渡しました");
+  });
+
+  it("開き直しても前に送った文が出て、渡す前なら取り下げられる。渡し始めた文には取り下げるボタンが無い", async () => {
+    const world = worldOf({ main: chunks([human(1)], 1000), inputs: [inputOf(1, "delivered"), inputOf(2, "failed"), inputOf(3, "pending")] });
+    const { host } = await openWith(world);
+    expect(shown(host)).toEqual([["文 2", "failed"], ["文 3", "pending"]]);
+    await press(host, "取り下げる");
+    expect(world.calls.find((c) => c.name === "local_inputs.withdraw")?.item).toMatchObject({ machine_id: MACHINE, input_id: inputOf(3, "")["input_id"] });
+    expect(shown(host)).toEqual([["文 2", "failed"]]);
+    world.inputs = [inputOf(4, "claimed")];
+    unmountAll();
+    const again = await openWith(world);
+    expect(shown(again.host)).toEqual([["文 4", "claimed"]]);
+    expect(buttonNamed(again.host, "取り下げる")).toBeUndefined();
+  });
+
+  it("空の文と長すぎる文は送らずに文言を出し、つながらない間とレーンの会話では送れない", async () => {
+    const world = worldOf({ main: chunks([human(1)], 1000) });
+    const { host } = await openWith(world);
+    await press(host, "送る");
+    expect(host.textContent).toContain("文を書いてください");
+    typeInto(textarea(host), "あ".repeat(4_001));
+    await press(host, "送る");
+    expect(host.textContent).toContain("文が長すぎます");
+    expect(world.calls.some((c) => c.name === "local_inputs.create")).toBe(false);
+    unmountAll();
+    const lane = await openWith(worldOf({ main: chunks([human(1)], 1000), session: sessionRow({ role: "conductor" }) }));
+    expect(textarea(lane.host)).toBeNull();
   });
 });
 
