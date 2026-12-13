@@ -24,7 +24,7 @@ description: nd-factory の開発の指針（持ち主の決めた進め方・�
 ## 設計の主題
 
 - 設計の主題は、プロジェクト MVV（`.ndf/mvv.md`）が目指す nd-factory の姿である。作り直しの手順・旧い実装との同等は主題にしない。旧い機能は「入れるかを MVV で決める材料」に留める
-- A（このリポジトリのコード・CI・設置）と B（利用者のプロジェクトで NDF の工程を回すこと）を分けて書く。B の工程と品質の確かめは NDF（devbasex/ai-plugins）の担当で、nd-factory は B に対して NDF の UI に徹する（[全体の設計の該当の節](../../../docs/design/overview.md)）
+- A（このリポジトリのコード・CI・設置）と B（利用者のプロジェクトで NDF の工程を回すこと）を分けて書く。B の工程と品質の確かめは NDF（devbasex/ai-plugins）の担当で、nd-factory は B に対して NDF の UI に徹する（[全体の設計の該当の節](../../../docs/nd-factory/design.md)）
 - MVV に無いと言われたら、兄弟のプロジェクト（carul・carte）の `.ndf/mvv.md` と混ざっていないかを確かめる。開発の目標（Value 10〜）は carul の Value を書き直したもの
 
 ## 書き方

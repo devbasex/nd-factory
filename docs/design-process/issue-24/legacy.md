@@ -1,6 +1,6 @@
 # 付録 旧い側の機能の採否: 旧い側の機能を MVV に照らして選び、今の骨組みから新しい設計へ移れる
 
-この文書は 2 つのものを受ける。経緯（[history.md](history.md#設計を書いたときの-nd-factory)）の旧い側の画面の地図と機能の対応表と、全体の設計（[overview.md](../../design/overview.md)）の「MVV と設計の節の対応」の Value 1 の行である。全体の設計の機能一覧（F1〜F23）と MVV 版 1（`.ndf/mvv.md`）の項目を、旧い側の機能へ当てる。本文の文書と違い、この付録だけが旧い側を主題にする。
+この文書は 2 つのものを受ける。経緯（[history.md](history.md#設計を書いたときの-nd-factory)）の旧い側の画面の地図と機能の対応表と、全体の設計（[overview.md](../../nd-factory/design.md)）の「MVV と設計の節の対応」の Value 1 の行である。全体の設計の機能一覧（F1〜F23）と MVV 版 1（`.ndf/mvv.md`）の項目を、旧い側の機能へ当てる。本文の文書と違い、この付録だけが旧い側を主題にする。
 
 ## 目的
 
@@ -87,10 +87,10 @@ main にある骨組み（ログイン → API の 1 つの HTTP の経路 → �
 | --- | --- | --- | --- |
 | `01-rules.md`・`02-rules-detail.md` | 作り直しの判定の規則（同等・凍結・入れ替え・やめる判断）とその詳細設計 | 捨てる | 旧い側との同等と入れ替えの判定は目的にしない。切り替えと戻しの要点は上の節と子の課題（#15）が持つ |
 | `03-parity.md`・`04-parity-detail.md` | 機能の対応表と網羅の検査の設計 | 捨てる | この付録の採否の表が置き換える。試走（対応表の全行を毎スプリント流す）も行わない |
-| `05-overall.md` | 作り直しの全体の設計の頭 | 捨てる | 全体の設計（[overview.md](../../design/overview.md)）が置き換える |
+| `05-overall.md` | 作り直しの全体の設計の頭 | 捨てる | 全体の設計（[overview.md](../../nd-factory/design.md)）が置き換える |
 | `06-overall-architecture.md`・`07-overall-contracts.md`・`08-overall-state-infra.md`・`09-overall-trust.md` | アーキテクチャ・NDF との契約と API の規約・状態とインフラ・信頼の境界 | 捨てる | 作り直しに依らない決まりは、[実行](../../design/execution.md)・[API と MCP](../../design/api.md)・[プラットフォーム](../../design/platform.md) の文書が MVV の項目と事実で書き直して取り込んだ |
 | `10-overall-children.md` | 子の切り方（試走と機能の子） | 捨てる | [子の切り方](plan.md) が置き換える。試走と凍結の子は作らない |
-| `11-overall-decisions.md` | 決定の記録 | 捨てる | 採る決定は [決定の記録](../../design/decisions.md) に理由を書き直して置いた |
+| `11-overall-decisions.md` | 決定の記録 | 捨てる | 採る決定は [決定の記録](../../nd-factory/design.md) に理由を書き直して置いた |
 | `12-overall-detail.md` | 詳細設計 | 捨てる | [詳細設計](../../design/detail.md) が置き換える |
 
 外すときは、旧い文書を指すリンク（`AGENTS.md` の「リポジトリの形」の `docs/design/rebuild/` の行を含む）を同じ変更で直す。旧い文書は git の履歴から読めるので、別の置き場へ写さない。

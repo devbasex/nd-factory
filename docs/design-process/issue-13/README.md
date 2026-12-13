@@ -4,7 +4,7 @@
 
 記録の時点は、実装を終えて確定仕様にする直前のコミット `98fafb0`（Pull Request #103 の最後から 2 つ目のコミット）である。設計を承認したときのものは、設計の Pull Request #45 にある。承認の後に、実装の単位の Pull Request で設計書と詳細設計書を直し、実装計画を足した。
 
-課題を終えた後の設計そのものはここに無い。正は [`docs/design/`](../../design/overview.md) と、確定仕様の [app-stack-infrastructure.md](../../specifications/app-stack-infrastructure.md)・[db-prep-function.md](../../specifications/db-prep-function.md) である。ここの文書と食い違えば、`docs/design/` と確定仕様が勝つ。ここの文書は記録の時点のまま残し、後から追わない。
+課題を終えた後の設計そのものはここに無い。正は [`docs/design/`](../../nd-factory/design.md) と、確定仕様の [app-stack-infrastructure.md](../../specifications/app-stack-infrastructure.md)・[db-prep-function.md](../../specifications/db-prep-function.md) である。ここの文書と食い違えば、`docs/design/` と確定仕様が勝つ。ここの文書は記録の時点のまま残し、後から追わない。
 
 ## 文書の一覧
 
