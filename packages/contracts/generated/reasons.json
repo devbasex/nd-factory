@@ -642,6 +642,18 @@
       {
         "code": "not_applied",
         "status": 409
+      },
+      {
+        "code": "primary_repository_missing",
+        "status": 409
+      },
+      {
+        "code": "repository_not_allowed",
+        "status": 409
+      },
+      {
+        "code": "repository_already_added",
+        "status": 409
       }
     ],
 
@@ -687,6 +699,92 @@
       }
     ],
 
+    "github_installations.start": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "github_app_unconfigured",
+        "status": 409
+      }
+    ],
+
+    "github_installations.verify": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "github_app_unconfigured",
+        "status": 409
+      },
+      {
+        "code": "github_flow_invalid",
+        "status": 409
+      },
+      {
+        "code": "github_code_rejected",
+        "status": 409
+      },
+      {
+        "code": "github_installation_not_visible",
+        "status": 409
+      },
+      {
+        "code": "github_repositories_too_many",
+        "status": 409
+      }
+    ],
+
     "github_installations.link": [
       {
         "code": "item_invalid",
@@ -706,6 +804,22 @@
       },
       {
         "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "github_flow_invalid",
+        "status": 409
+      },
+      {
+        "code": "github_repository_not_readable",
         "status": 409
       }
     ],
@@ -757,6 +871,18 @@
       {
         "code": "not_applied",
         "status": 409
+      },
+      {
+        "code": "primary_repository_exists",
+        "status": 409
+      },
+      {
+        "code": "repository_not_allowed",
+        "status": 409
+      },
+      {
+        "code": "repository_already_added",
+        "status": 409
       }
     ],
 
@@ -779,6 +905,10 @@
       },
       {
         "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "primary_repository",
         "status": 409
       }
     ],
@@ -902,6 +1032,22 @@
       },
       {
         "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "project_transfer_in_progress",
+        "status": 409
+      },
+      {
+        "code": "credential_rotation_in_progress",
+        "status": 409
+      },
+      {
+        "code": "organizers_not_ended",
+        "status": 409
+      },
+      {
+        "code": "sprints_not_finished",
         "status": 409
       }
     ],

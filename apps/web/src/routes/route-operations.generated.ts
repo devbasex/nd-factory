@@ -10,7 +10,7 @@ export const ROUTE_OPERATIONS = {
   R7: ["questions.get", "questions.answer", "notices.mark_read"],
   R8: ["projects.get", "projects.update", "repositories.list", "repositories.add", "repositories.remove", "github_installations.list", "project_transfers.list", "project_transfers.create", "project_transfers.delete", "projects.close", "sprints.list", "lanes.list"],
   R9: ["teams.get", "teams.update", "teams.create", "seats.list", "seats.update", "seats.delete", "invitations.list", "invitations.create", "invitations.delete", "invitations.accept", "projects.list", "project_transfers.list", "project_transfers.accept"],
-  R10: ["github_installations.list", "github_installations.link", "projects.create"],
+  R10: ["github_installations.list", "github_installations.start", "github_installations.verify", "github_installations.link", "projects.create"],
   R11: ["execution_settings.get", "execution_settings.update", "model_keys.list", "model_keys.create", "model_keys.delete"],
   R12: ["usage.get", "usage_records.list", "spend_caps.update"],
   R13: ["audit_records.list"],

@@ -38,6 +38,8 @@ const OVERALL_ROWS = ["login_subject", "project", "assignment", "lane", "approva
 const AUTH_ROWS = ["cognito_subject", "session_revocation", "login_link", "github_code"];
 // 行の書き手の設計（#109）の決定 10 で足した行（委任の使った時刻）。19 の行に数えない
 const WRITER_ROWS = ["delegation_used"];
+// GitHub App の導入を結ぶ流れ（#5）で足した行（取引・結んだ導入）。19 の行に数えない
+const GITHUB_APP_ROWS = ["github_flow", "github_installation"];
 // ログインの連携の解除（#106）で足した行（解除の予約）。19 の行に数えない
 const UNLINK_ROWS = ["login_delete"];
 // 手元のマシンと手元の会話（#399）の行。テーブル local に置く（マシンの行は teams から移した。machine は 19 の行に数える）
@@ -72,7 +74,7 @@ const cases = Object.entries(ROW_CASES);
 describe("行の形（受け入れ条件 8）", () => {
   it("19 の行と全体の設計の 6 つの行と認証の行と委任の使った時刻の行と解除の予約の行がそろい、どの表の行の種類とも 1 対 1 に当たる", () => {
     expect(DETAIL_ROWS).toHaveLength(19);
-    expect(Object.keys(ROW_CASES).sort()).toEqual([...DETAIL_ROWS, ...OVERALL_ROWS, ...AUTH_ROWS, ...WRITER_ROWS, ...UNLINK_ROWS, ...LOCAL_ROWS].sort());
+    expect(Object.keys(ROW_CASES).sort()).toEqual([...DETAIL_ROWS, ...OVERALL_ROWS, ...AUTH_ROWS, ...WRITER_ROWS, ...UNLINK_ROWS, ...GITHUB_APP_ROWS, ...LOCAL_ROWS].sort());
     const specRows = Object.values(TABLES).flatMap((t) => t.rows.map((r) => r.name));
     expect(specRows.sort()).toEqual(Object.keys(ROW_CASES).sort());
   });
@@ -350,7 +352,7 @@ describe("行の形（受け入れ条件 8）", () => {
     }
   });
 
-  it.each(["idempotency", "github_token", "audit", "session_revocation", "login_link", "github_code"])("%s: TTL の列は 10 桁の秒の整数だけを通す", (name) => {
+  it.each(["idempotency", "github_token", "audit", "session_revocation", "login_link", "github_code", "github_flow"])("%s: TTL の列は 10 桁の秒の整数だけを通す", (name) => {
     const c = ROW_CASES[name];
     if (c === undefined) throw new Error(`${name} が無い`);
     const validate = ajv.compile(jsonSchemaOf(c.schema));
@@ -449,7 +451,7 @@ describe("TABLES", () => {
 
   it("TTL の列を持つ表の、TTL の列を持つ行が詳細設計と一致する", () => {
     const holders = Object.values(TABLES).flatMap((t) => t.rows.filter((r) => "expire_at" in (ROW_CASES[r.name]?.schema as z.ZodObject).shape).map((r) => r.name));
-    expect(holders.sort()).toEqual(["audit", "chunk", "connection", "github_code", "github_token", "idempotency", "local_input", "local_session", "login_link", "read_mark", "runs", "session_revocation", "status", "tail"]);
+    expect(holders.sort()).toEqual(["audit", "chunk", "connection", "github_code", "github_flow", "github_token", "idempotency", "local_input", "local_session", "login_link", "read_mark", "runs", "session_revocation", "status", "tail"]);
   });
 
   const base = Object.values(TABLES);

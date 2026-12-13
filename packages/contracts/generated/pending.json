@@ -1,9 +1,5 @@
 [
   {
-    "operation": "github_installations.link",
-    "owner": "#5"
-  },
-  {
     "operation": "notification_targets.list",
     "owner": "#8"
   },

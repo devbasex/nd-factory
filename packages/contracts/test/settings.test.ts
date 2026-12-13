@@ -182,6 +182,29 @@ describe("parseSettings の login.github", () => {
   });
 });
 
+describe("parseSettings の github_app", () => {
+  const APP = { id: 12345, client_id: "example-github-app-client-id", slug: "example-app" };
+  const issuesOf = (github_app: unknown): string[] => {
+    const r = parseSettings({ ...base(), github_app });
+    return r.ok ? [] : r.issues;
+  };
+
+  it("器だけを作る空の設定と、3 つの値がそろう app を受ける", () => {
+    expect(issuesOf({})).toEqual([]);
+    expect(issuesOf({ app: APP })).toEqual([]);
+  });
+
+  it.each(["id", "client_id", "slug"] as const)("app に %s が無いと、必須の誤りにする", (key) => {
+    const { [key]: _dropped, ...rest } = APP;
+    expect(issuesOf({ app: rest })).toEqual([`github_app.app.${key}: 必須のキーが無い`]);
+  });
+
+  it("秘密の値を書くキーと、URL の形の slug を拒む", () => {
+    expect(issuesOf({ app: { ...APP, client_secret: "x" } })).toEqual(["github_app.app.client_secret: 知らないキー"]);
+    expect(issuesOf({ app: { ...APP, slug: "https://github.com/apps/example-app" } })).toHaveLength(1);
+  });
+});
+
 describe("parseSettings のインフラのキー", () => {
   function infra(): Record<string, unknown> {
     return {

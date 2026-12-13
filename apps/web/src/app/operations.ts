@@ -168,6 +168,8 @@ export function createScreenIo(d: ScreenIoDeps): ScreenIo {
 
 // 枠の操作の読み出しと今のルートから作る、枠と画面が読む値
 export type FrameState = {
+  // 端末のデータを開いている途中。開き終えると ScreenIo を作り直し、途中の送信を止めるので、押下によらない送信はその後に始める
+  deviceOpening?: boolean;
   counts: { waiting: number; stopped: number } | null;
   // 読み込み中と、teams.list と projects.list のどちらも読めないときは null
   places: readonly { to: string; name: string; nested?: boolean }[] | null;

@@ -206,13 +206,16 @@ function world(logins: readonly LoginSpec[] = [X, Y]) {
   };
   const deps: DispatchDeps = {
     operations: OPERATIONS,
-    handlers: createApiHandlers({
-      cognito: pool.admin,
-      clock,
-      config: CONFIG,
-      link,
-      log,
-    }),
+    handlers: createApiHandlers(
+      {
+        cognito: pool.admin,
+        clock,
+        config: CONFIG,
+        link,
+        log,
+      },
+      { github: null, visibleProjects: async () => [] },
+    ),
     scope,
     auth,
     db: table.db,

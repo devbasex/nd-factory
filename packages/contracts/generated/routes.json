@@ -139,6 +139,18 @@
   },
   {
     "method": "POST",
+    "path": "/v1/github_installations/start",
+    "operation": "github_installations.start",
+    "endpoint": "user"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/github_installations/verify",
+    "operation": "github_installations.verify",
+    "endpoint": "user"
+  },
+  {
+    "method": "POST",
     "path": "/v1/github_installations/link",
     "operation": "github_installations.link",
     "endpoint": "user"

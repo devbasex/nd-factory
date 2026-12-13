@@ -1,0 +1,62 @@
+import { generatePath } from "react-router";
+import { routePath } from "../routes/route-table.ts";
+
+// GitHub App の導入を結ぶ流れの、GitHub へ移ってから R10 へ戻るまでに要る値（docs/nd-factory/detail/users-and-teams.md の
+// 「プロジェクトとリポジトリ」）。このタブの sessionStorage にだけ置き、R10 が受け取った時に消す。
+// 認可コードは、client secret をサーバーだけが持つので、画面に残っても token に替えられない
+
+/** @internal */
+export const GITHUB_FLOW_KEY = "nd.github";
+
+type GithubReturn = { readonly code: string; readonly installationId?: number } | { readonly refused: "cancelled" | "requested" };
+type GithubFlow = { readonly teamId: string; readonly state: string; readonly returned?: GithubReturn };
+type FlowStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+/** このタブの流れの値を消す。サインアウトも呼ぶ */
+export function forgetGithubFlow(storage: Pick<Storage, "removeItem">): void {
+  storage.removeItem(GITHUB_FLOW_KEY);
+}
+
+function readFlow(storage: FlowStorage): GithubFlow | null {
+  try {
+    const flow = JSON.parse(storage.getItem(GITHUB_FLOW_KEY) ?? "null") as Partial<GithubFlow> | null;
+    return typeof flow?.teamId === "string" && typeof flow.state === "string" ? (flow as GithubFlow) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** GitHub へ移る直前に呼ぶ */
+export function saveGithubFlow(storage: FlowStorage, teamId: string, state: string): void {
+  storage.setItem(GITHUB_FLOW_KEY, JSON.stringify({ teamId, state } satisfies GithubFlow));
+}
+
+function returnOf(params: URLSearchParams): GithubReturn {
+  const code = params.get("code");
+  if (code !== null && code !== "" && params.get("error") === null) {
+    const installationId = Number(params.get("installation_id"));
+    return { code, ...(Number.isSafeInteger(installationId) && installationId > 0 ? { installationId } : {}) };
+  }
+  // 組織の管理者でない人が App を入れようとすると、承認の依頼になり、導入はまだ無い
+  return { refused: params.get("setup_action") === "request" ? "requested" : "cancelled" };
+}
+
+/**
+ * GitHub の戻り先（/github/return）の検索の値を保存し、次に開くパスを返す。起動が URL を置き換える前に呼ぶ。
+ * この流れの戻りなら始めたチームの R10、始めた記録の無い戻り（GitHub の画面から直に来たなど）なら / を返す
+ */
+export function keepGithubReturn(storage: FlowStorage, search: string): string {
+  const params = new URLSearchParams(search);
+  const flow = readFlow(storage);
+  if (flow === null || params.get("state") !== flow.state) return "/";
+  storage.setItem(GITHUB_FLOW_KEY, JSON.stringify({ ...flow, returned: returnOf(params) } satisfies GithubFlow));
+  return generatePath(routePath("R10"), { teamId: flow.teamId });
+}
+
+/** そのチームの流れの戻りを 1 度だけ受け取る。認可コードは 1 回しか使えないため、渡したら消す */
+export function takeGithubReturn(storage: FlowStorage, teamId: string): (GithubReturn & { readonly state: string }) | null {
+  const flow = readFlow(storage);
+  if (flow?.returned === undefined || flow.teamId !== teamId) return null;
+  forgetGithubFlow(storage);
+  return { ...flow.returned, state: flow.state };
+}

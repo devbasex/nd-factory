@@ -161,6 +161,23 @@ test("R10 で主のリポジトリを選ばずに作ると理由を出し、選�
   await expect(main(page).locator('[data-section="name"] input')).toHaveValue("acme-new-1");
 });
 
+test("R10 から GitHub へ移って App を入れ、R10 へ戻ってリポジトリを選ぶと、導入が結ばれる", async ({ page }) => {
+  // GitHub の代わり。App を入れる URL を開いたら、入れ終えたときと同じ戻り先へ返す
+  await page.route("https://github.com/apps/**", (route) => {
+    const state = new URL(route.request().url()).searchParams.get("state");
+    return route.fulfill({ status: 302, headers: { location: `${DUMMY}/github/return?code=acme-code&installation_id=1001&setup_action=install&state=${state}` } });
+  });
+  await page.goto(`${DUMMY}/t/${TEAM_A}/projects/new`);
+  await button(page, "GitHub App を入れる").click();
+  const github = main(page).locator('[data-section="github"]');
+  await expect(github.locator('[data-link-installation="acme"] input')).toHaveCount(4);
+  await expect(page).toHaveURL(`${DUMMY}/t/${TEAM_A}/projects/new`);
+  expect(await smallTargets(page)).toEqual([]);
+  await github.getByLabel("acme/api").uncheck();
+  await button(page, "選んだリポジトリを結ぶ").click();
+  await expect(github.locator('[data-part="github-note"]')).toHaveText("GitHub App を結びました");
+});
+
 test("R10 をメンバーが直に開くと、作る操作を出さずに持ち主に頼むよう案内する", async ({ page }) => {
   await page.goto(`${DUMMY}/t/${TEAM_A}/projects/new?role=member`);
   await expect(main(page).locator("[data-member]")).toHaveText("チームの持ち主に作成を頼んでください");

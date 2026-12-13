@@ -9,4 +9,10 @@ export const API_ENV_NAMES = Object.freeze({
   webOrigin: "WEB_ORIGIN",
   idpNames: "IDP_NAMES",
   enabledIdps: "ENABLED_IDPS",
+  // GitHub App（設定の github_app.app を書いた設置だけが持つ）。秘密の値は渡さず、器の ARN だけを渡す
+  githubAppId: "GITHUB_APP_ID",
+  githubAppClientId: "GITHUB_APP_CLIENT_ID",
+  githubAppSlug: "GITHUB_APP_SLUG",
+  githubAppClientSecretId: "GITHUB_APP_CLIENT_SECRET_ID",
+  githubAppPrivateKeyId: "GITHUB_APP_PRIVATE_KEY_ID",
 } as const);

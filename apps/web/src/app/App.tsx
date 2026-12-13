@@ -101,6 +101,8 @@ function useOnline(connectivity: Connectivity): boolean {
 
 // ルーターは 1 度だけ作るので、後から開く端末のデータは文脈で渡す
 const DeviceContext = createContext<DeviceView | undefined>(undefined);
+// 端末のデータを開いている途中か。開けなかった後は false
+const DeviceOpeningContext = createContext(false);
 // R14 が保存した言語と時刻帯を、画面全体へ反映する口
 const SettingsContext = createContext<((settings: DisplaySettings) => void) | undefined>(undefined);
 // R14 のつなぐ入口。起動が受けた連携の戻りは 1 度だけ使うので、ログインの間に 1 つだけ作る
@@ -433,7 +435,8 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const online = useOnline(deps.connectivity);
   const params = useParams();
   const source = useContext(FrameSourceContext);
-  const frame = frameStateOf(source, route.id, params);
+  const deviceOpening = useContext(DeviceOpeningContext);
+  const frame: FrameState = { ...frameStateOf(source, route.id, params), deviceOpening };
   const io = useScreenIo(deps, state);
   if (route.id === "R1") return <SigninScreen idps={state.idps} offline={!online} onSignin={(idp) => void state.relogin(idp)} />;
   const Body = SCREENS[route.id];
@@ -466,6 +469,7 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const [device, setDevice] = useState<DeviceView>();
   const [linkLogin] = useState(() => deps.linkLogin ?? deps.linkLoginOf?.(state.api, state.linkReturn));
   const offlineData = deps.offlineData;
+  const [deviceOpening, setDeviceOpening] = useState(offlineData !== undefined);
   useEffect(() => {
     if (offlineData === undefined) return;
     let stop: (() => void) | undefined;
@@ -476,8 +480,11 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
         if (closed) return;
         stop = view.start();
         setDevice(view);
+        setDeviceOpening(false);
       },
-      () => {},
+      () => {
+        if (!closed) setDeviceOpening(false);
+      },
     );
     return () => {
       closed = true;
@@ -486,11 +493,13 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   }, [offlineData, state.api]);
   return (
     <DeviceContext value={device}>
-      <FrameSourceContext value={frameSource}>
-        <LinkContext value={linkLogin}>
-          <RouterProvider router={router} />
-        </LinkContext>
-      </FrameSourceContext>
+      <DeviceOpeningContext value={deviceOpening}>
+        <FrameSourceContext value={frameSource}>
+          <LinkContext value={linkLogin}>
+            <RouterProvider router={router} />
+          </LinkContext>
+        </FrameSourceContext>
+      </DeviceOpeningContext>
     </DeviceContext>
   );
 }

@@ -35,6 +35,26 @@
       "ok": false,
       "status": 409,
       "reason": "state_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "project_transfer_in_progress"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "credential_rotation_in_progress"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "organizers_not_ended"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "sprints_not_finished"
     }
   ],
   "byRole": null,

@@ -40,7 +40,8 @@ covers:
 | `local` | マシン・手元の会話 | 利用者とマシン |
 | `audit` | 操作の記録。追記だけ | プロジェクト・チーム・利用者・日付 |
 | `idempotency` | 冪等キー。24 時間で消える | 主体・操作・キー |
-| `projects`・`sprints`・`events`・`decisions`・`notices`・`usage` | 形だけがある。書き手はこれから | プロジェクト。通知だけは利用者 |
+| `projects` | プロジェクト・リポジトリ・割り当て・GitHub App の導入。導入を結ぶ取引は 30 分で消える | プロジェクト。導入と取引はチーム |
+| `sprints`・`events`・`decisions`・`notices`・`usage` | 形だけがある。書き手はこれから | プロジェクト。通知だけは利用者 |
 
 | 決まり | 理由 |
 | --- | --- |

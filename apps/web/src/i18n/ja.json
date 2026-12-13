@@ -212,7 +212,20 @@
       "currency_mismatch": "使った額と上限額の通貨が違います",
       "local_readonly": "レーンの会話は読むだけです",
       "question_closed": "この問いは、手元の端末で先に答えたか、閉じられています",
-      "input_closed": "この答えは、もう渡せなかったか取り下げた後です"
+      "input_closed": "この答えは、もう渡せなかったか取り下げた後です",
+      "primary_repository_missing": "主のリポジトリを 1 つ選んでください",
+      "primary_repository_exists": "主のリポジトリは既にあります",
+      "primary_repository": "主のリポジトリは外せません",
+      "repository_not_allowed": "このリポジトリは登録できません。GitHub App を結び直し、このリポジトリを選んでください",
+      "repository_already_added": "このリポジトリは既に登録されています",
+      "organizers_not_ended": "終わっていないオーガナイザーがあるため、閉じられません。先に終えてください",
+      "sprints_not_finished": "終わっていないスプリントがあるため、閉じられません。先に終えるか取り消してください",
+      "github_app_unconfigured": "このサービスには GitHub App の設定がありません。運用の担当者に頼んでください",
+      "github_flow_invalid": "GitHub App を結ぶ操作が無効になりました。始め直してください",
+      "github_code_rejected": "GitHub での確認が期限切れになりました。始め直してください",
+      "github_installation_not_visible": "あなたの GitHub アカウントから見える導入がありません。GitHub App を入れてから始め直してください",
+      "github_repositories_too_many": "GitHub App の対象のリポジトリが 1000 件を超えています。GitHub の設定で対象を絞ってから始め直してください",
+      "github_repository_not_readable": "選んだリポジトリの中に、あなたが読めないものがあります。始め直してください"
     }
   },
   "held": {
@@ -816,6 +829,20 @@
       },
       "states": {
         "failed": "作れませんでした"
+      },
+      "github": {
+        "title": "GitHub App を結ぶ",
+        "lead": "GitHub App をアカウントか組織に入れ、このチームで使うリポジトリを選びます",
+        "install": "GitHub App を入れる",
+        "connect": "入れてある App を結ぶ",
+        "leaving": "GitHub へ移ります",
+        "choose": "このチームで使うリポジトリを選んでください",
+        "allow": "{{account}} のリポジトリ",
+        "link": "選んだリポジトリを結ぶ",
+        "linked": "GitHub App を結びました",
+        "cancelled": "GitHub での確認が済んでいません。始め直してください",
+        "requested": "組織の管理者に GitHub App の承認を頼みました。承認の後に「入れてある App を結ぶ」を押してください",
+        "failed": "GitHub App を結べませんでした"
       }
     },
     "team": {

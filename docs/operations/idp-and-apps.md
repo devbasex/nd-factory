@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Google の OAuth クライアント | アプリのスタックのログイン（利用者プールの外部の IdP） | アプリのスタックを初めて反映した後 |
 | GitHub の OAuth App | アプリのスタックのログイン（GitHub でのサインイン。仲介の OIDC の IdP を通す） | GitHub でのサインインを使う設置で、`login.github` を書いて反映した後 |
-| GitHub App | リポジトリの読み書き | GitHub の連携を足す変更が入ったとき |
+| GitHub App | プロジェクトへリポジトリを登録する | プロジェクトを作る前 |
 | GitHub との接続（AWS CodeConnections） | 反映のパイプラインがリポジトリを取る | 反映のパイプラインのスタックを設置した後 |
 
 ## Google の OAuth クライアント
@@ -160,9 +160,34 @@ aws cloudformation describe-stack-events --profile <profile> \
 
 ## GitHub App
 
-1. GitHub の組織の設定の「Developer settings > GitHub Apps」で新しい App を作る。権限は、それを使う変更の文書が示す最小のものだけにする
-2. 秘密鍵を作り、その変更の文書が示す秘密の器へ入れる。手元に落とした鍵のファイルは入れた後に消す
-3. App を組織へ入れ、対象のリポジトリだけを選ぶ
+プロジェクトへリポジトリを登録するための App である。無い間は、プロジェクトを作れない。
+
+1. 設定のファイルに `"github_app": {}` を書き、アプリのスタックを反映する。秘密の器が 2 つ、自動で作った値で作られる
+2. GitHub の組織の設定の「Developer settings > GitHub Apps」で新しい App を作る
+
+   | 項目 | 値 |
+   | --- | --- |
+   | Callback URL | `<画面の URL>/github/return` |
+   | Request user authorization (OAuth) during installation | 有効。入れた後の戻りに、本人を確かめる `code` が付く |
+   | Webhook の Active | 無効 |
+   | 権限 | Repository permissions の Metadata の読み取りだけ。一覧と理由は [GitHub App の権限](../nd-factory/detail/users-and-teams.md#github-app-の権限) にある |
+   | Where can this GitHub App be installed? | 自分の組織だけで使うなら「Only on this account」。ほかの組織のリポジトリも使うなら「Any account」 |
+
+3. client secret と秘密鍵を作り、器へ入れる。手元に落とした 2 つのファイルは、入れた後に消す
+
+   ```bash
+   aws secretsmanager put-secret-value --profile <profile> \
+     --secret-id <prefix>/<environment>/github-app-client-secret \
+     --secret-string file://<client secret を書いた一時のファイル>
+   aws secretsmanager put-secret-value --profile <profile> \
+     --secret-id <prefix>/<environment>/github-app-private-key \
+     --secret-string file://<秘密鍵のファイル（.pem）>
+   ```
+
+4. 設定のファイルへ `"github_app": { "app": { "id": <App ID>, "client_id": "<client ID>", "slug": "<App の URL の最後の部分>" } }` を書き、アプリのスタックを反映し直す
+5. 画面の「プロジェクトを作る」から App を組織へ入れ、対象のリポジトリだけを選ぶ。GitHub から画面へ戻り、チームに許すリポジトリを選んで結ぶ
+
+秘密を作り直したら、3 と同じ形で器の値を入れ替える。API は 5 分まで前の値を使うので、古い秘密はその後に GitHub から消す。
 
 ## GitHub との接続（反映のパイプライン）
 

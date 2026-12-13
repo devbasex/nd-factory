@@ -9,9 +9,10 @@ import { isMapPath, matchReturn, ROUTES } from "../src/routes/route-table.ts";
 const url = (path: string) => new URL(path, "https://app.example.com");
 
 describe("matchReturn", () => {
-  it("3 つの戻り先を見分ける", () => {
+  it("4 つの戻り先を見分ける", () => {
     expect(matchReturn(url("/?code=a&state=b"))).toBe("return:signin");
     expect(matchReturn(url("/me/logins/return?code=a&state=b"))).toBe("return:link");
+    expect(matchReturn(url("/github/return?code=a&state=b"))).toBe("return:github");
     expect(matchReturn(url("/signed-out"))).toBe("return:signout");
   });
   it("code か state の片方だけの / は戻り先でない", () => {

@@ -9,6 +9,7 @@ import { type LoginStore, sessionFingerprint } from "../offline/login-store.ts";
 import { withSigninLock } from "../offline/quarantine.ts";
 import { isMapPath, matchReturn, type ReturnKind, routePath } from "../routes/route-table.ts";
 import { loadRuntimeConfig } from "../runtime-config.ts";
+import { keepGithubReturn } from "./github-flow.ts";
 import { keepLinkReturn } from "./link-flow.ts";
 import { acceptSignin, createSession, readSelf, type SelfResult } from "./session-client.ts";
 import type { SignoutPort } from "./signout.ts";
@@ -326,6 +327,16 @@ export async function boot(deps: BootDeps): Promise<BootState> {
     // 認可コードを履歴と再読み込みに残さない
     deps.history.replaceState(null, "", routePath("R14"));
     return state.kind === "ready" ? { ...state, linkReturn: url.search } : state;
+  }
+
+  // GitHub App を結ぶ戻り。つなぐ戻りと同じく、保存 → 履歴の置き換えの順にし、code と state を signinRedirectCallback へ渡さない。
+  // 始めたチームの R10 が、保存した値を受け取って続ける
+  if (target === "return:github") {
+    here = keepGithubReturn(deps.sessionStorage, url.search);
+    const state = await fromCache(true);
+    if (state.kind === "restore_unavailable") return state;
+    deps.history.replaceState(null, "", here);
+    return state;
   }
 
   if (target === "return:signin") {
