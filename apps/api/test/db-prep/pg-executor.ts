@@ -284,7 +284,13 @@ async function open(base: string, database: string, credentials?: Credentials): 
   return client;
 }
 
-// テストごとに使い捨てのデータベースを作り、終えたら接続ごと消す。PUBLIC は接続できない（接続の値の役割と、
+// 同じクラスタを使うテストを、ファイル（ワーカー）をまたいで 1 件ずつ通す鎖。用意の手順はクラスタの全体を照らして直すため、
+// 並んで走ると互いの途中の状態に当たる（PUBLIC の CONNECT をわざと戻したテストを、別のテストの用意が見つけて外し、自分も止まる。
+// 持ち主に属する管理の役割を、別のテストの隔離の照らしが数える）。後始末まで持ち、admin の接続を閉じると放れる
+const CLUSTER_LOCK = "SELECT pg_advisory_lock(hashtext('nd-test:cluster'))";
+
+// テストごとに使い捨てのデータベースを作り、終えたら接続ごと消す。ほかのテストが同じクラスタを使っていれば終わるまで待つため、
+// 入れ子で呼ばない。PUBLIC は接続できない（接続の値の役割と、
 // 明示して CONNECT を与えた役割だけが繋げる）。url を渡せば、ND_TEST_PG_URL の代わりにそのクラスタで作る
 export async function withTestDatabase<T>(fn: (db: TestDatabase) => Promise<T>, options: { url?: string } = {}): Promise<T> {
   const base = options.url ?? baseUrl();
@@ -297,6 +303,7 @@ export async function withTestDatabase<T>(fn: (db: TestDatabase) => Promise<T>, 
   // 管理の役割は、作った役割より後に消す
   const admins: string[] = [];
   try {
+    await admin.query(CLUSTER_LOCK);
     // 用意の手順は、接続を許すほかのデータベースで PUBLIC が CONNECT を持つと止まる。並んで走るほかのテストの
     // 使い捨てのデータベースも PUBLIC へ接続を開かないように、接続を許さずに作って外してから許す
     await admin.query(`CREATE DATABASE ${escapeIdentifier(name)} WITH ALLOW_CONNECTIONS false`);
