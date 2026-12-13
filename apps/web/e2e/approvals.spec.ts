@@ -46,6 +46,13 @@ test("人を待つ行を押すと承認の詳細へ移り、押した行の通�
   await expect.poll(() => outboxCount(page)).toBe(2);
 });
 
+test("一覧を開いた直後に、写しが置かれるのを待たずに人を待つ行を押しても、承認の詳細が出る", async ({ page }) => {
+  await page.goto(`${DUMMY}/approvals`);
+  await section(page, "waiting").locator(`[data-row="${APPROVAL}"]`).getByRole("link").click();
+  await expect(page).toHaveURL(approvalUrl());
+  await expect(button(page, "承認する")).toBeVisible();
+});
+
 // ダミーの organizers.get は行を ID で選ばないので、開いた会話の見出しの中身はここでは確かめない
 test("止まったオーガナイザーの行を押すと、その会話を開く", async ({ page }) => {
   await page.goto(`${DUMMY}/approvals`);
