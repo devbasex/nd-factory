@@ -19,8 +19,8 @@ const SECRET_CACHE_MS = 300_000;
 const JWT_TTL_S = 540;
 const JWT_SKEW_S = 60;
 
-export type GithubRepository = { readonly repository_id: number; readonly name: string };
-export type UserInstallation = { readonly installation_id: number; readonly account: string; readonly repositories: readonly GithubRepository[] };
+type GithubRepository = { readonly repository_id: number; readonly name: string };
+type UserInstallation = { readonly installation_id: number; readonly account: string; readonly repositories: readonly GithubRepository[] };
 export type Installation = { readonly account: string; readonly state: "active" | "suspended"; readonly repositories: readonly GithubRepository[] };
 
 export type GithubApp = {
