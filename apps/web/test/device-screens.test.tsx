@@ -9,7 +9,7 @@ import { CATALOG } from "../src/ui/catalog.ts";
 import { buttonNamed, click, unmountAll } from "./support/render.tsx";
 
 // 起動が返す API の出所の作り物。送信の口は組み立ての作り物が持つので、ここは読まれない
-const API = { baseUrl: "https://api.example.com", session: async () => null, opened: { userId: "u", fingerprint: "f" } };
+const API = { baseUrl: "https://api.example.com", session: async () => null, opened: { userId: "u", fingerprint: "f" }, refresh: async () => false };
 
 // 帯の件数と保留の一覧を、端末のデータの値から描く
 

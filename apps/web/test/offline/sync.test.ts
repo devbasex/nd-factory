@@ -164,6 +164,23 @@ describe("そろえ方", () => {
     t.db.close();
   });
 
+  it("見られる対象の記録を復号できなければ、記録と写しを消し、送る列を残したまま読み直す", async () => {
+    const t = await setup();
+    t.readers.screen = async () => sprint("spr-1");
+    await t.sync.runOnce();
+    expect(await t.db.count("snapshots")).toBeGreaterThan(0);
+    await t.enqueue("questions.answer");
+    const row = (await t.db.get("authz", "authz"))!;
+    await t.db.put("authz", { ...row, data: new Uint8Array(32).buffer });
+    t.setOnline(false);
+    expect(await t.sync.runOnce()).toEqual({ kind: "offline" });
+    expect([await t.db.count("authz"), await t.db.count("snapshots"), await t.db.count("outbox")]).toEqual([0, 0, 1]);
+    t.setOnline(true);
+    expect(await t.sync.runOnce()).toMatchObject({ kind: "done", sent: "done" });
+    expect(await t.record()).not.toBeNull();
+    t.db.close();
+  });
+
   it("projects.list を読み切れなければ、何も消さず送らない", async () => {
     const t = await setup();
     await t.enqueue("questions.answer", "q", { projectId: "p-other" });

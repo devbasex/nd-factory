@@ -44,7 +44,7 @@ describe("部品のカタログ", () => {
 
 describe("枠", () => {
   const frame = (over: Partial<Parameters<typeof AppFrame>[0]> = {}) => (
-    <AppFrame current="approvals" places={[]} counts={{ waiting: 0, stopped: 0 }} sprintsPath={null} {...over}>
+    <AppFrame current="approvals" places={[]} counts={{ waiting: 0, stopped: 0 }} sprintsPath={null} here={{ title: null, only: false, team: null }} {...over}>
       <p>本文</p>
     </AppFrame>
   );
@@ -90,6 +90,24 @@ describe("枠", () => {
     const empty = render(frame({ places: [] })).host;
     click(empty.querySelector(".nd-place button"));
     expect(empty.textContent).toContain("切り替える先がありません");
+  });
+
+  it("今いる場所を題に出し、押すと一覧を開く。一覧の末尾に「チームを作る」を置く", () => {
+    const places = [{ to: "/t/team_1", name: "acme" }, { to: "/p/prj_1", name: "web-app", nested: true }];
+    const { host } = render(frame({ places, here: { title: "acme › web-app", only: false, team: null }, createTeam: <button type="button">チームを作る</button> }));
+    const title = host.querySelector(".nd-place button")!;
+    expect(title.textContent).toBe("acme › web-app");
+    expect(title.getAttribute("aria-label")).toBe("場所を切り替える。今: acme › web-app");
+    expect(host.textContent).not.toContain("チームを作る");
+    click(title);
+    expect([...host.querySelectorAll(".nd-place li")].map((e) => e.textContent)).toEqual(["acme", "web-app"]);
+    expect(host.querySelector(".nd-place ul + button")?.textContent).toBe("チームを作る");
+  });
+
+  it("行き先が 1 つだけなら、押せない題だけを出す", () => {
+    const { host } = render(frame({ places: [{ to: "/t/team_1", name: "acme" }], here: { title: "acme › web-app", only: true, team: null } }));
+    expect(host.querySelector(".nd-place")?.textContent).toBe("acme › web-app");
+    expect(host.querySelector(".nd-place button")).toBeNull();
   });
 
   it("プロジェクトを選んでいれば、スプリントはその一覧へのリンク", () => {

@@ -7,7 +7,7 @@ import type { CacheStore } from "./cache-store.ts";
 import type { DeviceDb, HoldReason } from "./db.ts";
 import { commitGuarded, type GuardedTx, type Owner, prepareGuard, sameRow } from "./guarded-commit.ts";
 import { buildItem, rebuildLegacy } from "./item-build.ts";
-import { CREATE, conversationRows, overlayWithdrawal, prepareConversationWrite, WITHDRAW } from "./conversation.ts";
+import { CREATE, conversationRows, overlayWithdrawal, prepareConversationWrite, WITHDRAW, withdrawnRow } from "./conversation.ts";
 import { missingChecks, type OperationClass, operationClassOf } from "./operation-classes.ts";
 import { type Outbox, type OutboxItem, SessionChangedError } from "./outbox.ts";
 import { checkDeadline, dateOf, readApiTime } from "./resend-time.ts";
@@ -91,8 +91,8 @@ export type Round = {
   mismatchProjectIds: ReadonlySet<string>;
   // この回で最後に受けた応答の Date
   apiNow: number | null;
-  // 拒まれた「キャッシュして送る」の対象を読み直し、先映しを取り消す
-  revert(item: OutboxItem): Promise<void>;
+  // 拒まれた「キャッシュして送る」の対象を読み直し、先映しを取り消す。読み直した値を返す（読めなければ null）
+  revert(item: OutboxItem): Promise<unknown>;
   // 403・404 の後に projects.list と teams.list を読み直して確かめる
   reconfirm(): Promise<void>;
   onAuth(owner: SessionOwner): void;
@@ -395,8 +395,19 @@ export function createSender(d: SendDeps): QueueSender {
       if (guard === null) return "stop";
       await holdDenied(guard, { id: denied, item: { answerTag: item.answerTag, outcome }, notify: d.notify });
     } else await d.outbox.settle(item, outcome);
-    report(round, item, decision.kind === "unknown" ? "unknown" : "rejected", decision.result?.reason);
-    if (item.kind === "queued") await round.revert(item);
+    const reason = decision.result?.reason;
+    if (item.operation === WITHDRAW && reason === "already_delivered") {
+      // API は渡した後と取り下げ済みを同じ理由で拒む。読み直した行で分け、読めなければ受けた理由のまま知らせる
+      let told: string = reason;
+      try {
+        if (withdrawnRow(await round.revert(item), item.targetId)) told = "already_withdrawn";
+      } finally {
+        report(round, item, "rejected", told);
+      }
+    } else {
+      report(round, item, decision.kind === "unknown" ? "unknown" : "rejected", reason);
+      if (item.kind === "queued") await round.revert(item);
+    }
     if (deny) await round.reconfirm();
     return decision.kind === "unknown" && decision.stop ? "stop" : "next";
   }

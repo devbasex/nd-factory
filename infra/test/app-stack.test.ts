@@ -379,8 +379,8 @@ describe("AppStack（client_id なし）", () => {
     expect(cors.AllowOrigins).toHaveLength(1);
     expect(JSON.stringify(cors.AllowOrigins)).toContain("DomainName");
     expect(cors.AllowMethods).toEqual(["POST"]);
-    // 画面が API の時刻を読めるよう Date を公開する。Retry-After は #196 で足す
-    expect(cors.ExposeHeaders).toEqual(["date"]);
+    // 画面が API の時刻と、呼びすぎのときに待つ長さを読む
+    expect(cors.ExposeHeaders).toEqual(["date", "retry-after"]);
   });
 
   it("画面の置き場は公開せず、配信は OAC で読む", () => {

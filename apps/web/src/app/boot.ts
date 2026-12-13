@@ -4,7 +4,7 @@ import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { createLogger } from "@nd-factory/core/log";
 import { ErrorResponse, type UserManager } from "oidc-client-ts";
 import { legacyUserKey } from "../auth.ts";
-import type { ApiSession, SessionOwner } from "../offline/api-transport.ts";
+import { type ApiSession, type SessionOwner, SessionUnavailableError } from "../offline/api-transport.ts";
 import { type LoginStore, sessionFingerprint } from "../offline/login-store.ts";
 import { withSigninLock } from "../offline/quarantine.ts";
 import { isMapPath, matchReturn, type ReturnKind, routePath } from "../routes/route-table.ts";
@@ -50,7 +50,7 @@ export type BootState =
   | { kind: "signing_out"; port: SignoutPort; idps: readonly Idp[]; signin: (idp: Idp) => Promise<void> }
   // 戻り先の処理
   | { kind: "returning"; target: ReturnKind; error?: string; retry?: () => Promise<void> }
-  // ログインのキャッシュはあるが、token を取り直せなかった（一時の失敗）。読み直してやり直す
+  // ログインのキャッシュはあるが、token を取り直せず、端末のキャッシュでも始められない。読み直してやり直す
   | { kind: "restore_unavailable" }
   // relogin は、このタブのキャッシュを消してサインインし直す。linkReturn はログインをつなぐ戻りの検索の値で、R14 が受ける
   | {
@@ -66,9 +66,13 @@ export type BootState =
 /** API の出所。画面の送信の口はここから API の URL と、送るセッションと、画面を開いたセッションを受ける */
 export type ApiSource = {
   baseUrl: string;
-  // 呼ぶたびに認証のクライアントを読み直す。無いか期限切れなら null
+  // 呼ぶたびに認証のクライアントを読み直し、期限切れなら取り直す。ログインのキャッシュが無いか、サインアウトの途中なら null。
+  // 一時の失敗で取り直せなければ SessionUnavailableError を投げる
   session: () => Promise<ApiSession | null>;
-  // ready を返したときのセッション。token の claim を読めなければ、どのセッションとも一致しない空の値
+  // 期限によらず token を取り直す（401 を受けた後）。取り直せたら真
+  refresh: () => Promise<boolean>;
+  // ready を返したときのセッション。利用者の ID は API が決めた値（端末のデータの持ち主と同じ）。
+  // token の claim を読めなければ、どのセッションとも一致しない空の値
   opened: SessionOwner;
 };
 
@@ -84,28 +88,32 @@ function returnPath(state: unknown): string {
   return back ? `${url.pathname}${url.search}` : "/";
 }
 
-// どのセッションとも一致しない値。sub も指紋（SHA-256 の 16 進）も空にはならない
+// 利用者の値を読まずに始めたときの、自分の利用者の結果の理由（つながらないまま、端末のキャッシュで始めた）
+export const SELF_OFFLINE = "network_error";
+
+// どのセッションとも一致しない値。利用者の ID も指紋（SHA-256 の 16 進）も空にはならない
 const NO_SESSION: SessionOwner = { userId: "", fingerprint: "" };
 
 // 署名は API が検証する。ここでは指紋の元の項目を読むだけ。読めなければ null
-async function sessionOfToken(accessToken: string): Promise<ApiSession | null> {
+async function fingerprintOfToken(accessToken: string): Promise<string | null> {
   try {
     const base64 = (accessToken.split(".")[1] ?? "").replaceAll("-", "+").replaceAll("_", "/");
     const claims = JSON.parse(atob(base64)) as Record<string, unknown>;
     const { sub, origin_jti } = claims;
     if (typeof sub !== "string" || typeof origin_jti !== "string" || sub === "") return null;
-    return { accessToken, userId: sub, fingerprint: await sessionFingerprint(sub, origin_jti) };
+    return await sessionFingerprint(sub, origin_jti);
   } catch {
     return null;
   }
 }
 
 /** 呼ぶたびに getUser を読み、期限の切れていない利用者の token とセッションの指紋を返す。起動の中で使い、テストが確かめるために書き出す @internal */
-export function apiSessionOf(auth: Pick<AuthClient, "getUser">): () => Promise<ApiSession | null> {
+export function apiSessionOf(auth: Pick<AuthClient, "getUser">, userId: string): () => Promise<ApiSession | null> {
   return async () => {
     const user = await auth.getUser();
     if (!user || user.expired) return null;
-    return sessionOfToken(user.access_token);
+    const fingerprint = await fingerprintOfToken(user.access_token);
+    return fingerprint === null ? null : { accessToken: user.access_token, userId, fingerprint };
   };
 }
 
@@ -115,9 +123,8 @@ const errorName = (error: unknown) => (error instanceof Error ? error.name : "un
 // サインインの戻りの token で sessions.create を送り、受け入れた成功だけをログインのキャッシュへ確定する。
 // dropped は照合が外れた（送らないか、成功を捨てた）。端末のフラグとキャッシュは書き換えない
 async function confirmSession(deps: BootDeps, apiUrl: string, token: string): Promise<"accepted" | "dropped" | "failed"> {
-  const session = await sessionOfToken(token);
-  if (session === null) return "failed";
-  const sent = session.fingerprint;
+  const sent = await fingerprintOfToken(token);
+  if (sent === null) return "failed";
   // サインインの戻りの記録。このタブのメモリにだけ持ち、サインアウトが始まったら捨てて戻さない
   let returnRecord: string | null = sent;
   const stop = deps.signoutFlag.watch(() => {
@@ -187,14 +194,19 @@ export async function boot(deps: BootDeps): Promise<BootState> {
 
   async function ready(token: string): Promise<BootState> {
     const self = await readSelf(config.api_url, token, deps.fetch);
-    const session = await sessionOfToken(token);
-    const opened: SessionOwner = session === null ? NO_SESSION : { userId: session.userId, fingerprint: session.fingerprint };
+    const fingerprint = await fingerprintOfToken(token);
+    const cached = await deps.loginStore.readSession();
+    const opened: SessionOwner = fingerprint === null || cached === null ? NO_SESSION : { userId: cached.userId, fingerprint };
     if (self.kind === "unauthorized") {
       // このセッションでは API を使えない。キャッシュを残すと次の起動も同じになるので消す
       await withSigninLock(() => dropCache(opened.fingerprint));
       await auth.removeUser();
       return toSignin(true);
     }
+    return readyWith(self, opened);
+  }
+
+  function readyWith(self: SelfResult, opened: SessionOwner): Extract<BootState, { kind: "ready" }> {
     const relogin = async (idp?: Idp) => {
       const next = await withSigninLock(async () => {
         if (deps.signoutFlag.present()) return "stay";
@@ -206,8 +218,61 @@ export async function boot(deps: BootDeps): Promise<BootState> {
       await auth.removeUser();
       await redirect(idp);
     };
-    const api: ApiSource = { baseUrl: config.api_url, session: apiSessionOf(auth), opened };
+    const api: ApiSource = {
+      baseUrl: config.api_url,
+      session: sessionSource(opened),
+      refresh: async () => (await refreshToken()) === "ok",
+      opened,
+    };
     return { kind: "ready", self, idps: config.idps, relogin, api, ...(port === undefined ? {} : { signout: port }) };
+  }
+
+  // 画面が送るたびに呼ぶセッションの出所。access token の期限が切れていれば取り直してから返す
+  function sessionSource(opened: SessionOwner): ApiSource["session"] {
+    const read = apiSessionOf(auth, opened.userId);
+    return async () => {
+      const now = await read();
+      if (now !== null || deps.signoutFlag.present()) return now;
+      const result = await refreshToken();
+      if (result === "ok") return read();
+      if (deps.signoutFlag.present()) return null;
+      // 取り直しでは続けられない。読み直すと、キャッシュの無い起動としてサインインの画面を出す。貯めた操作は残る
+      if (result === "gone") {
+        deps.location.reload();
+        return null;
+      }
+      throw new SessionUnavailableError(opened);
+    };
+  }
+
+  // refresh token での取り直し。gone はキャッシュが無いか使えず消した、changed は取り直しの間にフラグかキャッシュが替わった。
+  // 並んで頼まれた取り直しは 1 回にまとめる
+  type Refreshed = "ok" | "gone" | "changed" | "temporary";
+  let refreshing: Promise<Refreshed> | null = null;
+  const refreshToken = (): Promise<Refreshed> =>
+    (refreshing ??= refreshOnce().finally(() => {
+      refreshing = null;
+    }));
+
+  async function refreshOnce(): Promise<Refreshed> {
+    const tag = await deps.loginStore.readFingerprintTag();
+    if (tag === null) return "gone";
+    // この設定で読めないキャッシュは、取り直しに使えない
+    if (!(await auth.getUser())?.refresh_token) {
+      await deps.loginStore.deleteLoginRow(tag);
+      return "gone";
+    }
+    try {
+      await auth.signinSilent();
+    } catch (error) {
+      if (error instanceof ErrorResponse && error.error === "invalid_grant") {
+        await deps.loginStore.deleteLoginRow(tag);
+        return "gone";
+      }
+      log.warn("token を取り直せない", { error: errorName(error) });
+      return "temporary";
+    }
+    return (await deps.loginStore.writeRefreshed(tag)) === "written" ? "ok" : "changed";
   }
 
   // このセッションのログインのキャッシュだけを消す。別のセッションのキャッシュは残す
@@ -220,32 +285,19 @@ export async function boot(deps: BootDeps): Promise<BootState> {
     return relation;
   }
 
-  // 端末のログインのキャッシュから、refresh token で token を取り直して始める
-  async function fromCache(): Promise<BootState> {
+  // 端末のログインのキャッシュから、refresh token で token を取り直して始める。つながらずに取り直せなければ、
+  // 端末の写しを読めるように token の無いまま始める。needToken のときは始めず、読み直しを待つ
+  async function fromCache(needToken = false): Promise<BootState> {
     if (deps.signoutFlag.present()) return toSignin();
     await deps.loginStore.purgeExpiredLogin(createClock().epochMs());
-    if ((await deps.loginStore.readSession()) === null) return toSignin();
-    const tag = await deps.loginStore.readFingerprintTag();
-    if (tag === null) return toSignin();
-    // この設定で読めないキャッシュは、取り直しに使えない
-    if (!(await auth.getUser())?.refresh_token) {
-      await deps.loginStore.deleteLoginRow(tag);
-      return toSignin();
+    const cached = await deps.loginStore.readSession();
+    if (cached === null) return toSignin();
+    const result = await refreshToken();
+    if (result === "gone" || deps.signoutFlag.present()) return toSignin();
+    if (result === "temporary" && !needToken && cached.fingerprint !== undefined) {
+      return readyWith({ kind: "error", reason: SELF_OFFLINE }, { userId: cached.userId, fingerprint: cached.fingerprint });
     }
-    try {
-      await auth.signinSilent();
-    } catch (error) {
-      if (error instanceof ErrorResponse && error.error === "invalid_grant") {
-        await deps.loginStore.deleteLoginRow(tag);
-        return toSignin();
-      }
-      log.warn("token を取り直せない", { error: errorName(error) });
-      return { kind: "restore_unavailable" };
-    }
-    // 取り直しの間にフラグが置かれたかキャッシュが替わったら、結果は捨てられる
-    if ((await deps.loginStore.writeRefreshed(tag)) !== "written") {
-      return deps.signoutFlag.present() ? toSignin() : { kind: "restore_unavailable" };
-    }
+    if (result !== "ok") return { kind: "restore_unavailable" };
     const user = await auth.getUser();
     return user ? ready(user.access_token) : toSignin();
   }
@@ -256,7 +308,7 @@ export async function boot(deps: BootDeps): Promise<BootState> {
     // 認可コードを先にキャッシュへ保存し、URL を置き換えた後や読み込みの途中の再読み込みでも交換を送れるようにする
     // （保存→履歴の置き換え→交換の順）
     keepLinkReturn(deps.sessionStorage, url.search);
-    const state = await fromCache();
+    const state = await fromCache(true);
     // token を取り直せない間は、読み直して続けられるように URL を保つ
     if (state.kind === "restore_unavailable") return state;
     // 認可コードを履歴と再読み込みに残さない

@@ -23,6 +23,8 @@ type LoginBody = {
   token_type: string;
   storeKey: string;
   refreshExpiresAt: number;
+  // セッションの指紋。token を取り直せないときの起動が、端末のデータの持ち主として使う。前の版の画面が置いた行は持たない
+  fingerprint?: string;
 };
 
 type Stored = { key: string; value: string };
@@ -42,7 +44,7 @@ export type LoginStore = StateStore & {
   writeRefreshed(fingerprintTag: string): Promise<"written" | "discarded">;
   deleteLoginRow(fingerprintTag: string): Promise<"deleted" | "kept">;
   purgeExpiredLogin(nowMs: number): Promise<boolean>;
-  readSession(): Promise<{ userId: string; refreshExpiresAt: number } | null>;
+  readSession(): Promise<{ userId: string; refreshExpiresAt: number; fingerprint?: string } | null>;
   // fingerprint のセッションと、キャッシュのセッションを比べる
   compareSession(fingerprint: string): Promise<"none" | "same" | "other">;
   forget(): void;
@@ -192,6 +194,7 @@ export function createLoginStore({ openDb, flagged, log }: LoginDeps): LoginStor
           scope: user.scope,
           token_type: user.token_type,
           storeKey: exchange.key,
+          fingerprint,
           // 確定が遅れても、Cognito の側の期限より後ろへ延びないようにする
           refreshExpiresAt: claims.auth_time * 1000 + REFRESH_TTL_MS,
         };
@@ -229,6 +232,7 @@ export function createLoginStore({ openDb, flagged, log }: LoginDeps): LoginStor
           refresh_token: user.refresh_token,
           scope: user.scope,
           token_type: user.token_type,
+          fingerprint,
         });
         const tx = db.transaction("login", "readwrite");
         const current = await tx.store.get("login");
@@ -270,7 +274,8 @@ export function createLoginStore({ openDb, flagged, log }: LoginDeps): LoginStor
       withDb(async (db) => {
         const found = await readRow(db);
         if (found === null || found.row.userTag !== found.keys.ownerTag) return null;
-        return { userId: found.body.userId, refreshExpiresAt: found.body.refreshExpiresAt };
+        const { userId, refreshExpiresAt, fingerprint } = found.body;
+        return { userId, refreshExpiresAt, ...(fingerprint === undefined ? {} : { fingerprint }) };
       }),
 
     compareSession: (fingerprint) =>

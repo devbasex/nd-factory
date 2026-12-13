@@ -104,7 +104,7 @@ describe("自分の設定（R14）のサインアウト", () => {
     self: { kind: "ok", user: { id: "sub-1", created_at: "2026-01-02T23:30:00.000Z" } },
     idps: ["google"],
     relogin: async () => {},
-    api: { baseUrl: "https://api.example.com", session: async () => null, opened: { userId: "u", fingerprint: "f" } },
+    api: { baseUrl: "https://api.example.com", session: async () => null, opened: { userId: "u", fingerprint: "f" }, refresh: async () => false },
     ...(signout === undefined ? {} : { signout }),
   });
   const buttonOf = (root: ParentNode, name: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === name);
@@ -157,7 +157,7 @@ describe("ほかのタブの知らせ", () => {
       self: { kind: "ok", user: { id: "sub-1", created_at: "2026-01-02T23:30:00.000Z" } },
       idps: ["google"],
       relogin: async () => {},
-      api: { baseUrl: "https://api.example.com", session: async () => null, opened: { userId: "u", fingerprint: "f" } },
+      api: { baseUrl: "https://api.example.com", session: async () => null, opened: { userId: "u", fingerprint: "f" }, refresh: async () => false },
     };
     const host = await load(ready, () => true, { signedOut: { watch: (on) => ((notify = on), () => {}) } });
     expect(host.querySelector('[data-state="signed_out_elsewhere"]')).toBeNull();

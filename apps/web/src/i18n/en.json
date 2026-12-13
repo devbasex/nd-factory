@@ -18,6 +18,8 @@
     "sprints": "Sprints",
     "settings": "Settings",
     "place": "Switch team or project",
+    "placeNow": "Switch place. Now: {{place}}",
+    "team": "Team {{name}} (owner)",
     "noPlaces": "Nothing to switch to",
     "waiting_one": "{{count}} item waiting",
     "waiting_other": "{{count}} items waiting"
@@ -194,6 +196,7 @@
       "organizer_limit": "The limit of running organizers is reached",
       "start_failed": "Could not start",
       "machine_offline": "The local machine is offline",
+      "already_withdrawn": "It had already been withdrawn",
       "already_delivered": "It was already delivered, so it cannot be withdrawn",
       "organizer_owner_only": "Only the person who started this organizer can do this",
       "project_transfer_in_progress": "The project is being transferred",

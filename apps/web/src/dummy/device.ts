@@ -2,8 +2,7 @@ import approvalsGet from "@nd-factory/contracts/generated/dummy/approvals.get.js
 import projectsList from "@nd-factory/contracts/generated/dummy/projects.list.json";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { type Clock, createClock } from "@nd-factory/core/clock";
-import { createLogger } from "@nd-factory/core/log";
-import { createReaders } from "../app/device.ts";
+import { createReaders, deviceBrowser } from "../app/device.ts";
 import { createDeviceView, type DeviceView, type DeviceViewDeps } from "../app/device-view.ts";
 import type { ApiSender } from "../offline/api-transport.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
@@ -152,28 +151,17 @@ export async function openDummyDevice(
     };
   };
 
-  const channel = new BroadcastChannel("nd-device");
   if (pending && (await db.count("outbox")) === 0) {
     await createOutbox({ db, clock }).enqueue(owner, { ...seedDraft(clock), pressedFloor: clock.epochMs() });
   }
   return createDeviceView({
     db,
     clock,
-    perfNow: () => performance.now(),
+    ...deviceBrowser(),
     owner,
     send,
     readers: dummyReaders(dummySend),
     connectivity,
-    document,
-    timers: { setInterval: (fn, ms) => window.setInterval(fn, ms), clearInterval: (id) => window.clearInterval(id) },
-    channel: {
-      post: () => channel.postMessage("changed"),
-      subscribe(listener) {
-        channel.addEventListener("message", listener);
-        return () => channel.removeEventListener("message", listener);
-      },
-    },
-    log: createLogger({ request_id: "-", fn: "web", endpoint: "web" }),
     onAuth: () => {},
     onStale: () => window.location.reload(),
   });

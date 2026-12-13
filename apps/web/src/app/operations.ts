@@ -170,7 +170,7 @@ export function createScreenIo(d: ScreenIoDeps): ScreenIo {
 export type FrameState = {
   counts: { waiting: number; stopped: number } | null;
   // 読み込み中と、teams.list と projects.list のどちらも読めないときは null
-  places: readonly { to: string; name: string }[] | null;
+  places: readonly { to: string; name: string; nested?: boolean }[] | null;
   sprintsPath: string | null;
   // projects.list の行の、プロジェクトの ID から今の割り当て先のチームの ID への対応。読み込み中と読めないときは null。
   // R4 はこれでチームを決めて usage.get・execution_settings.get をチームの ID で指す（席で判定する読み出し）

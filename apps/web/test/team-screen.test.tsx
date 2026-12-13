@@ -508,7 +508,7 @@ describe("アプリに組み込んだチーム（R9）", () => {
       self: { kind: "ok", user: { id: USER["user_id"] as string, created_at: USER["created_at"] as string, locale: "ja", time_zone: "UTC" } },
       idps: ["google"],
       relogin: async () => {},
-      api: { baseUrl: "https://api.example.com", session: async () => SESSION as never, opened: SESSION },
+      api: { baseUrl: "https://api.example.com", session: async () => SESSION as never, opened: SESSION, refresh: async () => false },
     };
     const host = document.createElement("div");
     document.body.append(host);
