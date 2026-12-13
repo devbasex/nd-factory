@@ -16,7 +16,7 @@ import type { TeamModuleDeps } from "./index.ts";
 type ListItem = { readonly team_id: Id<"team">; readonly limit?: number; readonly cursor?: string };
 type ChangeItem = { readonly team_id: Id<"team">; readonly user_id: Id<"usr">; readonly version: number; readonly role?: "owner" | "member" };
 
-async function displayNameOf(db: Db, userId: Id<"usr">): Promise<string> {
+export async function displayNameOf(db: Db, userId: Id<"usr">): Promise<string> {
   const raw = await db.get("users", { pk: `USER#${userId}`, sk: "USER" }, true);
   if (raw === null) return "";
   const read = readRow(userCodec, raw);

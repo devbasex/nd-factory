@@ -803,7 +803,8 @@ async function fetchAll<R extends RouteId>(
     rows = rows === null ? page.value : read.pages === "all" ? mergePage(rows, page.value, "append", undefined) : more.merge(rows, page.value);
     cursor = page.cursor;
     pages += 1;
-    if (cursor === null || (read.pages !== "all" && pages >= more.depth)) break;
+    // 絞り込みに当たる行がまだ無いページ（行が空で続きがある）は、行が現れるか終わるまで読み進める
+    if (cursor === null || (read.pages !== "all" && pages >= more.depth && rows.length > 0)) break;
   }
   const kind = rows.length === 0 ? "empty" : "rows";
   return { verdict: { kind, results: (verdict as { results: readonly unknown[] }).results }, value: rows, cursor };
