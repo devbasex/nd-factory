@@ -28,6 +28,15 @@ export const agentId = z.string().regex(AGENT_ID_PATTERN);
 export const FILE_ID_PATTERN = /^[0-9a-f]{16}-\d{1,9}$/;
 export const fileId = z.string().regex(FILE_ID_PATTERN);
 
+// 開いている問い（AskUserQuestion）の ID（問いの中身の要約値 32 字と、問いが開いた時刻のミリ秒を - でつないだ文字列。local-question.ts）。
+// 時刻は、同じ会話で同じ中身の問いがもう一度出たときに見分けるために付ける
+export const QUESTION_ID_PATTERN = /^[0-9a-f]{32}-\d{1,16}$/;
+export const questionId = z.string().regex(QUESTION_ID_PATTERN);
+// 1 つの会話で同時に開いている問いの数の上限
+export const OPEN_QUESTIONS_MAX = 16;
+// 問いごとの答えの文。問いの並びの順（AskUserQuestion の問いは 1 回に 4 つまで）。複数選択の答えは、画面がコンマでつなぐ
+export const questionAnswers = z.array(z.string().min(1).max(4_000)).min(1).max(4);
+
 // 1 つの要求で送るチャンクの数と、復号した本文の合計の上限
 export const BATCH_MAX_CHUNKS = 16;
 export const BATCH_BODY_LIMIT = 1_048_576;
@@ -150,6 +159,8 @@ export const localSessionRow = overwriteRow(1, {
   // 次に振る連番の下限（行を作った時刻のミリ秒の値から始める）
   next_seq: z.int().min(0),
   last_chunk_at: utcDateTime.optional(),
+  // 最後のハートビートで開いていた問い
+  open_questions: z.array(questionId).max(OPEN_QUESTIONS_MAX).optional(),
   expire_at: expireAt,
 });
 export type LocalSessionRow = z.infer<typeof localSessionRow>;
@@ -212,6 +223,23 @@ export const statusRow = overwriteRow(1, {
 export type StatusRow = z.infer<typeof statusRow>;
 export const statusKey = (row: StatusRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `STATUS#${row.container_id}#${row.session_id}` });
 
+// 手元の入力（MACHINE#<マシン> / INPUT#<入力の ID>）。画面から送った、問いへの答え。上書き。作ってから 24 時間で TTL。
+// 状態: 渡す前 pending → 渡し始めた claimed → 渡した delivered・渡せなかった failed。渡す前だけ取り下げ withdrawn にできる（I35）
+export const localInputState = z.enum(["pending", "claimed", "delivered", "failed", "withdrawn"]);
+export const localInputRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  input_id: idOf("inp"),
+  container_id: containerId,
+  session_id: wrapperId,
+  question_id: questionId,
+  answers: questionAnswers,
+  state: localInputState,
+  created_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type LocalInputRow = z.infer<typeof localInputRow>;
+export const localInputKey = (row: LocalInputRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `INPUT#${row.input_id}` });
+
 // 削除待ちのフラグの値（スパースインデックス purge-pending のパーティションキー。フラグを消すとインデックスから外れる）
 export const PURGE_PENDING = "1";
 
@@ -251,6 +279,7 @@ export const localSessionCodec = rowCodec({ latest: { version: 1, schema: localS
 export const chunkCodec = rowCodec({ latest: { version: 1, schema: chunkRow }, writeVersion: 1, keyOf: chunkKey });
 export const tailCodec = rowCodec({ latest: { version: 1, schema: tailRow }, writeVersion: 1, keyOf: tailKey });
 export const statusCodec = rowCodec({ latest: { version: 1, schema: statusRow }, writeVersion: 1, keyOf: statusKey });
+export const localInputCodec = rowCodec({ latest: { version: 1, schema: localInputRow }, writeVersion: 1, keyOf: localInputKey });
 export const purgeMarkCodec = rowCodec({ latest: { version: 1, schema: purgeMarkRow }, writeVersion: 1, keyOf: purgeMarkKey });
 export const userPurgeMarkCodec = rowCodec({ latest: { version: 1, schema: userPurgeMarkRow }, writeVersion: 1, keyOf: userPurgeMarkKey });
 export const readMarkCodec = rowCodec({ latest: { version: 1, schema: readMarkRow }, writeVersion: 1, keyOf: readMarkKey });

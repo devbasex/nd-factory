@@ -21,6 +21,8 @@ function view(over: Partial<SendView> = {}): SendView {
     roundRemaining: false,
     wakePending: false,
     unreportedSession: false,
+    inputsDue: false,
+    resultsDue: false,
     intervalMs: sec(60),
     lastRoundAtMs: T0,
     ...over,
@@ -28,6 +30,15 @@ function view(over: Partial<SendView> = {}): SendView {
 }
 
 describe("nextSend", () => {
+  it("画面からの入力は、会話のチャンクと量の上限の待ちより先に、結果から送る。70 秒を過ぎたハートビートと一時停止の間は先に送らない", () => {
+    const busy = { inputsDue: true, hasPending: true, lastRoundAtMs: T0 - sec(100), chunksBlockedUntilMs: T0 + sec(30) };
+    expect(nextSend(view({ ...busy, resultsDue: true }), T0 + sec(2)).kind).toBe("results");
+    expect(nextSend(view(busy), T0 + sec(2)).kind).toBe("inputs");
+    expect(nextSend(view(busy), T0 + sec(1)).kind).toBe("wait");
+    expect(nextSend(view(busy), T0 + sec(70)).kind).toBe("heartbeat");
+    expect(nextSend(view({ ...busy, paused: true }), T0 + sec(2)).kind).toBe("wait");
+  });
+
   it("前の要求から 2 秒たっていなければ、2 秒たつまで待つ", () => {
     expect(nextSend(view({ intervalMs: sec(2), lastRoundAtMs: T0 - sec(10) }), T0 + 1_999)).toEqual({ kind: "wait", atMs: T0 + 2_000 });
     expect(nextSend(view({ intervalMs: sec(2), lastRoundAtMs: T0 - sec(10) }), T0 + 2_000).kind).toBe("chunk");

@@ -66,6 +66,9 @@
   "machine_downloads.list": "machine_downloads.list.json",
   "local_sessions.list": "local_sessions.list.json",
   "local_messages.list": "local_messages.list.json",
+  "local_inputs.list": "local_inputs.list.json",
+  "local_inputs.create": "local_inputs.create.json",
+  "local_inputs.withdraw": "local_inputs.withdraw.json",
   "usage.get": "usage.get.json",
   "usage_records.list": "usage_records.list.json",
   "spend_caps.update": "spend_caps.update.json",
@@ -92,5 +95,7 @@
   "machine.heartbeats.create": null,
   "machine.lane_claims.create": null,
   "machine.local_messages.create": null,
+  "machine.local_inputs.list": null,
+  "machine.local_input_results.create": null,
   "machine.organizer_wipes.create": null
 }

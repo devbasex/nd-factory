@@ -1,4 +1,4 @@
-import { chunkRequest, heartbeatRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest } from "@nd-factory/contracts/machine-endpoint";
+import { chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type InputResult, type MachineInput } from "@nd-factory/contracts/machine-endpoint";
 import { reply, startServer, type FakeServer, type Recorded } from "../support.ts";
 
 // 偽のエンドポイント machine。ハートビートとチャンクの要求を形の検査にかけて記録し、チャンクはオフセットで照合して応答する。
@@ -28,6 +28,9 @@ export type MachineServer = {
   streams: Map<string, Buffer>;
   /** 手元の会話（`container/session/agent`）と会話ログの ID の組ごとの次のオフセット（本物のサーバーと同じく、ラッパーの ID ごとに分ける） */
   offsets: Map<string, number>;
+  /** 画面からの入力（本物のサーバーと同じく、確定したものは消える）と、受けた結果 */
+  inputs: MachineInput[];
+  inputResults: InputResult[];
   /** 要求の本文の検査で落ちたものの数 */
   invalid: number;
   close(): Promise<void>;
@@ -42,6 +45,8 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     paths: [],
     streams: new Map(),
     offsets: new Map(),
+    inputs: [],
+    inputResults: [],
     invalid: 0,
     close: async () => undefined,
   };
@@ -60,7 +65,21 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
         return reply(res, 400, { reason: "invalid" });
       }
       server.heartbeats.push(parsed.data);
-      return reply(res, 200, { request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }) }, { "DPoP-Nonce": `nonce-${index}` });
+      return reply(res, 200, { request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }), ...(server.inputs.length === 0 ? {} : { has_inputs: true }) }, { "DPoP-Nonce": `nonce-${index}` });
+    }
+    if (req.path.endsWith("/local_inputs/list")) {
+      if (!inputsRequest.safeParse(json).success) server.invalid += 1;
+      return reply(res, 200, { inputs: server.inputs, request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/local_input_results/create")) {
+      const results = inputResultsRequest.parse(json).results.map((result) => {
+        const input = server.inputs.find((i) => i.input_id === result.input_id);
+        server.inputResults.push(result);
+        if (input === undefined) return "closed";
+        server.inputs = result.state === "claimed" ? server.inputs.map((i) => (i === input ? { ...i, state: "claimed" } : i)) : server.inputs.filter((i) => i !== input);
+        return "recorded";
+      });
+      return reply(res, 200, { results, request_interval_seconds: opts.interval ?? 2 });
     }
     const index = chunkCount++;
     const forced = opts.respondWith?.("chunks", index);

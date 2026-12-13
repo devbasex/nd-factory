@@ -2,7 +2,7 @@ import { z } from "zod";
 
 // ID は <種類の頭>_<UUIDv7>（RFC 9562 の文字の形、小文字）。頭の集まりは docs/nd-factory/detail/contracts.md の「値の形」
 
-export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "qst", "ntc", "dst", "dlg", "mch", "key", "aud", "org", "msg"] as const;
+export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "qst", "ntc", "dst", "dlg", "mch", "key", "aud", "org", "msg", "inp"] as const;
 
 export type IdKind = (typeof ID_KINDS)[number];
 

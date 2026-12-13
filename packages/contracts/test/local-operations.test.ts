@@ -166,8 +166,8 @@ describe("手元のマシンの操作の表の行", () => {
     expect(items.some((row) => (row["place"] as { kind: string }).kind === "container")).toBe(true);
   });
 
-  it("範囲が空の委任が呼べる操作は 3 つで、どれも表にある読む操作", () => {
-    expect([...LOCAL_READ_OPERATIONS]).toEqual(["machines.list", "local_sessions.list", "local_messages.list"]);
+  it("範囲が空の委任が呼べる操作は 4 つで、どれも表にある読む操作", () => {
+    expect([...LOCAL_READ_OPERATIONS]).toEqual(["machines.list", "local_sessions.list", "local_messages.list", "local_inputs.list"]);
     for (const name of LOCAL_READ_OPERATIONS) expect(OPERATIONS.find((o) => o.name === name)?.access).toBe("read");
   });
 });
@@ -313,9 +313,10 @@ describe("chunkResponse・heartbeat・socket・collect", () => {
     expect(ok(heartbeatRequest, heartbeat({ statuses }))).toBe(false);
   });
 
-  it("socketMessage は wake だけ", () => {
+  it("socketMessage は wake と input だけ", () => {
     expect(ok(socketMessage, { type: "wake" })).toBe(true);
-    expect(ok(socketMessage, { type: "input" })).toBe(false);
+    expect(ok(socketMessage, { type: "input" })).toBe(true);
+    expect(ok(socketMessage, { type: "other" })).toBe(false);
   });
 
   it("collectRequest と collectResponse の見本が通る", () => {

@@ -61,6 +61,7 @@ const sessionRow = (over: Row = {}): Row => ({
   last_chunk_at: "2026-01-02T23:00:00.000Z",
   status: null,
   status_received_at: null,
+  open_questions: [],
   ...over,
 });
 

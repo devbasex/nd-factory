@@ -1,8 +1,10 @@
 import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { hookCommand } from "../src/hook.ts";
 import { main } from "../src/main.ts";
+import { listQuestions, putAnswer } from "../src/questions.ts";
 import { listSessions } from "../src/sessions.ts";
 import { writeState } from "../src/state.ts";
 import { fakeIo, type FakeIo } from "./support.ts";
@@ -90,6 +92,91 @@ describe("hook", () => {
   });
 });
 
+describe("hook: Claude Code の問い", () => {
+  const QUESTION = {
+    questions: [
+      { question: "進めますか", header: "確認", multiSelect: false, options: [{ label: "はい", description: "進める" }, { label: "いいえ", description: "止める" }] },
+      { question: "対象は", header: "対象", multiSelect: true, options: [{ label: "A" }, { label: "B" }] },
+    ],
+  };
+  const ANSWER = { input_id: "inp_0190a0b0-0000-7000-8000-0000000000a1", answers: ["はい", "A, B"] };
+  const answersOf = (answers: readonly string[]): Record<string, string | undefined> => ({ 進めますか: answers[0], 対象は: answers[1] });
+  const relay = (): string => join(state, "relay");
+  const ask = (over: Record<string, unknown> = {}): string => JSON.stringify({ session_id: SESSION, hook_event_name: "PermissionRequest", tool_name: "AskUserQuestion", tool_input: QUESTION, ...over });
+  const answered = (answers: readonly string[]): string => ask({ hook_event_name: "PostToolUse", tool_response: { ...QUESTION, answers: answersOf(answers) } });
+  const opened = async (): Promise<string> => await vi.waitFor(async () => {
+    const [question] = await listQuestions(relay());
+    if (question?.open !== true) throw new Error("問いが開かない");
+    return question.question_id;
+  });
+
+  it("問いが開いている間は印を置いて待ち、画面の答えを置くと、問いの文ごとの答えを標準出力に返して終わる。答えが通ると結果が残り、片付けると何も残らない", async () => {
+    const waiting = run("hook", { stdin: ask() });
+    const questionId = await opened();
+    await putAnswer(relay(), SESSION, questionId, ANSWER);
+    const result = await waiting;
+    expect([result.code, result.err]).toEqual([0, []]);
+    expect(JSON.parse(result.out.join(""))).toEqual({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow", updatedInput: { ...QUESTION, answers: answersOf(ANSWER.answers) } } } });
+    const closing = await run("hook", { stdin: answered(ANSWER.answers) });
+    expect([closing.code, closing.out, closing.err]).toEqual([0, [], []]);
+    expect(await listQuestions(relay())).toEqual([{ session_id: SESSION, question_id: questionId, open: false, answer: null, result: { input_id: ANSWER.input_id, delivered: true } }]);
+    await putAnswer(relay(), SESSION, questionId, null);
+    expect(await readdir(join(relay(), "questions"))).toEqual([]);
+  });
+
+  it("端末で先に答えると、待っている hook が何も出さずに終わり、その後の画面の答えは置けない", async () => {
+    const waiting = run("hook", { stdin: ask() });
+    const questionId = await opened();
+    await run("hook", { stdin: answered(["いいえ", "A"]) });
+    const result = await waiting;
+    expect([result.code, result.out, result.err]).toEqual([0, [], []]);
+    await putAnswer(relay(), SESSION, questionId, ANSWER);
+    expect(await listQuestions(relay())).toEqual([]);
+  });
+
+  it("画面の答えと同時に端末で違う答えが通ったときは、通らなかった結果が残る", async () => {
+    const waiting = run("hook", { stdin: ask() });
+    await putAnswer(relay(), SESSION, await opened(), ANSWER);
+    await waiting;
+    await run("hook", { stdin: answered(["いいえ", "A"]) });
+    expect(await listQuestions(relay())).toMatchObject([{ open: false, result: { input_id: ANSWER.input_id, delivered: false } }]);
+  });
+
+  it("答えの数が問いの数と違えば、通らなかった結果を残して待ち続ける", async () => {
+    const waiting = run("hook", { stdin: ask() });
+    await putAnswer(relay(), SESSION, await opened(), { ...ANSWER, answers: ["はい"] });
+    await vi.waitFor(async () => expect(await listQuestions(relay())).toMatchObject([{ open: true, answer: null, result: { delivered: false } }]));
+    await run("hook", { stdin: answered(["はい", "A"]) });
+    expect((await waiting).out).toEqual([]);
+  });
+
+  it("止められると（端末で問いを閉じた・会話を終えた）問いを閉じて 0 で終わる", async () => {
+    const abort = new AbortController();
+    const fake = fakeIo({ home, env: {}, stdin: ask() });
+    fake.io.scriptPath = join(state, "nd-runtime.mjs");
+    const waiting = hookCommand(fake.io, relayRoot, abort.signal);
+    await opened();
+    abort.abort();
+    expect(await waiting).toBe(0);
+    expect([fake.out, fake.err, await listQuestions(relay())]).toEqual([[], [], []]);
+  });
+
+  it("SessionEnd は、その会話の開いている問いを閉じる", async () => {
+    const waiting = run("hook", { stdin: ask() });
+    await opened();
+    await run("hook", { stdin: input({ hook_event_name: "SessionEnd" }) });
+    expect((await waiting).out).toEqual([]);
+    expect(await listQuestions(relay())).toEqual([]);
+  });
+
+  it("送らない会話・ほかのツール・問いの無い入力では、印を置かずに終わる", async () => {
+    await run("hook", { stdin: ask(), env: { ND_RUNTIME_NO_RELAY: "1" } });
+    await run("hook", { stdin: ask({ tool_name: "Bash" }) });
+    await run("hook", { stdin: ask({ tool_input: { questions: [] } }) });
+    expect(await listQuestions(relay())).toEqual([]);
+  });
+});
+
 describe("hook-install・hook-uninstall", () => {
   let script: string;
   beforeEach(async () => {
@@ -109,10 +196,11 @@ describe("hook-install・hook-uninstall", () => {
       expect((await run("hook-install", { script })).code).toBe(0);
       expect(await read()).toBe(once);
       const own = { hooks: [{ type: "command", command: `/usr/bin/node ${join(state, "nd-runtime.mjs")} hook`, timeout: 10 }] };
+      const question = { matcher: "AskUserQuestion", ...own };
       const original = JSON.parse(before) as { hooks?: typeof value.hooks };
       expect(JSON.parse(once)).toEqual({
         ...original,
-        hooks: { ...original.hooks, SessionStart: [...(original.hooks?.SessionStart ?? []), own], SessionEnd: [own] },
+        hooks: { ...original.hooks, SessionStart: [...(original.hooks?.SessionStart ?? []), own], SessionEnd: [own], PermissionRequest: [{ ...question, hooks: [{ ...own.hooks[0], timeout: 86_400 }] }], PostToolUse: [question] },
       });
       expect((await run("hook-uninstall", { script })).code).toBe(0);
       expect(await read()).toBe(before);

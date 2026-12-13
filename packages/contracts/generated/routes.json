@@ -403,6 +403,24 @@
   },
   {
     "method": "POST",
+    "path": "/v1/local_inputs/list",
+    "operation": "local_inputs.list",
+    "endpoint": "user"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/local_inputs/create",
+    "operation": "local_inputs.create",
+    "endpoint": "user"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/local_inputs/withdraw",
+    "operation": "local_inputs.withdraw",
+    "endpoint": "user"
+  },
+  {
+    "method": "POST",
     "path": "/v1/usage/get",
     "operation": "usage.get",
     "endpoint": "user"
@@ -555,6 +573,18 @@
     "method": "POST",
     "path": "/v1/machine/local_messages/create",
     "operation": "machine.local_messages.create",
+    "endpoint": "machine"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/machine/local_inputs/list",
+    "operation": "machine.local_inputs.list",
+    "endpoint": "machine"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/machine/local_input_results/create",
+    "operation": "machine.local_input_results.create",
     "endpoint": "machine"
   },
   {

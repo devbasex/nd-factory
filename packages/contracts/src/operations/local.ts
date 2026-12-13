@@ -1,19 +1,21 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
-import { okList } from "../operation.ts";
-import { agentId, containerId, fileId, gapReason, localRole, wrapperId } from "../rows/local.ts";
+import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
+import { agentId, containerId, fileId, gapReason, localInputState, localRole, OPEN_QUESTIONS_MAX, questionAnswers, questionId, wrapperId } from "../rows/local.ts";
 import { localSessionStatusView } from "../local-session-status.ts";
-import { sha256Hex } from "../rows/common.ts";
+import { sha256Hex, uuid as uuidValue } from "../rows/common.ts";
 import { at } from "./fields.ts";
-import { ownedBy } from "./marks.ts";
-import { list, uuid } from "./samples.ts";
+import { IDEMPOTENT, ownedBy } from "./marks.ts";
+import { list, one, uuid } from "./samples.ts";
 
 // F18・F27: 手元のマシンの配布物と、手元の会話の読み出し（#399）。
 // 手元の会話を読めるのは持ち主の利用者と、範囲に自分の手元のマシンを選んだ委任だけ（remote.md の決定 218・I30）
 const { read } = ownedBy("#399");
+// F28: 手元の会話の問いへの答え（#400）。作る・取り下げるのは持ち主本人のログインだけ（I31）
+const { read: readInput, human } = ownedBy("#400");
 
 // 範囲が空の委任が呼べる操作（core の認可と、モジュールが同じ並びを読む）
-export const LOCAL_READ_OPERATIONS = ["machines.list", "local_sessions.list", "local_messages.list"] as const;
+export const LOCAL_READ_OPERATIONS = ["machines.list", "local_sessions.list", "local_messages.list", "local_inputs.list"] as const;
 
 // local_messages.list の 1 ページの上限（チャンクの数）
 export const LOCAL_MESSAGES_PAGE_MAX = 50;
@@ -46,6 +48,8 @@ const localSessionRow = z.strictObject({
   // 最後に受けた LocalSessionStatus（無ければ null。サブエージェントの会話は常に null）
   status: localSessionStatusView.nullable(),
   status_received_at: at.nullable(),
+  // 今開いていて、画面から答えられる問いの ID（サブエージェントの会話は常に空）
+  open_questions: z.array(questionId).max(OPEN_QUESTIONS_MAX),
 });
 type LocalSessionRow = z.infer<typeof localSessionRow>;
 
@@ -64,11 +68,14 @@ const session = (over: Partial<LocalSessionRow>): LocalSessionRow => ({
   last_chunk_at: "2026-01-02T23:59:00.000Z",
   status: { schema: 1, updated_at: "2026-01-02T23:58:30.000Z", model: { id: "claude-sonnet-5-5", display_name: "Sonnet 5.5" }, context: { used_percentage: 42.5 } },
   status_received_at: "2026-01-02T23:58:40.000Z",
+  open_questions: [],
   ...over,
 });
 
+const QUESTION = `${"0123456789abcdef".repeat(2)}-1767398280000`;
+
 const SESSIONS: LocalSessionRow[] = [
-  session({}),
+  session({ open_questions: [QUESTION] }),
   session({ container_id: "dev-1-a1b2c3", place: { kind: "container", name: "dev-1" }, place_state: "running", session_id: "lane-7", role: "conductor", name: "acme-lane-7", status: null, status_received_at: null }),
   session({ agent_id: "a1b2c3d4e5f6a7b8c", parent_file_id: "0123456789abcdef-0", tool_use_id: "toolu_01", name: "acme-sub", status: null, status_received_at: null }),
 ];
@@ -107,6 +114,25 @@ const SESSIONS_FILTER = {
   limit: z.int().min(1).max(100).optional(),
   cursor: z.string().min(1).optional(),
 };
+
+// 会話を指す 3 つの項目
+const SESSION_IDS = { machine_id: idOf("mch"), container_id: containerId, session_id: wrapperId };
+
+// 手元の入力の 1 件。state は、渡す前・渡し始めた・渡した・渡せなかった（問いが閉じていた）・取り下げた
+const localInput = z.strictObject({ input_id: idOf("inp"), question_id: questionId, answers: questionAnswers, state: localInputState, created_at: at });
+type LocalInput = z.infer<typeof localInput>;
+
+const input = (n: number, over: Partial<LocalInput>): LocalInput => ({
+  input_id: `inp_${uuid(0xe300 + n)}`,
+  question_id: QUESTION,
+  answers: ["進める"],
+  state: "pending",
+  created_at: "2026-01-02T23:59:00.000Z",
+  ...over,
+});
+
+const ANSWER_FIELDS = z.strictObject({ question_id: questionId, answers: questionAnswers });
+const NO_FIELDS = z.strictObject({});
 
 // 配布物の 1 件（nd ランタイムの配布物と、その SHA-256 と、API の端点）
 const downloadRow = z.strictObject({
@@ -149,5 +175,34 @@ export const LOCAL_OPERATIONS = [
     }),
     result: okList(localMessageRow),
     examples: { normal: [list(MESSAGES)], edge: [list([])] },
+  }),
+  // 会話 1 つに送った入力を、作った順に返す。作ってから 24 時間で消える
+  readInput("local_inputs.list", ["F28"], {
+    item: z.strictObject(SESSION_IDS),
+    result: okList(localInput),
+    rowId: "input_id",
+    examples: { normal: [list([input(1, { state: "failed" }), input(2, {})])], edge: [list([])] },
+  }),
+  human("local_inputs.create", ["F28"], "local_inputs.list", IDEMPOTENT, {
+    fields: ANSWER_FIELDS,
+    item: itemWith(ANSWER_FIELDS, { ...SESSION_IDS, idempotency_key: uuidValue }),
+    sameTarget: "item",
+    result: okItem(z.strictObject({ input_id: idOf("inp") })),
+    reasons: [
+      { code: "local_readonly", status: 403, when: "always", keepsAccess: true },
+      { code: "question_closed", status: 409, when: "always" },
+    ],
+    examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => one({ input_id: input(0x10 + k, {}).input_id })), edge: [] },
+  }),
+  human("local_inputs.withdraw", ["F28"], "local_inputs.list", {}, {
+    fields: NO_FIELDS,
+    item: itemWith(NO_FIELDS, { machine_id: idOf("mch"), input_id: idOf("inp") }),
+    sameTarget: ["input_id"],
+    result: okItem(z.strictObject({ input_id: idOf("inp") })),
+    reasons: [
+      { code: "already_delivered", status: 409, when: "always" },
+      { code: "input_closed", status: 409, when: "always" },
+    ],
+    examples: { normal: [one({ input_id: input(2, {}).input_id })], edge: [] },
   }),
 ] as const;

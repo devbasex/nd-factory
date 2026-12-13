@@ -17,12 +17,15 @@ import { TimeText } from "../../ui/time-text.tsx";
 import { TopBar } from "../../ui/top-bar.tsx";
 import { ConversationFlow } from "../conversation.tsx";
 import { startForegroundPolling, useForegroundPolling } from "../shared/foreground-polling.ts";
+import { useSettingsAction } from "../shared/settings-action.ts";
+import { ActionNotes, BlindDialog } from "../shared/settings-parts.tsx";
 import { toChunk } from "./chunks.ts";
 import { machineNotices } from "./machine-notices.ts";
 import { MachineNotices } from "./machine-status.tsx";
 import { createSessionCache, type SessionRows } from "./session-cache.ts";
 import { statusCells } from "./session-status.ts";
 import { SessionStatusBar, useStatusNow } from "./session-status-view.tsx";
+import { type LocalInput, type QuestionAnswers, QuestionAnswersContext } from "./question-answer.tsx";
 import { type SubagentSource } from "./tool-view.tsx";
 import { UnitView } from "./unit-view.tsx";
 
@@ -77,7 +80,7 @@ function followKeyOf(units: readonly DisplayUnit[]): string | null {
   return `${units.length}:${last.key}:${size}`;
 }
 
-/** 流れの下端の固定の領域。問いの帯（#400）と入力欄（#401）の置き場所。#399 は両方 null を渡す */
+/** 流れの下端の固定の領域。問いへの答えを送った結果（#400）と入力欄（#401）の置き場所 */
 function LocalSessionSlots({ role, questionBar, composer }: { role: "organizer" | "conductor"; questionBar: ReactNode; composer: ReactNode }) {
   const { t } = useI18n();
   return (
@@ -127,6 +130,9 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
   const [agents, setAgents] = useState<readonly SessionRow[]>([]);
   const [siblings, setSiblings] = useState<readonly SessionRow[]>([]);
   const [status, setStatus] = useState<ReadStatus>("loading");
+  const [inputs, setInputs] = useState<readonly LocalInput[]>([]);
+  // 渡している途中の答えがあるか（問いが閉じた後も、結果が出るまで読み直す）
+  const delivering = useRef(false);
   const [olderMore, setOlderMore] = useState(false);
   const [olderFailed, setOlderFailed] = useState(false);
   // 端末のキャッシュを調べ終えたか（それまでは「つながると読めます」を出さない）と、キャッシュを受け取った時刻
@@ -252,6 +258,14 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
     }
   }, [cache, markGone, messages]);
 
+  // 画面から送った答えを読む。サーバーは、渡す前の答えがあれば、この読み出しで手元のマシンへ知らせる
+  const readInputs = useCallback(async () => {
+    const page = pageOf<LocalInput>(await client.call("local_inputs.list", [{ machine_id: machineId as never, container_id: containerId, session_id: sessionId }]));
+    if (page.kind !== "ok") return;
+    delivering.current = page.items.some((input) => input.state === "pending" || input.state === "claimed");
+    setInputs(page.items);
+  }, [client, machineId, containerId, sessionId]);
+
   const read = useCallback(async () => {
     const pos = position.current;
     if (pos.gone) return;
@@ -265,6 +279,7 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
       return;
     }
     setSession(body);
+    if (delivering.current || (body.open_questions ?? []).length > 0) await readInputs();
     // マシンの状態（つながっていない）は添え書きのために読む。読めなくても会話は読む
     const machines = pageOf<MachineRow>(await client.call("machines.list", [{}]));
     const found = machines.kind === "ok" ? (machines.items.find((m) => m.machine_id === body.machine_id) ?? null) : null;
@@ -288,7 +303,7 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
     if (pos.gone) return;
     setStatus("ready");
     cache.commit({ machine: found, session: body, agents: children, siblings: siblingRows.current } satisfies SessionRows);
-  }, [cache, client, machineId, containerId, sessionId, serial, restore, markGone, syncEpoch, loadLatest, readNewer]);
+  }, [cache, client, machineId, containerId, sessionId, serial, restore, markGone, syncEpoch, loadLatest, readNewer, readInputs]);
 
   const polling = useForegroundPolling(read, POLL_MS);
 
@@ -346,7 +361,7 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
     await serial(loadLatest);
   }, [serial, loadLatest]);
 
-  return { transcript, machine, session, agents, siblings, status, olderMore, olderFailed, cacheChecked, readAt: polling.lastReadAt ?? cachedAt, polling, loadOlder, loadNewer, backToLatest, retry: read };
+  return { transcript, machine, session, inputs, readInputs, agents, siblings, status, olderMore, olderFailed, cacheChecked, readAt: polling.lastReadAt ?? cachedAt, polling, loadOlder, loadNewer, backToLatest, retry: read };
 }
 
 type OpenThread = { agentId: string; evict: () => void };
@@ -461,6 +476,23 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
     };
   }, [client, machineId, containerId, sessionId]);
 
+  // 問いへの答え。どのカードからの操作も、画面に 1 つの書き込みの入口を通す
+  const action = useSettingsAction(client, io, { returnTo: location.pathname, failed: "local.answer.actionFailed", reload: () => void s.readInputs().catch(() => {}) });
+  const online = io.online();
+  const answers = useMemo<QuestionAnswers | null>(() => {
+    if (session?.role !== "organizer") return null;
+    const ids = { machine_id: machineId, container_id: containerId, session_id: sessionId };
+    return {
+      // 端末のキャッシュの古い行には項目が無い
+      openQuestions: session.open_questions ?? [],
+      inputs: s.inputs,
+      online,
+      busy: action.busy,
+      send: (questionId, values) => action.run("local_inputs.create", { question_id: questionId, answers: values }, { ids }, "local.answer.sent"),
+      withdraw: (inputId) => action.run("local_inputs.withdraw", {}, { ids: { machine_id: machineId, input_id: inputId } }, "local.answer.withdrawn"),
+    };
+  }, [session, s.inputs, online, action, machineId, containerId, sessionId]);
+
   const head = <TopBar title={t("routes.localSession.title")} description={session?.name} />;
   if (s.status === "notFound") {
     return (
@@ -546,15 +578,17 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
         <section className="nd-chat" aria-label={t("local.session.flow")}>
           {transcript.failed ? <Loading /> : null}
           {units.length === 0 && !transcript.failed ? <p className="nd-note">{t("local.session.empty")}</p> : null}
-          <ConversationFlow
-            label={t("local.session.flow")}
-            olderLabel={t("local.session.older")}
-            dataState="messages"
-            followKey={followKeyOf(units)}
-            onLoadOlder={transcript.hasOlder || s.olderMore ? () => void s.loadOlder() : null}
-            unseenLabel={(count) => t("local.session.unseen", { count })}
-            items={items}
-          />
+          <QuestionAnswersContext value={answers}>
+            <ConversationFlow
+              label={t("local.session.flow")}
+              olderLabel={t("local.session.older")}
+              dataState="messages"
+              followKey={followKeyOf(units)}
+              onLoadOlder={transcript.hasOlder || s.olderMore ? () => void s.loadOlder() : null}
+              unseenLabel={(count) => t("local.session.unseen", { count })}
+              items={items}
+            />
+          </QuestionAnswersContext>
           {s.olderFailed ? <p className="nd-note" role="status">{t("local.session.olderFailed")}</p> : null}
           {behind ? (
             <p className="nd-chat-newer">
@@ -562,7 +596,8 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
               <Button onClick={() => void s.backToLatest()}>{t("local.session.latest")}</Button>
             </p>
           ) : null}
-          <LocalSessionSlots role={session.role} questionBar={null} composer={null} />
+          <LocalSessionSlots role={session.role} questionBar={<ActionNotes action={action} online={online} />} composer={null} />
+          <BlindDialog action={action} />
         </section>
       </div>
     </div>

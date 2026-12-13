@@ -5,6 +5,7 @@ import { join, sep } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { collectRequest, collectResponse, type CollectRequest, type CollectResponse } from "@nd-factory/contracts/machine-endpoint";
 import { BATCH_BODY_LIMIT, placeContainerId } from "@nd-factory/contracts/rows/local";
+import { listQuestions, putAnswer, type QuestionAnswer } from "./questions.ts";
 import { listChangedLogs, type LogProbe } from "./pause-ranges.ts";
 import { checkTranscriptPath, isSkipped, listSessions, readStatusFile, type SessionNotice } from "./sessions.ts";
 import { isErrno } from "./state.ts";
@@ -14,7 +15,7 @@ import { readChunk, sha256Hex, tailDigest } from "./tail.ts";
 // ホストの `run` は、名前つきボリューム nd-relay をマウントした収集コンテナへ、送る回ごとに `docker exec` を 1 回だけ打つ（collectOnce）。
 // 収集コンテナの中では、同じ配布物が `collect` として動き、/nd-relay の下のコンテナごとのセッションファイルと会話ログの増えた分を返す
 // （collectCommand）。`docker` のコマンドは引数の実行器（DockerRunner）で呼び、テストは偽の実行器に差し替える。
-// 会話ログと共有ディレクトリには書かない（sweep の後片付けだけが、消したコンテナのディレクトリを消す）
+// 会話ログには書かない。共有ディレクトリに書くのは、問いへの答え（answer）と、消したコンテナのディレクトリの後片付け（sweep）だけ
 
 /** 収集コンテナの既定の名前（環境変数 `ND_RUNTIME_COLLECTOR` で変える） */
 const COLLECTOR_DEFAULT_NAME = "nd-relay-collector";
@@ -232,6 +233,17 @@ export async function sweepOnce(ctx: CollectorContext, nowMs: number, lastSweptA
   }
 }
 
+/** 開発コンテナの問いへ答えを置く（null なら確定した答えを片付ける）。収集コンテナを使えなければ false */
+export async function answerOnce(ctx: CollectorContext, question: { container_id: string; session_id: string; question_id: string }, answer: QuestionAnswer | null): Promise<boolean> {
+  try {
+    const { container_id, session_id, question_id } = question;
+    await execCollector(ctx, { op: "answer", container_id, session_id, question_id, answer });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // ---- 収集コンテナの中 ----
 
 /**
@@ -323,7 +335,7 @@ function sessionFileOf(notice: SessionNotice): Record<string, unknown> {
 
 const STATUS_SKIP = { status_too_large: "too_large", status_invalid: "invalid_json", symlink: "unreadable" } as const;
 
-type CollectBody = Omit<CollectResult, "op">;
+type CollectBody = Omit<CollectResult, "op"> & { questions: NonNullable<CollectResult["questions"]> };
 
 /** 1 つのコンテナのディレクトリを読み、セッションファイルと status を足す。読めなければ投げる（呼ぶ側がそのコンテナだけを読めない側に回す） */
 async function collectContainer(root: string, id: string, out: CollectBody): Promise<void> {
@@ -407,7 +419,7 @@ async function readCursor(cursor: Cursor, roots: readonly string[]): Promise<Col
 
 /**
  * 収集コンテナの中でだけ動く。標準入力の `collectRequest` を読み、`op: "collect"` なら `root`（/nd-relay）の下のコンテナごとの
- * セッションファイル・status と `cursors` の会話ログの増えた分を、`op: "sweep"` なら消したコンテナの ID を、標準出力へ書く。
+ * セッションファイル・status・問いの状態と `cursors` の会話ログの増えた分を、`op: "answer"` なら問いへ答えを置き、`op: "sweep"` なら消したコンテナの ID を、標準出力へ書く。
  * 1 つのコンテナのディレクトリを読めなくても、そのコンテナのセッションに `unreadable` を付けて、ほかのコンテナは続ける。
  * 終了コード: 0 正常・2 入力の形の誤り
  */
@@ -426,8 +438,12 @@ export async function collectCommand(root: string, stdin: Readable, stdout: Writ
   let response: CollectResponse;
   if (request.op === "sweep") {
     response = { op: "sweep", removed: [...(await sweepContainers(root, new Set(request.docker_ids), request.now))] };
+  } else if (request.op === "answer") {
+    // リンクのディレクトリへは書かない
+    if ((await containerDirs(root)).includes(request.container_id)) await putAnswer(join(root, request.container_id), request.session_id, request.question_id, request.answer);
+    response = { op: "answer" };
   } else {
-    const body: CollectBody = { containers: [], sessions: [], statuses: [], reads: [] };
+    const body: CollectBody = { containers: [], sessions: [], statuses: [], reads: [], questions: [] };
     for (const id of await containerDirs(root)) {
       const meta = await readContainerJson(join(root, id));
       const info = await lstat(join(root, id)).catch(() => null);
@@ -440,6 +456,7 @@ export async function collectCommand(root: string, stdin: Readable, stdout: Writ
       });
       try {
         await collectContainer(root, id, body);
+        body.questions.push(...(await listQuestions(join(root, id))).map((question) => ({ container_id: id, ...question })));
       } catch {
         body.sessions.push({ container_id: id, skipped: "unreadable" });
       }

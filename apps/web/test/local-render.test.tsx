@@ -512,9 +512,9 @@ describe("問いのカード", () => {
     expect(host.textContent).not.toContain("答えを待っています");
   });
 
-  it("入力の形が違っても落ちず、答えの場所に #400 の要素を置ける", () => {
+  it("入力の形が違っても落ちない", () => {
     const block = { type: "tool_use", id: "t", name: "AskUserQuestion", input: "壊れた", result: null, resultAgentId: null } as const;
-    const { host } = render(<QuestionCard block={block} answer={<span data-testid="answer">ここ</span>} />);
-    expect(host.querySelector('[data-testid="answer"]')).not.toBeNull();
+    const { host } = render(<QuestionCard block={block} />);
+    expect(host.textContent).toContain("答えを待っています");
   });
 });

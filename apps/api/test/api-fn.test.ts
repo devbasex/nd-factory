@@ -199,8 +199,8 @@ const ROUTES = routesData as readonly { path: string; operation: string }[];
 // #4 が処理を持つ 18 の操作（利用者とログインの 7 つと、チーム・席・招待の 11）
 const SIGNIN_TEAM_OPERATIONS = OPERATIONS.filter((op) => op.owner === "#4").map((op) => op.name);
 
-// #399 が処理を持つ、人が呼ぶ 6 つの操作（手元のマシンの 4 つと、手元の会話の読み出しの 2 つ）
-const LOCAL_USER_OPERATIONS = ["local_messages.list", "local_sessions.list", "machine_downloads.list", "machines.create", "machines.delete", "machines.list"];
+// #399・#400 が処理を持つ、人が呼ぶ 9 つの操作（手元のマシンの 4 つと、手元の会話の読み出しの 2 つと、手元の入力の 3 つ）
+const LOCAL_USER_OPERATIONS = ["local_inputs.create", "local_inputs.list", "local_inputs.withdraw", "local_messages.list", "local_sessions.list", "machine_downloads.list", "machines.create", "machines.delete", "machines.list"];
 const HANDLED_OPERATIONS = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS];
 
 describe("defaultApiDeps", () => {
@@ -222,7 +222,7 @@ describe("defaultApiDeps", () => {
     expect(SIGNIN_TEAM_OPERATIONS).toHaveLength(18);
   });
 
-  it("ハンドラーの表の鍵が、操作の表の 18 の操作と、手元のマシンと手元の会話の 6 つの操作に一致する（条件 37・#399）", () => {
+  it("ハンドラーの表の鍵が、操作の表の 18 の操作と、手元のマシンと手元の会話の 9 つの操作に一致する（条件 37・#399・#400）", () => {
     const deps = defaultApiDeps(env, new FakeStore().asClient());
     expect(Object.keys(deps.handlers).sort()).toEqual([...HANDLED_OPERATIONS].sort());
     expect(deps.operations).toBe(OPERATIONS);

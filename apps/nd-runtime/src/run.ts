@@ -4,11 +4,19 @@ import {
   chunkRequest,
   chunkResponse,
   heartbeatRequest,
+  heartbeatResponse,
+  INPUT_BATCH_MAX,
+  inputResultsResponse,
+  inputsResponse,
   STATUS_BATCH_MAX,
   type HeartbeatPlace,
   type HeartbeatRequest,
+  type HeartbeatSession,
+  type InputResult,
+  type MachineInput,
+  type QuestionState,
 } from "@nd-factory/contracts/machine-endpoint";
-import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, HOST_CONTAINER_ID, PLACES_MAX } from "@nd-factory/contracts/rows/local";
+import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, HOST_CONTAINER_ID, OPEN_QUESTIONS_MAX, PLACES_MAX } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import type { DpopSigner } from "@nd-factory/core/dpop";
 import {
@@ -22,6 +30,7 @@ import {
   type SendResult,
 } from "./client.ts";
 import {
+  answerOnce,
   collectOnce,
   createCollectorContext,
   createDockerRunner,
@@ -66,6 +75,7 @@ import {
   type LogProbe,
   type RangeKey,
 } from "./pause-ranges.ts";
+import { listQuestions, planInputs, putAnswer, questionsDir } from "./questions.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendView } from "./schedule.ts";
 import { hostProjectsRoots } from "./sessions.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
@@ -88,7 +98,8 @@ import { watchFiles } from "./tail.ts";
 // `run`: 常駐して、ホストの共有ディレクトリのセッションファイルが指す会話ログを読み、変化があったときだけ、複数の会話のチャンクを
 // 1 本の要求にまとめて送る。何を送るかの選び方は schedule.ts、会話ごとの送信の記録は conversations.ts にある。
 // 開発コンテナの会話ログは、チャンクの回の頭に収集コンテナへの docker exec を 1 回打って読み（collect.ts）、ホストの分と同じ要求に載せる。
-// 書くのは状態ディレクトリだけで、共有ディレクトリと会話ログには書かない（収集コンテナの後片付けは、消したコンテナのディレクトリだけを消す）
+// Claude Code の問いが開いていることをハートビートで知らせ、画面の答えを受け取って hook へ渡し、通ったかを返す（questions.ts）。
+// 会話ログには書かない。共有ディレクトリに書くのは、その答えと、収集コンテナの後片付け（消したコンテナのディレクトリだけを消す）だけ
 
 export { nextSend, pickBatch } from "./schedule.ts";
 export type { SendView } from "./schedule.ts";
@@ -270,7 +281,15 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let pendingResumes: PauseRecord[] = [];
   /** 最後のハートビートに載せた置き場（状態の写しの「集めているコンテナ」） */
   let lastPlaces: HeartbeatPlace[] = [];
-  const reported = new Set<string>();
+  /** 2xx のハートビートで最後に知らせた手元の会話（開いている問いの ID を含む） */
+  const reported = new Map<string, HeartbeatSession>();
+  /** 共有ディレクトリの問いの状態。開発コンテナの分は、最後に収集コンテナで読めた値 */
+  let hostQuestions: QuestionState[] = [];
+  let containerQuestions: (QuestionState & { container_id: string })[] = [];
+  /** 受け取った画面からの入力と、手元に答えを置いた入力の ID */
+  let inputs: MachineInput[] = [];
+  const placedInputs = new Set<string>();
+  let inputsDue = false;
   const deferredKeys = new Set<string>();
   const stalledSize = new Map<string, number>();
 
@@ -314,14 +333,15 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let wsRetryAtMs: number | null = socketUrlKnown && !muted ? now() : null;
   let wsFailures = 0;
   let wsNeedsHttp = false;
-  const onWake = (): void => {
-    wakePending = true;
+  const onMessage = (type: "wake" | "input"): void => {
+    if (type === "input") inputsDue = true;
+    else wakePending = true;
     waker.wake();
   };
   const startConnect = (): void => {
     socket.handle?.close();
     wsRetryAtMs = Number.POSITIVE_INFINITY; // つなぐ間は、次を選ばない
-    socket.handle = connectWake(ctx, onWake, {
+    socket.handle = connectWake(ctx, onMessage, {
       ...(deps.pingMs === undefined ? {} : { pingMs: deps.pingMs }),
       onOpen: () => {
         wsFailures = 0;
@@ -353,7 +373,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let watched = "";
   const watcher: { stop: (() => void) | null } = { stop: null };
   const rewatch = (current: HostScan): void => {
-    const paths = [join(relayDir, "sessions"), join(dir, PAUSED_FILE), join(dir, PAUSE_LOG_FILE)];
+    const paths = [join(relayDir, "sessions"), questionsDir(relayDir), join(dir, PAUSED_FILE), join(dir, PAUSE_LOG_FILE)];
     for (const notice of current.reported) {
       paths.push(join(relayDir, "sessions", `${notice.sessionId}.json`), join(relayDir, "sessions", `${notice.sessionId}.status.json`), notice.transcriptPath);
     }
@@ -383,6 +403,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       },
     });
     scan = current;
+    hostQuestions = await listQuestions(relayDir);
     draining = await carryOver(previous, current.convs, records, current.noRelayPaths);
     pendingStatuses = [...current.statuses, ...containerStatuses()];
     if (recordsChanged) await persist();
@@ -404,9 +425,40 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     });
   };
 
+  const allQuestions = (): (QuestionState & { container_id: string })[] => [...hostQuestions.map((q) => ({ container_id: HOST_CONTAINER_ID, ...q })), ...containerQuestions];
+  const openQuestions = (containerId: string, sessionId: string): string[] =>
+    allQuestions()
+      .filter((q) => q.open && q.container_id === containerId && q.session_id === sessionId)
+      .map((q) => q.question_id)
+      .slice(-OPEN_QUESTIONS_MAX);
+  /** 問いを開いたと知らせた後に終わった会話。開いている問いが無いことを、もう 1 度だけ知らせる */
+  const endedWithQuestions = (): HeartbeatSession[] => {
+    const current = new Set(reportedAll().map((n) => keyOf(n.containerId, n.sessionId)));
+    return [...reported].filter(([key, s]) => s.open_questions !== undefined && !current.has(key)).map(([, { open_questions: _closed, ...session }]) => session);
+  };
+  const inputPlan = (): ReturnType<typeof planInputs> => planInputs(inputs, allQuestions(), (containerId) => containerId === HOST_CONTAINER_ID || collectedOk);
+  const putAnswerAt = async (input: MachineInput, answer: Parameters<typeof putAnswer>[3]): Promise<boolean> => {
+    if (input.container_id !== HOST_CONTAINER_ID) return await answerOnce(collector, input, answer);
+    await putAnswer(relayDir, input.session_id, input.question_id, answer);
+    return true;
+  };
+  /** claimed を記した答えを、待っている hook へ渡す。渡せなければ、次の繰り返しでもう一度試す */
+  const placeAnswers = async (): Promise<void> => {
+    for (const input of inputPlan().place) {
+      if (placedInputs.has(input.input_id)) continue;
+      if (await putAnswerAt(input, { input_id: input.input_id, answers: input.answers })) placedInputs.add(input.input_id);
+      else log("answer_not_placed", { session_id: input.session_id });
+    }
+  };
+
   const buildView = (at: number, paused: boolean): SendView => {
     const connected = socket.handle?.connected() === true;
-    const unreported = reportedAll().some((notice) => !reported.has(keyOf(notice.containerId, notice.sessionId)));
+    const unreported =
+      endedWithQuestions().length > 0 ||
+      reportedAll().some((notice) => {
+        const last = reported.get(keyOf(notice.containerId, notice.sessionId));
+        return last === undefined || (last.open_questions ?? []).join() !== openQuestions(notice.containerId, notice.sessionId).join();
+      });
     return {
       lastRequestAtMs,
       lastRequestKind,
@@ -420,6 +472,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       roundRemaining,
       wakePending,
       unreportedSession: unreported,
+      inputsDue,
+      resultsDue: inputPlan().results.length > 0,
       intervalMs: connected ? intervalMs : Math.min(intervalMs, DISCONNECTED_INTERVAL_MS),
       lastRoundAtMs,
     };
@@ -508,8 +562,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const sessions = quiet
       ? []
       : reportedAll()
-          .slice(0, SESSIONS_MAX)
-          .map((notice) => {
+          .map((notice): HeartbeatSession => {
+            const questions = openQuestions(notice.containerId, notice.sessionId);
             const containerName = names.get(keyOf(notice.containerId, notice.sessionId));
             return {
               container_id: notice.containerId,
@@ -519,8 +573,11 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
               role: notice.role,
               started_at: notice.startedAt,
               ...(notice.ndfVersion === undefined ? {} : { ndf_version: notice.ndfVersion }),
+              ...(questions.length === 0 ? {} : { open_questions: questions }),
             };
-          });
+          })
+          .concat(endedWithQuestions())
+          .slice(0, SESSIONS_MAX);
     const statuses = quiet ? [] : pendingStatuses.slice(0, STATUS_BATCH_MAX).map((s) => ({ ...s.item, read_at: readAt }));
     const rejected = [...current.rejected, ...(containerScan?.rejected ?? [])];
     return heartbeatRequest.parse({
@@ -564,6 +621,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     } else {
       collectorState = "running";
       collectedOk = true;
+      containerQuestions = result.questions ?? [];
       const { probes, reads } = splitProbes(result.reads);
       for (const path of probed.keys()) containerProbes.set(path, probes.get(path) ?? { kind: "unreadable" });
       containerScan = scanContainers({ ...result, reads }, {
@@ -721,12 +779,67 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const result = await sendSigned("heartbeats/create", body, ctx);
     if (result.kind !== "ok") return handleFailure(result);
     lastHeartbeatAtMs = sentAt;
-    for (const session of body.sessions) reported.add(keyOf(session.container_id, session.session_id));
+    const alive = new Set(reportedAll().map((n) => keyOf(n.containerId, n.sessionId)));
+    for (const session of body.sessions) {
+      const key = keyOf(session.container_id, session.session_id);
+      if (alive.has(key)) reported.set(key, session);
+      else reported.delete(key);
+    }
+    if (heartbeatResponse.safeParse(result.body).data?.has_inputs === true) inputsDue = true;
     markStatusesSent(pendingStatuses.slice(0, body.statuses?.length ?? 0));
     await persist();
     await afterOk();
     return {};
   };
+
+  /** 画面からの入力を受け取る。前に受け取った分は、サーバーの今の値で置き換える（取り下げた入力は消える） */
+  const doInputs = async (): Promise<Step> => {
+    lastRequestAtMs = now();
+    lastRequestKind = "inputs";
+    inputsDue = false;
+    const result = await sendSigned("local_inputs/list", {}, ctx);
+    const response = result.kind === "ok" ? inputsResponse.safeParse(result.body) : null;
+    if (response?.success !== true) {
+      const failed: Exclude<SendResult, { kind: "ok" }> = result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result;
+      // 拒まれた要求は繰り返さない（次のハートビートの応答で、また知らされる）
+      inputsDue = failed.kind !== "rejected";
+      return handleFailure(failed);
+    }
+    inputs = response.data.inputs;
+    await afterOk();
+    return {};
+  };
+
+  /** 入力の結果を返す。claimed を記せた入力は手元へ渡し、確定した入力と、もう渡せない入力は片付ける */
+  const doResults = async (): Promise<Step> => {
+    const results: InputResult[] = inputPlan().results.slice(0, INPUT_BATCH_MAX);
+    lastRequestAtMs = now();
+    lastRequestKind = "results";
+    const result = await sendSigned("local_input_results/create", { results }, ctx);
+    const response = result.kind === "ok" ? inputResultsResponse.safeParse(result.body) : null;
+    if (response?.success !== true || response.data.results.length !== results.length) {
+      const failed: Exclude<SendResult, { kind: "ok" }> = result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result;
+      if (failed.kind === "rejected") inputs = [];
+      return handleFailure(failed);
+    }
+    const ended = new Set<string>();
+    for (const [index, { input_id, state }] of results.entries()) {
+      if (state === "claimed" && response.data.results[index] === "recorded") inputs = inputs.map((i) => (i.input_id === input_id ? { ...i, state } : i));
+      else ended.add(input_id);
+    }
+    const closed = inputs.filter((i) => ended.has(i.input_id));
+    inputs = inputs.filter((i) => !ended.has(i.input_id));
+    for (const input of closed) {
+      placedInputs.delete(input.input_id);
+      // 同じ問いに、結果をまだ返していない入力が残る間は、その判断に使うファイルを消さない
+      if (!inputs.some((i) => i.container_id === input.container_id && i.session_id === input.session_id && i.question_id === input.question_id)) await putAnswerAt(input, null);
+    }
+    if (closed.length > 0) dirty = true;
+    await afterOk();
+    return {};
+  };
+
+  const STEPS = { heartbeat: () => doHeartbeat(), chunk: () => doChunkStep(), inputs: doInputs, results: doResults };
 
   const doChunkStep = async (): Promise<Step> => {
     const continuing = lastRequestKind === "chunk" && roundRemaining;
@@ -907,6 +1020,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         await checkPause();
         if (dirty) await refresh();
         await saveSnapshot();
+        if (!muted && !paused) await placeAnswers();
         const at = now();
         const times = (await readSendTimes(dir)) ?? [];
         const recent = times.filter((time) => time > at - SEND_WINDOW_MS);
@@ -924,7 +1038,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
           startConnect();
           continue;
         }
-        const step = decision.kind === "heartbeat" ? await doHeartbeat() : await doChunkStep();
+        const step = await STEPS[decision.kind]();
         if (step.exit !== undefined) {
           exitCode = step.exit;
           break;

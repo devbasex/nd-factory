@@ -7,7 +7,7 @@ import { cognitoSubjectCodec, delegationCodec, delegationUsedCodec, githubCodeCo
 import { destinationCodec, noticeCodec } from "./rows/notices.ts";
 import { idempotencyCodec } from "./rows/idempotency.ts";
 import { invitationCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
-import { chunkCodec, connectionCodec, localSessionCodec, machineCodec, machineCountCodec, purgeMarkCodec, readMarkCodec, statusCodec, tailCodec, userPurgeMarkCodec } from "./rows/local.ts";
+import { chunkCodec, connectionCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, purgeMarkCodec, readMarkCodec, statusCodec, tailCodec, userPurgeMarkCodec } from "./rows/local.ts";
 import { laneCodec, segmentCodec, sprintCodec } from "./rows/sprints.ts";
 import { progressEventCodec } from "./rows/events.ts";
 import { TTL_ATTRIBUTE } from "./rows/common.ts";
@@ -173,7 +173,7 @@ export const TABLES = defineTables([
     rows: [{ name: "idempotency", skPattern: null, codec: idempotencyCodec, writes: "overwrite" }],
   }),
   table("local", {
-    // 手元のマシンと手元の会話（#399）。TTL で消える行（接続・チャンク・末尾・状態・最終閲覧時刻・手元の会話）と消えない行（マシン・数・削除待ち）が同居する。
+    // 手元のマシンと手元の会話（#399）。TTL で消える行（接続・チャンク・末尾・状態・最終閲覧時刻・手元の会話・手元の入力）と消えない行（マシン・数・削除待ち）が同居する。
     // purge-pending は削除待ちのフラグの行だけが載るスパースインデックス（マシンの削除待ちは PURGE、利用者の削除待ちは PURGE_USER で見分ける）
     ttl: true,
     indexes: [{ name: "purge-pending", partitionKey: "purge_pending", sortKey: "sk", projection: ["machine_id", "user_id"] }],
@@ -185,6 +185,7 @@ export const TABLES = defineTables([
       { name: "user_purge_mark", skPattern: /^PURGE_USER$/, codec: userPurgeMarkCodec, writes: "append" },
       { name: "purge_mark", skPattern: /^PURGE$/, codec: purgeMarkCodec, writes: "append" },
       { name: "status", skPattern: new RegExp(`^STATUS#${ID}#${ID}$`), codec: statusCodec, writes: "overwrite" },
+      { name: "local_input", skPattern: new RegExp(`^INPUT#${ID}$`), codec: localInputCodec, writes: "overwrite" },
       { name: "tail", skPattern: new RegExp(`^TAIL#${ID}#${ID}#${ID}$`), codec: tailCodec, writes: "overwrite" },
       { name: "chunk", skPattern: new RegExp(`^SESSION#${ID}#${ID}(?:#SUB#${ID})?#CHUNK#\\d{16}$`), codec: chunkCodec, writes: "append" },
       { name: "local_session", skPattern: new RegExp(`^SESSION#${ID}#${ID}(?:#SUB#${ID})?$`), codec: localSessionCodec, writes: "overwrite" },

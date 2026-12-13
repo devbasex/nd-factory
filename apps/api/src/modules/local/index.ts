@@ -5,12 +5,13 @@ import type { Logger } from "@nd-factory/core/log";
 import type { Db } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import { messagesCreate } from "./accept.ts";
+import { hasInputs, inputResultsCreate, inputsList, localInputsCreateHandler, localInputsListHandler, localInputsWithdrawHandler } from "./inputs.ts";
 import { localMessagesListHandler, localSessionsListHandler } from "./reads.ts";
 import { buildSessionWrites, buildStatusWrites, requestIntervalOf } from "./rows.ts";
 import type { ConnectionApi } from "./wake.ts";
 
-// 手元の会話のモジュール（#399）。この入口は、会話の読み出し 2 つの操作のハンドラーの表と、
-// エンドポイント machine が照合の後に呼ぶ部品（チャンクの受け取り・ハートビートの行の書き込み）を組む
+// 手元の会話のモジュール（#399・#400）。この入口は、会話の読み出しと手元の入力の 5 つの操作のハンドラーの表と、
+// エンドポイント machine が照合の後に呼ぶ部品（チャンクの受け取り・ハートビートの行の書き込み・手元の入力の受け渡し）を組む
 
 export type LocalDeps = {
   // 読み出しのログ（件数と大きさだけを出す。本文は出さない）。無ければ出さない
@@ -25,25 +26,31 @@ export type LocalMachineRoutes = {
   readonly messagesCreate: typeof messagesCreate;
   readonly buildSessionWrites: typeof buildSessionWrites;
   readonly buildStatusWrites: typeof buildStatusWrites;
+  readonly hasInputs: typeof hasInputs;
+  readonly inputsList: typeof inputsList;
+  readonly inputResultsCreate: typeof inputResultsCreate;
   // 応答の request_interval_seconds。画面を見ている間は 2、そうでなければ 60
   readonly intervalFor: (db: Db, ownerId: Id<"usr">, nowMs: number) => Promise<2 | 60>;
 };
 
 export function createLocalMachineRoutes(_deps: LocalDeps): LocalMachineRoutes {
-  return { messagesCreate, buildSessionWrites, buildStatusWrites, intervalFor: requestIntervalOf };
+  return { messagesCreate, buildSessionWrites, buildStatusWrites, hasInputs, inputsList, inputResultsCreate, intervalFor: requestIntervalOf };
 }
 
 export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Handler>> {
   return {
     "local_sessions.list": localSessionsListHandler(deps),
     "local_messages.list": localMessagesListHandler(deps),
+    "local_inputs.list": localInputsListHandler(deps),
+    "local_inputs.create": localInputsCreateHandler(),
+    "local_inputs.withdraw": localInputsWithdrawHandler(),
   };
 }
 
-const LOCAL_OPERATIONS: ReadonlySet<string> = new Set(["local_sessions.list", "local_messages.list"]);
+const LOCAL_OPERATIONS: ReadonlySet<string> = new Set(["local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw"]);
 
-// 2 つの操作の対象は、今ある対象を指さない（none）。持ち主の照合は、チームの席でなく、ハンドラーが持ち主のパーティションを読んで行う。
-// 手元の会話の読み出しでなければ null（認可の読み手が、対象の無い操作として断つ）
+// どの操作の対象も、今ある対象を指さない（none）。持ち主の照合は、チームの席でなく、ハンドラーが持ち主のパーティションを読んで行う。
+// 手元の会話の操作でなければ null（認可の読み手が、対象の無い操作として断つ）
 export function localTargetOf(op: OperationDef): Target | null {
   return LOCAL_OPERATIONS.has(op.name) ? { kind: "none" } : null;
 }
