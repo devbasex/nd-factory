@@ -67,7 +67,7 @@ import {
   type RangeKey,
 } from "./pause-ranges.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendView } from "./schedule.ts";
-import { hostProjectsRoots } from "./sessions.ts";
+import { hostProjectsRoots, subagentsDir } from "./sessions.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
 import { acquireLock, isErrno, readState, updateState, type PausedRange, type StatusRecord, type TranscriptRecord } from "./state.ts";
 import {
@@ -357,7 +357,12 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     for (const notice of current.reported) {
       paths.push(join(relayDir, "sessions", `${notice.sessionId}.json`), join(relayDir, "sessions", `${notice.sessionId}.status.json`), notice.transcriptPath);
     }
-    for (const conv of draining) if (conv.path !== null) paths.push(conv.path);
+    for (const conv of [...current.convs, ...draining]) {
+      if (conv.path === null) continue;
+      paths.push(conv.path);
+      // 新しいサブエージェントの会話ログに気づくため、置き場のディレクトリも見る
+      if (conv.sub === undefined) paths.push(subagentsDir(conv.path));
+    }
     const signature = [...new Set(paths)].sort().join("\n");
     if (signature === watched) return;
     watched = signature;
