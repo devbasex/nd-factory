@@ -6,6 +6,7 @@ import type { Db } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { failed, ownersRemainAfter, pageOf, type SeatChange } from "./rules.ts";
+import { loginsOf } from "./invitations.ts";
 import { humanId, readTeam } from "./teams.ts";
 import { ownerSeatUnchanged, readTeamSeats, requireOwner, type SeatRead } from "./seats-of.ts";
 import type { TeamModuleDeps } from "./index.ts";
@@ -22,15 +23,24 @@ async function displayNameOf(db: Db, userId: Id<"usr">): Promise<string> {
   return read.ok ? read.row.display_name : "";
 }
 
+// サインインのアカウントの表示。表示を持つ最初のログインの値で、どのログインも持たなければ undefined
+const accountLabelOf = async (db: Db, userId: Id<"usr">): Promise<string | undefined> => (await loginsOf(db, userId)).find((l) => l.accountLabel !== undefined)?.accountLabel;
+
+// アカウントの表示は、持ち主本人が読むときだけ、呼び名の無い席に入れる。メンバーと委任（AI）には返さない
 export const seatsListHandler =
   (_deps: TeamModuleDeps): Handler =>
   async (raw, ctx) => {
     const item = raw as ListItem;
     const seats = await readTeamSeats(ctx.db, item.team_id);
+    const { principal } = ctx;
+    const byOwner = principal.kind === "human" && seats.some((s) => s.row.user_id === principal.userId && s.row.role === "owner");
     const page = pageOf(seats, (s) => s.row.user_id, item);
     const items = [];
     for (const { row } of page.items) {
-      items.push({ user_id: row.user_id, display_name: await displayNameOf(ctx.db, row.user_id as Id<"usr">), role: row.role, added_at: row.added_at, version: row.version });
+      const userId = row.user_id as Id<"usr">;
+      const displayName = await displayNameOf(ctx.db, userId);
+      const accountLabel = byOwner && displayName === "" ? await accountLabelOf(ctx.db, userId) : undefined;
+      items.push({ user_id: userId, display_name: displayName, ...(accountLabel === undefined ? {} : { account_label: accountLabel }), role: row.role, added_at: row.added_at, version: row.version });
     }
     return { result: { ok: true, items, next_cursor: page.next_cursor }, writes: [] };
   };

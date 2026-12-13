@@ -1135,6 +1135,11 @@
                       "type": "string",
                       "maxLength": 32
                     },
+                    "account_label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 254
+                    },
                     "role": {
                       "type": "string",
                       "enum": [

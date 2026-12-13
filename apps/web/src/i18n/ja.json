@@ -828,7 +828,8 @@
         "create": "チームを作る"
       },
       "items": {
-        "noName": "呼び名がありません",
+        "noName": "呼び名がありません（ID の末尾: {{id}}）",
+        "you": "あなた",
         "addedAt": "加えた時刻",
         "expires": "期限",
         "from": "移す元: {{team}}",
