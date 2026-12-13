@@ -31,6 +31,8 @@
 | `projects.create` | `/v1/projects/create` | F4 | 依頼と材料の読み出しだけ（`teams.list`） | `human_only` | 書く（全部か無か） |
 | `projects.update` | `/v1/projects/update` | F4 | ツール（`ask_human_only` を変えるアイテムは 403 `human_only`） | `ask_human_only` を変えるアイテムだけ `human_only`。AI エージェントが自分の答えられる範囲を広げないため | 書く（manage） |
 | `github_installations.list` | `/v1/github_installations/list` | F5 | ツール | — | 読む（read） |
+| `github_installations.start` | `/v1/github_installations/start` | F5 | 依頼と材料の読み出しだけ（`github_installations.list`） | `human_only` | 書く |
+| `github_installations.verify` | `/v1/github_installations/verify` | F5 | 依頼と材料の読み出しだけ（`github_installations.list`） | `human_only` | 書く |
 | `github_installations.link` | `/v1/github_installations/link` | F5 | 依頼と材料の読み出しだけ（`github_installations.list`） | `human_only` | 書く |
 | `repositories.list` | `/v1/repositories/list` | F5 | ツール | — | 読む（read） |
 | `repositories.add` | `/v1/repositories/add` | F5 | ツール | — | 書く（manage、全部か無か） |

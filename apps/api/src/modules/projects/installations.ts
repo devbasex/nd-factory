@@ -1,0 +1,170 @@
+import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
+import { githubFlowCodec, githubFlowKey, type GithubFlowRow, githubInstallationCodec, githubInstallationKey, type GithubInstallationRow } from "@nd-factory/contracts/rows/projects";
+import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate } from "@nd-factory/core/conditional-write";
+import type { Db } from "@nd-factory/core/db";
+import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
+import { type Id, newIdempotencyKey } from "@nd-factory/core/ids";
+import { failed, pageOf } from "../teams/rules.ts";
+import type { GithubApp, Installation } from "./github-app.ts";
+import type { ProjectModuleDeps } from "./index.ts";
+import { load, loadAll, type Loaded, ownedTeam, personOf } from "./rows.ts";
+
+// GitHub App の導入の 4 操作。結ぶ流れは 始める → 戻りを確かめる → 結ぶ（docs/nd-factory/detail/users-and-teams.md の「プロジェクトとリポジトリ」）。
+// ログには結果の種類だけを出す（認可コード・token・リポジトリの名前は出さない）
+
+// 取引の期限。GitHub で組織を選んで App を入れる間を含む
+export const GITHUB_FLOW_TTL_MS = 1_800_000;
+// 1 つの取引に控える候補のリポジトリの合計の上限。取引の行を DynamoDB の 1 行の上限に収める
+const CANDIDATES_MAX = 1000;
+
+const refuse = (reason: string): HandlerOutput => ({ result: failed(409, reason), writes: [] });
+const FLOW_INVALID = { result: failed(409, "github_flow_invalid") };
+
+type FlowItem = { readonly team_id: Id<"team">; readonly state: string };
+
+// 始めた人の、始めたセッションの、そのチームの、期限の内の取引だけを返す
+async function openFlow(deps: ProjectModuleDeps, ctx: HandlerContext, { team_id, state }: FlowItem): Promise<Loaded<GithubFlowRow> | null> {
+  const { principal } = ctx;
+  if (principal.kind !== "human") throw new Error("人の主体だけが呼べる操作");
+  const flow = await load(ctx.db, githubFlowCodec, githubFlowKey({ team_id, flow_id: state }));
+  const mine = flow !== null && flow.row.user_id === principal.userId && flow.row.session_sub === principal.cognitoSub && flow.row.session_id === principal.sessionId;
+  return mine && Date.parse(flow.row.expires_at) > deps.clock.epochMs() ? flow : null;
+}
+
+export const installationsStartHandler =
+  (deps: ProjectModuleDeps): Handler =>
+  async (raw, ctx) => {
+    const { team_id } = raw as { team_id: Id<"team"> };
+    const { principal } = ctx;
+    if (principal.kind !== "human") throw new Error("人の主体だけが呼べる操作");
+    if (deps.github === null) return refuse("github_app_unconfigured");
+    const owned = await ownedTeam(ctx, team_id);
+    if (!owned.ok) return owned.refused;
+    const state = newIdempotencyKey(deps.clock);
+    const expiresMs = deps.clock.epochMs() + GITHUB_FLOW_TTL_MS;
+    const row = rowToCreate(githubFlowCodec, {
+      flow_id: state,
+      team_id,
+      user_id: principal.userId,
+      session_sub: principal.cognitoSub,
+      session_id: principal.sessionId,
+      expires_at: new Date(expiresMs).toISOString(),
+      expire_at: expireAtSeconds(expiresMs),
+      version: 1,
+    });
+    const install = new URLSearchParams({ state });
+    const authorize = new URLSearchParams({ client_id: deps.github.clientId, redirect_uri: `${deps.webOrigin}/github/return`, state });
+    deps.log?.info("GitHub App を結ぶ流れを始めた", { result: "started" });
+    return {
+      result: {
+        ok: true,
+        item: {
+          state,
+          install_url: `https://github.com/apps/${deps.github.slug}/installations/new?${install.toString()}`,
+          authorize_url: `https://github.com/login/oauth/authorize?${authorize.toString()}`,
+        },
+      },
+      writes: [putIfAbsent({ table: "projects", item: row, onConflict: "fail" }), owned.seatCheck],
+    };
+  };
+
+export const installationsVerifyHandler =
+  (deps: ProjectModuleDeps): Handler =>
+  async (raw, ctx) => {
+    const item = raw as FlowItem & { readonly code: string; readonly installation_id?: number };
+    if (deps.github === null) return refuse("github_app_unconfigured");
+    const flow = await openFlow(deps, ctx, item);
+    if (flow === null) return refuse("github_flow_invalid");
+    const userToken = await deps.github.exchangeCode(item.code);
+    if (userToken === null) return refuse("github_code_rejected");
+    const installations = await deps.github.installationsOfUser(userToken, item.installation_id, CANDIDATES_MAX);
+    if (installations === "too_many") return refuse("github_repositories_too_many");
+    if (installations.length === 0) return refuse("github_installation_not_visible");
+    const candidates = installations.map((i) => ({ installation_id: i.installation_id, repository_ids: i.repositories.map((r) => r.repository_id) }));
+    deps.log?.info("GitHub App の導入の戻りを確かめた", { result: "verified", installations: installations.length });
+    return {
+      result: { ok: true, item: { state: item.state, installations } },
+      // 認可コードは 1 回だけ使えるため、外れても組み直さない（持ち主のままかは、結ぶ操作が照らす）
+      writes: [replaceRead({ table: "projects", codec: githubFlowCodec, read: flow, next: { ...flow.row, candidates }, onConflict: "state_mismatch" })],
+      conflicts: [FLOW_INVALID],
+    };
+  };
+
+export const installationsLinkHandler =
+  (deps: ProjectModuleDeps): Handler =>
+  async (raw, ctx) => {
+    const item = raw as FlowItem & { readonly installation_id: number; readonly repository_ids: readonly number[] };
+    const owned = await ownedTeam(ctx, item.team_id);
+    if (!owned.ok) return owned.refused;
+    const flow = await openFlow(deps, ctx, item);
+    if (flow === null || flow.row.candidates === undefined) return refuse("github_flow_invalid");
+    // 入力でなく、取引に控えた候補だけで判定する
+    const readable = new Set(flow.row.candidates.find((c) => c.installation_id === item.installation_id)?.repository_ids);
+    if (!item.repository_ids.every((id) => readable.has(id))) return refuse("github_repository_not_readable");
+    const next = {
+      team_id: item.team_id,
+      user_id: owned.person,
+      installation_id: item.installation_id,
+      repository_ids: [...new Set(item.repository_ids)],
+      linked_at: deps.clock.iso(),
+    };
+    const before = await load(ctx.db, githubInstallationCodec, githubInstallationKey(next));
+    const installation =
+      before === null
+        ? putIfAbsent({ table: "projects", item: rowToCreate(githubInstallationCodec, { ...next, version: 1 }), onConflict: "rebuild" })
+        : replaceRead({ table: "projects", codec: githubInstallationCodec, read: before, next: { ...before.row, ...next }, onConflict: "rebuild" });
+    deps.log?.info("GitHub App の導入を結んだ", { result: "linked" });
+    return {
+      result: { ok: true, item: { team_id: item.team_id, installation_id: item.installation_id } },
+      writes: [deleteIfVersion({ table: "projects", key: githubFlowKey(flow.row), expect: flow.stored, onConflict: "state_mismatch" }), installation, owned.seatCheck],
+      conflicts: [FLOW_INVALID],
+    };
+  };
+
+const linksOf = (db: Db, teamId: string, person: string): Promise<Loaded<GithubInstallationRow>[]> => loadAll(db, githubInstallationCodec, `TEAM#${teamId}`, `GHINST#${person}#`);
+
+// 結んだ導入の、今の状態と、許したリポジトリの今の名前。GitHub で消えた導入は null
+async function currentOf(github: GithubApp, link: GithubInstallationRow): Promise<Installation | null> {
+  const found = await github.installation(link.installation_id);
+  if (found === null) return null;
+  const allowed = new Set(link.repository_ids);
+  return { ...found, repositories: found.repositories.filter((r) => allowed.has(r.repository_id)) };
+}
+
+// 呼び出した人（委任なら委任した人）がそのチームに結んだ導入だけを返す
+export const installationsListHandler =
+  (deps: ProjectModuleDeps): Handler =>
+  async (raw, ctx) => {
+    const item = raw as { readonly team_id: Id<"team">; readonly limit?: number; readonly cursor?: string };
+    const { github } = deps;
+    if (github === null) return { result: { ok: true, items: [], next_cursor: null }, writes: [] };
+    const page = pageOf(await linksOf(ctx.db, item.team_id, personOf(ctx)), (l) => String(l.row.installation_id), item);
+    const items = await Promise.all(
+      page.items.map(async ({ row }) => {
+        const current = await currentOf(github, row);
+        return current === null ? [] : [{ installation_id: row.installation_id, team_id: row.team_id, account: current.account, state: current.state, repositories: current.repositories.map((r) => r.name) }];
+      }),
+    );
+    return { result: { ok: true, items: items.flat(), next_cursor: page.next_cursor }, writes: [] };
+  };
+
+export type AllowedRepository = { readonly installationId: number; readonly name: string };
+
+const ALLOWED = Symbol("projects.allowed-repositories");
+
+// その人がそのチームへ登録できるリポジトリ。鍵は小文字の名前（GitHub は名前の大文字小文字を区別しない）。1 つの要求の要素どうしで使い回す
+export function allowedRepositories(deps: ProjectModuleDeps, ctx: HandlerContext, teamId: string, person: string): Promise<ReadonlyMap<string, AllowedRepository>> {
+  const { github } = deps;
+  if (github === null) return Promise.resolve(new Map());
+  const shared = (ctx.requestScope.get(ALLOWED) ?? new Map()) as Map<string, Promise<ReadonlyMap<string, AllowedRepository>>>;
+  ctx.requestScope.set(ALLOWED, shared);
+  const key = `${teamId}/${person}`;
+  const read = async (): Promise<ReadonlyMap<string, AllowedRepository>> => {
+    const links = await linksOf(ctx.db, teamId, person);
+    const currents = await Promise.all(links.map(async ({ row }) => ({ installationId: row.installation_id, current: await currentOf(github, row) })));
+    return new Map(currents.flatMap(({ installationId, current }) => (current?.repositories ?? []).map((r) => [r.name.toLowerCase(), { installationId, name: r.name }] as const)));
+  };
+  const found = shared.get(key) ?? read();
+  shared.set(key, found);
+  return found;
+}

@@ -34,6 +34,9 @@ const SHAPED: readonly string[] = [
   "projects.create",
   "projects.update",
   "github_installations.list",
+  "github_installations.start",
+  "github_installations.verify",
+  "github_installations.link",
   "repositories.list",
   "repositories.add",
   "repositories.remove",
@@ -159,12 +162,12 @@ const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 84 と自分向けの 16 を登録する", () => {
-    expect(USER_ROWS).toHaveLength(84);
+  it("利用者向けの 86 と自分向けの 16 を登録する", () => {
+    expect(USER_ROWS).toHaveLength(86);
     expect(SELF_ROUTES).toHaveLength(16);
-    expect(userOps).toHaveLength(84);
+    expect(userOps).toHaveLength(86);
     expect(selfOps).toHaveLength(16);
-    expect(OPERATIONS).toHaveLength(100);
+    expect(OPERATIONS).toHaveLength(102);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {
@@ -252,11 +255,11 @@ describe("OPERATIONS", () => {
     expect([isPending(pending.item), isPending(pending.result)]).toEqual([true, true]);
   });
 
-  it("全部か無かは projects.create（6）と repositories.add（24）だけ", () => {
+  it("全部か無かは projects.create（6）と repositories.add（19）だけ", () => {
     const marked = OPERATIONS.filter((op) => op.allOrNothing !== null).map((op) => [op.name, op.allOrNothing?.maxItems]);
     expect(marked).toEqual([
       ["projects.create", 6],
-      ["repositories.add", 24],
+      ["repositories.add", 19],
     ]);
   });
 
@@ -279,6 +282,9 @@ describe("OPERATIONS", () => {
       "invitations.delete",
       "projects.create",
       "projects.update",
+      "github_installations.start",
+      "github_installations.verify",
+      "github_installations.link",
       "repositories.add",
       "repositories.remove",
       "project_transfers.create",
@@ -354,6 +360,9 @@ const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "organizer_messages.create": "item",
   "organizers.create": "item",
   "projects.create": "item",
+  "github_installations.start": "item",
+  "github_installations.verify": "item",
+  "github_installations.link": "item",
   "repositories.add": "item",
   "sprints.create": "item",
   "teams.create": "item",
@@ -376,9 +385,9 @@ describe("同じ対象の決まり", () => {
     }
   });
 
-  it("形の決まった書く操作は 41 件で、決まりが表と一致する", () => {
+  it("形の決まった書く操作は 44 件で、決まりが表と一致する", () => {
     const shapedWrites = OPERATIONS.filter((op) => op.access === "write" && !isPending(op.item));
-    expect(shapedWrites).toHaveLength(41);
+    expect(shapedWrites).toHaveLength(44);
     const actual = Object.fromEntries(shapedWrites.map((op) => [op.name, op.sameTarget]));
     expect(actual).toEqual(SAME_TARGETS);
   });

@@ -63,12 +63,13 @@ export function isMapPath(pathname: string): boolean {
   return PATTERNS.some((pattern) => pattern.test(pathname));
 }
 
-export type ReturnKind = "return:signin" | "return:link" | "return:signout";
+export type ReturnKind = "return:signin" | "return:link" | "return:github" | "return:signout";
 
-// ルーターより先に戻り先を判定する。順は、サインアウト → ログインをつなぐ → サインイン
+// ルーターより先に戻り先を判定する。順は、サインアウト → ログインをつなぐ → GitHub App を結ぶ → サインイン
 export function matchReturn(url: URL): ReturnKind | null {
   if (url.pathname === "/signed-out") return "return:signout";
   if (url.pathname === "/me/logins/return") return "return:link";
+  if (url.pathname === "/github/return") return "return:github";
   if (url.pathname === "/" && url.searchParams.has("code") && url.searchParams.has("state")) return "return:signin";
   return null;
 }

@@ -19,7 +19,10 @@ import delegationsList from "@nd-factory/contracts/generated/dummy/delegations.l
 import delegationsRevoke from "@nd-factory/contracts/generated/dummy/delegations.revoke.json";
 import executionSettingsGet from "@nd-factory/contracts/generated/dummy/execution_settings.get.json";
 import executionSettingsUpdate from "@nd-factory/contracts/generated/dummy/execution_settings.update.json";
+import githubInstallationsLink from "@nd-factory/contracts/generated/dummy/github_installations.link.json";
 import githubInstallationsList from "@nd-factory/contracts/generated/dummy/github_installations.list.json";
+import githubInstallationsStart from "@nd-factory/contracts/generated/dummy/github_installations.start.json";
+import githubInstallationsVerify from "@nd-factory/contracts/generated/dummy/github_installations.verify.json";
 import invitationsAccept from "@nd-factory/contracts/generated/dummy/invitations.accept.json";
 import invitationsCreate from "@nd-factory/contracts/generated/dummy/invitations.create.json";
 import invitationsDelete from "@nd-factory/contracts/generated/dummy/invitations.delete.json";
@@ -138,6 +141,9 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "projects.update": projectsUpdate as DummyDoc,
   "projects.close": projectsClose as DummyDoc,
   "github_installations.list": githubInstallationsList as DummyDoc,
+  "github_installations.start": githubInstallationsStart as DummyDoc,
+  "github_installations.verify": githubInstallationsVerify as DummyDoc,
+  "github_installations.link": githubInstallationsLink as DummyDoc,
   "repositories.list": repositoriesList as DummyDoc,
   "repositories.add": repositoriesAdd as DummyDoc,
   "repositories.remove": repositoriesRemove as DummyDoc,

@@ -25,6 +25,7 @@ import { CATALOG } from "../ui/catalog.ts";
 import type { AppDeps } from "./App.tsx";
 import type { ApiSource, BootDeps } from "./boot.ts";
 import { DEVICE_PARTS, deviceBrowser } from "./device.ts";
+import { forgetGithubFlow } from "./github-flow.ts";
 import { createLinkLogin, forgetLinkCache } from "./link-flow.ts";
 import { routeClientOf } from "./operations.ts";
 import type { SignoutPort } from "./signout.ts";
@@ -213,10 +214,11 @@ export function signoutPortOf(d: SignoutPortDeps): SignoutPort {
       await subscription?.unsubscribe();
     },
     broadcast: () => d.channel?.postMessage(SIGNOUT_MESSAGE),
-    // このタブのログインをつなぐ流れのキャッシュも消す
+    // このタブのログインをつなぐ流れと GitHub App を結ぶ流れのキャッシュも消す
     forgetMemory() {
       DEVICE_PARTS.forgetDeviceMemory();
       forgetLinkCache(win.sessionStorage);
+      forgetGithubFlow(win.sessionStorage);
     },
     connectivity: d.connectivity,
     wait: (ms) => new Promise((resolve) => win.setTimeout(resolve, ms)),

@@ -1,0 +1,113 @@
+import { useEffect, useRef, useState } from "react";
+import { saveGithubFlow, takeGithubReturn } from "../app/github-flow.ts";
+import type { OpNamed, RouteClient, ScreenIo } from "../app/operations.ts";
+import { useI18n } from "../i18n/context.ts";
+import { Button } from "../ui/button.tsx";
+import { useSettingsAction } from "./shared/settings-action.ts";
+import type { ResultOf } from "@nd-factory/contracts/operation";
+
+// R10 の GitHub App の導入を結ぶ欄。始めると GitHub へ移り、戻ると本人の読めるリポジトリを確かめて、
+// チームに許すものを選んでから結ぶ。始める・確かめる・結ぶはどれも、つながってから押す操作
+
+type Verified = Extract<ResultOf<OpNamed<"github_installations.verify">>, { ok: true }>["item"];
+type Candidate = Verified["installations"][number];
+
+// App を新しく入れる入口と、もう入っている App を結ぶ入口（GitHub は、入っている App の導入の画面からは戻さない）
+const ENTRIES = [
+  { url: "install_url", label: "screens.projectNew.github.install" },
+  { url: "authorize_url", label: "screens.projectNew.github.connect" },
+] as const;
+
+export type GithubConnectProps = { client: RouteClient<"R10">; io: ScreenIo; teamId: string; returnTo: string; ready: boolean; onLinked: () => void };
+
+export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }: GithubConnectProps) {
+  const { t } = useI18n();
+  const online = io.online();
+  const [verified, setVerified] = useState<Verified | null>(null);
+  const [excluded, setExcluded] = useState<ReadonlySet<number>>(new Set());
+  const action = useSettingsAction(client, io, { returnTo, failed: "screens.projectNew.github.failed", reload: () => undefined });
+  const ids = { ids: { team_id: teamId } };
+
+  const start = (entry: (typeof ENTRIES)[number]["url"]) =>
+    action.run("github_installations.start", {}, ids, "screens.projectNew.github.leaving", (item) => {
+      const { state, [entry]: url } = item;
+      if (typeof state !== "string" || typeof url !== "string") return;
+      saveGithubFlow(window.sessionStorage, teamId, state);
+      window.location.assign(url);
+    });
+
+  const receive = () => {
+    const returned = takeGithubReturn(window.sessionStorage, teamId);
+    if (returned === null) return;
+    if ("refused" in returned) {
+      action.setNote({ key: `screens.projectNew.github.${returned.refused}`, alert: true });
+      return;
+    }
+    const { state, code, installationId } = returned;
+    const values = { state, code, ...(installationId === undefined ? {} : { installation_id: installationId }) };
+    action.run("github_installations.verify", values, ids, "screens.projectNew.github.choose", (item) => setVerified(item as Verified));
+  };
+  // 戻りの受け取りは、画面の送信の口がそろった後の 1 度だけ（認可コードは送り直せない）
+  const received = useRef(false);
+  useEffect(() => {
+    if (!ready || received.current) return;
+    received.current = true;
+    receive();
+  });
+
+  const link = (candidate: Candidate) => {
+    const values = {
+      state: verified?.state,
+      installation_id: candidate.installation_id,
+      repository_ids: candidate.repositories.map((r) => r.repository_id).filter((id) => !excluded.has(id)),
+    };
+    action.run("github_installations.link", values, ids, "screens.projectNew.github.linked", () => {
+      setVerified(null);
+      onLinked();
+    });
+  };
+  const toggle = (id: number, on: boolean) => setExcluded((before) => new Set(on ? [...before].filter((other) => other !== id) : [...before, id]));
+
+  return (
+    <section aria-label={t("screens.projectNew.github.title")} data-section="github">
+      <h2>{t("screens.projectNew.github.title")}</h2>
+      {action.note === null ? null : (
+        <p className="nd-note" role={action.note.alert ? "alert" : "status"} data-part="github-note">
+          {t(action.note.key)}
+        </p>
+      )}
+      {verified === null ? (
+        <>
+          <p>{t("screens.projectNew.github.lead")}</p>
+          <p>
+            {ENTRIES.map(({ url, label }) => (
+              <Button key={url} needsConnection={!online} disabled={action.busy} onClick={() => start(url)}>
+                {t(label)}
+              </Button>
+            ))}
+          </p>
+        </>
+      ) : (
+        verified.installations.map((candidate) => (
+          <fieldset key={candidate.installation_id} className="nd-choices" data-link-installation={candidate.account}>
+            <legend>{t("screens.projectNew.github.allow", { account: candidate.account })}</legend>
+            {candidate.repositories.map((repo) => (
+              <label key={repo.repository_id} className="nd-choice">
+                <input type="checkbox" name="allowed_repositories" value={repo.name} checked={!excluded.has(repo.repository_id)} onChange={(event) => toggle(repo.repository_id, event.target.checked)} />
+                <span>{repo.name}</span>
+              </label>
+            ))}
+            <Button
+              variant="primary"
+              needsConnection={!online}
+              disabled={action.busy || candidate.repositories.every((r) => excluded.has(r.repository_id))}
+              onClick={() => link(candidate)}
+            >
+              {t("screens.projectNew.github.link")}
+            </Button>
+          </fieldset>
+        ))
+      )}
+    </section>
+  );
+}

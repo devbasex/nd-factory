@@ -77,6 +77,9 @@ export function appResourceNames(s: Naming) {
     api: resourceName(s, "api"),
     googleSecret: secretName(s, "google-oauth"),
     githubSecret: secretName(s, "github-oauth"),
+    // リポジトリの GitHub App の client secret と秘密鍵の器
+    githubAppClientSecret: secretName(s, "github-app-client-secret"),
+    githubAppPrivateKey: secretName(s, "github-app-private-key"),
     githubIdpFunction: resourceName(s, "github-idp"),
     // 手元のマシンと手元の会話（#399）。エンドポイント machine の関数・WebSocket の API と関数・定期ジョブの関数とスケジュール
     machineApiFunction: resourceName(s, "machine-api"),

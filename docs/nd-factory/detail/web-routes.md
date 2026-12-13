@@ -28,7 +28,7 @@ covers:
 | 割り当ての外の ID は「見つからない」にする | 権限が無いと言うと、存在が伝わる |
 | 知らない URL は、履歴を置き換えて `/` へ移す | 転送の表を持たずに済む |
 
-画面ではない戻り先が 3 つあり、ルーターより先に見分ける。`/signed-out` はサインアウトの戻り、`/me/logins/return` はログインをつなぐ戻り、`code` と `state` の両方を持つ `/` はサインインの戻りである。前の 2 つの `code` を普通のサインインに渡すと、別の流れの値で照合に落ちる。
+画面ではない戻り先が 4 つあり、ルーターより先に見分ける。`/signed-out` はサインアウトの戻り、`/me/logins/return` はログインをつなぐ戻り、`/github/return` は [GitHub App を結ぶ](users-and-teams.md#github-app-の導入を結ぶ)戻り、`code` と `state` の両方を持つ `/` はサインインの戻りである。前の 3 つの `code` を普通のサインインに渡すと、別の流れの値で照合に落ちる。
 
 サインインの前に開いた画面へは、サインインの後に戻す。通知から開いた承認を、セッションが切れていても探し直さずに読めるようにするためである。戻すのは、同じオリジンで画面マップに合う URL（R1 を除く）だけにし、外の URL へは移らない。
 
@@ -96,7 +96,7 @@ covers:
 | R7 `/p/:projectId/questions/:questionId` | 問い | F13・F14 | `questions.get`・`questions.answer`・`notices.mark_read` | 読める |
 | R8 `/p/:projectId/settings` | プロジェクトの設定 | F4・F5・F6 | `projects.get`・`projects.update`・`repositories.list`・`repositories.add`・`repositories.remove`・`github_installations.list`・`project_transfers.list`・`project_transfers.create`・`project_transfers.delete`・`projects.close`・`sprints.list`・`lanes.list` | 読めない |
 | R9 `/t/:teamId` | チーム | F3・F4・F6 | `teams.get`・`teams.update`・`teams.create`・`seats.list`・`seats.update`・`seats.delete`・`invitations.list`・`invitations.create`・`invitations.delete`・`invitations.accept`・`projects.list`・`project_transfers.list`・`project_transfers.accept` | 読めない |
-| R10 `/t/:teamId/projects/new` | プロジェクトを作る | F4・F5 | `github_installations.list`・`github_installations.link`・`projects.create` | 読めない |
+| R10 `/t/:teamId/projects/new` | プロジェクトを作る | F4・F5 | `github_installations.list`・`github_installations.start`・`github_installations.verify`・`github_installations.link`・`projects.create` | 読めない |
 | R11 `/t/:teamId/execution` | 実行の場所 | F17 | `execution_settings.get`・`execution_settings.update`・`model_keys.list`・`model_keys.create`・`model_keys.delete` | 読めない |
 | R12 `/t/:teamId/usage` | 使える量と費用 | F19 | `usage.get`・`usage_records.list`・`spend_caps.update` | 読めない |
 | R13 `/t/:teamId/audit` | 操作の記録 | F20 | `audit_records.list` | 読めない |
@@ -111,7 +111,6 @@ R1 の画面は、つながらなくても開けるが、サインインはで�
 
 ## これから作るもの
 
-- GitHub App を入れた後の戻りを R10 で受ける。検索の値を保ったまま、登録の候補を読み直す
 - Slack の通知先を足した後の戻りを R14 で受ける。戻りの `state` を、始めたタブの値と照合してから交換する（[通知先の登録](decisions.md#通知先の登録を結ぶ)）
 - 通知の種類ごとに開く画面は、[通知の種類の表](decisions.md#通知)に従う
 - Web アプリのアイコンに、承認待ちと同じ数を出す。通知の許可が無い端末では出さない

@@ -5,7 +5,7 @@ import { answerKey, answerRow, approvalKey, approvalRow, questionKey, questionRo
 import { progressEventKey, progressEventRow } from "../../src/rows/events.ts";
 import { idempotencyKey, idempotencyRow } from "../../src/rows/idempotency.ts";
 import { destinationKey, destinationRow, noticeKey, noticeRow } from "../../src/rows/notices.ts";
-import { assignmentKey, assignmentRow, githubTokenKey, githubTokenRow, projectKey, projectRow, repositoryKey, repositoryRow } from "../../src/rows/projects.ts";
+import { assignmentKey, assignmentRow, githubFlowKey, githubFlowRow, githubInstallationKey, githubInstallationRow, githubTokenKey, githubTokenRow, projectKey, projectRow, repositoryKey, repositoryRow } from "../../src/rows/projects.ts";
 import { laneKey, laneRow, segmentIdOf, segmentKey, segmentRow, sprintKey, sprintRow } from "../../src/rows/sprints.ts";
 import { invitationKey, invitationRow, seatKey, seatRow, teamKey, teamRow, usageMonthKey, usageMonthRow } from "../../src/rows/teams.ts";
 import {
@@ -332,6 +332,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       progress_db_rotation_seq: 0,
       progress_db_rotation_pending: false,
       progress_db_rotation_attempts: 0,
+      running_sprints: 0,
       gh_token_generation: 0,
       created_at: AT,
     },
@@ -344,6 +345,30 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     sample: { schema_version: 1, version: 1, incarnation: INC, repo_id: id("repo", 10), project_id: PRJ, github_repo: "acme/app", installation_id: 1, primary: true, added_at: AT },
   },
   github_token: { schema: githubTokenRow, keyOf: githubTokenKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, project_id: PRJ, lane_id: LANE, generation: 1, expires_at: AT, expire_at: 1795000000 } },
+  github_flow: {
+    schema: githubFlowRow,
+    keyOf: githubFlowKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      flow_id: UUID,
+      team_id: TEAM,
+      user_id: USR,
+      session_sub: "sub-1",
+      session_id: "session-1",
+      candidates: [{ installation_id: 1, repository_ids: [2, 3] }],
+      expires_at: AT,
+      expire_at: 1795000000,
+    },
+  },
+  github_installation: {
+    schema: githubInstallationRow,
+    keyOf: githubInstallationKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, team_id: TEAM, user_id: USR, installation_id: 1, repository_ids: [2, 3], linked_at: AT },
+  },
   sprint: {
     schema: sprintRow,
     keyOf: sprintKey,

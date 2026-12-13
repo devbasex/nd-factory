@@ -212,7 +212,20 @@
       "currency_mismatch": "The spend and the cap are in different currencies",
       "local_readonly": "Lane sessions are read-only",
       "question_closed": "This question was already answered in the terminal or has closed",
-      "input_closed": "This answer could not be delivered or was already withdrawn"
+      "input_closed": "This answer could not be delivered or was already withdrawn",
+      "primary_repository_missing": "Choose one primary repository",
+      "primary_repository_exists": "The project already has a primary repository",
+      "primary_repository": "The primary repository cannot be removed",
+      "repository_not_allowed": "This repository cannot be added. Connect the GitHub App again and choose this repository",
+      "repository_already_added": "This repository is already added",
+      "organizers_not_ended": "The project cannot be closed while organizers are active. End them first",
+      "sprints_not_finished": "The project cannot be closed while sprints are unfinished. Finish or cancel them first",
+      "github_app_unconfigured": "This service has no GitHub App configured. Ask the operator to set it up",
+      "github_flow_invalid": "Connecting the GitHub App is no longer valid. Start again",
+      "github_code_rejected": "The confirmation on GitHub has expired. Start again",
+      "github_installation_not_visible": "Your GitHub account cannot see any installation. Install the GitHub App and start again",
+      "github_repositories_too_many": "The GitHub App covers more than 1000 repositories. Narrow the selection on GitHub and start again",
+      "github_repository_not_readable": "You cannot read some of the chosen repositories. Start again"
     }
   },
   "held": {
@@ -816,6 +829,20 @@
       },
       "states": {
         "failed": "Could not create"
+      },
+      "github": {
+        "title": "Connect the GitHub App",
+        "lead": "Install the GitHub App on an account or organization, then choose the repositories this team uses",
+        "install": "Install the GitHub App",
+        "connect": "Connect an installed App",
+        "leaving": "Opening GitHub",
+        "choose": "Choose the repositories this team uses",
+        "allow": "Repositories of {{account}}",
+        "link": "Connect the chosen repositories",
+        "linked": "GitHub App connected",
+        "cancelled": "The confirmation on GitHub was not completed. Start again",
+        "requested": "An organization admin has been asked to approve the GitHub App. After approval, choose “Connect an installed App”",
+        "failed": "The GitHub App could not be connected"
       }
     },
     "team": {

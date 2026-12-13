@@ -14,13 +14,14 @@ const { read, write, human } = ownedBy("#5");
 
 // 全部か無かの上限は要素 1 つの書き込みの件の数から見積もる（詳細設計の「全部か無かの上限」）。
 // projects.create はプロジェクト・主リポジトリ・サブのリポジトリ（SUB_REPOSITORIES_MAX まで）・割り当て・記録の行・冪等の済みの行の
-// 5 + 10 = 15 件、repositories.add はリポジトリの行・プロジェクトの行の照らし・記録の行・冪等の済みの行の 4 件。
+// 5 + 10 = 15 件、repositories.add はリポジトリの行・プロジェクトの行・記録の行・冪等の済みの行の 4 件。
+// どちらも、呼び出し元が今も持ち主であることの席の照らしが 1 件加わる（要素ごとにチームが違うときが最大）。
 // 主体が人のときは要求元の対応の行とセッションの取り消しの行の照らしの 2 件が 1 回だけ入るため、
 // 上限は 100 件から 2 件を残して決める（データの文書の「人の書き込みの要求元の照らし」）。
-// projects.create は 6 × 15 + 2 = 92 件、repositories.add は 24 × 4 + 2 = 98 件
+// projects.create は 6 × 16 + 2 = 98 件、repositories.add は 19 × 5 + 2 = 97 件
 const SUB_REPOSITORIES_MAX = 10;
 const PROJECTS_CREATE_MAX_ITEMS = 6;
-const REPOSITORIES_ADD_MAX_ITEMS = 24;
+const REPOSITORIES_ADD_MAX_ITEMS = 19;
 
 // プロジェクトの名前（画面の「プロジェクトを作る」の 1〜100 字）
 const projectName = z.string().min(1).max(100);
@@ -137,6 +138,24 @@ const CREATE_FIELDS = z.strictObject({
 // リポジトリを足す入力欄（R8）。足すのはサブのリポジトリで、主は作るときに決める
 const ADD_FIELDS = z.strictObject({ github_repo: githubRepo });
 
+// 画面を通らない要求が主を欠いても、形の誤り（400）でなく 409 で拒む（I1）ため、アイテムでは主を省ける
+const CREATE_ITEM_FIELDS = CREATE_FIELDS.partial({ primary_repository: true });
+
+// 登録の 409。not_allowed は、登録する人が GitHub で読めると確かめて選んだ一覧（github_installations.link）の外か、導入が使えない
+const REPOSITORY_REASONS = [
+  { code: "repository_not_allowed", status: 409, when: "always" },
+  { code: "repository_already_added", status: 409, when: "always" },
+] as const;
+
+// GitHub App を設定していない設置
+const APP_UNCONFIGURED = { code: "github_app_unconfigured", status: 409, when: "always" } as const;
+// 取引が無い・期限切れ・ほかの人かほかのセッションかほかのチームのもの・済んだものを分けない（ほかの人の取引の有無を伝えない）
+const FLOW_INVALID = { code: "github_flow_invalid", status: 409, when: "always" } as const;
+
+const REPOSITORIES_PER_INSTALLATION_MAX = 1000;
+const githubId = z.int().min(1);
+const FLOW_ID = uuid(0xa401);
+
 // 割り当てを移す入力欄（R8）。移す先のチーム
 const TRANSFER_FIELDS = z.strictObject({ to_team_id: idOf("team") });
 
@@ -226,7 +245,8 @@ export const PROJECT_OPERATIONS = [
   }),
   human("projects.create", ["F4"], "teams.list", { ...OWNER_ONLY_IDEMPOTENT, allOrNothing: { maxItems: PROJECTS_CREATE_MAX_ITEMS } }, {
     fields: CREATE_FIELDS,
-    item: itemWith(CREATE_FIELDS, { team_id: idOf("team"), idempotency_key: uuidValue }),
+    reasons: [{ code: "primary_repository_missing", status: 409, when: "always" }, ...REPOSITORY_REASONS],
+    item: itemWith(CREATE_ITEM_FIELDS, { team_id: idOf("team"), idempotency_key: uuidValue }),
     sameTarget: "item",
     result: okItem(z.strictObject({ project_id: idOf("prj"), team_id: idOf("team") })),
     after: [
@@ -236,7 +256,7 @@ export const PROJECT_OPERATIONS = [
     examples: { normal: CREATED_PROJECTS.map((p) => one({ project_id: p.project_id, team_id: p.team_id })), edge: [] },
   }),
   // ask_human_only を変える要素だけ人だけ（docs/nd-factory/detail/api.md の「人に限る操作」）。委任が自分の答えられる問いの範囲を広げないため。
-  // 画面（R8）は名前だけを変えるので、ask_human_only の項目は受け持つ子（#5）が足す
+  // 今変えられるのは名前だけなので、人だけの要素はまだ無い。ask_human_only の項目は、問いの答えを作る子が足す
   write("projects.update", ["F4"], "manage", { ...OWNER_ONLY, humanOnly: "per_item" }, {
     fields: UPDATE_FIELDS,
     item: itemWith(UPDATE_FIELDS, { project_id: idOf("prj"), version }),
@@ -253,8 +273,72 @@ export const PROJECT_OPERATIONS = [
       edge: [list([{ ...INSTALLATIONS[0]!, account: "a".repeat(39), state: "suspended" as const, repositories: [] }])],
     },
   }),
-  // GitHub App を入れた後の戻りで結ぶ操作。結ぶ人の GitHub の token と許すリポジトリの選び方の入力が設計に無いため、形は後に書く
-  human("github_installations.link", ["F5"], "github_installations.list"),
+  // 導入を結ぶ流れの 3 つの操作（docs/nd-factory/detail/users-and-teams.md の「プロジェクトとリポジトリ」）。
+  // start は取引を作り、App を入れる URL と、もう入れてある App を結ぶための認可の URL を返す。state はどちらの URL にも入っている
+  human("github_installations.start", ["F5"], "github_installations.list", OWNER_ONLY_IDEMPOTENT, {
+    item: z.strictObject({ team_id: idOf("team"), idempotency_key: uuidValue }),
+    sameTarget: "item",
+    reasons: [APP_UNCONFIGURED],
+    result: okItem(z.strictObject({ state: uuidValue, install_url: z.url(), authorize_url: z.url() })),
+    examples: {
+      normal: [
+        one({
+          state: FLOW_ID,
+          install_url: `https://github.com/apps/acme-nd-factory/installations/new?state=${FLOW_ID}`,
+          authorize_url: `https://github.com/login/oauth/authorize?client_id=acme-client&state=${FLOW_ID}`,
+        }),
+      ],
+      edge: [],
+    },
+  }),
+  // 戻りの認可コードで結ぶ人を確かめ、その人が読める候補を返す。code は認可の情報。installation_id は戻りの URL の値で、
+  // 信じずに、その人から見える導入を絞る条件にだけ使う
+  human("github_installations.verify", ["F5"], "github_installations.list", { ...OWNER_ONLY_IDEMPOTENT, secretInput: true }, {
+    item: z.strictObject({ team_id: idOf("team"), state: uuidValue, code: z.string().min(1).max(512), installation_id: githubId.optional(), idempotency_key: uuidValue }),
+    sameTarget: "item",
+    reasons: [
+      APP_UNCONFIGURED,
+      FLOW_INVALID,
+      { code: "github_code_rejected", status: 409, when: "always" },
+      { code: "github_installation_not_visible", status: 409, when: "always" },
+      { code: "github_repositories_too_many", status: 409, when: "always" },
+    ],
+    result: okItem(
+      z.strictObject({
+        state: uuidValue,
+        installations: z.array(
+          z.strictObject({
+            installation_id: githubId,
+            account: z.string().min(1).max(39),
+            repositories: z.array(z.strictObject({ repository_id: githubId, name: githubRepo })).max(REPOSITORIES_PER_INSTALLATION_MAX),
+          }),
+        ),
+      }),
+    ),
+    examples: {
+      normal: [
+        one({
+          state: FLOW_ID,
+          installations: [{ installation_id: 1001, account: "acme", repositories: ["acme/web", "acme/ui", "acme/docs", "acme/api"].map((name, k) => ({ repository_id: 2001 + k, name })) }],
+        }),
+      ],
+      edge: [],
+    },
+  }),
+  // 取引に控えた候補の中から、チームに許すリポジトリを選んで結ぶ。候補の外が 1 つでもあれば結ばない
+  human("github_installations.link", ["F5"], "github_installations.list", OWNER_ONLY_IDEMPOTENT, {
+    item: z.strictObject({
+      team_id: idOf("team"),
+      state: uuidValue,
+      installation_id: githubId,
+      repository_ids: z.array(githubId).min(1).max(REPOSITORIES_PER_INSTALLATION_MAX),
+      idempotency_key: uuidValue,
+    }),
+    sameTarget: "item",
+    reasons: [FLOW_INVALID, { code: "github_repository_not_readable", status: 409, when: "always" }],
+    result: okItem(z.strictObject({ team_id: idOf("team"), installation_id: githubId })),
+    examples: { normal: [one({ team_id: TEAM_A, installation_id: 1001 })], edge: [] },
+  }),
   read("repositories.list", ["F5"], {
     item: z.strictObject({ project_id: idOf("prj"), ...pageItem }),
     result: okList(repositoryListRow),
@@ -268,7 +352,9 @@ export const PROJECT_OPERATIONS = [
   }),
   write("repositories.add", ["F5"], "manage", { ...OWNER_ONLY_IDEMPOTENT, allOrNothing: { maxItems: REPOSITORIES_ADD_MAX_ITEMS } }, {
     fields: ADD_FIELDS,
-    item: itemWith(ADD_FIELDS, { project_id: idOf("prj"), idempotency_key: uuidValue }),
+    // primary は、主を替えようとする要求を 409 で拒む（I1）ための項目。登録できるのはサブだけ
+    item: itemWith(ADD_FIELDS, { project_id: idOf("prj"), primary: z.boolean().optional(), idempotency_key: uuidValue }),
+    reasons: [{ code: "primary_repository_exists", status: 409, when: "always" }, ...REPOSITORY_REASONS],
     sameTarget: "item",
     result: okItem(z.strictObject({ repo_id: idOf("repo"), project_id: idOf("prj") })),
     after: [{ read: "repositories.list", target: "result.item.repo_id" }],
@@ -279,6 +365,7 @@ export const PROJECT_OPERATIONS = [
     fields: REASON_FIELDS,
     item: itemWith(REASON_FIELDS, { repo_id: idOf("repo"), project_id: idOf("prj") }),
     sameTarget: ["repo_id"],
+    reasons: [{ code: "primary_repository", status: 409, when: "always" }],
     result: okItem(z.strictObject({ repo_id: idOf("repo") })),
     examples: { normal: [one({ repo_id: REPOSITORIES[1]!.repo_id })], edge: [] },
   }),
@@ -326,6 +413,8 @@ export const PROJECT_OPERATIONS = [
     item: itemWith(REASON_FIELDS, { project_id: idOf("prj"), version }),
     sameTarget: ["project_id"],
     result: okItem(z.strictObject({ project_id: idOf("prj") })),
+    // 差し替えの途中・割り当ての移し・オーガナイザー・スプリントの順に見て、最初に当たったものを返す
+    reasons: [...TRANSFER_BLOCKED, { code: "organizers_not_ended", status: 409, when: "always" }, { code: "sprints_not_finished", status: 409, when: "always" }],
     examples: { normal: [one({ project_id: PROJECT_A })], edge: [] },
   }),
 ] as const;

@@ -8,4 +8,4 @@
 | --- | --- | --- | --- | --- | --- |
 | プロジェクト | — | 主リポジトリ 1 つとサブリポジトリ 0 以上の集まり。1 つのチームに割り当てる | — | — | `docs/nd-factory/design.md` |
 | プロジェクトの割り当て | — | プロジェクトを見られるチームを決める関係。作る・変える・外すのは `human_only`（P2） | — | — | `docs/nd-factory/design.md` |
-| GitHub App の導入 | — | GitHub の組織か個人のアカウントに nd-factory の GitHub App を入れたもの。チームが結ぶと、そのチームのプロジェクトがその導入のリポジトリを登録できる（登録する時に GitHub の権限を照合する）。同じ導入を複数のチームが結べる | — | — | `docs/nd-factory/detail/users-and-teams.md` |
+| GitHub App の導入 | — | GitHub の組織か個人のアカウントに nd-factory の GitHub App を入れたもの。チームの持ち主が結ぶと、その人が読めると確かめて許したリポジトリを、チームのプロジェクトへ登録できる。同じ導入を複数のチームが結べる | — | — | `docs/nd-factory/detail/users-and-teams.md` |

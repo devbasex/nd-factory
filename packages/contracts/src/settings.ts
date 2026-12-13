@@ -88,6 +88,19 @@ const githubLogin = z
     message: "signing_keys のどれかにする",
   });
 
+// リポジトリを読み書きする GitHub App（docs/operations/idp-and-apps.md の「GitHub App」）。
+// 空の {} で秘密の器だけを作り、人が器へ秘密の値を入れた後に app を書く。app が無い間は導入を結べない
+const githubApp = z.strictObject({
+  app: z
+    .strictObject({
+      id: z.int("整数にする").min(1, "1 以上にする"),
+      client_id: z.string().min(1, "空にできない"),
+      // App の公開の URL（https://github.com/apps/<slug>）の最後の部分
+      slug: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/, "App の URL の最後の部分（小文字の英数字とハイフン）にする"),
+    })
+    .optional(),
+});
+
 export const settingsSchema = z.strictObject({
   prefix: z
     .string()
@@ -102,6 +115,8 @@ export const settingsSchema = z.strictObject({
     // 無ければサインインの手段は Google だけになる
     github: githubLogin.optional(),
   }),
+  // 無ければ GitHub App を使わず、プロジェクトを作れない
+  github_app: githubApp.optional(),
   pipeline: z
     .strictObject({
       repository: z.string().regex(REPOSITORY_SHAPE, "<組織>/<名前> の形にする"),

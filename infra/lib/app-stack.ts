@@ -132,7 +132,22 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "local_inputs.create",
   "local_inputs.withdraw",
 ];
-const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS];
+
+// 同じく api-fn へ経路をつなぐ、プロジェクト・GitHub App の導入・リポジトリの操作（#5）。割り当てを移す操作と閉じる操作は #285 が足す
+export const PROJECT_OPERATIONS: readonly string[] = [
+  "projects.list",
+  "projects.get",
+  "projects.create",
+  "projects.update",
+  "github_installations.list",
+  "github_installations.start",
+  "github_installations.verify",
+  "github_installations.link",
+  "repositories.list",
+  "repositories.add",
+  "repositories.remove",
+];
+const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS];
 
 // api-fn が Cognito の利用者プールへ送る管理の操作（core の CognitoAdmin の 3 つ）
 const COGNITO_ADMIN_ACTIONS = ["cognito-idp:AdminGetUser", "cognito-idp:AdminUserGlobalSignOut", "cognito-idp:AdminDeleteUser"];
@@ -179,6 +194,8 @@ export class AppStack extends Stack {
     const users = new ServiceTable(this, USERS_TABLE_CONSTRUCT_ID, { purpose: "users", names: s });
     // チーム・席・招待、操作の記録、冪等の記録の表（#4）
     const teams = new ServiceTable(this, "DbTeams", { purpose: "teams", names: s });
+    // プロジェクト・リポジトリ・割り当て・GitHub App の導入の表（#5）
+    const projects = new ServiceTable(this, "DbProjects", { purpose: "projects", names: s });
     const audit = new ServiceTable(this, "DbAudit", { purpose: "audit", names: s });
     const idempotency = new ServiceTable(this, "DbIdempotency", { purpose: "idempotency", names: s });
 
@@ -193,13 +210,15 @@ export class AppStack extends Stack {
 
     const fn = this.addApiFunction({
       names,
-      tables: [users, teams, audit, idempotency],
+      tables: [users, teams, projects, audit, idempotency],
       userPool,
       client,
       loginDomain: loginDomainUrl(s, this.region),
       webOrigin,
       idps,
     });
+
+    this.addGithubApp(names, s.github_app, fn);
 
     // API。認証は api-fn の中の 1 か所で行い、HTTP API の JWT の認可を持たない（API の決定 48）
     const api = new HttpApi(this, "Api", {
@@ -312,7 +331,28 @@ export class AppStack extends Stack {
     return fn;
   }
 
-  // 利用者とチームの 18 の操作と、手元のマシンと手元の会話の 6 つの操作の POST の経路を api-fn へつなぐ。呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する
+  // リポジトリの GitHub App の秘密の器を 2 つ作る。app（App の ID など）は、人が器へ本物の値を入れた後に書く。
+  // 書いた設置でだけ、api-fn に App の値と器の名前を渡し、2 つの器の読み取りを許す
+  private addGithubApp(names: AppResourceNames, settings: Settings["github_app"], fn: NodejsFunction): void {
+    if (!settings) return;
+    const secret = (id: string, name: string, description: string) =>
+      new Secret(this, id, { secretName: name, description, generateSecretString: { passwordLength: 32, excludePunctuation: true } });
+    const clientSecret = secret("GithubAppClientSecret", names.githubAppClientSecret, "GitHub App の client secret。人が本物の値を入れる");
+    const privateKey = secret("GithubAppPrivateKey", names.githubAppPrivateKey, "GitHub App の秘密鍵（PEM）。人が本物の値を入れる");
+    const { app } = settings;
+    if (!app) return;
+    const environment = {
+      [API_ENV_NAMES.githubAppId]: String(app.id),
+      [API_ENV_NAMES.githubAppClientId]: app.client_id,
+      [API_ENV_NAMES.githubAppSlug]: app.slug,
+      [API_ENV_NAMES.githubAppClientSecretId]: clientSecret.secretArn,
+      [API_ENV_NAMES.githubAppPrivateKeyId]: privateKey.secretArn,
+    };
+    for (const [name, value] of Object.entries(environment)) fn.addEnvironment(name, value);
+    for (const s of [clientSecret, privateKey]) s.grantRead(fn);
+  }
+
+  // 利用者とチームの 18 の操作・プロジェクトの 11 の操作・手元のマシンと手元の会話の 10 の操作の POST の経路を api-fn へつなぐ。呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する
   // （経路ごとの許可は、経路が増えると関数のリソースベースポリシーの上限を超える）
   private addApiRoutes(api: HttpApi, fn: NodejsFunction): void {
     const routes = loadRoutes(routesData).filter((route) => API_FN_OPERATIONS.includes(route.operation));

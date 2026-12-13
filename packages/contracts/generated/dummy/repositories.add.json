@@ -79,6 +79,21 @@
       "ok": false,
       "status": 409,
       "reason": "not_applied"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "primary_repository_exists"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repository_not_allowed"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repository_already_added"
     }
   ],
   "byRole": null,
