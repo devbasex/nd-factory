@@ -85,7 +85,7 @@ const CREATED: MachineRow[] = Array.from({ length: AFTER_ROWS }, (_, k) =>
 // 登録の入力欄。フィンガープリントは端末キーの公開鍵のもの（STD160 の jkt）。チームの ID を受けない
 const CREATE_FIELDS = z.strictObject({ fingerprint: z.string().min(1).max(128), name: z.string().min(1).max(64) });
 
-// 外す入力欄。外す理由の種類は必ず選ぶ（既定の値を持たない）。自由な文の理由は任意（machine.md の決定 170）
+// 外す入力欄。外す理由の種類は必ず選ぶ（既定の値を持たない）。自由な文の理由は任意（machine-security.md の決定 170）
 const DELETE_FIELDS = z.strictObject({ removal_kind: z.enum(["no_longer_used", "compromised"]), reason: optionalReason });
 
 export const MACHINE_OPERATIONS = [

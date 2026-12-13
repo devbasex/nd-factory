@@ -1,8 +1,8 @@
 {
   "version": 1,
   "format": "json",
-  "source": "docs/glossary/glossary.json",
-  "document": "docs/glossary.md",
+  "source": "docs/nd-factory/glossary.json",
+  "document": "docs/nd-factory/glossary.md",
   "check": {
     "paths": [
       "issues/*/requirements.md",
@@ -89,12 +89,10 @@
         "考えの過程"
       ],
       "paths": [
-        "docs/design/**/*.md",
-        "docs/glossary/*.md",
+        "docs/nd-factory/glossary/*.md",
         "issues/*.md"
       ],
       "exclude": [
-        "docs/design-process/**",
         "docs/nd-factory/mock/project/**"
       ]
     }

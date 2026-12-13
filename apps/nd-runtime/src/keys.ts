@@ -15,7 +15,7 @@ import {
 import type { Io } from "./io.ts";
 import { readState, writeState, type RuntimeState } from "./state.ts";
 
-// `init`: 端末キーを OS の鍵の保管庫に作る。キーの作り直しは machine.md の決定 163 の条件に従う
+// `init`: 端末キーを OS の鍵の保管庫に作る。キーの作り直しは machine-security.md の決定 163 の条件に従う
 
 export type KeysDeps = KeyDeps & {
   /** 保管庫の検出の材料（テストが差し替える）。既定は本物 */

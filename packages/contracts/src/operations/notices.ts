@@ -56,7 +56,7 @@ export const NOTICE_OPERATIONS = [
     examples: { normal: [{ ok: true, item: { notice_id: `ntc_${uuid(0xf001)}`, read_at: "2026-01-02T03:04:05.000Z" } }], edge: [] },
   }),
   read("notification_targets.list", ["F15"]),
-  // Slack の登録を始め、認可の取引を人のサインインセッションに結ぶ（docs/design/execution.md#slack-の登録）
+  // Slack の登録を始め、認可の取引を人のサインインセッションに結ぶ（docs/nd-factory/detail/decisions.md#通知先の登録を結ぶ）
   human("notification_targets.authorize", ["F15"], "notification_targets.list"),
   // 送信先の値は秘密の値（docs/nd-factory/detail/api.md の「人に限る操作」）
   human("notification_targets.create", ["F15"], "notification_targets.list", { ...IDEMPOTENT, secretInput: true }),

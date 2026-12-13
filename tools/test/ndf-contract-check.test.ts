@@ -240,7 +240,7 @@ function pinnedContract(): Record<string, Json> {
   return contract;
 }
 
-/** 実行の設計（docs/design/execution.md の「渡す環境変数」の NDF の組）でランナーが手元のマシンへ渡す名前 */
+/** ランナーの設計（docs/nd-factory/detail/runner.md の「渡す環境変数」の NDF の組）でランナーが手元のマシンへ渡す名前 */
 const RUNNER_LOCAL_NAMES = [
   "NDF_FACTORY_RUN",
   READ_WORD,

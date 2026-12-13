@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { fakeTable, type FakeTable } from "../../../packages/core/test/fakes/table.ts";
 import { createScheduledHandler, purgeDeletedUsers, purgeMachine, purgeRetiredMachines, purgeUser, type ScheduledDeps } from "../src/entries/scheduled-fn.ts";
 
-// 定期ジョブ（登録を解除したマシンと、消した利用者の分の削除）。設計は issues/399/design-detail-server.md の「定期ジョブ」
+// 定期ジョブ（登録を解除したマシンと、消した利用者の分の削除）。設計は docs/nd-factory/detail/machines.md
 
 const NOW = Date.parse("2026-11-24T01:02:03.000Z");
 const DAY_MS = 86_400_000;

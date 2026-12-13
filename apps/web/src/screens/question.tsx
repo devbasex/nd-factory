@@ -27,7 +27,7 @@ type Question = Extract<ResultOf<GetOp>, { ok: true }>["item"];
 
 const ANSWER = "questions.answer";
 
-// 区分の値は NDF のもの（execution.md の「区分と、だれが答えられるか」）。プロジェクトが足した区分は値をそのまま出す
+// 区分の値は NDF のもの（decisions.md の「区分が、だれが答えられるかを決める」）。プロジェクトが足した区分は値をそのまま出す
 const CATEGORY_KEYS: Readonly<Record<string, MessageKey>> = {
   "ndf-ask:irreversible": "screens.question.categories.irreversible",
   "ndf-ask:cost": "screens.question.categories.cost",

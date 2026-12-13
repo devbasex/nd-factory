@@ -210,7 +210,7 @@
 .fd .signin .box{width:100%;max-width:400px;display:flex;flex-direction:column;gap:24px}
 .fd .signin .btn{width:100%;justify-content:center}
 
-/* 手元のマシン（#399。設計の正本は docs/design/remote.md の「画面」）: R2・R14 のセクション、R14 の登録のダイアログ、R17 の会話 */
+/* 手元のマシン（#399。設計の正本は docs/nd-factory/detail/local-conversation.md）: R2・R14 のセクション、R14 の登録のダイアログ、R17 の会話 */
 .fd .lm{gap:12px}
 .fd .lm-mach{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--border);border-radius:6px;background:var(--surface)}
 .fd .lm-mh{display:flex;align-items:center;gap:8px;flex-wrap:wrap}

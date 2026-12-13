@@ -6,7 +6,7 @@ import { putIfAbsent, replaceIfVersion, rowToCreate, type TransactItem } from ".
 import type { Row, StoredRow } from "./db.ts";
 import type { Id } from "./ids.ts";
 
-// 使える量の判定（docs/design/execution.md の「料金プランと月の上限額」、I8・I15）。プランの名前で分けず、プランの行の値だけで決める。
+// 使える量の判定（docs/nd-factory/detail/sprints.md の「決めたことと理由」、I8・I15）。プランの名前で分けず、プランの行の値だけで決める。
 // 金額は通貨つきの最小単位の整数で、違う通貨の値どうしを比べない（換算しない）
 
 export type Money = NonNullable<PlanRow["monthly_cap"]>;

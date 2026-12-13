@@ -10,7 +10,7 @@ import { pageItem } from "./paging.ts";
 import { list, one, uuid } from "./samples.ts";
 
 // F18・F27: 手元のマシンの配布物と、手元の会話の読み出し（#399）。
-// 手元の会話を読めるのは持ち主の利用者と、範囲に自分の手元のマシンを選んだ委任だけ（remote.md の決定 218・I30）
+// 手元の会話を読めるのは持ち主の利用者と、範囲に自分の手元のマシンを選んだ委任だけ（machines.md の決定 218・I30）
 const { read } = ownedBy("#399");
 // ndf run の進み具合の読み出し。会話と同じ人だけが読める。進み具合を書く・ndf run を操作する操作は持たない
 const { read: readRuns } = ownedBy("#402");
