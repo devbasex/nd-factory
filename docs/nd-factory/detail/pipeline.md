@@ -1,7 +1,13 @@
 ---
 covers:
   - "infra/bin/app-bootstrap.ts"
-  - "infra/lib/{app-bootstrap-template,assembly-check,assembly-digest,bootstrap-collision,confirmation-stage,deploy-guard,pipeline-stack}.ts"
+  - "infra/lib/app-bootstrap-template.ts"
+  - "infra/lib/assembly-check.ts"
+  - "infra/lib/assembly-digest.ts"
+  - "infra/lib/bootstrap-collision.ts"
+  - "infra/lib/confirmation-stage.ts"
+  - "infra/lib/deploy-guard.ts"
+  - "infra/lib/pipeline-stack.ts"
 ---
 # 反映のパイプライン
 
@@ -48,6 +54,7 @@ flowchart LR
 - **パイプライン自身は、このパイプラインで反映しない**。push だけで反映の権限を広げられることになる。設置のコマンドで、人が差分を見て反映する
 - **検査は Node.js の組み込みと AWS CLI だけで動かす**。反映のステージに依存のパッケージを入れると、それが変わったときに検査も変わる
 - **アプリ専用の bootstrap を使う**。CDK の標準のロールは、アカウントの中の何でも変えられる。設置ごとに絞れば、誤った変更の届く範囲がこの設置で止まる
+- **資源を作るロールに許す鍵での暗号化と復号は、DynamoDB を通したものだけにする**。DynamoDB は、専用の鍵で暗号化する表を作るとき、作る主体がその鍵で暗号化と復号をできるかも確かめるので、許可が無いと表を作れない。この設置のタグの鍵に限り、直に呼ぶことは許さないので、反映の権限だけで暗号文を開くことはできない
 - **GitHub の token を持たせない**。push を受けるだけなら要らない。持たせると、漏れたときにコードまで書き換えられる
 
 細かい仕様は [反映のパイプライン](../../specifications/deploy-pipeline.md)、打つ手順は [運用の手順](../../operations/pipeline-approval.md) にある。
