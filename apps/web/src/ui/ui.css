@@ -689,8 +689,12 @@ textarea {
     --nd-bar-space: 0px;
     scroll-padding-block-end: calc(var(--nd-nav-space) + var(--nd-bar-space) + var(--space-2));
   }
-  :root:has(.nd-top-action, .nd-answer-bar, .nd-chat-slots) {
+  :root:has(.nd-top-action, .nd-chat-slots) {
     --nd-bar-space: calc(var(--size-target-min) + var(--space-8));
+  }
+  /* 答えの 3 つのボタンは狭い幅で 2 段に折り返すので、2 段分を空ける */
+  :root:has(.nd-answer-bar) {
+    --nd-bar-space: calc(var(--size-target-min) * 2 + var(--space-8));
   }
   :root:has(.nd-composer) {
     --nd-bar-space: calc(var(--size-target-min) * 4 + var(--space-8));
