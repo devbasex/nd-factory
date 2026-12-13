@@ -24,7 +24,9 @@ type UserInstallation = { readonly installation_id: number; readonly account: st
 export type Installation = { readonly account: string; readonly state: "active" | "suspended"; readonly repositories: readonly GithubRepository[] };
 
 export type GithubIssue = { readonly number: number; readonly title: string; readonly url: string; readonly author: string | null; readonly milestone: string | null; readonly updated_at: string };
-// App がリポジトリの課題を読めない（Issues の権限が無い・導入の範囲に無い・導入が無いか止められた）
+// 先頭のコミットの検査をまとめた値。検査が 1 つも無ければ none
+type GithubPullRequest = { readonly head_sha: string; readonly changed_files: number; readonly changed_lines: number; readonly ci: "success" | "failure" | "pending" | "none" };
+// App がリポジトリの課題か Pull Request を読めない（権限が無い・導入の範囲に無い・導入が無いか止められた）
 type Unreadable = "unreadable";
 
 export type GithubApp = {
@@ -41,6 +43,8 @@ export type GithubApp = {
   openIssues(installationId: number, repository: string, after: string | null): Promise<{ readonly issues: readonly GithubIssue[]; readonly next: string | null } | Unreadable>;
   // 開いている課題の 1 件。無い番号・閉じた課題・Pull Request の番号なら null
   openIssue(installationId: number, repository: string, number: number): Promise<GithubIssue | null | Unreadable>;
+  // Pull Request の変更の量と検査の結果。無い番号なら null
+  pullRequest(installationId: number, repository: string, number: number): Promise<GithubPullRequest | null | Unreadable>;
 };
 
 export type GithubAppConfig = { readonly appId: string; readonly clientId: string; readonly slug: string; readonly clientSecretId: string; readonly privateKeyId: string };
@@ -97,6 +101,9 @@ function repositoriesOf(entries: readonly unknown[]): GithubRepository[] {
 const ISSUE_FIELDS = "number title url updatedAt state author { login } milestone { title }";
 const ISSUES_QUERY = `query($owner: String!, $name: String!, $after: String) { repository(owner: $owner, name: $name) { issues(first: ${PER_PAGE}, after: $after, states: OPEN, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ${ISSUE_FIELDS} } pageInfo { hasNextPage endCursor } } } }`;
 const ISSUE_QUERY = `query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { issue(number: $number) { ${ISSUE_FIELDS} } } }`;
+const PULL_REQUEST_QUERY =
+  "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { headRefOid changedFiles additions deletions commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } }";
+const CI_STATES: Readonly<Record<string, GithubPullRequest["ci"]>> = { SUCCESS: "success", FAILURE: "failure", ERROR: "failure", PENDING: "pending", EXPECTED: "pending" };
 // 導入の token を控える時間（GitHub の寿命は 1 時間）。App の権限を変えたら、この時間の後に効く
 const INSTALLATION_TOKEN_CACHE_MS = 300_000;
 
@@ -106,6 +113,14 @@ function issueOf(value: unknown): GithubIssue {
   const { number, title, url, updatedAt, author, milestone } = fieldsOf(value);
   if (!isGithubId(number) || typeof title !== "string" || typeof url !== "string" || typeof updatedAt !== "string") throw new Error("GitHub の課題の形が違う");
   return { number, title, url, author: textOrNull(fieldsOf(author)["login"]), milestone: textOrNull(fieldsOf(milestone)["title"]), updated_at: updatedAt };
+}
+
+function pullRequestOf(value: unknown): GithubPullRequest {
+  const { headRefOid: head, changedFiles, additions, deletions, commits } = fieldsOf(value);
+  if (typeof head !== "string" || typeof changedFiles !== "number" || typeof additions !== "number" || typeof deletions !== "number") throw new Error("GitHub の Pull Request の形が違う");
+  const nodes = fieldsOf(commits)["nodes"];
+  const rollup = fieldsOf(fieldsOf(Array.isArray(nodes) ? nodes[0] : null)["commit"])["statusCheckRollup"];
+  return { head_sha: head, changed_files: changedFiles, changed_lines: additions + deletions, ci: CI_STATES[String(fieldsOf(rollup)["state"])] ?? "none" };
 }
 
 export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: string) => Promise<string>, deps: OutboundDeps): GithubApp {
@@ -153,7 +168,7 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
   }
 
   // リポジトリの項目 1 つを読む。権限の不足と、App から見えないリポジトリは "unreadable"。項目だけが無ければ null
-  async function repositoryField(installationId: number, repository: string, query: string, variables: Readonly<Record<string, unknown>>, field: "issues" | "issue"): Promise<unknown> {
+  async function repositoryField(installationId: number, repository: string, query: string, variables: Readonly<Record<string, unknown>>, field: "issues" | "issue" | "pullRequest"): Promise<unknown> {
     const token = await installationToken(installationId);
     if (token === null) return "unreadable";
     const [owner, name] = repository.split("/");
@@ -168,7 +183,7 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
     const kinds = errors.map(fieldsOf);
     if (kinds.some((e) => e["type"] === "FORBIDDEN" || (e["type"] === "NOT_FOUND" && Array.isArray(e["path"]) && e["path"].length === 1))) return "unreadable";
     if (kinds.every((e) => e["type"] === "NOT_FOUND")) return null;
-    throw new Error("GitHub の課題を読めない");
+    throw new Error("GitHub の課題か Pull Request を読めない");
   }
 
   return {
@@ -241,6 +256,11 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
       const found = await repositoryField(installationId, repository, ISSUE_QUERY, { number }, "issue");
       if (found === "unreadable" || found === null) return found;
       return fieldsOf(found)["state"] === "OPEN" ? issueOf(found) : null;
+    },
+
+    async pullRequest(installationId, repository, number) {
+      const found = await repositoryField(installationId, repository, PULL_REQUEST_QUERY, { number }, "pullRequest");
+      return found === "unreadable" || found === null ? found : pullRequestOf(found);
     },
   };
 }

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { githubIssueRef, githubRepo, utcDateTime } from "../values.ts";
-import { inference, overwriteRow, place, reasonCode, type RowKey, versionlessRow } from "./common.ts";
+import { inference, overwriteRow, place, reasonCode, type RowKey, sha256Hex, versionlessRow } from "./common.ts";
 
 // db-sprints の行（スプリント・レーン・レーンの枠・進めている課題の印・スプリントの ID の引き当て）。
 // 規則は docs/nd-factory/detail/sprints.md にある
@@ -64,6 +64,8 @@ export const laneIssue = z.object({
   usd_minor: z.int().min(0).optional(),
   // プロセスが消えたと最初に知った時刻
   lost_since: utcDateTime.optional(),
+  // 待っている承認（decisions.md）。承認資料の要約値と、依頼を作った後はその ID、答えが確定した後は印を持つ
+  approval: z.object({ digest: sha256Hex, id: idOf("apr").optional(), answered: z.literal(true).optional() }).optional(),
 });
 export type LaneIssue = z.infer<typeof laneIssue>;
 
@@ -92,7 +94,7 @@ export const laneRow = overwriteRow(1, {
   stop_reason: stopReason.optional(),
   // 知らない status_version の進みを受けた
   status_unreadable: z.boolean(),
-  // 人を待つ課題の数
+  // 人を待つ課題の数。承認に答え終わった課題は数えない
   waiting_issues: z.int().min(0),
   // 終わっていないレーンだけが持つ、索引の鍵
   open_machine_id: idOf("mch").optional(),

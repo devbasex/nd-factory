@@ -73,8 +73,8 @@ describe("routeClientOf", () => {
   it("ほかのルートの操作の名前は型が拒み、実行の時も送らずに投げる", async () => {
     const send = vi.fn<ApiSender>();
     const client = routeClientOf("R6", send);
-    // @ts-expect-error R6 の表に無い（R7 の操作）
-    await expect(client.call("questions.answer", [{}])).rejects.toThrow(TypeError);
+    // @ts-expect-error R6 の表に無い（R5 の操作）
+    await expect(client.call("sprints.cancel", [{}])).rejects.toThrow(TypeError);
     // @ts-expect-error スキーマの正本に無い名前
     await expect(client.call("nowhere.get", [{}])).rejects.toThrow(TypeError);
     expect(send).not.toHaveBeenCalled();
@@ -155,7 +155,7 @@ describe("roleFor", () => {
   });
 
   it("ほかのルートは役割で出し分けず unknown", () => {
-    for (const route of ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R14", "R15", "R16"] as const) {
+    for (const route of ["R1", "R2", "R3", "R4", "R5", "R6", "R14", "R15", "R16"] as const) {
       expect(roleFor(route, { teamId: TEAM_A }, teams, { team_id: TEAM_A }), route).toBe("unknown");
     }
   });

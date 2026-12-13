@@ -5,7 +5,7 @@ import { snapshotKinds } from "./support/device-db.ts";
 import { assertBudget, countActions, type NetworkSetting, recordTiming, throttle } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// 手数の目標の 11 場面（web-routes.md の「手数の目標」。#28 の受け入れ条件 22）。BUDGET_SCENES から場面ごとのテストを作り、
+// 手数の目標の 10 場面（web-routes.md の「手数の目標」。#28 の受け入れ条件 22）。BUDGET_SCENES から場面ごとのテストを作り、
 // 始まりの画面から終わりの表示までの手数とページの数を数えて、上限を超えると落とす。
 // 端末の通知と Slack の中の操作は数えず、開く画面の URL を始まりに置いて、開く 1 手と 1 ページだけを数える。
 // 待ち時間は回線を 4G 相当に絞って測り、記録するだけで合否には使わない。記録の不足は全体の終わり（merge-timings.ts）が落とす。
@@ -15,7 +15,6 @@ const DUMMY = "http://localhost:4174";
 const PROD = "http://localhost:4173";
 const PROJECT_A = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 const APPROVAL = "apr_01935b4e-7c2a-7d10-8f3e-00000000d002";
-const QUESTION = "qst_01935b4e-7c2a-7d10-8f3e-00000000d003";
 const ORG_ACTIVE = "org_01935b4e-7c2a-7d10-8f3e-00000000c001";
 
 const CHAT = `${DUMMY}/p/${PROJECT_A}/organizers/${ORG_ACTIVE}`;
@@ -97,14 +96,6 @@ const FLOWS: Record<BudgetSceneName, (page: Page, info: TestInfo) => Promise<Run
     await run.tap(button(page, "差し戻す"));
     await main(page).getByLabel("理由", { exact: true }).fill("作り物の差し戻しの理由");
     await run.tap(button(page, "差し戻しを確定する"));
-    return run;
-  },
-  "S4 問い": async (page) => {
-    await openQueue(page);
-    const run = await begin(page, answered(page));
-    await run.tap(queueRow(page, QUESTION));
-    await run.tap(main(page).locator('input[type="radio"]').first());
-    await run.tap(button(page, "答える"));
     return run;
   },
   // 通知を押す 1 手で承認の詳細を開き、会話を通らない

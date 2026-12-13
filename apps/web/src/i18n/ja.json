@@ -88,9 +88,6 @@
     "approvalDetail": {
       "title": "承認の詳細"
     },
-    "question": {
-      "title": "問い"
-    },
     "projectSettings": {
       "title": "プロジェクトの設定"
     },
@@ -273,7 +270,6 @@
     "organizer_messages_create": "オーガナイザーの会話へ送る",
     "organizer_messages_withdraw": "会話の項目を取り下げる",
     "approvals_answer": "承認の依頼に答える",
-    "questions_answer": "問いに答える",
     "sprints_cancel": "スプリントを取り消す",
     "project_transfers_create": "割り当てを移す",
     "project_transfers_accept": "割り当てを受け入れる",
@@ -362,10 +358,8 @@
         "flow": "会話",
         "sprint": "スプリントの詳細を開く",
         "approval": "承認待ち",
-        "question": "問い",
         "answered": "答えた",
         "openApproval": "承認の画面を開く",
-        "openQuestion": "問いの画面を開く",
         "approveElsewhere": "承認は承認の画面のボタンで行います",
         "waiting_one": "承認待ち {{count}} 件",
         "waiting_other": "承認待ち {{count}} 件",
@@ -388,11 +382,10 @@
     },
     "approvals": {
       "kinds": {
-        "design": "設計承認",
-        "release": "リリース承認",
-        "redline": "レッドライン",
-        "issueRequest": "起票の依頼",
-        "question": "問い"
+        "design": "設計の承認",
+        "merge": "本番へのマージの承認",
+        "other": "承認",
+        "issueRequest": "起票の依頼"
       },
       "actions": {
         "filter": "プロジェクトで絞る"
@@ -400,6 +393,7 @@
       "items": {
         "stopped": "止まったオーガナイザー",
         "waiting": "人を待つもの",
+        "stoppedIssues": "止まった課題",
         "sprints": "動いているスプリント",
         "allProjects": "すべて",
         "unread": "未読",
@@ -457,27 +451,38 @@
         "comparedVisibility": "比べた公開範囲",
         "issueTitle": "題",
         "issueBody": "本文",
-        "labels": "ラベル"
+        "labels": "ラベル",
+        "summary": "設計の要約",
+        "designReview": "設計のレビュー",
+        "reviewSkipped": "レビューを省きました: {{reason}}",
+        "reviewed": "{{rounds}} 回レビューしました。残った指摘: {{count}} 件",
+        "documentDiff": "設計の文書の差分",
+        "pulls": "含む Pull Request",
+        "head": "先頭のコミット",
+        "into": "マージ先",
+        "deploysChecked": "検証環境の結果",
+        "risks": "未検証の危険",
+        "reask": "もう一度承認を求めた理由",
+        "noPullRequest": "無し",
+        "githubUnread": "変更の量と CI の結果は、GitHub から読めませんでした。",
+        "unknownFields": "この画面が知らない項目: {{names}}",
+        "truncated": "長いため途中で切った項目: {{names}}",
+        "ownerOnly": "答えられるのは、このレーンを動かしているマシンの持ち主だけです。"
       },
       "words": {
         "approved": "承認する",
         "request_changes": "差し戻す",
-        "rejected": "承認しない",
-        "retry": "やり直す",
-        "finish": "終える",
-        "cancel": "取り消す"
+        "drop": "この課題を外す",
+        "rejected": "承認しない"
       },
       "actions": {
         "confirmRequestChanges": "差し戻しを確定する",
-        "others": "ほかの答え",
         "createIssue": "起票する",
         "skipIssue": "起票しない"
       },
       "effects": {
-        "rejected": "レーンは取り消され、止まります。",
-        "retry": "レーンは止めず、同じ作業をやり直します。",
-        "finish": "残りを実行せずに終えます。",
-        "cancel": "レーンは取り消され、止まります。"
+        "drop": "この課題だけを取り消し、ほかの課題は続けます。Pull Request と作業場所は残ります。",
+        "mergeRequestChanges": "本番へのマージの承認を差し戻すと、この課題はそこで止まります。"
       },
       "ci": {
         "success": "CI は成功しました。",
@@ -488,25 +493,6 @@
       "outcomes": {
         "destination_unregistered": "起票しませんでした。送信先がプロジェクトに登録されていません",
         "visibility_widened": "起票しませんでした。送信先の公開範囲が広くなりました"
-      }
-    },
-    "question": {
-      "items": {
-        "question": "問い",
-        "background": "背景",
-        "sprint": "スプリント",
-        "lane": "レーン",
-        "humanOnly": "人だけが答えられる",
-        "recommended": "推し"
-      },
-      "categories": {
-        "irreversible": "取り消せない操作",
-        "cost": "費用",
-        "legal": "法務",
-        "humanAction": "人の操作の待ち"
-      },
-      "actions": {
-        "answer": "答える"
       }
     },
     "sprints": {
@@ -1159,40 +1145,6 @@
         "required": "差し戻す理由を書いてください",
         "tooLong": "理由が長すぎます",
         "invalid": "理由を書き直してください"
-      },
-      "drop_issues": {
-        "label": "外す課題",
-        "required": "外す課題を選んでください",
-        "tooLong": "外す課題が多すぎます",
-        "invalid": "外す課題を選び直してください",
-        "tooMany": "外す課題が多すぎます",
-        "tooFew": "外す課題を選んでください"
-      }
-    },
-    "questions_answer": {
-      "mode": {
-        "label": "答え方",
-        "required": "答え方を選んでください",
-        "tooLong": "答え方が長すぎます",
-        "invalid": "答え方を選び直してください"
-      },
-      "choice_id": {
-        "label": "選択肢",
-        "required": "選択肢を選んでください",
-        "tooLong": "選択肢が長すぎます",
-        "invalid": "選択肢を選び直してください"
-      },
-      "reason": {
-        "label": "添える文",
-        "required": "添える文を書いてください",
-        "tooLong": "添える文が長すぎます",
-        "invalid": "添える文を書き直してください"
-      },
-      "text": {
-        "label": "添える文",
-        "required": "答えを書いてください",
-        "tooLong": "答えが長すぎます",
-        "invalid": "答えを書き直してください"
       }
     },
     "sprints_cancel": {

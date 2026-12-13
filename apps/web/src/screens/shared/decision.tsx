@@ -14,9 +14,7 @@ import { TimeText } from "../../ui/time-text.tsx";
 import { useWriter } from "./use-writer.ts";
 import type { RereadRow, UnconfirmedWrite, Writer, WriteOutcome } from "./write.ts";
 
-// 承認の詳細（R6）と問い（R7）が共有する、答えの確定と状態の出し方（web-screens.md の「承認の流れ」）
-
-type DecisionRoute = "R6" | "R7";
+// 承認の詳細（R6）の、答えの確定と状態の出し方（web-screens.md の「承認の流れ」）
 
 export type PendingEntry = { answerTag: string; deadline: string };
 
@@ -60,10 +58,10 @@ export function withdrawEntry(device: NonNullable<ScreenIo["device"]>, entry: Pe
   void device.withdraw(entry.answerTag).then((result) => (result === "removed" ? undefined : unknown()), unknown);
 }
 
-type DecisionOptions<R extends DecisionRoute> = {
-  client: RouteClient<R>;
+type DecisionOptions = {
+  client: RouteClient<"R6">;
   io: ScreenIo;
-  op: Parameters<Writer<R>["submit"]>[0];
+  op: Parameters<Writer<"R6">["submit"]>[0];
   // 対象の ID の項目と値（アイテムのルートの ID）
   ids: Record<string, string>;
   targetId: string;
@@ -108,7 +106,7 @@ export type Decision = {
   withdraw(): void;
 };
 
-export function useDecision<R extends DecisionRoute>(o: DecisionOptions<R>): Decision {
+export function useDecision(o: DecisionOptions): Decision {
   const { client, io, op, ids, targetId, projectId, returnTo, reload } = o;
   const writer = useWriter(client, io, { returnTo, routeProjectId: projectId });
   const [busy, setBusy] = useState(false);

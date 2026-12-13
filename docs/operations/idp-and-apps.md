@@ -170,7 +170,7 @@ aws cloudformation describe-stack-events --profile <profile> \
    | Callback URL | `<画面の URL>/github/return` |
    | Request user authorization (OAuth) during installation | 有効。入れた後の戻りに、本人を確かめる `code` が付く |
    | Webhook の Active | 無効 |
-   | 権限 | Repository permissions の Metadata の読み取りと Issues の読み取りだけ。前の版で作った App には Issues の読み取りを足し、App を入れた組織の持ち主が、GitHub の画面で新しい権限を承認する。承認するまで、スプリントを始める画面に課題が出ない。一覧と理由は [GitHub App の権限](../nd-factory/detail/users-and-teams.md#github-app-の権限) にある |
+   | 権限 | Repository permissions の Metadata・Issues・Pull requests・Checks・Commit statuses の読み取りだけ。前の版で作った App には足りないものを足し、App を入れた組織の持ち主が、GitHub の画面で新しい権限を承認する。承認するまで、Issues が無ければスプリントを始める画面に課題が出ず、ほかの 3 つが無ければ承認の詳細に変更の量と CI の結果が出ない。一覧と理由は [GitHub App の権限](../nd-factory/detail/users-and-teams.md#github-app-の権限) にある |
    | Where can this GitHub App be installed? | 自分の組織だけで使うなら「Only on this account」。ほかの組織のリポジトリも使うなら「Any account」 |
 
 3. client secret と秘密鍵を作り、器へ入れる。手元に落とした 2 つのファイルは、入れた後に消す

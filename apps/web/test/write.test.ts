@@ -318,12 +318,10 @@ describe("isUnappliedEnd と judgeReread", () => {
   it("待っていて version が同じなら、未適用の終了のときだけ確定していない、ほかは処理中か分からない", () => {
     expect(judgeReread("approvals.answer", sent, unapplied, waiting)).toBe("not_confirmed");
     for (const v of notEnded) expect(judgeReread("approvals.answer", sent, v, waiting)).toBe("in_progress");
-    expect(judgeReread("questions.answer", { question_id: "q", version: 3 }, unapplied, waiting)).toBe("not_confirmed");
   });
 
   it("答え済みの依頼は changed で、確定とは扱わない", () => {
     expect(judgeReread("approvals.answer", sent, unapplied, { state: "answered", version: 4 })).toBe("changed");
-    expect(judgeReread("questions.answer", { version: 3 }, null, { state: "answered", version: 4 })).toBe("changed");
   });
 
   it("取り消し・移行・招待の行", () => {

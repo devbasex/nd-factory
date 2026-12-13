@@ -1,6 +1,7 @@
 import { access, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  approvalResponse,
   chunkRequest,
   chunkResponse,
   heartbeatRequest,
@@ -32,6 +33,7 @@ import {
   type ClientContext,
   type SendResult,
 } from "./client.ts";
+import { approvalDue } from "./approvals.ts";
 import {
   answerOnce,
   collectOnce,
@@ -576,6 +578,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       unreported,
       inputsDue,
       resultsDue: inputPlan().results.length > 0,
+      approvalDue: approvalDue(watchedLanes, laneStatuses) !== null,
       intervalMs: connected ? intervalMs : Math.min(intervalMs, DISCONNECTED_INTERVAL_MS),
       lastRoundAtMs,
     };
@@ -965,7 +968,23 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     return {};
   };
 
-  const STEPS = { heartbeat: () => doHeartbeat(), chunk: () => doChunkStep(), inputs: doInputs, results: doResults };
+  /** 求められた承認資料を 1 件送る。受けたか拒まれたら、次のハートビートの応答が求めるまで送らない */
+  const doApproval = async (): Promise<Step> => {
+    const request = approvalDue(watchedLanes, laneStatuses);
+    if (request === null) return {};
+    lastRequestAtMs = now();
+    lastRequestKind = "approval";
+    const result = await sendSigned("approvals/create", request, ctx);
+    const failed: Exclude<SendResult, { kind: "ok" }> | null = result.kind !== "ok" ? result : approvalResponse.safeParse(result.body).success ? null : { kind: "retry", reason: "response_invalid" };
+    if (failed === null || failed.kind === "rejected") {
+      watchedLanes = watchedLanes.map((lane) => (lane.lane_id === request.lane_id ? { ...lane, approvals_wanted: lane.approvals_wanted?.filter((issue) => issue !== request.issue) } : lane));
+    }
+    if (failed !== null) return handleFailure(failed);
+    await afterOk();
+    return {};
+  };
+
+  const STEPS = { heartbeat: () => doHeartbeat(), chunk: () => doChunkStep(), inputs: doInputs, results: doResults, approval: doApproval };
 
   const doChunkStep = async (): Promise<Step> => {
     const continuing = lastRequestKind === "chunk" && roundRemaining;

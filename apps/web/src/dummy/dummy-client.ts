@@ -61,9 +61,6 @@ import projectsCreate from "@nd-factory/contracts/generated/dummy/projects.creat
 import projectsGet from "@nd-factory/contracts/generated/dummy/projects.get.json";
 import projectsList from "@nd-factory/contracts/generated/dummy/projects.list.json";
 import projectsUpdate from "@nd-factory/contracts/generated/dummy/projects.update.json";
-import questionsAnswer from "@nd-factory/contracts/generated/dummy/questions.answer.json";
-import questionsGet from "@nd-factory/contracts/generated/dummy/questions.get.json";
-import questionsList from "@nd-factory/contracts/generated/dummy/questions.list.json";
 import repositoriesAdd from "@nd-factory/contracts/generated/dummy/repositories.add.json";
 import repositoriesList from "@nd-factory/contracts/generated/dummy/repositories.list.json";
 import repositoriesRemove from "@nd-factory/contracts/generated/dummy/repositories.remove.json";
@@ -75,6 +72,7 @@ import sprintsCancel from "@nd-factory/contracts/generated/dummy/sprints.cancel.
 import sprintsCreate from "@nd-factory/contracts/generated/dummy/sprints.create.json";
 import sprintsGet from "@nd-factory/contracts/generated/dummy/sprints.get.json";
 import sprintsList from "@nd-factory/contracts/generated/dummy/sprints.list.json";
+import stoppedIssuesList from "@nd-factory/contracts/generated/dummy/stopped_issues.list.json";
 import teamsCreate from "@nd-factory/contracts/generated/dummy/teams.create.json";
 import teamsGet from "@nd-factory/contracts/generated/dummy/teams.get.json";
 import teamsList from "@nd-factory/contracts/generated/dummy/teams.list.json";
@@ -162,9 +160,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "approvals.list": approvalsList as DummyDoc,
   "approvals.get": approvalsGet as DummyDoc,
   "approvals.answer": approvalsAnswer as DummyDoc,
-  "questions.list": questionsList as DummyDoc,
-  "questions.get": questionsGet as DummyDoc,
-  "questions.answer": questionsAnswer as DummyDoc,
+  "stopped_issues.list": stoppedIssuesList as DummyDoc,
   "sprints.list": sprintsList as DummyDoc,
   "sprints.get": sprintsGet as DummyDoc,
   "lanes.list": lanesList as DummyDoc,

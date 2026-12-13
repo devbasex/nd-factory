@@ -76,6 +76,10 @@
     "owner": "#6"
   },
   {
+    "operation": "machine.approvals.create",
+    "owner": "#8"
+  },
+  {
     "operation": "machine.local_messages.create",
     "owner": "#399"
   },

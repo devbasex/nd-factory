@@ -5,7 +5,7 @@ import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../opera
 import { at, version } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem, projectsItem } from "./paging.ts";
-import { APPROVAL_A, byProject, list, ORG_ACTIVE, PROJECT_A, PROJECT_B, QUESTION_A, SPRINT_A, uuid } from "./samples.ts";
+import { APPROVAL_A, byProject, list, ORG_ACTIVE, PROJECT_A, PROJECT_B, SPRINT_A, uuid } from "./samples.ts";
 
 // F24・F25: オーガナイザーと会話、オーガナイザーのランナー・手元のマシン向けの HTTP のルート（受け持つ子 #10）。専用の委任だけが呼べる issue_requests.create の制限（I24）の印は、
 // #10 が操作を中身ごと作るときに足す（docs/nd-factory/detail/contracts.md の「これから作るもの」）。
@@ -59,7 +59,6 @@ const messageKind = z.enum([
   "phase_report",
   "lane_event",
   "approval_waiting",
-  "question_waiting",
   "organizer_state",
 ]);
 
@@ -79,15 +78,14 @@ const messageRow = z.strictObject({
   // 人の項目をオーガナイザーへ渡した時刻と、取り下げた時刻。どちらも空なら渡す前（「キャッシュ中」）
   delivered_at: at.nullable(),
   withdrawn_at: at.nullable(),
-  // 承認待ちと問いの項目の、答えが確定した時刻。値があれば「答えた」を出す（docs/nd-factory/detail/organizer.md の「会話」）。
+  // 承認待ちの項目の、答えが確定した時刻。値があれば「答えた」を出す（docs/nd-factory/detail/organizer.md の「会話」）。
   // 答えを新しい項目としてどう記録するかは #10 が持ち、読み出しは元の項目にまとめて返す
   answered_at: at.nullable(),
   // 取り下げの項目が指す元の項目
   withdraws: idOf("msg").nullable(),
-  // フェーズの報告・レーンの動きのスプリント、承認待ちの依頼、問い
+  // フェーズの報告・レーンの動きのスプリント、承認待ちの依頼
   sprint_id: idOf("spr").nullable(),
   approval_id: idOf("apr").nullable(),
-  question_id: idOf("qst").nullable(),
   // オーガナイザーの状態の項目の、移った先の状態と止まった理由
   state_change: z.enum(["paused", "stopped", "resumed", "ended"]).nullable(),
   stop_reason: stopReason.nullable(),
@@ -165,7 +163,6 @@ const message = (n: number, over: Partial<MessageRow>): MessageRow => ({
   withdraws: null,
   sprint_id: null,
   approval_id: null,
-  question_id: null,
   state_change: null,
   stop_reason: null,
   ...over,
@@ -192,8 +189,8 @@ const MESSAGES: MessageRow[] = [
   message(3, { kind: "phase_report", body: "設計から実装へ進みました", sprint_id: SPRINT_A }),
   message(4, { kind: "lane_event", body: "レーン 1 が始まりました", sprint_id: SPRINT_A }),
   message(5, { kind: "approval_waiting", body: "設計の承認", approval_id: APPROVAL_A }),
-  // 承認待ちは待っているまま、問いは答えた後
-  message(6, { kind: "question_waiting", body: "課題を分けますか", question_id: QUESTION_A, answered_at: "2026-01-02T02:42:00.000Z" }),
+  // 1 つ目の承認待ちは待っているまま、2 つ目は答えた後
+  message(6, { kind: "approval_waiting", body: "本番へのマージの承認", approval_id: APPROVAL_A, answered_at: "2026-01-02T02:42:00.000Z" }),
   message(7, { kind: "organizer_state", state_change: "paused" }),
   message(8, { kind: "question", body: "レビューの観点を教えてください", author_name: "acme" }),
 ];

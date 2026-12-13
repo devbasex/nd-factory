@@ -168,6 +168,8 @@ const PROJECT_OPERATIONS: readonly string[] = [
   "repositories.remove",
 ];
 
+/** #8 が api-fn へつなぐ受け口 user の 4 の操作（承認の依頼と止まった課題）。スタックの DECISION_OPERATIONS と同じ集まり */
+const DECISION_OPERATIONS: readonly string[] = ["approvals.list", "approvals.get", "approvals.answer", "stopped_issues.list"];
 /** #6 が api-fn へつなぐ受け口 user の 11 の操作（スプリント・レーン・課題の候補・実行の場所）。スタックの SPRINT_OPERATIONS と同じ集まり */
 const SPRINT_OPERATIONS: readonly string[] = [
   "waiting_counts.get",
@@ -187,7 +189,7 @@ const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [
   {
     kind: "endpoint",
     endpoint: "user",
-    deployed: [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...SPRINT_OPERATIONS],
+    deployed: [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...SPRINT_OPERATIONS, ...DECISION_OPERATIONS],
     until: "残りの操作の課題",
     why: "#4 は受け口 user のうち処理を持つ 18 の操作を、#399・#400・#402 は手元のマシンと手元の会話の 10 の操作を、#5 はプロジェクトの 11 の操作を、#6 はスプリントと実行の場所の 11 の操作を api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
   },

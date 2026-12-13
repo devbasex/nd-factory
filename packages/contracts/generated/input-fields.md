@@ -120,23 +120,11 @@
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
 | --- | --- | --- | --- | --- |
 | `answer` = `"approved"` | `answer` | 定数 `"approved"` | 必須 | — |
-| `answer` = `"approved"` | `drop_issues` | 配列（整数） | 任意 | 1〜20 件 |
 | `answer` = `"request_changes"` | `answer` | 定数 `"request_changes"` | 必須 | — |
-| `answer` = `"request_changes"` | `reason` | 文字列 | 必須 | 1〜10000 字 |
-| `answer` = `"request_changes"` | `drop_issues` | 配列（整数） | 任意 | 1〜20 件 |
-| `answer` = `"rejected"`・`"retry"`・`"finish"`・`"cancel"` | `answer` | 列挙（`"rejected"`・`"retry"`・`"finish"`・`"cancel"`） | 必須 | — |
-| `answer` = `"rejected"`・`"retry"`・`"finish"`・`"cancel"` | `reason` | 文字列 | 任意 | 1〜10000 字 |
-| `answer` = `"rejected"`・`"retry"`・`"finish"`・`"cancel"` | `drop_issues` | 配列（整数） | 任意 | 1〜20 件 |
-
-## `questions.answer`
-
-| 枝 | 入力欄 | 型 | 必須 | 上限 |
-| --- | --- | --- | --- | --- |
-| `mode` = `"choice"` | `mode` | 定数 `"choice"` | 必須 | — |
-| `mode` = `"choice"` | `choice_id` | 文字列 | 必須 | 1〜100 字 |
-| `mode` = `"choice"` | `reason` | 文字列 | 任意 | 1〜10000 字 |
-| `mode` = `"text"` | `mode` | 定数 `"text"` | 必須 | — |
-| `mode` = `"text"` | `text` | 文字列 | 必須 | 1〜10000 字 |
+| `answer` = `"request_changes"` | `reason` | 文字列 | 必須 | 1〜2000 字 |
+| `answer` = `"drop"` | `answer` | 定数 `"drop"` | 必須 | — |
+| `answer` = `"rejected"` | `answer` | 定数 `"rejected"` | 必須 | — |
+| `answer` = `"rejected"` | `reason` | 文字列 | 任意 | 1〜2000 字 |
 
 ## `delegations.create`
 

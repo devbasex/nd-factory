@@ -23,6 +23,7 @@ function view(over: Partial<SendView> = {}): SendView {
     unreported: false,
     inputsDue: false,
     resultsDue: false,
+    approvalDue: false,
     intervalMs: sec(60),
     lastRoundAtMs: T0,
     ...over,
@@ -33,6 +34,7 @@ describe("nextSend", () => {
   it("画面からの入力は、会話のチャンクと量の上限の待ちより先に、結果から送る。70 秒を過ぎたハートビートと一時停止の間は先に送らない", () => {
     const busy = { inputsDue: true, hasPending: true, lastRoundAtMs: T0 - sec(100), chunksBlockedUntilMs: T0 + sec(30) };
     expect(nextSend(view({ ...busy, resultsDue: true }), T0 + sec(2)).kind).toBe("results");
+    expect(nextSend(view({ ...busy, inputsDue: false, approvalDue: true }), T0 + sec(2)).kind).toBe("approval");
     expect(nextSend(view(busy), T0 + sec(2)).kind).toBe("inputs");
     expect(nextSend(view(busy), T0 + sec(1)).kind).toBe("wait");
     expect(nextSend(view(busy), T0 + sec(70)).kind).toBe("heartbeat");

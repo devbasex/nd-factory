@@ -38,7 +38,6 @@ const READ_KIND: Record<RouteId, ReadKind> = {
   R3: "target",
   R5: "target",
   R6: "target",
-  R7: "target",
   R8: "target",
   R9: "target",
   R15: "target",
@@ -75,7 +74,6 @@ const SNAPSHOTS: Partial<Record<RouteId, readonly string[]>> = {
   R3: ["sprint-list"],
   R5: ["sprint", "approvals-list"],
   R6: ["approval"],
-  R7: ["question"],
   R14: ["self"],
   R15: ["organizers", "organizer-messages"],
   // オフラインでは、場所の一覧の写しのプロジェクトごとの写しを出す

@@ -13,11 +13,11 @@ const write = (name: string, idempotencyKey: boolean, item: z.ZodType, targetId:
 
 const OPS: OperationDef[] = [
   write(
-    "questions.answer",
+    "sprints.cancel",
     true,
-    z.strictObject({ question_id: z.string(), text: z.string(), version: z.number(), idempotency_key: z.string() }),
+    z.strictObject({ sprint_id: z.string(), text: z.string(), version: z.number(), idempotency_key: z.string() }),
     null,
-    ["question_id"],
+    ["sprint_id"],
   ),
   write("projects.close", false, z.strictObject({ project_id: z.string(), reason: z.string().optional(), version: z.number() }), null, ["project_id"]),
   write("projects.transfer_accept", false, z.strictObject({ project_id: z.string(), transfer_id: z.string() })),
@@ -30,10 +30,10 @@ const d = { clock, ops: OPS };
 describe("buildItem", () => {
   it("冪等キーを持つ操作にだけ idempotency_key を 1 つ入れ、返すキーと同じにする", () => {
     const built = buildItem(
-      { operation: "questions.answer", fields: { text: "はい" }, ids: { question_id: "q-1" }, check: { version: 3 } },
+      { operation: "sprints.cancel", fields: { text: "はい" }, ids: { sprint_id: "q-1" }, check: { version: 3 } },
       d,
     );
-    expect(built).toMatchObject({ ok: true, item: { question_id: "q-1", text: "はい", version: 3 } });
+    expect(built).toMatchObject({ ok: true, item: { sprint_id: "q-1", text: "はい", version: 3 } });
     if (!built.ok) throw new Error("組めない");
     expect(built.idempotencyKey).toEqual(expect.any(String));
     expect(built.item["idempotency_key"]).toBe(built.idempotencyKey);
@@ -49,7 +49,7 @@ describe("buildItem", () => {
   });
 
   it("押すたびに別の localId とキーを作る", () => {
-    const input = { operation: "questions.answer", fields: { text: "a" }, ids: { question_id: "q" }, check: { version: 1 } };
+    const input = { operation: "sprints.cancel", fields: { text: "a" }, ids: { sprint_id: "q" }, check: { version: 1 } };
     const [a, b] = [buildItem(input, d), buildItem(input, d)];
     if (!a.ok || !b.ok) throw new Error("組めない");
     expect(a.localId).not.toBe(b.localId);
@@ -57,7 +57,7 @@ describe("buildItem", () => {
   });
 
   it("形に外れると ok: false で外れた項目を返す", () => {
-    const missing = buildItem({ operation: "questions.answer", fields: { text: "a" }, ids: { question_id: "q" } }, d);
+    const missing = buildItem({ operation: "sprints.cancel", fields: { text: "a" }, ids: { sprint_id: "q" } }, d);
     expect(missing).toMatchObject({ ok: false, issues: [{ path: ["version"] }] });
     const extra = buildItem({ operation: "projects.close", fields: { id: "x" }, ids: { project_id: "p" }, check: { version: 1 } }, d);
     expect(extra.ok).toBe(false);
@@ -72,7 +72,7 @@ describe("buildItem", () => {
 
 describe("rebuildLegacy", () => {
   const legacy = {
-    operation: "questions.answer",
+    operation: "sprints.cancel",
     targetId: "q-1",
     projectId: "p-1",
     input: { text: "はい" },
@@ -83,7 +83,7 @@ describe("rebuildLegacy", () => {
   it("まだ送っていない旧形式の件を、件のキーのまま新しい形式で組む", () => {
     expect(rebuildLegacy(legacy, d)).toEqual({
       ok: true,
-      item: { question_id: "q-1", text: "はい", version: 2, idempotency_key: "key-legacy" },
+      item: { sprint_id: "q-1", text: "はい", version: 2, idempotency_key: "key-legacy" },
     });
   });
 

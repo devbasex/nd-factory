@@ -166,6 +166,84 @@ describe("レーンの課題の進み", () => {
   });
 });
 
+// NDF 12.2.2 の、設計の承認の材料と、本番へのマージの承認の材料の形（中身は作り物）
+const DESIGN = {
+  what: "設計の方針",
+  pr: "https://github.com/acme/app/pull/5",
+  summary: "## 決めたこと",
+  diff: "@@ -1 +1 @@\n-a\n+b",
+  design_review: { rounds: 1, findings: [{ severity: "minor", aspect: "existing_code", path: "docs/a.md", line: 3, body: "節が古い" }], done: true },
+};
+const MERGE = { what: "本番へのマージ", pulls: ["https://github.com/acme/app/pull/5"], head: "0123456789abcdef0123456789abcdef01234567", into: "承認すると main へマージし、本番へ反映され得る", deploys_checked: ["無い"], risks: ["差分のレビュー: していない"] };
+
+describe("承認資料", () => {
+  const approvalsOf = async (over: Record<string, unknown>) => {
+    const { statuses } = await readNdfRuns(returns(output([item(1, { result: "waiting", step: "approve_design", approval: DESIGN, ...over })])), [repo], NOW);
+    return { digest: statuses[0]?.items[0]?.approval_digest, approval: statuses[0]?.approvals[0] };
+  };
+
+  it("設計の承認と本番へのマージの承認を、承認資料の項目にする", async () => {
+    const design = await approvalsOf({});
+    expect(design.approval).toEqual({
+      issue: 1,
+      step: "approve_design",
+      what: "設計の方針",
+      digest: design.digest,
+      material: { summary: DESIGN.summary, diff: DESIGN.diff, design_review: { skipped: null, rounds: 1, findings: DESIGN.design_review.findings }, merge: null, unknown_fields: [], truncated: [] },
+    });
+    const { what: _what, ...merge } = MERGE;
+    expect((await approvalsOf({ step: "approve_merge", approval: MERGE })).approval?.material).toEqual({ summary: null, diff: null, design_review: null, merge: { ...merge, reask: null }, unknown_fields: [], truncated: [] });
+    expect((await approvalsOf({ approval: { ...DESIGN, design_review: { skipped: "モードを選んだ理由" } } })).approval?.material.design_review).toEqual({ skipped: "モードを選んだ理由", rounds: null, findings: [] });
+  });
+
+  it("要約値に費用と CI の結果を入れない。承認の中身・工程・課題が変われば変わる（I5）", async () => {
+    const { digest } = await approvalsOf({});
+    expect(digest).toMatch(/^[0-9a-f]{64}$/);
+    expect((await approvalsOf({ usd: 9.5, ci: "failure", pr: 5, updated_at: "2026-12-13T15:49:26+00:00" })).digest).toBe(digest);
+    // 鍵の順だけの違いでは変わらない
+    expect((await approvalsOf({ approval: Object.fromEntries(Object.entries(DESIGN).reverse()) })).digest).toBe(digest);
+    for (const over of [{ approval: { ...DESIGN, diff: "x" } }, { approval: { ...DESIGN, rollback: "新しい項目" } }, { step: "approve_merge" }, { name: "#2" }]) expect((await approvalsOf(over)).digest).not.toBe(digest);
+  });
+
+  it("差分は 1 MB で切り、切ったことと、知らない項目と形の違う項目の名前を添える。要約値は切る前の値から作る", async () => {
+    const long = "あ".repeat(400_000);
+    const a = await approvalsOf({ approval: { ...DESIGN, diff: `${long}a`, rollback: "新しい項目", summary: 1 } });
+    const b = await approvalsOf({ approval: { ...DESIGN, diff: `${long}b`, rollback: "新しい項目", summary: 1 } });
+    expect(a.digest).not.toBe(b.digest);
+    expect(a.approval?.material).toMatchObject({ summary: null, unknown_fields: ["summary", "rollback"], truncated: ["diff"] });
+    const diff = a.approval?.material.diff ?? "";
+    expect(Buffer.byteLength(diff)).toBeLessThanOrEqual(1_048_576);
+    expect(diff).toMatch(/^あ+$/);
+  });
+
+  it("秘密の形の値を伏せてから送る。要約値は伏せる前の値から作る", async () => {
+    const secret = `ghp_${"A1b2".repeat(9)}`;
+    const read = await approvalsOf({ approval: { ...DESIGN, summary: secret } });
+    expect(read.approval?.material.summary).toBe("[redacted]");
+    expect(read.digest).not.toBe((await approvalsOf({ approval: { ...DESIGN, summary: "[redacted]" } })).digest);
+  });
+
+  it("承認を待っていない課題と、読めない形の承認には付けない", async () => {
+    expect(await approvalsOf({ result: "running" })).toEqual({ digest: undefined, approval: undefined });
+    expect(await approvalsOf({ approval: "x" })).toEqual({ digest: undefined, approval: undefined });
+  });
+
+  it("サーバーが求めた承認資料を 1 回送り、求められていなければ送らない", async () => {
+    const LANE = { lane_id: "lane_01890a5d-ac96-774b-bcce-000000000001" as const, generation: 2, repository: "acme/App", issues: [1] };
+    h = await createHarness({ state: { run_repos: [repo] } });
+    h.server.lanes = [LANE];
+    h.start({ ndf: returns(output([item(1, { result: "waiting", step: "approve_design", approval: DESIGN })])), git: returns(ok("git@github.com:acme/app.git\n")) });
+    const digest = () => h!.server.heartbeats.at(-1)?.lane_runs?.[0]?.items[0]?.approval_digest;
+    await h.runUntil(() => digest() !== undefined);
+    expect(h.server.approvals).toEqual([]);
+    h.server.lanes = [{ ...LANE, approvals_wanted: [1] }];
+    await h.runUntil(() => h!.server.approvals.length > 0);
+    await h.runFor(130_000);
+    expect(h.server.approvals).toEqual([expect.objectContaining({ lane_id: LANE.lane_id, generation: 2, issue: 1, step: "approve_design", digest: digest() })]);
+    expect(h.server.invalid).toBe(0);
+  });
+});
+
 describe("ndfLaneProblem", () => {
   it.each([
     [null, returns(ok("usage: ndf run [--detach] [--status]\n"))],

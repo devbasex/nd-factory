@@ -1,4 +1,4 @@
-import { chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type InputResult, type MachineInput, type WatchedLane } from "@nd-factory/contracts/machine-endpoint";
+import { approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type InputResult, type MachineInput, type WatchedLane } from "@nd-factory/contracts/machine-endpoint";
 import { reply, startServer, type FakeServer, type Recorded } from "../support.ts";
 
 // 偽のエンドポイント machine。ハートビートとチャンクの要求を形の検査にかけて記録し、チャンクはオフセットで照合して応答する。
@@ -33,6 +33,8 @@ export type MachineServer = {
   /** 応答の `lanes`（進みを知らせてほしいレーン） */
   lanes: WatchedLane[];
   inputResults: InputResult[];
+  /** 受けた承認資料。受けた課題は、応答の `lanes` の `approvals_wanted` から外れる */
+  approvals: ApprovalRequest[];
   /** 要求の本文の検査で落ちたものの数 */
   invalid: number;
   close(): Promise<void>;
@@ -50,6 +52,7 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     inputs: [],
     lanes: [],
     inputResults: [],
+    approvals: [],
     invalid: 0,
     close: async () => undefined,
   };
@@ -69,6 +72,16 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
       }
       server.heartbeats.push(parsed.data);
       return reply(res, 200, { request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }), ...(server.inputs.length === 0 ? {} : { has_inputs: true }), ...(server.lanes.length === 0 ? {} : { lanes: server.lanes }) }, { "DPoP-Nonce": `nonce-${index}` });
+    }
+    if (req.path.endsWith("/approvals/create")) {
+      const parsed = approvalRequest.safeParse(json);
+      if (!parsed.success) {
+        server.invalid += 1;
+        return reply(res, 400, { reason: "invalid" });
+      }
+      server.approvals.push(parsed.data);
+      server.lanes = server.lanes.map(({ approvals_wanted: _wanted, ...lane }) => lane);
+      return reply(res, 200, { result: "recorded", request_interval_seconds: opts.interval ?? 2 });
     }
     if (req.path.endsWith("/local_inputs/list")) {
       if (!inputsRequest.safeParse(json).success) server.invalid += 1;

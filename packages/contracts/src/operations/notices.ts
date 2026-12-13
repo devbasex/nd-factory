@@ -5,7 +5,7 @@ import { noticeKind } from "../rows/notices.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy, SYNC_OUTBOUND } from "./marks.ts";
 import { pageItem } from "./paging.ts";
-import { APPROVAL_A, list, PROJECT_A, PROJECT_B, QUESTION_A, SPRINT_A, uuid } from "./samples.ts";
+import { APPROVAL_A, list, PROJECT_A, PROJECT_B, SPRINT_A, uuid } from "./samples.ts";
 
 // F14・F15: 知らせ・通知先（受け持つ子 #8）
 const { read, write, human } = ownedBy("#8");
@@ -15,8 +15,8 @@ const noticeListRow = z.strictObject({
   notice_id: idOf("ntc"),
   project_id: idOf("prj"),
   kind: noticeKind,
-  // 依頼・問い・スプリントの ID
-  target_id: z.union([idOf("apr"), idOf("qst"), idOf("spr")]),
+  // 依頼・スプリントの ID
+  target_id: z.union([idOf("apr"), idOf("spr")]),
   occurred_at: at,
   // 空は未読
   read_at: at.nullable(),
@@ -33,10 +33,10 @@ const notice = (n: number, over: Partial<NoticeListRow>): NoticeListRow => ({
   ...over,
 });
 
-// 新しい順。承認と問いは未読、スプリントは既読
+// 新しい順。承認と止まったスプリントは未読、終わったスプリントは既読
 const NOTICES: NoticeListRow[] = [
   notice(1, {}),
-  notice(2, { kind: "question", target_id: QUESTION_A }),
+  notice(2, { kind: "sprint_stopped", target_id: SPRINT_A }),
   notice(3, { project_id: PROJECT_B, kind: "sprint_finished", target_id: SPRINT_A, read_at: "2026-01-02T00:30:00.000Z" }),
 ];
 

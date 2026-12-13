@@ -144,7 +144,7 @@ const accept = { transfer: { teamId: "t-new", transferId: "tr-1" }, projectId: "
 describe("そろえ方", () => {
   it("段 1、段 2、段 3、段 4 の順に打つ", async () => {
     const t = await setup();
-    await t.enqueue("questions.answer");
+    await t.enqueue("sprints.cancel");
     t.replies.push(() => void t.order.push("send"));
     expect(await t.sync.runOnce()).toMatchObject({ kind: "done", sent: "done", reloadFailedAt: null });
     expect(t.order).toEqual(["projects", "teams", "send", "screen", "lists"]);
@@ -153,7 +153,7 @@ describe("そろえ方", () => {
 
   it("つながっていなければ確定待ちを送らず、つながった後に送る", async () => {
     const t = await setup();
-    await t.enqueue("questions.answer");
+    await t.enqueue("sprints.cancel");
     t.setOnline(false);
     expect(await t.sync.runOnce()).toEqual({ kind: "offline" });
     expect(t.requests).toEqual([]);
@@ -169,7 +169,7 @@ describe("そろえ方", () => {
     t.readers.screen = async () => sprint("spr-1");
     await t.sync.runOnce();
     expect(await t.db.count("snapshots")).toBeGreaterThan(0);
-    await t.enqueue("questions.answer");
+    await t.enqueue("sprints.cancel");
     const row = (await t.db.get("authz", "authz"))!;
     await t.db.put("authz", { ...row, data: new Uint8Array(32).buffer });
     t.setOnline(false);
@@ -183,7 +183,7 @@ describe("そろえ方", () => {
 
   it("projects.list を読み切れなければ、何も消さず送らない", async () => {
     const t = await setup();
-    await t.enqueue("questions.answer", "q", { projectId: "p-other" });
+    await t.enqueue("sprints.cancel", "q", { projectId: "p-other" });
     t.readers.projects = async () => ({ kind: "temporary" });
     expect(await t.sync.runOnce()).toMatchObject({ kind: "failed", reloadFailedAt: NOW });
     expect(await t.db.count("outbox")).toBe(1);
@@ -221,7 +221,7 @@ describe("そろえ方", () => {
 
   it("見られなくなったプロジェクトの件は送らず保留に移し、場所の一覧を置き換える", async () => {
     const t = await setup();
-    await t.enqueue("questions.answer", "q", { projectId: "p-lost" });
+    await t.enqueue("sprints.cancel", "q", { projectId: "p-lost" });
     await t.sync.runOnce();
     expect(t.writes()).toEqual([]);
     expect(await t.held()).toEqual(["revoked"]);
@@ -285,7 +285,7 @@ describe("そろえ方", () => {
 
   it("待機の期限までは段 2 だけを打たない", async () => {
     const t = await setup();
-    await t.enqueue("questions.answer");
+    await t.enqueue("sprints.cancel");
     await t.wait.write(t.owner, { retryUntil: NOW + 1, backoffMs: 0 });
     expect(await t.sync.runOnce()).toMatchObject({ sent: "skipped" });
     expect(t.order).toEqual(["projects", "teams", "screen", "lists"]);
@@ -372,7 +372,7 @@ describe("そろえ方", () => {
 
   it("ログに ID と入力を出さない", async () => {
     const t = await setup();
-    await t.enqueue("questions.answer", "secret-input");
+    await t.enqueue("sprints.cancel", "secret-input");
     t.replies.push(() => denied(409, "state_mismatch"));
     await t.sync.runOnce();
     const text = JSON.stringify(t.logs);

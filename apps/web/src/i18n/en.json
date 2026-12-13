@@ -88,9 +88,6 @@
     "approvalDetail": {
       "title": "Approval"
     },
-    "question": {
-      "title": "Question"
-    },
     "projectSettings": {
       "title": "Project settings"
     },
@@ -273,7 +270,6 @@
     "organizer_messages_create": "Send to the organizer chat",
     "organizer_messages_withdraw": "Withdraw a chat item",
     "approvals_answer": "Answer an approval request",
-    "questions_answer": "Answer a question",
     "sprints_cancel": "Cancel a sprint",
     "project_transfers_create": "Move an assignment",
     "project_transfers_accept": "Accept an assignment",
@@ -362,10 +358,8 @@
         "flow": "Conversation",
         "sprint": "Open the sprint",
         "approval": "Waiting for approval",
-        "question": "Question",
         "answered": "Answered",
         "openApproval": "Open the approval",
-        "openQuestion": "Open the question",
         "approveElsewhere": "Approve with the buttons on the approval screen",
         "waiting_one": "{{count}} waiting for approval",
         "waiting_other": "{{count}} waiting for approval",
@@ -389,10 +383,9 @@
     "approvals": {
       "kinds": {
         "design": "Design approval",
-        "release": "Release approval",
-        "redline": "Red line",
-        "issueRequest": "Issue request",
-        "question": "Question"
+        "merge": "Production merge approval",
+        "other": "Approval",
+        "issueRequest": "Issue request"
       },
       "actions": {
         "filter": "Filter by project"
@@ -400,6 +393,7 @@
       "items": {
         "stopped": "Stopped organizers",
         "waiting": "Waiting for a person",
+        "stoppedIssues": "Stopped issues",
         "sprints": "Active sprints",
         "allProjects": "All",
         "unread": "Unread",
@@ -457,27 +451,38 @@
         "comparedVisibility": "Compared visibility",
         "issueTitle": "Title",
         "issueBody": "Body",
-        "labels": "Labels"
+        "labels": "Labels",
+        "summary": "Design summary",
+        "designReview": "Design review",
+        "reviewSkipped": "The review was skipped: {{reason}}",
+        "reviewed": "Rounds of review: {{rounds}}. Open findings: {{count}}",
+        "documentDiff": "Design document diff",
+        "pulls": "Pull requests included",
+        "head": "Head commit",
+        "into": "Merge target",
+        "deploysChecked": "Staging results",
+        "risks": "Unverified risks",
+        "reask": "Why approval was requested again",
+        "noPullRequest": "None",
+        "githubUnread": "The size of the change and the CI result could not be read from GitHub.",
+        "unknownFields": "Fields this screen does not know: {{names}}",
+        "truncated": "Fields cut because they are long: {{names}}",
+        "ownerOnly": "Only the owner of the machine that runs this lane can answer."
       },
       "words": {
         "approved": "Approve",
         "request_changes": "Request changes",
-        "rejected": "Reject",
-        "retry": "Retry",
-        "finish": "Finish",
-        "cancel": "Cancel the lane"
+        "drop": "Drop this issue",
+        "rejected": "Reject"
       },
       "actions": {
         "confirmRequestChanges": "Confirm the request for changes",
-        "others": "Other answers",
         "createIssue": "Create the issue",
         "skipIssue": "Do not create the issue"
       },
       "effects": {
-        "rejected": "The lane is canceled and stops.",
-        "retry": "The lane does not stop and does the same work again.",
-        "finish": "The lane ends without running the rest.",
-        "cancel": "The lane is canceled and stops."
+        "drop": "Only this issue is canceled, and the other issues continue. The pull request and the working copy remain.",
+        "mergeRequestChanges": "If you request changes to a production merge, this issue stops there."
       },
       "ci": {
         "success": "CI passed.",
@@ -488,25 +493,6 @@
       "outcomes": {
         "destination_unregistered": "The issue was not created. The destination is not registered in the project",
         "visibility_widened": "The issue was not created. The destination became more visible"
-      }
-    },
-    "question": {
-      "items": {
-        "question": "Question",
-        "background": "Background",
-        "sprint": "Sprint",
-        "lane": "Lane",
-        "humanOnly": "Only a person can answer",
-        "recommended": "Recommended"
-      },
-      "categories": {
-        "irreversible": "Irreversible operation",
-        "cost": "Cost",
-        "legal": "Legal",
-        "humanAction": "Waiting for a human action"
-      },
-      "actions": {
-        "answer": "Answer"
       }
     },
     "sprints": {
@@ -1159,40 +1145,6 @@
         "required": "Write why you request changes",
         "tooLong": "The reason is too long",
         "invalid": "Rewrite the reason"
-      },
-      "drop_issues": {
-        "label": "Issues to drop",
-        "required": "Choose the issues to drop",
-        "tooLong": "Too many issues to drop",
-        "invalid": "Choose the issues again",
-        "tooMany": "Too many issues to drop",
-        "tooFew": "Choose the issues to drop"
-      }
-    },
-    "questions_answer": {
-      "mode": {
-        "label": "Answer type",
-        "required": "Choose how to answer",
-        "tooLong": "The answer type is too long",
-        "invalid": "Choose the answer type again"
-      },
-      "choice_id": {
-        "label": "Option",
-        "required": "Choose an option",
-        "tooLong": "The option is too long",
-        "invalid": "Choose the option again"
-      },
-      "reason": {
-        "label": "Note",
-        "required": "Write a note",
-        "tooLong": "The note is too long",
-        "invalid": "Rewrite the note"
-      },
-      "text": {
-        "label": "Note",
-        "required": "Write your answer",
-        "tooLong": "The answer is too long",
-        "invalid": "Rewrite your answer"
       }
     },
     "sprints_cancel": {

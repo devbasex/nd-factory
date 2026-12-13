@@ -367,6 +367,16 @@ describe("課題の読み取り（GraphQL）", () => {
     expect(a.gh.requests.filter((r) => r.endsWith("/access_tokens"))).toHaveLength(1);
   });
 
+  it("Pull Request の変更の量と、先頭のコミットの検査の結果を返す", async () => {
+    const head = "0123456789abcdef0123456789abcdef01234567";
+    const answer = (state: string | null) => () =>
+      Response.json({ data: { repository: { pullRequest: { headRefOid: head, changedFiles: 2, additions: 30, deletions: 4, commits: { nodes: [{ commit: { statusCheckRollup: state === null ? null : { state } } }] } } } } });
+    const read = (state: string | null) => app(answer(state)).github.pullRequest(1001, "acme/Web", 5);
+    expect(await read("SUCCESS")).toEqual({ head_sha: head, changed_files: 2, changed_lines: 34, ci: "success" });
+    expect((await Promise.all(["FAILURE", "ERROR", "PENDING", "EXPECTED", null].map(read))).map((r) => (r as { ci: string }).ci)).toEqual(["failure", "failure", "pending", "pending", "none"]);
+    expect(await app(() => Response.json({ data: { repository: { pullRequest: null } }, errors: [{ type: "FORBIDDEN", path: ["repository", "pullRequest"] }] })).github.pullRequest(1001, "acme/Web", 5)).toBe("unreadable");
+  });
+
   it("権限の不足・見えないリポジトリ・無い導入は unreadable、無い番号と閉じた課題は null", async () => {
     const error = (type: string, path: string[], data: object) => () => Response.json({ data, errors: [{ type, path }] });
     expect(await app(error("FORBIDDEN", ["repository", "issues"], { repository: null })).github.openIssues(1001, "acme/Web", null)).toBe("unreadable");

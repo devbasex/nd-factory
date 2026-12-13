@@ -1,4 +1,5 @@
 import {
+  type ApprovalRequest,
   type LaneInstruction,
   type LaneInstructionResult,
   type LaneRun,
@@ -8,12 +9,14 @@ import {
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import type { LaneRow } from "@nd-factory/contracts/rows/sprints";
 import { cond, type TransactItem } from "@nd-factory/core/conditional-write";
+import type { Clock } from "@nd-factory/core/clock";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Logger } from "@nd-factory/core/log";
+import { createApproval } from "../decisions/create.ts";
 import { loadProject, projectPk } from "../projects/rows.ts";
 import { changeSprint, readLane, type SprintAt } from "./rows.ts";
 import { hostRefusal, teamLaneLimit } from "./rules.ts";
-import { afterRun, assigned, isEnded, isReady, isReporting, isUnfinished, launched, launchFailed, machineLost, numberOf, received, unassigned, UNCLAIMED_MS } from "./state.ts";
+import { afterRun, assigned, isEnded, isReady, isReporting, isUnfinished, launched, launchFailed, machineLost, numberOf, received, unassigned, UNCLAIMED_MS, wantsApproval } from "./state.ts";
 
 // エンドポイント machine と定期ジョブが呼ぶレーンの部品。マシンの要求の照合と操作の記録が確定した後に呼び、レーンごとに別のトランザクションで書く。
 // どれも何度呼んでも同じ結果になる。途中で外れた分は、次のハートビートが同じ一覧から続ける
@@ -73,6 +76,11 @@ async function assign(pass: Pass, machine: MachineRow, lane: LaneRow): Promise<v
 const pendingInstruction = (lane: LaneRow): boolean => lane.state === "assigned";
 const numbersOf = (lane: LaneRow): number[] => lane.issues.filter(isUnfinished).map((i) => numberOf(i.issue));
 
+const watchedOf = (lane: LaneRow): WatchedLane => {
+  const wanted = lane.issues.filter(wantsApproval).map((i) => numberOf(i.issue));
+  return { lane_id: lane.lane_id, generation: lane.generation, repository: lane.repository, issues: numbersOf(lane), ...(wanted.length === 0 ? {} : { approvals_wanted: wanted }) };
+};
+
 export type LaneHeartbeat = { readonly lanes?: WatchedLane[]; readonly has_lane_instructions?: true };
 
 // ハートビートに載った進みを当て、受け取られない割り当てを戻し、待ちのレーンを待ち始めた順に割り当てる。
@@ -119,7 +127,7 @@ async function lanesHeartbeat(db: Db, input: { readonly machine: MachineRow; rea
   const after = await openLanes(db, machine.machine_id);
   const watched = after.filter(isReporting).slice(0, LANES_MAX);
   return {
-    ...(watched.length === 0 ? {} : { lanes: watched.map((l) => ({ lane_id: l.lane_id, generation: l.generation, repository: l.repository, issues: numbersOf(l) })) }),
+    ...(watched.length === 0 ? {} : { lanes: watched.map(watchedOf) }),
     ...(after.some(pendingInstruction) ? { has_lane_instructions: true as const } : {}),
   };
 }
@@ -194,6 +202,12 @@ async function recordResult(db: Db, lane: LaneRow, result: LaneInstructionResult
   return row !== undefined && row.generation === result.generation && row.state !== "waiting" ? "recorded" : "closed";
 }
 
+// 承認資料を受けて、承認の依頼を作る。もう待っていない承認と前の世代は closed で何も変えない
+async function laneApprovalsCreate(db: Db, machineId: string, request: ApprovalRequest, clock: Clock, log: Logger): Promise<"recorded" | "closed"> {
+  const lane = (await openLanes(db, machineId)).find((l) => l.lane_id === request.lane_id);
+  return lane === undefined ? "closed" : createApproval(db, lane, request, clock, log);
+}
+
 // 登録を解除したマシンのレーンを失敗にする（machine_lost）。後ろのレーンは取り消しになる
 export async function failMachineLanes(db: Db, machineId: string, nowMs: number, log: Logger): Promise<void> {
   const now = new Date(nowMs).toISOString();
@@ -217,5 +231,6 @@ export type LaneMachineRoutes = {
   readonly heartbeat: typeof lanesHeartbeat;
   readonly instructions: typeof laneInstructionsList;
   readonly results: typeof laneInstructionResults;
+  readonly approval: typeof laneApprovalsCreate;
 };
-export const laneMachineRoutes: LaneMachineRoutes = { heartbeat: lanesHeartbeat, instructions: laneInstructionsList, results: laneInstructionResults };
+export const laneMachineRoutes: LaneMachineRoutes = { heartbeat: lanesHeartbeat, instructions: laneInstructionsList, results: laneInstructionResults, approval: laneApprovalsCreate };

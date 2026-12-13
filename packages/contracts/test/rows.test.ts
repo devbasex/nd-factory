@@ -25,7 +25,6 @@ const DETAIL_ROWS = [
   "github_token",
   "sprint",
   "progress_event",
-  "question",
   "answer",
   "notice",
   "destination",
@@ -45,6 +44,8 @@ const UNLINK_ROWS = ["login_delete"];
 const LOCAL_ROWS = ["machine_count", "retired_key", "connection", "read_mark", "user_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input"];
 // 手元のマシンでスプリントを動かす（#6）ために足した行（枠・進めている課題の印・スプリントの ID の引き当て）
 const SPRINT_ROWS = ["lane_slots", "issue_run", "sprint_ref"];
+// 承認の依頼が足す行の種類。詳細設計（decisions.md）の行
+const DECISION_ROWS = ["approval_ref", "approval_material"];
 // 作った後に書き換えるため、行の書き手の設計の決定 2 で version を持たせた行の種類
 const REWRITTEN_ROWS = ["login", "login_subject", "login_link", "idempotency", "answer"];
 
@@ -74,7 +75,7 @@ const cases = Object.entries(ROW_CASES);
 
 describe("行の形（受け入れ条件 8）", () => {
   it("行の形の見本がすべてそろい、どの表の行の種類とも 1 対 1 に当たる", () => {
-    expect(Object.keys(ROW_CASES).sort()).toEqual([...DETAIL_ROWS, ...OVERALL_ROWS, ...AUTH_ROWS, ...WRITER_ROWS, ...UNLINK_ROWS, ...GITHUB_APP_ROWS, ...LOCAL_ROWS, ...SPRINT_ROWS].sort());
+    expect(Object.keys(ROW_CASES).sort()).toEqual([...DETAIL_ROWS, ...OVERALL_ROWS, ...AUTH_ROWS, ...WRITER_ROWS, ...UNLINK_ROWS, ...GITHUB_APP_ROWS, ...LOCAL_ROWS, ...SPRINT_ROWS, ...DECISION_ROWS].sort());
     const specRows = Object.values(TABLES).flatMap((t) => t.rows.map((r) => r.name));
     expect(specRows.sort()).toEqual(Object.keys(ROW_CASES).sort());
   });
@@ -150,15 +151,6 @@ describe("行の形（受け入れ条件 8）", () => {
     expect(ROW_CASES["delegation"]?.schema.safeParse(full).success).toBe(true);
     const team = { ...ROW_CASES["team"]?.sample, monthly_cap: { amount_minor: 10000, currency: "JPY" } };
     expect(ROW_CASES["team"]?.schema.safeParse(team).success).toBe(true);
-    const question = {
-      ...ROW_CASES["question"]?.sample,
-      options: [{ key: "done", label: "済んだ", description: "" }],
-      recommended: "done",
-      answer_id: "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b",
-      delivery: "pending",
-      waiting_since: AT,
-    };
-    expect(ROW_CASES["question"]?.schema.safeParse(question).success).toBe(true);
   });
 
   it.each([
@@ -391,7 +383,7 @@ describe("行の形（受け入れ条件 8）", () => {
     expect(idp.options).toEqual(["google", "github"]);
     expect(destinationKind.options).toEqual(["web_push", "slack"]);
     expect(usageKind.options).toEqual(["compute", "inference", "byok_inference", "machine_time"]);
-    expect(noticeKind.options).toEqual(["approval", "question", "sprint_finished", "sprint_stopped", "cap_reached"]);
+    expect(noticeKind.options).toEqual(["approval", "sprint_finished", "sprint_stopped", "cap_reached"]);
     const lane = ROW_CASES["lane"];
     expect(lane?.schema.safeParse({ ...lane.sample, state: "動いている" }).success).toBe(false);
   });
@@ -399,7 +391,7 @@ describe("行の形（受け入れ条件 8）", () => {
   it("鍵は行の列から組む", () => {
     expect(keyOf("seat", ROW_CASES["seat"]?.sample)).toEqual({ pk: `TEAM#${id("team", 2)}`, sk: `SEAT#${USR}` });
     expect(keyOf("progress_event", { ...ROW_CASES["progress_event"]?.sample, seq: 12 })).toEqual({ pk: `PROJECT#${PRJ}#SPRINT#${id("spr", 4)}`, sk: `SEQ#${"12".padStart(SEQ_DIGITS, "0")}` });
-    expect(keyOf("answer", { ...ROW_CASES["answer"]?.sample, parent_id: id("qst", 11) }).sk).toMatch(/^QUESTION#qst_.+#ANSWER#/);
+    expect(keyOf("answer", ROW_CASES["answer"]?.sample).sk).toMatch(/^APPROVAL#apr_.+#ANSWER#/);
     expect(keyOf("idempotency", ROW_CASES["idempotency"]?.sample).sk).toBeNull();
     expect(keyOf("audit", { ...ROW_CASES["audit"]?.sample, actor: { kind: null } }).pk).toBe("ANON#2026-11-17");
     expect(keyOf("audit", { ...ROW_CASES["audit"]?.sample, project_id: PRJ }).pk).toBe(`PROJECT#${PRJ}`);
@@ -432,7 +424,7 @@ describe("TABLES", () => {
       { table: "projects", name: "team-projects", partitionKey: "current_team_id", sortKey: "project_id", projection: ["name", "current_assign_id"] },
       { table: "sprints", name: "machine-lanes", partitionKey: "open_machine_id", sortKey: "queued_at", projection: ["project_id", "sprint_id", "lane_id"] },
       { table: "sprints", name: "team-lanes", partitionKey: "open_team_id", sortKey: "queued_at", projection: ["project_id", "sprint_id", "lane_id", "waiting_issues"] },
-      { table: "decisions", name: "waiting", partitionKey: "project_id", sortKey: "waiting_since", projection: ["sprint_id", "lane_id", "gate", "category"] },
+      { table: "decisions", name: "waiting", partitionKey: "project_id", sortKey: "waiting_since", projection: ["approval_id"] },
       { table: "local", name: "purge-pending", partitionKey: "purge_pending", sortKey: "sk", projection: ["machine_id", "user_id"] },
     ]);
   });

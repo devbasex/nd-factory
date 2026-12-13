@@ -1,7 +1,6 @@
 import approvalsListDoc from "@nd-factory/contracts/generated/dummy/approvals.list.json";
 import lanesListDoc from "@nd-factory/contracts/generated/dummy/lanes.list.json";
 import progressEventsDoc from "@nd-factory/contracts/generated/dummy/progress_events.list.json";
-import questionsListDoc from "@nd-factory/contracts/generated/dummy/questions.list.json";
 import sprintsGetDoc from "@nd-factory/contracts/generated/dummy/sprints.get.json";
 import sprintsListDoc from "@nd-factory/contracts/generated/dummy/sprints.list.json";
 import usageRecordsDoc from "@nd-factory/contracts/generated/dummy/usage_records.list.json";
@@ -24,7 +23,6 @@ const SPRINT = (sprintsGetDoc as { normal: { item: Row }[] }).normal[0]!.item;
 const LANES = pageOf(lanesListDoc).items;
 const EVENTS = pageOf(progressEventsDoc);
 const APPROVALS = pageOf(approvalsListDoc).items;
-const QUESTIONS = pageOf(questionsListDoc).items;
 const USAGE = pageOf(usageRecordsDoc).items;
 const PROJECT = SPRINT["project_id"] as string;
 const SPRINT_ID = SPRINT["sprint_id"] as string;
@@ -88,8 +86,6 @@ const detailHandler =
         return EVENTS;
       case "approvals.list":
         return list(APPROVALS);
-      case "questions.list":
-        return list(QUESTIONS);
       case "usage_records.list":
         return list(USAGE);
       default:
@@ -204,15 +200,15 @@ describe("スプリントの詳細（R5）", () => {
     await until(() => expect(heading.textContent).toContain("$3.05"));
   });
 
-  it("人を待つものは、このスプリントの承認の依頼と問いだけを待ち始めた古い順に出す", async () => {
+  it("人を待つものは、このスプリントの承認の依頼だけを待ち始めた古い順に出す", async () => {
     const { host, calls } = detailScreen(detailHandler());
     await rowsReady(host);
-    const own = [...APPROVALS, ...QUESTIONS]
+    const own = APPROVALS
       .filter((r) => r["sprint_id"] === SPRINT_ID && r["state"] === "waiting")
       .sort((a, b) => Date.parse(a["waiting_since"] as string) - Date.parse(b["waiting_since"] as string));
     await until(() => expect(host.querySelectorAll('[data-section="waiting"] [data-row]')).toHaveLength(own.length));
     const ids = [...host.querySelectorAll<HTMLElement>('[data-section="waiting"] [data-row]')].map((r) => r.dataset["row"]);
-    expect(ids).toEqual(own.map((r) => r["approval_id"] ?? r["question_id"]));
+    expect(ids).toEqual(own.map((r) => r["approval_id"]));
     expect(calls.find((c) => c.name === "approvals.list")?.item).toEqual({ state: "waiting", project_ids: [PROJECT], sprint_id: SPRINT_ID });
   });
 

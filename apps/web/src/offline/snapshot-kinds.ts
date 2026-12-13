@@ -14,12 +14,11 @@ type KindDef = {
 const SNAPSHOT_KINDS = {
   organizers: { operations: ["organizers.list", "organizers.get"] },
   "organizer-messages": { operations: ["organizer_messages.list"], limit: 200 },
-  "approvals-list": { operations: ["approvals.list", "questions.list"] },
+  "approvals-list": { operations: ["approvals.list", "stopped_issues.list"] },
   "waiting-counts": { operations: ["waiting_counts.get"] },
   "sprint-list": { operations: ["sprints.list"], limit: 50 },
   sprint: { operations: ["sprints.get", "lanes.list", "progress_events.list"], list: "sprint-list" },
   approval: { operations: ["approvals.get"] },
-  question: { operations: ["questions.get"] },
   notices: { operations: ["notices.list"], limit: 100 },
   // 手元の会話（R17）。チャンクは古い順で、新しい方の 200 チャンクかつ本文の合計 4 MB を残す
   "local-messages": { operations: ["local_messages.list"], limit: 200, maxBytes: 4 * 1024 * 1024 },

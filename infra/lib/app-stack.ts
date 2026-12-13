@@ -161,7 +161,9 @@ export const SPRINT_OPERATIONS: readonly string[] = [
   "execution_settings.get",
   "execution_settings.update",
 ];
-const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...SPRINT_OPERATIONS];
+// 同じく api-fn へ経路をつなぐ、承認の依頼と止まった課題の操作（#8）
+export const DECISION_OPERATIONS: readonly string[] = ["approvals.list", "approvals.get", "approvals.answer", "stopped_issues.list"];
+const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...SPRINT_OPERATIONS, ...DECISION_OPERATIONS];
 
 // api-fn が Cognito の利用者プールへ送る管理の操作（core の CognitoAdmin の 3 つ）
 const COGNITO_ADMIN_ACTIONS = ["cognito-idp:AdminGetUser", "cognito-idp:AdminUserGlobalSignOut", "cognito-idp:AdminDeleteUser"];
@@ -213,6 +215,8 @@ export class AppStack extends Stack {
     // スプリント・レーン・枠の表と、進捗の事象の表（#6）
     const sprints = new ServiceTable(this, "DbSprints", { purpose: "sprints", names: s });
     const events = new ServiceTable(this, "DbEvents", { purpose: "events", names: s });
+    // 承認の依頼・資料・答えの表（#8）
+    const decisions = new ServiceTable(this, "DbDecisions", { purpose: "decisions", names: s });
     const audit = new ServiceTable(this, "DbAudit", { purpose: "audit", names: s });
     const idempotency = new ServiceTable(this, "DbIdempotency", { purpose: "idempotency", names: s });
 
@@ -227,7 +231,7 @@ export class AppStack extends Stack {
 
     const fn = this.addApiFunction({
       names,
-      tables: [users, teams, projects, sprints, events, audit, idempotency],
+      tables: [users, teams, projects, sprints, events, decisions, audit, idempotency],
       userPool,
       client,
       loginDomain: loginDomainUrl(s, this.region),
@@ -264,7 +268,7 @@ export class AppStack extends Stack {
       });
     }
 
-    this.addLocalMachines({ names, settings: s, api, webBucket, distribution, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, lanes: { sprints, events, teams, projects }, userFunction: fn });
+    this.addLocalMachines({ names, settings: s, api, webBucket, distribution, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, lanes: { sprints, events, decisions, teams, projects }, userFunction: fn });
 
     this.webConfig = {
       api_url: api.apiEndpoint,
@@ -391,7 +395,7 @@ export class AppStack extends Stack {
     ndRuntimeBundlePath: string;
     audit: ServiceTable;
     // レーンの割り当てと進みが読み書きする表（#6）
-    lanes: Readonly<Record<"sprints" | "events" | "teams" | "projects", ServiceTable>>;
+    lanes: Readonly<Record<"sprints" | "events" | "decisions" | "teams" | "projects", ServiceTable>>;
     // 人の操作（LOCAL_USER_OPERATIONS）を受ける関数（api-fn）
     userFunction: NodejsFunction;
   }): void {
@@ -440,9 +444,9 @@ export class AppStack extends Stack {
   }
 
   // レーンの割り当て・進み・マシンを失ったときの書き込みの権限（apps/api/src/modules/sprints の machine.ts）。
-  // チームは料金プランを読むだけ、プロジェクトは割り当ての照らしと動いているスプリントの数だけ
-  private grantLanes(fn: NodejsFunction, tables: Readonly<Record<"sprints" | "events" | "teams" | "projects", ServiceTable>>): void {
-    for (const t of [tables.sprints, tables.events]) t.table.grantReadWriteData(fn);
+  // 承認の依頼は、待ちが解けたときの取り消しを同じトランザクションで書く。チームは料金プランを読むだけ、プロジェクトは割り当ての照らしと動いているスプリントの数だけ
+  private grantLanes(fn: NodejsFunction, tables: Readonly<Record<"sprints" | "events" | "decisions" | "teams" | "projects", ServiceTable>>): void {
+    for (const t of [tables.sprints, tables.events, tables.decisions]) t.table.grantReadWriteData(fn);
     fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem"], resources: [tables.teams.table.tableArn] }));
     fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:ConditionCheckItem"], resources: [tables.projects.table.tableArn] }));
   }

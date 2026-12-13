@@ -23,6 +23,7 @@ import {
   wrapperId,
 } from "../rows/local.ts";
 import { sha256Hex } from "../rows/common.ts";
+import { approvalMaterial } from "../rows/decisions.ts";
 import { ISSUE_RESULT, ISSUE_STEP, issueUnmet, SPRINT_ISSUES_MAX, STOP_TEXT_MAX } from "../rows/sprints.ts";
 import { idOf } from "../ids.ts";
 import { githubRepo, utcDateTime } from "../values.ts";
@@ -34,6 +35,7 @@ import { ownedBy } from "./marks.ts";
 // （docs/nd-factory/detail/machines.md の「会話ログの照合」）
 const { self } = ownedBy("#7");
 const { self: selfLane } = ownedBy("#6");
+const { self: selfApproval } = ownedBy("#8");
 const { self: selfLocal } = ownedBy("#399");
 const { self: selfInput } = ownedBy("#400");
 
@@ -41,6 +43,7 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
   selfLane("machine", "machine.lane_instructions.list", "write"),
   selfLane("machine", "machine.lane_instruction_results.create", "write"),
+  selfApproval("machine", "machine.approvals.create", "write"),
   selfLocal("machine", "machine.local_messages.create", "write"),
   selfInput("machine", "machine.local_inputs.list", "write"),
   selfInput("machine", "machine.local_input_results.create", "write"),
@@ -242,7 +245,8 @@ export const NDF_STATUS_VERSION = 1;
 const laneIdent = { lane_id: idOf("lane"), generation: z.int().min(1) };
 const issueNumbers = z.array(z.int().min(1)).min(1).max(SPRINT_ISSUES_MAX);
 
-const watchedLane = z.object({ ...laneIdent, repository: githubRepo, issues: issueNumbers });
+// approvals_wanted は、承認の依頼をまだ作っていない課題。nd ランタイムは machine.approvals.create で承認資料を送る
+const watchedLane = z.object({ ...laneIdent, repository: githubRepo, issues: issueNumbers, approvals_wanted: issueNumbers.optional() });
 export type WatchedLane = z.infer<typeof watchedLane>;
 
 // 課題 1 つの進み。result は `ndf run --status` の値のまま載せ、訳は API が行う
@@ -255,12 +259,27 @@ export const laneRunItem = z.strictObject({
   unmet: issueUnmet,
   usd: z.number().min(0),
   updated_at: utcDateTime,
+  // 承認を待つ課題の、承認資料の要約値（decisions.md の「承認資料」）
+  approval_digest: sha256Hex.optional(),
 });
 export type LaneRunItem = z.infer<typeof laneRunItem>;
 
 // status_version は NDF の値を JSON の文字にしたもの。知らない版なら items は空でよい
 export const laneRun = z.strictObject({ ...laneIdent, status_version: z.string().min(1).max(64), items: z.array(laneRunItem).max(SPRINT_ISSUES_MAX) });
 export type LaneRun = z.infer<typeof laneRun>;
+
+// 承認の依頼 1 件の材料。要約値は、切る前・伏せ字の前の値から nd ランタイムだけが計算する
+export const approvalRequest = z.strictObject({
+  ...laneIdent,
+  issue: z.int().min(1),
+  step: ISSUE_STEP,
+  what: z.string().min(1).max(200),
+  digest: sha256Hex,
+  material: approvalMaterial,
+});
+export type ApprovalRequest = z.infer<typeof approvalRequest>;
+// closed は、その承認をもう待っていないか、前の世代のレーンのもの。何も変えない
+export const approvalResponse = z.strictObject({ result: z.enum(["recorded", "closed"]), request_interval_seconds: requestIntervalSeconds });
 
 export const laneInstructionsRequest = z.strictObject({});
 // 自分のマシンへの指示を、結果を受けるまで同じ形で返す。issues は、そのレーンのまだ終わっていない番号だけ

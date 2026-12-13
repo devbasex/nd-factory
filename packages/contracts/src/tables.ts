@@ -1,5 +1,5 @@
 import type { AnyRowCodec } from "./row-codec.ts";
-import { answerCodec, approvalCodec, questionCodec } from "./rows/decisions.ts";
+import { answerCodec, approvalCodec, approvalRefCodec, materialPartCodec } from "./rows/decisions.ts";
 import { assignmentCodec, githubFlowCodec, githubInstallationCodec, githubTokenCodec, projectCodec, repositoryCodec } from "./rows/projects.ts";
 import { auditCodec } from "./rows/audit.ts";
 import { costRecordCodec } from "./rows/usage.ts";
@@ -155,12 +155,13 @@ export const TABLES = defineTables([
     rows: [{ name: "progress_event", skPattern: /^SEQ#\d+$/, codec: progressEventCodec, writes: "append" }],
   }),
   table("decisions", {
-    // 見えるプロジェクトの待っているもの。古い順。waiting_since のある依頼と問いだけが載る（答えの行は持たない）
-    indexes: [{ name: "waiting", partitionKey: "project_id", sortKey: "waiting_since", projection: ["sprint_id", "lane_id", "gate", "category"] }],
+    // 見えるプロジェクトの待っている依頼。古い順。waiting_since のある依頼だけが載る
+    indexes: [{ name: "waiting", partitionKey: "project_id", sortKey: "waiting_since", projection: ["approval_id"] }],
     rows: [
-      { name: "answer", skPattern: new RegExp(`^(APPROVAL|QUESTION)#${ID}#ANSWER#${ID}$`), codec: answerCodec, writes: "overwrite" },
+      { name: "answer", skPattern: new RegExp(`^APPROVAL#${ID}#ANSWER#${ID}$`), codec: answerCodec, writes: "overwrite" },
       { name: "approval", skPattern: new RegExp(`^APPROVAL#${ID}$`), codec: approvalCodec, writes: "overwrite" },
-      { name: "question", skPattern: new RegExp(`^QUESTION#${ID}$`), codec: questionCodec, writes: "overwrite" },
+      { name: "approval_ref", skPattern: /^REF$/, codec: approvalRefCodec, writes: "append" },
+      { name: "approval_material", skPattern: /^MATERIAL#\d{2}$/, codec: materialPartCodec, writes: "append" },
     ],
   }),
   table("notices", {

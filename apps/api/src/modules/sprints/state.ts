@@ -42,7 +42,7 @@ function moved(lane: LaneRow, over: { readonly [K in keyof LaneRow]?: LaneRow[K]
   const next = { ...lane, ...over } as LaneRow;
   return compact<LaneRow>({
     ...next,
-    waiting_issues: next.issues.filter((i) => i.state === "waiting_human").length,
+    waiting_issues: next.issues.filter((i) => i.state === "waiting_human" && i.approval?.answered !== true).length,
     ...(isEnded(next.state) ? { open_machine_id: undefined, open_team_id: undefined } : {}),
   } as LaneRow);
 }
@@ -108,7 +108,8 @@ function issueAfter(issue: LaneIssue, item: LaneRunItem, clock: RunClock): LaneI
     case "running":
       return to("running");
     case "waiting":
-      return to("waiting_human");
+      // 要約値が違えば、別の承認。前の依頼は外れ（rows.ts が取り消す）、新しい依頼を待つ
+      return to("waiting_human", compact<Partial<LaneIssue>>({ approval: item.approval_digest === undefined || item.approval_digest === issue.approval?.digest ? issue.approval : { digest: item.approval_digest } }));
     case "stopped":
       return to("stopped", compact<Partial<LaneIssue>>({ stop_reason: "run_stopped", stop_text: textOf(item.reason) }));
     case "lost": {
@@ -148,7 +149,8 @@ export function afterRun(lane: LaneRow, run: LaneRun, clock: RunClock): LaneChan
   const events: EventDraft[] = [];
   const issues = lane.issues.map((issue) => {
     const item = items.get(numberOf(issue.issue));
-    if (item === undefined) return issue;
+    // 人が外した課題は、後から届いた進みで戻さない
+    if (item === undefined || issue.state === "dropped") return issue;
     const next = issueAfter(issue, item, clock);
     events.push(...issueEvent(lane, issue, next));
     return next;
@@ -156,6 +158,29 @@ export function afterRun(lane: LaneRow, run: LaneRun, clock: RunClock): LaneChan
   if (!lane.status_unreadable && isDeepStrictEqual(issues, lane.issues)) return null;
   const state = laneStateOf(lane.state, issues);
   return { lane: moved(lane, { state, issues, status_unreadable: false, stop_reason: state === "stopped" ? issues.find((i) => i.state === "stopped")?.stop_reason : undefined, updated_at: now }), events };
+}
+
+// 承認の依頼をまだ作っていない、人を待つ課題
+export const wantsApproval = (issue: LaneIssue): boolean => issue.state === "waiting_human" && issue.approval !== undefined && issue.approval.id === undefined;
+
+// 課題が待っている承認に、作った依頼の ID を結ぶ。前の世代・別の承認・もう結んだ承認なら null
+export function approvalRequested(lane: LaneRow, at: { readonly generation: number; readonly issue: number; readonly digest: string }, approvalId: string, now: string): LaneChange | null {
+  const wanted = (i: LaneIssue): boolean => numberOf(i.issue) === at.issue && wantsApproval(i) && i.approval?.digest === at.digest;
+  if (!isReporting(lane) || lane.generation !== at.generation || !lane.issues.some(wanted)) return null;
+  return { lane: moved(lane, { issues: lane.issues.map((i) => (wanted(i) ? { ...i, approval: { digest: at.digest, id: approvalId } } : i)), updated_at: now }), events: [] };
+}
+
+// その依頼の答えをまだ待っている課題
+export const awaiting = (lane: LaneRow, approvalId: string): LaneIssue | undefined => lane.issues.find((i) => i.state === "waiting_human" && i.approval?.id === approvalId && i.approval.answered !== true);
+
+// 答えを確定した。待つ数から外し、drop ならその課題だけを外す。どの課題も外したレーンは、完了でなく取り消しにする（後ろのレーンを流さない）
+export function approvalAnswered(lane: LaneRow, approvalId: string, drop: boolean, now: string): LaneChange {
+  const target = awaiting(lane, approvalId);
+  const issues = lane.issues.map((i): LaneIssue => (i !== target || i.approval === undefined ? i : { ...i, ...(drop ? { state: "dropped" as const } : {}), approval: { ...i.approval, answered: true } }));
+  if (!drop || target === undefined) return { lane: moved(lane, { issues, updated_at: now }), events: [] };
+  const state = issues.every((i) => i.state === "dropped") ? "canceled" : laneStateOf(lane.state, issues);
+  const stopReason = state === "stopped" ? issues.find((i) => i.state === "stopped")?.stop_reason : undefined;
+  return { lane: moved(lane, { issues, state, stop_reason: stopReason, updated_at: now }), events: [compact<EventDraft>({ ...laneEvent(lane, "canceled"), issue: target.issue, step: target.step, pr: target.pr })] };
 }
 
 // 前のレーンがすべて完了したか

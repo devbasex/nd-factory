@@ -14,6 +14,7 @@ import { parseId } from "@nd-factory/core/ids";
 import { createLogger, type LogContext, type Logger } from "@nd-factory/core/log";
 import { awsClient, callHttp, type OutboundDeps } from "@nd-factory/core/outbound";
 import { createAuditHandlers } from "../modules/audit/index.ts";
+import { approvalTargetOf, createDecisionHandlers } from "../modules/decisions/index.ts";
 import { createLocalHandlers, createLocalMachineRoutes, localTargetOf } from "../modules/local/index.ts";
 import { createConnectionApi } from "../modules/local/wake.ts";
 import { createMachineHandler, createMachineHandlers, machineDepsOf, machineTargetOf } from "../modules/machines/index.ts";
@@ -31,7 +32,7 @@ import { createAuthReaders } from "../modules/users/readers.ts";
 
 // HTTP の振り分けの起点（docs/nd-factory/detail/api.md の「流れ」）。readHttpCall → dispatch → writeHttpResponse を通す。
 // ハンドラーの表は、#4 の利用者とログインの 7 操作と、チーム・席・招待の 11 操作（#4 の詳細設計「API の起点の配線」）、
-// プロジェクト・GitHub App の導入・リポジトリの 11 操作（#5）、スプリント・レーン・課題の候補・実行の場所の 11 操作（#6）、操作の記録の読み出し（#287）
+// プロジェクト・GitHub App の導入・リポジトリの 11 操作（#5）、スプリント・レーン・課題の候補・実行の場所の 11 操作（#6）、承認と止まった課題の 4 操作（#8）、操作の記録の読み出し（#287）
 
 // 関数の名前（ログの文脈の fn）
 const FN = "api-fn";
@@ -102,6 +103,7 @@ async function targetOf(db: Db, op: OperationDef, item: unknown): Promise<Target
   // 1 つのスプリントを読む一覧は、プロジェクトを 1 つだけ指す。プロジェクトを 0 個以上指す一覧は、ハンドラーが見えるものに絞る
   if ("sprint_id" in fields && Array.isArray(fields["project_ids"])) return projectTargetOf(db, fields["project_ids"][0]);
   if ("sprint_id" in fields) return sprintTargetOf(db, fields["sprint_id"]);
+  if ("approval_id" in fields) return approvalTargetOf(db, fields["approval_id"]);
   if (op.name === "invitations.accept") return { kind: "none" };
   if ("team_id" in fields) {
     const teamId = typeof fields["team_id"] === "string" ? parseId("team", fields["team_id"]) : null;
@@ -118,7 +120,7 @@ export function createApiScope(db: Db): ScopeReader {
     projectOfTarget: (op, item) => targetOf(db, op, item),
     laneOf: async () => [],
     transferTargetOf: async () => null,
-    // 変えられるのが名前だけの projects.update に、人だけの要素は無い。問いの答え（#8）は持ち主の子が書くまで人だけにする
+    // 変えられるのが名前だけの projects.update に、人だけの要素は無い
     isHumanOnlyItem: async (op) => op.name !== "projects.update",
   };
 }
@@ -295,7 +297,7 @@ export function cognitoTokenExchange(tokenUrl: string, clientId: string, deps: O
   };
 }
 
-// 利用者の 7 操作・チームの 11 操作・プロジェクトの 11 操作・スプリントと実行の場所の 11 操作と、操作の記録の読み出しのハンドラーの表。鍵は操作の表の名前
+// 利用者の 7 操作・チームの 11 操作・プロジェクトの 11 操作・スプリントと実行の場所の 11 操作・承認と止まった課題の 4 操作と、操作の記録の読み出しのハンドラーの表。鍵は操作の表の名前
 export function createApiHandlers(deps: UserModuleDeps, projects: Pick<ProjectModuleDeps, "github" | "visibleProjects"> & Pick<SprintModuleDeps, "connections">): Readonly<Record<string, Handler>> {
   const log = deps.log === undefined ? {} : { log: deps.log };
   return {
@@ -303,6 +305,7 @@ export function createApiHandlers(deps: UserModuleDeps, projects: Pick<ProjectMo
     ...createAuditHandlers(),
     ...createProjectHandlers({ ...projects, clock: deps.clock, webOrigin: deps.config.webOrigin, ...log }),
     ...createSprintHandlers({ ...projects, ...log }),
+    ...createDecisionHandlers(projects),
     ...createTeamHandlers({
       clock: deps.clock,
       ...log,

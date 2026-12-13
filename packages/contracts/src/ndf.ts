@@ -16,8 +16,3 @@ export const ndfContractSet = z.strictObject({
 });
 
 export type NdfContractSet = z.infer<typeof ndfContractSet>;
-
-// 答えの語。出所は NDF の固定の点の C/facts/answers.json の写し
-export const ndfAnswerWord = z.enum(["approved", "rejected", "request_changes", "retry", "finish", "cancel"]);
-
-export type NdfAnswerWord = z.infer<typeof ndfAnswerWord>;

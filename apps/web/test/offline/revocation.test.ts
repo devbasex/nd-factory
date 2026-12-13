@@ -36,7 +36,7 @@ async function setup() {
     await tx.done;
   };
   const enqueue = (projectId: string, targetId: string) =>
-    outbox.enqueue(owner, drafted({ operation: "questions.answer", targetId, projectId, input: { text: "example" }, check: { version: 1 } }));
+    outbox.enqueue(owner, drafted({ operation: "sprints.cancel", targetId, projectId, input: { text: "example" }, check: { version: 1 } }));
   const record = async () => unseal<AuthzRecord>(keys.key, (await db.get("authz", "authz"))!);
   const { storage, generation } = memoryGeneration();
   const apply = async (lists: ListsRead, seen?: number | null) => {

@@ -129,7 +129,7 @@ async function offlineSince(db: Db, lanes: readonly LaneRow[], nowMs: number): P
   return machine?.state === "online" && nowMs - Date.parse(last) <= ONLINE_WINDOW_MS ? null : last;
 }
 
-const isMine = (ctx: HandlerContext, row: LaneRow): boolean => ctx.principal.kind === "human" && ctx.principal.userId === row.owner_id;
+export const isMine = (ctx: HandlerContext, row: LaneRow): boolean => ctx.principal.kind === "human" && ctx.principal.userId === row.owner_id;
 
 type ScopeItem = Page & { readonly project_ids: readonly [string]; readonly sprint_id: string };
 
@@ -168,21 +168,26 @@ export const progressEventsListHandler =
     };
   };
 
-// 見えるプロジェクトの、人を待つ課題の数。席のあるチームの終わっていないレーンの索引から数えるので、書いた直後は遅れることがある。
-// 止まったオーガナイザー（#10）はまだ無いので 0
+// 見えるプロジェクトの終わっていないレーンの候補。席のあるチームの索引から引くので、書いた直後は遅れることがある
+export async function visibleOpenLanes(deps: Pick<SprintModuleDeps, "visibleProjects">, ctx: HandlerContext): Promise<StoredRow[]> {
+  const visible = new Set<string>(await deps.visibleProjects(ctx.principal));
+  const teams = visible.size === 0 ? [] : await createSeatsOf(ctx.db)(personOf(ctx));
+  const out: StoredRow[] = [];
+  for (const { teamId } of teams) {
+    let startKey: StoredRow | null = null;
+    do {
+      const page: { items: StoredRow[]; lastKey: StoredRow | null } = await ctx.db.queryIndex("sprints", "team-lanes", { partition: { column: "open_team_id", value: teamId } }, { startKey });
+      out.push(...page.items.filter((r) => visible.has(String(r["project_id"]))));
+      startKey = page.lastKey;
+    } while (startKey !== null);
+  }
+  return out;
+}
+
+// 人を待つ課題の数。止まったオーガナイザー（#10）はまだ無いので 0
 export const waitingCountsGetHandler =
   (deps: SprintModuleDeps): Handler =>
   async (_raw, ctx) => {
-    const visible = new Set<string>(await deps.visibleProjects(ctx.principal));
-    const teams = visible.size === 0 ? [] : await createSeatsOf(ctx.db)(personOf(ctx));
-    let waiting = 0;
-    for (const { teamId } of teams) {
-      let startKey: StoredRow | null = null;
-      do {
-        const page: { items: StoredRow[]; lastKey: StoredRow | null } = await ctx.db.queryIndex("sprints", "team-lanes", { partition: { column: "open_team_id", value: teamId } }, { startKey });
-        for (const r of page.items) if (visible.has(String(r["project_id"]))) waiting += Number(r["waiting_issues"] ?? 0);
-        startKey = page.lastKey;
-      } while (startKey !== null);
-    }
+    const waiting = (await visibleOpenLanes(deps, ctx)).reduce((sum, r) => sum + Number(r["waiting_issues"] ?? 0), 0);
     return { result: { ok: true, item: { waiting, stopped: 0 } }, writes: [] };
   };

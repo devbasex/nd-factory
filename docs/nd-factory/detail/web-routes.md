@@ -18,7 +18,7 @@ covers:
 
 ## 画面マップ
 
-ルートは 17 本だけにする。機能ごとの一覧・タブ・転送のルートを足すと、人を待つものが散らばり、画面を渡り歩くことになる。チームを作る・委任を発行する・手元のマシンを登録するは、ダイアログにしてルートを足さない（決定 21）。
+ルートは 16 本だけにする。R7 は欠番で、ほかの番号を文書とテストが引くので詰めない。機能ごとの一覧・タブ・転送のルートを足すと、人を待つものが散らばり、画面を渡り歩くことになる。チームを作る・委任を発行する・手元のマシンを登録するは、ダイアログにしてルートを足さない（決定 21）。
 
 | 決まり | 理由 |
 | --- | --- |
@@ -38,7 +38,7 @@ covers:
 
 行き先は、オーガナイザー（R2）・承認待ち（R16）・スプリント（今のプロジェクトの R3）・設定（R14）の 4 つで、どの幅でも同じ順に並べる。スマートフォンは下の帯、タブレットは左の細い帯、PC は左の帯に置く（決定 24）。4 つに絞れば、メニューを開く 1 手が要らない。スプリントを始めるのは会話か R3 からなので、行き先に持たない。チームの画面（R9・R11・R12・R13）は持ち主が PC でたまに使うものなので、開いているチームの持ち主のときに、PC の帯の区切りの下だけに足す。
 
-- 承認待ちには承認の依頼と問いの数を、オーガナイザーには止まったものの数を添える。0 と、読めていない間は出さない。読めていない数を 0 と見せない
+- 承認待ちには承認の依頼の数を、オーガナイザーには止まったものの数を添える。0 と、読めていない間は出さない。読めていない数を 0 と見せない
 - 数はリンクの名前に含めず、説明として読み上げる。行き先の名前が数で変わらないようにする
 - 今いる場所（チーム › プロジェクト）を、スマートフォンは画面の上、タブレットと PC は帯の上端に出す。押すと場所の一覧を開く。どれも選んでいない画面では「チームとプロジェクトの切り替え」と出す
 - 場所の一覧は、チームを名前順に、その下にプロジェクトを名前順に並べ、末尾に「チームを作る」を置く。席を持つものだけを出し、割り当ての外は名前も数も出さない
@@ -58,13 +58,12 @@ covers:
 | S2 いま | アプリを開く → 最後の会話と承認待ちの数 | 0 | 1 | 端末の写しから 1 秒、最新まで 3 秒 |
 | S3 承認 | 承認待ちの行か会話の項目 → 確定 | 2 | 1 | 2 秒 |
 | S3 差し戻し | 同じ | 3 | 1 | 2 秒 |
-| S4 問い | 承認待ちの行か会話の項目 → 確定 | 3 | 1 | 2 秒 |
 | S5 通知から承認 | 端末の通知 → 確定 | 2 | 1 | 通知を押してから 2 秒で読める |
 | S5 Slack から承認 | Slack の URL → 確定 | 3 | 2 | 同じ |
 | S6 移動中に読む | オフラインで開く → 承認資料 | 2 | 2 | 端末の写しから 1 秒 |
 | サインインから | サインインの画面 → オーガナイザー | 1 | 1 | — |
 
-- 承認資料・問いの選択肢・課題の候補は、別のページへ移らずに読めるようにする。GitHub へのリンクで代えてよいのは、コードと差分だけである
+- 承認資料・課題の候補は、別のページへ移らずに読めるようにする。GitHub へのリンクで代えてよいのは、コードと差分だけである
 - Slack からの手数が 1 つ多いのは、プロジェクトを指す URL を運ばず、承認待ちの一覧を開くためである
 - 待ち時間は 4G 相当に絞った回線で測って記録する。実行する機械で値が揺れるので、合否には使わない
 - 写しからの表示は、利用者の操作を待たずに出るまでを、本番のビルドで測る（`e2e/device-cache.spec.ts`）。結果は下の「写しからの表示の計測」に置く
@@ -91,9 +90,8 @@ covers:
 | R2 `/` | オーガナイザーの一覧と会話 | F24・F25・F14 | `organizers.list`・`organizers.create`・`organizers.close`・`organizers.resume`・`organizer_messages.list`・`organizer_messages.create`・`organizer_messages.withdraw`・`waiting_counts.get`・`teams.list`・`projects.list`・`machines.list`・`local_sessions.list`・`local_runs.list` | 読める |
 | R3 `/p/:projectId` | スプリントの一覧 | F9 | `projects.get`・`sprints.list` | 読める |
 | R4 `/p/:projectId/start` | スプリントを始める | F8・F18・F19 | `issue_candidates.list`・`machines.list`・`usage.get`・`sprints.create` | 読めない |
-| R5 `/p/:projectId/sprints/:sprintId` | スプリントの詳細 | F9・F10・F11・F13 | `sprints.get`・`lanes.list`・`progress_events.list`・`usage_records.list`・`approvals.list`・`questions.list`・`sprints.cancel`・`lanes.resume`・`notices.list`・`notices.mark_read` | 読める |
+| R5 `/p/:projectId/sprints/:sprintId` | スプリントの詳細 | F9・F10・F11・F13 | `sprints.get`・`lanes.list`・`progress_events.list`・`usage_records.list`・`approvals.list`・`sprints.cancel`・`lanes.resume`・`notices.list`・`notices.mark_read` | 読める |
 | R6 `/p/:projectId/approvals/:approvalId` | 承認の詳細 | F11・F12・F14 | `approvals.get`・`approvals.answer`・`notices.mark_read` | 読める |
-| R7 `/p/:projectId/questions/:questionId` | 問い | F13・F14 | `questions.get`・`questions.answer`・`notices.mark_read` | 読める |
 | R8 `/p/:projectId/settings` | プロジェクトの設定 | F4・F5・F6 | `projects.get`・`projects.update`・`repositories.list`・`repositories.add`・`repositories.remove`・`github_installations.list`・`project_transfers.list`・`project_transfers.create`・`project_transfers.delete`・`projects.close`・`sprints.list`・`lanes.list` | 読めない |
 | R9 `/t/:teamId` | チーム | F3・F4・F6 | `teams.get`・`teams.update`・`teams.create`・`seats.list`・`seats.update`・`seats.delete`・`invitations.list`・`invitations.create`・`invitations.delete`・`invitations.accept`・`projects.list`・`project_transfers.list`・`project_transfers.accept` | 読めない |
 | R10 `/t/:teamId/projects/new` | プロジェクトを作る | F4・F5 | `github_installations.list`・`github_installations.start`・`github_installations.verify`・`github_installations.link`・`projects.create` | 読めない |
@@ -102,7 +100,7 @@ covers:
 | R13 `/t/:teamId/audit` | 操作の記録 | F20 | `audit_records.list` | 読めない |
 | R14 `/me` | 自分の設定 | F1・F2・F15・F16・F18 | `users.get`・`users.update`・`login_links.create`・`logins.create`・`logins.delete`・`notification_targets.list`・`notification_targets.authorize`・`notification_targets.create`・`notification_targets.test`・`notification_targets.delete`・`delegations.list`・`delegations.create`・`delegations.revoke`・`sessions.delete`・`machines.list`・`machines.create`・`machines.delete`・`machine_downloads.list`・`local_sessions.list` | 読める |
 | R15 `/p/:projectId/organizers/:organizerId` | オーガナイザーの会話 | F24・F25 | `organizers.get`・`organizer_messages.list`・`organizer_messages.create`・`organizer_messages.withdraw`・`organizers.close`・`organizers.resume`・`notices.mark_read` | 読める |
-| R16 `/approvals` | 承認待ちの一覧 | F7・F9・F14・F24 | `organizers.list`・`approvals.list`・`questions.list`・`sprints.list`・`waiting_counts.get`・`notices.list`・`notices.mark_read` | 読める |
+| R16 `/approvals` | 承認待ちの一覧 | F7・F9・F11・F13・F14・F24 | `organizers.list`・`approvals.list`・`stopped_issues.list`・`sprints.list`・`waiting_counts.get`・`notices.list`・`notices.mark_read` | 読める |
 | R17 `/m/:machineId/c/:containerId/sessions/:sessionId` | 手元の会話 | F27・F28 | `machines.list`・`local_sessions.list`・`local_messages.list`・`local_inputs.list`・`local_inputs.create`・`local_inputs.withdraw` | 読める |
 
 R1 の画面は、つながらなくても開けるが、サインインはできない。

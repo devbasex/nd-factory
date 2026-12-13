@@ -58,7 +58,7 @@ async function setup({ apiTime = NOW as number | null, onStale = () => {} } = {}
     })),
   };
   const view = createDeviceView(deps);
-  const draft = (targetId: string, operation = "questions.answer") =>
+  const draft = (targetId: string, operation = "sprints.cancel") =>
     drafted({
       operation,
       targetId,
@@ -90,7 +90,7 @@ describe("画面と端末のデータ", () => {
     await t.view.idle();
     expect(t.writes()).toEqual([]);
     expect(t.view.snapshot().pending).toMatchObject([
-      { targetId: "q-1", operation: "questions.answer", deadline: new Date(NOW + 24 * 3600_000).toISOString() },
+      { targetId: "q-1", operation: "sprints.cancel", deadline: new Date(NOW + 24 * 3600_000).toISOString() },
     ]);
     expect(t.view.snapshot().results).toEqual([]);
     stop();
@@ -103,7 +103,7 @@ describe("画面と端末のデータ", () => {
     await t.connect(false);
     await t.view.press(t.draft("q-1"));
     await t.connect(true);
-    expect(t.writes()).toMatchObject([{ name: "questions.answer", items: [{ id: "q-1", version: 3 }] }]);
+    expect(t.writes()).toMatchObject([{ name: "sprints.cancel", items: [{ id: "q-1", version: 3 }] }]);
     expect(t.view.snapshot().pending).toEqual([]);
     expect(t.view.snapshot().results).toMatchObject([{ kind: "confirmed", targetId: "q-1" }]);
     stop();
