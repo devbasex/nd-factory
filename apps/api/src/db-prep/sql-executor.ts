@@ -1,4 +1,4 @@
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- #2 が横断の部品へ移す
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- DB の用意は SQL を Data API の SDK で直に打つ（横断の部品に Data API の呼び出しは無い）
 import {
   BeginTransactionCommand,
   type ColumnMetadata,
