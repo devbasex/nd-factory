@@ -336,7 +336,9 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
   const writer = useWriter(client, io, { returnTo });
   const online = io.online();
   const [removing, setRemoving] = useState<Login | null>(null);
-  const [note, setNote] = useState<MessageKey | null>(null);
+  // 外す側とつなぐ側の知らせ。最後の操作の 1 つだけを出すため、1 つの state で持つ
+  const [shown, setShown] = useState<{ part: "unlink" | "link"; key: MessageKey } | null>(null);
+  const setNote = (key: MessageKey | null) => setShown(key === null ? null : { part: "unlink", key });
   // 今のログインの外しが、サインインのまま止まったときの案内
   const [kept, setKept] = useState<readonly MessageKey[]>([]);
   const [busy, setBusy] = useState(false);
@@ -347,6 +349,11 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
   // 最後の 1 つは外せない
   const removable = logins.length > 1;
   const stored = ownStorage || io.device !== null;
+  const setLinkNote = useCallback((key: MessageKey | null) => {
+    setShown(key === null ? null : { part: "link", key });
+    setKept([]);
+    setBlocked(null);
+  }, []);
   const waiting = blocked === null || blocked.before === logins ? null : blockedMessage(logins, blocked.idp);
 
   const remove = async (login: Login) => {
@@ -361,6 +368,7 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
         const result = unlinkCurrent === undefined ? { kind: "unavailable" as const } : await unlinkCurrent(login);
         if (result.kind === "unavailable") setNote("screens.me.logins.unavailable");
         if (result.kind === "kept") {
+          setNote(null);
           setKept(result.messages.filter((key) => key !== BLOCKED_REASON));
           if (result.messages.includes(BLOCKED_REASON)) setBlocked({ idp: login.idp, before: logins });
           reload();
@@ -381,8 +389,10 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
       setBlind({ login, ctx });
       return;
     }
-    if (outcome.kind === "rejected" && outcome.reason === "login_delete_in_progress") setBlocked({ idp: login.idp, before: logins });
-    else setNote(outcome.kind === "confirmed" ? "screens.me.logins.removed" : noteOf(outcome));
+    if (outcome.kind === "rejected" && outcome.reason === "login_delete_in_progress") {
+      setNote(null);
+      setBlocked({ idp: login.idp, before: logins });
+    } else setNote(outcome.kind === "confirmed" ? "screens.me.logins.removed" : noteOf(outcome));
     if (outcome.kind === "confirmed" || outcome.kind === "rejected") reload();
   };
 
@@ -404,9 +414,9 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
   return (
     <section data-part="logins">
       <h2>{t("screens.me.logins.title")}</h2>
-      {note === null ? null : (
+      {shown?.part !== "unlink" ? null : (
         <p className="nd-note" role="status">
-          {t(note)}
+          {t(shown.key)}
         </p>
       )}
       {kept.map((key) => (
@@ -440,7 +450,15 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
       </ul>
       {removable ? null : <p className="nd-note">{t("errors.reason.last_login")}</p>}
       {linkLogin === undefined ? null : (
-        <LinkSection idps={idps.filter((idp) => !linked.has(idp))} linkLogin={linkLogin} online={online} stored={stored} onLinked={reload} />
+        <LinkSection
+          idps={idps.filter((idp) => !linked.has(idp))}
+          linkLogin={linkLogin}
+          online={online}
+          stored={stored}
+          note={shown?.part === "link" ? shown.key : null}
+          setNote={setLinkNote}
+          onLinked={reload}
+        />
       )}
       <ConfirmDialog
         open={removing !== null}
@@ -464,13 +482,20 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
   );
 }
 
-type LinkProps = { idps: readonly Idp[]; linkLogin: LinkLogin; online: boolean; stored: boolean; onLinked: () => void };
+type LinkProps = {
+  idps: readonly Idp[];
+  linkLogin: LinkLogin;
+  online: boolean;
+  stored: boolean;
+  note: MessageKey | null;
+  setNote: (key: MessageKey | null) => void;
+  onLinked: () => void;
+};
 
 // つなぐ流れ。戻った後に画面を読み込み直しても、入口が返す段から確認のダイアログを出し直す
-function LinkSection({ idps, linkLogin, online, stored, onLinked }: LinkProps) {
+function LinkSection({ idps, linkLogin, online, stored, note, setNote, onLinked }: LinkProps) {
   const { t } = useI18n();
   const [flow, setFlow] = useState<LinkFlow | null>(null);
-  const [note, setNote] = useState<MessageKey | null>(null);
   const [busy, setBusy] = useState(false);
   // 結果の分からない送信が残っている。「もう一度」で同じ冪等キーのまま送り直す
   const [unsettled, setUnsettled] = useState(false);
@@ -487,7 +512,7 @@ function LinkSection({ idps, linkLogin, online, stored, onLinked }: LinkProps) {
       else if (next.stage === "confirm_ready") setNote(next.accountLabel === "" ? FAILED_KEYS.account_unidentifiable : null);
       else setNote("screens.me.link.checking");
     },
-    [onLinked],
+    [onLinked, setNote],
   );
 
   useEffect(() => {
@@ -499,7 +524,7 @@ function LinkSection({ idps, linkLogin, online, stored, onLinked }: LinkProps) {
     return () => {
       alive = false;
     };
-  }, [linkLogin, settle]);
+  }, [linkLogin, settle, setNote]);
 
   const run = async (send: () => Promise<void>) => {
     setBusy(true);
@@ -516,15 +541,17 @@ function LinkSection({ idps, linkLogin, online, stored, onLinked }: LinkProps) {
       setNote(null);
       if ((await linkLogin.start(idp)) === "unavailable") setNote("screens.me.link.unavailable");
     });
+  // 外す操作で知らせが消えても、結果の分からない送信が残る間は「もう一度」の理由を出す
+  const message = note ?? (unsettled ? "screens.me.link.checking" : null);
   const ready = flow?.stage === "confirm_ready" ? flow : null;
   // 表示の名前が空なら、利用者がアカウントを見分けられないので確定の操作を出さない
   const confirmable = ready !== null && ready.accountLabel !== "";
 
   return (
     <div data-part="link">
-      {note === null ? null : (
+      {message === null ? null : (
         <p className="nd-note" role="status" data-part="link-note">
-          {t(note)}
+          {t(message)}
         </p>
       )}
       {unsettled ? (
