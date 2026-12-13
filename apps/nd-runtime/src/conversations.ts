@@ -64,7 +64,7 @@ export type HostScan = {
   noOrganizer: boolean;
   /** `relay: false` のセッションファイルが指す会話ログのパス（開かずに、書かれた文字列を絶対パスにしただけのもの） */
   noRelayPaths: string[];
-  /** `relay: false` のセッション（`nd-runtime status` の「送らない（--no-relay）」に出す。サーバーへは送らない） */
+  /** `relay: false` のセッション（`nd-runtime status` の「送らない（ND_RUNTIME_NO_RELAY）」に出す。サーバーへは送らない） */
   quiet: SessionNotice[];
 };
 
@@ -218,7 +218,7 @@ export const slotOf = (conv: Conv): string => `${conv.key}\u0000${conv.record.pa
  * ラッパーは終わるときにセッションファイルを消し、会話ログを切り替えるとセッションファイルは新しい会話ログを指す。
  * それまでに書かれた分は会話ログに残っているので、送り切るまで送る側に残す（ハートビートの `sessions` には載せない）。
  * 送る範囲の終端は、終わったのを最初に見つけたときの大きさで固定する（`drainEnd`）。
- * 今 `relay: false` のセッションが指す会話ログは、残りがあっても開かずに外す（`--no-relay` で再開した会話を送らない）
+ * 今 `relay: false` のセッションが指す会話ログは、残りがあっても開かずに外す（`ND_RUNTIME_NO_RELAY` を付けて再開した会話を送らない）
  */
 export async function carryOver(
   previous: readonly Conv[],

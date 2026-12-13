@@ -448,7 +448,6 @@ describe("開発コンテナの設置の手順（data/nd-relay-container-setup.s
     expect(script).toContain('"$dir/accounts"');
     expect(script).toContain("container.json");
     expect(script).toContain('"name":"%s"');
-    expect(script).toContain("NDF_RELAY_CONTAINER_ID");
   });
 });
 

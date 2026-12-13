@@ -9,7 +9,7 @@ import { isErrno, readState, stateDir, writeFileAtomic, writeState, type Runtime
 
 const SERVICE_NAME = "nd-runtime.service";
 const LAUNCHD_LABEL = "nd-factory.nd-runtime";
-const RUNTIME_FILE = "nd-runtime.mjs";
+export const RUNTIME_FILE = "nd-runtime.mjs";
 /** サービスへの反映（読み直し・起こし直し）が済んでいない印。反映のステップを行う前に置き、すべて済んだら消す */
 const APPLY_PENDING_FILE = "apply-pending";
 
@@ -49,7 +49,7 @@ export type InstallPaths = {
   /** 常駐サービスが使う Node.js の絶対パス */
   nodePath: string;
   stateDir: string;
-  /** 共有ディレクトリ（NDF の `NDF_RELAY_EXPORT_DIR` が指す場所） */
+  /** 共有ディレクトリ（hook がセッションファイルを書く場所） */
   relayDir: string;
   /** 打った配布物 */
   bundlePath: string;
@@ -240,7 +240,7 @@ export async function installCommand(opts: { yes: boolean; configDirs: readonly 
 
   if (steps.length === 0 && !configChanged) {
     io.out("nd ランタイムはすでに入っています。やることはありません");
-    printExportLine(io, relayDir);
+    printHookLine(io, dir);
     return 0;
   }
 
@@ -266,7 +266,7 @@ export async function installCommand(opts: { yes: boolean; configDirs: readonly 
   if (applies) await rm(pendingPath, { force: true });
 
   io.out("nd ランタイムを入れました");
-  printExportLine(io, relayDir);
+  printHookLine(io, dir);
   if (io.platform === "linux") {
     io.out("ログアウトした後も動かすには、`loginctl enable-linger $USER` が要ります（docs/operations/nd-runtime-setup.md）");
   }
@@ -333,7 +333,7 @@ function serviceFilePath(io: Io): string {
     : join(io.home, ".config", "systemd", "user", SERVICE_NAME);
 }
 
-function isRegistered(state: RuntimeState | null): state is RuntimeState {
+export function isRegistered(state: RuntimeState | null): state is RuntimeState {
   return state !== null && !!state.machine_id && !!state.token;
 }
 
@@ -420,12 +420,12 @@ async function runStep(step: InstallStep, io: Io): Promise<ExecResult | null> {
   }
 }
 
-function printExportLine(io: Io, relayDir: string): void {
-  io.out("NDF が共有ディレクトリへ書くよう、自分のシェルの設定（~/.bashrc など）に次の 1 行を足してください:");
-  io.out(`export NDF_RELAY_EXPORT_DIR=${shellQuote(relayDir)}`);
+function printHookLine(io: Io, dir: string): void {
+  io.out("Claude Code の会話を画面へ送るには、続けて次を打って hook を入れてください:");
+  io.out(`node ${shellQuote(join(dir, RUNTIME_FILE))} hook-install`);
 }
 
-function shellQuote(value: string): string {
+export function shellQuote(value: string): string {
   return /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
 }
 
@@ -464,7 +464,7 @@ async function pathExists(path: string): Promise<boolean> {
   }
 }
 
-async function readTextOrNull(path: string): Promise<string | null> {
+export async function readTextOrNull(path: string): Promise<string | null> {
   try {
     return await readFile(path, "utf8");
   } catch (error) {
@@ -473,11 +473,11 @@ async function readTextOrNull(path: string): Promise<string | null> {
   }
 }
 
-async function sha256OfFile(path: string): Promise<string> {
+export async function sha256OfFile(path: string): Promise<string> {
   return createHash("sha256").update(await readFile(path)).digest("hex");
 }
 
-async function sha256OfFileOrNull(path: string): Promise<string | null> {
+export async function sha256OfFileOrNull(path: string): Promise<string | null> {
   try {
     return await sha256OfFile(path);
   } catch (error) {
