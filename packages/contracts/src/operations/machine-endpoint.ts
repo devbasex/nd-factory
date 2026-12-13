@@ -22,7 +22,7 @@ import { ownedBy } from "./marks.ts";
 // 手元のマシン向けの HTTP のルート（受け持つ子 #7。オーガナイザーのルートは #10 の organizers.ts）と、nd ランタイムが送る要求・応答の形。
 // 2 行（行の作り手 self）は操作の表の入力と結果の形を決めない。nd ランタイムのリクエストは dispatch を通らず、操作の表の「要素の配列」の決まり（I12）に
 // 当てはまらないので、要求・応答・メタデータ・WebSocket の通知の形は、このファイルの zod の値として別に持つ
-// （issues/399/design-detail-shared.md の「スキーマの正本」）
+// （docs/nd-factory/detail/machines.md の「会話ログの照合」）
 const { self } = ownedBy("#7");
 const { self: selfLocal } = ownedBy("#399");
 
@@ -241,7 +241,7 @@ export type HeartbeatRequest = z.infer<typeof heartbeatRequest>;
 
 export const heartbeatResponse = z.object({
   request_interval_seconds: requestIntervalSeconds,
-  // 持ち主の呼び名。登録待ちからの最初のハートビートの応答にだけ載せる（remote.md の決定 218）
+  // 持ち主の呼び名。登録待ちからの最初のハートビートの応答にだけ載せる（machines.md の決定 218）
   owner_name: z.string().min(1).max(64).optional(),
   // WebSocket API の URL
   socket_url: z.string().min(1).optional(),

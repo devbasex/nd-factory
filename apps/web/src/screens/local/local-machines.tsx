@@ -21,7 +21,7 @@ import { SessionStatusHint, useStatusNow } from "./session-status-view.tsx";
 // R2 の「手元のマシン」のセクション（#399 の詳細設計の「画面」）。自分のマシン → 置き場（ホスト・各コンテナ）→
 // オーガナイザーとレーンの 3 段で出し、行から R17 を開く。自分のマシンが無ければ何も出さない
 
-/** 読み出しの間隔（remote.md の決定 205） */
+/** 読み出しの間隔（local-conversation.md の決定 205） */
 const POLL_MS = 2000;
 // サーバーが手元の会話を持つ期間（最後のチャンクから）
 const KEPT_MS = 30 * 24 * 60 * 60 * 1000;

@@ -15,7 +15,7 @@ const { read, write, human } = ownedBy("#8");
 
 // ---- 形 ----
 
-// 承認の依頼の種類。設計承認ゲート・リリース承認ゲート・レッドライン・起票の依頼（docs/design/execution.md の「区分と、だれが答えられるか」）
+// 承認の依頼の種類。設計承認ゲート・リリース承認ゲート・レッドライン・起票の依頼（docs/nd-factory/detail/decisions.md の「区分が、だれが答えられるかを決める」）
 const gate = z.enum(["design", "release", "redline", "issue_request"]);
 
 const title = z.string().min(1).max(200);
@@ -70,7 +70,7 @@ const visibility = z.enum(["private", "internal", "public"]);
 // 1 件の読み出しの共通の項目。一覧の行に、出したレーンと送達の状態を足す
 const detailRow = { ...waitingRow, lane_id: idOf("lane").nullable(), delivery: deliveryState.nullable() };
 
-// 承認の依頼の 1 件。依頼の行に、承認資料（docs/design/execution.md の「承認資料」）と答えを足す
+// 承認の依頼の 1 件。依頼の行に、承認資料（docs/nd-factory/detail/decisions.md の「承認資料」）と答えを足す
 const approvalDetail = z.strictObject({
   approval_id: idOf("apr"),
   gate,
@@ -87,7 +87,7 @@ const approvalDetail = z.strictObject({
       ci: z.enum(["success", "failure", "pending", "none"]),
     })
     .nullable(),
-  // 起票の依頼の送信先と中身。outcome は承認の後の起票の結果（docs/design/execution.md の「起票の依頼」の I21）
+  // 起票の依頼の送信先と中身。outcome は承認の後の起票の結果（docs/nd-factory/detail/decisions.md の「起票の依頼」の I21）
   issue_request: z
     .strictObject({
       repository: githubRepo,

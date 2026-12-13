@@ -8,14 +8,14 @@ import type { Clock } from "../clock.ts";
 import type { Logger } from "../log.ts";
 
 // DPoP の部品（#399 の設計書の決定 2）。nd ランタイムが proof を作り、API が手元のマシンの要求を照合する。
-// 照合は docs/design/machine.md の「要求の検証の判定」の表の行を上から順に当て、最初に当たった行で扱いを決める。
-// 応答の署名の行と、最後に検証できたハートビートの nonce の行は当てない（#7 が足す。remote.md の決定 220）。
+// 照合は docs/nd-factory/detail/machine-security.md の「要求の検証の判定」の表の行を上から順に当て、最初に当たった行で扱いを決める。
+// 応答の署名の行と、最後に検証できたハートビートの nonce の行は当てない（#7 が足す。machine-security.md の「応答の署名」）。
 // 端末キーの値は受けない。proof の署名は引数の署名器に任せる（決定 9）。nd ランタイムでも動くよう node: の組み込みを読まず、
 // 要約値は WebCrypto で作る。token・proof・要約値・nonce をログと戻り値の理由に出さない
 
-// 600 秒以内に受けた proof の jti を記す数の上限（remote.md の決定 201・machine.md の「データ構造」）
+// 600 秒以内に受けた proof の jti を記す数の上限（machines.md の決定 201・machine-security.md の「要求の検証の判定」）
 export const DPOP_JTI_LIMIT = 450;
-// jti を覚えておく長さ（machine.md の決定 163）
+// jti を覚えておく長さ（machine-security.md の決定 163）
 export const DPOP_JTI_WINDOW_MS = 600_000;
 // iat の許すずれ（秒。前後とも、ちょうどは通す）
 export const DPOP_IAT_SKEW_SECONDS = 300;
@@ -206,7 +206,7 @@ export type DpopVerdict =
 
 type Reject = Extract<DpopVerdict, { ok: false }>;
 
-// 行ごとの通知の間引き方。null は通知しない（machine.md の表の「通知」の列）
+// 行ごとの通知の間引き方。null は通知しない（machine-security.md の表の「通知」の列）
 const ROW_NOTICE: Readonly<Record<number, DpopNotifyThrottle | null>> = {
   1: null,
   2: null,

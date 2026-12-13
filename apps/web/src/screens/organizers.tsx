@@ -107,7 +107,7 @@ function OrganizerBadge({ organizer }: { organizer: Pick<OrganizerRow, "state" |
 type StopReason = NonNullable<OrganizerRow["stop_reason"]>;
 
 // 止まった理由ごとの手。resume は再開するを出すか、to は理由を解く設定の画面（web-screens.md の「会話」）。
-// creator_lost_access は再開できず終えるだけ、machine_offline はマシンが戻ると自動で戻る（docs/design/organizer.md の「単位と状態」）
+// creator_lost_access は再開できず終えるだけ、machine_offline はマシンが戻ると自動で戻る（docs/nd-factory/detail/organizer.md の「状態」）
 const STOP_ACTIONS: Record<StopReason, { resume: boolean; to: "R11" | "R12" | null }> = {
   delegation_ended: { resume: true, to: null },
   creator_lost_access: { resume: false, to: null },

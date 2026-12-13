@@ -10,7 +10,7 @@ import { machineView } from "./limits.ts";
 import { buildRegister, buildRetire, readMachine, readMachineCount, readOwnerMachines, sha256Hex, type RemovalKind } from "./rows.ts";
 
 // マシンを持ち主（利用者）に登録し、一覧を読み、登録を解除し、配布物を受け取る 4 つの操作のハンドラー。
-// マシンは持ち主のパーティションに置き、チームの席も役割も見ない（remote.md の決定 218）。ほかの人のマシンは無いものと同じ 404 にする
+// マシンは持ち主のパーティションに置き、チームの席も役割も見ない（machines.md の決定 218）。ほかの人のマシンは無いものと同じ 404 にする
 
 const NOT_FOUND = { ok: false, status: 404, reason: "not_found" } as const;
 const LIMIT_REACHED = { ok: false, status: 409, reason: "machine_limit_reached" } as const;

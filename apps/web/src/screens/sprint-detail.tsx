@@ -50,7 +50,7 @@ const LANE_STATES: Record<Lane["state"], { tone: StatusBadgeProps["tone"]; key: 
   failed: { tone: "failed", key: "screens.sprintDetail.laneStates.failed" },
   canceled: { tone: "neutral", key: "screens.sprintDetail.laneStates.canceled" },
 };
-// 取り消すと止まるレーン。終わりの状態（完了・失敗・取り消した）でないもの（docs/design/execution.md の「レーンの状態」）
+// 取り消すと止まるレーン。終わりの状態（完了・失敗・取り消した）でないもの（docs/nd-factory/detail/sprints.md の「レーンの状態」）
 const STOPPABLE: ReadonlySet<Lane["state"]> = new Set(["waiting", "assigned", "running", "waiting_human", "paused", "waiting_cap"]);
 
 const ISSUE_STATES: Record<Lane["issues"][number]["state"], MessageKey> = {

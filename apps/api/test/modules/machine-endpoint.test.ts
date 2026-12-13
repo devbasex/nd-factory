@@ -94,7 +94,7 @@ describe("token と proof の照合（拒んだ要求は何も書かない）", 
     expect(writes(e)).toBe(0);
   });
 
-  it("組に無い token を登録したキーの正しい proof で出すと、マシンを止める（machine.md の 12 の行）", async () => {
+  it("組に無い token を登録したキーの正しい proof で出すと、マシンを止める（machine-security.md の 12 の行）", async () => {
     const e = await newEnv();
     const first = await register(e);
     const response = await send(e, { token: tokenOf("f".repeat(43)), nonce: first.nonce, body: heartbeatBody() });

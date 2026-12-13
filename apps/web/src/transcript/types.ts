@@ -1,4 +1,4 @@
-// 会話ログのパーサーの型（#399 の設計書の決定 4・10・15・20。issues/399/design-detail-frontend.md の「会話ログのパーサー」）。
+// 会話ログのパーサーの型（設計は docs/nd-factory/detail/local-conversation.md）。
 // Claude Code の会話ログの形式を読むのは apps/web/src/transcript/ だけにし、画面の部品は表示単位（DisplayUnit）だけを読む
 
 // 欠落範囲の理由。missing は手元に残っていない範囲、paused は送るのを止めていた範囲

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# gitleaks の 1 回の探し（#1 の決定 3。中身は docs/design-process/issue-1/design-detail.md の「gitleaks の設定と leak-check のジョブ」）。
+# gitleaks の 1 回の探し（#1 の決定 3。設計は docs/nd-factory/detail/leak-scan.md）。
 # gitleaks のすべての実行はこのスクリプトを通す（leak-check のジョブと tools/test/leak-scan.integration.test.ts）。
 # 引数と前提を確かめて、本体（leak_scan/main.py。Python の標準ライブラリだけ）へ渡す（#98）。
 # gitleaks の除外（値の行の gitleaks:allow・.gitleaksignore・前の報告）を効かなくし、当たりを規則・ファイル・行・コミットだけで出す。
