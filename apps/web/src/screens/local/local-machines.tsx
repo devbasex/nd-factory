@@ -17,6 +17,7 @@ import { groupSessions, type MachineGroupData, type PlacementData, placementLabe
 import { machineNotices } from "./machine-notices.ts";
 import { MachineDot, MachineNotices } from "./machine-status.tsx";
 import { RunList, type RunRow } from "./run-list.tsx";
+import { useForgetRemovedMachines } from "./session-cache.ts";
 import { SessionStatusHint, useStatusNow } from "./session-status-view.tsx";
 
 // R2 の「手元のマシン」のセクション（#399 の詳細設計の「画面」）。自分のマシン → 置き場（ホスト・各コンテナ）→
@@ -97,6 +98,7 @@ export function LocalMachinesSection({ client, io }: { client: RouteClient<"R2">
     if (inflight.current === 0 && io.online()) reload();
   }, POLL_MS);
   const value = valueOf(read);
+  useForgetRemovedMachines(io.device, value);
   const sessions = useMemo(() => value?.sessions ?? [], [value?.sessions]);
   const names = useLastHumans(io.device, sessions);
   const now = useStatusNow(io.clock);

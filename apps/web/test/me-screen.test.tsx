@@ -860,6 +860,25 @@ describe("R14 の手元のマシン", () => {
     await until(() => expect(machines(host).textContent).toContain("登録を解除しました"));
   });
 
+  it("登録を解除すると、そのマシンの会話を端末のキャッシュからも消す（#403）", async () => {
+    let rows = [machineRow()];
+    const written: { kind: string; targetId: string; value: unknown }[] = [];
+    const device = {
+      ...deviceOf(),
+      begin: async () => ({ fetchSeq: 1, generation: 0, owner: SESSION }),
+      apply: async (_t: unknown, read: { snapshots: typeof written }, _p: unknown, showNow: () => void) => (written.push(...read.snapshots), showNow(), "shown"),
+    } as unknown as ScreenDevice;
+    const over = { "machines.list": () => list(rows), "machines.delete": () => ((rows = []), { ok: true, item: { machine_id: MACHINE } }) };
+    const { host } = meScreen({ device, handler: machinesHandler([], over) });
+    await until(() => expect(machineItem(host)).not.toBeNull());
+    await pressRemove(host, "no_longer_used");
+    await until(() => expect(machineItem(host)).toBeNull());
+    await until(() => expect(written.filter((w) => w.targetId === `${MACHINE}/host/organizer-1`)).toEqual([
+      { kind: "local-sessions", targetId: `${MACHINE}/host/organizer-1`, value: { session: null } },
+      { kind: "local-messages", targetId: `${MACHINE}/host/organizer-1`, value: { items: [], older: false } },
+    ]));
+  });
+
   it("端末のデータを使えないときは、登録解除も登録も、二重に届くかもしれない確認の後に送る", async () => {
     const { host, calls } = meScreen({ device: null, handler: machinesHandler([machineRow()]) });
     const sent = (name: string) => calls.filter((c) => c.name === name);

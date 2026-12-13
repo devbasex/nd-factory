@@ -5,6 +5,7 @@ import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { LocalMachinesSection } from "../src/screens/local/local-machines.tsx";
+import { useForgetRemovedMachines } from "../src/screens/local/session-cache.ts";
 import { OrganizersView } from "../src/screens/organizers.tsx";
 import { NOW, render, unmountAll } from "./support/render.tsx";
 
@@ -13,6 +14,7 @@ import { NOW, render, unmountAll } from "./support/render.tsx";
 type Row = Record<string, unknown>;
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
+const OTHER = "mch_01935b4e-7c2a-7d10-8f3e-00000000e202";
 
 const reply = (first: unknown): ApiReply => ({ kind: "response", status: 200, result: { ok: true, results: [first] as never }, retryAfter: null, date: null, owner: SESSION });
 const list = (items: Row[]) => ({ ok: true, items, next_cursor: null });
@@ -138,6 +140,41 @@ describe("R2 の手元のマシン", () => {
     expect(lane.textContent).toContain("レーン");
     expect(section(host)!.textContent).toContain("コンテナの区別は表示のためのものです");
     expect(section(host)!.textContent).toContain("送らない設定（`ND_RUNTIME_NO_RELAY`）で起動した会話と、一時停止中に始まった会話はここに出ません");
+  });
+
+  it("2 台のマシンを並べ、同じ置き場と ID の会話も、それぞれのマシンの下から開ける（#403）", async () => {
+    const { host } = show([machineRow(), machineRow({ machine_id: OTHER, name: "other-pc" })], [sessionRow(), sessionRow({ machine_id: OTHER })]);
+    await until(() => expect(rowLinks(host)).toHaveLength(2));
+    for (const [id, name] of [[MACHINE, "acme-pc"], [OTHER, "other-pc"]] as const) {
+      const machine = host.querySelector<HTMLElement>(`[data-machine="${id}"]`)!;
+      expect(machine.querySelector("h3")!.textContent).toContain(name);
+      expect(rowLinks(machine).map((a) => a.getAttribute("href"))).toEqual([`/m/${id}/c/host/sessions/organizer-1`]);
+    }
+  });
+
+  it("読み直した一覧からマシンが消えると、そのマシンの会話だけを端末のキャッシュから消す（#403）", async () => {
+    const cleared: { targetId: string; value: unknown }[] = [];
+    const device = {
+      begin: async () => ({ fetchSeq: 1, generation: 0, owner: SESSION }),
+      apply: async (_t: unknown, read: { snapshots: { targetId: string; value: unknown }[] }) => (cleared.push(...read.snapshots), "shown"),
+    } as unknown as ScreenDevice;
+    const both = { machines: [machineRow(), machineRow({ machine_id: OTHER })], sessions: [sessionRow(), sessionRow({ machine_id: OTHER })] };
+    const Probe = ({ listed }: { listed: typeof both | null }) => {
+      useForgetRemovedMachines(device, listed as never);
+      return null;
+    };
+    const view = render(<Probe listed={both} />);
+    // 読めていない間は、消えたとみなさない
+    view.rerender(<Probe listed={null} />);
+    view.rerender(<Probe listed={{ ...both }} />);
+    await act(async () => {});
+    expect(cleared).toEqual([]);
+    view.rerender(<Probe listed={{ machines: [machineRow()], sessions: [sessionRow()] }} />);
+    await until(() => expect(cleared).toHaveLength(2));
+    expect(cleared).toEqual([
+      { kind: "local-sessions", targetId: `${OTHER}/host/organizer-1`, value: { session: null } },
+      { kind: "local-messages", targetId: `${OTHER}/host/organizer-1`, value: { items: [], older: false } },
+    ]);
   });
 
   it("ndf run で流している Issue ごとに、工程・PR・状態・費用を出し、止まったものは工程と理由を出す。操作する手段は無い", async () => {

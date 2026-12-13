@@ -6,6 +6,7 @@ covers:
   - "apps/nd-runtime/scripts/**"
   - "apps/nd-runtime/src/**"
   - "apps/api/src/modules/local/**"
+  - "apps/api/test/modules/local.test.ts"
   - "apps/api/src/entries/local-purge-fn.ts"
   - "apps/api/src/entries/machine-socket-fn.ts"
   - "apps/api/src/entries/scheduled-fn.ts"
@@ -303,6 +304,8 @@ nd ランタイムは、どの経路の要求も 1 本ずつ送る。前の要�
 | 画面は、タブが見えている間だけ 2 秒ごとに読む。フォーカスは見ない | 並べて開いている窓も「見ている」に当たる |
 
 本人が上限（既定 10 台）を超えて登録しようとしたら、409 `machine_limit_reached` を返す。時間がたっても解けないので、429 にしない。
+
+マシンを複数登録しても、会話・答え・文・起こす合図は混ざらない。会話と入力の行はマシンの ID を鍵に持ち、画面の URL と端末の写しもマシンの ID で分かれる。別のマシンに同じ ID の会話があっても、別の会話として扱う。
 
 ## 会話ログの照合
 

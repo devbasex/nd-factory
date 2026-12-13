@@ -27,6 +27,7 @@ import { TopBar } from "../ui/top-bar.tsx";
 import { collectedPlaces, type PlacementData, placementLabel } from "./local/group-sessions.ts";
 import { machineNotices } from "./local/machine-notices.ts";
 import { MachineDot, MachineNotices } from "./local/machine-status.tsx";
+import { useForgetRemovedMachines } from "./local/session-cache.ts";
 import { projectNameOf, ReasonField } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
@@ -940,6 +941,7 @@ function LocalMachinesSettings({ client, io }: { client: RouteClient<"R14">; io:
   const [pressed, setPressed] = useState<{ machineId: string; values: Record<string, unknown> } | null>(null);
   const [anew, setAnew] = useState(false);
   const value = read.kind === "rows" || read.kind === "empty" ? read.value : null;
+  useForgetRemovedMachines(io.device, value);
 
   const close = () => {
     setRemoving(null);

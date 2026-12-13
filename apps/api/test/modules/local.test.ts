@@ -1,6 +1,6 @@
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { chunkCodec, connectionCodec, localInputCodec, localSessionCodec, machineCodec, readMarkCodec, runsCodec, statusCodec, type ChunkRow, type LocalInputRow, type LocalSessionRow, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { chunkCodec, connectionCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, readMarkCodec, runsCodec, statusCodec, type ChunkRow, type LocalInputRow, type LocalSessionRow, type MachineRow } from "@nd-factory/contracts/rows/local";
 import type { Principal } from "@nd-factory/core/auth";
 import { createClock } from "@nd-factory/core/clock";
 import type { Db, KeyCondition } from "@nd-factory/core/db";
@@ -18,7 +18,8 @@ import { fakeConnections } from "./machine-harness.ts";
 import * as mh from "./machine-harness.ts";
 import { createHash } from "node:crypto";
 import { tailCodec } from "@nd-factory/contracts/rows/local";
-import { createMachineHandler } from "../../src/modules/machines/index.ts";
+import { createMachineHandler, machineTargetOf } from "../../src/modules/machines/index.ts";
+import { machinesDeleteHandler } from "../../src/modules/machines/registry.ts";
 import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
 
 // 手元の会話を読める主体の判定（I30）と、保存した量の数え方
@@ -1463,6 +1464,57 @@ describe("手元の入力（local_inputs.*）", () => {
     seedSession(e, { session_id: "organizer-2" });
     const { items } = (await call(e, "local_sessions.list", {})) as { items: { session_id: string; open_questions: string[] }[] };
     expect(Object.fromEntries(items.map((s) => [s.session_id, s.open_questions]))).toEqual({ "organizer-1": [QUESTION], "organizer-2": [] });
+  });
+});
+
+describe("同じ持ち主の 2 台のマシン（#403）", () => {
+  const SECOND = id("mch", 4);
+  let keys = 0;
+
+  // 2 台に、同じ置き場と ID の会話を置く。チャンクの本文だけが違う
+  function twoMachines() {
+    const e = env();
+    e.table.seed("users", { pk: "COGNITO#acme-sub-1", sk: "COGNITO", schema_version: 1, version: 1, cognito_sub: "acme-sub-1", user_id: OWNER, bound_auth_time: "2026-12-11T03:00:00.000Z" });
+    e.table.seed("local", writeRow(machineCodec, machineOf(OWNER, SECOND, { name: "acme-laptop" })));
+    e.table.seed("local", writeRow(machineCountCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, user_id: OWNER, active: 2 }));
+    for (const [machineId, byte] of [[MCH, 1], [SECOND, 2]] as const) {
+      seedSession(e, { machine_id: machineId, open_questions: machineId === MCH ? [QUESTION] : [] });
+      seedChunks(e, [base], { machine_id: machineId, length: 1, body: new Uint8Array([byte]) });
+    }
+    const handlers = { ...createLocalHandlers({}), "machines.delete": machinesDeleteHandler() };
+    const deps: DispatchDeps = { ...e.deps, handlers, scope: { ...e.deps.scope, projectOfTarget: async (op) => localTargetOf(op) ?? machineTargetOf(op) } };
+    const call = async (operation: string, machineId: string, over: Record<string, unknown> = {}) =>
+      firstOf(await dispatch(callOf(operation, { machine_id: machineId, ...over }, human(OWNER)), deps)) as { ok: boolean; status?: number; items?: Record<string, unknown>[]; item?: Record<string, unknown> };
+    const session = { container_id: "host", session_id: "organizer-1" };
+    const write = (operation: string, machineId: string, over: Record<string, unknown>) => call(operation, machineId, { ...over, idempotency_key: `0190a0b0-0000-7000-8000-${String((keys += 1)).padStart(12, "0")}` });
+    return { call, session, write };
+  }
+
+  it("会話・問い・送る文が、同じ置き場と ID の別のマシンの会話に混ざらない", async () => {
+    const { call, session, write } = twoMachines();
+    for (const [machineId, byte, questions] of [[MCH, 1, [QUESTION]], [SECOND, 2, []]] as const) {
+      expect((await call("local_messages.list", machineId, session)).items).toMatchObject([{ body: Buffer.from([byte]).toString("base64") }]);
+      expect((await call("local_sessions.list", machineId, session)).items).toMatchObject([{ machine_id: machineId, open_questions: questions }]);
+    }
+    const answer = { ...session, question_id: QUESTION, answers: ["はい"] };
+    expect(await write("local_inputs.create", SECOND, answer)).toMatchObject({ ok: false, status: 409, reason: "question_closed" });
+    const answered = await write("local_inputs.create", MCH, answer);
+    const sent = await write("local_inputs.create", SECOND, { ...session, question_id: null, answers: ["2 台目へ"] });
+    expect((await call("local_inputs.list", MCH, session)).items).toMatchObject([{ input_id: answered.item?.["input_id"], answers: ["はい"] }]);
+    expect((await call("local_inputs.list", SECOND, session)).items).toMatchObject([{ input_id: sent.item?.["input_id"], answers: ["2 台目へ"] }]);
+    // 別のマシンの入力は取り下げられない
+    expect(await call("local_inputs.withdraw", MCH, { input_id: sent.item?.["input_id"] })).toMatchObject({ ok: false, status: 404 });
+  });
+
+  it("マシンを外すと、そのマシンの会話は読めず送れなくなり、もう 1 台の会話は読める", async () => {
+    const { call, session, write } = twoMachines();
+    expect(await write("machines.delete", SECOND, { removal_kind: "no_longer_used" })).toMatchObject({ ok: true });
+    expect((await call("local_sessions.list", SECOND)).items).toEqual([]);
+    expect(await call("local_messages.list", SECOND, session)).toMatchObject({ ok: false, status: 404 });
+    expect(await call("local_inputs.list", SECOND, session)).toMatchObject({ ok: false, status: 404 });
+    expect(await write("local_inputs.create", SECOND, { ...session, question_id: null, answers: ["届かない"] })).toMatchObject({ ok: false, status: 404 });
+    expect((await call("local_sessions.list", MCH)).items).toHaveLength(1);
+    expect((await call("local_messages.list", MCH, session)).items).toHaveLength(1);
   });
 });
 

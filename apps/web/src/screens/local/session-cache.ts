@@ -1,8 +1,10 @@
 import { createClock } from "@nd-factory/core/clock";
 import { createLogger } from "@nd-factory/core/log";
+import { useEffect, useRef } from "react";
 import type { ListRow } from "../../app/operations.ts";
 import type { ScreenDevice } from "../../app/device-view.ts";
 import { limited } from "../../offline/cache-store.ts";
+import { sessionKey } from "./group-sessions.ts";
 
 // 手元の会話 1 つの、端末のキャッシュの読み書き（#399 の詳細設計の「読み込みの向きと範囲」「持つ量の上限」）。
 // 置くのは受けた行とチャンクのままで、解析した表示単位は置かない。書き込みは、そろえ方の入口（begin・apply）を通して暗号化する
@@ -131,4 +133,22 @@ export function createSessionCache(targetId: string): SessionCache {
       });
     },
   };
+}
+
+type Listed = { machines: readonly ListRow<"machines.list">[]; sessions: readonly SessionRow[] };
+
+/** 読み直した一覧からマシンが消えたら（登録を解除したら）、そのマシンの会話の写しを消す。つながらない間も読めなくする */
+export function useForgetRemovedMachines(device: ScreenDevice | null, listed: Listed | null): void {
+  const last = useRef(listed);
+  useEffect(() => {
+    if (listed === null) return;
+    const before = last.current;
+    last.current = listed;
+    if (before === null || before === listed || device === null) return;
+    const kept = new Set(listed.machines.map((machine) => machine.machine_id));
+    const removed = new Set(before.machines.map((machine) => machine.machine_id).filter((id) => !kept.has(id)));
+    for (const row of before.sessions) {
+      if (removed.has(row.machine_id) && row.agent_id === null) createSessionCache(sessionKey(row)).clear(device);
+    }
+  }, [device, listed]);
 }
