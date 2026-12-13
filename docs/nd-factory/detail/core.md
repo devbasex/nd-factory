@@ -1,7 +1,18 @@
 ---
 covers:
-  - "packages/core/{package.json,tsconfig.json}"
-  - "packages/core/src/{audit,clock,conditional-write,db,idempotency,ids,log,outbound,redact,retry,usage-limit}.ts"
+  - "packages/core/package.json"
+  - "packages/core/tsconfig.json"
+  - "packages/core/src/audit.ts"
+  - "packages/core/src/clock.ts"
+  - "packages/core/src/conditional-write.ts"
+  - "packages/core/src/db.ts"
+  - "packages/core/src/idempotency.ts"
+  - "packages/core/src/ids.ts"
+  - "packages/core/src/log.ts"
+  - "packages/core/src/outbound.ts"
+  - "packages/core/src/redact.ts"
+  - "packages/core/src/retry.ts"
+  - "packages/core/src/usage-limit.ts"
 ---
 # 横断の部品（core）
 
@@ -20,6 +31,20 @@ covers:
 | 使える量 | `usage-limit.ts` | 料金プランと使える量の判定 |
 
 1 モジュールを 1 ファイルにし、まとめて書き出すファイルを置かない。画面は、この中のブラウザーで動くもの（時計・ID・ログ・伏せ字）だけを使う。まとめて書き出すと、画面の束に Node.js の組み込みが混ざる。
+
+### 横断の部品の保存先の基準
+
+次のものは、この部品の外で直に使わない。`apps/` での直の利用は検査が落とす。反映のときだけ動く `infra/` と `tools/` は対象にしない。
+
+| 部品 | 外で直に使わないもの |
+| --- | --- |
+| 時計 | `Date.now`・引数なしの `new Date()` |
+| ID | 乱数からの直の生成 |
+| ログ | `console.log` |
+| 外への通信 | `fetch`・AWS SDK のクライアントの直の生成。画面は、代わりに [画面の通信の部品](web-data.md) を通す |
+| やり直し | 自前のループ |
+| 書き込みと操作の記録 | 条件の式を直に組む書き込み・記録のテーブルへの直の書き込み |
+| 認可と使える量 | 入口ごとの独自の判定・上限の値との直の比べ |
 
 ## 流れ
 
@@ -44,6 +69,7 @@ covers:
 
 ## 決めたことと理由
 
+- **横断の部品を 1 か所に置き、外での直の利用を検査で落とす**（決定 91）。伏せ字と認可は、1 か所でも抜けると漏れになる。入口ごとに持つと、入口を足すたびに抜けうる
 - **操作の記録は許した項目だけを受ける**。危ない項目を除く形だと、項目を足した人が除き忘れる。記録は追記だけで後から消せないので、入る前に止める
 - **条件の式を 1 か所で組み立てる**。処理ごとに式を書くと、版の照合を忘れた書き込みが混ざる。同じ値を 2 人が書いたときに後の人が勝つ事故を、書き方によらず防ぐ
 - **衝突だけをやり直す**。条件が外れた失敗までやり直すと、他人の変更を上書きする

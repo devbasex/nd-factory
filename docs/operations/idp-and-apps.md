@@ -65,7 +65,7 @@ aws cloudformation describe-stack-events --profile <profile> \
 
 ## GitHub の OAuth App
 
-GitHub でのサインインは任意である。設定のファイルに `login.github` を書かなければ、ログインの資源は Google だけになる。GitHub は利用者向けの OAuth で ID token を出さないため、アプリのスタックが GitHub と利用者プールの間に仲介の OIDC の IdP（関数と 5 つの経路）と、ID token の署名の鍵（KMS の非対称の鍵）を作る。設計は [プラットフォームの設計の「GitHub のサインインの仲介」](../design/platform.md#github-のサインインの仲介) にある。
+GitHub でのサインインは任意である。設定のファイルに `login.github` を書かなければ、ログインの資源は Google だけになる。GitHub は利用者向けの OAuth で ID token を出さないため、アプリのスタックが GitHub と利用者プールの間に仲介の OIDC の IdP（関数と 5 つの経路）と、ID token の署名の鍵（KMS の非対称の鍵）を作る。設計は [GitHub のサインインの仲介](../nd-factory/detail/signin.md#github-のサインインの仲介) にある。
 
 秘密の器はアプリのスタックが作る。器ができる前に client ID を設定のファイルへ書かない。値の無い器で client ID を設定すると、GitHub でのサインインは失敗する。
 

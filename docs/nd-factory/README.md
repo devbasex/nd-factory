@@ -11,7 +11,7 @@ nd-factory が何をし、どう作られているかを読むための一式で
 
 ## 機能の一覧
 
-機能ごとの詳細設計書が、先頭の `covers:` で受け持つファイルのパス（リポジトリの根からの glob）を持つ。テスト（`test/`・`e2e/` の下）・`README.md`・`docs/`・`issues/`・`package-lock.json` を除く Git の管理下のすべてのファイルが、ちょうど 1 本の詳細設計書に当たる。`tools/test/nd-factory-docs.test.ts` がこれを検査するので、ファイルを足したら、受け持つ詳細設計書の `covers:` に当たるかを見る。
+機能ごとの詳細設計書が、先頭の `covers:` で受け持つファイルのパス（リポジトリの根からの glob）を持つ。波括弧（`{a,b}`）は使わず、1 行に 1 つ書く。NDF の照合が波括弧を展開せず、受け持ちの無いファイルとして扱うためである。テスト（`test/`・`e2e/` の下）・`README.md`・`docs/`・`issues/`・`package-lock.json` を除く Git の管理下のすべてのファイルが、ちょうど 1 本の詳細設計書に当たる。`tools/test/nd-factory-docs.test.ts` がこれを検査するので、ファイルを足したら、受け持つ詳細設計書の `covers:` に当たるかを見る。
 
 | # | 機能 | 詳細設計書 |
 | --- | --- | --- |
@@ -33,6 +33,9 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 16 | CI と手元の検査 | [detail/ci.md](detail/ci.md) |
 | 17 | モックの配信 | [detail/mock-viewer.md](detail/mock-viewer.md) |
 | 18 | リポジトリの決まりと NDF の設定 | [detail/repository.md](detail/repository.md) |
+| 19 | NDF の契約の照合 | [detail/ndf-contract.md](detail/ndf-contract.md) |
+| 20 | 漏れの検査の 1 回の探し | [detail/leak-scan.md](detail/leak-scan.md) |
+| 21 | 費用の見込みと予算 | [detail/cost.md](detail/cost.md) |
 
 ## この一式に無いもの
 

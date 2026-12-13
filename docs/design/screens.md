@@ -70,8 +70,8 @@ HTTP のルートは 17 本にする。機能ごとの一覧の画面・タブ�
 | R17 | `/m/:machineId/c/:containerId/sessions/:sessionId` | 手元の会話 | 主 |
 
 - サインインの戻り（認可コードと `state` の検索の値）は `/` で受け、受けたら履歴から検索の値を消す
-- サインインの手段をつなぐ戻りは、連携専用の戻り先 `/me/logins/return` で受ける（画面ではなく、受けたら履歴を R14 の `/me` へ置き換える）。IdP から戻ったブラウザーはこの path を直に開くため、CDN は画面マップのルートと同じにこの path へも `index.html` を返す（[プラットフォームの文書の CloudFront と画面の S3](platform.md#資源ごとの形)）。起動のときは通常のサインインの戻りより先にこの経路を見て、その `code` と `state` を `signinRedirectCallback` へ渡さない（連携の `state` はサーバーが作り、通常のサインインの状態のキャッシュに無い）。`state` が `login_links.create` の後に `sessionStorage` へ保存した流れの ID と同じときだけ `logins.create` へ送る。手順は [詳細設計の `verifyLoginToLink`](detail.md#認証)
-- サインアウトの戻り（Cognito の `/logout` からの戻りと、`/oauth2/authorize` の `prompt=none` の確認の戻り。検索の値 `error`・`code`・`state`）は、サインアウトの専用の戻り先 `/signed-out` で受ける（画面ではなく、[サインアウトで消す](#サインアウトで消す) の「サインアウトの完了」の処理が受ける）。`/` へ移さず、検索の値を保ったままその処理へ渡し、処理が分けた後に履歴から消す。CDN はこの path へも `index.html` を返す（[プラットフォームの文書の CloudFront と画面の S3](platform.md#資源ごとの形)）。起動のときは、通常のサインインの戻りと連携の戻りより先にこの経路を見て、その `code` と `state` を `signinRedirectCallback` へ渡さない
+- サインインの手段をつなぐ戻りは、連携専用の戻り先 `/me/logins/return` で受ける（画面ではなく、受けたら履歴を R14 の `/me` へ置き換える）。IdP から戻ったブラウザーはこの path を直に開くため、CDN は画面マップのルートと同じにこの path へも `index.html` を返す（[AWS のスタックの CloudFront と画面の S3](../nd-factory/detail/app-stack.md#資源ごとの形)）。起動のときは通常のサインインの戻りより先にこの経路を見て、その `code` と `state` を `signinRedirectCallback` へ渡さない（連携の `state` はサーバーが作り、通常のサインインの状態のキャッシュに無い）。`state` が `login_links.create` の後に `sessionStorage` へ保存した流れの ID と同じときだけ `logins.create` へ送る。手順は [詳細設計の `verifyLoginToLink`](detail.md#認証)
+- サインアウトの戻り（Cognito の `/logout` からの戻りと、`/oauth2/authorize` の `prompt=none` の確認の戻り。検索の値 `error`・`code`・`state`）は、サインアウトの専用の戻り先 `/signed-out` で受ける（画面ではなく、[サインアウトで消す](#サインアウトで消す) の「サインアウトの完了」の処理が受ける）。`/` へ移さず、検索の値を保ったままその処理へ渡し、処理が分けた後に履歴から消す。CDN はこの path へも `index.html` を返す（[AWS のスタックの CloudFront と画面の S3](../nd-factory/detail/app-stack.md#資源ごとの形)）。起動のときは、通常のサインインの戻りと連携の戻りより先にこの経路を見て、その `code` と `state` を `signinRedirectCallback` へ渡さない
 - サインインの前に開いた画面へ、サインインの後に戻す。通知から開いた承認の詳細を、セッションが切れていても探し直さずに読めるようにするためである。手順は次のとおり
   1. ログインのキャッシュが無いか、token を再取得できずにサインインへ移るとき、開いていた画面の HTTP のルート（path と検索の値）を、IdP へ渡す `state` の値をキーにしてタブの `sessionStorage` に置く
   2. 戻りで `state` を照合した後、同じキーの経路を読み、すぐ `sessionStorage` から消す
@@ -385,7 +385,7 @@ stateDiagram-v2
 
 ## API へ送る部品
 
-画面が API へ要求を送るときは、画面の通信の部品を通す。画面は横断の部品の外部の呼び出し（`packages/core` の `outbound`。[横断の部品の保存先の基準](platform.md#横断の部品の保存先の基準)）を使わない。画面が使える横断の部品は、依存の検査の規則 `web-uses-browser-core-only` が許す `clock`・`ids`・`redact`・`log` だけである。
+画面が API へ要求を送るときは、画面の通信の部品を通す。画面は横断の部品の外部の呼び出し（`packages/core` の `outbound`。[横断の部品の保存先の基準](../nd-factory/detail/core.md#横断の部品の保存先の基準)）を使わない。画面が使える横断の部品は、依存の検査の規則 `web-uses-browser-core-only` が許す `clock`・`ids`・`redact`・`log` だけである。
 
 ### 置く場所
 
@@ -959,7 +959,7 @@ API が利用者の言語で文を返す形は、言語の判定と文面が API
 
 ### 決定 38: 通知から直に画面を開けるよう、HTTP のルートを URL の path で持ち、画面マップの HTTP のルートには CDN が `index.html` を返す
 
-Web Push のリンク先は、通知の種類ごとに対象となる画面とする。Slack のリンク先は承認待ちの一覧を指す共通の URL（`/approvals`）とし、プロジェクトや承認を識別する値を載せない。通知に含める項目と種類ごとのリンク先は、実行の文書の[通知先](execution.md#通知先)に従う。path 形式の HTTP ルートなら、`/p/:projectId/approvals/:approvalId` を開くだけで承認の詳細が出る。オフラインでは Service Worker が保存した画面の殻を返す。CDN は、画面の HTTP ルートと連携の戻り先 `/me/logins/return` とサインアウトの戻り先 `/signed-out` を直に開いたリクエストを `index.html` に書き換え、静的なファイルは書き換えない（プラットフォームの文書の[決定 141](platform.md#決定の記録)）。サインインが切れていても、サインインの後に開いた画面へ戻る（[画面マップ](#画面マップ)のサインインの戻り）。
+Web Push のリンク先は、通知の種類ごとに対象となる画面とする。Slack のリンク先は承認待ちの一覧を指す共通の URL（`/approvals`）とし、プロジェクトや承認を識別する値を載せない。通知に含める項目と種類ごとのリンク先は、実行の文書の[通知先](execution.md#通知先)に従う。path 形式の HTTP ルートなら、`/p/:projectId/approvals/:approvalId` を開くだけで承認の詳細が出る。オフラインでは Service Worker が保存した画面の殻を返す。CDN は、画面の HTTP ルートと連携の戻り先 `/me/logins/return` とサインアウトの戻り先 `/signed-out` を直に開いたリクエストを `index.html` に書き換え、静的なファイルは書き換えない（プラットフォームの文書の[決定 141](../nd-factory/detail/app-stack.md#決めたことと理由)）。サインインが切れていても、サインインの後に開いた画面へ戻る（[画面マップ](#画面マップ)のサインインの戻り）。
 
 `#` の後ろに HTTP ルートを置く形は採らなかった。得るのは CDN の設定が 1 つ減ることだけである。通知と Slack に載せる URL が読みにくくなり、サインイン後の戻り先を表すクエリの値と並べて扱う所が増える。
 

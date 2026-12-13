@@ -203,7 +203,7 @@ graph TD
    - チームの行の `version` を 1 上げる更新。読んだ `version` を条件にし、外れたら組み直す
    - 残る持ち主の席が、読んだ `version` のままで役割が持ち主であることの確認（書き換えない）。外れたら組み直す。新しい役割を持ち主にする `seats.update` では入れない
 
-残る持ち主の席は、対象の席を除いた持ち主の席から 1 つ選ぶ。リクエストした人の席が対象でなければその席、対象ならほかの持ち主の席のうち利用者の ID が最も小さい席である。組み直しは `dispatch` がハンドラーを呼び直して行い、1 つのトランザクションにつき `DISPATCH_REBUILD_LIMIT` 回（3 回）までで、使い切ると要求全体が 503 `unavailable` になる。2 人の持ち主が同時に互いを外すと、後の方は組み直しで読み直して 409 `last_owner` になる。`last_owner` の判定の順と画面の表示は [チームの最後の持ち主を外す・メンバーにする失敗の理由](team-last-owner.md) にある。
+残る持ち主の席は、対象の席を除いた持ち主の席から 1 つ選ぶ。リクエストした人の席が対象でなければその席、対象ならほかの持ち主の席のうち利用者の ID が最も小さい席である。組み直しは `dispatch` がハンドラーを呼び直して行い、1 つのトランザクションにつき `DISPATCH_REBUILD_LIMIT` 回（3 回）までで、使い切ると要求全体が 503 `unavailable` になる。2 人の持ち主が同時に互いを外すと、後の方は組み直しで読み直して 409 `last_owner` になる。`last_owner` の判定の順と画面の表示は [チームの最後の持ち主を外す・メンバーにする失敗の理由](../nd-factory/detail/users-and-teams.md) にある。
 
 ### 招待（`invitations.*`）
 
@@ -361,7 +361,7 @@ graph TD
 
 - [利用者とチームの画面](users-and-teams-screens.md)
 - [ログインの連携の解除とサインインを守る横断の部品](login-unlink-and-session-guards.md)
-- [チームの最後の持ち主を外す・メンバーにする失敗の理由](team-last-owner.md)
+- [チームの最後の持ち主を外す・メンバーにする失敗の理由](../nd-factory/detail/users-and-teams.md)
 - [GitHub のサインインの仲介](github-signin-broker.md)
 - 全体の設計: [API](../design/api.md)・[データ](../design/data.md)・[詳細設計](../design/detail.md)
 - 課題: 利用者とチーム（ [#4](https://github.com/devbasex/nd-factory/issues/4) ）

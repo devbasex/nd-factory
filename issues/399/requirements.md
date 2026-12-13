@@ -173,7 +173,7 @@ nd-factory の開発チームは、これまで、nd-factory 自身と devbasex/
 | 項目 | 参照先 / 決めたこと |
 | --- | --- |
 | プロジェクト構造 | API の形は `packages/contracts/` を直してから `npm run generate` で作り直す（[AGENTS.md の「コードの決まり」](https://github.com/devbasex/nd-factory/blob/develop/AGENTS.md)）。nd ランタイムの置き場所は `apps/nd-runtime/`（remote.md の決定 215。開発計画の触る場所の「nd-runtime」） |
-| コーディング規約 | [プラットフォームの文書の言語と書き方の決まり](https://github.com/devbasex/nd-factory/blob/develop/docs/design/platform.md#言語と書き方の決まり) |
+| コーディング規約 | [プラットフォームの文書の言語と書き方の決まり](https://github.com/devbasex/nd-factory/blob/develop/docs/nd-factory/detail/ci.md#言語と書き方の決まり) |
 | テスト戦略 | 見える範囲（受け入れ条件 5）と、登録していない nd ランタイムの拒否（受け入れ条件 6）は API の単体テストで、画面の出方（受け入れ条件 3・4）は e2e で、手元のオーガナイザーとのつながり（受け入れ条件 2・8）は手動確認で見る |
 
 ## 境界

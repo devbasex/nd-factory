@@ -1,8 +1,25 @@
 ---
 covers:
-  - "apps/web/src/screens/{approval-detail,approvals,audit,conversation,execution,organizer-chat,organizers,project-new,project-settings,question,sprint-detail,sprint-start,sprints,usage}.tsx"
-  - "apps/web/src/screens/shared/{currency,form,settings-action,sprint-keys}.ts"
-  - "apps/web/src/screens/shared/{decision,settings-parts}.tsx"
+  - "apps/web/src/screens/approval-detail.tsx"
+  - "apps/web/src/screens/approvals.tsx"
+  - "apps/web/src/screens/audit.tsx"
+  - "apps/web/src/screens/conversation.tsx"
+  - "apps/web/src/screens/execution.tsx"
+  - "apps/web/src/screens/organizer-chat.tsx"
+  - "apps/web/src/screens/organizers.tsx"
+  - "apps/web/src/screens/project-new.tsx"
+  - "apps/web/src/screens/project-settings.tsx"
+  - "apps/web/src/screens/question.tsx"
+  - "apps/web/src/screens/sprint-detail.tsx"
+  - "apps/web/src/screens/sprint-start.tsx"
+  - "apps/web/src/screens/sprints.tsx"
+  - "apps/web/src/screens/usage.tsx"
+  - "apps/web/src/screens/shared/currency.ts"
+  - "apps/web/src/screens/shared/form.ts"
+  - "apps/web/src/screens/shared/settings-action.ts"
+  - "apps/web/src/screens/shared/sprint-keys.ts"
+  - "apps/web/src/screens/shared/decision.tsx"
+  - "apps/web/src/screens/shared/settings-parts.tsx"
 ---
 # 業務の画面
 

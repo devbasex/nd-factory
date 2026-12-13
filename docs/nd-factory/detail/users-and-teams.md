@@ -1,8 +1,11 @@
 ---
 covers:
   - "apps/api/src/modules/teams/**"
-  - "apps/api/src/modules/users/{index,load,profile}.ts"
-  - "apps/web/src/screens/{team,me}.tsx"
+  - "apps/api/src/modules/users/index.ts"
+  - "apps/api/src/modules/users/load.ts"
+  - "apps/api/src/modules/users/profile.ts"
+  - "apps/web/src/screens/team.tsx"
+  - "apps/web/src/screens/me.tsx"
 ---
 # 利用者とチーム
 
@@ -33,7 +36,7 @@ covers:
 
 | 起きたこと | 扱い |
 | --- | --- |
-| 最後の持ち主を外す・役割を下げる | 拒む（`last_owner`）。だれも管理できないチームになる |
+| 最後の持ち主を外す・役割を下げる | 拒む（`last_owner`）。だれも管理できないチームになる。画面は「先に別の人を持ち主にしてください」と案内する |
 | 2 人の持ち主が、同時に互いを外す | 片方だけが通る。チームの行の版を条件に入れる |
 | 期限（7 日）の切れた招待を受けた | 拒み、招き直しを案内する |
 | すでに席を持つ人・招待済みの人を招いた | それぞれ別の理由で拒む。画面が次にすることを案内できる |
@@ -46,9 +49,11 @@ covers:
 - **個人で使う人もチームを作る**。個人用の器を別に持つと、画面と認可が 2 通りになる
 - **最後の持ち主の判定を、チームの行の版で守る**。席の数を数えてから書くだけでは、数えた後に別の人が抜けると 0 人になる。席を変える書き込みに必ずチームの行を入れ、1 件ずつ順に通す
 - **断る理由をコードで分ける**。1 つの「競合」にまとめると、画面は「やり直してください」としか言えない
+- **外すときも役割を下げるときも、同じ `last_owner` で断る**。原因も次にすることも同じで、分けると文言と分岐が 2 つになる
+- **`last_owner` は、行の版と状態の照合の後に判定する**。古い一覧のまま判定すると、すでに別の持ち主がいても「別の人を持ち主に」と案内してしまう。版が違えば、画面が一覧を読み直す
 - **言語と時刻帯を、端末でなく利用者に結ぶ**。時刻帯を端末から取ると、移動した人とチームの人で同じ時刻が違って見える
 
-細かい仕様は [利用者とチーム](../../specifications/users-and-teams.md)・[チームの画面](../../specifications/users-and-teams-screens.md)・[最後の持ち主](../../specifications/team-last-owner.md) にある。
+細かい仕様は [利用者とチーム](../../specifications/users-and-teams.md)・[チームの画面](../../specifications/users-and-teams-screens.md) にある。
 
 ## これから作るもの
 

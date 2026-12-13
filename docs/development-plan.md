@@ -35,7 +35,7 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 
 | ステージ | 作業 | 課題 | 題 | 先に要る作業 | 触る場所 | 備考 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `github-idp` | [#86](https://github.com/devbasex/nd-factory/issues/86) | GitHub のサインイン: Cognito が GitHub を OIDC の IdP として直に受けられないため、仲介する OIDC の IdP を決める | 無し | api・infra<br>platform.md・api.md | — |
+| 1 | `github-idp` | [#86](https://github.com/devbasex/nd-factory/issues/86) | GitHub のサインイン: Cognito が GitHub を OIDC の IdP として直に受けられないため、仲介する OIDC の IdP を決める | 無し | api・infra<br>signin.md・api.md | — |
 | 1 | `sessions-design` | [#106](https://github.com/devbasex/nd-factory/issues/106) | 設計（logins.delete）: 同時の外しで最後のログインの Cognito の利用者を消し、作り直した利用者にも作用し得る | 無し | core・web<br>api.md・data.md・detail.md・screens.md | — |
 | 1 | `sessions-design` | [#107](https://github.com/devbasex/nd-factory/issues/107) | 設計（sessions.create の newcomer）: 確定と保存済みの成功の返しでセッションの取り消しを照らさない | 同じ作業 | 同じ作業 | — |
 | 1 | `sessions-design` | [#108](https://github.com/devbasex/nd-factory/issues/108) | 設計（セッションの取り消しの行）: 保持の長さが sessions.delete の期限切れの猶予を含まず、再送が別の revoked_at を返し得る | 同じ作業 | 同じ作業 | — |
@@ -52,7 +52,7 @@ nd-factory の機能の API をつなぐ作業を、5 つの提供の段階（�
 | 目標 | `organizer-chat` | [#401](https://github.com/devbasex/nd-factory/issues/401) | 手元のオーガナイザー: オーガナイザーへ画面から会話を送れる（第三目標） | `organizer-answer` | contracts・api・web・nd-runtime | 会話の送信と取り下げを入れる（決定 214）。NDF のラッパーが `in/` の会話と取り下げを拾って今の `say` の経路で渡し、結果を書く契約を待つ（決定 216） |
 | 目標 | `conductor-log` | [#402](https://github.com/devbasex/nd-factory/issues/402) | 手元のオーガナイザー: レーンの conductor の会話のログを画面で読める（第四目標） | `organizer-chat` | web・nd-runtime | レーンの conductor の会話を読むだけで入れる。API の操作は足さない（決定 214） |
 | 目標 | `multi-machine` | [#403](https://github.com/devbasex/nd-factory/issues/403) | 手元のオーガナイザー: 手元のマシンを複数登録し、マシンごとのオーガナイザーとやり取りできる（第五目標） | `conductor-log` | api・web | 複数のマシンの一覧と選び方、マシンごとに混ざらないことのテストを入れる（決定 214） |
-| 2 | `exec-design` | [#33](https://github.com/devbasex/nd-factory/issues/33) | 全体の設計: GitHub の token の失効に要る token の値をサービスが持つかが決まっていない | 無し | tools<br>execution.md・api.md・data.md・platform.md | — |
+| 2 | `exec-design` | [#33](https://github.com/devbasex/nd-factory/issues/33) | 全体の設計: GitHub の token の失効に要る token の値をサービスが持つかが決まっていない | 無し | tools<br>execution.md・api.md・data.md・database.md | — |
 | 2 | `exec-design` | [#47](https://github.com/devbasex/nd-factory/issues/47) | NDF との契約: block-next の口の source が固定の点に無い置き場（forms/ndf-next-block.json）を指す | 同じ作業 | 同じ作業 | — |
 | 2 | `exec-design` | [#59](https://github.com/devbasex/nd-factory/issues/59) | 全体の設計: 同時に動くレーンの枠の取り方と、答えの後の続きの起動の図を直す | 同じ作業 | 同じ作業 | — |
 | 2 | `exec-design` | [#87](https://github.com/devbasex/nd-factory/issues/87) | 実行の文書: スプリントの終端・休止と答えの確定・送達の再送・上限の待ちの欠けを直す | 同じ作業 | 同じ作業 | — |

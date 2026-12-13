@@ -265,7 +265,7 @@ graph LR
 
 GFM の解析器（`mdast-util-from-markdown`・`mdast-util-gfm`・`micromark-extension-gfm`）に依るのは `src/ndf-contract-use.ts` だけで、依存の規則 `contracts-ndf-contract-use-depends-on-parser-only` がほかへの依存を落とす。
 
-データの中身・判定と読み取りの規則・契約の照合と生成のコマンドは、確定仕様 [NDF の契約の使い方と照合](ndf-contract-use.md) にある。
+データの中身・判定と読み取りの規則・契約の照合と生成のコマンドは、確定仕様 [NDF の契約の使い方と照合](../nd-factory/detail/ndf-contract.md) にある。
 
 ### 生成物
 
@@ -714,7 +714,7 @@ sequenceDiagram
 ## 運用
 
 - 形を変えるときは `packages/contracts/` を直し、`npm run generate` で生成物を作り直して同じ変更でコミットする
-- NDF の固定の点を変えるときと、使うインタフェースを足す・外すときの手順は、[NDF の契約の使い方と照合](ndf-contract-use.md#運用) にある
+- NDF の固定の点を変えるときと、使うインタフェースを足す・外すときの手順は、[NDF の契約の使い方と照合](../nd-factory/detail/ndf-contract.md#固定の点を上げる) にある
 - 再試行の値は、反映した環境のログで使い切りか待ちすぎが見えたときに、`data/retry-policies.json` の 1 か所だけを直す
 
 ### 行の版を上げる手順
@@ -773,7 +773,7 @@ sequenceDiagram
 - 全体の設計: [不変条件](../nd-factory/design.md#不変条件)・[呼び出しの規約](../design/api.md#呼び出しの規約)・[値の形](../design/api.md#値の形)・[操作の一覧](../design/api.md#操作の一覧)・[スキーマの正本](../design/api.md#スキーマの正本)
 - 全体の詳細設計: [詳細設計](../design/detail.md)（横断の部品の関数の仕様・処理の手順・並行と排他）
 - データ: [テーブルとキー](../design/data.md#テーブルとキー)・[共通のカラム](../design/data.md#共通のカラム)・[Cognito の主体の対応の行](../design/data.md#cognito-の主体の対応の行)
-- プラットフォーム: [言語と書き方の決まり](../design/platform.md#言語と書き方の決まり)・[横断の部品の保存先の基準](../design/platform.md#横断の部品の保存先の基準)
+- プラットフォーム: [言語と書き方の決まり](../nd-factory/detail/ci.md#言語と書き方の決まり)・[横断の部品の保存先の基準](../nd-factory/detail/core.md#横断の部品の保存先の基準)
 - 画面: [ダミーデータで作り切る段](../design/screens.md#ダミーデータで作り切る段)
-- 関連する確定仕様: [DB セットアップ関数](db-prep-function.md)・[アプリのスタックのインフラ](app-stack-infrastructure.md)・[NDF の契約の使い方と照合](ndf-contract-use.md)
+- 関連する確定仕様: [DB セットアップ関数](db-prep-function.md)・[アプリのスタックのインフラ](../nd-factory/detail/app-stack.md)・[NDF の契約の使い方と照合](../nd-factory/detail/ndf-contract.md)
 - 課題: 形の正本と横断の部品（ https://github.com/devbasex/nd-factory/issues/2 ）・実装をまとめた PR（ https://github.com/devbasex/nd-factory/pull/149 ）

@@ -10,7 +10,7 @@
 - 署名の鍵は KMS の非対称の鍵で、秘密鍵は KMS の外へ出ない。設定のファイルに並べた鍵の名前（枠）ごとに、アプリのスタックが 1 本ずつ作る
 - 仲介・IdP `github`・署名の鍵は、設定のファイルに `login.github.client_id` を書いた設置にだけ合成する。書かない設置のサインインは、これまでどおり Google だけである
 
-設計の正は [プラットフォームの設計の「GitHub のサインインの仲介」](../design/platform.md#github-のサインインの仲介) と、その決定 143〜149 にある。端点は [API の設計](../design/api.md#github-のサインインの仲介の端点)、主体と属性は [データの設計](../design/data.md#github-の主体と属性の対応)、関数の粒度は [詳細設計](../design/detail.md#github-のサインインの仲介) にある。この文書は、その設計が今のコードでどう動くかを書く。
+設計の正は [GitHub のサインインの仲介](../nd-factory/detail/signin.md#github-のサインインの仲介) と、その決定 143〜149 にある。端点は [API の設計](../design/api.md#github-のサインインの仲介の端点)、主体と属性は [データの設計](../design/data.md#github-の主体と属性の対応)、関数の粒度は [詳細設計](../design/detail.md#github-のサインインの仲介) にある。この文書は、その設計が今のコードでどう動くかを書く。
 
 ## 用語
 
@@ -319,7 +319,7 @@ GitHub への要求は、外への呼び出しの部品（`packages/core` の `c
 | 反映の実行の方針（拒否） | `kms:TagResource` | タグの無い既存の鍵へのタグ付けを拒む。ほかの用途の鍵にこの設置のタグを付けて操作の対象にさせない。タグを付けて鍵を作る要求はこの拒否に当たらない |
 | アプリのロールの権限の境界 | `kms:Sign`・`kms:GetPublicKey` | この設置のリージョンの鍵のうち、この設置のタグが付いた鍵だけ |
 
-操作をワイルドカードで書くのは、実行の方針を管理ポリシーの上限の 6,144 文字に収めるためである。KMS の許可の詳細は [反映のパイプラインの仕様](./deploy-pipeline.md) の表にもある。
+操作をワイルドカードで書くのは、実行の方針を管理ポリシーの上限の 6,144 文字に収めるためである。KMS の許可の詳細は [反映のパイプライン](../nd-factory/detail/pipeline.md) の表にもある。
 
 ## 運用
 
@@ -327,7 +327,7 @@ GitHub への要求は、外への呼び出しの部品（`packages/core` の `c
 - `login.github` があり `client_id` が無い間は、足りない設定の一覧（`nd-setup diff` が出す）が、OAuth App の戻り先の URL と秘密の値の入れ物の名前を添えて、キー `github_client_id` の 1 行を示す
 - 反映のパイプラインを併設した設置では、`login.github.client_id` を書く（署名の鍵を作る）反映の前に、アプリ専用の bootstrap とパイプラインのスタックを更新する（[反映のパイプラインの手順書](../operations/pipeline-approval.md#bootstrap-を作る版を上げる)）。権限が古いままだと、反映は署名の鍵を作れずに失敗する
 - 切り戻しは、設定のファイルから `login.github` を外して反映する。仲介の関数・経路・IdP `github`・KMS の鍵・`github-oauth` が消え、Google だけに戻る。KMS の鍵は削除の予約に入り、待つ期間は同じ鍵を使い直せないので、もう一度 GitHub を入れるときは新しい枠の名前で鍵を作る。`db-users` の表と印の行は残り、行は TTL で消える。bootstrap の KMS の許可は、鍵の削除の予約を入れる反映が成功するまで外さない
-- 費用は、KMS の鍵 1 本に月 1 ドル（差し替えの間は 2 本）、GitHub のサインイン 1 回ごとの署名の要求、利用者プールの OIDC の連携で入る利用者（月 50 人まで無料、超えると 1 人 0.015 ドル）である。見込みは [プラットフォームの設計の費用の見込み](../design/platform.md#github-のサインインを使う設置の足し分) にある
+- 費用は、KMS の鍵 1 本に月 1 ドル（差し替えの間は 2 本）、GitHub のサインイン 1 回ごとの署名の要求、利用者プールの OIDC の連携で入る利用者（月 50 人まで無料、超えると 1 人 0.015 ドル）である。見込みは [費用の見込み](../nd-factory/detail/cost.md#見込み) にある
 - 次のことは文書で確かめられておらず、設置した環境での確かめで分かる。利用者プールが `nonce` を照合するか、利用者プールが token と userInfo の端点を待つ時間（関数の起動の遅れ）、利用者プールが公開鍵を読み直すまでの時間（差し替えの 2 段目の「1 時間以上」の裏付け）、GitHub の選びの画面で別のアカウントを足す操作が出るか
 
 ## テスト観点
@@ -362,9 +362,9 @@ GitHub への要求は、外への呼び出しの部品（`packages/core` の `c
 
 ## 関連リンク
 
-- [プラットフォームの設計の「GitHub のサインインの仲介」](../design/platform.md#github-のサインインの仲介)
+- [GitHub のサインインの仲介](../nd-factory/detail/signin.md#github-のサインインの仲介)
 - [API の設計の「GitHub のサインインの仲介の端点」](../design/api.md#github-のサインインの仲介の端点)
 - [データの設計の「GitHub の主体と属性の対応」](../design/data.md#github-の主体と属性の対応)
 - [詳細設計の「GitHub のサインインの仲介」](../design/detail.md#github-のサインインの仲介)
-- [IdP のクライアントと App の作り方](../operations/idp-and-apps.md)・[設定のファイル](../operations/settings.md)・[反映のパイプラインの仕様](./deploy-pipeline.md)
+- [IdP のクライアントと App の作り方](../operations/idp-and-apps.md)・[設定のファイル](../operations/settings.md)・[反映のパイプライン](../nd-factory/detail/pipeline.md)
 - 課題: GitHub のサインインを利用者プールへ渡す仲介を決めて作る（ https://github.com/devbasex/nd-factory/issues/86 ）

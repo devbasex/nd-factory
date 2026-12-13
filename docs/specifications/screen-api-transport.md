@@ -182,6 +182,6 @@ ESLint の検査は次の 3 つで組む。
 ## 関連リンク
 
 - [画面の設計の「API へ送る部品」](../design/screens.md#api-へ送る部品)
-- [プラットフォームの設計の横断の部品の保存先の基準](../design/platform.md#横断の部品の保存先の基準)
+- [横断の部品の保存先の基準](../nd-factory/detail/core.md#横断の部品の保存先の基準)
 - [画面の基盤の仕様](./screen-foundation.md)・[端末のデータとそろえ方の仕様](./screen-offline-data.md)・[スキーマの正本と横断の部品の仕様](./contracts-and-core.md)
 - 課題: 画面が API へ要求を送る部品の置き場・送り先・送り直しの決まりを設計書に書く（ https://github.com/devbasex/nd-factory/issues/92 ）

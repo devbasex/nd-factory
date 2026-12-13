@@ -1,10 +1,21 @@
 ---
 covers:
-  - "apps/web/{index.html,package.json,playwright.config.ts,tsconfig.json,vite.config.ts}"
-  - "apps/web/{public,scripts}/**"
-  - "apps/web/src/{main.tsx,runtime-config.ts}"
-  - "apps/web/src/app/{App.tsx,compose.ts,operations.ts}"
-  - "apps/web/src/{dummy,i18n,routes,ui}/**"
+  - "apps/web/index.html"
+  - "apps/web/package.json"
+  - "apps/web/playwright.config.ts"
+  - "apps/web/tsconfig.json"
+  - "apps/web/vite.config.ts"
+  - "apps/web/public/**"
+  - "apps/web/scripts/**"
+  - "apps/web/src/main.tsx"
+  - "apps/web/src/runtime-config.ts"
+  - "apps/web/src/app/App.tsx"
+  - "apps/web/src/app/compose.ts"
+  - "apps/web/src/app/operations.ts"
+  - "apps/web/src/dummy/**"
+  - "apps/web/src/i18n/**"
+  - "apps/web/src/routes/**"
+  - "apps/web/src/ui/**"
 ---
 # 画面の土台
 
@@ -47,8 +58,15 @@ flowchart TB
 | API が理由のコードを返した | コードに結んだ文言を、利用者の言語で出す。知らないコードには一般の案内を出す |
 | 見本のデータが本番のビルドに入った | ビルドの検査が落とす |
 
+## 性能の目標
+
+スマートフォンの 75 パーセンタイルで、初めの表示（LCP）を 2.5 秒以内、操作への応答（INP）を 200 ミリ秒以内にする。API の応答は、温まった Lambda の 95 パーセンタイルで 1 秒以内にする（決定 94）。業界の目安に合わせると、測り方と線を自分で決めずに済む。
+
+React を足した転送は、絞った回線で約 0.33 秒の計算である。解析と実行を含む LCP は、まだ測っていない。
+
 ## 決めたことと理由
 
+- **React で組む**（決定 140）。つながらないときの扱い・多言語・部品の組み合わせを素の DOM で書くと、差分の更新と状態の扱いを自作することになる。Preact は約 64 kB 小さいが、互換の層に違いが残る。Lit は使う人が少なく、部品を選びにくい。増える転送は無料の枠に収まる。今の版の保守が終わるか、束の大きさが性能の目標を損なうと測れたら見直す
 - **画面を先に見本のデータで作る**。操作して確かめてから API を作れば、使われない形の API を作らずに済む（Value 2）
 - **見本のデータは contracts から生成する**。手で書くと、形が変わったときに見本だけが古くなる
 - **見本の部品は、見本のモードのときだけ読み込む**。本番に混ざると、見本の値を本物と思って判断する。束ねたファイルの一覧・中身・e2e の 3 つで調べる

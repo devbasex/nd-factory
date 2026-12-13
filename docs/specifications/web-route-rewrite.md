@@ -9,7 +9,7 @@
 - 403・404 を `index.html` に差し替えるエラーレスポンスは置かない
 - 反映のパイプラインが使う実行のロールは、この設置の書き換えの関数だけを作成・更新・公開・削除できる
 
-書き換えの方法と対象は [プラットフォームの設計の決定 141](../design/platform.md) が正である。この文書は、その決定が今のコードとテストでどう実現されているかを書く。
+書き換えの方法と対象は [決定 141](../nd-factory/detail/app-stack.md#決めたことと理由) が正である。この文書は、その決定が今のコードとテストでどう実現されているかを書く。
 
 ## 用語
 
@@ -22,7 +22,7 @@
 | 振る舞い | CloudFront のキャッシュビヘイビア。path のパターンごとに、読む保存先・HTTPS への転送・結ぶ関数を決める。パターンに当たらないリクエストは既定の振る舞いが受ける |
 | 書き換えの関数 | 既定の振る舞いに viewer request（CloudFront がブラウザーからリクエストを受けた時点）で結ぶ CloudFront Function。名前は `<prefix>-<environment>-web-rewrite` |
 | 最後の区切り | path の最後の `/` より後ろの文字列。`/me/` のように後ろが空なら `.` は無い |
-| 実行のロール | 反映のパイプラインで、CloudFormation が資源を作るときに使うロール。許可は管理ポリシー 1 つ（上限 6,144 文字）で、アプリ専用の bootstrap のテンプレートが作る（[反映のパイプラインの仕様](./deploy-pipeline.md)） |
+| 実行のロール | 反映のパイプラインで、CloudFormation が資源を作るときに使うロール。許可は管理ポリシー 1 つ（上限 6,144 文字）で、アプリ専用の bootstrap のテンプレートが作る（[反映のパイプライン](../nd-factory/detail/pipeline.md)） |
 
 ## 構成要素と責務
 
@@ -131,7 +131,7 @@ sequenceDiagram
 
 ### スタックの決まりの検査
 
-`stackRuleViolations` は、型が `AWS::CloudFront::Distribution` の資源の `DistributionConfig` を `distributionViolations` で見て、次の 3 つの決まりに反すれば返す。ほかの 8 つの決まりは [アプリのスタックのインフラの仕様](./app-stack-infrastructure.md#スタックの決まりの検査) にある。
+`stackRuleViolations` は、型が `AWS::CloudFront::Distribution` の資源の `DistributionConfig` を `distributionViolations` で見て、次の 3 つの決まりに反すれば返す。ほかの 8 つの決まりは [アプリのスタックのインフラの仕様](../nd-factory/detail/app-stack.md#スタックの決まりの検査) にある。
 
 | 決まり | 破れとして返すもの |
 | --- | --- |
@@ -168,7 +168,7 @@ sequenceDiagram
 
 ## 運用
 
-- 反映のパイプラインを使う設置で、実行のロールの許可を変える変更を入れるときは、アプリ専用の bootstrap の更新 → パイプラインのスタックの反映 → アプリの変更の反映、の順に行う。bootstrap の更新は持ち主の承認が要る操作である（[反映のパイプラインの仕様の「承認を受ける操作」](./deploy-pipeline.md#承認を受ける操作)、手順は [手順書の「bootstrap を作る・版を上げる」](../operations/pipeline-approval.md#bootstrap-を作る版を上げる)）
+- 反映のパイプラインを使う設置で、実行のロールの許可を変える変更を入れるときは、アプリ専用の bootstrap の更新 → パイプラインのスタックの反映 → アプリの変更の反映、の順に行う。bootstrap の更新は持ち主の承認が要る操作である（[反映のパイプラインの「承認を受ける操作」](../nd-factory/detail/pipeline.md#承認を受ける操作)、手順は [手順書の「bootstrap を作る・版を上げる」](../operations/pipeline-approval.md#bootstrap-を作る版を上げる)）
 - 設置のコマンドだけで反映する設置は、操作が変わらない
 - 実際の配信の応答は CI では確かめない（CI は AWS の資格情報を持たない）。反映の後に、検証環境の配信へ `curl -i` とブラウザーで確かめる
 
@@ -190,6 +190,6 @@ sequenceDiagram
 
 ## 関連リンク
 
-- [プラットフォームの設計の決定 141](../design/platform.md)・[画面の設計の画面マップ](../design/screens.md#画面マップ)
-- [反映のパイプラインの仕様](./deploy-pipeline.md)・[アプリのスタックのインフラの仕様](./app-stack-infrastructure.md)・[画面の基盤の仕様](./screen-foundation.md)
+- [決定 141](../nd-factory/detail/app-stack.md#決めたことと理由)・[画面の設計の画面マップ](../design/screens.md#画面マップ)
+- [反映のパイプライン](../nd-factory/detail/pipeline.md)・[アプリのスタックのインフラの仕様](../nd-factory/detail/app-stack.md)・[画面の基盤の仕様](./screen-foundation.md)
 - 課題: 画面のルートを直に開いても画面が出るよう、配信の側で `index.html` に書き換える（ https://github.com/devbasex/nd-factory/issues/177 ）

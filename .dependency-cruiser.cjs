@@ -28,7 +28,7 @@ module.exports = {
     {
       name: "contracts-ndf-contract-use-depends-on-parser-only",
       comment:
-        "NDF の契約の使い方は、zod と、区間の報告の見出しを決める GFM の解析器（確定仕様 docs/specifications/ndf-contract-use.md）だけに依存する（全体の設計の依存の表）",
+        "NDF の契約の使い方は、zod と、区間の報告の見出しを決める GFM の解析器（詳細設計 docs/nd-factory/detail/ndf-contract.md）だけに依存する（全体の設計の依存の表）",
       severity: "error",
       from: { path: "^packages/contracts/src/ndf-contract-use\\.ts$" },
       to: {
@@ -83,7 +83,7 @@ module.exports = {
     },
     {
       name: "react-only-in-web",
-      comment: "React は画面（apps/web）の外で使わない（プラットフォームの決定 140）",
+      comment: "React は画面（apps/web）の外で使わない（決定 140）",
       severity: "error",
       from: { pathNot: "^apps/web/" },
       to: { path: [`(^|/)node_modules/${REACT_PACKAGES}/`, `^${REACT_PACKAGES}(/|$)`] },

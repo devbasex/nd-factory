@@ -68,7 +68,7 @@
 - claude を起動するときに渡す環境変数の決まり（起動のインタフェースの `env` 列にある名前と、claude 自身の動作と推論に要る名前の両方）と、契約の照合の検査での扱い
 - 区間の境と休止の前後で残す NDF の手元のファイル（`.ndf/handoff/` を含む）と、区間の境の作業場所の扱い
 - 承認資料の項目の表への、読み手役の確認の結果の追加と、その出所
-- 上の決まりに合わせて要る、データの設計書（状態用 S3 バケット）と確定仕様（ [docs/specifications/ndf-contract-use.md](https://github.com/devbasex/nd-factory/blob/develop/docs/specifications/ndf-contract-use.md) ）の記述の更新
+- 上の決まりに合わせて要る、データの設計書（状態用 S3 バケット）と確定仕様（ [docs/specifications/ndf-contract-use.md](https://github.com/devbasex/nd-factory/blob/develop/docs/nd-factory/detail/ndf-contract.md) ）の記述の更新
 
 含まない:
 
