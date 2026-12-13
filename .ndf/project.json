@@ -2,25 +2,6 @@
   "$schema": "https://raw.githubusercontent.com/devbasex/ai-plugins/main/plugins/ndf/skills/development-workflow/schemas/project.schema.json",
   "version": 1,
   "phase": "initial",
-  "languages": [
-    {
-      "name": "typescript",
-      "frameworks": [],
-      "files": 95,
-      "version": "24"
-    },
-    {
-      "name": "javascript",
-      "frameworks": [],
-      "files": 2,
-      "version": "24"
-    },
-    {
-      "name": "shell",
-      "frameworks": [],
-      "files": 1
-    }
-  ],
   "test": {
     "strategy": "local-full",
     "suites": [
@@ -109,17 +90,6 @@
     }
   },
   "ci": {
-    "provider": "github-actions",
-    "workflows": [
-      {
-        "path": ".github/workflows/ci.yml",
-        "jobs": 6
-      },
-      {
-        "path": ".github/workflows/ndf-contract.yml",
-        "jobs": 1
-      }
-    ],
     "required_checks": [
       "check",
       "synth",
@@ -130,35 +100,9 @@
       "ndf-contract"
     ]
   },
-  "services": {
-    "container": false,
-    "compose_files": [],
-    "databases": [
-      "postgres"
-    ]
-  },
   "issues": {
     "primary": "github",
     "others": []
-  },
-  "checks": {
-    "tools": [
-      {
-        "name": "eslint",
-        "config": "eslint.config.js"
-      }
-    ]
-  },
-  "ndf_policies": {
-    "doc_lint": false,
-    "reject_md_wording_tests": false
-  },
-  "instructions": {
-    "files": [
-      "AGENTS.md"
-    ],
-    "imports": [],
-    "notes": []
   },
   "materials": {
     "unknown": "公開前で利用の記録が無く、市場と競合・調べる依存は棚卸しで人が決める（#16 の公開の前）"
@@ -235,31 +179,9 @@
     "verify": null
   },
   "analysis": {
-    "analyzer": 3,
-    "at": "2026-11-24T11:23:01+00:00",
-    "inputs": {
-      ".github/workflows/ci.yml": "6878a21fbd9391cb99afcbecd84334e98fb10a7c",
-      ".github/workflows/ndf-contract.yml": "ae5996c99fec1bfd67decf9b6a2c15f966ceb8f6",
-      "AGENTS.md": "a49bc3920e5b9ff1b9506a78e8d7c1bbce5dab73",
-      "infra/package.json": "c990116f162015290bfe6ec9c36818935c227a85",
-      "package.json": "b1c8b4fca17fac9878bf965604e99900c017087e",
-      "tools/package.json": "65e5c02c5976e4370bf39cf8aefc89570d792d85",
-      "vitest.config.ts": "2c8e674b1a52820591fcddf25fe9fda88d7e0399"
-    },
-    "branches": {
-      "head": "main",
-      "present": [
-        "main"
-      ]
-    },
     "written": {
-      "languages": "9cd18015158a1c5bb4e003eea6032339120ebfc170e020c52e3e5fd7b6c08f0b",
       "test": "4fc8724e51bbb06136e7c9cfeb66992027d1cbfb94918899b59c4ddc9f6cf7b3",
-      "services": "283d32fc6975c1c9d01b4e84b80dc09c45c0c50455c400cbf8aff9cd28f8ae77",
       "issues": "770eb2c07170f7f7045b8622672b738f90843daad5d23c26178e25195a3fd60e",
-      "checks": "9490de709202cf2422b43d4a75177e3a3dd5b3688ee6d8c6a001d9e6ce219e26",
-      "ndf_policies": "81c1c2e31df60254dfd66878f3c3b3190c87a2a0b78a2275e13cde3a199e9fa1",
-      "instructions": "95b8dcd9f882416b410b0686c1adb76fa373f37de2acc2d6aa3c6d28556642a5",
       "materials": "6d79216cb382077e887285363f2234639c095f818c29cee47c595b2e0f1e4af9",
       "test.ci.only": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
     }
