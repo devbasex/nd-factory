@@ -1,13 +1,13 @@
 import { readRow } from "@nd-factory/contracts/row-codec";
 import { teamCodec, seatCodec } from "@nd-factory/contracts/rows/teams";
 import { userCodec } from "@nd-factory/contracts/rows/users";
-import { checkIfVersion, cond, deleteIfVersion, replaceRead, type TransactItem } from "@nd-factory/core/conditional-write";
+import { deleteIfVersion, replaceRead, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { failed, ownersRemainAfter, pageOf, type SeatChange } from "./rules.ts";
 import { humanId, readTeam } from "./teams.ts";
-import { readTeamSeats, type SeatRead } from "./seats-of.ts";
+import { ownerSeatUnchanged, readTeamSeats, requireOwner, type SeatRead } from "./seats-of.ts";
 import type { TeamModuleDeps } from "./index.ts";
 
 // 席の 3 操作: seats.list・seats.update・seats.delete
@@ -35,29 +35,19 @@ export const seatsListHandler =
     return { result: { ok: true, items, next_cursor: page.next_cursor }, writes: [] };
   };
 
-// 席の行の identity（version と incarnation）が読んだときのままであること。書かない照らし（check）に使う
-function seatUnchanged(seat: SeatRead): TransactItem {
-  return checkIfVersion({
-    table: "teams",
-    key: { pk: seat.raw["pk"] as string, sk: seat.raw["sk"] as string },
-    expect: { version: seat.stored.version, incarnation: seat.stored.incarnation },
-    extra: cond.eq("role", "owner"),
-    onConflict: "rebuild",
-  });
-}
-
-// 残す持ち主の席を選ぶ。対象の席を除いた持ち主のうち、リクエストした人の席があればその席、
-// なければ利用者の ID が最も小さい席。持ち主が残らなければ undefined
-function pickKeeperSeat(seats: readonly SeatRead[], targetUserId: Id<"usr">, requester: Id<"usr">): SeatRead | undefined {
+// 自分の席を変えるときに残す持ち主の席。ほかの持ち主のうち、利用者の ID が最も小さい席。持ち主が残らなければ undefined
+function pickKeeperSeat(seats: readonly SeatRead[], targetUserId: Id<"usr">): SeatRead | undefined {
   const others = seats.filter((s) => s.row.user_id !== targetUserId && s.row.role === "owner");
-  return others.find((s) => s.row.user_id === requester) ?? [...others].sort((a, b) => (a.row.user_id < b.row.user_id ? -1 : 1))[0];
+  return others.sort((a, b) => (a.row.user_id < b.row.user_id ? -1 : 1))[0];
 }
 
-// 席の変更・削除の共通の手順。読む → 版の照合 → 持ち主の判定 → 3 件（席・チームの行・残る持ち主の席の照らし）
+// 席の変更・削除の共通の手順。読む → 呼び出し元の判定 → 版の照合 → 持ち主の判定 → 3 件まで（席・チームの行・持ち主の席の照らし）
 async function changeSeat(item: ChangeItem, requester: Id<"usr">, db: Db, kind: "role" | "delete"): ReturnType<Handler> {
   const team = await readTeam(db, item.team_id);
   if (team === null) return { result: failed(404, "not_found"), writes: [] };
   const seats = await readTeamSeats(db, item.team_id);
+  const owner = requireOwner(seats.find((s) => s.row.user_id === requester) ?? null);
+  if (!owner.ok) return owner.refused;
   const target = seats.find((s) => s.row.user_id === item.user_id);
   if (target === undefined) return { result: failed(404, "not_found"), writes: [] };
   // 版の照合を、持ち主の人数の判定より先に行う
@@ -73,11 +63,15 @@ async function changeSeat(item: ChangeItem, requester: Id<"usr">, db: Db, kind: 
   const teamWrite = replaceRead({ table: "teams", codec: teamCodec, read: team, next: team.row, onConflict: "rebuild" });
   const writes: TransactItem[] = [seatWrite, teamWrite];
 
-  // 新しい役割を持ち主にする変更は、対象の席そのものが持ち主として残るので、残る持ち主の照らしを入れない
-  if (!(kind === "role" && change.role === "owner")) {
-    const keeper = pickKeeperSeat(seats, item.user_id, requester);
+  if (item.user_id !== requester) {
+    // 呼び出し元が持ち主のままであること。残る持ち主の照らしも兼ねる
+    writes.push(ownerSeatUnchanged(owner.seat));
+  } else if (!(kind === "role" && change.role === "owner")) {
+    // 自分の席を変えるときは、席の書き込みの版の条件が呼び出し元の照らしを兼ねるので、残る持ち主だけを照らす。
+    // 持ち主のままにする変更は、その席が持ち主として残るので照らしを足さない
+    const keeper = pickKeeperSeat(seats, item.user_id);
     if (keeper === undefined) return { result: failed(409, "last_owner"), writes: [] };
-    writes.push(seatUnchanged(keeper));
+    writes.push(ownerSeatUnchanged(keeper));
   }
   const result = kind === "role" ? { ok: true as const, item: { user_id: item.user_id, version: target.row.version + 1 } } : { ok: true as const, item: { user_id: item.user_id } };
   return { result, writes };

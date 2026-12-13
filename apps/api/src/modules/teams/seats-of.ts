@@ -1,8 +1,11 @@
 import { readRow, type StoredIdentity } from "@nd-factory/contracts/row-codec";
 import { type SeatRow, seatCodec } from "@nd-factory/contracts/rows/teams";
 import type { ScopeReader } from "@nd-factory/core/authorize";
+import { checkIfVersion, cond, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
+import type { HandlerOutput } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
+import { failed } from "./rules.ts";
 
 // 席の読み。席の索引（user-seats）は候補を出すだけで、席の行を強い整合で読み直して今も成り立つものだけを返す（決定 14）
 
@@ -26,6 +29,33 @@ export function createSeatsOf(db: Db): ScopeReader["seatsOf"] {
     } while (startKey !== null);
     return seats;
   };
+}
+
+// 1 人の席を強い整合で読む。席が無いか、行の形が合わなければ null（席が無いものとして扱う）
+export async function seatOf(db: Db, teamId: Id<"team">, userId: Id<"usr">): Promise<SeatRead | null> {
+  const raw = await db.get("teams", { pk: `TEAM#${teamId}`, sk: `SEAT#${userId}` }, true);
+  if (raw === null) return null;
+  const read = readRow(seatCodec, raw);
+  return read.ok ? { row: read.row, raw, stored: read.stored } : null;
+}
+
+// 持ち主だけの操作の呼び出し元の判定。dispatch は組み直しの呼び直しで認可を判定し直さないため、ハンドラーが呼ばれるたびに
+// 読み直した席で判定する。断り方は認可（core の authorize）と同じで、席が無ければ 404、持ち主でなければ 403
+export function requireOwner(seat: SeatRead | null): { readonly ok: true; readonly seat: SeatRead } | { readonly ok: false; readonly refused: HandlerOutput } {
+  if (seat === null) return { ok: false, refused: { result: failed(404, "not_found"), writes: [] } };
+  if (seat.row.role !== "owner") return { ok: false, refused: { result: failed(403, "role_insufficient"), writes: [] } };
+  return { ok: true, seat };
+}
+
+// 席が読んだとき（version と incarnation）のまま、持ち主であることの書かない照らし。外れたら組み直す
+export function ownerSeatUnchanged(seat: SeatRead): TransactItem {
+  return checkIfVersion({
+    table: "teams",
+    key: { pk: seat.raw["pk"] as string, sk: seat.raw["sk"] as string },
+    expect: { version: seat.stored.version, incarnation: seat.stored.incarnation },
+    extra: cond.eq("role", "owner"),
+    onConflict: "rebuild",
+  });
 }
 
 // チームの席を、ページを最後まで強い整合で読む。形を外れた行は読み飛ばさず投げる（持ち主の数を誤らないため）

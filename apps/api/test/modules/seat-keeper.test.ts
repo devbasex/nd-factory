@@ -9,8 +9,8 @@ import { fakeTable, type FakeTable } from "../../../../packages/core/test/fakes/
 import { createTeamHandlers, type TEAM_OPERATION_NAMES } from "../../src/modules/teams/index.ts";
 
 // seats.ts の changeSeat の「残す持ち主の席」の選び方の今の振る舞いを固定する。
-// 対象の席を除いた持ち主のうち、要求者の席があればそれ、無ければ利用者の ID が最も小さい席。
-// 持ち主にする変更では照らしを入れない。選べる席が無ければ 409 last_owner で書き込みなし。
+// 要求者が対象でなければ要求者の席（要求者が持ち主のままの照らしを兼ねる）、対象なら、ほかの持ち主のうち利用者の ID が最も小さい席。
+// 要求者がもう持ち主でなければ 403、席が無ければ 404 で書き込みなし。
 
 const NOW = Date.parse("2026-12-10T03:04:05.000Z");
 const AT = "2026-12-01T00:00:00.000Z";
@@ -58,14 +58,10 @@ describe.each<Kind>(["delete", "member"])("残す持ち主の席の選び方（%
     expect(keepersOf((await run(kind, table, 9, 9)).writes)).toEqual([seatKey(3)]);
   });
 
-  it("要求者がメンバーなら（持ち主でない）、ID が最も小さい持ち主の席。メンバーの席は選ばない", async () => {
-    const table = seeded([[1, "member"], [6, "owner"], [3, "owner"], [8, "owner"]]);
-    expect(keepersOf((await run(kind, table, 1, 8)).writes)).toEqual([seatKey(3)]);
-  });
-
-  it("要求者が席を持たない人なら、ID が最も小さい持ち主の席", async () => {
-    const table = seeded([[6, "owner"], [3, "owner"], [8, "member"]]);
-    expect(keepersOf((await run(kind, table, 99, 6)).writes)).toEqual([seatKey(3)]);
+  it("要求者がメンバーなら 403 role_insufficient、席を持たない人なら 404 not_found で書き込みなし", async () => {
+    const table = seeded([[1, "member"], [6, "owner"], [3, "owner"]]);
+    expect(await run(kind, table, 1, 6)).toEqual({ result: { ok: false, status: 403, reason: "role_insufficient" }, writes: [] });
+    expect(await run(kind, table, 99, 6)).toEqual({ result: { ok: false, status: 404, reason: "not_found" }, writes: [] });
   });
 
   it("ID の比べ方は 16 進の桁の順（…09 は …0a・…0b より前）", async () => {
@@ -73,10 +69,9 @@ describe.each<Kind>(["delete", "member"])("残す持ち主の席の選び方（%
     expect(keepersOf((await run(kind, table, 0x0b, 0x0b)).writes)).toEqual([seatKey(0x09)]);
   });
 
-  it("メンバーの席が対象でも照らしを入れる（要求者の持ち主の席、無ければ ID 最小の持ち主）", async () => {
+  it("メンバーの席が対象でも要求者の席の照らしを入れる", async () => {
     const table = seeded([[2, "owner"], [4, "owner"], [5, "member"]]);
     expect(keepersOf((await run(kind, table, 4, 5)).writes)).toEqual([seatKey(4)]);
-    expect(keepersOf((await run(kind, table, 5, 5)).writes)).toEqual([seatKey(2)]);
   });
 
   it("照らしは書き込みの 3 件目（席・チームの行の後）で、ちょうど 1 件", async () => {
@@ -85,23 +80,19 @@ describe.each<Kind>(["delete", "member"])("残す持ち主の席の選び方（%
     expect(out.writes).toHaveLength(3);
     expect(out.writes[2]).toMatchObject({ table: "teams", op: "check", key: { pk: `TEAM#${TEAM}`, sk: seatKey(1) }, onConflict: "rebuild" });
   });
-
-  it("持ち主が 1 人もいないチームでメンバーの席を変えると、選べる席が無く 409 last_owner で書き込みなし", async () => {
-    const table = seeded([[1, "member"], [2, "member"]]);
-    expect(await run(kind, table, 1, 2)).toEqual({ result: { ok: false, status: 409, reason: "last_owner" }, writes: [] });
-  });
 });
 
 describe("持ち主にする変更", () => {
-  it("残す持ち主の照らしを入れない（書き込みは 2 件）。持ち主が 1 人もいなくても確定の形になる", async () => {
-    const withOwners = seeded([[1, "owner"], [2, "member"]]);
-    const promoted = await call("seats.update", withOwners, usr(1), item(2, { role: "owner" }));
-    expect(keepersOf(promoted.writes)).toEqual([]);
-    expect(promoted.writes).toHaveLength(2);
-
-    const noOwners = seeded([[1, "member"], [2, "member"]]);
-    const out = await call("seats.update", noOwners, usr(1), item(2, { role: "owner" }));
+  it("ほかの人を持ち主にするときは、要求者の席の照らしを入れる（書き込みは 3 件）", async () => {
+    const out = await call("seats.update", seeded([[1, "owner"], [2, "member"]]), usr(1), item(2, { role: "owner" }));
     expect(out.result).toEqual({ ok: true, item: { user_id: usr(2), version: 2 } });
+    expect(keepersOf(out.writes)).toEqual([seatKey(1)]);
+    expect(out.writes).toHaveLength(3);
+  });
+
+  it("自分の席を持ち主のままにするときは、席の書き込みの条件だけで足りる（書き込みは 2 件）", async () => {
+    const out = await call("seats.update", seeded([[1, "owner"]]), usr(1), item(1, { role: "owner" }));
     expect(keepersOf(out.writes)).toEqual([]);
+    expect(out.writes).toHaveLength(2);
   });
 });

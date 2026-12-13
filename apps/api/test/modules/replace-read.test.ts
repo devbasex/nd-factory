@@ -535,8 +535,22 @@ describe("席と招待の置き換え（旧形式の行）", () => {
     return { table, team, owner, member };
   }
 
+  // 要求者の席が、読んだ行のまま持ち主であることの照らし
+  const requesterCheck = (seat: Record<string, unknown>) => ({
+    table: "teams",
+    op: "check",
+    key: { pk: seat["pk"], sk: seat["sk"] },
+    condition: cond.and(
+      cond.exists("pk"),
+      cond.eq("version", 1),
+      cond.notExists("incarnation"),
+      cond.eq("role", "owner"),
+    ),
+    onConflict: "rebuild",
+  });
+
   it("seats.update: 席は役割を変えて置き換え（version_mismatch）、チームの行は同じ中身で置き換える（rebuild）", async () => {
-    const { table, team, member } = seeded();
+    const { table, team, owner, member } = seeded();
     const out = await call("seats.update", table, usr(1), {
       team_id: TEAM,
       user_id: usr(2),
@@ -562,6 +576,7 @@ describe("席と招待の置き換え（旧形式の行）", () => {
         legacyCondition(4),
         "rebuild",
       ),
+      requesterCheck(owner),
     ]);
     expect(out.writes[0]?.item).toMatchObject({
       version: 3,
@@ -653,7 +668,7 @@ describe("席と招待の置き換え（旧形式の行）", () => {
   });
 
   it("invitations.delete: 招待の行に withdrawn_at を足して置き換える（version_mismatch）", async () => {
-    const table = fakeTable();
+    const { table, owner } = seeded();
     const raw = invitation();
     table.seed("teams", raw);
     const out = await call("invitations.delete", table, usr(1), {
@@ -671,6 +686,7 @@ describe("席と招待の置き換え（旧形式の行）", () => {
         legacyCondition(6),
         "version_mismatch",
       ),
+      requesterCheck(owner),
     ]);
   });
 });
