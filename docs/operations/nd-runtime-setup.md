@@ -38,6 +38,10 @@ bind マウント（ホストのフォルダをコンテナへ見せるマウン
 
 すでに済んでいる手順は飛ばすので、何度打っても同じである。途中で止まったときも、直してからもう一度打てば、済んだ手順は飛ばして残りだけを行う。最後に、hook を入れるコマンドが出る。
 
+常駐サービスの設定と hook には、Node.js を更新しても残るパスを書く。打った時の `PATH` から、版数の入らない `node`（Homebrew なら `/opt/homebrew/bin/node`）で、今の `node` と同じ実体のものを探す。見つからなければ今のパスを使い、そのことを表示する。この場合は、Node.js を更新した後に `install` と `hook-install` を打ち直す。
+
+`docker` が打った時の `PATH` で見つかれば、その場所を常駐サービスの `PATH` に足す。Docker を後から入れたときは、`install` をもう一度打つ。
+
 常駐サービスは、終了コード 3（登録し直しが要る）と 4（更新が要る）では起こし直さない。Linux は設定の `RestartPreventExitStatus=3 4` で、macOS は `KeepAlive` の `SuccessfulExit` を `false` にして、nd ランタイムが印のファイルを残して 0 で終わり直すことで止める。
 
 写しを置き換えたとき（5. の更新）は、状態ディレクトリの `outdated.json` を消し、動いているサービスを起こし直す（Linux は `systemctl --user restart`、macOS は `launchctl kickstart -k`）。`--config-dir` か `--run-repo` を足した回も、サービスを起こし直して新しい設定を読ませる。登録や更新の後に止まったままのサービスは、`install` をもう一度打つと起こされる。
@@ -81,6 +85,8 @@ node "<状態ディレクトリ>/nd-runtime.mjs" uninstall --purge  # 状態デ�
 | WSL2 で `systemctl --user` が使えない | `/etc/wsl.conf` に `[boot]` と `systemd=true` を足し、`wsl --shutdown` で WSL を再起動してから打ち直す |
 | サービスが「登録し直しが要る」「更新が要る」で止まった | `nd-runtime status` で理由を見る。登録し直しは `register`、更新は 5. の手順の後に `install` をもう一度打つ |
 | macOS で `launchctl bootstrap` が「Input/output error」で失敗する | すでに読み込み済みのことが多い。`launchctl bootout gui/$(id -u)/nd-factory.nd-runtime` を打ってから、`install` をもう一度打つ |
+| Node.js を更新したら、サービスと hook が動かなくなった | `install` と `hook-install` をもう一度打つ。hook は新しいパスの 1 つに置き換わる |
+| 端末では `docker` が使えるのに、画面に「Docker を使えません」と出る | 同じ端末で `install` をもう一度打つ。`docker` の場所がサービスの `PATH` に入る |
 | macOS で、ログインしていない間は動かない | LaunchAgent はログインした利用者の分だけ動く。ログインの後に自動で起きる |
 | サービスの記録を見たい | Linux は `journalctl --user -u nd-runtime.service`。macOS は状態ディレクトリの `launchd.log`。nd ランタイム自身のログは状態ディレクトリの `logs/` |
 

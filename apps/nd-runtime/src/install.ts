@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { chmod, lstat, mkdir, readFile, realpath, rm, stat } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { access, chmod, constants, lstat, mkdir, readFile, realpath, rm, stat } from "node:fs/promises";
+import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 import type { ExecResult, Io } from "./io.ts";
 import { isErrno, readState, stateDir, writeFileAtomic, writeState, type RuntimeState } from "./state.ts";
 
@@ -12,6 +12,13 @@ const LAUNCHD_LABEL = "nd-factory.nd-runtime";
 export const RUNTIME_FILE = "nd-runtime.mjs";
 /** サービスへの反映（読み直し・起こし直し）が済んでいない印。反映のステップを行う前に置き、すべて済んだら消す */
 const APPLY_PENDING_FILE = "apply-pending";
+/** サービスの PATH の土台（OS がサービスに渡す既定の場所） */
+const SERVICE_PATH_DIRS = {
+  linux: ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"],
+  darwin: ["/usr/bin", "/bin", "/usr/sbin", "/sbin"],
+} as const;
+/** Node.js の更新や端末の終了で消えるパス。版数の入ったものと、fnm が端末ごとに作るリンク */
+const UNSTABLE_NODE_PATH = /\d+\.\d+\.\d+|\/fnm_multishells\//;
 
 export type InstallStep =
   | { id: string; kind: "mkdir"; description: string; path: string; mode: number }
@@ -48,6 +55,8 @@ export type InstallPaths = {
   uid: number;
   /** 常駐サービスが使う Node.js の絶対パス */
   nodePath: string;
+  /** 打った時の PATH で `docker` が見つかったディレクトリ（無ければ null） */
+  dockerDir: string | null;
   stateDir: string;
   /** 共有ディレクトリ（hook がセッションファイルを書く場所） */
   relayDir: string;
@@ -151,8 +160,15 @@ function linuxService(paths: InstallPaths, runtimeCopy: string): { path: string;
     "RestartPreventExitStatus=3 4",
   ];
   if (paths.xdgStateHome !== null) lines.push(`Environment=${systemdQuote(`XDG_STATE_HOME=${paths.xdgStateHome}`)}`);
+  const path = servicePathValue("linux", paths.dockerDir);
+  if (path !== null) lines.push(`Environment=${systemdQuote(`PATH=${path}`)}`);
   lines.push("", "[Install]", "WantedBy=default.target", "");
   return { path: join(paths.home, ".config", "systemd", "user", SERVICE_NAME), content: lines.join("\n") };
+}
+
+/** サービスに持たせる PATH。`docker` が無ければ null（OS の既定のままにする） */
+function servicePathValue(platform: keyof typeof SERVICE_PATH_DIRS, dockerDir: string | null): string | null {
+  return dockerDir === null ? null : [...new Set([...SERVICE_PATH_DIRS[platform], dockerDir])].join(delimiter);
 }
 
 /** systemd の設定の値に置けるよう二重引用符で囲み、`\`・`"`・`%`（指定子）・`$`（変数展開）を逃がす */
@@ -163,6 +179,16 @@ function systemdQuote(value: string): string {
 
 function darwinService(paths: InstallPaths, runtimeCopy: string): { path: string; content: string } {
   const args = [paths.nodePath, runtimeCopy, "run"].map((a) => `    <string>${xmlEscape(a)}</string>`).join("\n");
+  const path = servicePathValue("darwin", paths.dockerDir);
+  const environment =
+    path === null
+      ? ""
+      : `  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>${xmlEscape(path)}</string>
+  </dict>
+`;
   const content = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -173,7 +199,7 @@ function darwinService(paths: InstallPaths, runtimeCopy: string): { path: string
   <array>
 ${args}
   </array>
-  <key>RunAtLoad</key>
+${environment}  <key>RunAtLoad</key>
   <true/>
   <!-- 0 以外で終わったときだけ起こし直す。終了コード 3・4 は nd ランタイムが印を残して 0 で終わり直す -->
   <key>KeepAlive</key>
@@ -220,7 +246,8 @@ export async function installCommand(opts: { yes: boolean; configDirs: readonly 
   const paths: InstallPaths = {
     home: io.home,
     uid: io.uid,
-    nodePath: io.execPath,
+    nodePath: await stableNodePath(io),
+    dockerDir: await findDockerDir(io),
     stateDir: dir,
     relayDir,
     bundlePath: io.scriptPath,
@@ -265,6 +292,32 @@ export async function installCommand(opts: { yes: boolean; configDirs: readonly 
     io.out("ログアウトした後も動かすには、`loginctl enable-linger $USER` が要ります（docs/operations/nd-runtime-setup.md）");
   }
   return 0;
+}
+
+/** 打った時の PATH にあるディレクトリ。相対パスは、サービスや hook からは別の場所になるので除く */
+const pathDirs = (io: Io): string[] => (io.env.PATH ?? "").split(delimiter).filter((dir) => isAbsolute(dir));
+
+/**
+ * 常駐サービスと hook に書く Node.js のパス。今の Node.js と同じ実体を指し、更新しても残るパスを PATH から探す。
+ * 無ければ今のパスを返し、更新の後に打ち直しが要ることを表示する
+ */
+export async function stableNodePath(io: Io): Promise<string> {
+  const current = await realpath(io.execPath).catch(() => io.execPath);
+  for (const dir of pathDirs(io)) {
+    const candidate = join(dir, "node");
+    if (!UNSTABLE_NODE_PATH.test(candidate) && (await realpath(candidate).catch(() => null)) === current) return candidate;
+  }
+  io.out(`Node.js のパスは ${io.execPath} を使います。Node.js を更新してこのパスが無くなったら、install と hook-install を打ち直してください`);
+  return io.execPath;
+}
+
+async function findDockerDir(io: Io): Promise<string | null> {
+  for (const dir of pathDirs(io)) {
+    const path = join(dir, "docker");
+    const runnable = await access(path, constants.X_OK).then(() => stat(path)).catch(() => null);
+    if (runnable?.isFile() === true) return dir;
+  }
+  return null;
 }
 
 /** 渡されたディレクトリの実パスのうち、まだ `known` に無いもの。見つからないものがあれば知らせて null */

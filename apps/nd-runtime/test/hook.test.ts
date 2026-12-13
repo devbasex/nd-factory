@@ -7,7 +7,7 @@ import { main } from "../src/main.ts";
 import { listQuestions, putAnswer } from "../src/questions.ts";
 import { listSessions } from "../src/sessions.ts";
 import { writeState } from "../src/state.ts";
-import { fakeIo, type FakeIo } from "./support.ts";
+import { fakeIo, homebrewNode, type FakeIo } from "./support.ts";
 
 const SESSION = "0190a0b0-0000-7000-8000-00000000000c";
 
@@ -27,9 +27,10 @@ afterEach(async () => {
 });
 
 /** 配布物の代わりのファイルから、コマンドを 1 回打つ */
-async function run(command: string, over: { stdin?: string; env?: NodeJS.ProcessEnv; script?: string; uid?: number } = {}): Promise<FakeIo & { code: number }> {
+async function run(command: string, over: { stdin?: string; env?: NodeJS.ProcessEnv; script?: string; uid?: number; execPath?: string } = {}): Promise<FakeIo & { code: number }> {
   const fake = fakeIo({ home, env: over.env ?? {}, ...(over.stdin === undefined ? {} : { stdin: over.stdin }) });
   fake.io.scriptPath = over.script ?? join(state, "nd-runtime.mjs");
+  if (over.execPath !== undefined) fake.io.execPath = over.execPath;
   const code = await main([command], fake.io.env, { io: fake.io, uid: over.uid ?? 1000, relayRoot });
   return { ...fake, code };
 }
@@ -206,6 +207,21 @@ describe("hook-install・hook-uninstall", () => {
       expect(await read()).toBe(before);
       expect((await lstat(settings)).mode & 0o777).toBe(0o640);
     }
+  });
+
+  it("Homebrew の形ではリンクの側のパスを書き、古いパスの hook がある settings.json で打ち直すと hook が 1 つだけになる", async () => {
+    const { cellarNode, bin, link } = await homebrewNode(home);
+    expect((await run("hook-install", { script, execPath: cellarNode })).out.join("\n")).toContain("打ち直してください");
+    expect(await read()).toContain(cellarNode);
+    const again = await run("hook-install", { script, execPath: cellarNode, env: { PATH: bin } });
+    expect(again.code).toBe(0);
+    expect(again.out.join("\n")).not.toContain("打ち直してください");
+    const hook = { type: "command", command: `${link} ${join(state, "nd-runtime.mjs")} hook`, timeout: 10 };
+    const own = [{ hooks: [hook] }];
+    const matcher = "AskUserQuestion";
+    expect(JSON.parse(await read())).toEqual({
+      hooks: { SessionStart: own, SessionEnd: own, PermissionRequest: [{ matcher, hooks: [{ ...hook, timeout: 86_400 }] }], PostToolUse: [{ matcher, hooks: [hook] }] },
+    });
   });
 
   it("settings.json が無ければ作り、外すと無い状態に戻る。hook が呼ぶ配布物を状態ディレクトリへ写す", async () => {
