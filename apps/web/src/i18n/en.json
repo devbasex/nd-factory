@@ -1444,6 +1444,7 @@
       "subagentThread": "Subagent conversation",
       "subagentCount": "{{messages}} messages, {{tools}} tool calls",
       "subagentMissing": "The subagent conversation was not found on the machine",
+      "fromScreen": "Sent from the app",
       "command": "Command /{{name}} {{args}}",
       "commandOutput": "Output",
       "compact": "The conversation up to here was summarized",

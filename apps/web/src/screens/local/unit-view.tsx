@@ -79,6 +79,7 @@ function Body({ unit, images, subagents, sources }: Required<Omit<Props, "source
     case "human":
       return (
         <>
+          {unit.fromScreen ? <p className="nd-note">{t("local.render.fromScreen")}</p> : null}
           <FoldedText text={unit.text} limit={HUMAN_FOLD} variant="plain" />
           {unit.images.map((image, i) => (
             <ImageView key={i} image={image} images={images} />

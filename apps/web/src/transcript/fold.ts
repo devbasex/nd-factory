@@ -16,7 +16,7 @@ export function isAgentCall(block: AssistantBlock): boolean {
 
 // 組み立て中の単位。組み立ての間だけ中身を書き足し、返すときは読むだけの DisplayUnit として渡す
 type Building =
-  | { kind: "human"; key: string; at: string | null; text: string; images: ImageRef[]; source: { lines: number[] } }
+  | { kind: "human"; key: string; at: string | null; text: string; images: ImageRef[]; fromScreen?: true; source: { lines: number[] } }
   | { kind: "command"; key: string; at: string | null; name: string; args: string; output: string | null; source: { lines: number[] } }
   | { kind: "assistant"; key: string; at: string | null; model: string | null; blocks: AssistantBlock[]; source: { lines: number[] } }
   | { kind: "tool_result"; key: string; at: string | null; result: ToolResult; source: { lines: number[] } }
@@ -97,7 +97,7 @@ export function foldEntries(entries: readonly LineEntry[]): readonly DisplayUnit
         break;
       }
       case "human":
-        units.push({ kind: "human", key, at: entry.at, text: entry.text, images: [], source: { lines: [entry.line] } });
+        units.push({ kind: "human", key, at: entry.at, text: entry.text, images: [], ...(entry.fromScreen ? { fromScreen: true } : {}), source: { lines: [entry.line] } });
         break;
       case "command":
         units.push({ kind: "command", key, at: entry.at, name: entry.name, args: entry.args, output: null, source: { lines: [entry.line] } });

@@ -27,6 +27,7 @@ const INTERNAL_TYPES: ReadonlySet<string> = new Set([
   "worktree-state",
   "data-flow-records",
   "atis-latch",
+  "bridge-session",
 ]);
 const INTERNAL_TYPE_PREFIX = "api-request";
 
@@ -37,6 +38,12 @@ const COMMAND_TAGS = {
   stdout: "local-command-stdout",
   stderr: "local-command-stderr",
 } as const;
+
+// 裏で待つ hook（asyncRewake）が渡した文の行。Claude Code が、知らせの印と「hook blocking error」の語で包んで人の発言の形で書く
+const HOOK_NOTICE = /^<task-notification>\n<summary>[^\n]*<\/summary>\n<\/task-notification>\n<system-reminder>\n\S+ hook blocking error from command "/;
+// 画面から送った文の頭の 1 行。nd ランタイムが付ける（apps/nd-runtime/src/run.ts の placeInputs）。hook の出力の頭にあるときだけ当てる
+const SCREEN_MARK = /^[^\n]*?": （nd-factory の画面から(?: [^\n]* が)?送った）\n/;
+const HOOK_NOTICE_END = /\n<\/system-reminder>\s*$/;
 
 type Json = Record<string, unknown>;
 
@@ -56,6 +63,16 @@ function tagBody(text: string, tag: string): string | null {
   const from = at + open.length;
   const close = text.indexOf(`</${tag}>`, from);
   return close === -1 ? text.slice(from) : text.slice(from, close);
+}
+
+// hook の知らせの行を、画面から送った文だけの発言にする。印の無い知らせは人の発言でないので内部の行。知らせでなければ null
+function hookNotice(content: string, base: Base): LineEntry | null {
+  const notice = HOOK_NOTICE.exec(content);
+  if (notice === null) return null;
+  const body = content.slice(notice[0].length);
+  const mark = SCREEN_MARK.exec(body);
+  if (mark === null) return { ...base, kind: "internal", type: "user" };
+  return { ...base, kind: "human", text: body.slice(mark[0].length).replace(HOOK_NOTICE_END, ""), fromScreen: true };
 }
 
 // base64 の文字数から、元のバイト数を出す
@@ -141,7 +158,7 @@ function classifyObject(obj: Json, text: string, base: Base): LineEntry {
         return { ...base, kind: "command", name: tagBody(content, COMMAND_TAGS.name) ?? "", args: tagBody(content, COMMAND_TAGS.args) ?? "" };
       }
       if (content.startsWith(`<${COMMAND_TAGS.stdout}>`)) return { ...base, kind: "command_output", text: tagBody(content, COMMAND_TAGS.stdout) ?? "" };
-      return { ...base, kind: "human", text: content };
+      return hookNotice(content, base) ?? { ...base, kind: "human", text: content };
     }
     if (!Array.isArray(content)) return unknown();
     const result = obj["toolUseResult"];

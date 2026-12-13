@@ -482,6 +482,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const placeInputs = async (): Promise<void> => {
     const plan = inputPlan();
     for (const input of plan.messages) {
+      // この 1 行の形は、画面も会話ログから読み分ける（apps/web/src/transcript/classify.ts の SCREEN_MARK）
       const from = `（nd-factory の画面から${ownerName === null ? "" : ` ${ownerName} が`}送った）`;
       if (!(await putMessageAt(input, { input_id: input.input_id, text: [from, ...input.answers].join("\n") }))) log("message_not_placed", { session_id: input.session_id });
     }

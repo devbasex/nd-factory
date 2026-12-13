@@ -181,6 +181,13 @@ describe("UnitView の種類ごとの描き方", () => {
     expect(host.querySelector("strong, a, button")).toBeNull();
   });
 
+  it("画面から送った文は「画面から送った文」を添え、端末で打った文には添えない", () => {
+    const { host } = view({ ...base, kind: "human", text: "見本: 送った文", images: [], fromScreen: true });
+    expect(host.textContent).toContain("画面から送った文");
+    expect(host.querySelector(".nd-plain")?.textContent).toBe("見本: 送った文");
+    expect(view(human("見本: 打った文")).host.textContent).not.toContain("画面から送った文");
+  });
+
   it("人の発言は 40 行を超えたら 40 行と「残り N 行を表示」で畳み、押すと全部を出す", () => {
     const { host } = view(human(lines(41)));
     expect(host.querySelector(".nd-plain")?.textContent).toBe(lines(40));
