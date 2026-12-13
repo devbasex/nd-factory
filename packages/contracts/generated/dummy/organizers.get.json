@@ -1,5 +1,6 @@
 {
   "operation": "organizers.get",
+
   "normal": [
     {
       "ok": true,
@@ -23,11 +24,13 @@
       }
     }
   ],
+
   "empty": {
     "ok": false,
     "status": 404,
     "reason": "not_found"
   },
+
   "edge": [
     {
       "ok": true,
@@ -51,6 +54,7 @@
       }
     }
   ],
+
   "failures": [
     {
       "ok": false,
@@ -68,7 +72,9 @@
       "reason": "role_insufficient"
     }
   ],
+
   "byRole": null,
+
   "after": {
     "organizers.create": [
       {
@@ -162,6 +168,7 @@
         }
       }
     ],
+
     "organizers.close": {
       "org_01935b4e-7c2a-7d10-8f3e-00000000c001": {
         "row": {
@@ -396,6 +403,7 @@
         }
       }
     },
+
     "organizers.resume": {
       "org_01935b4e-7c2a-7d10-8f3e-00000000c001": {
         "row": {
@@ -631,6 +639,8 @@
       }
     }
   },
+
   "byProject": null,
+
   "refusals": null
 }

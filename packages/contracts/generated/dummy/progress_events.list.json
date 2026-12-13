@@ -1,8 +1,10 @@
 {
   "operation": "progress_events.list",
+
   "normal": [
     {
       "ok": true,
+
       "items": [
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
@@ -13,6 +15,7 @@
           "occurred_at": "2026-01-02T02:55:00.000Z",
           "summary": "工程を始めました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -22,6 +25,7 @@
           "occurred_at": "2026-01-02T02:52:00.000Z",
           "summary": "工程を終えました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -31,6 +35,7 @@
           "occurred_at": "2026-01-02T02:49:00.000Z",
           "summary": "区間を始めました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -40,6 +45,7 @@
           "occurred_at": "2026-01-02T02:46:00.000Z",
           "summary": "区間を終えました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -49,6 +55,7 @@
           "occurred_at": "2026-01-02T02:43:00.000Z",
           "summary": "工程を始めました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -58,6 +65,7 @@
           "occurred_at": "2026-01-02T02:40:00.000Z",
           "summary": "工程を終えました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -67,6 +75,7 @@
           "occurred_at": "2026-01-02T02:37:00.000Z",
           "summary": "区間を始めました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -76,6 +85,7 @@
           "occurred_at": "2026-01-02T02:34:00.000Z",
           "summary": "区間を終えました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -85,6 +95,7 @@
           "occurred_at": "2026-01-02T02:31:00.000Z",
           "summary": "工程を始めました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -94,6 +105,7 @@
           "occurred_at": "2026-01-02T02:28:00.000Z",
           "summary": "工程を終えました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -103,6 +115,7 @@
           "occurred_at": "2026-01-02T02:25:00.000Z",
           "summary": "区間を始めました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -112,6 +125,7 @@
           "occurred_at": "2026-01-02T02:22:00.000Z",
           "summary": "区間を終えました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -121,6 +135,7 @@
           "occurred_at": "2026-01-02T02:19:00.000Z",
           "summary": "工程を始めました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -130,6 +145,7 @@
           "occurred_at": "2026-01-02T02:16:00.000Z",
           "summary": "工程を終えました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -139,6 +155,7 @@
           "occurred_at": "2026-01-02T02:13:00.000Z",
           "summary": "区間を始めました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -148,6 +165,7 @@
           "occurred_at": "2026-01-02T02:10:00.000Z",
           "summary": "区間を終えました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -157,6 +175,7 @@
           "occurred_at": "2026-01-02T02:07:00.000Z",
           "summary": "工程を始めました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -166,6 +185,7 @@
           "occurred_at": "2026-01-02T02:04:00.000Z",
           "summary": "工程を終えました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -175,6 +195,7 @@
           "occurred_at": "2026-01-02T02:01:00.000Z",
           "summary": "区間を始めました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -184,6 +205,7 @@
           "occurred_at": "2026-01-02T01:58:00.000Z",
           "summary": "区間を終えました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -193,6 +215,7 @@
           "occurred_at": "2026-01-02T01:55:00.000Z",
           "summary": "工程を始めました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -202,6 +225,7 @@
           "occurred_at": "2026-01-02T01:52:00.000Z",
           "summary": "工程を終えました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -211,6 +235,7 @@
           "occurred_at": "2026-01-02T01:49:00.000Z",
           "summary": "区間を始めました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -220,6 +245,7 @@
           "occurred_at": "2026-01-02T01:46:00.000Z",
           "summary": "区間を終えました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -229,6 +255,7 @@
           "occurred_at": "2026-01-02T01:43:00.000Z",
           "summary": "工程を始めました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -238,6 +265,7 @@
           "occurred_at": "2026-01-02T01:40:00.000Z",
           "summary": "工程を終えました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -247,6 +275,7 @@
           "occurred_at": "2026-01-02T01:37:00.000Z",
           "summary": "区間を始めました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -256,6 +285,7 @@
           "occurred_at": "2026-01-02T01:34:00.000Z",
           "summary": "区間を終えました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -265,6 +295,7 @@
           "occurred_at": "2026-01-02T01:31:00.000Z",
           "summary": "工程を始めました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -274,6 +305,7 @@
           "occurred_at": "2026-01-02T01:28:00.000Z",
           "summary": "工程を終えました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -283,6 +315,7 @@
           "occurred_at": "2026-01-02T01:25:00.000Z",
           "summary": "区間を始めました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -292,6 +325,7 @@
           "occurred_at": "2026-01-02T01:22:00.000Z",
           "summary": "区間を終えました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -301,6 +335,7 @@
           "occurred_at": "2026-01-02T01:19:00.000Z",
           "summary": "工程を始めました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -310,6 +345,7 @@
           "occurred_at": "2026-01-02T01:16:00.000Z",
           "summary": "工程を終えました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -319,6 +355,7 @@
           "occurred_at": "2026-01-02T01:13:00.000Z",
           "summary": "区間を始めました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -328,6 +365,7 @@
           "occurred_at": "2026-01-02T01:10:00.000Z",
           "summary": "区間を終えました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -337,6 +375,7 @@
           "occurred_at": "2026-01-02T01:07:00.000Z",
           "summary": "工程を始めました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -346,6 +385,7 @@
           "occurred_at": "2026-01-02T01:04:00.000Z",
           "summary": "工程を終えました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -355,6 +395,7 @@
           "occurred_at": "2026-01-02T01:01:00.000Z",
           "summary": "区間を始めました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -364,6 +405,7 @@
           "occurred_at": "2026-01-02T00:58:00.000Z",
           "summary": "区間を終えました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -373,6 +415,7 @@
           "occurred_at": "2026-01-02T00:55:00.000Z",
           "summary": "工程を始めました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -382,6 +425,7 @@
           "occurred_at": "2026-01-02T00:52:00.000Z",
           "summary": "工程を終えました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -391,6 +435,7 @@
           "occurred_at": "2026-01-02T00:49:00.000Z",
           "summary": "区間を始めました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -400,6 +445,7 @@
           "occurred_at": "2026-01-02T00:46:00.000Z",
           "summary": "区間を終えました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -409,6 +455,7 @@
           "occurred_at": "2026-01-02T00:43:00.000Z",
           "summary": "工程を始めました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -418,6 +465,7 @@
           "occurred_at": "2026-01-02T00:40:00.000Z",
           "summary": "工程を終えました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -427,6 +475,7 @@
           "occurred_at": "2026-01-02T00:37:00.000Z",
           "summary": "区間を始めました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -436,6 +485,7 @@
           "occurred_at": "2026-01-02T00:34:00.000Z",
           "summary": "区間を終えました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -445,6 +495,7 @@
           "occurred_at": "2026-01-02T00:31:00.000Z",
           "summary": "工程を始めました"
         },
+
         {
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
@@ -455,14 +506,17 @@
           "summary": "工程を終えました"
         }
       ],
+
       "next_cursor": "c-progress-2"
     }
   ],
+
   "empty": {
     "ok": true,
     "items": [],
     "next_cursor": null
   },
+
   "edge": [
     {
       "ok": true,
@@ -480,6 +534,7 @@
       "next_cursor": null
     }
   ],
+
   "failures": [
     {
       "ok": false,
@@ -497,8 +552,12 @@
       "reason": "role_insufficient"
     }
   ],
+
   "byRole": null,
+
   "after": {},
+
   "byProject": null,
+
   "refusals": null
 }

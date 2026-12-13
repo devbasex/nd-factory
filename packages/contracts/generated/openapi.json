@@ -1,14 +1,17 @@
 {
   "openapi": "3.1.1",
+
   "info": {
     "title": "nd-factory API",
     "version": "1"
   },
+
   "security": [
     {
       "bearer": []
     }
   ],
+
   "paths": {
     "/v1/sessions/create": {
       "post": {
@@ -57,6 +60,7 @@
         }
       }
     },
+
     "/v1/sessions/delete": {
       "post": {
         "operationId": "sessions.delete",
@@ -104,6 +108,7 @@
         }
       }
     },
+
     "/v1/users/get": {
       "post": {
         "operationId": "users.get",
@@ -151,6 +156,7 @@
         }
       }
     },
+
     "/v1/users/update": {
       "post": {
         "operationId": "users.update",
@@ -200,6 +206,7 @@
         }
       }
     },
+
     "/v1/login_links/create": {
       "post": {
         "operationId": "login_links.create",
@@ -247,6 +254,7 @@
         }
       }
     },
+
     "/v1/logins/create": {
       "post": {
         "operationId": "logins.create",
@@ -294,6 +302,7 @@
         }
       }
     },
+
     "/v1/logins/delete": {
       "post": {
         "operationId": "logins.delete",
@@ -344,6 +353,7 @@
         }
       }
     },
+
     "/v1/teams/list": {
       "post": {
         "operationId": "teams.list",
@@ -391,6 +401,7 @@
         }
       }
     },
+
     "/v1/teams/get": {
       "post": {
         "operationId": "teams.get",
@@ -438,6 +449,7 @@
         }
       }
     },
+
     "/v1/teams/create": {
       "post": {
         "operationId": "teams.create",
@@ -485,6 +497,7 @@
         }
       }
     },
+
     "/v1/teams/update": {
       "post": {
         "operationId": "teams.update",
@@ -534,6 +547,7 @@
         }
       }
     },
+
     "/v1/seats/list": {
       "post": {
         "operationId": "seats.list",
@@ -581,6 +595,7 @@
         }
       }
     },
+
     "/v1/seats/update": {
       "post": {
         "operationId": "seats.update",
@@ -631,6 +646,7 @@
         }
       }
     },
+
     "/v1/seats/delete": {
       "post": {
         "operationId": "seats.delete",
@@ -681,6 +697,7 @@
         }
       }
     },
+
     "/v1/invitations/list": {
       "post": {
         "operationId": "invitations.list",
@@ -728,6 +745,7 @@
         }
       }
     },
+
     "/v1/invitations/create": {
       "post": {
         "operationId": "invitations.create",
@@ -775,6 +793,7 @@
         }
       }
     },
+
     "/v1/invitations/accept": {
       "post": {
         "operationId": "invitations.accept",
@@ -824,6 +843,7 @@
         }
       }
     },
+
     "/v1/invitations/delete": {
       "post": {
         "operationId": "invitations.delete",
@@ -873,6 +893,7 @@
         }
       }
     },
+
     "/v1/projects/list": {
       "post": {
         "operationId": "projects.list",
@@ -920,6 +941,7 @@
         }
       }
     },
+
     "/v1/projects/get": {
       "post": {
         "operationId": "projects.get",
@@ -967,6 +989,7 @@
         }
       }
     },
+
     "/v1/projects/create": {
       "post": {
         "operationId": "projects.create",
@@ -1014,6 +1037,7 @@
         }
       }
     },
+
     "/v1/projects/update": {
       "post": {
         "operationId": "projects.update",
@@ -1063,6 +1087,7 @@
         }
       }
     },
+
     "/v1/github_installations/list": {
       "post": {
         "operationId": "github_installations.list",
@@ -1110,6 +1135,7 @@
         }
       }
     },
+
     "/v1/github_installations/link": {
       "post": {
         "operationId": "github_installations.link",
@@ -1157,6 +1183,7 @@
         }
       }
     },
+
     "/v1/repositories/list": {
       "post": {
         "operationId": "repositories.list",
@@ -1204,6 +1231,7 @@
         }
       }
     },
+
     "/v1/repositories/add": {
       "post": {
         "operationId": "repositories.add",
@@ -1251,6 +1279,7 @@
         }
       }
     },
+
     "/v1/repositories/remove": {
       "post": {
         "operationId": "repositories.remove",
@@ -1300,6 +1329,7 @@
         }
       }
     },
+
     "/v1/project_transfers/list": {
       "post": {
         "operationId": "project_transfers.list",
@@ -1347,6 +1377,7 @@
         }
       }
     },
+
     "/v1/project_transfers/create": {
       "post": {
         "operationId": "project_transfers.create",
@@ -1396,6 +1427,7 @@
         }
       }
     },
+
     "/v1/project_transfers/accept": {
       "post": {
         "operationId": "project_transfers.accept",
@@ -1445,6 +1477,7 @@
         }
       }
     },
+
     "/v1/project_transfers/delete": {
       "post": {
         "operationId": "project_transfers.delete",
@@ -1494,6 +1527,7 @@
         }
       }
     },
+
     "/v1/projects/close": {
       "post": {
         "operationId": "projects.close",
@@ -1543,6 +1577,7 @@
         }
       }
     },
+
     "/v1/waiting_counts/get": {
       "post": {
         "operationId": "waiting_counts.get",
@@ -1590,6 +1625,7 @@
         }
       }
     },
+
     "/v1/issue_candidates/list": {
       "post": {
         "operationId": "issue_candidates.list",
@@ -1637,6 +1673,7 @@
         }
       }
     },
+
     "/v1/sprints/create": {
       "post": {
         "operationId": "sprints.create",
@@ -1684,6 +1721,7 @@
         }
       }
     },
+
     "/v1/sprints/list": {
       "post": {
         "operationId": "sprints.list",
@@ -1731,6 +1769,7 @@
         }
       }
     },
+
     "/v1/sprints/get": {
       "post": {
         "operationId": "sprints.get",
@@ -1778,6 +1817,7 @@
         }
       }
     },
+
     "/v1/lanes/list": {
       "post": {
         "operationId": "lanes.list",
@@ -1825,6 +1865,7 @@
         }
       }
     },
+
     "/v1/progress_events/list": {
       "post": {
         "operationId": "progress_events.list",
@@ -1872,6 +1913,7 @@
         }
       }
     },
+
     "/v1/sprints/cancel": {
       "post": {
         "operationId": "sprints.cancel",
@@ -1921,6 +1963,7 @@
         }
       }
     },
+
     "/v1/approvals/list": {
       "post": {
         "operationId": "approvals.list",
@@ -1968,6 +2011,7 @@
         }
       }
     },
+
     "/v1/approvals/get": {
       "post": {
         "operationId": "approvals.get",
@@ -2015,6 +2059,7 @@
         }
       }
     },
+
     "/v1/approvals/answer": {
       "post": {
         "operationId": "approvals.answer",
@@ -2064,6 +2109,7 @@
         }
       }
     },
+
     "/v1/questions/list": {
       "post": {
         "operationId": "questions.list",
@@ -2111,6 +2157,7 @@
         }
       }
     },
+
     "/v1/questions/get": {
       "post": {
         "operationId": "questions.get",
@@ -2158,6 +2205,7 @@
         }
       }
     },
+
     "/v1/questions/answer": {
       "post": {
         "operationId": "questions.answer",
@@ -2207,6 +2255,7 @@
         }
       }
     },
+
     "/v1/notices/list": {
       "post": {
         "operationId": "notices.list",
@@ -2254,6 +2303,7 @@
         }
       }
     },
+
     "/v1/notices/mark_read": {
       "post": {
         "operationId": "notices.mark_read",
@@ -2303,6 +2353,7 @@
         }
       }
     },
+
     "/v1/notification_targets/list": {
       "post": {
         "operationId": "notification_targets.list",
@@ -2350,6 +2401,7 @@
         }
       }
     },
+
     "/v1/notification_targets/authorize": {
       "post": {
         "operationId": "notification_targets.authorize",
@@ -2397,6 +2449,7 @@
         }
       }
     },
+
     "/v1/notification_targets/create": {
       "post": {
         "operationId": "notification_targets.create",
@@ -2444,6 +2497,7 @@
         }
       }
     },
+
     "/v1/notification_targets/test": {
       "post": {
         "operationId": "notification_targets.test",
@@ -2491,6 +2545,7 @@
         }
       }
     },
+
     "/v1/notification_targets/delete": {
       "post": {
         "operationId": "notification_targets.delete",
@@ -2538,6 +2593,7 @@
         }
       }
     },
+
     "/v1/delegations/list": {
       "post": {
         "operationId": "delegations.list",
@@ -2585,6 +2641,7 @@
         }
       }
     },
+
     "/v1/delegations/create": {
       "post": {
         "operationId": "delegations.create",
@@ -2632,6 +2689,7 @@
         }
       }
     },
+
     "/v1/delegations/revoke": {
       "post": {
         "operationId": "delegations.revoke",
@@ -2681,6 +2739,7 @@
         }
       }
     },
+
     "/v1/execution_settings/get": {
       "post": {
         "operationId": "execution_settings.get",
@@ -2728,6 +2787,7 @@
         }
       }
     },
+
     "/v1/execution_settings/update": {
       "post": {
         "operationId": "execution_settings.update",
@@ -2777,6 +2837,7 @@
         }
       }
     },
+
     "/v1/model_keys/list": {
       "post": {
         "operationId": "model_keys.list",
@@ -2824,6 +2885,7 @@
         }
       }
     },
+
     "/v1/model_keys/create": {
       "post": {
         "operationId": "model_keys.create",
@@ -2871,6 +2933,7 @@
         }
       }
     },
+
     "/v1/model_keys/delete": {
       "post": {
         "operationId": "model_keys.delete",
@@ -2920,6 +2983,7 @@
         }
       }
     },
+
     "/v1/machines/list": {
       "post": {
         "operationId": "machines.list",
@@ -2967,6 +3031,7 @@
         }
       }
     },
+
     "/v1/machines/create": {
       "post": {
         "operationId": "machines.create",
@@ -3014,6 +3079,7 @@
         }
       }
     },
+
     "/v1/machines/delete": {
       "post": {
         "operationId": "machines.delete",
@@ -3063,6 +3129,7 @@
         }
       }
     },
+
     "/v1/machine_downloads/list": {
       "post": {
         "operationId": "machine_downloads.list",
@@ -3110,6 +3177,7 @@
         }
       }
     },
+
     "/v1/local_sessions/list": {
       "post": {
         "operationId": "local_sessions.list",
@@ -3157,6 +3225,7 @@
         }
       }
     },
+
     "/v1/local_messages/list": {
       "post": {
         "operationId": "local_messages.list",
@@ -3204,6 +3273,7 @@
         }
       }
     },
+
     "/v1/local_runs/list": {
       "post": {
         "operationId": "local_runs.list",
@@ -3251,6 +3321,7 @@
         }
       }
     },
+
     "/v1/local_inputs/list": {
       "post": {
         "operationId": "local_inputs.list",
@@ -3298,6 +3369,7 @@
         }
       }
     },
+
     "/v1/local_inputs/create": {
       "post": {
         "operationId": "local_inputs.create",
@@ -3345,6 +3417,7 @@
         }
       }
     },
+
     "/v1/local_inputs/withdraw": {
       "post": {
         "operationId": "local_inputs.withdraw",
@@ -3394,6 +3467,7 @@
         }
       }
     },
+
     "/v1/usage/get": {
       "post": {
         "operationId": "usage.get",
@@ -3441,6 +3515,7 @@
         }
       }
     },
+
     "/v1/usage_records/list": {
       "post": {
         "operationId": "usage_records.list",
@@ -3488,6 +3563,7 @@
         }
       }
     },
+
     "/v1/spend_caps/update": {
       "post": {
         "operationId": "spend_caps.update",
@@ -3537,6 +3613,7 @@
         }
       }
     },
+
     "/v1/audit_records/list": {
       "post": {
         "operationId": "audit_records.list",
@@ -3584,6 +3661,7 @@
         }
       }
     },
+
     "/v1/organizers/list": {
       "post": {
         "operationId": "organizers.list",
@@ -3631,6 +3709,7 @@
         }
       }
     },
+
     "/v1/organizers/get": {
       "post": {
         "operationId": "organizers.get",
@@ -3678,6 +3757,7 @@
         }
       }
     },
+
     "/v1/organizers/create": {
       "post": {
         "operationId": "organizers.create",
@@ -3725,6 +3805,7 @@
         }
       }
     },
+
     "/v1/organizers/close": {
       "post": {
         "operationId": "organizers.close",
@@ -3774,6 +3855,7 @@
         }
       }
     },
+
     "/v1/organizers/resume": {
       "post": {
         "operationId": "organizers.resume",
@@ -3823,6 +3905,7 @@
         }
       }
     },
+
     "/v1/organizer_messages/list": {
       "post": {
         "operationId": "organizer_messages.list",
@@ -3870,6 +3953,7 @@
         }
       }
     },
+
     "/v1/organizer_messages/create": {
       "post": {
         "operationId": "organizer_messages.create",
@@ -3917,6 +4001,7 @@
         }
       }
     },
+
     "/v1/organizer_messages/withdraw": {
       "post": {
         "operationId": "organizer_messages.withdraw",
@@ -3966,6 +4051,7 @@
         }
       }
     },
+
     "/v1/issue_requests/create": {
       "post": {
         "operationId": "issue_requests.create",
@@ -4014,6 +4100,7 @@
       }
     }
   },
+
   "components": {
     "schemas": {
       "sessions.create.item": {
@@ -4029,16 +4116,19 @@
         ],
         "additionalProperties": false
       },
+
       "sessions.delete.item": {
         "type": "object",
         "properties": {},
         "additionalProperties": false
       },
+
       "users.get.item": {
         "type": "object",
         "properties": {},
         "additionalProperties": false
       },
+
       "users.update.item": {
         "type": "object",
         "properties": {
@@ -4071,6 +4161,7 @@
         ],
         "additionalProperties": false
       },
+
       "login_links.create.item": {
         "type": "object",
         "properties": {
@@ -4092,6 +4183,7 @@
         ],
         "additionalProperties": false
       },
+
       "logins.create.item": {
         "anyOf": [
           {
@@ -4143,6 +4235,7 @@
           }
         ]
       },
+
       "logins.delete.item": {
         "type": "object",
         "properties": {
@@ -4180,6 +4273,7 @@
         ],
         "additionalProperties": false
       },
+
       "teams.list.item": {
         "type": "object",
         "properties": {
@@ -4195,6 +4289,7 @@
         },
         "additionalProperties": false
       },
+
       "teams.get.item": {
         "type": "object",
         "properties": {
@@ -4208,6 +4303,7 @@
         ],
         "additionalProperties": false
       },
+
       "teams.create.item": {
         "type": "object",
         "properties": {
@@ -4227,6 +4323,7 @@
         ],
         "additionalProperties": false
       },
+
       "teams.update.item": {
         "type": "object",
         "properties": {
@@ -4252,6 +4349,7 @@
         ],
         "additionalProperties": false
       },
+
       "seats.list.item": {
         "type": "object",
         "properties": {
@@ -4274,6 +4372,7 @@
         ],
         "additionalProperties": false
       },
+
       "seats.update.item": {
         "type": "object",
         "properties": {
@@ -4306,6 +4405,7 @@
         ],
         "additionalProperties": false
       },
+
       "seats.delete.item": {
         "type": "object",
         "properties": {
@@ -4335,6 +4435,7 @@
         ],
         "additionalProperties": false
       },
+
       "invitations.list.item": {
         "type": "object",
         "properties": {
@@ -4357,6 +4458,7 @@
         ],
         "additionalProperties": false
       },
+
       "invitations.create.item": {
         "type": "object",
         "properties": {
@@ -4390,6 +4492,7 @@
         ],
         "additionalProperties": false
       },
+
       "invitations.accept.item": {
         "type": "object",
         "properties": {
@@ -4413,6 +4516,7 @@
         ],
         "additionalProperties": false
       },
+
       "invitations.delete.item": {
         "type": "object",
         "properties": {
@@ -4436,6 +4540,7 @@
         ],
         "additionalProperties": false
       },
+
       "projects.list.item": {
         "type": "object",
         "properties": {
@@ -4451,6 +4556,7 @@
         },
         "additionalProperties": false
       },
+
       "projects.get.item": {
         "type": "object",
         "properties": {
@@ -4464,6 +4570,7 @@
         ],
         "additionalProperties": false
       },
+
       "projects.create.item": {
         "type": "object",
         "properties": {
@@ -4501,6 +4608,7 @@
         ],
         "additionalProperties": false
       },
+
       "projects.update.item": {
         "type": "object",
         "properties": {
@@ -4526,6 +4634,7 @@
         ],
         "additionalProperties": false
       },
+
       "github_installations.list.item": {
         "type": "object",
         "properties": {
@@ -4548,9 +4657,11 @@
         ],
         "additionalProperties": false
       },
+
       "github_installations.link.item": {
         "not": {}
       },
+
       "repositories.list.item": {
         "type": "object",
         "properties": {
@@ -4573,6 +4684,7 @@
         ],
         "additionalProperties": false
       },
+
       "repositories.add.item": {
         "type": "object",
         "properties": {
@@ -4596,6 +4708,7 @@
         ],
         "additionalProperties": false
       },
+
       "repositories.remove.item": {
         "type": "object",
         "properties": {
@@ -4619,6 +4732,7 @@
         ],
         "additionalProperties": false
       },
+
       "project_transfers.list.item": {
         "type": "object",
         "properties": {
@@ -4641,6 +4755,7 @@
         ],
         "additionalProperties": false
       },
+
       "project_transfers.create.item": {
         "type": "object",
         "properties": {
@@ -4670,6 +4785,7 @@
         ],
         "additionalProperties": false
       },
+
       "project_transfers.accept.item": {
         "type": "object",
         "properties": {
@@ -4694,6 +4810,7 @@
         ],
         "additionalProperties": false
       },
+
       "project_transfers.delete.item": {
         "type": "object",
         "properties": {
@@ -4723,6 +4840,7 @@
         ],
         "additionalProperties": false
       },
+
       "projects.close.item": {
         "type": "object",
         "properties": {
@@ -4747,11 +4865,13 @@
         ],
         "additionalProperties": false
       },
+
       "waiting_counts.get.item": {
         "type": "object",
         "properties": {},
         "additionalProperties": false
       },
+
       "issue_candidates.list.item": {
         "type": "object",
         "properties": {
@@ -4779,6 +4899,7 @@
         ],
         "additionalProperties": false
       },
+
       "sprints.create.item": {
         "type": "object",
         "properties": {
@@ -4833,6 +4954,7 @@
         ],
         "additionalProperties": false
       },
+
       "sprints.list.item": {
         "type": "object",
         "properties": {
@@ -4870,6 +4992,7 @@
         },
         "additionalProperties": false
       },
+
       "sprints.get.item": {
         "type": "object",
         "properties": {
@@ -4883,6 +5006,7 @@
         ],
         "additionalProperties": false
       },
+
       "lanes.list.item": {
         "type": "object",
         "properties": {
@@ -4915,6 +5039,7 @@
         ],
         "additionalProperties": false
       },
+
       "progress_events.list.item": {
         "type": "object",
         "properties": {
@@ -4947,6 +5072,7 @@
         ],
         "additionalProperties": false
       },
+
       "sprints.cancel.item": {
         "type": "object",
         "properties": {
@@ -4976,6 +5102,7 @@
         ],
         "additionalProperties": false
       },
+
       "approvals.list.item": {
         "type": "object",
         "properties": {
@@ -5012,6 +5139,7 @@
         },
         "additionalProperties": false
       },
+
       "approvals.get.item": {
         "type": "object",
         "properties": {
@@ -5025,6 +5153,7 @@
         ],
         "additionalProperties": false
       },
+
       "approvals.answer.item": {
         "oneOf": [
           {
@@ -5177,6 +5306,7 @@
           }
         ]
       },
+
       "questions.list.item": {
         "type": "object",
         "properties": {
@@ -5213,6 +5343,7 @@
         },
         "additionalProperties": false
       },
+
       "questions.get.item": {
         "type": "object",
         "properties": {
@@ -5226,6 +5357,7 @@
         ],
         "additionalProperties": false
       },
+
       "questions.answer.item": {
         "oneOf": [
           {
@@ -5305,6 +5437,7 @@
           }
         ]
       },
+
       "notices.list.item": {
         "type": "object",
         "properties": {
@@ -5320,6 +5453,7 @@
         },
         "additionalProperties": false
       },
+
       "notices.mark_read.item": {
         "type": "object",
         "properties": {
@@ -5333,21 +5467,27 @@
         ],
         "additionalProperties": false
       },
+
       "notification_targets.list.item": {
         "not": {}
       },
+
       "notification_targets.authorize.item": {
         "not": {}
       },
+
       "notification_targets.create.item": {
         "not": {}
       },
+
       "notification_targets.test.item": {
         "not": {}
       },
+
       "notification_targets.delete.item": {
         "not": {}
       },
+
       "delegations.list.item": {
         "type": "object",
         "properties": {
@@ -5363,6 +5503,7 @@
         },
         "additionalProperties": false
       },
+
       "delegations.create.item": {
         "oneOf": [
           {
@@ -5464,6 +5605,7 @@
           }
         ]
       },
+
       "delegations.revoke.item": {
         "type": "object",
         "properties": {
@@ -5482,6 +5624,7 @@
         ],
         "additionalProperties": false
       },
+
       "execution_settings.get.item": {
         "type": "object",
         "properties": {
@@ -5495,6 +5638,7 @@
         ],
         "additionalProperties": false
       },
+
       "execution_settings.update.item": {
         "type": "object",
         "properties": {
@@ -5530,6 +5674,7 @@
         ],
         "additionalProperties": false
       },
+
       "model_keys.list.item": {
         "type": "object",
         "properties": {
@@ -5552,6 +5697,7 @@
         ],
         "additionalProperties": false
       },
+
       "model_keys.create.item": {
         "type": "object",
         "properties": {
@@ -5582,6 +5728,7 @@
         ],
         "additionalProperties": false
       },
+
       "model_keys.delete.item": {
         "type": "object",
         "properties": {
@@ -5605,6 +5752,7 @@
         ],
         "additionalProperties": false
       },
+
       "machines.list.item": {
         "type": "object",
         "properties": {
@@ -5620,6 +5768,7 @@
         },
         "additionalProperties": false
       },
+
       "machines.create.item": {
         "type": "object",
         "properties": {
@@ -5645,6 +5794,7 @@
         ],
         "additionalProperties": false
       },
+
       "machines.delete.item": {
         "type": "object",
         "properties": {
@@ -5676,11 +5826,13 @@
         ],
         "additionalProperties": false
       },
+
       "machine_downloads.list.item": {
         "type": "object",
         "properties": {},
         "additionalProperties": false
       },
+
       "local_sessions.list.item": {
         "anyOf": [
           {
@@ -5735,6 +5887,7 @@
           }
         ]
       },
+
       "local_messages.list.item": {
         "type": "object",
         "properties": {
@@ -5779,6 +5932,7 @@
         ],
         "additionalProperties": false
       },
+
       "local_runs.list.item": {
         "type": "object",
         "properties": {
@@ -5794,6 +5948,7 @@
         },
         "additionalProperties": false
       },
+
       "local_inputs.list.item": {
         "type": "object",
         "properties": {
@@ -5817,6 +5972,7 @@
         ],
         "additionalProperties": false
       },
+
       "local_inputs.create.item": {
         "type": "object",
         "properties": {
@@ -5868,6 +6024,7 @@
         ],
         "additionalProperties": false
       },
+
       "local_inputs.withdraw.item": {
         "type": "object",
         "properties": {
@@ -5886,6 +6043,7 @@
         ],
         "additionalProperties": false
       },
+
       "usage.get.item": {
         "type": "object",
         "properties": {
@@ -5899,6 +6057,7 @@
         ],
         "additionalProperties": false
       },
+
       "usage_records.list.item": {
         "type": "object",
         "properties": {
@@ -5930,6 +6089,7 @@
         ],
         "additionalProperties": false
       },
+
       "spend_caps.update.item": {
         "type": "object",
         "properties": {
@@ -5955,6 +6115,7 @@
         ],
         "additionalProperties": false
       },
+
       "audit_records.list.item": {
         "type": "object",
         "properties": {
@@ -6008,6 +6169,7 @@
         ],
         "additionalProperties": false
       },
+
       "organizers.list.item": {
         "type": "object",
         "properties": {
@@ -6045,6 +6207,7 @@
         },
         "additionalProperties": false
       },
+
       "organizers.get.item": {
         "type": "object",
         "properties": {
@@ -6058,6 +6221,7 @@
         ],
         "additionalProperties": false
       },
+
       "organizers.create.item": {
         "type": "object",
         "properties": {
@@ -6082,6 +6246,7 @@
         ],
         "additionalProperties": false
       },
+
       "organizers.close.item": {
         "type": "object",
         "properties": {
@@ -6111,6 +6276,7 @@
         ],
         "additionalProperties": false
       },
+
       "organizers.resume.item": {
         "type": "object",
         "properties": {
@@ -6135,6 +6301,7 @@
         ],
         "additionalProperties": false
       },
+
       "organizer_messages.list.item": {
         "type": "object",
         "properties": {
@@ -6157,6 +6324,7 @@
         ],
         "additionalProperties": false
       },
+
       "organizer_messages.create.item": {
         "type": "object",
         "properties": {
@@ -6190,6 +6358,7 @@
         ],
         "additionalProperties": false
       },
+
       "organizer_messages.withdraw.item": {
         "type": "object",
         "properties": {
@@ -6213,9 +6382,11 @@
         ],
         "additionalProperties": false
       },
+
       "issue_requests.create.item": {
         "not": {}
       },
+
       "sessions.create.result": {
         "oneOf": [
           {
@@ -6454,6 +6625,7 @@
           }
         ]
       },
+
       "problem": {
         "type": "object",
         "properties": {
@@ -6492,6 +6664,7 @@
         ],
         "additionalProperties": false
       },
+
       "sessions.delete.result": {
         "oneOf": [
           {
@@ -6673,6 +6846,7 @@
           }
         ]
       },
+
       "users.get.result": {
         "oneOf": [
           {
@@ -6874,6 +7048,7 @@
           }
         ]
       },
+
       "users.update.result": {
         "oneOf": [
           {
@@ -7055,6 +7230,7 @@
           }
         ]
       },
+
       "login_links.create.result": {
         "oneOf": [
           {
@@ -7327,6 +7503,7 @@
           }
         ]
       },
+
       "logins.create.result": {
         "oneOf": [
           {
@@ -7664,6 +7841,7 @@
           }
         ]
       },
+
       "logins.delete.result": {
         "oneOf": [
           {
@@ -7998,6 +8176,7 @@
           }
         ]
       },
+
       "teams.list.result": {
         "oneOf": [
           {
@@ -8144,6 +8323,7 @@
           }
         ]
       },
+
       "teams.get.result": {
         "oneOf": [
           {
@@ -8284,6 +8464,7 @@
           }
         ]
       },
+
       "teams.create.result": {
         "oneOf": [
           {
@@ -8522,6 +8703,7 @@
           }
         ]
       },
+
       "teams.update.result": {
         "oneOf": [
           {
@@ -8708,6 +8890,7 @@
           }
         ]
       },
+
       "seats.list.result": {
         "oneOf": [
           {
@@ -8865,6 +9048,7 @@
           }
         ]
       },
+
       "seats.update.result": {
         "oneOf": [
           {
@@ -9080,6 +9264,7 @@
           }
         ]
       },
+
       "seats.delete.result": {
         "oneOf": [
           {
@@ -9289,6 +9474,7 @@
           }
         ]
       },
+
       "invitations.list.result": {
         "oneOf": [
           {
@@ -9458,6 +9644,7 @@
           }
         ]
       },
+
       "invitations.create.result": {
         "oneOf": [
           {
@@ -9701,6 +9888,7 @@
           }
         ]
       },
+
       "invitations.accept.result": {
         "oneOf": [
           {
@@ -10031,6 +10219,7 @@
           }
         ]
       },
+
       "invitations.delete.result": {
         "oneOf": [
           {
@@ -10269,6 +10458,7 @@
           }
         ]
       },
+
       "projects.list.result": {
         "oneOf": [
           {
@@ -10411,6 +10601,7 @@
           }
         ]
       },
+
       "projects.get.result": {
         "oneOf": [
           {
@@ -10602,6 +10793,7 @@
           }
         ]
       },
+
       "projects.create.result": {
         "oneOf": [
           {
@@ -10874,6 +11066,7 @@
           }
         ]
       },
+
       "projects.update.result": {
         "oneOf": [
           {
@@ -11089,6 +11282,7 @@
           }
         ]
       },
+
       "github_installations.list.result": {
         "oneOf": [
           {
@@ -11250,9 +11444,11 @@
           }
         ]
       },
+
       "github_installations.link.result": {
         "not": {}
       },
+
       "repositories.list.result": {
         "oneOf": [
           {
@@ -11405,6 +11601,7 @@
           }
         ]
       },
+
       "repositories.add.result": {
         "oneOf": [
           {
@@ -11677,6 +11874,7 @@
           }
         ]
       },
+
       "repositories.remove.result": {
         "oneOf": [
           {
@@ -11857,6 +12055,7 @@
           }
         ]
       },
+
       "project_transfers.list.result": {
         "oneOf": [
           {
@@ -12036,6 +12235,7 @@
           }
         ]
       },
+
       "project_transfers.create.result": {
         "oneOf": [
           {
@@ -12337,6 +12537,7 @@
           }
         ]
       },
+
       "project_transfers.accept.result": {
         "oneOf": [
           {
@@ -12522,6 +12723,7 @@
           }
         ]
       },
+
       "project_transfers.delete.result": {
         "oneOf": [
           {
@@ -12707,6 +12909,7 @@
           }
         ]
       },
+
       "projects.close.result": {
         "oneOf": [
           {
@@ -12887,6 +13090,7 @@
           }
         ]
       },
+
       "waiting_counts.get.result": {
         "oneOf": [
           {
@@ -13016,6 +13220,7 @@
           }
         ]
       },
+
       "issue_candidates.list.result": {
         "oneOf": [
           {
@@ -13195,6 +13400,7 @@
           }
         ]
       },
+
       "sprints.create.result": {
         "oneOf": [
           {
@@ -13612,6 +13818,7 @@
           }
         ]
       },
+
       "sprints.list.result": {
         "oneOf": [
           {
@@ -13869,6 +14076,7 @@
           }
         ]
       },
+
       "sprints.get.result": {
         "oneOf": [
           {
@@ -14138,6 +14346,7 @@
           }
         ]
       },
+
       "lanes.list.result": {
         "oneOf": [
           {
@@ -14390,6 +14599,7 @@
           }
         ]
       },
+
       "progress_events.list.result": {
         "oneOf": [
           {
@@ -14555,6 +14765,7 @@
           }
         ]
       },
+
       "sprints.cancel.result": {
         "oneOf": [
           {
@@ -14809,6 +15020,7 @@
           }
         ]
       },
+
       "approvals.list.result": {
         "oneOf": [
           {
@@ -15036,6 +15248,7 @@
           }
         ]
       },
+
       "approvals.get.result": {
         "oneOf": [
           {
@@ -15431,6 +15644,7 @@
             ],
             "additionalProperties": false
           },
+
           {
             "oneOf": [
               {
@@ -15524,6 +15738,7 @@
           }
         ]
       },
+
       "approvals.answer.result": {
         "oneOf": [
           {
@@ -15777,6 +15992,7 @@
           }
         ]
       },
+
       "questions.list.result": {
         "oneOf": [
           {
@@ -15998,6 +16214,7 @@
           }
         ]
       },
+
       "questions.get.result": {
         "oneOf": [
           {
@@ -16358,6 +16575,7 @@
           }
         ]
       },
+
       "questions.answer.result": {
         "oneOf": [
           {
@@ -16640,6 +16858,7 @@
           }
         ]
       },
+
       "notices.list.result": {
         "oneOf": [
           {
@@ -16824,6 +17043,7 @@
           }
         ]
       },
+
       "notices.mark_read.result": {
         "oneOf": [
           {
@@ -17010,21 +17230,27 @@
           }
         ]
       },
+
       "notification_targets.list.result": {
         "not": {}
       },
+
       "notification_targets.authorize.result": {
         "not": {}
       },
+
       "notification_targets.create.result": {
         "not": {}
       },
+
       "notification_targets.test.result": {
         "not": {}
       },
+
       "notification_targets.delete.result": {
         "not": {}
       },
+
       "delegations.list.result": {
         "oneOf": [
           {
@@ -17212,6 +17438,7 @@
           }
         ]
       },
+
       "delegations.create.result": {
         "oneOf": [
           {
@@ -17462,6 +17689,7 @@
           }
         ]
       },
+
       "delegations.revoke.result": {
         "oneOf": [
           {
@@ -17647,6 +17875,7 @@
           }
         ]
       },
+
       "execution_settings.get.result": {
         "oneOf": [
           {
@@ -17791,6 +18020,7 @@
           }
         ]
       },
+
       "execution_settings.update.result": {
         "oneOf": [
           {
@@ -17977,6 +18207,7 @@
           }
         ]
       },
+
       "model_keys.list.result": {
         "oneOf": [
           {
@@ -18134,6 +18365,7 @@
           }
         ]
       },
+
       "model_keys.create.result": {
         "oneOf": [
           {
@@ -18377,6 +18609,7 @@
           }
         ]
       },
+
       "model_keys.delete.result": {
         "oneOf": [
           {
@@ -18557,6 +18790,7 @@
           }
         ]
       },
+
       "machines.list.result": {
         "oneOf": [
           {
@@ -18886,6 +19120,7 @@
           }
         ]
       },
+
       "machines.create.result": {
         "oneOf": [
           {
@@ -19170,6 +19405,7 @@
           }
         ]
       },
+
       "machines.delete.result": {
         "oneOf": [
           {
@@ -19408,6 +19644,7 @@
           }
         ]
       },
+
       "machine_downloads.list.result": {
         "oneOf": [
           {
@@ -19550,6 +19787,7 @@
           }
         ]
       },
+
       "local_sessions.list.result": {
         "oneOf": [
           {
@@ -19941,6 +20179,7 @@
           }
         ]
       },
+
       "local_messages.list.result": {
         "oneOf": [
           {
@@ -20123,6 +20362,7 @@
           }
         ]
       },
+
       "local_runs.list.result": {
         "oneOf": [
           {
@@ -20324,6 +20564,7 @@
           }
         ]
       },
+
       "local_inputs.list.result": {
         "oneOf": [
           {
@@ -20496,6 +20737,7 @@
           }
         ]
       },
+
       "local_inputs.create.result": {
         "oneOf": [
           {
@@ -20792,6 +21034,7 @@
           }
         ]
       },
+
       "local_inputs.withdraw.result": {
         "oneOf": [
           {
@@ -21030,6 +21273,7 @@
           }
         ]
       },
+
       "usage.get.result": {
         "oneOf": [
           {
@@ -21222,6 +21466,7 @@
           }
         ]
       },
+
       "usage_records.list.result": {
         "oneOf": [
           {
@@ -21434,6 +21679,7 @@
           }
         ]
       },
+
       "spend_caps.update.result": {
         "oneOf": [
           {
@@ -21620,6 +21866,7 @@
           }
         ]
       },
+
       "audit_records.list.result": {
         "oneOf": [
           {
@@ -21898,6 +22145,7 @@
           }
         ]
       },
+
       "organizers.list.result": {
         "oneOf": [
           {
@@ -22161,6 +22409,7 @@
           }
         ]
       },
+
       "organizers.get.result": {
         "oneOf": [
           {
@@ -22414,6 +22663,7 @@
           }
         ]
       },
+
       "organizers.create.result": {
         "oneOf": [
           {
@@ -22773,6 +23023,7 @@
           }
         ]
       },
+
       "organizers.close.result": {
         "oneOf": [
           {
@@ -23056,6 +23307,7 @@
           }
         ]
       },
+
       "organizers.resume.result": {
         "oneOf": [
           {
@@ -23455,6 +23707,7 @@
           }
         ]
       },
+
       "organizer_messages.list.result": {
         "oneOf": [
           {
@@ -23768,6 +24021,7 @@
           }
         ]
       },
+
       "organizer_messages.create.result": {
         "oneOf": [
           {
@@ -24040,6 +24294,7 @@
           }
         ]
       },
+
       "organizer_messages.withdraw.result": {
         "oneOf": [
           {
@@ -24289,10 +24544,12 @@
           }
         ]
       },
+
       "issue_requests.create.result": {
         "not": {}
       }
     },
+
     "securitySchemes": {
       "bearer": {
         "type": "http",
