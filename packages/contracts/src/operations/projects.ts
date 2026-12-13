@@ -9,7 +9,7 @@ import { pageItem } from "./paging.ts";
 import { list, PROJECT_A, PROJECT_B, uuid } from "./samples.ts";
 
 // F4〜F6: プロジェクト・GitHub App の導入・リポジトリ・割り当ての移し（受け持つ子 #5）。
-// 画面 R8・R10 が読み書きする操作の最初の形は #28 が書く（docs/design/api.md の分担の表）
+// 画面 R8・R10 が読み書きする操作の最初の形は #28 が書く
 const { read, write, human } = ownedBy("#5");
 
 // 全部か無かの上限は要素 1 つの書き込みの件の数から見積もる（詳細設計の「全部か無かの上限」）。
@@ -34,7 +34,7 @@ const projectListRow = z.strictObject({
   name: z.string().min(1),
 });
 
-// 割り当てを移す途中の状態（docs/design/data.md のプロジェクトの transfer）。画面は移す先と状態だけを読む。
+// 割り当てを移す途中の状態（rows/projects.ts の transfer）。画面は移す先と状態だけを読む。
 // stopping は止めている途中、waiting は止め終えて移す先の持ち主の受け入れを待つ、withdrawn は取り下げた後の片づけの途中
 const transferView = z.strictObject({
   transfer_id: idOf("trf"),
@@ -54,7 +54,7 @@ const projectDetail = z.strictObject({
 });
 type ProjectDetail = z.infer<typeof projectDetail>;
 
-// プロジェクトに登録したリポジトリの行（docs/design/data.md のリポジトリの行）。主はちょうど 1 つ（I1）
+// プロジェクトに登録したリポジトリの行（rows/projects.ts の repositoryRow）。主はちょうど 1 つ（I1）
 const repositoryListRow = z.strictObject({
   repo_id: idOf("repo"),
   project_id: idOf("prj"),
@@ -65,7 +65,7 @@ const repositoryListRow = z.strictObject({
 type RepositoryListRow = z.infer<typeof repositoryListRow>;
 
 // チームが結んだ GitHub App の導入の行。導入の状態・アカウントの名前・導入の対象のリポジトリは、使う時に GitHub から読んだ値
-// （docs/design/data.md の「GitHub App の導入」）。repositories は、そのチームが登録の候補にできるリポジトリ
+// （docs/nd-factory/detail/users-and-teams.md の「プロジェクトとリポジトリ」）。repositories は、そのチームが登録の候補にできるリポジトリ
 const installationRow = z.strictObject({
   installation_id: z.int().min(1),
   team_id: idOf("team"),
@@ -235,7 +235,7 @@ export const PROJECT_OPERATIONS = [
     ],
     examples: { normal: CREATED_PROJECTS.map((p) => one({ project_id: p.project_id, team_id: p.team_id })), edge: [] },
   }),
-  // ask_human_only を変える要素だけ人だけ（docs/design/api.md の操作一覧）。委任が自分の答えられる問いの範囲を広げないため。
+  // ask_human_only を変える要素だけ人だけ（docs/nd-factory/detail/api.md の「人に限る操作」）。委任が自分の答えられる問いの範囲を広げないため。
   // 画面（R8）は名前だけを変えるので、ask_human_only の項目は受け持つ子（#5）が足す
   write("projects.update", ["F4"], "manage", { ...OWNER_ONLY, humanOnly: "per_item" }, {
     fields: UPDATE_FIELDS,

@@ -100,14 +100,14 @@ const PART_LABEL: Record<Part, string> = { item: "要素", result: "結果" };
 const FEATURES = Array.from({ length: 20 }, (_, i) => `F${i + 1}`);
 
 /**
- * 照らすこと 8 の操作でない受け口の経路（docs/design/api.md）。操作の表と経路の登録に無いので、照らすこと 7 の外に置き、
+ * 照らすこと 8 の操作でない受け口の経路（docs/nd-factory/detail/contracts.md の「操作の表」）。操作の表と経路の登録に無いので、照らすこと 7 の外に置き、
  * 照らすこと 8 で合成の経路の期待に足す（反映した後は、ここの経路がすべて合成にあることも確かめる）
  */
 const NON_OPERATION_ROUTES: readonly NonOperationRoute[] = [
-  { receiver: "mcp", route: "POST /mcp", why: "MCP の受け口（docs/design/api.md の MCP の「HTTP の経路」）" },
+  { receiver: "mcp", route: "POST /mcp", why: "MCP の受け口（docs/nd-factory/detail/api.md の「MCP」）" },
   { receiver: "mcp", route: "GET /mcp", why: "readMcpCall が 405 を返す（経路が無いと API Gateway が 404 を返し、Lambda に届かない）" },
   { receiver: "mcp", route: "DELETE /mcp", why: "readMcpCall が 405 を返す（経路が無いと API Gateway が 404 を返し、Lambda に届かない）" },
-  { receiver: "github", route: "POST /v1/github/webhooks", why: "GitHub の Webhook の受け口（docs/design/api.md の操作の表の外の経路）" },
+  { receiver: "github", route: "POST /v1/github/webhooks", why: "GitHub の Webhook の受け口（docs/nd-factory/detail/api.md の「ほかに足すもの」）" },
 ];
 
 /**
@@ -727,7 +727,7 @@ async function loadContracts(): Promise<ContractsInput> {
     throw new Error(`${OPERATION} に resultSchemaOf・isPending・MAX_ITEMS が無い`);
   }
   // zod-schema-faker のメールの形は内部の randexp で作り、長さの上限を重ねると値を上限で切ってメールの形を外す。
-  // #2 の見本の生成と同じく、作り物の値へ置き換えた写しから要素の見本を作る（docs/specifications/contracts-and-core.md の見本の行）
+  // #2 の見本の生成と同じく、作り物の値へ置き換えた写しから要素の見本を作る（docs/nd-factory/detail/contracts.md）
   const { withFakeValues } = (await import(pathToFileURL(join(ROOT, ARTIFACTS)).href)) as { withFakeValues?: unknown };
   if (typeof withFakeValues !== "function") throw new Error(`${ARTIFACTS} に withFakeValues が無い`);
   const fakeable = withFakeValues as (schema: z.ZodType) => z.ZodType;

@@ -358,7 +358,7 @@ async function revokeCatalogReads(sql: SqlExecutor, inProject: { database: strin
   }
 }
 
-// docs/design/data.md の用意の手順の 1〜6。何度打っても、最後に渡したパスワードで同じ結果になる。
+// docs/nd-factory/detail/database.md の「用意で行うこと」の 1〜6。何度打っても、最後に渡したパスワードで同じ結果になる。
 // パスワードの平文は SQL の文にも引数にも載せず、SCRAM-SHA-256 の検証子も文の本文に載せない（失敗した文は DB の側のログに
 // 書かれうるため。role-password.ts）。
 // 取り消した権限は読み直して照らし、残っていれば役割に接続を与える前に投げる。

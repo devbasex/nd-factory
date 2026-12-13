@@ -11,7 +11,7 @@ nd-factory が何をし、どう作られているかを読むための一式で
 
 ## 機能の一覧
 
-機能ごとの詳細設計書が、先頭の `covers:` で受け持つファイルのパス（リポジトリの根からの glob）を持つ。1 行に 1 つのパスを書き、`{a,b}` のような波括弧でまとめない。波括弧を展開しない照合では、受け持ちが無いことになるためである。テスト（`test/`・`e2e/` の下）・`README.md`・`docs/`・`issues/`・`package-lock.json` を除く Git の管理下のすべてのファイルが、ちょうど 1 本の詳細設計書に当たる。`tools/test/nd-factory-docs.test.ts` がこれを検査するので、ファイルを足したら、受け持つ詳細設計書の `covers:` に当たるかを見る。
+機能ごとの詳細設計書が、先頭の `covers:` で受け持つファイルのパス（リポジトリの根からの glob）を持つ。1 行に 1 つのパスを書き、`{a,b}` のような波括弧でまとめない。変更から書き直す文書を選ぶ NDF は Git の glob で照らし、波括弧を展開しないので、受け持ちが無いことになる。テスト（`test/`・`e2e/` の下）・`README.md`・`docs/`・`issues/`・`package-lock.json` を除く Git の管理下のすべてのファイルが、ちょうど 1 本の詳細設計書に当たる。`tools/test/nd-factory-docs.test.ts` がこれを検査するので、ファイルを足したら、受け持つ詳細設計書の `covers:` に当たるかを見る。
 
 | # | 機能 | 詳細設計書 |
 | --- | --- | --- |
@@ -42,6 +42,6 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 知りたいこと | 文書 |
 | --- | --- |
 | 設置・反映・検査の手順 | [docs/operations/](../operations/setup.md) |
-| まだ作っていない部分の主題ごとの設計 | [docs/design/](../design/detail.md) |
-| 実装した仕組みの細かい仕様 | [docs/specifications/](../specifications/contracts-and-core.md) |
+| まだ作っていない部分の主題ごとの設計 | [docs/design/](../design/execution.md)（一覧は [設計書の主題ごとの設計](design.md#主題ごとの設計)） |
+| 実装した仕組みの細かい仕様 | [docs/specifications/](../specifications/app-stack-infrastructure.md) |
 | 用語の意味 | [用語集](../glossary.md) |

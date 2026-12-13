@@ -9,8 +9,8 @@ import { APPROVAL_A, byProject, list, ORG_ACTIVE, PROJECT_A, PROJECT_B, QUESTION
 
 // F24・F25: オーガナイザーと会話、オーガナイザーのランナー・手元のマシン向けの HTTP のルート（受け持つ子 #10。
 // docs/design-process/issue-24/plan.md の L2）。専用の委任だけが呼べる issue_requests.create の制限（I24）の印は、
-// #10 が操作を中身ごと作るときに足す（docs/specifications/contracts-and-core.md の「対象範囲」）。
-// 画面 R2・R15 が読み書きする操作の最初の形は #28 が書く（docs/design/api.md の分担の表）
+// #10 が操作を中身ごと作るときに足す（docs/nd-factory/detail/contracts.md の「これから作るもの」）。
+// 画面 R2・R15 が読み書きする操作の最初の形は #28 が書く
 const { read, write, human, self } = ownedBy("#10");
 
 // ---- 形 ----
@@ -27,7 +27,7 @@ const stopReason = z.enum([
   "machine_offline",
 ]);
 
-// オーガナイザーの行。data.md のオーガナイザーの列に、一覧の行の中身（画面の「オーガナイザー（一覧と会話）」）の
+// オーガナイザーの行。docs/design/organizer.md のオーガナイザーの列に、一覧の行の中身（画面の「オーガナイザー（一覧と会話）」）の
 // 最後の項目の要約と時刻・承認待ちの数・終わった時刻を足す
 const organizerRow = z.strictObject({
   organizer_id: idOf("org"),
@@ -37,7 +37,7 @@ const organizerRow = z.strictObject({
   stop_reason: stopReason.nullable(),
   // 立てた人の利用者の ID。送る・取り下げる・終える・再開するを出すかを画面が照らす
   created_by: idOf("usr"),
-  // 実行の場所。立てた時（再開した時）のチームの既定を写した記録で、チームの設定を変えても書き換えない（data.md の「実行の設定」）。
+  // 実行の場所。立てた時（再開した時）のチームの既定を写した記録で、チームの設定を変えても書き換えない（docs/nd-factory/detail/users-and-teams.md の「チームの設定」）。
   // 会話の見出しが出す（画面の「オーガナイザー（一覧と会話）」）
   place,
   // 処理中の項目。値があれば「応答中」、active で空なら「入力待ち」
@@ -99,10 +99,10 @@ type MessageRow = z.infer<typeof messageRow>;
 const MESSAGE_FIELDS = z.strictObject({ kind: humanKind, body: z.string().min(1).max(BODY_MAX) });
 // 立てる入力欄。プロジェクトと題
 const CREATE_FIELDS = z.strictObject({ project_id: idOf("prj"), title: z.string().min(1).max(200) });
-// 取り下げの入力欄。理由は任意（docs/design/api.md の「承認する以外の答えの理由」）
+// 取り下げの入力欄。理由は任意（docs/nd-factory/detail/api.md の「承認する以外の答えの理由」）
 const WITHDRAW_FIELDS = z.strictObject({ reason: z.string().min(1).max(2000).optional() });
 
-// 終えるの入力欄。理由は任意（docs/design/api.md の「承認する以外の答えの理由」）
+// 終えるの入力欄。理由は任意（docs/nd-factory/detail/api.md の「承認する以外の答えの理由」）
 const CLOSE_FIELDS = WITHDRAW_FIELDS;
 // 終える・再開するのアイテム。読んだ時のバージョンを条件に書く（docs/design/organizer.md の「単位と状態」）
 const STATE_ITEM = { organizer_id: idOf("org"), version, idempotency_key: uuidValue };

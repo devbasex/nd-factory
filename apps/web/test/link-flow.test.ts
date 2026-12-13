@@ -12,7 +12,7 @@ import {
 } from "../src/app/link-flow.ts";
 import type { ApiReply, SessionOwner } from "../src/offline/api-transport.ts";
 
-// ログインをつなぐ流れ（#4 の受け入れ条件 9。手順は docs/design/detail.md の verifyLoginToLink）
+// ログインをつなぐ流れ（#4 の受け入れ条件 9。手順は docs/nd-factory/detail/signin.md の「ログインをつなぐ」）
 
 const NOW = Date.parse("2026-01-03T00:00:00.000Z");
 const SESSION: SessionOwner = { userId: "sub-1", fingerprint: "fp-a" };

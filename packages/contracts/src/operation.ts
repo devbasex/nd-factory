@@ -2,7 +2,7 @@ import { z } from "zod";
 import { ITEM_REASONS, REASON_CODE, type ReasonDef } from "./reasons.ts";
 import { MAX_ITEMS } from "./values.ts";
 
-// 操作の定義の型と組み立て。操作の表（operations/*.ts）の行はどれも defineOperation で作る（docs/design/api.md の「形の正本」）
+// 操作の定義の型と組み立て。操作の表（operations/*.ts）の行はどれも defineOperation で作る（docs/nd-factory/detail/contracts.md の「操作の形」）
 
 // 要求の本文の要素の数の上限。値の正本は values.ts（itemsArray の既定）で、操作の規約の値としてここからも出す
 export { MAX_ITEMS };
@@ -132,7 +132,7 @@ export type OperationDef<N extends string = string, I extends Shape = Shape, R e
   readonly secretInput: boolean;
   // 要求の処理の中で、このサービスの表の外にあるサービス（Cognito など）を呼び、取り消せない変化を起こす操作か（logins.delete・notification_targets.test）。
   // 真の操作だけがハンドラーから要求元の照らし（HandlerContext.checkRequester）を呼べる。真の操作の確定しなかった借りは、
-  // 借りの期限の後でも中身の違う送り直しで取り直さない（docs/design/api.md の「冪等キー」）。読む操作は持たない
+  // 借りの期限の後でも中身の違う送り直しで取り直さない（docs/nd-factory/detail/core.md の「冪等キー」）。読む操作は持たない
   readonly syncOutbound: boolean;
   readonly reasons: readonly ReasonDef[];
   readonly auditKeys: readonly string[];
@@ -174,7 +174,7 @@ function checkReasons({ name, reasons }: Pick<OperationDef, "name" | "reasons">)
   }
 }
 
-// 成功の要素の item はオブジェクト（docs/design/api.md の「本文は配列」の `item: {…}`）。
+// 成功の要素の item はオブジェクト（docs/nd-factory/detail/contracts.md の「本文は配列」）。
 // 1 つのオブジェクトか、どの選択肢もオブジェクトの和（z.union・z.discriminatedUnion）を通す
 export type ItemObjectShape = z.ZodObject | z.ZodUnion<readonly z.ZodObject[]>;
 
@@ -188,7 +188,7 @@ function isObjectShape(schema: unknown): boolean {
 const FAILURE_KEYS = ["status", "reason", "fields"] as const;
 
 // 成功の結果が ok: true の strict な封筒かを照らす。型の制約を as で外した定義も、ここで落とす。
-// 封筒のキーは docs/design/api.md の「本文は配列」に合わせる。list の操作は ok・items・next_cursor、ほかは ok・item。
+// 封筒のキーは docs/nd-factory/detail/contracts.md の「本文は配列」に合わせる。list の操作は ok・items・next_cursor、ほかは ok・item。
 // 受け口 user は封筒をこのキーだけにする。受け口 user でない経路は応答に足す値を文書が持つ（runner の answers.list の delivered_seqs など）ため、
 // 決まったキーを必ず持ち、失敗の要素のキーを持たないことだけを照らす
 function checkResult({ name, verb, endpoint, result }: Pick<OperationDef, "name" | "verb" | "endpoint" | "result">): void {
@@ -792,7 +792,7 @@ export function itemFailure<const RS extends readonly [ReasonDef, ...ReasonDef[]
 // その操作で起きうる要素の理由。ITEM_REASONS のうち空にならない always の 3 つを必ず含む。
 // 意図した妥協: 型引数 _Op は使わず、要素を ReasonDef に広げる。このため ResultOf の失敗の側の reason は string になり、
 // 呼び手は reason のリテラルで絞り込めない。理由ごとの status と reason の組は、itemFailure が実行の時に作る zod の和が縛る。
-// 型引数は、操作ごとの理由をリテラルで残す形へ後で絞っても呼び手の書き方が変わらないように置いている（docs/specifications/contracts-and-core.md の「操作の表」の ReasonsOf）
+// 型引数は、操作ごとの理由をリテラルで残す形へ後で絞っても呼び手の書き方が変わらないように置いている（docs/nd-factory/detail/contracts.md の「操作の形」の ReasonsOf）
 export type ReasonsOf<_Op extends OperationDef = OperationDef> = readonly [ReasonDef, ...ReasonDef[]];
 
 export function itemReasonsOf<Op extends OperationDef>(op: Op): ReasonsOf<Op> {

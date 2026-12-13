@@ -254,7 +254,7 @@ export async function boot(deps: BootDeps): Promise<BootState> {
   // （連携の state はサーバーが作り、通常のサインインの状態のキャッシュに無い）
   if (target === "return:link") {
     // 認可コードを先にキャッシュへ保存し、URL を置き換えた後や読み込みの途中の再読み込みでも交換を送れるようにする
-    // （detail.md の verifyLoginToLink の (3) の保存→履歴の置き換え→交換の順）
+    // （保存→履歴の置き換え→交換の順）
     keepLinkReturn(deps.sessionStorage, url.search);
     const state = await fromCache();
     // token を取り直せない間は、読み直して続けられるように URL を保つ

@@ -169,7 +169,7 @@ DB の用意の関数は、プロジェクトの役割のパスワードを SCRA
 
 ### 進行表の DB のパスワードの変更の禁止
 
-スタックはクラスタのパラメータの群で `rds.restrict_password_commands` を `1` に置き、プロジェクトの役割が自分のパスワードを変えられないようにする（[データの用意の手順](../design/data.md#用意の手順)）。このパラメータは静的で、群に置いただけでは動いているクラスタに効かず、書き込みのインスタンスを再起動して初めて効く（[Aurora のパスワードの管理](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Appendix.PostgreSQL.CommonDBATasks.RestrictPasswordMgmt.html)）。DB の用意の関数は差し替えの SQL を打つ前に実効値を読み、`off` なら何も書かずに止まる（差し替えが通らず、保留が残る）。
+スタックはクラスタのパラメータの群で `rds.restrict_password_commands` を `1` に置き、プロジェクトの役割が自分のパスワードを変えられないようにする（[データの用意の手順](../nd-factory/detail/database.md#用意で行うこと)）。このパラメータは静的で、群に置いただけでは動いているクラスタに効かず、書き込みのインスタンスを再起動して初めて効く（[Aurora のパスワードの管理](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Appendix.PostgreSQL.CommonDBATasks.RestrictPasswordMgmt.html)）。DB の用意の関数は差し替えの SQL を打つ前に実効値を読み、`off` なら何も書かずに止まる（差し替えが通らず、保留が残る）。
 
 - 初めての反映で作るクラスタは、作るときからこの群で起動するため、再起動は要らない
 - 既にあるクラスタ（この値を持たない版のスタックで作ったもの・群をスタックの外で書き換えたもの）は、この値を持つ版を反映した後（設置のコマンドの `deploy` か反映のパイプライン）に、次の順で書き込みのインスタンスを再起動して実効値を確かめる。スタックは再起動しない。各コマンドの末尾には、反映した先の `--profile <profile> --region <region>` を付ける（例では「…」と略す）

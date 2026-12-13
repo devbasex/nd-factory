@@ -46,7 +46,7 @@ function quietly(write: () => void): void {
   try {
     write();
   } catch {
-    // 捨てる（detail.md の異常系の「書けない」の行）
+    // 捨てる（書けないときに止めない）
   }
 }
 

@@ -13,7 +13,7 @@ import { CANDIDATES, LANES, PROGRESS_EVENTS, PROGRESS_NEXT } from "./sprint-samp
 // F7〜F10: 待ちの数・課題の候補・スプリント・レーン・進捗の事象（受け持つ子 #6）
 const { read, write } = ownedBy("#6");
 
-// 枠のバッジの数。認可で絞った後の集まりから数えた値で、プロジェクトごとの内訳を持たない（docs/design/api.md の「件数」）
+// 枠のバッジの数。認可で絞った後の集まりから数えた値で、プロジェクトごとの内訳を持たない（docs/nd-factory/detail/api.md の「7 つの出口での絞り方」）
 const count = z.number().int().min(0);
 const waitingCounts = okItem(
   z.strictObject({
@@ -24,7 +24,7 @@ const waitingCounts = okItem(
   }),
 );
 
-// スプリントの一覧の行。data.md のスプリントの列に、一覧の 1 行の項目（画面の「承認待ちの一覧」の動いているスプリント）の
+// スプリントの一覧の行。rows/sprints.ts のスプリントの列に、一覧の 1 行の項目（画面の「承認待ちの一覧」の動いているスプリント）の
 // レーンの進み具合・今の工程・最終更新の時刻を足す
 const sprintListRow = z.strictObject({
   sprint_id: idOf("spr"),
@@ -184,7 +184,7 @@ const CREATED_SPRINTS = Array.from({ length: AFTER_ROWS }, (_, k) =>
   }),
 );
 
-// 取り消しの入力欄。理由は任意（docs/design/api.md の「承認する以外の答えの理由」）
+// 取り消しの入力欄。理由は任意（docs/nd-factory/detail/api.md の「承認する以外の答えの理由」）
 const CANCEL_FIELDS = REASON_FIELDS;
 
 export const SPRINT_OPERATIONS = [
@@ -218,7 +218,7 @@ export const SPRINT_OPERATIONS = [
       { read: "sprints.list", target: "result.item.sprint_id" },
       { read: "sprints.get", target: "result.item.sprint_id" },
     ],
-    // 使える量の判定の理由は権限の喪失を示さない（docs/design/api.md の「アイテムのエラー」）。
+    // 使える量の判定の理由は権限の喪失を示さない（docs/nd-factory/detail/contracts.md の「エラーの形」）。
     // 割り当ての移しと資格情報の差し替えの間は 409（I20）
     reasons: [
       { code: "monthly_cap_reached", status: 403, when: "always", keepsAccess: true },

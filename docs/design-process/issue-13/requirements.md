@@ -8,7 +8,7 @@
 
 ## 今の姿
 
-アプリのスタック（`infra/lib/app-stack.ts`）は、利用者プール・画面の配信・API の関数 1 本・利用者の表だけを持つ。ネットワーク・進行表の DB・ECS・予算と運用の知らせは無い。設定のファイル（[docs/operations/settings.md](https://github.com/devbasex/nd-factory/blob/main/docs/operations/settings.md)）は接頭辞・環境・ログインの IdP・反映のパイプラインのキーだけを持つ。全体の設計は、足す資源の形を [プラットフォームの文書のインフラ](https://github.com/devbasex/nd-factory/blob/main/docs/design/platform.md#インフラ) と [費用](https://github.com/devbasex/nd-factory/blob/main/docs/design/platform.md#費用) に、進行表の DB の用意を [データの文書の進行表の DB](https://github.com/devbasex/nd-factory/blob/main/docs/design/data.md#進行表の-db) に決めている。
+アプリのスタック（`infra/lib/app-stack.ts`）は、利用者プール・画面の配信・API の関数 1 本・利用者の表だけを持つ。ネットワーク・進行表の DB・ECS・予算と運用の知らせは無い。設定のファイル（[docs/operations/settings.md](https://github.com/devbasex/nd-factory/blob/main/docs/operations/settings.md)）は接頭辞・環境・ログインの IdP・反映のパイプラインのキーだけを持つ。全体の設計は、足す資源の形を [プラットフォームの文書のインフラ](https://github.com/devbasex/nd-factory/blob/main/docs/design/platform.md#インフラ) と [費用](https://github.com/devbasex/nd-factory/blob/main/docs/design/platform.md#費用) に、進行表の DB の用意を [データの文書の進行表の DB](https://github.com/devbasex/nd-factory/blob/main/docs/nd-factory/detail/database.md#用意の流れ) に決めている。
 
 ## 何を足すか・変えるか
 
@@ -153,7 +153,7 @@
 
 - [全体の設計: 不変条件](https://github.com/devbasex/nd-factory/blob/main/docs/design/overview.md#不変条件)・[テスト設計](https://github.com/devbasex/nd-factory/blob/main/docs/design/overview.md#テスト設計)
 - [プラットフォーム: アーキテクチャ](https://github.com/devbasex/nd-factory/blob/main/docs/design/platform.md#アーキテクチャ)・[インフラ](https://github.com/devbasex/nd-factory/blob/main/docs/design/platform.md#インフラ)・[費用](https://github.com/devbasex/nd-factory/blob/main/docs/design/platform.md#費用)・[反映と設置](https://github.com/devbasex/nd-factory/blob/main/docs/design/platform.md#反映と設置)・[検査](https://github.com/devbasex/nd-factory/blob/main/docs/design/platform.md#検査)・[環境の値の受け方](https://github.com/devbasex/nd-factory/blob/main/docs/design/platform.md#環境の値の受け方)・[非機能の実現方式](https://github.com/devbasex/nd-factory/blob/main/docs/design/platform.md#非機能の実現方式)
-- [データ: 進行表の DB](https://github.com/devbasex/nd-factory/blob/main/docs/design/data.md#進行表の-db)・[API: ランナー・手元のマシンの HTTP の経路](https://github.com/devbasex/nd-factory/blob/main/docs/design/api.md#ランナー手元のマシンの-http-の経路)
+- [データ: 進行表の DB](https://github.com/devbasex/nd-factory/blob/main/docs/nd-factory/detail/database.md#用意の流れ)・[API: ランナー・手元のマシンの HTTP の経路](https://github.com/devbasex/nd-factory/blob/main/docs/nd-factory/detail/api.md#ランナーの経路)
 - [開発の計画: 子の一覧（K5）](https://github.com/devbasex/nd-factory/blob/main/docs/design-process/issue-24/plan.md#子の一覧)・[確かめる子](https://github.com/devbasex/nd-factory/blob/main/docs/design-process/issue-24/plan.md#確かめる子)
 
 ## 起票者の推定

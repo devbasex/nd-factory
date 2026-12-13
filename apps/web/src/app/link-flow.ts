@@ -7,7 +7,7 @@ import { type SessionOwner, sameSession } from "../offline/api-transport.ts";
 import type { LinkFlow, LinkLogin } from "../screens/me.tsx";
 import type { OpNamed, RouteClient, RouteReply } from "./operations.ts";
 
-// ログインをつなぐ 3 つの画面の動き（流れの開始・戻りの受け取り・確定。docs/design/detail.md の verifyLoginToLink）。
+// ログインをつなぐ 3 つの画面の動き（流れの開始・戻りの受け取り・確定。docs/nd-factory/detail/signin.md の「ログインをつなぐ」）。
 // 流れの ID・2 つの冪等キー・認可コード・段は、このタブの sessionStorage にだけ置き、流れの終わりの結果を受けるまで消さない。
 // 認可コードは、code_verifier をサーバーだけが持つので、画面に残っても交換に使えない
 
