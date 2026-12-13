@@ -43,7 +43,7 @@ const GITHUB_APP_ROWS = ["github_flow", "github_installation"];
 // ログインの連携の解除（#106）で足した行（解除の予約）。19 の行に数えない
 const UNLINK_ROWS = ["login_delete"];
 // 手元のマシンと手元の会話（#399）の行。テーブル local に置く（マシンの行は teams から移した。machine は 19 の行に数える）
-const LOCAL_ROWS = ["machine_count", "connection", "read_mark", "user_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input"];
+const LOCAL_ROWS = ["machine_count", "retired_key", "connection", "read_mark", "user_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input"];
 // 作った後に書き換えるため、行の書き手の設計の決定 2 で version を持たせた行の種類
 const REWRITTEN_ROWS = ["login", "login_subject", "login_link", "idempotency", "answer"];
 

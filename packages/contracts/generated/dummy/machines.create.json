@@ -84,6 +84,11 @@
       "ok": false,
       "status": 409,
       "reason": "machine_limit_reached"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "machine_key_retired"
     }
   ],
   "byRole": null,

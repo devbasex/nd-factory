@@ -163,6 +163,8 @@ describe("実行の場所（R11）", () => {
     // 「手元のマシン」は実行の場所の設定の値としては残るので、節の見出しで確かめる
     expect([...host.querySelectorAll("h2")].map((h) => h.textContent)).not.toContain("手元のマシン");
     expect(calls.some((c) => c.name.startsWith("machine"))).toBe(false);
+    // 登録と、止めたマシンの登録の解除は、R14 へのリンクでたどる
+    expect([...host.querySelectorAll("a")].find((a) => a.textContent === "自分の設定を開く")?.getAttribute("href")).toBe("/me");
   });
 
   it("キーを足すと、書いた値を送り、送った後の画面と入力欄にキーの値を残さない", async () => {
@@ -202,6 +204,7 @@ describe("使える量と費用（R12）", () => {
     const { host } = screen(UsageScreen as Screen, handlerOf());
     await ready(host);
     expect(section(host, "usage").textContent).toContain("$123.45");
+    expect(host.querySelector('[data-part="plan"]')?.textContent).toBe("上限なし");
     expect(host.querySelector('[data-part="cap"]')?.textContent).toContain("$500.00");
     await until(() => expect(section(host, "records").querySelectorAll("[data-sprint]")).toHaveLength(1));
     // 1 つのスプリントの記録の額を足して出す（180 + 125 セント）

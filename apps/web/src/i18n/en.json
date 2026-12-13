@@ -157,7 +157,6 @@
   },
   "errors": {
     "reason": {
-      "unknown": "Something went wrong",
       "config_unavailable": "The app configuration is unavailable",
       "login_failed": "Sign-in failed",
       "unauthorized": "Could not verify your sign-in",
@@ -225,7 +224,9 @@
       "github_code_rejected": "The confirmation on GitHub has expired. Start again",
       "github_installation_not_visible": "Your GitHub account cannot see any installation. Install the GitHub App and start again",
       "github_repositories_too_many": "The GitHub App covers more than 1000 repositories. Narrow the selection on GitHub and start again",
-      "github_repository_not_readable": "You cannot read some of the chosen repositories. Start again"
+      "github_repository_not_readable": "You cannot read some of the chosen repositories. Start again",
+      "machine_key_retired": "This key was revoked and cannot be registered. Run `node nd-runtime.mjs init --new-key` on the machine to make a new key, then enter the new fingerprint",
+      "unknown": "Something went wrong"
     }
   },
   "held": {
@@ -711,7 +712,12 @@
           "unselected": "Select",
           "no_longer_used": "No longer used",
           "compromised": "Stolen, lost, or suspicious"
-        }
+        },
+        "laneRepos": "Repositories allowed to be developed from the screen",
+        "laneConcurrency": "Issues at a time: {{count}}",
+        "laneConcurrencyUnset": "Issues at a time: as set in NDF",
+        "maxLanes": "Lanes at a time: {{count}}",
+        "lanesNotYet": "Starting development from the screen is not available yet"
       },
       "register": {
         "title": "Register a local machine",
@@ -946,7 +952,8 @@
         "change": "Change",
         "addKey": "Add a key",
         "add": "Add",
-        "remove": "Remove"
+        "remove": "Remove",
+        "machines": "Open your settings"
       },
       "items": {
         "addedAt": "Added",
@@ -969,7 +976,8 @@
         "keyAdded": "Added the key",
         "keyRemoved": "Removed the key",
         "failed": "Could not save"
-      }
+      },
+      "machinesNote": "Local machines are registered to you, not to the team. Register them, or remove a suspended machine, in your settings"
     },
     "usage": {
       "sections": {
@@ -978,6 +986,7 @@
         "records": "Cost records"
       },
       "items": {
+        "plan": "Plan",
         "month": "Month (UTC)",
         "used": "Spent this month",
         "cap": "Current cap",
@@ -1548,7 +1557,11 @@
       "outdated": "Update nd runtime (version {{version}} or later is required). Conversations do not arrive until you update",
       "collectorNotRunning": "Conversations inside containers cannot be collected (the collector container is not running). Host conversations are arriving",
       "dockerUnavailable": "Conversations inside containers cannot be collected (Docker is unavailable). Host conversations are arriving",
-      "updateSteps": "How to update"
+      "updateSteps": "How to update",
+      "tmuxMissing": "This machine cannot take lanes (tmux was not found). Install tmux on it and run `install` again",
+      "ndfMissing": "This machine cannot take lanes (ndf was not found). Install NDF on it and run `install` again",
+      "ndfTooOld": "This machine cannot take lanes (its NDF does not know `ndf run --detach`). Update NDF to a version that has `--detach`",
+      "ndfFailed": "This machine cannot take lanes (ndf does not run). Run `ndf run --help` in a terminal on it to see why"
     },
     "machines": {
       "title": "Local machines",
@@ -1613,5 +1626,8 @@
     "title": "Open an external site",
     "body": "This opens the following URL in a new tab.",
     "open": "Open"
+  },
+  "plans": {
+    "unlimited": "Unlimited"
   }
 }

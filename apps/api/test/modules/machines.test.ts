@@ -167,6 +167,31 @@ describe("machines.create", () => {
     expect(s.table.rows("local")).toEqual([]);
   });
 
+  it("止めたキーのフィンガープリントは、だれの登録でも 409 machine_key_retired で、行も数も変えない", async () => {
+    const remove = (s: Setup, removal_kind: string) => dispatch(call("machines.delete", [{ machine_id: id("mch", 1), removal_kind, idempotency_key: idem(9) }], human(OWNER)), s.deps);
+    const suspended = { state: "suspended", suspend_reason: "token_reused", suspended_at: "2026-12-11T00:00:00.000Z" } as const;
+    // 盗まれた疑いでの解除と、止めたマシン（この控えができる前に止めたものを含む）の解除
+    for (const [over, kind] of [[{}, "compromised"], [suspended, "no_longer_used"]] as const) {
+      const s = setup();
+      seedCount(s.table, OWNER, 1);
+      seedMachine(s.table, machineRowOf(OWNER, 1, over));
+      expect(itemsOf(await remove(s, kind))[0]).toMatchObject({ ok: true });
+      for (const [n, owner] of [OWNER, OTHER].entries()) {
+        expect(itemsOf(await create(s, idem(n + 1), human(owner)))[0]).toEqual({ ok: false, status: 409, reason: "machine_key_retired" });
+      }
+      expect(countOf(s.table, OWNER)).toBe(0);
+      expect(countOf(s.table, OTHER)).toBeUndefined();
+    }
+    // 使わなくなっただけの解除と、登録待ちのままの解除では、キーを止めない
+    for (const [over, kind] of [[{}, "no_longer_used"], [{ state: "pending" }, "compromised"]] as const) {
+      const s = setup();
+      seedCount(s.table, OWNER, 1);
+      seedMachine(s.table, machineRowOf(OWNER, 1, over));
+      await remove(s, kind);
+      expect(itemsOf(await create(s))[0]).toMatchObject({ ok: true });
+    }
+  });
+
   describe("マシンの数の上限（10 台）", () => {
     it("9 台のときは登録でき、数の行が 10 になる", async () => {
       const s = setup();

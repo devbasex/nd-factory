@@ -14,6 +14,8 @@ import { buildRegister, buildRetire, readMachine, readMachineCount, readOwnerMac
 
 const NOT_FOUND = { ok: false, status: 404, reason: "not_found" } as const;
 const LIMIT_REACHED = { ok: false, status: 409, reason: "machine_limit_reached" } as const;
+// 止めたキーのフィンガープリント。だれのどのマシンのキーか、いつ・なぜ止めたかは返さない（自分のマシンのキーでも同じ）
+const KEY_RETIRED = { ok: false, status: 409, reason: "machine_key_retired" } as const;
 
 // 一覧の頁の長さ（要素の limit を省いたとき）
 const LIST_LIMIT_DEFAULT = 50;
@@ -57,7 +59,7 @@ export function machinesCreateHandler(deps: MachineDeps): Handler {
       result: { ok: true, item: { machine_id: machineId, token: `ndfm_${owner}.${machineId}.${secret}`, register_command: registerCommand } },
       writes,
       // 数の行の条件（上限より小さいこと）が外れたら、並んだ登録が先に上限へ達した。数の行を作る書き込みが外れたら、数の行を読み直して組み直す
-      conflicts: [undefined, count === null ? undefined : { result: LIMIT_REACHED }],
+      conflicts: [undefined, count === null ? undefined : { result: LIMIT_REACHED }, { result: KEY_RETIRED }],
     };
   };
 }

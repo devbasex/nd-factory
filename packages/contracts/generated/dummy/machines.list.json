@@ -28,7 +28,21 @@
               "last_seen_at": "2026-01-02T23:58:00.000Z",
               "removed_at": null
             }
-          ]
+          ],
+          "lanes": {
+            "repos": [
+              {
+                "repo": "acme/web",
+                "concurrency": 2
+              },
+              {
+                "repo": "acme/api",
+                "concurrency": null
+              }
+            ],
+            "max_lanes": 2,
+            "problems": []
+          }
         },
         {
           "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e202",
@@ -46,7 +60,20 @@
           "quota_state": "none",
           "stored_bytes_30d": 1048576,
           "max_stored_bytes": 1073741824,
-          "places": []
+          "places": [],
+          "lanes": {
+            "repos": [
+              {
+                "repo": "acme/web",
+                "concurrency": 1
+              }
+            ],
+            "max_lanes": 2,
+            "problems": [
+              "tmux_missing",
+              "ndf_missing"
+            ]
+          }
         },
         {
           "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e203",
@@ -72,7 +99,12 @@
               "last_seen_at": "2026-01-02T23:58:00.000Z",
               "removed_at": null
             }
-          ]
+          ],
+          "lanes": {
+            "repos": [],
+            "max_lanes": 2,
+            "problems": []
+          }
         }
       ],
       "next_cursor": null
@@ -103,7 +135,8 @@
           "quota_state": "none",
           "stored_bytes_30d": 1048576,
           "max_stored_bytes": 1073741824,
-          "places": []
+          "places": [],
+          "lanes": null
         }
       ],
       "next_cursor": null
@@ -145,7 +178,8 @@
         "quota_state": "none",
         "stored_bytes_30d": 1048576,
         "max_stored_bytes": 1073741824,
-        "places": []
+        "places": [],
+        "lanes": null
       },
       {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e211",
@@ -163,7 +197,8 @@
         "quota_state": "none",
         "stored_bytes_30d": 1048576,
         "max_stored_bytes": 1073741824,
-        "places": []
+        "places": [],
+        "lanes": null
       },
       {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e212",
@@ -181,7 +216,8 @@
         "quota_state": "none",
         "stored_bytes_30d": 1048576,
         "max_stored_bytes": 1073741824,
-        "places": []
+        "places": [],
+        "lanes": null
       },
       {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e213",
@@ -199,7 +235,8 @@
         "quota_state": "none",
         "stored_bytes_30d": 1048576,
         "max_stored_bytes": 1073741824,
-        "places": []
+        "places": [],
+        "lanes": null
       },
       {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e214",
@@ -217,7 +254,8 @@
         "quota_state": "none",
         "stored_bytes_30d": 1048576,
         "max_stored_bytes": 1073741824,
-        "places": []
+        "places": [],
+        "lanes": null
       }
     ]
   },

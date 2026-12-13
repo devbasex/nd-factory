@@ -1738,6 +1738,10 @@
       {
         "code": "machine_limit_reached",
         "status": 409
+      },
+      {
+        "code": "machine_key_retired",
+        "status": 409
       }
     ],
 

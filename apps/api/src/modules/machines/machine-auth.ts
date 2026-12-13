@@ -1,16 +1,16 @@
 import { auditItem, type AuditEntry } from "@nd-factory/core/audit";
 import type { Clock } from "@nd-factory/core/clock";
 import { cond, writeAtomically, type TransactItem } from "@nd-factory/core/conditional-write";
-import type { Db, RowKey } from "@nd-factory/core/db";
+import type { Db } from "@nd-factory/core/db";
 import { verifyDpopRequest, type DpopNotice, type DpopPort, type DpopRejectReason, type DpopRequest, type DpopSubject } from "@nd-factory/core/dpop";
 import { newId, parseId, type Id } from "@nd-factory/core/ids";
 import type { LogContext, Logger } from "@nd-factory/core/log";
 import { machineToken } from "@nd-factory/contracts/tokens";
 import { operationByName } from "@nd-factory/contracts/operations";
-import type { MachineRow } from "@nd-factory/contracts/rows/local";
+import { machineKey, type MachineRow } from "@nd-factory/contracts/rows/local";
 import type { MachineDeps } from "./index.ts";
 import { timingSafeEqual } from "node:crypto";
-import { decodeJtis, fitsStoredJti, readMachine, sha256Hex, type MachineAccept } from "./rows.ts";
+import { buildKeyRetire, decodeJtis, fitsStoredJti, readMachine, sha256Hex, type MachineAccept } from "./rows.ts";
 
 // エンドポイント machine の照合（HTTP の要求と WebSocket の $connect の両方から呼ぶ）。
 // token の頭から持ち主とマシンの ID を読み、マシンの行を 1 回で引き、DPoP の判定表（verifyDpopRequest）に当てる。
@@ -74,24 +74,25 @@ function machineIdsOf(token: string): { readonly userId: Id<"usr">; readonly mac
   return userId === null || machineId === null ? null : { userId, machineId };
 }
 
-// 止めた状態にする条件付きの書き込み。読んだ版のままで、登録解除していないときだけ書く。条件に外れたら false
-async function suspendMachine(db: Db, key: RowKey, expectedVersion: number, nowMs: number, log?: Logger): Promise<boolean> {
+// 止めた状態にし、そのキーを止めたキーとして控える条件付きの書き込み。読んだ版のままで、登録解除していないときだけ書く。条件に外れたら false
+async function suspendMachine(db: Db, row: MachineRow, nowMs: number, log?: Logger): Promise<boolean> {
   const outcome = await writeAtomically(
     db,
     [
       {
         table: "local",
         op: "update",
-        key,
+        key: machineKey(row),
         update: [
           { kind: "set", path: "state", value: "suspended" },
           { kind: "set", path: "suspended_at", value: new Date(nowMs).toISOString() },
           { kind: "set", path: "suspend_reason", value: "token_reused" },
           { kind: "increment", path: "version", by: 1 },
         ],
-        condition: cond.and(cond.exists("pk"), cond.eq("version", expectedVersion), cond.ne("state", "deleted"), cond.ne("state", "suspended")),
+        condition: cond.and(cond.exists("pk"), cond.eq("version", row.version), cond.ne("state", "deleted"), cond.ne("state", "suspended")),
         onConflict: "fail",
       },
+      ...(row.state === "pending" ? [] : [buildKeyRetire(row.fingerprint)]),
     ],
     log,
   );
@@ -182,7 +183,7 @@ export async function authenticateMachine(input: MachineRequestInput, deps: Mach
     async suspend(_subject, reason) {
       const row = seen.row;
       if (row === null) return "conflict";
-      const done = await suspendMachine(deps.db, { pk: `USER#${row.user_id}`, sk: `MACHINE#${row.machine_id}` }, row.version, deps.clock.epochMs(), input.log);
+      const done = await suspendMachine(deps.db, row, deps.clock.epochMs(), input.log);
       if (!done) return "conflict";
       input.log.warn("マシンを止めた", { machine_id: row.machine_id, reason });
       return "done";
