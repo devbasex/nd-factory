@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import type { Page, Request, Route } from "@playwright/test";
 
 // 利用者プールの認可と token、API、画面の設定の値をブラウザーのネットワークの手前で差し替える。
@@ -44,6 +45,8 @@ function cors(origin: string): Record<string, string> {
     "access-control-allow-origin": origin,
     "access-control-allow-methods": "GET, POST, PUT, OPTIONS",
     "access-control-allow-headers": "authorization, content-type",
+    // 本番の API が公開するヘッダーと同じ（infra/lib/app-stack.ts）
+    "access-control-expose-headers": "date, retry-after",
   };
 }
 
@@ -58,18 +61,40 @@ function fakeJwt(claims: Record<string, unknown>): string {
 
 type Recorder = { authorize: URL[]; token: Request[]; api: Request[]; other: string[] };
 
-type StubOptions = {
+export type StubOptions = {
   loginReady: boolean;
   finishLogin: boolean;
   // API が順に返す状態コード。尽きた後は 200
   apiStatus?: number[];
   configStatus?: number;
   tokenStatus?: number;
+  // 起動の 2 つの操作のほかも、生成した見本（packages/contracts）で答える
+  samples?: boolean;
+  // 利用者プールの token と API が答えるまでの時間。差し替えた応答には回線の絞りが効かないので、ここで足す
+  delayMs?: number;
+  // 操作ごとの答え。返さなければ見本で答える
+  answer?: (op: string, request: Request) => { status: number; headers?: Record<string, string>; json?: unknown } | undefined;
 };
+
+type Sample = { normal: unknown[] };
+
+// 生成した見本の正常の答え。プロジェクトを指す一覧は、そのプロジェクトの行だけにする
+async function sampleOf(op: string, request: Request): Promise<unknown[] | null> {
+  const file = new URL(`../../../../packages/contracts/generated/dummy/${op}.json`, import.meta.url);
+  const text = await readFile(file, "utf8").catch(() => null);
+  if (text === null) return null;
+  const sample = JSON.parse(text) as Sample;
+  return (request.postDataJSON() as { project_id?: string }[]).map((item) => {
+    const answer = sample.normal[0] as { items?: { project_id?: string }[] };
+    if (item.project_id === undefined || answer.items === undefined) return answer;
+    return { ...answer, items: answer.items.filter((row) => row.project_id === undefined || row.project_id === item.project_id) };
+  });
+}
 
 export async function stubNetwork(page: Page, opts: StubOptions): Promise<Recorder> {
   const apiStatus = [...(opts.apiStatus ?? [])];
   const rec: Recorder = { authorize: [], token: [], api: [], other: [] };
+  const wait = () => new Promise((resolve) => setTimeout(resolve, opts.delayMs ?? 0));
 
   await page.route("**/config.json", (route) =>
     route.fulfill({ status: opts.configStatus ?? 200, json: config(opts.loginReady) }),
@@ -99,6 +124,7 @@ export async function stubNetwork(page: Page, opts: StubOptions): Promise<Record
 
     if (url.pathname === "/oauth2/token") {
       rec.token.push(req);
+      await wait();
       if (opts.tokenStatus !== undefined) {
         return route.fulfill({ status: opts.tokenStatus, headers: cors(origin), json: { error: "invalid_grant" } });
       }
@@ -129,10 +155,16 @@ export async function stubNetwork(page: Page, opts: StubOptions): Promise<Record
     const origin = req.headers()["origin"] ?? "*";
     if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors(origin) });
     rec.api.push(req);
+    await wait();
     const status = apiStatus.shift() ?? 200;
     if (status !== 200) return route.fulfill({ status, headers: cors(origin) });
     const path = new URL(req.url()).pathname;
+    const op = path.split("/").slice(-2).join(".");
+    const own = opts.answer?.(op, req);
+    if (own !== undefined) return route.fulfill({ ...own, headers: { ...cors(origin), ...own.headers } });
     const item = path === "/v1/sessions/create" ? { user_id: USER_ID } : path === "/v1/users/get" ? SELF : null;
+    const sample = item === null && opts.samples === true ? await sampleOf(op, req) : null;
+    if (sample !== null) return route.fulfill({ status: 200, headers: cors(origin), json: sample });
     if (item === null) return route.fulfill({ status: 404, headers: cors(origin) });
     return route.fulfill({ status: 200, headers: cors(origin), json: [{ ok: true, item }] });
   });

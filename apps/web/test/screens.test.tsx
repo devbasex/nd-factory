@@ -9,7 +9,7 @@ import { SAMPLE_SELF_ID } from "@nd-factory/contracts/operations";
 import { act } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { App, type AppDeps, frameStateOf, SCREENS, useFrameData } from "../src/app/App.tsx";
+import { App, type AppDeps, type FrameSource, frameStateOf, hereOf, SCREENS, useFrameData } from "../src/app/App.tsx";
 import type { FrameState } from "../src/app/operations.ts";
 import { frameClientOf, type RouteClient, type RouteParams, type ScreenIo } from "../src/app/operations.ts";
 import type { ScreenDevice } from "../src/app/device-view.ts";
@@ -31,7 +31,7 @@ import { CATALOG } from "../src/ui/catalog.ts";
 import { buttonNamed, click, NOW, render, unmountAll, typeInto } from "./support/render.tsx";
 
 // 起動が返す API の出所の作り物。送信の口は組み立ての作り物が持つので、ここは読まれない
-const API = { baseUrl: "https://api.example.com", session: async () => null, opened: { userId: "u", fingerprint: "f" } };
+const API = { baseUrl: "https://api.example.com", session: async () => null, opened: { userId: "u", fingerprint: "f" }, refresh: async () => false };
 
 const ROW = { id: "sub-1", created_at: "2026-01-02T23:30:00.000Z" };
 
@@ -319,8 +319,8 @@ describe("useFrameData", () => {
     expect(seen.frame?.counts).toEqual({ waiting: 2, stopped: 1 });
     expect(seen.frame?.places).toEqual([
       { to: `/t/${TEAM_A}`, name: "acme" },
+      { to: `/p/${PROJECT}`, name: "acme-web", nested: true },
       { to: `/t/${TEAM_B}`, name: "acme-lab" },
-      { to: `/p/${PROJECT}`, name: "acme-web" },
     ]);
     expect(seen.frame?.sprintsPath).toBe(`/p/${PROJECT}`);
   });
@@ -336,6 +336,35 @@ describe("useFrameData", () => {
     expect(seen.frame?.role({ team_id: TEAM_A })).toBe("owner");
     expect(seen.frame?.role(null)).toBe("unknown");
     expect(seen.frame?.sprintsPath).toBe(`/p/${PROJECT}`);
+  });
+
+  it("一覧はチームを名前順、その下にプロジェクトを名前順に並べ、チームの見えないプロジェクトを最後に置く", () => {
+    const team = (team_id: string, name: string) => ({ team_id, name, my_role: "owner" });
+    const project = (project_id: string, team_id: string, name: string) => ({ project_id, team_id, name });
+    const source = {
+      counts: null,
+      teams: [team("t-b", "beta"), team("t-a", "acme")],
+      projects: [project("p-x", "t-x", "alone"), project("p-2", "t-a", "web"), project("p-1", "t-a", "api"), project("p-3", "t-b", "lab")],
+    } as unknown as FrameSource;
+    expect(frameStateOf(source, "R2", {}).places?.map((p) => `${p.nested ? "- " : ""}${p.name}`)).toEqual(["acme", "- api", "- web", "beta", "- lab", "alone"]);
+  });
+
+  it("今いる場所の題と持ち主の行き先はルートの対象で決め、場所が 1 つだけなら、どの画面でもその場所にする", () => {
+    const row = { project_id: PROJECT, team_id: TEAM_A, name: "acme-web" };
+    const [own, other] = [{ team_id: TEAM_A, name: "acme", my_role: "owner" }, { team_id: TEAM_B, name: "acme-lab", my_role: "member" }];
+    const many = { counts: null, teams: [own, other], projects: [row] } as unknown as FrameSource;
+    expect(hereOf(many, "R3", { projectId: PROJECT })).toMatchObject({ title: "acme › acme-web", only: false, team: { name: "acme" } });
+    expect(hereOf(many, "R9", { teamId: TEAM_B })).toEqual({ title: "acme-lab", only: false, team: null });
+    expect(hereOf(many, "R12", { teamId: TEAM_A }).team?.links.map((l) => [l.to, l.current])).toEqual([
+      [`/t/${TEAM_A}`, false],
+      [`/t/${TEAM_A}/execution`, false],
+      [`/t/${TEAM_A}/usage`, true],
+      [`/t/${TEAM_A}/audit`, false],
+    ]);
+    expect(hereOf(many, "R16", {})).toEqual({ title: null, only: false, team: null });
+    const one = { counts: null, teams: [own], projects: [row] } as unknown as FrameSource;
+    expect(hereOf(one, "R16", {})).toMatchObject({ title: "acme › acme-web", only: true });
+    expect(frameStateOf(one, "R16", {}).sprintsPath).toBe(`/p/${PROJECT}`);
   });
 
   it("teams.list の全ページを読むまでは役割を unknown にする", async () => {

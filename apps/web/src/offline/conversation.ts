@@ -63,6 +63,12 @@ export function overlayWithdrawal(rows: readonly ConversationRow[], messageId: s
   return rows.map((r) => (r.message_id === messageId && (r["withdrawn_at"] ?? null) === null ? { ...r, withdrawn_at: at } : r));
 }
 
+/** 会話の行の並びで、その項目が取り下げ済みか */
+export function withdrawnRow(value: unknown, messageId: string): boolean {
+  const row = conversationRows(value)?.find((r) => r.message_id === messageId);
+  return (row?.["withdrawn_at"] ?? null) !== null;
+}
+
 // 送る列の件のうち、会話の写しへの先映しに使う項目
 type QueuedItem = {
   operation: string;

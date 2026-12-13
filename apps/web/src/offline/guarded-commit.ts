@@ -81,6 +81,25 @@ export async function prepareGuard(
   };
 }
 
+// 見られる対象の記録を復号できなければ、記録と写しを 1 度に消す。記録だけを消すと、失効したプロジェクトの写しを照合せずに描く。
+// 送る列と保留の件には触れない。消したら true（次のそろえ方の回が一覧を読み直して作り直す）
+export async function dropUnreadableAuthz(db: DeviceDb, owner: Owner): Promise<boolean> {
+  const guard = await prepareGuard(db, owner, { readAuthz: false });
+  if (guard === null) return false;
+  const row = await db.get("authz", "authz");
+  if (row === undefined) return false;
+  const readable = await unseal(guard.keys.key, row).then(
+    () => true,
+    () => false,
+  );
+  if (readable) return false;
+  const result = await commitGuarded(guard, async (tx) => {
+    await tx.objectStore("authz").delete("authz");
+    await tx.objectStore("snapshots").clear();
+  });
+  return result === "committed";
+}
+
 // write は IndexedDB の要求だけを待ってよい。false を返すと全部を取り消す
 export async function commitGuarded(
   guard: Guard,

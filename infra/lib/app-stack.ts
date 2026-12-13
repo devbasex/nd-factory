@@ -205,9 +205,8 @@ export class AppStack extends Stack {
         allowOrigins: [webOrigin],
         allowMethods: [CorsHttpMethod.POST],
         allowHeaders: ["authorization", "content-type"],
-        // 画面が API の時刻を読めるよう Date を公開する（docs/nd-factory/detail/app-stack.md の「資源ごとの形」）。
-        // Retry-After の公開は設計の変更を待つ（#196）
-        exposeHeaders: ["date"],
+        // 画面が API の時刻と、呼びすぎのときに待つ長さを読めるように公開する（docs/nd-factory/detail/app-stack.md の「資源ごとの形」）
+        exposeHeaders: ["date", "retry-after"],
         maxAge: Duration.hours(1),
       },
     });

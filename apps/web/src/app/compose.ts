@@ -16,14 +16,14 @@ import {
   sameSession,
 } from "../offline/api-transport.ts";
 import { type Connectivity, createConnectivity } from "../offline/connectivity.ts";
-import { DB_NAME } from "../offline/db.ts";
+import { DB_NAME, type DeviceDb } from "../offline/db.ts";
 import type { LoginStore } from "../offline/login-store.ts";
 import { flagPresent, SIGNOUT_FLAG_KEY, watchFlag } from "../offline/signout-flag.ts";
 import { registerServiceWorker } from "../sw/register.ts";
 import { CATALOG } from "../ui/catalog.ts";
 import type { AppDeps } from "./App.tsx";
 import type { ApiSource, BootDeps } from "./boot.ts";
-import { DEVICE_PARTS } from "./device.ts";
+import { DEVICE_PARTS, deviceBrowser } from "./device.ts";
 import { createLinkLogin, forgetLinkCache } from "./link-flow.ts";
 import { routeClientOf } from "./operations.ts";
 import type { SignoutPort } from "./signout.ts";
@@ -77,11 +77,11 @@ export async function composeApp({ window: win }: BrowserEnv): Promise<AppDeps &
 
 type RealDeps = Pick<
   AppDeps & BootDeps,
-  "serviceWorker" | "fetch" | "createAuth" | "loginStore" | "signoutFlag" | "connectivity" | "sender" | "linkLoginOf" | "signout" | "signedOut"
+  "serviceWorker" | "fetch" | "createAuth" | "loginStore" | "signoutFlag" | "connectivity" | "sender" | "offlineData" | "linkLoginOf" | "signout" | "signedOut"
 >;
 
-/** 送信の口の場面。ログインの切り替え（設計文書の「用語」の表）の前と、切り替えの後で端末のデータを使えるか @internal */
-export type SenderScene = "before-switch" | "device" | "no-device";
+/** 送信の口の場面。端末のデータを使えるか @internal */
+export type SenderScene = "device" | "no-device";
 
 type SceneBase = {
   baseUrl: string;
@@ -89,13 +89,12 @@ type SceneBase = {
   ops?: GuardedDeps["ops"];
   // 画面を開いたセッション。送るセッションがこれと違えば送らない
   opened: SessionOwner;
-  // 送るセッション。切り替えの前は認証のクライアント、端末のデータベースを開けないときは起動のメモリのセッション
+  // 送るセッション。期限切れの取り直しもここで済ませる
   session: () => Promise<ApiSession | null>;
 };
 
 /** 場面ごとに送信の口が要るもの @internal */
 export type SenderSceneDeps = {
-  "before-switch": SceneBase;
   device: SceneBase & Pick<SenderDeps, "db" | "flagged" | "memory" | "perfNow" | "wallNow">;
   "no-device": SceneBase & { flagged: () => boolean };
 };
@@ -113,8 +112,6 @@ function sessionCheck(d: SceneBase, flagged: () => boolean): GuardedDeps["check"
 export function senderFor<S extends SenderScene>(scene: S, d: SenderSceneDeps[S]): ApiSender {
   const base = { baseUrl: d.baseUrl, fetch: d.fetch, ops: d.ops, session: d.session };
   switch (scene) {
-    case "before-switch":
-      return createGuardedSender({ ...base, check: sessionCheck(d, () => false) });
     case "no-device": {
       const deps = d as SenderSceneDeps["no-device"];
       return createGuardedSender({ ...base, check: sessionCheck(deps, deps.flagged) });
@@ -271,6 +268,57 @@ export function watchSignedOut(
   };
 }
 
+// 起動の照合からやり直す。サインアウトか連携の解除の途中は、手順を進めているタブの表示を止めない
+function restart(win: BrowserEnv["window"]): void {
+  if (!flagPresent()) win.location.reload();
+}
+
+type OpenedDevice = { db: DeviceDb | null; send: ApiSender };
+
+/**
+ * 画面を開いたセッションの端末のデータベースを 1 度だけ開き、中断した移行と隔離を片付けて、送信の口を作る。
+ * 開けないか、持ち主とログインの行が今のセッションと合わなければ、端末のデータを使わない送信の口にする
+ */
+function openDevices(win: BrowserEnv["window"], apiFetch: typeof fetch, log: ReturnType<typeof createLogger>): (api: ApiSource) => Promise<OpenedDevice> {
+  async function openFor(api: ApiSource): Promise<OpenedDevice> {
+    const base = { baseUrl: api.baseUrl, fetch: apiFetch, session: api.session, opened: api.opened };
+    let db: DeviceDb | null = null;
+    try {
+      db = await DEVICE_PARTS.openDeviceDb({
+        onClosed() {
+          DEVICE_PARTS.forgetDeviceMemory();
+          restart(win);
+        },
+      });
+      const opened = db;
+      // ほかのタブの利用者の切り替え（隔離と作り直し）の途中に割り込まない
+      await DEVICE_PARTS.withSigninLock(async () => {
+        await DEVICE_PARTS.runMigrations(opened, {});
+        await DEVICE_PARTS.rollbackQuarantine(opened);
+      });
+      const wallNow = () => createClock().epochMs();
+      await DEVICE_PARTS.createCacheStore({ db, wallNow, log, notify: () => {} }).purgeExpired();
+      if (!(await DEVICE_PARTS.sessionMatches(db, { ...api.opened, flagged: flagPresent }))) throw new Error("端末のデータの持ち主が違う");
+      let memory: SessionOwner | null = api.opened;
+      DEVICE_PARTS.onForgetDeviceMemory(() => {
+        memory = null;
+      });
+      const send = senderFor("device", { ...base, db, flagged: flagPresent, memory: () => memory, perfNow: () => performance.now(), wallNow });
+      return { db, send };
+    } catch (error) {
+      log.warn("端末のデータを使えない", { error: error instanceof Error ? error.name : "unknown" });
+      db?.close();
+      return { db: null, send: senderFor("no-device", { ...base, flagged: flagPresent }) };
+    }
+  }
+  const opened = new WeakMap<ApiSource, Promise<OpenedDevice>>();
+  return (api) => {
+    const found = opened.get(api) ?? openFor(api);
+    opened.set(api, found);
+    return found;
+  };
+}
+
 // ダミーでないときの、本物のブラウザーにつなぐ依存
 function realDeps(win: BrowserEnv["window"]): RealDeps {
   const log = createLogger({ request_id: "-", fn: "web", endpoint: "web" });
@@ -288,9 +336,12 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
   let manager: UserManager | null = null;
   const authOf = (config: WebConfig) =>
     (manager ??= createAuth(config, { userStore: loginStore, stateStore: new WebStorageStateStore({ store: win.sessionStorage }) }));
-  // 端末のデータを画面で使う切り替え（#196）までは、タブごとの認証のクライアントのセッションで照合する
-  const sender = (api: ApiSource) =>
-    senderFor("before-switch", { baseUrl: api.baseUrl, fetch: apiFetch, session: api.session, opened: api.opened });
+  const deviceOf = openDevices(win, apiFetch, log);
+  // 送る前に端末のデータを開き終え、使えるかで照合を選ぶ
+  const sender =
+    (api: ApiSource): ApiSender =>
+    async (call) =>
+      (await deviceOf(api)).send(call);
   return {
     // 開発のサーバーには sw.js が無い
     serviceWorker: import.meta.env.PROD
@@ -310,13 +361,31 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
     signout: (config) => signoutPortOf({ win, config, auth: authOf(config), apiFetch, loginStore, connectivity, channel, log }),
     signedOut: { watch: (onSignedOut) => watchSignedOut(win, channel, onSignedOut) },
     sender,
+    offlineData: {
+      async open(api) {
+        const { db, send } = await deviceOf(api);
+        if (db === null) throw new Error("端末のデータを使えない");
+        return DEVICE_PARTS.createDeviceView({
+          db,
+          clock: createClock(),
+          ...deviceBrowser(),
+          owner: { ...api.opened, flagged: flagPresent },
+          send,
+          readers: DEVICE_PARTS.createReaders(send),
+          connectivity,
+          // 次の回までに取り直す。取り直せないときは、画面の読み書きが受けた 401 がサインインへ戻す
+          onAuth: () => void api.refresh().catch(() => false),
+          onStale: () => restart(win),
+        });
+      },
+    },
     // ログインをつなぐ流れは、R14 のルートのクライアントで送り、キャッシュをこのタブの sessionStorage に置く
     linkLoginOf(api, returned) {
       const client = routeClientOf("R14", sender(api));
       return createLinkLogin(
         {
           call: (name, items, options) => client.call(name, items, options),
-          session: api.session,
+          session: () => api.session().catch(() => null),
           flagged: flagPresent,
           storage: win.sessionStorage,
           assign: (url) => win.location.assign(url),

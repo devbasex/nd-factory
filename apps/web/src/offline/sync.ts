@@ -9,7 +9,7 @@ import type { Connectivity } from "./connectivity.ts";
 import { CREATE, conversationIdOf, conversationRows, overlayQueuedItem, WITHDRAW } from "./conversation.ts";
 import { tagOf } from "./crypto.ts";
 import { type DeviceDb, nextSeq } from "./db.ts";
-import { commitGuarded, type Guard, type GuardedTx, type Owner, prepareGuard } from "./guarded-commit.ts";
+import { commitGuarded, dropUnreadableAuthz, type Guard, type GuardedTx, type Owner, prepareGuard } from "./guarded-commit.ts";
 import { operationClassOf } from "./operation-classes.ts";
 import type { Outbox, OutboxItem } from "./outbox.ts";
 import { applyRevocation, holdDenied, planRevocation, readLocalIndex } from "./revocation.ts";
@@ -401,9 +401,10 @@ export function createSync(d: SyncDeps): Sync {
       async revert(item) {
         const fetchSeq = await nextSeq(d.db);
         const target = await d.readers.target(owner, item);
-        if (target === null || target === "temporary") return;
+        if (target === null || target === "temporary") return null;
         if (target.value !== null) await replace(owner, target, fetchSeq);
         else await d.cache.markGone(await guardOf(owner), target.kind, target.targetId, fetchSeq);
+        return target.value;
       },
       async reconfirm() {
         const refreshed = await refresh(owner);
@@ -455,6 +456,10 @@ export function createSync(d: SyncDeps): Sync {
       const owner = d.owner();
       if (owner === null) return { kind: "no-owner" };
       if (owner.flagged()) return { kind: "flagged" };
+      if (await dropUnreadableAuthz(d.db, owner)) {
+        d.log.warn("見られる対象の記録を読めないため、記録と写しを消した");
+        d.notify();
+      }
       if (!d.connectivity.online()) return { kind: "offline" };
       if ((await prepareGuard(d.db, owner)) === null) return { kind: "no-owner" };
       try {

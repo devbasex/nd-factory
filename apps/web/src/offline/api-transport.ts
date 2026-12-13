@@ -44,6 +44,16 @@ export type ApiReply =
 // 送る access token と、その利用者とセッションの指紋
 export type ApiSession = { accessToken: string } & SessionOwner;
 
+// token を一時の失敗で取り直せない。本物の fetch を呼ばずに、通信の失敗として扱う
+export class SessionUnavailableError extends Error {
+  override name = "SessionUnavailableError";
+  readonly owner: SessionOwner;
+  constructor(owner: SessionOwner) {
+    super("token を取り直せない");
+    this.owner = owner;
+  }
+}
+
 export type SenderDeps = {
   db: DeviceDb;
   baseUrl: string;
@@ -88,7 +98,13 @@ export const sameSession = (a: SessionOwner, b: SessionOwner | null): boolean =>
 
 export function createGuardedSender(d: GuardedDeps): ApiSender {
   return async (call) => {
-    const session = await d.session();
+    let session: ApiSession | null;
+    try {
+      session = await d.session();
+    } catch (error) {
+      if (error instanceof SessionUnavailableError) return { kind: "network", owner: error.owner };
+      throw error;
+    }
     if (session === null) return { kind: "aborted", reason: "session" };
     const owner: SessionOwner = { userId: session.userId, fingerprint: session.fingerprint };
 

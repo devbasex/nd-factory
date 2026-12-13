@@ -11,20 +11,25 @@ const PROJECT_A = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 const PROJECT_B = "prj_01935b4e-7c2a-7d10-8f3e-00000000a012";
 const PLACES = [
   ["acme", `/t/${TEAM_A}`],
-  ["acme-lab", `/t/${TEAM_B}`],
   ["acme-web", `/p/${PROJECT_A}`],
+  ["acme-lab", `/t/${TEAM_B}`],
   ["acme-api", `/p/${PROJECT_B}`],
 ];
 
 const placeLinks = (page: Page) => page.locator(".nd-place a").evaluateAll((all) => all.map((a) => [a.textContent ?? "", a.getAttribute("href") ?? ""]));
-const openPlaces = (page: Page) => page.getByRole("button", { name: "チームとプロジェクトの切り替え" }).click();
+const openPlaces = (page: Page) => page.locator(".nd-place > button").click();
 
 for (const role of ["owner", "member"] as const) {
-  test(`role=${role} でも、場所の一覧はチームの行の後にプロジェクトの行を API の順で出す`, async ({ page }) => {
+  test(`role=${role} でも、場所の一覧はチームの名前順に、その下にプロジェクトを出し、末尾に「チームを作る」を置く`, async ({ page }) => {
     await page.goto(`${DUMMY}/approvals?role=${role}`);
     await openPlaces(page);
     await expect(page.locator(".nd-place a")).toHaveCount(PLACES.length);
     expect(await placeLinks(page)).toEqual(PLACES);
+    const create = page.locator(".nd-place").getByRole("button", { name: "チームを作る" });
+    const [last, button] = [await page.locator(".nd-place a").last().boundingBox(), await create.boundingBox()];
+    expect(button!.y).toBeGreaterThanOrEqual(last!.y + last!.height);
+    await create.click();
+    await expect(page.getByRole("dialog", { name: "チームを作る" })).toBeVisible();
   });
 }
 

@@ -430,6 +430,19 @@ export function CreateTeam({ frame, action, online, defaultName, openAtFirst = f
   );
 }
 
+// 枠の場所の一覧の末尾に出す「チームを作る」。結果の知らせも一覧の中に出す
+export function CreateTeamEntry({ client, io, frame, online }: Pick<TeamBodyProps, "client" | "io" | "frame"> & { online: boolean }) {
+  const { pathname, search } = useLocation();
+  const action = useSettingsAction(client, io, { returnTo: `${pathname}${search}`, failed: "screens.team.states.failed", reload: () => {} });
+  return (
+    <>
+      <ActionNotes action={action} online={online} />
+      <CreateTeam frame={frame} action={action} online={online} defaultName="" />
+      <BlindDialog action={action} />
+    </>
+  );
+}
+
 type TeamBodyProps = { client: RouteClient<"R9">; io: ScreenIo; frame: FrameState; self: string | null; teamId: string };
 function TeamBody({ client, io, frame, self, teamId }: TeamBodyProps) {
   const { t } = useI18n();

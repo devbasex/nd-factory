@@ -488,6 +488,20 @@ describe("送る列を送る", () => {
 });
 
 describe("取り下げ", () => {
+  it.each([
+    ["already_withdrawn", "先に取り下げられていた", [{ message_id: "msg-1", withdrawn_at: "2026-01-02T03:10:00.000Z" }]],
+    ["already_delivered", "オーガナイザーへ渡った", [{ message_id: "msg-1", withdrawn_at: null }]],
+    ["already_delivered", "読み直せず、どちらか分からない", null],
+  ])("もう渡したと拒まれた取り下げは、読み直した行で分けて %s で知らせる（%s）", async (reason, _label, rows) => {
+    const t = await setup();
+    t.round.revert = async () => rows;
+    await t.enqueue("organizer_messages.withdraw", "msg-1");
+    t.replies.push(() => denied(409, "already_delivered"));
+    await t.run();
+    expect(t.events).toMatchObject([{ kind: "rejected", operation: "organizer_messages.withdraw", reason }]);
+    t.db.close();
+  });
+
   it("未送信の件は消え、送り始めた件は保留になる", async () => {
     const t = await setup();
     const unsent = await t.enqueue("organizer_messages.create", "a");

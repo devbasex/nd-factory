@@ -556,7 +556,7 @@ describe("設定の変更が画面全体に反映される", () => {
       self: { kind: "ok" as const, user },
       idps: ["google" as const],
       relogin: async () => {},
-      api: { baseUrl: "https://api.example.com", session: async () => ({ accessToken: "t", ...owner }), opened: owner },
+      api: { baseUrl: "https://api.example.com", session: async () => ({ accessToken: "t", ...owner }), opened: owner, refresh: async () => false },
     };
     await act(async () => root.render(<App deps={deps} state={state} />));
     return { host, done: () => (act(() => root.unmount()), host.remove(), window.history.replaceState(null, "", "/")) };

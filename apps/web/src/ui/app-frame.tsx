@@ -3,9 +3,20 @@ import type { ResultOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { Link } from "react-router";
 import { useI18n } from "../i18n/context.ts";
+import type { MessageKey } from "../i18n/translate.ts";
 import { type NavId, routePath } from "../routes/route-table.ts";
 
-type Place = { to: string; name: string };
+// nested は、すぐ上のチームのプロジェクトの行
+type Place = { to: string; name: string; nested?: boolean };
+
+// 今いる場所。title は「チーム › プロジェクト」で、場所の無い画面では null。
+// only は行き先がその 1 つだけのとき（個人で使う人）で、一覧を開かずに題だけを出す
+export type Here = {
+  title: string | null;
+  only: boolean;
+  // 持ち主として開いているチームの行き先。持ち主でなければ null
+  team: { name: string; links: readonly { to: string; title: MessageKey; current: boolean }[] } | null;
+};
 
 // waiting_counts.get の成功の結果の item。waiting は人を待つもの（承認の依頼と問い）の数、stopped は止まったオーガナイザーの数
 type WaitingCountsOp = Extract<(typeof OPERATIONS)[number], { name: "waiting_counts.get" }>;
@@ -19,6 +30,9 @@ export type AppFrameProps = {
   counts: FrameCounts | null;
   // 今のプロジェクトのスプリントの一覧。プロジェクトを選んでいなければ null
   sprintsPath: string | null;
+  here: Here;
+  // 場所の一覧の末尾の「チームを作る」
+  createTeam?: ReactNode;
   banner?: ReactNode;
   children: ReactNode;
 };
@@ -31,7 +45,7 @@ const ITEMS: { id: NavId; path: string | null; mark: string }[] = [
   { id: "settings", path: routePath("R14"), mark: "⚙" },
 ];
 
-export function AppFrame({ current, places, counts: frameCounts, sprintsPath, banner, children }: AppFrameProps) {
+export function AppFrame({ current, places, counts: frameCounts, sprintsPath, here, createTeam, banner, children }: AppFrameProps) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const menu = useId();
@@ -87,29 +101,57 @@ export function AppFrame({ current, places, counts: frameCounts, sprintsPath, ba
         {t("app.skipToMain")}
       </a>
       <div className="nd-place">
-        <button type="button" aria-expanded={open} aria-controls={menu} onClick={() => setOpen(!open)}>
-          {t("nav.place")}
-        </button>
+        {here.only ? (
+          <p className="nd-place-title">{here.title}</p>
+        ) : (
+          <button
+            type="button"
+            className="nd-place-title"
+            aria-label={here.title === null ? undefined : t("nav.placeNow", { place: here.title })}
+            aria-expanded={open}
+            aria-controls={menu}
+            onClick={() => setOpen(!open)}
+          >
+            {here.title ?? t("nav.place")}
+          </button>
+        )}
         <div id={menu}>
-          {open && places !== null ? (
-            places.length === 0 ? (
-              <p className="nd-note">{t("nav.noPlaces")}</p>
-            ) : (
-              <ul>
-                {places.map((place) => (
-                  <li key={place.to}>
-                    <Link className="nd-link-block" to={place.to} onClick={() => setOpen(false)}>
-                      {place.name}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )
+          {open && !here.only && places !== null ? (
+            <>
+              {places.length === 0 ? (
+                <p className="nd-note">{t("nav.noPlaces")}</p>
+              ) : (
+                <ul>
+                  {places.map((place) => (
+                    <li key={place.to} data-nested={place.nested ? "" : undefined}>
+                      <Link className="nd-link-block" to={place.to} onClick={() => setOpen(false)}>
+                        {place.name}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {createTeam}
+            </>
           ) : null}
         </div>
       </div>
       <nav className="nd-nav" aria-label={t("nav.label")}>
         <ul>{ITEMS.map(item)}</ul>
+        {here.team === null ? null : (
+          <div className="nd-nav-team">
+            <p className="nd-note">{t("nav.team", { name: here.team.name })}</p>
+            <ul>
+              {here.team.links.map((link) => (
+                <li key={link.to}>
+                  <Link to={link.to} className="nd-nav-item" aria-current={link.current ? "page" : undefined}>
+                    {t(link.title)}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </nav>
       <div className="nd-body">
         {banner}

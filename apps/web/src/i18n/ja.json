@@ -18,6 +18,8 @@
     "sprints": "スプリント",
     "settings": "設定",
     "place": "チームとプロジェクトの切り替え",
+    "placeNow": "場所を切り替える。今: {{place}}",
+    "team": "チーム {{name}}（持ち主）",
     "noPlaces": "切り替える先がありません",
     "waiting_one": "待っているもの {{count}} 件",
     "waiting_other": "待っているもの {{count}} 件"
@@ -195,6 +197,7 @@
       "start_failed": "起動できませんでした",
       "machine_offline": "手元のマシンが止まっています",
       "already_delivered": "オーガナイザーへ渡した後なので取り下げられません",
+      "already_withdrawn": "先に取り下げられています",
       "organizer_owner_only": "オーガナイザーを立てた人だけが操作できます",
       "project_transfer_in_progress": "プロジェクトの割り当てを移している途中です",
       "credential_rotation_in_progress": "資格情報を差し替えている途中です",
