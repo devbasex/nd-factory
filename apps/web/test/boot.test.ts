@@ -548,6 +548,25 @@ describe("サインインのやり直し（relogin）", () => {
     expect(await loginRows()).toBe(1);
     expect(s.auth.signinRedirect).not.toHaveBeenCalled();
   });
+
+  it("認可の頁へ移る途中は、セッションを読まれても重ねて求められても読み直さず、移れなければ途中でなくなる", async () => {
+    await cachedSignin();
+    const s = setup();
+    const state = as(await boot(s.deps), "ready");
+    let fail = (_error: Error) => {};
+    s.auth.signinRedirect.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => void (fail = reject)));
+    expect(state.api.leaving?.()).toBe(false);
+    const moving = state.relogin("google");
+    await vi.waitFor(() => expect(s.auth.signinRedirect).toHaveBeenCalledOnce());
+    expect(state.api.leaving?.()).toBe(true);
+    expect(await state.api.session()).toBeNull();
+    await state.relogin();
+    expect(s.auth.signinRedirect).toHaveBeenCalledOnce();
+    expect(s.deps.location.reload).not.toHaveBeenCalled();
+    fail(new Error("移れない"));
+    await expect(moving).rejects.toThrow("移れない");
+    expect(state.api.leaving?.()).toBe(false);
+  });
 });
 
 const authOf = (getUser: () => Promise<unknown>) => ({ getUser }) as unknown as AuthClient;

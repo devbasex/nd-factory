@@ -74,6 +74,8 @@ export type ApiSource = {
   // ready を返したときのセッション。利用者の ID は API が決めた値（端末のデータの持ち主と同じ）。
   // token の claim を読めなければ、どのセッションとも一致しない空の値
   opened: SessionOwner;
+  // サインインし直すために、キャッシュを消して認可の頁へ移っている途中か。途中で読み直すと、その移動を打ち消す
+  leaving?: () => boolean;
 };
 
 const BASE = "https://base.invalid";
@@ -207,35 +209,45 @@ export async function boot(deps: BootDeps): Promise<BootState> {
   }
 
   function readyWith(self: SelfResult, opened: SessionOwner): Extract<BootState, { kind: "ready" }> {
+    let leaving = false;
     const relogin = async (idp?: Idp) => {
-      const next = await withSigninLock(async () => {
-        if (deps.signoutFlag.present()) return "stay";
-        return (await dropCache(opened.fingerprint)) === "other" ? "reload" : "redirect";
-      });
-      // 別のタブがサインインし直した後は、そのキャッシュに触れず、読み直して従う
-      if (next === "reload") deps.location.reload();
-      if (next !== "redirect") return;
-      await auth.removeUser();
-      await redirect(idp);
+      // 画面の読み書きが重ねて求めたときは、先に始めた移動に任せる
+      if (leaving && idp === undefined) return;
+      leaving = true;
+      try {
+        const next = await withSigninLock(async () => {
+          if (deps.signoutFlag.present()) return "stay";
+          return (await dropCache(opened.fingerprint)) === "other" ? "reload" : "redirect";
+        });
+        // 別のタブがサインインし直した後は、そのキャッシュに触れず、読み直して従う
+        if (next === "reload") deps.location.reload();
+        if (next !== "redirect") return;
+        await auth.removeUser();
+        await redirect(idp);
+      } finally {
+        // 移れなかったか、認可の頁から戻った
+        leaving = false;
+      }
     };
     const api: ApiSource = {
       baseUrl: config.api_url,
-      session: sessionSource(opened),
+      session: sessionSource(opened, () => leaving),
       refresh: async () => (await refreshToken()) === "ok",
       opened,
+      leaving: () => leaving,
     };
     return { kind: "ready", self, idps: config.idps, relogin, api, ...(port === undefined ? {} : { signout: port }) };
   }
 
   // 画面が送るたびに呼ぶセッションの出所。access token の期限が切れていれば取り直してから返す
-  function sessionSource(opened: SessionOwner): ApiSource["session"] {
+  function sessionSource(opened: SessionOwner, leaving: () => boolean): ApiSource["session"] {
     const read = apiSessionOf(auth, opened.userId);
     return async () => {
       const now = await read();
-      if (now !== null || deps.signoutFlag.present()) return now;
+      if (now !== null || deps.signoutFlag.present() || leaving()) return now;
       const result = await refreshToken();
       if (result === "ok") return read();
-      if (deps.signoutFlag.present()) return null;
+      if (deps.signoutFlag.present() || leaving()) return null;
       // 取り直しでは続けられない。読み直すと、キャッシュの無い起動としてサインインの画面を出す。貯めた操作は残る
       if (result === "gone") {
         deps.location.reload();
