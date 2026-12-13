@@ -50,6 +50,25 @@ token の規則には許可を持たせない。端点・置き場・ARN の許�
 
 資源の ID の規則には許可を置かない。作り物のアカウントの並びを含む、実在の ID を通さないためである。
 
+### テストの作り物の UUID の書き方
+
+名前に `key`・`token`・`secret` を含む項目や定数へ、UUID の文字列を直に書かない。中立の名前の定数（例: `UUID_X`）へ移し、その定数を渡す。
+
+| 書き方 | 結果 |
+| --- | --- |
+| `const KEY_X = "<UUID>"`・`{ lease_key: "<UUID>" }` | 当たる |
+| `const UUID_X = "<UUID>"` と `{ lease_key: UUID_X }` | 当たらない |
+
+既定の規則 `generic-api-key` は、こうした名前のそばにある乱数らしい文字列をキーと見なす。作り物かどうかは見分けない。UUID の形を許可に足せば当たりは消えるが、UUID の形をした本物のキーも見逃すので、検査は緩めずに書き方で避ける。
+
+push した後に当たると、次の commit で直しても履歴の探しが落ち続け、履歴の書き換えと強制 push が要る。push の前に、[commit の時点の手元の検査](../../operations/ci-checks.md#commit-の時点の手元の検査) で当たりを確かめる。フックを通らなかった commit があるときは、Pull Request と同じ履歴の探しを手元で打つ（`origin/develop` は、Pull Request の向け先に合わせる）。
+
+```bash
+range="$(git merge-base origin/develop HEAD)..HEAD"
+tools/checks/leak-scan.sh git tools/checks/gitleaks-default.toml --range "$range" --paths
+tools/checks/leak-scan.sh git .gitleaks.toml --range "$range" --paths
+```
+
 ## 非公開の検査の流れ
 
 ```mermaid
