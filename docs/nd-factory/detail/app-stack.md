@@ -1,8 +1,16 @@
 ---
 covers:
-  - "infra/{package.json,tsconfig.json,cdk.json}"
+  - "infra/package.json"
+  - "infra/tsconfig.json"
+  - "infra/cdk.json"
   - "infra/bin/app.ts"
-  - "infra/lib/{api-routes,app-stack,cost-watch,naming,network,tasks,web-rewrite}.ts"
+  - "infra/lib/api-routes.ts"
+  - "infra/lib/app-stack.ts"
+  - "infra/lib/cost-watch.ts"
+  - "infra/lib/naming.ts"
+  - "infra/lib/network.ts"
+  - "infra/lib/tasks.ts"
+  - "infra/lib/web-rewrite.ts"
 ---
 # AWS のスタック
 

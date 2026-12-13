@@ -7,7 +7,7 @@
 - 自前の VPC（2 つの AZ に公開のサブネットと出口の無いサブネット。NAT は置かない）
 - 進行表の DB（Aurora Serverless v2 の PostgreSQL。最小 0 ACU・書き手 1 台・Data API を有効）
 - ECS のクラスタ（サービスとタスクセットを作らない）と、ランナーのタスクが使う役割・ログの群
-- DB の用意の関数（VPC の外の Lambda。中身は [DB の用意の関数](db-prep-function.md)）
+- DB の用意の関数（VPC の外の Lambda。中身は [DB の用意の関数](../nd-factory/detail/database.md)）
 - 費用の見張り（AWS Budgets の月の予算と、運用の知らせの SNS のトピック）
 
 設置のコマンドの `diff` は、出力の最後に「足りない設定」の欄を出す。資源はすべて同じスタックにあり、`diff` の確認の値と要約値で縛られる。
@@ -40,7 +40,7 @@
 | ネットワーク | VPC・4 つのサブネット・S3 の Gateway のエンドポイント・タスクの SG・Aurora の SG |
 | 進行表の DB | Aurora のクラスタ（Data API を有効）・書き手・クラスタのパラメータの群・管理の役割の秘密の器 |
 | ECS のクラスタ | ECS のクラスタ・タスクの実行の役割・許可の文を持たないタスクの役割・ログの群。ランナーのタスクの定義が使う値を公開する |
-| DB の用意の関数の資源 | Lambda とその役割の権限（[DB の用意の関数のデータ・設定](db-prep-function.md#データ設定)） |
+| DB の用意の関数の資源 | Lambda とその役割の権限（[DB の用意の関数のデータ・設定](../nd-factory/detail/database.md#時間の上限)） |
 | 費用の見張り | 運用の知らせのトピックと宛先の購読・月の予算と 3 つの知らせ |
 | アプリのスタック（`AppStack`） | 5 つの部品を組み、AZ を `Fn::GetAZs` から返し、利用者の表と画面の置き場を残す設定にする |
 | 形の正本 | 設定のファイルの 5 つのキー・既定の値 |
@@ -102,7 +102,7 @@ graph TD
 
 ### 集約
 
-集約は足さない。進行表の DB の状態の列はプロジェクトの集約（[データの文書のテーブル定義](../design/data.md#テーブル定義)）にあり、この仕様の資源は値を持たない。
+集約は足さない。進行表の DB の状態の列はプロジェクトの集約（[データの文書のテーブル定義](../nd-factory/detail/database.md#サービスのテーブル)）にあり、この仕様の資源は値を持たない。
 
 ### 常に成り立つ条件
 
@@ -115,7 +115,7 @@ graph TD
 | — | 表は PITR を持つ | 同上の `pitr` |
 | — | 合成は資格情報なしで通り、AZ の lookup を求めない | `AppStack.availabilityZones` と CI の `synth` |
 
-I10（プロジェクトごとに別のデータベースと役割）は [DB の用意の関数](db-prep-function.md#常に成り立つ条件) が守る。
+I10（プロジェクトごとに別のデータベースと役割）は [DB の用意の関数](../nd-factory/detail/database.md#受け持つ不変条件) が守る。
 
 ### ネットワーク
 
@@ -279,7 +279,7 @@ I10（プロジェクトごとに別のデータベースと役割）は [DB の
 | Cost Explorer・Organizations・EC2 | `diff` が足りない設定の一覧のために読む（書かない） |
 | AWS Budgets | 予算の知らせを運用の知らせのトピックへ発行する |
 | ランナーのタスクの定義と `RunTask`（#6） | ECS のクラスタの公開の値・`RUNNER_TASK_SIZE`・`RUN_TASK_PROPAGATE_TAGS` を使う。#6 は API の関数の役割に `ecs:TagResource` を許す |
-| DB の用意の関数を呼ぶ側（#6） | `AppStack` の `dbPrep` を通じて、呼ぶ権限と終わりの記録の口の DynamoDB の権限を足す（[DB の用意の関数の外部連携](db-prep-function.md#外部連携)） |
+| DB の用意の関数を呼ぶ側（#6） | `AppStack` の `dbPrep` を通じて、呼ぶ権限と終わりの記録の口の DynamoDB の権限を足す（[DB の用意の関数の外部連携](../nd-factory/detail/database.md#用意の関数を呼ぶ側)） |
 
 ## エラー処理
 
@@ -422,8 +422,8 @@ I10（プロジェクトごとに別のデータベースと役割）は [DB の
 
 ## 関連リンク
 
-- [DB の用意の関数](db-prep-function.md)
+- [DB の用意の関数](../nd-factory/detail/database.md)
 - [プラットフォームの文書のインフラ](../design/platform.md#インフラ)・[費用](../design/platform.md#費用)・[反映と設置](../design/platform.md#反映と設置)
-- [データの文書の進行表の DB](../design/data.md#進行テーブルの-db)
+- [データの文書の進行表の DB](../nd-factory/detail/database.md#用意の流れ)
 - [設置の手順](../operations/setup.md)・[設定のファイル](../operations/settings.md)
 - [用語集](../glossary.md)

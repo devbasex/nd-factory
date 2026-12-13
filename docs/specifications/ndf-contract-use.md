@@ -401,7 +401,7 @@ graph LR
 | ファイル | 中身 |
 | --- | --- |
 | `ndf-pin.json` | `{"ndf_ref": "8d22be728e81983e5051799bcee4637ff65f0071"}` |
-| `packages/contracts/data/ndf-contracts.json` | `{"accepted": [{"version": 16, "sha256": "c50ef840a72ab71a15023a46a37d050c36ec3aae6d1be6092b7f9dc7f3c0a726"}]}`。形の決まりは [スキーマの正本と横断の部品](contracts-and-core.md#データのファイル) にある |
+| `packages/contracts/data/ndf-contracts.json` | `{"accepted": [{"version": 16, "sha256": "c50ef840a72ab71a15023a46a37d050c36ec3aae6d1be6092b7f9dc7f3c0a726"}]}`。形の決まりは [スキーマの正本と横断の部品](../nd-factory/detail/contracts.md) にある |
 | `packages/contracts/data/ndf-contract-use.json` | 上の「使い方のデータ」の手で書くデータ |
 | `packages/contracts/data/ndf-contract-use.generated.json` | 上の「使い方のデータ」の生成のファイル |
 | `packages/contracts/package.json` | `exports` に `./ndf-contract-use` と `./ndf-contract-use-schema`。`dependencies` に `mdast-util-from-markdown`・`mdast-util-gfm`・`micromark-extension-gfm` |
@@ -473,5 +473,5 @@ graph LR
 
 - 実行の設計の [NDF との契約](../design/execution.md#ndf-との契約)（使うインタフェース・決定 104・契約の照合の定期の検査）
 - 実行の設計の [区間と結果の行](../design/execution.md#区間と結果の行) と [承認資料](../design/execution.md#承認資料)
-- [スキーマの正本と横断の部品](contracts-and-core.md)
+- [スキーマの正本と横断の部品](../nd-factory/detail/contracts.md)
 - 課題: [#136](https://github.com/devbasex/nd-factory/issues/136)（NDF の固定の点を上げて照合を必ず実行する）・[#6](https://github.com/devbasex/nd-factory/issues/6)（ランナー）・[#47](https://github.com/devbasex/nd-factory/issues/47)・[devbasex/ai-plugins#3947](https://github.com/devbasex/ai-plugins/issues/3947)

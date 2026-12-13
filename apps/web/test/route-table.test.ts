@@ -52,7 +52,7 @@ describe("画面マップの表", () => {
   it("利用者が呼ぶ操作は、どれもどこかの画面にある", () => {
     const used = new Set(ROUTES.flatMap((r) => r.operations));
     const missing = OPERATIONS.filter((op) => op.endpoint === "user" && !used.has(op.name)).map((op) => op.name);
-    // 画面を持たないのは、オーガナイザー専用の委任だけが呼べる起票の依頼だけである（人が呼ぶと 403。docs/design/api.md の操作の一覧）
+    // 画面を持たないのは、オーガナイザー専用の委任だけが呼べる起票の依頼だけである（人が呼ぶと 403。packages/contracts/src/operations/organizers.ts の issue_requests.create）
     expect(missing).toEqual(["issue_requests.create"]);
   });
 });

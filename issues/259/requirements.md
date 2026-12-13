@@ -28,8 +28,8 @@
 | 場所 | 書かれていること |
 | --- | --- |
 | [画面の設計の R10](../../docs/design/screens.md) | 「GitHub App を入れる（GitHub へ移り R10 へ戻る。戻りで `github_installations.link`）」。戻りは R10 で受け、検索の値を保ったまま登録の候補を読み直す（77 行） |
-| [データの設計の「GitHub App の導入を結ぶ」](../../docs/design/data.md) | 結ぶのは持ち主が人のセッションから呼んだときだけ。GitHub から戻った `installation_id` を信じず、結ぶ人の GitHub の token で導入を読み、その導入があるときだけ行を作る。許すリポジトリは結ぶ人が選び、1 つでも読めなければ行を作らない。結べなかった理由に、他のチームが結んでいるかを含めない（246 行） |
-| [API の設計](../../docs/design/api.md) | `github_installations.link` は一覧の行（206 行）と、委任から呼べない流れの 1 つ（311 行・334 行）にだけある。入力の項目と結果の形は無い |
+| [データの設計の「GitHub App の導入を結ぶ」](../../docs/nd-factory/detail/database.md) | 結ぶのは持ち主が人のセッションから呼んだときだけ。GitHub から戻った `installation_id` を信じず、結ぶ人の GitHub の token で導入を読み、その導入があるときだけ行を作る。許すリポジトリは結ぶ人が選び、1 つでも読めなければ行を作らない。結べなかった理由に、他のチームが結んでいるかを含めない（246 行） |
+| [API の設計](../../docs/nd-factory/detail/api.md) | `github_installations.link` は一覧の行（206 行）と、委任から呼べない流れの 1 つ（311 行・334 行）にだけある。入力の項目と結果の形は無い |
 | 契約（`packages/contracts/src/operations/projects.ts`） | 結ぶ操作は入力も結果も持たない（コードの注記に「形は後に書く」）。生成した OpenAPI の入力は何も通さない形（`{"not": {}}`）になっている |
 | 画面の設定（`packages/contracts/src/web-config.ts`） | 項目は `api_url`・`authority`・`client_id`・`login_ready` の 4 つだけ。GitHub App の導入の URL を持たない |
 | 画面の実装（`apps/web/src/screens/project-new.tsx`） | 「GitHub App を入れる」のボタンが無い。注記に「画面の設定に App の導入の URL が無く、結ぶ操作の入力の形も設計に無いため、この画面にはまだ置かない」とある |
@@ -104,7 +104,7 @@ API のサーバー側はまだ作られていない（プロジェクトとリ�
 ## 前提
 
 - 前提 1: 実際の App の名前・URL・環境の名前の値は、リポジトリに置かない。例・テスト・見本には作り物の値（接頭辞 `acme` など）だけを使う（[AGENTS.md](../../AGENTS.md)）
-- 前提 2: 結ぶ人の GitHub の token は、導入を結ぶ確認に使うだけで、テーブルにもログにも保存しない（[データの設計の「リポジトリを登録する時の照合」](../../docs/design/data.md)の方針をこの操作にも当てる）
+- 前提 2: 結ぶ人の GitHub の token は、導入を結ぶ確認に使うだけで、テーブルにもログにも保存しない（[データの設計の「リポジトリを登録する時の照合」](../../docs/nd-factory/detail/database.md)の方針をこの操作にも当てる）
 - 前提 3: `github_installations.link` は、人のブラウザーの中の流れで、設置の段階によらず委任から呼べない。この課題では変えない（api.md 311 行・334 行）
 - 前提 4: 導入を結べるのは、チームの持ち主だけである（データの設計の 246 行）。この課題では変えない
 

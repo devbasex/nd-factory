@@ -324,7 +324,7 @@ type TeamView = { usage: Usage | null; usageUnread: boolean; settings: Settings 
 const TEAM_LOADING: TeamView = { usage: null, usageUnread: false, settings: null };
 const TEAM_UNREAD: TeamView = { usage: null, usageUnread: true, settings: null };
 
-// チームの ID で指す読み出し（usage.get・execution_settings.get）。認可はチームの席で判定する（docs/design/api.md の「判定の決まり」）。
+// チームの ID で指す読み出し（usage.get・execution_settings.get）。認可はチームの席で判定する（docs/nd-factory/detail/api.md の「認可」）。
 // チームが決まってから置き、チームが替われば作り直す。何も描かず、読めた値を onChange で返す
 function TeamReads({
   teamId,

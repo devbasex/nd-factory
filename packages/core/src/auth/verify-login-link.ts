@@ -1,6 +1,6 @@
 import { loginOf, type AuthDeps, type CognitoLogin } from "./authenticate.ts";
 
-// つなぐログインの access token の照合（docs/design/detail.md の「認証」の verifyLoginToLink）。
+// つなぐログインの access token の照合（docs/nd-factory/detail/signin.md の「ログインをつなぐ」）。
 // logins.create の交換のアイテムが、認可コードの交換で得た access token をここへ渡し、つなぐ主体を得る。結ぶのはここではなく、確定のアイテムだけである。
 // 検証と IdP の主体の取得は人の token と同じ部品（Cognito の検証と loginOf）を使い、流れの照合（新しさ・開始の時刻・選んだ IdP・結んでいないこと・表示の名前）だけをここで足す
 

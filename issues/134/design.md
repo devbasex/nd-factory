@@ -55,7 +55,7 @@ NDF の起動の引数（`skill-workflow` の `args`）は課題の番号か開�
 ## 文脈と制約
 
 - プロジェクト MVV（バージョン 4）は、Mission で「承認は人が行う」、Value 4 で「承認ゲートの承認は人だけが行う」とする
-- 全体の設計の不変条件 I4 は、承認の確定を人のログインセッション（段階が `ai` の設置では委任も）のリクエストに限る。NDF の自動の通過はこのリクエストを通らない。「段階」は、設置ごとに決まる「人の確定の段階」（`human`・`ai`）である（[API 設計「人の確定の段階」](../../docs/design/api.md#人の確定の段階)）
+- 全体の設計の不変条件 I4 は、承認の確定を人のログインセッション（段階が `ai` の設置では委任も）のリクエストに限る。NDF の自動の通過はこのリクエストを通らない。「段階」は、設置ごとに決まる「人の確定の段階」（`human`・`ai`）である（[API 設計「人の確定の段階」](../../docs/nd-factory/detail/api.md#人の確定の段階)）
 - ランナーは契約に載るものだけで NDF とやり取りする。`ndf progress new` は打たない（実行の設計の決定 61）
 - ランナーのコードはまだ無い。この課題で直すのは設計書で、コードは [#6](https://github.com/devbasex/nd-factory/issues/6) が実装する
 - NDF の「モード」は工程の区分で、「進め方」とは別の値である
@@ -279,7 +279,7 @@ flowchart TD
 
 承認の依頼と問いは別のレコード（`approvalRow` と `questionRow`）で、答えのレコードの `parent_id` でも区別できる。この判定は区別せず、両方を当てる。
 
-**失敗の理由は、レーンのレコードに足す列 `failure_reason` から読む。** これまでのレーンのレコードには、失敗の理由の列が無い（[データの設計](../../docs/design/data.md)のレーンの表と `laneRow`）。レーンを「失敗」にする書き込みと同じ書き込みで、理由のコードを記す。進捗の事象（`db-events`）は判定に読まない。
+**失敗の理由は、レーンのレコードに足す列 `failure_reason` から読む。** これまでのレーンのレコードには、失敗の理由の列が無い（[データの設計](../../docs/nd-factory/detail/database.md)のレーンの表と `laneRow`）。レーンを「失敗」にする書き込みと同じ書き込みで、理由のコードを記す。進捗の事象（`db-events`）は判定に読まない。
 
 **手元のマシンのレーンは、判定しない。** 新しいレーンは、前のレーンの進行テーブルを読めないためである。手元のマシンの進行テーブルは、レーンごとに起こすコンテナの中の `progress.sqlite` にある。コンテナにマウントするのは、そのレーンの作業場所・メモリ上の一時領域・推論の中継のソケットだけである（[手元のマシンの守りの決定 160](../../docs/design/machine.md#決定の記録)）。作業場所はレーンごとに作る。そのため、新しいレーンの進行テーブルには、前のレーンの答えが残らない。
 
@@ -321,7 +321,7 @@ flowchart TD
 
 **事象の削除と書き換えは、ホステッドでは DB の権限で拒み、どちらの実行でもランナーが前に読んだ内容と比べて見つける。** この守りが要るのは、照合が読む進行テーブルの DB を、claude も書けるためである。
 
-- **ホステッド**: ランナーは claude に DB の URL（`NDF_PROGRESS_DB`）を渡す。今のデータの設計では、この URL の役割が、NDF がテーブルを作るスキーマの持ち主である（[データの設計の「進行テーブルの DB」](../../docs/design/data.md#進行テーブルの-db)）。持ち主は、自分が作った表の行を消すことも書き換えることもできる
+- **ホステッド**: ランナーは claude に DB の URL（`NDF_PROGRESS_DB`）を渡す。今のデータの設計では、この URL の役割が、NDF がテーブルを作るスキーマの持ち主である（[データの設計の「進行テーブルの DB」](../../docs/nd-factory/detail/database.md#用意の流れ)）。持ち主は、自分が作った表の行を消すことも書き換えることもできる
 - **手元のマシン**: claude は `ndf progress` で SQLite のファイルに事象を書くため、同じファイルを直にも書ける
 
 これまでの実行の設計の「[守り: 承認ゲートを無効にさせない](../../docs/design/execution.md#守り-承認ゲートを無効にさせない)」は、答えが DB の行として書かれるバージョンの NDF では、DB のログインの役割をランナーと claude で分ける形へ設計を戻すと定めている。固定の点のコードでは答えが DB の行になるため、この条件に当たる。
@@ -387,7 +387,7 @@ claude がレーンの終わりまでに写しの表を自分で消せば、こ�
 
 | 項目 | 決まり |
 | --- | --- |
-| 契機と担当 | 割り当てを移すときのパスワードの差し替え（[データの設計](../../docs/design/data.md#割り当てを移すときの差し替え)）で、DB セットアップ関数が行う |
+| 契機と担当 | 割り当てを移すときのパスワードの差し替え（[データの設計](../../docs/nd-factory/detail/database.md#割り当てを移すときの差し替え)）で、DB セットアップ関数が行う |
 | 時点 | 古い接続を切り終えた後で、差し替えの終わりを記す前。移す先の受け入れは差し替えの完了を条件にするため、作り直す前に受け入れは確定しない |
 | すること | 専用のスキーマを別の名前に変え、持ち主を管理の役割にして、プロジェクトの役割の権限を外す。役割と同じ名前の空のスキーマを作り直し、役割の設定を戻す |
 | 消さないもの | 退けたスキーマの中の表と行。進行テーブル（`nd_progress`）は触らない |
@@ -702,7 +702,7 @@ API は、レーンを失敗にする書き込みと同じ書き込みで、`gat
 | `packages/contracts` の `lanes.list` が返すレーンの形（この課題では変えず、[#6](https://github.com/devbasex/nd-factory/issues/6) が直す） | レーンに `hosted_restart_blocked_issues`（`githubIssueRef` の配列）を持たせる。生成物も同じ Pull Request で直す | 6 |
 | `docs/design/data.md` | レーンの表に `failure_reason`（文字列。NULL を許す。レーンを「失敗」にする書き込みと同じ書き込みで記す理由のコード）の列を足す | 6 |
 | `docs/design/api.md` | 「入出力の変わり目」の表の `sprints.create` の行に、ホステッドで同じ課題を持つ終わっていないレーンがあれば、アイテムの 409 `issue_in_progress` で拒むことを足す | 6 |
-| `packages/contracts/src/rows/sprints.ts` の `laneRow` と `sprints.create` の理由のコード（この課題では変えず、[#6](https://github.com/devbasex/nd-factory/issues/6) が直す） | `laneRow` に `failure_reason: reasonCode.optional()` を足し、`sprints.create` の理由のコードに `issue_in_progress` を足す。[確定仕様の契約とコア](../../docs/specifications/contracts-and-core.md) の列の一覧と生成物も同じ Pull Request で直す。レーンのレコードを書くコードはまだ無いため、テーブルの移行は要らない | 6 |
+| `packages/contracts/src/rows/sprints.ts` の `laneRow` と `sprints.create` の理由のコード（この課題では変えず、[#6](https://github.com/devbasex/nd-factory/issues/6) が直す） | `laneRow` に `failure_reason: reasonCode.optional()` を足し、`sprints.create` の理由のコードに `issue_in_progress` を足す。[確定仕様の契約とコア](../../docs/nd-factory/detail/contracts.md) の列の一覧と生成物も同じ Pull Request で直す。レーンのレコードを書くコードはまだ無いため、テーブルの移行は要らない | 6 |
 | `docs/design/execution.md` | 「通知」の「止まった」の行で、チームの持ち主にも送る理由に、この 2 つのコードを含める。通知の行には確認の文を持たせない。「通知先」の Web Push の OS に出す文面と Slack の DM（固定の 1 文）は変えない | 2・3 |
 | `docs/design/execution.md` | 「設定の値」に、読み出し 1 回の時間の上限（30 秒）と、続けて失敗してよい回数（5 回目の失敗でレーンを失敗にする）の行を足す | 3 |
 | `docs/design/execution.md` | 「決定の記録」に決定 1〜4 を決定 109〜112、決定 5 を決定 117、決定 6 を決定 118 として足す。「GitHub の側でマージを止める手段」の表も決定 111（この文書の決定 3）と一緒に移す。決定が引く STD1〜STD5 は「外部の調査」に行を足して、その文書の番号へ置き換える。「確認できなかったこと」と「未確認のまま残ること」に、この文書の同じ名前の表の行を移す | 1〜6 |
@@ -719,7 +719,7 @@ API は、レーンを失敗にする書き込みと同じ書き込みで、`gat
 | `docs/design/api.md` | 同じ 2 つの表の `/v1/runner/events/create` に、承認の依頼と問いを作る事象が `progress_machine_id` を持つこと（送達の対象では必須）を足す | 2 |
 | `docs/design/api.md` | `/v1/runner/answer_deliveries/create` の行に、成功を返した後の `delivered_seqs` が、受けた番号を進行テーブルの ID との組で含むことを足す。リクエストのアイテムは変えない | 2 |
 | `docs/design/data.md` | 「承認の依頼」の表に `progress_machine_id`（進行テーブルの ID。文字列。NULL を許す。送達の対象外の依頼は持たない）の列を足す。あわせて「問い」の表を足し、同じ名前と型の列を書く（NULL を許す。送達の対象外の問いは持たなくてよい。ほかの列は今のとおり [#2](https://github.com/devbasex/nd-factory/issues/2) の範囲）。区間の報告から依頼や問いを作るときは、API がそれを受けた時にこの列を書く | 2 |
-| `packages/contracts/src/rows/decisions.ts`（この課題では変えず、[#6](https://github.com/devbasex/nd-factory/issues/6) が直す） | 今の `questionRow` の `machine_id` は `idOf("mch")`（手元のマシンの ID の形）で、進行テーブルの ID を受けない。この列を `progress_machine_id: z.string().min(1).optional()` に置き換え、`approvalRow` にも同じ列を足す。[確定仕様の契約とコア](../../docs/specifications/contracts-and-core.md) の列の一覧と生成物も同じ Pull Request で直す。どちらのレコードもまだ書かれていないため、テーブルの移行は要らない | 2 |
+| `packages/contracts/src/rows/decisions.ts`（この課題では変えず、[#6](https://github.com/devbasex/nd-factory/issues/6) が直す） | 今の `questionRow` の `machine_id` は `idOf("mch")`（手元のマシンの ID の形）で、進行テーブルの ID を受けない。この列を `progress_machine_id: z.string().min(1).optional()` に置き換え、`approvalRow` にも同じ列を足す。[確定仕様の契約とコア](../../docs/nd-factory/detail/contracts.md) の列の一覧と生成物も同じ Pull Request で直す。どちらのレコードもまだ書かれていないため、テーブルの移行は要らない | 2 |
 | `docs/design/overview.md` | 不変条件の表の I4 と I5 の行へ、この文書の「不変条件」の文を反映する | 1〜3 |
 | `docs/design/overview.md` | テストの表の I4 と I5 の行に、この文書の「テスト設計」の壊し方を反映する | 1〜3 |
 | `docs/design/screens.md` | 「スプリントの詳細」の「止まった理由」に、`gate_auto_passed` と `progress_check_failed` の理由と次にすること、`answer_outside_runner` の理由（記録が書き換えられたか消された可能性を含む）とマージの確認、`prior_gate_record_remains` の理由と次にすること、`gate_check_unverified` が真のときに添える文を足す。同じ節の「取り消す」の確認ダイアログと、「プロジェクトの設定（R8）」の割り当てを移す確認ダイアログに、「入出力のコントラクト」の確認の文を足す。`hosted_restart_blocked_issues` が空でなく、失敗か取り消しになったレーンの行の下に出す始め直せないことの文（スプリントの詳細の「レーン」の節）と、警告（2 つの確認ダイアログ）を足す。「スプリントを始める」の画面に、`issue_in_progress` の理由と次にすることを足す。「画面一覧」の R8 の操作に `sprints.list`・`lanes.list` を足す（割り当てを移す確認ダイアログが、止まるスプリントとそのレーンの `hosted_restart_blocked_issues` を読む）。自動の通過のために、承認待ちの一覧と承認の詳細は変えない | 2・4 |

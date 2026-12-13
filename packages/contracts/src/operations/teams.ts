@@ -10,7 +10,7 @@ import { pageItem } from "./paging.ts";
 import { list, one, uuid } from "./samples.ts";
 
 // F3: チーム・席・招待（受け持つ子 #4）。
-// 画面 R9 が読み書きする操作の最初の形は #28 が書く（docs/design/api.md の分担の表）
+// 画面 R9 が読み書きする操作の最初の形は #28 が書く
 const { read, write, human } = ownedBy("#4");
 
 const teamName = z.string().min(1).max(100);
@@ -28,7 +28,7 @@ const teamListRow = z.strictObject({
 });
 type TeamListRow = z.infer<typeof teamListRow>;
 
-// チームの 1 件（R9 の名前）。docs/design/data.md のチームの行のうち、画面が読む項目
+// チームの 1 件（R9 の名前）。rows/teams.ts のチームの行のうち、画面が読む項目
 const teamDetail = z.strictObject({
   team_id: idOf("team"),
   name: teamName,
@@ -37,7 +37,7 @@ const teamDetail = z.strictObject({
 });
 type TeamDetail = z.infer<typeof teamDetail>;
 
-// 席の 1 行（R9 の席の一覧の呼び名・役割・加えた時刻）。席は data.md の席の行のとおりチームと利用者の組で決まるので、
+// 席の 1 行（R9 の席の一覧の呼び名・役割・加えた時刻）。席は rows/teams.ts の席の行のとおりチームと利用者の組で決まるので、
 // 行自身の ID は利用者の ID にする。役割は各席の役割で、自分の役割の出所に使わない（設計の「席の役割」）
 const seatListRow = z.strictObject({
   user_id: idOf("usr"),
@@ -48,8 +48,8 @@ const seatListRow = z.strictObject({
 });
 type SeatListRow = z.infer<typeof seatListRow>;
 
-// 招待の 1 行。状態は data.md の招待の行の accepted_at・withdrawn_at・expires_at から導く。
-// 招く相手の指定の仕方（メールアドレス）は #4 が列を足す（data.md の招待の行）
+// 招待の 1 行。状態は rows/teams.ts の招待の行の accepted_at・withdrawn_at・expires_at から導く。
+// 招く相手の指定の仕方（メールアドレス）は #4 が列を足す（rows/teams.ts の招待の行）
 const invitationListRow = z.strictObject({
   invitation_id: idOf("inv"),
   email,
@@ -128,7 +128,7 @@ const CREATED_INVITATIONS: InvitationListRow[] = Array.from({ length: AFTER_ROWS
   invitation(0x10 + k, { email: `invited-${k + 1}@example.com`, created_at: "2026-01-02T03:00:00.000Z", expires_at: "2026-01-09T03:00:00.000Z" }),
 );
 
-// 取り下げの見本。一覧に現れうる行（normal の行と招く書き込みが作る行）ごとに、取り下げた後の行。行は消さない（data.md の招待の行）
+// 取り下げの見本。一覧に現れうる行（normal の行と招く書き込みが作る行）ごとに、取り下げた後の行。行は消さない（rows/teams.ts の招待の行）
 const WITHDRAWN = Object.fromEntries(
   [...INVITATIONS, ...CREATED_INVITATIONS].map((row): [string, AfterChange] => [row.invitation_id, { row: { ...row, state: "withdrawn" } }]),
 );
@@ -152,7 +152,7 @@ const ROLE_FIELDS = z.strictObject({ role: seatRole });
 const SEAT_KEY = { team_id: idOf("team"), user_id: idOf("usr"), version };
 
 // 通るとチームの持ち主の席が 0 になる要求の拒み。席の役割を変える・席を外す 2 操作が同じ理由で返す
-// （docs/design/api.md の「持ち主を 0 人にしない」）。判定は版・状態の食い違いの後に掛かる
+// （docs/nd-factory/detail/users-and-teams.md の「持ち主を 0 人にしない」）。判定は版・状態の食い違いの後に掛かる
 const LAST_OWNER = [{ code: "last_owner", status: 409, when: "always" }] as const;
 
 // 席と招待の一覧への反映先は、読み出しの対象（一覧のアイテムのチームの ID）を指す。ダミーは一覧を読むアイテムの ID で書いた後の記録を引くため、

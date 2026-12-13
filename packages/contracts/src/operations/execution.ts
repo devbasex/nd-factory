@@ -9,12 +9,12 @@ import { list, uuid } from "./samples.ts";
 import { TEAM_A, teamScopeItem } from "./team-scope.ts";
 
 // F17: 実行の場所と推論の手段・持ち込みのキー（受け持つ子 #6）。
-// 画面 R11 が読み書きする操作の最初の形は #28 が書く（docs/design/api.md の分担の表）
+// 画面 R11 が読み書きする操作の最初の形は #28 が書く
 const { read, human } = ownedBy("#6");
 
 const one = <T>(item: T) => ({ ok: true, item });
 
-// チームの既定の実行の場所と推論の手段（data.md のチームの default_place・default_inference）。
+// チームの既定の実行の場所と推論の手段（rows/teams.ts のチームの default_place・default_inference）。
 // スプリントを始める画面（R4）は読むだけで出し、変えるのは実行の場所の画面（R11）
 const executionSettings = z.strictObject({ team_id: idOf("team"), place, inference, version });
 type ExecutionSettings = z.infer<typeof executionSettings>;
@@ -24,7 +24,7 @@ const SETTINGS: ExecutionSettings = { team_id: TEAM_A, place: "hosted", inferenc
 // 実行の場所と推論の手段の入力欄（R11 の「変える」）
 const SETTINGS_FIELDS = z.strictObject({ place, inference });
 
-// 持ち込みのキーの 1 行（data.md の持ち込みのキーの行とキーの最後に使った時刻の行）。キーの値と値の一部
+// 持ち込みのキーの 1 行（rows/teams.ts の持ち込みのキーの行とキーの最後に使った時刻の行）。キーの値と値の一部
 // （末尾の数文字・ハッシュなど、値から導ける列）は持たない（I9・設計文書の「非機能の実現方式」のセキュリティの行）
 const provider = z.string().min(1).max(64);
 const modelKeyRow = z.strictObject({
@@ -81,7 +81,7 @@ export const EXECUTION_OPERATIONS = [
     rowId: "model_key_id",
     examples: { normal: [list(MODEL_KEYS)], edge: [list([modelKey(3, { provider: "p".repeat(64) })])], after: { "model_keys.create": CREATED_KEYS } },
   }),
-  // 持ち込みのキーは秘密の値（docs/design/api.md の人だけの操作の理由）
+  // 持ち込みのキーは秘密の値（docs/nd-factory/detail/api.md の「人に限る操作」）
   human(
     "model_keys.create",
     ["F17"],

@@ -1,10 +1,21 @@
 ---
 covers:
-  - "apps/web/{index.html,package.json,playwright.config.ts,tsconfig.json,vite.config.ts}"
-  - "apps/web/{public,scripts}/**"
-  - "apps/web/src/{main.tsx,runtime-config.ts}"
-  - "apps/web/src/app/{App.tsx,compose.ts,operations.ts}"
-  - "apps/web/src/{dummy,i18n,routes,ui}/**"
+  - "apps/web/index.html"
+  - "apps/web/package.json"
+  - "apps/web/playwright.config.ts"
+  - "apps/web/tsconfig.json"
+  - "apps/web/vite.config.ts"
+  - "apps/web/public/**"
+  - "apps/web/scripts/**"
+  - "apps/web/src/main.tsx"
+  - "apps/web/src/runtime-config.ts"
+  - "apps/web/src/app/App.tsx"
+  - "apps/web/src/app/compose.ts"
+  - "apps/web/src/app/operations.ts"
+  - "apps/web/src/dummy/**"
+  - "apps/web/src/i18n/**"
+  - "apps/web/src/routes/**"
+  - "apps/web/src/ui/**"
 ---
 # 画面の土台
 

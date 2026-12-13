@@ -4,7 +4,7 @@ import { idOf, UUID_V7_PATTERN } from "../ids.ts";
 import { githubIssueRef, utcDateTime } from "../values.ts";
 import { identifier, inference, overwriteRow, place, reasonCode, type RowKey, SEQ_DIGITS, seqKey } from "./common.ts";
 
-// db-sprints の行（スプリント・レーン・区間）。レーンは全体の設計（docs/design/data.md の「テーブル定義」）の列
+// db-sprints の行（スプリント・レーン・区間）。レーンは全体の設計の列
 
 export const sprintState = z.enum(["running", "finished", "stopped", "canceled"]);
 export const segmentResult = z.enum(["done", "needs_decision", "failed"]);

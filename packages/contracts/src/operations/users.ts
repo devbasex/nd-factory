@@ -8,12 +8,12 @@ import { IDEMPOTENT, ownedBy, SYNC_OUTBOUND } from "./marks.ts";
 import { SAMPLE_SELF_ID } from "./organizers.ts";
 
 // F1・F2: サインイン・利用者・IdP のログインの組（受け持つ子 #4）。
-// 画面 R14 が読み書きする操作の最初の形は #28 が書く（docs/design/api.md の分担の表）
+// 画面 R14 が読み書きする操作の最初の形は #28 が書く
 const { read, write, human } = ownedBy("#4");
 
 const idp = z.enum(["google", "github"]);
 
-// 利用者のログインの組（data.md の USER#<利用者> / LOGIN#<IdP>#<主体>）。外すアイテムは一覧で読んだ bound_auth_time を持つ
+// 利用者のログインの組（rows/users.ts の USER#<利用者> / LOGIN#<IdP>#<主体>）。外すアイテムは一覧で読んだ bound_auth_time を持つ
 const loginRow = z.strictObject({
   idp,
   subject: z.string().min(1).max(255),
@@ -38,7 +38,7 @@ const selfRow = z.strictObject({
 });
 type SelfRow = z.infer<typeof selfRow>;
 
-// ログインをつなぐ流れの ID（認可の URL の state。data.md の LINK#<流れの ID>）
+// ログインをつなぐ流れの ID（認可の URL の state。rows/users.ts の LINK#<流れの ID>）
 const LINK_ID = "01935b4e-7c2a-7d10-8f3e-00000000f0b1";
 
 // 自分の設定の入力欄。呼び名は 0〜32 字（空は未設定）、言語は ja か en、時刻帯は IANA の名前の形（名前の実在はハンドラーが照らす）

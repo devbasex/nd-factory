@@ -8,12 +8,12 @@ import { pageItem } from "./paging.ts";
 import { list, PROJECT_A, PROJECT_B, uuid } from "./samples.ts";
 
 // F16・F20: 委任・操作の記録（受け持つ子 #11）。
-// 画面 R14 が読み書きする操作の最初の形は #28 が書く（docs/design/api.md の分担の表）
+// 画面 R14 が読み書きする操作の最初の形は #28 が書く
 const { read, human } = ownedBy("#11");
 
 const kind = z.enum(["read", "run", "manage"]);
 
-// 委任の一覧の行（docs/design/api.md の「委任」と、screens.md の R14 の委任の一覧の項目）。token は持たない
+// 委任の一覧の行（docs/nd-factory/detail/api.md の「委任」と、screens.md の R14 の委任の一覧の項目）。token は持たない
 const delegationRow = z.strictObject({
   delegation_id: idOf("dlg"),
   client_name: z.string().min(1).max(64),
@@ -38,7 +38,7 @@ const CREATE_FIELDS = z.discriminatedUnion("scope_local_machines", [
   z.strictObject({ ...CREATE_COMMON, scope_local_machines: z.literal(true), project_ids: z.array(idOf("prj")).max(100) }),
   z.strictObject({ ...CREATE_COMMON, scope_local_machines: z.literal(false), project_ids: z.array(idOf("prj")).min(1).max(100) }),
 ]);
-// 取り消しの入力欄。理由は任意（docs/design/api.md の「承認する以外の答えの理由」）
+// 取り消しの入力欄。理由は任意（docs/nd-factory/detail/api.md の「承認する以外の答えの理由」）
 const REVOKE_FIELDS = z.strictObject({ reason: z.string().min(1).max(2000).optional() });
 
 const delegation = (n: number, over: Partial<DelegationRow>): DelegationRow => ({
@@ -108,7 +108,7 @@ export const DELEGATION_OPERATIONS = [
 // 操作の記録の入口（screens.md の R13 の入口の値）
 const entry = z.enum(["screen", "api", "mcp", "runner", "machine", "github", "scheduled", "db_setup"]);
 
-// 操作の記録の 1 行（screens.md の R13 の項目と data.md の操作の記録の列）。主体は人か、だれの委任のどのクライアントか。
+// 操作の記録の 1 行（screens.md の R13 の項目と rows/audit.ts の操作の記録の列）。主体は人か、だれの委任のどのクライアントか。
 // 秘密と個人情報の値は記録に無いので、行の形にも持たない（I9）。対象は操作の対象の ID
 const actor = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("human"), user_id: idOf("usr"), display_name: z.string().max(32) }),

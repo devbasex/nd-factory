@@ -10,7 +10,7 @@ import { APPROVAL_A, list, PROJECT_A, PROJECT_B, QUESTION_A, SPRINT_A, uuid } fr
 // F14・F15: 知らせ・通知先（受け持つ子 #8）
 const { read, write, human } = ownedBy("#8");
 
-// 通知の行（自分宛てだけ）。data.md の通知の列から、送り手だけが使う送達の状態を除く
+// 通知の行（自分宛てだけ）。rows/notices.ts の通知の列から、送り手だけが使う送達の状態を除く
 const noticeListRow = z.strictObject({
   notice_id: idOf("ntc"),
   project_id: idOf("prj"),
@@ -58,7 +58,7 @@ export const NOTICE_OPERATIONS = [
   read("notification_targets.list", ["F15"]),
   // Slack の登録を始め、認可の取引を人のサインインセッションに結ぶ（docs/design/execution.md#slack-の登録）
   human("notification_targets.authorize", ["F15"], "notification_targets.list"),
-  // 送信先の値は秘密の値（docs/design/api.md の人だけの操作の理由）
+  // 送信先の値は秘密の値（docs/nd-factory/detail/api.md の「人に限る操作」）
   human("notification_targets.create", ["F15"], "notification_targets.list", { ...IDEMPOTENT, secretInput: true }),
   // 試しの知らせを外へ送る（要求の中で外へ働きかける）
   write("notification_targets.test", ["F15"], "manage", { ...IDEMPOTENT, ...SYNC_OUTBOUND }),

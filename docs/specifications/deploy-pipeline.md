@@ -22,7 +22,7 @@
 | 設置 | 設定のファイルの `prefix` と `environment` の組で決まる 1 組の資源 |
 | 起点のブランチ | 設定の `pipeline.repository` と `pipeline.branch` が指すブランチ |
 | NDF の契約の照合 | このリポジトリの NDF の使い方が、NDF の公開する契約と食い違わないかを調べる検査（[仕様](ndf-contract-use.md)） |
-| 段階 | 承認や一部の問いへの回答を人に限るか（`human`）、AI の委任にも許すか（`ai`）。規則は [API の文書の人の確定の段階](../design/api.md#人の確定の段階) |
+| 段階 | 承認や一部の問いへの回答を人に限るか（`human`）、AI の委任にも許すか（`ai`）。規則は [API の文書の人の確定の段階](../nd-factory/detail/api.md#人の確定の段階) |
 | 宣言した本番 | 設定の `launch_declared` が真で、`environment_kind` が `production` の設置 |
 | 宣言の記録 | 商用利用を宣言した事実を残す SSM のパラメーター `/<prefix>/<environment>/launch-declared` |
 | 運用担当者 | 運用する環境の AWS で操作する権限を持つ人 |
@@ -180,7 +180,7 @@ graph LR
 
 - 宣言の記録がある（現在の値によらない）か、`ParameterNotFound` 以外の理由で読めないときは拒む
 - 設定のパラメーターそのものを読めないときは拒む
-- 判定の規則の文章の正本は [API の文書](../design/api.md#人の確定の段階)、機械が読む正本は `packages/contracts/test/fixtures/confirmation-stage-cases.json` である。合成の側（#181）も同じ表を読む
+- 判定の規則の文章の正本は [API の文書](../nd-factory/detail/api.md#人の確定の段階)、機械が読む正本は `packages/contracts/test/fixtures/confirmation-stage-cases.json` である。合成の側（#181）も同じ表を読む
 
 今の設定のスキーマは 2 つのキーを受け付けないので、期待する段階は `human` になり、宣言の記録が無ければ反映は通る。
 
@@ -268,7 +268,7 @@ qualifier は 8 桁に縮めた値なので、違う設置が同じ値になり�
 
 段階を決める設定を変える経路は、運用担当者が打つ設置のコマンド（`--stack pipeline`）だけである。起点のブランチのレビューは段階の変更の認可にならない。段階は合成のときに取り込み、API は動いている間にパラメーターを読まない。
 
-反映のステージが版を比べるので、書き換える前に準備した実行は反映されない。書き換えの手順は [手順書](../operations/pipeline-approval.md#設定を書き換える手順) にある。設置のコマンドによる直接の反映の扱いと、商用利用の開始の条件は [API の文書](../design/api.md#人の確定の段階) が定める。
+反映のステージが版を比べるので、書き換える前に準備した実行は反映されない。書き換えの手順は [手順書](../operations/pipeline-approval.md#設定を書き換える手順) にある。設置のコマンドによる直接の反映の扱いと、商用利用の開始の条件は [API の文書](../nd-factory/detail/api.md#人の確定の段階) が定める。
 
 ## データ・設定
 
@@ -388,7 +388,7 @@ AWS の上の実際の操作では、次を確かめていない（テストは�
 - [反映のパイプラインの手順](../operations/pipeline-approval.md)
 - [設置の手順](../operations/setup.md)・[設定のファイル](../operations/settings.md)
 - [プラットフォームの文書の反映と設置](../design/platform.md#反映と設置)
-- [API の文書の人の確定の段階](../design/api.md#人の確定の段階)
+- [API の文書の人の確定の段階](../nd-factory/detail/api.md#人の確定の段階)
 - [NDF の契約の使い方と照合](ndf-contract-use.md)
 - 課題: https://github.com/devbasex/nd-factory/issues/164 ・実装の PR: https://github.com/devbasex/nd-factory/pull/190
 - 設計のレビューで対応していない指摘: https://github.com/devbasex/nd-factory/issues/187

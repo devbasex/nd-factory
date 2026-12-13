@@ -25,7 +25,7 @@
 
 | 要素 | 置き場 | 責務 |
 | --- | --- | --- |
-| スキーマの正本の送り方 `httpTransport` | `packages/contracts/src/client.ts` | `POST <baseUrl>/v1/<entity>/<verb>` の URL・見出し・JSON の本文を組み、引数で受けた `fetch` で送る（[スキーマの正本と横断の部品の仕様](./contracts-and-core.md)） |
+| スキーマの正本の送り方 `httpTransport` | `packages/contracts/src/client.ts` | `POST <baseUrl>/v1/<entity>/<verb>` の URL・見出し・JSON の本文を組み、引数で受けた `fetch` で送る（[スキーマの正本と横断の部品の仕様](../nd-factory/detail/contracts.md)） |
 | 画面の送信の口 | `apps/web/src/offline/api-transport.ts` | サインインのロックと送るセッションの照合を通してから `httpTransport` を呼び、通信の失敗を `network` に分ける（[画面の基盤の仕様](./screen-foundation.md)） |
 | ルートごとのクライアント | `apps/web/src/app/operations.ts` | ルートごとに呼べる操作の一覧（`apps/web/src/routes/route-operations.generated.ts`。生成物）で操作の名前と型を絞り、送信の口を通して送る |
 | 起動の組み立て | `apps/web/src/app/compose.ts` | 大域の `fetch` を取り出し、送信の口へ渡す |
@@ -183,5 +183,5 @@ ESLint の検査は次の 3 つで組む。
 
 - [画面の設計の「API へ送る部品」](../design/screens.md#api-へ送る部品)
 - [プラットフォームの設計の横断の部品の保存先の基準](../design/platform.md#横断の部品の保存先の基準)
-- [画面の基盤の仕様](./screen-foundation.md)・[端末のデータとそろえ方の仕様](./screen-offline-data.md)・[スキーマの正本と横断の部品の仕様](./contracts-and-core.md)
+- [画面の基盤の仕様](./screen-foundation.md)・[端末のデータとそろえ方の仕様](./screen-offline-data.md)・[スキーマの正本と横断の部品の仕様](../nd-factory/detail/contracts.md)
 - 課題: 画面が API へ要求を送る部品の置き場・送り先・送り直しの決まりを設計書に書く（ https://github.com/devbasex/nd-factory/issues/92 ）

@@ -522,5 +522,5 @@ API の CORS は `Date` ヘッダーを公開する（`infra/lib/app-stack.ts` �
 
 - [画面の文書](../design/screens.md)（画面マップ・共通の部品・オフライン・国際化の決まり）
 - [端末のデータとそろえ方](screen-offline-data.md)
-- [スキーマの正本と横断の部品](contracts-and-core.md)
+- [スキーマの正本と横断の部品](../nd-factory/detail/contracts.md)
 - 機能の画面 [#28](https://github.com/devbasex/nd-factory/issues/28)、利用者とチーム [#4](https://github.com/devbasex/nd-factory/issues/4)、画面の基盤の続き [#196](https://github.com/devbasex/nd-factory/issues/196)

@@ -2,7 +2,7 @@
 
 ## 概要
 
-画面 R1（サインイン）・R2（サインインの後に開くオーガナイザーの一覧）・R9（チーム）・R14（自分の設定）が、[利用者とチームの 18 操作](users-and-teams.md) を呼んで実際のデータを出している。この文書は、画面の側の次の仕組みを書く。
+画面 R1（サインイン）・R2（サインインの後に開くオーガナイザーの一覧）・R9（チーム）・R14（自分の設定）が、[利用者とチームの 18 操作](../nd-factory/detail/users-and-teams.md) を呼んで実際のデータを出している。この文書は、画面の側の次の仕組みを書く。
 
 | 仕組み | 置き場 |
 | --- | --- |
@@ -53,7 +53,7 @@
 ## 対象範囲
 
 - 対象: R1・R2・R9・R14 の API 接続、サインインの確定とログインのキャッシュ、ログインをつなぐ流れ、サインアウトと今のログインの連携の解除の途中のフラグ、理由のコードの翻訳
-- 対象外: API の側（[利用者とチームの 18 操作](users-and-teams.md)）。端末のキャッシュからの表示・まだ送れていない操作の列・つながったときのそろえ方（[端末のデータとそろえ方](screen-offline-data.md)）。R2 の手元の会話の区画（[#399](https://github.com/devbasex/nd-factory/issues/399)）とサービスのオーガナイザーの区画（[#10](https://github.com/devbasex/nd-factory/issues/10)）の中身
+- 対象外: API の側（[利用者とチームの 18 操作](../nd-factory/detail/users-and-teams.md)）。端末のキャッシュからの表示・まだ送れていない操作の列・つながったときのそろえ方（[端末のデータとそろえ方](screen-offline-data.md)）。R2 の手元の会話の区画（[#399](https://github.com/devbasex/nd-factory/issues/399)）とサービスのオーガナイザーの区画（[#10](https://github.com/devbasex/nd-factory/issues/10)）の中身
 
 ## 仕様
 
@@ -110,7 +110,7 @@ R2 は、区画の印 `SECTION_READS = { local: true, service: false }` を `rea
 
 ### ログインをつなぐ流れ
 
-流れの ID・2 つの冪等キー・認可コード・段は、このタブの `sessionStorage`（キー `nd.link`）にだけ置き、流れの終わりの結果を受けるまで消さない。戻り先・照合・送り直し・キャッシュを消す終端の結果は、[全体の詳細設計の `verifyLoginToLink`](../design/detail.md#認証) の (3) のとおりである。`error` つきの戻りか `code` の無い戻りは、交換を送らずにキャッシュを消し、元のセッションのまま R14 を出す。
+流れの ID・2 つの冪等キー・認可コード・段は、このタブの `sessionStorage`（キー `nd.link`）にだけ置き、流れの終わりの結果を受けるまで消さない。戻り先・照合・送り直し・キャッシュを消す終端の結果は、[全体の詳細設計の `verifyLoginToLink`](../nd-factory/detail/api.md#認証と主体) の (3) のとおりである。`error` つきの戻りか `code` の無い戻りは、交換を送らずにキャッシュを消し、元のセッションのまま R14 を出す。
 
 ### サインアウトと連携の解除の途中のフラグ
 
@@ -152,7 +152,7 @@ R2 は、区画の印 `SECTION_READS = { local: true, service: false }` を `rea
 | `SECTION_READS` | `apps/web/src/screens/organizers.tsx` | `{ local: false, service: false }` |
 | 途中のフラグのキー | `apps/web/src/offline/signout-flag.ts` | `nd.signout`・`nd.unlink`（`localStorage`） |
 | つなぐ流れのキャッシュのキー | `apps/web/src/app/link-flow.ts` | `nd.link`（`sessionStorage`） |
-| `idps` | 画面の設定の値（`config.json`） | [利用者とチームの 18 操作の「画面の設定の値 `idps`」](users-and-teams.md#画面の設定の値-idps) |
+| `idps` | 画面の設定の値（`config.json`） | [利用者とチームの 18 操作の「画面の設定の値 `idps`」](../nd-factory/detail/users-and-teams.md#画面に渡すサインインの選択肢) |
 
 ## エラー処理
 
@@ -189,8 +189,8 @@ R2 は、区画の印 `SECTION_READS = { local: true, service: false }` を `rea
 
 ## 関連リンク
 
-- [利用者とチームの 18 操作](users-and-teams.md)
+- [利用者とチームの 18 操作](../nd-factory/detail/users-and-teams.md)
 - [画面の基盤](screen-foundation.md)・[端末のデータとそろえ方](screen-offline-data.md)
-- [ログインの連携の解除とサインインを守る横断の部品](login-unlink-and-session-guards.md)
-- 全体の設計: [画面](../design/screens.md)・[詳細設計](../design/detail.md)
+- [ログインの連携の解除とサインインを守る横断の部品](../nd-factory/detail/signin.md#ログインを外す)
+- 全体の設計: [画面](../design/screens.md)・[詳細設計](../nd-factory/detail/core.md)
 - 課題: 利用者とチーム（ [#4](https://github.com/devbasex/nd-factory/issues/4) ）

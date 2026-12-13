@@ -117,7 +117,7 @@ const KIND_KEYS: Record<(typeof KINDS)[number], MessageKey> = {
   manage: "screens.me.delegations.kinds.manage",
 };
 
-// 期限の選択肢（1 時間〜30 日。既定は 7 日。docs/design/api.md の「委任」）
+// 期限の選択肢（1 時間〜30 日。既定は 7 日。docs/nd-factory/detail/api.md の「委任」）
 const HOUR_MS = 3_600_000;
 const EXPIRES = [
   { value: "1h", ms: HOUR_MS, key: "screens.me.delegations.expiresIn.1h" },

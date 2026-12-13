@@ -22,7 +22,7 @@ import { createCognitoAdmin, createCognitoClient } from "../modules/users/cognit
 import { createUserHandlers, type UserModuleConfig, type UserModuleDeps } from "../modules/users/index.ts";
 import { createAuthReaders } from "../modules/users/readers.ts";
 
-// HTTP の振り分けの起点（docs/specifications/contracts-and-core.md の「API の起点と骨組みの関数」）。readHttpCall → dispatch → writeHttpResponse を通す。
+// HTTP の振り分けの起点（docs/nd-factory/detail/api.md の「流れ」）。readHttpCall → dispatch → writeHttpResponse を通す。
 // ハンドラーの表は、#4 の利用者とログインの 7 操作と、チーム・席・招待の 11 操作（#4 の詳細設計「API の起点の配線」）
 
 // 関数の名前（ログの文脈の fn）

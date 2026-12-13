@@ -14,7 +14,7 @@ import { TEAM_A, teamScopeItem } from "./team-scope.ts";
 // F19: 使った量・費用の記録・月の上限額（受け持つ子 #29）
 const { read, human } = ownedBy("#29");
 
-// 費用の記録の行（data.md の費用の記録の列）。スプリントの詳細（R5）は 1 つのスプリントの記録を足して費用を出す
+// 費用の記録の行（rows/usage.ts の費用の記録の列）。スプリントの詳細（R5）は 1 つのスプリントの記録を足して費用を出す
 const usageRecordRow = z.strictObject({
   project_id: idOf("prj"),
   sprint_id: idOf("spr"),
@@ -38,7 +38,7 @@ const record = (seq: number, amount: number, occurred: string) => ({
   occurred_at: occurred,
 });
 
-// 今月の使える量（data.md の月の使った量とチームの月間上限額）。start_blocked は使える量の判定が返す
+// 今月の使える量（rows/teams.ts の月の使った量とチームの月間上限額）。start_blocked は使える量の判定が返す
 // 「今スプリントを始められない」理由のコードで、始められるなら null。画面は上限を自分で比べず、料金プランの名前で分岐しない（I8）
 const usageItem = z.strictObject({
   team_id: idOf("team"),
