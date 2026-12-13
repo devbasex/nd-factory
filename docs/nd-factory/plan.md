@@ -22,7 +22,9 @@
 
 ## 波の表
 
-01 の分だけを書く。
+マイルストーンごとに分けて書く。波の番号はマイルストーンごとに 1 から数える。
+
+### 01 手元の会話を画面で使う
 
 | 波 | Issue | 待つもの |
 | --- | --- | --- |
@@ -38,25 +40,45 @@
 
 文書の一式の移し替え（[#507]・[#509]・[#510]）は波の外で先に進める。
 
+### 02 チームで使い始める
+
+| 波 | Issue | 待つもの |
+| --- | --- | --- |
+| 1 | [#441]・[#461]・[#462]・[#290]・[#76]・[#445]・[#167] | 無し |
+| 2 | [#375] | GitHub の OAuth App の登録と秘密の登録（人の操作） |
+
+- 1 の波の 7 件には意味の依存が無い。同じファイルを触る組（[#441] と [#461]）も、衝突はマージの直前に解く
+- [#375] は検証環境での人の操作が要るので、`ndf run` に流さず、手順をまとめて持ち主に頼む
+- [#360] は、残っていた穴が [PR #524] で直っていたので、実装せずに閉じた
+
 ## 波の決まり
 
 - 順番を付けるのは、先に出来ていないと作れない意味の依存があるときだけ。同じファイルを触ることは理由にしない。衝突はマージの直前に `ndf run` が解く
 - 波ごとに `ndf run <番号>... --lanes 5` を流し、終わりに `ndf run --report` を見る
-- 02 から後の波は、01 が終わるときに決める
+- 03 から後の波は、02 が終わるときに決める
 
+[#76]: https://github.com/devbasex/nd-factory/issues/76
+[#167]: https://github.com/devbasex/nd-factory/issues/167
 [#196]: https://github.com/devbasex/nd-factory/issues/196
 [#237]: https://github.com/devbasex/nd-factory/issues/237
 [#289]: https://github.com/devbasex/nd-factory/issues/289
+[#290]: https://github.com/devbasex/nd-factory/issues/290
 [#291]: https://github.com/devbasex/nd-factory/issues/291
 [#299]: https://github.com/devbasex/nd-factory/issues/299
+[#360]: https://github.com/devbasex/nd-factory/issues/360
 [#363]: https://github.com/devbasex/nd-factory/issues/363
+[#375]: https://github.com/devbasex/nd-factory/issues/375
 [#399]: https://github.com/devbasex/nd-factory/issues/399
 [#400]: https://github.com/devbasex/nd-factory/issues/400
 [#401]: https://github.com/devbasex/nd-factory/issues/401
 [#402]: https://github.com/devbasex/nd-factory/issues/402
 [#403]: https://github.com/devbasex/nd-factory/issues/403
 [#439]: https://github.com/devbasex/nd-factory/issues/439
+[#441]: https://github.com/devbasex/nd-factory/issues/441
+[#445]: https://github.com/devbasex/nd-factory/issues/445
 [#460]: https://github.com/devbasex/nd-factory/issues/460
+[#461]: https://github.com/devbasex/nd-factory/issues/461
+[#462]: https://github.com/devbasex/nd-factory/issues/462
 [#493]: https://github.com/devbasex/nd-factory/issues/493
 [#498]: https://github.com/devbasex/nd-factory/issues/498
 [#507]: https://github.com/devbasex/nd-factory/issues/507
@@ -64,3 +86,4 @@
 [#510]: https://github.com/devbasex/nd-factory/issues/510
 [#520]: https://github.com/devbasex/nd-factory/issues/520
 [#521]: https://github.com/devbasex/nd-factory/issues/521
+[PR #524]: https://github.com/devbasex/nd-factory/pull/524
