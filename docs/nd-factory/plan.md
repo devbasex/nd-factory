@@ -45,29 +45,74 @@
 | 波 | Issue | 待つもの |
 | --- | --- | --- |
 | 1 | [#441]・[#461]・[#462]・[#290]・[#76]・[#445]・[#167] | 無し |
-| 2 | [#555]・[#556]・[#557] | 無し（1 の波の間に見つけた） |
+| 2 | [#555]・[#556]・[#557]・[#564] | 無し（1 の波の間に見つけた） |
 | 3 | [#375] | GitHub のアカウントを使う人の操作。仲介の設置は済んでいる |
 
 - 1 の波の 7 件には意味の依存が無い。同じファイルを触る組（[#441] と [#461]）も、衝突はマージの直前に解く
 - [#375] は検証環境での人の操作が要るので、`ndf run` に流さず、手順をまとめて持ち主に頼む
 - [#360] は、残っていた穴が [PR #524] で直っていたので、実装せずに閉じた
 
+### 03 画面から開発を流す
+
+| 波 | Issue | 待つもの |
+| --- | --- | --- |
+| 1 | [#566] | 無し |
+| 1 | [#5]（[#144]・[#259] を一緒に作る） | 無し |
+| 2 | [#6]（[#59]・[#87]・[#112]・[#255] を一緒に作る） | [#566]・[#5] |
+| 2 | [#7]（[#119]・[#266] を一緒に作る） | [#566] |
+| 2 | [#285]・[#287] | [#5] |
+| 3 | [#8] | [#6] |
+| 3 | [#374] | [#7] |
+| 3 | [#29]（[#126] を一緒に作る）・[#258] | [#6] |
+| 4 | [#286]（[#94]・[#170]・[#293] を一緒に作る） | [#8] |
+| 4 | [#9] | [#6]・[#8] |
+| 5 | [#568]（ベンチマーク: carte と carul の開発を画面から流す） | [#5]・[#6]・[#7] と、そのリポジトリの `ndf run` への移行が終わること |
+
+- 「一緒に作る」は、単独では動くものにならず、その機能を作る時に決めればよい Issue である。`ndf run` には、先に書いた Issue の番号だけを渡し、本文に一緒に作る Issue の受け入れ条件を写してから流す
+- [#568] は、[#5]・[#6]・[#7] が動いて、carte の移行が終われば、3・4 の波を待たずに始めてよい。見つけた不足は、その時の波に足す
+- [#240]（署名つきの自動更新の守り）は、署名つきの自動更新を作る前に決める。03 では作らないので波に入れない
+- [#566] の結果で [#6] から後の中身が変わるので、2 の波を流す前に、待つものと一緒に作る Issue を見直す
+
 ## 波の決まり
 
 - 順番を付けるのは、先に出来ていないと作れない意味の依存があるときだけ。同じファイルを触ることは理由にしない。衝突はマージの直前に `ndf run` が解く
-- 波ごとに `ndf run <番号>... --lanes 5` を流し、終わりに `ndf run --report` を見る
-- 03 から後の波は、02 が終わるときに決める
+- 波ごとに `ndf run <番号>... --concurrency 5` を流し、終わりに `ndf run --report` を見る
+- 04 から後の波は、03 が終わるときに決める
 
+[#5]: https://github.com/devbasex/nd-factory/issues/5
+[#6]: https://github.com/devbasex/nd-factory/issues/6
+[#7]: https://github.com/devbasex/nd-factory/issues/7
+[#8]: https://github.com/devbasex/nd-factory/issues/8
+[#9]: https://github.com/devbasex/nd-factory/issues/9
+[#29]: https://github.com/devbasex/nd-factory/issues/29
+[#59]: https://github.com/devbasex/nd-factory/issues/59
 [#76]: https://github.com/devbasex/nd-factory/issues/76
+[#87]: https://github.com/devbasex/nd-factory/issues/87
+[#94]: https://github.com/devbasex/nd-factory/issues/94
+[#112]: https://github.com/devbasex/nd-factory/issues/112
+[#119]: https://github.com/devbasex/nd-factory/issues/119
+[#126]: https://github.com/devbasex/nd-factory/issues/126
+[#144]: https://github.com/devbasex/nd-factory/issues/144
 [#167]: https://github.com/devbasex/nd-factory/issues/167
+[#170]: https://github.com/devbasex/nd-factory/issues/170
 [#196]: https://github.com/devbasex/nd-factory/issues/196
 [#237]: https://github.com/devbasex/nd-factory/issues/237
+[#240]: https://github.com/devbasex/nd-factory/issues/240
+[#255]: https://github.com/devbasex/nd-factory/issues/255
+[#258]: https://github.com/devbasex/nd-factory/issues/258
+[#259]: https://github.com/devbasex/nd-factory/issues/259
+[#266]: https://github.com/devbasex/nd-factory/issues/266
+[#285]: https://github.com/devbasex/nd-factory/issues/285
+[#286]: https://github.com/devbasex/nd-factory/issues/286
+[#287]: https://github.com/devbasex/nd-factory/issues/287
 [#289]: https://github.com/devbasex/nd-factory/issues/289
 [#290]: https://github.com/devbasex/nd-factory/issues/290
 [#291]: https://github.com/devbasex/nd-factory/issues/291
+[#293]: https://github.com/devbasex/nd-factory/issues/293
 [#299]: https://github.com/devbasex/nd-factory/issues/299
 [#360]: https://github.com/devbasex/nd-factory/issues/360
 [#363]: https://github.com/devbasex/nd-factory/issues/363
+[#374]: https://github.com/devbasex/nd-factory/issues/374
 [#375]: https://github.com/devbasex/nd-factory/issues/375
 [#399]: https://github.com/devbasex/nd-factory/issues/399
 [#400]: https://github.com/devbasex/nd-factory/issues/400
@@ -90,4 +135,7 @@
 [#555]: https://github.com/devbasex/nd-factory/issues/555
 [#556]: https://github.com/devbasex/nd-factory/issues/556
 [#557]: https://github.com/devbasex/nd-factory/issues/557
+[#564]: https://github.com/devbasex/nd-factory/issues/564
+[#566]: https://github.com/devbasex/nd-factory/issues/566
+[#568]: https://github.com/devbasex/nd-factory/issues/568
 [PR #524]: https://github.com/devbasex/nd-factory/pull/524
