@@ -126,7 +126,7 @@ graph LR
 | --- | --- |
 | K1 | 漏れの値の受け方（CI の秘密）・検査ごとの落とし方と出力の形 |
 | K2 | 操作の表の形・生成物の置き場・横断の部品の関数の形・ダミーデータの作り方 |
-| K3 | 部品の一覧と状態・控えの量の上限・そろえ方の食い違いの解き方の細部（控えの期間 14 日とキーの決まりは [画面の文書](../../design/screens.md) が決めた） |
+| K3 | 部品の一覧と状態・控えの量の上限・そろえ方の食い違いの解き方の細部（控えの期間 14 日とキーの決まりは [画面の文書](../../nd-factory/detail/web-screens.md) が決めた） |
 | K4 | 画面ごとの項目の並び・空と誤りの見せ方の文言のキー |
 | K5 | VPC の CIDR の既定・Aurora の最大 ACU の既定・ECS のタスクの大きさの既定・予算の既定・実測の手順 |
 | K6 | ログインの組の結び付け・招きの期限・席の役割の変え方 |
@@ -170,7 +170,7 @@ graph LR
 | `packages/contracts/` | K2（生成のスクリプトの関数） |
 | `apps/api/src/entries/` | K2・K8・K10 |
 | `apps/api/src/modules/` | K6〜K12 |
-| `apps/web/` | K3・K4（[画面の文書](../../design/screens.md) に沿う） |
+| `apps/web/` | K3・K4（[画面の文書](../../nd-factory/detail/web-screens.md) に沿う） |
 | `apps/runner/` | K8 |
 | `apps/nd-runtime/` | K9 |
 | `apps/db-prep/` | K5・K8 |

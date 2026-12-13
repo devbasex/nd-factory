@@ -9,7 +9,7 @@
 | 利用者とログイン（7） | `sessions.create`・`sessions.delete`・`users.get`・`users.update`・`login_links.create`・`logins.create`・`logins.delete` |
 | チーム・席・招待（11） | `teams.list`・`teams.get`・`teams.create`・`teams.update`・`seats.list`・`seats.update`・`seats.delete`・`invitations.list`・`invitations.create`・`invitations.accept`・`invitations.delete` |
 
-この文書は、API の側（ハンドラー・認証の読み手・Cognito の管理の呼び出し）、スキーマの正本（`packages/contracts/`）、アプリのスタックと反映の前の検査を書く。画面の側（サインインの順・ログインのキャッシュ・サインアウトと連携の解除の途中のフラグ・R2 の見せ方）は [利用者とチームの画面](users-and-teams-screens.md) にある。
+この文書は、API の側（ハンドラー・認証の読み手・Cognito の管理の呼び出し）、スキーマの正本（`packages/contracts/`）、アプリのスタックと反映の前の検査を書く。画面の側（サインインの順・ログインのキャッシュ・サインアウトと連携の解除の途中のフラグ・R2 の見せ方）は [利用者とチームの画面](../nd-factory/detail/signin.md) にある。
 
 ## 用語
 
@@ -65,7 +65,7 @@ graph TD
 ## 対象範囲
 
 - 対象: 18 操作のハンドラー、認証と認可へ渡す読み手、Cognito の管理の呼び出し、スキーマの正本の操作と行の定義、アプリのスタックの表・関数・経路、`db-users` を作り直す反映の前の検査
-- 対象外: 画面の側（[利用者とチームの画面](users-and-teams-screens.md)）。解除の予約・実行のリース・結果の照会・サインアウトしたセッションの照合の部品そのもの（[横断の部品の確定仕様](login-unlink-and-session-guards.md)）。GitHub の仲介（[GitHub のサインインの仲介](github-signin-broker.md)）。委任の token（[#11](https://github.com/devbasex/nd-factory/issues/11)）。古い利用者の表 `accounts` の削除（[#15](https://github.com/devbasex/nd-factory/issues/15)）
+- 対象外: 画面の側（[利用者とチームの画面](../nd-factory/detail/signin.md)）。解除の予約・実行のリース・結果の照会・サインアウトしたセッションの照合の部品そのもの（[横断の部品の確定仕様](login-unlink-and-session-guards.md)）。GitHub の仲介（[GitHub のサインインの仲介](github-signin-broker.md)）。委任の token（[#11](https://github.com/devbasex/nd-factory/issues/11)）。古い利用者の表 `accounts` の削除（[#15](https://github.com/devbasex/nd-factory/issues/15)）
 
 ## 仕様
 
@@ -359,7 +359,7 @@ graph TD
 
 ## 関連リンク
 
-- [利用者とチームの画面](users-and-teams-screens.md)
+- [利用者とチームの画面](../nd-factory/detail/signin.md)
 - [ログインの連携の解除とサインインを守る横断の部品](login-unlink-and-session-guards.md)
 - [チームの最後の持ち主を外す・メンバーにする失敗の理由](../nd-factory/detail/users-and-teams.md)
 - [GitHub のサインインの仲介](github-signin-broker.md)

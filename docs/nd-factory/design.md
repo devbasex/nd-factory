@@ -51,7 +51,7 @@ flowchart TB
 | `packages/contracts/` | スキーマの正本。操作・テーブルの行・環境変数・終了コードの形 | [contracts](detail/contracts.md) |
 | `packages/core/` | 認証・認可・冪等・記録など、どの操作も同じに行うこと | [core](detail/core.md)・[API の起点と認可](detail/api.md) |
 | `apps/api/` | 利用者・チーム・手元のマシンと会話の処理、DB の用意、Lambda の起点 | [サインイン](detail/signin.md)・[チーム](detail/users-and-teams.md)・[マシン](detail/machines.md)・[データベース](detail/database.md) |
-| `apps/web/` | 画面 | [土台](detail/web-foundation.md)・[データ](detail/web-data.md)・[業務の画面](detail/web-screens.md)・[手元の会話](detail/local-conversation.md) |
+| `apps/web/` | 画面 | [土台](detail/web-foundation.md)・[ルートと操作](detail/web-routes.md)・[データ](detail/web-data.md)・[業務の画面](detail/web-screens.md)・[手元の会話](detail/local-conversation.md) |
 | `apps/nd-runtime/` | 利用者のマシンで常駐し、会話ログを送る | [マシン](detail/machines.md) |
 | `infra/` | AWS のスタック・反映のパイプライン・設置のコマンド | [スタック](detail/app-stack.md)・[パイプライン](detail/pipeline.md)・[設置](detail/setup.md) |
 | `tools/`・`.github/` | 検査とモックの配信 | [漏れの検査](detail/leak-check.md)・[1 回の探し](detail/leak-scan.md)・[CI](detail/ci.md)・[NDF の契約の照合](detail/ndf-contract.md)・[モック](detail/mock-viewer.md) |
@@ -280,7 +280,7 @@ Web Push は承認の画面を直に開ける。Slack をチャンネルにし�
 | 主題 | 文書 |
 | --- | --- |
 | 構成要素ごとのファイルの配置と関数の仕様 | [detail.md](../design/detail.md) |
-| 画面 | [screens.md](../design/screens.md) と [mock/](../design/mock/) |
+| 画面 | [ルートと操作](detail/web-routes.md#これから作るもの)・[業務の画面](detail/web-screens.md#これから作るもの) と [mock/](mock/README.md) |
 | API と MCP・委任・操作の記録 | [api.md](../design/api.md) |
 | サービスが立てるオーガナイザー | [organizer.md](../design/organizer.md) |
 | スプリントとレーン・NDF との契約・承認と問い・通知 | [execution.md](../design/execution.md) |
@@ -370,7 +370,7 @@ C1〜C8 は NDF の共通原則、P1（決まった経路の外で AWS を変え
 | MVV の項目 | 受ける所 |
 | --- | --- |
 | Mission・Vision | [要求定義書の目的](requirements.md#目的)・[機能一覧](#機能一覧) |
-| Value 1 操作を速く分かりやすく | [手数の目標](../design/screens.md#手数の目標) |
+| Value 1 操作を速く分かりやすく | [手数の目標](detail/web-routes.md#手数の目標) |
 | Value 2 画面を先に作る | [業務の画面](detail/web-screens.md) |
 | Value 3 どこでも、つながらなくても | [画面のオフラインとデータ](detail/web-data.md) |
 | Value 4 AI からも人と同じく | [API の起点と認可](detail/api.md)・[スキーマの正本](detail/contracts.md) |
@@ -388,7 +388,7 @@ C1〜C8 は NDF の共通原則、P1（決まった経路の外で AWS を変え
 | 番号 | 文書 |
 | --- | --- |
 | 1〜10・189〜191 | この文書の [主な決定と理由](#主な決定と理由)。提供の段階の区切り（184）は [要求定義書](requirements.md#提供の段階) |
-| 20〜39・120〜139 | [screens.md](../design/screens.md#決定の記録) |
+| 20〜39・120〜139 | 画面の詳細設計書の本文。[ルートと手数](detail/web-routes.md)（20〜22・24・38）・[承認の確認](detail/web-screens.md#承認の流れ)（23）・[部品と幅・国際化・見本](detail/web-foundation.md)（25〜27・34〜37・39）・[オフライン](detail/web-data.md)（28〜30・32・33）・[ログイン情報の保存](detail/signin.md#ログイン情報の保存)（31）・[メンバーの見え方](detail/users-and-teams.md#画面の決まり)（120） |
 | 40〜59・156・157 | [api.md](../design/api.md#決定の記録) |
 | 60〜79・100〜119 | [execution.md](../design/execution.md#決定の記録) |
 | 80・85〜90・93・141 | [AWS のスタック](detail/app-stack.md) |

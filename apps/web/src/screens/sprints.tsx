@@ -15,12 +15,12 @@ import { type ReadSpec, type ScreenReadView, useScreenRead, valueOf } from "./sh
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 
-// R3 スプリントの一覧。プロジェクトのスプリントの行と「始める」へのリンクを出し、行を押すと R5 を開く（screens.md の画面一覧）
+// R3 スプリントの一覧。プロジェクトのスプリントの行と「始める」へのリンクを出し、行を押すと R5 を開く（web-routes.md の画面一覧）
 
 type SprintRow = ListRow<"sprints.list">;
 type Project = { name: string };
 
-// スプリントの状態のバッジ（screens.md の「状態のバッジの調子」）
+// スプリントの状態のバッジ（web-foundation.md の「共通の部品」）
 export const SPRINT_STATES: Record<SprintRow["state"], { tone: StatusBadgeProps["tone"]; key: MessageKey }> = {
   running: { tone: "running", key: "screens.sprints.states.running" },
   stopped: { tone: "stopped", key: "screens.sprints.states.stopped" },

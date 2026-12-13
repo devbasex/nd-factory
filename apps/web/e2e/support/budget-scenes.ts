@@ -1,4 +1,4 @@
-// 手数の目標の 11 場面（docs/design/screens.md の「手数の目標」の表の 11 行）。budget.spec.ts はこの定数から場面のテストを作り、
+// 手数の目標の 11 場面（docs/nd-factory/detail/web-routes.md の「手数の目標」の表の 11 行）。budget.spec.ts はこの定数から場面のテストを作り、
 // 全体の終わりの記録のまとめ（merge-timings.ts）は、この定数（deferred の場面を除く）× 3 つの幅の組がそろうことを確かめる
 
 export type SceneBudget = { actions: number; pages: number };

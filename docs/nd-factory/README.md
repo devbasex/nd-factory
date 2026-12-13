@@ -24,18 +24,21 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 7 | 手元のマシンと nd ランタイム | [detail/machines.md](detail/machines.md) |
 | 8 | 手元の会話の画面 | [detail/local-conversation.md](detail/local-conversation.md) |
 | 9 | 画面の土台 | [detail/web-foundation.md](detail/web-foundation.md) |
-| 10 | 画面のオフラインとデータ | [detail/web-data.md](detail/web-data.md) |
-| 11 | 業務の画面 | [detail/web-screens.md](detail/web-screens.md) |
-| 12 | AWS のスタック | [detail/app-stack.md](detail/app-stack.md) |
-| 13 | 反映のパイプライン | [detail/pipeline.md](detail/pipeline.md) |
-| 14 | 設置のコマンド | [detail/setup.md](detail/setup.md) |
-| 15 | 漏れの検査 | [detail/leak-check.md](detail/leak-check.md) |
-| 16 | CI と手元の検査 | [detail/ci.md](detail/ci.md) |
-| 17 | モックの配信 | [detail/mock-viewer.md](detail/mock-viewer.md) |
-| 18 | リポジトリの決まりと NDF の設定 | [detail/repository.md](detail/repository.md) |
-| 19 | NDF の契約の照合 | [detail/ndf-contract.md](detail/ndf-contract.md) |
-| 20 | 漏れの検査の 1 回の探し | [detail/leak-scan.md](detail/leak-scan.md) |
-| 21 | 費用の見込みと予算 | [detail/cost.md](detail/cost.md) |
+| 10 | 画面のルートと操作 | [detail/web-routes.md](detail/web-routes.md) |
+| 11 | 画面のオフラインとデータ | [detail/web-data.md](detail/web-data.md) |
+| 12 | 業務の画面 | [detail/web-screens.md](detail/web-screens.md) |
+| 13 | AWS のスタック | [detail/app-stack.md](detail/app-stack.md) |
+| 14 | 反映のパイプライン | [detail/pipeline.md](detail/pipeline.md) |
+| 15 | 設置のコマンド | [detail/setup.md](detail/setup.md) |
+| 16 | 漏れの検査 | [detail/leak-check.md](detail/leak-check.md) |
+| 17 | CI と手元の検査 | [detail/ci.md](detail/ci.md) |
+| 18 | モックの配信 | [detail/mock-viewer.md](detail/mock-viewer.md) |
+| 19 | リポジトリの決まりと NDF の設定 | [detail/repository.md](detail/repository.md) |
+| 20 | NDF の契約の照合 | [detail/ndf-contract.md](detail/ndf-contract.md) |
+| 21 | 漏れの検査の 1 回の探し | [detail/leak-scan.md](detail/leak-scan.md) |
+| 22 | 費用の見込みと予算 | [detail/cost.md](detail/cost.md) |
+
+画面の見た目の手本は [mock/](mock/README.md) にある。
 
 ## この一式に無いもの
 

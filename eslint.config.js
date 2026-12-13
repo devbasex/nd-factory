@@ -154,7 +154,7 @@ const boundarySyntax = [
 
 /**
  * 画面の src のうち、`fetch` という名前のプロパティを読んでよいファイル。起動の組み立てと Service Worker は大域の `fetch` を読み、
- * 送信の口と起動は渡された関数を読む。画面の設計の「API へ送る部品」の節と同じ一覧にする
+ * 送信の口と起動は渡された関数を読む。docs/nd-factory/detail/web-data.md の「大域の fetch を読む場所」の表と同じ一覧にする
  */
 const WEB_FETCH_FILES = [
   "apps/web/src/app/compose.ts",

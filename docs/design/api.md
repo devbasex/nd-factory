@@ -5,7 +5,7 @@ API と MCP の外で決めるもの:
 
 | 中身 | 文書 |
 | --- | --- |
-| 画面の項目 | [screens.md](screens.md) |
+| 画面の項目 | [画面のルートと操作](../nd-factory/detail/web-routes.md)・[業務の画面](../nd-factory/detail/web-screens.md) |
 | ランナーと手元のマシンの振る舞い | [execution.md](execution.md) |
 | 資源と費用 | [AWS のスタック](../nd-factory/detail/app-stack.md) |
 
@@ -72,7 +72,7 @@ API の操作は 1 つの画面に合わせず、エンティティ（スプリ�
 | --- | --- | --- |
 | リクエスト全体のエラー | `Content-Type: application/problem+json` で `{"type": "about:blank", "status": 400, "reason": "body_not_array"}`（RFC 9457 の形。`title`・`detail` を持たない） | 本文が JSON でない・配列でない・空・101 個以上か全部か無かの操作の上限を越える・重なり（400）、認証できない（401 `unauthorized`）・検証を通した token のセッションが既に断たれている（401 `session_ended`）、人だけの操作を委任から呼んだ・委任の種類が足りない（403）、記録を書けない・依存先に届かない（503）、呼びすぎ（429） |
 | アイテムのエラー | 上の「失敗したアイテム」 | アイテムの形が違う（400 `item_invalid`）、見えない・無い（404 `not_found`）、役割が足りない（403 `role_insufficient`）、バージョンが合わない（409 `version_mismatch`）、状態が合わない（409 `state_mismatch`。`sessions.create` では、要求のセッションの取り消しの行の照合に失敗したときにも返る。[データの文書の初めてのサインインと送り直しの取り消しの照合](data.md#初めてのサインインと送り直しの取り消しの照合)）、チームの持ち主が 0 人になる（409 `last_owner`。`seats.update`・`seats.delete` だけ。[持ち主を 0 人にしない](#持ち主を-0-人にしない)）、冪等キーの使い回し（422 `idempotency_key_reused`）、同じ冪等キーの 1 回目が途中（409 `in_progress`）、結果の照会に答える保存済みの結果が無い（409 `result_unknown`。`logins.delete` の `result_only` を付けたアイテムだけ。[冪等キー](#冪等キー)）、使える量の上限（403。理由コードは使える量の判定が返す `monthly_cap_reached`・`place_not_allowed`・`inference_not_allowed`・`currency_mismatch`（使った額と上限額の通貨が違う。換算しない）。同時に動くレーンの数の `concurrency_full` は待てば解けるため、アイテムのエラーにせずレーンの待ちの理由として返す。[実行の設計にある使える量の判定](execution.md#使える量の判定)） |
-| 401 の本文 | 既定は理由によらず同じ `{"type": "about:blank", "status": 401, "reason": "unauthorized"}`。`reason` が `session_ended` になるのは、人の Cognito の access token が、署名・発行元・クライアント・`token_use`・必須の claim（`exp`・`username`・`auth_time`・`origin_jti`）・期限（`sessions.delete` は `SESSION_DELETE_EXPIRED_GRACE_MS` の猶予の内）・エンドポイントの照合をすべて通した上で、強整合で読んだ行で、そのセッション（`sub` と `origin_jti`）が期限によらず API で断たれていると確認したときだけである。断たれているとは次のどれか: セッションの取り消しの行がある（`sessions.delete` を除く。こちらは成功で `revoked_at` を返す）・[対応の行](data.md#cognito-の主体の対応の行) が無い（`sessions.create` を除く。こちらは「まだ結んでいない人」として渡る）・対応の行があり token の `auth_time` が `bound_auth_time` より前。同じセッションの token は `sub`・`origin_jti`・`auth_time` が同じで、取り直しても同じ行に当たるため、`session_ended` はそのセッションのどの token も以後 API を通らないことを表す | token の形・署名・claim・期限・エンドポイントの外れと、`sessions.create` の「まだ結んでいない人」の照合の外れ（利用者プールに利用者が無い・別の `sub` が返る・サインインから 5 分を過ぎた）は `unauthorized` で区別せず、何が違ったかを明かさない。`session_ended` を返すのは署名を確認した token の持ち主だけで、明かすのはその持ち主のセッションが断たれたことだけである（画面がサインアウトの確定と取り違えないため。[画面の文書のサインアウトで消す](screens.md#サインアウトで消す)） |
+| 401 の本文 | 既定は理由によらず同じ `{"type": "about:blank", "status": 401, "reason": "unauthorized"}`。`reason` が `session_ended` になるのは、人の Cognito の access token が、署名・発行元・クライアント・`token_use`・必須の claim（`exp`・`username`・`auth_time`・`origin_jti`）・期限（`sessions.delete` は `SESSION_DELETE_EXPIRED_GRACE_MS` の猶予の内）・エンドポイントの照合をすべて通した上で、強整合で読んだ行で、そのセッション（`sub` と `origin_jti`）が期限によらず API で断たれていると確認したときだけである。断たれているとは次のどれか: セッションの取り消しの行がある（`sessions.delete` を除く。こちらは成功で `revoked_at` を返す）・[対応の行](data.md#cognito-の主体の対応の行) が無い（`sessions.create` を除く。こちらは「まだ結んでいない人」として渡る）・対応の行があり token の `auth_time` が `bound_auth_time` より前。同じセッションの token は `sub`・`origin_jti`・`auth_time` が同じで、取り直しても同じ行に当たるため、`session_ended` はそのセッションのどの token も以後 API を通らないことを表す | token の形・署名・claim・期限・エンドポイントの外れと、`sessions.create` の「まだ結んでいない人」の照合の外れ（利用者プールに利用者が無い・別の `sub` が返る・サインインから 5 分を過ぎた）は `unauthorized` で区別せず、何が違ったかを明かさない。`session_ended` を返すのは署名を確認した token の持ち主だけで、明かすのはその持ち主のセッションが断たれたことだけである（画面がサインアウトの確定と取り違えないため。[画面の文書のサインアウトで消す](../nd-factory/detail/signin.md#サインアウト)） |
 | 手元のマシンの経路のエラー | リクエスト全体のエラーと同じ形。上の 401 の本文の決まりの例外で、`/v1/machine/…` では `reason` で理由を分ける。どれも下の [ランナー・手元のマシンの HTTP のルート](#ランナー手元のマシンの-http-のルート) の応答の署名を付ける | 401 `dpop_invalid`（DPoP の proof が無い・登録と違う鍵・形か署名の壊れ・`ath` の不一致・`htm`・`htu`・`bdh`・`rqn` の不一致。`iat` が前後 300 秒の外なら本文の理由 `clock_skew` を添える）・401 `dpop_replayed`（600 秒以内に受けた `jti` と同じ proof）・401 `use_dpop_nonce`（proof の `nonce` が今のサーバーの nonce と合わない。応答の保護ヘッダに今の値を入れ、組も `jti` も変えない）・401 `machine_suspended`（止めたマシン。退いた token の再提示か `jti` の上限でこの要求が止めた場合を含む）・401 `machine_deleted`（登録を解除したか期限を過ぎたマシン）・409 `token_conflict`（登録の token の要約値の組が、要求の始めに読んだ組から変わっていた。組を変えない）。どの行で何を返すかは [手元のマシンの守りの要求の検証の判定](machine.md#要求の検証の判定) が正本である（[手元のマシンの守りの決定 163・169](machine.md#決定の記録)）。`machines.create` はアイテムの 409 `machine_key_retired`（全チームの止めたキーのフィンガープリント。どのチームの鍵か・いつ・なぜ止めたかを載せない。同じく決定 169） |
 | 配布のマニフェストが置かれる前の 503 | 署名の無い 503（本文は上の 503 と同じ） | 最初の反映で配布のマニフェストがまだ置かれていない間の `/v1/machine/…` と手元のマシンのレーンの `/v1/runner/…`。マシンは届かなかった応答として扱う（[手元のマシンの守りの API の関数が配布のマニフェストを読む](machine.md#api-の関数が配布のマニフェストを読む)） |
 | 500 | 返さない | 想定しない失敗はハンドラーの外側で受けて 503 `unavailable` にし、リクエストの ID とともにログへ残す（決定 46） |
@@ -132,7 +132,7 @@ API の操作は 1 つの画面に合わせず、エンティティ（スプリ�
 | エンティティのバージョン | 書き換えられる各エンティティ（上書きの行）は `version`（1 から始まる整数）を持つ。書くたびに 1 つ上げる。持つ行と列は [データの共通のカラム](data.md#共通のカラム) が正本 |
 | 条件付き更新 | `update`・`delete` と状態を変える動詞のアイテムは、読んだときの `version` を持つ。サーバーの今の値と違えば 409 `version_mismatch` で書かない |
 | 承認の確定 | `approvals.answer` のアイテムは `version` に加えて、読んだ承認資料の要約値 `material_digest` を持つ。どちらかが今と違えば 409（I4） |
-| オフラインの確定待ち | 画面はつながった後に、読んだときの `version` と `material_digest` のまま送る。サーバーは今の状態と照合し、合わなければ 409 を返す（[オフライン](screens.md#オフライン)） |
+| オフラインの確定待ち | 画面はつながった後に、読んだときの `version` と `material_digest` のまま送る。サーバーは今の状態と照合し、合わなければ 409 を返す（[オフライン](../nd-factory/detail/web-data.md)） |
 
 ### 共通ヘッダ
 
@@ -467,7 +467,7 @@ F18 には、[手元のマシンの守り](machine.md) が足す次の 2 つの�
 | [`human_only` の操作の扱い](#`human_only` の操作の扱い)・「実行の流れ」・[人の確定の段階](#人の確定の段階) の MCP と画面 | `human_only` の操作は、段階によらずツールにしない。「AI も確定できます」のバッジと `needs_human` の偽は、`human_only` としていた確定のうち、C と P に当たらないと判定できた承認と問いにだけ当てる |
 | `approvals.answer` と `issue_requests.create` の行（[操作の一覧](#操作の一覧)・[入出力の変わり目](#入出力の変わり目)・[`human_only` にした理由](#human_only-にした理由)） | 起票の依頼のアイテムも、委任からはどの段階でも 403 `human_only` にする |
 | [全体の設計](../nd-factory/design.md) の不変条件 I4・I23・I24 とテスト設計 | 起票の依頼の委任の確定は、通ると落ちるテストにする。段階 `ai` で委任に通すのは、C と P に当たらないと判定できた承認と `human_only` の区分の問いだけにする。`human_only` でない区分の問いの扱い（I23）と、専用の委任の扱い（I24）は変えない |
-| [実行の区分表](execution.md#区分とだれが答えられるか) と起票の依頼、[オーガナイザー](organizer.md)、[画面](screens.md)、[詳細設計の認可](detail.md#認可) | 上の行と同じ範囲に直す |
+| [実行の区分表](execution.md#区分とだれが答えられるか) と起票の依頼、[オーガナイザー](organizer.md)、[画面](../nd-factory/detail/web-screens.md)、[詳細設計の認可](detail.md#認可) | 上の行と同じ範囲に直す |
 
 **(A) が選ばれたとき**も、NDF の共通原則とプロジェクト MVV の P の表は、MVV の Value より先に効く（[版 5 の案](../../issues/261/mvv-revision.md)）。このため、委任に開く確定と 403 `human_only` に残す確定を、次の表で分ける。当たるかを判定する方法は (A) でも要る。判定の方法は別の設計の PR で決め、決まるまでは表のどの確定も 403 `human_only` のままにする。
 
@@ -703,7 +703,7 @@ GitHub が形を決める本文は配列にできないため、I12 の外に置
 
 | token | 有効期間 | 持つ者 | 断つとき |
 | --- | --- | --- | --- |
-| Cognito の access token | 15 分 | 画面（メモリ。サインアウトの途中だけ、`sessions.delete` に送る 1 件を端末の暗号化した保存にも置き、サインアウトでデータベースと一緒に消す。[画面の文書のサインアウトで消す](screens.md#サインアウトで消す) の「サインアウトの証」） | 期限。画面は refresh token で取り直す。サインアウト（`sessions.delete`）の後は、同じセッション（`origin_jti`）の token を API が [セッションの取り消しの行](data.md#セッションの取り消しの行) で期限の前でも断つ（Cognito の取り消しは Cognito のエンドポイントだけが照合し、API の署名と期限の検証は通るため） |
+| Cognito の access token | 15 分 | 画面（メモリ。サインアウトの途中だけ、`sessions.delete` に送る 1 件を端末の暗号化した保存にも置き、サインアウトでデータベースと一緒に消す。[画面の文書のサインアウトで消す](../nd-factory/detail/signin.md#サインアウト)） | 期限。画面は refresh token で取り直す。サインアウト（`sessions.delete`）の後は、同じセッション（`origin_jti`）の token を API が [セッションの取り消しの行](data.md#セッションの取り消しの行) で期限の前でも断つ（Cognito の取り消しは Cognito のエンドポイントだけが照合し、API の署名と期限の検証は通るため） |
 | Cognito の refresh token | 30 日（サインインから数える。回し（rotation）を使わない） | 画面（端末の暗号化した保存） | サインアウト（`sessions.delete` がセッションの取り消しの行を確定した後に、画面が持つ refresh token を Cognito で取り消す。取り消しが成功しなくても、行がその refresh token の寿命の間そのセッションを API で断つ。[データの文書のセッションの取り消しの行](data.md#セッションの取り消しの行)）・期限 |
 | 委任の token | 発行のときに 1 時間〜30 日から選ぶ。既定 7 日 | AI エージェント・連携するシステム | 期限・取り消し（その後の最初のリクエストから効く）。委任した人が席を失えば、その分の範囲が次のリクエストから消える |
 | 交換用トークン | 10 分・1 回だけ | ランナー（起動の指示） | 交換した時点 |
@@ -760,7 +760,7 @@ sequenceDiagram
 
 | 出口 | 何を絞るか | どう絞るか |
 | --- | --- | --- |
-| 画面 | 画面が出すすべての値 | 画面は API だけを呼び、判定は API が行う。端末に残すのは API から受けたレスポンスだけ。次の同期で 404 になったプロジェクトの値は端末から消す（[オフライン](screens.md#オフライン)） |
+| 画面 | 画面が出すすべての値 | 画面は API だけを呼び、判定は API が行う。端末に残すのは API から受けたレスポンスだけ。次の同期で 404 になったプロジェクトの値は端末から消す（[オフライン](../nd-factory/detail/web-data.md)） |
 | API | 利用者向けの操作のアイテム | アイテムごとに判定し、見えない対象は無い対象と同じ 404 |
 | MCP | ツールの一覧と呼び出し | ツールの一覧はプロジェクトに依らない（プロジェクトの名前をツールの名前や説明に入れない）。呼び出しは API と同じ操作の振り分けを通り、同じ判定を受ける |
 | 操作の記録 | 記録の読み出し | 記録はプロジェクトの ID を、主体がそのプロジェクトを見られたときだけ持つ。見られない対象を指したリクエストの記録は主体の分にだけ置き、プロジェクトの記録に混ぜない。読み出しは見えるプロジェクトの分と自分の分だけ |

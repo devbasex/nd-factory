@@ -20,7 +20,7 @@ nd-factory の開発チームは、これまで、nd-factory 自身と devbasex/
 
 - **手元のオーガナイザーの会話**: 起動した端末の画面と、そのマシンの中の Claude Code の会話ログにだけある。マシンから nd-factory へ会話を送る部品は無い
 - **ログイン**: Google か GitHub でサインインする機能は、[利用者とチームの課題 #4](https://github.com/devbasex/nd-factory/issues/4) が実装している途中である
-- **手元のマシンの登録**: 今の設計では、チームの持ち主がチームのマシンとして登録し、マシンの上の nd ランタイムがサービスからレーンを受け取って動かす（[手元のマシンの守りの設計](https://github.com/devbasex/nd-factory/blob/develop/docs/design/machine.md)、[画面の設計の実行の場所（R11）](https://github.com/devbasex/nd-factory/blob/develop/docs/design/screens.md)）。登録の操作（`machines.create`）は形が決まっておらず、一覧と登録解除の操作はダミーデータでだけ動く（`packages/contracts/src/operations/machines.ts`）。マシンの詳細の画面は無い
+- **手元のマシンの登録**: 今の設計では、チームの持ち主がチームのマシンとして登録し、マシンの上の nd ランタイムがサービスからレーンを受け取って動かす（[手元のマシンの守りの設計](https://github.com/devbasex/nd-factory/blob/develop/docs/design/machine.md)、[画面の設計の実行の場所（R11）](https://github.com/devbasex/nd-factory/blob/develop/docs/nd-factory/detail/users-and-teams.md)）。登録の操作（`machines.create`）は形が決まっておらず、一覧と登録解除の操作はダミーデータでだけ動く（`packages/contracts/src/operations/machines.ts`）。マシンの詳細の画面は無い
 - **オーガナイザーの画面**: 今ある一覧と会話の画面（`apps/web/src/screens/organizers.tsx`・`organizer-chat.tsx`）は、サービスが立てる AI のオーガナイザー（機能 F24・F25）のためのもので、ダミーデータでだけ動く。手元で人が起動したオーガナイザーの会話は扱わない
 - **オーガナイザーの設計の決定 151**: NDF の並列開発のオーガナイザーをそのまま使わず、サービスが立てるレーンの中の AI をオーガナイザーにすると決めている（[オーガナイザーの設計](https://github.com/devbasex/nd-factory/blob/develop/docs/design/organizer.md)）。この決定は、#398 が見直す対象になっている
 

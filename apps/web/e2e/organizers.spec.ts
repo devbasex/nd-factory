@@ -106,7 +106,7 @@ test("会話を開くと最新の項目と入力欄が画面の中に出る", as
   await expect(page.getByRole("button", { name: "送る" })).toBeInViewport();
 });
 
-// 会話の見出しの実行の場所と、終える・再開する（#28 の Task 23。screens.md の「オーガナイザー（一覧と会話）」）
+// 会話の見出しの実行の場所と、終える・再開する（#28 の Task 23。web-screens.md の「会話」）
 
 test.fixme("立てた人に「再開する」が出て、押すと状態のバッジが変わる", async ({ page }, info) => {
   // スマートフォンの幅の R2 は一覧だけを出すので、右の段の会話は PC とタブレットの幅で確かめる

@@ -5,7 +5,7 @@ import { snapshotKinds } from "./support/device-db.ts";
 import { assertBudget, countActions, type NetworkSetting, recordTiming, throttle } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// 手数の目標の 11 場面（screens.md の「手数の目標」。#28 の受け入れ条件 22）。BUDGET_SCENES から場面ごとのテストを作り、
+// 手数の目標の 11 場面（web-routes.md の「手数の目標」。#28 の受け入れ条件 22）。BUDGET_SCENES から場面ごとのテストを作り、
 // 始まりの画面から終わりの表示までの手数とページの数を数えて、上限を超えると落とす。
 // 端末の通知と Slack の中の操作は数えず、開く画面の URL を始まりに置いて、開く 1 手と 1 ページだけを数える。
 // 待ち時間は回線を 4G 相当に絞って測り、記録するだけで合否には使わない。記録の不足は全体の終わり（merge-timings.ts）が落とす。
