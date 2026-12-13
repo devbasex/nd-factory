@@ -4,7 +4,7 @@ import { HOST_CONTAINER_ID, placeContainerId, WRAPPER_ID_PATTERN } from "@nd-fac
 import { createClock } from "@nd-factory/core/clock";
 import { z } from "zod";
 import { RELAY_ROOT } from "./collect.ts";
-import { isRegistered, readTextOrNull, RUNTIME_FILE, sha256OfFile, sha256OfFileOrNull, shellQuote } from "./install.ts";
+import { isRegistered, readTextOrNull, RUNTIME_FILE, sha256OfFile, sha256OfFileOrNull, shellQuote, stableNodePath } from "./install.ts";
 import type { Io } from "./io.ts";
 import { isSkipped, parseSessionFile } from "./sessions.ts";
 import { isErrno, readState, stateDir, writeFileAtomic } from "./state.ts";
@@ -176,7 +176,7 @@ export async function hookInstallCommand(io: Io): Promise<number> {
     await mkdir(dir, { recursive: true, mode: 0o700 });
     await writeFileAtomic(runtime, await readFile(io.scriptPath), 0o600);
   }
-  await writeSettings(file, withHook(file.value, `${shellQuote(io.execPath)} ${shellQuote(runtime)} hook`));
+  await writeSettings(file, withHook(file.value, `${shellQuote(await stableNodePath(io))} ${shellQuote(runtime)} hook`));
   io.out(`Claude Code の hook を入れました: ${file.path}`);
   io.out(`これから始める会話を画面へ送ります。送らない会話は ${NO_RELAY_ENV}=1 を付けて claude を起動してください。外すには hook-uninstall を打ちます`);
   return 0;

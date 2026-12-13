@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -13,11 +13,13 @@ import {
 } from "../src/install.ts";
 import { main } from "../src/main.ts";
 import { readState, writeState } from "../src/state.ts";
+import { homebrewNode } from "./support.ts";
 
 const basePaths = (over: Partial<InstallPaths> = {}): InstallPaths => ({
   home: "/home/u",
   uid: 1000,
   nodePath: "/usr/bin/node",
+  dockerDir: null,
   stateDir: "/home/u/.local/state/nd-runtime",
   relayDir: "/home/u/.local/state/nd-runtime/relay",
   bundlePath: "/tmp/dl/nd-runtime.mjs",
@@ -503,6 +505,54 @@ describe("installCommand", () => {
     const plist = await readFile(join(home, "Library/LaunchAgents/nd-factory.nd-runtime.plist"), "utf8");
     expect(plist).toContain("<string>run</string>");
     expect(f.calls).toContain(`launchctl bootstrap gui/1000 ${join(home, "Library/LaunchAgents/nd-factory.nd-runtime.plist")}`);
+  });
+
+  describe.each([
+    { platform: "darwin", state: "Library/Application Support/nd-runtime", service: "Library/LaunchAgents/nd-factory.nd-runtime.plist" },
+    { platform: "linux", state: ".local/state/nd-runtime", service: ".config/systemd/user/nd-runtime.service" },
+  ] as const)("$platform の Node.js と docker の場所", ({ platform, state, service }) => {
+    const install = async (path: string[], execPath: string): Promise<{ content: string; out: string }> => {
+      await writeState(join(home, state), registered);
+      const f = fakeIo({ platform, env: { PATH: path.join(":") } });
+      f.io.execPath = execPath;
+      expect(await installCommand({ yes: true, configDirs: [] }, f.io)).toBe(0);
+      return { content: await readFile(join(home, service), "utf8"), out: f.out.join("\n") };
+    };
+
+    it("Homebrew の形では、サービスの設定に版数の入ったパスでなくリンクの側のパスを書く", async () => {
+      const { cellarNode, bin, link } = await homebrewNode(home);
+      const { content, out } = await install([join(cellarNode, ".."), bin], cellarNode);
+      expect(content).toContain(link);
+      expect(content).not.toContain("Cellar");
+      expect(out).not.toContain("打ち直してください");
+    });
+
+    it("PATH の node が別の実体か、端末ごとのリンクなら、今のパスを書いて打ち直しが要ることを出す", async () => {
+      const { cellarNode } = await homebrewNode(home);
+      const other = join(home, "other");
+      const fnm = join(home, "fnm_multishells", "1_2");
+      await mkdir(other);
+      await mkdir(fnm, { recursive: true });
+      await writeFile(join(other, "node"), "");
+      await symlink(cellarNode, join(fnm, "node"));
+      const { content, out } = await install([other, fnm], cellarNode);
+      expect(content).toContain(cellarNode);
+      expect(out).toContain("打ち直してください");
+    });
+
+    it("サービスの設定の PATH に見つけた docker の場所を足し、実行できる docker が無ければ PATH を書かない", async () => {
+      const bin = join(home, "docker & bin");
+      await mkdir(bin);
+      await writeFile(join(bin, "docker"), "", { mode: 0o644 });
+      expect((await install([bin], "/usr/bin/node")).content).not.toContain("PATH");
+      await chmod(join(bin, "docker"), 0o755);
+      const { content } = await install([bin], "/usr/bin/node");
+      expect(content).toContain(
+        platform === "darwin"
+          ? `<key>PATH</key>\n    <string>/usr/bin:/bin:/usr/sbin:/sbin:${home}/docker &amp; bin</string>`
+          : `Environment="PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${bin}"`,
+      );
+    });
   });
 
   it("対応しない OS は終了コード 1 で、何も作らない", async () => {
