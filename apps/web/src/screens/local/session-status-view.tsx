@@ -7,7 +7,7 @@ import type { Translator } from "../../i18n/translate.ts";
 import { MoneyText } from "../../ui/money-text.tsx";
 import { type StatusCell, statusCells, statusHints } from "./session-status.ts";
 
-// status の描き方（#399 の設計書の決定 22）。注意と警告は、色のほかに印と言葉でも出す
+// status の描き方（docs/nd-factory/detail/local-conversation.md の「画面の置き方」）。注意と警告は、色のほかに印と言葉でも出す
 
 const REDRAW_MS = 30_000;
 

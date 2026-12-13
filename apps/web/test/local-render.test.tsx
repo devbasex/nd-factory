@@ -478,7 +478,7 @@ describe("サブエージェントのカード", () => {
     const open = vi.fn(() => ({ subscribe }));
     const find = vi.fn(() => row);
     const block = toolUse("Agent", { description: "調査する" }, textResult("**最後の** 報告"), "a1");
-    const { host } = view(assistant(block), { subagents: { find, open } });
+    const { host } = view(assistant(block), { subagents: { find, open, images: () => NO_IMAGES } });
     expect(host.textContent).toContain("サブエージェント: 調査する");
     expect(host.textContent).not.toContain("最後の");
     click(buttonNamed(host, "サブエージェント: 調査する"));
@@ -497,7 +497,7 @@ describe("サブエージェントのカード", () => {
 
   it("会話の行が見つからなければ読まず、見つからないと出す", () => {
     const open = vi.fn();
-    const subagents: SubagentSource = { find: () => null, open };
+    const subagents: SubagentSource = { find: () => null, open, images: () => NO_IMAGES };
     const { host } = view(assistant(toolUse("Task", { description: "x" }, textResult("報告"))), { subagents });
     click(buttonNamed(host, "サブエージェント: x"));
     click(buttonNamed(host, "サブエージェントの会話"));

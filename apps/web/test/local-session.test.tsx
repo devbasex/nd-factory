@@ -385,6 +385,31 @@ describe("LocalSession", () => {
     expect(calls.filter((c) => c.item["direction"] === "newer").length).toBeGreaterThan(0);
   });
 
+  it("サブエージェントの会話の中の画像は、押すまで読まず、押すとその会話の行から開く", async () => {
+    const blobs: Blob[] = [];
+    URL.createObjectURL = (blob) => `blob:${blobs.push(blob as Blob)}`;
+    URL.revokeObjectURL = () => {};
+    const picture = (data: string) => ({ type: "image", source: { type: "base64", media_type: "image/png", data: btoa(data) } });
+    const world = worldWithAgents(1);
+    // 本体の同じ番号の行にも別の画像を置き、取り違えないことを見る
+    const main = JSON.stringify({ type: "user", uuid: "u-1", message: { role: "user", content: [picture("main")] } });
+    const call = new TextDecoder().decode(Buffer.from(world.main[0]!.body!, "base64")).trimEnd();
+    world.main = chunks([main, call], 1);
+    world.agent["agent0000"] = chunks([JSON.stringify({ type: "user", uuid: "s-1", message: { role: "user", content: [picture("sub")] } })], 1, 0, "aaaaaaaaaaaaaaa0-0");
+    const { host } = await open(world);
+    click(buttonNamed(host, "サブエージェント: 調べる 0"));
+    await advance(0);
+    click(threads(host)[0]!);
+    await advance(0);
+    await advance(0);
+    const thread = threads(host)[0]!.closest(".nd-disclosure") as HTMLElement;
+    expect(thread.querySelector("img")).toBeNull();
+    click(buttonNamed(thread, "画像を表示"));
+    await advance(0);
+    expect(thread.querySelector("img")?.getAttribute("src")).toBe("blob:1");
+    expect(blobs.map((blob) => blob.size)).toEqual(["sub".length]);
+  });
+
   it("4 つ目のサブエージェントの会話を開くと、最初のカードが畳まれ、その読み出しも止まる", async () => {
     const world = worldWithAgents(4);
     const { host } = await open(world);

@@ -6,7 +6,7 @@ import { createRawReporter } from "./fold.ts";
 import { createTranscriptEngine, MAIN_STREAM, type TranscriptEngine, type WorkerReply, type WorkerRequest } from "./engine.ts";
 import type { ChunkIn, DisplayUnit } from "./types.ts";
 
-// 会話ごとに Web Worker を作り、解析した表示単位の並びを受けて状態にする（#399 の詳細設計の「Web Worker」「並行と排他」）。
+// 会話ごとに Web Worker を作り、解析した表示単位の並びを受けて状態にする（docs/nd-factory/detail/local-conversation.md の「表示の流れ」）。
 // Worker を作れない環境（古いブラウザ・jsdom）と、2 回続けて落ちた後は、同じ関数を画面の側で動かす
 
 /** 表示単位の並びと、その流れの読み込みの状態 */
@@ -272,6 +272,8 @@ export type UseTranscript = {
   // 本体の流れを空にし、最新のページから読み直せるようにする
   reset(): Promise<void>;
   images: ImageLoader;
+  // 開いているサブエージェントの会話の画像。行の番号は流れごとに付くので、本体の images では引けない
+  imagesOf(agentId: string): ImageLoader;
   sources: SourceLoader;
   openStream(agentId: string): TranscriptStream;
   // Worker が落ちて読み直している間は真
@@ -298,6 +300,7 @@ export function useTranscript(sessionKey: string, options: TranscriptOptions = {
       prepend: (chunks) => active.prepend(MAIN_STREAM, chunks),
       reset: () => active.reset(MAIN_STREAM),
       images: { load: (ref) => active.image(MAIN_STREAM, ref) },
+      imagesOf: (agentId) => ({ load: (ref) => active.image(agentId, ref) }),
       sources: { load: (ref) => active.source(MAIN_STREAM, ref) },
       openStream: (agentId) => {
         const listeners = new Set<(units: readonly DisplayUnit[]) => void>();

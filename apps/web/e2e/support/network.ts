@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import type { Page, Request, Route } from "@playwright/test";
+import { expect, type Page, type Request, type Route } from "@playwright/test";
 
 // 利用者プールの認可と token、API、画面の設定の値をブラウザーのネットワークの手前で差し替える。
 // 製品のコードは本物の URL を /config.json から読むだけで、試験のための分岐を持たない
@@ -34,6 +34,20 @@ const SELF = {
 export async function signIn(page: Page, path: string): Promise<void> {
   await page.goto(path);
   await page.locator('[data-state="signin"]').getByRole("button", { name: "Google でサインイン" }).click();
+}
+
+/** Service Worker の取得は差し替えを通らないので、設定の値の保存が済んでからサインインの頁の移動を始める */
+export async function signInSaved(page: Page, path: string): Promise<void> {
+  await page.goto(path);
+  await page.evaluate(async () => void (await navigator.serviceWorker.ready));
+  await expect.poll(() => page.evaluate(async () => (await caches.match("/config.json")) !== undefined)).toBe(true);
+  await signIn(page, path);
+}
+
+/** 利用者プールと API への要求をすべて失敗にし、ブラウザーもオフラインにする */
+export async function goOffline(page: Page): Promise<void> {
+  await page.route(/^https:\/\/(acme-test\.auth|api)\.example\.com\//, (route) => route.abort("internetdisconnected"));
+  await page.context().setOffline(true);
 }
 
 function config(loginReady: boolean) {

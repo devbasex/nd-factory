@@ -2,7 +2,7 @@ import { requestProblem } from "@nd-factory/contracts/reasons";
 import { expect, type Page, test } from "@playwright/test";
 import { snapshotKinds } from "./support/device-db.ts";
 import { NETWORK_4G, recordTiming, throttle } from "./support/measure.ts";
-import { signIn, type StubOptions, stubNetwork, USER_ID } from "./support/network.ts";
+import { goOffline, signInSaved, type StubOptions, stubNetwork, USER_ID } from "./support/network.ts";
 
 // 本番の配信物の端末のデータ（docs/nd-factory/detail/web-data.md）。サインインした端末が暗号化した写しを残し、
 // 開き直したときに API を待たずに出すことと、その時間（S6 の「端末の写しから 1 秒」）を確かめる
@@ -31,17 +31,9 @@ async function watchFirst(page: Page, selector: string): Promise<void> {
 }
 const firstSeen = async (page: Page) => Number(await page.evaluate(() => document.documentElement.dataset["ndFirst"]));
 
-/** Service Worker の取得は差し替えを通らないので、設定の値の保存が済んでからサインインの頁の移動を始める */
-async function signInSaved(page: Page): Promise<void> {
-  await page.goto(QUEUE);
-  await page.evaluate(async () => void (await navigator.serviceWorker.ready));
-  await expect.poll(() => page.evaluate(async () => (await caches.match("/config.json")) !== undefined)).toBe(true);
-  await signIn(page, QUEUE);
-}
-
 async function signedIn(page: Page, network: StubOptions = { ...NETWORK }): Promise<Awaited<ReturnType<typeof stubNetwork>>> {
   const rec = await stubNetwork(page, network);
-  await signInSaved(page);
+  await signInSaved(page, QUEUE);
   await expect(page.locator(ROW).first()).toBeVisible();
   await page.goto(DETAIL);
   await expect(page.locator(MATERIAL)).toBeVisible();
@@ -49,12 +41,6 @@ async function signedIn(page: Page, network: StubOptions = { ...NETWORK }): Prom
   await expect(page.getByText(USER_ID)).toBeVisible();
   await expect.poll(() => snapshotKinds(page)).toEqual(expect.arrayContaining(["places", "approvals-list", "approval", "self"]));
   return rec;
-}
-
-/** 利用者プールと API への要求をすべて失敗にし、ブラウザーもオフラインにする */
-async function goOffline(page: Page): Promise<void> {
-  await page.route(/^https:\/\/(acme-test\.auth|api)\.example\.com\//, (route) => route.abort("internetdisconnected"));
-  await page.context().setOffline(true);
 }
 
 test("つながらないまま開き直すと、承認待ちの一覧・承認資料・自分の設定を端末の写しから出し、つながると続けて使える", async ({ page }) => {
@@ -92,7 +78,7 @@ test("呼びすぎ（429）を受けた読み出しは、別のオリジンの A
       return { status, json: body, headers: { "retry-after": "2" } };
     },
   });
-  await signInSaved(page);
+  await signInSaved(page, QUEUE);
   // ヘッダーを読めなければ 60 秒待つので、この時間では出ない
   await expect(page.locator(`main a[href$="${APPROVAL}"]`).first()).toBeVisible({ timeout: 8_000 });
   expect(asked[1]! - asked[0]!).toBeGreaterThanOrEqual(1_900);

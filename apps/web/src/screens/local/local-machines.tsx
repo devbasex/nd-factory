@@ -19,7 +19,7 @@ import { MachineDot, MachineNotices } from "./machine-status.tsx";
 import { RunList, type RunRow } from "./run-list.tsx";
 import { SessionStatusHint, useStatusNow } from "./session-status-view.tsx";
 
-// R2 の「手元のマシン」のセクション（#399 の詳細設計の「画面」）。自分のマシン → 置き場（ホスト・各コンテナ）→
+// R2 の「手元のマシン」のセクション（docs/nd-factory/detail/local-conversation.md の「画面の置き方」）。自分のマシン → 置き場（ホスト・各コンテナ）→
 // オーガナイザーとレーンの 3 段で出し、行から R17 を開く。自分のマシンが無ければ何も出さない
 
 /** 読み出しの間隔（local-conversation.md の決定 205） */
