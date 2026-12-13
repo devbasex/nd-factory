@@ -2,8 +2,6 @@
 covers:
   - "apps/web/src/screens/local/**"
   - "apps/web/src/transcript/**"
-  - "apps/web/test/local-render.test.tsx"
-  - "apps/web/test/transcript/**"
 ---
 # 手元の会話の画面
 
