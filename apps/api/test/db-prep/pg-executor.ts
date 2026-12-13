@@ -286,7 +286,8 @@ async function open(base: string, database: string, credentials?: Credentials): 
 
 // 同じクラスタを使うテストを、ファイル（プロセス）をまたいで 1 つずつにする鎖。役割・データベースの権限・所属は
 // クラスタに 1 つのカタログにあり、テストごとにデータベースを分けても重なる。並べると、同じ行を変える DDL が
-// tuple concurrently updated で落ち、ほかのテストの管理の役割の所属を checkIsolationGuard が数えて conflict を返す
+// tuple concurrently updated で落ち、ほかのテストの管理の役割の所属を checkIsolationGuard が数えて conflict を返す。
+// PUBLIC の CONNECT をわざと戻したテストも、別のテストの用意がそれを見つけて外し、自分も止まる
 const CLUSTER_LOCK = "SELECT pg_advisory_lock(hashtext('nd-test:cluster'))";
 
 // テストごとに使い捨てのデータベースを作り、終えたら接続ごと消す。PUBLIC は接続できない（接続の値の役割と、

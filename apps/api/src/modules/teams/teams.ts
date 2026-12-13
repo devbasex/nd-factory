@@ -5,7 +5,7 @@ import type { Db, Row } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
 import { failed, pageOf } from "./rules.ts";
-import { createSeatsOf } from "./seats-of.ts";
+import { createSeatsOf, seatOf } from "./seats-of.ts";
 import type { TeamModuleDeps } from "./index.ts";
 
 // チームの 4 操作: teams.list・teams.get・teams.create・teams.update
@@ -22,13 +22,6 @@ export async function readTeam(db: Db, teamId: Id<"team">) {
   const read = readRow(teamCodec, raw);
   if (!read.ok) throw new Error(`チームの行の形が合わない: ${read.reason}`);
   return { row: read.row, raw, stored: read.stored };
-}
-
-async function seatOf(db: Db, teamId: Id<"team">, userId: Id<"usr">): Promise<SeatRow | null> {
-  const raw = await db.get("teams", { pk: `TEAM#${teamId}`, sk: `SEAT#${userId}` }, true);
-  if (raw === null) return null;
-  const read = readRow(seatCodec, raw);
-  return read.ok ? read.row : null;
 }
 
 const detailOf = (row: TeamRow) => ({ team_id: row.team_id, name: row.name, version: row.version, created_at: row.created_at });
