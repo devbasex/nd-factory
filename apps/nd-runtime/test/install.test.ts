@@ -652,13 +652,24 @@ describe("installCommand", () => {
       expect(second.out).toContain("PATH に見つからない道具: docker, ndf, claude, git, gh, uv, bundle。");
     });
 
-    it("打った端末の CLAUDE_CONFIG_DIR をサービスにも渡す。無ければ書かない", async () => {
-      expect((await install([], "/usr/bin/node")).content).not.toContain("CLAUDE_CONFIG_DIR");
-      const f = fakeIo({ platform, env: { PATH: tmuxBin, CLAUDE_CONFIG_DIR: join(home, "cfg") } });
+    it.each<[string, Record<string, string>, string | null]>([
+      ["どちらも無ければ書かない", {}, null],
+      ["CLAUDE_CONFIG_DIR だけなら、その値", { CLAUDE_CONFIG_DIR: "/example/cfg" }, "/example/cfg"],
+      ["CLAUDE_CONFIG_DIR が絶対パスでなければ書かない", { CLAUDE_CONFIG_DIR: "cfg" }, null],
+      ["NDF の中継の端末では、共有の設定のディレクトリ", { CLAUDE_CONFIG_DIR: "/example/account", NDF_SHARED_CONFIG_DIR: "/example/shared" }, "/example/shared"],
+      ["NDF_SHARED_CONFIG_DIR が空なら書かない", { CLAUDE_CONFIG_DIR: "/example/account", NDF_SHARED_CONFIG_DIR: "" }, null],
+      ["NDF_SHARED_CONFIG_DIR が絶対パスでなければ書かない", { CLAUDE_CONFIG_DIR: "/example/account", NDF_SHARED_CONFIG_DIR: "shared" }, null],
+    ])("サービスの CLAUDE_CONFIG_DIR: %s", async (_name, env, expected) => {
+      await writeState(join(home, state), registered);
+      const f = fakeIo({ platform, env: { PATH: tmuxBin, ...env } });
       expect(await installCommand({ yes: true, configDirs: [] }, f.io)).toBe(0);
-      expect(await readFile(join(home, service), "utf8")).toContain(
-        platform === "darwin" ? `<key>CLAUDE_CONFIG_DIR</key>\n    <string>${home}/cfg</string>` : `Environment="CLAUDE_CONFIG_DIR=${home}/cfg"`,
-      );
+      const content = await readFile(join(home, service), "utf8");
+      if (expected === null) expect(content).not.toContain("CLAUDE_CONFIG_DIR");
+      else {
+        expect(content).toContain(
+          platform === "darwin" ? `<key>CLAUDE_CONFIG_DIR</key>\n    <string>${expected}</string>` : `Environment="CLAUDE_CONFIG_DIR=${expected}"`,
+        );
+      }
     });
 
     it("tmux が無ければ入れ方を出して止まる。更新でも、写し・設定・state.json とサービスに触れない", async () => {

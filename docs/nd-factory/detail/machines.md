@@ -329,7 +329,7 @@ LaunchAgent も systemd も、端末の `PATH` と環境変数を受け継がな
 | --- | --- |
 | `docker`・`tmux`・`ndf`・`claude`・`git`・`gh`・`uv`・`node` の場所 | 見つけたディレクトリを、OS の既定の場所の後に足す。`tmux` だけは、無ければ止まる。ほかは、無ければ名前を表示して進む |
 | リポジトリのテストや commit の hook だけが使う道具 | `install --tool <名前>` で足す。名前は `state.json` に残り、次の `install` でも探す |
-| `CLAUDE_CONFIG_DIR` | `install` を打った端末にあれば書く。NDF のアカウントの登録簿があれば、NDF が選んだ値が勝つ |
+| `CLAUDE_CONFIG_DIR` | 共有の設定のディレクトリを書く。打った端末に `NDF_SHARED_CONFIG_DIR` があれば（NDF の中継の端末）その値、無ければ `CLAUDE_CONFIG_DIR` の値にする。選んだ値が無い・空・絶対パスでないときは書かず、既定の `~/.claude` を使う。中継の端末の `CLAUDE_CONFIG_DIR` はアカウントのディレクトリなので写さない。写すと、NDF が登録簿のどのアカウントも選べない |
 
 ### マシンが知らせること
 

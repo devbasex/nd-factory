@@ -67,7 +67,7 @@ export type InstallPaths = {
   nodePath: string;
   /** サービスの PATH に足す、打った時の PATH で道具が見つかったディレクトリ */
   toolDirs: readonly string[];
-  /** 打った端末の `CLAUDE_CONFIG_DIR`。サービスにも同じ値を渡す（無ければ null） */
+  /** サービスに渡す `CLAUDE_CONFIG_DIR`。共有の設定のディレクトリを指す（渡さないなら null） */
   claudeConfigDir: string | null;
   stateDir: string;
   /** 共有ディレクトリ（hook がセッションファイルを書く場所） */
@@ -283,12 +283,14 @@ export async function installCommand(opts: InstallOptions, io: Io, deps: Install
 
   const relayDir = join(dir, "relay");
   const nodePath = await stableNodePath(io);
+  // NDF の中継の端末では CLAUDE_CONFIG_DIR がアカウントのディレクトリを指す。写すと、NDF がどのアカウントも選べない
+  const sharedConfigDir = io.env.NDF_SHARED_CONFIG_DIR ?? io.env.CLAUDE_CONFIG_DIR;
   const paths: InstallPaths = {
     home: io.home,
     uid: io.uid,
     nodePath,
     toolDirs: [...(await findToolDirs(io, [...SERVICE_TOOLS, ...(state.tools ?? []), ...tools])), dirname(nodePath)],
-    claudeConfigDir: io.env.CLAUDE_CONFIG_DIR !== undefined && isAbsolute(io.env.CLAUDE_CONFIG_DIR) ? io.env.CLAUDE_CONFIG_DIR : null,
+    claudeConfigDir: sharedConfigDir !== undefined && isAbsolute(sharedConfigDir) ? sharedConfigDir : null,
     stateDir: dir,
     relayDir,
     bundlePath: io.scriptPath,
