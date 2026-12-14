@@ -9,7 +9,7 @@ import { withoutPanel } from "./side-panel.tsx";
 // 読むだけで、キューと実行を操作する手段は置かない。指示は会話で頼む
 
 /** パネルを開く URL の後ろの値。ほかの値は残す */
-export function panelSearch(search: string, values: Readonly<Record<string, string>>): string {
+function panelSearch(search: string, values: Readonly<Record<string, string>>): string {
   const params = new URLSearchParams(withoutPanel(search));
   for (const [name, value] of Object.entries(values)) params.set(name, value);
   return `?${params}`;

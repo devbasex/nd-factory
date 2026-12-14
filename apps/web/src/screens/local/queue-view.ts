@@ -7,13 +7,14 @@ import type { MessageKey } from "../../i18n/translate.ts";
 
 export type QueueRow = ListRow<"session_queues.list">;
 export type SessionQueue = QueueRow["queue"];
+/** @internal テストが行を作るのに使う */
 export type QueueItem = SessionQueue["items"][number];
+/** @internal テストが行を作るのに使う */
 export type QueueRun = SessionQueue["runs"][number];
-export type QueueStep = NonNullable<QueueRun["steps"]>[number];
 
 /** パネルの組。並びはパネルに出す順 */
 export const GROUPS = ["approval", "failed", "running", "paused", "waiting", "other", "done"] as const;
-export type QueueGroup = (typeof GROUPS)[number];
+type QueueGroup = (typeof GROUPS)[number];
 
 /** 状態の出し方。知っている語は文言の鍵、知らない語は NDF の語をそのまま */
 export type StateLabel = { key: MessageKey } | { text: string };

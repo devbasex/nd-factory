@@ -89,7 +89,7 @@ const runItemSchema = z.looseObject({
 });
 
 /** 人の読む文。秘密の形に当たる行を伏せてから切る（切ってから伏せると、切れ目で形が崩れた秘密を見逃す） */
-export function safeText(text: string, max: number): string {
+function safeText(text: string, max: number): string {
   return cut(
     text
       .split("\n")
@@ -111,7 +111,7 @@ const repoName = (path: string): string => cut(posix.basename(path) || "-", 128)
 const lastJson = (stdout: string): unknown => JSON.parse(stdout.trim().split("\n").at(-1) ?? "");
 
 /** キューの 1 件。形が違えば null */
-export function queueItemOf(raw: unknown): QueueItem | null {
+function queueItemOf(raw: unknown): QueueItem | null {
   const parsed = queueItemSchema.safeParse(raw);
   if (!parsed.success) return null;
   const { kind, name, repo, result, reason, title, position, waits } = parsed.data;
@@ -151,7 +151,7 @@ function stepOf(raw: unknown): QueueStep | null {
 }
 
 /** 実行の 1 件。`steps` は工程ごとの経過を持つ版で 1 件を指して読んだときだけで、ほかは null。形が違えば null */
-export function queueRunOf(repo: string, raw: unknown): QueueRun | null {
+function queueRunOf(repo: string, raw: unknown): QueueRun | null {
   const parsed = runItemSchema.safeParse(raw);
   if (!parsed.success) return null;
   const { name, result, step, reason, pr, usd, started_at, updated_at, step_progress } = parsed.data;
