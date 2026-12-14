@@ -9,3 +9,6 @@
 | 承認の依頼 | — | ndf run が承認の工程（設計・本番へのマージ）で止まったときと、オーガナイザーが起票を頼んだときに、人の承認を求めるもの | — | — | `docs/nd-factory/design.md` |
 | 承認資料 | — | 承認の依頼が添える、承認の判断に要る材料（設計の要約と差分・レビューの結果・リンク）。要約値でバージョンを見分ける | — | — | `docs/nd-factory/design.md` |
 | 答えの送達 | — | 確定した答えを、ランナーが ndf run の --approve か --reject で NDF へ渡し終えるまでの流れ。状態は未渡し・渡し中・届いた・失敗。起票の依頼の答えは対象外 | — | — | `docs/nd-factory/detail/decisions.md` |
+| 却下 | — | 承認の依頼に、理由を添えて承認しないと答えること。API の値は `request_changes` のまま変えない | 差し戻し、差し戻す | — | `docs/nd-factory/detail/decisions.md` |
+| 承認カード | — | 会話の中に出す承認の依頼。何を承認するか・変更の量・CI・未確認のことの件数と、承認資料を開くボタンを持つ | — | — | `docs/nd-factory/detail/decisions.md` |
+| 判断資料 | — | `ndf ask` の質問が添える材料。概要・選択肢の比較・根拠からなる。承認の依頼が添える「承認資料」とは分ける | — | — | `docs/nd-factory/detail/decisions.md` |

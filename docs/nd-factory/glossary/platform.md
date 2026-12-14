@@ -22,7 +22,7 @@
 | 隔離 | — | 端末のデータベースを消すときに、持ち主が破棄を確認していない操作とそのキーを別の IndexedDB へ移して残すこと。同じ利用者がサインインしたら戻す | — | — | `docs/nd-factory/detail/web-data.md` |
 | そろえ方の回 | — | そろえ方（つながったときに端末とサーバーを合わせる処理）1 回分の実行 | — | — | `docs/nd-factory/detail/web-data.md` |
 | 錠 | — | Web Locks API で取るロック。同じ端末のタブの間で、処理を同時に 1 つに限る | — | — | `docs/nd-factory/detail/signin.md` |
-| つながってから押す | — | 外部のサービスとのその場でのやり取りが要る操作や、その場でしか結果を受け取れない操作を、オフラインでは押せなくする扱い。取り消せない操作でも、サーバーが後から照合できるもの（承認・差し戻しなど）は確定待ちに入れ、この扱いにしない | — | — | `docs/nd-factory/detail/web-data.md` |
+| つながってから押す | — | 外部のサービスとのその場でのやり取りが要る操作や、その場でしか結果を受け取れない操作を、オフラインでは押せなくする扱い。取り消せない操作でも、サーバーが後から照合できるもの（承認・却下など）は確定待ちに入れ、この扱いにしない | — | — | `docs/nd-factory/detail/web-data.md` |
 | 画面の殻 | — | 画面の HTML・JS・CSS・アイコン・翻訳のファイルの 1 揃い。Service Worker が保存する | — | — | `docs/nd-factory/detail/web-data.md` |
 | 配布キー | — | 設置した人の AWS の KMS に置き、配布のマニフェストと応答キーの証明に署名するキー。nd ランタイムが登録で固定する信頼の起点 | — | — | `docs/nd-factory/detail/machine-security.md` |
 | 応答キー | — | 設置した人の AWS の KMS に置き、API の関数が応答の署名に使う短命キーを証明するキー | — | — | `docs/nd-factory/detail/machine-security.md` |
@@ -30,3 +30,6 @@
 | 画面の通信の部品 | — | 画面が API へ要求を送るときに通る部品。スキーマの正本の送り方と画面の送信の口の 2 つで、どちらも大域の fetch を読まず、起動の組み立てから渡された関数で送る | — | — | `docs/nd-factory/detail/web-data.md` |
 | 同じ対象の決まり | — | 1 つの要求の中の 2 つのアイテムが同じ対象を指すかを見分ける、操作ごとの決まり。操作の定義の sameTarget が、対象を指すアイテムの項目の並びか、冪等キーを除いたアイテムの全体（"item"）で持つ。同じ対象を指すアイテムが 2 つあれば、要求全体が 400 duplicate_item になる | — | — | `docs/nd-factory/detail/contracts.md` |
 | リクエストの中で外へ働きかける操作 | — | 確定の前に外のサービスを呼ぶ操作（logins.delete の Cognito の呼び出し・notification_targets.test の送信）。操作の定義の syncOutbound が真で、働きかける直前に要求元の照合を打つ。確定しなかった冪等キーのリースを、リースの期限の後でも中身の違う送り直しで取り直さない（取り直せるのは外へ働きかけない操作のリースだけ。中身が同じ送り直しは取り直す） | — | — | `docs/nd-factory/detail/api.md` |
+| 補助パネル | — | Claude セッションの会話の横に開く欄。キュー・実行の詳細・承認資料・判断資料のどれか 1 つを出す | — | — | `docs/nd-factory/detail/web-screens.md` |
+| 検索・コマンド | — | ヘッダーか Ctrl K で開き、セッション・Issue・設定・操作を 1 つの入力で探して移る欄 | — | — | `docs/nd-factory/detail/web-foundation.md` |
+| セットアップ | — | サインイン直後から最初のセッションまでの 5 つのステップの案内。済んだかは今の状態から決める | — | — | `docs/nd-factory/detail/web-screens.md` |

@@ -1,5 +1,40 @@
 # 画面のモック
 
+モックは 2 つある。新しい画面を作るときは `ui-v12/` を見る。設計書とモックが違うときは、設計書に従う。
+
+| 場所 | 中身 | 今の扱い |
+| --- | --- | --- |
+| `ui-v12/index.html` | Claude セッションを中心にした画面。1 つのファイルで、押すと画面が変わる | 持ち主がレビューを終えた、新しい画面の手本（[作り直しの設計](../detail/web-routes.md#画面の作り直し)） |
+| `project/`・`viewer.html` | スプリントを中心にした、今動いている画面 | 古い。枚の名前の先頭に「［古い］」を付けた。付いていないサインイン（R1）と共通の状態は、新しいモックに無いので今も手本にする。配色は新しいモックに合わせる。[#632](https://github.com/devbasex/nd-factory/issues/632) が古い画面と一緒に消す |
+
+## 新しいモックを見る
+
+リポジトリの根で HTTP のサーバーを起動し、http://127.0.0.1:8000/ui-v12/index.html を開く。`--bind 127.0.0.1` を外さない理由と、離れた機械からの開き方は、下の [古いモックの見方](#手元で見る) と同じである。プロジェクト Skill `mock-viewer` では `MOCK_START=/ui-v12/index.html npm run mock:up` で開く。
+
+```bash
+python3 -m http.server --bind 127.0.0.1 -d docs/nd-factory/mock 8000
+```
+
+| 状態 | URL の末尾 |
+| --- | --- |
+| 利用中 | 無し |
+| サインイン直後（最初の 1 人） | `?s=first` |
+| サインイン直後（招待された人） | `?s=invited` |
+
+画面の上端の「表示する状態」でも切り替えられる。点線の枠の「モックの操作」は、実際の画面には出さない。
+
+モックを直したら、サーバーを起動したまま、次の 3 つを打つ。`npm ci` で入る Playwright の Chromium を使う。画面の写しは `ui-v12/shots/` に書き、Git には入れない。
+
+| コマンド | 確かめること | 通った印 |
+| --- | --- | --- |
+| `node docs/nd-factory/mock/ui-v12/setup-shot.mjs <URL>` | サインイン直後の 2 つの道順を最後まで押せる。狭い幅ではみ出さない | 「はみ出し」「開かない」の行が無く、`errors []` |
+| `node docs/nd-factory/mock/ui-v12/flow.mjs <URL>` | 承認・回答・設定の結果が、ほかの画面にも出る | `NG 0 errors []` |
+| `node docs/nd-factory/mock/ui-v12/audit.mjs <URL>` | 各画面の文字を書き出す。件数と名前の食い違いを読んで探す | `errors []` |
+
+`<URL>` は `http://127.0.0.1:8000/ui-v12/index.html` である。
+
+## 古いモック
+
 画面のモックのコード（Claude の Design のキャンバスの `project/` の下のファイル）の正本である。公開先のキャンバスは https://claude.ai/artifact/Vo1wCNvE9cYfPTtVWSoAdR である。設計の正本は [業務の画面](../detail/web-screens.md)・[画面のルートと操作](../detail/web-routes.md)・[手元の会話の画面](../detail/local-conversation.md) と [オーガナイザー](../detail/organizer.md) で、モックはそれを描いたサンプルにすぎない。
 
 | ファイル | 中身 |
