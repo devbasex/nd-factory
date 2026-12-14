@@ -128,6 +128,8 @@ export const machineRow = overwriteRow(1, {
   lanes: laneReport.optional(),
   // 最後に知らせた、セッションのコンテナを動かせるか（まだ知らせていなければ無い）
   containers: containerHostState.optional(),
+  // 使用するチーム。持ち主がまだ選んでいなければ無く、所属するすべてのチームを使用する。席を失ったチームが残っていてもよい（席は判定のたびに見る）
+  enabled_team_ids: z.array(idOf("team")).optional(),
   // 今の分の頭（UTC のミリ秒）とその分に受けた要求の数
   rate_window_start: z.int().min(0).optional(),
   rate_window_count: z.int().min(0).optional(),
@@ -147,6 +149,37 @@ export const machineCountRow = overwriteRow(1, {
 });
 export type MachineCountRow = z.infer<typeof machineCountRow>;
 export const machineCountKey = (row: MachineCountRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: "MACHINE_COUNT" });
+
+// コマンド 1 つの登録（USER#<持ち主> / REGISTRATION#<マシン>）。上書き。画面が作り、期限の後に TTL で消える（machines.md の「コマンド 1 つの登録」）。
+// マシンの ID は作るときに決め、登録が終わればその ID でマシンの行を作る（更新では今のマシンの ID を existing_machine_id に持つ）。
+// 状態: 待っている waiting → 見つかった found → 登録した confirmed・更新した updated。断った declined・確認コードを 3 回違えた failed で閉じる。
+// 登録コードと確認コードは要約値だけを持つ
+export const registrationState = z.enum(["waiting", "found", "confirmed", "updated", "declined", "failed"]);
+export type RegistrationState = z.infer<typeof registrationState>;
+// 登録するマシンの OS（画面が案内を変える）
+export const machineOs = z.enum(["macos", "linux", "wsl"]);
+export type MachineOs = z.infer<typeof machineOs>;
+// 確認コードを違えてよい回数
+export const CONFIRM_ATTEMPTS_MAX = 3;
+export const registrationRow = overwriteRow(1, {
+  user_id: idOf("usr"),
+  machine_id: idOf("mch"),
+  code_sha256: sha256Hex,
+  confirm_sha256: sha256Hex,
+  state: registrationState,
+  // 見つかった後の値。端末キーのフィンガープリント・マシンの名前・OS
+  fingerprint: z.string().min(1).max(128).optional(),
+  name: z.string().min(1).max(64).optional(),
+  os: machineOs.optional(),
+  // 登録済みのマシンで打ったときの、そのマシンの ID
+  existing_machine_id: idOf("mch").optional(),
+  failed_attempts: z.int().min(0).max(CONFIRM_ATTEMPTS_MAX),
+  expires_at: utcDateTime,
+  created_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type RegistrationRow = z.infer<typeof registrationRow>;
+export const registrationKey = (row: Pick<RegistrationRow, "user_id" | "machine_id">): RowKey => ({ pk: `USER#${row.user_id}`, sk: `REGISTRATION#${row.machine_id}` });
 
 // 止めたキー（MACHINEKEY#<フィンガープリント> / RETIRED）。作った後に書き換えず、消さない。すべての利用者のマシンで 1 つのキーに 1 行。
 // だれの・いつの・なぜの止めたキーかは、持ち主を消した後も残る行なので持たない（machine-security.md の「止めたキー」）
@@ -333,6 +366,7 @@ export const sessionStep = z.enum(["image", "access", "container", "repository",
 export type SessionStep = z.infer<typeof sessionStep>;
 // 失敗の種類。画面は、これで「何をすればよいか」の文を選ぶ
 export const sessionProblemCode = z.enum([
+  "team_not_enabled",
   "docker_unavailable",
   "docker_too_old",
   "image_failed",
@@ -342,6 +376,7 @@ export const sessionProblemCode = z.enum([
   "container_failed",
   "container_missing",
   "clone_failed",
+  "issue_authors_open",
   "claude_login_required",
   "claude_failed",
   "stop_failed",
@@ -418,6 +453,7 @@ export const readMarkKey = (row: ReadMarkRow): RowKey => ({ pk: `USER#${row.user
 
 // 行の版の読み手と書き手。今の行はどれも版 1 で、前の版を持たない（新しい行なので旧形式の補いは要らない）
 export const machineCodec = rowCodec({ latest: { version: 1, schema: machineRow }, writeVersion: 1, keyOf: machineKey });
+export const registrationCodec = rowCodec({ latest: { version: 1, schema: registrationRow }, writeVersion: 1, keyOf: registrationKey });
 export const machineCountCodec = rowCodec({ latest: { version: 1, schema: machineCountRow }, writeVersion: 1, keyOf: machineCountKey });
 export const retiredKeyCodec = rowCodec({ latest: { version: 1, schema: retiredKeyRow }, writeVersion: 1, keyOf: retiredKeyKey });
 export const connectionCodec = rowCodec({ latest: { version: 1, schema: connectionRow }, writeVersion: 1, keyOf: connectionKey });

@@ -388,6 +388,20 @@ describe("スプリントを始める（R4）", () => {
     expect(none.starts()).toHaveLength(0);
   });
 
+  it("使用するチームをオフにしたマシンは、理由を添えて選べない", async () => {
+    const [off, on] = [{ ...MACHINES[0]!, enabled_team_ids: [] }, { ...MACHINES[1]!, enabled_team_ids: [TEAM] }];
+    const { host, starts } = startScreen(handlerOf({ "machines.list": () => list([off, on]) }));
+    await rowsReady(host);
+    await until(() => expect(inputLabeled(host, "レーンを流すマシン")).not.toBeNull());
+    const select = inputLabeled(host, "レーンを流すマシン") as unknown as HTMLSelectElement;
+    expect([...select.options].map((o) => [o.value, o.disabled])).toEqual([[MACHINES[0]!["machine_id"], true], [MACHINES[1]!["machine_id"], false]]);
+    expect(select.options[0]!.textContent).toContain("使用するチーム");
+    pick(host, 1);
+    click(startButton(host));
+    await until(() => expect(starts()).toHaveLength(1));
+    expect(starts()[0]!.item).toMatchObject({ machine_id: MACHINES[1]!["machine_id"] });
+  });
+
   it("リポジトリとマイルストーンで絞り、絞っても選んだ課題は残る", async () => {
     const { host } = startScreen(handlerOf());
     await rowsReady(host);

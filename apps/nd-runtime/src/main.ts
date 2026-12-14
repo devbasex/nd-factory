@@ -1,7 +1,7 @@
 import { createInterface } from "node:readline/promises";
 import { execFile } from "node:child_process";
 import { stat } from "node:fs/promises";
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import type { Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import { LANE_CONCURRENCY_MAX } from "@nd-factory/contracts/rows/local";
@@ -11,6 +11,7 @@ import { installCommand, uninstallCommand } from "./install.ts";
 import { initCommand } from "./keys.ts";
 import { registerCommand } from "./register.ts";
 import { runCommand } from "./run.ts";
+import { setupCommand } from "./setup.ts";
 import { stateDir } from "./state.ts";
 import { pauseCommand, resumeCommand, statusCommand } from "./status.ts";
 import type { ExecResult, Io } from "./io.ts";
@@ -24,6 +25,8 @@ declare const __ND_RUNTIME_VERSION__: string | undefined;
 export const ND_RUNTIME_VERSION = typeof __ND_RUNTIME_VERSION__ === "string" ? __ND_RUNTIME_VERSION__ : "0.0.0-dev";
 
 const USAGE = `使い方: node nd-runtime.mjs <コマンド>
+  setup --api <URL> --code <登録コード> [--distribution-key <フィンガープリント>] [--name <名前>]
+                                             画面に出たコマンド 1 つで、端末キー・登録・常駐サービス・hook までを終える
   init [--new-key [--force]]                 端末キーを OS の鍵の保管庫に作る
   register --api <URL> [--distribution-key <フィンガープリント>] [--yes]
                                              登録の token を標準入力で受け、最初のハートビートを送る
@@ -132,6 +135,21 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
         return await registerCommand(stateDir(io.platform, io.env, io.home), { api: args.api, yes: args.yes === true, ...(distributionKey === undefined ? {} : { distributionKey }) }, io, {
           version: ND_RUNTIME_VERSION,
         });
+      }
+      case "setup": {
+        const args = parseOrNull(rest, { api: { type: "string" }, code: { type: "string" }, "distribution-key": { type: "string" }, name: { type: "string" } }, io);
+        if (args === null) return EXIT_USAGE;
+        if (args.api === undefined || args.code === undefined) {
+          io.err("--api と --code を指定してください。画面のコマンドをそのまま写してください");
+          return EXIT_USAGE;
+        }
+        const distributionKey = args["distribution-key"];
+        return await setupCommand(
+          stateDir(io.platform, io.env, io.home),
+          { api: args.api, code: args.code, name: args.name ?? hostname(), ...(distributionKey === undefined ? {} : { distributionKey }) },
+          io,
+          { version: ND_RUNTIME_VERSION },
+        );
       }
       case "run": {
         const args = parseOrNull(rest, {}, io);

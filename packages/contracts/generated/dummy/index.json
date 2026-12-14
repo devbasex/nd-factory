@@ -64,6 +64,9 @@
   "machines.list": "machines.list.json",
   "machines.create": "machines.create.json",
   "machines.delete": "machines.delete.json",
+  "machine_teams.update": "machine_teams.update.json",
+  "machine_registrations.get": "machine_registrations.get.json",
+  "machine_registrations.create": "machine_registrations.create.json",
   "machine_downloads.list": "machine_downloads.list.json",
   "local_sessions.list": "local_sessions.list.json",
   "local_messages.list": "local_messages.list.json",
@@ -108,5 +111,7 @@
   "machine.local_input_results.create": null,
   "machine.session_instructions.list": null,
   "machine.session_reports.create": null,
+  "machine.registrations.create": null,
+  "machine.registration_confirmations.create": null,
   "machine.organizer_wipes.create": null
 }

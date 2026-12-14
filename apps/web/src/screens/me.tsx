@@ -28,6 +28,7 @@ import { collectedPlaces, type PlacementData, placementLabel } from "./local/gro
 import { machineNotices } from "./local/machine-notices.ts";
 import { MachineDot, MachineNotices } from "./local/machine-status.tsx";
 import { useForgetRemovedMachines } from "./local/session-cache.ts";
+import { Command, SetupMachineDialog } from "./me-machine-setup.tsx";
 import { NotificationTargets } from "./me-notifications.tsx";
 import { projectNameOf, ReasonField } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
@@ -258,7 +259,7 @@ function Settings({ row, client, io, frame, returnTo, idps, webPushPublicKey, un
       <Logins logins={row.logins} {...{ client, io, returnTo, idps, unlinkCurrent, linkLogin, ownStorage, reload }} />
       <Delegations {...{ client, io, frame, returnTo }} />
       <NotificationTargets {...{ client, io }} publicKey={webPushPublicKey} />
-      <LocalMachinesSettings {...{ client, io }} />
+      <LocalMachinesSettings {...{ client, io, frame }} />
     </>
   );
 }
@@ -943,7 +944,7 @@ function MachineWriteDialogs({ action, anew, onAnew, onClose }: { action: Settin
 }
 
 // 一覧はつながっているときだけ読む（R14 のオフラインは自分の設定だけ）。登録の後に状態が変わるので、間隔ごとに読み直す
-function LocalMachinesSettings({ client, io }: { client: RouteClient<"R14">; io: ScreenIo }) {
+function LocalMachinesSettings({ client, io, frame }: Pick<MeProps, "client" | "io" | "frame">) {
   const { t } = useI18n();
   const spec = useMemo(
     (): ReadSpec<"R14", Machines> => ({
@@ -966,7 +967,8 @@ function LocalMachinesSettings({ client, io }: { client: RouteClient<"R14">; io:
   useVisibleReload(read.reload, io);
   const action = useSettingsAction(client, io, { returnTo: "/me", failed: "screens.me.failed", reload: read.reload });
   const online = io.online();
-  const [dialog, setDialog] = useState<"register" | "update" | null>(null);
+  // setup はコマンド 1 つの登録、register は前の手順（init・register・install）の登録
+  const [dialog, setDialog] = useState<"setup" | "register" | "update" | null>(null);
   const [removing, setRemoving] = useState<Machine | null>(null);
   const [kind, setKind] = useState("");
   const [reason, setReason] = useState("");
@@ -1023,7 +1025,9 @@ function LocalMachinesSettings({ client, io }: { client: RouteClient<"R14">; io:
             busy={action.busy}
             onRemove={() => setRemoving(m)}
             onUpdate={() => setDialog("update")}
-          />
+          >
+            <MachineTeams machine={m} reload={read.reload} {...{ client, io, frame }} />
+          </MachineItem>
         ))}
       </ul>
     );
@@ -1039,12 +1043,23 @@ function LocalMachinesSettings({ client, io }: { client: RouteClient<"R14">; io:
         online={online}
         onAnew={() => setAnew(true)}
       />
-      <Button needsConnection={!online} disabled={value === null} onClick={() => setDialog("register")}>
+      <Button needsConnection={!online} disabled={value === null} onClick={() => setDialog("setup")}>
         {t("screens.me.machines.register")}
       </Button>
       {list}
       <p className="nd-note">{t("screens.me.machines.statusHelp")}</p>
-      {dialog === null || value === null ? null : (
+      {dialog === "setup" ? (
+        <SetupMachineDialog
+          client={client}
+          io={io}
+          onLegacy={() => setDialog("register")}
+          onClose={() => {
+            setDialog(null);
+            read.reload();
+          }}
+        />
+      ) : null}
+      {dialog === null || dialog === "setup" || value === null ? null : (
         <RegisterMachineDialog
           client={client}
           io={io}
@@ -1092,9 +1107,10 @@ type MachineItemProps = {
   busy: boolean;
   onRemove: () => void;
   onUpdate: () => void;
+  children: ReactNode;
 };
 
-function MachineItem({ machine, places, online, busy, onRemove, onUpdate }: MachineItemProps) {
+function MachineItem({ machine, places, online, busy, onRemove, onUpdate, children }: MachineItemProps) {
   const { t } = useI18n();
   return (
     <li className="nd-machine-item" data-machine={machine.machine_id}>
@@ -1125,6 +1141,7 @@ function MachineItem({ machine, places, online, busy, onRemove, onUpdate }: Mach
           ) : null
         }
       />
+      {children}
       <LaneRepos lanes={machine.lanes} />
       {places.length === 0 ? null : (
         <>
@@ -1140,6 +1157,87 @@ function MachineItem({ machine, places, online, busy, onRemove, onUpdate }: Mach
         {t("screens.me.machines.remove")}
       </Button>
     </li>
+  );
+}
+
+const TEAMS_UPDATE = "machine_teams.update";
+
+// 使用するチーム。1 つずつ変える。オフにするときは、動いているセッションをどうするかを選ぶまで送らない（初めから選んでおかない）
+function MachineTeams({ machine, client, io, frame, reload }: Pick<MeProps, "client" | "io" | "frame"> & { machine: Machine; reload: () => void }) {
+  const { t } = useI18n();
+  const action = useSettingsAction(client, io, { returnTo: "/me", failed: "screens.me.failed", reload });
+  const online = io.online();
+  const [turningOff, setTurningOff] = useState<{ team_id: string; name: string } | null>(null);
+  const [use, setUse] = useState("");
+  const [error, setError] = useState<MessageKey | undefined>(undefined);
+  const teams = frame.teams;
+  // 登録待ちと止めたマシンでは、何も始められない
+  if (teams === null || teams.length === 0 || (machine.state !== "online" && machine.state !== "offline")) return null;
+  const send = (teamId: string, values: { use?: string }) => action.run(TEAMS_UPDATE, values, { ids: { machine_id: machine.machine_id, team_id: teamId } }, "screens.me.machines.teams.saved");
+  const close = () => {
+    setTurningOff(null);
+    setUse("");
+    setError(undefined);
+  };
+  const turnOff = () => {
+    if (turningOff === null) return;
+    const values = use === "" ? {} : { use };
+    const invalid = fieldErrorsOf(checkFields(TEAMS_UPDATE, values));
+    setError(invalid?.["use"]);
+    if (invalid !== null) return;
+    close();
+    send(turningOff.team_id, values);
+  };
+  const projectsOf = (teamId: string) => [...(frame.projectTeams ?? [])].flatMap(([project, team]) => (team === teamId ? [projectNameOf(frame, project)] : []));
+  return (
+    <div data-part="machine-teams">
+      <p>{t("screens.me.machines.teams.title")}</p>
+      <p className="nd-note">{t("screens.me.machines.teams.help")}</p>
+      <ActionNotes action={action} online={online} />
+      <ul>
+        {teams.map((team) => (
+          <li key={team.team_id}>
+            <label>
+              <input
+                type="checkbox"
+                value={team.team_id}
+                checked={machine.enabled_team_ids?.includes(team.team_id) ?? true}
+                disabled={!online || action.busy}
+                onChange={(event) => (event.target.checked ? send(team.team_id, { use: "on" }) : setTurningOff(team))}
+              />
+              {team.name}
+            </label>{" "}
+            <span className="nd-note">{projectsOf(team.team_id).join("・")}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="nd-note">{t("screens.me.machines.teams.publicHelp")}</p>
+      <ConfirmDialog
+        open={turningOff !== null}
+        title={t("screens.me.machines.teams.offTitle")}
+        body={t("screens.me.machines.teams.offBody", { team: turningOff?.name ?? "", machine: machine.name })}
+        confirmLabel={t("screens.me.machines.teams.off")}
+        onConfirm={turnOff}
+        onClose={close}
+      >
+        <SelectField
+          label={t("fields.machine_teams_update.use.label")}
+          value={use}
+          options={[
+            { value: "", label: t("screens.me.machines.removalKinds.unselected") },
+            { value: "off_keep", label: t("screens.me.machines.teams.offKeep") },
+            { value: "off_stop", label: t("screens.me.machines.teams.offStop") },
+          ]}
+          onChange={setUse}
+        />
+        {error === undefined ? null : (
+          <p className="nd-error" role="alert">
+            {t(error)}
+          </p>
+        )}
+      </ConfirmDialog>
+      <BlindDialog action={action} />
+    </div>
   );
 }
 
@@ -1190,17 +1288,6 @@ const INSTALL_COMMAND = "node nd-runtime.mjs install";
 const HOOK_COMMAND = "node nd-runtime.mjs hook-install";
 const CONTAINER_HOOK_COMMANDS = `docker cp nd-runtime.mjs dev:/tmp/nd-runtime.mjs
 docker exec --user vscode dev node /tmp/nd-runtime.mjs hook-install`;
-
-function Command({ label, text }: { label?: string; text: string }) {
-  return (
-    <>
-      {label === undefined ? null : <p>{label}</p>}
-      <pre className="nd-command" tabIndex={0}>
-        <code>{text}</code>
-      </pre>
-    </>
-  );
-}
 
 /** 発行の結果。token は閉じるまでこのダイアログの状態だけが持つ */
 type Registered = { token: string | null; command: string };

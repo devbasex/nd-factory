@@ -58,6 +58,11 @@ clone)
     }
     mv "$work/.nd/clone" "$dir"
   fi
+  # 公開リポジトリでは、書き込み権限のある人が作成した Issue だけを開発する。絞るのは NDF（設定 queue.authors の既定）で、
+  # リポジトリの設定がだれの Issue でも流すようにしていれば始めない。公開かを読めなければ、公開とみなす
+  if [ "$(gh api "repos/$2" --jq .private 2> /dev/null)" != true ] && jq -e '.queue.authors == "all"' "$dir/.ndf/release.json" > /dev/null 2>&1; then
+    fail 15 "公開リポジトリの .ndf/release.json の queue.authors が all になっています"
+  fi
   # docker を使うリポジトリかを答える（使うときだけ、サイドカーを付ける）
   if git -C "$dir" ls-files -- ':(glob)**/*compose*.y*ml' ':(glob)**/*Dockerfile*' ':(glob)**/*.Dockerfile' | grep -q .; then echo "docker: yes"; else echo "docker: no"; fi
   ;;

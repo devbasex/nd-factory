@@ -13,7 +13,7 @@ import {
   retiredKeyCodec,
   retiredKeyKey,
 } from "@nd-factory/contracts/rows/local";
-import { cond, putIfAbsent, rowToCreate, type TransactItem, type UpdateAction, writeAtomically } from "@nd-factory/core/conditional-write";
+import { cond, type Condition, putIfAbsent, rowToCreate, type TransactItem, type UpdateAction, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Logger } from "@nd-factory/core/log";
 import type { Db, RowKey, StoredRow } from "@nd-factory/core/db";
 import { DPOP_JTI_LIMIT, DPOP_JTI_WINDOW_MS, type DpopVerdict } from "@nd-factory/core/dpop";
@@ -85,6 +85,12 @@ export function buildRegister(input: RegisterInput): readonly [TransactItem, Tra
   const keyCheck: TransactItem = { table: "local", op: "check", key: retiredKeyKey(input.row), condition: cond.notExists("pk"), onConflict: "fail" };
   return [machine, count, keyCheck];
 }
+
+// 使用するチームか。持ち主がまだ選んでいなければ、どのチームも使用する。席があるかは見ない
+export const teamEnabled = (machine: Pick<MachineRow, "enabled_team_ids">, teamId: string): boolean => machine.enabled_team_ids?.includes(teamId) ?? true;
+
+// 使用するチームの設定が、読んだときのままであることの条件。始める操作が、オフにする操作と並んで通らないようにする
+export const teamsUnchanged = (machine: Pick<MachineRow, "enabled_team_ids">): Condition => (machine.enabled_team_ids === undefined ? cond.notExists("enabled_team_ids") : cond.eq("enabled_team_ids", machine.enabled_team_ids));
 
 // 登録の解除の理由の種類（machines.delete の入力の 2 つに、利用者を消したときの owner_deleted を足す）
 export type RemovalKind = NonNullable<MachineRow["removal_kind"]>;

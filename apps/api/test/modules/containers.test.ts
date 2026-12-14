@@ -1,11 +1,11 @@
 import type { SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { connectionCodec } from "@nd-factory/contracts/rows/local";
+import { connectionCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
 import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
 import { containersHeartbeat, sessionInstructions, sessionReportsCreate } from "../../src/modules/local/containers.ts";
 import { bodyOf, fakeConnections, heartbeatBody, newEnv, send, serverNonceOf } from "./machine-harness.ts";
-import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OTHER_PRJ, OUTSIDER, OWNER, PRJ, refusal, T0, uuid, world } from "./sprint-world.ts";
+import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, T0, TEAM, uuid, world } from "./sprint-world.ts";
 
 // セッションのコンテナの操作と、マシンとの受け渡し（machines.md の「セッションのコンテナ」）
 
@@ -24,7 +24,10 @@ const setup = (options: Parameters<typeof world>[0] = {}) => {
   };
   const change = (kind: "stop" | "resume" | "delete", session_id: string, item: object = {}, principal = human(OWNER)) => w.call(principal, `session_containers.${kind}`, { machine_id: MCH, session_id, ...item }, false);
   const list = async (principal = human(OWNER)) => (await w.read(principal, "session_containers.list", {})).items;
-  const instructions = () => sessionInstructions(w.db, MCH);
+  const machineRow = () => w.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE#${MCH}` }) as unknown as MachineRow;
+  const handed = (withTeams = true) => sessionInstructions(w.db, machineRow(), withTeams);
+  const instructions = async () => (await handed(false)).instructions;
+  const use = (team_id: string, value: "on" | "off_keep" | "off_stop", principal = human(OWNER)) => w.call(principal, "machine_teams.update", { machine_id: MCH, team_id, use: value }, false);
   // 今の指示を受けた世代で知らせる
   const report = async (session_id: string, over: object) => {
     const generation = (await instructions()).find((i) => i.session_id === session_id)?.generation ?? 1;
@@ -35,7 +38,7 @@ const setup = (options: Parameters<typeof world>[0] = {}) => {
     expect(await report(session, { kind: "running" })).toEqual(["recorded"]);
     return session;
   };
-  return { ...w, create, created, change, list, instructions, report, running };
+  return { ...w, create, created, change, list, machineRow, handed, instructions, use, report, running };
 };
 
 describe("始める・停止・再開・削除", () => {
@@ -163,6 +166,71 @@ describe("断る指示", () => {
 });
 
 const OTHER_TEAM_ID = `team_${uuid(2)}` as Id<"team">;
+
+describe("使用するチーム", () => {
+  const lostSeat = (at: ReturnType<typeof setup>) => at.db.transactWrite([{ table: "teams", op: "delete", key: { pk: `TEAM#${TEAM}`, sk: `SEAT#${OWNER}` }, condition: { kind: "exists", path: "pk" }, onConflict: "fail" }]);
+
+  it("選ぶまでは、所属するすべてのチームを使用する。1 つをオフにしても、ほかのチームはオンのまま", async () => {
+    const at = setup();
+    at.seat(OTHER_TEAM, OWNER, "member");
+    expect(at.machineRow().enabled_team_ids).toBeUndefined();
+    expect(await at.create()).toMatchObject({ ok: true });
+    expect(await at.use(TEAM, "off_keep")).toMatchObject({ ok: true, item: { enabled_team_ids: [OTHER_TEAM] } });
+    expect(at.machineRow().enabled_team_ids).toEqual([OTHER_TEAM]);
+  });
+
+  it("オフにしたチームのプロジェクトでは、始められず、再開もできない。オンに戻すと始められる", async () => {
+    const at = setup();
+    const session = await at.running();
+    await at.change("stop", session);
+    await at.report(session, { kind: "stopped" });
+    await at.use(TEAM, "off_keep");
+    expect(await at.create()).toEqual(refusal(409, "team_not_enabled"));
+    expect(await at.change("resume", session)).toEqual(refusal(409, "team_not_enabled"));
+    expect(await at.change("delete", session)).toMatchObject({ ok: true });
+    await at.use(TEAM, "on");
+    expect(await at.create()).toMatchObject({ ok: true });
+  });
+
+  it("オフにするとき、動いているセッションを続けるか止めるかを選べる", async () => {
+    const at = setup();
+    const [first, second] = [await at.running(), await at.created()];
+    await at.use(TEAM, "off_keep");
+    expect(await at.list()).toMatchObject([{ session_id: first, state: "running" }, { session_id: second, state: "preparing" }]);
+    await at.use(TEAM, "off_stop");
+    expect((await at.list()).map((s) => s["state"])).toEqual(["stopping", "stopping"]);
+    expect((await at.handed()).instructions).toMatchObject([{ session_id: first, kind: "stop" }, { session_id: second, kind: "stop" }]);
+  });
+
+  it("選び方を省いた操作・席の無いチーム・ほかの人のマシン・委任を断る", async () => {
+    const at = setup();
+    expect(await at.call(human(OWNER), "machine_teams.update", { machine_id: MCH, team_id: TEAM }, false)).toMatchObject({ ok: false, status: 400 });
+    expect(await at.use(OTHER_TEAM, "on")).toEqual(NOT_FOUND);
+    expect(await at.use(TEAM, "off_stop", human(MEMBER))).toEqual(NOT_FOUND);
+    expect(await at.use(TEAM, "off_stop", delegation(OWNER) as never)).toMatchObject({ status: 403 });
+    expect(at.machineRow().enabled_team_ids).toBeUndefined();
+  });
+
+  it("渡す指示に、使用するチームを添える。席を失うかオフにした後は外れ、判定できない前の版には start を渡さない", async () => {
+    for (const leave of [lostSeat, (at: ReturnType<typeof setup>) => at.use(TEAM, "off_keep")]) {
+      const at = setup();
+      const session = await at.created();
+      expect(await at.handed()).toMatchObject({ instructions: [{ session_id: session, kind: "start", team_id: TEAM }], enabled_team_ids: [TEAM] });
+      await leave(at);
+      expect(await at.handed()).toMatchObject({ instructions: [{ session_id: session, kind: "start" }], enabled_team_ids: [] });
+      expect(await at.instructions()).toEqual([]);
+      // 片付けは渡す
+      await at.change("stop", session);
+      expect(await at.instructions()).toMatchObject([{ kind: "stop" }]);
+    }
+  });
+
+  it("席を失った後は、始める指示を断る", async () => {
+    const at = setup();
+    await lostSeat(at);
+    expect(await at.create()).toEqual(NOT_FOUND);
+  });
+});
 
 describe("ハートビート", () => {
   it("指示の終わったセッションを、マシンに実際にあるコンテナへ合わせる", async () => {
