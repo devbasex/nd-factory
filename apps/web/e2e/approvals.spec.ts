@@ -53,12 +53,11 @@ test("一覧を開いた直後に、写しが置かれるのを待たずに人�
   await expect(button(page, "承認する")).toBeVisible();
 });
 
-// ダミーの organizers.get は行を ID で選ばないので、開いた会話の見出しの中身はここでは確かめない
-test("止まったオーガナイザーの行を押すと、その会話を開く", async ({ page }) => {
+test("止まったオーガナイザーの行は、会話の画面が無いので、読むだけにする", async ({ page }) => {
   await page.goto(`${DUMMY}/approvals`);
-  await section(page, "stopped").locator(`[data-row="${ORG_STOPPED}"]`).getByRole("link").click();
-  await expect(page).toHaveURL(`${DUMMY}/p/${PROJECT_A}/organizers/${ORG_STOPPED}`);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("オーガナイザーの会話");
+  const row = section(page, "stopped").locator(`[data-row="${ORG_STOPPED}"]`);
+  await expect(row).toBeVisible();
+  await expect(row.getByRole("link")).toHaveCount(0);
 });
 
 test("動いているスプリントの行を押すと、スプリントの詳細へ移る", async ({ page }) => {

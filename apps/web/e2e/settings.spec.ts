@@ -242,10 +242,12 @@ test("R9 を招待のリンクから開くと招待を受ける操作だけを�
 
   await expect(page).toHaveURL(`${DUMMY}/t/${INVITED_TEAM}`);
   await expect(teamSection(page, "name")).toContainText("acme-guest-1");
-  // 加わったチームが場所の一覧に出て、役割（メンバー）で出し分ける
-  await page.locator(".nd-place > button").click();
-  await expect(page.locator(".nd-place a", { hasText: "acme-guest-1" })).toHaveAttribute("href", `/t/${INVITED_TEAM}`);
-  await page.keyboard.press("Escape");
+  // 加わったチームがアカウント欄の所属チームに出て、役割（メンバー）で出し分ける
+  if (page.viewportSize()!.width < 640) await page.locator('[data-nav="list"]').click();
+  await page.locator(".nd-account > button").click();
+  await expect(page.locator(".nd-account a", { hasText: "acme-guest-1" })).toHaveAttribute("href", `/t/${INVITED_TEAM}`);
+  await page.locator(".nd-account a", { hasText: "acme-guest-1" }).click();
+  await expect(teamSection(page, "name")).toContainText("acme-guest-1");
   for (const name of MANAGE) await expect(button(page, name)).toHaveCount(0);
 });
 

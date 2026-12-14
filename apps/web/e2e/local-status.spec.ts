@@ -51,7 +51,7 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(() => rig.close());
 
-test("statusline のファイルの値が nd ランタイムを経て R17 の見出しに statusline の並びで出て、書き換えると置き換わり、R2 の行に注意が出る", async ({ page }) => {
+test("statusline のファイルの値が nd ランタイムを経て R17 の見出しに statusline の並びで出て、書き換えると置き換わり、一覧の行と下端の帯にも出る", async ({ page }) => {
   await rig.writeStatus(SESSION, statusOf());
   await rig.start();
   await expect.poll(() => rig.statuses.length, { timeout: 15_000 }).toBeGreaterThan(0);
@@ -70,15 +70,17 @@ test("statusline のファイルの値が nd ランタイムを経て R17 の見
   await expect(bar(page)).toContainText("5 時間 96%（警告）");
   await expect(bar(page)).toContainText("$2.50");
 
-  await page.goto("/");
-  const row = page.locator(`[data-local-session="${SESSION}"]`);
-  await expect(row.locator('[data-level="note"]')).toContainText("コンテキスト 85%（注意）");
-  await expect(row.locator('[data-level="warn"]')).toContainText("利用上限 5 時間 96%（警告）");
+  await page.locator('[data-nav="list"], [data-nav="home"]').filter({ visible: true }).first().click();
+  await expect(page.locator(`[data-local-session="${SESSION}"]`)).toContainText("main");
+  // 使用率は、帯のある幅だけに出す
+  const account = page.locator('[data-fact="account"]');
+  if (page.viewportSize()!.width < 640) await expect(account).toBeHidden();
+  else await expect(account).toHaveText("acme-dev 5 時間 96% 7 日 41%");
   expect(await fits(page)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
 });
 
-test("最後の更新から 5 分を過ぎた値は、R17 に「6 分前の値」、R2 に「（古い値）」と出て、注意の色が付かない", async ({ page }) => {
+test("最後の更新から 5 分を過ぎた値は、R17 に「6 分前の値」と出て注意の色が付かず、下端の帯には出ない", async ({ page }) => {
   await rig.writeStatus(SESSION, statusOf({ updated_at: new Date(Date.now() - 6 * 60_000 - 5_000).toISOString(), context: { used_percentage: 85 } }));
   await rig.start();
   await expect.poll(() => rig.statuses.length, { timeout: 15_000 }).toBeGreaterThan(0);
@@ -86,8 +88,7 @@ test("最後の更新から 5 分を過ぎた値は、R17 に「6 分前の値�
   await signIn(page, urlOf());
   await expect(bar(page)).toContainText("6 分前の値");
   await expect(bar(page)).toHaveAttribute("data-stale", "true");
-  await page.goto("/");
-  const row = page.locator(`[data-local-session="${SESSION}"]`);
-  await expect(row).toContainText("コンテキスト 85%（古い値）");
-  await expect(row.locator('[data-level="note"]')).toHaveCount(0);
+  await expect(bar(page).locator('[data-level="note"]')).toHaveCount(0);
+  await expect(page.locator('[data-fact="connection"]')).toHaveCount(1);
+  await expect(page.locator('[data-fact="account"]')).toHaveCount(0);
 });

@@ -12,17 +12,40 @@
     "close": "Close"
   },
   "nav": {
-    "label": "Navigation",
-    "organizers": "Organizers",
-    "approvals": "Approvals",
-    "sprints": "Sprints",
-    "settings": "Settings",
-    "place": "Switch team or project",
-    "placeNow": "Switch place. Now: {{place}}",
-    "team": "Team {{name}} (owner)",
-    "noPlaces": "Nothing to switch to",
+    "list": "Session list",
+    "waitingList": "Waiting for approval",
+    "searchSoon": "Search (coming soon)",
+    "team": "Manage team {{name}}",
     "waiting_one": "{{count}} item waiting",
     "waiting_other": "{{count}} items waiting"
+  },
+  "frame": {
+    "teams": {
+      "label": "Teams",
+      "all": "All teams",
+      "now": "Switch team. Current: {{team}}",
+      "attention_one": "{{count}} needs attention",
+      "attention_other": "{{count}} need attention",
+      "unread": "Teams are not loaded",
+      "createProject": "Create a project in {{team}}"
+    },
+    "account": {
+      "title": "Account",
+      "settings": "Settings",
+      "machines": "Machines",
+      "teams": "Your teams",
+      "teamCount_one": "Member of {{count}} team",
+      "teamCount_other": "Member of {{count}} teams"
+    },
+    "bar": {
+      "online": "Connected",
+      "offline": "Not connected",
+      "machine_one": "{{machine}}: {{count}} active",
+      "machine_other": "{{machine}}: {{count}} active",
+      "account": "Claude account",
+      "merged_one": "{{count}} merge today",
+      "merged_other": "{{count}} merges today"
+    }
   },
   "boot": {
     "configUnavailable": "Could not load the app configuration",
@@ -32,7 +55,7 @@
   },
   "signin": {
     "title": "Sign in",
-    "description": "Sign in to open organizers and approvals",
+    "description": "Sign in to open your sessions and approvals",
     "failed": "Could not finish signing in. Please sign in again",
     "idps": {
       "google": "Sign in with Google",
@@ -73,8 +96,8 @@
     "signin": {
       "title": "Sign in"
     },
-    "organizers": {
-      "title": "Organizers"
+    "home": {
+      "title": "Sessions"
     },
     "sprints": {
       "title": "Sprints"
@@ -109,9 +132,6 @@
     "me": {
       "title": "My settings"
     },
-    "organizerChat": {
-      "title": "Organizer conversation"
-    },
     "approvals": {
       "title": "Waiting for approval"
     },
@@ -121,11 +141,11 @@
   },
   "state": {
     "empty": "Nothing here yet",
-    "emptyNext": "Go to organizers",
+    "emptyNext": "Go to the session list",
     "notFound": "Not found, or you do not have access",
-    "notFoundNext": "Go to organizers",
+    "notFoundNext": "Go to the session list",
     "offlineNotCached": "Available when you are online",
-    "offlineNotCachedNext": "Go to organizers"
+    "offlineNotCachedNext": "Go to the session list"
   },
   "update": {
     "waiting": "A new version is available",
@@ -307,99 +327,11 @@
     "checkMissing": "Not saved because the details read with the item are incomplete. Reopen the item and try again"
   },
   "screens": {
-    "organizers": {
-      "empty": {
-        "title": "No organizers yet",
-        "createProject": "Create a project before you start an organizer",
-        "createProjectIn": "Create a project in {{team}}",
-        "askOwner": "An organizer needs a project. Ask a team owner to create one"
-      },
-      "actions": {
-        "create": "Start an organizer",
-        "showList": "Show the list",
-        "createAnew": "Start a new one"
-      },
-      "items": {
-        "stopped": "Stopped",
-        "running": "Running",
-        "ended_one": "Ended ({{count}})",
-        "ended_other": "Ended ({{count}})",
-        "endedAt": "Ended",
-        "waiting_one": "{{count}} waiting for approval",
-        "waiting_other": "{{count}} waiting for approval"
-      },
-      "states": {
-        "stopped": "Stopped",
-        "paused": "Paused",
-        "ended": "Ended",
-        "waiting": "Waiting for input",
-        "responding": "Responding",
-        "createFailed": "Could not start the organizer",
-        "createUnconfirmed": "Could not confirm whether the organizer was started. The list was reloaded; if it is not there, start it again"
-      },
-      "unavailable": {
-        "title": "AI organizers are not available yet",
-        "next": "For now, you can use your teams and your settings",
-        "me": "Open your settings"
-      }
-    },
-    "organizerChat": {
-      "kinds": {
-        "instruction": "Instruction",
-        "question": "Question",
-        "issue_request": "Issue request"
-      },
-      "states": {
-        "unsent": "Not sent",
-        "cached": "Cached",
-        "delivered": "Delivered",
-        "creatorOnly": "Only the person who started this organizer can send",
-        "sendFailed": "Could not send",
-        "sendUnconfirmed": "Could not confirm whether it reached the organizer. The conversation was reloaded; if it is not there, send it again",
-        "withdrawFailed": "Could not withdraw",
-        "withdrawHeld": "Could not withdraw because sending had already started. Check whether it reached the organizer in \"Operations that were not sent\"",
-        "withdrawUnconfirmed": "It was just sent, so it cannot be withdrawn yet. Reload the conversation and try again",
-        "notFound": "Not found, or you do not have permission to view it",
-        "closed": "Ended",
-        "resumed": "Resumed",
-        "changeFailed": "Could not complete the operation"
-      },
-      "actions": {
-        "send": "Send",
-        "withdraw": "Withdraw",
-        "older": "Load older items",
-        "menu": "More actions",
-        "withdrawWithReason": "Withdraw with a reason",
-        "close": "End",
-        "resume": "Resume",
-        "execution": "Open execution settings",
-        "usage": "Open usage"
-      },
-      "items": {
-        "flow": "Conversation",
-        "sprint": "Open the sprint",
-        "approval": "Waiting for approval",
-        "answered": "Answered",
-        "openApproval": "Open the approval",
-        "approveElsewhere": "Approve with the buttons on the approval screen",
-        "waiting_one": "{{count}} waiting for approval",
-        "waiting_other": "{{count}} waiting for approval",
-        "place": "Runs on"
-      },
-      "withdrawDialog": {
-        "title": "Withdraw with a reason",
-        "body": "This item will be withdrawn. The reason is optional"
-      },
-      "close": {
-        "title": "End the organizer",
-        "body": "This organizer will end. Sprints it started keep running. You cannot undo this; the conversation stays readable but you cannot send to it"
-      },
-      "stateChanges": {
-        "paused": "Paused",
-        "stopped": "Stopped",
-        "resumed": "Resumed",
-        "ended": "Ended"
-      }
+    "home": {
+      "choose": "Choose a session from the list",
+      "start": "No sessions yet. Start Claude Code on a registered machine and it appears here",
+      "register": "No machines yet. Register a machine to see its Claude Code conversations here",
+      "openMachines": "Register a machine"
     },
     "approvals": {
       "kinds": {
@@ -440,7 +372,6 @@
         "waitingSince": "Waiting since",
         "source": "Raised by",
         "openSprint": "Sprint details",
-        "openOrganizer": "Organizer conversation",
         "answer": "Answer",
         "answeredBy": "Answered by",
         "answeredAt": "Answered at",
@@ -1652,10 +1583,8 @@
     },
     "session": {
       "flow": "Local conversation",
-      "back": "List",
       "roleOrganizer": "Local conversation",
       "roleConductor": "Lane",
-      "sourceBadge": "Local",
       "placeHost": "Host",
       "place": "{{machine}} › {{place}}",
       "lastReceived": "Last received",
@@ -1678,14 +1607,8 @@
         "other": "Other"
       },
       "unitAria": "{{kind}} {{at}}",
-      "state": {
-        "asking": "Waiting for your answer",
-        "working": "Working",
-        "waiting": "Idle",
-        "ended": "Ended"
-      },
       "stateAsOf": "State as of",
-      "branch": "Branch: {{branch}}"
+      "sourceBadge": "Local"
     },
     "notices": {
       "offline": "Not connected to the machine (last received {{at}}). Claude Code on the machine has not necessarily stopped",
@@ -1702,6 +1625,43 @@
       "ndfTooOld": "This machine cannot take lanes (its NDF does not know `--detach` or `--stop` of `ndf run`). Update NDF to a version that has both",
       "ndfFailed": "This machine cannot take lanes (ndf does not run). Run `ndf run --help` in a terminal on it to see why"
     },
+    "list": {
+      "title": "Sessions",
+      "state": {
+        "attention": "Needs attention",
+        "running": "Running",
+        "idle": "Idle",
+        "unknown": "Unknown state",
+        "stopped": "Stopped"
+      },
+      "mode": {
+        "label": "Arrange the list",
+        "state": "By state",
+        "machine": "By machine"
+      },
+      "new": {
+        "action": "New session",
+        "body": "Start Claude Code on a registered machine and the session appears in the list. Starting one from this screen is coming soon",
+        "machines": "Open machines"
+      },
+      "empty": "No sessions",
+      "emptyTeam": "No sessions for this team",
+      "failed": "Could not load the session list",
+      "stopped_one": "{{count}} stopped",
+      "stopped_other": "{{count}} stopped",
+      "runs_one": "{{count}} issue in ndf run",
+      "runs_other": "{{count}} issues in ndf run",
+      "activeOf": "{{active}} active / {{total}} total",
+      "containerStopped": "Container stopped",
+      "ended": "Conversation ended",
+      "readableUntil": "(readable until {{date}})",
+      "unknownNote": "The nd runtime does not report a state. Update it, then send the next message to see the state",
+      "otherAttention_one": "{{count}} other session needs attention",
+      "otherAttention_other": "{{count}} other sessions need attention",
+      "unassigned_one": "{{count}} session with no known team is listed under \"All teams\"",
+      "unassigned_other": "{{count}} sessions with no known team are listed under \"All teams\"",
+      "showAll": "Show all teams"
+    },
     "machines": {
       "title": "Local machines",
       "state": {
@@ -1712,13 +1672,8 @@
         "suspended": "Suspended"
       },
       "noHeartbeat": "Nothing received yet",
-      "noSessions": "No conversations yet. Claude Code conversations you start after installing the hook appear here",
-      "readableUntil": "Last received {{at}}. The conversation can be read until {{date}}",
       "containerNote": "Containers are shown only to tell them apart. Only the person who registered this machine can read its conversations",
-      "hiddenNote": "Conversations started with `ND_RUNTIME_NO_RELAY` and conversations started while paused are not shown here",
-      "unknown": "Conversations with an unknown state",
-      "unknownNote": "The nd runtime has not reported their state. Update it and send the conversation another instruction, and the state becomes known",
-      "ended": "Ended conversations: {{count}}"
+      "hiddenNote": "Conversations started with `ND_RUNTIME_NO_RELAY` and conversations started while paused are not shown here"
     },
     "runs": {
       "title": "Issues in ndf run",
@@ -1739,7 +1694,6 @@
       "context": "Context {{used}}%",
       "limit5h": "5 hours {{used}}%",
       "limit7d": "7 days {{used}}%",
-      "limitHint": "Usage limit {{limit}}",
       "note": " (caution)",
       "warn": " (warning)",
       "updatedAt": "Updated {{at}}",

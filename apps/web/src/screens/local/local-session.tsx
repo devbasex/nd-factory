@@ -20,7 +20,6 @@ import { startForegroundPolling, useForegroundPolling } from "../shared/foregrou
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, BlindDialog } from "../shared/settings-parts.tsx";
 import { toChunk } from "./chunks.ts";
-import { splitByState } from "./group-sessions.ts";
 import { machineNotices } from "./machine-notices.ts";
 import { MachineNotices } from "./machine-status.tsx";
 import { createSessionCache, type SessionRows } from "./session-cache.ts";
@@ -130,7 +129,6 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
   const [machine, setMachine] = useState<MachineRow | null>(null);
   const [session, setSession] = useState<SessionRow | null>(null);
   const [agents, setAgents] = useState<readonly SessionRow[]>([]);
-  const [siblings, setSiblings] = useState<readonly SessionRow[]>([]);
   const [status, setStatus] = useState<ReadStatus>("loading");
   const [inputs, setInputs] = useState<readonly LocalInput[]>([]);
   // 渡している途中の答えか文があるか（問いが閉じた後も、結果が出るまで読み直す）。開いた直後は、前に送った分があるかもしれないので読む
@@ -148,16 +146,13 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
 
   // 読んだ位置。epoch が変わったら（Worker を作り直したら）最新のページから読み直す
   // restorable は、サーバーの最新のページより先に、端末にある分を出してよいこと
-  const position = useRef<{ epoch: number; loaded: boolean; restorable: boolean; newest: number | null; tick: number; gone: boolean }>({
+  const position = useRef<{ epoch: number; loaded: boolean; restorable: boolean; newest: number | null; gone: boolean }>({
     epoch: -1,
     loaded: false,
     restorable: true,
     newest: null,
-    tick: 0,
     gone: false,
   });
-  // キャッシュへ置く、左の一覧の段の行（毎回は読み直さない）
-  const siblingRows = useRef<readonly SessionRow[]>([]);
   // 読み出しと「古い分を読む」の入れ違いで連番の順を崩さない
   const chain = useRef<Promise<unknown>>(Promise.resolve());
   const serial = useCallback(<T,>(task: () => Promise<T>): Promise<T> => {
@@ -201,8 +196,6 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
           setSession((prev) => prev ?? found.rows.session);
           setMachine((prev) => prev ?? found.rows.machine);
           setAgents((prev) => (prev.length > 0 ? prev : found.rows.agents));
-          setSiblings((prev) => (prev.length > 0 ? prev : found.rows.siblings));
-          if (siblingRows.current.length === 0) siblingRows.current = found.rows.siblings;
         }
         const { items, older } = cache.tail();
         pos.restorable = false;
@@ -288,15 +281,6 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
     setMachine(found);
     const children = sessions.kind === "ok" ? sessions.items.filter((row) => row.agent_id !== null) : [];
     setAgents(children);
-    // 左の一覧の段は、5 回に 1 回だけ読み直す
-    if (pos.tick % 5 === 0) {
-      const all = pageOf<SessionRow>(await client.call("local_sessions.list", [{ machine_id: machineId as never }]));
-      if (all.kind === "ok") {
-        siblingRows.current = all.items.filter((row) => row.agent_id === null);
-        setSiblings(siblingRows.current);
-      }
-    }
-    pos.tick += 1;
     await serial(async () => {
       syncEpoch();
       if (!pos.loaded) await loadLatest();
@@ -304,7 +288,7 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
     });
     if (pos.gone) return;
     setStatus("ready");
-    cache.commit({ machine: found, session: body, agents: children, siblings: siblingRows.current } satisfies SessionRows);
+    cache.commit({ machine: found, session: body, agents: children } satisfies SessionRows);
   }, [cache, client, machineId, containerId, sessionId, serial, restore, markGone, syncEpoch, loadLatest, readNewer, readInputs]);
 
   const polling = useForegroundPolling(read, POLL_MS);
@@ -363,7 +347,7 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
     await serial(loadLatest);
   }, [serial, loadLatest]);
 
-  return { transcript, machine, session, inputs, readInputs, agents, siblings, status, olderMore, olderFailed, cacheChecked, readAt: polling.lastReadAt ?? cachedAt, polling, loadOlder, loadNewer, backToLatest, retry: read };
+  return { transcript, machine, session, inputs, readInputs, agents, status, olderMore, olderFailed, cacheChecked, readAt: polling.lastReadAt ?? cachedAt, polling, loadOlder, loadNewer, backToLatest, retry: read };
 }
 
 type OpenThread = { agentId: string; evict: () => void };
@@ -465,6 +449,14 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
   const s = useLocalSession(client, io, machineId, containerId, sessionId);
   const { transcript, machine, session } = s;
 
+  // 開けた会話を端末に残し、次に最初の画面（R2）を開いたときにこの会話を出す（web-routes.md の「画面マップ」）
+  const device = io.device;
+  const opened = session !== null;
+  useEffect(() => {
+    if (!opened || device === null) return;
+    void device.remember("last-conversation", { machine_id: machineId, container_id: containerId, session_id: sessionId });
+  }, [device, opened, machineId, containerId, sessionId]);
+
   // サブエージェントの会話の行を引く表と、開く入口。画面の再描画で作り直さない（開いた会話の購読を切らさない）
   const agentsRef = useRef(s.agents);
   agentsRef.current = s.agents;
@@ -548,40 +540,11 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
     ),
   }));
   const behind = transcript.trimmedAfter !== null;
-  const siblings = splitByState(s.siblings, (row) => row);
-  const siblingList = (rows: readonly SessionRow[]) => (
-    <ul>
-      {rows.map((row) => (
-        <li key={`${row.container_id}/${row.session_id}`}>
-          <Link
-            to={`/m/${row.machine_id}/c/${row.container_id}/sessions/${row.session_id}${location.search}`}
-            aria-current={row.container_id === containerId && row.session_id === sessionId ? "page" : undefined}
-          >
-            {row.name}
-          </Link>
-        </li>
-      ))}
-    </ul>
-  );
 
   return (
     <div className="nd-local-session" data-state="rows">
       {head}
-      <aside className="nd-local-list" aria-label={t("local.session.back")}>
-        {siblingList([...siblings.live, ...siblings.unknown])}
-        {siblings.ended.length === 0 ? null : (
-          <details className="nd-local-ended">
-            <summary>{t("local.machines.ended", { count: String(siblings.ended.length) })}</summary>
-            {siblingList(siblings.ended)}
-          </details>
-        )}
-      </aside>
       <div className="nd-local-main">
-        <p className="nd-back">
-          <Link to={routePath("R2")} state={{ showList: true }}>
-            {t("local.session.back")}
-          </Link>
-        </p>
         <LocalSessionHeader machine={machine} session={session} clock={io.clock} />
         <MachineNotices
           notices={notices}

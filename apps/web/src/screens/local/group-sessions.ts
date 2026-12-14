@@ -1,7 +1,7 @@
 import type { ListRow } from "../../app/operations.ts";
 
-// R2 の「手元のマシン」と R14 の集めている置き場の、マシン → 置き場 → セッションのまとめ方（docs/nd-factory/detail/local-conversation.md の「画面の置き方」）。
-// 1 つの置き場に複数のオーガナイザーがあっても並び、別の置き場の同じ名前のラッパーは別の行になる
+// 手元の会話の行の名前・状態・置き場の決め方（docs/nd-factory/detail/local-conversation.md の「セッションの一覧」）。
+// 枠のセッションの一覧（session-list.ts）と、R14 の集めている置き場が使う
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
@@ -24,14 +24,6 @@ export type SessionData = {
 export type SessionStateKind = NonNullable<SessionRow["state"]>["kind"] | "unknown";
 export const stateKindOf = (row: SessionRow): SessionStateKind => row.state?.kind ?? "unknown";
 
-const LIVE_ORDER: readonly SessionStateKind[] = ["asking", "working", "waiting"];
-
-/** 返事待ち・作業中・待機中の順に並べた会話と、状態の分からない会話と、終わった会話に分ける。同じ状態の中は元の並びのまま */
-export function splitByState<T>(items: readonly T[], rowOf: (item: T) => SessionRow): { live: readonly T[]; unknown: readonly T[]; ended: readonly T[] } {
-  const of = (kind: SessionStateKind): readonly T[] => items.filter((item) => stateKindOf(rowOf(item)) === kind);
-  return { live: LIVE_ORDER.flatMap(of), unknown: of("unknown"), ended: of("ended") };
-}
-
 // マシンは 70 秒までに状態を確かめ直すので、これより古ければ今の状態とは言えない
 const STATE_FRESH_MS = 180_000;
 
@@ -53,8 +45,6 @@ export type PlacementData = {
   sessions: readonly SessionData[];
 };
 
-export type MachineGroupData = { machine: MachineRow; placements: readonly PlacementData[] };
-
 /** 手元の会話 1 つを指す鍵。R17 の端末のキャッシュの対象の ID と同じ形 */
 export const sessionKey = (row: Pick<SessionRow, "machine_id" | "container_id" | "session_id">): string =>
   `${row.machine_id}/${row.container_id}/${row.session_id}`;
@@ -65,7 +55,7 @@ export function placementLabel(placement: { kind: "host" } | { kind: "container"
   return { text: placement.name ?? placement.id.slice(0, SHORT_ID), title: placement.id };
 }
 
-const timeOf = (iso: string | null): number => (iso === null ? 0 : Date.parse(iso));
+export const timeOf = (iso: string | null): number => (iso === null ? 0 : Date.parse(iso));
 const latestOf = (times: readonly (string | null)[]): string | null =>
   times.reduce<string | null>((latest, at) => (at !== null && timeOf(at) > timeOf(latest) ? at : latest), null);
 
@@ -77,10 +67,13 @@ const byRoleThenTime = (a: SessionData, b: SessionData): number =>
 const byPlace = (a: PlacementData, b: PlacementData): number =>
   Number(a.kind === "container") - Number(b.kind === "container") || (a.name ?? a.containerId).localeCompare(b.name ?? b.containerId);
 
+export const byNameOrder = (a: { name: string }, b: { name: string }): number => a.name.localeCompare(b.name);
+
 // 置き場の無い行（古い形）はホストに入れる
 const containerOf = (row: SessionRow): string => row.container_id ?? "host";
 
-function dataOf(row: SessionRow, names: ReadonlyMap<string, string>, branches: ReadonlyMap<string, string>): SessionData {
+export function dataOf(given: SessionRow, names: ReadonlyMap<string, string>, branches: ReadonlyMap<string, string>): SessionData {
+  const row = { ...given, container_id: containerOf(given) };
   const key = sessionKey(row);
   const lastHuman = names.get(key) ?? null;
   const name = row.name !== "" ? row.name : lastHuman;
@@ -88,47 +81,40 @@ function dataOf(row: SessionRow, names: ReadonlyMap<string, string>, branches: R
   return { key, row, lastHuman, branch, name: name ?? row.started_at, nameIsStartedAt: name === null };
 }
 
+/** 置き場のコンテナが止まっているか消えたか。マシンの行の places と、会話の行の置き場の状態のどちらかで決める */
+export const isPlaceStopped = (machine: MachineRow, containerId: string, rows: readonly SessionRow[]): boolean =>
+  [(machine.places ?? []).find((place) => place.container_id === containerId)?.state, ...rows.map((row) => row.place_state)].some(
+    (state) => state === "stopped" || state === "removed",
+  );
+
 function placementOf(machine: MachineRow, containerId: string, sessions: readonly SessionData[]): PlacementData {
   const collected = (machine.places ?? []).find((place) => place.container_id === containerId);
   const kind = containerId === "host" ? "host" : "container";
   const name = kind === "host" ? null : (sessions.find((s) => (s.row.place?.name ?? null) !== null)?.row.place.name ?? collected?.container_name ?? null);
-  const states = [collected?.state, ...sessions.map((s) => s.row.place_state)];
   return {
     containerId,
     kind,
     name,
-    stopped: states.some((state) => state === "stopped" || state === "removed"),
+    stopped: isPlaceStopped(machine, containerId, sessions.map((s) => s.row)),
     lastReceivedAt: latestOf(sessions.map((s) => s.row.last_chunk_at)),
     sessions: [...sessions].sort(byRoleThenTime),
   };
 }
 
-function placementsOf(machine: MachineRow, sessions: readonly SessionRow[], names: ReadonlyMap<string, string>, branches: ReadonlyMap<string, string>): PlacementData[] {
+function placementsOf(machine: MachineRow, sessions: readonly SessionRow[]): PlacementData[] {
   const byContainer = new Map<string, SessionData[]>();
   for (const row of sessions) {
     // サブエージェントの会話は行にしない（R17 の本体の会話の中に出す。決定 20）
     if (row.machine_id !== machine.machine_id || (row.agent_id ?? null) !== null) continue;
     const id = containerOf(row);
-    byContainer.set(id, [...(byContainer.get(id) ?? []), dataOf({ ...row, container_id: id }, names, branches)]);
+    byContainer.set(id, [...(byContainer.get(id) ?? []), dataOf(row, new Map(), new Map())]);
   }
   return [...byContainer].map(([id, rows]) => placementOf(machine, id, rows)).sort(byPlace);
 }
 
-/** マシン（名前の順）→ 置き場 → セッションにまとめる */
-export function groupSessions(
-  machines: readonly MachineRow[],
-  sessions: readonly SessionRow[],
-  names: ReadonlyMap<string, string>,
-  branches: ReadonlyMap<string, string> = new Map(),
-): readonly MachineGroupData[] {
-  return [...machines]
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map((machine) => ({ machine, placements: placementsOf(machine, sessions, names, branches) }));
-}
-
 /** R14 の集めている置き場の一覧。会話のある置き場に、会話の無いコンテナ（マシンの行の places）を足す */
 export function collectedPlaces(machine: MachineRow, sessions: readonly SessionRow[]): readonly PlacementData[] {
-  const withSessions = placementsOf(machine, sessions, new Map(), new Map());
+  const withSessions = placementsOf(machine, sessions);
   const listed = new Set(withSessions.map((p) => p.containerId));
   const silent = (machine.places ?? [])
     .filter((place) => !listed.has(place.container_id))

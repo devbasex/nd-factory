@@ -9,8 +9,6 @@ export type { NetworkSetting } from "./timings-files.ts";
 
 export const NETWORK_4G: NetworkSetting = { latencyMs: 150, downloadBytesPerSec: 200_000, uploadBytesPerSec: 93_750 };
 
-const MIN_TARGET = 44;
-
 export async function throttle(page: Page): Promise<NetworkSetting> {
   const session = await page.context().newCDPSession(page);
   await session.send("Network.enable");
@@ -125,14 +123,16 @@ export async function recordTiming(
   await writeFile(file, `${JSON.stringify([...before, record], null, 2)}\n`);
 }
 
-// 幅か高さが 44 px 未満の押せる要素（文中のリンクと、フォーカスするまで隠すリンクを除く）
+// 幅か高さが下限より小さい押せる要素（文中のリンクと、フォーカスするまで隠すリンクを除く）。下限は、指で触れるものが 1 つも無い
+// 640 px 以上の端末では 32 px、ほかは 44 px（web-foundation.md の「画面の大きさの決まり」）
 export async function smallTargets(page: Page): Promise<string[]> {
-  return page.evaluate((min) => {
+  return page.evaluate(() => {
+    const min = matchMedia("(min-width: 640px) and (not (any-pointer: coarse))").matches ? 32 : 44;
     const selector = 'a[href], button, input, select, textarea, summary, [role="button"]';
     return [...document.querySelectorAll<HTMLElement>(selector)]
       .filter((e) => !e.matches(".nd-inline, .nd-skip:not(:focus)") && e.checkVisibility())
       .map((e) => ({ e, box: e.getBoundingClientRect() }))
       .filter(({ box }) => box.width < min || box.height < min)
       .map(({ e, box }) => `${e.tagName} ${e.textContent?.trim()} ${box.width}x${box.height}`);
-  }, MIN_TARGET);
+  });
 }

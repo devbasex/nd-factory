@@ -12,17 +12,40 @@
     "close": "閉じる"
   },
   "nav": {
-    "label": "ナビゲーション",
-    "organizers": "オーガナイザー",
-    "approvals": "承認待ち",
-    "sprints": "スプリント",
-    "settings": "設定",
-    "place": "チームとプロジェクトの切り替え",
-    "placeNow": "場所を切り替える。今: {{place}}",
-    "team": "チーム {{name}}（持ち主）",
-    "noPlaces": "切り替える先がありません",
+    "list": "セッションの一覧",
+    "waitingList": "承認待ちの一覧",
+    "searchSoon": "検索（準備中）",
+    "team": "チーム {{name}} の管理",
     "waiting_one": "待っているもの {{count}} 件",
     "waiting_other": "待っているもの {{count}} 件"
+  },
+  "frame": {
+    "teams": {
+      "label": "チーム",
+      "all": "すべてのチーム",
+      "now": "チームを切り替える。今: {{team}}",
+      "attention_one": "要対応 {{count}} 件",
+      "attention_other": "要対応 {{count}} 件",
+      "unread": "チームを読み込めていません",
+      "createProject": "{{team}} にプロジェクトを作成"
+    },
+    "account": {
+      "title": "アカウント",
+      "settings": "設定",
+      "machines": "マシン",
+      "teams": "所属チーム",
+      "teamCount_one": "{{count}} チームに所属",
+      "teamCount_other": "{{count}} チームに所属"
+    },
+    "bar": {
+      "online": "接続中",
+      "offline": "つながっていません",
+      "machine_one": "{{machine}} 起動中 {{count}}",
+      "machine_other": "{{machine}} 起動中 {{count}}",
+      "account": "Claude アカウント",
+      "merged_one": "本日のマージ {{count}} 件",
+      "merged_other": "本日のマージ {{count}} 件"
+    }
   },
   "boot": {
     "configUnavailable": "画面の設定を読み込めませんでした",
@@ -32,7 +55,7 @@
   },
   "signin": {
     "title": "サインイン",
-    "description": "サインインすると、オーガナイザーと承認待ちを開けます",
+    "description": "サインインすると、セッションと承認待ちを開けます",
     "failed": "サインインを終えられませんでした。もう一度サインインしてください",
     "idps": {
       "google": "Google でサインイン",
@@ -73,8 +96,8 @@
     "signin": {
       "title": "サインイン"
     },
-    "organizers": {
-      "title": "オーガナイザー"
+    "home": {
+      "title": "セッション"
     },
     "sprints": {
       "title": "スプリントの一覧"
@@ -109,9 +132,6 @@
     "me": {
       "title": "自分の設定"
     },
-    "organizerChat": {
-      "title": "オーガナイザーの会話"
-    },
     "approvals": {
       "title": "承認待ちの一覧"
     },
@@ -121,11 +141,11 @@
   },
   "state": {
     "empty": "まだ何もありません",
-    "emptyNext": "オーガナイザーの一覧へ移る",
+    "emptyNext": "セッションの一覧へ移る",
     "notFound": "見つからないか、見る権限がありません",
-    "notFoundNext": "オーガナイザーの一覧へ移る",
+    "notFoundNext": "セッションの一覧へ移る",
     "offlineNotCached": "つながると読めます",
-    "offlineNotCachedNext": "オーガナイザーの一覧へ移る"
+    "offlineNotCachedNext": "セッションの一覧へ移る"
   },
   "update": {
     "waiting": "新しい版があります",
@@ -307,99 +327,11 @@
     "checkMissing": "読んだときの内容がそろっていないため、保存しませんでした。対象を開き直してから、もう一度操作してください"
   },
   "screens": {
-    "organizers": {
-      "empty": {
-        "title": "オーガナイザーがありません",
-        "createProject": "オーガナイザーを立てるには、先にプロジェクトを作ってください",
-        "createProjectIn": "{{team}} にプロジェクトを作る",
-        "askOwner": "オーガナイザーを立てるにはプロジェクトが要ります。チームの持ち主にプロジェクトの作成を頼んでください"
-      },
-      "actions": {
-        "create": "オーガナイザーを立てる",
-        "showList": "一覧を出す",
-        "createAnew": "新しく立てる"
-      },
-      "items": {
-        "stopped": "止まったもの",
-        "running": "動いているもの",
-        "ended_one": "終わったもの（{{count}} 件）",
-        "ended_other": "終わったもの（{{count}} 件）",
-        "endedAt": "終わった時刻",
-        "waiting_one": "承認待ち {{count}} 件",
-        "waiting_other": "承認待ち {{count}} 件"
-      },
-      "states": {
-        "stopped": "止まった",
-        "paused": "休止中",
-        "ended": "終わった",
-        "waiting": "入力待ち",
-        "responding": "応答中",
-        "createFailed": "オーガナイザーを立てられませんでした",
-        "createUnconfirmed": "オーガナイザーを立てられたかどうかを確かめられませんでした。一覧を読み直したので、立っていなければもう一度立ててください"
-      },
-      "unavailable": {
-        "title": "AI のオーガナイザーは、まだ使えません",
-        "next": "今はチームと自分の設定を使えます",
-        "me": "自分の設定を開く"
-      }
-    },
-    "organizerChat": {
-      "kinds": {
-        "instruction": "指示",
-        "question": "質問",
-        "issue_request": "起票の依頼"
-      },
-      "states": {
-        "unsent": "未送信",
-        "cached": "キャッシュ中",
-        "delivered": "渡した",
-        "creatorOnly": "立てた人だけが送れます",
-        "sendFailed": "送れませんでした",
-        "sendUnconfirmed": "オーガナイザーへ届いたかどうかを確かめられませんでした。会話を読み直したので、届いていなければもう一度送ってください",
-        "withdrawFailed": "取り下げられませんでした",
-        "withdrawHeld": "送信が始まっていたため取り下げられませんでした。オーガナイザーへ届いたかどうかを「送れなかった操作」の一覧で確かめてください",
-        "withdrawUnconfirmed": "送り終えた直後のため、まだ取り下げられません。会話を読み直してから、もう一度取り下げてください",
-        "notFound": "見つからないか、見る権限がありません",
-        "closed": "終えました",
-        "resumed": "再開しました",
-        "changeFailed": "操作できませんでした"
-      },
-      "actions": {
-        "send": "送る",
-        "withdraw": "取り下げる",
-        "older": "古い項目を読む",
-        "menu": "その他の操作",
-        "withdrawWithReason": "理由を添えて取り下げる",
-        "close": "終える",
-        "resume": "再開する",
-        "execution": "実行の場所の設定を開く",
-        "usage": "使える量を開く"
-      },
-      "items": {
-        "flow": "会話",
-        "sprint": "スプリントの詳細を開く",
-        "approval": "承認待ち",
-        "answered": "答えた",
-        "openApproval": "承認の画面を開く",
-        "approveElsewhere": "承認は承認の画面のボタンで行います",
-        "waiting_one": "承認待ち {{count}} 件",
-        "waiting_other": "承認待ち {{count}} 件",
-        "place": "実行の場所"
-      },
-      "withdrawDialog": {
-        "title": "理由を添えて取り下げる",
-        "body": "この項目を取り下げます。理由は書かなくても取り下げられます"
-      },
-      "close": {
-        "title": "オーガナイザーを終える",
-        "body": "このオーガナイザーを終えます。始めたスプリントは止まりません。終えた後は元に戻せません。会話は読めますが、送れません"
-      },
-      "stateChanges": {
-        "paused": "休止しました",
-        "stopped": "止まりました",
-        "resumed": "再開しました",
-        "ended": "終わりました"
-      }
+    "home": {
+      "choose": "一覧からセッションを選んでください",
+      "start": "まだセッションがありません。登録したマシンで Claude Code を始めると、ここに出ます",
+      "register": "まだマシンがありません。マシンを登録すると、そのマシンの Claude Code の会話がここに出ます",
+      "openMachines": "マシンを登録する"
     },
     "approvals": {
       "kinds": {
@@ -440,7 +372,6 @@
         "waitingSince": "待ち始め",
         "source": "出した元",
         "openSprint": "スプリントの詳細",
-        "openOrganizer": "オーガナイザーの会話",
         "answer": "答え",
         "answeredBy": "答えた人",
         "answeredAt": "答えた時刻",
@@ -1652,15 +1583,13 @@
     },
     "session": {
       "flow": "手元の会話",
-      "back": "一覧",
       "roleOrganizer": "手元の会話",
       "roleConductor": "レーン",
-      "sourceBadge": "手元",
       "placeHost": "ホスト",
       "place": "{{machine}} › {{place}}",
       "lastReceived": "最後に受けた時刻",
       "lastRead": "最後に読んだ時刻",
-      "stopped": "止まっている",
+      "stopped": "停止中",
       "readOnly": "レーンの会話は読むだけです",
       "empty": "まだ発言がありません",
       "older": "古い分を読む",
@@ -1678,14 +1607,8 @@
         "other": "そのほか"
       },
       "unitAria": "{{kind}} {{at}}",
-      "state": {
-        "asking": "返事待ち",
-        "working": "作業中",
-        "waiting": "待機中",
-        "ended": "終わった"
-      },
       "stateAsOf": "状態を確かめた時刻",
-      "branch": "ブランチ: {{branch}}"
+      "sourceBadge": "手元"
     },
     "notices": {
       "offline": "マシンとつながっていません（最後に受けた時刻 {{at}}）。手元の Claude Code が止まったとは限りません",
@@ -1702,6 +1625,43 @@
       "ndfTooOld": "レーンを受けられません（NDF が `ndf run` の `--detach` か `--stop` を知らない版です）。両方を持つ版に上げてください",
       "ndfFailed": "レーンを受けられません（ndf が動きません）。マシンの端末で `ndf run --help` を打つと理由が出ます"
     },
+    "list": {
+      "title": "セッション",
+      "state": {
+        "attention": "要対応",
+        "running": "実行中",
+        "idle": "アイドル",
+        "unknown": "状態が分からない",
+        "stopped": "停止中"
+      },
+      "mode": {
+        "label": "一覧の並べ方",
+        "state": "状態別",
+        "machine": "マシン別"
+      },
+      "new": {
+        "action": "新しいセッション",
+        "body": "登録したマシンで Claude Code を始めると、そのセッションが一覧に出ます。画面から始める操作は準備中です",
+        "machines": "マシンを開く"
+      },
+      "empty": "セッションがありません",
+      "emptyTeam": "このチームのセッションはありません",
+      "failed": "セッションの一覧を読み込めませんでした",
+      "stopped_one": "停止中 {{count}} 件",
+      "stopped_other": "停止中 {{count}} 件",
+      "runs_one": "ndf run の Issue {{count}} 件",
+      "runs_other": "ndf run の Issue {{count}} 件",
+      "activeOf": "起動中 {{active}} / 全体 {{total}}",
+      "containerStopped": "コンテナが停止中",
+      "ended": "会話は終了",
+      "readableUntil": "（{{date}} まで読めます）",
+      "unknownNote": "nd ランタイムが状態を知らせていません。更新してから次の指示を送ると、状態が分かるようになります",
+      "otherAttention_one": "ほかに要対応のセッションが {{count}} 件あります",
+      "otherAttention_other": "ほかに要対応のセッションが {{count}} 件あります",
+      "unassigned_one": "チームの分からないセッション {{count}} 件は、「すべてのチーム」で出します",
+      "unassigned_other": "チームの分からないセッション {{count}} 件は、「すべてのチーム」で出します",
+      "showAll": "すべてのチームを出す"
+    },
     "machines": {
       "title": "手元のマシン",
       "state": {
@@ -1712,13 +1672,8 @@
         "suspended": "止めた"
       },
       "noHeartbeat": "まだ受けていません",
-      "noSessions": "まだ会話がありません。hook を入れた後に始めた Claude Code の会話がここに出ます",
-      "readableUntil": "最後に受けた時刻 {{at}}。会話は {{date}} まで読めます",
       "containerNote": "コンテナの区別は表示のためのものです。このマシンの会話を読めるのは、マシンを登録した人だけです",
-      "hiddenNote": "送らない設定（`ND_RUNTIME_NO_RELAY`）で起動した会話と、一時停止中に始まった会話はここに出ません",
-      "unknown": "状態が分からない会話",
-      "unknownNote": "nd ランタイムが状態を知らせていません。更新してから会話に次の指示を送ると、状態が分かるようになります",
-      "ended": "終わった会話 {{count}} 件"
+      "hiddenNote": "送らない設定（`ND_RUNTIME_NO_RELAY`）で起動した会話と、一時停止中に始まった会話はここに出ません"
     },
     "runs": {
       "title": "ndf run で流している Issue",
@@ -1739,7 +1694,6 @@
       "context": "コンテキスト {{used}}%",
       "limit5h": "5 時間 {{used}}%",
       "limit7d": "7 日 {{used}}%",
-      "limitHint": "利用上限 {{limit}}",
       "note": "（注意）",
       "warn": "（警告）",
       "updatedAt": "{{at}}に更新",

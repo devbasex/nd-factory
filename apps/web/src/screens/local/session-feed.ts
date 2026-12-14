@@ -1,0 +1,238 @@
+import { MAX_ITEMS } from "@nd-factory/contracts/values";
+import { createContext, useEffect, useMemo, useRef, useState } from "react";
+import type { ScreenDevice } from "../../app/device-view.ts";
+import { STATE_TARGET } from "../../app/device-view.ts";
+import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
+import { useI18n } from "../../i18n/context.ts";
+import { useForegroundPolling } from "../shared/foreground-polling.ts";
+import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
+import { lastBranchOf, lastHumanOf } from "./chunks.ts";
+import { sessionKey } from "./group-sessions.ts";
+import type { RunRow } from "./run-list.tsx";
+import { useForgetRemovedMachines } from "./session-cache.ts";
+import { type BarFacts, barFacts, type ListedSession, listSessions, teamFinder } from "./session-list.ts";
+import { useStatusTick } from "./session-status-view.tsx";
+
+// 枠のセッションの一覧と下端の帯が使うデータの読み出し。画面を移っても読み直さないよう、ログインの間に 1 つだけ置く
+
+/** 読み出しの間隔。会話（R17）は 2 秒で、一覧は 5 秒以内に変わればよい（local-conversation.md の決定 205） */
+const POLL_MS = 5000;
+
+type MachineRow = ListRow<"machines.list">;
+type SessionRow = ListRow<"local_sessions.list">;
+type TeamRow = Pick<ListRow<"teams.list">, "team_id" | "name">;
+type ProjectRow = Pick<ListRow<"projects.list">, "project_id" | "team_id">;
+type RepositoryRow = Pick<ListRow<"repositories.list">, "project_id" | "github_repo">;
+type Listed = { machines: MachineRow[]; sessions: SessionRow[]; runs: RunRow[] };
+
+export type SessionFeed = {
+  // loading は 1 度も読めていない間、error は読めなかったとき、uncached はつながらず写しも無いとき
+  kind: "loading" | "error" | "uncached" | "ready";
+  machines: readonly MachineRow[];
+  rows: readonly ListedSession[];
+  runs: readonly RunRow[];
+  // 席のあるチーム。読めていなければ null
+  teams: readonly TeamRow[] | null;
+  // 読み直せなかった時刻
+  failedAt: number | null;
+  // 下端の帯に出す今の値。今の値が分からなければ null
+  facts: BarFacts | null;
+  reload: () => void;
+};
+
+export const NO_FEED: SessionFeed = { kind: "loading", machines: [], rows: [], runs: [], teams: null, failedAt: null, facts: null, reload: () => {} };
+
+/** Ready が読んだ一覧を、枠と最初の画面（R2）へ渡す */
+export const SessionFeedContext = createContext<SessionFeed>(NO_FEED);
+
+type LastSeen = { names: ReadonlyMap<string, string>; branches: ReadonlyMap<string, string> };
+
+// 端末のキャッシュのチャンク（R17 が書く）から、行ごとの最後の人の発言とブランチを出す。行ごとに 1 回だけ読む
+function useLastSeen(device: ScreenDevice | null, sessions: readonly SessionRow[]): LastSeen {
+  const [seen, setSeen] = useState<LastSeen>(() => ({ names: new Map(), branches: new Map() }));
+  const asked = useRef(new Set<string>());
+  useEffect(() => {
+    if (device === null) return;
+    for (const row of sessions) {
+      const key = sessionKey(row);
+      if (row.agent_id !== null || asked.current.has(key)) continue;
+      asked.current.add(key);
+      // 読めなくても行は出せるので、失敗は起動の時刻の名前のままにする
+      void device
+        .readSnapshot("local-messages", key)
+        .then((found) => {
+          if (found.kind !== "value") return;
+          const { items } = found.value as { items: ListRow<"local_messages.list">[] };
+          const [text, branch] = [lastHumanOf(items), lastBranchOf(items)];
+          setSeen((prev) => ({
+            names: text === null ? prev.names : new Map(prev.names).set(key, text),
+            branches: branch === null ? prev.branches : new Map(prev.branches).set(key, branch),
+          }));
+        })
+        .catch(() => {});
+    }
+  }, [device, sessions]);
+  return seen;
+}
+
+type TeamPlaces = { teams: readonly TeamRow[]; projects: readonly ProjectRow[]; repositories: readonly RepositoryRow[] };
+
+// 見えるプロジェクトのリポジトリ。1 つでも読めなければ、足りないまま結び付けないよう null を返す。もう見えないプロジェクトは飛ばす
+async function readRepositories(client: RouteClient<"R2">, projects: readonly ProjectRow[]): Promise<readonly RepositoryRow[] | null> {
+  const found: RepositoryRow[] = [];
+  for (let from = 0; from < projects.length; from += MAX_ITEMS) {
+    const [first, ...rest] = projects.slice(from, from + MAX_ITEMS).map(({ project_id }) => ({ project_id }));
+    if (first === undefined) break;
+    const reply = await client.call("repositories.list", [first, ...rest]);
+    if (reply.kind !== "response" || !reply.result.ok) return null;
+    for (const result of reply.result.results) {
+      if (result.ok) found.push(...result.items);
+      else if (result.status !== 403 && result.status !== 404) return null;
+    }
+  }
+  return found;
+}
+
+type FeedSource = {
+  client: RouteClient<"R2">;
+  io: ScreenIo;
+  online: boolean;
+  teams: readonly TeamRow[] | null;
+  projects: readonly ProjectRow[] | null;
+};
+
+// チームと、その下のリポジトリ。つながらないときは、最後に読めたものを端末から出す
+function useTeamPlaces({ client, io, online, teams, projects }: FeedSource, tick: number): TeamPlaces | null {
+  const { device } = io;
+  const [repositories, setRepositories] = useState<readonly RepositoryRow[] | null>(null);
+  const [stored, setStored] = useState<TeamPlaces | null>(null);
+  // 読めるまでは、時刻の描き直しに合わせて読み直す
+  const attempt = repositories === null ? tick : 0;
+  useEffect(() => {
+    if (projects === null || !online) return;
+    let alive = true;
+    void readRepositories(client, projects).then(
+      (read) => {
+        if (alive && read !== null) setRepositories(read);
+      },
+      () => {},
+    );
+    return () => {
+      alive = false;
+    };
+    // 端末のデータを開くと途中の送信が止まるので、開いた後にも読み直す
+  }, [client, projects, online, device, attempt]);
+  useEffect(() => {
+    if (device === null) return;
+    let alive = true;
+    void device.readSnapshot("team-places", STATE_TARGET).then(
+      (found) => {
+        if (alive && found.kind === "value") setStored(found.value as TeamPlaces);
+      },
+      () => {},
+    );
+    return () => {
+      alive = false;
+    };
+  }, [device]);
+  useEffect(() => {
+    if (device === null || teams === null || projects === null || repositories === null) return;
+    void device.remember("team-places", {
+      teams: teams.map(({ team_id, name }) => ({ team_id, name })),
+      projects: projects.map(({ project_id, team_id }) => ({ project_id, team_id })),
+      repositories: repositories.map(({ project_id, github_repo }) => ({ project_id, github_repo })),
+    });
+  }, [device, teams, projects, repositories]);
+  return useMemo(() => {
+    if (teams === null) return stored;
+    return { teams, projects: projects ?? stored?.projects ?? [], repositories: repositories ?? stored?.repositories ?? [] };
+  }, [teams, projects, repositories, stored]);
+}
+
+type Parts = Readonly<Record<string, unknown>>;
+
+// select は読んだ値をそのまま返す。描くたびに作り直すと、枠へ渡すたびに描き直しが続くため、行への変換は useMemo で行う
+const SPEC: ReadSpec<"R2", Parts> = {
+  reads: [
+    { op: "machines.list", item: {}, pages: "all" },
+    { op: "local_sessions.list", item: {}, pages: "all" },
+    { op: "local_runs.list", item: {}, pages: "all" },
+  ],
+  snapshot: { kind: "local-sessions", targetId: "list" },
+  offline: "readable",
+  returnTo: "/",
+  select: (parts) => parts,
+};
+
+const NOTHING: Listed = { machines: [], sessions: [], runs: [] };
+
+const listedOf = (parts: Parts): Listed => ({
+  machines: rowsOf<MachineRow>(parts["machines.list"]),
+  sessions: rowsOf<SessionRow>(parts["local_sessions.list"]),
+  runs: rowsOf<RunRow>(parts["local_runs.list"]),
+});
+
+export function useSessionFeed({ client, io, online, teams, projects }: FeedSource): SessionFeed {
+  const { timeZone } = useI18n();
+  // 読み出しの最中は読み直さない（読み直しは前の読み出しの結果を捨てるので、遅い回線で出なくなる）
+  const inflight = useRef(0);
+  const counted = useMemo(
+    (): RouteClient<"R2"> => ({
+      call: async (name, items, options) => {
+        inflight.current += 1;
+        try {
+          return await client.call(name, items, options);
+        } finally {
+          inflight.current -= 1;
+        }
+      },
+    }),
+    [client],
+  );
+  const read = useScreenRead(SPEC, counted, io);
+  const { reload } = read;
+  useForegroundPolling(async () => {
+    if (inflight.current === 0 && io.online()) reload();
+  }, POLL_MS);
+  // つながりが変わったら、写しの表示と読み直しを切り替える
+  const wasOnline = useRef(online);
+  useEffect(() => {
+    if (wasOnline.current === online) return;
+    wasOnline.current = online;
+    reload();
+  }, [online, reload]);
+
+  // 読み直すたびに写しを先に出すので、その間は前の判定を残す
+  const current = useRef(false);
+  const failedAt = read.kind === "rows" ? read.failedAt : null;
+  if (read.kind === "empty" || (read.kind === "rows" && !read.stale && failedAt === null)) current.current = true;
+  else if (read.kind !== "rows" || failedAt !== null) current.current = false;
+  const live = online && current.current;
+
+  const parts = valueOf(read);
+  const value = useMemo(() => (parts === null ? null : listedOf(parts)), [parts]);
+  useForgetRemovedMachines(io.device, value);
+  const { machines, sessions, runs } = value ?? NOTHING;
+  const { names, branches } = useLastSeen(io.device, sessions);
+  const tick = useStatusTick();
+  const places = useTeamPlaces({ client, io, online, teams, projects }, tick);
+  const teamOf = useMemo(() => (places === null ? () => null : teamFinder(places.teams, places.projects, places.repositories)), [places]);
+  const clock = io.clock;
+  const kind = value !== null ? "ready" : read.kind === "offline" ? "uncached" : read.kind === "loading" ? "loading" : "error";
+
+  return useMemo(() => {
+    void tick;
+    const now = clock.epochMs();
+    const rows = listSessions({ machines, sessions, names, branches, teamOf, now });
+    return {
+      kind,
+      machines,
+      rows,
+      runs,
+      teams: places?.teams ?? null,
+      failedAt,
+      facts: live ? barFacts({ machines, rows, runs, now, timeZone }) : null,
+      reload,
+    };
+  }, [kind, machines, sessions, runs, names, branches, teamOf, places, clock, tick, timeZone, failedAt, live, reload]);
+}

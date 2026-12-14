@@ -5,7 +5,7 @@ import { useI18n } from "../../i18n/context.ts";
 import { formatRelative } from "../../i18n/format.ts";
 import type { Translator } from "../../i18n/translate.ts";
 import { MoneyText } from "../../ui/money-text.tsx";
-import { type StatusCell, statusCells, statusHints } from "./session-status.ts";
+import { type StatusCell, statusCells } from "./session-status.ts";
 
 // status の描き方（docs/nd-factory/detail/local-conversation.md の「画面の置き方」）。注意と警告は、色のほかに印と言葉でも出す
 
@@ -13,28 +13,33 @@ const REDRAW_MS = 30_000;
 
 /** 画面の今の時刻。読み出しが止まっている間（オフラインなど）も古さの表示が進むよう、見えている間は描き直す */
 export function useStatusNow(clock: Clock): number {
-  const [, setTick] = useState(0);
+  useStatusTick();
+  return clock.epochMs();
+}
+
+/** 上の描き直しの回数。描くたびに変わる今の時刻の代わりに、計算し直すきっかけに使う */
+export function useStatusTick(): number {
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => {
       if (document.visibilityState !== "hidden") setTick((n) => n + 1);
     }, REDRAW_MS);
     return () => clearInterval(timer);
   }, []);
-  return clock.epochMs();
+  return tick;
 }
 
-function usageText(t: Translator, id: StatusCell["id"], used: string, place: "bar" | "hint"): string {
+function usageText(t: Translator, id: StatusCell["id"], used: string): string {
   if (id === "context") return t("local.status.context", { used });
-  const limit = t(id === "limit_5h" ? "local.status.limit5h" : "local.status.limit7d", { used });
-  return place === "bar" ? limit : t("local.status.limitHint", { limit });
+  return t(id === "limit_5h" ? "local.status.limit5h" : "local.status.limit7d", { used });
 }
 
-function Usage({ cell, place }: { cell: StatusCell; place: "bar" | "hint" }) {
+function Usage({ cell }: { cell: StatusCell }) {
   const { t } = useI18n();
   return (
     <span className="nd-usage" data-cell={cell.id} data-level={cell.tone}>
       {cell.tone === "plain" ? null : <span aria-hidden="true">▲</span>}
-      {usageText(t, cell.id, cell.text, place)}
+      {usageText(t, cell.id, cell.text)}
       {cell.tone === "plain" ? null : t(cell.tone === "note" ? "local.status.note" : "local.status.warn")}
     </span>
   );
@@ -46,7 +51,7 @@ function BarCell({ cell, now, stale }: { cell: StatusCell; now: number; stale: b
     case "context":
     case "limit_5h":
     case "limit_7d":
-      return <Usage cell={cell} place="bar" />;
+      return <Usage cell={cell} />;
     case "cost":
       return (
         <span data-cell="cost">
@@ -90,21 +95,5 @@ export function SessionStatusBar({ status, now }: { status: LocalSessionStatus |
         </details>
       )}
     </div>
-  );
-}
-
-/** R2 の行の、コンテキストの使用率と利用上限の注意。無ければ描かない */
-export function SessionStatusHint({ status, now }: { status: LocalSessionStatus | null; now: number }) {
-  const { t } = useI18n();
-  const hints = statusHints(status, now);
-  const { stale } = statusCells(status, now);
-  if (hints.length === 0) return null;
-  return (
-    <span className="nd-status" data-stale={stale}>
-      {hints.map((cell) => (
-        <Usage key={cell.id} cell={cell} place="hint" />
-      ))}
-      {stale ? <span className="nd-note">{t("local.status.stale")}</span> : null}
-    </span>
   );
 }

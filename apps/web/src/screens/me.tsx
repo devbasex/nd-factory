@@ -1028,8 +1028,16 @@ function LocalMachinesSettings({ client, io, frame }: Pick<MeProps, "client" | "
     );
   }
 
+  // アカウント欄の「マシン」から来たら、この節を見せる
+  const section = useRef<HTMLElement>(null);
+  const { hash } = useLocation();
+  const loaded = read.kind !== "loading";
+  useEffect(() => {
+    if (loaded && hash === "#machines") section.current?.scrollIntoView?.();
+  }, [hash, loaded]);
+
   return (
-    <section data-part="local-machines">
+    <section ref={section} id="machines" data-part="local-machines">
       <h2>{t("screens.me.machines.title")}</h2>
       <MachineWriteNotes
         action={{ ...action, recheck: () => action.recheckAs("screens.me.machines.removed") }}

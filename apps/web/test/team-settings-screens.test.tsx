@@ -60,9 +60,7 @@ const ioOf = (): ScreenIo => ({
 });
 
 const frameOf = (role: Role): FrameState => ({
-  counts: null,
   places: [{ to: `/p/${PROJECT}`, name: "acme-api" }],
-  sprintsPath: null,
   projectTeams: new Map([[PROJECT, TEAM_ID]]),
   teams: [{ team_id: TEAM_ID, name: "acme" }],
   role: () => role,
