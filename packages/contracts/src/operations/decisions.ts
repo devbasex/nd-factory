@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue, sha256Hex } from "../rows/common.ts";
-import { ANSWER_REASON_MAX, approvalGate, type ApprovalMaterial, approvalMaterial, approvalWord, decisionState, deliveryReason, deliveryState } from "../rows/decisions.ts";
+import { ANSWER_REASON_MAX, ASK_LABEL_MAX, approvalGate, type ApprovalMaterial, approvalMaterial, approvalWord, decisionState, deliveryReason, deliveryState } from "../rows/decisions.ts";
 import { ISSUE_STEP, STOP_TEXT_MAX, stopReason } from "../rows/sprints.ts";
 import { containerId } from "../rows/local.ts";
 import { githubIssueRef, githubRepo } from "../values.ts";
@@ -56,12 +56,15 @@ type StoppedIssueRow = z.infer<typeof stoppedIssueRow>;
 
 const text = z.string().min(1).max(ANSWER_REASON_MAX);
 
-// 承認の答えの入力欄。差し戻しは理由が必須で、承認と課題を外す答えは理由を持たない。起票しない答えは任意
+// 承認の答えの入力欄。差し戻しは理由が必須で、承認と課題を外す答えは理由を持たない。起票しない答えは任意。
+// `ndf ask` の質問への回答は、選択肢の名前か文（reason）の少なくともどちらかを持つ（無ければ 400 item_invalid）
+const option = z.string().min(1).max(ASK_LABEL_MAX);
 const APPROVAL_FIELDS = z.discriminatedUnion("answer", [
   z.strictObject({ answer: z.literal("approved") }),
   z.strictObject({ answer: z.literal("request_changes"), reason: text }),
   z.strictObject({ answer: z.literal("drop") }),
   z.strictObject({ answer: z.literal("rejected"), reason: text.optional() }),
+  z.strictObject({ answer: z.literal("reply"), option: option.optional(), reason: text.optional() }),
 ]);
 
 const body = z.string().min(1).max(20_000);
@@ -108,7 +111,8 @@ const approvalDetail = z.strictObject({
       outcome: z.strictObject({ created: z.boolean(), reason: z.enum(["destination_unregistered", "visibility_widened"]).nullable() }).nullable(),
     })
     .nullable(),
-  answer: z.strictObject({ word: approvalWord, reason: text.nullable(), answered_by_name: z.string().min(1).max(100), answered_at: at }).nullable(),
+  // option は `ndf ask` の質問の回答で選んだ選択肢の名前
+  answer: z.strictObject({ word: approvalWord, reason: text.nullable(), option: option.nullable(), answered_by_name: z.string().min(1).max(100), answered_at: at }).nullable(),
 });
 type ApprovalDetail = z.infer<typeof approvalDetail>;
 
@@ -154,6 +158,7 @@ const APPROVALS: ApprovalListRow[] = [
     place: PLACE,
   }),
   approval(RELEASE_ID, "release", { project_id: PROJECT_B, sprint_id: null, issues: [], title: "2.4.0 を出す確認", waiting_since: "2026-01-02T02:40:00.000Z", place: PLACE }),
+  approval(`apr_${uuid(0xd072)}`, "ask", { project_id: PROJECT_B, sprint_id: null, issues: [], title: "有料の検証環境を足すか", waiting_since: "2026-01-02T02:50:00.000Z", place: PLACE }),
   approval(APPROVAL_CLOSED, "design", { sprint_id: null, title: "受付の終わった依頼の確認", waiting_since: "2026-01-02T01:40:00.000Z" }),
   approval(APPROVAL_CHANGED, "design", { sprint_id: null, title: "資料の変わった依頼の確認", waiting_since: "2026-01-02T01:50:00.000Z" }),
 ];
@@ -309,9 +314,46 @@ const RELEASE: ApprovalDetail = {
   },
 };
 
+// `ndf ask` の質問。判断資料（material.ask）だけを持つ
+const ASK_ID = `apr_${uuid(0xd072)}`;
+const ASK: ApprovalDetail = {
+  ...RELEASE,
+  approval_id: ASK_ID,
+  gate: "ask",
+  title: "有料の検証環境を足すか",
+  waiting_since: "2026-01-02T02:50:00.000Z",
+  material: {
+    summary: null,
+    design_review: null,
+    diff: null,
+    merge: null,
+    ask: {
+      question_id: "0123456789abcdef0123456789abcdef",
+      source: "ndf-ask:environment",
+      question: "有料の検証環境を足すか",
+      blocked: "e2e の確かめの場所が決まらず、受け入れ条件の 3 つ目に進めない",
+      findings: ["今の検証環境は 1 つで、ほかの課題と共有している（src/env.ts:10-12）", "月の費用の上限は決まっていない"],
+      evidence: [
+        { kind: "file", ref: "src/env.ts:10-12", command: null, note: "環境の数を決めている所", url: null, excerpt: "export const ENVIRONMENTS = [\n  \"staging\",\n];", clipped: false, redacted: false },
+        { kind: "issue", ref: "acme/api#34", command: null, note: null, url: "https://github.com/acme/api/issues/34", excerpt: "請求の一覧を月で絞り込む", clipped: false, redacted: false },
+      ],
+      options: [
+        { label: "足す", changes: "e2e を専用の環境で流せる。月の費用が増える", compare: [{ name: "費用", value: "月に増える" }, { name: "待ち", value: "無い" }], sample: "ENVIRONMENTS = [\"staging\", \"e2e\"]" },
+        { label: "足さない", changes: "費用は増えない。共有の環境が空くまで待つ", compare: [{ name: "費用", value: "変わらない" }, { name: "待ち", value: "ほかの課題の後" }], sample: null },
+      ],
+      recommendation: { option: "足さない", reason: "待ちは 1 日で済み、費用の上限が決まっていない" },
+      changes_if: "費用の上限が決まれば、足す方を勧める",
+      reversible: "後から足せる。設定を 1 行変えて反映する（10 分）",
+      asked_at: "2026-01-02T02:50:00.000Z",
+    },
+    unknown_fields: [],
+    truncated: [],
+  },
+};
+
 // 一覧の見本のほかの依頼。ダミーの 1 件の読み出しは先頭を返すので、答えた後の見本のためだけに持つ
 const OTHER: ApprovalDetail = { ...DESIGN, approval_id: `apr_${uuid(0xd012)}`, gate: "other" };
-const APPROVAL_DETAILS = [DESIGN, ISSUE_REQUEST, MERGE, RELEASE, OTHER];
+const APPROVAL_DETAILS = [DESIGN, ISSUE_REQUEST, MERGE, RELEASE, ASK, OTHER];
 
 const answered = (d: ApprovalDetail, word: z.infer<typeof approvalWord>): ApprovalDetail => ({
   ...d,
@@ -322,7 +364,7 @@ const answered = (d: ApprovalDetail, word: z.infer<typeof approvalWord>): Approv
   // 課題を外す答えと起票の依頼の答えは、NDF へ渡さない
   delivery: d.gate === "issue_request" || word === "drop" ? null : "pending",
   issue_request: d.issue_request === null ? null : { ...d.issue_request, outcome: { created: word === "approved", reason: null } },
-  answer: { word, reason: word === "request_changes" ? "作り物の指摘" : null, answered_by_name: "acme", answered_at: ANSWERED_AT },
+  answer: { word, reason: word === "request_changes" ? "作り物の指摘" : null, option: word === "reply" ? "足さない" : null, answered_by_name: "acme", answered_at: ANSWERED_AT },
 });
 
 // 長い本文の見本。英数字を長く続けると、生成の秘密の形の照らしが遅くなるので、日本語の文字にする。
@@ -345,7 +387,7 @@ export const DECISION_OPERATIONS = [
     result: okItem(approvalDetail),
     targetId: "approval_id",
     examples: {
-      normal: [one(DESIGN), one(ISSUE_REQUEST), one(MERGE), one(RELEASE)],
+      normal: [one(DESIGN), one(ISSUE_REQUEST), one(MERGE), one(RELEASE), one(ASK)],
       edge: [one({ ...DESIGN, title: "t".repeat(200), can_answer: false, material: { ...MATERIAL, summary: longText, design_review: { skipped: "設計のレビューをせずに承認へ進んだ", rounds: null, findings: [] }, truncated: ["diff"] } })],
       after: Object.fromEntries(approvalWord.options.map((word) => [`approvals.answer.${word}`, APPROVAL_DETAILS.map((d) => one(answered(d, word)))])),
     },

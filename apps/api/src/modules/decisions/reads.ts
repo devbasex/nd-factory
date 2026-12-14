@@ -110,8 +110,8 @@ async function pullRequestOf(deps: DecisionModuleDeps, db: Db, projectId: string
 async function answerOf(db: Db, row: ApprovalRow) {
   const answer = row.answer_id === undefined ? null : await load<AnswerRow>(db, answerCodec, answerKey({ project_id: row.project_id, parent_id: row.approval_id, answer_id: row.answer_id }), "decisions");
   if (answer === null) return null;
-  const { word, reason, answered_by: by, answered_at } = answer.row;
-  return { word, reason: reason ?? null, answered_by_name: (await displayNameOf(db, by.user_id as Id<"usr">)) || by.user_id, answered_at };
+  const { word, reason, option, answered_by: by, answered_at } = answer.row;
+  return { word, reason: reason ?? null, option: option ?? null, answered_by_name: (await displayNameOf(db, by.user_id as Id<"usr">)) || by.user_id, answered_at };
 }
 
 export const approvalsGetHandler =

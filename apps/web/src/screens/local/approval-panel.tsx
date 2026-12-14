@@ -7,14 +7,15 @@ import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { AnswerPart, ApprovalBody, type ApprovalClient, useApproval } from "../shared/approval-answer.tsx";
 import { ApprovalFacts, GATE_KEYS } from "../shared/approval-material.tsx";
+import { AskFacts } from "../shared/ask-material.tsx";
 import { useNoticeRead } from "../shared/notice-read.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
 import { useVisibleReload } from "../shared/visible-reload.ts";
 import { RunList, type RunRow } from "./run-list.tsx";
 import { isAtSession, sameRepository } from "./session-place.ts";
-import { withPanel } from "./side-panel.tsx";
+import { panelOfGate, withPanel } from "./side-panel.tsx";
 
-// 会話の承認カードと、補助パネルの承認資料と、キュー・実行の詳細の承認待ちの行（docs/nd-factory/detail/web-screens.md の「補助パネル」）
+// 会話の承認カード・質問のカードと、補助パネルの承認資料・判断資料と、キュー・実行の詳細の承認待ちの行（docs/nd-factory/detail/web-screens.md の「補助パネル」）
 
 type LocalClient = RouteClient<"R17">;
 type ApprovalRow = ListRow<"approvals.list">;
@@ -81,7 +82,9 @@ function ApprovalCard({ client, io, row, waiting }: { client: ApprovalClient; io
   const open = useApproval({ client, io, approvalId: row.approval_id, projectId: row.project_id, returnTo: pathname });
   const { approval } = open;
   const params = new URLSearchParams(search);
-  const reading = params.get("panel") === "approval" && params.get("id") === row.approval_id;
+  const panel = panelOfGate(row.gate);
+  const reading = params.get("panel") === panel && params.get("id") === row.approval_id;
+  const ask = approval?.material?.ask;
   // 資料のパネルか別の画面で答えた後は、読み直して答えを出す
   const { reload } = open.read;
   const before = useRef(`${waiting} ${reading}`);
@@ -93,15 +96,20 @@ function ApprovalCard({ client, io, row, waiting }: { client: ApprovalClient; io
   // 会話に関わらなくなった依頼は、カードを残さない
   if (approval?.state === "canceled") return null;
   return (
-    <section className="nd-approval-card" aria-label={t("local.approval.card", { title: row.title })} data-approval={row.approval_id}>
+    <section className="nd-approval-card" aria-label={t(panel === "question" ? "local.ask.card" : "local.approval.card", { title: row.title })} data-approval={row.approval_id}>
       <p>
         <StatusBadge tone="waiting" labelKey={GATE_KEYS[row.gate]} />
       </p>
       <h3>{row.title}</h3>
-      {approval === null ? null : <ApprovalFacts approval={approval} />}
+      {approval === null ? null : ask !== undefined ? (
+        // 文中の根拠のリンクは、横の判断資料の根拠の該当する行を開く
+        <AskFacts ask={ask} hrefOf={(index) => withPanel(search, { panel, id: row.approval_id, tab: "evidence", ev: String(index) })} />
+      ) : (
+        <ApprovalFacts approval={approval} />
+      )}
       <p>
-        <Link className="nd-link-block" to={{ search: withPanel(search, { panel: "approval", id: row.approval_id }) }}>
-          {t("local.approval.read")}
+        <Link className="nd-link-block" to={{ search: withPanel(search, { panel, id: row.approval_id }) }}>
+          {t(panel === "question" ? "local.ask.read" : "local.approval.read")}
         </Link>
       </p>
       {/* 横の資料を開いている間は、答えの欄を資料の下端だけに出す */}
@@ -112,7 +120,7 @@ function ApprovalCard({ client, io, row, waiting }: { client: ApprovalClient; io
   );
 }
 
-/** 承認資料のパネルの中身。onAsk は、会話の入力欄に質問の下書きを入れる。送れない会話では null */
+/** 承認資料と判断資料のパネルの中身。onAsk は、会話の入力欄に質問の下書きを入れる。送れない会話では null */
 export function ApprovalPanel({ client, io, frame, onAsk }: { client: LocalClient; io: ScreenIo; frame: FrameState; onAsk: ((title: string) => void) | null }) {
   const { search } = useLocation();
   const approvalId = new URLSearchParams(search).get("id") ?? "";
@@ -135,7 +143,7 @@ function WaitingRows({ rows }: { rows: readonly ApprovalRow[] }) {
     <ul className="nd-queue">
       {rows.map((row) => (
         <li key={row.approval_id} data-row={row.approval_id}>
-          <Link className="nd-queue-row" to={{ search: withPanel(search, { panel: "approval", id: row.approval_id }) }}>
+          <Link className="nd-queue-row" to={{ search: withPanel(search, { panel: panelOfGate(row.gate), id: row.approval_id }) }}>
             <StatusBadge tone="waiting" labelKey={GATE_KEYS[row.gate]} />
             <span>{row.title}</span>
             {row.waiting_since === null ? null : (
@@ -143,7 +151,7 @@ function WaitingRows({ rows }: { rows: readonly ApprovalRow[] }) {
                 <TimeText iso={row.waiting_since} mode="relative" />
               </span>
             )}
-            <span>{t("local.approval.read")}</span>
+            <span>{t(row.gate === "ask" ? "local.ask.read" : "local.approval.read")}</span>
           </Link>
         </li>
       ))}

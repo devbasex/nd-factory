@@ -2,13 +2,16 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { Button } from "../../ui/button.tsx";
 
-// 補助パネルの枠（docs/nd-factory/detail/web-screens.md の「補助パネル」）。承認資料の中身は approval-panel.tsx にあり、残りは #625・#629 が作る
+// 補助パネルの枠（docs/nd-factory/detail/web-screens.md の「補助パネル」）。承認資料と判断資料の中身は approval-panel.tsx にある
 
 const KINDS = ["queue", "run", "approval", "question"] as const;
 export type PanelKind = (typeof KINDS)[number];
 
-// パネルを決める URL の値。種類と、中身を指す値（web-routes.md の「作り直した後のルート」）
-const PARAMS = ["panel", "repo", "issue", "id", "notice"];
+// パネルを決める URL の値。種類と、中身を指す値（web-routes.md の「作り直した後のルート」）。tab と ev は判断資料のタブと根拠
+const PARAMS = ["panel", "repo", "issue", "id", "notice", "tab", "ev"];
+
+/** 依頼の区分が開くパネル。`ndf ask` の質問は判断資料、ほかは承認資料 */
+export const panelOfGate = (gate: string): PanelKind => (gate === "ask" ? "question" : "approval");
 
 /** URL の後ろの値が開くパネル。無いか、知らない種類なら null */
 export function panelOf(search: string): PanelKind | null {

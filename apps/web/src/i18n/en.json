@@ -375,7 +375,8 @@
         "merge": "Production merge approval",
         "other": "Approval",
         "issueRequest": "Issue request",
-        "release": "Release confirmation"
+        "release": "Release confirmation",
+        "ask": "Question"
       },
       "actions": {
         "filter": "Filter by project"
@@ -494,7 +495,8 @@
         "approved": "Approve",
         "request_changes": "Reject",
         "drop": "Drop this issue",
-        "rejected": "Reject"
+        "rejected": "Reject",
+        "reply": "Reply"
       },
       "actions": {
         "confirmRequestChanges": "Confirm rejection",
@@ -525,7 +527,8 @@
         "design": "Decide whether coding can start with this design.",
         "merge": "Decide whether this change can be merged to production.",
         "other": "Decide whether this step can go ahead.",
-        "release": "Decide whether to release with these contents."
+        "release": "Decide whether to release with these contents.",
+        "ask": "Answer the question to decide how the conversation continues."
       },
       "tabs": {
         "label": "Sections of the approval material",
@@ -1304,6 +1307,12 @@
         "required": "Write why you request changes",
         "tooLong": "The reason is too long",
         "invalid": "Rewrite the reason"
+      },
+      "option": {
+        "label": "Chosen option",
+        "required": "Choose an option or write a reply",
+        "tooLong": "The option name is too long",
+        "invalid": "Choose the option again"
       }
     },
     "sprints_cancel": {
@@ -1976,8 +1985,7 @@
       "queue": "Queue",
       "run": "Run details",
       "approval": "Approval material",
-      "question": "Decision material",
-      "soon": "This content is not ready yet"
+      "question": "Decision material"
     },
     "approval": {
       "card": "Approval card: {{title}}",
@@ -2065,6 +2073,43 @@
         "pending": "Not started",
         "skipped": "Skipped"
       }
+    },
+    "ask": {
+      "card": "Question card: {{title}}",
+      "read": "Read the decision material",
+      "decide": "What to decide",
+      "blocked": "Why this is asked",
+      "findings": "What was found",
+      "options": "Options and what each changes",
+      "recommended": "Recommended",
+      "recommendation": "Recommended: {{option}}",
+      "reason": "Why it is recommended",
+      "changesIf": "When the recommendation would change",
+      "reversible": "Can it be changed later",
+      "notTold": "Not given",
+      "compare": "Aspect",
+      "changes": "What changes",
+      "sample": "Example",
+      "evidenceKinds": {
+        "file": "File",
+        "issue": "Issue or PR",
+        "output": "Command output"
+      },
+      "command": "Command: {{command}}",
+      "clipped": "The excerpt was cut at the size limit",
+      "redacted": "Values that look like secrets were hidden",
+      "openGithub": "Open on GitHub",
+      "tabs": {
+        "label": "Decision material sections",
+        "overview": "Overview",
+        "compare": "Compare options",
+        "evidence": "Evidence"
+      },
+      "answer": "Reply",
+      "noOption": "No option (reply in text only)",
+      "note": "Reply text (optional)",
+      "approvalOnly": "Merge and release approvals are not accepted by this reply. Answer them on the approval card",
+      "answeredOption": "Chosen option"
     }
   },
   "externalLink": {

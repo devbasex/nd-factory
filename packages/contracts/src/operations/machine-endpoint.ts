@@ -42,7 +42,7 @@ import {
   wrapperId,
 } from "../rows/local.ts";
 import { sha256Hex, uuid } from "../rows/common.ts";
-import { ANSWER_REASON_MAX, approvalMaterial, deliveryReason } from "../rows/decisions.ts";
+import { ANSWER_REASON_MAX, approvalMaterial, askMaterial, askOption, deliveryReason } from "../rows/decisions.ts";
 import { ATTACH_MAX, CONFIG_DIR_MAX, ISSUE_RESULT, ISSUE_STEP, issueUnmet, SPRINT_ISSUES_MAX, STOP_TEXT_MAX } from "../rows/sprints.ts";
 import { idOf } from "../ids.ts";
 import { githubRepo, utcDateTime } from "../values.ts";
@@ -378,6 +378,17 @@ export const laneInstruction = z.discriminatedUnion("kind", [
     ...answerBody,
   }),
   z.strictObject({ ...sessionAnswerIdent, kind: z.literal("session_answer"), ...answerBody }),
+  // `ndf ask` の質問への回答。コンテナの中で `ndf ask answer` を打つ。渡せなければ session_answer_failed（issue は null）を返す
+  z.strictObject({
+    ...sessionAnswerIdent,
+    kind: z.literal("ask_answer"),
+    digest: sha256Hex,
+    question_id: askMaterial.shape.question_id,
+    option: askOption.shape.label.nullable(),
+    note: z.string().min(1).max(ANSWER_REASON_MAX).nullable(),
+    // 回答した人の呼び名。NDF が回答に残す
+    by: z.string().min(1).max(100),
+  }),
 ]);
 export type LaneInstruction = z.infer<typeof laneInstruction>;
 export const laneInstructionsResponse = z.strictObject({ instructions: z.array(laneInstruction).max(LANES_MAX), request_interval_seconds: requestIntervalSeconds });

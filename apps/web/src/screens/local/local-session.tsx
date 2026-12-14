@@ -628,7 +628,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       </div>
       {panel === null ? null : (
         <SidePanel key={panel} kind={panel} onClose={closePanel}>
-          {panel === "approval" ? (
+          {panel === "approval" || panel === "question" ? (
             <ApprovalPanel client={client} io={io} frame={frame} onAsk={session.role === "conductor" || stopped || action.busy ? null : ask} />
           ) : panel === "queue" ? (
             <QueuePanel
@@ -642,9 +642,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
               runs={runs.filter((run) => run.machine_id === machineId)}
               detail={isSession ? <RunDetailBody queue={queueRow?.queue ?? null} {...runTarget(location.search)} search={location.search} /> : null}
             />
-          ) : (
-            <p className="nd-note">{t("local.panel.soon")}</p>
-          )}
+          ) : null}
         </SidePanel>
       )}
     </div>

@@ -375,7 +375,8 @@
         "merge": "本番へのマージの承認",
         "other": "承認",
         "issueRequest": "起票の依頼",
-        "release": "リリースの確認"
+        "release": "リリースの確認",
+        "ask": "質問"
       },
       "actions": {
         "filter": "プロジェクトで絞る"
@@ -494,7 +495,8 @@
         "approved": "承認",
         "request_changes": "却下",
         "drop": "この課題を外す",
-        "rejected": "承認しない"
+        "rejected": "承認しない",
+        "reply": "回答"
       },
       "actions": {
         "confirmRequestChanges": "却下を確定する",
@@ -525,7 +527,8 @@
         "design": "この設計で、コードを書き始めてよいかを決めます。",
         "merge": "この変更を、本番へマージしてよいかを決めます。",
         "other": "この工程を、先へ進めてよいかを決めます。",
-        "release": "この内容で、リリースしてよいかを決めます。"
+        "release": "この内容で、リリースしてよいかを決めます。",
+        "ask": "質問に答えて、会話の続きを決めます。"
       },
       "tabs": {
         "label": "承認資料の見出し",
@@ -1304,6 +1307,12 @@
         "required": "却下する理由を書いてください",
         "tooLong": "理由が長すぎます",
         "invalid": "理由を書き直してください"
+      },
+      "option": {
+        "label": "選んだ選択肢",
+        "required": "選択肢を選ぶか、回答の文を書いてください",
+        "tooLong": "選択肢の名前が長すぎます",
+        "invalid": "選択肢を選び直してください"
       }
     },
     "sprints_cancel": {
@@ -1976,8 +1985,7 @@
       "queue": "キュー",
       "run": "実行の詳細",
       "approval": "承認資料",
-      "question": "判断資料",
-      "soon": "この内容は準備中です"
+      "question": "判断資料"
     },
     "approval": {
       "card": "承認カード: {{title}}",
@@ -2065,6 +2073,43 @@
         "pending": "未着手",
         "skipped": "省いた"
       }
+    },
+    "ask": {
+      "card": "質問のカード: {{title}}",
+      "read": "判断資料を読む",
+      "decide": "決めること",
+      "blocked": "なぜ聞いているか",
+      "findings": "分かったこと",
+      "options": "選択肢と、選ぶと変わること",
+      "recommended": "推奨",
+      "recommendation": "推奨: {{option}}",
+      "reason": "推奨の理由",
+      "changesIf": "推奨が変わる場合",
+      "reversible": "後から変更できるか",
+      "notTold": "書かれていません",
+      "compare": "比べる観点",
+      "changes": "選ぶと変わること",
+      "sample": "見本",
+      "evidenceKinds": {
+        "file": "ファイル",
+        "issue": "Issue・PR",
+        "output": "コマンドの出力"
+      },
+      "command": "打ったコマンド: {{command}}",
+      "clipped": "上限を超えたので、抜粋を切りました",
+      "redacted": "秘密らしい値を伏せました",
+      "openGithub": "GitHub で開く",
+      "tabs": {
+        "label": "判断資料の見出し",
+        "overview": "概要",
+        "compare": "選択肢の比較",
+        "evidence": "根拠"
+      },
+      "answer": "回答する",
+      "noOption": "選ばない（文だけで答える）",
+      "note": "回答の文（任意）",
+      "approvalOnly": "マージとリリースの承認は、この回答では受けません。承認カードで答えてください",
+      "answeredOption": "選んだ選択肢"
     }
   },
   "externalLink": {
