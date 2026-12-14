@@ -1,3 +1,4 @@
+import installationsDoc from "@nd-factory/contracts/generated/dummy/github_installations.list.json";
 import invitationsDoc from "@nd-factory/contracts/generated/dummy/invitations.list.json";
 import projectsDoc from "@nd-factory/contracts/generated/dummy/projects.list.json";
 import transfersDoc from "@nd-factory/contracts/generated/dummy/project_transfers.list.json";
@@ -5,6 +6,7 @@ import seatsDeleteDoc from "@nd-factory/contracts/generated/dummy/seats.delete.j
 import seatsDoc from "@nd-factory/contracts/generated/dummy/seats.list.json";
 import seatsUpdateDoc from "@nd-factory/contracts/generated/dummy/seats.update.json";
 import teamDoc from "@nd-factory/contracts/generated/dummy/teams.get.json";
+import usageDoc from "@nd-factory/contracts/generated/dummy/usage.get.json";
 import usersDoc from "@nd-factory/contracts/generated/dummy/users.get.json";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -98,8 +100,9 @@ const ioOf = (screenDevice: ScreenDevice | null): ScreenIo => ({
 
 const frameOf = (role: Role, reloadPlaces: () => void): FrameState => ({
   places: [{ to: `/t/${TEAM_ID}`, name: "acme" }],
-  projectTeams: null,
-  teams: [{ team_id: TEAM_ID, name: "acme" }],
+  // 利用量と上限の項目が、チームのプロジェクトの費用の記録を読む
+  projectTeams: new Map(),
+  teams: [{ team_id: TEAM_ID, name: "acme", my_role: role }],
   // R9 はルートの teamId で役割を決める
   role: () => role,
   reloadPlaces,
@@ -119,6 +122,11 @@ const DEFAULT_REPLIES: Replies = {
   "project_transfers.list": () => list(TRANSFERS),
   "teams.create": () => ({ ok: true, item: { team_id: CREATED_TEAM } }),
   "invitations.accept": () => ({ ok: true, item: { team_id: TEAM_ID, invitation_id: INVITATION } }),
+  // 同じ画面の項目（GitHub との接続・利用量と上限・監査ログ）が読む分
+  "github_installations.list": () => list(normalItems(installationsDoc)),
+  "usage.get": () => ({ ok: true, item: normalItem(usageDoc) }),
+  "usage_records.list": () => list([]),
+  "audit_records.list": () => list([]),
 };
 const FALLBACK_REPLY = () => ({ ok: true, item: {} });
 
@@ -331,7 +339,11 @@ describe("チーム（R9）", () => {
     expect(section(host, "seats").querySelectorAll("[data-seat]")).toHaveLength(SEATS.length);
     expect(section(host, "name").textContent).toContain(TEAM["name"] as string);
     for (const name of MANAGE) expect(buttonNamed(host, name)).toBeUndefined();
-    expect(host.querySelector('[data-section] select, [data-section] input, [data-section] textarea')).toBeNull();
+    // 変えられる欄を出さない。監査ログの絞り込みは読むための選択なので除く
+    const fields = [...host.querySelectorAll('[data-section] select, [data-section] input, [data-section] textarea')].filter((e) => e.closest('[data-section="filters"]') === null);
+    expect(fields).toEqual([]);
+    // 変えられるのはオーナーだけだと示す
+    expect(host.querySelector('[data-part="owner-only"]')?.textContent).toBe("変えられるのはオーナーだけです。メンバーには、見られる項目だけを出しています。");
   });
 
   it("役割が分からない間は、持ち主向けの操作を出さない", async () => {
@@ -492,25 +504,10 @@ describe("チーム（R9）", () => {
     });
   });
 
-  it("チームを作るダイアログで作ると、枠の一覧を読み直し、作ったチームの R9 へ移る", async () => {
-    const { host, named, reloadPlaces } = screen(handlerOf());
+  it("チームの区分にはチームを作る操作を置かない（自分の所属チームとヘッダーの切り替えから作る）", async () => {
+    const { host } = screen(handlerOf());
     await rowsReady(host);
-    click(buttonNamed(host, "チームを作る"));
-    // R9 の作成フォームは、名前の初期値を空にする（#4 の詳細設計の CreateTeam）
-    expect(dialog(host)?.querySelector("input")?.value).toBe("");
-    click(dialogButton(host, "作る"));
-    expect(dialog(host)?.textContent).toContain("名前を書いてください");
-    type(dialog(host)?.querySelector("input"), "acme-new");
-    click(dialogButton(host, "作る"));
-    await until(() => expect(where(host).dataset["path"]).toBe(`/t/${CREATED_TEAM}`));
-    expect(named("teams.create")[0]!.item).toMatchObject({ name: "acme-new" });
-    expect(reloadPlaces).toHaveBeenCalled();
-  });
-
-  it("メンバーにもチームを作るを出す（席の役割で許されない操作でない）", async () => {
-    const { host } = screen(handlerOf(), { role: "member" });
-    await rowsReady(host);
-    expect(buttonNamed(host, "チームを作る")).toBeDefined();
+    expect(buttonNamed(host, "チームを作る")).toBeUndefined();
   });
 
   it("受け入れ待ちの割り当ては、止め終えたものだけ受け入れられ、確認の後に移行・受け入れ先・版を送る", async () => {

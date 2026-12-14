@@ -1136,7 +1136,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     lastRequestAtMs = now();
     lastRequestKind = "session_instructions";
     sessionInstructionsDue = false;
-    const result = await sendSigned("session_instructions/list", {}, ctx);
+    const result = await sendSigned("session_instructions/list", { teams: true }, ctx);
     const response = result.kind === "ok" ? sessionInstructionsResponse.safeParse(result.body) : null;
     if (response?.success !== true) {
       const failed: Exclude<SendResult, { kind: "ok" }> = result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result;
@@ -1144,7 +1144,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       sessionInstructionsDue = result.kind !== "ok" && result.kind !== "rejected";
       return handleFailure(failed);
     }
-    sessionContainers.accept(response.data.instructions);
+    sessionContainers.accept(response.data.instructions, response.data.enabled_team_ids ?? []);
     await afterOk();
     return {};
   };

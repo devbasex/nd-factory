@@ -1,13 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import { saveGithubFlow, takeGithubReturn } from "../app/github-flow.ts";
-import type { OpNamed, RouteClient, ScreenIo } from "../app/operations.ts";
+import type { ListRow, OpNamed, RouteClient, ScreenIo } from "../app/operations.ts";
+import type { MessageKey } from "../i18n/translate.ts";
+import type { StatusBadgeProps } from "../ui/status-badge.tsx";
 import { useI18n } from "../i18n/context.ts";
 import { Button } from "../ui/button.tsx";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import type { ResultOf } from "@nd-factory/contracts/operation";
 
-// R10 の GitHub App の導入を結ぶ欄。始めると GitHub へ移り、戻ると本人の読めるリポジトリを確かめて、
+// 設定の「チーム」（R9）の GitHub との接続の項目の、GitHub App の導入を結ぶ欄。始めると GitHub へ移り、戻ると本人の読めるリポジトリを確かめて、
 // チームに許すものを選んでから結ぶ。始める・確かめる・結ぶはどれも、つながってから押す操作
+
+type Installation = ListRow<"github_installations.list">;
+
+/** 導入の状態の印と文言。GitHub との接続の項目とプロジェクトを作る欄が使う */
+export const INSTALLATION_STATES: Record<Installation["state"], { tone: StatusBadgeProps["tone"]; key: MessageKey }> = {
+  active: { tone: "done", key: "screens.projectNew.installationStates.active" },
+  suspended: { tone: "stopped", key: "screens.projectNew.installationStates.suspended" },
+};
 
 type Verified = Extract<ResultOf<OpNamed<"github_installations.verify">>, { ok: true }>["item"];
 type Candidate = Verified["installations"][number];
@@ -18,7 +28,7 @@ const ENTRIES = [
   { url: "authorize_url", label: "screens.projectNew.github.connect" },
 ] as const;
 
-export type GithubConnectProps = { client: RouteClient<"R10">; io: ScreenIo; teamId: string; returnTo: string; ready: boolean; onLinked: () => void };
+export type GithubConnectProps = { client: RouteClient<"R9">; io: ScreenIo; teamId: string; returnTo: string; ready: boolean; onLinked: () => void };
 
 export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }: GithubConnectProps) {
   const { t } = useI18n();

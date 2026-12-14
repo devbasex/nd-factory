@@ -1,0 +1,177 @@
+import { type ReactNode, useContext, useId } from "react";
+import { generatePath, Link, useSearchParams } from "react-router";
+import { useI18n } from "../../i18n/context.ts";
+import type { MessageKey } from "../../i18n/translate.ts";
+import { routePath } from "../../routes/route-table.ts";
+import { Button } from "../../ui/button.tsx";
+import { type Attention, attentionCounts, type SettingsTab, SettingsPlaceContext } from "./attention.ts";
+
+// 設定の 3 つの区分（自分・自分のマシン・チーム）の共通の枠。区分のタブ・次にする対応・項目の行を出す（web-screens.md の「設定」）。
+// 項目の行は、状態（設定済み・未設定・要対応）と今の値を出し、押すとその場で開く。開いた項目は ?item= に載せ、
+// 「対応する」と通知からも同じ項目を開けるようにする
+
+/** 項目の状態。done は設定済み、unset は無くても動く項目の未設定（数えない）、action は要対応。分からなければ null */
+type ItemState = "done" | "unset" | "action";
+
+export type SettingsItem = {
+  // ?item= の値
+  id: string;
+  title: MessageKey;
+  state: ItemState | null;
+  // 行に出す今の値。分からなければ null
+  value: ReactNode;
+  body: ReactNode;
+};
+
+const STATE_KEYS: Record<ItemState, MessageKey> = { done: "settings.states.done", unset: "settings.states.unset", action: "settings.states.action" };
+const STATE_MARKS: Record<ItemState, string> = { done: "✓", unset: "○", action: "!" };
+
+const TABS: readonly { tab: SettingsTab; key: MessageKey }[] = [
+  { tab: "me", key: "settings.tabs.me" },
+  { tab: "machines", key: "settings.tabs.machines" },
+  { tab: "team", key: "settings.tabs.team" },
+];
+
+// 要対応の項目を開く URL
+function attentionPath(a: Attention, teamId: string | null): string {
+  const query = new URLSearchParams({ item: a.item, ...(a.machineId === undefined ? {} : { machine: a.machineId }) });
+  const base = a.tab === "me" ? routePath("R14") : a.tab === "machines" ? routePath("R19") : teamId === null ? routePath("R14") : generatePath(routePath("R9"), { teamId });
+  // チームが無いときのチームの作成は、自分の所属チームの項目で行う
+  if (a.tab === "team" && teamId === null) query.set("item", "teams");
+  return `${base}?${query}`;
+}
+
+export type SettingsFrameProps = {
+  tab: SettingsTab;
+  // チームの区分で開くチーム。無ければ枠が決めたチーム
+  teamId?: string;
+  // 区分の中の選択（設定するマシン・チーム）
+  selector?: ReactNode;
+  // 項目より上に出す知らせ（メンバーへの「変えられるのはオーナーだけ」など）
+  notice?: ReactNode;
+  items: readonly SettingsItem[];
+};
+
+export function SettingsFrame({ tab, teamId: shown, selector, notice, items }: SettingsFrameProps) {
+  const { t } = useI18n();
+  const place = useContext(SettingsPlaceContext);
+  const { attention } = place;
+  const teamId = shown ?? place.teamId;
+  const counts = attentionCounts(attention);
+  const [search, setSearch] = useSearchParams();
+  const open = search.get("item");
+  // 次の対応は、この区分の要対応の項目を先にし、無ければほかの区分の要対応を出す
+  const here = items.find((item) => item.state === "action");
+  const elsewhere = here === undefined ? attention.find((a) => a.tab !== tab) : undefined;
+  const toggle = (id: string) =>
+    setSearch(
+      (before) => {
+        const next = new URLSearchParams(before);
+        if (open === id) next.delete("item");
+        else next.set("item", id);
+        return next;
+      },
+      { replace: true },
+    );
+  const tabPath = (target: SettingsTab) => (target === "me" ? routePath("R14") : target === "machines" ? routePath("R19") : teamId === null ? null : generatePath(routePath("R9"), { teamId }));
+
+  return (
+    <div className="nd-settings" data-settings={tab}>
+      <h1 className="nd-settings-title">{t("settings.title")}</h1>
+      <section className="nd-settings-next" aria-label={t("settings.next.title")} data-part="next">
+        {here !== undefined ? (
+          <>
+            <p>
+              <strong>{t(here.title)}</strong>
+            </p>
+            <Button variant="primary" onClick={() => toggle(here.id)}>
+              {t("settings.next.act")}
+            </Button>
+          </>
+        ) : elsewhere !== undefined ? (
+          <>
+            <p>
+              <strong>{t(elsewhere.key)}</strong>
+            </p>
+            <Link className="nd-button" data-variant="primary" to={attentionPath(elsewhere, teamId)}>
+              {t("settings.next.act")}
+            </Link>
+          </>
+        ) : (
+          <p className="nd-note">{t("settings.next.none")}</p>
+        )}
+      </section>
+      <nav className="nd-settings-tabs" aria-label={t("settings.tabs.label")}>
+        <ul>
+          {TABS.map(({ tab: target, key }) => {
+            const to = tabPath(target);
+            const count = counts[target];
+            const label = (
+              <>
+                {t(key)}
+                <AttentionCount count={count} at={target} />
+              </>
+            );
+            return (
+              <li key={target}>
+                {to === null ? (
+                  <Link to={`${routePath("R14")}?item=teams`} data-tab={target}>
+                    {label}
+                  </Link>
+                ) : (
+                  <Link to={to} aria-current={target === tab ? "page" : undefined} data-tab={target}>
+                    {label}
+                  </Link>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+      {selector}
+      {notice}
+      <ul className="nd-settings-items">
+        {items.map((item) => (
+          <ItemRow key={item.id} item={item} open={open === item.id} onToggle={() => toggle(item.id)} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** 要対応の件数。0 のときは出さない。数は読み上げで「要対応 n 件」と読む */
+export function AttentionCount({ count, at }: { count: number; at: string }) {
+  const { t } = useI18n();
+  if (count === 0) return null;
+  return (
+    <>
+      <span className="nd-count" data-count={at} aria-hidden="true">
+        {count}
+      </span>
+      <span className="nd-visually-hidden">{t("settings.attentionCount", { count })}</span>
+    </>
+  );
+}
+
+function ItemRow({ item, open, onToggle }: { item: SettingsItem; open: boolean; onToggle: () => void }) {
+  const { t } = useI18n();
+  const body = useId();
+  return (
+    <li className="nd-settings-item" data-item={item.id} data-item-state={item.state ?? "unknown"}>
+      <button type="button" className="nd-settings-head" aria-expanded={open} aria-controls={body} onClick={onToggle}>
+        <span className="nd-settings-mark" aria-hidden="true">
+          {item.state === null ? "" : STATE_MARKS[item.state]}
+        </span>
+        <span className="nd-settings-name">
+          <strong>{t(item.title)}</strong>
+          {item.value === null ? null : <small className="nd-note">{item.value}</small>}
+        </span>
+        {item.state === null ? null : <small data-part="item-state">{t(STATE_KEYS[item.state])}</small>}
+      </button>
+      {/* 閉じた項目も描いておき、中の読み出しが行の状態と値を返せるようにする */}
+      <div id={body} className="nd-settings-body" hidden={!open}>
+        {item.body}
+      </div>
+    </li>
+  );
+}

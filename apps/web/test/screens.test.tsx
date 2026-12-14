@@ -8,7 +8,7 @@ import { SAMPLE_SELF_ID } from "@nd-factory/contracts/operations";
 import { act } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { App, type AppDeps, type FrameSource, frameStateOf, SCREENS, teamLinksOf, useFrameData } from "../src/app/App.tsx";
+import { App, type AppDeps, type FrameSource, frameStateOf, SCREENS, useFrameData } from "../src/app/App.tsx";
 import type { FrameState } from "../src/app/operations.ts";
 import { frameClientOf, type RouteClient, type RouteParams, type ScreenIo } from "../src/app/operations.ts";
 import type { ScreenDevice } from "../src/app/device-view.ts";
@@ -203,7 +203,7 @@ describe("App", () => {
   it("ready は枠の中に画面を出し、R1 を開くと idps の選択肢でサインインし直せる", async () => {
     window.history.replaceState(null, "", "/me");
     const ready = await draw({ kind: "ready", self: { kind: "ok", user: ROW }, idps: ["google"], relogin: noop, api: API });
-    expect(ready.host.querySelector("main h1")?.textContent).toBe("自分の設定");
+    expect(ready.host.querySelector("main h1")?.textContent).toBe("設定");
     await vi.waitFor(() => expect(ready.host.textContent).toContain("sub-1"));
     ready.done();
     window.history.replaceState(null, "", "/");
@@ -341,12 +341,12 @@ describe("useFrameData", () => {
   it("前に開いたチームと役割が違っても、対象のチームの役割を渡す。対象の行が 2 ページ目にあっても読んでから決める", async () => {
     const { seen, move } = probe(sender(), "R9", { teamId: TEAM_A });
     await vi.waitFor(() => expect(seen.frame?.role(null)).toBe("owner"));
-    move("R11", { teamId: TEAM_B });
+    move("R9", { teamId: TEAM_B });
     expect(seen.frame?.role(null)).toBe("member");
-    // R8 は、前に開いた R9・R11 のチームでなく、プロジェクトの割り当て先のチームで決める
-    move("R8", { projectId: PROJECT });
-    expect(seen.frame?.role({ team_id: TEAM_B })).toBe("member");
+    // プロジェクトの項目は、前に開いたチームでなく、プロジェクトの割り当て先のチームで決める
     expect(seen.frame?.role({ team_id: TEAM_A })).toBe("owner");
+    // 役割で出し分けないルートでは unknown
+    move("R3", { projectId: PROJECT });
     expect(seen.frame?.role(null)).toBe("unknown");
   });
 
@@ -359,21 +359,6 @@ describe("useFrameData", () => {
       projects: [project("p-x", "t-x", "alone"), project("p-2", "t-a", "web"), project("p-1", "t-a", "api"), project("p-3", "t-b", "lab")],
     } as unknown as FrameSource;
     expect(frameStateOf(source, "R2", {}).places?.map((p) => `${p.nested ? "- " : ""}${p.name}`)).toEqual(["acme", "- api", "- web", "beta", "- lab", "alone"]);
-  });
-
-  it("管理の画面の行き先は、開いているチームの持ち主にだけ出す", () => {
-    const teams = [{ team_id: TEAM_A, name: "acme", my_role: "owner" }, { team_id: TEAM_B, name: "acme-lab", my_role: "member" }] as unknown as FrameSource["teams"];
-    const links = teamLinksOf({ teams }, "R12", { teamId: TEAM_A });
-    expect(links?.name).toBe("acme");
-    expect(links?.links.map((l) => [l.to, l.current])).toEqual([
-      [`/t/${TEAM_A}`, false],
-      [`/t/${TEAM_A}/execution`, false],
-      [`/t/${TEAM_A}/usage`, true],
-      [`/t/${TEAM_A}/audit`, false],
-    ]);
-    expect(teamLinksOf({ teams }, "R9", { teamId: TEAM_B })).toBeNull();
-    expect(teamLinksOf({ teams }, "R16", {})).toBeNull();
-    expect(teamLinksOf({ teams: null }, "R9", { teamId: TEAM_A })).toBeNull();
   });
 
   it("teams.list の全ページを読むまでは役割を unknown にする", async () => {

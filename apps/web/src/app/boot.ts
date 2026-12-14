@@ -332,7 +332,7 @@ export async function boot(deps: BootDeps): Promise<BootState> {
   }
 
   // GitHub App を結ぶ戻り。つなぐ戻りと同じく、保存 → 履歴の置き換えの順にし、code と state を signinRedirectCallback へ渡さない。
-  // 始めたチームの R10 が、保存した値を受け取って続ける
+  // 始めたチームの R9 の GitHub との接続の項目が、保存した値を受け取って続ける
   if (target === "return:github") {
     here = keepGithubReturn(deps.sessionStorage, url.search);
     const state = await fromCache(true);

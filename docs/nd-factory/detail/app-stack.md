@@ -4,10 +4,12 @@ covers:
   - "infra/tsconfig.json"
   - "infra/cdk.json"
   - "infra/bin/app.ts"
+  - "infra/lib/api-operations.ts"
   - "infra/lib/api-routes.ts"
   - "infra/**/app-stack*.ts"
   - "infra/lib/naming.ts"
   - "infra/lib/network.ts"
+  - "infra/lib/node-function.ts"
   - "infra/lib/tasks.ts"
   - "infra/lib/web-rewrite.ts"
 ---
@@ -22,6 +24,8 @@ nd-factory が動く AWS の資源を、CDK の 1 つのスタックで作る。
 | 入口 | `bin/app.ts` | 設定のファイルを読み、スタックを組む |
 | 本体 | `lib/app-stack.ts` | 配信・ログイン・API の関数・テーブルをつなぐ |
 | API の経路 | `lib/api-routes.ts` | contracts の経路の一覧から、経路と起動の許可を作る |
+| api-fn の操作 | `lib/api-operations.ts` | api-fn へ経路をつなぐ操作の一覧 |
+| Lambda の形 | `lib/node-function.ts` | スタックの Node の Lambda が共有する実行環境・メモリ・束ね方 |
 | 画面の URL | `lib/web-rewrite.ts` | 画面のルートを直に開いたときに `index.html` を返す |
 | ネットワークと計算 | `lib/network.ts`・`lib/tasks.ts` | 公開のサブネットと、ホステッドのレーンを置く ECS のクラスタ |
 | 名前 | `lib/naming.ts` | 接頭辞と環境から、資源の名前を決める |
@@ -70,6 +74,7 @@ flowchart LR
 - テーブル・バケット・クラスタと、それらが参照で指す資源が、スタックを消しても置き換えても残る。テーブルは時点を指した復元（PITR）ができる
 - 画面の配信に書き換えの関数があり、`/assets/*` には無く、403・404 を別の中身に差し替えない
 - 使える設定をすべて書いた合成でも、管理ポリシーが 1 つも無く、どのロールの方針も 7,500 字以下である（[理由](#決めたことと理由)）
+- 名前を持つ Lambda の論理 ID・名前・実行環境・メモリ・時間切れ・環境変数の名前が、決めた表のとおりである。論理 ID が変わると、反映で関数が作り直される
 
 ## 秘密を読める関数
 
@@ -117,6 +122,7 @@ GitHub App の秘密の器は `github_app` を書くと作り、App の値（`gi
 - **NAT と常駐する計算を置かない（決定 80）**。使わない間も時間で費用がかかる
 - **レーンは公開のサブネットから公開 IP で外へ出る（決定 85）**。公開 IP は動く間だけ時間 0.005 ドルで、NAT は止まらずに時間 0.045 ドルかかる
 - **ECS のサービスとタスクセットを作らない（決定 86）**。Security Hub の公開 IP の検査（ECS.2・ECS.16）は、この 2 つだけを見る。1 回ごとの起動だけにすれば、例外の設定を持たずに公開 IP を使える。サービスを足すときは、公開 IP を外せるかと例外の理由を、その変更で決める
+- **Node の Lambda の形を 1 か所で決める**。どの関数も Node 24・ARM・256 MB で、関数ごとに変えるのは名前・起点・時間切れ・環境変数だけにする。束ねるのは Docker を使わない手元の esbuild で、CI でも設置する人の手元でも同じ結果になる。AWS の SDK も束ね、実行環境に入っている SDK の版でなく `package-lock.json` の版で動かす。関数ごとに書くと、1 つだけ版や束ね方が食い違う。[用意の関数](database.md) も同じ形を使う
 - **API の関数を VPC に入れない**。入れると、外へ出るための NAT が要る
 - **合成に AWS の資格情報を使わない**。CI でも設置する人の手元でも、同じ結果が作れる。AZ も反映のときに選ぶので、アカウントごとの値がリポジトリに残らない
 - **経路を contracts の一覧から作る**。経路を足し忘れると、実装した操作が 404 になる。関数を起動する許可は API 全体で 1 つにまとめる。経路ごとに作ると、許可の文の大きさの上限を超える

@@ -11,10 +11,13 @@ import type { LaneRow } from "@nd-factory/contracts/rows/sprints";
 import { cond, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Clock } from "@nd-factory/core/clock";
 import type { Db, StoredRow } from "@nd-factory/core/db";
+import type { Id } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
 import { createApproval } from "../decisions/create.ts";
 import { answerFailed, answerInstructions } from "../decisions/deliver.ts";
+import { teamEnabled } from "../machines/rows.ts";
 import { loadProject, projectPk } from "../projects/rows.ts";
+import { seatOf } from "../teams/seats-of.ts";
 import { changeSprint, readLane, type SprintAt } from "./rows.ts";
 import { hostRefusal, teamLaneLimit } from "./rules.ts";
 import { afterRun, answeredIssues, assigned, isCanceling, isEnded, isReady, isReporting, isUnfinished, launched, launchFailed, machineLost, numberOf, received, stoppedByMachine, unassigned, UNCLAIMED_MS, wantsApproval } from "./state.ts";
@@ -45,6 +48,8 @@ async function assign(pass: Pass, machine: MachineRow, lane: LaneRow): Promise<v
   const host = machine.lanes;
   // 始めた後にマシンの許しや NDF が変わったら、戻るまで割り当てない
   if (host === undefined || hostRefusal(host, [lane.repository]) !== null) return;
+  // 始めた後にチームをオフにしたか、持ち主が席を失ったときも同じ
+  if (!teamEnabled(machine, lane.team_id) || (await seatOf(db, lane.team_id as Id<"team">, machine.user_id as Id<"usr">)) === null) return;
   const project = await loadProject(db, lane.project_id);
   // 割り当ての移しと資格情報の差し替えの間は、新しい実行を始めない（I20）
   if (project === null || project.row.current_team_id !== lane.team_id || project.row.transfer_in_progress !== undefined || project.row.progress_db_rotation_pending) return;

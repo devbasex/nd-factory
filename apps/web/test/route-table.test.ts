@@ -4,7 +4,7 @@ import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { describe, expect, it } from "vitest";
 import { parseScreensTable, renderRouteOperations, SCREENS_DOC } from "../scripts/build-route-operations.ts";
 import { ROUTE_OPERATIONS } from "../src/routes/route-operations.generated.ts";
-import { isMapPath, matchReturn, ROUTES } from "../src/routes/route-table.ts";
+import { isMapPath, matchReturn, movedPath, ROUTES } from "../src/routes/route-table.ts";
 
 const url = (path: string) => new URL(path, "https://app.example.com");
 
@@ -26,10 +26,10 @@ describe("matchReturn", () => {
 });
 
 describe("画面マップの表", () => {
-  it("R1〜R17 の 15 本（R7・R15 は欠番）を、画面の文書の path で持つ", async () => {
+  it("11 本（設定を 3 区分にまとめた後。R7・R8・R10〜R13・R15・R18 は欠番）を、画面の文書の path で持つ", async () => {
     const doc = await readFile(SCREENS_DOC, "utf8");
     const documented = [...doc.matchAll(/^\| (R\d+) `([^`]+)` \|/gm)].map((m) => [m[1], m[2]]);
-    expect(documented).toHaveLength(15);
+    expect(documented).toHaveLength(11);
     expect(ROUTES.map((r) => [r.id, r.path])).toEqual(documented);
   });
   it("R17 は手元の会話の path で、会話を読む 3 つと問いに答える 3 つの操作を持つ", () => {
@@ -43,6 +43,10 @@ describe("画面マップの表", () => {
     expect(isMapPath("/approvals")).toBe(true);
     expect(isMapPath("/nowhere")).toBe(false);
     expect(isMapPath("/signed-out")).toBe(false);
+    expect(isMapPath("/me/machines")).toBe(true);
+    // やめたルートの古い URL も画面の path として受け、移す先へ送る
+    expect(isMapPath("/t/team_1/usage")).toBe(true);
+    expect(isMapPath("/p/prj_1/settings")).toBe(true);
   });
   it("画面の操作は、どれもスキーマの正本の操作の一覧にある", () => {
     const known = new Set<string>(OPERATIONS.map((op) => op.name));
@@ -64,29 +68,50 @@ describe("画面マップの表", () => {
   });
 });
 
+describe("やめたルートの古い URL（#621）", () => {
+  const TEAMS = new Map([["prj_1", "team_1"]]);
+  it("チームの古い URL は、設定の「チーム」の項目へ移し、検索の値を残す", () => {
+    expect(movedPath("/t/team_1/projects/new", "", TEAMS)).toBe("/t/team_1?item=projects&new=1");
+    expect(movedPath("/t/team_1/execution", "", TEAMS)).toBe("/t/team_1");
+    expect(movedPath("/t/team_1/usage", "?notice=n_1", TEAMS)).toBe("/t/team_1?notice=n_1&item=usage");
+    expect(movedPath("/t/team_1/audit/", "", null)).toBe("/t/team_1?item=audit");
+  });
+  it("プロジェクトの設定の古い URL は、プロジェクトのチームの「プロジェクト」の項目へ移す", () => {
+    expect(movedPath("/p/prj_1/settings", "?notice=n_1", TEAMS)).toBe("/t/team_1?notice=n_1&item=projects&project=prj_1");
+    // チームを引く前は待ち、見えないプロジェクトはホームへ
+    expect(movedPath("/p/prj_1/settings", "", null)).toBe("waiting");
+    expect(movedPath("/p/prj_9/settings", "", TEAMS)).toBe("/");
+  });
+  it("今の URL と、知らない URL は移さない", () => {
+    expect(movedPath("/t/team_1", "", TEAMS)).toBeNull();
+    expect(movedPath("/me", "", TEAMS)).toBeNull();
+    expect(movedPath("/nowhere", "", TEAMS)).toBeNull();
+  });
+});
+
 const HEAD = "## 画面一覧\n\n| HTTP のルート | 画面 | 読む・書く API の操作 |\n| --- | --- | --- |\n";
-// R1〜Rn の行。R7（問い）と R15（オーガナイザーの会話）は欠番
-const rows = (n: number) =>
-  Array.from({ length: n }, (_, i) => i + 1)
-    .filter((i) => i !== 7 && i !== 15)
-    .map((i) => `| R${i} \`/x\` | 画面 | （IdP へ移る） \`a.get\` と \`/\` |`)
+// 今のルートの行。drop の行を抜く
+const IDS = ["R1", "R2", "R3", "R4", "R5", "R6", "R9", "R14", "R16", "R17", "R19"];
+const rows = (drop?: string) =>
+  IDS.filter((id) => id !== drop)
+    .map((id) => `| ${id} \`/x\` | 画面 | （IdP へ移る） \`a.get\` と \`/\` |`)
     .join("\n");
 
 describe("ルートと操作の対応の生成", () => {
-  it("実の画面の文書から 15 本を読み、コミットした生成物と一致する", async () => {
+  it("実の画面の文書から 11 本を読み、コミットした生成物と一致する", async () => {
     const map = parseScreensTable(await readFile(SCREENS_DOC, "utf8"));
-    expect([...map.keys()]).toHaveLength(15);
+    expect([...map.keys()]).toHaveLength(11);
     expect(Object.fromEntries(map)).toEqual(ROUTE_OPERATIONS);
   });
   it("コードの書式のうち操作の名前の形だけを読む", () => {
-    expect(parseScreensTable(HEAD + rows(17)).get("R1")).toEqual(["a.get"]);
+    expect(parseScreensTable(HEAD + rows()).get("R1")).toEqual(["a.get"]);
   });
-  it("見出しの違いと、R17 の行が無い表は失敗する", () => {
-    expect(() => parseScreensTable((HEAD + rows(17)).replace("読む・書く API の操作", "操作"))).toThrow("読む・書く API の操作");
-    expect(() => parseScreensTable(HEAD + rows(16))).toThrow("R17");
+  it("見出しの違いと、R19 の行が無い表は失敗する", () => {
+    expect(() => parseScreensTable((HEAD + rows()).replace("読む・書く API の操作", "操作"))).toThrow("読む・書く API の操作");
+    expect(() => parseScreensTable(HEAD + rows("R19"))).toThrow("R19");
   });
   it("同じ入力で同じ出力", () => {
-    const map = parseScreensTable(HEAD + rows(17));
+    const map = parseScreensTable(HEAD + rows());
     expect(renderRouteOperations(map)).toBe(renderRouteOperations(map));
   });
 });

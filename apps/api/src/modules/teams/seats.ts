@@ -11,7 +11,7 @@ import { humanId, readTeam } from "./teams.ts";
 import { ownerSeatUnchanged, readTeamSeats, requireOwner, type SeatRead } from "./seats-of.ts";
 import type { TeamModuleDeps } from "./index.ts";
 
-// 席の 3 操作: seats.list・seats.update・seats.delete
+// 席の 4 操作: seats.list・seats.update・seats.delete・seats.leave
 
 type ListItem = { readonly team_id: Id<"team">; readonly limit?: number; readonly cursor?: string };
 type ChangeItem = { readonly team_id: Id<"team">; readonly user_id: Id<"usr">; readonly version: number; readonly role?: "owner" | "member" };
@@ -96,3 +96,30 @@ export const seatsDeleteHandler =
   (_deps: TeamModuleDeps): Handler =>
   (raw, ctx) =>
     changeSeat(raw as ChangeItem, humanId(ctx), ctx.db, "delete");
+
+// 自分の席を外す（チームから抜ける）。役割を問わず本人が呼べる。持ち主が抜けるときは、ほかの持ち主が残ることを照らし、
+// 残らなければ 409 last_owner で断る。席が無ければ 404（認可と同じ断り方）
+async function leaveTeam(teamId: Id<"team">, requester: Id<"usr">, db: Db): ReturnType<Handler> {
+  const team = await readTeam(db, teamId);
+  if (team === null) return { result: failed(404, "not_found"), writes: [] };
+  const seats = await readTeamSeats(db, teamId);
+  const own = seats.find((s) => s.row.user_id === requester);
+  if (own === undefined) return { result: failed(404, "not_found"), writes: [] };
+  if (!ownersRemainAfter(seats.map((s) => s.row), { kind: "delete", userId: requester })) return { result: failed(409, "last_owner"), writes: [] };
+  const writes: TransactItem[] = [
+    deleteIfVersion({ table: "teams", key: { pk: own.raw["pk"] as string, sk: own.raw["sk"] as string }, expect: { version: own.stored.version, incarnation: own.stored.incarnation }, onConflict: "rebuild" }),
+    replaceRead({ table: "teams", codec: teamCodec, read: team, next: team.row, onConflict: "rebuild" }),
+  ];
+  // 持ち主が抜けるときは、残る持ち主の席が変わっていないことを照らす。メンバーが抜けても持ち主の数は変わらない
+  if (own.row.role === "owner") {
+    const keeper = pickKeeperSeat(seats, requester);
+    if (keeper === undefined) return { result: failed(409, "last_owner"), writes: [] };
+    writes.push(ownerSeatUnchanged(keeper));
+  }
+  return { result: { ok: true, item: { team_id: teamId } }, writes };
+}
+
+export const seatsLeaveHandler =
+  (_deps: TeamModuleDeps): Handler =>
+  (raw, ctx) =>
+    leaveTeam((raw as { readonly team_id: Id<"team"> }).team_id, humanId(ctx), ctx.db);

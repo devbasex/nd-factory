@@ -281,6 +281,61 @@ describe("席", () => {
   });
 });
 
+describe("seats.leave（自分で抜ける。#621）", () => {
+  it("メンバーは自分で抜けられ、確定すると自分の席の行だけが消える", async () => {
+    const table = fakeTable();
+    seedTeam(table);
+    seedSeat(table, usr(1), "owner");
+    seedSeat(table, usr(2), "member");
+    const out = await call("seats.leave", table, usr(2), { team_id: TEAM });
+    expect(out.result).toEqual({ ok: true, item: { team_id: TEAM } });
+    // メンバーが抜けても持ち主の数は変わらないので、残る持ち主の照らしは足さない
+    expect(out.writes).toHaveLength(2);
+    expect((await commit(table, out.writes)).ok).toBe(true);
+    expect(table.row("teams", { pk: `TEAM#${TEAM}`, sk: `SEAT#${usr(2)}` })).toBeUndefined();
+    expect(table.row("teams", { pk: `TEAM#${TEAM}`, sk: `SEAT#${usr(1)}` })).toBeDefined();
+  });
+
+  it("最後の持ち主は抜けられない（409 last_owner）。何も書かない", async () => {
+    const table = fakeTable();
+    seedTeam(table);
+    seedSeat(table, usr(1), "owner");
+    seedSeat(table, usr(2), "member");
+    expect(await call("seats.leave", table, usr(1), { team_id: TEAM })).toEqual({ result: { ok: false, status: 409, reason: "last_owner" }, writes: [] });
+  });
+
+  it("ほかの持ち主がいれば持ち主も抜けられ、残る持ち主の席を照らす", async () => {
+    const table = fakeTable();
+    seedTeam(table);
+    seedSeat(table, usr(1), "owner");
+    seedSeat(table, usr(2), "owner");
+    const out = await call("seats.leave", table, usr(2), { team_id: TEAM });
+    expect(out.result).toEqual({ ok: true, item: { team_id: TEAM } });
+    expect(out.writes.filter((w) => w.op === "check").map((w) => w.key.sk)).toEqual([`SEAT#${usr(1)}`]);
+    expect((await commit(table, out.writes)).ok).toBe(true);
+  });
+
+  it("2 人の持ち主が同時に抜けても、1 人は残る", async () => {
+    const table = fakeTable();
+    seedTeam(table);
+    seedSeat(table, usr(1), "owner");
+    seedSeat(table, usr(2), "owner");
+    const first = await call("seats.leave", table, usr(1), { team_id: TEAM });
+    const second = await call("seats.leave", table, usr(2), { team_id: TEAM });
+    expect((await commit(table, first.writes)).ok).toBe(true);
+    expect((await commit(table, second.writes)).ok).toBe(false);
+    // 組み直すと、残る持ち主は自分だけなので断る
+    expect((await call("seats.leave", table, usr(2), { team_id: TEAM })).result).toEqual({ ok: false, status: 409, reason: "last_owner" });
+  });
+
+  it("席の無い人は 404", async () => {
+    const table = fakeTable();
+    seedTeam(table);
+    seedSeat(table, usr(1), "owner");
+    expect((await call("seats.leave", table, usr(9), { team_id: TEAM })).result).toEqual({ ok: false, status: 404, reason: "not_found" });
+  });
+});
+
 describe("招待", () => {
   const accept = (table: FakeTable, userId: Id<"usr">) => call("invitations.accept", table, userId, { invitation_id: inv(1), team_id: TEAM, idempotency_key: "k" });
 
@@ -384,8 +439,8 @@ describe("招待", () => {
 });
 
 describe("createTeamHandlers", () => {
-  it("11 操作のハンドラーを返す", () => {
+  it("12 操作のハンドラーを返す", () => {
     expect(Object.keys(handlers).sort()).toEqual([...TEAM_OPERATION_NAMES].sort());
-    expect(TEAM_OPERATION_NAMES).toHaveLength(11);
+    expect(TEAM_OPERATION_NAMES).toHaveLength(12);
   });
 });

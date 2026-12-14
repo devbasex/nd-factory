@@ -502,7 +502,7 @@ describe("チームの操作の認可の配線", () => {
   });
 });
 
-describe("18 の操作の記録とログ（条件 49）", () => {
+describe("19 の操作の記録とログ（条件 49）", () => {
   // Z は GitHub の 3 つ目のログイン。X の利用者がつなぐ
   const Z: LoginSpec = { idp: "github", subject: "acme-github-2", sub: "acme-sub-z", username: "github_acme-sub-z", email: "lab@example.com", authTime: T0_SEC };
 
@@ -554,6 +554,8 @@ describe("18 の操作の記録とログ（条件 49）", () => {
     const seatOf = () => (seats as unknown as { items: { user_id: string; version: number }[] }).items.find((s) => s.user_id === y.item["user_id"]);
     await send(X, "seats.update", { team_id: teamId, user_id: y.item["user_id"], version: seatOf()?.version, role: "owner" });
     await send(X, "seats.delete", { team_id: teamId, user_id: y.item["user_id"], version: (seatOf()?.version ?? 0) + 1 });
+    // 残る持ち主が自分だけなので、自分で抜けるのは 409 last_owner（#621）
+    expect(await send(X, "seats.leave", { team_id: teamId })).toEqual(refused(409, "last_owner"));
     // 受け済みの招待の取り下げは 409 invitation_accepted（誤りの本文に値を出さないことを確かめる）
     expect(await send(X, "invitations.delete", { team_id: teamId, invitation_id: invited.item["invitation_id"] })).toEqual(refused(409, "invitation_accepted"));
     const logins = (await w.first(X, "users.get", {})) as { item: { logins: { idp: string; subject: string; bound_auth_time: string }[] } };
@@ -566,7 +568,7 @@ describe("18 の操作の記録とログ（条件 49）", () => {
         .map((op) => op.name)
         .sort(),
     );
-    expect(failures).toEqual([refused(409, "invitation_accepted")]);
+    expect(failures).toEqual([refused(409, "last_owner"), refused(409, "invitation_accepted")]);
     const secrets = [...[X, Y, Z].flatMap((l) => [tokenOf(l), l.sub, l.username, l.email, `code-${l.username}`])];
     const outputs = [...w.lines, JSON.stringify(w.table.rows("audit")), JSON.stringify(failures)];
     expect(secrets.filter((secret) => outputs.some((text) => text.includes(secret)))).toEqual([]);

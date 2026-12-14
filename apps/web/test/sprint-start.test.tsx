@@ -269,7 +269,7 @@ describe("スプリントを始める（R4）", () => {
     const { host, starts } = startScreen(handlerOf({ "usage.get": () => ({ ok: true, item: CAPPED }) }));
     await rowsReady(host);
     await until(() => expect(host.querySelector("[data-cap]")?.textContent).toContain("今月の上限額に達しています"));
-    expect(host.querySelector("[data-cap] a")?.getAttribute("href")).toBe(`/t/${CAPPED["team_id"] as string}/usage`);
+    expect(host.querySelector("[data-cap] a")?.getAttribute("href")).toBe(`/t/${CAPPED["team_id"] as string}?item=usage`);
     pick(host, 1);
     expect(startButton(host)?.disabled).toBe(true);
     click(startButton(host));
@@ -300,7 +300,7 @@ describe("スプリントを始める（R4）", () => {
     pick(host, 1);
     click(startButton(host));
     await until(() => expect(host.querySelector("[data-cap]")?.textContent).toContain("今月の上限額に達しています"));
-    expect(host.querySelector("[data-cap] a")?.getAttribute("href")).toBe(`/t/${USAGE["team_id"] as string}/usage`);
+    expect(host.querySelector("[data-cap] a")?.getAttribute("href")).toBe(`/t/${USAGE["team_id"] as string}?item=usage`);
   });
 
   it("結果の分からない開始は「確かめ直す」を主の操作にして「始める」を出さず、「別のスプリントとして始める」だけが新しいキーで送る", async () => {
@@ -386,6 +386,20 @@ describe("スプリントを始める（R4）", () => {
     click(startButton(none.host));
     await until(() => expect(none.host.querySelector('[data-field-error="machine_id"]')?.textContent).toBe("マシンを選んでください"));
     expect(none.starts()).toHaveLength(0);
+  });
+
+  it("使用するチームをオフにしたマシンは、理由を添えて選べない", async () => {
+    const [off, on] = [{ ...MACHINES[0]!, enabled_team_ids: [] }, { ...MACHINES[1]!, enabled_team_ids: [TEAM] }];
+    const { host, starts } = startScreen(handlerOf({ "machines.list": () => list([off, on]) }));
+    await rowsReady(host);
+    await until(() => expect(inputLabeled(host, "レーンを流すマシン")).not.toBeNull());
+    const select = inputLabeled(host, "レーンを流すマシン") as unknown as HTMLSelectElement;
+    expect([...select.options].map((o) => [o.value, o.disabled])).toEqual([[MACHINES[0]!["machine_id"], true], [MACHINES[1]!["machine_id"], false]]);
+    expect(select.options[0]!.textContent).toContain("使用するチーム");
+    pick(host, 1);
+    click(startButton(host));
+    await until(() => expect(starts()).toHaveLength(1));
+    expect(starts()[0]!.item).toMatchObject({ machine_id: MACHINES[1]!["machine_id"] });
   });
 
   it("リポジトリとマイルストーンで絞り、絞っても選んだ課題は残る", async () => {

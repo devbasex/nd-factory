@@ -3,7 +3,7 @@ import { ROUTES } from "../src/routes/route-table.ts";
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// 画面マップの 15 本のルートと戻り先
+// 画面マップの 11 本のルートと戻り先
 
 const DUMMY = "http://localhost:4174";
 const concrete = (path: string) => path.replace(/:\w+/g, "x_1");
@@ -15,15 +15,11 @@ const TITLES: Record<string, string> = {
   R4: "スプリントを始める",
   R5: "スプリントの詳細",
   R6: "承認の詳細",
-  R8: "プロジェクトの設定",
-  R9: "チーム",
-  R10: "プロジェクトを作る",
-  R11: "実行の場所",
-  R12: "使える量と費用",
-  R13: "操作の記録",
-  R14: "自分の設定",
+  R9: "設定",
+  R14: "設定",
   R16: "承認待ちの一覧",
   R17: "手元の会話",
+  R19: "設定",
 };
 
 for (const route of ROUTES) {
@@ -37,7 +33,7 @@ for (const route of ROUTES) {
 }
 
 // サインインの後に戻す先から R1 を除く（web-routes.md の「画面マップ」のサインインの戻り）。R1 から入ると最初の画面（R2）の / が開く
-test("本番の mode でも、サインインを挟んで 15 本の path がそれぞれの画面を出す", async ({ page }) => {
+test("本番の mode でも、サインインを挟んで 11 本の path がそれぞれの画面を出す", async ({ page }) => {
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await signIn(page, "/signin");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(TITLES["R2"]!);
@@ -51,7 +47,7 @@ test("本番の mode でも、サインインを挟んで 15 本の path がそ�
 
 test("画面マップに無い path は、履歴を置き換えて / へ移る", async ({ page }) => {
   await page.goto(`${DUMMY}/me`);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("自分の設定");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("設定");
   await page.goto(`${DUMMY}/nowhere`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("セッション");
   expect(new URL(page.url()).pathname).toBe("/");

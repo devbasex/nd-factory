@@ -48,7 +48,7 @@ export function TeamSwitch({ teams, selected, onSelect, owned, createTeam }: Tea
           <div className="nd-menu-foot">
             {createTeam}
             {owned.map((team) => (
-              <Link key={team.team_id} to={generatePath(routePath("R10"), { teamId: team.team_id })}>
+              <Link key={team.team_id} to={`${generatePath(routePath("R9"), { teamId: team.team_id })}?item=projects&new=1`}>
                 {t("frame.teams.createProject", { team: team.name })}
               </Link>
             ))}

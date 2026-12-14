@@ -17,13 +17,20 @@ import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
+import { AuditScreen } from "./audit.tsx";
+import { GithubConnect, INSTALLATION_STATES } from "./project-new-github.tsx";
+import { ProjectNewScreen } from "./project-new.tsx";
+import { ProjectSettingsScreen } from "./project-settings.tsx";
+import { type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
 import { ReasonField, usePendingEntry, withdrawEntry } from "./shared/decision.tsx";
 import type { FieldErrors } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, BlindDialog, errorsOf, ListState as SharedListState, rowsOf } from "./shared/settings-parts.tsx";
+import { type UsageSummary, UsageScreen } from "./usage.tsx";
 
-// R9 チーム。チームの名前・席の一覧・招待の一覧・プロジェクトの一覧・受け入れ待ちの割り当て（users-and-teams.md の「画面の決まり」）。
+// R9 設定の「チーム」。名前・メンバーと招待・GitHub との接続・プロジェクト（作る・設定・受け入れ待ちの割り当て）・利用量と上限・監査ログを
+// 項目に並べる（users-and-teams.md の「画面の決まり」、web-screens.md の「設定」）。
 // オフラインでは「読めない」画面で、つながっていない端末で開いても中身を出さない。割り当てを受け入れるは確定待ちの操作で、
 // 表示したまま接続が切れたときだけ確定待ちに置ける（web-data.md の「操作の 3 つの扱い」）。メンバーには操作を出さず読むだけ（決定 120）。
 // 招待のリンク（クエリパラメータ invitation）から開いたときは、チームの中身を読まず、招待を受ける操作だけを出す（#28 の詳細設計の「R9 の招待のリンク」）
@@ -33,6 +40,7 @@ type Seat = ListRow<"seats.list">;
 type Invitation = ListRow<"invitations.list">;
 type Project = ListRow<"projects.list">;
 type Transfer = ListRow<"project_transfers.list">;
+type Installation = ListRow<"github_installations.list">;
 type Detail = { team: Team | null; seats: Seat[] };
 type SeatRole = Seat["role"];
 
@@ -51,6 +59,8 @@ const TRANSFER_STATES: Record<Transfer["state"], { tone: StatusBadgeProps["tone"
 };
 
 const teamPath = (teamId: string) => generatePath(routePath("R9"), { teamId });
+// チームの区分の項目を開く URL
+const itemPath = (teamId: string, query: Readonly<Record<string, string>>) => `${teamPath(teamId)}?${new URLSearchParams(query)}`;
 
 // 主の読み出しと別に並べて読む一覧の状態。読めなかったときの文言はチームの画面のもの
 function ListState({ rows, emptyKey, children }: { rows: unknown[] | "loading" | "unread"; emptyKey: MessageKey; children: ReactNode }) {
@@ -330,24 +340,25 @@ function InvitationsSection({ team, invitations, owner, action, online }: Invita
   );
 }
 
-// このチームに割り当てたプロジェクト。持ち主にだけ、プロジェクトを作る（R10 へ）を出す
+// このチームに割り当てたプロジェクト。名前はプロジェクトの画面へ、「設定」は同じ項目の中でプロジェクトの設定を開く。
+// 持ち主にだけ、プロジェクトを作る（同じ項目の中で開く）を出す
 function ProjectsSection({ teamId, projects, owner }: { teamId: string; projects: Project[] | "loading" | "unread"; owner: boolean }) {
   const { t } = useI18n();
   return (
     <section aria-label={t("screens.team.sections.projects")} data-section="projects">
-      <h2>{t("screens.team.sections.projects")}</h2>
       <ListState rows={projects} emptyKey="screens.team.empty.projects">
         {Array.isArray(projects) &&
           projects.map((p) => (
-            <li key={p.project_id} data-project={p.project_id}>
-              <Link className="nd-queue-row" to={generatePath(routePath("R3"), { projectId: p.project_id })}>
-                {p.name}
+            <li key={p.project_id} className="nd-queue-row" data-project={p.project_id}>
+              <Link to={generatePath(routePath("R3"), { projectId: p.project_id })}>{p.name}</Link>
+              <Link className="nd-link-block" to={itemPath(teamId, { item: "projects", project: p.project_id })} data-open-project={p.project_id}>
+                {t(owner ? "settings.team.editProject" : "settings.team.viewProject")}
               </Link>
             </li>
           ))}
       </ListState>
       {owner ? (
-        <Link className="nd-link-block" to={generatePath(routePath("R10"), { teamId })}>
+        <Link className="nd-link-block" to={itemPath(teamId, { item: "projects", new: "1" })}>
           {t("screens.team.actions.createProject")}
         </Link>
       ) : null}
@@ -410,75 +421,38 @@ function TransferRow({ teamId, transfer, owner, io, action, reload }: TransferRo
   );
 }
 
-export type CreateTeamProps = {
-  frame: FrameState;
-  action: SettingsAction;
-  online: boolean;
-  // 名前の初期値。R9 は空、R2 は利用者の言語の初期値（翻訳のキー screens.team.defaults.name）を渡す
-  defaultName: string;
-  // 描いた時点でダイアログを開くか。R2 が、席を持つチームが 0 件のときに渡す（#4 の決定 10）
-  openAtFirst?: boolean;
-};
+type TeamBodyProps = { client: RouteClient<"R9">; io: ScreenIo; frame: FrameState; self: string | null; teamId: string };
 
-// チームを作るダイアログ。作った人は持ち主になる。作ったら枠の一覧を読み直し、作ったチームの R9 へ移る。
-// R9 と、席を持つチームが 0 件のときの R2 が使う
-export function CreateTeam({ frame, action, online, defaultName, openAtFirst = false }: CreateTeamProps) {
+// GitHub との接続。結んだ GitHub App の導入の一覧と、持ち主にだけ導入を結ぶ欄を出す
+function GithubSection({ client, io, frame, teamId, installations, owner, onLinked }: Pick<TeamBodyProps, "client" | "io" | "frame" | "teamId"> & { installations: Installation[] | "loading" | "unread"; owner: boolean; onLinked: () => void }) {
   const { t } = useI18n();
-  const navigate = useNavigate();
-  const [open, setOpen] = useState(openAtFirst);
-  const [name, setName] = useState(defaultName);
-  const [errors, setErrors] = useState<FieldErrors>({});
-  const create = () => {
-    const checked = errorsOf("teams.create", { name });
-    setErrors(checked.errors ?? {});
-    if (checked.errors !== null) return;
-    setOpen(false);
-    action.run("teams.create", checked.values, { ids: {} }, "screens.team.states.created", (item) => {
-      setName(defaultName);
-      frame.reloadPlaces?.();
-      if (typeof item["team_id"] === "string") void navigate(teamPath(item["team_id"]));
-    });
-  };
+  const { pathname } = useLocation();
   return (
-    <section aria-label={t("screens.team.sections.create")} data-section="create">
-      <p>
-        <Button needsConnection={!online} disabled={action.busy} onClick={() => setOpen(true)}>
-          {t("screens.team.actions.createTeam")}
-        </Button>
-      </p>
-      <ConfirmDialog
-        open={open}
-        title={t("screens.team.create.title")}
-        body={t("screens.team.create.body")}
-        confirmLabel={t("screens.team.actions.create")}
-        onConfirm={create}
-        onClose={() => setOpen(false)}
-      >
-        <TextField label={t("fields.teams_create.name.label")} value={name} onChange={setName} errorKey={errors["name"]} />
-      </ConfirmDialog>
+    <section data-section="github">
+      {owner ? null : <p className="nd-note">{t("settings.team.githubMember")}</p>}
+      <ListState rows={installations} emptyKey="screens.projectNew.empty.installations">
+        {Array.isArray(installations) &&
+          installations.map((i) => (
+            <li key={i.installation_id} className="nd-queue-row" data-installation={i.account}>
+              <span>{i.account}</span>
+              <StatusBadge tone={INSTALLATION_STATES[i.state].tone} labelKey={INSTALLATION_STATES[i.state].key} />
+              <span className="nd-note">{t("settings.team.repositoryCount", { count: i.repositories.length })}</span>
+            </li>
+          ))}
+      </ListState>
+      {owner ? <GithubConnect client={client} io={io} teamId={teamId} returnTo={`${pathname}?item=github`} ready={frame.deviceOpening !== true} onLinked={onLinked} /> : null}
     </section>
   );
 }
 
-// ヘッダーのチームの切り替えの末尾に出す「チームを作る」。結果の知らせも同じ面の中に出す
-export function CreateTeamEntry({ client, io, frame, online }: Pick<TeamBodyProps, "client" | "io" | "frame"> & { online: boolean }) {
-  const { pathname, search } = useLocation();
-  const action = useSettingsAction(client, io, { returnTo: `${pathname}${search}`, failed: "screens.team.states.failed", reload: () => {} });
-  return (
-    <>
-      <ActionNotes action={action} online={online} />
-      <CreateTeam frame={frame} action={action} online={online} defaultName="" />
-      <BlindDialog action={action} />
-    </>
-  );
-}
-
-type TeamBodyProps = { client: RouteClient<"R9">; io: ScreenIo; frame: FrameState; self: string | null; teamId: string };
 function TeamBody({ client, io, frame, self, teamId }: TeamBodyProps) {
   const { t } = useI18n();
   const location = useLocation();
-  const returnTo = `${location.pathname}${location.search}`;
-  // 主の読み出しはチームと席。招待・プロジェクト・受け入れ待ちは別の組にして並べて読む（1 つの組の読み出しは順に送るため）
+  const navigate = useNavigate();
+  const [search] = useSearchParams();
+  // 項目を開くと検索の値（?item=）が変わるので、読み直さないよう戻り先は path だけにする
+  const returnTo = location.pathname;
+  // 主の読み出しはチームと席。招待・プロジェクト・受け入れ待ち・GitHub App の導入は別の組にして並べて読む（1 つの組の読み出しは順に送るため）
   const spec = useMemo(
     (): ReadSpec<"R9", Detail> => ({
       reads: [
@@ -520,10 +494,20 @@ function TeamBody({ client, io, frame, self, teamId }: TeamBodyProps) {
     }),
     [teamId, returnTo],
   );
+  const githubSpec = useMemo(
+    (): ReadSpec<"R9", Installation[]> => ({
+      reads: [{ op: "github_installations.list", item: { team_id: teamId }, pages: "all" }],
+      offline: "unreadable",
+      returnTo,
+      select: (parts) => (parts["github_installations.list"] ?? []) as Installation[],
+    }),
+    [teamId, returnTo],
+  );
   const read = useScreenRead(spec, client, io);
   const invitationsRead = useScreenRead(invitationsSpec, client, io);
   const projectsRead = useScreenRead(projectsSpec, client, io);
   const transfersRead = useScreenRead(transfersSpec, client, io);
+  const githubRead = useScreenRead(githubSpec, client, io);
   const reloadMain = read.reload;
   const reloadInvitations = invitationsRead.reload;
   const reloadProjects = projectsRead.reload;
@@ -536,40 +520,143 @@ function TeamBody({ client, io, frame, self, teamId }: TeamBodyProps) {
     reloadTransfers();
   }, [reloadMain, reloadInvitations, reloadProjects, reloadTransfers]);
   const transfers = rowsOf(transfersRead);
+  const invitations = rowsOf(invitationsRead);
+  const projects = rowsOf(projectsRead);
+  const installations = rowsOf(githubRead);
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.team.states.failed", reload });
-  const owner = frame.role(null) === "owner";
+  const role = frame.role(null);
+  const owner = role === "owner";
   const online = io.online();
   const detail = read.kind === "rows" ? read.value : null;
   const team = detail?.team ?? null;
+  const [usage, setUsage] = useState<UsageSummary | null>(null);
+  const openProject = search.get("project");
+  const creating = search.get("new") === "1";
+  const routed = { client, io, role, frame, self };
 
+  // 読めていない間も、見出しと区分のタブは出す
+  const unread = (state: ReactNode) => <SettingsFrame tab="team" teamId={teamId} notice={state} items={[]} />;
   let body;
-  if (read.kind === "loading") body = <Loading />;
-  else if (read.kind === "error") body = <ErrorNotice code="unavailable" onRetry={reload} />;
-  else if (read.kind === "notFound" || read.kind === "empty" || read.kind === "held") body = <EmptyState kind="notFound" nextTo="/" />;
-  else if (detail === null || team === null) body = <EmptyState kind="offlineNotCached" nextTo="/" />;
+  if (read.kind === "loading") body = unread(<Loading />);
+  else if (read.kind === "error") body = unread(<ErrorNotice code="unavailable" onRetry={reload} />);
+  else if (read.kind === "notFound" || read.kind === "empty" || read.kind === "held") body = unread(<EmptyState kind="notFound" nextTo="/" />);
+  else if (detail === null || team === null) body = unread(<EmptyState kind="offlineNotCached" nextTo="/" />);
   else {
+    const pendingInvitations = Array.isArray(invitations) ? invitations.filter((i) => i.state === "pending").length : 0;
+    const active = Array.isArray(installations) ? installations.filter((i) => i.state === "active") : null;
+    const items: SettingsItem[] = [
+      {
+        id: "name",
+        title: "settings.team.name",
+        state: "done",
+        value: team.name,
+        body: <NameSection key={`${team.team_id}:${team.version}`} team={team} owner={owner} action={action} online={online} />,
+      },
+      {
+        id: "members",
+        title: "settings.team.members",
+        state: "done",
+        value: [t("settings.team.memberCount", { count: detail.seats.length }), ...(owner && pendingInvitations > 0 ? [t("settings.team.invitingCount", { count: pendingInvitations })] : [])].join(" ・ "),
+        body: (
+          <>
+            <SeatsSection team={team} seats={detail.seats} owner={owner} action={action} online={online} frame={frame} self={self} />
+            <InvitationsSection team={team} invitations={invitations} owner={owner} action={action} online={online} />
+          </>
+        ),
+      },
+      {
+        id: "github",
+        title: "settings.team.github",
+        state: active === null ? null : active.length === 0 ? "unset" : "done",
+        value: active === null ? null : active.length === 0 ? t("settings.team.githubNone") : active.map((i) => i.account).join(" ・ "),
+        body: <GithubSection client={client} io={io} frame={frame} teamId={teamId} installations={installations} owner={owner} onLinked={githubRead.reload} />,
+      },
+      {
+        id: "projects",
+        title: "settings.team.projects",
+        state: Array.isArray(projects) ? (projects.length === 0 ? "unset" : "done") : null,
+        value: Array.isArray(projects) ? (projects.length === 0 ? t("screens.team.empty.projects") : projects.map((p) => p.name).join(" ・ ")) : null,
+        body: (
+          <>
+            {openProject !== null ? (
+              <>
+                <Link className="nd-link-block" to={itemPath(teamId, { item: "projects" })}>
+                  {t("settings.team.backToProjects")}
+                </Link>
+                <ProjectSettingsScreen key={openProject} {...routed} params={{ teamId, projectId: openProject }} />
+              </>
+            ) : creating ? (
+              <>
+                <Link className="nd-link-block" to={itemPath(teamId, { item: "projects" })}>
+                  {t("settings.team.backToProjects")}
+                </Link>
+                <ProjectNewScreen {...routed} params={{ teamId }} />
+              </>
+            ) : (
+              <>
+                <ProjectsSection teamId={teamId} projects={projects} owner={owner} />
+                <section aria-label={t("screens.team.sections.transfers")} data-section="transfers">
+                  <h3>{t("screens.team.sections.transfers")}</h3>
+                  <ListState rows={transfers} emptyKey="screens.team.empty.transfers">
+                    {Array.isArray(transfers) &&
+                      transfers.map((r) => <TransferRow key={r.transfer_id} teamId={teamId} transfer={r} owner={owner} io={io} action={action} reload={reload} />)}
+                  </ListState>
+                </section>
+              </>
+            )}
+          </>
+        ),
+      },
+      {
+        id: "usage",
+        title: "settings.team.usage",
+        state: usage?.state ?? null,
+        value: usage?.value ?? null,
+        body: <UsageScreen {...routed} params={{ teamId }} onSummary={setUsage} />,
+      },
+      {
+        id: "audit",
+        title: "settings.team.audit",
+        state: null,
+        value: t(owner ? "settings.team.auditOwner" : "settings.team.auditMember"),
+        body: <AuditScreen {...routed} params={{ teamId }} />,
+      },
+    ];
     body = (
       <div data-state="rows">
-        <ActionNotes action={action} online={online} />
-        <NameSection key={`${team.team_id}:${team.version}`} team={team} owner={owner} action={action} online={online} />
-        <SeatsSection team={team} seats={detail.seats} owner={owner} action={action} online={online} frame={frame} self={self} />
-        <InvitationsSection team={team} invitations={rowsOf(invitationsRead)} owner={owner} action={action} online={online} />
-        <ProjectsSection teamId={teamId} projects={rowsOf(projectsRead)} owner={owner} />
-        <section aria-label={t("screens.team.sections.transfers")} data-section="transfers">
-          <h2>{t("screens.team.sections.transfers")}</h2>
-          <ListState rows={transfers} emptyKey="screens.team.empty.transfers">
-            {Array.isArray(transfers) &&
-              transfers.map((r) => <TransferRow key={r.transfer_id} teamId={teamId} transfer={r} owner={owner} io={io} action={action} reload={reload} />)}
-          </ListState>
-        </section>
-        <CreateTeam frame={frame} action={action} online={online} defaultName="" />
+        <SettingsFrame
+          tab="team"
+          teamId={teamId}
+          selector={
+            frame.teams === null || frame.teams.length < 2 ? null : (
+              <div className="nd-settings-selector" data-part="team-select">
+                <SelectField
+                  label={t("settings.team.choose")}
+                  value={teamId}
+                  options={frame.teams.map((x) => ({ value: x.team_id, label: `${x.name}（${t(x.my_role === "owner" ? "screens.team.roles.owner" : "screens.team.roles.member")}）` }))}
+                  onChange={(next) => void navigate(itemPath(next, search.get("item") === null ? {} : { item: search.get("item") ?? "" }))}
+                />
+              </div>
+            )
+          }
+          notice={
+            <>
+              {owner ? null : (
+                <p className="nd-note" role="note" data-part="owner-only">
+                  {t("settings.team.ownerOnly")}
+                </p>
+              )}
+              <ActionNotes action={action} online={online} />
+            </>
+          }
+          items={items}
+        />
       </div>
     );
   }
 
   return (
     <>
-      <TopBar title={t("routes.team.title")} description={team?.name ?? frame.teams?.find((x) => x.team_id === teamId)?.name} />
       {body}
       <BlindDialog action={action} />
     </>

@@ -9,7 +9,8 @@ import { TimeText } from "../../ui/time-text.tsx";
 
 export type RunRow = ListRow<"local_runs.list">;
 
-const STATES = {
+/** Issue の状態の文言 */
+export const RUN_STATE_KEYS = {
   running: "local.runs.running",
   stopped: "local.runs.stopped",
   done: "local.runs.done",
@@ -29,7 +30,7 @@ export function RunList({ runs }: { runs: readonly RunRow[] }) {
               <strong>
                 {run.repo} #{run.issue}
               </strong>
-              <StatusBadge tone={run.state} labelKey={STATES[run.state]} />
+              <StatusBadge tone={run.state} labelKey={RUN_STATE_KEYS[run.state]} />
               {run.step === null ? null : <span>{t(run.state === "stopped" ? "local.runs.stoppedStep" : "local.runs.step", { step: run.step })}</span>}
               <span>{run.pr === null ? t("local.runs.noPr") : t("local.runs.pr", { pr: String(run.pr) })}</span>
               <span>

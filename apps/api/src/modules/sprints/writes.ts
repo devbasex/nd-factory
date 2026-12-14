@@ -6,7 +6,7 @@ import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput, WriteConflict } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
 import { redact } from "@nd-factory/core/redact";
-import { readMachine } from "../machines/rows.ts";
+import { readMachine, teamEnabled, teamsUnchanged } from "../machines/rows.ts";
 import { loadAll, loadProject, personOf, projectPk } from "../projects/rows.ts";
 import { failed } from "../teams/rules.ts";
 import { seatOf } from "../teams/seats-of.ts";
@@ -44,6 +44,7 @@ async function runnable(ctx: HandlerContext, projectId: string, owner: Id<"usr">
   // ほかの人のマシンは持ち主のパーティションに無いので、無いマシンと同じ答えになる
   const machine: MachineRow | null = await readMachine(ctx.db, owner, machineId);
   if (machine === null || machine.state === "deleted") return no(403, "not_machine_owner");
+  if (!teamEnabled(machine, teamId)) return no(409, "team_not_enabled");
   const host = machine.state === "online" ? hostRefusal(machine.lanes, repositories) : "ndf_unusable";
   if (host !== null) return no(409, host);
   const usage = await usageRefusal(ctx.db, teamId, ctx.clock);
@@ -53,7 +54,7 @@ async function runnable(ctx: HandlerContext, projectId: string, owner: Id<"usr">
     teamId,
     projectCheck: cond.and(cond.eq("current_team_id", teamId), cond.notExists("transfer_in_progress"), cond.eq("progress_db_rotation_pending", false)),
     // 登録の解除と並んで始めない（解除の後に、失敗にする相手のいないレーンを残さない）
-    machineCheck: { table: "local", op: "check", key: { pk: `USER#${owner}`, sk: `MACHINE#${machineId}` }, condition: cond.eq("state", "online"), onConflict: "rebuild" },
+    machineCheck: { table: "local", op: "check", key: { pk: `USER#${owner}`, sk: `MACHINE#${machineId}` }, condition: cond.and(cond.eq("state", "online"), teamsUnchanged(machine)), onConflict: "rebuild" },
   };
 }
 
