@@ -4,7 +4,7 @@
   "v": 1,
   "at": "2026-11-24T12:13:10Z"
  },
- "title": "nd-factory 画面モック（画面マップの 16 本のルートと #399 の R17）",
+ "title": "［古い。新しいモックは ui-v12/index.html］nd-factory 画面モック（画面マップの 16 本のルートと #399 の R17）",
  "launch": {
   "view": "canvas",
   "page": "foundation"
@@ -25,7 +25,7 @@
    "y": 0,
    "w": 1440,
    "h": 900,
-   "title": "#278 一覧と会話（デスクトップ）",
+   "title": "［古い］#278 一覧と会話（デスクトップ）",
    "expand": "fill",
    "page": "organizer"
   },
@@ -34,7 +34,7 @@
    "y": 0,
    "w": 390,
    "h": 844,
-   "title": "#278 一覧（スマートフォン）",
+   "title": "［古い］#278 一覧（スマートフォン）",
    "page": "organizer"
   },
   "ConvPhoneChat.dc.html": {
@@ -42,7 +42,7 @@
    "y": 0,
    "w": 390,
    "h": 844,
-   "title": "#278 会話（スマートフォン）",
+   "title": "［古い］#278 会話（スマートフォン）",
    "page": "organizer"
   },
   "NavMap.dc.html": {
@@ -50,7 +50,7 @@
    "y": 1260,
    "w": 1440,
    "h": 900,
-   "title": "#279 ナビゲーションとレーンの状況",
+   "title": "［古い］#279 ナビゲーションとレーンの状況",
    "expand": "fill",
    "page": "organizer"
   },
@@ -59,7 +59,7 @@
    "y": 1260,
    "w": 1200,
    "h": 760,
-   "title": "#279 転送の表",
+   "title": "［古い］#279 転送の表",
    "page": "organizer"
   },
   "NavPhone.dc.html": {
@@ -67,7 +67,7 @@
    "y": 1260,
    "w": 390,
    "h": 844,
-   "title": "#279 メニュー（スマートフォン）",
+   "title": "［古い］#279 メニュー（スマートフォン）",
    "page": "organizer"
   },
   "R01Phone.dc.html": {
@@ -99,7 +99,7 @@
    "y": 1400,
    "w": 390,
    "h": 844,
-   "title": "R2 /（スマートフォン）",
+   "title": "［古い］R2 /（スマートフォン）",
    "page": "foundation"
   },
   "R02Tablet.dc.html": {
@@ -107,7 +107,7 @@
    "y": 1400,
    "w": 834,
    "h": 1112,
-   "title": "R2 /（タブレット）",
+   "title": "［古い］R2 /（タブレット）",
    "page": "foundation"
   },
   "R02Pc.dc.html": {
@@ -115,7 +115,7 @@
    "y": 1400,
    "w": 1440,
    "h": 900,
-   "title": "R2 /（PC）",
+   "title": "［古い］R2 /（PC）",
    "page": "foundation"
   },
   "R03Phone.dc.html": {
@@ -123,7 +123,7 @@
    "y": 2800,
    "w": 390,
    "h": 844,
-   "title": "R3 /p/:projectId（スマートフォン）",
+   "title": "［古い］R3 /p/:projectId（スマートフォン）",
    "page": "foundation"
   },
   "R03Tablet.dc.html": {
@@ -131,7 +131,7 @@
    "y": 2800,
    "w": 834,
    "h": 1112,
-   "title": "R3 /p/:projectId（タブレット）",
+   "title": "［古い］R3 /p/:projectId（タブレット）",
    "page": "foundation"
   },
   "R03Pc.dc.html": {
@@ -139,7 +139,7 @@
    "y": 2800,
    "w": 1440,
    "h": 900,
-   "title": "R3 /p/:projectId（PC）",
+   "title": "［古い］R3 /p/:projectId（PC）",
    "page": "foundation"
   },
   "R04Phone.dc.html": {
@@ -147,7 +147,7 @@
    "y": 4200,
    "w": 390,
    "h": 844,
-   "title": "R4 /p/:projectId/start（スマートフォン）",
+   "title": "［古い］R4 /p/:projectId/start（スマートフォン）",
    "page": "foundation"
   },
   "R04Tablet.dc.html": {
@@ -155,7 +155,7 @@
    "y": 4200,
    "w": 834,
    "h": 1112,
-   "title": "R4 /p/:projectId/start（タブレット）",
+   "title": "［古い］R4 /p/:projectId/start（タブレット）",
    "page": "foundation"
   },
   "R04Pc.dc.html": {
@@ -163,7 +163,7 @@
    "y": 4200,
    "w": 1440,
    "h": 900,
-   "title": "R4 /p/:projectId/start（PC）",
+   "title": "［古い］R4 /p/:projectId/start（PC）",
    "page": "foundation"
   },
   "R05Phone.dc.html": {
@@ -171,7 +171,7 @@
    "y": 5600,
    "w": 390,
    "h": 844,
-   "title": "R5 /p/:projectId/sprints/:sprintId（スマートフォン）",
+   "title": "［古い］R5 /p/:projectId/sprints/:sprintId（スマートフォン）",
    "page": "foundation"
   },
   "R05Tablet.dc.html": {
@@ -179,7 +179,7 @@
    "y": 5600,
    "w": 834,
    "h": 1112,
-   "title": "R5 /p/:projectId/sprints/:sprintId（タブレット）",
+   "title": "［古い］R5 /p/:projectId/sprints/:sprintId（タブレット）",
    "page": "foundation"
   },
   "R05Pc.dc.html": {
@@ -187,7 +187,7 @@
    "y": 5600,
    "w": 1440,
    "h": 900,
-   "title": "R5 /p/:projectId/sprints/:sprintId（PC）",
+   "title": "［古い］R5 /p/:projectId/sprints/:sprintId（PC）",
    "page": "foundation"
   },
   "R06Phone.dc.html": {
@@ -195,7 +195,7 @@
    "y": 7000,
    "w": 390,
    "h": 844,
-   "title": "R6 /p/:projectId/approvals/:approvalId（スマートフォン）",
+   "title": "［古い］R6 /p/:projectId/approvals/:approvalId（スマートフォン）",
    "page": "foundation"
   },
   "R06Tablet.dc.html": {
@@ -203,7 +203,7 @@
    "y": 7000,
    "w": 834,
    "h": 1112,
-   "title": "R6 /p/:projectId/approvals/:approvalId（タブレット）",
+   "title": "［古い］R6 /p/:projectId/approvals/:approvalId（タブレット）",
    "page": "foundation"
   },
   "R06Pc.dc.html": {
@@ -211,7 +211,7 @@
    "y": 7000,
    "w": 1440,
    "h": 900,
-   "title": "R6 /p/:projectId/approvals/:approvalId（PC）",
+   "title": "［古い］R6 /p/:projectId/approvals/:approvalId（PC）",
    "page": "foundation"
   },
   "R07Phone.dc.html": {
@@ -219,7 +219,7 @@
    "y": 8400,
    "w": 390,
    "h": 844,
-   "title": "R7 /p/:projectId/questions/:questionId（スマートフォン）",
+   "title": "［古い］R7 /p/:projectId/questions/:questionId（スマートフォン）",
    "page": "foundation"
   },
   "R07Tablet.dc.html": {
@@ -227,7 +227,7 @@
    "y": 8400,
    "w": 834,
    "h": 1112,
-   "title": "R7 /p/:projectId/questions/:questionId（タブレット）",
+   "title": "［古い］R7 /p/:projectId/questions/:questionId（タブレット）",
    "page": "foundation"
   },
   "R07Pc.dc.html": {
@@ -235,7 +235,7 @@
    "y": 8400,
    "w": 1440,
    "h": 900,
-   "title": "R7 /p/:projectId/questions/:questionId（PC）",
+   "title": "［古い］R7 /p/:projectId/questions/:questionId（PC）",
    "page": "foundation"
   },
   "R08Phone.dc.html": {
@@ -243,7 +243,7 @@
    "y": 9800,
    "w": 390,
    "h": 844,
-   "title": "R8 /p/:projectId/settings（スマートフォン）",
+   "title": "［古い］R8 /p/:projectId/settings（スマートフォン）",
    "page": "foundation"
   },
   "R08Tablet.dc.html": {
@@ -251,7 +251,7 @@
    "y": 9800,
    "w": 834,
    "h": 1112,
-   "title": "R8 /p/:projectId/settings（タブレット）",
+   "title": "［古い］R8 /p/:projectId/settings（タブレット）",
    "page": "foundation"
   },
   "R08Pc.dc.html": {
@@ -259,7 +259,7 @@
    "y": 9800,
    "w": 1440,
    "h": 900,
-   "title": "R8 /p/:projectId/settings（PC）",
+   "title": "［古い］R8 /p/:projectId/settings（PC）",
    "page": "foundation"
   },
   "R09Phone.dc.html": {
@@ -267,7 +267,7 @@
    "y": 11200,
    "w": 390,
    "h": 844,
-   "title": "R9 /t/:teamId（スマートフォン）",
+   "title": "［古い］R9 /t/:teamId（スマートフォン）",
    "page": "foundation"
   },
   "R09Tablet.dc.html": {
@@ -275,7 +275,7 @@
    "y": 11200,
    "w": 834,
    "h": 1112,
-   "title": "R9 /t/:teamId（タブレット）",
+   "title": "［古い］R9 /t/:teamId（タブレット）",
    "page": "foundation"
   },
   "R09Pc.dc.html": {
@@ -283,7 +283,7 @@
    "y": 11200,
    "w": 1440,
    "h": 900,
-   "title": "R9 /t/:teamId（PC）",
+   "title": "［古い］R9 /t/:teamId（PC）",
    "page": "foundation"
   },
   "R10Phone.dc.html": {
@@ -291,7 +291,7 @@
    "y": 12600,
    "w": 390,
    "h": 844,
-   "title": "R10 /t/:teamId/projects/new（スマートフォン）",
+   "title": "［古い］R10 /t/:teamId/projects/new（スマートフォン）",
    "page": "foundation"
   },
   "R10Tablet.dc.html": {
@@ -299,7 +299,7 @@
    "y": 12600,
    "w": 834,
    "h": 1112,
-   "title": "R10 /t/:teamId/projects/new（タブレット）",
+   "title": "［古い］R10 /t/:teamId/projects/new（タブレット）",
    "page": "foundation"
   },
   "R10Pc.dc.html": {
@@ -307,7 +307,7 @@
    "y": 12600,
    "w": 1440,
    "h": 900,
-   "title": "R10 /t/:teamId/projects/new（PC）",
+   "title": "［古い］R10 /t/:teamId/projects/new（PC）",
    "page": "foundation"
   },
   "R11Phone.dc.html": {
@@ -315,7 +315,7 @@
    "y": 14000,
    "w": 390,
    "h": 844,
-   "title": "R11 /t/:teamId/execution（スマートフォン）",
+   "title": "［古い］R11 /t/:teamId/execution（スマートフォン）",
    "page": "foundation"
   },
   "R11Tablet.dc.html": {
@@ -323,7 +323,7 @@
    "y": 14000,
    "w": 834,
    "h": 1112,
-   "title": "R11 /t/:teamId/execution（タブレット）",
+   "title": "［古い］R11 /t/:teamId/execution（タブレット）",
    "page": "foundation"
   },
   "R11Pc.dc.html": {
@@ -331,7 +331,7 @@
    "y": 14000,
    "w": 1440,
    "h": 900,
-   "title": "R11 /t/:teamId/execution（PC）",
+   "title": "［古い］R11 /t/:teamId/execution（PC）",
    "page": "foundation"
   },
   "R12Phone.dc.html": {
@@ -339,7 +339,7 @@
    "y": 15400,
    "w": 390,
    "h": 844,
-   "title": "R12 /t/:teamId/usage（スマートフォン）",
+   "title": "［古い］R12 /t/:teamId/usage（スマートフォン）",
    "page": "foundation"
   },
   "R12Tablet.dc.html": {
@@ -347,7 +347,7 @@
    "y": 15400,
    "w": 834,
    "h": 1112,
-   "title": "R12 /t/:teamId/usage（タブレット）",
+   "title": "［古い］R12 /t/:teamId/usage（タブレット）",
    "page": "foundation"
   },
   "R12Pc.dc.html": {
@@ -355,7 +355,7 @@
    "y": 15400,
    "w": 1440,
    "h": 900,
-   "title": "R12 /t/:teamId/usage（PC）",
+   "title": "［古い］R12 /t/:teamId/usage（PC）",
    "page": "foundation"
   },
   "R13Phone.dc.html": {
@@ -363,7 +363,7 @@
    "y": 16800,
    "w": 390,
    "h": 844,
-   "title": "R13 /t/:teamId/audit（スマートフォン）",
+   "title": "［古い］R13 /t/:teamId/audit（スマートフォン）",
    "page": "foundation"
   },
   "R13Tablet.dc.html": {
@@ -371,7 +371,7 @@
    "y": 16800,
    "w": 834,
    "h": 1112,
-   "title": "R13 /t/:teamId/audit（タブレット）",
+   "title": "［古い］R13 /t/:teamId/audit（タブレット）",
    "page": "foundation"
   },
   "R13Pc.dc.html": {
@@ -379,7 +379,7 @@
    "y": 16800,
    "w": 1440,
    "h": 900,
-   "title": "R13 /t/:teamId/audit（PC）",
+   "title": "［古い］R13 /t/:teamId/audit（PC）",
    "page": "foundation"
   },
   "R14Phone.dc.html": {
@@ -387,7 +387,7 @@
    "y": 18200,
    "w": 390,
    "h": 844,
-   "title": "R14 /me（スマートフォン）",
+   "title": "［古い］R14 /me（スマートフォン）",
    "page": "foundation"
   },
   "R14Tablet.dc.html": {
@@ -395,7 +395,7 @@
    "y": 18200,
    "w": 834,
    "h": 1112,
-   "title": "R14 /me（タブレット）",
+   "title": "［古い］R14 /me（タブレット）",
    "page": "foundation"
   },
   "R14Pc.dc.html": {
@@ -403,7 +403,7 @@
    "y": 18200,
    "w": 1440,
    "h": 900,
-   "title": "R14 /me（PC）",
+   "title": "［古い］R14 /me（PC）",
    "page": "foundation"
   },
   "R15Phone.dc.html": {
@@ -411,7 +411,7 @@
    "y": 19600,
    "w": 390,
    "h": 844,
-   "title": "R15 /p/:projectId/organizers/:organizerId（スマートフォン）",
+   "title": "［古い］R15 /p/:projectId/organizers/:organizerId（スマートフォン）",
    "page": "foundation"
   },
   "R15Tablet.dc.html": {
@@ -419,7 +419,7 @@
    "y": 19600,
    "w": 834,
    "h": 1112,
-   "title": "R15 /p/:projectId/organizers/:organizerId（タブレット）",
+   "title": "［古い］R15 /p/:projectId/organizers/:organizerId（タブレット）",
    "page": "foundation"
   },
   "R15Pc.dc.html": {
@@ -427,7 +427,7 @@
    "y": 19600,
    "w": 1440,
    "h": 900,
-   "title": "R15 /p/:projectId/organizers/:organizerId（PC）",
+   "title": "［古い］R15 /p/:projectId/organizers/:organizerId（PC）",
    "page": "foundation"
   },
   "R16Phone.dc.html": {
@@ -435,7 +435,7 @@
    "y": 21000,
    "w": 390,
    "h": 844,
-   "title": "R16 /approvals（スマートフォン）",
+   "title": "［古い］R16 /approvals（スマートフォン）",
    "page": "foundation"
   },
   "R16Tablet.dc.html": {
@@ -443,7 +443,7 @@
    "y": 21000,
    "w": 834,
    "h": 1112,
-   "title": "R16 /approvals（タブレット）",
+   "title": "［古い］R16 /approvals（タブレット）",
    "page": "foundation"
   },
   "R16Pc.dc.html": {
@@ -451,7 +451,7 @@
    "y": 21000,
    "w": 1440,
    "h": 900,
-   "title": "R16 /approvals（PC）",
+   "title": "［古い］R16 /approvals（PC）",
    "page": "foundation"
   },
   "StateLoadingPhone.dc.html": {
@@ -579,7 +579,7 @@
    "y": 18200,
    "w": 390,
    "h": 844,
-   "title": "R14 /me 手元のマシンを登録する（スマートフォン）",
+   "title": "［古い］R14 /me 手元のマシンを登録する（スマートフォン）",
    "page": "foundation"
   },
   "R14RegisterTablet.dc.html": {
@@ -587,7 +587,7 @@
    "y": 18200,
    "w": 834,
    "h": 1112,
-   "title": "R14 /me 手元のマシンを登録する（タブレット）",
+   "title": "［古い］R14 /me 手元のマシンを登録する（タブレット）",
    "page": "foundation"
   },
   "R14RegisterPc.dc.html": {
@@ -595,7 +595,7 @@
    "y": 18200,
    "w": 1440,
    "h": 900,
-   "title": "R14 /me 手元のマシンを登録する（PC）",
+   "title": "［古い］R14 /me 手元のマシンを登録する（PC）",
    "page": "foundation"
   },
   "R17Phone.dc.html": {
@@ -603,7 +603,7 @@
    "y": 22400,
    "w": 390,
    "h": 844,
-   "title": "R17 /m/:machineId/c/:containerId/sessions/:sessionId（スマートフォン）",
+   "title": "［古い］R17 /m/:machineId/c/:containerId/sessions/:sessionId（スマートフォン）",
    "page": "foundation"
   },
   "R17Tablet.dc.html": {
@@ -611,7 +611,7 @@
    "y": 22400,
    "w": 834,
    "h": 1112,
-   "title": "R17 /m/:machineId/c/:containerId/sessions/:sessionId（タブレット）",
+   "title": "［古い］R17 /m/:machineId/c/:containerId/sessions/:sessionId（タブレット）",
    "page": "foundation"
   },
   "R17Pc.dc.html": {
@@ -619,7 +619,7 @@
    "y": 22400,
    "w": 1440,
    "h": 900,
-   "title": "R17 /m/:machineId/c/:containerId/sessions/:sessionId（PC）",
+   "title": "［古い］R17 /m/:machineId/c/:containerId/sessions/:sessionId（PC）",
    "page": "foundation"
   },
   "R17OfflinePhone.dc.html": {
@@ -627,7 +627,7 @@
    "y": 22400,
    "w": 390,
    "h": 844,
-   "title": "R17 マシンとつながっていない（スマートフォン）",
+   "title": "［古い］R17 マシンとつながっていない（スマートフォン）",
    "page": "foundation"
   },
   "R17OfflineTablet.dc.html": {
@@ -635,7 +635,7 @@
    "y": 22400,
    "w": 834,
    "h": 1112,
-   "title": "R17 マシンとつながっていない（タブレット）",
+   "title": "［古い］R17 マシンとつながっていない（タブレット）",
    "page": "foundation"
   },
   "R17OfflinePc.dc.html": {
@@ -643,7 +643,7 @@
    "y": 22400,
    "w": 1440,
    "h": 900,
-   "title": "R17 マシンとつながっていない（PC）",
+   "title": "［古い］R17 マシンとつながっていない（PC）",
    "page": "foundation"
   }
  },

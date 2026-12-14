@@ -6,7 +6,10 @@
   // 使われない除外・当たらない入口などの設定の手掛かりを誤りにする
   "treatConfigHintsAsErrors": true,
   "workspaces": {
-    ".": {},
+    ".": {
+      // 画面のモックの確認のスクリプト。手で打つので import では辿れない（docs/nd-factory/mock/README.md）
+      "entry": ["docs/nd-factory/mock/ui-v12/audit.mjs", "docs/nd-factory/mock/ui-v12/flow.mjs", "docs/nd-factory/mock/ui-v12/setup-shot.mjs"]
+    },
     "packages/*": {},
     "apps/api": {
       // Lambda の起点。infra がパスの文字列で渡すので import では辿れない。

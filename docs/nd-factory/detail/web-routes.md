@@ -5,7 +5,7 @@ covers:
 ---
 # 画面のルートと操作
 
-画面の URL と、画面ごとに呼べる操作と、場面ごとの手数の上限を受け持つ。画面の一覧の表はこの文書が正本で、ルートごとに呼べる操作の型をここから生成する。
+画面の URL と、画面ごとに呼べる操作と、場面ごとの手数の上限を受け持つ。画面の一覧の表はこの文書が正本で、ルートごとに呼べる操作の型をここから生成する。画面は Claude セッションを中心に作り直す。改めた決まりは [画面の作り直し](#画面の作り直し) にあり、「画面マップ」から「画面一覧」までは今動いている画面である。
 
 ## モジュールの構成
 
@@ -109,4 +109,138 @@ R1 の画面は、つながらなくても開けるが、サインインはで�
 
 ## これから作るもの
 
-- Web アプリのアイコンに、承認待ちと同じ数を出す。通知の許可が無い端末では出さない
+### 画面の作り直し
+
+画面を、Claude セッションを中心に作り直す。手本は [新しいモック](../mock/README.md#新しいモックを見る) で、設計書と違うときは設計書に従う。なぜセッションを中心にするかは [設計書の決定 4](../design.md#人が見るのは-claude-セッションにする決定-4)、見た目と語は [画面の土台](web-foundation.md#画面の作り直し)、画面ごとの振る舞いは [業務の画面](web-screens.md#画面の作り直し) にある。
+
+上の「画面マップ」から「画面一覧」までは、今動いている画面である。受け持つ Issue が、作った画面の行を上の表へ移し、下の表から消す。
+
+#### 作り直した後のルート
+
+| 画面 | ルート | オフライン | 作る Issue |
+| --- | --- | --- | --- |
+| サインイン。変えない | R1 `/signin` | 読めない | — |
+| 最後に開いたセッションを開く（R17）。セットアップの途中なら R18、セッションが 1 つも無ければ、その案内を出す | R2 `/` | 読める | [#616](https://github.com/devbasex/nd-factory/issues/616) |
+| セッション。会話と補助パネル | R17 `/m/:machineId/c/:containerId/sessions/:sessionId` | 読める | [#618](https://github.com/devbasex/nd-factory/issues/618) |
+| 承認資料だけの画面 | R6 `/p/:projectId/approvals/:approvalId` | 読める | [#623](https://github.com/devbasex/nd-factory/issues/623) |
+| サインイン直後のセットアップ | R18 `/setup` | 読めない | [#630](https://github.com/devbasex/nd-factory/issues/630) |
+| 設定の「自分」 | R14 `/me` | 読める | [#621](https://github.com/devbasex/nd-factory/issues/621) |
+| 設定の「自分のマシン」 | R19 `/me/machines` | 読める。コンテナの操作と認証は押せない | [#621](https://github.com/devbasex/nd-factory/issues/621) |
+| マシンの登録 | R20 `/me/machines/new` | 読めない | [#619](https://github.com/devbasex/nd-factory/issues/619) |
+| NDF の認証 | R21 `/me/machines/:machineId/auth` | 読めない | [#626](https://github.com/devbasex/nd-factory/issues/626) |
+| 設定の「チーム」 | R9 `/t/:teamId` | 読めない | [#621](https://github.com/devbasex/nd-factory/issues/621) |
+
+- **補助パネルは、R17 の URL の後ろの値で開く**。`?panel=queue`（キュー）・`?panel=run&repo=<リポジトリ>&issue=<番号>`（実行の詳細）・`?panel=approval&id=<承認の依頼の ID>`・`?panel=question&id=<質問の ID>` の 4 つである。通知から資料を直に開け、ブラウザーの「戻る」で閉じられる。画面の中の状態で持つと、どちらもできない
+- **設定の項目も、`?item=<項目>` で開く**。「対応する」のボタンと検索・コマンドが、開いた項目を指せる。R19 で見るマシンは `?machine=<マシンの ID>` で指す
+- **R6 を残す**。会話を読めるのはマシンの持ち主だけ（I30）だが、承認資料はチームの人も読める。持ち主が開き、セッションが残っていれば、R17 の承認資料のパネルへ移す。ほかの人と、セッションの消えた古い承認では、資料だけを 1 画面に出す。届いた通知の URL も、そのまま開ける
+- **マシンの登録と NDF の認証は、ダイアログでなくルートにする**（決定 21 を改める）。どちらも、ターミナルや GitHub の画面へ移ってから戻る。スマートフォンでは戻ったときにページが読み直され、ダイアログなら途中の状態が消える。チームとプロジェクトの作成は、画面を離れないのでダイアログのままにする
+
+#### やめるルート
+
+やめた番号は使い回さない。古い URL は、履歴を置き換えて移す。ブックマークと、届いた通知から開けるようにするためである。
+
+| やめるルート | 移す先 | やめる Issue |
+| --- | --- | --- |
+| R3・R4・R5（スプリントの一覧・始める・詳細） | R2。ヘッダーのチームを、そのプロジェクトのチームに切り替える | [#632](https://github.com/devbasex/nd-factory/issues/632) |
+| R8（プロジェクトの設定） | R9 の「プロジェクト」。そのプロジェクトを開く | [#621](https://github.com/devbasex/nd-factory/issues/621) |
+| R10（プロジェクトを作る） | R9 の「プロジェクト」。作成のダイアログを開く | [#621](https://github.com/devbasex/nd-factory/issues/621)・[#627](https://github.com/devbasex/nd-factory/issues/627) |
+| R11（実行の場所） | R9。選べる場所が自分のマシンだけの間は、項目を出さない。操作は残し、ホステッド（[#372](https://github.com/devbasex/nd-factory/issues/372)）が画面を作る | [#621](https://github.com/devbasex/nd-factory/issues/621) |
+| R12（使える量と費用）・R13（操作の記録） | R9 の「利用量と上限」・「監査ログ」 | [#621](https://github.com/devbasex/nd-factory/issues/621) |
+| R15（オーガナイザーの会話） | R2。見本だけがあり、動く操作が無い。サービスが立てる AI を作るとき（[#10](https://github.com/devbasex/nd-factory/issues/10)）に、セッションの形で設計し直す | [#616](https://github.com/devbasex/nd-factory/issues/616) |
+| R16（承認待ちの一覧） | R2。ベルの一覧を開く（`?open=notices`） | [#631](https://github.com/devbasex/nd-factory/issues/631) |
+
+#### 枠と、チームの切り替え
+
+PC では、上にヘッダー、左にセッションの一覧、下端に状態の帯を置く。スマートフォンでは、一覧と会話を 1 つずつ出し、状態の帯は出さない。
+
+| 場所 | 置くもの |
+| --- | --- |
+| ヘッダー | ロゴ・チームの切り替え・検索・通知のベル |
+| 左の列 | 「新しいセッション」・セッションの一覧（状態別かマシン別）・左下のアカウント欄 |
+| アカウント欄 | 設定・マシン・所属チーム・サインアウト。要対応の設定の件数を添える |
+| 下端の帯 | つながり・マシンごとの起動中の数・Claude アカウントの使用率・本日のマージの数と費用 |
+
+- **ロゴをヘッダーに置く**。どのサービスの画面かが、どのルートでも分かる。押すと R2 を開く
+- **設定は、左下のアカウント欄から開く**。毎日は使わないので、一覧と会話に並べない。Claude のチャットと同じ位置なので、探さずに見つかる
+- **チームは、ヘッダーで切り替える**。1 人が複数のチームに入り、1 つのチームに複数の人が入るので、どのチームのものを見ているかを、どの画面でも同じ所に出す。「すべてのチーム」も選べる。切り替えると、一覧・検索・新しいセッションの候補が、そのチームのものになる
+- **選んだチームは、URL でなく端末に残す**。変わるのは見え方だけで、見てよい範囲は変わらない。URL に載せると、同じセッションの URL が人によって変わる
+- **絞っていても、ベルとほかのチームの要対応の件数は出し続ける**。絞ったまま忘れて、待っているものを見落とさないためである
+- **チームの分からない会話は、「すべてのチーム」のときだけ出す**。手元の端末で始めた会話は、どのプロジェクトのものか分からないことがある。特定のチームの一覧に混ぜると、誤って結び付ける
+- 席の無いチームとプロジェクトは、一覧・候補・件数のどこにも出さない（I2）
+
+#### モックの画面と操作
+
+操作の名前は [操作の表](contracts.md#操作の表) のものである。「新しく作る」は、まだ無い操作で、形と名前は書いてある Issue が決める。「オフライン」は、つながらないときに読めるかである。書く操作の扱いは [操作の 3 つの扱い](web-data.md#操作の-3-つの扱い) に従う。
+
+| モックの画面 | ルート | 今ある操作 | 新しく作る操作 | オフライン |
+| --- | --- | --- | --- | --- |
+| チームの切り替え | 枠 | `teams.list`・`projects.list` | — | 読める |
+| 検索・コマンド | 枠 | —（端末の写しから探す） | — | 使える |
+| 通知のベル | 枠 | `notices.list`・`notices.mark_read`・`approvals.list`・`local_sessions.list` | 質問の一覧（[#629](https://github.com/devbasex/nd-factory/issues/629)）・認証の状態（[#626](https://github.com/devbasex/nd-factory/issues/626)）・失敗した実行（[#625](https://github.com/devbasex/nd-factory/issues/625)） | 読める |
+| アカウント欄 | 枠 | `users.get`・`sessions.delete` | — | 読める |
+| セッションの一覧 | 枠 | `machines.list`・`local_sessions.list` | コンテナの一覧（[#617](https://github.com/devbasex/nd-factory/issues/617)） | 読める |
+| 下端の帯 | 枠 | `machines.list`・`local_runs.list` | Claude アカウントの使用率（[#626](https://github.com/devbasex/nd-factory/issues/626)） | 出さない |
+| 会話・過去の会話・ターミナル | R17 | `local_sessions.list`・`local_messages.list`・`local_inputs.list`・`local_inputs.create`・`local_inputs.withdraw` | — | 読める |
+| 再開・停止 | R17・R19 | — | コンテナの操作（[#617](https://github.com/devbasex/nd-factory/issues/617)） | 押せない |
+| 承認カード | R17 | `approvals.list`・`approvals.answer` | セッションの実行から承認の依頼を作ること（[#623](https://github.com/devbasex/nd-factory/issues/623)）。答えを NDF へ渡すこと（[#614](https://github.com/devbasex/nd-factory/issues/614)） | 読める |
+| 標準の質問のカード | R17 | `local_messages.list`・`local_inputs.create`・`local_inputs.withdraw` | 選択肢の説明と見本を形に足す（[#624](https://github.com/devbasex/nd-factory/issues/624)） | 読める |
+| `ndf ask` の質問のカード | R17 | — | 質問を読む・答える（[#629](https://github.com/devbasex/nd-factory/issues/629)） | 読める |
+| 承認資料（概要・差分・確認結果） | R17 のパネル・R6 | `approvals.get`・`approvals.answer`・`notices.mark_read` | NDF の新しい材料を形に足す（[#623](https://github.com/devbasex/nd-factory/issues/623)） | 開いたことのあるものは読める |
+| リリースの確認（概要・含まれる PR） | R17 のパネル | — | リリースの材料を読む・答える（[#623](https://github.com/devbasex/nd-factory/issues/623)）。質問の操作では受けない | 同上 |
+| 判断資料（概要・選択肢の比較・根拠） | R17 のパネル | — | 質問の材料を読む（[#629](https://github.com/devbasex/nd-factory/issues/629)） | 同上 |
+| キューの件数の帯・キューのパネル | R17 | `local_runs.list`（`ndf run` の分だけ） | セッションごとのキューを読む（[#625](https://github.com/devbasex/nd-factory/issues/625)） | 読める |
+| 実行の詳細 | R17 のパネル | `local_runs.list` | 工程ごとの時間と、失敗した工程の出力の末尾（[#625](https://github.com/devbasex/nd-factory/issues/625)） | 読める。出力は読めない |
+| 新しいセッション | ダイアログ | `projects.list`・`machines.list` | セッションを始める（[#617](https://github.com/devbasex/nd-factory/issues/617)）・選べない理由とブランチの候補（[#627](https://github.com/devbasex/nd-factory/issues/627)） | 押せない |
+| プロジェクトを作成 | ダイアログ | `github_installations.list`・`projects.create` | — | 押せない |
+| セッションの準備 | R17 | — | 準備の段階を読む（[#617](https://github.com/devbasex/nd-factory/issues/617)）。画面は [#627](https://github.com/devbasex/nd-factory/issues/627) | 読める |
+| 開始の画面（勧める作業） | R17 | `local_inputs.create` | リポジトリの状態を読む（[#627](https://github.com/devbasex/nd-factory/issues/627)） | 入力欄だけ出す。送れない |
+| セッションが無いときの案内 | R2 | `machines.list`・`teams.list` | — | 読める |
+| セットアップ（最初の 1 人） | R18 | `teams.create`・`github_installations.start`・`github_installations.verify`・`github_installations.link`・`github_installations.list`・`machines.list` | 認証の状態（[#626](https://github.com/devbasex/nd-factory/issues/626)）。案内は [#630](https://github.com/devbasex/nd-factory/issues/630) | 読めない |
+| セットアップ（招待された人） | R18 | `invitations.accept`・`teams.list`・`machines.list` | 同上 | 読めない |
+| マシンの登録（コマンド・接続の確認・動作環境・完了） | R20 | `machines.list`・`machine_downloads.list` | コードの発行・確認コードの照合と確定・動作環境の確認（[#619](https://github.com/devbasex/nd-factory/issues/619)）。`machines.create` は古い手順のために残す | 読めない |
+| NDF の認証 | R21・R19 | — | 認証を始める・コードを渡す・状態を読む・外す（[#626](https://github.com/devbasex/nd-factory/issues/626)） | 読めない |
+| 自分: 一般 | R14 | `users.get`・`users.update` | — | 読める |
+| 自分: サインイン方法 | R14 | `login_links.create`・`logins.create`・`logins.delete` | — | 読める |
+| 自分: 通知 | R14 | `notification_targets.list`・`notification_targets.create`・`notification_targets.update`・`notification_targets.test`・`notification_targets.delete` | — | 読める |
+| 自分: 所属チーム | R14 | `teams.list`・`teams.create` | 自分の席を外す（脱退）。今の `seats.delete` は持ち主だけが打てる（[#621](https://github.com/devbasex/nd-factory/issues/621)） | 読める |
+| 自分のマシン: 動作環境 | R19 | `machines.list` | 足りないものと直し方（[#619](https://github.com/devbasex/nd-factory/issues/619)） | 読める |
+| 自分のマシン: 使用するチーム | R19 | `teams.list` | チームのオンとオフ（[#620](https://github.com/devbasex/nd-factory/issues/620)） | 読める |
+| 自分のマシン: コンテナ | R19 | `local_sessions.list` | コンテナの一覧と停止・再開・削除（[#617](https://github.com/devbasex/nd-factory/issues/617)） | 読める |
+| 自分のマシン: 同時実行の上限 | R19 | — | 上限を読む・変える（[#628](https://github.com/devbasex/nd-factory/issues/628)） | 読める |
+| 自分のマシン: 登録の解除 | R19 | `machines.delete` | — | 押せない |
+| チーム: メンバー | R9 | `teams.get`・`teams.update`・`seats.list`・`seats.update`・`seats.delete`・`invitations.list`・`invitations.create`・`invitations.delete` | — | 読めない |
+| チーム: GitHub 連携 | R9 | `github_installations.list`・`github_installations.start`・`github_installations.verify`・`github_installations.link` | — | 読めない |
+| チーム: プロジェクト | R9 | `projects.list`・`projects.get`・`projects.create`・`projects.update`・`projects.close`・`repositories.list`・`repositories.add`・`repositories.remove`・`project_transfers.list`・`project_transfers.create`・`project_transfers.accept`・`project_transfers.delete` | — | 読めない |
+| チーム: 利用量と上限 | R9 | `usage.get`・`usage_records.list`・`spend_caps.update`。形だけがあり、動かす側は [#29](https://github.com/devbasex/nd-factory/issues/29) が作る | — | 読めない |
+| チーム: 監査ログ | R9 | `audit_records.list` | — | 読めない |
+
+設定の枠と並びは [#621](https://github.com/devbasex/nd-factory/issues/621)、ヘッダーと一覧の枠は [#616](https://github.com/devbasex/nd-factory/issues/616) が作る。委任はモックに無い。`delegations.*` は形だけなので、動かす側を作る [#11](https://github.com/devbasex/nd-factory/issues/11) が「自分」に項目を足す。
+
+#### 見直した決まり
+
+| 今の決まり | 改めた後 | 改める理由 |
+| --- | --- | --- |
+| ルートは 16 本だけにする | 10 本にする。足すときは、直に開く必要があるかを先に見る | 16 本は、スプリントと管理の画面ごとに分けた数だった。承認と質問を会話の中で受け、設定を 3 つにまとめると要らなくなる。画面を渡り歩かせないという狙いは変えない |
+| 行き先は 4 つで、どの幅でも同じ帯に置く（決定 24） | 帯をやめ、セッションの一覧・ヘッダー・アカウント欄にする | 4 つのうちスプリントは無くなり、承認待ちはベルに、設定はアカウント欄に移る。残る 1 つのために帯を置くと、会話の幅と高さが減る |
+| 通知の一覧の画面は持たない | 画面（ルート）は持たないまま、ヘッダーのベルに一覧を出す | 承認と質問がセッションごとの会話に分かれるので、またいで見渡す所が要る。承認待ちの一覧（R16）がその役だった。2 か所に並べないよう、R16 をやめてベルにまとめる |
+| 一覧はプロジェクトを選ばず、またいで並べる。絞り込みは保存しない（決定 22） | 初めは「すべてのチーム」で、選んだチームは端末に残す。ベルは絞らない | 会社と個人のチームを掛け持つ人は、仕事の間は片方だけを見たい。見落としを防ぐ役は、絞らないベルが受け持つ |
+
+ベルに並べるのは、自分の対応を待つ承認・質問・失敗・再ログインの 4 つだけである。件数は、一覧の要対応と同じ値から出し、食い違わせない。終わったことの知らせは [通知先](decisions.md#通知先) へ送り、ベルには並べない。対応の要らないものが混ざると、件数を見て動けなくなる。ほかの人のマシンの承認は、自分では答えられないので数えない。
+
+#### 作り直した後の手数の目標
+
+e2e が数える上の表は、画面を替える Issue が、次の行に合わせて直す。
+
+| 場面 | 始まり → 終わり | 手数 | 直す Issue |
+| --- | --- | --- | --- |
+| S1 始める | 「新しいセッション」→ 準備が始まる（プロジェクトとマシンは選んである） | 2 | [#627](https://github.com/devbasex/nd-factory/issues/627) |
+| S1 最初の作業を頼む | 開始の画面 → 勧める作業を送る | 2 | [#627](https://github.com/devbasex/nd-factory/issues/627) |
+| S3 承認 | 会話の承認カード → 資料を読む → 確定 | 2 | [#623](https://github.com/devbasex/nd-factory/issues/623) |
+| S3 却下 | 同じ。理由の欄を開く 1 手を足す | 3 | [#623](https://github.com/devbasex/nd-factory/issues/623) |
+| S4 質問に答える | 会話の質問のカード → 選ぶ → 送る | 2 | [#624](https://github.com/devbasex/nd-factory/issues/624) |
+| S5 ベルから承認 | ベル → 承認資料 → 確定 | 3 | [#631](https://github.com/devbasex/nd-factory/issues/631) |
+| S5 端末の通知・Slack から承認 | 通知 → 確定 | 2 | [#631](https://github.com/devbasex/nd-factory/issues/631) |
+
+### ほかに足すもの
+
+- Web アプリのアイコンに、ベルと同じ数を出す。通知の許可が無い端末では出さない

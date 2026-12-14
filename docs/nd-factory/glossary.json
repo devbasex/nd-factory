@@ -14,7 +14,7 @@
     {
       "id": "execution",
       "name": "実行",
-      "meaning": "スプリント・レーン・実行の場所・推論の手段・進捗の事象"
+      "meaning": "キュー・Issue の実行・スプリント・レーン・実行の場所・推論の手段・進捗の事象"
     },
     {
       "id": "judgment",
@@ -49,7 +49,7 @@
     {
       "id": "local",
       "name": "手元の会話",
-      "meaning": "手元のオーガナイザー・手元の会話・会話の項目・手元の入力・共有ディレクトリ・nd ランタイムの会話の機能"
+      "meaning": "Claude セッション・手元のオーガナイザー・手元の会話・会話の項目・手元の入力・共有ディレクトリ・nd ランタイムの会話の機能"
     }
   ],
   "terms": [
@@ -62,7 +62,7 @@
     {
       "term": "席",
       "context": "identity",
-      "meaning": "利用者がチームに属すること。役割（持ち主・メンバー）を持つ",
+      "meaning": "利用者がチームに属すること。役割（持ち主・メンバー。新しい画面では「オーナー」「メンバー」と出す）を持つ",
       "source": "docs/nd-factory/design.md"
     },
     {
@@ -92,13 +92,13 @@
     {
       "term": "スプリント",
       "context": "execution",
-      "meaning": "1 つのプロジェクトで、選んだ課題を NDF の工程で通す 1 回の実行。1 つ以上のレーンからなる",
+      "meaning": "1 つのプロジェクトで、選んだ課題を NDF の工程で通す 1 回の実行。1 つ以上のレーンからなる。#632 で廃止する古い語で、新しい画面と文書には書かない",
       "source": "docs/nd-factory/design.md"
     },
     {
       "term": "レーン",
       "context": "execution",
-      "meaning": "スプリントの中で、1 つのリポジトリの課題をまとめて 1 回の ndf run で流す単位。手元のマシンでは持ち主の権限で直に動き、止まっても同じレーンのまま続きから流せる",
+      "meaning": "スプリントの中で、1 つのリポジトリの課題をまとめて 1 回の ndf run で流す単位。手元のマシンでは持ち主の権限で直に動き、止まっても同じレーンのまま続きから流せる。#632 で廃止する古い語で、新しい画面と文書には書かない",
       "source": "docs/nd-factory/design.md"
     },
     {
@@ -291,7 +291,7 @@
     {
       "term": "つながってから押す",
       "context": "platform",
-      "meaning": "外部のサービスとのその場でのやり取りが要る操作や、その場でしか結果を受け取れない操作を、オフラインでは押せなくする扱い。取り消せない操作でも、サーバーが後から照合できるもの（承認・差し戻しなど）は確定待ちに入れ、この扱いにしない",
+      "meaning": "外部のサービスとのその場でのやり取りが要る操作や、その場でしか結果を受け取れない操作を、オフラインでは押せなくする扱い。取り消せない操作でも、サーバーが後から照合できるもの（承認・却下など）は確定待ちに入れ、この扱いにしない",
       "source": "docs/nd-factory/detail/web-data.md"
     },
     {
@@ -345,7 +345,7 @@
     {
       "term": "GitHub App の導入",
       "context": "project",
-      "meaning": "GitHub の組織か個人のアカウントに nd-factory の GitHub App を入れたもの。チームの持ち主が結ぶと、その人が読めると確かめて許したリポジトリを、チームのプロジェクトへ登録できる。同じ導入を複数のチームが結べる",
+      "meaning": "GitHub の組織か個人のアカウントに nd-factory の GitHub App を入れたもの。チームの持ち主が結ぶと、その人が読めることを確認して許可したリポジトリを、チームのプロジェクトへ登録できる。同じ導入を複数のチームが結べる",
       "source": "docs/nd-factory/detail/users-and-teams.md"
     },
     {
@@ -447,7 +447,7 @@
     {
       "term": "手元のオーガナイザー",
       "context": "local",
-      "meaning": "人が手元のマシンで自分の OS ユーザーとして起動した、NDF の並列開発のオーガナイザー（Claude Code）。サービスが立てる AI のオーガナイザーとは別である",
+      "meaning": "人が手元のマシンで自分の OS ユーザーとして起動した、NDF の並列開発のオーガナイザー（Claude Code）。サービスが立てる AI のオーガナイザーとは別である。新しい画面と文書では「Claude セッション」と書く",
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
@@ -465,7 +465,7 @@
     {
       "term": "会話の状態",
       "context": "local",
-      "meaning": "手元の会話が今どうなっているか。返事待ち（答えられる問いが開いている）・作業中・待機中（次の指示を待っている）・終わったの 4 つで、nd ランタイムが hook の知らせと Claude Code のプロセスの有無から決める。モデルや使用率を表すセッションの状態とは別のもの",
+      "meaning": "手元の会話が今どうなっているか。`asking`（答えられる問いが開いている）・作業中・待機中（次の指示を待っている）・終わったの 4 つで、nd ランタイムが hook からの通知と Claude Code のプロセスの有無から決める。モデルや使用率を表すセッションの状態とは別のもの。新しい画面の一覧には、この値から決めた要対応・実行中・アイドル・停止中を出す",
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
@@ -503,6 +503,142 @@
       "context": "local",
       "meaning": "nd ランタイムがチャンクに付ける外側の情報。ラッパーの ID・役割・会話ログの ID と世代・開始オフセット・長さ・読んだ時刻・SHA-256・直前の 4 KB の SHA-256（`prev_tail_sha256`）。サーバーが見るのはメタデータと認可だけである",
       "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
+      "term": "Claude セッション",
+      "context": "local",
+      "meaning": "人が画面で見て、指示し、承認と質問に答える単位。1 つのコンテナの中の Claude Code の会話と、そのコンテナのキューをまとめて指す。nd ランタイムが作っていないコンテナと手元の端末の会話は、会話 1 本を 1 つと数える。紛れない所では「セッション」と略す。サインインのセッション（`sessions.create`）とは別のもの",
+      "deprecated": [
+        "手元のオーガナイザー"
+      ],
+      "source": "docs/nd-factory/design.md"
+    },
+    {
+      "term": "新しいセッション",
+      "context": "local",
+      "meaning": "プロジェクトとマシンを選び、専用のコンテナを用意して Claude セッションを始める操作。画面では「コンテナを起動」と書かない",
+      "source": "docs/nd-factory/design.md"
+    },
+    {
+      "term": "再開",
+      "context": "local",
+      "meaning": "停止中の Claude セッションのコンテナをもう一度動かし、会話と中断中のキューを続ける操作",
+      "source": "docs/nd-factory/design.md"
+    },
+    {
+      "term": "要対応",
+      "context": "local",
+      "meaning": "人の対応を待っている状態。Claude セッションでは、自分が答えられる承認・質問・失敗した実行があること。設定では、直さないと開発を始められない項目があること",
+      "deprecated": [
+        "返事待ち"
+      ],
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
+      "term": "アイドル",
+      "context": "local",
+      "meaning": "Claude セッションが、次の指示を待っている状態。キューの中の Issue が順番を待つ「待機中」とは分ける",
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
+      "term": "停止中",
+      "context": "local",
+      "meaning": "Claude セッションのコンテナが止まっている状態。会話は読め、再開すると続けられる",
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
+      "term": "キュー",
+      "context": "execution",
+      "meaning": "1 つのコンテナの `ndf queue` が、順に流す Issue の並び。待機中・実行中・承認待ち・失敗・中断・完了の Issue を持つ。オフラインの操作を保持する「送る列」とは別のもの",
+      "deprecated": [
+        "スプリント"
+      ],
+      "source": "docs/nd-factory/detail/sprints.md"
+    },
+    {
+      "term": "Issue の実行",
+      "context": "execution",
+      "meaning": "キューか人が起動した `ndf run` が、1 件の Issue を工程の順に進めること。紛れない所では「実行」と略す",
+      "deprecated": [
+        "レーン"
+      ],
+      "source": "docs/nd-factory/detail/sprints.md"
+    },
+    {
+      "term": "待機中",
+      "context": "execution",
+      "meaning": "キューの中の Issue が、空きかほかの Issue の完了を待っている状態",
+      "source": "docs/nd-factory/detail/web-foundation.md"
+    },
+    {
+      "term": "再実行",
+      "context": "execution",
+      "meaning": "失敗した Issue の実行を、止まった工程から続ける操作",
+      "source": "docs/nd-factory/detail/web-foundation.md"
+    },
+    {
+      "term": "同時実行の上限",
+      "context": "execution",
+      "meaning": "同時に実行中にしてよい Issue の数。コンテナごとと、マシン全体の 2 段で持つ。承認待ちと失敗は数えない",
+      "source": "docs/nd-factory/detail/sprints.md"
+    },
+    {
+      "term": "使用するチーム",
+      "context": "execution",
+      "meaning": "手元のマシンの持ち主が、そのマシンで開発してよいと決めたチーム。オンのチームのプロジェクトだけでセッションを始められる",
+      "source": "docs/nd-factory/detail/web-routes.md"
+    },
+    {
+      "term": "動作環境",
+      "context": "execution",
+      "meaning": "手元のマシンでセッションを動かすために要るもの（Docker・Node.js・nd ランタイム・コンテナイメージ）と、その状態",
+      "source": "docs/nd-factory/detail/web-routes.md"
+    },
+    {
+      "term": "NDF の認証",
+      "context": "execution",
+      "meaning": "マシンの中で NDF が使う GitHub・Claude アカウント・Codex などのログイン。nd-factory へのサインインと、チームの GitHub App の導入とは別のもの",
+      "source": "docs/nd-factory/detail/web-routes.md"
+    },
+    {
+      "term": "却下",
+      "context": "judgment",
+      "meaning": "承認の依頼に、理由を添えて承認しないと答えること。API の値は `request_changes` のまま変えない",
+      "deprecated": [
+        "差し戻し",
+        "差し戻す"
+      ],
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
+      "term": "承認カード",
+      "context": "judgment",
+      "meaning": "会話の中に出す承認の依頼。何を承認するか・変更の量・CI・未確認のことの件数と、承認資料を開くボタンを持つ",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
+      "term": "判断資料",
+      "context": "judgment",
+      "meaning": "`ndf ask` の質問が添える材料。概要・選択肢の比較・根拠からなる。承認の依頼が添える「承認資料」とは分ける",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
+      "term": "補助パネル",
+      "context": "platform",
+      "meaning": "Claude セッションの会話の横に開く欄。キュー・実行の詳細・承認資料・判断資料のどれか 1 つを出す",
+      "source": "docs/nd-factory/detail/web-screens.md"
+    },
+    {
+      "term": "検索・コマンド",
+      "context": "platform",
+      "meaning": "ヘッダーか Ctrl K で開き、セッション・Issue・設定・操作を 1 つの入力で探して移る欄",
+      "source": "docs/nd-factory/detail/web-foundation.md"
+    },
+    {
+      "term": "セットアップ",
+      "context": "platform",
+      "meaning": "サインイン直後から最初のセッションまでの 5 つのステップの案内。済んだかは今の状態から決める",
+      "source": "docs/nd-factory/detail/web-screens.md"
     }
   ]
 }
