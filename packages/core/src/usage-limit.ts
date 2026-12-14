@@ -1,7 +1,6 @@
 import { type PlanRow, PLANS } from "@nd-factory/contracts/data";
 import { readRow, rowReplaceOf, type Stored } from "@nd-factory/contracts/row-codec";
 import { usageMonthCodec, type UsageMonthRow } from "@nd-factory/contracts/rows/teams";
-import type { Clock } from "./clock.ts";
 import { putIfAbsent, replaceIfVersion, rowToCreate, type TransactItem } from "./conditional-write.ts";
 import type { Row, StoredRow } from "./db.ts";
 import type { Id } from "./ids.ts";
@@ -92,14 +91,14 @@ export type UsageAddResult = { readonly ok: true; readonly item: TransactItem; r
 
 // チームの月の使った量の行（db-teams の TEAM#<チーム> / USAGE#<UTC の年月>）へ費用を足した行全体を組む（docs/nd-factory/detail/core.md の行の書き手の決定 5）。
 // current はハンドラーがその月の行を強い整合で読み、行の版の読み手で今の形にした値（無ければ null）。
+// month は読みに使った UTC の年月。組む時に時計から取り直すと、読みと組みの間に月が替わったとき、読んでいない新しい月の行へ足してしまう。
+// 組み直しでも同じ理由で、呼び手は最初の読みの年月を使い続ける（呼び直されるたびに時計から取り直さない）。
 // 行が無ければ足した行の putIfAbsent、あれば読んだ行に保存してあった version と incarnation を条件にした replaceIfVersion で、どちらも onConflict: "rebuild"
 // （並んだ加算に外れたら dispatch がハンドラーを呼び直し、読み直して足し直す）。通貨が違えば書き込みを組まずに state_mismatch（換算しない）。
 // row は足した後の行で、使える量の判定に使う（確定した値と同じ）
-export function usageAddItem(current: { readonly raw: StoredRow; readonly row: UsageMonthRow } | null, team: Id<"team">, cost: Money, clock: Clock): UsageAddResult {
+export function usageAddItem(current: { readonly raw: StoredRow; readonly row: UsageMonthRow } | null, team: Id<"team">, cost: Money, month: UsageMonthRow["month"]): UsageAddResult {
   if (!Number.isInteger(cost.amount_minor) || cost.amount_minor < 0) throw new RangeError("費用は 0 以上の整数の最小単位");
   if (current === null) {
-    // 読んだ行が無いときだけ時計から年月を決める。読みと組みの間に月が替わって前の月の行が作られていても、putIfAbsent が外れ、組み直しで読み直す
-    const month = clock.iso().slice(0, 7);
     const item = putIfAbsent({
       table: "teams",
       item: rowToCreate(usageMonthCodec, { team_id: team, month, used_amount_minor: cost.amount_minor, used_currency: cost.currency, version: 1 }),
@@ -108,8 +107,8 @@ export function usageAddItem(current: { readonly raw: StoredRow; readonly row: U
     return { ok: true, item, row: usageRowOf(item.item) };
   }
   const read = current.row;
-  // 年月は読んだ行のものを使う（読んだ後に月が替わっても、読んだ行の鍵の行へ足す。時計から取り直すと読んだ行と別の月の行を組む）
   if (read.team_id !== team) throw new RangeError("読んだ行がこのチームの行でない");
+  if (read.month !== month) throw new RangeError("読んだ行がこの年月の行でない");
   if (read.used_currency !== cost.currency) return { ok: false, onConflict: "state_mismatch" };
   const next: UsageMonthRow = { ...read, used_amount_minor: read.used_amount_minor + cost.amount_minor };
   const item = replaceIfVersion({
