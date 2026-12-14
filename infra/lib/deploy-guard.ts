@@ -35,11 +35,11 @@ const STACK_SIMULATION_CASES: ReadonlyArray<{ actions: string[]; withRole: boole
 ];
 
 // AWS CLI の失敗はエラーの種類だけを出す。応答の全文は記録へ出さない
-function errorCode(stderr: string): string {
+export function errorCode(stderr: string): string {
   return /\(([A-Za-z0-9.]+)\)/.exec(stderr)?.[1] ?? "不明なエラー";
 }
 
-async function awsJson<T>(aws: AwsCli, args: string[], env?: Record<string, string>): Promise<T> {
+export async function awsJson<T>(aws: AwsCli, args: string[], env?: Record<string, string>): Promise<T> {
   const result = await aws([...args, "--output", "json"], env);
   const command = args.slice(0, 2).join(" ");
   if (result.status !== 0) throw new Error(`aws ${command} に失敗した（${errorCode(result.stderr)}）`);
@@ -264,7 +264,7 @@ export async function checkSimulations(config: GuardConfig, aws: AwsCli): Promis
 }
 
 // 引き受けた資格情報は、子プロセスの環境変数にだけ渡す
-async function assume(config: GuardConfig, roleArn: string, what: string, aws: AwsCli): Promise<Record<string, string>> {
+export async function assume(config: GuardConfig, roleArn: string, what: string, aws: AwsCli): Promise<Record<string, string>> {
   const response = await awsJson<{ Credentials?: { AccessKeyId?: string; SecretAccessKey?: string; SessionToken?: string } }>(aws, [
     "sts",
     "assume-role",
@@ -461,13 +461,13 @@ async function deployedTemplate(config: GuardConfig, aws: AwsCli): Promise<unkno
   }
 }
 
-function required(env: Record<string, string | undefined>, name: string): string {
+export function required(env: Record<string, string | undefined>, name: string): string {
   const value = env[name];
   if (!value) throw new Error(`環境変数 ${name} が無い`);
   return value;
 }
 
-function guardConfigFrom(text: string): GuardConfig {
+export function guardConfigFrom(text: string): GuardConfig {
   try {
     return JSON.parse(text) as GuardConfig;
   } catch {
@@ -519,7 +519,7 @@ export async function runDeployGuard(dir: string, env: Record<string, string | u
 }
 
 // シェルを通さずに打つ
-const awsCli: AwsCli = (args, env) =>
+export const awsCli: AwsCli = (args, env) =>
   new Promise((done) => {
     execFile("aws", args, { env: { ...process.env, ...env }, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
       const status = error ? (typeof error.code === "number" ? error.code : 1) : 0;

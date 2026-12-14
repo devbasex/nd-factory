@@ -4,7 +4,9 @@ import {
   agentId,
   BATCH_BODY_LIMIT,
   BATCH_MAX_CHUNKS,
+  branchName,
   collectorState,
+  containerHostState,
   containerId,
   fileId,
   gapReason,
@@ -21,6 +23,11 @@ import {
   questionId,
   runEntry,
   RUNS_MAX,
+  SESSION_CONTAINERS_MAX,
+  sessionInstructionKind,
+  sessionProblem,
+  sessionStep,
+  unsavedWork,
   wrapperId,
 } from "../rows/local.ts";
 import { sha256Hex, uuid } from "../rows/common.ts";
@@ -39,6 +46,7 @@ const { self: selfLane } = ownedBy("#6");
 const { self: selfApproval } = ownedBy("#8");
 const { self: selfLocal } = ownedBy("#399");
 const { self: selfInput } = ownedBy("#400");
+const { self: selfContainer } = ownedBy("#617");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
@@ -48,6 +56,8 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfLocal("machine", "machine.local_messages.create", "write"),
   selfInput("machine", "machine.local_inputs.list", "write"),
   selfInput("machine", "machine.local_input_results.create", "write"),
+  selfContainer("machine", "machine.session_instructions.list", "write"),
+  selfContainer("machine", "machine.session_reports.create", "write"),
 ] as const;
 
 // ---- 版と量の上限 ----
@@ -329,6 +339,35 @@ export const laneInstructionResultsRequest = z.strictObject({ results: z.array(l
 // closed は、前の世代の指示か、もう無いレーンの結果。何も変えない
 export const laneInstructionResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(LANES_MAX), request_interval_seconds: requestIntervalSeconds });
 
+// ---- セッションのコンテナの指示と知らせ（machines.md の「セッションのコンテナ」） ----
+
+const containerIdent = { session_id: idOf("ses"), generation: z.int().min(1) };
+export const sessionInstructionsRequest = z.strictObject({});
+// まだ終えていない指示を、終えたと知らせるまで同じ形で返す。start は、始めるときと再開するときの両方。
+// confirmed は、人が失うと確かめた中身（delete のときだけ。確かめていなければ null）
+export const sessionInstruction = z.strictObject({ ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable() });
+export type SessionInstruction = z.infer<typeof sessionInstruction>;
+export const sessionInstructionsResponse = z.strictObject({ instructions: z.array(sessionInstruction).max(SESSION_CONTAINERS_MAX), request_interval_seconds: requestIntervalSeconds });
+
+// step は段階が進んだこと、それ以外は指示が終わったこと。unsaved は、確認の要る中身が見つかり、消さなかった（state は今のコンテナの状態）
+export const sessionReport = z.discriminatedUnion("kind", [
+  z.strictObject({ ...containerIdent, kind: z.literal("step"), step: sessionStep }),
+  z.strictObject({ ...containerIdent, kind: z.enum(["running", "stopped", "deleted"]) }),
+  z.strictObject({ ...containerIdent, kind: z.literal("unsaved"), state: z.enum(["running", "stopped"]), unsaved: unsavedWork }),
+  z.strictObject({ ...containerIdent, kind: z.literal("failed"), step: sessionStep, problem: sessionProblem }),
+]);
+export type SessionReport = z.infer<typeof sessionReport>;
+export const sessionReportsRequest = z.strictObject({ reports: z.array(sessionReport).min(1).max(SESSION_CONTAINERS_MAX) });
+// closed は、前の世代の指示か、もう無いセッションの知らせ。何も変えない
+export const sessionReportsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(SESSION_CONTAINERS_MAX), request_interval_seconds: requestIntervalSeconds });
+
+// ハートビートに載せる、このマシンにある自分の作ったコンテナ。sessions は Docker に聞けた回だけ載せる
+export const heartbeatContainers = z.strictObject({
+  state: containerHostState,
+  sessions: z.array(z.strictObject({ session_id: idOf("ses"), state: z.enum(["running", "stopped"]) })).max(SESSION_CONTAINERS_MAX).optional(),
+});
+export type HeartbeatContainers = z.infer<typeof heartbeatContainers>;
+
 // 一時停止（paused）の間は sessions と statuses を空にし、places と runs を載せない（決定 26）。
 // ホストと全コンテナで sessions は最大 50、places は PLACES_MAX（32）個まで
 export const heartbeatRequest = z
@@ -342,6 +381,8 @@ export const heartbeatRequest = z
     lane_runs: z.array(laneRun).max(LANES_MAX).optional(),
     // レーンを流すための用意。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の値を保つ）
     lanes: laneReport.optional(),
+    // セッションのコンテナの今の状態。この項目を知らない前の版と、一時停止の間は載せない
+    containers: heartbeatContainers.optional(),
     paused: z.boolean(),
     collector: collectorState,
     no_organizer: z.boolean(),
@@ -353,8 +394,8 @@ export const heartbeatRequest = z
     registration_jwk: z.record(z.string(), z.unknown()).optional(),
   })
   .superRefine((v, ctx) => {
-    if (v.paused && (v.sessions.length > 0 || (v.statuses?.length ?? 0) > 0 || v.places !== undefined || v.runs !== undefined || v.lane_runs !== undefined)) {
-      ctx.addIssue({ code: "custom", path: ["paused"], message: "一時停止の間は sessions と statuses を空にし、places と runs と lane_runs を載せない" });
+    if (v.paused && (v.sessions.length > 0 || (v.statuses?.length ?? 0) > 0 || v.places !== undefined || v.runs !== undefined || v.lane_runs !== undefined || v.containers !== undefined)) {
+      ctx.addIssue({ code: "custom", path: ["paused"], message: "一時停止の間は sessions と statuses を空にし、places と runs と lane_runs と containers を載せない" });
     }
     checkStatuses(v.statuses ?? [], ctx);
   });
@@ -374,6 +415,8 @@ export const heartbeatResponse = z.object({
   lanes: z.array(watchedLane).max(LANES_MAX).optional(),
   // 受け取っていないか結果を受けていない指示がある。nd ランタイムは machine.lane_instructions.list を呼ぶ
   has_lane_instructions: z.literal(true).optional(),
+  // 終えていないセッションのコンテナの指示がある。nd ランタイムは machine.session_instructions.list を呼ぶ
+  has_session_instructions: z.literal(true).optional(),
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
 
@@ -412,8 +455,8 @@ export const inputResultsRequest = z.strictObject({ results: z.array(inputResult
 // 結果ごとの扱い。closed は今の状態と合わない（取り下げた・期限で消えた）もので、nd ランタイムはその入力を渡さずに捨てる
 export const inputResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(INPUT_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
 
-// WebSocket の通知。input は渡す前の入力があること、wake は見ている人が来たことだけを知らせる
-export const socketMessage = z.strictObject({ type: z.enum(["wake", "input"]) });
+// WebSocket の通知。input は渡す前の入力があること、session はセッションのコンテナの指示があること、wake は見ている人が来たことだけを知らせる
+export const socketMessage = z.strictObject({ type: z.enum(["wake", "input", "session"]) });
 export type SocketMessage = z.infer<typeof socketMessage>;
 
 // ---- 収集コンテナとのやりとり（nd ランタイムと収集コンテナの間の形。サービスへは送らない） ----

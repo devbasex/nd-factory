@@ -13,6 +13,7 @@ export { LOCAL_MESSAGES_PAGE_MAX, LOCAL_READ_OPERATIONS } from "./local.ts";
 export { ND_RUNTIME_MIN_VERSION } from "./machine-endpoint.ts";
 import { PROJECT_OPERATIONS } from "./projects.ts";
 import { RUNNER_OPERATIONS } from "./runner.ts";
+import { SESSION_CONTAINER_OPERATIONS } from "./session-containers.ts";
 import { SPRINT_OPERATIONS } from "./sprints.ts";
 import { TEAM_OPERATIONS } from "./teams.ts";
 import { USAGE_OPERATIONS } from "./usage.ts";
@@ -30,6 +31,7 @@ export const OPERATIONS = [
   ...EXECUTION_OPERATIONS,
   ...MACHINE_OPERATIONS,
   ...LOCAL_OPERATIONS,
+  ...SESSION_CONTAINER_OPERATIONS,
   ...USAGE_OPERATIONS,
   ...AUDIT_OPERATIONS,
   ...ORGANIZER_OPERATIONS,

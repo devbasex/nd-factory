@@ -1,0 +1,471 @@
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { type HeartbeatContainers, type SessionInstruction, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
+import { SESSION_CONTAINERS_MAX, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, type UnsavedWork, unsavedWork } from "@nd-factory/contracts/rows/local";
+import { RELAY_ROOT } from "./collect.ts";
+import type { CommandResult, CommandRunner } from "./command.ts";
+import { COLLECTOR_IMAGE, readSessionFiles, SESSION_VERSIONS, type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "./session-image.ts";
+import { isErrno } from "./state.ts";
+
+// 画面からの指示で、セッションのコンテナを作り、止め、起こし直し、消す（docs/nd-factory/detail/machines.md の「セッションのコンテナ」）。
+// どの手順も「済んでいれば飛ばす」形で、同じ指示を何度受けても、途中で落ちても、コンテナは 1 つのままになる。
+// 登録の token と端末キーは、この部品に渡さない（I29）。触れるのは、自分のラベルの付いたコンテナとボリュームだけ
+
+const LABEL = "dev.nd-factory";
+const RELAY_VOLUME = "nd-relay";
+const WORK = "/work";
+const HOME = `${WORK}/.nd/home`;
+const SCRIPT = ["bash", "/opt/nd-session/session.sh"] as const;
+/** ボリュームの一部だけをマウントできる最初の Docker */
+const DOCKER_MIN_MAJOR = 26;
+const SIDECAR_MEMORY = "4g";
+
+const SHORT_MS = 60_000;
+const START_MS = 5 * 60_000;
+const LONG_MS = 30 * 60_000;
+/** 止めるとき、流している作業が工程の境目に着くのを待つ秒 */
+const STOP_WITHIN_SECONDS = 120;
+/** サイドカーの Docker が応えるまでに試す回数（1 秒おき） */
+const SIDECAR_TRIES = 60;
+const IMAGE_DIR = "session-image";
+
+/** session.sh の終了コードが示す失敗の種類 */
+const EXIT_CODES: Readonly<Record<number, SessionProblemCode>> = { 10: "github_login_required", 11: "repo_not_writable", 12: "clone_failed", 13: "claude_login_required", 14: "claude_failed" };
+
+export type SessionManagerDeps = {
+  /** 状態ディレクトリ（イメージの組み立てに使うファイルを置く） */
+  dir: string;
+  /** 登録したマシンの ID。このマシンの登録が作ったコンテナを見分けるラベルにする */
+  machineId: string;
+  docker: CommandRunner;
+  /** 収集コンテナの名前 */
+  collectorName: string;
+  /** 配布物（コンテナの中の hook が使う） */
+  bundlePath: string;
+  files?: SessionFiles;
+  signal?: AbortSignal | undefined;
+  wait?: (ms: number) => Promise<void>;
+  /** 送る知らせができた */
+  onReport: () => void;
+  onProblem: (reason: string) => void;
+};
+
+export type SessionManager = {
+  /** Docker を使えるかと、このマシンにある自分の作ったコンテナ */
+  state(): Promise<HeartbeatContainers>;
+  /** 受け取った指示を裏で処理する。セッションごとに 1 つずつ順に進め、処理の途中の指示と、結果を送っていない指示は二重に受けない */
+  accept(instructions: readonly SessionInstruction[]): void;
+  /** まだ送っていない知らせ */
+  reports(): readonly SessionReport[];
+  sent(reports: readonly SessionReport[]): void;
+  /** 受け取った指示をすべて処理し終えるまで待つ */
+  idle(): Promise<void>;
+};
+
+class SessionFailure extends Error {
+  readonly code: SessionProblemCode;
+  readonly text: string;
+  constructor(code: SessionProblemCode, text: string) {
+    super(code);
+    this.code = code;
+    this.text = text;
+  }
+}
+/** 同じセッションの新しい指示が来た。今の指示をやめる（結果は送らない） */
+class Superseded extends Error {}
+
+/** コンテナの名前・ボリュームの名前・ホスト名。どれもセッションの ID だけから決め、作り直しても変えない */
+export function sessionNames(sessionId: string, machineId: string) {
+  const container = `nd-${sessionId}`;
+  return {
+    container,
+    sidecar: `${container}-docker`,
+    work: `${container}-work`,
+    images: `${container}-docker`,
+    auth: `nd-auth-${machineId}`,
+    // NDF_MACHINE と同じ値。NDF が GitHub のラベルに入れるので、50 字までに収まるよう ID の末尾だけにする
+    host: `nd-${sessionId.slice(-12)}`,
+  };
+}
+
+/** 認証ボリュームの中の置き場と、コンテナの中の場所（machines.md の「認証情報の置き場」） */
+const AUTH_MOUNTS = [
+  ["claude-accounts", `${HOME}/.claude/ndf/accounts`],
+  ["claude-shared", `${HOME}/.claude/ndf/shared`],
+  ["gh", `${HOME}/.config/gh`],
+  ["codex", `${HOME}/.codex`],
+  ["kiro", `${HOME}/.local/share/kiro-cli`],
+] as const;
+
+const volume = (src: string, dst: string, more = ""): string[] => ["--mount", `type=volume,src=${src},dst=${dst}${more}`];
+const authMounts = (auth: string): string[] => AUTH_MOUNTS.flatMap(([sub, dst]) => volume(auth, dst, `,volume-subpath=${sub}`));
+
+/** コンテナに渡してよい環境変数。値はどれもセッションの ID とリポジトリの名前から決まる */
+const ENV_ALLOWED = new Set(["NDF_MACHINE", "ND_RELAY_CONTAINER_NAME"]);
+
+/**
+ * コンテナを作る引数の最後の守り。渡してよい環境変数は決まった名前と値の組だけで、ホストのファイルとソケットをマウントせず、特権もポートの公開も使わない。
+ * 外れる引数があれば投げ、Docker を呼ばない
+ */
+export function refuseUnsafeArgs(args: readonly string[]): void {
+  for (const [i, arg] of args.entries()) {
+    const value = args[i + 1] ?? "";
+    const bad =
+      /^(?:-v|--volume|--privileged|--env-file|--volumes-from|-e|-p|--publish|-P|--publish-all|--pid|--ipc|--userns|--cap-add)(?:=|$)/.test(arg) ||
+      (arg === "--env" && !ENV_ALLOWED.has(value.split("=")[0] ?? "")) ||
+      (arg === "--env" && !value.includes("=")) ||
+      (arg === "--mount" && !/^type=volume,src=[A-Za-z0-9][A-Za-z0-9_.-]*,dst=/.test(value)) ||
+      (arg === "--network" && value === "host") ||
+      (arg === "--device" && value !== "/dev/net/tun") ||
+      /^--(?:env|mount|network|device)=/.test(arg);
+    if (bad) throw new Error(`コンテナに渡せない引数: ${arg}`);
+  }
+}
+
+const tail = (text: string): string =>
+  text
+    // eslint-disable-next-line no-control-regex -- 端末の色と進み具合の制御文字を落とす
+    .replaceAll(/\u001b\[[0-9;?]*[A-Za-z]|[\u0000-\u0008\u000b-\u001f]/g, "")
+    .trim()
+    .slice(-SESSION_PROBLEM_TEXT_MAX);
+const textOf = (result: CommandResult): string => tail(`${result.stdout}\n${result.stderr}`);
+
+const isClean = (u: UnsavedWork): boolean => u.changes === 0 && u.commits === 0 && u.stashes === 0 && !u.unknown;
+const sameUnsaved = (a: UnsavedWork, b: UnsavedWork | null): boolean => b !== null && a.changes === b.changes && a.commits === b.commits && a.stashes === b.stashes && a.unknown === b.unknown;
+
+type Inspected = { readonly running: boolean; readonly image: string };
+
+export function createSessionManager(deps: SessionManagerDeps): SessionManager {
+  const { docker, machineId, signal } = deps;
+  const wait = deps.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const working = new Set<string>();
+  const latest = new Map<string, number>();
+  const tails = new Map<string, Promise<void>>();
+  let pending: SessionReport[] = [];
+  let image: Promise<string> | null = null;
+
+  const keyOf = (i: { session_id: string; generation: number }): string => `${i.session_id}#${i.generation}`;
+
+  /** `docker` を打つ。呼べなければ docker_unavailable */
+  const run = async (args: readonly string[], timeoutMs = SHORT_MS): Promise<CommandResult> => {
+    try {
+      return await docker(args, { timeoutMs, ...(signal === undefined ? {} : { signal }) });
+    } catch (error) {
+      if (signal?.aborted === true) throw new Superseded();
+      if (isErrno(error, "ENOENT")) throw new SessionFailure("docker_unavailable", "docker のコマンドがありません");
+      // 時間切れ。途中までの結果は分からないので、失敗として返す
+      return { code: 124, stdout: "", stderr: error instanceof Error ? error.message : "" };
+    }
+  };
+  const must = async (code: SessionProblemCode, args: readonly string[], timeoutMs?: number): Promise<CommandResult> => {
+    const result = await run(args, timeoutMs);
+    if (result.code !== 0) throw new SessionFailure(code, textOf(result));
+    return result;
+  };
+  /** コンテナを作るか、一時のコンテナを動かす。引数の守りを必ず通す */
+  const launch = async (args: readonly string[], timeoutMs?: number): Promise<CommandResult> => {
+    refuseUnsafeArgs(args);
+    return await run(args, timeoutMs);
+  };
+  /** session.sh の手順。失敗の種類は終了コードから引く */
+  const script = async (result: CommandResult, otherwise: SessionProblemCode): Promise<string> => {
+    if (result.code !== 0) throw new SessionFailure(EXIT_CODES[result.code] ?? otherwise, textOf(result));
+    return result.stdout;
+  };
+
+  const version = async (): Promise<HeartbeatContainers["state"]> => {
+    const result = await run(["version", "--format", "{{.Server.Version}}"]).catch(() => null);
+    if (result === null || result.code !== 0) return "docker_unavailable";
+    return Number.parseInt(result.stdout, 10) >= DOCKER_MIN_MAJOR ? "ready" : "docker_too_old";
+  };
+
+  // ---- ラベル（自分の作ったものだけに触れる） ----
+
+  const labels = (sessionId: string, role: string): string[] => ["--label", `${LABEL}.machine=${machineId}`, "--label", `${LABEL}.session=${sessionId}`, "--label", `${LABEL}.role=${role}`];
+
+  const missing = (result: CommandResult): boolean => /no such (?:object|container|volume)/i.test(result.stderr);
+
+  /** 同じ名前のものが無ければ null。自分のラベルが付いていなければ、触れずに失敗にする */
+  const inspect = async (kind: "container" | "volume", name: string, sessionId: string): Promise<Record<string, unknown> | null> => {
+    const result = await run([kind, "inspect", name]);
+    if (result.code !== 0) {
+      if (missing(result)) return null;
+      throw new SessionFailure("docker_unavailable", textOf(result));
+    }
+    const found = (JSON.parse(result.stdout) as Record<string, unknown>[])[0] ?? {};
+    const own = ((kind === "container" ? (found["Config"] as Record<string, unknown> | undefined)?.["Labels"] : found["Labels"]) ?? {}) as Record<string, string>;
+    if (own[`${LABEL}.machine`] !== machineId || own[`${LABEL}.session`] !== sessionId) throw new SessionFailure("name_taken", `${name} は、このセッションが作ったものではありません`);
+    return found;
+  };
+  const inspectContainer = async (name: string, sessionId: string): Promise<Inspected | null> => {
+    const found = await inspect("container", name, sessionId);
+    return found === null ? null : { running: (found["State"] as { Running?: boolean } | undefined)?.Running === true, image: String(found["Image"] ?? "") };
+  };
+  const ensureVolume = async (name: string, sessionId: string): Promise<void> => {
+    if ((await inspect("volume", name, sessionId)) === null) await must("container_failed", ["volume", "create", ...labels(sessionId, "volume"), name]);
+  };
+
+  // ---- イメージ ----
+
+  const buildImage = async (): Promise<string> => {
+    const files = deps.files ?? (await readSessionFiles());
+    const runtime = await readFile(deps.bundlePath);
+    const tags = sessionImageTags(files, runtime);
+    const present = async (tag: string): Promise<boolean> => (await run(["image", "inspect", tag])).code === 0;
+    if (await present(tags.session)) return tags.session;
+    const context = join(deps.dir, IMAGE_DIR);
+    await rm(context, { recursive: true, force: true });
+    await mkdir(context, { recursive: true, mode: 0o700 });
+    for (const [name, text] of Object.entries(files)) await writeFile(join(context, name), text, { mode: 0o644 });
+    await writeFile(join(context, "nd-runtime.mjs"), runtime, { mode: 0o644 });
+    try {
+      if (!(await present(tags.base))) await must("image_failed", ["build", "--tag", tags.base, "--file", join(context, "base.Dockerfile"), context], LONG_MS);
+      const buildArgs = Object.entries({ BASE: tags.base, ...SESSION_VERSIONS }).flatMap(([name, value]) => ["--build-arg", `${name}=${value}`]);
+      await must("image_failed", ["build", "--tag", tags.session, ...buildArgs, "--file", join(context, "Dockerfile"), context], LONG_MS);
+    } finally {
+      await rm(context, { recursive: true, force: true });
+    }
+    return tags.session;
+  };
+  /** 同時に始めた 2 つのセッションが、同じイメージを 2 回組み立てない */
+  const ensureImage = async (): Promise<string> => {
+    image ??= buildImage().finally(() => {
+      image = null;
+    });
+    return await image;
+  };
+
+  // ---- 始める・再開する ----
+
+  type Step = (step: SessionStep) => void;
+  const oneOff = (tag: string, args: readonly string[], command: readonly string[]): string[] => ["run", "--rm", "--init", "--security-opt", "no-new-privileges", ...args, tag, ...SCRIPT, ...command];
+
+  const ensureCollector = async (): Promise<void> => {
+    const { collectorName: name } = deps;
+    const state = await run(["container", "inspect", "--format", "{{.State.Running}}", name]);
+    if (state.code === 0) {
+      if (state.stdout.trim() !== "true") await must("container_failed", ["start", name]);
+      return;
+    }
+    if (!missing(state)) throw new SessionFailure("docker_unavailable", textOf(state));
+    const made = await launch(["run", "--detach", "--name", name, "--restart", "unless-stopped", "--network", "none", ...volume(RELAY_VOLUME, RELAY_ROOT), COLLECTOR_IMAGE, "sh", "-c", `chmod 1777 ${RELAY_ROOT} && mkdir -p /opt/nd-runtime && exec sleep infinity`], LONG_MS);
+    if (made.code !== 0) throw new SessionFailure("container_failed", textOf(made));
+  };
+
+  const ensureSidecar = async (names: ReturnType<typeof sessionNames>, sessionId: string): Promise<void> => {
+    const found = await inspectContainer(names.sidecar, sessionId);
+    if (found === null) {
+      await ensureVolume(names.images, sessionId);
+      const made = await launch(
+        [
+          "create",
+          "--name",
+          names.sidecar,
+          ...labels(sessionId, "docker"),
+          // テストが localhost のポートにつなげるよう、セッションのコンテナとネットワークを共有する
+          "--network",
+          `container:${names.container}`,
+          // 特権の無い Docker に要る緩め（サイドカーだけに掛ける）
+          ...["seccomp", "apparmor", "systempaths"].flatMap((name) => ["--security-opt", `${name}=unconfined`]),
+          "--device",
+          "/dev/net/tun",
+          // 中の cgroup は使えないので、外から全体に掛ける
+          "--memory",
+          SIDECAR_MEMORY,
+          ...volume(names.work, WORK),
+          ...volume(names.images, "/home/rootless/.local/share/docker"),
+          SIDECAR_IMAGE,
+          "dockerd",
+          `--host=unix://${WORK}/.nd/run/docker.sock`,
+        ],
+        LONG_MS,
+      );
+      if (made.code !== 0) throw new SessionFailure("container_failed", textOf(made));
+    }
+    if (found?.running !== true) await must("container_failed", ["start", names.sidecar]);
+    for (let tries = 0; (await run(["exec", names.container, "docker", "version"])).code !== 0; tries += 1) {
+      if (tries >= SIDECAR_TRIES) throw new SessionFailure("container_failed", textOf(await run(["logs", "--tail", "20", names.sidecar])));
+      await wait(1_000);
+    }
+  };
+
+  const start = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
+    const names = sessionNames(i.session_id, machineId);
+    step("image");
+    const usable = await version();
+    if (usable !== "ready") throw new SessionFailure(usable, "");
+    const tag = await ensureImage();
+
+    step("access");
+    if ((await inspect("volume", names.auth, "shared")) === null) await must("container_failed", ["volume", "create", ...labels("shared", "auth"), names.auth]);
+    // 開発コンテナと同じボリューム。あれば何もしない
+    await must("container_failed", ["volume", "create", RELAY_VOLUME]);
+    await script(await launch(oneOff(tag, ["--user", "0", "--network", "none", ...volume(names.auth, "/auth"), ...volume(RELAY_VOLUME, RELAY_ROOT)], ["init", i.session_id])), "container_failed");
+    await ensureCollector();
+    // マシンの GitHub のアカウントで、書き込めるかを確かめる。確かめられなければ始めない（machine-security.md の T7）
+    await script(await launch(oneOff(tag, ["--cap-drop", "ALL", ...authMounts(names.auth)], ["access", i.repository])), "clone_failed");
+
+    step("container");
+    const found = await inspectContainer(names.container, i.session_id);
+    if (found === null) {
+      await ensureVolume(names.work, i.session_id);
+      const made = await launch([
+        "create",
+        "--name",
+        names.container,
+        "--hostname",
+        names.host,
+        ...labels(i.session_id, "session"),
+        "--init",
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges",
+        "--env",
+        `NDF_MACHINE=${names.host}`,
+        "--env",
+        `ND_RELAY_CONTAINER_NAME=${i.repository.slice(i.repository.indexOf("/") + 1)}`,
+        ...volume(names.work, WORK),
+        ...authMounts(names.auth),
+        ...volume(RELAY_VOLUME, `${RELAY_ROOT}/${i.session_id}`, `,volume-subpath=${i.session_id}`),
+        tag,
+      ]);
+      if (made.code !== 0) throw new SessionFailure("container_failed", textOf(made));
+    }
+    if (found?.running !== true) {
+      // サイドカーは、前に起動したときのネットワークを持ったままなので、止めておく
+      if ((await inspectContainer(names.sidecar, i.session_id))?.running === true) await must("container_failed", ["stop", names.sidecar]);
+      await must("container_failed", ["start", names.container]);
+    }
+
+    step("repository");
+    const exec = async (command: readonly string[], timeoutMs: number): Promise<CommandResult> => await run(["exec", names.container, ...SCRIPT, ...command], timeoutMs);
+    const cloned = await script(await exec(["clone", i.repository, i.branch ?? ""], LONG_MS), "clone_failed");
+    if (cloned.includes("docker: yes")) await ensureSidecar(names, i.session_id);
+
+    step("claude");
+    await script(await exec(["start", i.session_id, i.repository], START_MS), "claude_failed");
+    return { session_id: i.session_id, generation: i.generation, kind: "running" };
+  };
+
+  // ---- 止める・削除する ----
+
+  const halt = async (i: SessionInstruction): Promise<void> => {
+    const names = sessionNames(i.session_id, machineId);
+    const found = await inspectContainer(names.container, i.session_id);
+    if (found?.running === true) {
+      const ended = await run(["exec", names.container, ...SCRIPT, "stop", i.repository, String(STOP_WITHIN_SECONDS)], START_MS);
+      // 区切れなくても止める。続きは NDF と Claude Code の記録から始まる
+      if (ended.code !== 0) deps.onProblem("session_stop_not_clean");
+    }
+    if ((await inspectContainer(names.sidecar, i.session_id))?.running === true) await must("stop_failed", ["stop", names.sidecar]);
+    if (found?.running === true) await must("stop_failed", ["stop", names.container]);
+  };
+
+  const stop = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
+    step("stop");
+    await halt(i);
+    return { session_id: i.session_id, generation: i.generation, kind: "stopped" };
+  };
+
+  /** 削除で失われるものを、ボリュームを読むだけの一時のコンテナで数える。数えられなければ unknown */
+  const countUnsaved = async (work: string, tag: string | null): Promise<UnsavedWork> => {
+    const result = tag === null ? null : await launch(oneOff(tag, ["--cap-drop", "ALL", "--network", "none", ...volume(work, WORK, ",readonly")], ["unsaved"]), START_MS);
+    try {
+      if (result?.code === 0) return unsavedWork.parse(JSON.parse(result.stdout));
+    } catch {
+      // 下で unknown にする
+    }
+    return { changes: 0, commits: 0, stashes: 0, unknown: true };
+  };
+
+  const remove = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
+    step("delete");
+    const ident = { session_id: i.session_id, generation: i.generation };
+    const names = sessionNames(i.session_id, machineId);
+    const container = await inspectContainer(names.container, i.session_id);
+    const sidecar = await inspectContainer(names.sidecar, i.session_id);
+    const work = await inspect("volume", names.work, i.session_id);
+    const images = await inspect("volume", names.images, i.session_id);
+    if (work !== null) {
+      const tag = container?.image ?? (await ensureImage().catch(() => null));
+      const check = async (running: boolean): Promise<SessionReport | null> => {
+        const unsaved = await countUnsaved(names.work, tag);
+        return isClean(unsaved) || sameUnsaved(unsaved, i.confirmed) ? null : { ...ident, kind: "unsaved", state: running ? "running" : "stopped", unsaved };
+      };
+      const refused = await check(container?.running === true);
+      if (refused !== null) return refused;
+      if (container?.running === true) {
+        // 数えてから止まるまでの間にも、作業は進む。止めた後にもう一度数える
+        await halt(i);
+        const changed = await check(false);
+        if (changed !== null) return changed;
+      }
+    }
+    if (sidecar !== null) await must("delete_failed", ["rm", "--force", names.sidecar]);
+    if (container !== null) await must("delete_failed", ["rm", "--force", names.container]);
+    if (images !== null) await must("delete_failed", ["volume", "rm", names.images]);
+    if (work !== null) await must("delete_failed", ["volume", "rm", names.work]);
+    return { ...ident, kind: "deleted" };
+  };
+
+  // ---- 指示の受け取り ----
+
+  const report = (next: SessionReport): void => {
+    // 段階の知らせは最後の 1 つで足りる
+    pending = [...pending.filter((r) => !(r.session_id === next.session_id && r.kind === "step")), next];
+    deps.onReport();
+  };
+
+  const handle = async (i: SessionInstruction): Promise<void> => {
+    const ident = { session_id: i.session_id, generation: i.generation };
+    let at: SessionStep = i.kind === "start" ? "image" : i.kind;
+    const step: Step = (next) => {
+      if (signal?.aborted === true || (latest.get(i.session_id) ?? 0) > i.generation) throw new Superseded();
+      at = next;
+      report({ ...ident, kind: "step", step: next });
+    };
+    try {
+      report(await (i.kind === "start" ? start(i, step) : i.kind === "stop" ? stop(i, step) : remove(i, step)));
+    } catch (error) {
+      if (error instanceof Superseded || signal?.aborted === true) return;
+      const otherwise: SessionProblemCode = i.kind === "start" ? "container_failed" : i.kind === "stop" ? "stop_failed" : "delete_failed";
+      if (!(error instanceof SessionFailure)) deps.onProblem("session_error");
+      report({ ...ident, kind: "failed", step: at, problem: error instanceof SessionFailure ? { code: error.code, text: error.text } : { code: otherwise, text: "" } });
+    }
+  };
+
+  return {
+    state: async () => {
+      const state = await version();
+      const format = `{{.Label "${LABEL}.session"}} {{.State}}`;
+      const result = state === "docker_unavailable" ? null : await run(["ps", "--all", "--filter", `label=${LABEL}.machine=${machineId}`, "--filter", `label=${LABEL}.role=session`, "--format", format]).catch(() => null);
+      if (result === null || result.code !== 0) return { state };
+      const sessions = result.stdout.split("\n").flatMap((line) => {
+        const [session_id, status] = line.trim().split(" ");
+        return session_id === undefined || session_id === "" ? [] : [{ session_id, state: status === "running" ? ("running" as const) : ("stopped" as const) }];
+      });
+      return { state, sessions: sessions.slice(0, SESSION_CONTAINERS_MAX) };
+    },
+    accept: (instructions) => {
+      for (const i of instructions) {
+        const key = keyOf(i);
+        if ((latest.get(i.session_id) ?? 0) > i.generation || working.has(key) || pending.some((r) => keyOf(r) === key && r.kind !== "step")) continue;
+        latest.set(i.session_id, i.generation);
+        working.add(key);
+        const before = tails.get(i.session_id) ?? Promise.resolve();
+        tails.set(
+          i.session_id,
+          before.then(() => handle(i)).finally(() => working.delete(key)),
+        );
+      }
+    },
+    reports: () => pending,
+    sent: (reports) => {
+      pending = pending.filter((r) => !reports.includes(r));
+    },
+    idle: async () => {
+      await Promise.all(tails.values());
+    },
+  };
+}

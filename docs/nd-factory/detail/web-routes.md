@@ -180,10 +180,10 @@ R1 の画面は、つながらなくても開けるが、サインインはで�
 | --- | --- | --- | --- | --- |
 | 検索・コマンド | 枠 | —（端末の写しから探す） | — | 使える |
 | 通知のベル | 枠 | `notices.list`・`notices.mark_read`・`approvals.list`・`local_sessions.list` | 質問の一覧（[#629](https://github.com/devbasex/nd-factory/issues/629)）・認証の状態（[#626](https://github.com/devbasex/nd-factory/issues/626)）・失敗した実行（[#625](https://github.com/devbasex/nd-factory/issues/625)） | 読める |
-| セッションの一覧 | 枠 | `machines.list`・`local_sessions.list` | コンテナの一覧（[#617](https://github.com/devbasex/nd-factory/issues/617)） | 読める |
+| セッションの一覧 | 枠 | `machines.list`・`local_sessions.list`・`session_containers.list` | コンテナの状態を一覧に足す画面は [#627](https://github.com/devbasex/nd-factory/issues/627) | 読める |
 | 下端の帯 | 枠 | `machines.list`・`local_runs.list` | Claude アカウントの使用率（[#626](https://github.com/devbasex/nd-factory/issues/626)） | 出さない |
 | 会話・過去の会話・ターミナル | R17 | `local_sessions.list`・`local_messages.list`・`local_inputs.list`・`local_inputs.create`・`local_inputs.withdraw` | — | 読める |
-| 再開・停止 | R17・R19 | — | コンテナの操作（[#617](https://github.com/devbasex/nd-factory/issues/617)） | 押せない |
+| 再開・停止 | R17・R19 | `session_containers.stop`・`session_containers.resume` | 画面は [#627](https://github.com/devbasex/nd-factory/issues/627) | 押せない |
 | 承認カード | R17 | `approvals.list`・`approvals.answer` | セッションの実行から承認の依頼を作ること（[#623](https://github.com/devbasex/nd-factory/issues/623)）。答えを NDF へ渡すこと（[#614](https://github.com/devbasex/nd-factory/issues/614)） | 読める |
 | 標準の質問のカード | R17 | `local_messages.list`・`local_inputs.create`・`local_inputs.withdraw` | 選択肢の説明と見本を形に足す（[#624](https://github.com/devbasex/nd-factory/issues/624)） | 読める |
 | `ndf ask` の質問のカード | R17 | — | 質問を読む・答える（[#629](https://github.com/devbasex/nd-factory/issues/629)） | 読める |
@@ -192,9 +192,9 @@ R1 の画面は、つながらなくても開けるが、サインインはで�
 | 判断資料（概要・選択肢の比較・根拠） | R17 のパネル | — | 質問の材料を読む（[#629](https://github.com/devbasex/nd-factory/issues/629)） | 同上 |
 | キューの件数の帯・キューのパネル | R17 | `local_runs.list`（`ndf run` の分だけ） | セッションごとのキューを読む（[#625](https://github.com/devbasex/nd-factory/issues/625)） | 読める |
 | 実行の詳細 | R17 のパネル | `local_runs.list` | 工程ごとの時間と、失敗した工程の出力の末尾（[#625](https://github.com/devbasex/nd-factory/issues/625)） | 読める。出力は読めない |
-| 新しいセッション | ダイアログ | `projects.list`・`machines.list` | セッションを始める（[#617](https://github.com/devbasex/nd-factory/issues/617)）・選べない理由とブランチの候補（[#627](https://github.com/devbasex/nd-factory/issues/627)） | 押せない |
+| 新しいセッション | ダイアログ | `projects.list`・`machines.list`・`session_containers.create` | 選べない理由とブランチの候補（[#627](https://github.com/devbasex/nd-factory/issues/627)） | 押せない |
 | プロジェクトを作成 | ダイアログ | `github_installations.list`・`projects.create` | — | 押せない |
-| セッションの準備 | R17 | — | 準備の段階を読む（[#617](https://github.com/devbasex/nd-factory/issues/617)）。画面は [#627](https://github.com/devbasex/nd-factory/issues/627) | 読める |
+| セッションの準備 | R17 | `session_containers.list` | 画面は [#627](https://github.com/devbasex/nd-factory/issues/627) | 読める |
 | 開始の画面（勧める作業） | R17 | `local_inputs.create` | リポジトリの状態を読む（[#627](https://github.com/devbasex/nd-factory/issues/627)） | 入力欄だけ出す。送れない |
 | セットアップ（最初の 1 人） | R18 | `teams.create`・`github_installations.start`・`github_installations.verify`・`github_installations.link`・`github_installations.list`・`machines.list` | 認証の状態（[#626](https://github.com/devbasex/nd-factory/issues/626)）。案内は [#630](https://github.com/devbasex/nd-factory/issues/630) | 読めない |
 | セットアップ（招待された人） | R18 | `invitations.accept`・`teams.list`・`machines.list` | 同上 | 読めない |
@@ -206,7 +206,7 @@ R1 の画面は、つながらなくても開けるが、サインインはで�
 | 自分: 所属チーム | R14 | `teams.list`・`teams.create` | 自分の席を外す（脱退）。今の `seats.delete` は持ち主だけが打てる（[#621](https://github.com/devbasex/nd-factory/issues/621)） | 読める |
 | 自分のマシン: 動作環境 | R19 | `machines.list` | 足りないものと直し方（[#619](https://github.com/devbasex/nd-factory/issues/619)） | 読める |
 | 自分のマシン: 使用するチーム | R19 | `teams.list` | チームのオンとオフ（[#620](https://github.com/devbasex/nd-factory/issues/620)） | 読める |
-| 自分のマシン: コンテナ | R19 | `local_sessions.list` | コンテナの一覧と停止・再開・削除（[#617](https://github.com/devbasex/nd-factory/issues/617)） | 読める |
+| 自分のマシン: コンテナ | R19 | `local_sessions.list`・`session_containers.list`・`session_containers.stop`・`session_containers.resume`・`session_containers.delete` | 画面は [#627](https://github.com/devbasex/nd-factory/issues/627) | 読める |
 | 自分のマシン: 同時実行の上限 | R19 | — | 上限を読む・変える（[#628](https://github.com/devbasex/nd-factory/issues/628)） | 読める |
 | 自分のマシン: 登録の解除 | R19 | `machines.delete` | — | 押せない |
 | チーム: メンバー | R9 | `teams.get`・`teams.update`・`seats.list`・`seats.update`・`seats.delete`・`invitations.list`・`invitations.create`・`invitations.delete` | — | 読めない |

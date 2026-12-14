@@ -16,6 +16,7 @@ covers:
   - "packages/contracts/src/operations/paging.ts"
   - "packages/contracts/src/operations/projects.ts"
   - "packages/contracts/src/operations/samples.ts"
+  - "packages/contracts/src/operations/session-containers.ts"
   - "packages/contracts/src/operations/team-scope.ts"
   - "packages/contracts/src/operations/teams.ts"
   - "packages/contracts/src/operations/users.ts"

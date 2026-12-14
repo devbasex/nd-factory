@@ -63,6 +63,7 @@ import {
 } from "./naming.ts";
 import { Network } from "./network.ts";
 import { ProgressDb } from "./progress-db.ts";
+import { addResponseKeys } from "./response-keys.ts";
 import { ServiceTable, TABLE_ENV_NAMES } from "./service-table.ts";
 import { TaskPlatform } from "./tasks.ts";
 import { WEB_REWRITE_CODE } from "./web-rewrite.ts";
@@ -121,7 +122,7 @@ export const SIGNIN_TEAM_OPERATIONS: readonly string[] = [
   "invitations.delete",
 ];
 
-// 同じく api-fn へ経路をつなぐ、人が呼ぶ手元のマシンと手元の会話の操作（#399・#400・#402）
+// 同じく api-fn へ経路をつなぐ、人が呼ぶ手元のマシンと手元の会話の操作（#399・#400・#402）と、セッションのコンテナの操作（#617）
 export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "machines.list",
   "machines.create",
@@ -133,6 +134,11 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "local_inputs.list",
   "local_inputs.create",
   "local_inputs.withdraw",
+  "session_containers.list",
+  "session_containers.create",
+  "session_containers.stop",
+  "session_containers.resume",
+  "session_containers.delete",
 ];
 
 // 同じく api-fn へ経路をつなぐ、プロジェクト・GitHub App の導入・リポジトリの操作（#5）と、割り当てを移す・閉じる操作（#285）
@@ -535,6 +541,8 @@ export class AppStack extends Stack {
     const socket = this.addMachineSocket({ names, table: local, apiFunction, environment, key, audit });
     apiFunction.addEnvironment("MACHINE_SOCKET_URL", socket.url);
     apiFunction.addEnvironment("MACHINE_SOCKET_ENDPOINT", socket.managementEndpoint);
+    // api-fn へは、登録のコマンドに配布キーを入れるために証明だけを渡し、鍵を使う権限を与えない
+    addResponseKeys(this, s, { machine: apiFunction, user: userFunction });
     // 人が呼ぶ手元のマシンと手元の会話の操作は、人の token を照らす api-fn が受ける。表 local と接続の管理の権限を足す
     const userEnvironment = { [local.envName]: local.table.tableName, ...limits, ...endpoint, MACHINE_SOCKET_ENDPOINT: socket.managementEndpoint };
     for (const [name, value] of Object.entries(userEnvironment)) userFunction.addEnvironment(name, value);

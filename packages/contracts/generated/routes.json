@@ -433,6 +433,36 @@
   },
   {
     "method": "POST",
+    "path": "/v1/session_containers/list",
+    "operation": "session_containers.list",
+    "endpoint": "user"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/session_containers/create",
+    "operation": "session_containers.create",
+    "endpoint": "user"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/session_containers/stop",
+    "operation": "session_containers.stop",
+    "endpoint": "user"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/session_containers/resume",
+    "operation": "session_containers.resume",
+    "endpoint": "user"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/session_containers/delete",
+    "operation": "session_containers.delete",
+    "endpoint": "user"
+  },
+  {
+    "method": "POST",
     "path": "/v1/usage/get",
     "operation": "usage.get",
     "endpoint": "user"
@@ -609,6 +639,18 @@
     "method": "POST",
     "path": "/v1/machine/local_input_results/create",
     "operation": "machine.local_input_results.create",
+    "endpoint": "machine"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/machine/session_instructions/list",
+    "operation": "machine.session_instructions.list",
+    "endpoint": "machine"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/machine/session_reports/create",
+    "operation": "machine.session_reports.create",
     "endpoint": "machine"
   },
   {

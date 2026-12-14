@@ -12,6 +12,8 @@ import {
   laneInstructionResultsResponse,
   laneInstructionsResponse,
   LANES_MAX,
+  sessionInstructionsResponse,
+  sessionReportsResponse,
   STATUS_BATCH_MAX,
   type HeartbeatPlace,
   type HeartbeatRequest,
@@ -21,9 +23,10 @@ import {
   type MessageState,
   type QuestionState,
   type SessionMessage,
+  type SocketMessage,
   type WatchedLane,
 } from "@nd-factory/contracts/machine-endpoint";
-import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, HOST_CONTAINER_ID, type LaneReport, OPEN_QUESTIONS_MAX, PLACES_MAX } from "@nd-factory/contracts/rows/local";
+import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, HOST_CONTAINER_ID, type LaneReport, OPEN_QUESTIONS_MAX, PLACES_MAX, SESSION_CONTAINERS_MAX } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import type { DpopSigner } from "@nd-factory/core/dpop";
 import {
@@ -94,6 +97,7 @@ import { processStart } from "./processes.ts";
 import { listQuestions, planAnswers, putAnswer, questionsDir, type AnswerInput } from "./questions.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendView } from "./schedule.ts";
 import { hostProjectsRoots, type SessionNotice, subagentsDir } from "./sessions.ts";
+import { createSessionManager } from "./session-containers.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
 import { acquireLock, isErrno, readState, updateState, type LaneRepo, type PausedRange, type ReportedSession, type StatusRecord, type TranscriptRecord } from "./state.ts";
 import {
@@ -428,6 +432,17 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     onProblem: (reason) => log("lane_instruction_not_done", { reason }),
   });
   let instructionsDue = false;
+  const sessionContainers = createSessionManager({
+    dir,
+    machineId: initial.machine_id ?? "",
+    docker: collector.docker,
+    collectorName: collector.name,
+    bundlePath: collector.bundlePath,
+    signal,
+    onReport: () => waker.wake(),
+    onProblem: (reason) => log("session_container_problem", { reason }),
+  });
+  let sessionInstructionsDue = false;
   let dirty = true;
   let pendingStatuses: ChangedStatus[] = [];
   /** この回で送るものが残っている会話ログ（`slotOf`）。会話ログごとの回の頭の大きさを持つ */
@@ -440,8 +455,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let wsRetryAtMs: number | null = socketUrlKnown && !muted ? now() : null;
   let wsFailures = 0;
   let wsNeedsHttp = false;
-  const onMessage = (type: "wake" | "input"): void => {
+  const onMessage = (type: SocketMessage["type"]): void => {
     if (type === "input") inputsDue = true;
+    else if (type === "session") sessionInstructionsDue = true;
     else wakePending = true;
     waker.wake();
   };
@@ -665,6 +681,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       // 会話を送らない設定（muted）でも、流すことを許したリポジトリのレーンは動かす
       instructionsDue: !paused && instructionsDue,
       laneResultsDue: !paused && laneRunner.results().length > 0,
+      sessionInstructionsDue: !paused && sessionInstructionsDue,
+      sessionReportsDue: !paused && sessionContainers.reports().length > 0,
       approvalDue: !paused && approvalDue(watchedLanes, laneStatuses) !== null,
       intervalMs: connected ? intervalMs : Math.min(intervalMs, DISCONNECTED_INTERVAL_MS),
       lastRoundAtMs,
@@ -974,7 +992,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const current = await refresh();
     const places = await heartbeatPlaces();
     if (!muted && !paused) await checkProcesses(places ?? []);
-    const body = heartbeatBody(current, places, (await readState(dir))?.response_unverified === true);
+    const containers = paused ? undefined : await sessionContainers.state();
+    const body = { ...heartbeatBody(current, places, (await readState(dir))?.response_unverified === true), ...(containers === undefined ? {} : { containers }) };
     const sentAt = now();
     lastRequestAtMs = sentAt;
     lastRequestKind = "heartbeat";
@@ -995,6 +1014,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const response = heartbeatResponse.safeParse(result.body).data;
     if (response?.has_inputs === true) inputsDue = true;
     if (response?.has_lane_instructions === true) instructionsDue = true;
+    if (response?.has_session_instructions === true) sessionInstructionsDue = true;
     sentLaneRuns = JSON.stringify(body.lane_runs ?? []);
     if (response !== undefined) {
       // 新しいレーンが来たら、次の間隔を待たずに読む
@@ -1111,7 +1131,38 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     return {};
   };
 
-  const STEPS = { heartbeat: () => doHeartbeat(), chunk: () => doChunkStep(), inputs: doInputs, results: doResults, approval: doApproval, instructions: doInstructions, lane_results: doLaneResults };
+  /** セッションのコンテナの指示を受け取り、裏で処理を始める */
+  const doSessionInstructions = async (): Promise<Step> => {
+    lastRequestAtMs = now();
+    lastRequestKind = "session_instructions";
+    sessionInstructionsDue = false;
+    const result = await sendSigned("session_instructions/list", {}, ctx);
+    const response = result.kind === "ok" ? sessionInstructionsResponse.safeParse(result.body) : null;
+    if (response?.success !== true) {
+      const failed: Exclude<SendResult, { kind: "ok" }> = result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result;
+      // レーンの指示と同じく、読めない応答と拒まれた要求は繰り返さない
+      sessionInstructionsDue = result.kind !== "ok" && result.kind !== "rejected";
+      return handleFailure(failed);
+    }
+    sessionContainers.accept(response.data.instructions);
+    await afterOk();
+    return {};
+  };
+
+  /** セッションのコンテナの知らせを送る。閉じたと返った知らせ（前の世代・もう無いセッション）も、片付ける */
+  const doSessionReports = async (): Promise<Step> => {
+    const reports = sessionContainers.reports().slice(0, SESSION_CONTAINERS_MAX);
+    lastRequestAtMs = now();
+    lastRequestKind = "session_reports";
+    const result = await sendSigned("session_reports/create", { reports }, ctx);
+    const failed: Exclude<SendResult, { kind: "ok" }> | null = result.kind !== "ok" ? result : sessionReportsResponse.safeParse(result.body).success ? null : { kind: "retry", reason: "response_invalid" };
+    if (failed === null || failed.kind === "rejected") sessionContainers.sent(reports);
+    if (failed !== null) return handleFailure(failed);
+    await afterOk();
+    return {};
+  };
+
+  const STEPS = { heartbeat: () => doHeartbeat(), chunk: () => doChunkStep(), inputs: doInputs, results: doResults, approval: doApproval, instructions: doInstructions, lane_results: doLaneResults, session_instructions: doSessionInstructions, session_reports: doSessionReports };
 
   const doChunkStep = async (): Promise<Step> => {
     const continuing = lastRequestKind === "chunk" && roundRemaining;

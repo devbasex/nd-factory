@@ -95,7 +95,7 @@ function FeedNotice({ feed }: { feed: SessionFeed }) {
   );
 }
 
-// 画面からセッションを始める操作は後の課題（#617・#627）が作る。それまでは、始め方とマシンの登録の場所を案内する
+// 画面からセッションを始める操作は後の課題（#627）が作る。それまでは、始め方とマシンの登録の場所を案内する
 function NewSession() {
   const { t } = useI18n();
   const navigate = useNavigate();
