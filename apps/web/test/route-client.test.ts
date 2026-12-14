@@ -124,30 +124,21 @@ describe("roleFor", () => {
     { team_id: TEAM_B, my_role: "member" },
   ] as const;
 
-  it("R8 は、プロジェクトの割り当て先のチームの役割を返す", () => {
-    expect(roleFor("R8", { projectId: "prj_x" }, teams, { team_id: TEAM_B })).toBe("member");
-    expect(roleFor("R8", { projectId: "prj_x" }, teams, { team_id: TEAM_A })).toBe("owner");
+  it("R9 のプロジェクトの項目は、プロジェクトの割り当て先のチームの役割を返す", () => {
+    expect(roleFor("R9", { teamId: TEAM_A, projectId: "prj_x" }, teams, { team_id: TEAM_B })).toBe("member");
+    expect(roleFor("R9", { teamId: TEAM_B, projectId: "prj_x" }, teams, { team_id: TEAM_A })).toBe("owner");
   });
 
-  it("R9〜R13 は、ルートの teamId のチームの役割を返す", () => {
-    for (const route of ["R9", "R10", "R11", "R12", "R13"] as const) {
-      expect(roleFor(route, { teamId: TEAM_A }, teams, null), route).toBe("owner");
-      expect(roleFor(route, { teamId: TEAM_B }, teams, null), route).toBe("member");
-    }
-  });
-
-  it("前に開いたチームの役割でなく、対象のチームの役割を返す", () => {
-    // 持ち主のチーム（TEAM_A）のプロジェクトを開いた後でも、R9 の対象が TEAM_B なら member
-    expect(roleFor("R8", { projectId: "prj_x" }, teams, { team_id: TEAM_A })).toBe("owner");
-    expect(roleFor("R9", { teamId: TEAM_B }, teams, { team_id: TEAM_A })).toBe("member");
+  it("R9 は、ルートの teamId のチームの役割を返す", () => {
+    expect(roleFor("R9", { teamId: TEAM_A }, teams, null)).toBe("owner");
+    expect(roleFor("R9", { teamId: TEAM_B }, teams, null)).toBe("member");
   });
 
   it("対象の行を読む前・読めないとき・行が無いときは unknown", () => {
     expect(roleFor("R9", { teamId: TEAM_A }, null, null)).toBe("unknown");
     expect(roleFor("R9", { teamId: "team_01935b4e-7c2a-7d10-8f3e-0000000000ff" }, teams, null)).toBe("unknown");
     expect(roleFor("R9", {}, teams, null)).toBe("unknown");
-    expect(roleFor("R8", { projectId: "prj_x" }, teams, null)).toBe("unknown");
-    expect(roleFor("R8", { projectId: "prj_x" }, null, { team_id: TEAM_A })).toBe("unknown");
+    expect(roleFor("R9", { teamId: TEAM_A }, null, { team_id: TEAM_A })).toBe("unknown");
   });
 
   it("知らない役割の値は unknown にする", () => {
@@ -155,7 +146,7 @@ describe("roleFor", () => {
   });
 
   it("ほかのルートは役割で出し分けず unknown", () => {
-    for (const route of ["R1", "R2", "R3", "R4", "R5", "R6", "R14", "R16"] as const) {
+    for (const route of ["R1", "R2", "R3", "R4", "R5", "R6", "R14", "R16", "R17", "R19"] as const) {
       expect(roleFor(route, { teamId: TEAM_A }, teams, { team_id: TEAM_A }), route).toBe("unknown");
     }
   });

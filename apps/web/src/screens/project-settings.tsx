@@ -15,14 +15,13 @@ import { PendingBadge } from "../ui/pending-badge.tsx";
 import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
-import { TopBar } from "../ui/top-bar.tsx";
 import { type PendingEntry, projectNameOf, ReasonField, usePendingEntry, withdrawEntry } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, BlindDialog } from "./shared/settings-parts.tsx";
 
-// R8 プロジェクトの設定。名前・リポジトリ（主・サブ）・割り当てたチーム・移す先と状態（web-screens.md の「決めたことと理由」）。
+// 設定の「チーム」（R9）のプロジェクトの項目で開く、プロジェクトの設定。名前・リポジトリ（主・サブ）・割り当てたチーム・移す先と状態（web-screens.md の「決めたことと理由」）。
 // オフラインでは「読めない」画面で、つながっていない端末で開いても中身を出さない。割り当てを移す・取り下げる・閉じるは
 // 確定待ちの操作で、表示したまま接続が切れたときだけ確定待ちに置ける（web-data.md の「操作の 3 つの扱い」）。
 // メンバーには操作を出さず、読む項目だけを出す（決定 120）
@@ -90,7 +89,7 @@ type RepositoriesProps = {
   repositories: readonly Repository[];
   owner: boolean;
   action: SettingsAction;
-  client: RouteClient<"R8">;
+  client: RouteClient<"R9">;
   io: ScreenIo;
   returnTo: string;
 };
@@ -138,7 +137,7 @@ function AddRepository({
   const { t } = useI18n();
   const online = io.online();
   const spec = useMemo(
-    (): ReadSpec<"R8", Installation[]> => ({
+    (): ReadSpec<"R9", Installation[]> => ({
       reads: [{ op: "github_installations.list", item: { team_id: project.team_id }, pages: "all" }],
       offline: "unreadable",
       returnTo,
@@ -365,16 +364,17 @@ function CloseSection({ project, action, locked }: { project: Project; action: S
   );
 }
 
-export function ProjectSettingsScreen({ client, io, frame, params }: RouteScreenProps<"R8">) {
+export function ProjectSettingsScreen({ client, io, frame, params }: RouteScreenProps<"R9">) {
   const { t } = useI18n();
   const location = useLocation();
-  const returnTo = `${location.pathname}${location.search}`;
   const projectId = params["projectId"] ?? "";
-  // プロジェクトを作る（R10）から確定して移ったときは「作りました」を出す
+  // 開いた項目を指す戻り先。ほかの項目を開いても読み直さないよう、検索の値はこのプロジェクトの項目のものだけにする
+  const returnTo = `${location.pathname}?${new URLSearchParams({ item: "projects", project: projectId })}`;
+  // プロジェクトを作るから確定して移ったときは「作りました」を出す
   const created = (location.state as { created?: unknown } | null)?.created === true;
 
   const spec = useMemo(
-    (): ReadSpec<"R8", Detail> => ({
+    (): ReadSpec<"R9", Detail> => ({
       reads: [
         { op: "projects.get", item: { project_id: projectId } },
         { op: "repositories.list", item: { project_id: projectId }, pages: "all" },
@@ -433,7 +433,7 @@ export function ProjectSettingsScreen({ client, io, frame, params }: RouteScreen
 
   return (
     <>
-      <TopBar title={t("routes.projectSettings.title")} description={project?.name ?? projectNameOf(frame, projectId)} />
+      <h2 data-part="project-title">{project?.name ?? projectNameOf(frame, projectId)}</h2>
       {body}
       <BlindDialog action={action} />
     </>

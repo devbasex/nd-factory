@@ -8,7 +8,6 @@ import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
-import { useHashTarget } from "./shared/hash-target.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, BlindDialog } from "./shared/settings-parts.tsx";
 
@@ -51,9 +50,10 @@ async function fingerprintHere(): Promise<string | null> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-type Props = { client: RouteClient<"R14">; io: ScreenIo; publicKey: string | undefined };
+// onCount は、読めた通知先の数を設定の項目の行へ返す。読めていなければ null
+type Props = { client: RouteClient<"R14">; io: ScreenIo; publicKey: string | undefined; onCount?: (count: number | null) => void };
 
-export function NotificationTargets({ client, io, publicKey }: Props) {
+export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
   const { t } = useI18n();
   const spec = useMemo(
     (): ReadSpec<"R14", Target[]> => ({
@@ -66,7 +66,6 @@ export function NotificationTargets({ client, io, publicKey }: Props) {
   );
   const read = useScreenRead(spec, client, io);
   const action = useSettingsAction(client, io, { returnTo: "/me", failed: "screens.me.failed", reload: read.reload });
-  const section = useHashTarget("notifications");
   const online = io.online();
   const riskId = useId();
   const [here, setHere] = useState<string | null>(null);
@@ -78,6 +77,8 @@ export function NotificationTargets({ client, io, publicKey }: Props) {
   // 詳しい内容を出すかを確かめている通知先
   const [revealing, setRevealing] = useState<Target | null>(null);
   const targets = read.kind === "rows" || read.kind === "empty" ? read.value : null;
+  const count = targets === null ? null : targets.length;
+  useEffect(() => onCount?.(count), [count, onCount]);
   useEffect(() => {
     let alive = true;
     void fingerprintHere().then(
@@ -183,7 +184,7 @@ export function NotificationTargets({ client, io, publicKey }: Props) {
   );
 
   return (
-    <section ref={section} id="notifications" data-part="notification-targets">
+    <section data-part="notification-targets">
       <h2>{t("screens.me.targets.title")}</h2>
       <p className="nd-note">{t("screens.me.targets.help")}</p>
       <ActionNotes action={action} online={online} />

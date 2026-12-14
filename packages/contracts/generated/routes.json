@@ -85,6 +85,12 @@
   },
   {
     "method": "POST",
+    "path": "/v1/seats/leave",
+    "operation": "seats.leave",
+    "endpoint": "user"
+  },
+  {
+    "method": "POST",
     "path": "/v1/invitations/list",
     "operation": "invitations.list",
     "endpoint": "user"

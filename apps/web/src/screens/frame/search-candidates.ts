@@ -2,7 +2,7 @@ import { generatePath } from "react-router";
 import type { I18n } from "../../i18n/context.ts";
 import { formatDateTime } from "../../i18n/format.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
-import { routePath, TEAM_ROUTES, titleKeyOf } from "../../routes/route-table.ts";
+import { routePath, titleKeyOf } from "../../routes/route-table.ts";
 import { byNameOrder } from "../local/group-sessions.ts";
 import { RUN_STATE_KEYS } from "../local/run-list.tsx";
 import type { SessionFeed } from "../local/session-feed.ts";
@@ -38,13 +38,26 @@ export type CandidateSource = {
   search: string;
 };
 
-/** 自分の設定（R14）の節。id は URL の # の値 */
-const ME_SECTIONS: readonly { id: string; title: MessageKey }[] = [
-  { id: "logins", title: "screens.me.logins.title" },
-  { id: "delegations", title: "screens.me.delegations.title" },
-  { id: "notifications", title: "screens.me.targets.title" },
-  { id: "machines", title: "screens.me.machines.title" },
+/** 設定の「自分」（R14）の項目。id は ?item= の値 */
+const ME_ITEMS: readonly { id: string; title: MessageKey }[] = [
+  { id: "profile", title: "settings.me.profile" },
+  { id: "logins", title: "settings.me.logins" },
+  { id: "notifications", title: "settings.me.notifications" },
+  { id: "delegations", title: "settings.me.delegations" },
+  { id: "teams", title: "settings.me.teams" },
 ];
+
+/** 設定の「チーム」（R9）の項目。メンバーにも見られる項目だけを出すので、どのチームにも出す */
+const TEAM_ITEMS: readonly { id: string; title: MessageKey }[] = [
+  { id: "name", title: "settings.team.name" },
+  { id: "members", title: "settings.team.members" },
+  { id: "github", title: "settings.team.github" },
+  { id: "projects", title: "settings.team.projects" },
+  { id: "usage", title: "settings.team.usage" },
+  { id: "audit", title: "settings.team.audit" },
+];
+
+const withQuery = (path: string, query: Readonly<Record<string, string>>): string => `${path}?${new URLSearchParams(query)}`;
 
 const join = (parts: readonly (string | null)[]): string => parts.filter((part) => part !== null && part !== "").join(" ・ ");
 const lastName = (repository: string): string => repository.slice(repository.indexOf("/") + 1).toLowerCase();
@@ -88,6 +101,7 @@ export function candidatesOf({ feed, teamId, owned, search }: CandidateSource, {
 
   const me = routePath("R14");
   const meTitle = t(titleKeyOf("R14"));
+  const teamPath = (id: string) => generatePath(routePath("R9"), { teamId: id });
   const setting = (to: string, label: string, detail: string): Candidate => ({ id: `setting:${to}`, kind: "setting", label, detail, go: { to } });
   return [
     ...sessions,
@@ -102,13 +116,15 @@ export function candidatesOf({ feed, teamId, owned, search }: CandidateSource, {
     ),
     ...issues,
     setting(me, meTitle, ""),
-    ...ME_SECTIONS.map(({ id, title }) => setting(`${me}#${id}`, t(title), meTitle)),
-    ...teams.flatMap((team) =>
-      (ownedIds.has(team.team_id) ? TEAM_ROUTES : (["R9"] as const)).map((id) => setting(generatePath(routePath(id), { teamId: team.team_id }), t(titleKeyOf(id)), team.name)),
-    ),
+    ...ME_ITEMS.map(({ id, title }) => setting(withQuery(me, { item: id }), t(title), meTitle)),
+    setting(routePath("R19"), t(titleKeyOf("R19")), ""),
+    ...teams.flatMap((team) => [
+      setting(teamPath(team.team_id), t(titleKeyOf("R9")), team.name),
+      ...TEAM_ITEMS.map(({ id, title }) => setting(withQuery(teamPath(team.team_id), { item: id }), t(title), team.name)),
+    ]),
     ...projects
       .filter(({ team_id }) => ownedIds.has(team_id))
-      .map(({ project_id, name }) => setting(generatePath(routePath("R8"), { projectId: project_id }), t(titleKeyOf("R8")), name)),
+      .map(({ project_id, team_id, name }) => setting(withQuery(teamPath(team_id), { item: "projects", project: project_id }), t("routes.projectSettings.title"), name)),
     { id: "action:new-session", kind: "action", label: t("local.list.new.action"), detail: "", go: { open: "newSession" } },
     ...teams
       .filter((team) => ownedIds.has(team.team_id))
@@ -118,7 +134,7 @@ export function candidatesOf({ feed, teamId, owned, search }: CandidateSource, {
           kind: "action",
           label: t("frame.teams.createProject", { team: team.name }),
           detail: "",
-          go: { to: generatePath(routePath("R10"), { teamId: team.team_id }) },
+          go: { to: withQuery(teamPath(team.team_id), { item: "projects", new: "1" }) },
         }),
       ),
     { id: "action:approvals", kind: "action", label: t("nav.waitingList"), detail: "", go: { to: routePath("R16") } },

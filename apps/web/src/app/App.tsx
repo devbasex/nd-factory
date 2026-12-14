@@ -1,13 +1,15 @@
 import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { generatePath, RouterProvider, useLocation, useParams } from "react-router";
+import { generatePath, Navigate, RouterProvider, useLocation, useParams } from "react-router";
 import { createI18n, type I18n, I18nContext, useI18n } from "../i18n/context.ts";
 import { type MessageKey, operationKey, reasonKey } from "../i18n/translate.ts";
+import { MachinesScreen } from "../screens/me-machines.tsx";
+import { attentionOf, SettingsPlaceContext } from "../screens/settings/attention.ts";
 import { createClock, type Clock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { type ApiSender, sameSession } from "../offline/api-transport.ts";
 import { WITHDRAW } from "../offline/conversation.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
-import { type RouteDef, type RouteId, routePath, TEAM_ROUTES, titleKeyOf } from "../routes/route-table.ts";
+import { movedPath, type RouteDef, type RouteId, routePath } from "../routes/route-table.ts";
 import { createAppRouter } from "../routes/router.tsx";
 import { ApprovalDetailScreen } from "../screens/approval-detail.tsx";
 import { ApprovalsScreen } from "../screens/approvals.tsx";
@@ -29,9 +31,9 @@ import { SigninScreen } from "../screens/signin.tsx";
 import { SprintDetailScreen } from "../screens/sprint-detail.tsx";
 import { SprintStartScreen } from "../screens/sprint-start.tsx";
 import { SprintsScreen } from "../screens/sprints.tsx";
-import { CreateTeamEntry } from "../screens/team.tsx";
+import { CreateTeamEntry } from "../screens/team-create.tsx";
 import type { CATALOG } from "../ui/catalog.ts";
-import { AppFrame, type FrameCounts, type TeamLinks } from "../ui/app-frame.tsx";
+import { AppFrame, type FrameCounts } from "../ui/app-frame.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
@@ -59,13 +61,9 @@ import {
   type ScreenIo,
 } from "./operations.ts";
 
-// 設定の画面（R8〜R13）は、オフラインで読めず開く回数も少ないので、分けて読み込む。分けたチャンクも Service Worker が事前に保存する
-const ProjectSettingsScreen = lazy(async () => ({ default: (await import("../screens/project-settings.tsx")).ProjectSettingsScreen }));
+// 設定の「チーム」（R9）は、オフラインで読めず開く回数も少ないので、分けて読み込む。中の項目の画面もさらに分ける。
+// 分けたチャンクも Service Worker が事前に保存する
 const TeamScreen = lazy(async () => ({ default: (await import("../screens/team.tsx")).TeamScreen }));
-const ProjectNewScreen = lazy(async () => ({ default: (await import("../screens/project-new.tsx")).ProjectNewScreen }));
-const ExecutionScreen = lazy(async () => ({ default: (await import("../screens/execution.tsx")).ExecutionScreen }));
-const UsageScreen = lazy(async () => ({ default: (await import("../screens/usage.tsx")).UsageScreen }));
-const AuditScreen = lazy(async () => ({ default: (await import("../screens/audit.tsx")).AuditScreen }));
 
 export type AppDeps = {
   i18n: I18n;
@@ -249,13 +247,6 @@ function placesOf(teams: TeamRows, projects: ProjectRows): NonNullable<FrameStat
   ];
 }
 
-/** 開いているチームの画面の、ほかの管理の画面への行き先。持ち主でなければ null @internal */
-export function teamLinksOf({ teams }: Pick<FrameSource, "teams">, route: RouteId, params: RouteParams): TeamLinks | null {
-  const team = teams?.find((t) => t.team_id === params["teamId"]);
-  if (team?.my_role !== "owner") return null;
-  return { name: team.name, links: TEAM_ROUTES.map((id) => ({ to: generatePath(routePath(id), { teamId: team.team_id }), title: titleKeyOf(id), current: route === id })) };
-}
-
 // 枠の操作の読み出しと今のルートから、場所の一覧と対象のチームの役割を作る。
 // 場所の一覧は、チームを名前順に、その下にチームのプロジェクトを名前順に並べる。チームの行の無いプロジェクトは最後に置く
 /** @internal */
@@ -265,7 +256,7 @@ export function frameStateOf(source: FrameSource, route: RouteId, params: RouteP
   return {
     places,
     projectTeams: projects === null ? null : new Map(projects.map((p) => [p.project_id, p.team_id])),
-    teams: teams === null ? null : teams.map((t) => ({ team_id: t.team_id, name: t.name })),
+    teams: teams === null ? null : teams.map((t) => ({ team_id: t.team_id, name: t.name, my_role: t.my_role })),
     ...(reloadPlaces === undefined ? {} : { reloadPlaces }),
     role: (project) => roleFor(route, params, teams, project),
   };
@@ -368,16 +359,23 @@ export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) =
   R4: routed("R4", SprintStartScreen),
   R5: routed("R5", SprintDetailScreen),
   R6: routed("R6", ApprovalDetailScreen),
-  R8: routed("R8", ProjectSettingsScreen),
   R9: (p) => <TeamRoute {...p} />,
-  R10: routed("R10", ProjectNewScreen),
-  R11: routed("R11", ExecutionScreen),
-  R12: routed("R12", UsageScreen),
-  R13: routed("R13", AuditScreen),
   R14: (p) => <MeRoute {...p} />,
   R16: (p) => <ApprovalsRoute {...p} />,
   R17: routed("R17", LocalSessionScreen),
+  R19: routed("R19", MachinesScreen),
 };
+
+// 表に無い path。やめたルートの古い URL は、履歴を置き換えて新しい場所へ移す（web-routes.md の「やめるルート」）。
+// プロジェクトの設定の古い URL は、枠の projects.list でチームを引くので、読めるまで待つ。ほかは / へ移す
+function MovedRoute() {
+  const { pathname, search } = useLocation();
+  const { projects } = useContext(FrameSourceContext);
+  const projectTeams = useMemo(() => (projects === null ? null : new Map(projects.map((p) => [p.project_id, p.team_id]))), [projects]);
+  const to = movedPath(pathname, search, projectTeams);
+  if (to === "waiting") return <Loading />;
+  return <Navigate to={to ?? "/"} replace />;
+}
 
 // チームの切り替えの「チームを作る」。teams.create は枠の操作の表に無いので、R9 のクライアントで送る（R2 と同じ）
 function FrameCreateTeam({ deps, state, frame, online, io }: Pick<ScreenProps, "deps" | "state" | "frame" | "online" | "io">) {
@@ -462,7 +460,11 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   // 席を失ったチームを選んだままなら「すべてのチーム」にする
   const teamId = feed.teams?.some((team) => team.team_id === choice.teamId) === true ? choice.teamId : null;
   const owned = (source.teams ?? []).filter((team) => team.my_role === "owner");
+  // 設定の要対応は、枠が読んだチームとマシンから数える。チームの区分は、ヘッダーで選んだチームか席のある最初のチームを開く
+  const attention = attentionOf({ teams: source.teams, machines: feed.kind === "ready" ? feed.machines : null });
+  const settingsTeam = teamId ?? source.teams?.[0]?.team_id ?? null;
   return (
+    <SettingsPlaceContext value={{ attention, teamId: settingsTeam }}>
     <AppFrame
       view={route.id === "R2" ? "list" : "main"}
       teams={
@@ -498,13 +500,13 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
             <AccountMenu
               name={(state.self.kind === "ok" && state.self.user.display_name) || null}
               teams={feed.teams}
+              attention={attention.length}
               signout={signout === null ? null : <SignoutAction entry={signout} online={online} />}
             />
           }
         />
       }
       bar={<StatusLine online={online} facts={online ? feed.facts : null} />}
-      teamLinks={teamLinksOf(source, route.id, params)}
       banner={<Banner online={online} />}
     >
       <GuardedScreen key={route.id} route={route} io={io} reload={deps.reload}>
@@ -515,11 +517,14 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
         )}
       </GuardedScreen>
     </AppFrame>
+    </SettingsPlaceContext>
   );
 }
 
 function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
-  const [router] = useState(() => createAppRouter((route) => <Screen route={route} deps={deps} state={state} />, <ErrorNotice code="unavailable" onRetry={deps.reload} />));
+  const [router] = useState(() =>
+    createAppRouter((route) => <Screen route={route} deps={deps} state={state} />, <ErrorNotice code="unavailable" onRetry={deps.reload} />, undefined, <MovedRoute />),
+  );
   const [frameClient] = useState(() => frameClientOf(deps.sender(state.api)));
   const online = useOnline(deps.connectivity);
   const routeId = useSyncExternalStore(

@@ -35,7 +35,7 @@ type Machine = ListRow<"machines.list">;
 const START = "sprints.create";
 const FILTER = "issue_candidates.list";
 
-// 使える量の判定の理由。R12 へのリンクを添える（web-screens.md の「決めたことと理由」の上限）
+// 使える量の判定の理由。利用量と上限の項目へのリンクを添える（web-screens.md の「決めたことと理由」の上限）
 const CAP_REASONS: ReadonlySet<string> = new Set(["monthly_cap_reached", "place_not_allowed", "inference_not_allowed", "currency_mismatch"]);
 
 // 始められない理由のうち、ほかの画面へ移って直すもの（sprints.md の「始める流れ」）
@@ -238,7 +238,7 @@ function UsageSection({ usage, unread }: { usage: Usage | null; unread: boolean 
   );
 }
 
-// 使える量の判定の理由と、R12 へのリンク。チームが分からなければリンクを出さない
+// 使える量の判定の理由と、設定の「チーム」（R9）の利用量と上限へのリンク。チームが分からなければリンクを出さない
 function CapReason({ reason, teamId }: { reason: string; teamId: string | null }) {
   const { t } = useI18n();
   return (
@@ -248,7 +248,7 @@ function CapReason({ reason, teamId }: { reason: string; teamId: string | null }
       </p>
       {teamId === null ? null : (
         <p>
-          <Link className="nd-link-block" to={generatePath(routePath("R12"), { teamId })}>
+          <Link className="nd-link-block" to={`${generatePath(routePath("R9"), { teamId })}?item=usage`}>
             {t("screens.sprintStart.actions.openUsage")}
           </Link>
         </p>
