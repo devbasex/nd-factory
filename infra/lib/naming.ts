@@ -113,7 +113,7 @@ export function appResourceNames(s: Naming) {
 // db-users の表の構成の ID。#86 が作った。変えると表が作り直され、利用者のログインの結び付けを失う
 export const USERS_TABLE_CONSTRUCT_ID = "DbUsers";
 
-// db-users の表の論理 ID と名前。反映の前の検査（deploy-guard.ts の usersTableRecreated）が、反映済みのテンプレートの
+// db-users の表の論理 ID と名前。反映の前の検査（deploy-guard.ts の recreatedUsersTables）が、反映済みのテンプレートの
 // db-users を探すのに使う。論理 ID は、アプリのスタックの直下の DbUsers（サービスの表の部品）の中の Table/Resource の
 // 位置から、CDK と同じ作り方で作る。部品と食い違えば naming.test.ts が落とす。
 // 合成の最中（CDK_OUTDIR がある）に App を作ると、終わりに同じ出力先へこのスタックだけを合成し直し、

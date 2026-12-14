@@ -345,32 +345,58 @@ function tablesOf(template: unknown, what: string): Map<string, { type: string; 
 // 置き換えになる定義を比べる。キーの順の違いは同じとする
 const sameValue = (a: unknown, b: unknown) => policyDigest(a ?? null) === policyDigest(b ?? null);
 
-// 反映済み（今 AWS にある）のテンプレートの db-users が、次のテンプレートで置き換えか削除になるか。
-// 論理 ID か名前を変える反映では、usersTable の値は次のテンプレートの側の新しい値なので、どちらか一方で見つかれば db-users とする
-export function usersTableRecreated(deployed: unknown, next: unknown, usersTable: { logicalId: string; tableName: string }): boolean {
+// 表の置き換えになる定義（種類・名前・鍵・ローカルの索引）が次のテンプレートで変わるか、表が消えるか
+function replaced(before: { type: string; props: Json }, after: { type: string; props: Json } | undefined): boolean {
+  return (
+    after === undefined ||
+    after.type !== before.type ||
+    !sameValue(after.props.TableName, before.props.TableName) ||
+    !sameValue(after.props.KeySchema, before.props.KeySchema) ||
+    !sameValue(after.props.LocalSecondaryIndexes, before.props.LocalSecondaryIndexes)
+  );
+}
+
+// 表の型と鍵（鍵の列・列の型・索引の名前と鍵）。論理 ID と名前を両方変える反映で、反映済みの db-users を見分けるのに使う
+function tableShape(table: { type: string; props: Json }): string {
+  const indexes = Array.isArray(table.props.GlobalSecondaryIndexes) ? table.props.GlobalSecondaryIndexes : [];
+  return policyDigest({
+    type: table.type,
+    keys: table.props.KeySchema ?? null,
+    attributes: table.props.AttributeDefinitions ?? null,
+    indexes: indexes.map((index) => (isJson(index) ? { name: index.IndexName ?? null, keys: index.KeySchema ?? null } : null)),
+  });
+}
+
+// 反映済み（今 AWS にある）のテンプレートの db-users のうち、次のテンプレートで置き換えか削除になる表の、反映済みの名前。
+// usersTable の値は次のテンプレートの側の新しい値なので、論理 ID か名前のどちらか一方で反映済みの表を探す。
+// 両方を変える反映ではどちらでも見つからないので、次のテンプレートの db-users と型と鍵が同じで、置き換えか削除になる表を db-users とする。
+// 数えるのは新しい名前でなく、反映済みの名前の表（置き換える前の、利用者の行がある表）
+export function recreatedUsersTables(deployed: unknown, next: unknown, usersTable: { logicalId: string; tableName: string }): string[] {
   const before = tablesOf(deployed, "反映済み");
   const after = tablesOf(next, "次の反映");
-  const found = [...before].filter(([id, t]) => id === usersTable.logicalId || t.props.TableName === usersTable.tableName);
-  return found.some(([id, t]) => {
-    const kept = after.get(id);
-    return (
-      kept === undefined ||
-      kept.type !== t.type ||
-      !sameValue(kept.props.TableName, t.props.TableName) ||
-      !sameValue(kept.props.KeySchema, t.props.KeySchema) ||
-      !sameValue(kept.props.LocalSecondaryIndexes, t.props.LocalSecondaryIndexes)
-    );
-  });
+  let found = [...before].filter(([id, t]) => id === usersTable.logicalId || t.props.TableName === usersTable.tableName);
+  const nextUsers = after.get(usersTable.logicalId);
+  if (found.length === 0 && nextUsers !== undefined) {
+    const shape = tableShape(nextUsers);
+    found = [...before].filter(([, t]) => tableShape(t) === shape);
+  }
+  return found
+    .filter(([id, t]) => replaced(t, after.get(id)))
+    .map(([id, t]) => {
+      if (typeof t.props.TableName !== "string" || t.props.TableName === "") {
+        throw new Error(`反映済みのテンプレートの表 ${id} に名前が無い`);
+      }
+      return t.props.TableName;
+    });
 }
 
 // IdP の主体の一意の行（1 つの IdP のアカウントを 1 人の利用者にだけ結ぶ行）。利用者が初めてサインインしたときに書かれる
 const LOGIN_SUBJECT_FILTER = "sk = :sk AND begins_with(pk, :pk)";
 const LOGIN_SUBJECT_VALUES = JSON.stringify({ ":sk": { S: "LOGIN" }, ":pk": { S: "LOGIN#" } });
 
-// db-users の IdP の主体の一意の行を数え、1 行でもあれば止める（表を作り直すと、利用者のログインの結び付けを失う）。
+// 反映済みの db-users（tableName）の IdP の主体の一意の行を数え、1 行でもあれば止める（表を作り直すと、利用者のログインの結び付けを失う）。
 // 表が無ければ 0 行として通す。記録へは表の名前と件数だけを出し、行の値は出さない
-export async function checkUsersTableEmpty(config: GuardConfig, aws: AwsCli): Promise<void> {
-  const { tableName } = config.usersTable;
+export async function checkUsersTableEmpty(config: GuardConfig, tableName: string, aws: AwsCli): Promise<void> {
   const args = [
     "dynamodb",
     "scan",
@@ -479,11 +505,9 @@ export async function runDeployGuard(dir: string, env: Record<string, string | u
 
   // db-users を作り直す反映だけを、利用者の行で止める。作り直さない通常の反映は止めない
   const deployed = await deployedTemplate(config, aws);
-  if (deployed !== null && usersTableRecreated(deployed, template, config.usersTable)) {
-    await checkUsersTableEmpty(config, aws);
-  } else {
-    passed("db-users を作り直さない");
-  }
+  const recreated = deployed === null ? [] : recreatedUsersTables(deployed, template, config.usersTable);
+  for (const tableName of recreated) await checkUsersTableEmpty(config, tableName, aws);
+  if (recreated.length === 0) passed("db-users を作り直さない");
 }
 
 // シェルを通さずに打つ
