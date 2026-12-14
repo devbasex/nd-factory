@@ -123,6 +123,7 @@ export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Par
     limits: { ...LIMITS, ...over.limits },
     downloads: null,
     apiUrl: API_URL,
+    responseChain: null,
     connections,
     db,
     clock: createClock(() => clock.ms),

@@ -3,6 +3,7 @@ import type { Clock } from "@nd-factory/core/clock";
 import { cond, writeAtomically, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import { verifyDpopRequest, type DpopNotice, type DpopPort, type DpopRejectReason, type DpopRequest, type DpopSubject } from "@nd-factory/core/dpop";
+import type { ResponseSigner } from "@nd-factory/core/response-signature";
 import { newId, parseId, type Id } from "@nd-factory/core/ids";
 import type { LogContext, Logger } from "@nd-factory/core/log";
 import { machineToken } from "@nd-factory/contracts/tokens";
@@ -23,6 +24,8 @@ export type MachineEndpointDeps = MachineDeps & {
   readonly logFor: (context: LogContext) => Logger;
   // WebSocket API の URL（応答の socket_url）。無ければ載せない
   readonly socketUrl: string | null;
+  // 応答に署名する関数。無ければ署名しない
+  readonly signResponse?: ResponseSigner;
 };
 
 export type MachineRequestInput = {

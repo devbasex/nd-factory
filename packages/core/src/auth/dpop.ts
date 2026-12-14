@@ -9,7 +9,7 @@ import type { Logger } from "../log.ts";
 
 // DPoP の部品（#399 の設計書の決定 2）。nd ランタイムが proof を作り、API が手元のマシンの要求を照合する。
 // 照合は docs/nd-factory/detail/machine-security.md の「要求の検証の判定」の表の行を上から順に当て、最初に当たった行で扱いを決める。
-// 応答の署名の行と、最後に検証できたハートビートの nonce の行は当てない（#7 が足す。machine-security.md の「応答の署名」）。
+// 応答の署名は response-signature.ts が持つ。最後に検証できたハートビートの nonce の行は当てない（#7 が足す）。
 // 端末キーの値は受けない。proof の署名は引数の署名器に任せる（決定 9）。nd ランタイムでも動くよう node: の組み込みを読まず、
 // 要約値は WebCrypto で作る。token・proof・要約値・nonce をログと戻り値の理由に出さない
 
@@ -76,11 +76,68 @@ export async function bodyDigest(body: Uint8Array): Promise<string> {
   );
 }
 
+// 署名したキーの公開鍵をヘッダに持つ ES256 の JWS（compact の形）を作る
+export async function signJws(
+  typ: string,
+  jwk: JWK,
+  payload: Readonly<Record<string, unknown>>,
+  sign: DpopSigner,
+): Promise<string> {
+  const header = { typ, alg: "ES256", jwk: publicJwk(jwk) };
+  const signingInput = `${jsonSegment(header)}.${jsonSegment(payload)}`;
+  const signature = await sign(encoder.encode(signingInput));
+  if (
+    !(signature instanceof Uint8Array) ||
+    signature.length !== ES256_SIGNATURE_BYTES
+  ) {
+    throw new Error(`署名器が ${ES256_SIGNATURE_BYTES} バイトの署名を返さない`);
+  }
+  return `${signingInput}.${base64url(signature)}`;
+}
+
+/** ECDSA の DER の署名（SEQUENCE { INTEGER r, INTEGER s }）を r と s を 32 バイトずつ並べた 64 バイトに直す */
+export function derToRaw(der: Uint8Array): Uint8Array {
+  let pos = 0;
+  const byte = (): number => {
+    const value = der[pos];
+    if (value === undefined) throw new Error("署名の DER が短すぎます");
+    pos += 1;
+    return value;
+  };
+  const length = (): number => {
+    const first = byte();
+    if (first < 0x80) return first;
+    if (first === 0x81) return byte();
+    throw new Error("署名の DER の長さの形が違います");
+  };
+  if (byte() !== 0x30) throw new Error("署名の DER が SEQUENCE で始まりません");
+  if (length() !== der.length - pos) throw new Error("署名の DER の長さが合いません");
+  const integer = (): Uint8Array => {
+    if (byte() !== 0x02) throw new Error("署名の DER の整数の印が違います");
+    const size = length();
+    if (size === 0 || pos + size > der.length) throw new Error("署名の DER の整数の長さが合いません");
+    let value = der.subarray(pos, pos + size);
+    pos += size;
+    // 符号の 0 を外し、32 バイトへ左を 0 で詰める
+    while (value.length > 1 && value[0] === 0) value = value.subarray(1);
+    if (value.length > 32) throw new Error("署名の整数が 32 バイトを超えます");
+    const padded = new Uint8Array(32);
+    padded.set(value, 32 - value.length);
+    return padded;
+  };
+  const r = integer();
+  const s = integer();
+  if (pos !== der.length) throw new Error("署名の DER の後ろに余りがあります");
+  const raw = new Uint8Array(64);
+  raw.set(r, 0);
+  raw.set(s, 32);
+  return raw;
+}
+
 export async function createDpopProof(
   input: ProofInput,
   sign: DpopSigner,
 ): Promise<string> {
-  const header = { typ: "dpop+jwt", alg: "ES256", jwk: publicJwk(input.jwk) };
   const payload = {
     htm: input.htm,
     htu: input.htu,
@@ -91,15 +148,7 @@ export async function createDpopProof(
     rqn: input.requestNonce,
     ...(input.nonce === undefined ? {} : { nonce: input.nonce }),
   };
-  const signingInput = `${jsonSegment(header)}.${jsonSegment(payload)}`;
-  const signature = await sign(encoder.encode(signingInput));
-  if (
-    !(signature instanceof Uint8Array) ||
-    signature.length !== ES256_SIGNATURE_BYTES
-  ) {
-    throw new Error(`署名器が ${ES256_SIGNATURE_BYTES} バイトの署名を返さない`);
-  }
-  return `${signingInput}.${base64url(signature)}`;
+  return signJws("dpop+jwt", input.jwk, payload, sign);
 }
 
 // --- 要求を照合する ---

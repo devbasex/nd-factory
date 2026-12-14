@@ -56,6 +56,8 @@ const machineRow = z.strictObject({
   places: z.array(placeRow).max(32),
   // レーンを流すための用意（最後のハートビートの値）。まだ知らせていなければ null
   lanes: laneRow.nullable(),
+  // nd ランタイムが、署名を検証できない応答を受けたと 7 日以内に報告した時刻。無ければ null
+  response_unverified_at: at.nullable(),
 });
 type MachineRow = z.infer<typeof machineRow>;
 
@@ -77,6 +79,7 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   max_stored_bytes: 1_073_741_824,
   places: [{ container_id: "dev-1-a1b2c3", container_name: "dev-1", state: "running", last_seen_at: "2026-01-02T23:58:00.000Z", removed_at: null }],
   lanes: { repos: [], max_lanes: 2, problems: [] },
+  response_unverified_at: null,
   ...over,
 });
 

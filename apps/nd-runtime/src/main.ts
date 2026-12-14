@@ -25,7 +25,8 @@ export const ND_RUNTIME_VERSION = typeof __ND_RUNTIME_VERSION__ === "string" ? _
 
 const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   init [--new-key [--force]]                 端末キーを OS の鍵の保管庫に作る
-  register --api <URL> [--yes]               登録の token を標準入力で受け、最初のハートビートを送る
+  register --api <URL> [--distribution-key <フィンガープリント>] [--yes]
+                                             登録の token を標準入力で受け、最初のハートビートを送る
   run                                        常駐して、手元の会話を画面へ送る（常駐サービスが打つ）
   status [--json]                            登録・常駐・一時停止・セッション・収集コンテナの状態を出す
   pause                                      マシンの全体で会話を送るのを止める（ハートビートだけを送る）
@@ -121,13 +122,14 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
         return await initCommand(stateDir(io.platform, io.env, io.home), { newKey: args["new-key"] === true, force: args.force === true }, io);
       }
       case "register": {
-        const args = parseOrNull(rest, { api: { type: "string" }, yes: { type: "boolean" } }, io);
+        const args = parseOrNull(rest, { api: { type: "string" }, "distribution-key": { type: "string" }, yes: { type: "boolean" } }, io);
         if (args === null) return EXIT_USAGE;
         if (args.api === undefined) {
           io.err("--api で接続先を指定してください");
           return EXIT_USAGE;
         }
-        return await registerCommand(stateDir(io.platform, io.env, io.home), { api: args.api, yes: args.yes === true }, io, {
+        const distributionKey = args["distribution-key"];
+        return await registerCommand(stateDir(io.platform, io.env, io.home), { api: args.api, yes: args.yes === true, ...(distributionKey === undefined ? {} : { distributionKey }) }, io, {
           version: ND_RUNTIME_VERSION,
         });
       }

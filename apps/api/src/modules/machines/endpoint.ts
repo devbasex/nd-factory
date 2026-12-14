@@ -61,13 +61,25 @@ export function createMachineHandler(deps: MachineEndpointDeps, local: LocalMach
   return async (event) => {
     const requestId = event.requestContext.requestId;
     const log = deps.logFor({ request_id: requestId, fn: FN, endpoint: "machine" });
-    try {
-      return await handle(event, deps, local, lanes, log);
-    } catch (error) {
+    const response = await handle(event, deps, local, lanes, log).catch((error: unknown) => {
       log.error("エンドポイント machine の処理が投げた", { error: error instanceof Error ? error.name : "unknown" });
       return problem(503, "unavailable");
-    }
+    });
+    return await signed(event, response, deps, log);
   };
+}
+
+// 拒む応答も含めて、応答に署名のヘッダを足す。署名できなければ、そのまま返す（検証する nd ランタイムは受けずに送り直し、検証を知らない版は動き続ける）
+async function signed(event: HttpEvent, response: HttpResponse, deps: MachineEndpointDeps, log: Logger): Promise<HttpResponse> {
+  const requestNonce = header(event, REQUEST_NONCE_HEADER);
+  if (deps.signResponse === undefined || requestNonce === null) return response;
+  try {
+    const added = await deps.signResponse({ url: urlOf(event, deps.apiUrl), requestNonce, status: response.statusCode, body: Buffer.from(response.body, "utf8"), header: (name) => header(response, name) });
+    return { ...response, headers: { ...response.headers, ...added } };
+  } catch (error) {
+    log.error("応答に署名できない", { error: error instanceof Error ? error.name : "unknown" });
+    return response;
+  }
 }
 
 async function handle(event: HttpEvent, deps: MachineEndpointDeps, local: LocalMachineRoutes, lanes: LaneMachineRoutes, log: Logger): Promise<HttpResponse> {
