@@ -6,6 +6,7 @@ import { Button } from "../../ui/button.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TextField } from "../../ui/text-field.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "../shared/form.ts";
+import { OptionDetails } from "./question-option.tsx";
 
 // 手元の会話の問いのカードから答える欄（#400）。答えられるのは、手元で今開いている問いだけ。
 // 手元の端末で先に答えた問いは、次の読み直しで開いている問いから外れ、欄が消える
@@ -20,6 +21,8 @@ export type QuestionAnswers = {
   busy: boolean;
   send(questionId: string, answers: readonly string[]): void;
   withdraw(inputId: string): void;
+  /** 会話の入力欄に下書きを入れる。入力欄が無ければ（渡す先が止まっている）null */
+  draft: ((text: string) => void) | null;
 };
 
 // 会話の画面の外（読むだけの所）では、答える欄を出さない
@@ -29,7 +32,7 @@ type Draft = { picks: readonly string[]; text: string };
 const EMPTY: Draft = { picks: [], text: "" };
 // 複数選択の答えは、選択肢の並びの順にコンマでつなぐ（Claude Code の答えの形）
 const answerOf = (question: LocalQuestion, draft: Draft): string =>
-  [...question.options.filter((label) => draft.picks.includes(label)), draft.text.trim()].filter((part) => part !== "").join(", ");
+  [...question.options.map((o) => o.label).filter((label) => draft.picks.includes(label)), draft.text.trim()].filter((part) => part !== "").join(", ");
 
 const STATES = {
   pending: { tone: "pending", labelKey: "local.answer.pending" },
@@ -91,22 +94,33 @@ function AnswerForm({ questions, questionId, answers }: { questions: readonly Lo
         return (
           <fieldset key={i} className="nd-choices">
             <legend>{question.question}</legend>
-            {question.options.map((label) => (
-              <label key={label} className="nd-choice">
-                <input
-                  type={question.multiSelect ? "checkbox" : "radio"}
-                  name={`${name}-${i}`}
-                  checked={draft.picks.includes(label)}
-                  onChange={(event) => {
-                    // 1 つだけ選ぶ問いでは、選んだ答えと書いた答えのどちらかだけを送る
-                    if (!question.multiSelect) change(i, { picks: [label], text: "" });
-                    else change(i, { ...draft, picks: event.target.checked ? [...draft.picks, label] : draft.picks.filter((pick) => pick !== label) });
-                  }}
-                />
-                <span>{label}</span>
-              </label>
+            {question.header === null ? null : <p className="nd-note">{question.header}</p>}
+            {question.options.map((option, j) => (
+              <div key={option.label} className="nd-choice-item">
+                <label className="nd-choice">
+                  <input
+                    type={question.multiSelect ? "checkbox" : "radio"}
+                    name={`${name}-${i}`}
+                    checked={draft.picks.includes(option.label)}
+                    {...(option.description === null && option.preview === null ? {} : { "aria-describedby": `${name}-${i}-${j}` })}
+                    onChange={(event) => {
+                      // 1 つだけ選ぶ問いでは、選んだ答えと書いた答えのどちらかだけを送る
+                      if (!question.multiSelect) change(i, { picks: [option.label], text: "" });
+                      else change(i, { ...draft, picks: event.target.checked ? [...draft.picks, option.label] : draft.picks.filter((pick) => pick !== option.label) });
+                    }}
+                  />
+                  <span>{option.label}</span>
+                </label>
+                <OptionDetails option={option} id={`${name}-${i}-${j}`} />
+              </div>
             ))}
             <TextField label={t("local.answer.text")} value={draft.text} onChange={(text) => change(i, { picks: question.multiSelect || text === "" ? draft.picks : [], text })} />
+            {answers.draft === null ? null : (
+              // 選ぶ前に Claude へ聞き返す。下書きを入れるだけで、問いには答えない
+              <p>
+                <Button onClick={() => answers.draft?.(t("local.answer.askDraft", { question: question.question }))}>{t("local.answer.ask")}</Button>
+              </p>
+            )}
           </fieldset>
         );
       })}

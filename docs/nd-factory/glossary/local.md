@@ -22,3 +22,4 @@ Claude セッション・手元のオーガナイザー・手元の会話・会�
 | 要対応 | — | 人の対応を待っている状態。Claude セッションでは、自分が答えられる承認・質問・失敗した実行があること。設定では、直さないと開発を始められない項目があること | 返事待ち | — | `docs/nd-factory/detail/local-conversation.md` |
 | アイドル | — | Claude セッションが、次の指示を待っている状態。キューの中の Issue が順番を待つ「待機中」とは分ける | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 停止中 | — | Claude セッションのコンテナが止まっているか、会話が終わった状態。会話は読め、再開すると続けられる | — | — | `docs/nd-factory/detail/local-conversation.md` |
+| 標準の質問 | — | Claude Code の AskUserQuestion が出す質問。NDF の外の会話とプラグインも出す。材料を付けられないので、届いた選択肢の説明・見本と直前の本文を全部出す。`ndf ask` の質問とは分ける | — | — | `docs/nd-factory/detail/local-conversation.md` |

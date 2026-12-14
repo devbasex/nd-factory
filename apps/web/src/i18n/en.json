@@ -1624,7 +1624,9 @@
       "failed": "Not delivered. The question was answered in the terminal first or has closed",
       "sent": "Answer sent",
       "withdrawn": "Answer withdrawn",
-      "actionFailed": "Could not send"
+      "actionFailed": "Could not send",
+      "ask": "Ask about it",
+      "askDraft": "A question about \"{{question}}\": "
     },
     "session": {
       "flow": "Local conversation",

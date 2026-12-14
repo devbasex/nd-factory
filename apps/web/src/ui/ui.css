@@ -1123,6 +1123,10 @@ textarea {
 .nd-choice .nd-note {
   display: block;
 }
+/* 選択肢の説明と見本（#624）。選択肢の名前の頭にそろえる */
+.nd-choice-item .nd-option-details {
+  margin-inline-start: calc(var(--size-target-min) + var(--space-2));
+}
 
 .nd-local-rows {
   display: grid;

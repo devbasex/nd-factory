@@ -1,4 +1,4 @@
-import { type FormEvent, type KeyboardEvent, useId, useState } from "react";
+import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
@@ -24,15 +24,23 @@ export type MessageComposerProps = {
   working: boolean;
   // 渡す先が動いていない。欄を出さず、送った文の結果だけを並べる
   stopped: boolean;
+  // 質問のカードが入れる下書き（#624）。変わるたびに、書きかけの後ろへ足して欄へ移る
+  preset?: { text: string; count: number } | null;
   /** 送る。確定したら onSent を呼ぶ */
   send(text: string, onSent: () => void): void;
   withdraw(inputId: string): void;
 };
 
-export function MessageComposer({ inputs, online, busy, working, stopped, send, withdraw }: MessageComposerProps) {
+export function MessageComposer({ inputs, online, busy, working, stopped, preset = null, send, withdraw }: MessageComposerProps) {
   const { t } = useI18n();
   const id = useId();
   const [text, setText] = useState("");
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (preset === null) return;
+    setText((last) => (last.trim() === "" ? preset.text : `${last}\n${preset.text}`));
+    box.current?.focus();
+  }, [preset]);
   const [error, setError] = useState<MessageKey | null>(null);
   useDraft(text);
   const submit = (event: FormEvent) => {
@@ -81,6 +89,7 @@ export function MessageComposer({ inputs, online, busy, working, stopped, send, 
             </label>
             {/* 送っている間は書けなくする。確定すると欄を空にするので、その間に書いた文が消えるため */}
             <textarea
+              ref={box}
               id={id}
               rows={2}
               value={text}
