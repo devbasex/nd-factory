@@ -2,7 +2,6 @@ import { useMemo, useState } from "react";
 import { generatePath, useLocation, useNavigate } from "react-router";
 import type { ListRow, RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
-import type { MessageKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
@@ -10,40 +9,35 @@ import { DetailList } from "../ui/detail-list.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
-import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
+import { StatusBadge } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
-import { TopBar } from "../ui/top-bar.tsx";
-import { GithubConnect } from "./project-new-github.tsx";
+import { INSTALLATION_STATES } from "./project-new-github.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 
-// R10 プロジェクトを作る。名前・割り当てるチーム（今のチーム）・GitHub App の導入の状態・リポジトリの候補（主を 1 つ、サブを 0 以上）
-// （web-screens.md の「決めたことと理由」）。作るはつながってから押す操作で、確定すると作ったプロジェクトの設定（R8）へ移る。
+// 設定の「チーム」（R9）のプロジェクトの項目で開く、プロジェクトを作る欄。名前・割り当てるチーム（今のチーム）・GitHub App の導入の状態・
+// リポジトリの候補（主を 1 つ、サブを 0 以上）（web-screens.md の「決めたことと理由」）。作るはつながってから押す操作で、
+// 確定すると作ったプロジェクトの設定（同じ項目）を開く。
 // メンバーには画面への導線を出さず、直に開いたら持ち主に頼むよう案内する。
-// GitHub App を入れて結ぶ欄（project-new-github.tsx）は、登録できるリポジトリの有無によらず出す
+// GitHub App を入れて結ぶ欄（project-new-github.tsx）は、登録できるリポジトリの有無によらず、GitHub との接続の項目に出す
 
 type Installation = ListRow<"github_installations.list">;
 
 const CREATE = "projects.create";
 
-const INSTALLATION_STATES: Record<Installation["state"], { tone: StatusBadgeProps["tone"]; key: MessageKey }> = {
-  active: { tone: "done", key: "screens.projectNew.installationStates.active" },
-  suspended: { tone: "stopped", key: "screens.projectNew.installationStates.suspended" },
-};
-
 type Values = { name: string; primary_repository?: string; sub_repositories?: string[] };
 
-export function ProjectNewScreen({ client, io, role, frame, params }: RouteScreenProps<"R10">) {
+export function ProjectNewScreen({ client, io, role, frame, params }: RouteScreenProps<"R9">) {
   const { t } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
-  const returnTo = `${location.pathname}${location.search}`;
+  const returnTo = `${location.pathname}?item=projects&new=1`;
   const teamId = params["teamId"] ?? "";
   const online = io.online();
 
   const spec = useMemo(
-    (): ReadSpec<"R10", Installation[]> => ({
+    (): ReadSpec<"R9", Installation[]> => ({
       reads: [{ op: "github_installations.list", item: { team_id: teamId }, pages: "all" }],
       offline: "unreadable",
       returnTo,
@@ -80,7 +74,10 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
     setErrors({});
     action.run(CREATE, values, { ids: { team_id: teamId } }, "screens.projectSettings.states.created", (item) => {
       const projectId = item["project_id"];
-      if (typeof projectId === "string") navigate(generatePath(routePath("R8"), { projectId }), { state: { created: true } });
+      if (typeof projectId === "string") {
+        const query = new URLSearchParams({ item: "projects", project: projectId });
+        navigate(`${generatePath(routePath("R9"), { teamId })}?${query}`, { state: { created: true } });
+      }
     });
   };
 
@@ -181,8 +178,7 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
 
   return (
     <>
-      <TopBar title={t("routes.projectNew.title")} description={teamName} />
-      {role === "member" ? null : <GithubConnect client={client} io={io} teamId={teamId} returnTo={returnTo} ready={frame.deviceOpening !== true} onLinked={read.reload} />}
+      <h2>{t("routes.projectNew.title")}</h2>
       {body}
       <ConfirmDialog
         open={action.blind}

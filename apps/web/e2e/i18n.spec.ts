@@ -8,7 +8,7 @@ test.use({ locale: "en-US", timezoneId: "America/Los_Angeles" });
 
 test("英語のブラウザーでは英語の文を出し、日時は利用者の時刻帯で出す", async ({ page }) => {
   await page.goto(`${DUMMY}/me`);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("My settings");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Settings");
   expect(await page.getAttribute("html", "lang")).toBe("en");
   await expect(page.locator(".nd-teams > button")).toHaveAccessibleName("Switch team. Current: All teams");
   // 2026-01-02T03:04 UTC は、ロサンゼルスでは前の日

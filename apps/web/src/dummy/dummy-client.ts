@@ -39,6 +39,7 @@ import machineRegistrationsCreate from "@nd-factory/contracts/generated/dummy/ma
 import machineRegistrationsGet from "@nd-factory/contracts/generated/dummy/machine_registrations.get.json";
 import machinesCreate from "@nd-factory/contracts/generated/dummy/machines.create.json";
 import machinesDelete from "@nd-factory/contracts/generated/dummy/machines.delete.json";
+import machineTeamsUpdate from "@nd-factory/contracts/generated/dummy/machine_teams.update.json";
 import machinesList from "@nd-factory/contracts/generated/dummy/machines.list.json";
 import modelKeysCreate from "@nd-factory/contracts/generated/dummy/model_keys.create.json";
 import modelKeysDelete from "@nd-factory/contracts/generated/dummy/model_keys.delete.json";
@@ -72,6 +73,7 @@ import repositoriesAdd from "@nd-factory/contracts/generated/dummy/repositories.
 import repositoriesList from "@nd-factory/contracts/generated/dummy/repositories.list.json";
 import repositoriesRemove from "@nd-factory/contracts/generated/dummy/repositories.remove.json";
 import seatsDelete from "@nd-factory/contracts/generated/dummy/seats.delete.json";
+import seatsLeave from "@nd-factory/contracts/generated/dummy/seats.leave.json";
 import seatsList from "@nd-factory/contracts/generated/dummy/seats.list.json";
 import seatsUpdate from "@nd-factory/contracts/generated/dummy/seats.update.json";
 import spendCapsUpdate from "@nd-factory/contracts/generated/dummy/spend_caps.update.json";
@@ -135,6 +137,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "seats.list": seatsList as DummyDoc,
   "seats.update": seatsUpdate as DummyDoc,
   "seats.delete": seatsDelete as DummyDoc,
+  "seats.leave": seatsLeave as DummyDoc,
   "invitations.list": invitationsList as DummyDoc,
   "invitations.create": invitationsCreate as DummyDoc,
   "invitations.accept": invitationsAccept as DummyDoc,
@@ -193,6 +196,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "local_runs.list": localRunsList as DummyDoc,
   "machines.create": machinesCreate as DummyDoc,
   "machines.delete": machinesDelete as DummyDoc,
+  "machine_teams.update": machineTeamsUpdate as DummyDoc,
   "machine_downloads.list": machineDownloadsList as DummyDoc,
   "machine_registrations.create": machineRegistrationsCreate as DummyDoc,
   "machine_registrations.get": machineRegistrationsGet as DummyDoc,

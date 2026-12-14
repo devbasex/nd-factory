@@ -270,7 +270,7 @@ textarea {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-base);
   background: var(--color-surface);
-  color: inherit;
+  color: var(--color-text);
 }
 .nd-dialog-actions {
   display: flex;
@@ -566,7 +566,7 @@ textarea {
   color: var(--color-header-muted);
 }
 .nd-logo > span,
-.nd-find > span {
+.nd-find > :is(span, kbd) {
   display: none;
 }
 .nd-count {
@@ -578,6 +578,56 @@ textarea {
   font-size: var(--font-size-note);
   background: var(--color-tone-failed-bg);
   color: var(--color-tone-failed-text);
+}
+
+/* 検索・コマンド。候補だけを送り、入力欄と件数はいつも見せる */
+.nd-search[open] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  inline-size: min(40rem, calc(100vw - 2 * var(--space-2)));
+  max-inline-size: none;
+  max-block-size: min(36rem, calc(100dvh - 2 * var(--space-8)));
+  margin-block-start: var(--space-8);
+  padding: var(--space-3);
+}
+.nd-search-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.nd-search-top > input {
+  flex: 1;
+  min-inline-size: 0;
+  font-size: var(--font-size-input);
+}
+.nd-search > .nd-note {
+  margin: 0;
+}
+.nd-search-list {
+  flex: 1;
+  min-block-size: 0;
+  overflow-y: auto;
+}
+.nd-search-group {
+  margin-block: var(--space-2) var(--space-1);
+  font-size: var(--font-size-note);
+  font-weight: 700;
+  color: var(--color-muted);
+}
+.nd-search-option {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-block-size: var(--size-target-min);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-base);
+  cursor: pointer;
+}
+.nd-search-option[aria-selected="true"] {
+  background: var(--color-selected);
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
 }
 
 /* 押すと開く面（チームの切り替えとアカウント欄） */
@@ -763,23 +813,87 @@ textarea {
   inset-inline-start: 0;
 }
 
-/* 持ち主のチームの管理の画面の行き先 */
-.nd-team-links ul {
+/* 設定の区分のタブと項目の行 */
+.nd-settings {
+  padding: var(--space-4);
+}
+.nd-settings-title {
+  margin: 0 0 var(--space-3);
+}
+.nd-settings-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-block-end: var(--space-3);
+}
+.nd-settings-tabs ul {
   display: flex;
   flex-wrap: wrap;
   gap: 0 var(--space-4);
   list-style: none;
-  margin: 0;
-  padding: 0 var(--space-4);
+  margin: 0 0 var(--space-3);
+  padding: 0;
   border-block-end: 1px solid var(--color-border);
 }
-.nd-team-links a {
+.nd-settings-tabs a {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-block-size: 44px;
   color: inherit;
   text-decoration: none;
 }
-.nd-team-links a[aria-current="page"] {
+.nd-settings-tabs a[aria-current="page"] {
   font-weight: 700;
   box-shadow: inset 0 -2px 0 var(--color-primary-bg);
+}
+.nd-settings-tabs .nd-count,
+.nd-account .nd-count {
+  position: static;
+  margin-inline-start: var(--space-1);
+}
+.nd-settings-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.nd-settings-item {
+  border-block-end: 1px solid var(--color-border);
+}
+.nd-settings-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  inline-size: 100%;
+  min-block-size: 44px;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.nd-settings-name {
+  display: flex;
+  flex-direction: column;
+  margin-inline-end: auto;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.nd-settings-mark {
+  inline-size: 1.5em;
+  text-align: center;
+}
+.nd-settings-item[data-item-state="action"] [data-part="item-state"],
+.nd-settings-item[data-item-state="action"] .nd-settings-mark {
+  color: var(--color-tone-failed-text);
+}
+.nd-settings-body {
+  padding-block-end: var(--space-3);
 }
 
 /* 下端の帯。スマートフォンでは出さない */
@@ -810,7 +924,7 @@ textarea {
     display: none;
   }
   .nd-logo > span,
-  .nd-find > span {
+  .nd-find > :is(span, kbd) {
     display: inline;
   }
   .nd-find {

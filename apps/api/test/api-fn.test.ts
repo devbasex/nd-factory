@@ -196,11 +196,11 @@ describe("tableNamesOf", () => {
 
 const ROUTES = routesData as readonly { path: string; operation: string }[];
 
-// #4 が処理を持つ 18 の操作（利用者とログインの 7 つと、チーム・席・招待の 11）
+// #4 が処理を持つ 19 の操作（利用者とログインの 7 つと、チーム・席・招待の 12）
 const SIGNIN_TEAM_OPERATIONS = OPERATIONS.filter((op) => op.owner === "#4").map((op) => op.name);
 
 // #399・#400・#402 が処理を持つ、人が呼ぶ 15 の操作（手元のマシンの 4 つと、手元の会話の読み出しの 2 つと、ndf run の進み具合と、手元の入力の 3 つと、#617 のセッションのコンテナの 5 つ）
-const LOCAL_USER_OPERATIONS = ["local_inputs.create", "local_inputs.list", "local_inputs.withdraw", "local_messages.list", "local_runs.list", "local_sessions.list", "machine_downloads.list", "machine_registrations.create", "machine_registrations.get", "machines.create", "machines.delete", "machines.list", "session_containers.create", "session_containers.delete", "session_containers.list", "session_containers.resume", "session_containers.stop"];
+const LOCAL_USER_OPERATIONS = ["local_inputs.create", "local_inputs.list", "local_inputs.withdraw", "local_messages.list", "local_runs.list", "local_sessions.list", "machine_downloads.list", "machine_registrations.create", "machine_registrations.get", "machine_teams.update", "machines.create", "machines.delete", "machines.list", "session_containers.create", "session_containers.delete", "session_containers.list", "session_containers.resume", "session_containers.stop"];
 // #5 が処理を持つ 11 の操作（プロジェクト・GitHub App の導入・リポジトリ）と、#285 が処理を持つ 5 の操作（割り当てを移す・閉じる）
 const PROJECT_OPERATIONS = OPERATIONS.filter((op) => op.features.some((f) => f === "F4" || f === "F5" || f === "F6")).map((op) => op.name);
 // #6 が処理を持つ 11 の操作（スプリント・レーン・進捗の事象・実行の場所）
@@ -227,15 +227,15 @@ describe("defaultApiDeps", () => {
     AWS_REGION: "us-west-2",
   };
 
-  it("操作の表で #4 が持つ操作は 18 ある", () => {
-    expect(SIGNIN_TEAM_OPERATIONS).toHaveLength(18);
+  it("操作の表で #4 が持つ操作は 19 ある", () => {
+    expect(SIGNIN_TEAM_OPERATIONS).toHaveLength(19);
   });
 
   it("操作の表の F4〜F6 の操作は 16 ある", () => {
     expect(PROJECT_OPERATIONS).toHaveLength(16);
   });
 
-  it("ハンドラーの表の鍵が、操作の表の #4 の 18 と #5・#285 の 16 の操作と、手元のマシンと手元の会話の 10 と、#6 の 11 の操作と、#8 の 4 の操作と、#286・#606 の 7 の操作と、操作の記録の読み出しに一致する（条件 37・#287・#399・#400・#402）", () => {
+  it("ハンドラーの表の鍵が、操作の表の #4 の 19 と #5・#285 の 16 の操作と、手元のマシンと手元の会話の 10 と、#6 の 11 の操作と、#8 の 4 の操作と、#286・#606 の 7 の操作と、操作の記録の読み出しに一致する（条件 37・#287・#399・#400・#402）", () => {
     const deps = defaultApiDeps(env, new FakeStore().asClient());
     expect(Object.keys(deps.handlers).sort()).toEqual([...HANDLED_OPERATIONS].sort());
     expect(deps.operations).toBe(OPERATIONS);
@@ -360,12 +360,13 @@ describe("defaultApiDeps", () => {
   });
 });
 
-describe("委任の token と 18 の操作（条件 36）", () => {
-  // 委任の token で人だけの 11 の操作を呼ぶと、要求全体の 403 human_only で断ち、ハンドラーを呼ばない
+describe("委任の token と 19 の操作（条件 36）", () => {
+  // 委任の token で人だけの 12 の操作を呼ぶと、要求全体の 403 human_only で断ち、ハンドラーを呼ばない
   const HUMAN_ONLY = [
     "teams.create",
     "seats.update",
     "seats.delete",
+    "seats.leave",
     "invitations.create",
     "invitations.accept",
     "invitations.delete",
@@ -420,7 +421,7 @@ describe("委任の token と 18 の操作（条件 36）", () => {
     return { called, call };
   }
 
-  it("人だけの操作は 11 で、操作の表の delegationKind が無い操作と一致する", () => {
+  it("人だけの操作は 12 で、操作の表の delegationKind が無い操作と一致する", () => {
     const humanOnly = OPERATIONS.filter((op) => op.owner === "#4" && op.delegationKind === null).map((op) => op.name);
     expect([...humanOnly].sort()).toEqual([...HUMAN_ONLY].sort());
   });

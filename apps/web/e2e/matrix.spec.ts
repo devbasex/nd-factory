@@ -30,17 +30,13 @@ const READ_KIND: Record<RouteId, ReadKind> = {
   R1: "none",
   R2: "feed",
   R4: "list",
-  R10: "list",
-  R13: "list",
   R16: "list",
+  R19: "list",
   R17: "target",
   R3: "target",
   R5: "target",
   R6: "target",
-  R8: "target",
   R9: "target",
-  R11: "setting",
-  R12: "setting",
   R14: "setting",
 };
 
@@ -144,7 +140,8 @@ const outboxCount = (page: Page) =>
 
 function viewLocator(page: Page, view: View) {
   if (view === "signin") return page.locator('[data-state="signin"]');
-  return page.locator(`main [data-state="${view}"]`);
+  // 設定の「チーム」は、項目の中に利用量と監査ログの読み出しの状態を持つ。画面の状態は、外側の最初の 1 つで見る
+  return page.locator(`main [data-state="${view}"]`).first();
 }
 
 async function expectCombo(page: Page, url: string, expected: Expectation): Promise<void> {

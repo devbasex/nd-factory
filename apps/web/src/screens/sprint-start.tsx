@@ -35,12 +35,13 @@ type Machine = ListRow<"machines.list">;
 const START = "sprints.create";
 const FILTER = "issue_candidates.list";
 
-// 使える量の判定の理由。R12 へのリンクを添える（web-screens.md の「決めたことと理由」の上限）
+// 使える量の判定の理由。利用量と上限の項目へのリンクを添える（web-screens.md の「決めたことと理由」の上限）
 const CAP_REASONS: ReadonlySet<string> = new Set(["monthly_cap_reached", "place_not_allowed", "inference_not_allowed", "currency_mismatch"]);
 
 // 始められない理由のうち、ほかの画面へ移って直すもの（sprints.md の「始める流れ」）
 const NEXT_OF: Readonly<Record<string, { to: "R14" | "R3"; key: MessageKey }>> = {
   not_machine_owner: { to: "R14", key: "screens.sprintStart.actions.openMachines" },
+  team_not_enabled: { to: "R14", key: "screens.sprintStart.actions.openMachines" },
   repo_not_allowed: { to: "R14", key: "screens.sprintStart.actions.openMachines" },
   ndf_unusable: { to: "R14", key: "screens.sprintStart.actions.openMachines" },
   issue_in_progress: { to: "R3", key: "screens.sprintStart.actions.openSprints" },
@@ -237,7 +238,7 @@ function UsageSection({ usage, unread }: { usage: Usage | null; unread: boolean 
   );
 }
 
-// 使える量の判定の理由と、R12 へのリンク。チームが分からなければリンクを出さない
+// 使える量の判定の理由と、設定の「チーム」（R9）の利用量と上限へのリンク。チームが分からなければリンクを出さない
 function CapReason({ reason, teamId }: { reason: string; teamId: string | null }) {
   const { t } = useI18n();
   return (
@@ -247,7 +248,7 @@ function CapReason({ reason, teamId }: { reason: string; teamId: string | null }
       </p>
       {teamId === null ? null : (
         <p>
-          <Link className="nd-link-block" to={generatePath(routePath("R12"), { teamId })}>
+          <Link className="nd-link-block" to={`${generatePath(routePath("R9"), { teamId })}?item=usage`}>
             {t("screens.sprintStart.actions.openUsage")}
           </Link>
         </p>
@@ -361,8 +362,11 @@ function TeamReads({
   return null;
 }
 
-// レーンを流す自分のマシン。登録待ちと止めたマシンでは始められないので出さない
-function MachineSection({ machines, value, onChange, errorKey }: { machines: readonly Machine[] | null; value: string; onChange: (id: string) => void; errorKey: MessageKey | undefined }) {
+// プロジェクトのチームを、そのマシンで使用しているか。まだ選んでいないマシンと、チームを読めないときは、使用しているとみなす（断るのは API）
+const usesTeam = (machine: Machine, teamId: string | null): boolean => teamId === null || (machine.enabled_team_ids?.includes(teamId) ?? true);
+
+// レーンを流す自分のマシン。登録待ちと止めたマシンでは始められないので出さない。使用するチームをオフにしたマシンは、理由を添えて選べなくする
+function MachineSection({ machines, teamId, value, onChange, errorKey }: { machines: readonly Machine[] | null; teamId: string | null; value: string; onChange: (id: string) => void; errorKey: MessageKey | undefined }) {
   const { t } = useI18n();
   return (
     <section aria-label={t("fields.sprints_create.machine_id.label")} data-section="machine">
@@ -383,7 +387,10 @@ function MachineSection({ machines, value, onChange, errorKey }: { machines: rea
           value={value}
           options={[
             ...(value === "" ? [{ value: "", label: t("screens.sprintStart.items.chooseMachine") }] : []),
-            ...machines.map((m) => ({ value: m.machine_id, label: m.state === "offline" ? t("screens.sprintStart.items.machineOffline", { name: m.name }) : m.name })),
+            ...machines.map((m) => {
+              const off = !usesTeam(m, teamId);
+              return { value: m.machine_id, disabled: off, label: off ? t("screens.sprintStart.items.machineTeamOff", { name: m.name }) : m.state === "offline" ? t("screens.sprintStart.items.machineOffline", { name: m.name }) : m.name };
+            }),
           ]}
           onChange={onChange}
         />
@@ -498,9 +505,10 @@ export function SprintStartScreen({ client, io, frame, params }: RouteScreenProp
   const capReason = blockedBy ?? (start.rejected !== null && CAP_REASONS.has(start.rejected) ? start.rejected : null);
 
   // つながっているマシンか、登録したマシンが 1 台だけなら、それを選んでおく
-  const connected = (machines ?? []).filter((m) => m.state === "online");
-  const only = connected.length === 1 ? connected[0] : machines?.length === 1 ? machines[0] : undefined;
-  const machineId = machine !== "" ? machine : (only?.machine_id ?? "");
+  const usable = (machines ?? []).filter((m) => usesTeam(m, teamOfProject));
+  const connected = usable.filter((m) => m.state === "online");
+  const only = connected.length === 1 ? connected[0] : usable.length === 1 ? usable[0] : undefined;
+  const machineId = usable.some((m) => m.machine_id === machine) ? machine : (only?.machine_id ?? "");
 
   const toggle = (issue: string, on: boolean) => {
     setSelected((list) => (on ? [...list.filter((i) => i !== issue), issue] : list.filter((i) => i !== issue)));
@@ -568,6 +576,7 @@ export function SprintStartScreen({ client, io, frame, params }: RouteScreenProp
         {machinesRead.kind === "loading" ? null : (
           <MachineSection
             machines={machines}
+            teamId={teamOfProject}
             value={machineId}
             onChange={(id) => {
               setMachine(id);

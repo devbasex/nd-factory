@@ -13,7 +13,7 @@ import { SessionFeedContext } from "../local/session-feed.ts";
 import { sessionPath } from "../local/session-nav.tsx";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, BlindDialog } from "../shared/settings-parts.tsx";
-import { CreateTeam } from "../team.tsx";
+import { CreateTeam } from "../team-create.tsx";
 
 // R2 最初の画面。最後に開いたセッションの会話（R17）へ移し、無ければ次にすることを案内する（web-routes.md の「画面マップ」）
 
@@ -86,7 +86,7 @@ function Guide({ sessions, machines }: { sessions: number; machines: number }) {
     <section className="nd-empty" data-state={sessions === 0 ? "empty" : "rows"} data-guide={next}>
       <p>{t(`screens.home.${next}`)}</p>
       {machines === 0 ? (
-        <Link className="nd-link-block" to={`${routePath("R14")}#machines`}>
+        <Link className="nd-link-block" to={routePath("R19")}>
           {t("screens.home.openMachines")}
         </Link>
       ) : (

@@ -1,0 +1,84 @@
+import { describe, expect, it, afterEach } from "vitest";
+import type { ListRow } from "../src/app/operations.ts";
+import { attentionCounts, attentionOf, SettingsPlaceContext, type Attention } from "../src/screens/settings/attention.ts";
+import { type SettingsItem, SettingsFrame } from "../src/screens/settings/settings-frame.tsx";
+import { click, render, unmountAll } from "./support/render.tsx";
+
+// 設定の 3 区分の枠（#621）。要対応の数え方・タブの件数・次にする対応・項目の行
+
+type Machine = ListRow<"machines.list">;
+const machine = (over: Partial<Machine> = {}) =>
+  ({ machine_id: "mch_a", name: "acme-pc", state: "online", runtime_outdated: false, paused: false, last_heartbeat_at: null, ...over }) as Machine;
+
+afterEach(unmountAll);
+
+describe("要対応の数え方", () => {
+  it("チームが無い・マシンが無い・送信の止まったマシンを数え、読めていない値からは数えない", () => {
+    expect(attentionOf({ teams: null, machines: null })).toEqual([]);
+    expect(attentionOf({ teams: [{ team_id: "team_a" }], machines: [machine()] })).toEqual([]);
+    const list = attentionOf({ teams: [], machines: [] });
+    expect(list.map((a) => [a.tab, a.item])).toEqual([
+      ["team", "create"],
+      ["machines", "register"],
+    ]);
+    const machines = attentionOf({ teams: [{ team_id: "team_a" }], machines: [machine({ state: "suspended" }), machine({ machine_id: "mch_b", runtime_outdated: true }), machine({ machine_id: "mch_c" })] });
+    expect(machines.map((a) => a.machineId)).toEqual(["mch_a", "mch_b"]);
+    expect(attentionCounts([...list, ...machines])).toEqual({ me: 0, machines: 3, team: 1 });
+  });
+});
+
+describe("設定の枠", () => {
+  const ITEMS: SettingsItem[] = [
+    { id: "profile", title: "settings.me.profile", state: "done", value: "acme", body: <p>プロフィールの中身</p> },
+    { id: "notifications", title: "settings.me.notifications", state: "unset", value: null, body: <p>通知の中身</p> },
+  ];
+  const draw = (attention: readonly Attention[], items: readonly SettingsItem[] = ITEMS, at = "/me") =>
+    render(
+      <SettingsPlaceContext value={{ attention, teamId: "team_a" }}>
+        <SettingsFrame tab="me" items={items} />
+      </SettingsPlaceContext>,
+      {},
+      at,
+    ).host;
+  const count = (host: HTMLElement, tab: string) => host.querySelector(`[data-count="${tab}"]`)?.textContent ?? null;
+
+  it("区分のタブに要対応の件数を出し、0 件の区分には出さない", () => {
+    const host = draw(attentionOf({ teams: [], machines: [machine({ state: "suspended" }), machine({ machine_id: "mch_b", state: "suspended" })] }));
+    expect([...host.querySelectorAll("[data-tab]")].map((a) => [a.getAttribute("data-tab"), a.getAttribute("href")])).toEqual([
+      ["me", "/me"],
+      ["machines", "/me/machines"],
+      ["team", "/t/team_a"],
+    ]);
+    expect(count(host, "me")).toBeNull();
+    expect(count(host, "machines")).toBe("2");
+    expect(count(host, "team")).toBe("1");
+    expect(host.querySelector('[data-tab="machines"]')!.textContent).toContain("要対応 2 件");
+  });
+
+  it("この区分に要対応が無ければ、ほかの区分の要対応を次の対応に出し、その項目へ移る", () => {
+    const host = draw(attentionOf({ teams: [{ team_id: "team_a" }], machines: [machine({ state: "suspended" })] }));
+    const next = host.querySelector('[data-part="next"]')!;
+    expect(next.querySelector("a")!.getAttribute("href")).toBe("/me/machines?item=environment&machine=mch_a");
+  });
+
+  it("要対応が無ければ、その旨を出す", () => {
+    const host = draw([]);
+    expect(host.querySelector('[data-part="next"]')!.textContent).toBe("対応が必要な設定はありません");
+  });
+
+  it("項目の行に状態と今の値を出し、押すとその場で開く。?item= の項目は開いて出す", () => {
+    const host = draw([], [...ITEMS, { id: "teams", title: "settings.me.teams", state: "action", value: "0", body: <p>所属チームの中身</p> }], "/me?item=notifications");
+    const row = (id: string) => host.querySelector<HTMLElement>(`[data-item="${id}"]`)!;
+    expect(row("profile").getAttribute("data-item-state")).toBe("done");
+    expect(row("profile").querySelector('[data-part="item-state"]')!.textContent).toBe("設定済み");
+    expect(row("notifications").querySelector('[data-part="item-state"]')!.textContent).toBe("未設定");
+    expect(row("profile").querySelector<HTMLElement>(".nd-settings-body")!.hidden).toBe(true);
+    expect(row("notifications").querySelector<HTMLElement>(".nd-settings-body")!.hidden).toBe(false);
+    click(row("profile").querySelector("button"));
+    expect(row("profile").querySelector("button")!.getAttribute("aria-expanded")).toBe("true");
+    expect(row("notifications").querySelector<HTMLElement>(".nd-settings-body")!.hidden).toBe(true);
+    // この区分の要対応の項目を、次の対応で開く
+    click(host.querySelector('[data-part="next"] button'));
+    expect(row("teams").querySelector<HTMLElement>(".nd-settings-body")!.hidden).toBe(false);
+  });
+});

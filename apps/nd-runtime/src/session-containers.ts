@@ -30,7 +30,7 @@ const SIDECAR_TRIES = 60;
 const IMAGE_DIR = "session-image";
 
 /** session.sh の終了コードが示す失敗の種類 */
-const EXIT_CODES: Readonly<Record<number, SessionProblemCode>> = { 10: "github_login_required", 11: "repo_not_writable", 12: "clone_failed", 13: "claude_login_required", 14: "claude_failed" };
+const EXIT_CODES: Readonly<Record<number, SessionProblemCode>> = { 10: "github_login_required", 11: "repo_not_writable", 12: "clone_failed", 13: "claude_login_required", 14: "claude_failed", 15: "issue_authors_open" };
 
 export type SessionManagerDeps = {
   /** 状態ディレクトリ（イメージの組み立てに使うファイルを置く） */
@@ -55,8 +55,11 @@ export type SessionManager = {
   state(): Promise<HeartbeatContainers>;
   /** 動いているセッションのコンテナの中で、コマンドを打つ実行器 */
   runnerOf(sessionId: string, command: string): CommandRunner;
-  /** 受け取った指示を裏で処理する。セッションごとに 1 つずつ順に進め、処理の途中の指示と、結果を送っていない指示は二重に受けない */
-  accept(instructions: readonly SessionInstruction[]): void;
+  /**
+   * 受け取った指示を裏で処理する。セッションごとに 1 つずつ順に進め、処理の途中の指示と、結果を送っていない指示は二重に受けない。
+   * `enabledTeams` は使用するチームの写しで、受け取るたびに置き換える。ここに無いチームのセッションは始めない
+   */
+  accept(instructions: readonly SessionInstruction[], enabledTeams: readonly string[]): void;
   /** まだ送っていない知らせ */
   reports(): readonly SessionReport[];
   sent(reports: readonly SessionReport[]): void;
@@ -145,6 +148,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const tails = new Map<string, Promise<void>>();
   let pending: SessionReport[] = [];
   let image: Promise<string> | null = null;
+  let teams: readonly string[] = [];
 
   const keyOf = (i: { session_id: string; generation: number }): string => `${i.session_id}#${i.generation}`;
 
@@ -292,6 +296,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   };
 
   const start = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
+    // 使用するチームでないか、チームが分からなければ、何も作らずに断る
+    if (i.team_id === undefined || !teams.includes(i.team_id)) throw new SessionFailure("team_not_enabled", "");
     const names = sessionNames(i.session_id, machineId);
     step("image");
     const usable = await version();
@@ -304,7 +310,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     await must("container_failed", ["volume", "create", RELAY_VOLUME]);
     await script(await launch(oneOff(tag, ["--user", "0", "--network", "none", ...volume(names.auth, "/auth"), ...volume(RELAY_VOLUME, RELAY_ROOT)], ["init", i.session_id])), "container_failed");
     await ensureCollector();
-    // マシンの GitHub のアカウントで、書き込めるかを確かめる。確かめられなければ始めない（machine-security.md の T7）
+    // マシンの GitHub のアカウントで、書き込めるかを確かめる。確かめられなければ始めない（machine-security.md の T8）
     await script(await launch(oneOff(tag, ["--cap-drop", "ALL", ...authMounts(names.auth)], ["access", i.repository])), "clone_failed");
 
     step("container");
@@ -453,7 +459,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       });
       return { state, sessions: sessions.slice(0, SESSION_CONTAINERS_MAX) };
     },
-    accept: (instructions) => {
+    accept: (instructions, enabledTeams) => {
+      teams = enabledTeams;
       for (const i of instructions) {
         const key = keyOf(i);
         if ((latest.get(i.session_id) ?? 0) > i.generation || working.has(key) || pending.some((r) => keyOf(r) === key && r.kind !== "step")) continue;

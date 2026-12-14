@@ -14,7 +14,6 @@
   "nav": {
     "list": "セッションの一覧",
     "waitingList": "承認待ちの一覧",
-    "searchSoon": "検索（準備中）",
     "team": "チーム {{name}} の管理",
     "waiting_one": "待っているもの {{count}} 件",
     "waiting_other": "待っているもの {{count}} 件"
@@ -45,6 +44,22 @@
       "account": "Claude アカウント",
       "merged_one": "本日のマージ {{count}} 件",
       "merged_other": "本日のマージ {{count}} 件"
+    },
+    "search": {
+      "title": "検索・コマンド",
+      "label": "セッション・プロジェクト・Issue・設定・操作を探す",
+      "results": "候補",
+      "kinds": {
+        "session": "セッション",
+        "project": "プロジェクト",
+        "issue": "キューの Issue",
+        "setting": "設定",
+        "action": "操作"
+      },
+      "found_one": "{{count}} 件",
+      "found_other": "{{count}} 件",
+      "none": "見つかりません",
+      "truncated": "種類ごとに {{count}} 件まで出しています。文字を足すと絞れます"
     }
   },
   "boot": {
@@ -137,6 +152,9 @@
     },
     "localSession": {
       "title": "手元の会話"
+    },
+    "machines": {
+      "title": "自分のマシン"
     }
   },
   "state": {
@@ -248,6 +266,7 @@
       "issue_in_progress": "同じ課題を進めているスプリントがあります。終わるのを待つか、そのスプリントを取り消してください",
       "not_machine_owner": "自分のマシンでないか、登録を解除したマシンです。自分のマシンを選んでください",
       "repo_not_allowed": "選んだマシンは、このリポジトリを流すことを許していません。マシンでリポジトリを許してください",
+      "team_not_enabled": "選んだマシンでは、このプロジェクトのチームがオフです。自分の設定の手元のマシンの「使用するチーム」でオンにしてください",
       "ndf_unusable": "選んだマシンで NDF か tmux を使えません。マシンで入れてから、つながるのを待ってください",
       "lane_running": "もう取り消しています。マシンで止まるまで待ってください",
       "launch_failed": "マシンで ndf run を起動できませんでした",
@@ -269,6 +288,7 @@
       "container_failed": "コンテナを起動できませんでした。出力を読み、マシンの Docker を直してから、やり直してください",
       "container_missing": "コンテナがマシンから消えています。再開すると、残っているボリュームから作り直します",
       "clone_failed": "リポジトリを取得できませんでした。ブランチの名前とネットワークを確かめてから、やり直してください",
+      "issue_authors_open": "公開リポジトリなのに、だれの Issue でも開発する設定になっています。リポジトリの .ndf/release.json の queue.authors を all から auto か write に変えてから、やり直してください",
       "claude_login_required": "マシンの Claude のログインが要ります。認証を設定してから、やり直してください",
       "claude_failed": "Claude を起動できませんでした。出力を読んでから、再開してください",
       "stop_failed": "コンテナを停止できませんでした。マシンの Docker を確かめてから、もう一度停止してください",
@@ -635,6 +655,7 @@
         "all": "すべて",
         "chooseMachine": "マシンを選ぶ",
         "machineOffline": "{{name}}（つながっていない。つながるまで待ちになる）",
+        "machineTeamOff": "{{name}}（使用するチームがオフ）",
         "machinesUnread": "自分のマシンを読めませんでした"
       },
       "empty": {
@@ -812,6 +833,17 @@
           "unselected": "選んでください",
           "no_longer_used": "使わなくなった",
           "compromised": "盗まれた・なくした・疑わしい"
+        },
+        "teams": {
+          "title": "使用するチーム",
+          "help": "オンにしたチームのプロジェクトを、このマシンで開発できます。開始できるのは自分だけです。初めは、所属するすべてのチームがオンです。一度変えると、後から参加したチームはオフで始まります",
+          "publicHelp": "公開リポジトリのキューは、書き込み権限のある人が作成した Issue だけを開発します",
+          "saved": "使用するチームを保存しました",
+          "off": "オフにする",
+          "offTitle": "使用するチームから外しますか",
+          "offBody": "{{machine}} で、{{team}} のプロジェクトの開発を新しく始められなくします。スプリントの、動いているレーンは終わるまで続き、待っているレーンは始まりません。止めるには、スプリントの画面で取り消してください",
+          "offKeep": "終わるまで続ける",
+          "offStop": "停止する（会話と作業内容は残ります）"
         },
         "laneRepos": "画面から開発を流すことを許したリポジトリ",
         "laneConcurrency": "同時に進める課題 {{count}} 件",
@@ -1511,6 +1543,13 @@
         "invalid": "理由を書き直してください"
       }
     },
+    "machine_teams_update": {
+      "use": {
+        "label": "動いているセッション",
+        "required": "動いているセッションをどうするかを選んでください",
+        "invalid": "動いているセッションをどうするかを選び直してください"
+      }
+    },
     "spend_caps_update": {
       "amount": {
         "label": "月間上限額",
@@ -1839,6 +1878,94 @@
   },
   "plans": {
     "unlimited": "上限なし"
+  },
+  "settings": {
+    "title": "設定",
+    "attentionCount_one": "要対応 {{count}} 件",
+    "attentionCount_other": "要対応 {{count}} 件",
+    "attention": {
+      "noTeam": "チームの作成が必要です",
+      "noMachine": "Claude セッションを動かすマシンが必要です",
+      "machine": "マシンの動作環境に対応が必要です"
+    },
+    "next": {
+      "title": "次にする対応",
+      "act": "対応する",
+      "none": "対応が必要な設定はありません"
+    },
+    "tabs": {
+      "label": "設定の区分",
+      "me": "自分",
+      "machines": "自分のマシン",
+      "team": "チーム"
+    },
+    "states": {
+      "done": "設定済み",
+      "unset": "未設定",
+      "action": "要対応"
+    },
+    "me": {
+      "profile": "一般",
+      "noName": "呼び名なし",
+      "logins": "サインイン方法",
+      "notifications": "通知",
+      "notificationsNone": "画面を開いていないときも、承認の依頼などを受け取れます",
+      "notificationsCount_one": "通知先 {{count}} 件",
+      "notificationsCount_other": "通知先 {{count}} 件",
+      "delegations": "委任",
+      "delegationsCount_one": "有効な委任 {{count}} 件",
+      "delegationsCount_other": "有効な委任 {{count}} 件",
+      "teams": "所属チーム",
+      "teamsLead": "チームを作成するか、招待リンクから参加してください。",
+      "manage": "管理",
+      "view": "表示",
+      "leave": "抜ける",
+      "leaveTitle": "チームから抜ける",
+      "leaveBody": "{{name}} から抜けます。チームのプロジェクトとセッションは見えなくなります。戻るには、もう一度招待を受けてください。最後のオーナーは抜けられません。",
+      "left": "チームから抜けました"
+    },
+    "machines": {
+      "choose": "設定するマシン",
+      "register": "マシンの登録",
+      "registerValue": "Claude セッションを動かすマシンが必要です",
+      "registerLead": "手元の PC か、SSH で接続できるサーバーを登録してください。",
+      "environment": "動作環境",
+      "suspended": "送信を一時停止しています",
+      "containers": "コンテナ",
+      "containersNone": "セッションを開始すると、自動で作成されます",
+      "containersCount_one": "集めている置き場 {{count}} 件",
+      "containersCount_other": "集めている置き場 {{count}} 件",
+      "limits": "同時実行の上限",
+      "limitsUnknown": "マシンがまだ知らせていません",
+      "teams": "使用するチーム",
+      "teamsNone": "使うチームがありません",
+      "removal": "登録の解除",
+      "removalValue": "使わなくなったとき、紛失・盗難のとき",
+      "removalLead": "解除すると、このマシンではセッションを開始できなくなります。"
+    },
+    "team": {
+      "choose": "設定するチーム",
+      "ownerOnly": "変えられるのはオーナーだけです。メンバーには、見られる項目だけを出しています。",
+      "name": "チームの名前",
+      "members": "メンバーと招待",
+      "memberCount_one": "{{count}} 人",
+      "memberCount_other": "{{count}} 人",
+      "invitingCount_one": "招待中 {{count}} 人",
+      "invitingCount_other": "招待中 {{count}} 人",
+      "github": "GitHub との接続",
+      "githubNone": "プロジェクトの作成に必要です",
+      "githubMember": "チームのプロジェクトは、オーナーが接続したリポジトリを使います。メンバーの設定は要りません。",
+      "repositoryCount_one": "リポジトリ {{count}} 件",
+      "repositoryCount_other": "リポジトリ {{count}} 件",
+      "projects": "プロジェクト",
+      "editProject": "設定",
+      "viewProject": "表示",
+      "backToProjects": "プロジェクトの一覧へ戻る",
+      "usage": "利用量と上限",
+      "audit": "監査ログ",
+      "auditOwner": "承認・招待・設定の変更の記録",
+      "auditMember": "自分の操作の記録"
+    }
   },
   "copy": {
     "action": "コピー",

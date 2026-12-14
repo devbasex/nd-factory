@@ -2,10 +2,10 @@ import type { Clock } from "@nd-factory/core/clock";
 import type { Handler } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
 import { invitationsAcceptHandler, invitationsCreateHandler, invitationsDeleteHandler, invitationsListHandler } from "./invitations.ts";
-import { seatsDeleteHandler, seatsListHandler, seatsUpdateHandler } from "./seats.ts";
+import { seatsDeleteHandler, seatsLeaveHandler, seatsListHandler, seatsUpdateHandler } from "./seats.ts";
 import { teamsCreateHandler, teamsGetHandler, teamsListHandler, teamsUpdateHandler } from "./teams.ts";
 
-// チームのモジュール。チームと席と招待の 11 操作のハンドラーを組む
+// チームのモジュール。チームと席と招待の 12 操作のハンドラーを組む
 
 // log は結果の種類だけを info で出す（メールアドレスと利用者の ID の一覧は出さない）。api-fn.ts の配線が渡す
 export type TeamModuleDeps = { readonly clock: Clock; readonly log?: Logger };
@@ -18,6 +18,7 @@ export const TEAM_OPERATION_NAMES = [
   "seats.list",
   "seats.update",
   "seats.delete",
+  "seats.leave",
   "invitations.list",
   "invitations.create",
   "invitations.accept",
@@ -35,6 +36,7 @@ export function createTeamHandlers(deps: TeamModuleDeps): Readonly<Record<TeamOp
     "seats.list": seatsListHandler(deps),
     "seats.update": seatsUpdateHandler(deps),
     "seats.delete": seatsDeleteHandler(deps),
+    "seats.leave": seatsLeaveHandler(deps),
     "invitations.list": invitationsListHandler(deps),
     "invitations.create": invitationsCreateHandler(deps),
     "invitations.accept": invitationsAcceptHandler(deps),

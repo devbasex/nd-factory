@@ -40,6 +40,8 @@ export type MachineServer = {
   /** セッションのコンテナの指示（終わりの知らせを受けるまで返す）と、受けた知らせ */
   sessionInstructions: SessionInstruction[];
   sessionReports: SessionReport[];
+  /** セッションのコンテナの指示に添える、使用するチーム */
+  enabledTeams: string[];
   /** 受けた承認資料。受けた課題は、応答の `lanes` の `approvals_wanted` から外れる */
   approvals: (ApprovalRequest | SessionApprovalRequest)[];
   /** 応答の `approvals_wanted`（資料を求めるセッションの承認） */
@@ -67,6 +69,7 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     laneResults: [],
     sessionInstructions: [],
     sessionReports: [],
+    enabledTeams: [],
     approvals: [],
     wantedApprovals: [],
     invalid: 0,
@@ -115,7 +118,7 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
       server.instructions = server.instructions.filter((i) => !results.some((r) => ("answer_id" in r ? "answer_id" in i && r.answer_id === i.answer_id : "lane_id" in i && r.lane_id === i.lane_id)));
       return reply(res, 200, { results: results.map(() => "recorded"), request_interval_seconds: opts.interval ?? 2 });
     }
-    if (req.path.endsWith("/session_instructions/list")) return reply(res, 200, { instructions: server.sessionInstructions, request_interval_seconds: opts.interval ?? 2 });
+    if (req.path.endsWith("/session_instructions/list")) return reply(res, 200, { instructions: server.sessionInstructions, enabled_team_ids: server.enabledTeams, request_interval_seconds: opts.interval ?? 2 });
     if (req.path.endsWith("/session_reports/create")) {
       const { reports } = sessionReportsRequest.parse(json);
       server.sessionReports.push(...reports);

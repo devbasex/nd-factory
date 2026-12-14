@@ -4558,6 +4558,36 @@
                   },
                   "reason": {
                     "type": "string",
+                    "const": "team_not_enabled"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
                     "const": "repo_not_allowed"
                   },
                   "fields": {
@@ -10373,7 +10403,9 @@
 
   {
     "name": "machines.list",
+
     "description": "list machines",
+
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -10402,6 +10434,7 @@
         "items"
       ]
     },
+
     "outputSchema": {
       "type": "array",
       "items": {
@@ -10670,6 +10703,20 @@
                         }
                       ]
                     },
+                    "enabled_team_ids": {
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "response_unverified_at": {
                       "anyOf": [
                         {
@@ -10701,6 +10748,7 @@
                     "max_stored_bytes",
                     "places",
                     "lanes",
+                    "enabled_team_ids",
                     "response_unverified_at"
                   ],
                   "additionalProperties": false
@@ -10814,6 +10862,7 @@
         ]
       }
     },
+
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": false,
@@ -12563,6 +12612,7 @@
                             "code": {
                               "type": "string",
                               "enum": [
+                                "team_not_enabled",
                                 "docker_unavailable",
                                 "docker_too_old",
                                 "image_failed",
@@ -12572,6 +12622,7 @@
                                 "container_failed",
                                 "container_missing",
                                 "clone_failed",
+                                "issue_authors_open",
                                 "claude_login_required",
                                 "claude_failed",
                                 "stop_failed",

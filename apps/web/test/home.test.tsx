@@ -24,7 +24,7 @@ const deviceOf = (value: unknown) =>
 
 const Where = () => <p data-at="">{useLocation().pathname}</p>;
 
-function show({ feed = FEED, last = null, at = "/", teams = [{ team_id: "team_a", name: "acme" }], locale = "ja" as "ja" | "en", opening = false, device = true }) {
+function show({ feed = FEED, last = null, at = "/", teams = [{ team_id: "team_a", name: "acme", my_role: "owner" }] as FrameState["teams"], locale = "ja" as "ja" | "en", opening = false, device = true }) {
   const io = {
     online: () => true,
     readTime: async () => null,
@@ -76,7 +76,7 @@ describe("最初の画面（R2）", () => {
   it("セッションもマシンも無ければ、マシンの登録へ案内する", async () => {
     const { host } = show({ feed: { ...FEED, machines: [], rows: [] } });
     await settle();
-    expect(host.querySelector('[data-guide="register"] a')?.getAttribute("href")).toBe("/me#machines");
+    expect(host.querySelector('[data-guide="register"] a')?.getAttribute("href")).toBe("/me/machines");
     const started = show({ feed: { ...FEED, rows: [] } });
     await settle();
     expect(started.host.querySelector('[data-guide="start"]')?.textContent).toContain("まだセッションがありません");
@@ -101,15 +101,24 @@ describe("最初の画面（R2）", () => {
 
 describe("アカウント欄", () => {
   it("設定・マシン・所属チームへの行き先と、サインアウトを出す", () => {
-    const { host } = render(<AccountMenu name="acme" teams={[{ team_id: "team_a", name: "acme-lab" }]} signout={<button type="button">サインアウト</button>} />);
+    const { host } = render(<AccountMenu name="acme" teams={[{ team_id: "team_a", name: "acme-lab" }]} attention={0} signout={<button type="button">サインアウト</button>} />);
     expect(host.querySelector("button")!.textContent).toBe("acme1 チームに所属");
     click(host.querySelector("button"));
     expect([...host.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["設定", "/me"],
-      ["マシン", "/me#machines"],
+      ["マシン", "/me/machines"],
       ["acme-lab", "/t/team_a"],
     ]);
     expect(buttonNamed(host, "サインアウト")).toBeDefined();
+  });
+
+  it("設定の要対応の件数を、欄と「設定」の行に出す。0 件なら出さない（#621）", () => {
+    const { host } = render(<AccountMenu name="acme" teams={[]} attention={2} signout={null} />);
+    expect(host.querySelector('[data-count="settings"]')!.textContent).toBe("2");
+    expect(host.querySelector("button")!.textContent).toContain("要対応 2 件");
+    click(host.querySelector("button"));
+    const settings = [...host.querySelectorAll("a")].find((a) => a.getAttribute("href") === "/me")!;
+    expect(settings.textContent).toBe("設定2要対応 2 件");
   });
 });
 

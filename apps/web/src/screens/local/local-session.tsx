@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router";
 import type { FrameState, ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { formatDateTime } from "../../i18n/format.ts";
-import { routePath } from "../../routes/route-table.ts";
+import { machineSettingsPath, routePath } from "../../routes/route-table.ts";
 import { OPEN_SUBAGENTS_MAX } from "../../transcript/engine.ts";
 import type { DisplayUnit } from "../../transcript/types.ts";
 import { findSubagent } from "../../transcript/subagent.ts";
@@ -532,7 +532,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
           notices={notices}
           action={(notice) =>
             notice.kind === "outdated" ? (
-              <Link className="nd-link-block" to={routePath("R14")}>
+              <Link className="nd-link-block" to={machineSettingsPath(machine?.machine_id)}>
                 {t("local.notices.updateSteps")}
               </Link>
             ) : null
