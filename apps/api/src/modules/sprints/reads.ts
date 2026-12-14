@@ -119,7 +119,8 @@ function laneView(row: LaneRow, mine: boolean, offlineSince: string | null) {
     status_unreadable: row.status_unreadable,
     offline_since: offlineSince,
     canceling: isCanceling(row),
-    can_resume: mine && row.state === "stopped" && !isCanceling(row),
+    // 続ける操作はやめた（#632 の段 2）
+    can_resume: false,
     updated_at: row.updated_at,
     version: row.version,
   };

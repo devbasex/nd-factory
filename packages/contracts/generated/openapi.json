@@ -17048,6 +17048,36 @@
                   "reason"
                 ],
                 "additionalProperties": false
+              },
+
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "sprints_retired"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
               }
             ]
           }
@@ -18738,6 +18768,35 @@
                   "reason": {
                     "type": "string",
                     "const": "ndf_unusable"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "sprints_retired"
                   },
                   "fields": {
                     "type": "array",

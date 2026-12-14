@@ -92,6 +92,11 @@
       "ok": false,
       "status": 409,
       "reason": "ndf_unusable"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "sprints_retired"
     }
   ],
   "byRole": null,

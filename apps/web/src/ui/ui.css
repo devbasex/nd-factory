@@ -1167,14 +1167,13 @@ textarea {
   gap: var(--space-2);
   padding-block: var(--space-2);
 }
-/* スマートフォンの幅では、上の帯の主操作も下端の固定の帯に出す。
-   下の固定の帯の高さを送りの余白に入れ、フォーカスした要素を帯の下に隠さない（WCAG 2.4.11） */
+/* スマートフォンの幅では、下の固定の帯の高さを送りの余白に入れ、フォーカスした要素を帯の下に隠さない（WCAG 2.4.11） */
 @media (max-width: 639px) {
   :root {
     --nd-bar-space: 0px;
     scroll-padding-block-end: calc(var(--nd-bar-height) + var(--nd-bar-space) + var(--space-2));
   }
-  :root:has(.nd-top-action, .nd-chat-dock) {
+  :root:has(.nd-chat-dock) {
     --nd-bar-space: calc(var(--size-target-min) + var(--space-8));
   }
   /* 答えの 3 つのボタンは狭い幅で 2 段に折り返すので、2 段分を空ける */
@@ -1189,31 +1188,15 @@ textarea {
     inset-block-end: var(--nd-bar-height);
     background: var(--color-ground);
   }
-  .nd-top-action {
-    position: fixed;
-    inset-block-end: var(--nd-bar-height);
-    inset-inline: 0;
-    padding: var(--space-2) var(--space-4);
-    background: var(--color-ground);
-    border-block-start: 1px solid var(--color-border);
-  }
-  .nd-body > main:has(.nd-top-action) {
-    padding-block-end: calc(var(--nd-bar-height) + var(--nd-bar-space) + var(--space-4));
-  }
 }
 /* 横にしたスマートフォン。下端の固定の帯を本文の流れに戻して、本文の高さを残す */
 @media (max-width: 639px) and (max-height: 499px) {
-  :root:has(.nd-top-action, .nd-answer-bar, .nd-chat-dock, .nd-composer) {
+  :root:has(.nd-answer-bar, .nd-chat-dock, .nd-composer) {
     --nd-bar-space: 0px;
   }
   .nd-answer-bar,
-  .nd-body .nd-chat-dock,
-  .nd-top-action {
+  .nd-body .nd-chat-dock {
     position: static;
-  }
-  .nd-top-action {
-    padding: 0;
-    border-block-start: none;
   }
 }
 .nd-choices {

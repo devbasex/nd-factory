@@ -139,6 +139,11 @@
       "ok": false,
       "status": 409,
       "reason": "issue_in_progress"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "sprints_retired"
     }
   ],
   "byRole": null,

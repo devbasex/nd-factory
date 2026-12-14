@@ -133,7 +133,7 @@
           "status_unreadable": false,
           "offline_since": null,
           "canceling": false,
-          "can_resume": true,
+          "can_resume": false,
           "version": 1,
           "repository": "acme/api",
           "state": "stopped",

@@ -294,6 +294,16 @@ describe("スプリントを始める（R4）", () => {
     expect(startButton(host)?.disabled).toBe(false);
   });
 
+  it("始められなくなったことと、セッションの一覧へのリンクを上に出し、409 sprints_retired を受けると新しいセッションへ案内する（#632 の段 2）", async () => {
+    const { host } = startScreen(handlerOf({ "sprints.create": () => ({ ok: false, status: 409, reason: "sprints_retired" }) }));
+    await rowsReady(host);
+    expect(host.querySelector("[data-retired]")?.textContent).toContain("スプリントは始められなくなりました");
+    expect(host.querySelector("[data-retired] a")?.getAttribute("href")).toBe("/");
+    pick(host, 1);
+    click(startButton(host));
+    await until(() => expect(host.textContent).toContain("一覧の「新しいセッション」から始めてください"));
+  });
+
   it("上限の 403 を受けると理由と R12 へのリンクを出す", async () => {
     const { host } = startScreen(handlerOf({ "sprints.create": () => ({ ok: false, status: 403, reason: "monthly_cap_reached" }) }));
     await rowsReady(host);

@@ -89,11 +89,10 @@ describe("押すと開く面", () => {
 });
 
 describe("状態を出す部品", () => {
-  it("上の帯は h1 と説明と主操作を出す", () => {
-    const { host } = render(<TopBar title="題" description="説明" action={<button type="button">主</button>} />);
+  it("上の帯は h1 と説明を出す", () => {
+    const { host } = render(<TopBar title="題" description="説明" />);
     expect(host.querySelector("h1")?.textContent).toBe("題");
     expect(host.textContent).toContain("説明");
-    expect(buttonNamed(host, "主")).toBeDefined();
   });
 
   it("ボタンは、つながりが要るのにオフラインだと押せず、理由を出す", () => {

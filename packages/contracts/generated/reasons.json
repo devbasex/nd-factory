@@ -1201,6 +1201,10 @@
       {
         "code": "issue_in_progress",
         "status": 409
+      },
+      {
+        "code": "sprints_retired",
+        "status": 409
       }
     ],
 
@@ -1327,6 +1331,10 @@
       },
       {
         "code": "ndf_unusable",
+        "status": 409
+      },
+      {
+        "code": "sprints_retired",
         "status": 409
       }
     ],

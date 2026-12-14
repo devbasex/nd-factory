@@ -281,6 +281,7 @@
       "issues_unreadable": "The GitHub App cannot read issues in this repository. Approve its issue read permission on GitHub and include the repository",
       "issue_not_open": "No open issue was found. Check the number",
       "issue_in_progress": "Another sprint is already working on the same issue. Wait for it to finish or cancel it",
+      "sprints_retired": "Sprints can no longer be started or resumed. Start a new session from the session list",
       "not_machine_owner": "This is not your machine, or it was removed. Choose one of your machines",
       "repo_not_allowed": "The machine does not allow this repository. Allow it on the machine",
       "team_not_enabled": "The team of this project is off on the machine. Turn it on under \"Teams to use\" for the machine in your settings",
@@ -558,8 +559,9 @@
     },
     "sprints": {
       "actions": {
-        "start": "Start a sprint"
+        "openSessions": "Open the session list"
       },
+      "retired": "Sprints can no longer be started. Development now runs in the queue of a new session",
       "empty": "This project has no sprints yet",
       "states": {
         "running": "Running",
@@ -591,7 +593,7 @@
         "statusUnreadable": "The progress format of NDF on the machine is newer than this service. Showing the last known state",
         "unmet": "Remaining acceptance criteria",
         "offlineSince": "The machine is not connected. Last seen",
-        "resumeByOwner": "The owner of the machine can resume this lane",
+        "resumeInSession": "Continue this work in a new session",
         "attach": "Command to attach to the running screen from a terminal on the machine",
         "configDir": "Claude config directory in use",
         "resetsAt": "Resets at",
@@ -632,8 +634,7 @@
       },
       "actions": {
         "cancel": "Cancel",
-        "older": "Load older events",
-        "resume": "Resume"
+        "older": "Load older events"
       },
       "cancel": {
         "title": "Cancel the sprint",
@@ -646,9 +647,7 @@
         "ended": "This sprint has already ended. The current state was reloaded",
         "changed": "The sprint has changed. The current state was reloaded",
         "failed": "Could not cancel",
-        "started": "Sprint started",
-        "resumed": "Resuming. The lane starts when the machine connects",
-        "resumeFailed": "Could not resume the lane"
+        "started": "Sprint started"
       },
       "eventKinds": {
         "assigned": "Assigned to the machine",
