@@ -229,12 +229,15 @@ test("プロジェクトを作る欄で主のリポジトリを選ばずに作�
   await page.goto(newUrl);
   const project = item(page, "projects");
   await project.getByLabel("名前").fill("acme-new");
-  await project.locator('[data-candidate="acme/ui"] input[type="checkbox"]').check();
+  // このチームのプロジェクトに登録済みのリポジトリは、もう一度候補に出さない
+  await expect(project.locator("[data-candidate]")).toHaveCount(2);
+  await expect(project.locator('[data-candidate="acme/web"]')).toHaveCount(0);
+  await project.locator('[data-candidate="acme/api"] input[type="checkbox"]').check();
   await button(page, "作る").click();
   await expect(project.locator('[data-field-error="primary_repository"]')).toHaveText("主のリポジトリを 1 つ選んでください");
   await expect(page).toHaveURL(newUrl);
 
-  await project.locator('[data-candidate="acme/web"] input[type="radio"]').check();
+  await project.locator('[data-candidate="acme/docs"] input[type="radio"]').check();
   await button(page, "作る").click();
   await expect(page).toHaveURL(new RegExp(`/t/${TEAM_A}\\?item=projects&project=prj_[^&]+$`));
   await expect(project.locator("[data-created]")).toHaveText("プロジェクトを作りました");

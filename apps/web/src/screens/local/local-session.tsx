@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
-import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../../app/operations.ts";
+import type { FrameState, ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { formatDateTime } from "../../i18n/format.ts";
 import { machineSettingsPath, routePath } from "../../routes/route-table.ts";
@@ -18,13 +18,16 @@ import { ConversationFlow } from "../conversation.tsx";
 import { startForegroundPolling, useForegroundPolling } from "../shared/foreground-polling.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, BlindDialog } from "../shared/settings-parts.tsx";
+import { ApprovalCards, ApprovalPanel, QueuePanel, RunPanel, useSessionApprovals } from "./approval-panel.tsx";
 import { lastBranchOf, toChunk } from "./chunks.ts";
 import { machineNotices } from "./machine-notices.ts";
 import { MachineNotices } from "./machine-status.tsx";
 import { createSessionCache, type SessionRows } from "./session-cache.ts";
+import { SessionFeedContext } from "./session-feed.ts";
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
-import { panelOf, SidePanel, withoutPanel } from "./side-panel.tsx";
-import { MessageComposer } from "./message-composer.tsx";
+import { panelOf, SidePanel, withoutPanel, withPanel } from "./side-panel.tsx";
+import { type ComposerPreset, MessageComposer } from "./message-composer.tsx";
+import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
 import { QueueBand, QueuePanelBody, RunDetailBody } from "./queue-panel.tsx";
 import type { QueueRow } from "./queue-view.ts";
 import { type LocalInput, type QuestionAnswers, QuestionAnswersContext } from "./question-answer.tsx";
@@ -433,17 +436,20 @@ function runTarget(search: string): { repo: string | null; issue: number | null 
   return { repo: params.get("repo"), issue: issue !== null && /^\d+$/.test(issue) ? Number(issue) : null };
 }
 
-type LocalSessionProps = { client: LocalClient; io: ScreenIo; machineId: string; containerId: string; sessionId: string };
+type LocalSessionProps = { client: LocalClient; io: ScreenIo; frame: FrameState; machineId: string; containerId: string; sessionId: string };
 
 /** R17。見出し・マシンの状態の文言・流れ（ConversationFlow と UnitView）・問いの帯と入力欄の置き場所を並べる @internal */
-export function LocalSession({ client, io, machineId, containerId, sessionId }: LocalSessionProps) {
+export function LocalSession({ client, io, frame, machineId, containerId, sessionId }: LocalSessionProps) {
   const { t, locale, timeZone } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
   const panel = panelOf(location.search);
   const s = useLocalSession(client, io, machineId, containerId, sessionId);
   const { transcript, machine, session } = s;
+  const { runs } = useContext(SessionFeedContext);
+  const approvals = useSessionApprovals({ client, io, frame, session });
   const queueRow = useSessionQueue(client, machineId, containerId);
+  const isSession = SESSION_CONTAINER.test(containerId);
 
   // 開けた会話を端末に残し、次に最初の画面（R2）を開いたときにこの会話を出す（web-routes.md の「画面マップ」）
   const device = io.device;
@@ -472,8 +478,10 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
   const online = io.online();
   // つながっていない間は送れない。端末に貯めて後から送ると、進んだ会話に古い指示が渡る
   const stopped = session !== null && isSessionStopped(machine, session);
-  // 質問のカードから会話の入力欄へ入れる下書き。同じ文を続けて入れても届くよう、入れた回数を添える
-  const [preset, setPreset] = useState<{ text: string; count: number } | null>(null);
+  // 質問のカードと開始の画面から会話の入力欄へ入れる下書き。同じ文を続けて入れても届くよう、入れた回数を添える
+  const [preset, setPreset] = useState<ComposerPreset | null>(null);
+  // 開始の画面で選び直したら、前に選んだ指示の文と入れ替える
+  const onFill = useCallback((text: string) => setPreset((last) => ({ text, count: (last?.count ?? 0) + 1, mode: "replace" })), []);
   const answers = useMemo<QuestionAnswers | null>(() => {
     if (session?.role !== "organizer") return null;
     const ids = { machine_id: machineId, container_id: containerId, session_id: sessionId };
@@ -485,10 +493,18 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
       busy: action.busy,
       send: (questionId, values) => action.run("local_inputs.create", { question_id: questionId, answers: values }, { ids }, "local.answer.sent"),
       withdraw: (inputId) => action.run("local_inputs.withdraw", {}, { ids: { machine_id: machineId, input_id: inputId } }, "local.answer.withdrawn"),
-      draft: stopped ? null : (text) => setPreset((last) => ({ text, count: (last?.count ?? 0) + 1 })),
+      draft: stopped ? null : (text) => setPreset((last) => ({ text, count: (last?.count ?? 0) + 1, mode: "append" })),
     };
   }, [session, s.inputs, online, action, machineId, containerId, sessionId, stopped]);
   const repo = useMemo(() => sessionRepoOf(session?.status), [session?.status]);
+  const closePanel = () => void navigate({ pathname: location.pathname, search: withoutPanel(location.search) }, { replace: true });
+  const narrow = window.matchMedia?.("(min-width: 1024px)").matches === false;
+  // 承認資料の「質問する」は、質問のカードと同じ下書きの入口で入力欄へ入れる
+  const ask = (title: string) => {
+    setPreset((last) => ({ text: t("local.approval.askDraft", { title }), count: (last?.count ?? 0) + 1, mode: "append" }));
+    // 狭い幅ではパネルが会話を覆うので、閉じて入力欄を見せる
+    if (narrow) closePanel();
+  };
   const composer = (
     <MessageComposer
       working={session?.state?.kind === "working" || session?.state?.kind === "asking"}
@@ -499,6 +515,7 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
       busy={action.busy}
       send={(text, onSent) => action.run("local_inputs.create", { question_id: null, answers: [text] }, { ids: { machine_id: machineId, container_id: containerId, session_id: sessionId } }, "local.message.sent", onSent)}
       withdraw={(inputId) => action.run("local_inputs.withdraw", {}, { ids: { machine_id: machineId, input_id: inputId } }, "local.message.withdrawn")}
+      covered={panel !== null && narrow}
     />
   );
 
@@ -543,12 +560,14 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
     ),
   }));
   const behind = transcript.trimmedAfter !== null;
+  // 人がまだ何も頼んでいない会話には、開始の画面を出す
+  const fresh = session.role === "organizer" && !stopped && !transcript.failed && !units.some((unit) => unit.kind === "human" || unit.kind === "command");
 
   return (
     <div className="nd-local-session" data-state="rows" data-paneled={panel !== null}>
       <div className="nd-local-main">
         <LocalSessionHead client={client} io={io} machine={machine} session={session} branch={s.branch} />
-        <QueueBand queue={queueRow?.queue ?? null} search={location.search} session={SESSION_CONTAINER.test(containerId)} />
+        <QueueBand queue={queueRow?.queue ?? null} search={location.search} session={isSession} />
         <MachineNotices
           notices={notices}
           action={(notice) =>
@@ -568,6 +587,7 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
         <section className="nd-chat" aria-label={t("local.session.flow")}>
           {transcript.failed ? <Loading /> : null}
           {units.length === 0 && !transcript.failed ? <p className="nd-note">{t("local.session.empty")}</p> : null}
+          {fresh ? <SessionStartPanel client={client} machineId={machineId} containerId={containerId} onFill={onFill} /> : null}
           <QuestionAnswersContext value={answers}>
             <SessionRepoContext value={repo}>
               <ConversationFlow
@@ -583,6 +603,11 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
                 dock={
                   <>
                     <ActionNotes action={action} online={online} />
+                    {approvals.waiting.length === 0 ? null : (
+                      <p className="nd-approval-band">
+                        <Link to={{ search: withPanel(location.search, { panel: "queue" }) }}>{t("local.approval.band", { count: approvals.waiting.length })}</Link>
+                      </p>
+                    )}
                     {session.role === "conductor" ? <p className="nd-note">{t("local.session.readOnly")}</p> : composer}
                   </>
                 }
@@ -594,6 +619,7 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
                     <Button onClick={() => void s.backToLatest()}>{t("local.session.latest")}</Button>
                   </p>
                 ) : null}
+                <ApprovalCards client={client} io={io} approvals={approvals} />
               </ConversationFlow>
             </SessionRepoContext>
           </QuestionAnswersContext>
@@ -601,11 +627,21 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
         </section>
       </div>
       {panel === null ? null : (
-        <SidePanel key={panel} kind={panel} onClose={() => void navigate({ pathname: location.pathname, search: withoutPanel(location.search) }, { replace: true })}>
-          {panel === "queue" ? (
-            <QueuePanelBody queue={queueRow?.queue ?? null} receivedAt={queueRow?.received_at ?? null} stopped={stopped} search={location.search} />
+        <SidePanel key={panel} kind={panel} onClose={closePanel}>
+          {panel === "approval" ? (
+            <ApprovalPanel client={client} io={io} frame={frame} onAsk={session.role === "conductor" || stopped || action.busy ? null : ask} />
+          ) : panel === "queue" ? (
+            <QueuePanel
+              waiting={approvals.waiting}
+              runs={runs.filter((run) => run.machine_id === machineId)}
+              queue={isSession ? <QueuePanelBody queue={queueRow?.queue ?? null} receivedAt={queueRow?.received_at ?? null} stopped={stopped} search={location.search} /> : null}
+            />
           ) : panel === "run" ? (
-            <RunDetailBody queue={queueRow?.queue ?? null} {...runTarget(location.search)} search={location.search} />
+            <RunPanel
+              waiting={approvals.waiting}
+              runs={runs.filter((run) => run.machine_id === machineId)}
+              detail={isSession ? <RunDetailBody queue={queueRow?.queue ?? null} {...runTarget(location.search)} search={location.search} /> : null}
+            />
           ) : (
             <p className="nd-note">{t("local.panel.soon")}</p>
           )}
@@ -616,9 +652,11 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
 }
 
 /** ルートの値から R17 の画面を組む */
-export function LocalSessionScreen({ client, io, params }: RouteScreenProps<"R17">) {
+export function LocalSessionScreen({ client, io, frame, params }: RouteScreenProps<"R17">) {
   const machineId = params["machineId"] ?? "";
   const containerId = params["containerId"] ?? "";
   const sessionId = params["sessionId"] ?? "";
-  return <LocalSession key={`${machineId}/${containerId}/${sessionId}`} client={client} io={io} machineId={machineId} containerId={containerId} sessionId={sessionId} />;
+  // 始めたばかりで会話がまだ無いセッションは、置き場と会話の両方がセッションのコンテナの ID になる
+  if (containerId === sessionId && containerId.startsWith("ses_")) return <SessionPreparing key={`${machineId}/${sessionId}`} client={client} io={io} machineId={machineId} sessionId={sessionId} />;
+  return <LocalSession key={`${machineId}/${containerId}/${sessionId}`} client={client} io={io} frame={frame} machineId={machineId} containerId={containerId} sessionId={sessionId} />;
 }

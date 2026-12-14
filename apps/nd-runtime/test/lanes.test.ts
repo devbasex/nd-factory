@@ -7,7 +7,7 @@ import { createClock } from "@nd-factory/core/clock";
 import { makeInstallation } from "../../../packages/core/test/fakes/response-keys.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { createLaneRunner, LANE_INSTRUCTIONS_FILE, type LaneRunnerDeps } from "../src/lanes.ts";
-import { readLaneStatus } from "../src/ndf-runs.ts";
+import { readLaneStatus, readReleases } from "../src/ndf-runs.ts";
 import { readState, writeState } from "../src/state.ts";
 import { createHarness, START_MS, type Harness } from "./fixtures/run-harness.ts";
 
@@ -64,7 +64,7 @@ async function setup(ndf: ReturnType<typeof fakeNdf>, over: Partial<LaneRunnerDe
   const problems: string[] = [];
   /** 新しいプロセス（状態ディレクトリだけが残る）。指示を渡して、結果を返す */
   const process = () => {
-    const runner = createLaneRunner({ dir, ndf: ndf.runner, git, nowMs: () => clock.ms, onDone: () => undefined, onProblem: (reason) => problems.push(reason), ...over });
+    const runner = createLaneRunner({ dir, ndf: ndf.runner, git, nowMs: () => clock.ms, sessionPlace: async () => null, onDone: () => undefined, onProblem: (reason) => problems.push(reason), ...over });
     return async (...instructions: LaneInstruction[]) => {
       runner.accept(instructions);
       await runner.idle();
@@ -248,6 +248,50 @@ describe("答えを渡す", () => {
     }
     expect(ndf.calls).toEqual(Array.from({ length: 3 }, () => ["--output-format=json", "run", "12", "--reject=--approve", "--detach"]));
     expect(await take(instruction)).toEqual([{ ...failure, reason: "launch_failed", text: "別のセッションがある" }]);
+  });
+});
+
+describe("セッションの承認へ答えを渡す", () => {
+  const SESSION = "ses_01890a5d-ac96-774b-bcce-000000000001";
+  type SessionAnswer = Extract<LaneInstruction, { kind: "session_answer" }>;
+  const to = (digest: string, over: Partial<SessionAnswer> = {}): SessionAnswer => ({ kind: "session_answer", container_id: SESSION, repository: "acme/web", issue: 12, answer_id: ANSWER, digest, word: "approved", reason: null, ...over });
+  /** コンテナの中の偽の ndf と git。打った作業ディレクトリを残す */
+  const inside = (ndf: ReturnType<typeof fakeNdf>) => {
+    const paths: string[] = [];
+    const run = (command: string): CommandRunner =>
+      command === "git" ? git : command === "sh" ? async () => ({ code: 0, stdout: "web", stderr: "" }) : async (args, opts) => (paths.push(opts?.cwd ?? ""), ndf.runner(args, { ...opts, cwd: repo }));
+    const sessionPlace: LaneRunnerDeps["sessionPlace"] = async (id) => (id === SESSION ? { container_id: id, run } : null);
+    return { paths, sessionPlace };
+  };
+
+  it("セッションのコンテナでは、その中のクローンで打つ。動いていなければ打たずに理由を返す", async () => {
+    const ndf = fakeNdf([waits("設計の方針")]);
+    const digest = (await readLaneStatus(ndf.runner, repo))?.approvals[0]?.digest as string;
+    const { paths, sessionPlace } = inside(ndf);
+    const { process } = await setup(ndf, { sessionPlace });
+    expect(await process()(to(digest))).toEqual([]);
+    expect(ndf.calls).toEqual([["--output-format=json", "run", "12", "--approve", "--detach"]]);
+    expect(new Set(paths.filter((path) => path !== ""))).toEqual(new Set(["/work/web"]));
+    const stopped = to(digest, { container_id: "ses_01890a5d-ac96-774b-bcce-000000000002", answer_id: "01890a5d-ac96-774b-bcce-0000000000a2" });
+    expect(await process()(stopped)).toEqual([expect.objectContaining({ state: "session_answer_failed", answer_id: stopped.answer_id, digest, reason: "launch_failed" })]);
+    expect(ndf.calls).toHaveLength(1);
+  });
+
+  it.each([
+    ["approved", null, "MINOR で出す"],
+    ["request_changes", "来週にする", "まだ出さない。理由: 来週にする"],
+  ] as const)("リリースの確認の答えは、要望として 1 回だけ渡す（%s）。確認が残ったままなら、待った後に失敗にする", async (word, reason, text) => {
+    const ndf = fakeNdf([{ kind: "release", name: "minor", repo: "/work/web", result: "asking", reason: "2.4.0 を出しますか", pulls: [] }]);
+    const digest = (await readReleases(ndf.runner, "/work/web"))?.[0]?.digest as string;
+    const { process, clock } = await setup(ndf, { sessionPlace: inside(ndf).sessionPlace });
+    const answer = to(digest, { issue: null, word, reason });
+    expect(await process()(answer)).toEqual([]);
+    clock.ms += 14 * 60_000;
+    expect(await process()(answer)).toEqual([]);
+    expect(ndf.calls).toEqual([["--output-format=json", "queue", `--ask=${text}`]]);
+    clock.ms += 60_000;
+    expect(await process()(answer)).toEqual([expect.objectContaining({ state: "session_answer_failed", issue: null, reason: "launch_failed" })]);
+    expect(ndf.calls).toHaveLength(1);
   });
 });
 

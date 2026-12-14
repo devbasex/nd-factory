@@ -526,6 +526,12 @@
       "source": "docs/nd-factory/design.md"
     },
     {
+      "term": "開始の画面",
+      "context": "local",
+      "meaning": "新しいセッションの準備が終わった会話の画面に出す、最初の作業の選び方。リポジトリの状態から次にすることを 1 つ勧め、ほかの作業と並べる。押すと指示の文が入力欄に入るだけで、送らない",
+      "source": "docs/nd-factory/detail/web-screens.md"
+    },
+    {
       "term": "再開",
       "context": "local",
       "meaning": "停止中の Claude セッションのコンテナをもう一度動かし、会話と中断中のキューを続ける操作",
@@ -620,6 +626,12 @@
         "差し戻し",
         "差し戻す"
       ],
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
+      "term": "リリースの確認",
+      "context": "judgment",
+      "meaning": "`ndf queue` がリリースする前に止まって求める承認。利用者への影響・バージョンの理由・含まれる PR を資料に添え、承認と同じ操作で答える",
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {

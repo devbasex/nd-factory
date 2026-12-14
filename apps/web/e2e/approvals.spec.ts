@@ -50,7 +50,7 @@ test("一覧を開いた直後に、写しが置かれるのを待たずに人�
   await page.goto(`${DUMMY}/approvals`);
   await section(page, "waiting").locator(`[data-row="${APPROVAL}"]`).getByRole("link").click();
   await expect(page).toHaveURL(approvalUrl());
-  await expect(button(page, "承認する")).toBeVisible();
+  await expect(button(page, "承認")).toBeVisible();
 });
 
 test("止まったオーガナイザーの行は、会話の画面が無いので、読むだけにする", async ({ page }) => {
@@ -72,46 +72,46 @@ test("動いているスプリントの行を押すと、スプリントの詳�
 const approvalUrl = (query = "") => `${DUMMY}/p/${PROJECT_A}/approvals/${APPROVAL}${query}`;
 const button = (page: Page, name: string) => page.locator("main").getByRole("button", { name, exact: true });
 
-test("承認の詳細は、要約値の先頭 8 文字を出し、「承認する」の 1 手で答え済みになる", async ({ page }) => {
+test("承認の詳細は、要約値の先頭 8 文字を出し、「承認」の 1 手で答え済みになる", async ({ page }) => {
   await page.goto(approvalUrl());
   await expect(page.locator("main [data-material]")).toContainText("要約値 3f9a1c7e");
   expect(await smallTargets(page)).toEqual([]);
-  await button(page, "承認する").click();
+  await button(page, "承認").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.locator("main [data-answered]")).toContainText("承認する");
+  await expect(page.locator("main [data-answered]")).toContainText("承認");
   await expect(page.locator("main")).toContainText("答えは受け付けました。実行へ渡しています");
   await expect(page.locator("main [data-answers]")).toHaveCount(0);
 });
 
-test("理由が空の差し戻しは「差し戻す理由を書いてください」を出して確定しない", async ({ page }) => {
+test("理由が空の却下は「却下する理由を書いてください」を出して確定しない", async ({ page }) => {
   await page.goto(approvalUrl());
-  await button(page, "差し戻す").click();
-  await button(page, "差し戻しを確定する").click();
-  await expect(page.locator("main")).toContainText("差し戻す理由を書いてください");
+  await button(page, "却下").click();
+  await button(page, "却下を確定する").click();
+  await expect(page.locator("main")).toContainText("却下する理由を書いてください");
   await expect(page.locator("main [data-answered]")).toHaveCount(0);
   expect(await smallTargets(page)).toEqual([]);
 });
 
 test("資料が変わった 409 は「承認資料が変わりました」を出し、もう一度押せる", async ({ page }) => {
   await page.goto(approvalUrl("?failure=version_mismatch"));
-  await button(page, "承認する").click();
+  await button(page, "承認").click();
   await expect(page.locator("main")).toContainText("承認資料が変わりました");
-  await expect(button(page, "承認する")).toBeEnabled();
+  await expect(button(page, "承認")).toBeEnabled();
 });
 
 test("つながっていないときの承認は確定待ちになり、取り下げると答える前に戻る", async ({ page, context }) => {
   await page.goto(approvalUrl());
-  await expect(button(page, "承認する")).toBeVisible();
+  await expect(button(page, "承認")).toBeVisible();
   // 画面は端末のデータを開く前に読んだ値を先に出すので、写しが置かれてから切る
   await expect.poll(() => snapshotKinds(page)).toContain("approval");
   await context.setOffline(true);
-  await button(page, "承認する").click();
+  await button(page, "承認").click();
   await expect(page.locator("main")).toContainText("つながってから確定");
   await expect(page.locator("main")).toContainText("期限");
   await expect(page.locator("main [data-answers]")).toHaveCount(0);
   expect(await smallTargets(page)).toEqual([]);
   await page.locator("main").getByRole("button", { name: "取り下げる", exact: true }).click();
-  await expect(button(page, "承認する")).toBeVisible();
+  await expect(button(page, "承認")).toBeVisible();
 });
 
 test("課題を外すのは確認のダイアログの後に確定し、「この課題を外す」が答えに出る", async ({ page }) => {

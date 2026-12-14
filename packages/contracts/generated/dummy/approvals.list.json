@@ -17,7 +17,8 @@
           "title": "ログイン画面の設計の承認",
           "state": "waiting",
           "waiting_since": "2026-01-02T01:00:00.000Z",
-          "version": 1
+          "version": 1,
+          "place": null
         },
         {
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d012",
@@ -32,7 +33,8 @@
           "title": "新しい工程の承認",
           "state": "waiting",
           "waiting_since": "2026-01-02T02:30:00.000Z",
-          "version": 1
+          "version": 1,
+          "place": null
         },
         {
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d022",
@@ -47,7 +49,30 @@
           "title": "請求の API の本番へのマージ",
           "state": "waiting",
           "waiting_since": "2026-01-02T00:30:00.000Z",
-          "version": 1
+          "version": 1,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-1-a1b2c3",
+            "repository": "acme/api"
+          }
+        },
+        {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d062",
+          "gate": "release",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "sprint_id": null,
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [],
+          "title": "2.4.0 を出す確認",
+          "state": "waiting",
+          "waiting_since": "2026-01-02T02:40:00.000Z",
+          "version": 1,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-1-a1b2c3",
+            "repository": "acme/api"
+          }
         },
         {
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d042",
@@ -62,7 +87,8 @@
           "title": "受付の終わった依頼の確認",
           "state": "waiting",
           "waiting_since": "2026-01-02T01:40:00.000Z",
-          "version": 1
+          "version": 1,
+          "place": null
         },
         {
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d052",
@@ -77,7 +103,8 @@
           "title": "資料の変わった依頼の確認",
           "state": "waiting",
           "waiting_since": "2026-01-02T01:50:00.000Z",
-          "version": 1
+          "version": 1,
+          "place": null
         }
       ],
       "next_cursor": null
@@ -124,7 +151,8 @@
           "title": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
           "state": "waiting",
           "waiting_since": "2026-01-02T02:00:00.000Z",
-          "version": 1
+          "version": 1,
+          "place": null
         }
       ],
       "next_cursor": null
@@ -167,7 +195,8 @@
             "title": "ログイン画面の設計の承認",
             "state": "waiting",
             "waiting_since": "2026-01-02T01:00:00.000Z",
-            "version": 1
+            "version": 1,
+            "place": null
           },
           {
             "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d012",
@@ -182,7 +211,8 @@
             "title": "新しい工程の承認",
             "state": "waiting",
             "waiting_since": "2026-01-02T02:30:00.000Z",
-            "version": 1
+            "version": 1,
+            "place": null
           },
           {
             "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d042",
@@ -197,7 +227,8 @@
             "title": "受付の終わった依頼の確認",
             "state": "waiting",
             "waiting_since": "2026-01-02T01:40:00.000Z",
-            "version": 1
+            "version": 1,
+            "place": null
           },
           {
             "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d052",
@@ -212,7 +243,8 @@
             "title": "資料の変わった依頼の確認",
             "state": "waiting",
             "waiting_since": "2026-01-02T01:50:00.000Z",
-            "version": 1
+            "version": 1,
+            "place": null
           }
         ],
         "next_cursor": null
@@ -235,7 +267,30 @@
             "title": "請求の API の本番へのマージ",
             "state": "waiting",
             "waiting_since": "2026-01-02T00:30:00.000Z",
-            "version": 1
+            "version": 1,
+            "place": {
+              "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+              "container_id": "dev-1-a1b2c3",
+              "repository": "acme/api"
+            }
+          },
+          {
+            "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d062",
+            "gate": "release",
+            "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+            "sprint_id": null,
+            "organizer_id": null,
+            "organizer_title": null,
+            "issues": [],
+            "title": "2.4.0 を出す確認",
+            "state": "waiting",
+            "waiting_since": "2026-01-02T02:40:00.000Z",
+            "version": 1,
+            "place": {
+              "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+              "container_id": "dev-1-a1b2c3",
+              "repository": "acme/api"
+            }
           }
         ],
         "next_cursor": null

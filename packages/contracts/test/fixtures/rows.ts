@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import type { RowKey } from "../../src/rows/common.ts";
 import { auditKey, auditRow } from "../../src/rows/audit.ts";
-import { answerKey, answerRow, approvalKey, approvalRefKey, approvalRefRow, approvalRow, materialPartKey, materialPartRow } from "../../src/rows/decisions.ts";
+import { answerKey, answerRow, approvalKey, approvalRefKey, approvalRefRow, approvalRow, materialPartKey, materialPartRow, openApprovalKey, openApprovalRow } from "../../src/rows/decisions.ts";
 import { progressEventKey, progressEventRow } from "../../src/rows/events.ts";
 import { idempotencyKey, idempotencyRow } from "../../src/rows/idempotency.ts";
 import { destinationKey, destinationRow, noticeKey, noticeRow } from "../../src/rows/notices.ts";
@@ -554,6 +554,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: approvalRefKey,
     overwrite: false,
     sample: { schema_version: 1, incarnation: INC, approval_id: APR, project_id: PRJ },
+  },
+  open_approval: {
+    schema: openApprovalRow,
+    keyOf: openApprovalKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), container_id: id("ses", 9), digest: SHA, approval_id: APR, project_id: PRJ },
   },
   approval_material: {
     schema: materialPartRow,

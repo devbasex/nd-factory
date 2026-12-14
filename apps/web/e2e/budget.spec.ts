@@ -53,10 +53,10 @@ async function startSprint(page: Page, issues: number): Promise<Run> {
   return run;
 }
 
-// 承認待ちの一覧（R16）から行を押して承認の詳細（R6）を開き、「承認する」の 1 手で確定する
+// 承認待ちの一覧（R16）から行を押して承認の詳細（R6）を開き、「承認」の 1 手で確定する
 async function approveFromQueue(page: Page, run: Run): Promise<Run> {
   await run.tap(queueRow(page, APPROVAL));
-  await run.tap(button(page, "承認する"));
+  await run.tap(button(page, "承認"));
   return run;
 }
 
@@ -99,20 +99,20 @@ const FLOWS: Record<BudgetSceneName, (page: Page) => Promise<Run>> = {
     await openQueue(page);
     return approveFromQueue(page, await begin(page, answered(page)));
   },
-  "S3 差し戻し": async (page) => {
+  "S3 却下": async (page) => {
     await openQueue(page);
     const run = await begin(page, answered(page));
     await run.tap(queueRow(page, APPROVAL));
-    await run.tap(button(page, "差し戻す"));
-    await main(page).getByLabel("理由", { exact: true }).fill("作り物の差し戻しの理由");
-    await run.tap(button(page, "差し戻しを確定する"));
+    await run.tap(button(page, "却下"));
+    await main(page).getByLabel("理由", { exact: true }).fill("作り物の却下の理由");
+    await run.tap(button(page, "却下を確定する"));
     return run;
   },
   // 通知を押す 1 手で承認の詳細を開き、会話を通らない
   "S5 通知から承認": async (page) => {
     const run = await begin(page, answered(page));
     await run.open(APPROVAL_URL, { external: true });
-    await run.tap(button(page, "承認する"));
+    await run.tap(button(page, "承認"));
     return run;
   },
   // Slack はプロジェクトを指す URL を運ばないので、承認待ちの一覧を開いてから行を押す

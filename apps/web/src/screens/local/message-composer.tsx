@@ -16,6 +16,10 @@ const STATES = {
   failed: { tone: "failed", labelKey: "local.message.failed" },
 } as const;
 
+// 外から入れる下書き。変わるたびに欄へ入れて、欄へ移る。送らない。
+// append は質問のカード（#624）と承認資料の「質問する」（#623）で、書きかけの後ろへ足す。replace は開始の画面（#627）で、欄の文と入れ替える
+export type ComposerPreset = { text: string; count: number; mode: "append" | "replace" };
+
 export type MessageComposerProps = {
   inputs: readonly LocalInput[];
   online: boolean;
@@ -24,25 +28,31 @@ export type MessageComposerProps = {
   working: boolean;
   // 渡す先が動いていない。欄を出さず、送った文の結果だけを並べる
   stopped: boolean;
-  // 質問のカードが入れる下書き（#624）。変わるたびに、書きかけの後ろへ足して欄へ移る
-  preset?: { text: string; count: number } | null;
+  preset?: ComposerPreset | null;
   /** 送る。確定したら onSent を呼ぶ */
   send(text: string, onSent: () => void): void;
   withdraw(inputId: string): void;
+  // 狭い幅の補助パネルが、欄を覆っている。覆っている間は欄へ移れないので、閉じた後に移る
+  covered?: boolean;
 };
 
-export function MessageComposer({ inputs, online, busy, working, stopped, preset = null, send, withdraw }: MessageComposerProps) {
+export function MessageComposer({ inputs, online, busy, working, stopped, preset = null, send, withdraw, covered = false }: MessageComposerProps) {
   const { t } = useI18n();
   const id = useId();
   const [text, setText] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    if (preset === null) return;
-    setText((last) => (last.trim() === "" ? preset.text : `${last}\n${preset.text}`));
-    box.current?.focus();
-  }, [preset]);
   const [error, setError] = useState<MessageKey | null>(null);
   useDraft(text);
+  const focused = useRef<{ text: string; count: number } | null>(null);
+  // append では書きかけの文を消さずに、その後ろへ足す
+  useEffect(() => {
+    if (preset !== null) setText((last) => (preset.mode === "replace" || last.trim() === "" ? preset.text : `${last}\n${preset.text}`));
+  }, [preset]);
+  useEffect(() => {
+    if (preset === null || covered || focused.current === preset) return;
+    focused.current = preset;
+    box.current?.focus({ preventScroll: true });
+  }, [preset, covered]);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     // Enter はボタンを通らないので、押せない間はここで止める

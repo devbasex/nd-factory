@@ -28,6 +28,14 @@
     {
       "ok": true,
       "item": {
+        "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d062",
+        "state": "answered",
+        "version": 2
+      }
+    },
+    {
+      "ok": true,
+      "item": {
         "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d012",
         "state": "answered",
         "version": 2

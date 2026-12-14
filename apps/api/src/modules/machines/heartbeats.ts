@@ -97,6 +97,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     if (request.places !== undefined) set["places"] = mergePlaces(row.places ?? [], request.places, nowMs);
     if (request.lanes !== undefined) set["lanes"] = request.lanes;
     if (request.containers !== undefined) set["containers"] = request.containers.state;
+    if (request.containers?.free_memory_bytes !== undefined) set["free_memory_bytes"] = request.containers.free_memory_bytes;
     also.push(...(await local.buildSessionWrites(deps.db, auth.machineId, request.sessions, nowMs)));
     const statuses = request.statuses ?? [];
     if (statuses.length > 0) {
@@ -123,7 +124,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   // （同じ一覧が次のハートビートでもう一度来るので、そこから続く）
   let laneReply: LaneHeartbeat = {};
   try {
-    laneReply = await lanes.heartbeat(deps.db, { machine: { ...row, ...(set as Partial<typeof row>) }, runs: request.lane_runs ?? [], paused: request.paused, nowMs, log: context.log });
+    laneReply = await lanes.heartbeat(deps.db, { machine: { ...row, ...(set as Partial<typeof row>) }, runs: request.lane_runs ?? [], waiting: request.approvals_waiting, containers: request.containers?.sessions, paused: request.paused, nowMs, log: context.log });
   } catch (error) {
     context.log.error("レーンの進みを書けない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
   }

@@ -360,7 +360,8 @@
         "design": "設計の承認",
         "merge": "本番へのマージの承認",
         "other": "承認",
-        "issueRequest": "起票の依頼"
+        "issueRequest": "起票の依頼",
+        "release": "リリースの確認"
       },
       "actions": {
         "filter": "プロジェクトで絞る"
@@ -441,22 +442,54 @@
         "githubUnread": "変更の量と CI の結果は、GitHub から読めませんでした。",
         "unknownFields": "この画面が知らない項目: {{names}}",
         "truncated": "長いため途中で切った項目: {{names}}",
-        "ownerOnly": "答えられるのは、このレーンを動かしているマシンの持ち主だけです。"
+        "ownerOnly": "答えられるのは、この実行を動かしているマシンの持ち主だけです。",
+        "decide": "判断すること",
+        "behaviorChange": "変わる動作",
+        "before": "変更前",
+        "after": "変更後",
+        "impact": "影響する範囲",
+        "unverified": "未確認のこと",
+        "unverifiedImpact": "問題が起きたときの影響: {{impact}}",
+        "rollback": "元に戻す方法",
+        "rollbackMinutes": "目安は {{minutes}} 分です。",
+        "dataChanged": "データの変更があります。",
+        "dataUnchanged": "データの変更はありません。",
+        "related": "関連する資料",
+        "userImpact": "利用者への影響",
+        "features": "新機能",
+        "fixes": "修正",
+        "compatibility": "互換性",
+        "levelReason": "バージョンの理由",
+        "changes": "変更の量",
+        "changeSize": "ファイル {{files}} 個、+{{additions}} −{{deletions}} 行",
+        "codeDiff": "コードの差分を GitHub で開く",
+        "criteria": "受け入れ条件",
+        "met": "満たした",
+        "unmet": "満たしていない",
+        "ci": "CI",
+        "ciAt": "承認を求めた時点（{{head}}）で、成功 {{passed}} 件。",
+        "ciFailed": "失敗: {{names}}",
+        "ciRunning": "実行中: {{names}}",
+        "githubNow": "今の GitHub:",
+        "review": "レビューの指摘",
+        "codeReviewed": "{{rounds}} 回レビューし、{{fixes}} 回直しました。指摘: {{count}} 件",
+        "count_one": "{{count}} 件",
+        "count_other": "{{count}} 件"
       },
       "words": {
-        "approved": "承認する",
-        "request_changes": "差し戻す",
+        "approved": "承認",
+        "request_changes": "却下",
         "drop": "この課題を外す",
         "rejected": "承認しない"
       },
       "actions": {
-        "confirmRequestChanges": "差し戻しを確定する",
+        "confirmRequestChanges": "却下を確定する",
         "createIssue": "起票する",
         "skipIssue": "起票しない"
       },
       "effects": {
         "drop": "この課題だけを取り消し、ほかの課題は続けます。Pull Request と作業場所は残ります。",
-        "mergeRequestChanges": "本番へのマージの承認を差し戻すと、この課題はそこで止まります。"
+        "mergeRequestChanges": "本番へのマージの承認を却下すると、この課題はそこで止まります。"
       },
       "ci": {
         "success": "CI は成功しました。",
@@ -473,6 +506,34 @@
         "answer_unavailable": "マシンの NDF が古いか、版を確かめられないため、画面からの答えを渡せませんでした。古い版は、起動し直したときに次の承認まで通すおそれがあります。NDF を 12.2.4 以降にしてからもう一度答えるか、マシンの端末で、リポジトリへ移って次を打ってください",
         "approval_changed": "読んだ後に承認の中身が変わったため、答えを渡しませんでした",
         "launch_failed": "マシンで答えを渡せませんでした。もう一度答えられます"
+      },
+      "decide": {
+        "design": "この設計で、コードを書き始めてよいかを決めます。",
+        "merge": "この変更を、本番へマージしてよいかを決めます。",
+        "other": "この工程を、先へ進めてよいかを決めます。",
+        "release": "この内容で、リリースしてよいかを決めます。"
+      },
+      "tabs": {
+        "label": "承認資料の見出し",
+        "overview": "概要",
+        "diff": "差分",
+        "checks": "確認結果",
+        "pulls": "含まれる PR"
+      },
+      "told": {
+        "none": "無し: {{detail}}",
+        "unavailable": "取れませんでした: {{reason}}",
+        "unsupported": "この NDF は知らせません",
+        "noneShort": "無し",
+        "unavailableShort": "取れませんでした"
+      },
+      "impact": {
+        "api": "API",
+        "data": "データ",
+        "config": "設定",
+        "changed": "変わる",
+        "unchanged": "変わらない",
+        "unchecked": "確かめていない"
       }
     },
     "sprints": {
@@ -917,8 +978,8 @@
       },
       "close": {
         "title": "プロジェクトを閉じますか",
-        "body_one": "閉じた後はどのチームからも見えなくなり、元に戻せません。終わっていないスプリントがあると閉じられません（今 {{count}} 件）",
-        "body_other": "閉じた後はどのチームからも見えなくなり、元に戻せません。終わっていないスプリントがあると閉じられません（今 {{count}} 件）"
+        "body_one": "閉じた後はどのチームからも見えなくなり、元に戻せません。終わっていないスプリントがあると閉じられません（今 {{n}} 件）",
+        "body_other": "閉じた後はどのチームからも見えなくなり、元に戻せません。終わっていないスプリントがあると閉じられません（今 {{n}} 件）"
       },
       "states": {
         "renamed": "名前を変えました",
@@ -1226,7 +1287,7 @@
       },
       "reason": {
         "label": "理由",
-        "required": "差し戻す理由を書いてください",
+        "required": "却下する理由を書いてください",
         "tooLong": "理由が長すぎます",
         "invalid": "理由を書き直してください"
       }
@@ -1714,9 +1775,7 @@
         "machine": "マシン別"
       },
       "new": {
-        "action": "新しいセッション",
-        "body": "登録したマシンで Claude Code を始めると、そのセッションが一覧に出ます。画面から始める操作は準備中です",
-        "machines": "マシンを開く"
+        "action": "新しいセッション"
       },
       "empty": "セッションがありません",
       "emptyTeam": "このチームのセッションはありません",
@@ -1735,6 +1794,110 @@
       "unassigned_one": "チームの分からないセッション {{count}} 件は、「すべてのチーム」で出します",
       "unassigned_other": "チームの分からないセッション {{count}} 件は、「すべてのチーム」で出します",
       "showAll": "すべてのチームを出す"
+    },
+    "start": {
+      "title": "新しいセッション",
+      "project": "プロジェクト",
+      "repository": "リポジトリ",
+      "branch": "ブランチ",
+      "branchNote": "空のままなら、リポジトリの既定のブランチで始めます",
+      "machine": "マシン",
+      "free": "メモリ空き {{gb}} GB",
+      "freeUnknown": "メモリの空きは不明",
+      "lead": "選んだマシンに専用のコンテナを作成し、Claude セッションを開始します",
+      "publicNote": "公開リポジトリでは、リポジトリに書き込み権限のある人が作成した Issue だけを開発します",
+      "createProject": "プロジェクトを作成",
+      "noProjects": "このチームにはプロジェクトがありません。リポジトリを選んでプロジェクトを作成してください",
+      "noMachines": "選べるマシンがありません。マシンの設定で理由を直してください",
+      "machines": "マシンを開く",
+      "start": "開始",
+      "started": "準備を始めました",
+      "block": {
+        "offline": "つながっていません",
+        "pending": "登録が終わっていません",
+        "suspended": "止めています",
+        "paused": "一時停止しています",
+        "outdated": "nd ランタイムが古いです",
+        "dockerUnknown": "動作環境が分かりません。nd ランタイムを新しくしてください",
+        "dockerUnavailable": "Docker を使えません",
+        "dockerTooOld": "Docker が古いです（26 以降が要ります）",
+        "teamOff": "このチームでの使用がオフです"
+      },
+      "prep": {
+        "heading": "セッションを準備しています",
+        "lead": "初回はイメージの取得に数分かかります。画面を閉じても準備は続きます",
+        "failed": "準備に失敗しました",
+        "stopped": "このセッションは停止しています",
+        "retry": "やり直す",
+        "resume": "再開",
+        "output": "出力の末尾",
+        "done": "完了",
+        "current": "実行中",
+        "waiting": "待機中",
+        "notFound": "このセッションの準備が見つかりません",
+        "opening": "準備が終わりました。会話を開いています",
+        "step": {
+          "image": "イメージを用意",
+          "access": "リポジトリへの権限を確認",
+          "container": "コンテナを作成",
+          "repository": "リポジトリをクローン",
+          "claude": "Claude を起動",
+          "stop": "停止",
+          "delete": "削除"
+        }
+      },
+      "unknown": "リポジトリの状態を判定できませんでした。入力欄に頼みたいことを書いて送ってください",
+      "recommended": "おすすめ",
+      "others": "ほかの作業を始める",
+      "filled": "指示の文を入力欄に入れました。直してから送ってください",
+      "suggest": {
+        "ndfMissing": {
+          "heading": "このリポジトリは NDF の設定がまだありません",
+          "title": "NDF をセットアップする",
+          "note": "設定案を確認してから PR を作成します",
+          "prompt": "このリポジトリに NDF をセットアップしてください。設定案を見せて、確認後に PR を作成してください。"
+        },
+        "noIssues": {
+          "heading": "開発する Issue がまだありません",
+          "title": "作りたいものを相談する",
+          "note": "要件の整理 → Issue の作成 → 開発の開始",
+          "prompt": "新しく作りたいものがあります。要件を整理するために質問し、Issue に分けて作成してください。"
+        },
+        "openIssues": {
+          "heading": "未着手の Issue があります（{{n}} 件）",
+          "title": "Issue の開発を始める",
+          "note": "実行する順番の案を作り、確認してから開始します",
+          "prompt": "未着手の Issue を整理して、実行する順番の案を見せてください。確認後に開発を始めてください。"
+        },
+        "interrupted": {
+          "heading": "中断したキューがあります",
+          "title": "停止中のセッションを再開する",
+          "note": "中断したところから続けます"
+        },
+        "runningElsewhere": {
+          "heading": "別のセッションがキューを実行しています",
+          "title": "そのセッションを開く",
+          "note": "進み具合の確認と、キューへの指示はそちらで行います"
+        }
+      },
+      "other": {
+        "one": {
+          "title": "特定の Issue を 1 件だけ実装する",
+          "prompt": "Issue # を実装してください。"
+        },
+        "investigate": {
+          "title": "バグを調査する",
+          "prompt": "次の不具合の原因を調査してください。"
+        },
+        "consult": {
+          "title": "新機能を相談する",
+          "prompt": "新機能を追加したいです。要件を整理してください。"
+        },
+        "question": {
+          "title": "コードについて質問する",
+          "prompt": "このリポジトリの構成を説明してください。"
+        }
+      }
     },
     "machines": {
       "title": "手元のマシン",
@@ -1781,7 +1944,7 @@
       "label": "手元の Claude Code へ送る文",
       "send": "送る",
       "withdraw": "取り下げる",
-      "note": "ここから許可や承認はできません。問いのカードか手元の端末で答えてください",
+      "note": "ここに書いても許可や承認にはなりません。問いか承認のカード、または手元の端末で答えてください",
       "pending": "待っています",
       "claimed": "手元へ渡しています",
       "delivered": "手元の Claude Code へ渡しました",
@@ -1801,6 +1964,17 @@
       "approval": "承認資料",
       "question": "判断資料",
       "soon": "この内容は準備中です"
+    },
+    "approval": {
+      "card": "承認カード: {{title}}",
+      "read": "承認資料を読む",
+      "ask": "質問する",
+      "askDraft": "「{{title}}」の承認資料について質問です。",
+      "band_one": "承認待ち {{count}} 件",
+      "band_other": "承認待ち {{count}} 件",
+      "waiting": "承認待ち",
+      "empty": "この会話で待っている承認はありません。",
+      "noRun": "この実行は見つかりません"
     },
     "queue": {
       "band": {

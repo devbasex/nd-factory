@@ -4,7 +4,7 @@ import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import type { SessionFeed } from "../local/session-feed.ts";
-import { NewSessionDialog } from "../local/session-nav.tsx";
+import { NewSessionDialog } from "../local/new-session-dialog.tsx";
 import { withoutPanel } from "../local/side-panel.tsx";
 import { type Candidate, candidatesOf, findCandidates, MAX_PER_KIND } from "./search-candidates.ts";
 
@@ -76,7 +76,7 @@ export function SearchCommand({ feed, teamId, owned, onMachineList }: SearchComm
         <span>{t("frame.search.title")}</span> <kbd>{shortcut}</kbd>
       </button>
       {shown === "search" ? <SearchDialog feed={feed} teamId={teamId} owned={owned} onPick={pick} onClose={close} /> : null}
-      <NewSessionDialog open={shown === "newSession"} onClose={close} />
+      <NewSessionDialog open={shown === "newSession"} onClose={close} feed={feed} teamId={teamId} owned={owned} />
     </>
   );
 }

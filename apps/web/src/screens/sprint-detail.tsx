@@ -15,6 +15,7 @@ import { PendingBadge } from "../ui/pending-badge.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
+import { GATE_KEYS } from "./shared/approval-material.tsx";
 import { minorDigitsOf } from "./shared/currency.ts";
 import { type PendingEntry, projectNameOf, ReasonField, usePendingEntry, Waiting, withdrawEntry } from "./shared/decision.tsx";
 import { ErrorBoundary } from "./shared/error-boundary.tsx";
@@ -80,13 +81,6 @@ const EVENT_KINDS: Record<ProgressEvent["kind"], MessageKey> = {
   done: "screens.sprintDetail.eventKinds.done",
   partial: "screens.sprintDetail.eventKinds.partial",
   unreadable: "screens.sprintDetail.eventKinds.unreadable",
-};
-
-const GATE_KEYS: Record<ApprovalRow["gate"], MessageKey> = {
-  design: "screens.approvals.kinds.design",
-  merge: "screens.approvals.kinds.merge",
-  other: "screens.approvals.kinds.other",
-  issue_request: "screens.approvals.kinds.issueRequest",
 };
 
 // 同じレーンと連番の事象は 1 つだけ出す（読み足したページが前のページと重なっても 2 度出さない）

@@ -7,7 +7,7 @@ import { githubRepo } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { TEAM_NOT_ENABLED } from "./machines.ts";
-import { list, one, PROJECT_A, uuid } from "./samples.ts";
+import { list, MACHINE, one, PROJECT_A, uuid } from "./samples.ts";
 
 // F30: セッションのコンテナ（#617）。始める・停止する・再開する・削除するのは、マシンの持ち主本人のログインだけ。
 // どれも指示を残すだけで、コンテナはマシンの nd ランタイムが作る（machines.md の「セッションのコンテナ」）
@@ -15,7 +15,6 @@ const { read, human } = ownedBy("#617");
 // F31: セッションのキューと実行の詳細を読む（#625）。nd ランタイムが送った値を読むだけで、キューを操作する手段は持たない
 const { read: readQueue } = ownedBy("#625");
 
-const MACHINE = `mch_${uuid(0xe201)}`;
 
 const sessionContainer = z.strictObject({
   machine_id: idOf("mch"),
@@ -56,6 +55,9 @@ const CONTAINERS: SessionContainer[] = [
   container(3, { state: "failed", step: "access", problem: { code: "github_login_required", text: "gh auth login" } }),
   container(4, { state: "stopped", unsaved: { changes: 2, commits: 1, stashes: 0, unknown: false } }),
 ];
+
+// 始めたばかりのコンテナ。成功の結果の k 件目と、一覧の書いた後の見本の k 件目が同じ ID を持つ
+const CREATED: SessionContainer[] = Array.from({ length: AFTER_ROWS }, (_, k) => container(0x10 + k, { state: "preparing", step: "repository", created_at: "2026-01-02T23:59:00.000Z" }));
 
 // セッションのキュー。received_at は nd ランタイムから受けた時刻
 const sessionQueueRow = z.strictObject({ machine_id: idOf("mch"), session_id: idOf("ses"), queue: sessionQueue, received_at: at });
@@ -119,7 +121,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     item: z.strictObject({ machine_id: idOf("mch").optional() }),
     result: okList(sessionContainer),
     rowId: "session_id",
-    examples: { normal: [list(CONTAINERS)], edge: [list([])] },
+    examples: { normal: [list(CONTAINERS)], edge: [list([])], after: { "session_containers.create": CREATED } },
   }),
   // 自分のマシンの 1 つのセッションのキュー。まだ届いていなければ空の一覧
   readQueue("session_queues.list", ["F31"], {
@@ -134,7 +136,8 @@ export const SESSION_CONTAINER_OPERATIONS = [
     sameTarget: "item",
     result,
     reasons: [...START_REASONS, { code: "session_containers_full", status: 409, when: "always" }],
-    examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => target(0x10 + k, "preparing")), edge: [] },
+    after: [{ read: "session_containers.list", target: "result.item.session_id" }],
+    examples: { normal: CREATED.map((c) => one({ session_id: c.session_id, state: c.state })), edge: [] },
   }),
   human("session_containers.stop", ["F30"], "session_containers.list", {}, {
     fields: NO_FIELDS,

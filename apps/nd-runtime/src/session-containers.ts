@@ -1,4 +1,5 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { freemem } from "node:os";
 import { join } from "node:path";
 import { type HeartbeatContainers, type SessionInstruction, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { SESSION_CONTAINERS_MAX, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, type UnsavedWork, unsavedWork } from "@nd-factory/contracts/rows/local";
@@ -45,6 +46,8 @@ export type SessionManagerDeps = {
   files?: SessionFiles;
   signal?: AbortSignal | undefined;
   wait?: (ms: number) => Promise<void>;
+  /** 空いているメモリ（バイト）。省くと OS の値。画面が新しいセッションのマシンを勧める順に使う */
+  freeMemory?: () => number;
   /** 送る知らせができた */
   onReport: () => void;
   onProblem: (reason: string) => void;
@@ -53,6 +56,8 @@ export type SessionManagerDeps = {
 export type SessionManager = {
   /** Docker を使えるかと、このマシンにある自分の作ったコンテナ */
   state(): Promise<HeartbeatContainers>;
+  /** 動いているセッションのコンテナの中で、コマンドを打つ実行器 */
+  runnerOf(sessionId: string, command: string): CommandRunner;
   /**
    * 受け取った指示を裏で処理する。セッションごとに 1 つずつ順に進め、処理の途中の指示と、結果を送っていない指示は二重に受けない。
    * `enabledTeams` は使用するチームの写しで、受け取るたびに置き換える。ここに無いチームのセッションは始めない
@@ -447,16 +452,21 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   };
 
   return {
+    runnerOf: (sessionId, command) => (args, opts = {}) => {
+      const { cwd, ...rest } = opts;
+      return docker(["exec", ...(cwd === undefined ? [] : ["--workdir", cwd]), sessionNames(sessionId, machineId).container, command, ...args], rest);
+    },
     state: async () => {
       const state = await version();
+      const free = Math.max(0, Math.floor((deps.freeMemory ?? freemem)()));
       const format = `{{.Label "${LABEL}.session"}} {{.State}}`;
       const result = state === "docker_unavailable" ? null : await run(["ps", "--all", "--filter", `label=${LABEL}.machine=${machineId}`, "--filter", `label=${LABEL}.role=session`, "--format", format]).catch(() => null);
-      if (result === null || result.code !== 0) return { state };
+      if (result === null || result.code !== 0) return { state, free_memory_bytes: free };
       const sessions = result.stdout.split("\n").flatMap((line) => {
         const [session_id, status] = line.trim().split(" ");
         return session_id === undefined || session_id === "" ? [] : [{ session_id, state: status === "running" ? ("running" as const) : ("stopped" as const) }];
       });
-      return { state, sessions: sessions.slice(0, SESSION_CONTAINERS_MAX) };
+      return { state, sessions: sessions.slice(0, SESSION_CONTAINERS_MAX), free_memory_bytes: free };
     },
     accept: (instructions, enabledTeams) => {
       teams = enabledTeams;

@@ -128,6 +128,8 @@ export const machineRow = overwriteRow(1, {
   lanes: laneReport.optional(),
   // 最後に知らせた、セッションのコンテナを動かせるか（まだ知らせていなければ無い）
   containers: containerHostState.optional(),
+  // 最後に知らせた、空いているメモリ（バイト。まだ知らせていなければ無い）
+  free_memory_bytes: z.int().min(0).optional(),
   // 使用するチーム。持ち主がまだ選んでいなければ無く、所属するすべてのチームを使用する。席を失ったチームが残っていてもよい（席は判定のたびに見る）
   enabled_team_ids: z.array(idOf("team")).optional(),
   // 今の分の頭（UTC のミリ秒）とその分に受けた要求の数
