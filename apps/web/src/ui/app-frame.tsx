@@ -14,6 +14,8 @@ export type AppFrameProps = {
   view: "list" | "main";
   // ヘッダーのチームの切り替え
   teams: ReactNode;
+  // ヘッダーの検索・コマンド
+  search: ReactNode;
   // ベルの件数。読み込み中と読めないときは null で、件数を出さない
   waiting: number | null;
   // 今の画面が、ベルの開く承認待ちの一覧か
@@ -35,7 +37,7 @@ function Icon({ children }: { children: ReactNode }) {
 }
 
 // 枠。上のヘッダー・左の列・画面・下端の帯を置く。幅ごとの並べ方は CSS だけが変える（web-routes.md の「ナビゲーション」）
-export function AppFrame({ view, teams, waiting, atWaiting, side, bar, banner, children }: AppFrameProps) {
+export function AppFrame({ view, teams, search, waiting, atWaiting, side, bar, banner, children }: AppFrameProps) {
   const { t } = useI18n();
   const id = useId();
   const count = waiting ?? 0;
@@ -58,14 +60,7 @@ export function AppFrame({ view, teams, waiting, atWaiting, side, bar, banner, c
           <span>{t("app.name")}</span>
         </Link>
         {teams}
-        {/* 中身は検索・コマンドの課題（#622）が作る */}
-        <button type="button" className="nd-header-item nd-find" disabled aria-label={t("nav.searchSoon")} data-nav="search">
-          <Icon>
-            <circle cx="11" cy="11" r="7" />
-            <path d="m20 20-4-4" />
-          </Icon>
-          <span>{t("nav.searchSoon")}</span>
-        </button>
+        {search}
         {/* 一覧の中身は通知の課題（#631）が作る。それまでは承認待ちの一覧を開く */}
         <Link
           className="nd-header-item nd-bell"

@@ -97,28 +97,35 @@ function FeedNotice({ feed }: { feed: SessionFeed }) {
   );
 }
 
-// 画面からセッションを始める操作は後の課題（#627）が作る。それまでは、始め方とマシンの登録の場所を案内する
 function NewSession() {
   const { t } = useI18n();
-  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   return (
     <>
       <Button variant="primary" onClick={() => setOpen(true)}>
         {t("local.list.new.action")}
       </Button>
-      <ConfirmDialog
-        open={open}
-        title={t("local.list.new.action")}
-        body={t("local.list.new.body")}
-        confirmLabel={t("local.list.new.machines")}
-        onConfirm={() => {
-          setOpen(false);
-          void navigate(routePath("R19"));
-        }}
-        onClose={() => setOpen(false)}
-      />
+      <NewSessionDialog open={open} onClose={() => setOpen(false)} />
     </>
+  );
+}
+
+/** 画面からセッションを始める操作は後の課題（#627）が作る。それまでは、始め方とマシンの登録の場所を案内する */
+export function NewSessionDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  return (
+    <ConfirmDialog
+      open={open}
+      title={t("local.list.new.action")}
+      body={t("local.list.new.body")}
+      confirmLabel={t("local.list.new.machines")}
+      onConfirm={() => {
+        onClose();
+        void navigate(routePath("R19"));
+      }}
+      onClose={onClose}
+    />
   );
 }
 

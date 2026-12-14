@@ -14,7 +14,6 @@
   "nav": {
     "list": "Session list",
     "waitingList": "Waiting for approval",
-    "searchSoon": "Search (coming soon)",
     "team": "Manage team {{name}}",
     "waiting_one": "{{count}} item waiting",
     "waiting_other": "{{count}} items waiting"
@@ -45,6 +44,22 @@
       "account": "Claude account",
       "merged_one": "{{count}} merge today",
       "merged_other": "{{count}} merges today"
+    },
+    "search": {
+      "title": "Search and commands",
+      "label": "Find sessions, projects, issues, settings, and actions",
+      "results": "Results",
+      "kinds": {
+        "session": "Sessions",
+        "project": "Projects",
+        "issue": "Queue issues",
+        "setting": "Settings",
+        "action": "Actions"
+      },
+      "found_one": "{{count}} result",
+      "found_other": "{{count}} results",
+      "none": "No results",
+      "truncated": "Showing up to {{count}} per type. Type more to narrow down"
     }
   },
   "boot": {

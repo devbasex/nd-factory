@@ -348,7 +348,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | F33 | コマンド 1 つでマシンを登録し、足りない動作環境を知る | 本人 | S17 | できる。画面は R19 のダイアログで、コンテナイメージの確かめはこれから（[コマンド 1 つの登録](detail/machines.md#コマンド-1-つの登録)） |
 | F34 | NDF の認証を、画面からマシンに設定する | 持ち主本人 | S17 | これから（[#626](https://github.com/devbasex/nd-factory/issues/626)） |
 | F35 | マシンを使用するチームと、同時実行の上限を決める | 持ち主本人 | S17 | 使用するチームは動いている。同時実行の上限はこれから（[#628](https://github.com/devbasex/nd-factory/issues/628)） |
-| F36 | セッション・Issue・設定を、検索・コマンドで開く | A1〜A3 | S2 | これから（[#622](https://github.com/devbasex/nd-factory/issues/622)） |
+| F36 | セッション・Issue・設定を、検索・コマンドで開く | A1〜A3 | S2 | できる |
 | F37 | サインイン直後から最初のセッションまでの案内を受ける | A1〜A3 | S17 | これから（[#630](https://github.com/devbasex/nd-factory/issues/630)） |
 
 F8〜F10・F13 はスプリントとレーンの機能で、[#632](https://github.com/devbasex/nd-factory/issues/632) が廃止する。F24・F25 は、[#10](https://github.com/devbasex/nd-factory/issues/10) がセッションの形で設計し直す。

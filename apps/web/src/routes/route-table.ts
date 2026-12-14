@@ -48,6 +48,9 @@ export function routePath(id: RouteId): string {
   return route.path;
 }
 
+/** 画面の題の文言のキー */
+export const titleKeyOf = (id: RouteId): MessageKey => ROUTES.find((r) => r.id === id)!.titleKey;
+
 const PATTERNS = ROUTES.map((r) => new RegExp(`^${r.path.replace(/:\w+/g, "[^/]+")}/?$`));
 
 // 設定を 3 つの区分にまとめてやめたルート（R8・R10〜R13。#621）の古い URL と、移す先の R9 の項目（?item=）。

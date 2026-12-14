@@ -22,6 +22,7 @@ import { type ListMode, SessionNav } from "../screens/local/session-nav.tsx";
 import { AccountMenu } from "../screens/frame/account-menu.tsx";
 import { HomeScreen } from "../screens/frame/home.tsx";
 import { useSelectedTeam } from "../screens/frame/selected-team.ts";
+import { SearchCommand } from "../screens/frame/search-command.tsx";
 import { StatusLine } from "../screens/frame/status-line.tsx";
 import { TeamSwitch } from "../screens/frame/team-switch.tsx";
 import { ErrorBoundary } from "../screens/shared/error-boundary.tsx";
@@ -473,6 +474,17 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           onSelect={choice.setTeam}
           owned={owned}
           createTeam={<FrameCreateTeam deps={deps} state={state} frame={frame} online={online} io={io} />}
+        />
+      }
+      search={
+        <SearchCommand
+          feed={feed}
+          teamId={teamId}
+          owned={owned}
+          onMachineList={() => {
+            choice.setTeam(null);
+            choice.setMode("machine");
+          }}
         />
       }
       waiting={source.counts?.waiting ?? null}
