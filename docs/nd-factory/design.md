@@ -343,7 +343,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | F28 | 手元の Claude Code の問いに答える | 持ち主本人 | S4 | できる |
 | F29 | 手元のオーガナイザーへ送る・取り下げる | 持ち主本人 | S15 | できる |
 | F30 | セッションをコンテナで始める・停止する・再開する・削除する | 持ち主本人 | S1・S16 | 画面はこれから（[#627](https://github.com/devbasex/nd-factory/issues/627)） |
-| F31 | セッションのキューと、実行の詳細を読む | F27 と同じ | S2 | `ndf run` の進みだけ読める。キューはこれから（[#625](https://github.com/devbasex/nd-factory/issues/625)） |
+| F31 | セッションのキューと、実行の詳細を読む | F27 と同じ | S2 | できる（[キューと実行の詳細](detail/local-conversation.md#キューと実行の詳細)） |
 | F32 | `ndf ask` の質問に、判断資料を読んで答える | 持ち主本人 | S4 | これから（[#629](https://github.com/devbasex/nd-factory/issues/629)） |
 | F33 | コマンド 1 つでマシンを登録し、足りない動作環境を知る | 本人 | S17 | できる。画面は R19 のダイアログで、コンテナイメージの確かめはこれから（[コマンド 1 つの登録](detail/machines.md#コマンド-1-つの登録)） |
 | F34 | NDF の認証を、画面からマシンに設定する | 持ち主本人 | S17 | これから（[#626](https://github.com/devbasex/nd-factory/issues/626)） |

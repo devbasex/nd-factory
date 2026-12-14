@@ -854,3 +854,56 @@ describe("useTranscript", () => {
     expect(host.querySelector("p")?.getAttribute("data-failed")).toBe("false");
   });
 });
+
+describe("R17: セッションのキュー（#625）", () => {
+  const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
+  const OTHER = "ses_01935b4e-7c2a-7d10-8f3e-00000000e402";
+  const queueRow = (session_id: string, name: string, result: string) => ({
+    machine_id: MACHINE,
+    session_id,
+    queue: { status_version: "1", state: "running", concurrency: 2, running: null, items: [{ kind: "issue", repo: "acme-app", name, result, reason: null, title: null, position: null, waits: null }], runs: [] },
+    received_at: "2026-01-02T00:00:00.000Z",
+  });
+
+  async function openSession(rows: readonly Row[], at = "/") {
+    const world = worldOf({ session: sessionRow({ container_id: SES, session_id: "session", place: { kind: "container", name: "acme-app" } }) });
+    const base = clientOf(world);
+    const client = {
+      call: async (name: string, items: readonly Row[]) => {
+        if (name !== "session_queues.list") return base.call(name as never, items as never);
+        world.calls.push({ name, item: items[0]! });
+        return reply({ ok: true, items: rows, next_cursor: null });
+      },
+    } as unknown as RouteClient<"R17">;
+    const view = render(<LocalSession client={client} io={io()} machineId={MACHINE} containerId={SES} sessionId="session" />, {}, at);
+    await advance(0);
+    await advance(0);
+    return { ...view, world };
+  }
+
+  it("自分のセッションのキューだけを読み、ほかのセッションのキューを混ぜずに帯へ出す", async () => {
+    const { host, world } = await openSession([queueRow(OTHER, "#2", "stuck"), queueRow(SES, "#1", "running")]);
+    expect(world.calls.filter((c) => c.name === "session_queues.list").map((c) => c.item)).toContainEqual({ machine_id: MACHINE, session_id: SES });
+    const band = host.querySelector('[data-part="queue-band"]')?.textContent ?? "";
+    expect(band).toContain("実行中 1");
+    expect(band).not.toContain("失敗");
+  });
+
+  it("パネルを開くと、キューの中身を出す", async () => {
+    const { host } = await openSession([queueRow(SES, "#1", "running")], "/?panel=queue");
+    expect(host.querySelector('[data-panel="queue"] [data-entry="acme-app/#1"]')).not.toBeNull();
+  });
+
+  it("キューの無いセッションでは、帯に件数の代わりに無いことを出し、パネルで始め方を案内する", async () => {
+    const { host } = await openSession([], "/?panel=queue");
+    expect(host.querySelector('[data-part="queue-band"]')?.textContent).toContain("キューはありません");
+    expect(host.querySelector('[data-part="queue-empty"]')).not.toBeNull();
+  });
+
+  it("画面から始めたセッションのコンテナでなければ、キューを読まない", async () => {
+    const world = worldOf();
+    const { host } = await open(world);
+    expect(world.calls.some((c) => c.name === "session_queues.list")).toBe(false);
+    expect(host.querySelector('[data-part="queue-band"]')).toBeNull();
+  });
+});

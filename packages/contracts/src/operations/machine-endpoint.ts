@@ -27,6 +27,7 @@ import {
   SESSION_CONTAINERS_MAX,
   sessionInstructionKind,
   sessionProblem,
+  sessionQueue,
   sessionStep,
   unsavedWork,
   wrapperId,
@@ -404,6 +405,10 @@ export const heartbeatContainers = z.strictObject({
 });
 export type HeartbeatContainers = z.infer<typeof heartbeatContainers>;
 
+// ハートビートに載せるセッションのキュー。動いているコンテナのうち、読めて前に送った値から変わったものだけ
+export const heartbeatQueue = z.strictObject({ session_id: idOf("ses"), queue: sessionQueue });
+export type HeartbeatQueue = z.infer<typeof heartbeatQueue>;
+
 // 一時停止（paused）の間は sessions と statuses を空にし、places と runs を載せない（決定 26）。
 // ホストと全コンテナで sessions は最大 50、places は PLACES_MAX（32）個まで
 export const heartbeatRequest = z
@@ -419,6 +424,8 @@ export const heartbeatRequest = z
     lanes: laneReport.optional(),
     // セッションのコンテナの今の状態。この項目を知らない前の版と、一時停止の間は載せない
     containers: heartbeatContainers.optional(),
+    // セッションのキュー。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の値を保つ）
+    queues: z.array(heartbeatQueue).max(SESSION_CONTAINERS_MAX).optional(),
     paused: z.boolean(),
     collector: collectorState,
     no_organizer: z.boolean(),
@@ -430,8 +437,8 @@ export const heartbeatRequest = z
     registration_jwk: z.record(z.string(), z.unknown()).optional(),
   })
   .superRefine((v, ctx) => {
-    if (v.paused && (v.sessions.length > 0 || (v.statuses?.length ?? 0) > 0 || v.places !== undefined || v.runs !== undefined || v.lane_runs !== undefined || v.containers !== undefined)) {
-      ctx.addIssue({ code: "custom", path: ["paused"], message: "一時停止の間は sessions と statuses を空にし、places と runs と lane_runs と containers を載せない" });
+    if (v.paused && (v.sessions.length > 0 || (v.statuses?.length ?? 0) > 0 || v.places !== undefined || v.runs !== undefined || v.lane_runs !== undefined || v.containers !== undefined || v.queues !== undefined)) {
+      ctx.addIssue({ code: "custom", path: ["paused"], message: "一時停止の間は sessions と statuses を空にし、places と runs と lane_runs と containers と queues を載せない" });
     }
     checkStatuses(v.statuses ?? [], ctx);
   });

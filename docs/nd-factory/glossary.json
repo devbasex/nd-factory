@@ -635,6 +635,18 @@
       "source": "docs/nd-factory/detail/web-screens.md"
     },
     {
+      "term": "実行の詳細",
+      "context": "platform",
+      "meaning": "補助パネルの 1 つ。キューの Issue の実行の、工程の並び・状態・かかった時間・失敗した工程の出力の末尾・費用を出す",
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
+      "term": "キューの帯",
+      "context": "platform",
+      "meaning": "Claude セッションの会話の見出しの下に出す、キューの承認待ち・失敗・実行中・待機中の件数。押すとキューの補助パネルを開く。キューの無いセッションでは、無いことを出す",
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
       "term": "検索・コマンド",
       "context": "platform",
       "meaning": "ヘッダーか Ctrl K で開き、セッション・Issue・設定・操作を 1 つの入力で探して移る欄",
