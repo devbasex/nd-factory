@@ -8,6 +8,7 @@ import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { FrameState, Role, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { GITHUB_FLOW_KEY, keepGithubReturn, saveGithubFlow } from "../src/app/github-flow.ts";
+import { GithubConnect } from "../src/screens/project-new-github.tsx";
 import { ProjectNewScreen } from "../src/screens/project-new.tsx";
 import { ProjectSettingsScreen } from "../src/screens/project-settings.tsx";
 import { buttonNamed, click, NOW, render, unmountAll, typeInto } from "./support/render.tsx";
@@ -76,8 +77,8 @@ const frameOf = (role: Role): FrameState => ({
   places: [{ to: `/p/${PROJECT_ID}`, name: "acme-web" }],
   projectTeams: new Map([[PROJECT_ID, TEAM_A]]),
   teams: [
-    { team_id: TEAM_A, name: "acme" },
-    { team_id: TEAM_B, name: "acme-lab" },
+    { team_id: TEAM_A, name: "acme", my_role: "owner" },
+    { team_id: TEAM_B, name: "acme-lab", my_role: "member" },
   ],
   // R8 は projects.get の結果の割り当て先で役割を決める
   role: (project) => (project === null ? "unknown" : role),
@@ -107,7 +108,7 @@ const handlerOf =
 
 function Where() {
   const location = useLocation();
-  return <output data-path={location.pathname} data-created={String((location.state as { created?: unknown } | null)?.created === true)} />;
+  return <output data-path={location.pathname + location.search} data-created={String((location.state as { created?: unknown } | null)?.created === true)} />;
 }
 
 function clientOf(handler: Handler) {
@@ -127,7 +128,7 @@ function settingsScreen(handler: Handler, options: { role?: Role; device?: Scree
   const view = render(
     <>
       <ProjectSettingsScreen
-        client={client as RouteClient<"R8">}
+        client={client as RouteClient<"R9">}
         io={io}
         role="unknown"
         frame={frameOf(options.role ?? "owner")}
@@ -146,12 +147,21 @@ function newScreen(handler: Handler, role: Role = "owner", frame: Partial<FrameS
   // 端末のデータを使える口。送信中の記録を置けるので、照合できない間の印のダイアログを通さずに作れる
   const view = render(
     <>
-      <ProjectNewScreen client={client as RouteClient<"R10">} io={ioOf(deviceOf().device)} role={role} frame={{ ...frameOf(role), ...frame }} self={null} params={{ teamId: TEAM_A }} />
+      <ProjectNewScreen client={client as RouteClient<"R9">} io={ioOf(deviceOf().device)} role={role} frame={{ ...frameOf(role), ...frame }} self={null} params={{ teamId: TEAM_A }} />
       <Where />
     </>,
   );
   const named = (name: string) => calls.filter((c) => c.name === name);
   return { ...view, calls, named };
+}
+
+// 設定の「チーム」の GitHub との接続の項目に置く、GitHub App を結ぶ部品（#621 で R10 から移した）
+function githubScreen(handler: Handler, ready = true) {
+  const { client, calls } = clientOf(handler);
+  const onLinked = vi.fn();
+  const view = render(<GithubConnect client={client as RouteClient<"R9">} io={ioOf(deviceOf().device)} teamId={TEAM_A} returnTo={`/t/${TEAM_A}?item=github`} ready={ready} onLinked={onLinked} />);
+  const named = (name: string) => calls.filter((c) => c.name === name);
+  return { ...view, calls, named, onLinked };
 }
 
 async function until(check: () => void): Promise<void> {
@@ -467,7 +477,7 @@ describe("プロジェクトの設定（R8）", () => {
   });
 });
 
-describe("プロジェクトを作る（R10）", () => {
+describe("プロジェクトを作る（設定の「チーム」。旧 R10）", () => {
   const radio = (host: HTMLElement, repo: string) => host.querySelector<HTMLInputElement>(`[data-candidate="${repo}"] input[type="radio"]`)!;
   const sub = (host: HTMLElement, repo: string) => host.querySelector<HTMLInputElement>(`[data-candidate="${repo}"] input[type="checkbox"]`)!;
   const typeName = (host: HTMLElement, value: string) => {
@@ -500,7 +510,7 @@ describe("プロジェクトを作る（R10）", () => {
     expect(sub(host, "acme/web").disabled).toBe(true);
     click(sub(host, "acme/ui"));
     click(buttonNamed(host, "作る"));
-    await until(() => expect(host.querySelector("[data-path]")?.getAttribute("data-path")).toBe(`/p/${CREATED}/settings`));
+    await until(() => expect(host.querySelector("[data-path]")?.getAttribute("data-path")).toBe(`/t/${TEAM_A}?item=projects&project=${CREATED}`));
     expect(host.querySelector("[data-path]")?.getAttribute("data-created")).toBe("true");
     expect(named("projects.create")[0]!.item).toMatchObject({ team_id: TEAM_A, name: "acme-new", primary_repository: "acme/web", sub_repositories: ["acme/ui"] });
     expect(named("projects.create")[0]!.item["idempotency_key"]).toEqual(expect.any(String));
@@ -519,36 +529,35 @@ describe("プロジェクトを作る（R10）", () => {
     await until(() => expect(host.querySelector('[data-state="empty"]')?.textContent).toBe("このチームには GitHub App が入っていません"));
   });
 
-  describe("GitHub App を結ぶ（#259）", () => {
+  describe("GitHub App を結ぶ（#259。設定の「チーム」の GitHub との接続）", () => {
     const STATE = "01935b4e-7c2a-7d10-8f3e-00000000a401";
     const github = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-section="github"]')!;
     const note = (host: HTMLElement) => github(host).querySelector('[data-part="github-note"]')?.textContent;
     const VERIFIED = { state: STATE, installations: [{ installation_id: 1001, account: "acme", repositories: [{ repository_id: 2001, name: "acme/web" }, { repository_id: 2002, name: "acme/ui" }] }] };
     const returned = (search: string) => {
       saveGithubFlow(sessionStorage, TEAM_A, STATE);
-      expect(keepGithubReturn(sessionStorage, search)).toBe(`/t/${TEAM_A}/projects/new`);
+      expect(keepGithubReturn(sessionStorage, search)).toBe(`/t/${TEAM_A}?item=github`);
     };
     afterEach(() => sessionStorage.clear());
 
     it("GitHub から戻ると、読めるリポジトリを確かめ、選んだものだけを結んで一覧を読み直す", async () => {
       returned(`?code=acme-code&installation_id=1001&setup_action=install&state=${STATE}`);
-      const { host, named } = newScreen(handlerOf({ "github_installations.verify": () => ({ ok: true, item: VERIFIED }) }));
+      const { host, named, onLinked } = githubScreen(handlerOf({ "github_installations.verify": () => ({ ok: true, item: VERIFIED }) }));
       await until(() => expect(github(host).querySelectorAll("input")).toHaveLength(2));
       expect(named("github_installations.verify")[0]!.item).toMatchObject({ team_id: TEAM_A, state: STATE, code: "acme-code", installation_id: 1001 });
       // 認可コードは渡したら残さない
       expect(sessionStorage.getItem(GITHUB_FLOW_KEY)).toBeNull();
       click(github(host).querySelector<HTMLInputElement>('input[value="acme/ui"]')!);
-      const reads = named("github_installations.list").length;
       click(buttonNamed(github(host), "選んだリポジトリを結ぶ"));
       await until(() => expect(note(host)).toBe("GitHub App を結びました"));
       expect(named("github_installations.link")[0]!.item).toMatchObject({ team_id: TEAM_A, state: STATE, installation_id: 1001, repository_ids: [2001] });
-      await until(() => expect(named("github_installations.list").length).toBeGreaterThan(reads));
+      await until(() => expect(onLinked).toHaveBeenCalled());
     });
 
     it("端末のデータを開いている途中は確かめを始めず、戻りの値を残す", async () => {
       returned(`?code=acme-code&installation_id=1001&setup_action=install&state=${STATE}`);
-      const { host, named } = newScreen(handlerOf(), "owner", { deviceOpening: true });
-      await rowsReady(host);
+      const { named } = githubScreen(handlerOf(), false);
+      await until(() => undefined);
       expect(named("github_installations.verify")).toHaveLength(0);
       expect(sessionStorage.getItem(GITHUB_FLOW_KEY)).toContain("acme-code");
     });
@@ -558,7 +567,7 @@ describe("プロジェクトを作る（R10）", () => {
       ["?setup_action=request", "組織の管理者に GitHub App の承認を頼みました。承認の後に「入れてある App を結ぶ」を押してください"],
     ])("結べずに戻ったら（%s）、確かめずに案内を出す", async (search, text) => {
       returned(`${search}&state=${STATE}`);
-      const { host, named } = newScreen(handlerOf());
+      const { host, named } = githubScreen(handlerOf());
       await until(() => expect(note(host)).toBe(text));
       expect(named("github_installations.verify")).toHaveLength(0);
     });
@@ -572,7 +581,7 @@ describe("プロジェクトを作る（R10）", () => {
 
     it("確かめるのを断られたら理由を出し、始め直せる", async () => {
       returned(`?code=acme-code&state=${STATE}`);
-      const { host } = newScreen(handlerOf({ "github_installations.verify": () => ({ ok: false, status: 409, reason: "github_installation_not_visible" }) }));
+      const { host } = githubScreen(handlerOf({ "github_installations.verify": () => ({ ok: false, status: 409, reason: "github_installation_not_visible" }) }));
       await until(() => expect(note(host)).toContain("あなたの GitHub アカウントから見える導入がありません"));
       expect(buttonNamed(github(host), "GitHub App を入れる")).toBeDefined();
     });

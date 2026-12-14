@@ -10,10 +10,9 @@ import { Loading } from "../ui/loading.tsx";
 import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TimeText } from "../ui/time-text.tsx";
-import { TopBar } from "../ui/top-bar.tsx";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 
-// R13 操作の記録。時刻・主体（人か、だれの委任のどのクライアントか）・入口・操作・対象・結果を新しい順に出し、
+// 設定の「チーム」（R9）の監査ログの項目。時刻・主体（人か、だれの委任のどのクライアントか）・入口・操作・対象・結果を新しい順に出し、
 // 絞り込み（プロジェクト・主体・入口・期間）と古い分の読み足しを置く（users-and-teams.md の「画面の決まり」）。
 // 秘密と個人情報の値は記録に無いので、画面も出さない（I9）。行の形が持つ項目だけを描き、ほかの値を読まない。
 // メンバーには自分と自分の委任の記録だけが返り（サーバーの認可）、主体の絞り込みを出さない。オフラインでは「読めない」画面
@@ -95,15 +94,15 @@ function actorOptionsOf(records: readonly AuditRecord[]): { value: string; label
   return [...seen].map(([value, label]) => ({ value, label: label === "" ? value : label }));
 }
 
-export function AuditScreen({ client, io, frame, params }: RouteScreenProps<"R13">) {
+export function AuditScreen({ client, io, frame, params }: RouteScreenProps<"R9">) {
   const { t } = useI18n();
   const location = useLocation();
-  const returnTo = `${location.pathname}${location.search}`;
+  const returnTo = `${location.pathname}?item=audit`;
   const teamId = params["teamId"] ?? "";
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const owner = frame.role(null) === "owner";
   const clock = io.clock;
-  const spec = useMemo((): ReadSpec<"R13", AuditRecord[]> => {
+  const spec = useMemo((): ReadSpec<"R9", AuditRecord[]> => {
     // 期間は選び直したときの時刻から遡る
     const days = PERIODS[filters.period];
     const from = days === null ? null : new Date(clock.epochMs() - days * DAY_MS).toISOString();
@@ -186,7 +185,6 @@ export function AuditScreen({ client, io, frame, params }: RouteScreenProps<"R13
 
   return (
     <>
-      <TopBar title={t("routes.audit.title")} description={frame.teams?.find((x) => x.team_id === teamId)?.name} />
       {read.kind === "rows" || read.kind === "empty" ? filtersView : null}
       {body}
     </>

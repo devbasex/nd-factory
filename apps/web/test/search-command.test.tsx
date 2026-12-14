@@ -76,15 +76,28 @@ describe("候補", () => {
     expect(ids(all(), "issue:")).toHaveLength(3);
     const rows = all({ teamId: "team_b" });
     expect([ids(rows, "session:"), ids(rows, "issue:"), ids(rows, "project:")]).toEqual([["session:mch_1/host/site-1"], ["issue:mch_1/site#8/0"], ["project:prj_b"]]);
-    expect(ids(rows, "setting:/t/")).toEqual(["setting:/t/team_b"]);
+    expect(ids(rows, "setting:/t/team_a")).toEqual([]);
     // 自分の設定は、チームによらず出す
-    expect(ids(rows, "setting:/me")).toEqual(["setting:/me", "setting:/me#logins", "setting:/me#delegations", "setting:/me#notifications", "setting:/me#machines"]);
+    expect(ids(rows, "setting:/me")).toEqual([
+      "setting:/me",
+      "setting:/me?item=profile",
+      "setting:/me?item=logins",
+      "setting:/me?item=notifications",
+      "setting:/me?item=delegations",
+      "setting:/me?item=teams",
+      "setting:/me/machines",
+    ]);
   });
 
-  it("持ち主だけが使える行き先は、持ち主のチームにだけ出す", () => {
-    expect(ids(all(), "setting:/t/")).toEqual(["setting:/t/team_a", "setting:/t/team_a/execution", "setting:/t/team_a/usage", "setting:/t/team_a/audit", "setting:/t/team_b"]);
-    expect(ids(all(), "setting:/p/")).toEqual(["setting:/p/prj_a/settings"]);
+  it("チームの項目は席のあるどのチームにも出し、プロジェクトの設定と作成は持ち主のチームにだけ出す", () => {
+    const items = ["name", "members", "github", "projects", "usage", "audit"];
+    expect(ids(all(), "setting:/t/team_b")).toEqual(["setting:/t/team_b", ...items.map((item) => `setting:/t/team_b?item=${item}`)]);
+    expect(ids(all(), "setting:/t/").filter((id) => id.includes("project="))).toEqual(["setting:/t/team_a?item=projects&project=prj_a"]);
     expect(ids(all(), "action:")).toEqual(["action:new-session", "action:create-project/team_a", "action:approvals"]);
+    expect(toOf("action:create-project/team_a")).toBe("/t/team_a?item=projects&new=1");
+    // やめたルート（R8・R10〜R13）と、URL の # の節へは移さない
+    const targets = ids(all(), "setting:").map((id) => toOf(id));
+    expect(targets.filter((to) => /\/settings$|\/execution$|\/usage$|\/audit$|\/projects\/new$|#/.test(to ?? ""))).toEqual([]);
   });
 
   it("Issue は、同じマシンの同じリポジトリのセッションで実行の詳細を開き、無ければマシン別の一覧を出す", () => {
@@ -104,7 +117,7 @@ describe("絞り込み", () => {
 
   it("空白で区切った語をすべて含むものを、全角と半角・大文字と小文字を分けずに探す", () => {
     expect(found("ＳＩＴＥ　acme")).toEqual(["session:mch_1/host/site-1", "project:prj_b", "issue:mch_1/site#8/1"]);
-    expect(found("通知")).toEqual(["setting:/me#notifications"]);
+    expect(found("通知")).toEqual(["setting:/me?item=notifications"]);
     expect(found("無い名前")).toEqual([]);
   });
 
@@ -118,7 +131,7 @@ describe("絞り込み", () => {
 });
 
 describe("開いた面", () => {
-  const Where = () => <p data-at="">{`${useLocation().pathname}${useLocation().hash}`}</p>;
+  const Where = () => <p data-at="">{`${useLocation().pathname}${useLocation().search}`}</p>;
   const show = (onMachineList = vi.fn()) => {
     const { host } = render(
       <>
@@ -173,7 +186,7 @@ describe("開いた面", () => {
     press(input()!, "Enter", { keyCode: 229 });
     expect(at()).toBe("/");
     press(input()!, "Enter");
-    expect(at()).toBe("/me#notifications");
+    expect(at()).toBe("/me?item=notifications");
     expect(input()).toBeNull();
   });
 

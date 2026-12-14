@@ -29,11 +29,14 @@ test("セッション・プロジェクト・Issue・設定・操作を、キー
 
   await go(page, "lane-7", /acme-lane-7/);
   await expect(page).toHaveURL(/\/sessions\/lane-7\?role=owner$/);
-  await go(page, "通知先", /通知先/);
-  await expect(page).toHaveURL(`${DUMMY}/me#notifications`);
-  await expect(page.locator("#notifications")).toBeInViewport();
-  await go(page, "実行の場所", /実行の場所/);
-  await expect(page).toHaveURL(`${DUMMY}/t/${TEAM}/execution`);
+  // 設定は、その項目を開いた状態で移る
+  await go(page, "通知", /^通知/);
+  await expect(page).toHaveURL(`${DUMMY}/me?item=notifications`);
+  await expect(page.locator('[data-item="notifications"] > button')).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator('[data-part="notification-targets"]')).toBeVisible();
+  await go(page, "監査ログ", /監査ログ/);
+  await expect(page).toHaveURL(/\/t\/team_[^/?]+\?item=audit$/);
+  await expect(page.locator('[data-item="audit"] > button')).toHaveAttribute("aria-expanded", "true");
 
   // 見本の Issue は、どのセッションのものか分からないので、マシン別の一覧に出す
   await go(page, "#102", /#102/);

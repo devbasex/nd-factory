@@ -243,7 +243,7 @@ describe("枠のセッションの一覧", () => {
     expect(machine.textContent).toContain("送る量の上限に達しています。手元の会話ログは残っているので、上限が戻ると続きから届きます");
     expect(machine.textContent).toContain("コンテナの中の会話を集められません（Docker を使えません）。ホストの会話は届いています");
     // 版の文言から R14 の手順へ進める
-    expect(machine.querySelector('[data-notice="outdated"] a')!.getAttribute("href")).toBe("/me");
+    expect(machine.querySelector('[data-notice="outdated"] a')!.getAttribute("href")).toBe(`/me/machines?machine=${MACHINE}&item=environment`);
     expect(machine.querySelector('[role="img"]')!.getAttribute("aria-label")).toBe("一時停止中");
   });
 

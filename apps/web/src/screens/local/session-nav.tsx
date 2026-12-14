@@ -2,7 +2,7 @@ import { type ReactNode, useState } from "react";
 import { generatePath, Link, useLocation, useNavigate } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import { formatDate, formatDateTime } from "../../i18n/format.ts";
-import { routePath } from "../../routes/route-table.ts";
+import { machineSettingsPath, routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../../ui/status-badge.tsx";
@@ -122,7 +122,7 @@ export function NewSessionDialog({ open, onClose }: { open: boolean; onClose: ()
       confirmLabel={t("local.list.new.machines")}
       onConfirm={() => {
         onClose();
-        void navigate(`${routePath("R14")}#machines`);
+        void navigate(routePath("R19"));
       }}
       onClose={onClose}
     />
@@ -170,7 +170,7 @@ function MachineGroup({ group, feed, filtered }: { group: MachineSessions; feed:
         notices={machineNotices(machine)}
         action={(notice) =>
           notice.kind === "outdated" ? (
-            <Link className="nd-link-block" to={routePath("R14")}>
+            <Link className="nd-link-block" to={machineSettingsPath(machine.machine_id)}>
               {t("local.notices.updateSteps")}
             </Link>
           ) : null

@@ -133,6 +133,7 @@ const SIGNIN_TEAM_OPERATIONS: readonly string[] = [
   "seats.list",
   "seats.update",
   "seats.delete",
+  "seats.leave",
   "invitations.list",
   "invitations.create",
   "invitations.accept",

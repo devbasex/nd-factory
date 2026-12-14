@@ -3,20 +3,25 @@ import { generatePath, Link, useLocation } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { Menu } from "../../ui/menu.tsx";
+import { AttentionCount } from "../settings/settings-frame.tsx";
 
 export type AccountMenuProps = {
   // 表示の名前。決めていないか読めなければ null
   name: string | null;
   teams: readonly { team_id: string; name: string }[] | null;
+  // 設定の要対応の件数（web-screens.md の「設定」）
+  attention: number;
   // サインアウトの操作。見本のデータでは null
   signout: ReactNode;
 };
 
-// 左下のアカウント欄。設定・マシン・所属チーム・サインアウトを開く
-export function AccountMenu({ name, teams, signout }: AccountMenuProps) {
+// 左下のアカウント欄。設定・マシン・所属チーム・サインアウトを開く。設定の要対応の件数を、欄と「設定」に出す
+export function AccountMenu({ name, teams, attention, signout }: AccountMenuProps) {
   const { t } = useI18n();
   const { pathname } = useLocation();
   const me = routePath("R14");
+  const machines = routePath("R19");
+  const count = <AttentionCount count={attention} at="settings" />;
   const here = (to: string) => (pathname === to ? "page" : undefined);
   return (
     <Menu
@@ -25,6 +30,7 @@ export function AccountMenu({ name, teams, signout }: AccountMenuProps) {
         <span className="nd-menu-text">
           {name ?? t("frame.account.title")}
           {teams === null ? null : <small className="nd-note">{t("frame.account.teamCount", { count: teams.length })}</small>}
+          {count}
         </span>
       }
     >
@@ -34,10 +40,11 @@ export function AccountMenu({ name, teams, signout }: AccountMenuProps) {
             <li>
               <Link to={me} aria-current={here(me)} onClick={close}>
                 {t("frame.account.settings")}
+                {count}
               </Link>
             </li>
             <li>
-              <Link to={`${me}#machines`} onClick={close}>
+              <Link to={machines} aria-current={here(machines)} onClick={close}>
                 {t("frame.account.machines")}
               </Link>
             </li>

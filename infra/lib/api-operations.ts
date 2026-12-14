@@ -1,6 +1,6 @@
 // api-fn へ POST の経路をつなぐ操作の一覧。アプリのスタック（app-stack.ts）が routes.json から経路を作る
 
-// api-fn へ経路をつなぐ操作。利用者とログインの 7 つと、チーム・席・招待の 11 の、#4 が処理を持つ 18 の操作。
+// api-fn へ経路をつなぐ操作。利用者とログインの 7 つと、チーム・席・招待の 12 の、#4 が処理を持つ 19 の操作。
 // 経路は形の正本の生成物 routes.json から作り、手で書かない
 export const SIGNIN_TEAM_OPERATIONS: readonly string[] = [
   "sessions.create",
@@ -17,6 +17,7 @@ export const SIGNIN_TEAM_OPERATIONS: readonly string[] = [
   "seats.list",
   "seats.update",
   "seats.delete",
+  "seats.leave",
   "invitations.list",
   "invitations.create",
   "invitations.accept",

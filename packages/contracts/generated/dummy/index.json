@@ -13,6 +13,7 @@
   "seats.list": "seats.list.json",
   "seats.update": "seats.update.json",
   "seats.delete": "seats.delete.json",
+  "seats.leave": "seats.leave.json",
   "invitations.list": "invitations.list.json",
   "invitations.create": "invitations.create.json",
   "invitations.accept": "invitations.accept.json",
