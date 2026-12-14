@@ -8,8 +8,6 @@ covers:
   - "infra/lib/confirmation-stage.ts"
   - "infra/lib/deploy-guard.ts"
   - "infra/lib/pipeline-stack.ts"
-  - "infra/test/deploy-guard.test.ts"
-  - "infra/test/pipeline-stack.test.ts"
 ---
 # 反映のパイプライン
 
