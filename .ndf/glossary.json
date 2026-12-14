@@ -103,7 +103,6 @@
         "apps/web/src/screens/approval-detail.tsx",
         "apps/web/src/screens/approvals.tsx",
         "apps/web/src/screens/local/group-sessions.ts",
-        "apps/web/src/screens/local/local-machines.tsx",
         "apps/web/src/screens/local/machine-notices.ts",
         "apps/web/src/screens/me.tsx",
         "apps/web/src/screens/shared/decision.tsx",

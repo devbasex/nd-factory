@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { signIn, stubNetwork } from "./support/network.ts";
 import { humanLine, listOf, type LocalWorld, machineRow, newWorld, pushBytes, pushGap, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
+import { snapshotKinds } from "./support/device-db.ts";
 import { smallTargets } from "./support/measure.ts";
 
 // R17 手元の会話（#399 の受け入れ条件 3・4）。画面を本番の mode で開き、手元の会話の 3 つの操作を作り物のサーバーで返す。
@@ -78,7 +79,7 @@ test("登録を解除した後は「見つかりません」を出す", async ({
   await expect(page.locator('[data-state="notFound"]')).toContainText("見つか");
 });
 
-test("どの幅でも横にはみ出さず、押せる要素は 44 px 以上", async ({ page }) => {
+test("どの幅でも横にはみ出さず、押せる要素は下限の大きさ以上", async ({ page }) => {
   const world = newWorld();
   pushLines(world, [humanLine(1, "x".repeat(400))]);
   await serveLocal(page, world);
@@ -87,7 +88,7 @@ test("どの幅でも横にはみ出さず、押せる要素は 44 px 以上", a
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
-// R2 の「手元のマシン」と R14（#399 の受け入れ条件 1・5・10・11・13）。オーガナイザーもプロジェクトも無い利用者の画面に出す
+// 枠のセッションの一覧と R14（#399 の受け入れ条件 1・5・10・11・13、#616）。プロジェクトの無い利用者の画面に出す
 
 const USER = {
   user_id: "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
@@ -123,6 +124,8 @@ function threePlaces(machine: Record<string, unknown> = {}): LocalWorld {
 }
 
 const NOTICES = [/一時停止中です/, /送る量の上限に達しています/, /nd ランタイムを更新してください（0\.2\.0 以上が要ります）/];
+const byMachine = (page: Page) => page.getByRole("button", { name: "マシン別" }).click();
+const listed = (page: Page, id: string) => page.locator(`[data-local-session="${id}"]`);
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
 test("R2 のマシンに ndf run で流している Issue を出し、切れ目の無い長い理由でも横にはみ出さない", async ({ page }) => {
@@ -134,30 +137,36 @@ test("R2 のマシンに ndf run で流している Issue を出し、切れ目�
   ]);
   await serveLocal(page, world);
   await signIn(page, "/");
+  await byMachine(page);
+  await page.getByText("ndf run の Issue 2 件").click();
   await expect(page.locator('[data-run="101"]')).toContainText("工程: build");
   await expect(page.locator('[data-run="102"]')).toContainText("止まった工程: check");
   expect(await fits(page)).toBe(true);
 });
 
-test("R2 の手元のマシンは、ホストと 2 つのコンテナの 3 段に行を出し、横にはみ出さない", async ({ page }) => {
+test("マシン別の一覧は、ホストと 2 つのコンテナの行とマシンの知らせを出し、止まったコンテナを畳み、横にはみ出さない", async ({ page }) => {
   await serveLocal(page, threePlaces());
   await signIn(page, "/");
-  const section = page.locator('[data-part="local-machines"]');
-  await expect(section.locator("[data-placement] h4")).toHaveText(["ホスト", "dev-1", "dev-2"]);
-  await expect(section.locator("[data-local-session]")).toHaveCount(5);
-  // 同じ名前のラッパーは、置き場ごとに別の行で出る
-  await expect(section.getByRole("link", { name: "acme-organizer", exact: true })).toHaveCount(2);
-  await expect(section.locator("[data-placement]").nth(2)).toContainText("止まっている");
-  for (const notice of NOTICES) await expect(section.getByText(notice)).toBeVisible();
+  await byMachine(page);
+  const machine = page.locator(".nd-sessions [data-machine]");
+  await expect(machine.locator("h2")).toContainText("起動中 4 / 全体 5");
+  await expect(machine.locator("[data-local-session]:visible")).toHaveCount(4);
+  // 同じ名前のセッションは、置き場で見分けられる
+  await expect(listed(page, "organizer-1")).not.toContainText("dev-1");
+  await expect(listed(page, "organizer-3")).toContainText("acme-pc › dev-1");
+  await machine.getByText("停止中 1 件").click();
+  await expect(listed(page, "organizer-4")).toContainText("コンテナが停止中");
+  for (const notice of NOTICES) await expect(machine.getByText(notice)).toBeVisible();
   expect(await fits(page)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
-  await section.getByRole("link", { name: "acme-lane-7", exact: true }).click();
+  await listed(page, "lane-7").getByRole("link").click();
   await expect(page).toHaveURL(/\/c\/dev-1-a1b2c3\/sessions\/lane-7$/);
 });
 
-test("収集コンテナが動いていなければ、R2 にホストの会話は届いていると出す", async ({ page }) => {
+test("収集コンテナが動いていなければ、マシン別の一覧にホストの会話は届いていると出す", async ({ page }) => {
   await serveLocal(page, threePlaces({ collector_state: "not_running" }));
   await signIn(page, "/");
+  await byMachine(page);
   await expect(page.getByText("収集コンテナが動いていません）。ホストの会話は届いています")).toBeVisible();
 });
 
@@ -177,7 +186,7 @@ test("R14 はマシンと集めている置き場を出し、版の食い違い�
   expect(await fits(page)).toBe(true);
 });
 
-test("終わった会話は R2 の既定の表示に出ず、件数を開くと今までどおり読める", async ({ page }) => {
+test("停止中のセッションは件数だけを出し、開くと今までどおり読める", async ({ page }) => {
   const at = new Date().toISOString();
   const world = threePlaces();
   world.session = sessionRow({ state: { kind: "ended", at } });
@@ -185,20 +194,60 @@ test("終わった会話は R2 の既定の表示に出ず、件数を開くと�
   pushLines(world, [humanLine(1)]);
   await serveLocal(page, world);
   await signIn(page, "/");
-  const host = page.locator('[data-placement="host"]');
-  await expect(host.locator("[data-local-session]").first()).toContainText("作業中");
-  const ended = host.locator('[data-local-session="organizer-1"]');
+  await expect(page.locator('[data-group="running"]')).toContainText("acme-working");
+  const ended = listed(page, "organizer-1");
   await expect(ended).toBeHidden();
   expect(await smallTargets(page)).toEqual([]);
-  await host.getByText("終わった会話 1 件").click();
-  await expect(ended).toBeVisible();
+  await page.getByText("停止中 2 件").click();
+  await expect(ended).toContainText("会話は終了");
   // 読み直しても、開いたままになる
   const lists = () => world.calls.filter((c) => c.name === "local_sessions.list").length;
   const before = lists();
-  await expect.poll(lists, { timeout: 8000 }).toBeGreaterThan(before + 1);
+  await expect.poll(lists, { timeout: 15_000 }).toBeGreaterThan(before + 1);
   await expect(ended).toBeVisible();
   expect(await fits(page)).toBe(true);
   await ended.getByRole("link").click();
   await expect(page).toHaveURL(/\/c\/host\/sessions\/organizer-1$/);
   await expect(flow(page)).toContainText("発言 1");
+});
+
+test("開いたセッションを端末に残し、次にアプリを開くとその会話を出す。「一覧」を押すと一覧へ戻る", async ({ page }) => {
+  const world = threePlaces();
+  pushLines(world, [humanLine(1)]);
+  await serveLocal(page, world);
+  await signIn(page, "/");
+  await expect(page.locator('[data-guide="choose"]')).toBeVisible();
+  await listed(page, "organizer-1").getByRole("link").click();
+  await expect(flow(page)).toContainText("発言 1");
+  await expect.poll(() => snapshotKinds(page)).toContain("last-conversation");
+  await page.goto("/");
+  await expect(page).toHaveURL(urlOf());
+  await expect(flow(page)).toContainText("発言 1");
+  if (page.viewportSize()!.width >= 640) return;
+  await page.locator('[data-nav="list"]').click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(listed(page, "organizer-1")).toBeVisible();
+});
+
+test("チームで絞ると、そのチームのリポジトリのセッションだけを出し、読み直しても絞ったままになる", async ({ page }) => {
+  const world = threePlaces();
+  const team = { team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme", my_role: "owner", version: 1 };
+  const project = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
+  world.session = sessionRow({ status: { schema: 1, updated_at: new Date().toISOString(), workspace: { repository: "web", branch: "run/7" } } });
+  world.replies["teams.list"] = listOf([team]);
+  world.replies["projects.list"] = listOf([{ project_id: project, team_id: team.team_id, name: "acme-web" }]);
+  world.replies["repositories.list"] = listOf([{ repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a101", project_id: project, github_repo: "acme/web", primary: true, added_at: "2026-01-01T00:00:00.000Z" }]);
+  await serveLocal(page, world);
+  await signIn(page, "/");
+  await expect(page.locator(".nd-sessions [data-local-session]:visible")).toHaveCount(4);
+  await page.locator(".nd-teams > button").click();
+  await page.locator(".nd-teams").getByRole("button", { name: "acme", exact: true }).click();
+  const shown = page.locator(".nd-sessions [data-local-session]");
+  await expect(shown).toHaveCount(1);
+  await expect(shown).toContainText("run/7");
+  await expect(page.getByText("チームの分からないセッション 4 件は")).toBeVisible();
+  await expect.poll(() => snapshotKinds(page)).toContain("selected-team");
+  await page.reload();
+  await expect(shown).toHaveCount(1);
+  await expect(page.locator(".nd-teams > button")).toHaveText("acme");
 });

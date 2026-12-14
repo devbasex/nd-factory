@@ -2,8 +2,8 @@
 import { createElement } from "react";
 import { LOCAL_STATUS_STALE_SECONDS, type LocalSessionStatus } from "@nd-factory/contracts/local-session-status";
 import { afterEach, describe, expect, it } from "vitest";
-import { statusCells, statusHints } from "../src/screens/local/session-status.ts";
-import { SessionStatusBar, SessionStatusHint } from "../src/screens/local/session-status-view.tsx";
+import { statusCells } from "../src/screens/local/session-status.ts";
+import { SessionStatusBar } from "../src/screens/local/session-status-view.tsx";
 import { NOW, render, unmountAll } from "./support/render.tsx";
 
 // 手元の会話の status の並べ方・しきい値・古さ（#399 の受け入れ条件 12、設計書の決定 22）
@@ -84,29 +84,6 @@ describe("statusCells", () => {
   });
 });
 
-describe("statusHints", () => {
-  it("コンテキストの使用率は常に出し、利用上限は 80% 以上のときだけ高い方を出す", () => {
-    expect(brief(statusHints(limits(79.9, 79.9), NOW))).toEqual(["context:42:plain"]);
-    expect(brief(statusHints(limits(80, 41), NOW))).toEqual(["context:42:plain", "limit_5h:80:note"]);
-    expect(brief(statusHints(limits(81, 96), NOW))).toEqual(["context:42:plain", "limit_7d:96:warn"]);
-    // 切り捨てると同じ数でも、元の値の高い方を選ぶ
-    expect(brief(statusHints(limits(85.1, 85.9), NOW))).toEqual(["context:42:plain", "limit_7d:85:note"]);
-  });
-
-  it("5 時間と 7 日が同じ値なら 5 時間を出す", () => {
-    expect(brief(statusHints(limits(90, 90), NOW))).toEqual(["context:42:plain", "limit_5h:90:note"]);
-  });
-
-  it("範囲の外の利用上限は比べない", () => {
-    expect(brief(statusHints(limits(85, 101), NOW))).toEqual(["context:42:plain", "limit_5h:85:note"]);
-  });
-
-  it("古い値では色を付けない。status が無ければ空", () => {
-    expect(brief(statusHints(limits(96, 41, { updated_at: ago(STALE_MS + 1), context: { used_percentage: 85 } }), NOW))).toEqual(["context:85:plain", "limit_5h:96:plain"]);
-    expect(statusHints(null, NOW)).toEqual([]);
-  });
-});
-
 describe("SessionStatusBar", () => {
   const bar = (status: LocalSessionStatus | null) => render(createElement(SessionStatusBar, { status, now: NOW })).host;
 
@@ -137,22 +114,5 @@ describe("SessionStatusBar", () => {
   it("出す項目が無ければ描かない（置き場の行に出すリポジトリだけでも描かない）", () => {
     expect(bar(null).innerHTML).toBe("");
     expect(bar({ schema: 1, workspace: { repository: "acme-app" } }).innerHTML).toBe("");
-  });
-});
-
-describe("SessionStatusHint", () => {
-  const hint = (status: LocalSessionStatus | null) => render(createElement(SessionStatusHint, { status, now: NOW })).host;
-
-  it("使用率と、80% 以上の利用上限を文字で出す", () => {
-    expect(hint(full()).textContent).toBe("コンテキスト 42%▲利用上限 5 時間 86%（注意）");
-    expect(hint(limits(1, 95)).textContent).toContain("利用上限 7 日 95%（警告）");
-  });
-
-  it("古い値は色を付けずに「（古い値）」を添え、使用率が無ければ描かない", () => {
-    const host = hint(full({ updated_at: ago(6 * 60_000) }));
-    expect(host.textContent).toBe("コンテキスト 42%利用上限 5 時間 86%（古い値）");
-    expect(host.querySelector('[data-level]:not([data-level="plain"])')).toBeNull();
-    expect(hint(null).innerHTML).toBe("");
-    expect(hint({ schema: 1, effort: "high" }).innerHTML).toBe("");
   });
 });

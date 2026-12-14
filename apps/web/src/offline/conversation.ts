@@ -35,7 +35,7 @@ type Projection = {
  * その行に答えの ID を付け、どちらも無ければ端末だけの行を末尾に足す
  * @internal
  */
-export function overlayConversation(rows: readonly ConversationRow[], p: Projection): ConversationRow[] {
+function overlayConversation(rows: readonly ConversationRow[], p: Projection): ConversationRow[] {
   if (rows.some((r) => r.answer_tag === p.answerTag)) return [...rows];
   if (p.sentItemId !== undefined && rows.some((r) => r.message_id === p.sentItemId)) {
     return rows.map((r) => (r.message_id === p.sentItemId ? { ...r, answer_tag: p.answerTag } : r));

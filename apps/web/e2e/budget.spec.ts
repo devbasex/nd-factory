@@ -1,7 +1,8 @@
-import { expect, type Locator, type Page, type TestInfo, test } from "@playwright/test";
-import { BUDGET_SCENES, type BudgetSceneName, deferredOf, MANY_ISSUES, SCENE_ANNOTATION } from "./support/budget-scenes.ts";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import { BUDGET_SCENES, type BudgetSceneName, MANY_ISSUES, SCENE_ANNOTATION } from "./support/budget-scenes.ts";
 import { resetDevice } from "./support/combos.ts";
 import { snapshotKinds } from "./support/device-db.ts";
+import { humanLine, listOf, newWorld, pushLines, serveLocal, urlOf } from "./support/local-server.ts";
 import { assertBudget, countActions, type NetworkSetting, recordTiming, throttle } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
@@ -15,9 +16,10 @@ const DUMMY = "http://localhost:4174";
 const PROD = "http://localhost:4173";
 const PROJECT_A = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 const APPROVAL = "apr_01935b4e-7c2a-7d10-8f3e-00000000d002";
-const ORG_ACTIVE = "org_01935b4e-7c2a-7d10-8f3e-00000000c001";
 
-const CHAT = `${DUMMY}/p/${PROJECT_A}/organizers/${ORG_ACTIVE}`;
+const SESSION = "/m/mch_01935b4e-7c2a-7d10-8f3e-00000000e201/c/host/sessions/organizer-1";
+const CHAT = `${DUMMY}${SESSION}`;
+const WORDS = "作り物の指示を送る";
 const SPRINTS = `${DUMMY}/p/${PROJECT_A}`;
 const QUEUE = `${DUMMY}/approvals`;
 const APPROVAL_URL = `${DUMMY}/p/${PROJECT_A}/approvals/${APPROVAL}`;
@@ -63,24 +65,32 @@ async function openQueue(page: Page): Promise<void> {
   await expect(queueRow(page, APPROVAL)).toBeVisible();
 }
 
-const FLOWS: Record<BudgetSceneName, (page: Page, info: TestInfo) => Promise<Run>> = {
+const FLOWS: Record<BudgetSceneName, (page: Page) => Promise<Run>> = {
   "S15 会話で指示する": async (page) => {
-    await page.goto(CHAT);
-    const human = main(page).locator('.nd-chat-flow > li[data-kind="human"]');
-    await expect(human.first()).toBeVisible();
-    const before = await human.count();
-    await page.getByLabel("本文").fill("作り物の指示を送る");
-    const run = await begin(page, human.nth(before).filter({ hasText: "キャッシュ中" }));
+    // 見本のデータは送った文を一覧に足さないので、本番の配信物と作り物のサーバーで、送った文が出るまでを数える
+    const world = newWorld();
+    const input = { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e303", question_id: null, answers: [WORDS], state: "pending", created_at: "2026-01-02T00:00:00.000Z" };
+    world.replies["local_inputs.create"] = { ok: true, item: { input_id: input.input_id } };
+    Object.defineProperty(world.replies, "local_inputs.list", { enumerable: true, get: () => listOf(world.calls.some((c) => c.name === "local_inputs.create") ? [input] : []) });
+    pushLines(world, [humanLine(1)]);
+    await stubNetwork(page, { loginReady: true, finishLogin: true });
+    await serveLocal(page, world);
+    await signIn(page, `${PROD}${urlOf()}`);
+    await expect(main(page).locator(".nd-chat-flow")).toContainText("発言 1");
+    await main(page).locator(".nd-composer textarea").fill(WORDS);
+    const run = await begin(page, main(page).locator("[data-message]").filter({ hasText: WORDS }));
     await run.tap(page.getByRole("button", { name: "送る" }));
     return run;
   },
   "S1 始める（課題 1 つ）": (page) => startSprint(page, 1),
   "S1 始める（課題 n 個）": (page) => startSprint(page, MANY_ISSUES),
-  // Web アプリを開くと、最後に開いた会話（スマートフォンの幅では一覧）と承認待ちの数が読める
-  "S2 いま": async (page, info) => {
+  // Web アプリを開くと、最後に開いたセッションの会話と承認待ちの数が読める
+  "S2 いま": async (page) => {
+    await page.goto(CHAT);
+    await expect.poll(() => snapshotKinds(page)).toContain("last-conversation");
     const run = await begin(page, page.locator('[data-nav="approvals"] [data-count]'), async () => {
-      const last = info.project.name === "phone" ? ".nd-organizers-list [data-organizer]" : ".nd-organizers-chat [data-organizer-head]";
-      await expect(main(page).locator(last).first()).toBeVisible();
+      await expect(page).toHaveURL(CHAT);
+      await expect(main(page).locator(".nd-chat-flow > li").first()).toBeVisible();
     });
     await run.open(`${DUMMY}/`);
     return run;
@@ -125,15 +135,15 @@ const FLOWS: Record<BudgetSceneName, (page: Page, info: TestInfo) => Promise<Run
     return run;
   },
   // 本番の配信物で、利用者プールの認可を差し替えて通す。サインイン済みでサインインの画面（R1）を開き、
-  // 「Google でサインイン」の 1 手と IdP の画面の後に、オーガナイザー（R2）が開く
+  // 「Google でサインイン」の 1 手と IdP の画面の後に、最初の画面（R2）が開く
   サインインから: async (page) => {
     await stubNetwork(page, { loginReady: true, finishLogin: true });
     await signIn(page, `${PROD}/signin`);
-    await expect(page.getByRole("heading", { level: 1, name: "オーガナイザー" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "セッション" })).toBeVisible();
     await page.goto(`${PROD}/signin`);
     const signin = page.locator('[data-state="signin"]').getByRole("button", { name: "Google でサインイン" });
     await expect(signin).toBeVisible();
-    const run = await begin(page, page.getByRole("heading", { level: 1, name: "オーガナイザー" }), async () => {
+    const run = await begin(page, page.getByRole("heading", { level: 1, name: "セッション" }), async () => {
       await expect(page).toHaveURL(`${PROD}/`);
     });
     await run.tap(signin);
@@ -146,17 +156,11 @@ test.beforeEach(async ({ page }) => {
 });
 
 for (const scene of BUDGET_SCENES) {
-  const deferred = deferredOf(scene);
   const title = `${scene.name} は手数 ${scene.budget.actions}・ページ ${scene.budget.pages} 以内で終わる`;
-  if (deferred !== null) {
-    // 後の課題まで満たせない場面は fixme にし、場面の注記を付けない（受け持った組と記録の確かめに入れない）
-    test.fixme(title, () => {});
-    continue;
-  }
   test(title, { annotation: { type: SCENE_ANNOTATION, description: scene.name } }, async ({ page }, info) => {
     // 回線を絞ると配信物の読み込みが遅くなる
     test.setTimeout(120_000);
-    const run = await FLOWS[scene.name](page, info);
+    const run = await FLOWS[scene.name](page);
     const count = await run.result();
     const ms = performance.now() - run.startedAt;
     await run.after?.();

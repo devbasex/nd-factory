@@ -10,6 +10,7 @@ import { EmptyState } from "./empty-state.tsx";
 import { ErrorNotice } from "./error-notice.tsx";
 import { ExternalLinkDialog } from "./external-link-dialog.tsx";
 import { Loading } from "./loading.tsx";
+import { Menu } from "./menu.tsx";
 import { MoneyText } from "./money-text.tsx";
 import { OfflineBanner } from "./offline-banner.tsx";
 import { PendingBadge } from "./pending-badge.tsx";
@@ -24,6 +25,7 @@ import { UpdateNotice } from "./update-notice.tsx";
 
 export const CATALOG = [
   { name: "AppFrame", file: "app-frame.tsx", component: AppFrame },
+  { name: "Menu", file: "menu.tsx", component: Menu },
   { name: "TopBar", file: "top-bar.tsx", component: TopBar },
   { name: "DataList", file: "data-list.tsx", component: DataList },
   { name: "DetailList", file: "detail-list.tsx", component: DetailList },

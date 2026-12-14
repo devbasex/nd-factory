@@ -62,7 +62,7 @@ test("つながらないまま開き直すと、承認待ちの一覧・承認�
   await page.unroute(/^https:\/\/(acme-test\.auth|api)\.example\.com\//);
   await page.context().setOffline(false);
   await expect.poll(() => rec.api.length).toBeGreaterThan(before);
-  await expect(page.locator(".nd-place > button")).toBeVisible();
+  await expect(page.locator(".nd-teams > button")).toBeVisible();
   await expect(page.locator('[data-state="signin"]')).toHaveCount(0);
 });
 

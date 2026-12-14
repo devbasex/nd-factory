@@ -1,6 +1,6 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { MemoryRouter } from "react-router";
+import { type InitialEntry, MemoryRouter } from "react-router";
 import { createI18n, I18nContext, type I18n } from "../../src/i18n/context.ts";
 
 // 部品のテストの共通の準備。ルーターと翻訳の文脈の中に描き、後始末を unmountAll にまとめる
@@ -12,7 +12,7 @@ const roots: { root: Root; host: HTMLElement }[] = [];
 export const NOW = Date.parse("2026-01-03T00:00:00.000Z");
 
 // at はルーターの最初の場所（クエリパラメータを読む画面のテストが渡す）
-export function render(node: ReactNode, i18n: Partial<I18n> = {}, at = "/") {
+export function render(node: ReactNode, i18n: Partial<I18n> = {}, at: InitialEntry = "/") {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);

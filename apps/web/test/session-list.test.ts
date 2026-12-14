@@ -1,0 +1,139 @@
+import { describe, expect, it } from "vitest";
+import type { ListRow } from "../src/app/operations.ts";
+import { barFacts, byMachine, byState, inTeam, type ListSource, listSessions, teamChoices, teamFinder } from "../src/screens/local/session-list.ts";
+
+// 枠の一覧・チームの切り替え・下端の帯の中身の決め方
+
+type MachineRow = ListRow<"machines.list">;
+type SessionRow = ListRow<"local_sessions.list">;
+type RunRow = ListRow<"local_runs.list">;
+
+const AT = "2026-01-02T12:00:00.000Z";
+const NOW = Date.parse(AT);
+const machine = (id: string, over: Partial<MachineRow> = {}) => ({ machine_id: id, name: id, state: "online", paused: false, places: [], ...over }) as unknown as MachineRow;
+const session = (id: string, over: Partial<SessionRow> = {}) =>
+  ({ machine_id: "pc", container_id: "host", place: { kind: "host", name: null }, place_state: "online", session_id: id, agent_id: null, name: id, role: "organizer", started_at: AT, last_chunk_at: AT, status: null, state: null, ...over }) as unknown as SessionRow;
+const inState = (kind: NonNullable<SessionRow["state"]>["kind"], over: Partial<SessionRow> = {}) => session(kind, { state: { kind, at: AT }, ...over });
+const inContainer = (id: string, state: SessionRow["place_state"], kind: NonNullable<SessionRow["state"]>["kind"]) =>
+  inState(kind, { session_id: id, container_id: `${id}-1`, place: { kind: "container", name: id }, place_state: state });
+const listed = (sessions: SessionRow[], over: Partial<ListSource> = {}) => listSessions({ machines: [machine("pc")], sessions, now: NOW, ...over });
+const idsOf = (rows: readonly { row: SessionRow }[]) => rows.map((row) => row.row.session_id);
+
+describe("一覧の状態", () => {
+  it("会話の 4 つの状態を要対応・実行中・アイドル・停止中に分け、届いていないものは別にする", () => {
+    const rows = listed([inState("ended"), session("none"), inState("waiting"), inState("working"), inState("asking")]);
+    expect(byState(rows).map(({ state, sessions }) => [state, idsOf(sessions)])).toEqual([
+      ["attention", ["asking"]],
+      ["running", ["working"]],
+      ["idle", ["waiting"]],
+      ["unknown", ["none"]],
+      ["stopped", ["ended"]],
+    ]);
+  });
+
+  it("止まったか消えたコンテナは、最後の状態によらず停止中にし、会話が終わっただけのものと分ける", () => {
+    const byMachineRow = inContainer("gone", "running", "working");
+    const places = [{ container_id: "gone-1", container_name: "gone", state: "removed", last_seen_at: AT, removed_at: AT }] as unknown as MachineRow["places"];
+    const rows = listed([inContainer("halted", "stopped", "asking"), byMachineRow, inContainer("up", "running", "asking"), inState("ended")], { machines: [machine("pc", { places })] });
+    const found = Object.fromEntries(rows.map((row) => [row.row.session_id, [row.state, row.containerStopped]]));
+    expect(found).toEqual({ up: ["attention", false], halted: ["stopped", true], gone: ["stopped", true], ended: ["stopped", false] });
+  });
+
+  it("つながらないマシンの会話は停止中にせず、確かめた時刻を添える。同じ状態の中は新しい順で、サブエージェントは出さない", () => {
+    const rows = listed(
+      [inState("working", { session_id: "old", last_chunk_at: "2026-01-02T10:00:00.000Z" }), inState("working", { session_id: "new" }), inState("working", { session_id: "sub", agent_id: "a1" })],
+      { machines: [machine("pc", { state: "offline" })] },
+    );
+    expect(rows.map((row) => [row.row.session_id, row.state, row.asOf])).toEqual([
+      ["new", "running", AT],
+      ["old", "running", AT],
+    ]);
+  });
+
+  it("マシン別は名前の順に並べ、起動中の数に停止中と状態の分からないものを数えない", () => {
+    const machines = [machine("z"), machine("pc"), machine("empty")];
+    const rows = listed([inState("asking"), inState("ended"), session("none"), inState("waiting", { machine_id: "z" as never })], { machines });
+    expect(byMachine(machines, rows).map((m) => [m.machine.name, m.active, idsOf(m.live), idsOf(m.stopped)])).toEqual([
+      ["empty", 0, [], []],
+      ["pc", 1, ["asking", "none"], ["ended"]],
+      ["z", 1, ["waiting"], []],
+    ]);
+  });
+});
+
+describe("チームでの絞り込み", () => {
+  const TEAMS = [{ team_id: "team_b", name: "beta" }, { team_id: "team_a", name: "acme" }];
+  const PROJECTS = [
+    { project_id: "prj_a", team_id: "team_a" },
+    { project_id: "prj_b", team_id: "team_b" },
+    // 席の無いチームのプロジェクト
+    { project_id: "prj_x", team_id: "team_x" },
+  ];
+  const REPOSITORIES = [
+    { project_id: "prj_a", github_repo: "acme/web" },
+    { project_id: "prj_a", github_repo: "acme/shared" },
+    { project_id: "prj_b", github_repo: "beta/api" },
+    { project_id: "prj_b", github_repo: "beta/shared" },
+    { project_id: "prj_x", github_repo: "other/secret" },
+  ];
+  const teamOf = teamFinder(TEAMS, PROJECTS, REPOSITORIES);
+  const of = (id: string, repository?: string) => inState("asking", { session_id: id, status: repository === undefined ? null : ({ schema: 1, workspace: { repository } } as never) });
+
+  it("リポジトリの名前が、席のあるチーム 1 つにだけ当たるときに結び付ける", () => {
+    expect(["web", "acme/web", "Web", "api"].map(teamOf)).toEqual(["team_a", "team_a", "team_a", "team_b"]);
+    // 2 つのチームに同じ名前がある・持ち主が違う・知らない・届いていない・席が無い
+    expect(["shared", "other/web", "unknown", "", undefined, "secret"].map(teamOf)).toEqual([null, null, null, null, null, null]);
+    expect(teamOf("beta/shared")).toBe("team_b");
+  });
+
+  it("チームで絞るとそのチームのものだけを出し、チームの分からない会話は「すべてのチーム」のときだけ出す", () => {
+    const rows = listed([of("web", "web"), of("api", "api"), of("shared", "shared"), of("none")], { teamOf });
+    expect(idsOf(inTeam(rows, "team_a"))).toEqual(["web"]);
+    expect(idsOf(inTeam(rows, "team_b"))).toEqual(["api"]);
+    expect(idsOf(inTeam(rows, null))).toEqual(["web", "api", "shared", "none"]);
+  });
+
+  it("席の無いチームは、切り替えにも件数にも出さず、その会話は「チームの分からない会話」にする（受け入れ条件 5）", () => {
+    const rows = listed([of("web", "web"), of("secret", "secret")], { teamOf });
+    expect(teamChoices(TEAMS, rows)).toEqual([
+      { teamId: "team_a", name: "acme", attention: 1 },
+      { teamId: "team_b", name: "beta", attention: 0 },
+    ]);
+    expect(rows.map((row) => row.teamId)).toEqual(["team_a", null]);
+  });
+});
+
+describe("下端の帯の値", () => {
+  const limits = (label: string | undefined, five: number, at: string, seven?: number) =>
+    ({ schema: 1, updated_at: at, rate_limits: { five_hour_used_percentage: five, ...(seven === undefined ? {} : { seven_day_used_percentage: seven }) }, ...(label === undefined ? {} : { account_label: label }) }) as never;
+  const run = (over: Partial<RunRow>) => ({ machine_id: "pc", repo: "acme-app", issue: 1, step: "close", pr: 10, state: "done", reason: null, usd: 1.5, updated_at: AT, ...over }) as unknown as RunRow;
+  const facts = (sessions: SessionRow[], runs: RunRow[] = [], machines = [machine("pc")], timeZone = "UTC") =>
+    barFacts({ machines, rows: listed(sessions, { machines }), runs, now: NOW, timeZone });
+
+  it("起動中の数は、今つながっているマシンだけを出す。つながらないマシンの数を 0 と見せない", () => {
+    const machines = [machine("pc"), machine("down", { state: "offline" }), machine("held", { paused: true })];
+    expect(facts([inState("working"), inState("ended")], [], machines).machines).toEqual([{ id: "pc", name: "pc", active: 1 }]);
+  });
+
+  it("使用率は、アカウントごとに最も新しいものを出し、5 分を過ぎたものは出さない", () => {
+    const at = (seconds: number) => new Date(NOW - seconds * 1000).toISOString();
+    const found = facts([
+      session("a", { status: limits("main", 10, at(200)) }),
+      session("b", { status: limits("main", 42, at(10), 61) }),
+      session("c", { status: limits("sub", 90, at(301)) }),
+      session("d", { status: limits(undefined, 5, at(0)) }),
+    ]);
+    expect(found.accounts).toEqual([
+      { label: "main", fiveHour: 42, sevenDay: 61 },
+      { label: null, fiveHour: 5, sevenDay: null },
+    ]);
+  });
+
+  it("本日のマージは利用者の時刻帯の今日で数え、ndf run の届いたものが無ければ出さない", () => {
+    const runs = [run({}), run({ issue: 2, usd: 2 }), run({ issue: 3, pr: null }), run({ issue: 4, state: "stopped" }), run({ issue: 5, updated_at: "2026-01-01T20:00:00.000Z", usd: 4 })];
+    expect(facts([], runs).merged).toEqual({ count: 2, usd: 3.5 });
+    // 日本では 1 月 2 日の 5 時
+    expect(facts([], runs, undefined, "Asia/Tokyo").merged).toEqual({ count: 3, usd: 7.5 });
+    expect(facts([], []).merged).toBeNull();
+  });
+});

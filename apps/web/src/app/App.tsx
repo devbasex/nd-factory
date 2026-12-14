@@ -14,8 +14,14 @@ import { ApprovalsScreen } from "../screens/approvals.tsx";
 import type { Locale } from "../i18n/locales.ts";
 import { type DisplaySettings, type LinkLogin, MeScreen, type SelfSource, type UnlinkCurrent } from "../screens/me.tsx";
 import { LocalSessionScreen } from "../screens/local/local-session.tsx";
-import { OrganizerChatScreen } from "../screens/organizer-chat.tsx";
-import { OrganizersScreen } from "../screens/organizers.tsx";
+import { NO_FEED, type SessionFeed, SessionFeedContext, useSessionFeed } from "../screens/local/session-feed.ts";
+import { teamChoices } from "../screens/local/session-list.ts";
+import { type ListMode, SessionNav } from "../screens/local/session-nav.tsx";
+import { AccountMenu } from "../screens/frame/account-menu.tsx";
+import { HomeScreen } from "../screens/frame/home.tsx";
+import { useSelectedTeam } from "../screens/frame/selected-team.ts";
+import { StatusLine } from "../screens/frame/status-line.tsx";
+import { TeamSwitch } from "../screens/frame/team-switch.tsx";
 import { ErrorBoundary } from "../screens/shared/error-boundary.tsx";
 import { HeldListDialog } from "../screens/held-list.tsx";
 import { SigninScreen } from "../screens/signin.tsx";
@@ -24,7 +30,7 @@ import { SprintStartScreen } from "../screens/sprint-start.tsx";
 import { SprintsScreen } from "../screens/sprints.tsx";
 import { CreateTeamEntry } from "../screens/team.tsx";
 import type { CATALOG } from "../ui/catalog.ts";
-import { AppFrame, type FrameCounts, type Here } from "../ui/app-frame.tsx";
+import { AppFrame, type FrameCounts, type TeamLinks } from "../ui/app-frame.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
@@ -227,7 +233,6 @@ export function useFrameData(client: RouteClient<"frame">, skip: boolean, online
   return useMemo(() => ({ counts, teams, projects, reloadPlaces: reload }), [counts, teams, projects, reload]);
 }
 
-
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
 
 function placesOf(teams: TeamRows, projects: ProjectRows): NonNullable<FrameState["places"]> {
@@ -243,51 +248,26 @@ function placesOf(teams: TeamRows, projects: ProjectRows): NonNullable<FrameStat
   ];
 }
 
-// 個人で使う人の、ただ 1 つの場所（チーム 1 つとそのプロジェクト 1 つ）。ほかの場所があるか、読み終わっていなければ null
-function onlyPlace({ teams, projects }: FrameSource): { team: TeamRows[number]; project: ProjectRows[number] } | null {
-  const [team, project] = [teams?.[0], projects?.[0]];
-  if (team === undefined || project === undefined || teams?.length !== 1 || projects?.length !== 1) return null;
-  return project.team_id === team.team_id ? { team, project } : null;
-}
-
-// 持ち主のチームの行き先（web-routes.md の「ナビゲーション」）。PC の帯だけが出す
+// 持ち主のチームの、管理の画面の行き先。設定の画面を 1 つにまとめるまで（#621）、チームの画面（R9〜R13）の上に出す
 const TEAM_LINKS = ["R9", "R11", "R12", "R13"] as const;
 
 const titleKeyOf = (id: RouteId): MessageKey => ROUTES.find((r) => r.id === id)!.titleKey;
 
-// 今いる場所の題と、持ち主として開いているチーム。対象はルートの ID だけで決め、ルートに無ければただ 1 つの場所にする
-/** @internal */
-export function hereOf(source: FrameSource, route: RouteId, params: RouteParams): Here {
-  const only = onlyPlace(source);
-  const inRoute = params["projectId"] !== undefined || params["teamId"] !== undefined;
-  const project = inRoute ? source.projects?.find((p) => p.project_id === params["projectId"]) : only?.project;
-  const teamId = params["teamId"] ?? project?.team_id;
-  const team = source.teams?.find((t) => t.team_id === teamId);
-  const title = [team?.name, project?.name].filter((name) => name !== undefined).join(" › ");
-  return {
-    title: title === "" ? null : title,
-    only: only !== null && title !== "",
-    team:
-      team?.my_role === "owner"
-        ? {
-            name: team.name,
-            links: TEAM_LINKS.map((id) => ({ to: generatePath(routePath(id), { teamId: team.team_id }), title: titleKeyOf(id), current: route === id })),
-          }
-        : null,
-  };
+/** 開いているチームの画面の、ほかの管理の画面への行き先。持ち主でなければ null @internal */
+export function teamLinksOf({ teams }: Pick<FrameSource, "teams">, route: RouteId, params: RouteParams): TeamLinks | null {
+  const team = teams?.find((t) => t.team_id === params["teamId"]);
+  if (team?.my_role !== "owner") return null;
+  return { name: team.name, links: TEAM_LINKS.map((id) => ({ to: generatePath(routePath(id), { teamId: team.team_id }), title: titleKeyOf(id), current: route === id })) };
 }
 
-// 枠の操作の読み出しと今のルートから、件数・場所の一覧・スプリントの行き先・対象のチームの役割を作る。
+// 枠の操作の読み出しと今のルートから、場所の一覧と対象のチームの役割を作る。
 // 場所の一覧は、チームを名前順に、その下にチームのプロジェクトを名前順に並べる。チームの行の無いプロジェクトは最後に置く
 /** @internal */
 export function frameStateOf(source: FrameSource, route: RouteId, params: RouteParams): FrameState {
-  const { counts, teams, projects, reloadPlaces } = source;
+  const { teams, projects, reloadPlaces } = source;
   const places = teams === null && projects === null ? null : placesOf(teams ?? [], projects ?? []);
-  const projectId = params["projectId"] ?? onlyPlace(source)?.project.project_id;
   return {
-    counts,
     places,
-    sprintsPath: projectId === undefined ? null : generatePath(routePath("R3"), { projectId }),
     projectTeams: projects === null ? null : new Map(projects.map((p) => [p.project_id, p.team_id])),
     teams: teams === null ? null : teams.map((t) => ({ team_id: t.team_id, name: t.name })),
     ...(reloadPlaces === undefined ? {} : { reloadPlaces }),
@@ -339,13 +319,10 @@ function ApprovalsRoute({ deps, state, frame, io, params }: ScreenProps) {
   return <ApprovalsScreen client={client} io={io} role={frame.role(null)} frame={frame} self={self} params={params} projects={projects} />;
 }
 
-// オーガナイザーの一覧（R2）。席を持つチームが 0 件のときに開くチームの作成（teams.create）は R2 の操作の表に無いので、
-// R9 の操作の表のクライアントも渡す（#4 の決定 10）
-function OrganizersRoute({ deps, state, frame, io, params }: ScreenProps) {
-  const [client] = useState(() => routeClientOf("R2", deps.sender(state.api)));
+// 最初の画面（R2）。一覧は枠が読む。席を持つチームが 0 件のときに開くチームの作成（teams.create）は、R9 のクライアントで送る
+function HomeRoute({ deps, state, frame, io, online }: ScreenProps) {
   const [teamClient] = useState(() => routeClientOf("R9", deps.sender(state.api)));
-  const self = selfIdOf(state);
-  return <OrganizersScreen client={client} teamClient={teamClient} io={io} role={frame.role(null)} frame={frame} self={self} params={params} />;
+  return <HomeScreen teamClient={teamClient} io={io} frame={frame} online={online} />;
 }
 
 // チーム。招待の受け入れの確定を、本人の所属だけを返す枠の操作（teams.list）で確かめる口も渡す
@@ -388,9 +365,9 @@ function MeRoute({ deps, state, frame, io, params, online }: ScreenProps) {
   );
 }
 
-/** ルートごとの機能の画面。R1 のほかの 16 本のルートをすべて持つ（R1 は枠の外のサインインの画面） @internal */
+/** ルートごとの機能の画面。R1 のほかのルートをすべて持つ（R1 は枠の外のサインインの画面） @internal */
 export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) => ReactNode>> = {
-  R2: (p) => <OrganizersRoute {...p} />,
+  R2: (p) => <HomeRoute {...p} />,
   R3: routed("R3", SprintsScreen),
   R4: routed("R4", SprintStartScreen),
   R5: routed("R5", SprintDetailScreen),
@@ -402,12 +379,11 @@ export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) =
   R12: routed("R12", UsageScreen),
   R13: routed("R13", AuditScreen),
   R14: (p) => <MeRoute {...p} />,
-  R15: routed("R15", OrganizerChatScreen),
   R16: (p) => <ApprovalsRoute {...p} />,
   R17: routed("R17", LocalSessionScreen),
 };
 
-// 場所の一覧の末尾の「チームを作る」。teams.create は枠の操作の表に無いので、R9 のクライアントで送る（R2 と同じ）
+// チームの切り替えの「チームを作る」。teams.create は枠の操作の表に無いので、R9 のクライアントで送る（R2 と同じ）
 function FrameCreateTeam({ deps, state, frame, online, io }: Pick<ScreenProps, "deps" | "state" | "frame" | "online" | "io">) {
   const [client] = useState(() => routeClientOf("R9", deps.sender(state.api)));
   return <CreateTeamEntry client={client} io={io} frame={frame} online={online} />;
@@ -462,23 +438,66 @@ function GuardedScreen({ route, io, reload, children }: { route: RouteDef; io: S
   );
 }
 
+// 移っても残す、枠の選び方（一覧の並べ方と、選んだチーム）
+type FrameChoice = { mode: ListMode; setMode: (mode: ListMode) => void; teamId: string | null; setTeam: (teamId: string | null) => void };
+const FrameChoiceContext = createContext<FrameChoice>({ mode: "state", setMode: () => {}, teamId: null, setTeam: () => {} });
+
+// 枠の一覧と帯の読み出し。サインイン画面を開いている間は置かず、読まない
+function SessionFeedReader({ deps, state, source, online, onFeed }: { deps: AppDeps; state: ReadyState; source: FrameSource; online: boolean; onFeed: (feed: SessionFeed) => void }) {
+  const [client] = useState(() => routeClientOf("R2", deps.sender(state.api)));
+  const io = useScreenIo(deps, state);
+  const feed = useSessionFeed({ client, io, online, teams: source.teams, projects: source.projects });
+  useEffect(() => onFeed(feed), [feed, onFeed]);
+  return null;
+}
+
 function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state: ReadyState }) {
   const online = useOnline(deps.connectivity);
   const params = useParams();
   const source = useContext(FrameSourceContext);
+  const feed = useContext(SessionFeedContext);
+  const choice = useContext(FrameChoiceContext);
+  const signout = useContext(SignoutContext);
   const deviceOpening = useContext(DeviceOpeningContext);
   const frame: FrameState = { ...frameStateOf(source, route.id, params), deviceOpening };
   const io = useScreenIo(deps, state);
   if (route.id === "R1") return <SigninScreen idps={state.idps} offline={!online} onSignin={(idp) => void state.relogin(idp)} />;
   const Body = SCREENS[route.id];
+  // 席を失ったチームを選んだままなら「すべてのチーム」にする
+  const teamId = feed.teams?.some((team) => team.team_id === choice.teamId) === true ? choice.teamId : null;
+  const owned = (source.teams ?? []).filter((team) => team.my_role === "owner");
   return (
     <AppFrame
-      current={route.nav}
-      places={frame.places}
-      counts={frame.counts}
-      sprintsPath={frame.sprintsPath}
-      here={hereOf(source, route.id, params)}
-      createTeam={<FrameCreateTeam deps={deps} state={state} frame={frame} online={online} io={io} />}
+      view={route.id === "R2" ? "list" : "main"}
+      teams={
+        <TeamSwitch
+          teams={feed.teams === null ? null : teamChoices(feed.teams, feed.rows)}
+          selected={teamId}
+          onSelect={choice.setTeam}
+          owned={owned}
+          createTeam={<FrameCreateTeam deps={deps} state={state} frame={frame} online={online} io={io} />}
+        />
+      }
+      waiting={source.counts?.waiting ?? null}
+      atWaiting={route.id === "R16"}
+      side={
+        <SessionNav
+          feed={feed}
+          teamId={teamId}
+          onAllTeams={() => choice.setTeam(null)}
+          mode={choice.mode}
+          onMode={choice.setMode}
+          account={
+            <AccountMenu
+              name={(state.self.kind === "ok" && state.self.user.display_name) || null}
+              teams={feed.teams}
+              signout={signout === null ? null : <SignoutAction entry={signout} online={online} />}
+            />
+          }
+        />
+      }
+      bar={<StatusLine online={online} facts={online ? feed.facts : null} />}
+      teamLinks={teamLinksOf(source, route.id, params)}
       banner={<Banner online={online} />}
     >
       <GuardedScreen key={route.id} route={route} io={io} reload={deps.reload}>
@@ -502,6 +521,10 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   );
   const frameSource = useFrameData(frameClient, routeId === "R1", online);
   const [device, setDevice] = useState<DeviceView>();
+  const [feed, setFeed] = useState(NO_FEED);
+  const [mode, setMode] = useState<ListMode>("state");
+  const [teamId, setTeam] = useSelectedTeam(device?.screen ?? null);
+  const choice = useMemo(() => ({ mode, setMode, teamId, setTeam }), [mode, teamId, setTeam]);
   const [linkLogin] = useState(() => deps.linkLogin ?? deps.linkLoginOf?.(state.api, state.linkReturn));
   const offlineData = deps.offlineData;
   const [deviceOpening, setDeviceOpening] = useState(offlineData !== undefined);
@@ -531,7 +554,12 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
       <DeviceOpeningContext value={deviceOpening}>
         <FrameSourceContext value={frameSource}>
           <LinkContext value={linkLogin}>
-            <RouterProvider router={router} />
+            {routeId === "R1" ? null : <SessionFeedReader deps={deps} state={state} source={frameSource} online={online} onFeed={setFeed} />}
+            <SessionFeedContext value={feed}>
+              <FrameChoiceContext value={choice}>
+                <RouterProvider router={router} />
+              </FrameChoiceContext>
+            </SessionFeedContext>
           </LinkContext>
         </FrameSourceContext>
       </DeviceOpeningContext>

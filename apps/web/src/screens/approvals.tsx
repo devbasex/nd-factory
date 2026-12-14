@@ -267,13 +267,9 @@ export function ApprovalsScreen({ client, io, self, projects }: ApprovalsScreenP
             <h2>{t("screens.approvals.items.stopped")}</h2>
             {stoppedFailed ? <p className="nd-note">{t("screens.approvals.states.stoppedUnread")}</p> : null}
             <ul className="nd-queue">
+              {/* オーガナイザーの会話の画面は無いので、行は読むだけにする */}
               {shownStopped.map((o) => (
-                <Row
-                  key={o.organizer_id}
-                  id={o.organizer_id}
-                  to={generatePath(routePath("R15"), { projectId: o.project_id, organizerId: o.organizer_id })}
-                  onOpen={open}
-                >
+                <li key={o.organizer_id} data-row={o.organizer_id} className="nd-queue-row">
                   <span>{o.title}</span>
                   <ProjectName names={names} id={o.project_id} />
                   {o.stop_reason === null ? null : <span className="nd-note">{t(reasonKey(o.stop_reason))}</span>}
@@ -282,7 +278,7 @@ export function ApprovalsScreen({ client, io, self, projects }: ApprovalsScreenP
                       <TimeText iso={o.stopped_at} mode="relative" />
                     </span>
                   )}
-                </Row>
+                </li>
               ))}
             </ul>
           </section>
