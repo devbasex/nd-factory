@@ -95,7 +95,6 @@ export const LANES = [
     after: [],
     issues: [laneIssueSample("acme/api#9", "stopped", { step: "review", stop_reason: "run_stopped", stop_text: "レビューの指摘が残った", usd: usd(90) })],
     stop_reason: "run_stopped" as const,
-    can_resume: true,
     updated_at: "2026-01-02T01:20:00.000Z",
   },
 ];

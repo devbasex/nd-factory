@@ -21,6 +21,17 @@ vi.mock("@nd-factory/contracts/data", async (original) => {
   return { ...data, PLANS: [...data.PLANS, { ...data.PLANS[0], name: "one_lane", concurrency: 1 }] };
 });
 
+describe("始めると続けるをやめる（#632 の段 2）", () => {
+  it("持ち主が始めても続けても、作らずに sprints_retired を返す", async () => {
+    const w = world({ retired: true });
+    expect(await w.start()).toMatchObject(refusal(409, "sprints_retired"));
+    expect(w.table.rows("sprints")).toEqual([]);
+    expect(w.openSprints()).toBe(0);
+    const resumed = await w.call(human(OWNER), "lanes.resume", { project_id: PRJ, sprint_id: NO_SPRINT, lane_id: `lane_${uuid(0xdead)}`, version: 1 });
+    expect(resumed).toMatchObject(refusal(409, "sprints_retired"));
+  });
+});
+
 describe("スプリントを始める（F8）", () => {
   it("1 回の確定でリポジトリごとのレーンを作り、マシンのハートビートで割り当てて指示を渡す", async () => {
     const w = world();
@@ -295,7 +306,7 @@ describe("進みを受ける（I6・I7・I13）", () => {
     expect(await w.lane(id)).toMatchObject({ state: "running" });
     w.now.ms += 1;
     await w.heartbeat([w.run(laneId, [])]);
-    expect(await w.lane(id)).toMatchObject({ state: "stopped", stop_reason: "run_not_started", can_resume: true });
+    expect(await w.lane(id)).toMatchObject({ state: "stopped", stop_reason: "run_not_started", can_resume: false });
     // 遅れて動き出したら、進みに従う
     await w.heartbeat([w.run(laneId, [{ issue: 12, result: "running", attach: "tmux -L acme attach" }])]);
     expect(await w.lane(id)).toMatchObject({ state: "running", issues: [{ attach: "tmux -L acme attach" }] });
@@ -315,7 +326,7 @@ describe("進みを受ける（I6・I7・I13）", () => {
     const laneId = await w.launch(id);
     await w.heartbeat([w.run(laneId, [{ issue: 12, result: "stopped", reason: "NDF の理由の文", stop: { kind, detail: "NDF の理由の文", at: new Date(w.now.ms).toISOString(), ...add } }])]);
     const none = { stop_config_dir: null, stop_resets_at: null, attach: null };
-    expect(await w.lane(id)).toMatchObject({ state: "stopped", stop_reason: reason, can_resume: true, issues: [{ state: "stopped", stop_reason: reason, stop_text: "NDF の理由の文", ...none, ...shown }] });
+    expect(await w.lane(id)).toMatchObject({ state: "stopped", stop_reason: reason, can_resume: false, issues: [{ state: "stopped", stop_reason: reason, stop_text: "NDF の理由の文", ...none, ...shown }] });
     // 添える値は、マシンの持ち主本人にだけ出す
     expect((await w.lanes(id, human(MEMBER)))[0]).toMatchObject({ issues: [{ stop_reason: reason, stop_text: null, ...none }] });
   });
@@ -390,7 +401,7 @@ describe("続きから流す（F13）", () => {
     const laneId = await w.launch(id);
     await w.heartbeat([w.run(laneId, [{ issue: 12, result: "done", usd: 2 }, { issue: 13, result: "stopped", step: "実装", usd: 1 }])]);
     const stopped = await w.lane(id);
-    expect(stopped).toMatchObject({ state: "stopped", can_resume: true });
+    expect(stopped).toMatchObject({ state: "stopped", can_resume: false });
     const resume = (over: object = {}, principal = human(OWNER)) => w.call(principal, "lanes.resume", { project_id: PRJ, sprint_id: id, lane_id: laneId, version: stopped.version, ...over });
     expect(await resume({}, human(MEMBER))).toMatchObject(refusal(403, "not_machine_owner"));
     expect(await resume({ version: 1 })).toMatchObject(refusal(409, "version_mismatch"));

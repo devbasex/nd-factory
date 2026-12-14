@@ -22,6 +22,7 @@ import type { ConnectionApi } from "../../src/modules/local/wake.ts";
 import type { GithubApp, GithubIssue } from "../../src/modules/projects/github-app.ts";
 import { createProjectHandlers } from "../../src/modules/projects/index.ts";
 import { createSprintHandlers, laneMachineRoutes, stopTransferSprints } from "../../src/modules/sprints/index.ts";
+import { lanesResumeHandler, sprintsCreateHandler } from "../../src/modules/sprints/writes.ts";
 
 // 振り分け（認可・確定）と本物のハンドラーとマシン側の部品を、偽の表の上で動かす。索引は本体の行から生で引く
 
@@ -61,7 +62,7 @@ const fakeIssuesApp = (issues: FakeIssues): Pick<GithubApp, "openIssues" | "open
   },
 });
 
-export function world(options: { plan?: string; host?: Partial<LaneReport>; issues?: FakeIssues; pullRequest?: GithubApp["pullRequest"]; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; logSink?: (line: string) => void } = {}) {
+export function world(options: { retired?: boolean; plan?: string; host?: Partial<LaneReport>; issues?: FakeIssues; pullRequest?: GithubApp["pullRequest"]; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; logSink?: (line: string) => void } = {}) {
   const table = fakeTable();
   const now = { ms: T0 };
   const clock = createClock(() => now.ms);
@@ -105,6 +106,8 @@ export function world(options: { plan?: string; host?: Partial<LaneReport>; issu
     handlers: {
       ...createProjectHandlers({ ...modules, clock, webOrigin: "https://app.example.com", stopSprints: stopTransferSprints, log }),
       ...createSprintHandlers(modules),
+      // 始めると続けるは本番では断る（#632 の段 2）。残した読む・取り消す・マシンとのやりとりを確かめるため、前の行は前のハンドラーで作る
+      ...(options.retired === true ? {} : { "sprints.create": sprintsCreateHandler(modules), "lanes.resume": lanesResumeHandler(modules) }),
       ...createDecisionHandlers(modules),
       ...createLocalHandlers(options.connections === undefined ? {} : { connections: options.connections }),
       ...(options.notices === undefined ? {} : createNoticeHandlers({ ...options.notices, visibleProjects: modules.visibleProjects, webOrigin: "https://app.example.com", secretPrefix: "acme/notify" })),

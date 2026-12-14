@@ -20,7 +20,7 @@ const APPROVAL = "apr_01935b4e-7c2a-7d10-8f3e-00000000d002";
 const SESSION = "/m/mch_01935b4e-7c2a-7d10-8f3e-00000000e201/c/host/sessions/organizer-1";
 const CHAT = `${DUMMY}${SESSION}`;
 const WORDS = "作り物の指示を送る";
-const SPRINTS = `${DUMMY}/p/${PROJECT_A}`;
+const START = `${DUMMY}/p/${PROJECT_A}/start`;
 const QUEUE = `${DUMMY}/approvals`;
 const APPROVAL_URL = `${DUMMY}/p/${PROJECT_A}/approvals/${APPROVAL}`;
 // 承認待ちの一覧（R16）をオフラインで出すのに要る写しの種類（matrix.spec.ts の SNAPSHOTS と同じ）
@@ -40,13 +40,12 @@ async function begin(page: Page, end: Locator, after?: () => Promise<void>): Pro
   return { ...counter, setting, startedAt: performance.now(), ...(after === undefined ? {} : { after }) };
 }
 
-// R3 → R4（リンク）→ 課題を選ぶ → 始める → R5 の「始めました」。R5 へは確定の結果として画面が自分で移るので、ページに数えない
+// R4 → 課題を選ぶ → 始める → R5 の「始めました」。R5 へは確定の結果として画面が自分で移るので、ページに数えない。
+// R3 の「始める」へのリンクはやめた（#632 の段 2）。本番の API は断るので、見本のデータで画面の手数だけを数え、廃止の最後の段で場面ごと消す
 async function startSprint(page: Page, issues: number): Promise<Run> {
-  await page.goto(SPRINTS);
-  const startLink = main(page).getByRole("link", { name: "スプリントを始める" }).first();
-  await expect(startLink).toBeVisible();
+  await page.goto(START);
+  await expect(main(page).locator('[data-section="candidates"]')).toBeVisible();
   const run = await begin(page, main(page).locator("[data-started]").filter({ hasText: "始めました" }));
-  await run.tap(startLink);
   const candidates = main(page).locator('[data-section="candidates"] input[type="checkbox"]');
   for (let i = 0; i < issues; i++) await run.tap(candidates.nth(i));
   await run.tap(main(page).locator("[data-start]").getByRole("button", { name: "始める", exact: true }));

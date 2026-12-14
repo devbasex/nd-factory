@@ -15,7 +15,8 @@ import { type ReadSpec, type ScreenReadView, useScreenRead, valueOf } from "./sh
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 
-// R3 スプリントの一覧。プロジェクトのスプリントの行と「始める」へのリンクを出し、行を押すと R5 を開く（web-routes.md の画面一覧）
+// R3 スプリントの一覧。プロジェクトのスプリントの行を出し、行を押すと R5 を開く（web-routes.md の画面一覧）。
+// 始めるのはやめたので（#632 の段 2）、「始める」へのリンクの代わりに、新しいセッションへの案内を出す
 
 type SprintRow = ListRow<"sprints.list">;
 type Project = { name: string };
@@ -28,13 +29,16 @@ export const SPRINT_STATES: Record<SprintRow["state"], { tone: StatusBadgeProps[
   canceled: { tone: "neutral", key: "screens.sprints.states.canceled" },
 };
 
-// 「始める」へのリンク。見出しのリンクだけに data-start を付ける
-function StartLink({ to, dataStart }: { to: string; dataStart?: string }) {
+// 始められなくなったことと、新しいセッションを始めるセッションの一覧（R2）への案内。R3・R4 が出す
+export function SprintsRetired() {
   const { t } = useI18n();
   return (
-    <Link className="nd-link-block" to={to} data-start={dataStart}>
-      {t("screens.sprints.actions.start")}
-    </Link>
+    <section className="nd-note" role="status" data-retired="">
+      <p>{t("screens.sprints.retired")}</p>
+      <Link className="nd-link-block" to={routePath("R2")}>
+        {t("screens.sprints.actions.openSessions")}
+      </Link>
+    </section>
   );
 }
 
@@ -42,12 +46,11 @@ type SprintsBodyArgs = {
   project: ScreenReadView<Project | null>;
   read: ScreenReadView<SprintRow[]>;
   projectId: string;
-  startTo: string;
   t: ReturnType<typeof useI18n>["t"];
 };
 
 // 一覧の本文。読み出しの状態で出し分ける
-function sprintsBody({ project, read, projectId, startTo, t }: SprintsBodyArgs) {
+function sprintsBody({ project, read, projectId, t }: SprintsBodyArgs) {
   if (project.kind === "notFound" || read.kind === "notFound" || read.kind === "held" || project.kind === "held") {
     return <EmptyState kind="notFound" nextTo="/" />;
   }
@@ -59,7 +62,6 @@ function sprintsBody({ project, read, projectId, startTo, t }: SprintsBodyArgs) 
     return (
       <section className="nd-empty" data-state="empty">
         <p>{t("screens.sprints.empty")}</p>
-        <StartLink to={startTo} />
       </section>
     );
   }
@@ -121,13 +123,13 @@ export function SprintsScreen({ client, io, frame, params }: RouteScreenProps<"R
   useVisibleReload(read.reload, io);
 
   const name = (project.kind === "rows" ? project.value?.name : undefined) ?? projectNameOf(frame, projectId);
-  const startTo = generatePath(routePath("R4"), { projectId });
 
   return (
     <>
-      <TopBar title={t("routes.sprints.title")} description={name} action={<StartLink to={startTo} dataStart="" />} />
+      <TopBar title={t("routes.sprints.title")} description={name} />
+      <SprintsRetired />
       {read.kind === "rows" && read.failedAt !== null ? <ReloadFailedNotice at={read.failedAt} /> : null}
-      {sprintsBody({ project, read, projectId, startTo, t })}
+      {sprintsBody({ project, read, projectId, t })}
     </>
   );
 }

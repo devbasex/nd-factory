@@ -19,13 +19,14 @@ test.beforeEach(async ({ page }) => {
   await resetDevice(page);
 });
 
-test("スプリントの一覧は、行に題・状態のバッジ・時刻を出し、「始める」へのリンクを持ち、行を押すと詳細を開く", async ({ page }) => {
+test("スプリントの一覧は、行に題・状態のバッジ・時刻を出し、「始める」の代わりに新しいセッションへ案内し、行を押すと詳細を開く", async ({ page }) => {
   await page.goto(listUrl);
   const row = main(page).locator(`[data-row="${SPRINT_A}"]`);
   await expect(row).toContainText("ログイン画面の課題を進める");
   await expect(row.locator(".nd-badge")).toContainText("動いている");
   await expect(row.locator("time")).toHaveAttribute("datetime", /^2026-/);
-  await expect(main(page).getByRole("link", { name: "スプリントを始める" }).first()).toHaveAttribute("href", `/p/${PROJECT_A}/start`);
+  await expect(main(page).getByRole("link", { name: "スプリントを始める" })).toHaveCount(0);
+  await expect(main(page).locator("[data-retired]").getByRole("link", { name: "セッションの一覧を開く" })).toHaveAttribute("href", "/");
   expect(await smallTargets(page)).toEqual([]);
   await row.getByRole("link").click();
   await expect(page).toHaveURL(detailUrl);
@@ -142,9 +143,8 @@ test("候補が 0 件なら「このプロジェクトに開いている課題�
   await expect(main(page).locator('[data-state="empty"]')).toContainText("このプロジェクトに開いている課題がありません");
 });
 
-test("止まったレーンを「続きから流す」と、待ちに戻る", async ({ page }) => {
+test("止まったレーンには「続きから流す」を出さず、新しいセッションで流すよう案内する", async ({ page }) => {
   await page.goto(detailUrl);
-  await button(page, "続きから流す").click();
-  await expect(main(page)).toContainText("続きから流します");
+  await expect(main(page).locator("[data-resume-in-session]").first()).toHaveText("続きは、新しいセッションで流してください");
   await expect(button(page, "続きから流す")).toHaveCount(0);
 });
