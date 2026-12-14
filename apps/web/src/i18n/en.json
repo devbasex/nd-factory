@@ -2206,6 +2206,49 @@
       "note": "Reply text (optional)",
       "approvalOnly": "Merge and release approvals are not accepted by this reply. Answer them on the approval card",
       "answeredOption": "Chosen option"
+    },
+    "control": {
+      "menu": "Actions",
+      "menuOf": "Actions for {{name}}",
+      "stop": "Stop",
+      "resume": "Resume",
+      "delete": "Delete",
+      "stopSent": "Stop requested",
+      "deleteSent": "Delete requested",
+      "state": {
+        "preparing": "Preparing",
+        "stopping": "Stopping",
+        "deleting": "Deleting",
+        "failed": "Failed",
+        "unsaved": "Has unsaved changes"
+      },
+      "progress": {
+        "preparing": "Preparing the session",
+        "stopping": "Stopping. It can take up to 120 seconds to pause the work at a good point",
+        "deleting": "Checking for unsaved changes and deleting"
+      },
+      "unsaved": {
+        "kept": "Not deleted because there are unsaved changes. To delete, press “Delete” again and check the counts.",
+        "counts": "Uncommitted changes: {{changes}} ・ Unpushed commits: {{commits}} ・ Stashes: {{stashes}}",
+        "unknown": "The unsaved changes could not be counted. There may be changes left"
+      },
+      "confirm": {
+        "stop": {
+          "title": "Stop this session?",
+          "body": "The work is paused at a good point before stopping. This takes up to 120 seconds; after that, the current step is discarded. The conversation and the work are kept, and you can resume later.",
+          "action": "Stop session"
+        },
+        "delete": {
+          "title": "Delete this session?",
+          "body": "This deletes the container and the work in it, and cannot be undone. If there are unsaved changes, nothing is deleted and the counts are shown.",
+          "action": "Delete session"
+        },
+        "deleteUnsaved": {
+          "title": "Delete unsaved changes too?",
+          "body": "The following changes will be lost and cannot be recovered. If the counts have changed, nothing is deleted and you are asked again.",
+          "action": "Delete including changes"
+        }
+      }
     }
   },
   "externalLink": {
