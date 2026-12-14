@@ -47,6 +47,7 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "session_containers.resume",
   "session_containers.delete",
   "ndf_auths.get",
+  "ndf_auths.delete",
   "ndf_auth_logins.create",
   "ndf_auth_logins.code",
   "ndf_auth_logins.cancel",

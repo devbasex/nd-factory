@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // セッションのコンテナのイメージの中身（docs/nd-factory/detail/machines.md の「イメージ」）。
-// 土台（版の決まった道具）と、その上に重ねる層（Claude Code・NDF・コンテナの中の手順）の 2 段で、どちらもタグに中身の要約値を入れる
+// 土台（版の決まった道具）と、その上に重ねる層（Claude Code・Codex・Kiro・NDF・コンテナの中の手順）の 2 段で、どちらもタグに中身の要約値を入れる
 
 /** イメージの組み立てに使うファイル（`session/` と、開発コンテナの設置の手順）。束ねるときに文字列として埋める */
 const SESSION_FILES = {
@@ -15,8 +15,15 @@ const SESSION_FILES = {
 } as const;
 export type SessionFiles = Readonly<Record<keyof typeof SESSION_FILES, string>>;
 
-/** 重ねる Claude Code の版と、NDF のコミット（devbasex/ai-plugins の 12.2.9。公開リポジトリのキューを、書き込み権限のある人の Issue に限る最初の版） */
-export const SESSION_VERSIONS = { CLAUDE_CODE_VERSION: "2.1.346", NDF_COMMIT: "6d365aae13f295469c0e45b21a9a9a9bc6e8f5ef" } as const;
+/** 重ねる CLI の版（Kiro は、配布元の CPU ごとの SHA-256 も）と、NDF のコミット（devbasex/ai-plugins の 12.2.9。公開リポジトリのキューを、書き込み権限のある人の Issue に限る最初の版） */
+export const SESSION_VERSIONS = {
+  CODEX_VERSION: "0.177.4",
+  KIRO_CLI_VERSION: "3.10.2",
+  KIRO_CLI_SHA256_AARCH64: "a99ef298b52e80cb8f2288577d3642f110da8e6784e8cffea361a3639567c415",
+  KIRO_CLI_SHA256_X86_64: "8fb3e47487a28f3ce75dfeca3e60ecac1c877ed8cc75363b91dab6acd83bdf38",
+  CLAUDE_CODE_VERSION: "2.1.346",
+  NDF_COMMIT: "6d365aae13f295469c0e45b21a9a9a9bc6e8f5ef",
+} as const;
 /** Docker のサイドカー（特権の無い Docker） */
 export const SIDECAR_IMAGE = "docker:29-dind-rootless@sha256:050be9f76fef6484506bdafa3ff56fe4632d37dbc0c6ae961cf85be06a89da1a";
 /** 収集コンテナ（docs/operations/nd-runtime-setup.md の 2.1 と同じもの） */

@@ -46,7 +46,7 @@ test.beforeEach(async ({ page }) => {
 // kinds は使える認証の種類
 const auths = (...kinds: string[]) => ({
   ok: true,
-  item: { machine_id: MACHINE, statuses: kinds.map((kind) => ({ kind, name: kind === "claude" ? "main" : null, state: "ready", usage_percent: null, resets_at: null })), reported_at: "2026-01-02T23:59:00.000Z", logins: [] },
+  item: { machine_id: MACHINE, statuses: kinds.map((kind) => ({ kind, name: kind === "claude" ? "main" : null, state: "ready", usage_percent: null, resets_at: null })), reported_at: "2026-01-02T23:59:00.000Z", running_sessions: 0, logins: [] },
 });
 
 function projectWorld(): LocalWorld {

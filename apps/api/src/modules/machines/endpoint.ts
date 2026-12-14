@@ -238,12 +238,12 @@ async function sessionsExchange(operation: string, auth: MachineAuthOk, json: un
 // 応答の暗号文はマシンだけが開ける。本文はログに出さない
 async function authExchange(operation: string, auth: MachineAuthOk, json: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, context: { rate: RatePatch; audit: TransactItem; log: Logger; nowMs: number }): Promise<HttpResponse> {
   const { nowMs, log } = context;
-  const valid = operation === AUTH_LOGINS_OPERATION ? authLoginsRequest.safeParse(json).success : authReportsRequest.safeParse(json).success;
-  if (!valid) return problem(400, "body_invalid");
+  const asked = operation === AUTH_LOGINS_OPERATION ? authLoginsRequest.safeParse(json) : null;
+  if (!(asked ?? authReportsRequest.safeParse(json)).success) return problem(400, "body_invalid");
   const outcome = await commitMachineRequest(deps.db, auth.row, auth.accept, { nowMs, expectState: "online", set: context.rate, rotation: "promote", advanceNonce: true }, [context.audit], log);
   if (outcome === "invalid") return problem(400, "body_invalid");
   if (outcome === "conflict") return conflictResponse(deps, auth);
-  const body = operation === AUTH_LOGINS_OPERATION ? { logins: await local.authLoginsList(deps.db, auth.machineId, nowMs) } : { results: (await local.authReportsCreate(deps.db, auth.machineId, json, nowMs)) ?? [] };
+  const body = asked !== null ? await local.authLoginsList(deps.db, auth.machineId, nowMs, asked.data?.removals === true) : { results: (await local.authReportsCreate(deps.db, auth.machineId, json, nowMs)) ?? [] };
   const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
   return reply(200, { ...body, request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
 }

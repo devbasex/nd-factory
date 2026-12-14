@@ -129,7 +129,7 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 | R16 `/approvals` | 承認待ちの一覧 | F7・F9・F11・F13・F14・F24 | `organizers.list`・`approvals.list`・`stopped_issues.list`・`sprints.list`・`waiting_counts.get`・`notices.list`・`notices.mark_read` | 読める |
 | R17 `/m/:machineId/c/:containerId/sessions/:sessionId` | 手元の会話と、承認資料・セッションのキュー・実行の詳細の補助パネル。始めたばかりのセッションは、準備の段階と開始の画面を出す | F27・F28・F30・F31・F8 | `machines.list`・`local_sessions.list`・`local_messages.list`・`local_inputs.list`・`local_inputs.create`・`local_inputs.withdraw`・`session_containers.list`・`session_containers.resume`・`session_queues.list`・`issue_candidates.list`・`approvals.list`・`approvals.get`・`approvals.answer`・`notices.mark_read` | 読める |
 | R18 `/setup` | サインイン直後のセットアップ。5 つのステップ（招待された人は 4 つ）を今の状態から出し、チームの作成のほかは設定と同じ画面へ移す。セットアップの途中の R2 はここへ移す | F3・F5・F34 | `teams.create`・`github_installations.list`・`ndf_auths.get` | 読めない |
-| R19 `/me/machines` | 設定の「自分のマシン」。マシンを選び、動作環境・NDF の認証・使用するチーム・コンテナ・同時実行の上限・登録の解除を項目に並べる。登録はダイアログ | F18・F27・F33・F34・F35 | `machines.list`・`machines.create`・`machines.delete`・`machine_teams.update`・`machine_concurrency.update`・`machine_downloads.list`・`machine_registrations.create`・`machine_registrations.get`・`local_sessions.list`・`ndf_auths.get`・`ndf_auth_logins.create`・`ndf_auth_logins.code`・`ndf_auth_logins.cancel` | 読めない |
+| R19 `/me/machines` | 設定の「自分のマシン」。マシンを選び、動作環境・NDF の認証・使用するチーム・コンテナ・同時実行の上限・登録の解除を項目に並べる。登録はダイアログ | F18・F27・F33・F34・F35 | `machines.list`・`machines.create`・`machines.delete`・`machine_teams.update`・`machine_concurrency.update`・`machine_downloads.list`・`machine_registrations.create`・`machine_registrations.get`・`local_sessions.list`・`ndf_auths.get`・`ndf_auths.delete`・`ndf_auth_logins.create`・`ndf_auth_logins.code`・`ndf_auth_logins.cancel` | 読めない |
 
 R1 の画面は、つながらなくても開けるが、サインインはできない。
 
@@ -208,7 +208,7 @@ R19 は、マシンの写しを端末に置くまで、つながらないと読�
 | 開始の画面（勧める作業） | R17 | `session_containers.list`・`issue_candidates.list`・`local_inputs.create` | — | 入力欄だけ出す。送れない |
 | セットアップ | R18 | `teams.create`・`github_installations.list`・`ndf_auths.get`。GitHub との接続は R9、マシンの登録と NDF の認証は R19 の操作で行う | — | 読めない |
 | マシンの登録（コマンド・接続の確認・動作環境・完了） | R20 | `machines.list`・`machine_downloads.list`・`machine_registrations.create`・`machine_registrations.get` | —（今は R19 のダイアログ。R20 の画面はまだ無い）。`machines.create` は前の手順のために残す | 読めない |
-| NDF の認証 | R19 | `ndf_auths.get`・`ndf_auth_logins.create`・`ndf_auth_logins.code`・`ndf_auth_logins.cancel` | 外す | 読めない |
+| NDF の認証 | R19 | `ndf_auths.get`・`ndf_auths.delete`・`ndf_auth_logins.create`・`ndf_auth_logins.code`・`ndf_auth_logins.cancel` | — | 読めない |
 | 自分: 一般 | R14 | `users.get`・`users.update` | — | 読める |
 | 自分: サインイン方法 | R14 | `login_links.create`・`logins.create`・`logins.delete` | — | 読める |
 | 自分: 通知 | R14 | `notification_targets.list`・`notification_targets.create`・`notification_targets.update`・`notification_targets.test`・`notification_targets.delete` | — | 読める |

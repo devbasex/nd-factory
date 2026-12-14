@@ -185,9 +185,14 @@ const stop = (row: SessionContainerRow, ctx: HandlerContext): HandlerOutput => {
   return instruct(row, { state: "stopping", step: "stop", instruction: "stop" }, ctx);
 };
 
+const isActive = (row: SessionContainerRow): boolean => row.state === "preparing" || row.state === "resuming" || row.state === "running";
+
+// このマシンで動いているか準備しているセッションの数
+export const countActiveContainers = async (db: Db, machineId: string): Promise<number> => (await readContainers(db, machineId)).filter(isActive).length;
+
 // オフにしたチームの、動いているか準備しているセッションを止める書き込み
 export async function stopTeamContainers(ctx: HandlerContext, machineId: string, teamId: string): Promise<readonly TransactItem[]> {
-  const rows = (await readContainers(ctx.db, machineId)).filter((row) => row.team_id === teamId && (row.state === "preparing" || row.state === "resuming" || row.state === "running"));
+  const rows = (await readContainers(ctx.db, machineId)).filter((row) => row.team_id === teamId && isActive(row));
   return rows.flatMap((row) => stop(row, ctx).writes);
 }
 
