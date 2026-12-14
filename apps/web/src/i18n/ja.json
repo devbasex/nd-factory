@@ -790,6 +790,51 @@
         "devComposeSetup": "compose の場合は、compose のファイルと 2 つの手順のファイルを置いたディレクトリで、PC から次を打ちます。会話ログの退避、作り直し、復元、設置を続けて行い、途中で失敗すればそこで止まります。dev は開発コンテナのサービスの名前に置き換えます。最後に、開発コンテナの中に新しいシェルが開きます",
         "backupHelp": "退避した会話ログは、PC のホームの nd-relay-logs-dev.tar に残ります。以前の会話を画面で読めることを確かめてから消してください",
         "containerHook": "どちらの場合も、設置の後に PC から次を打ち、開発コンテナの Claude Code に hook を入れます。コンテナを作り直したときも打ちます。dev は `docker ps` に出る開発コンテナの名前に、vscode は Claude Code を動かすユーザーに置き換えます"
+      },
+      "setup": {
+        "title": "マシンを登録",
+        "osLabel": "登録するマシンの OS",
+        "os": {
+          "macos": "macOS",
+          "linux": "Linux",
+          "wsl": "Windows（WSL2）"
+        },
+        "osHint": {
+          "macos": "普段使っているターミナルで打ってください。",
+          "linux": "登録するマシンのターミナルで打ってください（SSH でつないでも打てます）。",
+          "wsl": "PowerShell ではなく、WSL の Ubuntu のターミナルで打ってください。"
+        },
+        "prereq": {
+          "macos": "Node.js 24 以上と tmux が要ります。無ければ brew install node tmux で入れてください。管理者の権限（sudo）は使いません。",
+          "linux": "Node.js 24 以上と tmux が要ります。無ければ Node.js を https://nodejs.org/ の手順で、tmux を sudo apt install tmux などで入れてください。",
+          "wsl": "WSL の中に Node.js 24 以上と tmux が要ります。無ければ Node.js を https://nodejs.org/ の手順で、tmux を sudo apt install tmux で入れてください。"
+        },
+        "command": "このコマンドを 1 つ打つと、nd ランタイムの取得と照合・端末キーの作成・登録・常駐サービス・Claude Code の hook までが終わります",
+        "expires": "このコマンドは 10 分の間、1 回だけ使えます。",
+        "waiting": "マシンからの接続を待っています。つながると、この表示は自分で変わります。",
+        "reissue": "コードを作り直す",
+        "legacy": "前の手順で登録する",
+        "lost": "コードを受け取れませんでした。作り直してください",
+        "found": "{{name}}（{{os}}）が見つかりました。",
+        "typeCode": "ターミナルに、次の確認コードを打ってください。打つと登録が終わり、常駐サービスと Claude Code の hook が入ります。",
+        "grants": "登録すると、このアカウントの画面から、このマシンでコンテナの起動とコマンドの実行ができるようになります。hook は、これから始める Claude Code の会話を画面へ送ります。",
+        "notYours": "自分で打ったコマンドでなければ、確認コードを人に伝えず、この画面を閉じてください。",
+        "installing": "常駐サービスと hook を入れています。",
+        "environment": "動作環境を確かめています。足りないものを直すと、この表示は自分で進みます。",
+        "dockerMissing": "が動いていません。",
+        "dockerTooOld": "の版が古すぎます（26 以上が要ります）。",
+        "dockerFix": {
+          "macos": "Docker Desktop を入れて起動してください。",
+          "linux": "Docker Engine を入れ、自分の OS ユーザーで docker を打てるようにしてください（sudo usermod -aG docker $USER の後に入り直す）。",
+          "wsl": "Windows に Docker Desktop を入れ、設定の Resources → WSL integration でこのディストリビューションをオンにしてください。"
+        },
+        "runtimeName": "nd ランタイム",
+        "runtimeOutdated": "が古い版です。このダイアログを閉じて、もう一度「マシンを登録」からコマンドを打ってください。",
+        "done": "{{name}} を登録しました。マシンが起きている間は、自分でつながります。",
+        "updated": "{{name}} を更新しました。",
+        "expired": "コードの期限が切れました。作り直してください。",
+        "declined": "ターミナルで取りやめました。何も登録していません。",
+        "failed": "確認コードを 3 回違えたので、このコードは使えなくなりました。作り直してください。"
       }
     },
     "projectSettings": {

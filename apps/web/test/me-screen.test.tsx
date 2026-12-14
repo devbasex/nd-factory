@@ -10,6 +10,7 @@ import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import type { ApiReply, ApiSender } from "../src/offline/api-transport.ts";
+import { SetupMachineDialog } from "../src/screens/me-machine-setup.tsx";
 import { IssuedDialog, type LinkFlow, type LinkLogin, type MeProps, MeScreen, type SelfSource, type UnlinkCurrent } from "../src/screens/me.tsx";
 import { CATALOG } from "../src/ui/catalog.ts";
 import { buttonNamed, click, NOW, render, unmountAll, typeInto } from "./support/render.tsx";
@@ -756,6 +757,19 @@ describe("委任", () => {
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const DOWNLOAD = { url: "https://example.com/downloads/nd-runtime.mjs", sha256: "a".repeat(64), api_endpoint: "https://api.example.com" };
 const TOKEN = "example-machine-token-1";
+const REG_CODE = "example-registration-code-1";
+const registration = (over: Row): Row => ({
+  machine_id: MACHINE,
+  step: "waiting",
+  name: null,
+  os: null,
+  update: false,
+  attempts_left: 3,
+  containers: null,
+  runtime_outdated: false,
+  expires_at: "2026-01-03T00:10:00.000Z",
+  ...over,
+});
 
 const machineRow = (over: Row = {}): Row => ({
   machine_id: MACHINE,
@@ -803,6 +817,8 @@ const machinesHandler = (machines: Row[], over: Partial<Record<string, (item: Ro
     "machine_downloads.list": () => list([DOWNLOAD]),
     "machines.create": () => ({ ok: true, item: { machine_id: MACHINE, token: TOKEN, register_command: "node nd-runtime.mjs register --api https://api.example.com" } }),
     "machines.delete": () => ({ ok: true, item: { machine_id: MACHINE } }),
+    "machine_registrations.create": () => ({ ok: true, item: { machine_id: MACHINE, code: REG_CODE, confirm_code: "123456", commands: { macos: `macos-setup ${REG_CODE}`, linux: `linux-setup ${REG_CODE}` }, expires_at: "2026-01-03T00:10:00.000Z" } }),
+    "machine_registrations.get": () => ({ ok: true, item: registration({}) }),
     ...over,
   });
 
@@ -810,9 +826,12 @@ const machines = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-p
 const machineItem = (host: HTMLElement) => host.querySelector<HTMLElement>(`[data-machine="${MACHINE}"]`);
 const step = () => dialog()?.querySelector("[data-step]")?.getAttribute("data-step");
 
+// 前の手順（init・register・install）の登録を開く。「マシンを登録」はコマンド 1 つの登録を開き、そこから前の手順へ移る
 async function openRegister(host: HTMLElement) {
   await until(() => expect(buttonNamed(host, "マシンを登録")?.disabled).toBe(false));
   click(buttonNamed(host, "マシンを登録"));
+  await until(() => expect(anyButton("前の手順で登録する")).toBeDefined());
+  click(anyButton("前の手順で登録する"));
 }
 
 async function issueToken(host: HTMLElement) {
@@ -1205,5 +1224,78 @@ describe("R14 の通知先（F15）", () => {
     expect(targets(host).textContent).not.toContain("送れませんでした");
     expect(targets(host).textContent).not.toContain("試しの通知を送りました");
     expect(targets(host).querySelector("[data-target]")?.textContent).toContain("送れます");
+  });
+});
+
+describe("R14 のコマンド 1 つの登録（#619）", () => {
+  function setupDialog(handler: Handler) {
+    const { client, calls } = clientOf(handler);
+    const legacy = vi.fn();
+    render(<SetupMachineDialog client={client as RouteClient<"R14">} io={ioOf()} onLegacy={legacy} onClose={() => {}} pollMs={5} />);
+    return { calls, legacy };
+  }
+  const setupStep = () => dialog()?.querySelector("[data-step]")?.getAttribute("data-step");
+
+  it("開くと登録コードを作り、OS ごとのコマンドを 1 つ出す。確認コードは見つかるまで出さない", async () => {
+    const { calls } = setupDialog(machinesHandler([]));
+    await until(() => expect(setupStep()).toBe("waiting"));
+    expect(calls.filter((c) => c.name === "machine_registrations.create")).toHaveLength(1);
+    expect(dialog()!.textContent).toContain(`linux-setup ${REG_CODE}`);
+    expect(dialog()!.textContent).not.toContain("123456");
+    click(buttonNamed(dialog()!, "macOS"));
+    await until(() => expect(dialog()!.textContent).toContain(`macos-setup ${REG_CODE}`));
+    click(buttonNamed(dialog()!, "Windows（WSL2）"));
+    await until(() => expect(dialog()!.textContent).toContain("WSL の Ubuntu のターミナル"));
+    expect(dialog()!.textContent).toContain(`linux-setup ${REG_CODE}`);
+  });
+
+  it("待っている → 見つかった（確認コード）→ 常駐サービス → 動作環境（Docker の直し方）→ 終わり、と自分で進む", async () => {
+    let current: Row = registration({});
+    const { calls } = setupDialog(machinesHandler([], { "machine_registrations.get": () => ({ ok: true, item: current }) }));
+    await until(() => expect(setupStep()).toBe("waiting"));
+    current = registration({ step: "found", name: "acme-linux", os: "linux" });
+    await until(() => expect(setupStep()).toBe("found"));
+    expect(dialog()!.querySelector('[data-part="confirm-code"]')?.textContent).toBe("123456");
+    expect(dialog()!.textContent).toContain("acme-linux（Linux）");
+    current = registration({ step: "installing", name: "acme-linux", os: "linux" });
+    await until(() => expect(setupStep()).toBe("installing"));
+    expect(dialog()!.textContent).not.toContain("123456");
+    current = registration({ step: "ready", name: "acme-linux", os: "linux", containers: "docker_unavailable" });
+    await until(() => expect(setupStep()).toBe("environment"));
+    expect(dialog()!.textContent).toContain("Docker");
+    expect(dialog()!.textContent).toContain("sudo usermod -aG docker");
+    current = registration({ step: "ready", name: "acme-linux", os: "linux", containers: "ready" });
+    await until(() => expect(setupStep()).toBe("done"));
+    expect(dialog()!.textContent).toContain("acme-linux を登録しました");
+    const reads = calls.filter((c) => c.name === "machine_registrations.get").length;
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(calls.filter((c) => c.name === "machine_registrations.get").length).toBe(reads);
+  });
+
+  it("動作環境の案内は OS ごとに変える（macOS は Docker Desktop、WSL2 は WSL integration）", async () => {
+    let current: Row = registration({ step: "ready", name: "acme-mac", os: "macos", containers: "docker_unavailable" });
+    setupDialog(machinesHandler([], { "machine_registrations.get": () => ({ ok: true, item: current }) }));
+    await until(() => expect(setupStep()).toBe("environment"));
+    expect(dialog()!.textContent).toContain("Docker Desktop を入れて起動してください");
+    current = registration({ step: "ready", name: "acme-win", os: "wsl", containers: "docker_unavailable" });
+    await until(() => expect(dialog()!.textContent).toContain("WSL integration"));
+  });
+
+  it("期限切れ・断った・3 回違えたときは、理由を出してコードを作り直せる", async () => {
+    let current: Row = registration({ step: "failed", attempts_left: 0 });
+    const { calls } = setupDialog(machinesHandler([], { "machine_registrations.get": () => ({ ok: true, item: current }) }));
+    await until(() => expect(setupStep()).toBe("failed"));
+    expect(dialog()!.textContent).toContain("3 回違えた");
+    current = registration({});
+    click(buttonNamed(dialog()!, "コードを作り直す"));
+    await until(() => expect(calls.filter((c) => c.name === "machine_registrations.create")).toHaveLength(2));
+    await until(() => expect(setupStep()).toBe("waiting"));
+  });
+
+  it("前の手順（init・register・install）へ移れる", async () => {
+    const { legacy } = setupDialog(machinesHandler([]));
+    await until(() => expect(setupStep()).toBe("waiting"));
+    click(buttonNamed(dialog()!, "前の手順で登録する"));
+    expect(legacy).toHaveBeenCalledTimes(1);
   });
 });

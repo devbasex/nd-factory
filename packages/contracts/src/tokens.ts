@@ -21,6 +21,9 @@ export const delegationToken = z.string().regex(tokenPattern("ndfd", "usr", "dlg
 // ndfm_<利用者の ID>.<マシンの ID>.<秘密の部分>（マシンは持ち主の利用者に登録する。チームの ID は持たない）
 export const machineToken = z.string().regex(tokenPattern("ndfm", "usr", "mch"));
 
+// ndfr_<利用者の ID>.<マシンの ID>.<秘密の部分>（コマンド 1 つの登録の登録コード。画面が作り、10 分で 1 回だけ使える）
+export const registrationCode = z.string().regex(tokenPattern("ndfr", "usr", "mch"));
+
 // nd-factory 自身が Ed25519 で署名する JWT（ランナー）の主張の形。発行するのはランナーの起こし（#6）で、
 // 照らすのは core の authenticate（照らしの関数は core に置く）。両方が同じ形を読むよう、形はここだけに置く。
 // aud（宛先）・exp（期限、UNIX の秒）・token_use（経路ごとの用途）・sub・project_id・generation を持つ。

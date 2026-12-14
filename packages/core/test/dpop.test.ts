@@ -4,6 +4,7 @@ import {
   bodyDigest,
   createDpopProof,
   DPOP_JTI_LIMIT,
+  verifyBoundProof,
   verifyDpopRequest,
   type DpopPort,
   type DpopRequest,
@@ -840,5 +841,26 @@ describe("verifyDpopRequest のポートの失敗", () => {
         options(),
       ),
     ).rejects.toThrow();
+  });
+});
+
+describe("verifyBoundProof", () => {
+  const CODE = "ndfr_usr_0190a0b0-0000-7000-8000-00000000000a.mch_0190a0b0-0000-7000-8000-00000000000b." + "k".repeat(43);
+  const bound = (proof: string | null, over: Partial<Parameters<typeof verifyBoundProof>[0]> = {}) =>
+    verifyBoundProof({ bearer: CODE, proof, method: "POST", url: URL_HEARTBEAT, body: encoder.encode('{"a":1}'), requestNonce: REQUEST_NONCE, nowMs: NOW_MS, ...over });
+
+  it("登録コードに結んだ proof なら、署名したキーのフィンガープリントを返す", async () => {
+    const verdict = await bound(await proofFor({ token: CODE, accessToken: CODE }));
+    expect(verdict).toEqual({ ok: true, jkt: key.jkt, jwk: key.jwk });
+  });
+
+  it("ath が別の値・本文の違い・proof が無いものを断る", async () => {
+    expect((await bound(await proofFor({ accessToken: tokenOf(SECRET_CURRENT) }))).ok).toBe(false);
+    expect((await bound(await proofFor({ accessToken: CODE }), { body: encoder.encode('{"a":2}') })).ok).toBe(false);
+    expect((await bound(null)).ok).toBe(false);
+  });
+
+  it("時計のずれは clock_skew を添えて断る", async () => {
+    expect(await bound(await proofFor({ accessToken: CODE, iat: NOW_S - 301 }))).toEqual({ ok: false, detail: "clock_skew" });
   });
 });
