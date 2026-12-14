@@ -45,22 +45,20 @@ describe("部品のカタログ", () => {
 
 describe("枠", () => {
   const frame = (over: Partial<Parameters<typeof AppFrame>[0]> = {}) => (
-    <AppFrame view="main" teams={<p>切り替え</p>} waiting={0} atWaiting={false} side={<p>一覧</p>} bar={<p>帯</p>} teamLinks={null} {...over}>
+    <AppFrame view="main" teams={<p>切り替え</p>} search={<p>検索</p>} waiting={0} atWaiting={false} side={<p>一覧</p>} bar={<p>帯</p>} teamLinks={null} {...over}>
       <p>本文</p>
     </AppFrame>
   );
 
-  it("本文へ飛ぶリンク・ヘッダー・左の列・本文・下端の帯の順に置く。中身の無い検索は押せない", () => {
+  it("本文へ飛ぶリンク・ヘッダー・左の列・本文・下端の帯の順に置く", () => {
     const { host } = render(frame());
     expect(host.querySelector("a")?.getAttribute("href")).toBe("#main");
     expect([...host.querySelector(".nd-frame")!.children].map((e) => e.className)).toEqual(["nd-skip", "nd-header", "nd-side", "nd-body", "nd-bar"]);
     expect([...host.querySelectorAll(".nd-header [data-nav]")].map((e) => [e.getAttribute("data-nav"), e.getAttribute("href")])).toEqual([
       ["list", "/"],
       ["home", "/"],
-      ["search", null],
       ["approvals", "/approvals"],
     ]);
-    expect(host.querySelector<HTMLButtonElement>('[data-nav="search"]')!.disabled).toBe(true);
     expect(host.querySelector("main#main")?.textContent).toContain("本文");
     expect(render(frame({ bar: null })).host.querySelector("footer")).toBeNull();
   });

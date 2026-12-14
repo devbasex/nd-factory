@@ -52,6 +52,12 @@ export function routePath(id: RouteId): string {
   return route.path;
 }
 
+/** 画面の題の文言のキー */
+export const titleKeyOf = (id: RouteId): MessageKey => ROUTES.find((r) => r.id === id)!.titleKey;
+
+/** 持ち主のチームの、管理の画面。設定の画面を 1 つにまとめるまで（#621）の並び */
+export const TEAM_ROUTES = ["R9", "R11", "R12", "R13"] as const satisfies readonly RouteId[];
+
 const PATTERNS = ROUTES.map((r) => new RegExp(`^${r.path.replace(/:\w+/g, "[^/]+")}/?$`));
 
 export function isMapPath(pathname: string): boolean {

@@ -8,6 +8,7 @@ import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
+import { useHashTarget } from "./shared/hash-target.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, BlindDialog } from "./shared/settings-parts.tsx";
 
@@ -65,6 +66,7 @@ export function NotificationTargets({ client, io, publicKey }: Props) {
   );
   const read = useScreenRead(spec, client, io);
   const action = useSettingsAction(client, io, { returnTo: "/me", failed: "screens.me.failed", reload: read.reload });
+  const section = useHashTarget("notifications");
   const online = io.online();
   const riskId = useId();
   const [here, setHere] = useState<string | null>(null);
@@ -181,7 +183,7 @@ export function NotificationTargets({ client, io, publicKey }: Props) {
   );
 
   return (
-    <section data-part="notification-targets">
+    <section ref={section} id="notifications" data-part="notification-targets">
       <h2>{t("screens.me.targets.title")}</h2>
       <p className="nd-note">{t("screens.me.targets.help")}</p>
       <ActionNotes action={action} online={online} />
