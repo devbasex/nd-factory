@@ -11,8 +11,8 @@ import type { ScreenDevice } from "./device-view.ts";
 // 呼べる操作を型で絞ったクライアントと、画面の読み書きが使う口。送信は送信の口に任せ、クライアントは名前と結果の型を絞るだけにする。
 // 画面は送信の口を持たず、ここで作ったクライアントと口だけを受ける（#28 の詳細設計の「ルートごとのクライアント」）
 
-// 枠（どのルートでも出る画面の外側）が読む操作。画面一覧の R2 の行にある 3 つ（R2 のほかの操作は、セッションの一覧が R2 のクライアントで読む）
-const FRAME_OPERATIONS = ["waiting_counts.get", "teams.list", "projects.list"] as const;
+// 枠（どのルートでも出る画面の外側）が読む操作。画面一覧の R2 の行にある 2 つ（R2 のほかの操作は、セッションの一覧とベルが R2 のクライアントで読む）
+const FRAME_OPERATIONS = ["teams.list", "projects.list"] as const;
 
 // ルートごとの操作は、画面の文書の画面一覧の表から作った ROUTE_OPERATIONS だけを正にする
 const CLIENT_OPERATIONS = { ...ROUTE_OPERATIONS, frame: FRAME_OPERATIONS } as const;

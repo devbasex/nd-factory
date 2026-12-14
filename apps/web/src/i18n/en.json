@@ -14,9 +14,7 @@
   "nav": {
     "list": "Session list",
     "waitingList": "Waiting for approval",
-    "team": "Manage team {{name}}",
-    "waiting_one": "{{count}} item waiting",
-    "waiting_other": "{{count}} items waiting"
+    "team": "Manage team {{name}}"
   },
   "frame": {
     "teams": {
@@ -27,6 +25,22 @@
       "attention_other": "{{count}} need attention",
       "unread": "Teams are not loaded",
       "createProject": "Create a project in {{team}}"
+    },
+    "bell": {
+      "name": "Notifications",
+      "title": "Waiting for you",
+      "waiting_one": "{{count}} item waiting for you",
+      "waiting_other": "{{count}} items waiting for you",
+      "unread": "Not loaded",
+      "unreadList": "Items waiting for you are not loaded. They load once you are connected",
+      "empty": "Nothing is waiting for you",
+      "where": "{{session}} · {{machine}}",
+      "kinds": {
+        "approval": "Approval",
+        "question": "Question",
+        "failure": "Failed",
+        "login": "Log in again"
+      }
     },
     "account": {
       "title": "Account",

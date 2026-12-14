@@ -6,15 +6,22 @@ export type MenuProps = {
   // ボタンの読み上げの名前。見える文字だけで分かるときは渡さない
   name?: string | undefined;
   className?: string;
+  // ボタンの説明（件数など、名前を変えずに読み上げるもの）。無ければ出さない
+  description?: string | undefined;
+  // ボタンの data-nav（ヘッダーの場所の印）
+  nav?: string;
+  // 開いて描き始めるか（URL で開くよう指したとき）
+  defaultOpen?: boolean;
   // 開いた中身。close は、選んだ後に閉じてボタンへフォーカスを戻す
   children: (close: () => void) => ReactNode;
 };
 
 // 押すと開く小さな面。Escape か、フォーカスが外へ出たときに閉じる
-export function Menu({ label, name, className, children }: MenuProps) {
-  const [open, setOpen] = useState(false);
+export function Menu({ label, name, description, className, nav, defaultOpen = false, children }: MenuProps) {
+  const [open, setOpen] = useState(defaultOpen);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useId();
+  const described = useId();
   const close = () => {
     setOpen(false);
     button.current?.focus();
@@ -30,9 +37,23 @@ export function Menu({ label, name, className, children }: MenuProps) {
   };
   return (
     <div className={className === undefined ? "nd-menu" : `nd-menu ${className}`} onKeyDown={onKeyDown} onBlur={onBlur}>
-      <button ref={button} type="button" className="nd-menu-button" aria-label={name} aria-expanded={open} aria-controls={panel} onClick={() => setOpen(!open)}>
+      <button
+        ref={button}
+        type="button"
+        className="nd-menu-button"
+        aria-label={name}
+        aria-expanded={open} aria-controls={panel}
+        aria-describedby={description === undefined ? undefined : described}
+        data-nav={nav}
+        onClick={() => setOpen(!open)}
+      >
         {label}
       </button>
+      {description === undefined ? null : (
+        <span id={described} hidden>
+          {description}
+        </span>
+      )}
       <div id={panel} className="nd-menu-panel" hidden={!open}>
         {open ? children(close) : null}
       </div>

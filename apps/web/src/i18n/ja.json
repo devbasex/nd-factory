@@ -14,9 +14,7 @@
   "nav": {
     "list": "セッションの一覧",
     "waitingList": "承認待ちの一覧",
-    "team": "チーム {{name}} の管理",
-    "waiting_one": "待っているもの {{count}} 件",
-    "waiting_other": "待っているもの {{count}} 件"
+    "team": "チーム {{name}} の管理"
   },
   "frame": {
     "teams": {
@@ -27,6 +25,22 @@
       "attention_other": "要対応 {{count}} 件",
       "unread": "チームを読み込めていません",
       "createProject": "{{team}} にプロジェクトを作成"
+    },
+    "bell": {
+      "name": "通知",
+      "title": "対応を待つもの",
+      "waiting_one": "対応を待つもの {{count}} 件",
+      "waiting_other": "対応を待つもの {{count}} 件",
+      "unread": "読み込めていません",
+      "unreadList": "対応を待つものを読み込めていません。つながると読めます",
+      "empty": "対応を待つものはありません",
+      "where": "{{session}} ・ {{machine}}",
+      "kinds": {
+        "approval": "承認",
+        "question": "質問",
+        "failure": "失敗",
+        "login": "再ログイン"
+      }
     },
     "account": {
       "title": "アカウント",
