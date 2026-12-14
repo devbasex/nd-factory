@@ -106,6 +106,18 @@ describe("callHttp", () => {
     expect(result).toMatchObject({ status: 200, body: "ok", class: "ok" });
   });
 
+  it("バイト列の本文は JSON にせずそのまま送る", async () => {
+    const bytes = new Uint8Array([0, 1, 2, 255]);
+    const bodies: ArrayBuffer[] = [];
+    const fetch = async (request: Request) => {
+      bodies.push(await request.arrayBuffer());
+      return new Response(null, { status: 201 });
+    };
+    const result = await settle(callHttp({ ...post(), headers: { "content-type": "application/octet-stream" }, body: bytes }, "http-notify", { log: logs().log, clock: createClock(), fetch }));
+    expect(new Uint8Array(bodies[0] as ArrayBuffer)).toEqual(bytes);
+    expect(result).toMatchObject({ status: 201, class: "ok" });
+  });
+
   it("冪等な要求の 503 は Retry-After を方針の上限まで守って繰り返し、使い切ると例外でなく結果で返す", async () => {
     const { calls, fetch } = fakeFetch(json(503, { message: "busy" }, { "retry-after": "60" }));
     const { log, records } = logs();

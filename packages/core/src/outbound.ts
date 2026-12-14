@@ -25,7 +25,7 @@ export type OutboundRequest = {
   method: HttpMethod;
   url: string;
   headers?: Record<string, string>;
-  // 文字列はそのまま、ほかの値は JSON にして送る
+  // 文字列とバイト列はそのまま、ほかの値は JSON にして送る
   body?: unknown;
   // 冪等かは方法でなく呼び手が決める
   idempotent: boolean;
@@ -200,7 +200,7 @@ function unwrapForced(error: unknown): unknown {
 
 function bodyOptions(body: unknown): Options {
   if (body === undefined) return {};
-  return typeof body === "string" ? { body } : { json: body };
+  return typeof body === "string" || body instanceof Uint8Array ? { body: body as string | Uint8Array<ArrayBuffer> } : { json: body };
 }
 
 export async function callHttp(req: OutboundRequest, policyName: HttpPolicyName, deps: OutboundDeps): Promise<OutboundResult> {

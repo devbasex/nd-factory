@@ -4,11 +4,12 @@ import { issueRunKey, laneCodec, laneKey, laneSlotsCodec, laneSlotsKey, sprintCo
 import { cond, type ConflictRule, putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Logger } from "@nd-factory/core/log";
+import { noticeWrites } from "../notices/create.ts";
 import { load, loadAll, type Loaded, projectPk } from "../projects/rows.ts";
 import { cancelFollowers, type EventDraft, holdsSlot, isEnded, type LaneChange, phaseOf, sprintStateOf } from "./state.ts";
 
 // スプリントの表の行の読みと、レーンの状態が変わるときの書き込みの組み立て。
-// レーン・枠・課題の印・スプリントの数え直し・事象・プロジェクトのスプリントの数を、いつも 1 つのトランザクションにする
+// レーン・枠・課題の印・スプリントの数え直し・事象・プロジェクトのスプリントの数・通知を、いつも 1 つのトランザクションにする
 
 export type SprintAt = Pick<SprintRow, "project_id" | "sprint_id">;
 export type SprintRead = { readonly sprint: Loaded<SprintRow>; readonly lanes: ReadonlyMap<string, Loaded<LaneRow>> };
@@ -88,6 +89,9 @@ async function approvalCancels(db: Db, before: LaneRow, next: LaneRow): Promise<
   });
 }
 
+// 人が見なければ先へ進まない状態
+const isHalted = (state: LaneRow["state"] | undefined): boolean => state === "stopped" || state === "failed";
+
 export type BuiltChange = { readonly sprint: SprintRow; readonly lanes: ReadonlyMap<string, LaneRow>; readonly writes: readonly TransactItem[] };
 
 // 変えたレーンから、確定する書き込みを組む。外れたら読み直して組み直す
@@ -131,6 +135,10 @@ export async function buildChange(db: Db, read: SprintRead, changes: readonly La
   if (events.length > 0) {
     writes.push(replaceRead({ table: "sprints", codec: sprintCodec, read: sprint, next, onConflict: "rebuild" }), ...eventWrites(next, sprint.row.last_seq, events, now));
     if (ends) writes.push(runningSprints(next.project_id, -1, cond.gt("running_sprints", 0), "rebuild"));
+    // 終わりと止まりを知らせる。1 回の変わりで何本止まっても 1 通にし、取り消しは知らせない
+    const halted = [...lanes].some(([id, lane]) => isHalted(lane.state) && !isHalted(read.lanes.get(id)?.row.state));
+    const kind = ends && state === "finished" ? "sprint_finished" : halted ? "sprint_stopped" : null;
+    if (kind !== null) writes.push(...(await noticeWrites(db, { project_id: next.project_id, kind, target_id: next.sprint_id, started_by: next.started_by }, now)));
   }
   return { sprint: events.length > 0 ? next : sprint.row, lanes, writes };
 }

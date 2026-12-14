@@ -182,7 +182,10 @@ describe("appExecutionPolicy と appLocalExecutionPolicy", () => {
     // サービスの操作をまとめて許すのは、名前でこの設置に限れる資源だけ
     const whole = allowed.flatMap((s) => list(s.Action)).filter((a) => a.endsWith(":*"));
     expect(whole.filter((a) => /^(iam|cloudformation|ssm|codepipeline|codebuild|sts|ec2|cognito-idp|cloudfront):/.test(a))).toEqual([]);
-    const anywhere = allowed.filter((s) => list(s.Resource).includes("*")).flatMap((s) => list(s.Action));
+    // ストリームと関数の結びは名前で限れないので、呼ぶ関数の名前を条件で限る
+    const eventSource = allowed.filter((s) => list(s.Action).includes("lambda:*EventSourceMapping"));
+    expect(eventSource.map((s) => s.Condition)).toEqual([{ ArnLike: { "lambda:FunctionArn": [`arn:aws:lambda:us-west-2:${FAKE_ACCOUNT}:function:acme-test-*`] } }]);
+    const anywhere = allowed.filter((s) => list(s.Resource).includes("*") && !eventSource.includes(s)).flatMap((s) => list(s.Action));
     expect(anywhere.filter((a) => /^(iam|cloudformation|ssm|codepipeline|codebuild|sts|s3|lambda):/.test(a))).toEqual([]);
     expect(anywhere.filter((a) => a.endsWith(":*"))).toEqual([]);
   });
@@ -543,6 +546,12 @@ describe("appPermissionsBoundary", () => {
     expect(statements(doc, "Allow", "execute-api:ManageConnections").flatMap((s) => list(s.Resource))).toEqual([
       `arn:aws:execute-api:us-west-2:${FAKE_ACCOUNT}:*/acme-test-ws/*/@connections/*`,
     ]);
+  });
+
+  it.each(["CreateSecret", "PutSecretValue", "GetSecretValue", "DeleteSecret"])("通知先の値の器の secretsmanager:%s は、この設置の名前の器だけに許す（#286）", (action) => {
+    const secret = (name: string) => `arn:aws:secretsmanager:us-west-2:${FAKE_ACCOUNT}:secret:${name}`;
+    expect(statements(doc, "Allow", `secretsmanager:${action}`, secret("acme/test/notify/usr_1/key"))).not.toEqual([]);
+    expect(statements(doc, "Allow", `secretsmanager:${action}`, secret("other/test/notify/usr_1/key"))).toEqual([]);
   });
 
   it("lambda:InvokeFunction は、この設置の名前の関数だけに許す", () => {

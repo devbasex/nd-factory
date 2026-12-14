@@ -18,6 +18,8 @@
 | `login.github.active_signing_key` | `login.github` があれば必須 | ID token の署名に使う枠。`signing_keys` のどれかにする | アプリのスタック |
 | `github_app` | 任意 | リポジトリの GitHub App を使う。無ければプロジェクトを作れない。`{}` の間は、秘密の器 `<prefix>/<environment>/github-app-client-secret` と `<prefix>/<environment>/github-app-private-key` だけを作る（[idp-and-apps.md の「GitHub App」](idp-and-apps.md#github-app)） | アプリのスタック・設置のコマンド（足りない設定の一覧） |
 | `github_app.app` | 任意 | App の `id`（App ID）・`client_id`・`slug`（App の URL の最後の部分）。3 つとも要る。2 つの器へ値を入れた後にだけ書く | アプリのスタック |
+| `web_push` | 任意 | 通知を端末（Web Push）へ送る。無ければ Slack へだけ送れる。`{}` の間は、秘密の器 `<prefix>/<environment>/web-push-private-key` だけを作る（[Web Push](#web-push)） | アプリのスタック・設置のコマンド（足りない設定の一覧） |
+| `web_push.public_key` | 任意 | VAPID の公開鍵（`B` で始まる 87 文字）。対になる秘密鍵を器へ入れた後にだけ書く | アプリのスタック（通知を送る関数と画面の設定の値） |
 | `pipeline` | 任意 | あるときだけ反映のパイプラインのスタックを作る | 反映のパイプラインのスタック |
 | `pipeline.repository` | `pipeline` があれば必須 | 起点のリポジトリ（`<組織>/<名前>`） | 同上 |
 | `pipeline.branch` | `pipeline` があれば必須 | 起点のブランチ。英数字と `.` `_` `-` `/` だけを使う | 同上 |
@@ -50,6 +52,26 @@
   "ops": { "notify_emails": ["ops@example.com"] }
 }
 ```
+
+## Web Push
+
+通知を利用者の端末へ送るための、VAPID の鍵の組である。Slack への通知には要らない。
+
+1. 反映のパイプラインを併設した設置では、先に [反映のパイプラインの手順書の「bootstrap を作る・版を上げる」](pipeline-approval.md#bootstrap-を作る版を上げる) の順で、アプリ専用の bootstrap とパイプラインのスタックを更新する。通知を送る関数を作る許可が、前の版の bootstrap に無い
+2. 設定のファイルに `"web_push": {}` を書き、アプリのスタックを反映する。秘密鍵の器が、自動で作った値で作られる
+3. 鍵の組を作る。`npx web-push generate-vapid-keys --json` が `publicKey` と `privateKey` を出す
+4. 秘密鍵だけを一時のファイルに書き、器へ入れる。ファイルは入れた後に消す
+
+   ```bash
+   aws secretsmanager put-secret-value --profile <profile> \
+     --secret-id <prefix>/<environment>/web-push-private-key \
+     --secret-string file://<秘密鍵を書いた一時のファイル>
+   ```
+
+5. 設定のファイルへ `"web_push": { "public_key": "<publicKey>" }` を書き、アプリのスタックを反映し直す
+6. 画面の「自分の設定」の「通知先」で「この端末を足す」を押し、「試す」で届くことを確かめる。iPhone と iPad は、ホーム画面に加えたアプリの中でだけ受け取れる
+
+鍵の組を替えると、登録済みの端末の購読はすべて使えなくなる。利用者は、端末ごとに外して足し直す。
 
 ## 置き場
 

@@ -16,6 +16,7 @@ import { expect } from "vitest";
 import { fakeTable } from "../../../../packages/core/test/fakes/table.ts";
 import { createApiScope } from "../../src/entries/api-fn.ts";
 import { createDecisionHandlers } from "../../src/modules/decisions/index.ts";
+import { createNoticeHandlers, type NoticeModuleDeps } from "../../src/modules/notices/index.ts";
 import type { GithubApp, GithubIssue } from "../../src/modules/projects/github-app.ts";
 import { createProjectHandlers } from "../../src/modules/projects/index.ts";
 import { createSprintHandlers, laneMachineRoutes, stopTransferSprints } from "../../src/modules/sprints/index.ts";
@@ -58,7 +59,7 @@ const fakeIssuesApp = (issues: FakeIssues): Pick<GithubApp, "openIssues" | "open
   },
 });
 
-export function world(options: { plan?: string; host?: Partial<LaneReport>; issues?: FakeIssues; pullRequest?: GithubApp["pullRequest"] } = {}) {
+export function world(options: { plan?: string; host?: Partial<LaneReport>; issues?: FakeIssues; pullRequest?: GithubApp["pullRequest"]; notices?: Pick<NoticeModuleDeps, "send" | "secrets"> } = {}) {
   const table = fakeTable();
   const now = { ms: T0 };
   const clock = createClock(() => now.ms);
@@ -103,6 +104,7 @@ export function world(options: { plan?: string; host?: Partial<LaneReport>; issu
       ...createProjectHandlers({ ...modules, clock, webOrigin: "https://app.example.com", stopSprints: stopTransferSprints, log }),
       ...createSprintHandlers(modules),
       ...createDecisionHandlers(modules),
+      ...(options.notices === undefined ? {} : createNoticeHandlers({ ...options.notices, visibleProjects: modules.visibleProjects, webOrigin: "https://app.example.com", secretPrefix: "acme/notify" })),
     },
     scope,
     auth: {} as AuthSetup,

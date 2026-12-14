@@ -92,6 +92,16 @@
       },
       "additionalProperties": false
     },
+    "web_push": {
+      "type": "object",
+      "properties": {
+        "public_key": {
+          "type": "string",
+          "pattern": "^B[A-Za-z0-9_-]{86}$"
+        }
+      },
+      "additionalProperties": false
+    },
     "pipeline": {
       "type": "object",
       "properties": {

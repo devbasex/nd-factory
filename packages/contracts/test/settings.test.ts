@@ -182,6 +182,17 @@ describe("parseSettings の login.github", () => {
   });
 });
 
+describe("parseSettings の web_push（#286）", () => {
+  const accepts = (web_push: unknown) => parseSettings({ ...base(), web_push }).ok;
+
+  it("空（秘密鍵の器だけを作る段）と公開鍵を受け、形の違う鍵・秘密鍵・知らないキーを拒む", () => {
+    const public_key = `B${"a".repeat(86)}`;
+    expect(accepts({})).toBe(true);
+    expect(accepts({ public_key })).toBe(true);
+    for (const bad of [{ public_key: "a".repeat(43) }, { public_key: "" }, { public_key, private_key: "example" }]) expect(accepts(bad)).toBe(false);
+  });
+});
+
 describe("parseSettings の github_app", () => {
   const APP = { id: 12345, client_id: "example-github-app-client-id", slug: "example-app" };
   const issuesOf = (github_app: unknown): string[] => {

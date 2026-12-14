@@ -44,6 +44,7 @@ covers:
 - 場所の一覧は、チームを名前順に、その下にプロジェクトを名前順に並べ、末尾に「チームを作る」を置く。席を持つものだけを出し、割り当ての外は名前も数も出さない
 - チームもプロジェクトも 1 つだけの人には、一覧を開かずに題だけを出す。選ぶ先が無いのに開かせない。スプリントの行き先も、その 1 つのプロジェクトにする
 - オーガナイザーと承認待ちの一覧は、プロジェクトを選ばずに全部をまたいで並べる（決定 22）。待っているものは、どのプロジェクトのものでも同じく急ぐ。絞り込みは保存しない。絞ったまま忘れると、待っているものを見落とす
+- 通知の種類ごとに開く画面は、[通知の種類の表](decisions.md#通知)に従う。URL に通知の ID（`?notice=`）を添え、開いた画面が既読にする
 - 通知の一覧の画面は持たない。通知は承認待ちの行の未読の点と会話の項目に出し、開くと既読にする。同じものを 2 か所に並べない
 
 ## 手数の目標
@@ -59,12 +60,11 @@ covers:
 | S3 承認 | 承認待ちの行か会話の項目 → 確定 | 2 | 1 | 2 秒 |
 | S3 差し戻し | 同じ | 3 | 1 | 2 秒 |
 | S5 通知から承認 | 端末の通知 → 確定 | 2 | 1 | 通知を押してから 2 秒で読める |
-| S5 Slack から承認 | Slack の URL → 確定 | 3 | 2 | 同じ |
+| S5 Slack から承認 | Slack の URL → 確定 | 2 | 1 | 同じ |
 | S6 移動中に読む | オフラインで開く → 承認資料 | 2 | 2 | 端末の写しから 1 秒 |
 | サインインから | サインインの画面 → オーガナイザー | 1 | 1 | — |
 
 - 承認資料・課題の候補は、別のページへ移らずに読めるようにする。GitHub へのリンクで代えてよいのは、コードと差分だけである
-- Slack からの手数が 1 つ多いのは、プロジェクトを指す URL を運ばず、承認待ちの一覧を開くためである
 - 待ち時間は 4G 相当に絞った回線で測って記録する。実行する機械で値が揺れるので、合否には使わない
 - 写しからの表示は、利用者の操作を待たずに出るまでを、本番のビルドで測る（`e2e/device-cache.spec.ts`）。結果は下の「写しからの表示の計測」に置く
 - S2 は、R2 がサービスのオーガナイザーを読むまで満たせないので、今は数える対象から外している
@@ -98,7 +98,7 @@ covers:
 | R11 `/t/:teamId/execution` | 実行の場所 | F17 | `execution_settings.get`・`execution_settings.update`・`model_keys.list`・`model_keys.create`・`model_keys.delete` | 読めない |
 | R12 `/t/:teamId/usage` | 使える量と費用 | F19 | `usage.get`・`usage_records.list`・`spend_caps.update` | 読めない |
 | R13 `/t/:teamId/audit` | 操作の記録 | F20 | `audit_records.list` | 読めない |
-| R14 `/me` | 自分の設定 | F1・F2・F15・F16・F18 | `users.get`・`users.update`・`login_links.create`・`logins.create`・`logins.delete`・`notification_targets.list`・`notification_targets.authorize`・`notification_targets.create`・`notification_targets.test`・`notification_targets.delete`・`delegations.list`・`delegations.create`・`delegations.revoke`・`sessions.delete`・`machines.list`・`machines.create`・`machines.delete`・`machine_downloads.list`・`local_sessions.list` | 読める |
+| R14 `/me` | 自分の設定 | F1・F2・F15・F16・F18 | `users.get`・`users.update`・`login_links.create`・`logins.create`・`logins.delete`・`notification_targets.list`・`notification_targets.create`・`notification_targets.test`・`notification_targets.delete`・`delegations.list`・`delegations.create`・`delegations.revoke`・`sessions.delete`・`machines.list`・`machines.create`・`machines.delete`・`machine_downloads.list`・`local_sessions.list` | 読める |
 | R15 `/p/:projectId/organizers/:organizerId` | オーガナイザーの会話 | F24・F25 | `organizers.get`・`organizer_messages.list`・`organizer_messages.create`・`organizer_messages.withdraw`・`organizers.close`・`organizers.resume`・`notices.mark_read` | 読める |
 | R16 `/approvals` | 承認待ちの一覧 | F7・F9・F11・F13・F14・F24 | `organizers.list`・`approvals.list`・`stopped_issues.list`・`sprints.list`・`waiting_counts.get`・`notices.list`・`notices.mark_read` | 読める |
 | R17 `/m/:machineId/c/:containerId/sessions/:sessionId` | 手元の会話 | F27・F28 | `machines.list`・`local_sessions.list`・`local_messages.list`・`local_inputs.list`・`local_inputs.create`・`local_inputs.withdraw` | 読める |
@@ -109,6 +109,4 @@ R1 の画面は、つながらなくても開けるが、サインインはで�
 
 ## これから作るもの
 
-- Slack の通知先を足した後の戻りを R14 で受ける。戻りの `state` を、始めたタブの値と照合してから交換する（[通知先の登録](decisions.md#通知先の登録を結ぶ)）
-- 通知の種類ごとに開く画面は、[通知の種類の表](decisions.md#通知)に従う
 - Web アプリのアイコンに、承認待ちと同じ数を出す。通知の許可が無い端末では出さない

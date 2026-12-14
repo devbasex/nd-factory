@@ -1,0 +1,103 @@
+{
+  "operation": "notification_targets.create",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "destination_id": "dst_01935b4e-7c2a-7d10-8f3e-00000000f203",
+        "kind": "web_push",
+        "last4": "ab03",
+        "fingerprint": "3333333333333333333333333333333333333333333333333333333333333333",
+        "state": "active",
+        "created_at": "2026-01-01T00:00:00.000Z"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "destination_id": "dst_01935b4e-7c2a-7d10-8f3e-00000000f204",
+        "kind": "web_push",
+        "last4": "ab04",
+        "fingerprint": "4444444444444444444444444444444444444444444444444444444444444444",
+        "state": "active",
+        "created_at": "2026-01-01T00:00:00.000Z"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "destination_id": "dst_01935b4e-7c2a-7d10-8f3e-00000000f205",
+        "kind": "web_push",
+        "last4": "ab05",
+        "fingerprint": "5555555555555555555555555555555555555555555555555555555555555555",
+        "state": "active",
+        "created_at": "2026-01-01T00:00:00.000Z"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "destination_id": "dst_01935b4e-7c2a-7d10-8f3e-00000000f206",
+        "kind": "web_push",
+        "last4": "ab06",
+        "fingerprint": "6666666666666666666666666666666666666666666666666666666666666666",
+        "state": "active",
+        "created_at": "2026-01-01T00:00:00.000Z"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "destination_id": "dst_01935b4e-7c2a-7d10-8f3e-00000000f207",
+        "kind": "web_push",
+        "last4": "ab07",
+        "fingerprint": "7777777777777777777777777777777777777777777777777777777777777777",
+        "state": "active",
+        "created_at": "2026-01-01T00:00:00.000Z"
+      }
+    }
+  ],
+  "empty": null,
+  "edge": [],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "version_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "state_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 422,
+      "reason": "idempotency_key_reused"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "in_progress"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

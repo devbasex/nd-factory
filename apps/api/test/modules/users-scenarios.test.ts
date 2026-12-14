@@ -215,6 +215,7 @@ function world(logins: readonly LoginSpec[] = [X, Y]) {
         log,
       },
       { github: null, visibleProjects: async () => [] },
+      { send: async () => "unreachable", secrets: { put: async () => {}, remove: async () => {} }, secretPrefix: "" },
     ),
     scope,
     auth,

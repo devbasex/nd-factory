@@ -28,6 +28,7 @@ import { collectedPlaces, type PlacementData, placementLabel } from "./local/gro
 import { machineNotices } from "./local/machine-notices.ts";
 import { MachineDot, MachineNotices } from "./local/machine-status.tsx";
 import { useForgetRemovedMachines } from "./local/session-cache.ts";
+import { NotificationTargets } from "./me-notifications.tsx";
 import { projectNameOf, ReasonField } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
@@ -37,7 +38,7 @@ import { useWriter } from "./shared/use-writer.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 import type { SubmitContext, WriteOutcome } from "./shared/write.ts";
 
-// R14 自分の設定。利用者の表示・呼び名と言語と時刻帯・サインインの手段・委任・手元のマシン（users-and-teams.md の「画面の決まり」）。
+// R14 自分の設定。利用者の表示・呼び名と言語と時刻帯・サインインの手段・委任・通知先・手元のマシン（users-and-teams.md の「画面の決まり」）。
 // サインインの手段をつなぐ流れ（linkLogin）と今のログインの外し（unlinkCurrent）は起動の組み立ての入口へ渡し、
 // 書き込みの部品（write.ts）を通さない（#28 の設計文書の「R14 の利用者の表示の移行」）
 
@@ -79,6 +80,8 @@ export type MeProps = Omit<RouteScreenProps<"R14">, "self"> & {
   self: SelfSource;
   // 画面の設定の値の、サインインに出す IdP の一覧。つなぐ候補はこの中のまだ結んでいない IdP
   idps: readonly Idp[];
+  // Web Push の公開鍵。設定していない設置では無く、この端末を通知先に足せない
+  webPushPublicKey?: string;
   unlinkCurrent?: UnlinkCurrent;
   linkLogin?: LinkLogin;
   // 保存した言語と時刻帯を、画面全体へ反映する
@@ -160,7 +163,7 @@ function noteOf(outcome: WriteOutcome): MessageKey | null {
   }
 }
 
-export function MeScreen({ client, io, frame, self, idps, unlinkCurrent, linkLogin, onSettings, ownStorage = false }: MeProps) {
+export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unlinkCurrent, linkLogin, onSettings, ownStorage = false }: MeProps) {
   const { t } = useI18n();
   const location = useLocation();
   const returnTo = `${location.pathname}${location.search}`;
@@ -178,7 +181,7 @@ export function MeScreen({ client, io, frame, self, idps, unlinkCurrent, linkLog
   const user = useScreenRead(userSpec, client, io);
   const row = user.kind === "rows" || user.kind === "empty" || user.kind === "offline" ? user.value : null;
 
-  const settings = { client, io, frame, returnTo, idps, unlinkCurrent, linkLogin, onSettings, ownStorage, reload: user.reload };
+  const settings = { client, io, frame, returnTo, idps, webPushPublicKey, unlinkCurrent, linkLogin, onSettings, ownStorage, reload: user.reload };
   let body;
   if (self.kind === "boot") {
     body = (
@@ -240,19 +243,20 @@ export function BootIdentity({ self }: { self: SelfResult }) {
   );
 }
 
-type SettingsProps = Pick<MeProps, "client" | "io" | "frame" | "idps" | "unlinkCurrent" | "linkLogin" | "onSettings"> & {
+type SettingsProps = Pick<MeProps, "client" | "io" | "frame" | "idps" | "webPushPublicKey" | "unlinkCurrent" | "linkLogin" | "onSettings"> & {
   ownStorage: boolean;
   row: SelfRow;
   returnTo: string;
   reload: () => void;
 };
 
-function Settings({ row, client, io, frame, returnTo, idps, unlinkCurrent, linkLogin, onSettings, ownStorage, reload }: SettingsProps) {
+function Settings({ row, client, io, frame, returnTo, idps, webPushPublicKey, unlinkCurrent, linkLogin, onSettings, ownStorage, reload }: SettingsProps) {
   return (
     <>
       <Profile {...{ row, client, io, returnTo, onSettings, reload }} />
       <Logins logins={row.logins} {...{ client, io, returnTo, idps, unlinkCurrent, linkLogin, ownStorage, reload }} />
       <Delegations {...{ client, io, frame, returnTo }} />
+      <NotificationTargets {...{ client, io }} publicKey={webPushPublicKey} />
       <LocalMachinesSettings {...{ client, io }} />
     </>
   );

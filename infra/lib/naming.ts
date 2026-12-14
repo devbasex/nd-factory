@@ -81,6 +81,10 @@ export function appResourceNames(s: Naming) {
     githubAppClientSecret: secretName(s, "github-app-client-secret"),
     githubAppPrivateKey: secretName(s, "github-app-private-key"),
     githubIdpFunction: resourceName(s, "github-idp"),
+    // 通知を送る関数・Web Push の VAPID の秘密鍵の器・通知先の値を置く器の名前の頭（器は api-fn が通知先ごとに作る）
+    notifyFunction: resourceName(s, "notify-fn"),
+    webPushPrivateKey: secretName(s, "web-push-private-key"),
+    notifySecretPrefix: secretName(s, "notify"),
     // 手元のマシンと手元の会話（#399）。エンドポイント machine の関数・WebSocket の API と関数・定期ジョブの関数とスケジュール
     machineApiFunction: resourceName(s, "machine-api"),
     machineSocketApi: resourceName(s, "machine-socket"),

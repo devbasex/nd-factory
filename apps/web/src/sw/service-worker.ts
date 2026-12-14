@@ -4,6 +4,8 @@ import { CACHE_PREFIX, classifyRequest, nextConfigSeq, pickNewestConfig, saveCon
 // 画面の殻と設定の値だけを保存する Service Worker。開いているタブには読み込んだ版の 1 揃いを返し続け（#12 の決定 2）、
 // 利用者が画面で切り替えを押したときだけ、どのタブの受け持ちも一度にこの版へ移す
 
+// 通知（Web Push）も受けて出し、押したら通知の指す画面を開く
+
 // ビルドが埋め込む、事前に保存する一覧と版
 declare const __PRECACHE__: string[];
 declare const __VERSION__: string;
@@ -13,9 +15,12 @@ type Scope = {
   location: { origin: string };
   fetch: typeof fetch;
   skipWaiting(): Promise<void>;
-  clients: { claim(): Promise<void> };
+  clients: { claim(): Promise<void>; openWindow(url: string): Promise<unknown> };
+  registration: { showNotification(title: string, options: NotificationOptions): Promise<void> };
   addEventListener(type: "install" | "activate", listener: (event: Waitable) => void): void;
   addEventListener(type: "fetch", listener: (event: { request: Request; respondWith(r: Promise<Response>): void }) => void): void;
+  addEventListener(type: "push", listener: (event: Waitable & { data: { json(): unknown } | null }) => void): void;
+  addEventListener(type: "notificationclick", listener: (event: Waitable & { notification: { data: unknown; close(): void } }) => void): void;
   addEventListener(
     type: "message",
     listener: (event: Waitable & { data: unknown; ports: readonly { postMessage(m: unknown): void }[] }) => void,
@@ -87,6 +92,20 @@ sw.addEventListener("fetch", (event) => {
   if (kind === "shell") event.respondWith(fromCache("/index.html", request));
   else if (kind === "asset") event.respondWith(fromCache(url.pathname, request));
   else if (kind === "config") event.respondWith(config());
+});
+
+// 届いたら必ず 1 つ出す（出さないと、ブラウザーが購読を取り消す）。同じ通知の送り直しは tag で 1 つにまとまる
+sw.addEventListener("push", (event) => {
+  const { body, url, tag } = (event.data?.json() ?? {}) as { body?: string; url?: string; tag?: string };
+  event.waitUntil(sw.registration.showNotification("nd-factory", { body, tag, data: url, icon: "/icon.svg" }));
+});
+
+// 新しいタブで開く。開いているタブを移すと、書きかけの入力を失う
+sw.addEventListener("notificationclick", (event) => {
+  const { notification } = event;
+  notification.close();
+  const url = new URL(typeof notification.data === "string" ? notification.data : "/", sw.location.origin);
+  if (url.origin === sw.location.origin) event.waitUntil(sw.clients.openWindow(url.href));
 });
 
 sw.addEventListener("message", (event) => {

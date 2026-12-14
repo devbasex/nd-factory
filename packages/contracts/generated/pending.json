@@ -1,25 +1,5 @@
 [
   {
-    "operation": "notification_targets.list",
-    "owner": "#8"
-  },
-  {
-    "operation": "notification_targets.authorize",
-    "owner": "#8"
-  },
-  {
-    "operation": "notification_targets.create",
-    "owner": "#8"
-  },
-  {
-    "operation": "notification_targets.test",
-    "owner": "#8"
-  },
-  {
-    "operation": "notification_targets.delete",
-    "owner": "#8"
-  },
-  {
     "operation": "issue_requests.create",
     "owner": "#10"
   },

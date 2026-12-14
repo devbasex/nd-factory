@@ -301,12 +301,6 @@
   },
   {
     "method": "POST",
-    "path": "/v1/notification_targets/authorize",
-    "operation": "notification_targets.authorize",
-    "endpoint": "user"
-  },
-  {
-    "method": "POST",
     "path": "/v1/notification_targets/create",
     "operation": "notification_targets.create",
     "endpoint": "user"

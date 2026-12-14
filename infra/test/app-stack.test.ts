@@ -8,7 +8,7 @@ import type { CfnElement } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import routesData from "@nd-factory/contracts/generated/routes.json" with { type: "json" };
 import { beforeAll, describe, expect, it } from "vitest";
-import { AppStack, DECISION_OPERATIONS, LOCAL_USER_OPERATIONS, PROJECT_OPERATIONS, SIGNIN_TEAM_OPERATIONS, SPRINT_OPERATIONS } from "../lib/app-stack.ts";
+import { AppStack, DECISION_OPERATIONS, LOCAL_USER_OPERATIONS, NOTICE_OPERATIONS, PROJECT_OPERATIONS, SIGNIN_TEAM_OPERATIONS, SPRINT_OPERATIONS } from "../lib/app-stack.ts";
 import { WEB_REWRITE_CODE } from "../lib/web-rewrite.ts";
 import {
   BASE_SETTINGS,
@@ -178,7 +178,7 @@ describe("AppStack（client_id なし）", () => {
     expect(JSON.stringify(built.template.toJSON())).not.toContain("UsersFunction");
   });
 
-  it("api-fn は 7 つの表の名前と Cognito・画面の値と、表 local と手元のマシンの値を環境変数で受け、古い表を受けない（#4 の受け入れ条件 42）", () => {
+  it("api-fn は表の名前と Cognito・画面の値と、表 local と手元のマシンの値を環境変数で受け、古い表を受けない（#4 の受け入れ条件 42）", () => {
     const fn = apiFunction(built.template);
     const vars = (fn.props.Environment as { Variables: Record<string, unknown> }).Variables;
     expect(Object.keys(vars).sort()).toEqual(
@@ -200,6 +200,8 @@ describe("AppStack（client_id なし）", () => {
         "ND_RUNTIME_DOWNLOAD_URL",
         "ND_RUNTIME_MIN_VERSION",
         "ND_RUNTIME_SHA256",
+        "NOTICES_TABLE",
+        "NOTIFY_SECRET_PREFIX",
         "PROJECTS_TABLE",
         "SPRINTS_TABLE",
         "EVENTS_TABLE",
@@ -216,6 +218,7 @@ describe("AppStack（client_id なし）", () => {
       ["SPRINTS_TABLE", "acme-test-db-sprints"],
       ["EVENTS_TABLE", "acme-test-db-events"],
       ["DECISIONS_TABLE", "acme-test-db-decisions"],
+      ["NOTICES_TABLE", "acme-test-db-notices"],
       ["AUDIT_TABLE", "acme-test-db-audit"],
       ["IDEMPOTENCY_TABLE", "acme-test-db-idempotency"],
       ["LOCAL_TABLE", "acme-test-db-local"],
@@ -239,9 +242,9 @@ describe("AppStack（client_id なし）", () => {
     expect(fn.props["Timeout"]).toBe(API_FUNCTION_TIMING.functionTimeoutSeconds);
   });
 
-  it("api-fn の権限は 8 つの表の読み書きと、利用者プールの 3 つの管理の操作で、古い表に権限を持たない", () => {
+  it("api-fn の権限は 9 つの表の読み書きと、利用者プールの 3 つの管理の操作で、古い表に権限を持たない", () => {
     const statements = apiStatements(built.template);
-    const tableIds = ["acme-test-db-users", "acme-test-db-teams", "acme-test-db-projects", "acme-test-db-sprints", "acme-test-db-events", "acme-test-db-decisions", "acme-test-db-audit", "acme-test-db-idempotency"].map(
+    const tableIds = ["acme-test-db-users", "acme-test-db-teams", "acme-test-db-projects", "acme-test-db-sprints", "acme-test-db-events", "acme-test-db-decisions", "acme-test-db-notices", "acme-test-db-audit", "acme-test-db-idempotency"].map(
       (name) => tableNamed(built.template, name).id,
     );
     const dynamo = JSON.stringify(statements.filter((s) => [s.Action].flat().some((a) => String(a).startsWith("dynamodb:"))));
@@ -261,7 +264,7 @@ describe("AppStack（client_id なし）", () => {
     expect(resource.UpdateReplacePolicy).toBe("Retain");
   });
 
-  it("DynamoDB の表は古い accounts と db-users・db-teams・db-projects・db-sprints・db-events・db-decisions・db-audit・db-idempotency・db-local の 10で、db-teams などは残る", () => {
+  it("DynamoDB の表は古い accounts と db-users・db-teams・db-projects・db-sprints・db-events・db-decisions・db-notices・db-audit・db-idempotency・db-local の 11 で、db-teams などは残る", () => {
     const tables = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::DynamoDB::GlobalTable");
     expect(tables.map((r) => r.Properties?.TableName).sort()).toEqual([
       "acme-test-accounts",
@@ -270,6 +273,7 @@ describe("AppStack（client_id なし）", () => {
       "acme-test-db-events",
       "acme-test-db-idempotency",
       "acme-test-db-local",
+      "acme-test-db-notices",
       "acme-test-db-projects",
       "acme-test-db-sprints",
       "acme-test-db-teams",
@@ -281,6 +285,7 @@ describe("AppStack（client_id なし）", () => {
       ["acme-test-db-sprints", "DbSprints"],
       ["acme-test-db-events", "DbEvents"],
       ["acme-test-db-decisions", "DbDecisions"],
+      ["acme-test-db-notices", "DbNotices"],
       ["acme-test-db-audit", "DbAudit"],
       ["acme-test-db-idempotency", "DbIdempotency"],
     ] as const) {
@@ -366,13 +371,13 @@ describe("AppStack（client_id なし）", () => {
     expect(deploy.props.Prune).toBe(false);
   });
 
-  it("人が呼ぶ経路は利用者とチームの 18 の操作と、手元のマシンと手元の会話の 10 の操作と、プロジェクトの 16 の操作と、スプリントと実行の場所の 11 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
+  it("人が呼ぶ経路は利用者とチームの 18 の操作と、手元のマシンと手元の会話の 10 の操作と、プロジェクトの 16 の操作と、スプリントと実行の場所の 11 の操作と、承認の 4 の操作と、通知の 6 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
     const routes = Object.values(resources(built.template)).filter(
       // エンドポイント machine の経路と WebSocket の経路は「手元のマシンと手元の会話の資源」のテストが照らす
       (r) => r.Type === "AWS::ApiGatewayV2::Route" && !/^(\$|POST \/v1\/machine\/)/.test(String(r.Properties?.RouteKey)),
     );
-    const expected = routesData.filter((r) => [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...SPRINT_OPERATIONS, ...DECISION_OPERATIONS].includes(r.operation)).map((r) => `POST ${r.path}`);
-    expect(expected).toHaveLength(18 + 10 + 16 + 11 + 4);
+    const expected = routesData.filter((r) => [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...SPRINT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS].includes(r.operation)).map((r) => `POST ${r.path}`);
+    expect(expected).toHaveLength(18 + 10 + 16 + 11 + 4 + 6);
     expect(routes.map((r) => r.Properties?.RouteKey).sort()).toEqual([...expected].sort());
     const fnId = apiFunction(built.template).id;
     for (const route of routes) {
@@ -580,6 +585,13 @@ describe("AppStack（インフラのキーあり）", () => {
   });
 });
 
+// api-fn が読める秘密の器のうち、通知先の値の器（名前の頭で許す）を除くもの
+const secretReads = (b: Built): unknown[] =>
+  apiStatements(b.template)
+    .filter((s) => [s.Action].flat().includes("secretsmanager:GetSecretValue"))
+    .flatMap((s) => [s.Resource].flat())
+    .filter((r) => !JSON.stringify(r).includes("secret:acme/test/notify/*"));
+
 describe("AppStack のリポジトリの GitHub App（#259）", () => {
   const SECRETS = ["acme/test/github-app-client-secret", "acme/test/github-app-private-key"];
   const variables = (b: Built) => (apiFunction(b.template).props.Environment as { Variables: Record<string, unknown> }).Variables;
@@ -588,7 +600,7 @@ describe("AppStack のリポジトリの GitHub App（#259）", () => {
     const b = build({ ...BASE_SETTINGS, github_app: {} });
     for (const name of SECRETS) secretNamed(b.template, name);
     expect(Object.keys(variables(b)).filter((k) => k.startsWith("GITHUB_APP_"))).toEqual([]);
-    expect(JSON.stringify(apiStatements(b.template))).not.toContain("secretsmanager:");
+    expect(secretReads(b)).toEqual([]);
   });
 
   it("github_app.app を書くと、api-fn が App の値と器の ARN を受け、2 つの器だけを読める", () => {
@@ -601,8 +613,48 @@ describe("AppStack のリポジトリの GitHub App（#259）", () => {
       GITHUB_APP_CLIENT_SECRET_ID: clientSecret,
       GITHUB_APP_PRIVATE_KEY_ID: privateKey,
     });
-    const reads = apiStatements(b.template).filter((s) => [s.Action].flat().includes("secretsmanager:GetSecretValue"));
-    expect(reads.flatMap((s) => [s.Resource].flat())).toEqual([clientSecret, privateKey]);
+    expect(secretReads(b)).toEqual([clientSecret, privateKey]);
+  });
+});
+
+describe("AppStack の通知（#286）", () => {
+  const PRIVATE_KEY = "acme/test/web-push-private-key";
+  const PUBLIC_KEY = `B${"a".repeat(86)}`;
+  const notifyFunction = (b: Built) => soleResource(b.template, "NotifyFunction", (r) => r.Type === "AWS::Lambda::Function" && r.Properties?.FunctionName === "acme-test-notify-fn");
+  let built: Built;
+  beforeAll(() => {
+    built = build(BASE_SETTINGS);
+  });
+  const variablesOf = (props: Record<string, unknown>) => (props["Environment"] as { Variables: Record<string, unknown> }).Variables;
+
+  it("通知の表のストリームが、通知の行ができたときだけ送る関数を呼ぶ", () => {
+    const table = tableNamed(built.template, "acme-test-db-notices");
+    expect(table.resource.Properties?.StreamSpecification).toEqual({ StreamViewType: "KEYS_ONLY" });
+    const mapping = onlyResource(built.template, "AWS::Lambda::EventSourceMapping").props;
+    expect(mapping).toMatchObject({ FunctionName: { Ref: notifyFunction(built).id }, EventSourceArn: { "Fn::GetAtt": [table.id, "StreamArn"] }, MaximumRetryAttempts: 3, MaximumRecordAgeInSeconds: 3600 });
+    expect(JSON.parse((mapping["FilterCriteria"] as { Filters: { Pattern: string }[] }).Filters[0]!.Pattern)).toEqual({ eventName: ["INSERT"], dynamodb: { Keys: { sk: { S: [{ prefix: "NOTICE#" }] } } } });
+  });
+
+  it("api-fn は通知先の値の器を作り・読み・消せるが、名前の頭がこの設置の notify の器だけで、送る関数は読むだけ", () => {
+    const ofNotify = (s: PolicyStatementJson) => JSON.stringify(s.Resource ?? "").includes("secret:acme/test/notify/*");
+    const policies = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::IAM::Policy").flatMap((r) => (r.Properties?.PolicyDocument as { Statement: PolicyStatementJson[] }).Statement);
+    expect(policies.filter(ofNotify).map((s) => [s.Action].flat().sort()).sort((a, b) => b.length - a.length)).toEqual([
+      ["secretsmanager:CreateSecret", "secretsmanager:DeleteSecret", "secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"],
+      ["secretsmanager:GetSecretValue"],
+    ]);
+  });
+
+  it("web_push: {} では秘密鍵の器だけを作り、公開鍵を書くと送る 2 つの関数と画面の設定へ渡す", () => {
+    const empty = build({ ...BASE_SETTINGS, web_push: {} });
+    secretNamed(empty.template, PRIVATE_KEY);
+    expect(variablesOf(notifyFunction(empty).props)).not.toHaveProperty("VAPID_PUBLIC_KEY");
+    expect(empty.stack.webConfig).not.toHaveProperty("web_push_public_key");
+    const full = build({ ...BASE_SETTINGS, web_push: { public_key: PUBLIC_KEY } });
+    const vapid = { VAPID_PUBLIC_KEY: PUBLIC_KEY, VAPID_PRIVATE_KEY_ID: { Ref: secretNamed(full.template, PRIVATE_KEY).id } };
+    expect(variablesOf(notifyFunction(full).props)).toMatchObject(vapid);
+    expect(variablesOf(apiFunction(full.template).props)).toMatchObject(vapid);
+    expect(full.stack.webConfig.web_push_public_key).toBe(PUBLIC_KEY);
+    expect(secretReads(full)).toEqual([vapid.VAPID_PRIVATE_KEY_ID]);
   });
 });
 

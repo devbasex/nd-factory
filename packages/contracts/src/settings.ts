@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ND_RUNTIME_MIN_VERSION } from "./operations/machine-endpoint.ts";
+import { vapidPublicKey } from "./web-config.ts";
 
 // 設定のファイルの形の正本。JSON Schema と見本はここから作る（scripts/generate.ts）。
 // 読む構成要素の無いキーは置かない。キーを足すのは、それを読む部品を足すときだけにする。
@@ -101,6 +102,12 @@ const githubApp = z.strictObject({
     .optional(),
 });
 
+// 端末への Web Push（docs/operations/settings.md の「Web Push」）。空の {} で秘密鍵の器だけを作り、人が器へ VAPID の秘密鍵を入れた後に
+// 対の公開鍵を書く。公開鍵が無い間は、画面が端末を通知先に足せない。Slack の通知先は設定が要らない
+const webPush = z.strictObject({
+  public_key: vapidPublicKey.optional(),
+});
+
 export const settingsSchema = z.strictObject({
   prefix: z
     .string()
@@ -117,6 +124,8 @@ export const settingsSchema = z.strictObject({
   }),
   // 無ければ GitHub App を使わず、プロジェクトを作れない
   github_app: githubApp.optional(),
+  // 無ければ Web Push を使わない
+  web_push: webPush.optional(),
   pipeline: z
     .strictObject({
       repository: z.string().regex(REPOSITORY_SHAPE, "<組織>/<名前> の形にする"),

@@ -1,4 +1,4 @@
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- GitHub App の秘密を読むクライアントを awsClient で作る（横断の部品に Secrets Manager の呼び出しは無い）
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- GitHub App と通知先の秘密のクライアントを awsClient で作る（横断の部品に Secrets Manager の呼び出しは無い）
 import { SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
 import type { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
@@ -19,6 +19,9 @@ import { createLocalHandlers, createLocalMachineRoutes, localTargetOf } from "..
 import { createConnectionApi } from "../modules/local/wake.ts";
 import { createMachineHandler, createMachineHandlers, machineDepsOf, machineTargetOf } from "../modules/machines/index.ts";
 import type { MachineEndpointDeps } from "../modules/machines/machine-auth.ts";
+import { createNoticeHandlers, type NoticeModuleDeps } from "../modules/notices/index.ts";
+import { createSecretStore } from "../modules/notices/secrets.ts";
+import { createSender, vapidOf } from "../modules/notices/send.ts";
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2, Context } from "aws-lambda";
 import { createGithubApp, githubAppConfigOf, secretReader } from "../modules/projects/github-app.ts";
 import { createProjectHandlers, type ProjectModuleDeps } from "../modules/projects/index.ts";
@@ -32,7 +35,7 @@ import { createAuthReaders } from "../modules/users/readers.ts";
 
 // HTTP の振り分けの起点（docs/nd-factory/detail/api.md の「流れ」）。readHttpCall → dispatch → writeHttpResponse を通す。
 // ハンドラーの表は、#4 の利用者とログインの 7 操作と、チーム・席・招待の 11 操作（#4 の詳細設計「API の起点の配線」）、
-// プロジェクト・GitHub App の導入・リポジトリの 11 操作（#5）、割り当てを移す・閉じる 5 操作（#285）、スプリント・レーン・課題の候補・実行の場所の 11 操作（#6）、承認と止まった課題の 4 操作（#8）、操作の記録の読み出し（#287）
+// プロジェクト・GitHub App の導入・リポジトリの 11 操作（#5）、割り当てを移す・閉じる 5 操作（#285）、スプリント・レーン・課題の候補・実行の場所の 11 操作（#6）、承認と止まった課題の 4 操作（#8）、通知と通知先の 6 操作（#286）、操作の記録の読み出し（#287）
 
 // 関数の名前（ログの文脈の fn）
 const FN = "api-fn";
@@ -298,8 +301,12 @@ export function cognitoTokenExchange(tokenUrl: string, clientId: string, deps: O
   };
 }
 
-// 利用者の 7 操作・チームの 11 操作・プロジェクトの 16 操作・スプリントと実行の場所の 11 操作・承認と止まった課題の 4 操作と、操作の記録の読み出しのハンドラーの表。鍵は操作の表の名前
-export function createApiHandlers(deps: UserModuleDeps, projects: Pick<ProjectModuleDeps, "github" | "visibleProjects"> & Pick<SprintModuleDeps, "connections">): Readonly<Record<string, Handler>> {
+// 利用者の 7 操作・チームの 11 操作・プロジェクトの 16 操作・スプリントと実行の場所の 11 操作・承認と止まった課題の 4 操作・通知と通知先の 6 操作と、操作の記録の読み出しのハンドラーの表。鍵は操作の表の名前
+export function createApiHandlers(
+  deps: UserModuleDeps,
+  projects: Pick<ProjectModuleDeps, "github" | "visibleProjects"> & Pick<SprintModuleDeps, "connections">,
+  notices: Pick<NoticeModuleDeps, "send" | "secrets" | "secretPrefix">,
+): Readonly<Record<string, Handler>> {
   const log = deps.log === undefined ? {} : { log: deps.log };
   return {
     ...createUserHandlers(deps),
@@ -307,6 +314,7 @@ export function createApiHandlers(deps: UserModuleDeps, projects: Pick<ProjectMo
     ...createProjectHandlers({ ...projects, clock: deps.clock, webOrigin: deps.config.webOrigin, stopSprints: stopTransferSprints, ...log }),
     ...createSprintHandlers({ ...projects, ...log }),
     ...createDecisionHandlers(projects),
+    ...createNoticeHandlers({ ...notices, visibleProjects: projects.visibleProjects, webOrigin: deps.config.webOrigin }),
     ...createTeamHandlers({
       clock: deps.clock,
       ...log,
@@ -335,7 +343,7 @@ export function machineEndpointDepsOf(env: Readonly<Record<string, string | unde
   };
 }
 
-// 既定の依存。時計・文書のクライアント・createDb・ログ・利用者とチームの 18 の操作・プロジェクトの 16 の操作・操作の記録の読み出し・手元のマシンの 4 つの操作・手元の会話の読み出しの 2 つの操作のハンドラーの表を組む。
+// 既定の依存。時計・文書のクライアント・createDb・ログ・利用者とチームの 18 の操作・プロジェクトの 16 の操作・通知と通知先の 6 の操作・操作の記録の読み出し・手元のマシンの 4 つの操作・手元の会話の読み出しの 2 つの操作のハンドラーの表を組む。
 // 環境変数がそろえば、Cognito の照らし（createCognitoCheck）・管理ポート・利用者の 3 つの認証の読み手・席の読み手を本物にする。
 // そろわなければ Cognito の照らしを持たずに組み（人の token を 401 で断つ）、ハンドラーは呼ばれない。
 // 署名の鍵・Webhook の秘密は持たず（ランナー・DB の用意の token を断つ）、委任・マシン・レーンの読み手は「無い」を返す
@@ -377,9 +385,15 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
     clock,
     ...(clients.fetch === undefined ? {} : { fetch: clients.fetch }),
   };
+  const secretsClient = clients.secrets ?? awsClient(SecretsManagerClient, "aws-control");
+  const secret = secretReader(secretsClient, clock);
   const githubConfig = githubAppConfigOf(env);
-  const github =
-    githubConfig === null ? null : createGithubApp(githubConfig, secretReader(clients.secrets ?? awsClient(SecretsManagerClient, "aws-control"), clock), outbound);
+  const github = githubConfig === null ? null : createGithubApp(githubConfig, secret, outbound);
+  const notices = {
+    send: createSender({ secret, vapid: vapidOf(env), webOrigin: settings?.config.webOrigin ?? "", outbound }),
+    secrets: createSecretStore(secretsClient),
+    secretPrefix: env[API_ENV.notifySecretPrefix] ?? "",
+  };
   const link: UserModuleDeps["link"] = {
     exchange:
       settings === null
@@ -407,6 +421,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
           log,
         },
         { github, visibleProjects: (principal) => visibleProjectIds(principal, scope), ...localDeps },
+        notices,
       ),
       ...createMachineHandlers(endpoint),
       ...createLocalHandlers(localDeps),

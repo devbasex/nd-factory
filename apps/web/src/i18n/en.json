@@ -727,6 +727,40 @@
         "ja": "Japanese",
         "en": "English"
       },
+      "targets": {
+        "title": "Notification destinations",
+        "help": "We notify you when a request needs your approval, when a sprint finishes, and when an issue stops",
+        "empty": "No destinations yet. Nothing is sent until you add one",
+        "kinds": {
+          "web_push": "Device notification",
+          "slack": "Slack"
+        },
+        "states": {
+          "active": "Ready",
+          "invalid": "Stopped",
+          "failed": "Delivery failed"
+        },
+        "here": "This device",
+        "fixPush": "The subscription has expired. Remove it, then add it again on that device",
+        "fixSlack": "Slack rejected the destination. To change the URL, remove it and add it again",
+        "addDevice": "Add this device",
+        "addDeviceBody": "Add only a device that nobody else uses. Notifications can appear on the lock screen. To prevent that, turn off lock screen notifications in the device settings",
+        "addSlack": "Add Slack",
+        "addSlackBody": "Create an Incoming Webhook in Slack and paste its URL. Choose a direct message to yourself as the destination. If you choose a channel, every member sees the notifications",
+        "add": "Add",
+        "added": "Destination added",
+        "test": "Test",
+        "tested": "Test notification sent",
+        "testFailed": "The test notification could not be sent",
+        "remove": "Remove",
+        "removeTitle": "Remove this destination?",
+        "removeBody": "Nothing will be sent here any more. Notifications stay in the approvals list",
+        "removed": "Destination removed",
+        "denied": "Notifications are not allowed. Allow notifications for this site in your browser settings",
+        "unsupported": "This browser's notifications are not supported",
+        "subscribeFailed": "This device could not be added. Try again",
+        "noPush": "This browser cannot receive notifications. On iPhone and iPad, choose \"Add to Home Screen\" from the share menu, then open the app from the Home Screen and add it there"
+      },
       "machines": {
         "title": "Local machines",
         "register": "Register a machine",
@@ -1487,6 +1521,13 @@
         "tooMany": "There are too many answers",
         "tooFew": "Answer every question",
         "invalid": "Rewrite the answer"
+      }
+    },
+    "notification_targets_create": {
+      "webhook_url": {
+        "label": "Slack Incoming Webhook URL",
+        "required": "Enter the URL",
+        "invalid": "Enter a URL that starts with https://hooks.slack.com/services/"
       }
     }
   },
