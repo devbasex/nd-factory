@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 // 枠の動き（docs/nd-factory/detail/web-routes.md の「ナビゲーション」と web-foundation.md の「端末の幅」）。
-// キーボードでの移動・下端の帯・設定の区分のタブ・主操作の固定の帯・横にしたスマートフォン
+// キーボードでの移動・下端の帯・設定の区分のタブ・横にしたスマートフォン
 
 const DUMMY = "http://localhost:4174";
 const TEAM_A = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
@@ -122,24 +122,6 @@ test("やめた設定の URL は、設定の「チーム」の項目へ移して
   await expect(page).toHaveURL(`${DUMMY}${TEAM_PATH}`);
 });
 
-test("スマートフォンの幅では、画面の主操作を、下端の固定の帯に出す", async ({ page }) => {
-  await page.goto(`${DUMMY}/p/${PROJECT_A}`);
-  const action = page.locator(".nd-top-action");
-  await expect(action.getByRole("link")).toBeVisible();
-  const [bar, title] = [(await action.boundingBox())!, (await page.locator("h1").boundingBox())!];
-  if (widthOf(page) < 640) {
-    expect(bar.y).toBeGreaterThan(title.y + title.height);
-    expect(bar.width).toBe(widthOf(page));
-    expect(Math.abs(bar.y + bar.height - page.viewportSize()!.height)).toBeLessThanOrEqual(8);
-    // 本文の終わりまで送ると、最後の要素が固定の帯の上に出る
-    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    const last = (await page.locator("main > :last-child").last().boundingBox())!;
-    expect(last.y + last.height).toBeLessThanOrEqual(bar.y);
-  } else {
-    expect(Math.abs(bar.y + bar.height / 2 - (title.y + title.height / 2))).toBeLessThan(bar.height);
-  }
-});
-
 test("スマートフォンの幅では、ヘッダーが 1 行に収まり、長いチームの名前でも横にはみ出さない", async ({ page }) => {
   test.skip(widthOf(page) >= 640, "スマートフォンの幅だけで見る");
   for (const width of [320, 360, 390]) {
@@ -163,7 +145,7 @@ async function hiddenFocus(page: Page): Promise<string[]> {
     const found = await page.evaluate(() => {
       const el = document.activeElement;
       if (el === null || el.closest("main") === null) return "end";
-      const bars = ".nd-header, .nd-bar, .nd-top-action, .nd-answer-bar, .nd-chat-dock, .nd-local-head";
+      const bars = ".nd-header, .nd-bar, .nd-answer-bar, .nd-chat-dock, .nd-local-head";
       if (el.closest(bars) !== null) return null;
       const box = el.getBoundingClientRect();
       const covered = [...document.querySelectorAll(bars)].some((bar) => {
