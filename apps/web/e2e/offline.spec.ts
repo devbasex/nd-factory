@@ -19,11 +19,12 @@ const shellReady = (page: Page) =>
 
 test("Service Worker の保存先には API のレスポンスが無く、殻と設定の値だけがある", async ({ page, baseURL }) => {
   await stubNetwork(page, { loginReady: true, finishLogin: true });
-  await page.goto("/me");
+  // 設定の項目は閉じて出すので、利用を始めた時刻のある「プロフィール」を開いて待つ
+  await page.goto("/me?item=profile");
   // Service Worker の取得は差し替えを通らないので、設定の値の保存が済んでからサインインの頁の移動を始める
   await shellReady(page);
   await page.getByRole("button", { name: "Google でサインイン" }).click();
-  await expect(page.locator("time").first()).toBeVisible();
+  await expect(page.locator("main time").first()).toBeVisible();
 
   const urls = await cached(page);
   expect(urls.every((url) => url.startsWith(`${baseURL}/`))).toBe(true);

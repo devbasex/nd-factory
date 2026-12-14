@@ -269,7 +269,7 @@ describe("スプリントを始める（R4）", () => {
     const { host, starts } = startScreen(handlerOf({ "usage.get": () => ({ ok: true, item: CAPPED }) }));
     await rowsReady(host);
     await until(() => expect(host.querySelector("[data-cap]")?.textContent).toContain("今月の上限額に達しています"));
-    expect(host.querySelector("[data-cap] a")?.getAttribute("href")).toBe(`/t/${CAPPED["team_id"] as string}/usage`);
+    expect(host.querySelector("[data-cap] a")?.getAttribute("href")).toBe(`/t/${CAPPED["team_id"] as string}?item=usage`);
     pick(host, 1);
     expect(startButton(host)?.disabled).toBe(true);
     click(startButton(host));
@@ -300,7 +300,7 @@ describe("スプリントを始める（R4）", () => {
     pick(host, 1);
     click(startButton(host));
     await until(() => expect(host.querySelector("[data-cap]")?.textContent).toContain("今月の上限額に達しています"));
-    expect(host.querySelector("[data-cap] a")?.getAttribute("href")).toBe(`/t/${USAGE["team_id"] as string}/usage`);
+    expect(host.querySelector("[data-cap] a")?.getAttribute("href")).toBe(`/t/${USAGE["team_id"] as string}?item=usage`);
   });
 
   it("結果の分からない開始は「確かめ直す」を主の操作にして「始める」を出さず、「別のスプリントとして始める」だけが新しいキーで送る", async () => {

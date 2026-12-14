@@ -315,7 +315,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | --- | --- | --- | --- | --- |
 | F1 | Google か GitHub でサインイン・サインアウトし、ログインをつなぐ・外す | A1〜A3 | 全部 | できる |
 | F2 | 言語・時刻帯・呼び名を決める | A1〜A3 | S12 | できる |
-| F3 | チームを作り、人を招き、役割を変え、外す | A3 | S8 | できる |
+| F3 | チームを作り、人を招き、役割を変え、外す。自分で抜ける | A3 | S8 | できる |
 | F4 | プロジェクトを作り、チームへ割り当てる | A3 | S7 | できる |
 | F5 | GitHub App を入れ、リポジトリを登録し、外す | A3・A4 | S7 | できる |
 | F6 | 割り当てを移す・受け入れる・取り下げる・閉じる（人だけ） | A3 | S7 | できる。手元のマシンのレーンだけを対象にする |
@@ -345,10 +345,10 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | F30 | セッションをコンテナで始める・停止する・再開する・削除する | 持ち主本人 | S1・S16 | 画面はこれから（[#627](https://github.com/devbasex/nd-factory/issues/627)） |
 | F31 | セッションのキューと、実行の詳細を読む | F27 と同じ | S2 | できる（[キューと実行の詳細](detail/local-conversation.md#キューと実行の詳細)） |
 | F32 | `ndf ask` の質問に、判断資料を読んで答える | 持ち主本人 | S4 | これから（[#629](https://github.com/devbasex/nd-factory/issues/629)） |
-| F33 | コマンド 1 つでマシンを登録し、足りない動作環境を知る | 本人 | S17 | できる。画面は R14 のダイアログで、コンテナイメージの確かめはこれから（[コマンド 1 つの登録](detail/machines.md#コマンド-1-つの登録)） |
+| F33 | コマンド 1 つでマシンを登録し、足りない動作環境を知る | 本人 | S17 | できる。画面は R19 のダイアログで、コンテナイメージの確かめはこれから（[コマンド 1 つの登録](detail/machines.md#コマンド-1-つの登録)） |
 | F34 | NDF の認証を、画面からマシンに設定する | 持ち主本人 | S17 | これから（[#626](https://github.com/devbasex/nd-factory/issues/626)） |
 | F35 | マシンを使用するチームと、同時実行の上限を決める | 持ち主本人 | S17 | 使用するチームは動いている。同時実行の上限はこれから（[#628](https://github.com/devbasex/nd-factory/issues/628)） |
-| F36 | セッション・Issue・設定を、検索・コマンドで開く | A1〜A3 | S2 | これから（[#622](https://github.com/devbasex/nd-factory/issues/622)） |
+| F36 | セッション・Issue・設定を、検索・コマンドで開く | A1〜A3 | S2 | できる |
 | F37 | サインイン直後から最初のセッションまでの案内を受ける | A1〜A3 | S17 | これから（[#630](https://github.com/devbasex/nd-factory/issues/630)） |
 
 F8〜F10・F13 はスプリントとレーンの機能で、[#632](https://github.com/devbasex/nd-factory/issues/632) が廃止する。F24・F25 は、[#10](https://github.com/devbasex/nd-factory/issues/10) がセッションの形で設計し直す。

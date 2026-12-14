@@ -22,6 +22,7 @@
 | `seats.list` | `/v1/seats/list` | F3 | ツール | — | 読む（read） |
 | `seats.update` | `/v1/seats/update` | F3 | 依頼と材料の読み出しだけ（`seats.list`） | `human_only` | 書く |
 | `seats.delete` | `/v1/seats/delete` | F3 | 依頼と材料の読み出しだけ（`seats.list`） | `human_only` | 書く |
+| `seats.leave` | `/v1/seats/leave` | F3 | 依頼と材料の読み出しだけ（`teams.list`） | `human_only` | 書く |
 | `invitations.list` | `/v1/invitations/list` | F3 | ツール | — | 読む（read） |
 | `invitations.create` | `/v1/invitations/create` | F3 | 依頼と材料の読み出しだけ（`invitations.list`） | `human_only` | 書く |
 | `invitations.accept` | `/v1/invitations/accept` | F3 | 依頼と材料の読み出しだけ（`invitations.list`） | `human_only` | 書く |

@@ -36,6 +36,7 @@ const GENERATED = [
   `${DUMMY_DIR}/seats.list.json`,
   `${DUMMY_DIR}/seats.update.json`,
   `${DUMMY_DIR}/seats.delete.json`,
+  `${DUMMY_DIR}/seats.leave.json`,
   `${DUMMY_DIR}/invitations.list.json`,
   `${DUMMY_DIR}/invitations.create.json`,
   `${DUMMY_DIR}/invitations.accept.json`,

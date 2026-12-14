@@ -37,7 +37,7 @@ async function signedIn(page: Page, network: StubOptions = { ...NETWORK }): Prom
   await expect(page.locator(ROW).first()).toBeVisible();
   await page.goto(DETAIL);
   await expect(page.locator(MATERIAL)).toBeVisible();
-  await page.goto("/me");
+  await page.goto("/me?item=profile");
   await expect(page.getByText(USER_ID)).toBeVisible();
   await expect.poll(() => snapshotKinds(page)).toEqual(expect.arrayContaining(["places", "approvals-list", "approval", "self"]));
   return rec;
@@ -55,7 +55,7 @@ test("つながらないまま開き直すと、承認待ちの一覧・承認�
   await expect(page.locator(ROW).first()).toBeVisible();
   await page.goto(DETAIL);
   await expect(page.locator(MATERIAL)).toBeVisible();
-  await page.goto("/me");
+  await page.goto("/me?item=profile");
   await expect(page.getByText(USER_ID)).toBeVisible();
   expect(rec.api).toHaveLength(before);
 

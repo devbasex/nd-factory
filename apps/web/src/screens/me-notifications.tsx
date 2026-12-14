@@ -50,9 +50,10 @@ async function fingerprintHere(): Promise<string | null> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-type Props = { client: RouteClient<"R14">; io: ScreenIo; publicKey: string | undefined };
+// onCount は、読めた通知先の数を設定の項目の行へ返す。読めていなければ null
+type Props = { client: RouteClient<"R14">; io: ScreenIo; publicKey: string | undefined; onCount?: (count: number | null) => void };
 
-export function NotificationTargets({ client, io, publicKey }: Props) {
+export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
   const { t } = useI18n();
   const spec = useMemo(
     (): ReadSpec<"R14", Target[]> => ({
@@ -76,6 +77,8 @@ export function NotificationTargets({ client, io, publicKey }: Props) {
   // 詳しい内容を出すかを確かめている通知先
   const [revealing, setRevealing] = useState<Target | null>(null);
   const targets = read.kind === "rows" || read.kind === "empty" ? read.value : null;
+  const count = targets === null ? null : targets.length;
+  useEffect(() => onCount?.(count), [count, onCount]);
   useEffect(() => {
     let alive = true;
     void fingerprintHere().then(

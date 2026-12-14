@@ -31,10 +31,11 @@ function uncovered(row: ScreenRow): string[] {
 const ROWS = screenRows(readFileSync(SCREENS_DOC, "utf8"));
 
 describe("画面一覧の表とスキーマの正本の操作の対応", () => {
-  it("15 本のルートの行を読み、画面が呼ぶ 81 の操作はどれもスキーマの正本の操作の一覧にある（読み込みで落ちない）", () => {
-    expect(ROWS.map((r) => r.route)).toEqual(Array.from({ length: 17 }, (_, i) => `R${i + 1}`).filter((id) => id !== "R7" && id !== "R15"));
+  it("11 本のルートの行を読み、画面が呼ぶ 82 の操作はどれもスキーマの正本の操作の一覧にある（読み込みで落ちない）", () => {
+    // 設定を 3 区分にまとめ、R8・R10〜R13 を R9 へ移した（#621）
+    expect(ROWS.map((r) => r.route)).toEqual(["R1", "R2", "R3", "R4", "R5", "R6", "R9", "R14", "R16", "R17", "R19"]);
     const used = new Set(ROWS.flatMap((r) => r.operations));
-    expect(used.size).toBe(81);
+    expect(used.size).toBe(82);
     expect([...used].filter((name) => !FEATURES_BY_NAME.has(name))).toEqual([]);
   });
 

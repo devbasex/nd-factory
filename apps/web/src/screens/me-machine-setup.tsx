@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "rea
 import type { RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
+import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
@@ -37,7 +38,7 @@ export function Command({ label, text }: { label?: string; text: string }) {
 }
 
 type SetupProps = {
-  client: RouteClient<"R14">;
+  client: RouteClient<"R19">;
   io: ScreenIo;
   // 前の手順（init・register・install）で登録する
   onLegacy: () => void;
@@ -48,7 +49,7 @@ type SetupProps = {
 
 export function SetupMachineDialog({ client, io, onLegacy, onClose, pollMs = POLL_MS }: SetupProps) {
   const { t } = useI18n();
-  const action = useSettingsAction(client, io, { returnTo: "/me", failed: "screens.me.failed", reload: () => {} });
+  const action = useSettingsAction(client, io, { returnTo: routePath("R19"), failed: "screens.me.failed", reload: () => {} });
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useId();
   const [os, setOs] = useState<Os>(() => (/Mac/i.test(globalThis.navigator?.userAgent ?? "") ? "macos" : "linux"));
@@ -115,16 +116,16 @@ const OS_HINT: Record<Os, MessageKey> = { macos: "screens.me.setup.osHint.macos"
 const PREREQ: Record<Os, MessageKey> = { macos: "screens.me.setup.prereq.macos", linux: "screens.me.setup.prereq.linux", wsl: "screens.me.setup.prereq.wsl" };
 const DOCKER_FIX: Record<Os, MessageKey> = { macos: "screens.me.setup.dockerFix.macos", linux: "screens.me.setup.dockerFix.linux", wsl: "screens.me.setup.dockerFix.wsl" };
 
-type ProgressProps = { client: RouteClient<"R14">; io: ScreenIo; issued: Issued; os: Os; onOs: (os: Os) => void; onReissue: () => void; pollMs: number };
+type ProgressProps = { client: RouteClient<"R19">; io: ScreenIo; issued: Issued; os: Os; onOs: (os: Os) => void; onReissue: () => void; pollMs: number };
 
 // 進みを間隔ごとに読み直して、段ごとの表示を出す
 function SetupProgress({ client, io, issued, os, onOs, onReissue, pollMs }: ProgressProps) {
   const { t } = useI18n();
   const spec = useMemo(
-    (): ReadSpec<"R14", Registration | null> => ({
+    (): ReadSpec<"R19", Registration | null> => ({
       reads: [{ op: "machine_registrations.get", item: { machine_id: issued.machineId } }],
       offline: "unreadable",
-      returnTo: "/me",
+      returnTo: routePath("R19"),
       select: (parts) => (parts["machine_registrations.get"] ?? null) as Registration | null,
     }),
     [issued.machineId],

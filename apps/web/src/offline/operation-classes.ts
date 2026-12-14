@@ -37,6 +37,7 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "teams.update": ONLINE,
   "seats.update": ONLINE,
   "seats.delete": ONLINE,
+  "seats.leave": ONLINE,
   "invitations.create": ONLINE,
   "invitations.accept": ONLINE,
   "invitations.delete": ONLINE,
