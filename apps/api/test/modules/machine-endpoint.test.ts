@@ -1,6 +1,15 @@
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { localSessionCodec, readMarkCodec, type PlaceEntry } from "@nd-factory/contracts/rows/local";
+import { createClock } from "@nd-factory/core/clock";
+import { verifyResponse } from "@nd-factory/core/response-signature";
+import { generateKeyPairSync, sign as signDer } from "node:crypto";
+import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import { describe, expect, it } from "vitest";
+import { makeInstallation } from "../../../../packages/core/test/fakes/response-keys.ts";
+import { kmsResponseKey } from "../../src/modules/machines/response-key.ts";
+import { createMachineHandler } from "../../src/modules/machines/index.ts";
+import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
+import { laneMachineRoutes } from "../../src/modules/sprints/index.ts";
 import { buildStatusWrites } from "../../src/modules/local/rows.ts";
 import { mergePlaces } from "../../src/modules/machines/heartbeats.ts";
 import { judgeRequestRate, localLimitsOf, machineView } from "../../src/modules/machines/limits.ts";
@@ -580,5 +589,69 @@ describe("マシンの行の形に収まらない値を書かない", () => {
     expect(response.statusCode).toBe(426);
     expect(machineRowNow(e)).toMatchObject({ state: "pending", version: 1 });
     expect(writes(e)).toBe(0);
+  });
+});
+
+describe("応答の署名", () => {
+  const signedEnv = async () => {
+    const e = await newEnv();
+    const api = await makeInstallation(createClock(() => NOW));
+    const deps = { ...e.deps, signResponse: api.sign };
+    return { e, api, signing: { ...e, deps, handler: createMachineHandler(deps, createLocalMachineRoutes(e.localDeps), laneMachineRoutes) } };
+  };
+  const verdictOf = async (response: HttpResponse, requestNonce: string, key: string, path = HEARTBEAT_PATH) => {
+    const headers = new Headers(response.headers);
+    return await verifyResponse({ url: `${API_URL}${path}`, requestNonce, status: response.statusCode, body: new TextEncoder().encode(response.body), header: (name) => headers.get(name) }, { key }, NOW);
+  };
+
+  it("受けた応答にも拒んだ応答にも、nd ランタイムが検証できる署名を付ける", async () => {
+    const { signing, api } = await signedEnv();
+    const nonces: string[] = [];
+    const recording = { ...signing, handler: async (event: HttpEvent) => (nonces.push(event.headers?.["nd-request-nonce"] ?? ""), await signing.handler(event)) };
+    const ok = await send(recording, { body: heartbeatBody({}, signing.key) });
+    const stale = await send(recording, { token: String(bodyOf(ok)["token"]), body: heartbeatBody() });
+    const outdated = await send(recording, { version: "0.0.1", body: heartbeatBody() });
+    const missing = await send(recording, { path: "/v1/machine/none", body: {} });
+    expect([ok, stale, outdated, missing].map((r) => r.statusCode)).toEqual([200, 401, 426, 404]);
+    for (const [i, response] of [ok, stale, outdated].entries()) expect(await verdictOf(response, nonces[i]!, api.key)).toMatchObject({ ok: true });
+    expect(await verdictOf(missing, nonces[3]!, api.key, "/v1/machine/none")).toMatchObject({ ok: true });
+    expect(await verdictOf(ok, nonces[1]!, api.key)).toMatchObject({ ok: false });
+  });
+
+  it("署名しても、状態・本文・今までのヘッダは変わらず、検証を知らない古い nd ランタイムが続けて送れる。署名できないときも応答を返す", async () => {
+    const { signing } = await signedEnv();
+    const first = await send(signing, { body: heartbeatBody({}, signing.key) });
+    expect(first.headers).toMatchObject({ "content-type": "application/json", "DPoP-Nonce": serverNonceOf(first) });
+    const broken = { ...signing.deps, signResponse: async () => await Promise.reject(new Error("KMS に届かない")) };
+    const handler = createMachineHandler(broken, createLocalMachineRoutes(signing.localDeps), laneMachineRoutes);
+    const second = await send({ ...signing, handler }, { token: String(bodyOf(first)["token"]), nonce: serverNonceOf(first), body: heartbeatBody() });
+    expect(second.statusCode).toBe(200);
+    expect(second.headers["ND-Response-Signature"]).toBeUndefined();
+  });
+
+  it("KMS の応答キーの署名（DER）と公開鍵を、短命キーの証明に使える形へ直す", async () => {
+    const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const sent: unknown[] = [];
+    const client = {
+      send: async (command: { input: { Message?: Uint8Array } }) => {
+        sent.push(command.input);
+        return command.input.Message === undefined ? { PublicKey: publicKey.export({ format: "der", type: "spki" }) } : { Signature: signDer("sha256", command.input.Message, privateKey) };
+      },
+    };
+    const key = await kmsResponseKey("key-1", client as never);
+    const data = new TextEncoder().encode("acme");
+    const imported = await crypto.subtle.importKey("jwk", key.jwk as never, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+    expect(await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, imported, (await key.sign(data)) as Uint8Array<ArrayBuffer>, data)).toBe(true);
+    expect(sent.at(-1)).toMatchObject({ KeyId: "key-1", MessageType: "RAW", SigningAlgorithm: "ECDSA_SHA_256" });
+  });
+
+  it("検証できない応答の報告を machines.list の行に 7 日だけ出す。知らない報告は読み飛ばす", async () => {
+    const e = await newEnv();
+    const first = await register(e, { reports: ["acme_unknown"] });
+    const shown = (nowMs = NOW) => machineView(machineRowNow(e) as never, localLimitsOf({}), nowMs).response_unverified_at;
+    expect(shown()).toBeNull();
+    expect((await send(e, { token: first.token, nonce: first.nonce, body: heartbeatBody({ reports: ["response_unverified"] }) })).statusCode).toBe(200);
+    expect(shown()).toBe(new Date(NOW).toISOString());
+    expect(shown(NOW + 7 * 86_400_000 + 1)).toBeNull();
   });
 });

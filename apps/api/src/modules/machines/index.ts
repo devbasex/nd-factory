@@ -14,6 +14,8 @@ export type MachineDeps = {
   readonly downloads: { readonly url: string; readonly sha256: string } | null;
   // API の URL（登録のコマンドと配布物の値に載せる）。無ければ null
   readonly apiUrl: string | null;
+  // 応答キーの証明と、あれば配布キーの切り替えの宣言（ヘッダ ND-Response-Chain の後ろの部分）。スタックが渡すまでは null で、応答に署名しない
+  readonly responseChain: string | null;
   // WebSocket の接続を切る要求の送り手と、そのログ。無ければ切らない
   readonly connections?: ConnectionApi;
   readonly log?: Logger;
@@ -27,7 +29,7 @@ export function machineDepsOf(env: Readonly<Record<string, string | undefined>>)
   };
   const url = nonEmpty("ND_RUNTIME_DOWNLOAD_URL");
   const sha256 = nonEmpty("ND_RUNTIME_SHA256");
-  return { limits: localLimitsOf(env), downloads: url === null || sha256 === null ? null : { url, sha256 }, apiUrl: nonEmpty("API_URL") };
+  return { limits: localLimitsOf(env), downloads: url === null || sha256 === null ? null : { url, sha256 }, apiUrl: nonEmpty("API_URL"), responseChain: nonEmpty("RESPONSE_KEY_CHAIN") };
 }
 
 export function createMachineHandlers(deps: MachineDeps): Readonly<Record<string, Handler>> {

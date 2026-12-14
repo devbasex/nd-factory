@@ -1,7 +1,7 @@
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createDpopProof } from "@nd-factory/core/dpop";
+import { createDpopProof, derToRaw } from "@nd-factory/core/dpop";
 import type { JWK } from "jose";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { initCommand } from "../src/keys.ts";
@@ -9,7 +9,6 @@ import {
   buildHelper,
   createDeviceKey,
   createProbe,
-  derToRaw,
   detectKeyStore,
   KEY_FILES,
   loadSigner,

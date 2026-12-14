@@ -90,6 +90,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     paused: request.paused,
     runtime_version: context.runtimeVersion,
     clock_skew_seconds: Math.round(auth.accept.iat - nowMs / 1000),
+    ...(request.reports?.includes("response_unverified") === true ? { response_unverified_at: new Date(nowMs).toISOString() } : {}),
   };
   const also: TransactItem[] = [];
   if (!request.paused) {

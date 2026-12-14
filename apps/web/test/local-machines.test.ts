@@ -21,6 +21,7 @@ const machine = (over: Partial<MachineRow> = {}): MachineRow => ({
   suspended_reason: null,
   runtime_version: "0.1.0",
   clock_skew_seconds: 0,
+  response_unverified_at: null,
   paused: false,
   runtime_outdated: false,
   min_runtime_version: "0.1.0",
@@ -184,6 +185,8 @@ describe("machineNotices", () => {
     expect(keys({ quota_state: "requests_limited" })).toEqual([["quota", "local.notices.quota", "warn"]]);
     expect(keys({ runtime_outdated: true, min_runtime_version: "0.2.0" })).toEqual([["outdated", "local.notices.outdated", "warn"]]);
     expect(machineNotices(machine({ runtime_outdated: true, min_runtime_version: "0.2.0" }))[0]!.values).toEqual({ version: "0.2.0" });
+    expect(keys({ response_unverified_at: "2026-01-02T00:00:00.000Z" })).toEqual([["unverified", "local.notices.responseUnverified", "warn"]]);
+    expect(keys({ response_unverified_at: undefined as never })).toEqual([]);
     expect(keys({ collector_state: "not_running" })).toEqual([["collector", "local.notices.collectorNotRunning", "warn"]]);
     expect(keys({ collector_state: "docker_unavailable" })).toEqual([["collector", "local.notices.dockerUnavailable", "warn"]]);
   });

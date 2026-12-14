@@ -1,4 +1,5 @@
 import { newId, newTokenSecret, parseId, type Id } from "@nd-factory/core/ids";
+import { distributionKeyOf } from "@nd-factory/core/response-signature";
 import type { Principal } from "@nd-factory/core/auth";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import { readRow } from "@nd-factory/contracts/row-codec";
@@ -54,7 +55,9 @@ export function machinesCreateHandler(deps: MachineDeps): Handler {
       count,
       maxMachines: deps.limits.maxMachinesPerUser,
     });
-    const registerCommand = deps.apiUrl === null ? "node nd-runtime.mjs register" : `node nd-runtime.mjs register --api ${deps.apiUrl}`;
+    // 応答に署名する設置では、nd ランタイムが固定する配布キーを渡す
+    const pin = deps.responseChain === null ? "" : ` --distribution-key ${await distributionKeyOf(deps.responseChain)}`;
+    const registerCommand = deps.apiUrl === null ? "node nd-runtime.mjs register" : `node nd-runtime.mjs register --api ${deps.apiUrl}${pin}`;
     return {
       result: { ok: true, item: { machine_id: machineId, token: `ndfm_${owner}.${machineId}.${secret}`, register_command: registerCommand } },
       writes,

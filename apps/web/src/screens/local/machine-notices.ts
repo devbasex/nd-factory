@@ -7,7 +7,7 @@ import type { MessageKey } from "../../i18n/translate.ts";
 type MachineRow = ListRow<"machines.list">;
 
 export type MachineNotice = {
-  kind: "outdated" | "offline" | "paused" | "quota" | "collector" | "lanes";
+  kind: "outdated" | "unverified" | "offline" | "paused" | "quota" | "collector" | "lanes";
   key: MessageKey;
   tone: "note" | "warn";
   // 文言に差し込む値。at は時刻（ISO 8601）で、描く側が利用者の言語と時刻帯の形にする
@@ -21,11 +21,15 @@ const LANE_PROBLEM_KEYS: Record<NonNullable<MachineRow["lanes"]>["problems"][num
   ndf_failed: "local.notices.ndfFailed",
 };
 
-/** 出す順（版の食い違い・つながっていない・一時停止・量の上限・収集コンテナ・レーンを受けられない理由）に返す */
+/** 出す順（版の食い違い・検証できない応答・つながっていない・一時停止・量の上限・収集コンテナ・レーンを受けられない理由）に返す */
 export function machineNotices(machine: MachineRow): readonly MachineNotice[] {
   const notices: MachineNotice[] = [];
   if (machine.runtime_outdated) {
     notices.push({ kind: "outdated", key: "local.notices.outdated", tone: "warn", values: { version: machine.min_runtime_version } });
+  }
+  // response_unverified_at は、この項目ができる前に端末へ置いた写しには無い
+  if (machine.response_unverified_at != null) {
+    notices.push({ kind: "unverified", key: "local.notices.responseUnverified", tone: "warn", values: { at: machine.response_unverified_at } });
   }
   if (machine.state === "offline") {
     notices.push(

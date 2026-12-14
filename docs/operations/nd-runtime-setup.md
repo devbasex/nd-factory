@@ -112,6 +112,7 @@ node "<状態ディレクトリ>/nd-runtime.mjs" uninstall --purge  # 状態デ�
 | Linux で、ログアウトするとサービスが止まる | `loginctl enable-linger $USER` を打つ（自分の OS ユーザーの分は、通常は管理者の権限なしで打てる。打てない環境では管理者に頼む） |
 | WSL2 で `systemctl --user` が使えない | `/etc/wsl.conf` に `[boot]` と `systemd=true` を足し、`wsl --shutdown` で WSL を再起動してから打ち直す |
 | サービスが「登録し直しが要る」「更新が要る」で止まった | `nd-runtime status` で理由を見る。登録し直しは `register`、更新は 5. の手順の後に `install` をもう一度打つ |
+| `register` が「応答の署名を検証できませんでした」で止まる、または画面のマシンの欄に「署名を検証できない応答を受け」と出る | 画面に出た `register` のコマンドを、`--distribution-key` まで含めて写したか確かめる。それでも続くときは、サービスの運用者に知らせる。配布キーを作り直したと知らされたら、登録をやり直す |
 | macOS で `launchctl bootstrap` が「Input/output error」で失敗する | すでに読み込み済みのことが多い。`launchctl bootout gui/$(id -u)/nd-factory.nd-runtime` を打ってから、`install` をもう一度打つ |
 | Node.js を更新したら、サービスと hook が動かなくなった | `install` と `hook-install` をもう一度打つ。hook は新しいパスの 1 つに置き換わる |
 | 端末では `docker` が使えるのに、画面に「Docker を使えません」と出る | 同じ端末で `install` をもう一度打つ。`docker` の場所がサービスの `PATH` に入る |

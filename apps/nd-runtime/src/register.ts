@@ -14,6 +14,8 @@ import { readState, writeFileAtomic, writeState } from "./state.ts";
 export type RegisterOptions = {
   /** 接続先（API の origin） */
   api: string;
+  /** 応答の署名の検証で固定する配布キーのフィンガープリント（`--distribution-key`） */
+  distributionKey?: string;
   /** 持ち主の確認に同意して続ける（標準入力が端末でないとき、確認を取れないため） */
   yes?: boolean;
 };
@@ -37,6 +39,10 @@ export async function registerCommand(dir: string, opts: RegisterOptions, io: Io
     io.err("接続先は https の URL で指定してください（--api）");
     return 2;
   }
+  if (opts.distributionKey !== undefined && !/^[A-Za-z0-9_-]{43}$/.test(opts.distributionKey)) {
+    io.err("配布キーのフィンガープリントの形が違います（--distribution-key）。画面のコマンドをそのまま写してください");
+    return 2;
+  }
   io.out(`接続先: ${api}`);
   if (io.interactive) {
     const answer = (await io.ask("この接続先へ登録の token を送ります。続けますか？ [y/N] ")).trim().toLowerCase();
@@ -55,6 +61,10 @@ export async function registerCommand(dir: string, opts: RegisterOptions, io: Io
 
   // 持ち主を表示して利用者が続けると答えるまで、会話ログを送らない印を立てておく（通信の失敗・確認中の中断でも送れる状態にしない）
   const pending = { ...state, api, token, machine_state: "pending" as const, send_declined: true };
+  // 配布キーの固定は登録ごとにやり直す（古い配布キーが漏れたときに、登録し直せば抜けられる）
+  delete pending.response_trust;
+  delete pending.response_unverified;
+  if (opts.distributionKey !== undefined) pending.response_trust = { key: opts.distributionKey };
   delete pending.server_nonce;
   delete pending.socket_url;
   // マシンの ID は今回受けた token から取り直す（前の登録の ID を引き継がない）
@@ -103,6 +113,10 @@ export async function registerCommand(dir: string, opts: RegisterOptions, io: Io
       io.err(`送る量の上限に達しています（${result.limited}）。しばらくしてからもう一度打ってください`);
       return 1;
     case "retry":
+      if (result.reason === "response_unverified") {
+        io.err("応答の署名を検証できませんでした。画面のコマンドをそのまま写したかを確かめて、もう一度打ってください");
+        return 1;
+      }
       io.err(`接続先へ送れませんでした（${result.reason}）。接続を確かめて、もう一度打ってください`);
       return 1;
   }

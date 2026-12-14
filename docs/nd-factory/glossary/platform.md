@@ -26,6 +26,7 @@
 | 画面の殻 | — | 画面の HTML・JS・CSS・アイコン・翻訳のファイルの 1 揃い。Service Worker が保存する | — | — | `docs/nd-factory/detail/web-data.md` |
 | 配布キー | — | 設置した人の AWS の KMS に置き、配布のマニフェストと応答キーの証明に署名するキー。nd ランタイムが登録で固定する信頼の起点 | — | — | `docs/nd-factory/detail/machine-security.md` |
 | 応答キー | — | 設置した人の AWS の KMS に置き、API の関数が応答の署名に使う短命キーを証明するキー | — | — | `docs/nd-factory/detail/machine-security.md` |
+| 短命キー | — | API の関数がメモリの中で作り、応答ごとの署名に使うキー。応答キーが 24 時間の期限で証明する | — | — | `docs/nd-factory/detail/machine-security.md` |
 | 配布のマニフェスト | — | nd ランタイムの配布物とランナーのイメージの SHA-256・ダイジェストを並べ、配布キーで署名したファイル | — | — | `docs/nd-factory/detail/machine-security.md` |
 | 画面の通信の部品 | — | 画面が API へ要求を送るときに通る部品。スキーマの正本の送り方と画面の送信の口の 2 つで、どちらも大域の fetch を読まず、起動の組み立てから渡された関数で送る | — | — | `docs/nd-factory/detail/web-data.md` |
 | 同じ対象の決まり | — | 1 つの要求の中の 2 つのアイテムが同じ対象を指すかを見分ける、操作ごとの決まり。操作の定義の sameTarget が、対象を指すアイテムの項目の並びか、冪等キーを除いたアイテムの全体（"item"）で持つ。同じ対象を指すアイテムが 2 つあれば、要求全体が 400 duplicate_item になる | — | — | `docs/nd-factory/detail/contracts.md` |

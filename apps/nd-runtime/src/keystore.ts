@@ -3,6 +3,7 @@ import { createPublicKey } from "node:crypto";
 import { access, chmod, constants, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { keyStorage } from "@nd-factory/contracts/rows/local";
+import { derToRaw } from "@nd-factory/core/dpop";
 import type { JWK } from "jose";
 import type { z } from "zod";
 import { writeFileAtomic } from "./state.ts";
@@ -186,45 +187,6 @@ function importSigningKey(keyPath: string) {
   return readFile(keyPath, "utf8").then((text) =>
     crypto.subtle.importKey("jwk", JSON.parse(text) as JWK, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]),
   );
-}
-
-/** ECDSA の DER の署名（SEQUENCE { INTEGER r, INTEGER s }）を r と s を 32 バイトずつ並べた 64 バイトに直す */
-export function derToRaw(der: Uint8Array): Uint8Array {
-  let pos = 0;
-  const byte = (): number => {
-    const value = der[pos];
-    if (value === undefined) throw new Error("署名の DER が短すぎます");
-    pos += 1;
-    return value;
-  };
-  const length = (): number => {
-    const first = byte();
-    if (first < 0x80) return first;
-    if (first === 0x81) return byte();
-    throw new Error("署名の DER の長さの形が違います");
-  };
-  if (byte() !== 0x30) throw new Error("署名の DER が SEQUENCE で始まりません");
-  if (length() !== der.length - pos) throw new Error("署名の DER の長さが合いません");
-  const integer = (): Uint8Array => {
-    if (byte() !== 0x02) throw new Error("署名の DER の整数の印が違います");
-    const size = length();
-    if (size === 0 || pos + size > der.length) throw new Error("署名の DER の整数の長さが合いません");
-    let value = der.subarray(pos, pos + size);
-    pos += size;
-    // 符号の 0 を外し、32 バイトへ左を 0 で詰める
-    while (value.length > 1 && value[0] === 0) value = value.subarray(1);
-    if (value.length > 32) throw new Error("署名の整数が 32 バイトを超えます");
-    const padded = new Uint8Array(32);
-    padded.set(value, 32 - value.length);
-    return padded;
-  };
-  const r = integer();
-  const s = integer();
-  if (pos !== der.length) throw new Error("署名の DER の後ろに余りがあります");
-  const raw = new Uint8Array(64);
-  raw.set(r, 0);
-  raw.set(s, 32);
-  return raw;
 }
 
 /** `bundle` が定数として入れる Swift のヘルパーのソース。束ねない実行（テスト）では、ファイルから読む */
