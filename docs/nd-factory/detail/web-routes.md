@@ -138,7 +138,7 @@ R19 は、マシンの写しを端末に置くまで、つながらないと読�
 | マシンの登録。今は R19 のダイアログで行う | R20 `/me/machines/new` | 読めない | — |
 | NDF の認証 | R21 `/me/machines/:machineId/auth` | 読めない | [#626](https://github.com/devbasex/nd-factory/issues/626) |
 
-- **補助パネルは、R17 の URL の後ろの値で開く**。`?panel=queue`（キュー）・`?panel=run&repo=<リポジトリ>&issue=<番号>`（実行の詳細）・`?panel=approval&id=<承認の依頼の ID>`・`?panel=question&id=<質問の ID>` の 4 つである。通知から資料を直に開け、ブラウザーの「戻る」で閉じられる。画面の中の状態で持つと、どちらもできない
+- **補助パネルは、R17 の URL の後ろの値で開く**。`?panel=queue`（キュー）・`?panel=run&repo=<リポジトリ>&issue=<番号>`（実行の詳細）・`?panel=approval&id=<承認の依頼の ID>`・`?panel=question&id=<質問の依頼の ID>`（判断資料。`&tab=<overview・compare・evidence>&ev=<根拠の位置>` でタブと根拠を開く）の 4 つである。通知から資料を直に開け、ブラウザーの「戻る」で閉じられる。画面の中の状態で持つと、どちらもできない
 - **設定の項目も、`?item=<項目>` で開く**。「対応する」のボタンと検索・コマンドが、開いた項目を指せる。R19 で見るマシンは `?machine=<マシンの ID>` で指す
 - **R6 を残す**。会話を読めるのはマシンの持ち主だけ（I30）だが、承認資料はチームの人も読める。持ち主が開き、セッションが残っていれば、R17 の承認資料のパネルへ移す。ほかの人と、セッションの消えた古い承認では、資料だけを 1 画面に出す。届いた通知の URL も、そのまま開ける
 - **マシンの登録と NDF の認証は、ダイアログでなくルートにする**（決定 21 を改める）。どちらも、ターミナルや GitHub の画面へ移ってから戻る。スマートフォンでは戻ったときにページが読み直され、ダイアログなら途中の状態が消える。チームとプロジェクトの作成は、画面を離れないのでダイアログのままにする
@@ -171,17 +171,17 @@ R19 は、マシンの写しを端末に置くまで、つながらないと読�
 
 | モックの画面 | ルート | 今ある操作 | 新しく作る操作 | オフライン |
 | --- | --- | --- | --- | --- |
-| 通知のベル | 枠 | `notices.list`・`notices.mark_read`・`approvals.list`・`local_sessions.list` | 質問の一覧（[#629](https://github.com/devbasex/nd-factory/issues/629)）・認証の状態（[#626](https://github.com/devbasex/nd-factory/issues/626)）・失敗した実行（[#625](https://github.com/devbasex/nd-factory/issues/625)） | 読める |
+| 通知のベル | 枠 | `notices.list`・`notices.mark_read`・`approvals.list`・`local_sessions.list` | 認証の状態（[#626](https://github.com/devbasex/nd-factory/issues/626)）・失敗した実行（[#625](https://github.com/devbasex/nd-factory/issues/625)） | 読める |
 | セッションの一覧 | 枠 | `machines.list`・`local_sessions.list`・`session_containers.list` | —。[コンテナの状態を一覧に足す](local-conversation.md#一覧の状態に足すもの) のはこれから | 読める |
 | 下端の帯 | 枠 | `machines.list`・`local_runs.list` | Claude アカウントの使用率（[#626](https://github.com/devbasex/nd-factory/issues/626)） | 出さない |
 | 会話・過去の会話・ターミナル | R17 | `local_sessions.list`・`local_messages.list`・`local_inputs.list`・`local_inputs.create`・`local_inputs.withdraw` | — | 読める |
 | 再開・停止 | R17・R19 | `session_containers.stop`・`session_containers.resume` | —。再開は準備の画面にだけあり、停止の画面はこれから | 押せない |
 | 承認カード | R17 | `approvals.list`・`approvals.get`・`approvals.answer` | 答えを NDF へ渡すこと（[#614](https://github.com/devbasex/nd-factory/issues/614)） | 読める |
 | 標準の質問のカード | R17 | `local_messages.list`・`local_inputs.create`・`local_inputs.withdraw` | —（選択肢の説明と見本は会話ログから読む） | 読める |
-| `ndf ask` の質問のカード | R17 | — | 質問を読む・答える（[#629](https://github.com/devbasex/nd-factory/issues/629)） | 読める |
+| `ndf ask` の質問のカード | R17 | `approvals.list`・`approvals.get`・`approvals.answer`（区分 `ask`・答えの語 `reply`） | — | 読める |
 | 承認資料（概要・差分・確認結果） | R17 のパネル・R6 | `approvals.get`・`approvals.answer`・`notices.mark_read` | — | 開いたことのあるものは読める |
 | リリースの確認（概要・含まれる PR） | R17 のパネル・R6 | `approvals.get`・`approvals.answer`・`notices.mark_read` | —。質問の操作では受けない | 同上 |
-| 判断資料（概要・選択肢の比較・根拠） | R17 のパネル | — | 質問の材料を読む（[#629](https://github.com/devbasex/nd-factory/issues/629)） | 同上 |
+| 判断資料（概要・選択肢の比較・根拠） | R17 のパネル・R6 | `approvals.get`・`approvals.answer`・`notices.mark_read` | — | 同上 |
 | キューの帯・キューのパネル | R17 | `session_queues.list` | — | 端末に残さない。画面を開いている間は、最後に読んだ値を出す |
 | 実行の詳細 | R17 のパネル | `session_queues.list` | — | 同上 |
 | 新しいセッション | ダイアログ | `projects.list`・`repositories.list`・`machines.list`・`session_containers.create` | [始める流れに足すもの](web-screens.md#始める流れに足すもの)。認証の状態は [#626](https://github.com/devbasex/nd-factory/issues/626) | 押せない |

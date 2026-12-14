@@ -20,7 +20,7 @@ covers:
 | 会話 | `screens/local/local-session.tsx`・`session-head.tsx`・`message-composer.tsx` ほか | 見出し・本文・ツールの入出力・画像・問いのカード・入力欄 |
 | 新しいセッション | `screens/local/new-session-dialog.tsx`・`session-start.tsx`・`new-session.ts` | ダイアログ・準備の段階・開始の画面と、選べるマシンと勧める作業の判定。決まりは [セッションを始めてから指示するまで](web-screens.md#セッションを始めてから指示するまで) にある |
 | 補助パネル | `screens/local/side-panel.tsx`・`queue-panel.tsx`・`queue-view.ts` | 会話の横の欄の開閉と、[キューと実行の詳細](#キューと実行の詳細)。`queue-view.ts` が NDF の語を組に分ける |
-| 承認カードと承認資料のパネル | `screens/local/approval-panel.tsx`・`session-place.ts` | この会話で待っている承認を選び、カード・キューの行・実行の詳細・資料に出す。決まりは [承認と通知](decisions.md#承認を会話の中で受ける) にある |
+| 承認カード・質問のカードと、資料のパネル | `screens/local/approval-panel.tsx`・`session-place.ts` | この会話で待っている承認と `ndf ask` の質問を選び、カード・キューの行・実行の詳細・資料に出す。質問は判断資料のパネル（`question`）、ほかは承認資料のパネルで開く。決まりは [承認を会話の中で受ける](decisions.md#承認を会話の中で受ける) と [質問を会話の中で受ける](decisions.md#質問を会話の中で受ける) にある |
 
 ## 表示の流れ
 

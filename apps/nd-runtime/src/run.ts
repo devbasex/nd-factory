@@ -593,6 +593,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       .filter((q) => q.open && q.container_id === containerId && q.session_id === sessionId)
       .map((q) => q.question_id)
       .slice(-OPEN_QUESTIONS_MAX);
+  /** その会話が `ndf ask` で出し、回答を待っている質問があるか。要対応に数える */
+  const asksWaiting = (containerId: string, sessionId: string): boolean =>
+    placeApprovals?.some((place) => place.container_id === containerId && place.approvals.some((approval) => approval.asker === sessionId)) === true;
   const noticeKey = (notice: SessionNotice): string => keyOf(notice.containerId, notice.sessionId);
   const processKeyOf = (notice: SessionNotice): string => JSON.stringify([noticeKey(notice), notice.process]);
   const endedSignature = (notice: SessionNotice): string => JSON.stringify(["ended", notice.process]);
@@ -601,7 +604,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     notice.process !== undefined && (goneProcesses.has(processKeyOf(notice)) || reported.get(noticeKey(notice))?.signature === endedSignature(notice));
   /** 会話の手元の様子。最後に知らせたときから変われば、次の間隔を待たずにハートビートを送る */
   const signatureOf = (notice: SessionNotice): string =>
-    isGone(notice) ? endedSignature(notice) : JSON.stringify([notice.process ?? null, notice.working === true, openQuestions(notice.containerId, notice.sessionId)]);
+    isGone(notice) ? endedSignature(notice) : JSON.stringify([notice.process ?? null, notice.working === true, openQuestions(notice.containerId, notice.sessionId), asksWaiting(notice.containerId, notice.sessionId)]);
   const isUnreported = (notice: SessionNotice): boolean => reported.get(noticeKey(notice))?.signature !== signatureOf(notice);
 
   /** 会話ごとの Claude Code のプロセスがまだあるかを確かめる。確かめられなかったものは、どちらの集まりにも入れない */
@@ -640,7 +643,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       const last = reported.get(noticeKey(notice))?.session.state;
       return last?.kind === "ended" ? undefined : last;
     }
-    if (openQuestions(notice.containerId, notice.sessionId).length > 0) return { kind: "asking", at };
+    if (openQuestions(notice.containerId, notice.sessionId).length > 0 || asksWaiting(notice.containerId, notice.sessionId)) return { kind: "asking", at };
     return { kind: notice.working === true ? "working" : "waiting", at };
   };
   /** 知らせた後にセッションファイルが消えた会話。その置き場の今のセッションファイルを読めていないものは除く */

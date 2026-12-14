@@ -108,8 +108,8 @@ const AUTH_MOUNTS = [
 const volume = (src: string, dst: string, more = ""): string[] => ["--mount", `type=volume,src=${src},dst=${dst}${more}`];
 const authMounts = (auth: string): string[] => AUTH_MOUNTS.flatMap(([sub, dst]) => volume(auth, dst, `,volume-subpath=${sub}`));
 
-/** コンテナに渡してよい環境変数。値はどれもセッションの ID とリポジトリの名前から決まる */
-const ENV_ALLOWED = new Set(["NDF_MACHINE", "ND_RELAY_CONTAINER_NAME"]);
+/** コンテナに渡してよい環境変数。値はどれもセッションの ID とリポジトリの名前から決まるか、固定の印（NDF_ASK_SCREEN） */
+const ENV_ALLOWED = new Set(["NDF_MACHINE", "ND_RELAY_CONTAINER_NAME", "NDF_ASK_SCREEN"]);
 
 /**
  * コンテナを作る引数の最後の守り。渡してよい環境変数は決まった名前と値の組だけで、ホストのファイルとソケットをマウントせず、特権もポートの公開も使わない。
@@ -336,6 +336,9 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         `NDF_MACHINE=${names.host}`,
         "--env",
         `ND_RELAY_CONTAINER_NAME=${i.repository.slice(i.repository.indexOf("/") + 1)}`,
+        // `ndf ask` の質問を、画面が読んで回答を返す印（decisions.md の「質問を会話の中で受ける」）。無ければ会話は標準の質問で聞く
+        "--env",
+        "NDF_ASK_SCREEN=1",
         ...volume(names.work, WORK),
         ...authMounts(names.auth),
         ...volume(RELAY_VOLUME, `${RELAY_ROOT}/${i.session_id}`, `,volume-subpath=${i.session_id}`),

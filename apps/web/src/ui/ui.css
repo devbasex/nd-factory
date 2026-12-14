@@ -1479,6 +1479,14 @@ textarea {
   border-inline-start: 0;
   border-radius: 0;
 }
+/* 判断資料。比べる表は横に流し、開いた根拠に印を付ける */
+.nd-ask-compare {
+  overflow-x: auto;
+}
+[data-part="ask-evidence"] > li[aria-current="true"] {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
 .nd-checks {
   padding: 0;
   list-style: none;

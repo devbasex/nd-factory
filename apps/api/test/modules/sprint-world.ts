@@ -155,7 +155,7 @@ export function world(options: { plan?: string; host?: Partial<LaneReport>; issu
   const launch = async (sprintId: string, repository = "acme/Web"): Promise<string> => {
     await heartbeat();
     const { lane_id } = await lane(sprintId, repository);
-    const instruction = (await instructions()).find((i) => i.kind !== "session_answer" && i.lane_id === lane_id);
+    const instruction = (await instructions()).find((i) => "lane_id" in i && i.lane_id === lane_id);
     expect(instruction).toBeDefined();
     expect(await report([{ lane_id: lane_id as Id<"lane">, generation: instruction !== undefined && "generation" in instruction ? instruction.generation : 0, state: "launched" }])).toEqual(["recorded"]);
     return lane_id;

@@ -7,6 +7,7 @@ import { DetailList } from "../../ui/detail-list.tsx";
 import { DocumentBody } from "../../ui/document-body.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { SprintLink } from "./decision.tsx";
+import { AskMaterial } from "./ask-material.tsx";
 import { DiffText } from "./diff-text.tsx";
 
 // 承認資料の中身（docs/nd-factory/detail/decisions.md の「承認資料」）。承認の詳細（R6）と、会話の横のパネル（R17）が同じものを出す。
@@ -22,6 +23,7 @@ export const GATE_KEYS: Record<Approval["gate"], MessageKey> = {
   other: "screens.approvals.kinds.other",
   issue_request: "screens.approvals.kinds.issueRequest",
   release: "screens.approvals.kinds.release",
+  ask: "screens.approvals.kinds.ask",
 };
 
 const DECIDE_KEYS: Record<Exclude<Approval["gate"], "issue_request">, MessageKey> = {
@@ -29,6 +31,7 @@ const DECIDE_KEYS: Record<Exclude<Approval["gate"], "issue_request">, MessageKey
   merge: "screens.approvalDetail.decide.merge",
   other: "screens.approvalDetail.decide.other",
   release: "screens.approvalDetail.decide.release",
+  ask: "screens.approvalDetail.decide.ask",
 };
 
 const CI_KEYS: Record<NonNullable<NonNullable<Approval["pull_request"]>["github"]>["ci"], MessageKey> = {
@@ -489,7 +492,9 @@ export function Material({ approval }: { approval: Approval }) {
   return (
     <section data-material="" aria-label={t("screens.approvalDetail.items.material")}>
       <h2>{approval.title}</h2>
-      {request === null ? (
+      {approval.material?.ask !== undefined ? (
+        <AskMaterial ask={approval.material.ask} />
+      ) : request === null ? (
         <LaneApprovalMaterial approval={approval} />
       ) : (
         <>

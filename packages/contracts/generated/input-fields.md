@@ -125,6 +125,9 @@
 | `answer` = `"drop"` | `answer` | 定数 `"drop"` | 必須 | — |
 | `answer` = `"rejected"` | `answer` | 定数 `"rejected"` | 必須 | — |
 | `answer` = `"rejected"` | `reason` | 文字列 | 任意 | 1〜2000 字 |
+| `answer` = `"reply"` | `answer` | 定数 `"reply"` | 必須 | — |
+| `answer` = `"reply"` | `option` | 文字列 | 任意 | 1〜200 字 |
+| `answer` = `"reply"` | `reason` | 文字列 | 任意 | 1〜2000 字 |
 
 ## `notification_targets.create`
 

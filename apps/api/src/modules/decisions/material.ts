@@ -1,9 +1,9 @@
 import { gunzipSync, gzipSync } from "node:zlib";
-import { type ApprovalMaterial, approvalMaterial, MATERIAL_PART_BYTES, MATERIAL_SUMMARY_MAX, materialPartCodec, type MaterialPartRow } from "@nd-factory/contracts/rows/decisions";
+import { type ApprovalMaterial, approvalMaterial, type AskMaterial, clipAskExcerpt, MATERIAL_PART_BYTES, MATERIAL_SUMMARY_MAX, materialPartCodec, type MaterialPartRow } from "@nd-factory/contracts/rows/decisions";
 import type { Db } from "@nd-factory/core/db";
 import { redact } from "@nd-factory/core/redact";
 import { loadAll } from "../projects/rows.ts";
-import { cleanMarkdown, cleanText } from "./urls.ts";
+import { cleanMarkdown, cleanText, isAllowedUrl } from "./urls.ts";
 
 // 承認資料の掃除と、表への置き方（docs/nd-factory/detail/decisions.md の「承認資料」）
 
@@ -19,6 +19,38 @@ export function fitted(text: string, max: number, clean: (text: string) => strin
     out = clean(text.slice(0, size));
   }
   return { text: out, cut: size < text.length };
+}
+
+/** 判断資料の掃除。抜粋はもう一度伏せ字を通して上限で切り、どの文の URL も条件で替え、GitHub で開くリンクは条件に合うものだけを残す */
+function cleanAsk(raw: AskMaterial): AskMaterial {
+  const line = (text: string): string => fitted(text, 2_000, cleanText).text;
+  const orNull = (text: string | null): string | null => (text === null ? null : line(text));
+  const ask = redact(raw) as AskMaterial;
+  return {
+    ...ask,
+    source: fitted(ask.source, 100, cleanText).text,
+    question: line(ask.question),
+    blocked: line(ask.blocked),
+    findings: ask.findings.map(line),
+    evidence: ask.evidence.map((e, i) => {
+      const before = raw.evidence[i]?.excerpt;
+      const { excerpt, clipped } = clipAskExcerpt(cleanText(e.excerpt));
+      return {
+        ...e,
+        ref: fitted(e.ref, 500, cleanText).text,
+        command: orNull(e.command),
+        note: orNull(e.note),
+        url: e.url !== null && isAllowedUrl(e.url) ? e.url : null,
+        excerpt,
+        clipped: e.clipped || clipped,
+        redacted: e.redacted || e.excerpt !== before,
+      };
+    }),
+    options: ask.options.map((o) => ({ ...o, changes: line(o.changes), compare: o.compare.map((c) => ({ name: fitted(c.name, 100, cleanText).text, value: line(c.value) })), sample: o.sample === null ? null : fitted(o.sample, 4_000, cleanText).text })),
+    recommendation: { ...ask.recommendation, reason: line(ask.recommendation.reason) },
+    changes_if: orNull(ask.changes_if),
+    reversible: orNull(ask.reversible),
+  };
 }
 
 /** 伏せ字をもう一度通し、条件を外れた URL を替える。要約と指摘は Markdown、ほかは平文として扱う */
@@ -73,6 +105,7 @@ export function cleanMaterial(raw: ApprovalMaterial): ApprovalMaterial {
     ...told("user_impact", user_impact, (v) => ({ ...v, features: v.features.map(line), fixes: v.fixes.map(line), compatibility: line(v.compatibility) })),
     ...told("included_pulls", included_pulls, (v) => ({ ...v, items: v.items.map((i) => ({ ...i, title: line(i.title) })) })),
     ...told("level_reason", level_reason, (v) => ({ ...v, text: line(v.text) })),
+    ...(raw.ask === undefined ? {} : { ask: cleanAsk(raw.ask) }),
     unknown_fields: material.unknown_fields.map((name) => plain(name, 100)),
     truncated: summary?.cut && !material.truncated.includes("summary") ? [...material.truncated, "summary"] : material.truncated,
   };

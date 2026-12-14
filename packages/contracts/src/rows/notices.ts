@@ -7,7 +7,8 @@ import { ISSUE_TITLE_MAX, SPRINT_ISSUES_MAX } from "./sprints.ts";
 
 // db-notices の行（知らせ・通知先）
 
-export const noticeKind = z.enum(["approval", "sprint_finished", "sprint_stopped", "cap_reached"]);
+// question は `ndf ask` の質問（docs/nd-factory/detail/decisions.md の「質問を会話の中で受ける」）
+export const noticeKind = z.enum(["approval", "sprint_finished", "sprint_stopped", "cap_reached", "question"]);
 export const destinationKind = z.enum(["web_push", "slack"]);
 // 送れる・購読が切れた（Web Push）・相手が宛先の誤りを返した（Slack）
 export const destinationState = z.enum(["active", "invalid", "failed"]);

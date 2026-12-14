@@ -12,12 +12,12 @@ export const deliveryState = z.enum(["pending", "delivering", "delivered", "fail
 // 答えを NDF へ渡せなかった理由。NDF の口が足りない・待っている承認が読んだものと違う・起動できなかった
 export const deliveryReason = z.enum(["answer_unavailable", "approval_changed", "launch_failed"]);
 
-// 承認の依頼の区分。設計の承認・本番へのマージの承認・NDF の知らない工程の承認・起票の依頼・リリースの確認
+// 承認の依頼の区分。設計の承認・本番へのマージの承認・NDF の知らない工程の承認・起票の依頼・リリースの確認・`ndf ask` の質問
 // （docs/nd-factory/detail/decisions.md の「区分が、だれが答えられるかを決める」）
-export const approvalGate = z.enum(["design", "merge", "other", "issue_request", "release"]);
+export const approvalGate = z.enum(["design", "merge", "other", "issue_request", "release", "ask"]);
 export type ApprovalGate = z.infer<typeof approvalGate>;
-// 答えの語。drop はこの課題を外す（NDF へは送らない）、rejected は起票の依頼だけが使う
-export const approvalWord = z.enum(["approved", "request_changes", "drop", "rejected"]);
+// 答えの語。drop はこの課題を外す（NDF へは送らない）、rejected は起票の依頼だけが、reply は `ndf ask` の質問だけが使う
+export const approvalWord = z.enum(["approved", "request_changes", "drop", "rejected", "reply"]);
 // 答えの理由の上限
 export const ANSWER_REASON_MAX = 2_000;
 
@@ -69,6 +69,55 @@ export const toldMaterial = {
 } as const;
 export type ToldName = keyof typeof toldMaterial;
 
+// `ndf ask` の質問の判断資料（docs/nd-factory/detail/decisions.md の「判断資料」）。NDF の質問（ask.schema.json の question）のうち、読む人へ見せるもの。
+// 抜粋は NDF が実物から取ったもので、nd ランタイムと API が伏せ字を通し、上限で切る
+export const ASK_EXCERPT_LINES = 48;
+export const ASK_EXCERPT_MAX = 4_000;
+export const ASK_LABEL_MAX = 200;
+const ASK_TEXT_MAX = 2_000;
+
+/** 抜粋を行（ASK_EXCERPT_LINES）と字（ASK_EXCERPT_MAX）の上限で切る。切ったら clipped が真。nd ランタイムと API が同じ切り方をする */
+export function clipAskExcerpt(text: string): { readonly excerpt: string; readonly clipped: boolean } {
+  let excerpt = text.split("\n").slice(0, ASK_EXCERPT_LINES).join("\n");
+  if (excerpt.length > ASK_EXCERPT_MAX) excerpt = excerpt.slice(0, ASK_EXCERPT_MAX).replace(/[\uD800-\uDBFF]$/, "");
+  return { excerpt, clipped: excerpt.length < text.length };
+}
+const ASK_LONG_MAX = 4_000;
+const askText = z.string().min(1).max(ASK_TEXT_MAX);
+export const askEvidence = z.strictObject({
+  kind: z.enum(["file", "issue", "output"]),
+  ref: z.string().min(1).max(500),
+  command: z.string().min(1).max(ASK_TEXT_MAX).nullable(),
+  note: askText.nullable(),
+  // GitHub で開くリンク。載せてよい URL の条件（「承認資料」）を満たすものだけ
+  url: z.string().min(1).max(500).nullable(),
+  excerpt: z.string().max(ASK_EXCERPT_MAX),
+  clipped: z.boolean(),
+  redacted: z.boolean(),
+});
+export const askOption = z.strictObject({
+  label: z.string().min(1).max(ASK_LABEL_MAX),
+  changes: askText,
+  // 比べる観点の名前と値。どの選択肢も同じ観点を持つ
+  compare: z.array(z.strictObject({ name: z.string().min(1).max(100), value: askText })).max(20),
+  sample: z.string().min(1).max(ASK_LONG_MAX).nullable(),
+});
+export const askMaterial = z.strictObject({
+  // NDF の質問の ID。答えを渡すときに使う
+  question_id: z.string().regex(/^[0-9a-f]{32}$/),
+  source: z.string().min(1).max(100),
+  question: askText,
+  blocked: askText,
+  findings: z.array(askText).min(1).max(20),
+  evidence: z.array(askEvidence).min(1).max(20),
+  options: z.array(askOption).min(2).max(4),
+  recommendation: z.strictObject({ option: z.string().min(1).max(ASK_LABEL_MAX), reason: askText }),
+  changes_if: askText.nullable(),
+  reversible: askText.nullable(),
+  asked_at: utcDateTime,
+});
+export type AskMaterial = z.infer<typeof askMaterial>;
+
 export const approvalMaterial = z.strictObject({
   // 設計の要約（Markdown）
   summary: z.string().max(MATERIAL_SUMMARY_MAX).nullable(),
@@ -90,6 +139,8 @@ export const approvalMaterial = z.strictObject({
     })
     .nullable(),
   ...z.object(toldMaterial).partial().shape,
+  // `ndf ask` の質問だけが持つ判断資料
+  ask: askMaterial.optional(),
   unknown_fields: fieldNames,
   truncated: fieldNames,
 });
@@ -169,6 +220,8 @@ export const answerRow = overwriteRow(1, {
   parent_id: idOf("apr"),
   word: approvalWord,
   reason: z.string().max(ANSWER_REASON_MAX).optional(),
+  // `ndf ask` の質問の答えで選んだ選択肢の名前。文（reason）だけの答えには無い
+  option: z.string().min(1).max(ASK_LABEL_MAX).optional(),
   material_digest: sha256Hex.optional(),
   head_sha: z.string().regex(/^[0-9a-f]{40}$/).optional(),
   answered_by: answeredBy,

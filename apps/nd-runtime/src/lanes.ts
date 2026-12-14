@@ -6,6 +6,7 @@ import type { CommandRunner } from "./command.ts";
 import type { Approval, ReleaseApproval } from "./approvals.ts";
 import { answerRelease, githubRepoOf, type LaneCommandResult, ndfTakesAnswers, readLaneStatus, readReleases, runLaneCommand } from "./ndf-runs.ts";
 import { cloneOf, type SessionPlace } from "./session-approvals.ts";
+import { answerAsk } from "./session-asks.ts";
 import { isErrno, type LaneRepo, readState, writeFileAtomic } from "./state.ts";
 
 // 画面からの指示を受けて `ndf run` を起動し、止め、答えを渡す（docs/nd-factory/detail/runner.md）。
@@ -36,6 +37,7 @@ const fileSchema = z.object({ records: z.array(recordSchema) });
 
 type Launch = Extract<LaneInstruction, { kind: "start" | "resume" | "stop" }>;
 type Answer = Extract<LaneInstruction, { kind: "answer" | "session_answer" }>;
+type AskAnswer = Extract<LaneInstruction, { kind: "ask_answer" }>;
 
 export type LaneRunnerDeps = {
   dir: string;
@@ -140,7 +142,7 @@ export function createLaneRunner(deps: LaneRunnerDeps): LaneRunner {
   };
 
   /** 答えを打つ場所。レーンは、持ち主が許したリポジトリだけ。セッションのコンテナは、その会話のために作ったものなので許しを見ない */
-  const answerPlaceOf = async (i: Answer): Promise<{ path: string; ndf: CommandRunner; inside: boolean } | string> => {
+  const answerPlaceOf = async (i: Answer | AskAnswer): Promise<{ path: string; ndf: CommandRunner; inside: boolean } | string> => {
     if (i.kind === "answer") {
       const place = await placeOf(i.repository);
       return typeof place === "string" ? place : { path: place.path, ndf, inside: false };
@@ -181,7 +183,36 @@ export function createLaneRunner(deps: LaneRunnerDeps): LaneRunner {
     return issue === null && (ran.state === "failed" || ran.state === "unusable") ? failed("launch_failed", ran.text) : null;
   };
 
-  const handle = (i: LaneInstruction): Promise<LaneInstructionResult | null> => (i.kind === "answer" || i.kind === "session_answer" ? answer(i) : i.kind === "stop" ? stop(i) : launch(i));
+  /**
+   * `ndf ask` の質問へ回答を渡す。NDF は同じ回答を 1 回だけ効かせ、会話へも 1 回だけ渡すので、起き直した後も同じ指示で打ち直してよい。
+   * 届いたかは、質問が回答を待たなくなったのを見た API が決める。打ち直すのは間を空けてから
+   */
+  const askAnswer = async (i: AskAnswer): Promise<LaneInstructionResult | null> => {
+    const failed = (reason: "approval_changed" | "launch_failed", text: string | null): LaneInstructionResult => ({
+      answer_id: i.answer_id,
+      container_id: i.container_id,
+      repository: i.repository,
+      issue: null,
+      digest: i.digest,
+      state: "session_answer_failed",
+      reason,
+      text,
+    });
+    const before = (await readRecords()).find((r) => r.key === i.answer_id);
+    if (before !== undefined && nowMs() - before.at < ANSWER_RETRY_MS) return null;
+    if (before !== undefined && before.tries >= ANSWER_TRIES) return failed("launch_failed", before.text ?? null);
+    const place = await answerPlaceOf(i);
+    if (typeof place === "string") return failed("launch_failed", place);
+    const record: Record = { key: i.answer_id, generation: 1, at: nowMs(), tries: (before?.tries ?? 0) + 1 };
+    await writeRecord(record);
+    const ran = await answerAsk(place.ndf, place.path, i, signal);
+    if (ran.text !== null) await writeRecord({ ...record, text: ran.text });
+    // 取り下げたか、違う回答が先に効いた質問には、もう渡せない
+    return ran.state === "closed" ? failed("approval_changed", ran.text) : null;
+  };
+
+  const handle = (i: LaneInstruction): Promise<LaneInstructionResult | null> =>
+    i.kind === "answer" || i.kind === "session_answer" ? answer(i) : i.kind === "ask_answer" ? askAnswer(i) : i.kind === "stop" ? stop(i) : launch(i);
 
   return {
     accept: (instructions) => {
