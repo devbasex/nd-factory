@@ -233,6 +233,30 @@ describe("使用するチーム", () => {
   });
 });
 
+describe("同時実行の上限（#628）", () => {
+  const view = (at: ReturnType<typeof setup>) => machineView(at.machineRow(), localLimitsOf({}), at.now.ms);
+  const limit = (at: ReturnType<typeof setup>, item: object, principal = human(OWNER)) => at.call(principal, "machine_concurrency.update", { machine_id: MCH, ...item }, false);
+
+  it("2 段の上限を保存して一覧に出す。マシン全体を空にすると既定に戻す", async () => {
+    const at = setup();
+    expect(view(at)).toMatchObject({ container_concurrency: null, machine_concurrency: null });
+    expect(await limit(at, { container: 3, machine: 12 })).toEqual({ ok: true, item: { machine_id: MCH, container_concurrency: 3, machine_concurrency: 12 } });
+    expect(view(at)).toMatchObject({ container_concurrency: 3, machine_concurrency: 12 });
+    expect(await limit(at, { container: 4, machine: null })).toMatchObject({ ok: true, item: { container_concurrency: 4, machine_concurrency: null } });
+    expect(view(at)).toMatchObject({ container_concurrency: 4, machine_concurrency: null });
+    expect(at.machineRow().machine_concurrency).toBeUndefined();
+  });
+
+  it("1 より小さい値・ほかの人のマシン・委任を断る", async () => {
+    const at = setup();
+    expect(await limit(at, { container: 0, machine: null })).toMatchObject({ ok: false, status: 400 });
+    expect(await limit(at, { container: 3, machine: 0 })).toMatchObject({ ok: false, status: 400 });
+    expect(await limit(at, { container: 3, machine: null }, human(MEMBER))).toEqual(NOT_FOUND);
+    expect(await limit(at, { container: 3, machine: null }, delegation(OWNER) as never)).toMatchObject({ status: 403 });
+    expect(at.machineRow().container_concurrency).toBeUndefined();
+  });
+});
+
 describe("ハートビート", () => {
   it("指示の終わったセッションを、マシンに実際にあるコンテナへ合わせる", async () => {
     const at = setup();

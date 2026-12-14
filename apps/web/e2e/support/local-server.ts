@@ -71,6 +71,8 @@ export function machineRow(over: Row = {}): Row {
     enabled_team_ids: null,
     containers: "ready",
     free_memory_bytes: null,
+    container_concurrency: null,
+    machine_concurrency: null,
     ...over,
   };
 }

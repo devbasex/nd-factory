@@ -103,6 +103,7 @@ import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type
 import { hostProjectsRoots, type SessionNotice, subagentsDir } from "./sessions.ts";
 import { type PlaceApprovals, readSessionApprovals, sessionApprovalDue, type SessionPlace, waitingPlaces } from "./session-approvals.ts";
 import { createSessionManager, sessionNames } from "./session-containers.ts";
+import { allot, applyLimit, type ConcurrencySettings, limitsOf, loadOf, readDockerMemory } from "./concurrency.ts";
 import { readSessionQueue } from "./session-queues.ts";
 import { createNdfAuthManager } from "./ndf-auths.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
@@ -478,18 +479,43 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const sessionQueues = new Map<string, SessionQueue>();
   const sentQueues = new Map<string, string>();
   const changedQueues = (): HeartbeatQueue[] => [...sessionQueues].flatMap(([session_id, queue]) => (sentQueues.get(session_id) === JSON.stringify(queue) ? [] : [{ session_id, queue }]));
+  /** 持ち主が決めた同時実行の上限（ハートビートの応答）。受けるまでは割り振らない */
+  let concurrencySettings: ConcurrencySettings | null = null;
+  /** 各コンテナのキューに伝えた上限と、最後に枠を渡したコンテナ（メモリ。読めなかったコンテナの数え方にだけ使う） */
+  const appliedLimits = new Map<string, number>();
+  let lastAllotted: string | null = null;
   /** 動いているセッションのコンテナのキューを、1 つずつ読む。読めなかったコンテナは前の値のまま */
   const readQueues = async (at: number): Promise<boolean> => {
     const running = ((await sessionContainers.state()).sessions ?? []).filter((s) => s.state === "running");
     let changed = false;
+    const read = new Map<string, SessionQueue | null>();
     for (const { session_id } of running) {
       const queue = await readSessionQueue(collector.docker, sessionNames(session_id, initial.machine_id ?? "").container, at, signal);
+      read.set(session_id, queue);
       if (queue === null || JSON.stringify(queue) === JSON.stringify(sessionQueues.get(session_id))) continue;
       sessionQueues.set(session_id, queue);
       changed = true;
     }
     for (const session_id of sessionQueues.keys()) if (!running.some((s) => s.session_id === session_id)) sessionQueues.delete(session_id);
+    for (const session_id of appliedLimits.keys()) if (!read.has(session_id)) appliedLimits.delete(session_id);
+    await balanceQueues(read);
     return changed;
+  };
+  /** 同時実行の上限を割り振り、変わったコンテナのキューに伝える（runner.md の「同時実行の上限」） */
+  const balanceQueues = async (read: ReadonlyMap<string, SessionQueue | null>): Promise<void> => {
+    if (concurrencySettings === null || read.size === 0) return;
+    const limits = limitsOf(concurrencySettings, await readDockerMemory(collector.docker, signal));
+    // 読めなかったコンテナは、前に読めたキューの上限を使っているとみなす
+    const loads = [...read].map(([id, queue]) => (queue === null ? { ...loadOf(id, null), limit: sessionQueues.get(id)?.concurrency ?? null } : loadOf(id, queue)));
+    const allotted = allot(loads, limits, appliedLimits, lastAllotted);
+    lastAllotted = allotted.last;
+    for (const load of loads) {
+      const limit = allotted.limits.get(load.id);
+      if (load.running === null || !load.planned || limit === undefined || limit === load.limit) continue;
+      const applied = await applyLimit(collector.docker, sessionNames(load.id, initial.machine_id ?? "").container, limit, signal);
+      if (applied === "applied") appliedLimits.set(load.id, limit);
+      else if (applied === "failed") log("queue_concurrency_not_set", { reason: "failed" });
+    }
   };
   let dirty = true;
   let pendingStatuses: ChangedStatus[] = [];
@@ -1084,6 +1110,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       if ((response.lanes ?? []).some((lane) => !watchedLanes.some((known) => known.lane_id === lane.lane_id))) runsPollAtMs = 0;
       watchedLanes = response.lanes ?? [];
       wantedApprovals = response.approvals_wanted ?? [];
+      if (response.concurrency !== undefined) concurrencySettings = response.concurrency;
     }
     markStatusesSent(pendingStatuses.slice(0, body.statuses?.length ?? 0));
     if (body.runs !== undefined) sentRuns = JSON.stringify(body.runs);

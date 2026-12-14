@@ -100,6 +100,13 @@ export const tokenDigests = z.object({
   retired: z.array(sha256Hex).max(5),
 });
 
+// 同時実行の上限（#628。runner.md の「同時実行の上限」）。コンテナごとの既定は NDF の工程の定義の値と同じ 5、マシン全体の既定は 20 で、
+// メモリの少ないマシンでは「Docker が使えるメモリ（GB） − 4」まで下げる。持ち主が決められる値の上限は、1 台のマシンに作れるコンテナの数に合わせる
+export const CONTAINER_CONCURRENCY_DEFAULT = 5;
+export const MACHINE_CONCURRENCY_DEFAULT = 20;
+export const CONTAINER_CONCURRENCY_MAX = 64;
+export const MACHINE_CONCURRENCY_MAX = 64;
+
 // マシン（USER#<持ち主> / MACHINE#<マシン>）。上書き。登録を解除しても行は残す。チームの ID は持たない
 export const machineRow = overwriteRow(1, {
   user_id: idOf("usr"),
@@ -132,6 +139,9 @@ export const machineRow = overwriteRow(1, {
   free_memory_bytes: z.int().min(0).optional(),
   // 使用するチーム。持ち主がまだ選んでいなければ無く、所属するすべてのチームを使用する。席を失ったチームが残っていてもよい（席は判定のたびに見る）
   enabled_team_ids: z.array(idOf("team")).optional(),
+  // 同時実行の上限（#628）。コンテナごととマシン全体。持ち主が決めていなければ無く、nd ランタイムが既定を使う
+  container_concurrency: z.int().min(1).max(CONTAINER_CONCURRENCY_MAX).optional(),
+  machine_concurrency: z.int().min(1).max(MACHINE_CONCURRENCY_MAX).optional(),
   // 今の分の頭（UTC のミリ秒）とその分に受けた要求の数
   rate_window_start: z.int().min(0).optional(),
   rate_window_count: z.int().min(0).optional(),
