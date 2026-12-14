@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { createHash } from "node:crypto";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NewSessionDialog, NewSessionWriterContext } from "../src/screens/local/new-session-dialog.tsx";
@@ -47,7 +48,10 @@ const feedOf = (over: Partial<SessionFeed> = {}): SessionFeed => ({
   ...over,
 });
 
-afterEach(unmountAll);
+afterEach(() => {
+  unmountAll();
+  vi.restoreAllMocks();
+});
 
 describe("新しいセッションのダイアログ", () => {
   const READY = ["github", "claude"].map((kind) => ({ kind, name: null, state: "ready", usage_percent: null, resets_at: null }));
@@ -59,8 +63,10 @@ describe("新しいセッションのダイアログ", () => {
     auth: { current: () => ({ userId: "usr_example-a", fingerprint: "fp-a" }), isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
     clock: { epochMs: () => Date.parse("2026-01-03T00:00:00.000Z") },
   };
-  // jsdom には無い、送る前に取る排他ロック
   beforeEach(() => {
+    // ロックの名前の要約は本物だと別のスレッドで終わり、いつ送るかが機械の負荷で変わる。同じ値をその場で返す
+    vi.spyOn(crypto.subtle, "digest").mockImplementation(async (_algorithm, data) => new Uint8Array(createHash("sha256").update(data as Uint8Array).digest()).buffer);
+    // jsdom には無い、送る前に取る排他ロック
     Object.defineProperty(navigator, "locks", { value: { request: async (name: string, _o: unknown, fn: (lock: unknown) => unknown) => fn({ name }) }, configurable: true });
   });
   // auths はマシンの ID から認証の状態。null は読めない
