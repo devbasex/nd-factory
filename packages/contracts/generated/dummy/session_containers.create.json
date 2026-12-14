@@ -88,6 +88,11 @@
     {
       "ok": false,
       "status": 409,
+      "reason": "team_not_enabled"
+    },
+    {
+      "ok": false,
+      "status": 409,
       "reason": "project_transfer_in_progress"
     },
     {

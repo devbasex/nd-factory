@@ -756,12 +756,12 @@ describe("localRunsListHandler", () => {
 });
 
 describe("localTargetOf", () => {
-  it("手元の会話・ndf run の進み具合・手元の入力・セッションのコンテナの操作の対象を none にし、ほかの操作は null", () => {
+  it("手元の会話・ndf run の進み具合・手元の入力・セッションのコンテナ・使用するチームの操作の対象を none にし、ほかの操作は null", () => {
     const targets = OPERATIONS.flatMap((op) => {
       const target = localTargetOf(op);
       return target === null ? [] : [[op.name, target] as const];
     });
-    expect(targets).toEqual(["local_sessions.list", "local_messages.list", "local_runs.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw", "session_containers.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete"].map((name) => [name, { kind: "none" }]));
+    expect(targets).toEqual(["machine_teams.update", "local_sessions.list", "local_messages.list", "local_runs.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw", "session_containers.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete"].map((name) => [name, { kind: "none" }]));
   });
 });
 

@@ -238,9 +238,10 @@ describe("プロジェクトを見られない人へ知らせない（I2 の通�
     await s.slack(MEMBER);
     const started = await s.w.start({ machine_id: MEMBER_MCH }, human(MEMBER));
     expect(started).toMatchObject({ ok: true });
-    await s.leave(MEMBER);
     const sprintId = started.item["sprint_id"] as string;
+    // 席を失う前に割り当てたレーンが、失った後に止まる
     await s.w.heartbeat([], MEMBER_MCH, MEMBER);
+    await s.leave(MEMBER);
     const lane = await s.w.lane(sprintId);
     await s.w.heartbeat([s.w.run(lane.lane_id, [{ issue: 12, result: "stopped", reason: "検査が落ちた" }])], MEMBER_MCH, MEMBER);
     expect(s.rows().map((r) => r["user_id"])).toEqual([OWNER]);

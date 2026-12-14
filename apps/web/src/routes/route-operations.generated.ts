@@ -13,7 +13,7 @@ export const ROUTE_OPERATIONS = {
   R11: ["execution_settings.get", "execution_settings.update", "model_keys.list", "model_keys.create", "model_keys.delete"],
   R12: ["usage.get", "usage_records.list", "spend_caps.update"],
   R13: ["audit_records.list"],
-  R14: ["users.get", "users.update", "login_links.create", "logins.create", "logins.delete", "notification_targets.list", "notification_targets.create", "notification_targets.update", "notification_targets.test", "notification_targets.delete", "delegations.list", "delegations.create", "delegations.revoke", "sessions.delete", "machines.list", "machines.create", "machines.delete", "machine_downloads.list", "machine_registrations.create", "machine_registrations.get", "local_sessions.list"],
+  R14: ["users.get", "users.update", "login_links.create", "logins.create", "logins.delete", "notification_targets.list", "notification_targets.create", "notification_targets.update", "notification_targets.test", "notification_targets.delete", "delegations.list", "delegations.create", "delegations.revoke", "sessions.delete", "machines.list", "machines.create", "machines.delete", "machine_teams.update", "machine_downloads.list", "machine_registrations.create", "machine_registrations.get", "local_sessions.list"],
   R16: ["organizers.list", "approvals.list", "stopped_issues.list", "sprints.list", "waiting_counts.get", "notices.list", "notices.mark_read"],
   R17: ["machines.list", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw"],
 } as const;

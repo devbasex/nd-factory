@@ -6,6 +6,7 @@ import { progressEventKind } from "../rows/events.ts";
 import { ATTACH_MAX, CONFIG_DIR_MAX, ISSUE_RESULT, ISSUE_STEP, issueUnmet, laneIssueState, laneState, SPRINT_ISSUES_MAX, sprintState, STOP_TEXT_MAX, stopReason } from "../rows/sprints.ts";
 import { githubIssueRef, githubRepo, money } from "../values.ts";
 import { at, REASON_FIELDS, version } from "./fields.ts";
+import { TEAM_NOT_ENABLED } from "./machines.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem, projectsItem, sprintScopeItem } from "./paging.ts";
 import { byProject, list, ORG_ACTIVE, PROJECT_A, PROJECT_B, SPRINT_A, uuid } from "./samples.ts";
@@ -209,6 +210,7 @@ const RUN_REASONS = [
   { code: "credential_rotation_in_progress", status: 409, when: "always" },
   // 選んだマシンの持ち主でない（ほかの人のマシンと、無い・登録を解除したマシンを見分けない）
   { code: "not_machine_owner", status: 403, when: "always", keepsAccess: true },
+  TEAM_NOT_ENABLED,
   { code: "repo_not_allowed", status: 409, when: "always" },
   { code: "ndf_unusable", status: 409, when: "always" },
 ] as const;

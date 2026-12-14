@@ -391,6 +391,12 @@
   },
   {
     "method": "POST",
+    "path": "/v1/machine_teams/update",
+    "operation": "machine_teams.update",
+    "endpoint": "user"
+  },
+  {
+    "method": "POST",
     "path": "/v1/machine_registrations/get",
     "operation": "machine_registrations.get",
     "endpoint": "user"

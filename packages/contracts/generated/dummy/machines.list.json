@@ -43,6 +43,7 @@
             "max_lanes": 2,
             "problems": []
           },
+          "enabled_team_ids": null,
           "response_unverified_at": null
         },
         {
@@ -75,6 +76,7 @@
               "ndf_missing"
             ]
           },
+          "enabled_team_ids": null,
           "response_unverified_at": null
         },
         {
@@ -107,6 +109,7 @@
             "max_lanes": 2,
             "problems": []
           },
+          "enabled_team_ids": null,
           "response_unverified_at": null
         }
       ],
@@ -140,6 +143,7 @@
           "max_stored_bytes": 1073741824,
           "places": [],
           "lanes": null,
+          "enabled_team_ids": null,
           "response_unverified_at": null
         }
       ],
@@ -184,6 +188,7 @@
         "max_stored_bytes": 1073741824,
         "places": [],
         "lanes": null,
+        "enabled_team_ids": null,
         "response_unverified_at": null
       },
       {
@@ -204,6 +209,7 @@
         "max_stored_bytes": 1073741824,
         "places": [],
         "lanes": null,
+        "enabled_team_ids": null,
         "response_unverified_at": null
       },
       {
@@ -224,6 +230,7 @@
         "max_stored_bytes": 1073741824,
         "places": [],
         "lanes": null,
+        "enabled_team_ids": null,
         "response_unverified_at": null
       },
       {
@@ -244,6 +251,7 @@
         "max_stored_bytes": 1073741824,
         "places": [],
         "lanes": null,
+        "enabled_team_ids": null,
         "response_unverified_at": null
       },
       {
@@ -264,6 +272,7 @@
         "max_stored_bytes": 1073741824,
         "places": [],
         "lanes": null,
+        "enabled_team_ids": null,
         "response_unverified_at": null
       }
     ]
