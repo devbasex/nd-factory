@@ -21,7 +21,8 @@ const POLL_MS = 5000;
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
 type TeamRow = Pick<ListRow<"teams.list">, "team_id" | "name">;
-type ProjectRow = Pick<ListRow<"projects.list">, "project_id" | "team_id">;
+// name は、前の版が端末に残した写しには無い
+type ProjectRow = Pick<ListRow<"projects.list">, "project_id" | "team_id"> & { name?: string };
 type RepositoryRow = Pick<ListRow<"repositories.list">, "project_id" | "github_repo">;
 type Listed = { machines: MachineRow[]; sessions: SessionRow[]; runs: RunRow[] };
 
@@ -30,9 +31,12 @@ export type SessionFeed = {
   kind: "loading" | "error" | "uncached" | "ready";
   machines: readonly MachineRow[];
   rows: readonly ListedSession[];
-  runs: readonly RunRow[];
+  // teamId は、リポジトリの名前から引いたチーム。分からなければ null
+  runs: readonly (RunRow & { teamId: string | null })[];
   // 席のあるチーム。読めていなければ null
   teams: readonly TeamRow[] | null;
+  // 見えるプロジェクト
+  projects: readonly ProjectRow[];
   // 読み直せなかった時刻
   failedAt: number | null;
   // 下端の帯に出す今の値。今の値が分からなければ null
@@ -40,7 +44,7 @@ export type SessionFeed = {
   reload: () => void;
 };
 
-export const NO_FEED: SessionFeed = { kind: "loading", machines: [], rows: [], runs: [], teams: null, failedAt: null, facts: null, reload: () => {} };
+export const NO_FEED: SessionFeed = { kind: "loading", machines: [], rows: [], runs: [], teams: null, projects: [], failedAt: null, facts: null, reload: () => {} };
 
 /** Ready が読んだ一覧を、枠と最初の画面（R2）へ渡す */
 export const SessionFeedContext = createContext<SessionFeed>(NO_FEED);
@@ -139,7 +143,7 @@ function useTeamPlaces({ client, io, online, teams, projects }: FeedSource, tick
     if (device === null || teams === null || projects === null || repositories === null) return;
     void device.remember("team-places", {
       teams: teams.map(({ team_id, name }) => ({ team_id, name })),
-      projects: projects.map(({ project_id, team_id }) => ({ project_id, team_id })),
+      projects: projects.map(({ project_id, team_id, name }) => ({ project_id, team_id, name })),
       repositories: repositories.map(({ project_id, github_repo }) => ({ project_id, github_repo })),
     });
   }, [device, teams, projects, repositories]);
@@ -228,8 +232,9 @@ export function useSessionFeed({ client, io, online, teams, projects }: FeedSour
       kind,
       machines,
       rows,
-      runs,
+      runs: runs.map((run) => ({ ...run, teamId: teamOf(run.repo) })),
       teams: places?.teams ?? null,
+      projects: places?.projects ?? [],
       failedAt,
       facts: live ? barFacts({ machines, rows, runs, now, timeZone }) : null,
       reload,

@@ -1,0 +1,148 @@
+import { generatePath } from "react-router";
+import type { I18n } from "../../i18n/context.ts";
+import { formatDateTime } from "../../i18n/format.ts";
+import type { MessageKey } from "../../i18n/translate.ts";
+import { routePath, TEAM_ROUTES, titleKeyOf } from "../../routes/route-table.ts";
+import { byNameOrder } from "../local/group-sessions.ts";
+import { RUN_STATE_KEYS } from "../local/run-list.tsx";
+import type { SessionFeed } from "../local/session-feed.ts";
+import { inTeam } from "../local/session-list.ts";
+import { sessionPath, STATE_BADGES } from "../local/session-nav.tsx";
+
+// 検索・コマンドの候補と絞り込みの決め方（docs/nd-factory/detail/web-foundation.md の「検索・コマンド」）。
+// 枠が読み終えた値か、端末の写しだけから作り、探すたびに API へ送らない
+
+/** 候補の種類。並べる順 */
+const KINDS = ["session", "project", "issue", "setting", "action"] as const;
+type CandidateKind = (typeof KINDS)[number];
+
+export type Candidate = {
+  id: string;
+  kind: CandidateKind;
+  label: string;
+  // 見分けるために添える値（状態・マシン・チームなど）
+  detail: string;
+  // 移る先の URL か、その場で開くもの。machineList は、マシン別の一覧
+  go: { to: string } | { open: "newSession" | "machineList" };
+};
+
+type Team = { team_id: string; name: string };
+
+export type CandidateSource = {
+  feed: Pick<SessionFeed, "rows" | "runs" | "teams" | "projects">;
+  // 選んでいるチーム。null は「すべてのチーム」
+  teamId: string | null;
+  // 持ち主のチーム
+  owned: readonly Team[];
+  // 会話へ移るときに残す URL の後ろの値
+  search: string;
+};
+
+/** 自分の設定（R14）の節。id は URL の # の値 */
+const ME_SECTIONS: readonly { id: string; title: MessageKey }[] = [
+  { id: "logins", title: "screens.me.logins.title" },
+  { id: "delegations", title: "screens.me.delegations.title" },
+  { id: "notifications", title: "screens.me.targets.title" },
+  { id: "machines", title: "screens.me.machines.title" },
+];
+
+const join = (parts: readonly (string | null)[]): string => parts.filter((part) => part !== null && part !== "").join(" ・ ");
+const lastName = (repository: string): string => repository.slice(repository.indexOf("/") + 1).toLowerCase();
+
+/** 選んだチームの候補のすべて。席の無いチームのプロジェクトと設定は入れず、チームの分からない会話と Issue は「すべてのチーム」のときだけ入れる */
+export function candidatesOf({ feed, teamId, owned, search }: CandidateSource, { t, locale, timeZone }: Pick<I18n, "t" | "locale" | "timeZone">): readonly Candidate[] {
+  const chosen = (id: string | null) => teamId === null || id === teamId;
+  const teams = [...(feed.teams ?? [])].filter((team) => chosen(team.team_id)).sort(byNameOrder);
+  const teamNames = new Map(teams.map((team) => [team.team_id, team.name]));
+  const ownedIds = new Set(owned.map((team) => team.team_id));
+  const projects = feed.projects
+    .flatMap(({ project_id, team_id, name }) => (name !== undefined && teamNames.has(team_id) ? [{ project_id, team_id, name }] : []))
+    .sort(byNameOrder);
+
+  const sessions = inTeam(feed.rows, teamId).map(
+    (session): Candidate => ({
+      id: `session:${session.key}`,
+      kind: "session",
+      label: session.nameIsStartedAt ? formatDateTime(session.name, { locale, timeZone }) : session.name,
+      detail: join([t(STATE_BADGES[session.state].labelKey), session.machine.name, session.row.place?.name ?? null, session.branch, teamNames.get(session.teamId ?? "") ?? null]),
+      go: { to: `${sessionPath(session.row)}${search}` },
+    }),
+  );
+
+  const issues = feed.runs
+    .filter((run) => chosen(run.teamId))
+    .map((run, index): Candidate => {
+      // どのセッションのキューかは届かないので、同じマシンの、同じリポジトリのセッションで開く。無ければマシン別の一覧に出す
+      const session = feed.rows.find(({ row }) => row.machine_id === run.machine_id && lastName(row.status?.workspace?.repository ?? "") === run.repo.toLowerCase());
+      const params = new URLSearchParams(search);
+      for (const [name, value] of Object.entries({ panel: "run", repo: run.repo, issue: String(run.issue) })) params.set(name, value);
+      return {
+        // 同じ名前のリポジトリが 2 つあり得るので、並びの番号も入れる
+        id: `issue:${run.machine_id}/${run.repo}#${run.issue}/${index}`,
+        kind: "issue",
+        label: `${run.repo} #${run.issue}`,
+        detail: join([t(RUN_STATE_KEYS[run.state]), teamNames.get(run.teamId ?? "") ?? null]),
+        go: session === undefined ? { open: "machineList" } : { to: `${sessionPath(session.row)}?${params}` },
+      };
+    });
+
+  const me = routePath("R14");
+  const meTitle = t(titleKeyOf("R14"));
+  const setting = (to: string, label: string, detail: string): Candidate => ({ id: `setting:${to}`, kind: "setting", label, detail, go: { to } });
+  return [
+    ...sessions,
+    ...projects.map(
+      ({ project_id, team_id, name }): Candidate => ({
+        id: `project:${project_id}`,
+        kind: "project",
+        label: name,
+        detail: teamNames.get(team_id) ?? "",
+        go: { to: generatePath(routePath("R3"), { projectId: project_id }) },
+      }),
+    ),
+    ...issues,
+    setting(me, meTitle, ""),
+    ...ME_SECTIONS.map(({ id, title }) => setting(`${me}#${id}`, t(title), meTitle)),
+    ...teams.flatMap((team) =>
+      (ownedIds.has(team.team_id) ? TEAM_ROUTES : (["R9"] as const)).map((id) => setting(generatePath(routePath(id), { teamId: team.team_id }), t(titleKeyOf(id)), team.name)),
+    ),
+    ...projects
+      .filter(({ team_id }) => ownedIds.has(team_id))
+      .map(({ project_id, name }) => setting(generatePath(routePath("R8"), { projectId: project_id }), t(titleKeyOf("R8")), name)),
+    { id: "action:new-session", kind: "action", label: t("local.list.new.action"), detail: "", go: { open: "newSession" } },
+    ...teams
+      .filter((team) => ownedIds.has(team.team_id))
+      .map(
+        (team): Candidate => ({
+          id: `action:create-project/${team.team_id}`,
+          kind: "action",
+          label: t("frame.teams.createProject", { team: team.name }),
+          detail: "",
+          go: { to: generatePath(routePath("R10"), { teamId: team.team_id }) },
+        }),
+      ),
+    { id: "action:approvals", kind: "action", label: t("nav.waitingList"), detail: "", go: { to: routePath("R16") } },
+  ];
+}
+
+/** 1 つの種類に出す候補の上限。1 つの種類が多くても、ほかの種類が見えるようにする */
+export const MAX_PER_KIND = 8;
+
+// 全角と半角、大文字と小文字を分けない
+const fold = (text: string): string => text.normalize("NFKC").toLowerCase();
+
+export type Found = { groups: readonly { kind: CandidateKind; items: readonly Candidate[] }[]; total: number; truncated: boolean };
+
+/** 空白で区切った語をすべて含む候補。名前に当たるものを、添えた値だけに当たるものより先に出す */
+export function findCandidates(candidates: readonly Candidate[], query: string): Found {
+  const words = fold(query).split(/\s+/).filter((word) => word !== "");
+  const inLabel = (candidate: Candidate) => words.every((word) => fold(candidate.label).includes(word));
+  const hits = candidates.filter((candidate) => words.every((word) => fold(`${candidate.label}\n${candidate.detail}`).includes(word)));
+  const ordered = [...hits.filter(inLabel), ...hits.filter((hit) => !inLabel(hit))];
+  const all = KINDS.map((kind) => ({ kind, items: ordered.filter((hit) => hit.kind === kind) })).filter(({ items }) => items.length > 0);
+  return {
+    groups: all.map(({ kind, items }) => ({ kind, items: items.slice(0, MAX_PER_KIND) })),
+    total: hits.length,
+    truncated: all.some(({ items }) => items.length > MAX_PER_KIND),
+  };
+}

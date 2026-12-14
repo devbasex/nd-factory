@@ -7,7 +7,7 @@ import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { type ApiSender, sameSession } from "../offline/api-transport.ts";
 import { WITHDRAW } from "../offline/conversation.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
-import { type RouteDef, type RouteId, ROUTES, routePath } from "../routes/route-table.ts";
+import { type RouteDef, type RouteId, routePath, TEAM_ROUTES, titleKeyOf } from "../routes/route-table.ts";
 import { createAppRouter } from "../routes/router.tsx";
 import { ApprovalDetailScreen } from "../screens/approval-detail.tsx";
 import { ApprovalsScreen } from "../screens/approvals.tsx";
@@ -20,6 +20,7 @@ import { type ListMode, SessionNav } from "../screens/local/session-nav.tsx";
 import { AccountMenu } from "../screens/frame/account-menu.tsx";
 import { HomeScreen } from "../screens/frame/home.tsx";
 import { useSelectedTeam } from "../screens/frame/selected-team.ts";
+import { SearchCommand } from "../screens/frame/search-command.tsx";
 import { StatusLine } from "../screens/frame/status-line.tsx";
 import { TeamSwitch } from "../screens/frame/team-switch.tsx";
 import { ErrorBoundary } from "../screens/shared/error-boundary.tsx";
@@ -248,16 +249,11 @@ function placesOf(teams: TeamRows, projects: ProjectRows): NonNullable<FrameStat
   ];
 }
 
-// 持ち主のチームの、管理の画面の行き先。設定の画面を 1 つにまとめるまで（#621）、チームの画面（R9〜R13）の上に出す
-const TEAM_LINKS = ["R9", "R11", "R12", "R13"] as const;
-
-const titleKeyOf = (id: RouteId): MessageKey => ROUTES.find((r) => r.id === id)!.titleKey;
-
 /** 開いているチームの画面の、ほかの管理の画面への行き先。持ち主でなければ null @internal */
 export function teamLinksOf({ teams }: Pick<FrameSource, "teams">, route: RouteId, params: RouteParams): TeamLinks | null {
   const team = teams?.find((t) => t.team_id === params["teamId"]);
   if (team?.my_role !== "owner") return null;
-  return { name: team.name, links: TEAM_LINKS.map((id) => ({ to: generatePath(routePath(id), { teamId: team.team_id }), title: titleKeyOf(id), current: route === id })) };
+  return { name: team.name, links: TEAM_ROUTES.map((id) => ({ to: generatePath(routePath(id), { teamId: team.team_id }), title: titleKeyOf(id), current: route === id })) };
 }
 
 // 枠の操作の読み出しと今のルートから、場所の一覧と対象のチームの役割を作る。
@@ -476,6 +472,17 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           onSelect={choice.setTeam}
           owned={owned}
           createTeam={<FrameCreateTeam deps={deps} state={state} frame={frame} online={online} io={io} />}
+        />
+      }
+      search={
+        <SearchCommand
+          feed={feed}
+          teamId={teamId}
+          owned={owned}
+          onMachineList={() => {
+            choice.setTeam(null);
+            choice.setMode("machine");
+          }}
         />
       }
       waiting={source.counts?.waiting ?? null}

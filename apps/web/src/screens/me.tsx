@@ -35,6 +35,7 @@ import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, BlindDialog } from "./shared/settings-parts.tsx";
+import { useHashTarget } from "./shared/hash-target.ts";
 import { useWriter } from "./shared/use-writer.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 import type { SubmitContext, WriteOutcome } from "./shared/write.ts";
@@ -338,6 +339,7 @@ function blockedMessage(logins: readonly Login[], target: Idp): { key: MessageKe
 
 function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, ownStorage, reload }: LoginsProps) {
   const { t } = useI18n();
+  const section = useHashTarget("logins");
   const writer = useWriter(client, io, { returnTo });
   const online = io.online();
   const [removing, setRemoving] = useState<Login | null>(null);
@@ -417,7 +419,7 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
 
   const linked = new Set(logins.map((l) => l.idp));
   return (
-    <section data-part="logins">
+    <section ref={section} id="logins" data-part="logins">
       <h2>{t("screens.me.logins.title")}</h2>
       {shown?.part !== "unlink" ? null : (
         <p className="nd-note" role="status">
@@ -611,6 +613,7 @@ function Delegations({ client, io, frame, returnTo }: DelegationsProps) {
     [returnTo],
   );
   const read = useScreenRead(spec, client, io);
+  const section = useHashTarget("delegations");
   const online = io.online();
   const [issuing, setIssuing] = useState(false);
   const [issued, setIssued] = useState<Issued | null>(null);
@@ -704,7 +707,7 @@ function Delegations({ client, io, frame, returnTo }: DelegationsProps) {
   }
 
   return (
-    <section data-part="delegations">
+    <section ref={section} id="delegations" data-part="delegations">
       <h2>{t("screens.me.delegations.title")}</h2>
       {note === null ? null : (
         <p className="nd-note" role="status">
@@ -1030,13 +1033,7 @@ function LocalMachinesSettings({ client, io, frame }: Pick<MeProps, "client" | "
     );
   }
 
-  // アカウント欄の「マシン」から来たら、この節を見せる
-  const section = useRef<HTMLElement>(null);
-  const { hash } = useLocation();
-  const loaded = read.kind !== "loading";
-  useEffect(() => {
-    if (loaded && hash === "#machines") section.current?.scrollIntoView?.();
-  }, [hash, loaded]);
+  const section = useHashTarget("machines", read.kind !== "loading");
 
   return (
     <section ref={section} id="machines" data-part="local-machines">

@@ -9,6 +9,7 @@ covers:
   - "apps/web/src/screens/project-new-github.tsx"
   - "apps/web/src/screens/team.tsx"
   - "apps/web/src/screens/me.tsx"
+  - "apps/web/src/screens/shared/hash-target.ts"
 ---
 # 利用者とチーム
 
@@ -22,7 +23,7 @@ covers:
 | 席の規則 | `modules/teams/rules.ts` | 最後の持ち主を残すなどの判定 |
 | プロジェクト | `modules/projects/` | プロジェクトを作る・リポジトリを登録する・GitHub App の導入を結ぶ・割り当てを移す・閉じる |
 | 利用者 | `modules/users/` の一部 | 設定を読む・変える |
-| 画面 | `screens/team.tsx`・`screens/me.tsx`・`screens/project-new-github.tsx` | チームの画面、自分の設定の画面、導入を結ぶ欄 |
+| 画面 | `screens/team.tsx`・`screens/me.tsx`・`screens/project-new-github.tsx`・`screens/shared/hash-target.ts` | チームの画面、自分の設定の画面と URL で指した節を見せること、導入を結ぶ欄 |
 
 ログインとセッションは [サインインとログイン](signin.md) が受け持つ。
 
