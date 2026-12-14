@@ -377,7 +377,7 @@ describe("AppStack（client_id なし）", () => {
       (r) => r.Type === "AWS::ApiGatewayV2::Route" && !/^(\$|POST \/v1\/machine\/)/.test(String(r.Properties?.RouteKey)),
     );
     const expected = routesData.filter((r) => [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...SPRINT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS].includes(r.operation)).map((r) => `POST ${r.path}`);
-    expect(expected).toHaveLength(18 + 17 + 16 + 11 + 4 + 7);
+    expect(expected).toHaveLength(18 + 18 + 16 + 11 + 4 + 7);
     expect(routes.map((r) => r.Properties?.RouteKey).sort()).toEqual([...expected].sort());
     const fnId = apiFunction(built.template).id;
     for (const route of routes) {

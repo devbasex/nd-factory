@@ -28,6 +28,13 @@ covers:
   - "packages/contracts/src/rows/projects.ts"
   - "packages/contracts/src/rows/teams.ts"
   - "packages/contracts/src/rows/users.ts"
+  - "packages/contracts/test/fixtures/rows.ts"
+  - "packages/contracts/test/generate.test.ts"
+  - "packages/contracts/test/operations.test.ts"
+  - "packages/contracts/test/row-codec.test.ts"
+  - "packages/contracts/test/rows.test.ts"
+  - "packages/contracts/test/screen-operations.test.ts"
+  - "tools/test/contracts-round-trip.test.ts"
 ---
 # スキーマの正本（contracts）
 

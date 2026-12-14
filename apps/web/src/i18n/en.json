@@ -1756,6 +1756,82 @@
       "approval": "Approval material",
       "question": "Decision material",
       "soon": "This content is not ready yet"
+    },
+    "queue": {
+      "band": {
+        "open": "Open the queue",
+        "approval": "Awaiting approval {{count}}",
+        "failed": "Failed {{count}}",
+        "running": "Running {{count}}",
+        "waiting": "Waiting {{count}}",
+        "none": "No queue"
+      },
+      "group": {
+        "approval": "Awaiting approval",
+        "failed": "Failed",
+        "running": "Running",
+        "paused": "Paused",
+        "waiting": "Waiting",
+        "other": "Other states",
+        "done": "Done"
+      },
+      "slots": "Running at once {{running}} / {{limit}}",
+      "slotsNoLimit": "Running at once {{running}}",
+      "over": "Over the limit for now because resumed Issues are running",
+      "pausedStopped": "The queue is paused because the session is stopped. Resume the session to continue from where it paused",
+      "pausedRunning": "The queue is paused. Ask in the conversation to resume it, or run ndf queue --resume in the terminal, to continue from where it paused",
+      "empty": "This session has no queue. Ask in the conversation to develop Issues, or run ndf queue --detach in the terminal, to start one. Running and waiting Issues appear here",
+      "position": "No. {{n}}",
+      "received": "Last read",
+      "reason": "Reason: {{reason}}",
+      "result": {
+        "running": "Running",
+        "queued": "Waiting",
+        "blocked": "Waiting for other Issues",
+        "locked": "Running on another machine",
+        "answered": "Answer not yet passed on",
+        "asking": "Awaiting approval",
+        "release": "Awaiting a release decision",
+        "stuck": "Failed",
+        "repeated": "Stopped after the same failure repeated",
+        "auth_stopped": "Stopped because sign-in expired",
+        "verifying": "Awaiting verification",
+        "done": "Done",
+        "lost": "Ended partway",
+        "paused": "Paused",
+        "skipped_closed": "Skipped because it was closed"
+      },
+      "wait": {
+        "slot": "Waiting for a free slot",
+        "blocked_by": "Waiting for {{issues}} to finish",
+        "account_limit": "Waiting for account limits",
+        "auth": "Waiting for sign-in to be fixed",
+        "paused": "Paused",
+        "other_machine": "Running on another machine"
+      },
+      "run": {
+        "back": "Back to the queue",
+        "cost": "Cost",
+        "started": "Started",
+        "updated": "Last change",
+        "step": "Current step: {{step}}",
+        "steps": "Steps",
+        "noSteps": "This NDF version does not report progress per step. Only the current step and state are shown",
+        "output": "End of the failed step's output",
+        "truncated": "Earlier output was cut",
+        "retries": "Retried {{count}} times",
+        "duration": "{{m}} min {{s}} s",
+        "pr": "PR #{{pr}}",
+        "notFound": "This run is not in the session's queue"
+      },
+      "step": {
+        "done": "Done",
+        "running": "Running",
+        "failed": "Failed",
+        "waiting": "Awaiting approval",
+        "pending": "Not started",
+        "skipped": "Skipped"
+      }
     }
   },
   "externalLink": {

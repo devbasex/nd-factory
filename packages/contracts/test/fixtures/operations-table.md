@@ -83,6 +83,7 @@
 | `local_inputs.create` | `/v1/local_inputs/create` | F28 | 依頼と材料の読み出しだけ（`local_inputs.list`） | `human_only` | 書く |
 | `local_inputs.withdraw` | `/v1/local_inputs/withdraw` | F28 | 依頼と材料の読み出しだけ（`local_inputs.list`） | `human_only` | 書く |
 | `session_containers.list` | `/v1/session_containers/list` | F30 | ツール | — | 読む（read） |
+| `session_queues.list` | `/v1/session_queues/list` | F31 | ツール | — | 読む（read） |
 | `session_containers.create` | `/v1/session_containers/create` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.stop` | `/v1/session_containers/stop` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.resume` | `/v1/session_containers/resume` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
@@ -143,6 +144,7 @@
 | F30（`session_containers.*`）とセッションのコンテナの指示を受け渡す 2 つのルート（`/v1/machine/session_instructions/list`・`/v1/machine/session_reports/create`） | #617 |
 | F33（`machine_registrations.*`）と、マシンが登録コードで登録する 2 つのルート（`/v1/machine/registrations/create`・`/v1/machine/registration_confirmations/create`） | #619 |
 | F27 の `ndf run` の進み具合（`local_runs.*`） | #402 |
+| F31 のセッションのキュー（`session_queues.*`） | #625 |
 | F11〜F13（`approvals.*`・`stopped_issues.list`）と、承認資料を送るルート `/v1/machine/approvals/create` | #8 |
 | F14・F15（`notices.*`・`notification_targets.*`） | #286 |
 | F16・F20（`delegations.*`・`audit_records.list`） | #11 |

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { branchName, sessionContainerState, sessionProblem, sessionStep, unsavedWork } from "../rows/local.ts";
+import { branchName, sessionContainerState, sessionProblem, sessionQueue, type SessionQueue, sessionStep, unsavedWork } from "../rows/local.ts";
 import { githubRepo } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -11,6 +11,8 @@ import { list, one, PROJECT_A, uuid } from "./samples.ts";
 // F30: セッションのコンテナ（#617）。始める・停止する・再開する・削除するのは、マシンの持ち主本人のログインだけ。
 // どれも指示を残すだけで、コンテナはマシンの nd ランタイムが作る（machines.md の「セッションのコンテナ」）
 const { read, human } = ownedBy("#617");
+// F31: セッションのキューと実行の詳細を読む（#625）。nd ランタイムが送った値を読むだけで、キューを操作する手段は持たない
+const { read: readQueue } = ownedBy("#625");
 
 const MACHINE = `mch_${uuid(0xe201)}`;
 
@@ -54,6 +56,42 @@ const CONTAINERS: SessionContainer[] = [
   container(4, { state: "stopped", unsaved: { changes: 2, commits: 1, stashes: 0, unknown: false } }),
 ];
 
+// セッションのキュー。received_at は nd ランタイムから受けた時刻
+const sessionQueueRow = z.strictObject({ machine_id: idOf("mch"), session_id: idOf("ses"), queue: sessionQueue, received_at: at });
+
+const QUEUE: SessionQueue = {
+  status_version: "1",
+  state: "running",
+  concurrency: 2,
+  running: 3,
+  items: [
+    { kind: "issue", repo: "web", name: "#101", result: "asking", reason: "本番へのマージの承認を待っている", title: "ログインの後に元のページへ戻す", position: null, waits: null },
+    { kind: "issue", repo: "web", name: "#102", result: "stuck", reason: "検査が 3 回落ちた", title: "一覧の並び順を直す", position: null, waits: null },
+    { kind: "issue", repo: "web", name: "#103", result: "running", reason: null, title: "CSV で書き出す", position: null, waits: null },
+    { kind: "issue", repo: "web", name: "#104", result: "queued", reason: null, title: "用語集を足す", position: 1, waits: [{ kind: "slot", issues: [] }] },
+    { kind: "issue", repo: "web", name: "#105", result: "blocked", reason: null, title: "手順に WSL2 を足す", position: null, waits: [{ kind: "blocked_by", issues: [{ repo: "acme/web", number: 104 }] }] },
+  ],
+  runs: [
+    {
+      repo: "web",
+      issue: 102,
+      result: "stopped",
+      step: "check",
+      reason: "検査が 3 回落ちた",
+      pr: null,
+      usd: 1.2,
+      started_at: "2026-01-02T23:00:00.000Z",
+      updated_at: "2026-01-02T23:40:00.000Z",
+      steps: [
+        { id: "build", label: "コードを書く", state: "done", seconds: 600, retries: 0, output: null },
+        { id: "check", label: "検査する", state: "failed", seconds: 412, retries: 3, output: { text: "1 failed, 210 passed", truncated: true } },
+        { id: "pr", label: "PR を作る", state: "pending", seconds: null, retries: 0, output: null },
+      ],
+    },
+    { repo: "web", issue: 106, result: "done", step: "close", reason: null, pr: 120, usd: 2.5, started_at: null, updated_at: "2026-01-02T22:00:00.000Z", steps: null },
+  ],
+};
+
 const CREATE_FIELDS = z.strictObject({
   machine_id: idOf("mch"),
   repository: githubRepo,
@@ -81,6 +119,13 @@ export const SESSION_CONTAINER_OPERATIONS = [
     result: okList(sessionContainer),
     rowId: "session_id",
     examples: { normal: [list(CONTAINERS)], edge: [list([])] },
+  }),
+  // 自分のマシンの 1 つのセッションのキュー。まだ届いていなければ空の一覧
+  readQueue("session_queues.list", ["F31"], {
+    item: z.strictObject({ machine_id: idOf("mch"), session_id: idOf("ses") }),
+    result: okList(sessionQueueRow),
+    rowId: "session_id",
+    examples: { normal: [list([{ machine_id: MACHINE, session_id: container(1, {}).session_id, queue: QUEUE, received_at: "2026-01-02T23:59:00.000Z" }])], edge: [list([])] },
   }),
   human("session_containers.create", ["F30"], "session_containers.list", IDEMPOTENT, {
     fields: CREATE_FIELDS,

@@ -2047,6 +2047,21 @@
       }
     ],
 
+    "session_queues.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
     "session_containers.create": [
       {
         "code": "item_invalid",

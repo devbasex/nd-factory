@@ -1,9 +1,9 @@
-import type { SessionReport } from "@nd-factory/contracts/machine-endpoint";
+import type { HeartbeatQueue, SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { connectionCodec } from "@nd-factory/contracts/rows/local";
 import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
-import { containersHeartbeat, sessionInstructions, sessionReportsCreate } from "../../src/modules/local/containers.ts";
+import { containersHeartbeat, queuesHeartbeat, sessionInstructions, sessionReportsCreate } from "../../src/modules/local/containers.ts";
 import { bodyOf, fakeConnections, heartbeatBody, newEnv, send, serverNonceOf } from "./machine-harness.ts";
 import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OTHER_PRJ, OUTSIDER, OWNER, PRJ, refusal, T0, uuid, world } from "./sprint-world.ts";
 
@@ -193,5 +193,45 @@ describe("ハートビート", () => {
     expect([listed.statusCode, bodyOf(listed)["instructions"]]).toEqual([200, []]);
     const reported = await send(e, { path: "/v1/machine/session_reports/create", body: { reports: [{ session_id: `ses_${uuid(1)}`, generation: 1, kind: "running" }] }, token, nonce: serverNonceOf(listed) });
     expect([reported.statusCode, bodyOf(reported)["results"]]).toEqual([200, ["closed"]]);
+  });
+});
+
+describe("セッションのキュー", () => {
+  const queueOf = (name: string): HeartbeatQueue["queue"] => ({
+    status_version: "1",
+    state: "running",
+    concurrency: 2,
+    running: 1,
+    items: [{ kind: "issue", repo: "web", name, result: "running", reason: null, title: null, position: null, waits: null }],
+    runs: [],
+  });
+  const read = (at: ReturnType<typeof setup>, session_id: string, principal = human(OWNER)) => at.read(principal, "session_queues.list", { machine_id: MCH, session_id });
+
+  it("セッションごとに書き、読むと指したセッションのキューだけを返す", async () => {
+    const at = setup();
+    const a = (await at.running()) as Id<"ses">;
+    const b = (await at.running()) as Id<"ses">;
+    await queuesHeartbeat(at.db, MCH, [{ session_id: a, queue: queueOf("#1") }, { session_id: b, queue: queueOf("#2") }], at.now.ms);
+    expect((await read(at, a)).items).toEqual([{ machine_id: MCH, session_id: a, queue: queueOf("#1"), received_at: new Date(at.now.ms).toISOString() }]);
+    expect((await read(at, b)).items).toMatchObject([{ session_id: b, queue: { items: [{ name: "#2" }] } }]);
+  });
+
+  it("行の無いセッションのキューは捨て、持ち主でない人には返さない", async () => {
+    const at = setup();
+    const a = (await at.running()) as Id<"ses">;
+    const unknown = `ses_${uuid(0x99)}` as Id<"ses">;
+    await queuesHeartbeat(at.db, MCH, [{ session_id: unknown, queue: queueOf("#1") }, { session_id: a, queue: queueOf("#3") }], at.now.ms);
+    expect((await read(at, unknown)).items).toEqual([]);
+    expect((await read(at, a, human(MEMBER))).items).toEqual([]);
+    expect((await read(at, a)).items).toHaveLength(1);
+  });
+
+  it("セッションを削除すると、キューも消える", async () => {
+    const at = setup();
+    const a = (await at.running()) as Id<"ses">;
+    await queuesHeartbeat(at.db, MCH, [{ session_id: a, queue: queueOf("#1") }], at.now.ms);
+    await at.change("delete", a);
+    expect(await at.report(a, { kind: "deleted" })).toEqual(["recorded"]);
+    expect((await read(at, a)).items).toEqual([]);
   });
 });

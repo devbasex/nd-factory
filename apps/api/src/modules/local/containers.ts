@@ -1,6 +1,17 @@
-import { type HeartbeatContainers, type SessionInstruction, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
+import { type HeartbeatContainers, type HeartbeatQueue, type SessionInstruction, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { sameValue } from "@nd-factory/contracts/row-codec";
-import { type MachineRow, SESSION_CONTAINERS_MAX, SESSION_PROBLEM_TEXT_MAX, sessionContainerCodec, sessionContainerKey, type SessionContainerRow, type UnsavedWork } from "@nd-factory/contracts/rows/local";
+import {
+  type MachineRow,
+  SESSION_CONTAINERS_MAX,
+  SESSION_PROBLEM_TEXT_MAX,
+  sessionContainerCodec,
+  sessionContainerKey,
+  type SessionContainerRow,
+  sessionQueueCodec,
+  sessionQueueKey,
+  type SessionQueueRow,
+  type UnsavedWork,
+} from "@nd-factory/contracts/rows/local";
 import { repositoryCodec } from "@nd-factory/contracts/rows/projects";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -16,7 +27,7 @@ import { ownMachine } from "./inputs.ts";
 import { localReadAllowed } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
-// セッションのコンテナ（#617）。持ち主の 5 つの操作と、エンドポイント machine が照合の後に呼ぶ 3 つの部品。
+// セッションのコンテナ（#617）とセッションのキュー（#625）。持ち主の 6 つの操作と、エンドポイント machine が照合の後に呼ぶ 4 つの部品。
 // 操作は行に指示を残すだけで、コンテナはマシンの nd ランタイムが作る（docs/nd-factory/detail/machines.md の「セッションのコンテナ」）
 
 // 指示を残してからこの間だけ、画面が読むたびにマシンを起こす（ミリ秒）。後はハートビートの応答が知らせる
@@ -29,6 +40,10 @@ const accepted = (row: Pick<SessionContainerRow, "session_id" | "state">, writes
 
 const readContainers = async (db: Db, machineId: string): Promise<SessionContainerRow[]> => (await loadAll<SessionContainerRow>(db, sessionContainerCodec, `MACHINE#${machineId}`, "CONTAINER#", "local")).map((l) => l.row);
 const readContainer = async (db: Db, machineId: string, sessionId: string): Promise<SessionContainerRow | null> => (await load<SessionContainerRow>(db, sessionContainerCodec, sessionContainerKey({ machine_id: machineId, session_id: sessionId }), "local"))?.row ?? null;
+
+// セッションのキューを残す長さ（秒）。セッションを削除すると、待たずに消す
+const QUEUE_RETENTION_SECONDS = 30 * 86_400;
+const ANY = cond.or(cond.exists("pk"), cond.notExists("pk"));
 
 type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed">>;
 
@@ -89,6 +104,20 @@ function listHandler(deps: LocalDeps): Handler {
     return { result: { ok: true, items, next_cursor: null }, writes: [] };
   };
 }
+
+// 自分のマシンの 1 つのセッションのキュー。ほかのセッションの行は読まない。まだ届いていないか期限を過ぎていれば空
+const queuesListHandler: Handler = async (raw, ctx) => {
+  const item = raw as { readonly machine_id: string; readonly session_id: string };
+  const { principal } = ctx;
+  const empty: HandlerOutput = { result: { ok: true, items: [], next_cursor: null }, writes: [] };
+  if ((principal.kind !== "human" && principal.kind !== "delegation") || !localReadAllowed(principal, principal.userId)) return empty;
+  const machine = (await readOwnerMachines(ctx.db, principal.userId)).find((m) => m.state !== "deleted" && m.machine_id === item.machine_id);
+  const sessionId = parseId("ses", item.session_id);
+  if (machine === undefined || sessionId === null) return empty;
+  const row = (await load<SessionQueueRow>(ctx.db, sessionQueueCodec, sessionQueueKey({ machine_id: machine.machine_id, session_id: sessionId }), "local"))?.row ?? null;
+  if (row === null || row.expire_at * 1000 <= ctx.clock.epochMs()) return empty;
+  return { result: { ok: true, items: [{ machine_id: row.machine_id, session_id: row.session_id, queue: row.queue, received_at: row.received_at }], next_cursor: null }, writes: [] };
+};
 
 type CreateItem = { readonly project_id: string; readonly machine_id: string; readonly repository: string; readonly branch?: string };
 
@@ -158,6 +187,7 @@ const remove: Change = (row, ctx, _machine, item) => {
 
 export const sessionContainersHandlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => ({
   "session_containers.list": listHandler(deps),
+  "session_queues.list": queuesListHandler,
   "session_containers.create": createHandler,
   "session_containers.stop": changeHandler(stop),
   "session_containers.resume": changeHandler(resume),
@@ -181,6 +211,18 @@ export async function containersHeartbeat(db: Db, machineId: Id<"mch">, sessions
     await write(db, patched(row, actual === undefined ? { state: "failed", step: "container", problem: { code: "container_missing", text: "" } } : { state: actual }, now));
   }
   return rows.some((row) => row.instruction !== null);
+}
+
+// 送られたセッションのキューで、行を丸ごと上書きする。このマシンに行の無いセッション（削除したものと、知らないもの）のキューは捨てる
+export async function queuesHeartbeat(db: Db, machineId: Id<"mch">, queues: readonly HeartbeatQueue[], nowMs: number): Promise<void> {
+  if (queues.length === 0) return;
+  const known = new Set((await readContainers(db, machineId)).map((row) => row.session_id));
+  const received_at = new Date(nowMs).toISOString();
+  for (const { session_id, queue } of queues) {
+    if (!known.has(session_id)) continue;
+    const item = rowToCreate(sessionQueueCodec, { version: 1, machine_id: machineId, session_id, queue, received_at, expire_at: Math.floor(nowMs / 1000) + QUEUE_RETENTION_SECONDS });
+    await write(db, { ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY });
+  }
 }
 
 // まだ終えていない指示を、作った順（セッションの ID の順）に返す
@@ -218,8 +260,15 @@ export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports
       results.push("closed");
       continue;
     }
-    const item: TransactItem = after === "deleted" ? { table: "local", op: "delete", key: sessionContainerKey(row), condition: cond.eq("version", row.version), onConflict: "fail" } : patched(row, after, new Date(nowMs).toISOString());
-    if (!(await write(db, item))) throw new Error("セッションのコンテナの行の書き込みが外れた");
+    // 削除したセッションのキューは、行と一緒に消す
+    const items: TransactItem[] =
+      after === "deleted"
+        ? [
+            { table: "local", op: "delete", key: sessionContainerKey(row), condition: cond.eq("version", row.version), onConflict: "fail" },
+            { table: "local", op: "delete", key: sessionQueueKey(row), condition: ANY, onConflict: "fail" },
+          ]
+        : [patched(row, after, new Date(nowMs).toISOString())];
+    if (!(await writeAtomically(db, items)).ok) throw new Error("セッションのコンテナの行の書き込みが外れた");
     results.push("recorded");
   }
   return results;

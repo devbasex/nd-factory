@@ -451,6 +451,12 @@
   },
   {
     "method": "POST",
+    "path": "/v1/session_queues/list",
+    "operation": "session_queues.list",
+    "endpoint": "user"
+  },
+  {
+    "method": "POST",
     "path": "/v1/session_containers/create",
     "operation": "session_containers.create",
     "endpoint": "user"

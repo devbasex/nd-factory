@@ -1,0 +1,181 @@
+import type { ListRow } from "../../app/operations.ts";
+import type { MessageKey } from "../../i18n/translate.ts";
+
+// セッションのキューを、パネルの組と帯の件数に分ける（docs/nd-factory/detail/web-screens.md の「キューと実行の詳細」）。
+// NDF の状態の語は nd ランタイムが訳さずに送るので、ここで知っている語だけを言い換え、知らない語は NDF の文をそのまま出す。
+// 題・並び順・待つ理由・上限を持たない前の NDF の値でも、読めた範囲で組む
+
+export type QueueRow = ListRow<"session_queues.list">;
+export type SessionQueue = QueueRow["queue"];
+export type QueueItem = SessionQueue["items"][number];
+export type QueueRun = SessionQueue["runs"][number];
+export type QueueStep = NonNullable<QueueRun["steps"]>[number];
+
+/** パネルの組。並びはパネルに出す順 */
+export const GROUPS = ["approval", "failed", "running", "paused", "waiting", "other", "done"] as const;
+export type QueueGroup = (typeof GROUPS)[number];
+
+/** 状態の出し方。知っている語は文言の鍵、知らない語は NDF の語をそのまま */
+export type StateLabel = { key: MessageKey } | { text: string };
+/** 待つ理由の出し方。issues は blocked by の相手 */
+export type WaitLabel = { key: MessageKey; issues: string } | { text: string };
+
+export type QueueEntry = {
+  /** 行の鍵と、実行の詳細を開く値。Issue でない行（リリースの判断・認証）は issue が null */
+  key: string;
+  repo: string;
+  issue: number | null;
+  name: string;
+  title: string | null;
+  group: QueueGroup;
+  state: StateLabel;
+  reason: string | null;
+  position: number | null;
+  waits: WaitLabel[];
+  run: QueueRun | null;
+};
+
+export type QueueView = {
+  groups: Record<QueueGroup, QueueEntry[]>;
+  /** 同時実行の数（実行中だけを数える）と上限。上限を持たない前の NDF では null */
+  slots: { running: number; limit: number | null; over: boolean };
+  /** 計画が中断しているか（中断を求めて止まるのを待っている間も含む） */
+  paused: boolean;
+};
+
+/** キューの `ndf queue --status` の語。組と、状態の文言 */
+const ITEM_RESULTS: Readonly<Record<string, { group: QueueGroup; key: MessageKey }>> = {
+  running: { group: "running", key: "local.queue.result.running" },
+  queued: { group: "waiting", key: "local.queue.result.queued" },
+  blocked: { group: "waiting", key: "local.queue.result.blocked" },
+  locked: { group: "waiting", key: "local.queue.result.locked" },
+  answered: { group: "waiting", key: "local.queue.result.answered" },
+  asking: { group: "approval", key: "local.queue.result.asking" },
+  stuck: { group: "failed", key: "local.queue.result.stuck" },
+  repeated: { group: "failed", key: "local.queue.result.repeated" },
+  auth_stopped: { group: "failed", key: "local.queue.result.auth_stopped" },
+  verifying: { group: "done", key: "local.queue.result.verifying" },
+  done: { group: "done", key: "local.queue.result.done" },
+};
+
+/** 実行の `ndf run --status` の語。キューに無い実行（会話から流したものと、終わったもの）に使う */
+const RUN_RESULTS: Readonly<Record<string, { group: QueueGroup; key: MessageKey }>> = {
+  running: { group: "running", key: "local.queue.result.running" },
+  waiting: { group: "approval", key: "local.queue.result.asking" },
+  stopped: { group: "failed", key: "local.queue.result.stuck" },
+  lost: { group: "failed", key: "local.queue.result.lost" },
+  stopped_by_user: { group: "paused", key: "local.queue.result.paused" },
+  done: { group: "done", key: "local.queue.result.done" },
+  partial: { group: "done", key: "local.queue.result.verifying" },
+  skipped_closed: { group: "done", key: "local.queue.result.skipped_closed" },
+};
+
+/** 待つ理由（`waits[].kind`） */
+const WAIT_KEYS: Readonly<Record<string, MessageKey>> = {
+  slot: "local.queue.wait.slot",
+  blocked_by: "local.queue.wait.blocked_by",
+  account_limit: "local.queue.wait.account_limit",
+  auth: "local.queue.wait.auth",
+  paused: "local.queue.wait.paused",
+  other_machine: "local.queue.wait.other_machine",
+};
+
+const PAUSED_STATES = new Set(["paused", "pausing"]);
+
+const issueOf = (name: string): number | null => (/^#\d+$/.test(name) ? Number(name.slice(1)) : null);
+
+function waitOf(wait: NonNullable<QueueItem["waits"]>[number]): WaitLabel {
+  const key = WAIT_KEYS[wait.kind];
+  if (key === undefined) return { text: wait.kind };
+  return { key, issues: wait.issues.map((i) => `${i.repo}#${i.number}`).join("・") };
+}
+
+function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): QueueEntry {
+  const known = ITEM_RESULTS[item.result];
+  // リリースの判断を問う行は、承認待ちと同じ組で、文言を分ける
+  const state: StateLabel = known === undefined ? { text: item.result } : item.kind === "release" && item.result === "asking" ? { key: "local.queue.result.release" } : { key: known.key };
+  const running = known?.group === "running";
+  return {
+    key: `${item.repo}/${item.name}`,
+    repo: item.repo,
+    issue: item.kind === "issue" ? issueOf(item.name) : null,
+    name: item.name,
+    title: item.title,
+    // 中断している計画の実行中は、中断として出す（同時実行に数えない）
+    group: known === undefined ? "other" : running && paused ? "paused" : known.group,
+    state: running && paused ? { key: "local.queue.result.paused" } : state,
+    reason: item.reason,
+    position: item.position,
+    waits: (item.waits ?? []).map(waitOf),
+    run,
+  };
+}
+
+function runEntry(run: QueueRun): QueueEntry {
+  const known = RUN_RESULTS[run.result];
+  return {
+    key: `${run.repo}/#${run.issue}`,
+    repo: run.repo,
+    issue: run.issue,
+    name: `#${run.issue}`,
+    title: null,
+    group: known?.group ?? "other",
+    state: known === undefined ? { text: run.result } : { key: known.key },
+    reason: run.reason,
+    position: null,
+    waits: [],
+    run,
+  };
+}
+
+/** キューを組に分ける。キューの行を先に、キューに無い実行を後に置き、待機中は並び順に並べる */
+export function queueView(queue: SessionQueue): QueueView {
+  const paused = queue.state !== null && PAUSED_STATES.has(queue.state);
+  const runOf = (item: QueueItem): QueueRun | null => {
+    const issue = item.kind === "issue" ? issueOf(item.name) : null;
+    return issue === null ? null : (queue.runs.find((r) => r.issue === issue && r.repo === item.repo) ?? null);
+  };
+  const fromItems = queue.items.map((item) => itemEntry(item, runOf(item), paused));
+  const listed = new Set(fromItems.map((e) => e.key));
+  const fromRuns = queue.runs.filter((run) => !listed.has(`${run.repo}/#${run.issue}`)).map(runEntry);
+  const groups = Object.fromEntries(GROUPS.map((g) => [g, [] as QueueEntry[]])) as Record<QueueGroup, QueueEntry[]>;
+  for (const entry of [...fromItems, ...fromRuns]) groups[entry.group].push(entry);
+  groups.waiting.sort((a, b) => (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER));
+  // 同時実行に数えるのは実行中だけ。NDF が数を出す版ではそれを使う
+  const running = paused ? 0 : (queue.running ?? groups.running.length);
+  const limit = queue.concurrency;
+  return { groups, slots: { running, limit, over: limit !== null && running > limit }, paused };
+}
+
+/** 会話の見出しの下の帯の件数。キューの無いセッションでは null */
+export function queueCounts(queue: SessionQueue | null): { approval: number; failed: number; running: number; waiting: number } | null {
+  if (!hasQueue(queue)) return null;
+  const { groups } = queueView(queue);
+  return { approval: groups.approval.length, failed: groups.failed.length, running: groups.running.length, waiting: groups.waiting.length };
+}
+
+/** キューか実行があるか。無ければ、何をすれば始まるかを案内する */
+export function hasQueue(queue: SessionQueue | null): queue is SessionQueue {
+  return queue !== null && (queue.state !== null || queue.items.length > 0 || queue.runs.length > 0);
+}
+
+/** 実行の詳細に出す 1 件。キューにも実行にも無ければ null */
+export function findEntry(queue: SessionQueue | null, repo: string | null, issue: number | null): QueueEntry | null {
+  if (queue === null || issue === null) return null;
+  const { groups } = queueView(queue);
+  return GROUPS.flatMap((g) => groups[g]).find((e) => e.issue === issue && (repo === null || e.repo === repo)) ?? null;
+}
+
+/** 工程の状態（`step_progress[].state`）の文言。知らない語は NDF の語をそのまま */
+const STEP_KEYS: Readonly<Record<string, MessageKey>> = {
+  done: "local.queue.step.done",
+  running: "local.queue.step.running",
+  failed: "local.queue.step.failed",
+  waiting: "local.queue.step.waiting",
+  pending: "local.queue.step.pending",
+  skipped: "local.queue.step.skipped",
+};
+export const stepLabel = (state: string): StateLabel => (STEP_KEYS[state] === undefined ? { text: state } : { key: STEP_KEYS[state] });
+
+/** かかった時間を分と秒に分ける */
+export const minutesOf = (seconds: number): { m: number; s: number } => ({ m: Math.floor(seconds / 60), s: seconds % 60 });

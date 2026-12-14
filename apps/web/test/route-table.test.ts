@@ -32,10 +32,10 @@ describe("画面マップの表", () => {
     expect(documented).toHaveLength(15);
     expect(ROUTES.map((r) => [r.id, r.path])).toEqual(documented);
   });
-  it("R17 は手元の会話の path で、会話を読む 3 つと問いに答える 3 つの操作を持つ", () => {
+  it("R17 は手元の会話の path で、会話を読む 3 つと問いに答える 3 つと、セッションのキューを読む操作を持つ", () => {
     const route = ROUTES.find((r) => r.id === "R17");
     expect(route?.path).toBe("/m/:machineId/c/:containerId/sessions/:sessionId");
-    expect(route?.operations).toEqual(["machines.list", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw"]);
+    expect(route?.operations).toEqual(["machines.list", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw", "session_queues.list"]);
     expect(isMapPath("/m/mch_1/c/host/sessions/organizer-1")).toBe(true);
   });
   it("画面の path だけを画面マップの path と判定する", () => {
