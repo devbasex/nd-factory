@@ -83,6 +83,10 @@ const runtimeStateSchema = z.looseObject({
   /** 応答で受けたサーバーの nonce・WebSocket の URL・リクエストの間隔（秒） */
   server_nonce: z.string().optional(),
   socket_url: z.string().optional(),
+  /** 応答の署名の検証で固定した配布キーのフィンガープリントと、切り替える前のもの。無ければ、署名の無い応答も受ける */
+  response_trust: z.object({ key: z.string(), previous: z.object({ key: z.string(), switched_at: z.number() }).optional() }).optional(),
+  /** 検証できない応答を受け、まだ報告していない */
+  response_unverified: z.literal(true).optional(),
   request_interval_seconds: z.number().optional(),
   /** 消したコンテナのディレクトリの後片付け（`sweepOnce`）が最後に成功した時刻（ミリ秒） */
   last_sweep_at: z.number().optional(),

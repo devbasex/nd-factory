@@ -33,11 +33,11 @@ async function initKey(): Promise<void> {
   expect(code).toBe(0);
 }
 
-async function register(opts: { api: string; yes?: boolean; stdin?: string; answers?: string[]; interactive?: boolean }) {
+async function register(opts: { api: string; distributionKey?: string; yes?: boolean; stdin?: string; answers?: string[]; interactive?: boolean }) {
   const fake = fakeIo({ home: root, stdin: opts.stdin ?? `${TOKEN}\n`, answers: opts.answers ?? [], interactive: opts.interactive ?? false });
   const code = await registerCommand(
     dir,
-    { api: opts.api, ...(opts.yes === undefined ? {} : { yes: opts.yes }) },
+    { api: opts.api, ...(opts.yes === undefined ? {} : { yes: opts.yes }), ...(opts.distributionKey === undefined ? {} : { distributionKey: opts.distributionKey }) },
     fake.io,
     { version: "0.1.0", sleep: async () => undefined },
   );
@@ -117,6 +117,18 @@ describe("registerCommand", () => {
     expect(result.err.join("\n")).not.toContain(TOKEN);
     expect((await stat(join(dir, SEND_AT_FILE))).mode & 0o777).toBe(0o600);
     await expect(stat(join(dir, REREGISTER_FLAG_FILE))).rejects.toThrow();
+  });
+
+  it("渡された配布キーを固定し、署名の無い応答では登録を終えない。登録し直すと、前の固定を外す", async () => {
+    await initKey();
+    server = await startServer((_req, res) => reply(res, 200, { request_interval_seconds: 60, token: NEW_TOKEN }));
+    expect((await register({ api: server.origin, distributionKey: "short" })).code).toBe(2);
+    const refused = await register({ api: server.origin, yes: true, distributionKey: "k".repeat(43) });
+    expect(refused.code).toBe(1);
+    expect(refused.err.join("\n")).toContain("署名を検証できませんでした");
+    expect(await readState(dir)).toMatchObject({ token: TOKEN, machine_state: "pending", response_trust: { key: "k".repeat(43) } });
+    expect((await register({ api: server.origin, yes: true })).code).toBe(0);
+    expect((await readState(dir))!.response_trust).toBeUndefined();
   });
 
   it("応答の新しい token を状態へ書く", async () => {

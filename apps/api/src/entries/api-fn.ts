@@ -12,6 +12,7 @@ import { createDb, dynamoDocumentClient, TABLE_PURPOSES, type Db, type TableName
 import { dispatch, readHttpCall, writeHttpResponse, type DispatchDeps, type Handler, type HttpEvent, type HttpResponse } from "@nd-factory/core/dispatch";
 import { parseId } from "@nd-factory/core/ids";
 import { createLogger, type LogContext, type Logger } from "@nd-factory/core/log";
+import { createResponseSigner } from "@nd-factory/core/response-signature";
 import { awsClient, callHttp, type OutboundDeps } from "@nd-factory/core/outbound";
 import { createAuditHandlers } from "../modules/audit/index.ts";
 import { approvalTargetOf, createDecisionHandlers } from "../modules/decisions/index.ts";
@@ -19,6 +20,7 @@ import { createLocalHandlers, createLocalMachineRoutes, localTargetOf } from "..
 import { createConnectionApi } from "../modules/local/wake.ts";
 import { createMachineHandler, createMachineHandlers, machineDepsOf, machineTargetOf } from "../modules/machines/index.ts";
 import type { MachineEndpointDeps } from "../modules/machines/machine-auth.ts";
+import { kmsResponseKey } from "../modules/machines/response-key.ts";
 import { createNoticeHandlers, type NoticeModuleDeps } from "../modules/notices/index.ts";
 import { createSecretStore } from "../modules/notices/secrets.ts";
 import { createSender, vapidOf } from "../modules/notices/send.ts";
@@ -333,11 +335,16 @@ export type ApiClients = {
 export function machineEndpointDepsOf(env: Readonly<Record<string, string | undefined>>, client?: DynamoDBDocumentClient): MachineEndpointDeps {
   const management = env["MACHINE_SOCKET_ENDPOINT"];
   const socketUrl = env["MACHINE_SOCKET_URL"];
+  const responseKeyArn = env["RESPONSE_KEY_ARN"];
+  const machineDeps = machineDepsOf(env);
+  const { responseChain } = machineDeps;
+  const clock = createClock();
   return {
-    ...machineDepsOf(env),
+    ...machineDeps,
+    ...(responseKeyArn === undefined || responseKeyArn.length === 0 || responseChain === null ? {} : { signResponse: createResponseSigner({ chain: responseChain, responseKey: () => kmsResponseKey(responseKeyArn), clock }) }),
     ...(management === undefined || management.length === 0 ? {} : { connections: createConnectionApi(management) }),
     db: createDb(client ?? dynamoDocumentClient(), tableNamesOf(env)),
-    clock: createClock(),
+    clock,
     logFor: (context) => createLogger(context),
     socketUrl: socketUrl === undefined || socketUrl.length === 0 ? null : socketUrl,
   };

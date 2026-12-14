@@ -749,7 +749,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     return places;
   };
 
-  const heartbeatBody = (current: HostScan, places: HeartbeatPlace[] | undefined): HeartbeatRequest => {
+  const heartbeatBody = (current: HostScan, places: HeartbeatPlace[] | undefined, unverified: boolean): HeartbeatRequest => {
     const readAt = new Date(now()).toISOString();
     const names = new Map((containerScan?.reported ?? []).map((n) => [keyOf(n.containerId, n.sessionId), n.containerName]));
     // 一時停止の間は、在ることも送らない（sessions と statuses を空にする）
@@ -791,6 +791,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       no_organizer: current.noOrganizer && (containerScan?.noOrganizer ?? true),
       rejected_sessions: rejected.filter((item) => item.scope === "session").length,
       key_storage: initial.key_storage,
+      ...(unverified ? { reports: ["response_unverified"] } : {}),
     });
   };
 
@@ -976,7 +977,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const current = await refresh();
     const places = await heartbeatPlaces();
     if (!muted && !paused) await checkProcesses(places ?? []);
-    const body = heartbeatBody(current, places);
+    const body = heartbeatBody(current, places, (await readState(dir))?.response_unverified === true);
     const sentAt = now();
     lastRequestAtMs = sentAt;
     lastRequestKind = "heartbeat";
@@ -984,6 +985,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const result = await sendSigned("heartbeats/create", body, ctx);
     if (result.kind !== "ok") return handleFailure(result);
     lastHeartbeatAtMs = sentAt;
+    if (body.reports !== undefined) await updateState(dir, ({ response_unverified: _reported, ...state }) => state);
     // 終わったと知らせた後に消えたファイルの分は、もう覚えておかない
     for (const { session } of vanished()) if (session.state?.kind === "ended") reported.delete(keyOf(session.container_id, session.session_id));
     const notices = new Map(reportedAll().map((notice) => [noticeKey(notice), notice]));

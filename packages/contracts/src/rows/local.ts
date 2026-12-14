@@ -114,6 +114,8 @@ export const machineRow = overwriteRow(1, {
   last_heartbeat_at: utcDateTime.optional(),
   runtime_version: z.string().min(1).max(64).optional(),
   clock_skew_seconds: z.int().optional(),
+  // nd ランタイムが、署名を検証できない応答を受けたと最後に報告した時刻
+  response_unverified_at: utcDateTime.optional(),
   collector_state: collectorState.optional(),
   // 最後のハートビートの値（nd pause の間は真）
   paused: z.boolean().optional(),

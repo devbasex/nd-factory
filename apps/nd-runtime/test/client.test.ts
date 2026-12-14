@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { createClock } from "@nd-factory/core/clock";
 import type { JWK } from "jose";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -12,6 +13,7 @@ import {
   sendSigned,
   type ClientContext,
 } from "../src/client.ts";
+import { makeInstallation, type Installation } from "../../../packages/core/test/fakes/response-keys.ts";
 import { createDeviceKey, loadSigner } from "../src/keystore.ts";
 import { readState, writeState, type RuntimeState } from "../src/state.ts";
 import { NEW_TOKEN, reply, startServer, TOKEN, verifyProof, type FakeServer } from "./support.ts";
@@ -237,5 +239,83 @@ describe("normalizeInterval", () => {
     expect(normalizeInterval(Number.NaN)).toBe(2);
     expect(normalizeInterval(undefined)).toBe(2);
     expect(normalizeInterval(60)).toBe(60);
+  });
+});
+
+describe("応答の署名の検証", () => {
+  /** api が署名して返すサーバー。null なら署名しない */
+  const signedServer = async (by: () => Installation | null, status = 200, body: unknown = { request_interval_seconds: 60, token: NEW_TOKEN }, headers: Record<string, string> = {}): Promise<FakeServer> =>
+    await startServer(async (req, res) => {
+      const response = { url: `${server!.origin}${req.path}`, requestNonce: String(req.headers["nd-request-nonce"]), status, body: new TextEncoder().encode(JSON.stringify(body)), header: (name: string) => headers[name] ?? null };
+      reply(res, status, body, { ...headers, ...(await by()?.sign(response)) });
+    });
+  const clock = createClock(() => Date.now());
+  const refused = { kind: "retry", reason: "response_unverified" };
+
+  it("固定した配布キーで検証できる応答だけを状態へ書く。署名の無い応答では token を進めず、報告する印を残す", async () => {
+    const api = await makeInstallation(clock);
+    let by: Installation | null = null;
+    server = await signedServer(() => by);
+    await seed(server.origin, { response_trust: { key: api.key } });
+    expect(await sendSigned("heartbeats/create", BODY, context())).toEqual(refused);
+    expect(await readState(dir)).toMatchObject({ token: TOKEN, machine_state: "pending", response_unverified: true });
+    by = await makeInstallation(clock);
+    expect(await sendSigned("heartbeats/create", BODY, context())).toEqual(refused);
+    by = api;
+    expect((await sendSigned("heartbeats/create", BODY, context())).kind).toBe("ok");
+    expect((await readState(dir))!.token).toBe(NEW_TOKEN);
+  });
+
+  it.each([302, 401, 426, 400])("署名の無い %i では、止まらず、版の食い違いの印も登録し直しの印も書かない", async (status) => {
+    server = await signedServer(() => null, status, { reason: "machine_suspended" }, { location: "/elsewhere" });
+    await seed(server.origin, { response_trust: { key: "k".repeat(43) } });
+    expect(await sendSigned("heartbeats/create", BODY, context())).toEqual(refused);
+    expect(server.requests).toHaveLength(1);
+    for (const file of [OUTDATED_FILE, REREGISTER_FLAG_FILE]) await expect(stat(join(dir, file))).rejects.toThrow();
+  });
+
+  it.each([429, 503])("API の手前が返した署名の無い %i は、送り直すだけで報告しない", async (status) => {
+    server = await signedServer(() => null, status, {}, { "retry-after": "86400" });
+    await seed(server.origin, { response_trust: { key: "k".repeat(43) } });
+    expect(await sendSigned("heartbeats/create", BODY, context())).toEqual({ kind: "retry", reason: String(status) });
+    expect((await readState(dir))!.response_unverified).toBeUndefined();
+  });
+
+  it("前から登録しているマシンは、署名の無い古い API の応答を受け、最初に検証できた応答で配布キーを固定する。後は署名の無い応答を受けない", async () => {
+    const api = await makeInstallation(clock);
+    let by: Installation | null = null;
+    server = await signedServer(() => by);
+    await seed(server.origin);
+    expect((await sendSigned("heartbeats/create", BODY, context())).kind).toBe("ok");
+    expect((await readState(dir))!.response_trust).toBeUndefined();
+    by = api;
+    expect((await sendSigned("heartbeats/create", BODY, context())).kind).toBe("ok");
+    expect((await readState(dir))!.response_trust).toEqual({ key: api.key });
+    by = null;
+    expect(await sendSigned("heartbeats/create", BODY, context())).toEqual(refused);
+  });
+
+  it("配布キーの切り替えの途中は、新しいキーへ進み、前のキーの応答を受けずに送り直す。報告はしない", async () => {
+    const before = await makeInstallation(clock);
+    const after = await makeInstallation(clock, { from: before.distribution });
+    let by = before;
+    server = await signedServer(() => by);
+    await seed(server.origin, { response_trust: { key: before.key } });
+    expect((await sendSigned("heartbeats/create", BODY, context())).kind).toBe("ok");
+    by = after;
+    expect((await sendSigned("heartbeats/create", BODY, context())).kind).toBe("ok");
+    by = before;
+    expect(await sendSigned("heartbeats/create", BODY, context())).toEqual(refused);
+    expect(await readState(dir)).toMatchObject({ response_trust: { key: after.key, previous: { key: before.key } } });
+    expect((await readState(dir))!.response_unverified).toBeUndefined();
+    by = after;
+    expect((await sendSigned("heartbeats/create", BODY, context())).kind).toBe("ok");
+  });
+
+  it("手元の時計がずれているときは、時計のずれとして止まる", async () => {
+    const api = await makeInstallation(clock);
+    server = await signedServer(() => api, 401, { reason: "dpop_invalid", detail: "clock_skew" });
+    await seed(server.origin, { response_trust: { key: api.key } });
+    expect(await sendSigned("heartbeats/create", BODY, context({ nowMs: () => Date.now() + 3_600_000 }))).toEqual({ kind: "stopped", exitCode: 1, status: 401, reason: "clock_skew" });
   });
 });

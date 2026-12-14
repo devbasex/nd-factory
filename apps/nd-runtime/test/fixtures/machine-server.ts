@@ -1,5 +1,6 @@
 import { approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type InputResult, type LaneInstruction, type LaneInstructionResult, laneInstructionResultsRequest, type MachineInput, type WatchedLane } from "@nd-factory/contracts/machine-endpoint";
-import { reply, startServer, type FakeServer, type Recorded } from "../support.ts";
+import type { ResponseSigner } from "@nd-factory/core/response-signature";
+import { reply as send, startServer, type FakeServer, type Recorded } from "../support.ts";
 
 // 偽のエンドポイント machine。ハートビートとチャンクの要求を形の検査にかけて記録し、チャンクはオフセットで照合して応答する。
 // DPoP の proof の照合は client.test.ts が受け持つので、ここでは見ない
@@ -40,6 +41,8 @@ export type MachineServer = {
   approvals: ApprovalRequest[];
   /** 要求の本文の検査で落ちたものの数 */
   invalid: number;
+  /** 応答に署名する関数。null なら署名しない（途中で替えられる） */
+  signer: ResponseSigner | null;
   close(): Promise<void>;
 };
 
@@ -59,11 +62,18 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     laneResults: [],
     approvals: [],
     invalid: 0,
+    signer: null,
     close: async () => undefined,
   };
   let heartbeatCount = 0;
   let chunkCount = 0;
-  const handle = (req: Recorded, res: Parameters<typeof reply>[0]): void => {
+  const handle = (req: Recorded, res: Parameters<typeof send>[0]): void => {
+    const reply: typeof send = (to, status, body, headers = {}) => {
+      if (server.signer === null) return send(to, status, body, headers);
+      const header = (name: string): string | null => Object.entries(headers).find(([key]) => key.toLowerCase() === name)?.[1] ?? null;
+      const response = { url: `${server.origin}${req.path}`, requestNonce: String(req.headers["nd-request-nonce"]), status, body: new TextEncoder().encode(body === undefined ? "" : JSON.stringify(body)), header };
+      void server.signer(response).then((signed) => send(to, status, body, { ...headers, ...signed }));
+    };
     server.paths.push(req.path);
     const json = JSON.parse(req.body.toString("utf8")) as unknown;
     if (req.path.endsWith("/heartbeats/create")) {

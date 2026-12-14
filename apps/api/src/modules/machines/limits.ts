@@ -45,6 +45,9 @@ export function localLimitsOf(env: Readonly<Record<string, string | undefined>>)
 // 最後の要求の検証を通ったハートビートから、オンラインと数える長さ（sprints.md の「設定の値」）
 export const ONLINE_WINDOW_MS = 600_000;
 
+// 検証できない応答を受けたという報告を、画面に出し続ける長さ
+const REPORT_WINDOW_MS = 7 * 86_400_000;
+
 // machines.list の 1 行の型は、契約の操作の定義から導く（手で写さない。MVV Value 13）
 type MachinesListOp = Extract<Operation, { name: "machines.list" }>;
 export type MachineListRow = Extract<ResultOf<MachinesListOp>, { ok: true }>["items"][number];
@@ -98,6 +101,7 @@ export function machineView(row: MachineRow, limits: LocalLimits, nowMs: number)
     max_stored_bytes: limits.maxStoredBytes,
     places: (row.places ?? []).map((p) => ({ container_id: p.container_id, container_name: p.container_name, state: p.state, last_seen_at: p.last_seen_at, removed_at: p.removed_at ?? null })),
     lanes: row.lanes ?? null,
+    response_unverified_at: row.response_unverified_at !== undefined && nowMs - Date.parse(row.response_unverified_at) <= REPORT_WINDOW_MS ? row.response_unverified_at : null,
   };
 }
 

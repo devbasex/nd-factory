@@ -3,11 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { laneInstructionResult, type LaneInstruction } from "@nd-factory/contracts/machine-endpoint";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createClock } from "@nd-factory/core/clock";
+import { makeInstallation } from "../../../packages/core/test/fakes/response-keys.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { createLaneRunner, LANE_INSTRUCTIONS_FILE, type LaneRunnerDeps } from "../src/lanes.ts";
 import { readLaneStatus } from "../src/ndf-runs.ts";
-import { writeState } from "../src/state.ts";
-import { createHarness, type Harness } from "./fixtures/run-harness.ts";
+import { readState, writeState } from "../src/state.ts";
+import { createHarness, START_MS, type Harness } from "./fixtures/run-harness.ts";
 
 const T0 = Date.parse("2026-12-13T15:00:00Z");
 const LANE = "lane_01890a5d-ac96-774b-bcce-000000000001" as const;
@@ -245,5 +247,41 @@ describe("runCommand: レーンの指示", () => {
     expect(ndf.calls).toHaveLength(1);
     expect(server.invalid).toBe(0);
     expect(JSON.parse(await readFile(join(h.dir, LANE_INSTRUCTIONS_FILE), "utf8"))).toMatchObject({ records: [{ key: LANE, generation: 1, result: { state: "launched" } }] });
+  });
+
+  it("応答を検証できない間は、新しい指示を実行せず、流しているものを止めない。検証できたら、報告してから続ける", async () => {
+    const time = { now: () => START_MS };
+    const api = await makeInstallation(createClock(() => time.now()));
+    h = await createHarness({ server: { interval: 60 }, state: { lane_repos: [{ path: repo, repo: "acme/web", concurrency: null }], response_trust: { key: api.key } } });
+    const { server, clock } = h;
+    time.now = () => clock.now();
+    server.signer = api.sign;
+    const ndf = fakeNdf();
+    ndf.run = async () => {
+      ndf.items = [item(12, "running")];
+      return json(0, {});
+    };
+    server.instructions = [start({ repository: "acme/web", issues: [12] })];
+    h.start({ ndf: ndf.runner, git });
+    await h.runUntil(() => server.laneResults.length === 1);
+
+    // 署名できない相手が、止める指示と新しい指示を返す
+    server.signer = null;
+    const next = { ...start({ repository: "acme/web", issues: [14] }), lane_id: "lane_01890a5d-ac96-774b-bcce-000000000002" } as LaneInstruction;
+    server.instructions = [start({ generation: 2, kind: "stop", issues: [12] }), next];
+    const before = server.paths.length;
+    await h.runFor(1_800_000);
+    expect(server.paths.length).toBeGreaterThan(before);
+    expect(server.paths.slice(before)).not.toContain("/v1/machine/lane_instructions/list");
+    expect(ndf.calls).toHaveLength(1);
+    expect((await readState(h.dir))?.response_unverified).toBe(true);
+
+    server.signer = api.sign;
+    server.instructions = [next];
+    server.heartbeats.length = 0;
+    await h.runUntil(() => server.laneResults.length === 2 && server.heartbeats.length >= 2);
+    expect(ndf.calls).toHaveLength(2);
+    expect(server.heartbeats[0]?.reports).toEqual(["response_unverified"]);
+    expect(server.heartbeats.at(-1)?.reports).toBeUndefined();
   });
 });

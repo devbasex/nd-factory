@@ -4,9 +4,10 @@ import { machineProblem, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/ma
 import { machineToken } from "@nd-factory/contracts/tokens";
 import { createClock } from "@nd-factory/core/clock";
 import { createDpopProof, type DpopSigner } from "@nd-factory/core/dpop";
+import { verifyResponse } from "@nd-factory/core/response-signature";
 import { newIdempotencyKey, newTokenSecret } from "@nd-factory/core/ids";
 import type { JWK } from "jose";
-import { isErrno, readState, writeFileAtomic, writeState, type RuntimeState } from "./state.ts";
+import { isErrno, readState, updateState, writeFileAtomic, writeState, type RuntimeState } from "./state.ts";
 
 // 手元のマシンの要求を 1 本送る。DPoP の proof とヘッダ `ND-Runtime-Version` を付け、応答の値を状態へ書く。
 // token・proof・サーバーの nonce は、ログにも戻り値の理由にも出さない
@@ -97,7 +98,21 @@ export async function sendSigned(route: MachineRoute, body: unknown, ctx: Client
       return { kind: "retry", reason: "network" };
     }
     const status = response.status;
-    const json = await readJson(response);
+    const received = new Uint8Array(await response.arrayBuffer().catch(() => new ArrayBuffer(0)));
+    const json = parseJson(received);
+
+    const trust = state.response_trust ?? null;
+    const verdict = await verifyResponse({ url, requestNonce: signed[REQUEST_NONCE_HEADER] ?? "", status, body: received, header: (name) => response.headers.get(name) }, trust, now());
+    if (verdict.ok) {
+      if (verdict.trust !== trust) await updateState(ctx.dir, (current) => ({ ...current, response_trust: verdict.trust }));
+    } else if (trust !== null || verdict.reason !== "unsigned") {
+      // 手元の時計がずれていると、正しい応答も時刻の検査を通らない。利用者が直せるので、時計のずれとして止める
+      if (verdict.reason === "clock" && status === 401 && isClockSkew(json)) return { kind: "stopped", exitCode: 1, status, reason: "clock_skew" };
+      // 5xx と 429 は、API の手前（API Gateway）が署名なしで返すことがあるので、報告しない
+      if (status >= 500 || status === 429) return { kind: "retry", reason: String(status) };
+      if (verdict.reason !== "previous_key") await updateState(ctx.dir, (current) => ({ ...current, response_unverified: true }));
+      return { kind: "retry", reason: "response_unverified" };
+    }
 
     if (status >= 200 && status < 300) {
       await commitSuccess(ctx.dir, state, response, json);
@@ -131,7 +146,7 @@ export async function sendSigned(route: MachineRoute, body: unknown, ctx: Client
       }
       if (reason === "machine_suspended" || reason === "machine_deleted" || reason === "unauthorized") {
         const machineState = reason === "machine_suspended" ? "suspended" : reason === "machine_deleted" ? "deleted" : state.machine_state;
-        await writeState(ctx.dir, { ...state, ...(machineState === undefined ? {} : { machine_state: machineState }) });
+        await updateState(ctx.dir, (current) => ({ ...current, ...(machineState === undefined ? {} : { machine_state: machineState }) }));
         await writeFileAtomic(join(ctx.dir, REREGISTER_FLAG_FILE), `${new Date(now()).toISOString()}\n`, 0o600);
         return { kind: "stopped", exitCode: 3, status, reason };
       }
@@ -237,9 +252,9 @@ async function recordSend(dir: string, atMs: number): Promise<void> {
   await writeFileAtomic(join(dir, SEND_AT_FILE), kept.join("\n") + "\n", 0o600);
 }
 
-async function readJson(response: Response): Promise<unknown> {
+function parseJson(body: Uint8Array): unknown {
   try {
-    return JSON.parse(await response.text());
+    return JSON.parse(new TextDecoder().decode(body));
   } catch {
     return null;
   }
