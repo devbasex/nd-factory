@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { resetDevice } from "./support/combos.ts";
-import { sentIds, snapshotCount } from "./support/device-db.ts";
+import { sentIds, snapshotCount, snapshotKinds } from "./support/device-db.ts";
 import { smallTargets } from "./support/measure.ts";
 
 // 確定待ち（I4）と、つながっていないときの 3 つの区分を、機能の画面から通して確かめる。送り先は生成したサンプルのダミーで、外へは何も送らない。
@@ -14,8 +14,8 @@ const SPRINT_A = `spr_${uuid(0xd001)}`;
 const OPEN = `apr_${uuid(0xd002)}`;
 const CLOSED = `apr_${uuid(0xd042)}`;
 const CHANGED = `apr_${uuid(0xd052)}`;
-// 見本の動いているオーガナイザー（packages/contracts/src/operations/organizers.ts の見本と同じ）
-const ORGANIZER_ACTIVE = `org_${uuid(0xc001)}`;
+// 見本の手元の会話（packages/contracts/src/operations/local-sessions.ts の見本と同じ）
+const SESSION = `/m/mch_${uuid(0xe201)}/c/host/sessions/organizer-1`;
 // 承認待ちの一覧で、押すと既読にする通知（承認の依頼 OPEN とスプリント SPRINT_A の未読の通知）
 const NOTICE_OPEN = `ntc_${uuid(0xf001)}`;
 const NOTICE_SPRINT = `ntc_${uuid(0xf002)}`;
@@ -97,31 +97,29 @@ test("確定待ちは、つながっていない間は確定せず、つなが�
 });
 
 test("つながっていないとき、つながってから押す操作は押せず、キャッシュして送る操作は溜めた順に送る", async ({ page, context }) => {
-  const nav = (name: string) => page.getByRole("navigation").getByRole("link", { name, exact: true }).first();
+  const bell = page.locator('[data-nav="approvals"]');
   const unread = (id: string) => waitingRow(page, id).locator("[data-unread]");
-  // つながってから押す操作は、R15 の会話の見出しの「終える」で確かめる（R2 は #4 から区画の印でオーガナイザーを読まず、
-  // 「オーガナイザーを立てる」を出さない。#10・#399 が区画を読むに替えるまで）
-  await page.goto(`${DUMMY}/p/${PROJECT_A}/organizers/${ORGANIZER_ACTIVE}`);
-  const end = button(page, "終える");
-  await expect(end).toBeEnabled();
+  // つながってから押す操作は、会話（R17）の文の欄の「送る」で確かめる
+  await page.goto(`${DUMMY}${SESSION}`);
+  const send = button(page, "送る");
+  await expect(send).toBeEnabled();
   // 画面は端末のデータへ置く前に読んだ値を先に出す。写しが置かれる前に移ると、外れた画面の応答は写しに残らず、
-  // つながっていない間に戻った会話が「つながると読めます」になる。会話と見出しの写しが置かれてから移る
-  await expect.poll(() => snapshotCount(page, "organizers")).toBe(1);
-  await expect.poll(() => snapshotCount(page, "organizer-messages")).toBe(1);
-  await nav("承認待ち").click();
+  // つながっていない間に戻った会話が「つながると読めます」になる。一覧と会話の写しが置かれてから移る
+  await expect.poll(() => snapshotKinds(page)).toEqual(expect.arrayContaining(["local-sessions", "local-messages"]));
+  await bell.click();
   await expect(unread(OPEN)).toBeVisible();
   await expect.poll(() => snapshotCount(page, "notices")).toBe(1);
 
   await context.setOffline(true);
   // 画面を読み直さずに（履歴で）会話へ戻る
   await page.goBack();
-  await expect(end).toBeDisabled();
+  await expect(send).toBeDisabled();
   // 押せない理由は注記で確かめる。has の中の locator は箱の中から探すので、main から始めない
-  await expect(main(page).locator(".nd-button-box", { has: page.getByRole("button", { name: "終える", exact: true }) }).getByText("つながると使えます")).toBeVisible();
-  await expect(end).toHaveAccessibleDescription("つながると使えます");
+  await expect(main(page).locator(".nd-button-box", { has: page.getByRole("button", { name: "送る", exact: true }) }).getByText("つながると使えます")).toBeVisible();
+  await expect(send).toHaveAccessibleDescription("つながると使えます");
   // 承認待ちの一覧で、スプリントの行と依頼の行をこの順に押すと、それぞれの通知の既読が送る列に溜まる。
   // 押す前に、写しから未読の印が出るのを待つ（未読と分かる前に押した行は既読を送らない）
-  await nav("承認待ち").click();
+  await bell.click();
   await expect(unread(OPEN)).toBeVisible();
   await main(page).locator(`[data-section="sprints"] [data-row="${SPRINT_A}"]`).getByRole("link").click();
   await page.goBack();

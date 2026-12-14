@@ -26,10 +26,10 @@ describe("matchReturn", () => {
 });
 
 describe("画面マップの表", () => {
-  it("R1〜R17 の 16 本（R7 は欠番）を、画面の文書の path で持つ", async () => {
+  it("R1〜R17 の 15 本（R7・R15 は欠番）を、画面の文書の path で持つ", async () => {
     const doc = await readFile(SCREENS_DOC, "utf8");
     const documented = [...doc.matchAll(/^\| (R\d+) `([^`]+)` \|/gm)].map((m) => [m[1], m[2]]);
-    expect(documented).toHaveLength(16);
+    expect(documented).toHaveLength(15);
     expect(ROUTES.map((r) => [r.id, r.path])).toEqual(documented);
   });
   it("R17 は手元の会話の path で、会話を読む 3 つと問いに答える 3 つの操作を持つ", () => {
@@ -53,23 +53,27 @@ describe("画面マップの表", () => {
   it("利用者が呼ぶ操作は、どれもどこかの画面にある", () => {
     const used = new Set(ROUTES.flatMap((r) => r.operations));
     const missing = OPERATIONS.filter((op) => op.endpoint === "user" && !used.has(op.name)).map((op) => op.name);
-    // 画面を持たないのは、オーガナイザー専用の委任だけが呼べる起票の依頼だけである（人が呼ぶと 403。packages/contracts/src/operations/organizers.ts の issue_requests.create）
-    expect(missing).toEqual(["issue_requests.create"]);
+    // 画面を持たないのは、オーガナイザー専用の委任だけが呼べる起票の依頼（人が呼ぶと 403）と、サービスが立てる AI の操作である。
+    // 後者の画面は、AI を動かす課題（#10）がセッションの形で作り直す（web-routes.md の「画面マップ」）
+    const outside = missing.filter((name) => name !== "issue_requests.create");
+    expect(missing).toContain("issue_requests.create");
+    expect(outside.filter((name) => !/^organizer(s|_messages)\./.test(name))).toEqual([]);
+    expect(outside).toHaveLength(7);
   });
 });
 
 const HEAD = "## 画面一覧\n\n| HTTP のルート | 画面 | 読む・書く API の操作 |\n| --- | --- | --- |\n";
-// R1〜Rn の行。R7（問い）は欠番
+// R1〜Rn の行。R7（問い）と R15（オーガナイザーの会話）は欠番
 const rows = (n: number) =>
   Array.from({ length: n }, (_, i) => i + 1)
-    .filter((i) => i !== 7)
+    .filter((i) => i !== 7 && i !== 15)
     .map((i) => `| R${i} \`/x\` | 画面 | （IdP へ移る） \`a.get\` と \`/\` |`)
     .join("\n");
 
 describe("ルートと操作の対応の生成", () => {
-  it("実の画面の文書から 16 本を読み、コミットした生成物と一致する", async () => {
+  it("実の画面の文書から 15 本を読み、コミットした生成物と一致する", async () => {
     const map = parseScreensTable(await readFile(SCREENS_DOC, "utf8"));
-    expect([...map.keys()]).toHaveLength(16);
+    expect([...map.keys()]).toHaveLength(15);
     expect(Object.fromEntries(map)).toEqual(ROUTE_OPERATIONS);
   });
   it("コードの書式のうち操作の名前の形だけを読む", () => {

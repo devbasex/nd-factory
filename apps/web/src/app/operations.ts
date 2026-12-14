@@ -11,8 +11,8 @@ import type { ScreenDevice } from "./device-view.ts";
 // 呼べる操作を型で絞ったクライアントと、画面の読み書きが使う口。送信は送信の口に任せ、クライアントは名前と結果の型を絞るだけにする。
 // 画面は送信の口を持たず、ここで作ったクライアントと口だけを受ける（#28 の詳細設計の「ルートごとのクライアント」）
 
-// 枠（どのルートでも出る画面の外側）が読む操作。画面一覧の R2 と R16 の行にある 4 つ
-const FRAME_OPERATIONS = ["waiting_counts.get", "organizers.list", "teams.list", "projects.list"] as const;
+// 枠（どのルートでも出る画面の外側）が読む操作。画面一覧の R2 の行にある 3 つ（R2 のほかの操作は、セッションの一覧が R2 のクライアントで読む）
+const FRAME_OPERATIONS = ["waiting_counts.get", "teams.list", "projects.list"] as const;
 
 // ルートごとの操作は、画面の文書の画面一覧の表から作った ROUTE_OPERATIONS だけを正にする
 const CLIENT_OPERATIONS = { ...ROUTE_OPERATIONS, frame: FRAME_OPERATIONS } as const;
@@ -51,7 +51,7 @@ function clientOf<K extends ClientKey>(key: K, send: ApiSender): RouteClient<K> 
   };
 }
 
-// 枠の 4 つの操作だけを受けるクライアント
+// 枠の 3 つの操作だけを受けるクライアント
 export function frameClientOf(send: ApiSender): RouteClient<"frame"> {
   return clientOf("frame", send);
 }
@@ -170,10 +170,8 @@ export function createScreenIo(d: ScreenIoDeps): ScreenIo {
 export type FrameState = {
   // 端末のデータを開いている途中。開き終えると ScreenIo を作り直し、途中の送信を止めるので、押下によらない送信はその後に始める
   deviceOpening?: boolean;
-  counts: { waiting: number; stopped: number } | null;
   // 読み込み中と、teams.list と projects.list のどちらも読めないときは null
   places: readonly { to: string; name: string; nested?: boolean }[] | null;
-  sprintsPath: string | null;
   // projects.list の行の、プロジェクトの ID から今の割り当て先のチームの ID への対応。読み込み中と読めないときは null。
   // R4 はこれでチームを決めて usage.get・execution_settings.get をチームの ID で指す（席で判定する読み出し）
   projectTeams: ReadonlyMap<string, string> | null;
@@ -188,7 +186,7 @@ export type FrameState = {
 };
 
 // ルートごとの機能の画面が受ける値（#28 の詳細設計の「機能の画面」）。self は起動が読んだ自分の利用者の ID で、
-// 読めなければ null。立てた人だけに出す操作（R2・R15 の入力欄など）を、結果の行の created_by と照らして決める
+// 読めなければ null。自分の立てたものだけに出す操作を、結果の行の created_by と照らして決める
 export type RouteScreenProps<R extends RouteId> = {
   client: RouteClient<R>;
   io: ScreenIo;

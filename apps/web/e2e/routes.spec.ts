@@ -3,14 +3,14 @@ import { ROUTES } from "../src/routes/route-table.ts";
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// 画面マップの 16 本のルートと戻り先
+// 画面マップの 15 本のルートと戻り先
 
 const DUMMY = "http://localhost:4174";
 const concrete = (path: string) => path.replace(/:\w+/g, "x_1");
 
 const TITLES: Record<string, string> = {
   R1: "サインイン",
-  R2: "オーガナイザー",
+  R2: "セッション",
   R3: "スプリントの一覧",
   R4: "スプリントを始める",
   R5: "スプリントの詳細",
@@ -22,13 +22,12 @@ const TITLES: Record<string, string> = {
   R12: "使える量と費用",
   R13: "操作の記録",
   R14: "自分の設定",
-  R15: "オーガナイザーの会話",
   R16: "承認待ちの一覧",
   R17: "手元の会話",
 };
 
 for (const route of ROUTES) {
-  test(`${route.id} ${route.path} を直に開くと画面が出て、押せる要素は 44 px 以上で横にはみ出さない`, async ({ page }) => {
+  test(`${route.id} ${route.path} を直に開くと画面が出て、押せる要素は下限の大きさ以上で横にはみ出さない`, async ({ page }) => {
     await page.goto(`${DUMMY}${concrete(route.path)}`);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(TITLES[route.id]!);
     await expect(page.locator('[data-state="loading"]')).toHaveCount(0);
@@ -37,8 +36,8 @@ for (const route of ROUTES) {
   });
 }
 
-// サインインの後に戻す先から R1 を除く（web-routes.md の「画面マップ」のサインインの戻り）。R1 から入るとオーガナイザー（R2）の / が開く
-test("本番の mode でも、サインインを挟んで 16 本の path がそれぞれの画面を出す", async ({ page }) => {
+// サインインの後に戻す先から R1 を除く（web-routes.md の「画面マップ」のサインインの戻り）。R1 から入ると最初の画面（R2）の / が開く
+test("本番の mode でも、サインインを挟んで 15 本の path がそれぞれの画面を出す", async ({ page }) => {
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await signIn(page, "/signin");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(TITLES["R2"]!);
@@ -54,7 +53,7 @@ test("画面マップに無い path は、履歴を置き換えて / へ移る",
   await page.goto(`${DUMMY}/me`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("自分の設定");
   await page.goto(`${DUMMY}/nowhere`);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("オーガナイザー");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("セッション");
   expect(new URL(page.url()).pathname).toBe("/");
   await page.goBack();
   expect(new URL(page.url()).pathname).toBe("/me");

@@ -12,12 +12,11 @@ import { sessionKey } from "./group-sessions.ts";
 type MessageRow = ListRow<"local_messages.list">;
 type SessionRow = ListRow<"local_sessions.list">;
 
-/** 見出しと左の一覧を描く行 */
+/** 見出しを描く行 */
 export type SessionRows = {
   machine: ListRow<"machines.list"> | null;
   session: SessionRow;
   agents: readonly SessionRow[];
-  siblings: readonly SessionRow[];
 };
 
 type Tail = { items: readonly MessageRow[]; older: boolean };

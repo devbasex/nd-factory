@@ -97,9 +97,7 @@ const ioOf = (screenDevice: ScreenDevice | null): ScreenIo => ({
 });
 
 const frameOf = (role: Role, reloadPlaces: () => void): FrameState => ({
-  counts: null,
   places: [{ to: `/t/${TEAM_ID}`, name: "acme" }],
-  sprintsPath: null,
   projectTeams: null,
   teams: [{ team_id: TEAM_ID, name: "acme" }],
   // R9 はルートの teamId で役割を決める

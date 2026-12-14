@@ -323,7 +323,7 @@ describe("サインインの戻り", () => {
     await expect(s.loginStore.readSession()).resolves.toMatchObject({ userId: SAMPLE_SELF_ID });
     expect(state.self).toEqual({
       kind: "ok",
-      user: { id: SAMPLE_SELF_ID, created_at: SELF["created_at"], locale: SELF["locale"], time_zone: SELF["time_zone"] },
+      user: { id: SAMPLE_SELF_ID, created_at: SELF["created_at"], display_name: SELF["display_name"], locale: SELF["locale"], time_zone: SELF["time_zone"] },
     });
     expect(state.idps).toEqual(["google", "github"]);
     expect(await state.api.session()).toMatchObject({ accessToken: token });

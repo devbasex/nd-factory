@@ -1,11 +1,10 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { type ReactNode, useMemo, useState } from "react";
-import { generatePath, Link, useLocation } from "react-router";
+import { useLocation } from "react-router";
 import type { FrameState, RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
-import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { Collapsible } from "../ui/collapsible.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
@@ -87,16 +86,11 @@ function External({ href, children }: { href: string; children: ReactNode }) {
 
 function Heading({ approval, frame, now }: { approval: Approval; frame: FrameState; now: number }) {
   const { t } = useI18n();
-  const { project_id: projectId, sprint_id: sprintId, organizer_id: organizerId, pull_request: pr } = approval;
+  const { project_id: projectId, sprint_id: sprintId, pull_request: pr } = approval;
   const issues = approval.issues.map(issueOf);
   const repositories = [...new Set(issues.map((i) => i.repository))];
   const isRequest = approval.gate === "issue_request";
-  const source =
-    sprintId !== null ? (
-      <SprintLink projectId={projectId} sprintId={sprintId} />
-    ) : organizerId !== null ? (
-      <Link to={generatePath(routePath("R15"), { projectId, organizerId })}>{t("screens.decision.items.openOrganizer")}</Link>
-    ) : null;
+  const source = sprintId === null ? null : <SprintLink projectId={projectId} sprintId={sprintId} />;
   const items = [
     { name: t("screens.decision.items.project"), value: projectNameOf(frame, projectId) },
     ...(isRequest || repositories.length === 0 ? [] : [{ name: t("screens.approvalDetail.items.repository"), value: repositories.join(" ") }]),

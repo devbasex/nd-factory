@@ -114,7 +114,7 @@ test("ログインの戻りが失敗するとエラーを出し、「もう一�
 
 test("IdP へ移る途中に端末のデータが変わった知らせが届いても、読み直さずにサインインを終える", async ({ page, baseURL }) => {
   const rec = await stubNetwork(page, { loginReady: true, finishLogin: true });
-  const home = page.getByRole("heading", { level: 1, name: "オーガナイザー" });
+  const home = page.getByRole("heading", { level: 1, name: "セッション" });
   await signIn(page, "/signin");
   await expect(home).toBeVisible();
   // 同じ端末の別のタブ。画面は動かさず、知らせを送るだけに使う

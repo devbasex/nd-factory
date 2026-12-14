@@ -1,0 +1,129 @@
+import { act } from "react";
+import { useLocation } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ScreenDevice } from "../src/app/device-view.ts";
+import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
+import { AccountMenu } from "../src/screens/frame/account-menu.tsx";
+import { HomeScreen } from "../src/screens/frame/home.tsx";
+import { StatusLine } from "../src/screens/frame/status-line.tsx";
+import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
+import { listSessions } from "../src/screens/local/session-list.ts";
+import { createI18n } from "../src/i18n/context.ts";
+import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
+
+// 最初の画面（R2）と、枠のアカウント欄・下端の帯
+
+const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
+const MACHINE = { machine_id: "mch_1", name: "acme-pc", state: "online", paused: false, places: [] };
+const ROW = { machine_id: "mch_1", container_id: "host", session_id: "s-1" };
+const rows = listSessions({ machines: [MACHINE] as never, sessions: [{ ...ROW, agent_id: null, name: "acme", role: "organizer", started_at: "2026-01-02T00:00:00.000Z", last_chunk_at: null, status: null, state: null, place_state: "online" }] as never, now: NOW });
+const FEED: SessionFeed = { ...NO_FEED, kind: "ready", machines: [MACHINE] as never, rows };
+
+const deviceOf = (value: unknown) =>
+  ({ readSnapshot: async () => (value === null ? { kind: "none" } : { kind: "value", value, receivedAt: NOW, generation: 0 }), subscribe: () => () => {} }) as unknown as ScreenDevice;
+
+const Where = () => <p data-at="">{useLocation().pathname}</p>;
+
+function show({ feed = FEED, last = null, at = "/", teams = [{ team_id: "team_a", name: "acme" }], locale = "ja" as "ja" | "en", opening = false, device = true }) {
+  const io = {
+    online: () => true,
+    readTime: async () => null,
+    device: device ? deviceOf(last) : null,
+    auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
+    clock: { epochMs: () => NOW },
+  } as unknown as ScreenIo;
+  const call = vi.fn(async (_name: string, _items: readonly Record<string, unknown>[]) => ({ kind: "response", status: 200, result: { ok: true, results: [{ ok: true, item: { team_id: "team_new", name: "x", version: 1 } }] }, retryAfter: null, date: null, owner: SESSION }));
+  const frame: FrameState = { places: [], projectTeams: null, teams, role: () => "unknown", deviceOpening: opening };
+  const { host } = render(
+    <SessionFeedContext value={feed}>
+      <HomeScreen teamClient={{ call } as unknown as RouteClient<"R9">} io={io} frame={frame} online />
+      <Where />
+    </SessionFeedContext>,
+    createI18n(locale, "UTC", () => NOW),
+    at,
+  );
+  return { host, call, path: () => host.querySelector("[data-at]")!.textContent };
+}
+const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+
+beforeEach(() => {
+  Object.defineProperty(navigator, "locks", { value: { request: async (name: string, _o: unknown, fn: (lock: unknown) => unknown) => fn({ name }) }, configurable: true });
+});
+afterEach(unmountAll);
+
+describe("最初の画面（R2）", () => {
+  it("最後に開いたセッションが今も一覧にあれば、その会話を開く", async () => {
+    const { path } = show({ last: ROW as never });
+    await settle();
+    expect(path()).toBe("/m/mch_1/c/host/sessions/s-1");
+  });
+
+  it("「一覧」から来たとき・消えたセッション・前の版が置いた値・まだ開いていないときは、一覧から選ぶ案内を出す", async () => {
+    for (const given of [{ last: ROW, at: { pathname: "/", state: { showList: true } } }, { last: { ...ROW, session_id: "gone" } }, { last: { organizer_id: "org_1" } }, {}]) {
+      const { host, path } = show(given as never);
+      await settle();
+      expect(path()).toBe("/");
+      expect(host.querySelector("[data-guide]")?.getAttribute("data-guide")).toBe("choose");
+    }
+  });
+
+  it("端末のデータを開いている間は読み込み中にし、開けなければ案内を出す", async () => {
+    const opening = show({ device: false, opening: true });
+    expect(opening.host.querySelector('[data-state="loading"]')).not.toBeNull();
+    expect(show({ device: false }).host.querySelector("[data-guide]")).not.toBeNull();
+  });
+
+  it("セッションもマシンも無ければ、マシンの登録へ案内する", async () => {
+    const { host } = show({ feed: { ...FEED, machines: [], rows: [] } });
+    await settle();
+    expect(host.querySelector('[data-guide="register"] a')?.getAttribute("href")).toBe("/me#machines");
+    const started = show({ feed: { ...FEED, rows: [] } });
+    await settle();
+    expect(started.host.querySelector('[data-guide="start"]')?.textContent).toContain("まだセッションがありません");
+  });
+
+  it("席を持つチームが 0 件と分かったら、名前の初期値を入れたチームの作成を開き、R9 のクライアントで送る", async () => {
+    expect(show({}).host.querySelector('[role="dialog"]')).toBeNull();
+    expect(show({ teams: null as never }).host.querySelector('[role="dialog"]')).toBeNull();
+    expect(show({ teams: [], locale: "en" }).host.querySelector<HTMLInputElement>('[role="dialog"] input')!.value).toBe("My team");
+    unmountAll();
+    const { host, call } = show({ teams: [], device: false });
+    expect(host.querySelector<HTMLInputElement>('[role="dialog"] input')!.value).toBe("マイチーム");
+    click([...host.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === "作る"));
+    // 端末の記録が無い作り物では、照合できない間の確認を通して送る
+    await vi.waitFor(() => expect(buttonNamed(host, "新しく送る")).toBeDefined());
+    click(buttonNamed(host, "新しく送る"));
+    await vi.waitFor(() => expect(call).toHaveBeenCalled());
+    expect(call.mock.calls[0]![0]).toBe("teams.create");
+    expect(call.mock.calls[0]![1][0]).toMatchObject({ name: "マイチーム" });
+  });
+});
+
+describe("アカウント欄", () => {
+  it("設定・マシン・所属チームへの行き先と、サインアウトを出す", () => {
+    const { host } = render(<AccountMenu name="acme" teams={[{ team_id: "team_a", name: "acme-lab" }]} signout={<button type="button">サインアウト</button>} />);
+    expect(host.querySelector("button")!.textContent).toBe("acme1 チームに所属");
+    click(host.querySelector("button"));
+    expect([...host.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["設定", "/me"],
+      ["マシン", "/me#machines"],
+      ["acme-lab", "/t/team_a"],
+    ]);
+    expect(buttonNamed(host, "サインアウト")).toBeDefined();
+  });
+});
+
+describe("下端の帯", () => {
+  const texts = (host: HTMLElement) => [...host.querySelectorAll("[data-fact]")].map((e) => e.textContent);
+
+  it("つながり・マシンごとの起動中の数・使用率・本日のマージを出す", () => {
+    const facts = { machines: [{ id: "a", name: "acme-pc", active: 2 }], accounts: [{ label: "main", fiveHour: 42.9, sevenDay: null }], merged: { count: 3, usd: 9.8 } };
+    const { host } = render(<StatusLine online facts={facts} />);
+    expect(texts(host)).toEqual(["● 接続中", "acme-pc 起動中 2", "main 5 時間 42%", expect.stringMatching(/^本日のマージ 3 件 .*9\.80/)]);
+  });
+
+  it("取れない値は 0 と見せず、出さない", () => {
+    expect(texts(render(<StatusLine online={false} facts={null} />).host)).toEqual(["○ つながっていません"]);
+    expect(texts(render(<StatusLine online facts={{ machines: [], accounts: [], merged: null }} />).host)).toEqual(["● 接続中"]);
+  });
+});

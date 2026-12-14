@@ -29,6 +29,9 @@ const SNAPSHOT_KINDS = {
   // ここから下は画面の状態
   "last-project": { operations: [] },
   "last-conversation": { operations: [] },
+  // ヘッダーで選んだチームと、会話をチームに結び付けるのに使うチーム・プロジェクト・リポジトリ
+  "selected-team": { operations: [] },
+  "team-places": { operations: [] },
   section: { operations: [] },
 } satisfies Record<string, KindDef>;
 

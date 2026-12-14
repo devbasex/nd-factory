@@ -147,8 +147,10 @@ const OFFLINE = { call: async () => ({ kind: "network", owner: SESSION }) } as u
 // 端末のキャッシュの作り物。そろえ方の入口（begin・apply）で置いた写しを readSnapshot で返す
 function deviceOf() {
   const stored = new Map<string, unknown>();
+  const remembered: [string, unknown][] = [];
   let seq = 0;
   const device = {
+    remember: async (kind: string, value: unknown) => void remembered.push([kind, value]),
     begin: async () => ({ fetchSeq: ++seq, generation: 0, owner: SESSION }),
     apply: async (_ticket: unknown, read: { snapshots: { kind: string; targetId: string; value: unknown }[] }) => {
       for (const s of read.snapshots) stored.set(`${s.kind}:${s.targetId}`, JSON.parse(JSON.stringify(s.value)));
@@ -159,7 +161,7 @@ function deviceOf() {
       return value === undefined ? { kind: "none" } : { kind: "value", value, receivedAt: Date.now(), generation: 0 };
     },
   } as unknown as ScreenDevice;
-  return { device, stored };
+  return { device, stored, remembered };
 }
 
 // サブエージェントを count 個呼び出した会話。それぞれの会話に 1 行ずつ持つ
@@ -435,10 +437,12 @@ describe("LocalSession", () => {
   });
 
   it("読んだ会話は、閉じてからつながらない状態で開いても端末のキャッシュから出る。つながって開くと、その続きから読む", async () => {
-    const { device } = deviceOf();
+    const { device, remembered } = deviceOf();
     const world = worldOf({ main: chunks([human(1), human(2)], 10) });
     await open(world, true, device);
     await advance(0);
+    // 次に最初の画面（R2）を開いたときに出す会話
+    expect(remembered).toEqual([["last-conversation", { machine_id: MACHINE, container_id: "host", session_id: "organizer-1" }]]);
     unmountAll();
     await advance(0);
 

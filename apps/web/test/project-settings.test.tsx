@@ -73,9 +73,7 @@ const ioOf = (screenDevice: ScreenDevice | null): ScreenIo => ({
 });
 
 const frameOf = (role: Role): FrameState => ({
-  counts: null,
   places: [{ to: `/p/${PROJECT_ID}`, name: "acme-web" }],
-  sprintsPath: null,
   projectTeams: new Map([[PROJECT_ID, TEAM_A]]),
   teams: [
     { team_id: TEAM_A, name: "acme" },

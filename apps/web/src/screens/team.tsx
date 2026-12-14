@@ -460,7 +460,7 @@ export function CreateTeam({ frame, action, online, defaultName, openAtFirst = f
   );
 }
 
-// 枠の場所の一覧の末尾に出す「チームを作る」。結果の知らせも一覧の中に出す
+// ヘッダーのチームの切り替えの末尾に出す「チームを作る」。結果の知らせも同じ面の中に出す
 export function CreateTeamEntry({ client, io, frame, online }: Pick<TeamBodyProps, "client" | "io" | "frame"> & { online: boolean }) {
   const { pathname, search } = useLocation();
   const action = useSettingsAction(client, io, { returnTo: `${pathname}${search}`, failed: "screens.team.states.failed", reload: () => {} });

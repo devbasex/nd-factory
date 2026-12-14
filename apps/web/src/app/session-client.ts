@@ -6,9 +6,9 @@ import { createLogger } from "@nd-factory/core/log";
 
 export type SessionResult = { kind: "ok"; userId: string } | { kind: "unauthorized" } | { kind: "error"; reason: string };
 
-/** 起動が読んだ自分の利用者。locale と time_zone は、画面の言語と時刻帯を決める自分の設定 */
+/** 起動が読んだ自分の利用者。display_name は枠のアカウント欄に出す名前、locale と time_zone は、画面の言語と時刻帯を決める自分の設定 */
 export type SelfResult =
-  | { kind: "ok"; user: { id: string; created_at: string; locale?: "ja" | "en"; time_zone?: string } }
+  | { kind: "ok"; user: { id: string; created_at: string; display_name?: string; locale?: "ja" | "en"; time_zone?: string } }
   | { kind: "unauthorized" }
   | { kind: "error"; reason: string };
 
@@ -77,7 +77,7 @@ export async function readSelf(apiUrl: string, token: string, fetchFn: typeof fe
     fetchFn,
     "users.get",
     (client) => client.call("users.get", [{}]),
-    ({ user_id: id, created_at, locale, time_zone }): SelfResult => ({ kind: "ok", user: { id, created_at, locale, time_zone } }),
+    ({ user_id: id, created_at, display_name, locale, time_zone }): SelfResult => ({ kind: "ok", user: { id, created_at, display_name, locale, time_zone } }),
   );
 }
 

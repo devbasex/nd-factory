@@ -57,9 +57,7 @@ const ioOf = (o: { online?: boolean; device?: ScreenDevice | null; snapshot?: Se
 });
 
 const FRAME: FrameState = {
-  counts: null,
   places: [{ to: `/p/${PROJECT}`, name: "acme-web" }],
-  sprintsPath: null,
   projectTeams: new Map([[PROJECT, "team_01935b4e-7c2a-7d10-8f3e-00000000a001"]]),
   teams: null,
   role: () => "unknown",
@@ -840,7 +838,7 @@ describe("R14 の手元のマシン", () => {
     expect(hostPlace!.querySelector("time")!.getAttribute("datetime")).toBe("2026-01-02T23:00:00.000Z");
     expect(container!.textContent).toContain("dev-1");
     expect(container!.textContent).toContain("dev-1-a1b2c3");
-    expect(container!.textContent).toContain("止まっている");
+    expect(container!.textContent).toContain("停止中");
     expect(container!.querySelector("time")!.getAttribute("datetime")).toBe("2026-01-02T22:00:00.000Z");
     expect(machines(host).textContent).toContain("会話が出ないときは、手元で `nd-runtime status` を打つと");
   });
