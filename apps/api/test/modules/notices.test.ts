@@ -4,7 +4,7 @@ import { createClock } from "@nd-factory/core/clock";
 import { createLogger } from "@nd-factory/core/log";
 import type { DynamoDBStreamEvent } from "aws-lambda";
 import { generateVAPIDKeys } from "web-push";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 import { createNotifyHandler } from "../../src/entries/notify-fn.ts";
 import { createSender } from "../../src/modules/notices/send.ts";
@@ -44,7 +44,7 @@ type Sent = { readonly url: string; readonly headers: Headers; readonly body: Bu
 function setup() {
   const secrets = new Map<string, string>();
   const sent: Sent[] = [];
-  const status = { push: 201, slack: 200 };
+  const status = { push: 201, slack: 200, down: false };
   const clock = createClock();
   const lines: string[] = [];
   const log = createLogger({ request_id: "-", fn: "test", endpoint: "user" }, (line) => lines.push(JSON.stringify(line)));
@@ -56,6 +56,7 @@ function setup() {
       log,
       clock,
       fetch: async (request) => {
+        if (status.down) throw new TypeError("fetch failed", { cause: Object.assign(new Error("reset"), { code: "ECONNRESET" }) });
         sent.push({ url: request.url, headers: request.headers, body: Buffer.from(await request.arrayBuffer()) });
         return new Response(null, { status: request.url.startsWith("https://hooks.slack.com") ? status.slack : status.push });
       },
@@ -256,5 +257,34 @@ describe("通知先（F15）", () => {
     expect((await test()).item).toEqual({ destination_id: slackId, sent: true, state: "active" });
     expect(JSON.parse(String(s.sent.at(-1)?.body))).toEqual({ text: `通知のテストです。\n${ORIGIN}/me` });
   });
-});
 
+  it.each([
+    ["応答なし", { down: true }, null],
+    ["504", { push: 504, slack: 504 }, null],
+    ["408", { push: 408, slack: 408 }, null],
+    ["相手が断った 3xx", { push: 302, slack: 302 }, false],
+  ])("試しが%sなら、通知先の状態を変えず、sent は届いたか分からない null か、断られた false を返す", async (_, over, expected) => {
+    const s = setup();
+    await s.add(device().item);
+    await s.slack();
+    Object.assign(s.status, over);
+    for (const { destination_id } of s.rows("DEST#")) {
+      expect((await s.w.call(human(OWNER), "notification_targets.test", { destination_id })).item).toEqual({ destination_id, sent: expected, state: "active" });
+    }
+    expect(s.rows("DEST#").map((r) => r["state"])).toEqual(["active", "active"]);
+  });
+
+  it("試しの間に冪等キーの借りを別の要求に取り直されたら、送らずに 409 in_progress を返す", async () => {
+    const s = setup();
+    const { item } = await s.slack();
+    // 認証の後、送る直前の照らしの前に、別の要求が借りを取り直す
+    const get = s.w.db.get.bind(s.w.db);
+    vi.spyOn(s.w.db, "get").mockImplementation(async (table, key, consistent) => {
+      const lease = s.w.table.rows("idempotency").find((r) => r["state"] === "leased");
+      if (lease !== undefined) s.w.table.seed("idempotency", { ...lease, version: Number(lease["version"]) + 1, owner_request_id: "req-2" } as never);
+      return get(table, key, consistent);
+    });
+    expect(await s.w.call(human(OWNER), "notification_targets.test", { destination_id: item["destination_id"] })).toEqual(refusal(409, "in_progress"));
+    expect(s.sent).toEqual([]);
+  });
+});

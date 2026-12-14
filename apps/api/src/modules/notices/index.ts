@@ -115,7 +115,7 @@ const testHandler =
     const result = await deps.send(read.row, { kind: "test", url: `${deps.webOrigin}/me`, tag: destination_id }, language);
     const state = stateAfter(read.row.state, result);
     return done(
-      { destination_id, sent: result === "sent", state },
+      { destination_id, sent: result === "unknown" ? null : result === "sent", state },
       state === read.row.state ? [] : [replaceRead({ table: "notices", codec: destinationCodec, read, next: { ...read.row, state }, onConflict: "state_mismatch" })],
     );
   };

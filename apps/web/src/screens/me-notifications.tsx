@@ -109,6 +109,7 @@ export function NotificationTargets({ client, io, publicKey }: Props) {
   const test = (target: Target) =>
     action.run("notification_targets.test", undefined, { ids: { destination_id: target.destination_id } }, "screens.me.targets.tested", (item) => {
       if (item["sent"] === false) action.setNote({ key: "screens.me.targets.testFailed", alert: true });
+      else if (item["sent"] === null) action.setNote({ key: "screens.me.targets.testUnknown", alert: false });
     });
   const remove = () => {
     if (removing === null) return;

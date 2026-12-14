@@ -752,6 +752,7 @@
         "test": "Test",
         "tested": "Test notification sent",
         "testFailed": "The test notification could not be sent",
+        "testUnknown": "We can't tell whether the test notification arrived. Check the destination. If you test again, you may receive it twice",
         "remove": "Remove",
         "removeTitle": "Remove this destination?",
         "removeBody": "Nothing will be sent here any more. Notifications stay in the approvals list",

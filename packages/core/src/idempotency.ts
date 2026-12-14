@@ -3,7 +3,7 @@ import { IDEMPOTENCY_TTL_SECONDS, type OperationDef, withoutOnceOnly } from "@nd
 import { readRow, rowReplaceOf, writeRow } from "@nd-factory/contracts/row-codec";
 import { idempotencyCodec, idempotencyKey, type IdempotencyRow } from "@nd-factory/contracts/rows/idempotency";
 import type { Clock } from "./clock.ts";
-import { deleteIfVersion, putIfAbsent, replaceIfVersion, rowToCreate, writeAtomically, type TransactItem } from "./conditional-write.ts";
+import { checkIfVersion, deleteIfVersion, putIfAbsent, replaceIfVersion, rowToCreate, writeAtomically, type TransactItem } from "./conditional-write.ts";
 import type { Db, Row, RowKey, StoredRow } from "./db.ts";
 import type { Logger } from "./log.ts";
 
@@ -31,7 +31,7 @@ export type IdempotencyClaimInput = {
   readonly fingerprint: string;
   readonly requestId: string;
   // 確定しなかった借りを、借りの期限の後なら中身の違う送り直しでも取り直してよいか。呼び手が決める（dispatch は !op.syncOutbound）。
-  // 外へ働きかける操作（Cognito を呼ぶ logins.delete など）の借りは、働きかけ始めたかもしれないため偽にして、中身の違う送り直しを reused にする（#94 が扱いを決めるまで）
+  // 外へ働きかける操作（Cognito を呼ぶ logins.delete など）の借りは、働きかけ始めたかもしれないため偽にして、中身の違う送り直しを reused にする
   readonly retakeOnChange: boolean;
 };
 
@@ -186,6 +186,16 @@ export function settleIdempotency(leased: IdempotencyRow, result: ItemResult, op
     item: rowReplaceOf(idempotencyCodec, writeRow(idempotencyCodec, leased), settled) as Row,
     version: leased.version,
     incarnation: leased.incarnation,
+    expect: { version: { kind: "value", value: leased.version }, incarnation: { kind: "value", value: leased.incarnation } },
+    onConflict: "fail",
+  });
+}
+
+// 借りの行（claimIdempotency が fresh で返した行）を、ほかの要求に取り直されずにまだ持っているかの照らし
+export function checkLeaseHeld(leased: IdempotencyRow): TransactItem {
+  return checkIfVersion({
+    table: "idempotency",
+    key: idempotencyKey(leased),
     expect: { version: { kind: "value", value: leased.version }, incarnation: { kind: "value", value: leased.incarnation } },
     onConflict: "fail",
   });

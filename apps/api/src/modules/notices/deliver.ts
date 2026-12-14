@@ -20,8 +20,8 @@ export const destinationsOf = (db: Db, userId: string): Promise<Loaded<Destinati
 
 export const languageOf = async (db: Db, userId: string): Promise<string | undefined> => (await load(db, userCodec, { pk: userPk(userId), sk: "USER" }, "users"))?.row.language;
 
-// 送った結果から決まる通知先の状態。今は送れなかっただけなら変えない
-export const stateAfter = (before: DestinationRow["state"], result: SendResult): DestinationRow["state"] => (result === "sent" ? "active" : result === "unreachable" ? before : result);
+// 送った結果から決まる通知先の状態。今は送れなかっただけか、届いたか分からないだけなら変えない
+export const stateAfter = (before: DestinationRow["state"], result: SendResult): DestinationRow["state"] => (result === "sent" ? "active" : result === "unreachable" || result === "unknown" ? before : result);
 
 // 送達の状態を書く。並んだ既読の書き込みに外れたら、読み直して重ねる
 async function record(deps: DeliverDeps, key: RowKey, deliveries: NoticeRow["deliveries"]): Promise<void> {

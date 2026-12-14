@@ -11,7 +11,16 @@
     }
   ],
   "empty": null,
-  "edge": [],
+  "edge": [
+    {
+      "ok": true,
+      "item": {
+        "destination_id": "dst_01935b4e-7c2a-7d10-8f3e-00000000f201",
+        "sent": null,
+        "state": "active"
+      }
+    }
+  ],
   "failures": [
     {
       "ok": false,

@@ -1196,4 +1196,15 @@ describe("R14 の通知先（F15）", () => {
     click(buttonNamed(targets(host), "試す"));
     await until(() => expect(targets(host).textContent).toContain("試しの通知を送れませんでした"));
   });
+
+  it("試しが届いたか分からなければ、送れなかったと断定せずにそう出し、通知先は送れるままにする", async () => {
+    const over = { "notification_targets.list": () => list([target({ state: "active" })]), "notification_targets.test": () => ({ ok: true, item: { destination_id: target()["destination_id"], sent: null, state: "active" } }) };
+    const { host } = meScreen({ handler: handlerOf(NORMAL, over) });
+    await until(() => expect(buttonNamed(targets(host), "試す")?.disabled).toBe(false));
+    click(buttonNamed(targets(host), "試す"));
+    await until(() => expect(targets(host).textContent).toContain("試しの通知が届いたか分かりません"));
+    expect(targets(host).textContent).not.toContain("送れませんでした");
+    expect(targets(host).textContent).not.toContain("試しの通知を送りました");
+    expect(targets(host).querySelector("[data-target]")?.textContent).toContain("送れます");
+  });
 });
