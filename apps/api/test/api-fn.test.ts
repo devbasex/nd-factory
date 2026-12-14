@@ -207,8 +207,8 @@ const PROJECT_OPERATIONS = OPERATIONS.filter((op) => op.features.some((f) => f =
 const SPRINT_OPERATIONS = ["execution_settings.get", "execution_settings.update", "issue_candidates.list", "lanes.list", "lanes.resume", "progress_events.list", "sprints.cancel", "sprints.create", "sprints.get", "sprints.list", "waiting_counts.get"];
 // #8 が処理を持つ 4 の操作（承認の依頼と、止まった課題の一覧）
 const DECISION_OPERATIONS = ["approvals.answer", "approvals.get", "approvals.list", "stopped_issues.list"];
-// #286 が処理を持つ 6 の操作（通知と通知先）
-const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_targets.list", "notification_targets.create", "notification_targets.test", "notification_targets.delete"];
+// #286 と #606 が処理を持つ 7 の操作（通知と通知先）
+const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_targets.list", "notification_targets.create", "notification_targets.update", "notification_targets.test", "notification_targets.delete"];
 // audit_records.list は #287 が処理を持つ、操作の記録の読み出し
 const HANDLED_OPERATIONS = [...SIGNIN_TEAM_OPERATIONS, ...PROJECT_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...SPRINT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, "audit_records.list"];
 
@@ -235,7 +235,7 @@ describe("defaultApiDeps", () => {
     expect(PROJECT_OPERATIONS).toHaveLength(16);
   });
 
-  it("ハンドラーの表の鍵が、操作の表の #4 の 18 と #5・#285 の 16 の操作と、手元のマシンと手元の会話の 10 と、#6 の 11 の操作と、#8 の 4 の操作と、#286 の 6 の操作と、操作の記録の読み出しに一致する（条件 37・#287・#399・#400・#402）", () => {
+  it("ハンドラーの表の鍵が、操作の表の #4 の 18 と #5・#285 の 16 の操作と、手元のマシンと手元の会話の 10 と、#6 の 11 の操作と、#8 の 4 の操作と、#286・#606 の 7 の操作と、操作の記録の読み出しに一致する（条件 37・#287・#399・#400・#402）", () => {
     const deps = defaultApiDeps(env, new FakeStore().asClient());
     expect(Object.keys(deps.handlers).sort()).toEqual([...HANDLED_OPERATIONS].sort());
     expect(deps.operations).toBe(OPERATIONS);

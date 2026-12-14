@@ -138,6 +138,13 @@
       "source": "docs/nd-factory/design.md"
     },
     {
+      "term": "詳しい内容",
+      "identifier": "show_details",
+      "context": "notice",
+      "meaning": "通知の文に載せる、プロジェクトの名前と課題の題。通知先ごとに、本人が「詳しい内容を出す」を入れたときだけ載せる。既定は載せない",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
       "term": "進行テーブルの DB",
       "context": "execution",
       "meaning": "NDF 11 の進行テーブルを置く前提で用意した PostgreSQL。プロジェクトごとに分ける。ndf run は使わず、ホステッドの設計で使い方を決め直す",

@@ -62,6 +62,48 @@ test("R14 の手元のマシンの登録は 3 つの手順で token を 1 度だ
   expect(await page.content()).not.toContain(token);
 });
 
+test("R14 の通知先は、危険の説明を先に出してから、足すときと一覧で詳しい内容を出すかを選べる（#606）", async ({ page }) => {
+  await page.goto(`${DUMMY}/me`);
+  const section = page.locator('main [data-part="notification-targets"]');
+  await expect(section.locator("[data-target]")).toHaveCount(2);
+  const dialog = page.getByRole("dialog");
+  const risk = /プロジェクトの名前と課題の題が通知の文に入ります。ロック画面や Slack のプレビューを見た人にも読まれます/;
+
+  // 足す: 説明が選ぶ欄より前にあり、既定は切。キーボードだけでも選べる
+  await section.getByRole("button", { name: "Slack を足す", exact: true }).click();
+  const choice = dialog.getByRole("checkbox", { name: "詳しい内容を出す", exact: true });
+  await expect(choice).not.toBeChecked();
+  await expect(choice).toHaveAccessibleDescription(risk);
+  expect((await dialog.getByText(risk).boundingBox())!.y).toBeLessThan((await choice.boundingBox())!.y);
+  await dialog.getByRole("button", { name: "やめる", exact: true }).focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(choice).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(choice).toBeChecked();
+  expect(await smallTargets(page)).toEqual([]);
+  await dialog.getByLabel("Slack の Incoming Webhook の URL").fill(["https://hooks.slack.com", "services", "TACME", "BACME", "acme".repeat(5)].join("/"));
+  const sent = page.waitForFunction(() => document.querySelectorAll('[data-part="notification-targets"] [data-target]').length === 3);
+  await dialog.getByRole("button", { name: "足す", exact: true }).click();
+  await sent;
+
+  // 一覧: 出す前にだけ確かめ、「やめる」なら変えない
+  const [device, slack] = [section.locator("[data-target]").filter({ hasText: "ab01" }), section.locator("[data-target]").filter({ hasText: "ab02" })];
+  const show = device.getByRole("button", { name: "詳しい内容を出す", exact: true });
+  await show.click();
+  await expect(dialog).toContainText(risk);
+  await dialog.getByRole("button", { name: "やめる", exact: true }).click();
+  await expect(show).toBeVisible();
+  await show.click();
+  await dialog.getByRole("button", { name: "詳しい内容を出す", exact: true }).click();
+  await expect(section).toContainText("次の通知から、詳しい内容を出します");
+  await expect(device.getByRole("button", { name: "詳しい内容を出さない", exact: true })).toBeVisible();
+  await slack.getByRole("button", { name: "詳しい内容を出さない", exact: true }).click();
+  await expect(section).toContainText("次の通知から、詳しい内容を出しません");
+  await expect(slack.getByRole("button", { name: "詳しい内容を出す", exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+});
+
 test("R14 の委任の発行のダイアログは token を 1 度だけ出し、閉じた後の画面に出さない", async ({ page }) => {
   await page.goto(`${DUMMY}/me`);
   await expect(main(page).locator("[data-delegation]").first()).toBeVisible();

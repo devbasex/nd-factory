@@ -2498,6 +2498,56 @@
       }
     },
 
+    "/v1/notification_targets/update": {
+      "post": {
+        "operationId": "notification_targets.update",
+        "description": "update notification_targets",
+        "x-same-target": [
+          "destination_id"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "minItems": 1,
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/notification_targets.update.item"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "results per item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/notification_targets.update.result"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "request error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+
     "/v1/notification_targets/test": {
       "post": {
         "operationId": "notification_targets.test",
@@ -5553,6 +5603,9 @@
                 "type": "string",
                 "pattern": "^[A-Za-z0-9_-]{22}$"
               },
+              "show_details": {
+                "type": "boolean"
+              },
               "idempotency_key": {
                 "type": "string",
                 "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
@@ -5578,6 +5631,9 @@
                 "type": "string",
                 "pattern": "^https:\\/\\/hooks\\.slack\\.com\\/services\\/[A-Za-z0-9]+\\/[A-Za-z0-9]+\\/[A-Za-z0-9]{8,64}$"
               },
+              "show_details": {
+                "type": "boolean"
+              },
               "idempotency_key": {
                 "type": "string",
                 "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
@@ -5591,6 +5647,24 @@
             "additionalProperties": false
           }
         ]
+      },
+
+      "notification_targets.update.item": {
+        "type": "object",
+        "properties": {
+          "destination_id": {
+            "type": "string",
+            "pattern": "^dst_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "show_details": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "destination_id",
+          "show_details"
+        ],
+        "additionalProperties": false
       },
 
       "notification_targets.test.item": {
@@ -19397,6 +19471,9 @@
                         "failed"
                       ]
                     },
+                    "show_details": {
+                      "type": "boolean"
+                    },
                     "created_at": {
                       "type": "string",
                       "format": "date-time",
@@ -19409,6 +19486,7 @@
                     "last4",
                     "fingerprint",
                     "state",
+                    "show_details",
                     "created_at"
                   ],
                   "additionalProperties": false
@@ -19562,6 +19640,9 @@
                       "failed"
                     ]
                   },
+                  "show_details": {
+                    "type": "boolean"
+                  },
                   "created_at": {
                     "type": "string",
                     "format": "date-time",
@@ -19574,6 +19655,7 @@
                   "last4",
                   "fingerprint",
                   "state",
+                  "show_details",
                   "created_at"
                 ],
                 "additionalProperties": false
@@ -19775,6 +19857,225 @@
                   "reason": {
                     "type": "string",
                     "const": "in_progress"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        ]
+      },
+
+      "notification_targets.update.result": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean",
+                "const": true
+              },
+              "item": {
+                "type": "object",
+                "properties": {
+                  "destination_id": {
+                    "type": "string",
+                    "pattern": "^dst_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "web_push",
+                      "slack"
+                    ]
+                  },
+                  "last4": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4
+                  },
+                  "fingerprint": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "active",
+                      "invalid",
+                      "failed"
+                    ]
+                  },
+                  "show_details": {
+                    "type": "boolean"
+                  },
+                  "created_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  }
+                },
+                "required": [
+                  "destination_id",
+                  "kind",
+                  "last4",
+                  "fingerprint",
+                  "state",
+                  "show_details",
+                  "created_at"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "ok",
+              "item"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 400
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "item_invalid"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 404
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "not_found"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 403
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "role_insufficient"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "version_mismatch"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "state_mismatch"
                   },
                   "fields": {
                     "type": "array",

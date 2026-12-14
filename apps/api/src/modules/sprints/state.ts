@@ -55,7 +55,7 @@ function moved(lane: LaneRow, over: { readonly [K in keyof LaneRow]?: LaneRow[K]
 }
 
 const unfinishedTo = (lane: LaneRow, state: LaneIssue["state"], over: Partial<LaneIssue> = {}): LaneIssue[] =>
-  lane.issues.map((i) => (isUnfinished(i) ? compact<LaneIssue>({ issue: i.issue, state, step: i.step, pr: i.pr, usd_minor: i.usd_minor, ...over } as LaneIssue) : i));
+  lane.issues.map((i) => (isUnfinished(i) ? compact<LaneIssue>({ issue: i.issue, title: i.title, state, step: i.step, pr: i.pr, usd_minor: i.usd_minor, ...over } as LaneIssue) : i));
 
 // 課題の状態を上から順に当てる。どれにも当たらなければ（動いているものが無く、待ちが残る）今の状態のまま
 function laneStateOf(current: LaneState, issues: readonly LaneIssue[]): LaneState {
@@ -127,7 +127,7 @@ type RunClock = { readonly nowMs: number; readonly skewMs: number };
 
 // NDF の result だけで決める。知らない値は前の状態を残し、値の名前だけを添える。reason の文は添えるだけで、状態を決めない（I6）
 function issueAfter(issue: LaneIssue, item: LaneRunItem, clock: RunClock): LaneIssue {
-  const base = { issue: issue.issue, step: item.step ?? issue.step, pr: item.pr ?? issue.pr, usd_minor: Math.round(item.usd * 100) };
+  const base = { issue: issue.issue, title: issue.title, step: item.step ?? issue.step, pr: item.pr ?? issue.pr, usd_minor: Math.round(item.usd * 100) };
   const stop = (reason: StopReason): LaneIssue => to("stopped", compact<Partial<LaneIssue>>({ stop_reason: reason, stop_text: textOf(item.reason) }));
   const to = (state: LaneIssue["state"], over: Partial<LaneIssue> = {}): LaneIssue => compact<LaneIssue>({ ...base, state, ...over } as LaneIssue);
   switch (item.result) {

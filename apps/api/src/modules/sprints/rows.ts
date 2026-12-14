@@ -136,9 +136,14 @@ export async function buildChange(db: Db, read: SprintRead, changes: readonly La
     writes.push(replaceRead({ table: "sprints", codec: sprintCodec, read: sprint, next, onConflict: "rebuild" }), ...eventWrites(next, sprint.row.last_seq, events, now));
     if (ends) writes.push(runningSprints(next.project_id, -1, cond.gt("running_sprints", 0), "rebuild"));
     // 終わりと止まりを知らせる。1 回の変わりで何本止まっても 1 通にし、取り消しは知らせない
-    const halted = [...lanes].some(([id, lane]) => isHalted(lane.state) && !isHalted(read.lanes.get(id)?.row.state));
-    const kind = ends && state === "finished" ? "sprint_finished" : halted ? "sprint_stopped" : null;
-    if (kind !== null) writes.push(...(await noticeWrites(db, { project_id: next.project_id, kind, target_id: next.sprint_id, started_by: next.started_by }, now)));
+    const halted = [...lanes].filter(([id, lane]) => isHalted(lane.state) && !isHalted(read.lanes.get(id)?.row.state)).map(([, lane]) => lane);
+    const kind = ends && state === "finished" ? "sprint_finished" : halted.length > 0 ? "sprint_stopped" : null;
+    if (kind !== null) {
+      const told = (kind === "sprint_finished" ? all : halted).flatMap((l) => l.issues).filter((i) => (kind === "sprint_finished" ? i.state !== "dropped" : i.state === "stopped" || i.state === "failed"));
+      // 選んだ順に並べる
+      const issues = told.sort((a, b) => next.issues.indexOf(a.issue) - next.issues.indexOf(b.issue));
+      writes.push(...(await noticeWrites(db, { project_id: next.project_id, kind, target_id: next.sprint_id, started_by: next.started_by, issues }, now)));
+    }
   }
   return { sprint: events.length > 0 ? next : sprint.row, lanes, writes };
 }

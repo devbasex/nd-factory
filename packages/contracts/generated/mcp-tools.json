@@ -8266,6 +8266,9 @@
                         "failed"
                       ]
                     },
+                    "show_details": {
+                      "type": "boolean"
+                    },
                     "created_at": {
                       "type": "string",
                       "format": "date-time",
@@ -8278,6 +8281,7 @@
                     "last4",
                     "fingerprint",
                     "state",
+                    "show_details",
                     "created_at"
                   ],
                   "additionalProperties": false

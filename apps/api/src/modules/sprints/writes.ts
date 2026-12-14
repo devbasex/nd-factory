@@ -1,10 +1,11 @@
 import { repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
-import { issueRunCodec, issueRunKey, laneCodec, type LaneRow, type SprintRow, sprintCodec, sprintRefCodec } from "@nd-factory/contracts/rows/sprints";
+import { ISSUE_TITLE_MAX, issueRunCodec, issueRunKey, laneCodec, type LaneRow, type SprintRow, sprintCodec, sprintRefCodec } from "@nd-factory/contracts/rows/sprints";
 import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput, WriteConflict } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
+import { redact } from "@nd-factory/core/redact";
 import { readMachine } from "../machines/rows.ts";
 import { loadAll, loadProject, personOf, projectPk } from "../projects/rows.ts";
 import { failed } from "../teams/rules.ts";
@@ -12,7 +13,7 @@ import { seatOf } from "../teams/seats-of.ts";
 import type { SprintModuleDeps } from "./index.ts";
 import { buildChange, readSprint, runningSprints } from "./rows.ts";
 import { hostRefusal, usageRefusal } from "./rules.ts";
-import { canceling, hasCycle, isCanceling, resumed } from "./state.ts";
+import { canceling, hasCycle, isCanceling, numberOf, resumed } from "./state.ts";
 
 // sprints.create・sprints.cancel・lanes.resume。割り当ては、マシンのハートビートを受けたときに行う（machine.ts）
 
@@ -88,8 +89,26 @@ function planOf(item: CreateItem, repositories: ReadonlyMap<string, RepositoryRo
 
 const isRunning = async (db: Db, issue: string): Promise<boolean> => (await db.get("sprints", issueRunKey({ issue }), true)) !== null;
 
+// 題を読むのを待つ長さ。題は通知の文に添えるだけなので、GitHub が遅いか読めなければ、題の無いまま始める
+const TITLES_WAIT_MS = 3_000;
+
+async function issueTitles(github: SprintModuleDeps["github"], plan: readonly { readonly repository: RepositoryRow; readonly issues: readonly string[] }[]): Promise<ReadonlyMap<string, string>> {
+  const titles = new Map<string, string>();
+  if (github === null) return titles;
+  const read = async (repository: RepositoryRow, issue: string): Promise<void> => {
+    const found = await github.openIssue(repository.installation_id, repository.github_repo, numberOf(issue)).catch(() => null);
+    if (found !== null && found !== "unreadable" && found.title !== "") titles.set(issue, (redact(found.title) as string).slice(0, ISSUE_TITLE_MAX));
+  };
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise<void>((resolve) => (timer = setTimeout(resolve, TITLES_WAIT_MS)));
+  await Promise.race([limit, Promise.all(plan.flatMap((l) => l.issues.map((issue) => read(l.repository, issue))))]);
+  clearTimeout(timer);
+  // 待ちの後に届いた題で、組み立てた行を変えない
+  return new Map(titles);
+}
+
 export const sprintsCreateHandler =
-  (_deps: SprintModuleDeps): Handler =>
+  (deps: SprintModuleDeps): Handler =>
   async (raw, ctx) => {
     const item = raw as CreateItem;
     const owner = personOf(ctx);
@@ -103,6 +122,7 @@ export const sprintsCreateHandler =
     const issues = plan.flatMap((l) => l.issues);
     if ((await Promise.all(issues.map((i) => isRunning(ctx.db, i)))).includes(true)) return { result: IN_PROGRESS, writes: [] };
 
+    const titles = await issueTitles(deps.github, plan);
     const sprintId = newId("spr", ctx.clock);
     const now = ctx.clock.iso();
     const at = { project_id: item.project_id, sprint_id: sprintId };
@@ -136,7 +156,7 @@ export const sprintsCreateHandler =
         owner_id: owner,
         generation: 0,
         state: "waiting",
-        issues: l.issues.map((issue) => ({ issue, state: "waiting" })),
+        issues: l.issues.map((issue) => ({ issue, ...(titles.has(issue) ? { title: titles.get(issue) } : {}), state: "waiting" })),
         queued_at: now,
         status_unreadable: false,
         waiting_issues: 0,

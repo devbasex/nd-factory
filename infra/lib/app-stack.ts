@@ -176,6 +176,7 @@ export const NOTICE_OPERATIONS: readonly string[] = [
   "notices.mark_read",
   "notification_targets.list",
   "notification_targets.create",
+  "notification_targets.update",
   "notification_targets.test",
   "notification_targets.delete",
 ];
@@ -475,7 +476,7 @@ export class AppStack extends Stack {
     }
   }
 
-  // 利用者とチームの 18 の操作・プロジェクトの 16 の操作・手元のマシンと手元の会話の 10 の操作・スプリントと実行の場所の 11 の操作・承認と止まった課題の 4 の操作・通知と通知先の 6 の操作の POST の経路を api-fn へつなぐ。呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する
+  // 利用者とチームの 18 の操作・プロジェクトの 16 の操作・手元のマシンと手元の会話の 10 の操作・スプリントと実行の場所の 11 の操作・承認と止まった課題の 4 の操作・通知と通知先の 7 の操作の POST の経路を api-fn へつなぐ。呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する
   // （経路ごとの許可は、経路が増えると関数のリソースベースポリシーの上限を超える）
   private addApiRoutes(api: HttpApi, fn: NodejsFunction): void {
     const routes = loadRoutes(routesData).filter((route) => API_FN_OPERATIONS.includes(route.operation));

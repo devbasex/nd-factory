@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
-import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
+import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../operation.ts";
 import { sha256Hex, uuid as uuidValue } from "../rows/common.ts";
 import { destinationKind, destinationState, noticeKind } from "../rows/notices.ts";
 import { at } from "./fields.ts";
@@ -48,6 +48,8 @@ const targetRow = z.strictObject({
   last4: z.string().min(1).max(4),
   fingerprint: sha256Hex,
   state: destinationState,
+  // 詳しい内容（プロジェクトの名前と課題の題）を文に出すか
+  show_details: z.boolean(),
   created_at: at,
 });
 type TargetRow = z.infer<typeof targetRow>;
@@ -58,22 +60,29 @@ const target = (n: number, over: Partial<TargetRow>): TargetRow => ({
   last4: `ab0${n}`,
   fingerprint: String(n).repeat(64),
   state: "active",
+  show_details: false,
   created_at: "2026-01-01T00:00:00.000Z",
   ...over,
 });
 
-const TARGETS: TargetRow[] = [target(1, {}), target(2, { kind: "slack", state: "failed" })];
+const TARGETS: TargetRow[] = [target(1, {}), target(2, { kind: "slack", state: "failed", show_details: true })];
 // 足すことで作る通知先（k 件目の成功の結果と、一覧の k 件目の見本が同じ ID を持つ）
 const CREATED = Array.from({ length: AFTER_ROWS }, (_, k) => target(k + 3, {}));
+
+// 詳しい内容を出す設定を変えた後の見本。一覧の行ごとに、設定を反対にした行
+const DETAILS_CHANGED = Object.fromEntries([...TARGETS, ...CREATED].map((row): [string, AfterChange] => [row.destination_id, { row: { ...row, show_details: !row.show_details } }]));
 
 // サーバーが要求を送る先なので、ブラウザーの提供元の受け口と Slack の Incoming Webhook だけを受ける
 const PUSH_ENDPOINT = /^https:\/\/(?:fcm\.googleapis\.com|(?:[a-z0-9-]+\.)*push\.(?:services\.mozilla|apple)\.com|(?:[a-z0-9-]+\.)*notify\.windows\.com)\/[!-~]{1,1900}$/;
 const SLACK_WEBHOOK = /^https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9]+\/[A-Za-z0-9]+\/[A-Za-z0-9]{8,64}$/;
 
+// 詳しい内容を出すか。省けば、足すときは出さず、もう足してある宛先では今の設定のまま
+const showDetails = { show_details: z.boolean().optional() };
+
 const CREATE_FIELDS = z.discriminatedUnion("kind", [
   // PushSubscription の endpoint と、P-256 の公開鍵（65 バイト）・認証の秘密（16 バイト）の base64url
-  z.strictObject({ kind: z.literal("web_push"), endpoint: z.string().regex(PUSH_ENDPOINT), p256dh: z.string().regex(/^[A-Za-z0-9_-]{87}$/), auth: z.string().regex(/^[A-Za-z0-9_-]{22}$/) }),
-  z.strictObject({ kind: z.literal("slack"), webhook_url: z.string().regex(SLACK_WEBHOOK) }),
+  z.strictObject({ kind: z.literal("web_push"), endpoint: z.string().regex(PUSH_ENDPOINT), p256dh: z.string().regex(/^[A-Za-z0-9_-]{87}$/), auth: z.string().regex(/^[A-Za-z0-9_-]{22}$/), ...showDetails }),
+  z.strictObject({ kind: z.literal("slack"), webhook_url: z.string().regex(SLACK_WEBHOOK), ...showDetails }),
 ]);
 
 export const NOTICE_OPERATIONS = [
@@ -95,7 +104,7 @@ export const NOTICE_OPERATIONS = [
     item: z.strictObject(pageItem),
     result: okList(targetRow),
     rowId: "destination_id",
-    examples: { normal: [list(TARGETS)], edge: [list([target(1, { state: "invalid" })])], after: { "notification_targets.create": CREATED } },
+    examples: { normal: [list(TARGETS)], edge: [list([target(1, { state: "invalid" })])], after: { "notification_targets.create": CREATED, "notification_targets.update": DETAILS_CHANGED } },
   }),
   // 送信先の値は秘密の値（docs/nd-factory/detail/api.md の「人に限る操作」）
   human("notification_targets.create", ["F15"], "notification_targets.list", { ...IDEMPOTENT, secretInput: true }, {
@@ -105,6 +114,14 @@ export const NOTICE_OPERATIONS = [
     result: okItem(targetRow),
     after: [{ read: "notification_targets.list", target: "result.item.destination_id" }],
     examples: { normal: CREATED.map(one), edge: [] },
+  }),
+  // 詳しい内容を出すかを変える。外へ出る中身が増えるので、危険を読んだ本人だけが変える
+  human("notification_targets.update", ["F15"], "notification_targets.list", {}, {
+    item: z.strictObject({ destination_id: idOf("dst"), show_details: z.boolean() }),
+    sameTarget: ["destination_id"],
+    result: okItem(targetRow),
+    after: [{ read: "notification_targets.list", target: "item.destination_id" }],
+    examples: { normal: [one({ ...TARGETS[0]!, show_details: true })], edge: [] },
   }),
   // 試しの知らせを外へ送る（要求の中で外へ働きかける）。届かなければ sent が偽、時間切れなどで届いたか分からなければ null で、state は送った後の通知先の状態
   write("notification_targets.test", ["F15"], "manage", { ...IDEMPOTENT, ...SYNC_OUTBOUND }, {

@@ -19,6 +19,7 @@ export const stopReason = z.enum(["launch_failed", "ndf_unusable", "run_stopped"
 export const SPRINT_ISSUES_MAX = 20;
 export const STOP_TEXT_MAX = 2_000;
 export const ATTACH_MAX = 300;
+export const ISSUE_TITLE_MAX = 256;
 export const ISSUE_STEP = z.string().min(1).max(64);
 export const ISSUE_RESULT = z.string().min(1).max(64);
 export const issueUnmet = z.array(z.string().min(1).max(200)).max(10);
@@ -52,6 +53,8 @@ export const sprintKey = (row: Pick<SprintRow, "project_id" | "sprint_id">): Row
 // レーンの課題。NDF の値の訳と、最後に受けた進み
 export const laneIssue = z.object({
   issue: githubIssueRef,
+  // 始めたときに GitHub から読んだ題。読めなければ無い。詳しい内容を出す通知先への文だけに使う（decisions.md の「通知先」）
+  title: z.string().min(1).max(ISSUE_TITLE_MAX).optional(),
   state: laneIssueState,
   step: ISSUE_STEP.optional(),
   pr: z.int().min(1).optional(),

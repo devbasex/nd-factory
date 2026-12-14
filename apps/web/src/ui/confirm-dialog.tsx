@@ -43,7 +43,7 @@ function OpenDialog({ title, body, confirmLabel, onConfirm, onClose, children }:
       return;
     }
     if (event.key !== "Tab") return;
-    const targets = [...(ref.current?.querySelectorAll<HTMLElement>("textarea, button:not(:disabled)") ?? [])];
+    const targets = [...(ref.current?.querySelectorAll<HTMLElement>("input, textarea, button:not(:disabled)") ?? [])];
     const first = targets[0];
     const last = targets.at(-1);
     const [edge, next] = event.shiftKey ? [first, last] : [last, first];

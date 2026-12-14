@@ -62,6 +62,14 @@ describe("スプリントを始める（F8）", () => {
     expect(w.table.rows("sprints")).toEqual([]);
   });
 
+  it("課題の題を GitHub から読んで持ち、読めない課題は題の無いまま始める", async () => {
+    const issues = { "acme/Web": [issue(12, { title: "作り物の題" })], "acme/docs": "unreadable" as const, get "acme/api"(): never { throw new Error("GitHub に届かない"); } };
+    const w = world({ issues });
+    await w.started({ issues: ["acme/web#12", "acme/api#3", "acme/docs#4"] });
+    const lanes = w.table.rows("sprints").filter((r) => String(r["sk"]).startsWith("LANE#")) as unknown as LaneRow[];
+    expect(Object.fromEntries(lanes.flatMap((l) => l.issues.map((i) => [i.issue, i.title])))).toEqual({ "acme/Web#12": "作り物の題", "acme/api#3": undefined, "acme/docs#4": undefined });
+  });
+
   it("月の上限額に届いたチームでは始めない", async () => {
     const w = world({ plan: "one_lane" });
     const team = w.table.row("teams", { pk: `TEAM#${TEAM}`, sk: "TEAM" });

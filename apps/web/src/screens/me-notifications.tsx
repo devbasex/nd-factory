@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
@@ -11,7 +11,7 @@ import { type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, BlindDialog } from "./shared/settings-parts.tsx";
 
-// R14 の通知先（docs/nd-factory/detail/decisions.md の「通知先」）。この端末の Web Push と Slack の Incoming Webhook を足す・試す・外す
+// R14 の通知先（docs/nd-factory/detail/decisions.md の「通知先」）。この端末の Web Push と Slack の Incoming Webhook を足す・試す・外し、詳しい内容を出すかを選ぶ
 
 type Target = ListRow<"notification_targets.list">;
 
@@ -23,6 +23,7 @@ const STATES: Record<Target["state"], { tone: StatusBadgeProps["tone"]; key: Mes
 };
 
 const CREATE = "notification_targets.create";
+const UPDATE = "notification_targets.update";
 
 // iOS はホーム画面に加えた Web アプリの中でだけ PushManager を持つ
 const canPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
@@ -65,11 +66,15 @@ export function NotificationTargets({ client, io, publicKey }: Props) {
   const read = useScreenRead(spec, client, io);
   const action = useSettingsAction(client, io, { returnTo: "/me", failed: "screens.me.failed", reload: read.reload });
   const online = io.online();
+  const riskId = useId();
   const [here, setHere] = useState<string | null>(null);
   const [adding, setAdding] = useState<"web_push" | "slack" | null>(null);
   const [url, setUrl] = useState("");
+  const [details, setDetails] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [removing, setRemoving] = useState<Target | null>(null);
+  // 詳しい内容を出すかを確かめている通知先
+  const [revealing, setRevealing] = useState<Target | null>(null);
   const targets = read.kind === "rows" || read.kind === "empty" ? read.value : null;
   useEffect(() => {
     let alive = true;
@@ -85,13 +90,15 @@ export function NotificationTargets({ client, io, publicKey }: Props) {
   const close = () => {
     setAdding(null);
     setUrl("");
+    setDetails(false);
     setErrors({});
   };
   const addDevice = async () => {
     close();
     try {
-      const values = publicKey === undefined ? null : await subscribe(publicKey);
-      if (values === null) action.setNote({ key: "screens.me.targets.denied", alert: true });
+      const made = publicKey === undefined ? null : await subscribe(publicKey);
+      const values = { ...made, show_details: details };
+      if (made === null) action.setNote({ key: "screens.me.targets.denied", alert: true });
       else if (!checkFields(CREATE, values).ok) action.setNote({ key: "screens.me.targets.unsupported", alert: true });
       else action.run(CREATE, values, { ids: {} }, "screens.me.targets.added");
     } catch {
@@ -99,12 +106,16 @@ export function NotificationTargets({ client, io, publicKey }: Props) {
     }
   };
   const addSlack = () => {
-    const values = { kind: "slack", webhook_url: url.trim() };
+    const values = { kind: "slack", webhook_url: url.trim(), show_details: details };
     const invalid = fieldErrorsOf(checkFields(CREATE, values));
     setErrors(invalid ?? {});
     if (invalid !== null) return;
     close();
     action.run(CREATE, values, { ids: {} }, "screens.me.targets.added");
+  };
+  const setShown = ({ destination_id }: Target, show_details: boolean) => {
+    setRevealing(null);
+    action.run(UPDATE, { show_details }, { ids: { destination_id } }, show_details ? "screens.me.targets.detailsShown" : "screens.me.targets.detailsHidden");
   };
   const test = (target: Target) =>
     action.run("notification_targets.test", undefined, { ids: { destination_id: target.destination_id } }, "screens.me.targets.tested", (item) => {
@@ -142,6 +153,10 @@ export function NotificationTargets({ client, io, publicKey }: Props) {
             <StatusBadge tone={STATES[target.state].tone} labelKey={STATES[target.state].key} />
             {target.fingerprint === here ? <span className="nd-note">{t("screens.me.targets.here")}</span> : null}
             {target.state === "active" ? null : <span className="nd-note">{t(target.kind === "slack" ? "screens.me.targets.fixSlack" : "screens.me.targets.fixPush")}</span>}
+            <span className="nd-note">{t(target.show_details ? "screens.me.targets.withDetails" : "screens.me.targets.withoutDetails")}</span>
+            <Button needsConnection={!online} disabled={action.busy} onClick={() => (target.show_details ? setShown(target, false) : setRevealing(target))}>
+              {t(target.show_details ? "screens.me.targets.hideDetails" : "screens.me.targets.showDetails")}
+            </Button>
             <Button needsConnection={!online} disabled={action.busy} onClick={() => test(target)}>
               {t("screens.me.targets.test")}
             </Button>
@@ -153,6 +168,17 @@ export function NotificationTargets({ client, io, publicKey }: Props) {
       </ul>
     );
   }
+
+  // 危険を読んでから選べるよう、説明を先に置く
+  const detailsChoice = (
+    <>
+      <p id={riskId}>{t("screens.me.targets.detailsRisk")}</p>
+      <label className="nd-choice">
+        <input type="checkbox" checked={details} onChange={(event) => setDetails(event.target.checked)} aria-describedby={riskId} />
+        <span>{t("screens.me.targets.showDetails")}</span>
+      </label>
+    </>
+  );
 
   return (
     <section data-part="notification-targets">
@@ -178,7 +204,9 @@ export function NotificationTargets({ client, io, publicKey }: Props) {
         confirmLabel={t("screens.me.targets.add")}
         onConfirm={() => void addDevice()}
         onClose={close}
-      />
+      >
+        {detailsChoice}
+      </ConfirmDialog>
       <ConfirmDialog
         open={adding === "slack"}
         title={t("screens.me.targets.addSlack")}
@@ -188,7 +216,16 @@ export function NotificationTargets({ client, io, publicKey }: Props) {
         onClose={close}
       >
         <TextField label={t("fields.notification_targets_create.webhook_url.label")} value={url} onChange={setUrl} errorKey={errors["webhook_url"]} />
+        {detailsChoice}
       </ConfirmDialog>
+      <ConfirmDialog
+        open={revealing !== null}
+        title={t("screens.me.targets.showDetailsTitle")}
+        body={t("screens.me.targets.detailsRisk")}
+        confirmLabel={t("screens.me.targets.showDetails")}
+        onConfirm={() => revealing !== null && setShown(revealing, true)}
+        onClose={() => setRevealing(null)}
+      />
       <ConfirmDialog
         open={removing !== null}
         title={t("screens.me.targets.removeTitle")}

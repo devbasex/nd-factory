@@ -134,8 +134,10 @@
 | `kind` = `"web_push"` | `endpoint` | 文字列（形の決まり） | 必須 | — |
 | `kind` = `"web_push"` | `p256dh` | 文字列（形の決まり） | 必須 | — |
 | `kind` = `"web_push"` | `auth` | 文字列（形の決まり） | 必須 | — |
+| `kind` = `"web_push"` | `show_details` | 真偽 | 任意 | — |
 | `kind` = `"slack"` | `kind` | 定数 `"slack"` | 必須 | — |
 | `kind` = `"slack"` | `webhook_url` | 文字列（形の決まり） | 必須 | — |
+| `kind` = `"slack"` | `show_details` | 真偽 | 任意 | — |
 
 ## `delegations.create`
 

@@ -47,6 +47,7 @@ import notificationTargetsCreate from "@nd-factory/contracts/generated/dummy/not
 import notificationTargetsDelete from "@nd-factory/contracts/generated/dummy/notification_targets.delete.json";
 import notificationTargetsList from "@nd-factory/contracts/generated/dummy/notification_targets.list.json";
 import notificationTargetsTest from "@nd-factory/contracts/generated/dummy/notification_targets.test.json";
+import notificationTargetsUpdate from "@nd-factory/contracts/generated/dummy/notification_targets.update.json";
 import organizerMessagesCreate from "@nd-factory/contracts/generated/dummy/organizer_messages.create.json";
 import organizerMessagesList from "@nd-factory/contracts/generated/dummy/organizer_messages.list.json";
 import organizerMessagesWithdraw from "@nd-factory/contracts/generated/dummy/organizer_messages.withdraw.json";
@@ -198,6 +199,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "notices.mark_read": noticesMarkRead as DummyDoc,
   "notification_targets.list": notificationTargetsList as DummyDoc,
   "notification_targets.create": notificationTargetsCreate as DummyDoc,
+  "notification_targets.update": notificationTargetsUpdate as DummyDoc,
   "notification_targets.test": notificationTargetsTest as DummyDoc,
   "notification_targets.delete": notificationTargetsDelete as DummyDoc,
 };
