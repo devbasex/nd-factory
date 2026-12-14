@@ -1,0 +1,94 @@
+// api-fn へ POST の経路をつなぐ操作の一覧。アプリのスタック（app-stack.ts）が routes.json から経路を作る
+
+// api-fn へ経路をつなぐ操作。利用者とログインの 7 つと、チーム・席・招待の 12 の、#4 が処理を持つ 19 の操作。
+// 経路は形の正本の生成物 routes.json から作り、手で書かない
+export const SIGNIN_TEAM_OPERATIONS: readonly string[] = [
+  "sessions.create",
+  "sessions.delete",
+  "users.get",
+  "users.update",
+  "login_links.create",
+  "logins.create",
+  "logins.delete",
+  "teams.list",
+  "teams.get",
+  "teams.create",
+  "teams.update",
+  "seats.list",
+  "seats.update",
+  "seats.delete",
+  "seats.leave",
+  "invitations.list",
+  "invitations.create",
+  "invitations.accept",
+  "invitations.delete",
+];
+
+// 同じく api-fn へ経路をつなぐ、人が呼ぶ手元のマシンと手元の会話の操作（#399・#400・#402）と、セッションのコンテナの操作（#617）と、コマンド 1 つの登録（#619）
+export const LOCAL_USER_OPERATIONS: readonly string[] = [
+  "machines.list",
+  "machines.create",
+  "machines.delete",
+  "machine_teams.update",
+  "machine_downloads.list",
+  "machine_registrations.create",
+  "machine_registrations.get",
+  "local_sessions.list",
+  "local_messages.list",
+  "local_runs.list",
+  "local_inputs.list",
+  "local_inputs.create",
+  "local_inputs.withdraw",
+  "session_containers.list",
+  "session_containers.create",
+  "session_containers.stop",
+  "session_containers.resume",
+  "session_containers.delete",
+];
+
+// 同じく api-fn へ経路をつなぐ、プロジェクト・GitHub App の導入・リポジトリの操作（#5）と、割り当てを移す・閉じる操作（#285）
+export const PROJECT_OPERATIONS: readonly string[] = [
+  "projects.list",
+  "projects.get",
+  "projects.create",
+  "projects.update",
+  "github_installations.list",
+  "github_installations.start",
+  "github_installations.verify",
+  "github_installations.link",
+  "repositories.list",
+  "repositories.add",
+  "repositories.remove",
+  "project_transfers.list",
+  "project_transfers.create",
+  "project_transfers.accept",
+  "project_transfers.delete",
+  "projects.close",
+];
+// 同じく api-fn へ経路をつなぐ、スプリント・レーン・課題の候補・実行の場所の操作（#6）
+export const SPRINT_OPERATIONS: readonly string[] = [
+  "waiting_counts.get",
+  "issue_candidates.list",
+  "sprints.create",
+  "sprints.list",
+  "sprints.get",
+  "sprints.cancel",
+  "lanes.list",
+  "lanes.resume",
+  "progress_events.list",
+  "execution_settings.get",
+  "execution_settings.update",
+];
+// 同じく api-fn へ経路をつなぐ、承認の依頼と止まった課題の操作（#8）
+export const DECISION_OPERATIONS: readonly string[] = ["approvals.list", "approvals.get", "approvals.answer", "stopped_issues.list"];
+// 同じく api-fn へ経路をつなぐ、通知と通知先の操作（#286）
+export const NOTICE_OPERATIONS: readonly string[] = [
+  "notices.list",
+  "notices.mark_read",
+  "notification_targets.list",
+  "notification_targets.create",
+  "notification_targets.update",
+  "notification_targets.test",
+  "notification_targets.delete",
+];
+export const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...SPRINT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS];
