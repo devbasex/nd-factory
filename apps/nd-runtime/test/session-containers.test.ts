@@ -320,7 +320,7 @@ describe("コンテナに渡すもの（I29）", () => {
       expect(text).not.toContain(root);
       expect(text).not.toContain("/var/run/docker.sock");
       const values = (name: string) => args.flatMap((arg, i) => (arg === name ? [args[i + 1]] : []));
-      for (const env of values("--env")) expect(env).toMatch(/^(?:NDF_MACHINE=nd-0000000000a1|ND_RELAY_CONTAINER_NAME=web)$/);
+      for (const env of values("--env")) expect(env).toMatch(/^(?:NDF_MACHINE=nd-0000000000a1|ND_RELAY_CONTAINER_NAME=web|NDF_ASK_SCREEN=1)$/);
       for (const mount of values("--mount")) expect(mount).toMatch(/^type=volume,src=nd-[A-Za-z0-9_-]+,dst=\//);
       for (const flag of ["-v", "--volume", "--privileged", "-p", "--publish", "--env-file"]) expect(args).not.toContain(flag);
     }
@@ -385,6 +385,7 @@ describe("runCommand: セッションのコンテナの指示", () => {
       if (command[0] !== "ndf") return docker.runner(args, opts);
       if (command.includes("--version")) return ok("ndf 12.2.10\n");
       if (command.includes("--status")) return ok(JSON.stringify({ items: command.includes("queue") ? [] : [waiting], metrics: { status_version: 1 } }));
+      if (command.includes("ask") && command.includes("list")) return ok(JSON.stringify({ items: [], metrics: { ask_version: 1 } }));
       ran.push([args[2] ?? "", ...command]);
       return ok("{}");
     };
@@ -402,6 +403,60 @@ describe("runCommand: セッションのコンテナの指示", () => {
     server.instructions = [{ kind: "session_answer", answer_id: "01890a5d-ac96-774b-bcce-0000000000a1", container_id: SES, repository: "acme/web", issue: 12, digest, word: "approved", reason: null }];
     await h.runUntil(() => ran.length > 0);
     expect(ran[0]).toEqual(["/work/web", "ndf", "--output-format=json", "run", "12", "--approve", "--detach"]);
+    expect(server.invalid).toBe(0);
+  });
+
+  it("コンテナの中の会話が ndf ask で出した質問を、依頼の資料として送り、画面の回答をコンテナの中で ndf ask answer で渡す（#629）", async () => {
+    h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const server = h.server;
+    const docker = fakeDocker();
+    const container = sessionNames(SES, MACHINE_ID).container;
+    docker.containers.set(container, { running: true, labels: { "dev.nd-factory.role": "session", "dev.nd-factory.session": SES }, args: [] });
+    const question = {
+      version: 1,
+      id: "0123456789abcdef0123456789abcdef",
+      source: "ndf-ask:environment",
+      question: "有料の検証環境を足すか",
+      blocked: "e2e の場所が決まらない",
+      findings: ["環境は 1 つ"],
+      evidence: [{ kind: "file", ref: "src/env.ts:10", excerpt: "const ENVIRONMENTS = 1;", clipped: false, redacted: false }],
+      options: [
+        { label: "足す", changes: "費用が増える" },
+        { label: "足さない", changes: "待つ" },
+      ],
+      recommendation: { option: "足さない", reason: "待ちは 1 日" },
+      repo: "/work/web",
+      session: "0c1d2e3f-0000-4000-8000-000000000001",
+      asked_at: "2026-12-13T14:00:00+00:00",
+      state: "waiting",
+      answer: null,
+      retracted: null,
+      delivered_at: null,
+    };
+    const ran: string[][] = [];
+    const runner: CommandRunner = async (args, opts) => {
+      const command = args[0] === "exec" ? args.slice(args.indexOf(container) + 1) : [];
+      if (command[0] === "sh") return ok("web");
+      if (command[0] === "git") return ok("https://github.com/acme/web.git\n");
+      if (command[0] !== "ndf") return docker.runner(args, opts);
+      if (command.includes("--status")) return ok(JSON.stringify({ items: [], metrics: { status_version: 1 } }));
+      if (command.includes("ask") && command.includes("list")) return ok(JSON.stringify({ items: [question], metrics: { ask_version: 1 } }));
+      ran.push([args[2] ?? "", ...command]);
+      return ok("{}");
+    };
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
+    h.start({ collector: createCollectorContext(runner, {}, join(h.dir, "nd-runtime.mjs")) });
+    const place = () => server.heartbeats.at(-1)?.approvals_waiting?.[0];
+    await h.runUntil(() => place() !== undefined);
+    const digest = place()?.digests[0] as string;
+    server.wantedApprovals = [{ container_id: SES, digest }];
+    await h.runUntil(() => server.approvals.length > 0);
+    expect(server.approvals).toEqual([expect.objectContaining({ container_id: SES, repository: "acme/web", issue: null, pr: null, step: "ask", what: question.question, digest })]);
+    expect(server.approvals[0]).not.toHaveProperty("asker");
+    expect(server.approvals[0]?.material.ask).toMatchObject({ question_id: question.id, options: [{ label: "足す" }, { label: "足さない" }], recommendation: question.recommendation, asked_at: "2026-12-13T14:00:00.000Z" });
+    server.instructions = [{ kind: "ask_answer", answer_id: "01890a5d-ac96-774b-bcce-0000000000a1", container_id: SES, repository: "acme/web", issue: null, digest, question_id: question.id, option: "足さない", note: null, by: "acme-dev" }];
+    await h.runUntil(() => ran.length > 0);
+    expect(ran[0]).toEqual(["/work/web", "ndf", "--output-format=json", "ask", "answer", question.id, "--option=足さない", "--by=acme-dev"]);
     expect(server.invalid).toBe(0);
   });
 

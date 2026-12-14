@@ -647,6 +647,18 @@
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
+      "term": "質問のカード",
+      "context": "judgment",
+      "meaning": "会話の中に出す `ndf ask` の質問。何を決めるか・なぜ聞くか・選択肢ごとに変わること・推奨とその理由を出し、文中の根拠の場所から判断資料の根拠を開く",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
+      "term": "回答",
+      "context": "judgment",
+      "meaning": "`ndf ask` の質問への答え。選択肢の名前か文（どちらかは要る）で、答えの語は `reply`。マージとリリースの承認の代わりにはならない",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
       "term": "補助パネル",
       "context": "platform",
       "meaning": "Claude セッションの会話の横に開く欄。キュー・実行の詳細・承認資料・判断資料のどれか 1 つを出す",

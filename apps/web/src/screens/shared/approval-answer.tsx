@@ -29,6 +29,7 @@ const WORD_KEYS: Record<Word, MessageKey> = {
   request_changes: "screens.approvalDetail.words.request_changes",
   drop: "screens.approvalDetail.words.drop",
   rejected: "screens.approvalDetail.words.rejected",
+  reply: "screens.approvalDetail.words.reply",
 };
 
 // 起票の依頼の 2 つの答えの語
@@ -133,7 +134,8 @@ function Answered({ approval }: { approval: Approval }) {
           { name: t("screens.decision.items.answer"), value: t(wordKey) },
           { name: t("screens.decision.items.answeredBy"), value: answer.answered_by_name },
           { name: t("screens.decision.items.answeredAt"), value: <TimeText iso={answer.answered_at} mode="absolute" /> },
-          ...(answer.reason === null ? [] : [{ name: t("fields.approvals_answer.reason.label"), value: answer.reason }]),
+          ...(answer.option === null ? [] : [{ name: t("local.ask.answeredOption"), value: answer.option }]),
+          ...(answer.reason === null ? [] : [{ name: t(answer.word === "reply" ? "local.ask.note" : "fields.approvals_answer.reason.label"), value: answer.reason }]),
         ]}
       />
       {outcome !== undefined && outcome !== null && outcome.reason !== null ? <p role="status">{t(OUTCOME_KEYS[outcome.reason])}</p> : null}
@@ -149,6 +151,8 @@ function Answers({ approval, decision, compact = false, extra }: { approval: App
   const [rejecting, setRejecting] = useState(false);
   const [dropping, setDropping] = useState(false);
   const [reason, setReason] = useState("");
+  // 選んだ選択肢。"" は「選ばない（文だけで答える）」、null はまだ選んでいない
+  const [option, setOption] = useState<string | null>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
   const reasonId = useId();
   // 開いた理由の欄へ移す。下の方に開くので、移さないと開いたことに気づけない
@@ -174,6 +178,46 @@ function Answers({ approval, decision, compact = false, extra }: { approval: App
   const reasonField = (
     <ReasonField id={reasonId} label={t("fields.approvals_answer.reason.label")} value={reason} onChange={setReason} errorKey={errors["reason"]} />
   );
+  const ask = approval.material?.ask;
+  if (approval.gate === "ask" && ask !== undefined) {
+    // 回答は、選択肢の名前か文の少なくともどちらか。マージとリリースの承認は、承認カードでだけ受ける
+    const reply = (): void => {
+      const values = { answer: "reply" as const, ...(option === null || option === "" ? {} : { option }), ...(reason.trim() === "" ? {} : { reason }) };
+      const invalid = option === null || (option === "" && reason.trim() === "") ? { option: "fields.approvals_answer.option.required" as const } : fieldErrorsOf(checkFields(ANSWER, values));
+      setErrors(invalid ?? {});
+      if (invalid !== null) return;
+      decision.submit(values, check, [
+        { name: t("local.ask.answeredOption"), value: option || t("screens.decision.items.none") },
+        { name: t("local.ask.note"), value: reason || t("screens.decision.items.none") },
+      ]);
+    };
+    return (
+      <div className="nd-answers" data-answers="">
+        <fieldset className="nd-choices" aria-describedby={errors["option"] === undefined ? undefined : `${reasonId}-option-error`}>
+          <legend>{t("fields.approvals_answer.option.label")}</legend>
+          {[...ask.options.map((o) => o.label), ""].map((label) => (
+            <label key={label} className="nd-choice">
+              <input type="radio" name={`${reasonId}-option`} value={label} checked={option === label} onChange={() => setOption(label)} />
+              {label === "" ? t("local.ask.noOption") : label === ask.recommendation.option ? `${label}（${t("local.ask.recommended")}）` : label}
+            </label>
+          ))}
+          {errors["option"] === undefined ? null : (
+            <span className="nd-error" id={`${reasonId}-option-error`}>
+              {t(errors["option"])}
+            </span>
+          )}
+        </fieldset>
+        <ReasonField id={reasonId} label={t("local.ask.note")} value={reason} onChange={setReason} errorKey={errors["reason"]} />
+        <p className="nd-note">{t("local.ask.approvalOnly")}</p>
+        <div className="nd-answer-bar">
+          {extra}
+          <Button variant="primary" disabled={decision.locked} onClick={reply}>
+            {t("local.ask.answer")}
+          </Button>
+        </div>
+      </div>
+    );
+  }
   if (isRequest) {
     return (
       <div className="nd-answers" data-answers="">

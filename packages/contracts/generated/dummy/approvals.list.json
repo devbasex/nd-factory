@@ -75,6 +75,24 @@
           }
         },
         {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d072",
+          "gate": "ask",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "sprint_id": null,
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [],
+          "title": "有料の検証環境を足すか",
+          "state": "waiting",
+          "waiting_since": "2026-01-02T02:50:00.000Z",
+          "version": 1,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-1-a1b2c3",
+            "repository": "acme/api"
+          }
+        },
+        {
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d042",
           "gate": "design",
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
@@ -285,6 +303,24 @@
             "title": "2.4.0 を出す確認",
             "state": "waiting",
             "waiting_since": "2026-01-02T02:40:00.000Z",
+            "version": 1,
+            "place": {
+              "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+              "container_id": "dev-1-a1b2c3",
+              "repository": "acme/api"
+            }
+          },
+          {
+            "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d072",
+            "gate": "ask",
+            "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+            "sprint_id": null,
+            "organizer_id": null,
+            "organizer_title": null,
+            "issues": [],
+            "title": "有料の検証環境を足すか",
+            "state": "waiting",
+            "waiting_since": "2026-01-02T02:50:00.000Z",
             "version": 1,
             "place": {
               "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",

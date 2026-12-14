@@ -4,16 +4,21 @@ import { type MachineRow, sessionContainerCodec, sessionContainerKey } from "@nd
 import type { Clock } from "@nd-factory/core/clock";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
-import { newId } from "@nd-factory/core/ids";
+import { type Id, newId } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
 import { noticeWrites } from "../notices/create.ts";
 import { load, loadAll, type Loaded } from "../projects/rows.ts";
 import { numberOf } from "../sprints/state.ts";
+import { displayNameOf } from "../teams/seats.ts";
 import { approvalItems, returnedRow } from "./items.ts";
+import { readMaterial } from "./material.ts";
 import { loadApproval } from "./waiting.ts";
 
 // セッションのコンテナの中の実行が待つ承認（docs/nd-factory/detail/decisions.md の「セッションの承認」）。
 // レーンの課題の行が無いので、「今どの承認を待っているか」の正は、待っている印の行（OPEN#）1 つにする。印はマシンの知らせで消える
+
+// `ndf ask` の質問の工程の名前（nd ランタイムの session-asks.ts と同じ）
+const ASK_STEP = "ask";
 
 type Open = { readonly open: Loaded<OpenApprovalRow>; readonly approval: Loaded<ApprovalRow> | null };
 
@@ -78,7 +83,7 @@ export async function createSessionApproval(db: Db, machine: Pick<MachineRow, "m
         request,
         now,
       ),
-      ...(await noticeWrites(db, { project_id, kind: "approval", target_id: approval_id, started_by: owner_id, issues: issue === undefined ? [] : [{ issue }] }, now)),
+      ...(await noticeWrites(db, { project_id, kind: request.step === ASK_STEP ? "question" : "approval", target_id: approval_id, started_by: owner_id, issues: issue === undefined ? [] : [{ issue }] }, now)),
     ],
     log,
   );
@@ -96,12 +101,19 @@ export async function sessionAnswerInstructions(db: Db, machineId: string, log: 
     const { project_id, approval_id, answer_id = "", issue, material_digest: digest } = approval.row;
     const answer = await load(db, answerCodec, answerKey({ project_id, parent_id: approval_id, answer_id }), "decisions");
     const word = answer?.row.word;
-    if (answer === null || (word !== "approved" && word !== "request_changes")) continue;
+    if (answer === null || (word !== "approved" && word !== "request_changes" && word !== "reply")) continue;
+    // 回答には、質問の ID を判断資料から引く
+    const question = word === "reply" ? (await readMaterial(db, approval_id)).ask : undefined;
+    if (word === "reply" && question === undefined) continue;
     if (approval.row.delivery === "pending") {
       const next: ApprovalRow = { ...approval.row, delivery: "delivering" };
       if (!(await writeAtomically(db, [replaceRead({ table: "decisions", codec: approvalCodec, read: approval, next, onConflict: "rebuild" })], log)).ok) continue;
     }
-    out.push({ kind: "session_answer", answer_id, container_id: origin.container_id, repository: origin.repository, issue: issue === undefined ? null : numberOf(issue), digest, word, reason: answer.row.reason ?? null });
+    const place = { answer_id, container_id: origin.container_id, repository: origin.repository, issue: issue === undefined ? null : numberOf(issue), digest };
+    if (word === "reply") {
+      const by = (await displayNameOf(db, answer.row.answered_by.user_id as Id<"usr">)) || answer.row.answered_by.user_id;
+      out.push({ ...place, kind: "ask_answer", question_id: question!.question_id, option: answer.row.option ?? null, note: answer.row.reason ?? null, by: by.slice(0, 100) });
+    } else out.push({ ...place, kind: "session_answer", word, reason: answer.row.reason ?? null });
   }
   return out;
 }

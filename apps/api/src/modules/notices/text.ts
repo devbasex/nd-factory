@@ -22,6 +22,7 @@ const ISSUES: Record<Language, (first: number, others: number) => string> = {
 const TEXT: Record<Language, Record<Message["kind"], (issues: string) => string>> = {
   ja: {
     approval: (issues) => `承認を待っています${issues}。答えるまで進みません`,
+    question: () => "質問が回答を待っています。答えるまで会話は進みません",
     sprint_finished: (issues) => `スプリントが終わりました${issues}`,
     sprint_stopped: (issues) => `課題が止まりました${issues}。続きから流すには確かめが要ります`,
     cap_reached: () => "月の上限額に達しました",
@@ -29,6 +30,7 @@ const TEXT: Record<Language, Record<Message["kind"], (issues: string) => string>
   },
   en: {
     approval: (issues) => `Waiting for your approval${issues}. Nothing moves until you answer`,
+    question: () => "A question is waiting for your reply. The conversation waits until you answer",
     sprint_finished: (issues) => `The sprint has finished${issues}`,
     sprint_stopped: (issues) => `Work has stopped${issues}. Check it before you resume`,
     cap_reached: () => "The monthly spend cap has been reached",

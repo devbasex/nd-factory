@@ -31,6 +31,7 @@ covers:
 | 承認する | `ndf --output-format=json run <番号> --approve --detach`。番号は 1 つだけ |
 | 却下する | `ndf --output-format=json run <番号> --reject=<理由> --detach`。番号は 1 つだけ。理由まで 1 つの引数にする |
 | リリースの確認に答える | `ndf queue --ask=<文>`。1 回だけ打つ（[リリースの確認](decisions.md#リリースの確認)） |
+| `ndf ask` の質問を読む・回答する | セッションのコンテナの中で `ndf --output-format=json ask list` と `ask answer <ID>`（[質問を会話の中で受ける](decisions.md#質問を会話の中で受ける)） |
 | 進みを読む | `ndf run --status`。1 回でリポジトリの全部の課題を読み、出力は JSON だけである |
 | 止める | `ndf --output-format=json run --stop <番号>...` |
 

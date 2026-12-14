@@ -295,6 +295,76 @@ describe("セッションの承認へ答えを渡す", () => {
   });
 });
 
+describe("ndf ask の質問へ回答を渡す（#629）", () => {
+  const SESSION = "ses_01890a5d-ac96-774b-bcce-000000000001";
+  const QUESTION = "0123456789abcdef0123456789abcdef";
+  type AskAnswer = Extract<LaneInstruction, { kind: "ask_answer" }>;
+  const to = (over: Partial<AskAnswer> = {}): AskAnswer => ({ kind: "ask_answer", container_id: SESSION, repository: "acme/web", issue: null, answer_id: ANSWER, digest: "d".repeat(64), question_id: QUESTION, option: "足さない", note: null, by: "acme-dev", ...over });
+
+  /** 偽の NDF の質問の保存先。先に効いた 1 つだけを残し、同じ回答は効かせずに成功を返す。会話へ渡した回数を数える */
+  function fakeAsk() {
+    const fake = {
+      settled: null as string | null,
+      retracted: false,
+      delivered: 0,
+      calls: [] as string[][],
+      kill: false,
+      runner: (async (args) => {
+        fake.calls.push([...args]);
+        // マシンが止まって、打ったかが分からないまま終わった
+        if (fake.kill) throw Object.assign(new Error("killed"), { code: "ETIMEDOUT" });
+        const said = args.filter((a) => a.startsWith("--option=") || a.startsWith("--note=")).join(" ");
+        if (fake.retracted || (fake.settled !== null && fake.settled !== said)) return json(4, { status: "stopped", cause: { kind: "precondition", detail: "取り下げ済みなので受けない" } });
+        if (fake.settled === null) {
+          fake.settled = said;
+          fake.delivered += 1;
+        }
+        return json(0, { status: "ok", items: [], metrics: { applied: fake.delivered === 1 } });
+      }) as CommandRunner,
+    };
+    return fake;
+  }
+  const placeOf = (ndf: CommandRunner): LaneRunnerDeps["sessionPlace"] => async (id) =>
+    id === SESSION ? { container_id: id, run: (command) => (command === "git" ? git : command === "sh" ? async () => ({ code: 0, stdout: "web", stderr: "" }) : ndf) } : null;
+
+  it("コンテナの中のクローンで ndf ask answer を打つ。結果は質問が待たなくなったことで API が決める", async () => {
+    const ask = fakeAsk();
+    const { process } = await setup(fakeNdf(), { sessionPlace: placeOf(ask.runner) });
+    expect(await process()(to({ note: "--approve" }))).toEqual([]);
+    expect(ask.calls).toEqual([["--output-format=json", "ask", "answer", QUESTION, "--option=足さない", "--note=--approve", "--by=acme-dev"]]);
+    expect(ask.delivered).toBe(1);
+  });
+
+  it("渡す前にマシンが止まって起き直しても、同じ指示で打ち直し、回答は 1 回だけ効く", async () => {
+    const ask = fakeAsk();
+    const { process, clock } = await setup(fakeNdf(), { sessionPlace: placeOf(ask.runner) });
+    ask.kill = true;
+    expect(await process()(to())).toEqual([]);
+    expect(ask.delivered).toBe(0);
+    ask.kill = false;
+    // 起き直した nd ランタイムは、間を空けてから打ち直す
+    expect(await process()(to())).toEqual([]);
+    expect(ask.calls).toHaveLength(1);
+    clock.ms += 60_000;
+    expect(await process()(to())).toEqual([]);
+    // 質問がまだ一覧に残る間に、もう一度受け取っても、NDF は同じ回答を 2 度効かせない
+    clock.ms += 60_000;
+    expect(await process()(to())).toEqual([]);
+    expect(ask.calls).toHaveLength(3);
+    expect(ask.delivered).toBe(1);
+  });
+
+  it("取り下げられた質問には渡さず、理由を返す。コンテナが動いていなければ打たない", async () => {
+    const ask = fakeAsk();
+    ask.retracted = true;
+    const { process } = await setup(fakeNdf(), { sessionPlace: placeOf(ask.runner) });
+    expect(await process()(to())).toEqual([{ answer_id: ANSWER, container_id: SESSION, repository: "acme/web", issue: null, digest: "d".repeat(64), state: "session_answer_failed", reason: "approval_changed", text: "取り下げ済みなので受けない" }]);
+    const other = to({ container_id: "ses_01890a5d-ac96-774b-bcce-000000000002", answer_id: "01890a5d-ac96-774b-bcce-0000000000a2" });
+    expect(await process()(other)).toEqual([expect.objectContaining({ state: "session_answer_failed", reason: "launch_failed" })]);
+    expect(ask.delivered).toBe(0);
+  });
+});
+
 describe("runCommand: レーンの指示", () => {
   it.each([{}, { send_declined: true }])("知らされた指示を受け取って起動し、結果を送り、レーンの進みを載せる。会話を送らない設定でも動く（%o）", async (state) => {
     h = await createHarness({ server: { interval: 60 }, state: { lane_repos: [{ path: repo, repo: "acme/web", concurrency: null }], ...state } });

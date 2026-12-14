@@ -54,3 +54,9 @@ export const NDF_QUEUE_STATUS_ARGS = ["queue", "--status"] as const;
 export const ndfQueueAskArgs = (text: string): string[] => ["--output-format=json", "queue", `--ask=${text}`];
 /** `ndf queue --status` のうち、リリースの確認の項目 */
 export const ndfQueueRelease = z.looseObject({ kind: z.literal("release"), result: z.literal("asking"), repo: z.string().nullish() });
+
+// `ndf ask`（NDF の判断の材料を持つ質問）。回答を待つ質問を読み、回答を渡す。形は NDF の contracts/schemas/ask.schema.json の question
+export const NDF_ASK_LIST_ARGS = ["--output-format=json", "ask", "list"] as const;
+export function ndfAskAnswerArgs(answer: { readonly question_id: string; readonly option: string | null; readonly note: string | null; readonly by: string }): string[] {
+  return ["--output-format=json", "ask", "answer", answer.question_id, ...(answer.option === null ? [] : [`--option=${answer.option}`]), ...(answer.note === null ? [] : [`--note=${answer.note}`]), `--by=${answer.by}`];
+}

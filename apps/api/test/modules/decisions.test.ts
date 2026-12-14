@@ -405,6 +405,125 @@ describe("セッションの承認", () => {
   });
 });
 
+describe("ndf ask の質問（#629）", () => {
+  const SES = `ses_${uuid(0x61)}` as const;
+  const QUESTION = "0123456789abcdef0123456789abcdef";
+  const place = (digests: string[]) => ({ container_id: SES, repository: "acme/web", digests });
+  const ASK: NonNullable<ApprovalMaterial["ask"]> = {
+    question_id: QUESTION,
+    source: "ndf-ask:environment",
+    question: "有料の検証環境を足すか",
+    blocked: "e2e の場所が決まらない",
+    findings: ["環境は 1 つ（src/env.ts:10-12）"],
+    evidence: [{ kind: "file", ref: "src/env.ts:10-12", command: null, note: null, url: null, excerpt: "const ENVIRONMENTS = 1;", clipped: false, redacted: false }],
+    options: [
+      { label: "足す", changes: "費用が増える", compare: [{ name: "費用", value: "増える" }], sample: null },
+      { label: "足さない", changes: "待つ", compare: [{ name: "費用", value: "変わらない" }], sample: null },
+    ],
+    recommendation: { option: "足さない", reason: "待ちは 1 日" },
+    changes_if: null,
+    reversible: "後から足せる",
+    asked_at: "2026-12-13T14:00:00.000Z",
+  };
+  const materialOf = (ask = ASK): ApprovalMaterial => ({ summary: null, design_review: null, diff: null, merge: null, ask, unknown_fields: [], truncated: [] });
+  const requestOf = (over: object = {}) =>
+    ({ container_id: SES, repository: "acme/web", issue: null, pr: null, step: "ask", what: ASK.question, digest: DIGEST, material: materialOf(), ...over }) as Parameters<World["requestApproval"]>[0];
+  const answerTo = (w: World, approval_id: unknown, item: object, principal = human(OWNER)) => w.call(principal, "approvals.answer", { approval_id, version: 1, material_digest: DIGEST, ...item });
+
+  async function asked(ask = ASK) {
+    const w = world();
+    const at = new Date(w.now.ms).toISOString();
+    w.table.seed("local", writeRow(sessionContainerCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, session_id: SES, project_id: PRJ, team_id: TEAM, repository: "acme/Web", branch: null, state: "running", step: null, problem: null, unsaved: null, generation: 1, instruction: null, confirmed: null, created_at: at, updated_at: at }));
+    expect(await w.waits([place([DIGEST])])).toEqual({ approvals_wanted: [{ container_id: SES, digest: DIGEST }] });
+    expect(await w.requestApproval(requestOf({ material: materialOf(ask) }))).toBe("recorded");
+    const [row] = await listed(w);
+    return { w, id: row?.["approval_id"] };
+  }
+
+  it("質問を区分 ask の依頼にし、判断資料を読め、要対応の数に入る", async () => {
+    const { w, id } = await asked();
+    expect(await listed(w)).toEqual([expect.objectContaining({ gate: "ask", title: ASK.question, issues: [], place: { machine_id: MCH, container_id: SES, repository: "acme/web" } })]);
+    const item = await detail(w, id);
+    expect(item).toMatchObject({ gate: "ask", can_answer: true, material: { ask: ASK } });
+    const shape = OPERATIONS.find((op) => op.name === "approvals.get")?.result as z.ZodType;
+    expect(shape.safeParse({ ok: true, item }).error).toBeUndefined();
+    expect((await w.read(human(OWNER), "waiting_counts.get", {})).item).toEqual({ waiting: 1, stopped: 0 });
+    // 承認と分けた文で知らせる
+    expect(w.table.rows("notices").map((row) => [row["kind"], row["target_id"]])).toEqual([["question", id]]);
+  });
+
+  it("抜粋は伏せ字をもう一度通し、行と字の上限で切る", async () => {
+    const secret = `ghp_${"A1b2".repeat(9)}`;
+    const long = Array.from({ length: 60 }, (_, i) => `行 ${i}`).join("\n");
+    const { w, id } = await asked({
+      ...ASK,
+      evidence: [
+        { ...ASK.evidence[0]!, excerpt: `key = ${secret}` },
+        { ...ASK.evidence[0]!, ref: "src/long.ts:1-60", excerpt: long, url: "https://github.com/acme/web/issues/3?token=x" },
+        { ...ASK.evidence[0]!, ref: "src/wide.ts:1", excerpt: "長".repeat(4_000) + "超" },
+      ],
+    });
+    const evidence = ((await detail(w, id))["material"] as ApprovalMaterial).ask?.evidence ?? [];
+    expect(evidence[0]).toMatchObject({ redacted: true, clipped: false });
+    expect(evidence[0]?.excerpt).not.toContain(secret);
+    expect(evidence[1]).toMatchObject({ clipped: true, url: null });
+    expect(evidence[1]?.excerpt.split("\n")).toHaveLength(48);
+    expect(evidence[2]).toMatchObject({ clipped: true });
+    expect(evidence[2]?.excerpt).toHaveLength(4_000);
+  });
+
+  it("回答は選択肢か文を持ち、承認の語では答えられない。承認の依頼には回答の語で答えられない", async () => {
+    const { w, id } = await asked();
+    expect(await answerTo(w, id, { answer: "approved" })).toMatchObject(refusal(400, "item_invalid"));
+    expect(await answerTo(w, id, { answer: "reply", option: "どれでもない" })).toMatchObject(refusal(400, "item_invalid"));
+    expect(await answerTo(w, id, { answer: "reply" })).toMatchObject(refusal(400, "item_invalid"));
+    expect(await answerTo(w, id, { answer: "reply", option: "足さない" }, human(MEMBER))).toMatchObject(refusal(403, "not_machine_owner"));
+    const merge = await made();
+    expect(await answerTo(merge.w, merge.id, { answer: "reply", reason: "足す" })).toMatchObject(refusal(400, "item_invalid"));
+  });
+
+  it("画面の回答を、質問が回答を待たなくなるまで同じ指示で返し、1 回だけ届いたとする。答えた人と時刻を残す", async () => {
+    const { w, id } = await asked();
+    expect(await answerTo(w, id, { answer: "reply", option: "足さない", reason: "来週に見直す" })).toMatchObject({ ok: true });
+    expect(await w.waits([place([DIGEST])])).toEqual({ has_lane_instructions: true });
+    const told = await w.instructions();
+    expect(told).toEqual([{ kind: "ask_answer", answer_id: expect.any(String) as string, container_id: SES, repository: "acme/web", issue: null, digest: DIGEST, question_id: QUESTION, option: "足さない", note: "来週に見直す", by: "acme-dev" }]);
+    // マシンが落ちて起き直しても、同じ指示を受け取り直せる
+    expect(await w.instructions()).toEqual(told);
+    await w.waits([place([])]);
+    expect(await detail(w, id)).toMatchObject({ state: "answered", delivery: "delivered", answer: { word: "reply", option: "足さない", reason: "来週に見直す", answered_by_name: "acme-dev", answered_at: new Date(w.now.ms).toISOString() } });
+    expect(await w.instructions()).toEqual([]);
+    expect(await w.waits([place([])])).toEqual({});
+  });
+
+  it("取り下げられた質問は取り消し、回答を受けない", async () => {
+    const { w, id } = await asked();
+    await w.waits([place([])]);
+    expect(await detail(w, id)).toMatchObject({ state: "canceled", can_answer: false });
+    expect(await answerTo(w, id, { answer: "reply", option: "足す", version: 2 })).toMatchObject(refusal(409, "state_mismatch"));
+  });
+
+  it("回答した後に取り下げられて渡せなければ、理由を添えて待ちに戻す", async () => {
+    const { w, id } = await asked();
+    await answerTo(w, id, { answer: "reply", option: "足す" });
+    const [told] = await w.instructions();
+    if (told?.kind !== "ask_answer") throw new Error("回答の指示が無い");
+    const failure = { state: "session_answer_failed", answer_id: told.answer_id, container_id: SES, repository: "acme/web", issue: null, digest: DIGEST, reason: "approval_changed", text: "取り下げ済み" } as const;
+    expect(await w.report([failure])).toEqual(["recorded"]);
+    expect(await detail(w, id)).toMatchObject({ state: "waiting", delivery: "failed", delivery_reason: "approval_changed" });
+  });
+
+  // セッションの承認の依頼（本番へのマージ）
+  async function made() {
+    const { w } = await asked();
+    const other = "c".repeat(64);
+    await w.waits([place([DIGEST, other])]);
+    expect(await w.requestApproval(requestOf({ issue: 12, pr: 80, step: "approve_merge", what: "本番へのマージ", digest: other, material: MATERIAL }))).toBe("recorded");
+    const row = (await listed(w)).find((r) => r["gate"] === "merge");
+    return { w, id: row?.["approval_id"], digest: other };
+  }
+});
+
 describe("止まった課題の一覧", () => {
   it("見えるプロジェクトの止まった課題を返し、理由の文は持ち主本人にだけ出す", async () => {
     const w = world();
