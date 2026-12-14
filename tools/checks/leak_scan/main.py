@@ -103,7 +103,8 @@ def run_dir(ctx: Context) -> Outcome:
     run = gitleaks.run_gitleaks(ctx, "dir", ctx.root, Path(ctx.config_arg), "1", None, os.environ)
     # 1 回目の失敗の終了コードは、報告を読めれば「警告か誤り」にする
     _first_pass(outcome, run, Mark.WARNING)
-    outcome.findings = _findings(run)
+    # gitleaks は、全体の許可を持たない設定では .git の中も読む
+    outcome.findings = [finding for finding in _findings(run) if not tree.in_git_dir(finding.file)]
     repo = CopyRepo(ctx)
     try:
         outcome.marks |= tree.collect_tree_targets(ctx, run, repo, archive.new_budget())
