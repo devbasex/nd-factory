@@ -1,7 +1,7 @@
 import { ID_KINDS } from "@nd-factory/contracts/ids";
 import { describe, expect, it } from "vitest";
 import { createClock } from "../src/clock.ts";
-import { newCodeVerifier, newId, newIdempotencyKey, newTokenSecret, parseId } from "../src/ids.ts";
+import { newCodeVerifier, newConfirmCode, newId, newIdempotencyKey, newTokenSecret, parseId } from "../src/ids.ts";
 
 // 単調性の状態はモジュールに 1 つあるため、このファイルの時計は前のテストより先の時刻から始める
 const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -107,5 +107,11 @@ describe("newTokenSecret", () => {
   it("呼ぶたびに違う値を作る", () => {
     const secrets = new Set(Array.from({ length: 20 }, () => newTokenSecret()));
     expect(secrets.size).toBe(20);
+  });
+});
+
+describe("newConfirmCode", () => {
+  it("6 桁の数字を返す", () => {
+    for (let i = 0; i < 50; i += 1) expect(newConfirmCode()).toMatch(/^\d{6}$/);
   });
 });

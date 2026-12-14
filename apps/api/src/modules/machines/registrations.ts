@@ -1,0 +1,260 @@
+import { timingSafeEqual } from "node:crypto";
+import { registrationClaimRequest, registrationConfirmRequest } from "@nd-factory/contracts/machine-endpoint";
+import { readRow } from "@nd-factory/contracts/row-codec";
+import { CONFIRM_ATTEMPTS_MAX, type MachineRow, registrationCodec, registrationKey, type RegistrationRow } from "@nd-factory/contracts/rows/local";
+import { registrationCode } from "@nd-factory/contracts/tokens";
+import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import type { Db } from "@nd-factory/core/db";
+import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
+import { verifyBoundProof } from "@nd-factory/core/dpop";
+import { newConfirmCode, newId, newTokenSecret, parseId, type Id } from "@nd-factory/core/ids";
+import type { Logger } from "@nd-factory/core/log";
+import { distributionKeyOf } from "@nd-factory/core/response-signature";
+import { ownerNameOf } from "./heartbeats.ts";
+import type { MachineDeps } from "./index.ts";
+import { runtimeOutdated } from "./limits.ts";
+import { machineAuditItem, type MachineEndpointDeps } from "./machine-auth.ts";
+import { buildRegister, readMachine, readMachineCount, sha256Hex } from "./rows.ts";
+
+// コマンド 1 つの登録（machines.md の「コマンド 1 つの登録」）。画面が登録コードと確認コードを作り、マシンは登録コードを Bearer に載せて
+// 端末キーで署名した要求を 2 本送る（見つけた・確認）。token は確認コードが合ったときだけ、そのキーに結んで返す。
+// 登録コードと確認コードは要約値だけを持ち、ログに出さない
+
+// 登録コードの期限と、期限の後に行を残す長さ
+const CODE_LIFETIME_MS = 600_000;
+const ROW_KEEP_MS = 86_400_000;
+
+const NOT_FOUND = { ok: false, status: 404, reason: "not_found" } as const;
+const LIMIT_REACHED = { ok: false, status: 409, reason: "machine_limit_reached" } as const;
+
+type CodeParts = { readonly userId: Id<"usr">; readonly machineId: Id<"mch">; readonly secret: string };
+
+// 登録コードの頭の持ち主とマシンの ID と、秘密の部分。形が違えば null
+function registrationCodeParts(code: string): CodeParts | null {
+  if (!registrationCode.safeParse(code).success) return null;
+  const [head, machine, secret] = code.slice("ndfr_".length).split(".");
+  const userId = parseId("usr", head ?? "");
+  const machineId = parseId("mch", machine ?? "");
+  return userId === null || machineId === null || secret === undefined ? null : { userId, machineId, secret };
+}
+
+const confirmDigest = (machineId: string, confirm: string): string => sha256Hex(`${machineId}:${confirm}`);
+
+function sameDigest(a: string, b: string): boolean {
+  return timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"));
+}
+
+// 画面に出す OS ごとのコマンド。配布物の取得と SHA-256 の照合・setup を 1 行にする。値がそろわなければ null
+export async function setupCommandsOf(deps: Pick<MachineDeps, "downloads" | "apiUrl" | "responseChain">, code: string): Promise<{ macos: string; linux: string } | null> {
+  if (deps.downloads === null || deps.apiUrl === null) return null;
+  const pin = deps.responseChain === null ? "" : ` --distribution-key ${await distributionKeyOf(deps.responseChain)}`;
+  const fetchPart = `curl -fsSLo nd-runtime.mjs '${deps.downloads.url}'`;
+  const setup = `node nd-runtime.mjs setup --api ${deps.apiUrl}${pin} --code ${code}`;
+  const check = (tool: string) => `echo '${deps.downloads?.sha256 ?? ""}  nd-runtime.mjs' | ${tool} -c -`;
+  return { macos: `${fetchPart} && ${check("shasum -a 256")} && ${setup}`, linux: `${fetchPart} && ${check("sha256sum")} && ${setup}` };
+}
+
+async function readRegistration(db: Db, userId: Id<"usr">, machineId: Id<"mch">): Promise<RegistrationRow | null> {
+  const raw = await db.get("local", { pk: `USER#${userId}`, sk: `REGISTRATION#${machineId}` }, true);
+  if (raw === null) return null;
+  const read = readRow(registrationCodec, raw);
+  return read.ok ? read.row : null;
+}
+
+// 呼んだ人を持ち主にして、登録コード・確認コード・OS ごとのコマンドを返す。どれもこの 1 回だけ返す
+export function machineRegistrationsCreateHandler(deps: MachineDeps): Handler {
+  return async (_item, ctx): Promise<HandlerOutput> => {
+    if (ctx.principal.kind !== "human") throw new TypeError("人のログインだけが呼べる操作");
+    const owner = ctx.principal.userId;
+    const count = await readMachineCount(ctx.db, owner);
+    if (count !== null && count.active >= deps.limits.maxMachinesPerUser) return { result: LIMIT_REACHED, writes: [] };
+    const machineId = newId("mch", ctx.clock);
+    const secret = newTokenSecret();
+    const confirm = newConfirmCode();
+    const code = `ndfr_${owner}.${machineId}.${secret}`;
+    const nowMs = ctx.clock.epochMs();
+    const expiresAt = new Date(nowMs + CODE_LIFETIME_MS).toISOString();
+    const row: Omit<RegistrationRow, "incarnation" | "schema_version"> = {
+      version: 1,
+      user_id: owner,
+      machine_id: machineId,
+      code_sha256: sha256Hex(secret),
+      confirm_sha256: confirmDigest(machineId, confirm),
+      state: "waiting",
+      failed_attempts: 0,
+      expires_at: expiresAt,
+      created_at: ctx.clock.iso(),
+      expire_at: Math.floor((nowMs + CODE_LIFETIME_MS + ROW_KEEP_MS) / 1000),
+    };
+    return {
+      result: { ok: true, item: { machine_id: machineId, code, confirm_code: confirm, commands: await setupCommandsOf(deps, code), expires_at: expiresAt } },
+      writes: [putIfAbsent({ table: "local", item: rowToCreate(registrationCodec, row), onConflict: "fail" })],
+    };
+  };
+}
+
+// 画面の進み。期限は待っている・見つかった間だけ効く。登録の後は、マシンが Docker の様子を知らせたら動作環境の確認へ進む
+function stepOf(row: RegistrationRow, machine: MachineRow | null, nowMs: number): string {
+  if (row.state === "waiting" || row.state === "found") return nowMs > Date.parse(row.expires_at) ? "expired" : row.state;
+  if (row.state === "declined" || row.state === "failed") return row.state;
+  return machine?.containers === undefined ? "installing" : "ready";
+}
+
+export function machineRegistrationsGetHandler(deps: MachineDeps): Handler {
+  return async (item, ctx): Promise<HandlerOutput> => {
+    if (ctx.principal.kind !== "human") return { result: NOT_FOUND, writes: [] };
+    const owner = ctx.principal.userId;
+    const machineId = parseId("mch", String((item as Record<string, unknown>)["machine_id"]));
+    const row = machineId === null ? null : await readRegistration(ctx.db, owner, machineId);
+    if (row === null) return { result: NOT_FOUND, writes: [] };
+    const target = (row.existing_machine_id ?? row.machine_id) as Id<"mch">;
+    const machine = row.state === "confirmed" || row.state === "updated" ? await readMachine(ctx.db, owner, target) : null;
+    return {
+      result: {
+        ok: true,
+        item: {
+          machine_id: row.machine_id,
+          step: stepOf(row, machine, ctx.clock.epochMs()),
+          name: row.name ?? null,
+          os: row.os ?? null,
+          update: row.existing_machine_id !== undefined,
+          attempts_left: CONFIRM_ATTEMPTS_MAX - row.failed_attempts,
+          containers: machine?.containers ?? null,
+          runtime_outdated: machine === null ? false : runtimeOutdated(machine, deps.limits.minRuntimeVersion),
+          expires_at: row.expires_at,
+        },
+      },
+      writes: [],
+    };
+  };
+}
+
+// ---- エンドポイント machine の 2 つの経路 ----
+
+export const REGISTRATION_CLAIM_OPERATION = "machine.registrations.create";
+export const REGISTRATION_CONFIRM_OPERATION = "machine.registration_confirmations.create";
+
+export type RegistrationInput = {
+  readonly operation: string;
+  readonly code: string;
+  readonly proof: string | null;
+  readonly url: string;
+  readonly body: Uint8Array;
+  readonly requestNonce: string | null;
+  readonly requestId: string;
+  readonly log: Logger;
+};
+
+export type RegistrationReply = { readonly status: number; readonly body: Record<string, unknown> };
+
+const reject = (status: number, reason: string, more: Record<string, unknown> = {}): RegistrationReply => ({ status, body: { type: "about:blank", status, reason, ...more } });
+const INVALID = reject(401, "registration_invalid");
+const CLOSED = reject(409, "registration_closed");
+
+// 行の版を条件に、列を書き換える書き込み
+function updateRegistration(row: RegistrationRow, set: Readonly<Record<string, unknown>>): TransactItem {
+  return {
+    table: "local",
+    op: "update",
+    key: registrationKey(row),
+    update: [...Object.entries(set).map(([path, value]) => ({ kind: "set" as const, path, value })), { kind: "increment", path: "version", by: 1 }],
+    condition: cond.and(cond.exists("pk"), cond.eq("version", row.version)),
+    onConflict: "fail",
+  };
+}
+
+export async function registrationRequest(input: RegistrationInput, deps: MachineEndpointDeps): Promise<RegistrationReply> {
+  const nowMs = deps.clock.epochMs();
+  const parts = registrationCodeParts(input.code);
+  const proof = await verifyBoundProof({ bearer: input.code, proof: input.proof, method: "POST", url: input.url, body: input.body, requestNonce: input.requestNonce, nowMs });
+  if (!proof.ok) return proof.detail === undefined ? INVALID : reject(401, "registration_invalid", { detail: proof.detail });
+  const row = parts === null ? null : await readRegistration(deps.db, parts.userId, parts.machineId);
+  // 無いコード・秘密の違うコード（持ち主の部分を書き換えたものを含む）は、どれも同じ拒みにする
+  if (parts === null || row === null || !sameDigest(sha256Hex(parts.secret), row.code_sha256)) return INVALID;
+  let json: unknown;
+  try {
+    json = JSON.parse(Buffer.from(input.body).toString("utf8"));
+  } catch {
+    return reject(400, "body_not_json");
+  }
+  if (input.operation === REGISTRATION_CLAIM_OPERATION) return await claim(row, parts, json, proof, deps, nowMs, input.log);
+  return await confirm(row, parts, json, proof.jkt, deps, nowMs, input);
+}
+
+async function claim(row: RegistrationRow, parts: CodeParts, json: unknown, proof: { jkt: string; jwk: Record<string, unknown> }, deps: MachineEndpointDeps, nowMs: number, log: Logger): Promise<RegistrationReply> {
+  const parsed = registrationClaimRequest.safeParse(json);
+  if (!parsed.success) return reject(400, "body_invalid");
+  const body = parsed.data;
+  const jwk = body.registration_jwk;
+  if (!["kty", "crv", "x", "y"].every((name) => jwk[name] === proof.jwk[name])) return INVALID;
+  if (nowMs > Date.parse(row.expires_at)) return CLOSED;
+  // 同じキーの送り直しは、同じ答えを返す。ほかのキーが先に見つけたコードは使用済み
+  if (row.state === "found" && row.fingerprint !== proof.jkt) return CLOSED;
+  if (row.state !== "waiting" && row.state !== "found") return CLOSED;
+  const existing = body.existing_machine_id === undefined ? null : await readMachine(deps.db, parts.userId, body.existing_machine_id as Id<"mch">);
+  const update = existing !== null && existing.state !== "deleted" && existing.fingerprint === proof.jkt;
+  const account = (await ownerNameOf(deps, { userId: parts.userId })) ?? "";
+  if (row.state === "found") return { status: 200, body: { account, update: row.existing_machine_id !== undefined } };
+  const outcome = await writeAtomically(
+    deps.db,
+    [updateRegistration(row, { state: "found", fingerprint: proof.jkt, name: body.name, os: body.os, ...(update ? { existing_machine_id: existing.machine_id } : {}) })],
+    log,
+  );
+  if (!outcome.ok) return CLOSED;
+  log.info("登録するマシンが見つかった", { machine_id: row.machine_id, update });
+  return { status: 200, body: { account, update } };
+}
+
+async function confirm(row: RegistrationRow, parts: CodeParts, json: unknown, jkt: string, deps: MachineEndpointDeps, nowMs: number, input: RegistrationInput): Promise<RegistrationReply> {
+  const parsed = registrationConfirmRequest.safeParse(json);
+  if (!parsed.success) return reject(400, "body_invalid");
+  if (row.state !== "found" || row.fingerprint !== jkt || nowMs > Date.parse(row.expires_at)) return row.fingerprint === undefined || row.fingerprint === jkt ? CLOSED : INVALID;
+  const { log } = input;
+  const code = parsed.data.confirm_code;
+  if (code === null) {
+    const outcome = await writeAtomically(deps.db, [updateRegistration(row, { state: "declined" })], log);
+    log.info("端末で登録を断った", { machine_id: row.machine_id });
+    return outcome.ok ? { status: 200, body: { result: "declined" } } : CLOSED;
+  }
+  if (!sameDigest(confirmDigest(row.machine_id, code), row.confirm_sha256)) {
+    const failed = row.failed_attempts + 1;
+    const outcome = await writeAtomically(deps.db, [updateRegistration(row, { failed_attempts: failed, ...(failed >= CONFIRM_ATTEMPTS_MAX ? { state: "failed" } : {}) })], log);
+    log.warn("確認コードが違う", { machine_id: row.machine_id, failed });
+    if (!outcome.ok) return CLOSED;
+    return failed >= CONFIRM_ATTEMPTS_MAX ? CLOSED : reject(409, "confirm_code_mismatch", { attempts_left: CONFIRM_ATTEMPTS_MAX - failed });
+  }
+  if (row.existing_machine_id !== undefined) {
+    const outcome = await writeAtomically(deps.db, [updateRegistration(row, { state: "updated" })], log);
+    log.info("登録済みのマシンを更新した", { machine_id: row.existing_machine_id });
+    return outcome.ok ? { status: 200, body: { result: "updated" } } : CLOSED;
+  }
+  const count = await readMachineCount(deps.db, parts.userId);
+  if (count !== null && count.active >= deps.limits.maxMachinesPerUser) return reject(409, "machine_limit_reached");
+  const secret = newTokenSecret();
+  const register = buildRegister({
+    row: {
+      version: 1,
+      user_id: parts.userId,
+      machine_id: parts.machineId,
+      name: row.name ?? "machine",
+      fingerprint: jkt,
+      token_sha256: { current: sha256Hex(secret), retired: [] },
+      recent_jtis: [],
+      state: "pending",
+      created_at: new Date(nowMs).toISOString(),
+    },
+    count,
+    maxMachines: deps.limits.maxMachinesPerUser,
+  });
+  const audit = machineAuditItem(deps, { userId: parts.userId, machineId: parts.machineId, requestId: input.requestId, operation: input.operation, status: 200, reasons: [], outcome: "ok" });
+  const outcome = await writeAtomically(deps.db, [updateRegistration(row, { state: "confirmed" }), ...register, audit], log);
+  if (!outcome.ok) {
+    const index = outcome.failed[0]?.index;
+    // 0 は登録の行（並んだ確認）、2 は数の上限、3 は止めたキー
+    if (index === 2) return reject(409, "machine_limit_reached");
+    if (index === 3) return reject(409, "machine_key_retired");
+    return CLOSED;
+  }
+  log.info("コマンド 1 つの登録でマシンを登録した", { machine_id: parts.machineId });
+  return { status: 200, body: { result: "registered", token: `ndfm_${parts.userId}.${parts.machineId}.${secret}` } };
+}

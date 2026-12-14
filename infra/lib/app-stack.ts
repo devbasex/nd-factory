@@ -122,12 +122,14 @@ export const SIGNIN_TEAM_OPERATIONS: readonly string[] = [
   "invitations.delete",
 ];
 
-// 同じく api-fn へ経路をつなぐ、人が呼ぶ手元のマシンと手元の会話の操作（#399・#400・#402）と、セッションのコンテナの操作（#617）
+// 同じく api-fn へ経路をつなぐ、人が呼ぶ手元のマシンと手元の会話の操作（#399・#400・#402）と、セッションのコンテナの操作（#617）と、コマンド 1 つの登録（#619）
 export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "machines.list",
   "machines.create",
   "machines.delete",
   "machine_downloads.list",
+  "machine_registrations.create",
+  "machine_registrations.get",
   "local_sessions.list",
   "local_messages.list",
   "local_runs.list",

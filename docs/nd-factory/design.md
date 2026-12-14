@@ -188,7 +188,7 @@ Claude Code の hook が会話の始まりを知らせ、nd ランタイムが�
 | I22 | 終わらない差し替えは同じ番号で呼び直し、確かめられるまで保留を下ろさない | これから | [データ](detail/database.md#受け持つ不変条件) |
 | I23 | 会話の操作は、承認の依頼の状態を変えない | これから | [オーガナイザー](detail/organizer.md#受け持つ不変条件) |
 | I24 | オーガナイザー専用の委任は、どの段階でも承認を確定できない | これから | 同上 |
-| I25 | マシンの要求は、登録の token と端末キーの署名がそろったときだけ通る | 守る | [マシンの守り](detail/machine-security.md#受け持つ不変条件) |
+| I25 | マシンの要求は、登録の token と端末キーの署名がそろったときだけ通る。登録の途中だけは、token の代わりに登録コードを使う | 守る | [マシンの守り](detail/machine-security.md#受け持つ不変条件) |
 | I26 | 使い終えた token が正しい署名つきで来たら、盗用としてマシンを止める | 守る | 同上 |
 | I27 | nd ランタイムは、署名と要求に結んだ値の合う応答だけを受け入れる | 配布キーを固定したマシンで守る。API が署名するのは、反映のパイプラインがある設置だけ | 同上 |
 | I28 | 動かすのは、署名した配布のマニフェストに載るものだけ。版を下げない | これから | 同上 |
@@ -345,7 +345,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | F30 | セッションをコンテナで始める・停止する・再開する・削除する | 持ち主本人 | S1・S16 | 画面はこれから（[#627](https://github.com/devbasex/nd-factory/issues/627)） |
 | F31 | セッションのキューと、実行の詳細を読む | F27 と同じ | S2 | `ndf run` の進みだけ読める。キューはこれから（[#625](https://github.com/devbasex/nd-factory/issues/625)） |
 | F32 | `ndf ask` の質問に、判断資料を読んで答える | 持ち主本人 | S4 | これから（[#629](https://github.com/devbasex/nd-factory/issues/629)） |
-| F33 | コマンド 1 つでマシンを登録し、足りない動作環境を知る | 本人 | S17 | これから（[#619](https://github.com/devbasex/nd-factory/issues/619)） |
+| F33 | コマンド 1 つでマシンを登録し、足りない動作環境を知る | 本人 | S17 | できる。画面は R14 のダイアログで、コンテナイメージの確かめはこれから（[コマンド 1 つの登録](detail/machines.md#コマンド-1-つの登録)） |
 | F34 | NDF の認証を、画面からマシンに設定する | 持ち主本人 | S17 | これから（[#626](https://github.com/devbasex/nd-factory/issues/626)） |
 | F35 | マシンを使用するチームと、同時実行の上限を決める | 持ち主本人 | S17 | これから（[#620](https://github.com/devbasex/nd-factory/issues/620)・[#628](https://github.com/devbasex/nd-factory/issues/628)） |
 | F36 | セッション・Issue・設定を、検索・コマンドで開く | A1〜A3 | S2 | これから（[#622](https://github.com/devbasex/nd-factory/issues/622)） |

@@ -1,0 +1,185 @@
+import { access, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { registrationClaimRequest } from "@nd-factory/contracts/machine-endpoint";
+import { verifyBoundProof } from "@nd-factory/core/dpop";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { initCommand } from "../src/keys.ts";
+import { setupCommand } from "../src/setup.ts";
+import { readState, writeState } from "../src/state.ts";
+import { fakeIo, MACHINE_ID, reply, startServer, TOKEN, type FakeServer, type Recorded } from "./support.ts";
+
+// `setup`（コマンド 1 つの登録）。偽のエンドポイント machine は、登録コードに結んだ proof を本物の照合（verifyBoundProof）に通して答える。
+// 登録コード・確認コード・token はすべて作り物
+
+const OWNER = "usr_0190a0b0-0000-7000-8000-00000000000a";
+const CODE_SECRET = "k".repeat(43);
+const CODE = `ndfr_${OWNER}.mch_0190a0b0-0000-7000-8000-00000000000c.${CODE_SECRET}`;
+const CONFIRM = "123456";
+const PROBE = { arch: "x64", isWsl: async () => false, tpmDeviceUsable: async () => false, tpmProviderLoads: async () => false, helperAvailable: async () => false };
+
+let root: string;
+let dir: string;
+let script: string;
+let server: FakeServer | undefined;
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "nd-runtime-setup-"));
+  dir = join(root, "state");
+  script = join(root, "nd-runtime.mjs");
+  await writeFile(script, "// 作り物の配布物\n");
+});
+afterEach(async () => {
+  await server?.close();
+  server = undefined;
+  await rm(root, { recursive: true, force: true });
+});
+
+type Server = { confirmed: (string | null)[]; claims: unknown[]; proofsOk: boolean[] };
+
+/** 確認コードが CONFIRM なら confirmResult を返す偽のサーバー */
+async function registrationServer(over: { claim?: (index: number) => { status: number; body: unknown } | undefined; update?: boolean } = {}): Promise<Server> {
+  const seen: Server = { confirmed: [], claims: [], proofsOk: [] };
+  let claims = 0;
+  server = await startServer(async (req: Recorded, res) => {
+    const body = JSON.parse(req.body.toString("utf8")) as Record<string, unknown>;
+    if (req.path.startsWith("/v1/machine/registration")) {
+      const verdict = await verifyBoundProof({
+        bearer: String(req.headers.authorization).replace(/^Bearer /, ""),
+        proof: String(req.headers.dpop),
+        method: "POST",
+        url: `${server!.origin}${req.path}`,
+        body: req.body,
+        requestNonce: String(req.headers["nd-request-nonce"]),
+        nowMs: Date.now(),
+      });
+      seen.proofsOk.push(verdict.ok && req.headers.authorization === `Bearer ${CODE}`);
+    }
+    if (req.path === "/v1/machine/registrations/create") {
+      seen.claims.push(registrationClaimRequest.parse(body));
+      const forced = over.claim?.(claims++);
+      if (forced !== undefined) return reply(res, forced.status, forced.body);
+      return reply(res, 200, { account: "acme-owner", update: over.update === true });
+    }
+    if (req.path === "/v1/machine/registration_confirmations/create") {
+      const code = body["confirm_code"] as string | null;
+      seen.confirmed.push(code);
+      if (code === null) return reply(res, 200, { result: "declined" });
+      if (code !== CONFIRM) return reply(res, 409, { type: "about:blank", status: 409, reason: "confirm_code_mismatch", attempts_left: 2 });
+      return reply(res, 200, over.update === true ? { result: "updated" } : { result: "registered", token: TOKEN });
+    }
+    return reply(res, 200, { request_interval_seconds: 60, owner_name: "acme-owner" });
+  });
+  return seen;
+}
+
+async function run(opts: { answers: string[]; interactive?: boolean; tmux?: boolean }) {
+  const fake = fakeIo({ home: root, answers: opts.answers, interactive: opts.interactive ?? true });
+  fake.io.scriptPath = script;
+  if (opts.tmux === false) fake.io.exec = async () => Promise.reject(new Error("ENOENT"));
+  const installs: number[] = [];
+  const code = await setupCommand(dir, { api: server?.origin ?? "https://api.example.test", code: CODE, name: "acme-linux" }, fake.io, {
+    version: "0.1.0",
+    sleep: async () => undefined,
+    probe: PROBE,
+    helperSource: "// swift",
+    nodeVersion: "24.1.0",
+    procVersion: join(root, "no-proc-version"),
+    install: async () => {
+      installs.push(1);
+      return 0;
+    },
+  });
+  const shown = [...fake.out, ...fake.err, ...fake.asked].join("\n");
+  return { code, shown, installs, ...fake };
+}
+
+const exists = (path: string) =>
+  access(path).then(
+    () => true,
+    () => false,
+  );
+
+describe("setupCommand", () => {
+  it("新しいマシンで、端末キー・登録・最初のハートビート・常駐サービスと hook までを 1 回で終える", async () => {
+    const seen = await registrationServer();
+    const result = await run({ answers: ["999999", CONFIRM] });
+    expect(result.code).toBe(0);
+    expect(seen.proofsOk.every(Boolean)).toBe(true);
+    expect(seen.claims[0]).toMatchObject({ name: "acme-linux", os: "linux", key_storage: "file" });
+    expect(seen.confirmed).toEqual(["999999", CONFIRM]);
+    const state = (await readState(dir))!;
+    expect(state).toMatchObject({ token: TOKEN, machine_id: MACHINE_ID, machine_state: "online" });
+    expect(state.send_declined).toBeUndefined();
+    expect(result.installs).toHaveLength(1);
+    expect(result.shown).toContain("acme-owner さんのアカウントに登録します");
+    expect(result.shown).toContain("画面に出ている 6 桁の確認コード");
+    expect(result.shown).toContain("hook");
+    // 登録コード・確認コード・token の値は端末に出さない
+    expect(result.shown).not.toContain(CODE_SECRET);
+    expect(result.shown).not.toContain(CONFIRM);
+    expect(result.shown).not.toContain(TOKEN.slice(TOKEN.lastIndexOf(".") + 1));
+  });
+
+  it("端末で断ると、登録せず、作った端末キーと打った配布物を消す", async () => {
+    const seen = await registrationServer();
+    const result = await run({ answers: [""] });
+    expect(result.code).toBe(1);
+    expect(seen.confirmed).toEqual([null]);
+    expect(result.installs).toHaveLength(0);
+    expect(await exists(dir)).toBe(false);
+    expect(await exists(script)).toBe(false);
+  });
+
+  it("期限切れ・使用済みのコードは、理由を出して止まり、作ったものを消す", async () => {
+    await registrationServer({ claim: () => ({ status: 409, body: { type: "about:blank", status: 409, reason: "registration_closed" } }) });
+    const result = await run({ answers: [] });
+    expect(result.code).toBe(1);
+    expect(result.err.join("\n")).toContain("期限切れか使用済み");
+    expect(result.asked).toHaveLength(0);
+    expect(await exists(dir)).toBe(false);
+  });
+
+  it("標準入力が端末でなければ、何も作らず何も送らない", async () => {
+    await registrationServer();
+    const result = await run({ answers: [CONFIRM], interactive: false });
+    expect(result.code).toBe(2);
+    expect(server!.requests).toHaveLength(0);
+    expect(await exists(dir)).toBe(false);
+  });
+
+  it("tmux が無ければ、直し方を出して何も作らない", async () => {
+    await registrationServer();
+    const result = await run({ answers: [CONFIRM], tmux: false });
+    expect(result.code).toBe(1);
+    expect(result.err.join("\n")).toContain("tmux");
+    expect(server!.requests).toHaveLength(0);
+    expect(await exists(dir)).toBe(false);
+  });
+
+  it("別のアカウントに登録済みのマシンでは、何も変えずに止まる", async () => {
+    await registrationServer();
+    const other = TOKEN.replace("0000000a", "0000000f");
+    await initCommand(dir, { newKey: false, force: false }, fakeIo({ home: root }).io, { probe: PROBE, helperSource: "// swift" });
+    await writeState(dir, { ...(await readState(dir))!, token: other });
+    const before = await readdir(dir);
+    const result = await run({ answers: [CONFIRM] });
+    expect(result.code).toBe(1);
+    expect(result.err.join("\n")).toContain("別のアカウント");
+    expect(server!.requests).toHaveLength(0);
+    expect((await readState(dir))!.token).toBe(other);
+    expect(await readdir(dir)).toEqual(before);
+  });
+
+  it("同じアカウントに登録済みのマシンでは、キーを作り直さず、更新として常駐サービスと hook を入れ直す", async () => {
+    const seen = await registrationServer({ update: true });
+    await initCommand(dir, { newKey: false, force: false }, fakeIo({ home: root }).io, { probe: PROBE, helperSource: "// swift" });
+    const registered = { ...(await readState(dir))!, token: TOKEN, machine_id: MACHINE_ID, machine_state: "online" as const };
+    await writeState(dir, registered);
+    const result = await run({ answers: [CONFIRM] });
+    expect(result.code).toBe(0);
+    expect(seen.claims[0]).toMatchObject({ existing_machine_id: MACHINE_ID });
+    expect(server!.requests.map((r) => r.path)).not.toContain("/v1/machine/heartbeats/create");
+    expect((await readState(dir))!).toMatchObject({ token: TOKEN, key_jwk: registered.key_jwk });
+    expect(result.installs).toHaveLength(1);
+  });
+});

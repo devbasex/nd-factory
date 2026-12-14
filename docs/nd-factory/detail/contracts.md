@@ -11,6 +11,7 @@ covers:
   - "packages/contracts/src/operations/index.ts"
   - "packages/contracts/src/operations/local.ts"
   - "packages/contracts/src/operations/machine-endpoint.ts"
+  - "packages/contracts/src/operations/machine-registrations.ts"
   - "packages/contracts/src/operations/machines.ts"
   - "packages/contracts/src/operations/marks.ts"
   - "packages/contracts/src/operations/paging.ts"
