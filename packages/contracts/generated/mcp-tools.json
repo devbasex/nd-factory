@@ -11824,6 +11824,18 @@
                       "type": "string",
                       "maxLength": 128
                     },
+                    "title": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "role": {
                       "type": "string",
                       "enum": [
@@ -12010,6 +12022,7 @@
                     "parent_file_id",
                     "tool_use_id",
                     "name",
+                    "title",
                     "role",
                     "started_at",
                     "last_chunk_at",

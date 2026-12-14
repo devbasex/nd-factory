@@ -1,5 +1,5 @@
 import { CHUNK_LIMIT, TAIL_BYTES, type ChunkItem, type ChunkResponse, type StatusItem } from "@nd-factory/contracts/machine-endpoint";
-import { parseLocalSessionStatus } from "@nd-factory/contracts/local-session-status";
+import { type LocalSessionStatus, parseLocalSessionStatus } from "@nd-factory/contracts/local-session-status";
 import { HOST_CONTAINER_ID, type localRole } from "@nd-factory/contracts/rows/local";
 import { realpath, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -77,6 +77,8 @@ export type HostScan = {
   noRelayPaths: string[];
   /** `relay: false` のセッション（`nd-runtime status` の「送らない（ND_RUNTIME_NO_RELAY）」に出す。サーバーへは送らない） */
   quiet: SessionNotice[];
+  /** 会話（`keyOf`）ごとの、アカウントの使用率（%） */
+  usage: Map<string, number>;
 };
 
 export type ScanEnv = {
@@ -91,10 +93,13 @@ export type ScanEnv = {
 
 export const keyOf = (containerId: string, sessionId: string, agentId?: string): string => `${containerId}\u0000${sessionId}\u0000${agentId ?? ""}`;
 
+/** アカウントの使用率（%）。5 時間と 7 日の窓のうち高い方。届いていなければ 0 */
+const usageOf = (status: LocalSessionStatus): number => Math.max(status.rate_limits?.five_hour_used_percentage ?? 0, status.rate_limits?.seven_day_used_percentage ?? 0);
+
 /** セッションファイルを読み、会話ログの場所を確認し、送信の記録と結びつける */
 export async function scanHost(env: ScanEnv): Promise<HostScan> {
   const listed = await listSessions(env.relayDir, HOST_CONTAINER_ID);
-  const result: HostScan = { reported: [], convs: [], statuses: [], rejected: [], noOrganizer: true, noRelayPaths: [], quiet: [] };
+  const result: HostScan = { reported: [], convs: [], statuses: [], rejected: [], noOrganizer: true, noRelayPaths: [], quiet: [], usage: new Map() };
   for (const entry of listed) {
     if (isSkipped(entry)) {
       result.rejected.push({ containerId: entry.containerId, sessionId: entry.sessionId, reason: entry.skipped, scope: "session" });
@@ -133,10 +138,12 @@ export async function scanHost(env: ScanEnv): Promise<HostScan> {
       if (status.reason !== "missing") result.rejected.push({ containerId: entry.containerId, sessionId: entry.sessionId, reason: status.reason, scope: "status" });
       continue;
     }
-    if (parseLocalSessionStatus(status.value) === null) {
+    const parsed = parseLocalSessionStatus(status.value);
+    if (parsed === null) {
       result.rejected.push({ containerId: entry.containerId, sessionId: entry.sessionId, reason: "status_invalid", scope: "status" });
       continue;
     }
+    result.usage.set(keyOf(entry.containerId, entry.sessionId), usageOf(parsed));
     const sent = env.sentStatuses.find((s) => s.container_id === entry.containerId && s.session_id === entry.sessionId);
     if (sent?.sha256 !== status.sha256) {
       result.statuses.push({
@@ -519,6 +526,8 @@ export type ContainerScan = {
   noRelayPaths: string[];
   /** `relay: false` のセッション（`nd-runtime status` に出す） */
   quiet: ContainerNotice[];
+  /** 会話（`keyOf`）ごとの、アカウントの使用率（%） */
+  usage: Map<string, number>;
 };
 
 /**
@@ -528,7 +537,7 @@ export type ContainerScan = {
  */
 export function scanContainers(result: CollectResult, env: { records: TranscriptRecord[]; onRecordsChanged: () => void }): ContainerScan {
   const names = new Map(result.containers.map((c) => [c.container_id, c.container_name ?? undefined]));
-  const scan: ContainerScan = { reported: [], convs: [], statuses: [], rejected: [], noOrganizer: true, containers: result.containers, noRelayPaths: [], quiet: [] };
+  const scan: ContainerScan = { reported: [], convs: [], statuses: [], rejected: [], noOrganizer: true, containers: result.containers, noRelayPaths: [], quiet: [], usage: new Map() };
   const reportedKeys = new Set<string>();
   for (const session of result.sessions) {
     if ("skipped" in session) {
@@ -562,10 +571,12 @@ export function scanContainers(result: CollectResult, env: { records: Transcript
       scan.rejected.push({ containerId: status.container_id, sessionId: status.session_id, reason: status.skipped, scope: "status" });
       continue;
     }
-    if (parseLocalSessionStatus(status.status) === null) {
+    const parsed = parseLocalSessionStatus(status.status);
+    if (parsed === null) {
       scan.rejected.push({ containerId: status.container_id, sessionId: status.session_id, reason: "status_invalid", scope: "status" });
       continue;
     }
+    scan.usage.set(keyOf(status.container_id, status.session_id), usageOf(parsed));
     scan.statuses.push({
       containerId: status.container_id,
       sessionId: status.session_id,

@@ -32,6 +32,10 @@ export type TranscriptRecord = z.infer<typeof transcriptRecordSchema>;
 const statusRecordSchema = z.looseObject({ container_id: z.string(), session_id: z.string(), sha256: z.string() });
 export type StatusRecord = z.infer<typeof statusRecordSchema>;
 
+/** 会話のために作ったタイトルと、材料にした最後の発言の時刻・最後にモデルを呼んだ時刻（ミリ秒）。作れていなければ `title` は null（`run` が書く） */
+const titleRecordSchema = z.object({ container_id: z.string(), session_id: z.string(), title: z.string().nullable(), asked_at: z.number().nullable(), called_at: z.number() });
+export type TitleRecord = z.infer<typeof titleRecordSchema>;
+
 /** ハートビートで最後に知らせた手元の会話と、そのときの手元の様子（`run` が書く） */
 const reportedSessionSchema = z.object({ session: heartbeatSession, signature: z.string() });
 export type ReportedSession = z.infer<typeof reportedSessionSchema>;
@@ -62,6 +66,9 @@ const runtimeStateSchema = z.looseObject({
   paused_ranges: z.array(pausedRangeSchema).optional(),
   /** 別の版が書いた形なら捨てる（登録の値まで読めなくしない） */
   reported_sessions: z.array(reportedSessionSchema).optional().catch(undefined),
+  titles: z.array(titleRecordSchema).optional().catch(undefined),
+  /** 今の状況のタイトルを作るか（`install --session-titles`）。無ければ作る */
+  session_titles: z.boolean().optional(),
   /** `install --config-dir` が足した設定のディレクトリの実パス */
   extra_config_dirs: z.array(z.string()).default([]),
   /** `install --run-repo` が足した、`ndf run` の進み具合を読むリポジトリの実パス */

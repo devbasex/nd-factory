@@ -39,6 +39,7 @@ import {
   sessionProblem,
   sessionQueue,
   sessionStep,
+  sessionTitle,
   unsavedWork,
   wrapperId,
 } from "../rows/local.ts";
@@ -280,6 +281,8 @@ export const heartbeatSession = z.strictObject({
   ndf_version: z.string().min(1).max(32).optional(),
   // 今開いている問いの ID。無ければ省く（サーバーは空として書く）
   open_questions: z.array(questionId).max(OPEN_QUESTIONS_MAX).optional(),
+  // 会話のタイトル。無ければ省く（サーバーは前の値を消す）
+  title: sessionTitle.optional(),
   // 会話の状態。分からなければ省く（サーバーは前の値を消す）
   state: z.strictObject(localSessionStateShape).optional(),
 });
@@ -591,6 +594,25 @@ const cursor = z.strictObject({
 export const sessionMessage = z.strictObject({ input_id: idOf("inp"), text: z.string().min(1) });
 export type SessionMessage = z.infer<typeof sessionMessage>;
 
+// 会話のタイトルの元になる値。会話ログを頭から順に読んで重ねる（apps/nd-runtime/src/title-source.ts）。nd ランタイムと収集コンテナの間だけで使い、サービスへ送らない
+export const titleSource = z.strictObject({
+  // Claude Code で人が付けた名前と、Claude Code の要約の、最後の値
+  custom: z.string().nullable(),
+  ai: z.string().nullable(),
+  // 人の発言のうち新しいもの（古い順）と、短い発言（「OK」など）を除く最後の発言の時刻（ミリ秒）
+  humans: z.array(z.string()),
+  asked_at: z.int().nullable(),
+  // 最後の発言の後の AI の返答の文（まだ無ければ null）と、その返答が終わったか
+  answer: z.string().nullable(),
+  answered: z.boolean(),
+  // Claude Code が書いた、離れていた間のまとめ。後に発言があれば null
+  away: z.string().nullable(),
+});
+export type TitleSource = z.infer<typeof titleSource>;
+// 会話ログを読み終えた位置（最後の改行の次）と、そこまでの値
+export const titleScan = z.strictObject({ inode: z.number(), offset: z.int().min(0), source: titleSource });
+export type TitleScan = z.infer<typeof titleScan>;
+
 export const collectRequest = z.discriminatedUnion("op", [
   z.strictObject({
     op: z.literal("collect"),
@@ -609,6 +631,18 @@ export const collectRequest = z.discriminatedUnion("op", [
   }),
   // 開発コンテナの会話へ文を置く。message が null なら、確定した文の後片付けをする
   z.strictObject({ op: z.literal("message"), container_id: placeContainerId, session_id: wrapperId, message: sessionMessage.nullable() }),
+  // 会話ログの続きを読み、タイトルの元になる値を返させる。skip は読み飛ばす範囲（一時停止で送らない範囲）
+  z.strictObject({
+    op: z.literal("titles"),
+    logs: z.array(
+      z.strictObject({
+        container_id: placeContainerId,
+        path: z.string().min(1),
+        scan: titleScan.nullable(),
+        skip: z.array(z.strictObject({ start: z.int().min(0), end: z.int().min(0) })),
+      }),
+    ),
+  }),
   z.strictObject({ op: z.literal("sweep"), docker_ids: z.array(z.string().min(1)), now: z.int().min(0) }),
 ]);
 export type CollectRequest = z.infer<typeof collectRequest>;
@@ -694,6 +728,8 @@ export const collectResponse = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("answer") }),
   // 文を置いた後の状態。コンテナが無ければ null
   z.strictObject({ op: z.literal("message"), state: messageState.nullable() }),
+  // 読めなかった会話ログは載せない
+  z.strictObject({ op: z.literal("titles"), scans: z.array(z.strictObject({ path: z.string().min(1), scan: titleScan })) }),
   // 消したコンテナの ID の並び
   z.strictObject({ op: z.literal("sweep"), removed: z.array(containerId) }),
 ]);

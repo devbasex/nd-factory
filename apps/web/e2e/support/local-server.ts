@@ -37,6 +37,7 @@ export function sessionRow(over: Row = {}): Row {
     parent_file_id: null,
     tool_use_id: null,
     name: "acme-organizer",
+    title: null,
     role: "organizer",
     started_at: "2026-01-02T00:00:00.000Z",
     last_chunk_at: "2026-01-02T00:00:00.000Z",

@@ -1,3 +1,4 @@
+import { readHookNotice } from "@nd-factory/contracts/hook-notice";
 import type { AssistantBlock, ImageRef, LineEntry, SourceLine, ToolResult, ToolResultPart, UserPart } from "./types.ts";
 
 // 1 行を写しの表（design-detail-frontend.md の「行の種類ごとの写しの表」）で 1 つの行の項目に分ける。前後の行を見ない。
@@ -39,12 +40,6 @@ const COMMAND_TAGS = {
   stderr: "local-command-stderr",
 } as const;
 
-// 裏で待つ hook（asyncRewake）が渡した文の行。Claude Code が、知らせの印と「hook blocking error」の語で包んで人の発言の形で書く
-const HOOK_NOTICE = /^<task-notification>\n<summary>[^\n]*<\/summary>\n<\/task-notification>\n<system-reminder>\n\S+ hook blocking error from command "/;
-// 画面から送った文の頭の 1 行。nd ランタイムが付ける（apps/nd-runtime/src/run.ts の placeInputs）。hook の出力の頭にあるときだけ当てる
-const SCREEN_MARK = /^[^\n]*?": （nd-factory の画面から(?: [^\n]* が)?送った）\n/;
-const HOOK_NOTICE_END = /\n<\/system-reminder>\s*$/;
-
 type Json = Record<string, unknown>;
 
 function isObject(value: unknown): value is Json {
@@ -67,12 +62,10 @@ function tagBody(text: string, tag: string): string | null {
 
 // hook の知らせの行を、画面から送った文だけの発言にする。印の無い知らせは人の発言でないので内部の行。知らせでなければ null
 function hookNotice(content: string, base: Base): LineEntry | null {
-  const notice = HOOK_NOTICE.exec(content);
+  const notice = readHookNotice(content);
   if (notice === null) return null;
-  const body = content.slice(notice[0].length);
-  const mark = SCREEN_MARK.exec(body);
-  if (mark === null) return { ...base, kind: "internal", type: "user" };
-  return { ...base, kind: "human", text: body.slice(mark[0].length).replace(HOOK_NOTICE_END, ""), fromScreen: true };
+  if (notice.text === null) return { ...base, kind: "internal", type: "user" };
+  return { ...base, kind: "human", text: notice.text, fromScreen: true };
 }
 
 // base64 の文字数から、元のバイト数を出す

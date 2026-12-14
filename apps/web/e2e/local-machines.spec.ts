@@ -190,6 +190,33 @@ test("R19 はマシンと集めている置き場を出し、版の食い違い�
   expect(await fits(page)).toBe(true);
 });
 
+test("同じフォルダの 2 つのセッションが、それぞれのタイトルで並び、話題が変わると名前も変わる", async ({ page }) => {
+  const at = new Date().toISOString();
+  const long = `検索の速度の調査${"あ".repeat(180)}`;
+  const second = sessionRow({ session_id: "organizer-2", title: "ログイン画面の改善", state: { kind: "working", at } });
+  const world = threePlaces();
+  world.session = sessionRow({ title: long, state: { kind: "working", at } });
+  world.others = [second];
+  pushLines(world, [humanLine(1)]);
+  await serveLocal(page, world);
+  await signIn(page, "/");
+  const name = (id: string) => listed(page, id).locator(".nd-session-name");
+  await expect(name("organizer-2")).toHaveText("ログイン画面の改善");
+  await expect(name("organizer-1")).toHaveText(long);
+  await expect(name("organizer-1")).toHaveAttribute("title", long);
+  for (const id of ["organizer-1", "organizer-2"]) await expect(listed(page, id).locator('[data-part="folder"]')).toHaveText("acme-organizer");
+  // 長いタイトルは 1 行に収めて省略する
+  expect(await name("organizer-1").evaluate((e) => [e.scrollWidth > e.clientWidth, getComputedStyle(e).textOverflow])).toEqual([true, "ellipsis"]);
+  const height = async (id: string) => (await name(id).boundingBox())?.height;
+  expect(await height("organizer-2")).toBe(await height("organizer-1"));
+  expect(await fits(page)).toBe(true);
+  world.others = [{ ...second, title: "通知の文の見直し" }];
+  await expect(name("organizer-2")).toHaveText("通知の文の見直し", { timeout: 15_000 });
+  await listed(page, "organizer-1").getByRole("link").click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(long);
+  expect(await fits(page)).toBe(true);
+});
+
 test("停止中のセッションは件数だけを出し、開くと今までどおり読める", async ({ page }) => {
   const at = new Date().toISOString();
   const world = threePlaces();

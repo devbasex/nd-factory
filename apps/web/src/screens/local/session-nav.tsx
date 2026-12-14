@@ -189,12 +189,16 @@ function Row({ session, team, badge }: { session: ListedSession; team: string | 
   const { t, locale, timeZone } = useI18n();
   const { pathname, search } = useLocation();
   const { row, state, machine, asOf, lastHuman } = session;
+  const name = session.nameIsStartedAt ? formatDateTime(session.name, { locale, timeZone }) : session.name;
   const to = sessionPath(row);
   const place = row.place?.kind === "container" ? placementLabel({ kind: "container", id: row.container_id, name: row.place.name }).text : null;
   return (
     <li data-local-session={row.session_id} data-state={state}>
       <Link className="nd-session" to={`${to}${withoutPanel(search)}`} aria-current={pathname === to ? "page" : undefined}>
-        <span className="nd-session-name">{session.nameIsStartedAt ? formatDateTime(session.name, { locale, timeZone }) : session.name}</span>
+        {/* 1 行に収まらない名前は、ポインターを載せるか、開いた会話の見出しで全文を読める */}
+        <span className="nd-session-name" title={name}>
+          {name}
+        </span>
         {row.last_chunk_at === null ? null : (
           <span className="nd-session-time">
             <TimeText iso={row.last_chunk_at} mode="relative" />
@@ -204,6 +208,7 @@ function Row({ session, team, badge }: { session: ListedSession; team: string | 
         <span className="nd-session-meta">
           {badge ? <StatusBadge {...STATE_BADGES[state]} /> : null}
           <span>{place === null ? machine.name : `${machine.name} › ${place}`}</span>
+          {session.folder === null ? null : <span data-part="folder">{session.folder}</span>}
           {session.branch === null ? null : <span data-part="branch">{session.branch}</span>}
           {team === null ? null : <span data-part="team">{team}</span>}
           {row.role === "conductor" ? <span>{t("local.session.roleConductor")}</span> : null}

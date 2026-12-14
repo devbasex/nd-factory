@@ -79,7 +79,7 @@ export type InstallPaths = {
   bundleSha256: string;
   /** Linux で `XDG_STATE_HOME` を使って入れたときの値。サービスにも同じ値を渡す */
   xdgStateHome: string | null;
-  /** この回に `state.json` の設定（`extra_config_dirs`・`run_repos`・`lane_repos`・`tools`）を変える */
+  /** この回に `state.json` の設定（`extra_config_dirs`・`run_repos`・`lane_repos`・`tools`・`session_titles`）を変える */
   configChanged: boolean;
   current: InstallCurrent;
 };
@@ -255,6 +255,8 @@ type InstallOptions = {
   laneRepos?: readonly string[];
   concurrency?: number | null;
   tools?: readonly string[];
+  /** 今の状況のタイトルを作るか。省くと今の値のまま */
+  sessionTitles?: boolean | null;
 };
 
 export async function installCommand(opts: InstallOptions, io: Io, deps: InstallDeps = {}): Promise<number> {
@@ -287,7 +289,9 @@ export async function installCommand(opts: InstallOptions, io: Io, deps: Install
     return 2;
   }
   const tools = [...new Set(opts.tools ?? [])].filter((name) => !(state.tools ?? []).includes(name));
-  const configChanged = [configDirs, runRepos, laneRepos, tools].some((added) => added.length > 0);
+  const sessionTitles = opts.sessionTitles ?? null;
+  const titlesChanged = sessionTitles !== null && sessionTitles !== (state.session_titles ?? true);
+  const configChanged = titlesChanged || [configDirs, runRepos, laneRepos, tools].some((added) => added.length > 0);
 
   const relayDir = join(dir, "relay");
   const nodePath = await stableNodePath(io);
@@ -324,6 +328,7 @@ export async function installCommand(opts: InstallOptions, io: Io, deps: Install
     io.out(`  - 画面から開発を流すことを許す: ${repo}（${path}、同時の数 ${concurrency ?? "NDF の設定のまま"}）。課題は自分の OS ユーザーの権限で動きます。知らない人が課題を書けるリポジトリは許さないでください`);
   }
   if (tools.length > 0) io.out(`  - サービスの PATH に入れる道具を足す: ${tools.join(", ")}`);
+  if (titlesChanged) io.out(`  - 会話の今の状況のタイトルを作るのを${sessionTitles ? "始める" : "やめる"}`);
   if (!opts.yes && !(await confirmed(io, "続けますか? [y/N] "))) {
     io.out("取りやめました。何も変えていません");
     return 1;
@@ -345,6 +350,7 @@ export async function installCommand(opts: InstallOptions, io: Io, deps: Install
       run_repos: [...(latest.run_repos ?? []), ...runRepos],
       lane_repos: mergeLaneRepos(latest.lane_repos ?? [], laneRepos),
       tools: [...(latest.tools ?? []), ...tools],
+      ...(titlesChanged ? { session_titles: sessionTitles } : {}),
     }));
   }
   const result = await runSteps(steps, io, deps);

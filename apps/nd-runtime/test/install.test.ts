@@ -456,6 +456,20 @@ describe("installCommand", () => {
     expect(real(g.calls)).toEqual([]);
   });
 
+  it("--session-titles off は state.json に残り、指定の無い回では変わらず、on で戻る", async () => {
+    await writeState(stateDirOf(), registered);
+    const titles = async (sessionTitles?: boolean) => {
+      const f = fakeIo();
+      f.enabled.value = true;
+      expect(await installCommand({ yes: true, configDirs: [], ...(sessionTitles === undefined ? {} : { sessionTitles }) }, f.io)).toBe(0);
+      return (await readState(stateDirOf()))?.session_titles;
+    };
+    expect(await titles()).toBeUndefined();
+    expect(await titles(false)).toBe(false);
+    expect(await titles()).toBe(false);
+    expect(await titles(true)).toBe(true);
+  });
+
   it("--run-repo は run_repos に実パスで入り、同じ指定の 2 回目で重ならず、無いパスは終了コード 2", async () => {
     await writeState(stateDirOf(), registered);
     const repo = join(home, "acme-app");
@@ -824,7 +838,7 @@ describe("installCommand", () => {
 
     it("--concurrency は 1〜16 で、--lane-repo と一緒にだけ受ける。--tool はパスを受けない", async () => {
       await writeState(stateDirOf(), registered);
-      for (const args of [["--concurrency", "2"], ["--lane-repo", home, "--concurrency", "0"], ["--lane-repo", home, "--concurrency", "17"], ["--lane-repo", home, "--concurrency", "x"], ["--tool", "/opt/acme/pnpm"]]) {
+      for (const args of [["--concurrency", "2"], ["--lane-repo", home, "--concurrency", "0"], ["--lane-repo", home, "--concurrency", "17"], ["--lane-repo", home, "--concurrency", "x"], ["--tool", "/opt/acme/pnpm"], ["--session-titles", "no"]]) {
         expect(await main(["install", "--yes", ...args], {}, { io: withGit({ [home]: { origin: "https://github.com/acme/web" } }).io, uid: 1000 })).toBe(2);
       }
       expect(await lanes()).toEqual([]);

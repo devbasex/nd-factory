@@ -1629,6 +1629,22 @@ describe("手元の入力の受け渡し（エンドポイント machine）", ()
     expect(await listed(mh.NOW)).toEqual([[null, "online"]]);
   });
 
+  it("ハートビートの会話のタイトルを行に書いて一覧が返し、タイトルを送らない版の会話は null に戻す", async () => {
+    const s = await online();
+    const session = { container_id: "host", session_id: "organizer-1", name: "acme", role: "organizer", started_at: "2026-12-11T03:00:00.000Z" };
+    const listed = async () => {
+      const ctx = { db: s.e.table.db, principal: human(mh.OWNER), clock: { epochMs: () => mh.NOW }, requestScope: new Map() } as never;
+      const { result } = await createLocalHandlers({})["local_sessions.list"]!({}, ctx);
+      return (result as unknown as { items: { title: unknown; name: string }[] }).items.map((item) => [item.title, item.name]);
+    };
+    await heartbeat(s, [{ ...session, title: "ログイン画面の改善" }]);
+    expect(await listed()).toEqual([["ログイン画面の改善", "acme"]]);
+    await heartbeat(s, [{ ...session, title: "検索の速度の調査" }]);
+    expect(await listed()).toEqual([["検索の速度の調査", "acme"]]);
+    await heartbeat(s, [session]);
+    expect(await listed()).toEqual([[null, "acme"]]);
+  });
+
   it("ハートビートの会話の開いている問いを行に書き、載らなければ空に戻す", async () => {
     const s = await online();
     const session = { container_id: "host", session_id: "organizer-1", name: "acme", role: "organizer", started_at: "2026-12-11T03:00:00.000Z" };

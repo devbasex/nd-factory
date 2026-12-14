@@ -137,6 +137,16 @@ beforeEach(() => {
 afterEach(unmountAll);
 
 describe("枠のセッションの一覧", () => {
+  it("同じフォルダの会話をタイトルで見分け、長いタイトルは省略しても全文を読める。フォルダの名前は補助に出す", async () => {
+    const long = `検索の速度の調査${"あ".repeat(180)}`;
+    const { host } = show({ sessions: [sessionRow({ title: "ログイン画面の改善" }), sessionRow({ session_id: "organizer-2", title: long })] });
+    await until(() => expect(rowLinks(host)).toHaveLength(2));
+    const names = [...host.querySelectorAll<HTMLElement>(".nd-session-name")];
+    expect(names.map((name) => name.textContent).sort()).toEqual(["ログイン画面の改善", long].sort());
+    expect(names.map((name) => name.title)).toContain(long);
+    expect([...host.querySelectorAll('[data-part="folder"]')].map((e) => e.textContent)).toEqual(["acme-organizer", "acme-organizer"]);
+  });
+
   it("状態別は、要対応・実行中・アイドル・状態が分からないの順に出し、停止中は畳んで件数だけを出す（受け入れ条件 1）", async () => {
     const stopped = inContainer("dev-1-a1b2c3", "dev-1", { session_id: "container", place_state: "stopped", state: { kind: "waiting", at: AT }, last_chunk_at: "2026-01-02T00:00:00.000Z" });
     const { host } = show({ sessions: [inState("ended"), sessionRow({ session_id: "old" }), inState("waiting"), stopped, inState("working"), inState("asking")] });
