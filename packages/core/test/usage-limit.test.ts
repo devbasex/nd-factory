@@ -2,7 +2,6 @@ import { PLANS, type PlanRow } from "@nd-factory/contracts/data";
 import { readRow } from "@nd-factory/contracts/row-codec";
 import { usageMonthCodec } from "@nd-factory/contracts/rows/teams";
 import { describe, expect, it } from "vitest";
-import { createClock } from "../src/clock.ts";
 import { expressionsOf, writeAtomically } from "../src/conditional-write.ts";
 import { judgeUsage, usageAddItem, type UsageInput } from "../src/usage-limit.ts";
 import { fakeTable, type FakeTable } from "./fakes/table.ts";
@@ -62,8 +61,8 @@ describe("judgeUsage", () => {
 
 describe("usageAddItem", () => {
   const TEAM = "team_01890a5d-ac96-774b-bcce-b302099a8057";
-  const clock = createClock(() => Date.parse("2026-11-30T23:59:59.999Z"));
-  const key = { pk: `TEAM#${TEAM}`, sk: "USAGE#2026-11" };
+  const MONTH = "2026-11";
+  const key = { pk: `TEAM#${TEAM}`, sk: `USAGE#${MONTH}` };
 
   // ハンドラーと同じく、月の使った量の行を強い整合で読み、行の版の読み手で今の形にする（無ければ null）
   async function readUsage(table: FakeTable, at = key) {
@@ -75,13 +74,13 @@ describe("usageAddItem", () => {
   }
 
   async function add(table: FakeTable, cost: { amount_minor: number; currency: string }) {
-    const built = usageAddItem(await readUsage(table), TEAM, cost, clock);
+    const built = usageAddItem(await readUsage(table), TEAM, cost, MONTH);
     if (!built.ok) return built;
     return { ...built, outcome: await writeAtomically(table.db, [built.item]) };
   }
 
   it("行の無い月は、費用を使った額にした行を putIfAbsent（rebuild）で組み、足した後の行を返す", async () => {
-    const built = usageAddItem(null, TEAM, usd(120), clock);
+    const built = usageAddItem(null, TEAM, usd(120), MONTH);
     if (!built.ok) throw new Error("ok でない");
     expect(built.item).toMatchObject({ table: "teams", op: "put", key, onConflict: "rebuild" });
     expect(expressionsOf(built.item.condition).ConditionExpression).toBe("attribute_not_exists(#n0)");
@@ -113,8 +112,8 @@ describe("usageAddItem", () => {
     const table = fakeTable();
     await add(table, usd(100));
     const read = await readUsage(table);
-    const first = usageAddItem(read, TEAM, usd(10), clock);
-    const second = usageAddItem(read, TEAM, usd(20), clock);
+    const first = usageAddItem(read, TEAM, usd(10), MONTH);
+    const second = usageAddItem(read, TEAM, usd(20), MONTH);
     if (!first.ok || !second.ok) throw new Error("ok でない");
     expect(await writeAtomically(table.db, [first.item])).toEqual({ ok: true });
     expect(await writeAtomically(table.db, [second.item])).toEqual({ ok: false, failed: [{ index: 0, onConflict: "rebuild" }] });
@@ -125,8 +124,8 @@ describe("usageAddItem", () => {
 
   it("並んだ 2 つの作成は後の方が外れ、rebuild の件として返る", async () => {
     const table = fakeTable();
-    const a = usageAddItem(null, TEAM, usd(10), clock);
-    const b = usageAddItem(null, TEAM, usd(20), clock);
+    const a = usageAddItem(null, TEAM, usd(10), MONTH);
+    const b = usageAddItem(null, TEAM, usd(20), MONTH);
     if (!a.ok || !b.ok) throw new Error("ok でない");
     expect(await writeAtomically(table.db, [a.item])).toEqual({ ok: true });
     expect(await writeAtomically(table.db, [b.item])).toEqual({ ok: false, failed: [{ index: 0, onConflict: "rebuild" }] });
@@ -152,9 +151,8 @@ describe("usageAddItem", () => {
     expect(table.row("teams", key)).not.toHaveProperty("used");
   });
 
-  it("UTC の年月で行を分ける", () => {
-    const next = createClock(() => Date.parse("2026-12-01T00:00:00.000Z"));
-    const built = usageAddItem(null, TEAM, usd(1), next);
+  it("渡した年月で行を分ける", () => {
+    const built = usageAddItem(null, TEAM, usd(1), "2026-12");
     expect(built.ok && built.item.key).toEqual({ pk: `TEAM#${TEAM}`, sk: "USAGE#2026-12" });
   });
 
@@ -169,14 +167,14 @@ describe("usageAddItem", () => {
     const table = fakeTable();
     await add(table, usd(100));
     const before = table.transactions.length;
-    expect(usageAddItem(await readUsage(table), TEAM, { amount_minor: 5, currency: "EUR" }, clock)).toEqual({ ok: false, onConflict: "state_mismatch" });
+    expect(usageAddItem(await readUsage(table), TEAM, { amount_minor: 5, currency: "EUR" }, MONTH)).toEqual({ ok: false, onConflict: "state_mismatch" });
     expect(table.transactions).toHaveLength(before);
     expect(table.row("teams", key)).toMatchObject({ used_amount_minor: 100, used_currency: "USD" });
   });
 
   it("負の金額と整数でない金額は投げる", () => {
-    expect(() => usageAddItem(null, TEAM, usd(-1), clock)).toThrow(RangeError);
-    expect(() => usageAddItem(null, TEAM, usd(1.5), clock)).toThrow(RangeError);
+    expect(() => usageAddItem(null, TEAM, usd(-1), MONTH)).toThrow(RangeError);
+    expect(() => usageAddItem(null, TEAM, usd(1.5), MONTH)).toThrow(RangeError);
   });
 
   it("読んだ行のチームが違うと投げる（書き手の誤り）", async () => {
@@ -184,19 +182,33 @@ describe("usageAddItem", () => {
     await add(table, usd(1));
     const read = await readUsage(table);
     if (read === null) throw new Error("行が無い");
-    expect(() => usageAddItem(read, "team_01890a5d-ac96-774b-bcce-b302099a8058", usd(1), clock)).toThrow(RangeError);
+    expect(() => usageAddItem(read, "team_01890a5d-ac96-774b-bcce-b302099a8058", usd(1), MONTH)).toThrow(RangeError);
   });
 
-  it("読んだ後に月が替わっても、読んだ行の年月の行へ足す（読みと加算で年月を取り直さない）", async () => {
+  it("読んだ行の年月が渡した年月と違うと投げる（書き手の誤り）", async () => {
     const table = fakeTable();
     await add(table, usd(1));
     const read = await readUsage(table);
     if (read === null) throw new Error("行が無い");
-    const next = createClock(() => Date.parse("2026-12-01T00:00:00.000Z"));
-    const built = usageAddItem(read, TEAM, usd(2), next);
-    if (!built.ok) throw new Error("組めない");
-    expect(built.row).toMatchObject({ month: read.row.month, used_amount_minor: 3 });
-    expect(built.item.key).toEqual({ pk: `TEAM#${TEAM}`, sk: `USAGE#${read.row.month}` });
-    expect(await writeAtomically(table.db, [built.item])).toEqual({ ok: true });
+    expect(() => usageAddItem(read, TEAM, usd(1), "2026-12")).toThrow(RangeError);
+  });
+
+  it("月の替わり目で旧月の行が無くても旧月の行へ足し、読みと組みの間に旧月の行が作られたら外れて、組み直しで旧月の使った量に入る", async () => {
+    const table = fakeTable();
+    // 月末に旧月の行を読み（無い）、並んだ加算が旧月の行を作った後、月が替わってから組む
+    const read = await readUsage(table);
+    expect(read).toBeNull();
+    await add(table, usd(10));
+    const built = usageAddItem(read, TEAM, usd(20), MONTH);
+    if (!built.ok) throw new Error("ok でない");
+    expect(built.item.key).toEqual(key);
+    expect(await writeAtomically(table.db, [built.item])).toEqual({ ok: false, failed: [{ index: 0, onConflict: "rebuild" }] });
+    const again = await add(table, usd(20));
+    if (!again.ok) throw new Error("ok でない");
+    expect(again.outcome).toEqual({ ok: true });
+    expect(table.row("teams", key)).toMatchObject({ used_amount_minor: 30 });
+    expect(table.row("teams", { ...key, sk: "USAGE#2026-12" })).toBeUndefined();
+    // 旧月の上限の判定に、組み直した費用が入る
+    expect(judgeUsage(input({ used: usd(again.row.used_amount_minor), cap: usd(30) }), limited)).toMatchObject({ reason: "monthly_cap_reached" });
   });
 });
