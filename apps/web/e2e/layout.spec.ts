@@ -15,7 +15,7 @@ for (const [width, narrow] of [
     await page.goto(`${DUMMY}/approvals`);
     const items = page.locator("header [data-nav]:visible");
     await expect(page.locator("main h1")).toBeVisible();
-    expect(await items.evaluateAll((all) => all.map((e) => e.getAttribute("data-nav")))).toEqual(narrow ? ["list", "home", "search", "approvals"] : ["home", "search", "approvals"]);
+    expect(await items.evaluateAll((all) => all.map((e) => e.getAttribute("data-nav")))).toEqual(narrow ? ["list", "home", "search", "notices"] : ["home", "search", "notices"]);
     const header = (await page.locator("header").first().boundingBox())!;
     expect([header.x, header.y, header.width]).toEqual([0, 0, width]);
     const side = page.locator(".nd-side");

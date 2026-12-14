@@ -701,6 +701,40 @@ textarea {
   inset-block-start: var(--nd-top-space);
   inset-inline-start: var(--space-2);
 }
+/* ヘッダーのベルと、自分の対応を待つものの一覧 */
+.nd-bell {
+  flex: none;
+}
+.nd-bell > .nd-menu-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+}
+.nd-bell > .nd-menu-panel {
+  position: fixed;
+  inset-block-start: var(--size-header);
+  inset-inline-end: var(--space-2);
+}
+.nd-bell-title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-body);
+}
+.nd-bell .nd-menu-panel li > a {
+  padding-block: var(--space-1);
+}
+.nd-bell-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
 
 /* 左の列 */
 .nd-side {

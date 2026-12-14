@@ -144,6 +144,12 @@
       "source": "docs/nd-factory/design.md"
     },
     {
+      "term": "ベルの一覧",
+      "context": "notice",
+      "meaning": "ヘッダーのベルから開く、自分の対応を待つもの（承認・質問・失敗・再ログイン）の一覧。セッションの一覧の要対応と同じ値から決め、選ぶとその承認資料・質問のカード・実行の詳細・準備の画面を開く。終わったことの通知は並べない",
+      "source": "docs/nd-factory/detail/web-routes.md"
+    },
+    {
       "term": "詳しい内容",
       "identifier": "show_details",
       "context": "notice",

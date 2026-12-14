@@ -84,11 +84,11 @@ const FLOWS: Record<BudgetSceneName, (page: Page) => Promise<Run>> = {
   },
   "S1 始める（課題 1 つ）": (page) => startSprint(page, 1),
   "S1 始める（課題 n 個）": (page) => startSprint(page, MANY_ISSUES),
-  // Web アプリを開くと、最後に開いたセッションの会話と承認待ちの数が読める
+  // Web アプリを開くと、最後に開いたセッションの会話とベルの件数が読める
   "S2 いま": async (page) => {
     await page.goto(CHAT);
     await expect.poll(() => snapshotKinds(page)).toContain("last-conversation");
-    const run = await begin(page, page.locator('[data-nav="approvals"] [data-count]'), async () => {
+    const run = await begin(page, page.locator('[data-nav="notices"] [data-count]'), async () => {
       await expect(page).toHaveURL(CHAT);
       await expect(main(page).locator(".nd-chat-flow > li").first()).toBeVisible();
     });
@@ -185,6 +185,8 @@ test("終わりの表示が出る前に数を返さず、利用者の操作で�
   });
   await expect(main(page).locator("[data-material]")).toBeVisible();
   expect(settled).toBe(false);
-  await counter.tap(page.locator('[data-nav="approvals"]'));
-  expect(await result).toEqual({ actions: 2, pages: 2 });
+  // 承認待ちの一覧へは、ベルの一覧の下のリンクから移る
+  await counter.tap(page.locator('[data-nav="notices"]'));
+  await counter.tap(page.locator('.nd-bell [data-nav="approvals"]'));
+  expect(await result).toEqual({ actions: 3, pages: 2 });
 });
