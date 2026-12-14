@@ -16,10 +16,10 @@ const LAUNCHD_LABEL = "nd-factory.nd-runtime";
 export const RUNTIME_FILE = "nd-runtime.mjs";
 /** サービスへの反映（読み直し・起こし直し）が済んでいない印。反映のステップを行う前に置き、すべて済んだら消す */
 const APPLY_PENDING_FILE = "apply-pending";
-/** サービスの PATH の土台（OS がサービスに渡す既定の場所） */
+/** サービスの PATH に必ず入れる、OS の既定の場所（macOS は `/etc/paths` にある場所） */
 const SERVICE_PATH_DIRS = {
   linux: ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"],
-  darwin: ["/usr/bin", "/bin", "/usr/sbin", "/sbin"],
+  darwin: ["/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"],
 } as const;
 /** Node.js・NDF の更新や端末の終了で消えるパス。版数の入ったものと、fnm が端末ごとに作るリンク */
 const UNSTABLE_PATH = /\d+\.\d+\.\d+|\/fnm_multishells\//;
@@ -67,6 +67,8 @@ export type InstallPaths = {
   nodePath: string;
   /** サービスの PATH に足す、打った時の PATH で道具が見つかったディレクトリ */
   toolDirs: readonly string[];
+  /** 打った時の PATH のディレクトリと、その実パス。サービスの PATH の並びだけに使う */
+  terminalDirs: readonly { dir: string; real: string }[];
   /** サービスに渡す `CLAUDE_CONFIG_DIR`。共有の設定のディレクトリを指す（渡さないなら null） */
   claudeConfigDir: string | null;
   stateDir: string;
@@ -181,10 +183,16 @@ function linuxService(paths: InstallPaths, runtimeCopy: string): { path: string;
   return { path: join(paths.home, ".config", "systemd", "user", SERVICE_NAME), content: lines.join("\n") };
 }
 
-/** サービスに持たせる環境変数。PATH は、OS の既定の場所の後に道具の場所を足す */
+/**
+ * サービスに持たせる環境変数。PATH には OS の既定の場所と道具の場所だけを入れ、打った時の PATH と同じ順に並べる。
+ * 同じ名前の道具が複数の場所にあっても、端末と同じ版が選ばれる。打った時の PATH に無い場所は後ろに足す
+ */
 function serviceEnvironment(platform: keyof typeof SERVICE_PATH_DIRS, paths: InstallPaths): [string, string][] {
+  const dirs = new Set([...SERVICE_PATH_DIRS[platform], ...paths.toolDirs]);
+  // 道具の場所は実パスで書くことがある（端末ごとのリンクなど）。そのときは、リンクのあった位置に並べる
+  const ordered = paths.terminalDirs.flatMap(({ dir, real }) => [dir, real].find((path) => dirs.has(path)) ?? []);
   return [
-    ["PATH", [...new Set([...SERVICE_PATH_DIRS[platform], ...paths.toolDirs])].join(delimiter)],
+    ["PATH", [...new Set([...ordered, ...dirs])].join(delimiter)],
     ...(paths.claudeConfigDir === null ? [] : [["CLAUDE_CONFIG_DIR", paths.claudeConfigDir] satisfies [string, string]]),
   ];
 }
@@ -290,6 +298,7 @@ export async function installCommand(opts: InstallOptions, io: Io, deps: Install
     uid: io.uid,
     nodePath,
     toolDirs: [...(await findToolDirs(io, [...SERVICE_TOOLS, ...(state.tools ?? []), ...tools])), dirname(nodePath)],
+    terminalDirs: await Promise.all(pathDirs(io).map(async (dir) => ({ dir, real: await realpath(dir).catch(() => dir) }))),
     claudeConfigDir: sharedConfigDir !== undefined && isAbsolute(sharedConfigDir) ? sharedConfigDir : null,
     stateDir: dir,
     relayDir,
