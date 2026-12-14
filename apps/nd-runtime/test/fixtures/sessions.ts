@@ -14,6 +14,7 @@ export type SessionFileInput = {
   name?: string;
   startedAt?: string;
   ndfVersion?: string;
+  process?: { pid: number; started: string };
 };
 
 export type FakeHome = {
@@ -59,6 +60,7 @@ export async function writeSessionFile(relay: string, input: SessionFileInput): 
     transcript_path: input.transcriptPath,
     ...(input.configDir === undefined ? {} : { config_dir: input.configDir }),
     ...(input.relay === undefined ? {} : { relay: input.relay }),
+    ...(input.process === undefined ? {} : { process: input.process }),
   };
   await replaceFile(path, JSON.stringify(body));
   return path;

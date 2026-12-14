@@ -43,6 +43,7 @@ export function sessionRow(over: Row = {}): Row {
     status: null,
     status_received_at: null,
     open_questions: [],
+    state: { kind: "waiting", at: new Date().toISOString() },
     ...over,
   };
 }

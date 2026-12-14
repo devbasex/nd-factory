@@ -176,3 +176,29 @@ test("R14 はマシンと集めている置き場を出し、版の食い違い�
   await expect(dialog).toContainText("node nd-runtime.mjs install");
   expect(await fits(page)).toBe(true);
 });
+
+test("終わった会話は R2 の既定の表示に出ず、件数を開くと今までどおり読める", async ({ page }) => {
+  const at = new Date().toISOString();
+  const world = threePlaces();
+  world.session = sessionRow({ state: { kind: "ended", at } });
+  world.others.push(sessionRow({ session_id: "working-1", name: "acme-working", state: { kind: "working", at } }));
+  pushLines(world, [humanLine(1)]);
+  await serveLocal(page, world);
+  await signIn(page, "/");
+  const host = page.locator('[data-placement="host"]');
+  await expect(host.locator("[data-local-session]").first()).toContainText("作業中");
+  const ended = host.locator('[data-local-session="organizer-1"]');
+  await expect(ended).toBeHidden();
+  expect(await smallTargets(page)).toEqual([]);
+  await host.getByText("終わった会話 1 件").click();
+  await expect(ended).toBeVisible();
+  // 読み直しても、開いたままになる
+  const lists = () => world.calls.filter((c) => c.name === "local_sessions.list").length;
+  const before = lists();
+  await expect.poll(lists, { timeout: 8000 }).toBeGreaterThan(before + 1);
+  await expect(ended).toBeVisible();
+  expect(await fits(page)).toBe(true);
+  await ended.getByRole("link").click();
+  await expect(page).toHaveURL(/\/c\/host\/sessions\/organizer-1$/);
+  await expect(flow(page)).toContainText("発言 1");
+});

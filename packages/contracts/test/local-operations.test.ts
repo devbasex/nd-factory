@@ -295,6 +295,15 @@ describe("chunkResponse・heartbeat・socket・collect", () => {
     expect(ok(heartbeatRequest, heartbeat({ sessions: [session("c1", "a"), session("c1", "b"), session("c1", "c")], places: [place("c1")] }))).toBe(true);
   });
 
+  it("ハートビートと会話の行は、会話の 4 つの状態と、状態の無い会話（前の版の nd ランタイム）を通し、知らない状態と時刻の無い状態を落とす", () => {
+    const beat = (state?: unknown) => ok(heartbeatRequest, heartbeat({ sessions: [{ ...session("host", "h1"), ...(state === undefined ? {} : { state }) }] }));
+    const row = (state?: unknown) => localSessionRow.safeParse({ ...ROW_CASES["local_session"]?.sample, ...(state === undefined ? {} : { state }) }).success;
+    for (const check of [beat, row]) {
+      expect(["asking", "working", "waiting", "ended"].map((kind) => check({ kind, at: AT }))).toEqual([true, true, true, true]);
+      expect([check(), check({ kind: "lost", at: AT }), check({ kind: "ended" })]).toEqual([true, false, false]);
+    }
+  });
+
   it("paused が真で sessions・statuses が空で places の無い見本が通り、中身があれば落ちる", () => {
     const { places: _p, ...paused } = heartbeat({ paused: true, sessions: [] });
     expect(ok(heartbeatRequest, paused)).toBe(true);

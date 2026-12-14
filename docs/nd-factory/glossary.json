@@ -420,6 +420,12 @@
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
+      "term": "会話の状態",
+      "context": "local",
+      "meaning": "手元の会話が今どうなっているか。返事待ち（答えられる問いが開いている）・作業中・待機中（次の指示を待っている）・終わったの 4 つで、nd ランタイムが hook の知らせと Claude Code のプロセスの有無から決める。モデルや使用率を表すセッションの状態とは別のもの",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
       "term": "手元の入力",
       "context": "local",
       "meaning": "画面から手元の会話へ渡す答えか会話。渡す先は役割がオーガナイザーの手元の会話だけ",

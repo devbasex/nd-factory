@@ -195,6 +195,32 @@ describe("R2 の手元のマシン", () => {
     expect(machine().querySelectorAll('[data-part="local-runs"] :is(button, a, input, form)')).toHaveLength(0);
   });
 
+  it("会話を返事待ち・作業中・待機中の順にバッジ付きで出し、終わったものは畳んで件数だけを、状態の分からないものは分けて出す", async () => {
+    const at = new Date(NOW).toISOString();
+    const inState = (kind: string) => sessionRow({ session_id: kind, state: { kind, at } });
+    const { host } = show([machineRow()], [inState("ended"), sessionRow({ session_id: "old" }), inState("waiting"), inState("working"), inState("asking"), sessionRow({ session_id: "ended-2", state: { kind: "ended", at } })]);
+    await until(() => expect(rowLinks(host)).toHaveLength(6));
+    const idsIn = (scope: Element) => [...scope.querySelectorAll("[data-local-session]")].map((row) => row.getAttribute("data-local-session"));
+    expect(idsIn(host)).toEqual(["asking", "working", "waiting", "old", "ended", "ended-2"]);
+    const badge = (id: string) => host.querySelector(`[data-local-session="${id}"] .nd-badge`)!.textContent;
+    expect(["asking", "working", "waiting", "ended"].map(badge)).toEqual(["◆返事待ち", "▶作業中", "◌待機中", "✓終わった"]);
+    const ended = host.querySelector<HTMLDetailsElement>('[data-part="ended-sessions"]')!;
+    expect([ended.open, ended.querySelector("summary")!.textContent, idsIn(ended)]).toEqual([false, "終わった会話 2 件", ["ended", "ended-2"]]);
+    const unknown = host.querySelector('[data-part="unknown-sessions"]')!;
+    expect([unknown.querySelector("h5")!.textContent, idsIn(unknown)]).toEqual(["状態が分からない会話", ["old"]]);
+    expect(host.querySelector('[data-part="state-as-of"]')).toBeNull();
+  });
+
+  it("つながらないマシンの会話は、終わったと出さず、最後の状態と確かめた時刻を出す", async () => {
+    const { host } = show([machineRow({ state: "offline" })], [sessionRow({ state: { kind: "working", at: "2026-01-02T20:00:00.000Z" } })]);
+    await until(() => expect(rowLinks(host)).toHaveLength(1));
+    const row = host.querySelector("[data-local-session]")!;
+    expect(row.textContent).toContain("作業中");
+    expect(row.querySelector('[data-part="state-as-of"]')!.textContent).toContain("状態を確かめた時刻");
+    expect(row.querySelector("time")!.getAttribute("datetime")).toBe("2026-01-02T20:00:00.000Z");
+    expect(host.querySelector('[data-part="ended-sessions"]')).toBeNull();
+  });
+
   it("自分のマシンが無ければ、セクションを出さない", async () => {
     const { host, calls } = show([], []);
     await until(() => expect(calls).toContain("local_sessions.list"));
@@ -227,7 +253,7 @@ describe("R2 の手元のマシン", () => {
   });
 
   it("名前の無いラッパーの行は、端末のキャッシュの最後の人の発言を名前にし、無ければ起動の時刻にする", async () => {
-    const line = (n: number, text: string) => JSON.stringify({ type: "user", uuid: `u-${n}`, timestamp: "2026-01-02T00:00:00.000Z", message: { role: "user", content: text } });
+    const line = (n: number, text: string) => JSON.stringify({ type: "user", gitBranch: "run/7", uuid: `u-${n}`, timestamp: "2026-01-02T00:00:00.000Z", message: { role: "user", content: text } });
     const bytes = new TextEncoder().encode(`${line(1, "最初の発言")}\n${line(2, "後の発言")}\n`);
     const tail = {
       items: [{ seq: 1, file_id: "0123456789abcdef-0", offset: 0, length: bytes.length, read_at: "2026-01-02T00:00:00.000Z", gap: false, gap_reason: null, body: Buffer.from(bytes).toString("base64") }],
@@ -245,6 +271,8 @@ describe("R2 の手元のマシン", () => {
     const { host } = show([machineRow()], [sessionRow({ session_id: "spoken", name: "" }), sessionRow({ session_id: "silent", name: "", last_chunk_at: null })], device);
     await until(() => expect(rowLinks(host)[0]?.textContent).toBe("後の発言"));
     expect(rowLinks(host)[1]!.textContent).toMatch(/2026\/01\/02/);
+    // ブランチは、端末のキャッシュの会話ログから出す。届いていなければ出さない
+    expect([...host.querySelectorAll('[data-part="branch"]')].map((b) => b.textContent)).toEqual(["ブランチ: run/7"]);
   });
 
   it("R2 の画面は、サービスのオーガナイザーが無くても手元のマシンを出し、ほかの人（マシンが無い人）には出さない", async () => {

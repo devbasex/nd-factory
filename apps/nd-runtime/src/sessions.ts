@@ -5,6 +5,8 @@ import { LOCAL_STATUS_MAX_BYTES } from "@nd-factory/contracts/local-session-stat
 import { agentId, localRole, WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
 import { utcDateTime } from "@nd-factory/contracts/values";
 import { z } from "zod";
+import type { SessionProcess } from "./processes.ts";
+import { exists } from "./questions.ts";
 import { isErrno } from "./state.ts";
 import { sha256Hex } from "./tail.ts";
 
@@ -27,6 +29,10 @@ export type SessionNotice = {
   configDir?: string;
   /** `relay: false`（環境変数 `ND_RUNTIME_NO_RELAY`）。会話ログと status のファイルを開かず、ハートビートにも載せない */
   noRelay?: true;
+  /** この会話の Claude Code のプロセス。前の版の hook が書いたものと、hook が調べられなかったものには無い */
+  process?: SessionProcess;
+  /** 作業の途中（`UserPromptSubmit` から `Stop` まで） */
+  working?: true;
   skipped?: SessionSkipReason;
 };
 
@@ -45,7 +51,14 @@ const sessionFileSchema = z.looseObject({
   transcript_path: z.string().min(1),
   config_dir: z.string().min(1).optional(),
   relay: z.boolean().optional(),
+  // 形が違っても、会話は送る（状態が分からないものとして扱う）
+  process: z.object({ pid: z.int().min(1), started: z.string().min(1).max(64) }).optional().catch(undefined),
+  // ファイルには無い。収集コンテナが、印（`workingPath`）の有無を載せて返す
+  working: z.boolean().optional().catch(undefined),
 });
+
+/** 作業の途中の印（`UserPromptSubmit` の hook が置き、`Stop`・`Interrupt` の hook が消す）。中身は、作業を始めた時刻 */
+export const workingPath = (relayDir: string, sessionId: string): string => join(relayDir, "sessions", `${sessionId}.working`);
 
 const NAME_MAX = 128;
 const VERSION_LABEL_MAX = 32;
@@ -70,7 +83,8 @@ export async function listSessions(relayDir: string, containerId: string): Promi
     const idFromName = name.slice(0, -".json".length);
     if (!WRAPPER_ID_PATTERN.test(idFromName)) continue;
     const notice = await readSessionFile(join(dir, name), idFromName, containerId);
-    result.push(notice);
+    const working = !isSkipped(notice) && (await exists(workingPath(relayDir, idFromName)));
+    result.push(working ? { ...notice, working } : notice);
   }
   return result;
 }
@@ -114,6 +128,8 @@ export function parseSessionFile(json: unknown, idFromName: string, containerId:
     transcriptPath: file.transcript_path,
     ...(file.config_dir === undefined ? {} : { configDir: file.config_dir }),
     ...(file.relay === false ? { noRelay: true as const } : {}),
+    ...(file.process === undefined ? {} : { process: file.process }),
+    ...(file.working === true ? { working: true as const } : {}),
   };
 }
 

@@ -23,7 +23,7 @@ export async function makeContainer(root: string, id: string, over: { name?: str
 export async function addContainerSession(
   container: FakeContainer,
   sessionId: string,
-  over: { role?: "organizer" | "conductor"; content?: string; transcriptPath?: string; containerId?: string; relay?: boolean } = {},
+  over: { role?: "organizer" | "conductor"; content?: string; transcriptPath?: string; containerId?: string; relay?: boolean; process?: { pid: number; started: string } } = {},
 ): Promise<string> {
   const path = over.transcriptPath ?? join(container.projects, "-work-app", `${sessionId}.jsonl`);
   if (over.content !== undefined) await writeFile(path, over.content);
@@ -33,6 +33,7 @@ export async function addContainerSession(
     transcriptPath: path,
     containerId: over.containerId ?? container.id,
     ...(over.relay === undefined ? {} : { relay: over.relay }),
+    ...(over.process === undefined ? {} : { process: over.process }),
   });
   return path;
 }
@@ -55,6 +56,8 @@ export type FakeDocker = {
   placed: Set<string>;
   /** `docker ps -a` の行（`<ID> <状態>`） */
   ps: string[];
+  /** 開発コンテナの中の `/proc/<番号>/stat` の行（Docker のコンテナの ID ごと）。無い ID への exec は失敗する */
+  processes: Map<string, string[]>;
   /** 真のあいだ、collect の exec を失敗させる */
   failExec: boolean;
   /** 真なら、collect の exec の出力を形の違うものにする */
@@ -72,6 +75,7 @@ export function fakeDocker(root: string, over: Partial<Pick<FakeDocker, "collect
     collector: over.collector ?? "running",
     placed: new Set(),
     ps: over.ps ?? [],
+    processes: new Map(),
     failExec: false,
     badOutput: false,
     hiddenReads: new Set(),
@@ -109,6 +113,11 @@ export function fakeDocker(root: string, over: Partial<Pick<FakeDocker, "collect
           const body = JSON.parse(stdout) as { reads?: { path: string }[] };
           if (body.reads !== undefined) body.reads = body.reads.filter((r) => !fake.hiddenReads.has(r.path));
           return { code, stdout: JSON.stringify(body), stderr: "" };
+        }
+        if (rest[0] === "--user") {
+          const lines = fake.processes.get(rest[2] ?? "");
+          const pids = rest.slice(7);
+          return lines === undefined ? { code: 1, stdout: "", stderr: "exec failed" } : ok([...lines.filter((line) => pids.includes(line.split(" ")[0] ?? "")), "end", ""].join("\n"));
         }
         const [, tool, flag, target] = rest;
         if (tool === "test" && flag === "-f") return { code: fake.placed.has(target ?? "") ? 0 : 1, stdout: "", stderr: "" };

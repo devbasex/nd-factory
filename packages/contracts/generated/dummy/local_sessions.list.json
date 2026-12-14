@@ -34,7 +34,11 @@
           "status_received_at": "2026-01-02T23:58:40.000Z",
           "open_questions": [
             "0123456789abcdef0123456789abcdef-1767398280000"
-          ]
+          ],
+          "state": {
+            "kind": "asking",
+            "at": "2026-01-02T23:59:30.000Z"
+          }
         },
         {
           "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
@@ -54,7 +58,11 @@
           "last_chunk_at": "2026-01-02T23:59:00.000Z",
           "status": null,
           "status_received_at": null,
-          "open_questions": []
+          "open_questions": [],
+          "state": {
+            "kind": "working",
+            "at": "2026-01-02T23:59:30.000Z"
+          }
         },
         {
           "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
@@ -74,7 +82,32 @@
           "last_chunk_at": "2026-01-02T23:59:00.000Z",
           "status": null,
           "status_received_at": null,
-          "open_questions": []
+          "open_questions": [],
+          "state": null
+        },
+        {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "container_id": "host",
+          "place": {
+            "kind": "host",
+            "name": null
+          },
+          "place_state": "online",
+          "session_id": "organizer-2",
+          "agent_id": null,
+          "parent_file_id": null,
+          "tool_use_id": null,
+          "name": "acme-old",
+          "role": "organizer",
+          "started_at": "2026-01-02T00:00:00.000Z",
+          "last_chunk_at": "2026-01-02T23:59:00.000Z",
+          "status": null,
+          "status_received_at": null,
+          "open_questions": [],
+          "state": {
+            "kind": "ended",
+            "at": "2026-01-02T20:00:00.000Z"
+          }
         }
       ],
       "next_cursor": null
