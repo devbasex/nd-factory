@@ -62,6 +62,11 @@ describe("新しいセッションのダイアログ", () => {
   // jsdom には無い、送る前に取る排他ロック
   beforeEach(() => {
     Object.defineProperty(navigator, "locks", { value: { request: async (name: string, _o: unknown, fn: (lock: unknown) => unknown) => fn({ name }) }, configurable: true });
+    // ロックの名前の計算は別のスレッドで進み、start の待ちの後に終わることがあるので、その場で終わらせる
+    vi.spyOn(crypto.subtle, "digest").mockResolvedValue(new ArrayBuffer(32));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
   // auths はマシンの ID から認証の状態。null は読めない
   const show = async (feed: SessionFeed, auths: (machineId: string) => unknown[] | null = () => READY) => {
