@@ -1,0 +1,145 @@
+import { createHash } from "node:crypto";
+import { NDF_ASK_LIST_ARGS, ndfAskAnswerArgs } from "@nd-factory/contracts/ndf-run";
+import { type AskMaterial, askMaterial, clipAskExcerpt } from "@nd-factory/contracts/rows/decisions";
+import { STOP_TEXT_MAX } from "@nd-factory/contracts/rows/sprints";
+import { redact } from "@nd-factory/core/redact";
+import { z } from "zod";
+import { type Approval, canonical, cut } from "./approvals.ts";
+import type { CommandRunner } from "./command.ts";
+import { isErrno } from "./state.ts";
+
+// セッションのコンテナの中の会話が `ndf ask` で出した、回答を待つ質問を読み、回答を渡す
+// （docs/nd-factory/detail/decisions.md の「質問を会話の中で受ける」）。
+// 質問は、承認と同じ依頼（区分 ask）にして送る。要約値は、伏せ字の前・切る前の質問から計算する
+
+/** 質問の依頼の工程の名前。API は、この名前で区分 ask にする */
+const ASK_STEP = "ask";
+/** 1 回の `ndf ask` を待つ上限（ミリ秒） */
+const ASK_TIMEOUT_MS = 30_000;
+/** `ndf` が引数の誤りで終わったときの終了コード。`ndf ask` の無い版は、これで止まる */
+const USAGE_ERROR_CODE = 2;
+/** 知っている質問の形の版（NDF の schemas/ask.schema.json の version） */
+const ASK_VERSION = 1;
+
+const text = z.string().min(1);
+const option = z.looseObject({ label: text, changes: text, compare: z.record(z.string(), z.string()).nullish(), sample: z.string().nullish() });
+const evidence = z.looseObject({
+  kind: z.enum(["file", "issue", "output"]),
+  ref: text,
+  command: z.string().nullish(),
+  note: z.string().nullish(),
+  url: z.string().nullish(),
+  excerpt: z.string(),
+  clipped: z.boolean(),
+  redacted: z.boolean(),
+});
+const questionSchema = z.looseObject({
+  version: z.literal(ASK_VERSION),
+  id: z.string().regex(/^[0-9a-f]{32}$/),
+  source: text,
+  question: text,
+  blocked: text,
+  findings: z.array(text).min(1),
+  evidence: z.array(evidence).min(1),
+  options: z.array(option).min(2).max(4),
+  recommendation: z.looseObject({ option: text, reason: text }),
+  changes_if: z.string().nullish(),
+  reversible: z.string().nullish(),
+  asked_at: z.iso.datetime({ offset: true }),
+  state: z.string(),
+  session: z.string().nullish(),
+});
+const listOutput = z.looseObject({ items: z.array(z.unknown()) });
+const failureSchema = z.looseObject({ cause: z.looseObject({ kind: z.string(), detail: z.string().nullish() }).nullish(), summary: z.string().nullish() });
+
+/** 質問の中身。状態と回答は、待つ間に変わるので要約値に入れない */
+const CONTENT = ["id", "source", "question", "blocked", "findings", "evidence", "options", "recommendation", "changes_if", "reversible", "asked_at"] as const;
+
+/** 回答を待つ質問 1 つの依頼の材料。`asker` は質問を出した会話の ID（分からなければ null）で、その会話を要対応に数える */
+export type AskApproval = Approval & { asker: string | null };
+
+/** 回答を待つ質問 1 つの依頼の材料。読めない形なら null */
+export function askOf(raw: unknown): AskApproval | null {
+  const read = questionSchema.safeParse(raw).data;
+  if (read === undefined || read.state !== "waiting") return null;
+  const content = Object.fromEntries(CONTENT.map((name) => [name, (read as Record<string, unknown>)[name] ?? null]));
+  const digest = createHash("sha256").update(canonical({ step: ASK_STEP, question: content })).digest("hex");
+  // 切ってから伏せると、秘密の形が崩れて伏せ字に当たらない
+  const q = redact(read) as typeof read;
+  const line = (value: string): string => cut(value, 2_000);
+  const orNull = (value: string | null | undefined): string | null => (value == null || value.trim() === "" ? null : line(value));
+  const material = askMaterial.safeParse({
+    question_id: read.id,
+    source: cut(q.source, 100),
+    question: line(q.question),
+    blocked: line(q.blocked),
+    findings: q.findings.slice(0, 20).map(line),
+    evidence: q.evidence.slice(0, 20).map((e, i): AskMaterial["evidence"][number] => {
+      const { excerpt, clipped } = clipAskExcerpt(e.excerpt);
+      return {
+        kind: e.kind,
+        ref: cut(e.ref, 500),
+        command: orNull(e.command),
+        note: orNull(e.note),
+        url: e.url == null ? null : cut(e.url, 500),
+        excerpt,
+        clipped: e.clipped || clipped,
+        redacted: e.redacted || e.excerpt !== read.evidence[i]?.excerpt,
+      };
+    }),
+    options: q.options.map((o) => ({
+      label: o.label,
+      changes: line(o.changes),
+      compare: Object.entries(o.compare ?? {})
+        .filter(([, value]) => value.trim() !== "")
+        .slice(0, 20)
+        .map(([name, value]) => ({ name: cut(name, 100), value: line(value) })),
+      sample: o.sample == null || o.sample.trim() === "" ? null : cut(o.sample, 4_000),
+    })),
+    recommendation: { option: q.recommendation.option, reason: line(q.recommendation.reason) },
+    changes_if: orNull(q.changes_if),
+    reversible: orNull(q.reversible),
+    asked_at: new Date(read.asked_at).toISOString(),
+  });
+  if (!material.success) return null;
+  return { asker: read.session ?? null, issue: null, step: ASK_STEP, what: cut(q.question, 200), digest, material: { summary: null, design_review: null, diff: null, merge: null, ask: material.data, unknown_fields: [], truncated: [] } };
+}
+
+/**
+ * リポジトリのクローンで、回答を待つ質問を読む。`ndf ask` の無い版は空（会話は標準の質問で聞く）、読めなければ null。
+ * 止める合図のほかでは投げない
+ */
+export async function readAsks(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<AskApproval[] | null> {
+  try {
+    const result = await ndf(NDF_ASK_LIST_ARGS, { cwd: path, timeoutMs: ASK_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
+    if (result.code !== 0) return result.code === USAGE_ERROR_CODE ? [] : null;
+    const output = listOutput.safeParse(JSON.parse(result.stdout));
+    return output.success ? output.data.items.flatMap((item) => askOf(item) ?? []) : null;
+  } catch (error) {
+    signal?.throwIfAborted();
+    return isErrno(error, "ENOENT") ? [] : null;
+  }
+}
+
+/** 回答を打った結果。`ok` は効いたか、先に同じ回答が効いていた。`closed` は取り下げたか違う回答が先に効いた。`failed` は打てなかった */
+export type AskAnswerResult = { state: "ok" | "closed" | "failed"; text: string | null };
+
+/** 回答を渡す。同じ回答を 2 回渡しても、NDF は 1 回だけ効かせる。止める合図のほかでは投げない */
+export async function answerAsk(ndf: CommandRunner, path: string, answer: Parameters<typeof ndfAskAnswerArgs>[0], signal?: AbortSignal): Promise<AskAnswerResult> {
+  try {
+    const result = await ndf(ndfAskAnswerArgs(answer), { cwd: path, timeoutMs: ASK_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
+    if (result.code === 0) return { state: "ok", text: null };
+    let failure: z.infer<typeof failureSchema> | undefined;
+    try {
+      failure = failureSchema.safeParse(JSON.parse(result.stdout)).data;
+    } catch {
+      failure = undefined;
+    }
+    const said = failure?.cause?.detail ?? failure?.summary ?? null;
+    const text = said === null ? `ndf が終了コード ${result.code} で終わった` : cut(redact(said) as string, STOP_TEXT_MAX);
+    return { state: failure?.cause?.kind === "precondition" ? "closed" : "failed", text };
+  } catch (error) {
+    signal?.throwIfAborted();
+    return { state: "failed", text: isErrno(error, "ETIMEDOUT") ? "ndf が時間内に戻らなかった" : "ndf を起動できなかった" };
+  }
+}

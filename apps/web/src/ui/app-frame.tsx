@@ -1,13 +1,7 @@
-import { type ReactNode, useId } from "react";
+import type { ReactNode } from "react";
 import { Link } from "react-router";
-import type { ResultOf } from "@nd-factory/contracts/operation";
-import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { useI18n } from "../i18n/context.ts";
 import { routePath } from "../routes/route-table.ts";
-
-// waiting_counts.get の成功の結果の item。waiting は人を待つもの（承認の依頼と問い）の数
-type WaitingCountsOp = Extract<(typeof OPERATIONS)[number], { name: "waiting_counts.get" }>;
-export type FrameCounts = Extract<ResultOf<WaitingCountsOp>, { ok: true }>["item"];
 
 export type AppFrameProps = {
   // スマートフォンの幅で出すもの。list は左の列（一覧）も、main は画面だけを出す
@@ -16,10 +10,8 @@ export type AppFrameProps = {
   teams: ReactNode;
   // ヘッダーの検索・コマンド
   search: ReactNode;
-  // ベルの件数。読み込み中と読めないときは null で、件数を出さない
-  waiting: number | null;
-  // 今の画面が、ベルの開く承認待ちの一覧か
-  atWaiting: boolean;
+  // ヘッダーのベル（自分の対応を待つものの一覧）
+  bell: ReactNode;
   // 左の列（セッションの一覧とアカウント欄）
   side: ReactNode;
   // 下端の帯。出す値が無ければ null
@@ -37,10 +29,8 @@ function Icon({ children }: { children: ReactNode }) {
 }
 
 // 枠。上のヘッダー・左の列・画面・下端の帯を置く。幅ごとの並べ方は CSS だけが変える（web-routes.md の「ナビゲーション」）
-export function AppFrame({ view, teams, search, waiting, atWaiting, side, bar, banner, children }: AppFrameProps) {
+export function AppFrame({ view, teams, search, bell, side, bar, banner, children }: AppFrameProps) {
   const { t } = useI18n();
-  const id = useId();
-  const count = waiting ?? 0;
   return (
     <div className="nd-frame" data-view={view}>
       <a className="nd-skip" href="#main">
@@ -61,29 +51,7 @@ export function AppFrame({ view, teams, search, waiting, atWaiting, side, bar, b
         </Link>
         {teams}
         {search}
-        {/* 一覧の中身は通知の課題（#631）が作る。それまでは承認待ちの一覧を開く */}
-        <Link
-          className="nd-header-item nd-bell"
-          to={routePath("R16")}
-          aria-current={atWaiting ? "page" : undefined}
-          aria-describedby={count > 0 ? id : undefined}
-          data-nav="approvals"
-        >
-          <Icon>
-            <path d="M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0" />
-          </Icon>
-          <span className="nd-visually-hidden">{t("nav.waitingList")}</span>
-          {count > 0 ? (
-            <>
-              <span data-count aria-hidden="true" className="nd-count">
-                {count > 99 ? "99+" : count}
-              </span>
-              <span id={id} aria-hidden="true" className="nd-visually-hidden">
-                {t("nav.waiting", { count })}
-              </span>
-            </>
-          ) : null}
-        </Link>
+        {bell}
       </header>
       <div className="nd-side">{side}</div>
       <div className="nd-body">

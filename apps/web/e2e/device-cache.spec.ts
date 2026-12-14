@@ -67,13 +67,19 @@ test("つながらないまま開き直すと、承認待ちの一覧・承認�
 });
 
 test("呼びすぎ（429）を受けた読み出しは、別のオリジンの API が公開した Retry-After の長さだけ待って送り直す", async ({ page }) => {
+  // 承認待ちの一覧と枠のベルの両方が approvals.list を読む。初めの 1.5 秒の間はどちらにも 429 を返し、待たずに送り直すと 429 を受け続ける
   const asked: number[] = [];
+  const passed: number[] = [];
   await stubNetwork(page, {
     ...NETWORK,
     answer: (op) => {
       if (op !== "approvals.list") return undefined;
-      asked.push(Date.now());
-      if (asked.length > 1) return undefined;
+      const now = Date.now();
+      asked.push(now);
+      if (now - asked[0]! >= 1_500) {
+        passed.push(now);
+        return undefined;
+      }
       const { status, body } = requestProblem("too_many_requests");
       return { status, json: body, headers: { "retry-after": "2" } };
     },
@@ -81,7 +87,7 @@ test("呼びすぎ（429）を受けた読み出しは、別のオリジンの A
   await signInSaved(page, QUEUE);
   // ヘッダーを読めなければ 60 秒待つので、この時間では出ない
   await expect(page.locator(`main a[href$="${APPROVAL}"]`).first()).toBeVisible({ timeout: 8_000 });
-  expect(asked[1]! - asked[0]!).toBeGreaterThanOrEqual(1_900);
+  expect(passed[0]! - asked[0]!).toBeGreaterThanOrEqual(1_900);
 });
 
 for (const [name, path, selector, offline] of [

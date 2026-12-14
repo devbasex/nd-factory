@@ -217,59 +217,17 @@ describe("App", () => {
     window.history.replaceState(null, "", "/");
   });
 
-  it("枠のバッジは waiting_counts.get の結果から出し、読めなければ出さない", async () => {
+  it("枠のベルは、セッションの一覧と承認とチームが読めるまで件数を出さず、読めていないと説明する。waiting_counts.get は読まない", async () => {
     window.history.replaceState(null, "", "/me");
     const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: noop, api: API };
-    const counts: ApiSender = async () => ({
-      kind: "response",
-      status: 200,
-      result: { ok: true, results: [{ ok: true, item: { waiting: 3, stopped: 120 } }] as never },
-      retryAfter: null,
-      date: null,
-      owner: { userId: "u", fingerprint: "f" },
-    });
-    const frameSend = vi.fn(counts);
-    const sender = vi.fn(() => frameSend);
-    const shown = await draw(ready, { sender });
-    await vi.waitFor(() => expect(shown.host.querySelector('[data-nav="approvals"] [data-count]')?.textContent).toBe("3"));
-    expect(frameSend.mock.calls.filter(([call]) => call.name === "waiting_counts.get").map(([call]) => call.items)).toEqual([[{}]]);
-    // 送信の口は、起動が返した API の出所から作る
-    expect(sender).toHaveBeenCalledWith(API);
+    const frameSend = vi.fn<ApiSender>(async () => ({ kind: "aborted", reason: "session" }));
+    const shown = await draw(ready, { sender: () => frameSend });
+    const bell = shown.host.querySelector('[data-nav="notices"]');
+    expect(bell?.querySelector(".nd-visually-hidden")?.textContent).toBe("通知");
+    expect(bell?.querySelector("[data-count]")).toBeNull();
+    expect(document.getElementById(bell?.getAttribute("aria-describedby") ?? "")?.textContent).toBe("読み込めていません");
+    expect(frameSend.mock.calls.filter(([call]) => call.name === "waiting_counts.get")).toEqual([]);
     shown.done();
-
-    const hidden = await draw(ready);
-    expect(hidden.host.querySelector("[data-count]")).toBeNull();
-    hidden.done();
-    window.history.replaceState(null, "", "/");
-  });
-
-  it("枠のバッジは、つながっていないあいだは読まず、つながりが戻ったら読み直す", async () => {
-    window.history.replaceState(null, "", "/me");
-    const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: noop, api: API };
-    let online = false;
-    const listeners = new Set<() => void>();
-    const connectivity = {
-      online: () => online,
-      subscribe: (l: () => void) => (listeners.add(l), () => void listeners.delete(l)),
-    };
-    const frameSend = vi.fn<ApiSender>(async () => ({
-      kind: "response",
-      status: 200,
-      result: { ok: true, results: [{ ok: true, item: { waiting: 2, stopped: 1 } }] as never },
-      retryAfter: null,
-      date: null,
-      owner: { userId: "u", fingerprint: "f" },
-    }));
-    const view = await draw(ready, { connectivity, sender: () => frameSend });
-    expect(frameSend).not.toHaveBeenCalled();
-    expect(view.host.querySelector("[data-count]")).toBeNull();
-    await act(async () => {
-      online = true;
-      for (const l of listeners) l();
-    });
-    await vi.waitFor(() => expect(view.host.querySelector('[data-nav="approvals"] [data-count]')?.textContent).toBe("2"));
-    expect(frameSend.mock.calls.filter(([call]) => call.name === "waiting_counts.get")).toHaveLength(1);
-    view.done();
     window.history.replaceState(null, "", "/");
   });
 
@@ -296,15 +254,13 @@ describe("useFrameData", () => {
   });
   const listPage = (items: unknown[], next: string | null = null) => reply([{ ok: true, items, next_cursor: next }]);
 
-  // 枠の 3 つの操作に答える送信の口。teams.list は 2 ページに分け、対象のチームの行を 2 ページ目に置く
+  // 枠の 2 つの操作に答える送信の口。teams.list は 2 ページに分け、対象のチームの行を 2 ページ目に置く
   const sender = (over: Partial<Record<string, ApiSender>> = {}) =>
     vi.fn<ApiSender>(async (call) => {
       const own = over[call.name];
       if (own !== undefined) return own(call);
       const cursor = (call.items[0] as { cursor?: string }).cursor;
       switch (call.name) {
-        case "waiting_counts.get":
-          return reply([{ ok: true, item: { waiting: 2, stopped: 1 } }]);
         case "teams.list":
           return cursor === undefined
             ? listPage([{ team_id: TEAM_A, name: "acme", my_role: "owner" }], "c-1")
@@ -354,7 +310,6 @@ describe("useFrameData", () => {
     const team = (team_id: string, name: string) => ({ team_id, name, my_role: "owner" });
     const project = (project_id: string, team_id: string, name: string) => ({ project_id, team_id, name });
     const source = {
-      counts: null,
       teams: [team("t-b", "beta"), team("t-a", "acme")],
       projects: [project("p-x", "t-x", "alone"), project("p-2", "t-a", "web"), project("p-1", "t-a", "api"), project("p-3", "t-b", "lab")],
     } as unknown as FrameSource;
@@ -382,7 +337,7 @@ describe("useFrameData", () => {
 
   it("読めないときは場所の一覧と役割を出さない", async () => {
     const down: ApiSender = async () => ({ kind: "network", owner: OWNER });
-    const { seen } = probe(sender({ "teams.list": down, "projects.list": down, "waiting_counts.get": down }), "R9", { teamId: TEAM_A });
+    const { seen } = probe(sender({ "teams.list": down, "projects.list": down }), "R9", { teamId: TEAM_A });
     await settle();
     expect(seen.frame?.places).toBeNull();
     expect(seen.frame?.role(null)).toBe("unknown");

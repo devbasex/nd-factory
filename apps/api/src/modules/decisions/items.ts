@@ -8,7 +8,7 @@ import { cleanText } from "./urls.ts";
 // レーンの承認とセッションの承認が共有する、依頼の行の組み立て
 
 // 区分は止まった工程の名前で決める。本文を読んで推し量らない
-const GATES: Readonly<Record<string, ApprovalGate>> = { approve_design: "design", approve_merge: "merge", release: "release" };
+const GATES: Readonly<Record<string, ApprovalGate>> = { approve_design: "design", approve_merge: "merge", release: "release", ask: "ask" };
 const TITLE_MAX = 200;
 
 /** 依頼・引き当て・資料の行を作る書き込み */

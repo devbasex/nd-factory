@@ -18,6 +18,7 @@ covers:
   - "apps/web/src/screens/shared/sprint-keys.ts"
   - "apps/web/src/screens/shared/decision.tsx"
   - "apps/web/src/screens/shared/approval-*.tsx"
+  - "apps/web/src/screens/shared/ask-material.tsx"
   - "apps/web/src/screens/shared/diff-text.tsx"
   - "apps/web/src/screens/shared/settings-parts.tsx"
   - "apps/web/src/screens/setup/**"
@@ -214,7 +215,7 @@ GitHub の画面から戻る先は、設定と同じ R9 の「GitHub との接�
 - R6 を開いた持ち主は、会話が残っていればパネルへ移す。つながっていないときと、R6 で読み始めた後は移さない。書きかけの理由を消さないためである
 - 開いたことのある資料は、つながっていなくても端末の写しから読める
 
-判断資料は [#629](https://github.com/devbasex/nd-factory/issues/629) が作り、それまでは準備中と出す。
+判断資料の中身もできている（[質問を会話の中で受ける](decisions.md#質問を会話の中で受ける)）。パネルの種類は `question` で、タブと開く根拠を URL の値（`tab`・`ev`）で持つ。
 
 #### 入れないもの
 

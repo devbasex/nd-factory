@@ -144,6 +144,12 @@
       "source": "docs/nd-factory/design.md"
     },
     {
+      "term": "ベルの一覧",
+      "context": "notice",
+      "meaning": "ヘッダーのベルから開く、自分の対応を待つもの（承認・質問・失敗・再ログイン）の一覧。セッションの一覧の要対応と同じ値から決め、選ぶとその承認資料・質問のカード・実行の詳細・準備の画面を開く。終わったことの通知は並べない",
+      "source": "docs/nd-factory/detail/web-routes.md"
+    },
+    {
       "term": "詳しい内容",
       "identifier": "show_details",
       "context": "notice",
@@ -644,6 +650,18 @@
       "term": "判断資料",
       "context": "judgment",
       "meaning": "`ndf ask` の質問が添える材料。概要・選択肢の比較・根拠からなる。承認の依頼が添える「承認資料」とは分ける",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
+      "term": "質問のカード",
+      "context": "judgment",
+      "meaning": "会話の中に出す `ndf ask` の質問。何を決めるか・なぜ聞くか・選択肢ごとに変わること・推奨とその理由を出し、文中の根拠の場所から判断資料の根拠を開く",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
+      "term": "回答",
+      "context": "judgment",
+      "meaning": "`ndf ask` の質問への答え。選択肢の名前か文（どちらかは要る）で、答えの語は `reply`。マージとリリースの承認の代わりにはならない",
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {

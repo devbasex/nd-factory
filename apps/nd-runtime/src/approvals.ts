@@ -17,7 +17,7 @@ const FINDING_MAX = 4_000;
 const FINDINGS_MAX = 50;
 
 /** 鍵の順によらず同じになる JSON */
-function canonical(value: unknown): string {
+export function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (value === null || typeof value !== "object") return JSON.stringify(value);
   const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1));

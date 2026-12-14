@@ -1,11 +1,13 @@
 import { MAX_ITEMS } from "@nd-factory/contracts/values";
-import { createContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ScreenDevice } from "../../app/device-view.ts";
 import { STATE_TARGET } from "../../app/device-view.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
+import { type BellItem, bellItems, withAttention } from "../frame/bell-items.ts";
 import { useForegroundPolling } from "../shared/foreground-polling.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
+import { useVisibleReload } from "../shared/visible-reload.ts";
 import { lastBranchOf, lastHumanOf } from "./chunks.ts";
 import { sessionKey } from "./group-sessions.ts";
 import type { RunRow } from "./run-list.tsx";
@@ -26,6 +28,7 @@ type ProjectRow = Pick<ListRow<"projects.list">, "project_id" | "team_id"> & { n
 // primary は、前の版が端末に残した写しには無い
 type RepositoryRow = Pick<ListRow<"repositories.list">, "project_id" | "github_repo"> & { primary?: boolean };
 type ContainerRow = ListRow<"session_containers.list">;
+type ApprovalRow = ListRow<"approvals.list">;
 type Listed = { machines: MachineRow[]; sessions: SessionRow[]; runs: RunRow[]; containers: ContainerRow[] };
 
 export type SessionFeed = {
@@ -46,10 +49,12 @@ export type SessionFeed = {
   failedAt: number | null;
   // 下端の帯に出す今の値。今の値が分からなければ null
   facts: BarFacts | null;
+  // ヘッダーのベルに並べる、自分の対応を待つもの。読めていなければ null
+  bell: readonly BellItem[] | null;
   reload: () => void;
 };
 
-export const NO_FEED: SessionFeed = { kind: "loading", machines: [], rows: [], runs: [], teams: null, projects: [], repositories: [], containers: [], failedAt: null, facts: null, reload: () => {} };
+export const NO_FEED: SessionFeed = { kind: "loading", machines: [], rows: [], runs: [], teams: null, projects: [], repositories: [], containers: [], failedAt: null, facts: null, bell: null, reload: () => {} };
 
 /** Ready が読んだ一覧を、枠と最初の画面（R2）へ渡す */
 export const SessionFeedContext = createContext<SessionFeed>(NO_FEED);
@@ -174,6 +179,38 @@ const SPEC: ReadSpec<"R2", Parts> = {
   select: (parts) => parts,
 };
 
+// 待っている承認。承認の一覧はプロジェクトごとなので、見えるプロジェクトの分を読む。読めていなければ null。
+// ほかの端末で答えたものも消えるよう、画面が見えている間は読み直す
+function useWaitingApprovals(client: RouteClient<"R2">, io: ScreenIo, projects: readonly ProjectRow[] | null): readonly ApprovalRow[] | null {
+  const ids = projects === null ? null : projects.map((p) => p.project_id).sort().join(" ");
+  const read = useCallback(async () => (ids === null ? { kind: "failed" as const } : { kind: "ok" as const, projectIds: ids === "" ? [] : ids.split(" ") }), [ids]);
+  const spec = useMemo(
+    (): ReadSpec<"R2", ApprovalRow[]> => ({
+      reads: [{ op: "approvals.list", item: { state: "waiting" }, perProject: { kind: "approvals-list", prefix: "bell" } }],
+      perProject: { projects: read },
+      offline: "readable",
+      returnTo: "/",
+      select: (parts) => rowsOf<ApprovalRow>(parts["approvals.list"]),
+    }),
+    [read],
+  );
+  const view = useScreenRead(spec, client, io);
+  const { reload } = view;
+  useVisibleReload(reload, io);
+  const first = useRef(ids);
+  useEffect(() => {
+    if (first.current === ids) return;
+    first.current = ids;
+    reload();
+  }, [ids, reload]);
+  // 読み直すたびに中身の同じ新しい配列が来るので、中身が変わったときだけ値を替える（枠を描き直し続けないため）
+  const rows = ids === null ? null : valueOf(view);
+  const key = rows === null ? null : JSON.stringify(rows);
+  const [held, setHeld] = useState<{ key: string | null; rows: readonly ApprovalRow[] | null }>({ key: null, rows: null });
+  if (held.key !== key) setHeld({ key, rows });
+  return held.key === key ? held.rows : rows;
+}
+
 const NOTHING: Listed = { machines: [], sessions: [], runs: [], containers: [] };
 
 const listedOf = (parts: Parts): Listed => ({
@@ -229,13 +266,19 @@ export function useSessionFeed({ client, io, online, teams, projects }: FeedSour
   const tick = useStatusTick();
   const places = useTeamPlaces({ client, io, online, teams, projects }, tick);
   const teamOf = useMemo(() => (places === null ? () => null : teamFinder(places.teams, places.projects, places.repositories)), [places]);
+  // つながらず枠の一覧が読めない間は、端末に残したプロジェクトで写しを読む
+  const approvals = useWaitingApprovals(client, io, projects ?? (teams === null ? (places?.projects ?? null) : null));
   const clock = io.clock;
   const kind = value !== null ? "ready" : read.kind === "offline" ? "uncached" : read.kind === "loading" ? "loading" : "error";
 
   return useMemo(() => {
     void tick;
     const now = clock.epochMs();
-    const rows = listSessions({ machines, sessions, names, branches, teamOf, now });
+    const listed = listSessions({ machines, sessions, names, branches, teamOf, now });
+    const bell =
+      value === null ? null : bellItems({ rows: listed, machines, containers, runs, approvals, teams: places?.teams ?? null, projects: places?.projects ?? [] });
+    // 一覧の要対応は、ベルに並ぶものと同じ値で決める
+    const rows = withAttention(listed, bell);
     return {
       kind,
       machines,
@@ -247,7 +290,8 @@ export function useSessionFeed({ client, io, online, teams, projects }: FeedSour
       containers,
       failedAt,
       facts: live ? barFacts({ machines, rows, runs, now, timeZone }) : null,
+      bell,
       reload,
     };
-  }, [kind, machines, sessions, runs, containers, names, branches, teamOf, places, clock, tick, timeZone, failedAt, live, reload]);
+  }, [kind, value, machines, sessions, runs, containers, names, branches, teamOf, places, approvals, clock, tick, timeZone, failedAt, live, reload]);
 }

@@ -1,0 +1,91 @@
+import { approvalRequest } from "@nd-factory/contracts/machine-endpoint";
+import { describe, expect, it } from "vitest";
+import type { CommandResult, CommandRunner } from "../src/command.ts";
+import { askOf, readAsks } from "../src/session-asks.ts";
+
+// `ndf ask` の質問を読み、依頼の資料にする（docs/nd-factory/detail/decisions.md の「質問を会話の中で受ける」）
+
+const question = (over: Record<string, unknown> = {}) => ({
+  version: 1,
+  id: "0123456789abcdef0123456789abcdef",
+  source: "ndf-ask:environment",
+  question: "有料の検証環境を足すか",
+  blocked: "e2e の場所が決まらない",
+  findings: ["環境は 1 つ（src/env.ts:10）"],
+  evidence: [
+    { kind: "file", ref: "src/env.ts:10", excerpt: "const ENVIRONMENTS = 1;", clipped: false, redacted: false },
+    { kind: "issue", ref: "acme/api#34", url: "https://github.com/acme/api/issues/34", excerpt: "請求の一覧", clipped: false, redacted: false },
+  ],
+  options: [
+    { label: "足す", changes: "費用が増える", compare: { 費用: "増える" }, sample: "ENVIRONMENTS = 2" },
+    { label: "足さない", changes: "待つ", compare: { 費用: "変わらない" } },
+  ],
+  recommendation: { option: "足さない", reason: "待ちは 1 日" },
+  reversible: "後から足せる",
+  repo: "/work/web",
+  session: "0c1d2e3f-0000-4000-8000-000000000001",
+  asked_at: "2026-12-13T23:00:00+09:00",
+  state: "waiting",
+  answer: null,
+  retracted: null,
+  delivered_at: null,
+  ...over,
+});
+const json = (code: number, value: unknown): CommandResult => ({ code, stdout: JSON.stringify(value), stderr: "" });
+
+describe("askOf", () => {
+  it("回答を待つ質問から、送れる形の依頼の資料を作る", () => {
+    const ask = askOf(question());
+    expect(ask).toMatchObject({ asker: "0c1d2e3f-0000-4000-8000-000000000001", issue: null, step: "ask", what: "有料の検証環境を足すか" });
+    expect(ask?.material.ask).toMatchObject({
+      question_id: "0123456789abcdef0123456789abcdef",
+      options: [{ label: "足す", compare: [{ name: "費用", value: "増える" }], sample: "ENVIRONMENTS = 2" }, { label: "足さない", sample: null }],
+      evidence: [{ url: null, command: null }, { url: "https://github.com/acme/api/issues/34" }],
+      changes_if: null,
+      reversible: "後から足せる",
+      asked_at: "2026-12-13T14:00:00.000Z",
+    });
+    const { asker: _asker, ...request } = ask!;
+    expect(approvalRequest.safeParse({ container_id: "ses_01890a5d-ac96-774b-bcce-000000000001", repository: "acme/web", pr: null, ...request }).error).toBeUndefined();
+  });
+
+  it("要約値は中身だけで決まり、回答を受け取った時刻では変わらない。中身が変われば変わる", () => {
+    const digest = askOf(question())?.digest;
+    expect(askOf(question({ delivered_at: "2026-12-13T15:00:00+00:00" }))?.digest).toBe(digest);
+    expect(askOf(question({ blocked: "別の理由" }))?.digest).not.toBe(digest);
+  });
+
+  it("抜粋は、伏せ字を通してから行と字の上限で切る", () => {
+    const token = `ghp_${"A1b2".repeat(9)}`;
+    const long = Array.from({ length: 60 }, (_, i) => `行 ${i}`).join("\n");
+    const ask = askOf(question({ evidence: [{ kind: "output", ref: "out.txt", command: "make", excerpt: `token=${token}`, clipped: false, redacted: false }, { kind: "file", ref: "a.ts:1-60", excerpt: long, clipped: false, redacted: false }] }));
+    const [secret, clipped] = ask?.material.ask?.evidence ?? [];
+    expect(secret).toMatchObject({ redacted: true, clipped: false, command: "make" });
+    expect(JSON.stringify(ask)).not.toContain(token);
+    expect(clipped?.clipped).toBe(true);
+    expect(clipped?.excerpt.split("\n")).toHaveLength(48);
+  });
+
+  it.each([
+    ["回答の来た質問", { state: "answered" }],
+    ["知らない版", { version: 2 }],
+    ["選択肢が 1 つしかない質問", { options: [{ label: "足す", changes: "費用" }] }],
+  ])("%s は送らない", (_name, over) => {
+    expect(askOf(question(over))).toBeNull();
+  });
+});
+
+describe("readAsks", () => {
+  it("ndf ask list の、回答を待つ質問だけを読む", async () => {
+    const calls: string[][] = [];
+    const ndf: CommandRunner = async (args) => (calls.push([...args]), json(0, { status: "ok", items: [question(), question({ id: "f".repeat(32), state: "retracted" })], metrics: { ask_version: 1 } }));
+    expect((await readAsks(ndf, "/work/web"))?.map((ask) => ask.material.ask?.question_id)).toEqual(["0123456789abcdef0123456789abcdef"]);
+    expect(calls).toEqual([["--output-format=json", "ask", "list"]]);
+  });
+
+  it("ndf ask の無い古い NDF は空（会話は標準の質問で聞く）、読めなければ null", async () => {
+    expect(await readAsks(async () => json(2, { status: "stopped", cause: { kind: "invalid" } }), "/work/web")).toEqual([]);
+    expect(await readAsks(async () => json(1, {}), "/work/web")).toBeNull();
+    expect(await readAsks(async () => ({ code: 0, stdout: "壊れた出力", stderr: "" }), "/work/web")).toBeNull();
+  });
+});

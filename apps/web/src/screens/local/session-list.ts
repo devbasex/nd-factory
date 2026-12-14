@@ -87,8 +87,12 @@ export function listSessions({ machines, sessions, names = new Map(), branches =
       },
     ];
   });
-  return rows.sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || timeOf(b.row.last_chunk_at) - timeOf(a.row.last_chunk_at));
+  return sortSessions(rows);
 }
+
+/** 状態の順に、同じ状態の中は最後に受けた時刻の新しい順に並べ直す */
+export const sortSessions = (rows: readonly ListedSession[]): ListedSession[] =>
+  [...rows].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || timeOf(b.row.last_chunk_at) - timeOf(a.row.last_chunk_at));
 
 /** チームで絞る。null は「すべてのチーム」で、チームの分からない会話は「すべてのチーム」のときだけ出す */
 export const inTeam = (rows: readonly ListedSession[], teamId: string | null): readonly ListedSession[] =>

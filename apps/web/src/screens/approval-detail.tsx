@@ -6,6 +6,7 @@ import { Loading } from "../ui/loading.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { sessionOfPlace } from "./local/session-place.ts";
 import { SessionFeedContext } from "./local/session-feed.ts";
+import { panelOfGate } from "./local/side-panel.tsx";
 import { ApprovalBody, useApproval } from "./shared/approval-answer.tsx";
 import { useNoticeRead } from "./shared/notice-read.ts";
 
@@ -28,7 +29,7 @@ export function ApprovalDetailScreen({ client, io, frame, params }: RouteScreenP
     const session = place === null ? null : sessionOfPlace(place, feed.rows);
     if (session !== null) {
       const notice = new URLSearchParams(location.search).get("notice");
-      return <Navigate replace to={`${session}?${new URLSearchParams({ panel: "approval", id: approval.approval_id, ...(notice === null ? {} : { notice }) })}`} />;
+      return <Navigate replace to={`${session}?${new URLSearchParams({ panel: panelOfGate(approval.gate), id: approval.approval_id, ...(notice === null ? {} : { notice }) })}`} />;
     }
     moving = place !== null && feed.kind === "loading";
     stays.current = !moving;
