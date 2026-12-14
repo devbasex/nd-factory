@@ -90,6 +90,10 @@
 | `session_containers.stop` | `/v1/session_containers/stop` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.resume` | `/v1/session_containers/resume` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.delete` | `/v1/session_containers/delete` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `ndf_auths.get` | `/v1/ndf_auths/get` | F34 | ツール | — | 読む（read） |
+| `ndf_auth_logins.create` | `/v1/ndf_auth_logins/create` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
+| `ndf_auth_logins.code` | `/v1/ndf_auth_logins/code` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
+| `ndf_auth_logins.cancel` | `/v1/ndf_auth_logins/cancel` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
 | `usage.get` | `/v1/usage/get` | F19 | ツール | — | 読む（read） |
 | `usage_records.list` | `/v1/usage_records/list` | F9・F19 | ツール | — | 読む（read） |
 | `spend_caps.update` | `/v1/spend_caps/update` | F19 | 依頼と材料の読み出しだけ（`usage.get`） | `human_only` | 書く |
@@ -129,6 +133,8 @@
 | `/v1/machine/session_reports/create` |
 | `/v1/machine/registrations/create` |
 | `/v1/machine/registration_confirmations/create` |
+| `/v1/machine/auth_logins/list` |
+| `/v1/machine/auth_reports/create` |
 | `/v1/machine/organizer_wipes/create` |
 
 ## 受け持つ課題
@@ -145,6 +151,7 @@
 | F28（`local_inputs.*`）と手元の入力を受け渡す 2 つのルート（`/v1/machine/local_inputs/list`・`/v1/machine/local_input_results/create`） | #400 |
 | F30（`session_containers.*`）とセッションのコンテナの指示を受け渡す 2 つのルート（`/v1/machine/session_instructions/list`・`/v1/machine/session_reports/create`） | #617 |
 | F33（`machine_registrations.*`）と、マシンが登録コードで登録する 2 つのルート（`/v1/machine/registrations/create`・`/v1/machine/registration_confirmations/create`） | #619 |
+| F34（`ndf_auths.*`・`ndf_auth_logins.*`）と、NDF の認証のログインを受け渡す 2 つのルート（`/v1/machine/auth_logins/list`・`/v1/machine/auth_reports/create`） | #626 |
 | F35 の使用するチーム（`machine_teams.*`） | #620 |
 | F27 の `ndf run` の進み具合（`local_runs.*`） | #402 |
 | F31 のセッションのキュー（`session_queues.*`） | #625 |

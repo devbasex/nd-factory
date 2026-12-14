@@ -1,4 +1,4 @@
-import { approvalRequest, laneInstructionResultsRequest, laneInstructionsRequest, sessionInstructionsRequest, sessionReportsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { approvalRequest, authLoginsRequest, authReportsRequest, laneInstructionResultsRequest, laneInstructionsRequest, sessionInstructionsRequest, sessionReportsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
 import type { LocalMachineRoutes } from "../local/index.ts";
@@ -30,7 +30,23 @@ const LANE_RESULTS_OPERATION = "machine.lane_instruction_results.create";
 const APPROVALS_OPERATION = "machine.approvals.create";
 const SESSION_INSTRUCTIONS_OPERATION = "machine.session_instructions.list";
 const SESSION_REPORTS_OPERATION = "machine.session_reports.create";
-const SUPPORTED_OPERATIONS: ReadonlySet<string> = new Set([HEARTBEAT_OPERATION, CHUNK_OPERATION, INPUTS_OPERATION, INPUT_RESULTS_OPERATION, LANE_INSTRUCTIONS_OPERATION, LANE_RESULTS_OPERATION, APPROVALS_OPERATION, SESSION_INSTRUCTIONS_OPERATION, SESSION_REPORTS_OPERATION, REGISTRATION_CLAIM_OPERATION, REGISTRATION_CONFIRM_OPERATION]);
+const AUTH_LOGINS_OPERATION = "machine.auth_logins.list";
+const AUTH_REPORTS_OPERATION = "machine.auth_reports.create";
+const SUPPORTED_OPERATIONS: ReadonlySet<string> = new Set([
+  HEARTBEAT_OPERATION,
+  CHUNK_OPERATION,
+  INPUTS_OPERATION,
+  INPUT_RESULTS_OPERATION,
+  LANE_INSTRUCTIONS_OPERATION,
+  LANE_RESULTS_OPERATION,
+  APPROVALS_OPERATION,
+  SESSION_INSTRUCTIONS_OPERATION,
+  SESSION_REPORTS_OPERATION,
+  AUTH_LOGINS_OPERATION,
+  AUTH_REPORTS_OPERATION,
+  REGISTRATION_CLAIM_OPERATION,
+  REGISTRATION_CONFIRM_OPERATION,
+]);
 
 // ヘッダの値（名前の大文字小文字を区別しない）。無ければ null。WebSocket の $connect の関数も使う
 export function header(event: { readonly headers?: Readonly<Record<string, string | undefined>> }, name: string): string | null {
@@ -133,6 +149,7 @@ async function handle(event: HttpEvent, deps: MachineEndpointDeps, local: LocalM
   if (operation === INPUTS_OPERATION || operation === INPUT_RESULTS_OPERATION) return inputsExchange(operation, auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
   if (operation === LANE_INSTRUCTIONS_OPERATION || operation === LANE_RESULTS_OPERATION || operation === APPROVALS_OPERATION) return lanesExchange(operation, auth, json, deps, local, lanes, { rate: rate.patch, audit, log, nowMs });
   if (operation === SESSION_INSTRUCTIONS_OPERATION || operation === SESSION_REPORTS_OPERATION) return sessionsExchange(operation, auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
+  if (operation === AUTH_LOGINS_OPERATION || operation === AUTH_REPORTS_OPERATION) return authExchange(operation, auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
   const result = await heartbeatsCreate(auth, json, deps, local, lanes, { runtimeVersion: version.version, rate: rate.patch, audit, log });
   if (result.kind === "invalid") return problem(400, "body_invalid");
   if (result.kind === "ok") {
@@ -213,6 +230,20 @@ async function sessionsExchange(operation: string, auth: MachineAuthOk, json: un
   if (outcome === "invalid") return problem(400, "body_invalid");
   if (outcome === "conflict") return conflictResponse(deps, auth);
   const body = reports?.data === undefined ? await local.sessionInstructions(deps.db, auth.row, asked.data?.teams === true) : { results: await local.sessionReportsCreate(deps.db, auth.machineId, reports.data.reports, nowMs) };
+  const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
+  return reply(200, { ...body, request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
+}
+
+// NDF の認証のログインの受け渡し。セッションのコンテナと同じく、要求の照合と記録を先に確定させ、行はその後に 1 つずつ書く。
+// 応答の暗号文はマシンだけが開ける。本文はログに出さない
+async function authExchange(operation: string, auth: MachineAuthOk, json: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, context: { rate: RatePatch; audit: TransactItem; log: Logger; nowMs: number }): Promise<HttpResponse> {
+  const { nowMs, log } = context;
+  const valid = operation === AUTH_LOGINS_OPERATION ? authLoginsRequest.safeParse(json).success : authReportsRequest.safeParse(json).success;
+  if (!valid) return problem(400, "body_invalid");
+  const outcome = await commitMachineRequest(deps.db, auth.row, auth.accept, { nowMs, expectState: "online", set: context.rate, rotation: "promote", advanceNonce: true }, [context.audit], log);
+  if (outcome === "invalid") return problem(400, "body_invalid");
+  if (outcome === "conflict") return conflictResponse(deps, auth);
+  const body = operation === AUTH_LOGINS_OPERATION ? { logins: await local.authLoginsList(deps.db, auth.machineId, nowMs) } : { results: (await local.authReportsCreate(deps.db, auth.machineId, json, nowMs)) ?? [] };
   const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
   return reply(200, { ...body, request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
 }

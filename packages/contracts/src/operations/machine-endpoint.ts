@@ -2,6 +2,15 @@ import { z } from "zod";
 import { LOCAL_STATUS_MAX_BYTES, type LocalSessionStatus, parseLocalSessionStatus } from "../local-session-status.ts";
 import {
   agentId,
+  authLoginProblem,
+  authPublicKey,
+  authUrl,
+  authUserCode,
+  NDF_AUTHS_MAX,
+  ndfAccountName,
+  ndfAuthKind,
+  ndfAuthStatus,
+  sealedCode,
   BATCH_BODY_LIMIT,
   BATCH_MAX_CHUNKS,
   branchName,
@@ -50,6 +59,7 @@ const { self: selfLocal } = ownedBy("#399");
 const { self: selfInput } = ownedBy("#400");
 const { self: selfContainer } = ownedBy("#617");
 const { self: selfRegistration } = ownedBy("#619");
+const { self: selfAuth } = ownedBy("#626");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
@@ -63,6 +73,8 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfContainer("machine", "machine.session_reports.create", "write"),
   selfRegistration("machine", "machine.registrations.create", "write"),
   selfRegistration("machine", "machine.registration_confirmations.create", "write"),
+  selfAuth("machine", "machine.auth_logins.list", "write"),
+  selfAuth("machine", "machine.auth_reports.create", "write"),
 ] as const;
 
 // ---- コマンド 1 つの登録（#619） ----
@@ -475,8 +487,37 @@ export const heartbeatResponse = z.object({
   has_lane_instructions: z.literal(true).optional(),
   // 終えていないセッションのコンテナの指示がある。nd ランタイムは machine.session_instructions.list を呼ぶ
   has_session_instructions: z.literal(true).optional(),
+  // 始めるか暗号文を受け取るべき NDF の認証のログインがある。nd ランタイムは machine.auth_logins.list を呼ぶ
+  has_auth_logins: z.literal(true).optional(),
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
+
+// ---- NDF の認証のログイン（#626。machines.md の「画面からの認証」） ----
+
+export const authLoginsRequest = z.strictObject({});
+// requested は始めるログイン、sent は暗号文を受け取るログイン。暗号文は sent のときだけ載る
+export const machineAuthLogin = z.strictObject({
+  login_id: idOf("aul"),
+  kind: ndfAuthKind,
+  name: ndfAccountName.nullable(),
+  state: z.enum(["requested", "sent"]),
+  sealed: sealedCode.nullable(),
+});
+export type MachineAuthLogin = z.infer<typeof machineAuthLogin>;
+export const authLoginsResponse = z.strictObject({ logins: z.array(machineAuthLogin).max(NDF_AUTHS_MAX), request_interval_seconds: requestIntervalSeconds });
+
+// waiting は URL を出したこと（デバイスの形はコード、暗号文を戻す種類は公開鍵を添える）、received は暗号文を受け取ったこと（サーバーは暗号文を消す）
+export const authReport = z.discriminatedUnion("kind", [
+  z.strictObject({ login_id: idOf("aul"), kind: z.literal("waiting"), url: authUrl, user_code: authUserCode.nullable(), public_key: authPublicKey.nullable() }),
+  z.strictObject({ login_id: idOf("aul"), kind: z.enum(["received", "succeeded"]) }),
+  z.strictObject({ login_id: idOf("aul"), kind: z.literal("failed"), problem: authLoginProblem }),
+]);
+export type AuthReport = z.infer<typeof authReport>;
+// statuses は、知らせる回のマシンの認証の状態のすべて。省くと前の値を保つ
+export const authReportsRequest = z
+  .strictObject({ reports: z.array(authReport).max(NDF_AUTHS_MAX), statuses: z.array(ndfAuthStatus).max(NDF_AUTHS_MAX).optional() })
+  .refine((v) => v.reports.length > 0 || v.statuses !== undefined, { message: "reports か statuses のどちらかを載せる" });
+export const authReportsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(NDF_AUTHS_MAX), request_interval_seconds: requestIntervalSeconds });
 
 // ---- 手元の入力（画面からの、問いへの答えと会話の文。#400・#401） ----
 
@@ -513,8 +554,9 @@ export const inputResultsRequest = z.strictObject({ results: z.array(inputResult
 // 結果ごとの扱い。closed は今の状態と合わない（取り下げた・期限で消えた）もので、nd ランタイムはその入力を渡さずに捨てる
 export const inputResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(INPUT_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
 
-// WebSocket の通知。input は渡す前の入力があること、session はセッションのコンテナの指示があること、wake は見ている人が来たことだけを知らせる
-export const socketMessage = z.strictObject({ type: z.enum(["wake", "input", "session"]) });
+// WebSocket の通知。input は渡す前の入力があること、session はセッションのコンテナの指示があること、auth は NDF の認証のログインがあること、
+// wake は見ている人が来たことだけを知らせる
+export const socketMessage = z.strictObject({ type: z.enum(["wake", "input", "session", "auth"]) });
 export type SocketMessage = z.infer<typeof socketMessage>;
 
 // ---- 収集コンテナとのやりとり（nd ランタイムと収集コンテナの間の形。サービスへは送らない） ----

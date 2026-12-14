@@ -27,6 +27,8 @@ function view(over: Partial<SendView> = {}): SendView {
     laneResultsDue: false,
     sessionInstructionsDue: false,
     sessionReportsDue: false,
+    authLoginsDue: false,
+    authReportsDue: false,
     approvalDue: false,
     intervalMs: sec(60),
     lastRoundAtMs: T0,
@@ -56,6 +58,14 @@ describe("nextSend", () => {
       expect(nextSend(view({ ...lanesDone, sessionReportsDue: false, sessionInstructionsDue: false }), T0 + sec(2)).kind).toBe("approval");
       expect(nextSend(view(all), T0 + sec(70)).kind).toBe("heartbeat");
     }
+  });
+
+  it("NDF の認証の知らせ・ログインは、セッションのコンテナの後、承認資料の前に、会話より先に送る", () => {
+    const all = { hasPending: true, sessionInstructionsDue: true, authReportsDue: true, authLoginsDue: true, approvalDue: true };
+    expect(nextSend(view(all), T0 + sec(2)).kind).toBe("session_instructions");
+    expect(nextSend(view({ ...all, sessionInstructionsDue: false }), T0 + sec(2)).kind).toBe("auth_reports");
+    expect(nextSend(view({ ...all, sessionInstructionsDue: false, authReportsDue: false }), T0 + sec(2)).kind).toBe("auth_logins");
+    expect(nextSend(view({ ...all, sessionInstructionsDue: false, authReportsDue: false, authLoginsDue: false }), T0 + sec(2)).kind).toBe("approval");
   });
 
   it("前の要求から 2 秒たっていなければ、2 秒たつまで待つ", () => {

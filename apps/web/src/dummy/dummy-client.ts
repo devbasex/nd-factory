@@ -37,6 +37,10 @@ import localSessionsList from "@nd-factory/contracts/generated/dummy/local_sessi
 import machineDownloadsList from "@nd-factory/contracts/generated/dummy/machine_downloads.list.json";
 import machineRegistrationsCreate from "@nd-factory/contracts/generated/dummy/machine_registrations.create.json";
 import machineRegistrationsGet from "@nd-factory/contracts/generated/dummy/machine_registrations.get.json";
+import ndfAuthLoginsCancel from "@nd-factory/contracts/generated/dummy/ndf_auth_logins.cancel.json";
+import ndfAuthLoginsCode from "@nd-factory/contracts/generated/dummy/ndf_auth_logins.code.json";
+import ndfAuthLoginsCreate from "@nd-factory/contracts/generated/dummy/ndf_auth_logins.create.json";
+import ndfAuthsGet from "@nd-factory/contracts/generated/dummy/ndf_auths.get.json";
 import machinesCreate from "@nd-factory/contracts/generated/dummy/machines.create.json";
 import machinesDelete from "@nd-factory/contracts/generated/dummy/machines.delete.json";
 import machineTeamsUpdate from "@nd-factory/contracts/generated/dummy/machine_teams.update.json";
@@ -206,6 +210,10 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "machine_downloads.list": machineDownloadsList as DummyDoc,
   "machine_registrations.create": machineRegistrationsCreate as DummyDoc,
   "machine_registrations.get": machineRegistrationsGet as DummyDoc,
+  "ndf_auths.get": ndfAuthsGet as DummyDoc,
+  "ndf_auth_logins.create": ndfAuthLoginsCreate as DummyDoc,
+  "ndf_auth_logins.code": ndfAuthLoginsCode as DummyDoc,
+  "ndf_auth_logins.cancel": ndfAuthLoginsCancel as DummyDoc,
   "spend_caps.update": spendCapsUpdate as DummyDoc,
   "audit_records.list": auditRecordsList as DummyDoc,
   "sprints.create": sprintsCreate as DummyDoc,
