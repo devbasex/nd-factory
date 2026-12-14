@@ -2,7 +2,7 @@
 
 export const ROUTE_OPERATIONS = {
   R1: ["sessions.create"],
-  R2: ["waiting_counts.get", "teams.list", "projects.list", "repositories.list", "machines.list", "local_sessions.list", "local_runs.list"],
+  R2: ["waiting_counts.get", "teams.list", "projects.list", "repositories.list", "machines.list", "local_sessions.list", "local_runs.list", "session_containers.list", "session_containers.create"],
   R3: ["projects.get", "sprints.list"],
   R4: ["issue_candidates.list", "machines.list", "usage.get", "sprints.create"],
   R5: ["sprints.get", "lanes.list", "progress_events.list", "usage_records.list", "approvals.list", "sprints.cancel", "lanes.resume", "notices.list", "notices.mark_read"],
@@ -10,6 +10,6 @@ export const ROUTE_OPERATIONS = {
   R9: ["teams.get", "teams.update", "teams.create", "seats.list", "seats.update", "seats.delete", "invitations.list", "invitations.create", "invitations.delete", "invitations.accept", "projects.list", "project_transfers.list", "project_transfers.accept", "projects.get", "projects.update", "repositories.list", "repositories.add", "repositories.remove", "github_installations.list", "project_transfers.create", "project_transfers.delete", "projects.close", "sprints.list", "lanes.list", "github_installations.start", "github_installations.verify", "github_installations.link", "projects.create", "execution_settings.get", "execution_settings.update", "model_keys.list", "model_keys.create", "model_keys.delete", "usage.get", "usage_records.list", "spend_caps.update", "audit_records.list"],
   R14: ["users.get", "users.update", "login_links.create", "logins.create", "logins.delete", "notification_targets.list", "notification_targets.create", "notification_targets.update", "notification_targets.test", "notification_targets.delete", "delegations.list", "delegations.create", "delegations.revoke", "sessions.delete", "teams.create", "seats.leave"],
   R16: ["organizers.list", "approvals.list", "stopped_issues.list", "sprints.list", "waiting_counts.get", "notices.list", "notices.mark_read"],
-  R17: ["machines.list", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw"],
+  R17: ["machines.list", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw", "session_containers.list", "session_containers.resume", "issue_candidates.list"],
   R19: ["machines.list", "machines.create", "machines.delete", "machine_teams.update", "machine_downloads.list", "machine_registrations.create", "machine_registrations.get", "local_sessions.list"],
 } as const;

@@ -23326,6 +23326,33 @@
                         }
                       ]
                     },
+                    "containers": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "ready",
+                            "docker_unavailable",
+                            "docker_too_old"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "free_memory_bytes": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "response_unverified_at": {
                       "anyOf": [
                         {
@@ -23358,6 +23385,8 @@
                     "places",
                     "lanes",
                     "enabled_team_ids",
+                    "containers",
+                    "free_memory_bytes",
                     "response_unverified_at"
                   ],
                   "additionalProperties": false
@@ -23377,6 +23406,7 @@
             ],
             "additionalProperties": false
           },
+
           {
             "oneOf": [
               {

@@ -1708,9 +1708,7 @@
         "machine": "By machine"
       },
       "new": {
-        "action": "New session",
-        "body": "Start Claude Code on a registered machine and the session appears in the list. Starting one from this screen is coming soon",
-        "machines": "Open machines"
+        "action": "New session"
       },
       "empty": "No sessions",
       "emptyTeam": "No sessions for this team",
@@ -1729,6 +1727,110 @@
       "unassigned_one": "{{count}} session with no known team is listed under \"All teams\"",
       "unassigned_other": "{{count}} sessions with no known team are listed under \"All teams\"",
       "showAll": "Show all teams"
+    },
+    "start": {
+      "title": "New session",
+      "project": "Project",
+      "repository": "Repository",
+      "branch": "Branch",
+      "branchNote": "Leave empty to start on the repository's default branch",
+      "machine": "Machine",
+      "free": "{{gb}} GB memory free",
+      "freeUnknown": "Free memory unknown",
+      "lead": "A dedicated container is created on the selected machine and a Claude session starts in it",
+      "publicNote": "In public repositories, only issues created by people with write access to the repository are developed",
+      "createProject": "Create project",
+      "noProjects": "This team has no projects. Choose a repository and create a project",
+      "noMachines": "No machine can be selected. Fix the reasons in the machine settings",
+      "machines": "Open machines",
+      "start": "Start",
+      "started": "Preparation started",
+      "block": {
+        "offline": "Not connected",
+        "pending": "Registration is not finished",
+        "suspended": "Suspended",
+        "paused": "Paused",
+        "outdated": "nd runtime is outdated",
+        "dockerUnknown": "Environment unknown. Update the nd runtime",
+        "dockerUnavailable": "Docker is not available",
+        "dockerTooOld": "Docker is too old (26 or later is required)",
+        "teamOff": "Use for this team is turned off"
+      },
+      "prep": {
+        "heading": "Preparing the session",
+        "lead": "The first time, getting the image takes a few minutes. Preparation continues even if you close this screen",
+        "failed": "Preparation failed",
+        "stopped": "This session is stopped",
+        "retry": "Retry",
+        "resume": "Resume",
+        "output": "End of the output",
+        "done": "Done",
+        "current": "In progress",
+        "waiting": "Waiting",
+        "notFound": "The preparation of this session was not found",
+        "opening": "Preparation finished. Opening the conversation",
+        "step": {
+          "image": "Prepare the image",
+          "access": "Check access to the repository",
+          "container": "Create the container",
+          "repository": "Clone the repository",
+          "claude": "Start Claude",
+          "stop": "Stop",
+          "delete": "Delete"
+        }
+      },
+      "unknown": "The state of the repository could not be determined. Write what you want in the input box and send it",
+      "recommended": "Recommended",
+      "others": "Start other work",
+      "filled": "The instruction was put in the input box. Edit it, then send it",
+      "suggest": {
+        "ndfMissing": {
+          "heading": "This repository has no NDF settings yet",
+          "title": "Set up NDF",
+          "note": "Review the proposed settings, then a PR is created",
+          "prompt": "Set up NDF in this repository. Show me the proposed settings, and create a PR after I confirm them."
+        },
+        "noIssues": {
+          "heading": "There are no issues to develop yet",
+          "title": "Discuss what you want to build",
+          "note": "Sort out requirements → create issues → start development",
+          "prompt": "I have something new to build. Ask me questions to sort out the requirements, then split it into issues and create them."
+        },
+        "openIssues": {
+          "heading": "There are issues not started yet ({{n}})",
+          "title": "Start developing the issues",
+          "note": "A proposed order is made, and development starts after you confirm it",
+          "prompt": "Sort out the issues not started yet and show me a proposed order. Start development after I confirm it."
+        },
+        "interrupted": {
+          "heading": "There is an interrupted queue",
+          "title": "Resume the stopped session",
+          "note": "Continue from where it was interrupted"
+        },
+        "runningElsewhere": {
+          "heading": "Another session is running the queue",
+          "title": "Open that session",
+          "note": "Check progress and give instructions to the queue there"
+        }
+      },
+      "other": {
+        "one": {
+          "title": "Implement one specific issue",
+          "prompt": "Implement issue #."
+        },
+        "investigate": {
+          "title": "Investigate a bug",
+          "prompt": "Investigate the cause of the following bug."
+        },
+        "consult": {
+          "title": "Discuss a new feature",
+          "prompt": "I want to add a new feature. Sort out the requirements."
+        },
+        "question": {
+          "title": "Ask about the code",
+          "prompt": "Explain the structure of this repository."
+        }
+      }
     },
     "machines": {
       "title": "Local machines",

@@ -25,6 +25,7 @@ import { createSessionCache, type SessionRows } from "./session-cache.ts";
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { panelOf, SidePanel, withoutPanel } from "./side-panel.tsx";
 import { MessageComposer } from "./message-composer.tsx";
+import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
 import { type LocalInput, type QuestionAnswers, QuestionAnswersContext } from "./question-answer.tsx";
 import { type SubagentSource } from "./tool-view.tsx";
 import { UnitView } from "./unit-view.tsx";
@@ -455,6 +456,9 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
 
   // つながっていない間は送れない。端末に貯めて後から送ると、進んだ会話に古い指示が渡る
   const stopped = session !== null && isSessionStopped(machine, session);
+  // 開始の画面で選んだ指示の文
+  const [fill, setFill] = useState<{ text: string; seq: number } | null>(null);
+  const onFill = useCallback((text: string) => setFill((prev) => ({ text, seq: (prev?.seq ?? 0) + 1 })), []);
   const composer = (
     <MessageComposer
       working={session?.state?.kind === "working" || session?.state?.kind === "asking"}
@@ -464,6 +468,7 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
       busy={action.busy}
       send={(text, onSent) => action.run("local_inputs.create", { question_id: null, answers: [text] }, { ids: { machine_id: machineId, container_id: containerId, session_id: sessionId } }, "local.message.sent", onSent)}
       withdraw={(inputId) => action.run("local_inputs.withdraw", {}, { ids: { machine_id: machineId, input_id: inputId } }, "local.message.withdrawn")}
+      fill={fill}
     />
   );
 
@@ -508,6 +513,8 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
     ),
   }));
   const behind = transcript.trimmedAfter !== null;
+  // 人がまだ何も頼んでいない会話には、開始の画面を出す
+  const fresh = session.role === "organizer" && !stopped && !transcript.failed && !units.some((unit) => unit.kind === "human" || unit.kind === "command");
 
   return (
     <div className="nd-local-session" data-state="rows" data-paneled={panel !== null}>
@@ -532,6 +539,7 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
         <section className="nd-chat" aria-label={t("local.session.flow")}>
           {transcript.failed ? <Loading /> : null}
           {units.length === 0 && !transcript.failed ? <p className="nd-note">{t("local.session.empty")}</p> : null}
+          {fresh ? <SessionStartPanel client={client} machineId={machineId} containerId={containerId} onFill={onFill} /> : null}
           <QuestionAnswersContext value={answers}>
             <ConversationFlow
               label={t("local.session.flow")}
@@ -576,5 +584,7 @@ export function LocalSessionScreen({ client, io, params }: RouteScreenProps<"R17
   const machineId = params["machineId"] ?? "";
   const containerId = params["containerId"] ?? "";
   const sessionId = params["sessionId"] ?? "";
+  // 始めたばかりで会話がまだ無いセッションは、置き場と会話の両方がセッションのコンテナの ID になる
+  if (containerId === sessionId && containerId.startsWith("ses_")) return <SessionPreparing key={`${machineId}/${sessionId}`} client={client} io={io} machineId={machineId} sessionId={sessionId} />;
   return <LocalSession key={`${machineId}/${containerId}/${sessionId}`} client={client} io={io} machineId={machineId} containerId={containerId} sessionId={sessionId} />;
 }

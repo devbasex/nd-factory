@@ -1,4 +1,5 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { freemem } from "node:os";
 import { join } from "node:path";
 import { type HeartbeatContainers, type SessionInstruction, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { SESSION_CONTAINERS_MAX, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, type UnsavedWork, unsavedWork } from "@nd-factory/contracts/rows/local";
@@ -45,6 +46,8 @@ export type SessionManagerDeps = {
   files?: SessionFiles;
   signal?: AbortSignal | undefined;
   wait?: (ms: number) => Promise<void>;
+  /** 空いているメモリ（バイト）。省くと OS の値。画面が新しいセッションのマシンを勧める順に使う */
+  freeMemory?: () => number;
   /** 送る知らせができた */
   onReport: () => void;
   onProblem: (reason: string) => void;
@@ -444,14 +447,15 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   return {
     state: async () => {
       const state = await version();
+      const free = Math.max(0, Math.floor((deps.freeMemory ?? freemem)()));
       const format = `{{.Label "${LABEL}.session"}} {{.State}}`;
       const result = state === "docker_unavailable" ? null : await run(["ps", "--all", "--filter", `label=${LABEL}.machine=${machineId}`, "--filter", `label=${LABEL}.role=session`, "--format", format]).catch(() => null);
-      if (result === null || result.code !== 0) return { state };
+      if (result === null || result.code !== 0) return { state, free_memory_bytes: free };
       const sessions = result.stdout.split("\n").flatMap((line) => {
         const [session_id, status] = line.trim().split(" ");
         return session_id === undefined || session_id === "" ? [] : [{ session_id, state: status === "running" ? ("running" as const) : ("stopped" as const) }];
       });
-      return { state, sessions: sessions.slice(0, SESSION_CONTAINERS_MAX) };
+      return { state, sessions: sessions.slice(0, SESSION_CONTAINERS_MAX), free_memory_bytes: free };
     },
     accept: (instructions, enabledTeams) => {
       teams = enabledTeams;
