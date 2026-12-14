@@ -12,5 +12,5 @@ export const ROUTE_OPERATIONS = {
   R16: ["organizers.list", "approvals.list", "stopped_issues.list", "sprints.list", "waiting_counts.get", "notices.list", "notices.mark_read"],
   R17: ["machines.list", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_inputs.withdraw", "session_containers.list", "session_containers.resume", "session_queues.list", "issue_candidates.list", "approvals.list", "approvals.get", "approvals.answer", "notices.mark_read"],
   R18: ["teams.create", "github_installations.list", "ndf_auths.get"],
-  R19: ["machines.list", "machines.create", "machines.delete", "machine_teams.update", "machine_downloads.list", "machine_registrations.create", "machine_registrations.get", "local_sessions.list", "ndf_auths.get", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel"],
+  R19: ["machines.list", "machines.create", "machines.delete", "machine_teams.update", "machine_concurrency.update", "machine_downloads.list", "machine_registrations.create", "machine_registrations.get", "local_sessions.list", "ndf_auths.get", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel"],
 } as const;

@@ -46,6 +46,8 @@
           "enabled_team_ids": null,
           "containers": "ready",
           "free_memory_bytes": 8589934592,
+          "container_concurrency": 3,
+          "machine_concurrency": 12,
           "response_unverified_at": null
         },
         {
@@ -81,6 +83,8 @@
           "enabled_team_ids": null,
           "containers": "ready",
           "free_memory_bytes": 8589934592,
+          "container_concurrency": null,
+          "machine_concurrency": null,
           "response_unverified_at": null
         },
         {
@@ -116,6 +120,8 @@
           "enabled_team_ids": null,
           "containers": "ready",
           "free_memory_bytes": 8589934592,
+          "container_concurrency": null,
+          "machine_concurrency": null,
           "response_unverified_at": null
         }
       ],
@@ -152,6 +158,8 @@
           "enabled_team_ids": null,
           "containers": "ready",
           "free_memory_bytes": 8589934592,
+          "container_concurrency": null,
+          "machine_concurrency": null,
           "response_unverified_at": null
         }
       ],
@@ -199,6 +207,8 @@
         "enabled_team_ids": null,
         "containers": "ready",
         "free_memory_bytes": 8589934592,
+        "container_concurrency": null,
+        "machine_concurrency": null,
         "response_unverified_at": null
       },
       {
@@ -222,6 +232,8 @@
         "enabled_team_ids": null,
         "containers": "ready",
         "free_memory_bytes": 8589934592,
+        "container_concurrency": null,
+        "machine_concurrency": null,
         "response_unverified_at": null
       },
       {
@@ -245,6 +257,8 @@
         "enabled_team_ids": null,
         "containers": "ready",
         "free_memory_bytes": 8589934592,
+        "container_concurrency": null,
+        "machine_concurrency": null,
         "response_unverified_at": null
       },
       {
@@ -268,6 +282,8 @@
         "enabled_team_ids": null,
         "containers": "ready",
         "free_memory_bytes": 8589934592,
+        "container_concurrency": null,
+        "machine_concurrency": null,
         "response_unverified_at": null
       },
       {
@@ -291,6 +307,8 @@
         "enabled_team_ids": null,
         "containers": "ready",
         "free_memory_bytes": 8589934592,
+        "container_concurrency": null,
+        "machine_concurrency": null,
         "response_unverified_at": null
       }
     ]

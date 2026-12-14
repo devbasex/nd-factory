@@ -869,6 +869,15 @@
           "offKeep": "Continue until they finish",
           "offStop": "Stop (conversations and work are kept)"
         },
+        "concurrency": {
+          "help": "The number of issues run at the same time. Issues waiting for approval and failed ones are not counted.",
+          "machineHelp": "The limit for the whole machine prevents running out of memory. Usually adjust only the limit per container. Leave it empty to use the default (20, or \"memory available to Docker (GB) − 4\" on machines with little memory).",
+          "keepRunning": "Lowering it does not stop running issues. Issues resumed by an approval, an answer or a check keep running over the limit, and no new ones start meanwhile.",
+          "save": "Save",
+          "saved": "Saved the concurrency limit",
+          "value": "Per container {{container}} ・ whole machine {{machine}}",
+          "valueAuto": "Per container {{container}} ・ whole machine automatic"
+        },
         "laneRepos": "Repositories allowed to be developed from the screen",
         "laneConcurrency": "Issues at a time: {{count}}",
         "laneConcurrencyUnset": "Issues at a time: as set in NDF",
@@ -1647,6 +1656,17 @@
         "invalid": "Choose again what to do with running sessions"
       }
     },
+    "machine_concurrency_update": {
+      "container": {
+        "label": "Per container",
+        "required": "Enter the limit per container",
+        "invalid": "Enter a whole number from 1 to 64"
+      },
+      "machine": {
+        "label": "Whole machine",
+        "invalid": "Enter a whole number from 1 to 64, or leave it empty"
+      }
+    },
     "spend_caps_update": {
       "amount": {
         "label": "Monthly cap",
@@ -2301,7 +2321,6 @@
       "containersCount_one": "{{count}} collected place",
       "containersCount_other": "{{count}} collected places",
       "limits": "Concurrency limit",
-      "limitsUnknown": "The machine has not reported it yet",
       "teams": "Teams to use",
       "teamsNone": "No teams in use",
       "removal": "Remove registration",

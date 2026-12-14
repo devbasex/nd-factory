@@ -123,6 +123,8 @@ const machineRow = (over: Row = {}): Row => ({
   runtime_version: "0.1.0",
   clock_skew_seconds: 0,
   response_unverified_at: null,
+  container_concurrency: null,
+  machine_concurrency: null,
   paused: false,
   runtime_outdated: false,
   min_runtime_version: "0.1.0",
@@ -450,6 +452,44 @@ describe("R19 の使用するチーム（#620）", () => {
     const none = machinesScreen({ handler: machinesHandler([machineRow()]) });
     await until(() => expect(none.host.textContent).toContain("登録の解除"));
     expect(none.host.querySelector('[data-part="machine-teams"]')).toBeNull();
+  });
+});
+
+describe("R19 の同時実行の上限（#628）", () => {
+  const part = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="machine-concurrency"]');
+  const fields = (host: HTMLElement) => [...part(host)!.querySelectorAll<HTMLInputElement>("input")];
+
+  it("決めていなければ既定を出し、2 段を保存する。マシン全体を空にすると既定に戻す", async () => {
+    const { host, calls } = machinesScreen({ handler: machinesHandler([machineRow()]) });
+    await until(() => expect(part(host)).not.toBeNull());
+    expect(host.textContent).toContain("コンテナごと 5 件 ・ マシン全体 自動");
+    expect(fields(host).map((f) => f.value)).toEqual(["5", ""]);
+    typeInto(fields(host)[0], "3");
+    typeInto(fields(host)[1], "12");
+    click(buttonNamed(part(host)!, "保存"));
+    await until(() => expect(calls.find((c) => c.name === "machine_concurrency.update")?.item).toEqual({ machine_id: MACHINE, container: 3, machine: 12 }));
+    unmountAll();
+
+    const set = machinesScreen({ handler: machinesHandler([machineRow({ container_concurrency: 3, machine_concurrency: 12 })]) });
+    await until(() => expect(part(set.host)).not.toBeNull());
+    expect(set.host.textContent).toContain("コンテナごと 3 件 ・ マシン全体 12 件");
+    typeInto(fields(set.host)[1], "");
+    click(buttonNamed(part(set.host)!, "保存"));
+    await until(() => expect(set.calls.find((c) => c.name === "machine_concurrency.update")?.item).toEqual({ machine_id: MACHINE, container: 3, machine: null }));
+  });
+
+  it("1 より小さい数と整数でない数は送らず、欄に理由を出す", async () => {
+    const { host, calls } = machinesScreen({ handler: machinesHandler([machineRow()]) });
+    await until(() => expect(part(host)).not.toBeNull());
+    typeInto(fields(host)[0], "0");
+    typeInto(fields(host)[1], "2.5");
+    click(buttonNamed(part(host)!, "保存"));
+    await until(() => expect(part(host)!.textContent).toContain("1 から 64 までの整数を書いてください"));
+    expect(part(host)!.textContent).toContain("1 から 64 までの整数を書くか、空にしてください");
+    typeInto(fields(host)[0], "");
+    click(buttonNamed(part(host)!, "保存"));
+    await until(() => expect(part(host)!.textContent).toContain("コンテナごとの上限を書いてください"));
+    expect(calls.some((c) => c.name === "machine_concurrency.update")).toBe(false);
   });
 });
 

@@ -129,7 +129,7 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 | R16 `/approvals` | 承認待ちの一覧 | F7・F9・F11・F13・F14・F24 | `organizers.list`・`approvals.list`・`stopped_issues.list`・`sprints.list`・`waiting_counts.get`・`notices.list`・`notices.mark_read` | 読める |
 | R17 `/m/:machineId/c/:containerId/sessions/:sessionId` | 手元の会話と、承認資料・セッションのキュー・実行の詳細の補助パネル。始めたばかりのセッションは、準備の段階と開始の画面を出す | F27・F28・F30・F31・F8 | `machines.list`・`local_sessions.list`・`local_messages.list`・`local_inputs.list`・`local_inputs.create`・`local_inputs.withdraw`・`session_containers.list`・`session_containers.resume`・`session_queues.list`・`issue_candidates.list`・`approvals.list`・`approvals.get`・`approvals.answer`・`notices.mark_read` | 読める |
 | R18 `/setup` | サインイン直後のセットアップ。5 つのステップ（招待された人は 4 つ）を今の状態から出し、チームの作成のほかは設定と同じ画面へ移す。セットアップの途中の R2 はここへ移す | F3・F5・F34 | `teams.create`・`github_installations.list`・`ndf_auths.get` | 読めない |
-| R19 `/me/machines` | 設定の「自分のマシン」。マシンを選び、動作環境・NDF の認証・使用するチーム・コンテナ・同時実行の上限・登録の解除を項目に並べる。登録はダイアログ | F18・F27・F33・F34・F35 | `machines.list`・`machines.create`・`machines.delete`・`machine_teams.update`・`machine_downloads.list`・`machine_registrations.create`・`machine_registrations.get`・`local_sessions.list`・`ndf_auths.get`・`ndf_auth_logins.create`・`ndf_auth_logins.code`・`ndf_auth_logins.cancel` | 読めない |
+| R19 `/me/machines` | 設定の「自分のマシン」。マシンを選び、動作環境・NDF の認証・使用するチーム・コンテナ・同時実行の上限・登録の解除を項目に並べる。登録はダイアログ | F18・F27・F33・F34・F35 | `machines.list`・`machines.create`・`machines.delete`・`machine_teams.update`・`machine_concurrency.update`・`machine_downloads.list`・`machine_registrations.create`・`machine_registrations.get`・`local_sessions.list`・`ndf_auths.get`・`ndf_auth_logins.create`・`ndf_auth_logins.code`・`ndf_auth_logins.cancel` | 読めない |
 
 R1 の画面は、つながらなくても開けるが、サインインはできない。
 
@@ -216,7 +216,7 @@ R19 は、マシンの写しを端末に置くまで、つながらないと読�
 | 自分のマシン: 動作環境 | R19 | `machines.list` | 足りないものと直し方。今は登録のダイアログにだけ出る | 読める |
 | 自分のマシン: 使用するチーム | R19 | `teams.list`・`machines.list`・`machine_teams.update` | — | 読める |
 | 自分のマシン: コンテナ | R19 | `local_sessions.list`・`session_containers.list`・`session_containers.stop`・`session_containers.resume`・`session_containers.delete` | —。画面はこれから | 読める |
-| 自分のマシン: 同時実行の上限 | R19 | — | 上限を読む・変える（[#628](https://github.com/devbasex/nd-factory/issues/628)） | 読める |
+| 自分のマシン: 同時実行の上限 | R19 | `machines.list`・`machine_concurrency.update` | — | 読める |
 | 自分のマシン: 登録の解除 | R19 | `machines.delete` | — | 押せない |
 | チーム: メンバー | R9 | `teams.get`・`teams.update`・`seats.list`・`seats.update`・`seats.delete`・`invitations.list`・`invitations.create`・`invitations.delete` | — | 読めない |
 | チーム: GitHub 連携 | R9 | `github_installations.list`・`github_installations.start`・`github_installations.verify`・`github_installations.link` | — | 読めない |

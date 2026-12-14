@@ -500,6 +500,9 @@ export const heartbeatResponse = z.object({
   has_session_instructions: z.literal(true).optional(),
   // 始めるか暗号文を受け取るべき NDF の認証のログインがある。nd ランタイムは machine.auth_logins.list を呼ぶ
   has_auth_logins: z.literal(true).optional(),
+  // 持ち主が決めた同時実行の上限（#628）。決めていない段は null で、nd ランタイムが既定を使う。この項目を知らない前の API は載せず、
+  // nd ランタイムはそれまで上限を割り振らない
+  concurrency: z.strictObject({ container: z.int().min(1).nullable(), machine: z.int().min(1).nullable() }).optional(),
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
 

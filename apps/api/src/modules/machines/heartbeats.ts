@@ -155,6 +155,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...laneReply,
       ...(hasSessionInstructions ? { has_session_instructions: true } : {}),
       ...(hasAuthLogins ? { has_auth_logins: true } : {}),
+      concurrency: { container: row.container_concurrency ?? null, machine: row.machine_concurrency ?? null },
     },
   };
 }

@@ -104,6 +104,8 @@ export function machineView(row: MachineRow, limits: LocalLimits, nowMs: number)
     enabled_team_ids: row.enabled_team_ids ?? null,
     containers: row.containers ?? null,
     free_memory_bytes: row.free_memory_bytes ?? null,
+    container_concurrency: row.container_concurrency ?? null,
+    machine_concurrency: row.machine_concurrency ?? null,
     response_unverified_at: row.response_unverified_at !== undefined && nowMs - Date.parse(row.response_unverified_at) <= REPORT_WINDOW_MS ? row.response_unverified_at : null,
   };
 }

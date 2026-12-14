@@ -30,6 +30,7 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "machines.create",
   "machines.delete",
   "machine_teams.update",
+  "machine_concurrency.update",
   "machine_downloads.list",
   "machine_registrations.create",
   "machine_registrations.get",
