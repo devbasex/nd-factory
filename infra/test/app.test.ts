@@ -1,11 +1,11 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { App } from "aws-cdk-lib";
+import type { App } from "aws-cdk-lib";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "../bin/app.ts";
 import { appQualifier } from "../lib/naming.ts";
-import { tempNdRuntimeBundle, tempWebDist } from "./support.ts";
+import { newApp, tempNdRuntimeBundle, tempWebDist } from "./support.ts";
 
 const EXAMPLE = new URL("../settings.example.json", import.meta.url).pathname;
 const FIXTURE = new URL("./fixtures/settings.json", import.meta.url).pathname;
@@ -19,11 +19,6 @@ function env(settings: string, extra: Record<string, string> = {}): NodeJS.Proce
     ND_RUNTIME_BUNDLE: tempNdRuntimeBundle(),
     ...extra,
   };
-}
-
-// Lambda の束ねは別のテストで確かめる。ここではスタックの組み合わせだけを見るため束ねを飛ばす
-function newApp(): App {
-  return new App({ context: { "aws:cdk:bundling-stacks": [] } });
 }
 
 function stackNames(app: App): string[] {

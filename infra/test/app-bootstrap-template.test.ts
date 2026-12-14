@@ -1,7 +1,6 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { App } from "aws-cdk-lib";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { buildApp } from "../bin/app.ts";
@@ -15,7 +14,7 @@ import {
   restrictBootstrapTemplate,
 } from "../lib/app-bootstrap-template.ts";
 import { ACCOUNT_ARN, BOUNDARY_ARN, QUALIFIER, cdkRole } from "./guard-support.ts";
-import { matches, standardBootstrapTemplate, tempNdRuntimeBundle, tempWebDist } from "./support.ts";
+import { matches, newApp, standardBootstrapTemplate, tempNdRuntimeBundle, tempWebDist } from "./support.ts";
 
 // 漏れの検査が ARN の直書きを当てるので、作り物のアカウントは定数から組み立てる
 const FAKE_ACCOUNT = "123456789012";
@@ -90,7 +89,7 @@ const APP_SETTINGS_FILES = [
 ] as const;
 
 function appTemplate(settingsFile: string): Record<string, { Type: string; Properties?: Record<string, unknown> }> {
-  const app = new App({ context: { "aws:cdk:bundling-stacks": [] } });
+  const app = newApp();
   buildApp(app, {
     ND_SETTINGS: settingsFile,
     ND_STACKS: "app",

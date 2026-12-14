@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { DB_PREP_ENV, DB_PREP_TIMING } from "@nd-factory/contracts/db-prep";
-import { App, type CfnElement, Stack } from "aws-cdk-lib";
+import { type CfnElement, Stack } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { AttributeType, TableV2 } from "aws-cdk-lib/aws-dynamodb";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -8,7 +8,7 @@ import { DB_PREP_ENTRY, DbPrepFunction } from "../lib/db-prep-function.ts";
 import { appResourceNames, secretName } from "../lib/naming.ts";
 import { Network } from "../lib/network.ts";
 import { PROGRESS_DB_ADMIN_USER, ProgressDb } from "../lib/progress-db.ts";
-import { BASE_SETTINGS, TEST_ENV, resources } from "./support.ts";
+import { BASE_SETTINGS, TEST_ENV, newApp, resources } from "./support.ts";
 
 // DB の用意の関数の資源を、それと進行表の DB だけを置いた小さなスタックで照らす。AppStack への組み込みは app-stack.test.ts が照らす
 
@@ -25,8 +25,7 @@ type Built = { stack: Stack; template: Template; prep: DbPrepFunction; db: Progr
 
 // 束ねは app-stack.test.ts が確かめる。ここでは資源の形だけを見るため束ねを飛ばす
 function build(withTables: boolean): Built {
-  const app = new App({ context: { "aws:cdk:bundling-stacks": [] } });
-  const stack = new PartsStack(app, "acme-test-parts", { env: TEST_ENV });
+  const stack = new PartsStack(newApp(), "acme-test-parts", { env: TEST_ENV });
   const network = new Network(stack, "Network", { cidr: "10.80.0.0/16", names: NAMES });
   const db = new ProgressDb(stack, "ProgressDb", { network, maxAcu: 2, names: NAMES });
   const prep = new DbPrepFunction(stack, "DbPrep", { db, names: NAMES, secretPrefix: SECRET_PREFIX });

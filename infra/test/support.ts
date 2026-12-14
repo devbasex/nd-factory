@@ -44,9 +44,10 @@ export function tempWebDist(): string {
   return dir;
 }
 
-// Lambda の束ね（esbuild）を飛ばす App。束ねは 1 つのスタックで数十秒かかり、資源の形を見るテストには要らない
+// Lambda の束ね（esbuild）と、アセットの写しを飛ばす App。束ねは 1 つのスタックで数十秒かかり、写しは合成のたびに
+// 約 22 MB（大半は AWS CLI のレイヤー）を使う。どちらも資源の形を見るテストには要らない
 export function newApp(): App {
-  return new App({ context: { "aws:cdk:bundling-stacks": [] } });
+  return new App({ context: { "aws:cdk:bundling-stacks": [], "aws:cdk:disable-asset-staging": true } });
 }
 
 // 束ねた nd ランタイムの代わり。中身を持つ一時のファイル（名前の SHA-256 の先頭 12 字が中身で決まる）
