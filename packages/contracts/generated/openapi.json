@@ -25172,6 +25172,10 @@
                                 "branch": {
                                   "type": "string",
                                   "maxLength": 256
+                                },
+                                "commit": {
+                                  "type": "string",
+                                  "pattern": "^[0-9a-f]{7,40}$"
                                 }
                               },
                               "additionalProperties": false
@@ -25277,6 +25281,7 @@
             ],
             "additionalProperties": false
           },
+
           {
             "oneOf": [
               {

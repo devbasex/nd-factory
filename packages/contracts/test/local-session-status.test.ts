@@ -11,7 +11,7 @@ const FULL = {
   cost_usd: 1.25,
   rate_limits: { five_hour_used_percentage: 10, seven_day_used_percentage: 20 },
   claude_code_version: "2.1.0",
-  workspace: { repository: "acme-app", branch: "feature/x" },
+  workspace: { repository: "acme-app", branch: "feature/x", commit: "4e1c9a7" },
   account_label: "acme-dev",
 };
 
@@ -57,6 +57,11 @@ describe("parseLocalSessionStatus", () => {
       workspace: FULL.workspace,
       account_label: FULL.account_label,
     });
+  });
+
+  it("16 進でないコミットは、その項目だけ落ちる", () => {
+    expect(parseLocalSessionStatus({ schema: 1, workspace: { branch: "main", commit: "HEAD~1" } })).toEqual({ schema: 1, workspace: { branch: "main" } });
+    expect(parseLocalSessionStatus({ schema: 1, workspace: { commit: "a".repeat(41) } })).toEqual({ schema: 1 });
   });
 
   it("項目が 1 つも残らない入れ物は落ちる", () => {

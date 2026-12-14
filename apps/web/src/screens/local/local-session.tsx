@@ -28,6 +28,7 @@ import { MessageComposer } from "./message-composer.tsx";
 import { QueueBand, QueuePanelBody, RunDetailBody } from "./queue-panel.tsx";
 import type { QueueRow } from "./queue-view.ts";
 import { type LocalInput, type QuestionAnswers, QuestionAnswersContext } from "./question-answer.tsx";
+import { SessionRepoContext, sessionRepoOf } from "./session-links.ts";
 import { type SubagentSource } from "./tool-view.tsx";
 import { UnitView } from "./unit-view.tsx";
 
@@ -469,6 +470,10 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
   // 問いへの答えと会話の文。どのカードと欄からの操作も、画面に 1 つの書き込みの入口を通す
   const action = useSettingsAction(client, io, { returnTo: location.pathname, failed: "local.answer.actionFailed", reload: () => void s.readInputs().catch(() => {}) });
   const online = io.online();
+  // つながっていない間は送れない。端末に貯めて後から送ると、進んだ会話に古い指示が渡る
+  const stopped = session !== null && isSessionStopped(machine, session);
+  // 質問のカードから会話の入力欄へ入れる下書き。同じ文を続けて入れても届くよう、入れた回数を添える
+  const [preset, setPreset] = useState<{ text: string; count: number } | null>(null);
   const answers = useMemo<QuestionAnswers | null>(() => {
     if (session?.role !== "organizer") return null;
     const ids = { machine_id: machineId, container_id: containerId, session_id: sessionId };
@@ -480,15 +485,15 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
       busy: action.busy,
       send: (questionId, values) => action.run("local_inputs.create", { question_id: questionId, answers: values }, { ids }, "local.answer.sent"),
       withdraw: (inputId) => action.run("local_inputs.withdraw", {}, { ids: { machine_id: machineId, input_id: inputId } }, "local.answer.withdrawn"),
+      draft: stopped ? null : (text) => setPreset((last) => ({ text, count: (last?.count ?? 0) + 1 })),
     };
-  }, [session, s.inputs, online, action, machineId, containerId, sessionId]);
-
-  // つながっていない間は送れない。端末に貯めて後から送ると、進んだ会話に古い指示が渡る
-  const stopped = session !== null && isSessionStopped(machine, session);
+  }, [session, s.inputs, online, action, machineId, containerId, sessionId, stopped]);
+  const repo = useMemo(() => sessionRepoOf(session?.status), [session?.status]);
   const composer = (
     <MessageComposer
       working={session?.state?.kind === "working" || session?.state?.kind === "asking"}
       stopped={stopped}
+      preset={preset}
       inputs={s.inputs}
       online={online}
       busy={action.busy}
@@ -564,31 +569,33 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
           {transcript.failed ? <Loading /> : null}
           {units.length === 0 && !transcript.failed ? <p className="nd-note">{t("local.session.empty")}</p> : null}
           <QuestionAnswersContext value={answers}>
-            <ConversationFlow
-              label={t("local.session.flow")}
-              olderLabel={t("local.session.older")}
-              dataState="messages"
-              followKey={followKeyOf(units)}
-              onLoadOlder={transcript.hasOlder || s.olderMore ? () => void s.loadOlder() : null}
-              unseenLabel={(count) => t("local.session.unseen", { count })}
-              toEndLabel={t("local.session.toEnd")}
-              layoutKey={panel}
-              items={items}
-              dock={
-                <>
-                  <ActionNotes action={action} online={online} />
-                  {session.role === "conductor" ? <p className="nd-note">{t("local.session.readOnly")}</p> : composer}
-                </>
-              }
-            >
-              {s.olderFailed ? <p className="nd-note" role="status">{t("local.session.olderFailed")}</p> : null}
-              {behind ? (
-                <p className="nd-chat-newer">
-                  <Button onClick={() => void s.loadNewer()}>{t("local.session.newer")}</Button>
-                  <Button onClick={() => void s.backToLatest()}>{t("local.session.latest")}</Button>
-                </p>
-              ) : null}
-            </ConversationFlow>
+            <SessionRepoContext value={repo}>
+              <ConversationFlow
+                label={t("local.session.flow")}
+                olderLabel={t("local.session.older")}
+                dataState="messages"
+                followKey={followKeyOf(units)}
+                onLoadOlder={transcript.hasOlder || s.olderMore ? () => void s.loadOlder() : null}
+                unseenLabel={(count) => t("local.session.unseen", { count })}
+                toEndLabel={t("local.session.toEnd")}
+                layoutKey={panel}
+                items={items}
+                dock={
+                  <>
+                    <ActionNotes action={action} online={online} />
+                    {session.role === "conductor" ? <p className="nd-note">{t("local.session.readOnly")}</p> : composer}
+                  </>
+                }
+              >
+                {s.olderFailed ? <p className="nd-note" role="status">{t("local.session.olderFailed")}</p> : null}
+                {behind ? (
+                  <p className="nd-chat-newer">
+                    <Button onClick={() => void s.loadNewer()}>{t("local.session.newer")}</Button>
+                    <Button onClick={() => void s.backToLatest()}>{t("local.session.latest")}</Button>
+                  </p>
+                ) : null}
+              </ConversationFlow>
+            </SessionRepoContext>
           </QuestionAnswersContext>
           <BlindDialog action={action} />
         </section>

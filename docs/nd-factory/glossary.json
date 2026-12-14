@@ -657,6 +657,12 @@
       "context": "platform",
       "meaning": "サインイン直後から最初のセッションまでの 5 つのステップの案内。済んだかは今の状態から決める",
       "source": "docs/nd-factory/detail/web-screens.md"
+    },
+    {
+      "term": "標準の質問",
+      "context": "local",
+      "meaning": "Claude Code の AskUserQuestion が出す質問。NDF の外の会話とプラグインも出す。材料を付けられないので、届いた選択肢の説明・見本と直前の本文を全部出す。`ndf ask` の質問とは分ける",
+      "source": "docs/nd-factory/detail/local-conversation.md"
     }
   ]
 }

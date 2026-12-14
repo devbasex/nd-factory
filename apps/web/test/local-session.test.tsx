@@ -579,7 +579,7 @@ const body = (line: string, seq: number, offset = 0) => ({ seq, fileId: "f-0", g
 describe("手元の問いに画面から答える（#400）", () => {
   const INPUT = {
     questions: [
-      { question: "どちらにしますか", header: "案", multiSelect: false, options: [{ label: "案 A", description: "" }, { label: "案 B", description: "" }] },
+      { question: "どちらにしますか", header: "案", multiSelect: false, options: [{ label: "案 A", description: "速い方。#108 を見る" }, { label: "案 B", description: "", preview: "見本の 1 行目" }] },
       { question: "対象は", header: "対象", multiSelect: true, options: [{ label: "API" }, { label: "画面" }, { label: "文書" }] },
     ],
   };
@@ -617,6 +617,31 @@ describe("手元の問いに画面から答える（#400）", () => {
     world.inputs = world.inputs.map((input) => ({ ...input, state: "delivered" }));
     await advance(2000);
     expect(host.textContent).toContain("手元の Claude Code が受け取りました");
+  });
+
+  it("選択肢の説明と見本が出て、説明の #番号はセッションのリポジトリの Issue へのリンクになる（#624）", async () => {
+    const world = asking({ status: { schema: 1, workspace: { repository: "acme/web-app" } } });
+    const { host } = await openWith(world);
+    const card = host.querySelector(".nd-question-card");
+    expect(card?.textContent).toContain("速い方。");
+    expect(card?.querySelector('[data-part="preview"]')?.textContent).toBe("見本の 1 行目");
+    click(buttonNamed(host, "#108"));
+    expect(host.querySelector('[role="dialog"]')?.textContent).toContain("https://github.com/acme/web-app/issues/108");
+  });
+
+  it("「質問する」で、問いの下書きが会話の入力欄に入る。書きかけがあれば後ろへ足す（#624）", async () => {
+    const world = asking();
+    const { host } = await openWith(world);
+    const box = host.querySelector<HTMLTextAreaElement>(".nd-composer textarea");
+    const asks = () => [...host.querySelectorAll<HTMLButtonElement>(".nd-question-card button")].filter((b) => b.textContent === "質問する");
+    click(asks()[0]);
+    await advance(0);
+    expect(box?.value).toBe("「どちらにしますか」について質問です。");
+    expect(document.activeElement).toBe(box);
+    click(asks()[1]);
+    await advance(0);
+    expect(box?.value).toBe("「どちらにしますか」について質問です。\n「対象は」について質問です。");
+    expect(sent(world)).toEqual([]);
   });
 
   it("選択肢に無い答えを書ける。1 つだけ選ぶ問いでは、書くと選んだものが外れ、選ぶと書いた文が消える", async () => {
