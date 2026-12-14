@@ -17,7 +17,7 @@ import { buttonNamed, click, render, typeInto, unmountAll } from "./support/rend
 type Row = Record<string, unknown>;
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
-const FRAME: FrameState = { places: null, projectTeams: null, teams: null, role: () => "unknown" };
+const FRAME: FrameState = { projectNames: new Map(), projectTeams: null, teams: null, role: () => "unknown" };
 const encoder = new TextEncoder();
 const realTimeout = globalThis.setTimeout;
 
@@ -341,9 +341,9 @@ describe("LocalSession", () => {
     expect(text(host)).toContain("会話ログのファイルが切り替わりました");
   });
 
-  it("conductor の会話では「レーンの会話は読むだけです」が出る", async () => {
+  it("conductor の会話では「Issue の実行の会話は読むだけです」が出る", async () => {
     const { host } = await open(worldOf({ main: chunks([human(1)], 1), session: sessionRow({ role: "conductor" }) }));
-    expect(text(host)).toContain("レーンの会話は読むだけです");
+    expect(text(host)).toContain("Issue の実行の会話は読むだけです");
   });
 
   it("organizer の会話では「読むだけです」を出さない", async () => {
@@ -846,8 +846,8 @@ describe("会話の文", () => {
     expect(host.textContent).toContain("文が長すぎます");
     expect(world.calls.some((c) => c.name === "local_inputs.create")).toBe(false);
     unmountAll();
-    const lane = await openWith(worldOf({ main: chunks([human(1)], 1000), session: sessionRow({ role: "conductor" }) }));
-    expect(textarea(lane.host)).toBeNull();
+    const run = await openWith(worldOf({ main: chunks([human(1)], 1000), session: sessionRow({ role: "conductor" }) }));
+    expect(textarea(run.host)).toBeNull();
   });
 });
 

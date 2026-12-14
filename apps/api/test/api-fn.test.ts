@@ -201,16 +201,16 @@ const SIGNIN_TEAM_OPERATIONS = OPERATIONS.filter((op) => op.owner === "#4").map(
 
 // #399・#400・#402・#617・#619・#620・#625・#626 が処理を持つ、人が呼ぶ 23 の操作（手元のマシンと登録の 6 つと、使用するチームと、手元の会話の読み出しの 2 つと、ndf run の進み具合と、手元の入力の 3 つと、セッションのコンテナの 5 つと、セッションのキューと、NDF の認証の 4 つ）
 const LOCAL_USER_OPERATIONS = ["local_inputs.create", "local_inputs.list", "local_inputs.withdraw", "local_messages.list", "local_runs.list", "local_sessions.list", "machine_concurrency.update", "machine_downloads.list", "machine_registrations.create", "machine_registrations.get", "machine_teams.update", "machines.create", "machines.delete", "machines.list", "ndf_auth_logins.cancel", "ndf_auth_logins.code", "ndf_auth_logins.create", "ndf_auths.get", "session_containers.create", "session_containers.delete", "session_containers.list", "session_containers.resume", "session_containers.stop", "session_queues.list"];
-// #5 が処理を持つ 11 の操作（プロジェクト・GitHub App の導入・リポジトリ）と、#285 が処理を持つ 5 の操作（割り当てを移す・閉じる）
-const PROJECT_OPERATIONS = OPERATIONS.filter((op) => op.features.some((f) => f === "F4" || f === "F5" || f === "F6")).map((op) => op.name);
-// #6 が処理を持つ 11 の操作（スプリント・レーン・進捗の事象・実行の場所）
-const SPRINT_OPERATIONS = ["execution_settings.get", "execution_settings.update", "issue_candidates.list", "lanes.list", "lanes.resume", "progress_events.list", "sprints.cancel", "sprints.create", "sprints.get", "sprints.list", "waiting_counts.get"];
-// #8 が処理を持つ 4 の操作（承認の依頼と、止まった課題の一覧）
-const DECISION_OPERATIONS = ["approvals.answer", "approvals.get", "approvals.list", "stopped_issues.list"];
+// #5 が処理を持つ 11 の操作（プロジェクト・GitHub App の導入・リポジトリ）と、#285 が処理を持つ 5 の操作（割り当てを移す・閉じる）、Issue の候補
+const PROJECT_OPERATIONS = OPERATIONS.filter((op) => op.features.some((f) => f === "F4" || f === "F5" || f === "F6" || f === "F8")).map((op) => op.name);
+// #6 が処理を持つ 2 の操作（実行の場所）
+const EXECUTION_OPERATIONS = ["execution_settings.get", "execution_settings.update"];
+// #8 が処理を持つ 4 の操作（人を待つものの数と、承認の依頼）
+const DECISION_OPERATIONS = ["approvals.answer", "approvals.get", "approvals.list", "waiting_counts.get"];
 // #286 と #606 が処理を持つ 7 の操作（通知と通知先）
 const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_targets.list", "notification_targets.create", "notification_targets.update", "notification_targets.test", "notification_targets.delete"];
 // audit_records.list は #287 が処理を持つ、操作の記録の読み出し
-const HANDLED_OPERATIONS = [...SIGNIN_TEAM_OPERATIONS, ...PROJECT_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...SPRINT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, "audit_records.list"];
+const HANDLED_OPERATIONS = [...SIGNIN_TEAM_OPERATIONS, ...PROJECT_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, "audit_records.list"];
 
 describe("defaultApiDeps", () => {
   const tables = Object.fromEntries(TABLE_PURPOSES.map((purpose) => [`${purpose.toUpperCase()}_TABLE`, `acme-test-${purpose}`]));
@@ -231,11 +231,11 @@ describe("defaultApiDeps", () => {
     expect(SIGNIN_TEAM_OPERATIONS).toHaveLength(19);
   });
 
-  it("操作の表の F4〜F6 の操作は 16 ある", () => {
-    expect(PROJECT_OPERATIONS).toHaveLength(16);
+  it("操作の表の F4〜F6・F8 の操作は 17 ある", () => {
+    expect(PROJECT_OPERATIONS).toHaveLength(17);
   });
 
-  it("ハンドラーの表の鍵が、操作の表の #4 の 19 と #5・#285 の 16 の操作と、手元のマシンと手元の会話の 10 と、#6 の 11 の操作と、#8 の 4 の操作と、#286・#606 の 7 の操作と、操作の記録の読み出しに一致する（条件 37・#287・#399・#400・#402）", () => {
+  it("ハンドラーの表の鍵が、操作の表の #4 の 19 と #5・#285 の 17 の操作と、手元のマシンと手元の会話の 10 と、#6 の 2 の操作と、#8 の 4 の操作と、#286・#606 の 7 の操作と、操作の記録の読み出しに一致する（条件 37・#287・#399・#400・#402）", () => {
     const deps = defaultApiDeps(env, new FakeStore().asClient());
     expect(Object.keys(deps.handlers).sort()).toEqual([...HANDLED_OPERATIONS].sort());
     expect(deps.operations).toBe(OPERATIONS);
@@ -245,7 +245,7 @@ describe("defaultApiDeps", () => {
     const tools = new Set((mcpToolsData as readonly { name: string }[]).map((t) => t.name));
     const screens = readFileSync(new URL("../../../docs/nd-factory/detail/web-routes.md", import.meta.url), "utf8");
     const screenOps = new Set([...screens.matchAll(/^\| R\d+ `[^`]+` \|.*$/gm)].flatMap((m) => [...m[0].matchAll(/`([a-z_]+\.[a-z_]+)`/g)].map((o) => o[1])));
-    const gaps = OPERATIONS.filter((op) => [...SIGNIN_TEAM_OPERATIONS, ...PROJECT_OPERATIONS, ...SPRINT_OPERATIONS, ...DECISION_OPERATIONS].includes(op.name)).flatMap((op) => {
+    const gaps = OPERATIONS.filter((op) => [...SIGNIN_TEAM_OPERATIONS, ...PROJECT_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS].includes(op.name)).flatMap((op) => {
       const out: string[] = [];
       if (isPending(op.item) || isPending(op.result)) out.push(`${op.name}: 形が未定`);
       if (!ROUTES.some((r) => r.operation === op.name)) out.push(`${op.name}: 経路が無い`);

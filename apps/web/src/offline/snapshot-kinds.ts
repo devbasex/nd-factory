@@ -7,17 +7,13 @@ type KindDef = {
   limit?: number;
   // 項目の本文（body）の長さの合計の上限。あるときは時系列の昇順の写しとして、古い方から落とし、新しい方を残す（手元の会話のチャンク）
   maxBytes?: number;
-  // 対象が入る一覧の種類。一覧の記録より古い詳細は採らない
-  list?: string;
 };
 
 const SNAPSHOT_KINDS = {
   organizers: { operations: ["organizers.list", "organizers.get"] },
   "organizer-messages": { operations: ["organizer_messages.list"], limit: 200 },
-  "approvals-list": { operations: ["approvals.list", "stopped_issues.list"] },
+  "approvals-list": { operations: ["approvals.list"] },
   "waiting-counts": { operations: ["waiting_counts.get"] },
-  "sprint-list": { operations: ["sprints.list"], limit: 50 },
-  sprint: { operations: ["sprints.get", "lanes.list", "progress_events.list"], list: "sprint-list" },
   approval: { operations: ["approvals.get"] },
   notices: { operations: ["notices.list"], limit: 100 },
   // 手元の会話（R17）。チャンクは古い順で、新しい方の 200 チャンクかつ本文の合計 4 MB を残す

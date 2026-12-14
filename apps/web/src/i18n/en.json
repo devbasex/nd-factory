@@ -128,15 +128,6 @@
     "home": {
       "title": "Sessions"
     },
-    "sprints": {
-      "title": "Sprints"
-    },
-    "sprintStart": {
-      "title": "Start a sprint"
-    },
-    "sprintDetail": {
-      "title": "Sprint"
-    },
     "approvalDetail": {
       "title": "Approval"
     },
@@ -261,7 +252,7 @@
       "place_not_allowed": "This place to run is not allowed on the current plan",
       "inference_not_allowed": "This inference option is not available",
       "currency_mismatch": "The spend and the cap are in different currencies",
-      "local_readonly": "Lane sessions are read-only",
+      "local_readonly": "Issue run conversations are read-only",
       "question_closed": "This question was already answered in the terminal or has closed",
       "input_closed": "This answer could not be delivered or was already withdrawn",
       "primary_repository_missing": "Choose one primary repository",
@@ -270,7 +261,6 @@
       "repository_not_allowed": "This repository cannot be added. Connect the GitHub App again and choose this repository",
       "repository_already_added": "This repository is already added",
       "organizers_not_ended": "The project cannot be closed while organizers are active. End them first",
-      "sprints_not_finished": "The project cannot be closed while sprints are unfinished. Finish or cancel them first",
       "github_app_unconfigured": "This service has no GitHub App configured. Ask the operator to set it up",
       "github_flow_invalid": "Connecting the GitHub App is no longer valid. Start again",
       "github_code_rejected": "The confirmation on GitHub has expired. Start again",
@@ -280,21 +270,8 @@
       "repo_not_in_project": "This repository is not in the project. Add it in the project settings",
       "issues_unreadable": "The GitHub App cannot read issues in this repository. Approve its issue read permission on GitHub and include the repository",
       "issue_not_open": "No open issue was found. Check the number",
-      "issue_in_progress": "Another sprint is already working on the same issue. Wait for it to finish or cancel it",
-      "sprints_retired": "Sprints can no longer be started or resumed. Start a new session from the session list",
       "not_machine_owner": "This is not your machine, or it was removed. Choose one of your machines",
-      "repo_not_allowed": "The machine does not allow this repository. Allow it on the machine",
       "team_not_enabled": "The team of this project is off on the machine. Turn it on under \"Teams to use\" for the machine in your settings",
-      "ndf_unusable": "NDF or tmux is not usable on the machine. Install it there and wait for the machine to connect",
-      "lane_running": "Already canceling. Wait until it stops on the machine",
-      "launch_failed": "ndf run could not be started on the machine",
-      "run_stopped": "NDF stopped. Fix the cause and then resume",
-      "run_not_started": "It was launched on the machine, but no issue started. Check the Claude login on the machine, then resume",
-      "stopped_by_user": "Stopped with ndf run --stop. You can resume it",
-      "run_lost": "The ndf run process ended unexpectedly. Resume the lane",
-      "login_required": "Claude on the machine needs a login. Log in there and then resume",
-      "account_limit": "The Claude account reached its usage limit. Resume after it resets",
-      "input_wait": "A step is waiting for terminal input on the machine. Attach from a terminal there and answer",
       "containers_unavailable": "The machine is offline or cannot use Docker. Start Docker 26 or later on the machine, update the nd runtime, and wait for it to connect",
       "session_containers_full": "This machine has reached the limit of 64 containers. Delete sessions you no longer need",
       "docker_unavailable": "The machine cannot use Docker. Start Docker, then try again",
@@ -312,13 +289,13 @@
       "stop_failed": "The container could not be stopped. Check Docker on the machine, then stop it again",
       "delete_failed": "The container could not be deleted. Check Docker on the machine, then delete it again",
       "relaunch_limit": "ndf run kept ending unexpectedly and reached the relaunch limit. Fix the cause and then resume",
-      "machine_lost": "The machine was removed, so the lane cannot continue",
       "machine_key_retired": "This key was revoked and cannot be registered. Run `node nd-runtime.mjs init --new-key` on the machine to make a new key, then enter the new fingerprint",
       "unknown": "Something went wrong",
       "login_in_progress": "A sign-in for the same target is in progress. Finish or cancel it first.",
       "auth_name_required": "Enter an account name.",
       "login_not_waiting": "This sign-in no longer accepts a code. Please retry.",
-      "login_closed": "This sign-in has already ended."
+      "login_closed": "This sign-in has already ended.",
+      "sessions_not_stopped": "The project cannot be closed while sessions are running. Stop them first"
     }
   },
   "held": {
@@ -351,7 +328,6 @@
     "organizer_messages_create": "Send to the organizer chat",
     "organizer_messages_withdraw": "Withdraw a chat item",
     "approvals_answer": "Answer an approval request",
-    "sprints_cancel": "Cancel a sprint",
     "project_transfers_create": "Move an assignment",
     "project_transfers_accept": "Accept an assignment",
     "project_transfers_delete": "Withdraw a move",
@@ -388,21 +364,15 @@
       "items": {
         "stopped": "Stopped organizers",
         "waiting": "Waiting for a person",
-        "stoppedIssues": "Stopped issues",
-        "sprints": "Active sprints",
         "allProjects": "All",
         "unread": "Unread",
         "waitingFor": "Waiting for {{time}}",
-        "organizer": "Started by organizer: {{title}}",
-        "lanes": "Lanes {{finished}}/{{total}}",
-        "phase": "Current stage: {{phase}}"
+        "organizer": "Started by organizer: {{title}}"
       },
       "empty": {
         "waiting": "Nothing is waiting for a person"
       },
       "states": {
-        "running": "Running",
-        "stopped": "Stopped",
         "stoppedUnread": "Could not be read",
         "unreadProjects_one": "{{count}} project could not be read",
         "unreadProjects_other": "{{count}} projects could not be read"
@@ -412,8 +382,6 @@
       "items": {
         "project": "Project",
         "waitingSince": "Waiting since",
-        "source": "Raised by",
-        "openSprint": "Sprint details",
         "answer": "Answer",
         "answeredBy": "Answered by",
         "answeredAt": "Answered at",
@@ -508,7 +476,6 @@
         "skipIssue": "Do not create the issue"
       },
       "effects": {
-        "drop": "Only this issue is canceled, and the other issues continue. The pull request and the working copy remain.",
         "mergeRequestChanges": "If you request changes to a production merge, this issue stops there."
       },
       "ci": {
@@ -555,153 +522,6 @@
         "changed": "Changes",
         "unchanged": "No change",
         "unchecked": "Not checked"
-      }
-    },
-    "sprints": {
-      "actions": {
-        "openSessions": "Open the session list"
-      },
-      "retired": "Sprints can no longer be started. Development now runs in the queue of a new session",
-      "empty": "This project has no sprints yet",
-      "states": {
-        "running": "Running",
-        "stopped": "Stopped",
-        "finished": "Finished",
-        "canceled": "Canceled"
-      },
-      "items": {
-        "failed": "{{count}} failed"
-      }
-    },
-    "sprintDetail": {
-      "sections": {
-        "lanes": "Lanes",
-        "events": "Progress events",
-        "stopReason": "Why it stopped"
-      },
-      "items": {
-        "startedBy": "Started by and at",
-        "place": "Where it runs",
-        "inference": "Inference",
-        "cost": "Cost",
-        "costUnread": "Could not be read",
-        "noCost": "Nothing spent yet",
-        "after": "Waiting for {{repos}}",
-        "stopNext": "Check what to do next in the approvals list",
-        "estimate": "Estimated cost",
-        "unreadable": "NDF returned an unknown status ({{value}}). Showing the last known state",
-        "statusUnreadable": "The progress format of NDF on the machine is newer than this service. Showing the last known state",
-        "unmet": "Remaining acceptance criteria",
-        "offlineSince": "The machine is not connected. Last seen",
-        "resumeInSession": "Continue this work in a new session",
-        "attach": "Command to attach to the running screen from a terminal on the machine",
-        "configDir": "Claude config directory in use",
-        "resetsAt": "Resets at",
-        "canceling": "Canceling. Waiting for it to stop on the machine",
-        "pr": "PR #{{pr}}"
-      },
-      "places": {
-        "hosted": "Hosted runtime",
-        "machine": "Your machine"
-      },
-      "inferences": {
-        "managed": "Managed inference",
-        "byok": "Your own key"
-      },
-      "laneStates": {
-        "waiting": "Waiting",
-        "assigned": "Assigned",
-        "running": "Running",
-        "waitingHuman": "Waiting for a person",
-        "finished": "Finished",
-        "failed": "Failed",
-        "canceled": "Canceled",
-        "stopped": "Stopped"
-      },
-      "issueStates": {
-        "waiting": "Waiting",
-        "running": "In progress",
-        "done": "Done",
-        "failed": "Failed",
-        "dropped": "Dropped",
-        "waitingHuman": "Waiting for a person",
-        "stopped": "Stopped",
-        "partial": "Done with remaining criteria"
-      },
-      "empty": {
-        "lanes": "No lanes yet",
-        "events": "No progress events yet"
-      },
-      "actions": {
-        "cancel": "Cancel",
-        "older": "Load older events"
-      },
-      "cancel": {
-        "title": "Cancel the sprint",
-        "body_one": "{{count}} lane will be canceled. You cannot undo the cancellation",
-        "body_other": "{{count}} lanes will be canceled. You cannot undo the cancellation",
-        "keepsRunning": "Running lanes are canceled after they stop on the machine. Issues finished before that stay done"
-      },
-      "states": {
-        "canceled": "Cancellation accepted",
-        "ended": "This sprint has already ended. The current state was reloaded",
-        "changed": "The sprint has changed. The current state was reloaded",
-        "failed": "Could not cancel",
-        "started": "Sprint started"
-      },
-      "eventKinds": {
-        "assigned": "Assigned to the machine",
-        "resumed": "Resumed",
-        "canceling": "Cancellation requested",
-        "canceled": "Canceled",
-        "failed": "Failed",
-        "running": "Running",
-        "waitingHuman": "Waiting for a person",
-        "stopped": "Stopped",
-        "done": "Done",
-        "partial": "Done with remaining criteria",
-        "unreadable": "Status could not be read"
-      }
-    },
-    "sprintStart": {
-      "sections": {
-        "lanes": "Lane plan",
-        "usage": "Where it runs and usage"
-      },
-      "items": {
-        "selected": "{{count}} issues selected",
-        "after": "Lane to finish first",
-        "parallel": "None (runs in parallel)",
-        "usage": "Spent this month / monthly cap",
-        "noCap": "No cap",
-        "unread": "Could not be read",
-        "all": "All",
-        "chooseMachine": "Choose a machine",
-        "machineOffline": "{{name}} (offline; lanes wait until it connects)",
-        "machineTeamOff": "{{name}} (team is off)",
-        "machinesUnread": "Your machines could not be loaded"
-      },
-      "empty": {
-        "candidates": "This project has no open issues",
-        "filtered": "No issues match the filter",
-        "lanes": "Lanes for each repository appear here once you select issues",
-        "machines": "You have no machine that can run lanes. Register one first"
-      },
-      "actions": {
-        "start": "Start",
-        "openIssues": "Open GitHub issues",
-        "openUsage": "Open usage and costs",
-        "openSprints": "Check the sprint list",
-        "anew": "Start as a separate sprint",
-        "openMachines": "Open your machines",
-        "addIssue": "Add issue"
-      },
-      "anew": {
-        "title": "Start as a separate sprint?",
-        "body": "If the earlier start went through, you will have two sprints"
-      },
-      "states": {
-        "failed": "Could not start the sprint"
       }
     },
     "me": {
@@ -784,7 +604,7 @@
       },
       "targets": {
         "title": "Notification destinations",
-        "help": "We notify you when a request needs your approval, when a sprint finishes, and when an issue stops",
+        "help": "We notify you when a request needs your approval and when a question or work is waiting for you",
         "empty": "No destinations yet. Nothing is sent until you add one",
         "kinds": {
           "web_push": "Device notification",
@@ -864,7 +684,7 @@
           "saved": "Saved the teams to use",
           "off": "Turn off",
           "offTitle": "Turn this team off?",
-          "offBody": "New development for projects of {{team}} can no longer start on {{machine}}. In sprints, running lanes continue until they finish and waiting lanes do not start. To stop them, cancel the sprint on its screen",
+          "offBody": "Sessions for projects of {{team}} can no longer be started or resumed on {{machine}}",
           "offKeep": "Continue until they finish",
           "offStop": "Stop (conversations and work are kept)"
         },
@@ -876,11 +696,7 @@
           "saved": "Saved the concurrency limit",
           "value": "Per container {{container}} ・ whole machine {{machine}}",
           "valueAuto": "Per container {{container}} ・ whole machine automatic"
-        },
-        "laneRepos": "Repositories allowed to be developed from the screen",
-        "laneConcurrency": "Issues at a time: {{count}}",
-        "laneConcurrencyUnset": "Issues at a time: as set in NDF",
-        "maxLanes": "Lanes at a time: {{count}}"
+        }
       },
       "register": {
         "title": "Register a local machine",
@@ -930,9 +746,9 @@
           "wsl": "Run it in the WSL Ubuntu terminal, not in PowerShell."
         },
         "prereq": {
-          "macos": "Node.js 24 or later and tmux are required. If missing, install them with brew install node tmux. No administrator rights (sudo) are used.",
-          "linux": "Node.js 24 or later and tmux are required. If missing, install Node.js following https://nodejs.org/ and tmux with sudo apt install tmux or similar.",
-          "wsl": "Node.js 24 or later and tmux are required inside WSL. If missing, install Node.js following https://nodejs.org/ and tmux with sudo apt install tmux."
+          "macos": "Node.js 24 or later is required. If missing, install it with brew install node. No administrator rights (sudo) are used.",
+          "linux": "Node.js 24 or later is required. If missing, install it following https://nodejs.org/.",
+          "wsl": "Node.js 24 or later is required inside WSL. If missing, install it following https://nodejs.org/."
         },
         "command": "This single command downloads and verifies the nd runtime, creates the device key, registers the machine, and installs the background service and the Claude Code hook",
         "expires": "This command can be used once within 10 minutes.",
@@ -997,17 +813,17 @@
       },
       "transfer": {
         "title": "Move the assignment?",
-        "body_one": "{{count}} unfinished sprint will be canceled. Running lanes are canceled once they stop on the machine. Canceled sprints do not come back",
-        "body_other": "{{count}} unfinished sprints will be canceled. Running lanes are canceled once they stop on the machine. Canceled sprints do not come back"
+        "body_one": "{{count}} running session will be stopped. Its conversation and work are kept. It can be resumed after the move finishes",
+        "body_other": "{{count}} running sessions will be stopped. Their conversations and work are kept. They can be resumed after the move finishes"
       },
       "withdraw": {
         "title": "Withdraw the move?",
-        "body": "Stopped sprints do not come back. Start them again"
+        "body": "Stopped sessions stay stopped. Resume them to continue"
       },
       "close": {
         "title": "Close the project?",
-        "body_one": "After closing, no team can see the project, and you cannot undo it. A project with unfinished sprints cannot be closed (now {{count}})",
-        "body_other": "After closing, no team can see the project, and you cannot undo it. A project with unfinished sprints cannot be closed (now {{count}})"
+        "body_one": "After closing, no team can see the project, and you cannot undo it. A project with running sessions cannot be closed (now {{count}})",
+        "body_other": "After closing, no team can see the project, and you cannot undo it. A project with running sessions cannot be closed (now {{count}})"
       },
       "states": {
         "renamed": "Renamed",
@@ -1167,7 +983,7 @@
         "addedAt": "Added",
         "lastUsed": "Last used",
         "neverUsed": "Not used yet",
-        "machineOnly": "Only your own machines can run lanes for now. The hosted environment is not available yet"
+        "machineOnly": "Development runs only on your own machines for now. The hosted environment is not available yet"
       },
       "addKey": {
         "title": "Add your own key",
@@ -1201,8 +1017,8 @@
         "used": "Spent this month",
         "cap": "Current cap",
         "noCap": "No cap",
-        "start": "Can sprints start",
-        "startable": "Yes",
+        "start": "Monthly cap check",
+        "startable": "Below the cap",
         "currency": "Currency: {{currency}} (stays the team's currency)",
         "unread": "Could not read"
       },
@@ -1213,7 +1029,7 @@
       },
       "below": {
         "title": "The cap is below this month's spending",
-        "body": "You will not be able to start sprints for the rest of this month"
+        "body": "Work paid for by the service cannot start for the rest of this month. Sessions on your own machines continue"
       },
       "empty": {
         "cap": "No monthly cap yet",
@@ -1393,14 +1209,6 @@
         "invalid": "Choose the option again"
       }
     },
-    "sprints_cancel": {
-      "reason": {
-        "label": "Reason for canceling (optional)",
-        "required": "Write a reason",
-        "tooLong": "The reason is too long",
-        "invalid": "Rewrite the reason"
-      }
-    },
     "issue_candidates_list": {
       "query": {
         "label": "Filter (title or number)",
@@ -1423,32 +1231,6 @@
         "label": "Add by number (repository#number)",
         "required": "Enter an issue like acme/web#12",
         "invalid": "Enter an issue like acme/web#12"
-      }
-    },
-    "sprints_create": {
-      "issues": {
-        "label": "Issues",
-        "required": "Select at least one issue",
-        "tooFew": "Select at least one issue",
-        "tooMany": "You can select up to 20 issues at a time",
-        "invalid": "Select the issues again"
-      },
-      "lanes": {
-        "label": "Lane order",
-        "required": "Choose the lane order",
-        "tooMany": "Too many lanes",
-        "invalid": "Choose the lane order again"
-      },
-      "machine_id": {
-        "label": "Machine that runs the lanes",
-        "required": "Choose a machine",
-        "invalid": "Choose a machine again"
-      },
-      "title": {
-        "label": "Sprint title (optional)",
-        "required": "Enter a title",
-        "tooLong": "The title is too long",
-        "invalid": "Enter the title again"
       }
     },
     "delegations_create": {
@@ -1825,12 +1607,12 @@
     },
     "session": {
       "flow": "Local conversation",
-      "roleConductor": "Lane",
+      "roleConductor": "Issue run",
       "placeHost": "Host",
       "place": "{{machine}} › {{place}}",
       "lastReceived": "Last received",
       "lastRead": "Last read",
-      "readOnly": "A lane conversation is read-only",
+      "readOnly": "An issue run conversation is read-only",
       "empty": "No messages yet",
       "older": "Read older messages",
       "olderFailed": "Could not read older messages",
@@ -1866,11 +1648,7 @@
       "collectorNotRunning": "Conversations inside containers cannot be collected (the collector container is not running). Host conversations are arriving",
       "dockerUnavailable": "Conversations inside containers cannot be collected (Docker is unavailable). Host conversations are arriving",
       "responseUnverified": "At {{at}}, this machine received a response whose signature could not be verified, and discarded it. If this continues, tell the operator of the service. A forged response may have arrived",
-      "updateSteps": "How to update",
-      "tmuxMissing": "This machine cannot take lanes (tmux was not found). Install tmux on it and run `install` again",
-      "ndfMissing": "This machine cannot take lanes (ndf was not found). Install NDF on it and run `install` again",
-      "ndfTooOld": "This machine cannot take lanes (its NDF does not know `--detach` or `--stop` of `ndf run`). Update NDF to a version that has both",
-      "ndfFailed": "This machine cannot take lanes (ndf does not run). Run `ndf run --help` in a terminal on it to see why"
+      "updateSteps": "How to update"
     },
     "list": {
       "title": "Sessions",

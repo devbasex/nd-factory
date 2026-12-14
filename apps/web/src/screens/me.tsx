@@ -28,7 +28,7 @@ import { CreateTeam } from "./team-create.tsx";
 
 // R14 設定の「自分」。一般（利用者の表示・呼び名と言語と時刻帯）・サインインの手段・通知先・委任・所属チームを項目に並べる
 // （users-and-teams.md の「画面の決まり」、web-screens.md の「設定」）。手元のマシンは R19 の「自分のマシン」にある。
-// サインインの手段をつなぐ流れ（linkLogin）と今のログインの外し（unlinkCurrent）は起動の組み立ての入口へ渡し、
+// サインインの手段をつなぐ流れ（linkLogin）と今のログインの連携の解除（unlinkCurrent）は起動の組み立ての入口へ渡し、
 // 書き込みの部品（write.ts）を通さない（#28 の設計文書の「R14 の利用者の表示の移行」）
 
 /** 利用者の表示の出所。本番は起動が users.get で読んだ結果、ダミーは users.get の見本 */
@@ -427,7 +427,7 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
   // 外す側とつなぐ側の知らせ。最後の操作の 1 つだけを出すため、1 つの state で持つ
   const [shown, setShown] = useState<{ part: "unlink" | "link"; key: MessageKey } | null>(null);
   const setNote = (key: MessageKey | null) => setShown(key === null ? null : { part: "unlink", key });
-  // 今のログインの外しが、サインインのまま止まったときの案内
+  // 今のログインの連携の解除が、サインインのまま止まったときの案内
   const [kept, setKept] = useState<readonly MessageKey[]>([]);
   const [busy, setBusy] = useState(false);
   // 解除が確定していないログイン。before は押した時点の一覧で、読み直した後に案内を出す
@@ -452,7 +452,7 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
     setBlocked(null);
     try {
       if (login.is_current) {
-        // 今のログインの外しは入口へ渡す。成功の後のサインアウトは入口が行う
+        // 今のログインの連携の解除は入口へ渡す。成功の後のサインアウトは入口が行う
         const result = unlinkCurrent === undefined ? { kind: "unavailable" as const } : await unlinkCurrent(login);
         if (result.kind === "unavailable") setNote("screens.me.logins.unavailable");
         if (result.kind === "kept") {

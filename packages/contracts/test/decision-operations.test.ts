@@ -31,9 +31,10 @@ describe("approvals.answer のアイテム", () => {
     expect(itemOf("approvals.answer").safeParse({ ...rest, answer: "approved" }).success).toBe(false);
   });
 
-  it("答えの語のすべてに、読み直しの書いた後の見本がある", () => {
+  it("送れる答えの語のすべてに、読み直しの書いた後の見本がある。前の答え drop（課題を外す）は送れない", () => {
     const after = op("approvals.get").examples!.after!;
-    for (const word of approvalWord.options) expect(Object.keys(after)).toContain(`approvals.answer.${word}`);
+    expect(itemOf("approvals.answer").safeParse({ ...base, answer: "drop", note: "作り物" }).success).toBe(false);
+    for (const word of approvalWord.exclude(["drop"]).options) expect(Object.keys(after)).toContain(`approvals.answer.${word}`);
   });
 });
 

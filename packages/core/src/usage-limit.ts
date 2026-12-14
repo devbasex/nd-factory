@@ -1,18 +1,18 @@
-import { type PlanRow, PLANS } from "@nd-factory/contracts/data";
+import type { PlanRow } from "@nd-factory/contracts/data";
 import { readRow, rowReplaceOf, type Stored } from "@nd-factory/contracts/row-codec";
 import { usageMonthCodec, type UsageMonthRow } from "@nd-factory/contracts/rows/teams";
 import { putIfAbsent, replaceIfVersion, rowToCreate, type TransactItem } from "./conditional-write.ts";
 import type { Row, StoredRow } from "./db.ts";
 import type { Id } from "./ids.ts";
 
-// 使える量の判定（docs/nd-factory/detail/sprints.md の「決めたことと理由」、I8・I15）。プランの名前で分けず、プランの行の値だけで決める。
+// 使える量の判定（docs/nd-factory/detail/cost.md の「使える量の判定」、I8・I15）。呼ぶ側はまだ無く、#29 と #372 が使う。プランの名前で分けず、プランの行の値だけで決める。
 // 金額は通貨つきの最小単位の整数で、違う通貨の値どうしを比べない（換算しない）
 
 export type Money = NonNullable<PlanRow["monthly_cap"]>;
 export type Place = PlanRow["places"][number];
 export type Inference = PlanRow["inference"][number];
 
-// 判定の時点。始める（スプリントを始める）・割り当てる（レーンを動かす場所へ割り当てる）・区間の境（次の区間を起こす）
+// 判定の時点。始める（実行を始める）・割り当てる（実行を動かす場所へ割り当てる）・区間の境（次の区間を起こす）
 export type UsageMoment = "start" | "assign" | "segment_boundary";
 
 export type UsageInput = {
@@ -24,13 +24,13 @@ export type UsageInput = {
   readonly used: Money;
   // チームの持ち主が決めた月の上限額。決めていなければ null（プランの行の既定を使う）
   readonly cap: Money | null;
-  // 同時に動くレーンの数
-  readonly runningLanes: number;
+  // 同時に動く実行の数
+  readonly running: number;
 };
 
 export type UsageReason = "monthly_cap_reached" | "place_not_allowed" | "inference_not_allowed" | "concurrency_full" | "currency_mismatch";
 
-// waitable は待てば解けるか（上限額を変えるか月が替わる・動いているレーンが終わる）
+// waitable は待てば解けるか（上限額を変えるか月が替わる・動いている実行が終わる）
 export type UsageVerdict = { readonly allowed: true } | { readonly allowed: false; readonly reason: UsageReason; readonly waitable: boolean };
 
 const ALLOWED: UsageVerdict = Object.freeze({ allowed: true });
@@ -56,24 +56,12 @@ export function judgeUsage(input: UsageInput, plan: PlanRow): UsageVerdict {
       return capVerdict(input, plan, false);
     case "assign":
       // 上限なしの行（concurrency が null）は照らさない
-      if (plan.concurrency !== null && input.runningLanes >= plan.concurrency) return deny("concurrency_full", true);
+      if (plan.concurrency !== null && input.running >= plan.concurrency) return deny("concurrency_full", true);
       return ALLOWED;
     case "segment_boundary":
       return capVerdict(input, plan, true);
   }
 }
-
-function planNamed(name: string): PlanRow {
-  const plan = PLANS.find((p) => p.name === name);
-  if (plan === undefined) throw new RangeError("料金プランの行が無い");
-  return plan;
-}
-
-// チームの行が持つプランの名前で判定する
-export const judgeTeamUsage = (input: UsageInput, planName: string): UsageVerdict => judgeUsage(input, planNamed(planName));
-
-// 同時に動くレーンの数の上限。上限なしなら null。並んだ割り当てが同じ 1 枠を取らないよう、呼び手は枠の書き込みの条件に使う
-export const laneLimitOf = (planName: string): number | null => planNamed(planName).concurrency;
 
 // 読んだ行に保存してあった列の値（readRow の stored と同じ。列が無ければ absent）
 function storedColumn(raw: StoredRow, column: string): Stored {

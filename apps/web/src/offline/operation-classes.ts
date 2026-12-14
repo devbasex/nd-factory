@@ -22,7 +22,6 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "organizer_messages.withdraw": queued(true, false),
 
   "approvals.answer": { class: "confirm", check: ["version", "material_digest"] },
-  "sprints.cancel": CONFIRM,
   "project_transfers.create": CONFIRM,
   "project_transfers.accept": CONFIRM,
   "project_transfers.delete": CONFIRM,
@@ -48,8 +47,6 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "github_installations.link": ONLINE,
   "repositories.add": ONLINE,
   "repositories.remove": ONLINE,
-  "sprints.create": ONLINE,
-  "lanes.resume": ONLINE,
   "notification_targets.create": ONLINE,
   "notification_targets.update": ONLINE,
   "notification_targets.test": ONLINE,

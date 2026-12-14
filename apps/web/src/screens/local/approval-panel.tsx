@@ -114,7 +114,7 @@ function ApprovalCard({ client, io, row, waiting }: { client: ApprovalClient; io
       </p>
       {/* 横の資料を開いている間は、答えの欄を資料の下端だけに出す */}
       <div hidden={reading}>
-        <AnswerPart open={open} io={io} compact />
+        <AnswerPart open={open} io={io} />
       </div>
     </section>
   );

@@ -168,15 +168,14 @@ export function createScreenIo(d: ScreenIoDeps): ScreenIo {
 export type FrameState = {
   // 端末のデータを開いている途中。開き終えると ScreenIo を作り直し、途中の送信を止めるので、押下によらない送信はその後に始める
   deviceOpening?: boolean;
-  // 読み込み中と、teams.list と projects.list のどちらも読めないときは null
-  places: readonly { to: string; name: string; nested?: boolean }[] | null;
+  // projects.list の行の、プロジェクトの ID から名前への対応。読み込み中と読めないときは空
+  projectNames: ReadonlyMap<string, string>;
   // projects.list の行の、プロジェクトの ID から今の割り当て先のチームの ID への対応。読み込み中と読めないときは null。
-  // R4 はこれでチームを決めて usage.get・execution_settings.get をチームの ID で指す（席で判定する読み出し）
   projectTeams: ReadonlyMap<string, string> | null;
   // teams.list の行（自分が席を持つチームの ID・名前・自分の席の役割）。読み込み中と読めないときは null。
   // 設定の区分のチームの選択と所属チームの一覧、プロジェクトの項目の割り当てたチームの名前と移す先の選択肢に使う
   teams: readonly { readonly team_id: string; readonly name: string; readonly my_role: string }[] | null;
-  // 枠の場所の一覧（teams.list・projects.list）を読み直す。チームを作った後と招待を受けた後に R9 が呼ぶ。読み直す口が無ければ持たない
+  // 枠のチームとプロジェクト（teams.list・projects.list）を読み直す。チームを作った後と招待を受けた後に R9 が呼ぶ。読み直す口が無ければ持たない
   reloadPlaces?: () => void;
   // 画面の対象のチームの、自分の席の役割。R9 のプロジェクトの項目は割り当て先のチームを決める projects.get の結果を渡し、ほかは null を渡す。
   // 対象は前に開いたチームでなく、そのルートの対象だけで決める（roleFor）

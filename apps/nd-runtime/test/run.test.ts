@@ -50,13 +50,13 @@ describe("runCommand: 会話ログを読んで送る", () => {
   it("役割が organizer と conductor のセッションファイルが指す会話ログを、同じバイト列で、コンテナの ID を host にして 1 本の要求で送る", async () => {
     h = await createHarness();
     const orgContent = jsonlLine(1) + jsonlLine(2, 50);
-    const laneContent = jsonlLine(3) + jsonlLine(4, 20) + jsonlLine(5);
+    const runContent = jsonlLine(3) + jsonlLine(4, 20) + jsonlLine(5);
     await addSession(h, "w-org", { role: "organizer", content: orgContent });
-    await addSession(h, "w-lane", { role: "conductor", content: laneContent });
+    await addSession(h, "w-impl", { role: "conductor", content: runContent });
     h.start();
     await h.runUntil(() => chunkCount(h!) >= 1);
     expect(h.server.heartbeats[0]!.sessions.map((s) => [s.container_id, s.session_id, s.role]).sort()).toEqual([
-      ["host", "w-lane", "conductor"],
+      ["host", "w-impl", "conductor"],
       ["host", "w-org", "organizer"],
     ]);
     expect(h.server.heartbeats[0]!.no_organizer).toBe(false);
@@ -64,7 +64,7 @@ describe("runCommand: 会話ログを読んで送る", () => {
     expect(request.chunks).toHaveLength(2);
     expect(request.chunks.every((c) => c.container_id === "host")).toBe(true);
     expect(h.server.streams.get(key("host", "w-org"))!.toString("utf8")).toBe(orgContent);
-    expect(h.server.streams.get(key("host", "w-lane"))!.toString("utf8")).toBe(laneContent);
+    expect(h.server.streams.get(key("host", "w-impl"))!.toString("utf8")).toBe(runContent);
     const org = request.chunks.find((c) => c.session_id === "w-org")!;
     expect(org).toMatchObject({ role: "organizer", offset: 0, prev_tail_sha256: "", sha256: sha(orgContent) });
   });

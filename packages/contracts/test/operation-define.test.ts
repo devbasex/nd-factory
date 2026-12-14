@@ -19,16 +19,16 @@ import {
 
 type Input = OperationInput<string, Shape, ResultShape>;
 
-const sprint = z.strictObject({ sprint_id: idOf("spr") });
+const report = z.strictObject({ report_id: idOf("msg") });
 
 function read(over: Partial<Input> = {}): Input {
   return {
-    name: "sprints.get",
+    name: "reports.get",
     features: ["F8"],
     access: "read",
     delegationKind: "read",
-    item: z.strictObject({ sprint_id: idOf("spr") }),
-    result: okItem(sprint),
+    item: z.strictObject({ report_id: idOf("msg") }),
+    result: okItem(report),
     sameTarget: "item",
     owner: "#6",
     ...over,
@@ -37,7 +37,7 @@ function read(over: Partial<Input> = {}): Input {
 
 function write(over: Partial<Input> = {}): Input {
   return read({
-    name: "sprints.create",
+    name: "reports.create",
     access: "write",
     delegationKind: "manage",
     ...over,
@@ -56,74 +56,74 @@ function diagnosis(def: Input): string | null {
 }
 
 describe("defineOperation の検査の順", () => {
-  // 読む操作の sprints.get に、検査ごとの違反を 1 つずつ置く。前の段の違反を外すと、次の段の診断が出る。
+  // 読む操作の reports.get に、検査ごとの違反を 1 つずつ置く。前の段の違反を外すと、次の段の診断が出る。
   // examples は見本の種類（byProject）と拒む見本（refusals）の 2 段で使うため、段ごとに組み直す
   const stages: readonly [string, (stage: number) => Partial<Input>, string][] =
     [
       [
         "名前の形",
-        () => ({ name: "Sprints" }),
-        "操作の名前の形が受け口 user に合わない: Sprints",
+        () => ({ name: "Reports" }),
+        "操作の名前の形が受け口 user に合わない: Reports",
       ],
       [
         "印",
         () => ({ features: [] }),
-        "sprints.get: 受け口 user の操作は機能を 1 つ以上持つ",
+        "reports.get: 受け口 user の操作は機能を 1 つ以上持つ",
       ],
       [
         "理由",
         () => ({ reasons: [{ code: "Bad", status: 409, when: "always" }] }),
-        "sprints.get: 理由のコードの形が違う: Bad",
+        "reports.get: 理由のコードの形が違う: Bad",
       ],
       [
         "成功の結果",
         () => ({ result: z.strictObject({ ok: z.literal(true) }) as never }),
-        "sprints.get: 成功の結果の封筒は item を必ず持つ",
+        "reports.get: 成功の結果の封筒は item を必ず持つ",
       ],
       [
         "1 回だけ返す値",
-        () => ({ onceOnly: ["item.sprint_id"] }),
-        "sprints.get: 1 回だけ返す値の場所は冪等の鍵を持つ操作だけが持つ",
+        () => ({ onceOnly: ["item.report_id"] }),
+        "reports.get: 1 回だけ返す値の場所は冪等の鍵を持つ操作だけが持つ",
       ],
       [
         "結果の照会の項目",
-        () => ({ resultOnlyField: "sprint_id" }),
-        "sprints.get: 結果の照会の項目は冪等キーを持つ操作だけが持つ",
+        () => ({ resultOnlyField: "report_id" }),
+        "reports.get: 結果の照会の項目は冪等キーを持つ操作だけが持つ",
       ],
       [
         "入力欄",
         () => ({ fields: z.object({ a: z.string() }) as never }),
-        "sprints.get: 入力欄の形は strictObject か、strictObject だけの判別つきの union で書く",
+        "reports.get: 入力欄の形は strictObject か、strictObject だけの判別つきの union で書く",
       ],
       [
         "書いた後の反映先",
-        () => ({ after: [{ read: "sprints.list", target: "item.sprint_id" }] }),
-        "sprints.get: 読む操作は書いた後の反映先を持たない",
+        () => ({ after: [{ read: "reports.list", target: "item.report_id" }] }),
+        "reports.get: 読む操作は書いた後の反映先を持たない",
       ],
       [
         "対象自身の ID",
         () => ({ targetId: "Bad" }),
-        "sprints.get: 対象自身の ID の項目の名前の形が違う",
+        "reports.get: 対象自身の ID の項目の名前の形が違う",
       ],
       [
         "見本の種類",
         () => ({ examples: { byProject: {}, refusals: { x: "y" } } }),
-        "sprints.get: プロジェクト別の見本は一覧の操作だけが持つ",
+        "reports.get: プロジェクト別の見本は一覧の操作だけが持つ",
       ],
       [
         "同じ対象の決まり",
-        () => ({ sameTarget: ["sprint_id"] }),
-        'sprints.get: 読む操作は同じ対象の決まりに項目の並びを持たない（"item" だけ）',
+        () => ({ sameTarget: ["report_id"] }),
+        'reports.get: 読む操作は同じ対象の決まりに項目の並びを持たない（"item" だけ）',
       ],
       [
         "一覧の行自身の ID",
-        () => ({ rowId: "sprint_id" }),
-        "sprints.get: 一覧の行自身の ID の項目（rowId）は、一覧の操作だけが持つ",
+        () => ({ rowId: "report_id" }),
+        "reports.get: 一覧の行自身の ID の項目（rowId）は、一覧の操作だけが持つ",
       ],
       [
         "拒む見本",
         () => ({ examples: { refusals: { x: "y" } } }),
-        "sprints.get: 拒む見本は書き込みの操作だけが持つ",
+        "reports.get: 拒む見本は書き込みの操作だけが持つ",
       ],
     ];
 
@@ -152,7 +152,7 @@ describe("defineOperation の検査の順", () => {
       { code: "dup", status: 409, when: "always" },
     ] as const;
     expect(diagnosis(write({ reasons }))).toBe(
-      "sprints.create: 共通の理由のコードを書いている: not_found",
+      "reports.create: 共通の理由のコードを書いている: not_found",
     );
   });
 
@@ -165,15 +165,15 @@ describe("defineOperation の検査の順", () => {
           resultOnlyField: "no_such",
         }),
       ),
-    ).toBe("sprints.create: 1 回だけ返す値の場所に ok を置かない");
+    ).toBe("reports.create: 1 回だけ返す値の場所に ok を置かない");
   });
 
   it("書く操作でも、見本の種類の検査は同じ対象の決まりより先に出る", () => {
     expect(
       diagnosis(write({ sameTarget: undefined, examples: { byProject: {} } })),
-    ).toBe("sprints.create: プロジェクト別の見本は一覧の操作だけが持つ");
+    ).toBe("reports.create: プロジェクト別の見本は一覧の操作だけが持つ");
     expect(diagnosis(write({ sameTarget: undefined }))).toBe(
-      "sprints.create: 形の決まった書く操作が同じ対象の決まりを持たない",
+      "reports.create: 形の決まった書く操作が同じ対象の決まりを持たない",
     );
   });
 });
@@ -193,32 +193,32 @@ describe("defineOperation の既定の値を検査が読む", () => {
     [
       "features を省くと空として照らす",
       read({ features: undefined }),
-      "sprints.get: 受け口 user の操作は機能を 1 つ以上持つ",
+      "reports.get: 受け口 user の操作は機能を 1 つ以上持つ",
     ],
     [
       "humanOnly を省くと never として、読み出しの道具を拒む",
-      read({ mcpRead: "sprints_get" }),
-      "sprints.get: 人だけでない操作は読み出しの道具を持たない",
+      read({ mcpRead: "reports_get" }),
+      "reports.get: 人だけでない操作は読み出しの道具を持たない",
     ],
     [
       "mcpRead を省くと null として、人だけの操作で拒む",
       read({ humanOnly: "always", delegationKind: null }),
-      "sprints.get: 人だけの操作は読み出しの道具を持つ",
+      "reports.get: 人だけの操作は読み出しの道具を持つ",
     ],
     [
       "delegationKind を省くと null として、委任から呼べる操作で拒む",
       read({ delegationKind: undefined }),
-      "sprints.get: 委任から呼べる操作は委任の種類を持つ",
+      "reports.get: 委任から呼べる操作は委任の種類を持つ",
     ],
     [
       "idempotencyKey を省くと偽として、1 回だけ返す値を拒む",
-      write({ onceOnly: ["item.sprint_id"] }),
-      "sprints.create: 1 回だけ返す値の場所は冪等の鍵を持つ操作だけが持つ",
+      write({ onceOnly: ["item.report_id"] }),
+      "reports.create: 1 回だけ返す値の場所は冪等の鍵を持つ操作だけが持つ",
     ],
     [
       "idempotencyKey を省くと偽として、結果の照会の項目を拒む",
-      write({ resultOnlyField: "sprint_id" }),
-      "sprints.create: 結果の照会の項目は冪等キーを持つ操作だけが持つ",
+      write({ resultOnlyField: "report_id" }),
+      "reports.create: 結果の照会の項目は冪等キーを持つ操作だけが持つ",
     ],
     [
       "order を省くと null として、list でない操作が通る",
@@ -230,13 +230,13 @@ describe("defineOperation の既定の値を検査が読む", () => {
       write({
         after: [
           {
-            read: "sprints.get",
-            target: "item.sprint_id",
+            read: "reports.get",
+            target: "item.report_id",
             discriminator: "kind",
           },
         ],
       }),
-      "sprints.create: 書いた後の反映先の 1 個目の判別値の項目（after.discriminator）が入力欄の判別の鍵でない",
+      "reports.create: 書いた後の反映先の 1 個目の判別値の項目（after.discriminator）が入力欄の判別の鍵でない",
     ],
     [
       'sameTarget を省いた読む操作は "item" として通る',
@@ -245,7 +245,7 @@ describe("defineOperation の既定の値を検査が読む", () => {
     ],
     [
       "rowId を省いた list は通る",
-      read({ name: "sprints.list", result: okList(sprint) }),
+      read({ name: "reports.list", result: okList(report) }),
       null,
     ],
     [
@@ -304,8 +304,8 @@ describe("defineOperation の既定の値を検査が読む", () => {
     ] as const;
     // zod の形は個体ごとに等しくならないため、両方に同じ形を渡す
     const shapes = {
-      item: z.strictObject({ sprint_id: idOf("spr") }),
-      result: okItem(sprint),
+      item: z.strictObject({ report_id: idOf("msg") }),
+      result: okItem(report),
     };
     const withUndefined = read({
       ...shapes,
@@ -341,10 +341,10 @@ describe("defineOperation の既定の値を検査が読む", () => {
 
   it("一覧の行自身の ID の検査は、明示した rowId を行の形で照らす", () => {
     const list = (rowId: string): Input =>
-      read({ name: "sprints.list", result: okList(sprint), rowId });
-    expect(diagnosis(list("sprint_id"))).toBeNull();
+      read({ name: "reports.list", result: okList(report), rowId });
+    expect(diagnosis(list("report_id"))).toBeNull();
     expect(diagnosis(list("other_id"))).toBe(
-      "sprints.list: 一覧の行自身の ID の項目（rowId）が行の形に無い",
+      "reports.list: 一覧の行自身の ID の項目（rowId）が行の形に無い",
     );
   });
 });
@@ -353,17 +353,17 @@ describe("defineOperation が返す定義", () => {
   it("明示した値をそのまま持つ", () => {
     const fields = z.strictObject({ title: z.string() });
     const item = z.strictObject({
-      sprint_id: idOf("spr"),
+      report_id: idOf("msg"),
       title: z.string(),
       idempotency_key: z.string(),
       lookup: z.boolean().optional(),
     });
     const result = okItem(
-      z.strictObject({ sprint_id: idOf("spr"), token: z.string().nullable() }),
+      z.strictObject({ report_id: idOf("msg"), token: z.string().nullable() }),
     );
     const examples = { normal: [] };
     const def: Input = {
-      name: "runner.sprints.create",
+      name: "runner.reports.create",
       endpoint: "runner",
       features: [],
       access: "write",
@@ -373,31 +373,31 @@ describe("defineOperation が返す定義", () => {
       ownerOnly: true,
       allOrNothing: { maxItems: 3 },
       idempotencyKey: true,
-      sameTarget: ["sprint_id"],
+      sameTarget: ["report_id"],
       resultOnlyField: "lookup",
       onceOnly: ["item.token"],
       item,
       result,
       fields,
-      after: [{ read: "sprints.get", target: "result.item.sprint_id" }],
+      after: [{ read: "reports.get", target: "result.item.report_id" }],
       targetId: null,
       rowId: null,
       secretInput: true,
       syncOutbound: true,
-      reasons: [{ code: "sprint_closed", status: 409, when: "always" }],
+      reasons: [{ code: "report_closed", status: 409, when: "always" }],
       auditKeys: ["title"],
       order: null,
       examples,
-      description_en: "create a sprint",
+      description_en: "create a report",
       owner: "#7",
     };
     const op = defineOperation(def);
     expect(op).toEqual({
-      name: "runner.sprints.create",
-      entity: "sprints",
+      name: "runner.reports.create",
+      entity: "reports",
       verb: "create",
       endpoint: "runner",
-      route: "/v1/runner/sprints/create",
+      route: "/v1/runner/reports/create",
       features: [],
       access: "write",
       humanOnly: "never",
@@ -406,22 +406,22 @@ describe("defineOperation が返す定義", () => {
       ownerOnly: true,
       allOrNothing: { maxItems: 3 },
       idempotencyKey: true,
-      sameTarget: ["sprint_id"],
+      sameTarget: ["report_id"],
       resultOnlyField: "lookup",
       onceOnly: ["item.token"],
       item,
       result,
       fields,
-      after: [{ read: "sprints.get", target: "result.item.sprint_id" }],
+      after: [{ read: "reports.get", target: "result.item.report_id" }],
       targetId: null,
       rowId: null,
       secretInput: true,
       syncOutbound: true,
-      reasons: [{ code: "sprint_closed", status: 409, when: "always" }],
+      reasons: [{ code: "report_closed", status: 409, when: "always" }],
       auditKeys: ["title"],
       order: null,
       examples,
-      description_en: "create a sprint",
+      description_en: "create a report",
       owner: "#7",
     });
     // 形は写さず、同じ zod の形を持つ
@@ -450,7 +450,7 @@ describe("defineOperation が返す定義", () => {
   it("同じ入力から 2 回作った定義は等しい", () => {
     const def = write({
       idempotencyKey: true,
-      after: [{ read: "sprints.get", target: "item.sprint_id" }],
+      after: [{ read: "reports.get", target: "item.report_id" }],
     });
     expect(defineOperation(def)).toStrictEqual(defineOperation(def));
   });

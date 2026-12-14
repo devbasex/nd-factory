@@ -294,7 +294,7 @@ type Fake = {
 
 let home: string;
 let bundleFile: string;
-/** tmux だけがあるディレクトリ。無いと install は始まらない */
+/** 打った時の PATH に入れる、道具が 1 つあるディレクトリ */
 let tmuxBin: string;
 const BUNDLE_V1 = "// nd-runtime v1\n";
 
@@ -703,39 +703,6 @@ describe("installCommand", () => {
         );
       }
     });
-
-    it("tmux が無ければ入れ方を出して止まる。更新でも、写し・設定・state.json とサービスに触れない", async () => {
-      const fresh = fakeIo({ platform, env: { PATH: home } });
-      expect(await installCommand({ yes: true, configDirs: [] }, fresh.io)).toBe(1);
-      expect(fresh.err.join("\n")).toContain(platform === "darwin" ? "brew install tmux" : "apt install tmux");
-      await expect(stat(join(home, state))).rejects.toThrow();
-
-      await install([], "/usr/bin/node");
-      const files = [join(home, state, "nd-runtime.mjs"), join(home, state, "state.json"), join(home, service)];
-      const contents = () => Promise.all(files.map((file) => readFile(file, "utf8")));
-      const before = await contents();
-      await writeFile(bundleFile, "// nd-runtime v2\n");
-      const update = fakeIo({ platform, env: { PATH: home } });
-      update.enabled.value = true;
-      expect(await installCommand({ yes: true, configDirs: [home] }, update.io)).toBe(1);
-      expect(update.calls).toEqual([]);
-      expect(await contents()).toEqual(before);
-      await expect(stat(join(home, state, "apply-pending"))).rejects.toThrow();
-    });
-  });
-
-  it("Linux: KillMode=process の無い前の設定も、次の install で書き換えて起こし直す", async () => {
-    await writeState(stateDirOf(), registered);
-    await installCommand({ yes: true, configDirs: [] }, fakeIo().io);
-    const path = join(home, ".config/systemd/user/nd-runtime.service");
-    const current = await readFile(path, "utf8");
-    expect(current).toContain("\nKillMode=process\n");
-    await writeFile(path, current.replace("KillMode=process\n", ""));
-    const f = fakeIo();
-    f.enabled.value = true;
-    expect(await installCommand({ yes: true, configDirs: [] }, f.io)).toBe(0);
-    expect(await readFile(path, "utf8")).toBe(current);
-    expect(real(f.calls)).toEqual(["systemctl --user daemon-reload", "systemctl --user restart nd-runtime.service"]);
   });
 
   it("確認を待つ間に動いているサービスが差し替えた token を、古い値で書き戻さない", async () => {
@@ -749,86 +716,13 @@ describe("installCommand", () => {
     expect(await readState(stateDirOf())).toMatchObject({ token: "rotated", extra_config_dirs: [home] });
   });
 
-  describe("--lane-repo", () => {
-    /** 本物の git のように答える。`gitDir` は記録の場所、`origin` は origin の URL（無ければ null） */
-    const withGit = (repos: Record<string, { gitDir?: string; origin: string | null }>): Fake => {
+  it("--tool はパスを受けない。やめた --lane-repo は引数の誤りにする", async () => {
+    await writeState(stateDirOf(), registered);
+    for (const args of [["--tool", "/opt/acme/pnpm"], ["--lane-repo", home]]) {
       const f = fakeIo();
-      const exec = f.io.exec;
-      f.io.exec = async (command, args) => {
-        if (command !== "git") return await exec(command, args);
-        const path = args[1]!;
-        const repo = repos[path];
-        if (repo === undefined) return { code: 128, output: "fatal: not a git repository" };
-        if (args[2] === "rev-parse") return { code: 0, output: `${repo.gitDir ?? join(path, ".git")}\n` };
-        return repo.origin === null ? { code: 2, output: "error: No such remote 'origin'" } : { code: 0, output: `${repo.origin}\n` };
-      };
-      return f;
-    };
-    const lanes = async () => (await readState(stateDirOf()))?.lane_repos ?? [];
-
-    it("クローンの根で origin が GitHub なら、確かめを出してから許す。もう一度渡すと場所と同時の数を替える", async () => {
-      await writeState(stateDirOf(), registered);
-      const web = await toolDir("acme-web");
-      const api = await toolDir("acme-api");
-      const moved = await toolDir("moved");
-      const origins = { [web]: { origin: "git@github.com:acme/web.git" }, [api]: { origin: "https://github.com/acme/api" }, [moved]: { origin: "https://github.com/Acme/Web.git" } };
-      const install = async (...args: string[]): Promise<Fake> => {
-        const f = withGit(origins);
-        f.enabled.value = true;
-        expect(await main(["install", "--yes", ...args], {}, { io: f.io, uid: 1000 })).toBe(0);
-        return f;
-      };
-      const out = (await install("--lane-repo", web, "--lane-repo", api, "--concurrency", "2")).out.join("\n");
-      expect(out).toContain(`画面から開発を流すことを許す: acme/web（${web}、同時の数 2）`);
-      expect(out).toContain("自分の OS ユーザーの権限で動きます");
-      expect(await lanes()).toEqual([{ path: web, repo: "acme/web", concurrency: 2 }, { path: api, repo: "acme/api", concurrency: 2 }]);
-
-      expect(real((await install("--lane-repo", web)).calls.filter((c) => !c.startsWith("git")))).toEqual([]);
-      await install("--lane-repo", moved);
-      expect(await lanes()).toEqual([{ path: api, repo: "acme/api", concurrency: 2 }, { path: moved, repo: "Acme/Web", concurrency: 2 }]);
-    });
-
-    it("確認を断れば許さない", async () => {
-      await writeState(stateDirOf(), registered);
-      const web = await toolDir("acme-web");
-      const f = withGit({ [web]: { origin: "https://github.com/acme/web" } });
-      f.answers.push("n");
-      expect(await installCommand({ yes: false, configDirs: [], laneRepos: [web] }, f.io)).toBe(1);
-      expect(await lanes()).toEqual([]);
-    });
-
-    it("クローンの根でないか、origin が GitHub でなければ、理由を出して何も足さない。origin の URL は出さない", async () => {
-      await writeState(stateDirOf(), registered);
-      const good = await toolDir("good");
-      const bad = await toolDir("bad");
-      const github = "https://github.com/acme/web";
-      const cases = [
-        [{ origin: github, gitDir: join(good, ".git", "worktrees", "bad") }, "クローンの根ではありません"],
-        [{ origin: github, gitDir: join(home, ".git") }, "クローンの根ではありません"],
-        [undefined, "クローンの根ではありません"],
-        [{ origin: null }, "origin が GitHub のリポジトリではありません"],
-        [{ origin: "https://user:sekret@git.example.com/acme/web.git" }, "origin が GitHub のリポジトリではありません"],
-        [{ origin: "https://github.com.example.com/acme/web.git" }, "origin が GitHub のリポジトリではありません"],
-        [{ origin: "git@github.com:acme.git" }, "origin が GitHub のリポジトリではありません"],
-      ] as const;
-      for (const [repo, reason] of cases) {
-        const f = withGit({ [good]: { origin: github }, ...(repo === undefined ? {} : { [bad]: repo }) });
-        expect(await installCommand({ yes: true, configDirs: [], laneRepos: [good, bad] }, f.io)).toBe(2);
-        expect(f.err.join("\n")).toContain(reason);
-        expect(f.err.join("\n")).not.toContain("sekret");
-        expect(real(f.calls.filter((c) => !c.startsWith("git")))).toEqual([]);
-      }
-      expect(await installCommand({ yes: true, configDirs: [], laneRepos: [join(home, "none")] }, withGit({}).io)).toBe(2);
-      expect(await lanes()).toEqual([]);
-    });
-
-    it("--concurrency は 1〜16 で、--lane-repo と一緒にだけ受ける。--tool はパスを受けない", async () => {
-      await writeState(stateDirOf(), registered);
-      for (const args of [["--concurrency", "2"], ["--lane-repo", home, "--concurrency", "0"], ["--lane-repo", home, "--concurrency", "17"], ["--lane-repo", home, "--concurrency", "x"], ["--tool", "/opt/acme/pnpm"]]) {
-        expect(await main(["install", "--yes", ...args], {}, { io: withGit({ [home]: { origin: "https://github.com/acme/web" } }).io, uid: 1000 })).toBe(2);
-      }
-      expect(await lanes()).toEqual([]);
-    });
+      expect(await main(["install", "--yes", ...args], {}, { io: f.io, uid: 1000 })).toBe(2);
+      expect(real(f.calls)).toEqual([]);
+    }
   });
 
   it("対応しない OS は終了コード 1 で、何も作らない", async () => {
@@ -879,7 +773,7 @@ describe("uninstallCommand", () => {
 
   it("流している課題の番号を、確認の前に出す。読めなければ、確かめられなかったことを出して進む", async () => {
     await installed();
-    await writeState(stateDirOf(), { ...registered, lane_repos: [{ path: home, repo: "acme/web", concurrency: null }] });
+    await writeState(stateDirOf(), { ...registered, run_repos: [home] });
     const item = (issue: number, result: string) => ({ kind: "issue", name: `#${issue}`, result, mode: null, step: "build", reason: null, pr: null, usd: 0, started_at: "2026-12-13T14:49:15+00:00", updated_at: "2026-12-13T14:49:26+00:00" });
     const stdout = JSON.stringify({ tool: "run", status: "ok", items: [item(12, "running"), item(13, "done"), item(14, "running")], metrics: { status_version: 1, issues: 3 } });
     const asked = fakeIo({ answers: [""] });

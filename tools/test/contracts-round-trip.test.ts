@@ -188,32 +188,20 @@ const PROJECT_OPERATIONS: readonly string[] = [
   "projects.close",
 ];
 
-/** #8 が api-fn へつなぐ受け口 user の 4 の操作（承認の依頼と止まった課題）。スタックの DECISION_OPERATIONS と同じ集まり */
-const DECISION_OPERATIONS: readonly string[] = ["approvals.list", "approvals.get", "approvals.answer", "stopped_issues.list"];
+/** #8 が api-fn へつなぐ受け口 user の 4 の操作（人を待つものの数と承認の依頼）。スタックの DECISION_OPERATIONS と同じ集まり */
+const DECISION_OPERATIONS: readonly string[] = ["waiting_counts.get", "approvals.list", "approvals.get", "approvals.answer"];
 // 通知と通知先の 7 つの操作（#286・#606）
 const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_targets.list", "notification_targets.create", "notification_targets.update", "notification_targets.test", "notification_targets.delete"];
-/** #6 が api-fn へつなぐ受け口 user の 11 の操作（スプリント・レーン・課題の候補・実行の場所）。スタックの SPRINT_OPERATIONS と同じ集まり */
-const SPRINT_OPERATIONS: readonly string[] = [
-  "waiting_counts.get",
-  "issue_candidates.list",
-  "sprints.create",
-  "sprints.list",
-  "sprints.get",
-  "sprints.cancel",
-  "lanes.list",
-  "lanes.resume",
-  "progress_events.list",
-  "execution_settings.get",
-  "execution_settings.update",
-];
+/** Issue の候補と実行の場所の 3 つの操作。スタックの PROJECT_OPERATIONS の残りと EXECUTION_OPERATIONS と同じ集まり */
+const EXECUTION_OPERATIONS: readonly string[] = ["issue_candidates.list", "execution_settings.get", "execution_settings.update"];
 
 const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [
   {
     kind: "endpoint",
     endpoint: "user",
-    deployed: [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...SPRINT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS],
+    deployed: [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS],
     until: "残りの操作の課題",
-    why: "#4 は受け口 user のうち処理を持つ 18 の操作を、#399・#400・#402 は手元のマシンと手元の会話の 10 の操作を、#5 と #285 はプロジェクトの 16 の操作を、#6 はスプリントと実行の場所の 11 の操作を、#286 と #606 は通知と通知先の 7 の操作を api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
+    why: "#4 は受け口 user のうち処理を持つ 18 の操作を、#399・#400・#402 は手元のマシンと手元の会話の 10 の操作を、#5 と #285 はプロジェクトの 16 の操作を、#6 は Issue の候補と実行の場所の 3 の操作を、#286 と #606 は通知と通知先の 7 の操作を api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
   },
   { kind: "endpoint", endpoint: "runner", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）" },
   { kind: "receiver", receiver: "mcp", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）。#4 が api-fn を反映し、F1〜F3 の MCP の道具を出す" },
@@ -1634,7 +1622,8 @@ describe("リポジトリの形の正本", () => {
     async () => {
       const { views, issues } = operationViews(await loadContracts());
       expect(views.length).toBeGreaterThan(0);
-      expect([...issues, ...operationIssues(views, loadGenerated())]).toEqual([]);
+      // やめた機能（docs/nd-factory/design.md の機能一覧）だけは、どの操作にも無い
+      expect([...issues, ...operationIssues(views, loadGenerated())]).toEqual(["F9", "F10", "F13"].map((f) => `どの操作の機能にも無い: ${f}`));
     },
     SYNTH_TIMEOUT,
   );

@@ -1,18 +1,14 @@
-// 手数の目標の 10 場面（docs/nd-factory/detail/web-routes.md の「手数の目標」の表の 10 行）。budget.spec.ts はこの定数から場面のテストを作り、
+// 手数の目標の 9 場面（docs/nd-factory/detail/web-routes.md の「手数の目標」の表の 9 行）。budget.spec.ts はこの定数から場面のテストを作り、
 // 全体の終わりの記録のまとめ（merge-timings.ts）は、この定数 × 3 つの幅の組がそろうことを確かめる
 
 export type SceneBudget = { actions: number; pages: number };
-
-/** 「S1 始める（課題 n 個）」で選ぶ課題の数 */
-export const MANY_ISSUES = 3;
 
 /** 場面のテストに付ける注記の種類。説明に場面の名前を置く */
 export const SCENE_ANNOTATION = "budget-scene";
 
 export const BUDGET_SCENES = [
   { name: "S15 会話で指示する", budget: { actions: 1, pages: 0 } },
-  { name: "S1 始める（課題 1 つ）", budget: { actions: 3, pages: 1 } },
-  { name: "S1 始める（課題 n 個）", budget: { actions: 2 + MANY_ISSUES, pages: 1 } },
+  { name: "S1 始める", budget: { actions: 2, pages: 0 } },
   { name: "S2 いま", budget: { actions: 0, pages: 1 } },
   { name: "S3 承認", budget: { actions: 2, pages: 1 } },
   { name: "S3 却下", budget: { actions: 3, pages: 1 } },

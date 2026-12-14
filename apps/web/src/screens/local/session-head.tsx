@@ -28,7 +28,7 @@ const stateOf = (machine: MachineRow | null, row: SessionRow) => listStateOf(row
 /** 会話が終わったか、コンテナが止まっている。文を渡す先が動いていない */
 export const isSessionStopped = (machine: MachineRow | null, row: SessionRow): boolean => stateOf(machine, row) === "stopped";
 
-// 画面が作ったセッションのコンテナの ID。コンテナの名前と、中の tmux の名前が決まっている（machines.md の「セッションのコンテナ」）
+// 画面が作ったセッションのコンテナの ID。コンテナの名前と、NDF が中で起こす tmux のサーバー（`ndf-lanes`）の名前が決まっている（machines.md の「セッションのコンテナ」）
 const SESSION_CONTAINER = /^ses_/;
 
 /** 会話につなぐコマンド。画面が作ったコンテナでは動いている端末へ入り、ほかでは作業フォルダーで会話を続ける。テストが使う @internal */

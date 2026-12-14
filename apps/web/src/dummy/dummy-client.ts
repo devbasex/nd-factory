@@ -28,8 +28,6 @@ import invitationsCreate from "@nd-factory/contracts/generated/dummy/invitations
 import invitationsDelete from "@nd-factory/contracts/generated/dummy/invitations.delete.json";
 import invitationsList from "@nd-factory/contracts/generated/dummy/invitations.list.json";
 import issueCandidatesList from "@nd-factory/contracts/generated/dummy/issue_candidates.list.json";
-import lanesList from "@nd-factory/contracts/generated/dummy/lanes.list.json";
-import lanesResume from "@nd-factory/contracts/generated/dummy/lanes.resume.json";
 import loginsDelete from "@nd-factory/contracts/generated/dummy/logins.delete.json";
 import localMessagesList from "@nd-factory/contracts/generated/dummy/local_messages.list.json";
 import localRunsList from "@nd-factory/contracts/generated/dummy/local_runs.list.json";
@@ -64,7 +62,6 @@ import organizersCreate from "@nd-factory/contracts/generated/dummy/organizers.c
 import organizersGet from "@nd-factory/contracts/generated/dummy/organizers.get.json";
 import organizersList from "@nd-factory/contracts/generated/dummy/organizers.list.json";
 import organizersResume from "@nd-factory/contracts/generated/dummy/organizers.resume.json";
-import progressEventsList from "@nd-factory/contracts/generated/dummy/progress_events.list.json";
 import projectTransfersAccept from "@nd-factory/contracts/generated/dummy/project_transfers.accept.json";
 import projectTransfersCreate from "@nd-factory/contracts/generated/dummy/project_transfers.create.json";
 import projectTransfersDelete from "@nd-factory/contracts/generated/dummy/project_transfers.delete.json";
@@ -85,11 +82,6 @@ import seatsLeave from "@nd-factory/contracts/generated/dummy/seats.leave.json";
 import seatsList from "@nd-factory/contracts/generated/dummy/seats.list.json";
 import seatsUpdate from "@nd-factory/contracts/generated/dummy/seats.update.json";
 import spendCapsUpdate from "@nd-factory/contracts/generated/dummy/spend_caps.update.json";
-import sprintsCancel from "@nd-factory/contracts/generated/dummy/sprints.cancel.json";
-import sprintsCreate from "@nd-factory/contracts/generated/dummy/sprints.create.json";
-import sprintsGet from "@nd-factory/contracts/generated/dummy/sprints.get.json";
-import sprintsList from "@nd-factory/contracts/generated/dummy/sprints.list.json";
-import stoppedIssuesList from "@nd-factory/contracts/generated/dummy/stopped_issues.list.json";
 import teamsCreate from "@nd-factory/contracts/generated/dummy/teams.create.json";
 import teamsGet from "@nd-factory/contracts/generated/dummy/teams.get.json";
 import teamsList from "@nd-factory/contracts/generated/dummy/teams.list.json";
@@ -178,13 +170,6 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "approvals.list": approvalsList as DummyDoc,
   "approvals.get": approvalsGet as DummyDoc,
   "approvals.answer": approvalsAnswer as DummyDoc,
-  "stopped_issues.list": stoppedIssuesList as DummyDoc,
-  "sprints.list": sprintsList as DummyDoc,
-  "sprints.get": sprintsGet as DummyDoc,
-  "lanes.list": lanesList as DummyDoc,
-  "lanes.resume": lanesResume as DummyDoc,
-  "progress_events.list": progressEventsList as DummyDoc,
-  "sprints.cancel": sprintsCancel as DummyDoc,
   "usage_records.list": usageRecordsList as DummyDoc,
   "issue_candidates.list": issueCandidatesList as DummyDoc,
   "users.get": usersGet as DummyDoc,
@@ -218,7 +203,6 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "ndf_auth_logins.cancel": ndfAuthLoginsCancel as DummyDoc,
   "spend_caps.update": spendCapsUpdate as DummyDoc,
   "audit_records.list": auditRecordsList as DummyDoc,
-  "sprints.create": sprintsCreate as DummyDoc,
   "notices.list": noticesList as DummyDoc,
   "notices.mark_read": noticesMarkRead as DummyDoc,
   "notification_targets.list": notificationTargetsList as DummyDoc,
@@ -593,7 +577,7 @@ function createDummyLink(win: Pick<Window, "sessionStorage"> & Partial<Pick<Wind
 }
 
 // R14 の今のログインを外す入口のダミー。サーバーへは送らず、確認の後にダミーのセッションの記録（つなぐ流れ・書いた後の記録）を
-// 片づけてサインインの画面へ移る。つながっていなければ使えないと返す（#28 の設計文書の「今のログインの外し」）
+// 片づけてサインインの画面へ移る。つながっていなければ使えないと返す（#28 の設計文書の「今のログインの連携の解除」）
 function createDummyUnlink(win: Pick<Window, "sessionStorage"> & Partial<Pick<Window, "location">>, connectivity: Connectivity): UnlinkCurrent {
   return async () => {
     if (!connectivity.online()) return { kind: "unavailable" };

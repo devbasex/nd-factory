@@ -21,9 +21,6 @@ type Row = [RouteId, string, RouteGroup, string, boolean];
 const ROWS: Row[] = [
   ["R1", "/signin", "signin", "signin", false],
   ["R2", "/", "main", "home", true],
-  ["R3", "/p/:projectId", "project", "sprints", true],
-  ["R4", "/p/:projectId/start", "project", "sprintStart", false],
-  ["R5", "/p/:projectId/sprints/:sprintId", "project", "sprintDetail", true],
   ["R6", "/p/:projectId/approvals/:approvalId", "project", "approvalDetail", true],
   ["R9", "/t/:teamId", "team", "team", false],
   ["R14", "/me", "me", "me", true],
@@ -54,7 +51,7 @@ export const titleKeyOf = (id: RouteId): MessageKey => ROUTES.find((r) => r.id =
 
 const PATTERNS = ROUTES.map((r) => new RegExp(`^${r.path.replace(/:\w+/g, "[^/]+")}/?$`));
 
-// 設定を 3 つの区分にまとめてやめたルート（R8・R10〜R13。#621）の古い URL と、移す先の R9 の項目（?item=）。
+// 設定を 3 つの区分にまとめてやめたチームのルート（R10〜R13。#621）の古い URL と、移す先の R9 の項目（?item=）。
 // ブックマークと、届いた通知から開けるようにする。番号は使い回さない
 const MOVED: readonly { pattern: RegExp; item: string | null; extra?: Readonly<Record<string, string>> }[] = [
   { pattern: /^\/t\/([^/]+)\/projects\/new\/?$/, item: "projects", extra: { new: "1" } },
@@ -63,7 +60,10 @@ const MOVED: readonly { pattern: RegExp; item: string | null; extra?: Readonly<R
   { pattern: /^\/t\/([^/]+)\/usage\/?$/, item: "usage" },
   { pattern: /^\/t\/([^/]+)\/audit\/?$/, item: "audit" },
 ];
+// プロジェクトの設定（R8。#621）
 const MOVED_PROJECT = /^\/p\/([^/]+)\/settings\/?$/;
+// プロジェクトのページ（R3・R4・R5。#632）。どれもセッションの一覧へ移す
+const MOVED_TO_SESSIONS = /^\/p\/([^/]+)(?:\/start|\/sprints\/[^/]+)?\/?$/;
 
 // 設定の「自分のマシン」で、そのマシンの環境の項目（版と更新の手順）を開く path
 export function machineSettingsPath(machineId: string | undefined): string {
@@ -72,7 +72,7 @@ export function machineSettingsPath(machineId: string | undefined): string {
 }
 
 export function isMapPath(pathname: string): boolean {
-  return PATTERNS.some((pattern) => pattern.test(pathname)) || MOVED.some((m) => m.pattern.test(pathname)) || MOVED_PROJECT.test(pathname);
+  return PATTERNS.some((pattern) => pattern.test(pathname)) || MOVED.some((m) => m.pattern.test(pathname)) || MOVED_PROJECT.test(pathname) || MOVED_TO_SESSIONS.test(pathname);
 }
 
 const teamSettingsPath = (teamId: string, params: Readonly<Record<string, string>>, search: string): string => {
@@ -82,21 +82,26 @@ const teamSettingsPath = (teamId: string, params: Readonly<Record<string, string
   return `${routePath("R9").replace(":teamId", encodeURIComponent(teamId))}${text === "" ? "" : `?${text}`}`;
 };
 
+/** やめたルートの移す先。teamId はヘッダーで選ぶチームで、変えないなら無い */
+export type Moved = { to: string; teamId?: string };
+
 /**
- * やめたルートの古い URL の移す先。古い URL でなければ null。プロジェクトの設定（R8）はプロジェクトのチームを引くので、
- * 枠の projects.list を読む前は "waiting"、見えないプロジェクトは "/" を返す。検索の値（?notice= など）は残す
+ * やめたルートの古い URL の移す先。古い URL でなければ null。プロジェクトの URL はプロジェクトのチームを引くので、
+ * プロジェクトを読む前は "waiting"、見えないプロジェクトは "/" を返す。検索の値（?notice= など）は残す
  */
-export function movedPath(pathname: string, search: string, projectTeams: ReadonlyMap<string, string> | null): string | "waiting" | null {
+export function movedPath(pathname: string, search: string, projectTeams: ReadonlyMap<string, string> | null): Moved | "waiting" | null {
   for (const { pattern, item, extra } of MOVED) {
     const teamId = pattern.exec(pathname)?.[1];
-    if (teamId !== undefined) return teamSettingsPath(decodeURIComponent(teamId), { ...(item === null ? {} : { item }), ...extra }, search);
+    if (teamId !== undefined) return { to: teamSettingsPath(decodeURIComponent(teamId), { ...(item === null ? {} : { item }), ...extra }, search) };
   }
-  const projectId = MOVED_PROJECT.exec(pathname)?.[1];
+  const settings = MOVED_PROJECT.exec(pathname)?.[1];
+  const projectId = settings ?? MOVED_TO_SESSIONS.exec(pathname)?.[1];
   if (projectId === undefined) return null;
   if (projectTeams === null) return "waiting";
   const id = decodeURIComponent(projectId);
   const teamId = projectTeams.get(id);
-  return teamId === undefined ? "/" : teamSettingsPath(teamId, { item: "projects", project: id }, search);
+  if (settings === undefined) return { to: `/${search}`, ...(teamId === undefined ? {} : { teamId }) };
+  return { to: teamId === undefined ? "/" : teamSettingsPath(teamId, { item: "projects", project: id }, search) };
 }
 
 export type ReturnKind = "return:signin" | "return:link" | "return:github" | "return:signout";

@@ -141,8 +141,9 @@ export const TABLES = defineTables([
       { name: "github_installation", skPattern: new RegExp(`^GHINST#${ID}#\\d+$`), codec: githubInstallationCodec, writes: "overwrite" },
     ],
   }),
+  // sprints と events は、廃止したスプリントの表（#632）。サービスは読み書きしないが、保存済みのデータを消さないので、表と索引を残す。
+  // 消すのは別の Issue で、持ち主の承認を受けてから
   table("sprints", {
-    // 終わっていないレーンだけが載る（終わると open_ の列を外す）。マシンへの割り当ての候補と、チームの枠を持つレーン・人を待つ課題の数
     indexes: [
       { name: "machine-lanes", partitionKey: "open_machine_id", sortKey: "queued_at", projection: ["project_id", "sprint_id", "lane_id"] },
       { name: "team-lanes", partitionKey: "open_team_id", sortKey: "queued_at", projection: ["project_id", "sprint_id", "lane_id", "waiting_issues"] },

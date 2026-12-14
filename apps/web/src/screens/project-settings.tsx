@@ -297,7 +297,7 @@ function AssignmentSection({ project, frame, owner, action, pending, withdrawalP
       <ConfirmDialog
         open={confirming === "transfer"}
         title={t("screens.projectSettings.transfer.title")}
-        body={t("screens.projectSettings.transfer.body", { count: project.unfinished_sprints })}
+        body={t("screens.projectSettings.transfer.body", { count: project.running_sessions })}
         confirmLabel={t("screens.projectSettings.actions.transfer")}
         onConfirm={confirm}
         onClose={() => setConfirming(null)}
@@ -322,7 +322,7 @@ function AssignmentSection({ project, frame, owner, action, pending, withdrawalP
   );
 }
 
-// 閉じる。確定待ちの操作で、確定すると見えなくなるのでオーガナイザーの一覧へ移る
+// 閉じる。確定待ちの操作で、確定すると見えなくなるので最初の画面へ移る
 function CloseSection({ project, action, locked }: { project: Project; action: SettingsAction; locked: boolean }) {
   const { t } = useI18n();
   const navigate = useNavigate();
@@ -353,7 +353,7 @@ function CloseSection({ project, action, locked }: { project: Project; action: S
       <ConfirmDialog
         open={open}
         title={t("screens.projectSettings.close.title")}
-        body={t("screens.projectSettings.close.body", { count: project.unfinished_sprints })}
+        body={t("screens.projectSettings.close.body", { count: project.running_sessions })}
         confirmLabel={t("screens.projectSettings.actions.close")}
         onConfirm={confirm}
         onClose={() => setOpen(false)}

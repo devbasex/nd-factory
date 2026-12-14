@@ -19,6 +19,7 @@ const ISSUES: Record<Language, (first: number, others: number) => string> = {
   en: (first, others) => ` (#${first}${others === 0 ? "" : ` and ${others} more`})`,
 };
 
+// sprint_ の 2 つは、廃止したスプリントの通知（#632）。廃止の前にできて、まだ送っていない通知だけが使う
 const TEXT: Record<Language, Record<Message["kind"], (issues: string) => string>> = {
   ja: {
     approval: (issues) => `承認を待っています${issues}。答えるまで進みません`,

@@ -72,17 +72,16 @@ async function registrationServer(over: { claim?: (index: number) => { status: n
   return seen;
 }
 
-async function run(opts: { answers: string[]; interactive?: boolean; tmux?: boolean }) {
+async function run(opts: { answers: string[]; interactive?: boolean; nodeVersion?: string }) {
   const fake = fakeIo({ home: root, answers: opts.answers, interactive: opts.interactive ?? true });
   fake.io.scriptPath = script;
-  if (opts.tmux === false) fake.io.exec = async () => Promise.reject(new Error("ENOENT"));
   const installs: number[] = [];
   const code = await setupCommand(dir, { api: server?.origin ?? "https://api.example.test", code: CODE, name: "acme-linux" }, fake.io, {
     version: "0.1.0",
     sleep: async () => undefined,
     probe: PROBE,
     helperSource: "// swift",
-    nodeVersion: "24.1.0",
+    nodeVersion: opts.nodeVersion ?? "24.1.0",
     procVersion: join(root, "no-proc-version"),
     install: async () => {
       installs.push(1);
@@ -147,11 +146,11 @@ describe("setupCommand", () => {
     expect(await exists(dir)).toBe(false);
   });
 
-  it("tmux が無ければ、直し方を出して何も作らない", async () => {
+  it("Node.js が古ければ、直し方を出して何も作らない", async () => {
     await registrationServer();
-    const result = await run({ answers: [CONFIRM], tmux: false });
+    const result = await run({ answers: [CONFIRM], nodeVersion: "22.0.0" });
     expect(result.code).toBe(1);
-    expect(result.err.join("\n")).toContain("tmux");
+    expect(result.err.join("\n")).toContain("Node.js 24 以上");
     expect(server!.requests).toHaveLength(0);
     expect(await exists(dir)).toBe(false);
   });

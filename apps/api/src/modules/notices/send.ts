@@ -29,8 +29,9 @@ export type Sender = (to: DestinationRow, message: Message, language: string | u
 
 // 通知から開く画面の URL。ID だけを持ち、notice は開いた画面が既読にする通知
 export function noticeUrl(webOrigin: string, row: Pick<NoticeRow, "project_id" | "target_id" | "notice_id">): string {
-  const page = row.target_id.startsWith("apr_") ? "approvals" : "sprints";
-  return `${webOrigin}/p/${row.project_id}/${page}/${row.target_id}?notice=${row.notice_id}`;
+  // 廃止したスプリントの通知（#632）は、開く画面がもう無いので最初の画面を開く
+  const page = row.target_id.startsWith("apr_") ? `/p/${row.project_id}/approvals/${row.target_id}` : "/";
+  return `${webOrigin}${page}?notice=${row.notice_id}`;
 }
 
 // できてから 60 分を過ぎた通知は送らない。Web Push の配信の側にも同じ時間で捨てさせる

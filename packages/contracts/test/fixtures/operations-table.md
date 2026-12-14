@@ -43,19 +43,11 @@
 | `project_transfers.accept` | `/v1/project_transfers/accept` | F6 | 依頼と材料の読み出しだけ（`project_transfers.list`） | `human_only` | 書く |
 | `project_transfers.delete` | `/v1/project_transfers/delete` | F6 | 依頼と材料の読み出しだけ（`project_transfers.list`） | `human_only` | 書く |
 | `projects.close` | `/v1/projects/close` | F6 | 依頼と材料の読み出しだけ（`projects.get`） | `human_only` | 書く |
-| `waiting_counts.get` | `/v1/waiting_counts/get` | F7・F14 | ツール | — | 読む（read） |
 | `issue_candidates.list` | `/v1/issue_candidates/list` | F8 | ツール | — | 読む（read） |
-| `sprints.create` | `/v1/sprints/create` | F8 | ツール（委任のアイテムは 403 `human_only`） | 手元のマシンで始めるアイテム（今はすべて）は `human_only`。マシンの持ち主本人の権限で動くため | 書く（run） |
-| `sprints.list` | `/v1/sprints/list` | F7・F9 | ツール | — | 読む（read） |
-| `sprints.get` | `/v1/sprints/get` | F9 | ツール | — | 読む（read） |
-| `lanes.list` | `/v1/lanes/list` | F9 | ツール | — | 読む（read） |
-| `progress_events.list` | `/v1/progress_events/list` | F9 | ツール | — | 読む（read） |
-| `lanes.resume` | `/v1/lanes/resume` | F13 | 依頼と材料の読み出しだけ（`lanes.list`） | `human_only` | 書く |
-| `sprints.cancel` | `/v1/sprints/cancel` | F10 | ツール | — | 書く（run） |
+| `waiting_counts.get` | `/v1/waiting_counts/get` | F7・F14 | ツール | — | 読む（read） |
 | `approvals.list` | `/v1/approvals/list` | F7・F11 | ツール | — | 読む（read） |
 | `approvals.get` | `/v1/approvals/get` | F11 | ツール（承認資料を含む） | — | 読む（read） |
 | `approvals.answer` | `/v1/approvals/answer` | F12 | 依頼と材料の読み出しだけ（`approvals.get`） | `human_only` | 書く |
-| `stopped_issues.list` | `/v1/stopped_issues/list` | F7・F13 | ツール | — | 読む（read） |
 | `notices.list` | `/v1/notices/list` | F14 | ツール | — | 読む（read） |
 | `notices.mark_read` | `/v1/notices/mark_read` | F14 | ツール | — | 書く（run） |
 | `notification_targets.list` | `/v1/notification_targets/list` | F15 | ツール | — | 読む（read） |
@@ -96,7 +88,7 @@
 | `ndf_auth_logins.code` | `/v1/ndf_auth_logins/code` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
 | `ndf_auth_logins.cancel` | `/v1/ndf_auth_logins/cancel` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
 | `usage.get` | `/v1/usage/get` | F19 | ツール | — | 読む（read） |
-| `usage_records.list` | `/v1/usage_records/list` | F9・F19 | ツール | — | 読む（read） |
+| `usage_records.list` | `/v1/usage_records/list` | F19 | ツール | — | 読む（read） |
 | `spend_caps.update` | `/v1/spend_caps/update` | F19 | 依頼と材料の読み出しだけ（`usage.get`） | `human_only` | 書く |
 | `audit_records.list` | `/v1/audit_records/list` | F20 | ツール | — | 読む（read） |
 | `organizers.list` | `/v1/organizers/list` | F24 | ツール | — | 読む（read） |
@@ -124,9 +116,9 @@
 | `/v1/runner/organizer_receipts/create` |
 | `/v1/runner/organizer_transcripts/create` |
 | `/v1/machine/heartbeats/create` |
-| `/v1/machine/lane_instructions/list` |
-| `/v1/machine/lane_instruction_results/create` |
 | `/v1/machine/approvals/create` |
+| `/v1/machine/approval_answers/list` |
+| `/v1/machine/approval_answer_results/create` |
 | `/v1/machine/local_messages/create` |
 | `/v1/machine/local_inputs/list` |
 | `/v1/machine/local_input_results/create` |
@@ -145,8 +137,8 @@
 | 操作とルート | 課題 |
 | --- | --- |
 | F1〜F3（`sessions.*`・`users.*`・`login_links.*`・`logins.*`・`teams.*`・`seats.*`・`invitations.*`） | #4 |
-| F4〜F6（`projects.*`・`github_installations.*`・`repositories.*`・`project_transfers.*`） | #5 |
-| F7〜F10・F17（`waiting_counts.get`・`issue_candidates.list`・`sprints.*`・`lanes.list`・`progress_events.list`・`execution_settings.*`・`model_keys.*`）と `lanes.resume`、ランナー向けの 6 つの HTTP のルート（オーガナイザーのルートを除く）、レーンの指示を受け渡す 2 つのルート（`/v1/machine/lane_instructions/list`・`/v1/machine/lane_instruction_results/create`） | #6 |
+| F4〜F6・F8（`projects.*`・`github_installations.*`・`repositories.*`・`project_transfers.*`・`issue_candidates.list`） | #5 |
+| F17（`execution_settings.*`・`model_keys.*`）と、ランナー向けの 6 つの HTTP のルート（オーガナイザーのルートを除く） | #6 |
 | F18（`machines.*`）と手元のマシンのハートビートのルート（`/v1/machine/heartbeats/create`） | #7 |
 | F18 の配布物と F27（`machine_downloads.list`・`local_sessions.*`・`local_messages.*`）と手元の会話を送るルート `/v1/machine/local_messages/create` | #399 |
 | F28（`local_inputs.*`）と手元の入力を受け渡す 2 つのルート（`/v1/machine/local_inputs/list`・`/v1/machine/local_input_results/create`） | #400 |
@@ -157,7 +149,7 @@
 | F35 の同時実行の上限（`machine_concurrency.*`） | #628 |
 | F27 の `ndf run` の進み具合（`local_runs.*`） | #402 |
 | F31 のセッションのキュー（`session_queues.*`） | #625 |
-| F11〜F13（`approvals.*`・`stopped_issues.list`）と、承認資料を送るルート `/v1/machine/approvals/create` | #8 |
+| F7・F11・F12（`waiting_counts.get`・`approvals.*`）と、承認資料を送るルート `/v1/machine/approvals/create`、答えを受け渡す 2 つのルート（`/v1/machine/approval_answers/list`・`/v1/machine/approval_answer_results/create`） | #8 |
 | F14・F15（`notices.*`・`notification_targets.*`） | #286 |
 | F16・F20（`delegations.*`・`audit_records.list`） | #11 |
 | F19（`usage.get`・`usage_records.list`・`spend_caps.update`） | #29 |
@@ -171,9 +163,6 @@
 
 | 操作 |
 | --- |
-| `sprints.create` |
-| `sprints.cancel` |
-| `lanes.resume` |
 | `approvals.answer` |
 | `delegations.create` |
 | `machines.create` |

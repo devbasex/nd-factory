@@ -38,9 +38,9 @@ export type ScheduledDeps = {
   // 手元のマシンのモジュールの buildRetire（マシンを登録解除にし、削除待ちのフラグを作り、接続の行を消し、持ち主のマシンの数を引く書き込み。
   // マシンの行の版を条件にする）。起点がモジュールの入口から渡す。この部品は modules/machines を import しない
   readonly buildRetire: (row: MachineRow, kind: "owner_deleted", nowMs: number) => readonly TransactItem[];
-  // スプリントのモジュールの failMachineLanes。登録を解除したマシンのレーンを失敗にする
-  readonly failLanes: (machineId: string) => Promise<void>;
-  // プロジェクトのモジュールの settleTransfers。割り当てを移すプロジェクトのスプリントを止め、取り下げた移しを片づける
+  // 承認のモジュールの closeMachineApprovals。登録を解除したマシンの、待っている承認の依頼を取り消す
+  readonly closeApprovals: (machineId: string) => Promise<void>;
+  // プロジェクトのモジュールの settleTransfers。割り当てを移すプロジェクトのセッションを止め、取り下げた移しを片づける
   readonly settleTransfers: (outOfTime: () => boolean) => Promise<void>;
   // 接続の行を消した後に、その WebSocket の接続を切る
   readonly closeConnection: (connectionId: string) => Promise<void>;
@@ -183,8 +183,8 @@ function sampleOf(errors: ReadonlySet<string>): string[] {
 async function purgeMachineStep(deps: ScheduledDeps, machineId: string, remainingMs: () => number): Promise<Step> {
   return guarded(async () => {
     const pk = `MACHINE#${machineId}`;
-    // 会話より先にレーンを閉じる。途中で投げたらフラグが残り、次の回が続ける
-    await deps.failLanes(machineId);
+    // 会話より先に承認の依頼を閉じる。途中で投げたらフラグが残り、次の回が続ける
+    await deps.closeApprovals(machineId);
     const outcome = await purgePartition(deps, pk, "PURGE", remainingMs);
     if (outcome === "partial") return "partial";
     // 残りが無いときだけフラグを消す

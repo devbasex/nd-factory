@@ -59,7 +59,7 @@ export const timeOf = (iso: string | null): number => (iso === null ? 0 : Date.p
 const latestOf = (times: readonly (string | null)[]): string | null =>
   times.reduce<string | null>((latest, at) => (at !== null && timeOf(at) > timeOf(latest) ? at : latest), null);
 
-// オーガナイザーを先に、レーンを後に、それぞれ最後に受けた時刻の新しい順
+// オーガナイザーを先に、Issue の実行（conductor）を後に、それぞれ最後に受けた時刻の新しい順
 const byRoleThenTime = (a: SessionData, b: SessionData): number =>
   Number(a.row.role === "conductor") - Number(b.row.role === "conductor") || timeOf(b.row.last_chunk_at) - timeOf(a.row.last_chunk_at);
 

@@ -99,7 +99,7 @@ const ioOf = (screenDevice: ScreenDevice | null): ScreenIo => ({
 });
 
 const frameOf = (role: Role, reloadPlaces: () => void): FrameState => ({
-  places: [{ to: `/t/${TEAM_ID}`, name: "acme" }],
+  projectNames: new Map(),
   // 利用量と上限の項目が、チームのプロジェクトの費用の記録を読む
   projectTeams: new Map(),
   teams: [{ team_id: TEAM_ID, name: "acme", my_role: role }],

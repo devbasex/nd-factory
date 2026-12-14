@@ -74,7 +74,7 @@ const ioOf = (screenDevice: ScreenDevice | null): ScreenIo => ({
 });
 
 const frameOf = (role: Role): FrameState => ({
-  places: [{ to: `/p/${PROJECT_ID}`, name: "acme-web" }],
+  projectNames: new Map([[PROJECT_ID, "acme-web"]]),
   projectTeams: new Map([[PROJECT_ID, TEAM_A]]),
   teams: [
     { team_id: TEAM_A, name: "acme", my_role: "owner" },
@@ -224,12 +224,12 @@ describe("プロジェクトの設定（R8）", () => {
     expect(buttonNamed(section(host, "assignment"), "取り下げる")).toBeUndefined();
   });
 
-  it("移すの確認のダイアログに、止まる（終わっていない）スプリントの数を出す。やめれば送らない", async () => {
+  it("移すの確認のダイアログに、止まるセッションの数を出す。やめれば送らない", async () => {
     const { host, named } = settingsScreen(handlerOf());
     await rowsReady(host);
     choose(section(host, "assignment").querySelector("select"), TEAM_B);
     click(buttonNamed(section(host, "assignment"), "移す"));
-    expect(host.querySelector('[role="dialog"]')?.textContent).toContain(`終わっていないスプリント ${PROJECT["unfinished_sprints"] as number} 件を取り消します`);
+    expect(host.querySelector('[role="dialog"]')?.textContent).toContain(`動いているセッション ${PROJECT["running_sessions"] as number} 件を止めます`);
     click(dialogButton(host, "やめる"));
     expect(named("project_transfers.create")).toHaveLength(0);
   });
@@ -278,7 +278,7 @@ describe("プロジェクトの設定（R8）", () => {
   });
 
   it.each([
-    ["sprints_not_finished", "終わっていないスプリントがあるため、閉じられません。先に終えるか取り消してください"],
+    ["sessions_not_stopped", "動いているセッションがあるため、閉じられません。先に止めてください"],
     ["organizers_not_ended", "終わっていないオーガナイザーがあるため、閉じられません。先に終えてください"],
   ])("閉じるが 409 %s で拒まれたら、その理由を出す", async (reason, text) => {
     const { host } = settingsScreen(handlerOf({ "projects.close": () => ({ ok: false, status: 409, reason }) }), { device: deviceOf().device });

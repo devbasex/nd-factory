@@ -8,7 +8,6 @@
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d002",
           "gate": "design",
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
-          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
           "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
           "organizer_title": "ログイン画面の課題を進める",
           "issues": [
@@ -24,7 +23,6 @@
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d012",
           "gate": "other",
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
-          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
           "organizer_id": null,
           "organizer_title": null,
           "issues": [
@@ -40,7 +38,6 @@
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d022",
           "gate": "merge",
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
-          "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
           "organizer_id": null,
           "organizer_title": null,
           "issues": [
@@ -60,7 +57,6 @@
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d062",
           "gate": "release",
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
-          "sprint_id": null,
           "organizer_id": null,
           "organizer_title": null,
           "issues": [],
@@ -78,7 +74,6 @@
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d072",
           "gate": "ask",
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
-          "sprint_id": null,
           "organizer_id": null,
           "organizer_title": null,
           "issues": [],
@@ -96,7 +91,6 @@
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d042",
           "gate": "design",
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
-          "sprint_id": null,
           "organizer_id": null,
           "organizer_title": null,
           "issues": [
@@ -112,7 +106,6 @@
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d052",
           "gate": "design",
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
-          "sprint_id": null,
           "organizer_id": null,
           "organizer_title": null,
           "issues": [
@@ -141,7 +134,6 @@
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d002",
           "gate": "issue_request",
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
-          "sprint_id": null,
           "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
           "organizer_title": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
           "issues": [
@@ -204,7 +196,6 @@
             "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d002",
             "gate": "design",
             "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
-            "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
             "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
             "organizer_title": "ログイン画面の課題を進める",
             "issues": [
@@ -220,7 +211,6 @@
             "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d012",
             "gate": "other",
             "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
-            "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
             "organizer_id": null,
             "organizer_title": null,
             "issues": [
@@ -236,7 +226,6 @@
             "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d042",
             "gate": "design",
             "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
-            "sprint_id": null,
             "organizer_id": null,
             "organizer_title": null,
             "issues": [
@@ -252,7 +241,6 @@
             "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d052",
             "gate": "design",
             "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
-            "sprint_id": null,
             "organizer_id": null,
             "organizer_title": null,
             "issues": [
@@ -276,7 +264,6 @@
             "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d022",
             "gate": "merge",
             "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
-            "sprint_id": "spr_01935b4e-7c2a-7d10-8f3e-00000000d001",
             "organizer_id": null,
             "organizer_title": null,
             "issues": [
@@ -296,7 +283,6 @@
             "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d062",
             "gate": "release",
             "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
-            "sprint_id": null,
             "organizer_id": null,
             "organizer_title": null,
             "issues": [],
@@ -314,7 +300,6 @@
             "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d072",
             "gate": "ask",
             "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
-            "sprint_id": null,
             "organizer_id": null,
             "organizer_title": null,
             "issues": [],

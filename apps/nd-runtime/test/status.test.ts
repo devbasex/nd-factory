@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { OUTDATED_FILE } from "../src/client.ts";
-import { readState, updateState, writeState } from "../src/state.ts";
+import { readState, writeState } from "../src/state.ts";
 import {
   PAUSE_LOG_FILE,
   PAUSE_LOG_LOCK,
@@ -64,12 +64,11 @@ function sampleSnapshot(over: Partial<RuntimeSnapshot> = {}): RuntimeSnapshot {
       { container_id: "host", session_id: "w-org", name: "オーガナイザー", role: "organizer", state: "sending", has_status: true, transcript_path: "/home/u/.claude/projects/p/a.jsonl" },
       { container_id: "host", session_id: "w-quiet", name: "秘密の作業", role: "conductor", state: "no_relay" },
       { container_id: "host", session_id: "w-bad", state: "rejected", reason: "config_dir_not_allowed" },
-      { container_id: "c1-aaaaaa", container_name: "開発 1", session_id: "w-c1", name: "レーン", role: "conductor", state: "sending", has_status: false },
+      { container_id: "c1-aaaaaa", container_name: "開発 1", session_id: "w-c1", name: "実装", role: "conductor", state: "sending", has_status: false },
     ],
     collector: "running",
     containers: [{ container_id: "c1-aaaaaa", container_name: "開発 1", state: "running", changed_at: "2026-12-10T01:04:00.000Z" }],
     run_repos: [],
-    lane_problems: [],
     log_dir: join(dir, "logs"),
     log_error: false,
     ...over,
@@ -125,24 +124,6 @@ describe("statusCommand", () => {
     expect(text).toContain("/work/acme-app: 2 件を送る");
     expect(text).toContain("#103: 送らない（出力の形が、知っている形と違う）");
     expect(text).toContain(`ndf run --status: 送らない（${label}`);
-  });
-
-  it("画面から流すことを許したリポジトリと、今流せない理由を出す。許していなければ何も出さない", async () => {
-    await registered();
-    await runAlive();
-    await writeRuntimeStatus(dir, sampleSnapshot({ lane_problems: ["tmux_missing", "ndf_too_old"] }));
-    const shown = async (): Promise<string> => {
-      const fake = fakeIo({ home: root });
-      await statusCommand(dir, { json: false }, fake.io);
-      return fake.out.join("\n");
-    };
-    expect(await shown()).not.toContain("画面から流すことを許した");
-    await updateState(dir, (state) => ({ ...state, lane_repos: [{ path: "/work/acme-web", repo: "acme/web", concurrency: 2 }, { path: "/work/acme-api", repo: "acme/api", concurrency: null }] }));
-    const text = await shown();
-    expect(text).toContain("acme/web（/work/acme-web）: 同時の数 2");
-    expect(text).toContain("acme/api（/work/acme-api）: 同時の数 NDF の設定のまま");
-    expect(text).toContain("今は流せません: tmux が見つからない");
-    expect(text).toContain("今は流せません: ndf が --detach か --stop を知らない");
   });
 
   it("--json は同じ中身を JSON で出す", async () => {
