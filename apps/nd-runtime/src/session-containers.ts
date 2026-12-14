@@ -56,6 +56,8 @@ export type SessionManagerDeps = {
 export type SessionManager = {
   /** Docker を使えるかと、このマシンにある自分の作ったコンテナ */
   state(): Promise<HeartbeatContainers>;
+  /** 動いているセッションのコンテナの中で、コマンドを打つ実行器 */
+  runnerOf(sessionId: string, command: string): CommandRunner;
   /**
    * 受け取った指示を裏で処理する。セッションごとに 1 つずつ順に進め、処理の途中の指示と、結果を送っていない指示は二重に受けない。
    * `enabledTeams` は使用するチームの写しで、受け取るたびに置き換える。ここに無いチームのセッションは始めない
@@ -445,6 +447,10 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   };
 
   return {
+    runnerOf: (sessionId, command) => (args, opts = {}) => {
+      const { cwd, ...rest } = opts;
+      return docker(["exec", ...(cwd === undefined ? [] : ["--workdir", cwd]), sessionNames(sessionId, machineId).container, command, ...args], rest);
+    },
     state: async () => {
       const state = await version();
       const free = Math.max(0, Math.floor((deps.freeMemory ?? freemem)()));

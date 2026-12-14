@@ -25,6 +25,7 @@ import {
   type QuestionState,
   type SessionMessage,
   type SocketMessage,
+  type WantedApproval,
   type WatchedLane,
 } from "@nd-factory/contracts/machine-endpoint";
 import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, HOST_CONTAINER_ID, type LaneReport, OPEN_QUESTIONS_MAX, PLACES_MAX, SESSION_CONTAINERS_MAX, type SessionQueue } from "@nd-factory/contracts/rows/local";
@@ -98,6 +99,7 @@ import { processStart } from "./processes.ts";
 import { listQuestions, planAnswers, putAnswer, questionsDir, type AnswerInput } from "./questions.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendView } from "./schedule.ts";
 import { hostProjectsRoots, type SessionNotice, subagentsDir } from "./sessions.ts";
+import { type PlaceApprovals, readSessionApprovals, sessionApprovalDue, type SessionPlace, waitingPlaces } from "./session-approvals.ts";
 import { createSessionManager, sessionNames } from "./session-containers.ts";
 import { readSessionQueue } from "./session-queues.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
@@ -372,6 +374,11 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let watchedLanes: WatchedLane[] = [];
   let laneStatuses: (RepoStatus & { repository: string | null })[] = [];
   let sentLaneRuns = "[]";
+  /** セッションのコンテナの実行が待っている承認（読み終えるまでは null）と、最後の応答が資料を求めたもの、最後に 2xx を受けた要約値の一覧（メモリ） */
+  let placeApprovals: PlaceApprovals[] | null = null;
+  let wantedApprovals: readonly WantedApproval[] = [];
+  let sentWaiting: string | null = null;
+  const waitingNow = (): string | null => (placeApprovals === null ? null : JSON.stringify(waitingPlaces(placeApprovals)));
   /** レーンを流すための用意（許したリポジトリがあり、まだ調べ終えていない間は null）と、最後に 2xx を受けたその値 */
   let lanes: LaneReport | null = (initial.lane_repos ?? []).length === 0 ? { repos: [], max_lanes: MAX_LANES, problems: [] } : null;
   let sentLanes: string | null = null;
@@ -404,11 +411,13 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       // 進みを知らせるレーンのリポジトリは、一覧に出すもの（run_repos）に入っていなくても読む。一覧には足さない
       const wanted = (state?.lane_repos ?? []).filter((r) => !runRepos.includes(r.path) && watchedLanes.some((lane) => lane.repository.toLowerCase() === r.repo.toLowerCase()));
       const laneRead = await readNdfRuns(ndf, wanted.map((r) => r.path), at, signal);
+      const waiting = await readSessionApprovals(await sessionPlaces(), signal);
       const statuses = watchedLanes.length === 0 ? [] : await Promise.all([...read.statuses, ...laneRead.statuses].map(async (s) => ({ ...s, repository: await githubRepoOf(git, s.path, signal) })));
       if (signal?.aborted === true) return;
-      const changed = JSON.stringify(read) !== JSON.stringify(ndfRuns) || JSON.stringify(statuses) !== JSON.stringify(laneStatuses);
+      const changed = JSON.stringify(read) !== JSON.stringify(ndfRuns) || JSON.stringify(statuses) !== JSON.stringify(laneStatuses) || JSON.stringify(waiting) !== JSON.stringify(placeApprovals);
       ndfRuns = read;
       laneStatuses = statuses;
+      placeApprovals = waiting;
       for (const { reason } of [...read.repos, ...laneRead.repos].flatMap((repo) => repo.rejected)) log("ndf_run_not_read", { reason });
       const queuesChanged = paused ? false : await readQueues(at);
       if (changed || queuesChanged) waker.wake();
@@ -426,6 +435,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     ndf,
     git,
     nowMs: now,
+    sessionPlace: async (containerId) => (await sessionPlaces()).find((place) => place.container_id === containerId) ?? null,
     signal,
     onDone: () => {
       // 起動や停止の後は、次の間隔を待たずに進みを読む
@@ -446,6 +456,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     onProblem: (reason) => log("session_container_problem", { reason }),
   });
   let sessionInstructionsDue = false;
+  /** 動いているセッションのコンテナ。会話のコンテナの ID は、セッションの ID と同じ */
+  const sessionPlaces = async (): Promise<SessionPlace[]> =>
+    ((await sessionContainers.state()).sessions ?? []).flatMap((s) => (s.state === "running" ? [{ container_id: s.session_id, run: (command: string) => sessionContainers.runnerOf(s.session_id, command) }] : []));
   /** 最後に読んだセッションのキュー（セッションの ID ごと）と、最後に 2xx を受けたその値（メモリ。起動の後に 1 回は送る） */
   const sessionQueues = new Map<string, SessionQueue>();
   const sentQueues = new Map<string, string>();
@@ -675,12 +688,15 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     }
   };
 
+  /** 次に送る承認資料。サーバーが求めたもののうち、今も待っているもの */
+  const nextApproval = () => approvalDue(watchedLanes, laneStatuses) ?? sessionApprovalDue(wantedApprovals, placeApprovals ?? []);
   const buildView = (at: number, quiet: boolean): SendView => {
     const connected = socket.handle?.connected() === true;
     const unreported =
       runsChanged() ||
       (!paused && changedQueues().length > 0) ||
       JSON.stringify(laneRunsOf(watchedLanes, laneStatuses)) !== sentLaneRuns ||
+      waitingNow() !== sentWaiting ||
       lanesChanged() ||
       endedSessions().length > 0 ||
       reportedAll().some(isUnreported);
@@ -704,7 +720,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       laneResultsDue: !paused && laneRunner.results().length > 0,
       sessionInstructionsDue: !paused && sessionInstructionsDue,
       sessionReportsDue: !paused && sessionContainers.reports().length > 0,
-      approvalDue: !paused && approvalDue(watchedLanes, laneStatuses) !== null,
+      approvalDue: !paused && nextApproval() !== null,
       intervalMs: connected ? intervalMs : Math.min(intervalMs, DISCONNECTED_INTERVAL_MS),
       lastRoundAtMs,
     };
@@ -820,6 +836,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       ...(statuses.length > 0 ? { statuses } : {}),
       ...(quiet || ndfRuns === null || !runsChanged() ? {} : { runs: ndfRuns.runs }),
       ...(laneRuns.length === 0 ? {} : { lane_runs: laneRuns }),
+      ...(paused || placeApprovals === null ? {} : { approvals_waiting: waitingPlaces(placeApprovals) }),
       // 会話を送らない設定（muted）でも、流すことを許したリポジトリは知らせる
       ...(paused || lanes === null ? {} : { lanes }),
       paused,
@@ -1038,10 +1055,12 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     if (response?.has_lane_instructions === true) instructionsDue = true;
     if (response?.has_session_instructions === true) sessionInstructionsDue = true;
     sentLaneRuns = JSON.stringify(body.lane_runs ?? []);
+    if (body.approvals_waiting !== undefined) sentWaiting = JSON.stringify(body.approvals_waiting);
     if (response !== undefined) {
       // 新しいレーンが来たら、次の間隔を待たずに読む
       if ((response.lanes ?? []).some((lane) => !watchedLanes.some((known) => known.lane_id === lane.lane_id))) runsPollAtMs = 0;
       watchedLanes = response.lanes ?? [];
+      wantedApprovals = response.approvals_wanted ?? [];
     }
     markStatusesSent(pendingStatuses.slice(0, body.statuses?.length ?? 0));
     if (body.runs !== undefined) sentRuns = JSON.stringify(body.runs);
@@ -1109,14 +1128,15 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
 
   /** 求められた承認資料を 1 件送る。受けたか拒まれたら、次のハートビートの応答が求めるまで送らない */
   const doApproval = async (): Promise<Step> => {
-    const request = approvalDue(watchedLanes, laneStatuses);
+    const request = nextApproval();
     if (request === null) return {};
     lastRequestAtMs = now();
     lastRequestKind = "approval";
     const result = await sendSigned("approvals/create", request, ctx);
     const failed: Exclude<SendResult, { kind: "ok" }> | null = result.kind !== "ok" ? result : approvalResponse.safeParse(result.body).success ? null : { kind: "retry", reason: "response_invalid" };
     if (failed === null || failed.kind === "rejected") {
-      watchedLanes = watchedLanes.map((lane) => (lane.lane_id === request.lane_id ? { ...lane, approvals_wanted: lane.approvals_wanted?.filter((issue) => issue !== request.issue) } : lane));
+      if (!("lane_id" in request)) wantedApprovals = wantedApprovals.filter((w) => w.container_id !== request.container_id || w.digest !== request.digest);
+      else watchedLanes = watchedLanes.map((lane) => (lane.lane_id === request.lane_id ? { ...lane, approvals_wanted: lane.approvals_wanted?.filter((issue) => issue !== request.issue) } : lane));
     }
     if (failed !== null) return handleFailure(failed);
     await afterOk();

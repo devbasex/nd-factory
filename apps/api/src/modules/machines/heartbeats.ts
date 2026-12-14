@@ -124,7 +124,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   // （同じ一覧が次のハートビートでもう一度来るので、そこから続く）
   let laneReply: LaneHeartbeat = {};
   try {
-    laneReply = await lanes.heartbeat(deps.db, { machine: { ...row, ...(set as Partial<typeof row>) }, runs: request.lane_runs ?? [], paused: request.paused, nowMs, log: context.log });
+    laneReply = await lanes.heartbeat(deps.db, { machine: { ...row, ...(set as Partial<typeof row>) }, runs: request.lane_runs ?? [], waiting: request.approvals_waiting, containers: request.containers?.sessions, paused: request.paused, nowMs, log: context.log });
   } catch (error) {
     context.log.error("レーンの進みを書けない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
   }

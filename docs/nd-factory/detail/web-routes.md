@@ -72,8 +72,8 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 | S1 始める（課題 1 つ） | スプリントの一覧 →「始めました」 | 3 | 1 | 2 秒 |
 | S1 始める（課題 n 個） | 同じ | 2 + n | 1 | 2 秒 |
 | S2 いま | アプリを開く → 最後に開いたセッションの会話と、ベルの件数 | 0 | 1 | 端末の写しから 1 秒、最新まで 3 秒 |
-| S3 承認 | 承認待ちの行か会話の項目 → 確定 | 2 | 1 | 2 秒 |
-| S3 差し戻し | 同じ | 3 | 1 | 2 秒 |
+| S3 承認 | 承認待ちの行か会話の承認カード → 資料を読む → 確定 | 2 | 1 | 2 秒 |
+| S3 却下 | 同じ | 3 | 1 | 2 秒 |
 | S5 通知から承認 | 端末の通知 → 確定 | 2 | 1 | 通知を押してから 2 秒で読める |
 | S5 Slack から承認 | Slack の URL → 確定 | 2 | 1 | 同じ |
 | S6 移動中に読む | オフラインで開く → 承認資料 | 2 | 2 | 端末の写しから 1 秒 |
@@ -109,7 +109,7 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 | R9 `/t/:teamId` | 設定の「チーム」。名前・メンバーと招待・GitHub との接続・プロジェクト（作る・設定・移す）・利用量と上限・監査ログを項目に並べる。実行の場所の操作は、選べる場所が自分のマシンだけの間は項目を出さずに残す | F3・F4・F5・F6・F17・F19・F20 | `teams.get`・`teams.update`・`teams.create`・`seats.list`・`seats.update`・`seats.delete`・`invitations.list`・`invitations.create`・`invitations.delete`・`invitations.accept`・`projects.list`・`project_transfers.list`・`project_transfers.accept`・`projects.get`・`projects.update`・`repositories.list`・`repositories.add`・`repositories.remove`・`github_installations.list`・`project_transfers.create`・`project_transfers.delete`・`projects.close`・`sprints.list`・`lanes.list`・`github_installations.start`・`github_installations.verify`・`github_installations.link`・`projects.create`・`execution_settings.get`・`execution_settings.update`・`model_keys.list`・`model_keys.create`・`model_keys.delete`・`usage.get`・`usage_records.list`・`spend_caps.update`・`audit_records.list` | 読めない |
 | R14 `/me` | 設定の「自分」。一般・サインイン方法・通知・委任・所属チーム（作る・抜ける）を項目に並べる | F1・F2・F3・F15・F16 | `users.get`・`users.update`・`login_links.create`・`logins.create`・`logins.delete`・`notification_targets.list`・`notification_targets.create`・`notification_targets.update`・`notification_targets.test`・`notification_targets.delete`・`delegations.list`・`delegations.create`・`delegations.revoke`・`sessions.delete`・`teams.create`・`seats.leave` | 読める |
 | R16 `/approvals` | 承認待ちの一覧 | F7・F9・F11・F13・F14・F24 | `organizers.list`・`approvals.list`・`stopped_issues.list`・`sprints.list`・`waiting_counts.get`・`notices.list`・`notices.mark_read` | 読める |
-| R17 `/m/:machineId/c/:containerId/sessions/:sessionId` | 手元の会話と、セッションのキュー・実行の詳細の補助パネル。始めたばかりのセッションは、準備の段階と開始の画面を出す | F27・F28・F30・F31・F8 | `machines.list`・`local_sessions.list`・`local_messages.list`・`local_inputs.list`・`local_inputs.create`・`local_inputs.withdraw`・`session_containers.list`・`session_containers.resume`・`session_queues.list`・`issue_candidates.list` | 読める |
+| R17 `/m/:machineId/c/:containerId/sessions/:sessionId` | 手元の会話と、承認資料・セッションのキュー・実行の詳細の補助パネル。始めたばかりのセッションは、準備の段階と開始の画面を出す | F27・F28・F30・F31・F8 | `machines.list`・`local_sessions.list`・`local_messages.list`・`local_inputs.list`・`local_inputs.create`・`local_inputs.withdraw`・`session_containers.list`・`session_containers.resume`・`session_queues.list`・`issue_candidates.list`・`approvals.list`・`approvals.get`・`approvals.answer`・`notices.mark_read` | 読める |
 | R19 `/me/machines` | 設定の「自分のマシン」。マシンを選び、動作環境・使用するチーム・コンテナ・同時実行の上限・登録の解除を項目に並べる。登録はダイアログ | F18・F27・F33・F35 | `machines.list`・`machines.create`・`machines.delete`・`machine_teams.update`・`machine_downloads.list`・`machine_registrations.create`・`machine_registrations.get`・`local_sessions.list` | 読めない |
 
 R1 の画面は、つながらなくても開けるが、サインインはできない。
@@ -132,7 +132,7 @@ R19 は、マシンの写しを端末に置くまで、つながらないと読�
 | --- | --- | --- | --- |
 | サインイン。変えない | R1 `/signin` | 読めない | — |
 | 最初の画面。セットアップの途中なら R18 へ移すことを足す | R2 `/` | 読める | [#630](https://github.com/devbasex/nd-factory/issues/630) |
-| 承認資料だけの画面 | R6 `/p/:projectId/approvals/:approvalId` | 読める | [#623](https://github.com/devbasex/nd-factory/issues/623) |
+| 承認資料だけの画面。会話が残っていれば R17 のパネルへ移す | R6 `/p/:projectId/approvals/:approvalId` | 読める | — |
 | サインイン直後のセットアップ | R18 `/setup` | 読めない | [#630](https://github.com/devbasex/nd-factory/issues/630) |
 | 設定の「自分のマシン」。マシンの写しを端末に置き、つながらなくても読めるようにする | R19 `/me/machines` | 読める。コンテナの操作と認証は押せない | 決めていない |
 | マシンの登録。今は R19 のダイアログで行う | R20 `/me/machines/new` | 読めない | — |
@@ -176,11 +176,11 @@ R19 は、マシンの写しを端末に置くまで、つながらないと読�
 | 下端の帯 | 枠 | `machines.list`・`local_runs.list` | Claude アカウントの使用率（[#626](https://github.com/devbasex/nd-factory/issues/626)） | 出さない |
 | 会話・過去の会話・ターミナル | R17 | `local_sessions.list`・`local_messages.list`・`local_inputs.list`・`local_inputs.create`・`local_inputs.withdraw` | — | 読める |
 | 再開・停止 | R17・R19 | `session_containers.stop`・`session_containers.resume` | —。再開は準備の画面にだけあり、停止の画面はこれから | 押せない |
-| 承認カード | R17 | `approvals.list`・`approvals.answer` | セッションの実行から承認の依頼を作ること（[#623](https://github.com/devbasex/nd-factory/issues/623)）。答えを NDF へ渡すこと（[#614](https://github.com/devbasex/nd-factory/issues/614)） | 読める |
+| 承認カード | R17 | `approvals.list`・`approvals.get`・`approvals.answer` | 答えを NDF へ渡すこと（[#614](https://github.com/devbasex/nd-factory/issues/614)） | 読める |
 | 標準の質問のカード | R17 | `local_messages.list`・`local_inputs.create`・`local_inputs.withdraw` | —（選択肢の説明と見本は会話ログから読む） | 読める |
 | `ndf ask` の質問のカード | R17 | — | 質問を読む・答える（[#629](https://github.com/devbasex/nd-factory/issues/629)） | 読める |
-| 承認資料（概要・差分・確認結果） | R17 のパネル・R6 | `approvals.get`・`approvals.answer`・`notices.mark_read` | NDF の新しい材料を形に足す（[#623](https://github.com/devbasex/nd-factory/issues/623)） | 開いたことのあるものは読める |
-| リリースの確認（概要・含まれる PR） | R17 のパネル | — | リリースの材料を読む・答える（[#623](https://github.com/devbasex/nd-factory/issues/623)）。質問の操作では受けない | 同上 |
+| 承認資料（概要・差分・確認結果） | R17 のパネル・R6 | `approvals.get`・`approvals.answer`・`notices.mark_read` | — | 開いたことのあるものは読める |
+| リリースの確認（概要・含まれる PR） | R17 のパネル・R6 | `approvals.get`・`approvals.answer`・`notices.mark_read` | —。質問の操作では受けない | 同上 |
 | 判断資料（概要・選択肢の比較・根拠） | R17 のパネル | — | 質問の材料を読む（[#629](https://github.com/devbasex/nd-factory/issues/629)） | 同上 |
 | キューの帯・キューのパネル | R17 | `session_queues.list` | — | 端末に残さない。画面を開いている間は、最後に読んだ値を出す |
 | 実行の詳細 | R17 のパネル | `session_queues.list` | — | 同上 |
@@ -226,8 +226,6 @@ e2e が数える上の表は、画面を替える Issue が、次の行に合わ
 | --- | --- | --- | --- |
 | S1 始める | 「新しいセッション」→ 準備が始まる（プロジェクトとマシンは選んである） | 2 | 決めていない |
 | S1 最初の作業を頼む | 開始の画面 → 勧める作業を送る | 2 | 決めていない |
-| S3 承認 | 会話の承認カード → 資料を読む → 確定 | 2 | [#623](https://github.com/devbasex/nd-factory/issues/623) |
-| S3 却下 | 同じ。理由の欄を開く 1 手を足す | 3 | [#623](https://github.com/devbasex/nd-factory/issues/623) |
 | S4 質問に答える | 会話の質問のカード → 選ぶ → 送る | 2 | [#624](https://github.com/devbasex/nd-factory/issues/624) |
 | S5 ベルから承認 | ベル → 承認資料 → 確定 | 3 | [#631](https://github.com/devbasex/nd-factory/issues/631) |
 | S5 端末の通知・Slack から承認 | 通知 → 確定 | 2 | [#631](https://github.com/devbasex/nd-factory/issues/631) |

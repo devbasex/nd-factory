@@ -2,13 +2,13 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { Button } from "../../ui/button.tsx";
 
-// 補助パネルの枠（docs/nd-factory/detail/web-screens.md の「補助パネル」）。中身は #623・#625・#629 が作る
+// 補助パネルの枠（docs/nd-factory/detail/web-screens.md の「補助パネル」）。承認資料の中身は approval-panel.tsx にあり、残りは #625・#629 が作る
 
 const KINDS = ["queue", "run", "approval", "question"] as const;
 export type PanelKind = (typeof KINDS)[number];
 
 // パネルを決める URL の値。種類と、中身を指す値（web-routes.md の「作り直した後のルート」）
-const PARAMS = ["panel", "repo", "issue", "id"];
+const PARAMS = ["panel", "repo", "issue", "id", "notice"];
 
 /** URL の後ろの値が開くパネル。無いか、知らない種類なら null */
 export function panelOf(search: string): PanelKind | null {
@@ -21,6 +21,13 @@ export function withoutPanel(search: string): string {
   const params = new URLSearchParams(search);
   for (const name of PARAMS) params.delete(name);
   return params.size === 0 ? "" : `?${params}`;
+}
+
+/** パネルを開く URL の後ろの値。前のパネルの値は残さない */
+export function withPanel(search: string, values: { panel: PanelKind } & Readonly<Record<string, string>>): string {
+  const params = new URLSearchParams(withoutPanel(search));
+  for (const [name, value] of Object.entries(values)) params.set(name, value);
+  return `?${params}`;
 }
 
 /** 会話の横の欄。狭い幅では、会話を覆って全面に出す（形は CSS だけで変える） */

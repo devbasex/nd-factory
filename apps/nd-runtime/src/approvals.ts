@@ -1,15 +1,15 @@
 import { createHash } from "node:crypto";
-import type { ApprovalRequest, WatchedLane } from "@nd-factory/contracts/machine-endpoint";
+import type { ApprovalRequest, SessionApprovalRequest, WatchedLane } from "@nd-factory/contracts/machine-endpoint";
 import type { designFinding} from "@nd-factory/contracts/rows/decisions";
-import { type ApprovalMaterial, approvalMaterial, MATERIAL_DIFF_MAX, MATERIAL_SUMMARY_MAX } from "@nd-factory/contracts/rows/decisions";
+import { type ApprovalMaterial, approvalMaterial, MATERIAL_DIFF_MAX, MATERIAL_ITEMS_MAX, MATERIAL_PULLS_MAX, MATERIAL_SUMMARY_MAX } from "@nd-factory/contracts/rows/decisions";
 import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
 
 // 承認を待つ課題の `approval`（`ndf run --status`）から、要約値と、サーバーへ送る承認資料を作る
 // （docs/nd-factory/detail/decisions.md の「承認資料」）
 
-/** 承認資料 1 件。`digest` は切る前・伏せ字の前の値から計算する */
-export type Approval = Pick<ApprovalRequest, "issue" | "step" | "what" | "digest" | "material">;
+/** 承認資料 1 件。`digest` は切る前・伏せ字の前の値から計算する。リリースの確認は `issue` が null */
+export type Approval = Pick<SessionApprovalRequest, "issue" | "step" | "what" | "digest" | "material">;
 
 const WHAT_MAX = 200;
 const LINE_MAX = 2_000;
@@ -24,8 +24,13 @@ function canonical(value: unknown): string {
   return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`).join(",")}}`;
 }
 
-/** 要約値。`approval` の全体が入るので、知らない項目が変わっても変わる。費用と CI の結果は `approval` の外にあり、入らない */
-const digestOf = (issue: number, step: string, approval: object): string => createHash("sha256").update(canonical({ issue, step, approval })).digest("hex");
+/** 要約値。`approval` の全体が入るので、知らない項目が変わっても変わる。費用は `approval` の外にある。CI の結果は読んでいる間に変わるので外す */
+function digestOf(issue: number | null, step: string, raw: object): string {
+  const { verification } = raw as { verification?: unknown };
+  const { ci: _ci, ...checked } = z.looseObject({}).safeParse(verification).data ?? {};
+  const approval = verification === undefined ? raw : { ...raw, verification: checked };
+  return createHash("sha256").update(canonical({ issue, step, approval })).digest("hex");
+}
 
 /** 上限で切る。サロゲートペアの片方を残さない */
 export const cut = (text: string, max: number): string => text.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
@@ -40,8 +45,48 @@ const review = z.union([
   z.looseObject({ rounds: z.int().min(0), findings: z.array(z.looseObject({ severity: text, aspect: text, path: text, line: z.int().min(0).nullish(), body: text })) }),
 ]);
 
+type Cap = (max: number) => (value: string) => string;
+
+/** 状態（known・none・unavailable）を持つ項目の形。`cap` は上限で切って切ったことを残し、`over` は並びを切ったことを残す。形の違う項目は読まない */
+function toldShapes(cap: Cap, over: () => void) {
+  const line = text.transform(cap(LINE_MAX));
+  const long = text.transform(cap(FINDING_MAX));
+  const name = (max: number) => text.transform((value) => cut(value, max));
+  const count = z.int().min(0);
+  const many = <T extends z.ZodType>(item: T, max = MATERIAL_ITEMS_MAX) =>
+    z.array(item).transform((values) => {
+      if (values.length > max) over();
+      return values.slice(0, max);
+    });
+  const none = z.object({ state: z.literal("none"), detail: line });
+  const unavailable = z.object({ state: z.literal("unavailable"), reason: line });
+  const told = <S extends z.ZodRawShape>(shape: S) => z.discriminatedUnion("state", [z.object({ state: z.literal("known"), ...shape }), none, unavailable]);
+  const area = z.object({ result: z.enum(["changed", "unchanged", "unchecked"]), detail: line });
+  const unverified = many(z.object({ what: line, impact: line }));
+  return {
+    behavior_change: told({ before: line, after: line }),
+    impact: told({ changed: many(line), api: area, data: area, config: area }),
+    criteria: told({ items: many(z.object({ criterion: line, met: z.boolean(), test: line })) }),
+    ci: told({ result: z.enum(["passed", "failed", "running"]), head: name(64), passed: count, failed: many(line), running: many(line) }),
+    review: told({
+      rounds: count,
+      fixes: count,
+      findings: many(z.object({ severity: name(32), aspect: name(64), path: name(500), line: count.nullish().transform((value) => value ?? null), body: long, round: count, handed_to_fix: z.boolean() })),
+    }),
+    unverified: z.discriminatedUnion("state", [z.object({ state: z.literal("known"), items: unverified }), none, unavailable.extend({ items: z.union([unverified, z.undefined().transform(() => [])]) })]),
+    rollback: told({ steps: long, minutes: count, data_change: z.boolean() }),
+    change_size: told({ files: count, additions: count, deletions: count }),
+    user_impact: told({ features: many(line), fixes: many(line), compatibility: line }),
+    included_pulls: told({ items: many(z.object({ number: z.int().min(1), title: line }), MATERIAL_PULLS_MAX) }),
+    level_reason: told({ text: line }),
+  };
+}
+type ToldName = keyof ReturnType<typeof toldShapes>;
+const TOLD_NAMES = ["behavior_change", "impact", "unverified", "rollback", "change_size", "user_impact", "included_pulls", "level_reason"] as const satisfies readonly ToldName[];
+const VERIFICATION_NAMES = ["criteria", "ci", "review"] as const satisfies readonly ToldName[];
+
 /** 待っている承認の資料。`approval` が読めない形なら null */
-export function approvalOf(issue: number, step: string, raw: unknown): Approval | null {
+export function approvalOf(issue: number | null, step: string, raw: unknown): Approval | null {
   const approval = z.looseObject({ what: text.min(1) }).safeParse(raw).data;
   if (approval === undefined) return null;
   // 切ってから伏せると、秘密の形が崩れて伏せ字に当たらない
@@ -78,6 +123,24 @@ export function approvalOf(issue: number, step: string, raw: unknown): Approval 
       findings: found.findings.slice(0, FINDINGS_MAX).map((f): z.infer<typeof designFinding> => ({ severity: cut(f.severity, 32), aspect: cut(f.aspect, 64), path: cut(f.path, 500), line: f.line ?? null, body: capped("design_review", FINDING_MAX)(f.body) })),
     };
   });
+  // どの承認でも、項目が無いことは「この NDF は知らせない」と出すので、無いまま送る
+  const told: Partial<Record<ToldName, unknown>> = {};
+  const broken: string[] = [];
+  const tell = (source: object, name: ToldName, label: string): void => {
+    const value = (source as Record<string, unknown>)[name];
+    if (value === undefined) return;
+    const parsed = toldShapes((max) => capped(label, max), () => truncated.add(label))[name].safeParse(value);
+    if (parsed.success) told[name] = parsed.data;
+    else broken.push(label);
+    known.add(label);
+  };
+  for (const name of TOLD_NAMES) tell(fields, name, name);
+  const verification = z.looseObject({}).safeParse(fields["verification"]).data;
+  if (verification !== undefined) {
+    known.add("verification");
+    for (const name of VERIFICATION_NAMES) tell(verification, name, `verification.${name}`);
+    broken.push(...Object.keys(verification).filter((name) => !(VERIFICATION_NAMES as readonly string[]).includes(name)).map((name) => `verification.${name}`));
+  }
   const pulls = list("pulls", 100);
   const head = read("head", text.max(64), (value) => value);
   const into = read("into", text, capped("into", LINE_MAX));
@@ -91,11 +154,30 @@ export function approvalOf(issue: number, step: string, raw: unknown): Approval 
     design_review,
     diff,
     merge: isMerge ? { pulls: pulls ?? [], head, into, deploys_checked: deploys ?? [], risks: risks ?? [], reask } : null,
+    ...told,
     // 形の違う項目も、知らない項目と同じく名前だけを出す
-    unknown_fields: Object.keys(fields).filter((name) => name !== "" && !known.has(name) && fields[name] !== null).slice(0, 50).map((name) => cut(name, 100)),
-    truncated: [...truncated],
+    unknown_fields: [...Object.keys(fields).filter((name) => name !== "" && !known.has(name) && fields[name] !== null), ...broken].slice(0, 50).map((name) => cut(name, 100)),
+    truncated: [...truncated].slice(0, 50),
   });
   return material.success ? { issue, step, what: cut(what, WHAT_MAX), digest: digestOf(issue, step, raw as object), material: material.data } : null;
+}
+
+/** リリースの確認の工程の名前 */
+const RELEASE_STEP = "release";
+/** `level` は、渡す答えの文に入れるバージョンの種類 */
+export type ReleaseApproval = Approval & { level: string };
+const releaseSchema = z.looseObject({ name: text.min(1), reason: text.min(1), pulls: z.array(z.unknown()).nullish() });
+
+/** バージョンを出すかを人に聞いている項目（`ndf queue --status`）の資料。読めない形なら null */
+export function releaseOf(item: unknown): ReleaseApproval | null {
+  const read = releaseSchema.safeParse(item).data;
+  if (read === undefined) return null;
+  const { name, reason, pulls, user_impact, level_reason, rollback } = read;
+  // 材料を持たない前の版でも、含む PR の番号と題は出している
+  const included_pulls = read["included_pulls"] ?? (pulls == null || pulls.length === 0 ? undefined : { state: "known", items: pulls });
+  const told = Object.fromEntries(Object.entries({ user_impact, level_reason, included_pulls, rollback }).filter(([, value]) => value !== undefined));
+  const approval = approvalOf(null, RELEASE_STEP, { what: reason, ...told });
+  return approval === null ? null : { ...approval, digest: digestOf(null, RELEASE_STEP, { what: reason, level: name, ...told }), level: name };
 }
 
 /** サーバーが求める承認資料のうち、今もその承認で待っているものの最初の 1 件 */
@@ -104,7 +186,7 @@ export function approvalDue(lanes: readonly WatchedLane[], statuses: readonly { 
     const status = statuses.find((s) => s.repository?.toLowerCase() === lane.repository.toLowerCase());
     for (const issue of lane.approvals_wanted ?? []) {
       const approval = status?.approvals.find((a) => a.issue === issue);
-      if (approval !== undefined) return { lane_id: lane.lane_id, generation: lane.generation, ...approval };
+      if (approval !== undefined) return { lane_id: lane.lane_id, generation: lane.generation, ...approval, issue };
     }
   }
   return null;

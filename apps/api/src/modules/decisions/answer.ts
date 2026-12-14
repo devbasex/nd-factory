@@ -1,10 +1,13 @@
-import { answerCodec, approvalCodec, approvalKey, type ApprovalRow } from "@nd-factory/contracts/rows/decisions";
-import { putIfAbsent, replaceRead, rowToCreate } from "@nd-factory/core/conditional-write";
-import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
-import { load, personOf } from "../projects/rows.ts";
+import { answerCodec, approvalCodec, type ApprovalRow, openApprovalKey } from "@nd-factory/contracts/rows/decisions";
+import { checkIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
+import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
+import type { Id } from "@nd-factory/core/ids";
+import { personOf } from "../projects/rows.ts";
 import { buildChange, readSprint } from "../sprints/rows.ts";
 import { approvalAnswered, awaiting } from "../sprints/state.ts";
 import { failed } from "../teams/rules.ts";
+import { sessionWaits } from "./session.ts";
+import { loadApproval } from "./waiting.ts";
 
 // approvals.answer。答え・依頼・レーンの課題を 1 つのトランザクションで確定する。委任は認可が先に拒む（I4）
 
@@ -19,26 +22,55 @@ type Item = {
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
 
+type Held = {
+  readonly kind: "lane" | "session";
+  // マシンの持ち主
+  readonly owner: Id<"usr">;
+  // まだその承認を待っているか
+  readonly waits: boolean;
+  // 待っている側の行の書き込み。答えと同じトランザクションに入れ、待ちが解けた後の答えを通さない
+  readonly writes: (drop: boolean, now: string) => Promise<readonly TransactItem[]>;
+};
+
+// 承認を待っている側。レーンの課題か、セッションの印の行。どちらも無ければ null
+async function heldBy(ctx: HandlerContext, row: ApprovalRow): Promise<Held | null> {
+  if (row.origin !== undefined) {
+    const open = await sessionWaits(ctx.db, row);
+    const check = open === null ? [] : [checkIfVersion({ table: "decisions", key: openApprovalKey(open.row), expect: open.stored, onConflict: "rebuild" })];
+    return { kind: "session", owner: row.origin.owner_id as Id<"usr">, waits: open !== null, writes: async () => check };
+  }
+  const { sprint_id, lane_id } = row;
+  const read = sprint_id === undefined ? null : await readSprint(ctx.db, { project_id: row.project_id, sprint_id });
+  const lane = read?.lanes.get(lane_id ?? "")?.row;
+  if (read === null || lane === undefined) return null;
+  return {
+    kind: "lane",
+    owner: lane.owner_id as Id<"usr">,
+    waits: awaiting(lane, row.approval_id) !== undefined,
+    writes: async (drop, now) => (await buildChange(ctx.db, read, [approvalAnswered(lane, row.approval_id, drop, now)], now, { endReason: "canceled" })).writes,
+  };
+}
+
 export const approvalsAnswerHandler =
   (): Handler =>
   async (raw, ctx) => {
     const item = raw as Item;
     const projectId = ctx.authz.projectId;
-    const approval = projectId === null ? null : await load(ctx.db, approvalCodec, approvalKey({ project_id: projectId, approval_id: item.approval_id }), "decisions");
-    const read = approval === null ? null : await readSprint(ctx.db, approval.row);
-    const lane = read?.lanes.get(approval?.row.lane_id ?? "")?.row;
-    if (approval === null || read === null || lane === undefined) return refuse(404, "not_found");
+    const approval = projectId === null ? null : await loadApproval(ctx.db, projectId, item.approval_id);
+    if (approval === null) return refuse(404, "not_found");
+    const held = await heldBy(ctx, approval.row);
+    if (held === null) return refuse(404, "not_found");
     // 答えると、マシンの持ち主の権限で続きが動く
-    if (personOf(ctx) !== lane.owner_id) return refuse(403, "not_machine_owner");
-    // 起票しない答えは、起票の依頼だけが持つ
-    if (item.answer === "rejected") return refuse(400, "item_invalid");
-    if (approval.row.state !== "waiting" || awaiting(lane, item.approval_id) === undefined) return refuse(409, "state_mismatch");
+    if (personOf(ctx) !== held.owner) return refuse(403, "not_machine_owner");
+    // 起票しない答えは起票の依頼だけが、課題を外す答えはスプリントの課題だけが持つ
+    if (item.answer === "rejected" || (item.answer === "drop" && held.kind === "session")) return refuse(400, "item_invalid");
+    if (approval.row.state !== "waiting" || !held.waits) return refuse(409, "state_mismatch");
     // 見ていない中身を承認させない（I5）
     if (approval.row.version !== item.version || approval.row.material_digest !== item.material_digest) return refuse(409, "version_mismatch");
 
     const now = ctx.clock.iso();
     const drop = item.answer === "drop";
-    const built = await buildChange(ctx.db, read, [approvalAnswered(lane, item.approval_id, drop, now)], now, { endReason: "canceled" });
+    const also = await held.writes(drop, now);
     const { waiting_since: _waiting, delivery: _delivery, delivery_reason: _reason, delivery_text: _text, ...row } = approval.row;
     // 外した課題の答えは NDF へ渡さないので、送達の状態を持たない
     const next: ApprovalRow = { ...row, state: "answered", answer_id: item.idempotency_key, ...(drop ? {} : { delivery: "pending" as const }) };
@@ -46,7 +78,7 @@ export const approvalsAnswerHandler =
       result: { ok: true, item: { approval_id: item.approval_id, state: next.state, version: row.version + 1 } },
       // どれかが変わっていたら読み直す。先に確定した答えがあれば、読み直しで state_mismatch になる
       writes: [
-        ...built.writes,
+        ...also,
         replaceRead({ table: "decisions", codec: approvalCodec, read: approval, next, onConflict: "rebuild" }),
         putIfAbsent({
           table: "decisions",
@@ -58,7 +90,7 @@ export const approvalsAnswerHandler =
             word: item.answer,
             ...(item.reason === undefined ? {} : { reason: item.reason }),
             material_digest: item.material_digest,
-            answered_by: { kind: "human", user_id: lane.owner_id },
+            answered_by: { kind: "human", user_id: held.owner },
             answered_at: now,
           }),
           onConflict: "rebuild",

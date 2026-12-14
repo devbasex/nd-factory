@@ -1,13 +1,13 @@
 import { stat } from "node:fs/promises";
 import { basename } from "node:path";
 import { type LaneRun, laneRunItem, type LaneRunItem, NDF_STATUS_VERSION, type WatchedLane } from "@nd-factory/contracts/machine-endpoint";
-import { NDF_STATUS_ARGS, ndfRunArgs, type NdfRunCommand, ndfStatusItem, ndfStatusOutput } from "@nd-factory/contracts/ndf-run";
+import { NDF_QUEUE_STATUS_ARGS, NDF_STATUS_ARGS, ndfQueueAskArgs, ndfQueueRelease, ndfRunArgs, type NdfRunCommand, ndfStatusItem, ndfStatusOutput } from "@nd-factory/contracts/ndf-run";
 import { type LaneReport, RUN_REASON_MAX, runEntry, RUNS_MAX, type RunEntry } from "@nd-factory/contracts/rows/local";
 import { z } from "zod";
 import { ATTACH_MAX, CONFIG_DIR_MAX, ISSUE_RESULT, STOP_TEXT_MAX } from "@nd-factory/contracts/rows/sprints";
 import { githubRepo } from "@nd-factory/contracts/values";
 import { redact } from "@nd-factory/core/redact";
-import { type Approval, approvalOf, cut } from "./approvals.ts";
+import { type Approval, approvalOf, cut, type ReleaseApproval, releaseOf } from "./approvals.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
 import { isErrno } from "./state.ts";
 
@@ -50,6 +50,8 @@ export type RepoStatus = { path: string; status_version: string; items: LaneRunI
 export type NdfRuns = { runs: RunEntry[]; repos: RunRepo[]; statuses: RepoStatus[] };
 
 
+/** `ndf` が引数の誤りで終わったときの終了コード */
+const USAGE_ERROR_CODE = 2;
 /** 起動だけを確かめて戻るのを待つ上限と、止まるのを待つ上限（ミリ秒）。`ndf run --stop` は、自分で 60 秒まで待ってから戻る */
 const LAUNCH_TIMEOUT_MS = 60_000;
 const STOP_TIMEOUT_MS = 90_000;
@@ -60,10 +62,16 @@ export type LaneCommandResult = { state: "ok" | "unusable" | "failed" | "unknown
 const failureSchema = z.looseObject({ cause: z.looseObject({ kind: z.string(), detail: z.string().nullish() }).nullish(), summary: z.string().nullish() });
 
 /** 指示のコマンドを打つ。終了コードと NDF の理由の文だけを返す。止める合図のほかでは投げない */
-export async function runLaneCommand(ndf: CommandRunner, path: string, command: NdfRunCommand, signal?: AbortSignal): Promise<LaneCommandResult> {
+export const runLaneCommand = (ndf: CommandRunner, path: string, command: NdfRunCommand, signal?: AbortSignal): Promise<LaneCommandResult> => runNdf(ndf, path, ndfRunArgs(command), command.kind === "stop" ? STOP_TIMEOUT_MS : LAUNCH_TIMEOUT_MS, signal);
+
+/** リリースの確認の答えを、人の要望として次の判断へ渡す。止める合図のほかでは投げない */
+export const answerRelease = (ndf: CommandRunner, path: string, level: string, answer: { word: "approved" | "request_changes"; reason: string | null }, signal?: AbortSignal): Promise<LaneCommandResult> =>
+  runNdf(ndf, path, ndfQueueAskArgs(answer.word === "approved" ? `${level.toUpperCase()} で出す` : `まだ出さない。理由: ${answer.reason ?? ""}`), LAUNCH_TIMEOUT_MS, signal);
+
+async function runNdf(ndf: CommandRunner, path: string, args: readonly string[], timeoutMs: number, signal?: AbortSignal): Promise<LaneCommandResult> {
   let result: CommandResult;
   try {
-    result = await ndf(ndfRunArgs(command), { cwd: path, timeoutMs: command.kind === "stop" ? STOP_TIMEOUT_MS : LAUNCH_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
+    result = await ndf(args, { cwd: path, timeoutMs, ...(signal === undefined ? {} : { signal }) });
   } catch (error) {
     signal?.throwIfAborted();
     if (isErrno(error, "ETIMEDOUT")) return { state: "unknown", text: "ndf が時間内に戻らなかった" };
@@ -78,14 +86,38 @@ export async function runLaneCommand(ndf: CommandRunner, path: string, command: 
   }
   // 理由の文は訳さずに添える。伏せてから切る（切ってから伏せると、秘密の形が崩れて当たらない）
   const text = failure?.cause?.detail ?? failure?.summary ?? null;
-  return { state: result.code === 2 ? "unusable" : "failed", text: text === null ? `ndf が終了コード ${result.code} で終わった` : cut(redact(text) as string, STOP_TEXT_MAX) };
+  return { state: result.code === USAGE_ERROR_CODE ? "unusable" : "failed", text: text === null ? `ndf が終了コード ${result.code} で終わった` : cut(redact(text) as string, STOP_TEXT_MAX) };
 }
 
-/** 1 つのリポジトリのレーンの進み。読めないか、知らない版なら null */
-export async function readLaneStatus(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<RepoStatus | null> {
-  const read = await readRepo(ndf, path, signal);
+/** 知っている版の `status_version`（JSON の文字） */
+const KNOWN_STATUS_VERSION = JSON.stringify(NDF_STATUS_VERSION);
+
+/** 1 つのリポジトリの進み。読めないか、知らない版なら null。`inside` は、パスがセッションのコンテナの中のもの（ホストでは在るかを確かめられない） */
+export async function readLaneStatus(ndf: CommandRunner, path: string, signal?: AbortSignal, inside = false): Promise<RepoStatus | null> {
+  const read = await readRepo(ndf, path, signal, inside);
   signal?.throwIfAborted();
-  return typeof read === "string" || read.status.status_version !== JSON.stringify(NDF_STATUS_VERSION) ? null : { path, ...read.status };
+  return typeof read === "string" || read.status.status_version !== KNOWN_STATUS_VERSION ? null : { path, ...read.status };
+}
+
+/**
+ * 1 つのリポジトリで、`ndf queue` がバージョンを出すかを人に聞いているもの。無ければ空、読めなければ null。
+ * `ndf queue` の無い版と、計画の無いリポジトリは空にする。止める合図のほかでは投げない
+ */
+export async function readReleases(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<ReleaseApproval[] | null> {
+  try {
+    const result = await ndf(NDF_QUEUE_STATUS_ARGS, { cwd: path, timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
+    if (result.code !== 0) return result.code === USAGE_ERROR_CODE ? [] : null;
+    const output = ndfStatusOutput.safeParse(JSON.parse(result.stdout));
+    if (!output.success || output.data.metrics.status_version !== NDF_STATUS_VERSION) return [];
+    return output.data.items.flatMap((item) => {
+      const release = ndfQueueRelease.safeParse(item).data;
+      // 計画はマシンに 1 つで、ほかのリポジトリの項目も入る
+      return release === undefined || (release.repo != null && release.repo !== path) ? [] : (releaseOf(release) ?? []);
+    });
+  } catch (error) {
+    signal?.throwIfAborted();
+    return error instanceof SyntaxError || isErrno(error, "ENOENT") ? [] : null;
+  }
 }
 
 /** リポジトリの並びから、進行中と止まったものを先に、それぞれ新しい順で、上限までの進み具合を返す。止める合図のほかでは投げない */
@@ -142,9 +174,9 @@ export async function ndfTakesAnswers(ndf: CommandRunner, signal?: AbortSignal):
   return at === -1 || (version[at] ?? 0) > (ANSWER_SAFE_VERSION[at] ?? 0);
 }
 
-async function readRepo(ndf: CommandRunner, repo: string, signal?: AbortSignal): Promise<{ entries: RunEntry[]; rejected: RunRepo["rejected"]; status: Omit<RepoStatus, "path"> } | RejectReason> {
+async function readRepo(ndf: CommandRunner, repo: string, signal?: AbortSignal, inside = false): Promise<{ entries: RunEntry[]; rejected: RunRepo["rejected"]; status: Omit<RepoStatus, "path"> } | RejectReason> {
   // 作業ディレクトリが無いときの起動の失敗は、コマンドが無いときと同じ ENOENT になるので、先に見分ける
-  if ((await stat(repo).catch(() => null))?.isDirectory() !== true) return "repo_missing";
+  if (!inside && (await stat(repo).catch(() => null))?.isDirectory() !== true) return "repo_missing";
   let result: CommandResult;
   try {
     result = await ndf(NDF_STATUS_ARGS, { cwd: repo, timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });

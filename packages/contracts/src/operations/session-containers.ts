@@ -7,7 +7,7 @@ import { githubRepo } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { TEAM_NOT_ENABLED } from "./machines.ts";
-import { list, one, PROJECT_A, uuid } from "./samples.ts";
+import { list, MACHINE, one, PROJECT_A, uuid } from "./samples.ts";
 
 // F30: セッションのコンテナ（#617）。始める・停止する・再開する・削除するのは、マシンの持ち主本人のログインだけ。
 // どれも指示を残すだけで、コンテナはマシンの nd ランタイムが作る（machines.md の「セッションのコンテナ」）
@@ -15,7 +15,6 @@ const { read, human } = ownedBy("#617");
 // F31: セッションのキューと実行の詳細を読む（#625）。nd ランタイムが送った値を読むだけで、キューを操作する手段は持たない
 const { read: readQueue } = ownedBy("#625");
 
-const MACHINE = `mch_${uuid(0xe201)}`;
 
 const sessionContainer = z.strictObject({
   machine_id: idOf("mch"),

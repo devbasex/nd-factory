@@ -1445,6 +1445,65 @@ textarea {
     inline-size: var(--size-panel);
     border-inline-start: 1px solid var(--color-border);
   }
+  /* 資料は読むものなので、会話 2・資料 3 の幅にする */
+  :root:has(.nd-panel[data-panel="approval"]) {
+    --size-panel: calc((100vw - var(--size-side)) * 0.6);
+  }
+}
+/* 承認カードと、承認資料。資料の下端に、質問・却下・承認を留める */
+.nd-approval-card,
+.nd-decide {
+  margin-block: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+}
+.nd-approval-card h3,
+.nd-decide h3 {
+  margin-block-start: 0;
+}
+.nd-approval-band {
+  margin-block: var(--space-1);
+}
+.nd-approval-band > a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--size-target-min);
+}
+.nd-tabs {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+.nd-tabs > button:not(:first-child, :last-child) {
+  border-inline-start: 0;
+  border-radius: 0;
+}
+.nd-checks {
+  padding: 0;
+  list-style: none;
+}
+.nd-checks > li {
+  display: flex;
+  gap: var(--space-2);
+  align-items: start;
+  margin-block: var(--space-2);
+}
+.nd-panel [data-material],
+.nd-approval-card {
+  overflow-wrap: anywhere;
+}
+.nd-panel .nd-approval-foot {
+  position: sticky;
+  inset-block-end: 0;
+  max-block-size: 60%;
+  overflow-y: auto;
+  border-block-start: 1px solid var(--color-border);
+  background: var(--color-ground);
+}
+.nd-panel .nd-answer-bar,
+.nd-approval-card .nd-answer-bar {
+  position: static;
 }
 /* 手元の会話の status。注意と警告は、色のほかに印と言葉でも出す。古い値は全体を弱める */
 .nd-status {

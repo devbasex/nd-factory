@@ -48,3 +48,9 @@ export const ndfStatusItem = z.looseObject({
 export const NDF_STATUS_RESULTS = ["running", "waiting", "stopped", "stopped_by_user", "lost", "done", "partial"] as const;
 /** `--stop` だけが返す `result`。止まったかは `--status` を読み直して決めるので、訳さない */
 export const NDF_STOP_RESULTS = ["requested", "not_running", "refused"] as const;
+
+/** リリースの確認（`ndf queue` がバージョンを出すかを人に聞いているもの）を読む引数。答えは、人の要望として次の判断へ渡す */
+export const NDF_QUEUE_STATUS_ARGS = ["queue", "--status"] as const;
+export const ndfQueueAskArgs = (text: string): string[] => ["--output-format=json", "queue", `--ask=${text}`];
+/** `ndf queue --status` のうち、リリースの確認の項目 */
+export const ndfQueueRelease = z.looseObject({ kind: z.literal("release"), result: z.literal("asking"), repo: z.string().nullish() });
