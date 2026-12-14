@@ -126,6 +126,17 @@
 | `answer` = `"rejected"` | `answer` | 定数 `"rejected"` | 必須 | — |
 | `answer` = `"rejected"` | `reason` | 文字列 | 任意 | 1〜2000 字 |
 
+## `notification_targets.create`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| `kind` = `"web_push"` | `kind` | 定数 `"web_push"` | 必須 | — |
+| `kind` = `"web_push"` | `endpoint` | 文字列（形の決まり） | 必須 | — |
+| `kind` = `"web_push"` | `p256dh` | 文字列（形の決まり） | 必須 | — |
+| `kind` = `"web_push"` | `auth` | 文字列（形の決まり） | 必須 | — |
+| `kind` = `"slack"` | `kind` | 定数 `"slack"` | 必須 | — |
+| `kind` = `"slack"` | `webhook_url` | 文字列（形の決まり） | 必須 | — |
+
 ## `delegations.create`
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |

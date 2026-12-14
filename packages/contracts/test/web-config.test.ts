@@ -22,6 +22,12 @@ describe("webConfigSchema", () => {
     expect(webConfigSchema.safeParse({ ...valid, idps: undefined }).success).toBe(false);
   });
 
+  it("web_push_public_key は任意で、VAPID の公開鍵の形だけを受ける（#286）", () => {
+    const web_push_public_key = `B${"a".repeat(86)}`;
+    expect(webConfigSchema.parse({ ...valid, web_push_public_key })).toEqual({ ...valid, web_push_public_key });
+    expect(webConfigSchema.safeParse({ ...valid, web_push_public_key: "a".repeat(43) }).success).toBe(false);
+  });
+
   it("idps は 1 つ以上で、重複せず、google と github だけを受ける", () => {
     expect(webConfigSchema.safeParse({ ...valid, idps: [] }).success).toBe(false);
     expect(webConfigSchema.safeParse({ ...valid, idps: ["google", "google"] }).success).toBe(false);

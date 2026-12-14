@@ -104,6 +104,12 @@ describe("collectMissingSettings", () => {
     for (const part of ["acme/test/github-app-client-secret", "acme/test/github-app-private-key", "github_app.app"]) expect(text).toContain(part);
   });
 
+  it("Web Push の秘密鍵の器だけなら 1 行で、器の名前を含む。書いていない設置は使わないので出さない", async () => {
+    const text = only(await collect({ settings: { ...COMPLETE, web_push: {} } }), "web_push");
+    for (const part of ["acme/test/web-push-private-key", "web_push.public_key"]) expect(text).toContain(part);
+    expect(await collect({ settings: { ...COMPLETE, web_push: { public_key: `B${"a".repeat(86)}` } } })).toEqual([]);
+  });
+
   it("運用の知らせの宛先が無い・空なら 1 行", async () => {
     for (const ops of [undefined, { notify_emails: [] }]) {
       const items = await collect({ settings: { ...COMPLETE, ops } });

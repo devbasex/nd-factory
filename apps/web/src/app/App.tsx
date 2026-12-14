@@ -376,6 +376,7 @@ function MeRoute({ deps, state, frame, io, params, online }: ScreenProps) {
         self={self}
         params={params}
         idps={state.idps}
+        webPushPublicKey={state.webPushPublicKey}
         linkLogin={linkLogin}
         unlinkCurrent={entry?.unlinkCurrent ?? deps.unlinkCurrent}
         onSettings={onSettings}

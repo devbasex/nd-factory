@@ -58,6 +58,8 @@ export type BootState =
       kind: "ready";
       self: SelfResult;
       idps: readonly Idp[];
+      // この端末を通知先に足すときに使う公開鍵（画面の設定の値の web_push_public_key）
+      webPushPublicKey?: string;
       relogin: (idp?: Idp) => Promise<void>;
       api: ApiSource;
       signout?: SignoutPort;
@@ -237,7 +239,7 @@ export async function boot(deps: BootDeps): Promise<BootState> {
       opened,
       leaving: () => leaving,
     };
-    return { kind: "ready", self, idps: config.idps, relogin, api, ...(port === undefined ? {} : { signout: port }) };
+    return { kind: "ready", self, idps: config.idps, ...(config.web_push_public_key === undefined ? {} : { webPushPublicKey: config.web_push_public_key }), relogin, api, ...(port === undefined ? {} : { signout: port }) };
   }
 
   // 画面が送るたびに呼ぶセッションの出所。access token の期限が切れていれば取り直してから返す

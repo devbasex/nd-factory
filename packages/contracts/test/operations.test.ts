@@ -65,6 +65,10 @@ const SHAPED: readonly string[] = [
   "sprints.create",
   "notices.list",
   "notices.mark_read",
+  "notification_targets.list",
+  "notification_targets.create",
+  "notification_targets.test",
+  "notification_targets.delete",
   "users.get",
   "logins.delete",
   "delegations.list",
@@ -161,12 +165,12 @@ const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 85 と自分向けの 18 を登録する", () => {
-    expect(USER_ROWS).toHaveLength(85);
+  it("利用者向けの 84 と自分向けの 18 を登録する", () => {
+    expect(USER_ROWS).toHaveLength(84);
     expect(SELF_ROUTES).toHaveLength(18);
-    expect(userOps).toHaveLength(85);
+    expect(userOps).toHaveLength(84);
     expect(selfOps).toHaveLength(18);
-    expect(OPERATIONS).toHaveLength(103);
+    expect(OPERATIONS).toHaveLength(102);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {
@@ -335,6 +339,9 @@ const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "machines.delete": ["machine_id"],
   "model_keys.delete": ["model_key_id"],
   "notices.mark_read": ["notice_id"],
+  "notification_targets.create": "item",
+  "notification_targets.delete": ["destination_id"],
+  "notification_targets.test": ["destination_id"],
   "organizer_messages.withdraw": ["message_id"],
   "organizers.close": ["organizer_id"],
   "organizers.resume": ["organizer_id"],
@@ -384,9 +391,9 @@ describe("同じ対象の決まり", () => {
     }
   });
 
-  it("形の決まった書く操作は 44 件で、決まりが表と一致する", () => {
+  it("形の決まった書く操作は 47 件で、決まりが表と一致する", () => {
     const shapedWrites = OPERATIONS.filter((op) => op.access === "write" && !isPending(op.item));
-    expect(shapedWrites).toHaveLength(44);
+    expect(shapedWrites).toHaveLength(47);
     const actual = Object.fromEntries(shapedWrites.map((op) => [op.name, op.sameTarget]));
     expect(actual).toEqual(SAME_TARGETS);
   });

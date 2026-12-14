@@ -40,9 +40,11 @@ type Options = {
   answer?: (item: Row) => unknown;
   device?: ScreenDevice;
   online?: boolean;
+  // ルーターの最初の場所
+  at?: string;
 };
 
-function screen({ rows, answer, device, online }: Options) {
+function screen({ rows, answer, device, online, at }: Options) {
   const calls: { name: string; item: Row }[] = [];
   let read = 0;
   const client = {
@@ -56,10 +58,13 @@ function screen({ rows, answer, device, online }: Options) {
   const common = { io: ioOf(device ?? null, online), role: "unknown" as const, frame: { counts: null, places: null, sprintsPath: null, projectTeams: null, teams: null, role: () => "unknown" as const }, self: null };
   const view = render(
     <ApprovalDetailScreen {...common} client={client as RouteClient<"R6">} params={{ projectId: first["project_id"] as string, approvalId: first["approval_id"] as string }} />,
+    {},
+    at,
   );
+  const marked = () => calls.filter((c) => c.name === "notices.mark_read").map((c) => c.item);
   const answers = () => calls.filter((c) => c.name.endsWith(".answer")).map((c) => c.item);
   const reads = () => calls.filter((c) => c.name.endsWith(".get")).length;
-  return { ...view, answers, reads };
+  return { ...view, answers, marked, reads };
 }
 
 async function until(check: () => void): Promise<void> {
@@ -454,5 +459,22 @@ describe("承認の詳細（R6）", () => {
     await until(() => expect(buttonNamed(offline.host, "承認する")).toBeDefined());
     expect(withdraw).toHaveBeenCalledWith("tag-1");
     expect(offline.answers()).toHaveLength(0);
+  });
+});
+
+describe("通知から開いた承認の詳細（S5-2）", () => {
+  const NOTICE = "ntc_01935b4e-7c2a-7d10-8f3e-00000000f001";
+
+  it("通知の URL で開くと、そのまま確定のボタンを出し、その通知を 1 回だけ既読にする", async () => {
+    const { host, marked } = screen({ rows: [DESIGN], at: `/p/x/approvals/y?notice=${NOTICE}` });
+    await until(() => expect(marked()).toEqual([{ notice_id: NOTICE }]));
+    await until(() => expect(answerButtons(host).length).toBeGreaterThan(0));
+    expect(marked()).toHaveLength(1);
+  });
+
+  it.each(["/", "/?notice=other"])("%s では既読を送らない", async (at) => {
+    const { host, marked } = screen({ rows: [DESIGN], at });
+    await until(() => expect(answerButtons(host).length).toBeGreaterThan(0));
+    expect(marked()).toEqual([]);
   });
 });

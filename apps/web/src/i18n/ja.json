@@ -727,6 +727,40 @@
         "ja": "日本語",
         "en": "English"
       },
+      "targets": {
+        "title": "通知先",
+        "help": "承認を待つ依頼ができたとき、スプリントが終わったとき、課題が止まったときに知らせます",
+        "empty": "通知先はまだありません。足すまで、どこにも知らせません",
+        "kinds": {
+          "web_push": "端末の通知",
+          "slack": "Slack"
+        },
+        "states": {
+          "active": "送れます",
+          "invalid": "止まっています",
+          "failed": "送れませんでした"
+        },
+        "here": "この端末",
+        "fixPush": "購読が切れています。外してから、その端末で足し直してください",
+        "fixSlack": "Slack が宛先を受け付けませんでした。URL を直すには、外してから足し直してください",
+        "addDevice": "この端末を足す",
+        "addDeviceBody": "自分だけが使う端末で足してください。通知はロック画面に出ることがあります。出したくなければ、端末の設定でロック画面の通知を切ってください",
+        "addSlack": "Slack を足す",
+        "addSlackBody": "Slack で Incoming Webhook を作り、その URL を貼ってください。送り先には自分だけの DM を選んでください。チャンネルを選ぶと、参加者の全員に通知が見えます",
+        "add": "足す",
+        "added": "通知先を足しました",
+        "test": "試す",
+        "tested": "試しの通知を送りました",
+        "testFailed": "試しの通知を送れませんでした",
+        "remove": "外す",
+        "removeTitle": "通知先を外しますか",
+        "removeBody": "この通知先へ送らなくなります。通知は承認待ちの一覧に残ります",
+        "removed": "通知先を外しました",
+        "denied": "通知が許可されていません。ブラウザーの設定で、このサイトの通知を許可してください",
+        "unsupported": "このブラウザーの通知には対応していません",
+        "subscribeFailed": "この端末を足せませんでした。もう一度試してください",
+        "noPush": "このブラウザーは通知を受け取れません。iPhone と iPad では、共有のメニューから「ホーム画面に追加」を選び、ホーム画面のアイコンから開いて足してください"
+      },
       "machines": {
         "title": "手元のマシン",
         "register": "マシンを登録",
@@ -1487,6 +1521,13 @@
         "tooMany": "答えの数が多すぎます",
         "tooFew": "どの問いにも答えてください",
         "invalid": "答えを書き直してください"
+      }
+    },
+    "notification_targets_create": {
+      "webhook_url": {
+        "label": "Slack の Incoming Webhook の URL",
+        "required": "URL を入れてください",
+        "invalid": "https://hooks.slack.com/services/ で始まる URL を入れてください"
       }
     }
   },

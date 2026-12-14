@@ -58,7 +58,6 @@
 | `notices.list` | `/v1/notices/list` | F14 | ツール | — | 読む（read） |
 | `notices.mark_read` | `/v1/notices/mark_read` | F14 | ツール | — | 書く（run） |
 | `notification_targets.list` | `/v1/notification_targets/list` | F15 | ツール | — | 読む（read） |
-| `notification_targets.authorize` | `/v1/notification_targets/authorize` | F15 | 依頼と材料の読み出しだけ（`notification_targets.list`） | `human_only` | 書く |
 | `notification_targets.create` | `/v1/notification_targets/create` | F15 | 依頼と材料の読み出しだけ（`notification_targets.list`） | `human_only` | 書く |
 | `notification_targets.test` | `/v1/notification_targets/test` | F15 | ツール | — | 書く（manage） |
 | `notification_targets.delete` | `/v1/notification_targets/delete` | F15 | 依頼と材料の読み出しだけ（`notification_targets.list`） | `human_only` | 書く |
@@ -130,7 +129,8 @@
 | F18 の配布物と F27（`machine_downloads.list`・`local_sessions.*`・`local_messages.*`）と手元の会話を送るルート `/v1/machine/local_messages/create` | #399 |
 | F28（`local_inputs.*`）と手元の入力を受け渡す 2 つのルート（`/v1/machine/local_inputs/list`・`/v1/machine/local_input_results/create`） | #400 |
 | F27 の `ndf run` の進み具合（`local_runs.*`） | #402 |
-| F11〜F15（`approvals.*`・`stopped_issues.list`・`notices.*`・`notification_targets.*`）と、承認資料を送るルート `/v1/machine/approvals/create` | #8 |
+| F11〜F13（`approvals.*`・`stopped_issues.list`）と、承認資料を送るルート `/v1/machine/approvals/create` | #8 |
+| F14・F15（`notices.*`・`notification_targets.*`） | #286 |
 | F16・F20（`delegations.*`・`audit_records.list`） | #11 |
 | F19（`usage.get`・`usage_records.list`・`spend_caps.update`） | #29 |
 | F24・F25（`organizers.*`・`organizer_messages.*`・`issue_requests.create`）とオーガナイザーのランナー・手元のマシン向けの 5 つの HTTP のルート（`/v1/runner/organizer_inputs/list`・`/v1/runner/organizer_replies/create`・`/v1/runner/organizer_receipts/create`・`/v1/runner/organizer_transcripts/create`・`/v1/machine/organizer_wipes/create`） | #10（全体の開発計画のステージ 5 と課題 #10 の対象範囲。画面は #28） |

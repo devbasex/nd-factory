@@ -8,6 +8,8 @@ import { overwriteRow, type RowKey, sha256Hex } from "./common.ts";
 
 export const noticeKind = z.enum(["approval", "sprint_finished", "sprint_stopped", "cap_reached"]);
 export const destinationKind = z.enum(["web_push", "slack"]);
+// 送れる・購読が切れた（Web Push）・相手が宛先の誤りを返した（Slack）
+export const destinationState = z.enum(["active", "invalid", "failed"]);
 
 // 通知先ごとの送達の状態
 export const noticeDelivery = z.strictObject({
@@ -36,13 +38,11 @@ export const destinationRow = overwriteRow(1, {
   destination_id: idOf("dst"),
   user_id: idOf("usr"),
   kind: destinationKind,
-  // slack だけ
-  team_id: idOf("team").optional(),
   secret_name: z.string().min(1),
   // 宛先の値の SHA-256
   fingerprint: sha256Hex,
   last4: z.string().min(1).max(4),
-  state: z.enum(["active", "invalid", "failed"]),
+  state: destinationState,
   created_at: utcDateTime,
 });
 export type DestinationRow = z.infer<typeof destinationRow>;

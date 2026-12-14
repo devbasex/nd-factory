@@ -1,6 +1,6 @@
 import { TABLE_PURPOSES, TABLES, type TablePurpose, type TableSpec } from "@nd-factory/contracts/tables";
 import { RemovalPolicy } from "aws-cdk-lib";
-import { AttributeType, Billing, ProjectionType, TableEncryptionV2, TableV2 } from "aws-cdk-lib/aws-dynamodb";
+import { AttributeType, Billing, ProjectionType, StreamViewType, TableEncryptionV2, TableV2 } from "aws-cdk-lib/aws-dynamodb";
 import type { IKey } from "aws-cdk-lib/aws-kms";
 import { Construct } from "constructs";
 import { resourceName } from "./naming.ts";
@@ -14,6 +14,8 @@ export type ServiceTableProps = {
   readonly names: { readonly prefix: string; readonly environment: string };
   // 渡すと、表をこのカスタマーマネージドキーで暗号化する。渡さなければ AWS 所有のキーのまま
   readonly encryptionKey?: IKey;
+  // 真なら、変わった行の鍵だけをストリームに流す。受けた側は行を表から読み直す
+  readonly stream?: boolean;
 };
 
 // 表の名前を関数へ渡す環境変数の名前。API の起点（apps/api/src/entries/api-fn.ts の tableNamesOf）が読む <用途の大文字>_TABLE と同じ
@@ -43,6 +45,7 @@ export class ServiceTable extends Construct {
       billing: Billing.onDemand(),
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
       ...(props.encryptionKey === undefined ? {} : { encryption: TableEncryptionV2.customerManagedKey(props.encryptionKey) }),
+      ...(props.stream === true ? { dynamoStream: StreamViewType.KEYS_ONLY } : {}),
       // スタックを消しても、資源の置き換えでも表を消さない
       removalPolicy: RemovalPolicy.RETAIN,
       ...(spec.ttlAttribute === null ? {} : { timeToLiveAttribute: spec.ttlAttribute }),

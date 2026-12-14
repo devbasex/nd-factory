@@ -26,6 +26,7 @@ import { type SettingsAction, useSettingsAction } from "./shared/settings-action
 import { ActionNotes, BlindDialog } from "./shared/settings-parts.tsx";
 import { INFERENCE_KEYS, PLACE_KEYS } from "./shared/sprint-keys.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
+import { useNoticeRead } from "./shared/notice-read.ts";
 import { useWriter } from "./shared/use-writer.ts";
 import type { UnconfirmedWrite, WriteOutcome } from "./shared/write.ts";
 import { SPRINT_STATES } from "./sprints.tsx";
@@ -547,6 +548,7 @@ export function SprintDetailScreen({ client, io, frame, params }: RouteScreenPro
   const { t } = useI18n();
   const location = useLocation();
   const returnTo = `${location.pathname}${location.search}`;
+  useNoticeRead(client, io);
   const projectId = params["projectId"] ?? "";
   const sprintId = params["sprintId"] ?? "";
   // 始める（R4）から確定して移ったときは「始めました」を出す

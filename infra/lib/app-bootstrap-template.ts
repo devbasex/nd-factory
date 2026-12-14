@@ -56,6 +56,10 @@ function arnShapes(input: BootstrapInput) {
   const distribution = arn("cloudfront", "distribution/*", "");
   return {
     function: [arn("lambda", `function:${prefix}-*`)],
+    // ストリームが関数を呼ぶ結び（イベントソースマッピング）。ID は Lambda が付けて名前で限れないので、許可の条件で呼ぶ関数を限る
+    eventSource: ["*"],
+    // 結びのタグの操作は関数の条件を使えない。別の設置の結びは otherInstallationDenies の拒否が守る
+    eventSourceTags: [arn("lambda", "event-source-mapping:*")],
     // Lambda のレイヤーの名前は CloudFormation が論理 ID から付け、接頭辞を持たない
     layer: [arn("lambda", "layer:*")],
     logGroup: [arn("logs", `log-group:/aws/lambda/${prefix}-*`), arn("logs", `log-group:${prefix}-*`)],
@@ -238,6 +242,8 @@ export const LOCAL_EXECUTION_ALLOW: Readonly<Record<string, readonly Grant[]>> =
   // 表 local を、この設置の鍵で暗号化する。DynamoDB が表のために鍵の利用の許可（grant）を作るので、その作成だけを足す。
   // 鍵の読み取り（DescribeKey）は EXECUTION_ALLOW の鍵の行が持つ
   "AWS::DynamoDB::GlobalTable": [grant("localKey", "kms", "CreateGrant")],
+  // 通知の表のストリームが、通知を送る関数を呼ぶ（#286）
+  "AWS::Lambda::EventSourceMapping": [grant("eventSource", "lambda", "*EventSourceMapping"), grant("eventSourceTags", "lambda", "ListTags TagResource UntagResource")],
   "AWS::Scheduler::Schedule": [own("schedule", "scheduler")],
 };
 
@@ -374,6 +380,7 @@ export function appLocalExecutionPolicy(input: BootstrapInput): PolicyDocument {
     Statement: [
       ...allowStatements(Object.values(LOCAL_EXECUTION_ALLOW).flat(), shapes, {
         localKey: { ...tagged, Bool: { "kms:GrantIsForAWSResource": "true" } },
+        eventSource: { ArnLike: { "lambda:FunctionArn": shapes.function } },
       }),
       {
         Effect: "Allow",
@@ -397,8 +404,10 @@ const APP_BOUNDARY: readonly Grant[] = [
   grant(
     "table",
     "dynamodb",
-    "BatchGetItem BatchWriteItem ConditionCheckItem DeleteItem DescribeTable GetItem GetRecords GetShardIterator PutItem Query Scan UpdateItem",
+    "BatchGetItem BatchWriteItem ConditionCheckItem DeleteItem DescribeStream DescribeTable GetItem GetRecords GetShardIterator PutItem Query Scan UpdateItem",
   ),
+  // 通知を送る関数: 通知の表のストリームの読み（#286）。一覧は資源を指定できない
+  grant("any", "dynamodb", "ListStreams"),
   // 画面の配置の関数: アセットを読み、画面のバケットへ書く
   grant("assetsBucket", "s3", "GetObject* GetBucket* List*"),
   grant("assets", "s3", "GetObject* GetBucket* List*"),
@@ -423,9 +432,9 @@ const APP_BOUNDARY: readonly Grant[] = [
   grant("socketConnections", "execute-api", "ManageConnections"),
   // 定期ジョブを呼ぶスケジューラーのロール
   grant("function", "lambda", "InvokeFunction"),
-  // DB の用意の関数
+  // DB の用意の関数と、通知先の値の器を作り・消す api-fn（#286）
   grant("dbCluster", "rds-data", "ExecuteStatement BeginTransaction CommitTransaction RollbackTransaction"),
-  grant("secret", "secretsmanager", "GetSecretValue DescribeSecret UpdateSecretVersionStage"),
+  grant("secret", "secretsmanager", "CreateSecret DeleteSecret DescribeSecret GetSecretValue PutSecretValue UpdateSecretVersionStage"),
 ];
 
 export function appPermissionsBoundary(input: BootstrapInput): PolicyDocument {

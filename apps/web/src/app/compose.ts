@@ -207,7 +207,7 @@ export function signoutPortOf(d: SignoutPortDeps): SignoutPort {
         return "temporary";
       }
     },
-    // この端末の購読を外す。画面はまだ通知先を登録しないので、サーバーの通知先は、次に送ろうとして購読の失効を受けたときに外れる
+    // この端末の購読を外す。サーバーの通知先の行は残り、次に送ろうとして購読の失効を受けたときに止まる
     async removePush() {
       const registration = await win.navigator.serviceWorker?.getRegistration();
       const subscription = await registration?.pushManager?.getSubscription();

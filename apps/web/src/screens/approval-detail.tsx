@@ -19,6 +19,7 @@ import { TimeText } from "../ui/time-text.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { type Decision, DecisionStatus, projectNameOf, ReasonField, SprintLink, useDecision, Waiting } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
+import { useNoticeRead } from "./shared/notice-read.ts";
 import { useScreenRead } from "./shared/read.ts";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
 import { useVisibleReload } from "./shared/visible-reload.ts";
@@ -379,6 +380,7 @@ export function ApprovalDetailScreen({ client, io, frame, params }: RouteScreenP
   const { t } = useI18n();
   const location = useLocation();
   const returnTo = `${location.pathname}${location.search}`;
+  useNoticeRead(client, io);
   const approvalId = params["approvalId"] ?? "";
   const projectId = params["projectId"] ?? "";
   const spec = useMemo(

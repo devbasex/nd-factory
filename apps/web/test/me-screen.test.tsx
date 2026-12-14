@@ -89,6 +89,7 @@ const handlerOf =
         return { ok: true, item: self };
       case "delegations.list":
         return list(DELEGATIONS);
+      case "notification_targets.list":
       case "machines.list":
       case "local_sessions.list":
       case "machine_downloads.list":
@@ -124,6 +125,7 @@ type Options = {
   device?: ScreenDevice | null;
   snapshot?: Self;
   idps?: MeProps["idps"];
+  webPushPublicKey?: string;
   onSettings?: MeProps["onSettings"];
   ownStorage?: boolean;
   readTime?: ScreenIo["readTime"];
@@ -143,6 +145,7 @@ function meScreen(o: Options = {}) {
       linkLogin={o.linkLogin}
       unlinkCurrent={o.unlinkCurrent}
       idps={o.idps ?? ["google", "github"]}
+      webPushPublicKey={o.webPushPublicKey}
       onSettings={o.onSettings}
       ownStorage={o.ownStorage}
     />,
@@ -1092,3 +1095,90 @@ function typeSelect(field: HTMLSelectElement, value: string): void {
     field.dispatchEvent(new Event("change", { bubbles: true }));
   });
 }
+
+describe("R14 の通知先（F15）", () => {
+  const PUBLIC_KEY = `B${"a".repeat(86)}`;
+  const ENDPOINT = "https://fcm.googleapis.com/fcm/send/acme-device";
+  const SLACK_URL = ["https://hooks.slack.com", "services", "TACME", "BACME", "acme".repeat(5)].join("/");
+  const fingerprintOf = async (text: string) => Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))).toString("hex");
+  const target = (over: Row = {}): Row => ({ destination_id: "dst_01935b4e-7c2a-7d10-8f3e-00000000f201", kind: "slack", last4: "acme", fingerprint: "a".repeat(64), state: "active", created_at: "2026-01-01T00:00:00.000Z", ...over });
+  const targets = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="notification-targets"]')!;
+  const sentOf = (calls: { name: string; item: Row }[], name: string) => calls.filter((c) => c.name === name).map((c) => c.item);
+
+  // ブラウザーの購読の作り物。購読は 1 つだけ持つ
+  function pushBrowser(permission: NotificationPermission) {
+    let current: object | null = null;
+    const unsubscribe = vi.fn(async () => ((current = null), true));
+    const subscribe = vi.fn(async () => (current = { endpoint: ENDPOINT, getKey: (name: string) => new Uint8Array(name === "auth" ? 16 : 65).buffer, unsubscribe }));
+    const registration = { pushManager: { getSubscription: async () => current, subscribe } };
+    Object.defineProperty(navigator, "serviceWorker", { value: { ready: Promise.resolve(registration), getRegistration: async () => registration }, configurable: true });
+    vi.stubGlobal("PushManager", class {});
+    const requestPermission = vi.fn(async () => permission);
+    vi.stubGlobal("Notification", { requestPermission });
+    return { subscribe, unsubscribe, requestPermission };
+  }
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(navigator, "serviceWorker");
+  });
+
+  it("この端末を足すと、押した後にだけ許可を求め、購読の値を送る", async () => {
+    const browser = pushBrowser("granted");
+    let rows: Row[] = [];
+    const own = target({ kind: "web_push", last4: "vice", fingerprint: await fingerprintOf(ENDPOINT) });
+    const over = { "notification_targets.list": () => list(rows), "notification_targets.create": () => ((rows = [own]), { ok: true, item: own }), "notification_targets.delete": () => ((rows = []), { ok: true, item: {} }) };
+    const { host, calls } = meScreen({ handler: handlerOf(NORMAL, over), webPushPublicKey: PUBLIC_KEY });
+    await until(() => expect(buttonNamed(targets(host), "この端末を足す")?.disabled).toBe(false));
+    expect(browser.requestPermission).not.toHaveBeenCalled();
+    click(buttonNamed(targets(host), "この端末を足す"));
+    expect(dialog()?.textContent).toContain("自分だけが使う端末");
+    click(dialogButton("足す"));
+    await until(() => expect(targets(host).textContent).toContain("通知先を足しました"));
+    expect(browser.subscribe).toHaveBeenCalledWith({ userVisibleOnly: true, applicationServerKey: PUBLIC_KEY });
+    expect(sentOf(calls, "notification_targets.create")).toEqual([{ kind: "web_push", endpoint: ENDPOINT, p256dh: "A".repeat(87), auth: "A".repeat(22), idempotency_key: expect.any(String) }]);
+    await until(() => expect(targets(host).querySelector("[data-target]")?.textContent).toContain("この端末"));
+    // この端末の通知先を外したら、ブラウザーの購読も外す
+    click(buttonNamed(targets(host).querySelector<HTMLElement>("[data-target]")!, "外す"));
+    click(dialogButton("外す"));
+    await until(() => expect(browser.unsubscribe).toHaveBeenCalledTimes(1));
+  });
+
+  it("許可を断られたら、何も送らずに直し方を出す", async () => {
+    pushBrowser("denied");
+    const { host, calls } = meScreen({ webPushPublicKey: PUBLIC_KEY });
+    await until(() => expect(buttonNamed(targets(host), "この端末を足す")?.disabled).toBe(false));
+    click(buttonNamed(targets(host), "この端末を足す"));
+    click(dialogButton("足す"));
+    await until(() => expect(targets(host).textContent).toContain("通知が許可されていません"));
+    expect(sentOf(calls, "notification_targets.create")).toEqual([]);
+  });
+
+  it("受け取れないブラウザーにはホーム画面に加える手順を出し、公開鍵の無い設置では端末を足す操作を出さない", async () => {
+    const ios = meScreen({ webPushPublicKey: PUBLIC_KEY });
+    await until(() => expect(targets(ios.host).textContent).toContain("ホーム画面に追加"));
+    expect(buttonNamed(targets(ios.host), "この端末を足す")).toBeUndefined();
+    pushBrowser("granted");
+    const none = meScreen();
+    await until(() => expect(buttonNamed(targets(none.host), "Slack を足す")?.disabled).toBe(false));
+    expect(buttonNamed(targets(none.host), "この端末を足す")).toBeUndefined();
+    expect(targets(none.host).textContent).not.toContain("ホーム画面に追加");
+  });
+
+  it("Slack の Webhook の URL を照らしてから送り、試しが届かなければそう出す", async () => {
+    const over = { "notification_targets.list": () => list([target({ state: "failed" })]), "notification_targets.test": () => ({ ok: true, item: { destination_id: target()["destination_id"], sent: false, state: "failed" } }) };
+    const { host, calls } = meScreen({ handler: handlerOf(NORMAL, over) });
+    await until(() => expect(buttonNamed(targets(host), "Slack を足す")?.disabled).toBe(false));
+    click(buttonNamed(targets(host), "Slack を足す"));
+    typeInto(dialog()!.querySelector("input"), "https://example.com/hook");
+    click(dialogButton("足す"));
+    expect(dialog()?.textContent).toContain("で始まる URL を入れてください");
+    expect(sentOf(calls, "notification_targets.create")).toEqual([]);
+    typeInto(dialog()!.querySelector("input"), SLACK_URL);
+    click(dialogButton("足す"));
+    await until(() => expect(sentOf(calls, "notification_targets.create")).toEqual([{ kind: "slack", webhook_url: SLACK_URL, idempotency_key: expect.any(String) }]));
+    await until(() => expect(buttonNamed(targets(host), "試す")?.disabled).toBe(false));
+    expect(targets(host).textContent).toContain("Slack が宛先を受け付けませんでした");
+    click(buttonNamed(targets(host), "試す"));
+    await until(() => expect(targets(host).textContent).toContain("試しの通知を送れませんでした"));
+  });
+});

@@ -68,7 +68,7 @@ export function secretReader(client: SecretsManagerClient, clock: Clock): (secre
     const { SecretString } = await client.send(new GetSecretValueCommand({ SecretId: secretId }));
     // ファイルから入れた値の、終わりの改行を落とす
     const value = SecretString?.trim() ?? "";
-    if (value === "") throw new Error("GitHub App の秘密の器に値が無い");
+    if (value === "") throw new Error("秘密の器に値が無い");
     cache.set(secretId, { value, until: clock.epochMs() + SECRET_CACHE_MS });
     return value;
   };
