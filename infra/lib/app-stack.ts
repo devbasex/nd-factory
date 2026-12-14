@@ -184,6 +184,23 @@ const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCA
 // api-fn が Cognito の利用者プールへ送る管理の操作（core の CognitoAdmin の 3 つ）
 const COGNITO_ADMIN_ACTIONS = ["cognito-idp:AdminGetUser", "cognito-idp:AdminUserGlobalSignOut", "cognito-idp:AdminDeleteUser"];
 
+// 表を読み書きする関数が使う操作。core の createDb が要求の処理で送る読みと、トランザクションと更新の書きに当たる。
+// CDK の grantReadWriteData は、使わない操作とストリームの読みを表ごとに足し、api-fn の方針をあふれさせるので使わない（#590）
+const TABLE_ACTIONS = ["GetItem", "Query", "PutItem", "UpdateItem", "DeleteItem", "ConditionCheckItem"].map((a) => `dynamodb:${a}`);
+// 表 local を読み書きする関数に要る鍵の操作（DynamoDB が関数の権限で鍵を使う）
+const LOCAL_KEY_ACTIONS = ["Decrypt", "DescribeKey", "Encrypt", "ReEncrypt*", "GenerateDataKey*"].map((a) => `kms:${a}`);
+
+// 表と索引の読み書きの許可を、表の数によらず 1 文で与える
+function grantTables(fn: NodejsFunction, tables: readonly ServiceTable[]): void {
+  const resources = tables.flatMap(({ spec, table }) => [table.tableArn, ...(spec.indexes.length === 0 ? [] : [`${table.tableArn}/index/*`])]);
+  fn.addToRolePolicy(new PolicyStatement({ actions: TABLE_ACTIONS, resources }));
+}
+
+// 人が値を入れた秘密の器の読み取りの許可を、1 文で与える
+function grantSecrets(fn: NodejsFunction, secrets: readonly Secret[]): void {
+  fn.addToRolePolicy(new PolicyStatement({ actions: ["secretsmanager:GetSecretValue"], resources: secrets.map((s) => s.secretArn) }));
+}
+
 export type AppStackProps = StackProps & {
   settings: Settings;
   // 画面のビルドの出力（apps/web/dist）。テストは一時のディレクトリを渡す
@@ -369,7 +386,10 @@ export class AppStack extends Stack {
       // SDK も束ねる。実行環境に入っている SDK の版に頼らず、package-lock.json の版で動かす
       bundling: { forceDockerBundling: false, target: "node24", sourceMap: false, minify: true, externalModules: [] },
     });
-    for (const t of tables) t.table.grantReadWriteData(fn);
+    const audit = tables.filter((t) => t.spec.purpose === "audit");
+    grantTables(fn, tables.filter((t) => !audit.includes(t)));
+    // 操作の記録は追記と一覧だけ（core の createDb も、書き換えと消しを断る）
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query", "dynamodb:PutItem"], resources: audit.map((t) => t.table.tableArn) }));
     fn.addToRolePolicy(new PolicyStatement({ actions: COGNITO_ADMIN_ACTIONS, resources: [userPool.userPoolArn] }));
     return fn;
   }
@@ -392,7 +412,7 @@ export class AppStack extends Stack {
       [API_ENV_NAMES.githubAppPrivateKeyId]: privateKey.secretArn,
     };
     for (const [name, value] of Object.entries(environment)) fn.addEnvironment(name, value);
-    for (const s of [clientSecret, privateKey]) s.grantRead(fn);
+    grantSecrets(fn, [clientSecret, privateKey]);
   }
 
   // 通知を送る関数（#286）。通知の行ができるたびに、通知の表のストリームが呼ぶ。読み手は通知・プロジェクト・席・利用者の表だけ
@@ -451,7 +471,7 @@ export class AppStack extends Stack {
     for (const fn of senders) {
       fn.addEnvironment(API_ENV_NAMES.vapidPublicKey, settings.public_key);
       fn.addEnvironment(API_ENV_NAMES.vapidPrivateKeyId, privateKey.secretArn);
-      privateKey.grantRead(fn);
+      grantSecrets(fn, [privateKey]);
     }
   }
 
@@ -517,8 +537,8 @@ export class AppStack extends Stack {
     // 人が呼ぶ手元のマシンと手元の会話の操作は、人の token を照らす api-fn が受ける。表 local と接続の管理の権限を足す
     const userEnvironment = { [local.envName]: local.table.tableName, ...limits, ...endpoint, MACHINE_SOCKET_ENDPOINT: socket.managementEndpoint };
     for (const [name, value] of Object.entries(userEnvironment)) userFunction.addEnvironment(name, value);
-    local.table.grantReadWriteData(userFunction);
-    key.grantEncryptDecrypt(userFunction);
+    grantTables(userFunction, [local]);
+    key.grant(userFunction, ...LOCAL_KEY_ACTIONS);
     socket.stage.grantManagementApiAccess(userFunction);
     const purgeFunction = this.addLocalPurgeSchedule({ table: local, names, socketEndpoint: socket.managementEndpoint, environment, key, stage: socket.stage });
     for (const fn of [apiFunction, purgeFunction]) this.grantLanes(fn, props.lanes);
@@ -532,7 +552,7 @@ export class AppStack extends Stack {
   // レーンの割り当て・進み・マシンを失ったときの書き込みの権限（apps/api/src/modules/sprints の machine.ts）。
   // 承認の依頼は、待ちが解けたときの取り消しを同じトランザクションで書く。通知は行を足すだけ、チームは料金プランと席を読むだけ、プロジェクトは割り当ての照らしと動いているスプリントの数だけ
   private grantLanes(fn: NodejsFunction, tables: Readonly<Record<"sprints" | "events" | "decisions" | "notices" | "teams" | "projects", ServiceTable>>): void {
-    for (const t of [tables.sprints, tables.events, tables.decisions]) t.table.grantReadWriteData(fn);
+    grantTables(fn, [tables.sprints, tables.events, tables.decisions]);
     fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [tables.notices.table.tableArn] }));
     fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:Query"], resources: [tables.teams.table.tableArn] }));
     fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:ConditionCheckItem"], resources: [tables.projects.table.tableArn] }));
@@ -556,8 +576,8 @@ export class AppStack extends Stack {
       environment: props.environment,
       bundling: { forceDockerBundling: false, target: "node24", sourceMap: false, minify: true, externalModules: [] },
     });
-    props.table.table.grantReadWriteData(fn);
-    props.key.grantEncryptDecrypt(fn);
+    grantTables(fn, [props.table]);
+    props.key.grant(fn, ...LOCAL_KEY_ACTIONS);
     // 記録は追記だけ（putIfAbsent）なので、行の追加だけを許す
     if (props.audit) fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [props.audit.table.tableArn] }));
     return fn;
