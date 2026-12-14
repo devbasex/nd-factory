@@ -119,7 +119,7 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 | HTTP のルート | 画面 | 機能 | 読む・書く API の操作 | オフライン |
 | --- | --- | --- | --- | --- |
 | R1 `/signin` | サインイン | F1 | `sessions.create` | 読めない |
-| R2 `/` | 最初の画面。最後に開いたセッション（R17）へ移す。枠の一覧・チームの切り替え・下端の帯・ベルの読み出しも、この行の操作で行う | F27・F5・F3・F14・F30・F11 | `teams.list`・`projects.list`・`repositories.list`・`machines.list`・`local_sessions.list`・`local_runs.list`・`session_containers.list`・`session_containers.create`・`approvals.list` | 読める |
+| R2 `/` | 最初の画面。最後に開いたセッション（R17）へ移す。枠の一覧・チームの切り替え・下端の帯・ベルの読み出しも、この行の操作で行う | F27・F5・F3・F30・F11 | `teams.list`・`projects.list`・`repositories.list`・`machines.list`・`local_sessions.list`・`local_runs.list`・`session_containers.list`・`session_containers.create`・`approvals.list` | 読める |
 | R3 `/p/:projectId` | スプリントの一覧 | F9 | `projects.get`・`sprints.list` | 読める |
 | R4 `/p/:projectId/start` | スプリントを始める | F8・F18・F19 | `issue_candidates.list`・`machines.list`・`usage.get`・`sprints.create` | 読めない |
 | R5 `/p/:projectId/sprints/:sprintId` | スプリントの詳細 | F9・F10・F11・F13 | `sprints.get`・`lanes.list`・`progress_events.list`・`usage_records.list`・`approvals.list`・`sprints.cancel`・`lanes.resume`・`notices.list`・`notices.mark_read` | 読める |
