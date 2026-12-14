@@ -510,7 +510,11 @@ describe("PipelineStack の準備と反映のプロジェクトとその権限",
       ),
       // db-users を作り直す反映の前の検査（#4 の決定 6）。反映済みのテンプレートと、db-users の行の数を読む
       allow("cloudformation:GetTemplate", arn("cloudformation:us-west-2:123456789012:stack/acme-test-app/*")),
-      allow("dynamodb:Scan", arn("dynamodb:us-west-2:123456789012:table/acme-test-db-users")),
+      // 反映済みの名前の表を数えるので名前で絞らず、件数だけの Scan に絞る（#367）
+      {
+        ...allow("dynamodb:Scan", arn("dynamodb:us-west-2:123456789012:table/*")),
+        Condition: { StringEquals: { "dynamodb:Select": "COUNT" } },
+      },
     ]);
   });
 });

@@ -391,12 +391,17 @@ export class PipelineStack extends Stack {
         resources: [guard.appArns.executionPolicy, guard.appArns.localExecutionPolicy, guard.appArns.boundaryPolicy],
       }),
     );
-    // db-users を作り直す反映の前の検査（#4 の決定 6）。反映済みのアプリのスタックのテンプレートと、db-users の行の数だけを読む
+    // db-users を作り直す反映の前の検査（#4 の決定 6）。反映済みのアプリのスタックのテンプレートと、db-users の行の数だけを読む。
+    // 数えるのは反映済みの名前の表で、名前を変える反映では次の名前と違うため、表を名前で絞らず、件数だけの Scan に絞る
     deployProject.addToRolePolicy(
       new PolicyStatement({ actions: ["cloudformation:GetTemplate"], resources: [arn("cloudformation", `stack/${appStack}/*`)] }),
     );
     deployProject.addToRolePolicy(
-      new PolicyStatement({ actions: ["dynamodb:Scan"], resources: [arn("dynamodb", `table/${guard.usersTable.tableName}`)] }),
+      new PolicyStatement({
+        actions: ["dynamodb:Scan"],
+        resources: [arn("dynamodb", "table/*")],
+        conditions: { StringEquals: { "dynamodb:Select": "COUNT" } },
+      }),
     );
     return deployProject;
   }
