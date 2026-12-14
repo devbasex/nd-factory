@@ -59,6 +59,7 @@
 | `notices.mark_read` | `/v1/notices/mark_read` | F14 | ツール | — | 書く（run） |
 | `notification_targets.list` | `/v1/notification_targets/list` | F15 | ツール | — | 読む（read） |
 | `notification_targets.create` | `/v1/notification_targets/create` | F15 | 依頼と材料の読み出しだけ（`notification_targets.list`） | `human_only` | 書く |
+| `notification_targets.update` | `/v1/notification_targets/update` | F15 | 依頼と材料の読み出しだけ（`notification_targets.list`） | `human_only` | 書く |
 | `notification_targets.test` | `/v1/notification_targets/test` | F15 | ツール | — | 書く（manage） |
 | `notification_targets.delete` | `/v1/notification_targets/delete` | F15 | 依頼と材料の読み出しだけ（`notification_targets.list`） | `human_only` | 書く |
 | `delegations.list` | `/v1/delegations/list` | F16 | ツール | — | 読む（read） |

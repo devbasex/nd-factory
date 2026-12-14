@@ -1103,7 +1103,7 @@ describe("R14 の通知先（F15）", () => {
   const ENDPOINT = "https://fcm.googleapis.com/fcm/send/acme-device";
   const SLACK_URL = ["https://hooks.slack.com", "services", "TACME", "BACME", "acme".repeat(5)].join("/");
   const fingerprintOf = async (text: string) => Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))).toString("hex");
-  const target = (over: Row = {}): Row => ({ destination_id: "dst_01935b4e-7c2a-7d10-8f3e-00000000f201", kind: "slack", last4: "acme", fingerprint: "a".repeat(64), state: "active", created_at: "2026-01-01T00:00:00.000Z", ...over });
+  const target = (over: Row = {}): Row => ({ destination_id: "dst_01935b4e-7c2a-7d10-8f3e-00000000f201", kind: "slack", last4: "acme", fingerprint: "a".repeat(64), state: "active", show_details: false, created_at: "2026-01-01T00:00:00.000Z", ...over });
   const targets = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="notification-targets"]')!;
   const sentOf = (calls: { name: string; item: Row }[], name: string) => calls.filter((c) => c.name === name).map((c) => c.item);
 
@@ -1137,7 +1137,7 @@ describe("R14 の通知先（F15）", () => {
     click(dialogButton("足す"));
     await until(() => expect(targets(host).textContent).toContain("通知先を足しました"));
     expect(browser.subscribe).toHaveBeenCalledWith({ userVisibleOnly: true, applicationServerKey: PUBLIC_KEY });
-    expect(sentOf(calls, "notification_targets.create")).toEqual([{ kind: "web_push", endpoint: ENDPOINT, p256dh: "A".repeat(87), auth: "A".repeat(22), idempotency_key: expect.any(String) }]);
+    expect(sentOf(calls, "notification_targets.create")).toEqual([{ kind: "web_push", endpoint: ENDPOINT, p256dh: "A".repeat(87), auth: "A".repeat(22), show_details: false, idempotency_key: expect.any(String) }]);
     await until(() => expect(targets(host).querySelector("[data-target]")?.textContent).toContain("この端末"));
     // この端末の通知先を外したら、ブラウザーの購読も外す
     click(buttonNamed(targets(host).querySelector<HTMLElement>("[data-target]")!, "外す"));
@@ -1190,7 +1190,7 @@ describe("R14 の通知先（F15）", () => {
     expect(sentOf(calls, "notification_targets.create")).toEqual([]);
     typeInto(dialog()!.querySelector("input"), SLACK_URL);
     click(dialogButton("足す"));
-    await until(() => expect(sentOf(calls, "notification_targets.create")).toEqual([{ kind: "slack", webhook_url: SLACK_URL, idempotency_key: expect.any(String) }]));
+    await until(() => expect(sentOf(calls, "notification_targets.create")).toEqual([{ kind: "slack", webhook_url: SLACK_URL, show_details: false, idempotency_key: expect.any(String) }]));
     await until(() => expect(buttonNamed(targets(host), "試す")?.disabled).toBe(false));
     expect(targets(host).textContent).toContain("Slack が宛先を受け付けませんでした");
     click(buttonNamed(targets(host), "試す"));

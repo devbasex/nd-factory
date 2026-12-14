@@ -1,9 +1,11 @@
 import { noticeCodec, type NoticeRow } from "@nd-factory/contracts/rows/notices";
+import type { LaneIssue } from "@nd-factory/contracts/rows/sprints";
 import { createClock } from "@nd-factory/core/clock";
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import { type Id, newId } from "@nd-factory/core/ids";
 import { loadProject } from "../projects/rows.ts";
+import { numberOf } from "../sprints/state.ts";
 import { readTeamSeats, seatOf } from "../teams/seats-of.ts";
 
 // 通知の行を作る書き込み（docs/nd-factory/detail/decisions.md の「通知」）。知らせる元の変わりと同じトランザクションに入れる。
@@ -29,8 +31,13 @@ async function recipientsOf(db: Db, projectId: string, startedBy: string): Promi
   return owners.slice(0, OWNERS_MAX).map((s) => s.row.user_id);
 }
 
-export async function noticeWrites(db: Db, about: Pick<NoticeRow, "project_id" | "kind" | "target_id"> & { readonly started_by: string }, now: string): Promise<TransactItem[]> {
-  const { started_by, ...row } = about;
+type About = Pick<NoticeRow, "project_id" | "kind" | "target_id"> & { readonly started_by: string; readonly issues: readonly Pick<LaneIssue, "issue" | "title">[] };
+
+export async function noticeWrites(db: Db, about: About, now: string): Promise<TransactItem[]> {
+  const { started_by, issues, ...rest } = about;
+  const [first] = issues;
+  // 文に要る番号と 1 つ目の題だけを持つ。リポジトリの名前は入れない
+  const row = { ...rest, ...(first === undefined ? {} : { issue_numbers: issues.map((i) => numberOf(i.issue)), ...(first.title === undefined ? {} : { issue_title: first.title }) }) };
   const clock = createClock(() => Date.parse(now));
   return (await recipientsOf(db, about.project_id, started_by)).map((user_id) =>
     putIfAbsent({ table: "notices", item: rowToCreate(noticeCodec, { ...row, version: 1, notice_id: newId("ntc", clock), user_id, occurred_at: now, deliveries: {} }), onConflict: "rebuild" }),

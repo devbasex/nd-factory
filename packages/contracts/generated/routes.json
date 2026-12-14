@@ -307,6 +307,12 @@
   },
   {
     "method": "POST",
+    "path": "/v1/notification_targets/update",
+    "operation": "notification_targets.update",
+    "endpoint": "user"
+  },
+  {
+    "method": "POST",
     "path": "/v1/notification_targets/test",
     "operation": "notification_targets.test",
     "endpoint": "user"

@@ -69,38 +69,49 @@ const markReadHandler =
     return done({ notice_id, read_at }, [replaceRead({ table: "notices", codec: noticeCodec, read, next: { ...read.row, read_at }, onConflict: "rebuild" })]);
   };
 
-const targetView = ({ destination_id, kind, last4, fingerprint, state, created_at }: DestinationRow) => ({ destination_id, kind, last4, fingerprint, state, created_at });
+const targetView = ({ destination_id, kind, last4, fingerprint, state, show_details, created_at }: DestinationRow) => ({ destination_id, kind, last4, fingerprint, state, show_details: show_details ?? false, created_at });
 
 const targetsListHandler: Handler = async (raw, ctx) => {
   const page = pageOf((await destinationsOf(ctx.db, personOf(ctx))).map((d) => d.row), (r) => r.destination_id, raw as Page);
   return { result: { ok: true, items: page.items.map(targetView), next_cursor: page.next_cursor }, writes: [] };
 };
 
-type CreateItem = { readonly idempotency_key: string } & (
+type CreateItem = { readonly idempotency_key: string; readonly show_details?: boolean } & (
   | { readonly kind: "web_push"; readonly endpoint: string; readonly p256dh: string; readonly auth: string }
   | { readonly kind: "slack"; readonly webhook_url: string }
 );
+
+const withDetails = (read: Loaded<DestinationRow>, show_details: boolean): HandlerOutput => {
+  const next = { ...read.row, show_details };
+  return done(targetView(next), [replaceRead({ table: "notices", codec: destinationCodec, read, next, onConflict: "rebuild" })]);
+};
 
 // 値を秘密の器に置いてから行を書く。器の名前は冪等キーから決まるので、行を書けずに送り直しても器は増えない
 const createHandler =
   (deps: NoticeModuleDeps): Handler =>
   async (raw, ctx) => {
-    const { idempotency_key, kind, ...value } = raw as CreateItem;
+    const { idempotency_key, kind, show_details, ...value } = raw as CreateItem;
     const user_id = personOf(ctx);
     const address = "endpoint" in value ? value.endpoint : value.webhook_url;
     const fingerprint = createHash("sha256").update(address).digest("hex");
     const destination_id = newId("dst", ctx.clock);
-    // 同じ宛先を 2 度足しても 1 つにする
+    // 同じ宛先を 2 度足しても 1 つにする。詳しい内容を出すかは、後から選んだ方に従う
     const known = (await destinationsOf(ctx.db, user_id)).find((d) => d.row.fingerprint === fingerprint);
-    if (known !== undefined) return done(targetView(known.row));
+    if (known !== undefined) return show_details === undefined ? done(targetView(known.row)) : withDetails(known, show_details);
     const secret_name = `${deps.secretPrefix}/${user_id}/${idempotency_key}`;
     await deps.secrets.put(secret_name, JSON.stringify(value));
-    const row = { version: 1, destination_id, user_id, kind, secret_name, fingerprint, last4: address.slice(-4), state: "active", created_at: ctx.clock.iso() } as const;
+    const row = { version: 1, destination_id, user_id, kind, secret_name, fingerprint, last4: address.slice(-4), state: "active", show_details: show_details ?? false, created_at: ctx.clock.iso() } as const;
     return done(targetView(row as unknown as DestinationRow), [putIfAbsent({ table: "notices", item: rowToCreate(destinationCodec, row), onConflict: "rebuild" })]);
   };
 
 const loadDestination = (db: Db, userId: string, destinationId: string): Promise<Loaded<DestinationRow> | null> =>
   load(db, destinationCodec, { pk: userPk(userId), sk: `DEST#${destinationId}` }, "notices");
+
+const updateHandler: Handler = async (raw, ctx) => {
+  const { destination_id, show_details } = raw as { readonly destination_id: string; readonly show_details: boolean };
+  const read = await loadDestination(ctx.db, personOf(ctx), destination_id);
+  return read === null ? NOT_FOUND : withDetails(read, show_details);
+};
 
 // 止まった通知先にも送る。届けば送れる状態へ戻す
 const testHandler =
@@ -137,6 +148,7 @@ export function createNoticeHandlers(deps: NoticeModuleDeps): Readonly<Record<st
     "notices.mark_read": markReadHandler(deps),
     "notification_targets.list": targetsListHandler,
     "notification_targets.create": createHandler(deps),
+    "notification_targets.update": updateHandler,
     "notification_targets.test": testHandler(deps),
     "notification_targets.delete": deleteHandler(deps),
   };

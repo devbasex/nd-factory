@@ -175,8 +175,8 @@ const PROJECT_OPERATIONS: readonly string[] = [
 
 /** #8 が api-fn へつなぐ受け口 user の 4 の操作（承認の依頼と止まった課題）。スタックの DECISION_OPERATIONS と同じ集まり */
 const DECISION_OPERATIONS: readonly string[] = ["approvals.list", "approvals.get", "approvals.answer", "stopped_issues.list"];
-// 通知と通知先の 6 つの操作（#286）
-const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_targets.list", "notification_targets.create", "notification_targets.test", "notification_targets.delete"];
+// 通知と通知先の 7 つの操作（#286・#606）
+const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_targets.list", "notification_targets.create", "notification_targets.update", "notification_targets.test", "notification_targets.delete"];
 /** #6 が api-fn へつなぐ受け口 user の 11 の操作（スプリント・レーン・課題の候補・実行の場所）。スタックの SPRINT_OPERATIONS と同じ集まり */
 const SPRINT_OPERATIONS: readonly string[] = [
   "waiting_counts.get",
@@ -198,7 +198,7 @@ const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [
     endpoint: "user",
     deployed: [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...SPRINT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS],
     until: "残りの操作の課題",
-    why: "#4 は受け口 user のうち処理を持つ 18 の操作を、#399・#400・#402 は手元のマシンと手元の会話の 10 の操作を、#5 と #285 はプロジェクトの 16 の操作を、#6 はスプリントと実行の場所の 11 の操作を、#286 は通知と通知先の 6 の操作を api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
+    why: "#4 は受け口 user のうち処理を持つ 18 の操作を、#399・#400・#402 は手元のマシンと手元の会話の 10 の操作を、#5 と #285 はプロジェクトの 16 の操作を、#6 はスプリントと実行の場所の 11 の操作を、#286 と #606 は通知と通知先の 7 の操作を api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
   },
   { kind: "endpoint", endpoint: "runner", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）" },
   { kind: "receiver", receiver: "mcp", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）。#4 が api-fn を反映し、F1〜F3 の MCP の道具を出す" },

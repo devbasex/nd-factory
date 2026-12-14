@@ -50,6 +50,7 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "sprints.create": ONLINE,
   "lanes.resume": ONLINE,
   "notification_targets.create": ONLINE,
+  "notification_targets.update": ONLINE,
   "notification_targets.test": ONLINE,
   "notification_targets.delete": ONLINE,
   "delegations.create": ONLINE,

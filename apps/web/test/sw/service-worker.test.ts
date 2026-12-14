@@ -143,13 +143,22 @@ describe("Service Worker", () => {
   it("届いた通知を出し、押すと承認の画面を直に開く（S5-2）", async () => {
     const sw = await load(online("first"));
     const url = `${ORIGIN}/p/prj_x/approvals/apr_y?notice=ntc_z`;
-    await sw.lifecycle("push", { data: { json: () => ({ body: "新しい通知があります", url, tag: "ntc_z" }) } });
-    expect(sw.shown).toEqual([{ title: "nd-factory", body: "新しい通知があります", tag: "ntc_z", data: url, icon: "/icon.svg" }]);
+    await sw.lifecycle("push", { data: { json: () => ({ body: "スプリントが終わりました（#12）", url, tag: "ntc_z" }) } });
+    expect(sw.shown).toEqual([{ title: "nd-factory", body: "スプリントが終わりました（#12）", tag: "ntc_z", data: url, icon: "/icon.svg" }]);
     const press = (data: unknown) => sw.lifecycle("notificationclick", { notification: { data, close: () => void sw.calls.push("close") } });
     await press(url);
     expect(sw.calls).toEqual(["close", `open ${url}`]);
     // 画面の外の URL は開かない
     await press("https://example.com/");
     expect(sw.calls).toEqual(["close", `open ${url}`, "close"]);
+  });
+
+  it("承認の依頼の通知だけを、人が閉じるまで残す", async () => {
+    const sw = await load(online("first"));
+    for (const kind of ["approval", "sprint_stopped", "sprint_finished", "test", undefined]) {
+      await sw.lifecycle("push", { data: { json: () => ({ body: "b", url: ORIGIN, tag: String(kind), kind }) } });
+    }
+    expect(sw.shown.filter((n) => "requireInteraction" in n)).toEqual([expect.objectContaining({ tag: "approval", requireInteraction: true })]);
+    expect(sw.shown).toHaveLength(5);
   });
 });

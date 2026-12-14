@@ -47,7 +47,7 @@ export async function createApproval(db: Parameters<typeof changeSprint>[0], lan
     ),
     create(rowToCreate(approvalRefCodec, { approval_id: approvalId, project_id: lane.project_id })),
     ...materialParts(approvalId, cleanMaterial(request.material)).map((part) => create(rowToCreate(materialPartCodec, part))),
-    ...(await noticeWrites(db, { project_id: lane.project_id, kind: "approval", target_id: approvalId, started_by: sprint.row.started_by }, now)),
+    ...(await noticeWrites(db, { project_id: lane.project_id, kind: "approval", target_id: approvalId, started_by: sprint.row.started_by, issues: [issue] }, now)),
   ];
   const lanes = await changeSprint(
     db,

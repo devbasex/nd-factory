@@ -73,6 +73,7 @@ const GENERATED = [
   `${DUMMY_DIR}/notices.mark_read.json`,
   `${DUMMY_DIR}/notification_targets.list.json`,
   `${DUMMY_DIR}/notification_targets.create.json`,
+  `${DUMMY_DIR}/notification_targets.update.json`,
   `${DUMMY_DIR}/notification_targets.test.json`,
   `${DUMMY_DIR}/notification_targets.delete.json`,
   `${DUMMY_DIR}/delegations.list.json`,

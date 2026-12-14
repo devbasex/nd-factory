@@ -3,6 +3,7 @@ import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { utcDateTime } from "../values.ts";
 import { overwriteRow, type RowKey, sha256Hex } from "./common.ts";
+import { ISSUE_TITLE_MAX, SPRINT_ISSUES_MAX } from "./sprints.ts";
 
 // db-notices の行（知らせ・通知先）
 
@@ -25,6 +26,9 @@ export const noticeRow = overwriteRow(1, {
   kind: noticeKind,
   // 依頼・スプリントの ID
   target_id: z.union([idOf("apr"), idOf("spr")]),
+  // 知らせる課題の番号と、その 1 つ目の題。前の版の書き手が作った行には無い
+  issue_numbers: z.array(z.int().min(1)).min(1).max(SPRINT_ISSUES_MAX).optional(),
+  issue_title: z.string().min(1).max(ISSUE_TITLE_MAX).optional(),
   occurred_at: utcDateTime,
   read_at: utcDateTime.optional(),
   // 通知先の ID から送達の状態への地図
@@ -43,6 +47,8 @@ export const destinationRow = overwriteRow(1, {
   fingerprint: sha256Hex,
   last4: z.string().min(1).max(4),
   state: destinationState,
+  // 詳しい内容（プロジェクトの名前と課題の題）を文に出すか。無ければ出さない
+  show_details: z.boolean().optional(),
   created_at: utcDateTime,
 });
 export type DestinationRow = z.infer<typeof destinationRow>;

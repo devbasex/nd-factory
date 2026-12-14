@@ -50,6 +50,7 @@
   "notices.mark_read": "notices.mark_read.json",
   "notification_targets.list": "notification_targets.list.json",
   "notification_targets.create": "notification_targets.create.json",
+  "notification_targets.update": "notification_targets.update.json",
   "notification_targets.test": "notification_targets.test.json",
   "notification_targets.delete": "notification_targets.delete.json",
   "delegations.list": "delegations.list.json",
