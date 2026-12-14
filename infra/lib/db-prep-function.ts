@@ -3,11 +3,11 @@ import { DB_PREP_ENV, DB_PREP_TIMING } from "@nd-factory/contracts/db-prep";
 import { ArnFormat, Duration, RemovalPolicy, Stack } from "aws-cdk-lib";
 import type { ITableV2 } from "aws-cdk-lib/aws-dynamodb";
 import { PolicyStatement } from "aws-cdk-lib/aws-iam";
-import { Architecture, Runtime } from "aws-cdk-lib/aws-lambda";
-import { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
+import type { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
 import { LogGroup, RetentionDays } from "aws-cdk-lib/aws-logs";
 import { Construct } from "constructs";
 import type { AppResourceNames } from "./naming.ts";
+import { nodeFunction } from "./node-function.ts";
 import type { ProgressDb } from "./progress-db.ts";
 
 // DB の用意の関数: VPC の外の Lambda が RDS Data API の HTTPS の端点で進行表の DB に SQL を打つ。
@@ -16,9 +16,6 @@ import type { ProgressDb } from "./progress-db.ts";
 
 // 起点のパス。コードは import せず、合成のときに NodejsFunction が束ねる（infra は apps/* を import しない）
 export const DB_PREP_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/db-prep.ts", import.meta.url));
-
-const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
-const LOCK_FILE = fileURLToPath(new URL("../../package-lock.json", import.meta.url));
 
 export type DbPrepFunctionProps = {
   db: ProgressDb;
@@ -44,15 +41,9 @@ export class DbPrepFunction extends Construct {
     });
 
     // VPC に入れない。Data API の端点は VPC の外から打て、NAT もインタフェースのエンドポイントも要らない
-    this.fn = new NodejsFunction(this, "Function", {
+    this.fn = nodeFunction(this, "Function", {
       functionName: names.dbPrepFunction,
       entry: DB_PREP_ENTRY,
-      handler: "handler",
-      projectRoot: REPO_ROOT,
-      depsLockFilePath: LOCK_FILE,
-      runtime: Runtime.NODEJS_24_X,
-      architecture: Architecture.ARM_64,
-      memorySize: 256,
       timeout: Duration.seconds(DB_PREP_TIMING.functionTimeoutSeconds),
       // やり直しは見回りだけが新しい用意の ID で行う。待ち行列に長く残った呼び出しは捨てる
       retryAttempts: 0,
@@ -63,8 +54,6 @@ export class DbPrepFunction extends Construct {
         [DB_PREP_ENV.adminSecretArn]: db.adminSecret.secretArn,
         [DB_PREP_ENV.secretPrefix]: secretPrefix,
       },
-      // SDK も束ねる。実行環境に入っている SDK の版に頼らず、package-lock.json の版で動かす
-      bundling: { forceDockerBundling: false, target: "node24", sourceMap: false, minify: true, externalModules: [] },
     });
 
     // Data API の 4 つの操作だけ。BatchExecuteStatement などは使わない

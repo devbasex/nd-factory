@@ -8,7 +8,8 @@ import { App, type CfnElement } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import routesData from "@nd-factory/contracts/generated/routes.json" with { type: "json" };
 import { beforeAll, describe, expect, it } from "vitest";
-import { AppStack, DECISION_OPERATIONS, LOCAL_USER_OPERATIONS, NOTICE_OPERATIONS, PROJECT_OPERATIONS, SIGNIN_TEAM_OPERATIONS, SPRINT_OPERATIONS } from "../lib/app-stack.ts";
+import { DECISION_OPERATIONS, LOCAL_USER_OPERATIONS, NOTICE_OPERATIONS, PROJECT_OPERATIONS, SIGNIN_TEAM_OPERATIONS, SPRINT_OPERATIONS } from "../lib/api-operations.ts";
+import { AppStack } from "../lib/app-stack.ts";
 import { WEB_REWRITE_CODE } from "../lib/web-rewrite.ts";
 import {
   BASE_SETTINGS,

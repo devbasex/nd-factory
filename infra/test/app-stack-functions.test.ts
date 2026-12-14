@@ -1,0 +1,97 @@
+import type { Settings } from "@nd-factory/contracts/settings";
+import { Template } from "aws-cdk-lib/assertions";
+import { beforeAll, describe, expect, it } from "vitest";
+import { AppStack } from "../lib/app-stack.ts";
+import { BASE_SETTINGS, TEST_ENV, newApp, resources, tempNdRuntimeBundle, tempWebDist, withClientId } from "./support.ts";
+
+// スタックの名前を持つ Lambda の形を固定する（#644 の現状固定テスト）。関数を作る処理をまとめても、
+// 論理 ID・名前・起点の関数・実行環境・メモリ・タイムアウト・環境変数の名前が変わらないことを確かめる
+
+// すべての関数を作る設定（GitHub のサインインの仲介・リポジトリの GitHub App・Web Push の公開鍵を持つ）
+const FULL_SETTINGS: Settings = {
+  ...BASE_SETTINGS,
+  login: { ...withClientId(BASE_SETTINGS).login, github: { client_id: "acme-github-client", signing_keys: ["a"], active_signing_key: "a" } },
+  github_app: { app: { id: 1234, client_id: "example-app-client", slug: "acme-app" } },
+  web_push: { public_key: `B${"a".repeat(86)}` },
+};
+
+type FunctionShape = { name: unknown; handler: unknown; runtime: unknown; architectures: unknown; memory: unknown; timeout: unknown; env: string[] };
+
+function functionShapes(template: Template): Record<string, FunctionShape> {
+  return Object.fromEntries(
+    Object.entries(resources(template))
+      .filter(([, r]) => r.Type === "AWS::Lambda::Function" && r.Properties?.["FunctionName"] !== undefined)
+      .map(([id, r]) => {
+        const p = r.Properties ?? {};
+        const vars = (p["Environment"] as { Variables?: Record<string, unknown> } | undefined)?.Variables ?? {};
+        const shape: FunctionShape = {
+          name: p["FunctionName"],
+          handler: p["Handler"],
+          runtime: p["Runtime"],
+          architectures: p["Architectures"],
+          memory: p["MemorySize"],
+          timeout: p["Timeout"],
+          env: Object.keys(vars).sort(),
+        };
+        return [id, shape];
+      }),
+  );
+}
+
+// 手元のマシンの関数が名前だけを受ける表と、量の上限と最小の版
+const TABLES = ["AUDIT_TABLE", "DECISIONS_TABLE", "EVENTS_TABLE", "IDEMPOTENCY_TABLE", "LOCAL_TABLE", "NOTICES_TABLE", "PROJECTS_TABLE", "SPRINTS_TABLE", "TEAMS_TABLE", "USERS_TABLE"];
+const LIMITS = ["LOCAL_MAX_MACHINES_PER_USER", "LOCAL_MAX_REQUESTS_PER_MINUTE", "LOCAL_MAX_STORED_BYTES", "ND_RUNTIME_MIN_VERSION"];
+const DOWNLOAD = ["ND_RUNTIME_DOWNLOAD_URL", "ND_RUNTIME_SHA256"];
+
+const expected = (name: string, timeout: number, env: string[]): FunctionShape => ({
+  name,
+  handler: "index.handler",
+  runtime: "nodejs24.x",
+  architectures: ["arm64"],
+  memory: 256,
+  timeout,
+  env: [...new Set(env)].sort(),
+});
+
+const EXPECTED: Record<string, FunctionShape> = {
+  ApiFunctionCE271BD4: expected("acme-test-api-fn", 10, [
+    ...TABLES,
+    ...LIMITS,
+    ...DOWNLOAD,
+    "API_URL",
+    "COGNITO_APP_CLIENT_ID",
+    "COGNITO_AUTHORIZE_URL",
+    "COGNITO_TOKEN_URL",
+    "COGNITO_USER_POOL_ID",
+    "ENABLED_IDPS",
+    "GITHUB_APP_CLIENT_ID",
+    "GITHUB_APP_CLIENT_SECRET_ID",
+    "GITHUB_APP_ID",
+    "GITHUB_APP_PRIVATE_KEY_ID",
+    "GITHUB_APP_SLUG",
+    "IDP_NAMES",
+    "MACHINE_SOCKET_ENDPOINT",
+    "NOTIFY_SECRET_PREFIX",
+    "VAPID_PRIVATE_KEY_ID",
+    "VAPID_PUBLIC_KEY",
+    "WEB_ORIGIN",
+  ]),
+  NotifyFunction0D8C391B: expected("acme-test-notify-fn", 60, ["NOTICES_TABLE", "PROJECTS_TABLE", "TEAMS_TABLE", "USERS_TABLE", "VAPID_PRIVATE_KEY_ID", "VAPID_PUBLIC_KEY", "WEB_ORIGIN"]),
+  GithubIdpFunctionD4C889E3: expected("acme-test-github-idp", 35, ["GITHUB_ACTIVE_SIGNING_KEY", "GITHUB_CLIENT_ID", "GITHUB_IDP_ISSUER", "GITHUB_IDP_REDIRECT_URI", "GITHUB_SIGNING_KEYS", "USERS_TABLE"]),
+  MachineApiFunctionB4726929: expected("acme-test-machine-api", 10, [...TABLES, ...LIMITS, ...DOWNLOAD, "USAGE_TABLE", "API_URL", "MACHINE_SOCKET_ENDPOINT", "MACHINE_SOCKET_URL"]),
+  MachineSocketFunction115FE0ED: expected("acme-test-machine-socket", 10, [...TABLES, ...LIMITS, "USAGE_TABLE"]),
+  LocalPurgeFunction959F0E6D: expected("acme-test-local-purge", 300, [...TABLES, ...LIMITS, "USAGE_TABLE", "MACHINE_SOCKET_ENDPOINT"]),
+  DbPrepFunctionB84944D3: expected("acme-test-db-prep", 300, ["DB_PREP_ADMIN_SECRET_ARN", "DB_PREP_CLUSTER_ARN", "DB_PREP_SECRET_PREFIX"]),
+};
+
+describe("AppStack の名前を持つ Lambda の形（#644 の現状固定）", () => {
+  let shapes: Record<string, FunctionShape>;
+  beforeAll(() => {
+    const stack = new AppStack(newApp(), "acme-test-app", { env: TEST_ENV, settings: FULL_SETTINGS, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle() });
+    shapes = functionShapes(Template.fromStack(stack));
+  });
+
+  it("関数の論理 ID と、名前・起点の関数・実行環境・メモリ・タイムアウト・環境変数の名前が前と同じ", () => {
+    expect(shapes).toEqual(EXPECTED);
+  });
+});
