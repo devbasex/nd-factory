@@ -63,6 +63,7 @@ import {
 } from "./naming.ts";
 import { Network } from "./network.ts";
 import { ProgressDb } from "./progress-db.ts";
+import { addResponseKeys } from "./response-keys.ts";
 import { ServiceTable, TABLE_ENV_NAMES } from "./service-table.ts";
 import { TaskPlatform } from "./tasks.ts";
 import { WEB_REWRITE_CODE } from "./web-rewrite.ts";
@@ -535,6 +536,8 @@ export class AppStack extends Stack {
     const socket = this.addMachineSocket({ names, table: local, apiFunction, environment, key, audit });
     apiFunction.addEnvironment("MACHINE_SOCKET_URL", socket.url);
     apiFunction.addEnvironment("MACHINE_SOCKET_ENDPOINT", socket.managementEndpoint);
+    // api-fn へは、登録のコマンドに配布キーを入れるために証明だけを渡し、鍵を使う権限を与えない
+    addResponseKeys(this, s, { machine: apiFunction, user: userFunction });
     // 人が呼ぶ手元のマシンと手元の会話の操作は、人の token を照らす api-fn が受ける。表 local と接続の管理の権限を足す
     const userEnvironment = { [local.envName]: local.table.tableName, ...limits, ...endpoint, MACHINE_SOCKET_ENDPOINT: socket.managementEndpoint };
     for (const [name, value] of Object.entries(userEnvironment)) userFunction.addEnvironment(name, value);
