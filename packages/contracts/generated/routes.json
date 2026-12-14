@@ -596,6 +596,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/ndf_auths/delete",
+    "operation": "ndf_auths.delete",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/ndf_auth_logins/create",
     "operation": "ndf_auth_logins.create",
     "endpoint": "user"

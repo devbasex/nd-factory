@@ -25,7 +25,8 @@ async function tabTo(page: Page, target: Locator): Promise<void> {
 
 test("キーボードだけで、チームの切り替え・セッションの一覧・設定へ移れ、どの面でも横にはみ出さない", async ({ page }) => {
   await page.goto(`${DUMMY}/`);
-  await expect(rows(page)).toHaveCount(2);
+  // 会話 2 つと、会話のまだ無いセッション 2 つ（動いているものと準備の途中）。止まった 2 つは畳んである
+  await expect(rows(page)).toHaveCount(4);
   expect(await fits(page)).toBe(true);
 
   // チームの切り替え。Escape で閉じると、ボタンへ戻る
@@ -42,10 +43,11 @@ test("キーボードだけで、チームの切り替え・セッションの�
   await page.keyboard.press("Enter");
   await expect(button).toHaveText("acme");
   await expect(button).toBeFocused();
-  await expect(rows(page)).toHaveCount(0);
+  // 会話はチームが分からず、セッションのコンテナはプロジェクトのリポジトリから分かる
+  await expect(rows(page)).toHaveCount(2);
   await tabTo(page, page.getByRole("button", { name: "すべてのチームを出す" }));
   await page.keyboard.press("Enter");
-  await expect(rows(page)).toHaveCount(2);
+  await expect(rows(page)).toHaveCount(4);
 
   // 一覧の行から会話を開く
   await page.locator(".nd-skip").focus();
@@ -60,7 +62,7 @@ test("キーボードだけで、チームの切り替え・セッションの�
     await page.locator(".nd-skip").focus();
     await tabTo(page, page.locator('[data-nav="list"]'));
     await page.keyboard.press("Enter");
-    await expect(rows(page)).toHaveCount(2);
+    await expect(rows(page)).toHaveCount(4);
   }
   await page.locator(".nd-skip").focus();
   await tabTo(page, account(page).locator("> button"));
@@ -85,7 +87,7 @@ test("下端の帯に、つながりとマシンの起動中の数を出し、�
   await page.goto(`${DUMMY}/`);
   const bar = page.locator(".nd-bar");
   await expect(bar.locator('[data-fact="connection"]')).toContainText("接続中");
-  await expect(bar.locator('[data-fact="machine"]').first()).toHaveText("acme-pc-1 起動中 2");
+  await expect(bar.locator('[data-fact="machine"]').first()).toHaveText("acme-pc-1 起動中 4");
   await context.setOffline(true);
   await expect(bar.locator("[data-fact]")).toHaveText(["○ つながっていません"]);
 });

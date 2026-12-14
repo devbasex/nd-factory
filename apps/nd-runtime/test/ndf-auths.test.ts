@@ -136,6 +136,107 @@ describe("デバイスの形のログイン", () => {
   });
 });
 
+describe("取り消しと、認証を外す指示", () => {
+  const CANCELLED = { login_id: LOGIN, kind: "failed", problem: "cancelled" };
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const commands = (at: ReturnType<typeof setup>) => at.calls.map((c) => c.args.join(" "));
+
+  it("取り消すと、デバイスの形のログインの CLI とコンテナを止め、止め終えたことだけを知らせる", async () => {
+    const at = setup();
+    at.auths.accept([at.login({ kind: "codex", name: null })]);
+    await settled();
+    at.streams[0]?.emit("https://auth.example.com/device\nABCD-12345\n");
+    at.auths.accept([], [LOGIN]);
+    at.auths.accept([], [LOGIN]);
+    // 偽の CLI は、止められたときだけ終わる
+    await at.auths.idle();
+    expect(commands(at)).toEqual([`rm --force nd-auth-${LOGIN}`, "status"]);
+    expect(at.auths.reports()).toEqual([CANCELLED]);
+  });
+
+  it("取り消しが届く前に相手の画面で許可して済んでいたら、認証を外す", async () => {
+    const at = setup();
+    at.auths.accept([at.login({ kind: "github", name: null })]);
+    await settled();
+    at.streams[0]?.emit("ABCD-1234 https://github.com/login/device\n");
+    at.streams[0]?.exit(0);
+    await at.auths.idle();
+    at.auths.accept([], [LOGIN]);
+    await at.auths.idle();
+    expect(commands(at)).toContain("logout github");
+    expect(commands(at).at(-1)).toBe("status");
+    expect(at.auths.reports()).toEqual([CANCELLED]);
+  });
+
+  it("行き違いで済んだ認証を外せなければ、止め終えたと知らせず、次に受け取ったときにやり直す", async () => {
+    let code = 1;
+    const at = setup((command) => ({ code: command[0] === "logout" ? code : 0, stdout: "{}", stderr: "" }));
+    at.auths.accept([at.login({ kind: "codex", name: null })]);
+    await settled();
+    at.streams[0]?.emit("https://auth.example.com/device\nABCD-12345\n");
+    at.streams[0]?.exit(0);
+    await at.auths.idle();
+    at.auths.accept([], [LOGIN]);
+    await at.auths.idle();
+    expect(at.auths.reports()).toEqual([]);
+    expect(at.problems).toEqual(["ndf_auth_cancel_failed"]);
+    code = 0;
+    at.auths.accept([], [LOGIN]);
+    await at.auths.idle();
+    expect(at.auths.reports()).toEqual([CANCELLED]);
+  });
+
+  it("CLI を起動する前に取り消したログインは、起動しない", async () => {
+    const at = setup();
+    at.auths.accept([at.login({ kind: "kiro", name: null })]);
+    at.auths.accept([], [LOGIN]);
+    await at.auths.idle();
+    expect(at.streams).toHaveLength(0);
+    expect(at.auths.reports()).toEqual([CANCELLED]);
+  });
+
+  it("Claude アカウントを取り消すと鍵を捨て、後から届いた認証コードを使わない。登録済みのアカウントは外さない", async () => {
+    const at = setup(urlStep);
+    at.auths.accept([at.login()]);
+    await at.auths.idle();
+    const waiting = at.auths.reports()[0];
+    const sealed = await sealCode(waiting?.kind === "waiting" ? (waiting.public_key ?? "") : "", PLAIN);
+    at.auths.accept([], [LOGIN]);
+    await at.auths.idle();
+    expect(at.auths.reports()).toEqual([CANCELLED]);
+    at.auths.sent(at.auths.reports(), undefined);
+    at.auths.accept([at.login({ state: "sent", sealed })]);
+    await at.auths.idle();
+    expect(commands(at).filter((c) => c.startsWith("login claude-code") || c.startsWith("logout"))).toEqual([]);
+  });
+
+  it("認証を外すと、消した後の状態を読んでから成功を知らせる", async () => {
+    let github = "ready";
+    const at = setup((command) => {
+      if (command[0] === "logout") github = "unset";
+      return { code: 0, stdout: JSON.stringify({ github }), stderr: "" };
+    });
+    // 前の状態を読んでいる途中に外しても、古い状態を送らない
+    at.auths.refresh();
+    at.auths.accept([at.login({ kind: "github", name: null, removal: true })]);
+    await at.auths.idle();
+    expect(at.auths.statuses()?.find((s) => s.kind === "github")?.state).toBe("unset");
+    expect(at.auths.reports()).toEqual([{ login_id: LOGIN, kind: "succeeded" }]);
+    expect(at.streams).toHaveLength(0);
+  });
+
+  it.each([
+    [16, "account_in_use"],
+    [1, "cli_failed"],
+  ])("外す手順が %i で終わったら、%s を知らせる", async (code, problem) => {
+    const at = setup((command) => ({ code: command[0] === "logout" ? code : 0, stdout: "{}", stderr: "" }));
+    at.auths.accept([at.login({ removal: true })]);
+    await at.auths.idle();
+    expect(commands(at)).toEqual(["logout claude main"]);
+    expect(at.auths.reports()).toEqual([{ login_id: LOGIN, kind: "failed", problem }]);
+  });
+});
+
 describe("出力の読み取り", () => {
   it("URL とデバイスのコードを拾い、色の制御文字を落とす", () => {
     expect(urlIn("\u001b[1mhttps://github.com/login/device\u001b[0m")).toBe("https://github.com/login/device");

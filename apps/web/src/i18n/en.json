@@ -318,7 +318,7 @@
       "machine_lost": "The machine was removed, so the lane cannot continue",
       "machine_key_retired": "This key was revoked and cannot be registered. Run `node nd-runtime.mjs init --new-key` on the machine to make a new key, then enter the new fingerprint",
       "unknown": "Something went wrong",
-      "login_in_progress": "A sign-in for the same target is in progress. Finish or cancel it first.",
+      "login_in_progress": "A sign-in or a removal for the same target is in progress. Finish or cancel it first.",
       "auth_name_required": "Enter an account name.",
       "login_not_waiting": "This sign-in no longer accepts a code. Please retry.",
       "login_closed": "This sign-in has already ended.",
@@ -2220,6 +2220,49 @@
       "note": "Reply text (optional)",
       "approvalOnly": "Merge and release approvals are not accepted by this reply. Answer them on the approval card",
       "answeredOption": "Chosen option"
+    },
+    "control": {
+      "menu": "Actions",
+      "menuOf": "Actions for {{name}}",
+      "stop": "Stop",
+      "resume": "Resume",
+      "delete": "Delete",
+      "stopSent": "Stop requested",
+      "deleteSent": "Delete requested",
+      "state": {
+        "preparing": "Preparing",
+        "stopping": "Stopping",
+        "deleting": "Deleting",
+        "failed": "Failed",
+        "unsaved": "Has unsaved changes"
+      },
+      "progress": {
+        "preparing": "Preparing the session",
+        "stopping": "Stopping. It can take up to 120 seconds to pause the work at a good point",
+        "deleting": "Checking for unsaved changes and deleting"
+      },
+      "unsaved": {
+        "kept": "Not deleted because there are unsaved changes. To delete, press “Delete” again and check the counts.",
+        "counts": "Uncommitted changes: {{changes}} ・ Unpushed commits: {{commits}} ・ Stashes: {{stashes}}",
+        "unknown": "The unsaved changes could not be counted. There may be changes left"
+      },
+      "confirm": {
+        "stop": {
+          "title": "Stop this session?",
+          "body": "The work is paused at a good point before stopping. This takes up to 120 seconds; after that, the current step is discarded. The conversation and the work are kept, and you can resume later.",
+          "action": "Stop session"
+        },
+        "delete": {
+          "title": "Delete this session?",
+          "body": "This deletes the container and the work in it, and cannot be undone. If there are unsaved changes, nothing is deleted and the counts are shown.",
+          "action": "Delete session"
+        },
+        "deleteUnsaved": {
+          "title": "Delete unsaved changes too?",
+          "body": "The following changes will be lost and cannot be recovered. If the counts have changed, nothing is deleted and you are asked again.",
+          "action": "Delete including changes"
+        }
+      }
     }
   },
   "externalLink": {
@@ -2334,6 +2377,21 @@
           "account_in_use": "A running session uses this account, so it cannot be registered again.",
           "cli_missing": "The machine's image does not have this CLI.",
           "cli_failed": "The machine could not proceed with the sign-in. Please retry."
+        },
+        "remove": "Remove",
+        "removeTitle": "Remove sign-in",
+        "removeBody": "This deletes the {{name}} sign-in from this machine. To use it again, sign in again.",
+        "removeRunning_one": "{{count}} session is running on this machine. Work that uses this sign-in will fail once it is removed.",
+        "removeRunning_other": "{{count}} sessions are running on this machine. Work that uses this sign-in will fail once it is removed.",
+        "removeRunningClaude_one": "{{count}} session is running on this machine. If it uses this account, the account is kept and you will be told.",
+        "removeRunningClaude_other": "{{count}} sessions are running on this machine. If any of them uses this account, the account is kept and you will be told.",
+        "removalStarted": "Asked the machine to remove the sign-in.",
+        "removing": "The machine is removing the {{name}} sign-in.",
+        "removed": "Sign-in removed.",
+        "removalProblems": {
+          "account_in_use": "A running session uses this account, so it was not removed. Stop the session, then remove it again.",
+          "expired": "No result arrived from the machine within 10 minutes. Check that the machine is connected and its nd runtime is up to date, then try again.",
+          "failed": "The machine could not remove the sign-in. Please try again."
         }
       },
       "containers": "Containers",

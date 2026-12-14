@@ -1,11 +1,22 @@
-# 土台のイメージに、版を決めた Claude Code と NDF を重ねる層。セッションの間で共有する。
+# 土台のイメージに、版を決めた Codex・Kiro・Claude Code の CLI と NDF を重ねる層。セッションの間で共有する。
 # /work の中身は、セッションのボリュームを最初にマウントしたときに Docker が写す
 ARG BASE
 FROM ${BASE}
-ARG CLAUDE_CODE_VERSION
-ARG NDF_COMMIT
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 ENV HOME=/work/.nd/home LANG=C.UTF-8 DOCKER_HOST=unix:///work/.nd/run/docker.sock DISABLE_AUTOUPDATER=1
+# Kiro は、土台の glibc の版によらず動く musl の配布物を、決めた SHA-256 と照合して入れる
+ARG CODEX_VERSION
+ARG KIRO_CLI_VERSION
+ARG KIRO_CLI_SHA256_AARCH64
+ARG KIRO_CLI_SHA256_X86_64
+RUN npm install -g "@openai/codex@${CODEX_VERSION}" \
+  && case "$(uname -m)" in aarch64) sha256=$KIRO_CLI_SHA256_AARCH64 ;; x86_64) sha256=$KIRO_CLI_SHA256_X86_64 ;; *) echo "Kiro の CLI の無い CPU: $(uname -m)" >&2 && exit 1 ;; esac \
+  && curl -fsSLo /tmp/kiro.tar.gz "https://prod.download.cli.kiro.dev/stable/${KIRO_CLI_VERSION}/kirocli-$(uname -m)-linux-musl.tar.gz" \
+  && echo "$sha256  /tmp/kiro.tar.gz" | sha256sum -c - \
+  && mkdir /tmp/kiro && tar -xzf /tmp/kiro.tar.gz -C /tmp/kiro && install -m 755 /tmp/kiro/kirocli/bin/* /usr/local/bin/ \
+  && rm -rf /tmp/kiro /tmp/kiro.tar.gz "$HOME" && codex --version && kiro-cli --version && rm -rf "$HOME"
+ARG CLAUDE_CODE_VERSION
+ARG NDF_COMMIT
 RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" && rm -rf "$HOME" \
   && git init -q /opt/ai-plugins && cd /opt/ai-plugins \
   && git fetch -q --depth 1 https://github.com/devbasex/ai-plugins.git "${NDF_COMMIT}" && git checkout -q FETCH_HEAD \

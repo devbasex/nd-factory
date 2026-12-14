@@ -29,11 +29,13 @@
           }
         ],
         "reported_at": "2026-01-03T00:00:00.000Z",
+        "running_sessions": 1,
         "logins": [
           {
             "login_id": "aul_01935b4e-7c2a-7d10-8f3e-00000000e801",
             "kind": "claude",
             "name": "sub",
+            "removal": false,
             "state": "waiting",
             "url": "https://claude.example.com/oauth/authorize?code=true",
             "user_code": null,
@@ -59,11 +61,13 @@
           }
         ],
         "reported_at": "2026-01-03T00:00:00.000Z",
+        "running_sessions": 0,
         "logins": [
           {
             "login_id": "aul_01935b4e-7c2a-7d10-8f3e-00000000e802",
             "kind": "github",
             "name": null,
+            "removal": false,
             "state": "waiting",
             "url": "https://github.com/login/device",
             "user_code": "ABCD-1234",
@@ -88,11 +92,13 @@
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e701",
         "statuses": [],
         "reported_at": null,
+        "running_sessions": 0,
         "logins": [
           {
             "login_id": "aul_01935b4e-7c2a-7d10-8f3e-00000000e803",
             "kind": "claude",
             "name": "main",
+            "removal": false,
             "state": "failed",
             "url": null,
             "user_code": null,

@@ -18,11 +18,12 @@ const registration = (over: Record<string, unknown> = {}) => ({
   ok: true,
   item: { machine_id: MACHINE, step: "waiting", name: null, os: null, update: false, attempts_left: 3, containers: null, runtime_outdated: false, expires_at: "2026-01-03T00:10:00.000Z", ...over },
 });
-const auths = (over: Record<string, unknown> = {}) => ({ ok: true, item: { machine_id: MACHINE, statuses: [], reported_at: null, logins: [], ...over } });
+const auths = (over: Record<string, unknown> = {}) => ({ ok: true, item: { machine_id: MACHINE, statuses: [], reported_at: null, running_sessions: 0, logins: [], ...over } });
 const githubLogin = (over: Record<string, unknown>) => ({
   login_id: LOGIN,
   kind: "github",
   name: null,
+  removal: false,
   state: "waiting",
   url: "https://github.com/login/device",
   user_code: "ABCD-1234",

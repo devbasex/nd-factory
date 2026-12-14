@@ -198,7 +198,7 @@ const machinesHandler =
       "machine_registrations.create": () => ({ ok: true, item: { machine_id: MACHINE, code: REG_CODE, confirm_code: CONFIRM, commands: { macos: `macos-setup ${REG_CODE}`, linux: `linux-setup ${REG_CODE}` }, expires_at: "2026-01-03T00:10:00.000Z" } }),
       "machine_registrations.confirm_code": () => ({ ok: true, item: { machine_id: MACHINE, confirm_code: RENEWED } }),
       "machine_registrations.get": () => ({ ok: true, item: registration({}) }),
-      "ndf_auths.get": () => ({ ok: true, item: { machine_id: MACHINE, statuses: [], reported_at: null, logins: [] } }),
+      "ndf_auths.get": () => ({ ok: true, item: { machine_id: MACHINE, statuses: [], reported_at: null, running_sessions: 0, logins: [] } }),
       ...over,
     };
     return (replies[name] ?? (() => ({ ok: true, item: {} })))(item);
@@ -780,8 +780,8 @@ describe("R19 の NDF の認証（#626）", () => {
   const LOGIN = "aul_01935b4e-7c2a-7d10-8f3e-00000000e801";
   // 作り物の認証コード
   const PLAIN = "example-auth-code-0123456789#example-state";
-  const auths = (over: Row = {}): Row => ({ machine_id: MACHINE, statuses: [], reported_at: null, logins: [], ...over });
-  const login = (over: Row = {}): Row => ({ login_id: LOGIN, kind: "claude", name: "main", state: "waiting", url: "https://claude.example.com/oauth/authorize", user_code: null, public_key: null, problem: null, created_at: "2026-01-03T00:00:00.000Z", expires_at: "2026-01-03T00:10:00.000Z", ...over });
+  const auths = (over: Row = {}): Row => ({ machine_id: MACHINE, statuses: [], reported_at: null, running_sessions: 0, logins: [], ...over });
+  const login = (over: Row = {}): Row => ({ login_id: LOGIN, kind: "claude", name: "main", removal: false, state: "waiting", url: "https://claude.example.com/oauth/authorize", user_code: null, public_key: null, problem: null, created_at: "2026-01-03T00:00:00.000Z", expires_at: "2026-01-03T00:10:00.000Z", ...over });
   const panel = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="ndf-auths"]');
   const READY = [
     { kind: "github", name: null, state: "ready", usage_percent: null, resets_at: null },
@@ -858,5 +858,31 @@ describe("R19 の NDF の認証（#626）", () => {
     expect(buttonNamed(host, "許可の画面を開く")).toBeDefined();
     expect(panel(host)!.textContent).toContain("認証コードが違うか、期限が切れています");
     expect(buttonNamed(panel(host)!.querySelector('[data-part="ndf-auth-account"]')!, "再ログイン")).toBeDefined();
+  });
+
+  it("認証を外す前に動いているセッションを知らせ、確かめると、その認証だけを外す指示を送る", async () => {
+    const { host, calls } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ statuses: READY, running_sessions: 2 }) }), "ndf_auths.delete": () => ({ ok: true, item: { login_id: LOGIN, state: "requested" } }) }), at: "/me/machines?item=auth" });
+    await until(() => expect(panel(host)?.querySelector('[data-part="ndf-auth-account"]')).not.toBeNull());
+    // 未設定の認証には、外すボタンを出さない
+    expect(buttonNamed(panel(host)!.querySelector('[data-part="ndf-auth-codex"]')!, "外す")).toBeUndefined();
+    click(buttonNamed(panel(host)!.querySelector('[data-part="ndf-auth-account"]')!, "外す"));
+    expect(dialog()!.textContent).toContain("Claude アカウント main");
+    expect(dialog()!.querySelector('[role="alert"]')?.textContent).toContain("セッションが 2 件動いています");
+    expect(calls.some((c) => c.name === "ndf_auths.delete")).toBe(false);
+    click(dialogButton("外す"));
+    await until(() => expect(calls.find((c) => c.name === "ndf_auths.delete")?.item).toMatchObject({ machine_id: MACHINE, kind: "claude", name: "main" }));
+  });
+
+  it("外した認証は未設定になり、外せなかったアカウントは理由を出す。外している間は取り消しを出さない", async () => {
+    const removal = (n: number, over: Row) => login({ login_id: `aul_01935b4e-7c2a-7d10-8f3e-00000000e80${String(n)}`, removal: true, url: null, ...over });
+    const logins = [removal(1, { kind: "codex", name: null, state: "succeeded" }), removal(2, { state: "failed", problem: "account_in_use" }), removal(3, { kind: "github", name: null, state: "requested" })];
+    const statuses = [...READY, { kind: "codex", name: null, state: "unset", usage_percent: null, resets_at: null }];
+    const { host } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ statuses, logins }) }) }), at: "/me/machines?item=auth" });
+    await until(() => expect(panel(host)?.querySelector('[data-part="ndf-auth-removal"]')?.textContent).toContain("GitHub"));
+    const codex = panel(host)!.querySelector('[data-part="ndf-auth-codex"]')!;
+    expect(codex.textContent).toContain("未設定");
+    expect(codex.textContent).toContain("認証を外しました");
+    expect(panel(host)!.querySelector('[data-part="ndf-auth-account"]')!.textContent).toContain("外していません");
+    expect(panel(host)!.querySelector('[data-part="ndf-auth-login"]')).toBeNull();
   });
 });

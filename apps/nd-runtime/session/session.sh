@@ -22,6 +22,19 @@ trust() {
   rmdir "$file.lock"
 }
 
+# 認証ボリュームに認証情報があるか。設定のディレクトリには、CLI が版や状態を答えるだけでもファイルを作るので、空かどうかでは見分けない
+has_auth() {
+  case "$1" in
+  github) grep -qs '^github\.com:' "$HOME/.config/gh/hosts.yml" ;;
+  codex) [ -s "$HOME/.codex/auth.json" ] ;;
+  kiro) [ -s "$kiro_db" ] && python3 -c 'import sqlite3, sys; sys.exit(sqlite3.connect(sys.argv[1], timeout=10).execute("SELECT count(*) FROM auth_kv WHERE key LIKE ?", ("%:token",)).fetchone()[0] == 0)' "$kiro_db" 2> /dev/null ;;
+  # 削除の途中で落ちると、登録の残りが .removing にある
+  claude) [ -e "$accounts_dir/$2/account.json" ] || compgen -G "$accounts_dir/.removing/$2/*" > /dev/null ;;
+  esac
+}
+kiro_db="${HOME-}/.local/share/kiro-cli/data.sqlite3"
+accounts_dir="${HOME-}/.claude/ndf/accounts"
+
 case "${1-}" in
 # root の一時のコンテナで、ボリュームの中の置き場を作る。置き場ごとに別々にマウントするので、先に要る
 init | auth-init)
@@ -51,13 +64,42 @@ login)
   esac
   ;;
 
+# 認証ボリュームだけをマウントした一時のコンテナで、NDF の認証を 1 つ外す。もう無ければ何もしない。
+# 使うセッションが動いている Claude アカウントは、NDF が使用の届けを見て断るので、外さずに 16 を返す
+logout)
+  case "$2" in
+  # 相手の側の取り消しも CLI に任せる。届かなくても、ボリュームからは必ず消す
+  github) has_auth github && { timeout 30 gh auth logout --hostname github.com || rm -f "$HOME/.config/gh/hosts.yml"; } >&2 ;;
+  codex) has_auth codex && { timeout 30 codex logout || true; rm -f "$HOME/.codex/auth.json"; } >&2 ;;
+  # ログアウトだけでは、消した値がデータベースのファイルに残るので、詰め直す
+  kiro)
+    has_auth kiro && {
+      timeout 30 kiro-cli logout || true
+      python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1], timeout=10, isolation_level=None); c.execute("DELETE FROM auth_kv"); c.execute("VACUUM")' "$kiro_db" || rm -f "$kiro_db"*
+    } >&2
+    ;;
+  claude)
+    # 前の削除の残りがあると 1 回目は残りだけを消すので、2 回まで打つ
+    for _ in 1 2; do
+      has_auth claude "$3" || break
+      out=$(ndf relay account remove "$3") || {
+        [ "$(jq -r '.cause.kind' <<< "$out" 2> /dev/null)" != refused ] || fail 16 "アカウント $3 を使うセッションが動いています"
+        break
+      }
+    done
+    ;;
+  *) exit 2 ;;
+  esac
+  ! has_auth "${@:2}" || fail 1 "認証を外せませんでした"
+  ;;
+
 # 認証ボリュームだけをマウントした一時のコンテナで、NDF の認証の状態を JSON で出す。メールアドレス・組織の名前・token は外へ出さない
 status)
-  state() { if [ -n "$(ls -A "$1" 2> /dev/null)" ]; then if eval "$2" > /dev/null 2>&1; then echo ready; else echo relogin; fi; else echo unset; fi; }
+  state() { if has_auth "$1"; then if "${@:2}" > /dev/null 2>&1; then echo ready; else echo relogin; fi; else echo unset; fi; }
   accounts=$(ndf relay account list 2> /dev/null || echo '{"items":[]}')
-  jq -n --arg github "$(state "$HOME/.config/gh" 'gh auth token --hostname github.com')" \
-    --arg codex "$(state "$HOME/.codex" 'codex login status')" \
-    --arg kiro "$(state "$HOME/.local/share/kiro-cli" 'kiro-cli whoami')" \
+  jq -n --arg github "$(state github gh auth token --hostname github.com)" \
+    --arg codex "$(state codex codex login status)" \
+    --arg kiro "$(state kiro kiro-cli whoami)" \
     --argjson accounts "$accounts" \
     '{github: $github, codex: $codex, kiro: $kiro, accounts: [$accounts.items[]? | select(.kind == "oauth") | {name, error: (.error != null), five_hour, seven_day, five_hour_resets_at, seven_day_resets_at}]}'
   ;;
