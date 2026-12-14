@@ -2,10 +2,6 @@
 covers:
   - "apps/web/src/screens/local/**"
   - "apps/web/src/transcript/**"
-  - "apps/web/e2e/local-question.spec.ts"
-  - "apps/web/test/local-render.test.tsx"
-  - "apps/web/test/local-session.test.tsx"
-  - "apps/web/test/session-links.test.ts"
 ---
 # 手元の会話の画面
 
