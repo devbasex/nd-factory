@@ -27,6 +27,7 @@ import { machineNotices } from "./local/machine-notices.ts";
 import { MachineDot, MachineNotices } from "./local/machine-status.tsx";
 import { useForgetRemovedMachines } from "./local/session-cache.ts";
 import { Command, SetupMachineDialog } from "./me-machine-setup.tsx";
+import { NdfAuthsPanel, ndfAuthsState, NdfAuthsSummary, useNdfAuths } from "./me-ndf-auths.tsx";
 import { machineNeedsAction } from "./settings/attention.ts";
 import { type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
 import { projectNameOf, ReasonField } from "./shared/decision.tsx";
@@ -36,8 +37,8 @@ import { type SettingsAction, useSettingsAction } from "./shared/settings-action
 import { ActionNotes, BlindDialog } from "./shared/settings-parts.tsx";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 
-// R19 設定の「自分のマシン」。マシンを選び、動作環境（送信の一時停止を含む）・使用するチーム・コンテナ・同時実行の上限・登録の解除を項目に並べる。
-// 登録はダイアログで行う（コマンド 1 つの登録と、前の手順の登録）。NDF の認証（#626）・コンテナの操作（#617）・上限の変更（#628）は、
+// R19 設定の「自分のマシン」。マシンを選び、動作環境（送信の一時停止を含む）・NDF の認証（#626）・使用するチーム・コンテナ・同時実行の上限・登録の解除を項目に並べる。
+// 登録はダイアログで行う（コマンド 1 つの登録と、前の手順の登録）。コンテナの操作（#617）・上限の変更（#628）は、
 // それぞれの課題がこの枠に項目を足す（web-screens.md の「設定」）。一覧はつながっているときだけ読む。登録の後に状態が変わるので、間隔ごとに読み直す
 
 type Machine = ListRow<"machines.list">;
@@ -143,6 +144,7 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
   // 設定するマシンは ?machine= で指す。無いか一覧に無ければ先頭のマシン
   const chosen = search.get("machine");
   const machine = value?.machines.find((m) => m.machine_id === chosen) ?? value?.machines[0] ?? null;
+  const auths = useNdfAuths(client, io, machine?.machine_id ?? null);
 
   const close = () => {
     setRemoving(null);
@@ -213,6 +215,13 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
         state: machineNeedsAction(machine) ? "action" : "done",
         value: machine.state === "suspended" ? t("settings.machines.suspended") : <MachineSeen machine={machine} />,
         body: <Environment machine={machine} online={online} onUpdate={() => setDialog("update")} />,
+      },
+      {
+        id: "auth",
+        title: "settings.machines.auth.title",
+        state: ndfAuthsState(auths.value),
+        value: <NdfAuthsSummary value={auths.value} />,
+        body: <NdfAuthsPanel client={client} io={io} machineId={machine.machine_id} value={auths.value} reload={auths.reload} />,
       },
       ...(usesTeams(machine, frame)
         ? [

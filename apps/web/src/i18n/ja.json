@@ -296,7 +296,11 @@
       "relaunch_limit": "ndf run が途中で落ち続け、起動し直しの回数の上限に達しました。理由を直してから、続きから流してください",
       "machine_lost": "マシンの登録が解除されたため、続けられません",
       "machine_key_retired": "このキーは止めたキーなので登録できません。手元で `node nd-runtime.mjs init --new-key` を打ってキーを作り直し、新しいフィンガープリントを入れてください",
-      "unknown": "処理できませんでした"
+      "unknown": "処理できませんでした",
+      "login_in_progress": "同じ相手のログインを進めています。終えるか取り消してから始めてください。",
+      "auth_name_required": "アカウント名を入れてください。",
+      "login_not_waiting": "このログインは、もう認証コードを受け付けていません。やり直してください。",
+      "login_closed": "このログインは、もう終わっています。"
     }
   },
   "held": {
@@ -2109,6 +2113,60 @@
       "registerLead": "手元の PC か、SSH で接続できるサーバーを登録してください。",
       "environment": "動作環境",
       "suspended": "送信を一時停止しています",
+      "auth": {
+        "title": "NDF の認証",
+        "lead": "マシンの中で NDF が使うログインです。ブラウザーで許可するだけで、ターミナルの操作は要りません。認証情報はマシンの中だけに保存し、nd-factory のサーバーには保存しません。",
+        "required": "必須",
+        "optional": "任意",
+        "perProject": "プロジェクトごとの認証",
+        "perProjectLead": "AWS などのクラウドの認証は、要るプロジェクトのセッションで案内します。",
+        "kinds": {
+          "github": "GitHub",
+          "claude": "Claude アカウント",
+          "codex": "Codex",
+          "kiro": "Kiro"
+        },
+        "leads": {
+          "github": "Issue の読み取り、push、PR の作成とマージに使います。",
+          "claude": "Claude セッションと ndf run の実行に使います。",
+          "codex": "クロスレビューのレビュー担当に使います。",
+          "kiro": "クロスレビューのレビュー担当に使います。"
+        },
+        "relogin": "再ログイン",
+        "set": "設定",
+        "retry": "やり直す",
+        "reloginValue": "{{name}} の再ログインが必要です",
+        "requiredLeft": "必須の認証が残っています",
+        "readyValue_one": "GitHub ・ Claude アカウント {{count}} 件",
+        "readyValue_other": "GitHub ・ Claude アカウント {{count}} 件",
+        "usage": "使用率 {{percent}}%",
+        "noAccounts": "まだ登録していません。",
+        "accountName": "アカウント名（英小文字・数字・- と _ の 32 字まで）",
+        "addAccount": "アカウントを追加",
+        "twoAccounts": "2 つ以上登録すると、利用上限に達しても別のアカウントで続けます。使うアカウントは、起動のたびに NDF が選びます。",
+        "noDirectLogin": "同じ Claude アカウントを、ここでの登録と claude auth login の両方でログインしないでください。片方のログインが切れます。",
+        "started": "ログインを始めました。マシンの用意を待っています。",
+        "preparing": "マシンがログインを用意しています。",
+        "enterCode": "相手の画面で次のコードを入力し、許可してください。",
+        "openSite": "許可の画面を開く",
+        "waitingDevice": "許可すると、自動で設定済みになります。",
+        "pasteLead": "許可すると表示される認証コードを、ここに貼り付けてください。",
+        "code": "認証コード",
+        "sendCode": "登録",
+        "sealedNote": "認証コードはこのブラウザーで暗号化して送り、マシンだけが読めます。10 分で使えなくなります。",
+        "codeSent": "認証コードを送りました。マシンが確かめています。",
+        "checking": "マシンが確かめています。",
+        "cancelled": "ログインを取り消しました。",
+        "succeeded": "ログインしました。",
+        "problems": {
+          "expired": "10 分を過ぎたため、ログインを終えました。やり直してください。",
+          "cancelled": "ログインを取り消しました。",
+          "rejected": "認証コードが違うか、期限が切れています。やり直してください。",
+          "account_in_use": "このアカウントを使うセッションが動いているため、登録し直せません。",
+          "cli_missing": "マシンのイメージに、この CLI がありません。",
+          "cli_failed": "マシンでログインを進められませんでした。やり直してください。"
+        }
+      },
       "containers": "コンテナ",
       "containersNone": "セッションを開始すると、自動で作成されます",
       "containersCount_one": "集めている置き場 {{count}} 件",

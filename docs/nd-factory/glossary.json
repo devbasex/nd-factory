@@ -613,6 +613,12 @@
       "source": "docs/nd-factory/detail/web-routes.md"
     },
     {
+      "term": "認証コード",
+      "context": "execution",
+      "meaning": "Claude アカウントを NDF の認証に登録するとき、Claude の画面で許可した後に出る 1 回だけのコード。画面はマシンが出した公開鍵でブラウザーの中で暗号化して送り、サーバーは暗号文だけを受け取りか 10 分まで置き、マシンだけが復号する",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
       "term": "却下",
       "context": "judgment",
       "meaning": "承認の依頼に、理由を添えて承認しないと答えること。API の値は `request_changes` のまま変えない",

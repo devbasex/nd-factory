@@ -9,6 +9,10 @@ import { assignmentKey, assignmentRow, githubFlowKey, githubFlowRow, githubInsta
 import { issueRunKey, issueRunRow, laneKey, laneRow, laneSlotsKey, laneSlotsRow, sprintKey, sprintRefKey, sprintRefRow, sprintRow } from "../../src/rows/sprints.ts";
 import { invitationKey, invitationRow, seatKey, seatRow, teamKey, teamRow, usageMonthKey, usageMonthRow } from "../../src/rows/teams.ts";
 import {
+  authLoginKey,
+  authLoginRow,
+  authStatesKey,
+  authStatesRow,
   chunkKey,
   chunkRow,
   connectionKey,
@@ -383,6 +387,42 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       queue: { status_version: "1", state: "running", concurrency: 5, running: 1, items: [], runs: [] },
       received_at: AT,
       expire_at: 1_900_000_000,
+    },
+  },
+  auth_login: {
+    schema: authLoginRow,
+    keyOf: authLoginKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      machine_id: id("mch", 9),
+      login_id: id("aul", 1),
+      kind: "claude",
+      name: "main",
+      state: "sent",
+      url: "https://claude.example.com/oauth/authorize",
+      user_code: null,
+      public_key: `B${"A".repeat(86)}`,
+      sealed: { epk: `B${"A".repeat(86)}`, iv: "A".repeat(16), data: "A".repeat(40) },
+      problem: null,
+      created_at: AT,
+      updated_at: AT,
+      expire_at: 1_900_000_000,
+    },
+  },
+  auth_states: {
+    schema: authStatesRow,
+    keyOf: authStatesKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      machine_id: id("mch", 9),
+      items: [{ kind: "claude", name: "main", state: "ready", usage_percent: 10, resets_at: AT }],
+      reported_at: AT,
     },
   },
   usage_month: {

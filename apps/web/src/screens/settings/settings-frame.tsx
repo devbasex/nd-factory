@@ -11,7 +11,7 @@ import { type Attention, attentionCounts, type SettingsTab, SettingsPlaceContext
 // 「対応する」と通知からも同じ項目を開けるようにする
 
 /** 項目の状態。done は設定済み、unset は無くても動く項目の未設定（数えない）、action は要対応。分からなければ null */
-type ItemState = "done" | "unset" | "action";
+export type ItemState = "done" | "unset" | "action";
 
 export type SettingsItem = {
   // ?item= の値

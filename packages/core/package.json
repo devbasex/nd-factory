@@ -16,6 +16,7 @@
     "./auth/verify-login-link": "./src/auth/verify-login-link.ts",
     "./dpop": "./src/auth/dpop.ts",
     "./response-signature": "./src/auth/response-signature.ts",
+    "./sealed-code": "./src/sealed-code.ts",
     "./audit": "./src/audit.ts",
     "./authorize": "./src/authorize.ts",
     "./usage-limit": "./src/usage-limit.ts",
