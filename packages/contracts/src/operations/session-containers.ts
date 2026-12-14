@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { branchName, sessionContainerState, sessionProblem, sessionQueue, type SessionQueue, sessionStep, unsavedWork } from "../rows/local.ts";
+import { branchName, repositoryFacts, sessionContainerState, sessionName, sessionProblem, sessionQueue, type SessionQueue, sessionStep, unsavedWork } from "../rows/local.ts";
 import { githubRepo } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -22,6 +22,9 @@ const sessionContainer = z.strictObject({
   project_id: idOf("prj"),
   repository: githubRepo,
   branch: branchName.nullable(),
+  name: sessionName.nullable(),
+  // マシンがクローンして確かめた、NDF の設定の有無とブランチ。まだ知らせていなければ null
+  repository_facts: repositoryFacts.nullable(),
   state: sessionContainerState,
   // 今進めている段階か、失敗した段階
   step: sessionStep.nullable(),
@@ -40,6 +43,8 @@ const container = (n: number, over: Partial<SessionContainer>): SessionContainer
   project_id: PROJECT_A,
   repository: "acme/web",
   branch: null,
+  name: null,
+  repository_facts: null,
   state: "running",
   step: null,
   problem: null,
@@ -50,7 +55,7 @@ const container = (n: number, over: Partial<SessionContainer>): SessionContainer
 });
 
 const CONTAINERS: SessionContainer[] = [
-  container(1, {}),
+  container(1, { name: "ログインの改善", repository_facts: { ndf: true, branches: ["main", "feature/login"] } }),
   container(2, { state: "preparing", step: "repository", branch: "feature/login" }),
   container(3, { state: "failed", step: "access", problem: { code: "github_login_required", text: "gh auth login" } }),
   container(4, { state: "stopped", unsaved: { changes: 2, commits: 1, stashes: 0, unknown: false } }),
@@ -100,6 +105,7 @@ const CREATE_FIELDS = z.strictObject({
   repository: githubRepo,
   // 省くと、リポジトリの既定のブランチ
   branch: branchName.optional(),
+  name: sessionName.optional(),
 });
 const NO_FIELDS = z.strictObject({});
 const TARGET = { machine_id: idOf("mch"), session_id: idOf("ses") };

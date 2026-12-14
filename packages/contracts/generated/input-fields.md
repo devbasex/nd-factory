@@ -239,6 +239,7 @@
 | — | `machine_id` | 文字列（形の決まり） | 必須 | — |
 | — | `repository` | 文字列（形の決まり） | 必須 | — |
 | — | `branch` | 文字列（形の決まり） | 任意 | 200 字まで |
+| — | `name` | 文字列 | 任意 | 1〜64 字 |
 
 ## `session_containers.stop`
 

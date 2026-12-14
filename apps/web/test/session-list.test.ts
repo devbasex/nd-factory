@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
+import { withGivenName } from "../src/screens/local/group-sessions.ts";
 import { barFacts, byMachine, byState, inTeam, type ListSource, listSessions, teamChoices, teamFinder } from "../src/screens/local/session-list.ts";
 
 // 枠の一覧・チームの切り替え・下端の帯の中身の決め方
@@ -135,5 +136,13 @@ describe("下端の帯の値", () => {
     // 日本では 1 月 2 日の 5 時
     expect(facts([], runs, undefined, "Asia/Tokyo").merged).toEqual({ count: 3, usd: 7.5 });
     expect(facts([], []).merged).toBeNull();
+  });
+});
+
+describe("画面で付けた名前", () => {
+  const containers = [{ machine_id: "pc", session_id: "ses_1", name: "ログインの改善" }, { machine_id: "pc", session_id: "ses_2", name: null }] as unknown as ListRow<"session_containers.list">[];
+  it("名前を付けたセッションの会話だけを、その名前で出す", () => {
+    const names = [session("a", { container_id: "ses_1" }), session("lane", { container_id: "ses_1", role: "conductor" }), session("b", { container_id: "ses_2" }), session("host")].map((row) => withGivenName(row, containers).name);
+    expect(names).toEqual(["ログインの改善", "lane", "b", "host"]);
   });
 });

@@ -1947,6 +1947,8 @@
         "dockerUnknown": "動作環境が分かりません。nd ランタイムを新しくしてください",
         "dockerUnavailable": "Docker を使えません",
         "dockerTooOld": "Docker が古いです（26 以降が要ります）",
+        "authReading": "NDF の認証を確認しています",
+        "authMissing": "必須の NDF の認証（GitHub と Claude アカウント）がそろっていません",
         "teamOff": "このチームでの使用がオフです"
       },
       "prep": {
@@ -2023,7 +2025,12 @@
           "title": "コードについて質問する",
           "prompt": "このリポジトリの構成を説明してください。"
         }
-      }
+      },
+      "name": "セッションの名前",
+      "nameNote": "空のままなら、作業フォルダの名前で出します",
+      "branchesUnknown": "このリポジトリのブランチの候補はまだ読めていません。名前を書いて始められます",
+      "fixAuth": "NDF の認証を設定する",
+      "ndfMissing": "このリポジトリには NDF の設定がまだありません。セッションを始めて、最初に NDF のセットアップを頼むことをお勧めします"
     },
     "machines": {
       "title": "手元のマシン",

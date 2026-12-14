@@ -88,6 +88,8 @@ function worldOf(): LocalWorld {
         project_id: PROJECT,
         repository: "acme/api",
         branch: null,
+        name: null,
+        repository_facts: null,
         state: "failed",
         step: "claude",
         problem: { code: "claude_login_required", text: "claude login" },

@@ -7255,6 +7255,11 @@
             "maxLength": 200,
             "pattern": "^(?![-/.])(?!.*(?:\\.\\.|\\/\\/|@\\{|\\.lock$|[/.]$))[A-Za-z0-9._/@{}#+=-]+$"
           },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
           "project_id": {
             "type": "string",
             "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -28885,6 +28890,47 @@
                         }
                       ]
                     },
+                    "name": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "repository_facts": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ndf": {
+                              "type": "boolean"
+                            },
+                            "branches": {
+                              "maxItems": 30,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "maxLength": 200,
+                                "pattern": "^(?![-/.])(?!.*(?:\\.\\.|\\/\\/|@\\{|\\.lock$|[/.]$))[A-Za-z0-9._/@{}#+=-]+$"
+                              }
+                            }
+                          },
+                          "required": [
+                            "ndf",
+                            "branches"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "state": {
                       "type": "string",
                       "enum": [
@@ -29011,6 +29057,8 @@
                     "project_id",
                     "repository",
                     "branch",
+                    "name",
+                    "repository_facts",
                     "state",
                     "step",
                     "problem",

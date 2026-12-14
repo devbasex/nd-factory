@@ -1,6 +1,6 @@
 import { createContext, useEffect, useMemo, useState } from "react";
 import { type ScreenDevice, STATE_TARGET } from "../../app/device-view.ts";
-import type { ListRow, RouteClient } from "../../app/operations.ts";
+import type { ListRow, RouteClient, RouteReply } from "../../app/operations.ts";
 import type { NdfAuths } from "../me-ndf-auths.tsx";
 import type { SessionFeed } from "../local/session-feed.ts";
 import { type SetupProgress, setupActive, setupProgress } from "./setup-steps.ts";
@@ -55,6 +55,18 @@ function useFinishedOnce(device: ScreenDevice | null, opening: boolean, sessions
   return read?.device === device ? read.done : undefined;
 }
 
+/** マシンごとの NDF の認証を読む。読めなかったマシンは入れない */
+export async function readNdfAuths(client: { call(name: "ndf_auths.get", items: readonly [{ machine_id: string }]): Promise<RouteReply<"ndf_auths.get">> }, machineIds: readonly string[]): Promise<ReadonlyMap<string, NdfAuths>> {
+  const pairs = await Promise.all(
+    machineIds.map(async (machine_id) => {
+      const reply = await client.call("ndf_auths.get", [{ machine_id }]);
+      const first = reply.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
+      return first?.ok === true ? ([[machine_id, first.item]] as const) : [];
+    }),
+  );
+  return new Map(pairs.flat());
+}
+
 const idsOf = (key: string): string[] => (key === "" ? [] : key.split(","));
 
 type SetupReadDeps = {
@@ -102,14 +114,8 @@ export function useSetupState({ client, device, deviceOpening, online, feed, tea
   useEffect(() => {
     if (!reading || !online) return;
     let alive = true;
-    void Promise.all(
-      idsOf(machineKey).map(async (machine_id) => {
-        const reply = await client.call("ndf_auths.get", [{ machine_id }]);
-        const first = reply.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
-        return first?.ok === true ? ([[machine_id, first.item]] as const) : [];
-      }),
-    ).then(
-      (pairs) => alive && setAuths(new Map(pairs.flat())),
+    void readNdfAuths(client, idsOf(machineKey)).then(
+      (read) => alive && setAuths(read),
       () => {},
     );
     return () => {
