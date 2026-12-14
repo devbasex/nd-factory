@@ -1,4 +1,4 @@
-import { approvalRequest, laneInstructionResultsRequest, laneInstructionsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { approvalRequest, laneInstructionResultsRequest, laneInstructionsRequest, sessionInstructionsRequest, sessionReportsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
 import type { LocalMachineRoutes } from "../local/index.ts";
@@ -27,7 +27,9 @@ const INPUT_RESULTS_OPERATION = "machine.local_input_results.create";
 const LANE_INSTRUCTIONS_OPERATION = "machine.lane_instructions.list";
 const LANE_RESULTS_OPERATION = "machine.lane_instruction_results.create";
 const APPROVALS_OPERATION = "machine.approvals.create";
-const SUPPORTED_OPERATIONS: ReadonlySet<string> = new Set([HEARTBEAT_OPERATION, CHUNK_OPERATION, INPUTS_OPERATION, INPUT_RESULTS_OPERATION, LANE_INSTRUCTIONS_OPERATION, LANE_RESULTS_OPERATION, APPROVALS_OPERATION]);
+const SESSION_INSTRUCTIONS_OPERATION = "machine.session_instructions.list";
+const SESSION_REPORTS_OPERATION = "machine.session_reports.create";
+const SUPPORTED_OPERATIONS: ReadonlySet<string> = new Set([HEARTBEAT_OPERATION, CHUNK_OPERATION, INPUTS_OPERATION, INPUT_RESULTS_OPERATION, LANE_INSTRUCTIONS_OPERATION, LANE_RESULTS_OPERATION, APPROVALS_OPERATION, SESSION_INSTRUCTIONS_OPERATION, SESSION_REPORTS_OPERATION]);
 
 // ヘッダの値（名前の大文字小文字を区別しない）。無ければ null。WebSocket の $connect の関数も使う
 export function header(event: { readonly headers?: Readonly<Record<string, string | undefined>> }, name: string): string | null {
@@ -124,6 +126,7 @@ async function handle(event: HttpEvent, deps: MachineEndpointDeps, local: LocalM
   if (operation === CHUNK_OPERATION) return chunksCreate(auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
   if (operation === INPUTS_OPERATION || operation === INPUT_RESULTS_OPERATION) return inputsExchange(operation, auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
   if (operation === LANE_INSTRUCTIONS_OPERATION || operation === LANE_RESULTS_OPERATION || operation === APPROVALS_OPERATION) return lanesExchange(operation, auth, json, deps, local, lanes, { rate: rate.patch, audit, log, nowMs });
+  if (operation === SESSION_INSTRUCTIONS_OPERATION || operation === SESSION_REPORTS_OPERATION) return sessionsExchange(operation, auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
   const result = await heartbeatsCreate(auth, json, deps, local, lanes, { runtimeVersion: version.version, rate: rate.patch, audit, log });
   if (result.kind === "invalid") return problem(400, "body_invalid");
   if (result.kind === "ok") {
@@ -190,6 +193,19 @@ async function lanesExchange(operation: string, auth: MachineAuthOk, json: unkno
   if (operation === LANE_INSTRUCTIONS_OPERATION) body = { instructions: await lanes.instructions(deps.db, auth.machineId, nowMs, log) };
   else if (operation === APPROVALS_OPERATION) body = { result: await lanes.approval(deps.db, auth.machineId, approvalRequest.parse(json), deps.clock, log) };
   else body = { results: await lanes.results(deps.db, auth.row, laneInstructionResultsRequest.parse(json).results, nowMs, log) };
+  const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
+  return reply(200, { ...body, request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
+}
+
+// セッションのコンテナの指示と知らせの受け渡し。レーンと同じく、要求の照合と記録を先に確定させ、行はその後に 1 つずつ書く
+async function sessionsExchange(operation: string, auth: MachineAuthOk, json: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, context: { rate: RatePatch; audit: TransactItem; log: Logger; nowMs: number }): Promise<HttpResponse> {
+  const { nowMs, log } = context;
+  const reports = operation === SESSION_REPORTS_OPERATION ? sessionReportsRequest.safeParse(json) : null;
+  if (!(reports ?? sessionInstructionsRequest.safeParse(json)).success) return problem(400, "body_invalid");
+  const outcome = await commitMachineRequest(deps.db, auth.row, auth.accept, { nowMs, expectState: "online", set: context.rate, rotation: "promote", advanceNonce: true }, [context.audit], log);
+  if (outcome === "invalid") return problem(400, "body_invalid");
+  if (outcome === "conflict") return conflictResponse(deps, auth);
+  const body = reports?.data === undefined ? { instructions: await local.sessionInstructions(deps.db, auth.machineId) } : { results: await local.sessionReportsCreate(deps.db, auth.machineId, reports.data.reports, nowMs) };
   const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
   return reply(200, { ...body, request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
 }

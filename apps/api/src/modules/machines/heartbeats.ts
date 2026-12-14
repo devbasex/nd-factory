@@ -96,6 +96,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   if (!request.paused) {
     if (request.places !== undefined) set["places"] = mergePlaces(row.places ?? [], request.places, nowMs);
     if (request.lanes !== undefined) set["lanes"] = request.lanes;
+    if (request.containers !== undefined) set["containers"] = request.containers.state;
     also.push(...(await local.buildSessionWrites(deps.db, auth.machineId, request.sessions, nowMs)));
     const statuses = request.statuses ?? [];
     if (statuses.length > 0) {
@@ -127,6 +128,13 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     context.log.error("レーンの進みを書けない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
   }
 
+  let hasSessionInstructions = false;
+  try {
+    hasSessionInstructions = await local.containersHeartbeat(deps.db, auth.machineId, request.containers?.sessions, nowMs);
+  } catch (error) {
+    context.log.error("セッションのコンテナの状態を書けない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
+  }
+
   const ownerName = first ? await ownerNameOf(deps, auth) : null;
   const [interval, hasInputs] = await Promise.all([local.intervalFor(deps.db, auth.userId, nowMs), local.hasInputs(deps.db, auth.machineId, nowMs)]);
   return {
@@ -138,6 +146,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...(first && ownerName !== null ? { owner_name: ownerName } : {}),
       ...(hasInputs ? { has_inputs: true } : {}),
       ...laneReply,
+      ...(hasSessionInstructions ? { has_session_instructions: true } : {}),
     },
   };
 }

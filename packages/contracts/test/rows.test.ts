@@ -41,7 +41,7 @@ const GITHUB_APP_ROWS = ["github_flow", "github_installation"];
 // ログインの連携の解除（#106）で足した行（解除の予約）
 const UNLINK_ROWS = ["login_delete"];
 // 手元のマシンと手元の会話（#399）の行。テーブル local に置く（マシンの行は teams から移した）
-const LOCAL_ROWS = ["machine_count", "retired_key", "connection", "read_mark", "user_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input"];
+const LOCAL_ROWS = ["machine_count", "retired_key", "connection", "read_mark", "user_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input", "session_container"];
 // 手元のマシンでスプリントを動かす（#6）ために足した行（枠・進めている課題の印・スプリントの ID の引き当て）
 const SPRINT_ROWS = ["lane_slots", "issue_run", "sprint_ref"];
 // 承認の依頼が足す行の種類。詳細設計（decisions.md）の行

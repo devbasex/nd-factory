@@ -89,6 +89,10 @@ export const laneReport = z.object({
 });
 export type LaneReport = z.infer<typeof laneReport>;
 
+// セッションのコンテナを動かすための、マシンの Docker の状態（too_old は、ボリュームの一部だけをマウントできない 26 より前）
+export const containerHostState = z.enum(["ready", "docker_unavailable", "docker_too_old"]);
+export type ContainerHostState = z.infer<typeof containerHostState>;
+
 // 登録の token の要約値の組。使用中の値・送った未使用の値・退いた値（新しい順に最大 5 つ。machine-security.md の決定 163）
 export const tokenDigests = z.object({
   current: sha256Hex,
@@ -122,6 +126,8 @@ export const machineRow = overwriteRow(1, {
   places: z.array(placeEntry).max(PLACES_MAX).optional(),
   // 最後に知らせた、レーンを流すための用意（まだ知らせていなければ無い）
   lanes: laneReport.optional(),
+  // 最後に知らせた、セッションのコンテナを動かせるか（まだ知らせていなければ無い）
+  containers: containerHostState.optional(),
   // 今の分の頭（UTC のミリ秒）とその分に受けた要求の数
   rate_window_start: z.int().min(0).optional(),
   rate_window_count: z.int().min(0).optional(),
@@ -316,6 +322,69 @@ export const localInputRow = overwriteRow(1, {
 export type LocalInputRow = z.infer<typeof localInputRow>;
 export const localInputKey = (row: LocalInputRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `INPUT#${row.input_id}` });
 
+// セッションのコンテナ（MACHINE#<マシン> / CONTAINER#<セッションの ID>）。画面から始めたセッション 1 つに 1 行で、削除が終わると消す。
+// 1 台のマシンに作れる数の上限
+export const SESSION_CONTAINERS_MAX = 64;
+// failed は、途中の段階で失敗した（problem を持つ）。止める・再開する・削除するをやり直せる
+export const sessionContainerState = z.enum(["preparing", "running", "stopping", "stopped", "resuming", "deleting", "failed"]);
+export type SessionContainerState = z.infer<typeof sessionContainerState>;
+// 始めるときと再開するときに順に進む段階と、止める・削除する段階
+export const sessionStep = z.enum(["image", "access", "container", "repository", "claude", "stop", "delete"]);
+export type SessionStep = z.infer<typeof sessionStep>;
+// 失敗の種類。画面は、これで「何をすればよいか」の文を選ぶ
+export const sessionProblemCode = z.enum([
+  "docker_unavailable",
+  "docker_too_old",
+  "image_failed",
+  "github_login_required",
+  "repo_not_writable",
+  "name_taken",
+  "container_failed",
+  "container_missing",
+  "clone_failed",
+  "claude_login_required",
+  "claude_failed",
+  "stop_failed",
+  "delete_failed",
+]);
+export type SessionProblemCode = z.infer<typeof sessionProblemCode>;
+export const SESSION_PROBLEM_TEXT_MAX = 1_000;
+// text は、打ったコマンドの出力の末尾
+export const sessionProblem = z.strictObject({ code: sessionProblemCode, text: z.string().max(SESSION_PROBLEM_TEXT_MAX) });
+// 削除で失われるもの。保存していない変更・push していないコミット・stash の数と、調べられなかったか
+export const unsavedWork = z.strictObject({ changes: z.int().min(0), commits: z.int().min(0), stashes: z.int().min(0), unknown: z.boolean() });
+export type UnsavedWork = z.infer<typeof unsavedWork>;
+export const sessionInstructionKind = z.enum(["start", "stop", "delete"]);
+
+// ブランチの名前。git の引数に渡すので、- で始まるものと、git が受けない文字を断つ
+export const branchName = z.string().max(200).regex(/^(?![-/.])(?!.*(?:\.\.|\/\/|@\{|\.lock$|[/.]$))[A-Za-z0-9._/@{}#+=-]+$/);
+
+export const sessionContainerRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  session_id: idOf("ses"),
+  project_id: idOf("prj"),
+  team_id: idOf("team"),
+  repository: z.string().min(1).max(141),
+  // 始めるブランチ。決めていなければ null（リポジトリの既定のブランチ）
+  branch: branchName.nullable(),
+  state: sessionContainerState,
+  // 今進めている段階か、失敗した段階。進めていなければ null
+  step: sessionStep.nullable(),
+  problem: sessionProblem.nullable(),
+  // 確認の無い削除を止めた理由。無ければ null
+  unsaved: unsavedWork.nullable(),
+  // 指示のたびに 1 つ進める。マシンは受けた指示の世代を付けて知らせ、前の世代の知らせは捨てる
+  generation: z.int().min(1),
+  // マシンがまだ終えていない指示。無ければ null
+  instruction: sessionInstructionKind.nullable(),
+  // 削除の指示で、人が失うと確かめた中身。確かめていなければ null
+  confirmed: unsavedWork.nullable(),
+  created_at: utcDateTime,
+  updated_at: utcDateTime,
+});
+export type SessionContainerRow = z.infer<typeof sessionContainerRow>;
+export const sessionContainerKey = (row: Pick<SessionContainerRow, "machine_id" | "session_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `CONTAINER#${row.session_id}` });
+
 // 削除待ちのフラグの値（スパースインデックス purge-pending のパーティションキー。フラグを消すとインデックスから外れる）
 export const PURGE_PENDING = "1";
 
@@ -358,6 +427,7 @@ export const tailCodec = rowCodec({ latest: { version: 1, schema: tailRow }, wri
 export const statusCodec = rowCodec({ latest: { version: 1, schema: statusRow }, writeVersion: 1, keyOf: statusKey });
 export const runsCodec = rowCodec({ latest: { version: 1, schema: runsRow }, writeVersion: 1, keyOf: runsKey });
 export const localInputCodec = rowCodec({ latest: { version: 1, schema: localInputRow }, writeVersion: 1, keyOf: localInputKey });
+export const sessionContainerCodec = rowCodec({ latest: { version: 1, schema: sessionContainerRow }, writeVersion: 1, keyOf: sessionContainerKey });
 export const purgeMarkCodec = rowCodec({ latest: { version: 1, schema: purgeMarkRow }, writeVersion: 1, keyOf: purgeMarkKey });
 export const userPurgeMarkCodec = rowCodec({ latest: { version: 1, schema: userPurgeMarkRow }, writeVersion: 1, keyOf: userPurgeMarkKey });
 export const readMarkCodec = rowCodec({ latest: { version: 1, schema: readMarkRow }, writeVersion: 1, keyOf: readMarkKey });

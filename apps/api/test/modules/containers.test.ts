@@ -1,0 +1,197 @@
+import type { SessionReport } from "@nd-factory/contracts/machine-endpoint";
+import { writeRow } from "@nd-factory/contracts/row-codec";
+import { connectionCodec } from "@nd-factory/contracts/rows/local";
+import type { Id } from "@nd-factory/core/ids";
+import { describe, expect, it } from "vitest";
+import { containersHeartbeat, sessionInstructions, sessionReportsCreate } from "../../src/modules/local/containers.ts";
+import { bodyOf, fakeConnections, heartbeatBody, newEnv, send, serverNonceOf } from "./machine-harness.ts";
+import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OTHER_PRJ, OUTSIDER, OWNER, PRJ, refusal, T0, uuid, world } from "./sprint-world.ts";
+
+// セッションのコンテナの操作と、マシンとの受け渡し（machines.md の「セッションのコンテナ」）
+
+const NOT_FOUND = refusal(404, "not_found");
+const UNSAVED = { changes: 2, commits: 1, stashes: 0, unknown: false };
+
+const setup = (options: Parameters<typeof world>[0] = {}) => {
+  const w = world(options);
+  w.machine(MCH, OWNER, { containers: "ready" });
+  w.machine(MEMBER_MCH, MEMBER, { containers: "ready" });
+  const create = (item: object = {}, principal = human(OWNER)) => w.call(principal, "session_containers.create", { project_id: PRJ, machine_id: MCH, repository: "acme/web", ...item });
+  const created = async (): Promise<string> => {
+    const result = await create();
+    expect(result).toMatchObject({ ok: true, item: { state: "preparing" } });
+    return result.item["session_id"] as string;
+  };
+  const change = (kind: "stop" | "resume" | "delete", session_id: string, item: object = {}, principal = human(OWNER)) => w.call(principal, `session_containers.${kind}`, { machine_id: MCH, session_id, ...item }, false);
+  const list = async (principal = human(OWNER)) => (await w.read(principal, "session_containers.list", {})).items;
+  const instructions = () => sessionInstructions(w.db, MCH);
+  // 今の指示を受けた世代で知らせる
+  const report = async (session_id: string, over: object) => {
+    const generation = (await instructions()).find((i) => i.session_id === session_id)?.generation ?? 1;
+    return sessionReportsCreate(w.db, MCH, [{ session_id, generation, ...over } as SessionReport], w.now.ms);
+  };
+  const running = async (): Promise<string> => {
+    const session = await created();
+    expect(await report(session, { kind: "running" })).toEqual(["recorded"]);
+    return session;
+  };
+  return { ...w, create, created, change, list, instructions, report, running };
+};
+
+describe("始める・停止・再開・削除", () => {
+  it("始めると指示が残り、段階が一覧に出て、終わると動いている状態になる", async () => {
+    const at = setup();
+    const session = await at.created();
+    expect(await at.instructions()).toEqual([{ session_id: session, generation: 1, kind: "start", repository: "acme/Web", branch: null, confirmed: null }]);
+    await at.report(session, { kind: "step", step: "repository" });
+    expect(await at.list()).toMatchObject([{ session_id: session, state: "preparing", step: "repository", repository: "acme/Web" }]);
+    await at.report(session, { kind: "running" });
+    expect(await at.list()).toMatchObject([{ state: "running", step: null }]);
+    expect(await at.instructions()).toEqual([]);
+  });
+
+  it("止めて、再開する。同じ指示の 2 回目は何も書かない", async () => {
+    const at = setup();
+    const session = await at.running();
+    expect(await at.change("stop", session)).toMatchObject({ ok: true, item: { state: "stopping" } });
+    expect(await at.change("stop", session)).toMatchObject({ ok: true, item: { state: "stopping" } });
+    expect(await at.instructions()).toMatchObject([{ kind: "stop", generation: 2 }]);
+    expect(await at.change("resume", session)).toEqual(refusal(409, "state_mismatch"));
+    await at.report(session, { kind: "stopped" });
+    expect(await at.change("resume", session)).toMatchObject({ ok: true, item: { state: "resuming" } });
+    expect(await at.change("resume", session)).toMatchObject({ ok: true, item: { state: "resuming" } });
+    expect(await at.instructions()).toMatchObject([{ kind: "start", generation: 3 }]);
+  });
+
+  it("同じ冪等キーで 2 回始めても、セッションは 1 つ", async () => {
+    const at = setup();
+    const item = { project_id: PRJ, machine_id: MCH, repository: "acme/web", idempotency_key: uuid(0x77) };
+    const first = await at.call(human(OWNER), "session_containers.create", item, false);
+    const second = await at.call(human(OWNER), "session_containers.create", item, false);
+    expect(second.item).toEqual(first.item);
+    expect(await at.list()).toHaveLength(1);
+  });
+
+  it("失敗は、どの段階で・なぜを残し、直した後に再開できる", async () => {
+    const at = setup();
+    const session = await at.created();
+    await at.report(session, { kind: "failed", step: "access", problem: { code: "github_login_required", text: "gh auth login" } });
+    expect(await at.list()).toMatchObject([{ state: "failed", step: "access", problem: { code: "github_login_required", text: "gh auth login" } }]);
+    expect(await at.change("resume", session)).toMatchObject({ ok: true });
+    expect(await at.list()).toMatchObject([{ state: "resuming", step: "image", problem: null }]);
+  });
+
+  it("前の世代の指示の知らせと、指示と合わない知らせは捨てる", async () => {
+    const at = setup();
+    const session = await at.created();
+    await at.change("stop", session);
+    const old = { session_id: session as Id<"ses">, generation: 1, kind: "running" } as const;
+    expect(await sessionReportsCreate(at.db, MCH, [old], T0)).toEqual(["closed"]);
+    expect(await at.report(session, { kind: "deleted" })).toEqual(["closed"]);
+    expect(await at.list()).toMatchObject([{ state: "stopping" }]);
+  });
+
+  it("未保存の変更を知らされたら消さず、人が確かめた中身を添えた削除だけを渡す。消し終えたら行も消す", async () => {
+    const at = setup();
+    const session = await at.running();
+    await at.change("delete", session);
+    expect(await at.instructions()).toMatchObject([{ kind: "delete", confirmed: null }]);
+    await at.report(session, { kind: "unsaved", state: "running", unsaved: UNSAVED });
+    expect(await at.list()).toMatchObject([{ state: "running", unsaved: UNSAVED }]);
+    expect(await at.instructions()).toEqual([]);
+    await at.change("delete", session, { confirmed: UNSAVED });
+    expect(await at.instructions()).toMatchObject([{ kind: "delete", confirmed: UNSAVED }]);
+    expect(await at.report(session, { kind: "deleted" })).toEqual(["recorded"]);
+    expect(await at.list()).toEqual([]);
+  });
+
+  it("残したばかりの指示は、一覧を読んだときにそのマシンへ知らせる", async () => {
+    const connections = fakeConnections();
+    const at = setup({ connections });
+    at.table.seed("local", writeRow(connectionCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, machine_id: MCH, connection_id: "conn-1", connected_at: new Date(T0).toISOString(), expire_at: 1_900_000_000 }));
+    await at.created();
+    await at.list();
+    expect(connections.posted).toEqual([{ connectionId: "conn-1", data: JSON.stringify({ type: "session" }) }]);
+    at.now.ms += 11_000;
+    await at.list();
+    expect(connections.posted).toHaveLength(1);
+  });
+});
+
+describe("断る指示", () => {
+  it("ほかの人のマシンと、ほかの人のセッションへの指示を断る。一覧にも出さない", async () => {
+    const at = setup();
+    const session = await at.running();
+    expect(await at.create({}, human(MEMBER))).toEqual(NOT_FOUND);
+    for (const kind of ["stop", "resume", "delete"] as const) expect(await at.change(kind, session, {}, human(MEMBER))).toEqual(NOT_FOUND);
+    expect(await at.list(human(MEMBER))).toEqual([]);
+    expect(await at.list()).toMatchObject([{ state: "running" }]);
+  });
+
+  it("委任は始められず、自分のマシンを範囲に選んでいなければ読めない", async () => {
+    const at = setup();
+    await at.created();
+    expect(await at.create({}, delegation(OWNER) as never)).not.toMatchObject({ ok: true });
+    expect(await at.list(delegation(OWNER) as never)).toEqual([]);
+  });
+
+  it("持ち主が席を持たないチームのプロジェクトと、プロジェクトに登録していないリポジトリを断る", async () => {
+    const at = setup();
+    expect(await at.create({ project_id: OTHER_PRJ })).toEqual(NOT_FOUND);
+    expect(await at.create({ repository: "acme/elsewhere" })).toEqual(refusal(409, "repo_not_in_project"));
+    expect(await at.create({ project_id: OTHER_PRJ, machine_id: MCH }, human(OUTSIDER))).toEqual(NOT_FOUND);
+  });
+
+  it("席を外れた後は、止めたセッションを再開できない。停止と削除はできる", async () => {
+    const at = setup();
+    const session = await at.running();
+    await at.change("stop", session);
+    await at.report(session, { kind: "stopped" });
+    at.project(PRJ, OTHER_TEAM_ID);
+    expect(await at.change("resume", session)).toEqual(NOT_FOUND);
+    expect(await at.change("delete", session)).toMatchObject({ ok: true });
+  });
+
+  it("Docker を使えないか、つながっていないマシンでは始められない", async () => {
+    const at = setup();
+    expect(await at.create({ machine_id: MCH2 })).toEqual(refusal(409, "containers_unavailable"));
+    at.machine(MCH2, OWNER, { containers: "docker_too_old" });
+    expect(await at.create({ machine_id: MCH2 })).toEqual(refusal(409, "containers_unavailable"));
+    at.now.ms += 11 * 60_000;
+    expect(await at.create()).toEqual(refusal(409, "containers_unavailable"));
+  });
+});
+
+const OTHER_TEAM_ID = `team_${uuid(2)}` as Id<"team">;
+
+describe("ハートビート", () => {
+  it("指示の終わったセッションを、マシンに実際にあるコンテナへ合わせる", async () => {
+    const at = setup();
+    const session = (await at.running()) as Id<"ses">;
+    expect(await containersHeartbeat(at.db, MCH, [{ session_id: session, state: "stopped" }], T0)).toBe(false);
+    expect(await at.list()).toMatchObject([{ state: "stopped" }]);
+    await containersHeartbeat(at.db, MCH, undefined, T0);
+    expect(await at.list()).toMatchObject([{ state: "stopped" }]);
+    await containersHeartbeat(at.db, MCH, [], T0);
+    expect(await at.list()).toMatchObject([{ state: "failed", problem: { code: "container_missing" } }]);
+  });
+
+  it("指示の途中のセッションは変えず、指示があることを返す", async () => {
+    const at = setup();
+    await at.created();
+    expect(await containersHeartbeat(at.db, MCH, [], T0)).toBe(true);
+    expect(await at.list()).toMatchObject([{ state: "preparing" }]);
+  });
+
+  it("HTTP の経路で、マシンの状態を書き、指示を受け、知らせを返す", async () => {
+    const e = await newEnv();
+    const heartbeat = await send(e, { body: heartbeatBody({ containers: { state: "ready", sessions: [] } }, e.key) });
+    expect(heartbeat.statusCode).toBe(200);
+    expect(e.table.rows("local").find((r) => String(r["sk"]).startsWith("MACHINE#"))).toMatchObject({ containers: "ready" });
+    const token = bodyOf(heartbeat)["token"] as string;
+    const listed = await send(e, { path: "/v1/machine/session_instructions/list", body: {}, token, nonce: serverNonceOf(heartbeat) });
+    expect([listed.statusCode, bodyOf(listed)["instructions"]]).toEqual([200, []]);
+    const reported = await send(e, { path: "/v1/machine/session_reports/create", body: { reports: [{ session_id: `ses_${uuid(1)}`, generation: 1, kind: "running" }] }, token, nonce: serverNonceOf(listed) });
+    expect([reported.statusCode, bodyOf(reported)["results"]]).toEqual([200, ["closed"]]);
+  });
+});

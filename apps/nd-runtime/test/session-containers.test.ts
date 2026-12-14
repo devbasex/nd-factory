@@ -1,0 +1,345 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { sessionReport, type SessionInstruction, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createCollectorContext } from "../src/collect.ts";
+import type { CommandResult, CommandRunner } from "../src/command.ts";
+import { createSessionManager, refuseUnsafeArgs, sessionNames, type SessionManager } from "../src/session-containers.ts";
+import { createHarness, type Harness } from "./fixtures/run-harness.ts";
+import { MACHINE_ID, TOKEN } from "./support.ts";
+
+const SES = "ses_01890a5d-ac96-774b-bcce-0000000000a1" as const;
+const SES2 = "ses_01890a5d-ac96-774b-bcce-0000000000a2" as const;
+const NAMES = sessionNames(SES, MACHINE_ID);
+const UNSAVED = { changes: 2, commits: 1, stashes: 0, unknown: false };
+
+let root: string;
+let h: Harness | undefined;
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "nd-runtime-sessions-"));
+  await writeFile(join(root, "nd-runtime.mjs"), "// runtime");
+});
+afterEach(async () => {
+  await h?.cleanup();
+  h = undefined;
+  await rm(root, { recursive: true, force: true });
+});
+
+type Made = { running: boolean; labels: Record<string, string>; args: string[] };
+const ok = (stdout = ""): CommandResult => ({ code: 0, stdout, stderr: "" });
+const bad = (code: number, stderr: string): CommandResult => ({ code, stdout: "", stderr });
+
+/** 偽の Docker。コンテナ・ボリューム・イメージを持ち、本物と同じく、同じ名前の 2 つ目を拒む。session.sh の手順の結果は `scripts` で替える */
+function fakeDocker() {
+  const fake = {
+    version: "29.4.3",
+    containers: new Map<string, Made>(),
+    volumes: new Map<string, Record<string, string>>([["nd-relay", {}]]),
+    images: new Set<string>(),
+    calls: [] as string[][],
+    scripts: { clone: ok("docker: no\n"), unsaved: ok(JSON.stringify({ changes: 0, commits: 0, stashes: 0, unknown: false })) } as Record<string, CommandResult | (() => CommandResult)>,
+    runner: (async (args): Promise<CommandResult> => {
+      fake.calls.push([...args]);
+      const [first, second, third] = args as [string, string, string];
+      const option = (name: string) => args.flatMap((arg, i) => (arg === name ? [String(args[i + 1])] : []));
+      const labels = Object.fromEntries(option("--label").map((l) => l.split("=") as [string, string]));
+      const script = args.indexOf("/opt/nd-session/session.sh");
+      if (script !== -1) {
+        const result = fake.scripts[args[script + 1] ?? ""] ?? ok();
+        return typeof result === "function" ? result() : result;
+      }
+      if (first === "version") return ok(`${fake.version}\n`);
+      if (first === "image") return fake.images.has(third) ? ok() : bad(1, "No such image");
+      if (first === "build") {
+        fake.images.add(option("--tag")[0] ?? "");
+        return ok();
+      }
+      if (first === "container" && args.includes("--format")) {
+        const found = fake.containers.get(String(args.at(-1)));
+        return found === undefined ? bad(1, "Error: No such container") : ok(`${found.running}\n`);
+      }
+      if (first === "container") {
+        const found = fake.containers.get(third);
+        return found === undefined ? bad(1, "Error: No such container") : ok(JSON.stringify([{ Config: { Labels: found.labels }, State: { Running: found.running }, Image: "sha256:made" }]));
+      }
+      if (first === "volume" && second === "inspect") {
+        const found = fake.volumes.get(third);
+        return found === undefined ? bad(1, "Error: no such volume") : ok(JSON.stringify([{ Labels: found }]));
+      }
+      if (first === "volume" && second === "create") fake.volumes.set(String(args.at(-1)), fake.volumes.get(String(args.at(-1))) ?? labels);
+      if (first === "volume" && second === "rm") fake.volumes.delete(third);
+      if (first === "create" || (first === "run" && args.includes("--detach"))) {
+        const name = option("--name")[0] ?? "";
+        if (fake.containers.has(name)) return bad(1, `Conflict. The container name "/${name}" is already in use`);
+        fake.containers.set(name, { running: first === "run", labels, args: [...args] });
+      }
+      if (first === "start" || first === "stop") (fake.containers.get(second) as Made).running = first === "start";
+      if (first === "rm") fake.containers.delete(String(args.at(-1)));
+      if (first === "ps") return ok([...fake.containers.values()].filter((c) => c.labels["dev.nd-factory.role"] === "session").map((c) => `${c.labels["dev.nd-factory.session"]} ${c.running ? "running" : "exited"}`).join("\n"));
+      return ok();
+    }) as CommandRunner,
+  };
+  return fake;
+}
+type FakeDocker = ReturnType<typeof fakeDocker>;
+
+const manager = (docker: FakeDocker, over: object = {}): SessionManager =>
+  createSessionManager({ dir: root, machineId: MACHINE_ID, docker: docker.runner, collectorName: "nd-relay-collector", bundlePath: join(root, "nd-runtime.mjs"), wait: async () => undefined, onReport: () => undefined, onProblem: () => undefined, ...over });
+const instruction = (over: Partial<SessionInstruction> = {}): SessionInstruction => ({ session_id: SES, generation: 1, kind: "start", repository: "acme/web", branch: null, confirmed: null, ...over });
+/** 指示を 1 つ終わらせ、できた知らせを送ったことにして返す */
+const process = async (m: SessionManager, ...instructions: SessionInstruction[]): Promise<SessionReport[]> => {
+  m.accept(instructions);
+  await m.idle();
+  const reports = [...m.reports()];
+  for (const report of reports) sessionReport.parse(report);
+  m.sent(reports);
+  return reports;
+};
+const DONE = { session_id: SES, generation: 1 };
+const sessionCreates = (docker: FakeDocker) => docker.calls.filter((c) => c[0] === "create" && c.includes(NAMES.container));
+
+describe("始める・停止・再開・削除", () => {
+  it("イメージ・コンテナ・リポジトリ・Claude の順に進め、段階を知らせる", async () => {
+    const docker = fakeDocker();
+    const steps: string[] = [];
+    const m: SessionManager = manager(docker, { onReport: () => steps.push(...m.reports().flatMap((r) => (r.kind === "step" ? [r.step] : []))) });
+    expect(await process(m, instruction({ branch: "feature/login" }))).toEqual([{ ...DONE, kind: "running" }]);
+    expect(steps).toEqual(["image", "access", "container", "repository", "claude"]);
+    const scripts = docker.calls.flatMap((c) => (c.includes("/opt/nd-session/session.sh") ? [c.slice(c.indexOf("/opt/nd-session/session.sh") + 1)] : []));
+    expect(scripts).toEqual([["init", SES], ["access", "acme/web"], ["clone", "acme/web", "feature/login"], ["start", SES, "acme/web"]]);
+    expect(docker.containers.get("nd-relay-collector")?.running).toBe(true);
+    expect(await m.state()).toEqual({ state: "ready", sessions: [{ session_id: SES, state: "running" }] });
+  });
+
+  it("コンテナの名前・ホスト名・NDF_MACHINE を、セッションごとに固定する", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    await process(m, instruction());
+    const first = docker.containers.get(NAMES.container)?.args ?? [];
+    expect(first).toEqual(expect.arrayContaining(["--hostname", "nd-0000000000a1", "NDF_MACHINE=nd-0000000000a1"]));
+    // 消えたコンテナを作り直しても、同じ名前になる
+    docker.containers.delete(NAMES.container);
+    await process(m, instruction({ generation: 2 }));
+    expect(docker.containers.get(NAMES.container)?.args).toEqual(first);
+    expect(sessionNames(SES2, MACHINE_ID).host).toBe("nd-0000000000a2");
+  });
+
+  it("止めると、作業を区切ってからコンテナを止める。再開は同じコンテナを起こす", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    await process(m, instruction());
+    docker.calls.length = 0;
+    expect(await process(m, instruction({ kind: "stop", generation: 2 }))).toEqual([{ ...DONE, generation: 2, kind: "stopped" }]);
+    const order = docker.calls.map((c) => c.join(" "));
+    expect(order.findIndex((c) => c.includes("session.sh stop acme/web"))).toBeLessThan(order.indexOf(`stop ${NAMES.container}`));
+    expect(await m.state()).toMatchObject({ sessions: [{ state: "stopped" }] });
+    expect(await process(m, instruction({ generation: 3 }))).toEqual([{ ...DONE, generation: 3, kind: "running" }]);
+    expect(sessionCreates(docker)).toEqual([]);
+    expect(docker.volumes.has(NAMES.work)).toBe(true);
+  });
+
+  it("二重の指示でも、コンテナは 1 つ。処理の途中と、結果を送る前の指示は、もう一度受けない", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    m.accept([instruction(), instruction()]);
+    m.accept([instruction()]);
+    await m.idle();
+    m.accept([instruction()]);
+    await m.idle();
+    expect(m.reports()).toEqual([{ ...DONE, kind: "running" }]);
+    expect(sessionCreates(docker)).toHaveLength(1);
+  });
+
+  it("起こし直した後も自分のコンテナを見つけ、途中から続ける", async () => {
+    const docker = fakeDocker();
+    docker.scripts["clone"] = bad(12, "fatal: unable to access");
+    expect(await process(manager(docker), instruction())).toEqual([{ ...DONE, kind: "failed", step: "repository", problem: { code: "clone_failed", text: "fatal: unable to access" } }]);
+    docker.scripts["clone"] = ok("docker: no\n");
+    const again = manager(docker);
+    expect(await again.state()).toMatchObject({ sessions: [{ session_id: SES, state: "running" }] });
+    expect(await process(again, instruction())).toEqual([{ ...DONE, kind: "running" }]);
+    expect(sessionCreates(docker)).toHaveLength(1);
+    expect(docker.calls.filter((c) => c[0] === "build")).toHaveLength(2);
+  });
+
+  it.each([
+    ["access", 10, "access", "github_login_required"],
+    ["access", 11, "access", "repo_not_writable"],
+    ["start", 13, "claude", "claude_login_required"],
+    ["start", 14, "claude", "claude_failed"],
+  ])("%s が %i で終わると、段階と理由を知らせる", async (name, code, step, problem) => {
+    const docker = fakeDocker();
+    docker.scripts[name] = bad(code, "\u001b[31m理由\u001b[0m");
+    expect(await process(manager(docker), instruction())).toEqual([{ ...DONE, kind: "failed", step, problem: { code: problem, text: "理由" } }]);
+  });
+
+  it("Docker が無い・古いときは、始めずに理由を知らせる", async () => {
+    const docker = fakeDocker();
+    docker.version = "25.0.3";
+    expect(await process(manager(docker), instruction())).toMatchObject([{ kind: "failed", step: "image", problem: { code: "docker_too_old" } }]);
+    const none = manager(docker, { docker: async () => Promise.reject(Object.assign(new Error("spawn docker ENOENT"), { code: "ENOENT" })) });
+    expect(await none.state()).toEqual({ state: "docker_unavailable" });
+    expect(await process(none, instruction())).toMatchObject([{ kind: "failed", step: "image", problem: { code: "docker_unavailable" } }]);
+  });
+
+  it("新しい指示が来たら、始める途中の指示をやめる", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    docker.scripts["access"] = () => {
+      m.accept([instruction({ kind: "stop", generation: 2 })]);
+      return ok();
+    };
+    const reports = await process(m, instruction());
+    await m.idle();
+    expect([...reports, ...m.reports()].filter((r) => r.kind !== "step")).toEqual([{ ...DONE, generation: 2, kind: "stopped" }]);
+    expect(docker.containers.has(NAMES.container)).toBe(false);
+  });
+
+  it("docker を使うリポジトリにだけ、特権の無いサイドカーを付ける", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    await process(m, instruction());
+    expect(docker.containers.has(NAMES.sidecar)).toBe(false);
+    docker.scripts["clone"] = ok("docker: yes\n");
+    await process(m, instruction({ generation: 2 }));
+    const { args, running } = docker.containers.get(NAMES.sidecar) as Made;
+    expect(running).toBe(true);
+    expect(args).toEqual(expect.arrayContaining(["--network", `container:${NAMES.container}`, "--memory", "4g"]));
+    expect(args).not.toContain("--privileged");
+  });
+});
+
+describe("自分の作っていないもの", () => {
+  it("同じ名前の、ラベルの無いコンテナとボリュームに触れない", async () => {
+    for (const put of [(d: FakeDocker) => d.containers.set(NAMES.container, { running: true, labels: {}, args: [] }), (d: FakeDocker) => d.volumes.set(NAMES.work, {})]) {
+      const docker = fakeDocker();
+      put(docker);
+      const m = manager(docker);
+      const reports = await process(m, instruction(), instruction({ kind: "delete", generation: 2, confirmed: UNSAVED }));
+      expect(reports.at(-1)).toMatchObject({ kind: "failed", problem: { code: "name_taken" } });
+      expect(docker.calls.filter((c) => ["start", "stop", "rm"].includes(c[0] ?? "") && c.includes(NAMES.container))).toEqual([]);
+      expect(docker.calls.filter((c) => c[0] === "volume" && c[1] === "rm")).toEqual([]);
+    }
+  });
+
+  it("ほかのマシンの登録が作ったコンテナも、自分のものとみなさない", async () => {
+    const docker = fakeDocker();
+    await process(manager(docker), instruction());
+    expect(await process(manager(docker, { machineId: "mch_01890a5d-ac96-774b-bcce-0000000000ff" }), instruction({ kind: "stop" }))).toMatchObject([{ kind: "failed", problem: { code: "name_taken" } }]);
+    expect(docker.containers.get(NAMES.container)?.running).toBe(true);
+  });
+});
+
+describe("削除", () => {
+  const started = async () => {
+    const docker = fakeDocker();
+    docker.scripts["clone"] = ok("docker: yes\n");
+    const m = manager(docker);
+    await process(m, instruction());
+    return { docker, m, remove: async (confirmed: SessionInstruction["confirmed"] = null, generation = 2) => await process(m, instruction({ kind: "delete", generation, confirmed })) };
+  };
+
+  it("失うものが無ければ、コンテナとセッションのボリュームを消し、認証ボリュームは残す", async () => {
+    const at = await started();
+    expect(await at.remove()).toEqual([{ ...DONE, generation: 2, kind: "deleted" }]);
+    expect([...at.docker.containers.keys()]).toEqual(["nd-relay-collector"]);
+    expect([...at.docker.volumes.keys()]).toEqual(["nd-relay", NAMES.auth]);
+    // 消し終えた後にもう一度受けても、同じ結果になる
+    expect(await at.remove(null, 3)).toEqual([{ ...DONE, generation: 3, kind: "deleted" }]);
+  });
+
+  it("未保存の変更があれば、確認なしに消さない。人が見た中身と同じときだけ消す", async () => {
+    const at = await started();
+    at.docker.scripts["unsaved"] = ok(JSON.stringify(UNSAVED));
+    expect(await at.remove()).toEqual([{ ...DONE, generation: 2, kind: "unsaved", state: "running", unsaved: UNSAVED }]);
+    expect(await at.remove({ ...UNSAVED, commits: 0 }, 3)).toMatchObject([{ kind: "unsaved" }]);
+    expect(at.docker.containers.get(NAMES.container)?.running).toBe(true);
+    expect(at.docker.volumes.has(NAMES.work)).toBe(true);
+    expect(await at.remove(UNSAVED, 4)).toMatchObject([{ kind: "deleted" }]);
+  });
+
+  it("調べられないときも、確認なしに消さない", async () => {
+    const at = await started();
+    for (const result of [bad(1, "fatal"), ok("読めない")]) {
+      at.docker.scripts["unsaved"] = result;
+      expect(await at.remove(null, 2)).toMatchObject([{ kind: "unsaved", unsaved: { unknown: true } }]);
+    }
+    expect(at.docker.volumes.has(NAMES.work)).toBe(true);
+  });
+
+  it("数えてから止めるまでに変更が増えたら、止めただけで消さない", async () => {
+    const at = await started();
+    let count = 0;
+    at.docker.scripts["unsaved"] = () => ok(JSON.stringify({ changes: (count += 1) - 1, commits: 0, stashes: 0, unknown: false }));
+    expect(await at.remove()).toEqual([{ ...DONE, generation: 2, kind: "unsaved", state: "stopped", unsaved: { changes: 1, commits: 0, stashes: 0, unknown: false } }]);
+    expect(at.docker.volumes.has(NAMES.work)).toBe(true);
+  });
+});
+
+describe("コンテナに渡すもの（I29）", () => {
+  it("登録の token・端末キー・状態ディレクトリ・ホストの Docker のソケットを渡さず、ログインは認証ボリュームからだけ入れる", async () => {
+    const docker = fakeDocker();
+    docker.scripts["clone"] = ok("docker: yes\n");
+    const m = manager(docker);
+    await process(m, instruction());
+    await process(m, instruction({ kind: "stop", generation: 2 }));
+    await process(m, instruction({ generation: 3 }));
+    await process(m, instruction({ kind: "delete", generation: 4 }));
+    const launches = docker.calls.filter((c) => c[0] === "create" || c[0] === "run");
+    expect(launches.length).toBeGreaterThanOrEqual(6);
+    for (const args of launches) {
+      const text = args.join(" ");
+      expect(text).not.toContain(TOKEN);
+      expect(text).not.toContain("ndfm_");
+      expect(text).not.toContain(root);
+      expect(text).not.toContain("/var/run/docker.sock");
+      const values = (name: string) => args.flatMap((arg, i) => (arg === name ? [args[i + 1]] : []));
+      for (const env of values("--env")) expect(env).toMatch(/^(?:NDF_MACHINE=nd-0000000000a1|ND_RELAY_CONTAINER_NAME=web)$/);
+      for (const mount of values("--mount")) expect(mount).toMatch(/^type=volume,src=nd-[A-Za-z0-9_-]+,dst=\//);
+      for (const flag of ["-v", "--volume", "--privileged", "-p", "--publish", "--env-file"]) expect(args).not.toContain(flag);
+    }
+    const container = sessionCreates(docker)[0] ?? [];
+    expect(container).toEqual(expect.arrayContaining(["--cap-drop", "ALL", "no-new-privileges"]));
+    const sources = container.flatMap((arg, i) => (arg === "--mount" ? [/src=([^,]+)/.exec(container[i + 1] ?? "")?.[1]] : []));
+    expect(new Set(sources)).toEqual(new Set([NAMES.work, NAMES.auth, "nd-relay"]));
+    // 登録の token は、exec の引数にも標準入力にも無い
+    expect(docker.calls.flat().join(" ")).not.toContain("ndfm_");
+  });
+
+  it.each([
+    [["--mount", "type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock"]],
+    [["--mount=type=bind,src=/,dst=/host"]],
+    [["-v", "/var/run/docker.sock:/var/run/docker.sock"]],
+    [["--volume=/:/host"]],
+    [["--privileged"]],
+    [["--env", "ND_TOKEN=x"]],
+    [["--env", "NDF_MACHINE"]],
+    [["--env-file", "x"]],
+    [["--network", "host"]],
+    [["--publish", "80:80"]],
+    [["--device", "/dev/sda"]],
+  ])("%j を含む引数では起動しない", (args) => {
+    expect(() => refuseUnsafeArgs(["create", ...args, "image"])).toThrow("コンテナに渡せない引数");
+  });
+
+  it("組み立てるイメージの Dockerfile に、秘密を受け取る所が無い", async () => {
+    const text = await readFile(new URL("../session/Dockerfile", import.meta.url), "utf8");
+    expect([...text.matchAll(/^ARG (\S+)/gm)].map((m) => m[1])).toEqual(["BASE", "CLAUDE_CODE_VERSION", "NDF_COMMIT"]);
+  });
+});
+
+describe("runCommand: セッションのコンテナの指示", () => {
+  it.each([{}, { send_declined: true }])("知らされた指示を受け取って動かし、知らせを送り、次のハートビートにコンテナを載せる。会話を送らない設定でも動く（%o）", async (state) => {
+    h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID, ...state } });
+    const server = h.server;
+    const docker = fakeDocker();
+    server.sessionInstructions = [instruction()];
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
+    h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")) });
+    await h.runUntil(() => server.sessionReports.some((r) => r.kind === "running") && server.heartbeats.at(-1)?.containers?.sessions?.length === 1);
+    expect(server.heartbeats[0]?.containers).toEqual({ state: "ready", sessions: [] });
+    expect(server.heartbeats.at(-1)?.containers).toEqual({ state: "ready", sessions: [{ session_id: SES, state: "running" }] });
+    expect(server.invalid).toBe(0);
+  });
+});

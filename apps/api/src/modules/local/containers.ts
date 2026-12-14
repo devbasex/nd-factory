@@ -1,0 +1,226 @@
+import { type HeartbeatContainers, type SessionInstruction, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
+import { sameValue } from "@nd-factory/contracts/row-codec";
+import { type MachineRow, SESSION_CONTAINERS_MAX, SESSION_PROBLEM_TEXT_MAX, sessionContainerCodec, sessionContainerKey, type SessionContainerRow, type UnsavedWork } from "@nd-factory/contracts/rows/local";
+import { repositoryCodec } from "@nd-factory/contracts/rows/projects";
+import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import type { Db } from "@nd-factory/core/db";
+import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
+import { type Id, newId, parseId } from "@nd-factory/core/ids";
+import { redact } from "@nd-factory/core/redact";
+import { stateOf } from "../machines/limits.ts";
+import { readOwnerMachines } from "../machines/rows.ts";
+import { load, loadAll, loadProject, projectPk } from "../projects/rows.ts";
+import { seatOf } from "../teams/seats-of.ts";
+import type { LocalDeps } from "./index.ts";
+import { ownMachine } from "./inputs.ts";
+import { localReadAllowed } from "./visibility.ts";
+import { wakeMachines } from "./wake.ts";
+
+// セッションのコンテナ（#617）。持ち主の 5 つの操作と、エンドポイント machine が照合の後に呼ぶ 3 つの部品。
+// 操作は行に指示を残すだけで、コンテナはマシンの nd ランタイムが作る（docs/nd-factory/detail/machines.md の「セッションのコンテナ」）
+
+// 指示を残してからこの間だけ、画面が読むたびにマシンを起こす（ミリ秒）。後はハートビートの応答が知らせる
+const WAKE_WINDOW_MS = 10_000;
+
+const refuse = (status: number, reason: string): HandlerOutput => ({ result: { ok: false, status, reason }, writes: [] });
+const NOT_FOUND = refuse(404, "not_found");
+const STATE_MISMATCH = refuse(409, "state_mismatch");
+const accepted = (row: Pick<SessionContainerRow, "session_id" | "state">, writes: readonly TransactItem[] = []): HandlerOutput => ({ result: { ok: true, item: { session_id: row.session_id, state: row.state } }, writes });
+
+const readContainers = async (db: Db, machineId: string): Promise<SessionContainerRow[]> => (await loadAll<SessionContainerRow>(db, sessionContainerCodec, `MACHINE#${machineId}`, "CONTAINER#", "local")).map((l) => l.row);
+const readContainer = async (db: Db, machineId: string, sessionId: string): Promise<SessionContainerRow | null> => (await load<SessionContainerRow>(db, sessionContainerCodec, sessionContainerKey({ machine_id: machineId, session_id: sessionId }), "local"))?.row ?? null;
+
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed">>;
+
+// 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る
+const patched = (row: SessionContainerRow, patch: Patch, now: string): TransactItem => ({
+  table: "local",
+  op: "update",
+  key: sessionContainerKey(row),
+  update: [...Object.entries({ ...patch, updated_at: now }).map(([path, value]) => ({ kind: "set" as const, path, value })), { kind: "increment", path: "version", by: 1 }],
+  condition: cond.and(cond.exists("pk"), cond.eq("version", row.version)),
+  onConflict: "state_mismatch",
+});
+
+// マシンへの新しい指示。前の世代の知らせは、この後は受けない
+function instruct(row: SessionContainerRow, patch: Required<Pick<Patch, "state" | "step" | "instruction">> & Pick<Patch, "confirmed">, ctx: HandlerContext): HandlerOutput {
+  const next = { problem: null, unsaved: null, confirmed: null, generation: row.generation + 1, ...patch };
+  return accepted({ ...row, ...next }, [patched(row, next, ctx.clock.iso())]);
+}
+
+type Startable = { readonly teamId: string; readonly repository: string; readonly checks: readonly TransactItem[] };
+
+// 始める・再開するときの照らし。使ってよいのは、持ち主が今席を持つチームの、プロジェクトに登録したリポジトリだけ。
+// 確定のときも同じであることを、トランザクションの条件にする
+async function startable(ctx: HandlerContext, machine: MachineRow, projectId: string, repository: string): Promise<Startable | HandlerOutput> {
+  const project = await loadProject(ctx.db, projectId);
+  const teamId = project?.row.current_team_id;
+  if (project === null || teamId === undefined || (await seatOf(ctx.db, teamId as Id<"team">, machine.user_id as Id<"usr">)) === null) return NOT_FOUND;
+  if (project.row.transfer_in_progress !== undefined) return refuse(409, "project_transfer_in_progress");
+  const registered = (await loadAll(ctx.db, repositoryCodec, projectPk(projectId), "REPO#")).find((r) => r.row.github_repo.toLowerCase() === repository.toLowerCase());
+  if (registered === undefined) return refuse(409, "repo_not_in_project");
+  if (stateOf(machine, ctx.clock.epochMs()) !== "online" || machine.paused === true || machine.containers !== "ready") return refuse(409, "containers_unavailable");
+  return {
+    teamId,
+    // GitHub の綴りにそろえる
+    repository: registered.row.github_repo,
+    checks: [
+      { table: "projects", op: "check", key: { pk: projectPk(projectId), sk: "PROJECT" }, condition: cond.and(cond.eq("current_team_id", teamId), cond.notExists("transfer_in_progress")), onConflict: "rebuild" },
+      // 登録の解除と並んで始めない（解除の後に、誰も受け取らない指示を残さない）
+      { table: "local", op: "check", key: { pk: `USER#${machine.user_id}`, sk: `MACHINE#${machine.machine_id}` }, condition: cond.eq("state", "online"), onConflict: "rebuild" },
+    ],
+  };
+}
+
+// 自分のマシンのコンテナを返す。本人が読み、残したばかりの指示があれば、そのマシンを起こす。
+// 作る操作の中では確定の前にしか起こせず、nd ランタイムが先に読んで取りこぼすため、画面が作った直後に読むここで起こす
+function listHandler(deps: LocalDeps): Handler {
+  return async (raw, ctx) => {
+    const { principal } = ctx;
+    const wanted = (raw as { readonly machine_id?: string }).machine_id;
+    if ((principal.kind !== "human" && principal.kind !== "delegation") || !localReadAllowed(principal, principal.userId)) return { result: { ok: true, items: [], next_cursor: null }, writes: [] };
+    const machines = (await readOwnerMachines(ctx.db, principal.userId)).filter((m) => m.state !== "deleted" && (wanted === undefined || m.machine_id === wanted));
+    const rows = await Promise.all(machines.map((m) => readContainers(ctx.db, m.machine_id)));
+    for (const [index, machine] of machines.entries()) {
+      const fresh = rows[index]?.some((row) => row.instruction !== null && ctx.clock.epochMs() - Date.parse(row.updated_at) < WAKE_WINDOW_MS) === true;
+      if (principal.kind === "human" && fresh) await wakeMachines(deps, ctx.db, principal.userId, { type: "session", machineId: machine.machine_id });
+    }
+    const items = rows.flat().map(({ machine_id, session_id, project_id, repository, branch, state, step, problem, unsaved, created_at, updated_at }) => ({ machine_id, session_id, project_id, repository, branch, state, step, problem, unsaved, created_at, updated_at }));
+    return { result: { ok: true, items, next_cursor: null }, writes: [] };
+  };
+}
+
+type CreateItem = { readonly project_id: string; readonly machine_id: string; readonly repository: string; readonly branch?: string };
+
+const createHandler: Handler = async (raw, ctx) => {
+  const item = raw as CreateItem;
+  const machine = await ownMachine(ctx, item.machine_id);
+  if (machine === null) return NOT_FOUND;
+  const can = await startable(ctx, machine, item.project_id, item.repository);
+  if ("result" in can) return can;
+  if ((await readContainers(ctx.db, machine.machine_id)).length >= SESSION_CONTAINERS_MAX) return refuse(409, "session_containers_full");
+  const now = ctx.clock.iso();
+  const row: Omit<SessionContainerRow, "incarnation" | "schema_version"> = {
+    version: 1,
+    machine_id: machine.machine_id,
+    session_id: newId("ses", ctx.clock),
+    project_id: item.project_id,
+    team_id: can.teamId,
+    repository: can.repository,
+    branch: item.branch ?? null,
+    state: "preparing",
+    step: "image",
+    problem: null,
+    unsaved: null,
+    generation: 1,
+    instruction: "start",
+    confirmed: null,
+    created_at: now,
+    updated_at: now,
+  };
+  return accepted(row, [putIfAbsent({ table: "local", item: rowToCreate(sessionContainerCodec, row), onConflict: "fail" }), ...can.checks]);
+};
+
+type Change = (row: SessionContainerRow, ctx: HandlerContext, machine: MachineRow, item: { readonly confirmed?: UnsavedWork }) => HandlerOutput | Promise<HandlerOutput>;
+
+// 今あるコンテナ 1 つへの指示。同じ指示の 2 回目は、何も書かずに今の状態を返す
+const changeHandler =
+  (change: Change): Handler =>
+  async (raw, ctx) => {
+    const item = raw as { readonly machine_id: string; readonly session_id: string; readonly confirmed?: UnsavedWork };
+    const machine = await ownMachine(ctx, item.machine_id);
+    const sessionId = parseId("ses", item.session_id);
+    const row = machine === null || sessionId === null ? null : await readContainer(ctx.db, machine.machine_id, sessionId);
+    return machine === null || row === null ? NOT_FOUND : change(row, ctx, machine, item);
+  };
+
+const stop: Change = (row, ctx) => {
+  if (row.state === "deleting") return STATE_MISMATCH;
+  if (row.state === "stopping" || row.state === "stopped") return accepted(row);
+  return instruct(row, { state: "stopping", step: "stop", instruction: "stop" }, ctx);
+};
+
+const resume: Change = async (row, ctx, machine) => {
+  if (row.state === "deleting" || row.state === "stopping") return STATE_MISMATCH;
+  if (row.state !== "stopped" && row.state !== "failed") return accepted(row);
+  const can = await startable(ctx, machine, row.project_id, row.repository);
+  if ("result" in can) return can;
+  const out = instruct(row, { state: "resuming", step: "image", instruction: "start" }, ctx);
+  return { ...out, writes: [...out.writes, ...can.checks] };
+};
+
+// 人が確かめた中身（confirmed）だけを渡す。マシンが数え直し、違っていれば消さずに知らせ直す
+const remove: Change = (row, ctx, _machine, item) => {
+  const confirmed = item.confirmed ?? null;
+  if (row.state === "deleting" && sameValue(row.confirmed, confirmed)) return accepted(row);
+  return instruct(row, { state: "deleting", step: "delete", instruction: "delete", confirmed }, ctx);
+};
+
+export const sessionContainersHandlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => ({
+  "session_containers.list": listHandler(deps),
+  "session_containers.create": createHandler,
+  "session_containers.stop": changeHandler(stop),
+  "session_containers.resume": changeHandler(resume),
+  "session_containers.delete": changeHandler(remove),
+});
+
+// ---- エンドポイント machine が照合の後に呼ぶ部品 ----
+
+// ほかの書き込みと並んで外れたら false（次のハートビートか、送り直しで続ける）
+const write = async (db: Db, item: TransactItem): Promise<boolean> => (await writeAtomically(db, [item])).ok;
+
+// マシンに実際にあるコンテナへ、指示の終わっている行を合わせる。sessions が無ければ（Docker に聞けなかった回）何も変えない。
+// 返す値は、マシンがまだ終えていない指示があるか
+export async function containersHeartbeat(db: Db, machineId: Id<"mch">, sessions: HeartbeatContainers["sessions"], nowMs: number): Promise<boolean> {
+  const rows = await readContainers(db, machineId);
+  const now = new Date(nowMs).toISOString();
+  for (const row of sessions === undefined ? [] : rows) {
+    if (row.instruction !== null || (row.state !== "running" && row.state !== "stopped")) continue;
+    const actual = sessions?.find((s) => s.session_id === row.session_id)?.state;
+    if (actual === row.state) continue;
+    await write(db, patched(row, actual === undefined ? { state: "failed", step: "container", problem: { code: "container_missing", text: "" } } : { state: actual }, now));
+  }
+  return rows.some((row) => row.instruction !== null);
+}
+
+// まだ終えていない指示を、作った順（セッションの ID の順）に返す
+export async function sessionInstructions(db: Db, machineId: Id<"mch">): Promise<SessionInstruction[]> {
+  return (await readContainers(db, machineId)).flatMap((row) => (row.instruction === null ? [] : [{ session_id: row.session_id, generation: row.generation, kind: row.instruction, repository: row.repository, branch: row.branch, confirmed: row.confirmed }]));
+}
+
+const ENDED: Patch = { step: null, problem: null, instruction: null };
+
+// 知らせを行に当てる。指示の種類と合わない知らせは null
+function afterReport(row: SessionContainerRow, report: SessionReport): Patch | "deleted" | null {
+  switch (report.kind) {
+    case "step":
+      return { step: report.step };
+    case "running":
+      return row.instruction === "start" ? { ...ENDED, state: "running" } : null;
+    case "stopped":
+      return row.instruction === "stop" ? { ...ENDED, state: "stopped" } : null;
+    case "deleted":
+      return row.instruction === "delete" ? "deleted" : null;
+    case "unsaved":
+      return row.instruction === "delete" ? { ...ENDED, state: report.state, unsaved: report.unsaved } : null;
+    case "failed":
+      return { state: "failed", step: report.step, problem: { code: report.problem.code, text: (redact(report.problem.text) as string).slice(0, SESSION_PROBLEM_TEXT_MAX) }, instruction: null };
+  }
+}
+
+// 受けた知らせを 1 つずつ書く。前の世代の指示と、もう終わった指示の知らせは closed で返す。並んだ書き込みに外れたら投げる（マシンが同じ要求を送り直す）
+export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports: readonly SessionReport[], nowMs: number): Promise<("recorded" | "closed")[]> {
+  const results: ("recorded" | "closed")[] = [];
+  for (const report of reports) {
+    const row = await readContainer(db, machineId, report.session_id);
+    const after = row === null || row.generation !== report.generation || row.instruction === null ? null : afterReport(row, report);
+    if (row === null || after === null) {
+      results.push("closed");
+      continue;
+    }
+    const item: TransactItem = after === "deleted" ? { table: "local", op: "delete", key: sessionContainerKey(row), condition: cond.eq("version", row.version), onConflict: "fail" } : patched(row, after, new Date(nowMs).toISOString());
+    if (!(await write(db, item))) throw new Error("セッションのコンテナの行の書き込みが外れた");
+    results.push("recorded");
+  }
+  return results;
+}

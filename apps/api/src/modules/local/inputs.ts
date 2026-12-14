@@ -27,7 +27,7 @@ const ALREADY_DELIVERED = { ok: false, status: 409, reason: "already_delivered" 
 const keyOf = (machineId: string, inputId: string): { pk: string; sk: string } => ({ pk: `MACHINE#${machineId}`, sk: `INPUT#${inputId}` });
 
 // 呼んだ人のマシン。ほかの人のマシン・無いマシン・登録を解除したマシンは null
-async function ownMachine(ctx: HandlerContext, value: unknown): Promise<MachineRow | null> {
+export async function ownMachine(ctx: HandlerContext, value: unknown): Promise<MachineRow | null> {
   const { principal } = ctx;
   if ((principal.kind !== "human" && principal.kind !== "delegation") || !localReadAllowed(principal, principal.userId)) return null;
   const machineId = parseId("mch", String(value));
