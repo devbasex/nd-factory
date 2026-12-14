@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import type { FrameState, ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
@@ -14,7 +14,7 @@ import { RunList, type RunRow } from "./run-list.tsx";
 import { isAtSession, sameRepository } from "./session-place.ts";
 import { withPanel } from "./side-panel.tsx";
 
-// 会話の承認カードと、補助パネルの承認資料・キュー・実行の詳細（docs/nd-factory/detail/web-screens.md の「補助パネル」）
+// 会話の承認カードと、補助パネルの承認資料と、キュー・実行の詳細の承認待ちの行（docs/nd-factory/detail/web-screens.md の「補助パネル」）
 
 type LocalClient = RouteClient<"R17">;
 type ApprovalRow = ListRow<"approvals.list">;
@@ -153,37 +153,45 @@ function WaitingRows({ rows }: { rows: readonly ApprovalRow[] }) {
 
 type PanelRows = { waiting: readonly ApprovalRow[]; runs: readonly RunRow[] };
 
-/** キューのパネル。今は、承認待ちの行と、実行の詳細への入口だけを出す。キューの残りは #625 が作る */
-export function QueuePanel({ waiting, runs }: PanelRows) {
+/**
+ * キューのパネル。承認待ちの行を上に置く。queue は画面から始めたセッションのキュー（#625）で、ほかの会話では null にし、
+ * 代わりに `ndf run` の実行を並べて実行の詳細への入口にする
+ */
+export function QueuePanel({ waiting, runs, queue }: PanelRows & { queue: ReactNode | null }) {
   const { t } = useI18n();
   const { search } = useLocation();
   return (
     <>
-      <section data-section="waiting">
-        <h3>{t("local.approval.waiting")}</h3>
-        {waiting.length === 0 ? <p className="nd-note">{t("local.approval.empty")}</p> : <WaitingRows rows={waiting} />}
-      </section>
-      {runs.length === 0 ? null : (
-        <section data-section="runs">
-          <h3>{t("local.runs.title")}</h3>
-          <ul className="nd-queue">
-            {runs.map((run, index) => (
-              <li key={`${run.repo}#${run.issue}/${index}`}>
-                <Link className="nd-queue-row" to={{ search: withPanel(search, { panel: "run", repo: run.repo, issue: String(run.issue) }) }}>
-                  {run.repo} #{run.issue}
-                </Link>
-              </li>
-            ))}
-          </ul>
+      {queue !== null && waiting.length === 0 ? null : (
+        <section data-section="waiting">
+          <h3>{t("local.approval.waiting")}</h3>
+          {waiting.length === 0 ? <p className="nd-note">{t("local.approval.empty")}</p> : <WaitingRows rows={waiting} />}
         </section>
       )}
-      <p className="nd-note">{t("local.approval.queueSoon")}</p>
+      {queue ??
+        (runs.length === 0 ? null : (
+          <section data-section="runs">
+            <h3>{t("local.runs.title")}</h3>
+            <ul className="nd-queue">
+              {runs.map((run, index) => (
+                <li key={`${run.repo}#${run.issue}/${index}`}>
+                  <Link className="nd-queue-row" to={{ search: withPanel(search, { panel: "run", repo: run.repo, issue: String(run.issue) }) }}>
+                    {run.repo} #{run.issue}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
     </>
   );
 }
 
-/** 実行の詳細のパネル。今は、実行の状態と承認待ちだけを出す。工程ごとの時間と出力は #625 が作る */
-export function RunPanel({ waiting, runs }: PanelRows) {
+/**
+ * 実行の詳細のパネル。その実行の承認待ちの行を添える。detail は画面から始めたセッションの実行の詳細（#625）で、ほかの会話では null にし、
+ * 代わりに `ndf run` の実行の状態を出す
+ */
+export function RunPanel({ waiting, runs, detail }: PanelRows & { detail: ReactNode | null }) {
   const { t } = useI18n();
   const params = new URLSearchParams(useLocation().search);
   const repository = params.get("repo") ?? "";
@@ -192,9 +200,8 @@ export function RunPanel({ waiting, runs }: PanelRows) {
   const own = waiting.filter((row) => row.issues.some((ref) => ref.endsWith(`#${issue}`) && sameRepository(ref.split("#")[0], repository)));
   return (
     <>
-      {run.length === 0 ? <p className="nd-note">{t("local.approval.noRun")}</p> : <RunList runs={run} />}
       {own.length === 0 ? null : <WaitingRows rows={own} />}
-      <p className="nd-note">{t("local.approval.runSoon")}</p>
+      {detail ?? (run.length === 0 ? <p className="nd-note">{t("local.approval.noRun")}</p> : <RunList runs={run} />)}
     </>
   );
 }

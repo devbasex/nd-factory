@@ -66,7 +66,7 @@ test("会話のカード・キューの承認待ちの行・実行の詳細・�
   // 変わるので、target-size は、上に固定した見出しと重ならないカードと承認待ちの帯で確かめる。大きさは smallTargets で全体を確かめている
   const tags = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
   expect((await new AxeBuilder({ page }).withTags(tags).disableRules(["target-size"]).analyze()).violations.map((v) => v.id)).toEqual([]);
-  expect((await new AxeBuilder({ page }).include("[data-approval]").include(".nd-queue-band").withRules(["target-size"]).analyze()).violations.map((v) => v.id)).toEqual([]);
+  expect((await new AxeBuilder({ page }).include("[data-approval]").include(".nd-approval-band").withRules(["target-size"]).analyze()).violations.map((v) => v.id)).toEqual([]);
   const same = async () => {
     await expect(page).toHaveURL(PANEL_URL);
     await expect(panel(page).locator("[data-material]")).toContainText("請求の一覧を、月で絞り込める");

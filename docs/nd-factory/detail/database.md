@@ -108,7 +108,7 @@ sequenceDiagram
     F->>A: 終わりを記す
 ```
 
-関数は VPC の外で動き、Data API で SQL を送る。VPC に入れると、外へ出るための NAT に常に費用がかかる。
+関数は VPC の外で動き、Data API で SQL を送る。VPC に入れると、外へ出るための NAT に常に費用がかかる。実行環境と束ね方は、スタックの [Node の Lambda の形](app-stack.md#決めたことと理由) に従う。
 
 ### 用意で行うこと
 

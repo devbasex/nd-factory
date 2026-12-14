@@ -612,7 +612,7 @@ const body = (line: string, seq: number, offset = 0) => ({ seq, fileId: "f-0", g
 describe("手元の問いに画面から答える（#400）", () => {
   const INPUT = {
     questions: [
-      { question: "どちらにしますか", header: "案", multiSelect: false, options: [{ label: "案 A", description: "" }, { label: "案 B", description: "" }] },
+      { question: "どちらにしますか", header: "案", multiSelect: false, options: [{ label: "案 A", description: "速い方。#108 を見る" }, { label: "案 B", description: "", preview: "見本の 1 行目" }] },
       { question: "対象は", header: "対象", multiSelect: true, options: [{ label: "API" }, { label: "画面" }, { label: "文書" }] },
     ],
   };
@@ -650,6 +650,31 @@ describe("手元の問いに画面から答える（#400）", () => {
     world.inputs = world.inputs.map((input) => ({ ...input, state: "delivered" }));
     await advance(2000);
     expect(host.textContent).toContain("手元の Claude Code が受け取りました");
+  });
+
+  it("選択肢の説明と見本が出て、説明の #番号はセッションのリポジトリの Issue へのリンクになる（#624）", async () => {
+    const world = asking({ status: { schema: 1, workspace: { repository: "acme/web-app" } } });
+    const { host } = await openWith(world);
+    const card = host.querySelector(".nd-question-card");
+    expect(card?.textContent).toContain("速い方。");
+    expect(card?.querySelector('[data-part="preview"]')?.textContent).toBe("見本の 1 行目");
+    click(buttonNamed(host, "#108"));
+    expect(host.querySelector('[role="dialog"]')?.textContent).toContain("https://github.com/acme/web-app/issues/108");
+  });
+
+  it("「質問する」で、問いの下書きが会話の入力欄に入る。書きかけがあれば後ろへ足す（#624）", async () => {
+    const world = asking();
+    const { host } = await openWith(world);
+    const box = host.querySelector<HTMLTextAreaElement>(".nd-composer textarea");
+    const asks = () => [...host.querySelectorAll<HTMLButtonElement>(".nd-question-card button")].filter((b) => b.textContent === "質問する");
+    click(asks()[0]);
+    await advance(0);
+    expect(box?.value).toBe("「どちらにしますか」について質問です。");
+    expect(document.activeElement).toBe(box);
+    click(asks()[1]);
+    await advance(0);
+    expect(box?.value).toBe("「どちらにしますか」について質問です。\n「対象は」について質問です。");
+    expect(sent(world)).toEqual([]);
   });
 
   it("選択肢に無い答えを書ける。1 つだけ選ぶ問いでは、書くと選んだものが外れ、選ぶと書いた文が消える", async () => {
@@ -885,5 +910,58 @@ describe("useTranscript", () => {
     });
     expect(host.querySelector("p")?.getAttribute("data-units")).toBe("1");
     expect(host.querySelector("p")?.getAttribute("data-failed")).toBe("false");
+  });
+});
+
+describe("R17: セッションのキュー（#625）", () => {
+  const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
+  const OTHER = "ses_01935b4e-7c2a-7d10-8f3e-00000000e402";
+  const queueRow = (session_id: string, name: string, result: string) => ({
+    machine_id: MACHINE,
+    session_id,
+    queue: { status_version: "1", state: "running", concurrency: 2, running: null, items: [{ kind: "issue", repo: "acme-app", name, result, reason: null, title: null, position: null, waits: null }], runs: [] },
+    received_at: "2026-01-02T00:00:00.000Z",
+  });
+
+  async function openSession(rows: readonly Row[], at = "/") {
+    const world = worldOf({ session: sessionRow({ container_id: SES, session_id: "session", place: { kind: "container", name: "acme-app" } }) });
+    const base = clientOf(world);
+    const client = {
+      call: async (name: string, items: readonly Row[]) => {
+        if (name !== "session_queues.list") return base.call(name as never, items as never);
+        world.calls.push({ name, item: items[0]! });
+        return reply({ ok: true, items: rows, next_cursor: null });
+      },
+    } as unknown as RouteClient<"R17">;
+    const view = render(<LocalSession client={client} io={io()} frame={FRAME} machineId={MACHINE} containerId={SES} sessionId="session" />, {}, at);
+    await advance(0);
+    await advance(0);
+    return { ...view, world };
+  }
+
+  it("自分のセッションのキューだけを読み、ほかのセッションのキューを混ぜずに帯へ出す", async () => {
+    const { host, world } = await openSession([queueRow(OTHER, "#2", "stuck"), queueRow(SES, "#1", "running")]);
+    expect(world.calls.filter((c) => c.name === "session_queues.list").map((c) => c.item)).toContainEqual({ machine_id: MACHINE, session_id: SES });
+    const band = host.querySelector('[data-part="queue-band"]')?.textContent ?? "";
+    expect(band).toContain("実行中 1");
+    expect(band).not.toContain("失敗");
+  });
+
+  it("パネルを開くと、キューの中身を出す", async () => {
+    const { host } = await openSession([queueRow(SES, "#1", "running")], "/?panel=queue");
+    expect(host.querySelector('[data-panel="queue"] [data-entry="acme-app/#1"]')).not.toBeNull();
+  });
+
+  it("キューの無いセッションでは、帯に件数の代わりに無いことを出し、パネルで始め方を案内する", async () => {
+    const { host } = await openSession([], "/?panel=queue");
+    expect(host.querySelector('[data-part="queue-band"]')?.textContent).toContain("キューはありません");
+    expect(host.querySelector('[data-part="queue-empty"]')).not.toBeNull();
+  });
+
+  it("画面から始めたセッションのコンテナでなければ、キューを読まない", async () => {
+    const world = worldOf();
+    const { host } = await open(world);
+    expect(world.calls.some((c) => c.name === "session_queues.list")).toBe(false);
+    expect(host.querySelector('[data-part="queue-band"]')).toBeNull();
   });
 });

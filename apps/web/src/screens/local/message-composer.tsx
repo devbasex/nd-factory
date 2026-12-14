@@ -24,32 +24,32 @@ export type MessageComposerProps = {
   working: boolean;
   // 渡す先が動いていない。欄を出さず、送った文の結果だけを並べる
   stopped: boolean;
+  // 質問のカードと承認資料の「質問する」が入れる下書き（#624・#623）。入れるだけで送らない。変わるたびに、書きかけの後ろへ足して欄へ移る
+  preset?: { text: string; count: number } | null;
   /** 送る。確定したら onSent を呼ぶ */
   send(text: string, onSent: () => void): void;
   withdraw(inputId: string): void;
-  // 承認資料の「質問する」が入れる下書き。入れるだけで送らない。押すたびに新しい値を渡す
-  draft?: { text: string } | null;
   // 狭い幅の補助パネルが、欄を覆っている。覆っている間は欄へ移れないので、閉じた後に移る
   covered?: boolean;
 };
 
-export function MessageComposer({ inputs, online, busy, working, stopped, send, withdraw, draft = null, covered = false }: MessageComposerProps) {
+export function MessageComposer({ inputs, online, busy, working, stopped, preset = null, send, withdraw, covered = false }: MessageComposerProps) {
   const { t } = useI18n();
   const id = useId();
   const [text, setText] = useState("");
+  const box = useRef<HTMLTextAreaElement>(null);
   const [error, setError] = useState<MessageKey | null>(null);
   useDraft(text);
-  const box = useRef<HTMLTextAreaElement>(null);
-  const focused = useRef<{ text: string } | null>(null);
+  const focused = useRef<{ text: string; count: number } | null>(null);
   // 書きかけの文は消さずに、その後ろへ足す
   useEffect(() => {
-    if (draft !== null) setText((prev) => (prev.trim() === "" ? draft.text : `${prev}\n${draft.text}`));
-  }, [draft]);
+    if (preset !== null) setText((last) => (last.trim() === "" ? preset.text : `${last}\n${preset.text}`));
+  }, [preset]);
   useEffect(() => {
-    if (draft === null || covered || focused.current === draft) return;
-    focused.current = draft;
+    if (preset === null || covered || focused.current === preset) return;
+    focused.current = preset;
     box.current?.focus({ preventScroll: true });
-  }, [draft, covered]);
+  }, [preset, covered]);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     // Enter はボタンを通らないので、押せない間はここで止める

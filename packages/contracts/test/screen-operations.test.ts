@@ -6,8 +6,8 @@ import { OPERATIONS } from "../src/operations/index.ts";
 // 画面の側の型の絞り（RouteClient<R>）は apps/web/test/route-client.test.ts が見る
 const SCREENS_DOC = new URL("../../../docs/nd-factory/detail/web-routes.md", import.meta.url);
 
-// 画面が受け持つ機能（web-routes.md の画面一覧の F1〜F20・F24・F27・F28・F33・F35。F27・F28 は R17 の手元の会話、F33 は R14 のコマンド 1 つの登録、F35 は R14 の使用するチーム）
-const SCREEN_FEATURES = [...Array.from({ length: 20 }, (_, i) => `F${i + 1}`), "F24", "F27", "F28", "F33", "F35"];
+// 画面が受け持つ機能（web-routes.md の画面一覧の F1〜F20・F24・F27・F28・F31・F33・F35。F27・F28 は R17 の手元の会話、F31 は R17 のセッションのキュー、F33 は R14 のコマンド 1 つの登録、F35 は R14 の使用するチーム）
+const SCREEN_FEATURES = [...Array.from({ length: 20 }, (_, i) => `F${i + 1}`), "F24", "F27", "F28", "F31", "F33", "F35"];
 
 type ScreenRow = { route: string; features: string[]; operations: string[] };
 
@@ -31,15 +31,15 @@ function uncovered(row: ScreenRow): string[] {
 const ROWS = screenRows(readFileSync(SCREENS_DOC, "utf8"));
 
 describe("画面一覧の表とスキーマの正本の操作の対応", () => {
-  it("11 本のルートの行を読み、画面が呼ぶ 81 の操作はどれもスキーマの正本の操作の一覧にある（読み込みで落ちない）", () => {
+  it("11 本のルートの行を読み、画面が呼ぶ 82 の操作はどれもスキーマの正本の操作の一覧にある（読み込みで落ちない）", () => {
     // 設定を 3 区分にまとめ、R8・R10〜R13 を R9 へ移した（#621）
     expect(ROWS.map((r) => r.route)).toEqual(["R1", "R2", "R3", "R4", "R5", "R6", "R9", "R14", "R16", "R17", "R19"]);
     const used = new Set(ROWS.flatMap((r) => r.operations));
-    expect(used.size).toBe(81);
+    expect(used.size).toBe(82);
     expect([...used].filter((name) => !FEATURES_BY_NAME.has(name))).toEqual([]);
   });
 
-  it("F1〜F20・F24・F27・F28・F33・F35 のそれぞれが、1 つ以上のルートに挙がる", () => {
+  it("F1〜F20・F24・F27・F28・F31・F33・F35 のそれぞれが、1 つ以上のルートに挙がる", () => {
     const listed = new Set(ROWS.flatMap((r) => r.features));
     expect(SCREEN_FEATURES.filter((f) => !listed.has(f))).toEqual([]);
     expect([...listed].filter((f) => !SCREEN_FEATURES.includes(f))).toEqual([]);
