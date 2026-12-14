@@ -491,6 +491,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/machine_registrations/confirm_code",
+    "operation": "machine_registrations.confirm_code",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/machine_downloads/list",
     "operation": "machine_downloads.list",
     "endpoint": "user"

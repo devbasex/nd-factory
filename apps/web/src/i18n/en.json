@@ -170,6 +170,9 @@
     "machines": {
       "title": "Your machines"
     },
+    "machineNew": {
+      "title": "Register a machine"
+    },
     "setup": {
       "title": "Setup"
     }
@@ -318,7 +321,8 @@
       "login_in_progress": "A sign-in or a removal for the same target is in progress. Finish or cancel it first.",
       "auth_name_required": "Enter an account name.",
       "login_not_waiting": "This sign-in no longer accepts a code. Please retry.",
-      "login_closed": "This sign-in has already ended."
+      "login_closed": "This sign-in has already ended.",
+      "registration_not_confirming": "This machine is not waiting for a confirmation code. Wait for the view to update."
     }
   },
   "held": {
@@ -917,7 +921,6 @@
         "containerHook": "In either case, after the setup, run the following on your computer to install the hook for Claude Code in the development container. Run it again whenever you recreate the container. Replace dev with the name of your development container shown by `docker ps`, and vscode with the user that runs Claude Code"
       },
       "setup": {
-        "title": "Register a machine",
         "osLabel": "Operating system of the machine",
         "os": {
           "macos": "macOS",
@@ -939,7 +942,6 @@
         "waiting": "Waiting for the machine to connect. This view updates by itself.",
         "reissue": "Create a new code",
         "legacy": "Use the previous steps",
-        "lost": "The code could not be received. Create a new one",
         "found": "Found {{name}} ({{os}}).",
         "typeCode": "Type this confirmation code in the terminal. Registration then completes and the background service and the Claude Code hook are installed.",
         "grants": "Once registered, this account's screen can start containers and run commands on this machine. The hook sends Claude Code conversations you start from now on to the screen.",
@@ -954,12 +956,24 @@
           "wsl": "Install Docker Desktop on Windows and turn on this distribution under Settings → Resources → WSL integration."
         },
         "runtimeName": "nd runtime",
-        "runtimeOutdated": "is out of date. Close this dialog and run the command from Register a machine again.",
+        "runtimeOutdated": "is out of date. Create a new code and run the command again.",
         "done": "Registered {{name}}. It connects by itself while the machine is awake.",
         "updated": "Updated {{name}}.",
         "expired": "The code has expired. Create a new one.",
         "declined": "Cancelled in the terminal. Nothing was registered.",
-        "failed": "The confirmation code was wrong 3 times, so this code can no longer be used. Create a new one."
+        "failed": "The confirmation code was wrong 3 times, so this code can no longer be used. Create a new one.",
+        "lead": "Run one command in a terminal on the machine to register, and it connects by itself.",
+        "backToSetup": "Back to setup",
+        "backToMachines": "Back to your machines",
+        "stages": {
+          "command": "Run the command",
+          "connect": "Confirm the connection",
+          "environment": "Check the environment"
+        },
+        "commandLost": "The command is shown only once, so it cannot be shown again after a reload. If you already ran it, just wait here. If not, create a new code.",
+        "codeLost": "The confirmation code is shown only once, so it cannot be shown again after a reload. Get a new one and type it in the terminal. The previous code stops working.",
+        "renewCode": "Get a new confirmation code",
+        "nextAuth": "Next: set up NDF sign-ins"
       }
     },
     "projectSettings": {

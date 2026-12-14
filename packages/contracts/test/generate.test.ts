@@ -92,6 +92,7 @@ const GENERATED = [
   `${DUMMY_DIR}/machine_concurrency.update.json`,
   `${DUMMY_DIR}/machine_registrations.get.json`,
   `${DUMMY_DIR}/machine_registrations.create.json`,
+  `${DUMMY_DIR}/machine_registrations.confirm_code.json`,
   `${DUMMY_DIR}/machine_downloads.list.json`,
   `${DUMMY_DIR}/local_sessions.list.json`,
   `${DUMMY_DIR}/local_messages.list.json`,
