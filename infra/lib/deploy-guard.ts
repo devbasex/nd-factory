@@ -148,11 +148,14 @@ const arnOf = ({ partition, account }: GuardConfig, service: string, resource: s
 const iamArn = (config: GuardConfig, resource: string) => arnOf(config, "iam", resource, "");
 const stackArn = (config: GuardConfig, name: string) => arnOf(config, "cloudformation", `stack/${name}/nd-guard`, config.region);
 
+// この設置の資源の名前の頭（<prefix>-<environment>）。アプリのスタックの名前は <prefix>-<environment>-app
+const installationPrefix = (config: GuardConfig) => config.appStack.slice(0, -"-app".length);
+
 // 反映のロールの CloudFormation の書き込み。自分のアプリのスタックと、ほかのスタックを照らす
 function deployRoleSimulations(config: GuardConfig): Simulation[] {
   const { appStack, appArns } = config;
-  // アプリのスタックの名前は <prefix>-<environment>-app で、environment はハイフンを持たない
-  const base = appStack.slice(0, -"-app".length);
+  // environment はハイフンを持たない
+  const base = installationPrefix(config);
   const prefix = base.slice(0, base.lastIndexOf("-"));
   const environment = base.slice(base.lastIndexOf("-") + 1);
   const stacks = [
@@ -395,8 +398,13 @@ const LOGIN_SUBJECT_FILTER = "sk = :sk AND begins_with(pk, :pk)";
 const LOGIN_SUBJECT_VALUES = JSON.stringify({ ":sk": { S: "LOGIN" }, ":pk": { S: "LOGIN#" } });
 
 // 反映済みの db-users（tableName）の IdP の主体の一意の行を数え、1 行でもあれば止める（表を作り直すと、利用者のログインの結び付けを失う）。
+// 反映のプロジェクトのロールが数えられるのはこの設置の名前の頭の表だけなので、ほかの名前の表は数えずに止める。
 // 表が無ければ 0 行として通す。記録へは表の名前と件数だけを出し、行の値は出さない
 export async function checkUsersTableEmpty(config: GuardConfig, tableName: string, aws: AwsCli): Promise<void> {
+  const prefix = `${installationPrefix(config)}-`;
+  if (!tableName.startsWith(prefix)) {
+    throw new Error(`反映済みの db-users（${tableName}）の名前がこの設置の接頭辞 ${prefix} で始まらず、利用者の行を数えられないため反映しない`);
+  }
   const args = [
     "dynamodb",
     "scan",

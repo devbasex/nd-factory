@@ -294,6 +294,16 @@ describe("runDeployGuard", () => {
     expect(option(scan.args, "--table-name")).toBe("acme-test-db-users-old");
   });
 
+  it("反映済みの db-users の名前がこの設置の接頭辞で始まらなければ、数えずに理由を出して止まる（#595）", async () => {
+    const template = JSON.parse(templateText()) as { Resources: Record<string, { Properties: Record<string, unknown> }> };
+    template.Resources[GUARD.usersTable.logicalId]!.Properties.TableName = "acme-test2-db-users";
+    const fake = fakeAws({ object: templateText(), deployed: ok({ TemplateBody: template }) });
+    await expect(runDeployGuard(realAssembly(), GUARD_ENV, fake.aws)).rejects.toThrow(
+      /db-users（acme-test2-db-users）の名前がこの設置の接頭辞 acme-test- で始まらず/,
+    );
+    expect(fake.commands()).not.toContain("dynamodb scan");
+  });
+
   it("db-users を作り直す反映でも、行が無ければ通り、通ったことを記録に出す", async () => {
     const fake = fakeAws({ object: templateText(), deployed: movedUsersTable(), scan: ok({ Count: 0, ScannedCount: 2 }) });
     await expect(runDeployGuard(realAssembly(), GUARD_ENV, fake.aws)).resolves.toBeUndefined();

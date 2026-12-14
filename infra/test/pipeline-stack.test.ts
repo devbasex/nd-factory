@@ -178,7 +178,7 @@ describe("PipelineStack", () => {
     const documents = JSON.parse(rolePolicyFor(built.template, "acme-test-deploy")) as Array<{
       Statement: Array<{ Effect: string; Action: string | string[]; Resource: unknown }>;
     }>;
-    const statements = documents.flatMap((d) => d.Statement);
+    const statements = documents.flatMap((d) => d.Statement).filter((s) => s.Effect === "Allow");
     const actions = statements.flatMap((s) => [s.Action].flat());
     // CDK が付ける成果物とログの権限
     const own = actions.filter((a) => !/^(s3:(GetObject|GetBucket|List|Abort|DeleteObject|PutObject)|logs:|codebuild:(CreateReport|UpdateReport|BatchPut))/.test(a));
@@ -510,11 +510,12 @@ describe("PipelineStack の準備と反映のプロジェクトとその権限",
       ),
       // db-users を作り直す反映の前の検査（#4 の決定 6）。反映済みのテンプレートと、db-users の行の数を読む
       allow("cloudformation:GetTemplate", arn("cloudformation:us-west-2:123456789012:stack/acme-test-app/*")),
-      // 反映済みの名前の表を数えるので名前で絞らず、件数だけの Scan に絞る（#367）
+      // 反映済みの名前の表を数えるので、この設置の名前の頭の表と、件数だけの Scan に絞り、索引は拒む（#367 #595）
       {
-        ...allow("dynamodb:Scan", arn("dynamodb:us-west-2:123456789012:table/*")),
+        ...allow("dynamodb:Scan", arn("dynamodb:us-west-2:123456789012:table/acme-test-*")),
         Condition: { StringEquals: { "dynamodb:Select": "COUNT" } },
       },
+      { ...allow("dynamodb:Scan", arn("dynamodb:us-west-2:123456789012:table/acme-test-*/index/*")), Effect: "Deny" },
     ]);
   });
 });
