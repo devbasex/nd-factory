@@ -32,7 +32,7 @@ describe("画面マップの表", () => {
     expect(documented).toHaveLength(12);
     expect(ROUTES.map((r) => [r.id, r.path])).toEqual(documented);
   });
-  it("R17 は手元の会話の path で、会話を読む 3 つと問いに答える 3 つと、準備と開始の画面の 3 つと、セッションのキューを読む操作と、承認の 4 つの操作を持つ", () => {
+  it("R17 は手元の会話の path で、会話を読む 3 つと問いに答える 3 つと、セッションのコンテナの 4 つと、セッションのキューを読む操作と、開始の画面が読む Issue の候補と、承認の 4 つの操作を持つ", () => {
     const route = ROUTES.find((r) => r.id === "R17");
     expect(route?.path).toBe("/m/:machineId/c/:containerId/sessions/:sessionId");
     expect(route?.operations).toEqual([
@@ -43,7 +43,9 @@ describe("画面マップの表", () => {
       "local_inputs.create",
       "local_inputs.withdraw",
       "session_containers.list",
+      "session_containers.stop",
       "session_containers.resume",
+      "session_containers.delete",
       "session_queues.list",
       "issue_candidates.list",
       "approvals.list",
@@ -74,10 +76,8 @@ describe("画面マップの表", () => {
     const missing = OPERATIONS.filter((op) => op.endpoint === "user" && !used.has(op.name)).map((op) => op.name);
     // 画面を持たないのは、オーガナイザー専用の委任だけが呼べる起票の依頼（人が呼ぶと 403）と、次の 2 つである。
     // サービスが立てる AI の操作の画面は、AI を動かす課題（#10）がセッションの形で作り直す（web-routes.md の「画面マップ」）。
-    // セッションのコンテナの停止と削除の画面は、自分のマシンのコンテナの項目（#627 の残り）が作る
-    const outside = missing.filter((name) => name !== "issue_requests.create" && !name.startsWith("session_containers."));
+    const outside = missing.filter((name) => name !== "issue_requests.create");
     expect(missing).toContain("issue_requests.create");
-    expect(missing.filter((name) => name.startsWith("session_containers."))).toEqual(["session_containers.stop", "session_containers.delete"]);
     expect(outside.filter((name) => !/^organizer(s|_messages)\./.test(name))).toEqual([]);
     expect(outside).toHaveLength(7);
   });

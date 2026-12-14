@@ -24,12 +24,13 @@ import { machineNotices } from "./machine-notices.ts";
 import { MachineNotices } from "./machine-status.tsx";
 import { createSessionCache, type SessionRows } from "./session-cache.ts";
 import { SessionFeedContext } from "./session-feed.ts";
+import { containerOfRow, currentConversation, isContainerStopped, listStateOf } from "./session-list.ts";
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { panelOf, SidePanel, withoutPanel, withPanel } from "./side-panel.tsx";
 import { type ComposerPreset, MessageComposer } from "./message-composer.tsx";
 import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
 import { QueueBand, QueuePanelBody, RunDetailBody } from "./queue-panel.tsx";
-import type { QueueRow } from "./queue-view.ts";
+import { queueCounts, type QueueRow } from "./queue-view.ts";
 import { type LocalInput, type QuestionAnswers, QuestionAnswersContext } from "./question-answer.tsx";
 import { SessionRepoContext, sessionRepoOf } from "./session-links.ts";
 import { type SubagentSource } from "./tool-view.tsx";
@@ -446,7 +447,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const panel = panelOf(location.search);
   const s = useLocalSession(client, io, machineId, containerId, sessionId);
   const { transcript, machine, session } = s;
-  const { runs } = useContext(SessionFeedContext);
+  const feed = useContext(SessionFeedContext);
+  const { runs } = feed;
   const approvals = useSessionApprovals({ client, io, frame, session });
   const queueRow = useSessionQueue(client, machineId, containerId);
   const isSession = SESSION_CONTAINER.test(containerId);
@@ -477,7 +479,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const action = useSettingsAction(client, io, { returnTo: location.pathname, failed: "local.answer.actionFailed", reload: () => void s.readInputs().catch(() => {}) });
   const online = io.online();
   // つながっていない間は送れない。端末に貯めて後から送ると、進んだ会話に古い指示が渡る
-  const stopped = session !== null && isSessionStopped(machine, session);
+  const container = session === null ? null : containerOfRow(session, feed.containers);
+  const stopped = session !== null && isSessionStopped(machine, session, container);
   // 質問のカードと開始の画面から会話の入力欄へ入れる下書き。同じ文を続けて入れても届くよう、入れた回数を添える
   const [preset, setPreset] = useState<ComposerPreset | null>(null);
   // 開始の画面で選び直したら、前に選んだ指示の文と入れ替える
@@ -541,6 +544,13 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     );
   }
 
+  // 枠の一覧と同じ決め方で、見出しの状態を出す。同じコンテナの前の会話には、コンテナとキューの動きを当てない
+  const current = currentConversation(feed.rows.map(({ row }) => row), session);
+  const state = listStateOf(session, {
+    containerStopped: isContainerStopped({ places: machine?.places ?? [] }, session, container),
+    container: current === null || current.session_id === sessionId ? container : null,
+    queueRunning: (queueCounts(queueRow?.queue ?? null)?.running ?? 0) > 0,
+  });
   const units = transcript.units;
   // ホストの会話には、収集コンテナの文言を出さない
   const notices = machine === null ? [] : machineNotices(machine).filter((n) => n.kind !== "collector" || containerId !== "host");
@@ -566,7 +576,17 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   return (
     <div className="nd-local-session" data-state="rows" data-paneled={panel !== null}>
       <div className="nd-local-main">
-        <LocalSessionHead client={client} io={io} machine={machine} session={session} branch={s.branch} />
+        <LocalSessionHead
+          client={client}
+          io={io}
+          machine={machine}
+          session={session}
+          branch={s.branch}
+          state={state}
+          container={container}
+          teamId={feed.projects.find((project) => project.project_id === container?.project_id)?.team_id ?? null}
+          reload={feed.reload}
+        />
         <QueueBand queue={queueRow?.queue ?? null} search={location.search} session={isSession} />
         <MachineNotices
           notices={notices}

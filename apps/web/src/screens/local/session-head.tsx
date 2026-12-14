@@ -7,8 +7,9 @@ import { CopyButton } from "../../ui/copy-button.tsx";
 import { Menu } from "../../ui/menu.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
-import { dataOf, isPlaceStopped, type SessionData, stateAsOf, timeOf } from "./group-sessions.ts";
-import { listStateOf } from "./session-list.ts";
+import { dataOf, type SessionData, stateAsOf, timeOf } from "./group-sessions.ts";
+import { ControlButtons, ControlNotices, useSessionControl } from "./session-control.tsx";
+import { isContainerStopped, isStarting, type ListState } from "./session-list.ts";
 import { sessionPath, STATE_BADGES } from "./session-nav.tsx";
 import { statusCells } from "./session-status.ts";
 import { SessionStatusBar, useStatusNow } from "./session-status-view.tsx";
@@ -18,15 +19,15 @@ import { withoutPanel } from "./side-panel.tsx";
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
+type ContainerRow = ListRow<"session_containers.list">;
 type LocalClient = RouteClient<"R17">;
 
 const NONE: ReadonlyMap<string, string> = new Map();
 const dataOfRow = (row: SessionRow): SessionData => dataOf(row, NONE, NONE);
 
-const stateOf = (machine: MachineRow | null, row: SessionRow) => listStateOf(row, isPlaceStopped({ places: machine?.places ?? [] }, row.container_id, [row]));
-
-/** 会話が終わったか、コンテナが止まっている。文を渡す先が動いていない */
-export const isSessionStopped = (machine: MachineRow | null, row: SessionRow): boolean => stateOf(machine, row) === "stopped";
+/** 会話が終わったか、コンテナが止まっているか準備の途中である。文を渡す先が動いていない */
+export const isSessionStopped = (machine: MachineRow | null, row: SessionRow, container: ContainerRow | null): boolean =>
+  isContainerStopped({ places: machine?.places ?? [] }, row, container) || isStarting(container) || row.state?.kind === "ended";
 
 // 画面が作ったセッションのコンテナの ID。コンテナの名前と、中の tmux の名前が決まっている（machines.md の「セッションのコンテナ」）
 const SESSION_CONTAINER = /^ses_/;
@@ -45,7 +46,7 @@ function SessionName({ data }: { data: SessionData }) {
 }
 
 // 同じ置き場の、ほかの終わった会話。開いたときに読む
-async function readPast(client: LocalClient, machine: MachineRow | null, current: SessionRow): Promise<readonly SessionData[]> {
+async function readPast(client: LocalClient, machine: MachineRow | null, current: SessionRow, container: ContainerRow | null): Promise<readonly SessionData[]> {
   const rows: SessionRow[] = [];
   const read = async (cursor: string | null): Promise<string | null> => {
     const reply = await client.call("local_sessions.list", [{ machine_id: current.machine_id, ...(cursor === null ? {} : { cursor }) }]);
@@ -56,23 +57,23 @@ async function readPast(client: LocalClient, machine: MachineRow | null, current
   };
   for (let cursor = await read(null); cursor !== null; cursor = await read(cursor));
   return rows
-    .filter((row) => row.container_id === current.container_id && row.session_id !== current.session_id && row.agent_id === null && isSessionStopped(machine, row))
+    .filter((row) => row.container_id === current.container_id && row.session_id !== current.session_id && row.agent_id === null && isSessionStopped(machine, row, container))
     .sort((a, b) => timeOf(b.last_chunk_at) - timeOf(a.last_chunk_at))
     .map(dataOfRow);
 }
 
-type PastProps = { client: LocalClient; online: boolean; machine: MachineRow | null; session: SessionRow };
+type PastProps = { client: LocalClient; online: boolean; machine: MachineRow | null; session: SessionRow; container: ContainerRow | null };
 
-function PastList({ client, online, machine, session, onPick }: PastProps & { onPick: () => void }) {
+function PastList({ client, online, machine, session, container, onPick }: PastProps & { onPick: () => void }) {
   const { t } = useI18n();
   const { search } = useLocation();
   const [found, setFound] = useState<readonly SessionData[] | "loading" | "failed">("loading");
   // 開いている間に届いた新しい行では読み直さない
-  const [target] = useState({ machine, session });
+  const [target] = useState({ machine, session, container });
   useEffect(() => {
     if (!online) return;
     let alive = true;
-    readPast(client, target.machine, target.session).then(
+    readPast(client, target.machine, target.session, target.container).then(
       (rows) => alive && setFound(rows),
       () => alive && setFound("failed"),
     );
@@ -118,11 +119,26 @@ function Terminal({ session }: { session: SessionRow }) {
   );
 }
 
-type HeadProps = { client: LocalClient; io: ScreenIo; machine: MachineRow | null; session: SessionRow; branch: string | null };
+type HeadProps = {
+  client: LocalClient;
+  io: ScreenIo;
+  machine: MachineRow | null;
+  session: SessionRow;
+  branch: string | null;
+  // 一覧と同じ決め方の状態
+  state: ListState;
+  // セッションのコンテナ。画面から始めたセッションでなければ null
+  container: ContainerRow | null;
+  // コンテナのプロジェクトのチーム。分からなければ null
+  teamId: string | null;
+  // コンテナの一覧を読み直す
+  reload: () => void;
+};
 
-export function LocalSessionHead({ client, io, machine, session, branch }: HeadProps) {
+export function LocalSessionHead({ client, io, machine, session, branch, state, container, teamId, reload }: HeadProps) {
   const { t } = useI18n();
   const now = useStatusNow(io.clock);
+  const control = useSessionControl({ client, io, container, machine, teamId, returnTo: sessionPath(session), reload });
   const workspace = statusCells(session.status, now).cells.find((cell) => cell.id === "workspace");
   // ブランチの届いていない会話では、会話ログから取ったものを添える
   const where = session.status?.workspace?.branch ? workspace?.text : [workspace?.text, branch].filter(Boolean).join("・");
@@ -131,16 +147,23 @@ export function LocalSessionHead({ client, io, machine, session, branch }: HeadP
   return (
     <header className="nd-local-head">
       <div className="nd-chat-head">
-        <StatusBadge {...STATE_BADGES[stateOf(machine, session)]} />
+        <StatusBadge {...STATE_BADGES[state]} />
         <h1>
           <SessionName data={dataOfRow(session)} />
         </h1>
         {session.role === "conductor" ? <StatusBadge tone="neutral" labelKey="local.session.roleConductor" /> : null}
         <div className="nd-local-actions">
-          <Menu label={t("local.session.past")}>{(close) => <PastList client={client} online={io.online()} machine={machine} session={session} onPick={close} />}</Menu>
+          <Menu label={t("local.session.past")}>{(close) => <PastList client={client} online={io.online()} machine={machine} session={session} container={container} onPick={close} />}</Menu>
           <Menu label={t("local.session.terminal")}>{() => <Terminal session={session} />}</Menu>
+          {control === null || control.kinds.length === 0 ? null : (
+            <>
+              <Menu label={t("local.control.menu")}>{() => <ControlButtons control={control} only={["stop", "delete"]} />}</Menu>
+              <ControlButtons control={control} only={["resume"]} />
+            </>
+          )}
         </div>
       </div>
+      {control === null ? null : <ControlNotices control={control} />}
       <p className="nd-note">
         {machine === null ? place : t("local.session.place", { machine: machine.name, place })}
         {where ? ` ・ ${where}` : null}

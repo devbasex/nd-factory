@@ -12,8 +12,8 @@ export type MachineBlock = "offline" | "pending" | "suspended" | "paused" | "out
 
 export type MachineChoice = { machine: MachineRow; block: MachineBlock | null };
 
-// 理由は、直す順（つながる → 動作環境 → 使用するチーム）の最初の 1 つだけを出す
-function blockOf(machine: MachineRow, teamId: string | null): MachineBlock | null {
+/** マシンを使えない理由。直す順（つながる → 動作環境 → 使用するチーム）の最初の 1 つだけを返す。teamId が null なら、使用するチームは見ない */
+export function machineBlock(machine: MachineRow, teamId: string | null): MachineBlock | null {
   if (machine.state === "pending" || machine.state === "suspended") return machine.state;
   if (machine.state !== "online") return "offline";
   if (machine.paused) return "paused";
@@ -32,7 +32,7 @@ function blockOf(machine: MachineRow, teamId: string | null): MachineBlock | nul
 export function machineChoices(machines: readonly MachineRow[], teamId: string | null): MachineChoice[] {
   const free = (m: MachineRow) => m.free_memory_bytes ?? -1;
   return machines
-    .map((machine) => ({ machine, block: blockOf(machine, teamId) }))
+    .map((machine) => ({ machine, block: machineBlock(machine, teamId) }))
     .sort((a, b) => Number(a.block !== null) - Number(b.block !== null) || free(b.machine) - free(a.machine) || a.machine.name.localeCompare(b.machine.name));
 }
 

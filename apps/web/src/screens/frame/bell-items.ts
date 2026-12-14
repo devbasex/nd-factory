@@ -154,7 +154,7 @@ export function withAttention(rows: readonly ListedSession[], items: readonly Be
   return sortSessions(
     rows.map((row) => {
       if (waiting.has(row.key)) return row.state === "attention" ? row : { ...row, state: "attention" as const };
-      return row.state === "attention" ? { ...row, state: "idle" as const } : row;
+      return row.state === "attention" ? { ...row, state: row.queueRunning ? ("running" as const) : ("idle" as const) } : row;
     }),
   );
 }

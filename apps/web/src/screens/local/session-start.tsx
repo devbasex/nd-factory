@@ -12,6 +12,7 @@ import { ActionNotes, BlindDialog } from "../shared/settings-parts.tsx";
 import { preparingPath } from "./new-session-dialog.tsx";
 import { OTHER_WORK, repoSituation, type Suggestion, suggestionFor } from "./new-session.ts";
 import { SessionFeedContext } from "./session-feed.ts";
+import { currentConversation } from "./session-list.ts";
 import { sessionPath } from "./session-nav.tsx";
 
 // 新しいセッションの準備の段階（R17 の会話の場所）と、準備が終わった後の開始の画面
@@ -49,8 +50,8 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
     if (found?.state !== "running") return;
     // 会話の置き場の ID は、セッションのコンテナの ID にそろえてある
     const sessions = firstItems<SessionRow>(await client.call("local_sessions.list", [{ machine_id: machineId as never }]));
-    const session = sessions?.find((s) => s.container_id === sessionId && s.agent_id === null && s.role === "organizer");
-    if (session !== undefined) void navigate(sessionPath(session), { replace: true });
+    const session = currentConversation(sessions ?? [], { machine_id: machineId, container_id: sessionId });
+    if (session !== null) void navigate(sessionPath(session), { replace: true });
   }, POLL_MS);
 
   const resume = () => action.run("session_containers.resume", {}, { ids: { machine_id: machineId, session_id: sessionId } }, "local.start.started");
