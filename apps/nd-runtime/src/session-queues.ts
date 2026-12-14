@@ -1,0 +1,261 @@
+import { posix } from "node:path";
+import {
+  QUEUE_ITEMS_MAX,
+  QUEUE_OUTPUT_MAX,
+  QUEUE_REASON_MAX,
+  QUEUE_RUNS_MAX,
+  QUEUE_STEPS_MAX,
+  QUEUE_TITLE_MAX,
+  type QueueItem,
+  queueItem,
+  type QueueRun,
+  queueRun,
+  type QueueStep,
+  queueStep,
+  type SessionQueue,
+  sessionQueue,
+} from "@nd-factory/contracts/rows/local";
+import { redact } from "@nd-factory/core/redact";
+import { z } from "zod";
+import { cut } from "./approvals.ts";
+import type { CommandResult, CommandRunner } from "./command.ts";
+
+// セッションのコンテナの中のキュー（`ndf queue --status`）と実行（`ndf run --status`）を読み、送る形にする
+// （docs/nd-factory/detail/machines.md の「セッションのキュー」）。
+// 送るのは決めた項目だけで、パス（リポジトリはディレクトリの名前にする）・アカウント・判断の記録は載せない。人の読む文は伏せてから切る。
+// NDF の状態の語は訳さずに送る。項目を持たない前の NDF では、その項目を null にし、読めたものだけで出す
+
+/** 1 回の `ndf` を待つ上限（ミリ秒） */
+const READ_TIMEOUT_MS = 30_000;
+/** 工程ごとの経過を読む実行の数の上限。1 件ごとに `ndf` を打つので、動いているものと止まったものだけに絞る */
+const DETAILS_MAX = 5;
+/** 終わった実行を出す長さ（ミリ秒） */
+const DONE_KEEP_MS = 7 * 86_400_000;
+/** 工程ごとの経過を読む実行の状態（`ndf run --status` の語） */
+const DETAIL_RESULTS = new Set(["running", "stopped", "lost", "waiting"]);
+/** 終わった実行の状態 */
+const DONE_RESULTS = new Set(["done", "partial", "skipped_closed"]);
+/** セッションのリポジトリの作業場所。コンテナを作るときに、リポジトリの名前を環境変数に渡している（session-containers.ts） */
+const IN_REPO = 'cd "/work/$ND_RELAY_CONTAINER_NAME" && exec ndf --output-format=json "$@"';
+
+const looseText = z.string().nullish().catch(null);
+const looseInt = z.int().nullish().catch(null);
+
+const statusOutput = z.looseObject({
+  metrics: z.looseObject({
+    status_version: z.unknown(),
+    state: looseText,
+    concurrency: looseInt,
+    running: looseInt,
+    repos: z.array(z.unknown()).nullish().catch(null),
+  }),
+  items: z.array(z.unknown()),
+});
+
+const waitSchema = z.looseObject({
+  kind: z.string(),
+  issues: z.array(z.looseObject({ repo: z.string(), number: z.int() })).nullish().catch(null),
+});
+const queueItemSchema = z.looseObject({
+  kind: z.string(),
+  name: z.string(),
+  repo: z.string(),
+  result: z.string(),
+  reason: looseText,
+  title: looseText,
+  position: looseInt,
+  // 項目が無い（前の NDF）と、形の違うものを分ける
+  waits: z.array(z.unknown()).optional().catch(undefined),
+});
+
+const stepSchema = z.looseObject({
+  id: z.string(),
+  label: z.string().nullish().catch(null),
+  state: z.string(),
+  seconds: looseInt,
+  retries: z.int().nullish().catch(null),
+  output: z.looseObject({ text: z.string(), truncated: z.boolean().nullish().catch(null) }).nullish().catch(null),
+});
+const runItemSchema = z.looseObject({
+  name: z.string().regex(/^#\d+$/),
+  result: z.string(),
+  step: looseText,
+  reason: looseText,
+  pr: looseInt,
+  usd: z.number().nullish().catch(null),
+  started_at: z.iso.datetime({ offset: true }).nullish().catch(null),
+  updated_at: z.iso.datetime({ offset: true }),
+  step_progress: z.array(z.unknown()).optional().catch(undefined),
+});
+
+/** 人の読む文。秘密の形に当たる行を伏せてから切る（切ってから伏せると、切れ目で形が崩れた秘密を見逃す） */
+function safeText(text: string, max: number): string {
+  return cut(
+    text
+      .split("\n")
+      .map((line) => redact(line) as string)
+      .join("\n"),
+    max,
+  );
+}
+
+/** 出力の末尾。伏せてから、前の方を切る */
+function safeTail(text: string, max: number): { text: string; cut: boolean } {
+  const safe = safeText(text, Number.MAX_SAFE_INTEGER);
+  if (safe.length <= max) return { text: safe, cut: false };
+  return { text: safe.slice(safe.length - max).replace(/^[\uDC00-\uDFFF]/, ""), cut: true };
+}
+
+const word = (text: string): string => cut(text, 32) || "-";
+const repoName = (path: string): string => cut(posix.basename(path) || "-", 128);
+const lastJson = (stdout: string): unknown => JSON.parse(stdout.trim().split("\n").at(-1) ?? "");
+
+/** キューの 1 件。形が違えば null */
+function queueItemOf(raw: unknown): QueueItem | null {
+  const parsed = queueItemSchema.safeParse(raw);
+  if (!parsed.success) return null;
+  const { kind, name, repo, result, reason, title, position, waits } = parsed.data;
+  const item = queueItem.safeParse({
+    kind: word(kind),
+    repo: repoName(repo),
+    name: cut(name, 64),
+    result: word(result),
+    reason: reason == null ? null : safeText(reason, QUEUE_REASON_MAX),
+    title: title == null ? null : safeText(title, QUEUE_TITLE_MAX),
+    position: position != null && position >= 1 ? position : null,
+    waits:
+      waits === undefined
+        ? null
+        : waits.flatMap((w) => {
+            const one = waitSchema.safeParse(w).data;
+            return one === undefined ? [] : [{ kind: word(one.kind), issues: (one.issues ?? []).filter((i) => i.number >= 1 && i.repo.length > 0 && i.repo.length <= 141).slice(0, 10) }];
+          }).slice(0, 8),
+  });
+  return item.success ? item.data : null;
+}
+
+function stepOf(raw: unknown): QueueStep | null {
+  const parsed = stepSchema.safeParse(raw);
+  if (!parsed.success) return null;
+  const { id, label, state, seconds, retries, output } = parsed.data;
+  const tail = output == null ? null : safeTail(output.text, QUEUE_OUTPUT_MAX);
+  const step = queueStep.safeParse({
+    id: cut(id, 64),
+    label: cut(label ?? id, 128),
+    state: word(state),
+    seconds: seconds != null && seconds >= 0 ? seconds : null,
+    retries: retries != null && retries >= 0 ? retries : 0,
+    output: tail === null || output == null ? null : { text: tail.text, truncated: output.truncated === true || tail.cut },
+  });
+  return step.success ? step.data : null;
+}
+
+/** 実行の 1 件。`steps` は工程ごとの経過を持つ版で 1 件を指して読んだときだけで、ほかは null。形が違えば null */
+function queueRunOf(repo: string, raw: unknown): QueueRun | null {
+  const parsed = runItemSchema.safeParse(raw);
+  if (!parsed.success) return null;
+  const { name, result, step, reason, pr, usd, started_at, updated_at, step_progress } = parsed.data;
+  const steps = step_progress === undefined ? null : step_progress.flatMap((s) => stepOf(s) ?? []).slice(0, QUEUE_STEPS_MAX);
+  const run = queueRun.safeParse({
+    repo,
+    issue: Number(name.slice(1)),
+    result: word(result),
+    step: step == null || step === "" ? null : cut(step, 64),
+    reason: reason == null ? null : safeText(reason, QUEUE_REASON_MAX),
+    pr: pr != null && pr >= 1 ? pr : null,
+    usd: usd != null && usd >= 0 ? usd : 0,
+    started_at: started_at == null ? null : new Date(started_at).toISOString(),
+    updated_at: new Date(updated_at).toISOString(),
+    steps,
+  });
+  return run.success ? run.data : null;
+}
+
+type Exec = (args: readonly string[]) => Promise<CommandResult | null>;
+
+async function readJson(exec: Exec, args: readonly string[]): Promise<{ ok: true; json: unknown } | { ok: false; refused: boolean }> {
+  const result = await exec(args);
+  if (result === null) return { ok: false, refused: false };
+  let json: unknown;
+  try {
+    json = lastJson(result.stdout);
+  } catch {
+    // 知らないサブコマンドは、JSON でなく使い方を出して止まる版がある
+    return { ok: false, refused: result.code === 2 };
+  }
+  if (result.code !== 0) return { ok: false, refused: z.looseObject({ cause: z.looseObject({ kind: z.literal("invalid") }) }).safeParse(json).success || result.code === 2 };
+  return { ok: true, json };
+}
+
+/** キューの部分。`ndf queue` を知らない版なら、計画の無いキュー。読めなければ null */
+async function readPlan(exec: Exec): Promise<Pick<SessionQueue, "status_version" | "state" | "concurrency" | "running" | "items"> | null> {
+  const read = await readJson(exec, ["--output-format=json", "queue", "--status"]);
+  if (!read.ok) return read.refused ? { status_version: "none", state: null, concurrency: null, running: null, items: [] } : null;
+  const output = statusOutput.safeParse(read.json);
+  if (!output.success) return null;
+  const { metrics, items } = output.data;
+  const planned = items.flatMap((raw) => queueItemOf(raw) ?? []).slice(0, QUEUE_ITEMS_MAX);
+  const empty = planned.length === 0 && (metrics.repos ?? []).length === 0;
+  return {
+    status_version: cut(JSON.stringify(metrics.status_version ?? null), 64),
+    state: empty || metrics.state == null ? null : word(metrics.state),
+    concurrency: metrics.concurrency != null && metrics.concurrency >= 1 ? metrics.concurrency : null,
+    running: metrics.running != null && metrics.running >= 0 ? metrics.running : null,
+    items: planned,
+  };
+}
+
+/** セッションのリポジトリの実行。キューにある Issue と、動いている・止まったもの・最近終わったものを、動いているものから新しい順に */
+async function readRuns(exec: Exec, issues: ReadonlySet<number>, nowMs: number): Promise<QueueRun[] | null> {
+  const read = await readJson(exec, ["sh", "-c", IN_REPO, "sh", "run", "--status"]);
+  if (!read.ok) return read.refused ? [] : null;
+  const items = z.looseObject({ items: z.array(z.unknown()) }).safeParse(read.json).data?.items;
+  if (items === undefined) return null;
+  const runs = items.flatMap((raw) => {
+    const run = queueRunOf("-", raw);
+    if (run === null) return [];
+    const keep = issues.has(run.issue) || !DONE_RESULTS.has(run.result) || nowMs - Date.parse(run.updated_at) <= DONE_KEEP_MS;
+    return keep ? [run] : [];
+  });
+  runs.sort((a, b) => Number(DONE_RESULTS.has(a.result)) - Number(DONE_RESULTS.has(b.result)) || b.updated_at.localeCompare(a.updated_at));
+  return runs.slice(0, QUEUE_RUNS_MAX);
+}
+
+/** 1 件の工程ごとの経過。読めないか、項目を持たない版なら null */
+async function readSteps(exec: Exec, issue: number): Promise<QueueStep[] | null> {
+  const read = await readJson(exec, ["sh", "-c", IN_REPO, "sh", "run", "--status", String(issue)]);
+  if (!read.ok) return null;
+  const item = z.looseObject({ items: z.array(z.unknown()) }).safeParse(read.json).data?.items.find((raw) => queueRunOf("-", raw)?.issue === issue);
+  return item === undefined ? null : (queueRunOf("-", item)?.steps ?? null);
+}
+
+/**
+ * 動いているセッションのコンテナの中のキューと実行を読む。キューも実行も読めなければ null（送らず、サーバーは前の値を保つ）。
+ * 止める合図のほかでは投げない
+ */
+export async function readSessionQueue(docker: CommandRunner, container: string, nowMs: number, signal?: AbortSignal): Promise<SessionQueue | null> {
+  const exec: Exec = async (args) => {
+    // `ndf` のほかは打たない。リポジトリの中で打つものは、決まった 1 行のシェルに引数で渡す
+    const command = args[0] === "sh" ? args : ["ndf", ...args];
+    try {
+      return await docker(["exec", container, ...command], { timeoutMs: READ_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
+    } catch {
+      signal?.throwIfAborted();
+      return null;
+    }
+  };
+  const plan = await readPlan(exec);
+  const issues = new Set((plan?.items ?? []).flatMap((item) => (item.kind === "issue" && /^#\d+$/.test(item.name) ? [Number(item.name.slice(1))] : [])));
+  const found = await readRuns(exec, issues, nowMs);
+  if (plan === null && found === null) return null;
+  // 実行のリポジトリは、キューの同じ Issue の名前にそろえる。キューに無ければ、キューの最初のリポジトリ
+  const repoOf = (issue: number): string => plan?.items.find((item) => item.name === `#${issue}`)?.repo ?? plan?.items[0]?.repo ?? "-";
+  const runs: QueueRun[] = [];
+  let detailed = 0;
+  for (const run of found ?? []) {
+    const wanted = detailed < DETAILS_MAX && DETAIL_RESULTS.has(run.result);
+    if (wanted) detailed += 1;
+    runs.push({ ...run, repo: repoOf(run.issue), steps: wanted ? await readSteps(exec, run.issue) : null });
+  }
+  return sessionQueue.parse({ ...(plan ?? { status_version: "none", state: null, concurrency: null, running: null, items: [] }), runs });
+}

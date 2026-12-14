@@ -32,7 +32,7 @@ describe("画面マップの表", () => {
     expect(documented).toHaveLength(11);
     expect(ROUTES.map((r) => [r.id, r.path])).toEqual(documented);
   });
-  it("R17 は手元の会話の path で、会話を読む 3 つと問いに答える 3 つと、準備と開始の画面の 3 つの操作を持つ", () => {
+  it("R17 は手元の会話の path で、会話を読む 3 つと問いに答える 3 つと、準備と開始の画面の 3 つと、セッションのキューを読む操作を持つ", () => {
     const route = ROUTES.find((r) => r.id === "R17");
     expect(route?.path).toBe("/m/:machineId/c/:containerId/sessions/:sessionId");
     expect(route?.operations).toEqual([
@@ -44,6 +44,7 @@ describe("画面マップの表", () => {
       "local_inputs.withdraw",
       "session_containers.list",
       "session_containers.resume",
+      "session_queues.list",
       "issue_candidates.list",
     ]);
     expect(isMapPath("/m/mch_1/c/host/sessions/organizer-1")).toBe(true);

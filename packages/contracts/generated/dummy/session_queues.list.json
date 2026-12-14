@@ -1,0 +1,176 @@
+{
+  "operation": "session_queues.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e401",
+          "queue": {
+            "status_version": "1",
+            "state": "running",
+            "concurrency": 2,
+            "running": 3,
+            "items": [
+              {
+                "kind": "issue",
+                "repo": "web",
+                "name": "#101",
+                "result": "asking",
+                "reason": "本番へのマージの承認を待っている",
+                "title": "ログインの後に元のページへ戻す",
+                "position": null,
+                "waits": null
+              },
+              {
+                "kind": "issue",
+                "repo": "web",
+                "name": "#102",
+                "result": "stuck",
+                "reason": "検査が 3 回落ちた",
+                "title": "一覧の並び順を直す",
+                "position": null,
+                "waits": null
+              },
+              {
+                "kind": "issue",
+                "repo": "web",
+                "name": "#103",
+                "result": "running",
+                "reason": null,
+                "title": "CSV で書き出す",
+                "position": null,
+                "waits": null
+              },
+              {
+                "kind": "issue",
+                "repo": "web",
+                "name": "#104",
+                "result": "queued",
+                "reason": null,
+                "title": "用語集を足す",
+                "position": 1,
+                "waits": [
+                  {
+                    "kind": "slot",
+                    "issues": []
+                  }
+                ]
+              },
+              {
+                "kind": "issue",
+                "repo": "web",
+                "name": "#105",
+                "result": "blocked",
+                "reason": null,
+                "title": "手順に WSL2 を足す",
+                "position": null,
+                "waits": [
+                  {
+                    "kind": "blocked_by",
+                    "issues": [
+                      {
+                        "repo": "acme/web",
+                        "number": 104
+                      }
+                    ]
+                  }
+                ]
+              }
+            ],
+            "runs": [
+              {
+                "repo": "web",
+                "issue": 102,
+                "result": "stopped",
+                "step": "check",
+                "reason": "検査が 3 回落ちた",
+                "pr": null,
+                "usd": 1.2,
+                "started_at": "2026-01-02T23:00:00.000Z",
+                "updated_at": "2026-01-02T23:40:00.000Z",
+                "steps": [
+                  {
+                    "id": "build",
+                    "label": "コードを書く",
+                    "state": "done",
+                    "seconds": 600,
+                    "retries": 0,
+                    "output": null
+                  },
+                  {
+                    "id": "check",
+                    "label": "検査する",
+                    "state": "failed",
+                    "seconds": 412,
+                    "retries": 3,
+                    "output": {
+                      "text": "1 failed, 210 passed",
+                      "truncated": true
+                    }
+                  },
+                  {
+                    "id": "pr",
+                    "label": "PR を作る",
+                    "state": "pending",
+                    "seconds": null,
+                    "retries": 0,
+                    "output": null
+                  }
+                ]
+              },
+              {
+                "repo": "web",
+                "issue": 106,
+                "result": "done",
+                "step": "close",
+                "reason": null,
+                "pr": 120,
+                "usd": 2.5,
+                "started_at": null,
+                "updated_at": "2026-01-02T22:00:00.000Z",
+                "steps": null
+              }
+            ]
+          },
+          "received_at": "2026-01-02T23:59:00.000Z"
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

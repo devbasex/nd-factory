@@ -24,9 +24,12 @@ import { MachineNotices } from "./machine-status.tsx";
 import { createSessionCache, type SessionRows } from "./session-cache.ts";
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { panelOf, SidePanel, withoutPanel } from "./side-panel.tsx";
-import { MessageComposer } from "./message-composer.tsx";
+import { type ComposerPreset, MessageComposer } from "./message-composer.tsx";
 import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
+import { QueueBand, QueuePanelBody, RunDetailBody } from "./queue-panel.tsx";
+import type { QueueRow } from "./queue-view.ts";
 import { type LocalInput, type QuestionAnswers, QuestionAnswersContext } from "./question-answer.tsx";
+import { SessionRepoContext, sessionRepoOf } from "./session-links.ts";
 import { type SubagentSource } from "./tool-view.tsx";
 import { UnitView } from "./unit-view.tsx";
 
@@ -35,6 +38,10 @@ import { UnitView } from "./unit-view.tsx";
 
 /** 読み出しの間隔（local-conversation.md の決定 205） */
 const POLL_MS = 2000;
+/** セッションのキューを読む間隔。nd ランタイムは 1 分ごとに読んで送る */
+const QUEUE_POLL_MS = 10_000;
+/** 画面から始めたセッションのコンテナの ID（セッションの ID と同じ）。キューはこのコンテナだけにある */
+const SESSION_CONTAINER = /^ses_/;
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
@@ -404,6 +411,29 @@ function openSubagent(
   };
 }
 
+/** セッションのキューを読む。画面から始めたセッションのコンテナでなければ読まず、null のまま */
+function useSessionQueue(client: LocalClient, machineId: string, containerId: string): QueueRow | null {
+  const [row, setRow] = useState<QueueRow | null>(null);
+  const isSession = SESSION_CONTAINER.test(containerId);
+  // ほかの会話へ移ったら、前のセッションのキューを出さない
+  useEffect(() => setRow(null), [machineId, containerId]);
+  const read = useCallback(async () => {
+    if (!isSession) return;
+    const page = pageOf<QueueRow>(await client.call("session_queues.list", [{ machine_id: machineId as never, session_id: containerId as never }]));
+    if (page.kind === "error") throw new Error("read");
+    setRow(page.kind === "ok" ? (page.items.find((r) => r.session_id === containerId) ?? null) : null);
+  }, [client, machineId, containerId, isSession]);
+  useForegroundPolling(read, QUEUE_POLL_MS);
+  return row;
+}
+
+/** パネルの URL の値の、実行の詳細を指す値 */
+function runTarget(search: string): { repo: string | null; issue: number | null } {
+  const params = new URLSearchParams(search);
+  const issue = params.get("issue");
+  return { repo: params.get("repo"), issue: issue !== null && /^\d+$/.test(issue) ? Number(issue) : null };
+}
+
 type LocalSessionProps = { client: LocalClient; io: ScreenIo; machineId: string; containerId: string; sessionId: string };
 
 /** R17。見出し・マシンの状態の文言・流れ（ConversationFlow と UnitView）・問いの帯と入力欄の置き場所を並べる @internal */
@@ -414,6 +444,7 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
   const panel = panelOf(location.search);
   const s = useLocalSession(client, io, machineId, containerId, sessionId);
   const { transcript, machine, session } = s;
+  const queueRow = useSessionQueue(client, machineId, containerId);
 
   // 開けた会話を端末に残し、次に最初の画面（R2）を開いたときにこの会話を出す（web-routes.md の「画面マップ」）
   const device = io.device;
@@ -440,6 +471,12 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
   // 問いへの答えと会話の文。どのカードと欄からの操作も、画面に 1 つの書き込みの入口を通す
   const action = useSettingsAction(client, io, { returnTo: location.pathname, failed: "local.answer.actionFailed", reload: () => void s.readInputs().catch(() => {}) });
   const online = io.online();
+  // つながっていない間は送れない。端末に貯めて後から送ると、進んだ会話に古い指示が渡る
+  const stopped = session !== null && isSessionStopped(machine, session);
+  // 質問のカードと開始の画面から会話の入力欄へ入れる下書き。同じ文を続けて入れても届くよう、入れた回数を添える
+  const [preset, setPreset] = useState<ComposerPreset | null>(null);
+  // 開始の画面で選び直したら、前に選んだ指示の文と入れ替える
+  const onFill = useCallback((text: string) => setPreset((last) => ({ text, count: (last?.count ?? 0) + 1, mode: "replace" })), []);
   const answers = useMemo<QuestionAnswers | null>(() => {
     if (session?.role !== "organizer") return null;
     const ids = { machine_id: machineId, container_id: containerId, session_id: sessionId };
@@ -451,24 +488,20 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
       busy: action.busy,
       send: (questionId, values) => action.run("local_inputs.create", { question_id: questionId, answers: values }, { ids }, "local.answer.sent"),
       withdraw: (inputId) => action.run("local_inputs.withdraw", {}, { ids: { machine_id: machineId, input_id: inputId } }, "local.answer.withdrawn"),
+      draft: stopped ? null : (text) => setPreset((last) => ({ text, count: (last?.count ?? 0) + 1, mode: "append" })),
     };
-  }, [session, s.inputs, online, action, machineId, containerId, sessionId]);
-
-  // つながっていない間は送れない。端末に貯めて後から送ると、進んだ会話に古い指示が渡る
-  const stopped = session !== null && isSessionStopped(machine, session);
-  // 開始の画面で選んだ指示の文
-  const [fill, setFill] = useState<{ text: string; seq: number } | null>(null);
-  const onFill = useCallback((text: string) => setFill((prev) => ({ text, seq: (prev?.seq ?? 0) + 1 })), []);
+  }, [session, s.inputs, online, action, machineId, containerId, sessionId, stopped]);
+  const repo = useMemo(() => sessionRepoOf(session?.status), [session?.status]);
   const composer = (
     <MessageComposer
       working={session?.state?.kind === "working" || session?.state?.kind === "asking"}
       stopped={stopped}
+      preset={preset}
       inputs={s.inputs}
       online={online}
       busy={action.busy}
       send={(text, onSent) => action.run("local_inputs.create", { question_id: null, answers: [text] }, { ids: { machine_id: machineId, container_id: containerId, session_id: sessionId } }, "local.message.sent", onSent)}
       withdraw={(inputId) => action.run("local_inputs.withdraw", {}, { ids: { machine_id: machineId, input_id: inputId } }, "local.message.withdrawn")}
-      fill={fill}
     />
   );
 
@@ -520,6 +553,7 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
     <div className="nd-local-session" data-state="rows" data-paneled={panel !== null}>
       <div className="nd-local-main">
         <LocalSessionHead client={client} io={io} machine={machine} session={session} branch={s.branch} />
+        <QueueBand queue={queueRow?.queue ?? null} search={location.search} session={SESSION_CONTAINER.test(containerId)} />
         <MachineNotices
           notices={notices}
           action={(notice) =>
@@ -541,38 +575,46 @@ export function LocalSession({ client, io, machineId, containerId, sessionId }: 
           {units.length === 0 && !transcript.failed ? <p className="nd-note">{t("local.session.empty")}</p> : null}
           {fresh ? <SessionStartPanel client={client} machineId={machineId} containerId={containerId} onFill={onFill} /> : null}
           <QuestionAnswersContext value={answers}>
-            <ConversationFlow
-              label={t("local.session.flow")}
-              olderLabel={t("local.session.older")}
-              dataState="messages"
-              followKey={followKeyOf(units)}
-              onLoadOlder={transcript.hasOlder || s.olderMore ? () => void s.loadOlder() : null}
-              unseenLabel={(count) => t("local.session.unseen", { count })}
-              toEndLabel={t("local.session.toEnd")}
-              layoutKey={panel}
-              items={items}
-              dock={
-                <>
-                  <ActionNotes action={action} online={online} />
-                  {session.role === "conductor" ? <p className="nd-note">{t("local.session.readOnly")}</p> : composer}
-                </>
-              }
-            >
-              {s.olderFailed ? <p className="nd-note" role="status">{t("local.session.olderFailed")}</p> : null}
-              {behind ? (
-                <p className="nd-chat-newer">
-                  <Button onClick={() => void s.loadNewer()}>{t("local.session.newer")}</Button>
-                  <Button onClick={() => void s.backToLatest()}>{t("local.session.latest")}</Button>
-                </p>
-              ) : null}
-            </ConversationFlow>
+            <SessionRepoContext value={repo}>
+              <ConversationFlow
+                label={t("local.session.flow")}
+                olderLabel={t("local.session.older")}
+                dataState="messages"
+                followKey={followKeyOf(units)}
+                onLoadOlder={transcript.hasOlder || s.olderMore ? () => void s.loadOlder() : null}
+                unseenLabel={(count) => t("local.session.unseen", { count })}
+                toEndLabel={t("local.session.toEnd")}
+                layoutKey={panel}
+                items={items}
+                dock={
+                  <>
+                    <ActionNotes action={action} online={online} />
+                    {session.role === "conductor" ? <p className="nd-note">{t("local.session.readOnly")}</p> : composer}
+                  </>
+                }
+              >
+                {s.olderFailed ? <p className="nd-note" role="status">{t("local.session.olderFailed")}</p> : null}
+                {behind ? (
+                  <p className="nd-chat-newer">
+                    <Button onClick={() => void s.loadNewer()}>{t("local.session.newer")}</Button>
+                    <Button onClick={() => void s.backToLatest()}>{t("local.session.latest")}</Button>
+                  </p>
+                ) : null}
+              </ConversationFlow>
+            </SessionRepoContext>
           </QuestionAnswersContext>
           <BlindDialog action={action} />
         </section>
       </div>
       {panel === null ? null : (
         <SidePanel key={panel} kind={panel} onClose={() => void navigate({ pathname: location.pathname, search: withoutPanel(location.search) }, { replace: true })}>
-          <p className="nd-note">{t("local.panel.soon")}</p>
+          {panel === "queue" ? (
+            <QueuePanelBody queue={queueRow?.queue ?? null} receivedAt={queueRow?.received_at ?? null} stopped={stopped} search={location.search} />
+          ) : panel === "run" ? (
+            <RunDetailBody queue={queueRow?.queue ?? null} {...runTarget(location.search)} search={location.search} />
+          ) : (
+            <p className="nd-note">{t("local.panel.soon")}</p>
+          )}
         </SidePanel>
       )}
     </div>

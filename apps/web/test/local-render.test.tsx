@@ -2,6 +2,7 @@ import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ImageView, isDrawableImage, type ImageLoader } from "../src/screens/local/image-view.tsx";
 import { QuestionCard } from "../src/screens/local/question-card.tsx";
+import { type SessionRepo, SessionRepoContext } from "../src/screens/local/session-links.ts";
 import { diffLineKind, foldText, looksLikeDiff } from "../src/screens/local/text-fold.ts";
 import { type SubagentSource, toolSummary } from "../src/screens/local/tool-view.tsx";
 import { type SourceLoader, UnitView } from "../src/screens/local/unit-view.tsx";
@@ -546,7 +547,7 @@ describe("問いのカード", () => {
   it("問いの文と選択肢を文字で出し、押せる要素が無い", () => {
     const { host } = view(assistant(toolUse("AskUserQuestion", input)));
     expect(host.textContent).toContain("どちらにしますか");
-    expect([...host.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["案 A", "案 B"]);
+    expect([...host.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["案 A説明", "案 B"]);
     expect(host.textContent).toContain("答えを待っています");
     expect(host.querySelector("button, a, input, select, textarea, [role=button], [tabindex]")).toBeNull();
   });
@@ -561,5 +562,59 @@ describe("問いのカード", () => {
     const block = { type: "tool_use", id: "t", name: "AskUserQuestion", input: "壊れた", result: null, resultAgentId: null } as const;
     const { host } = render(<QuestionCard block={block} />);
     expect(host.textContent).toContain("答えを待っています");
+  });
+});
+
+describe("問いのカードの説明・見本・リンク（#624）", () => {
+  const REPO: SessionRepo = { repository: "acme/web-app", commit: "4e1c9a7" };
+  const input = {
+    questions: [
+      {
+        question: "並び順は",
+        header: "並び",
+        multiSelect: false,
+        options: [
+          { label: "新しい順", description: "#108 と src/invoice/list.ts:42 に合わせる", preview: "2026-12-02\n2026-12-01 #9" },
+          { label: "古い順", description: "`#12` は外す。[x](javascript:alert(1)) も外す" },
+        ],
+      },
+    ],
+  };
+  const inRepo = (unit: DisplayUnit, repo: SessionRepo | null = REPO) =>
+    render(
+      <SessionRepoContext value={repo}>
+        <UnitView unit={unit} images={NO_IMAGES} />
+      </SessionRepoContext>,
+    );
+
+  it("見出し・選択肢の説明・見本を出し、説明の #番号とファイル名:行をセッションのリポジトリへのリンクにする。見本はリンクにしない", () => {
+    vi.spyOn(window, "open").mockReturnValue({} as Window);
+    const { host } = inRepo(assistant(toolUse("AskUserQuestion", input)));
+    expect(host.textContent).toContain("並び");
+    expect(host.querySelector('[data-part="preview"]')?.textContent).toBe("2026-12-02\n2026-12-01 #9");
+    expect(buttonNamed(host, "#9")).toBeUndefined();
+    click(buttonNamed(host, "#108"));
+    expect(host.querySelector('[role="dialog"]')?.textContent).toContain("https://github.com/acme/web-app/issues/108");
+    click(buttonNamed(host, "やめる"));
+    click(buttonNamed(host, "src/invoice/list.ts:42"));
+    expect(host.querySelector('[role="dialog"]')?.textContent).toContain("https://github.com/acme/web-app/blob/4e1c9a7/src/invoice/list.ts#L42");
+  });
+
+  it("コードの中の #番号と、javascript: のリンクはリンクにしない", () => {
+    const { host } = inRepo(assistant(toolUse("AskUserQuestion", input)));
+    expect(buttonNamed(host, "#12")).toBeUndefined();
+    expect([...host.querySelectorAll("p code")].map((code) => code.textContent)).toEqual(["#12"]);
+    expect(buttonNamed(host, "x")).toBeUndefined();
+    expect(host.querySelector('a[href^="javascript"]')).toBeNull();
+  });
+
+  it("問いと同じ発言の本文はリンクにし、問いの無い発言とリポジトリの分からない会話ではリンクにしない", () => {
+    const text = { type: "text", text: "#108 を見てください。\n\n```\n#108\n```" } as const;
+    const asked = inRepo(assistant(text, toolUse("AskUserQuestion", input))).host;
+    expect(asked.querySelectorAll("button.nd-link-button")[0]?.textContent).toBe("#108");
+    expect(asked.querySelector("pre code")?.textContent).toBe("#108");
+    expect([...asked.querySelectorAll("button.nd-link-button")].filter((b) => b.textContent === "#108")).toHaveLength(2);
+    expect(inRepo(assistant(text)).host.querySelector("button.nd-link-button")).toBeNull();
+    expect(inRepo(assistant(text, toolUse("AskUserQuestion", input)), null).host.querySelector("button.nd-link-button")).toBeNull();
   });
 });

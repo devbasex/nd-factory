@@ -422,6 +422,81 @@ export const sessionContainerRow = overwriteRow(1, {
 export type SessionContainerRow = z.infer<typeof sessionContainerRow>;
 export const sessionContainerKey = (row: Pick<SessionContainerRow, "machine_id" | "session_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `CONTAINER#${row.session_id}` });
 
+// セッションのキュー（docs/nd-factory/detail/machines.md の「セッションのキュー」）。nd ランタイムがコンテナの中の `ndf queue --status` と
+// `ndf run --status` から決めた項目だけを写す。パス・アカウント・判断の記録は載せない。NDF の状態の語は訳さずに送り、知らない語も通す
+export const QUEUE_ITEMS_MAX = 60;
+export const QUEUE_RUNS_MAX = 30;
+export const QUEUE_STEPS_MAX = 30;
+// 理由・題・工程の出力の末尾の長さ（字）の上限
+export const QUEUE_REASON_MAX = 500;
+export const QUEUE_TITLE_MAX = 256;
+export const QUEUE_OUTPUT_MAX = 4_000;
+// NDF の状態と種類の語
+const queueWord = z.string().min(1).max(32);
+// リポジトリのディレクトリの名前（パスでない）
+const queueRepo = z.string().min(1).max(128).regex(/^[^/]+$/);
+// 待っている理由。issues は blocked by の完了を待つ相手（GitHub の owner/name と番号）
+export const queueWait = z.strictObject({ kind: queueWord, issues: z.array(z.strictObject({ repo: z.string().min(1).max(141), number: z.int().min(1) })).max(10) });
+// キューの 1 件。title・position・waits は、項目を持たない前の NDF では null
+export const queueItem = z.strictObject({
+  kind: queueWord,
+  repo: queueRepo,
+  // Issue なら #<番号>、バージョンを出す判断なら種別、切れた認証なら種類
+  name: z.string().min(1).max(64),
+  result: queueWord,
+  reason: z.string().max(QUEUE_REASON_MAX).nullable(),
+  title: z.string().max(QUEUE_TITLE_MAX).nullable(),
+  position: z.int().min(1).nullable(),
+  waits: z.array(queueWait).max(8).nullable(),
+});
+export type QueueItem = z.infer<typeof queueItem>;
+// 工程ごとの経過の 1 行。output は失敗した工程の出力の末尾（伏せてから切る）
+export const queueStep = z.strictObject({
+  id: z.string().min(1).max(64),
+  label: z.string().max(128),
+  state: queueWord,
+  seconds: z.int().min(0).nullable(),
+  retries: z.int().min(0),
+  output: z.strictObject({ text: z.string().max(QUEUE_OUTPUT_MAX), truncated: z.boolean() }).nullable(),
+});
+export type QueueStep = z.infer<typeof queueStep>;
+// 実行（ndf run）の 1 件。steps は、工程ごとの経過を返さない前の NDF と、詳しく読まなかった Issue では null
+export const queueRun = z.strictObject({
+  repo: queueRepo,
+  issue: z.int().min(1),
+  result: queueWord,
+  step: z.string().min(1).max(64).nullable(),
+  reason: z.string().max(QUEUE_REASON_MAX).nullable(),
+  pr: z.int().min(1).nullable(),
+  usd: z.number().min(0),
+  started_at: utcDateTime.nullable(),
+  updated_at: utcDateTime,
+  steps: z.array(queueStep).max(QUEUE_STEPS_MAX).nullable(),
+});
+export type QueueRun = z.infer<typeof queueRun>;
+// state は計画の状態（running・pausing・paused）で、計画が無ければ null。concurrency は同時実行の上限、running は上限と比べる実行中の数で、
+// どちらも項目を持たない前の NDF では null
+export const sessionQueue = z.strictObject({
+  status_version: z.string().min(1).max(64),
+  state: queueWord.nullable(),
+  concurrency: z.int().min(1).nullable(),
+  running: z.int().min(0).nullable(),
+  items: z.array(queueItem).max(QUEUE_ITEMS_MAX),
+  runs: z.array(queueRun).max(QUEUE_RUNS_MAX),
+});
+export type SessionQueue = z.infer<typeof sessionQueue>;
+
+// セッションのキューの行（MACHINE#<マシン> / QUEUE#<セッションの ID>）。nd ランタイムが送った最新の値で丸ごと上書きし、セッションを削除すると消す
+export const sessionQueueRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  session_id: idOf("ses"),
+  queue: sessionQueue,
+  received_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type SessionQueueRow = z.infer<typeof sessionQueueRow>;
+export const sessionQueueKey = (row: Pick<SessionQueueRow, "machine_id" | "session_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `QUEUE#${row.session_id}` });
+
 // 削除待ちのフラグの値（スパースインデックス purge-pending のパーティションキー。フラグを消すとインデックスから外れる）
 export const PURGE_PENDING = "1";
 
@@ -466,6 +541,7 @@ export const statusCodec = rowCodec({ latest: { version: 1, schema: statusRow },
 export const runsCodec = rowCodec({ latest: { version: 1, schema: runsRow }, writeVersion: 1, keyOf: runsKey });
 export const localInputCodec = rowCodec({ latest: { version: 1, schema: localInputRow }, writeVersion: 1, keyOf: localInputKey });
 export const sessionContainerCodec = rowCodec({ latest: { version: 1, schema: sessionContainerRow }, writeVersion: 1, keyOf: sessionContainerKey });
+export const sessionQueueCodec = rowCodec({ latest: { version: 1, schema: sessionQueueRow }, writeVersion: 1, keyOf: sessionQueueKey });
 export const purgeMarkCodec = rowCodec({ latest: { version: 1, schema: purgeMarkRow }, writeVersion: 1, keyOf: purgeMarkKey });
 export const userPurgeMarkCodec = rowCodec({ latest: { version: 1, schema: userPurgeMarkRow }, writeVersion: 1, keyOf: userPurgeMarkKey });
 export const readMarkCodec = rowCodec({ latest: { version: 1, schema: readMarkRow }, writeVersion: 1, keyOf: readMarkKey });

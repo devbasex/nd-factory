@@ -16,6 +16,10 @@ const STATES = {
   failed: { tone: "failed", labelKey: "local.message.failed" },
 } as const;
 
+// 外から入れる下書き。変わるたびに欄へ入れて、欄へ移る。送らない。
+// append は質問のカード（#624）で、書きかけの後ろへ足す。replace は開始の画面（#627）で、欄の文と入れ替える
+export type ComposerPreset = { text: string; count: number; mode: "append" | "replace" };
+
 export type MessageComposerProps = {
   inputs: readonly LocalInput[];
   online: boolean;
@@ -24,25 +28,22 @@ export type MessageComposerProps = {
   working: boolean;
   // 渡す先が動いていない。欄を出さず、送った文の結果だけを並べる
   stopped: boolean;
+  preset?: ComposerPreset | null;
   /** 送る。確定したら onSent を呼ぶ */
   send(text: string, onSent: () => void): void;
   withdraw(inputId: string): void;
-  // 開始の画面で選んだ指示の文。seq が変わるたびに欄へ入れる（送らない）
-  fill?: { text: string; seq: number } | null;
 };
 
-export function MessageComposer({ inputs, online, busy, working, stopped, send, withdraw, fill = null }: MessageComposerProps) {
+export function MessageComposer({ inputs, online, busy, working, stopped, preset = null, send, withdraw }: MessageComposerProps) {
   const { t } = useI18n();
   const id = useId();
   const [text, setText] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
-  const filled = fill?.seq;
   useEffect(() => {
-    if (fill === null) return;
-    setText(fill.text);
+    if (preset === null) return;
+    setText((last) => (preset.mode === "replace" || last.trim() === "" ? preset.text : `${last}\n${preset.text}`));
     box.current?.focus();
-    // seq が変わったときだけ入れる
-  }, [filled]);
+  }, [preset]);
   const [error, setError] = useState<MessageKey | null>(null);
   useDraft(text);
   const submit = (event: FormEvent) => {

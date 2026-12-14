@@ -135,6 +135,12 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   } catch (error) {
     context.log.error("セッションのコンテナの状態を書けない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
   }
+  // 一時停止の間は載らない（要求の形が断る）
+  try {
+    await local.queuesHeartbeat(deps.db, auth.machineId, request.queues ?? [], nowMs);
+  } catch (error) {
+    context.log.error("セッションのキューを書けない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
+  }
 
   const ownerName = first ? await ownerNameOf(deps, auth) : null;
   const [interval, hasInputs] = await Promise.all([local.intervalFor(deps.db, auth.userId, nowMs), local.hasInputs(deps.db, auth.machineId, nowMs)]);
