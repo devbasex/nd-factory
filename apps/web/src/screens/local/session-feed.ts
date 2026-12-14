@@ -9,7 +9,7 @@ import { useForegroundPolling } from "../shared/foreground-polling.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
 import { useVisibleReload } from "../shared/visible-reload.ts";
 import { lastBranchOf, lastHumanOf } from "./chunks.ts";
-import { sessionKey } from "./group-sessions.ts";
+import { sessionKey, withGivenName } from "./group-sessions.ts";
 import type { RunRow } from "./run-list.tsx";
 import { useForgetRemovedMachines } from "./session-cache.ts";
 import { type BarFacts, barFacts, type ListedSession, listSessions, teamFinder } from "./session-list.ts";
@@ -274,7 +274,7 @@ export function useSessionFeed({ client, io, online, teams, projects }: FeedSour
   return useMemo(() => {
     void tick;
     const now = clock.epochMs();
-    const listed = listSessions({ machines, sessions, names, branches, teamOf, now });
+    const listed = listSessions({ machines, sessions: sessions.map((row) => withGivenName(row, containers)), names, branches, teamOf, now });
     const bell =
       value === null ? null : bellItems({ rows: listed, machines, containers, runs, approvals, teams: places?.teams ?? null, projects: places?.projects ?? [] });
     // 一覧の要対応は、ベルに並ぶものと同じ値で決める

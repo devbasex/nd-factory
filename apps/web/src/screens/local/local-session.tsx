@@ -23,6 +23,7 @@ import { lastBranchOf, toChunk } from "./chunks.ts";
 import { machineNotices } from "./machine-notices.ts";
 import { MachineNotices } from "./machine-status.tsx";
 import { createSessionCache, type SessionRows } from "./session-cache.ts";
+import { withGivenName } from "./group-sessions.ts";
 import { SessionFeedContext } from "./session-feed.ts";
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { panelOf, SidePanel, withoutPanel, withPanel } from "./side-panel.tsx";
@@ -446,7 +447,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const panel = panelOf(location.search);
   const s = useLocalSession(client, io, machineId, containerId, sessionId);
   const { transcript, machine, session } = s;
-  const { runs } = useContext(SessionFeedContext);
+  const { runs, containers } = useContext(SessionFeedContext);
   const approvals = useSessionApprovals({ client, io, frame, session });
   const queueRow = useSessionQueue(client, machineId, containerId);
   const isSession = SESSION_CONTAINER.test(containerId);
@@ -566,7 +567,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   return (
     <div className="nd-local-session" data-state="rows" data-paneled={panel !== null}>
       <div className="nd-local-main">
-        <LocalSessionHead client={client} io={io} machine={machine} session={session} branch={s.branch} />
+        <LocalSessionHead client={client} io={io} machine={machine} session={withGivenName(session, containers)} branch={s.branch} />
         <QueueBand queue={queueRow?.queue ?? null} search={location.search} session={isSession} />
         <MachineNotices
           notices={notices}
