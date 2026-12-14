@@ -411,6 +411,8 @@ export const sessionReportsResponse = z.strictObject({ results: z.array(z.enum([
 export const heartbeatContainers = z.strictObject({
   state: containerHostState,
   sessions: z.array(z.strictObject({ session_id: idOf("ses"), state: z.enum(["running", "stopped"]) })).max(SESSION_CONTAINERS_MAX).optional(),
+  // マシンの空いているメモリ（バイト）。この項目を知らない前の版は載せない
+  free_memory_bytes: z.int().min(0).optional(),
 });
 export type HeartbeatContainers = z.infer<typeof heartbeatContainers>;
 

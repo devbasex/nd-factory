@@ -16,6 +16,7 @@ import { ApprovalsScreen } from "../screens/approvals.tsx";
 import type { Locale } from "../i18n/locales.ts";
 import { type DisplaySettings, type LinkLogin, MeScreen, type SelfSource, type UnlinkCurrent } from "../screens/me.tsx";
 import { LocalSessionScreen } from "../screens/local/local-session.tsx";
+import { NewSessionWriterContext } from "../screens/local/new-session-dialog.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext, useSessionFeed } from "../screens/local/session-feed.ts";
 import { teamChoices } from "../screens/local/session-list.ts";
 import { type ListMode, SessionNav } from "../screens/local/session-nav.tsx";
@@ -455,6 +456,9 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const deviceOpening = useContext(DeviceOpeningContext);
   const frame: FrameState = { ...frameStateOf(source, route.id, params), deviceOpening };
   const io = useScreenIo(deps, state);
+  // 「新しいセッション」の書き込みは、枠の一覧と同じ R2 の操作で送る
+  const [frameWriterClient] = useState(() => routeClientOf("R2", deps.sender(state.api)));
+  const writer = useMemo(() => ({ client: frameWriterClient, io }), [frameWriterClient, io]);
   if (route.id === "R1") return <SigninScreen idps={state.idps} offline={!online} onSignin={(idp) => void state.relogin(idp)} />;
   const Body = SCREENS[route.id];
   // 席を失ったチームを選んだままなら「すべてのチーム」にする
@@ -465,6 +469,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const settingsTeam = teamId ?? source.teams?.[0]?.team_id ?? null;
   return (
     <SettingsPlaceContext value={{ attention, teamId: settingsTeam }}>
+    <NewSessionWriterContext value={writer}>
     <AppFrame
       view={route.id === "R2" ? "list" : "main"}
       teams={
@@ -496,6 +501,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           onAllTeams={() => choice.setTeam(null)}
           mode={choice.mode}
           onMode={choice.setMode}
+          owned={owned}
           account={
             <AccountMenu
               name={(state.self.kind === "ok" && state.self.user.display_name) || null}
@@ -517,6 +523,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
         )}
       </GuardedScreen>
     </AppFrame>
+    </NewSessionWriterContext>
     </SettingsPlaceContext>
   );
 }

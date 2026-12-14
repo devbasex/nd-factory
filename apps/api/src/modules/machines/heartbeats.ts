@@ -97,6 +97,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     if (request.places !== undefined) set["places"] = mergePlaces(row.places ?? [], request.places, nowMs);
     if (request.lanes !== undefined) set["lanes"] = request.lanes;
     if (request.containers !== undefined) set["containers"] = request.containers.state;
+    if (request.containers?.free_memory_bytes !== undefined) set["free_memory_bytes"] = request.containers.free_memory_bytes;
     also.push(...(await local.buildSessionWrites(deps.db, auth.machineId, request.sessions, nowMs)));
     const statuses = request.statuses ?? [];
     if (statuses.length > 0) {

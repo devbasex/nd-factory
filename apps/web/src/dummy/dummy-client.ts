@@ -72,6 +72,9 @@ import projectsUpdate from "@nd-factory/contracts/generated/dummy/projects.updat
 import repositoriesAdd from "@nd-factory/contracts/generated/dummy/repositories.add.json";
 import repositoriesList from "@nd-factory/contracts/generated/dummy/repositories.list.json";
 import repositoriesRemove from "@nd-factory/contracts/generated/dummy/repositories.remove.json";
+import sessionContainersCreate from "@nd-factory/contracts/generated/dummy/session_containers.create.json";
+import sessionContainersList from "@nd-factory/contracts/generated/dummy/session_containers.list.json";
+import sessionContainersResume from "@nd-factory/contracts/generated/dummy/session_containers.resume.json";
 import seatsDelete from "@nd-factory/contracts/generated/dummy/seats.delete.json";
 import seatsLeave from "@nd-factory/contracts/generated/dummy/seats.leave.json";
 import seatsList from "@nd-factory/contracts/generated/dummy/seats.list.json";
@@ -194,6 +197,9 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "local_sessions.list": localSessionsList as DummyDoc,
   "local_messages.list": localMessagesList as DummyDoc,
   "local_runs.list": localRunsList as DummyDoc,
+  "session_containers.list": sessionContainersList as DummyDoc,
+  "session_containers.create": sessionContainersCreate as DummyDoc,
+  "session_containers.resume": sessionContainersResume as DummyDoc,
   "machines.create": machinesCreate as DummyDoc,
   "machines.delete": machinesDelete as DummyDoc,
   "machine_teams.update": machineTeamsUpdate as DummyDoc,

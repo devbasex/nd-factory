@@ -26,7 +26,8 @@ import { createSessionCache, type SessionRows } from "./session-cache.ts";
 import { SessionFeedContext } from "./session-feed.ts";
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { panelOf, SidePanel, withoutPanel, withPanel } from "./side-panel.tsx";
-import { MessageComposer } from "./message-composer.tsx";
+import { type ComposerPreset, MessageComposer } from "./message-composer.tsx";
+import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
 import { QueueBand, QueuePanelBody, RunDetailBody } from "./queue-panel.tsx";
 import type { QueueRow } from "./queue-view.ts";
 import { type LocalInput, type QuestionAnswers, QuestionAnswersContext } from "./question-answer.tsx";
@@ -477,8 +478,10 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const online = io.online();
   // つながっていない間は送れない。端末に貯めて後から送ると、進んだ会話に古い指示が渡る
   const stopped = session !== null && isSessionStopped(machine, session);
-  // 質問のカードから会話の入力欄へ入れる下書き。同じ文を続けて入れても届くよう、入れた回数を添える
-  const [preset, setPreset] = useState<{ text: string; count: number } | null>(null);
+  // 質問のカードと開始の画面から会話の入力欄へ入れる下書き。同じ文を続けて入れても届くよう、入れた回数を添える
+  const [preset, setPreset] = useState<ComposerPreset | null>(null);
+  // 開始の画面で選び直したら、前に選んだ指示の文と入れ替える
+  const onFill = useCallback((text: string) => setPreset((last) => ({ text, count: (last?.count ?? 0) + 1, mode: "replace" })), []);
   const answers = useMemo<QuestionAnswers | null>(() => {
     if (session?.role !== "organizer") return null;
     const ids = { machine_id: machineId, container_id: containerId, session_id: sessionId };
@@ -490,7 +493,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       busy: action.busy,
       send: (questionId, values) => action.run("local_inputs.create", { question_id: questionId, answers: values }, { ids }, "local.answer.sent"),
       withdraw: (inputId) => action.run("local_inputs.withdraw", {}, { ids: { machine_id: machineId, input_id: inputId } }, "local.answer.withdrawn"),
-      draft: stopped ? null : (text) => setPreset((last) => ({ text, count: (last?.count ?? 0) + 1 })),
+      draft: stopped ? null : (text) => setPreset((last) => ({ text, count: (last?.count ?? 0) + 1, mode: "append" })),
     };
   }, [session, s.inputs, online, action, machineId, containerId, sessionId, stopped]);
   const repo = useMemo(() => sessionRepoOf(session?.status), [session?.status]);
@@ -498,7 +501,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const narrow = window.matchMedia?.("(min-width: 1024px)").matches === false;
   // 承認資料の「質問する」は、質問のカードと同じ下書きの入口で入力欄へ入れる
   const ask = (title: string) => {
-    setPreset((last) => ({ text: t("local.approval.askDraft", { title }), count: (last?.count ?? 0) + 1 }));
+    setPreset((last) => ({ text: t("local.approval.askDraft", { title }), count: (last?.count ?? 0) + 1, mode: "append" }));
     // 狭い幅ではパネルが会話を覆うので、閉じて入力欄を見せる
     if (narrow) closePanel();
   };
@@ -557,6 +560,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     ),
   }));
   const behind = transcript.trimmedAfter !== null;
+  // 人がまだ何も頼んでいない会話には、開始の画面を出す
+  const fresh = session.role === "organizer" && !stopped && !transcript.failed && !units.some((unit) => unit.kind === "human" || unit.kind === "command");
 
   return (
     <div className="nd-local-session" data-state="rows" data-paneled={panel !== null}>
@@ -582,6 +587,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
         <section className="nd-chat" aria-label={t("local.session.flow")}>
           {transcript.failed ? <Loading /> : null}
           {units.length === 0 && !transcript.failed ? <p className="nd-note">{t("local.session.empty")}</p> : null}
+          {fresh ? <SessionStartPanel client={client} machineId={machineId} containerId={containerId} onFill={onFill} /> : null}
           <QuestionAnswersContext value={answers}>
             <SessionRepoContext value={repo}>
               <ConversationFlow
@@ -650,5 +656,7 @@ export function LocalSessionScreen({ client, io, frame, params }: RouteScreenPro
   const machineId = params["machineId"] ?? "";
   const containerId = params["containerId"] ?? "";
   const sessionId = params["sessionId"] ?? "";
+  // 始めたばかりで会話がまだ無いセッションは、置き場と会話の両方がセッションのコンテナの ID になる
+  if (containerId === sessionId && containerId.startsWith("ses_")) return <SessionPreparing key={`${machineId}/${sessionId}`} client={client} io={io} machineId={machineId} sessionId={sessionId} />;
   return <LocalSession key={`${machineId}/${containerId}/${sessionId}`} client={client} io={io} frame={frame} machineId={machineId} containerId={containerId} sessionId={sessionId} />;
 }

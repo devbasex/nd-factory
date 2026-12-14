@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { collectorState, keyStorage, LANE_REPOS_MAX, laneReport } from "../rows/local.ts";
+import { collectorState, containerHostState, keyStorage, LANE_REPOS_MAX, laneReport } from "../rows/local.ts";
 import { at, optionalReason } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { ND_RUNTIME_MIN_VERSION } from "./machine-endpoint.ts";
@@ -62,6 +62,10 @@ const machineRow = z.strictObject({
   lanes: laneRow.nullable(),
   // 使用するチーム。まだ選んでいなければ null（所属するすべてのチーム）
   enabled_team_ids: z.array(idOf("team")).nullable(),
+  // セッションのコンテナを動かせるか（最後のハートビートの値）。まだ知らせていなければ null
+  containers: containerHostState.nullable(),
+  // 最後のハートビートで測った、空いているメモリ（バイト）。まだ知らせていなければ null。新しいセッションのマシンを勧める順に使う
+  free_memory_bytes: z.int().min(0).nullable(),
   // nd ランタイムが、署名を検証できない応答を受けたと 7 日以内に報告した時刻。無ければ null
   response_unverified_at: at.nullable(),
 });
@@ -86,6 +90,8 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   places: [{ container_id: "dev-1-a1b2c3", container_name: "dev-1", state: "running", last_seen_at: "2026-01-02T23:58:00.000Z", removed_at: null }],
   lanes: { repos: [], max_lanes: 2, problems: [] },
   enabled_team_ids: null,
+  containers: "ready",
+  free_memory_bytes: 8_589_934_592,
   response_unverified_at: null,
   ...over,
 });
