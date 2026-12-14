@@ -2,7 +2,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { freemem } from "node:os";
 import { join } from "node:path";
 import { type HeartbeatContainers, type SessionInstruction, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
-import { SESSION_CONTAINERS_MAX, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, type UnsavedWork, unsavedWork } from "@nd-factory/contracts/rows/local";
+import { branchName, REPOSITORY_BRANCHES_MAX, type RepositoryFacts, SESSION_CONTAINERS_MAX, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, type UnsavedWork, unsavedWork } from "@nd-factory/contracts/rows/local";
 import { RELAY_ROOT } from "./collect.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
 import { COLLECTOR_IMAGE, readSessionFiles, SESSION_VERSIONS, type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "./session-image.ts";
@@ -142,6 +142,14 @@ const tail = (text: string): string =>
     .trim()
     .slice(-SESSION_PROBLEM_TEXT_MAX);
 const textOf = (result: CommandResult): string => tail(`${result.stdout}\n${result.stderr}`);
+
+/** session.sh の clone の出力から、画面へ知らせる値を拾う。読めなければ undefined。形の正本に合わないブランチの名前は落とす */
+function repositoryFactsOf(stdout: string): RepositoryFacts | undefined {
+  const ndf = /^ndf: (yes|no)$/m.exec(stdout)?.[1];
+  if (ndf === undefined) return undefined;
+  const branches = [...stdout.matchAll(/^branch: (.+)$/gm)].map((m) => String(m[1])).filter((name) => branchName.safeParse(name).success);
+  return { ndf: ndf === "yes", branches: branches.slice(0, REPOSITORY_BRANCHES_MAX) };
+}
 
 const isClean = (u: UnsavedWork): boolean => u.changes === 0 && u.commits === 0 && u.stashes === 0 && !u.unknown;
 const sameUnsaved = (a: UnsavedWork, b: UnsavedWork | null): boolean => b !== null && a.changes === b.changes && a.commits === b.commits && a.stashes === b.stashes && a.unknown === b.unknown;
@@ -364,7 +372,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
     step("claude");
     await script(await exec(["start", i.session_id, i.repository], START_MS), "claude_failed");
-    return { session_id: i.session_id, generation: i.generation, kind: "running" };
+    const facts = repositoryFactsOf(cloned);
+    return { session_id: i.session_id, generation: i.generation, kind: "running", ...(facts === undefined ? {} : { repository: facts }) };
   };
 
   // ---- 止める・削除する ----

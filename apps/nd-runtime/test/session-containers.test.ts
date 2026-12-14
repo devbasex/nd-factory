@@ -117,6 +117,17 @@ describe("始める・停止・再開・削除", () => {
     expect(await m.state()).toEqual({ state: "ready", sessions: [{ session_id: SES, state: "running" }], free_memory_bytes: 4096 });
   });
 
+  it("クローンで分かった NDF の設定の有無とブランチを知らせる。決まりに合わない名前は落とし、30 個までにする", async () => {
+    const docker = fakeDocker();
+    const branches = ["main", "bad name", ...Array.from({ length: 40 }, (_, n) => `feature/${n}`)];
+    docker.scripts["clone"] = ok(["docker: no", "ndf: no", ...branches.map((b) => `branch: ${b}`)].join("\n"));
+    const [report] = await process(manager(docker), instruction());
+    const facts = report?.kind === "running" ? report.repository : undefined;
+    expect(facts?.ndf).toBe(false);
+    expect(facts?.branches).toHaveLength(30);
+    expect(facts?.branches.slice(0, 2)).toEqual(["main", "feature/0"]);
+  });
+
   it("コンテナの名前・ホスト名・NDF_MACHINE を、セッションごとに固定する", async () => {
     const docker = fakeDocker();
     const m = manager(docker);
@@ -571,5 +582,19 @@ describe("session.sh", () => {
       expect((await auth(["logout", "claude", "main"], ndf)).code).toBe(code);
       expect(await has(".claude/ndf/accounts/main/account.json")).toBe(left);
     });
+  });
+
+  it("clone: 本物の git のリポジトリから、NDF の設定の有無とリモートのブランチを答える", async () => {
+    const sh = async (command: string): Promise<string> =>
+      await new Promise((resolve, reject) => execFile("bash", ["-c", command], { cwd: root, env: { ...env, ND_WORK: root, PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}` } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))));
+    await mkdir(join(root, "bin"));
+    await writeFile(join(root, "bin", "gh"), "#!/bin/sh\necho true\n", { mode: 0o755 });
+    const commit = "git -c user.name=acme -c user.email=ops@example.com commit -q --allow-empty";
+    await sh(`git init -q -b main origin && cd origin && ${commit} -m 1 && git branch feature/login && cd .. && git clone -q origin web`);
+    const script = `bash ${fileURLToPath(new URL("../session/session.sh", import.meta.url))} clone acme/web`;
+    const lines = async () => (await sh(script)).trim().split("\n").sort();
+    expect(await lines()).toEqual(["branch: feature/login", "branch: main", "docker: no", "ndf: no"]);
+    await sh(`cd web && mkdir .ndf && echo '{}' > .ndf/release.json && git add .ndf`);
+    expect(await lines()).toContain("ndf: yes");
   });
 });

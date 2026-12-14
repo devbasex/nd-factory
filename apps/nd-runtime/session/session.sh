@@ -132,6 +132,9 @@ clone)
   fi
   # docker を使うリポジトリかを答える（使うときだけ、サイドカーを付ける）
   if git -C "$dir" ls-files -- ':(glob)**/*compose*.y*ml' ':(glob)**/*Dockerfile*' ':(glob)**/*.Dockerfile' | grep -q .; then echo "docker: yes"; else echo "docker: no"; fi
+  # NDF の設定があるかと、ブランチの候補を答える（新しいセッションの画面が使う）
+  if [ -n "$(git -C "$dir" ls-files -- .ndf)" ]; then echo "ndf: yes"; else echo "ndf: no"; fi
+  git -C "$dir" for-each-ref --sort=-committerdate --count=31 --format='branch: %(refname:lstrip=3)' refs/remotes/origin | grep -vx 'branch: HEAD' || true
   ;;
 
 # Claude Code を tmux で起動し（前の会話があれば続け）、中断したキューを続ける

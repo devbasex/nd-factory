@@ -406,6 +406,16 @@ export const sessionInstructionKind = z.enum(["start", "stop", "delete"]);
 // ブランチの名前。git の引数に渡すので、- で始まるものと、git が受けない文字を断つ
 export const branchName = z.string().max(200).regex(/^(?![-/.])(?!.*(?:\.\.|\/\/|@\{|\.lock$|[/.]$))[A-Za-z0-9._/@{}#+=-]+$/);
 
+// セッションの名前。画面で決め、一覧と会話の見出しに出す
+export const SESSION_NAME_MAX = 64;
+export const sessionName = z.string().min(1).max(SESSION_NAME_MAX);
+
+// マシンがクローンして確かめた、リポジトリの値。GitHub App には中身を読む権限が無いので、始めるたびに nd ランタイムが知らせる。
+// ndf は .ndf/ のファイルがあるか、branches はリモートのブランチ（最後のコミットの新しい順）
+export const REPOSITORY_BRANCHES_MAX = 30;
+export const repositoryFacts = z.strictObject({ ndf: z.boolean(), branches: z.array(branchName).max(REPOSITORY_BRANCHES_MAX) });
+export type RepositoryFacts = z.infer<typeof repositoryFacts>;
+
 export const sessionContainerRow = overwriteRow(1, {
   machine_id: idOf("mch"),
   session_id: idOf("ses"),
@@ -414,6 +424,10 @@ export const sessionContainerRow = overwriteRow(1, {
   repository: z.string().min(1).max(141),
   // 始めるブランチ。決めていなければ null（リポジトリの既定のブランチ）
   branch: branchName.nullable(),
+  // 決めていなければ無い
+  name: sessionName.optional(),
+  // マシンがまだ知らせていなければ無い
+  repository_facts: repositoryFacts.optional(),
   state: sessionContainerState,
   // 今進めている段階か、失敗した段階。進めていなければ null
   step: sessionStep.nullable(),
