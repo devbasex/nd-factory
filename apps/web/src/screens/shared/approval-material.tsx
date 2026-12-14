@@ -50,7 +50,7 @@ export const issueOf = (ref: string) => {
   return { ref, repository, number: Number(number), href: `https://github.com/${repository}/issues/${number}` };
 };
 
-export function External({ href, children }: { href: string; children: ReactNode }) {
+function External({ href, children }: { href: string; children: ReactNode }) {
   return (
     <a className="nd-inline" href={href} target="_blank" rel="noopener noreferrer">
       {children}
