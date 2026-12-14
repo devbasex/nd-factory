@@ -18,6 +18,7 @@ covers:
 | セッションの一覧 | `screens/local/session-nav.tsx`・`session-list.ts`・`session-feed.ts`・`group-sessions.ts` ほか | 枠の左の列。状態とチームの決め方と、読み出し。下端の帯の値もここで作る |
 | `ndf run` の進み具合 | `screens/local/run-list.tsx` | マシンごとの、流している Issue の一覧 |
 | 会話 | `screens/local/local-session.tsx`・`session-head.tsx`・`message-composer.tsx` ほか | 見出し・本文・ツールの入出力・画像・問いのカード・入力欄 |
+| 新しいセッション | `screens/local/new-session-dialog.tsx`・`session-start.tsx`・`new-session.ts` | ダイアログ・準備の段階・開始の画面と、選べるマシンと勧める作業の判定。決まりは [セッションを始めてから指示するまで](web-screens.md#セッションを始めてから指示するまで) にある |
 | 補助パネル | `screens/local/side-panel.tsx`・`queue-panel.tsx`・`queue-view.ts` | 会話の横の欄の開閉と、[キューと実行の詳細](#キューと実行の詳細)。`queue-view.ts` が NDF の語を組に分ける |
 
 ## 表示の流れ
@@ -131,7 +132,7 @@ covers:
 
 入力を受けない設定のマシンでは、入力欄の代わりに、受けないことを示す。
 
-停止中のセッションには「再開」のボタンを出す。作るのは [#627](https://github.com/devbasex/nd-factory/issues/627) である。
+停止中のセッションの会話にも「再開」のボタンを出す。今は、[準備の画面](web-screens.md#セッションを始めてから指示するまで) にだけあり、停止中の会話からは移れない。
 
 ### 一覧の状態に足すもの
 

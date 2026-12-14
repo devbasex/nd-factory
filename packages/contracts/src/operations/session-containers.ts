@@ -57,6 +57,9 @@ const CONTAINERS: SessionContainer[] = [
   container(4, { state: "stopped", unsaved: { changes: 2, commits: 1, stashes: 0, unknown: false } }),
 ];
 
+// 始めたばかりのコンテナ。成功の結果の k 件目と、一覧の書いた後の見本の k 件目が同じ ID を持つ
+const CREATED: SessionContainer[] = Array.from({ length: AFTER_ROWS }, (_, k) => container(0x10 + k, { state: "preparing", step: "repository", created_at: "2026-01-02T23:59:00.000Z" }));
+
 // セッションのキュー。received_at は nd ランタイムから受けた時刻
 const sessionQueueRow = z.strictObject({ machine_id: idOf("mch"), session_id: idOf("ses"), queue: sessionQueue, received_at: at });
 
@@ -119,7 +122,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     item: z.strictObject({ machine_id: idOf("mch").optional() }),
     result: okList(sessionContainer),
     rowId: "session_id",
-    examples: { normal: [list(CONTAINERS)], edge: [list([])] },
+    examples: { normal: [list(CONTAINERS)], edge: [list([])], after: { "session_containers.create": CREATED } },
   }),
   // 自分のマシンの 1 つのセッションのキュー。まだ届いていなければ空の一覧
   readQueue("session_queues.list", ["F31"], {
@@ -134,7 +137,8 @@ export const SESSION_CONTAINER_OPERATIONS = [
     sameTarget: "item",
     result,
     reasons: [...START_REASONS, { code: "session_containers_full", status: 409, when: "always" }],
-    examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => target(0x10 + k, "preparing")), edge: [] },
+    after: [{ read: "session_containers.list", target: "result.item.session_id" }],
+    examples: { normal: CREATED.map((c) => one({ session_id: c.session_id, state: c.state })), edge: [] },
   }),
   human("session_containers.stop", ["F30"], "session_containers.list", {}, {
     fields: NO_FIELDS,

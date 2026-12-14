@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createI18n } from "../src/i18n/context.ts";
 import { candidatesOf, findCandidates, MAX_PER_KIND } from "../src/screens/frame/search-candidates.ts";
 import { SearchCommand } from "../src/screens/frame/search-command.tsx";
+import { NewSessionWriterContext } from "../src/screens/local/new-session-dialog.tsx";
 import { NO_FEED, type SessionFeed } from "../src/screens/local/session-feed.ts";
 import { listSessions, teamFinder } from "../src/screens/local/session-list.ts";
 import { click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
@@ -135,7 +136,9 @@ describe("開いた面", () => {
   const show = (onMachineList = vi.fn()) => {
     const { host } = render(
       <>
-        <SearchCommand feed={FEED} teamId={null} owned={[]} onMachineList={onMachineList} />
+        <NewSessionWriterContext value={{ client: { call: vi.fn() }, io: { online: () => true } } as never}>
+          <SearchCommand feed={FEED} teamId={null} owned={[]} onMachineList={onMachineList} />
+        </NewSessionWriterContext>
         <Where />
       </>,
     );
@@ -190,11 +193,12 @@ describe("開いた面", () => {
     expect(input()).toBeNull();
   });
 
-  it("新しいセッションは始め方の案内を開き、セッションの無い Issue は、すべてのチームのマシン別の一覧にする", () => {
+  it("新しいセッションはプロジェクトとマシンを選ぶダイアログを開き、セッションの無い Issue は、すべてのチームのマシン別の一覧にする", () => {
     const { host, input, onMachineList } = show();
     click(host.querySelector('[data-nav="search"]'));
     click(host.querySelector('[data-candidate="action:new-session"]'));
     expect(host.querySelector('[role="dialog"]')?.textContent).toContain("新しいセッション");
+    expect(host.querySelector('[data-part="new-session"]')).not.toBeNull();
     unmountAll();
     const again = show(onMachineList);
     click(again.host.querySelector('[data-nav="search"]'));

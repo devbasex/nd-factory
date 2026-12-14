@@ -4,6 +4,7 @@ import { connectionCodec, type MachineRow } from "@nd-factory/contracts/rows/loc
 import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
 import { containersHeartbeat, queuesHeartbeat, sessionInstructions, sessionReportsCreate } from "../../src/modules/local/containers.ts";
+import { localLimitsOf, machineView } from "../../src/modules/machines/limits.ts";
 import { bodyOf, fakeConnections, heartbeatBody, newEnv, send, serverNonceOf } from "./machine-harness.ts";
 import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, T0, TEAM, uuid, world } from "./sprint-world.ts";
 
@@ -253,9 +254,12 @@ describe("ハートビート", () => {
 
   it("HTTP の経路で、マシンの状態を書き、指示を受け、知らせを返す", async () => {
     const e = await newEnv();
-    const heartbeat = await send(e, { body: heartbeatBody({ containers: { state: "ready", sessions: [] } }, e.key) });
+    const heartbeat = await send(e, { body: heartbeatBody({ containers: { state: "ready", sessions: [], free_memory_bytes: 4096 } }, e.key) });
     expect(heartbeat.statusCode).toBe(200);
-    expect(e.table.rows("local").find((r) => String(r["sk"]).startsWith("MACHINE#"))).toMatchObject({ containers: "ready" });
+    // 空いているメモリも残し、新しいセッションのマシンを勧める順に使う（#627）
+    const row = e.table.rows("local").find((r) => String(r["sk"]).startsWith("MACHINE#"));
+    expect(row).toMatchObject({ containers: "ready", free_memory_bytes: 4096 });
+    expect(machineView(row as never, localLimitsOf({}), T0)).toMatchObject({ containers: "ready", free_memory_bytes: 4096 });
     const token = bodyOf(heartbeat)["token"] as string;
     const listed = await send(e, { path: "/v1/machine/session_instructions/list", body: {}, token, nonce: serverNonceOf(heartbeat) });
     expect([listed.statusCode, bodyOf(listed)["instructions"]]).toEqual([200, []]);

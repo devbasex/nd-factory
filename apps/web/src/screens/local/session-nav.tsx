@@ -1,16 +1,16 @@
 import { type ReactNode, useState } from "react";
-import { generatePath, Link, useLocation, useNavigate } from "react-router";
+import { generatePath, Link, useLocation } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import { formatDate, formatDateTime } from "../../i18n/format.ts";
 import { machineSettingsPath, routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
-import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { ReloadFailedNotice } from "../shared/reload-failed.tsx";
 import { placementLabel } from "./group-sessions.ts";
 import { machineNotices } from "./machine-notices.ts";
 import { MachineDot, MachineNotices } from "./machine-status.tsx";
+import { NewSessionDialog } from "./new-session-dialog.tsx";
 import { RunList } from "./run-list.tsx";
 import type { SessionFeed } from "./session-feed.ts";
 import { byMachine, byState, inTeam, type ListedSession, type ListState, type MachineSessions } from "./session-list.ts";
@@ -40,11 +40,13 @@ export type SessionNavProps = {
   onAllTeams: () => void;
   mode: ListMode;
   onMode: (mode: ListMode) => void;
+  // 持ち主のチーム（新しいセッションのダイアログからプロジェクトを作成できる）
+  owned: readonly { team_id: string }[];
   // 左下のアカウント欄
   account: ReactNode;
 };
 
-export function SessionNav({ feed, teamId, onAllTeams, mode, onMode, account }: SessionNavProps) {
+export function SessionNav({ feed, teamId, onAllTeams, mode, onMode, owned, account }: SessionNavProps) {
   const { t } = useI18n();
   const rows = inTeam(feed.rows, teamId);
   const others = teamId === null ? [] : feed.rows.filter((row) => row.teamId !== teamId);
@@ -53,7 +55,7 @@ export function SessionNav({ feed, teamId, onAllTeams, mode, onMode, account }: 
   return (
     <>
       <nav className="nd-sessions" aria-label={t("local.list.title")}>
-        <NewSession />
+        <NewSession feed={feed} teamId={teamId} owned={owned} />
         <div className="nd-modes" role="group" aria-label={t("local.list.mode.label")}>
           {(["state", "machine"] as const).map((value) => (
             <button key={value} type="button" aria-pressed={mode === value} onClick={() => onMode(value)}>
@@ -97,7 +99,7 @@ function FeedNotice({ feed }: { feed: SessionFeed }) {
   );
 }
 
-function NewSession() {
+function NewSession({ feed, teamId, owned }: Pick<SessionNavProps, "feed" | "teamId" | "owned">) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   return (
@@ -105,27 +107,8 @@ function NewSession() {
       <Button variant="primary" onClick={() => setOpen(true)}>
         {t("local.list.new.action")}
       </Button>
-      <NewSessionDialog open={open} onClose={() => setOpen(false)} />
+      <NewSessionDialog open={open} onClose={() => setOpen(false)} feed={feed} teamId={teamId} owned={owned} />
     </>
-  );
-}
-
-/** 画面からセッションを始める操作は後の課題（#627）が作る。それまでは、始め方とマシンの登録の場所を案内する */
-export function NewSessionDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { t } = useI18n();
-  const navigate = useNavigate();
-  return (
-    <ConfirmDialog
-      open={open}
-      title={t("local.list.new.action")}
-      body={t("local.list.new.body")}
-      confirmLabel={t("local.list.new.machines")}
-      onConfirm={() => {
-        onClose();
-        void navigate(routePath("R19"));
-      }}
-      onClose={onClose}
-    />
   );
 }
 

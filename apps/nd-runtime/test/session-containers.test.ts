@@ -89,7 +89,7 @@ function fakeDocker() {
 type FakeDocker = ReturnType<typeof fakeDocker>;
 
 const manager = (docker: FakeDocker, over: object = {}): SessionManager =>
-  createSessionManager({ dir: root, machineId: MACHINE_ID, docker: docker.runner, collectorName: "nd-relay-collector", bundlePath: join(root, "nd-runtime.mjs"), wait: async () => undefined, onReport: () => undefined, onProblem: () => undefined, ...over });
+  createSessionManager({ dir: root, machineId: MACHINE_ID, docker: docker.runner, collectorName: "nd-relay-collector", bundlePath: join(root, "nd-runtime.mjs"), wait: async () => undefined, freeMemory: () => 4096, onReport: () => undefined, onProblem: () => undefined, ...over });
 const instruction = (over: Partial<SessionInstruction> = {}): SessionInstruction => ({ session_id: SES, generation: 1, kind: "start", repository: "acme/web", branch: null, confirmed: null, team_id: TEAM, ...over });
 /** 指示を 1 つ終わらせ、できた知らせを送ったことにして返す */
 const process = async (m: SessionManager, ...instructions: SessionInstruction[]): Promise<SessionReport[]> => {
@@ -113,7 +113,7 @@ describe("始める・停止・再開・削除", () => {
     const scripts = docker.calls.flatMap((c) => (c.includes("/opt/nd-session/session.sh") ? [c.slice(c.indexOf("/opt/nd-session/session.sh") + 1)] : []));
     expect(scripts).toEqual([["init", SES], ["access", "acme/web"], ["clone", "acme/web", "feature/login"], ["start", SES, "acme/web"]]);
     expect(docker.containers.get("nd-relay-collector")?.running).toBe(true);
-    expect(await m.state()).toEqual({ state: "ready", sessions: [{ session_id: SES, state: "running" }] });
+    expect(await m.state()).toEqual({ state: "ready", sessions: [{ session_id: SES, state: "running" }], free_memory_bytes: 4096 });
   });
 
   it("コンテナの名前・ホスト名・NDF_MACHINE を、セッションごとに固定する", async () => {
@@ -204,7 +204,7 @@ describe("始める・停止・再開・削除", () => {
     docker.version = "25.0.3";
     expect(await process(manager(docker), instruction())).toMatchObject([{ kind: "failed", step: "image", problem: { code: "docker_too_old" } }]);
     const none = manager(docker, { docker: async () => Promise.reject(Object.assign(new Error("spawn docker ENOENT"), { code: "ENOENT" })) });
-    expect(await none.state()).toEqual({ state: "docker_unavailable" });
+    expect(await none.state()).toEqual({ state: "docker_unavailable", free_memory_bytes: 4096 });
     expect(await process(none, instruction())).toMatchObject([{ kind: "failed", step: "image", problem: { code: "docker_unavailable" } }]);
   });
 
@@ -364,8 +364,9 @@ describe("runCommand: セッションのコンテナの指示", () => {
     await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
     h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")) });
     await h.runUntil(() => server.sessionReports.some((r) => r.kind === "running") && server.heartbeats.at(-1)?.containers?.sessions?.length === 1);
-    expect(server.heartbeats[0]?.containers).toEqual({ state: "ready", sessions: [] });
-    expect(server.heartbeats.at(-1)?.containers).toEqual({ state: "ready", sessions: [{ session_id: SES, state: "running" }] });
+    expect(server.heartbeats[0]?.containers).toMatchObject({ state: "ready", sessions: [] });
+    expect(server.heartbeats.at(-1)?.containers).toMatchObject({ state: "ready", sessions: [{ session_id: SES, state: "running" }] });
+    expect(server.heartbeats[0]?.containers?.free_memory_bytes).toBeGreaterThanOrEqual(0);
     expect(server.invalid).toBe(0);
   });
 
