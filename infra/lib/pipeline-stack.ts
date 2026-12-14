@@ -18,7 +18,7 @@ import {
 } from "aws-cdk-lib/aws-codepipeline-actions";
 import { CfnConnection } from "aws-cdk-lib/aws-codestarconnections";
 import { SnsTopic } from "aws-cdk-lib/aws-events-targets";
-import { PolicyStatement, Role, ServicePrincipal } from "aws-cdk-lib/aws-iam";
+import { Effect, PolicyStatement, Role, ServicePrincipal } from "aws-cdk-lib/aws-iam";
 import { BlockPublicAccess, Bucket, BucketEncryption } from "aws-cdk-lib/aws-s3";
 import { Topic } from "aws-cdk-lib/aws-sns";
 import { EmailSubscription } from "aws-cdk-lib/aws-sns-subscriptions";
@@ -35,6 +35,7 @@ import {
   applyTags,
   cdkRoleArn,
   deployRoleName,
+  installationPrefixes,
   launchDeclaredParameterName,
   pipelineResourceNames,
   settingsParameterName,
@@ -392,16 +393,21 @@ export class PipelineStack extends Stack {
       }),
     );
     // db-users を作り直す反映の前の検査（#4 の決定 6）。反映済みのアプリのスタックのテンプレートと、db-users の行の数だけを読む。
-    // 数えるのは反映済みの名前の表で、名前を変える反映では次の名前と違うため、表を名前で絞らず、件数だけの Scan に絞る
+    // 数えるのは反映済みの名前の表で、名前を変える反映では次の名前と違い、合成のときに分からない。
+    // この設置の表の名前の頭で絞り、件数だけの Scan に絞る。資源の * は / にも当たるので、索引は拒む文で外す（#595）
+    const installationTables = arn("dynamodb", `table/${installationPrefixes(s).resource}-*`);
     deployProject.addToRolePolicy(
       new PolicyStatement({ actions: ["cloudformation:GetTemplate"], resources: [arn("cloudformation", `stack/${appStack}/*`)] }),
     );
     deployProject.addToRolePolicy(
       new PolicyStatement({
         actions: ["dynamodb:Scan"],
-        resources: [arn("dynamodb", "table/*")],
+        resources: [installationTables],
         conditions: { StringEquals: { "dynamodb:Select": "COUNT" } },
       }),
+    );
+    deployProject.addToRolePolicy(
+      new PolicyStatement({ effect: Effect.DENY, actions: ["dynamodb:Scan"], resources: [`${installationTables}/index/*`] }),
     );
     return deployProject;
   }
