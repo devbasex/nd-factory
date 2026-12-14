@@ -1,12 +1,12 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 // 枠の動き（docs/nd-factory/detail/web-routes.md の「ナビゲーション」と web-foundation.md の「端末の幅」）。
-// キーボードでの移動・下端の帯・持ち主のチームの行き先・主操作の固定の帯・横にしたスマートフォン
+// キーボードでの移動・下端の帯・設定の区分のタブ・主操作の固定の帯・横にしたスマートフォン
 
 const DUMMY = "http://localhost:4174";
 const TEAM_A = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
 const PROJECT_A = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
-const TEAM_PATHS = [`/t/${TEAM_A}`, `/t/${TEAM_A}/execution`, `/t/${TEAM_A}/usage`, `/t/${TEAM_A}/audit`];
+const TEAM_PATH = `/t/${TEAM_A}`;
 
 const teams = (page: Page) => page.locator(".nd-teams");
 const account = (page: Page) => page.locator(".nd-account");
@@ -68,7 +68,7 @@ test("キーボードだけで、チームの切り替え・セッションの�
   await tabTo(page, account(page).getByRole("link", { name: "設定" }));
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(`${DUMMY}/me`);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("自分の設定");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("設定");
   expect(await fits(page)).toBe(true);
 });
 
@@ -90,21 +90,36 @@ test("下端の帯に、つながりとマシンの起動中の数を出し、�
   await expect(bar.locator("[data-fact]")).toHaveText(["○ つながっていません"]);
 });
 
-test("持ち主のチームの画面だけに、管理の画面の行き先を出す", async ({ page }) => {
-  const links = page.locator(".nd-team-links a");
-  await page.goto(`${DUMMY}${TEAM_PATHS[0]}?role=owner`);
-  await expect(links).toHaveText(["チーム", "実行の場所", "使える量と費用", "操作の記録"]);
-  expect(await links.evaluateAll((all) => all.map((a) => a.getAttribute("href")))).toEqual(TEAM_PATHS);
-  await links.nth(2).click();
-  await expect(page).toHaveURL(`${DUMMY}${TEAM_PATHS[2]}`);
-  await expect(page.locator('.nd-team-links [aria-current="page"]')).toHaveText("使える量と費用");
+test("設定の 3 つの区分をタブで行き来し、今の区分に印を付ける（#621）", async ({ page }) => {
+  const tabs = page.locator(".nd-settings-tabs a");
+  await page.goto(`${DUMMY}${TEAM_PATH}`);
+  await expect(page.locator('main [data-state="loading"]')).toHaveCount(0);
+  await expect(tabs).toHaveText([/^自分/, /^自分のマシン/, /^チーム/]);
+  expect(await tabs.evaluateAll((all) => all.map((a) => a.getAttribute("href")))).toEqual(["/me", "/me/machines", TEAM_PATH]);
+  await expect(page.locator('.nd-settings-tabs [aria-current="page"]')).toHaveAttribute("data-tab", "team");
+  await tabs.nth(1).click();
+  await expect(page).toHaveURL(`${DUMMY}/me/machines`);
+  await expect(page.locator('.nd-settings-tabs [aria-current="page"]')).toHaveAttribute("data-tab", "machines");
+  await tabs.nth(0).click();
+  await expect(page).toHaveURL(`${DUMMY}/me`);
+  await expect(page.locator('[data-item="teams"]')).toBeVisible();
+  expect(await fits(page)).toBe(true);
+});
 
-  await page.goto(`${DUMMY}/p/${PROJECT_A}?role=owner`);
-  await expect(page.locator("main h1")).toBeVisible();
-  await expect(links).toHaveCount(0);
-  await page.goto(`${DUMMY}${TEAM_PATHS[0]}?role=member`);
-  await expect(page.locator('[data-section="seats"]')).toBeVisible();
-  await expect(links).toHaveCount(0);
+test("やめた設定の URL は、設定の「チーム」の項目へ移して開く（#621）", async ({ page }) => {
+  const opened = (item: string) => page.locator(`[data-item="${item}"] > button`);
+  for (const [old, item] of [
+    [`/t/${TEAM_A}/usage`, "usage"],
+    [`/t/${TEAM_A}/audit`, "audit"],
+    [`/t/${TEAM_A}/projects/new`, "projects"],
+    [`/p/${PROJECT_A}/settings`, "projects"],
+  ] as const) {
+    await page.goto(`${DUMMY}${old}`);
+    await expect(page).toHaveURL(new RegExp(`/t/${TEAM_A}\\?.*item=${item}`));
+    await expect(opened(item)).toHaveAttribute("aria-expanded", "true");
+  }
+  await page.goto(`${DUMMY}/t/${TEAM_A}/execution`);
+  await expect(page).toHaveURL(`${DUMMY}${TEAM_PATH}`);
 });
 
 test("スマートフォンの幅では、画面の主操作を、下端の固定の帯に出す", async ({ page }) => {
@@ -170,9 +185,9 @@ const FOCUS_PATHS = [
   "/approvals",
   "/me",
   `/p/${PROJECT_A}`,
-  `/p/${PROJECT_A}/settings`,
+  "/me/machines",
   `/p/${PROJECT_A}/approvals/apr_01935b4e-7c2a-7d10-8f3e-00000000d002`,
-  TEAM_PATHS[0]!,
+  TEAM_PATH,
 ];
 
 for (const path of FOCUS_PATHS) {

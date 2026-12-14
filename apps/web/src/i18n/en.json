@@ -137,6 +137,9 @@
     },
     "localSession": {
       "title": "Local conversation"
+    },
+    "machines": {
+      "title": "Your machines"
     }
   },
   "state": {
@@ -1704,5 +1707,91 @@
   },
   "plans": {
     "unlimited": "Unlimited"
+  },
+  "settings": {
+    "title": "Settings",
+    "attentionCount_one": "{{count}} needs attention",
+    "attentionCount_other": "{{count}} need attention",
+    "attention": {
+      "noTeam": "You need to create a team",
+      "noMachine": "You need a machine to run Claude sessions",
+      "machine": "A machine's environment needs attention"
+    },
+    "next": {
+      "title": "Next step",
+      "act": "Take care of it",
+      "none": "No settings need attention"
+    },
+    "tabs": {
+      "label": "Settings sections",
+      "me": "You",
+      "machines": "Your machines",
+      "team": "Team"
+    },
+    "states": {
+      "done": "Set",
+      "unset": "Not set",
+      "action": "Needs attention"
+    },
+    "me": {
+      "profile": "General",
+      "noName": "No display name",
+      "logins": "Sign-in methods",
+      "notifications": "Notifications",
+      "notificationsNone": "Get approval requests and more even when the app is closed",
+      "notificationsCount_one": "{{count}} destination",
+      "notificationsCount_other": "{{count}} destinations",
+      "delegations": "Delegations",
+      "delegationsCount_one": "{{count}} active delegation",
+      "delegationsCount_other": "{{count}} active delegations",
+      "teams": "Your teams",
+      "teamsLead": "Create a team, or join one from an invitation link.",
+      "manage": "Manage",
+      "view": "View",
+      "leave": "Leave",
+      "leaveTitle": "Leave the team",
+      "leaveBody": "You will leave {{name}}. You will no longer see the team's projects and sessions. To come back, accept a new invitation. The last owner cannot leave.",
+      "left": "You left the team"
+    },
+    "machines": {
+      "choose": "Machine to set up",
+      "register": "Machine registration",
+      "registerValue": "You need a machine to run Claude sessions",
+      "registerLead": "Register your own computer, or a server you can reach over SSH.",
+      "environment": "Environment",
+      "suspended": "Sending is suspended",
+      "containers": "Containers",
+      "containersNone": "Created automatically when you start a session",
+      "containersCount_one": "{{count}} collected place",
+      "containersCount_other": "{{count}} collected places",
+      "limits": "Concurrency limit",
+      "limitsUnknown": "The machine has not reported it yet",
+      "removal": "Remove registration",
+      "removalValue": "When you stop using it, or it is lost or stolen",
+      "removalLead": "After removal, you can no longer start sessions on this machine."
+    },
+    "team": {
+      "choose": "Team to set up",
+      "ownerOnly": "Only owners can change these settings. Members see only what they can read.",
+      "name": "Team name",
+      "members": "Members and invitations",
+      "memberCount_one": "{{count}} member",
+      "memberCount_other": "{{count}} members",
+      "invitingCount_one": "{{count}} invited",
+      "invitingCount_other": "{{count}} invited",
+      "github": "GitHub connection",
+      "githubNone": "Needed to create projects",
+      "githubMember": "The team's projects use repositories connected by an owner. Members need no setup.",
+      "repositoryCount_one": "{{count}} repository",
+      "repositoryCount_other": "{{count}} repositories",
+      "projects": "Projects",
+      "editProject": "Settings",
+      "viewProject": "View",
+      "backToProjects": "Back to projects",
+      "usage": "Usage and limits",
+      "audit": "Audit log",
+      "auditOwner": "Records of approvals, invitations, and setting changes",
+      "auditMember": "Records of your own operations"
+    }
   }
 }

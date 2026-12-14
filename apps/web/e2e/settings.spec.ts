@@ -2,7 +2,8 @@ import { expect, type Page, test } from "@playwright/test";
 import { resetDevice } from "./support/combos.ts";
 import { smallTargets } from "./support/measure.ts";
 
-// 設定の画面を、生成したサンプルのダミーで通して確かめる。R14 自分の設定（#28 の受け入れ条件 16）。
+// 設定の画面を、生成したサンプルのダミーで通して確かめる。設定の「自分」（R14。#28 の受け入れ条件 16）・「自分のマシン」（R19）・
+// 「チーム」（R9）。項目は ?item= で開いて操作する（#621）。
 // empty の見本は、呼び名が未設定でサインインの手段が 1 つだけの利用者（packages/contracts/src/operations/users.ts）
 
 const DUMMY = "http://localhost:4174";
@@ -15,7 +16,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("R14 は、つなぐアカウントを確認のダイアログで出し、「つなぐ」を押したときだけ結ぶ", async ({ page }) => {
-  await page.goto(`${DUMMY}/me?scenario=empty`);
+  await page.goto(`${DUMMY}/me?scenario=empty&item=logins`);
   // 最後の 1 つの手段には「外す」を出さない
   const google = main(page).locator('[data-login="google"]');
   await expect(google).toContainText("ops@example.com");
@@ -39,10 +40,10 @@ test("R14 は、つなぐアカウントを確認のダイアログで出し、�
   expect(await smallTargets(page)).toEqual([]);
 });
 
-test("R14 の手元のマシンの登録は 3 つの手順で token を 1 度だけ出し、閉じた後の画面に出さない", async ({ page }) => {
-  await page.goto(`${DUMMY}/me`);
+test("R19 の手元のマシンの登録は 3 つの手順で token を 1 度だけ出し、閉じた後の画面に出さない", async ({ page }) => {
+  await page.goto(`${DUMMY}/me/machines`);
   const section = page.locator('main [data-part="local-machines"]');
-  await expect(section.locator("[data-machine]")).toHaveCount(3);
+  await expect(section.locator('[data-part="machine-select"] option')).toHaveCount(3);
   await section.getByRole("button", { name: "マシンを登録", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.locator('[data-step="1"]')).toContainText("SHA-256");
@@ -63,7 +64,7 @@ test("R14 の手元のマシンの登録は 3 つの手順で token を 1 度だ
 });
 
 test("R14 の通知先は、危険の説明を先に出してから、足すときと一覧で詳しい内容を出すかを選べる（#606）", async ({ page }) => {
-  await page.goto(`${DUMMY}/me`);
+  await page.goto(`${DUMMY}/me?item=notifications`);
   const section = page.locator('main [data-part="notification-targets"]');
   await expect(section.locator("[data-target]")).toHaveCount(2);
   const dialog = page.getByRole("dialog");
@@ -105,7 +106,7 @@ test("R14 の通知先は、危険の説明を先に出してから、足すと�
 });
 
 test("R14 の委任の発行のダイアログは token を 1 度だけ出し、閉じた後の画面に出さない", async ({ page }) => {
-  await page.goto(`${DUMMY}/me`);
+  await page.goto(`${DUMMY}/me?item=delegations`);
   await expect(main(page).locator("[data-delegation]").first()).toBeVisible();
   await button(page, "委任を発行する").click();
   const dialog = page.getByRole("dialog");
@@ -122,7 +123,7 @@ test("R14 の委任の発行のダイアログは token を 1 度だけ出し、
 });
 
 test("R14 で今サインインしている手段を外すと、確認の後にサインインの画面へ移る", async ({ page }) => {
-  await page.goto(`${DUMMY}/me`);
+  await page.goto(`${DUMMY}/me?item=logins`);
   const google = main(page).locator('[data-login="google"]');
   await expect(google).toContainText("ops@example.com");
   await google.getByRole("button", { name: "外す", exact: true }).click();
@@ -132,7 +133,7 @@ test("R14 で今サインインしている手段を外すと、確認の後に�
   await expect(dialog).toContainText("この端末からサインアウトします");
   await dialog.getByRole("button", { name: "やめる", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page).toHaveURL(`${DUMMY}/me`);
+  await expect(page).toHaveURL(`${DUMMY}/me?item=logins`);
 
   await google.getByRole("button", { name: "外す", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "外す", exact: true }).click();
@@ -140,26 +141,45 @@ test("R14 で今サインインしている手段を外すと、確認の後に�
   await expect(page.getByRole("button", { name: "Google でサインイン", exact: true })).toBeVisible();
 });
 
-// R8 プロジェクトの設定・R10 プロジェクトを作る（#28 の受け入れ条件 20）。見本のプロジェクトとチーム
-// （packages/contracts/src/operations/projects.ts・teams.ts）
+test("R14 の所属チームから、確認の後に自分で抜ける。最後の持ち主は抜けられず、理由を出す（#621）", async ({ page }) => {
+  for (const [query, text] of [
+    ["", "チームから抜けました"],
+    ["&failure=last_owner", "チームの持ち主が 0 人になるため、操作できません。先に別の人を持ち主にしてください"],
+  ] as const) {
+    await page.goto(`${DUMMY}/me?item=teams${query}`);
+    const row = main(page).locator('[data-section="my-teams"] [data-team]', { hasText: "acme-lab" });
+    await row.getByRole("button", { name: "抜ける", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("acme-lab");
+    await dialog.getByRole("button", { name: "抜ける", exact: true }).click();
+    await expect(main(page).locator('[data-section="my-teams"]')).toContainText(text);
+  }
+  expect(await smallTargets(page)).toEqual([]);
+});
+
+// 設定の「チーム」の「プロジェクト」の項目の、プロジェクトの設定と作る欄（旧 R8・R10。#28 の受け入れ条件 20）。
+// 見本のプロジェクトとチーム（packages/contracts/src/operations/projects.ts・teams.ts）
 const PROJECT_A = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 const TEAM_A = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
 const TEAM_B = "team_01935b4e-7c2a-7d10-8f3e-00000000a002";
-const settingsUrl = `${DUMMY}/p/${PROJECT_A}/settings`;
-const assignment = (page: Page) => main(page).locator('[data-section="assignment"]');
+const settingsUrl = `${DUMMY}/t/${TEAM_A}?item=projects&project=${PROJECT_A}`;
+const newUrl = `${DUMMY}/t/${TEAM_A}?item=projects&new=1`;
+const item = (page: Page, id: string) => main(page).locator(`[data-item="${id}"] .nd-settings-body`);
+const assignment = (page: Page) => item(page, "projects").locator('[data-section="assignment"]');
+const note = (page: Page) => main(page).locator('[data-part="note"]:visible');
 
 for (const [reason, text] of [
   ["project_transfer_in_progress", "プロジェクトの割り当てを移している途中です"],
   ["credential_rotation_in_progress", "資格情報を差し替えている途中です"],
 ] as const) {
-  test(`R8 で割り当てを移すが 409 ${reason} を受けると、理由の文言を出し、確定しない`, async ({ page }) => {
-    await page.goto(`${settingsUrl}?failure=${reason}`);
+  test(`プロジェクトの設定で割り当てを移すが 409 ${reason} を受けると、理由の文言を出し、確定しない`, async ({ page }) => {
+    await page.goto(`${settingsUrl}&failure=${reason}`);
     await assignment(page).getByLabel("移す先のチーム").selectOption(TEAM_B);
     await assignment(page).getByRole("button", { name: "移す", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("終わっていないスプリント 2 件を取り消します");
     await dialog.getByRole("button", { name: "移す", exact: true }).click();
-    await expect(main(page).getByRole("alert")).toHaveText(text);
+    await expect(item(page, "projects").getByRole("alert")).toHaveText(text);
     // 確定していないので、移す先は無いままで、もう一度移せる
     await expect(assignment(page)).toContainText("移していません");
     await expect(assignment(page).getByRole("button", { name: "移す", exact: true })).toBeEnabled();
@@ -167,62 +187,64 @@ for (const [reason, text] of [
   });
 }
 
-test("R8 で割り当てを移すと、移す先と状態を出し、取り下げるを出す", async ({ page }) => {
+test("プロジェクトの設定で割り当てを移すと、移す先と状態を出し、取り下げるを出す", async ({ page }) => {
   await page.goto(settingsUrl);
   await expect(assignment(page)).toContainText("acme");
   await assignment(page).getByLabel("移す先のチーム").selectOption(TEAM_B);
   await assignment(page).getByRole("button", { name: "移す", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "移す", exact: true }).click();
-  await expect(main(page).locator('[data-part="note"]')).toHaveText("割り当てを移し始めました");
+  await expect(note(page)).toHaveText("割り当てを移し始めました");
   await expect(assignment(page)).toContainText("acme-lab");
   await expect(assignment(page)).toContainText("止めている途中");
   await expect(assignment(page).getByRole("button", { name: "取り下げる", exact: true })).toBeVisible();
   expect(await smallTargets(page)).toEqual([]);
 });
 
-test("R8 はメンバーに操作を出さず、読む項目だけを出す", async ({ page }) => {
-  await page.goto(`${settingsUrl}?role=member`);
-  await expect(main(page).locator('[data-section="name"]')).toContainText("acme-web");
-  await expect(main(page).locator('[data-section="repositories"] [data-repository]')).toHaveCount(2);
+test("プロジェクトの設定はメンバーに操作を出さず、読む項目だけを出す", async ({ page }) => {
+  await page.goto(`${settingsUrl}&role=member`);
+  const project = item(page, "projects");
+  await expect(project.locator('[data-section="name"]')).toContainText("acme-web");
+  await expect(project.locator('[data-section="repositories"] [data-repository]')).toHaveCount(2);
   await expect(assignment(page)).toContainText("移していません");
-  await expect(main(page).locator("button, select, input, textarea")).toHaveCount(0);
+  await expect(project.locator("button, select, input, textarea")).toHaveCount(0);
 });
 
-test("R10 で主のリポジトリを選ばずに作ると理由を出し、選んで作るとプロジェクトの設定へ移る", async ({ page }) => {
-  await page.goto(`${DUMMY}/t/${TEAM_A}/projects/new`);
-  await main(page).getByLabel("名前").fill("acme-new");
-  await main(page).locator('[data-candidate="acme/ui"] input[type="checkbox"]').check();
+test("プロジェクトを作る欄で主のリポジトリを選ばずに作ると理由を出し、選んで作るとプロジェクトの設定へ移る", async ({ page }) => {
+  await page.goto(newUrl);
+  const project = item(page, "projects");
+  await project.getByLabel("名前").fill("acme-new");
+  await project.locator('[data-candidate="acme/ui"] input[type="checkbox"]').check();
   await button(page, "作る").click();
-  await expect(main(page).locator('[data-field-error="primary_repository"]')).toHaveText("主のリポジトリを 1 つ選んでください");
-  await expect(page).toHaveURL(`${DUMMY}/t/${TEAM_A}/projects/new`);
+  await expect(project.locator('[data-field-error="primary_repository"]')).toHaveText("主のリポジトリを 1 つ選んでください");
+  await expect(page).toHaveURL(newUrl);
 
-  await main(page).locator('[data-candidate="acme/web"] input[type="radio"]').check();
+  await project.locator('[data-candidate="acme/web"] input[type="radio"]').check();
   await button(page, "作る").click();
-  await expect(page).toHaveURL(/\/p\/prj_[^/]+\/settings$/);
-  await expect(main(page).locator("[data-created]")).toHaveText("プロジェクトを作りました");
-  await expect(main(page).locator('[data-section="name"] input')).toHaveValue("acme-new-1");
+  await expect(page).toHaveURL(new RegExp(`/t/${TEAM_A}\\?item=projects&project=prj_[^&]+$`));
+  await expect(project.locator("[data-created]")).toHaveText("プロジェクトを作りました");
+  await expect(project.locator('[data-section="name"] input')).toHaveValue("acme-new-1");
 });
 
-test("R10 から GitHub へ移って App を入れ、R10 へ戻ってリポジトリを選ぶと、導入が結ばれる", async ({ page }) => {
+test("チームの GitHub との接続から GitHub へ移って App を入れ、戻ってリポジトリを選ぶと、導入が結ばれる", async ({ page }) => {
   // GitHub の代わり。App を入れる URL を開いたら、入れ終えたときと同じ戻り先へ返す
   await page.route("https://github.com/apps/**", (route) => {
     const state = new URL(route.request().url()).searchParams.get("state");
     return route.fulfill({ status: 302, headers: { location: `${DUMMY}/github/return?code=acme-code&installation_id=1001&setup_action=install&state=${state}` } });
   });
-  await page.goto(`${DUMMY}/t/${TEAM_A}/projects/new`);
+  await page.goto(`${DUMMY}/t/${TEAM_A}?item=github`);
   await button(page, "GitHub App を入れる").click();
-  const github = main(page).locator('[data-section="github"]');
+  const github = item(page, "github");
   await expect(github.locator('[data-link-installation="acme"] input')).toHaveCount(4);
-  await expect(page).toHaveURL(`${DUMMY}/t/${TEAM_A}/projects/new`);
+  await expect(page).toHaveURL(`${DUMMY}/t/${TEAM_A}?item=github`);
   expect(await smallTargets(page)).toEqual([]);
   await github.getByLabel("acme/api").uncheck();
   await button(page, "選んだリポジトリを結ぶ").click();
   await expect(github.locator('[data-part="github-note"]')).toHaveText("GitHub App を結びました");
 });
 
-test("R10 をメンバーが直に開くと、作る操作を出さずに持ち主に頼むよう案内する", async ({ page }) => {
-  await page.goto(`${DUMMY}/t/${TEAM_A}/projects/new?role=member`);
-  await expect(main(page).locator("[data-member]")).toHaveText("チームの持ち主に作成を頼んでください");
+test("プロジェクトを作る欄をメンバーが直に開くと、作る操作を出さずに持ち主に頼むよう案内する", async ({ page }) => {
+  await page.goto(`${newUrl}&role=member`);
+  await expect(item(page, "projects").locator("[data-member]")).toHaveText("チームの持ち主に作成を頼んでください");
   await expect(button(page, "作る")).toHaveCount(0);
 });
 
@@ -251,45 +273,45 @@ test("R9 を招待のリンクから開くと招待を受ける操作だけを�
   for (const name of MANAGE) await expect(button(page, name)).toHaveCount(0);
 });
 
-test("R9 はメンバーに全員の席を出し、管理の操作を出さない", async ({ page }) => {
-  await page.goto(`${teamUrl}?role=member`);
+test("R9 はメンバーに全員の席を出し、管理の操作を出さず、変えられるのはオーナーだけだと書く", async ({ page }) => {
+  await page.goto(`${teamUrl}?item=members&role=member`);
   await expect(teamSection(page, "name")).toContainText("acme");
   await expect(teamSection(page, "seats").locator("[data-seat]")).toHaveCount(3);
   await expect(teamSection(page, "invitations").locator("[data-invitation]")).toHaveCount(2);
   for (const name of MANAGE) await expect(button(page, name)).toHaveCount(0);
-  await expect(main(page).locator("[data-section] input, [data-section] select, [data-section] textarea")).toHaveCount(0);
+  await expect(main(page).locator('[data-item="name"], [data-item="members"]').locator("input, select, textarea")).toHaveCount(0);
+  await expect(main(page).locator('[data-part="owner-only"]')).toBeVisible();
 });
 
 test("R9 の持ち主は人を招くダイアログで招き、招待の一覧に出す", async ({ page }) => {
-  await page.goto(teamUrl);
+  await page.goto(`${teamUrl}?item=members`);
   await expect(teamSection(page, "invitations").locator("[data-invitation]")).toHaveCount(2);
   await button(page, "人を招く").click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("メールアドレス").fill("invited-1@example.com");
   await dialog.getByRole("button", { name: "招く", exact: true }).click();
-  await expect(main(page).locator('[data-part="note"]')).toHaveText("招きました");
+  await expect(note(page)).toHaveText("招きました");
   await expect(teamSection(page, "invitations").locator("[data-invitation]")).toHaveCount(3);
   await expect(teamSection(page, "invitations")).toContainText("invited-1@example.com");
   expect(await smallTargets(page)).toEqual([]);
 });
 
 test("R9 で受け入れ待ちの割り当てを受け入れると、確認の後に確定する", async ({ page }) => {
-  await page.goto(teamUrl);
+  await page.goto(`${teamUrl}?item=projects`);
   const row = teamSection(page, "transfers").locator("[data-transfer]", { hasText: "acme-api" });
   await row.getByRole("button", { name: "受け入れる", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("acme-lab の「acme-api」");
   await dialog.getByRole("button", { name: "受け入れる", exact: true }).click();
-  await expect(main(page).locator('[data-part="note"]')).toHaveText("割り当てを受け入れました");
+  await expect(note(page)).toHaveText("割り当てを受け入れました");
 });
 
-// R11 実行の場所・R12 使える量と費用・R13 操作の記録（#28 の受け入れ条件 18）。見本のチームの値
-// （packages/contracts/src/operations/execution.ts・usage.ts・delegations.ts）
-const executionUrl = `${DUMMY}/t/${TEAM_A}/execution`;
-const usageUrl = `${DUMMY}/t/${TEAM_A}/usage`;
-const auditUrl = `${DUMMY}/t/${TEAM_A}/audit`;
+// 設定の「チーム」の利用量と上限・監査ログ（旧 R12・R13。#28 の受け入れ条件 18）。見本のチームの値
+// （packages/contracts/src/operations/usage.ts・delegations.ts）
+const usageUrl = `${DUMMY}/t/${TEAM_A}?item=usage`;
+const auditUrl = `${DUMMY}/t/${TEAM_A}?item=audit`;
 
-test("R12 で月間上限額を今月の使った額より小さくして保存しようとすると、確認のダイアログを出してから保存する", async ({ page }) => {
+test("利用量と上限で月間上限額を今月の使った額より小さくして保存しようとすると、確認のダイアログを出してから保存する", async ({ page }) => {
   await page.goto(usageUrl);
   await expect(teamSection(page, "usage")).toContainText("$123.45");
   await main(page).getByLabel("月間上限額", { exact: true }).fill("100");
@@ -299,55 +321,38 @@ test("R12 で月間上限額を今月の使った額より小さくして保存�
   // 「やめる」なら保存しない
   await dialog.getByRole("button", { name: "やめる", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(main(page).locator('[data-part="note"]')).toHaveCount(0);
+  await expect(note(page)).toHaveCount(0);
 
   await button(page, "上限額を保存する").click();
   await page.getByRole("dialog").getByRole("button", { name: "保存する", exact: true }).click();
-  await expect(main(page).locator('[data-part="note"]')).toHaveText("上限額を保存しました");
+  await expect(note(page)).toHaveText("上限額を保存しました");
   await expect(main(page).locator('[data-part="cap"]')).toContainText("$100.00");
   expect(await smallTargets(page)).toEqual([]);
 });
 
-test("R12 で使った額以上の上限額は、確認のダイアログなしで保存する", async ({ page }) => {
+test("利用量と上限で使った額以上の上限額は、確認のダイアログなしで保存する", async ({ page }) => {
   await page.goto(usageUrl);
   await main(page).getByLabel("月間上限額", { exact: true }).fill("200");
   await button(page, "上限額を保存する").click();
-  await expect(main(page).locator('[data-part="note"]')).toHaveText("上限額を保存しました");
+  await expect(note(page)).toHaveText("上限額を保存しました");
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-test("R11 は持ち込みのキーを足しても、キーの値を画面に出さない", async ({ page }) => {
-  await page.goto(executionUrl);
-  await expect(teamSection(page, "keys").locator("[data-key]")).toHaveCount(2);
-  await button(page, "キーを足す").click();
-  const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("提供元").fill("acme-inference");
-  await dialog.getByLabel("キー").fill("example-model-key-value");
-  await dialog.getByRole("button", { name: "足す", exact: true }).click();
-  await expect(main(page).locator('[data-part="note"]')).toHaveText("キーを足しました");
-  await expect(teamSection(page, "keys").locator("[data-key]")).toHaveCount(3);
-  await expect(page.getByText("example-model-key-value")).toHaveCount(0);
-  expect(await page.content()).not.toContain("example-model-key-value");
-  expect(await smallTargets(page)).toEqual([]);
-});
-
-test("R11・R12 のメンバーには変える操作を出さず、読む項目は出す", async ({ page }) => {
-  await page.goto(`${executionUrl}?role=member`);
-  await expect(teamSection(page, "settings")).toContainText("サービスの実行環境");
-  // 手元のマシンは R14 へ移したので、R11 には出さない
-  await expect(main(page).locator('[data-section="machines"], [data-machine]')).toHaveCount(0);
-  for (const name of ["変える", "キーを足す", "外す"]) await expect(button(page, name)).toHaveCount(0);
-  await page.goto(`${usageUrl}?role=member`);
+test("利用量と上限のメンバーには変える操作を出さず、読む項目は出す。実行の場所の項目は出さない", async ({ page }) => {
+  await page.goto(`${usageUrl}&role=member`);
   await expect(teamSection(page, "usage")).toContainText("$123.45");
   await expect(button(page, "上限額を保存する")).toHaveCount(0);
   await expect(main(page).getByLabel("月間上限額", { exact: true })).toHaveCount(0);
+  // 選べる実行の場所が自分のマシンだけの間は、項目を出さない（web-routes.md の「やめるルート」）
+  await expect(main(page).locator("[data-item]")).toHaveCount(6);
+  await expect(main(page).locator('[data-item="execution"]')).toHaveCount(0);
 });
 
-test("R13 は記録の項目を出し、メンバーには自分と自分の委任の記録だけを出して主体の絞り込みを出さない", async ({ page }) => {
+test("監査ログは記録の項目を出し、メンバーには自分と自分の委任の記録だけを出して主体の絞り込みを出さない", async ({ page }) => {
   await page.goto(auditUrl);
   await expect(main(page).locator("[data-record]")).toHaveCount(4);
   await expect(main(page).getByLabel("主体")).toBeVisible();
-  await page.goto(`${auditUrl}?role=member`);
+  await page.goto(`${auditUrl}&role=member`);
   await expect(main(page).locator("[data-record]")).toHaveCount(2);
   await expect(main(page).getByLabel("主体")).toHaveCount(0);
   await expect(main(page).getByLabel("入口")).toBeVisible();

@@ -287,14 +287,14 @@ describe("GitHub App を結ぶ戻り（#259）", () => {
   const GITHUB_RETURN = "https://app.example.com/github/return?code=a&state=b";
   const FLOW = JSON.stringify({ teamId: "team_acme", state: "b" });
 
-  it("認可コードを保存してから、始めたチームの R10 へ履歴を置き換え、サインインの戻りとして扱わない", async () => {
+  it("認可コードを保存してから、始めたチームの設定の GitHub の項目へ履歴を置き換え、サインインの戻りとして扱わない", async () => {
     await cachedSignin();
     const s = setup({ href: GITHUB_RETURN });
     s.session.set("nd.github", FLOW);
     let saved: unknown = null;
     vi.mocked(s.deps.history.replaceState).mockImplementation(() => void (saved = JSON.parse(s.session.get("nd.github")!)));
     as(await boot(s.deps), "ready");
-    expect(s.deps.history.replaceState).toHaveBeenCalledWith(null, "", "/t/team_acme/projects/new");
+    expect(s.deps.history.replaceState).toHaveBeenCalledWith(null, "", "/t/team_acme?item=github");
     expect(saved).toMatchObject({ returned: { code: "a" } });
     expect(s.auth.signinRedirectCallback).not.toHaveBeenCalled();
   });

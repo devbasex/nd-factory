@@ -47,6 +47,7 @@ const SHAPED: readonly string[] = [
   "seats.list",
   "seats.update",
   "seats.delete",
+  "seats.leave",
   "invitations.list",
   "invitations.create",
   "invitations.accept",
@@ -171,12 +172,12 @@ const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 90 と自分向けの 20 を登録する", () => {
-    expect(USER_ROWS).toHaveLength(90);
+  it("利用者向けの 91 と自分向けの 20 を登録する", () => {
+    expect(USER_ROWS).toHaveLength(91);
     expect(SELF_ROUTES).toHaveLength(20);
-    expect(userOps).toHaveLength(90);
+    expect(userOps).toHaveLength(91);
     expect(selfOps).toHaveLength(20);
-    expect(OPERATIONS).toHaveLength(110);
+    expect(OPERATIONS).toHaveLength(111);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {
@@ -308,9 +309,9 @@ describe("OPERATIONS", () => {
     expect(OPERATIONS.filter((op) => op.ownerOnly).every((op) => op.access === "write")).toBe(true);
   });
 
-  // 最後の持ち主を拒む 409 last_owner は、席の役割を変える・席を外す 2 操作だけが返す（docs/nd-factory/detail/users-and-teams.md の「持ち主を 0 人にしない」）
-  it("last_owner（409）は seats.update と seats.delete だけが持ち、既存の失敗も残る", () => {
-    const LAST_OWNER_OPS = ["seats.update", "seats.delete"];
+  // 最後の持ち主を拒む 409 last_owner は、席の役割を変える・席を外す・自分の席を外す 3 操作だけが返す（docs/nd-factory/detail/users-and-teams.md の「持ち主を 0 人にしない」）
+  it("last_owner（409）は seats.update と seats.delete と seats.leave だけが持ち、既存の失敗も残る", () => {
+    const LAST_OWNER_OPS = ["seats.update", "seats.delete", "seats.leave"];
     const failuresOf = (op: OperationDef) => itemReasonsOf(op).map((r) => [r.code, r.status]);
     const hasLastOwner = OPERATIONS.filter((op) => failuresOf(op).some(([code]) => code === "last_owner")).map((op) => op.name);
     expect(hasLastOwner).toEqual(LAST_OWNER_OPS);
@@ -364,6 +365,7 @@ const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "repositories.remove": ["repo_id"],
   "seats.delete": ["team_id", "user_id"],
   "seats.update": ["team_id", "user_id"],
+  "seats.leave": ["team_id"],
   "sprints.cancel": ["sprint_id"],
   "lanes.resume": ["lane_id"],
   "delegations.create": "item",
@@ -402,9 +404,9 @@ describe("同じ対象の決まり", () => {
     }
   });
 
-  it("形の決まった書く操作は 52 件で、決まりが表と一致する", () => {
+  it("形の決まった書く操作は 53 件で、決まりが表と一致する", () => {
     const shapedWrites = OPERATIONS.filter((op) => op.access === "write" && !isPending(op.item));
-    expect(shapedWrites).toHaveLength(52);
+    expect(shapedWrites).toHaveLength(53);
     const actual = Object.fromEntries(shapedWrites.map((op) => [op.name, op.sameTarget]));
     expect(actual).toEqual(SAME_TARGETS);
   });

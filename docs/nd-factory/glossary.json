@@ -68,8 +68,14 @@
     {
       "term": "最後の持ち主",
       "context": "identity",
-      "meaning": "チームの持ち主の席のうち、外す・メンバーにすると持ち主の席が 0 になる席。ほかに持ち主の席が無い持ち主の席である。その操作は 409 `last_owner` で拒む",
+      "meaning": "チームの持ち主の席のうち、外す・メンバーにする・本人が抜けると持ち主の席が 0 になる席。ほかに持ち主の席が無い持ち主の席である。その操作は 409 `last_owner` で拒む",
       "source": "docs/nd-factory/detail/users-and-teams.md"
+    },
+    {
+      "term": "自分のマシン",
+      "context": "local",
+      "meaning": "設定の 3 つの区分（自分・自分のマシン・チーム）の 1 つで、自分が登録したマシンを選び、登録・動作環境・登録の解除を行う所。マシンはチームでなく本人に結ぶので、チームの区分に置かない",
+      "source": "docs/nd-factory/detail/web-screens.md"
     },
     {
       "term": "プロジェクト",

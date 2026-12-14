@@ -137,6 +137,9 @@
     },
     "localSession": {
       "title": "手元の会話"
+    },
+    "machines": {
+      "title": "自分のマシン"
     }
   },
   "state": {
@@ -1704,5 +1707,91 @@
   },
   "plans": {
     "unlimited": "上限なし"
+  },
+  "settings": {
+    "title": "設定",
+    "attentionCount_one": "要対応 {{count}} 件",
+    "attentionCount_other": "要対応 {{count}} 件",
+    "attention": {
+      "noTeam": "チームの作成が必要です",
+      "noMachine": "Claude セッションを動かすマシンが必要です",
+      "machine": "マシンの動作環境に対応が必要です"
+    },
+    "next": {
+      "title": "次にする対応",
+      "act": "対応する",
+      "none": "対応が必要な設定はありません"
+    },
+    "tabs": {
+      "label": "設定の区分",
+      "me": "自分",
+      "machines": "自分のマシン",
+      "team": "チーム"
+    },
+    "states": {
+      "done": "設定済み",
+      "unset": "未設定",
+      "action": "要対応"
+    },
+    "me": {
+      "profile": "一般",
+      "noName": "呼び名なし",
+      "logins": "サインイン方法",
+      "notifications": "通知",
+      "notificationsNone": "画面を開いていないときも、承認の依頼などを受け取れます",
+      "notificationsCount_one": "通知先 {{count}} 件",
+      "notificationsCount_other": "通知先 {{count}} 件",
+      "delegations": "委任",
+      "delegationsCount_one": "有効な委任 {{count}} 件",
+      "delegationsCount_other": "有効な委任 {{count}} 件",
+      "teams": "所属チーム",
+      "teamsLead": "チームを作成するか、招待リンクから参加してください。",
+      "manage": "管理",
+      "view": "表示",
+      "leave": "抜ける",
+      "leaveTitle": "チームから抜ける",
+      "leaveBody": "{{name}} から抜けます。チームのプロジェクトとセッションは見えなくなります。戻るには、もう一度招待を受けてください。最後のオーナーは抜けられません。",
+      "left": "チームから抜けました"
+    },
+    "machines": {
+      "choose": "設定するマシン",
+      "register": "マシンの登録",
+      "registerValue": "Claude セッションを動かすマシンが必要です",
+      "registerLead": "手元の PC か、SSH で接続できるサーバーを登録してください。",
+      "environment": "動作環境",
+      "suspended": "送信を一時停止しています",
+      "containers": "コンテナ",
+      "containersNone": "セッションを開始すると、自動で作成されます",
+      "containersCount_one": "集めている置き場 {{count}} 件",
+      "containersCount_other": "集めている置き場 {{count}} 件",
+      "limits": "同時実行の上限",
+      "limitsUnknown": "マシンがまだ知らせていません",
+      "removal": "登録の解除",
+      "removalValue": "使わなくなったとき、紛失・盗難のとき",
+      "removalLead": "解除すると、このマシンではセッションを開始できなくなります。"
+    },
+    "team": {
+      "choose": "設定するチーム",
+      "ownerOnly": "変えられるのはオーナーだけです。メンバーには、見られる項目だけを出しています。",
+      "name": "チームの名前",
+      "members": "メンバーと招待",
+      "memberCount_one": "{{count}} 人",
+      "memberCount_other": "{{count}} 人",
+      "invitingCount_one": "招待中 {{count}} 人",
+      "invitingCount_other": "招待中 {{count}} 人",
+      "github": "GitHub との接続",
+      "githubNone": "プロジェクトの作成に必要です",
+      "githubMember": "チームのプロジェクトは、オーナーが接続したリポジトリを使います。メンバーの設定は要りません。",
+      "repositoryCount_one": "リポジトリ {{count}} 件",
+      "repositoryCount_other": "リポジトリ {{count}} 件",
+      "projects": "プロジェクト",
+      "editProject": "設定",
+      "viewProject": "表示",
+      "backToProjects": "プロジェクトの一覧へ戻る",
+      "usage": "利用量と上限",
+      "audit": "監査ログ",
+      "auditOwner": "承認・招待・設定の変更の記録",
+      "auditMember": "自分の操作の記録"
+    }
   }
 }

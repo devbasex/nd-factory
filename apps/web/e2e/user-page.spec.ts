@@ -40,7 +40,7 @@ test("login_ready が偽なら、設定の待ちを示してログインへ送�
 
 test("サインインの戻りの後に sessions.create、users.get の順に呼び、利用者を表示する。読み直しは IdP へ送らない", async ({ page, baseURL }) => {
   const rec = await stubNetwork(page, { loginReady: true, finishLogin: true });
-  await signIn(page, "/me");
+  await signIn(page, "/me?item=profile");
 
   await expect(page.getByText(USER_ID)).toBeVisible();
   await expect(page.locator(`time[datetime="${CREATED_AT}"]`).first()).toBeVisible();
@@ -59,7 +59,7 @@ test("サインインの戻りの後に sessions.create、users.get の順に呼
   }
 
   // 認可コードを URL に残さず、サインインの前に開いていた画面へ戻す
-  expect(page.url()).toBe(`${baseURL}/me`);
+  expect(page.url()).toBe(`${baseURL}/me?item=profile`);
   // token を sessionStorage に置かない
   expect(await page.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith("oidc.user:")))).toEqual([]);
 

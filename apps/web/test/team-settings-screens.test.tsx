@@ -1,6 +1,4 @@
 import auditDoc from "@nd-factory/contracts/generated/dummy/audit_records.list.json";
-import settingsDoc from "@nd-factory/contracts/generated/dummy/execution_settings.get.json";
-import keysDoc from "@nd-factory/contracts/generated/dummy/model_keys.list.json";
 import usageDoc from "@nd-factory/contracts/generated/dummy/usage.get.json";
 import recordsDoc from "@nd-factory/contracts/generated/dummy/usage_records.list.json";
 import { act, type ReactNode } from "react";
@@ -9,25 +7,22 @@ import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { FrameState, Role, ScreenIo } from "../src/app/operations.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { AuditScreen } from "../src/screens/audit.tsx";
-import { ExecutionScreen } from "../src/screens/execution.tsx";
 import { UsageScreen } from "../src/screens/usage.tsx";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
 
-// R11 実行の場所・R12 使える量と費用・R13 操作の記録（#28 の Task 20。受け入れ条件 18）。読み出しの値は生成した見本
+// 設定の「チーム」（R9）の利用量と上限・監査ログの項目（#28 の Task 20。受け入れ条件 18、#621）。読み出しの値は生成した見本
 
 type Row = Record<string, unknown>;
 type Doc = { normal: Row[]; byRole?: { owner: Row[]; member: Row[] } | null };
 const item = (doc: unknown) => (doc as { normal: { item: Row }[] }).normal[0]!.item;
 const items = (doc: unknown) => (doc as { normal: { items: Row[] }[] }).normal[0]!.items;
-const SETTINGS = item(settingsDoc);
-const TEAM_ID = SETTINGS["team_id"] as string;
-const KEYS = items(keysDoc);
 const USAGE = item(usageDoc);
+const TEAM_ID = USAGE["team_id"] as string;
+// 形の外の秘密の値。結果の形が持たないので、画面のどこにも出ない
+const SECRET = "example-model-key-value";
 const RECORDS = items(recordsDoc);
 const roleRecords = (role: "owner" | "member") => ((auditDoc as Doc).byRole![role][0] as { items: Row[] }).items;
 const PROJECT = RECORDS[0]!["project_id"] as string;
-// 書く欄の秘密の値。結果の形が持たないので、画面のどこにも出ない
-const SECRET = "example-model-key-value";
 
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 const reply = (results: unknown): ApiReply => ({
@@ -39,7 +34,7 @@ const reply = (results: unknown): ApiReply => ({
   owner: SESSION,
 });
 
-// 端末のデータを使える口。押下の記録は作るだけで、確定待ちは持たない（R11〜R13 には確定待ちの操作が無い）
+// 端末のデータを使える口。押下の記録は作るだけで、確定待ちは持たない（利用量と上限・監査ログには確定待ちの操作が無い）
 const device = {
   takeRejection: () => null,
   begin: async () => ({ fetchSeq: 1, generation: 0, owner: SESSION }),
@@ -62,7 +57,7 @@ const ioOf = (): ScreenIo => ({
 const frameOf = (role: Role): FrameState => ({
   places: [{ to: `/p/${PROJECT}`, name: "acme-api" }],
   projectTeams: new Map([[PROJECT, TEAM_ID]]),
-  teams: [{ team_id: TEAM_ID, name: "acme" }],
+  teams: [{ team_id: TEAM_ID, name: "acme", my_role: role }],
   role: () => role,
 });
 
@@ -74,18 +69,12 @@ const handlerOf =
     const own = over[name];
     if (own !== undefined) return own(it);
     switch (name) {
-      case "execution_settings.get":
-        return { ok: true, item: SETTINGS };
-      case "model_keys.list":
-        return list(KEYS);
       case "usage.get":
         return { ok: true, item: USAGE };
       case "usage_records.list":
         return list(RECORDS);
       case "audit_records.list":
         return list(roleRecords(role));
-      case "model_keys.create":
-        return { ok: true, item: { model_key_id: "key_01935b4e-7c2a-7d10-8f3e-00000000e110", team_id: TEAM_ID } };
       default:
         return { ok: true, item: { team_id: TEAM_ID, version: 2 } };
     }
@@ -129,7 +118,6 @@ const ready = (host: HTMLElement) =>
 const section = (host: HTMLElement, name: string) => host.querySelector<HTMLElement>(`[data-section="${name}"]`)!;
 const dialog = (host: HTMLElement) => host.querySelector<HTMLElement>('[role="dialog"]');
 const dialogButton = (host: HTMLElement, name: string) => [...host.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === name);
-const note = (host: HTMLElement) => host.querySelector('[data-part="note"]')?.textContent;
 const inputLabeled = (root: HTMLElement, label: string) => {
   const target = [...root.querySelectorAll("label")].find((l) => l.textContent === label);
   return target === undefined ? null : root.querySelector<HTMLInputElement | HTMLSelectElement>(`#${CSS.escape(target.htmlFor)}`);
@@ -152,65 +140,7 @@ afterEach(() => {
   unmountAll();
 });
 
-describe("実行の場所（R11）", () => {
-  it("既定の設定・キーの一覧を出し、手元のマシンの一覧は出さず読まない（R14 へ移した）", async () => {
-    const { host, calls } = screen(ExecutionScreen as Screen, handlerOf());
-    await ready(host);
-    expect(section(host, "keys").querySelectorAll("[data-key]")).toHaveLength(KEYS.length);
-    expect(host.querySelector('[data-section="machines"], [data-machine]')).toBeNull();
-    // 「手元のマシン」は実行の場所の設定の値としては残るので、節の見出しで確かめる
-    expect([...host.querySelectorAll("h2")].map((h) => h.textContent)).not.toContain("手元のマシン");
-    expect(calls.some((c) => c.name.startsWith("machine"))).toBe(false);
-    // 登録と、止めたマシンの登録の解除は、R14 へのリンクでたどる
-    expect([...host.querySelectorAll("a")].find((a) => a.textContent === "自分の設定を開く")?.getAttribute("href")).toBe("/me");
-  });
-
-  it("キーを足すと、書いた値を送り、送った後の画面と入力欄にキーの値を残さない", async () => {
-    const { host, named } = screen(ExecutionScreen as Screen, handlerOf());
-    await ready(host);
-    click(buttonNamed(host, "キーを足す"));
-    const keyInput = inputLabeled(dialog(host)!, "キー") as HTMLInputElement;
-    expect(keyInput.type).toBe("password");
-    type(inputLabeled(dialog(host)!, "提供元"), "acme-inference");
-    type(keyInput, SECRET);
-    click(dialogButton(host, "足す"));
-    await until(() => expect([named("model_keys.create").length, note(host)]).toEqual([1, "キーを足しました"]));
-    expect(named("model_keys.create")[0]!.item).toMatchObject({ team_id: TEAM_ID, provider: "acme-inference", key: SECRET });
-    await until(() => expect(note(host)).toBe("キーを足しました"));
-    expect(host.innerHTML).not.toContain(SECRET);
-    // 開き直したダイアログの欄も空
-    click(buttonNamed(host, "キーを足す"));
-    expect((inputLabeled(dialog(host)!, "キー") as HTMLInputElement).value).toBe("");
-  });
-
-  it("メンバーには読む項目だけを出し、変える・足す・外すを出さない", async () => {
-    const { host } = screen(ExecutionScreen as Screen, handlerOf(), "member");
-    await ready(host);
-    expect(section(host, "settings").textContent).toContain("サービスの実行環境");
-    for (const name of ["変える", "キーを足す", "外す"]) expect(buttonNamed(host, name)).toBeUndefined();
-    expect(host.querySelector("[data-section] select, [data-section] input")).toBeNull();
-  });
-
-  it("キーが無ければ、未設定の状態を出す", async () => {
-    const { host } = screen(ExecutionScreen as Screen, handlerOf({ "model_keys.list": () => list([]) }));
-    await until(() => expect(host.querySelector('[data-state="unset"]')).not.toBeNull());
-  });
-
-  it("持ち込みのキーを読めなくても、実行の場所を出して手元のマシンへ変えられる", async () => {
-    const { host, named } = screen(ExecutionScreen as Screen, handlerOf({ "model_keys.list": () => ({ ok: false, status: 503, reason: "unavailable" }) }));
-    await ready(host);
-    await until(() => expect(section(host, "keys").textContent).toContain("持ち込みのキーを読めませんでした"));
-    const select = section(host, "settings").querySelector("select")!;
-    act(() => {
-      select.value = "machine";
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    click(buttonNamed(host, "変える"));
-    await until(() => expect(named("execution_settings.update")[0]?.item).toMatchObject({ team_id: TEAM_ID, place: "machine" }));
-  });
-});
-
-describe("使える量と費用（R12）", () => {
+describe("利用量と上限（R9）", () => {
   it("使った額・上限額・費用の記録（スプリントごと）を出す", async () => {
     const { host } = screen(UsageScreen as Screen, handlerOf());
     await ready(host);
@@ -262,7 +192,7 @@ describe("使える量と費用（R12）", () => {
   });
 });
 
-describe("操作の記録（R13）", () => {
+describe("監査ログ（R9）", () => {
   it("記録の項目を出し、持ち主には主体の絞り込みを出す。絞り込むと条件を送る", async () => {
     const { host, named } = screen(AuditScreen as Screen, handlerOf());
     await ready(host);

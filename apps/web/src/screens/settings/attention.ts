@@ -1,0 +1,56 @@
+import { createContext } from "react";
+import type { ListRow } from "../../app/operations.ts";
+import type { MessageKey } from "../../i18n/translate.ts";
+import { machineNotices } from "../local/machine-notices.ts";
+
+// 設定の「要対応」。区分のタブ・アカウント欄・上に出す次の対応が、同じ値から数える（web-screens.md の「設定」）。
+// 数えるのは、枠が読んだチームとマシンから分かるものだけにする。区分の中でだけ読む値で数えると、開いた区分で件数が変わる。
+// 無くても動く項目（通知・上限額など）は「未設定」にして数えない
+
+export type SettingsTab = "me" | "machines" | "team";
+
+type MachineRow = ListRow<"machines.list">;
+
+export type AttentionFacts = {
+  // 席のあるチーム。読めていなければ null
+  teams: readonly { readonly team_id: string }[] | null;
+  // 自分のマシン。読めていなければ null
+  machines: readonly MachineRow[] | null;
+};
+
+export type Attention = {
+  tab: SettingsTab;
+  // 開く項目（?item=）
+  item: string;
+  // 次の対応に出す文
+  key: MessageKey;
+  // 自分のマシンの項目は、どのマシンのものか（?machine=）
+  machineId?: string;
+};
+
+/** マシンの動作環境が要対応か。送信の止まったマシンと、注意の知らせ（版の食い違い・量の上限など）があるマシン */
+export function machineNeedsAction(machine: MachineRow): boolean {
+  return machine.state === "suspended" || machineNotices(machine).some((n) => n.tone === "warn");
+}
+
+/** 要対応の項目を、上に出す順（チーム → マシン）に返す。読めていない値からは数えない */
+export function attentionOf({ teams, machines }: AttentionFacts): readonly Attention[] {
+  const out: Attention[] = [];
+  if (teams !== null && teams.length === 0) out.push({ tab: "team", item: "create", key: "settings.attention.noTeam" });
+  if (machines !== null && machines.length === 0) out.push({ tab: "machines", item: "register", key: "settings.attention.noMachine" });
+  for (const machine of machines ?? []) {
+    if (machineNeedsAction(machine)) out.push({ tab: "machines", item: "environment", key: "settings.attention.machine", machineId: machine.machine_id });
+  }
+  return out;
+}
+
+/** 区分ごとの要対応の件数 */
+export function attentionCounts(list: readonly Attention[]): Readonly<Record<SettingsTab, number>> {
+  const counts = { me: 0, machines: 0, team: 0 };
+  for (const a of list) counts[a.tab] += 1;
+  return counts;
+}
+
+/** 枠が数えた要対応と、チームの区分で開くチーム（ヘッダーで選んだチームか、席のある最初のチーム。無ければ null）。設定の区分の画面が読む */
+export type SettingsPlace = { attention: readonly Attention[]; teamId: string | null };
+export const SettingsPlaceContext = createContext<SettingsPlace>({ attention: [], teamId: null });

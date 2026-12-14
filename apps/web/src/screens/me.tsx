@@ -1,18 +1,10 @@
-import collectorCompose from "@nd-factory/contracts/data/nd-relay-collector.compose.yaml?raw";
-import collectorRun from "@nd-factory/contracts/data/nd-relay-collector-run.sh?raw";
-import setupScript from "@nd-factory/contracts/data/nd-relay-container-setup.sh?raw";
-import devCompose from "@nd-factory/contracts/data/nd-relay-dev.compose.yaml?raw";
-import devComposeSetup from "@nd-factory/contracts/data/nd-relay-dev-compose-setup.sh?raw";
-import devcontainerRestore from "@nd-factory/contracts/data/nd-relay-devcontainer-restore.sh?raw";
-import devcontainerSave from "@nd-factory/contracts/data/nd-relay-devcontainer-save.sh?raw";
-import devcontainerJson from "@nd-factory/contracts/data/nd-relay-devcontainer.json?raw";
-import logsScript from "@nd-factory/contracts/data/nd-relay-logs.sh?raw";
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { useLocation } from "react-router";
-import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
+import { generatePath, Link, useLocation } from "react-router";
+import type { ListRow, RouteScreenProps } from "../app/operations.ts";
 import type { SelfResult } from "../app/session-client.ts";
 import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
+import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { DetailList } from "../ui/detail-list.tsx";
@@ -23,22 +15,19 @@ import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
-import { TopBar } from "../ui/top-bar.tsx";
-import { collectedPlaces, type PlacementData, placementLabel } from "./local/group-sessions.ts";
-import { machineNotices } from "./local/machine-notices.ts";
-import { MachineDot, MachineNotices } from "./local/machine-status.tsx";
-import { useForgetRemovedMachines } from "./local/session-cache.ts";
 import { NotificationTargets } from "./me-notifications.tsx";
-import { projectNameOf, ReasonField } from "./shared/decision.tsx";
+import { type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
+import { projectNameOf } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
-import { type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
-import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
+import { type ReadSpec, useScreenRead } from "./shared/read.ts";
+import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, BlindDialog } from "./shared/settings-parts.tsx";
 import { useWriter } from "./shared/use-writer.ts";
-import { useVisibleReload } from "./shared/visible-reload.ts";
 import type { SubmitContext, WriteOutcome } from "./shared/write.ts";
+import { CreateTeam } from "./team-create.tsx";
 
-// R14 自分の設定。利用者の表示・呼び名と言語と時刻帯・サインインの手段・委任・通知先・手元のマシン（users-and-teams.md の「画面の決まり」）。
+// R14 設定の「自分」。一般（利用者の表示・呼び名と言語と時刻帯）・サインインの手段・通知先・委任・所属チームを項目に並べる
+// （users-and-teams.md の「画面の決まり」、web-screens.md の「設定」）。手元のマシンは R19 の「自分のマシン」にある。
 // サインインの手段をつなぐ流れ（linkLogin）と今のログインの外し（unlinkCurrent）は起動の組み立ての入口へ渡し、
 // 書き込みの部品（write.ts）を通さない（#28 の設計文書の「R14 の利用者の表示の移行」）
 
@@ -165,8 +154,8 @@ function noteOf(outcome: WriteOutcome): MessageKey | null {
 
 export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unlinkCurrent, linkLogin, onSettings, ownStorage = false }: MeProps) {
   const { t } = useI18n();
-  const location = useLocation();
-  const returnTo = `${location.pathname}${location.search}`;
+  // 項目を開くと検索の値（?item=）が変わるので、読み直さないよう戻り先は path だけにする
+  const returnTo = useLocation().pathname;
 
   const userSpec = useMemo(
     (): ReadSpec<"R14", SelfRow | null> => ({
@@ -180,50 +169,102 @@ export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unli
   );
   const user = useScreenRead(userSpec, client, io);
   const row = user.kind === "rows" || user.kind === "empty" || user.kind === "offline" ? user.value : null;
+  const [notices, setNotices] = useState<number | null>(null);
+  const [delegations, setDelegations] = useState<number | null>(null);
 
-  const settings = { client, io, frame, returnTo, idps, webPushPublicKey, unlinkCurrent, linkLogin, onSettings, ownStorage, reload: user.reload };
-  let body;
-  if (self.kind === "boot") {
-    body = (
-      <>
-        <BootIdentity self={self.self} />
-        {row === null ? (
-          user.kind === "loading" ? (
-            <p className="nd-note">{t("common.loading")}</p>
-          ) : (
-            <section data-part="settings-error" role="alert">
-              <p>{t(reasonKey("unavailable"))}</p>
-              <Button onClick={user.reload}>{t("common.retry")}</Button>
-            </section>
-          )
-        ) : (
-          <Settings row={row} {...settings} />
-        )}
-      </>
+  // 読めないときの表示。起動が読んだ利用者（本番）は、識別の表示を出したまま読み直しを出す
+  let status: ReactNode = null;
+  if (row !== null) {
+    // 読めたら項目の中に出す
+  } else if (self.kind === "boot") {
+    status =
+      user.kind === "loading" ? (
+        <p className="nd-note">{t("common.loading")}</p>
+      ) : (
+        <section data-part="settings-error" role="alert">
+          <p>{t(reasonKey("unavailable"))}</p>
+          <Button onClick={user.reload}>{t("common.retry")}</Button>
+        </section>
+      );
+  } else if (user.kind === "loading") status = <Loading />;
+  else if (user.kind === "error") status = <ErrorNotice code="unavailable" onRetry={user.reload} />;
+  else if (user.kind === "notFound" || user.kind === "held") status = <EmptyState kind="notFound" nextTo="/" />;
+  else status = <EmptyState kind="offlineNotCached" nextTo="/" />;
+
+  const identity =
+    self.kind === "boot" ? (
+      <BootIdentity self={self.self} />
+    ) : row === null ? null : (
+      <DetailList
+        items={[
+          { name: t("me.userId"), value: <code data-part="identity">{row.user_id}</code> },
+          { name: t("me.since"), value: <TimeText iso={row.created_at} mode="absolute" /> },
+        ]}
+      />
     );
-  } else if (user.kind === "loading") body = <Loading />;
-  else if (user.kind === "error") body = <ErrorNotice code="unavailable" onRetry={user.reload} />;
-  else if (user.kind === "notFound" || user.kind === "held") body = <EmptyState kind="notFound" nextTo="/" />;
-  else if (row === null) body = <EmptyState kind="offlineNotCached" nextTo="/" />;
-  else {
-    body = (
-      <section data-state={row.display_name === "" ? "unset" : "rows"}>
-        <DetailList
-          items={[
-            { name: t("me.userId"), value: <code data-part="identity">{row.user_id}</code> },
-            { name: t("me.since"), value: <TimeText iso={row.created_at} mode="absolute" /> },
-          ]}
-        />
-        <Settings row={row} {...settings} />
-      </section>
-    );
-  }
+  const reload = user.reload;
+  const items: SettingsItem[] =
+    row === null
+      ? []
+      : [
+          {
+            id: "profile",
+            title: "settings.me.profile",
+            state: row.display_name === "" ? "unset" : "done",
+            value: [row.display_name || t("settings.me.noName"), t(LOCALES.find((l) => l.value === row.locale)?.key ?? "screens.me.locales.ja"), row.time_zone].join(" ・ "),
+            body: (
+              <>
+                {identity}
+                <Profile {...{ row, client, io, returnTo, onSettings, reload }} />
+              </>
+            ),
+          },
+          {
+            id: "logins",
+            title: "settings.me.logins",
+            state: "done",
+            value: row.logins.map((l) => `${t(IDP_KEYS[l.idp])}（${l.account_label}）`).join(" ・ "),
+            body: <Logins logins={row.logins} {...{ client, io, returnTo, idps, unlinkCurrent, linkLogin, ownStorage, reload }} />,
+          },
+          {
+            id: "notifications",
+            title: "settings.me.notifications",
+            state: notices === null ? null : notices === 0 ? "unset" : "done",
+            value: notices === null ? null : notices === 0 ? t("settings.me.notificationsNone") : t("settings.me.notificationsCount", { count: notices }),
+            body: <NotificationTargets {...{ client, io }} publicKey={webPushPublicKey} onCount={setNotices} />,
+          },
+          {
+            id: "delegations",
+            title: "settings.me.delegations",
+            state: delegations === null ? null : delegations === 0 ? "unset" : "done",
+            value: delegations === null ? null : t("settings.me.delegationsCount", { count: delegations }),
+            body: <Delegations {...{ client, io, frame, returnTo }} onCount={setDelegations} />,
+          },
+          {
+            id: "teams",
+            title: "settings.me.teams",
+            state: frame.teams === null ? null : frame.teams.length === 0 ? "unset" : "done",
+            value: frame.teams === null ? null : frame.teams.length === 0 ? t("settings.attention.noTeam") : frame.teams.map((team) => team.name).join(" ・ "),
+            body: <MyTeams client={client} io={io} frame={frame} />,
+          },
+        ];
 
   return (
-    <>
-      <TopBar title={t("routes.me.title")} />
-      {body}
-    </>
+    // 呼び名を決めていなければ未設定の状態（#28 の設計の「いつもある設定を読む」）
+    <div data-state={row === null ? undefined : row.display_name === "" ? "unset" : "rows"}>
+      <SettingsFrame
+        tab="me"
+        notice={
+          row === null ? (
+            <>
+              {identity}
+              {status}
+            </>
+          ) : null
+        }
+        items={items}
+      />
+    </div>
   );
 }
 
@@ -232,7 +273,7 @@ export function BootIdentity({ self }: { self: SelfResult }) {
   const { t } = useI18n();
   if (self.kind !== "ok") return <ErrorNotice code={self.kind === "error" ? self.reason : "unauthorized"} />;
   return (
-    <section data-state="rows">
+    <section data-part="boot-identity">
       <DetailList
         items={[
           { name: t("me.userId"), value: <code data-part="identity">{self.user.id}</code> },
@@ -243,24 +284,67 @@ export function BootIdentity({ self }: { self: SelfResult }) {
   );
 }
 
+// ---- 所属チーム ----
+
+// 席のあるチームの一覧。チームの区分を開く（持ち主は「管理」、メンバーは「表示」）・抜ける（確認）・チームを作る。
+// 最後の持ち主は抜けられない（API が 409 last_owner で断り、理由の文を出す）。抜けたら枠の一覧を読み直す
+function MyTeams({ client, io, frame }: Pick<MeProps, "client" | "io" | "frame">) {
+  const { t } = useI18n();
+  const returnTo = useLocation().pathname;
+  const action = useSettingsAction(client, io, { returnTo, failed: "screens.me.failed", reload: () => frame.reloadPlaces?.() });
+  const online = io.online();
+  const [leaving, setLeaving] = useState<{ team_id: string; name: string } | null>(null);
+  const leave = () => {
+    if (leaving === null) return;
+    const target = leaving;
+    setLeaving(null);
+    action.run("seats.leave", {}, { ids: { team_id: target.team_id } }, "settings.me.left");
+  };
+  const teams = frame.teams;
+  return (
+    <section data-section="my-teams">
+      <ActionNotes action={action} online={online} />
+      {teams === null ? (
+        <p className="nd-note">{t("common.loading")}</p>
+      ) : teams.length === 0 ? (
+        <p>{t("settings.me.teamsLead")}</p>
+      ) : (
+        <ul className="nd-queue">
+          {teams.map((team) => (
+            <li key={team.team_id} className="nd-queue-row" data-team={team.team_id}>
+              <span>{team.name}</span>
+              <span className="nd-note">{t(team.my_role === "owner" ? "screens.team.roles.owner" : "screens.team.roles.member")}</span>
+              <Link className="nd-link-block" to={generatePath(routePath("R9"), { teamId: team.team_id })}>
+                {t(team.my_role === "owner" ? "settings.me.manage" : "settings.me.view")}
+              </Link>
+              <Button needsConnection={!online} disabled={action.busy} onClick={() => setLeaving(team)}>
+                {t("settings.me.leave")}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <CreateTeam frame={frame} action={action} online={online} defaultName="" />
+      <ConfirmDialog
+        open={leaving !== null}
+        title={t("settings.me.leaveTitle")}
+        body={t("settings.me.leaveBody", { name: leaving?.name ?? "" })}
+        confirmLabel={t("settings.me.leave")}
+        onConfirm={leave}
+        onClose={() => setLeaving(null)}
+      />
+      <BlindDialog action={action} />
+    </section>
+  );
+}
+
+// 項目の中身が受ける値
 type SettingsProps = Pick<MeProps, "client" | "io" | "frame" | "idps" | "webPushPublicKey" | "unlinkCurrent" | "linkLogin" | "onSettings"> & {
   ownStorage: boolean;
   row: SelfRow;
   returnTo: string;
   reload: () => void;
 };
-
-function Settings({ row, client, io, frame, returnTo, idps, webPushPublicKey, unlinkCurrent, linkLogin, onSettings, ownStorage, reload }: SettingsProps) {
-  return (
-    <>
-      <Profile {...{ row, client, io, returnTo, onSettings, reload }} />
-      <Logins logins={row.logins} {...{ client, io, returnTo, idps, unlinkCurrent, linkLogin, ownStorage, reload }} />
-      <Delegations {...{ client, io, frame, returnTo }} />
-      <NotificationTargets {...{ client, io }} publicKey={webPushPublicKey} />
-      <LocalMachinesSettings {...{ client, io }} />
-    </>
-  );
-}
 
 // ---- 呼び名・言語・時刻帯 ----
 
@@ -595,9 +679,10 @@ function LinkSection({ idps, linkLogin, online, stored, note, setNote, onLinked 
 /** 発行の結果。token は閉じるまでこの値だけが持ち、閉じたら消す */
 type Issued = { kind: "token"; token: string } | { kind: "lost" };
 
-type DelegationsProps = Pick<MeProps, "client" | "io" | "frame"> & { returnTo: string };
+// onCount は、有効な委任の数を設定の項目の行へ返す。読めていなければ null
+type DelegationsProps = Pick<MeProps, "client" | "io" | "frame"> & { returnTo: string; onCount?: (count: number | null) => void };
 
-function Delegations({ client, io, frame, returnTo }: DelegationsProps) {
+function Delegations({ client, io, frame, returnTo, onCount }: DelegationsProps) {
   const { t } = useI18n();
   const writer = useWriter(client, io, { returnTo });
   const spec = useMemo(
@@ -662,6 +747,8 @@ function Delegations({ client, io, frame, returnTo }: DelegationsProps) {
   };
 
   const rows = read.kind === "rows" || read.kind === "empty" ? read.value : null;
+  const active = rows === null ? null : rows.filter((d) => d.state === "active").length;
+  useEffect(() => onCount?.(active), [active, onCount]);
   const lostActive = lost !== null && (rows ?? []).some((d) => d.delegation_id === lost && d.state === "active");
   let list;
   if (read.kind === "loading") list = <p className="nd-note">{t("common.loading")}</p>;
@@ -870,501 +957,5 @@ function RevokeDialog({ target, onRevoke, onClose }: { target: Delegation; onRev
     >
       <TextField label={t("fields.delegations_revoke.reason.label")} value={reason} onChange={setReason} errorKey={errors["reason"]} />
     </ConfirmDialog>
-  );
-}
-
-// ---- 手元のマシン ----
-
-type Machine = ListRow<"machines.list">;
-type LocalSessionRow = ListRow<"local_sessions.list">;
-type Download = ListRow<"machine_downloads.list">;
-type Machines = { machines: Machine[]; sessions: LocalSessionRow[]; downloads: Download[] };
-type RemovalKind = "no_longer_used" | "compromised";
-
-const KEY_STORAGE_KEYS: Record<NonNullable<Machine["key_storage"]>, MessageKey> = {
-  secure_enclave: "screens.me.machines.keyStorage.secure_enclave",
-  tpm: "screens.me.machines.keyStorage.tpm",
-  file: "screens.me.machines.keyStorage.file",
-};
-const COLLECTOR_KEYS: Record<NonNullable<Machine["collector_state"]>, MessageKey> = {
-  running: "screens.me.machines.collector.running",
-  not_running: "screens.me.machines.collector.not_running",
-  docker_unavailable: "screens.me.machines.collector.docker_unavailable",
-  not_used: "screens.me.machines.collector.not_used",
-};
-const SUSPENDED_KEYS: Record<NonNullable<Machine["suspended_reason"]>, MessageKey> = {
-  token_reused: "screens.me.machines.suspendedReasons.token_reused",
-  owner_reported: "screens.me.machines.suspendedReasons.owner_reported",
-};
-const REMOVAL_KEYS: Record<RemovalKind, MessageKey> = {
-  no_longer_used: "screens.me.machines.removalKinds.no_longer_used",
-  compromised: "screens.me.machines.removalKinds.compromised",
-};
-
-// 書き込みの結果の文言と、結果の分からない件が残ったときの「確かめ直す」「新しく送る」
-function MachineWriteNotes({ action, online, onAnew }: { action: SettingsAction; online: boolean; onAnew: () => void }) {
-  const { t } = useI18n();
-  return (
-    <>
-      <ActionNotes action={action} online={online} />
-      {action.left === null ? null : (
-        <p>
-          <Button needsConnection={!online} disabled={action.busy} onClick={onAnew}>
-            {t("write.resume.anew")}
-          </Button>
-        </p>
-      )}
-    </>
-  );
-}
-
-// 新しいキーで送る前の確認。照合できない間の印で止めた押下と、残った件があるときの「新しく送る」
-function MachineWriteDialogs({ action, anew, onAnew, onClose }: { action: SettingsAction; anew: boolean; onAnew: () => void; onClose: () => void }) {
-  const { t } = useI18n();
-  return (
-    <>
-      <BlindDialog action={action} />
-      <ConfirmDialog
-        open={anew}
-        title={t("write.resume.title")}
-        body={t("write.resume.body")}
-        confirmLabel={t("write.resume.anew")}
-        onConfirm={() => {
-          onClose();
-          onAnew();
-        }}
-        onClose={onClose}
-      />
-    </>
-  );
-}
-
-// 一覧はつながっているときだけ読む（R14 のオフラインは自分の設定だけ）。登録の後に状態が変わるので、間隔ごとに読み直す
-function LocalMachinesSettings({ client, io }: { client: RouteClient<"R14">; io: ScreenIo }) {
-  const { t } = useI18n();
-  const spec = useMemo(
-    (): ReadSpec<"R14", Machines> => ({
-      reads: [
-        { op: "machines.list", item: {}, pages: "all" },
-        { op: "local_sessions.list", item: {}, pages: "all" },
-        { op: "machine_downloads.list", item: {}, pages: "all" },
-      ],
-      offline: "unreadable",
-      returnTo: "/me",
-      select: (parts) => ({
-        machines: rowsOf<Machine>(parts["machines.list"]),
-        sessions: rowsOf<LocalSessionRow>(parts["local_sessions.list"]),
-        downloads: rowsOf<Download>(parts["machine_downloads.list"]),
-      }),
-    }),
-    [],
-  );
-  const read = useScreenRead(spec, client, io);
-  useVisibleReload(read.reload, io);
-  const action = useSettingsAction(client, io, { returnTo: "/me", failed: "screens.me.failed", reload: read.reload });
-  const online = io.online();
-  const [dialog, setDialog] = useState<"register" | "update" | null>(null);
-  const [removing, setRemoving] = useState<Machine | null>(null);
-  const [kind, setKind] = useState("");
-  const [reason, setReason] = useState("");
-  const [errors, setErrors] = useState<FieldErrors>({});
-  // 最後に押した登録解除。残った件があるときの「新しく送る」は、この押下の値を送る
-  const [pressed, setPressed] = useState<{ machineId: string; values: Record<string, unknown> } | null>(null);
-  const [anew, setAnew] = useState(false);
-  const value = read.kind === "rows" || read.kind === "empty" ? read.value : null;
-  useForgetRemovedMachines(io.device, value);
-
-  const close = () => {
-    setRemoving(null);
-    setKind("");
-    setReason("");
-    setErrors({});
-  };
-  const remove = () => {
-    if (removing === null) return;
-    const values = { ...(kind === "" ? {} : { removal_kind: kind }), ...(reason === "" ? {} : { reason }) };
-    const invalid = fieldErrorsOf(checkFields("machines.delete", values));
-    if (invalid !== null) {
-      setErrors(invalid);
-      return;
-    }
-    const machineId = removing.machine_id;
-    close();
-    setPressed({ machineId, values });
-    action.run("machines.delete", values, { ids: { machine_id: machineId } }, "screens.me.machines.removed");
-  };
-  const removeAnew = () => {
-    if (pressed !== null) action.runAnew("machines.delete", pressed.values, { ids: { machine_id: pressed.machineId } }, "screens.me.machines.removed");
-  };
-
-  let list;
-  if (read.kind === "loading") list = <p className="nd-note">{t("common.loading")}</p>;
-  else if (read.kind === "offline") list = <p className="nd-note">{t("state.offlineNotCached")}</p>;
-  else if (value === null) {
-    list = (
-      <div role="alert">
-        <p>{t(reasonKey("unavailable"))}</p>
-        <Button onClick={read.reload}>{t("common.retry")}</Button>
-      </div>
-    );
-  } else if (value.machines.length === 0) list = <p className="nd-note">{t("screens.me.machines.empty")}</p>;
-  else {
-    list = (
-      <ul className="nd-queue">
-        {value.machines.map((m) => (
-          <MachineItem
-            key={m.machine_id}
-            machine={m}
-            places={collectedPlaces(m, value.sessions)}
-            online={online}
-            busy={action.busy}
-            onRemove={() => setRemoving(m)}
-            onUpdate={() => setDialog("update")}
-          />
-        ))}
-      </ul>
-    );
-  }
-
-  // アカウント欄の「マシン」から来たら、この節を見せる
-  const section = useRef<HTMLElement>(null);
-  const { hash } = useLocation();
-  const loaded = read.kind !== "loading";
-  useEffect(() => {
-    if (loaded && hash === "#machines") section.current?.scrollIntoView?.();
-  }, [hash, loaded]);
-
-  return (
-    <section ref={section} id="machines" data-part="local-machines">
-      <h2>{t("screens.me.machines.title")}</h2>
-      <MachineWriteNotes
-        action={{ ...action, recheck: () => action.recheckAs("screens.me.machines.removed") }}
-        online={online}
-        onAnew={() => setAnew(true)}
-      />
-      <Button needsConnection={!online} disabled={value === null} onClick={() => setDialog("register")}>
-        {t("screens.me.machines.register")}
-      </Button>
-      {list}
-      <p className="nd-note">{t("screens.me.machines.statusHelp")}</p>
-      {dialog === null || value === null ? null : (
-        <RegisterMachineDialog
-          client={client}
-          io={io}
-          downloads={value.downloads}
-          update={dialog === "update"}
-          onClose={() => {
-            setDialog(null);
-            read.reload();
-          }}
-        />
-      )}
-      <ConfirmDialog
-        open={removing !== null}
-        title={t("screens.me.machines.removeTitle")}
-        body={t("screens.me.machines.removeBody", { name: removing?.name ?? "" })}
-        confirmLabel={t("screens.me.machines.remove")}
-        onConfirm={remove}
-        onClose={close}
-      >
-        <SelectField
-          label={t("fields.machines_delete.removal_kind.label")}
-          value={kind}
-          options={[
-            { value: "", label: t("screens.me.machines.removalKinds.unselected") },
-            ...(["no_longer_used", "compromised"] as const).map((v) => ({ value: v, label: t(REMOVAL_KEYS[v]) })),
-          ]}
-          onChange={setKind}
-        />
-        {errors["removal_kind"] === undefined ? null : (
-          <p className="nd-error" role="alert">
-            {t(errors["removal_kind"])}
-          </p>
-        )}
-        <ReasonField id="nd-machine-remove-reason" label={t("fields.machines_delete.reason.label")} value={reason} onChange={setReason} errorKey={errors["reason"]} />
-      </ConfirmDialog>
-      <MachineWriteDialogs action={action} anew={anew} onAnew={removeAnew} onClose={() => setAnew(false)} />
-    </section>
-  );
-}
-
-type MachineItemProps = {
-  machine: Machine;
-  places: readonly PlacementData[];
-  online: boolean;
-  busy: boolean;
-  onRemove: () => void;
-  onUpdate: () => void;
-};
-
-function MachineItem({ machine, places, online, busy, onRemove, onUpdate }: MachineItemProps) {
-  const { t } = useI18n();
-  return (
-    <li className="nd-machine-item" data-machine={machine.machine_id}>
-      <p>
-        <MachineDot machine={machine} /> <strong>{machine.name}</strong>
-      </p>
-      <p className="nd-note">
-        {machine.last_heartbeat_at === null ? (
-          t("local.machines.noHeartbeat")
-        ) : (
-          <>
-            {t("local.session.lastReceived")} <TimeText iso={machine.last_heartbeat_at} mode="relative" />
-          </>
-        )}
-      </p>
-      {machine.key_storage === null ? null : <p className="nd-note">{t(KEY_STORAGE_KEYS[machine.key_storage])}</p>}
-      {machine.key_storage === "file" ? <p className="nd-note">{t("screens.me.machines.keyInFile")}</p> : null}
-      {machine.collector_state === null ? null : <p className="nd-note">{t(COLLECTOR_KEYS[machine.collector_state])}</p>}
-      {machine.suspended_reason === null ? null : <p className="nd-note">{t(SUSPENDED_KEYS[machine.suspended_reason])}</p>}
-      {machine.state === "suspended" ? <p className="nd-note">{t("screens.me.machines.suspendedHelp")}</p> : null}
-      <MachineNotices
-        notices={machineNotices(machine)}
-        action={(notice) =>
-          notice.kind === "outdated" ? (
-            <Button needsConnection={!online} onClick={onUpdate}>
-              {t("local.notices.updateSteps")}
-            </Button>
-          ) : null
-        }
-      />
-      <LaneRepos lanes={machine.lanes} />
-      {places.length === 0 ? null : (
-        <>
-          <p>{t("screens.me.machines.places")}</p>
-          <ul>
-            {places.map((place) => (
-              <PlaceItem key={place.containerId} place={place} />
-            ))}
-          </ul>
-        </>
-      )}
-      <Button needsConnection={!online} disabled={busy} onClick={onRemove}>
-        {t("screens.me.machines.remove")}
-      </Button>
-    </li>
-  );
-}
-
-// 持ち主が install --lane-repo で許したリポジトリ
-function LaneRepos({ lanes }: { lanes: Machine["lanes"] }) {
-  const { t } = useI18n();
-  // 反映の途中で、前の版の API の応答に項目が無いときも出さない
-  if (!lanes || lanes.repos.length === 0) return null;
-  return (
-    <div data-part="lane-repos">
-      <p>{t("screens.me.machines.laneRepos")}</p>
-      <ul>
-        {lanes.repos.map(({ repo, concurrency }) => (
-          <li key={repo}>
-            {repo} <span className="nd-note">{concurrency === null ? t("screens.me.machines.laneConcurrencyUnset") : t("screens.me.machines.laneConcurrency", { count: concurrency })}</span>
-          </li>
-        ))}
-      </ul>
-      <p className="nd-note">{t("screens.me.machines.maxLanes", { count: lanes.max_lanes })}</p>
-    </div>
-  );
-}
-
-function PlaceItem({ place }: { place: PlacementData }) {
-  const { t } = useI18n();
-  const label = placementLabel(place.kind === "host" ? { kind: "host" } : { kind: "container", id: place.containerId, name: place.name });
-  return (
-    <li data-place={place.containerId}>
-      <span>{label.text ?? t("local.session.placeHost")}</span>
-      {place.kind === "host" ? null : <code>{place.containerId}</code>}
-      {place.stopped ? <StatusBadge tone="stopped" labelKey="local.session.stopped" /> : null}
-      {place.lastReceivedAt === null ? null : (
-        <span className="nd-note">
-          {t("local.session.lastReceived")} <TimeText iso={place.lastReceivedAt} mode="relative" />
-        </span>
-      )}
-    </li>
-  );
-}
-
-// 登録の手順で打つコマンド。開発コンテナの分は contracts の data から読む（docs/operations/nd-runtime-setup.md の 2 との一致は contracts のテストが見る）
-const VERIFY_COMMANDS = [
-  { os: "screens.me.register.verifyMac", command: "shasum -a 256 nd-runtime.mjs" },
-  { os: "screens.me.register.verifyLinux", command: "sha256sum nd-runtime.mjs" },
-] as const;
-const INIT_COMMAND = "node nd-runtime.mjs init";
-const INSTALL_COMMAND = "node nd-runtime.mjs install";
-const HOOK_COMMAND = "node nd-runtime.mjs hook-install";
-const CONTAINER_HOOK_COMMANDS = `docker cp nd-runtime.mjs dev:/tmp/nd-runtime.mjs
-docker exec --user vscode dev node /tmp/nd-runtime.mjs hook-install`;
-
-function Command({ label, text }: { label?: string; text: string }) {
-  return (
-    <>
-      {label === undefined ? null : <p>{label}</p>}
-      <pre className="nd-command" tabIndex={0}>
-        <code>{text}</code>
-      </pre>
-    </>
-  );
-}
-
-/** 発行の結果。token は閉じるまでこのダイアログの状態だけが持つ */
-type Registered = { token: string | null; command: string };
-
-type RegisterProps = {
-  client: RouteClient<"R14">;
-  io: ScreenIo;
-  downloads: readonly Download[];
-  // 更新の手順として開いた（手順 (1) と install だけを出す）
-  update: boolean;
-  onClose: () => void;
-};
-
-// 登録の 3 ステップ。(1) 配布物と照合 (2) init とフィンガープリント (3) token と register・install と起動の仕方。
-// ダイアログを閉じると部品ごと消えるので、token はどこにも残らない
-function RegisterMachineDialog({ client, io, downloads, update, onClose }: RegisterProps) {
-  const { t } = useI18n();
-  // 一覧は閉じるときに呼び出し元が読み直す
-  const action = useSettingsAction(client, io, { returnTo: "/me", failed: "screens.me.failed", reload: () => {} });
-  const ref = useRef<HTMLDialogElement>(null);
-  const heading = useId();
-  const [step, setStep] = useState<1 | 2>(1);
-  const [fingerprint, setFingerprint] = useState("");
-  const [name, setName] = useState("");
-  const [errors, setErrors] = useState<FieldErrors>({});
-  const [anew, setAnew] = useState(false);
-  const [registered, setRegistered] = useState<Registered | null>(null);
-  const download = downloads[0];
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (typeof dialog.showModal === "function") dialog.showModal();
-    else dialog.setAttribute("open", "");
-  }, []);
-
-  // 送り直しの成功は token を null で返す。登録を解除してからやり直す案内を出す
-  const onIssued = (item: Record<string, unknown>) =>
-    setRegistered({ token: typeof item["token"] === "string" ? item["token"] : null, command: String(item["register_command"] ?? "") });
-  const issue = (send: SettingsAction["run"]) => {
-    const values = { fingerprint: fingerprint.trim(), name: name.trim() };
-    const invalid = fieldErrorsOf(checkFields("machines.create", values));
-    setErrors(invalid ?? {});
-    if (invalid === null) send("machines.create", values, { ids: {} }, "result.confirmed", onIssued);
-  };
-
-  const stepNumber = registered === null ? step : 3;
-  let body: ReactNode;
-  let next: ReactNode = null;
-  if (download === undefined) body = <p role="alert">{t("screens.me.register.notReady")}</p>;
-  else if (registered !== null) body = <RegisterResult registered={registered} />;
-  else if (step === 1) {
-    body = (
-      <>
-        <p>{t("screens.me.register.download")}</p>
-        <p>
-          <a className="nd-link-block" href={download.url} download>
-            {download.url}
-          </a>
-        </p>
-        <p>
-          SHA-256: <code>{download.sha256}</code>
-        </p>
-        {VERIFY_COMMANDS.map((v) => (
-          <Command key={v.os} label={t(v.os)} text={v.command} />
-        ))}
-        {update ? <Command label={t("screens.me.register.update")} text={INSTALL_COMMAND} /> : null}
-      </>
-    );
-    if (!update) {
-      next = (
-        <Button variant="primary" onClick={() => setStep(2)}>
-          {t("screens.me.register.next")}
-        </Button>
-      );
-    }
-  } else {
-    body = (
-      <>
-        <Command label={t("screens.me.register.init")} text={INIT_COMMAND} />
-        <TextField label={t("fields.machines_create.fingerprint.label")} value={fingerprint} onChange={setFingerprint} errorKey={errors["fingerprint"]} />
-        <TextField label={t("fields.machines_create.name.label")} value={name} onChange={setName} errorKey={errors["name"]} />
-        <MachineWriteNotes
-          action={{ ...action, recheck: () => action.recheckAs("result.confirmed", onIssued) }}
-          online={io.online()}
-          onAnew={() => setAnew(true)}
-        />
-      </>
-    );
-    // 結果の分からない件が残っている間は、「確かめ直す」を主の操作にする
-    if (action.left === null) {
-      next = (
-        <Button variant="primary" needsConnection={!io.online()} disabled={action.busy} onClick={() => issue(action.run)}>
-          {t("screens.me.register.issue")}
-        </Button>
-      );
-    }
-  }
-
-  return (
-    <>
-      <dialog ref={ref} className="nd-dialog" role="dialog" aria-modal="true" aria-labelledby={heading} onCancel={onClose}>
-        <h2 id={heading}>{t(update ? "screens.me.register.updateTitle" : "screens.me.register.title")}</h2>
-        {download === undefined ? (
-          body
-        ) : (
-          <div data-step={stepNumber}>
-            {update ? null : <p className="nd-note">{t("screens.me.register.step", { step: stepNumber })}</p>}
-            {body}
-          </div>
-        )}
-        <div className="nd-dialog-actions">
-          <Button onClick={onClose}>{t("common.close")}</Button>
-          {next}
-        </div>
-      </dialog>
-      <MachineWriteDialogs action={action} anew={anew} onAnew={() => issue(action.runAnew)} onClose={() => setAnew(false)} />
-    </>
-  );
-}
-
-function RegisterResult({ registered }: { registered: Registered }) {
-  const { t } = useI18n();
-  const [copied, setCopied] = useState(false);
-  const { token, command } = registered;
-  if (token === null) return <p role="alert">{t("screens.me.register.tokenLost")}</p>;
-  const copy = () =>
-    void navigator.clipboard?.writeText(token).then(
-      () => setCopied(true),
-      () => setCopied(false),
-    );
-  return (
-    <>
-      <p>{t("screens.me.register.token")}</p>
-      <p>
-        <code data-part="token">{token}</code>
-      </p>
-      <Button onClick={copy}>{t("screens.me.delegations.copy")}</Button>
-      {copied ? (
-        <p className="nd-note" role="status">
-          {t("screens.me.delegations.copied")}
-        </p>
-      ) : null}
-      <Command label={t("screens.me.register.register")} text={command} />
-      <Command label={t("screens.me.register.install")} text={INSTALL_COMMAND} />
-      <Command label={t("screens.me.register.hook")} text={HOOK_COMMAND} />
-      <Command label={t("screens.me.register.noRelay")} text={t("screens.me.register.noRelayCommand")} />
-      <p className="nd-note">{t("screens.me.machines.statusHelp")}</p>
-      <h3>{t("screens.me.register.containerTitle")}</h3>
-      <Command label={t("screens.me.register.collector")} text={collectorRun} />
-      <Command label={t("screens.me.register.collectorCompose")} text={collectorCompose} />
-      <Command label={t("screens.me.register.devcontainer")} text={devcontainerJson} />
-      <Command label={t("screens.me.register.devCompose")} text={devCompose} />
-      <Command label={t("screens.me.register.script")} text={setupScript} />
-      <Command label={t("screens.me.register.logsScript")} text={logsScript} />
-      <p>{t("screens.me.register.stopFirst")}</p>
-      <p>{t("screens.me.register.devcontainerSetup")}</p>
-      <Command label={t("screens.me.register.devcontainerSave")} text={devcontainerSave} />
-      <Command label={t("screens.me.register.devcontainerRestore")} text={devcontainerRestore} />
-      <Command label={t("screens.me.register.devComposeSetup")} text={devComposeSetup} />
-      <p>{t("screens.me.register.backupHelp")}</p>
-      <Command label={t("screens.me.register.containerHook")} text={CONTAINER_HOOK_COMMANDS} />
-    </>
   );
 }

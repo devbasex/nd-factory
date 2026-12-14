@@ -113,12 +113,10 @@ export type ProjectRead = { readonly team_id: string };
 
 export type Role = "owner" | "member" | "unknown";
 
-const TEAM_ROUTES: ReadonlySet<RouteId> = new Set(["R9", "R10", "R11", "R12", "R13"]);
-
-// 対象のチームの行の my_role を返す。対象は R8 がプロジェクトの割り当て先、R9〜R13 がルートの teamId。
+// 対象のチームの行の my_role を返す。対象は R9 のルートの teamId で、プロジェクトの項目を開いているときは、そのプロジェクトの割り当て先。
 // ほかのルートは役割で出し分けない。対象の行を読む前・読めないとき・知らない役割の値は unknown
 export function roleFor(route: RouteId, params: RouteParams, teams: TeamsRead, project: ProjectRead | null): Role {
-  const teamId = route === "R8" ? project?.team_id : TEAM_ROUTES.has(route) ? params["teamId"] : undefined;
+  const teamId = route === "R9" ? (project?.team_id ?? params["teamId"]) : undefined;
   if (teamId === undefined || teams === null) return "unknown";
   const role = teams.find((t) => t.team_id === teamId)?.my_role;
   return role === "owner" || role === "member" ? role : "unknown";
@@ -175,12 +173,12 @@ export type FrameState = {
   // projects.list の行の、プロジェクトの ID から今の割り当て先のチームの ID への対応。読み込み中と読めないときは null。
   // R4 はこれでチームを決めて usage.get・execution_settings.get をチームの ID で指す（席で判定する読み出し）
   projectTeams: ReadonlyMap<string, string> | null;
-  // teams.list の行（自分が席を持つチームの ID と名前）。読み込み中と読めないときは null。
-  // R8 は割り当てたチームの名前と、割り当てを移す先の選択肢に、R10 は割り当てるチームの名前に使う
-  teams: readonly { readonly team_id: string; readonly name: string }[] | null;
+  // teams.list の行（自分が席を持つチームの ID・名前・自分の席の役割）。読み込み中と読めないときは null。
+  // 設定の区分のチームの選択と所属チームの一覧、プロジェクトの項目の割り当てたチームの名前と移す先の選択肢に使う
+  teams: readonly { readonly team_id: string; readonly name: string; readonly my_role: string }[] | null;
   // 枠の場所の一覧（teams.list・projects.list）を読み直す。チームを作った後と招待を受けた後に R9 が呼ぶ。読み直す口が無ければ持たない
   reloadPlaces?: () => void;
-  // 画面の対象のチームの、自分の席の役割。R8 は割り当て先のチームを決める projects.get の結果を渡し、ほかのルートは null を渡す。
+  // 画面の対象のチームの、自分の席の役割。R9 のプロジェクトの項目は割り当て先のチームを決める projects.get の結果を渡し、ほかは null を渡す。
   // 対象は前に開いたチームでなく、そのルートの対象だけで決める（roleFor）
   role(project: ProjectRead | null): Role;
 };

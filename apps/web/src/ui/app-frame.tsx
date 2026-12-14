@@ -3,15 +3,11 @@ import { Link } from "react-router";
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { useI18n } from "../i18n/context.ts";
-import type { MessageKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 
 // waiting_counts.get の成功の結果の item。waiting は人を待つもの（承認の依頼と問い）の数
 type WaitingCountsOp = Extract<(typeof OPERATIONS)[number], { name: "waiting_counts.get" }>;
 export type FrameCounts = Extract<ResultOf<WaitingCountsOp>, { ok: true }>["item"];
-
-// 持ち主として開いているチームの、管理の画面への行き先
-export type TeamLinks = { name: string; links: readonly { to: string; title: MessageKey; current: boolean }[] };
 
 export type AppFrameProps = {
   // スマートフォンの幅で出すもの。list は左の列（一覧）も、main は画面だけを出す
@@ -26,8 +22,6 @@ export type AppFrameProps = {
   side: ReactNode;
   // 下端の帯。出す値が無ければ null
   bar: ReactNode;
-  // 開いているチームの持ち主でなければ null
-  teamLinks: TeamLinks | null;
   banner?: ReactNode;
   children: ReactNode;
 };
@@ -41,7 +35,7 @@ function Icon({ children }: { children: ReactNode }) {
 }
 
 // 枠。上のヘッダー・左の列・画面・下端の帯を置く。幅ごとの並べ方は CSS だけが変える（web-routes.md の「ナビゲーション」）
-export function AppFrame({ view, teams, waiting, atWaiting, side, bar, teamLinks, banner, children }: AppFrameProps) {
+export function AppFrame({ view, teams, waiting, atWaiting, side, bar, banner, children }: AppFrameProps) {
   const { t } = useI18n();
   const id = useId();
   const count = waiting ?? 0;
@@ -99,19 +93,6 @@ export function AppFrame({ view, teams, waiting, atWaiting, side, bar, teamLinks
       <div className="nd-side">{side}</div>
       <div className="nd-body">
         {banner}
-        {teamLinks === null ? null : (
-          <nav className="nd-team-links" aria-label={t("nav.team", { name: teamLinks.name })}>
-            <ul>
-              {teamLinks.links.map((link) => (
-                <li key={link.to}>
-                  <Link to={link.to} aria-current={link.current ? "page" : undefined}>
-                    {t(link.title)}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </nav>
-        )}
         <main id="main" tabIndex={-1}>
           {children}
         </main>

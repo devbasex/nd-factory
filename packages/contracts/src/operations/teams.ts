@@ -238,6 +238,15 @@ export const TEAM_OPERATIONS = [
     reasons: LAST_OWNER,
     examples: { normal: [one({ user_id: SEATS[1]!.user_id })], edge: [] },
   }),
+  // 自分の席を外す（チームから抜ける）。メンバーも呼べる。最後の持ち主は抜けられない（last_owner）。
+  // 抜けたチームは一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（画面は確定の後に読み直す）
+  human("seats.leave", ["F3"], "teams.list", {}, {
+    item: z.strictObject({ team_id: idOf("team") }),
+    sameTarget: ["team_id"],
+    result: okItem(z.strictObject({ team_id: idOf("team") })),
+    reasons: LAST_OWNER,
+    examples: { normal: [one({ team_id: TEAM_B })], edge: [] },
+  }),
   read("invitations.list", ["F3"], {
     item: z.strictObject({ team_id: idOf("team"), ...pageItem }),
     result: okList(invitationListRow),

@@ -88,7 +88,7 @@ test("どの幅でも横にはみ出さず、押せる要素は下限の大き�
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
-// 枠のセッションの一覧と R14（#399 の受け入れ条件 1・5・10・11・13、#616）。プロジェクトの無い利用者の画面に出す
+// 枠のセッションの一覧と R19（#399 の受け入れ条件 1・5・10・11・13、#616）。プロジェクトの無い利用者の画面に出す
 
 const USER = {
   user_id: "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
@@ -170,11 +170,15 @@ test("収集コンテナが動いていなければ、マシン別の一覧に�
   await expect(page.getByText("収集コンテナが動いていません）。ホストの会話は届いています")).toBeVisible();
 });
 
-test("R14 はマシンと集めている置き場を出し、版の食い違いから更新の手順を開き、横にはみ出さない", async ({ page }) => {
-  await serveLocal(page, threePlaces({ key_storage: "file" }));
-  await signIn(page, "/me");
+test("R19 はマシンと集めている置き場を出し、版の食い違いから更新の手順を開き、横にはみ出さない", async ({ page }) => {
+  const world = threePlaces({ key_storage: "file" });
+  await serveLocal(page, world);
+  // 知らせのあるマシンの動作環境は要対応なので、次の対応から開く
+  await signIn(page, "/me/machines");
+  await page.locator('[data-part="next"]').getByRole("button", { name: "対応する" }).click();
   const section = page.locator('[data-part="local-machines"]');
-  await expect(section.locator("[data-machine]")).toHaveCount(1);
+  await expect(section).toHaveAttribute("data-machine", String(world.machine["machine_id"]));
+  await expect(section.locator('[data-item="environment"]')).toHaveAttribute("data-item-state", "action");
   await expect(section.locator("[data-place]")).toHaveCount(3);
   await expect(section).toContainText("キーの保存先: ファイル");
   for (const notice of NOTICES) await expect(section.getByText(notice)).toBeVisible();

@@ -127,13 +127,13 @@ test("409 credential_rotation_in_progress を受けると理由の文言を出�
   await expect(startButton(page)).toBeEnabled();
 });
 
-test("使える量の上限で拒まれると、理由と R12 へのリンクを出して「始める」を押せなくする", async ({ page }) => {
+test("使える量の上限で拒まれると、理由と設定の「利用量と上限」へのリンクを出して「始める」を押せなくする", async ({ page }) => {
   await page.goto(`${startUrl}?failure=monthly_cap_reached`);
   await candidates(page).first().check();
   await startButton(page).click();
   const cap = main(page).locator("[data-cap]");
   await expect(cap).toContainText("今月の上限額に達しています");
-  await expect(cap.getByRole("link", { name: "使える量と費用を開く" })).toHaveAttribute("href", /^\/t\/team_[^/]+\/usage$/);
+  await expect(cap.getByRole("link", { name: "使える量と費用を開く" })).toHaveAttribute("href", /^\/t\/team_[^/?]+\?item=usage$/);
   await expect(startButton(page)).toBeDisabled();
 });
 

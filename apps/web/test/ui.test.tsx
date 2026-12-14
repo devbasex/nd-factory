@@ -45,7 +45,7 @@ describe("部品のカタログ", () => {
 
 describe("枠", () => {
   const frame = (over: Partial<Parameters<typeof AppFrame>[0]> = {}) => (
-    <AppFrame view="main" teams={<p>切り替え</p>} waiting={0} atWaiting={false} side={<p>一覧</p>} bar={<p>帯</p>} teamLinks={null} {...over}>
+    <AppFrame view="main" teams={<p>切り替え</p>} waiting={0} atWaiting={false} side={<p>一覧</p>} bar={<p>帯</p>} {...over}>
       <p>本文</p>
     </AppFrame>
   );
@@ -73,15 +73,6 @@ describe("枠", () => {
     const three = bell(3);
     expect(three.querySelector(".nd-visually-hidden")?.textContent).toBe("承認待ちの一覧");
     expect(document.getElementById(three.getAttribute("aria-describedby") ?? "")?.textContent).toBe("待っているもの 3 件");
-  });
-
-  it("持ち主のチームの行き先は、渡したときだけ本文の上に出す", () => {
-    expect(render(frame()).host.querySelector(".nd-team-links")).toBeNull();
-    const links = [{ to: "/t/team_1", title: "routes.team.title" as const, current: true }, { to: "/t/team_1/usage", title: "routes.usage.title" as const, current: false }];
-    const { host } = render(frame({ teamLinks: { name: "acme", links } }));
-    const nav = host.querySelector(".nd-team-links")!;
-    expect(nav.getAttribute("aria-label")).toBe("チーム acme の管理");
-    expect([...nav.querySelectorAll("a")].map((a) => [a.getAttribute("href"), a.getAttribute("aria-current")])).toEqual([["/t/team_1", "page"], ["/t/team_1/usage", null]]);
   });
 });
 

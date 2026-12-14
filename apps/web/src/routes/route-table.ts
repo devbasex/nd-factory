@@ -25,15 +25,11 @@ const ROWS: Row[] = [
   ["R4", "/p/:projectId/start", "project", "sprintStart", false],
   ["R5", "/p/:projectId/sprints/:sprintId", "project", "sprintDetail", true],
   ["R6", "/p/:projectId/approvals/:approvalId", "project", "approvalDetail", true],
-  ["R8", "/p/:projectId/settings", "project", "projectSettings", false],
   ["R9", "/t/:teamId", "team", "team", false],
-  ["R10", "/t/:teamId/projects/new", "team", "projectNew", false],
-  ["R11", "/t/:teamId/execution", "team", "execution", false],
-  ["R12", "/t/:teamId/usage", "team", "usage", false],
-  ["R13", "/t/:teamId/audit", "team", "audit", false],
   ["R14", "/me", "me", "me", true],
   ["R16", "/approvals", "main", "approvals", true],
   ["R17", "/m/:machineId/c/:containerId/sessions/:sessionId", "main", "localSession", true],
+  ["R19", "/me/machines", "me", "machines", false],
 ];
 
 export const ROUTES: readonly RouteDef[] = ROWS.map(([id, path, group, name, offline]) => ({
@@ -54,8 +50,49 @@ export function routePath(id: RouteId): string {
 
 const PATTERNS = ROUTES.map((r) => new RegExp(`^${r.path.replace(/:\w+/g, "[^/]+")}/?$`));
 
+// 設定を 3 つの区分にまとめてやめたルート（R8・R10〜R13。#621）の古い URL と、移す先の R9 の項目（?item=）。
+// ブックマークと、届いた通知から開けるようにする。番号は使い回さない
+const MOVED: readonly { pattern: RegExp; item: string | null; extra?: Readonly<Record<string, string>> }[] = [
+  { pattern: /^\/t\/([^/]+)\/projects\/new\/?$/, item: "projects", extra: { new: "1" } },
+  // 実行の場所は、選べる場所が自分のマシンだけの間は項目を出さない（web-routes.md の「やめるルート」）
+  { pattern: /^\/t\/([^/]+)\/execution\/?$/, item: null },
+  { pattern: /^\/t\/([^/]+)\/usage\/?$/, item: "usage" },
+  { pattern: /^\/t\/([^/]+)\/audit\/?$/, item: "audit" },
+];
+const MOVED_PROJECT = /^\/p\/([^/]+)\/settings\/?$/;
+
+// 設定の「自分のマシン」で、そのマシンの環境の項目（版と更新の手順）を開く path
+export function machineSettingsPath(machineId: string | undefined): string {
+  if (machineId === undefined) return routePath("R19");
+  return `${routePath("R19")}?${new URLSearchParams({ machine: machineId, item: "environment" }).toString()}`;
+}
+
 export function isMapPath(pathname: string): boolean {
-  return PATTERNS.some((pattern) => pattern.test(pathname));
+  return PATTERNS.some((pattern) => pattern.test(pathname)) || MOVED.some((m) => m.pattern.test(pathname)) || MOVED_PROJECT.test(pathname);
+}
+
+const teamSettingsPath = (teamId: string, params: Readonly<Record<string, string>>, search: string): string => {
+  const query = new URLSearchParams(search);
+  for (const [key, value] of Object.entries(params)) query.set(key, value);
+  const text = query.toString();
+  return `${routePath("R9").replace(":teamId", encodeURIComponent(teamId))}${text === "" ? "" : `?${text}`}`;
+};
+
+/**
+ * やめたルートの古い URL の移す先。古い URL でなければ null。プロジェクトの設定（R8）はプロジェクトのチームを引くので、
+ * 枠の projects.list を読む前は "waiting"、見えないプロジェクトは "/" を返す。検索の値（?notice= など）は残す
+ */
+export function movedPath(pathname: string, search: string, projectTeams: ReadonlyMap<string, string> | null): string | "waiting" | null {
+  for (const { pattern, item, extra } of MOVED) {
+    const teamId = pattern.exec(pathname)?.[1];
+    if (teamId !== undefined) return teamSettingsPath(decodeURIComponent(teamId), { ...(item === null ? {} : { item }), ...extra }, search);
+  }
+  const projectId = MOVED_PROJECT.exec(pathname)?.[1];
+  if (projectId === undefined) return null;
+  if (projectTeams === null) return "waiting";
+  const id = decodeURIComponent(projectId);
+  const teamId = projectTeams.get(id);
+  return teamId === undefined ? "/" : teamSettingsPath(teamId, { item: "projects", project: id }, search);
 }
 
 export type ReturnKind = "return:signin" | "return:link" | "return:github" | "return:signout";

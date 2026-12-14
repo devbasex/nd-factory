@@ -1,6 +1,6 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
-import { useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { generatePath, Link, useLocation } from "react-router";
 import type { FrameState, ListRow, RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
@@ -15,14 +15,13 @@ import { Loading } from "../ui/loading.tsx";
 import { MoneyText } from "../ui/money-text.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
-import { TopBar } from "../ui/top-bar.tsx";
 import { minorDigitsOf } from "./shared/currency.ts";
 import type { FieldErrors } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, BlindDialog, errorsOf, ListState, rowsOf } from "./shared/settings-parts.tsx";
 
-// R12 使える量と費用。料金プランの名前・今月の使った額と上限額・使える量（判定が返す理由）・費用の記録（スプリントごと、新しい順）を出し、
+// 設定の「チーム」（R9）の利用量と上限の項目。料金プランの名前・今月の使った額と上限額・使える量（判定が返す理由）・費用の記録（スプリントごと、新しい順）を出し、
 // 持ち主には月間上限額を変える操作を出す（users-and-teams.md の「画面の決まり」）。オフラインでは「読めない」画面。
 // 上限額を今月の使った額より小さくして保存するときは、確認のダイアログで、この後スプリントを始められなくなることを出す
 
@@ -139,13 +138,13 @@ function CapForm({ usage, action, online }: { usage: Usage; action: SettingsActi
   );
 }
 
-type RecordsProps = { client: RouteScreenProps<"R12">["client"]; io: RouteScreenProps<"R12">["io"]; projects: readonly string[]; returnTo: string };
+type RecordsProps = { client: RouteScreenProps<"R9">["client"]; io: RouteScreenProps<"R9">["io"]; projects: readonly string[]; returnTo: string };
 
 // 費用の記録。チームに今割り当てたプロジェクトを指して新しい順に読み、下で古い分を読み足す。読み足した分もスプリントごとにまとめ直す
 function RecordsList({ client, io, projects, returnTo }: RecordsProps) {
   const key = projects.join(",");
   const spec = useMemo(
-    (): ReadSpec<"R12", UsageRecord[]> => ({
+    (): ReadSpec<"R9", UsageRecord[]> => ({
       reads: [{ op: "usage_records.list", item: { project_ids: key.split(","), limit: 100 }, pages: "first" }],
       offline: "unreadable",
       returnTo,
@@ -191,14 +190,17 @@ function RecordsSection({ records, loadMore }: { records: SprintCost[] | "loadin
 const teamProjectsOf = (frame: FrameState, teamId: string): string[] | null =>
   frame.projectTeams === null ? null : [...frame.projectTeams].filter(([, team]) => team === teamId).map(([project]) => project);
 
-export function UsageScreen({ client, io, frame, params }: RouteScreenProps<"R12">) {
+// 設定の項目の行に出す状態と今の値。上限額を決めていなければ未設定（無くても動くので要対応にしない）
+export type UsageSummary = { state: "done" | "unset"; value: ReactNode };
+
+export function UsageScreen({ client, io, frame, params, onSummary }: RouteScreenProps<"R9"> & { onSummary?: (summary: UsageSummary | null) => void }) {
   const { t } = useI18n();
   const location = useLocation();
-  const returnTo = `${location.pathname}${location.search}`;
+  const returnTo = `${location.pathname}?item=usage`;
   const teamId = params["teamId"] ?? "";
   const projects = teamProjectsOf(frame, teamId);
   const spec = useMemo(
-    (): ReadSpec<"R12", Usage | null> => ({
+    (): ReadSpec<"R9", Usage | null> => ({
       reads: [{ op: "usage.get", item: { team_id: teamId } }],
       offline: "unreadable",
       returnTo,
@@ -212,6 +214,18 @@ export function UsageScreen({ client, io, frame, params }: RouteScreenProps<"R12
   const owner = frame.role(null) === "owner";
   const online = io.online();
   const usage = read.kind === "rows" ? read.value : null;
+  useEffect(() => {
+    if (onSummary === undefined) return;
+    if (usage === null) return onSummary(null);
+    onSummary({
+      state: usage.cap === null ? "unset" : "done",
+      value: (
+        <>
+          {t("screens.usage.items.used")} <Amount money={usage.used} /> ・ {t("screens.usage.items.cap")} {usage.cap === null ? t("screens.usage.items.noCap") : <Amount money={usage.cap} />}
+        </>
+      ),
+    });
+  }, [usage, onSummary, t]);
 
   let body;
   if (read.kind === "loading") body = <Loading />;
@@ -239,7 +253,6 @@ export function UsageScreen({ client, io, frame, params }: RouteScreenProps<"R12
 
   return (
     <>
-      <TopBar title={t("routes.usage.title")} description={frame.teams?.find((x) => x.team_id === teamId)?.name} />
       {body}
       <BlindDialog action={action} />
     </>
