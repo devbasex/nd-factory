@@ -34,6 +34,7 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "machine_downloads.list",
   "machine_registrations.create",
   "machine_registrations.get",
+  "machine_registrations.confirm_code",
   "local_sessions.list",
   "local_messages.list",
   "local_runs.list",

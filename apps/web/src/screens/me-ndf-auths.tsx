@@ -62,7 +62,8 @@ export function useNdfAuths(client: RouteClient<"R19">, io: ScreenIo, machineId:
   const read = useScreenRead(spec, client, io);
   const value = read.kind === "rows" || read.kind === "empty" ? read.value : null;
   const { reload } = read;
-  const polling = value?.logins.some((login) => OPEN_STATES.has(login.state)) === true;
+  const online = io.online();
+  const polling = online && value?.logins.some((login) => OPEN_STATES.has(login.state)) === true;
   useEffect(() => {
     if (!polling) return;
     const timer = setInterval(reload, pollMs);
@@ -99,7 +100,8 @@ export function NdfAuthsPanel({ client, io, machineId, value, reload }: Props) {
   const [name, setName] = useState("");
   const start = (kind: Kind, account?: string) =>
     action.run("ndf_auth_logins.create", { kind, ...(account === undefined ? {} : { name: account }) }, { ids: { machine_id: machineId } }, "settings.machines.auth.started");
-  if (value === null) return <p className="nd-note">{t("common.loading")}</p>;
+  // ログインのコードを端末に残さないよう、写しに置かない。つながらずに開いたら、その旨を出す
+  if (value === null) return <p className="nd-note">{t(online ? "common.loading" : "state.offlineNotCached")}</p>;
   const open = value.logins.filter((login) => OPEN_STATES.has(login.state));
   // 最後に閉じたログイン（成功・失敗の知らせ）。種類と名前ごとに新しい 1 つだけ
   const latest = (kind: Kind, account: string | null) => value.logins.find((login) => login.kind === kind && login.name === account) ?? null;

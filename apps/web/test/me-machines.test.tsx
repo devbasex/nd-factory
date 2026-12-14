@@ -1,15 +1,16 @@
 import "fake-indexeddb/auto";
 import { act } from "react";
+import { useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
-import { SetupMachineDialog } from "../src/screens/me-machine-setup.tsx";
+import { MachineRegisterScreen } from "../src/screens/me-machine-setup.tsx";
 import { MachinesScreen } from "../src/screens/me-machines.tsx";
 import { buttonNamed, click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
 
-// R19 設定の「自分のマシン」（#399・#621）。登録（コマンド 1 つの登録と前の手順）・送信の一時停止・使用するチーム・登録の解除を、R14 から移した
+// R19 設定の「自分のマシン」（#399・#621）と、R20 のマシンの登録（コマンド 1 つの登録と前の手順。#668）
 
 type Row = Record<string, unknown>;
 
@@ -36,8 +37,8 @@ const deviceOf = () =>
     records: { claim: async () => ({ kind: "created" }), update: async () => {}, remove: async () => {} },
     subscribe: () => () => {},
   }) as unknown as ScreenDevice;
-const ioOf = (o: { device?: ScreenDevice | null; readTime?: ScreenIo["readTime"] } = {}): ScreenIo => ({
-  online: () => true,
+const ioOf = (o: { device?: ScreenDevice | null; readTime?: ScreenIo["readTime"]; online?: boolean } = {}): ScreenIo => ({
+  online: () => o.online ?? true,
   readTime: o.readTime ?? (async () => null),
   device: o.device === undefined ? deviceOf() : o.device,
   auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
@@ -69,16 +70,46 @@ function clientOf(handler: Handler) {
   const client = {
     call: async (name: string, items: readonly Row[]) => {
       calls.push({ name, item: items[0]! });
-      return reply([handler(name, items[0]!)]);
+      return reply([await handler(name, items[0]!)]);
     },
   };
   return { client, calls };
 }
 
-function machinesScreen(o: { handler: Handler; device?: ScreenDevice | null; readTime?: ScreenIo["readTime"]; at?: string; frame?: FrameState }) {
+type ScreenOptions = { handler: Handler; device?: ScreenDevice | null; readTime?: ScreenIo["readTime"]; online?: boolean; at?: string };
+
+// 今の URL（ルーターの path と検索の値）を書き出す
+let url = "";
+function Url() {
+  const { pathname, search } = useLocation();
+  url = `${pathname}${search}`;
+  return null;
+}
+
+// R20。読み直しは、今の URL で描き直して表す（画面の状態は消える）
+function registerScreen(o: ScreenOptions & { frame?: FrameState }) {
+  const { client, calls } = clientOf(o.handler);
+  const screen = (over: Pick<ScreenOptions, "device"> & { frame?: FrameState }) => (
+    <>
+      <MachineRegisterScreen client={client as unknown as RouteClient<"R20">} io={ioOf({ ...o, ...over })} frame={over.frame ?? FRAME} pollMs={5} />
+      <Url />
+    </>
+  );
+  const view = render(
+    screen(o),
+    createI18n("ja", "UTC", () => NOW),
+    o.at ?? "/me/machines/new",
+  );
+  return { ...view, calls, update: (over: Parameters<typeof screen>[0]) => view.rerender(screen(over)) };
+}
+
+function machinesScreen(o: ScreenOptions & { frame?: FrameState }) {
   const { client, calls } = clientOf(o.handler);
   const view = render(
-    <MachinesScreen client={client as unknown as RouteClient<"R19">} io={ioOf(o)} role="unknown" frame={o.frame ?? FRAME} self={null} params={{}} />,
+    <>
+      <MachinesScreen client={client as unknown as RouteClient<"R19">} io={ioOf(o)} role="unknown" frame={o.frame ?? FRAME} self={null} params={{}} />
+      <Url />
+    </>,
     createI18n("ja", "UTC", () => NOW),
     o.at ?? "/me/machines",
   );
@@ -99,6 +130,8 @@ const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const DOWNLOAD = { url: "https://example.com/downloads/nd-runtime.mjs", sha256: "a".repeat(64), api_endpoint: "https://api.example.com" };
 const TOKEN = "example-machine-token-1";
 const REG_CODE = "example-registration-code-1";
+const CONFIRM = "123456";
+const RENEWED = "654321";
 const registration = (over: Row): Row => ({
   machine_id: MACHINE,
   step: "waiting",
@@ -162,7 +195,8 @@ const machinesHandler =
       "machine_downloads.list": () => list([DOWNLOAD]),
       "machines.create": () => ({ ok: true, item: { machine_id: MACHINE, token: TOKEN, register_command: "node nd-runtime.mjs register --api https://api.example.com" } }),
       "machines.delete": () => ({ ok: true, item: { machine_id: MACHINE } }),
-      "machine_registrations.create": () => ({ ok: true, item: { machine_id: MACHINE, code: REG_CODE, confirm_code: "123456", commands: { macos: `macos-setup ${REG_CODE}`, linux: `linux-setup ${REG_CODE}` }, expires_at: "2026-01-03T00:10:00.000Z" } }),
+      "machine_registrations.create": () => ({ ok: true, item: { machine_id: MACHINE, code: REG_CODE, confirm_code: CONFIRM, commands: { macos: `macos-setup ${REG_CODE}`, linux: `linux-setup ${REG_CODE}` }, expires_at: "2026-01-03T00:10:00.000Z" } }),
+      "machine_registrations.confirm_code": () => ({ ok: true, item: { machine_id: MACHINE, confirm_code: RENEWED } }),
       "machine_registrations.get": () => ({ ok: true, item: registration({}) }),
       "ndf_auths.get": () => ({ ok: true, item: { machine_id: MACHINE, statuses: [], reported_at: null, logins: [] } }),
       ...over,
@@ -172,25 +206,18 @@ const machinesHandler =
 
 const machines = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="local-machines"]')!;
 const machineItem = (host: HTMLElement) => host.querySelector<HTMLElement>(`[data-machine="${MACHINE}"]`);
-const step = () => dialog()?.querySelector("[data-step]")?.getAttribute("data-step");
+// R20 の画面と、今の段
+const reg = () => document.querySelector<HTMLElement>('[data-part="machine-register"]')!;
+const step = () => reg().querySelector("[data-step]")?.getAttribute("data-step");
+const LEGACY = "/me/machines/new?legacy=1";
 
-// 前の手順（init・register・install）の登録を開く。「マシンを登録」はコマンド 1 つの登録を開き、そこから前の手順へ移る
-async function openRegister(host: HTMLElement) {
-  await until(() => expect(buttonNamed(host, "マシンを登録")?.disabled).toBe(false));
-  click(buttonNamed(host, "マシンを登録"));
-  await until(() => expect(anyButton("前の手順で登録する")).toBeDefined());
-  click(anyButton("前の手順で登録する"));
-}
-
-async function issueToken(host: HTMLElement) {
-  await openRegister(host);
-  await until(() => expect(buttonNamed(dialog()!, "次へ")).toBeDefined());
-  click(buttonNamed(dialog()!, "次へ"));
-  const inputs = dialog()!.querySelectorAll("input");
+async function issueToken() {
+  await until(() => expect(buttonNamed(reg(), "次へ")).toBeDefined());
+  click(buttonNamed(reg(), "次へ"));
+  const inputs = reg().querySelectorAll("input");
   typeInto(inputs[0], "example-fingerprint");
   typeInto(inputs[1], "acme-pc");
-  click(buttonNamed(dialog()!, "登録の token を発行"));
-  await until(() => expect(step()).toBe("3"));
+  click(buttonNamed(reg(), "登録の token を発行"));
 }
 
 describe("R19 の自分のマシン", () => {
@@ -230,55 +257,6 @@ describe("R19 の自分のマシン", () => {
     expect(dialog()!.textContent).toContain("node nd-runtime.mjs install");
   });
 
-  it("3 つの手順が順に出て、閉じると token が消える", async () => {
-    const { host, calls } = machinesScreen({ handler: machinesHandler([]) });
-    await openRegister(host);
-    await until(() => expect(dialog()!.textContent).toContain(DOWNLOAD.url));
-    expect(step()).toBe("1");
-    expect(dialog()!.textContent).toContain(DOWNLOAD.sha256);
-    expect(dialog()!.textContent).toContain("sha256sum nd-runtime.mjs");
-    expect(dialog()!.textContent).toContain("shasum -a 256 nd-runtime.mjs");
-    click(buttonNamed(dialog()!, "次へ"));
-    expect(step()).toBe("2");
-    expect(dialog()!.textContent).toContain("node nd-runtime.mjs init");
-    const inputs = dialog()!.querySelectorAll("input");
-    typeInto(inputs[0], "example-fingerprint");
-    typeInto(inputs[1], "acme-pc");
-    click(buttonNamed(dialog()!, "登録の token を発行"));
-    await until(() => expect(step()).toBe("3"));
-    expect(calls.find((c) => c.name === "machines.create")!.item).toMatchObject({ fingerprint: "example-fingerprint", name: "acme-pc" });
-    expect(dialog()!.querySelector('[data-part="token"]')!.textContent).toBe(TOKEN);
-    const text = dialog()!.textContent!;
-    for (const part of [
-      "node nd-runtime.mjs register --api https://api.example.com",
-      "node nd-runtime.mjs install",
-      "node nd-runtime.mjs hook-install",
-      "ND_RUNTIME_NO_RELAY=1 claude",
-      "docker exec --user vscode dev node /tmp/nd-runtime.mjs hook-install",
-      "nd-runtime status",
-    ]) {
-      expect(text).toContain(part);
-    }
-    // 開発コンテナを使う人向け: 収集コンテナのコマンドと、定義に足す数行と、設置の手順の中身
-    expect(text).toContain("docker run -d --name nd-relay-collector --restart unless-stopped");
-    expect(text).toContain("source=nd-relay,target=/nd-relay,type=volume");
-    expect(text).toContain('ln -sfn "$dir/projects" "$link"');
-    // compose では設置の手順が自動で動かないので、コンテナの中で打つコマンドまで出す
-    expect(text).toContain("docker compose exec -T dev sh -s < nd-relay-container-setup.sh");
-    // 作り直すと消える会話ログの退避と復元を、どちらの定義の場合にも出す
-    expect(text).toContain("コンテナの中だけにある会話ログは消えます");
-    expect(text).toContain('docker exec --user vscode dev sh -c "$logs" sh save');
-    expect(text).toContain('docker exec -i --user vscode dev sh -c "$logs" sh restore');
-    expect(text).toContain('docker compose exec -T dev sh -c "$logs" sh restore');
-    click(buttonNamed(dialog()!, "閉じる"));
-    expect(dialog()).toBeNull();
-    expect(document.body.innerHTML).not.toContain(TOKEN);
-    expect(JSON.stringify({ ...window.localStorage, ...window.sessionStorage })).not.toContain(TOKEN);
-    await openRegister(host);
-    await until(() => expect(step()).toBe("1"));
-    expect(dialog()!.innerHTML).not.toContain(TOKEN);
-  });
-
   it("許したリポジトリと同時の数・レーンを受けられない理由を出す。許していなければ出さない", async () => {
     const lanes = { repos: [{ repo: "acme/web", concurrency: 2 }, { repo: "acme/api", concurrency: null }], max_lanes: 2, problems: ["tmux_missing"] };
     const { host } = machinesScreen({ handler: machinesHandler([machineRow({ lanes }), machineRow({ machine_id: "mch_other", lanes: { repos: [], max_lanes: 2, problems: [] } })]) });
@@ -287,47 +265,6 @@ describe("R19 の自分のマシン", () => {
     for (const part of ["acme/web", "同時に進める課題 2 件", "acme/api", "NDF の設定のまま", "同時に受けるレーン 2 本"]) expect(text).toContain(part);
     expect(machineItem(host)!.querySelector('[data-notice="lanes"]')!.textContent).toContain("tmux が見つかりません");
     expect(host.querySelector('[data-machine="mch_other"] [data-part="lane-repos"]')).toBeNull();
-  });
-
-  it("止めたキーの登録は断られ、キーを作り直す手順を出す", async () => {
-    const { host } = machinesScreen({ handler: machinesHandler([], { "machines.create": () => ({ ok: false, status: 409, reason: "machine_key_retired" }) }) });
-    await openRegister(host);
-    await until(() => expect(buttonNamed(dialog()!, "次へ")).toBeDefined());
-    click(buttonNamed(dialog()!, "次へ"));
-    const inputs = dialog()!.querySelectorAll("input");
-    typeInto(inputs[0], "example-fingerprint");
-    typeInto(inputs[1], "acme-pc");
-    click(buttonNamed(dialog()!, "登録の token を発行"));
-    await until(() => expect(dialog()!.textContent).toContain("node nd-runtime.mjs init --new-key"));
-    expect(step()).toBe("2");
-  });
-
-  it("配布物の値が無ければ、手順 (1) を出さない", async () => {
-    const { host } = machinesScreen({ handler: machinesHandler([], { "machine_downloads.list": () => list([]) }) });
-    await openRegister(host);
-    await until(() => expect(dialog()!.textContent).toContain("nd ランタイムのファイルを用意できていません"));
-    expect(step()).toBeUndefined();
-    expect(buttonNamed(dialog()!, "次へ")).toBeUndefined();
-  });
-
-  it("フィンガープリントと名前が空なら送らず、欄の文言を出す", async () => {
-    const { host, calls } = machinesScreen({ handler: machinesHandler([]) });
-    await openRegister(host);
-    await until(() => expect(buttonNamed(dialog()!, "次へ")).toBeDefined());
-    click(buttonNamed(dialog()!, "次へ"));
-    click(buttonNamed(dialog()!, "登録の token を発行"));
-    expect(dialog()!.textContent).toContain("フィンガープリントを入れてください");
-    expect(dialog()!.textContent).toContain("マシンの名前を入れてください");
-    expect(calls.some((c) => c.name === "machines.create")).toBe(false);
-  });
-
-  it("token を受け取れなければ、登録を解除してやり直す案内を出す", async () => {
-    const { host } = machinesScreen({
-      handler: machinesHandler([], { "machines.create": () => ({ ok: true, item: { machine_id: MACHINE, token: null, register_command: "node nd-runtime.mjs register" } }) }),
-    });
-    await issueToken(host);
-    expect(dialog()!.textContent).toContain("token を受け取れませんでした");
-    expect(dialog()!.querySelector('[data-part="token"]')).toBeNull();
   });
 
   it("登録解除は、理由の種類を選ばないと送らず、確認の後に machines.delete を送る", async () => {
@@ -363,7 +300,7 @@ describe("R19 の自分のマシン", () => {
     ]));
   });
 
-  it("端末のデータを使えないときは、登録解除も登録も、二重に届くかもしれない確認の後に送る", async () => {
+  it("端末のデータを使えないときは、登録解除を、二重に届くかもしれない確認の後に送る", async () => {
     const { host, calls } = machinesScreen({ device: null, handler: machinesHandler([machineRow()]) });
     const sent = (name: string) => calls.filter((c) => c.name === name);
     await until(() => expect(machineItem(host)).not.toBeNull());
@@ -374,14 +311,6 @@ describe("R19 の自分のマシン", () => {
     await until(() => expect(machines(host).textContent).toContain("登録を解除しました"));
     expect(sent("machines.delete")).toHaveLength(1);
     expect(sent("machines.delete")[0]!.item).toMatchObject({ machine_id: MACHINE, removal_kind: "compromised" });
-
-    await openRegister(host);
-    await fillRegister();
-    await until(() => expect(anyButton("新しく送る")).toBeDefined());
-    expect(sent("machines.create")).toHaveLength(0);
-    click(anyButton("新しく送る"));
-    await until(() => expect(step()).toBe("3"));
-    expect(dialog()!.querySelector('[data-part="token"]')!.textContent).toBe(TOKEN);
   });
 
   it("結果の分からない登録解除が残っていれば、確かめ直すか、確認の後に今の押下の値を新しいキーで送る", async () => {
@@ -398,20 +327,6 @@ describe("R19 の自分のマシン", () => {
     expect(item["idempotency_key"]).not.toBe(LEFT_KEY);
   });
 
-  it("結果の分からない登録が残っていれば、確かめ直すと同じキーで送り直し、token を受け取れない案内まで進む", async () => {
-    const { host, calls } = machinesScreen({
-      device: leftDevice("machines.create", { fingerprint: "example-fingerprint", name: "acme-pc" }),
-      readTime: async () => ({ reply: reply([]), apiNow: NOW, since: { perf: 0, wall: NOW } }),
-      handler: machinesHandler([], { "machines.create": () => ({ ok: true, item: { machine_id: MACHINE, token: null, register_command: "node nd-runtime.mjs register" } }) }),
-    });
-    await openRegister(host);
-    await fillRegister();
-    await until(() => expect(anyButton("確かめ直す")).toBeDefined());
-    expect(calls.some((c) => c.name === "machines.create")).toBe(false);
-    click(anyButton("確かめ直す"));
-    await until(() => expect(dialog()!.textContent).toContain("token を受け取れませんでした"));
-    expect(calls.filter((c) => c.name === "machines.create").map((c) => c.item["idempotency_key"])).toEqual([LEFT_KEY]);
-  });
 });
 
 describe("R19 の使用するチーム（#620）", () => {
@@ -493,89 +408,334 @@ describe("R19 の同時実行の上限（#628）", () => {
   });
 });
 
-describe("R19 のコマンド 1 つの登録（#619）", () => {
-  function setupDialog(handler: Handler) {
-    const { client, calls } = clientOf(handler);
-    const legacy = vi.fn();
-    render(<SetupMachineDialog client={client as unknown as RouteClient<"R19">} io={ioOf()} onLegacy={legacy} onClose={() => {}} pollMs={5} />, createI18n("ja", "UTC", () => NOW));
-    return { calls, legacy };
-  }
-  const setupStep = () => dialog()?.querySelector("[data-step]")?.getAttribute("data-step");
+describe("R20 の前の手順の登録", () => {
+  it("3 つの手順が順に出て、画面を離れると token が消える", async () => {
+    const { calls } = registerScreen({ at: LEGACY, handler: machinesHandler([]) });
+    await until(() => expect(reg().textContent).toContain(DOWNLOAD.url));
+    expect(step()).toBe("1");
+    expect(reg().textContent).toContain(DOWNLOAD.sha256);
+    expect(reg().textContent).toContain("sha256sum nd-runtime.mjs");
+    expect(reg().textContent).toContain("shasum -a 256 nd-runtime.mjs");
+    click(buttonNamed(reg(), "次へ"));
+    expect(step()).toBe("2");
+    expect(reg().textContent).toContain("node nd-runtime.mjs init");
+    const inputs = reg().querySelectorAll("input");
+    typeInto(inputs[0], "example-fingerprint");
+    typeInto(inputs[1], "acme-pc");
+    click(buttonNamed(reg(), "登録の token を発行"));
+    await until(() => expect(step()).toBe("3"));
+    expect(calls.find((c) => c.name === "machines.create")!.item).toMatchObject({ fingerprint: "example-fingerprint", name: "acme-pc" });
+    expect(reg().querySelector('[data-part="token"]')!.textContent).toBe(TOKEN);
+    const text = reg().textContent!;
+    for (const part of [
+      "node nd-runtime.mjs register --api https://api.example.com",
+      "node nd-runtime.mjs install",
+      "node nd-runtime.mjs hook-install",
+      "ND_RUNTIME_NO_RELAY=1 claude",
+      "docker exec --user vscode dev node /tmp/nd-runtime.mjs hook-install",
+      "nd-runtime status",
+    ]) {
+      expect(text).toContain(part);
+    }
+    // 開発コンテナを使う人向け: 収集コンテナのコマンドと、定義に足す数行と、設置の手順の中身
+    expect(text).toContain("docker run -d --name nd-relay-collector --restart unless-stopped");
+    expect(text).toContain("source=nd-relay,target=/nd-relay,type=volume");
+    expect(text).toContain('ln -sfn "$dir/projects" "$link"');
+    // compose では設置の手順が自動で動かないので、コンテナの中で打つコマンドまで出す
+    expect(text).toContain("docker compose exec -T dev sh -s < nd-relay-container-setup.sh");
+    // 作り直すと消える会話ログの退避と復元を、どちらの定義の場合にも出す
+    expect(text).toContain("コンテナの中だけにある会話ログは消えます");
+    expect(text).toContain('docker exec --user vscode dev sh -c "$logs" sh save');
+    expect(text).toContain('docker exec -i --user vscode dev sh -c "$logs" sh restore');
+    expect(text).toContain('docker compose exec -T dev sh -c "$logs" sh restore');
+    // 画面を離れると token はどこにも残らない。同じ URL を読み直すと、やり直す案内を出す
+    expect(url).toBe("/me/machines/new?legacy=3");
+    unmountAll();
+    expect(document.body.innerHTML).not.toContain(TOKEN);
+    expect(JSON.stringify({ ...window.localStorage, ...window.sessionStorage })).not.toContain(TOKEN);
+    registerScreen({ at: url, handler: machinesHandler([]) });
+    await until(() => expect(reg().textContent).toContain("token を受け取れませんでした"));
+    expect(reg().innerHTML).not.toContain(TOKEN);
+  });
 
-  it("「マシンを登録」でコマンド 1 つの登録を開く", async () => {
-    const { host, calls } = machinesScreen({ handler: machinesHandler([machineRow()]) });
+  it("止めたキーの登録は断られ、キーを作り直す手順を出す", async () => {
+    registerScreen({ at: LEGACY, handler: machinesHandler([], { "machines.create": () => ({ ok: false, status: 409, reason: "machine_key_retired" }) }) });
+    await until(() => expect(buttonNamed(reg(), "次へ")).toBeDefined());
+    click(buttonNamed(reg(), "次へ"));
+    const inputs = reg().querySelectorAll("input");
+    typeInto(inputs[0], "example-fingerprint");
+    typeInto(inputs[1], "acme-pc");
+    click(buttonNamed(reg(), "登録の token を発行"));
+    await until(() => expect(reg().textContent).toContain("node nd-runtime.mjs init --new-key"));
+    expect(step()).toBe("2");
+  });
+
+  it("配布物の値が無ければ、手順 (1) を出さない", async () => {
+    registerScreen({ at: LEGACY, handler: machinesHandler([], { "machine_downloads.list": () => list([]) }) });
+    await until(() => expect(reg().textContent).toContain("nd ランタイムのファイルを用意できていません"));
+    expect(step()).toBeUndefined();
+    expect(buttonNamed(reg(), "次へ")).toBeUndefined();
+  });
+
+  it("フィンガープリントと名前が空なら送らず、欄の文言を出す", async () => {
+    const { calls } = registerScreen({ at: LEGACY, handler: machinesHandler([]) });
+    await until(() => expect(buttonNamed(reg(), "次へ")).toBeDefined());
+    click(buttonNamed(reg(), "次へ"));
+    click(buttonNamed(reg(), "登録の token を発行"));
+    expect(reg().textContent).toContain("フィンガープリントを入れてください");
+    expect(reg().textContent).toContain("マシンの名前を入れてください");
+    expect(calls.some((c) => c.name === "machines.create")).toBe(false);
+  });
+
+  it("token を受け取れなければ、登録を解除してやり直す案内を出す", async () => {
+    registerScreen({ at: LEGACY,
+      handler: machinesHandler([], { "machines.create": () => ({ ok: true, item: { machine_id: MACHINE, token: null, register_command: "node nd-runtime.mjs register" } }) }),
+    });
+    await issueToken();
+    await until(() => expect(step()).toBe("3"));
+    expect(reg().textContent).toContain("token を受け取れませんでした");
+    expect(reg().querySelector('[data-part="token"]')).toBeNull();
+  });
+
+  it("結果の分からない登録が残っていれば、確かめ直すと同じキーで送り直し、token を受け取れない案内まで進む", async () => {
+    const { calls } = registerScreen({ at: LEGACY,
+      device: leftDevice("machines.create", { fingerprint: "example-fingerprint", name: "acme-pc" }),
+      readTime: async () => ({ reply: reply([]), apiNow: NOW, since: { perf: 0, wall: NOW } }),
+      handler: machinesHandler([], { "machines.create": () => ({ ok: true, item: { machine_id: MACHINE, token: null, register_command: "node nd-runtime.mjs register" } }) }),
+    });
+    await issueToken();
+    await until(() => expect(buttonNamed(reg(), "確かめ直す")).toBeDefined());
+    expect(calls.some((c) => c.name === "machines.create")).toBe(false);
+    click(buttonNamed(reg(), "確かめ直す"));
+    await until(() => expect(reg().textContent).toContain("token を受け取れませんでした"));
+    expect(calls.filter((c) => c.name === "machines.create").map((c) => c.item["idempotency_key"])).toEqual([LEFT_KEY]);
+  });
+
+  it("端末のデータを使えないときは、二重に届くかもしれない確認の後に送る", async () => {
+    const { calls } = registerScreen({ at: LEGACY, device: null, handler: machinesHandler([]) });
+    await issueToken();
+    await until(() => expect(dialogButton("新しく送る")).toBeDefined());
+    expect(calls.some((c) => c.name === "machines.create")).toBe(false);
+    click(dialogButton("新しく送る"));
+    await until(() => expect(step()).toBe("3"));
+    expect(reg().querySelector('[data-part="token"]')!.textContent).toBe(TOKEN);
+  });
+});
+
+describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
+  const getOf = (read: () => Row) => ({ "machine_registrations.get": () => ({ ok: true, item: read() }) });
+  const count = (calls: { name: string }[], name: string) => calls.filter((c) => c.name === name).length;
+
+  it("R19 の「マシンを登録」は R20 を開く", async () => {
+    const { host } = machinesScreen({ handler: machinesHandler([machineRow()]) });
     await until(() => expect(buttonNamed(host, "マシンを登録")?.disabled).toBe(false));
     click(buttonNamed(host, "マシンを登録"));
-    await until(() => expect(setupStep()).toBe("waiting"));
-    expect(calls.filter((c) => c.name === "machine_registrations.create")).toHaveLength(1);
+    expect(url).toBe("/me/machines/new");
+    expect(dialog()).toBeNull();
   });
 
   it("開くと登録コードを作り、OS ごとのコマンドを 1 つ出す。確認コードは見つかるまで出さない", async () => {
-    const { calls } = setupDialog(machinesHandler([]));
-    await until(() => expect(setupStep()).toBe("waiting"));
-    expect(calls.filter((c) => c.name === "machine_registrations.create")).toHaveLength(1);
-    expect(dialog()!.textContent).toContain(`linux-setup ${REG_CODE}`);
-    expect(dialog()!.textContent).not.toContain("123456");
-    click(buttonNamed(dialog()!, "macOS"));
-    await until(() => expect(dialog()!.textContent).toContain(`macos-setup ${REG_CODE}`));
-    click(buttonNamed(dialog()!, "Windows（WSL2）"));
-    await until(() => expect(dialog()!.textContent).toContain("WSL の Ubuntu のターミナル"));
-    expect(dialog()!.textContent).toContain(`linux-setup ${REG_CODE}`);
+    const { calls } = registerScreen({ handler: machinesHandler([]) });
+    await until(() => expect(step()).toBe("waiting"));
+    expect(count(calls, "machine_registrations.create")).toBe(1);
+    expect(reg().textContent).toContain(`linux-setup ${REG_CODE}`);
+    expect(reg().textContent).not.toContain(CONFIRM);
+    click(buttonNamed(reg(), "macOS"));
+    await until(() => expect(reg().textContent).toContain(`macos-setup ${REG_CODE}`));
+    click(buttonNamed(reg(), "Windows（WSL2）"));
+    await until(() => expect(reg().textContent).toContain("WSL の Ubuntu のターミナル"));
+    expect(reg().textContent).toContain(`linux-setup ${REG_CODE}`);
+  });
+
+  it("端末のデータを開き終えるまで登録を作らず、開いた後に確認を出さずに 1 回だけ作る", async () => {
+    const { calls, update } = registerScreen({ device: null, frame: { ...FRAME, deviceOpening: true }, handler: machinesHandler([]) });
+    await until(() => expect(buttonNamed(reg(), "前の手順で登録する")).toBeDefined());
+    expect(count(calls, "machine_registrations.create")).toBe(0);
+    expect(dialog()).toBeNull();
+    update({ device: deviceOf() });
+    await until(() => expect(step()).toBe("waiting"));
+    expect(count(calls, "machine_registrations.create")).toBe(1);
+    expect(dialog()).toBeNull();
   });
 
   it("待っている → 見つかった（確認コード）→ 常駐サービス → 動作環境（Docker の直し方）→ 終わり、と自分で進む", async () => {
     let current: Row = registration({});
-    const { calls } = setupDialog(machinesHandler([], { "machine_registrations.get": () => ({ ok: true, item: current }) }));
-    await until(() => expect(setupStep()).toBe("waiting"));
+    const { calls } = registerScreen({ handler: machinesHandler([], getOf(() => current)) });
+    await until(() => expect(step()).toBe("waiting"));
     current = registration({ step: "found", name: "acme-linux", os: "linux" });
-    await until(() => expect(setupStep()).toBe("found"));
-    expect(dialog()!.querySelector('[data-part="confirm-code"]')?.textContent).toBe("123456");
-    expect(dialog()!.textContent).toContain("acme-linux（Linux）");
+    await until(() => expect(step()).toBe("found"));
+    expect(reg().querySelector('[data-part="confirm-code"]')?.textContent).toBe(CONFIRM);
+    expect(reg().textContent).toContain("acme-linux（Linux）");
     current = registration({ step: "installing", name: "acme-linux", os: "linux" });
-    await until(() => expect(setupStep()).toBe("installing"));
-    expect(dialog()!.textContent).not.toContain("123456");
+    await until(() => expect(step()).toBe("installing"));
+    expect(reg().textContent).not.toContain(CONFIRM);
     current = registration({ step: "ready", name: "acme-linux", os: "linux", containers: "docker_unavailable" });
-    await until(() => expect(setupStep()).toBe("environment"));
-    expect(dialog()!.textContent).toContain("Docker");
-    expect(dialog()!.textContent).toContain("sudo usermod -aG docker");
+    await until(() => expect(step()).toBe("environment"));
+    expect(reg().textContent).toContain("Docker");
+    expect(reg().textContent).toContain("sudo usermod -aG docker");
     current = registration({ step: "ready", name: "acme-linux", os: "linux", containers: "ready" });
-    await until(() => expect(setupStep()).toBe("done"));
-    expect(dialog()!.textContent).toContain("acme-linux を登録しました");
-    const reads = calls.filter((c) => c.name === "machine_registrations.get").length;
+    await until(() => expect(step()).toBe("done"));
+    expect(reg().textContent).toContain("acme-linux を登録しました");
+    // 続けて、同じマシンの NDF の認証の項目を開ける
+    expect([...reg().querySelectorAll("a")].find((a) => a.textContent!.includes("NDF の認証"))?.getAttribute("href")).toBe(`/me/machines?machine=${MACHINE}&item=auth`);
+    const reads = count(calls, "machine_registrations.get");
     await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(calls.filter((c) => c.name === "machine_registrations.get").length).toBe(reads);
+    expect(count(calls, "machine_registrations.get")).toBe(reads);
+  });
+
+  it("コマンドを打つ前後に読み直しても、登録を作り直さずに待ち、見つかれば確認コードを出し直して続ける", async () => {
+    let current: Row = registration({});
+    const handler = machinesHandler([], getOf(() => current));
+    registerScreen({ handler });
+    await until(() => expect(step()).toBe("waiting"));
+    expect(url).toBe(`/me/machines/new?machine=${MACHINE}`);
+    unmountAll();
+
+    const { calls } = registerScreen({ handler, at: url });
+    await until(() => expect(step()).toBe("waiting"));
+    expect(reg().textContent).toContain("もう打ったなら、このまま待ってください");
+    expect(reg().textContent).not.toContain(REG_CODE);
+    current = registration({ step: "found", name: "acme-linux", os: "linux" });
+    await until(() => expect(step()).toBe("found"));
+    expect(reg().querySelector('[data-part="confirm-code"]')).toBeNull();
+    click(buttonNamed(reg(), "確認コードを出し直す"));
+    await until(() => expect(reg().querySelector('[data-part="confirm-code"]')?.textContent).toBe(RENEWED));
+    expect(calls.find((c) => c.name === "machine_registrations.confirm_code")!.item).toMatchObject({ machine_id: MACHINE });
+    expect(count(calls, "machine_registrations.create")).toBe(0);
+    current = registration({ step: "installing", name: "acme-linux", os: "linux" });
+    await until(() => expect(step()).toBe("installing"));
+  });
+
+  it("登録コードと確認コードを、URL・端末の写し・端末の保存先・ログに残さない", async () => {
+    const logged: unknown[][] = [];
+    const spies = (["log", "info", "warn", "error", "debug"] as const).map((level) => vi.spyOn(console, level).mockImplementation((...args) => void logged.push(args)));
+    const urls: string[] = [];
+    const written: unknown[] = [];
+    const device = {
+      ...deviceOf(),
+      apply: async (_t: unknown, read: { snapshots: unknown[] }, _p: unknown, show: () => void) => (written.push(...read.snapshots), show(), "shown"),
+      records: { claim: async (write: unknown) => (written.push(write), { kind: "created" }), update: async (...write: unknown[]) => void written.push(write), remove: async () => {} },
+    } as unknown as ScreenDevice;
+    let current: Row = registration({});
+    const handler = machinesHandler([], getOf(() => current));
+    registerScreen({ device, handler });
+    await until(() => expect(reg().textContent).toContain(REG_CODE));
+    urls.push(url);
+    current = registration({ step: "found", name: "acme-linux", os: "linux" });
+    await until(() => expect(reg().textContent).toContain(CONFIRM));
+    urls.push(url);
+    unmountAll();
+    registerScreen({ device, handler, at: url });
+    await until(() => expect(buttonNamed(reg(), "確認コードを出し直す")).toBeDefined());
+    click(buttonNamed(reg(), "確認コードを出し直す"));
+    await until(() => expect(reg().textContent).toContain(RENEWED));
+    urls.push(url);
+    const kept = JSON.stringify({ urls, written, logged, storage: { ...window.localStorage, ...window.sessionStorage } });
+    for (const spy of spies) spy.mockRestore();
+    // 「送信中」の記録は置くので、写しと記録を見る口が働いている
+    expect(written.length).toBeGreaterThan(0);
+    for (const code of [REG_CODE, CONFIRM, RENEWED]) expect(kept).not.toContain(code);
+  });
+
+  it("登録の行が消えていれば、期限切れとしてコードを作り直せる", async () => {
+    let gone = true;
+    const { calls } = registerScreen({
+      at: `/me/machines/new?machine=${MACHINE.replace(/1$/, "2")}`,
+      handler: machinesHandler([], { "machine_registrations.get": () => (gone ? { ok: false, status: 404, reason: "not_found" } : { ok: true, item: registration({}) }) }),
+    });
+    await until(() => expect(step()).toBe("expired"));
+    gone = false;
+    click(buttonNamed(reg(), "コードを作り直す"));
+    await until(() => expect(step()).toBe("waiting"));
+    expect(count(calls, "machine_registrations.create")).toBe(1);
+    expect(url).toBe(`/me/machines/new?machine=${MACHINE}`);
+  });
+
+  it("つながらずに開くと、登録を作らず「つながると読めます」を出す", async () => {
+    const { calls } = registerScreen({ online: false, handler: machinesHandler([]) });
+    await until(() => expect(reg().textContent).toContain("つながると読めます"));
+    expect(calls).toEqual([]);
   });
 
   it("動作環境の案内は OS ごとに変える（macOS は Docker Desktop、WSL2 は WSL integration）", async () => {
     let current: Row = registration({ step: "ready", name: "acme-mac", os: "macos", containers: "docker_unavailable" });
-    setupDialog(machinesHandler([], { "machine_registrations.get": () => ({ ok: true, item: current }) }));
-    await until(() => expect(setupStep()).toBe("environment"));
-    expect(dialog()!.textContent).toContain("Docker Desktop を入れて起動してください");
+    registerScreen({ handler: machinesHandler([], getOf(() => current)) });
+    await until(() => expect(step()).toBe("environment"));
+    expect(reg().textContent).toContain("Docker Desktop を入れて起動してください");
     current = registration({ step: "ready", name: "acme-win", os: "wsl", containers: "docker_unavailable" });
-    await until(() => expect(dialog()!.textContent).toContain("WSL integration"));
+    await until(() => expect(reg().textContent).toContain("WSL integration"));
   });
 
-  it("期限切れ・断った・3 回違えたときは、理由を出してコードを作り直せる", async () => {
+  it("3 回違えたときは、理由を出してコードを作り直せる", async () => {
     let current: Row = registration({ step: "failed", attempts_left: 0 });
-    const { calls } = setupDialog(machinesHandler([], { "machine_registrations.get": () => ({ ok: true, item: current }) }));
-    await until(() => expect(setupStep()).toBe("failed"));
-    expect(dialog()!.textContent).toContain("3 回違えた");
-    current = registration({});
-    click(buttonNamed(dialog()!, "コードを作り直す"));
-    await until(() => expect(calls.filter((c) => c.name === "machine_registrations.create")).toHaveLength(2));
-    await until(() => expect(setupStep()).toBe("waiting"));
+    const { calls } = registerScreen({ handler: machinesHandler([], getOf(() => current)) });
+    await until(() => expect(step()).toBe("failed"));
+    expect(reg().textContent).toContain("3 回違えた");
+    // 作り直した登録は、別の ID を持つ
+    const next = MACHINE.replace(/1$/, "3");
+    current = registration({ machine_id: next });
+    click(buttonNamed(reg(), "コードを作り直す"));
+    await until(() => expect(count(calls, "machine_registrations.create")).toBe(2));
+  });
+
+  it("登録コードを作り終える前に前の手順へ移っても、遅れて届いた結果で元の画面へ戻さない", async () => {
+    let finish = (_reply: unknown) => {};
+    const created = new Promise((resolve) => (finish = resolve));
+    const { calls } = registerScreen({ handler: machinesHandler([], { "machine_registrations.create": () => created }) });
+    await until(() => expect(count(calls, "machine_registrations.create")).toBe(1));
+    act(() => {
+      buttonNamed(reg(), "前の手順で登録する")!.click();
+      finish({ ok: true, item: { machine_id: MACHINE, code: REG_CODE, confirm_code: CONFIRM, commands: { macos: "x", linux: "x" }, expires_at: "2026-01-03T00:10:00.000Z" } });
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(url).toBe(LEGACY);
+    expect(step()).toBe("1");
   });
 
   it("前の手順（init・register・install）へ移れる", async () => {
-    const { legacy } = setupDialog(machinesHandler([]));
-    await until(() => expect(setupStep()).toBe("waiting"));
-    click(buttonNamed(dialog()!, "前の手順で登録する"));
-    expect(legacy).toHaveBeenCalledTimes(1);
+    registerScreen({ handler: machinesHandler([]) });
+    await until(() => expect(step()).toBe("waiting"));
+    click(buttonNamed(reg(), "前の手順で登録する"));
+    await until(() => expect(step()).toBe("1"));
+    expect(reg().textContent).toContain(DOWNLOAD.sha256);
+  });
+});
+
+describe("R19 をつながらずに開く（#668）", () => {
+  const offline = (over: { value?: unknown } = {}) => {
+    const value = over.value ?? { "machines.list": [machineRow({ enabled_team_ids: null })], "local_sessions.list": [hostSession()] };
+    const asked: string[] = [];
+    const device = {
+      ...deviceOf(),
+      readSnapshot: async (kind: string) => (asked.push(kind), kind === "own-machines" ? { kind: "value", value, receivedAt: NOW, generation: 0 } : { kind: "none" }),
+    } as unknown as ScreenDevice;
+    return { device, asked };
+  };
+
+  it("端末の写しからマシンと置き場を出し、書く操作はどれも押せず、API を呼ばない", async () => {
+    const { device } = offline();
+    const frame = { ...FRAME, teams: [{ team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme-alpha" }] } as unknown as FrameState;
+    const { host, calls } = machinesScreen({ online: false, device, frame, handler: machinesHandler([]) });
+    await until(() => expect(machineItem(host)?.querySelectorAll("[data-place]")).toHaveLength(2));
+    expect(machineItem(host)!.textContent).toContain("acme-pc");
+    for (const name of ["マシンを登録", "保存", "登録を解除"]) expect(buttonNamed(host, name)!.disabled).toBe(true);
+    expect(host.querySelector<HTMLInputElement>('[data-part="machine-teams"] input')!.disabled).toBe(true);
+    // NDF の認証は写しに置かないので、操作ごと出さない
+    const auth = host.querySelector<HTMLElement>('[data-item="auth"]')!;
+    expect(auth.textContent).toContain("つながると読めます");
+    expect(auth.querySelectorAll(".nd-settings-body button")).toHaveLength(0);
+    expect(calls).toEqual([]);
+  });
+
+  it("写しが無ければ「つながると読めます」を出す", async () => {
+    const { host } = machinesScreen({ online: false, handler: machinesHandler([]) });
+    await until(() => expect(host.querySelector('[data-state="offlineNotCached"]')).not.toBeNull());
   });
 });
 
 const LEFT_KEY = "01935b4e-7c2a-7d10-8f3e-00000000c001";
-const anyButton = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("dialog button")].find((b) => b.textContent === name);
 
 // 前の送信の結果が分からないまま残っている端末。新しく始め直す押下だけ記録を作れる
 function leftDevice(operation: string, fields: Row): ScreenDevice {
@@ -606,15 +766,6 @@ async function pressRemove(host: HTMLElement, kind: string) {
   click(buttonNamed(machineItem(host)!, "登録を解除"));
   typeSelect(dialog()!.querySelector("select")!, kind);
   click(dialogButton("登録を解除"));
-}
-
-async function fillRegister() {
-  await until(() => expect(anyButton("次へ")).toBeDefined());
-  click(anyButton("次へ"));
-  const inputs = dialog()!.querySelectorAll("input");
-  typeInto(inputs[0], "example-fingerprint");
-  typeInto(inputs[1], "acme-pc");
-  click(anyButton("登録の token を発行"));
 }
 
 function typeSelect(field: HTMLSelectElement, value: string): void {
@@ -670,6 +821,34 @@ describe("R19 の NDF の認証（#626）", () => {
     expect(sent).toMatchObject({ machine_id: MACHINE, login_id: LOGIN });
     expect(JSON.stringify(calls)).not.toContain(PLAIN);
     expect(await key.open(sent["sealed"] as never)).toBe(PLAIN);
+  });
+
+  it("認証コードとログインの URL とコードを、画面の URL・端末の写し・端末の保存先・ログに残さない（#668）", async () => {
+    const { createOpeningKey } = await import("@nd-factory/core/sealed-code");
+    const key = await createOpeningKey();
+    const logged: unknown[][] = [];
+    const spies = (["log", "info", "warn", "error", "debug"] as const).map((level) => vi.spyOn(console, level).mockImplementation((...args) => void logged.push(args)));
+    const written: unknown[] = [];
+    const device = {
+      ...deviceOf(),
+      apply: async (_t: unknown, read: { snapshots: unknown[] }, _p: unknown, show: () => void) => (written.push(...read.snapshots), show(), "shown"),
+      records: { claim: async (write: unknown) => (written.push(write), { kind: "created" }), update: async (...write: unknown[]) => void written.push(write), remove: async () => {} },
+    } as unknown as ScreenDevice;
+    const logins = [login({ public_key: key.publicKey }), login({ login_id: LOGIN.replace(/1$/, "3"), kind: "github", name: null, user_code: "ABCD-1234", url: "https://github.com/login/device" })];
+    const { host, calls } = machinesScreen({
+      device,
+      handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ logins }) }), "ndf_auth_logins.code": () => ({ ok: true, item: { login_id: LOGIN, state: "sent" } }) }),
+      at: "/me/machines?item=auth",
+    });
+    await until(() => expect(host.querySelector('[data-part="ndf-auth-user-code"]')).not.toBeNull());
+    typeInto(host.querySelector('[data-part="ndf-auth-login"] input'), PLAIN);
+    click(buttonNamed(host.querySelector<HTMLElement>('[data-part="ndf-auth-login"]')!, "登録"));
+    await until(() => expect(calls.some((c) => c.name === "ndf_auth_logins.code")).toBe(true));
+    await until(() => expect(written.some((w) => (w as Row)["kind"] === "own-machines")).toBe(true));
+    const sealed = calls.find((c) => c.name === "ndf_auth_logins.code")!.item["sealed"] as Row;
+    const kept = JSON.stringify({ url, written, logged, storage: { ...window.localStorage, ...window.sessionStorage } });
+    for (const spy of spies) spy.mockRestore();
+    for (const secret of [PLAIN, "ABCD-1234", "claude.example.com", ...Object.values(sealed).map(String)]) expect(kept).not.toContain(secret);
   });
 
   it("デバイスの形のログインはコードと許可の画面を出し、失敗したログインは理由とやり直しを出す", async () => {

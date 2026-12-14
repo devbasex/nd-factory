@@ -35,6 +35,7 @@ import localMessagesList from "@nd-factory/contracts/generated/dummy/local_messa
 import localRunsList from "@nd-factory/contracts/generated/dummy/local_runs.list.json";
 import localSessionsList from "@nd-factory/contracts/generated/dummy/local_sessions.list.json";
 import machineDownloadsList from "@nd-factory/contracts/generated/dummy/machine_downloads.list.json";
+import machineRegistrationsConfirmCode from "@nd-factory/contracts/generated/dummy/machine_registrations.confirm_code.json";
 import machineRegistrationsCreate from "@nd-factory/contracts/generated/dummy/machine_registrations.create.json";
 import machineRegistrationsGet from "@nd-factory/contracts/generated/dummy/machine_registrations.get.json";
 import ndfAuthLoginsCancel from "@nd-factory/contracts/generated/dummy/ndf_auth_logins.cancel.json";
@@ -210,6 +211,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "machine_teams.update": machineTeamsUpdate as DummyDoc,
   "machine_concurrency.update": machineConcurrencyUpdate as DummyDoc,
   "machine_downloads.list": machineDownloadsList as DummyDoc,
+  "machine_registrations.confirm_code": machineRegistrationsConfirmCode as DummyDoc,
   "machine_registrations.create": machineRegistrationsCreate as DummyDoc,
   "machine_registrations.get": machineRegistrationsGet as DummyDoc,
   "ndf_auths.get": ndfAuthsGet as DummyDoc,

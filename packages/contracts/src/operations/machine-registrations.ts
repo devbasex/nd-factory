@@ -8,7 +8,8 @@ import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { one, uuid } from "./samples.ts";
 
 // F33: コマンド 1 つの登録（#619。machines.md の「コマンド 1 つの登録」）。画面が登録コードを作り、マシンが見つかるのを待つ。
-// 登録コードと確認コードは作った 1 回だけ返す。確認コードは画面にだけ出し、利用者がターミナルで打つ
+// 登録コードと確認コードは作った 1 回だけ返す。確認コードは画面にだけ出し、利用者がターミナルで打つ。
+// 画面を読み直して確認コードが消えたら、マシンが見つかった後に限って出し直せる（前の確認コードは使えなくなる）
 const { read, human } = ownedBy("#619");
 
 // 画面の進み。waiting 待っている・found 見つかった（確認コードを出す）・installing 常駐サービスを入れている・
@@ -50,7 +51,10 @@ const reg = (n: number, over: Partial<Registration>): Registration => ({
 // OS ごとのコマンド。macOS は shasum、Linux と WSL2 は sha256sum で照合する
 const setupCommands = z.strictObject({ macos: z.string().min(1), linux: z.string().min(1) });
 
-const CREATE_FIELDS = z.strictObject({});
+// 画面が利用者に見せる 6 桁の確認コード
+const confirmCode = z.string().regex(/^\d{6}$/);
+
+const NO_FIELDS = z.strictObject({});
 
 export const MACHINE_REGISTRATION_OPERATIONS = [
   read("machine_registrations.get", ["F33"], {
@@ -63,11 +67,11 @@ export const MACHINE_REGISTRATION_OPERATIONS = [
     },
   }),
   human("machine_registrations.create", ["F33"], "machines.list", IDEMPOTENT, {
-    fields: CREATE_FIELDS,
-    item: itemWith(CREATE_FIELDS, { idempotency_key: uuidValue }),
+    fields: NO_FIELDS,
+    item: itemWith(NO_FIELDS, { idempotency_key: uuidValue }),
     sameTarget: "item",
     // 登録コード・確認コード・コマンドは 1 度だけ返す。冪等の鍵の 2 回目（送り直し）は null を返す
-    result: okItem(z.strictObject({ machine_id: idOf("mch"), code: z.string().min(1).nullable(), confirm_code: z.string().regex(/^\d{6}$/).nullable(), commands: setupCommands.nullable(), expires_at: at })),
+    result: okItem(z.strictObject({ machine_id: idOf("mch"), code: z.string().min(1).nullable(), confirm_code: confirmCode.nullable(), commands: setupCommands.nullable(), expires_at: at })),
     onceOnly: ["item.code", "item.confirm_code", "item.commands"],
     after: [{ read: "machine_registrations.get", target: "result.item.machine_id" }],
     reasons: [{ code: "machine_limit_reached", when: "always", status: 409 }],
@@ -84,5 +88,15 @@ export const MACHINE_REGISTRATION_OPERATIONS = [
       })),
       edge: [],
     },
+  }),
+  // 見つかったマシンの確認コードを作り直す。違えた回数・登録コード・期限は変えない
+  human("machine_registrations.confirm_code", ["F33"], "machine_registrations.get", IDEMPOTENT, {
+    fields: NO_FIELDS,
+    item: itemWith(NO_FIELDS, { machine_id: idOf("mch"), idempotency_key: uuidValue }),
+    sameTarget: ["machine_id"],
+    result: okItem(z.strictObject({ machine_id: idOf("mch"), confirm_code: confirmCode.nullable() })),
+    onceOnly: ["item.confirm_code"],
+    reasons: [{ code: "registration_not_confirming", when: "always", status: 409 }],
+    examples: { normal: [one({ machine_id: MACHINE(2), confirm_code: "654321" })], edge: [] },
   }),
 ] as const;

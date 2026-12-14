@@ -20,7 +20,7 @@ import { SetupContext, type SetupState } from "./setup-feed.ts";
 import { readyMachines, type SetupProgress, type SetupStep, type SetupStepId } from "./setup-steps.ts";
 
 // R18 サインイン直後のセットアップ（web-screens.md の「サインイン直後のセットアップ」）。済んだかは今の状態から決め、進めるステップだけを開く。
-// チームの作成のほかは、設定と同じ画面（R9 の GitHub との接続・R19 のマシンの登録と NDF の認証）へ移る。同じ項目を 2 通りに作らない
+// チームの作成のほかは、設定と同じ画面（R9 の GitHub との接続・R20 のマシンの登録・R19 の NDF の認証）へ移る。同じ項目を 2 通りに作らない
 
 const TITLES: Record<SetupStepId, MessageKey> = {
   team: "screens.setup.steps.team.title",
@@ -171,7 +171,7 @@ function StepBody({ id, setup, feed, frame, action, online, owned }: BodyProps) 
           <p>{t("screens.setup.steps.machine.lead")}</p>
           <p className="nd-note">{t("screens.setup.steps.machine.terminal")}</p>
           {broken === undefined
-            ? go(machinePath({ item: "register" }), "screens.setup.steps.machine.action")
+            ? go(routePath("R20"), "screens.setup.steps.machine.action")
             : go(machinePath({ machine: broken.machine_id, item: "environment" }), "screens.setup.steps.machine.fix")}
         </div>
       );

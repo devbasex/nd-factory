@@ -32,6 +32,8 @@ const READ_KIND: Record<RouteId, ReadKind> = {
   R4: "list",
   R16: "list",
   R19: "list",
+  // 登録は、配布物の一覧を読めてから作る
+  R20: "list",
   R17: "target",
   R3: "target",
   R5: "target",
@@ -69,6 +71,7 @@ const SNAPSHOTS: Partial<Record<RouteId, readonly string[]>> = {
   R5: ["sprint", "approvals-list"],
   R6: ["approval"],
   R14: ["self"],
+  R19: ["own-machines"],
   // オフラインでは、場所の一覧の写しのプロジェクトごとの写しを出す
   R16: ["places", "approvals-list", "sprint-list", "organizers", "notices"],
   R17: ["local-sessions", "local-messages"],
