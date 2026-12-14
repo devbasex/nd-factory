@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -20,6 +20,8 @@ import {
   shownText,
   which,
   wrappedGitleaksPath,
+  markedPython,
+  pathWithPythons,
   SKIP_MESSAGE,
   UNSEARCHED_MESSAGE,
   HISTORY_MESSAGE,
@@ -290,15 +292,38 @@ describe("道具の版の確かめ", () => {
     return { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` };
   };
 
-  it("python3 が 3.11 より古ければ、探しの固定の行で 1", () => {
+  it("3.11 以上の Python がどこにも無ければ、探しの固定の行と入れ方を出して 1", () => {
     const { root } = makeRepo({ "a.md": "中身\n" }, "first");
-    const env = shadowed("python3", "exit 1");
+    const env = { ...process.env, PATH: pathWithPythons({ python3: "exit 1", "python3.9": "exit 0", "python3.14": "exit 1" }) };
     for (const [mode, message] of [["dir", UNSEARCHED_MESSAGE], ["git", HISTORY_MESSAGE]] as const) {
       const result = spawnSync("bash", [SCRIPT, mode, ND_CONFIG], { cwd: root, encoding: "utf8", env });
       expect(result.status).toBe(1);
       expect(result.stderr).toContain(message);
-      expect(result.stderr).toContain("python3 が 3.11 より古い");
+      expect(result.stderr).toContain("tomllib を読み込める python3（3.11 以上）が無い");
+      expect(result.stderr).toContain("python3 の入れ方:");
     }
+  }, TIMEOUT);
+
+  it("python3 が古いか無くても、PATH の python3.<番号> のうち使えて番号が最も大きいもので探す（#603）", () => {
+    const root = treeOf({ "a.md": tokenLine() });
+    for (const old of [{ python3: "exit 1" }, {}] as Record<string, string>[]) {
+      const chosen = join(tempDir("python-marker-"), "ran");
+      const PATH = pathWithPythons({ ...old, "python3.12": `exec '${which("python3")}' "$@"`, "python3.14": markedPython(chosen), "python3.15": "exit 1" });
+      const result = scan(root, ["dir", DEFAULT_CONFIG], { env: { ...process.env, PATH } });
+      expect(result.status, result.output).toBe(1);
+      expect(places(result)).toEqual([["github-pat", "a.md", 1]]);
+      // 選ぶときの確かめと本体の 2 回以上
+      expect(readFileSync(chosen, "utf8").split("ran").length - 1).toBeGreaterThanOrEqual(2);
+    }
+  }, TIMEOUT);
+
+  it("python3 が 3.11 以上なら、python3.<番号> を探さずそれで探す（#603）", () => {
+    const [used, other] = [join(tempDir("python-marker-"), "ran"), join(tempDir("python-marker-"), "ran")];
+    const PATH = pathWithPythons({ python3: markedPython(used), "python3.99": markedPython(other) });
+    const result = scan(treeOf({ "a.md": "中身\n" }), ["dir", DEFAULT_CONFIG], { env: { ...process.env, PATH } });
+    expect(result.status, result.output).toBe(0);
+    expect(existsSync(used)).toBe(true);
+    expect(existsSync(other)).toBe(false);
   }, TIMEOUT);
 
   it("git が 2.40 より古ければ、履歴の探しは固定の行で 1", () => {
