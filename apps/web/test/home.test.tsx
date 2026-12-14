@@ -97,6 +97,17 @@ describe("最初の画面（R2）", () => {
     expect(call.mock.calls[0]![0]).toBe("teams.create");
     expect(call.mock.calls[0]![1][0]).toMatchObject({ name: "マイチーム" });
   });
+
+  it("チームの作成を開くと名前の欄にフォーカスがあり、そのまま書ける（#683）", () => {
+    const { host } = show({ teams: [] });
+    const name = document.activeElement as HTMLInputElement;
+    expect(name).toBe(host.querySelector('[role="dialog"] input'));
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name, "acme");
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect([name.value, document.activeElement]).toEqual(["acme", name]);
+  });
 });
 
 describe("アカウント欄", () => {
