@@ -373,6 +373,36 @@
       "source": "docs/nd-factory/detail/machine-security.md"
     },
     {
+      "term": "セッションのコンテナ",
+      "context": "execution",
+      "meaning": "画面の「新しいセッション」ごとに nd ランタイムが手元のマシンに 1 つ作り、Claude Code・ndf queue・ndf run を動かす Docker のコンテナ。停止しても作業場所が残り、再開できる。利用者が自分で作る開発コンテナとは別のもの",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
+      "term": "Docker のサイドカー",
+      "context": "execution",
+      "meaning": "docker を使うリポジトリのセッションにだけ付ける、rootless の Docker を動かすコンテナ。セッションのコンテナとネットワークと作業場所を共有し、ホストの Docker には届かない",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
+      "term": "認証ボリューム",
+      "context": "execution",
+      "meaning": "Claude アカウントの登録簿と、gh・Codex・Kiro のログインを置く、手元のマシンに 1 つの Docker のボリューム。すべてのセッションのコンテナが同じものをマウントする",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
+      "term": "登録コード",
+      "context": "execution",
+      "meaning": "手元のマシンを登録するコマンドに入る、10 分で切れて 1 回だけ使えるコード。これだけでは登録できず、登録の token とは別のもの",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
+      "term": "確認コード",
+      "context": "execution",
+      "meaning": "マシンの登録で、見つかった端末が本人のものかを確認するために画面にだけ出す 6 桁の数字。ターミナルで打ってもらい、端末キーに結び付けて照合する",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
       "term": "配布キー",
       "context": "platform",
       "meaning": "設置した人の AWS の KMS に置き、配布のマニフェストと応答キーの証明に署名するキー。nd ランタイムが登録で固定する信頼の起点",
