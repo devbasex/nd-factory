@@ -373,7 +373,7 @@ C1〜C8 は NDF の共通原則、P1（決まった経路の外で AWS を変え
 | Value 5 国や地域を越えて | [画面の土台](detail/web-foundation.md)・I15 |
 | Value 6 自前の構成で安く・P1 | [AWS のスタック](detail/app-stack.md)・[反映のパイプライン](detail/pipeline.md)・[設置のコマンド](detail/setup.md) |
 | Value 7 公開を前提に値を置かない | [漏れの検査](detail/leak-check.md) |
-| Value 9 割り当てたチームにだけ見せる・P2 | [API の起点と認可](detail/api.md)・I2・I3 |
+| Value 9 割り当てたチームにだけ見せる・P2 | [API の起点と認可](detail/api.md)・I2・I3・[通知先の扱い](detail/decisions.md#通知先) |
 | Value 10〜17 開発の目標（A） | [構成](#構成)・[主な決定と理由](#主な決定と理由)・[CI と手元の検査](detail/ci.md) |
 | Value 18 自分たちの開発に使える所から届ける | [要求定義書の最優先の目標](requirements.md#最優先の目標) |
 
