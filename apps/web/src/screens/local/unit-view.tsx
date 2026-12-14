@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
+import { CopyButton } from "../../ui/copy-button.tsx";
 import { DocumentBody } from "../../ui/document-body.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
@@ -51,7 +52,7 @@ function Block({ block, images, subagents }: { block: AssistantBlock; images: Im
   const { t } = useI18n();
   switch (block.type) {
     case "text":
-      return <DocumentBody markdown={block.text} links="app-or-https-confirm" />;
+      return <DocumentBody markdown={block.text} links="app-or-https-confirm" copyCode />;
     case "thinking":
       // 本文が空なら、開く操作を出さず 1 行だけにする
       return block.text.length === 0 ? (
@@ -108,7 +109,7 @@ function Body({ unit, images, subagents, sources }: Required<Omit<Props, "source
           <p className="nd-note">{t("local.render.compact")}</p>
           {unit.summary === null ? null : (
             <Disclosure label={t("local.render.compactSummary")}>
-              <DocumentBody markdown={unit.summary} links="app-or-https-confirm" />
+              <DocumentBody markdown={unit.summary} links="app-or-https-confirm" copyCode />
             </Disclosure>
           )}
         </>
@@ -160,18 +161,43 @@ function sourceOf(unit: DisplayUnit): SourceRef | null {
   return "source" in unit ? unit.source : null;
 }
 
+// 発言のコピーで写す文。応答は書かれた Markdown のまま写し、思考とツールは写さない。文の無い単位は null
+function copyTextOf(unit: DisplayUnit): string | null {
+  let text = "";
+  if (unit.kind === "human") text = unit.text;
+  else if (unit.kind === "assistant") text = unit.blocks.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n\n");
+  return text.trim() === "" ? null : text;
+}
+
+// 畳んだ 1 行だけの単位（ツールの実行・思考・内部の行）。時刻と元の行は、開いたときだけ出す
+function isQuiet(unit: DisplayUnit): boolean {
+  if (unit.kind === "internal") return true;
+  if (unit.kind !== "assistant") return false;
+  const folded = unit.blocks.map((block) => (block.type === "thinking" ? block.text !== "" : block.type === "tool_use" && block.name !== "AskUserQuestion"));
+  return folded.includes(true) && unit.blocks.every((block, i) => folded[i] || block.type === "thinking");
+}
+
 export function UnitView({ unit, images, subagents = NO_SUBAGENTS, sources }: Props) {
   const at = "at" in unit ? unit.at : null;
   const source = sourceOf(unit);
+  const copyText = copyTextOf(unit);
+  const hasSource = source !== null && sources !== undefined;
   return (
-    <div className="nd-unit" data-kind={unit.kind}>
-      {at === null ? null : (
-        <p className="nd-note">
-          <TimeText iso={at} mode="relative" />
-        </p>
+    <div className="nd-unit" data-kind={unit.kind} data-quiet={isQuiet(unit)}>
+      <div className="nd-unit-body">
+        <Body unit={unit} images={images} subagents={subagents} {...(sources ? { sources } : {})} />
+      </div>
+      {at === null && copyText === null && !hasSource ? null : (
+        <div className="nd-unit-foot">
+          {at === null ? null : (
+            <span className="nd-note">
+              <TimeText iso={at} mode="relative" />
+            </span>
+          )}
+          {copyText === null ? null : <CopyButton text={copyText} labelKey="copy.message" />}
+          {hasSource ? <SourceView source={source} sources={sources} /> : null}
+        </div>
       )}
-      <Body unit={unit} images={images} subagents={subagents} {...(sources ? { sources } : {})} />
-      {source !== null && sources ? <SourceView source={source} sources={sources} /> : null}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { AUDIT_OPERATIONS, DELEGATION_OPERATIONS } from "./delegations.ts";
 import { EXECUTION_OPERATIONS } from "./execution.ts";
 import { LOCAL_OPERATIONS } from "./local.ts";
 import { MACHINE_ENDPOINT_OPERATIONS } from "./machine-endpoint.ts";
+import { MACHINE_REGISTRATION_OPERATIONS } from "./machine-registrations.ts";
 import { MACHINE_OPERATIONS } from "./machines.ts";
 import { NOTICE_OPERATIONS } from "./notices.ts";
 import { ORGANIZER_MACHINE_OPERATIONS, ORGANIZER_OPERATIONS, ORGANIZER_RUNNER_OPERATIONS } from "./organizers.ts";
@@ -30,6 +31,7 @@ export const OPERATIONS = [
   ...DELEGATION_OPERATIONS,
   ...EXECUTION_OPERATIONS,
   ...MACHINE_OPERATIONS,
+  ...MACHINE_REGISTRATION_OPERATIONS,
   ...LOCAL_OPERATIONS,
   ...SESSION_CONTAINER_OPERATIONS,
   ...USAGE_OPERATIONS,

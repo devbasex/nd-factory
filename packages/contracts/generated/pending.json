@@ -80,6 +80,14 @@
     "owner": "#617"
   },
   {
+    "operation": "machine.registrations.create",
+    "owner": "#619"
+  },
+  {
+    "operation": "machine.registration_confirmations.create",
+    "owner": "#619"
+  },
+  {
     "operation": "machine.organizer_wipes.create",
     "owner": "#10"
   }

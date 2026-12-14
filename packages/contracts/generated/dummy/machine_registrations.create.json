@@ -1,0 +1,118 @@
+{
+  "operation": "machine_registrations.create",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e610",
+        "code": "example-registration-code-1",
+        "confirm_code": "123456",
+        "commands": {
+          "macos": "nd-runtime setup --example 1",
+          "linux": "nd-runtime setup --example 1"
+        },
+        "expires_at": "2026-01-03T00:10:00.000Z"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e611",
+        "code": "example-registration-code-2",
+        "confirm_code": "123456",
+        "commands": {
+          "macos": "nd-runtime setup --example 2",
+          "linux": "nd-runtime setup --example 2"
+        },
+        "expires_at": "2026-01-03T00:10:00.000Z"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e612",
+        "code": "example-registration-code-3",
+        "confirm_code": "123456",
+        "commands": {
+          "macos": "nd-runtime setup --example 3",
+          "linux": "nd-runtime setup --example 3"
+        },
+        "expires_at": "2026-01-03T00:10:00.000Z"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e613",
+        "code": "example-registration-code-4",
+        "confirm_code": "123456",
+        "commands": {
+          "macos": "nd-runtime setup --example 4",
+          "linux": "nd-runtime setup --example 4"
+        },
+        "expires_at": "2026-01-03T00:10:00.000Z"
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e614",
+        "code": "example-registration-code-5",
+        "confirm_code": "123456",
+        "commands": {
+          "macos": "nd-runtime setup --example 5",
+          "linux": "nd-runtime setup --example 5"
+        },
+        "expires_at": "2026-01-03T00:10:00.000Z"
+      }
+    }
+  ],
+  "empty": null,
+  "edge": [],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "version_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "state_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 422,
+      "reason": "idempotency_key_reused"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "in_progress"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "machine_limit_reached"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

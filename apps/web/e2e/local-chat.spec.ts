@@ -1,0 +1,182 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, type Page, test } from "@playwright/test";
+import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
+import { smallTargets } from "./support/measure.ts";
+import { signIn, stubNetwork } from "./support/network.ts";
+
+// 会話の画面の読み方と入力（#618）。Enter での送信・変換中の Enter・補助パネルの開閉と読んでいた位置・下へ戻るボタン
+
+test.beforeEach(async ({ page }) => {
+  await stubNetwork(page, { loginReady: true, finishLogin: true });
+});
+
+const flow = (page: Page) => page.locator("main .nd-chat-flow").first();
+const field = (page: Page) => page.locator(".nd-composer textarea");
+const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+
+const assistantLine = (n: number): string => {
+  const content = [
+    { type: "text", text: `応答 ${n} の段落です。${"読みやすい幅で折り返す長い文です。".repeat(12)}\n\n\`\`\`ts\nconst answer = ${n};\n\`\`\`\n\n続きの段落です。${"もう少し長い文です。".repeat(12)}` },
+    { type: "tool_use", id: `toolu_${n}`, name: "Bash", input: { command: `echo ${"long-argument-".repeat(20)}${n}` } },
+  ];
+  return JSON.stringify({ type: "assistant", uuid: `a-${n}`, timestamp: "2026-01-02T00:00:01.000Z", message: { id: `msg-${n}`, role: "assistant", model: "example-model", content } });
+};
+
+async function openChat(page: Page, turns: number): Promise<LocalWorld> {
+  const world = newWorld({ session: sessionRow({ state: { kind: "working", at: new Date().toISOString() } }) });
+  world.replies["local_inputs.create"] = { ok: true, item: { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e303" } };
+  world.replies["local_inputs.list"] = listOf([]);
+  pushLines(world, Array.from({ length: turns }, (_, i) => [humanLine(i), assistantLine(i)]).flat());
+  await serveLocal(page, world);
+  await signIn(page, urlOf());
+  await expect(flow(page)).toContainText(`応答 ${turns - 1} の段落です`);
+  // 開いた直後は、末尾に付け続けている
+  await page.waitForTimeout(400);
+  return world;
+}
+
+const sent = (world: LocalWorld) => world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item["answers"]);
+
+test("Enter で 1 回だけ送り、Shift+Enter は改行にし、日本語の変換中の Enter では送らない", async ({ page }) => {
+  const world = await openChat(page, 1);
+  await expect(page.locator(".nd-composer")).toContainText("現在の処理が終わると渡されます");
+  const before = (await field(page).boundingBox())!.height;
+  await field(page).focus();
+  await page.keyboard.type("one");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("two");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.press("Shift+Enter");
+  expect(sent(world)).toEqual([]);
+  expect((await field(page).boundingBox())!.height).toBeGreaterThan(before);
+
+  // 変換の途中の Enter は、確定だけをする
+  const ime = await page.context().newCDPSession(page);
+  await ime.send("Input.imeSetComposition", { text: "にほんご", selectionStart: 4, selectionEnd: 4 });
+  await field(page).evaluate((el) => {
+    const composing = { key: "Enter", bubbles: true, cancelable: true };
+    el.dispatchEvent(new KeyboardEvent("keydown", { ...composing, isComposing: true }));
+    // Safari は、変換が終わった後に keyCode が 229 の keydown を届ける
+    el.dispatchEvent(new KeyboardEvent("keydown", { ...composing, keyCode: 229 }));
+  });
+  await ime.send("Input.insertText", { text: "日本語" });
+  expect(sent(world)).toEqual([]);
+  await expect(field(page)).toHaveValue("one\ntwo\n\n日本語");
+
+  await page.keyboard.press("Enter");
+  await expect(field(page)).toHaveValue("");
+  expect(sent(world)).toEqual([["one\ntwo\n\n日本語"]]);
+});
+
+test("補助パネルを開いても閉じても、会話の読んでいた位置が変わらない。ブラウザーの「戻る」でも閉じる", async ({ page }) => {
+  await openChat(page, 20);
+  // 途中まで戻って読む。長い応答の 2 つ目の段落を、読んでいる所にする
+  const reading = flow(page).locator("article", { hasText: "応答 10 の段落です" }).locator(".nd-document > p").nth(1);
+  const top = () => reading.evaluate((el) => el.getBoundingClientRect().top);
+  // 画面の外の発言は高さを見積もりで置くので、落ち着くまで送り直す
+  await expect
+    .poll(async () => {
+      await reading.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 200));
+      await page.waitForTimeout(100);
+      return Math.abs((await top()) - 200);
+    })
+    .toBeLessThan(2);
+  const before = await top();
+  const width = () => flow(page).evaluate((el) => el.getBoundingClientRect().width);
+  const wide = await width();
+
+  // 開くボタンは中身の Issue が置くので、画面の中の移動と同じ形で URL の値を変える
+  await page.evaluate(() => {
+    history.pushState({}, "", `${location.pathname}?panel=queue`);
+    dispatchEvent(new PopStateEvent("popstate", { state: {} }));
+  });
+  const panel = page.getByRole("complementary", { name: "キュー" });
+  await expect(panel).toBeVisible();
+  await expect(panel).toBeFocused();
+  await page.waitForTimeout(400);
+  expect(Math.abs((await top()) - before)).toBeLessThan(2);
+  if (page.viewportSize()!.width >= 1024) {
+    expect(await width()).toBeLessThan(wide);
+    await expect(reading).toBeVisible();
+  } else {
+    await expect(reading).toBeHidden();
+  }
+  expect(await fits(page)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+
+  expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
+
+  await panel.getByRole("button", { name: "閉じる" }).click();
+  await expect(panel).toHaveCount(0);
+  await page.waitForTimeout(400);
+  expect(Math.abs((await top()) - before)).toBeLessThan(2);
+
+  await page.evaluate(() => {
+    history.pushState({}, "", `${location.pathname}?panel=approval&id=apr_1`);
+    dispatchEvent(new PopStateEvent("popstate", { state: {} }));
+  });
+  await expect(page.getByRole("complementary", { name: "承認資料" })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("complementary", { name: "承認資料" })).toHaveCount(0);
+  await page.waitForTimeout(400);
+  expect(Math.abs((await top()) - before)).toBeLessThan(2);
+});
+
+test("途中を読みながら、見出しのボタンに触れても、文を書いても、会話が動かない", async ({ page }) => {
+  await openChat(page, 20);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight / 2));
+  await page.waitForTimeout(400);
+  const place = () => page.evaluate(() => window.scrollY);
+  const before = await place();
+  // 見出しを上に留めない狭い幅では、見出しは会話と一緒に送られている
+  if (page.viewportSize()!.width >= 640) {
+    await page.getByRole("button", { name: "ターミナル" }).focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+  }
+  await field(page).focus();
+  await page.keyboard.type("one");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("two");
+  expect(Math.abs((await place()) - before)).toBeLessThan(2);
+});
+
+test("離れて読んでいる間だけ下へ戻るボタンを出し、押すと末尾が入力欄に隠れずに見える。ツールの実行は 1 行で、押すと開く", async ({ page }) => {
+  await openChat(page, 12);
+  const down = page.getByRole("button", { name: "最新の発言へ" });
+  const atEnd = () =>
+    page.evaluate(() => {
+      const dock = document.querySelector(".nd-chat-dock")!.getBoundingClientRect();
+      const end = document.querySelector(".nd-chat-flow")!.getBoundingClientRect();
+      return dock.bottom <= innerHeight && end.bottom <= dock.top + 1;
+    });
+  await expect.poll(atEnd).toBe(true);
+  await expect(down).toHaveCount(0);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(down).toBeVisible();
+  await down.click();
+  await expect.poll(atEnd).toBe(true);
+  await expect(down).toHaveCount(0);
+
+  const tool = flow(page).locator('[data-tool="Bash"]').last();
+  expect((await tool.boundingBox())!.height).toBeLessThanOrEqual(48);
+  await tool.getByRole("button").first().click();
+  await expect(tool.locator(".nd-code")).toContainText("long-argument-");
+  expect(await fits(page)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+});
+
+test("見出しの「過去の会話」と「ターミナル」が、どの幅でも画面の中に開く", async ({ page }) => {
+  const world = await openChat(page, 1);
+  world.others.push(sessionRow({ session_id: "old-1", name: "acme-old", state: { kind: "ended", at: "2026-01-01T00:00:00.000Z" } }));
+  const box = () => page.locator(".nd-local-actions .nd-menu-panel:visible").boundingBox();
+  for (const [name, shown] of [["過去の会話", "acme-old"], ["ターミナル", "claude --resume organizer-1"]] as const) {
+    await page.locator(".nd-local-actions").getByRole("button", { name }).click();
+    await expect(page.locator(".nd-local-actions .nd-menu-panel:visible")).toContainText(shown);
+    const at = (await box())!;
+    expect(at.x).toBeGreaterThanOrEqual(0);
+    expect(at.x + at.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+    expect(await fits(page)).toBe(true);
+    await page.keyboard.press("Escape");
+  }
+});

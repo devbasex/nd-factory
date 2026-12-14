@@ -28,6 +28,7 @@ import { collectedPlaces, type PlacementData, placementLabel } from "./local/gro
 import { machineNotices } from "./local/machine-notices.ts";
 import { MachineDot, MachineNotices } from "./local/machine-status.tsx";
 import { useForgetRemovedMachines } from "./local/session-cache.ts";
+import { Command, SetupMachineDialog } from "./me-machine-setup.tsx";
 import { NotificationTargets } from "./me-notifications.tsx";
 import { projectNameOf, ReasonField } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
@@ -963,7 +964,8 @@ function LocalMachinesSettings({ client, io, frame }: Pick<MeProps, "client" | "
   useVisibleReload(read.reload, io);
   const action = useSettingsAction(client, io, { returnTo: "/me", failed: "screens.me.failed", reload: read.reload });
   const online = io.online();
-  const [dialog, setDialog] = useState<"register" | "update" | null>(null);
+  // setup はコマンド 1 つの登録、register は前の手順（init・register・install）の登録
+  const [dialog, setDialog] = useState<"setup" | "register" | "update" | null>(null);
   const [removing, setRemoving] = useState<Machine | null>(null);
   const [kind, setKind] = useState("");
   const [reason, setReason] = useState("");
@@ -1044,12 +1046,23 @@ function LocalMachinesSettings({ client, io, frame }: Pick<MeProps, "client" | "
         online={online}
         onAnew={() => setAnew(true)}
       />
-      <Button needsConnection={!online} disabled={value === null} onClick={() => setDialog("register")}>
+      <Button needsConnection={!online} disabled={value === null} onClick={() => setDialog("setup")}>
         {t("screens.me.machines.register")}
       </Button>
       {list}
       <p className="nd-note">{t("screens.me.machines.statusHelp")}</p>
-      {dialog === null || value === null ? null : (
+      {dialog === "setup" ? (
+        <SetupMachineDialog
+          client={client}
+          io={io}
+          onLegacy={() => setDialog("register")}
+          onClose={() => {
+            setDialog(null);
+            read.reload();
+          }}
+        />
+      ) : null}
+      {dialog === null || dialog === "setup" || value === null ? null : (
         <RegisterMachineDialog
           client={client}
           io={io}
@@ -1278,17 +1291,6 @@ const INSTALL_COMMAND = "node nd-runtime.mjs install";
 const HOOK_COMMAND = "node nd-runtime.mjs hook-install";
 const CONTAINER_HOOK_COMMANDS = `docker cp nd-runtime.mjs dev:/tmp/nd-runtime.mjs
 docker exec --user vscode dev node /tmp/nd-runtime.mjs hook-install`;
-
-function Command({ label, text }: { label?: string; text: string }) {
-  return (
-    <>
-      {label === undefined ? null : <p>{label}</p>}
-      <pre className="nd-command" tabIndex={0}>
-        <code>{text}</code>
-      </pre>
-    </>
-  );
-}
 
 /** 発行の結果。token は閉じるまでこのダイアログの状態だけが持つ */
 type Registered = { token: string | null; command: string };

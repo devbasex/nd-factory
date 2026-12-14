@@ -74,7 +74,7 @@ function quotaStateOf(row: MachineRow, stored: number, limits: LocalLimits, nowM
 }
 
 // 最後のハートビートで受けた版が最小の版より古いか。版をまだ送っていなければ古いとしない。読めない版は古いとする
-function runtimeOutdated(row: MachineRow, minVersion: string): boolean {
+export function runtimeOutdated(row: MachineRow, minVersion: string): boolean {
   if (row.runtime_version === undefined) return false;
   const against = compareVersions(row.runtime_version, minVersion);
   return against === null || against < 0;

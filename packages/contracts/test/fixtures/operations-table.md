@@ -74,6 +74,8 @@
 | `machines.create` | `/v1/machines/create` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machines.delete` | `/v1/machines/delete` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_teams.update` | `/v1/machine_teams/update` | F35 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
+| `machine_registrations.get` | `/v1/machine_registrations/get` | F33 | ツール | — | 読む（read） |
+| `machine_registrations.create` | `/v1/machine_registrations/create` | F33 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_downloads.list` | `/v1/machine_downloads/list` | F18 | ツール | — | 読む（read） |
 | `local_sessions.list` | `/v1/local_sessions/list` | F27 | ツール | — | 読む（read） |
 | `local_messages.list` | `/v1/local_messages/list` | F27 | ツール | — | 読む（read） |
@@ -123,6 +125,8 @@
 | `/v1/machine/local_input_results/create` |
 | `/v1/machine/session_instructions/list` |
 | `/v1/machine/session_reports/create` |
+| `/v1/machine/registrations/create` |
+| `/v1/machine/registration_confirmations/create` |
 | `/v1/machine/organizer_wipes/create` |
 
 ## 受け持つ課題
@@ -138,6 +142,7 @@
 | F18 の配布物と F27（`machine_downloads.list`・`local_sessions.*`・`local_messages.*`）と手元の会話を送るルート `/v1/machine/local_messages/create` | #399 |
 | F28（`local_inputs.*`）と手元の入力を受け渡す 2 つのルート（`/v1/machine/local_inputs/list`・`/v1/machine/local_input_results/create`） | #400 |
 | F30（`session_containers.*`）とセッションのコンテナの指示を受け渡す 2 つのルート（`/v1/machine/session_instructions/list`・`/v1/machine/session_reports/create`） | #617 |
+| F33（`machine_registrations.*`）と、マシンが登録コードで登録する 2 つのルート（`/v1/machine/registrations/create`・`/v1/machine/registration_confirmations/create`） | #619 |
 | F35 の使用するチーム（`machine_teams.*`） | #620 |
 | F27 の `ndf run` の進み具合（`local_runs.*`） | #402 |
 | F11〜F13（`approvals.*`・`stopped_issues.list`）と、承認資料を送るルート `/v1/machine/approvals/create` | #8 |

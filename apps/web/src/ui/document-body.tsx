@@ -5,6 +5,7 @@ import { gfm } from "micromark-extension-gfm";
 import { createElement, Fragment, type ReactNode, useState } from "react";
 import { Link } from "react-router";
 import { isMapPath } from "../routes/route-table.ts";
+import { CopyButton } from "./copy-button.tsx";
 import { ExternalLinkDialog } from "./external-link-dialog.tsx";
 
 // 資料の本文（信頼しない入力）を、Markdown の構文木の許した節だけから React の要素にする。HTML の文字列は作らない
@@ -14,7 +15,7 @@ import { ExternalLinkDialog } from "./external-link-dialog.tsx";
 // app-or-https-confirm は手元の会話（R17）の決まりで、手元のマシンのホストを外した https: を、押すと確認のダイアログを挟んで開く
 type LinkPolicy = "app-or-github" | "app-or-https" | "app-or-https-confirm";
 
-export type DocumentBodyProps = { markdown: string; links?: LinkPolicy; origin?: string };
+export type DocumentBodyProps = { markdown: string; links?: LinkPolicy; origin?: string; copyCode?: boolean };
 
 export type ResolvedLink = { kind: "app"; to: string } | { kind: "external"; href: string } | { kind: "confirm"; href: string };
 
@@ -86,7 +87,7 @@ function table(node: Table, key: number, render: Render): ReactNode {
 }
 
 // 節を要素にする関数。リンクの行き先は resolve で決める
-function renderer(resolve: (href: string) => ResolvedLink | null, onConfirm: (href: string) => void): Render {
+function renderer(resolve: (href: string) => ResolvedLink | null, onConfirm: (href: string) => void, copyCode: boolean): Render {
   const render: Render = (node, key) => {
     const children = () => ("children" in node ? (node.children as Nodes[]).map(render) : null);
     const element = (tag: string) => createElement(tag, { key }, children());
@@ -114,10 +115,18 @@ function renderer(resolve: (href: string) => ResolvedLink | null, onConfirm: (hr
         return <code key={key}>{node.value}</code>;
       case "code":
         return (
-          <div key={key} className="nd-scroll" tabIndex={0}>
-            <pre>
-              <code>{node.value}</code>
-            </pre>
+          <div key={key} className="nd-code-block">
+            {copyCode ? (
+              <div className="nd-code-head">
+                <span>{node.lang}</span>
+                <CopyButton text={node.value} labelKey="copy.code" />
+              </div>
+            ) : null}
+            <div className="nd-scroll" tabIndex={0}>
+              <pre>
+                <code>{node.value}</code>
+              </pre>
+            </div>
           </div>
         );
       case "table":
@@ -137,8 +146,8 @@ function renderer(resolve: (href: string) => ResolvedLink | null, onConfirm: (hr
   return render;
 }
 
-// origin はアプリのオリジン。省けば今のページのオリジン
-export function DocumentBody({ markdown, links = "app-or-github", origin = window.location.origin }: DocumentBodyProps) {
+// origin はアプリのオリジン。省けば今のページのオリジン。copyCode を渡すと、コードのブロックにコピーのボタンを置く
+export function DocumentBody({ markdown, links = "app-or-github", origin = window.location.origin, copyCode = false }: DocumentBodyProps) {
   const [confirming, setConfirming] = useState<string | null>(null);
   const tree = parse(markdown);
   return (
@@ -147,7 +156,7 @@ export function DocumentBody({ markdown, links = "app-or-github", origin = windo
         // 解析が投げたときは、文をそのまま文字で出す
         <p className="nd-plain">{markdown}</p>
       ) : (
-        tree.children.map(renderer((href) => resolveLink(href, links, origin), setConfirming))
+        tree.children.map(renderer((href) => resolveLink(href, links, origin), setConfirming, copyCode))
       )}
       {confirming === null ? null : <ExternalLinkDialog href={confirming} onClose={() => setConfirming(null)} />}
     </div>

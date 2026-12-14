@@ -605,3 +605,40 @@ export async function verifyDpopRequest(
   }
   throw new Error("マシンを止める書き込みが条件に外れ続ける");
 }
+
+// --- token を持つ前の要求（コマンド 1 つの登録）を照合する ---
+
+export type BoundProofRequest = {
+  // Bearer で送った値（登録コード。ath の元）
+  readonly bearer: string;
+  readonly proof: string | null;
+  readonly method: string;
+  readonly url: string;
+  readonly body: Uint8Array;
+  readonly requestNonce: string | null;
+  readonly nowMs: number;
+};
+
+export type BoundProofVerdict =
+  | { readonly ok: true; readonly jkt: string; readonly jwk: JWK }
+  | { readonly ok: false; readonly detail?: "clock_skew" };
+
+// 署名・ath・htm・htu・bdh・rqn・iat を見て、署名したキーのフィンガープリントを返す。
+// 行を持たないので jti とサーバーの nonce は見ない（登録コードの状態の変化が送り直しを断つ）
+export async function verifyBoundProof(req: BoundProofRequest): Promise<BoundProofVerdict> {
+  if (req.proof === null || req.bearer.length === 0) return { ok: false };
+  const view = await viewProof(req.proof);
+  const claims = await verifiedClaims(req.proof);
+  if (view.jkt === null || view.jwk === null || claims === null) return { ok: false };
+  if (claims.ath !== (await bodyDigest(encoder.encode(req.bearer)))) return { ok: false };
+  if (
+    claims.htm !== req.method ||
+    withoutQuery(claims.htu) !== withoutQuery(req.url) ||
+    claims.bdh !== (await bodyDigest(req.body)) ||
+    claims.rqn === null ||
+    claims.rqn !== req.requestNonce
+  )
+    return { ok: false };
+  if (Math.abs(claims.iat - req.nowMs / 1000) > DPOP_IAT_SKEW_SECONDS) return { ok: false, detail: "clock_skew" };
+  return { ok: true, jkt: view.jkt, jwk: view.jwk };
+}

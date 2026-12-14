@@ -111,7 +111,7 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 | R11 `/t/:teamId/execution` | 実行の場所 | F17 | `execution_settings.get`・`execution_settings.update`・`model_keys.list`・`model_keys.create`・`model_keys.delete` | 読めない |
 | R12 `/t/:teamId/usage` | 使える量と費用 | F19 | `usage.get`・`usage_records.list`・`spend_caps.update` | 読めない |
 | R13 `/t/:teamId/audit` | 操作の記録 | F20 | `audit_records.list` | 読めない |
-| R14 `/me` | 自分の設定 | F1・F2・F15・F16・F18・F35 | `users.get`・`users.update`・`login_links.create`・`logins.create`・`logins.delete`・`notification_targets.list`・`notification_targets.create`・`notification_targets.update`・`notification_targets.test`・`notification_targets.delete`・`delegations.list`・`delegations.create`・`delegations.revoke`・`sessions.delete`・`machines.list`・`machines.create`・`machines.delete`・`machine_teams.update`・`machine_downloads.list`・`local_sessions.list` | 読める |
+| R14 `/me` | 自分の設定 | F1・F2・F15・F16・F18・F33・F35 | `users.get`・`users.update`・`login_links.create`・`logins.create`・`logins.delete`・`notification_targets.list`・`notification_targets.create`・`notification_targets.update`・`notification_targets.test`・`notification_targets.delete`・`delegations.list`・`delegations.create`・`delegations.revoke`・`sessions.delete`・`machines.list`・`machines.create`・`machines.delete`・`machine_teams.update`・`machine_downloads.list`・`machine_registrations.create`・`machine_registrations.get`・`local_sessions.list` | 読める |
 | R16 `/approvals` | 承認待ちの一覧 | F7・F9・F11・F13・F14・F24 | `organizers.list`・`approvals.list`・`stopped_issues.list`・`sprints.list`・`waiting_counts.get`・`notices.list`・`notices.mark_read` | 読める |
 | R17 `/m/:machineId/c/:containerId/sessions/:sessionId` | 手元の会話 | F27・F28 | `machines.list`・`local_sessions.list`・`local_messages.list`・`local_inputs.list`・`local_inputs.create`・`local_inputs.withdraw` | 読める |
 
@@ -133,12 +133,11 @@ R1 の画面は、つながらなくても開けるが、サインインはで�
 | --- | --- | --- | --- |
 | サインイン。変えない | R1 `/signin` | 読めない | — |
 | 最初の画面。セットアップの途中なら R18 へ移すことを足す | R2 `/` | 読める | [#630](https://github.com/devbasex/nd-factory/issues/630) |
-| セッション。会話と補助パネル | R17 `/m/:machineId/c/:containerId/sessions/:sessionId` | 読める | [#618](https://github.com/devbasex/nd-factory/issues/618) |
 | 承認資料だけの画面 | R6 `/p/:projectId/approvals/:approvalId` | 読める | [#623](https://github.com/devbasex/nd-factory/issues/623) |
 | サインイン直後のセットアップ | R18 `/setup` | 読めない | [#630](https://github.com/devbasex/nd-factory/issues/630) |
 | 設定の「自分」 | R14 `/me` | 読める | [#621](https://github.com/devbasex/nd-factory/issues/621) |
 | 設定の「自分のマシン」 | R19 `/me/machines` | 読める。コンテナの操作と認証は押せない | [#621](https://github.com/devbasex/nd-factory/issues/621) |
-| マシンの登録 | R20 `/me/machines/new` | 読めない | [#619](https://github.com/devbasex/nd-factory/issues/619) |
+| マシンの登録。今は R14 のダイアログで行う | R20 `/me/machines/new` | 読めない | — |
 | NDF の認証 | R21 `/me/machines/:machineId/auth` | 読めない | [#626](https://github.com/devbasex/nd-factory/issues/626) |
 | 設定の「チーム」 | R9 `/t/:teamId` | 読めない | [#621](https://github.com/devbasex/nd-factory/issues/621) |
 
@@ -198,13 +197,13 @@ R1 の画面は、つながらなくても開けるが、サインインはで�
 | 開始の画面（勧める作業） | R17 | `local_inputs.create` | リポジトリの状態を読む（[#627](https://github.com/devbasex/nd-factory/issues/627)） | 入力欄だけ出す。送れない |
 | セットアップ（最初の 1 人） | R18 | `teams.create`・`github_installations.start`・`github_installations.verify`・`github_installations.link`・`github_installations.list`・`machines.list` | 認証の状態（[#626](https://github.com/devbasex/nd-factory/issues/626)）。案内は [#630](https://github.com/devbasex/nd-factory/issues/630) | 読めない |
 | セットアップ（招待された人） | R18 | `invitations.accept`・`teams.list`・`machines.list` | 同上 | 読めない |
-| マシンの登録（コマンド・接続の確認・動作環境・完了） | R20 | `machines.list`・`machine_downloads.list` | コードの発行・確認コードの照合と確定・動作環境の確認（[#619](https://github.com/devbasex/nd-factory/issues/619)）。`machines.create` は古い手順のために残す | 読めない |
+| マシンの登録（コマンド・接続の確認・動作環境・完了） | R20 | `machines.list`・`machine_downloads.list`・`machine_registrations.create`・`machine_registrations.get` | —（今は R14 のダイアログ。R20 の画面はまだ無い）。`machines.create` は前の手順のために残す | 読めない |
 | NDF の認証 | R21・R19 | — | 認証を始める・コードを渡す・状態を読む・外す（[#626](https://github.com/devbasex/nd-factory/issues/626)） | 読めない |
 | 自分: 一般 | R14 | `users.get`・`users.update` | — | 読める |
 | 自分: サインイン方法 | R14 | `login_links.create`・`logins.create`・`logins.delete` | — | 読める |
 | 自分: 通知 | R14 | `notification_targets.list`・`notification_targets.create`・`notification_targets.update`・`notification_targets.test`・`notification_targets.delete` | — | 読める |
 | 自分: 所属チーム | R14 | `teams.list`・`teams.create` | 自分の席を外す（脱退）。今の `seats.delete` は持ち主だけが打てる（[#621](https://github.com/devbasex/nd-factory/issues/621)） | 読める |
-| 自分のマシン: 動作環境 | R19 | `machines.list` | 足りないものと直し方（[#619](https://github.com/devbasex/nd-factory/issues/619)） | 読める |
+| 自分のマシン: 動作環境 | R19 | `machines.list` | 足りないものと直し方。今は登録のダイアログにだけ出る（[#621](https://github.com/devbasex/nd-factory/issues/621)） | 読める |
 | 自分のマシン: 使用するチーム | R19 | `teams.list`・`machines.list`・`machine_teams.update` | 今は R14 にある。R19 へは [#621](https://github.com/devbasex/nd-factory/issues/621) が移す | 読める |
 | 自分のマシン: コンテナ | R19 | `local_sessions.list`・`session_containers.list`・`session_containers.stop`・`session_containers.resume`・`session_containers.delete` | 画面は [#627](https://github.com/devbasex/nd-factory/issues/627) | 読める |
 | 自分のマシン: 同時実行の上限 | R19 | — | 上限を読む・変える（[#628](https://github.com/devbasex/nd-factory/issues/628)） | 読める |

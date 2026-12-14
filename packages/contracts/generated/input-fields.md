@@ -200,6 +200,11 @@
 | --- | --- | --- | --- | --- |
 | — | `use` | 列挙（`"on"`・`"off_keep"`・`"off_stop"`） | 必須 | — |
 
+## `machine_registrations.create`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+
 ## `local_inputs.create`
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |

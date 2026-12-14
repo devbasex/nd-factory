@@ -3,6 +3,7 @@ import { AppFrame } from "./app-frame.tsx";
 import { Button } from "./button.tsx";
 import { Collapsible } from "./collapsible.tsx";
 import { ConfirmDialog } from "./confirm-dialog.tsx";
+import { CopyButton } from "./copy-button.tsx";
 import { DataList } from "./data-list.tsx";
 import { DetailList } from "./detail-list.tsx";
 import { DocumentBody } from "./document-body.tsx";
@@ -42,6 +43,7 @@ export const CATALOG = [
   { name: "TimeText", file: "time-text.tsx", component: TimeText },
   { name: "MoneyText", file: "money-text.tsx", component: MoneyText },
   { name: "DocumentBody", file: "document-body.tsx", component: DocumentBody },
+  { name: "CopyButton", file: "copy-button.tsx", component: CopyButton },
   { name: "Button", file: "button.tsx", component: Button },
   { name: "TextField", file: "text-field.tsx", component: TextField },
   { name: "SelectField", file: "select-field.tsx", component: SelectField },

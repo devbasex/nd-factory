@@ -148,7 +148,7 @@ async function hiddenFocus(page: Page): Promise<string[]> {
     const found = await page.evaluate(() => {
       const el = document.activeElement;
       if (el === null || el.closest("main") === null) return "end";
-      const bars = ".nd-header, .nd-bar, .nd-top-action, .nd-answer-bar, .nd-composer, .nd-chat-slots";
+      const bars = ".nd-header, .nd-bar, .nd-top-action, .nd-answer-bar, .nd-chat-dock, .nd-local-head";
       if (el.closest(bars) !== null) return null;
       const box = el.getBoundingClientRect();
       const covered = [...document.querySelectorAll(bars)].some((bar) => {
@@ -173,6 +173,7 @@ const FOCUS_PATHS = [
   `/p/${PROJECT_A}/settings`,
   `/p/${PROJECT_A}/approvals/apr_01935b4e-7c2a-7d10-8f3e-00000000d002`,
   TEAM_PATHS[0]!,
+  "/m/mch_01935b4e-7c2a-7d10-8f3e-00000000e201/c/host/sessions/organizer-1",
 ];
 
 for (const path of FOCUS_PATHS) {
